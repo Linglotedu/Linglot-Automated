@@ -18,6 +18,9 @@ export type BotLock = { file: string; release(): void };
 
 type LockBody = { pid: number; startedAt: string };
 
+/** How long a `starting` heartbeat keeps the lock without beating again. */
+export const STARTING_GRACE_MS = 15 * 60_000;
+
 /** Lock files this process holds: a second bot in the same process is refused too. */
 const heldHere = new Set<string>();
 
@@ -45,7 +48,7 @@ const same = (a: LockBody | undefined, b: LockBody | undefined): boolean => a?.p
 
 /**
  * True while the holder still counts as a running bot: its PID is alive and, if `health.json` carries the same PID,
- * its heartbeat is less than 3 minutes old. Windows reuses PIDs, so an old lock may name an unrelated live process;
+ * its heartbeat is less than 3 minutes old (15 minutes while its phase is `starting`). Windows reuses PIDs, so an old lock may name an unrelated live process;
  * a heartbeat from that PID that stopped long ago gives it away.
  */
 function holderLive(dataDir: string, held: LockBody, now: Date, alive: (pid: number) => boolean): boolean {
@@ -53,7 +56,11 @@ function holderLive(dataDir: string, held: LockBody, now: Date, alive: (pid: num
   const hb = readHeartbeat(join(dataDir, "health.json"));
   if (hb && hb.pid === held.pid) {
     const at = new Date(hb.at).getTime();
-    if (!Number.isNaN(at) && now.getTime() - at > HEARTBEAT_STALE_MS) return false;
+    if (Number.isNaN(at)) return true;
+    const age = now.getTime() - at;
+    // A long start-up (big migration) may beat rarely: while "starting" and for up to 15 minutes, a live PID decides alone.
+    if (hb.phase === "starting" && age <= STARTING_GRACE_MS) return true;
+    if (age > HEARTBEAT_STALE_MS) return false;
   }
   return true;
 }

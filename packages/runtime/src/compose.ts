@@ -292,6 +292,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     });
     const broken = base.failures[0];
     if (broken) throw new MigrationError(broken.owner, broken.id, broken.error);
+    heartbeat.beat(); // migrations can be long: show we are still starting
 
     const settings = new SettingsRegistry(db, { now: () => clock.now(), logger });
     registerCoreSettings(settings);
@@ -410,6 +411,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     };
     const plugins = new PluginHost(platform);
     features = plugins.load(withCoreFeatures(o.pack, [maintenance.feature]), enabledWithCore(o.pack, o.enabled));
+    heartbeat.beat();
     for (const w of plugins.report().workflows) workflows.register(w.workflow);
     for (const f of features.failed) {
       alerts.raise({ level: "warn", key: `feature-failed:${f.id}`, titleVi: `Tính năng ${f.id} không nạp được`, detailVi: f.reasonVi });

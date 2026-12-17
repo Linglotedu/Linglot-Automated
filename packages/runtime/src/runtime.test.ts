@@ -58,6 +58,15 @@ describe("bot lock and reused PIDs", () => {
     lock.release();
   });
 
+  it("gives a bot that is still starting 15 minutes before its old heartbeat counts as stale", () => {
+    writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 999_999, startedAt: "lúc nãy" }));
+    writeHeartbeat(join(dir, "health.json"), { at: "2026-12-18T02:50:00.000Z", version: "1", pid: 999_999, phase: "starting", channel: { connected: false }, queue: { queued: 0, drafts: 0 }, features: { loaded: [], failed: [] } });
+    expect(() => acquireBotLock(dir, { startedAt: T1, alive: () => true })).toThrow(BotLockedError);
+    writeHeartbeat(join(dir, "health.json"), { at: "2026-12-18T02:40:00.000Z", version: "1", pid: 999_999, phase: "starting", channel: { connected: false }, queue: { queued: 0, drafts: 0 }, features: { loaded: [], failed: [] } });
+    acquireBotLock(dir, { startedAt: T1, alive: () => true }).release();
+    expect(() => acquireBotLock(dir, { startedAt: T1, alive: () => false })).not.toThrow();
+  });
+
   it("still refuses when that PID's heartbeat is fresh, or the heartbeat belongs to another PID", () => {
     writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 999_999, startedAt: "hôm qua" }));
     hb(999_999, "2026-12-18T02:58:30.000Z");

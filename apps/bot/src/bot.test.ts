@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  defineAction, defineFeature, definePack, loadMachineConfig, migrateDatabase, openDatabase, readHeartbeat, vnDate,
+  defineAction, defineFeature, definePack, writeHeartbeat, loadMachineConfig, migrateDatabase, openDatabase, readHeartbeat, vnDate,
   type Channel, type FeatureDef, type PackDef,
 } from "@linglot/core";
 import { createHost } from "@linglot/host";
@@ -16,6 +16,7 @@ import { FakeAi, FakeChannel, FakeClock } from "@linglot/testkit";
 import { FakeAdminClient, type AdminClient } from "./cli/admin-client.js";
 import { devCoreFolder, type CliEnv } from "./cli/env.js";
 import { CHECK_REFUSAL_VI } from "./cli/check.js";
+import { DRY_RUN_REFUSED_VI } from "./cli/start.js";
 import { runCli } from "./cli/run.js";
 
 const CONTROL = "g-dieu-hanh";
@@ -346,6 +347,21 @@ describe("command line", () => {
     expect(await run).toBe(0);
     expect(snapshot()).toBe(before);
     expect(existsSync(copy!)).toBe(false);
+  });
+
+  it("refuses a dry run with the real channel while the real bot holds the lock or beats", async () => {
+    const lock = acquireBotLock(dir, { startedAt: clock.now().toISOString() });
+    try {
+      expect(await runCli(["start", "--dry-run"], env())).toBe(3);
+    } finally {
+      lock.release();
+    }
+    writeHeartbeat(join(dir, "health.json"), {
+      at: new Date(clock.now().getTime() - 60_000).toISOString(), version: "1", pid: 424_242, phase: "needs-qr",
+      channel: { connected: false }, queue: { queued: 0, drafts: 0 }, features: { loaded: [], failed: [] },
+    });
+    expect(await runCli(["start", "--dry-run"], env())).toBe(3);
+    expect(err).toEqual([DRY_RUN_REFUSED_VI, DRY_RUN_REFUSED_VI]);
   });
 
   it("check says a running bot rejected the token instead of offering to sign in", async () => {

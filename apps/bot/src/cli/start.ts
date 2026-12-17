@@ -1,8 +1,10 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { isMoved, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
-import { compose, loadMachineConfigVi, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureVi } from "@linglot/runtime";
+import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
+import { compose, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureVi } from "@linglot/runtime";
 import { fileLog, type Command } from "./common.js";
+
+export const DRY_RUN_REFUSED_VI = "Bot thật đang chạy — dừng bot trước khi chạy thử, hoặc dùng --fake-channel";
 
 /**
  * `start [--dry-run] [--fake-channel] [--i-stopped-production]`: runs the bot until it is told to stop.
@@ -16,6 +18,15 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     env.err(MOVED_MESSAGE_VI);
     if (!dryRun) writeFailedHeartbeat(join(liveDir, "health.json"), { at: env.clock.now(), reasonVi: MOVED_MESSAGE_VI, version: env.version });
     return 2;
+  }
+  if (dryRun && !flags["fake-channel"]) {
+    // A dry run with the real channel signs in with a copy of the live session: never beside the real bot.
+    const now = env.clock.now();
+    const age = heartbeatAgeMs(join(liveDir, "health.json"), now);
+    if (lockHolder(liveDir, { now }) || (age !== undefined && age < HEARTBEAT_STALE_MS)) {
+      env.err(DRY_RUN_REFUSED_VI);
+      return 3;
+    }
   }
   const dataDir = dryRun ? await prepareDryRunDataDir(liveDir) : liveDir;
   const log = fileLog(dataDir, env.clock);
