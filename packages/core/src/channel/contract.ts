@@ -1,5 +1,6 @@
-import type { Channel, IncomingEvent, MessageRef, SentRef } from "./channel.js";
+import type { Channel, IncomingEvent, MessageRef } from "./channel.js";
 
+/** `skipped` means the check was not verified (it is not a pass). */
 export type CheckResult = { id: string; ok: boolean; detailVi: string; skipped?: boolean };
 
 export type ChannelContractOptions = {
@@ -111,9 +112,11 @@ export async function channelContractChecks(channel: Channel, opts: ChannelContr
     });
   }
 
-  let sent: { ref: MessageRef; result: SentRef } | undefined;
-  if (!opts.canSend || opts.testThreadId === undefined) {
+  let sent: { threadId: string; threadKind: "user" | "group"; msgId: string; cliMsgId?: string } | undefined;
+  if (!opts.canSend) {
     skip("send-shape", "Bỏ qua: kênh này không được phép gửi thử.");
+  } else if (opts.testThreadId === undefined) {
+    results.push({ id: "send-shape", ok: false, detailVi: "Thiếu nhóm thử nghiệm để kiểm tra gửi tin" });
   } else {
     const threadId = opts.testThreadId;
     const threadKind = opts.testThreadKind ?? "group";
@@ -122,15 +125,19 @@ export async function channelContractChecks(channel: Channel, opts: ChannelContr
       if (!isString(result?.msgId) || !(result.at instanceof Date)) {
         return { id: "send-shape", ok: false, detailVi: "send phải trả về msgId và at" };
       }
-      sent = { ref: { msgId: result.msgId, cliMsgId: result.msgId, threadId, threadKind }, result };
+      sent = { threadId, threadKind, msgId: result.msgId, ...(result.cliMsgId ? { cliMsgId: result.cliMsgId } : {}) };
       return "Gửi thử thành công và trả về SentRef đúng dạng.";
     });
   }
 
-  if (sent === undefined) {
-    skip("react", "Bỏ qua: chưa có tin nhắn gửi thử để thả cảm xúc.");
+  if (!opts.canSend) {
+    skip("react", "Bỏ qua: kênh này không được phép gửi thử.");
+  } else if (sent === undefined) {
+    results.push({ id: "react", ok: false, detailVi: "Chưa gửi được tin thử nên không thể kiểm tra thả cảm xúc" });
+  } else if (sent.cliMsgId === undefined) {
+    results.push({ id: "react", ok: false, detailVi: "Kênh không trả về cliMsgId" });
   } else {
-    const { ref } = sent;
+    const ref: MessageRef = { msgId: sent.msgId, cliMsgId: sent.cliMsgId, threadId: sent.threadId, threadKind: sent.threadKind };
     await run("react", async () => {
       await withTimeout(channel.react(ref, "👍"), timeoutMs, "react");
       return "Thả cảm xúc thành công.";

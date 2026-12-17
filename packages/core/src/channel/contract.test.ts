@@ -9,7 +9,7 @@ function okChannel(overrides: Partial<Channel> = {}): { channel: Channel; delive
       on = fn;
       return Promise.resolve();
     },
-    send: () => Promise.resolve({ msgId: "m1", at: new Date(0) }),
+    send: () => Promise.resolve({ msgId: "m1", cliMsgId: "c1", at: new Date(0) }),
     react: () => Promise.resolve(),
     listGroups: () => Promise.resolve([]),
     groupMembers: () => Promise.resolve([]),
@@ -56,11 +56,38 @@ describe("channelContractChecks", () => {
     ]);
   });
 
-  it("does not send without a test thread", async () => {
+  it("fails the send and react checks when told it may send but given no test thread, without sending", async () => {
     const { channel } = okChannel({ send: () => Promise.reject(new Error("must not send")) });
     const results = await channelContractChecks(channel, { canSend: true });
-    expect(byId(results, "send-shape")?.skipped).toBe(true);
-    expect(byId(results, "react")?.skipped).toBe(true);
+    expect(byId(results, "send-shape")).toMatchObject({ ok: false, detailVi: "Thiếu nhóm thử nghiệm để kiểm tra gửi tin" });
+    expect(byId(results, "react")?.ok).toBe(false);
+  });
+
+  it("fails react when the channel returns no cliMsgId, and never calls react", async () => {
+    let reacted = false;
+    const { channel } = okChannel({
+      send: () => Promise.resolve({ msgId: "m1", at: new Date(0) }),
+      react: () => {
+        reacted = true;
+        return Promise.resolve();
+      },
+    });
+    const results = await channelContractChecks(channel, { canSend: true, testThreadId: "t" });
+    expect(byId(results, "send-shape")?.ok).toBe(true);
+    expect(byId(results, "react")).toMatchObject({ ok: false, detailVi: "Kênh không trả về cliMsgId" });
+    expect(reacted).toBe(false);
+  });
+
+  it("passes the real message ids to react", async () => {
+    const seen: string[] = [];
+    const { channel } = okChannel({
+      react: (ref) => {
+        seen.push(`${ref.msgId}/${ref.cliMsgId}`);
+        return Promise.resolve();
+      },
+    });
+    await channelContractChecks(channel, { canSend: true, testThreadId: "t" });
+    expect(seen).toEqual(["m1/c1"]);
   });
 
   it("reports an event with a missing ref, a bad send result and a throwing react", async () => {
@@ -71,7 +98,7 @@ describe("channelContractChecks", () => {
     const r1 = await channelContractChecks(channel, { canSend: true, testThreadId: "t", deliver: bad });
     expect(byId(r1, "event-shape")?.ok).toBe(false);
     expect(byId(r1, "send-shape")?.ok).toBe(false);
-    expect(byId(r1, "react")?.skipped).toBe(true);
+    expect(byId(r1, "react")?.ok).toBe(false);
 
     const { channel: c2 } = okChannel({ react: () => Promise.reject(new Error("không thả được")) });
     const r2 = await channelContractChecks(c2, { canSend: true, testThreadId: "t" });

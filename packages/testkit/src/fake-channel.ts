@@ -44,7 +44,8 @@ export class FakeChannel implements Channel {
       return Promise.reject(err);
     }
     this.sent.push(msg);
-    return Promise.resolve({ msgId: `sent-${++this.counter}`, at: this.opts.clock?.now() ?? new Date(0) });
+    const msgId = `sent-${++this.counter}`;
+    return Promise.resolve({ msgId, cliMsgId: `cli-${msgId}`, at: this.opts.clock?.now() ?? new Date(0) });
   }
 
   react(ref: MessageRef, emoji: string): Promise<void> {
@@ -75,7 +76,8 @@ export class FakeChannel implements Channel {
   }
 
   /** Builds a full event from the given parts (defaults fill the rest) and hands it to the listener. */
-  deliver(e: Partial<IncomingEvent> = {}): void {
+  deliver(partial: Partial<IncomingEvent> = {}): void {
+    const e = Object.fromEntries(Object.entries(partial).filter(([, v]) => v !== undefined)) as Partial<IncomingEvent>;
     if (!this.onEvent) throw new Error("FakeChannel: start() has not been called");
     const n = ++this.counter;
     const msgId = e.msgId ?? `in-${n}`;

@@ -62,6 +62,28 @@ describe("FakeClock", () => {
     expect(fired).toBe(1);
   });
 
+  it("keeps firing a sleep loop whose work between sleeps takes several ticks", async () => {
+    const clock = new FakeClock(new Date("2026-12-18T00:00:00Z"));
+    let runs = 0;
+    const loop = async (): Promise<void> => {
+      for (;;) {
+        await clock.sleep(1000);
+        runs++;
+        for (let i = 0; i < 3; i++) await new Promise<void>((resolve) => setImmediate(resolve));
+        await Promise.resolve();
+      }
+    };
+    void loop();
+    await clock.advance(10_000);
+    expect(runs).toBe(10);
+  });
+
+  it("reports a rejection from a past-due async timer on the next advance", async () => {
+    const clock = new FakeClock(new Date("2026-12-18T00:00:00Z"));
+    clock.setTimer(new Date("2026-12-17T00:00:00Z"), () => Promise.reject(new Error("hỏng")));
+    await expect(clock.advance(1)).rejects.toThrow("hỏng");
+  });
+
   it("resolves sleep when time reaches it", async () => {
     const clock = new FakeClock(new Date("2026-12-18T00:00:00Z"));
     let done = false;

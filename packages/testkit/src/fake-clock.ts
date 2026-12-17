@@ -7,6 +7,7 @@ export class FakeClock implements Clock {
   private current: number;
   private seq = 0;
   private timers: Timer[] = [];
+  private deferredError: { error: unknown } | undefined;
 
   constructor(start: Date) {
     this.current = start.getTime();
@@ -24,7 +25,9 @@ export class FakeClock implements Clock {
 
   setTimer(at: Date, fn: () => void | Promise<void>): () => void {
     if (at.getTime() <= this.current) {
-      void fn();
+      Promise.resolve(fn()).catch((error: unknown) => {
+        this.deferredError ??= { error };
+      });
       return () => {};
     }
     const timer: Timer = { at: at.getTime(), seq: this.seq++, fn };
@@ -45,8 +48,24 @@ export class FakeClock implements Clock {
     else this.current = d.getTime();
   }
 
+  /** Lets work that is already under way (promises, I/O wrapped in promises) register follow-on timers. */
+  private async settle(): Promise<void> {
+    let quiet = 0;
+    for (let i = 0; i < 100 && quiet < 5; i++) {
+      const before = this.seq;
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      quiet = this.seq === before ? quiet + 1 : 0;
+    }
+  }
+
   private async moveTo(target: number): Promise<void> {
     for (;;) {
+      await this.settle();
+      if (this.deferredError) {
+        const { error } = this.deferredError;
+        this.deferredError = undefined;
+        throw error;
+      }
       const due = this.timers.filter((t) => t.at <= target).sort((a, b) => a.at - b.at || a.seq - b.seq)[0];
       if (due === undefined) break;
       this.timers = this.timers.filter((t) => t !== due);

@@ -26,6 +26,20 @@ describe("FakeChannel", () => {
     expect(got[0]?.kind).toBe("message");
   });
 
+  it("ignores explicit undefined parts instead of overriding defaults", async () => {
+    const channel = new FakeChannel();
+    const got: IncomingEvent[] = [];
+    await channel.start((e) => got.push(e));
+    channel.deliver({ mentions: undefined, senderId: undefined } as never);
+    expect(got[0]?.mentions).toEqual([]);
+    expect(got[0]?.senderId).toBe("user-1");
+  });
+
+  it("returns a cliMsgId from send", async () => {
+    const sent = await new FakeChannel().send({ threadId: "g", threadKind: "group", text: "x" });
+    expect(sent.cliMsgId).toBeTruthy();
+  });
+
   it("refuses to deliver before start", () => {
     expect(() => new FakeChannel().deliver({})).toThrow(/start/);
   });

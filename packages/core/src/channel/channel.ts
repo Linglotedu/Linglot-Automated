@@ -47,7 +47,7 @@ export type OutgoingMessage = {
   mentionIds?: string[];
 };
 
-export type SentRef = { msgId: string; at: Date };
+export type SentRef = { msgId: string; cliMsgId?: string; at: Date };
 
 export type ChannelStatus = {
   connected: boolean;
