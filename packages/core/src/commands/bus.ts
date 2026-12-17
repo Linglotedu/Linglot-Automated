@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
 import type { Directory } from "../directory/directory.js";
@@ -10,7 +10,7 @@ import { currentCorrelationId, newCorrelationId, withCorrelation } from "../log/
 import type { ActionCtx, AnyActionDef } from "./action.js";
 import { AuditLog } from "./audit.js";
 import type { ModeRegistry } from "./modes.js";
-import { isPermitted } from "./permissions.js";
+import { isPermitted, mayAttempt } from "./permissions.js";
 import { actorOf, type ActionResult, type ApproverSpec, type Requester } from "./types.js";
 
 /** What the workflow engine (Task 16) provides: opens an approval and later vouches that it was approved. */
@@ -49,11 +49,13 @@ export type CommandOutcome = {
 export type BusDeps = {
   db: Db;
   clock: Pick<Clock, "now">;
-  directory: Pick<Directory, "hasRole">;
+  directory: Pick<Directory, "hasRole" | "rolesOf">;
   modes: Pick<ModeRegistry, "get">;
-  outbox: { enqueue(m: OutgoingMessage, o: { priority: Priority; idempotencyKey: string; feature: string; correlationId: string }): EnqueueResult };
+  outbox: { enqueue(m: OutgoingMessage, o: { priority: Priority; idempotencyKey: string; feature: string; correlationId: string; forceDraft?: boolean }): EnqueueResult };
   events: { emit(key: "action.done", e: CoreEvents["action.done"]): Promise<void> };
   ask?: AskPort;
+  /** How long an approval stays open. Default 24 (setting `commands.approvalHours`). */
+  approvalHours?: () => number;
   log: Pick<Logger, "info" | "warn" | "error">;
 };
 
@@ -73,9 +75,11 @@ export class CommandBus {
     this.actions.set(a.id, a);
   }
 
-  /** Actions the requester may run (for the intent resolver's `allowed` list). */
-  summaries(): { id: string; feature: string }[] {
-    return [...this.actions.values()].map((a) => ({ id: a.id, feature: a.feature }));
+  /** Actions this requester might be allowed to run (for the intent resolver's `allowed` list). Own-class rules are judged without a class; `run` decides for real. */
+  summaries(requester: Requester): { id: string; feature: string }[] {
+    return [...this.actions.values()]
+      .filter((a) => mayAttempt(a.permission, requester, this.deps.directory))
+      .map((a) => ({ id: a.id, feature: a.feature }));
   }
 
   /** Drops the open approval `askId` (rejected or expired) so the same command can be asked again. */
@@ -101,28 +105,33 @@ export class CommandBus {
       this.audit.write({
         id: auditId, at, correlationId, actor: actorOf(cmd.requester), action: cmd.action, args: cmd.args, status,
         ...(extra.result !== undefined ? { result: extra.result } : {}), reason: cmd.reason,
+        ...(cmd.confirmedBy ? { confirmedBy: cmd.confirmedBy.askId } : {}),
       });
     } catch (err) {
       this.deps.log.error({ err, action: cmd.action }, "audit write failed");
     }
-    await this.deps.events.emit("action.done", { id: auditId, action: cmd.action, requester: actorOf(cmd.requester), status, at });
+    try {
+      await this.deps.events.emit("action.done", { id: auditId, action: cmd.action, requester: actorOf(cmd.requester), status, at });
+    } catch (err) {
+      this.deps.log.error({ err, action: cmd.action }, "action.done emit failed");
+    }
     return outcome;
   }
 
   private async execute(cmd: CommandInput, correlationId: string): Promise<CommandOutcome> {
     const def = this.actions.get(cmd.action);
-    if (!def) return this.finish(cmd, correlationId, "invalid", { messageVi: `Tôi chưa có thao tác "${cmd.action}".` });
+    if (!def) return this.failBeforeRun(cmd, correlationId, "invalid", `Tôi chưa có thao tác "${cmd.action}".`);
 
     const parsed = def.args.safeParse(cmd.args);
     if (!parsed.success) {
       const where = parsed.error.issues.map((i) => i.path.join(".") || "(chung)").join(", ");
-      return this.finish(cmd, correlationId, "invalid", { messageVi: `Thông tin chưa hợp lệ (${where}). Bạn kiểm tra lại giúp mình nhé.` });
+      return this.failBeforeRun(cmd, correlationId, "invalid", `Thông tin chưa hợp lệ (${where}). Bạn kiểm tra lại giúp mình nhé.`);
     }
     const args: unknown = parsed.data;
 
     const classId = def.scope?.(args);
     if (!isPermitted(def.permission, cmd.requester, classId, this.deps.directory)) {
-      return this.finish(cmd, correlationId, "denied", { messageVi: "Bạn chưa có quyền thực hiện việc này." });
+      return this.failBeforeRun(cmd, correlationId, "denied", "Bạn chưa có quyền thực hiện việc này.");
     }
 
     const key = `${def.id}:${def.idempotencyKey(args)}`;
@@ -133,6 +142,17 @@ export class CommandBus {
     } finally {
       this.inflight.delete(key);
     }
+  }
+
+  /** A confirmed command that cannot even start must not leave its approval pending for ever. */
+  private failBeforeRun(cmd: CommandInput, correlationId: string, status: "invalid" | "denied", messageVi: string): Promise<CommandOutcome> {
+    if (cmd.confirmed && cmd.confirmedBy) this.releasePending(cmd.confirmedBy.askId);
+    return this.finish(cmd, correlationId, status, { messageVi });
+  }
+
+  private contentHash(def: AnyActionDef, args: unknown, who: Requester): string {
+    const identity = who.kind === "person" ? { kind: who.kind, zaloId: who.zaloId } : { kind: who.kind };
+    return createHash("sha256").update(canonicalJson({ action: def.id, args, requester: identity })).digest("hex");
   }
 
   private idemRows(key: string): IdemRow[] {
@@ -147,7 +167,14 @@ export class CommandBus {
     key: string,
     correlationId: string,
   ): Promise<CommandOutcome> {
-    const rows = this.idemRows(key);
+    const now = this.deps.clock.now();
+    let rows = this.idemRows(key);
+    const stale = rows.find((r) => r.kind === "pending" && pendingInfo(r).deadline.getTime() <= now.getTime());
+    if (stale) {
+      this.deleteRow(key, "pending");
+      this.deps.log.warn({ action: def.id }, "stale approval removed");
+      rows = rows.filter((r) => r !== stale);
+    }
     const real = rows.find((r) => r.kind === "real");
     const shadow = rows.find((r) => r.kind === "shadow");
     const pending = rows.find((r) => r.kind === "pending");
@@ -161,6 +188,9 @@ export class CommandBus {
       const askId = cmd.confirmedBy?.askId;
       if (!askId || !this.deps.ask?.isApproved(askId) || pending?.ask_id !== askId) {
         return this.finish(cmd, correlationId, "denied", { messageVi: "Việc này chưa được duyệt." });
+      }
+      if (pendingInfo(pending).hash !== this.contentHash(def, args, cmd.requester)) {
+        return this.finish(cmd, correlationId, "denied", { messageVi: "Nội dung khác với bản đã duyệt" });
       }
       confirmed = true;
     } else if (pending) {
@@ -180,17 +210,23 @@ export class CommandBus {
 
     if (mode !== "shadow" && !confirmed) {
       const spec = this.approvalFor(def, args, mode === "confirm", classId);
+      if (spec === "unresolvable") {
+        this.deps.log.error({ action: def.id }, "approver needs a class but the action has no scope");
+        return this.finish(cmd, correlationId, "error", { messageVi: "Mình chưa xác định được người duyệt." });
+      }
       if (spec) return this.openApproval(cmd, def, args, key, spec, correlationId);
     }
 
     return this.execRun(cmd, def, args, key, mode, correlationId);
   }
 
-  private approvalFor(def: AnyActionDef, args: unknown, confirmMode: boolean, classId: string | undefined): ApproverSpec | undefined {
+  private approvalFor(def: AnyActionDef, args: unknown, confirmMode: boolean, classId: string | undefined): ApproverSpec | "unresolvable" | undefined {
     const forced = typeof def.requiresApproval === "function" ? def.requiresApproval(args) : def.requiresApproval;
     const spec = forced ?? (confirmMode ? (def.approver?.(args) ?? { role: "bql" }) : undefined);
     if (!spec) return undefined;
-    return spec.ownClass && classId !== undefined && spec.classId === undefined ? { ...spec, classId } : spec;
+    if (!spec.ownClass) return spec;
+    const cls = spec.classId ?? classId;
+    return cls === undefined ? "unresolvable" : { ...spec, classId: cls };
   }
 
   private async openApproval(
@@ -206,14 +242,17 @@ export class CommandBus {
       return this.finish(cmd, correlationId, "error", { messageVi: "Mình chưa thể xin duyệt lúc này." });
     }
     try {
+      const now = this.deps.clock.now();
+      const deadline = new Date(now.getTime() + (this.deps.approvalHours?.() ?? 24) * 3_600_000);
       const ask = this.deps.ask.openApproval({
         approver,
         textVi: def.describeVi?.(args) ?? `Xác nhận thực hiện "${def.id}"?`,
         continuation: { action: cmd.action, args: cmd.args, requester: cmd.requester, reason: cmd.reason },
+        deadline,
       });
       this.deps.db
-        .prepare("INSERT OR REPLACE INTO idempotency (key, kind, outcome_json, ask_id, created_at) VALUES (?, 'pending', NULL, ?, ?)")
-        .run(key, ask.id, this.deps.clock.now().toISOString());
+        .prepare("INSERT OR REPLACE INTO idempotency (key, kind, outcome_json, ask_id, created_at) VALUES (?, 'pending', ?, ?, ?)")
+        .run(key, JSON.stringify({ hash: this.contentHash(def, args, cmd.requester), deadline: deadline.toISOString() }), ask.id, now.toISOString());
       return this.finish(cmd, correlationId, "awaiting_confirmation", {
         messageVi: `Đang chờ duyệt (${ask.code}).`, askId: ask.id, askCode: ask.code,
       });
@@ -244,6 +283,7 @@ export class CommandBus {
           idempotencyKey: o?.idempotencyKey ?? `${key}#${sends++}`,
           feature: def.feature,
           correlationId,
+          ...(mode === "shadow" ? { forceDraft: true } : {}),
         }),
     };
     try {
@@ -263,4 +303,19 @@ export class CommandBus {
       return this.finish(cmd, correlationId, "error", { messageVi: "Có lỗi khi thực hiện, mình đã ghi lại để kiểm tra." });
     }
   }
+}
+
+function pendingInfo(row: IdemRow): { hash: string; deadline: Date } {
+  const o = JSON.parse(row.outcome_json ?? "{}") as { hash?: string; deadline?: string };
+  return { hash: o.hash ?? "", deadline: new Date(o.deadline ?? 0) };
+}
+
+/** JSON with object keys sorted, so equal content gives equal text. */
+function canonicalJson(v: unknown): string {
+  if (Array.isArray(v)) return `[${v.map(canonicalJson).join(",")}]`;
+  if (v !== null && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    return `{${Object.keys(o).filter((k) => o[k] !== undefined).sort().map((k) => `${JSON.stringify(k)}:${canonicalJson(o[k])}`).join(",")}}`;
+  }
+  return JSON.stringify(v) ?? "null";
 }

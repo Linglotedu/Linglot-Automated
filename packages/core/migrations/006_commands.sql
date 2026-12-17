@@ -8,7 +8,8 @@ CREATE TABLE audit (
   args_json       TEXT NOT NULL,
   status          TEXT NOT NULL,
   result_json     TEXT,
-  reason          TEXT NOT NULL
+  reason          TEXT NOT NULL,
+  confirmed_by    TEXT
 );
 CREATE INDEX idx_audit_at ON audit (at);
 CREATE INDEX idx_audit_action ON audit (action, at);

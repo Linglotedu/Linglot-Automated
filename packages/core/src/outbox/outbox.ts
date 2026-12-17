@@ -26,6 +26,8 @@ export type EnqueueOptions = {
   purpose?: OutboxPurpose;
   /** Required when purpose is "reaction"; the message then only names the thread. */
   reaction?: { ref: MessageRef; emoji: string };
+  /** Store the message as a draft whatever the feature's mode says (the command bus sets it for shadow runs). A feature that is "off" still drops it. */
+  forceDraft?: boolean;
 };
 
 export type EnqueueResult = { id: string; duplicate: boolean; dropped: boolean };
@@ -117,7 +119,8 @@ export class Outbox {
       .get(o.idempotencyKey, `${o.idempotencyKey}#1`) as { id: string } | undefined;
     if (existing) return { id: existing.id, duplicate: true, dropped: false };
 
-    const mode = this.deps.modeOf?.(o.feature) ?? "auto";
+    const configured = this.deps.modeOf?.(o.feature) ?? "auto";
+    const mode = o.forceDraft && configured !== "off" ? "shadow" : configured;
     if (mode === "off") return { id: "", duplicate: false, dropped: true };
     const state = mode === "shadow" ? "draft" : "queued";
     if (state === "draft") {

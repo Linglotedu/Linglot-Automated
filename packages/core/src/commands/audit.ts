@@ -10,17 +10,19 @@ export type AuditRow = {
   status: string;
   result?: unknown;
   reason: string;
+  /** The approval (ask id) that released this run, if any. */
+  confirmedBy?: string;
 };
 
-type Row = { id: string; at: string; correlation_id: string; actor: string; action: string; args_json: string; status: string; result_json: string | null; reason: string };
+type Row = { id: string; at: string; correlation_id: string; actor: string; action: string; args_json: string; status: string; result_json: string | null; reason: string; confirmed_by: string | null };
 
 export class AuditLog {
   constructor(private readonly db: Db) {}
 
   write(r: AuditRow): void {
     this.db
-      .prepare("INSERT INTO audit (id, at, correlation_id, actor, action, args_json, status, result_json, reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(r.id, r.at.toISOString(), r.correlationId, r.actor, r.action, safeJson(r.args), r.status, r.result === undefined ? null : safeJson(r.result), r.reason);
+      .prepare("INSERT INTO audit (id, at, correlation_id, actor, action, args_json, status, result_json, reason, confirmed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(r.id, r.at.toISOString(), r.correlationId, r.actor, r.action, safeJson(r.args), r.status, r.result === undefined ? null : safeJson(r.result), r.reason, r.confirmedBy ?? null);
   }
 
   list(filter: { action?: string; since?: Date; limit?: number } = {}): AuditRow[] {
@@ -33,6 +35,7 @@ export class AuditLog {
       id: r.id, at: new Date(r.at), correlationId: r.correlation_id, actor: r.actor, action: r.action,
       args: JSON.parse(r.args_json) as unknown, status: r.status,
       ...(r.result_json !== null ? { result: JSON.parse(r.result_json) as unknown } : {}), reason: r.reason,
+      ...(r.confirmed_by !== null ? { confirmedBy: r.confirmed_by } : {}),
     }));
   }
 }

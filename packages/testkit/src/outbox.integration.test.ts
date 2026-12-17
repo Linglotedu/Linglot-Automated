@@ -2,8 +2,9 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import {
-  applyOutboxLimits, Archive, ChannelSendError, coreMigrations, Directory, Dispatcher, EventBus, Limiter, migrate, openDatabase, Outbox, registerOutboxSettings,
+  applyOutboxLimits, Archive, CommandBus, defineAction, ModeRegistry, ChannelSendError, coreMigrations, Directory, Dispatcher, EventBus, Limiter, migrate, openDatabase, Outbox, registerOutboxSettings,
   SMALL_OUTBOX_LIMITS, SettingsRegistry, vnDate, type CoreEvents, type Db, type EnqueueOptions, type GroupKind, type OutgoingMessage,
 } from "@linglot/core";
 import { FakeChannel } from "./fake-channel.js";
@@ -505,5 +506,29 @@ describe("outbox safety rules", () => {
     await run(10_000);
     expect(outbox.get(r.id)).toMatchObject({ state: "sent" });
     expect(outbox.get(r.id)?.sentRef).toBeUndefined();
+  });
+});
+
+describe("shadow commands and the real outbox", () => {
+  it("stores drafts and dispatches nothing, even though the outbox was built without modeOf", async () => {
+    group("g1", "control");
+    const modes = new ModeRegistry(db, { clock, directory });
+    modes.declare("t", { defaultMode: "shadow" });
+    const commands = new CommandBus({
+      db, clock, directory, modes, outbox, events: new EventBus<CoreEvents>(),
+      log: { info: () => {}, warn: () => {}, error: () => {} },
+    });
+    commands.register(defineAction({
+      id: "t/say", feature: "t", args: z.object({ text: z.string() }), permission: ["scheduler"],
+      idempotencyKey: (a) => a.text,
+      run: (ctx, a) => { ctx.send(msg("g1", a.text)); return Promise.resolve({}); },
+    }));
+    const out = await commands.run({ action: "t/say", args: { text: "hello" }, requester: { kind: "scheduler" }, reason: "test" });
+    expect(out.status).toBe("done");
+    expect(outbox.pending()).toHaveLength(0);
+    await run(60_000);
+    expect(channel.sent).toHaveLength(0);
+    const draft = db.prepare("SELECT state FROM outbox WHERE feature = 't'").all();
+    expect(draft).toEqual([{ state: "draft" }]);
   });
 });

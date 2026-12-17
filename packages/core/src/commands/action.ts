@@ -29,6 +29,11 @@ export type ActionDef<A> = {
   requiresApproval?: ApproverSpec | ((a: A) => ApproverSpec);
   /** What the approver is shown. */
   describeVi?: (a: A) => string;
+  /**
+   * Does the work. When `ctx.mode === "shadow"` it must not change anything except through `ctx.send` (which then stores drafts):
+   * `requiresApproval` is skipped in shadow mode on that assumption. It must also be safe to run twice apart from its sends,
+   * because a crash between the run and the idempotency row lets the same command run again.
+   */
   run: (ctx: ActionCtx, a: A) => Promise<ActionResult>;
 };
 

@@ -46,7 +46,8 @@ export class RuleIntentResolver implements IntentResolver {
   constructor(intents: RuleIntent[]) {
     this.rules = intents.map((intent) => ({
       intent,
-      patterns: intent.patterns.map((p) => new RegExp(p.source, p.flags.includes("d") ? p.flags : p.flags + "d")),
+      // g and y make exec() stateful; d gives the group offsets cutOriginal needs.
+      patterns: intent.patterns.map((p) => new RegExp(p.source, p.flags.replace(/[gyd]/g, "") + "d")),
     }));
   }
 

@@ -16,8 +16,9 @@ import { chainResolvers, cutOriginal, RuleIntentResolver, type IntentResolver } 
 import { ModeRegistry } from "./modes.js";
 import type { ApproverSpec, Requester } from "./types.js";
 
-const now = new Date("2026-12-18T10:00:00Z");
-const clock = { now: () => now };
+let clockNow = new Date("2026-12-18T10:00:00Z");
+const now = clockNow;
+const clock = { now: () => clockNow };
 let dir: string;
 let db: Db;
 let directory: Directory;
@@ -28,10 +29,12 @@ let emitted: string[];
 let enqueued: { text?: string | undefined; key: string; feature: string }[];
 
 class FakeAsk implements AskPort {
+  deadlines: (Date | undefined)[] = [];
   opened: { approver: ApproverSpec; textVi: string; continuation: { action: string; args: unknown; requester: Requester; reason: string } }[] = [];
   approved = new Set<string>();
-  openApproval(o: FakeAsk["opened"][number]) {
+  openApproval(o: FakeAsk["opened"][number] & { deadline?: Date }) {
     this.opened.push(o);
+    this.deadlines.push(o.deadline);
     return { id: `ask${this.opened.length}`, code: `#A${this.opened.length}` };
   }
   isApproved(id: string) { return this.approved.has(id); }
@@ -42,6 +45,7 @@ const person = (zaloId: string, threadId = "t1"): Requester => ({ kind: "person"
 const logger = { info: () => {}, warn: () => {}, error: () => {} };
 
 beforeEach(() => {
+  clockNow = now;
   dir = mkdtempSync(join(tmpdir(), "linglot-cmd-"));
   db = openDatabase(join(dir, "c.db"));
   migrate(db, coreMigrations(), { clock, ownerOrder: ["core"] });
@@ -106,10 +110,31 @@ describe("CommandBus", () => {
     expect((await bus.run(cmd({ name: "e" }, person("bqlPerson")))).status).toBe("done");
   });
 
-  it("treats the admin page as admin, not as everything", async () => {
-    bus.register(greet({ id: "x/adm", permission: ["role:admin"] }));
-    expect((await bus.run({ ...cmd({ name: "a" }, { kind: "admin-page" }), action: "x/adm" })).status).toBe("done");
-    expect((await bus.run(cmd({ name: "b" }, { kind: "admin-page" }))).status).toBe("denied");
+  it("lets the admin page and an admin person pass every role rule, but not the scheduler rule", async () => {
+    directory.grantRole("adm", "admin");
+    expect((await bus.run(cmd({ name: "a" }, { kind: "admin-page" }))).status).toBe("done");
+    expect((await bus.run(cmd({ name: "b", classId: "B2.2" }, person("adm")))).status).toBe("done");
+    bus.register(greet({ id: "x/sched", permission: ["scheduler"] }));
+    expect((await bus.run({ ...cmd({ name: "c" }, { kind: "admin-page" }), action: "x/sched" })).status).toBe("denied");
+    expect((await bus.run({ ...cmd({ name: "c" }, person("adm")), action: "x/sched" })).status).toBe("denied");
+  });
+
+  it("lists only the actions a requester might run", () => {
+    bus.register(greet({ id: "x/sched", permission: ["scheduler"] }));
+    expect(bus.summaries(person("gvB17")).map((a) => a.id)).toEqual(["x/greet"]);
+    expect(bus.summaries(person("stranger"))).toEqual([]);
+    expect(bus.summaries({ kind: "scheduler" }).map((a) => a.id)).toEqual(["x/greet", "x/sched"]);
+  });
+
+  it("never throws when an action.done handler fails", async () => {
+    events.on("action.done", () => { throw new Error("handler"); });
+    expect((await bus.run(cmd({ name: "a" }))).status).toBe("done");
+    const noisy = new CommandBus({
+      db, clock, directory, modes, log: logger, outbox: { enqueue: () => ({ id: "o", duplicate: false, dropped: false }) },
+      events: { emit: () => Promise.reject(new Error("emit")) },
+    });
+    noisy.register(greet({ id: "x/n" }));
+    expect((await noisy.run({ ...cmd({ name: "n" }), action: "x/n" })).status).toBe("done");
   });
 
   it("runs once per idempotency key", async () => {
@@ -221,6 +246,58 @@ describe("CommandBus", () => {
       expect(ask.opened[0]?.approver).toEqual({ role: "gv", ownClass: true, classId: "B1.7" });
     });
 
+    it("refuses a confirmation whose content differs from the approved one", async () => {
+      await bus.run(cmd({ name: "a", classId: "B1.7" }, person("bqlPerson")));
+      ask.approved.add("ask1");
+      const other = await bus.run({ ...cmd({ name: "a", classId: "B2.2" }, person("bqlPerson")), confirmed: true, confirmedBy: { askId: "ask1" } });
+      expect(other).toMatchObject({ status: "denied", messageVi: "Nội dung khác với bản đã duyệt" });
+      directory.grantRole("bql2", "bql");
+      const who = await bus.run({ ...cmd({ name: "a", classId: "B1.7" }, person("bql2")), confirmed: true, confirmedBy: { askId: "ask1" } });
+      expect(who).toMatchObject({ status: "denied", messageVi: "Nội dung khác với bản đã duyệt" });
+      expect(runs).toBe(0);
+      const ok = await bus.run({ ...cmd({ name: "a", classId: "B1.7" }, person("bqlPerson")), confirmed: true, confirmedBy: { askId: "ask1" } });
+      expect(ok.status).toBe("done");
+      expect(new AuditLog(db).list({ action: "x/greet" })[0]).toMatchObject({ confirmedBy: "ask1", status: "done" });
+    });
+
+    it("releases the pending row when the confirmed command fails validation or permission", async () => {
+      await bus.run(cmd({ name: "a" }, person("bqlPerson")));
+      ask.approved.add("ask1");
+      const bad = await bus.run({ ...cmd({ name: "a" }, person("stranger")), confirmed: true, confirmedBy: { askId: "ask1" } });
+      expect(bad.status).toBe("denied");
+      expect((await bus.run(cmd({ name: "a" }, person("bqlPerson")))).askId).toBe("ask2");
+      ask.approved.add("ask2");
+      const inv = await bus.run({ ...cmd({ name: "" }, person("bqlPerson")), confirmed: true, confirmedBy: { askId: "ask2" } });
+      expect(inv.status).toBe("invalid");
+      expect(new AuditLog(db).list({ action: "x/greet" })[0]).toMatchObject({ status: "invalid", confirmedBy: "ask2" });
+      expect((await bus.run(cmd({ name: "a" }, person("bqlPerson")))).askId).toBe("ask3");
+    });
+
+    it("passes a deadline and treats an open approval past it as stale", async () => {
+      const t0 = new Date(now);
+      await bus.run(cmd({ name: "a" }));
+      expect(ask.deadlines[0]?.getTime()).toBe(t0.getTime() + 24 * 3_600_000);
+      clockNow = new Date(t0.getTime() + 25 * 3_600_000);
+      const again = await bus.run(cmd({ name: "a" }));
+      expect(again).toMatchObject({ status: "awaiting_confirmation", askId: "ask2" });
+      expect(ask.opened).toHaveLength(2);
+      ask.approved.add("ask1");
+      expect((await bus.run({ ...cmd({ name: "a" }), confirmed: true, confirmedBy: { askId: "ask1" } })).status).toBe("denied");
+    });
+
+    it("refuses an own-class approver when the action has no class", async () => {
+      bus.register(greet({ id: "x/own", approver: () => ({ role: "gv", ownClass: true }) }));
+      const o = await bus.run({ ...cmd({ name: "a" }), action: "x/own" });
+      expect(o.status).toBe("error");
+      expect(ask.opened).toHaveLength(0);
+    });
+
+    it("lets requiresApproval override the approver", async () => {
+      bus.register(greet({ id: "x/both", approver: () => ({ role: "gv" }), requiresApproval: { zaloIds: ["boss"] } }));
+      await bus.run({ ...cmd({ name: "a" }), action: "x/both" });
+      expect(ask.opened[0]?.approver).toEqual({ zaloIds: ["boss"] });
+    });
+
     it("lets a released approval be asked again", async () => {
       await bus.run(cmd({ name: "a" }));
       bus.releasePending("ask1");
@@ -232,6 +309,21 @@ describe("CommandBus", () => {
       bare.register(greet());
       expect((await bare.run(cmd({ name: "a" }))).status).toBe("error");
     });
+  });
+
+  it("skips requiresApproval in shadow mode and marks its sends as drafts", async () => {
+    const forced: (boolean | undefined)[] = [];
+    const sb = new CommandBus({
+      db, clock: { now: () => clockNow }, directory, modes, events, ask, log: logger,
+      outbox: { enqueue: (_m, o) => { forced.push(o.forceDraft); return { id: "o", duplicate: false, dropped: false }; } },
+    });
+    sb.register(greet({ id: "x/must", requiresApproval: { role: "bql" } }));
+    modes.set("x", "shadow", { kind: "admin-page" }, "t");
+    expect((await sb.run({ ...cmd({ name: "a" }), action: "x/must" })).status).toBe("done");
+    modes.set("x", "auto", { kind: "admin-page" }, "t");
+    expect((await sb.run({ ...cmd({ name: "b" }), action: "x/must" })).status).toBe("awaiting_confirmation");
+    expect(forced).toEqual([true]);
+    expect(ask.opened).toHaveLength(1);
   });
 
   it("requiresApproval applies even in auto mode", async () => {
@@ -302,6 +394,12 @@ describe("intents", () => {
     expect(i).toMatchObject({ action: "a/broadcast", args: { body: "Mai nghỉ học" } });
     const d = await rules.resolve(input("Gửi các nhóm thử nghiệm:   Đi học đúng giờ  ".normalize("NFD")));
     expect(d?.args).toEqual({ body: "Đi học đúng giờ" });
+  });
+
+  it("accepts patterns with g or y flags without carrying state between calls", async () => {
+    const r = new RuleIntentResolver([{ action: "a/status", feature: "a", patterns: [/trang thai/gy], args: () => ({}) }]);
+    expect((await r.resolve(input("trang thai")))?.action).toBe("a/status");
+    expect((await r.resolve(input("trang thai")))?.action).toBe("a/status");
   });
 
   it("ignores actions that are not allowed and returns null for no match", async () => {
