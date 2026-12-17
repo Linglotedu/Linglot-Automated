@@ -43,12 +43,20 @@ export function cutOriginal(m: RegExpMatchArray, original: string, group = 1): s
 export class RuleIntentResolver implements IntentResolver {
   private readonly rules: { intent: RuleIntent; patterns: RegExp[] }[];
 
-  constructor(intents: RuleIntent[]) {
-    this.rules = intents.map((intent) => ({
-      intent,
-      // g and y make exec() stateful; d gives the group offsets cutOriginal needs.
-      patterns: intent.patterns.map((p) => new RegExp(p.source, p.flags.replace(/[gyd]/g, "") + "d")),
-    }));
+  constructor(intents: RuleIntent[] = []) {
+    this.rules = [];
+    this.add(intents);
+  }
+
+  /** Adds rules after construction (the plugin host registers each feature's intents). */
+  add(intents: RuleIntent[]): void {
+    for (const intent of intents) {
+      this.rules.push({
+        intent,
+        // g and y make exec() stateful; d gives the group offsets cutOriginal needs.
+        patterns: intent.patterns.map((p) => new RegExp(p.source, p.flags.replace(/[gyd]/g, "") + "d")),
+      });
+    }
   }
 
   resolve(input: { text: string; allowed: ActionSummary[] }): Promise<Intent | null> {

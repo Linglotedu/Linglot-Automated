@@ -1,0 +1,153 @@
+import type { z } from "zod";
+import type { AiClient } from "../ai/types.js";
+import type { OutgoingMessage } from "../channel/channel.js";
+import type { AnyActionDef } from "../commands/action.js";
+import type { AskPort, CommandBus } from "../commands/bus.js";
+import type { RuleIntent, RuleIntentResolver } from "../commands/intent.js";
+import type { ModeRegistry } from "../commands/modes.js";
+import type { Mode } from "../commands/types.js";
+import type { Db } from "../db/database.js";
+import type { Migration } from "../db/migrate.js";
+import type { Directory } from "../directory/directory.js";
+import type { EventBus } from "../events/bus.js";
+import type { CoreEvents } from "../events/types.js";
+import type { Broadcasts, BroadcastMessage } from "../outbox/broadcast.js";
+import type { Drafts } from "../outbox/drafts.js";
+import type { EnqueueResult, Outbox, Priority } from "../outbox/outbox.js";
+import type { SettingsRegistry } from "../settings/settings.js";
+import type { Clock } from "../time/clock.js";
+import type { FeatureDb } from "./guarded-db.js";
+
+/** Persisted one-off timers. Task 15 implements it; tests use a fake. */
+export interface SchedulePort {
+  once(key: string, at: Date, handlerId: string, payload: unknown): void;
+  cancel(key: string): void;
+  registerHandler(handlerId: string, fn: (payload: unknown) => Promise<void>): void;
+}
+
+export type PlatformLog = {
+  info(obj: Record<string, unknown>, msg?: string): void;
+  warn(obj: Record<string, unknown>, msg?: string): void;
+  error(obj: Record<string, unknown>, msg?: string): void;
+};
+
+/** The injected core services. Packs build their own services from it; features get a narrowed `FeatureCtx`. */
+export type Platform = {
+  db: Db;
+  clock: Clock;
+  log: PlatformLog;
+  settings: SettingsRegistry;
+  events: EventBus<Record<string, any>>; // eslint-disable-line @typescript-eslint/no-explicit-any
+  directory: Directory;
+  outbox: Outbox;
+  broadcasts: Broadcasts;
+  drafts: Drafts;
+  commands: CommandBus;
+  modes: ModeRegistry;
+  intents: RuleIntentResolver;
+  ai: AiClient;
+  ask: AskPort;
+  schedule: SchedulePort;
+  /** Folder that holds `migrations/` and bundled templates: repo paths in development, `assets/` in a bundle. */
+  assetsRoot: string;
+};
+
+export type FeatureCtx<S = unknown> = {
+  feature: string;
+  /** Queues a message through the outbox under this feature (shadow mode stores a draft). */
+  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date }): EnqueueResult;
+  broadcast: {
+    create(b: { threadIds: string[]; message: BroadcastMessage; requestedBy: string }): ReturnType<Broadcasts["create"]>;
+  };
+  /** Reads anywhere; writes only to `f_<id>_` tables. */
+  db: FeatureDb;
+  ai: AiClient;
+  ask: AskPort;
+  directory: Directory;
+  /** Handler ids and keys are namespaced with the feature id. */
+  schedule: SchedulePort;
+  /** This feature's settings, with overrides applied. */
+  settings: { get<T>(classId?: string): T };
+  log: PlatformLog;
+  audit: { record(e: { action: string; args?: unknown; status: string; reason: string; result?: unknown }): void };
+  clock: Pick<Clock, "now">;
+  templates: { render(name: string, data: Record<string, unknown>, lang?: string): string };
+  /** The pack's shared services (built once). */
+  pack: S;
+};
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyEvent = any;
+
+export type Observer = {
+  id: string;
+  /** A core event name, or one of the pack's declared events. */
+  on: string;
+  filter?: (e: AnyEvent) => boolean;
+  handle: (ctx: FeatureCtx<AnyEvent>, e: AnyEvent) => Promise<void>;
+};
+
+/** Typed way to write an observer of a core event. */
+export function defineObserver<K extends keyof CoreEvents, S = unknown>(o: {
+  id: string;
+  on: K;
+  filter?: (e: CoreEvents[K]) => boolean;
+  handle: (ctx: FeatureCtx<S>, e: CoreEvents[K]) => Promise<void>;
+}): Observer {
+  return o;
+}
+
+/** A recurring job. Task 15 runs it; the host only collects it. */
+export type JobDef = {
+  id: string;
+  /** Cron expression in Asia/Ho_Chi_Minh. */
+  cron: string;
+  perClass?: boolean;
+  run: (ctx: FeatureCtx<AnyEvent>, arg: { classId?: string }) => Promise<void>;
+};
+
+export type WorkflowDef = { id: string };
+
+export type FeatureDef = {
+  /** kebab-case */
+  id: string;
+  version: string;
+  title: { vi: string; en: string };
+  /** Where the feature's rules come from (document sections). */
+  source: string[];
+  settings: { schema: z.ZodType; defaults: unknown };
+  /** Must be "shadow": a feature starts by only drafting. */
+  defaultMode: Mode;
+  /** The highest mode this feature may ever run in. */
+  maxMode?: Mode;
+  actions?: AnyActionDef[];
+  observers?: Observer[];
+  jobs?: JobDef[];
+  workflows?: WorkflowDef[];
+  intents?: RuleIntent[];
+  /** Folder with `<lang>/<name>.md` and `<name>.sample.json`; relative paths resolve against `assetsRoot`. */
+  templatesDir?: string;
+  migrations?: Migration[];
+  selfTest?: (ctx: FeatureCtx<AnyEvent>) => Promise<void>;
+};
+
+export function defineFeature(f: FeatureDef): FeatureDef {
+  return f;
+}
+
+export type PackDef<S = unknown> = {
+  id: string;
+  migrations: Migration[];
+  services: (platform: Platform) => S;
+  features: FeatureDef[];
+  /** Path of the pack's defaults file (YAML). Values there override a feature's code defaults. */
+  defaultsYaml?: string;
+  /** Event names the pack emits and its observers may subscribe to. */
+  events?: string[];
+};
+
+export function definePack<S>(p: PackDef<S>): PackDef<S> {
+  return p;
+}
+
+export const FEATURE_ID = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;

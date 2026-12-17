@@ -33,3 +33,7 @@ export * from "./commands/audit.js";
 export * from "./commands/bus.js";
 export * from "./commands/intent.js";
 export * from "./commands/settings.js";
+export * from "./features/templates.js";
+export * from "./features/guarded-db.js";
+export * from "./features/feature.js";
+export * from "./features/plugin-host.js";

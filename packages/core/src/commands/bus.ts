@@ -70,6 +70,10 @@ export class CommandBus {
     this.audit = new AuditLog(deps.db);
   }
 
+  has(id: string): boolean {
+    return this.actions.has(id);
+  }
+
   register(a: AnyActionDef): void {
     if (this.actions.has(a.id)) throw new Error(`Action "${a.id}" is already registered`);
     this.actions.set(a.id, a);

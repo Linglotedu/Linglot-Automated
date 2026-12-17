@@ -1,0 +1,400 @@
+import { randomUUID } from "node:crypto";
+import { isAbsolute, join } from "node:path";
+import { AuditLog } from "../commands/audit.js";
+import { CommandBus, type AskPort } from "../commands/bus.js";
+import { ModeRegistry } from "../commands/modes.js";
+import { RuleIntentResolver } from "../commands/intent.js";
+import { registerCommandSettings } from "../commands/settings.js";
+import { MODE_ORDER } from "../commands/types.js";
+import { openDatabase } from "../db/database.js";
+import { lintAdditive, lintFeatureTables } from "../db/additive-lint.js";
+import { migrate, type Migration } from "../db/migrate.js";
+import { Directory } from "../directory/directory.js";
+import { EventBus } from "../events/bus.js";
+import { CORE_EVENT_NAMES } from "../events/types.js";
+import { currentCorrelationId, newCorrelationId } from "../log/correlation.js";
+import { Broadcasts } from "../outbox/broadcast.js";
+import { Drafts } from "../outbox/drafts.js";
+import { Outbox } from "../outbox/outbox.js";
+import { applyOutboxLimits, registerOutboxSettings, SMALL_OUTBOX_LIMITS } from "../outbox/settings.js";
+import { coreMigrations } from "../settings/core-migrations.js";
+import { loadDefaultsYaml, SettingsRegistry } from "../settings/settings.js";
+import type { AiClient } from "../ai/types.js";
+import type { Clock } from "../time/clock.js";
+import { FEATURE_ID, type FeatureCtx, type FeatureDef, type JobDef, type PackDef, type Platform, type PlatformLog, type SchedulePort, type WorkflowDef } from "./feature.js";
+import { guardDb } from "./guarded-db.js";
+import { loadTemplates, renderTemplate, TemplateError, type LoadedTemplate } from "./templates.js";
+
+export type LoadReport = { loaded: string[]; failed: { id: string; reasonVi: string }[] };
+export type HostReport = LoadReport & {
+  jobs: { feature: string; job: JobDef }[];
+  workflows: { feature: string; workflow: WorkflowDef }[];
+};
+export type HostOptions = {
+  /** Applied first (idempotent). Compose normally migrates the core schema itself and leaves these out. */
+  coreMigrations?: Migration[];
+  aiMigrations?: Migration[];
+};
+
+type Obj = Record<string, unknown>;
+const isObj = (v: unknown): v is Obj => v !== null && typeof v === "object" && !Array.isArray(v);
+
+/** YAML values win over code defaults; objects merge key by key, everything else is replaced. */
+function deepMerge(base: unknown, over: unknown): unknown {
+  if (!isObj(base) || !isObj(over)) return over === undefined ? base : over;
+  const out: Obj = { ...base };
+  for (const [k, v] of Object.entries(over)) out[k] = deepMerge(base[k], v);
+  return out;
+}
+
+const rank = (m: string): number => MODE_ORDER.indexOf(m as never);
+const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+type Prepared = { def: FeatureDef; defaults: unknown; templates: LoadedTemplate[]; migrations: Migration[] };
+
+export class PluginHost {
+  private readonly loaded: string[] = [];
+  private readonly failed: { id: string; reasonVi: string }[] = [];
+  private readonly jobs: { feature: string; job: JobDef }[] = [];
+  private readonly workflows: { feature: string; workflow: WorkflowDef }[] = [];
+  private readonly ctxs = new Map<string, FeatureCtx>();
+  private readonly templates = new Map<string, LoadedTemplate[]>();
+  private didLoad = false;
+
+  constructor(
+    private readonly platform: Platform,
+    private readonly opts: HostOptions = {},
+  ) {}
+
+  private summary(): LoadReport {
+    return { loaded: [...this.loaded], failed: [...this.failed] };
+  }
+
+  report(): HostReport {
+    return { loaded: [...this.loaded], failed: [...this.failed], jobs: [...this.jobs], workflows: [...this.workflows] };
+  }
+
+  /** The context of a loaded feature (for the self-test and the admin page). */
+  ctxOf(id: string): FeatureCtx | undefined {
+    return this.ctxs.get(id);
+  }
+
+  templatesOf(id: string): LoadedTemplate[] {
+    return this.templates.get(id) ?? [];
+  }
+
+  /**
+   * Loads the features of `pack` named in `enabled`. One feature failing never stops the others.
+   * Order: core, ai, pack, then each feature's migrations in load order.
+   */
+  load(pack: PackDef<unknown>, enabled: string[]): LoadReport {
+    if (this.didLoad) throw new Error("PluginHost.load can only be called once");
+    this.didLoad = true;
+    const p = this.platform;
+
+    const ids = pack.features.map((f) => f.id);
+    for (const id of enabled) if (!ids.includes(id)) p.log.warn({ feature: id, pack: pack.id }, "enabled feature is not in the pack; ignored");
+    const candidates = pack.features.filter((f) => enabled.includes(f.id));
+
+    const failAll = (reasonVi: string, err: string): LoadReport => {
+      for (const f of candidates) this.fail(f.id, reasonVi, err);
+      return this.summary();
+    };
+
+    const packOwner = `pack:${pack.id}`;
+    const ownerOrder = ["core", "ai", packOwner, ...candidates.map((f) => f.id)];
+    const packMigrations = pack.migrations.map((m) => ({ ...m, owner: packOwner }));
+    const packLint = packMigrations.flatMap((m) => lintAdditive(m.sql));
+    if (packLint.length > 0) return failAll("Cập nhật cơ sở dữ liệu của gói không hợp lệ.", packLint.join("; "));
+    const base = migrate(p.db, [...(this.opts.coreMigrations ?? []), ...(this.opts.aiMigrations ?? []), ...packMigrations], { ownerOrder, clock: p.clock });
+    const packFailure = base.failures.find((f) => f.owner === packOwner);
+    if (packFailure) return failAll("Cập nhật cơ sở dữ liệu của gói thất bại.", packFailure.error.message);
+
+    let yaml: ReturnType<typeof loadDefaultsYaml> | undefined;
+    if (pack.defaultsYaml) {
+      try {
+        yaml = loadDefaultsYaml(pack.defaultsYaml);
+      } catch (e) {
+        return failAll("Không đọc được tệp cài đặt mặc định của gói.", msgOf(e));
+      }
+    }
+
+    let services: unknown;
+    try {
+      services = pack.services(p);
+    } catch (e) {
+      return failAll("Không khởi tạo được các dịch vụ chung của gói.", msgOf(e));
+    }
+
+    // Validate every feature (no side effects), then migrate the valid ones together.
+    const prepared: Prepared[] = [];
+    const seenIds = new Set<string>();
+    const claimedActions = new Set<string>();
+    const packEvents = new Set(pack.events ?? []);
+    for (const def of candidates) {
+      const checked = this.validate(def, yaml?.values[def.id], seenIds, claimedActions, packEvents);
+      seenIds.add(def.id);
+      if ("reasonVi" in checked) this.fail(def.id, checked.reasonVi, checked.reasonVi);
+      else {
+        for (const a of def.actions ?? []) claimedActions.add(a.id);
+        prepared.push({ def, ...checked });
+      }
+    }
+
+    const featureMigrations = prepared.flatMap((x) => x.migrations);
+    const result = migrate(p.db, featureMigrations, { ownerOrder, clock: p.clock });
+    const migrationFailed = new Map(result.failures.map((f) => [f.owner, f.error.message]));
+
+    for (const x of prepared) {
+      const err = migrationFailed.get(x.def.id);
+      if (err !== undefined) {
+        this.fail(x.def.id, "Cập nhật cơ sở dữ liệu của tính năng thất bại.", err);
+        continue;
+      }
+      try {
+        this.register(x, pack, services);
+        this.loaded.push(x.def.id);
+      } catch (e) {
+        this.fail(x.def.id, `Không đăng ký được tính năng: ${msgOf(e)}`, msgOf(e));
+      }
+    }
+    return this.summary();
+  }
+
+  private fail(id: string, reasonVi: string, detail: string): void {
+    this.failed.push({ id, reasonVi });
+    this.platform.log.error({ feature: id, reason: detail }, "feature failed to load");
+  }
+
+  /** Everything that can be checked without side effects: a Vietnamese reason, or what the feature needs to load. */
+  private validate(
+    def: FeatureDef,
+    yamlValues: unknown,
+    seenIds: Set<string>,
+    claimedActions: Set<string>,
+    packEvents: Set<string>,
+  ): { reasonVi: string } | Omit<Prepared, "def"> {
+    const reject = (reasonVi: string): { reasonVi: string } => ({ reasonVi });
+    const p = this.platform;
+    if (!FEATURE_ID.test(def.id)) return reject(`Mã tính năng "${def.id}" không hợp lệ (chỉ dùng chữ thường, số và dấu gạch ngang).`);
+    if (seenIds.has(def.id)) return reject(`Mã tính năng "${def.id}" bị trùng.`);
+    if (def.defaultMode !== "shadow") return reject(`Tính năng phải khởi động ở chế độ shadow, không phải "${def.defaultMode}".`);
+    if (def.maxMode !== undefined && rank(def.maxMode) < rank(def.defaultMode)) return reject(`Chế độ tối đa "${def.maxMode}" thấp hơn chế độ mặc định.`);
+
+    const actionIds = new Set<string>();
+    for (const a of def.actions ?? []) {
+      if (a.feature !== def.id) return reject(`Thao tác "${a.id}" thuộc tính năng "${a.feature}", không phải "${def.id}".`);
+      if (actionIds.has(a.id) || claimedActions.has(a.id) || p.commands.has(a.id)) return reject(`Thao tác "${a.id}" bị trùng.`);
+      actionIds.add(a.id);
+    }
+    const observerIds = new Set<string>();
+    for (const o of def.observers ?? []) {
+      if (observerIds.has(o.id)) return reject(`Bộ quan sát "${o.id}" bị trùng.`);
+      observerIds.add(o.id);
+      if (!(CORE_EVENT_NAMES as readonly string[]).includes(o.on) && !packEvents.has(o.on)) return reject(`Bộ quan sát "${o.id}" theo dõi sự kiện không có: "${o.on}".`);
+    }
+    const jobIds = new Set<string>();
+    for (const j of def.jobs ?? []) {
+      if (jobIds.has(j.id)) return reject(`Công việc định kỳ "${j.id}" bị trùng.`);
+      jobIds.add(j.id);
+    }
+
+    const migrations: Migration[] = [];
+    const migrationIds = new Set<string>();
+    for (const m of def.migrations ?? []) {
+      if (migrationIds.has(m.id)) return reject(`Bản cập nhật cơ sở dữ liệu "${m.id}" bị trùng.`);
+      migrationIds.add(m.id);
+      const problems = [...lintAdditive(m.sql), ...lintFeatureTables(m.sql, def.id)];
+      if (problems.length > 0) return reject(`Bản cập nhật cơ sở dữ liệu "${m.id}" không hợp lệ: ${problems.join("; ")}.`);
+      migrations.push({ ...m, owner: def.id });
+    }
+
+    const defaults = deepMerge(def.settings.defaults, yamlValues);
+    const parsed = def.settings.schema.safeParse(defaults);
+    if (!parsed.success) return reject(`Cài đặt mặc định không hợp lệ: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(chung)"}: ${i.message}`).join("; ")}.`);
+
+    let templates: LoadedTemplate[] = [];
+    if (def.templatesDir !== undefined) {
+      try {
+        templates = loadTemplates(isAbsolute(def.templatesDir) ? def.templatesDir : join(p.assetsRoot, def.templatesDir));
+      } catch (e) {
+        return reject(`Mẫu tin nhắn lỗi: ${msgOf(e)}`);
+      }
+    }
+    return { defaults, templates, migrations };
+  }
+
+  private register(x: Prepared, pack: PackDef<unknown>, services: unknown): void {
+    const p = this.platform;
+    const { def } = x;
+    p.settings.register(def.id, def.settings.schema, x.defaults);
+    p.modes.declare(def.id, { defaultMode: def.defaultMode, ...(def.maxMode ? { maxMode: def.maxMode } : {}) });
+    for (const a of def.actions ?? []) p.commands.register(a);
+    if (def.intents?.length) p.intents.add(def.intents);
+    this.templates.set(def.id, x.templates);
+    const ctx = this.makeCtx(def, pack, services, x.templates);
+    this.ctxs.set(def.id, ctx);
+    for (const o of def.observers ?? []) {
+      p.events.on(o.on, async (e: unknown) => {
+        try {
+          if (p.modes.get(def.id) === "off") return;
+          if (o.filter && !o.filter(e)) return;
+          await o.handle(ctx, e);
+        } catch (err) {
+          p.log.error({ feature: def.id, observer: o.id, err }, "observer failed");
+        }
+      });
+    }
+    for (const job of def.jobs ?? []) this.jobs.push({ feature: def.id, job });
+    for (const workflow of def.workflows ?? []) this.workflows.push({ feature: def.id, workflow });
+  }
+
+  private makeCtx(def: FeatureDef, pack: PackDef<unknown>, services: unknown, templates: LoadedTemplate[]): FeatureCtx {
+    const p = this.platform;
+    const id = def.id;
+    const log: PlatformLog = {
+      info: (o, m) => p.log.info({ feature: id, ...o }, m),
+      warn: (o, m) => p.log.warn({ feature: id, ...o }, m),
+      error: (o, m) => p.log.error({ feature: id, ...o }, m),
+    };
+    const audit = new AuditLog(p.db);
+    const byName = new Map(templates.map((t) => [`${t.lang}/${t.name}`, t.source]));
+    const schedule: SchedulePort = {
+      once: (key, at, handlerId, payload) => p.schedule.once(`${id}:${key}`, at, `${id}:${handlerId}`, payload),
+      cancel: (key) => p.schedule.cancel(`${id}:${key}`),
+      registerHandler: (handlerId, fn) => p.schedule.registerHandler(`${id}:${handlerId}`, fn),
+    };
+    return {
+      feature: id,
+      send: (m, o) =>
+        p.outbox.enqueue(m, {
+          priority: o.priority ?? 1,
+          idempotencyKey: o.idempotencyKey,
+          ...(o.notBefore ? { notBefore: o.notBefore } : {}),
+          ...(o.deadline ? { deadline: o.deadline } : {}),
+          feature: id,
+          correlationId: currentCorrelationId() ?? newCorrelationId(),
+        }),
+      broadcast: { create: (b) => p.broadcasts.create({ ...b, feature: id }) },
+      db: guardDb(p.db, id, pack.id),
+      ai: p.ai,
+      ask: p.ask,
+      directory: p.directory,
+      schedule,
+      settings: { get: <T,>(classId?: string) => p.settings.effective<T>(id, classId) },
+      log,
+      audit: {
+        record: (e) =>
+          audit.write({
+            id: randomUUID(),
+            at: p.clock.now(),
+            correlationId: currentCorrelationId() ?? newCorrelationId(),
+            actor: `feature:${id}`,
+            action: e.action,
+            args: e.args ?? null,
+            status: e.status,
+            ...(e.result !== undefined ? { result: e.result } : {}),
+            reason: e.reason,
+          }),
+      },
+      clock: p.clock,
+      templates: {
+        render(name, data, lang = "vi") {
+          const source = byName.get(`${lang}/${name}`);
+          if (source === undefined) throw new TemplateError(`Template "${lang}/${name}" of feature "${id}" does not exist`);
+          return renderTemplate(source, data);
+        },
+      },
+      pack: services,
+    };
+  }
+}
+
+export type SelfTestFeature = {
+  id: string;
+  loaded: boolean;
+  reasonVi?: string;
+  templates: { lang: string; name: string; ok: boolean; errorVi?: string }[];
+  selfTest: "passed" | "failed" | "none";
+  errorVi?: string;
+};
+export type SelfTestReport = { ok: boolean; features: SelfTestFeature[] };
+
+export type SelfTestOptions = {
+  clock: Clock;
+  log: PlatformLog;
+  ai: AiClient;
+  assetsRoot: string;
+  /** Default: every feature of the pack. */
+  enabled?: string[];
+  ask?: AskPort;
+  schedule?: SchedulePort;
+};
+
+/**
+ * Loads the pack's features into a throwaway in-memory database (the live database is never touched), renders every
+ * template with its sample and runs each feature's own `selfTest`.
+ */
+export async function selfTest(pack: PackDef<unknown>, o: SelfTestOptions): Promise<SelfTestReport> {
+  const db = openDatabase(":memory:");
+  try {
+    const clock = o.clock;
+    migrate(db, coreMigrations({ assetsRoot: o.assetsRoot }), { clock, ownerOrder: ["core"] });
+    const settings = new SettingsRegistry(db, { now: () => clock.now(), logger: o.log });
+    registerOutboxSettings(settings);
+    registerCommandSettings(settings);
+    applyOutboxLimits(settings, SMALL_OUTBOX_LIMITS);
+    const directory = new Directory(db, clock);
+    const modes = new ModeRegistry(db, { clock, directory });
+    const outbox = new Outbox(db, { clock, settings, modeOf: (f) => modes.get(f) });
+    const events = new EventBus<Record<string, any>>(o.log); // eslint-disable-line @typescript-eslint/no-explicit-any
+    const ask: AskPort = o.ask ?? { openApproval: () => ({ id: "self-test", code: "#T0" }), isApproved: () => false };
+    const platform: Platform = {
+      db, clock, log: o.log, settings, events, directory, outbox,
+      broadcasts: new Broadcasts(db, { outbox, clock, settings, random: Math.random }),
+      drafts: new Drafts(db, { directory }),
+      commands: new CommandBus({ db, clock, directory, modes, outbox, events: events as never, ask, log: o.log as never }),
+      modes,
+      intents: new RuleIntentResolver(),
+      ai: o.ai,
+      ask,
+      schedule: o.schedule ?? { once: () => {}, cancel: () => {}, registerHandler: () => {} },
+      assetsRoot: o.assetsRoot,
+    };
+    const host = new PluginHost(platform);
+    const enabled = o.enabled ?? pack.features.map((f) => f.id);
+    const load = host.load(pack, enabled);
+    const features: SelfTestFeature[] = [];
+    for (const id of enabled) {
+      const failure = load.failed.find((f) => f.id === id);
+      if (failure || !load.loaded.includes(id)) {
+        features.push({ id, loaded: false, reasonVi: failure?.reasonVi ?? "Không tìm thấy tính năng.", templates: [], selfTest: "none" });
+        continue;
+      }
+      const entry: SelfTestFeature = { id, loaded: true, templates: [], selfTest: "none" };
+      for (const t of host.templatesOf(id)) {
+        try {
+          renderTemplate(t.source, t.sample);
+          entry.templates.push({ lang: t.lang, name: t.name, ok: true });
+        } catch (e) {
+          entry.templates.push({ lang: t.lang, name: t.name, ok: false, errorVi: `Mẫu "${t.lang}/${t.name}" không hiển thị được với dữ liệu mẫu: ${msgOf(e)}` });
+        }
+      }
+      const test = pack.features.find((f) => f.id === id)?.selfTest;
+      if (test) {
+        try {
+          await test(host.ctxOf(id)!);
+          entry.selfTest = "passed";
+        } catch (e) {
+          entry.selfTest = "failed";
+          entry.errorVi = `Tự kiểm tra thất bại: ${msgOf(e)}`;
+        }
+      }
+      features.push(entry);
+    }
+    const ok = features.every((f) => f.loaded && f.selfTest !== "failed" && f.templates.every((t) => t.ok));
+    return { ok, features };
+  } finally {
+    db.close();
+  }
+}

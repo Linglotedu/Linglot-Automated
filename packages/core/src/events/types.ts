@@ -17,3 +17,13 @@ export type CoreEvents = {
   "send.late": { outboxId: string; reason: string };
   "alert.raised": AlertEvent;
 };
+
+/** Every key of `CoreEvents`, at run time (the plugin host checks observers against it). */
+export const CORE_EVENT_NAMES = [
+  "message.received", "group.changed", "group.classified", "action.done", "workflow.finished",
+  "channel.status", "send.done", "send.skipped", "send.late", "alert.raised",
+] as const satisfies readonly (keyof CoreEvents)[];
+
+// Fails to compile when an event is added to CoreEvents but not to the list above.
+type Missing = Exclude<keyof CoreEvents, (typeof CORE_EVENT_NAMES)[number]>;
+export const _allCoreEventsListed: Missing extends never ? true : never = true;
