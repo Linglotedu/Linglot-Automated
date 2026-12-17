@@ -4,3 +4,6 @@ export * from "./time/normalize-vi.js";
 export * from "./log/correlation.js";
 export * from "./log/logger.js";
 export * from "./log/daily-file-stream.js";
+export * from "./db/database.js";
+export * from "./db/migrate.js";
+export * from "./db/additive-lint.js";
