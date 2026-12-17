@@ -1,0 +1,370 @@
+import { randomUUID } from "node:crypto";
+import type { Db } from "../db/database.js";
+import type { Clock } from "../time/clock.js";
+import type { Directory } from "../directory/directory.js";
+import type { IncomingEvent, OutgoingMessage, ThreadKind } from "../channel/channel.js";
+import type { AskPort, CommandInput, CommandOutcome } from "../commands/bus.js";
+import type { ApproverSpec, Requester } from "../commands/types.js";
+import type { EventBus } from "../events/bus.js";
+import type { CoreEvents } from "../events/types.js";
+import type { SchedulePort, PlatformLog } from "../features/feature.js";
+import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
+import { foldVi, normalizeVi } from "../time/normalize-vi.js";
+
+export type AskKind = "approval" | "question";
+export type AskOutcome = "approved" | "answered" | "rejected" | "expired";
+
+export type AskQuestion = {
+  /** Who is asked: a group thread, and/or each person's DM. */
+  to: { zaloIds?: string[]; threadId?: string };
+  /** Who may answer. Without it: the people in `to` (a thread: anyone writing in it). */
+  approver?: ApproverSpec;
+  textVi: string;
+  kind: AskKind;
+  deadline?: Date;
+  remindAt?: Date[];
+  /** Zalo IDs tried in order when the deadline passes without an answer. */
+  escalateTo?: string[];
+  context?: Record<string, unknown>;
+  /** Runs through the command bus when the ask resolves (approved for approvals, answered for questions). */
+  onResolved?: { action: string; args: unknown };
+};
+
+export type AskResult = { outcome: AskOutcome | "open"; text?: string; by?: string };
+export type AskHandle = { id: string; code: string; result(): Promise<AskResult> };
+
+export type AskCommands = { run(cmd: CommandInput): Promise<CommandOutcome>; releasePending(askId: string): void };
+
+export type AsksDeps = {
+  db: Db;
+  clock: Pick<Clock, "now">;
+  schedule: SchedulePort;
+  outbox: { enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult };
+  directory: Pick<Directory, "hasRole">;
+  events: Pick<EventBus<CoreEvents>, "on" | "emit">;
+  /** The command bus, read lazily (the bus itself needs the Asks as its AskPort). */
+  commands: () => AskCommands;
+  /** Where an approval goes when its approver names no person or thread (the control room). */
+  defaultThreadId?: () => string | undefined;
+  log: Pick<PlatformLog, "info" | "warn" | "error">;
+};
+
+type Row = {
+  id: string; code: string; kind: AskKind; text_vi: string; to_json: string; approver_json: string | null; extra_json: string;
+  remind_json: string; escalate_json: string; escalate_idx: number; context_json: string; on_resolved_json: string | null;
+  deadline_at: string | null; window_ms: number; state: AskOutcome | "open"; answer_text: string | null; resolved_by: string | null;
+  resolved_thread: string | null; continuation: "pending" | "done" | null; created_at: string; resolved_at: string | null;
+};
+
+const REMIND = "core-ask.remind";
+const DEADLINE = "core-ask.deadline";
+const MIN_WINDOW_MS = 3_600_000;
+const APPROVE_WORDS = new Set(["ok", "oke", "okay", "dong y", "duyet", "chuan", "👍"]);
+const REJECT_WORDS = new Set(["khong", "tu choi", "huy"]);
+const UNCLEAR_VI = "Linglot chưa rõ bạn trả lời yêu cầu nào — vui lòng ghi mã (#A…)";
+const CODE_RE = /#([ae])(\d+)\b/giu;
+
+/** Reduces a reply to the words that decide it: folded, punctuation and skin-tone marks dropped. */
+function decisionWord(s: string): string {
+  return foldVi(s).replace(/[\u{1F3FB}-\u{1F3FF}️]/gu, "").replace(/[.,!;:?"'()]/gu, "").replace(/\s+/gu, " ").trim();
+}
+
+/**
+ * Asks people questions and waits for the answer, across restarts. Approvals ("#A3") and questions ("#E4") are
+ * sent through the outbox; a reply is recognised by the bot message it quotes, by the code it contains, or by a
+ * 👍 on the message (approvals). Reminders, escalation and expiry run on persisted timers.
+ */
+export class Asks implements AskPort {
+  private readonly inflight = new Set<Promise<void>>();
+  private readonly listeners: ((askId: string, r: AskResult, context: Record<string, unknown>) => void)[] = [];
+
+  constructor(private readonly d: AsksDeps) {
+    d.schedule.registerHandler(REMIND, (p) => this.onRemind(p as { askId: string; i: number }));
+    d.schedule.registerHandler(DEADLINE, (p) => this.onDeadline(p as { askId: string; idx: number }));
+    d.events.on("send.done", (e) => {
+      d.db.prepare("UPDATE ask_targets SET msg_id = ? WHERE outbox_id = ?").run(e.sentRef.msgId, e.outboxId);
+    });
+  }
+
+  /** Re-runs continuations that were interrupted by a restart. Call once at start. */
+  resume(): void {
+    const rows = this.d.db.prepare("SELECT * FROM asks WHERE continuation = 'pending'").all() as Row[];
+    for (const r of rows) this.track(this.runContinuation(r.id));
+  }
+
+  /** Resolves when every running continuation has finished (for tests and shutdown). */
+  async idle(): Promise<void> {
+    while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
+  }
+
+  /** `fn` is called after an ask resolves (any outcome). */
+  onResolve(fn: (askId: string, r: AskResult, context: Record<string, unknown>) => void): void {
+    this.listeners.push(fn);
+  }
+
+  ask(q: AskQuestion): AskHandle {
+    const now = this.d.clock.now();
+    const id = randomUUID();
+    const prefix = q.kind === "approval" ? "A" : "E";
+    const create = this.d.db.transaction((): string => {
+      this.d.db.prepare("INSERT INTO ask_counters (kind, n) VALUES (?, 1) ON CONFLICT(kind) DO UPDATE SET n = n + 1").run(q.kind);
+      const n = (this.d.db.prepare("SELECT n FROM ask_counters WHERE kind = ?").get(q.kind) as { n: number }).n;
+      const code = `#${prefix}${n}`;
+      this.d.db
+        .prepare(
+          `INSERT INTO asks (id, code, kind, text_vi, to_json, approver_json, remind_json, escalate_json, context_json, on_resolved_json, deadline_at, window_ms, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          id, code, q.kind, q.textVi, JSON.stringify(q.to), q.approver ? JSON.stringify(q.approver) : null,
+          JSON.stringify((q.remindAt ?? []).map((d) => d.toISOString())), JSON.stringify(q.escalateTo ?? []),
+          JSON.stringify(q.context ?? {}), q.onResolved ? JSON.stringify(q.onResolved) : null,
+          q.deadline ? q.deadline.toISOString() : null,
+          q.deadline ? Math.max(q.deadline.getTime() - now.getTime(), MIN_WINDOW_MS) : 0, now.toISOString(),
+        );
+      return code;
+    });
+    const code = create();
+    const row = this.row(id) as Row;
+    const targets: { threadId: string; threadKind: ThreadKind }[] = [];
+    if (q.to.threadId) targets.push({ threadId: q.to.threadId, threadKind: "group" });
+    for (const z of q.to.zaloIds ?? []) targets.push({ threadId: z, threadKind: "user" });
+    if (targets.length === 0) this.d.log.warn({ askId: id }, "ask has nobody to send to");
+    this.send(row, targets, row.text_vi, 0, targets.length === 1 ? `ask:${id}` : undefined);
+    (q.remindAt ?? []).forEach((at, i) => this.d.schedule.once(`ask:${id}:remind:${i}`, at, REMIND, { askId: id, i }));
+    if (q.deadline) this.d.schedule.once(`ask:${id}:deadline:0`, q.deadline, DEADLINE, { askId: id, idx: 0 });
+    return { id, code, result: () => Promise.resolve(this.result(id)) };
+  }
+
+  /** AskPort for the command bus. */
+  openApproval(o: Parameters<AskPort["openApproval"]>[0]): { id: string; code: string } {
+    const { approver, continuation } = o;
+    const fallback = this.d.defaultThreadId?.();
+    const to = approver.zaloIds?.length ? { zaloIds: approver.zaloIds } : approver.threadId ? { threadId: approver.threadId } : fallback ? { threadId: fallback } : undefined;
+    if (!to) throw new Error("No place to send the approval: the approver names no person or thread and there is no control room");
+    const h = this.ask({
+      to, approver, textVi: o.textVi, kind: "approval",
+      ...(o.deadline ? { deadline: o.deadline } : {}),
+      onResolved: { action: continuation.action, args: continuation.args },
+      context: { continuation: { requester: continuation.requester, reason: continuation.reason } },
+    });
+    return { id: h.id, code: h.code };
+  }
+
+  isApproved(askId: string): boolean {
+    return this.row(askId)?.state === "approved";
+  }
+
+  result(askId: string): AskResult {
+    const r = this.row(askId);
+    if (!r) throw new Error(`Unknown ask ${askId}`);
+    return { outcome: r.state, ...(r.answer_text !== null ? { text: r.answer_text } : {}), ...(r.resolved_by !== null ? { by: r.resolved_by } : {}) };
+  }
+
+  /** The asks still waiting for an answer (for the admin page and tests). */
+  openAsks(): { id: string; code: string; kind: AskKind }[] {
+    return (this.d.db.prepare("SELECT id, code, kind FROM asks WHERE state = 'open' ORDER BY created_at").all() as { id: string; code: string; kind: AskKind }[]);
+  }
+
+  /**
+   * Called by the pipeline before intent resolution. True when the event answered an open ask (it is then
+   * consumed); false when it is not an answer, or comes from someone who may not answer (it then flows on).
+   */
+  tryConsume(e: IncomingEvent): boolean {
+    if (e.fromSelf) return false;
+    if (e.kind === "reaction") {
+      if (e.reaction?.emoji !== "👍") return false;
+      const ask = this.byMessage(e.reaction.targetMsgId);
+      if (!ask || ask.kind !== "approval" || !this.isAllowed(ask, e.senderId, e.threadId)) return false;
+      this.resolve(ask, { outcome: "approved" }, e);
+      return true;
+    }
+    if (e.kind !== "message" || !e.text) return false;
+    const text = e.text;
+    let ask: Row | undefined;
+    for (const m of text.matchAll(CODE_RE)) {
+      const code = `#${(m[1] as string).toUpperCase()}${m[2] as string}`;
+      const r = this.d.db.prepare("SELECT * FROM asks WHERE code = ?").get(code) as Row | undefined;
+      if (r && r.state === "open") { ask = r; break; }
+    }
+    if (!ask && e.quote) ask = this.byMessage(e.quote.msgId);
+    if (ask) {
+      if (!this.isAllowed(ask, e.senderId, e.threadId)) return false;
+      return this.answer(ask, text, e);
+    }
+    return this.answerUnnamed(text, e);
+  }
+
+  // --- matching -----------------------------------------------------------------------------------------------
+
+  /** A reply that names no code and quotes nothing. */
+  private answerUnnamed(text: string, e: IncomingEvent): boolean {
+    const open = (this.d.db
+      .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?) ORDER BY a.created_at")
+      .all(e.threadId) as Row[]).filter((a) => this.isAllowed(a, e.senderId, e.threadId));
+    if (open.length === 1 && e.threadKind === "user") return this.answer(open[0] as Row, text, e);
+    const word = decisionWord(text);
+    if (open.length >= 2 && (APPROVE_WORDS.has(word) || REJECT_WORDS.has(word))) {
+      this.d.outbox.enqueue(
+        { threadId: e.threadId, threadKind: e.threadKind, text: UNCLEAR_VI, quote: e.ref },
+        { priority: 1, idempotencyKey: `ask-unclear:${e.threadId}:${e.senderId}:${open.map((a) => a.id).join(",")}`, feature: "core-ask", correlationId: `ask-unclear:${e.msgId}` },
+      );
+      return true;
+    }
+    return false;
+  }
+
+  private answer(ask: Row, text: string, e: IncomingEvent): boolean {
+    const own = new RegExp(`${ask.code}\\b`, "giu");
+    const rest = normalizeVi(text.replace(own, " "));
+    if (rest === "") return false;
+    if (ask.kind === "approval") {
+      const word = decisionWord(rest);
+      if (APPROVE_WORDS.has(word)) { this.resolve(ask, { outcome: "approved" }, e); return true; }
+      if (REJECT_WORDS.has(word)) { this.resolve(ask, { outcome: "rejected" }, e); return true; }
+    }
+    this.resolve(ask, { outcome: "answered", text: rest }, e);
+    return true;
+  }
+
+  private byMessage(msgId: string): Row | undefined {
+    return this.d.db
+      .prepare("SELECT a.* FROM asks a JOIN ask_targets t ON t.ask_id = a.id WHERE t.msg_id = ? AND a.state = 'open' ORDER BY a.created_at DESC LIMIT 1")
+      .get(msgId) as Row | undefined;
+  }
+
+  private isAllowed(a: Row, sender: string, threadId: string): boolean {
+    if ((JSON.parse(a.extra_json) as string[]).includes(sender)) return true;
+    const to = JSON.parse(a.to_json) as AskQuestion["to"];
+    if (!a.approver_json) return (to.zaloIds ?? []).includes(sender) || (to.threadId !== undefined && to.threadId === threadId);
+    const ap = JSON.parse(a.approver_json) as ApproverSpec;
+    if (ap.zaloIds?.includes(sender)) return true;
+    if (ap.role !== undefined) {
+      return this.d.directory.hasRole(sender, "admin") || this.d.directory.hasRole(sender, ap.role, ap.ownClass ? ap.classId : undefined);
+    }
+    if (ap.threadId !== undefined && !ap.zaloIds?.length) {
+      return threadId === ap.threadId && (this.d.directory.hasRole(sender, "bql") || this.d.directory.hasRole(sender, "admin"));
+    }
+    return false;
+  }
+
+  // --- resolving ----------------------------------------------------------------------------------------------
+
+  private resolve(ask: Row, r: { outcome: AskOutcome; text?: string }, by?: IncomingEvent): void {
+    const now = this.d.clock.now().toISOString();
+    const runs = r.outcome === "approved" ? ask.kind === "approval" : r.outcome === "answered" ? ask.kind === "question" : false;
+    const hasContinuation = runs && ask.on_resolved_json !== null;
+    const changed = this.d.db
+      .prepare(
+        "UPDATE asks SET state = ?, answer_text = ?, resolved_by = ?, resolved_thread = ?, continuation = ?, resolved_at = ? WHERE id = ? AND state = 'open'",
+      )
+      .run(r.outcome, r.text ?? null, by?.senderId ?? null, by?.threadId ?? null, hasContinuation ? "pending" : null, now, ask.id).changes;
+    if (changed === 0) return;
+    this.cancelTimers(ask);
+    const result: AskResult = { outcome: r.outcome, ...(r.text !== undefined ? { text: r.text } : {}), ...(by ? { by: by.senderId } : {}) };
+    this.d.log.info({ askId: ask.id, code: ask.code, outcome: r.outcome }, "ask resolved");
+    this.track(this.afterResolve(ask, result, hasContinuation));
+  }
+
+  private async afterResolve(ask: Row, result: AskResult, hasContinuation: boolean): Promise<void> {
+    const context = JSON.parse(ask.context_json) as Record<string, unknown>;
+    if (hasContinuation) await this.runContinuation(ask.id);
+    else this.d.commands().releasePending(ask.id);
+    for (const fn of this.listeners) {
+      try { fn(ask.id, result, context); } catch (err) { this.d.log.error({ err, askId: ask.id }, "ask listener failed"); }
+    }
+    await this.d.events.emit("workflow.finished", {
+      workflowId: ask.id, status: result.outcome === "expired" ? "cancelled" : "done", at: this.d.clock.now(), outcome: result.outcome,
+    });
+  }
+
+  private async runContinuation(askId: string): Promise<void> {
+    const ask = this.row(askId);
+    if (!ask || ask.continuation !== "pending" || !ask.on_resolved_json) return;
+    const on = JSON.parse(ask.on_resolved_json) as { action: string; args: unknown };
+    const context = JSON.parse(ask.context_json) as { continuation?: { requester: Requester; reason: string } };
+    const responder: Requester = { kind: "person", zaloId: ask.resolved_by ?? "", threadId: ask.resolved_thread ?? "" };
+    try {
+      if (ask.kind === "approval") {
+        await this.d.commands().run({
+          action: on.action, args: on.args, requester: context.continuation?.requester ?? responder,
+          reason: context.continuation?.reason ?? `approved ${ask.code}`, confirmed: true, confirmedBy: { askId },
+        });
+      } else {
+        const outcome = this.result(askId);
+        const args = { ...(typeof on.args === "object" && on.args !== null ? on.args : {}), askOutcome: outcome };
+        await this.d.commands().run({ action: on.action, args, requester: responder, reason: `answer to ${ask.code}`, confirmedBy: { askId } });
+      }
+      this.d.db.prepare("UPDATE asks SET continuation = 'done' WHERE id = ?").run(askId);
+    } catch (err) {
+      this.d.log.error({ err, askId }, "ask continuation failed; it will be retried at the next start");
+    }
+  }
+
+  // --- timers -------------------------------------------------------------------------------------------------
+
+  private onRemind(p: { askId: string; i: number }): Promise<void> {
+    const ask = this.row(p.askId);
+    if (!ask || ask.state !== "open") return Promise.resolve();
+    this.send(ask, this.currentTargets(ask), `Nhắc: ${ask.text_vi}`, ask.escalate_idx, undefined, `:remind${p.i}`);
+    return Promise.resolve();
+  }
+
+  private onDeadline(p: { askId: string; idx: number }): Promise<void> {
+    const ask = this.row(p.askId);
+    if (!ask || ask.state !== "open" || ask.escalate_idx !== p.idx) return Promise.resolve();
+    const chain = JSON.parse(ask.escalate_json) as string[];
+    const next = chain[ask.escalate_idx];
+    if (next === undefined) {
+      this.resolve(ask, { outcome: "expired" });
+      return Promise.resolve();
+    }
+    const idx = ask.escalate_idx + 1;
+    const extra = [...(JSON.parse(ask.extra_json) as string[]), next];
+    const deadline = new Date(this.d.clock.now().getTime() + ask.window_ms);
+    this.d.db.prepare("UPDATE asks SET escalate_idx = ?, extra_json = ?, deadline_at = ? WHERE id = ?").run(idx, JSON.stringify(extra), deadline.toISOString(), ask.id);
+    this.send(this.row(ask.id) as Row, [{ threadId: next, threadKind: "user" }], `Chuyển tiếp (chưa có người trả lời): ${ask.text_vi}`, idx, undefined, `:esc${idx}`);
+    this.d.schedule.once(`ask:${ask.id}:deadline:${idx}`, deadline, DEADLINE, { askId: ask.id, idx });
+    return Promise.resolve();
+  }
+
+  private cancelTimers(ask: Row): void {
+    const reminders = JSON.parse(ask.remind_json) as string[];
+    reminders.forEach((_, i) => this.d.schedule.cancel(`ask:${ask.id}:remind:${i}`));
+    const chain = JSON.parse(ask.escalate_json) as string[];
+    for (let i = 0; i <= chain.length; i++) this.d.schedule.cancel(`ask:${ask.id}:deadline:${i}`);
+  }
+
+  // --- sending ------------------------------------------------------------------------------------------------
+
+  private currentTargets(ask: Row): { threadId: string; threadKind: ThreadKind }[] {
+    const rows = this.d.db
+      .prepare("SELECT DISTINCT t.thread_id AS threadId, a.to_json AS to_json FROM ask_targets t JOIN asks a ON a.id = t.ask_id WHERE t.ask_id = ? AND t.round = ?")
+      .all(ask.id, ask.escalate_idx) as { threadId: string; to_json: string }[];
+    const to = JSON.parse(ask.to_json) as AskQuestion["to"];
+    return rows.map((r) => {
+      const threadKind: ThreadKind = r.threadId === to.threadId ? "group" : "user";
+      return { threadId: r.threadId, threadKind };
+    });
+  }
+
+  private send(ask: Row, targets: { threadId: string; threadKind: ThreadKind }[], text: string, round: number, key?: string, suffix = ""): void {
+    for (const t of targets) {
+      const r = this.d.outbox.enqueue(
+        { threadId: t.threadId, threadKind: t.threadKind, text: `${text}\n${ask.code}` },
+        { priority: 1, idempotencyKey: `${key ?? `ask:${ask.id}${suffix}:${t.threadId}`}`, feature: "core-ask", correlationId: `ask:${ask.id}` },
+      );
+      if (r.dropped || r.id === "") continue;
+      this.d.db.prepare("INSERT OR IGNORE INTO ask_targets (ask_id, outbox_id, thread_id, round) VALUES (?, ?, ?, ?)").run(ask.id, r.id, t.threadId, round);
+    }
+  }
+
+  private row(id: string): Row | undefined {
+    return this.d.db.prepare("SELECT * FROM asks WHERE id = ?").get(id) as Row | undefined;
+  }
+
+  private track(p: Promise<void>): void {
+    const tracked = p.catch((err: unknown) => this.d.log.error({ err }, "ask follow-up failed")).finally(() => this.inflight.delete(tracked));
+    this.inflight.add(tracked);
+  }
+}

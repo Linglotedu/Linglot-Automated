@@ -112,7 +112,8 @@ export type JobDef = {
   run: (ctx: FeatureCtx<AnyEvent>, info: { classId?: string; scheduledFor: Date; late: boolean }) => Promise<void>;
 };
 
-export type WorkflowDef = { id: string };
+import type { WorkflowDef } from "../workflows/engine.js";
+export type { WorkflowDef };
 
 export type FeatureDef = {
   /** kebab-case */

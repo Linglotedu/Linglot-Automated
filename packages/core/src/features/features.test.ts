@@ -324,15 +324,16 @@ describe("PluginHost", () => {
 
   it("registers intents and collects jobs and workflows", () => {
     const job = { id: "tick", schedule: () => ({ cron: "0 8 * * *" }), catchUpMinutes: 60, run: async () => {} };
+    const wf = { id: "wf", initial: "a", states: { a: {} }, final: ["a"] };
     const f = feat("rich", {
-      jobs: [job], workflows: [{ id: "wf" }],
+      jobs: [job], workflows: [wf],
       actions: [defineAction({ id: "rich/hi", feature: "rich", args: z.object({}), permission: ["scheduler"], idempotencyKey: () => "k", run: () => Promise.resolve({}) })],
       intents: [{ action: "rich/hi", feature: "rich", patterns: [/\bchao\b/], args: () => ({}) }],
     });
     const host = new PluginHost(platform);
     host.load(pack([f]), ["rich"]);
     expect(host.report().jobs).toEqual([{ feature: "rich", job }]);
-    expect(host.report().workflows).toEqual([{ feature: "rich", workflow: { id: "wf" } }]);
+    expect(host.report().workflows).toEqual([{ feature: "rich", workflow: wf }]);
     return platform.intents.resolve({ text: "Chào", allowed: [{ id: "rich/hi", feature: "rich" }] }).then((i) => {
       expect(i?.action).toBe("rich/hi");
     });
