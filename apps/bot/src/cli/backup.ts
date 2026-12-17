@@ -1,0 +1,57 @@
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { createBackup, DB_FILE, isEncryptedBackup, loadMachineConfig, openDatabase, prepareMove, restoreBackup } from "@linglot/core";
+import { lockHolder } from "@linglot/runtime";
+import { moveHost, stamp, type Command } from "./common.js";
+
+/**
+ * `backup [--media] [--for-move]`: a manual backup to `data/backups/linglot-manual-<time>.tar.gz` (the nightly
+ * pruning leaves it alone). `--for-move` asks for a passphrase, packs the secrets into an encrypted archive, marks
+ * the folder MOVED and stops and disables the service (§7.8).
+ */
+export const backup: Command = async (env, { flags, dataDir }) => {
+  const dbFile = join(dataDir, DB_FILE);
+  if (!existsSync(dbFile)) {
+    env.err(`Chưa có cơ sở dữ liệu trong ${dataDir}; không có gì để sao lưu.`);
+    return 1;
+  }
+  const machine = loadMachineConfig(dataDir);
+  const host = env.createHost(machine);
+  const db = openDatabase(dbFile);
+  try {
+    if (flags["for-move"]) {
+      const passphrase = await env.askSecret("Mật khẩu cho bản chuyển máy (ít nhất 8 ký tự, ghi lại cẩn thận): ");
+      const file = await prepareMove({ dataDir, db, host: moveHost(host), passphrase, includeMedia: flags.media !== false, clock: env.clock, version: env.version, hostName: machine.host });
+      env.out(`Đã tạo bản chuyển máy: ${file}`);
+      env.out("Thư mục dữ liệu ở máy này đã được đánh dấu MOVED; bot sẽ không chạy lại ở đây.");
+      return 0;
+    }
+    mkdirSync(join(dataDir, "backups"), { recursive: true });
+    const out = join(dataDir, "backups", `linglot-manual-${stamp(env.clock)}.tar.gz`);
+    const r = await createBackup({ dataDir, outFile: out, includeMedia: flags.media === true, db, clock: env.clock, version: env.version, host: machine.host });
+    env.out(`Đã sao lưu: ${r.file} (${Math.ceil(r.bytes / 1024)} KB).`);
+    return 0;
+  } finally {
+    db.close();
+  }
+};
+
+/** `restore <file> [--force]`: the bot must be stopped. Asks for the passphrase of an encrypted archive. */
+export const restore: Command = async (env, { flags, positionals, dataDir }) => {
+  const file = positionals[0];
+  if (!file) {
+    env.err("Cần chỉ ra tệp sao lưu: restore <tệp>");
+    return 1;
+  }
+  const holder = lockHolder(dataDir);
+  if (holder) {
+    env.err(`Bot đang chạy (tiến trình ${holder.pid}); dừng bot trước khi khôi phục.`);
+    return 1;
+  }
+  const machine = loadMachineConfig(dataDir);
+  const host = env.createHost(machine);
+  const passphrase = (await isEncryptedBackup(file)) ? await env.askSecret("Mật khẩu của bản sao lưu: ") : undefined;
+  await restoreBackup({ clock: env.clock, file, dataDir, force: flags.force === true, host: moveHost(host), ...(passphrase !== undefined ? { passphrase } : {}) });
+  env.out(`Đã khôi phục ${file} vào ${dataDir}.`);
+  return 0;
+};

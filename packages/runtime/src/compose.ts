@@ -1,0 +1,392 @@
+import { existsSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
+import {
+  Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, DB_FILE, Directory, Dispatcher, Drafts,
+  EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, migrate, MigrationError, ModeRegistry, Limiter,
+  openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
+  TelegramSink, testModeAllowList, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID,
+  type AiClient, type AlertLimits, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
+  type HealthPhase, type LoadReport, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
+} from "@linglot/core";
+import { aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
+import { KNOWN_SECRET_NAMES, type Host } from "@linglot/host";
+import { createLauncherLink, type LauncherLink } from "./launcher-link.js";
+import { acquireBotLock, type BotLock } from "./lock.js";
+
+export type ComposeOptions = {
+  dataDir: string;
+  /** Install root (`C:\Linglot`), or the repository in development. */
+  root: string;
+  host: Host;
+  channel: Channel;
+  /** Default: the AI gateway with this machine's keys. */
+  ai?: AiClient;
+  clock: Clock;
+  /** Everything runs, nothing reaches Zalo: sends are logged (without text) and recorded as sent. */
+  dryRun: boolean;
+  pack: PackDef<unknown>;
+  /** Pack features to load; default all. `core-maintenance` is always loaded. */
+  enabled?: string[];
+  /** Folder with `migrations/` (and `migrations/ai/`, `prompts/` in a bundle). In development: packages/core. */
+  assetsRoot: string;
+  version?: string;
+  /** For the clock check. Default the global fetch. */
+  fetchImpl?: typeof fetch;
+  /** Default: the IPC link to the launcher (a no-op when the bot was not started by it). */
+  launcher?: LauncherLink;
+  /** Default: a daily file logger in `data/logs`. A logger passed in is not closed by `stop()`. */
+  log?: ClosableLogger;
+  random?: () => number;
+  /** Heartbeat period; default 30 s. */
+  heartbeatMs?: number;
+};
+
+export type BotPhase = HealthPhase | "stopped";
+
+export type BotStatus = {
+  phase: BotPhase;
+  version: string;
+  pid: number;
+  dryRun: boolean;
+  channel: ChannelStatus;
+  queue: { queued: number; drafts: number };
+  features: LoadReport;
+  familyHold?: string;
+};
+
+/** The wired services, for the admin page (Task 24) and the test bot (Task 23b). */
+export type BotServices = {
+  db: Db;
+  machine: MachineConfig;
+  log: ClosableLogger;
+  events: EventBus<CoreEvents>;
+  settings: SettingsRegistry;
+  directory: Directory;
+  archive: Archive;
+  modes: ModeRegistry;
+  outbox: Outbox;
+  dispatcher: Dispatcher;
+  broadcasts: Broadcasts;
+  drafts: Drafts;
+  commands: CommandBus;
+  asks: Asks;
+  workflows: WorkflowEngine;
+  scheduler: Scheduler;
+  alerts: Alerts;
+  plugins: PluginHost;
+  pipeline: Pipeline;
+  ai: AiClient;
+  launcher: LauncherLink;
+  /** Runs the clock check now (also hourly as a job). */
+  checkClock(): Promise<void>;
+};
+
+export type Bot = {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  status(): BotStatus;
+  services: BotServices;
+};
+
+/** compose refused to build a bot (moved data folder, another bot running). `messageVi` is for people. */
+export class BotRefusedError extends Error {
+  constructor(readonly reason: "moved" | "locked", readonly messageVi: string) {
+    super(`Bot refused to start: ${reason}`);
+    this.name = "BotRefusedError";
+  }
+}
+
+export const MOVED_MESSAGE_VI = "Dữ liệu trên máy này đã được chuyển sang máy khác (có tệp MOVED.txt). Bot không chạy ở đây nữa. Xóa MOVED.txt nếu thật sự muốn chạy lại trên máy này.";
+
+/** Sends nothing to Zalo; the outbox still records the message as sent (dry run). */
+function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Channel {
+  let n = 0;
+  const ref = (): SentRef => {
+    n++;
+    return { msgId: `dry-${n}`, cliMsgId: `dry-cli-${n}`, at: clock.now() };
+  };
+  return {
+    start: (fn) => inner.start(fn),
+    send: (m: OutgoingMessage) => {
+      log.info({ threadId: m.threadId, threadKind: m.threadKind, images: m.images?.length ?? 0, files: m.files?.length ?? 0 }, "dry run: message not sent");
+      return Promise.resolve(ref());
+    },
+    react: (r, emoji) => {
+      log.info({ threadId: r.threadId, emoji }, "dry run: reaction not sent");
+      return Promise.resolve();
+    },
+    listGroups: () => inner.listGroups(),
+    groupMembers: (id) => inner.groupMembers(id),
+    downloadMedia: (a) => inner.downloadMedia(a),
+    status: () => inner.status(),
+    ...("stop" in inner && typeof inner.stop === "function" ? { stop: () => (inner as { stop(): void }).stop() } : {}),
+  };
+}
+
+/** Outbox senders that belong to the core, not to a feature (pipeline replies, asks). */
+const CORE_SENDERS = new Set(["core-pipeline", "core-ask"]);
+const AI_KEY_NAMES = KNOWN_SECRET_NAMES.filter((n) => n.startsWith("AI_"));
+const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Wires every package into one bot (boot order in compose-notes.md). Refuses (`BotRefusedError`) when the data folder
+ * was moved away or another bot holds `data/bot.lock`. The first heartbeat (`starting`) is written before anything
+ * else is opened. Nothing is sent and the channel is not started until `start()`.
+ */
+export async function compose(o: ComposeOptions): Promise<Bot> {
+  const { dataDir, clock } = o;
+  if (isMoved(dataDir)) throw new BotRefusedError("moved", MOVED_MESSAGE_VI);
+  let lock: BotLock;
+  try {
+    lock = acquireBotLock(dataDir, { startedAt: clock.now().toISOString() });
+  } catch (err) {
+    if (err instanceof Error && "messageVi" in err) throw new BotRefusedError("locked", (err as Error & { messageVi: string }).messageVi);
+    throw err;
+  }
+
+  const version = o.version ?? "0.0.0-dev";
+  let phase: BotPhase = "starting";
+  let features: LoadReport = { loaded: [], failed: [] };
+  let dispatcherRef: Dispatcher | undefined;
+  let dbRef: Db | undefined;
+  const count = (state: string): number => (dbRef ? (dbRef.prepare("SELECT COUNT(*) AS n FROM outbox WHERE state = ?").get(state) as { n: number }).n : 0);
+  const status = (): BotStatus => {
+    const channel = o.channel.status();
+    const live: BotPhase = phase === "running" && channel.needsQr ? "needs-qr" : phase;
+    const hold = dispatcherRef?.familyHoldReason();
+    return {
+      phase: live, version, pid: process.pid, dryRun: o.dryRun, channel,
+      queue: { queued: count("queued"), drafts: count("draft") }, features,
+      ...(hold !== undefined ? { familyHold: hold } : {}),
+    };
+  };
+  const heartbeat = new Heartbeat({
+    file: join(dataDir, "health.json"),
+    clock,
+    ...(o.heartbeatMs !== undefined ? { intervalMs: o.heartbeatMs } : {}),
+    snapshot: () => {
+      const s = status();
+      return { ...s, phase: s.phase === "stopped" ? "stopping" : s.phase };
+    },
+  });
+  heartbeat.beat();
+
+  const ownsLog = o.log === undefined;
+  let log: ClosableLogger | undefined;
+  let db: Db | undefined;
+  try {
+    const machine = loadMachineConfig(dataDir);
+    log = o.log ?? createLogger({ dir: join(dataDir, "logs"), clock });
+    const logger = log;
+    mkdirSync(join(dataDir, "db"), { recursive: true });
+    db = openDatabase(join(dataDir, DB_FILE));
+    dbRef = db;
+    const integrity = integrityCheck(db);
+    await sweepStaging(dataDir, clock);
+
+    // Core and AI schema first (M6). A database that already has data is snapshotted before its first pending migration.
+    const hadSchema = (db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = '_migrations'").get() as { n: number }).n > 0;
+    const aiAssets = existsSync(join(o.assetsRoot, "migrations", "ai")) ? { assetsRoot: o.assetsRoot } : {};
+    const theDb = db;
+    const base = migrate(theDb, [...coreMigrations({ assetsRoot: o.assetsRoot }), ...aiMigrations(aiAssets)], {
+      clock,
+      ownerOrder: ["core", "ai"],
+      beforeFirst: () => {
+        if (!hadSchema) return;
+        const dir = join(dataDir, "backups");
+        mkdirSync(dir, { recursive: true });
+        const file = join(dir, `pre-migrate-${clock.now().toISOString().replace(/[-:]/g, "").slice(0, 15)}.sqlite`);
+        theDb.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+      },
+    });
+    const broken = base.failures[0];
+    if (broken) throw new MigrationError(broken.owner, broken.id, broken.error);
+
+    const settings = new SettingsRegistry(db, { now: () => clock.now(), logger });
+    registerCoreSettings(settings);
+    registerAiSettings(settings);
+
+    const events = new EventBus<CoreEvents>(logger);
+    const getSecret = (name: string): Promise<string | undefined> => o.host.secrets.get(name);
+    const alerts = new Alerts({
+      events, clock, db, log: logger,
+      sinks: [
+        new TelegramSink({ getSecret, log: logger }),
+        new EmailSink({ getSecret, getRecipients: () => settings.effective<{ emailTo: string[] }>("alerts").emailTo, log: logger }),
+      ],
+      limits: () => {
+        const s = settings.effective<AlertLimits>("alerts");
+        return { maxPerMinute: s.maxPerMinute, maxPerMinutePerSink: s.maxPerMinutePerSink, maxCriticalPerMinute: s.maxCriticalPerMinute };
+      },
+    });
+    const stopAlerts = alerts.start();
+    try {
+      await alerts.drainPendingFiles(join(dataDir, "alerts", "pending"));
+    } catch (err) {
+      logger.warn({ err: msgOf(err) }, "pending alert files could not be read");
+    }
+    if (integrity !== "ok") {
+      alerts.raise({ level: "critical", key: "db.integrity", titleVi: "Cơ sở dữ liệu có lỗi khi khởi động", detailVi: `Kiểm tra toàn vẹn báo: ${integrity}. Báo Tri ngay; bản sao lưu gần nhất vẫn còn.` });
+    }
+
+    const pinned = (): { controlGroupId?: string; testGroupId?: string } => ({
+      ...(machine.controlGroupId !== undefined ? { controlGroupId: machine.controlGroupId } : {}),
+      ...(machine.testGroupId !== undefined ? { testGroupId: machine.testGroupId } : {}),
+    });
+    const archive = new Archive(db, clock);
+    const directory = new Directory(db, clock, logger);
+    const modes = new ModeRegistry(db, { clock, directory });
+    // The platform's own replies (command results, approval questions) are not features: they always send.
+    // A feature's own sends follow its mode.
+    const outbox = new Outbox(db, { clock, settings, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)) });
+    const limiter = new Limiter(db, { settings, lastIncomingAt: (t) => archive.lastIncomingAt(t) });
+    const allowList = testModeAllowList({ testMode: machine.testMode, testAllowList: machine.testAllowList, ...(machine.testGroupId !== undefined ? { testGroupId: machine.testGroupId } : {}) });
+    const random = o.random ?? Math.random;
+    const channel = o.dryRun ? dryRunChannel(o.channel, clock, logger) : o.channel;
+    const dispatcher = new Dispatcher({
+      outbox, limiter, channel, directory, archive, bus: events, settings, clock, random, pinned, logger,
+      allowedThreads: () => allowList,
+    });
+    dispatcherRef = dispatcher;
+    const broadcasts = new Broadcasts(db, { outbox, clock, settings, random, logger });
+    const drafts = new Drafts(db, { directory });
+
+    let ai: AiClient;
+    let aiProbe: (() => Promise<{ ok: boolean; detail: string }>) | undefined;
+    if (o.ai) {
+      ai = o.ai;
+    } else {
+      const gateway = createAiGateway({
+        db, clock, settings, getSecret, log: logger, events,
+        promptsRoot: join(o.assetsRoot, "prompts"),
+        mediaRoot: join(dataDir, "media"),
+        ...(o.fetchImpl ? { fetchImpl: o.fetchImpl } : {}),
+      });
+      ai = gateway;
+      aiProbe = () => gateway.probe();
+    }
+
+    const theDb2 = db;
+    const scheduler = new Scheduler({
+      db, clock, bus: events, log: logger,
+      jobs: () => plugins.report().jobs,
+      ctxOf: (f) => plugins.ctxOf(f),
+      settingsOf: (f, classId) => settings.effective(f, classId),
+      // Until the pack provides its own class list (Task 29), the classes are those of active classified groups.
+      listClasses: () => (theDb2.prepare("SELECT DISTINCT class_id FROM dir_groups WHERE class_id IS NOT NULL AND active = 1 ORDER BY class_id").all() as { class_id: string }[]).map((r) => r.class_id),
+    });
+    const asks = new Asks({
+      db, clock, schedule: scheduler, outbox, directory, events,
+      commands: () => commands,
+      defaultThreadId: () => machine.controlGroupId,
+      log: logger,
+    });
+    const commands: CommandBus = new CommandBus({
+      db, clock, directory, modes, outbox, events, ask: asks, log: logger,
+      approvalHours: () => settings.effective<{ approvalHours: number }>("commands").approvalHours,
+    });
+    const intents = new RuleIntentResolver();
+    const workflows = new WorkflowEngine({ db, clock, schedule: scheduler, asks, events, log: logger });
+
+    const hasAiKey = async (): Promise<boolean> => {
+      for (const n of AI_KEY_NAMES) {
+        try {
+          if (await o.host.secrets.get(n)) return true;
+        } catch {
+          // unreadable: counts as missing
+        }
+      }
+      return false;
+    };
+    const maintenance = createCoreMaintenance({
+      dataDir, db, clock, log: logger, alerts, archive,
+      settings: () => settings.effective<MaintenanceSettings>(CORE_MAINTENANCE_ID),
+      backupCopyDir: () => {
+        try {
+          return loadMachineConfig(dataDir).backupCopyDir;
+        } catch {
+          return machine.backupCopyDir;
+        }
+      },
+      getSecret, hasAiKey,
+      ...(aiProbe ? { aiProbe } : {}),
+      fetchImpl: o.fetchImpl ?? fetch,
+      holdFamily: (reason) => dispatcher.holdFamily(reason),
+      version, hostName: machine.host,
+    });
+
+    const platform: Platform = {
+      db, clock, log: logger, settings, events: events as Platform["events"], directory, outbox, broadcasts, drafts, commands, modes, intents, ai, ask: asks,
+      schedule: scheduler, assetsRoot: o.assetsRoot,
+    };
+    const plugins = new PluginHost(platform);
+    features = plugins.load(withCoreFeatures(o.pack, [maintenance.feature]), enabledWithCore(o.pack, o.enabled));
+    for (const w of plugins.report().workflows) workflows.register(w.workflow);
+    for (const f of features.failed) {
+      alerts.raise({ level: "warn", key: `feature-failed:${f.id}`, titleVi: `Tính năng ${f.id} không nạp được`, detailVi: f.reasonVi });
+    }
+
+    const pipeline = new Pipeline({
+      archive, directory, events, asks, commands, resolver: intents, probe: intents, outbox, settings, pinned, clock, log: logger,
+      meId: () => o.channel.status().account?.id,
+    });
+    const launcher = o.launcher ?? createLauncherLink();
+
+    let channelStart: Promise<void> | undefined;
+    const services: BotServices = {
+      db, machine, log: logger, events, settings, directory, archive, modes, outbox, dispatcher, broadcasts, drafts, commands, asks, workflows,
+      scheduler, alerts, plugins, pipeline, ai, launcher, checkClock: () => maintenance.checkClock(),
+    };
+    const theDb3 = db;
+
+    return {
+      services,
+      status,
+      start() {
+        scheduler.start();
+        asks.resume();
+        dispatcher.start();
+        broadcasts.start();
+        channelStart = channel.start((e) => void pipeline.handle(e)).catch((err: unknown) => {
+          logger.error({ err: msgOf(err) }, "channel failed to start");
+          alerts.raise({ level: "critical", key: "channel.start", titleVi: "Không kết nối được Zalo", detailVi: `Kênh Zalo không khởi động được: ${msgOf(err)}` });
+        });
+        phase = "running";
+        heartbeat.start();
+        void maintenance.checkClock().catch((err: unknown) => logger.warn({ err: msgOf(err) }, "clock check failed"));
+        logger.info({ version, dryRun: o.dryRun, loaded: features.loaded.length, failed: features.failed.length }, "bot started");
+        return Promise.resolve();
+      },
+      async stop() {
+        if (phase === "stopped") return;
+        phase = "stopping";
+        heartbeat.beat();
+        (channel as Channel & { stop?: () => void }).stop?.();
+        await channelStart;
+        await scheduler.stop();
+        broadcasts.stop();
+        await dispatcher.stop();
+        await asks.idle();
+        await workflows.idle();
+        await alerts.flush();
+        stopAlerts();
+        heartbeat.stop();
+        heartbeat.beat();
+        launcher.close();
+        logger.info({}, "bot stopped");
+        phase = "stopped";
+        dbRef = undefined;
+        theDb3.close();
+        if (ownsLog) await logger.close();
+        lock.release();
+      },
+    };
+  } catch (err) {
+    heartbeat.stop();
+    dbRef = undefined;
+    db?.close();
+    if (ownsLog) await log?.close();
+    lock.release();
+    throw err;
+  }
+}

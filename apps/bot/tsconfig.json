@@ -1,5 +1,14 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "src", "outDir": "dist" },
-  "include": ["src"]
+  "include": ["src"],
+  "references": [
+    { "path": "../../packages/core" },
+    { "path": "../../packages/ai" },
+    { "path": "../../packages/host" },
+    { "path": "../../packages/channel-zalo" },
+    { "path": "../../packages/runtime" },
+    { "path": "../../packages/testkit" },
+    { "path": "../../packs/linglot" }
+  ]
 }
