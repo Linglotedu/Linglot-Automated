@@ -12,7 +12,8 @@ CREATE TABLE jobs (
   last_error           TEXT,
   running_for          TEXT,
   consecutive_failures INTEGER NOT NULL DEFAULT 0,
-  paused_reason        TEXT
+  paused_reason        TEXT,
+  active               INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX idx_jobs_feature ON jobs (feature);
 

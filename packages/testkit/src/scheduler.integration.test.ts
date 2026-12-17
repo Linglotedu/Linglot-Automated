@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { coreMigrations, EventBus, migrate, openDatabase, Scheduler, vnDate, type CoreEvents, type Db, type FeatureCtx, type JobDef } from "@linglot/core";
+import { coreMigrations, type Clock, EventBus, migrate, openDatabase, Scheduler, vnDate, type CoreEvents, type Db, type FeatureCtx, type JobDef } from "@linglot/core";
 import { FakeClock } from "./fake-clock.js";
 
 type Call = { classId?: string; scheduledFor: string; late: boolean };
@@ -21,14 +21,14 @@ let scheduler: Scheduler;
 const SAT = 19; // 2026-12-19 is a Saturday in Vietnam
 const vn = (day: number, hh: number, mm = 0) => vnDate(2026, 12, day, hh, mm);
 
-function make(): Scheduler {
+function make(over: { clock?: Clock; resyncMs?: number; ctx?: boolean } = {}): Scheduler {
   const bus = new EventBus<CoreEvents>();
   bus.on("alert.raised", (a) => void alerts.push(a));
   return new Scheduler({
-    db, clock, bus,
+    db, clock: over.clock ?? clock, bus, resyncMs: over.resyncMs ?? 365 * 86_400_000,
     log: { info: () => {}, warn: () => {}, error: () => {} },
     jobs: () => jobs,
-    ctxOf: () => ({}) as FeatureCtx,
+    ctxOf: () => (over.ctx === false ? undefined : ({} as FeatureCtx)),
     settingsOf: (_f, classId) => (classId === undefined ? settings : { ...settings, ...(settings[classId] as object | undefined) }),
     listClasses: () => classes,
   });
@@ -42,6 +42,28 @@ const recorder = (): JobDef["run"] => (_ctx, info) => {
 
 function addJob(over: Partial<JobDef> = {}): void {
   jobs.push({ feature: "hw", job: { id: "post", schedule: () => ({ cron: "0 17 * * 6" }), catchUpMinutes: 180, run: recorder(), ...over } });
+}
+
+/** A clock whose time can jump without firing timers, like a PC waking from sleep. */
+class ManualClock implements Clock {
+  timers: { at: number; fn: () => void }[] = [];
+  constructor(public t: number) {}
+  now(): Date { return new Date(this.t); }
+  sleep(): Promise<void> { return Promise.resolve(); }
+  setTimer(at: Date, fn: () => void): () => void {
+    if (at.getTime() <= this.t) { fn(); return () => {}; }
+    const e = { at: at.getTime(), fn };
+    this.timers.push(e);
+    return () => { this.timers = this.timers.filter((x) => x !== e); };
+  }
+  /** Fires only the earliest timer (the resync tick), the way a woken PC delivers one late timer first. */
+  async fireEarliest(): Promise<void> {
+    const e = [...this.timers].sort((a, b) => a.at - b.at)[0];
+    if (!e) return;
+    this.timers = this.timers.filter((x) => x !== e);
+    e.fn();
+    for (let i = 0; i < 20; i++) await new Promise<void>((r) => setImmediate(r));
+  }
 }
 
 beforeEach(() => {
@@ -265,5 +287,111 @@ describe("one-off timers", () => {
     expect(tries).toBe(3);
     expect(alerts.map((a) => a.key)).toEqual(["timer-failed:k"]);
     expect(db.prepare("SELECT COUNT(*) AS c FROM timers").get()).toEqual({ c: 0 });
+  });
+});
+
+describe("handles and resync", () => {
+  it("fires a past-due timer when its handler registers after start", async () => {
+    scheduler.start();
+    scheduler.once("k", vn(18, 11), "h", 1); // already past due
+    await clock.advance(0);
+    expect(alerts.map((a) => a.key)).toEqual(["timer-no-handler:h"]);
+    const got: unknown[] = [];
+    scheduler.registerHandler("h", (p) => Promise.resolve(void got.push(p)));
+    await clock.advance(0);
+    expect(got).toEqual([1]);
+  });
+
+  it("keeps a usable handle for the retry of a failing timer, so cancel stops it", async () => {
+    let tries = 0;
+    scheduler.registerHandler("h", () => { tries++; return Promise.reject(new Error("no")); });
+    scheduler.start();
+    scheduler.once("k", vn(18, 13), "h", null);
+    await clock.set(vn(18, 13, 1));
+    expect(tries).toBe(1);
+    scheduler.cancel("k");
+    await clock.set(vn(18, 14));
+    expect(tries).toBe(1);
+  });
+
+  it("after a clock jump, the periodic resync runs a job inside its window once, late", async () => {
+    const mc = new ManualClock(vn(SAT, 16).getTime());
+    addJob();
+    scheduler = make({ clock: mc, resyncMs: 60_000 });
+    scheduler.start();
+    mc.t = vn(SAT, 17, 30).getTime();
+    await mc.fireEarliest(); // the resync tick; the job's own timer never fired
+    expect(calls).toEqual([{ scheduledFor: vn(SAT, 17).toISOString(), late: true }]);
+    expect(scheduler.list()[0]?.nextRunAt).toEqual(vn(SAT + 7, 17));
+  });
+
+  it("after a clock jump past the window, the resync skips the job and alerts with Vietnam time", async () => {
+    const mc = new ManualClock(vn(SAT, 16).getTime());
+    addJob();
+    scheduler = make({ clock: mc, resyncMs: 60_000 });
+    scheduler.start();
+    mc.t = vn(SAT + 1, 8).getTime();
+    await mc.fireEarliest();
+    expect(calls).toEqual([]);
+    expect(alerts.map((a) => a.key)).toEqual(["job-skipped:hw:post"]);
+    expect(alerts[0]?.detailVi).toContain("17:00 19/12");
+  });
+
+  it("after a clock jump, the resync fires a due one-off timer", async () => {
+    const mc = new ManualClock(vn(SAT, 16).getTime());
+    const got: unknown[] = [];
+    scheduler = make({ clock: mc, resyncMs: 60_000 });
+    scheduler.registerHandler("h", (p) => Promise.resolve(void got.push(p)));
+    scheduler.start();
+    scheduler.once("k", vn(SAT, 17), "h", "x");
+    mc.t = vn(SAT, 17, 30).getTime();
+    await mc.fireEarliest();
+    expect(got).toEqual(["x"]);
+  });
+});
+
+describe("rows and classes", () => {
+  it("drops a class that is gone, but keeps a paused row inactive and revives it when the class returns", async () => {
+    classes = ["A1", "B2"];
+    addJob({ id: "remind", perClass: true, schedule: () => ({ cron: "0 17 * * *" }) });
+    scheduler.start();
+    scheduler.pause("hw:remind:A1", "manual");
+    classes = ["B2"];
+    scheduler.regenerate("hw");
+    expect(scheduler.list().map((r) => [r.key, r.active, r.pausedReason])).toEqual([["hw:remind:A1", false, "manual"], ["hw:remind:B2", true, null]]);
+    await clock.set(vn(18, 17, 1));
+    expect(calls.map((c) => c.classId)).toEqual(["B2"]);
+    classes = ["A1", "B2"];
+    scheduler.regenerate("hw");
+    expect(scheduler.list()[0]).toMatchObject({ active: true, pausedReason: "manual" });
+  });
+
+  it("drops a per-class row at run time when its class left the list without a regenerate", async () => {
+    classes = ["A1"];
+    addJob({ id: "remind", perClass: true, schedule: () => ({ cron: "0 17 * * *" }) });
+    scheduler.start();
+    classes = [];
+    await clock.set(vn(18, 17, 1));
+    expect(calls).toEqual([]);
+    expect(scheduler.list()).toEqual([]);
+  });
+
+  it("recomputes the stored time at start when the settings changed while the bot was down", async () => {
+    addJob({ id: "d", schedule: (s) => ({ cron: (s as { cron?: string }).cron ?? "0 17 * * *" }) });
+    scheduler.start();
+    await scheduler.stop();
+    settings["cron"] = "0 20 * * *";
+    scheduler = make();
+    scheduler.start();
+    expect(scheduler.list()[0]?.nextRunAt).toEqual(vn(18, 20));
+  });
+
+  it("raises an alert when a due job's feature is not loaded", async () => {
+    addJob({ id: "daily", schedule: () => ({ cron: "0 8 * * *" }) });
+    scheduler = make({ ctx: false });
+    scheduler.start();
+    await clock.set(vn(19, 8, 1));
+    expect(calls).toEqual([]);
+    expect(alerts.map((a) => [a.level, a.key])).toEqual([["warn", "job-no-feature:hw:daily"]]);
   });
 });

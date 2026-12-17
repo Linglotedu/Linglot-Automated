@@ -5,6 +5,7 @@ import type { CoreEvents } from "../events/types.js";
 import type { FeatureCtx, JobDef, PlatformLog, SchedulePort, ScheduleSpec } from "../features/feature.js";
 import { newCorrelationId, withCorrelation } from "../log/correlation.js";
 import type { Clock } from "../time/clock.js";
+import { vnParts } from "../time/vn-time.js";
 
 export type JobRow = {
   key: string;
@@ -17,6 +18,8 @@ export type JobRow = {
   lastError: string | null;
   pausedReason: string | null;
   consecutiveFailures: number;
+  /** False for a paused per-class row whose class is gone. */
+  active: boolean;
 };
 
 export type SchedulerDeps = {
@@ -32,6 +35,8 @@ export type SchedulerDeps = {
   settingsOf: (feature: string, classId?: string) => unknown;
   /** The pack's classes, for per-class jobs. */
   listClasses?: () => string[];
+  /** How often to check for anything already due after a sleep or clock jump. Default 60 s. */
+  resyncMs?: number;
 };
 
 const TIME_ZONE = "Asia/Ho_Chi_Minh";
@@ -47,13 +52,20 @@ const MAX_OCCURRENCES = 20_000;
 type Row = {
   key: string; feature: string; job_id: string; class_id: string | null; next_run_at: string | null; last_run_at: string | null;
   last_scheduled_for: string | null; last_status: JobRow["lastStatus"]; last_error: string | null; running_for: string | null;
-  consecutive_failures: number; paused_reason: string | null;
+  consecutive_failures: number; paused_reason: string | null; active: number;
 };
 type TimerRow = { key: string; at: string; handler_id: string; payload_json: string; attempts: number };
 
 const jobKey = (feature: string, jobId: string, classId?: string): string => (classId === undefined ? `${feature}:${jobId}` : `${feature}:${jobId}:${classId}`);
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 const date = (s: string | null): Date | null => (s ? new Date(s) : null);
+const RESYNC_MS = 60_000;
+/** "HH:mm dd/MM" on the Vietnam clock. */
+function vnStamp(d: Date): string {
+  const p = vnParts(d);
+  const two = (n: number): string => String(n).padStart(2, "0");
+  return `${two(p.hh)}:${two(p.mm)} ${two(p.d)}/${two(p.m)}`;
+}
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** The first instant after `from` that `spec` names, or null when there is none. Cron is read in Vietnam time. */
@@ -63,14 +75,50 @@ function nextOf(spec: ScheduleSpec, from: Date, lastScheduledFor: Date | null): 
 }
 
 /**
+ * Cancel handles by key. A timer may fire inside `setTimer` (already due) before the handle comes back, so each arming
+ * carries a token: the callback removes only its own handle, and a handle for a timer that already fired is never stored.
+ */
+class Slots {
+  private readonly map = new Map<string, { token: symbol; cancel: () => void }>();
+
+  arm(key: string, clock: Clock, at: Date, fn: () => void): void {
+    this.cancel(key);
+    const token = Symbol(key);
+    let fired = false;
+    const cancel = clock.setTimer(at, () => {
+      fired = true;
+      if (this.map.get(key)?.token === token) this.map.delete(key);
+      fn();
+    });
+    if (!fired) this.map.set(key, { token, cancel });
+  }
+
+  has(key: string): boolean {
+    return this.map.has(key);
+  }
+
+  cancel(key: string): void {
+    this.map.get(key)?.cancel();
+    this.map.delete(key);
+  }
+
+  clear(): void {
+    for (const e of this.map.values()) e.cancel();
+    this.map.clear();
+  }
+}
+
+/**
  * Runs the features' jobs on their schedules and keeps one-off timers, both in the database so a restart loses
  * nothing. All waiting goes through the injected Clock. Jobs missed while the bot was down run once if they are
  * still inside their catch-up window, and are skipped and reported otherwise. Three failing runs in a row pause a job.
  */
 export class Scheduler implements SchedulePort {
   private started = false;
-  private readonly cancels = new Map<string, () => void>();
-  private readonly timerCancels = new Map<string, () => void>();
+  private readonly jobSlots = new Slots();
+  private readonly timerSlots = new Slots();
+  private readonly firing = new Set<string>();
+  private resyncCancel: (() => void) | undefined;
   private readonly handlers = new Map<string, (payload: unknown) => Promise<void>>();
   private readonly inflight = new Set<Promise<void>>();
   private readonly running = new Set<string>();
@@ -84,14 +132,37 @@ export class Scheduler implements SchedulePort {
     this.started = true;
     this.reconcile(undefined, true);
     for (const t of this.d.db.prepare("SELECT * FROM timers").all() as TimerRow[]) this.armTimer(t);
+    this.armResync();
+  }
+
+  /** A periodic check through the injected clock: after a sleep or a clock jump, anything already due is dispatched. */
+  private armResync(): void {
+    this.resyncCancel?.();
+    this.resyncCancel = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + (this.d.resyncMs ?? RESYNC_MS)), () => {
+      if (!this.started) return;
+      this.resync();
+      this.armResync();
+    });
+  }
+
+  private resync(): void {
+    const nowIso = this.d.clock.now().toISOString();
+    for (const r of this.d.db.prepare("SELECT * FROM jobs WHERE next_run_at IS NOT NULL AND next_run_at <= ? AND paused_reason IS NULL AND active = 1").all(nowIso) as Row[]) {
+      const due = r.next_run_at as string;
+      this.jobSlots.cancel(r.key);
+      this.track(this.onDue(r.key, due));
+    }
+    for (const t of this.d.db.prepare("SELECT * FROM timers WHERE at <= ?").all(nowIso) as TimerRow[]) {
+      if (this.handlers.has(t.handler_id) && !this.firing.has(t.key)) this.armTimer(t);
+    }
   }
 
   async stop(): Promise<void> {
     this.started = false;
-    for (const c of this.cancels.values()) c();
-    for (const c of this.timerCancels.values()) c();
-    this.cancels.clear();
-    this.timerCancels.clear();
+    this.jobSlots.clear();
+    this.timerSlots.clear();
+    this.resyncCancel?.();
+    this.resyncCancel = undefined;
     while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
   }
 
@@ -103,7 +174,7 @@ export class Scheduler implements SchedulePort {
   list(): JobRow[] {
     return (this.d.db.prepare("SELECT * FROM jobs ORDER BY key").all() as Row[]).map((r) => ({
       key: r.key, feature: r.feature, jobId: r.job_id, classId: r.class_id, nextRunAt: date(r.next_run_at), lastRunAt: date(r.last_run_at),
-      lastStatus: r.last_status, lastError: r.last_error, pausedReason: r.paused_reason, consecutiveFailures: r.consecutive_failures,
+      lastStatus: r.last_status, lastError: r.last_error, pausedReason: r.paused_reason, consecutiveFailures: r.consecutive_failures, active: r.active === 1,
     }));
   }
 
@@ -134,8 +205,7 @@ export class Scheduler implements SchedulePort {
 
   cancel(key: string): void {
     this.d.db.prepare("DELETE FROM timers WHERE key = ?").run(key);
-    this.timerCancels.get(key)?.();
-    this.timerCancels.delete(key);
+    this.timerSlots.cancel(key);
   }
 
   /** A timer that came due before its handler existed is fired as soon as the handler registers. */
@@ -144,20 +214,17 @@ export class Scheduler implements SchedulePort {
     this.warnedHandlers.delete(handlerId);
     if (!this.started) return;
     for (const t of this.d.db.prepare("SELECT * FROM timers WHERE handler_id = ?").all(handlerId) as TimerRow[]) {
-      if (!this.timerCancels.has(t.key)) this.armTimer(t);
+      if (!this.timerSlots.has(t.key) && !this.firing.has(t.key)) this.armTimer(t);
     }
   }
 
   private armTimer(t: TimerRow): void {
-    this.timerCancels.get(t.key)?.();
-    const cancel = this.d.clock.setTimer(new Date(t.at), () => this.track(this.fireTimer(t.key, t.at)));
-    this.timerCancels.set(t.key, cancel);
+    this.timerSlots.arm(t.key, this.d.clock, new Date(t.at), () => this.track(this.fireTimer(t.key, t.at)));
   }
 
   private async fireTimer(key: string, expectedAt: string): Promise<void> {
-    this.timerCancels.delete(key);
     const t = this.d.db.prepare("SELECT * FROM timers WHERE key = ?").get(key) as TimerRow | undefined;
-    if (!t || t.at !== expectedAt || !this.started) return; // cancelled or replaced meanwhile
+    if (!t || t.at !== expectedAt || !this.started || this.firing.has(key)) return; // cancelled, replaced or already firing
     const handler = this.handlers.get(t.handler_id);
     if (!handler) {
       // Kept; fires when the handler registers.
@@ -172,6 +239,8 @@ export class Scheduler implements SchedulePort {
       }
       return;
     }
+    this.firing.add(key);
+    try {
     await withCorrelation(newCorrelationId(), async () => {
       try {
         await handler(JSON.parse(t.payload_json));
@@ -190,9 +259,13 @@ export class Scheduler implements SchedulePort {
         }
         const retryAt = new Date(this.d.clock.now().getTime() + TIMER_RETRY_MS);
         this.d.db.prepare("UPDATE timers SET attempts = attempts + 1, at = ? WHERE key = ?").run(retryAt.toISOString(), key);
+        this.firing.delete(key);
         if (this.started) this.armTimer(this.d.db.prepare("SELECT * FROM timers WHERE key = ?").get(key) as TimerRow);
       }
     });
+    } finally {
+      this.firing.delete(key);
+    }
   }
 
   // ---- recurring jobs ----
@@ -242,6 +315,7 @@ export class Scheduler implements SchedulePort {
   /** Makes the rows match the loaded jobs and classes, recomputes times, and (on start) catches up. */
   private reconcile(feature: string | undefined, atStart: boolean): void {
     const wanted = new Map<string, { feature: string; job: JobDef; classId?: string }>();
+    if (atStart && !this.d.listClasses && this.d.jobs().some((j) => j.job.perClass)) this.d.log.warn({}, "per-class jobs exist but no class list is configured; they will not run");
     for (const { feature: f, job } of this.d.jobs()) {
       if (feature !== undefined && f !== feature) continue;
       if (job.perClass) {
@@ -254,7 +328,9 @@ export class Scheduler implements SchedulePort {
       const def = this.defOf(r);
       if (def?.perClass && !wanted.has(r.key)) {
         this.disarm(r.key);
-        this.d.db.prepare("DELETE FROM jobs WHERE key = ?").run(r.key);
+        // A paused row keeps its pause state: inactive now, active again if the class returns.
+        if (r.paused_reason !== null) this.d.db.prepare("UPDATE jobs SET active = 0, next_run_at = NULL WHERE key = ?").run(r.key);
+        else this.d.db.prepare("DELETE FROM jobs WHERE key = ?").run(r.key);
       }
     }
     const now = this.d.clock.now();
@@ -263,9 +339,11 @@ export class Scheduler implements SchedulePort {
       if (!existing) {
         this.d.db.prepare("INSERT INTO jobs (key, feature, job_id, class_id) VALUES (?, ?, ?, ?)").run(key, w.feature, w.job.id, w.classId ?? null);
         this.setNext(this.mustRow(key), w.job);
-      } else if (!atStart || existing.next_run_at === null) {
-        // Settings or the timetable may have changed. A due time already in the past is left for catch-up.
+      } else {
+        // Settings or the timetable may have changed since the due time was stored (also while the bot was down),
+        // so it is recomputed. A due time already in the past is left for catch-up.
         const pastDue = existing.next_run_at !== null && new Date(existing.next_run_at).getTime() <= now.getTime();
+        if (existing.active === 0) this.d.db.prepare("UPDATE jobs SET active = 1 WHERE key = ?").run(key);
         if (!pastDue) this.setNext(existing, w.job);
       }
       if (atStart) this.catchUp(this.mustRow(key), w.job);
@@ -301,34 +379,44 @@ export class Scheduler implements SchedulePort {
   }
 
   private disarm(key: string): void {
-    this.cancels.get(key)?.();
-    this.cancels.delete(key);
+    this.jobSlots.cancel(key);
   }
 
   private arm(key: string): void {
     this.disarm(key);
     if (!this.started) return;
     const row = this.row(key);
-    if (!row || row.paused_reason !== null || row.next_run_at === null || !this.defOf(row)) return;
+    if (!row || row.paused_reason !== null || row.active === 0 || row.next_run_at === null || !this.defOf(row)) return;
     const due = row.next_run_at;
-    this.cancels.set(key, this.d.clock.setTimer(new Date(due), () => this.track(this.onDue(key, due))));
+    this.jobSlots.arm(key, this.d.clock, new Date(due), () => this.track(this.onDue(key, due)));
   }
 
   private async onDue(key: string, expected: string): Promise<void> {
-    this.cancels.delete(key);
     const row = this.row(key);
-    if (!row || !this.started || row.paused_reason !== null || row.next_run_at !== expected) return;
+    if (!row || !this.started || row.paused_reason !== null || row.active === 0 || row.next_run_at !== expected) return;
     const def = this.defOf(row);
     if (!def) return;
+    if (this.retireIfClassGone(row, def)) return;
     await this.dispatch(key, this.latestDue(row, def, new Date(expected), this.d.clock.now()));
   }
 
   /** Decides whether the due run still happens, advances the schedule, then runs the job. */
+  /** A per-class row whose class has gone is removed (kept, inactive, when paused so its pause state is not lost). */
+  private retireIfClassGone(row: Row, def: JobDef): boolean {
+    if (!def.perClass || row.class_id === null || !this.d.listClasses || this.d.listClasses().includes(row.class_id)) return false;
+    this.d.log.warn({ job: row.key, classId: row.class_id }, "class is gone; job dropped");
+    this.disarm(row.key);
+    if (row.paused_reason !== null) this.d.db.prepare("UPDATE jobs SET active = 0, next_run_at = NULL WHERE key = ?").run(row.key);
+    else this.d.db.prepare("DELETE FROM jobs WHERE key = ?").run(row.key);
+    return true;
+  }
+
   private async dispatch(key: string, scheduledFor: Date): Promise<void> {
     const row = this.row(key);
     if (!row) return;
     const def = this.defOf(row);
     if (!def) return;
+    if (this.retireIfClassGone(row, def)) return;
     const now = this.d.clock.now();
     const lateMs = Math.max(0, now.getTime() - scheduledFor.getTime());
     // Move on first, so the next occurrence is armed whatever happens to this run.
@@ -342,7 +430,7 @@ export class Scheduler implements SchedulePort {
         level: "warn",
         key: `job-skipped:${key}`,
         titleVi: "Một công việc định kỳ đã bị bỏ qua",
-        detailVi: `Công việc "${key}" đáng lẽ chạy lúc ${scheduledFor.toISOString()} nhưng bot không chạy kịp trong ${def.catchUpMinutes} phút nên bỏ qua.`,
+        detailVi: `Công việc "${key}" đáng lẽ chạy lúc ${vnStamp(scheduledFor)} nhưng bot không chạy kịp trong ${def.catchUpMinutes} phút nên bỏ qua.`,
       });
       return;
     }
@@ -353,6 +441,12 @@ export class Scheduler implements SchedulePort {
     const ctx = this.d.ctxOf(row.feature);
     if (!ctx) {
       this.d.log.error({ job: key }, "job's feature is not loaded");
+      await this.d.bus.emit("alert.raised", {
+        level: "warn",
+        key: `job-no-feature:${key}`,
+        titleVi: "Công việc định kỳ không chạy được",
+        detailVi: `Công việc "${key}" đến giờ chạy nhưng tính năng "${row.feature}" chưa được nạp.`,
+      });
       return;
     }
     await this.execute(row, def, ctx, scheduledFor, lateMs > LATE_AFTER_MS);
