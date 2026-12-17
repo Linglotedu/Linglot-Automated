@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Draft v0.1, for review by Tri (builder) and cô Thu Hà (BQL) |
+| Status | Draft v0.2 (after an independent builder check), for review by Tri (builder) and cô Thu Hà (BQL) |
 | Date | 18/12/2026 |
 | Source rules | [`docs/reference/quy-che-chuyen-mon-linglot.md`](../reference/quy-che-chuyen-mon-linglot.md) |
 | Prototype | `zalo-bot/` (zca-js sign-in, AI gateway with fallback, reply pacing, 13 offline checks) |
@@ -45,7 +45,7 @@ cô Hà having to chase anyone, and every action it takes can be traced and undo
 - **1-1 groups**: "GV Ngọc Ánh 1-1", "IELTS- NGỌC ÁNH 1-1", "GV- MẠNH CƯỜNG 1-1",
   "IELTS- MANH CƯỜNG 1-1". These are one-to-one classes, possibly without a TA.
 - **No per-student private groups.** Quy chế Điều 2 puts grading returns, praise and
-  shadowing comments in those groups, so the bot must be added to them (see Q1).
+  shadowing comments in those groups, so the bot must be added to them (see Q4).
 - The account is a plain member in every group, not an admin.
 
 Group names are not fully consistent ("IE9- NHÓM CHÍNH- Linglot", "IE8- NHÓM CHÍNH"), so the
@@ -149,10 +149,10 @@ Times are Asia/Ho_Chi_Minh. "MG" = class main group, "PG" = student's private gr
 | TA-3 | Nudge students during the week (TA.3, Điều 11.2) | Auto | Tue and Thu evenings: one message per student who is behind, in their PG ("Em còn thiếu bài Unit 5 Workbook nhé"). Nobody is nudged twice in 48 h. Quiet hours respected. | Submission tracking (TA-6a), plan items |
 | TA-4 | Friday: interim progress to MG (TA.4, Điều 14.1) | Approve → Auto | Builds the table from the submission tracker and posts it Friday 19:00 (configurable). One table per class, names + done/missing, no scores. | Submission tracking |
 | TA-5 | Saturday: final-deadline reminder (TA.5, Điều 14.2) | Auto | One MG message Saturday 17:00 naming the deadline (tonight), plus a PG nudge only for those still missing work. | Submission tracking |
-| TA-6a | Track submissions (Điều 11.2) | Auto | Watches PGs (and MG if students post there) for photos, PDFs, TAK12 screenshots, shadowing screenshots. Classifies each as an assignment item for the week, stores the media, marks it received. Ambiguous → asks the student a short question or queues it for the TA. Reacts 👍 so the student knows it was received (no text reply needed). | Bot in PGs (Q1); weekly plan items |
+| TA-6a | Track submissions (Điều 11.2) | Auto | Watches PGs (and MG if students post there) for photos, PDFs, TAK12 screenshots, shadowing screenshots. Classifies each as an assignment item for the week, stores the media, marks it received. Ambiguous → asks the student a short question or queues it for the TA. Reacts 👍 so the student knows it was received (no text reply needed). | Bot in PGs (Q4); weekly plan items |
 | TA-6b | Sunday: grade and return (TA.6, Điều 14.3, grading criteria) | Assist → Approve | Grading pipeline (§6.9): extracts the answers, scores against the answer key on a 10-point scale split evenly by question, writes the comment in "Cô/em", draws it in red on the photo. The TA reviews in a batch and fixes anything with one reply. The bot returns the graded image to the PG. PDFs are rendered to images automatically. | Answer keys; vision model; TA review |
-| TA-7 | Monday ≤12:00: official weekly stats + comments to MG; praise in PG for "Rất tốt" (TA.7, Điều 14.4, 16) | Approve → Auto | Computes Điều 16 levels from TAK12 %, shadowing scores, notebook remarks; posts the table with praise and reminders; sends each "Rất tốt" student a PG message ("Em đã hoàn thành rất tốt, đúng đủ 20/20 câu."). Draft to TA at 08:00; posts at 11:00 if not edited, or as soon as the TA approves. | TAK12 + shadowing data (Q3) |
-| TA-8 | Update "Theo dõi học tập": sheets Kế hoạch, Thống kê bài tập (TA.8, Điều 11.4) | Auto | Writes the weekly plan and the stats rows after each post. | Google Sheets access (Q4) |
+| TA-7 | Monday ≤12:00: official weekly stats + comments to MG; praise in PG for "Rất tốt" (TA.7, Điều 14.4, 16) | Approve → Auto | Computes Điều 16 levels from TAK12 %, shadowing scores, notebook remarks; posts the table with praise and reminders; sends each "Rất tốt" student a PG message ("Em đã hoàn thành rất tốt, đúng đủ 20/20 câu."). Draft to TA at 08:00; posts as soon as the TA approves. No approval by 11:00 → reminder to TA and GV; by 11:45 → BQL chooses "post as is" or "hold". Silence never counts as approval (§6.5). |  TAK12 + shadowing data (Q7) |
+| TA-8 | Update "Theo dõi học tập": sheets Kế hoạch, Thống kê bài tập (TA.8, Điều 11.4) | Auto | Writes the weekly plan and the stats rows after each post. | Google Sheets access (Q8) |
 | TA-x1 | Draft supplementary homework with GV (Điều 11.1) | Assist (later) | Phase 5: drafts exercises from the week's unit, with the answer key, for the TA to edit. Always goes through TA-2 approval. | Curriculum, book pages |
 | TA-x2 | Report problem students to GV and BQL (Điều 11.5, 12.2) | Auto (report) | Risk flags (§5.5) reported in the GV's and BQL's digests with evidence. | Tracking history |
 | TA-x3 | Answer PH/HS within scope; pass on what is not (Điều 12.4) | Auto + escalate | Answers routine questions from data (schedule, homework, deadlines, how to submit). Anything else → holding reply + escalate to TA/GV/BQL by topic. | Knowledge base (§6.8) |
@@ -164,7 +164,7 @@ Times are Asia/Ho_Chi_Minh. "MG" = class main group, "PG" = student's private gr
 
 | ID | Step (source) | Mode | What the bot does | Needs |
 |---|---|---|---|---|
-| GV-1 | Zoom link at least 5 min before class (GV.1) | Watch (or Auto) | At T−15 checks whether the GV posted a link in the MG today. If not, DMs the GV. At T−5 with still no link: posts the class's fixed link itself if one is on file (Q6), otherwise alerts BQL. Records the time the link appeared. | Timetable; recurring Zoom links |
+| GV-1 | Zoom link at least 5 min before class (GV.1) | Watch (or Auto) | At T−15 checks whether the GV posted a link in the MG today. If not, DMs the GV. At T−5 with still no link: posts the class's fixed link itself if one is on file (Q13), otherwise alerts BQL. Records the time the link appeared. | Timetable; recurring Zoom links |
 | GV-2 | Record 1h45; first 5 min review homework stats (GV.2) | Assist | Sends the GV a **pre-class brief** at T−30: last week's stats, who to praise, who is behind, students whose homework score is far from their level (possible AI use). Recording: checked through the report (GV-3). | Stats history |
 | GV-3 | Lesson report within 3 h (GV.3, Điều 6.2) | Watch | After class end + 2 h with no report in the MG: DMs the GV a reminder with the report template. At +3 h: records it as late. Recognises a report by template keywords or AI classification. Checks it has a recording link. | Timetable; report template |
 | GV-4 | Workbook with the report (GV.4, Điều 13.2) | Watch | When the report arrives, checks that workbook pages are attached or named. Missing → one DM to the GV. | – |
@@ -192,8 +192,10 @@ Computed weekly per student, each with its evidence:
 - **Missing work**: 2 weeks in a row below "Đạt", or no submission.
 - **Absent**: 2 or more sessions missed in the last 4 (from attendance).
 - **Possible AI use**: homework far above the student's test or in-class level, or answers
-  identical to another student's or to a generated answer. Reported as a *question* for
-  the GV, never as an accusation, and never shown to the student or parent.
+  identical to another student's or to a generated answer. Raised as a *question* to the TA
+  and GV, never as an accusation, and never shown to the student or parent by the bot. Then
+  Điều 11.5 applies: the TA reminds the student (and tells the bot "đã nhắc", which is
+  recorded); if the pattern continues the next week, the flag goes to GV and BQL.
 - **Slipping**: a falling trend over 3 weeks.
 - **New-student watch**: anything above in the first 2 weeks counts double.
 
@@ -210,7 +212,12 @@ The bot only records **facts it observed**: link posted at 19:27 for a 19:30 cla
 at +3 h 40 min; weekly plan posted at 10:25. Each becomes a *candidate lapse* with the
 article it relates to. BQL sees them in a weekly list and confirms or dismisses each one.
 The bot **never** tells anyone they are fined. The penalty rules are config, because the
-regulation itself leaves points 6–8 of the appendix open (Q8).
+regulation itself leaves points 6–8 of the appendix open (Q11).
+
+Two guards (my call): a delay caused by the bot itself (its queue, an outage, a send limit)
+is never recorded against a person; and when the bot steps in for someone (posting the
+fixed Zoom link at T−5), the fact that the person was late is still recorded, marked
+"covered by bot", for BQL to weigh.
 
 ---
 
@@ -299,7 +306,7 @@ config/
   people.yaml             (or Sheet) people and roles
   rules.yaml              deadlines, Điều 16 thresholds, reminder times, quiet hours, each with `source:`
   autonomy.yaml           feature → mode
-  lapses.yaml             candidate-lapse rules and amounts (BQL decides; Q8)
+  lapses.yaml             candidate-lapse rules and amounts (BQL decides; Q11)
   templates/vi/*.md       every message the bot sends, with {{variables}}
   templates/en/*.md
 test/
@@ -393,12 +400,12 @@ changes); not permitted for that sender; an absurd or risky request ("xoá hết
    so the next similar question is answered directly.
 
 **Prerequisite**: staff must be Zalo friends of the Linglot account, or DMs may land in a
-hidden "strangers" folder. Until then, escalation goes to the control room group (Q2).
+hidden "strangers" folder. Until then, escalation goes to the control room group (Q5).
 
 ### 6.7 The control room
 
 A dedicated Zalo group "**Linglot – Điều hành**" with cô Hà, Tri and the bot (possibly the
-existing "XÂY ZALO LÀM VIỆC"; Q2). Everything for management lands here, not in DMs:
+existing "XÂY ZALO LÀM VIỆC"; Q5). Everything for management lands here, not in DMs:
 - **07:30 digest**: today's classes, what the bot will post, approvals waiting, open
   escalations, risk flags, yesterday's lapses observed. One message, short, grouped by class.
 - **21:00 summary**: what was posted, what is late, what needs her tomorrow.
@@ -469,7 +476,7 @@ eval set grows from every correction the TA makes.
   config; at 80% of a cap the control room is told; at 100% non-essential AI features pause
   (reminders and scheduled posts keep working, since they do not need AI).
 - **Privacy**: student data only to providers whose terms exclude training on API data
-  (paid tiers). Free tiers allowed only for messages without student data, if at all (Q7).
+  (paid tiers). Free tiers allowed only for messages without student data, if at all (Q14).
   Phone numbers and other identifiers are stripped before AI calls where not needed.
 
 ### 6.11 Zalo adapter: limits and safety
@@ -485,6 +492,7 @@ deliberately conservative. All numbers are config and start low:
 | Quiet hours (HS/PH) | 21:30–07:00 no sends, except replies to someone who just wrote | families |
 | Jitter | 2–8 s before each send, typing indicator if available | natural pace |
 | Big jobs | Sunday posts and Monday stats spread over the window, by class priority | no spike at 10:00 |
+| Sunday returns | one message per student (all graded pages as one album); own daily budget (start 350) on top of the global one; sent as each review batch is approved, 13:00–21:30, rest from 07:00 Monday, finished before Monday stats | ~200 students fit without a burst |
 
 - **Outbox** is persistent with priorities: deadline-bound posts > replies > nudges >
   digests. If the queue cannot finish before a deadline, it tells the control room.
@@ -501,6 +509,10 @@ deliberately conservative. All numbers are config and start low:
 - **Catch-up**: on start, any job missed while the bot was down runs if it is still inside its
   allowed window (e.g. Saturday reminder until 20:00); otherwise it is reported as skipped.
 - Holidays and class breaks: a calendar of exceptions per class ("nghỉ Tết từ … đến …").
+- **No double posts with people**: before any scheduled post to a main group, the bot checks
+  the archive for an equivalent post by staff since the step's window opened (the Friday
+  table, the Saturday reminder, the weekly plan). If one exists, it skips, logs "done by
+  person", and records who did it and when. This lets staff hand steps over gradually.
 - All times Asia/Ho_Chi_Minh; tests run whole weeks on a fake clock in milliseconds.
 
 ---
@@ -512,7 +524,7 @@ deliberately conservative. All numbers are config and start low:
 | Fact | Source of truth | Copies |
 |---|---|---|
 | People, roles, Zalo IDs, class membership | Roster Sheet (edited by BQL/TA) → imported into DB on change | DB |
-| Class timetable, start date, GV, TA, Zoom link | `classes.yaml` or the same Sheet (Q4) | DB |
+| Class timetable, start date, GV, TA, Zoom link | `classes.yaml` or the same Sheet (Q8) | DB |
 | Weekly plan, supplementary homework | DB (approved version) | Sheet "Kế hoạch" |
 | Submissions, grades, stats | DB | Sheet "Thống kê bài tập" |
 | Lesson reports, attendance | Zalo post → DB | Sheets "Giáo viên chính", "Danh sách" |
@@ -578,7 +590,7 @@ hand, the next sync reports the difference instead of overwriting it.
 
 ### 9.2 Running it
 - It must be online 24/7 for schedules: an always-on PC with auto-start and restart, or a
-  small VPS in Vietnam (Q5). A Vietnamese IP is safer for Zalo.
+  small VPS in Vietnam (Q12). A Vietnamese IP is safer for Zalo.
 - One instance only (lock file). Staging uses a different Zalo account.
 
 ### 9.3 Cost (order of magnitude, to be measured)
@@ -651,32 +663,72 @@ ladder when its exit criteria are met.
    (Điều 15.4) means supplementary homework is never posted without the GV's approval,
    even in `auto`.
 5. The lapses ledger records facts; it never notifies anyone of a fine.
-6. "Possible AI use" is only ever a question to the GV.
+6. "Possible AI use" starts as a question to the TA and GV, never to the student or
+   parent; it reaches BQL only through the Điều 11.5 path (reminded, no change).
 7. TypeScript, SQLite and one process; no cloud service needed to start.
 8. Quiet hours 21:30–07:00 for students and parents.
 9. Reminder times (Friday 19:00 table, Saturday 17:00 reminder, Tue/Thu nudges) are
    placeholders for cô Hà to adjust.
+10. Silence is never approval for a main-group post. If the approver does not answer, BQL
+    decides; if nobody does, nothing is posted and the fact is recorded.
+11. Delays the bot causes are never recorded against a person (§5.7).
+12. Scheduled main-group posts skip when a person already posted the equivalent (§6.12).
 
 ## 13. Open questions (need Tri or cô Hà)
 
-1. **Private groups.** The bot is not in any student private group today, but grading
-   returns, nudges and praise happen there (Điều 2, 16). Will the Linglot account be added to
-   every PG (roughly 200–300 groups), or do submissions and returns happen somewhere else?
-2. **Staff contact.** The account has 2 friends. Will GVs, TAs and cô Hà add it as a friend
-   (so DMs arrive), and which group is the control room ("XÂY ZALO LÀM VIỆC" or a new one)?
-3. **Homework data.** How do TAK12 results and shadowing scores reach the TA today
-   (screenshots from students, an export from the teacher account, typing them in)? This
-   decides how TA-7 gets its numbers.
-4. **The "Theo dõi học tập" link.** One spreadsheet per class or one for all? Can the bot get
+Ordered by how much they block. Q1–Q5 block Phase 0–1; the rest can wait until the
+phase that needs them.
+
+1. **Who keeps doing what.** For each step the bot takes on (weekly plan, Friday table,
+   Saturday reminder, Monday stats, schedule reminders, Zoom link), does the person stop
+   doing it from a set date, or do both run for a while? The bot skips a post a person
+   already made (§6.12), but approvals that happen outside the bot (GV approving the TA in
+   their own chat) are invisible to it. Also: the regulation says both "Giáo viên chấm trả
+   ngày Chủ nhật" (Điều 14) and "TA chấm, trả bài" (Điều 14.3, TA.6); this draft assumes
+   the TA grades and the GV covers one student a week (Điều 7.4). Is that right? And does
+   the bot assist the human TAs, or replace the TA for some classes?
+2. **Who is who on Zalo.** Is there any list linking Zalo accounts to students and parents?
+   Do many children use a parent's account? The bot's permissions (a parent asks only about
+   their own child), its tone (em vs anh/chị) and the parent-response watch depend on it.
+   Mapping roughly 600 accounts is the first job of Phase 0; who does it (the TAs, with a
+   bot-made list to confirm)?
+3. **Is "Linglot" used by anyone else?** If cô Hà or a TA also posts from this account
+   (Zalo PC app or phone), the bot cannot tell their posts from its own. Who holds the phone
+   for a QR sign-in if the session expires? If people do use it, we either keep a list of
+   what the bot sent (so the rest is "human") or make the account bot-only.
+4. **The bot in private groups.** It is in none today, but grading returns, nudges and
+   praise happen there (Điều 2, 16). Will the account be added to every PG (roughly 200–300
+   groups), or do submissions and returns happen somewhere else?
+5. **Staff contact and control room.** The account has 2 friends. Will GVs, TAs and cô Hà
+   add it as a friend (so DMs arrive), and which group is the control room ("XÂY ZALO LÀM
+   VIỆC" or a new one)? Who is "chuyên môn" in Điều 6.1, 7.1 and 19: cô Hà, or someone else
+   who should get escalations and digests?
+6. **What a week looks like as data.** Will TAs write the weekly plan in a fixed format
+   (items, due times)? What exact time is "tối thứ 7" (the submission deadline)? Is a Sunday
+   submission still graded? When is workbook homework due for Friday–Sunday classes? What
+   columns does the Monday table have today, and where does the 10-point photo grade go?
+   A wrong guess here tells a student in a 40-member group that work is missing when it is not.
+7. **Homework data sources.** How do TAK12 results and shadowing scores reach the TA today
+   (student screenshots, an export from the teacher account, typing them in)?
+8. **The "Theo dõi học tập" link.** One spreadsheet per class or one for all? Can the bot get
    edit access (a Google service account)? Is the roster (Danh sách) kept there?
-5. **Where it runs.** An always-on PC at home, or a small VPS in Vietnam?
-6. **Zoom.** Does each class have a fixed recurring link the bot may post if the GV is late,
-   or does the GV create a new one each session?
-7. **AI provider and budget.** Paid provider with no training on data is recommended for
-   student work. Monthly budget ceiling?
-8. **Penalty rules.** The appendix leaves points 6–8 open (fixed amounts vs escalating,
-   thresholds). Until BQL decides, the ledger shows both. Which applies?
-9. **1-1 classes.** Do the four 1-1 groups follow the same weekly process (TA, stats), or
-   a lighter one?
-10. **Roles of the existing TAs.** Does the bot assist the human TAs, or take over the TA role
-    outright for some classes? This changes who approves and reviews.
+9. **Bot or "cô"?** Should the bot present itself as "Trợ lý Linglot", or write as "cô"
+   like a TA does? This changes every template. (Grading comments use "Cô/em" either way.)
+10. **Parents' consent.** The bot stores children's homework and messages and sends work to
+    AI providers abroad. Vietnamese personal-data rules (Decree 13/2023 and the 2025
+    Personal Data Protection Law) generally require parents' consent for children's data and
+    rules for transfers abroad. Have parents been told, or should onboarding add a short
+    notice and consent? (Worth checking with someone who knows the law; this draft is not
+    legal advice.)
+11. **Penalty rules and "nhắc nhở".** The appendix leaves points 6–8 open (fixed amounts vs
+    escalating, thresholds); until BQL decides, the ledger shows both. Also: Điều 4 and 21.3
+    count reminders (more than 3 → fewer classes). Confirm that a bot's routine pre-deadline
+    reminder is **not** a disciplinary "nhắc nhở". Will staff be told the bot records
+    candidate lapses?
+12. **Where it runs.** An always-on PC at home, or a small VPS in Vietnam?
+13. **Zoom.** Does each class have a fixed recurring link the bot may post if the GV is late,
+    or does the GV create a new one each session?
+14. **AI provider and budget.** A paid provider with no training on data is recommended for
+    student work. Monthly budget ceiling?
+15. **1-1 classes.** Do the four 1-1 groups follow the same weekly process (TA, stats), or a
+    lighter one?
