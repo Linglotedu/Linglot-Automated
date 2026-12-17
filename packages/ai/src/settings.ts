@@ -1,6 +1,16 @@
 import { z } from "zod";
 import type { SettingsRegistry } from "@linglot/core";
 
+/** https everywhere; plain http only for a model server on this PC. */
+function isSafeBaseUrl(v: string): boolean {
+  try {
+    const u = new URL(v);
+    return u.protocol === "https:" || (u.protocol === "http:" && (u.hostname === "localhost" || u.hostname === "127.0.0.1"));
+  } catch {
+    return false;
+  }
+}
+
 const zTier = z.enum(["fast", "vision", "writer"]);
 
 export const zProvider = z.object({
@@ -8,7 +18,7 @@ export const zProvider = z.object({
   enabled: z.boolean(),
   /** `openai` covers every OpenAI-style chat API (Gemini, Groq, OpenRouter, DeepSeek, Ollama); `anthropic` is Anthropic's own. */
   type: z.enum(["openai", "anthropic"]),
-  baseUrl: z.string().min(1),
+  baseUrl: z.string().refine(isSafeBaseUrl, "must be https, or http only for localhost"),
   /** Empty means "not chosen yet": the provider is skipped. */
   model: z.string(),
   /** Secret name (for example `AI_GEMINI_KEY`); empty for a keyless local provider. */
@@ -16,12 +26,16 @@ export const zProvider = z.object({
   /** Extra fields copied into every request body. */
   extra: z.record(z.string(), z.unknown()),
   tiers: z.array(zTier).min(1),
-  /** USD per million tokens. Absent means unknown: the ledger records zero cost and `status()` says so. */
+  /** USD per million tokens. Absent means `ai.defaultPrice` is used and `status()` says so. */
   price: z.object({ inputPerM: z.number().min(0), outputPerM: z.number().min(0) }).optional(),
 });
 
 export const aiSettingsSchema = z.object({
   providers: z.array(zProvider),
+  /** USD per million tokens, used for providers without their own `price`. */
+  defaultPrice: z.object({ inputPerM: z.number().min(0), outputPerM: z.number().min(0) }),
+  /** Largest image file (bytes) the gateway will read from disk. */
+  maxImageBytes: z.number().int().min(1),
   dailyUsd: z.number().positive(),
   monthlyUsd: z.number().positive(),
   timeoutMs: z.number().int().min(1),
@@ -60,6 +74,8 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
       model: "", keyName: "", extra: {}, tiers: ["fast"],
     },
   ],
+  defaultPrice: { inputPerM: 1, outputPerM: 5 },
+  maxImageBytes: 10_000_000,
   dailyUsd: 1,
   monthlyUsd: 30,
   timeoutMs: 30000,

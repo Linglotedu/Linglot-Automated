@@ -4,7 +4,7 @@ export type BreakerOptions = { failures: number; windowMs: number; openMs: numbe
 
 export const DEFAULT_BREAKER: BreakerOptions = { failures: 3, windowMs: 5 * 60_000, openMs: 10 * 60_000 };
 
-type State = { failures: number[]; openUntil: number; halfOpen: boolean };
+type State = { failures: number[]; openUntil: number; halfOpen: boolean; trialTaken: boolean };
 
 /**
  * Per-provider circuit breaker. `failures` failures within `windowMs` open it for `openMs`; after that
@@ -20,12 +20,22 @@ export class Breaker {
 
   isOpen(name: string): boolean {
     const s = this.states.get(name);
-    if (!s || s.openUntil === 0) return false;
-    if (this.clock.now().getTime() < s.openUntil) return true;
-    s.openUntil = 0;
-    s.failures = [];
-    s.halfOpen = true;
-    return false;
+    if (!s) return false;
+    if (s.openUntil !== 0) {
+      if (this.clock.now().getTime() < s.openUntil) return true;
+      s.openUntil = 0;
+      s.failures = [];
+      s.halfOpen = true;
+    }
+    return s.halfOpen && s.trialTaken;
+  }
+
+  /** Call right before using the provider: false if it is open, or if its one trial call is already out. */
+  tryAcquire(name: string): boolean {
+    if (this.isOpen(name)) return false;
+    const s = this.states.get(name);
+    if (s?.halfOpen) s.trialTaken = true;
+    return true;
   }
 
   recordFailure(name: string): void {
@@ -37,6 +47,7 @@ export class Breaker {
       s.openUntil = now + this.opts.openMs;
       s.halfOpen = false;
     }
+    s.trialTaken = false;
   }
 
   recordSuccess(name: string): void {
@@ -46,7 +57,7 @@ export class Breaker {
   private state(name: string): State {
     let s = this.states.get(name);
     if (!s) {
-      s = { failures: [], openUntil: 0, halfOpen: false };
+      s = { failures: [], openUntil: 0, halfOpen: false, trialTaken: false };
       this.states.set(name, s);
     }
     return s;

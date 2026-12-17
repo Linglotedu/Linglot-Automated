@@ -45,12 +45,12 @@ const fetchImpl: typeof fetch = async (input, init) => {
   return handler(req);
 };
 
-function gateway(): AiGateway {
+function gateway(emit?: (e: AlertEvent) => Promise<void>): AiGateway {
   return createAiGateway({
-    db, clock, settings, fetchImpl, promptsRoot: dir,
+    db, clock, settings, fetchImpl, promptsRoot: dir, mediaRoot: dir,
     getSecret: (n) => Promise.resolve(secrets[n]),
     log: { warn: (o) => void warnings.push(o) },
-    events: { emit: (_k, e) => { alerts.push(e); return Promise.resolve(); } },
+    events: { emit: (_k, e) => (emit ? emit(e) : (alerts.push(e), Promise.resolve())) },
   });
 }
 
@@ -94,7 +94,7 @@ describe("fallback and provider selection", () => {
         : f(input, init);
     settings.setOverride("ai", "timeoutMs", 40, "test", "test");
     useProviders([P("limit"), P("badkey"), P("empty"), P("slow"), P("good", { extra: { reasoning_effort: "low" } })]);
-    const gw = createAiGateway({ db, clock, settings, fetchImpl: hanging, promptsRoot: dir, getSecret: (n) => Promise.resolve(secrets[n]), log: { warn: () => {} }, events: { emit: () => Promise.resolve() } });
+    const gw = createAiGateway({ db, clock, settings, fetchImpl: hanging, promptsRoot: dir, mediaRoot: dir, getSecret: (n) => Promise.resolve(secrets[n]), log: { warn: () => {} }, events: { emit: () => Promise.resolve() } });
 
     expect(await gw.write({ text: "hi", system: "EXTRA" }, OPTS)).toBe("hello from good");
 
@@ -220,10 +220,13 @@ describe("extract and classify", () => {
     expect(rows()).toHaveLength(2);
   });
 
-  it("throws AiSchemaError after the retry also fails", async () => {
+  it("throws AiSchemaError after the retry also fails, without quoting the reply", async () => {
     routes.good = () => chat("not json at all");
     useProviders([P("good")]);
-    await expect(gateway().extract(schema, { text: "x" }, OPTS)).rejects.toThrow(AiSchemaError);
+    const err = await gateway().extract(schema, { text: "x" }, OPTS).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(AiSchemaError);
+    expect((err as AiSchemaError).detail).toBe("reply was not valid JSON");
+    expect((err as AiSchemaError).message).not.toContain("not json at all");
     expect(callsOf("good")).toHaveLength(2);
   });
 
@@ -264,6 +267,25 @@ describe("circuit breaker", () => {
     expect(callsOf("flaky")).toHaveLength(4);
   });
 
+  it("lets only one trial call through after the breaker was open", async () => {
+    let release!: () => void;
+    routes.flaky = () => new Promise<Response>((resolve) => { release = () => resolve(json({}, 500)); });
+    routes.good = () => chat("ok");
+    useProviders([P("flaky"), P("good")]);
+    const gw = gateway();
+    const quick = (): void => { routes.flaky = () => json({}, 500); };
+    quick();
+    for (let i = 0; i < 3; i++) await gw.write({ text: "x" }, OPTS);
+    await clock.advance(11 * 60_000);
+    routes.flaky = () => new Promise<Response>((resolve) => { release = () => resolve(json({}, 500)); });
+    const first = gw.write({ text: "x" }, OPTS);
+    await new Promise((r) => setImmediate(r));
+    await gw.write({ text: "x" }, OPTS);
+    expect(callsOf("flaky")).toHaveLength(4);
+    release();
+    await first;
+  });
+
   it("does not open when the failures are spread over more than 5 minutes", async () => {
     routes.flaky = () => json({}, 500);
     routes.good = () => chat("ok");
@@ -287,13 +309,40 @@ describe("ledger and budget", () => {
     expect(rows()[0]!.cost_usd).toBeCloseTo(0.011, 6);
   });
 
-  it("records zero cost for a provider without a price and flags it in status", async () => {
+  it("charges the default price to a provider without its own and flags it in status", async () => {
     routes.good = () => chat("ok", { prompt_tokens: 1000, completion_tokens: 1000 });
-    useProviders([P("good")]);
+    useProviders([P("good"), P("priced", { price: { inputPerM: 2, outputPerM: 2 } })]);
     const gw = gateway();
     await gw.write({ text: "x" }, OPTS);
-    expect(rows()[0]!.cost_usd).toBe(0);
-    expect((await gw.status())[0]!.priceKnown).toBe(false);
+    expect(rows()[0]!.cost_usd).toBeCloseTo(0.006, 6);
+    expect((await gw.status()).map((s) => s.price)).toEqual(["default", "set"]);
+  });
+
+  it("records tokens and cost even when the answer is empty, and counts images in the token estimate", async () => {
+    routes.empty = () => chat("", { prompt_tokens: 1000, completion_tokens: 0 });
+    routes.good = () => chat("ok");
+    useProviders([P("empty"), P("good")]);
+    const img = join(dir, "a.png");
+    writeFileSync(img, Buffer.from([1]));
+    await gateway().write({ text: "x", images: [img] }, OPTS);
+    expect(rows()[0]).toMatchObject({ provider: "empty", ok: 0, input_tokens: 1000 });
+    expect(rows()[0]!.cost_usd).toBeGreaterThan(0);
+    expect(rows()[1]!.input_tokens).toBeGreaterThanOrEqual(1000);
+  });
+
+  it("still returns the answer, with one ok row and the breaker untouched, when raising the alert throws", async () => {
+    routes.good = () => chat("ok", { prompt_tokens: 900_000, completion_tokens: 0 });
+    useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
+    const gw = gateway(() => Promise.reject(new Error("bus down")));
+    expect(await gw.write({ text: "x" }, OPTS)).toBe("ok");
+    expect(callsOf("good")).toHaveLength(1);
+    expect(rows().map((r) => r.ok)).toEqual([1]);
+    expect((await gw.status())[0]!.state).toBe("ready");
+    expect(warnings.length).toBeGreaterThan(0);
+    // The warning was not marked as raised, so the next call tries again.
+    const again = gateway();
+    await again.write({ text: "x" }, OPTS);
+    expect(alerts).toHaveLength(1);
   });
 
   it("raises one warning at 80 % of the daily cap and refuses non-essential calls at 100 %", async () => {
@@ -334,6 +383,46 @@ describe("ledger and budget", () => {
     const gw = gateway();
     await gw.write({ text: "x" }, OPTS);
     await expect(gw.write({ text: "x" }, OPTS)).rejects.toMatchObject({ name: "AiBudgetError", period: "month" });
+  });
+});
+
+describe("images", () => {
+  const png = Buffer.from([1, 2, 3]);
+
+  it("rejects a path outside the media folder, a network path and an oversize file", async () => {
+    routes.good = () => chat("ok");
+    useProviders([P("good")]);
+    const gw = gateway();
+    const other = mkdtempSync(join(tmpdir(), "linglot-other-"));
+    try {
+      writeFileSync(join(other, "x.png"), png);
+      await expect(gw.write({ text: "x", images: [join(other, "x.png")] }, OPTS)).rejects.toThrow(/outside the media folder/);
+      await expect(gw.write({ text: "x", images: [join(dir, "..", "x.png")] }, OPTS)).rejects.toThrow();
+      await expect(gw.write({ text: "x", images: ["\\\\server\\share\\a.png"] }, OPTS)).rejects.toThrow(/network path/);
+      await expect(gw.write({ text: "x", images: ["//server/share/a.png"] }, OPTS)).rejects.toThrow(/network path/);
+      settings.setOverride("ai", "maxImageBytes", 2, "test", "test");
+      writeFileSync(join(dir, "big.png"), png);
+      await expect(gw.write({ text: "x", images: [join(dir, "big.png")] }, OPTS)).rejects.toThrow(/larger than/);
+    } finally {
+      rmSync(other, { recursive: true, force: true });
+    }
+    expect(seen).toHaveLength(0);
+  });
+
+  it("passes data URLs through", async () => {
+    routes.good = () => chat("ok");
+    useProviders([P("good")]);
+    await gateway().write({ text: "x", images: ["data:image/png;base64,AAAA"] }, OPTS);
+    expect(JSON.stringify(seen[0]!.json)).toContain("data:image/png;base64,AAAA");
+  });
+});
+
+describe("settings", () => {
+  it("accepts only https base URLs, except localhost", () => {
+    const bad = () => useProviders([P("x", { baseUrl: "http://example.com/v1" })]);
+    expect(bad).toThrow();
+    expect(() => useProviders([P("x", { baseUrl: "http://localhost:11434/v1" })])).not.toThrow();
+    expect(() => useProviders([P("x", { baseUrl: "http://127.0.0.1:1/v1" })])).not.toThrow();
   });
 });
 

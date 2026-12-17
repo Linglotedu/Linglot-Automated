@@ -1,5 +1,5 @@
-import { readFile } from "node:fs/promises";
-import { extname } from "node:path";
+import { readFile, realpath, stat } from "node:fs/promises";
+import { extname, isAbsolute, relative } from "node:path";
 import { z } from "zod";
 import { currentCorrelationId, type AiCallOpts, type AiClient, type AiInput, type AlertEvent, type Clock, type Db, type SettingsRegistry, type Tier } from "@linglot/core";
 import { Breaker } from "./breaker.js";
@@ -20,6 +20,8 @@ export type AiGatewayDeps = {
   events: { emit(key: "alert.raised", event: AlertEvent): Promise<void> };
   /** Folder with `<id>.v<N>.md` prompt files. */
   promptsRoot: string;
+  /** Image paths must resolve to a file inside this folder. */
+  mediaRoot: string;
 };
 
 export type ProviderStatus = {
@@ -27,8 +29,8 @@ export type ProviderStatus = {
   model: string;
   tiers: Tier[];
   state: ProviderState;
-  /** False when the settings hold no price for this provider, so its calls are recorded at zero cost. */
-  priceKnown: boolean;
+  /** "default" when the provider has no price of its own and `ai.defaultPrice` is used. */
+  price: "set" | "default";
 };
 
 export interface AiGateway extends AiClient {
@@ -41,12 +43,18 @@ export interface AiGateway extends AiClient {
 
 const IMAGE_TYPES: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif" };
 
-async function loadImage(path: string): Promise<Image> {
+/** Reads an image from inside `mediaRoot` (symlinks resolved), up to `maxBytes`. Data URLs pass through. */
+async function loadImage(path: string, mediaRoot: string, maxBytes: number): Promise<Image> {
   const data = /^data:([^;,]+);base64,(.*)$/s.exec(path);
   if (data) return { mime: data[1]!, base64: data[2]! };
+  if (path.startsWith("\\\\") || path.startsWith("//")) throw new Error("Image path must not be a network path");
   const mime = IMAGE_TYPES[extname(path).toLowerCase()];
   if (!mime) throw new Error(`Unsupported image type "${extname(path)}"`);
-  return { mime, base64: (await readFile(path)).toString("base64") };
+  const [root, real] = await Promise.all([realpath(mediaRoot), realpath(path)]);
+  const rel = relative(root, real);
+  if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) throw new Error("Image is outside the media folder");
+  if ((await stat(real)).size > maxBytes) throw new Error(`Image is larger than ${maxBytes} bytes`);
+  return { mime, base64: (await readFile(real)).toString("base64") };
 }
 
 /** Parses a model's JSON answer, tolerating a Markdown fence or text around the JSON. */
@@ -100,17 +108,29 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     ];
     for (const c of checks) {
       if (c.spent < 0.8 * c.cap || ledger.alertRaised(c.period.key)) continue;
-      ledger.markAlertRaised(c.period.key);
       await deps.events.emit("alert.raised", {
         level: "warn",
         key: "ai-budget-80",
         titleVi: "Chi phí AI sắp chạm giới hạn",
         detailVi: `Chi phí AI ${c.vi} đã dùng ${c.spent.toFixed(2)} trong ${c.cap.toFixed(2)} USD (từ 80%).`,
       });
+      ledger.markAlertRaised(c.period.key);
     }
   }
 
-  const cost = (p: ProviderConfig, i: number, o: number): number => (p.price ? (i * p.price.inputPerM + o * p.price.outputPerM) / 1e6 : 0);
+  /** A failing alert must never cost the caller a paid answer. */
+  async function warnSafely(s: AiSettings): Promise<void> {
+    try {
+      await warnAt80(s);
+    } catch (e) {
+      deps.log.warn({ err: e }, "Could not raise the AI budget warning");
+    }
+  }
+
+  const cost = (s: AiSettings, p: ProviderConfig, i: number, o: number): number => {
+    const price = p.price ?? s.defaultPrice;
+    return (i * price.inputPerM + o * price.outputPerM) / 1e6;
+  };
 
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
   async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }): Promise<string> {
@@ -120,25 +140,34 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     const errors: string[] = [];
     let tried = 0;
     const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0);
+    const imageCount = turns.reduce((n, t) => n + (t.images?.length ?? 0), 0);
     for (const p of candidates) {
-      if (breaker.isOpen(p.name)) {
+      const key = await secret(p.keyName);
+      if (p.keyName !== "" && key === undefined) continue;
+      if (!breaker.tryAcquire(p.name)) {
         errors.push(`${p.name}: skipped, circuit breaker open`);
         continue;
       }
-      const key = await secret(p.keyName);
-      if (p.keyName !== "" && key === undefined) continue;
       tried++;
       const row = { at: deps.clock.now(), feature: o.feature, tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
       const correlationId = currentCorrelationId();
       try {
         const r = await complete(p, key, system, turns, s, fetchImpl);
         const text = r.text.trim();
-        if (!text) throw new ProviderError(p.name, 0, "empty answer");
-        const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4);
+        const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil(text.length / 4);
+        const costUsd = cost(s, p, inputTokens, outputTokens);
+        if (!text) {
+          // The provider still charged for the tokens it used.
+          const msg = new ProviderError(p.name, 0, "empty answer").message;
+          errors.push(msg);
+          breaker.recordFailure(p.name);
+          ledger.record({ ...row, inputTokens, outputTokens, costUsd, ok: false, error: msg, ...(correlationId ? { correlationId } : {}) });
+          continue;
+        }
         breaker.recordSuccess(p.name);
-        ledger.record({ ...row, inputTokens, outputTokens, costUsd: cost(p, inputTokens, outputTokens), ok: true, ...(correlationId ? { correlationId } : {}) });
-        await warnAt80(s);
+        ledger.record({ ...row, inputTokens, outputTokens, costUsd, ok: true, ...(correlationId ? { correlationId } : {}) });
+        await warnSafely(s);
         return text;
       } catch (e) {
         const msg = describe(e);
@@ -154,7 +183,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
 
   async function prepare(input: AiInput, o: AiCallOpts, extraSystem: string[]) {
     const prompt = prompts.get(o.prompt);
-    const images = await Promise.all((input.images ?? []).map(loadImage));
+    const images = await Promise.all((input.images ?? []).map((i) => loadImage(i, deps.mediaRoot, cfg().maxImageBytes)));
     const system = [prompt.text, input.system, ...extraSystem].filter((x): x is string => !!x).join("\n\n");
     const text = input.text ?? "";
     const turns: Turn[] = [{ role: "user", text: text === "" && images.length === 0 ? "(empty)" : text, ...(images.length ? { images } : {}) }];
@@ -164,16 +193,20 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   async function structured<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts, hint: string): Promise<T> {
     const { prompt, system, turns, tier } = await prepare(input, o, [hint]);
     let lastError = "";
+    let retryHint = "";
     for (let attempt = 0; attempt < 2; attempt++) {
       const reply = await run(system, turns, o, tier, prompt);
       try {
         const parsed = schema.safeParse(parseJson(reply));
         if (parsed.success) return parsed.data;
         lastError = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+        retryHint = lastError;
       } catch (e) {
-        lastError = `not valid JSON (${describe(e)})`;
+        // The parser's own message can quote the reply, so it goes only into the retry prompt.
+        lastError = "reply was not valid JSON";
+        retryHint = `not valid JSON (${describe(e)})`;
       }
-      turns.push({ role: "assistant", text: reply }, { role: "user", text: `Your previous answer was rejected: ${lastError}. Reply again with the corrected JSON only.` });
+      turns.push({ role: "assistant", text: reply }, { role: "user", text: `Your previous answer was rejected: ${retryHint}. Reply again with the corrected JSON only.` });
     }
     throw new AiSchemaError(o.feature, lastError);
   }
@@ -219,7 +252,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const out: ProviderStatus[] = [];
       for (const p of cfg().providers) {
         const key = await secret(p.keyName);
-        out.push({ name: p.name, model: p.model, tiers: p.tiers, state: providerState(p, key !== undefined, breaker.isOpen(p.name)), priceKnown: p.price !== undefined });
+        out.push({ name: p.name, model: p.model, tiers: p.tiers, state: providerState(p, key !== undefined, breaker.isOpen(p.name)), price: p.price ? "set" : "default" });
       }
       return out;
     },
