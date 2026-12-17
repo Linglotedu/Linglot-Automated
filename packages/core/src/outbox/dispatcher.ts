@@ -49,6 +49,7 @@ export class Dispatcher {
   private stopSignal: (() => void) | undefined;
   private stopped = new Promise<void>((resolve) => { this.stopSignal = resolve; });
   private unsubscribe: (() => void) | undefined;
+  private familyHold: string | undefined;
   private failureStreak = 0;
   private pausedUntil: Date | undefined;
   /** Messages the channel accepted but whose row could not be written yet: id to SentRef. */
@@ -84,6 +85,25 @@ export class Dispatcher {
     this.unsubscribe = undefined;
     await this.loop;
     this.loop = undefined;
+  }
+
+  /**
+   * Clock-sanity hold: while a reason is set, family sends stay queued (quiet hours cannot be trusted when the
+   * machine's clock is wrong). Control and staff sends go on. `null` releases the hold.
+   */
+  holdFamily(reason: string | null): void {
+    const next = reason ?? undefined;
+    if (next === this.familyHold) return;
+    this.familyHold = next;
+    if (next === undefined) {
+      this.dirty = true;
+      this.wakeUp?.();
+    }
+  }
+
+  /** The current clock-sanity hold reason, if any. */
+  familyHoldReason(): string | undefined {
+    return this.familyHold;
   }
 
   /** Looks at the queue once and sends at most one item (after the random pause). */
@@ -150,6 +170,14 @@ export class Dispatcher {
     return { audience: "family" };
   }
 
+  /** True (and the row's reason updated) when the clock-sanity hold keeps this family send queued. */
+  private heldForClock(item: OutboxItem, audience: Audience): boolean {
+    if (this.familyHold === undefined || audience !== "family") return false;
+    const reason = `clock check hold: ${this.familyHold}`;
+    if (item.reason !== reason) this.d.outbox.update(item.id, { reason });
+    return true;
+  }
+
   private skip(item: OutboxItem, reason: string): void {
     this.d.outbox.update(item.id, { state: "skipped", reason });
     void this.d.bus.emit("send.skipped", { outboxId: item.id, reason });
@@ -208,6 +236,7 @@ export class Dispatcher {
         continue;
       }
       if (earlier === "pending") continue;
+      if (this.heldForClock(item, view.audience)) continue;
       const dueAt = [item.notBefore, item.nextAttemptAt].filter((x): x is Date => x !== undefined).sort((a, b) => b.getTime() - a.getTime())[0];
       if (dueAt && dueAt.getTime() > now.getTime()) {
         wakeAt(dueAt);
@@ -241,6 +270,7 @@ export class Dispatcher {
       this.skip(item, view.skip);
       return { sent: false, nextAt: now };
     }
+    if (this.heldForClock(item, view.audience)) return { sent: false };
     const verdict = this.d.limiter.canSend(item.threadId, view.audience, now, item.purpose, item.priority);
     if (!verdict.ok) {
       this.d.outbox.update(item.id, { reason: verdict.reason });

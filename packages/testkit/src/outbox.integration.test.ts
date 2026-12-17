@@ -234,6 +234,22 @@ describe("outbox with the dispatcher", () => {
     });
   });
 
+  describe("clock-sanity hold", () => {
+    it("holds family sends while the hold is on, keeps control sends going, and releases the family ones after", async () => {
+      group("g1", "control");
+      group("m1", "main");
+      dispatcher.holdFamily("đồng hồ máy lệch 5 phút");
+      const fam = outbox.enqueue(msg("m1", "gia đình"), o("k1"));
+      outbox.enqueue(msg("g1", "điều hành"), o("k2"));
+      await run(60_000);
+      expect(sentTexts()).toEqual(["điều hành"]);
+      expect(outbox.get(fam.id)).toMatchObject({ state: "queued", reason: "clock check hold: đồng hồ máy lệch 5 phút" });
+      dispatcher.holdFamily(null);
+      await clock.advance(10_000);
+      expect(sentTexts()).toEqual(["điều hành", "gia đình"]);
+    });
+  });
+
   describe("split messages", () => {
     it("sends the parts in order", async () => {
       group("g1", "control");
