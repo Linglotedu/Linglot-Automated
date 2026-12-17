@@ -24,8 +24,8 @@ export type PipelineDeps = {
   asks: { tryConsume(e: IncomingEvent): boolean };
   commands: Pick<CommandBus, "run" | "summaries">;
   resolver: IntentResolver;
-  /** Cheap resolver (rules only) for messages nobody addressed in the control and test groups. Defaults to `resolver`. */
-  probe?: IntentResolver;
+  /** Rules-only resolver for messages nobody addressed in the control and test groups. It must never call an AI. */
+  probe: IntentResolver;
   outbox: { enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult };
   settings: Pick<SettingsRegistry, "effective">;
   /** The bot's own Zalo id (the channel's account). */
@@ -49,40 +49,64 @@ export function renderHelp(actionIds: string[]): string {
 export class Pipeline {
   constructor(private readonly d: PipelineDeps) {}
 
-  /** Never throws: an error is logged and the event is dropped. */
+  /** Never throws: a failure is logged, raised as an alert and the event is dropped. */
   handle(e: IncomingEvent): Promise<void> {
     return withCorrelation(newCorrelationId(), async () => {
-      try {
-        await this.run(e);
-      } catch (err) {
-        this.d.log.error({ msgId: e.msgId, threadId: e.threadId, err: err instanceof Error ? err.message : String(err) }, "pipeline failed on an event");
-      }
+      // Archive, bookkeeping, asks and observers run one event at a time, in arrival order, so a rename is
+      // applied before the member change that follows it. The intent step runs outside the queue.
+      const front = this.tail.then(() => this.stage("pipeline", e, () => this.run(e)));
+      this.tail = front.then(() => undefined);
+      const intent = await front;
+      if (intent) await this.stage("intent", e, intent);
     });
   }
 
-  private async run(e: IncomingEvent): Promise<void> {
+  private tail: Promise<void> = Promise.resolve();
+
+  /** Everything up to the observers. Returns the intent step to run next, if there is one. */
+  private async run(e: IncomingEvent): Promise<(() => Promise<void>) | undefined> {
     const pinned = this.d.pinned();
     const group = e.threadKind === "group" ? this.d.directory.group(e.threadId) : null;
     const senderIsStaff = this.isStaff(e.senderId);
     const cls = threadClassOf(e, group, pinned);
 
-    // 1. archive; a replay stops here
-    if (!this.d.archive.record(e, { storeText: this.storeText(e, cls, group, senderIsStaff) })) return;
+    // 1. archive; a replay stops here (and so does a failure: nothing downstream may act on an unrecorded event)
+    const fresh = await this.stage("archive", e, () => this.d.archive.record(e, { storeText: this.storeText(cls, group, senderIsStaff) }));
+    if (!fresh) return undefined;
     // The bot's own typing on its account goes no further (M17).
-    if (e.fromSelf) return;
+    if (e.fromSelf) return undefined;
 
-    // 2. group bookkeeping is core's job (M12)
-    if (e.kind === "group") this.bookkeep(e);
+    // 2. group bookkeeping is core's job (M12); a failure here does not stop the rest
+    if (e.kind === "group") await this.stage("bookkeeping", e, () => this.bookkeep(e));
 
     // 3. an answer to an open ask is consumed before anything else sees it
-    if (this.d.asks.tryConsume(e)) return;
+    if (await this.stage("asks", e, () => this.d.asks.tryConsume(e))) return undefined;
 
-    // 4. observers
-    await this.d.events.emit(e.kind === "group" ? "group.changed" : "message.received", e);
+    // 4. observers (the bus isolates each handler)
+    await this.stage("observers", e, () => this.d.events.emit(e.kind === "group" ? "group.changed" : "message.received", e));
 
     // 5. intent
-    if (e.kind !== "message" || !e.text) return;
-    await this.respond(e, cls, senderIsStaff, pinned);
+    if (e.kind !== "message" || !e.text) return undefined;
+    return () => this.respond(e, cls, senderIsStaff, pinned);
+  }
+
+  /** Runs one stage. A failure is logged and raised as an alert (deduped by key); the stage then yields undefined. */
+  private async stage<T>(name: string, e: IncomingEvent, fn: () => T | Promise<T>): Promise<T | undefined> {
+    try {
+      return await fn();
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      this.d.log.error({ stage: name, msgId: e.msgId, threadId: e.threadId, err: detail }, "pipeline stage failed");
+      try {
+        await this.d.events.emit("alert.raised", {
+          level: "warn", key: `pipeline-error:${name}`,
+          titleVi: "Lỗi khi xử lý tin nhắn", detailVi: `Bước "${name}" gặp lỗi: ${detail}`,
+        });
+      } catch {
+        // the alert path must not fail the pipeline
+      }
+      return undefined;
+    }
   }
 
   private async respond(e: IncomingEvent, cls: ThreadClass, senderIsStaff: boolean, pinned: Pinned): Promise<void> {
@@ -100,7 +124,7 @@ export class Pipeline {
     const requester: Requester = { kind: "person", zaloId: e.senderId, threadId: e.threadId };
     const allowed = this.d.commands.summaries(requester);
     const text = stripLeadingName(e.text ?? "", me.names);
-    const resolver = level === "addressed" ? this.d.resolver : (this.d.probe ?? this.d.resolver);
+    const resolver = level === "addressed" ? this.d.resolver : this.d.probe;
     const intent = await resolver.resolve({ text, requester, threadKind: cls === "dm" ? "dm" : cls, allowed });
 
     if (!intent) {
@@ -126,12 +150,19 @@ export class Pipeline {
     return this.d.directory.rolesOf(zaloId).some((r) => staffRoles.includes(r.role));
   }
 
-  /** Control, test and confirmed staff groups and staff DMs keep text; family threads only when `archive.familyText` is on for the class (M4). */
-  private storeText(e: IncomingEvent, cls: ThreadClass, group: GroupRecord | null, senderIsStaff: boolean): boolean {
+  /**
+   * Control, test and confirmed staff groups and staff DMs keep text. Family text is kept only for a group that is
+   * classified main/private/one_to_one with a classId, and only when `archive.familyText` is on for that class (M4).
+   * Everything else (non-staff DMs, unknown or unclassified groups) never stores text.
+   */
+  private storeText(cls: ThreadClass, group: GroupRecord | null, senderIsStaff: boolean): boolean {
     if (cls === "control" || cls === "test") return true;
-    if (cls === "staff" && group?.confirmed) return true;
-    if (cls === "dm" && senderIsStaff) return true;
-    return this.d.settings.effective<ArchiveSettings>("archive", group?.classId).familyText;
+    if (cls === "staff") return group?.confirmed === true;
+    if (cls === "dm") return senderIsStaff;
+    if ((cls === "main" || cls === "private" || cls === "one_to_one") && group?.classId) {
+      return this.d.settings.effective<ArchiveSettings>("archive", group.classId).familyText;
+    }
+    return false;
   }
 
   private bookkeep(e: IncomingEvent): void {

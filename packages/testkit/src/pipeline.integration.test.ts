@@ -30,6 +30,10 @@ let bus: CommandBus;
 let pipeline: Pipeline;
 let seen: string[];
 let ran: string[];
+let resolverCalls: string[];
+let failArchive: boolean;
+let failResolver: boolean;
+let alertKeys: string[];
 
 function build(): void {
   channel = new FakeChannel({ clock });
@@ -66,16 +70,30 @@ function build(): void {
       run: () => Promise.resolve({}),
     }),
   );
-  const resolver = new RuleIntentResolver([
+  const rules = new RuleIntentResolver([
     { action: "x/status", feature: "x", patterns: [/^trang thai$/], args: () => ({}) },
     { action: "x/ok", feature: "x", patterns: [/^ok$/], args: () => ({}) },
   ]);
+  const resolver = {
+    resolve: (input: Parameters<RuleIntentResolver["resolve"]>[0] & { requester: never; threadKind: never }) => {
+      resolverCalls.push(input.text);
+      if (failResolver) return Promise.reject(new Error("resolver broke"));
+      return rules.resolve(input);
+    },
+  };
+  const flaky = {
+    record: (e: IncomingEvent, o: { storeText: boolean }) => {
+      if (failArchive) throw new Error("archive broke");
+      return archive.record(e, o);
+    },
+  };
   pipeline = new Pipeline({
-    archive, directory, events, asks, commands: bus, resolver, outbox, settings, pinned, log: noop,
+    archive: flaky, probe: rules, directory, events, asks, commands: bus, resolver, outbox, settings, pinned, log: noop,
     meId: () => channel.status().account?.id,
   });
   void channel.start((e) => void pipeline.handle(e));
   events.on("message.received", (e) => void seen.push(e.msgId));
+  events.on("alert.raised", (a) => void alertKeys.push(a.key));
   scheduler.start();
 }
 
@@ -98,6 +116,10 @@ beforeEach(() => {
   migrate(db, coreMigrations(), { clock, ownerOrder: ["core"] });
   seen = [];
   ran = [];
+  resolverCalls = [];
+  failArchive = false;
+  failResolver = false;
+  alertKeys = [];
   build();
   directory.grantRole("bql1", "bql");
   directory.upsertGroup({ zaloId: CONTROL, name: "Điều hành", memberCount: 3 });
@@ -200,20 +222,23 @@ describe("pipeline", () => {
     expect(channel.sent).toHaveLength(1);
   });
 
-  it("keeps no family text by default, and stores it when archive.familyText is on", () => {
+  it("keeps no family text by default, and stores it when archive.familyText is on", async () => {
     say({ threadId: MAIN, senderId: "ph1", msgId: "f1", text: "Cháu xin nghỉ ngày mai" });
+    await settle(1);
     expect(row("f1")?.text).toBeNull();
     settings.setOverride("archive", "familyText", true, "test", "consent given");
     say({ threadId: MAIN, senderId: "ph1", msgId: "f2", text: "Cháu xin nghỉ ngày mai" });
+    await settle(1);
     expect(row("f2")?.text).toBe("Cháu xin nghỉ ngày mai");
   });
 
-  it("stores family text only for the class it is on for", () => {
+  it("stores family text only for the class it is on for", async () => {
     directory.upsertGroup({ zaloId: "g-other", name: "Lớp B1", memberCount: 5 });
     classify("g-other", "main", "c2");
     settings.setOverride("archive", "familyText", true, "test", "consent given", "c1");
     say({ threadId: MAIN, senderId: "ph1", msgId: "f1", text: "một" });
     say({ threadId: "g-other", senderId: "ph2", msgId: "f2", text: "hai" });
+    await settle(1);
     expect(row("f1")?.text).toBe("một");
     expect(row("f2")?.text).toBeNull();
   });
@@ -224,10 +249,58 @@ describe("pipeline", () => {
     group({ msgId: "e1", groupEvent: { type: "renamed", name: "Lớp A1 (mới)" } });
     group({ msgId: "e2", groupEvent: { type: "member_joined", memberIds: ["a", "b"] } });
     group({ msgId: "e3", groupEvent: { type: "member_left", memberIds: ["a"] } });
+    await settle(1);
     expect(directory.group(MAIN)).toMatchObject({ name: "Lớp A1 (mới)", memberCount: 21, active: true });
+    await settle(1);
     group({ msgId: "e4", groupEvent: { type: "self_removed" } });
+    await settle(1);
     expect(directory.group(MAIN)?.active).toBe(false);
     await settle();
     expect(channel.sent).toEqual([]);
+  });
+
+  it("never stores text for DMs from people without a staff role or for unclassified groups, even with familyText on", async () => {
+    settings.setOverride("archive", "familyText", true, "test", "consent given");
+    directory.upsertGroup({ zaloId: "g-new", name: "Nhóm lạ", memberCount: 4 });
+    say({ threadId: "stranger", threadKind: "user", senderId: "stranger", msgId: "d1", text: "xin chào" });
+    say({ threadId: "g-new", senderId: "ph1", msgId: "d2", text: "chưa phân loại" });
+    say({ threadId: "g-never-seen", senderId: "ph1", msgId: "d3", text: "nhóm chưa biết" });
+    say({ threadId: MAIN, senderId: "ph1", msgId: "d4", text: "đã phân loại" });
+    await settle(1);
+    expect([row("d1")?.text, row("d2")?.text, row("d3")?.text]).toEqual([null, null, null]);
+    expect(row("d4")?.text).toBe("đã phân loại");
+  });
+
+  it("checks unaddressed control-room chat only with the rules-only probe, never the main resolver", async () => {
+    say({ msgId: "m1", text: "Mai ai trực lớp A1 nhỉ?" });
+    say({ msgId: "m2", text: "trạng thái" });
+    await settle();
+    expect(resolverCalls).toEqual([]);
+    expect(ran).toEqual(["status"]);
+    say({ msgId: "m3", text: "linglot trạng thái" });
+    await settle(60_000);
+    expect(resolverCalls).toEqual(["trạng thái"]);
+  });
+
+  it("raises an alert and carries on when archiving fails", async () => {
+    failArchive = true;
+    say({ msgId: "m1", text: "trạng thái" });
+    await settle();
+    expect(alertKeys).toEqual(["pipeline-error:archive"]);
+    expect(ran).toEqual([]);
+    expect(channel.sent).toEqual([]);
+    failArchive = false;
+    say({ msgId: "m2", text: "trạng thái" });
+    await settle();
+    expect(ran).toEqual(["status"]);
+  });
+
+  it("raises an alert and sends no reply when the resolver fails", async () => {
+    failResolver = true;
+    say({ msgId: "m1", text: "linglot trạng thái" });
+    await settle();
+    expect(alertKeys).toEqual(["pipeline-error:intent"]);
+    expect(channel.sent).toEqual([]);
+    expect(seen).toEqual(["m1"]);
   });
 });
