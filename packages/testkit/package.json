@@ -9,6 +9,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
+    },
+    "./fakes": {
+      "types": "./dist/fakes.d.ts",
+      "default": "./dist/fakes.js"
     }
   },
   "engines": {
