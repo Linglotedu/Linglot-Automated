@@ -1,0 +1,4 @@
+import { own } from "./own.js";
+import { shared } from "../../src/shared.js";
+import { core } from "@linglot/core";
+export const a = [own, shared, core];

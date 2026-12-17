@@ -1,0 +1,4 @@
+import { x } from "./other.js";
+export async function go(channel: { send(m: string): Promise<void> }) {
+  await channel.send(String(x));
+}

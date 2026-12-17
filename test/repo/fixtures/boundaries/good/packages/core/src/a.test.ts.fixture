@@ -1,0 +1,2 @@
+import { it } from "vitest";
+it("builds dates", () => { void new Date(); void Date.now(); });

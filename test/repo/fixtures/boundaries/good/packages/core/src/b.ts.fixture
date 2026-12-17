@@ -1,0 +1,2 @@
+export const d = new Date(0);
+export const p = import("./a.js");

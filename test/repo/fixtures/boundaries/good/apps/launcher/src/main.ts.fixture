@@ -1,0 +1,3 @@
+import { readFileSync } from "node:fs";
+import { sibling } from "./sibling.js";
+export const m = [readFileSync, sibling];

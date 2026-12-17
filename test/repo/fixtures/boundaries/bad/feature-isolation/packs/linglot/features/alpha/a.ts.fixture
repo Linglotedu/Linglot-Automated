@@ -1,0 +1,2 @@
+import { b } from "../beta/b.js";
+export const a = b;

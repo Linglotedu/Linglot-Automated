@@ -1,0 +1,2 @@
+import { Zalo } from "zca-js";
+export const z = Zalo;
