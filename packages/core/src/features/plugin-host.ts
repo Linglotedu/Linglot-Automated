@@ -7,8 +7,8 @@ import { RuleIntentResolver } from "../commands/intent.js";
 import { registerCommandSettings } from "../commands/settings.js";
 import { MODE_ORDER } from "../commands/types.js";
 import { openDatabase } from "../db/database.js";
-import { lintAdditive, lintFeatureTables } from "../db/additive-lint.js";
-import { migrate, type Migration } from "../db/migrate.js";
+import { createdTables, lintAdditive, lintFeatureTables } from "../db/additive-lint.js";
+import { migrate, MigrationError, type Migration } from "../db/migrate.js";
 import { Directory } from "../directory/directory.js";
 import { EventBus } from "../events/bus.js";
 import { CORE_EVENT_NAMES } from "../events/types.js";
@@ -50,7 +50,7 @@ function deepMerge(base: unknown, over: unknown): unknown {
 const rank = (m: string): number => MODE_ORDER.indexOf(m as never);
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-type Prepared = { def: FeatureDef; defaults: unknown; templates: LoadedTemplate[]; migrations: Migration[] };
+type Prepared = { def: FeatureDef; defaults: unknown; templates: LoadedTemplate[]; migrations: Migration[]; owned: Set<string> };
 
 export class PluginHost {
   private readonly loaded: string[] = [];
@@ -106,7 +106,14 @@ export class PluginHost {
     const packMigrations = pack.migrations.map((m) => ({ ...m, owner: packOwner }));
     const packLint = packMigrations.flatMap((m) => lintAdditive(m.sql));
     if (packLint.length > 0) return failAll("Cập nhật cơ sở dữ liệu của gói không hợp lệ.", packLint.join("; "));
-    const base = migrate(p.db, [...(this.opts.coreMigrations ?? []), ...(this.opts.aiMigrations ?? []), ...packMigrations], { ownerOrder, clock: p.clock });
+    const coreAi = [
+      ...(this.opts.coreMigrations ?? []).map((m) => ({ ...m, owner: "core" })),
+      ...(this.opts.aiMigrations ?? []).map((m) => ({ ...m, owner: "ai" })),
+    ];
+    const base = migrate(p.db, [...coreAi, ...packMigrations], { ownerOrder, clock: p.clock });
+    // A broken core or ai schema stops the bot: nothing can run on it.
+    const broken = base.failures.find((f) => f.owner === "core" || f.owner === "ai");
+    if (broken) throw new MigrationError(broken.owner, broken.id, broken.error);
     const packFailure = base.failures.find((f) => f.owner === packOwner);
     if (packFailure) return failAll("Cập nhật cơ sở dữ liệu của gói thất bại.", packFailure.error.message);
 
@@ -132,7 +139,7 @@ export class PluginHost {
     const claimedActions = new Set<string>();
     const packEvents = new Set(pack.events ?? []);
     for (const def of candidates) {
-      const checked = this.validate(def, yaml?.values[def.id], seenIds, claimedActions, packEvents);
+      const checked = this.validate(def, yaml?.values[def.id], ids, seenIds, claimedActions, packEvents);
       seenIds.add(def.id);
       if ("reasonVi" in checked) this.fail(def.id, checked.reasonVi, checked.reasonVi);
       else {
@@ -170,6 +177,7 @@ export class PluginHost {
   private validate(
     def: FeatureDef,
     yamlValues: unknown,
+    allIds: string[],
     seenIds: Set<string>,
     claimedActions: Set<string>,
     packEvents: Set<string>,
@@ -178,6 +186,8 @@ export class PluginHost {
     const p = this.platform;
     if (!FEATURE_ID.test(def.id)) return reject(`Mã tính năng "${def.id}" không hợp lệ (chỉ dùng chữ thường, số và dấu gạch ngang).`);
     if (seenIds.has(def.id)) return reject(`Mã tính năng "${def.id}" bị trùng.`);
+    const longer = allIds.find((o) => o.startsWith(`${def.id}-`));
+    if (longer) return reject(`Mã tính năng "${def.id}" là phần đầu của mã "${longer}", nên hai tính năng có thể dùng chung tên bảng.`);
     if (def.defaultMode !== "shadow") return reject(`Tính năng phải khởi động ở chế độ shadow, không phải "${def.defaultMode}".`);
     if (def.maxMode !== undefined && rank(def.maxMode) < rank(def.defaultMode)) return reject(`Chế độ tối đa "${def.maxMode}" thấp hơn chế độ mặc định.`);
 
@@ -204,7 +214,7 @@ export class PluginHost {
     for (const m of def.migrations ?? []) {
       if (migrationIds.has(m.id)) return reject(`Bản cập nhật cơ sở dữ liệu "${m.id}" bị trùng.`);
       migrationIds.add(m.id);
-      const problems = [...lintAdditive(m.sql), ...lintFeatureTables(m.sql, def.id)];
+      const problems = [...lintAdditive(m.sql), ...lintFeatureTables(m.sql, def.id, allIds)];
       if (problems.length > 0) return reject(`Bản cập nhật cơ sở dữ liệu "${m.id}" không hợp lệ: ${problems.join("; ")}.`);
       migrations.push({ ...m, owner: def.id });
     }
@@ -221,35 +231,53 @@ export class PluginHost {
         return reject(`Mẫu tin nhắn lỗi: ${msgOf(e)}`);
       }
     }
-    return { defaults, templates, migrations };
+    const owned = new Set(migrations.flatMap((m) => createdTables(m.sql)));
+    return { defaults, templates, migrations, owned };
   }
 
+  /** Applies a validated feature. If anything throws midway, what was already applied is undone and the error is rethrown. */
   private register(x: Prepared, pack: PackDef<unknown>, services: unknown): void {
     const p = this.platform;
     const { def } = x;
-    p.settings.register(def.id, def.settings.schema, x.defaults);
-    p.modes.declare(def.id, { defaultMode: def.defaultMode, ...(def.maxMode ? { maxMode: def.maxMode } : {}) });
-    for (const a of def.actions ?? []) p.commands.register(a);
-    if (def.intents?.length) p.intents.add(def.intents);
-    this.templates.set(def.id, x.templates);
-    const ctx = this.makeCtx(def, pack, services, x.templates);
-    this.ctxs.set(def.id, ctx);
-    for (const o of def.observers ?? []) {
-      p.events.on(o.on, async (e: unknown) => {
-        try {
-          if (p.modes.get(def.id) === "off") return;
-          if (o.filter && !o.filter(e)) return;
-          await o.handle(ctx, e);
-        } catch (err) {
-          p.log.error({ feature: def.id, observer: o.id, err }, "observer failed");
-        }
-      });
+    const undo: (() => void)[] = [];
+    try {
+      for (const a of def.actions ?? []) {
+        p.commands.register(a);
+        undo.push(() => p.commands.unregister(a.id));
+      }
+      if (def.intents?.length) {
+        p.intents.add(def.intents);
+        undo.push(() => p.intents.remove(def.intents!));
+      }
+      const ctx = this.makeCtx(def, pack, services, x.templates, x.owned);
+      for (const o of def.observers ?? []) {
+        const off = p.events.on(o.on, async (e: unknown) => {
+          try {
+            if (p.modes.get(def.id) === "off") return;
+            if (o.filter && !o.filter(e)) return;
+            await o.handle(ctx, e);
+          } catch (err) {
+            p.log.error({ feature: def.id, observer: o.id, err }, "observer failed");
+          }
+        });
+        undo.push(off);
+      }
+      // Settings and modes have no undo, so they go last: nothing after them can fail.
+      p.settings.register(def.id, def.settings.schema, x.defaults);
+      p.modes.declare(def.id, { defaultMode: def.defaultMode, ...(def.maxMode ? { maxMode: def.maxMode } : {}) });
+      this.templates.set(def.id, x.templates);
+      this.ctxs.set(def.id, ctx);
+      for (const job of def.jobs ?? []) this.jobs.push({ feature: def.id, job });
+      for (const workflow of def.workflows ?? []) this.workflows.push({ feature: def.id, workflow });
+    } catch (err) {
+      for (const u of undo.reverse()) u();
+      this.templates.delete(def.id);
+      this.ctxs.delete(def.id);
+      throw err;
     }
-    for (const job of def.jobs ?? []) this.jobs.push({ feature: def.id, job });
-    for (const workflow of def.workflows ?? []) this.workflows.push({ feature: def.id, workflow });
   }
 
-  private makeCtx(def: FeatureDef, pack: PackDef<unknown>, services: unknown, templates: LoadedTemplate[]): FeatureCtx {
+  private makeCtx(def: FeatureDef, pack: PackDef<unknown>, services: unknown, templates: LoadedTemplate[], owned: Set<string>): FeatureCtx {
     const p = this.platform;
     const id = def.id;
     const log: PlatformLog = {
@@ -276,7 +304,7 @@ export class PluginHost {
           correlationId: currentCorrelationId() ?? newCorrelationId(),
         }),
       broadcast: { create: (b) => p.broadcasts.create({ ...b, feature: id }) },
-      db: guardDb(p.db, id, pack.id),
+      db: guardDb(p.db, { owned, packPrefix: `p_${pack.id.replace(/-/g, "_")}_`.toLowerCase() }),
       ai: p.ai,
       ask: p.ask,
       directory: p.directory,

@@ -14,7 +14,7 @@ import { EventBus } from "../events/bus.js";
 import { coreMigrations } from "../settings/core-migrations.js";
 import { SettingsRegistry } from "../settings/settings.js";
 import { defineFeature, defineObserver, definePack, type FeatureDef, type Platform, type SchedulePort } from "./feature.js";
-import { checkFeatureSql, DbAccessError } from "./guarded-db.js";
+import { DbAccessError, guardDb, type FeatureDb } from "./guarded-db.js";
 import { PluginHost } from "./plugin-host.js";
 import { renderTemplate, TemplateError } from "./templates.js";
 
@@ -35,7 +35,9 @@ describe("renderTemplate", () => {
       expect((e as TemplateError).variable).toBe("y");
       expect((e as Error).message).toContain('"y"');
     }
-    expect(() => renderTemplate("{{#if flag}}x{{/if}}", {})).toThrow(/flag/);
+    expect(renderTemplate("a{{#if flag}}x{{/if}}b", {})).toBe("ab");
+    expect(renderTemplate("a{{#if flag}}x{{/if}}b", { flag: null })).toBe("ab");
+    expect(renderTemplate("{{v}}", { v: "{{y}}" })).toBe("{{y}}");
     expect(() => renderTemplate("{{a}}", { a: null })).toThrow(/a/);
   });
 
@@ -47,42 +49,72 @@ describe("renderTemplate", () => {
   });
 });
 
-describe("checkFeatureSql", () => {
-  const check = (sql: string) => checkFeatureSql(sql, "f_my_feat_", ["p_linglot_"]);
-  it("allows reads anywhere and writes to the feature's own tables", () => {
-    expect(() => check("SELECT * FROM people JOIN f_other_x ON 1")).not.toThrow();
-    expect(() => check("WITH a AS (SELECT 1) SELECT * FROM a")).not.toThrow();
-    expect(() => check("INSERT INTO f_my_feat_t (a) VALUES ('update x')")).not.toThrow();
-    expect(() => check("INSERT INTO f_my_feat_t (a) VALUES (1) ON CONFLICT(a) DO UPDATE SET a = 2")).not.toThrow();
-    expect(() => check("UPDATE f_my_feat_t SET a = 1 WHERE b IN (SELECT id FROM people)")).not.toThrow();
-    expect(() => check("DELETE FROM f_my_feat_t")).not.toThrow();
-    expect(() => check("CREATE INDEX IF NOT EXISTS f_my_feat_i ON f_my_feat_t (a)")).not.toThrow();
-    expect(() => check("INSERT OR REPLACE INTO main.[f_my_feat_t] VALUES (1)")).not.toThrow();
+describe("guardDb", () => {
+  let gdir: string;
+  let gdb: Db;
+  let fdb: FeatureDb;
+  beforeEach(() => {
+    gdir = mkdtempSync(join(tmpdir(), "linglot-guard-"));
+    gdb = openDatabase(join(gdir, "g.db"));
+    gdb.exec(`CREATE TABLE people (id TEXT, name TEXT); INSERT INTO people VALUES ('1', 'a');
+      CREATE TABLE f_a_t (x TEXT); CREATE INDEX f_a_i ON f_a_t (x);
+      CREATE TABLE f_a_b_t (x TEXT); CREATE TABLE p_demo_students (id TEXT)`);
+    fdb = guardDb(gdb, { owned: new Set(["f_a_t"]), packPrefix: "p_demo_" });
   });
-  it("blocks every write verb outside the prefix", () => {
+  afterEach(() => {
+    gdb.close();
+    rmSync(gdir, { recursive: true, force: true });
+  });
+
+  it("lets a feature read anywhere and change its own tables", () => {
+    expect(fdb.prepare("SELECT * FROM people JOIN f_a_b_t ON 1").all()).toEqual([]);
+    expect(fdb.prepare("SELECT replace(name, 'a', 'b') AS r FROM people").get()).toEqual({ r: "b" });
+    expect(fdb.prepare("SELECT 'update people' AS s").get()).toEqual({ s: "update people" });
+    fdb.prepare("INSERT INTO f_a_t (x) VALUES (?)").run("1");
+    fdb.prepare("INSERT INTO f_a_t (x) VALUES (?) RETURNING x").get("2");
+    fdb.prepare("UPDATE f_a_t SET x = ? WHERE x = ?").run("3", "1");
+    expect(fdb.prepare("SELECT x FROM f_a_t ORDER BY x").pluck().all()).toEqual(["2", "3"]);
+    fdb.prepare("DELETE FROM f_a_t WHERE x = ?").run("3");
+    fdb.prepare("INSERT INTO f_a_t (x) SELECT name FROM people").run();
+    expect(fdb.transaction(() => fdb.prepare("DELETE FROM f_a_t").run().changes)()).toBe(2);
+  });
+
+  it("refuses writes to other tables, including the sibling whose name starts with the feature prefix", () => {
     for (const sql of [
-      "INSERT INTO f_other_x VALUES (1)",
-      "INSERT OR IGNORE INTO outbox VALUES (1)",
-      "REPLACE INTO f_other_x VALUES (1)",
-      "UPDATE f_other_x SET a = 1",
-      "UPDATE OR FAIL people SET a = 1",
-      "DELETE FROM audit",
-      "CREATE TABLE f_other_x (a)",
-      "CREATE INDEX i ON f_my_feat_t (a)",
-      "CREATE INDEX f_my_feat_i ON people (a)",
-      "ALTER TABLE people ADD COLUMN z",
-      "DROP TABLE f_other_x",
-      "SELECT 1; DELETE FROM people",
-      "WITH x AS (SELECT 1) INSERT INTO f_other_x SELECT * FROM x",
-      "/* f_my_feat_ */ DELETE FROM people",
+      "INSERT INTO f_a_b_t VALUES ('x')",
+      "UPDATE f_a_b_t SET x = 'y'",
+      "DELETE FROM people",
+      "UPDATE OR FAIL people SET name = 'z'",
+      "INSERT INTO people SELECT * FROM people",
+      "WITH x AS (SELECT 1) INSERT INTO f_a_b_t SELECT * FROM x",
+      "CREATE TABLE f_a_new (a)",
+      "ALTER TABLE f_a_t RENAME TO p_demo_stolen",
+      "ALTER TABLE f_a_t ADD COLUMN z",
+      "DROP TABLE f_a_t",
       "PRAGMA foreign_keys = OFF",
-      "ATTACH DATABASE 'x' AS y",
+      "PRAGMA journal_mode = DELETE",
+      "ATTACH DATABASE ':memory:' AS other",
+      "VACUUM",
+      "BEGIN",
     ]) {
-      expect(() => check(sql), sql).toThrow(DbAccessError);
+      expect(() => fdb.prepare(sql), sql).toThrow(DbAccessError);
     }
+    expect(() => fdb.prepare("INSERT INTO p_demo_students VALUES ('1')")).toThrow(/pack/);
   });
-  it("tells pack tables apart", () => {
-    expect(() => check("INSERT INTO p_linglot_students VALUES (1)")).toThrow(/pack/);
+
+  it("does not leak the raw database and takes one statement at a time", () => {
+    const raw = fdb as unknown as Record<string, unknown>;
+    expect(raw["exec"]).toBeUndefined();
+    const st = fdb.prepare("SELECT 1") as unknown as Record<string, unknown>;
+    expect(st["database"]).toBeUndefined();
+    expect((st["pluck"] as () => unknown)()).toBe(st);
+    expect(Object.keys(st).sort()).toEqual(["all", "get", "iterate", "pluck", "raw", "run"]);
+    // quotes and comments cannot hide a second statement: SQLite itself refuses it
+    expect(() => fdb.prepare(`SELECT '"'; DELETE FROM people; SELECT '"'`)).toThrow();
+    expect(() => fdb.prepare(`SELECT "a'b" ; DELETE FROM people -- '`)).toThrow();
+    expect(() => fdb.prepare("SELECT [x; DELETE FROM people")).toThrow();
+    expect(() => fdb.prepare("SELECT 1; DELETE FROM people")).toThrow();
+    expect(gdb.prepare("SELECT count(*) AS n FROM people").get()).toEqual({ n: 1 });
   });
 });
 
@@ -291,13 +323,15 @@ describe("PluginHost", () => {
     it("guards db writes, exposes the pack services and namespaces the scheduler", () => {
       const f = feat("my-feat", { migrations: [{ owner: "x", id: "001", sql: "CREATE TABLE f_my_feat_t (a TEXT)" }] });
       const host = new PluginHost(platform);
-      host.load(pack([f]), ["my-feat"]);
+      host.load(pack([f], { migrations: [{ owner: "x", id: "001", sql: "CREATE TABLE p_demo_students (id TEXT)" }] }), ["my-feat"]);
       const ctx = host.ctxOf("my-feat")!;
       ctx.db.prepare("INSERT INTO f_my_feat_t (a) VALUES (?)").run("x");
       expect(ctx.db.prepare("SELECT a FROM f_my_feat_t").all()).toEqual([{ a: "x" }]);
       expect(ctx.db.prepare("SELECT count(*) AS n FROM audit").get()).toEqual({ n: 0 });
-      expect(() => ctx.db.exec("INSERT INTO f_other_x VALUES (1)")).toThrow(DbAccessError);
-      expect(() => ctx.db.prepare("DELETE FROM people")).toThrow(DbAccessError);
+      expect(() => ctx.db.prepare("DELETE FROM audit")).toThrow(DbAccessError);
+      expect(() => ctx.db.prepare("DELETE FROM feature_modes")).toThrow(DbAccessError);
+      ctx.db.prepare("UPDATE f_my_feat_t SET a = ?").run("y");
+      ctx.db.prepare("DELETE FROM f_my_feat_t").run();
       expect(() => ctx.db.prepare("INSERT INTO p_demo_students VALUES (1)")).toThrow(/pack/);
       expect(ctx.pack).toEqual({ made: true });
       expect(ctx.settings.get<{ limit: number }>().limit).toBe(3);
@@ -350,6 +384,48 @@ describe("PluginHost", () => {
       expect(report.failed.map((f) => f.id)).toEqual(["no-sample", "no-dir"]);
       expect(report.failed[0]!.reasonVi).toContain("nosample");
     });
+  });
+
+  it("refuses a feature whose id is a hyphen-prefix of another feature's id", () => {
+    const report = new PluginHost(platform).load(
+      pack([feat("a", { migrations: [{ owner: "x", id: "001", sql: "CREATE TABLE f_a_b_t (x TEXT)" }] }), feat("a-b", { migrations: [{ owner: "x", id: "001", sql: "CREATE TABLE f_a_b_t (x TEXT)" }] })]),
+      ["a", "a-b"],
+    );
+    expect(report.loaded).toEqual(["a-b"]);
+    expect(report.failed.map((f) => f.id)).toEqual(["a"]);
+  });
+
+  it("stops the bot when a core or ai migration fails", () => {
+    expect(() => new PluginHost(platform, { coreMigrations: [{ owner: "core", id: "999_bad", sql: "SELECT * FROM no_such_table_zz" }] }).load(pack([]), [])).toThrow(/999_bad/);
+    expect(() => new PluginHost(platform, { aiMigrations: [{ owner: "ai", id: "001_bad", sql: "SELECT * FROM no_such_table_zz" }] }).load(pack([]), [])).toThrow(/001_bad/);
+  });
+
+  it("undoes a half-registered feature when applying it throws", async () => {
+    const act = (id: string) =>
+      defineAction({ id, feature: "half", args: z.object({}), permission: ["scheduler"], idempotencyKey: () => "k", run: () => Promise.resolve({}) });
+    const real = platform.commands.register.bind(platform.commands);
+    let calls = 0;
+    platform.commands.register = (a) => {
+      if (++calls === 2) throw new Error("forced");
+      real(a);
+    };
+    const seen: string[] = [];
+    const f = feat("half", {
+      actions: [act("half/one"), act("half/two")],
+      intents: [{ action: "half/one", feature: "half", patterns: [/\bchao\b/], args: () => ({}) }],
+      observers: [{ id: "o", on: "send.done", handle: () => Promise.resolve(void seen.push("ran")) }],
+      jobs: [{ id: "j", cron: "0 8 * * *", run: () => Promise.resolve() }],
+    });
+    const host = new PluginHost(platform);
+    const report = host.load(pack([f, feat("other")]), ["half", "other"]);
+    expect(report.loaded).toEqual(["other"]);
+    expect(report.failed.map((x) => x.id)).toEqual(["half"]);
+    expect(platform.commands.has("half/one")).toBe(false);
+    expect(host.ctxOf("half")).toBeUndefined();
+    expect(host.report().jobs).toEqual([]);
+    await platform.events.emit("send.done", { outboxId: "x", sentRef: { msgId: "m", at: new Date() } });
+    expect(seen).toEqual([]);
+    expect(await platform.intents.resolve({ text: "chao", allowed: [{ id: "half/one", feature: "half" }] })).toBeNull();
   });
 
   it("can only load once", () => {

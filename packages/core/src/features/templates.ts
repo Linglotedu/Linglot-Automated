@@ -84,7 +84,7 @@ function run(nodes: Node[], scope: Scope): string {
       if (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") throw new TemplateError(`Template variable "${n.name}" is not text or a number`, n.name);
       out += String(v);
     } else if (n.t === "if") {
-      const v = need(n.name, scope);
+      const v = lookup(n.name, scope); // a missing or null value is simply false
       const truthy = Array.isArray(v) ? v.length > 0 : Boolean(v);
       if (truthy) out += run(n.body, scope);
     } else {

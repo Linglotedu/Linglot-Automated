@@ -59,6 +59,11 @@ export class RuleIntentResolver implements IntentResolver {
     }
   }
 
+  /** Removes rules added with `add` (matched by identity). */
+  remove(intents: RuleIntent[]): void {
+    for (let k = this.rules.length - 1; k >= 0; k--) if (intents.includes(this.rules[k]!.intent)) this.rules.splice(k, 1);
+  }
+
   resolve(input: { text: string; allowed: ActionSummary[] }): Promise<Intent | null> {
     return Promise.resolve(this.match(input));
   }

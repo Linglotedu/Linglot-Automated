@@ -78,7 +78,7 @@ export function lintAdditive(sql: string): string[] {
 const CREATE_TARGET = /^CREATE\s+(?:VIRTUAL\s+TABLE|(?:UNIQUE\s+)?INDEX|TABLE)\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:[\w"`[\]]+\.)?[\w"`[\]]+)/i;
 
 /** Every table or index a feature migration creates must carry the feature's prefix `f_<id>_`. */
-export function lintFeatureTables(sql: string, featureId: string): string[] {
+export function lintFeatureTables(sql: string, featureId: string, otherFeatureIds: string[] = []): string[] {
   const prefix = `f_${featureId.replace(/-/g, "_")}_`;
   const problems: string[] = [];
   for (const st of statements(sql)) {
@@ -86,6 +86,19 @@ export function lintFeatureTables(sql: string, featureId: string): string[] {
     if (!match) continue;
     const name = match[1]!.split(".").pop()!.replace(/^["`[]|["`\]]$/g, "");
     if (!name.startsWith(prefix)) problems.push(`"${name}" must start with ${prefix}`);
+    else if (otherFeatureIds.some((o) => o.startsWith(`${featureId}-`) && name.startsWith(`f_${o.replace(/-/g, "_")}_`))) problems.push(`"${name}" belongs to another feature's namespace`);
   }
   return problems;
+}
+
+const CREATE_TABLE = /^CREATE\s+(?:TEMP(?:ORARY)?\s+)?(?:VIRTUAL\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:[\w"`[\]]+\.)?[\w"`[\]]+)/i;
+
+/** Names of the tables (not indexes) a migration creates, lower-cased and unquoted. */
+export function createdTables(sql: string): string[] {
+  const out: string[] = [];
+  for (const st of statements(sql)) {
+    const match = CREATE_TABLE.exec(st);
+    if (match) out.push(match[1]!.split(".").pop()!.replace(/^["`[]|["`\]]$/g, "").toLowerCase());
+  }
+  return out;
 }

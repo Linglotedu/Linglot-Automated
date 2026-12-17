@@ -70,6 +70,10 @@ export class CommandBus {
     this.audit = new AuditLog(deps.db);
   }
 
+  unregister(id: string): void {
+    this.actions.delete(id);
+  }
+
   has(id: string): boolean {
     return this.actions.has(id);
   }

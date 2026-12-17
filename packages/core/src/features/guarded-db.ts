@@ -8,92 +8,104 @@ export class DbAccessError extends Error {
   }
 }
 
-/** The database as a feature sees it: reads anywhere, writes only to its own `f_<id>_` tables. */
-export type FeatureDb = Pick<Db, "prepare" | "exec" | "transaction">;
+/** A prepared statement as a feature sees it: it can run, but it cannot reach the database behind it. */
+export type FeatureStatement = {
+  run(...params: unknown[]): { changes: number; lastInsertRowid: number | bigint };
+  get(...params: unknown[]): unknown;
+  all(...params: unknown[]): unknown[];
+  iterate(...params: unknown[]): IterableIterator<unknown>;
+  pluck(toggle?: boolean): FeatureStatement;
+  raw(toggle?: boolean): FeatureStatement;
+};
 
-/** Comments become spaces and string literals empty quotes, so words inside them never count. */
-function blank(sql: string): string {
-  let out = "";
-  let i = 0;
-  while (i < sql.length) {
-    const c = sql[i]!;
-    const n = sql[i + 1];
-    if (c === "-" && n === "-") {
-      while (i < sql.length && sql[i] !== "\n") i++;
-      out += " ";
-    } else if (c === "/" && n === "*") {
-      const end = sql.indexOf("*/", i + 2);
-      i = end === -1 ? sql.length : end + 2;
-      out += " ";
-    } else if (c === "'") {
-      i++;
-      while (i < sql.length) {
-        if (sql[i] === "'" && sql[i + 1] === "'") i += 2;
-        else if (sql[i] === "'") break;
-        else i++;
-      }
-      i++;
-      out += "''";
-    } else {
-      out += c;
-      i++;
+/** The database as a feature sees it: `prepare` (one statement at a time) and `transaction`. Nothing else. */
+export type FeatureDb = {
+  prepare(sql: string): FeatureStatement;
+  transaction<A extends unknown[], R>(fn: (...args: A) => R): (...args: A) => R;
+};
+
+type ExplainRow = { opcode: string; p1: number; p2: number; p3: number };
+
+/** Opcodes that change settings, the schema or the file itself; a feature never needs them. */
+const FORBIDDEN_OPCODES = new Set([
+  "Pragma", "JournalMode", "Checkpoint", "Vacuum", "IncrVacuum", "SetCookie", "SqlExec", "ParseSchema",
+  "VUpdate", "VCreate", "VDestroy", "CreateBtree", "Destroy",
+]);
+
+/** EXPLAIN needs a value for every parameter; the values do not change the plan's writes. */
+function explain(db: Db, sql: string): ExplainRow[] {
+  const stmt = db.prepare(`EXPLAIN ${sql}`);
+  for (let n = 0; n <= 64; n++) {
+    try {
+      return stmt.all(...new Array<null>(n).fill(null)) as ExplainRow[];
+    } catch (e) {
+      if (!(e instanceof RangeError) || !/too few parameter/i.test(e.message)) throw e;
     }
   }
-  return out;
+  throw new DbAccessError("Too many parameters to check");
 }
 
-const NAME = String.raw`((?:["\`[]?\w+["\`\]]?\.)?["\`[]?\w+["\`\]]?)`;
-const TARGETS: RegExp[] = [
-  new RegExp(String.raw`\bINTO\s+${NAME}`, "gi"), // INSERT INTO, REPLACE INTO
-  new RegExp(String.raw`\bUPDATE\s+(?:OR\s+\w+\s+)?(?!SET\b)${NAME}`, "gi"),
-  new RegExp(String.raw`\bDELETE\s+FROM\s+${NAME}`, "gi"),
-  new RegExp(String.raw`\bCREATE\s+(?:UNIQUE\s+)?(?:TEMP(?:ORARY)?\s+)?(?:VIRTUAL\s+)?(?:TABLE|INDEX|VIEW|TRIGGER)\s+(?:IF\s+NOT\s+EXISTS\s+)?${NAME}`, "gi"),
-  new RegExp(String.raw`\bON\s+(?!CONFLICT\b)${NAME}\s*\(`, "gi"), // CREATE INDEX ... ON table (...)
-  new RegExp(String.raw`\bALTER\s+TABLE\s+${NAME}`, "gi"),
-  new RegExp(String.raw`\bDROP\s+(?:TABLE|INDEX|VIEW|TRIGGER)\s+(?:IF\s+EXISTS\s+)?${NAME}`, "gi"),
-];
-const WRITE_VERB = /\b(?:INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b/i;
-const READ_START = /^(?:SELECT|WITH|EXPLAIN|VALUES)\b/i;
+export type GuardOptions = {
+  /** Tables the feature owns: the ones its own migrations create. Exact names, lower case. */
+  owned: ReadonlySet<string>;
+  /** Prefix of the pack's tables, for a clearer message. */
+  packPrefix?: string;
+};
 
-const clean = (name: string): string => name.split(".").pop()!.replace(/["`[\]]/g, "").toLowerCase();
+/**
+ * Wraps the database for one feature (M9). Reads are allowed anywhere. For every statement the guard asks SQLite what it
+ * would write (`EXPLAIN`: the root pages behind each OpenWrite opcode, mapped to table names) and refuses the statement
+ * unless every written table is owned by the feature. Statements that write nothing yet are not reads (PRAGMA, ATTACH,
+ * VACUUM, transaction control) are refused. `prepare` itself refuses SQL with more than one statement.
+ */
+export function guardDb(db: Db, o: GuardOptions): FeatureDb {
+  const verdicts = new Map<string, string | undefined>();
+  const tableOfRoot = db.prepare("SELECT type, name, tbl_name FROM sqlite_schema WHERE rootpage = ?");
 
-/** Throws `DbAccessError` unless `sql` only reads, or writes only to tables whose name starts with `prefix`. */
-export function checkFeatureSql(sql: string, prefix: string, packPrefixes: string[]): void {
-  for (const raw of blank(sql).split(";")) {
-    const st = raw.replace(/\s+/g, " ").trim();
-    if (st === "") continue;
-    const writes = WRITE_VERB.test(st);
-    if (!writes) {
-      if (READ_START.test(st)) continue;
-      throw new DbAccessError(`A feature may only read or write its own tables; this statement is not allowed: ${st.slice(0, 60)}`);
+  const verify = (sql: string, reader: boolean): string | undefined => {
+    const rows = explain(db, sql);
+    const written = new Set<string>();
+    for (const r of rows) {
+      if (FORBIDDEN_OPCODES.has(r.opcode)) return `The statement uses ${r.opcode}, which a feature may not`;
+      // OpenWrite: P2 is the root page, P3 the database. Clear (DELETE without WHERE): P1 is the root page, P2 the database.
+      const [root, dbNo] = r.opcode === "OpenWrite" ? [r.p2, r.p3] : r.opcode === "Clear" ? [r.p1, r.p2] : [undefined, 0];
+      if (root === undefined) continue;
+      if (dbNo !== 0) return "A feature may only write to the main database";
+      const t = tableOfRoot.get(root) as { tbl_name: string } | undefined;
+      written.add((t?.tbl_name ?? `(root page ${root})`).toLowerCase());
     }
-    if (/^(?:WITH|SELECT|EXPLAIN)\b/i.test(st) && !/\b(?:INSERT|UPDATE|DELETE|REPLACE)\b/i.test(st)) continue;
-    let found = false;
-    for (const re of TARGETS) {
-      for (const m of st.matchAll(re)) {
-        found = true;
-        const table = clean(m[1]!);
-        if (packPrefixes.some((p) => table.startsWith(p))) throw new DbAccessError(`"${table}" belongs to the pack: write to it through the pack's services`);
-        if (!table.startsWith(prefix)) throw new DbAccessError(`A feature may only write to tables starting with ${prefix}; "${table}" is not one of them`);
-      }
+    if (!reader && written.size === 0) return "This statement is not a read or a write to the feature's own tables";
+    for (const table of written) {
+      if (o.packPrefix && table.startsWith(o.packPrefix)) return `"${table}" belongs to the pack: write to it through the pack's services`;
+      if (!o.owned.has(table)) return `A feature may only write to its own tables; "${table}" is not one of them`;
     }
-    if (!found) throw new DbAccessError(`Cannot tell which table this statement writes to: ${st.slice(0, 60)}`);
-  }
-}
+    return undefined;
+  };
 
-/** Wraps the database for one feature (M9): `f_<id with - as _>_` is the only prefix it may write to. */
-export function guardDb(db: Db, featureId: string, packId: string): FeatureDb {
-  const prefix = `f_${featureId.replace(/-/g, "_")}_`.toLowerCase();
-  const packPrefixes = [`p_${packId.replace(/-/g, "_")}_`.toLowerCase()];
+  const wrap = (raw: ReturnType<Db["prepare"]>): FeatureStatement => {
+    const stmt = raw as unknown as FeatureStatement;
+    const w: FeatureStatement = {
+      run: (...p) => stmt.run(...p),
+      get: (...p) => stmt.get(...p),
+      all: (...p) => stmt.all(...p),
+      iterate: (...p) => stmt.iterate(...p),
+      pluck: (t) => (t === undefined ? stmt.pluck() : stmt.pluck(t), w),
+      raw: (t) => (t === undefined ? stmt.raw() : stmt.raw(t), w),
+    };
+    return w;
+  };
+
   return {
-    prepare: ((sql: string) => {
-      checkFeatureSql(sql, prefix, packPrefixes);
-      return db.prepare(sql);
-    }),
-    exec: (sql: string) => {
-      checkFeatureSql(sql, prefix, packPrefixes);
-      return db.exec(sql);
+    prepare(sql) {
+      const stmt = db.prepare(sql); // throws for several statements and for SQL errors
+      if (!verdicts.has(sql)) verdicts.set(sql, verify(sql, stmt.reader));
+      const problem = verdicts.get(sql);
+      if (problem !== undefined) throw new DbAccessError(problem);
+      return wrap(stmt);
     },
-    transaction: ((fn: never) => db.transaction(fn)) as Db["transaction"],
+    transaction: (fn) => {
+      const t = db.transaction(fn);
+      return (...args) => t(...args);
+    },
   };
 }
