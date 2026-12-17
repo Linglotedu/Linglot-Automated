@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/require-await -- stubs implement async interfaces */
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,24 @@ import { EmailSink, TelegramSink, type Alert, type AlertSink, type MailTransport
 import { SettingsRegistry } from "../settings/settings.js";
 
 let now = new Date("2026-12-18T03:00:00Z");
-const clock = { now: () => now, sleep: async () => {}, setTimer: () => () => {} };
+let timers: { at: Date; fn: () => void }[] = [];
+const clock = {
+  now: () => now,
+  sleep: async () => {},
+  setTimer: (at: Date, fn: () => void) => {
+    const t = { at, fn };
+    timers.push(t);
+    return () => void (timers = timers.filter((x) => x !== t));
+  },
+};
+/** Moves the fake clock to `to` and runs the timers that are due. */
+function advanceTo(to: Date): void {
+  now = to;
+  for (const t of timers.filter((x) => x.at <= to)) {
+    timers = timers.filter((x) => x !== t);
+    t.fn();
+  }
+}
 let dir: string;
 let db: Db;
 let events: EventBus<CoreEvents>;
@@ -24,6 +41,7 @@ beforeEach(() => {
   now = new Date("2026-12-18T03:00:00Z");
   logs.warn = [];
   logs.error = [];
+  timers = [];
   dir = mkdtempSync(join(tmpdir(), "linglot-alerts-"));
   db = openDatabase(join(dir, "a.db"));
   migrate(db, coreMigrations(), { clock, ownerOrder: ["core"] });
@@ -129,6 +147,9 @@ describe("drainPendingFiles", () => {
     writeFileSync(join(pending, "1.json"), JSON.stringify({ level: "critical", key: "bot-down", titleVi: "Bot dừng", detailVi: "Bot không chạy", at: "2026-12-18T01:00:00Z" }));
     writeFileSync(join(pending, "2.json"), "{not json");
     writeFileSync(join(pending, "3.json"), JSON.stringify({ level: "loud", key: "x" }));
+    const old = new Date(Date.now() - 60_000);
+    utimesSync(join(pending, "2.json"), old, old);
+    utimesSync(join(pending, "3.json"), old, old);
     const mail = fakeSink("email", "critical");
     const alerts = new Alerts({ events, clock, db, log, sinks: [mail] });
     await alerts.drainPendingFiles(pending);
@@ -140,6 +161,77 @@ describe("drainPendingFiles", () => {
     await alerts.drainPendingFiles(pending);
     await alerts.drainPendingFiles(join(dir, "missing"));
     expect(mail.sent).toHaveLength(1);
+  });
+});
+
+describe("storm control", () => {
+  it("caps sends per sink per minute, stores everything, and sends one summary", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const mail = fakeSink("email", "critical");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg, mail], limits: () => ({ maxPerMinute: 1000, maxPerMinutePerSink: 20 }) });
+    for (let i = 0; i < 100; i++) alerts.raise(input("critical", `loop-${i}`));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(20);
+    expect(mail.sent).toHaveLength(20);
+    expect(alerts.digestItems(new Date(0))).toHaveLength(100);
+    advanceTo(new Date(now.getTime() + 60_000));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(21);
+    expect(tg.sent[20]).toMatchObject({ detailVi: "Đã có thêm 80 cảnh báo bị giữ lại — xem Bảng điều khiển." });
+    expect(mail.sent).toHaveLength(21);
+    alerts.raise(input("warn", "next-window"));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(22);
+  });
+
+  it("applies the global cap across alerts", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg], limits: () => ({ maxPerMinute: 3, maxPerMinutePerSink: 20 }) });
+    for (let i = 0; i < 10; i++) alerts.raise(input("warn", `k${i}`));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(3);
+    advanceTo(new Date(now.getTime() + 60_000));
+    await alerts.flush();
+    expect(tg.sent[3]!.detailVi).toContain("7 cảnh báo");
+  });
+
+  it("truncates a long detail when sending, not when storing", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg] });
+    alerts.raise({ ...input("warn"), detailVi: "x".repeat(5000) });
+    await alerts.flush();
+    expect(tg.sent[0]!.detailVi).toHaveLength(3500);
+    expect(alerts.digestItems(new Date(0))[0]!.detailVi).toHaveLength(5000);
+  });
+
+  it("a higher level for the same key within the hour is sent; (×N) shows in the digest", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const mail = fakeSink("email", "critical");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg, mail] });
+    alerts.raise(input("warn"));
+    alerts.raise(input("warn"));
+    alerts.raise(input("critical"));
+    alerts.raise(input("critical"));
+    await alerts.flush();
+    expect(tg.sent.map((a) => a.level)).toEqual(["warn", "critical"]);
+    expect(mail.sent).toHaveLength(1);
+    const items = alerts.digestItems(new Date(0));
+    expect(items.map((i) => i.titleVi)).toEqual(["Tiêu đề (×2)", "Tiêu đề (×2)"]);
+  });
+});
+
+describe("drainPendingFiles, files still being written", () => {
+  it("skips a fresh unparsable file, leaves unreadable ones, and carries on with the rest", async () => {
+    const pending = join(dir, "pending2");
+    mkdirSync(pending);
+    writeFileSync(join(pending, "a-fresh.json"), '{"level": "cri');
+    writeFileSync(join(pending, "b.json.tmp"), JSON.stringify({ level: "warn", key: "tmp", titleVi: "t", detailVi: "d" }));
+    mkdirSync(join(pending, "c-dir.json"));
+    writeFileSync(join(pending, "d-ok.json"), JSON.stringify({ level: "warn", key: "ok", titleVi: "t", detailVi: "d" }));
+    const alerts = new Alerts({ events, clock, db, log, sinks: [] });
+    await alerts.drainPendingFiles(pending);
+    expect(readdirSync(pending).sort()).toEqual(["a-fresh.json", "b.json.tmp", "c-dir.json"]);
+    expect(alerts.digestItems(new Date(0)).map((r) => r.key)).toEqual(["ok"]);
   });
 });
 
@@ -166,6 +258,11 @@ describe("TelegramSink", () => {
     expect(await sink.send(alert)).toBe("skipped");
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(logs.warn).toHaveLength(1);
+  });
+
+  it("fails on HTTP 429 (rate limited)", async () => {
+    const limited = new TelegramSink({ getSecret, fetchImpl: async () => new Response("{}", { status: 429, headers: { "retry-after": "5" } }) });
+    await expect(limited.send(alert)).rejects.toThrow("HTTP 429");
   });
 
   it("fails on HTTP errors and never leaks the token", async () => {

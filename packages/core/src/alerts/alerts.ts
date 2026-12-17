@@ -1,4 +1,4 @@
-import { mkdir, readdir, readFile, rename, rm } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import type { Db } from "../db/database.js";
@@ -30,13 +30,27 @@ export type AlertsDeps = {
   db: Db;
   log: PlatformLog;
   sinks: AlertSink[];
+  /** Send caps, read for every alert (setting scope `alerts`). Defaults apply when omitted. */
+  limits?: () => AlertLimits;
 };
+
+export type AlertLimits = { maxPerMinute: number; maxPerMinutePerSink: number };
+const DEFAULT_LIMITS: AlertLimits = { maxPerMinute: 30, maxPerMinutePerSink: 20 };
+const MAX_DETAIL = 3500;
+const WINDOW_MS = 60_000;
+/** A file that does not parse and was written this recently may still be mid-write. */
+const FRESH_FILE_MS = 10_000;
+const RANK: Record<AlertLevel, number> = { info: 0, warn: 1, critical: 2 };
 
 const DEDUPE_MS = 60 * 60_000;
 
-export const alertSettingsSchema = z.object({ emailTo: z.array(z.string().min(1)) });
+export const alertSettingsSchema = z.object({
+  emailTo: z.array(z.string().min(1)),
+  maxPerMinute: z.number().int().min(1),
+  maxPerMinutePerSink: z.number().int().min(1),
+});
 export function registerAlertSettings(registry: SettingsRegistry): void {
-  registry.register("alerts", alertSettingsSchema, { emailTo: [] });
+  registry.register("alerts", alertSettingsSchema, { emailTo: [], ...DEFAULT_LIMITS });
 }
 
 const pendingFileSchema = z.object({
@@ -64,6 +78,7 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
  */
 export class Alerts {
   private readonly inflight = new Set<Promise<void>>();
+  private win: { end: number; total: number; perSink: Map<string, number>; held: Map<string, number>; cancel: () => void } | undefined;
 
   constructor(private readonly d: AlertsDeps) {}
 
@@ -77,13 +92,71 @@ export class Alerts {
       const at = a.at ?? this.d.clock.now();
       const id = this.store({ ...a, at });
       if (id === undefined) return;
-      const alert: Alert = { level: a.level, key: a.key, titleVi: a.titleVi, detailVi: a.detailVi, at };
-      const sinks = this.d.sinks.filter((s) => a.level === "critical" || (a.level === "warn" && s.minLevel === "warn"));
+      const alert: Alert = { level: a.level, key: a.key, titleVi: a.titleVi, detailVi: a.detailVi.slice(0, MAX_DETAIL), at };
+      const wanted = this.d.sinks.filter((s) => a.level === "critical" || (a.level === "warn" && s.minLevel === "warn"));
+      const sinks = this.admit(wanted);
       if (sinks.length === 0) return;
-      const p = this.deliver(id, alert, sinks).finally(() => this.inflight.delete(p));
-      this.inflight.add(p);
+      this.track(this.deliver(id, alert, sinks));
     } catch (err) {
       this.d.log.error({ key: a.key, err: msgOf(err) }, "alert could not be recorded");
+    }
+  }
+
+  private track(p0: Promise<void>): void {
+    const p = p0.finally(() => this.inflight.delete(p));
+    this.inflight.add(p);
+  }
+
+  /** Applies the per-minute caps. Returns the sinks that may send now; the rest count as held for the window's summary. */
+  private admit(wanted: AlertSink[]): AlertSink[] {
+    if (wanted.length === 0) return [];
+    const limits = this.d.limits?.() ?? DEFAULT_LIMITS;
+    const nowMs = this.d.clock.now().getTime();
+    if (this.win && nowMs >= this.win.end) this.closeWindow();
+    if (!this.win) {
+      const end = (Math.floor(nowMs / WINDOW_MS) + 1) * WINDOW_MS;
+      const w = { end, total: 0, perSink: new Map<string, number>(), held: new Map<string, number>(), cancel: () => {} };
+      w.cancel = this.d.clock.setTimer(new Date(end), () => { if (this.win === w) this.closeWindow(); });
+      this.win = w;
+    }
+    const w = this.win;
+    if (w.total >= limits.maxPerMinute) {
+      for (const s of wanted) w.held.set(s.name, (w.held.get(s.name) ?? 0) + 1);
+      return [];
+    }
+    w.total += 1;
+    const ok: AlertSink[] = [];
+    for (const s of wanted) {
+      const used = w.perSink.get(s.name) ?? 0;
+      if (used >= limits.maxPerMinutePerSink) {
+        w.held.set(s.name, (w.held.get(s.name) ?? 0) + 1);
+      } else {
+        w.perSink.set(s.name, used + 1);
+        ok.push(s);
+      }
+    }
+    return ok;
+  }
+
+  /** Ends the current window and sends one summary to each sink that held alerts back. */
+  private closeWindow(): void {
+    const w = this.win;
+    this.win = undefined;
+    if (!w) return;
+    w.cancel();
+    for (const [name, n] of w.held) {
+      const sink = this.d.sinks.find((s) => s.name === name);
+      if (!sink || n === 0) continue;
+      const summary: Alert = {
+        level: "warn", key: "alerts-held", titleVi: "Cảnh báo bị giữ lại",
+        detailVi: `Đã có thêm ${n} cảnh báo bị giữ lại — xem Bảng điều khiển.`, at: this.d.clock.now(),
+      };
+      this.track(
+        sink.send(summary).then(
+          () => {},
+          (err: unknown) => this.d.log.warn({ sink: name, err: msgOf(err) }, "alert summary failed"),
+        ),
+      );
     }
   }
 
@@ -95,7 +168,10 @@ export class Alerts {
   /** The alerts since `since` that no digest has reported yet, oldest first. */
   digestItems(since: Date): AlertRow[] {
     const rows = this.d.db.prepare("SELECT * FROM alerts WHERE at >= ? AND digested_at IS NULL ORDER BY at, id").all(since.toISOString()) as Row[];
-    return rows.map(toRow);
+    return rows.map((r) => {
+      const row = toRow(r);
+      return row.repeatCount > 1 ? { ...row, titleVi: `${row.titleVi} (×${row.repeatCount})` } : row;
+    });
   }
 
   markDigested(ids: number[]): void {
@@ -104,7 +180,13 @@ export class Alerts {
     this.d.db.transaction(() => ids.forEach((id) => stmt.run(now, id)))();
   }
 
-  /** Raises the alerts the launcher wrote to `dir` while the bot was down, then deletes each file. A malformed file moves to `dir/bad`. */
+  /**
+   * Raises the alerts the launcher wrote to `dir` while the bot was down, then deletes each file.
+   * Contract: the launcher writes `<name>.json.tmp` and renames it to `<name>.json`, so a `.json` file is whole
+   * (the `.json` filter skips `.tmp`). Defensively, a file that cannot be read is left for the next drain, and an
+   * unparsable file written less than 10 s ago is skipped this time; only an older one moves to `dir/bad`.
+   * One bad file never stops the others.
+   */
   async drainPendingFiles(dir: string): Promise<void> {
     let names: string[];
     try {
@@ -114,27 +196,38 @@ export class Alerts {
       throw err;
     }
     for (const name of names) {
-      const file = join(dir, name);
-      let parsed: z.infer<typeof pendingFileSchema>;
       try {
-        parsed = pendingFileSchema.parse(JSON.parse(await readFile(file, "utf8")));
-      } catch {
-        this.d.log.warn({ file: name }, "pending alert file is malformed; moved to bad/");
-        await mkdir(join(dir, "bad"), { recursive: true });
-        await rename(file, join(dir, "bad", name));
-        continue;
+        await this.drainOne(dir, name);
+      } catch (err) {
+        this.d.log.warn({ file: name, err: msgOf(err) }, "pending alert file left for the next drain");
       }
-      this.raise({ level: parsed.level, key: parsed.key, titleVi: parsed.titleVi, detailVi: parsed.detailVi, at: parsed.at ? new Date(parsed.at) : undefined });
-      await rm(file, { force: true });
     }
+  }
+
+  private async drainOne(dir: string, name: string): Promise<void> {
+    const file = join(dir, name);
+    const [text, info] = await Promise.all([readFile(file, "utf8"), stat(file)]); // a read error leaves the file in place
+    let parsed: z.infer<typeof pendingFileSchema>;
+    try {
+      parsed = pendingFileSchema.parse(JSON.parse(text));
+    } catch {
+      if (Date.now() - info.mtimeMs < FRESH_FILE_MS) return;
+      this.d.log.warn({ file: name }, "pending alert file is malformed; moved to bad/");
+      await mkdir(join(dir, "bad"), { recursive: true });
+      await rename(file, join(dir, "bad", name));
+      return;
+    }
+    this.raise({ level: parsed.level, key: parsed.key, titleVi: parsed.titleVi, detailVi: parsed.detailVi, at: parsed.at ? new Date(parsed.at) : undefined });
+    await rm(file, { force: true });
   }
 
   /** Stores the alert, or counts it as a repeat. Returns the new row's id, or undefined for a repeat. */
   private store(a: AlertInput & { at: Date }): number | undefined {
     const from = new Date(a.at.getTime() - DEDUPE_MS).toISOString();
-    const prior = this.d.db.prepare("SELECT id FROM alerts WHERE key = ? AND at > ? ORDER BY at DESC, id DESC LIMIT 1").get(a.key, from) as { id: number } | undefined;
-    if (prior) {
-      this.d.db.prepare("UPDATE alerts SET repeat_count = repeat_count + 1 WHERE id = ?").run(prior.id);
+    const prior = this.d.db.prepare("SELECT id, level FROM alerts WHERE key = ? AND at > ? ORDER BY at DESC, id DESC").all(a.key, from) as { id: number; level: AlertLevel }[];
+    // A higher level than anything already seen for this key in the hour is a new alert (warn, then critical).
+    if (prior.length > 0 && Math.max(...prior.map((p) => RANK[p.level])) >= RANK[a.level]) {
+      this.d.db.prepare("UPDATE alerts SET repeat_count = repeat_count + 1 WHERE id = ?").run(prior[0]!.id);
       return undefined;
     }
     const r = this.d.db
