@@ -1,0 +1,119 @@
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Clock } from "../time/clock.js";
+import { vnDate } from "../time/vn-time.js";
+import { currentCorrelationId, newCorrelationId, withCorrelation } from "./correlation.js";
+import { createLogger, type ClosableLogger } from "./logger.js";
+
+function fakeClock(start: Date): Clock & { set(d: Date): void } {
+  let now = start;
+  return {
+    now: () => now,
+    sleep: async () => {},
+    setTimer: () => () => {},
+    set: (d) => {
+      now = d;
+    },
+  };
+}
+
+let dir: string;
+let handle: ClosableLogger | undefined;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "linglot-log-"));
+});
+afterEach(async () => {
+  await handle?.close();
+  handle = undefined;
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const lines = (file: string): Record<string, unknown>[] =>
+  readFileSync(join(dir, file), "utf8").trim().split("\n").map((l) => JSON.parse(l) as Record<string, unknown>);
+
+describe("correlation", () => {
+  it("is visible inside withCorrelation, also after an await, and gone outside", async () => {
+    expect(currentCorrelationId()).toBeUndefined();
+    await withCorrelation("c1", async () => {
+      await Promise.resolve();
+      expect(currentCorrelationId()).toBe("c1");
+    });
+    expect(currentCorrelationId()).toBeUndefined();
+    expect(newCorrelationId()).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe("createLogger", () => {
+  it("adds the correlation id inside withCorrelation only", () => {
+    const clock = fakeClock(vnDate(2026, 12, 18, 10));
+    handle = createLogger({ dir, clock });
+    handle.info("outside");
+    withCorrelation("c1", () => handle!.info("inside"));
+    const out = lines("bot-2026-12-18.log");
+    expect(out[0]).not.toHaveProperty("correlationId");
+    expect(out[1]).toMatchObject({ msg: "inside", correlationId: "c1" });
+  });
+
+  it("redacts sensitive keys at the top level and one level down", () => {
+    handle = createLogger({ dir, clock: fakeClock(vnDate(2026, 12, 18, 10)) });
+    handle.info({ text: "xin chào", apiKey: "k", msg2: { token: "t", cookie: "c", content: "x", password: "p", session: "s", ok: 1 } }, "hi");
+    const [line] = lines("bot-2026-12-18.log");
+    expect(line).toMatchObject({ text: "[redacted]", apiKey: "[redacted]" });
+    expect(line!.msg2).toEqual({ token: "[redacted]", cookie: "[redacted]", content: "[redacted]", password: "[redacted]", session: "[redacted]", ok: 1 });
+    expect(JSON.stringify(line)).not.toContain("xin chào");
+  });
+
+  it("logs an event through the allowlist serializer without its text or payload", () => {
+    handle = createLogger({ dir, clock: fakeClock(vnDate(2026, 12, 18, 10)) });
+    handle.info(
+      {
+        event: {
+          kind: "message", msgId: "m1", threadId: "t1", threadKind: "group", senderId: "u1",
+          attachments: [{ url: "https://x" }, { url: "https://y" }], at: 1000,
+          text: "bí mật", raw: { cookie: "zzz" },
+        },
+      },
+      "incoming",
+    );
+    const [line] = lines("bot-2026-12-18.log");
+    expect(line!.event).toEqual({ kind: "message", msgId: "m1", threadId: "t1", threadKind: "group", senderId: "u1", attachments: 2, at: 1000 });
+    expect(JSON.stringify(line)).not.toContain("bí mật");
+    expect(JSON.stringify(line)).not.toContain("zzz");
+  });
+
+  it("switches file at Vietnam midnight, not UTC midnight", () => {
+    const clock = fakeClock(vnDate(2026, 12, 18, 23, 59));
+    handle = createLogger({ dir, clock });
+    handle.info("before");
+    clock.set(vnDate(2026, 12, 19, 0, 1)); // 17:01 UTC on the 18th
+    handle.info("after");
+    expect(readdirSync(dir).sort()).toEqual(["bot-2026-12-18.log", "bot-2026-12-19.log"]);
+    expect(lines("bot-2026-12-18.log").map((l) => l.msg)).toEqual(["before"]);
+    expect(lines("bot-2026-12-19.log").map((l) => l.msg)).toEqual(["after"]);
+  });
+
+  it("deletes bot logs older than retentionDays at start and leaves other files alone", () => {
+    mkdirSync(dir, { recursive: true });
+    for (const f of ["bot-2026-09-01.log", "bot-2026-09-19.log", "bot-2026-09-20.log", "bot-2026-12-17.log", "notes.txt"]) {
+      writeFileSync(join(dir, f), "x\n");
+    }
+    handle = createLogger({ dir, retentionDays: 90, clock: fakeClock(vnDate(2026, 12, 18, 10)) });
+    // 2026-12-18 minus 90 days = 2026-09-19: that day is kept, older is deleted.
+    expect(readdirSync(dir).sort()).toEqual(["bot-2026-09-19.log", "bot-2026-09-20.log", "bot-2026-12-17.log", "notes.txt"]);
+  });
+
+  it("creates the directory when it does not exist and appends to an existing file", async () => {
+    const nested = join(dir, "a", "b");
+    const clock = fakeClock(vnDate(2026, 12, 18, 10));
+    handle = createLogger({ dir: nested, clock });
+    handle.info("one");
+    await handle.close();
+    handle = createLogger({ dir: nested, clock });
+    handle.info("two");
+    const rows = readFileSync(join(nested, "bot-2026-12-18.log"), "utf8").trim().split("\n");
+    expect(rows).toHaveLength(2);
+  });
+});

@@ -1,0 +1,55 @@
+import pino from "pino";
+import { systemClock, type Clock } from "../time/clock.js";
+import { currentCorrelationId } from "./correlation.js";
+import { DailyFileStream } from "./daily-file-stream.js";
+
+export type Logger = pino.Logger;
+export type ClosableLogger = Logger & { close(): Promise<void> };
+
+export interface LoggerOptions {
+  dir: string;
+  level?: "debug" | "info" | "warn" | "error";
+  /** Log files older than this many days are deleted at start. Default 90. */
+  retentionDays?: number;
+  clock?: Clock;
+}
+
+const REDACT_KEYS = ["text", "content", "token", "apiKey", "cookie", "password", "session"];
+const REDACT_PATHS = REDACT_KEYS.flatMap((k) => [k, `*.${k}`]);
+
+/**
+ * Only these fields of an incoming event are ever logged. The text, the attachments' contents and
+ * the raw zca-js payload are never written to disk.
+ */
+export function serializeEvent(value: unknown): Record<string, unknown> {
+  if (typeof value !== "object" || value === null) return {};
+  const e = value as Record<string, unknown>;
+  return {
+    kind: e.kind,
+    msgId: e.msgId,
+    threadId: e.threadId,
+    threadKind: e.threadKind,
+    senderId: e.senderId,
+    attachments: Array.isArray(e.attachments) ? e.attachments.length : 0,
+    at: e.at,
+  };
+}
+
+export function createLogger(opts: LoggerOptions): ClosableLogger {
+  const stream = new DailyFileStream(opts.dir, opts.retentionDays ?? 90, opts.clock ?? systemClock);
+  const logger = pino(
+    {
+      level: opts.level ?? "info",
+      redact: { paths: REDACT_PATHS, censor: "[redacted]" },
+      serializers: { event: serializeEvent },
+      mixin() {
+        const correlationId = currentCorrelationId();
+        return correlationId === undefined ? {} : { correlationId };
+      },
+    },
+    stream,
+  );
+  return Object.assign(logger, {
+    close: () => new Promise<void>((resolve) => stream.end(() => resolve())),
+  });
+}
