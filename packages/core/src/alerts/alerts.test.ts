@@ -147,7 +147,7 @@ describe("drainPendingFiles", () => {
     writeFileSync(join(pending, "1.json"), JSON.stringify({ level: "critical", key: "bot-down", titleVi: "Bot dừng", detailVi: "Bot không chạy", at: "2026-12-18T01:00:00Z" }));
     writeFileSync(join(pending, "2.json"), "{not json");
     writeFileSync(join(pending, "3.json"), JSON.stringify({ level: "loud", key: "x" }));
-    const old = new Date(Date.now() - 60_000);
+    const old = new Date(now.getTime() - 60_000);
     utimesSync(join(pending, "2.json"), old, old);
     utimesSync(join(pending, "3.json"), old, old);
     const mail = fakeSink("email", "critical");
@@ -225,6 +225,8 @@ describe("drainPendingFiles, files still being written", () => {
     const pending = join(dir, "pending2");
     mkdirSync(pending);
     writeFileSync(join(pending, "a-fresh.json"), '{"level": "cri');
+    const fresh = new Date(now.getTime() - 1000);
+    utimesSync(join(pending, "a-fresh.json"), fresh, fresh);
     writeFileSync(join(pending, "b.json.tmp"), JSON.stringify({ level: "warn", key: "tmp", titleVi: "t", detailVi: "d" }));
     mkdirSync(join(pending, "c-dir.json"));
     writeFileSync(join(pending, "d-ok.json"), JSON.stringify({ level: "warn", key: "ok", titleVi: "t", detailVi: "d" }));

@@ -211,7 +211,7 @@ export class Alerts {
     try {
       parsed = pendingFileSchema.parse(JSON.parse(text));
     } catch {
-      if (Date.now() - info.mtimeMs < FRESH_FILE_MS) return;
+      if (this.d.clock.now().getTime() - info.mtimeMs < FRESH_FILE_MS) return;
       this.d.log.warn({ file: name }, "pending alert file is malformed; moved to bad/");
       await mkdir(join(dir, "bad"), { recursive: true });
       await rename(file, join(dir, "bad", name));
