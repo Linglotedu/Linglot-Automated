@@ -1,0 +1,90 @@
+import type { Db } from "../db/database.js";
+import type { Clock } from "../time/clock.js";
+import type { IncomingEvent, SentRef, ThreadKind } from "../channel/channel.js";
+
+export type ArchivedMessage = {
+  msgId: string;
+  threadId: string;
+  threadKind: ThreadKind;
+  kind: string;
+  direction: "in" | "out" | "self";
+  senderId: string;
+  senderName: string;
+  text: string | null;
+  attachmentCount: number;
+  outboxId: string | null;
+  at: Date;
+};
+
+type Row = {
+  msg_id: string; thread_id: string; thread_kind: string; kind: string; direction: string;
+  sender_id: string; sender_name: string; text: string | null; attachment_count: number;
+  outbox_id: string | null; at: string;
+};
+
+const DAY_MS = 86_400_000;
+
+export class Archive {
+  constructor(private readonly db: Db, private readonly clock: Pick<Clock, "now">) {}
+
+  /**
+   * Stores an incoming event. Returns false when the message id was already archived (a replay).
+   * With `storeText: false` the text is not stored and attachments are kept only as a count.
+   */
+  record(e: IncomingEvent, opts: { storeText: boolean }): boolean {
+    const result = this.db
+      .prepare(
+        `INSERT OR IGNORE INTO messages
+           (msg_id, thread_id, thread_kind, kind, direction, sender_id, sender_name, text, attachment_count, at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        e.msgId, e.threadId, e.threadKind, e.kind, e.fromSelf ? "self" : "in", e.senderId, e.senderName,
+        opts.storeText ? (e.text ?? null) : null, e.attachments.length, e.at.toISOString(),
+      );
+    return result.changes > 0;
+  }
+
+  recordSent(threadId: string, text: string, sentRef: SentRef, outboxId: string): void {
+    this.db
+      .prepare(
+        `INSERT OR IGNORE INTO messages
+           (msg_id, thread_id, thread_kind, kind, direction, sender_id, text, attachment_count, outbox_id, at)
+         VALUES (?, ?, COALESCE((SELECT thread_kind FROM messages WHERE thread_id = ? LIMIT 1), 'group'), 'message', 'out', 'self', ?, 0, ?, ?)`,
+      )
+      .run(sentRef.msgId, threadId, threadId, text, outboxId, sentRef.at.toISOString());
+  }
+
+  listThread(threadId: string, since: Date): ArchivedMessage[] {
+    const rows = this.db
+      .prepare("SELECT * FROM messages WHERE thread_id = ? AND at >= ? ORDER BY at, id")
+      .all(threadId, since.toISOString()) as Row[];
+    return rows.map((r) => ({
+      msgId: r.msg_id,
+      threadId: r.thread_id,
+      threadKind: r.thread_kind as ThreadKind,
+      kind: r.kind,
+      direction: r.direction as ArchivedMessage["direction"],
+      senderId: r.sender_id,
+      senderName: r.sender_name,
+      text: r.text,
+      attachmentCount: r.attachment_count,
+      outboxId: r.outbox_id,
+      at: new Date(r.at),
+    }));
+  }
+
+  /** Time of the latest message someone else wrote in the thread (the limiter's quiet-hours exemption). */
+  lastIncomingAt(threadId: string): Date | undefined {
+    const row = this.db
+      .prepare("SELECT MAX(at) AS at FROM messages WHERE thread_id = ? AND direction = 'in'")
+      .get(threadId) as { at: string | null };
+    return row.at ? new Date(row.at) : undefined;
+  }
+
+  /** Deletes rows older than `days` days. Returns how many. */
+  purgeOlderThan(days: number): number {
+    const cutoff = new Date(this.clock.now().getTime() - days * DAY_MS).toISOString();
+    return this.db.prepare("DELETE FROM messages WHERE at < ?").run(cutoff).changes;
+  }
+}

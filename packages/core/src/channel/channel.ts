@@ -1,0 +1,69 @@
+export type ThreadKind = "user" | "group";
+
+export type MessageRef = { msgId: string; cliMsgId: string; threadId: string; threadKind: ThreadKind };
+
+export type GroupInfo = { id: string; name: string; memberCount: number; memberIds?: string[] };
+
+export type MemberInfo = { id: string; displayName: string; isSelf: boolean };
+
+export type AttachmentRef = {
+  kind: "photo" | "file" | "link" | "video" | "voice";
+  refId: string;
+  url?: string;
+  name?: string;
+  size?: number;
+};
+
+export type LocalFile = { path: string; mime: string; bytes: number; sha256: string };
+
+export type GroupEventType = "renamed" | "member_joined" | "member_left" | "self_removed" | "created";
+
+export type IncomingEvent = {
+  kind: "message" | "reaction" | "group";
+  msgId: string;
+  ref: MessageRef;
+  threadId: string;
+  threadKind: ThreadKind;
+  senderId: string;
+  senderName: string;
+  text?: string;
+  mentions: string[];
+  quote?: { msgId: string; senderId: string };
+  attachments: AttachmentRef[];
+  reaction?: { emoji: string; targetMsgId: string };
+  groupEvent?: { type: GroupEventType; name?: string; memberIds?: string[] };
+  /** True when a person typed this on the bot's own account (not sent by the outbox). */
+  fromSelf?: boolean;
+  at: Date;
+};
+
+export type OutgoingMessage = {
+  threadId: string;
+  threadKind: ThreadKind;
+  text?: string;
+  images?: string[];
+  files?: string[];
+  quote?: MessageRef;
+  mentionIds?: string[];
+};
+
+export type SentRef = { msgId: string; at: Date };
+
+export type ChannelStatus = {
+  connected: boolean;
+  since?: Date;
+  account?: { id: string; name: string };
+  needsQr?: boolean;
+  reason?: string;
+};
+
+export interface Channel {
+  start(onEvent: (e: IncomingEvent) => void): Promise<void>;
+  /** Only the outbox calls this. */
+  send(msg: OutgoingMessage): Promise<SentRef>;
+  react(ref: MessageRef, emoji: string): Promise<void>;
+  listGroups(): Promise<GroupInfo[]>;
+  groupMembers(groupId: string): Promise<MemberInfo[]>;
+  downloadMedia(att: AttachmentRef): Promise<LocalFile>;
+  status(): ChannelStatus;
+}

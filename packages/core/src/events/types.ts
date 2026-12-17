@@ -1,0 +1,19 @@
+import type { ChannelStatus, IncomingEvent, SentRef } from "../channel/channel.js";
+
+/** Minimal shapes; later tasks refine them without renaming the event keys. */
+export type AuditEntry = { id: string; action: string; requester: string; status: string; at: Date };
+export type AlertEvent = { level: "info" | "warn" | "critical"; key: string; titleVi: string; detailVi: string };
+export type WorkflowResult = { workflowId: string; status: "done" | "failed" | "cancelled"; at: Date };
+
+export type CoreEvents = {
+  "message.received": IncomingEvent;
+  "group.changed": IncomingEvent;
+  "group.classified": { groupId: string; kind: string; classId?: string };
+  "action.done": AuditEntry;
+  "workflow.finished": WorkflowResult;
+  "channel.status": ChannelStatus;
+  "send.done": { outboxId: string; sentRef: SentRef };
+  "send.skipped": { outboxId: string; reason: string };
+  "send.late": { outboxId: string; reason: string };
+  "alert.raised": AlertEvent;
+};
