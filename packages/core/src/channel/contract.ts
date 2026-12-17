@@ -1,0 +1,141 @@
+import type { Channel, IncomingEvent, MessageRef, SentRef } from "./channel.js";
+
+export type CheckResult = { id: string; ok: boolean; detailVi: string; skipped?: boolean };
+
+export type ChannelContractOptions = {
+  /** True only for a channel that may post to `testThreadId` (never a production group). */
+  canSend: boolean;
+  testThreadId?: string;
+  testThreadKind?: "user" | "group";
+  /** Makes the channel under test produce an incoming message (a fake does it directly; a live one is driven by hand). */
+  deliver?: (e: Partial<IncomingEvent>) => void;
+  timeoutMs?: number;
+};
+
+export const CONTRACT_CHECK_IDS = ["start-status", "list-groups", "event-shape", "send-shape", "react"] as const;
+
+const DEFAULT_TIMEOUT_MS = 5000;
+
+const isString = (v: unknown): v is string => typeof v === "string" && v.length > 0;
+
+function messageRefProblem(ref: unknown): string | undefined {
+  if (typeof ref !== "object" || ref === null) return "thiếu ref";
+  const r = ref as Record<string, unknown>;
+  if (!isString(r.msgId) || !isString(r.cliMsgId) || !isString(r.threadId)) return "ref thiếu msgId, cliMsgId hoặc threadId";
+  if (r.threadKind !== "user" && r.threadKind !== "group") return "ref có threadKind không hợp lệ";
+  return undefined;
+}
+
+function eventProblem(e: IncomingEvent): string | undefined {
+  if (!isString(e.msgId)) return "thiếu msgId";
+  const ref = messageRefProblem(e.ref);
+  if (ref) return ref;
+  if (!isString(e.threadId) || (e.threadKind !== "user" && e.threadKind !== "group")) return "thiếu threadId hoặc threadKind";
+  if (!isString(e.senderId) || typeof e.senderName !== "string") return "thiếu senderId hoặc senderName";
+  if (!Array.isArray(e.mentions) || !Array.isArray(e.attachments)) return "mentions và attachments phải là mảng";
+  if (!(e.at instanceof Date) || Number.isNaN(e.at.getTime())) return "at phải là Date hợp lệ";
+  return undefined;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`quá ${ms} ms: ${label}`)), ms);
+  });
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
+const describeError = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/**
+ * Checks that a channel behaves as the platform expects. Framework-free: the testkit wraps it for vitest and
+ * the bot's `check` command runs it against a live channel.
+ */
+export async function channelContractChecks(channel: Channel, opts: ChannelContractOptions): Promise<CheckResult[]> {
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const results: CheckResult[] = [];
+  const listeners = new Set<(e: IncomingEvent) => void>();
+
+  const run = async (id: string, body: () => Promise<string | CheckResult>): Promise<void> => {
+    try {
+      const out = await body();
+      results.push(typeof out === "string" ? { id, ok: true, detailVi: out } : out);
+    } catch (err) {
+      results.push({ id, ok: false, detailVi: describeError(err) });
+    }
+  };
+  const skip = (id: string, detailVi: string): void => {
+    results.push({ id, ok: true, skipped: true, detailVi });
+  };
+
+  await run("start-status", async () => {
+    await withTimeout(
+      channel.start((e) => {
+        for (const fn of [...listeners]) fn(e);
+      }),
+      timeoutMs,
+      "start",
+    );
+    const s = channel.status();
+    if (typeof s.connected !== "boolean") return { id: "start-status", ok: false, detailVi: "status().connected phải là true hoặc false" };
+    return `Đã khởi động, trạng thái ${s.connected ? "đã kết nối" : "chưa kết nối"}.`;
+  });
+
+  await run("list-groups", async () => {
+    const groups = await withTimeout(channel.listGroups(), timeoutMs, "listGroups");
+    if (!Array.isArray(groups)) return { id: "list-groups", ok: false, detailVi: "listGroups phải trả về một mảng" };
+    for (const g of groups) {
+      if (!isString(g.id) || typeof g.name !== "string" || typeof g.memberCount !== "number") {
+        return { id: "list-groups", ok: false, detailVi: "một nhóm thiếu id, name hoặc memberCount" };
+      }
+    }
+    return `Có ${groups.length} nhóm, đúng dạng.`;
+  });
+
+  if (opts.deliver === undefined) {
+    skip("event-shape", "Bỏ qua: không có cách tạo tin nhắn đến.");
+  } else {
+    const deliver = opts.deliver;
+    await run("event-shape", async () => {
+      const arrived = new Promise<IncomingEvent>((resolve) => {
+        const fn = (e: IncomingEvent): void => {
+          listeners.delete(fn);
+          resolve(e);
+        };
+        listeners.add(fn);
+      });
+      deliver({ kind: "message", text: "kiểm tra kênh" });
+      const event = await withTimeout(arrived, timeoutMs, "chờ tin nhắn đến");
+      const problem = eventProblem(event);
+      return problem ? { id: "event-shape", ok: false, detailVi: `Sự kiện đến sai dạng: ${problem}.` } : "Sự kiện đến đúng dạng.";
+    });
+  }
+
+  let sent: { ref: MessageRef; result: SentRef } | undefined;
+  if (!opts.canSend || opts.testThreadId === undefined) {
+    skip("send-shape", "Bỏ qua: kênh này không được phép gửi thử.");
+  } else {
+    const threadId = opts.testThreadId;
+    const threadKind = opts.testThreadKind ?? "group";
+    await run("send-shape", async () => {
+      const result = await withTimeout(channel.send({ threadId, threadKind, text: "Tin nhắn kiểm tra kênh" }), timeoutMs, "send");
+      if (!isString(result?.msgId) || !(result.at instanceof Date)) {
+        return { id: "send-shape", ok: false, detailVi: "send phải trả về msgId và at" };
+      }
+      sent = { ref: { msgId: result.msgId, cliMsgId: result.msgId, threadId, threadKind }, result };
+      return "Gửi thử thành công và trả về SentRef đúng dạng.";
+    });
+  }
+
+  if (sent === undefined) {
+    skip("react", "Bỏ qua: chưa có tin nhắn gửi thử để thả cảm xúc.");
+  } else {
+    const { ref } = sent;
+    await run("react", async () => {
+      await withTimeout(channel.react(ref, "👍"), timeoutMs, "react");
+      return "Thả cảm xúc thành công.";
+    });
+  }
+
+  return results;
+}

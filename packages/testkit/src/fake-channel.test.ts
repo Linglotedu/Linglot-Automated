@@ -1,0 +1,61 @@
+import { describe, expect, it } from "vitest";
+import type { IncomingEvent } from "@linglot/core";
+import { FakeChannel } from "./fake-channel.js";
+import { FakeClock } from "./fake-clock.js";
+import { runChannelContract } from "./channel-contract.js";
+
+runChannelContract("fake", () => {
+  const channel = new FakeChannel();
+  channel.groups.push({ id: "g1", name: "Lớp thử", memberCount: 3 });
+  return Promise.resolve({ channel, deliver: (e) => channel.deliver(e), canSend: true, testThreadId: "test-group" });
+});
+
+runChannelContract("fake without sending", () => Promise.resolve({ channel: new FakeChannel(), canSend: false }));
+
+describe("FakeChannel", () => {
+  it("fills in a complete event with unique ids and the clock's time", async () => {
+    const clock = new FakeClock(new Date("2026-12-18T03:00:00Z"));
+    const channel = new FakeChannel({ clock });
+    const got: IncomingEvent[] = [];
+    await channel.start((e) => got.push(e));
+    channel.deliver({ text: "xin chào", threadId: "g1" });
+    channel.deliver({ text: "hai" });
+    expect(got[0]?.at.toISOString()).toBe("2026-12-18T03:00:00.000Z");
+    expect(got[0]?.ref).toMatchObject({ msgId: got[0]?.msgId, threadId: "g1", threadKind: "group" });
+    expect(got[0]?.msgId).not.toBe(got[1]?.msgId);
+    expect(got[0]?.kind).toBe("message");
+  });
+
+  it("refuses to deliver before start", () => {
+    expect(() => new FakeChannel().deliver({})).toThrow(/start/);
+  });
+
+  it("records sends and reactions, and fails only the next send", async () => {
+    const channel = new FakeChannel();
+    const a = await channel.send({ threadId: "g1", threadKind: "group", text: "một" });
+    channel.failNextSend(new Error("mạng đứt"));
+    await expect(channel.send({ threadId: "g1", threadKind: "group", text: "hai" })).rejects.toThrow("mạng đứt");
+    const b = await channel.send({ threadId: "g1", threadKind: "group", text: "ba" });
+    expect(channel.sent.map((m) => m.text)).toEqual(["một", "ba"]);
+    expect(a.msgId).not.toBe(b.msgId);
+    await channel.react({ msgId: "m", cliMsgId: "c", threadId: "g1", threadKind: "group" }, "👍");
+    expect(channel.reactions).toEqual([{ ref: { msgId: "m", cliMsgId: "c", threadId: "g1", threadKind: "group" }, emoji: "👍" }]);
+  });
+
+  it("announces a disconnect and a reconnect", () => {
+    const channel = new FakeChannel();
+    const seen: boolean[] = [];
+    channel.onStatus((s) => seen.push(s.connected));
+    channel.disconnect(1000);
+    expect(channel.status()).toMatchObject({ connected: false, reason: "disconnected (1000)" });
+    channel.reconnect();
+    expect(seen).toEqual([false, true]);
+  });
+
+  it("returns group members from the map", async () => {
+    const channel = new FakeChannel();
+    channel.members.set("g1", [{ id: "u1", displayName: "Mai", isSelf: false }]);
+    expect(await channel.groupMembers("g1")).toHaveLength(1);
+    expect(await channel.groupMembers("none")).toEqual([]);
+  });
+});

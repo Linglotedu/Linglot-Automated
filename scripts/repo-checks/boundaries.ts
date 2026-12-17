@@ -78,7 +78,7 @@ export function findBoundaryViolations(files: SourceFile[]): Violation[] {
       add("no-raw-clock", "reads the system clock directly; use the injected Clock");
     }
 
-    const sendExempt = path.startsWith("packages/core/src/outbox/") || path.startsWith("packages/testkit/") || isTest(path);
+    const sendExempt = path.startsWith("packages/core/src/outbox/") || path === "packages/core/src/channel/contract.ts" || path.startsWith("packages/testkit/") || isTest(path);
     if (!sendExempt && CHANNEL_SEND.test(source)) {
       add("send-only-in-outbox", "calls channel.send outside the outbox");
     }

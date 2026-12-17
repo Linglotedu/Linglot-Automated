@@ -15,3 +15,5 @@ export * from "./events/types.js";
 export * from "./events/bus.js";
 export * from "./archive/archive.js";
 export * from "./directory/directory.js";
+export * from "./channel/contract.js";
+export * from "./ai/types.js";

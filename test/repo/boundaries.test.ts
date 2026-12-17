@@ -28,6 +28,13 @@ describe("boundary rules", () => {
     expect(findBoundaryViolations(fixtureSources("boundaries/good"))).toEqual([]);
   });
 
+  it("exempts only the channel contract file, not the rest of the channel folder, from send-only-in-outbox", () => {
+    const source = "export const f = (channel: { send(): void }) => channel.send();";
+    const rules = (path: string): string[] => findBoundaryViolations([{ path, source }]).map((v) => v.rule);
+    expect(rules("packages/core/src/channel/contract.ts")).toEqual([]);
+    expect(rules("packages/core/src/channel/other.ts")).toEqual(["send-only-in-outbox"]);
+  });
+
   it("flags a CLAUDE.md that is not at the repository root", () => {
     const rules = findBoundaryViolations([{ path: "docs/CLAUDE.md", source: "" }]).map((v) => v.rule);
     expect(rules).toEqual(["no-ai-names"]);
