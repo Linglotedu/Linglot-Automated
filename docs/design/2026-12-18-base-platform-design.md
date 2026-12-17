@@ -577,11 +577,19 @@ What this means for the build:
   in) and holds Zoom recording links with passcodes for a class of children. Recommended:
   share it only with staff and the bot's Google service account.
 
-### Still open
-- **Q-B10 Where it runs** (see the hosting options in the conversation of 19/12; to be
-  recorded here once chosen).
-- **Q-B11 The class spreadsheets:** one link per class, and access for the bot's Google
-  service account.
-- **Q-B12 The control room group:** "XÂY ZALO LÀM VIỆC", or a new "Linglot – Điều hành".
-- **Q-B13 Downloading releases from a private repo** needs a read-only key on the bot machine
-  (renewed yearly); if the repo becomes public, no key at all. Depends on Q-B10.
+### Answered by Tri, 19/12/2026 (later the same day)
+- **Q-B10 Where it runs:** for development and the early stage, **an always-on PC at cô Hà's
+  home** (the native Windows path of §7). Later it may move to a small server in Vietnam,
+  which could also host Linglot's website on the domain Linglot already owns. The move uses
+  §7.8; the server option (§7.9) and secure remote access are built then, not now.
+- **Q-B11 Class spreadsheets:** one link per class; Tri provides them.
+- **Q-B12 Control room:** the existing Zalo group **"XÂY ZALO LÀM VIỆC"**.
+- **Q-B13 Releases from the private repo** (my call): the PC keeps a fine-grained, read-only
+  GitHub token limited to this repository, entered once at install and stored encrypted
+  (DPAPI). The admin page and the digest warn 30 days before it expires; renewing means
+  pasting a new one. If the repo is made public, the token is dropped.
+
+### Still open (none block Phase 0)
+- The class spreadsheet links and a Google service account with access (needed at step 0h).
+- PC set-up details at install time: BIOS "power on after power loss", Windows Update active
+  hours, a UPS if power cuts are common, wired internet if possible.
