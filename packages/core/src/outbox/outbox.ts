@@ -1,0 +1,218 @@
+import { randomUUID } from "node:crypto";
+import type { Db } from "../db/database.js";
+import type { Clock } from "../time/clock.js";
+import type { MessageRef, OutgoingMessage, SentRef, ThreadKind } from "../channel/channel.js";
+import type { SettingsRegistry } from "../settings/settings.js";
+import type { OutboxSettings } from "./settings.js";
+import { splitText } from "./split.js";
+
+/** 0 deadline-bound, 1 reply, 2 nudge, 3 digest/broadcast. */
+export type Priority = 0 | 1 | 2 | 3;
+export type OutboxState = "queued" | "sending" | "sent" | "failed" | "skipped" | "cancelled" | "draft";
+export type OutboxPurpose = "message" | "reaction" | "return";
+
+export type EnqueueOptions = {
+  priority: Priority;
+  idempotencyKey: string;
+  notBefore?: Date;
+  deadline?: Date;
+  feature: string;
+  correlationId: string;
+  /** Default "message". */
+  purpose?: OutboxPurpose;
+  /** Required when purpose is "reaction"; the message then only names the thread. */
+  reaction?: { ref: MessageRef; emoji: string };
+};
+
+export type EnqueueResult = { id: string; duplicate: boolean; dropped: boolean };
+
+export type OutboxItem = {
+  id: string;
+  threadId: string;
+  threadKind: ThreadKind;
+  purpose: OutboxPurpose;
+  message: OutgoingMessage;
+  reaction?: { ref: MessageRef; emoji: string };
+  priority: Priority;
+  idempotencyKey: string;
+  partGroup: string;
+  partIndex: number;
+  notBefore?: Date;
+  deadline?: Date;
+  feature: string;
+  correlationId: string;
+  state: OutboxState;
+  reason?: string;
+  attempts: number;
+  nextAttemptAt?: Date;
+  lateEmitted: boolean;
+  sentRef?: SentRef;
+  createdAt: Date;
+};
+
+type Row = {
+  id: string; thread_id: string; thread_kind: string; purpose: string; message_json: string; reaction_json: string | null;
+  priority: number; idempotency_key: string; part_group: string; part_index: number; not_before: string | null;
+  deadline: string | null; feature: string; correlation_id: string; state: string; reason: string | null; attempts: number;
+  next_attempt_at: string | null; late_emitted: number; sent_msg_id: string | null; sent_cli_msg_id: string | null;
+  sent_at: string | null; created_at: string;
+};
+
+const toItem = (r: Row): OutboxItem => ({
+  id: r.id,
+  threadId: r.thread_id,
+  threadKind: r.thread_kind as ThreadKind,
+  purpose: r.purpose as OutboxPurpose,
+  message: JSON.parse(r.message_json) as OutgoingMessage,
+  ...(r.reaction_json ? { reaction: JSON.parse(r.reaction_json) as { ref: MessageRef; emoji: string } } : {}),
+  priority: r.priority as Priority,
+  idempotencyKey: r.idempotency_key,
+  partGroup: r.part_group,
+  partIndex: r.part_index,
+  ...(r.not_before ? { notBefore: new Date(r.not_before) } : {}),
+  ...(r.deadline ? { deadline: new Date(r.deadline) } : {}),
+  feature: r.feature,
+  correlationId: r.correlation_id,
+  state: r.state as OutboxState,
+  ...(r.reason ? { reason: r.reason } : {}),
+  attempts: r.attempts,
+  ...(r.next_attempt_at ? { nextAttemptAt: new Date(r.next_attempt_at) } : {}),
+  lateEmitted: r.late_emitted === 1,
+  ...(r.sent_msg_id && r.sent_at
+    ? { sentRef: { msgId: r.sent_msg_id, ...(r.sent_cli_msg_id ? { cliMsgId: r.sent_cli_msg_id } : {}), at: new Date(r.sent_at) } }
+    : {}),
+  createdAt: new Date(r.created_at),
+});
+
+/** The queue of everything the bot will send. Only the Dispatcher takes items out and talks to the channel. */
+export class Outbox {
+  private readonly listeners = new Set<() => void>();
+
+  constructor(
+    private readonly db: Db,
+    private readonly deps: { clock: Pick<Clock, "now">; settings: SettingsRegistry },
+  ) {}
+
+  /**
+   * Queues a message. The same idempotency key twice gives one row (`duplicate: true`).
+   * Text longer than the split size becomes parts keyed `<key>#<n>`, queued in order; the id returned is the first part's.
+   */
+  enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult {
+    const purpose = o.purpose ?? "message";
+    if (purpose === "reaction" && !o.reaction) throw new Error("A reaction needs o.reaction");
+    const existing = this.db
+      .prepare("SELECT id FROM outbox WHERE idempotency_key IN (?, ?) AND state <> 'draft' ORDER BY seq LIMIT 1")
+      .get(o.idempotencyKey, `${o.idempotencyKey}#1`) as { id: string } | undefined;
+    if (existing) return { id: existing.id, duplicate: true, dropped: false };
+
+    const max = this.deps.settings.effective<OutboxSettings>("outbox").splitAtCharacters;
+    const texts = purpose !== "reaction" && m.text !== undefined && m.text.length > max ? splitText(m.text, max) : undefined;
+    const messages: OutgoingMessage[] = texts
+      ? texts.map((text, i) => {
+          if (i > 0) return { threadId: m.threadId, threadKind: m.threadKind, text };
+          return { ...m, text };
+        })
+      : [m];
+
+    const now = this.deps.clock.now().toISOString();
+    const insert = this.db.prepare(
+      `INSERT INTO outbox (id, thread_id, thread_kind, purpose, message_json, reaction_json, priority, idempotency_key,
+         part_group, part_index, not_before, deadline, feature, correlation_id, state, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)`,
+    );
+    const ids: string[] = [];
+    this.db.transaction(() => {
+      messages.forEach((msg, i) => {
+        const id = randomUUID();
+        ids.push(id);
+        insert.run(
+          id, msg.threadId, msg.threadKind, purpose, JSON.stringify(msg), o.reaction ? JSON.stringify(o.reaction) : null,
+          o.priority, texts ? `${o.idempotencyKey}#${i + 1}` : o.idempotencyKey, o.idempotencyKey, i,
+          o.notBefore?.toISOString() ?? null, o.deadline?.toISOString() ?? null, o.feature, o.correlationId, now, now,
+        );
+      });
+    })();
+    this.notify();
+    return { id: ids[0]!, duplicate: false, dropped: false };
+  }
+
+  /** Cancels an item that has not been sent yet. Items already sending, sent or finished are left alone. */
+  cancel(id: string, reason: string): void {
+    const changed = this.db
+      .prepare("UPDATE outbox SET state = 'cancelled', reason = ?, updated_at = ? WHERE id = ? AND state IN ('queued', 'draft')")
+      .run(reason, this.deps.clock.now().toISOString(), id).changes;
+    if (changed > 0) this.notify();
+  }
+
+  get(id: string): OutboxItem | undefined {
+    const row = this.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as Row | undefined;
+    return row ? toItem(row) : undefined;
+  }
+
+  /** Items waiting to go out or going out now, in send order. */
+  pending(): OutboxItem[] {
+    return this.queryItems("SELECT * FROM outbox WHERE state IN ('queued', 'sending') ORDER BY priority, seq");
+  }
+
+  /** Called by the dispatcher. */
+  queued(): OutboxItem[] {
+    return this.queryItems("SELECT * FROM outbox WHERE state = 'queued' ORDER BY priority, seq");
+  }
+
+  /** Something was queued or cancelled; the dispatcher wakes up. Returns an unsubscribe function. */
+  onChange(fn: () => void): () => void {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  /** Called by the dispatcher. `state` must be one of the finished states or "queued". */
+  update(id: string, fields: { state?: OutboxState; reason?: string | null; attempts?: number; nextAttemptAt?: Date | null; lateEmitted?: boolean }): void {
+    const sets: string[] = ["updated_at = ?"];
+    const values: unknown[] = [this.deps.clock.now().toISOString()];
+    if (fields.state !== undefined) { sets.push("state = ?"); values.push(fields.state); }
+    if (fields.reason !== undefined) { sets.push("reason = ?"); values.push(fields.reason); }
+    if (fields.attempts !== undefined) { sets.push("attempts = ?"); values.push(fields.attempts); }
+    if (fields.nextAttemptAt !== undefined) { sets.push("next_attempt_at = ?"); values.push(fields.nextAttemptAt?.toISOString() ?? null); }
+    if (fields.lateEmitted !== undefined) { sets.push("late_emitted = ?"); values.push(fields.lateEmitted ? 1 : 0); }
+    this.db.prepare(`UPDATE outbox SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+  }
+
+  /** Called by the dispatcher: the channel accepted the message. */
+  markSent(id: string, ref: SentRef): void {
+    this.db
+      .prepare(
+        `UPDATE outbox SET state = 'sent', reason = NULL, sent_msg_id = ?, sent_cli_msg_id = ?, sent_at = ?, updated_at = ? WHERE id = ?`,
+      )
+      .run(ref.msgId, ref.cliMsgId ?? null, ref.at.toISOString(), this.deps.clock.now().toISOString(), id);
+  }
+
+  /** State of the earlier parts of a split message: "pending", "broken" or "clear". */
+  earlierParts(item: OutboxItem): "pending" | "broken" | "clear" {
+    if (item.partIndex === 0) return "clear";
+    const rows = this.db
+      .prepare("SELECT state FROM outbox WHERE part_group = ? AND part_index < ?")
+      .all(item.partGroup, item.partIndex) as { state: string }[];
+    if (rows.some((r) => r.state === "failed" || r.state === "skipped" || r.state === "cancelled")) return "broken";
+    return rows.some((r) => r.state === "queued" || r.state === "sending") ? "pending" : "clear";
+  }
+
+  /**
+   * After a restart: a row left "sending" with no recorded SentRef goes back to "queued"
+   * (the send may or may not have gone out; a recorded SentRef means it did).
+   */
+  recoverInterrupted(): number {
+    const stamp = this.deps.clock.now().toISOString();
+    this.db.prepare("UPDATE outbox SET state = 'sent', updated_at = ? WHERE state = 'sending' AND sent_msg_id IS NOT NULL").run(stamp);
+    return this.db
+      .prepare("UPDATE outbox SET state = 'queued', updated_at = ? WHERE state = 'sending' AND sent_msg_id IS NULL")
+      .run(stamp).changes;
+  }
+
+  private queryItems(sql: string): OutboxItem[] {
+    return (this.db.prepare(sql).all() as Row[]).map(toItem);
+  }
+
+  private notify(): void {
+    for (const fn of [...this.listeners]) fn();
+  }
+}

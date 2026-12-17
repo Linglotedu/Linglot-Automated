@@ -1,0 +1,83 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { Db } from "../db/database.js";
+import { outboxFixture } from "./fixture.js";
+import { Outbox, type EnqueueOptions } from "./outbox.js";
+
+let now = new Date("2026-12-18T03:00:00Z");
+const clock = { now: () => now };
+let fx: ReturnType<typeof outboxFixture>;
+let db: Db;
+let outbox: Outbox;
+
+beforeEach(() => {
+  now = new Date("2026-12-18T03:00:00Z");
+  fx = outboxFixture(clock);
+  db = fx.db;
+  outbox = new Outbox(db, { clock, settings: fx.settings });
+});
+afterEach(() => fx.cleanup());
+
+const msg = (text: string, threadId = "g1") => ({ threadId, threadKind: "group" as const, text });
+const opts = (key: string, over: Partial<EnqueueOptions> = {}): EnqueueOptions => ({
+  priority: 1, idempotencyKey: key, feature: "t", correlationId: "c1", ...over,
+});
+
+describe("Outbox", () => {
+  it("stores one row for the same idempotency key and reports the duplicate", () => {
+    const a = outbox.enqueue(msg("a"), opts("k1"));
+    const b = outbox.enqueue(msg("a"), opts("k1"));
+    expect(a).toMatchObject({ duplicate: false, dropped: false });
+    expect(b).toEqual({ id: a.id, duplicate: true, dropped: false });
+    expect(outbox.pending()).toHaveLength(1);
+  });
+
+  it("treats a cancelled key as used", () => {
+    const a = outbox.enqueue(msg("a"), opts("k1"));
+    outbox.cancel(a.id, "no longer needed");
+    expect(outbox.get(a.id)).toMatchObject({ state: "cancelled", reason: "no longer needed" });
+    expect(outbox.enqueue(msg("a"), opts("k1")).duplicate).toBe(true);
+  });
+
+  it("lets a draft row share a key with a real one (partial unique index)", () => {
+    db.prepare(
+      `INSERT INTO outbox (id, thread_id, thread_kind, message_json, priority, idempotency_key, part_group, feature, correlation_id, state, created_at, updated_at)
+       VALUES ('d1', 'g1', 'group', '{}', 1, 'kd', 'kd', 't', 'c', 'draft', 'x', 'x')`,
+    ).run();
+    expect(outbox.enqueue(msg("a"), opts("kd")).duplicate).toBe(false);
+  });
+
+  it("splits long text into ordered parts keyed <key>#<n>", () => {
+    const line = "a".repeat(1000);
+    const r = outbox.enqueue(msg([line, line, line].join("\n")), opts("k2", { priority: 3 }));
+    const parts = outbox.pending();
+    expect(parts.map((p) => p.idempotencyKey)).toEqual(["k2#1", "k2#2", "k2#3"]);
+    expect(parts.map((p) => p.partIndex)).toEqual([0, 1, 2]);
+    expect(parts[0]?.id).toBe(r.id);
+    expect(outbox.enqueue(msg([line, line, line].join("\n")), opts("k2", { priority: 3 })).duplicate).toBe(true);
+    expect(outbox.pending()).toHaveLength(3);
+  });
+
+  it("keeps images and the quote on the first part only", () => {
+    const quote = { msgId: "m", cliMsgId: "c", threadId: "g1", threadKind: "group" as const };
+    outbox.enqueue({ ...msg("a".repeat(1000) + "\n" + "b".repeat(1000)), images: ["p.png"], quote }, opts("k3"));
+    const [first, second] = outbox.pending();
+    expect(first?.message).toMatchObject({ images: ["p.png"], quote });
+    expect(second?.message.images).toBeUndefined();
+    expect(second?.message.quote).toBeUndefined();
+  });
+
+  it("requires a reaction payload for the reaction purpose", () => {
+    expect(() => outbox.enqueue(msg(""), opts("r1", { purpose: "reaction" }))).toThrow();
+  });
+
+  it("returns a sending row to queued only when no SentRef was recorded", () => {
+    const a = outbox.enqueue(msg("a"), opts("k1"));
+    const b = outbox.enqueue(msg("b"), opts("k2"));
+    outbox.update(a.id, { state: "sending" });
+    outbox.update(b.id, { state: "sending" });
+    db.prepare("UPDATE outbox SET sent_msg_id = 'z1', sent_at = ? WHERE id = ?").run(now.toISOString(), b.id);
+    outbox.recoverInterrupted();
+    expect(outbox.get(a.id)?.state).toBe("queued");
+    expect(outbox.get(b.id)?.state).toBe("sent");
+  });
+});

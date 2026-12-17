@@ -1,0 +1,369 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import {
+  applyOutboxLimits, Archive, coreMigrations, Directory, Dispatcher, EventBus, Limiter, migrate, openDatabase, Outbox, registerOutboxSettings,
+  SMALL_OUTBOX_LIMITS, SettingsRegistry, vnDate, type CoreEvents, type Db, type EnqueueOptions, type GroupKind, type OutgoingMessage,
+} from "@linglot/core";
+import { FakeChannel } from "./fake-channel.js";
+import { FakeClock } from "./fake-clock.js";
+
+const MIN = 60_000;
+const vn = (hh: number, mm: number, ss = 0, day = 18) => new Date(vnDate(2026, 12, day, hh, mm).getTime() + ss * 1000);
+
+let dir: string;
+let db: Db;
+let clock: FakeClock;
+let channel: FakeChannel;
+let outbox: Outbox;
+let directory: Directory;
+let archive: Archive;
+let dispatcher: Dispatcher;
+let events: { name: string; data: unknown }[];
+let allowed: ReadonlySet<string> | undefined;
+
+function build(start: Date): void {
+  clock = new FakeClock(start);
+  channel = new FakeChannel({ clock });
+  const settings = new SettingsRegistry(db, { now: () => clock.now(), logger: { warn: () => {} } });
+  registerOutboxSettings(settings);
+  applyOutboxLimits(settings, SMALL_OUTBOX_LIMITS);
+  directory = new Directory(db, clock);
+  archive = new Archive(db, clock);
+  const bus = new EventBus<CoreEvents>();
+  events = [];
+  for (const name of ["send.done", "send.skipped", "send.late", "alert.raised"] as const) {
+    bus.on(name, (data) => void events.push({ name, data }));
+  }
+  outbox = new Outbox(db, { clock, settings });
+  const limiter = new Limiter(db, { settings, lastIncomingAt: (t) => archive.lastIncomingAt(t) });
+  dispatcher = new Dispatcher({
+    outbox, limiter, channel, directory, archive, bus, settings, clock, random: () => 0.5,
+    allowedThreads: () => allowed,
+  });
+}
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "linglot-outbox-it-"));
+  db = openDatabase(join(dir, "o.db"));
+  allowed = undefined;
+  migrate(db, coreMigrations(), { clock: { now: () => vn(10, 0) }, ownerOrder: ["core"] });
+  build(vn(10, 0));
+});
+afterEach(async () => {
+  await dispatcher.stop();
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function group(id: string, kind: GroupKind, opts: { confirm?: boolean } = {}): void {
+  directory.upsertGroup({ zaloId: id, name: `Nhóm ${id}`, memberCount: 3 });
+  directory.classifyGroup(id, { kind, confidence: 0.9, evidence: { source: "rule", detail: "test", at: clock.now() } });
+  if (opts.confirm) directory.confirmGroup(id, "tester");
+}
+const msg = (threadId: string, text = "xin chào"): OutgoingMessage => ({ threadId, threadKind: "group", text });
+const o = (key: string, over: Partial<EnqueueOptions> = {}): EnqueueOptions => ({
+  priority: 1, idempotencyKey: key, feature: "t", correlationId: "c", ...over,
+});
+const run = async (ms: number): Promise<void> => {
+  dispatcher.start();
+  await clock.advance(ms);
+};
+const sentTexts = (): (string | undefined)[] => channel.sent.map((m) => m.text);
+const sendTimes = (): number[] =>
+  events.filter((e) => e.name === "send.done").map((e) => (e.data as { sentRef: { at: Date } }).sentRef.at.getTime());
+
+describe("outbox with the dispatcher", () => {
+  it("sends a queued message, archives it and emits send.done", async () => {
+    group("g1", "control");
+    const r = outbox.enqueue(msg("g1"), o("k"));
+    await run(10_000);
+    expect(channel.sent).toHaveLength(1);
+    expect(outbox.get(r.id)).toMatchObject({ state: "sent", sentRef: { msgId: "sent-1", cliMsgId: "cli-sent-1" } });
+    expect(events.map((e) => e.name)).toEqual(["send.done"]);
+    expect(archive.listThread("g1", vn(0, 0))[0]).toMatchObject({ direction: "out", text: "xin chào", outboxId: r.id });
+  });
+
+  it("waits 2 to 8 seconds (jitter) before a send", async () => {
+    group("g1", "control");
+    outbox.enqueue(msg("g1"), o("k"));
+    await run(4_000);
+    expect(channel.sent).toHaveLength(0);
+    await clock.advance(2_000);
+    expect(channel.sent).toHaveLength(1);
+    expect(sendTimes()[0]).toBe(vn(10, 0, 5).getTime());
+  });
+
+  it("sends at most 6 messages to 10 different threads in any minute, and all of them in the end", async () => {
+    for (let i = 0; i < 10; i++) {
+      group(`g${i}`, "control");
+      outbox.enqueue(msg(`g${i}`), o(`k${i}`));
+    }
+    await run(60_000);
+    expect(channel.sent.length).toBeLessThanOrEqual(6);
+    expect(channel.sent.length).toBeGreaterThan(0);
+    await clock.advance(5 * MIN);
+    expect(channel.sent).toHaveLength(10);
+    const times = sendTimes();
+    for (const t of times) expect(times.filter((x) => x >= t && x < t + MIN).length).toBeLessThanOrEqual(6);
+  });
+
+  it("spaces 4 items to one thread: 20 s apart, and the 4th waits for the 10-minute window", async () => {
+    group("g1", "control");
+    for (let i = 0; i < 4; i++) outbox.enqueue(msg("g1", `m${i}`), o(`k${i}`));
+    await run(9 * MIN);
+    const t = sendTimes();
+    expect(t).toHaveLength(3);
+    expect(t[1]! - t[0]!).toBeGreaterThanOrEqual(20_000);
+    expect(t[2]! - t[1]!).toBeGreaterThanOrEqual(20_000);
+    await clock.advance(2 * MIN);
+    const all = sendTimes();
+    expect(all).toHaveLength(4);
+    expect(all[3]! - all[0]!).toBeGreaterThanOrEqual(10 * MIN);
+  });
+
+  it("holds a family message at 22:00 until 07:00, and sends it at once when the family wrote at 21:55", async () => {
+    build(vn(22, 0));
+    group("fam", "main");
+    group("fam2", "main");
+    outbox.enqueue(msg("fam"), o("a"));
+    archive.record(
+      {
+        kind: "message", msgId: "in1", ref: { msgId: "in1", cliMsgId: "c", threadId: "fam2", threadKind: "group" }, threadId: "fam2",
+        threadKind: "group", senderId: "u", senderName: "Phụ huynh thử", text: "cô ơi", mentions: [], attachments: [], at: vn(21, 55),
+      },
+      { storeText: false },
+    );
+    outbox.enqueue(msg("fam2"), o("b"));
+    await run(MIN);
+    expect(channel.sent.map((m) => m.threadId)).toEqual(["fam2"]);
+    await clock.advance(8 * 60 * MIN);
+    expect(channel.sent).toHaveLength(1);
+    await clock.set(vn(6, 59, 0, 19));
+    await clock.advance(30_000);
+    expect(channel.sent).toHaveLength(1);
+    await clock.advance(MIN + 10_000);
+    expect(channel.sent.map((m) => m.threadId)).toEqual(["fam2", "fam"]);
+    expect(sendTimes()[1]).toBeGreaterThanOrEqual(vn(7, 0, 0, 19).getTime());
+  });
+
+  it("sends a priority 0 item before a priority 3 item queued earlier", async () => {
+    group("g1", "control");
+    group("g2", "control");
+    outbox.enqueue(msg("g1", "digest"), o("d", { priority: 3 }));
+    outbox.enqueue(msg("g2", "deadline"), o("u", { priority: 0 }));
+    await run(MIN);
+    expect(sentTexts()).toEqual(["deadline", "digest"]);
+  });
+
+  it("retries after 1, 5 and 15 minutes, then fails and raises an alert", async () => {
+    group("g1", "control");
+    const r = outbox.enqueue(msg("g1"), o("k", { feature: "hw" }));
+    channel.failNextSend(new Error("net"));
+    await run(10_000);
+    expect(outbox.get(r.id)).toMatchObject({ state: "queued", attempts: 1 });
+    channel.failNextSend(new Error("net"));
+    await clock.advance(MIN - 1000);
+    expect(channel.sent).toHaveLength(0);
+    await clock.advance(10_000);
+    expect(outbox.get(r.id)).toMatchObject({ state: "queued", attempts: 2 });
+    channel.failNextSend(new Error("net"));
+    await clock.advance(5 * MIN + 10_000);
+    expect(outbox.get(r.id)).toMatchObject({ state: "queued", attempts: 3 });
+    expect(events.some((e) => e.name === "alert.raised")).toBe(false);
+    channel.failNextSend(new Error("net"));
+    await clock.advance(15 * MIN + 10_000);
+    expect(outbox.get(r.id)).toMatchObject({ state: "failed", attempts: 4 });
+    const alert = events.find((e) => e.name === "alert.raised")?.data as { level: string; key: string };
+    expect(alert).toMatchObject({ level: "warn", key: "send-failed:g1" });
+    expect(channel.sent).toHaveLength(0);
+  });
+
+  it("succeeds on a retry after a failure", async () => {
+    group("g1", "control");
+    const r = outbox.enqueue(msg("g1"), o("k"));
+    channel.failNextSend(new Error("net"));
+    await run(10_000);
+    await clock.advance(MIN + 10_000);
+    expect(outbox.get(r.id)?.state).toBe("sent");
+    expect(channel.sent).toHaveLength(1);
+  });
+
+  describe("skipping", () => {
+    it("skips a message to a group that became inactive", async () => {
+      group("g1", "control");
+      const r = outbox.enqueue(msg("g1"), o("k"));
+      directory.setGroupActive("g1", false);
+      await run(10_000);
+      expect(outbox.get(r.id)).toMatchObject({ state: "skipped", reason: "group inactive" });
+      expect(channel.sent).toHaveLength(0);
+      expect(events).toEqual([{ name: "send.skipped", data: { outboxId: r.id, reason: "group inactive" } }]);
+    });
+
+    it("skips a group the directory does not know", async () => {
+      const r = outbox.enqueue(msg("nowhere"), o("k"));
+      await run(10_000);
+      expect(outbox.get(r.id)).toMatchObject({ state: "skipped", reason: "group unknown" });
+    });
+
+    it("skips a private group no person has confirmed, and sends once it is confirmed", async () => {
+      group("p1", "private");
+      const a = outbox.enqueue(msg("p1"), o("k"));
+      await run(10_000);
+      expect(outbox.get(a.id)).toMatchObject({ state: "skipped", reason: "group not confirmed" });
+      group("p2", "private", { confirm: true });
+      outbox.enqueue(msg("p2"), o("k2"));
+      await clock.advance(10_000);
+      expect(channel.sent.map((m) => m.threadId)).toEqual(["p2"]);
+    });
+
+    it("skips threads that are not on the test allow-list", async () => {
+      group("g1", "control");
+      group("g2", "test");
+      allowed = new Set(["g2"]);
+      const a = outbox.enqueue(msg("g1"), o("k1"));
+      outbox.enqueue(msg("g2"), o("k2"));
+      await run(10_000);
+      expect(outbox.get(a.id)).toMatchObject({ state: "skipped", reason: "thread not on the test allow-list" });
+      expect(channel.sent.map((m) => m.threadId)).toEqual(["g2"]);
+    });
+  });
+
+  describe("split messages", () => {
+    it("sends the parts in order", async () => {
+      group("g1", "control");
+      const line = (c: string) => c.repeat(1000);
+      outbox.enqueue(msg("g1", [line("a"), line("b"), line("c")].join("\n")), o("k"));
+      await run(3 * MIN);
+      expect(sentTexts()).toEqual([line("a"), line("b"), line("c")]);
+    });
+
+    it("skips later parts when an earlier part was cancelled", async () => {
+      group("g1", "control");
+      const r = outbox.enqueue(msg("g1", ["a".repeat(1000), "b".repeat(1000)].join("\n")), o("k"));
+      outbox.cancel(r.id, "changed my mind");
+      await run(MIN);
+      expect(channel.sent).toHaveLength(0);
+      expect(outbox.pending()).toHaveLength(0);
+      expect(db.prepare("SELECT state, reason FROM outbox WHERE part_index = 1").get()).toEqual({ state: "skipped", reason: "an earlier part was not sent" });
+    });
+  });
+
+  describe("late items", () => {
+    it("emits send.late once when a deadline passes while the item is blocked", async () => {
+      build(vn(22, 0));
+      group("fam", "main");
+      const r = outbox.enqueue(msg("fam"), o("k", { priority: 0, deadline: vn(22, 30) }));
+      await run(20 * MIN);
+      expect(events.filter((e) => e.name === "send.late")).toHaveLength(0);
+      await clock.advance(20 * MIN);
+      await clock.advance(20 * MIN);
+      const late = events.filter((e) => e.name === "send.late");
+      expect(late).toEqual([{ name: "send.late", data: { outboxId: r.id, reason: "quiet hours" } }]);
+      expect(outbox.get(r.id)?.state).toBe("queued");
+    });
+  });
+
+  describe("restart", () => {
+    it("re-queues a row left sending without a SentRef and sends it", async () => {
+      group("g1", "control");
+      const r = outbox.enqueue(msg("g1"), o("k"));
+      outbox.update(r.id, { state: "sending" });
+      await run(10_000);
+      expect(outbox.get(r.id)?.state).toBe("sent");
+      expect(channel.sent).toHaveLength(1);
+    });
+
+    it("does not send again a row whose SentRef was recorded", async () => {
+      group("g1", "control");
+      const r = outbox.enqueue(msg("g1"), o("k"));
+      outbox.update(r.id, { state: "sending" });
+      db.prepare("UPDATE outbox SET sent_msg_id = 'x', sent_at = ? WHERE id = ?").run(clock.now().toISOString(), r.id);
+      await run(10_000);
+      expect(outbox.get(r.id)?.state).toBe("sent");
+      expect(channel.sent).toHaveLength(0);
+    });
+  });
+
+  describe("audience from the directory", () => {
+    it("stores the text of messages to staff and control, but not to families", async () => {
+      group("ctl", "control");
+      group("fam", "main");
+      outbox.enqueue(msg("ctl", "cho nhân viên"), o("a"));
+      outbox.enqueue(msg("fam", "cho phụ huynh"), o("b"));
+      await run(MIN);
+      expect(channel.sent).toHaveLength(2);
+      expect(archive.listThread("ctl", vn(0, 0))[0]?.text).toBe("cho nhân viên");
+      const fam = archive.listThread("fam", vn(0, 0))[0];
+      expect(fam).toMatchObject({ direction: "out", text: null });
+    });
+
+    it("treats a direct message to a person with a role as staff, otherwise as family", async () => {
+      directory.grantRole("boss", "bql");
+      outbox.enqueue({ threadId: "boss", threadKind: "user", text: "chào sếp" }, o("a"));
+      outbox.enqueue({ threadId: "stranger", threadKind: "user", text: "chào bạn" }, o("b"));
+      await run(MIN);
+      expect(archive.listThread("boss", vn(0, 0))[0]?.text).toBe("chào sếp");
+      expect(archive.listThread("stranger", vn(0, 0))[0]?.text).toBeNull();
+    });
+
+    it("applies quiet hours to a family direct message but not to a staff one", async () => {
+      build(vn(22, 0));
+      directory.grantRole("boss", "bql");
+      outbox.enqueue({ threadId: "boss", threadKind: "user", text: "a" }, o("a"));
+      outbox.enqueue({ threadId: "stranger", threadKind: "user", text: "b" }, o("b"));
+      await run(MIN);
+      expect(channel.sent.map((m) => m.threadId)).toEqual(["boss"]);
+    });
+  });
+
+  describe("reactions and returns", () => {
+    const ref = { msgId: "m1", cliMsgId: "c1", threadId: "g1", threadKind: "group" as const };
+    it("sends a reaction through channel.react and not through send", async () => {
+      group("g1", "control");
+      outbox.enqueue({ threadId: "g1", threadKind: "group" }, o("r", { purpose: "reaction", reaction: { ref, emoji: "👍" } }));
+      await run(10_000);
+      expect(channel.reactions).toEqual([{ ref, emoji: "👍" }]);
+      expect(channel.sent).toHaveLength(0);
+      expect(archive.listThread("g1", vn(0, 0))).toHaveLength(0);
+    });
+
+    it("does not hold reactions to the per-thread message spacing", async () => {
+      group("g1", "control");
+      outbox.enqueue(msg("g1"), o("a"));
+      outbox.enqueue({ threadId: "g1", threadKind: "group" }, o("r", { purpose: "reaction", reaction: { ref, emoji: "❤" } }));
+      await run(30_000);
+      expect(channel.sent).toHaveLength(1);
+      expect(channel.reactions).toHaveLength(1);
+    });
+
+    it("counts a return in the thread spacing", async () => {
+      group("g1", "control");
+      outbox.enqueue(msg("g1", "bài trả"), o("a", { purpose: "return" }));
+      outbox.enqueue(msg("g1", "tin sau"), o("b"));
+      await run(10_000);
+      expect(channel.sent).toHaveLength(1);
+      await clock.advance(30_000);
+      expect(channel.sent).toHaveLength(2);
+    });
+  });
+
+  it("stop() leaves an item that was waiting out its jitter in the queue", async () => {
+    group("g1", "control");
+    const r = outbox.enqueue(msg("g1"), o("k"));
+    await run(2_000);
+    await dispatcher.stop();
+    expect(outbox.get(r.id)?.state).toBe("queued");
+    expect(channel.sent).toHaveLength(0);
+  });
+
+  it("wakes up when something is queued while idle", async () => {
+    group("g1", "control");
+    dispatcher.start();
+    await clock.advance(5_000);
+    outbox.enqueue(msg("g1"), o("k"));
+    await clock.advance(8_000);
+    expect(channel.sent).toHaveLength(1);
+  });
+});
