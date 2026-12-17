@@ -1,21 +1,29 @@
 const MAX_DEPTH = 6;
 const MAX_STRING = 300;
-const DENY = new Set([
-  "text", "content", "message", "body", "caption", "token", "accesstoken", "apikey", "api_key",
-  "authorization", "cookie", "cookies", "password", "secret", "secretkey", "session", "imei",
-  "useragent", "credentials", "phone",
-]);
+/** Any key containing one of these (case-insensitive) is redacted, unless it is in SAFE_KEYS. */
+const DENY_PARTS = [
+  'token', 'secret', 'cookie', 'session', 'password', 'passwd', 'auth', 'apikey', 'api_key', 'phone',
+  'imei', 'useragent', 'credential', 'text', 'content', 'message', 'body', 'caption', 'zpw',
+];
+/** Structural keys that contain a denied word but carry no message text or secret. */
+const SAFE_KEYS = new Set(['msgid', 'messageid', 'climsgid', 'textlength']);
 
 function denied(key: string): boolean {
   const k = key.toLowerCase();
-  return DENY.has(k) || k.startsWith("zpw");
+  if (SAFE_KEYS.has(k)) return false;
+  return DENY_PARTS.some((p) => k.includes(p));
 }
 
 /** An error reduced to its name, code and stack frames; the message line (which may hold text) is dropped. */
 export function serializeError(value: unknown): unknown {
   if (!(value instanceof Error)) return value;
   const code = (value as { code?: unknown }).code;
-  const frames = (value.stack ?? "").split("\n").filter((l) => /^\s+at /.test(l)).join("\n");
+  const stack = value.stack ?? '';
+  const header = [`${value.name}: ${value.message}`, `Error: ${value.message}`, value.message === '' ? value.name : undefined].find(
+    (h) => h !== undefined && stack.startsWith(h),
+  );
+  // Without a recognisable header line we cannot tell frames from message text, so keep no stack.
+  const frames = header === undefined ? '' : stack.slice(header.length).split('\n').filter((l) => /^\s+at /.test(l)).join('\n');
   return {
     type: value.name,
     ...(typeof code === "string" || typeof code === "number" ? { code } : {}),

@@ -163,4 +163,24 @@ describe("createLogger", () => {
   it('rejects a retentionDays that is not a positive whole number', () => {
     for (const bad of [NaN, 0, -1, 1.5]) expect(() => createLogger({ dir, retentionDays: bad })).toThrow(/retentionDays/);
   });
+
+  it('never lets an error message reach msg when no message is given', () => {
+    handle = createLogger({ dir, clock: fakeClock(vnDate(2026, 12, 18, 10)) });
+    const mk = () => new Error('riêng tư\n    at secret text');
+    handle.error(mk());
+    handle.error({ err: mk() });
+    handle.error({ error: mk() });
+    const raw = readFileSync(join(dir, 'bot-2026-12-18.log'), 'utf8');
+    expect(raw).not.toContain('riêng tư');
+    expect(raw).not.toContain('secret text');
+    expect(lines('bot-2026-12-18.log').map((l) => l.msg)).toEqual(['error', 'error', 'error']);
+  });
+
+  it('redacts keys that merely contain a sensitive word, but keeps safe structural keys', () => {
+    handle = createLogger({ dir, clock: fakeClock(vnDate(2026, 12, 18, 10)) });
+    handle.info({ userToken: 'a1', sessionId: 'a2', authHeader: 'a3', phoneNumber: 'a4', msgText: 'a5', messageBody: 'a6', msgId: 'm1', messageId: 'm2', cliMsgId: 'm3', textLength: 5 }, 'keys');
+    const [line] = lines('bot-2026-12-18.log');
+    for (const k of ['userToken', 'sessionId', 'authHeader', 'phoneNumber', 'msgText', 'messageBody']) expect(line![k]).toBe('[redacted]');
+    expect(line).toMatchObject({ msgId: 'm1', messageId: 'm2', cliMsgId: 'm3', textLength: 5, msg: 'keys' });
+  });
 });

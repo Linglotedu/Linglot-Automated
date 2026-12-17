@@ -48,6 +48,16 @@ export function createLogger(opts: LoggerOptions): ClosableLogger {
       redact: { paths: REDACT_PATHS, censor: "[redacted]" },
       formatters: { log: sanitizeLogObject },
       serializers: { event: serializeEvent, err: serializeError },
+      hooks: {
+        // pino would copy an Error's message into msg, which the sanitizer never sees.
+        logMethod(args, method) {
+          const [first, second] = args as unknown[];
+          const hasMessage = typeof first === 'string' || typeof second === 'string';
+          const carriesError = first instanceof Error || (typeof first === 'object' && first !== null && ('err' in first || 'error' in first));
+          if (carriesError && !hasMessage) method.apply(this, [first, 'error'] as unknown as Parameters<typeof method>);
+          else method.apply(this, args);
+        },
+      },
       mixin() {
         const correlationId = currentCorrelationId();
         return correlationId === undefined ? {} : { correlationId };
