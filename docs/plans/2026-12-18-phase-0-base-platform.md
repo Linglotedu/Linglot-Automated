@@ -16,7 +16,7 @@
 - TypeScript `6.0.3`, `strict: true`, `module`/`moduleResolution` `NodeNext`, ESM only (`"type": "module"`).
 - `zca-js` pinned exactly `2.4.0` (no caret). All other deps pinned by the lockfile.
 - All times are `Asia/Ho_Chi_Minh` (UTC+7, no DST), independent of the machine's time zone.
-- Outbox limits (defaults, all settings): global ≤ 6 sends/min and ≤ 400/day; per thread ≥ 20 s apart and ≤ 3 per 10 min; quiet hours 21:30–07:00 for student/parent threads (replies to someone who wrote in the last 10 min are exempt); jitter 2–8 s; broadcast gap random 45–90 s; broadcast to more than 5 groups needs BQL confirmation; text split at line boundaries above 1800 characters.
+- Outbox limits (defaults, all settings): global ≤ 20 sends/min and ≤ 1500/day; per thread ≥ 5 s apart and ≤ 10 per 10 min; quiet hours 21:30–07:00 for student/parent threads (replies to someone who wrote in the last 10 min are exempt); jitter 1–4 s; broadcast gap random 15–40 s; broadcast to more than 5 groups needs BQL confirmation; text split at line boundaries above 1800 characters.
 - A new feature's `defaultMode` is `shadow`. Nothing in a PR or commit changes a running feature's mode.
 - Migrations are additive only (no `DROP`, no `RENAME`, no `ADD COLUMN … NOT NULL` without `DEFAULT`).
 - Log files never contain message text, secrets, tokens or session data.
@@ -373,14 +373,14 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
   - `type Priority = 0 | 1 | 2 | 3 /* 0 deadline-bound, 1 reply, 2 nudge, 3 digest/broadcast */`.
   - `class Outbox { enqueue(m: OutgoingMessage, o: { priority: Priority; idempotencyKey: string; notBefore?: Date; deadline?: Date; feature: string; correlationId: string; audience: "family" | "staff" | "control" }): { id: string; duplicate: boolean }; cancel(id: string, reason: string): void; get(id); pending(): OutboxItem[] }` — states `queued | sending | sent | failed | skipped | cancelled | draft`.
   - `class Limiter { canSend(threadId: string, audience, now: Date): { ok: true } | { ok: false; retryAt: Date; reason: string }; recordSend(threadId, now) }` — limits from Global Constraints; quiet hours apply to `audience: "family"` unless the thread had an incoming message in the last 10 min.
-  - `class Dispatcher { start(): void; stop(): Promise<void>; tick(): Promise<void> }` — picks the highest-priority due item that the limiter allows, waits jitter (2–8 s via injected `random`), sends, records `SentRef` in outbox + archive, emits `send.done`; on channel error: retry with back-off 1, 5, 15 min, then `failed` + alert; item for an inactive or unknown group → `skipped` with reason (**Review Focus 2**); an item past its `deadline` while blocked → emits `send.late` once.
+  - `class Dispatcher { start(): void; stop(): Promise<void>; tick(): Promise<void> }` — picks the highest-priority due item that the limiter allows, waits jitter (1–4 s via injected `random`), sends, records `SentRef` in outbox + archive, emits `send.done`; on channel error: retry with back-off 1, 5, 15 min, then `failed` + alert; item for an inactive or unknown group → `skipped` with reason (**Review Focus 2**); an item past its `deadline` while blocked → emits `send.late` once.
   - `splitText(text: string, max = 1800): string[]` — split on line boundaries, never inside a line unless the line alone exceeds `max`.
 
 - [ ] **Step 1: Failing tests (FakeClock + FakeChannel)**:
 ```ts
 // same idempotencyKey twice → one row, second returns duplicate: true
 // 10 items to 10 threads at once → at most 6 sent in the first minute
-// 4 items to one thread → 2nd waits ≥ 20 s; 4th waits until the 10-minute window allows
+// with small test limits set via settings: items to one thread respect the spacing and the 10-minute window
 // family thread at 22:00 VN → not sent until 07:00; same thread with an incoming message at 21:55 → sent
 // priority 0 queued after priority 3 → sent first
 // send error ×3 → state failed after the 15-min retry; alert emitted
@@ -397,7 +397,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 
 **Interfaces:**
 - Produces:
-  - `class Broadcasts { create(b: { threadIds: string[]; message: Omit<OutgoingMessage, "threadId" | "threadKind">; requestedBy: string; feature: string }): { id: string; needsConfirmation: boolean }; confirm(id, by): void; cancel(id, by): void; progress(id): { total; sent; skipped; cancelled; nextAt?: Date } }` — items released one at a time; the next item's `notBefore` = previous `sent_at` + random 45–90 s; `needsConfirmation` when `threadIds.length > 5`.
+  - `class Broadcasts { create(b: { threadIds: string[]; message: Omit<OutgoingMessage, "threadId" | "threadKind">; requestedBy: string; feature: string }): { id: string; needsConfirmation: boolean }; confirm(id, by): void; cancel(id, by): void; progress(id): { total; sent; skipped; cancelled; nextAt?: Date } }` — items released one at a time; the next item's `notBefore` = previous `sent_at` + random 15–40 s; `needsConfirmation` when `threadIds.length > 5`.
   - Outbox mode hook: `Outbox.enqueue` consults `modeOf(feature)` (Task 13 provides `ModeRegistry`; here inject `modeOf: (feature) => Mode`): `shadow` → row stored with state `draft`, never dispatched; `off` → not stored, returns `{ id: "", duplicate: false, dropped: true }`.
   - Test mode: when `machine.testMode` is true, the dispatcher marks every item whose `threadId` is not in `testAllowList` as `skipped` with reason `"test mode: not on allow-list"` — checked again immediately before `channel.send`.
   - `Drafts { list(filter: { feature?; since? }): DraftItem[]; summaryForDay(date): { byFeature: Record<string, number>; byClass: Record<string, number> } }`.
@@ -750,7 +750,7 @@ expect(matchStudent("Minh Trí", rosterWithTwoTri).score).toBeLessThan(0.9); // 
   - Day 3: a group renamed and another removed; queued send to the removed one → skipped.
   - Day 4: AI provider failing all day → nothing in Phase 0 depends on it; no crash; one warn alert.
   - Day 5: two Zalo takeovers within 10 min → channel stops, critical alert raised once.
-  - Throughout: ≤ 6 sends/min, ≤ 1 message per 20 s per thread, no family-thread sends 21:30–07:00, `FakeChannel.sent` contains nothing to main/private groups except the approved broadcast.
+  - Throughout: ≤ 20 sends/min, ≤ 1 message per 5 s per thread, no family-thread sends 21:30–07:00, `FakeChannel.sent` contains nothing to main/private groups except the approved broadcast.
 - [ ] **Step 2: Run, fix what fails in the owning task's code, re-run → PASS.**
 - [ ] **Step 3: `bot.mjs simulate --days 7`** runs the same scenario against the current settings and prints a Vietnamese summary.
 - [ ] **Step 4: Commit** `"Add the simulation harness and the Phase 0 week"`

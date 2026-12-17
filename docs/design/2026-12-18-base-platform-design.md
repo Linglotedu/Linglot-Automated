@@ -239,7 +239,7 @@ recognition rules in the pack:
 - Limits from the parent design (§6.11) are settings: global per minute/day, per-thread
   spacing, quiet hours, jitter, priorities.
 - **Broadcast** (Tri's rule): one queued item per group, released one after another with a
-  random 45–90 s gap, below deadline-bound posts in priority. The requester sees progress
+  random 15–40 s gap, below deadline-bound posts in priority. The requester sees progress
   ("đã gửi 6/15 nhóm") and can cancel the rest. More than 5 groups needs BQL confirmation.
 - **Shadow drafts do not use Zalo sends.** They are listed on the admin page ("Bản nháp")
   and summarised in **one** control-room message per day (what the bot would have sent, by

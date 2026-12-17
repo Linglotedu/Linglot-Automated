@@ -488,13 +488,13 @@ deliberately conservative. All numbers are config and start low:
 
 | Limit | Start value | Why |
 |---|---|---|
-| Global sends | ≤ 6 / minute, ≤ 400 / day | stay far from anything that looks like spam |
-| Per thread | ≥ 20 s between bot messages; ≤ 3 per 10 min | groups never see a burst |
+| Global sends | ≤ 20 / minute, ≤ 1500 / day | careful, not conservative (Tri, 18/12) |
+| Per thread | ≥ 5 s between bot messages; ≤ 10 per 10 min | groups never see a burst |
 | Per person (nudges) | ≤ 1 per 48 h per topic | Anti-goal: spam |
 | Quiet hours (HS/PH) | 21:30–07:00 no sends, except replies to someone who just wrote | families |
-| Jitter | 2–8 s before each send, typing indicator if available | natural pace |
+| Jitter | 1–4 s before each send, typing indicator if available | natural pace |
 | Big jobs | Sunday posts and Monday stats spread over the window, by class priority | no spike at 10:00 |
-| Sunday returns | one message per student (all graded pages as one album); own daily budget (start 350) on top of the global one; sent as each review batch is approved, 13:00–21:30, rest from 07:00 Monday, finished before Monday stats | ~200 students fit without a burst |
+| Sunday returns | one message per student (all graded pages as one album); own daily budget (start 600) on top of the global one; sent as each review batch is approved, 13:00–21:30, rest from 07:00 Monday, finished before Monday stats | ~200 students fit without a burst |
 
 - **Outbox** is persistent with priorities: deadline-bound posts > replies > nudges >
   digests. If the queue cannot finish before a deadline, it tells the control room.
