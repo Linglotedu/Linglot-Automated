@@ -14,7 +14,8 @@ import { EventBus } from "../events/bus.js";
 import { coreMigrations } from "../settings/core-migrations.js";
 import { SettingsRegistry } from "../settings/settings.js";
 import { defineFeature, defineObserver, definePack, type FeatureDef, type Platform, type SchedulePort } from "./feature.js";
-import { DbAccessError, guardDb, type FeatureDb } from "./guarded-db.js";
+import { lintFeatureTables } from "../db/additive-lint.js";
+import { DbAccessError, guardDb, namedParameters, type FeatureDb } from "./guarded-db.js";
 import { PluginHost } from "./plugin-host.js";
 import { renderTemplate, TemplateError } from "./templates.js";
 
@@ -49,6 +50,32 @@ describe("renderTemplate", () => {
   });
 });
 
+describe("lintFeatureTables", () => {
+  const lint = (sql: string, others: string[] = []) => lintFeatureTables(sql, "my-feat", others);
+  it("accepts a feature's own objects and writes", () => {
+    expect(lint(`CREATE TABLE f_my_feat_t (a); CREATE INDEX f_my_feat_i ON f_my_feat_t (a);
+      INSERT INTO f_my_feat_t (a) VALUES ('x') ON CONFLICT(a) DO UPDATE SET a = 'y'; UPDATE f_my_feat_t SET a = 'z';
+      CREATE VIEW f_my_feat_v AS SELECT * FROM people;
+      CREATE TRIGGER f_my_feat_g AFTER UPDATE OF a ON f_my_feat_t BEGIN UPDATE f_my_feat_t SET a = 'q'; DELETE FROM f_my_feat_t WHERE a = 'r'; END`)).toEqual([]);
+  });
+  it("refuses writes, views and triggers outside the feature's namespace", () => {
+    for (const sql of [
+      "INSERT INTO p_demo_students VALUES (1)",
+      "INSERT OR IGNORE INTO people VALUES (1)",
+      "UPDATE p_demo_students SET a = 1",
+      "ALTER TABLE p_demo_students ADD COLUMN z",
+      "CREATE VIEW people_v AS SELECT 1",
+      "CREATE TRIGGER f_my_feat_g AFTER INSERT ON people BEGIN SELECT 1; END",
+      "CREATE TRIGGER other_g AFTER INSERT ON f_my_feat_t BEGIN SELECT 1; END",
+      "CREATE TRIGGER f_my_feat_g AFTER INSERT ON f_my_feat_t BEGIN DELETE FROM people; END",
+      "CREATE TRIGGER f_my_feat_g AFTER INSERT ON f_my_feat_t BEGIN INSERT INTO p_demo_students VALUES (1); END",
+    ]) {
+      expect(lint(sql).length, sql).toBeGreaterThan(0);
+    }
+    expect(lint("INSERT INTO f_my_feat_x_t VALUES (1)", ["my-feat-x"])).toHaveLength(1);
+  });
+});
+
 describe("guardDb", () => {
   let gdir: string;
   let gdb: Db;
@@ -58,8 +85,9 @@ describe("guardDb", () => {
     gdb = openDatabase(join(gdir, "g.db"));
     gdb.exec(`CREATE TABLE people (id TEXT, name TEXT); INSERT INTO people VALUES ('1', 'a');
       CREATE TABLE f_a_t (x TEXT); CREATE INDEX f_a_i ON f_a_t (x);
-      CREATE TABLE f_a_b_t (x TEXT); CREATE TABLE p_demo_students (id TEXT)`);
-    fdb = guardDb(gdb, { owned: new Set(["f_a_t"]), packPrefix: "p_demo_" });
+      CREATE TABLE f_a_b_t (x TEXT); CREATE TABLE p_demo_students (id TEXT);
+      CREATE TABLE f_a_seq (id INTEGER PRIMARY KEY AUTOINCREMENT, v TEXT)`);
+    fdb = guardDb(gdb, { owned: new Set(["f_a_t", "f_a_seq"]), packPrefix: "p_demo_" });
   });
   afterEach(() => {
     gdb.close();
@@ -100,6 +128,21 @@ describe("guardDb", () => {
       expect(() => fdb.prepare(sql), sql).toThrow(DbAccessError);
     }
     expect(() => fdb.prepare("INSERT INTO p_demo_students VALUES ('1')")).toThrow(/pack/);
+  });
+
+  it("allows AUTOINCREMENT inserts but never a write that only touches sqlite_sequence", () => {
+    expect(fdb.prepare("INSERT INTO f_a_seq (v) VALUES (?)").run("x").changes).toBe(1);
+    expect(fdb.prepare("SELECT id FROM f_a_seq").pluck().get()).toBe(1);
+    expect(() => fdb.prepare("UPDATE sqlite_sequence SET seq = 0")).toThrow(DbAccessError);
+    expect(() => fdb.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('f_a_b_t', 99)")).toThrow(DbAccessError);
+    expect(() => fdb.prepare("DELETE FROM sqlite_sequence")).toThrow(DbAccessError);
+  });
+
+  it("checks statements with named and numbered parameters", () => {
+    fdb.prepare("INSERT INTO f_a_t (x) VALUES (@v)").run({ v: "1" });
+    expect(fdb.prepare("UPDATE f_a_t SET x = :new WHERE x = $old AND x <> '@ignored' AND x <> ?").run("9", { new: "2", old: "1" }).changes).toBe(1);
+    expect(() => fdb.prepare("UPDATE f_a_b_t SET x = @v")).toThrow(DbAccessError);
+    expect(namedParameters("SELECT '@a', \"@b\", @c -- @d\n, :e /* $f */ , $g")).toEqual(["c", "e", "g"]);
   });
 
   it("does not leak the raw database and takes one statement at a time", () => {
@@ -240,7 +283,7 @@ describe("PluginHost", () => {
 
   it("fails only the feature whose migration breaks or violates the prefix or additive rules", () => {
     const p = pack([
-      feat("breaks", { migrations: [{ owner: "x", id: "001", sql: "CREATE TABLE f_breaks_t (a TEXT); INSERT INTO nonexistent VALUES (1)" }] }),
+      feat("breaks", { migrations: [{ owner: "x", id: "001", sql: "CREATE TABLE f_breaks_t (a TEXT); INSERT INTO f_breaks_missing VALUES (1)" }] }),
       feat("wrong-prefix", { migrations: [{ owner: "x", id: "001", sql: "CREATE TABLE f_other_t (a TEXT)" }] }),
       feat("drops", { migrations: [{ owner: "x", id: "001", sql: "DROP TABLE people" }] }),
       feat("fine", { migrations: [{ owner: "x", id: "001", sql: "CREATE TABLE f_fine_t (a TEXT)" }] }),

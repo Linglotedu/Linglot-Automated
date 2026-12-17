@@ -32,12 +32,39 @@ const FORBIDDEN_OPCODES = new Set([
   "VUpdate", "VCreate", "VDestroy", "CreateBtree", "Destroy",
 ]);
 
+/** Names of @x, :x and $x parameters, leaving out string literals, quoted names and comments. */
+export function namedParameters(sql: string): string[] {
+  const names = new Set<string>();
+  let i = 0;
+  while (i < sql.length) {
+    const c = sql[i]!;
+    if (c === "-" && sql[i + 1] === "-") {
+      while (i < sql.length && sql[i] !== "\n") i++;
+    } else if (c === "/" && sql[i + 1] === "*") {
+      const end = sql.indexOf("*/", i + 2);
+      i = end === -1 ? sql.length : end + 2;
+    } else if (c === "'" || c === '"' || c === "`" || c === "[") {
+      const close = c === "[" ? "]" : c;
+      i++;
+      while (i < sql.length && !(sql[i] === close && (close === "]" || sql[i + 1] !== close))) i += sql[i] === close ? 2 : 1;
+      i++;
+    } else if (c === "@" || c === ":" || c === "$") {
+      const m = /^\w+/.exec(sql.slice(i + 1));
+      if (m) names.add(m[0]);
+      i += 1 + (m?.[0].length ?? 0);
+    } else i++;
+  }
+  return [...names];
+}
+
 /** EXPLAIN needs a value for every parameter; the values do not change the plan's writes. */
 function explain(db: Db, sql: string): ExplainRow[] {
   const stmt = db.prepare(`EXPLAIN ${sql}`);
+  const named = namedParameters(sql);
+  const extra = named.length > 0 ? [Object.fromEntries(named.map((k) => [k, null]))] : [];
   for (let n = 0; n <= 64; n++) {
     try {
-      return stmt.all(...new Array<null>(n).fill(null)) as ExplainRow[];
+      return stmt.all(...new Array<null>(n).fill(null), ...extra) as ExplainRow[];
     } catch (e) {
       if (!(e instanceof RangeError) || !/too few parameter/i.test(e.message)) throw e;
     }
@@ -74,6 +101,8 @@ export function guardDb(db: Db, o: GuardOptions): FeatureDb {
       const t = tableOfRoot.get(root) as { tbl_name: string } | undefined;
       written.add((t?.tbl_name ?? `(root page ${root})`).toLowerCase());
     }
+    // An AUTOINCREMENT table also bumps sqlite_sequence; that only counts when the statement writes a table of the feature.
+    if (written.size > 1) written.delete("sqlite_sequence");
     if (!reader && written.size === 0) return "This statement is not a read or a write to the feature's own tables";
     for (const table of written) {
       if (o.packPrefix && table.startsWith(o.packPrefix)) return `"${table}" belongs to the pack: write to it through the pack's services`;

@@ -77,16 +77,38 @@ export function lintAdditive(sql: string): string[] {
 
 const CREATE_TARGET = /^CREATE\s+(?:VIRTUAL\s+TABLE|(?:UNIQUE\s+)?INDEX|TABLE)\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:[\w"`[\]]+\.)?[\w"`[\]]+)/i;
 
-/** Every table or index a feature migration creates must carry the feature's prefix `f_<id>_`. */
+const N = String.raw`((?:[\w"\`[\]]+\.)?[\w"\`[\]]+)`;
+const WRITE_TARGETS = [
+  new RegExp(String.raw`\bINTO\s+${N}`, "gi"),
+  new RegExp(String.raw`\bUPDATE\s+(?:OR\s+\w+\s+)?(?!SET\b|OF\b)${N}`, "gi"),
+  new RegExp(String.raw`\bDELETE\s+FROM\s+${N}`, "gi"),
+  new RegExp(String.raw`\bALTER\s+TABLE\s+${N}`, "gi"),
+];
+const CREATE_NAMED = new RegExp(String.raw`^CREATE\s+(?:TEMP(?:ORARY)?\s+)?(?:TRIGGER|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?${N}`, "i");
+const TRIGGER_ON = new RegExp(String.raw`^CREATE\s+(?:TEMP(?:ORARY)?\s+)?TRIGGER\b[\s\S]*?\bON\s+${N}`, "i");
+
+const bare = (n: string): string => n.split(".").pop()!.replace(/^["`[]|["`\]]$/g, "").toLowerCase();
+
+/**
+ * A feature migration may only create, and write to, its own objects: tables, indexes, views and triggers it creates
+ * carry the feature's prefix `f_<id>_`, INSERT/UPDATE/DELETE/ALTER targets (also inside trigger bodies) must be its own,
+ * and a trigger must sit on one of its own tables. A name in the namespace of a longer feature id (`a` vs `a-b`) is not its own.
+ */
 export function lintFeatureTables(sql: string, featureId: string, otherFeatureIds: string[] = []): string[] {
   const prefix = `f_${featureId.replace(/-/g, "_")}_`;
+  const longer = otherFeatureIds.filter((o) => o.startsWith(`${featureId}-`)).map((o) => `f_${o.replace(/-/g, "_")}_`);
   const problems: string[] = [];
+  const check = (raw: string, what: string): void => {
+    const name = bare(raw);
+    if (!name.startsWith(prefix)) problems.push(`"${name}" must start with ${prefix} (${what})`);
+    else if (longer.some((p) => name.startsWith(p))) problems.push(`"${name}" belongs to another feature's namespace (${what})`);
+  };
   for (const st of statements(sql)) {
-    const match = CREATE_TARGET.exec(st);
-    if (!match) continue;
-    const name = match[1]!.split(".").pop()!.replace(/^["`[]|["`\]]$/g, "");
-    if (!name.startsWith(prefix)) problems.push(`"${name}" must start with ${prefix}`);
-    else if (otherFeatureIds.some((o) => o.startsWith(`${featureId}-`) && name.startsWith(`f_${o.replace(/-/g, "_")}_`))) problems.push(`"${name}" belongs to another feature's namespace`);
+    const created = CREATE_TARGET.exec(st) ?? CREATE_NAMED.exec(st);
+    if (created) check(created[1]!, "created");
+    const on = TRIGGER_ON.exec(st);
+    if (on) check(on[1]!, "trigger table");
+    for (const re of WRITE_TARGETS) for (const m of st.matchAll(re)) check(m[1]!, "written");
   }
   return problems;
 }
