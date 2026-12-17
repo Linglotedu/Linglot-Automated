@@ -1,0 +1,191 @@
+import { readdir, rm, stat } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import type { AlertInput } from "../alerts/alerts.js";
+import { registerAlertSettings } from "../alerts/alerts.js";
+import type { Archive } from "../archive/archive.js";
+import { createNightlyBackup } from "../backup/nightly.js";
+import { registerCommandSettings } from "../commands/settings.js";
+import { integrityCheck, type Db } from "../db/database.js";
+import type { FeatureDef, JobDef, PackDef, PlatformLog } from "../features/feature.js";
+import { registerOutboxSettings } from "../outbox/settings.js";
+import { registerPipelineSettings } from "../pipeline/settings.js";
+import type { SettingsRegistry } from "../settings/settings.js";
+import type { Clock } from "../time/clock.js";
+import { describeDriftVi, measureClockDrift, MAX_CLOCK_DRIFT_MS } from "./clock-drift.js";
+
+export const CORE_MAINTENANCE_ID = "core-maintenance";
+const DAY_MS = 86_400_000;
+
+export const maintenanceSettingsSchema = z.object({
+  /** Message archive retention. */
+  archiveDays: z.number().int().min(1),
+  /** Downloaded media retention. */
+  mediaDays: z.number().int().min(1),
+  /** Log file retention. */
+  logDays: z.number().int().min(1),
+  /** Clock drift beyond this holds family sends and raises a warning. */
+  maxClockDriftMinutes: z.number().positive(),
+});
+export type MaintenanceSettings = z.infer<typeof maintenanceSettingsSchema>;
+export const MAINTENANCE_DEFAULTS: MaintenanceSettings = { archiveDays: 365, mediaDays: 120, logDays: 90, maxClockDriftMinutes: MAX_CLOCK_DRIFT_MS / 60_000 };
+
+/** The settings scopes the core itself owns (features register theirs when they load). */
+export function registerCoreSettings(settings: SettingsRegistry): void {
+  registerOutboxSettings(settings);
+  registerPipelineSettings(settings);
+  registerCommandSettings(settings);
+  registerAlertSettings(settings);
+}
+
+export type MaintenanceDeps = {
+  dataDir: string;
+  db: Db;
+  clock: Clock;
+  log: PlatformLog;
+  alerts: { raise(a: AlertInput): void };
+  archive: Pick<Archive, "purgeOlderThan">;
+  /** The current maintenance settings (for checks that run outside a job). */
+  settings: () => MaintenanceSettings;
+  /** Read for every backup run. */
+  backupCopyDir: () => string | undefined;
+  getSecret: (name: string) => Promise<string | undefined>;
+  /** True when at least one AI key is stored. */
+  hasAiKey: () => Promise<boolean>;
+  /** The AI gateway's health check; absent when the bot runs with an injected client. */
+  aiProbe?: () => Promise<{ ok: boolean; detail: string }>;
+  fetchImpl: typeof fetch;
+  /** The dispatcher's clock-sanity hold (`null` releases it). */
+  holdFamily: (reason: string | null) => void;
+  version?: string;
+  hostName?: string;
+};
+
+/** Deletes files under `dir` (recursively) last modified more than `days` days ago. Returns how many. */
+export async function purgeFilesOlderThan(dir: string, days: number, clock: Pick<Clock, "now">, match: (name: string) => boolean = () => true): Promise<number> {
+  let entries;
+  try {
+    entries = await readdir(dir, { recursive: true, withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return 0;
+    throw err;
+  }
+  const cutoff = clock.now().getTime() - days * DAY_MS;
+  let removed = 0;
+  for (const e of entries) {
+    if (!e.isFile() || !match(e.name)) continue;
+    const file = join(e.parentPath, e.name);
+    const st = await stat(file).catch(() => undefined);
+    if (st && st.mtimeMs < cutoff) {
+      await rm(file, { force: true });
+      removed++;
+    }
+  }
+  return removed;
+}
+
+const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/**
+ * The core's own maintenance, run as a feature so its jobs use the scheduler (catch-up, pause after failures):
+ * nightly backup, retention purges, a daily integrity check, an hourly AI probe and an hourly clock check that
+ * drives the dispatcher's hold of family sends. Without `deps` (self-test, migrate) it has no jobs: only its
+ * settings scope is registered.
+ */
+export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: FeatureDef; checkClock(): Promise<void> } {
+  async function checkClock(): Promise<void> {
+    if (!deps) return;
+    const r = await measureClockDrift({ fetchImpl: deps.fetchImpl, clock: deps.clock });
+    if (!r.ok) {
+      deps.log.warn({ err: r.error }, "clock check could not reach the time server");
+      return;
+    }
+    const max = deps.settings().maxClockDriftMinutes * 60_000;
+    if (Math.abs(r.driftMs) > max) {
+      const reason = `đồng hồ máy ${describeDriftVi(r.driftMs)}`;
+      deps.holdFamily(reason);
+      deps.alerts.raise({
+        level: "warn",
+        key: "clock.drift",
+        titleVi: "Đồng hồ máy tính bị lệch",
+        detailVi: `Đồng hồ máy ${describeDriftVi(r.driftMs)} so với giờ chuẩn. Bot tạm giữ tin gửi phụ huynh và học sinh cho tới khi giờ đúng lại. Hãy chỉnh giờ Windows (Cài đặt → Thời gian → Đồng bộ ngay).`,
+      });
+    } else {
+      deps.holdFamily(null);
+    }
+  }
+
+  const jobs: JobDef[] = [];
+  if (deps) {
+    const d = deps;
+    jobs.push(
+      createNightlyBackup({
+        dataDir: d.dataDir, db: d.db, clock: d.clock, log: d.log, alerts: d.alerts, backupCopyDir: d.backupCopyDir, getSecret: d.getSecret,
+        ...(d.version !== undefined && { version: d.version }), ...(d.hostName !== undefined && { host: d.hostName }),
+      }).job,
+      {
+        id: "purge",
+        schedule: () => ({ cron: "15 3 * * *" }),
+        catchUpMinutes: 12 * 60,
+        run: async (ctx) => {
+          const s = ctx.settings.get<MaintenanceSettings>();
+          const messages = d.archive.purgeOlderThan(s.archiveDays);
+          const media = await purgeFilesOlderThan(join(d.dataDir, "media"), s.mediaDays, d.clock);
+          const logs = await purgeFilesOlderThan(join(d.dataDir, "logs"), s.logDays, d.clock, (n) => n.endsWith(".log"));
+          d.log.info({ messages, media, logs }, "retention purge done");
+        },
+      },
+      {
+        id: "integrity",
+        schedule: () => ({ cron: "0 4 * * *" }),
+        catchUpMinutes: 12 * 60,
+        run: () => {
+          const result = integrityCheck(d.db);
+          if (result !== "ok") {
+            d.alerts.raise({ level: "critical", key: "db.integrity", titleVi: "Cơ sở dữ liệu có lỗi", detailVi: `Kiểm tra toàn vẹn hằng ngày báo: ${result}. Hãy báo Tri; bản sao lưu gần nhất vẫn còn.` });
+          }
+          return Promise.resolve();
+        },
+      },
+      {
+        id: "ai-probe",
+        schedule: () => ({ cron: "20 * * * *" }),
+        catchUpMinutes: 30,
+        run: async () => {
+          if (!d.aiProbe || !(await d.hasAiKey())) return;
+          let r: { ok: boolean; detail: string };
+          try {
+            r = await d.aiProbe();
+          } catch (err) {
+            r = { ok: false, detail: msgOf(err) };
+          }
+          if (!r.ok) {
+            d.alerts.raise({ level: "warn", key: "ai.probe", titleVi: "Không gọi được AI", detailVi: `Kiểm tra AI hằng giờ thất bại: ${r.detail}. Các việc không cần AI vẫn chạy bình thường.` });
+          }
+        },
+      },
+      {
+        id: "clock-check",
+        schedule: () => ({ cron: "5 * * * *" }),
+        catchUpMinutes: 30,
+        run: () => checkClock(),
+      },
+    );
+  }
+
+  const feature: FeatureDef = {
+    id: CORE_MAINTENANCE_ID,
+    version: "1.0.0",
+    title: { vi: "Bảo trì hệ thống", en: "Core maintenance" },
+    source: [],
+    settings: { schema: maintenanceSettingsSchema, defaults: MAINTENANCE_DEFAULTS },
+    defaultMode: "shadow",
+    jobs,
+  };
+  return { feature, checkClock };
+}
+
+/** The pack with the core features in front (they load first and are always enabled). */
+export function withCoreFeatures<S>(pack: PackDef<S>, core: FeatureDef[]): PackDef<S> {
+  return { ...pack, features: [...core, ...pack.features.filter((f) => !core.some((c) => c.id === f.id))] };
+}

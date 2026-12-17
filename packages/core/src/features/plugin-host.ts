@@ -6,7 +6,7 @@ import { ModeRegistry } from "../commands/modes.js";
 import { RuleIntentResolver } from "../commands/intent.js";
 import { registerCommandSettings } from "../commands/settings.js";
 import { MODE_ORDER } from "../commands/types.js";
-import { openDatabase } from "../db/database.js";
+import { openDatabase, type Db } from "../db/database.js";
 import { createdTables, lintAdditive, lintFeatureTables } from "../db/additive-lint.js";
 import { migrate, MigrationError, type Migration } from "../db/migrate.js";
 import { Directory } from "../directory/directory.js";
@@ -359,6 +359,44 @@ export type SelfTestOptions = {
   schedule?: SchedulePort;
 };
 
+export type OfflinePlatformOptions = {
+  clock: Clock;
+  log: PlatformLog;
+  ai: AiClient;
+  assetsRoot: string;
+  ask?: AskPort;
+  schedule?: SchedulePort;
+};
+
+/**
+ * A platform on `db` that can load features but sends and schedules nothing (self-test, migrate, listing). The
+ * caller has migrated the core schema. Registers the outbox and command settings with small outbox limits.
+ */
+export function offlinePlatform(db: Db, o: OfflinePlatformOptions): Platform {
+  const clock = o.clock;
+  const settings = new SettingsRegistry(db, { now: () => clock.now(), logger: o.log });
+  registerOutboxSettings(settings);
+  registerCommandSettings(settings);
+  applyOutboxLimits(settings, SMALL_OUTBOX_LIMITS);
+  const directory = new Directory(db, clock);
+  const modes = new ModeRegistry(db, { clock, directory });
+  const outbox = new Outbox(db, { clock, settings, modeOf: (f) => modes.get(f) });
+  const events = new EventBus<Record<string, any>>(o.log); // eslint-disable-line @typescript-eslint/no-explicit-any
+  const ask: AskPort = o.ask ?? { openApproval: () => ({ id: "self-test", code: "#T0" }), isApproved: () => false };
+  return {
+    db, clock, log: o.log, settings, events, directory, outbox,
+    broadcasts: new Broadcasts(db, { outbox, clock, settings, random: Math.random }),
+    drafts: new Drafts(db, { directory }),
+    commands: new CommandBus({ db, clock, directory, modes, outbox, events: events as never, ask, log: o.log as never }),
+    modes,
+    intents: new RuleIntentResolver(),
+    ai: o.ai,
+    ask,
+    schedule: o.schedule ?? { once: () => {}, cancel: () => {}, registerHandler: () => {} },
+    assetsRoot: o.assetsRoot,
+  };
+}
+
 /**
  * Loads the pack's features into a throwaway in-memory database (the live database is never touched), renders every
  * template with its sample and runs each feature's own `selfTest`.
@@ -366,29 +404,8 @@ export type SelfTestOptions = {
 export async function selfTest(pack: PackDef<unknown>, o: SelfTestOptions): Promise<SelfTestReport> {
   const db = openDatabase(":memory:");
   try {
-    const clock = o.clock;
-    migrate(db, coreMigrations({ assetsRoot: o.assetsRoot }), { clock, ownerOrder: ["core"] });
-    const settings = new SettingsRegistry(db, { now: () => clock.now(), logger: o.log });
-    registerOutboxSettings(settings);
-    registerCommandSettings(settings);
-    applyOutboxLimits(settings, SMALL_OUTBOX_LIMITS);
-    const directory = new Directory(db, clock);
-    const modes = new ModeRegistry(db, { clock, directory });
-    const outbox = new Outbox(db, { clock, settings, modeOf: (f) => modes.get(f) });
-    const events = new EventBus<Record<string, any>>(o.log); // eslint-disable-line @typescript-eslint/no-explicit-any
-    const ask: AskPort = o.ask ?? { openApproval: () => ({ id: "self-test", code: "#T0" }), isApproved: () => false };
-    const platform: Platform = {
-      db, clock, log: o.log, settings, events, directory, outbox,
-      broadcasts: new Broadcasts(db, { outbox, clock, settings, random: Math.random }),
-      drafts: new Drafts(db, { directory }),
-      commands: new CommandBus({ db, clock, directory, modes, outbox, events: events as never, ask, log: o.log as never }),
-      modes,
-      intents: new RuleIntentResolver(),
-      ai: o.ai,
-      ask,
-      schedule: o.schedule ?? { once: () => {}, cancel: () => {}, registerHandler: () => {} },
-      assetsRoot: o.assetsRoot,
-    };
+    migrate(db, coreMigrations({ assetsRoot: o.assetsRoot }), { clock: o.clock, ownerOrder: ["core"] });
+    const platform = offlinePlatform(db, o);
     const host = new PluginHost(platform);
     const enabled = o.enabled ?? pack.features.map((f) => f.id);
     const load = host.load(pack, enabled);
