@@ -274,7 +274,7 @@ prompt files, a cost ledger with caps, and a circuit breaker per provider.
 
 ### 6.9 Backup alert channel
 When Zalo is down the bot cannot use Zalo to say so. The base supports one backup channel
-for alerts only: Telegram (to Tri) and e-mail (SMTP, to Tri and cô Hà), both on (Tri, 19/12).
+for alerts only: Telegram (to Tri) and e-mail (SMTP, to Tri and cô Hà), both on (Tri, 18/12).
 
 ### 6.10 Backups
 - Local, nightly: DB, settings, Zalo session, encrypted secrets → `data/backups/`, last 30.
@@ -420,7 +420,7 @@ also needs secure remote access to the admin page. Built only if Q-B10 chooses a
 
 ## 9. Changing the bot through an AI agent
 
-### 9.1 Release flow (Tri, 19/12: both push freely, nobody approves)
+### 9.1 Release flow (Tri, 18/12: both push freely, nobody approves)
 ```
 Tri / cô Hà's agent ──push──► main ──CI green──► automatic release vX.Y.Z ──► machines update
    (own GitHub accounts,          │                (bundle built, §7.2)        (button, §7.4)
@@ -476,7 +476,7 @@ test group (§9.4); push with CI red; force-push or rewrite history; disable tes
 rules; add a dependency without saying why in the CHANGELOG.
 
 Alongside it: `docs/features/_template.md`, and a one-line `CLAUDE.md` that only says
-"read AGENTS.md" (Tri allowed this exception to his no-AI-names rule, 19/12).
+"read AGENTS.md" (Tri allowed this exception to his no-AI-names rule, 18/12).
 
 ### 9.4 Testing against real Zalo
 There is no second Zalo account. Real-send tests use the production account but only one
@@ -537,7 +537,7 @@ A change without its guide update fails review.
 
 ## 13. Decisions and open questions
 
-### Answered by Tri, 19/12/2026
+### Answered by Tri, 18/12/2026
 - **Accounts and shipping:** cô Hà gets her own GitHub account with full push rights. Nobody
   approves; CI gates releases (§9.1).
 - **Testing on real Zalo:** no second account. Tests use the production account, limited to
@@ -550,7 +550,7 @@ A change without its guide update fails review.
 - **Control room:** a Zalo group where the bot meets cô Hà (and Tri); see the parent design
   §6.7. Which group is still open (Q-B12).
 
-### What the student sheet looks like (example: class B2.2, read 19/12)
+### What the student sheet looks like (example: class B2.2, read 18/12)
 One Google spreadsheet per class ("Theo dõi học tập"), with tabs:
 - **DANH SÁCH B2.2**: roster and attendance. Columns: TT, Họ Tên, then one column per session
   date with "ok"/"no" or notes like "Vào từ 8/10". Names only (no Zalo names, no parents).
@@ -577,7 +577,7 @@ What this means for the build:
   in) and holds Zoom recording links with passcodes for a class of children. Recommended:
   share it only with staff and the bot's Google service account.
 
-### Answered by Tri, 19/12/2026 (later the same day)
+### Answered by Tri, 18/12/2026 (later the same day)
 - **Q-B10 Where it runs:** for development and the early stage, **an always-on PC at cô Hà's
   home** (the native Windows path of §7). Later it may move to a small server in Vietnam,
   which could also host Linglot's website on the domain Linglot already owns. The move uses
