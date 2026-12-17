@@ -4,8 +4,11 @@ import type { ChannelStatus } from "../channel/channel.js";
 import type { LoadReport } from "../features/plugin-host.js";
 import type { Clock } from "../time/clock.js";
 
-/** What the bot is doing. The launcher gives a bot that is `starting` or `needs-qr` 10 minutes before it restarts it. */
-export type HealthPhase = "starting" | "running" | "needs-qr" | "stopping";
+/**
+ * What the bot is doing. The launcher gives a bot that is `starting` or `needs-qr` 10 minutes before it restarts it.
+ * `needs-attention`: running, but the channel could not start. `failed`: the bot could not start; `reasonVi` says why.
+ */
+export type HealthPhase = "starting" | "running" | "needs-qr" | "needs-attention" | "stopping" | "failed";
 
 /** The heartbeat file `data/health.json`. The launcher, the updater's health watch and `doctor` read it. */
 export type HealthStatus = {
@@ -18,7 +21,17 @@ export type HealthStatus = {
   features: LoadReport;
   /** Set while family sends are held because the machine's clock is not trusted. */
   familyHold?: string;
+  /** Why the bot is not working normally (phase `failed` or `needs-attention`), for people. */
+  reasonVi?: string;
 };
+
+/** Writes a `failed` heartbeat: the bot could not start and `reasonVi` says why (launcher, admin page, doctor read it). */
+export function writeFailedHeartbeat(file: string, o: { at: Date; reasonVi: string; version?: string; pid?: number }): void {
+  writeHeartbeat(file, {
+    at: o.at.toISOString(), version: o.version ?? "", pid: o.pid ?? process.pid, phase: "failed", reasonVi: o.reasonVi,
+    channel: { connected: false }, queue: { queued: 0, drafts: 0 }, features: { loaded: [], failed: [] },
+  });
+}
 
 export const HEARTBEAT_INTERVAL_MS = 30_000;
 /** Older than this, the bot counts as hung (the launcher restarts it, `doctor` says so). */

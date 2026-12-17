@@ -277,6 +277,31 @@ export class PluginHost {
     }
   }
 
+  /**
+   * The feature's own questions follow its mode: in shadow the question is stored as a draft and the returned ask
+   * never resolves; off drops it. (Approvals the command bus opens use the platform's AskPort directly.)
+   */
+  private modalAsk(feature: string): AskPort {
+    const p = this.platform;
+    return {
+      openApproval: (o) => {
+        const mode = p.modes.get(feature);
+        if (mode !== "shadow" && mode !== "off") return p.ask.openApproval(o);
+        const id = `draft:${randomUUID()}`;
+        if (mode === "shadow") {
+          const a = o.approver;
+          const threadId = a.threadId ?? a.zaloIds?.[0] ?? "control-room";
+          p.outbox.enqueue(
+            { threadId, threadKind: a.threadId === undefined && a.zaloIds?.[0] !== undefined ? "user" : "group", text: o.textVi },
+            { priority: 1, idempotencyKey: `ask-draft:${id}`, feature, correlationId: currentCorrelationId() ?? newCorrelationId(), forceDraft: true },
+          );
+        }
+        return { id, code: mode === "shadow" ? "#A(nháp)" : "" };
+      },
+      isApproved: (askId) => (askId.startsWith("draft:") ? false : p.ask.isApproved(askId)),
+    };
+  }
+
   private makeCtx(def: FeatureDef, pack: PackDef<unknown>, services: unknown, templates: LoadedTemplate[], owned: Set<string>): FeatureCtx {
     const p = this.platform;
     const id = def.id;
@@ -306,7 +331,7 @@ export class PluginHost {
       broadcast: { create: (b) => p.broadcasts.create({ ...b, feature: id }) },
       db: guardDb(p.db, { owned, packPrefix: `p_${pack.id.replace(/-/g, "_")}_`.toLowerCase() }),
       ai: p.ai,
-      ask: p.ask,
+      ask: this.modalAsk(id),
       directory: p.directory,
       schedule,
       settings: { get: <T,>(classId?: string) => p.settings.effective<T>(id, classId) },

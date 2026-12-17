@@ -394,6 +394,35 @@ describe("PluginHost", () => {
     });
   });
 
+  describe("ctx.ask follows the feature's mode", () => {
+    it("drafts the question in shadow, drops it when off, and passes it on in confirm or auto", () => {
+      const enqueued: { m: { threadId: string; text?: string }; o: { feature: string; forceDraft?: boolean } }[] = [];
+      platform.outbox = { enqueue: (m: never, o: never) => (enqueued.push({ m, o }), { id: "d1", duplicate: false, dropped: false }) } as never;
+      const opened: string[] = [];
+      platform.ask = { openApproval: (o) => (opened.push(o.textVi), { id: "a1", code: "#A1" }), isApproved: (id) => id === "a1" };
+      const host = new PluginHost(platform);
+      host.load(pack([feat("asker")]), ["asker"]);
+      const ctx = host.ctxOf("asker")!;
+      const q = { approver: { threadId: "g-control" }, textVi: "Gửi nhắc lịch cho lớp A1?", continuation: { action: "asker/x", args: {}, requester: { kind: "scheduler" as const }, reason: "t" } };
+
+      const draft = ctx.ask.openApproval(q);
+      expect(draft.id).toMatch(/^draft:/);
+      expect(ctx.ask.isApproved(draft.id)).toBe(false);
+      expect(opened).toEqual([]);
+      expect(enqueued).toEqual([{ m: { threadId: "g-control", threadKind: "group", text: "Gửi nhắc lịch cho lớp A1?" }, o: expect.objectContaining({ feature: "asker", forceDraft: true }) as unknown }]);
+
+      platform.modes.set("asker", "off", { kind: "admin-page" }, "t");
+      expect(ctx.ask.openApproval(q).code).toBe("");
+      expect(enqueued).toHaveLength(1);
+      expect(opened).toEqual([]);
+
+      platform.modes.set("asker", "confirm", { kind: "admin-page" }, "t");
+      expect(ctx.ask.openApproval(q)).toEqual({ id: "a1", code: "#A1" });
+      expect(ctx.ask.isApproved("a1")).toBe(true);
+      expect(opened).toEqual(["Gửi nhắc lịch cho lớp A1?"]);
+    });
+  });
+
   describe("templates", () => {
     const tpl = (name: string, body: string, sample?: object, lang = "vi") => {
       const d = join(dir, "tpl", lang);

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,6 +9,7 @@ import { measureClockDrift } from "./clock-drift.js";
 import { formatDoctor, runDoctor, type DoctorSecrets } from "./doctor.js";
 import { Heartbeat, heartbeatAgeMs, readHeartbeat, writeHeartbeat, type HealthStatus } from "./heartbeat.js";
 import { purgeFilesOlderThan } from "./maintenance.js";
+import { preMigrateBackupFile, prunePreMigrateBackups } from "./self-test.js";
 
 const T0 = new Date("2026-12-18T03:00:00Z");
 let dir: string;
@@ -72,6 +73,18 @@ describe("heartbeat", () => {
     writeHeartbeat(file, { at: T0.toISOString(), ...status() });
     expect(heartbeatAgeMs(file, new Date(T0.getTime() + 90_000))).toBe(90_000);
     expect(JSON.parse(readFileSync(file, "utf8"))).toMatchObject({ version: "0.1.0" });
+  });
+});
+
+describe("pre-migration copies", () => {
+  it("names them by time and keeps the newest 5", () => {
+    expect(preMigrateBackupFile(dir, T0)).toBe(join(dir, "backups", "pre-migrate-20261218-030000.sqlite"));
+    for (let i = 1; i <= 7; i++) writeFileSync(join(dir, "backups", `pre-migrate-20261218-03000${i}.sqlite`), "x");
+    writeFileSync(join(dir, "backups", "linglot-20261218-023000.tar.gz"), "x");
+    prunePreMigrateBackups(dir);
+    expect(readdirSync(join(dir, "backups")).sort()).toEqual([
+      "linglot-20261218-023000.tar.gz", ...[3, 4, 5, 6, 7].map((i) => `pre-migrate-20261218-03000${i}.sqlite`),
+    ]);
   });
 });
 

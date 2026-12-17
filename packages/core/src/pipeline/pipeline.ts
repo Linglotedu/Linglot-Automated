@@ -53,8 +53,38 @@ const TIMED_OUT = Symbol("timed out");
 export class Pipeline {
   constructor(private readonly d: PipelineDeps) {}
 
+  private readonly inflight = new Set<Promise<void>>();
+
+  /**
+   * Resolves when every event handed to `handle` so far has finished (archive through intent), or after `maxMs`
+   * (default 10 s) on the injected clock, whichever comes first. True when everything finished. For shutdown.
+   */
+  async idle(maxMs = 10_000): Promise<boolean> {
+    if (this.inflight.size === 0) return true;
+    let cancel: (() => void) | undefined;
+    const timeout = new Promise<false>((resolve) => {
+      cancel = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + maxMs), () => resolve(false));
+    });
+    const drained = (async (): Promise<true> => {
+      while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
+      return true;
+    })();
+    try {
+      return await Promise.race([drained, timeout]);
+    } finally {
+      cancel?.();
+    }
+  }
+
   /** Never throws: a failure is logged, raised as an alert and the event is dropped. */
   handle(e: IncomingEvent): Promise<void> {
+    const p = this.process(e);
+    this.inflight.add(p);
+    void p.finally(() => this.inflight.delete(p));
+    return p;
+  }
+
+  private process(e: IncomingEvent): Promise<void> {
     return withCorrelation(newCorrelationId(), async () => {
       // Archive, bookkeeping, asks and observers run one event at a time, in arrival order, so a rename is
       // applied before the member change that follows it. The intent step runs outside the queue.

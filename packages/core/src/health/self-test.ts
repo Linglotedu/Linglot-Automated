@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +25,22 @@ export async function copyDatabase(srcFile: string, destFile: string): Promise<v
   } finally {
     src.close();
   }
+}
+
+const PRE_MIGRATE = /^pre-migrate-.*\.sqlite$/;
+
+/** `data/backups/pre-migrate-<UTC time>.sqlite`: where a copy goes before migrations run. */
+export function preMigrateBackupFile(dataDir: string, now: Date): string {
+  mkdirSync(join(dataDir, "backups"), { recursive: true });
+  return join(dataDir, "backups", `pre-migrate-${now.toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15)}.sqlite`);
+}
+
+/** Keeps the newest `keep` (default 5) pre-migration copies. */
+export function prunePreMigrateBackups(dataDir: string, keep = 5): void {
+  const dir = join(dataDir, "backups");
+  if (!existsSync(dir)) return;
+  const names = readdirSync(dir).filter((n) => PRE_MIGRATE.test(n)).sort();
+  for (const n of names.slice(0, Math.max(0, names.length - keep))) rmSync(join(dir, n), { force: true });
 }
 
 export type LoadPackOptions = {
