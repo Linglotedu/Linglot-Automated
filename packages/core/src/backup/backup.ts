@@ -46,14 +46,19 @@ export type CreateBackupOptions = {
   host?: string;
 };
 
+/** A staging folder younger than this may belong to a run in progress. */
+const STALE_MS = 60 * 60_000;
 const STAGING_PREFIXES = [".move-", ".restore-", ".backup-stage-"];
 const ALLOWED_TOP = new Set(["db", "config", "zalo", "media", "manifest.json", SECRETS_ENTRY]);
 
-/** Removes staging folders a crashed or killed run left behind (they may hold plaintext secrets). Call at boot too. */
-export async function sweepStaging(dataDir: string): Promise<void> {
+/** Removes staging folders (older than an hour) a crashed or killed run left behind (they may hold plaintext secrets). Call at boot too. */
+export async function sweepStaging(dataDir: string, clock: Clock, minAgeMs: number = STALE_MS): Promise<void> {
   if (!existsSync(dataDir)) return;
   for (const n of await readdir(dataDir)) {
-    if (STAGING_PREFIXES.some((p) => n.startsWith(p))) await rm(join(dataDir, n), { recursive: true, force: true });
+    if (!STAGING_PREFIXES.some((p) => n.startsWith(p))) continue;
+    const full = join(dataDir, n);
+    const st = await stat(full).catch(() => undefined);
+    if (st && clock.now().getTime() - st.mtimeMs >= minAgeMs) await rm(full, { recursive: true, force: true });
   }
 }
 
@@ -67,15 +72,23 @@ function acceptEntry(path: string, entry: { type?: string }): boolean {
   return true;
 }
 
+let chain: Promise<unknown> = Promise.resolve();
+/** Runs `fn` after every earlier backup, restore or move has finished (in this process). */
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const run = chain.then(fn, fn);
+  chain = run.catch(() => undefined);
+  return run;
+}
+
 /** True while `data/MOVED.txt` exists: the bot and launcher must not start. */
 export function isMoved(dataDir: string): boolean {
   return existsSync(join(dataDir, MOVED_FILE));
 }
 
 /** Packs the database (a consistent online copy), config, Zalo session and optionally media into a `.tar.gz`. */
-export async function createBackup(o: CreateBackupOptions): Promise<{ file: string; bytes: number }> {
+async function createBackupUnlocked(o: CreateBackupOptions): Promise<{ file: string; bytes: number }> {
   await mkdir(o.dataDir, { recursive: true });
-  if (o.sweep !== false) await sweepStaging(o.dataDir);
+  if (o.sweep !== false) await sweepStaging(o.dataDir, o.clock);
   const stage = await mkdtemp(join(o.dataDir, ".backup-stage-"));
   try {
     await mkdir(join(stage, "db"), { recursive: true });
@@ -109,18 +122,18 @@ export async function createBackup(o: CreateBackupOptions): Promise<{ file: stri
   }
 }
 
-export type RestoreOptions = { file: string; dataDir: string; passphrase?: string; force?: boolean; host?: Pick<MoveHost, "secretsImport"> };
+export type RestoreOptions = { clock: Clock; file: string; dataDir: string; passphrase?: string; force?: boolean; host?: Pick<MoveHost, "secretsImport"> };
 
 /**
  * Restores a backup into `dataDir`. Refuses when a database is already there unless `force`. Everything is
  * extracted to a temporary folder first and renamed into place, so a wrong passphrase or a damaged file writes nothing.
  * Secrets in the archive go through `host.secretsImport`; the plaintext file is deleted before anything is moved.
  */
-export async function restoreBackup(o: RestoreOptions): Promise<void> {
+async function restoreBackupUnlocked(o: RestoreOptions): Promise<void> {
   const dbTarget = join(o.dataDir, DB_REL);
   if (existsSync(dbTarget) && !o.force) throw new Error(`Đã có dữ liệu tại ${o.dataDir}. Dùng --force để ghi đè.`);
   await mkdir(o.dataDir, { recursive: true });
-  await sweepStaging(o.dataDir);
+  await sweepStaging(o.dataDir, o.clock);
   const work = await mkdtemp(join(o.dataDir, ".restore-"));
   try {
     let archive = o.file;
@@ -185,16 +198,16 @@ export type PrepareMoveOptions = {
  * Prepares moving to another machine. Order: encrypted archive with secrets, then MOVED.txt, then disable the
  * service, then stop it LAST (the process doing this may be killed by the stop). Returns the archive path.
  */
-export async function prepareMove(o: PrepareMoveOptions): Promise<string> {
+async function prepareMoveUnlocked(o: PrepareMoveOptions): Promise<string> {
   if (o.passphrase.length < 8) throw new Error("Mật khẩu để chuyển máy cần ít nhất 8 ký tự.");
   const stamp = o.clock.now().toISOString().replace(/[-:]/g, "").slice(0, 15);
   const outFile = o.outFile ?? join(o.dataDir, "backups", `linglot-move-${stamp}.lglbk`);
   const secrets = await o.host.secretsExport();
   await mkdir(o.dataDir, { recursive: true });
-  await sweepStaging(o.dataDir);
+  await sweepStaging(o.dataDir, o.clock);
   const plain = join(await mkdtemp(join(o.dataDir, ".move-")), "plain.tar.gz");
   try {
-    await createBackup({ sweep: false, clock: o.clock, dataDir: o.dataDir, outFile: plain, includeMedia: o.includeMedia ?? true, db: o.db, secrets, forMove: true, ...(o.version !== undefined && { version: o.version }), ...(o.hostName !== undefined && { host: o.hostName }) });
+    await createBackupUnlocked({ sweep: false, clock: o.clock, dataDir: o.dataDir, outFile: plain, includeMedia: o.includeMedia ?? true, db: o.db, secrets, forMove: true, ...(o.version !== undefined && { version: o.version }), ...(o.hostName !== undefined && { host: o.hostName }) });
     await mkdir(join(outFile, ".."), { recursive: true });
     await encryptFile(plain, outFile, o.passphrase);
   } finally {
@@ -205,3 +218,8 @@ export async function prepareMove(o: PrepareMoveOptions): Promise<string> {
   await o.host.stopService();
   return outFile;
 }
+
+/** Serialized with every other backup, restore and move in this process. */
+export const createBackup = (o: CreateBackupOptions): Promise<{ file: string; bytes: number }> => exclusive(() => createBackupUnlocked(o));
+export const restoreBackup = (o: RestoreOptions): Promise<void> => exclusive(() => restoreBackupUnlocked(o));
+export const prepareMove = (o: PrepareMoveOptions): Promise<string> => exclusive(() => prepareMoveUnlocked(o));
