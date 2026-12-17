@@ -44,6 +44,6 @@ describe("relevance", () => {
     expect(leadingName("LINGLOT: giúp", me.names)).toBe("linglot");
     expect(leadingName("@Bot giúp", me.names)).toBe("bot");
     expect(leadingName("bottle", me.names)).toBeUndefined();
-    expect(stripLeadingName("Linglot, Trạng thái", me.names)).toBe("Trạng thái");
+    expect(stripLeadingName("Linglot, Tra\u0323ng tha\u0301i", me.names)).toBe("Tr\u1ea1ng th\u00e1i");
   });
 });
