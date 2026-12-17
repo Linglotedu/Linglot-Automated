@@ -58,6 +58,10 @@ describe("lintFeatureTables", () => {
       CREATE VIEW f_my_feat_v AS SELECT * FROM people;
       CREATE TRIGGER f_my_feat_g AFTER UPDATE OF a ON f_my_feat_t BEGIN UPDATE f_my_feat_t SET a = 'q'; DELETE FROM f_my_feat_t WHERE a = 'r'; END`)).toEqual([]);
   });
+  it("accepts plain UPDATE and DELETE triggers on an owned table", () => {
+    expect(lint("CREATE TRIGGER f_my_feat_g AFTER UPDATE ON f_my_feat_t BEGIN SELECT 1; END")).toEqual([]);
+    expect(lint("CREATE TRIGGER f_my_feat_g BEFORE DELETE ON f_my_feat_t BEGIN SELECT 1; END")).toEqual([]);
+  });
   it("refuses writes, views and triggers outside the feature's namespace", () => {
     for (const sql of [
       "INSERT INTO p_demo_students VALUES (1)",

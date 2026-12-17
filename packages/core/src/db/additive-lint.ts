@@ -80,7 +80,7 @@ const CREATE_TARGET = /^CREATE\s+(?:VIRTUAL\s+TABLE|(?:UNIQUE\s+)?INDEX|TABLE)\s
 const N = String.raw`((?:[\w"\`[\]]+\.)?[\w"\`[\]]+)`;
 const WRITE_TARGETS = [
   new RegExp(String.raw`\bINTO\s+${N}`, "gi"),
-  new RegExp(String.raw`\bUPDATE\s+(?:OR\s+\w+\s+)?(?!SET\b|OF\b)${N}`, "gi"),
+  new RegExp(String.raw`\bUPDATE\s+(?:OR\s+\w+\s+)?(?!SET\b|OF\b|ON\b)${N}`, "gi"),
   new RegExp(String.raw`\bDELETE\s+FROM\s+${N}`, "gi"),
   new RegExp(String.raw`\bALTER\s+TABLE\s+${N}`, "gi"),
 ];
