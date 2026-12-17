@@ -28,6 +28,7 @@ const ITEMS_SQL = `
   WHERE i.broadcast_id = ? ORDER BY i.id`;
 
 /** A released item is finished once it can no longer change: sent, failed, skipped, cancelled, or only a draft. */
+const POLL_MS = 60_000;
 const OPEN_STATES = new Set(["queued", "sending"]);
 const SENT_STATES = new Set(["sent", "sent_unrecorded"]);
 
@@ -39,6 +40,7 @@ const SENT_STATES = new Set(["sent", "sent_unrecorded"]);
  */
 export class Broadcasts {
   private unsubscribe: (() => void) | undefined;
+  private cancelPoll: (() => void) | undefined;
   private advancing = false;
   private again = false;
 
@@ -46,7 +48,7 @@ export class Broadcasts {
     private readonly db: Db,
     private readonly deps: {
       outbox: Outbox;
-      clock: Pick<Clock, "now">;
+      clock: Pick<Clock, "now" | "setTimer">;
       settings: SettingsRegistry;
       /** Returns a number in [0, 1). Injected so tests are deterministic. */
       random: () => number;
@@ -59,11 +61,23 @@ export class Broadcasts {
     if (this.unsubscribe) return;
     this.unsubscribe = this.deps.outbox.onFinished(() => this.advance());
     this.advance();
+    this.armPoll();
   }
 
   stop(): void {
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    this.cancelPoll?.();
+    this.cancelPoll = undefined;
+  }
+
+  /** Safety net: a missed notification can delay a chain by at most one poll. */
+  private armPoll(): void {
+    this.cancelPoll = this.deps.clock.setTimer(new Date(this.deps.clock.now().getTime() + POLL_MS), () => {
+      if (!this.unsubscribe) return;
+      this.advance();
+      this.armPoll();
+    });
   }
 
   create(b: BroadcastCreate): { id: string; needsConfirmation: boolean; finishesBefore2130: boolean } {
@@ -175,12 +189,14 @@ export class Broadcasts {
         continue;
       }
       if (!b.retry_scheduled) {
-        b.retry_scheduled = 1;
-        this.db.prepare("UPDATE broadcasts SET retry_scheduled = 1 WHERE id = ?").run(id);
         // An "uncertain delivery" may have gone out, so it is never sent again.
         const retry = items.filter((i) => i.attempt === 1 && i.o_state === "failed" && i.o_reason !== "uncertain delivery");
         const insert = this.db.prepare("INSERT INTO broadcast_items (broadcast_id, position, thread_id, attempt) VALUES (?, ?, ?, 2)");
-        for (const i of retry) insert.run(id, i.position, i.thread_id);
+        this.db.transaction(() => {
+          this.db.prepare("UPDATE broadcasts SET retry_scheduled = 1 WHERE id = ?").run(id);
+          for (const i of retry) insert.run(id, i.position, i.thread_id);
+        })();
+        b.retry_scheduled = 1;
         if (retry.length > 0) continue;
       }
       this.db.prepare("UPDATE broadcasts SET state = 'done' WHERE id = ?").run(id);
@@ -193,6 +209,8 @@ export class Broadcasts {
     const gapSeconds = s.broadcastGapMinSeconds + this.deps.random() * Math.max(0, s.broadcastGapMaxSeconds - s.broadcastGapMinSeconds);
     const notBefore = previousEnd ? new Date(previousEnd.getTime() + gapSeconds * 1000) : undefined;
     const message = { ...(JSON.parse(b.message_json) as BroadcastMessage), threadId: item.thread_id, threadKind: "group" as const };
+    // A crash between the enqueue and the link is safe: the key is fixed, so the next try finds the same row.
+    this.db.transaction(() => {
     const result = this.deps.outbox.enqueue(message, {
       priority: 3,
       idempotencyKey: `broadcast:${b.id}:${item.position}:${item.attempt}`,
@@ -205,6 +223,7 @@ export class Broadcasts {
     } else {
       this.db.prepare("UPDATE broadcast_items SET outbox_id = ? WHERE id = ?").run(result.id, item.id);
     }
+    })();
   }
 
   /** When the most recent released item reached its final state. */

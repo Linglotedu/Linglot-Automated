@@ -236,11 +236,12 @@ export class Outbox {
    */
   recoverInterrupted(): string[] {
     const stamp = this.deps.clock.now().toISOString();
-    this.db.prepare("UPDATE outbox SET state = 'sent', updated_at = ? WHERE state = 'sending' AND sent_msg_id IS NOT NULL").run(stamp);
+    const recorded = this.db.prepare("UPDATE outbox SET state = 'sent', updated_at = ? WHERE state = 'sending' AND sent_msg_id IS NOT NULL").run(stamp).changes;
     const ids = (this.db.prepare("SELECT id FROM outbox WHERE state = 'sending'").all() as { id: string }[]).map((r) => r.id);
     this.db
       .prepare("UPDATE outbox SET state = 'failed', reason = 'uncertain delivery', updated_at = ? WHERE state = 'sending'")
       .run(stamp);
+    if (recorded > 0 || ids.length > 0) this.notifyFinished();
     return ids;
   }
 

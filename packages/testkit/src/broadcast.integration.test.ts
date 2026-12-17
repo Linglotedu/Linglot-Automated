@@ -139,6 +139,59 @@ describe("broadcasts", () => {
     expect(broadcasts.progress(r.id).sent).toBe(5);
   });
 
+  it("relinks a row that was queued but never linked, without sending it again", async () => {
+    const ids = groups(3);
+    startAll();
+    const r = create(ids);
+    await clock.advance(10 * SEC);
+    expect(sentTo()).toEqual(["t1"]);
+    broadcasts.stop();
+    await dispatcher.stop();
+    // The crash window: the outbox row exists, the broadcast item has no link to it.
+    db.prepare("UPDATE broadcast_items SET outbox_id = NULL WHERE broadcast_id = ? AND position = 0").run(r.id);
+    const rowsBefore = db.prepare("SELECT COUNT(*) AS n FROM outbox").get();
+    build(clock.now());
+    startAll();
+    await clock.advance(5 * 60 * SEC);
+    expect(sentTo()).toEqual(["t2", "t3"]);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM outbox").get()).toEqual({ n: (rowsBefore as { n: number }).n + 1 });
+    expect(broadcasts.progress(r.id)).toMatchObject({ total: 3, sent: 3 });
+  });
+
+  it("marks a row left sending as uncertain at restart and goes on to the next thread, even if broadcasts start first", async () => {
+    const ids = groups(3);
+    startAll();
+    const r = create(ids);
+    await clock.advance(10 * SEC);
+    expect(sentTo()).toEqual(["t1"]);
+    broadcasts.stop();
+    await dispatcher.stop();
+    const second = db.prepare("SELECT outbox_id FROM broadcast_items WHERE broadcast_id = ? AND position = 1").get(r.id) as { outbox_id: string };
+    db.prepare("UPDATE outbox SET state = 'sending' WHERE id = ?").run(second.outbox_id);
+    build(clock.now());
+    broadcasts.start();
+    dispatcher.start();
+    await clock.advance(5 * 60 * SEC);
+    expect(outbox.get(second.outbox_id)).toMatchObject({ state: "failed", reason: "uncertain delivery" });
+    expect(sentTo()).toEqual(["t3"]);
+    expect(broadcasts.progress(r.id)).toEqual({ total: 3, sent: 2, skipped: 0, failed: 1, cancelled: 0 });
+    expect(broadcasts.state(r.id)).toBe("done");
+  });
+
+  it("a slow poll moves a chain along even if a finish was never announced", async () => {
+    const ids = groups(2);
+    startAll();
+    const r = create(ids);
+    await clock.advance(5 * SEC);
+    const first = db.prepare("SELECT outbox_id FROM broadcast_items WHERE broadcast_id = ? AND position = 0").get(r.id) as { outbox_id: string };
+    broadcasts.stop();
+    // Finish the open item behind the broadcast's back, then start it again with no recovery notification.
+    db.prepare("UPDATE outbox SET state = 'cancelled' WHERE id = ?").run(first.outbox_id);
+    broadcasts.start();
+    await clock.advance(5 * 60 * SEC);
+    expect(broadcasts.state(r.id)).toBe("done");
+  });
+
   it("retries a failed thread once, after all the others", async () => {
     const ids = groups(3);
     startAll();
