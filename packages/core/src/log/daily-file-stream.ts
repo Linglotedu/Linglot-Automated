@@ -20,6 +20,7 @@ export function vnDateStamp(d: Date): string {
 export class DailyFileStream extends Writable {
   private fd: number | undefined;
   private day = "";
+  private lastReport = -Infinity;
 
   constructor(
     private readonly dir: string,
@@ -27,6 +28,9 @@ export class DailyFileStream extends Writable {
     private readonly clock: Clock = systemClock,
   ) {
     super();
+    if (!Number.isInteger(retentionDays) || retentionDays < 1) {
+      throw new Error(`retentionDays must be a positive whole number, got ${String(retentionDays)}`);
+    }
     mkdirSync(dir, { recursive: true });
     this.prune(retentionDays);
   }
@@ -60,7 +64,19 @@ export class DailyFileStream extends Writable {
       writeSync(this.fd, typeof chunk === "string" ? Buffer.from(chunk, "utf8") : chunk);
       done();
     } catch (err) {
-      done(err as Error);
+      // Logging must never take the bot down: drop the line, say so at most once a minute, retry next time.
+      try {
+        this.release();
+      } catch {
+        this.fd = undefined;
+      }
+      this.day = "";
+      const now = this.clock.now().getTime();
+      if (now - this.lastReport >= 60_000) {
+        this.lastReport = now;
+        process.stderr.write(`log write failed: ${(err as Error).message}\n`);
+      }
+      done();
     }
   }
 
@@ -68,8 +84,8 @@ export class DailyFileStream extends Writable {
     try {
       this.release();
       done();
-    } catch (err) {
-      done(err as Error);
+    } catch {
+      done();
     }
   }
 }

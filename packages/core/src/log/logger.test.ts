@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Clock } from "../time/clock.js";
 import { vnDate } from "../time/vn-time.js";
 import { currentCorrelationId, newCorrelationId, withCorrelation } from "./correlation.js";
@@ -115,5 +115,52 @@ describe("createLogger", () => {
     handle.info("two");
     const rows = readFileSync(join(nested, "bot-2026-12-18.log"), "utf8").trim().split("\n");
     expect(rows).toHaveLength(2);
+  });
+
+  it('redacts deep and case-variant keys, and keeps pino msg', () => {
+    handle = createLogger({ dir, clock: fakeClock(vnDate(2026, 12, 18, 10)) });
+    handle.info({ a: { b: { c: { Content: 'bí mật 1' } } }, payload: { message: { text: 'bí mật 2' } }, req: { headers: { Cookie: 'ck', Authorization: 'au', zpw_sek: 'z', IMEI: 'i', userAgent: 'u', accessToken: 't', secretKey: 's' } }, ok: 'fine' }, 'plain message');
+    const [line] = lines('bot-2026-12-18.log');
+    const s = JSON.stringify(line);
+    for (const leak of ['bí mật', 'ck', '"au"', '"z"', '"i"', '"u"', '"t"', '"s"']) expect(s).not.toContain(leak);
+    expect(line).toMatchObject({ msg: 'plain message', ok: 'fine' });
+    expect(s).toContain('[redacted]');
+  });
+
+  it('cuts off objects deeper than 6 levels and truncates long strings', () => {
+    handle = createLogger({ dir, clock: fakeClock(vnDate(2026, 12, 18, 10)) });
+    handle.info({ d: { e: { f: { g: { h: { i: { j: 'x' } } } } } }, long: 'y'.repeat(500) });
+    const [line] = lines('bot-2026-12-18.log');
+    expect(JSON.stringify(line!.d)).toContain('[deep]');
+    expect(line!.long).toBe('y'.repeat(300) + '…');
+  });
+
+  it('logs an error without its message and logs an event under another key without text', () => {
+    handle = createLogger({ dir, clock: fakeClock(vnDate(2026, 12, 18, 10)) });
+    const err = Object.assign(new Error('tin nhắn riêng tư'), { code: 'E_ZALO' });
+    handle.error({ err }, 'failed');
+    handle.error({ error: err, incoming: { kind: 'message', text: 'riêng tư 2', content: 'riêng tư 3' } }, 'failed 2');
+    const raw = readFileSync(join(dir, 'bot-2026-12-18.log'), 'utf8');
+    expect(raw).not.toContain('riêng tư');
+    expect(lines('bot-2026-12-18.log')[0]!.err).toMatchObject({ type: 'Error', code: 'E_ZALO' });
+  });
+
+  it('survives a write failure, reports it once, and recovers', () => {
+    const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+    try {
+      mkdirSync(join(dir, 'bot-2026-12-18.log'));
+      handle = createLogger({ dir, clock: fakeClock(vnDate(2026, 12, 18, 10)) });
+      expect(() => { handle!.info('lost 1'); handle!.info('lost 2'); }).not.toThrow();
+      expect(stderr).toHaveBeenCalledTimes(1);
+      rmSync(join(dir, 'bot-2026-12-18.log'), { recursive: true });
+      handle.info('back');
+      expect(lines('bot-2026-12-18.log').map((l) => l.msg)).toEqual(['back']);
+    } finally {
+      stderr.mockRestore();
+    }
+  });
+
+  it('rejects a retentionDays that is not a positive whole number', () => {
+    for (const bad of [NaN, 0, -1, 1.5]) expect(() => createLogger({ dir, retentionDays: bad })).toThrow(/retentionDays/);
   });
 });

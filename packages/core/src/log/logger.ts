@@ -1,6 +1,7 @@
 import pino from "pino";
 import { systemClock, type Clock } from "../time/clock.js";
 import { currentCorrelationId } from "./correlation.js";
+import { sanitizeLogObject, serializeError } from "./sanitize.js";
 import { DailyFileStream } from "./daily-file-stream.js";
 
 export type Logger = pino.Logger;
@@ -35,13 +36,18 @@ export function serializeEvent(value: unknown): Record<string, unknown> {
   };
 }
 
+/**
+ * Callers must never interpolate message text, names or tokens into the log message string: the
+ * sanitizer only inspects the object, not the `msg` line.
+ */
 export function createLogger(opts: LoggerOptions): ClosableLogger {
   const stream = new DailyFileStream(opts.dir, opts.retentionDays ?? 90, opts.clock ?? systemClock);
   const logger = pino(
     {
       level: opts.level ?? "info",
       redact: { paths: REDACT_PATHS, censor: "[redacted]" },
-      serializers: { event: serializeEvent },
+      formatters: { log: sanitizeLogObject },
+      serializers: { event: serializeEvent, err: serializeError },
       mixin() {
         const correlationId = currentCorrelationId();
         return correlationId === undefined ? {} : { correlationId };
