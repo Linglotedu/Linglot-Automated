@@ -1,0 +1,245 @@
+import { readFile } from "node:fs/promises";
+import { extname } from "node:path";
+import { z } from "zod";
+import { currentCorrelationId, type AiCallOpts, type AiClient, type AiInput, type AlertEvent, type Clock, type Db, type SettingsRegistry, type Tier } from "@linglot/core";
+import { Breaker } from "./breaker.js";
+import { AiBudgetError, AiSchemaError, AiUnavailableError } from "./errors.js";
+import { Ledger } from "./ledger.js";
+import { createPrompts, type Prompts } from "./prompts.js";
+import { complete, listModels, ProviderError, type Image, type Turn } from "./providers.js";
+import type { AiSettings, ProviderConfig } from "./settings.js";
+import { providersForTier, providerState, type ProviderState } from "./tiers.js";
+
+export type AiGatewayDeps = {
+  db: Db;
+  clock: Clock;
+  settings: SettingsRegistry;
+  getSecret: (name: string) => Promise<string | undefined>;
+  fetchImpl?: typeof fetch;
+  log: { warn(obj: Record<string, unknown>, msg?: string): void };
+  events: { emit(key: "alert.raised", event: AlertEvent): Promise<void> };
+  /** Folder with `<id>.v<N>.md` prompt files. */
+  promptsRoot: string;
+};
+
+export type ProviderStatus = {
+  name: string;
+  model: string;
+  tiers: Tier[];
+  state: ProviderState;
+  /** False when the settings hold no price for this provider, so its calls are recorded at zero cost. */
+  priceKnown: boolean;
+};
+
+export interface AiGateway extends AiClient {
+  status(): Promise<ProviderStatus[]>;
+  /** Cheap health check: lists the models of the first ready provider. */
+  probe(): Promise<{ ok: boolean; detail: string }>;
+  models(provider: string): Promise<string[]>;
+  readonly prompts: Prompts;
+}
+
+const IMAGE_TYPES: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".gif": "image/gif" };
+
+async function loadImage(path: string): Promise<Image> {
+  const data = /^data:([^;,]+);base64,(.*)$/s.exec(path);
+  if (data) return { mime: data[1]!, base64: data[2]! };
+  const mime = IMAGE_TYPES[extname(path).toLowerCase()];
+  if (!mime) throw new Error(`Unsupported image type "${extname(path)}"`);
+  return { mime, base64: (await readFile(path)).toString("base64") };
+}
+
+/** Parses a model's JSON answer, tolerating a Markdown fence or text around the JSON. */
+function parseJson(text: string): unknown {
+  const t = text.trim();
+  const fenced = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(t);
+  const body = fenced ? fenced[1]! : t;
+  try {
+    return JSON.parse(body);
+  } catch (first) {
+    const start = body.search(/[{[]/);
+    const end = Math.max(body.lastIndexOf("}"), body.lastIndexOf("]"));
+    if (start === -1 || end <= start) throw first;
+    return JSON.parse(body.slice(start, end + 1));
+  }
+}
+
+const describe = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+export function createAiGateway(deps: AiGatewayDeps): AiGateway {
+  const fetchImpl = deps.fetchImpl ?? fetch;
+  const breaker = new Breaker(deps.clock);
+  const ledger = new Ledger(deps.db, deps.clock);
+  const prompts = createPrompts(deps.promptsRoot);
+  const cfg = (): AiSettings => deps.settings.effective<AiSettings>("ai");
+
+  async function secret(name: string): Promise<string | undefined> {
+    if (name === "") return undefined;
+    try {
+      return (await deps.getSecret(name)) || undefined;
+    } catch (e) {
+      deps.log.warn({ secret: name, err: e }, "Could not read an AI key");
+      return undefined;
+    }
+  }
+
+  function assertBudget(s: AiSettings, essential: boolean | undefined): void {
+    if (essential === true) return;
+    const { day, month } = ledger.periods();
+    const daySpent = ledger.spentSince(day.since);
+    if (daySpent >= s.dailyUsd) throw new AiBudgetError("day", daySpent, s.dailyUsd);
+    const monthSpent = ledger.spentSince(month.since);
+    if (monthSpent >= s.monthlyUsd) throw new AiBudgetError("month", monthSpent, s.monthlyUsd);
+  }
+
+  async function warnAt80(s: AiSettings): Promise<void> {
+    const { day, month } = ledger.periods();
+    const checks = [
+      { period: day, spent: ledger.spentSince(day.since), cap: s.dailyUsd, vi: "hôm nay" },
+      { period: month, spent: ledger.spentSince(month.since), cap: s.monthlyUsd, vi: "tháng này" },
+    ];
+    for (const c of checks) {
+      if (c.spent < 0.8 * c.cap || ledger.alertRaised(c.period.key)) continue;
+      ledger.markAlertRaised(c.period.key);
+      await deps.events.emit("alert.raised", {
+        level: "warn",
+        key: "ai-budget-80",
+        titleVi: "Chi phí AI sắp chạm giới hạn",
+        detailVi: `Chi phí AI ${c.vi} đã dùng ${c.spent.toFixed(2)} trong ${c.cap.toFixed(2)} USD (từ 80%).`,
+      });
+    }
+  }
+
+  const cost = (p: ProviderConfig, i: number, o: number): number => (p.price ? (i * p.price.inputPerM + o * p.price.outputPerM) / 1e6 : 0);
+
+  /** Tries the providers of the tier in order. Returns the first non-empty answer. */
+  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }): Promise<string> {
+    const s = cfg();
+    assertBudget(s, o.essential);
+    const candidates = providersForTier(s.providers, tier);
+    const errors: string[] = [];
+    let tried = 0;
+    const inChars = system.length + turns.reduce((n, t) => n + t.text.length, 0);
+    for (const p of candidates) {
+      if (breaker.isOpen(p.name)) {
+        errors.push(`${p.name}: skipped, circuit breaker open`);
+        continue;
+      }
+      const key = await secret(p.keyName);
+      if (p.keyName !== "" && key === undefined) continue;
+      tried++;
+      const row = { at: deps.clock.now(), feature: o.feature, tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
+      const correlationId = currentCorrelationId();
+      try {
+        const r = await complete(p, key, system, turns, s, fetchImpl);
+        const text = r.text.trim();
+        if (!text) throw new ProviderError(p.name, 0, "empty answer");
+        const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4);
+        const outputTokens = r.outputTokens ?? Math.ceil(text.length / 4);
+        breaker.recordSuccess(p.name);
+        ledger.record({ ...row, inputTokens, outputTokens, costUsd: cost(p, inputTokens, outputTokens), ok: true, ...(correlationId ? { correlationId } : {}) });
+        await warnAt80(s);
+        return text;
+      } catch (e) {
+        const msg = describe(e);
+        errors.push(msg);
+        breaker.recordFailure(p.name);
+        ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: 0, ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
+        deps.log.warn({ provider: p.name, feature: o.feature }, "AI provider failed, trying the next one");
+      }
+    }
+    if (tried === 0 && errors.length === 0) throw new AiUnavailableError(`No AI provider is ready for tier "${tier}". Check the keys and models in the AI settings.`);
+    throw new AiUnavailableError(`Every AI provider failed:\n  ${errors.join("\n  ")}`);
+  }
+
+  async function prepare(input: AiInput, o: AiCallOpts, extraSystem: string[]) {
+    const prompt = prompts.get(o.prompt);
+    const images = await Promise.all((input.images ?? []).map(loadImage));
+    const system = [prompt.text, input.system, ...extraSystem].filter((x): x is string => !!x).join("\n\n");
+    const text = input.text ?? "";
+    const turns: Turn[] = [{ role: "user", text: text === "" && images.length === 0 ? "(empty)" : text, ...(images.length ? { images } : {}) }];
+    return { prompt, system, turns, tier: images.length ? ("vision" as const) : o.tier };
+  }
+
+  async function structured<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts, hint: string): Promise<T> {
+    const { prompt, system, turns, tier } = await prepare(input, o, [hint]);
+    let lastError = "";
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const reply = await run(system, turns, o, tier, prompt);
+      try {
+        const parsed = schema.safeParse(parseJson(reply));
+        if (parsed.success) return parsed.data;
+        lastError = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
+      } catch (e) {
+        lastError = `not valid JSON (${describe(e)})`;
+      }
+      turns.push({ role: "assistant", text: reply }, { role: "user", text: `Your previous answer was rejected: ${lastError}. Reply again with the corrected JSON only.` });
+    }
+    throw new AiSchemaError(o.feature, lastError);
+  }
+
+  function schemaHint(schema: z.ZodType): string {
+    let described = "";
+    try {
+      described = ` Schema: ${JSON.stringify(z.toJSONSchema(schema))}`;
+    } catch {
+      // Schemas that cannot be described (for example with transforms) are sent without the description.
+    }
+    return `Reply with a single JSON value only, with no Markdown and no commentary.${described}`;
+  }
+
+  async function firstReady(): Promise<{ p: ProviderConfig; key: string | undefined } | undefined> {
+    for (const p of cfg().providers) {
+      const key = await secret(p.keyName);
+      if (providerState(p, key !== undefined, breaker.isOpen(p.name)) === "ready") return { p, key };
+    }
+    return undefined;
+  }
+
+  return {
+    prompts,
+
+    async extract<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts): Promise<T> {
+      return structured(schema, input, o, schemaHint(schema));
+    },
+
+    async write(input, o) {
+      const { prompt, system, turns, tier } = await prepare(input, o, []);
+      return run(system, turns, o, tier, prompt);
+    },
+
+    async classify<K extends string>(options: K[], input: AiInput, o: AiCallOpts) {
+      if (options.length === 0) throw new Error("classify needs at least one option");
+      const schema = z.object({ choice: z.enum(options as [K, ...K[]]), confidence: z.number().min(0).max(1) });
+      const hint = `Choose exactly one of: ${options.map((x) => JSON.stringify(x)).join(", ")}. Reply with JSON only: {"choice": <one option>, "confidence": <number from 0 to 1>}.`;
+      return structured(schema, input, o, hint);
+    },
+
+    async status() {
+      const out: ProviderStatus[] = [];
+      for (const p of cfg().providers) {
+        const key = await secret(p.keyName);
+        out.push({ name: p.name, model: p.model, tiers: p.tiers, state: providerState(p, key !== undefined, breaker.isOpen(p.name)), priceKnown: p.price !== undefined });
+      }
+      return out;
+    },
+
+    async models(name) {
+      const s = cfg();
+      const p = s.providers.find((x) => x.name === name);
+      if (!p) throw new Error(`No AI provider called "${name}"`);
+      return listModels(p, await secret(p.keyName), s.timeoutMs, fetchImpl);
+    },
+
+    async probe() {
+      const ready = await firstReady();
+      if (!ready) return { ok: false, detail: "no AI provider is ready" };
+      try {
+        const list = await listModels(ready.p, ready.key, cfg().timeoutMs, fetchImpl);
+        return { ok: true, detail: `${ready.p.name}: ${list.length} models` };
+      } catch (e) {
+        return { ok: false, detail: describe(e) };
+      }
+    },
+  };
+}

@@ -1,0 +1,72 @@
+import { z } from "zod";
+import type { SettingsRegistry } from "@linglot/core";
+
+const zTier = z.enum(["fast", "vision", "writer"]);
+
+export const zProvider = z.object({
+  name: z.string().min(1),
+  enabled: z.boolean(),
+  /** `openai` covers every OpenAI-style chat API (Gemini, Groq, OpenRouter, DeepSeek, Ollama); `anthropic` is Anthropic's own. */
+  type: z.enum(["openai", "anthropic"]),
+  baseUrl: z.string().min(1),
+  /** Empty means "not chosen yet": the provider is skipped. */
+  model: z.string(),
+  /** Secret name (for example `AI_GEMINI_KEY`); empty for a keyless local provider. */
+  keyName: z.string(),
+  /** Extra fields copied into every request body. */
+  extra: z.record(z.string(), z.unknown()),
+  tiers: z.array(zTier).min(1),
+  /** USD per million tokens. Absent means unknown: the ledger records zero cost and `status()` says so. */
+  price: z.object({ inputPerM: z.number().min(0), outputPerM: z.number().min(0) }).optional(),
+});
+
+export const aiSettingsSchema = z.object({
+  providers: z.array(zProvider),
+  dailyUsd: z.number().positive(),
+  monthlyUsd: z.number().positive(),
+  timeoutMs: z.number().int().min(1),
+  maxTokens: z.number().int().min(1),
+  temperature: z.number().min(0).max(2),
+});
+
+export type AiSettings = z.infer<typeof aiSettingsSchema>;
+export type ProviderConfig = AiSettings["providers"][number];
+
+export const AI_SETTINGS_DEFAULTS: AiSettings = {
+  providers: [
+    {
+      name: "gemini", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      model: "gemini-3.5-flash-lite", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "low" }, tiers: ["fast", "vision", "writer"],
+    },
+    {
+      name: "groq", enabled: true, type: "openai", baseUrl: "https://api.groq.com/openai/v1",
+      model: "openai/gpt-oss-20b", keyName: "AI_GROQ_KEY", extra: { reasoning_effort: "low" }, tiers: ["fast", "writer"],
+    },
+    {
+      name: "openrouter", enabled: true, type: "openai", baseUrl: "https://openrouter.ai/api/v1",
+      model: "", keyName: "AI_OPENROUTER_KEY", extra: {}, tiers: ["fast"],
+    },
+    {
+      name: "deepseek", enabled: true, type: "openai", baseUrl: "https://api.deepseek.com",
+      model: "deepseek-flash", keyName: "AI_DEEPSEEK_KEY", extra: { thinking: { type: "disabled" } }, tiers: ["fast", "writer"],
+    },
+    {
+      name: "claude", enabled: true, type: "anthropic", baseUrl: "https://api.anthropic.com",
+      model: "claude-haiku-5-5", keyName: "AI_CLAUDE_KEY", extra: {}, tiers: ["fast", "vision", "writer"],
+      price: { inputPerM: 1, outputPerM: 5 },
+    },
+    {
+      name: "ollama", enabled: false, type: "openai", baseUrl: "http://localhost:11434/v1",
+      model: "", keyName: "", extra: {}, tiers: ["fast"],
+    },
+  ],
+  dailyUsd: 1,
+  monthlyUsd: 30,
+  timeoutMs: 30000,
+  maxTokens: 1024,
+  temperature: 0.7,
+};
+
+export function registerAiSettings(registry: SettingsRegistry): void {
+  registry.register("ai", aiSettingsSchema, AI_SETTINGS_DEFAULTS);
+}

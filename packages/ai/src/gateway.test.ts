@@ -1,0 +1,347 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
+import { coreMigrations, migrate, openDatabase, SettingsRegistry, type AlertEvent, type Db } from "@linglot/core";
+import { FakeClock } from "@linglot/testkit";
+import { aiMigrations } from "./migrations.js";
+import { AiBudgetError, AiPromptError, AiSchemaError, AiUnavailableError } from "./errors.js";
+import { createAiGateway, type AiGateway } from "./gateway.js";
+import { registerAiSettings, type ProviderConfig } from "./settings.js";
+
+type Body = { model: string; system?: string; top_k?: number; reasoning_effort?: string; messages: { role: string; content: unknown }[] };
+type Req = { url: string; headers: Record<string, string>; json: Body };
+type Handler = (req: Req) => Response | Promise<Response>;
+
+const json = (obj: unknown, status = 200): Response => new Response(JSON.stringify(obj), { status, headers: { "content-type": "application/json" } });
+const chat = (text: string, usage?: { prompt_tokens: number; completion_tokens: number }): Response =>
+  json({ choices: [{ message: { role: "assistant", content: text } }], ...(usage ? { usage } : {}) });
+
+const P = (name: string, extra: Partial<ProviderConfig> = {}): ProviderConfig => ({
+  name, enabled: true, type: "openai", baseUrl: `https://${name}.test/v1`, model: "m", keyName: "K", extra: {}, tiers: ["fast", "vision", "writer"], ...extra,
+});
+
+const OPTS = { tier: "fast", feature: "test-feature", prompt: "t" } as const;
+
+let dir: string;
+let db: Db;
+let clock: FakeClock;
+let settings: SettingsRegistry;
+let alerts: AlertEvent[];
+let seen: Req[];
+let routes: Record<string, Handler>;
+let secrets: Record<string, string>;
+let warnings: unknown[];
+
+const fetchImpl: typeof fetch = async (input, init) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  const headers = Object.fromEntries(new Headers(init?.headers).entries());
+  const req: Req = { url, headers, json: (typeof init?.body === "string" ? JSON.parse(init.body) : null) as Body };
+  seen.push(req);
+  const host = new URL(url).hostname.split(".")[0]!;
+  const handler = routes[host];
+  if (!handler) throw Object.assign(new TypeError("fetch failed"), { cause: { code: "ECONNREFUSED" } });
+  return handler(req);
+};
+
+function gateway(): AiGateway {
+  return createAiGateway({
+    db, clock, settings, fetchImpl, promptsRoot: dir,
+    getSecret: (n) => Promise.resolve(secrets[n]),
+    log: { warn: (o) => void warnings.push(o) },
+    events: { emit: (_k, e) => { alerts.push(e); return Promise.resolve(); } },
+  });
+}
+
+const useProviders = (list: ProviderConfig[]): void => settings.setOverride("ai", "providers", list, "test", "test");
+const callsOf = (host: string): Req[] => seen.filter((r) => r.url.startsWith(`https://${host}.test`));
+const rows = (): { provider: string; ok: number; feature: string; tier: string; prompt_id: string; prompt_version: number; cost_usd: number; input_tokens: number; output_tokens: number }[] =>
+  db.prepare("SELECT * FROM ai_calls ORDER BY id").all() as never;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "linglot-ai-dữ liệu-"));
+  writeFileSync(join(dir, "t.v1.md"), "OLD");
+  writeFileSync(join(dir, "t.v2.md"), "SYS PROMPT\n");
+  db = openDatabase(":memory:");
+  clock = new FakeClock(new Date("2026-12-18T03:00:00Z"));
+  migrate(db, [...coreMigrations(), ...aiMigrations()], { ownerOrder: ["core", "ai"], clock });
+  settings = new SettingsRegistry(db, { now: () => clock.now(), logger: { warn: () => {} } });
+  registerAiSettings(settings);
+  alerts = [];
+  seen = [];
+  routes = {};
+  secrets = { K: "secret-key" };
+  warnings = [];
+});
+
+afterEach(() => {
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+describe("fallback and provider selection", () => {
+  it("falls through 429, 401, an empty answer and a timeout to the working provider", async () => {
+    routes.limit = () => json({ error: { message: "quota" } }, 429);
+    routes.badkey = () => json({}, 401);
+    routes.empty = () => chat("");
+    routes.good = () => chat(" hello from good ");
+    routes.slow = () => new Promise(() => {}); // never answers; the abort signal ends the call
+    const f = fetchImpl;
+    const hanging: typeof fetch = (input, init) =>
+      new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url).hostname.startsWith("slow")
+        ? new Promise((_, reject) => init?.signal?.addEventListener("abort", () => reject(new Error("aborted"))))
+        : f(input, init);
+    settings.setOverride("ai", "timeoutMs", 40, "test", "test");
+    useProviders([P("limit"), P("badkey"), P("empty"), P("slow"), P("good", { extra: { reasoning_effort: "low" } })]);
+    const gw = createAiGateway({ db, clock, settings, fetchImpl: hanging, promptsRoot: dir, getSecret: (n) => Promise.resolve(secrets[n]), log: { warn: () => {} }, events: { emit: () => Promise.resolve() } });
+
+    expect(await gw.write({ text: "hi", system: "EXTRA" }, OPTS)).toBe("hello from good");
+
+    const req = callsOf("good")[0]!;
+    expect(req.headers.authorization).toBe("Bearer secret-key");
+    expect(req.json.model).toBe("m");
+    expect(req.json.reasoning_effort).toBe("low");
+    expect(req.json.messages[0]).toEqual({ role: "system", content: "SYS PROMPT\n\nEXTRA" });
+    expect(req.json.messages[1]).toEqual({ role: "user", content: "hi" });
+    expect(rows().map((r) => [r.provider, r.ok])).toEqual([["limit", 0], ["badkey", 0], ["empty", 0], ["slow", 0], ["good", 1]]);
+  });
+
+  it("skips disabled, model-less and key-less providers without calling them, and status says why", async () => {
+    routes.a = () => chat("no");
+    routes.b = () => chat("no");
+    routes.c = () => chat("no");
+    routes.good = () => chat("yes");
+    useProviders([P("a", { enabled: false }), P("b", { model: "" }), P("c", { keyName: "MISSING" }), P("good")]);
+    const gw = gateway();
+    expect(await gw.write({ text: "hi" }, OPTS)).toBe("yes");
+    expect(seen).toHaveLength(1);
+    expect((await gw.status()).map((s) => s.state)).toEqual(["disabled", "no-model", "no-key", "ready"]);
+  });
+
+  it("uses only providers that list the requested tier, and vision for images", async () => {
+    routes.fastonly = () => chat("fast");
+    routes.seer = () => chat("saw it");
+    useProviders([P("fastonly", { tiers: ["fast"] }), P("seer", { tiers: ["vision"] })]);
+    const gw = gateway();
+    expect(await gw.write({ text: "x" }, OPTS)).toBe("fast");
+    const img = join(dir, "ảnh thử.png");
+    writeFileSync(img, Buffer.from([1, 2, 3]));
+    expect(await gw.write({ text: "what is this", images: [img] }, OPTS)).toBe("saw it");
+    const body = callsOf("seer")[0]!.json;
+    expect(body.messages[1]!.content).toEqual([
+      { type: "text", text: "what is this" },
+      { type: "image_url", image_url: { url: `data:image/png;base64,${Buffer.from([1, 2, 3]).toString("base64")}` } },
+    ]);
+    expect(rows().at(-1)!.tier).toBe("vision");
+    await expect(gw.write({ text: "x" }, { ...OPTS, tier: "writer" })).rejects.toThrow(AiUnavailableError);
+  });
+
+  it("sends Anthropic requests with their own headers, system field, image blocks and text-only answer", async () => {
+    routes.claude = () => json({ content: [{ type: "thinking", thinking: "x" }, { type: "text", text: "hi from claude" }], usage: { input_tokens: 10, output_tokens: 4 } });
+    useProviders([P("claude", { type: "anthropic", baseUrl: "https://claude.test", extra: { top_k: 5 } })]);
+    const img = join(dir, "a.jpg");
+    writeFileSync(img, Buffer.from([9]));
+    expect(await gateway().write({ text: "hi", images: [img] }, OPTS)).toBe("hi from claude");
+    const r = seen[0]!;
+    expect(r.url).toBe("https://claude.test/v1/messages");
+    expect(r.headers["x-api-key"]).toBe("secret-key");
+    expect(r.headers["anthropic-version"]).toBe("2023-06-01");
+    expect(r.json.system).toBe("SYS PROMPT");
+    expect(r.json.top_k).toBe(5);
+    expect(r.json.messages).toEqual([{ role: "user", content: [
+      { type: "image", source: { type: "base64", media_type: "image/jpeg", data: Buffer.from([9]).toString("base64") } },
+      { type: "text", text: "hi" },
+    ] }]);
+    expect(rows()[0]).toMatchObject({ input_tokens: 10, output_tokens: 4 });
+  });
+
+  it("a keyless provider sends no auth header", async () => {
+    routes.good = () => chat("ok");
+    useProviders([P("good", { keyName: "" })]);
+    secrets = {};
+    await gateway().write({ text: "hi" }, OPTS);
+    expect(seen[0]!.headers.authorization).toBeUndefined();
+  });
+
+  it("gives clear errors: nothing ready, everything failing, server not running", async () => {
+    useProviders([P("good")]);
+    secrets = {};
+    await expect(gateway().write({ text: "x" }, OPTS)).rejects.toThrow(/No AI provider is ready/);
+    secrets = { K: "k" };
+    routes.limit = () => json({}, 429);
+    routes.badkey = () => json({}, 401);
+    useProviders([P("limit"), P("badkey")]);
+    await expect(gateway().write({ text: "x" }, OPTS)).rejects.toThrow(/Every AI provider failed[\s\S]*429[\s\S]*401/);
+    useProviders([P("down")]);
+    await expect(gateway().write({ text: "x" }, OPTS)).rejects.toThrow(/Every AI provider failed[\s\S]*down/);
+  });
+
+  it("error messages never carry the reply body", async () => {
+    routes.limit = () => json({ error: { message: "Incorrect API key provided: sk-abc123" } }, 401);
+    useProviders([P("limit")]);
+    const err = await gateway().write({ text: "x" }, OPTS).catch((e: Error) => e);
+    expect((err as Error).message).not.toContain("sk-abc123");
+  });
+
+  it("lists models sorted, and probe uses the first ready provider", async () => {
+    routes.a = () => json({ data: [{ id: "b-model" }, { id: "a-model" }] });
+    routes.b = () => json({ data: [] });
+    useProviders([P("a"), P("b")]);
+    const gw = gateway();
+    expect(await gw.models("a")).toEqual(["a-model", "b-model"]);
+    expect(await gw.probe()).toEqual({ ok: true, detail: "a: 2 models" });
+    expect(callsOf("b")).toHaveLength(0);
+    routes.a = () => json({}, 500);
+    expect((await gw.probe()).ok).toBe(false);
+    secrets = {};
+    expect(await gw.probe()).toEqual({ ok: false, detail: "no AI provider is ready" });
+  });
+});
+
+describe("extract and classify", () => {
+  const schema = z.object({ name: z.string(), age: z.number() });
+
+  it("parses fenced JSON and validates with the schema", async () => {
+    routes.good = () => chat('```json\n{"name":"Mai","age":9}\n```');
+    useProviders([P("good")]);
+    expect(await gateway().extract(schema, { text: "Mai is 9" }, OPTS)).toEqual({ name: "Mai", age: 9 });
+    expect(seen[0]!.json.messages[0]!.content).toContain("JSON");
+  });
+
+  it("retries once with the validation error appended, then succeeds", async () => {
+    const replies = ['{"name":"Mai","age":"nine"}', '{"name":"Mai","age":9}'];
+    routes.good = () => chat(replies.shift()!);
+    useProviders([P("good")]);
+    expect(await gateway().extract(schema, { text: "x" }, OPTS)).toEqual({ name: "Mai", age: 9 });
+    const second = callsOf("good")[1]!.json.messages;
+    expect(second.map((m) => m.role)).toEqual(["system", "user", "assistant", "user"]);
+    expect(second[3]!.content).toMatch(/age/);
+    expect(rows()).toHaveLength(2);
+  });
+
+  it("throws AiSchemaError after the retry also fails", async () => {
+    routes.good = () => chat("not json at all");
+    useProviders([P("good")]);
+    await expect(gateway().extract(schema, { text: "x" }, OPTS)).rejects.toThrow(AiSchemaError);
+    expect(callsOf("good")).toHaveLength(2);
+  });
+
+  it("classify returns the choice and confidence, and rejects options outside the list", async () => {
+    const replies = ['{"choice":"b","confidence":0.8}', '{"choice":"zzz","confidence":1}', '{"choice":"a","confidence":0.5}'];
+    routes.good = () => chat(replies.shift()!);
+    useProviders([P("good")]);
+    const gw = gateway();
+    expect(await gw.classify(["a", "b"], { text: "x" }, OPTS)).toEqual({ choice: "b", confidence: 0.8 });
+    expect(await gw.classify(["a", "b"], { text: "x" }, OPTS)).toEqual({ choice: "a", confidence: 0.5 });
+    expect(callsOf("good")[0]!.json.messages[0]!.content).toContain('"a", "b"');
+  });
+});
+
+describe("circuit breaker", () => {
+  it("opens after 3 failures within 5 minutes, skips the provider for 10 minutes, then lets it try again", async () => {
+    routes.flaky = () => json({}, 500);
+    routes.good = () => chat("ok");
+    useProviders([P("flaky"), P("good")]);
+    const gw = gateway();
+    for (let i = 0; i < 3; i++) await gw.write({ text: "x" }, OPTS);
+    expect(callsOf("flaky")).toHaveLength(3);
+    expect((await gw.status())[0]!.state).toBe("breaker-open");
+
+    await gw.write({ text: "x" }, OPTS);
+    expect(callsOf("flaky")).toHaveLength(3);
+
+    await clock.advance(9 * 60_000);
+    await gw.write({ text: "x" }, OPTS);
+    expect(callsOf("flaky")).toHaveLength(3);
+
+    await clock.advance(61_000);
+    expect((await gw.status())[0]!.state).toBe("ready");
+    await gw.write({ text: "x" }, OPTS);
+    expect(callsOf("flaky")).toHaveLength(4);
+    // One failure after the trial re-opens it at once.
+    await gw.write({ text: "x" }, OPTS);
+    expect(callsOf("flaky")).toHaveLength(4);
+  });
+
+  it("does not open when the failures are spread over more than 5 minutes", async () => {
+    routes.flaky = () => json({}, 500);
+    routes.good = () => chat("ok");
+    useProviders([P("flaky"), P("good")]);
+    const gw = gateway();
+    for (let i = 0; i < 4; i++) {
+      await gw.write({ text: "x" }, OPTS);
+      await clock.advance(3 * 60_000);
+    }
+    expect(callsOf("flaky")).toHaveLength(4);
+  });
+});
+
+describe("ledger and budget", () => {
+  it("writes a ledger row per call with prompt id and version, tokens and cost", async () => {
+    routes.good = () => chat("ok", { prompt_tokens: 1000, completion_tokens: 2000 });
+    useProviders([P("good", { price: { inputPerM: 1, outputPerM: 5 } })]);
+    await gateway().write({ text: "x" }, OPTS);
+    expect(rows()).toHaveLength(1);
+    expect(rows()[0]).toMatchObject({ provider: "good", ok: 1, feature: "test-feature", tier: "fast", prompt_id: "t", prompt_version: 2, input_tokens: 1000, output_tokens: 2000 });
+    expect(rows()[0]!.cost_usd).toBeCloseTo(0.011, 6);
+  });
+
+  it("records zero cost for a provider without a price and flags it in status", async () => {
+    routes.good = () => chat("ok", { prompt_tokens: 1000, completion_tokens: 1000 });
+    useProviders([P("good")]);
+    const gw = gateway();
+    await gw.write({ text: "x" }, OPTS);
+    expect(rows()[0]!.cost_usd).toBe(0);
+    expect((await gw.status())[0]!.priceKnown).toBe(false);
+  });
+
+  it("raises one warning at 80 % of the daily cap and refuses non-essential calls at 100 %", async () => {
+    // 1 USD a day; each call costs 0.4.
+    routes.good = () => chat("ok", { prompt_tokens: 400_000, completion_tokens: 0 });
+    useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
+    const gw = gateway();
+    await gw.write({ text: "x" }, OPTS); // 0.4
+    expect(alerts).toHaveLength(0);
+    await gw.write({ text: "x" }, OPTS); // 0.8
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({ level: "warn", key: "ai-budget-80" });
+    await gw.write({ text: "x" }, OPTS); // 1.2
+    expect(alerts).toHaveLength(1);
+    await expect(gw.write({ text: "x" }, OPTS)).rejects.toThrow(AiBudgetError);
+    expect(await gw.write({ text: "x" }, { ...OPTS, essential: true })).toBe("ok");
+    expect(callsOf("good")).toHaveLength(4);
+  });
+
+  it("starts a new budget period at the Vietnam midnight and warns again", async () => {
+    routes.good = () => chat("ok", { prompt_tokens: 900_000, completion_tokens: 0 });
+    useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
+    const gw = gateway();
+    await gw.write({ text: "x" }, OPTS); // 10:00 Vietnam time, 0.9
+    expect(alerts).toHaveLength(1);
+    await clock.set(new Date("2026-12-18T16:59:00Z")); // 23:59 Vietnam time
+    await expect(gw.write({ text: "x" }, OPTS)).resolves.toBe("ok"); // 1.8, was below the cap before the call
+    await clock.set(new Date("2026-12-18T17:01:00Z")); // 00:01 next Vietnam day
+    await gw.write({ text: "x" }, OPTS);
+    expect(alerts).toHaveLength(2);
+  });
+
+  it("enforces the monthly cap", async () => {
+    settings.setOverride("ai", "dailyUsd", 100, "test", "test");
+    settings.setOverride("ai", "monthlyUsd", 1, "test", "test");
+    routes.good = () => chat("ok", { prompt_tokens: 1_000_000, completion_tokens: 0 });
+    useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
+    const gw = gateway();
+    await gw.write({ text: "x" }, OPTS);
+    await expect(gw.write({ text: "x" }, OPTS)).rejects.toMatchObject({ name: "AiBudgetError", period: "month" });
+  });
+});
+
+describe("prompts", () => {
+  it("loads the highest version of a prompt file and rejects unknown or unsafe ids", () => {
+    const gw = gateway();
+    expect(gw.prompts.get("t")).toEqual({ id: "t", version: 2, text: "SYS PROMPT" });
+    expect(() => gw.prompts.get("missing")).toThrow(AiPromptError);
+    expect(() => gw.prompts.get("../t")).toThrow(AiPromptError);
+  });
+});
