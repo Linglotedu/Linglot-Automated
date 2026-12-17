@@ -227,3 +227,32 @@ import { mkdirSync } from "node:fs";
 function require_mkdir(p: string): void {
   mkdirSync(p, { recursive: true });
 }
+
+describe("validateOverrides", () => {
+  const put = (scope: string, path: string, value: unknown, classId = ""): void => {
+    db.prepare("INSERT INTO settings_override (scope, path, class_id, value_json, set_by, reason, set_at) VALUES (?, ?, ?, ?, 'x', 'x', 'x')").run(scope, path, classId, JSON.stringify(value));
+  };
+
+  it("finds nothing when every stored override still fits", () => {
+    const { r } = make();
+    r.setOverride("hw", "postAt", "19:00", "a", "b");
+    r.setOverride("hw", "weekday", 5, "a", "b", "c1");
+    expect(r.validateOverrides()).toEqual([]);
+  });
+
+  it("names an override the schema no longer accepts, an unknown setting, an unknown scope and unreadable JSON", () => {
+    const { r } = make();
+    put("hw", "postAt", "25:99");
+    put("hw", "gone", 1, "c1");
+    put("old-feature", "x", 1);
+    db.prepare("INSERT INTO settings_override (scope, path, class_id, value_json, set_by, reason, set_at) VALUES ('hw', 'nested.n', '', '{bad', 'x', 'x', 'x')").run();
+    const problems = r.validateOverrides();
+    expect(problems.map((p) => [p.scope, p.path, p.classId, p.problem])).toEqual([
+      ["hw", "gone", "c1", "invalid"],
+      ["hw", "nested.n", "", "unreadable"],
+      ["hw", "postAt", "", "invalid"],
+      ["old-feature", "x", "", "unknown-scope"],
+    ]);
+    expect(problems.find((p) => p.path === "postAt")?.messageVi).toContain("hw.postAt");
+  });
+});

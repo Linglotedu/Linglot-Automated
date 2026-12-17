@@ -33,6 +33,15 @@ export type Override = {
   setAt: string;
 };
 
+export type OverrideProblem = {
+  scope: string;
+  path: string;
+  /** "" for a global override. */
+  classId: string;
+  problem: "unknown-scope" | "invalid" | "unreadable";
+  messageVi: string;
+};
+
 export type HiddenDefault = { scope: string; path: string; classId: string; default: unknown; override: unknown };
 
 type Row = { scope: string; path: string; class_id: string; value_json: string; set_by: string; reason: string; set_at: string };
@@ -132,6 +141,42 @@ export class SettingsRegistry {
       if (!s) continue;
       const def = getPath(s.defaults, o.path);
       if (def !== undefined && show(def) !== show(o.value)) out.push({ scope: o.scope, path: o.path, classId: o.classId, default: def, override: o.value });
+    }
+    return out;
+  }
+
+  /**
+   * Checks every stored override against the registered schemas without changing anything (self-test, doctor,
+   * update checks). `unknown-scope` is only a warning (a removed feature); the other problems mean the override
+   * is being ignored. Ordered by scope, path, class.
+   */
+  validateOverrides(): OverrideProblem[] {
+    const rows = this.db.prepare("SELECT * FROM settings_override ORDER BY scope, path, class_id").all() as Row[];
+    const out: OverrideProblem[] = [];
+    for (const r of rows) {
+      const where = { scope: r.scope, path: r.path, classId: r.class_id };
+      const name = `${r.scope}.${r.path}${r.class_id ? ` (lớp ${r.class_id})` : ""}`;
+      const s = this.scopes.get(r.scope);
+      if (!s) {
+        out.push({ ...where, problem: "unknown-scope", messageVi: `Cài đặt "${name}" thuộc nhóm không còn tồn tại; bị bỏ qua.` });
+        continue;
+      }
+      let value: unknown;
+      try {
+        value = JSON.parse(r.value_json) as unknown;
+      } catch {
+        out.push({ ...where, problem: "unreadable", messageVi: `Cài đặt "${name}" có giá trị không đọc được.` });
+        continue;
+      }
+      if (!safePath(r.path)) {
+        out.push({ ...where, problem: "invalid", messageVi: `Tên cài đặt "${name}" không hợp lệ.` });
+        continue;
+      }
+      const base = r.class_id === "" ? s.defaults : this.effective<Obj>(r.scope);
+      const attempt = this.apply(s.schema, base, r.path, value);
+      if (!attempt.ok) {
+        out.push({ ...where, problem: "invalid", messageVi: `Giá trị ${show(value)} của cài đặt "${name}" không còn hợp lệ${attempt.vi ? ` (${attempt.vi})` : ""}.` });
+      }
     }
     return out;
   }
