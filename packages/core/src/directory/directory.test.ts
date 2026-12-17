@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openDatabase, type Db } from "../db/database.js";
 import { migrate } from "../db/migrate.js";
 import { coreMigrations } from "../settings/core-migrations.js";
-import { CORE_ROLES, Directory, type Evidence } from "./directory.js";
+import { CORE_ROLES, Directory, DirectoryError, type Evidence } from "./directory.js";
 
 let dir: string;
 let db: Db;
@@ -98,6 +98,21 @@ describe("groups", () => {
     expect(d.unconfirmed().map((x) => x.zaloId)).toEqual(["G2"]);
     expect(() => d.confirmGroup("missing", "x")).toThrow();
   });
+
+  it("refuses to confirm an unclassified group, so it stays unconfirmed and classifiable", () => {
+    d.upsertGroup({ zaloId: "G1", name: "a", memberCount: 1 });
+    expect(() => d.confirmGroup("G1", "Hoa Test")).toThrow(DirectoryError);
+    expect(() => d.confirmGroup("G1", "Hoa Test")).toThrow(/no classification/);
+    expect(d.group("G1")?.confirmed).toBe(false);
+    d.classifyGroup("G1", { kind: "main", classId: "C1", confidence: 0.5, evidence: ev("rule") });
+    expect(d.group("G1")?.kind).toBe("main");
+  });
+
+  it("throws when classifying an unknown group and warns when deactivating one", () => {
+    expect(() => d.classifyGroup("nope", { kind: "main", confidence: 1, evidence: ev("rule") })).toThrow(DirectoryError);
+    d.setGroupActive("nope", false);
+    expect(warnings).toHaveLength(1);
+  });
 });
 
 describe("roles", () => {
@@ -113,6 +128,18 @@ describe("roles", () => {
     d.revokeRole("U1", "gv", { classId: "C1" });
     expect(d.rolesOf("U1")).toEqual([{ role: "staff" }]);
     expect(d.rolesOf("nobody")).toEqual([]);
+  });
+
+  it("hasRole honours class scope", () => {
+    d.registerRoles(["gv"]);
+    d.grantRole("U1", "gv", { classId: "C1" });
+    d.grantRole("U2", "admin");
+    expect(d.hasRole("U1", "gv", "C1")).toBe(true);
+    expect(d.hasRole("U1", "gv", "C2")).toBe(false);
+    expect(d.hasRole("U1", "gv")).toBe(false);
+    expect(d.hasRole("U2", "admin", "C2")).toBe(true);
+    expect(d.hasRole("U2", "admin")).toBe(true);
+    expect(d.hasRole("U2", "bql")).toBe(false);
   });
 
   it("sets member roles and never lets another source replace a person-confirmed one", () => {

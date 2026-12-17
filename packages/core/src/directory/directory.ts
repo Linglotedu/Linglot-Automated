@@ -47,6 +47,14 @@ export type Classification = {
 
 export type DirectoryLogger = { warn(obj: Record<string, unknown>, msg?: string): void };
 
+/** A directory call that cannot be honoured (unknown group, unclassified group, unknown role). */
+export class DirectoryError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "DirectoryError";
+  }
+}
+
 function toGroup(r: GroupRow): GroupRecord {
   const g: GroupRecord = {
     zaloId: r.zalo_id,
@@ -100,7 +108,7 @@ export class Directory {
   }
 
   private requireRole(role: string): void {
-    if (!this.roles.has(role)) throw new Error(`Unknown role "${role}"`);
+    if (!this.roles.has(role)) throw new DirectoryError(`Unknown role "${role}"`);
   }
 
   private stamp(): string {
@@ -119,12 +127,16 @@ export class Directory {
   }
 
   setGroupActive(zaloId: string, active: boolean): void {
+    if (!this.repo.group(zaloId)) {
+      this.log?.warn({ zaloId, active }, "setGroupActive ignored: unknown group");
+      return;
+    }
     this.repo.setActive(zaloId, active, this.stamp());
   }
 
   classifyGroup(zaloId: string, c: Classification): void {
     const existing = this.repo.group(zaloId);
-    if (!existing) throw new Error(`Unknown group ${zaloId}`);
+    if (!existing) throw new DirectoryError(`Unknown group ${zaloId}`);
     if (existing.evidence_source === "person" && c.evidence.source !== "person") {
       this.log?.warn({ zaloId, source: c.evidence.source, kind: c.kind }, "classification ignored: group already confirmed by a person");
       return;
@@ -147,7 +159,10 @@ export class Directory {
   /** Records person evidence for the group's current classification. */
   confirmGroup(zaloId: string, by: string): void {
     const g = this.repo.group(zaloId);
-    if (!g) throw new Error(`Unknown group ${zaloId}`);
+    if (!g) throw new DirectoryError(`Unknown group ${zaloId}`);
+    if (g.kind === "unknown") {
+      throw new DirectoryError(`Group ${zaloId} has no classification yet; classify it before confirming`);
+    }
     this.repo.writeClassification(
       zaloId,
       {
@@ -220,6 +235,11 @@ export class Directory {
 
   revokeRole(personZaloId: string, role: Role, scope?: { classId?: string }): void {
     this.repo.revoke(personZaloId, role, scope?.classId ?? "");
+  }
+
+  /** True for a global grant, or a grant scoped to `classId`. */
+  hasRole(personZaloId: string, role: Role, classId?: string): boolean {
+    return this.repo.roles(personZaloId).some((r) => r.role === role && (r.class_id === "" || r.class_id === classId));
   }
 
   rolesOf(personZaloId: string): { role: Role; classId?: string }[] {
