@@ -45,3 +45,4 @@ export * from "./pipeline/relevance.js";
 export * from "./pipeline/pipeline.js";
 export * from "./alerts/sinks.js";
 export * from "./alerts/alerts.js";
+export * from "./backup/index.js";
