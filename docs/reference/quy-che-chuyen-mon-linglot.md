@@ -256,4 +256,4 @@ e) Không tham gia họp chuyên môn mà không báo.
 - Cách xưng hô: Cô và em.
 - Tự động mở file PDF nếu học sinh gửi bài dạng PDF.
 
-Ví dụ bài đã chấm (ảnh mẫu do BQL gửi): điểm "8,5" góc trên, dấu ✓ đỏ cho câu đúng, sửa đáp án sai bằng chữ đỏ ngay cạnh, ghi nghĩa tiếng Việt cho từ mới, nhận xét cuối bài như "Khoa xem lại bài và note lại từ mới nhé", gạch chân bằng chứng trong bài đọc.
+Ví dụ bài đã chấm (ảnh mẫu do BQL gửi): điểm "8,5" góc trên, dấu ✓ đỏ cho câu đúng, sửa đáp án sai bằng chữ đỏ ngay cạnh, ghi nghĩa tiếng Việt cho từ mới, nhận xét cuối bài như "<Tên> xem lại bài và note lại từ mới nhé", gạch chân bằng chứng trong bài đọc.

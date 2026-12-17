@@ -449,7 +449,7 @@ call with the week's plan items as the options.
    lenient on case and spacing, strict on spelling unless the key allows it. Items the model
    could not read are "unsure", not wrong. Score rounded to 0.25 (sample shows "8,5").
 4. **Comment** by the writer tier in "Cô/em" Vietnamese: what was good, what to fix, one
-   concrete next step ("Khoa xem lại bài và note lại từ mới nhé").
+   concrete next step ("<Tên> xem lại bài và note lại từ mới nhé").
 5. **Annotation** (sharp/SVG overlay): red ✓ next to right answers, red correction next to
    wrong ones, score top-right, comment at the bottom or in free space, all in red.
 6. **Review**: the TA gets a batch ("B1.7: 14 bài, 3 cần xem") with the annotated images.

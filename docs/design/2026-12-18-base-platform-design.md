@@ -33,7 +33,7 @@ From Tri (18/12/2026):
 - Hosting for other businesses. The platform/pack split makes it possible later; nothing is
   built for it now.
 - A web dashboard beyond the small local admin page (§8). Remote access is a separate decision
-  (Q-B4).
+  (Q-B10).
 
 ---
 
@@ -117,7 +117,7 @@ interface Channel {
 Two implementations, `channel-zalo` (real) and `testkit` (fake), pass the same **channel
 contract suite**. The real one runs it in two modes: read-only against the production
 account (through the running service, §7.6), and full, including sends and reactions,
-against the **staging account and test group** (Q-B3).
+only in the **test group** on the production account (§9.4).
 
 ### 4.2 Feature manifest
 ```ts
@@ -274,7 +274,7 @@ prompt files, a cost ledger with caps, and a circuit breaker per provider.
 
 ### 6.9 Backup alert channel
 When Zalo is down the bot cannot use Zalo to say so. The base supports one backup channel
-for alerts only (e-mail via SMTP or a Telegram bot), off by default; Tri picks (Q-B5).
+for alerts only: Telegram (to Tri) and e-mail (SMTP, to Tri and cô Hà), both on (Tri, 19/12).
 
 ### 6.10 Backups
 - Local, nightly: DB, settings, Zalo session, encrypted secrets → `data/backups/`, last 30.
@@ -314,7 +314,7 @@ C:\Linglot\
 CI builds, on each release tag: `linglot-<version>-win-x64.zip` (compiled code, production
 `node_modules` with Windows native modules, the pack, templates, migrations, a manifest with
 the minimum launcher version) plus its SHA-256, and a Linux image for the server option.
-Where the machine downloads them from is Q-B2.
+Where the machine downloads them from is Q-B13.
 
 ### 7.3 Install (one double-click)
 Tri (or whoever installs) gives cô Hà one zip: `Linglot-CaiDat.zip`. Inside, one file:
@@ -325,7 +325,7 @@ Tri (or whoever installs) gives cô Hà one zip: `Linglot-CaiDat.zip`. Inside, o
    release bundle; verifies the checksum.
 3. Creates `data\`, locks down its permissions, registers the service "Linglot Assistant"
    (starts at boot, restarts on failure), and sets the PC's power plan so it never sleeps
-   while on mains power (Q-B4 covers BIOS and Windows Update hours).
+   while on mains power (BIOS "power on after power loss" and Windows Update active hours are set by whoever installs; see Q-B10).
 4. Puts three shortcuts on the desktop: **Bảng điều khiển Linglot**, **Cập nhật Linglot**,
    **Báo lỗi cho Tri**.
 5. Opens the admin page: enter keys, scan the Zalo QR (§8). Done.
@@ -368,7 +368,7 @@ restart; if the new launcher fails to start twice, the wrapper starts the old on
 | `start` | run the bot (the launcher calls this) |
 | `start --dry-run` | run everything, send nothing |
 | `self-test` | load, validate, render, migrate a copy; no network (used by updates and CI) |
-| `check` | live check. On a machine where the service is running it **asks the running service** (no second Zalo sign-in). With no service running it signs in only with a staging session; it refuses to sign in to the production account from a development clone. |
+| `check` | live check. On a machine where the service is running it **asks the running service** (no second Zalo sign-in). With no service running (development clone) it refuses to sign in to the production account unless the production bot is confirmed stopped, since two sessions would knock each other off. |
 | `doctor` | every health check, with plain-language results and fixes |
 | `backup [--for-move]` / `restore <file>` | one archive with DB, settings, session, secrets |
 | `features` | features, versions, modes, overrides |
@@ -396,7 +396,7 @@ A checklist lives in `docs/huong-dan/chuyen-may.md`.
 ### 7.9 Server option
 The same release as a Linux image with one volume for `data/`. Choosing a server is more than
 Docker: cô Hà then has no local admin page, no desktop shortcuts and no QR at hand, so it
-also needs the remote access of Q-B4. Built only if Q-B4/Q-B6 choose it.
+also needs secure remote access to the admin page. Built only if Q-B10 chooses a server.
 
 ---
 
@@ -420,28 +420,35 @@ also needs the remote access of Q-B4. Built only if Q-B4/Q-B6 choose it.
 
 ## 9. Changing the bot through an AI agent
 
-### 9.1 Release flow
+### 9.1 Release flow (Tri, 19/12: both push freely, nobody approves)
 ```
-feature/<name> ──PR──► main ──tag vX.Y.Z──► CI builds bundles ──► release channel ──► machines
-               CI must pass                 (§7.2)                  (Q-B2)
+Tri / cô Hà's agent ──push──► main ──CI green──► automatic release vX.Y.Z ──► machines update
+   (own GitHub accounts,          │                (bundle built, §7.2)        (button, §7.4)
+    full push rights)             └─CI red──► no release; the bot keeps the last good one
 ```
-- **CI** (GitHub Actions): on every push, Linux: type-check, lint (with the boundary rules),
-  unit, feature, workflow and simulation tests, template checks, migration tests on a sample
-  DB, script encoding check. On PRs to `main` and on tags, also Windows: build the bundle,
-  `self-test` it. This keeps Windows minutes (billed double on a private repo) to what matters.
-- `main` is protected: no direct pushes, CI required. (Today it has no protection; step 0a
-  turns it on.)
-- Machines install only tagged releases.
+- Tri and cô Hà each have their own GitHub account with full push rights. Nobody reviews or
+  approves. Git is there for history, rollback and for Tri to see what went wrong.
+- **CI is the only gate, and it gates releases, not pushes.** Every push to `main` runs CI;
+  a green run cuts a release automatically (version from the commit, CHANGELOG entry
+  required). A red run produces nothing, so a broken push can never reach the bot.
+- `main` keeps one protection only: no force-pushes and no deletion, so history (and
+  therefore rollback) cannot be lost.
+- CI: Linux on every push (type-check, lint with the boundary rules, unit, feature, workflow
+  and simulation tests, template checks, migration tests, script encoding check); Windows
+  only when a release is cut (build and `self-test` the Windows bundle), to keep Windows
+  minutes (billed double on a private repo) low.
+- Rollback: any earlier release can be reinstalled from the admin page; a bad commit is
+  undone with `git revert`, which itself becomes a new release.
 
-### 9.2 Two lanes for changes
-| Lane | Examples | Path to release |
-|---|---|---|
-| **Content** | message wording, default times and thresholds, a new template | CI passes → merge → tag (Q-B1 decides who may merge and tag) |
-| **Code** | a new feature, changed logic, anything in `packages/` or `apps/` | Tri reviews the PR before merge |
+### 9.2 Content and code
+Not an approval rule, a guide for the agent's care: **content** (wording, default times,
+thresholds, templates) needs the feature doc and tests updated; **code** (new feature,
+changed logic) also needs a simulated week passing and a short note in the CHANGELOG for Tri
+explaining what changed and why. Changes to `packages/` (the core) are flagged in the
+CHANGELOG as "core" so Tri sees them first.
 
-Feature modes and per-machine values are not changed by PRs at all; they are runtime settings
-(§6.2).
-
+Feature modes and per-machine values are not changed by commits at all; they are runtime
+settings (§6.2).
 ### 9.3 `AGENTS.md`: the process every agent follows
 The file at the repo root, with this mandatory process for any request from a person:
 
@@ -457,19 +464,25 @@ The file at the repo root, with this mandatory process for any request from a pe
 5. **Stay in the lane.** Content: config defaults and templates only. Code: only inside
    `packs/linglot/` unless the core truly lacks something; then stop and tell Tri.
 6. **Test.** Tests for the new behaviour, including a simulated week. `npm run check`
-   (everything CI runs on Linux) passes locally before a PR.
+   (everything CI runs on Linux) passes locally before pushing.
 7. **Ship safely.** New features start in `shadow`; never change a running feature's mode.
-8. **Record.** Version bump, CHANGELOG entry in plain Vietnamese, PR with the checklist filled.
+8. **Record.** CHANGELOG entry in plain Vietnamese (what changed, for whom, why); commit with a clear message; push to `main`; check that CI went green and the release appeared. If CI is red, fix it before doing anything else.
 9. **Explain.** Tell the requester what changed, that the update will appear in "Cập nhật
    Linglot", what they will see in shadow mode, and how to turn it on after a week.
 
 Never: work under `C:\Linglot\`; read `data\`, secrets or the Zalo session; sign in to the
-production Zalo account or send real messages while testing (testkit, or the staging account
-when one exists); push to `main` or tag directly; disable tests or lint rules; add a
-dependency without saying why in the PR.
+production Zalo account from a development clone; send real messages anywhere except the
+test group (§9.4); push with CI red; force-push or rewrite history; disable tests or lint
+rules; add a dependency without saying why in the CHANGELOG.
 
-Alongside it: `.github/pull_request_template.md` (the same checklist) and
-`docs/features/_template.md`.
+Alongside it: `docs/features/_template.md`, and a one-line `CLAUDE.md` that only says
+"read AGENTS.md" (Tri allowed this exception to his no-AI-names rule, 19/12).
+
+### 9.4 Testing against real Zalo
+There is no second Zalo account. Real-send tests use the production account but only one
+Zalo group, **"Linglot – Thử nghiệm"** (the bot, Tri, cô Hà). In test mode the outbox refuses
+every thread that is not on the test allow-list, so a test can never reach a class or
+student group, however it is written.
 
 ---
 
@@ -492,9 +505,9 @@ A change without its guide update fails review.
 
 | Step | Delivers | Done when |
 |---|---|---|
-| 0a | Workspace skeleton, TypeScript, lint with boundary rules, vitest, CI (Linux every push, Windows on PRs/tags), branch protection, `.gitattributes`, AGENTS.md v1, PR template | CI green on the skeleton; a forbidden import and a wrong line ending each fail CI |
+| 0a | Workspace skeleton, TypeScript, lint with boundary rules, vitest, CI (Linux every push, Windows on release), automatic releases from green `main`, no-force-push protection, `.gitattributes`, AGENTS.md v1 + one-line CLAUDE.md | CI green on the skeleton; a forbidden import and a wrong line ending each fail CI |
 | 0b | Core: settings (§6.2), storage + additive migrations + backups, logging, clock, events, directory model | unit tests; migration, backup/restore and "old version on new DB" tests |
-| 0c | Channel contract; fake channel; Zalo channel (port of the prototype); outbox with limits, broadcast, shadow drafts | contract suite on fake; read-only on production through `check`; full on staging (if Q-B3 gives one); prototype retired |
+| 0c | Channel contract; fake channel; Zalo channel (port of the prototype); outbox with limits, broadcast, shadow drafts | contract suite on fake; read-only on production through `check`; full in the test group (§9.4); prototype retired |
 | 0d | Command bus, permissions, modes, plugin host, scheduler, workflows (approval, escalation) | kill-and-restart-mid-flow tests; idempotency tests |
 | 0e | AI gateway port + tiers, schemas, circuit breakers, cost ledger | the prototype's 13 checks ported, plus new ones |
 | 0f | CLI (§7.6); admin page with token | each command tested; page usable at 125% Windows scaling; cross-site request test |
@@ -522,31 +535,53 @@ A change without its guide update fails review.
 
 ---
 
-## 13. Open questions for the base
+## 13. Decisions and open questions
 
-1. **Q-B1 Accounts and who ships.** Will cô Hà's agent use its own GitHub account? GitHub
-   does not let anyone approve their own PR, so if her agent signs in as you, "Tri reviews
-   code PRs" cannot be enforced, and path rules for the content lane need a separate account.
-   And who may merge and tag a release: only you, or her account too for content-lane PRs
-   that pass CI?
-2. **Q-B2 Where machines download releases.** The repo is private. Either each bot PC keeps a
-   read-only GitHub token (fine-grained, repo-limited; it expires, so the admin page warns 2
-   weeks before), or CI publishes bundles to a place that needs no sign-in (a separate
-   releases-only repository, or a Google Drive folder). The bundles contain code, no data or
-   secrets.
-3. **Q-B3 A staging Zalo account.** Is there a second Zalo account (and a small test group
-   with your accounts) for real-send tests? Without it, the bot's first real send happens in
-   production, in shadow-limited form.
-4. **Q-B4 The phone, the PC and remote access.** Who holds the Linglot account's phone, and
-   are they near the bot PC? Do you need to see status or scan a QR from elsewhere? If yes, the
-   base needs a secure remote view (a real block of work). For the PC: always on, sleep off,
-   BIOS "power on after power loss", Windows Update active hours, cable or Wi-Fi?
-5. **Q-B5 Backup alert channel** when Zalo is down: e-mail, Telegram, or none.
-6. **Q-B6 Where cô Hà's agent runs.** On the bot PC, it works in its own clone and must not
-   run as administrator; even so, an agent on the same PC can read what her Windows account
-   can read. On another machine is safer.
-7. **Q-B7 Agent instructions file.** Your machine-wide rule says no file is named after an
-   AI. The repo uses `AGENTS.md`. Claude Code reads `CLAUDE.md`. May the repo have a
-   one-line `CLAUDE.md` that only says "read AGENTS.md"?
-8. **Q-B8 For step 0h:** the student sheet (one per class or one for all, which columns) with
-   access for a Google service account, and which Zalo group is the control room.
+### Answered by Tri, 19/12/2026
+- **Accounts and shipping:** cô Hà gets her own GitHub account with full push rights. Nobody
+  approves; CI gates releases (§9.1).
+- **Testing on real Zalo:** no second account. Tests use the production account, limited to
+  one test group by an allow-list (§9.4). Never mass tests on student groups.
+- **The phone and the PC:** cô Hà holds both. Tri builds here and migrates to her machine,
+  unless the bot is hosted (Q-B10).
+- **Alerts when something big breaks:** Telegram and e-mail, both (§6.9 uses both, Telegram
+  first).
+- **Agent instructions:** `AGENTS.md`, plus a one-line `CLAUDE.md` pointing to it.
+- **Control room:** a Zalo group where the bot meets cô Hà (and Tri); see the parent design
+  §6.7. Which group is still open (Q-B12).
+
+### What the student sheet looks like (example: class B2.2, read 19/12)
+One Google spreadsheet per class ("Theo dõi học tập"), with tabs:
+- **DANH SÁCH B2.2**: roster and attendance. Columns: TT, Họ Tên, then one column per session
+  date with "ok"/"no" or notes like "Vào từ 8/10". Names only (no Zalo names, no parents).
+- **GV CHÍNH**: lesson reports appended as blocks (sĩ số, nội dung, dặn dò, recording link +
+  passcode, next lesson, student ratings ⭐3–5 with comments).
+- **THỐNG KÊ BÀI TẬP**: one block per week; per student: Workbook score, K12, Shadowing,
+  Tóm tắt, Vở ghi.
+- **KẾ HOẠCH**: one block per week: schedule line, then Thứ 2…CN with the students' tasks
+  (e.g. K12 due Thursday, Workbook due Friday, Saturday deadline for missing work).
+- **THỬ NGHIỆM TRỢ GIẢNG**: a copy of the stats tab (looks like a trial).
+
+What this means for the build:
+- The registry imports the roster from each class's **DANH SÁCH** tab, so the bot needs the
+  list of class spreadsheets (one link per class; Q-B11).
+- **Decimal scores are being turned into dates**: "9,5" or "9.5" is stored as 9 May 2026
+  (seen as 2026-05-09), 8.5 → 2026-05-08, 7.8 → 2026-08-07. The bot reads such cells back as
+  scores and always writes scores as numbers with a fixed format, so it never creates new ones.
+- **Names differ between tabs** (the same child written with and without a space, or as full name in one tab and given name, or given name + family name, in another), so
+  matching is fuzzy with confirmation (§6.3), and each student gets one stable ID.
+- The K12 column uses "Khá" and "Chưa mua TK kịp thời", which are not Điều 16 levels
+  (Rất tốt / Hoàn thành / Đạt / Chưa đạt). The bot writes Điều 16 levels from now on; old
+  weeks are left as they are.
+- **The example spreadsheet is open to anyone with the link** (it downloaded without signing
+  in) and holds Zoom recording links with passcodes for a class of children. Recommended:
+  share it only with staff and the bot's Google service account.
+
+### Still open
+- **Q-B10 Where it runs** (see the hosting options in the conversation of 19/12; to be
+  recorded here once chosen).
+- **Q-B11 The class spreadsheets:** one link per class, and access for the bot's Google
+  service account.
+- **Q-B12 The control room group:** "XÂY ZALO LÀM VIỆC", or a new "Linglot – Điều hành".
+- **Q-B13 Downloading releases from a private repo** needs a read-only key on the bot machine
+  (renewed yearly); if the repo becomes public, no key at all. Depends on Q-B10.
