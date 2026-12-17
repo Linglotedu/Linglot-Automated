@@ -167,26 +167,45 @@ describe("drainPendingFiles", () => {
 describe("storm control", () => {
   it("caps sends per sink per minute, stores everything, and sends one summary", async () => {
     const tg = fakeSink("telegram", "warn");
-    const mail = fakeSink("email", "critical");
-    const alerts = new Alerts({ events, clock, db, log, sinks: [tg, mail], limits: () => ({ maxPerMinute: 1000, maxPerMinutePerSink: 20 }) });
-    for (let i = 0; i < 100; i++) alerts.raise(input("critical", `loop-${i}`));
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg], limits: () => ({ maxPerMinute: 1000, maxPerMinutePerSink: 20, maxCriticalPerMinute: 10 }) });
+    for (let i = 0; i < 100; i++) alerts.raise(input("warn", `loop-${i}`));
     await alerts.flush();
     expect(tg.sent).toHaveLength(20);
-    expect(mail.sent).toHaveLength(20);
     expect(alerts.digestItems(new Date(0))).toHaveLength(100);
     advanceTo(new Date(now.getTime() + 60_000));
     await alerts.flush();
     expect(tg.sent).toHaveLength(21);
     expect(tg.sent[20]).toMatchObject({ detailVi: "Đã có thêm 80 cảnh báo bị giữ lại — xem Bảng điều khiển." });
-    expect(mail.sent).toHaveLength(21);
     alerts.raise(input("warn", "next-window"));
     await alerts.flush();
     expect(tg.sent).toHaveLength(22);
   });
 
+  it("a critical alert still goes out when warn noise has used the caps", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg] });
+    for (let i = 0; i < 30; i++) alerts.raise(input("warn", `noise-${i}`));
+    alerts.raise({ ...input("critical", "bot-down"), titleVi: "Bot dừng" });
+    await alerts.flush();
+    expect(tg.sent.filter((a) => a.level === "critical")).toHaveLength(1);
+    expect(tg.sent.filter((a) => a.level === "warn")).toHaveLength(20);
+  });
+
+  it("caps critical alerts separately and names the held ones in the summary", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg] });
+    for (let i = 0; i < 12; i++) alerts.raise({ ...input("critical", `c${i}`), titleVi: `Sự cố ${i}` });
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(10);
+    advanceTo(new Date(now.getTime() + 60_000));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(11);
+    expect(tg.sent[10]!.detailVi).toBe("Đã có thêm 2 cảnh báo bị giữ lại — xem Bảng điều khiển.\nCảnh báo nghiêm trọng bị giữ lại: Sự cố 10; Sự cố 11");
+  });
+
   it("applies the global cap across alerts", async () => {
     const tg = fakeSink("telegram", "warn");
-    const alerts = new Alerts({ events, clock, db, log, sinks: [tg], limits: () => ({ maxPerMinute: 3, maxPerMinutePerSink: 20 }) });
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg], limits: () => ({ maxPerMinute: 3, maxPerMinutePerSink: 20, maxCriticalPerMinute: 10 }) });
     for (let i = 0; i < 10; i++) alerts.raise(input("warn", `k${i}`));
     await alerts.flush();
     expect(tg.sent).toHaveLength(3);

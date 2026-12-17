@@ -34,8 +34,10 @@ export type AlertsDeps = {
   limits?: () => AlertLimits;
 };
 
-export type AlertLimits = { maxPerMinute: number; maxPerMinutePerSink: number };
-const DEFAULT_LIMITS: AlertLimits = { maxPerMinute: 30, maxPerMinutePerSink: 20 };
+/** Critical alerts bypass `maxPerMinute` and `maxPerMinutePerSink`; they have their own cap. */
+export type AlertLimits = { maxPerMinute: number; maxPerMinutePerSink: number; maxCriticalPerMinute: number };
+const DEFAULT_LIMITS: AlertLimits = { maxPerMinute: 30, maxPerMinutePerSink: 20, maxCriticalPerMinute: 10 };
+const SUMMARY_TITLES = 5;
 const MAX_DETAIL = 3500;
 const WINDOW_MS = 60_000;
 /** A file that does not parse and was written this recently may still be mid-write. */
@@ -48,6 +50,7 @@ export const alertSettingsSchema = z.object({
   emailTo: z.array(z.string().min(1)),
   maxPerMinute: z.number().int().min(1),
   maxPerMinutePerSink: z.number().int().min(1),
+  maxCriticalPerMinute: z.number().int().min(1),
 });
 export function registerAlertSettings(registry: SettingsRegistry): void {
   registry.register("alerts", alertSettingsSchema, { emailTo: [], ...DEFAULT_LIMITS });
@@ -69,6 +72,8 @@ const toRow = (r: Row): AlertRow => ({
   id: r.id, at: new Date(r.at), level: r.level, key: r.key, titleVi: r.title_vi, detailVi: r.detail_vi,
   sentTo: r.sent_to === "" ? [] : r.sent_to.split(","), digestedAt: r.digested_at ? new Date(r.digested_at) : null, repeatCount: r.repeat_count,
 });
+const criticalNote = (titles: string[] | undefined): string =>
+  titles && titles.length > 0 ? `\nCảnh báo nghiêm trọng bị giữ lại: ${titles.slice(0, SUMMARY_TITLES).join("; ")}${titles.length > SUMMARY_TITLES ? "…" : ""}` : "";
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -78,7 +83,7 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
  */
 export class Alerts {
   private readonly inflight = new Set<Promise<void>>();
-  private win: { end: number; total: number; perSink: Map<string, number>; held: Map<string, number>; cancel: () => void } | undefined;
+  private win: { end: number; total: number; critical: number; heldCritical: Map<string, string[]>; perSink: Map<string, number>; held: Map<string, number>; cancel: () => void } | undefined;
 
   constructor(private readonly d: AlertsDeps) {}
 
@@ -94,7 +99,7 @@ export class Alerts {
       if (id === undefined) return;
       const alert: Alert = { level: a.level, key: a.key, titleVi: a.titleVi, detailVi: a.detailVi.slice(0, MAX_DETAIL), at };
       const wanted = this.d.sinks.filter((s) => a.level === "critical" || (a.level === "warn" && s.minLevel === "warn"));
-      const sinks = this.admit(wanted);
+      const sinks = this.admit(wanted, a.level, a.titleVi);
       if (sinks.length === 0) return;
       this.track(this.deliver(id, alert, sinks));
     } catch (err) {
@@ -108,18 +113,29 @@ export class Alerts {
   }
 
   /** Applies the per-minute caps. Returns the sinks that may send now; the rest count as held for the window's summary. */
-  private admit(wanted: AlertSink[]): AlertSink[] {
+  private admit(wanted: AlertSink[], level: AlertLevel, title: string): AlertSink[] {
     if (wanted.length === 0) return [];
     const limits = this.d.limits?.() ?? DEFAULT_LIMITS;
     const nowMs = this.d.clock.now().getTime();
     if (this.win && nowMs >= this.win.end) this.closeWindow();
     if (!this.win) {
       const end = (Math.floor(nowMs / WINDOW_MS) + 1) * WINDOW_MS;
-      const w = { end, total: 0, perSink: new Map<string, number>(), held: new Map<string, number>(), cancel: () => {} };
+      const w = { end, total: 0, critical: 0, heldCritical: new Map<string, string[]>(), perSink: new Map<string, number>(), held: new Map<string, number>(), cancel: () => {} };
       w.cancel = this.d.clock.setTimer(new Date(end), () => { if (this.win === w) this.closeWindow(); });
       this.win = w;
     }
     const w = this.win;
+    if (level === "critical") {
+      if (w.critical >= limits.maxCriticalPerMinute) {
+        for (const s of wanted) {
+          w.held.set(s.name, (w.held.get(s.name) ?? 0) + 1);
+          w.heldCritical.set(s.name, [...(w.heldCritical.get(s.name) ?? []), title]);
+        }
+        return [];
+      }
+      w.critical += 1;
+      return wanted;
+    }
     if (w.total >= limits.maxPerMinute) {
       for (const s of wanted) w.held.set(s.name, (w.held.get(s.name) ?? 0) + 1);
       return [];
@@ -149,7 +165,7 @@ export class Alerts {
       if (!sink || n === 0) continue;
       const summary: Alert = {
         level: "warn", key: "alerts-held", titleVi: "Cảnh báo bị giữ lại",
-        detailVi: `Đã có thêm ${n} cảnh báo bị giữ lại — xem Bảng điều khiển.`, at: this.d.clock.now(),
+        detailVi: `Đã có thêm ${n} cảnh báo bị giữ lại — xem Bảng điều khiển.${criticalNote(w.heldCritical.get(name))}`, at: this.d.clock.now(),
       };
       this.track(
         sink.send(summary).then(
