@@ -676,8 +676,34 @@ ladder when its exit criteria are met.
 
 ## 13. Open questions (need Tri or cô Hà)
 
-Ordered by how much they block. Q1–Q5 block Phase 0–1; the rest can wait until the
-phase that needs them.
+### Answered by Tri, 18/12/2026
+
+- **Q1 (who does what):** the bot replaces as much of the TA's work as possible, and the bot
+  grades. Where this draft says "TA approves/reviews", the reviewer becomes the GV or
+  BQL; each feature's design settles which.
+- **Q2 (who is who):** each private group's name contains the class name and the student's
+  name, and the bot is given a sheet of student names. The bot matches groups to students
+  from the name and works out who is the student and who is the parent from display names
+  and how they write ("con", "cô ơi", "ạ"). It is usually clear; unclear cases go to staff
+  to confirm.
+- **Q3 (others on the account):** not routinely. At most testing and very minor replies.
+  Staff will be told not to post from the account. The bot still keeps its own record of
+  what it sent, so a stray human post is recognised as human.
+- **Q4 (private groups):** the account will be added to every PG. The bot needs a
+  **group registry** that tracks names, renames, class and student against the student
+  sheet, and reports anything it cannot match.
+- **Q5 (staff):** staff will add the account as a friend. "Chuyên môn" depends on the class
+  or level, to be decided; the routing table makes it per class.
+- **New rule (broadcasts):** when staff ask the bot to send a message to several groups, the
+  bot relays it one group after another at a safe pace, never all at once.
+- **Build order:** top-down. The base (platform) is designed and built first, and must be
+  **portable**: movable to another machine or server and still working, with parts of the
+  work deliverable on their own. Features follow one by one, in the order of the business's
+  processes.
+
+### Still open
+
+Ordered by how much they block.
 
 1. **Who keeps doing what.** For each step the bot takes on (weekly plan, Friday table,
    Saturday reminder, Monday stats, schedule reminders, Zoom link), does the person stop
