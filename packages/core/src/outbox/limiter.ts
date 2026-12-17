@@ -19,6 +19,7 @@ function nextVnClock(from: Date, hm: string): Date {
 }
 
 /**
+ * Every attempt, a failed one too, is recorded by the dispatcher with recordSend, so retries count against the limits.
  * Decides whether a send is allowed now, from the log of earlier sends. Messages and returns share the message
  * budgets (returns also have their own daily budget); reactions have their own budgets and ignore thread spacing.
  */
@@ -28,7 +29,7 @@ export class Limiter {
     private readonly deps: { settings: SettingsRegistry; lastIncomingAt: (threadId: string) => Date | undefined },
   ) {}
 
-  canSend(threadId: string, audience: Audience, now: Date, purpose: OutboxPurpose = "message"): LimitVerdict {
+  canSend(threadId: string, audience: Audience, now: Date, purpose: OutboxPurpose = "message", priority = 3): LimitVerdict {
     const s = this.deps.settings.effective<OutboxSettings>("outbox");
     const blocks: { at: Date; reason: string }[] = [];
     const block = (at: Date, reason: string): void => void blocks.push({ at, reason });
@@ -36,7 +37,8 @@ export class Limiter {
 
     if (audience === "family" && inQuietHours(now, s.quietStart, s.quietEnd)) {
       const last = this.deps.lastIncomingAt(threadId);
-      const exempt = last !== undefined && t - last.getTime() <= s.quietExemptMinutes * MINUTE_MS;
+      // Only replies (priority 0 and 1) may answer someone who just wrote; nudges and broadcasts still wait.
+      const exempt = priority <= 1 && last !== undefined && t - last.getTime() <= s.quietExemptMinutes * MINUTE_MS;
       if (!exempt) block(nextVnClock(now, s.quietEnd), "quiet hours");
     }
 

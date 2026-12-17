@@ -8,7 +8,7 @@ import { splitText } from "./split.js";
 
 /** 0 deadline-bound, 1 reply, 2 nudge, 3 digest/broadcast. */
 export type Priority = 0 | 1 | 2 | 3;
-export type OutboxState = "queued" | "sending" | "sent" | "failed" | "skipped" | "cancelled" | "draft";
+export type OutboxState = "queued" | "sending" | "sent" | "sent_unrecorded" | "failed" | "skipped" | "cancelled" | "draft";
 export type OutboxPurpose = "message" | "reaction" | "return";
 
 export type EnqueueOptions = {
@@ -177,13 +177,13 @@ export class Outbox {
     this.db.prepare(`UPDATE outbox SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
   }
 
-  /** Called by the dispatcher: the channel accepted the message. */
-  markSent(id: string, ref: SentRef): void {
+  /** Called by the dispatcher: the channel accepted the message. Reactions pass no SentRef (the purpose marks them). */
+  markSent(id: string, ref: SentRef | undefined, at: Date): void {
     this.db
       .prepare(
         `UPDATE outbox SET state = 'sent', reason = NULL, sent_msg_id = ?, sent_cli_msg_id = ?, sent_at = ?, updated_at = ? WHERE id = ?`,
       )
-      .run(ref.msgId, ref.cliMsgId ?? null, ref.at.toISOString(), this.deps.clock.now().toISOString(), id);
+      .run(ref?.msgId ?? null, ref?.cliMsgId ?? null, (ref?.at ?? at).toISOString(), this.deps.clock.now().toISOString(), id);
   }
 
   /** State of the earlier parts of a split message: "pending", "broken" or "clear". */
@@ -197,15 +197,18 @@ export class Outbox {
   }
 
   /**
-   * After a restart: a row left "sending" with no recorded SentRef goes back to "queued"
-   * (the send may or may not have gone out; a recorded SentRef means it did).
+   * After a restart: a row left "sending" was being handed to the channel when the bot stopped, so nobody knows
+   * whether it went out. It becomes "failed" with reason "uncertain delivery" (losing a message is better than
+   * sending it twice), unless a SentRef was recorded, which means it went out. Returns the ids marked uncertain.
    */
-  recoverInterrupted(): number {
+  recoverInterrupted(): string[] {
     const stamp = this.deps.clock.now().toISOString();
     this.db.prepare("UPDATE outbox SET state = 'sent', updated_at = ? WHERE state = 'sending' AND sent_msg_id IS NOT NULL").run(stamp);
-    return this.db
-      .prepare("UPDATE outbox SET state = 'queued', updated_at = ? WHERE state = 'sending' AND sent_msg_id IS NULL")
-      .run(stamp).changes;
+    const ids = (this.db.prepare("SELECT id FROM outbox WHERE state = 'sending'").all() as { id: string }[]).map((r) => r.id);
+    this.db
+      .prepare("UPDATE outbox SET state = 'failed', reason = 'uncertain delivery', updated_at = ? WHERE state = 'sending'")
+      .run(stamp);
+    return ids;
   }
 
   private queryItems(sql: string): OutboxItem[] {

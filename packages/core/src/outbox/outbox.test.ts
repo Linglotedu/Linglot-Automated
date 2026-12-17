@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { Db } from "../db/database.js";
-import { outboxFixture } from "./fixture.js";
+import { outboxFixture } from "./fixture.test-helper.js";
 import { Outbox, type EnqueueOptions } from "./outbox.js";
 
 let now = new Date("2026-12-18T03:00:00Z");
@@ -70,14 +70,14 @@ describe("Outbox", () => {
     expect(() => outbox.enqueue(msg(""), opts("r1", { purpose: "reaction" }))).toThrow();
   });
 
-  it("returns a sending row to queued only when no SentRef was recorded", () => {
+  it("marks a sending row uncertain (never queued) unless a SentRef was recorded", () => {
     const a = outbox.enqueue(msg("a"), opts("k1"));
     const b = outbox.enqueue(msg("b"), opts("k2"));
     outbox.update(a.id, { state: "sending" });
     outbox.update(b.id, { state: "sending" });
     db.prepare("UPDATE outbox SET sent_msg_id = 'z1', sent_at = ? WHERE id = ?").run(now.toISOString(), b.id);
-    outbox.recoverInterrupted();
-    expect(outbox.get(a.id)?.state).toBe("queued");
+    expect(outbox.recoverInterrupted()).toEqual([a.id]);
+    expect(outbox.get(a.id)).toMatchObject({ state: "failed", reason: "uncertain delivery" });
     expect(outbox.get(b.id)?.state).toBe("sent");
   });
 });

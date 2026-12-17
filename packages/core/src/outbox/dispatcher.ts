@@ -1,5 +1,5 @@
 import type { Archive } from "../archive/archive.js";
-import type { Channel, OutgoingMessage, SentRef } from "../channel/channel.js";
+import { ChannelSendError, type Channel, type OutgoingMessage, type SentRef } from "../channel/channel.js";
 import type { Clock } from "../time/clock.js";
 import type { Directory } from "../directory/directory.js";
 import type { EventBus } from "../events/bus.js";
@@ -20,6 +20,8 @@ export type DispatcherDeps = {
   clock: Clock;
   /** Returns a number in [0, 1). Injected so tests are deterministic. */
   random: () => number;
+  /** The control and test groups the admin pinned. Only these two count as "control" for quiet hours and archiving. */
+  pinned?: () => { controlGroupId?: string; testGroupId?: string };
   logger?: { warn(obj: Record<string, unknown>, msg?: string): void };
   /** In test mode: the only threads the outbox may send to. Anything else is skipped. */
   allowedThreads?: () => ReadonlySet<string> | undefined;
@@ -30,16 +32,27 @@ export type TickResult = { sent: boolean; /** When something may become sendable
 type Inspection = { skip: string } | { audience: Audience };
 
 const IDLE_POLL_MS = 30_000;
+const WRITE_TRIES = 3;
+const WRITE_WAIT_MS = 100;
+const FAILURES_BEFORE_PAUSE = 3;
 
-/** The one place that talks to the channel's send. Sends one item at a time, highest priority first. */
+/**
+ * The one place that talks to the channel's send. Sends one item at a time, highest priority first.
+ * Only one Dispatcher may run per database; the exclusive `bot.lock` guarantees one bot process per machine.
+ */
 export class Dispatcher {
   private loop: Promise<void> | undefined;
   private stopping = false;
   private busy = false;
+  private dirty = false;
   private wakeUp: (() => void) | undefined;
   private stopSignal: (() => void) | undefined;
   private stopped = new Promise<void>((resolve) => { this.stopSignal = resolve; });
   private unsubscribe: (() => void) | undefined;
+  private failureStreak = 0;
+  private pausedUntil: Date | undefined;
+  /** Messages the channel accepted but whose row could not be written yet: id to SentRef. */
+  private readonly unrecorded = new Map<string, SentRef | undefined>();
 
   constructor(private readonly d: DispatcherDeps) {}
 
@@ -47,8 +60,19 @@ export class Dispatcher {
     if (this.loop) return;
     this.stopping = false;
     this.stopped = new Promise<void>((resolve) => { this.stopSignal = resolve; });
-    this.d.outbox.recoverInterrupted();
-    this.unsubscribe = this.d.outbox.onChange(() => this.wakeUp?.());
+    const uncertain = this.d.outbox.recoverInterrupted();
+    if (uncertain.length > 0) {
+      void this.d.bus.emit("alert.raised", {
+        level: "warn",
+        key: "send-interrupted",
+        titleVi: "Có tin nhắn đang gửi dở khi bot dừng",
+        detailVi: `${uncertain.length} tin nhắn không rõ đã gửi hay chưa, nên bot không gửi lại. Hãy kiểm tra trong nhóm.`,
+      });
+    }
+    this.unsubscribe = this.d.outbox.onChange(() => {
+      this.dirty = true;
+      this.wakeUp?.();
+    });
     this.loop = this.run();
   }
 
@@ -75,6 +99,7 @@ export class Dispatcher {
 
   private async run(): Promise<void> {
     while (!this.stopping) {
+      this.dirty = false;
       let result: TickResult = { sent: false };
       try {
         result = await this.tick();
@@ -82,7 +107,7 @@ export class Dispatcher {
         this.d.logger?.warn({ err: err instanceof Error ? err.message : String(err) }, "outbox tick failed");
       }
       if (this.stopping) break;
-      if (result.sent) continue;
+      if (result.sent || this.dirty) continue;
       const now = this.d.clock.now();
       const idle = new Date(now.getTime() + IDLE_POLL_MS);
       const minimum = new Date(now.getTime() + 1000);
@@ -111,14 +136,17 @@ export class Dispatcher {
     const allowed = this.d.allowedThreads?.();
     if (allowed && !allowed.has(item.threadId)) return { skip: "thread not on the test allow-list" };
     if (item.threadKind === "user") {
-      return { audience: this.d.directory.rolesOf(item.threadId).length > 0 ? "staff" : "family" };
+      const staffRoles = this.settings().staffRoles;
+      const staff = this.d.directory.rolesOf(item.threadId).some((r) => staffRoles.includes(r.role));
+      return { audience: staff ? "staff" : "family" };
     }
     const group = this.d.directory.group(item.threadId);
     if (!group) return { skip: "group unknown" };
     if (!group.active) return { skip: "group inactive" };
     if (group.kind === "private" && !group.confirmed) return { skip: "group not confirmed" };
-    if (group.kind === "control" || group.kind === "test") return { audience: "control" };
-    if (group.kind === "staff") return { audience: "staff" };
+    const pins = this.d.pinned?.() ?? {};
+    if (item.threadId === pins.controlGroupId || item.threadId === pins.testGroupId) return { audience: "control" };
+    if (group.kind === "staff" && group.confirmed) return { audience: "staff" };
     return { audience: "family" };
   }
 
@@ -136,15 +164,37 @@ export class Dispatcher {
     }
   }
 
+  /** Writes that must not be lost run again a few times; false means they still failed. */
+  private async persist(write: () => void): Promise<boolean> {
+    for (let i = 0; i < WRITE_TRIES; i++) {
+      try {
+        write();
+        return true;
+      } catch (err) {
+        this.d.logger?.warn({ err: err instanceof Error ? err.message : String(err) }, "writing a send result failed");
+        if (i < WRITE_TRIES - 1) await this.d.clock.sleep(WRITE_WAIT_MS);
+      }
+    }
+    return false;
+  }
+
+  private async flushUnrecorded(): Promise<void> {
+    for (const [id, ref] of [...this.unrecorded]) {
+      if (await this.persist(() => this.d.outbox.markSent(id, ref, this.d.clock.now()))) this.unrecorded.delete(id);
+    }
+  }
+
   private async once(): Promise<TickResult> {
     const now = this.d.clock.now();
+    await this.flushUnrecorded();
     await this.flagLate(now);
+    if (this.pausedUntil && this.pausedUntil.getTime() > now.getTime()) return { sent: false, nextAt: this.pausedUntil };
 
     let nextAt: Date | undefined;
     const wakeAt = (at: Date): void => {
       if (!nextAt || at.getTime() < nextAt.getTime()) nextAt = at;
     };
-    let chosen: { item: OutboxItem; audience: Audience } | undefined;
+    let chosen: OutboxItem | undefined;
 
     for (const item of this.d.outbox.queued()) {
       const view = this.inspect(item);
@@ -163,17 +213,17 @@ export class Dispatcher {
         wakeAt(dueAt);
         continue;
       }
-      const verdict = this.d.limiter.canSend(item.threadId, view.audience, now, item.purpose);
+      const verdict = this.d.limiter.canSend(item.threadId, view.audience, now, item.purpose, item.priority);
       if (!verdict.ok) {
         if (item.reason !== verdict.reason) this.d.outbox.update(item.id, { reason: verdict.reason });
         wakeAt(verdict.retryAt);
         continue;
       }
-      chosen = { item, audience: view.audience };
+      chosen = item;
       break;
     }
     if (!chosen) return nextAt ? { sent: false, nextAt } : { sent: false };
-    return this.send(chosen.item.id);
+    return this.send(chosen.id);
   }
 
   /** Waits the random pause, checks again, then sends. */
@@ -191,31 +241,49 @@ export class Dispatcher {
       this.skip(item, view.skip);
       return { sent: false, nextAt: now };
     }
-    const verdict = this.d.limiter.canSend(item.threadId, view.audience, now, item.purpose);
+    const verdict = this.d.limiter.canSend(item.threadId, view.audience, now, item.purpose, item.priority);
     if (!verdict.ok) {
       this.d.outbox.update(item.id, { reason: verdict.reason });
       return { sent: false, nextAt: verdict.retryAt };
     }
 
     this.d.outbox.update(item.id, { state: "sending", reason: null });
-    let sentRef: SentRef;
+    let sentRef: SentRef | undefined;
     try {
-      if (item.purpose === "reaction" && item.reaction) {
-        await this.d.channel.react(item.reaction.ref, item.reaction.emoji);
-        sentRef = { msgId: item.reaction.ref.msgId, at: this.d.clock.now() };
-      } else {
-        sentRef = await this.d.channel.send(item.message);
-      }
+      if (item.purpose === "reaction" && item.reaction) await this.d.channel.react(item.reaction.ref, item.reaction.emoji);
+      else sentRef = await this.d.channel.send(item.message);
     } catch (err) {
       await this.failed(item, err);
-      return { sent: false, nextAt: now };
+      return { sent: false, nextAt: this.pausedUntil ?? now };
     }
 
-    this.d.outbox.markSent(item.id, sentRef);
-    this.d.limiter.recordSend(item.threadId, sentRef.at, item.purpose);
-    if (item.purpose !== "reaction") this.archive(item, view.audience, sentRef);
-    await this.d.bus.emit("send.done", { outboxId: item.id, sentRef });
+    this.failureStreak = 0;
+    await this.afterSend(item, view.audience, sentRef);
     return { sent: true };
+  }
+
+  /** The channel accepted the message. From here on the row must never go back to the queue. */
+  private async afterSend(item: OutboxItem, audience: Audience, sentRef: SentRef | undefined): Promise<void> {
+    if (!(await this.persist(() => this.d.outbox.markSent(item.id, sentRef, this.d.clock.now())))) {
+      this.unrecorded.set(item.id, sentRef);
+      try {
+        this.d.outbox.update(item.id, { state: "sent_unrecorded", reason: "sent, result not written" });
+      } catch {
+        // The row stays "sending"; a restart marks it uncertain, never queued.
+      }
+      await this.d.bus.emit("alert.raised", {
+        level: "critical",
+        key: "send-unrecorded",
+        titleVi: "Đã gửi tin nhưng không ghi được kết quả",
+        detailVi: `Tin nhắn tới ${item.threadId} đã gửi đi nhưng cơ sở dữ liệu không ghi được. Bot sẽ thử ghi lại và không gửi lại tin này.`,
+      });
+    }
+    const at = this.d.clock.now();
+    if (!(await this.persist(() => this.d.limiter.recordSend(item.threadId, at, item.purpose)))) {
+      this.d.logger?.warn({ outboxId: item.id }, "could not record a send in the limiter log");
+    }
+    if (item.purpose !== "reaction" && sentRef) this.archive(item, audience, sentRef);
+    await this.d.bus.emit("send.done", { outboxId: item.id, sentRef: sentRef ?? { msgId: item.reaction?.ref.msgId ?? "", at } });
   }
 
   private archive(item: OutboxItem, audience: Audience, sentRef: SentRef): void {
@@ -240,25 +308,45 @@ export class Dispatcher {
 
   private async failed(item: OutboxItem, err: unknown): Promise<void> {
     const attempts = item.attempts + 1;
-    const delays = this.settings().retryMinutes;
+    const now = this.d.clock.now();
+    const s = this.settings();
     const detail = err instanceof Error ? err.name : "error";
     this.d.logger?.warn({ outboxId: item.id, threadId: item.threadId, attempts, err: detail }, "send failed");
-    const delay = delays[attempts - 1];
+    // A failed attempt still used a slot: it counts in the per-minute and per-thread windows.
+    this.d.limiter.recordSend(item.threadId, now, item.purpose);
+
+    const safeToRetry = err instanceof ChannelSendError && !err.maybeSent;
+    const delay = safeToRetry ? s.retryMinutes[attempts - 1] : undefined;
     if (delay !== undefined) {
       this.d.outbox.update(item.id, {
         state: "queued",
         attempts,
         reason: "send failed, will retry",
-        nextAttemptAt: new Date(this.d.clock.now().getTime() + delay * 60_000),
+        nextAttemptAt: new Date(now.getTime() + delay * 60_000),
       });
-      return;
+    } else {
+      const reason = safeToRetry ? "send failed" : "uncertain delivery";
+      this.d.outbox.update(item.id, { state: "failed", attempts, reason });
+      await this.d.bus.emit("alert.raised", {
+        level: "warn",
+        key: `send-failed:${item.threadId}`,
+        titleVi: "Không gửi được tin nhắn",
+        detailVi: safeToRetry
+          ? `Tin nhắn tới cuộc trò chuyện ${item.threadId} (chức năng ${item.feature}) không gửi được sau ${attempts} lần thử.`
+          : `Không rõ tin nhắn tới ${item.threadId} (chức năng ${item.feature}) đã gửi hay chưa, nên bot không gửi lại. Hãy kiểm tra trong nhóm.`,
+      });
     }
-    this.d.outbox.update(item.id, { state: "failed", attempts, reason: "send failed" });
-    await this.d.bus.emit("alert.raised", {
-      level: "warn",
-      key: `send-failed:${item.threadId}`,
-      titleVi: "Không gửi được tin nhắn",
-      detailVi: `Tin nhắn tới cuộc trò chuyện ${item.threadId} (chức năng ${item.feature}) không gửi được sau ${attempts} lần thử.`,
-    });
+
+    this.failureStreak++;
+    if (this.failureStreak >= FAILURES_BEFORE_PAUSE) {
+      this.failureStreak = 0;
+      this.pausedUntil = new Date(now.getTime() + s.failurePauseSeconds * 1000);
+      await this.d.bus.emit("alert.raised", {
+        level: "warn",
+        key: "send-failures",
+        titleVi: "Gửi tin liên tiếp bị lỗi",
+        detailVi: `Ba lần gửi liên tiếp không thành công. Bot tạm dừng gửi ${Math.round(s.failurePauseSeconds)} giây rồi thử lại.`,
+      });
+    }
   }
 }

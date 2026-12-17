@@ -67,3 +67,15 @@ export interface Channel {
   downloadMedia(att: AttachmentRef): Promise<LocalFile>;
   status(): ChannelStatus;
 }
+
+/**
+ * What a channel throws when send() fails. `maybeSent` is true when the message may have reached the
+ * recipient anyway (a timeout after the request left, a dropped connection after the server accepted it).
+ * The outbox retries only errors with `maybeSent === false`; any other error is treated as uncertain delivery.
+ */
+export class ChannelSendError extends Error {
+  constructor(message: string, readonly maybeSent: boolean, options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "ChannelSendError";
+  }
+}

@@ -1,9 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  applyOutboxLimits, Archive, coreMigrations, Directory, Dispatcher, EventBus, Limiter, migrate, openDatabase, Outbox, registerOutboxSettings,
+  applyOutboxLimits, Archive, ChannelSendError, coreMigrations, Directory, Dispatcher, EventBus, Limiter, migrate, openDatabase, Outbox, registerOutboxSettings,
   SMALL_OUTBOX_LIMITS, SettingsRegistry, vnDate, type CoreEvents, type Db, type EnqueueOptions, type GroupKind, type OutgoingMessage,
 } from "@linglot/core";
 import { FakeChannel } from "./fake-channel.js";
@@ -22,6 +22,7 @@ let archive: Archive;
 let dispatcher: Dispatcher;
 let events: { name: string; data: unknown }[];
 let allowed: ReadonlySet<string> | undefined;
+let pins: { controlGroupId?: string; testGroupId?: string };
 
 function build(start: Date): void {
   clock = new FakeClock(start);
@@ -41,6 +42,7 @@ function build(start: Date): void {
   dispatcher = new Dispatcher({
     outbox, limiter, channel, directory, archive, bus, settings, clock, random: () => 0.5,
     allowedThreads: () => allowed,
+    pinned: () => pins,
   });
 }
 
@@ -48,6 +50,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "linglot-outbox-it-"));
   db = openDatabase(join(dir, "o.db"));
   allowed = undefined;
+  pins = { controlGroupId: "g1", testGroupId: "g2" };
   migrate(db, coreMigrations(), { clock: { now: () => vn(10, 0) }, ownerOrder: ["core"] });
   build(vn(10, 0));
 });
@@ -160,22 +163,22 @@ describe("outbox with the dispatcher", () => {
   it("retries after 1, 5 and 15 minutes, then fails and raises an alert", async () => {
     group("g1", "control");
     const r = outbox.enqueue(msg("g1"), o("k", { feature: "hw" }));
-    channel.failNextSend(new Error("net"));
+    channel.failNextSend(new ChannelSendError("net", false));
     await run(10_000);
     expect(outbox.get(r.id)).toMatchObject({ state: "queued", attempts: 1 });
-    channel.failNextSend(new Error("net"));
+    channel.failNextSend(new ChannelSendError("net", false));
     await clock.advance(MIN - 1000);
     expect(channel.sent).toHaveLength(0);
     await clock.advance(10_000);
     expect(outbox.get(r.id)).toMatchObject({ state: "queued", attempts: 2 });
-    channel.failNextSend(new Error("net"));
+    channel.failNextSend(new ChannelSendError("net", false));
     await clock.advance(5 * MIN + 10_000);
     expect(outbox.get(r.id)).toMatchObject({ state: "queued", attempts: 3 });
-    expect(events.some((e) => e.name === "alert.raised")).toBe(false);
-    channel.failNextSend(new Error("net"));
+    expect(events.some((e) => e.name === "alert.raised" && (e.data as { key: string }).key.startsWith("send-failed"))).toBe(false);
+    channel.failNextSend(new ChannelSendError("net", false));
     await clock.advance(15 * MIN + 10_000);
     expect(outbox.get(r.id)).toMatchObject({ state: "failed", attempts: 4 });
-    const alert = events.find((e) => e.name === "alert.raised")?.data as { level: string; key: string };
+    const alert = events.find((e) => e.name === "alert.raised" && (e.data as { key: string }).key.startsWith("send-failed"))?.data as { level: string; key: string };
     expect(alert).toMatchObject({ level: "warn", key: "send-failed:g1" });
     expect(channel.sent).toHaveLength(0);
   });
@@ -183,7 +186,7 @@ describe("outbox with the dispatcher", () => {
   it("succeeds on a retry after a failure", async () => {
     group("g1", "control");
     const r = outbox.enqueue(msg("g1"), o("k"));
-    channel.failNextSend(new Error("net"));
+    channel.failNextSend(new ChannelSendError("net", false));
     await run(10_000);
     await clock.advance(MIN + 10_000);
     expect(outbox.get(r.id)?.state).toBe("sent");
@@ -266,13 +269,14 @@ describe("outbox with the dispatcher", () => {
   });
 
   describe("restart", () => {
-    it("re-queues a row left sending without a SentRef and sends it", async () => {
+    it("marks a row left sending without a SentRef as uncertain, alerts, and never sends it again", async () => {
       group("g1", "control");
       const r = outbox.enqueue(msg("g1"), o("k"));
       outbox.update(r.id, { state: "sending" });
       await run(10_000);
-      expect(outbox.get(r.id)?.state).toBe("sent");
-      expect(channel.sent).toHaveLength(1);
+      expect(outbox.get(r.id)).toMatchObject({ state: "failed", reason: "uncertain delivery" });
+      expect(channel.sent).toHaveLength(0);
+      expect(events.some((e) => e.name === "alert.raised" && (e.data as { key: string }).key === "send-interrupted")).toBe(true);
     });
 
     it("does not send again a row whose SentRef was recorded", async () => {
@@ -288,6 +292,7 @@ describe("outbox with the dispatcher", () => {
 
   describe("audience from the directory", () => {
     it("stores the text of messages to staff and control, but not to families", async () => {
+      pins = { controlGroupId: "ctl" };
       group("ctl", "control");
       group("fam", "main");
       outbox.enqueue(msg("ctl", "cho nhân viên"), o("a"));
@@ -365,5 +370,122 @@ describe("outbox with the dispatcher", () => {
     outbox.enqueue(msg("g1"), o("k"));
     await clock.advance(8_000);
     expect(channel.sent).toHaveLength(1);
+  });
+});
+
+const alertKeys = (): string[] => events.filter((e) => e.name === "alert.raised").map((e) => (e.data as { key: string }).key);
+
+describe("outbox safety rules", () => {
+  it("treats a parent's direct message as family: held in quiet hours, text not stored", async () => {
+    build(vn(22, 0));
+    directory.registerRoles(["ph", "gv"]);
+    directory.grantRole("parent", "ph");
+    directory.grantRole("teacher", "gv");
+    outbox.enqueue({ threadId: "parent", threadKind: "user", text: "chào phụ huynh" }, o("a"));
+    outbox.enqueue({ threadId: "teacher", threadKind: "user", text: "chào cô" }, o("b"));
+    await run(MIN);
+    expect(channel.sent.map((m) => m.threadId)).toEqual(["teacher"]);
+    await clock.set(vn(6, 59, 0, 19));
+    await clock.advance(2 * MIN);
+    expect(channel.sent.map((m) => m.threadId)).toEqual(["teacher", "parent"]);
+    expect(archive.listThread("parent", vn(0, 0, 0, 17))[0]?.text).toBeNull();
+    expect(archive.listThread("teacher", vn(0, 0, 0, 17))[0]?.text).toBe("chào cô");
+  });
+
+  it("does not let an unconfirmed staff group bypass quiet hours", async () => {
+    build(vn(22, 0));
+    group("st1", "staff");
+    group("st2", "staff", { confirm: true });
+    outbox.enqueue(msg("st1"), o("a"));
+    outbox.enqueue(msg("st2"), o("b"));
+    await run(MIN);
+    expect(channel.sent.map((m) => m.threadId)).toEqual(["st2"]);
+  });
+
+  it("lets only a reply (priority 1) answer a message from the last 10 minutes; a broadcast waits for 07:00", async () => {
+    build(vn(22, 6));
+    group("fam", "main");
+    group("fam2", "main");
+    const incoming = (threadId: string, id: string) => archive.record(
+      { kind: "message", msgId: id, ref: { msgId: id, cliMsgId: "c", threadId, threadKind: "group" }, threadId, threadKind: "group",
+        senderId: "u", senderName: "Phụ huynh thử", text: "x", mentions: [], attachments: [], at: vn(22, 5) },
+      { storeText: false },
+    );
+    incoming("fam", "i1");
+    incoming("fam2", "i2");
+    outbox.enqueue(msg("fam", "trả lời"), o("a", { priority: 1 }));
+    outbox.enqueue(msg("fam2", "thông báo"), o("b", { priority: 3 }));
+    await run(MIN);
+    expect(sentTexts()).toEqual(["trả lời"]);
+    await clock.set(vn(6, 59, 0, 19));
+    await clock.advance(2 * MIN);
+    expect(sentTexts()).toEqual(["trả lời", "thông báo"]);
+  });
+
+  it("counts a failed attempt in the limiter log", async () => {
+    group("g1", "control");
+    outbox.enqueue(msg("g1"), o("k"));
+    channel.failNextSend(new ChannelSendError("net", false));
+    await run(10_000);
+    expect(db.prepare("SELECT COUNT(*) AS n FROM outbox_sends WHERE thread_id = 'g1'").get()).toEqual({ n: 1 });
+  });
+
+  it("pauses all sending for 2 minutes after 3 failed attempts in a row, and raises one alert", async () => {
+    for (const g of ["a", "b", "c", "d"]) group(g, "control");
+    let calls = 0;
+    channel.send = () => {
+      calls++;
+      return Promise.reject(new ChannelSendError("net", false));
+    };
+    for (const g of ["a", "b", "c", "d"]) outbox.enqueue(msg(g), o("k" + g));
+    await run(100_000);
+    expect(calls).toBe(3);
+    expect(alertKeys().filter((k) => k === "send-failures")).toHaveLength(1);
+    await clock.advance(60_000);
+    expect(calls).toBeGreaterThan(3);
+  });
+
+  it("never retries an unknown error or one that may have been delivered", async () => {
+    group("g1", "control");
+    group("g2", "control");
+    const a = outbox.enqueue(msg("g1"), o("a"));
+    const b = outbox.enqueue(msg("g2"), o("b"));
+    channel.failNextSend(new Error("something odd"));
+    await run(10_000);
+    channel.failNextSend(new ChannelSendError("timeout after request", true));
+    await clock.advance(10_000);
+    expect(outbox.get(a.id)).toMatchObject({ state: "failed", reason: "uncertain delivery" });
+    expect(outbox.get(b.id)).toMatchObject({ state: "failed", reason: "uncertain delivery" });
+    await clock.advance(30 * MIN);
+    expect(channel.sent).toHaveLength(0);
+    expect(alertKeys()).toContain("send-failed:g1");
+  });
+
+  it("keeps a delivered message out of the queue when the result cannot be written, then writes it later", async () => {
+    group("g1", "control");
+    const r = outbox.enqueue(msg("g1"), o("k"));
+    const spy = vi.spyOn(outbox, "markSent").mockImplementation(() => {
+      throw new Error("SQLITE_BUSY");
+    });
+    await run(10_000);
+    expect(channel.sent).toHaveLength(1);
+    expect(outbox.get(r.id)?.state).toBe("sent_unrecorded");
+    expect(alertKeys()).toContain("send-unrecorded");
+    expect(outbox.pending()).toHaveLength(0);
+    await clock.advance(MIN);
+    expect(channel.sent).toHaveLength(1);
+    spy.mockRestore();
+    await clock.advance(MIN);
+    expect(outbox.get(r.id)).toMatchObject({ state: "sent", sentRef: { msgId: "sent-1" } });
+    expect(channel.sent).toHaveLength(1);
+  });
+
+  it("stores a reaction without a message id", async () => {
+    group("g1", "control");
+    const ref = { msgId: "m1", cliMsgId: "c1", threadId: "g1", threadKind: "group" as const };
+    const r = outbox.enqueue({ threadId: "g1", threadKind: "group" }, o("r", { purpose: "reaction", reaction: { ref, emoji: "👍" } }));
+    await run(10_000);
+    expect(outbox.get(r.id)).toMatchObject({ state: "sent" });
+    expect(outbox.get(r.id)?.sentRef).toBeUndefined();
   });
 });

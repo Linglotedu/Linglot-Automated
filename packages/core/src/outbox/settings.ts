@@ -19,6 +19,10 @@ export const outboxSettingsSchema = z.object({
   reactionsPerDay: z.number().int().min(1),
   returnsPerDay: z.number().int().min(1),
   retryMinutes: z.array(z.number().min(0)),
+  /** Roles that make a direct-message recipient "staff"; anyone else (parents, students) is family. */
+  staffRoles: z.array(z.string().min(1)),
+  /** After 3 failed send attempts in a row the dispatcher stops sending for this long. */
+  failurePauseSeconds: z.number().min(0),
 });
 
 export type OutboxSettings = z.infer<typeof outboxSettingsSchema>;
@@ -33,14 +37,16 @@ export const OUTBOX_SETTINGS_DEFAULTS: OutboxSettings = {
   quietExemptMinutes: 10,
   jitterMinSeconds: 1,
   jitterMaxSeconds: 4,
-  broadcastGapMinSeconds: 45,
-  broadcastGapMaxSeconds: 90,
+  broadcastGapMinSeconds: 15,
+  broadcastGapMaxSeconds: 40,
   broadcastConfirmAboveGroups: 5,
   splitAtCharacters: 1800,
   reactionsPerMinute: 60,
   reactionsPerDay: 3000,
   returnsPerDay: 600,
   retryMinutes: [1, 5, 15],
+  staffRoles: ["admin", "bql", "staff", "gv", "ta", "chuyen_mon"],
+  failurePauseSeconds: 120,
 };
 
 export function registerOutboxSettings(registry: SettingsRegistry): void {

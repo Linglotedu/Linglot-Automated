@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { vnDate } from "../time/vn-time.js";
-import { outboxFixture } from "./fixture.js";
+import { outboxFixture } from "./fixture.test-helper.js";
 import { Limiter } from "./limiter.js";
 
 const clock = { now: () => new Date("2026-12-18T03:00:00Z") };
@@ -54,8 +54,11 @@ describe("Limiter", () => {
     expect(v).toMatchObject({ ok: false, reason: "quiet hours" });
     expect(v.ok ? undefined : v.retryAt).toEqual(vnDate(2026, 12, 19, 7, 0));
     incoming = at(21, 55);
-    expect(limiter.canSend("fam", "family", at(22, 0))).toEqual({ ok: true });
-    expect(limiter.canSend("fam", "family", at(22, 6))).toMatchObject({ ok: false });
+    expect(limiter.canSend("fam", "family", at(22, 0), "message", 1)).toEqual({ ok: true });
+    expect(limiter.canSend("fam", "family", at(22, 0), "message", 0)).toEqual({ ok: true });
+    expect(limiter.canSend("fam", "family", at(22, 0), "message", 2)).toMatchObject({ ok: false, reason: "quiet hours" });
+    expect(limiter.canSend("fam", "family", at(22, 0))).toMatchObject({ ok: false, reason: "quiet hours" });
+    expect(limiter.canSend("fam", "family", at(22, 6), "message", 1)).toMatchObject({ ok: false });
     expect(limiter.canSend("boss", "staff", at(22, 6))).toEqual({ ok: true });
     expect(limiter.canSend("ctl", "control", at(23, 0))).toEqual({ ok: true });
   });
