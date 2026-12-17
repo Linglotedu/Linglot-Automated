@@ -1,6 +1,7 @@
 {
   "extends": "../tsconfig.base.json",
   "compilerOptions": { "rootDir": "..", "outDir": "../dist/repo-tests" },
+  // additive-lint.ts is compiled directly by test/repo/migrations.test.ts, so it must stay import-free.
   "include": ["./**/*.ts", "../vitest.config.ts", "../packages/core/src/db/additive-lint.ts"],
   "exclude": ["./repo/fixtures/**"],
   "references": [{ "path": "../scripts" }]

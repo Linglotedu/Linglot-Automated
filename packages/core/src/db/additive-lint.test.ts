@@ -55,3 +55,38 @@ CREATE UNIQUE INDEX IF NOT EXISTS "f_control_room_items_idx" ON f_control_room_i
     expect(lintFeatureTables("CREATE VIRTUAL TABLE docs USING fts5(a)", "x")).toHaveLength(1);
   });
 });
+
+describe("lintAdditive: drop without COLUMN, transactions, DML policy", () => {
+  it.each([
+    "ALTER TABLE a DROP b",
+    "CREATE TABLE z(i); COMMIT;",
+    "BEGIN; CREATE TABLE z(i)",
+    "ROLLBACK",
+    "SAVEPOINT s",
+    "RELEASE s",
+    "END",
+    "DELETE FROM a",
+    "REPLACE INTO a VALUES (1)",
+    "INSERT OR REPLACE INTO a VALUES (1)",
+    "UPDATE OR REPLACE a SET x = 1",
+    "PRAGMA foreign_keys = OFF",
+    "VACUUM",
+    "ATTACH DATABASE 'x.db' AS x",
+    "DETACH DATABASE x",
+  ])("rejects %s", (sql) => {
+    expect(lintAdditive(sql)).not.toEqual([]);
+  });
+
+  it.each([
+    "INSERT INTO a (x) VALUES (1)",
+    "UPDATE a SET x = 1 WHERE y IS NULL",
+    "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE b SET n = n + 1; INSERT INTO c(x) VALUES (new.x); END;\nCREATE TABLE d (id TEXT)",
+  ])("accepts %s", (sql) => {
+    expect(lintAdditive(sql)).toEqual([]);
+  });
+
+  it("still catches a bad statement after a trigger", () => {
+    const sql = "CREATE TRIGGER t AFTER INSERT ON a BEGIN UPDATE b SET n = 1; END; COMMIT;";
+    expect(lintAdditive(sql)).toHaveLength(1);
+  });
+});

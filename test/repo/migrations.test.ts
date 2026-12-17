@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { lintAdditive } from "../../packages/core/src/db/additive-lint.js";
+import { lintAdditive, lintFeatureTables } from "../../packages/core/src/db/additive-lint.js";
 
 const root = resolve(import.meta.dirname, "../..");
 const skip = new Set(["node_modules", ".git", ".tools", "dist", ".superpowers"]);
@@ -18,6 +18,11 @@ function findMigrationFiles(dir: string): string[] {
     }
   }
   return found;
+}
+
+/** The feature id for a repo-relative path under packs/<pack>/features/<id>/migrations/, else undefined. */
+function featureId(repoPath: string): string | undefined {
+  return /^packs\/[^/]+\/features\/([^/]+)\/migrations\/[^/]+\.sql$/.exec(repoPath.replace(/\\/g, "/"))?.[1];
 }
 
 const temps: string[] = [];
@@ -43,5 +48,19 @@ describe("migration files", () => {
       lintAdditive(readFileSync(file, "utf8")).map((p) => `${relative(root, file)}: ${p}`),
     );
     expect(problems).toEqual([]);
+  });
+
+  it("feature migrations only create tables and indexes with their own prefix", () => {
+    const problems = findMigrationFiles(root).flatMap((file) => {
+      const id = featureId(relative(root, file));
+      return id === undefined ? [] : lintFeatureTables(readFileSync(file, "utf8"), id).map((p) => `${relative(root, file)}: ${p}`);
+    });
+    expect(problems).toEqual([]);
+  });
+
+  it("featureId reads the id from packs/<pack>/features/<id>/migrations/", () => {
+    expect(featureId("packs/linglot/features/control-room/migrations/001.sql")).toBe("control-room");
+    expect(featureId("packs/linglot/migrations/001.sql")).toBeUndefined();
+    expect(featureId("packages/core/migrations/001.sql")).toBeUndefined();
   });
 });
