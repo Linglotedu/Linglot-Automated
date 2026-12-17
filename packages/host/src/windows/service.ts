@@ -4,10 +4,26 @@ import { existsSync } from "node:fs";
 import type { RunCommand } from "../command.js";
 import type { ServiceControl, ServiceInstall } from "../types.js";
 
-const xmlEscape = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+const xmlEscape = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 
-/** One argument as WinSW passes it on to the process: quoted when it holds a space or quote. */
-const quoteArg = (a: string): string => (/[\s"]/.test(a) || a === "" ? `"${a.replace(/"/g, '\\"')}"` : a);
+/** One argument quoted by the CommandLineToArgvW rules: backslashes double up before a quote and before the closing quote. */
+export function quoteArg(a: string): string {
+  if (a !== "" && !/[ \t\n\v"]/.test(a)) return a;
+  let out = '"';
+  let slashes = 0;
+  for (const ch of a) {
+    if (ch === "\\") {
+      slashes++;
+    } else if (ch === '"') {
+      out += "\\".repeat(slashes * 2 + 1) + '"';
+      slashes = 0;
+    } else {
+      out += "\\".repeat(slashes) + ch;
+      slashes = 0;
+    }
+  }
+  return out + "\\".repeat(slashes * 2) + '"';
+}
 
 /** WinSW 2.12.0 configuration: restart after 10 s, 30 s, 60 s; forget failures after an hour; start at boot. */
 export function winswXml(o: ServiceInstall): string {
@@ -66,7 +82,7 @@ export class WinswService implements ServiceControl {
     if (r.code !== 0) throw new Error(`sc config failed (code ${r.code})`);
   }
 
-  async status(): Promise<"running" | "stopped" | "missing"> {
+  async status(): Promise<"running" | "stopped" | "stopping" | "missing" | "unknown"> {
     if (existsSync(this.winswExe)) {
       const r = await this.run(this.winswExe, ["status"], { timeoutMs: 30_000 });
       const text = `${r.stdout}\n${r.stderr}`;
@@ -76,7 +92,11 @@ export class WinswService implements ServiceControl {
     }
     const q = await this.run("sc.exe", ["query", SERVICE_NAME], { timeoutMs: 30_000 });
     const state = /STATE\s*:\s*(\d+)/.exec(q.stdout)?.[1];
-    if (state === undefined) return "missing"; // error 1060: the service does not exist
-    return state === "1" ? "stopped" : "running";
+    if (state === undefined) {
+      if (q.code === 1060) return "missing"; // ERROR_SERVICE_DOES_NOT_EXIST
+      return "unknown"; // access denied (5) or anything we cannot read: never claim the service is gone
+    }
+    if (state === "1") return "stopped";
+    return state === "3" ? "stopping" : "running";
   }
 }

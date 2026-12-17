@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, mkdirSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fakeRun } from "../fake.js";
-import { winswXml, WinswService } from "./service.js";
+import { fakeRun } from "../fake.test-helper.js";
+import { quoteArg, winswXml, WinswService } from "./service.js";
 
 const opts = { name: "LinglotAssistant", display: "Linglot Assistant", exe: "C:\\Linglot Test\\bin\\node\\node.exe", args: ["C:\\Linglot Test\\dữ liệu\\boot.js", "--serve"] } as const;
 
@@ -22,6 +22,29 @@ describe("winswXml", () => {
   it("uses the absolute node path and quotes arguments with spaces", () => {
     expect(xml).toContain("<executable>C:\\Linglot Test\\bin\\node\\node.exe</executable>");
     expect(xml).toContain('<arguments>&quot;C:\\Linglot Test\\dữ liệu\\boot.js&quot; --serve</arguments>');
+  });
+});
+
+describe("winswXml escaping", () => {
+  it("escapes & < \" ' in paths", () => {
+    const xml = winswXml({ ...opts, exe: "C:\\A&B <x>\\node.exe", args: ["C:\\it's \"q\"\\boot.js"] });
+    expect(xml).toContain("<executable>C:\\A&amp;B &lt;x&gt;\\node.exe</executable>");
+    expect(xml).toContain("it&apos;s");
+    expect(xml).not.toMatch(/<executable>[^<]*[&"'](?!amp;|lt;|gt;|quot;|apos;)/);
+  });
+});
+
+describe("quoteArg (CommandLineToArgvW rules)", () => {
+  it.each([
+    ["plain", "plain"],
+    ["", '""'],
+    ["C:\\a b\\c", '"C:\\a b\\c"'],
+    ["C:\\a b\\", '"C:\\a b\\\\"'],
+    ['say "hi"', '"say \\"hi\\""'],
+    ['a b\\"c', '"a b\\\\\\"c"'],
+    ["C:\\dir\\", "C:\\dir\\"],
+  ])("%s", (input, expected) => {
+    expect(quoteArg(input)).toBe(expected);
   });
 });
 
@@ -69,5 +92,8 @@ describe("WinswService", () => {
     expect(await q("1").status()).toBe("stopped");
     const gone = new WinswService(exe(), fakeRun(() => ({ code: 1060, stdout: "[SC] EnumQueryServicesStatus:OpenService FAILED 1060" })));
     expect(await gone.status()).toBe("missing");
+    expect(await q("3").status()).toBe("stopping");
+    const denied = new WinswService(exe(), fakeRun(() => ({ code: 5, stdout: "[SC] OpenService FAILED 5" })));
+    expect(await denied.status()).toBe("unknown");
   });
 });

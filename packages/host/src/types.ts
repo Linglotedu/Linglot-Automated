@@ -17,7 +17,17 @@ export const KNOWN_SECRET_NAMES = [
 ] as const;
 export type SecretName = (typeof KNOWN_SECRET_NAMES)[number];
 
-export type SecretMeta = { setAt: string; expiresAt?: string };
+export type SecretMeta = { setAt: string; expiresAt?: string; unreadable?: true };
+
+/** A stored secret that cannot be decrypted (moved machine, damaged file). `get` returns undefined; this is what gets logged. */
+export class SecretUnreadableError extends Error {
+  readonly messageVi: string;
+  constructor(readonly secretName: string, cause?: unknown) {
+    super(`Secret ${secretName} is unreadable`, { cause });
+    this.name = "SecretUnreadableError";
+    this.messageVi = `Không đọc được khoá ${secretName} (có thể đã chuyển máy hoặc tệp hỏng). Hãy nhập lại trong Bảng điều khiển.`;
+  }
+}
 
 export interface SecretStore {
   get(name: string): Promise<string | undefined>;
@@ -33,7 +43,7 @@ export interface ServiceControl {
   uninstall(): Promise<void>;
   start(): Promise<void>;
   stop(): Promise<void>;
-  status(): Promise<"running" | "stopped" | "missing">;
+  status(): Promise<"running" | "stopped" | "stopping" | "missing" | "unknown">;
   disable(): Promise<void>;
 }
 

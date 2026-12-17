@@ -25,3 +25,12 @@ export function dpapiCodec(run: RunCommand): Codec {
     },
   };
 }
+
+/**
+ * LocalMachine DPAPI lets any local user who can read the file decrypt it, so the file itself is
+ * limited to SYSTEM and Administrators (by SID, inheritance removed). Throws when icacls fails.
+ */
+export async function protectSecretsFile(run: RunCommand, path: string): Promise<void> {
+  const r = await run("icacls", [path, "/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F"], { timeoutMs: 30_000 });
+  if (r.code !== 0) throw new Error(`Could not restrict ${path} (icacls code ${r.code})`);
+}

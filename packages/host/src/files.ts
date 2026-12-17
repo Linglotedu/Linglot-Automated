@@ -1,19 +1,27 @@
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
-import type { SecretMeta, SecretStore } from "./types.js";
+import { SecretUnreadableError, type SecretMeta, type SecretStore } from "./types.js";
 
 type Entry = { blob: string; setAt: string; expiresAt?: string };
 export type Codec = { encode(plain: string): Promise<string>; decode(blob: string): Promise<string> };
+export type StoreOptions = {
+  mode?: number;
+  /** Runs on the temp file before it replaces the real one (Windows: restrict the ACL). */
+  protect?: (path: string) => Promise<void>;
+  /** Called for a secret that cannot be read or a file that had to be set aside. */
+  onProblem?: (problem: SecretUnreadableError | Error) => void;
+};
 
 const NAME = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 
 /** Writes through a temp file and a rename so a crash never leaves half a file. */
-export async function atomicWrite(file: string, text: string, mode?: number): Promise<void> {
+export async function atomicWrite(file: string, text: string, mode?: number, protect?: (path: string) => Promise<void>): Promise<void> {
   await mkdir(dirname(file), { recursive: true });
   const tmp = join(dirname(file), `.${randomBytes(6).toString("hex")}.tmp`);
   try {
     await writeFile(tmp, text, { encoding: "utf8", ...(mode === undefined ? {} : { mode }) });
+    if (protect) await protect(tmp);
     await rename(tmp, file);
     if (mode !== undefined) await chmod(file, mode).catch(() => undefined);
   } catch (e) {
@@ -21,6 +29,8 @@ export async function atomicWrite(file: string, text: string, mode?: number): Pr
     throw e;
   }
 }
+
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
 /** A JSON file `{ NAME: { blob, setAt, expiresAt? } }`; the codec decides how `blob` protects the value. */
 export class FileSecretStore implements SecretStore {
@@ -30,27 +40,56 @@ export class FileSecretStore implements SecretStore {
     private readonly file: string,
     private readonly codec: Codec,
     private readonly nowIso: () => string,
-    private readonly mode?: number,
+    private readonly opts: StoreOptions = {},
   ) {}
 
+  /** A corrupt or non-object file is moved aside (never deleted) and treated as empty, so keys can be entered again. */
   private async read(): Promise<Record<string, Entry>> {
+    let text: string;
     try {
-      return JSON.parse(await readFile(this.file, "utf8")) as Record<string, Entry>;
+      text = await readFile(this.file, "utf8");
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
       throw e;
     }
+    try {
+      const parsed: unknown = JSON.parse(text);
+      if (isRecord(parsed)) return parsed as Record<string, Entry>;
+    } catch {
+      // fall through to the move-aside below
+    }
+    const aside = `${this.file}.corrupt-${this.nowIso().replace(/[^0-9A-Za-z]/g, "")}`;
+    await rename(this.file, aside);
+    this.opts.onProblem?.(new Error(`Secrets file was unreadable and was moved to ${aside}`));
+    return {};
+  }
+
+  private async entry(name: string): Promise<Entry | undefined> {
+    const all = await this.read();
+    const e = Object.hasOwn(all, name) ? all[name] : undefined;
+    return isRecord(e) ? e : undefined;
+  }
+
+  private async decode(name: string, entry: Entry): Promise<string | undefined> {
+    try {
+      if (typeof entry.blob !== "string") throw new Error("missing blob");
+      return await this.codec.decode(entry.blob);
+    } catch (cause) {
+      this.opts.onProblem?.(new SecretUnreadableError(name, cause));
+      return undefined;
+    }
   }
 
   async get(name: string): Promise<string | undefined> {
-    const entry = (await this.read())[name];
-    return entry === undefined ? undefined : this.codec.decode(entry.blob);
+    const entry = await this.entry(name);
+    return entry === undefined ? undefined : this.decode(name, entry);
   }
 
   async meta(name: string): Promise<SecretMeta | undefined> {
-    const entry = (await this.read())[name];
+    const entry = await this.entry(name);
     if (entry === undefined) return undefined;
-    return { setAt: entry.setAt, ...(entry.expiresAt === undefined ? {} : { expiresAt: entry.expiresAt }) };
+    const base: SecretMeta = { setAt: entry.setAt, ...(entry.expiresAt === undefined ? {} : { expiresAt: entry.expiresAt }) };
+    return (await this.decode(name, entry)) === undefined ? { ...base, unreadable: true } : base;
   }
 
   async list(): Promise<string[]> {
@@ -63,7 +102,7 @@ export class FileSecretStore implements SecretStore {
       const blob = await this.codec.encode(value);
       const all = await this.read();
       all[name] = { blob, setAt: this.nowIso(), ...(opts?.expiresAt === undefined ? {} : { expiresAt: opts.expiresAt }) };
-      await atomicWrite(this.file, JSON.stringify(all, null, 2), this.mode);
+      await atomicWrite(this.file, JSON.stringify(all, null, 2), this.opts.mode, this.opts.protect);
     };
     const next = this.queue.then(run, run);
     this.queue = next.catch(() => undefined);

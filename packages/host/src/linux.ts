@@ -27,7 +27,7 @@ export function createLinuxHost(cfg: MachineConfig, root: string, deps: HostDeps
   return {
     kind: "linux-docker",
     paths: hostPaths(cfg, root),
-    secrets: new FileSecretStore(join(cfg.dataDir, "config", "secrets.json"), plain, nowIso, 0o600),
+    secrets: new FileSecretStore(join(cfg.dataDir, "config", "secrets.json"), plain, nowIso, { mode: 0o600, ...(deps.warn ? { onProblem: (p) => deps.warn?.(p.message) } : {}) }),
     service: linuxService,
     checks: async () => [await diskCheck(cfg.dataDir, statfs)],
   };

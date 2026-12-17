@@ -23,7 +23,7 @@ export function createDevHost(cfg: MachineConfig, root: string, deps: HostDeps):
   return {
     kind: "dev",
     paths: hostPaths(cfg, root),
-    secrets: new FileSecretStore(join(cfg.dataDir, "config", "secrets.dev.json"), plain, nowIso),
+    secrets: new FileSecretStore(join(cfg.dataDir, "config", "secrets.dev.json"), plain, nowIso, { onProblem: (p) => warn(p.message) }),
     service: devService,
     checks: () => Promise.resolve([]),
   };

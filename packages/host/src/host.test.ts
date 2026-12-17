@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { MachineConfig } from "@linglot/core";
 import { createHost, KNOWN_SECRET_NAMES, NotSupportedError } from "./index.js";
-import { fakeRun } from "./fake.js";
+import { fakeRun } from "./fake.test-helper.js";
 
 let dir: string;
 beforeEach(() => {

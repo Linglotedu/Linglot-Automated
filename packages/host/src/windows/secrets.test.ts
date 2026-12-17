@@ -1,10 +1,12 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { existsSync, writeFileSync, mkdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { fakeDpapi, fakeRun } from "../fake.js";
+import { fakeDpapi, fakeRun } from "../fake.test-helper.js";
 import { FileSecretStore } from "../files.js";
-import { dpapiCodec } from "./secrets.js";
+import { SecretUnreadableError } from "../types.js";
+import { dpapiCodec, protectSecretsFile } from "./secrets.js";
 
 let dir: string;
 beforeEach(() => {
@@ -12,13 +14,20 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-const make = (run = fakeDpapi()) => ({ run, store: new FileSecretStore(join(dir, "config", "secrets.enc"), dpapiCodec(run), () => "2026-12-18T00:00:00.000Z") });
+const make = (run = fakeDpapi(), problems: Error[] = []) => ({
+  run,
+  problems,
+  store: new FileSecretStore(join(dir, "config", "secrets.enc"), dpapiCodec(run), () => "2026-12-18T00:00:00.000Z", {
+    protect: (p) => protectSecretsFile(run, p),
+    onProblem: (e) => problems.push(e),
+  }),
+});
 
 describe("DPAPI secret store", () => {
   it("passes the value on stdin, never in arguments", async () => {
     const { run, store } = make();
     await store.set("AI_GEMINI_KEY", "sekrit-value-ă");
-    const call = run.calls[0]!;
+    const call = run.calls.find((x) => x.cmd === "powershell")!;
     expect(call.cmd).toBe("powershell");
     expect(call.args).toEqual(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"]);
     expect(JSON.stringify(call.args)).not.toContain("sekrit");
@@ -60,5 +69,68 @@ describe("DPAPI secret store", () => {
     await expect(store.set("bad name; rm", "x")).rejects.toThrow(/Invalid secret name/);
     const failing = make(fakeRun(() => ({ code: 1, stderr: "boom" })));
     await expect(failing.store.set("SMTP_URL", "x")).rejects.toThrow(/DPAPI call failed/);
+  });
+
+  it("restricts the file to SYSTEM and Administrators on every write, before it replaces the old one", async () => {
+    const { run, store } = make();
+    await store.set("SMTP_URL", "x");
+    await store.set("AI_GROQ_KEY", "y");
+    const icacls = run.calls.filter((x) => x.cmd === "icacls");
+    expect(icacls).toHaveLength(2);
+    expect(icacls[0]!.args.slice(1)).toEqual(["/inheritance:r", "/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F"]);
+    expect(icacls[0]!.args[0]).toMatch(/\.tmp$/);
+  });
+
+  it("does not leave the secret behind when icacls fails", async () => {
+    const run = fakeRun((cmd, _a, o) => (cmd === "icacls" ? { code: 5 } : { stdout: o?.input?.includes("::Protect(") ? "QUJD" : "" }));
+    const { store } = make(run);
+    await expect(store.set("SMTP_URL", "x")).rejects.toThrow(/restrict/);
+    expect(existsSync(join(dir, "config", "secrets.enc"))).toBe(false);
+    expect(readdirSync(join(dir, "config")).filter((f) => f.endsWith(".tmp"))).toEqual([]);
+  });
+});
+
+describe("unreadable secrets", () => {
+  const file = (): string => join(dir, "config", "secrets.enc");
+  const seed = (text: string): void => {
+    mkdirSync(join(dir, "config"), { recursive: true });
+    writeFileSync(file(), text);
+  };
+
+  it("get returns undefined for an undecryptable blob, logs a Vietnamese error, meta says unreadable", async () => {
+    const failDecode = fakeRun((_c, _a, o) => (o?.input?.includes("::Unprotect(") ? { code: 1, stderr: "Key not valid for use in specified state" } : { stdout: "QUJD" }));
+    const { store, problems } = make(failDecode);
+    await store.set("SMTP_URL", "x");
+    expect(await store.get("SMTP_URL")).toBeUndefined();
+    expect(await store.meta("SMTP_URL")).toMatchObject({ unreadable: true, setAt: "2026-12-18T00:00:00.000Z" });
+    const err = problems[0] as SecretUnreadableError;
+    expect(err).toBeInstanceOf(SecretUnreadableError);
+    expect(err.messageVi).toBe("Không đọc được khoá SMTP_URL (có thể đã chuyển máy hoặc tệp hỏng). Hãy nhập lại trong Bảng điều khiển.");
+    expect(await store.list()).toEqual(["SMTP_URL"]);
+  });
+
+  it("a blob that is not base64 is unreadable, not a crash", async () => {
+    seed(JSON.stringify({ SMTP_URL: { blob: "<<<", setAt: "t" }, AI_GROQ_KEY: { setAt: "t" } }));
+    const { store } = make();
+    expect(await store.get("SMTP_URL")).toBeUndefined();
+    expect(await store.get("AI_GROQ_KEY")).toBeUndefined();
+  });
+
+  it.each([["garbage", "{not json"], ["null", "null"], ["an array", "[]"], ["a string", '"x"']])("%s file is moved aside and treated as empty", async (_n, text) => {
+    seed(text);
+    const { store, problems } = make();
+    expect(await store.list()).toEqual([]);
+    const aside = readdirSync(join(dir, "config")).filter((f) => f.startsWith("secrets.enc.corrupt-"));
+    expect(aside).toHaveLength(1);
+    expect(readFileSync(join(dir, "config", aside[0]!), "utf8")).toBe(text);
+    expect(problems).toHaveLength(1);
+    await store.set("SMTP_URL", "again");
+    expect(await store.get("SMTP_URL")).toBe("again");
+  });
+
+  it("inherited property names are not secrets", async () => {
+    const { store } = make();
+    expect(await store.get("constructor")).toBeUndefined();
+    expect(await store.meta("toString")).toBeUndefined();
   });
 });
