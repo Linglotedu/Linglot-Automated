@@ -323,7 +323,7 @@ describe("PluginHost", () => {
   });
 
   it("registers intents and collects jobs and workflows", () => {
-    const job = { id: "tick", cron: "0 8 * * *", run: async () => {} };
+    const job = { id: "tick", schedule: () => ({ cron: "0 8 * * *" }), catchUpMinutes: 60, run: async () => {} };
     const f = feat("rich", {
       jobs: [job], workflows: [{ id: "wf" }],
       actions: [defineAction({ id: "rich/hi", feature: "rich", args: z.object({}), permission: ["scheduler"], idempotencyKey: () => "k", run: () => Promise.resolve({}) })],
@@ -461,7 +461,7 @@ describe("PluginHost", () => {
       actions: [act("half/one"), act("half/two")],
       intents: [{ action: "half/one", feature: "half", patterns: [/\bchao\b/], args: () => ({}) }],
       observers: [{ id: "o", on: "send.done", handle: () => Promise.resolve(void seen.push("ran")) }],
-      jobs: [{ id: "j", cron: "0 8 * * *", run: () => Promise.resolve() }],
+      jobs: [{ id: "j", schedule: () => ({ cron: "0 8 * * *" }), catchUpMinutes: 60, run: () => Promise.resolve() }],
     });
     const host = new PluginHost(platform);
     const report = host.load(pack([f, feat("other")]), ["half", "other"]);

@@ -37,3 +37,4 @@ export * from "./features/templates.js";
 export * from "./features/guarded-db.js";
 export * from "./features/feature.js";
 export * from "./features/plugin-host.js";
+export * from "./scheduler/scheduler.js";

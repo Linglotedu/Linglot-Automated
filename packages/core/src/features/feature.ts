@@ -97,13 +97,19 @@ export function defineObserver<K extends keyof CoreEvents, S = unknown>(o: {
   return o;
 }
 
-/** A recurring job. Task 15 runs it; the host only collects it. */
+/** When a job runs: a cron expression (croner syntax, read in Asia/Ho_Chi_Minh) or one instant. */
+export type ScheduleSpec = { cron: string } | { at: Date };
+
+/** A recurring (or one-off) job. The scheduler runs it; the host only collects it. */
 export type JobDef = {
   id: string;
-  /** Cron expression in Asia/Ho_Chi_Minh. */
-  cron: string;
+  /** Called with the feature's effective settings (for `classId` when the job is per class); re-read after `regenerate`. */
+  schedule: (settings: unknown, classId?: string) => ScheduleSpec;
+  /** One schedule per class, from the pack's class list. */
   perClass?: boolean;
-  run: (ctx: FeatureCtx<AnyEvent>, arg: { classId?: string }) => Promise<void>;
+  /** How long after its due time a missed run still happens (late). Beyond it the run is skipped and reported. */
+  catchUpMinutes: number;
+  run: (ctx: FeatureCtx<AnyEvent>, info: { classId?: string; scheduledFor: Date; late: boolean }) => Promise<void>;
 };
 
 export type WorkflowDef = { id: string };

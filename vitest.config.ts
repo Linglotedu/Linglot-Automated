@@ -3,7 +3,7 @@ import { defineConfig } from "vitest/config";
 const exclude = ["**/node_modules/**", "**/dist/**", "zalo-bot/**", ".tools/**", ".superpowers/**"];
 
 /** Tests that must give the same answer whatever time zone the machine is set to. */
-const timeZoneTests = ["packages/core/src/time/**/*.test.ts"];
+const timeZoneTests = ["packages/core/src/time/**/*.test.ts", "packages/testkit/src/scheduler.integration.test.ts"];
 const timeZones = ["UTC", "Asia/Ho_Chi_Minh", "America/New_York"];
 
 export default defineConfig({

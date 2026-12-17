@@ -1,0 +1,391 @@
+import { Cron } from "croner";
+import type { Db } from "../db/database.js";
+import type { EventBus } from "../events/bus.js";
+import type { CoreEvents } from "../events/types.js";
+import type { FeatureCtx, JobDef, PlatformLog, SchedulePort, ScheduleSpec } from "../features/feature.js";
+import { newCorrelationId, withCorrelation } from "../log/correlation.js";
+import type { Clock } from "../time/clock.js";
+
+export type JobRow = {
+  key: string;
+  feature: string;
+  jobId: string;
+  classId: string | null;
+  nextRunAt: Date | null;
+  lastRunAt: Date | null;
+  lastStatus: "running" | "done" | "error" | "skipped" | null;
+  lastError: string | null;
+  pausedReason: string | null;
+  consecutiveFailures: number;
+};
+
+export type SchedulerDeps = {
+  db: Db;
+  clock: Clock;
+  bus: Pick<EventBus<CoreEvents>, "emit">;
+  log: PlatformLog;
+  /** The loaded jobs (`PluginHost.report().jobs`). Read again on `regenerate`. */
+  jobs: () => { feature: string; job: JobDef }[];
+  /** The feature's context, handed to its jobs. */
+  ctxOf: (feature: string) => FeatureCtx | undefined;
+  /** The feature's effective settings, for the job's `schedule`. */
+  settingsOf: (feature: string, classId?: string) => unknown;
+  /** The pack's classes, for per-class jobs. */
+  listClasses?: () => string[];
+};
+
+const TIME_ZONE = "Asia/Ho_Chi_Minh";
+const MINUTE = 60_000;
+/** A run that starts later than this after its due time counts as late. */
+const LATE_AFTER_MS = MINUTE;
+const FAILURES_BEFORE_PAUSE = 3;
+const TIMER_TRIES = 3;
+const TIMER_RETRY_MS = 5 * MINUTE;
+/** Upper bound on cron steps when looking for the latest missed occurrence. */
+const MAX_OCCURRENCES = 20_000;
+
+type Row = {
+  key: string; feature: string; job_id: string; class_id: string | null; next_run_at: string | null; last_run_at: string | null;
+  last_scheduled_for: string | null; last_status: JobRow["lastStatus"]; last_error: string | null; running_for: string | null;
+  consecutive_failures: number; paused_reason: string | null;
+};
+type TimerRow = { key: string; at: string; handler_id: string; payload_json: string; attempts: number };
+
+const jobKey = (feature: string, jobId: string, classId?: string): string => (classId === undefined ? `${feature}:${jobId}` : `${feature}:${jobId}:${classId}`);
+const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
+const date = (s: string | null): Date | null => (s ? new Date(s) : null);
+const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** The first instant after `from` that `spec` names, or null when there is none. Cron is read in Vietnam time. */
+function nextOf(spec: ScheduleSpec, from: Date, lastScheduledFor: Date | null): Date | null {
+  if ("at" in spec) return lastScheduledFor === null || lastScheduledFor.getTime() < spec.at.getTime() ? spec.at : null;
+  return new Cron(spec.cron, { timezone: TIME_ZONE, paused: true }).nextRun(from);
+}
+
+/**
+ * Runs the features' jobs on their schedules and keeps one-off timers, both in the database so a restart loses
+ * nothing. All waiting goes through the injected Clock. Jobs missed while the bot was down run once if they are
+ * still inside their catch-up window, and are skipped and reported otherwise. Three failing runs in a row pause a job.
+ */
+export class Scheduler implements SchedulePort {
+  private started = false;
+  private readonly cancels = new Map<string, () => void>();
+  private readonly timerCancels = new Map<string, () => void>();
+  private readonly handlers = new Map<string, (payload: unknown) => Promise<void>>();
+  private readonly inflight = new Set<Promise<void>>();
+  private readonly running = new Set<string>();
+  private readonly warnedHandlers = new Set<string>();
+
+  constructor(private readonly d: SchedulerDeps) {}
+
+  /** Re-arms everything stored: runs due jobs (catch-up) and fires due timers. Safe to call once. */
+  start(): void {
+    if (this.started) return;
+    this.started = true;
+    this.reconcile(undefined, true);
+    for (const t of this.d.db.prepare("SELECT * FROM timers").all() as TimerRow[]) this.armTimer(t);
+  }
+
+  async stop(): Promise<void> {
+    this.started = false;
+    for (const c of this.cancels.values()) c();
+    for (const c of this.timerCancels.values()) c();
+    this.cancels.clear();
+    this.timerCancels.clear();
+    while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
+  }
+
+  /** Reads the jobs, classes and settings again and recomputes the next run times (after a settings or timetable change). */
+  regenerate(feature?: string): void {
+    this.reconcile(feature, false);
+  }
+
+  list(): JobRow[] {
+    return (this.d.db.prepare("SELECT * FROM jobs ORDER BY key").all() as Row[]).map((r) => ({
+      key: r.key, feature: r.feature, jobId: r.job_id, classId: r.class_id, nextRunAt: date(r.next_run_at), lastRunAt: date(r.last_run_at),
+      lastStatus: r.last_status, lastError: r.last_error, pausedReason: r.paused_reason, consecutiveFailures: r.consecutive_failures,
+    }));
+  }
+
+  pause(key: string, reason: string): void {
+    if (!this.row(key)) throw new Error(`Unknown job "${key}"`);
+    this.d.db.prepare("UPDATE jobs SET paused_reason = ? WHERE key = ?").run(reason, key);
+    this.disarm(key);
+  }
+
+  /** Clears the pause and the failure count. The next run is the next due time from now; nothing is caught up. */
+  resume(key: string): void {
+    const row = this.row(key);
+    if (!row) throw new Error(`Unknown job "${key}"`);
+    this.d.db.prepare("UPDATE jobs SET paused_reason = NULL, consecutive_failures = 0 WHERE key = ?").run(key);
+    const def = this.defOf(row);
+    if (def) this.setNext(row, def);
+    this.arm(key);
+  }
+
+  // ---- one-off timers (SchedulePort) ----
+
+  once(key: string, at: Date, handlerId: string, payload: unknown): void {
+    this.d.db
+      .prepare("INSERT INTO timers (key, at, handler_id, payload_json, attempts) VALUES (?, ?, ?, ?, 0) ON CONFLICT(key) DO UPDATE SET at = excluded.at, handler_id = excluded.handler_id, payload_json = excluded.payload_json, attempts = 0")
+      .run(key, at.toISOString(), handlerId, JSON.stringify(payload ?? null));
+    if (this.started) this.armTimer(this.d.db.prepare("SELECT * FROM timers WHERE key = ?").get(key) as TimerRow);
+  }
+
+  cancel(key: string): void {
+    this.d.db.prepare("DELETE FROM timers WHERE key = ?").run(key);
+    this.timerCancels.get(key)?.();
+    this.timerCancels.delete(key);
+  }
+
+  /** A timer that came due before its handler existed is fired as soon as the handler registers. */
+  registerHandler(handlerId: string, fn: (payload: unknown) => Promise<void>): void {
+    this.handlers.set(handlerId, fn);
+    this.warnedHandlers.delete(handlerId);
+    if (!this.started) return;
+    for (const t of this.d.db.prepare("SELECT * FROM timers WHERE handler_id = ?").all(handlerId) as TimerRow[]) {
+      if (!this.timerCancels.has(t.key)) this.armTimer(t);
+    }
+  }
+
+  private armTimer(t: TimerRow): void {
+    this.timerCancels.get(t.key)?.();
+    const cancel = this.d.clock.setTimer(new Date(t.at), () => this.track(this.fireTimer(t.key, t.at)));
+    this.timerCancels.set(t.key, cancel);
+  }
+
+  private async fireTimer(key: string, expectedAt: string): Promise<void> {
+    this.timerCancels.delete(key);
+    const t = this.d.db.prepare("SELECT * FROM timers WHERE key = ?").get(key) as TimerRow | undefined;
+    if (!t || t.at !== expectedAt || !this.started) return; // cancelled or replaced meanwhile
+    const handler = this.handlers.get(t.handler_id);
+    if (!handler) {
+      // Kept; fires when the handler registers.
+      if (!this.warnedHandlers.has(t.handler_id)) {
+        this.warnedHandlers.add(t.handler_id);
+        await this.d.bus.emit("alert.raised", {
+          level: "warn",
+          key: `timer-no-handler:${t.handler_id}`,
+          titleVi: "Có hẹn giờ chưa có nơi xử lý",
+          detailVi: `Hẹn giờ "${t.key}" đã đến hạn nhưng chưa có bộ xử lý "${t.handler_id}". Bot sẽ chạy lại khi tính năng đó được nạp.`,
+        });
+      }
+      return;
+    }
+    await withCorrelation(newCorrelationId(), async () => {
+      try {
+        await handler(JSON.parse(t.payload_json));
+        this.d.db.prepare("DELETE FROM timers WHERE key = ? AND at = ?").run(key, t.at);
+      } catch (err) {
+        this.d.log.error({ timer: key, handler: t.handler_id, err: msgOf(err) }, "timer handler failed");
+        if (t.attempts + 1 >= TIMER_TRIES) {
+          this.d.db.prepare("DELETE FROM timers WHERE key = ? AND at = ?").run(key, t.at);
+          await this.d.bus.emit("alert.raised", {
+            level: "warn",
+            key: `timer-failed:${key}`,
+            titleVi: "Hẹn giờ bị lỗi nhiều lần",
+            detailVi: `Hẹn giờ "${key}" lỗi ${TIMER_TRIES} lần liên tiếp nên bot bỏ hẹn giờ này.`,
+          });
+          return;
+        }
+        const retryAt = new Date(this.d.clock.now().getTime() + TIMER_RETRY_MS);
+        this.d.db.prepare("UPDATE timers SET attempts = attempts + 1, at = ? WHERE key = ?").run(retryAt.toISOString(), key);
+        if (this.started) this.armTimer(this.d.db.prepare("SELECT * FROM timers WHERE key = ?").get(key) as TimerRow);
+      }
+    });
+  }
+
+  // ---- recurring jobs ----
+
+  private row(key: string): Row | undefined {
+    return this.d.db.prepare("SELECT * FROM jobs WHERE key = ?").get(key) as Row | undefined;
+  }
+
+  private mustRow(key: string): Row {
+    const r = this.row(key);
+    if (!r) throw new Error(`Job row "${key}" is missing`);
+    return r;
+  }
+
+  private defOf(row: Pick<Row, "feature" | "job_id">): JobDef | undefined {
+    return this.d.jobs().find((j) => j.feature === row.feature && j.job.id === row.job_id)?.job;
+  }
+
+  private track(p: Promise<void>): void {
+    const tracked = p.catch((err: unknown) => this.d.log.error({ err: msgOf(err) }, "scheduler task failed")).finally(() => this.inflight.delete(tracked));
+    this.inflight.add(tracked);
+  }
+
+  private specOf(row: Row, def: JobDef): ScheduleSpec | undefined {
+    try {
+      return def.schedule(this.d.settingsOf(row.feature, row.class_id ?? undefined), row.class_id ?? undefined);
+    } catch (err) {
+      this.d.log.error({ job: row.key, err: msgOf(err) }, "job schedule could not be read");
+      return undefined;
+    }
+  }
+
+  /** Computes and stores next_run_at: the first due time after now. */
+  private setNext(row: Row, def: JobDef): void {
+    const spec = this.specOf(row, def);
+    let next: Date | null = null;
+    if (spec) {
+      try {
+        next = nextOf(spec, this.d.clock.now(), date(row.last_scheduled_for));
+      } catch (err) {
+        this.d.log.error({ job: row.key, err: msgOf(err) }, "job schedule is invalid");
+      }
+    }
+    this.d.db.prepare("UPDATE jobs SET next_run_at = ? WHERE key = ?").run(iso(next), row.key);
+  }
+
+  /** Makes the rows match the loaded jobs and classes, recomputes times, and (on start) catches up. */
+  private reconcile(feature: string | undefined, atStart: boolean): void {
+    const wanted = new Map<string, { feature: string; job: JobDef; classId?: string }>();
+    for (const { feature: f, job } of this.d.jobs()) {
+      if (feature !== undefined && f !== feature) continue;
+      if (job.perClass) {
+        for (const classId of this.d.listClasses?.() ?? []) wanted.set(jobKey(f, job.id, classId), { feature: f, job, classId });
+      } else wanted.set(jobKey(f, job.id), { feature: f, job });
+    }
+    // Rows of per-class jobs for classes that are gone. Rows of unloaded features stay (their pause state must survive).
+    for (const r of this.d.db.prepare("SELECT * FROM jobs").all() as Row[]) {
+      if (feature !== undefined && r.feature !== feature) continue;
+      const def = this.defOf(r);
+      if (def?.perClass && !wanted.has(r.key)) {
+        this.disarm(r.key);
+        this.d.db.prepare("DELETE FROM jobs WHERE key = ?").run(r.key);
+      }
+    }
+    const now = this.d.clock.now();
+    for (const [key, w] of wanted) {
+      const existing = this.row(key);
+      if (!existing) {
+        this.d.db.prepare("INSERT INTO jobs (key, feature, job_id, class_id) VALUES (?, ?, ?, ?)").run(key, w.feature, w.job.id, w.classId ?? null);
+        this.setNext(this.mustRow(key), w.job);
+      } else if (!atStart || existing.next_run_at === null) {
+        // Settings or the timetable may have changed. A due time already in the past is left for catch-up.
+        const pastDue = existing.next_run_at !== null && new Date(existing.next_run_at).getTime() <= now.getTime();
+        if (!pastDue) this.setNext(existing, w.job);
+      }
+      if (atStart) this.catchUp(this.mustRow(key), w.job);
+      this.arm(key);
+    }
+  }
+
+  /** On start: an interrupted run, or a due time in the past, runs once if inside the window; otherwise it is skipped and reported. */
+  private catchUp(row: Row, def: JobDef): void {
+    if (row.paused_reason !== null) return;
+    const now = this.d.clock.now();
+    let scheduledFor: Date | null = null;
+    if (row.last_status === "running" && row.running_for) scheduledFor = new Date(row.running_for);
+    if (row.next_run_at !== null && new Date(row.next_run_at).getTime() <= now.getTime()) {
+      scheduledFor = this.latestDue(row, def, new Date(row.next_run_at), now);
+    }
+    if (scheduledFor === null) return;
+    this.track(this.dispatch(row.key, scheduledFor));
+  }
+
+  /** The last occurrence that is due by `now`, starting from the stored due time. */
+  private latestDue(row: Row, def: JobDef, first: Date, now: Date): Date {
+    const spec = this.specOf(row, def);
+    if (!spec || "at" in spec) return first;
+    const cron = new Cron(spec.cron, { timezone: TIME_ZONE, paused: true });
+    let latest = first;
+    for (let i = 0; i < MAX_OCCURRENCES; i++) {
+      const n = cron.nextRun(latest);
+      if (!n || n.getTime() > now.getTime()) break;
+      latest = n;
+    }
+    return latest;
+  }
+
+  private disarm(key: string): void {
+    this.cancels.get(key)?.();
+    this.cancels.delete(key);
+  }
+
+  private arm(key: string): void {
+    this.disarm(key);
+    if (!this.started) return;
+    const row = this.row(key);
+    if (!row || row.paused_reason !== null || row.next_run_at === null || !this.defOf(row)) return;
+    const due = row.next_run_at;
+    this.cancels.set(key, this.d.clock.setTimer(new Date(due), () => this.track(this.onDue(key, due))));
+  }
+
+  private async onDue(key: string, expected: string): Promise<void> {
+    this.cancels.delete(key);
+    const row = this.row(key);
+    if (!row || !this.started || row.paused_reason !== null || row.next_run_at !== expected) return;
+    const def = this.defOf(row);
+    if (!def) return;
+    await this.dispatch(key, this.latestDue(row, def, new Date(expected), this.d.clock.now()));
+  }
+
+  /** Decides whether the due run still happens, advances the schedule, then runs the job. */
+  private async dispatch(key: string, scheduledFor: Date): Promise<void> {
+    const row = this.row(key);
+    if (!row) return;
+    const def = this.defOf(row);
+    if (!def) return;
+    const now = this.d.clock.now();
+    const lateMs = Math.max(0, now.getTime() - scheduledFor.getTime());
+    // Move on first, so the next occurrence is armed whatever happens to this run.
+    this.d.db.prepare("UPDATE jobs SET last_scheduled_for = ? WHERE key = ?").run(scheduledFor.toISOString(), key);
+    this.setNext(this.mustRow(key), def);
+    this.arm(key);
+
+    if (lateMs > def.catchUpMinutes * MINUTE) {
+      this.d.db.prepare("UPDATE jobs SET last_status = 'skipped', last_error = NULL, running_for = NULL WHERE key = ?").run(key);
+      await this.d.bus.emit("alert.raised", {
+        level: "warn",
+        key: `job-skipped:${key}`,
+        titleVi: "Một công việc định kỳ đã bị bỏ qua",
+        detailVi: `Công việc "${key}" đáng lẽ chạy lúc ${scheduledFor.toISOString()} nhưng bot không chạy kịp trong ${def.catchUpMinutes} phút nên bỏ qua.`,
+      });
+      return;
+    }
+    if (this.running.has(key)) {
+      this.d.log.warn({ job: key }, "job still running; this occurrence is skipped");
+      return;
+    }
+    const ctx = this.d.ctxOf(row.feature);
+    if (!ctx) {
+      this.d.log.error({ job: key }, "job's feature is not loaded");
+      return;
+    }
+    await this.execute(row, def, ctx, scheduledFor, lateMs > LATE_AFTER_MS);
+  }
+
+  private async execute(row: Row, def: JobDef, ctx: FeatureCtx, scheduledFor: Date, late: boolean): Promise<void> {
+    const key = row.key;
+    this.running.add(key);
+    this.d.db.prepare("UPDATE jobs SET last_status = 'running', running_for = ?, last_run_at = ? WHERE key = ?").run(scheduledFor.toISOString(), this.d.clock.now().toISOString(), key);
+    let error: string | undefined;
+    await withCorrelation(newCorrelationId(), async () => {
+      try {
+        await def.run(ctx, { ...(row.class_id !== null ? { classId: row.class_id } : {}), scheduledFor, late });
+      } catch (err) {
+        error = msgOf(err);
+        this.d.log.error({ job: key, err: error }, "job failed");
+      }
+    });
+    this.running.delete(key);
+    if (error === undefined) {
+      this.d.db.prepare("UPDATE jobs SET last_status = 'done', last_error = NULL, running_for = NULL, consecutive_failures = 0 WHERE key = ?").run(key);
+      return;
+    }
+    const failures = (this.row(key)?.consecutive_failures ?? 0) + 1;
+    this.d.db.prepare("UPDATE jobs SET last_status = 'error', last_error = ?, running_for = NULL, consecutive_failures = ? WHERE key = ?").run(error, failures, key);
+    if (failures >= FAILURES_BEFORE_PAUSE) {
+      this.pause(key, `Lỗi ${failures} lần liên tiếp: ${error}`);
+      await this.d.bus.emit("alert.raised", {
+        level: "warn",
+        key: `job-paused:${key}`,
+        titleVi: "Một công việc định kỳ đã bị tạm dừng",
+        detailVi: `Công việc "${key}" lỗi ${failures} lần liên tiếp nên bot tạm dừng nó. Sửa lỗi rồi bật lại trên trang quản trị.`,
+      });
+    }
+  }
+}
