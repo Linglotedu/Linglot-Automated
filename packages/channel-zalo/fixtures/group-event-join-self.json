@@ -1,5 +1,5 @@
 {
-  "type": "join", "act": "join", "threadId": "5500200", "isSelf": false,
+  "type": "join", "act": "join", "threadId": "5500200", "isSelf": true,
   "data": {
     "subType": 1, "groupId": "5500200", "creatorId": "9002002", "groupName": "Nhóm thử nghiệm mới", "sourceId": "9002002",
     "updateMembers": [ { "id": "9000000", "dName": "Linglot Bot", "avatar": "", "type": 0, "avatar_25": "" }, { "id": "9004004", "dName": "Cô Hồng Nhung", "avatar": "", "type": 0, "avatar_25": "" } ],

@@ -7,12 +7,15 @@ export const STUB_OWN_ID = "9000000";
 
 /** A stand-in for zca-js's `Zalo` class and `api`. Nothing here touches the network. */
 export class StubZca {
-  readonly calls = { login: 0, loginQR: 0, sendMessage: [] as unknown[][], addReaction: [] as unknown[][], getGroupInfo: [] as unknown[], listenerStart: 0, listenerStop: 0 };
+  readonly calls = { login: 0, loginQR: 0, sendMessage: [] as unknown[][], addReaction: [] as unknown[][], getGroupInfo: [] as unknown[], listenerStart: 0, listenerStartOpts: [] as unknown[], listenerStop: 0 };
   readonly listeners = new Map<string, Listener[]>();
   nextMsgId = 70001000;
   /** True: every send is echoed back as the account's own message (selfListen), before sendMessage resolves. */
   echo = true;
   loginError: unknown;
+  socketOpen = false;
+  connectOnStart = true;
+  private retryOnClose = false;
   ownId = STUB_OWN_ID;
   sendImpl: ((content: unknown, threadId: string, type: number) => Promise<{ message: { msgId: number } | null }>) | undefined;
   reactImpl: (() => Promise<unknown>) | undefined;
@@ -27,12 +30,19 @@ export class StubZca {
         list.push(cb as unknown as Listener);
         this.listeners.set(event, list);
       },
-      start: () => {
+      // Like zca-js: a second start() while a socket exists throws.
+      start: (opts) => {
+        if (this.socketOpen) throw new Error("Already started");
+        this.socketOpen = true;
+        this.retryOnClose = opts?.retryOnClose === true;
         this.calls.listenerStart++;
-        queueMicrotask(() => this.emit("connected"));
+        this.calls.listenerStartOpts.push(opts);
+        if (this.connectOnStart) queueMicrotask(() => this.emit("connected"));
       },
+      // Like zca-js: only effective while a socket exists (after a close it is a no-op).
       stop: () => {
         this.calls.listenerStop++;
+        this.socketOpen = false;
       },
     },
     sendMessage: async (content, threadId, type) => {
@@ -68,6 +78,17 @@ export class StubZca {
       return this.api;
     },
   });
+
+  /**
+   * The socket closes with `code`, as zca-js's ws.onclose does: reset first (so stop() from a handler is a
+   * no-op), then "disconnected", then either its own scheduled restart (retryOnClose) or "closed".
+   */
+  drop(code: number): void {
+    this.socketOpen = false;
+    this.emit("disconnected", code, "");
+    if (this.retryOnClose) setTimeout(() => this.api.listener.start({ retryOnClose: true }), 0);
+    else this.emit("closed", code, "");
+  }
 
   emit(event: string, ...args: unknown[]): void {
     for (const fn of this.listeners.get(event) ?? []) fn(...args);

@@ -143,7 +143,8 @@ function normalizeGroupEvent(e: Rec, data: Rec, ownId: string): IncomingEvent | 
   const msgId = `ge:${act}:${threadId}:${time}:${members.join(",")}`;
   const ref: MessageRef = { msgId, cliMsgId: msgId, threadId, threadKind: "group" };
   const senderId = str(data.sourceId) ?? "";
-  const fromSelf = e.isSelf === true || senderId === ownId;
+  // zca-js sets isSelf whenever the bot is among the members, which is exactly the bot-added/removed case the core must see.
+  const fromSelf = senderId === ownId;
   return {
     kind: "group",
     msgId,

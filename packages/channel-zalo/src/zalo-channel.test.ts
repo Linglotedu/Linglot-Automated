@@ -109,6 +109,33 @@ describe("sign-in", () => {
     expect(c.status()).toMatchObject({ connected: false, needsQr: true });
   });
 
+  it("stops regenerating the QR after 10 expiries and says so", async () => {
+    let retries = 0;
+    stub.qrScript = async (cb) => {
+      for (let i = 0; i < 10; i++) {
+        await cb({ type: LoginQRCallbackEventType.QRCodeExpired, data: null, actions: { retry: () => retries++, abort: () => {} } });
+      }
+      throw new Error("aborted");
+    };
+    const c = make();
+    await c.start(() => {});
+    await vi.waitFor(() => expect(c.status().reason).toBe("Mã QR hết hạn nhiều lần, mở Bảng điều khiển để thử lại"));
+    expect(retries).toBe(9);
+  });
+
+  it("a throwing onQr does not break the sign-in", async () => {
+    stub.qrScript = async (cb) => {
+      await cb({ type: LoginQRCallbackEventType.QRCodeGenerated, data: { code: "c", image: "AAAA", options: {}, token: "t" }, actions: {} });
+    };
+    const c = make({
+      onQr: () => {
+        throw new Error("admin page down");
+      },
+    });
+    await c.start(() => {});
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+  });
+
   it("refreshes the session file every 30 minutes and stops after stop()", async () => {
     const c = make();
     await c.start(() => {});
@@ -143,6 +170,9 @@ describe("dev host guard (one bot per account)", () => {
   });
 
   it("also refuses when the account is only known after a QR sign-in", async () => {
+    stub.qrScript = async (cb) => {
+      await cb({ type: LoginQRCallbackEventType.GotLoginInfo, data: { cookie: [{ key: "k" }], imei: "prod-imei", userAgent: "ua" }, actions: null });
+    };
     const c = make({ host: "dev", productionAccountId: STUB_OWN_ID });
     await c.start(() => {});
     await vi.waitFor(() => expect(c.status().reason).toBe("dev clone must not sign in to production"));
@@ -173,6 +203,15 @@ describe("incoming events", () => {
     stub.emit("group_event", fixture("group-event-leave"));
     stub.emit("group_event", fixture("group-event-pin-ignored"));
     expect(events.map((e) => [e.kind, e.fromSelf === true])).toEqual([["message", false], ["message", true], ["reaction", false], ["group", false]]);
+  });
+
+  it("bot added to or removed from a group is not fromSelf even though zca-js flags isSelf", async () => {
+    const c = make();
+    await c.start((e) => events.push(e));
+    await flush();
+    stub.emit("group_event", fixture("group-event-join-self"));
+    stub.emit("group_event", fixture("group-event-remove-self"));
+    expect(events.map((e) => [e.groupEvent?.type, e.fromSelf, e.groupEvent?.memberIds?.includes("9000000")])).toEqual([["member_joined", undefined, true], ["self_removed", undefined, true]]);
   });
 
   it("keeps going when the event handler throws", async () => {
@@ -232,6 +271,7 @@ describe("send", () => {
     await clock.advance(1001);
     const sent = await pending;
     expect(sent.cliMsgId).toBeUndefined();
+    expect(logged.some((l) => l.level === "warn" && l.msg.includes("echo did not arrive"))).toBe(true);
     await expect(c.react(ref(sent.msgId, ""), "👍")).rejects.toMatchObject({ maybeSent: false });
   });
 
@@ -256,12 +296,22 @@ describe("send", () => {
   });
 
   it("turns mentionIds into positioned mentions, prepending a name the text lacks", async () => {
+    stub.groupInfo.gridInfoMap["5500100"]!.currentMems = [
+      { id: "9002002", dName: "Cô Lan Anh" },
+      { id: "9003003", dName: "Bé Minh Khôi" },
+    ];
     const c = await ready();
     await c.send({ threadId: "5500100", threadKind: "group", text: "Nhờ @Cô Lan Anh xem giúp", mentionIds: ["9002002"] });
     expect(stub.calls.sendMessage[0]?.[0]).toEqual({ msg: "Nhờ @Cô Lan Anh xem giúp", mentions: [{ uid: "9002002", len: 11, pos: 4 }] });
 
     await c.send({ threadId: "5500100", threadKind: "group", text: "Xem giúp", mentionIds: ["9002002", "9999999"] });
     expect(stub.calls.sendMessage[1]?.[0]).toEqual({ msg: "@Cô Lan Anh Xem giúp", mentions: [{ uid: "9002002", len: 11, pos: 0 }] });
+
+    // positions are computed where each token is placed, even when a prepended name also appears later
+    await c.send({ threadId: "5500100", threadKind: "group", text: "Chào @Bé Minh Khôi", mentionIds: ["9002002", "9003003"] });
+    const sent = stub.calls.sendMessage[2]?.[0] as { msg: string; mentions: { uid: string; pos: number; len: number }[] };
+    expect(sent.msg).toBe("@Cô Lan Anh Chào @Bé Minh Khôi");
+    for (const m of sent.mentions) expect(sent.msg.slice(m.pos, m.pos + m.len)).toBe(m.uid === "9002002" ? "@Cô Lan Anh" : "@Bé Minh Khôi");
   });
 
   it("throws NotSupportedError for images and files", async () => {
@@ -334,16 +384,18 @@ describe("groups", () => {
     expect((stub.calls.getGroupInfo as string[][]).map((b) => b.length)).toEqual([50, 50, 20]);
   });
 
-  it("lists members with names where known and marks the bot itself", async () => {
+  it("derives members from memVerList (currentMems is empty on live groups) and marks the bot itself", async () => {
     const c = make();
     await c.start(() => {});
     await flush();
     expect(await c.groupMembers("5500100")).toEqual([
-      { id: "9002002", displayName: "Cô Lan Anh", isSelf: false },
-      { id: "9000000", displayName: "Linglot Bot", isSelf: true },
+      { id: "9002002", displayName: "", isSelf: false },
+      { id: "9000000", displayName: "", isSelf: true },
       { id: "9003003", displayName: "", isSelf: false },
     ]);
     expect(await c.groupMembers("nope")).toEqual([]);
+    await c.groupMembers("5500200");
+    expect(logged.some((l) => l.level === "warn" && l.msg.includes("only part of this group"))).toBe(true);
   });
 
   it("downloadMedia is not supported yet", async () => {
@@ -352,49 +404,114 @@ describe("groups", () => {
   });
 });
 
-describe("takeover protection", () => {
-  async function ready(): Promise<ZaloChannel> {
-    const c = make();
+describe("takeover protection and reconnection", () => {
+  async function ready(extra: Partial<ZaloChannelOptions> = {}): Promise<ZaloChannel> {
+    const c = make(extra);
     await c.start(() => {});
     await flush();
     return c;
   }
 
-  it("lets zca-js retry the first takeover code and then stops on the second within 10 minutes", async () => {
+  it("starts the listener without zca-js's own retry, which cannot be stopped mid-close", async () => {
+    await ready();
+    expect(stub.calls.listenerStartOpts).toEqual([{ retryOnClose: false }]);
+  });
+
+  it("reconnects after the first takeover code, then halts for good on the second within 10 minutes", async () => {
     const c = await ready();
-    stub.emit("disconnected", 3000, "duplicate");
-    expect(stub.calls.listenerStop).toBe(0);
+    stub.drop(3000);
     expect(c.status()).toMatchObject({ connected: false, reason: "reconnecting" });
-    stub.emit("connected");
+    await clock.advance(5_000);
+    await flush();
+    expect(stub.calls.listenerStart).toBe(2);
     expect(c.status().connected).toBe(true);
     await clock.advance(4 * 60_000);
-    stub.emit("disconnected", 3003, "kicked");
-    expect(stub.calls.listenerStop).toBe(1);
+    stub.drop(3003);
     expect(c.status()).toMatchObject({ connected: false, reason: "another session" });
-    expect(statuses.at(-1)).toMatchObject({ connected: false, reason: "another session" });
+    await clock.advance(60 * 60_000);
+    await flush();
+    expect(stub.calls.listenerStart).toBe(2);
+    expect(c.status()).toMatchObject({ connected: false, reason: "another session" });
+    expect(statuses.at(-1)).toMatchObject({ reason: "another session" });
   });
 
-  it("keeps retrying when the takeover codes are 11 minutes apart or the drops are ordinary", async () => {
+  it("keeps reconnecting when takeover codes are 11 minutes apart", async () => {
     const c = await ready();
-    stub.emit("disconnected", 3000, "");
+    stub.drop(3000);
+    await clock.advance(5_000);
+    await flush();
     await clock.advance(11 * 60_000);
-    stub.emit("disconnected", 3000, "");
-    stub.emit("disconnected", 1006, "");
-    expect(stub.calls.listenerStop).toBe(0);
-    expect(c.status().reason).toBe("reconnecting");
+    stub.drop(3000);
+    await clock.advance(5_000);
+    await flush();
+    expect(stub.calls.listenerStart).toBe(3);
+    expect(c.status().connected).toBe(true);
   });
 
-  it("stops at once on a closed event with a takeover code (zca-js already gave up)", async () => {
-    const c = await ready();
-    stub.emit("closed", 3000, "");
-    expect(stub.calls.listenerStop).toBe(1);
-    expect(c.status()).toMatchObject({ connected: false, reason: "another session" });
+  it("backs off 5 s, 30 s, 2 min, 5 min on repeated failures and resets after a connection", async () => {
+    stub.connectOnStart = false;
+    await ready();
+    const starts: number[] = [stub.calls.listenerStart];
+    for (const wait of [5_000, 30_000, 120_000, 300_000, 300_000]) {
+      stub.drop(1006);
+      await clock.advance(wait - 1);
+      expect(stub.calls.listenerStart).toBe(starts.at(-1));
+      await clock.advance(1);
+      starts.push(stub.calls.listenerStart);
+      expect(stub.calls.listenerStart).toBe(starts.at(-2)! + 1);
+    }
+    stub.emit("connected");
+    stub.drop(1006);
+    await clock.advance(5_000);
+    expect(stub.calls.listenerStart).toBe(starts.at(-1)! + 1);
   });
 
-  it("an ordinary closed event only marks the channel disconnected", async () => {
+  it("channel.stop() during a reconnect wait cancels the restart and leaves no timer", async () => {
     const c = await ready();
-    stub.emit("closed", 1006, "");
-    expect(stub.calls.listenerStop).toBe(0);
-    expect(c.status()).toMatchObject({ connected: false, reason: "connection closed" });
+    stub.drop(1006);
+    c.stop();
+    await clock.advance(10 * 60_000);
+    await flush();
+    expect(stub.calls.listenerStart).toBe(1);
+    expect((clock as unknown as { timers: unknown[] }).timers).toHaveLength(0);
+  });
+
+  it("a manual stop (closed 1000) does not trigger a reconnect", async () => {
+    const c = await ready();
+    c.stop();
+    stub.drop(1000);
+    await clock.advance(10 * 60_000);
+    expect(stub.calls.listenerStart).toBe(1);
+  });
+
+  it("a throwing onStatus does not break reconnection", async () => {
+    const c = await ready({
+      onStatus: () => {
+        throw new Error("ui broke");
+      },
+    });
+    stub.drop(1006);
+    await clock.advance(5_000);
+    await flush();
+    expect(stub.calls.listenerStart).toBe(2);
+    expect(c.status().connected).toBe(true);
+    expect(logged.some((l) => l.msg === "Status callback threw")).toBe(true);
+  });
+
+  it("start() again resets a takeover halt and leaves one live listener", async () => {
+    const c = await ready();
+    stub.drop(3000);
+    await clock.advance(1000);
+    stub.drop(3003);
+    expect(c.status().reason).toBe("another session");
+    stub.socketOpen = false;
+    await c.start((e) => events.push(e));
+    await flush();
+    expect(c.status().connected).toBe(true);
+    stub.emit("message", fixture("user-text"));
+    expect(events).toHaveLength(1); // the old listener's handlers are muted
+    stub.drop(3000);
+    await clock.advance(5_000);
+    expect(stub.calls.listenerStart).toBeGreaterThanOrEqual(3);
   });
 });

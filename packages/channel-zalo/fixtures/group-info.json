@@ -3,21 +3,77 @@
   "unchangedsGroup": [],
   "gridInfoMap": {
     "5500100": {
-      "groupId": "5500100", "name": "Lớp A1", "desc": "", "type": 1, "creatorId": "9002002", "version": "1", "avt": "", "fullAvt": "",
-      "memberIds": [], "adminIds": ["9002002"],
-      "currentMems": [
-        { "id": "9002002", "dName": "Cô Lan Anh", "zaloName": "lananh", "avatar": "", "avatar_25": "", "accountStatus": 0, "type": 0 },
-        { "id": "9000000", "dName": "Linglot Bot", "zaloName": "linglotbot", "avatar": "", "avatar_25": "", "accountStatus": 0, "type": 0 }
+      "groupId": "5500100",
+      "name": "Lớp A1",
+      "desc": "",
+      "type": 1,
+      "creatorId": "9002002",
+      "version": "1",
+      "avt": "",
+      "fullAvt": "",
+      "memberIds": [],
+      "adminIds": [
+        "9002002"
       ],
-      "updateMems": [], "admins": [], "hasMoreMember": 0, "subType": 0, "totalMember": 3, "maxMember": 200,
-      "setting": {}, "createdTime": 1700000000000, "visibility": 0, "globalId": "g1", "e2ee": 0, "extraInfo": { "enable_media_store": 0 },
-      "memVerList": ["9002002_0", "9000000_0", "9003003_0"], "pendingApprove": { "time": 0, "uids": null }
+      "currentMems": [],
+      "updateMems": [],
+      "admins": [],
+      "hasMoreMember": 0,
+      "subType": 0,
+      "totalMember": 3,
+      "maxMember": 200,
+      "setting": {},
+      "createdTime": 1700000000000,
+      "visibility": 0,
+      "globalId": "g1",
+      "e2ee": 0,
+      "extraInfo": {
+        "enable_media_store": 0
+      },
+      "memVerList": [
+        "9002002_0",
+        "9000000_0",
+        "9003003_0"
+      ],
+      "pendingApprove": {
+        "time": 0,
+        "uids": null
+      }
     },
     "5500200": {
-      "groupId": "5500200", "name": "Nhóm thử nghiệm", "desc": "", "type": 1, "creatorId": "9002002", "version": "1", "avt": "", "fullAvt": "",
-      "memberIds": [], "adminIds": [], "currentMems": [], "updateMems": [], "admins": [], "hasMoreMember": 0, "subType": 0,
-      "totalMember": 2, "maxMember": 200, "setting": {}, "createdTime": 1700000000000, "visibility": 0, "globalId": "g2", "e2ee": 0,
-      "extraInfo": { "enable_media_store": 0 }, "memVerList": ["9002002_0", "9000000_0"], "pendingApprove": { "time": 0, "uids": null }
+      "groupId": "5500200",
+      "name": "Nhóm thử nghiệm",
+      "desc": "",
+      "type": 1,
+      "creatorId": "9002002",
+      "version": "1",
+      "avt": "",
+      "fullAvt": "",
+      "memberIds": [],
+      "adminIds": [],
+      "currentMems": [],
+      "updateMems": [],
+      "admins": [],
+      "hasMoreMember": 1,
+      "subType": 0,
+      "totalMember": 2,
+      "maxMember": 200,
+      "setting": {},
+      "createdTime": 1700000000000,
+      "visibility": 0,
+      "globalId": "g2",
+      "e2ee": 0,
+      "extraInfo": {
+        "enable_media_store": 0
+      },
+      "memVerList": [
+        "9002002_0",
+        "9000000_0"
+      ],
+      "pendingApprove": {
+        "time": 0,
+        "uids": null
+      }
     }
   }
 }

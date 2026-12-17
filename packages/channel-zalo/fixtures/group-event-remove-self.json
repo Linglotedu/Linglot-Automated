@@ -1,5 +1,5 @@
 {
-  "type": "remove_member", "act": "remove_member", "threadId": "5500100", "isSelf": false,
+  "type": "remove_member", "act": "remove_member", "threadId": "5500100", "isSelf": true,
   "data": {
     "subType": 1, "groupId": "5500100", "creatorId": "9002002", "groupName": "Lớp A1", "sourceId": "9002002",
     "updateMembers": [ { "id": "9000000", "dName": "Linglot Bot", "avatar": "", "type": 0, "avatar_25": "" } ],

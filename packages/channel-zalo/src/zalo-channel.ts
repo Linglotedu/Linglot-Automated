@@ -18,7 +18,7 @@ import { normalizeZca } from "./normalize.js";
 import { RawMessageCache } from "./raw-cache.js";
 import { emojiToIcon } from "./reactions.js";
 import { SessionStore, type SavedSession } from "./session.js";
-import { TAKEOVER_CODES, TakeoverGuard } from "./takeover.js";
+import { TakeoverGuard } from "./takeover.js";
 
 /** The slice of zca-js's `API` the channel uses. Tests pass a stub of this shape; production passes the real one. */
 export type ZcaApiLike = {
@@ -44,6 +44,8 @@ export type ZcaGroupInfo = {
   memberIds?: string[];
   memVerList?: string[];
   currentMems?: { id: string; dName?: string; zaloName?: string }[];
+  /** Truthy when Zalo returned only part of a large group's member list. */
+  hasMoreMember?: number;
 };
 
 export type ZcaClientLike = {
@@ -85,6 +87,11 @@ export const DEV_PRODUCTION_REASON = "dev clone must not sign in to production";
 export const TAKEOVER_REASON = "another session";
 
 const GROUP_BATCH = 50;
+/** Reconnect waits after a drop; the last one repeats. */
+export const RECONNECT_DELAYS_MS: readonly number[] = [5_000, 30_000, 120_000, 300_000];
+const MAX_QR_EXPIRIES = 10;
+export const QR_EXPIRED_REASON = "Mã QR hết hạn nhiều lần, mở Bảng điều khiển để thử lại";
+
 const PRE_REQUEST_ERROR = /^(Missing|Invalid|Failed to encrypt|Exceed|Thread type|File .* size exceed|This kind of)/u;
 
 /** Maps a zca-js failure to the outbox's retry rule: only errors raised before anything left may be retried. */
@@ -109,7 +116,7 @@ const errName = (err: unknown): string => (err instanceof Error ? err.name : typ
 export class ZaloChannel implements Channel {
   private readonly store: SessionStore;
   private readonly cache: RawMessageCache;
-  private readonly guard = new TakeoverGuard();
+  private guard = new TakeoverGuard();
   private readonly factory: ZcaFactory;
   private api: ZcaApiLike | undefined;
   private ownId = "";
@@ -117,6 +124,11 @@ export class ZaloChannel implements Channel {
   private cancelRefresh: (() => void) | undefined;
   private state: ChannelStatus = { connected: false };
   private stopped = false;
+  /** Bumped on every sign-in so handlers of an older listener go quiet. */
+  private generation = 0;
+  private cancelReconnect: (() => void) | undefined;
+  private reconnectAttempts = 0;
+  private qrExpiries = 0;
 
   constructor(private readonly o: ZaloChannelOptions) {
     this.store = new SessionStore(o.sessionFile);
@@ -126,7 +138,12 @@ export class ZaloChannel implements Channel {
 
   async start(onEvent: (e: IncomingEvent) => void): Promise<void> {
     this.onEvent = onEvent;
+    this.stop(); // a second start() must not leave two listeners or timers behind
     this.stopped = false;
+    this.guard = new TakeoverGuard();
+    this.reconnectAttempts = 0;
+    this.qrExpiries = 0;
+    this.api = undefined;
     const client = this.factory();
     const saved = this.store.load();
     if (saved !== undefined) {
@@ -146,15 +163,19 @@ export class ZaloChannel implements Channel {
     void this.qrSignIn(client).catch((err: unknown) => {
       this.o.log.error({ errName: errName(err) }, "QR sign-in failed");
       // attach() has already recorded its own reason (the dev guard); do not hide it behind a generic one.
-      if (this.state.reason !== DEV_PRODUCTION_REASON) this.setState({ connected: false, needsQr: true, reason: "QR sign-in failed" });
+      if (this.state.reason === DEV_PRODUCTION_REASON) return;
+      this.setState({ connected: false, needsQr: true, reason: this.qrExpiries >= MAX_QR_EXPIRIES ? QR_EXPIRED_REASON : "QR sign-in failed" });
     });
   }
 
   /** Stops listening and the session refresh. Safe to call twice. */
   stop(): void {
     this.stopped = true;
+    this.generation++;
     this.cancelRefresh?.();
     this.cancelRefresh = undefined;
+    this.cancelReconnect?.();
+    this.cancelReconnect = undefined;
     try {
       this.api?.listener.stop();
     } catch {
@@ -216,6 +237,7 @@ export class ZaloChannel implements Channel {
     for (let i = 0; i < ids.length; i += GROUP_BATCH) {
       const { gridInfoMap } = await api.getGroupInfo(ids.slice(i, i + GROUP_BATCH));
       for (const g of Object.values(gridInfoMap)) {
+        if (g.hasMoreMember) this.o.log.warn({ groupId: g.groupId }, "Zalo returned only part of this group's member list (paging comes later)");
         const members = memberList(g, this.ownId);
         groups.push({ id: g.groupId, name: g.name, memberCount: g.totalMember ?? members.length, memberIds: members.map((m) => m.id) });
       }
@@ -225,7 +247,9 @@ export class ZaloChannel implements Channel {
 
   async groupMembers(groupId: string): Promise<MemberInfo[]> {
     const info = (await this.requireApi().getGroupInfo(groupId)).gridInfoMap[groupId];
-    return info === undefined ? [] : memberList(info, this.ownId);
+    if (info === undefined) return [];
+    if (info.hasMoreMember) this.o.log.warn({ groupId }, "Zalo returned only part of this group's member list (paging comes later)");
+    return memberList(info, this.ownId);
   }
 
   downloadMedia(att: AttachmentRef): Promise<LocalFile> {
@@ -239,7 +263,11 @@ export class ZaloChannel implements Channel {
 
   private setState(next: ChannelStatus): void {
     this.state = next;
-    this.o.onStatus?.(this.status());
+    try {
+      this.o.onStatus?.(this.status());
+    } catch (err) {
+      this.o.log.error({ errName: errName(err) }, "Status callback threw");
+    }
   }
 
   private async qrSignIn(client: ZcaClientLike): Promise<void> {
@@ -251,10 +279,15 @@ export class ZaloChannel implements Channel {
   private onQrEvent(e: LoginQRCallbackEvent): void {
     switch (e.type) {
       case LoginQRCallbackEventType.QRCodeGenerated:
-        this.o.onQr(Buffer.from(e.data.image.replace(/^data:image\/png;base64,/u, ""), "base64"));
+        try {
+          this.o.onQr(Buffer.from(e.data.image.replace(/^data:image\/png;base64,/u, ""), "base64"));
+        } catch (err) {
+          this.o.log.error({ errName: errName(err) }, "QR callback threw");
+        }
         break;
       case LoginQRCallbackEventType.QRCodeExpired:
-        e.actions.retry();
+        if (++this.qrExpiries >= MAX_QR_EXPIRIES) e.actions.abort();
+        else e.actions.retry();
         break;
       case LoginQRCallbackEventType.QRCodeScanned:
         this.o.log.info({}, "QR scanned, waiting for confirmation on the phone");
@@ -264,7 +297,7 @@ export class ZaloChannel implements Channel {
         e.actions.abort();
         break;
       case LoginQRCallbackEventType.GotLoginInfo:
-        this.store.save({ imei: e.data.imei, userAgent: e.data.userAgent, cookie: e.data.cookie });
+        // The session is saved in attach(), after the dev guard has seen the account id.
         break;
     }
   }
@@ -288,29 +321,57 @@ export class ZaloChannel implements Channel {
     }
     this.saveSession(api);
     this.armRefresh();
-    this.wire(api);
+    this.wire(api, ++this.generation);
     this.setState({ connected: false, account: { id: ownId, name }, reason: "connecting" });
-    api.listener.start({ retryOnClose: true });
+    // zca-js's own retry cannot be stopped once a close is in flight, so the channel reconnects itself.
+    api.listener.start({ retryOnClose: false });
   }
 
-  private wire(api: ZcaApiLike): void {
+  private wire(api: ZcaApiLike, gen: number): void {
     const l = api.listener;
+    /** Runs a handler only for the current listener, and never lets it throw into zca-js. */
+    const on = <A extends unknown[]>(event: string, fn: (...args: A) => void): void => {
+      l.on(event, ((...args: A) => {
+        if (gen !== this.generation || this.stopped) return;
+        try {
+          fn(...args);
+        } catch (err) {
+          this.o.log.error({ errName: errName(err), event }, "Zalo listener handler threw");
+        }
+      }) as unknown as (...args: never[]) => void);
+    };
     const ingest = (raw: unknown): void => this.ingest(raw);
-    l.on("message", ingest);
-    l.on("reaction", ingest);
-    l.on("group_event", ingest);
-    l.on("connected", () => {
+    on("message", ingest);
+    on("reaction", ingest);
+    on("group_event", ingest);
+    on("connected", () => {
+      this.reconnectAttempts = 0;
       this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: true, since: this.o.clock.now() });
     });
-    l.on("disconnected", (code: number) => {
+    on("disconnected", () => this.setState({ ...this.state, connected: false, reason: "reconnecting" }));
+    // With retryOnClose off, "closed" follows every drop and is the one place that decides what happens next.
+    on("closed", (code: number) => {
       if (this.guard.onClose(code, this.o.clock.now()) === "stop") this.haltForTakeover();
-      else this.setState({ ...this.state, connected: false, reason: "reconnecting" });
+      else this.scheduleReconnect(api, gen);
     });
-    l.on("closed", (code: number) => {
-      if (TAKEOVER_CODES.includes(code)) this.haltForTakeover();
-      else this.setState({ ...this.state, connected: false, reason: "connection closed" });
+    on("error", (err: unknown) => this.o.log.warn({ errName: errName(err) }, "Zalo listener error"));
+  }
+
+  private scheduleReconnect(api: ZcaApiLike, gen: number): void {
+    this.cancelReconnect?.();
+    const delay = RECONNECT_DELAYS_MS[Math.min(this.reconnectAttempts, RECONNECT_DELAYS_MS.length - 1)] as number;
+    this.reconnectAttempts++;
+    this.setState({ ...this.state, connected: false, reason: "reconnecting" });
+    this.cancelReconnect = this.o.clock.setTimer(new Date(this.o.clock.now().getTime() + delay), () => {
+      this.cancelReconnect = undefined;
+      if (gen !== this.generation || this.stopped) return;
+      try {
+        api.listener.start({ retryOnClose: false });
+      } catch (err) {
+        this.o.log.warn({ errName: errName(err) }, "Zalo reconnect failed to start");
+        this.scheduleReconnect(api, gen);
+      }
     });
-    l.on("error", (err: unknown) => this.o.log.warn({ errName: errName(err) }, "Zalo listener error"));
   }
 
   private haltForTakeover(): void {
@@ -367,7 +428,8 @@ export class ZaloChannel implements Channel {
 
   /** Zalo's send reply has no cliMsgId; our own echo (selfListen) does. Waits briefly for it. */
   private async learnCliMsgId(msgId: string): Promise<string | undefined> {
-    await this.cache.waitFor(msgId, this.o.echoWaitMs ?? 3000);
+    const arrived = await this.cache.waitFor(msgId, this.o.echoWaitMs ?? 3000);
+    if (!arrived) this.o.log.warn({ msgId }, "Own message echo did not arrive; reactions to it need a cliMsgId");
     return this.cachedCliMsgId(msgId);
   }
 
@@ -395,10 +457,15 @@ export class ZaloChannel implements Channel {
       const name = names.get(uid);
       return name ? [{ uid, token: `@${name}` }] : [];
     });
-    const missing = wanted.filter((w) => !text.includes(w.token));
-    const prefix = missing.length > 0 ? `${missing.map((w) => w.token).join(" ")} ` : "";
+    const prefixed: { uid: string; pos: number; len: number }[] = [];
+    let prefix = "";
+    for (const w of wanted.filter((x) => !text.includes(x.token))) {
+      prefixed.push({ uid: w.uid, pos: prefix.length, len: w.token.length });
+      prefix += `${w.token} `;
+    }
+    const inText = wanted.filter((x) => text.includes(x.token)).map((w) => ({ uid: w.uid, pos: prefix.length + text.indexOf(w.token), len: w.token.length }));
     const msg = prefix + text;
-    const mentions = wanted.map((w) => ({ uid: w.uid, len: w.token.length, pos: msg.indexOf(w.token) }));
+    const mentions = [...prefixed, ...inText];
     if (wanted.length < ids.length) this.o.log.warn({ unknown: ids.length - wanted.length }, "Some mentioned members are not in the group");
     return { msg, mentions };
   }
