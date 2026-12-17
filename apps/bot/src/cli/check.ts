@@ -2,6 +2,7 @@ import { channelContractChecks, loadMachineConfig, type CheckResult } from "@lin
 import { fileLog, type Command } from "./common.js";
 
 export const CHECK_REFUSAL_VI = "Bot đang không chạy; `check` không đăng nhập Zalo từ bản phát triển.";
+export const CHECK_REJECTED_VI = "Bot đang chạy nhưng từ chối kết nối (sai mã).";
 const CONFIRM_VI = "Bot chính trên máy thật đã DỪNG chưa? Hai phiên Zalo cùng lúc sẽ đá nhau ra. Gõ \"co\" nếu đã dừng: ";
 
 function print(out: (l: string) => void, results: CheckResult[]): number {
@@ -17,7 +18,12 @@ function print(out: (l: string) => void, results: CheckResult[]): number {
 export const check: Command = async (env, { flags, dataDir }) => {
   const machine = loadMachineConfig(dataDir);
   const answer = await env.adminClient(machine).check();
-  if (answer.reachable) return print(env.out, answer.results);
+  if (answer.state === "ok") return print(env.out, answer.results);
+  if (answer.state === "refused") {
+    // A bot is running: never sign in beside it.
+    env.err(`${CHECK_REJECTED_VI} (HTTP ${answer.status})`);
+    return 1;
+  }
   if (flags["allow-signin"] !== true || machine.host !== "dev") {
     env.err(CHECK_REFUSAL_VI);
     return 1;

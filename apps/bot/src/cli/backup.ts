@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { createBackup, DB_FILE, isEncryptedBackup, loadMachineConfig, openDatabase, prepareMove, restoreBackup } from "@linglot/core";
-import { lockHolder } from "@linglot/runtime";
+import { acquireBotLock, BotLockedError } from "@linglot/runtime";
 import { moveHost, stamp, type Command } from "./common.js";
 
 /**
@@ -43,15 +43,25 @@ export const restore: Command = async (env, { flags, positionals, dataDir }) => 
     env.err("Cần chỉ ra tệp sao lưu: restore <tệp>");
     return 1;
   }
-  const holder = lockHolder(dataDir);
-  if (holder) {
-    env.err(`Bot đang chạy (tiến trình ${holder.pid}); dừng bot trước khi khôi phục.`);
-    return 1;
+  // Hold the lock for the whole restore, so the bot cannot start on a half-restored folder.
+  let lock;
+  try {
+    lock = acquireBotLock(dataDir, { startedAt: env.clock.now().toISOString() });
+  } catch (err) {
+    if (err instanceof BotLockedError) {
+      env.err(`Bot đang chạy (tiến trình ${err.pid}); dừng bot trước khi khôi phục.`);
+      return 3;
+    }
+    throw err;
   }
-  const machine = loadMachineConfig(dataDir);
-  const host = env.createHost(machine);
-  const passphrase = (await isEncryptedBackup(file)) ? await env.askSecret("Mật khẩu của bản sao lưu: ") : undefined;
-  await restoreBackup({ clock: env.clock, file, dataDir, force: flags.force === true, host: moveHost(host), ...(passphrase !== undefined ? { passphrase } : {}) });
-  env.out(`Đã khôi phục ${file} vào ${dataDir}.`);
-  return 0;
+  try {
+    const machine = loadMachineConfig(dataDir);
+    const host = env.createHost(machine);
+    const passphrase = (await isEncryptedBackup(file)) ? await env.askSecret("Mật khẩu của bản sao lưu: ") : undefined;
+    await restoreBackup({ clock: env.clock, file, dataDir, force: flags.force === true, host: moveHost(host), ...(passphrase !== undefined ? { passphrase } : {}) });
+    env.out(`Đã khôi phục ${file} vào ${dataDir}.`);
+    return 0;
+  } finally {
+    lock.release();
+  }
 };

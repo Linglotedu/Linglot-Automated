@@ -1,4 +1,6 @@
-import { existsSync, mkdirSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, DB_FILE, Directory, Dispatcher, Drafts,
@@ -6,6 +8,7 @@ import {
   openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID,
   type AiClient, type AlertLimits, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
+  copyDatabase, preMigrateBackupFile, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
 } from "@linglot/core";
 import { aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
@@ -52,6 +55,8 @@ export type BotStatus = {
   queue: { queued: number; drafts: number };
   features: LoadReport;
   familyHold?: string;
+  /** Why the bot is not working normally (`needs-attention`, `failed`). */
+  reasonVi?: string;
 };
 
 /** The wired services, for the admin page (Task 24) and the test bot (Task 23b). */
@@ -96,6 +101,52 @@ export class BotRefusedError extends Error {
   }
 }
 
+/** The bot could not start. `reasonVi` is what `health.json`, the launcher and the admin page show. */
+export class BotStartError extends Error {
+  constructor(readonly kind: "config" | "database" | "migration" | "other", readonly reasonVi: string, options?: { cause?: unknown }) {
+    super(`Bot could not start (${kind}): ${reasonVi}`, options);
+    this.name = "BotStartError";
+  }
+}
+
+export const DB_BROKEN_VI = "Cơ sở dữ liệu bị lỗi — dùng Khôi phục trong Bảng điều khiển";
+
+/** The Vietnamese reason for a start-up failure. */
+export function startFailureVi(err: unknown): string {
+  if (err instanceof BotRefusedError) return err.messageVi;
+  if (err instanceof BotStartError) return err.reasonVi;
+  if (err instanceof MigrationError) return `Cập nhật cơ sở dữ liệu thất bại (${err.owner}/${err.id}): ${msgOf(err.cause)}. Báo Tri; bản sao lưu trước khi cập nhật vẫn còn.`;
+  return `Bot không khởi động được: ${msgOf(err)}`;
+}
+
+/** Process exit code for a start-up failure: 2 moved (the launcher idles), 3 locked (it retries after back-off), 1 anything else. */
+export function startExitCode(err: unknown): number {
+  if (err instanceof BotRefusedError) return err.reason === "moved" ? 2 : 3;
+  return 1;
+}
+
+/** Reads machine.yaml, turning any problem into a Vietnamese `BotStartError`. */
+export function loadMachineConfigVi(dataDir: string): MachineConfig {
+  try {
+    return loadMachineConfig(dataDir);
+  } catch (err) {
+    throw new BotStartError("config", `Không đọc được tệp cấu hình máy (machine.yaml): ${msgOf(err)}`, { cause: err });
+  }
+}
+
+/** Leaves a critical alert where the next start (or the launcher) picks it up, when the database cannot hold it. */
+function writePendingAlert(dataDir: string, now: Date, a: { key: string; titleVi: string; detailVi: string }): void {
+  try {
+    const dir = join(dataDir, "alerts", "pending");
+    mkdirSync(dir, { recursive: true });
+    const name = `${now.toISOString().replace(/[-:.]/g, "")}-${a.key.replace(/[^a-z0-9-]/gi, "-")}.json`;
+    writeFileSync(join(dir, `${name}.tmp`), JSON.stringify({ level: "critical", ...a, at: now.toISOString() }));
+    renameSync(join(dir, `${name}.tmp`), join(dir, name));
+  } catch {
+    // best effort: health.json still carries the reason
+  }
+}
+
 export const MOVED_MESSAGE_VI = "Dữ liệu trên máy này đã được chuyển sang máy khác (có tệp MOVED.txt). Bot không chạy ở đây nữa. Xóa MOVED.txt nếu thật sự muốn chạy lại trên máy này.";
 
 /** Sends nothing to Zalo; the outbox still records the message as sent (dry run). */
@@ -134,6 +185,24 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
  * else is opened. Nothing is sent and the channel is not started until `start()`.
  */
 export async function compose(o: ComposeOptions): Promise<Bot> {
+  try {
+    return await composeBot(o);
+  } catch (err) {
+    // A refused lock belongs to the bot that holds it: its health.json is not ours to overwrite.
+    if (!(err instanceof BotRefusedError && err.reason === "locked")) {
+      try {
+        writeFailedHeartbeat(join(o.dataDir, "health.json"), { at: o.clock.now(), reasonVi: startFailureVi(err), version: o.version ?? DEV_VERSION });
+      } catch {
+        // the folder may not be writable; the error is still thrown
+      }
+    }
+    throw err;
+  }
+}
+
+const DEV_VERSION = "0.0.0-dev";
+
+async function composeBot(o: ComposeOptions): Promise<Bot> {
   const { dataDir, clock } = o;
   if (isMoved(dataDir)) throw new BotRefusedError("moved", MOVED_MESSAGE_VI);
   let lock: BotLock;
@@ -144,8 +213,9 @@ export async function compose(o: ComposeOptions): Promise<Bot> {
     throw err;
   }
 
-  const version = o.version ?? "0.0.0-dev";
+  const version = o.version ?? DEV_VERSION;
   let phase: BotPhase = "starting";
+  let reasonVi: string | undefined;
   let features: LoadReport = { loaded: [], failed: [] };
   let dispatcherRef: Dispatcher | undefined;
   let dbRef: Db | undefined;
@@ -158,6 +228,7 @@ export async function compose(o: ComposeOptions): Promise<Bot> {
       phase: live, version, pid: process.pid, dryRun: o.dryRun, channel,
       queue: { queued: count("queued"), drafts: count("draft") }, features,
       ...(hold !== undefined ? { familyHold: hold } : {}),
+      ...(reasonVi !== undefined ? { reasonVi } : {}),
     };
   };
   const heartbeat = new Heartbeat({
@@ -168,20 +239,41 @@ export async function compose(o: ComposeOptions): Promise<Bot> {
       const s = status();
       return { ...s, phase: s.phase === "stopped" ? "stopping" : s.phase };
     },
+    onError: (err) => log?.warn({ err: msgOf(err) }, "heartbeat could not be written"),
   });
   heartbeat.beat();
 
   const ownsLog = o.log === undefined;
   let log: ClosableLogger | undefined;
   let db: Db | undefined;
+  let alertsRef: Alerts | undefined;
   try {
-    const machine = loadMachineConfig(dataDir);
+    const machine = loadMachineConfigVi(dataDir);
     log = o.log ?? createLogger({ dir: join(dataDir, "logs"), clock });
     const logger = log;
     mkdirSync(join(dataDir, "db"), { recursive: true });
-    db = openDatabase(join(dataDir, DB_FILE));
-    dbRef = db;
-    const integrity = integrityCheck(db);
+    let integrity: string;
+    try {
+      db = openDatabase(join(dataDir, DB_FILE));
+      dbRef = db;
+      integrity = integrityCheck(db);
+    } catch (err) {
+      integrity = msgOf(err);
+    }
+    if (integrity !== "ok") {
+      // Nothing may run (or migrate) on a damaged database. The alert cannot be stored in it: send it straight to
+      // Telegram and leave a pending file.
+      const alert = { key: "db.integrity", titleVi: "Cơ sở dữ liệu bị lỗi, bot không khởi động", detailVi: `Kiểm tra toàn vẹn báo: ${integrity}. ${DB_BROKEN_VI}.` };
+      logger.error({ integrity }, "database integrity check failed; not starting");
+      try {
+        await new TelegramSink({ getSecret: (n) => o.host.secrets.get(n), log: logger }).send({ level: "critical", ...alert, at: clock.now() });
+      } catch (err) {
+        logger.warn({ err: msgOf(err) }, "integrity alert could not be sent");
+      }
+      writePendingAlert(dataDir, clock.now(), alert);
+      throw new BotStartError("database", DB_BROKEN_VI);
+    }
+    if (!db) throw new Error("database not open");
     await sweepStaging(dataDir, clock);
 
     // Core and AI schema first (M6). A database that already has data is snapshotted before its first pending migration.
@@ -193,10 +285,9 @@ export async function compose(o: ComposeOptions): Promise<Bot> {
       ownerOrder: ["core", "ai"],
       beforeFirst: () => {
         if (!hadSchema) return;
-        const dir = join(dataDir, "backups");
-        mkdirSync(dir, { recursive: true });
-        const file = join(dir, `pre-migrate-${clock.now().toISOString().replace(/[-:]/g, "").slice(0, 15)}.sqlite`);
+        const file = preMigrateBackupFile(dataDir, clock.now());
         theDb.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+        prunePreMigrateBackups(dataDir);
       },
     });
     const broken = base.failures[0];
@@ -219,14 +310,12 @@ export async function compose(o: ComposeOptions): Promise<Bot> {
         return { maxPerMinute: s.maxPerMinute, maxPerMinutePerSink: s.maxPerMinutePerSink, maxCriticalPerMinute: s.maxCriticalPerMinute };
       },
     });
+    alertsRef = alerts;
     const stopAlerts = alerts.start();
     try {
       await alerts.drainPendingFiles(join(dataDir, "alerts", "pending"));
     } catch (err) {
       logger.warn({ err: msgOf(err) }, "pending alert files could not be read");
-    }
-    if (integrity !== "ok") {
-      alerts.raise({ level: "critical", key: "db.integrity", titleVi: "Cơ sở dữ liệu có lỗi khi khởi động", detailVi: `Kiểm tra toàn vẹn báo: ${integrity}. Báo Tri ngay; bản sao lưu gần nhất vẫn còn.` });
     }
 
     const pinned = (): { controlGroupId?: string; testGroupId?: string } => ({
@@ -338,6 +427,7 @@ export async function compose(o: ComposeOptions): Promise<Bot> {
       scheduler, alerts, plugins, pipeline, ai, launcher, checkClock: () => maintenance.checkClock(),
     };
     const theDb3 = db;
+    let stopping = false;
 
     return {
       services,
@@ -347,46 +437,92 @@ export async function compose(o: ComposeOptions): Promise<Bot> {
         asks.resume();
         dispatcher.start();
         broadcasts.start();
+        phase = "running";
         channelStart = channel.start((e) => void pipeline.handle(e)).catch((err: unknown) => {
           logger.error({ err: msgOf(err) }, "channel failed to start");
+          if (phase === "running") {
+            phase = "needs-attention";
+            reasonVi = `Kênh Zalo không khởi động được: ${msgOf(err)}`;
+            heartbeat.beat();
+          }
           alerts.raise({ level: "critical", key: "channel.start", titleVi: "Không kết nối được Zalo", detailVi: `Kênh Zalo không khởi động được: ${msgOf(err)}` });
         });
-        phase = "running";
         heartbeat.start();
         void maintenance.checkClock().catch((err: unknown) => logger.warn({ err: msgOf(err) }, "clock check failed"));
         logger.info({ version, dryRun: o.dryRun, loaded: features.loaded.length, failed: features.failed.length }, "bot started");
         return Promise.resolve();
       },
       async stop() {
-        if (phase === "stopped") return;
+        if (phase === "stopped" || stopping) return;
+        stopping = true;
         phase = "stopping";
         heartbeat.beat();
-        (channel as Channel & { stop?: () => void }).stop?.();
-        await channelStart;
-        await scheduler.stop();
-        broadcasts.stop();
-        await dispatcher.stop();
-        await asks.idle();
-        await workflows.idle();
-        await alerts.flush();
-        stopAlerts();
-        heartbeat.stop();
-        heartbeat.beat();
-        launcher.close();
-        logger.info({}, "bot stopped");
-        phase = "stopped";
-        dbRef = undefined;
-        theDb3.close();
-        if (ownsLog) await logger.close();
-        lock.release();
+        try {
+          (channel as Channel & { stop?: () => void }).stop?.();
+          await channelStart;
+          // Let messages already being handled finish (their replies still need the database), at most 10 s.
+          if (!(await pipeline.idle(10_000))) logger.warn({}, "messages still in progress at shutdown were abandoned");
+          await scheduler.stop();
+          broadcasts.stop();
+          await dispatcher.stop();
+          await asks.idle();
+          await workflows.idle();
+          await alerts.flush();
+        } catch (err) {
+          logger.error({ err: msgOf(err) }, "error while stopping");
+        } finally {
+          stopAlerts();
+          heartbeat.stop();
+          heartbeat.beat();
+          launcher.close();
+          logger.info({}, "bot stopped");
+          phase = "stopped";
+          dbRef = undefined;
+          try {
+            theDb3.close();
+          } finally {
+            if (ownsLog) await logger.close();
+            lock.release();
+          }
+        }
       },
     };
   } catch (err) {
     heartbeat.stop();
+    log?.error({ err: msgOf(err) }, "bot could not start");
+    try {
+      await alertsRef?.flush();
+    } catch {
+      // never hide the start-up error
+    }
     dbRef = undefined;
-    db?.close();
-    if (ownsLog) await log?.close();
-    lock.release();
+    try {
+      db?.close();
+    } finally {
+      if (ownsLog) await log?.close();
+      lock.release();
+    }
     throw err;
   }
+}
+
+/**
+ * A throwaway copy of a data folder for `start --dry-run`: the database (backup API), `config/` and `zalo/`. The bot
+ * then runs there, so a dry run never writes to the live folder. The caller deletes the folder afterwards.
+ */
+export async function prepareDryRunDataDir(liveDir: string): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "linglot-dry-run-"));
+  const live = join(liveDir, DB_FILE);
+  if (existsSync(live)) {
+    mkdirSync(join(dir, "db"), { recursive: true });
+    // With no -wal file nothing is waiting to be checkpointed, so the file alone is consistent; copying it avoids
+    // opening the live database, which would leave SQLite's -wal/-shm files in the live folder. A running bot has
+    // a -wal: then the backup API copies it safely.
+    if (existsSync(`${live}-wal`)) await copyDatabase(live, join(dir, DB_FILE));
+    else copyFileSync(live, join(dir, DB_FILE));
+  }
+  for (const sub of ["config", "zalo"]) {
+    if (existsSync(join(liveDir, sub))) cpSync(join(liveDir, sub), join(dir, sub), { recursive: true });
+  }
+  return dir;
 }

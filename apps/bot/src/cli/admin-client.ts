@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import type { CheckResult } from "@linglot/core";
 
-export type AdminCheck = { reachable: false } | { reachable: true; results: CheckResult[] };
+/** `down`: no bot answers. `refused`: a bot answers but rejects us (wrong token). `ok`: the check ran. */
+export type AdminCheck = { state: "down" } | { state: "refused"; status: number } | { state: "ok"; results: CheckResult[] };
 
 /** How the command line talks to the running bot's admin API (Task 24 serves it on 127.0.0.1). */
 export interface AdminClient {
@@ -11,7 +12,7 @@ export interface AdminClient {
 
 /**
  * The admin API over HTTP. The token is read from `data/config/admin-token` and sent as `Authorization: Bearer`.
- * Anything other than a JSON answer (no server, no token, refused) counts as "not reachable".
+ * No server (or no token file) is `down`; a non-OK answer (401, 403, …) is `refused`.
  */
 export function httpAdminClient(o: { port: number; tokenFile: string; fetchImpl: typeof fetch; timeoutMs?: number }): AdminClient {
   return {
@@ -20,18 +21,23 @@ export function httpAdminClient(o: { port: number; tokenFile: string; fetchImpl:
       try {
         token = readFileSync(o.tokenFile, "utf8").trim();
       } catch {
-        return { reachable: false };
+        return { state: "down" };
       }
+      let res: Response;
       try {
-        const res = await o.fetchImpl(`http://127.0.0.1:${o.port}/api/check`, {
+        res = await o.fetchImpl(`http://127.0.0.1:${o.port}/api/check`, {
           headers: { authorization: `Bearer ${token}` },
           signal: AbortSignal.timeout(o.timeoutMs ?? 60_000),
         });
-        if (!res.ok) return { reachable: false };
-        const body = (await res.json()) as { results?: CheckResult[] };
-        return Array.isArray(body.results) ? { reachable: true, results: body.results } : { reachable: false };
       } catch {
-        return { reachable: false };
+        return { state: "down" };
+      }
+      if (!res.ok) return { state: "refused", status: res.status };
+      try {
+        const body = (await res.json()) as { results?: CheckResult[] };
+        return Array.isArray(body.results) ? { state: "ok", results: body.results } : { state: "refused", status: res.status };
+      } catch {
+        return { state: "refused", status: res.status };
       }
     },
   };
@@ -40,7 +46,7 @@ export function httpAdminClient(o: { port: number; tokenFile: string; fetchImpl:
 /** For tests: answers with what it was given. */
 export class FakeAdminClient implements AdminClient {
   calls = 0;
-  constructor(private readonly answer: AdminCheck = { reachable: false }) {}
+  constructor(private readonly answer: AdminCheck = { state: "down" }) {}
   check(): Promise<AdminCheck> {
     this.calls++;
     return Promise.resolve(this.answer);

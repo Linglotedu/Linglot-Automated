@@ -1,4 +1,7 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -8,7 +11,7 @@ import {
   type Channel, type FeatureDef, type PackDef,
 } from "@linglot/core";
 import { createHost } from "@linglot/host";
-import { BotRefusedError, compose, FakeLauncherLink, type Bot } from "@linglot/runtime";
+import { acquireBotLock, BotRefusedError, BotStartError, compose, DB_BROKEN_VI, FakeLauncherLink, startFailureVi, type Bot } from "@linglot/runtime";
 import { FakeAi, FakeChannel, FakeClock } from "@linglot/testkit";
 import { FakeAdminClient, type AdminClient } from "./cli/admin-client.js";
 import { devCoreFolder, type CliEnv } from "./cli/env.js";
@@ -33,9 +36,23 @@ const statusFeature: FeatureDef = defineFeature({
       idempotencyKey: () => "status-once",
       run: () => Promise.resolve({ messageVi: "Bot vẫn chạy tốt." }),
     }),
+    defineAction({
+      id: "fixture-status/slow", feature: "fixture-status", args: z.object({}), permission: ["role:bql"],
+      idempotencyKey: () => "slow-once",
+      run: async () => {
+        slowStarted = true;
+        await slowGate;
+        return { messageVi: "Xong việc chậm." };
+      },
+    }),
   ],
-  intents: [{ action: "fixture-status/status", feature: "fixture-status", patterns: [/^trang thai$/], args: () => ({}) }],
+  intents: [
+    { action: "fixture-status/status", feature: "fixture-status", patterns: [/^trang thai$/], args: () => ({}) },
+    { action: "fixture-status/slow", feature: "fixture-status", patterns: [/^viec cham$/], args: () => ({}) },
+  ],
 });
+let slowStarted = false;
+let slowGate: Promise<void> = Promise.resolve();
 const fixturePack: PackDef<unknown> = definePack({ id: "fixture", migrations: [], services: () => ({}), features: [statusFeature] });
 
 let dir: string;
@@ -50,9 +67,8 @@ function writeMachine(yaml: string): void {
 }
 
 async function makeBot(over: Partial<Parameters<typeof compose>[0]> = {}): Promise<Bot> {
-  const machine = loadMachineConfig(dir);
   const bot = await compose({
-    dataDir: dir, root: dir, host: createHost(machine, dir, { warn: () => {} }), channel, ai: new FakeAi(), clock, dryRun: false,
+    dataDir: dir, root: dir, host: over.host ?? createHost(loadMachineConfig(dir), dir, { warn: () => {} }), channel, ai: new FakeAi(), clock, dryRun: false,
     pack: fixturePack, assetsRoot, fetchImpl: fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5, ...over,
   });
   bots.push(bot);
@@ -123,6 +139,59 @@ describe("compose", () => {
     expect(bot.services.db.prepare("SELECT state FROM outbox").all()).toEqual([{ state: "sent" }]);
   });
 
+  it("waits for a message still being handled before closing the database on stop", async () => {
+    let open: () => void = () => {};
+    slowStarted = false;
+    slowGate = new Promise<void>((r) => (open = r));
+    const bot = await makeBot();
+    bot.services.directory.upsertGroup({ zaloId: CONTROL, name: "Điều hành", memberCount: 4 });
+    bot.services.directory.grantRole(BQL, "bql");
+    bot.services.modes.set("fixture-status", "auto", { kind: "admin-page" }, "test");
+    await bot.start();
+    channel.deliver({ threadId: CONTROL, senderId: BQL, msgId: "m-slow", text: "việc chậm" });
+    for (let i = 0; i < 50 && !slowStarted; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(slowStarted).toBe(true);
+    const stopped = bot.stop();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(bot.status().phase).toBe("stopping");
+    open();
+    await stopped;
+    const db = openDatabase(join(dir, "db", "linglot.sqlite"));
+    try {
+      expect(db.prepare("SELECT idempotency_key, state FROM outbox").all()).toEqual([{ idempotency_key: "reply:m-slow", state: "queued" }]);
+    } finally {
+      db.close();
+    }
+    expect(existsSync(join(dir, "bot.lock"))).toBe(false);
+  });
+
+  it("goes to needs-attention, not running, when the channel cannot start", async () => {
+    const broken: Channel = Object.assign(Object.create(channel) as FakeChannel, { start: () => Promise.reject(new Error("mất mạng")) });
+    const bot = await makeBot({ channel: broken });
+    await bot.start();
+    for (let i = 0; i < 50 && bot.status().phase === "running"; i++) await new Promise((r) => setTimeout(r, 5));
+    expect(bot.status()).toMatchObject({ phase: "needs-attention", reasonVi: "Kênh Zalo không khởi động được: mất mạng" });
+    expect(readHeartbeat(join(dir, "health.json"))?.phase).toBe("needs-attention");
+  });
+
+  it("does not start (or migrate) on a damaged database and says so in health.json", async () => {
+    mkdirSync(join(dir, "db"), { recursive: true });
+    writeFileSync(join(dir, "db", "linglot.sqlite"), "đây không phải cơ sở dữ liệu ".repeat(400));
+    const err = await makeBot().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BotStartError);
+    expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "failed", reasonVi: DB_BROKEN_VI });
+    expect(readdirSync(join(dir, "alerts", "pending")).length).toBe(1);
+    expect(existsSync(join(dir, "bot.lock"))).toBe(false);
+  });
+
+  it("writes a failed health.json naming machine.yaml when it cannot be read", async () => {
+    const host = createHost(loadMachineConfig(dir), dir, { warn: () => {} });
+    writeMachine("host: [không hợp lệ\n");
+    const err = await makeBot({ host }).catch((e: unknown) => e);
+    expect(startFailureVi(err)).toMatch(/^Không đọc được tệp cấu hình máy \(machine\.yaml\): /);
+    expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "failed" });
+  });
+
   it("holds family sends at start when the clock is off", async () => {
     const off = (() => Promise.resolve(new Response(null, { headers: { date: new Date(clock.now().getTime() - 10 * 60_000).toUTCString() } }))) as unknown as typeof fetch;
     const bot = await makeBot({ fetchImpl: off });
@@ -167,7 +236,7 @@ describe("command line", () => {
     await clock.advance(1);
     for (let i = 0; i < 50 && !out.some((l) => l.includes("đang chạy")); i++) await new Promise((r) => setTimeout(r, 20));
     expect(out.join("\n")).toContain("đang chạy");
-    expect(await runCli(["start", "--fake-channel"], env({ waitForShutdown: () => Promise.resolve() }))).toBe(2);
+    expect(await runCli(["start", "--fake-channel"], env({ waitForShutdown: () => Promise.resolve() }))).toBe(3);
     expect(err.join("\n")).toContain("Đã có một bot khác đang chạy");
     shutdown();
     expect(await first).toBe(0);
@@ -202,7 +271,7 @@ describe("command line", () => {
   });
 
   it("check prints the running bot's results", async () => {
-    const admin = new FakeAdminClient({ reachable: true, results: [{ id: "start-status", ok: true, detailVi: "đã kết nối" }] });
+    const admin = new FakeAdminClient({ state: "ok", results: [{ id: "start-status", ok: true, detailVi: "đã kết nối" }] });
     expect(await runCli(["check"], env({ adminClient: () => admin }))).toBe(0);
     expect(out).toEqual(["✓ start-status: đã kết nối"]);
   });
@@ -243,5 +312,82 @@ describe("command line", () => {
     expect(await runCli(["backup"], env())).toBe(0);
     expect(out[0]).toMatch(/linglot-manual-\d{8}-\d{6}\.tar\.gz/);
     expect(readFileSync(join(dir, "config", "machine.yaml"), "utf8")).toContain("dev");
+  });
+
+  it("start with a bad machine.yaml exits 1 and leaves a failed health.json with the reason", async () => {
+    writeMachine("adminPort: \"không phải số\"\n");
+    expect(await runCli(["start", "--fake-channel"], env())).toBe(1);
+    const hb = readHeartbeat(join(dir, "health.json"));
+    expect(hb?.phase).toBe("failed");
+    expect(hb?.reasonVi).toMatch(/^Không đọc được tệp cấu hình máy \(machine\.yaml\)/);
+    expect(err.join("\n")).toContain("machine.yaml");
+  });
+
+  it("start on a moved folder exits 2 and says why in health.json", async () => {
+    writeFileSync(join(dir, "MOVED.txt"), "đã chuyển");
+    expect(await runCli(["start", "--fake-channel"], env())).toBe(2);
+    expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "failed", reasonVi: expect.stringContaining("MOVED.txt") as unknown });
+  });
+
+  it("start --dry-run runs on a copy and never writes to the live data folder", async () => {
+    mkdirSync(join(dir, "db"), { recursive: true });
+    const db = openDatabase(join(dir, "db", "linglot.sqlite"));
+    migrateDatabase(db, { pack: fixturePack, clock, log: { info: () => {}, warn: () => {}, error: () => {} }, ai: new FakeAi(), assetsRoot });
+    db.close();
+    const snapshot = (): string => listTree(dir).map((f) => `${f}:${createHash("sha256").update(readFileSync(join(dir, f))).digest("hex")}`).join("\n");
+    const before = snapshot();
+    const run = runCli(["start", "--dry-run", "--fake-channel"], env());
+    for (let i = 0; i < 100 && !out.some((l) => l.includes("đang chạy")); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(out.join("\n")).toContain("(chạy thử: không gửi gì)");
+    const copy = /bản sao dữ liệu: (.+?) \(/.exec(out[0] ?? "")?.[1];
+    expect(copy && existsSync(join(copy, "health.json"))).toBe(true);
+    expect(snapshot().split("\n")).toEqual(before.split("\n"));
+    shutdown();
+    expect(await run).toBe(0);
+    expect(snapshot()).toBe(before);
+    expect(existsSync(copy!)).toBe(false);
+  });
+
+  it("check says a running bot rejected the token instead of offering to sign in", async () => {
+    expect(await runCli(["check", "--allow-signin"], env({ adminClient: () => new FakeAdminClient({ state: "refused", status: 401 }) }))).toBe(1);
+    expect(err.join("\n")).toContain("Bot đang chạy nhưng từ chối kết nối (sai mã)");
+  });
+
+  it("migrate refuses a moved folder (2) and a running bot (3); restore refuses a running bot (3)", async () => {
+    const lock = acquireBotLock(dir, { startedAt: clock.now().toISOString() });
+    try {
+      expect(await runCli(["migrate"], env())).toBe(3);
+      expect(await runCli(["restore", join(dir, "x.tar.gz")], env())).toBe(3);
+    } finally {
+      lock.release();
+    }
+    writeFileSync(join(dir, "MOVED.txt"), "đã chuyển");
+    expect(await runCli(["migrate"], env())).toBe(2);
+  });
+});
+
+function listTree(root: string, rel = ""): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(join(root, rel), { withFileTypes: true })) {
+    const p = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) out.push(...listTree(root, p));
+    else out.push(p);
+  }
+  return out.sort();
+}
+
+describe("run-time import graph", () => {
+  it("loading the start command does not load the test runner", () => {
+    const startUrl = pathToFileURL(fileURLToPath(new URL("../dist/cli/start.js", import.meta.url))).href;
+    const code = [
+      "import { registerHooks } from 'node:module';",
+      "const seen = [];",
+      "registerHooks({ resolve(s, c, next) { const r = next(s, c); seen.push(r.url); return r; } });",
+      `await import(${JSON.stringify(startUrl)});`,
+      "console.log(JSON.stringify({ n: seen.length, vitest: seen.filter((u) => /vitest/.test(u)) }));",
+    ].join("\n");
+    const result = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", code], { encoding: "utf8" })) as { n: number; vitest: string[] };
+    expect(result.n).toBeGreaterThan(10);
+    expect(result.vitest).toEqual([]);
   });
 });

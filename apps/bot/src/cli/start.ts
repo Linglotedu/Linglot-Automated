@@ -1,43 +1,66 @@
-import { isMoved, loadMachineConfig, type Channel } from "@linglot/core";
-import { BotRefusedError, compose, MOVED_MESSAGE_VI } from "@linglot/runtime";
-import { FakeChannel } from "@linglot/testkit";
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
+import { isMoved, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
+import { compose, loadMachineConfigVi, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureVi } from "@linglot/runtime";
 import { fileLog, type Command } from "./common.js";
 
 /**
  * `start [--dry-run] [--fake-channel] [--i-stopped-production]`: runs the bot until it is told to stop.
- * Exit 2 when it refuses to run here (moved data folder, another bot on the same data).
+ * Exit codes: 2 the data folder was moved (the launcher idles), 3 another bot holds the lock (the launcher retries
+ * after its back-off), 1 any other start-up failure (`health.json` says why, in Vietnamese).
+ * `--dry-run` always runs on a throwaway copy of the data folder: the live folder is never written.
  */
-export const start: Command = async (env, { flags, dataDir }) => {
-  if (isMoved(dataDir)) {
+export const start: Command = async (env, { flags, dataDir: liveDir }) => {
+  const dryRun = flags["dry-run"] === true;
+  if (isMoved(liveDir)) {
     env.err(MOVED_MESSAGE_VI);
+    if (!dryRun) writeFailedHeartbeat(join(liveDir, "health.json"), { at: env.clock.now(), reasonVi: MOVED_MESSAGE_VI, version: env.version });
     return 2;
   }
-  const machine = loadMachineConfig(dataDir);
-  const host = env.createHost(machine);
+  const dataDir = dryRun ? await prepareDryRunDataDir(liveDir) : liveDir;
   const log = fileLog(dataDir, env.clock);
-  let channel: Channel;
-  try {
-    channel = flags["fake-channel"]
-      ? new FakeChannel({ clock: env.clock })
-      : env.createChannel({ machine, log, clock: env.clock, allowProductionInDev: flags["i-stopped-production"] === true });
-  } catch (err) {
+  const cleanup = async (): Promise<void> => {
     await log.close();
-    throw err;
+    if (dryRun) await rm(dataDir, { recursive: true, force: true });
+  };
+  if (dryRun) {
+    env.out(`Chạy thử trên bản sao dữ liệu: ${dataDir} (thư mục dữ liệu thật không bị ghi; bản sao bị xóa khi dừng).`);
+    log.info({ copy: dataDir }, "dry run on a copy of the data folder");
   }
+
+  let machine: MachineConfig;
+  try {
+    machine = loadMachineConfigVi(dataDir);
+  } catch (err) {
+    const reasonVi = startFailureVi(err);
+    log.error({ err: err instanceof Error ? err.message : String(err) }, "machine config could not be read");
+    writeFailedHeartbeat(join(dataDir, "health.json"), { at: env.clock.now(), reasonVi, version: env.version });
+    env.err(reasonVi);
+    await cleanup();
+    return 1;
+  }
+
   let bot;
   try {
+    const host = env.createHost(machine);
+    let channel: Channel;
+    if (flags["fake-channel"]) {
+      // Loaded only here, from the entry that does not pull in the test runner.
+      const { FakeChannel } = await import("@linglot/testkit/fakes");
+      channel = new FakeChannel({ clock: env.clock });
+    } else {
+      channel = env.createChannel({ machine, log, clock: env.clock, allowProductionInDev: flags["i-stopped-production"] === true });
+    }
     bot = await compose({
-      dataDir, root: env.root, host, channel, clock: env.clock, dryRun: flags["dry-run"] === true, pack: env.pack, assetsRoot: env.assetsRoot,
+      dataDir, root: env.root, host, channel, clock: env.clock, dryRun, pack: env.pack, assetsRoot: env.assetsRoot,
       version: env.version, fetchImpl: env.fetchImpl, log,
       ...(env.ai ? { ai: env.ai } : {}), ...(env.launcher ? { launcher: env.launcher } : {}),
     });
   } catch (err) {
-    await log.close();
-    if (err instanceof BotRefusedError) {
-      env.err(err.messageVi);
-      return 2;
-    }
-    throw err;
+    log.error({ err: err instanceof Error ? err.message : String(err) }, "bot could not start");
+    env.err(startFailureVi(err));
+    await cleanup();
+    return startExitCode(err);
   }
   await bot.start();
   const s = bot.status();
@@ -46,6 +69,6 @@ export const start: Command = async (env, { flags, dataDir }) => {
   await env.waitForShutdown();
   env.out("Đang dừng bot…");
   await bot.stop();
-  await log.close();
+  await cleanup();
   return 0;
 };

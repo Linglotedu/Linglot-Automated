@@ -1,10 +1,12 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createLauncherLink, FakeLauncherLink, type IpcProcess } from "./launcher-link.js";
+import { writeHeartbeat } from "@linglot/core";
 import { acquireBotLock, BotLockedError, LOCK_FILE, lockHolder } from "./lock.js";
 
+const T1 = "2026-12-18T03:00:00.000Z";
 let dir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), "dữ liệu thử nghiệm-"));
@@ -13,11 +15,11 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("bot lock", () => {
   it("refuses a second bot on the same data folder in this process, and allows one after release", () => {
-    const a = acquireBotLock(dir, { startedAt: "t1" });
-    expect(JSON.parse(readFileSync(join(dir, LOCK_FILE), "utf8"))).toEqual({ pid: process.pid, startedAt: "t1" });
-    expect(() => acquireBotLock(dir, { startedAt: "t2" })).toThrow(BotLockedError);
+    const a = acquireBotLock(dir, { startedAt: T1 });
+    expect(JSON.parse(readFileSync(join(dir, LOCK_FILE), "utf8"))).toEqual({ pid: process.pid, startedAt: T1 });
+    expect(() => acquireBotLock(dir, { startedAt: T1 })).toThrow(BotLockedError);
     a.release();
-    const b = acquireBotLock(dir, { startedAt: "t3" });
+    const b = acquireBotLock(dir, { startedAt: T1 });
     b.release();
     expect(lockHolder(dir)).toBeUndefined();
   });
@@ -26,20 +28,42 @@ describe("bot lock", () => {
     writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 999_999, startedAt: "hôm qua" }));
     let err: unknown;
     try {
-      acquireBotLock(dir, { startedAt: "t", alive: () => true });
+      acquireBotLock(dir, { startedAt: T1, alive: () => true });
     } catch (e) {
       err = e;
     }
     expect(err).toBeInstanceOf(BotLockedError);
     expect((err as BotLockedError).messageVi).toContain("999999");
-    expect(lockHolder(dir, () => true)?.pid).toBe(999_999);
+    expect(lockHolder(dir, { now: new Date(T1), alive: () => true })?.pid).toBe(999_999);
   });
 
   it("takes over a lock left by a process that no longer exists", () => {
     writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 999_999, startedAt: "hôm qua" }));
-    const lock = acquireBotLock(dir, { startedAt: "bây giờ", alive: () => false });
-    expect(JSON.parse(readFileSync(lock.file, "utf8"))).toMatchObject({ pid: process.pid, startedAt: "bây giờ" });
+    const lock = acquireBotLock(dir, { startedAt: T1, alive: () => false });
+    expect(JSON.parse(readFileSync(lock.file, "utf8"))).toMatchObject({ pid: process.pid, startedAt: T1 });
     lock.release();
+  });
+});
+
+describe("bot lock and reused PIDs", () => {
+  const hb = (pid: number, at: string): void =>
+    writeHeartbeat(join(dir, "health.json"), { at, version: "1", pid, phase: "running", channel: { connected: true }, queue: { queued: 0, drafts: 0 }, features: { loaded: [], failed: [] } });
+
+  it("takes over when the PID is alive but its own heartbeat stopped more than 3 minutes ago (PID reused)", () => {
+    writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 999_999, startedAt: "hôm qua" }));
+    hb(999_999, "2026-12-18T02:50:00.000Z");
+    const lock = acquireBotLock(dir, { startedAt: T1, alive: () => true });
+    expect(JSON.parse(readFileSync(lock.file, "utf8"))).toEqual({ pid: process.pid, startedAt: T1 });
+    expect(existsSync(`${lock.file}.${process.pid}.tmp`)).toBe(false);
+    lock.release();
+  });
+
+  it("still refuses when that PID's heartbeat is fresh, or the heartbeat belongs to another PID", () => {
+    writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 999_999, startedAt: "hôm qua" }));
+    hb(999_999, "2026-12-18T02:58:30.000Z");
+    expect(() => acquireBotLock(dir, { startedAt: T1, alive: () => true })).toThrow(BotLockedError);
+    hb(123, "2026-12-18T01:00:00.000Z");
+    expect(() => acquireBotLock(dir, { startedAt: T1, alive: () => true })).toThrow(BotLockedError);
   });
 });
 
