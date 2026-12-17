@@ -1,4 +1,4 @@
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, open, readFile, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { SecretUnreadableError, type SecretMeta, type SecretStore } from "./types.js";
@@ -20,8 +20,16 @@ export async function atomicWrite(file: string, text: string, mode?: number, pro
   await mkdir(dirname(file), { recursive: true });
   const tmp = join(dirname(file), `.${randomBytes(6).toString("hex")}.tmp`);
   try {
-    await writeFile(tmp, text, { encoding: "utf8", ...(mode === undefined ? {} : { mode }) });
+    // Create empty, restrict, and only then write: the secret never sits in a file others could open.
+    await (await open(tmp, "wx", mode)).close();
     if (protect) await protect(tmp);
+    const fh = await open(tmp, "r+");
+    try {
+      await fh.writeFile(text, "utf8");
+      await fh.sync();
+    } finally {
+      await fh.close();
+    }
     await rename(tmp, file);
     if (mode !== undefined) await chmod(file, mode).catch(() => undefined);
   } catch (e) {
