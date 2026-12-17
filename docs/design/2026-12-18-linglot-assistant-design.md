@@ -6,6 +6,7 @@
 | Date | 18/12/2026 |
 | Source rules | [`docs/reference/quy-che-chuyen-mon-linglot.md`](../reference/quy-che-chuyen-mon-linglot.md) |
 | Prototype | `zalo-bot/` (zca-js sign-in, AI gateway with fallback, reply pacing, 13 offline checks) |
+| Platform | [Base platform design](2026-12-18-base-platform-design.md). Where the two differ on platform matters (settings and where they live, shadow drafts, code layout, install, update, deployment), the base design wins. |
 
 ---
 
@@ -49,7 +50,8 @@ cô Hà having to chase anyone, and every action it takes can be traced and undo
 - The account is a plain member in every group, not an admin.
 
 Group names are not fully consistent ("IE9- NHÓM CHÍNH- Linglot", "IE8- NHÓM CHÍNH"), so the
-bot maps groups to classes through a roster, not by parsing names (§7.2).
+bot matches group names against the student sheet with fuzzy matching and a confidence, and
+asks staff to confirm unsure matches (see the base design §6.3).
 
 ---
 
