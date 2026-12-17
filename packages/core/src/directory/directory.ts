@@ -1,0 +1,228 @@
+import type { Db } from "../db/database.js";
+import type { Clock } from "../time/clock.js";
+import { normalizeVi } from "../time/normalize-vi.js";
+import { DirectoryRepo, type GroupRow, type MemberRow } from "./repo.js";
+
+/** Roles are strings; packs add their own with `Directory.registerRoles`. */
+export type Role = string;
+export const CORE_ROLES = ["admin", "bql", "staff"] as const;
+
+export type GroupKind = "main" | "private" | "control" | "staff" | "one_to_one" | "test" | "unknown";
+
+export type Evidence = { source: "rule" | "sheet" | "ai" | "person"; detail: string; at: Date };
+
+export type GroupRecord = {
+  zaloId: string;
+  name: string;
+  memberCount: number;
+  active: boolean;
+  kind: GroupKind;
+  /** Opaque to core. */
+  classId?: string;
+  /** Opaque to core (the Linglot pack stores its student id here). */
+  subjectId?: string;
+  confidence: number;
+  evidence?: Evidence;
+  /** True only when the current classification's evidence is from a person. */
+  confirmed: boolean;
+};
+
+export type MemberRecord = {
+  groupZaloId: string;
+  personZaloId: string;
+  role: Role;
+  subjectId?: string;
+  confidence: number;
+  evidence: Evidence;
+  confirmed: boolean;
+};
+
+export type Classification = {
+  kind: GroupKind;
+  classId?: string;
+  subjectId?: string;
+  confidence: number;
+  evidence: Evidence;
+};
+
+export type DirectoryLogger = { warn(obj: Record<string, unknown>, msg?: string): void };
+
+function toGroup(r: GroupRow): GroupRecord {
+  const g: GroupRecord = {
+    zaloId: r.zalo_id,
+    name: r.name,
+    memberCount: r.member_count,
+    active: r.active === 1,
+    kind: r.kind as GroupKind,
+    confidence: r.confidence,
+    confirmed: r.evidence_source === "person",
+  };
+  if (r.class_id !== null) g.classId = r.class_id;
+  if (r.subject_id !== null) g.subjectId = r.subject_id;
+  if (r.evidence_source !== "" && r.evidence_at !== null) {
+    g.evidence = { source: r.evidence_source as Evidence["source"], detail: r.evidence_detail, at: new Date(r.evidence_at) };
+  }
+  return g;
+}
+
+function toMember(r: MemberRow): MemberRecord {
+  const m: MemberRecord = {
+    groupZaloId: r.group_zalo_id,
+    personZaloId: r.person_zalo_id,
+    role: r.role,
+    confidence: r.confidence,
+    evidence: { source: r.evidence_source as Evidence["source"], detail: r.evidence_detail, at: new Date(r.evidence_at) },
+    confirmed: r.evidence_source === "person",
+  };
+  if (r.subject_id !== null) m.subjectId = r.subject_id;
+  return m;
+}
+
+/**
+ * People, roles and groups. Core knows nothing about students or classes: class and subject ids are opaque.
+ * A classification or member role confirmed by a person is never replaced by another source.
+ */
+export class Directory {
+  private readonly repo: DirectoryRepo;
+  private readonly roles = new Set<string>(CORE_ROLES);
+
+  constructor(
+    db: Db,
+    private readonly clock: Pick<Clock, "now">,
+    private readonly log?: DirectoryLogger,
+  ) {
+    this.repo = new DirectoryRepo(db);
+  }
+
+  /** Packs add their roles (gv, ta, hs, ph, ...). Safe to call more than once. */
+  registerRoles(roles: string[]): void {
+    for (const r of roles) this.roles.add(r);
+  }
+
+  private requireRole(role: string): void {
+    if (!this.roles.has(role)) throw new Error(`Unknown role "${role}"`);
+  }
+
+  private stamp(): string {
+    return this.clock.now().toISOString();
+  }
+
+  upsertGroup(g: { zaloId: string; name: string; memberCount: number }): { created: boolean; renamedFrom?: string } {
+    const existing = this.repo.group(g.zaloId);
+    if (!existing) {
+      this.repo.insertGroup(g.zaloId, g.name, g.memberCount, this.stamp());
+      return { created: true };
+    }
+    this.repo.updateGroupInfo(g.zaloId, g.name, g.memberCount, this.stamp());
+    if (normalizeVi(existing.name) !== normalizeVi(g.name)) return { created: false, renamedFrom: existing.name };
+    return { created: false };
+  }
+
+  setGroupActive(zaloId: string, active: boolean): void {
+    this.repo.setActive(zaloId, active, this.stamp());
+  }
+
+  classifyGroup(zaloId: string, c: Classification): void {
+    const existing = this.repo.group(zaloId);
+    if (!existing) throw new Error(`Unknown group ${zaloId}`);
+    if (existing.evidence_source === "person" && c.evidence.source !== "person") {
+      this.log?.warn({ zaloId, source: c.evidence.source, kind: c.kind }, "classification ignored: group already confirmed by a person");
+      return;
+    }
+    this.repo.writeClassification(
+      zaloId,
+      {
+        kind: c.kind,
+        classId: c.classId ?? null,
+        subjectId: c.subjectId ?? null,
+        confidence: c.confidence,
+        source: c.evidence.source,
+        detail: c.evidence.detail,
+        evidenceAt: c.evidence.at.toISOString(),
+      },
+      this.stamp(),
+    );
+  }
+
+  /** Records person evidence for the group's current classification. */
+  confirmGroup(zaloId: string, by: string): void {
+    const g = this.repo.group(zaloId);
+    if (!g) throw new Error(`Unknown group ${zaloId}`);
+    this.repo.writeClassification(
+      zaloId,
+      {
+        kind: g.kind,
+        classId: g.class_id,
+        subjectId: g.subject_id,
+        confidence: 1,
+        source: "person",
+        detail: `confirmed by ${by}`,
+        evidenceAt: this.stamp(),
+      },
+      this.stamp(),
+    );
+  }
+
+  group(zaloId: string): GroupRecord | null {
+    const r = this.repo.group(zaloId);
+    return r ? toGroup(r) : null;
+  }
+
+  /** Active groups of a class. */
+  groupsOfClass(classId: string): GroupRecord[] {
+    return this.repo.groupsOfClass(classId).map(toGroup);
+  }
+
+  /** Active groups whose classification no person has confirmed. */
+  unconfirmed(): GroupRecord[] {
+    return this.repo.unconfirmed().map(toGroup);
+  }
+
+  setMemberRole(
+    groupZaloId: string,
+    personZaloId: string,
+    r: { role: Role; subjectId?: string; confidence: number; evidence: Evidence },
+  ): void {
+    this.requireRole(r.role);
+    const existing = this.repo.member(groupZaloId, personZaloId);
+    if (existing?.evidence_source === "person" && r.evidence.source !== "person") {
+      this.log?.warn(
+        { groupZaloId, personZaloId, source: r.evidence.source, role: r.role },
+        "member role ignored: already confirmed by a person",
+      );
+      return;
+    }
+    this.repo.writeMember({
+      group_zalo_id: groupZaloId,
+      person_zalo_id: personZaloId,
+      role: r.role,
+      subject_id: r.subjectId ?? null,
+      confidence: r.confidence,
+      evidence_source: r.evidence.source,
+      evidence_detail: r.evidence.detail,
+      evidence_at: r.evidence.at.toISOString(),
+    });
+  }
+
+  memberRole(groupZaloId: string, personZaloId: string): MemberRecord | null {
+    const r = this.repo.member(groupZaloId, personZaloId);
+    return r ? toMember(r) : null;
+  }
+
+  membersOf(groupZaloId: string): MemberRecord[] {
+    return this.repo.members(groupZaloId).map(toMember);
+  }
+
+  grantRole(personZaloId: string, role: Role, scope?: { classId?: string }): void {
+    this.requireRole(role);
+    this.repo.grant(personZaloId, role, scope?.classId ?? "", this.stamp());
+  }
+
+  revokeRole(personZaloId: string, role: Role, scope?: { classId?: string }): void {
+    this.repo.revoke(personZaloId, role, scope?.classId ?? "");
+  }
+
+  rolesOf(personZaloId: string): { role: Role; classId?: string }[] {
+    return this.repo.roles(personZaloId).map((r) => (r.class_id === "" ? { role: r.role } : { role: r.role, classId: r.class_id }));
+  }
+}

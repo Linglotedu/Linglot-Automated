@@ -14,3 +14,4 @@ export * from "./channel/channel.js";
 export * from "./events/types.js";
 export * from "./events/bus.js";
 export * from "./archive/archive.js";
+export * from "./directory/directory.js";
