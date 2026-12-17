@@ -88,7 +88,7 @@ function build(): void {
     },
   };
   pipeline = new Pipeline({
-    archive: flaky, probe: rules, directory, events, asks, commands: bus, resolver, outbox, settings, pinned, log: noop,
+    archive: flaky, probe: rules, directory, events, asks, commands: bus, resolver, outbox, settings, pinned, clock, log: noop,
     meId: () => channel.status().account?.id,
   });
   void channel.start((e) => void pipeline.handle(e));
@@ -302,5 +302,21 @@ describe("pipeline", () => {
     expect(alertKeys).toEqual(["pipeline-error:intent"]);
     expect(channel.sent).toEqual([]);
     expect(seen).toEqual(["m1"]);
+  });
+
+  it("abandons a hanging observer after the stage timeout, raises an alert and processes the next event", async () => {
+    let hang = true;
+    events.on("message.received", () => (hang ? new Promise<void>(() => {}) : undefined));
+    say({ msgId: "h1", text: "trạng thái" });
+    say({ msgId: "h2", text: "trạng thái" });
+    await clock.advance(10_000);
+    expect(alertKeys).toEqual([]);
+    expect(row("h2")).toBeUndefined(); // still queued behind the hung stage
+    await clock.advance(25_000);
+    expect(alertKeys).toContain("pipeline-timeout:observers");
+    expect(row("h2")).toBeDefined();
+    hang = false;
+    await settle(60_000);
+    expect(ran.length).toBeGreaterThanOrEqual(1);
   });
 });

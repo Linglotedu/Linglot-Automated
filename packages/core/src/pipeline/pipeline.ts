@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import type { Clock } from "../time/clock.js";
 import type { Archive } from "../archive/archive.js";
 import type { IncomingEvent, OutgoingMessage } from "../channel/channel.js";
 import type { CommandBus } from "../commands/bus.js";
@@ -33,6 +34,7 @@ export type PipelineDeps = {
   pinned: () => Pinned;
   /** The help text. Defaults to the `help` template in packages/core/templates/vi. */
   help?: (actionIds: string[]) => string;
+  clock: Pick<Clock, "now" | "setTimer">;
   log: Pick<Logger, "info" | "warn" | "error">;
 };
 
@@ -44,6 +46,8 @@ export function renderHelp(actionIds: string[]): string {
   if (!t) throw new Error("Template vi/help is missing");
   return renderTemplate(t.source, { actions: actionIds }).trim();
 }
+
+const TIMED_OUT = Symbol("timed out");
 
 /** Every incoming event enters the bot here. */
 export class Pipeline {
@@ -71,41 +75,57 @@ export class Pipeline {
     const cls = threadClassOf(e, group, pinned);
 
     // 1. archive; a replay stops here (and so does a failure: nothing downstream may act on an unrecorded event)
-    const fresh = await this.stage("archive", e, () => this.d.archive.record(e, { storeText: this.storeText(cls, group, senderIsStaff) }));
+    const fresh = await this.stage("archive", e, () => this.d.archive.record(e, { storeText: this.storeText(cls, group, senderIsStaff) }), true);
     if (!fresh) return undefined;
     // The bot's own typing on its account goes no further (M17).
     if (e.fromSelf) return undefined;
 
     // 2. group bookkeeping is core's job (M12); a failure here does not stop the rest
-    if (e.kind === "group") await this.stage("bookkeeping", e, () => this.bookkeep(e));
+    if (e.kind === "group") await this.stage("bookkeeping", e, () => this.bookkeep(e), true);
 
     // 3. an answer to an open ask is consumed before anything else sees it
-    if (await this.stage("asks", e, () => this.d.asks.tryConsume(e))) return undefined;
+    if (await this.stage("asks", e, () => this.d.asks.tryConsume(e), true)) return undefined;
 
     // 4. observers (the bus isolates each handler)
-    await this.stage("observers", e, () => this.d.events.emit(e.kind === "group" ? "group.changed" : "message.received", e));
+    await this.stage("observers", e, () => this.d.events.emit(e.kind === "group" ? "group.changed" : "message.received", e), true);
 
     // 5. intent
     if (e.kind !== "message" || !e.text) return undefined;
     return () => this.respond(e, cls, senderIsStaff, pinned);
   }
 
-  /** Runs one stage. A failure is logged and raised as an alert (deduped by key); the stage then yields undefined. */
-  private async stage<T>(name: string, e: IncomingEvent, fn: () => T | Promise<T>): Promise<T | undefined> {
+  /**
+   * Runs one stage. A failure is logged and raised as an alert (deduped by key); the stage then yields undefined.
+   * A `timed` stage that outlives `pipeline.stageTimeoutMs` is abandoned the same way (key `pipeline-timeout:<stage>`),
+   * so a hanging observer cannot block the queue. Alerts are fire-and-forget: a hanging alert handler blocks nothing.
+   */
+  private async stage<T>(name: string, e: IncomingEvent, fn: () => T | Promise<T>, timed = false): Promise<T | undefined> {
+    const raise = (key: string, detailVi: string): void => {
+      this.d.events
+        .emit("alert.raised", { level: "warn", key, titleVi: "Lỗi khi xử lý tin nhắn", detailVi })
+        .catch(() => undefined);
+    };
+    let cancel: (() => void) | undefined;
     try {
-      return await fn();
+      const work = Promise.resolve().then(fn);
+      if (!timed) return await work;
+      const ms = this.d.settings.effective<PipelineSettings>("pipeline").stageTimeoutMs;
+      const timeout = new Promise<typeof TIMED_OUT>((resolve) => {
+        cancel = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + ms), () => resolve(TIMED_OUT));
+      });
+      work.catch(() => undefined); // a late failure of an abandoned stage is not unhandled
+      const result = await Promise.race([work, timeout]);
+      if (result !== TIMED_OUT) return result;
+      this.d.log.error({ stage: name, msgId: e.msgId, threadId: e.threadId, ms }, "pipeline stage timed out");
+      raise(`pipeline-timeout:${name}`, `Bước "${name}" không phản hồi sau ${Math.round(ms / 1000)} giây và đã bị bỏ qua.`);
+      return undefined;
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       this.d.log.error({ stage: name, msgId: e.msgId, threadId: e.threadId, err: detail }, "pipeline stage failed");
-      try {
-        await this.d.events.emit("alert.raised", {
-          level: "warn", key: `pipeline-error:${name}`,
-          titleVi: "Lỗi khi xử lý tin nhắn", detailVi: `Bước "${name}" gặp lỗi: ${detail}`,
-        });
-      } catch {
-        // the alert path must not fail the pipeline
-      }
+      raise(`pipeline-error:${name}`, `Bước "${name}" gặp lỗi: ${detail}`);
       return undefined;
+    } finally {
+      cancel?.();
     }
   }
 
