@@ -1,5 +1,5 @@
 -- Asking a person (approvals and questions). Codes #A<n> / #E<n> come from ask_counters and are never reused.
--- state: open | approved | answered | rejected | expired. continuation: NULL (none) | pending | done.
+-- state: open | approved | answered | rejected | expired. continuation: NULL (none) | pending | done | failed. notified: 1 once listeners (workflows) were told.
 CREATE TABLE asks (
   id               TEXT PRIMARY KEY,
   code             TEXT NOT NULL UNIQUE,
@@ -20,6 +20,8 @@ CREATE TABLE asks (
   resolved_by      TEXT,
   resolved_thread  TEXT,
   continuation     TEXT,
+  notes_json       TEXT NOT NULL DEFAULT '[]',
+  notified         INTEGER NOT NULL DEFAULT 0,
   created_at       TEXT NOT NULL,
   resolved_at      TEXT
 );

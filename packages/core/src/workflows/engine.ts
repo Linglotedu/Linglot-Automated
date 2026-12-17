@@ -42,7 +42,7 @@ export type WorkflowEngineDeps = {
   db: Db;
   clock: Pick<Clock, "now">;
   schedule: SchedulePort;
-  asks: Pick<Asks, "ask" | "onResolve">;
+  asks: Pick<Asks, "ask" | "onResolve" | "resume">;
   events: Pick<EventBus<CoreEvents>, "emit">;
   log: Pick<PlatformLog, "info" | "warn" | "error">;
 };
@@ -63,13 +63,20 @@ export class WorkflowEngine {
 
   constructor(private readonly d: WorkflowEngineDeps) {
     d.schedule.registerHandler(TIMEOUT, (p) => this.onTimeout(p as { id: string; at: string }));
-    d.asks.onResolve((askId, result, context) => {
-      if (typeof context["workflowId"] === "string") void this.dispatch(context["workflowId"], "ask.resolved", { askId, ...result });
+    d.asks.onResolve(async (askId, result, context) => {
+      const wid = context["workflowId"];
+      if (typeof wid !== "string") return true;
+      const row = this.row(wid);
+      if (!row) return true;
+      if (!this.defs.has(row.def_id)) return false; // retried when the definition registers
+      await this.dispatch(wid, "ask.resolved", { askId, ...result });
+      return true;
     });
   }
 
   register<S extends string, D>(def: WorkflowDef<S, D>): void {
     this.defs.set(def.id, def as unknown as WorkflowDef<string, unknown>);
+    this.d.asks.resume();
   }
 
   /** Stores a new run and enters its initial state. Returns the run's id at once; `idle()` waits for the entry to finish. */

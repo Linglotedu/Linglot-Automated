@@ -29,6 +29,7 @@ let bus: CommandBus;
 let engine: WorkflowEngine;
 let consumed: boolean[];
 let ran: { text: string }[];
+let alerts: { level: string; key: string }[];
 
 /** Wires every service on the shared database. Calling it again simulates a restart. */
 function build(): void {
@@ -40,6 +41,8 @@ function build(): void {
   const archive = new Archive(db, clock);
   events = new EventBus<CoreEvents>();
   finished = [];
+  alerts = [];
+  events.on("alert.raised", (a) => void alerts.push({ level: a.level, key: a.key }));
   events.on("workflow.finished", (e) => void finished.push({ id: e.workflowId, outcome: e.outcome }));
   const outbox = new Outbox(db, { clock, settings });
   const limiter = new Limiter(db, { settings, lastIncomingAt: (t) => archive.lastIncomingAt(t) });
@@ -65,6 +68,12 @@ function build(): void {
     defineAction({
       id: "x/note", feature: "x", args: z.object({ askOutcome: z.object({ outcome: z.string(), text: z.string().optional() }).passthrough() }), permission: ["role:bql"],
       idempotencyKey: () => "note", run: (_ctx, a) => { ran.push({ text: a.askOutcome.text ?? "" }); return Promise.resolve({}); },
+    }),
+  );
+  bus.register(
+    defineAction({
+      id: "x/boom", feature: "x", args: z.object({}), permission: ["role:bql"], idempotencyKey: () => "boom", requiresApproval: { role: "bql" },
+      run: () => Promise.reject(new Error("boom")),
     }),
   );
   engine = new WorkflowEngine({ db, clock, schedule: scheduler, asks, events, log: noop });
@@ -134,8 +143,11 @@ describe("approvals", () => {
     reply({ text: `${a.code} ok` });
     reply({ text: `${a.code} ok` });
     await asks.idle();
-    expect(consumed).toEqual([true, false]);
+    expect(consumed).toEqual([true, true]);
     expect(ran).toHaveLength(1);
+    await flush();
+    expect(texts().filter((t) => t.startsWith("Đã duyệt #A1"))).toHaveLength(1);
+    expect(texts().filter((t) => t.startsWith("Yêu cầu #A1 đã được xử lý rồi"))).toHaveLength(1);
   });
 
   it("is approved by a quote of the bot's message with a plain yes", async () => {
@@ -145,15 +157,103 @@ describe("approvals", () => {
     expect(asks.result(a.id).outcome).toBe("approved");
   });
 
-  it('treats "ok, nhưng đổi sang B2.3" as an answer, not an approval, and frees the command to be asked again', async () => {
+  it('keeps the approval open on "ok, nhưng đổi sang B2.3", says so once, and approves on a later plain ok', async () => {
     const a = await openBroadcast();
     reply({ text: `${a.code} ok, nhưng đổi sang B2.3` });
-    await asks.idle();
-    expect(asks.result(a.id)).toEqual({ outcome: "answered", text: "ok, nhưng đổi sang B2.3", by: "bql1" });
+    reply({ text: "dạ ok", quote: { msgId: msgIdOf(a.id), senderId: "bot" } });
+    await flush();
+    expect(consumed).toEqual([true, true]);
+    expect(asks.result(a.id).outcome).toBe("open");
+    expect(texts().filter((t) => t.startsWith("Chưa duyệt #A1. Gõ 'ok' để duyệt hoặc 'không' để từ chối."))).toHaveLength(2);
     expect(ran).toEqual([]);
-    const again = await bus.run({ action: "x/broadcast", args: { text: "Mai nghỉ học" }, requester: person("bql1"), reason: "again" });
-    expect(again.status).toBe("awaiting_confirmation");
-    expect(again.askId).not.toBe(a.id);
+    const notes = JSON.parse((db.prepare("SELECT notes_json FROM asks WHERE id = ?").get(a.id) as { notes_json: string }).notes_json) as { text: string }[];
+    expect(notes.map((n) => n.text)).toEqual(["ok, nhưng đổi sang B2.3", "dạ ok"]);
+    reply({ text: `${a.code} ok` });
+    await asks.idle();
+    expect(ran).toHaveLength(1);
+  });
+
+  it("never falls through to another open ask when the reply names or quotes a closed one", async () => {
+    const a = await openBroadcast("Một");
+    const b = await openBroadcast("Hai");
+    reply({ text: `${a.code} ok` });
+    await asks.idle();
+    reply({ text: "ok", quote: { msgId: msgIdOf(a.id), senderId: "bot" } });
+    reply({ text: `${a.code} ok` });
+    await flush(1_500_000);
+    expect(consumed).toEqual([true, true, true]);
+    expect(asks.result(b.id).outcome).toBe("open");
+    expect(ran).toEqual([{ text: "Một" }]);
+    expect(texts().filter((t) => t.startsWith("Yêu cầu #A1 đã được xử lý rồi."))).toHaveLength(2);
+    reply({ senderId: "stranger", text: `${a.code} ok` });
+    expect(consumed.at(-1)).toBe(false);
+  });
+
+  it("in a DM, accepts a bare ok for the one open approval, but not a command or a closed ask's quote", async () => {
+    const a1 = asks.ask({ to: { zaloIds: ["p1"] }, approver: { zaloIds: ["p1"] }, textVi: "Một?", kind: "approval" });
+    const a2 = asks.ask({ to: { zaloIds: ["p1"] }, approver: { zaloIds: ["p1"] }, textVi: "Hai?", kind: "approval" });
+    await flush();
+    const dm = (over: Partial<IncomingEvent>): void => channel.deliver({ threadId: "p1", threadKind: "user", senderId: "p1", ...over });
+    dm({ text: "ok" }); // two open: not guessed
+    dm({ text: `${a1.code} ok` });
+    dm({ text: "gửi thông báo cho các nhóm" }); // a command flows on
+    expect(consumed).toEqual([true, true, false]);
+    expect(asks.result(a2.id).outcome).toBe("open");
+    dm({ text: "ok", quote: { msgId: msgIdOf(a1.id), senderId: "bot" } });
+    expect(asks.result(a2.id).outcome).toBe("open");
+    dm({ text: "ok" });
+    expect(asks.result(a2.id).outcome).toBe("approved");
+  });
+
+  it("tells the thread once how an approval ended", async () => {
+    const a = await openBroadcast("Một");
+    reply({ text: `${a.code} không` });
+    await flush();
+    expect(texts().filter((t) => t.startsWith("#A1 đã bị từ chối."))).toHaveLength(1);
+    const b = await openBroadcast("Hai");
+    await flush(25 * HOUR);
+    expect(asks.result(b.id).outcome).toBe("expired");
+    expect(texts().filter((t) => t.startsWith("#A2 đã hết hạn, chưa có gì được gửi."))).toHaveLength(1);
+  });
+
+  it("ignores a thumbs-up on a message that is not an ask, a self-event, and a thread-only approver answering elsewhere", async () => {
+    const a = asks.ask({ to: { threadId: "g-other" }, approver: { threadId: "g-other" }, textVi: "Duyệt?", kind: "approval" });
+    await flush();
+    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: "unrelated" } });
+    reply({ fromSelf: true, text: `${a.code} ok` });
+    reply({ text: `${a.code} ok` }); // bql1, but in another thread
+    expect(consumed).toEqual([false, false, false]);
+    channel.deliver({ threadId: "g-other", senderId: "bql1", text: `${a.code} ok` });
+    expect(asks.result(a.id).outcome).toBe("approved");
+  });
+
+  it("refuses a GV of another class for an own-class approval", () => {
+    directory.registerRoles(["gv"]);
+    directory.grantRole("gvB17", "gv", { classId: "B1.7" });
+    directory.grantRole("gvB23", "gv", { classId: "B2.3" });
+    const a = asks.ask({ to: { threadId: GROUP }, approver: { role: "gv", ownClass: true, classId: "B2.3" }, textVi: "Duyệt?", kind: "approval" });
+    reply({ senderId: "gvB17", text: `${a.code} ok` });
+    expect(consumed).toEqual([false]);
+    reply({ senderId: "gvB23", text: `${a.code} ok` });
+    expect(asks.result(a.id).outcome).toBe("approved");
+  });
+
+  it("keeps a continuation pending when the command is not valid yet, and marks it failed on an error", async () => {
+    const a = asks.ask({
+      to: { threadId: GROUP }, approver: { role: "bql" }, textVi: "Duyệt?", kind: "approval", onResolved: { action: "x/missing", args: {} },
+    });
+    await flush();
+    reply({ text: `${a.code} ok` });
+    await asks.idle();
+    const state = (id: string): string | null => (db.prepare("SELECT continuation FROM asks WHERE id = ?").get(id) as { continuation: string | null }).continuation;
+    expect(state(a.id)).toBe("pending");
+    expect(alerts).toContainEqual({ level: "warn", key: `ask-continuation-pending:${a.id}` });
+    const out = await bus.run({ action: "x/boom", args: {}, requester: person("bql1"), reason: "t" });
+    await flush();
+    reply({ text: `${out.askCode as string} ok` });
+    await asks.idle();
+    expect(state(out.askId as string)).toBe("failed");
+    expect(alerts).toContainEqual({ level: "critical", key: `ask-continuation-failed:${out.askId as string}` });
   });
 
   it("rejects on a plain no", async () => {
@@ -182,7 +282,7 @@ describe("approvals", () => {
     reply({ text: "ok" });
     await flush();
     expect(consumed).toEqual([true, true]);
-    expect(texts().slice(before)).toEqual(["Linglot chưa rõ bạn trả lời yêu cầu nào — vui lòng ghi mã (#A…)"]);
+    expect(texts().slice(before)).toEqual(["Linglot chưa rõ bạn trả lời yêu cầu nào — vui lòng ghi mã yêu cầu."]);
     expect(asks.result(a.id).outcome).toBe("open");
     reply({ text: "chuyện khác" });
     expect(consumed.at(-1)).toBe(false);
@@ -199,12 +299,14 @@ describe("questions", () => {
     expect(await q.result()).toEqual({ outcome: "answered", text: "Lớp nghỉ thứ 5", by: "anyone" });
   });
 
-  it("a question is not approved by a thumbs-up, and a bare ok is just the answer", async () => {
+  it("a question is not approved by a thumbs-up, and an ok quoted to it is just the answer", async () => {
     const q = asks.ask({ to: { zaloIds: ["gv1"] }, textVi: "Em có dạy thứ 7 không?", kind: "question" });
     await flush();
     reply({ kind: "reaction", senderId: "gv1", threadId: "gv1", reaction: { emoji: "👍", targetMsgId: msgIdOf(q.id) } });
     expect(consumed).toEqual([false]);
-    reply({ senderId: "gv1", threadId: "gv1", threadKind: "user", text: "ok" });
+    reply({ senderId: "gv1", threadId: "gv1", threadKind: "user", text: "ok" }); // no code, no quote: flows on
+    expect(consumed).toEqual([false, false]);
+    reply({ senderId: "gv1", threadId: "gv1", threadKind: "user", text: "ok", quote: { msgId: msgIdOf(q.id), senderId: "bot" } });
     await asks.idle();
     expect(asks.result(q.id)).toEqual({ outcome: "answered", text: "ok", by: "gv1" });
   });
@@ -226,7 +328,8 @@ describe("reminders, escalation and expiry", () => {
     await flush(HOUR);
     expect(texts()).toHaveLength(2);
     expect(texts()[1]).toContain("Nhắc: Em nộp điểm chưa?");
-    reply({ senderId: "gv1", threadId: "gv1", threadKind: "user", text: "Dạ em nộp rồi" });
+    expect(texts()[1]?.endsWith("(Trả lời bằng cách trích dẫn tin này hoặc ghi mã #E…)")).toBe(true);
+    reply({ senderId: "gv1", threadId: "gv1", threadKind: "user", text: "Dạ em nộp rồi", quote: { msgId: msgIdOf(q.id), senderId: "bot" } });
     await flush(HOUR);
     expect(texts()).toHaveLength(2);
     expect(asks.result(q.id).outcome).toBe("answered");
@@ -256,7 +359,7 @@ describe("reminders, escalation and expiry", () => {
   it("lets the escalated person answer", async () => {
     const q = asks.ask({ to: { zaloIds: ["gv1"] }, textVi: "Ai trực?", kind: "question", deadline: new Date(clock.now().getTime() + HOUR), escalateTo: ["boss1"] });
     await flush(HOUR + 30_000);
-    reply({ senderId: "boss1", threadId: "boss1", threadKind: "user", text: "Mình trực" });
+    reply({ senderId: "boss1", threadId: "boss1", threadKind: "user", text: `${q.code} Mình trực` });
     await asks.idle();
     expect(asks.result(q.id)).toEqual({ outcome: "answered", text: "Mình trực", by: "boss1" });
   });
@@ -322,6 +425,24 @@ describe("workflow engine", () => {
     await engine.idle();
     expect(engine.state(id)).toBe("confirmed");
     expect(finished.some((f) => f.id === id && f.outcome === "confirmed")).toBe(true);
+  });
+
+  it("keeps an answer that arrives before the workflow is registered and delivers it on register", async () => {
+    const id = engine.start(wf, { n: 0 });
+    await engine.idle();
+    await flush();
+    await shutdown();
+    build(); // no register yet
+    await flush(1000);
+    reply({ text: "#E1 có" });
+    await asks.idle();
+    expect(engine.state(id)).toBe("waiting");
+    expect((db.prepare("SELECT notified FROM asks WHERE code = '#E1'").get() as { notified: number }).notified).toBe(0);
+    engine.register(wf);
+    await asks.idle();
+    await engine.idle();
+    expect(engine.state(id)).toBe("confirmed");
+    expect((db.prepare("SELECT notified FROM asks WHERE code = '#E1'").get() as { notified: number }).notified).toBe(1);
   });
 
   it("times out through the scheduler after a restart", async () => {

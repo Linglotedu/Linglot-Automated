@@ -53,7 +53,7 @@ type Row = {
   id: string; code: string; kind: AskKind; text_vi: string; to_json: string; approver_json: string | null; extra_json: string;
   remind_json: string; escalate_json: string; escalate_idx: number; context_json: string; on_resolved_json: string | null;
   deadline_at: string | null; window_ms: number; state: AskOutcome | "open"; answer_text: string | null; resolved_by: string | null;
-  resolved_thread: string | null; continuation: "pending" | "done" | null; created_at: string; resolved_at: string | null;
+  resolved_thread: string | null; continuation: "pending" | "done" | "failed" | null; notes_json: string; notified: number; created_at: string; resolved_at: string | null;
 };
 
 const REMIND = "core-ask.remind";
@@ -61,7 +61,8 @@ const DEADLINE = "core-ask.deadline";
 const MIN_WINDOW_MS = 3_600_000;
 const APPROVE_WORDS = new Set(["ok", "oke", "okay", "dong y", "duyet", "chuan", "👍"]);
 const REJECT_WORDS = new Set(["khong", "tu choi", "huy"]);
-const UNCLEAR_VI = "Linglot chưa rõ bạn trả lời yêu cầu nào — vui lòng ghi mã (#A…)";
+const UNCLEAR_VI = "Linglot chưa rõ bạn trả lời yêu cầu nào — vui lòng ghi mã yêu cầu.";
+const QUESTION_HINT = "(Trả lời bằng cách trích dẫn tin này hoặc ghi mã #E…)";
 const CODE_RE = /#([ae])(\d+)\b/giu;
 
 /** Reduces a reply to the words that decide it: folded, punctuation and skin-tone marks dropped. */
@@ -76,7 +77,8 @@ function decisionWord(s: string): string {
  */
 export class Asks implements AskPort {
   private readonly inflight = new Set<Promise<void>>();
-  private readonly listeners: ((askId: string, r: AskResult, context: Record<string, unknown>) => void)[] = [];
+  private readonly finalizing = new Set<string>();
+  private readonly listeners: ((askId: string, r: AskResult, context: Record<string, unknown>) => boolean | Promise<boolean>)[] = [];
 
   constructor(private readonly d: AsksDeps) {
     d.schedule.registerHandler(REMIND, (p) => this.onRemind(p as { askId: string; i: number }));
@@ -86,10 +88,13 @@ export class Asks implements AskPort {
     });
   }
 
-  /** Re-runs continuations that were interrupted by a restart. Call once at start. */
+  /**
+   * Finishes what a restart interrupted: continuations still pending, and resolutions whose listeners were not
+   * told yet. Call at start, and again whenever a workflow definition registers.
+   */
   resume(): void {
-    const rows = this.d.db.prepare("SELECT * FROM asks WHERE continuation = 'pending'").all() as Row[];
-    for (const r of rows) this.track(this.runContinuation(r.id));
+    const rows = this.d.db.prepare("SELECT id FROM asks WHERE state <> 'open' AND (notified = 0 OR continuation = 'pending')").all() as { id: string }[];
+    for (const r of rows) this.track(this.finalize(r.id, false));
   }
 
   /** Resolves when every running continuation has finished (for tests and shutdown). */
@@ -97,8 +102,11 @@ export class Asks implements AskPort {
     while (this.inflight.size > 0) await Promise.allSettled([...this.inflight]);
   }
 
-  /** `fn` is called after an ask resolves (any outcome). */
-  onResolve(fn: (askId: string, r: AskResult, context: Record<string, unknown>) => void): void {
+  /**
+   * `fn` is called after an ask resolves (any outcome). It returns false when it cannot take the news yet (for
+   * example its workflow is not registered); the ask then stays un-notified and `resume()` offers it again.
+   */
+  onResolve(fn: (askId: string, r: AskResult, context: Record<string, unknown>) => boolean | Promise<boolean>): void {
     this.listeners.push(fn);
   }
 
@@ -136,7 +144,10 @@ export class Asks implements AskPort {
     return { id, code, result: () => Promise.resolve(this.result(id)) };
   }
 
-  /** AskPort for the command bus. */
+  /**
+   * AskPort for the command bus. An approval whose approver names no person or thread (role only) goes to the
+   * control room (`defaultThreadId`); without one it throws.
+   */
   openApproval(o: Parameters<AskPort["openApproval"]>[0]): { id: string; code: string } {
     const { approver, continuation } = o;
     const fallback = this.d.defaultThreadId?.();
@@ -181,15 +192,26 @@ export class Asks implements AskPort {
     }
     if (e.kind !== "message" || !e.text) return false;
     const text = e.text;
-    let ask: Row | undefined;
+    const known: Row[] = [];
+    let named = false;
     for (const m of text.matchAll(CODE_RE)) {
+      named = true;
       const code = `#${(m[1] as string).toUpperCase()}${m[2] as string}`;
       const r = this.d.db.prepare("SELECT * FROM asks WHERE code = ?").get(code) as Row | undefined;
-      if (r && r.state === "open") { ask = r; break; }
+      if (r) known.push(r);
     }
-    if (!ask && e.quote) ask = this.byMessage(e.quote.msgId);
-    if (ask) {
-      if (!this.isAllowed(ask, e.senderId, e.threadId)) return false;
+    let ask = known.find((r) => r.state === "open") ?? known[0];
+    if (!ask && e.quote) {
+      named = true;
+      ask = this.byMessage(e.quote.msgId, true);
+    }
+    if (named) {
+      // A reply that names or quotes something never falls back to guessing another ask.
+      if (!ask || !this.isAllowed(ask, e.senderId, e.threadId)) return false;
+      if (ask.state !== "open") {
+        this.reply(e, `Yêu cầu ${ask.code} đã được xử lý rồi.`, `ask-closed:${ask.id}:${e.msgId}`);
+        return true;
+      }
       return this.answer(ask, text, e);
     }
     return this.answerUnnamed(text, e);
@@ -197,18 +219,20 @@ export class Asks implements AskPort {
 
   // --- matching -----------------------------------------------------------------------------------------------
 
-  /** A reply that names no code and quotes nothing. */
+  /** A bare approve/reject word that names no code and quotes nothing. Everything else needs a code or a quote. */
   private answerUnnamed(text: string, e: IncomingEvent): boolean {
-    const open = (this.d.db
-      .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?) ORDER BY a.created_at")
-      .all(e.threadId) as Row[]).filter((a) => this.isAllowed(a, e.senderId, e.threadId));
-    if (open.length === 1 && e.threadKind === "user") return this.answer(open[0] as Row, text, e);
     const word = decisionWord(text);
-    if (open.length >= 2 && (APPROVE_WORDS.has(word) || REJECT_WORDS.has(word))) {
-      this.d.outbox.enqueue(
-        { threadId: e.threadId, threadKind: e.threadKind, text: UNCLEAR_VI, quote: e.ref },
-        { priority: 1, idempotencyKey: `ask-unclear:${e.threadId}:${e.senderId}:${open.map((a) => a.id).join(",")}`, feature: "core-ask", correlationId: `ask-unclear:${e.msgId}` },
-      );
+    const approve = APPROVE_WORDS.has(word);
+    if (!approve && !REJECT_WORDS.has(word)) return false;
+    const open = (this.d.db
+      .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND a.kind = 'approval' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?) ORDER BY a.created_at")
+      .all(e.threadId) as Row[]).filter((a) => this.isAllowed(a, e.senderId, e.threadId));
+    if (open.length === 1 && e.threadKind === "user") {
+      this.resolve(open[0] as Row, { outcome: approve ? "approved" : "rejected" }, e);
+      return true;
+    }
+    if (open.length >= 2) {
+      this.reply(e, UNCLEAR_VI, `ask-unclear:${e.threadId}:${e.senderId}:${open.map((a) => a.id).join(",")}`);
       return true;
     }
     return false;
@@ -220,16 +244,30 @@ export class Asks implements AskPort {
     if (rest === "") return false;
     if (ask.kind === "approval") {
       const word = decisionWord(rest);
-      if (APPROVE_WORDS.has(word)) { this.resolve(ask, { outcome: "approved" }, e); return true; }
-      if (REJECT_WORDS.has(word)) { this.resolve(ask, { outcome: "rejected" }, e); return true; }
+      if (APPROVE_WORDS.has(word)) this.resolve(ask, { outcome: "approved" }, e);
+      else if (REJECT_WORDS.has(word)) this.resolve(ask, { outcome: "rejected" }, e);
+      else {
+        // Not a strict yes or no: the approval stays open and the text is kept as a note.
+        const notes = [...(JSON.parse(ask.notes_json) as unknown[]), { at: this.d.clock.now().toISOString(), by: e.senderId, text: rest }];
+        this.d.db.prepare("UPDATE asks SET notes_json = ? WHERE id = ?").run(JSON.stringify(notes), ask.id);
+        this.reply(e, `Chưa duyệt ${ask.code}. Gõ 'ok' để duyệt hoặc 'không' để từ chối.`, `ask-notyet:${ask.id}:${e.msgId}`);
+      }
+      return true;
     }
     this.resolve(ask, { outcome: "answered", text: rest }, e);
     return true;
   }
 
-  private byMessage(msgId: string): Row | undefined {
+  private reply(e: IncomingEvent, text: string, key: string): void {
+    this.d.outbox.enqueue(
+      { threadId: e.threadId, threadKind: e.threadKind, text, quote: e.ref },
+      { priority: 1, idempotencyKey: key, feature: "core-ask", correlationId: `ask-reply:${e.msgId}` },
+    );
+  }
+
+  private byMessage(msgId: string, anyState = false): Row | undefined {
     return this.d.db
-      .prepare("SELECT a.* FROM asks a JOIN ask_targets t ON t.ask_id = a.id WHERE t.msg_id = ? AND a.state = 'open' ORDER BY a.created_at DESC LIMIT 1")
+      .prepare(`SELECT a.* FROM asks a JOIN ask_targets t ON t.ask_id = a.id WHERE t.msg_id = ?${anyState ? "" : " AND a.state = 'open'"} ORDER BY (a.state = 'open') DESC, a.created_at DESC LIMIT 1`)
       .get(msgId) as Row | undefined;
   }
 
@@ -261,21 +299,60 @@ export class Asks implements AskPort {
       .run(r.outcome, r.text ?? null, by?.senderId ?? null, by?.threadId ?? null, hasContinuation ? "pending" : null, now, ask.id).changes;
     if (changed === 0) return;
     this.cancelTimers(ask);
-    const result: AskResult = { outcome: r.outcome, ...(r.text !== undefined ? { text: r.text } : {}), ...(by ? { by: by.senderId } : {}) };
     this.d.log.info({ askId: ask.id, code: ask.code, outcome: r.outcome }, "ask resolved");
-    this.track(this.afterResolve(ask, result, hasContinuation));
+    this.track(this.finalize(ask.id, true));
   }
 
-  private async afterResolve(ask: Row, result: AskResult, hasContinuation: boolean): Promise<void> {
-    const context = JSON.parse(ask.context_json) as Record<string, unknown>;
-    if (hasContinuation) await this.runContinuation(ask.id);
-    else this.d.commands().releasePending(ask.id);
-    for (const fn of this.listeners) {
-      try { fn(ask.id, result, context); } catch (err) { this.d.log.error({ err, askId: ask.id }, "ask listener failed"); }
+  /** After a resolution: the continuation, the outcome message, the workflow event and the listeners. Safe to repeat. */
+  private async finalize(askId: string, first: boolean): Promise<void> {
+    if (this.finalizing.has(askId)) return;
+    this.finalizing.add(askId);
+    try {
+      await this.finalizeOnce(askId, first);
+    } finally {
+      this.finalizing.delete(askId);
     }
-    await this.d.events.emit("workflow.finished", {
-      workflowId: ask.id, status: result.outcome === "expired" ? "cancelled" : "done", at: this.d.clock.now(), outcome: result.outcome,
-    });
+  }
+
+  private async finalizeOnce(askId: string, first: boolean): Promise<void> {
+    await this.runContinuation(askId);
+    const ask = this.row(askId);
+    if (!ask || ask.state === "open") return;
+    if (ask.continuation === null) this.d.commands().releasePending(askId);
+    this.notifyOutcome(ask);
+    if (first) {
+      await this.d.events.emit("workflow.finished", {
+        workflowId: askId, status: ask.state === "expired" ? "cancelled" : "done", at: this.d.clock.now(), outcome: ask.state,
+      });
+    }
+    if (ask.notified === 1) return;
+    const result = this.result(askId);
+    const context = JSON.parse(ask.context_json) as Record<string, unknown>;
+    let all = true;
+    for (const fn of this.listeners) {
+      try {
+        if (!(await fn(askId, result, context))) all = false;
+      } catch (err) {
+        this.d.log.error({ err, askId }, "ask listener failed");
+        all = false;
+      }
+    }
+    if (all) this.d.db.prepare("UPDATE asks SET notified = 1 WHERE id = ?").run(askId);
+  }
+
+  /** Tells the thread(s) an approval was sent to how it ended. */
+  private notifyOutcome(ask: Row): void {
+    if (ask.kind !== "approval") return;
+    const text = ask.state === "approved" ? `Đã duyệt ${ask.code}.` : ask.state === "rejected" ? `${ask.code} đã bị từ chối.` : ask.state === "expired" ? `${ask.code} đã hết hạn, chưa có gì được gửi.` : undefined;
+    if (!text) return;
+    const to = JSON.parse(ask.to_json) as AskQuestion["to"];
+    const threads = (this.d.db.prepare("SELECT DISTINCT thread_id AS t FROM ask_targets WHERE ask_id = ?").all(ask.id) as { t: string }[]).map((r) => r.t);
+    for (const t of threads) {
+      this.d.outbox.enqueue(
+        { threadId: t, threadKind: t === to.threadId ? "group" : "user", text },
+        { priority: 1, idempotencyKey: threads.length === 1 ? `ask-outcome:${ask.id}` : `ask-outcome:${ask.id}:${t}`, feature: "core-ask", correlationId: `ask:${ask.id}` },
+      );
+    }
   }
 
   private async runContinuation(askId: string): Promise<void> {
@@ -285,20 +362,34 @@ export class Asks implements AskPort {
     const context = JSON.parse(ask.context_json) as { continuation?: { requester: Requester; reason: string } };
     const responder: Requester = { kind: "person", zaloId: ask.resolved_by ?? "", threadId: ask.resolved_thread ?? "" };
     try {
+      let out: CommandOutcome;
       if (ask.kind === "approval") {
-        await this.d.commands().run({
+        out = await this.d.commands().run({
           action: on.action, args: on.args, requester: context.continuation?.requester ?? responder,
           reason: context.continuation?.reason ?? `approved ${ask.code}`, confirmed: true, confirmedBy: { askId },
         });
       } else {
-        const outcome = this.result(askId);
-        const args = { ...(typeof on.args === "object" && on.args !== null ? on.args : {}), askOutcome: outcome };
-        await this.d.commands().run({ action: on.action, args, requester: responder, reason: `answer to ${ask.code}`, confirmedBy: { askId } });
+        const args = { ...(typeof on.args === "object" && on.args !== null ? on.args : {}), askOutcome: this.result(askId) };
+        out = await this.d.commands().run({ action: on.action, args, requester: responder, reason: `answer to ${ask.code}`, confirmedBy: { askId } });
+      }
+      if (out.status === "invalid") {
+        // Stays pending: after the feature loads again, resume() retries it.
+        await this.alert("warn", `ask-continuation-pending:${askId}`, ask.code, "chưa chạy được vì lệnh chưa hợp lệ (có thể tính năng chưa tải); bot sẽ thử lại");
+        return;
+      }
+      if (out.status === "error" || out.status === "denied") {
+        this.d.db.prepare("UPDATE asks SET continuation = 'failed' WHERE id = ?").run(askId);
+        await this.alert("critical", `ask-continuation-failed:${askId}`, ask.code, `đã được duyệt nhưng việc thực hiện lỗi (${out.status}); cần người kiểm tra`);
+        return;
       }
       this.d.db.prepare("UPDATE asks SET continuation = 'done' WHERE id = ?").run(askId);
     } catch (err) {
       this.d.log.error({ err, askId }, "ask continuation failed; it will be retried at the next start");
     }
+  }
+
+  private alert(level: "warn" | "critical", key: string, code: string, detail: string): Promise<void> {
+    return this.d.events.emit("alert.raised", { level, key, titleVi: `Yêu cầu ${code} chưa hoàn tất`, detailVi: `Yêu cầu ${code} ${detail}.` });
   }
 
   // --- timers -------------------------------------------------------------------------------------------------
@@ -351,7 +442,7 @@ export class Asks implements AskPort {
   private send(ask: Row, targets: { threadId: string; threadKind: ThreadKind }[], text: string, round: number, key?: string, suffix = ""): void {
     for (const t of targets) {
       const r = this.d.outbox.enqueue(
-        { threadId: t.threadId, threadKind: t.threadKind, text: `${text}\n${ask.code}` },
+        { threadId: t.threadId, threadKind: t.threadKind, text: ask.kind === "question" ? `${text}\n${ask.code}\n${QUESTION_HINT}` : `${text}\n${ask.code}` },
         { priority: 1, idempotencyKey: `${key ?? `ask:${ask.id}${suffix}:${t.threadId}`}`, feature: "core-ask", correlationId: `ask:${ask.id}` },
       );
       if (r.dropped || r.id === "") continue;
