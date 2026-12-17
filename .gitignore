@@ -1,0 +1,11 @@
+node_modules/
+dist/
+*.tsbuildinfo
+.data/
+release/
+*.sqlite*
+.tools/
+.superpowers/
+zalo-bot/credentials.json
+zalo-bot/keys.env
+zalo-bot/qr.png

@@ -1,0 +1,5 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": { "rootDir": "..", "outDir": "../dist/repo-tests" },
+  "include": ["./**/*.ts", "../vitest.config.ts"]
+}

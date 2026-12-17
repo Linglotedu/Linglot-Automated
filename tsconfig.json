@@ -1,0 +1,16 @@
+{
+  "files": [],
+  "references": [
+    { "path": "test" },
+    { "path": "packages/core" },
+    { "path": "packages/testkit" },
+    { "path": "packages/ai" },
+    { "path": "packages/channel-zalo" },
+    { "path": "packages/host" },
+    { "path": "packages/admin" },
+    { "path": "packages/runtime" },
+    { "path": "apps/bot" },
+    { "path": "apps/launcher" },
+    { "path": "packs/linglot" }
+  ]
+}
