@@ -4,9 +4,10 @@ export type Violation = { path: string; rule: string; detail: string };
 
 export type SourceFile = { path: string; source: string };
 
+// CommonJS require() is intentionally not checked: the repository is ESM only.
 const IMPORT_PATTERNS = [
   /\bfrom\s*["']([^"']+)["']/g, // import x from "…", export … from "…"
-  /\bimport\s*\(\s*["']([^"']+)["']\s*\)/g, // import("…")
+  /\bimport\s*\(\s*["']([^"']+)["']/g, // import("…"), with or without an options argument
   /\bimport\s+["']([^"']+)["']/g, // import "…"
 ];
 

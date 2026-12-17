@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findBoundaryViolations } from "../../scripts/repo-checks/boundaries.js";
-import { scanRepo } from "../../scripts/repo-checks/scan.js";
+import { findBoundaryViolations, importSpecifiers } from "../../scripts/repo-checks/boundaries.js";
+import { listRepoFiles, scanRepo } from "../../scripts/repo-checks/scan.js";
 import { fixtureSources } from "./fixtures.js";
 
 const RULES = [
@@ -33,7 +33,35 @@ describe("boundary rules", () => {
     expect(rules).toEqual(["no-ai-names"]);
   });
 
+  it("the real-repository scan actually sees the repository", () => {
+    const files = listRepoFiles();
+    expect(files).toContain("package.json");
+    expect(files).toContain("scripts/repo-checks/scan.ts");
+    expect(files.some((f) => f.startsWith("test/repo/fixtures/"))).toBe(false);
+    expect(files.some((f) => f.startsWith("node_modules/"))).toBe(false);
+  });
+
   it("the real repository is clean", () => {
     expect(scanRepo()).toEqual([]);
+  });
+});
+
+describe("importSpecifiers", () => {
+  it.each([
+    ["import type", `import type { A } from "x-type";`, "x-type"],
+    ["export from", `export { a } from "x-export";`, "x-export"],
+    ["export * from", `export * from "x-star";`, "x-star"],
+    ["multi-line", `import {\n  a,\n  b,\n} from "x-multi";`, "x-multi"],
+    ["bare import", `import "x-bare";`, "x-bare"],
+    ["dynamic import", `const m = await import("x-dyn");`, "x-dyn"],
+    ["dynamic import with options", `await import("x-json", { with: { type: "json" } });`, "x-json"],
+  ])("finds %s", (_name, source, expected) => {
+    expect(importSpecifiers(source)).toEqual([expected]);
+  });
+
+  // The source is assembled so that this file does not itself contain the forbidden import.
+  it("catches a dynamic zca-js import outside the channel package", () => {
+    const rules = findBoundaryViolations([{ path: "packages/core/src/x.ts", source: ["await import(\"", "zca-js", "\");"].join("") }]).map((v) => v.rule);
+    expect(rules).toEqual(["no-zca-outside-channel"]);
   });
 });
