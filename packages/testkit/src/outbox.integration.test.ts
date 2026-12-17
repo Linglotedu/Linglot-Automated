@@ -480,6 +480,24 @@ describe("outbox safety rules", () => {
     expect(channel.sent).toHaveLength(1);
   });
 
+  it("keeps running and still pauses after repeated failures when the database refuses the failure writes", async () => {
+    for (const g of ["a", "b", "c", "d"]) group(g, "control");
+    let calls = 0;
+    channel.send = () => {
+      calls++;
+      return Promise.reject(new ChannelSendError("net", false));
+    };
+    const real = outbox.update.bind(outbox);
+    vi.spyOn(outbox, "update").mockImplementation((id, fields) => {
+      if (fields.state === "queued" || fields.state === "failed") throw new Error("SQLITE_BUSY");
+      real(id, fields);
+    });
+    for (const g of ["a", "b", "c", "d"]) outbox.enqueue(msg(g), o("k" + g));
+    await run(100_000);
+    expect(calls).toBe(3);
+    expect(alertKeys()).toContain("send-failures");
+  });
+
   it("stores a reaction without a message id", async () => {
     group("g1", "control");
     const ref = { msgId: "m1", cliMsgId: "c1", threadId: "g1", threadKind: "group" as const };

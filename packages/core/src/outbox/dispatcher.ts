@@ -313,20 +313,23 @@ export class Dispatcher {
     const detail = err instanceof Error ? err.name : "error";
     this.d.logger?.warn({ outboxId: item.id, threadId: item.threadId, attempts, err: detail }, "send failed");
     // A failed attempt still used a slot: it counts in the per-minute and per-thread windows.
-    this.d.limiter.recordSend(item.threadId, now, item.purpose);
+    if (!(await this.persist(() => this.d.limiter.recordSend(item.threadId, now, item.purpose)))) {
+      this.d.logger?.warn({ outboxId: item.id }, "could not record a failed attempt in the limiter log");
+    }
 
     const safeToRetry = err instanceof ChannelSendError && !err.maybeSent;
     const delay = safeToRetry ? s.retryMinutes[attempts - 1] : undefined;
+    // If these writes keep failing the row stays "sending"; a restart marks it uncertain. The streak below still advances.
     if (delay !== undefined) {
-      this.d.outbox.update(item.id, {
-        state: "queued",
-        attempts,
-        reason: "send failed, will retry",
-        nextAttemptAt: new Date(now.getTime() + delay * 60_000),
-      });
+      const retryAt = new Date(now.getTime() + delay * 60_000);
+      if (!(await this.persist(() => this.d.outbox.update(item.id, { state: "queued", attempts, reason: "send failed, will retry", nextAttemptAt: retryAt })))) {
+        this.d.logger?.warn({ outboxId: item.id }, "could not queue a failed send for retry");
+      }
     } else {
       const reason = safeToRetry ? "send failed" : "uncertain delivery";
-      this.d.outbox.update(item.id, { state: "failed", attempts, reason });
+      if (!(await this.persist(() => this.d.outbox.update(item.id, { state: "failed", attempts, reason })))) {
+        this.d.logger?.warn({ outboxId: item.id }, "could not mark a send as failed");
+      }
       await this.d.bus.emit("alert.raised", {
         level: "warn",
         key: `send-failed:${item.threadId}`,
