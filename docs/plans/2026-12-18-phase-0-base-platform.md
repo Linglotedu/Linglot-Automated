@@ -40,6 +40,43 @@
 
 ---
 
+## Amendments after the independent review (18/12/2026) — these override the task text
+
+Tasks marked **⚠ Amended** below must be read together with these. Where an amendment and a
+task disagree, the amendment wins.
+
+| # | Tasks | Change |
+|---|---|---|
+| M1 | 13, 16, 30 | **Approvals survive restarts.** `ctx.ask(q, { onResolved?: { action: string; args: unknown } })`: on resolution the workflow engine runs that action through the CommandBus with `{ ...args, askOutcome }`, requester = the responder. `confirm` mode stores the original command as the continuation and re-runs it with `confirmed: true` on `approved`. `defineAction` gains `approver?: (args) => ApproverSpec` with `ApproverSpec = { zaloIds?: string[]; role?: Role; ownClass?: (args) => string; threadId?: string }`; the ask's allowed responders come from it. Test: restart between preview and "#A1 ok" → the broadcast still runs once. |
+| M2 | 11, 12, 13 | **Shadow never poisons idempotency.** Idempotency rows store `real | shadow`; a shadow outcome never blocks a real run. Outbox unique index on `idempotency_key WHERE state <> 'draft'`. The idempotency check comes **before** the mode step; a pending confirm ask counts as in flight (no second ask). Test: shadow run Monday, switch to auto, real run Monday → posts once. |
+| M3 | 8, 17 | **Pipeline order and quiet control room.** Stage order: archive → group bookkeeping → ask-reply matcher (consumes the message if it answers an open ask) → observers → intent. In control/test groups act only on: an intent match, a mention, a "linglot"/"bot" prefix, or a quote of the bot; help text only when explicitly addressed with no intent. DMs: handled only from people with a staff role; others archived silently. |
+| M4 | 8 | **Consent before text.** Family threads (main, private, one_to_one, unknown) are archived metadata-only (sender, time, kind, attachment count; no text, no media) until setting `archive.familyText` is turned on per class after the consent notice (feature-architecture F-6). |
+| M5 | 7, 17, 24, 29, 30 | **Pinned control and test groups; no automatic roles.** `MachineConfig` gains `controlGroupId?`, `testGroupId?`, `admins: string[]`, `productionAccountId?`. The admin page lists the account's groups; the admin picks the control and test group. Relevance uses these IDs; the registry's name rules only propose. Roles: the admin page lists control-group members and the admin ticks who is `bql`; nothing is granted automatically. |
+| M6 | 6, 14, 23, 26 | **Migration order and failure scope.** Order: core → ai → pack → features (load order) → id. One transaction per migration; a feature's failing migration rolls back only itself and the feature fails to load (no file restore). Whole-file DB restore exists only in the updater, with the bot stopped, the connection closed and `-wal`/`-shm` removed. |
+| M7 | 14, 23, 29 | **One pack shape.** `definePack({ id, migrations, services, features, defaultsYaml, recognition })` is the only pack type. Defaults: a feature's `settings.defaults` are code defaults; the pack YAML may override them (YAML wins). `source:` lives beside values as `_source: { key: "Điều 14.4" }` in each scope. |
+| M8 | 13, 24 | Requester kind `{ kind: "admin-page" }` is treated as `admin`. |
+| M9 | 6, 14 | Feature table prefix `f_<id with "-" → "_">_`; the migration lint checks it. |
+| M10 | 7, 8, 9, 14, 15 | **Core stays generic and extensible.** `EventBus<E>` is generic; packs declare their events (`declareEvents<LinglotEvents>()`), observers may subscribe to them. `Role` is a string: core roles `admin, bql, staff` + pack-registered roles (`gv, ta, hs, ph, chuyen_mon`). Class IDs are opaque strings in core; `zClassId` moves to `packs/linglot`. `ctx.schedule.once(key, at, handlerId, payload)` and `ctx.schedule.cancel(key)` add persisted one-off timers. `perClass` jobs use a pack-provided `listClasses()`. |
+| M11 | 2, 10, 23, 31 | **No circular packages.** New package `packages/runtime` (`@linglot/runtime`) holds `compose`; `apps/bot` and `testkit` both depend on it. The channel contract is framework-free: `channelContractChecks(channel, opts): Promise<CheckResult[]>` in core; testkit wraps it for vitest; `check` runs it in the bot. `send-only-in-outbox` exempts `packages/testkit` and `*.test.ts`. |
+| M12 | 8, 16, 17, 19, 29 | **Channel types defined (Task 8):** `MessageRef = { msgId; cliMsgId; threadId; threadKind }`; `GroupInfo = { id; name; memberCount; memberIds?: string[] }`; `MemberInfo = { id; displayName; isSelf: boolean }`; `AttachmentRef = { kind: "photo"\|"file"\|"link"\|"video"\|"voice"; refId; url?; name?; size? }`; `LocalFile = { path; mime; bytes; sha256 }`. `IncomingEvent` gains `ref: MessageRef`; `OutgoingMessage.quote?: MessageRef` (the Zalo channel keeps a 7-day raw-message cache to build zca-js quotes). Reaction mapping: Zalo `/-strong` ↔ `👍`, `/-heart` ↔ `❤`. Group event types: `renamed, member_joined, member_left, self_removed, created`. Core (pipeline) owns `upsertGroup`, rename and `setGroupActive`; the registry only classifies. |
+| M13 | 8, 11, 12, 13, 15, 16, 21, 29, 30, 31 | **Smaller contracts.** `EnqueueResult = { id; duplicate; dropped }`; `CommandOutcome.status` adds `"dropped"`; `CoreEvents` adds `send.late`, `alert.raised`, `group.classified`. The limiter derives `audience` from the directory (features cannot pass it) and reads `lastIncomingAt(threadId)` from the archive. `role:gv(own-class)` uses the action's `approver.ownClass`/`scope(args)`. Long text is split at enqueue, parts keyed `<key>#<n>`. `core/help` template lives in `packages/core/templates/vi/help.md`. Relevance handles `staff` groups (observe; addressed on mention/prefix). `Alerts.digestItems(since)` feeds digests; `ctx.platform = { status(); sentSince(d); drafts }`. Heartbeat file is `data/health.json`. Secret names: `AI_<PROVIDER>_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `SMTP_URL`, `GOOGLE_SA_JSON`, `GITHUB_READ_TOKEN`; `SecretStore.meta(name): { setAt; expiresAt? }`. The clock-sanity hold lives in the dispatcher (family sends), not the scheduler. Core-maintenance probes AI health hourly when a key is set (Task 31 day 4 relies on it). Registry confirmations use their own `#G` multi-item ask sent at 18:00; the digest shows a count only. Roster import: first import applies directly; later imports show the diff and apply after `#A` approval. |
+| M14 | 9, 29 | **Students live in the pack** (`p_linglot_students`), not the core directory (which keeps people, groups, roles, memberships with opaque `subjectId`). `students.importRoster(classId, rows)` matches with `matchStudent`; 0.6–0.9 → confirmation; identical names in one class are flagged; a spelling change proposes a rename, never a second student. |
+| M15 | 22 | **Secrets move with the machine.** `backup --for-move` requires a passphrase; secrets are decrypted from DPAPI and stored inside the encrypted archive; restore re-protects them with the new machine's DPAPI. Nightly local backups exclude secrets. Move order: backup → `MOVED.txt` → disable service → stop last. The launcher respects `MOVED.txt` (idles, no restarts, no alerts). |
+| M16 | 19, 23 | **One bot per account.** Exclusive `data/bot.lock` (PID + start time; stale if the PID is gone). On host `dev`, the Zalo channel refuses a session whose account ID equals `productionAccountId` unless started with `--i-stopped-production`; `start --fake-channel` exists for development. |
+| M17 | 17, 19 | **Human posts from the account are seen.** `selfListen: true`; own messages matching an outbox `SentRef` are ignored; others are archived as `account_human`, never treated as commands, and counted in the digest. |
+| M18 | 23, 24, 26, 32 | **Base requirements added.** Update notes list every release between running and new (by `build`), plus changed defaults that this machine overrides. 24-h post-update watch: the bot reports job errors in the first 24 h via IPC → warn alert + rollback suggestion on the admin page. Downtime and skipped jobs appear in the next digest. Integrity check at start. "Báo lỗi cho Tri" e-mails the bundle (and saves it). AGENTS.md says `changes/` notes where §9.3 says CHANGELOG. |
+| M19 | 26, 23 | **Update order:** stop → backup (SQLite backup API) → migrate → switch → start. `self-test` copies the live DB with the backup API, never a file copy. |
+| M20 | 8, 14, 15, 17, 22, 23, 25–31 | **Ordering.** `alert.raised` exists from Task 8 (Task 21 subscribes). The job-pause test moves to Task 15. End-to-end tests in Tasks 17 and 23 use a fixture pack (`packages/testkit/fixtures/echo-pack`). The `MOVED.txt` start test lives in Task 23. **New Task 23b** builds `createTestBot` (on `@linglot/runtime`) right after Task 23; Tasks 29–31 use it. Task 23 also builds `LauncherLink` (bot-side IPC client + fake). The release `Manifest` type is defined in Task 25 (`apps/launcher/src/manifest.ts`); Task 27 produces it. |
+| M21 | 13, 30 | **Intent arguments come from the original text.** `RuleIntent.args(match, original)`: patterns match folded text; values (broadcast body, names) are cut from the original. Test: "gửi các nhóm thử nghiệm: Mai nghỉ học" posts "Mai nghỉ học" with diacritics. |
+| M22 | 13, 14 | **Approval that no mode can bypass.** `defineAction({ requiresApproval?: ApproverSpec })` applies in every mode including `auto`; `defineFeature({ maxMode?: Mode })` caps the mode (ModeRegistry refuses higher). |
+| M23 | 9, 11 | **No family sends to unconfirmed groups.** The outbox skips (`"group not confirmed"`) any send to a private group whose student mapping is not person-confirmed. |
+| M24 | 12, 30 | **Phase 0 broadcasts stay in the test group.** Setting `control-room.broadcastTargets: "test-only" \| "main-groups"`, default `test-only`; target keyword "nhóm thử nghiệm". Commands accepted in control and test groups. Preview warns if delivery cannot finish before 21:30. The next item is released on any terminal state of the previous; failed items are retried after the rest. |
+| M25 | 16 | **Strict approval words.** A reply approves only if, after removing the code and folding, it is entirely one of `ok, oke, okay, dong y, duyet, chuan, 👍`. "ok, nhưng đổi sang B2.3" is `answered` with its text. |
+| M26 | 29 | **Student/parent inference.** Parent cues are third-person ("cháu", "bé", "con nhà em", "mẹ/bố <tên>", "phụ huynh"); a child calls themselves "con"/"em" to the teacher. Below 0.7 → unknown until staff confirm. In Phase 0 roles are metadata only. |
+| M27 | 5, 19, 20, 22, 25–28 | **Fragility fixes.** Logging: no pino transports; `DailyFileStream` (own, ≈ 60 lines) writes `bot-YYYY-MM-DD.log` by VN date; an allowlist serializer for events (raw zca-js payloads are never logged). Assets via an `assetsRoot` passed from `compose` (repo paths in dev, `assets/` in bundles). Versions compared only by `manifest.build`. Release workflow concurrency group; never publish a build lower than the newest. Node upgrades: when `manifest.node` differs, the updater installs the official zip (SHA-256 from nodejs.org `SHASUMS256.txt`) as `bin\node-<v>\`, then swaps folders with the service stopped and rolls back if boot fails. A staged launcher takes effect immediately: the launcher exits with code 75, WinSW restarts, the boot shim picks it up. Rollback tolerance: unknown override paths and unknown features are warned and ignored. Windows calls are locale-proof: `powercfg` by GUIDs and hex values, `icacls` by SIDs (`*S-1-5-18`, `*S-1-5-32-544`). `data\` grants the installing user read on `config\admin-token` and `logs\`; CLIs use the admin API. TakeoverGuard listens to zca-js `disconnected` and calls `listener.stop()`. First heartbeat immediately at start with `phase: "starting"`; the launcher allows 10 min while `starting` or `needs-qr`. Release externals installed at exact versions copied from the root lock and verified with `npm ls`. Reactions go through the outbox with their own budget; the limiter supports purposes `message`, `reaction` (30/min, 1500/day), `return` (350/day). |
+
+---
+
 ## File Structure
 
 ```
@@ -121,7 +158,7 @@ it(".gitattributes forces CRLF for .cmd and .ps1", () =>
 - [ ] **Step 5: `npm install` then `npm run check`** → PASS.
 - [ ] **Step 6: Commit** `git commit -m "Set up the workspace skeleton and toolchain"`
 
-### Task 2: Repository checks (boundaries, encoding, clock use)
+### Task 2: Repository checks (boundaries, encoding, clock use)  ⚠ Amended: M11
 
 **Files:**
 - Create: `scripts/repo-checks/boundaries.ts`, `scripts/repo-checks/encoding.ts`, `test/repo/boundaries.test.ts`, `test/repo/encoding.test.ts`, `test/repo/fixtures/**`
@@ -207,7 +244,7 @@ expect(foldVi("XÂY ZALO LÀM VIÊC")).toBe("xay zalo lam viec");
 - [ ] **Step 2–4: FAIL → implement (pure arithmetic on UTC + 7 h; no Intl for parsing) → PASS** under `TZ=UTC`, `TZ=Asia/Ho_Chi_Minh`, `TZ=America/New_York`.
 - [ ] **Step 5: Commit** `"Add Vietnam time helpers and Vietnamese text normalization"`
 
-### Task 5: Logging with correlation IDs and redaction
+### Task 5: Logging with correlation IDs and redaction  ⚠ Amended: M27
 
 **Files:** Create `packages/core/src/log/{logger,correlation}.ts` + tests.
 
@@ -219,7 +256,7 @@ expect(foldVi("XÂY ZALO LÀM VIÊC")).toBe("xay zalo lam viec");
 - [ ] **Step 2–4: FAIL → implement with pino + pino-roll (`frequency: "daily"`, `mkdir: true`) and pino `redact` → PASS.**
 - [ ] **Step 5: Commit** `"Add structured logging with correlation and redaction"`
 
-### Task 6: Database, migrations and the additive-only rule
+### Task 6: Database, migrations and the additive-only rule  ⚠ Amended: M6, M9
 
 **Files:** Create `packages/core/src/db/{database,migrate,additive-lint}.ts` + tests.
 
@@ -246,7 +283,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.** `lintAdditive` also runs in `test/repo/migrations.test.ts` over every `migrations/*.sql` in the repo.
 - [ ] **Step 5: Commit** `"Add database, migrations and the additive-only rule"`
 
-### Task 7: Settings (defaults, overrides, machine config)
+### Task 7: Settings (defaults, overrides, machine config)  ⚠ Amended: M5, M10
 
 **Files:** Create `packages/core/src/settings/{settings,machine-config}.ts`, `packages/core/migrations/001_core.sql` (first core migration; later tasks append `00N_*.sql`) + tests.
 
@@ -263,7 +300,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.** Export zod helpers `zTime` (`HH:mm`, 00:00–23:59), `zWeekday` (1–7), `zClassId` (`/^(?:[ABC][12]\.\d+|IE\d+)$/`).
 - [ ] **Step 5: Commit** `"Add settings with overrides and machine config"`
 
-### Task 8: Event bus, channel types and the message archive
+### Task 8: Event bus, channel types and the message archive  ⚠ Amended: M3, M4, M10, M12, M13, M20
 
 **Files:** Create `packages/core/src/events/{bus,types}.ts`, `packages/core/src/channel/channel.ts`, `packages/core/src/archive/archive.ts`, migration `002_archive.sql` + tests.
 
@@ -282,7 +319,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add event bus, channel types and message archive"`
 
-### Task 9: Directory (people, roles, groups, students)
+### Task 9: Directory (people, roles, groups, students)  ⚠ Amended: M10, M14, M23
 
 **Files:** Create `packages/core/src/directory/{directory,repo}.ts`, migration `003_directory.sql` + tests.
 
@@ -305,7 +342,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add the directory of people, roles, groups and students"`
 
-### Task 10: Testkit (fake channel, fake clock, fake AI, channel contract)
+### Task 10: Testkit (fake channel, fake clock, fake AI, channel contract)  ⚠ Amended: M11
 
 **Files:** Create `packages/testkit/src/{fake-channel,fake-clock,fake-ai,channel-contract}.ts` + tests.
 
@@ -326,7 +363,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 
 ## Part C: Core behaviour
 
-### Task 11: Outbox, rate limiter and dispatcher
+### Task 11: Outbox, rate limiter and dispatcher  ⚠ Amended: M2, M13, M23
 
 **Files:** Create `packages/core/src/outbox/{outbox,limiter,dispatcher,split}.ts`, migration `004_outbox.sql` + tests.
 
@@ -354,7 +391,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add the outbox, rate limiter and dispatcher"`
 
-### Task 12: Broadcasts, shadow drafts and the test allow-list
+### Task 12: Broadcasts, shadow drafts and the test allow-list  ⚠ Amended: M2, M13, M24
 
 **Files:** Create `packages/core/src/outbox/broadcast.ts`, extend `outbox.ts`, migration `005_drafts_broadcasts.sql` + tests.
 
@@ -369,7 +406,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add staged broadcasts, shadow drafts and the test allow-list"`
 
-### Task 13: Actions, permissions, modes, audit and intent resolution
+### Task 13: Actions, permissions, modes, audit and intent resolution  ⚠ Amended: M1, M2, M8, M13, M21, M22
 
 **Files:** Create `packages/core/src/commands/{action,bus,permissions,modes,audit,intent}.ts`, migration `006_commands.sql` + tests.
 
@@ -387,7 +424,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add actions, permissions, feature modes, audit and intent rules"`
 
-### Task 14: Features, plugin host and templates
+### Task 14: Features, plugin host and templates  ⚠ Amended: M6, M7, M9, M10, M20, M22
 
 **Files:** Create `packages/core/src/features/{feature,plugin-host,templates}.ts` + tests.
 
@@ -405,7 +442,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add feature definitions, the plugin host and strict templates"`
 
-### Task 15: Scheduler
+### Task 15: Scheduler  ⚠ Amended: M10, M13, M20
 
 **Files:** Create `packages/core/src/scheduler/scheduler.ts`, migration `007_jobs.sql` + tests.
 
@@ -419,7 +456,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add the persistent scheduler with catch-up windows"`
 
-### Task 16: Workflows, approvals and asking a person
+### Task 16: Workflows, approvals and asking a person  ⚠ Amended: M1, M12, M13, M25
 
 **Files:** Create `packages/core/src/workflows/{engine,ask}.ts`, migration `008_workflows.sql` + tests.
 
@@ -434,7 +471,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add persisted workflows, approvals and escalation"`
 
-### Task 17: The message pipeline and relevance
+### Task 17: The message pipeline and relevance  ⚠ Amended: M3, M5, M12, M13, M17, M20
 
 **Files:** Create `packages/core/src/pipeline/{pipeline,relevance}.ts` + tests.
 
@@ -470,7 +507,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Port the AI gateway with tiers, breakers and a cost ledger"`
 
-### Task 19: Zalo channel
+### Task 19: Zalo channel  ⚠ Amended: M12, M16, M17, M27
 
 **Files:** Create `packages/channel-zalo/src/{zalo-channel,normalize,session,takeover}.ts` + tests (unit tests on recorded, anonymised zca-js payload fixtures in `packages/channel-zalo/fixtures/`).
 
@@ -488,7 +525,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 3–4: implement → PASS.**
 - [ ] **Step 5: Commit** `"Add the Zalo channel with takeover protection"`
 
-### Task 20: Host layer (Windows service, dev, Linux)
+### Task 20: Host layer (Windows service, dev, Linux)  ⚠ Amended: M27
 
 **Files:** Create `packages/host/src/{host,run,dev,linux}.ts`, `packages/host/src/windows/{service,secrets,checks}.ts` + tests.
 
@@ -506,7 +543,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 3–4: implement → PASS.**
 - [ ] **Step 5: Commit** `"Add the host layer: Windows service, secrets, checks"`
 
-### Task 21: Alerts (Telegram, e-mail)
+### Task 21: Alerts (Telegram, e-mail)  ⚠ Amended: M13
 
 **Files:** Create `packages/core/src/alerts/alerts.ts` + tests.
 
@@ -517,7 +554,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add alerts by Telegram and e-mail"`
 
-### Task 22: Backup, restore and moving machines
+### Task 22: Backup, restore and moving machines  ⚠ Amended: M15, M20, M27
 
 **Files:** Create `packages/core/src/backup/{backup,crypto}.ts` + tests.
 
@@ -537,7 +574,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 
 ## Part E: The running program
 
-### Task 23: The bot app and its command line
+### Task 23: The bot app and its command line  ⚠ Amended: M6, M7, M11, M16, M18, M19, M20
 
 **Files:** Create `apps/bot/src/{main,compose}.ts`, `apps/bot/src/cli/*.ts`, `packages/core/src/health/{heartbeat,self-test,doctor}.ts` + tests.
 
@@ -559,7 +596,18 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add the bot app, its command line and health checks"`
 
-### Task 24: Admin page
+### Task 23b: Test bot (on the runtime package)
+
+**Files:** Create `packages/runtime/src/compose.ts` (moved from `apps/bot`, M11), `packages/testkit/src/test-bot.ts`, `packages/testkit/fixtures/echo-pack/` + tests.
+
+**Interfaces:**
+- Consumes: `compose` (`@linglot/runtime`), FakeChannel, FakeClock, FakeAi.
+- Produces: `createTestBot(o?: { start?: Date; pack?: PackDef<unknown>; enabled?: string[]; modes?: Record<string, Mode>; machine?: Partial<MachineConfig> }): Promise<TestBot>` with `TestBot = { channel: FakeChannel; clock: FakeClock; ai: FakeAi; bot: Bot; dir: string; restart(): Promise<void>; say(threadId: string, fromId: string, text: string): Promise<void>; run(ms: number): Promise<void> }` (Task 31 adds `simulateDays`).
+
+- [ ] **Step 1: Failing test**: with the echo pack, `say(controlId, bqlId, "bot ping")` → one reply "pong" in `channel.sent`; `restart()` keeps the DB and pending outbox rows; a temp dir named `dữ liệu thử nghiệm` works.
+- [ ] **Step 2–4: FAIL → implement → PASS.**
+- [ ] **Step 5: Commit** `"Add the test bot on the runtime package"`
+### Task 24: Admin page  ⚠ Amended: M5, M8, M18
 
 **Files:** Create `packages/admin/src/{server,auth,api,layout}.ts`, `packages/admin/src/pages/*.ts` + tests.
 
@@ -574,7 +622,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.** Manual: page readable at 125 % Windows scaling on a 1366×768 screen.
 - [ ] **Step 5: Commit** `"Add the local admin page"`
 
-### Task 25: Launcher: supervisor and IPC
+### Task 25: Launcher: supervisor and IPC  ⚠ Amended: M20, M27
 
 **Files:** Create `apps/launcher/src/{main,supervisor,ipc,pointer}.ts` + tests. Node built-ins only (Task 2 rule `launcher-no-deps`).
 
@@ -590,7 +638,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add the launcher supervisor and IPC"`
 
-### Task 26: Launcher: updater and rollback
+### Task 26: Launcher: updater and rollback  ⚠ Amended: M6, M18, M19, M20, M27
 
 **Files:** Create `apps/launcher/src/{updater,github}.ts` + tests.
 
@@ -608,7 +656,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add the updater with verified downloads and rollback"`
 
-### Task 27: Release bundles and the release workflow
+### Task 27: Release bundles and the release workflow  ⚠ Amended: M20, M27
 
 **Files:** Create `scripts/build-release.ts`, `.github/workflows/release.yml`, `test/repo/release.test.ts`.
 
@@ -621,7 +669,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 - [ ] **Step 2–4: FAIL → implement → PASS**; push; on GitHub the first release `v2026.…` appears with zip + sha256 + notes.
 - [ ] **Step 5: Commit** `"Build Windows release bundles in CI and publish releases"`
 
-### Task 28: Windows installer
+### Task 28: Windows installer  ⚠ Amended: M27
 
 **Files:** Create `installer/windows/{Cai dat Linglot.cmd,install.ts,winsw.xml.tmpl,shortcuts.ts}`, `scripts/build-installer.ts` + tests.
 
@@ -639,7 +687,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 
 ## Part F: The Linglot pack and proving features
 
-### Task 29: Group registry feature
+### Task 29: Group registry feature  ⚠ Amended: M5, M7, M12, M13, M14, M26
 
 **Files:** Create `packs/linglot/src/{index,recognition}.ts`, `packs/linglot/src/roster/{sheet-source,danh-sach}.ts`, `packs/linglot/features/group-registry/{index,actions,jobs,observers,intents}.ts`, `templates/vi/*.md`, `migrations/001_init.sql`, tests; `packs/linglot/config/defaults.yaml` (`group-registry` scope).
 
@@ -673,7 +721,7 @@ expect(matchStudent("Minh Trí", rosterWithTwoTri).score).toBeLessThan(0.9); // 
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add the group registry feature"`
 
-### Task 30: Control-room basics feature
+### Task 30: Control-room basics feature  ⚠ Amended: M1, M5, M13, M21, M24
 
 **Files:** Create `packs/linglot/features/control-room/{index,actions,jobs,intents}.ts`, `templates/vi/{status,sent-today,broadcast-preview,broadcast-progress,digest,help}.md`, tests; defaults scope `control-room`.
 
@@ -690,7 +738,7 @@ expect(matchStudent("Minh Trí", rosterWithTwoTri).score).toBeLessThan(0.9); // 
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: Commit** `"Add control-room basics: status, sent today, broadcast, digest"`
 
-### Task 31: Simulation harness and the Phase 0 week
+### Task 31: Simulation harness and the Phase 0 week  ⚠ Amended: M11, M13, M20
 
 **Files:** Create `packages/testkit/src/{test-bot,simulate}.ts`, `apps/bot/test/phase0-week.test.ts`.
 
@@ -711,7 +759,7 @@ expect(matchStudent("Minh Trí", rosterWithTwoTri).score).toBeLessThan(0.9); // 
 
 ## Part G: Documents, install and acceptance
 
-### Task 32: Agent and user documentation
+### Task 32: Agent and user documentation  ⚠ Amended: M18
 
 **Files:** Modify `AGENTS.md`; create `docs/features/{_template,group-registry,control-room}.md`, `docs/huong-dan/{cai-dat,su-dung,cap-nhat,su-co,yeu-cau-tinh-nang,chuyen-may}.md`, `changes/README.md` (final).
 

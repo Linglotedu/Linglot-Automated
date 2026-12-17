@@ -19,13 +19,27 @@
    **Do**, and the "no double posts" rule (base §6.12 / parent §6.12) applies.
 3. **The 10 % rule (Điều 15.4) is respected structurally.** Anything that teaches content in a
    main group (supplementary homework, answer keys, corrections) is posted only after the GV's
-   explicit approval, in every mode.
-4. **Every feature starts in `shadow`** and moves to `confirm`, then `auto`, on cô Hà's or Tri's
+   explicit approval, in every mode. This is enforced by the core, not by habit: such actions
+   carry `requiresApproval` (applies even in `auto`) and their features a `maxMode` (Phase 0
+   plan, amendment M22).
+4. **A private group is used for family messages only after a person confirmed its mapping**
+   (class + student). Automatic matching may drive internal tracking, never a send (M23). One
+   wrong match would send a child's grades to another family.
+5. **Shadow covers every outside effect**, not only Zalo: Sheets writes, e-mails and file uploads
+   are drafted (visible on the admin page) while a feature is in shadow.
+6. **Family text is archived only after consent** (M4, F-6).
+7. **Lapse facts cite the article that actually applies to that person.** Điều 22's fixed amounts
+   for late plans, late supplementary homework and late stats name the **TA**; when the bot is
+   the TA and a step is late because a GV did not approve, the fact is recorded under Điều 19
+   (b or j) for the GV with no amount, and BQL decides.
+8. **Every feature starts in `shadow`** and moves to `confirm`, then `auto`, on cô Hà's or Tri's
    decision after its shadow week matches reality.
-5. **Times are settings with a `source:`** and per-class overrides; the defaults below come from
+9. **Times are settings with a `source:`** and per-class overrides; the defaults below come from
    the regulation and the class's own KẾ HOẠCH tab.
-6. **No feature talks to another directly.** They share the pack's domain layer (§2) and core
-   events.
+10. **No feature talks to another directly.** They share the pack's domain layer (§2) and core
+    or pack events.
+11. **The bot's voice:** grading comments use "Cô/em" (the grading criteria require it). Every
+    other message speaks as "Linglot" in a neutral, warm register until BQL answers F-5.
 
 My calls are marked **(call)**; each can be changed in settings or by correcting this document.
 
@@ -95,6 +109,8 @@ k12Level(correct: number, assigned: number): "Rất tốt" | "Hoàn thành" | "�
 // ≥ 0.90 Rất tốt · ≥ 0.70 Hoàn thành · ≥ 0.50 Đạt · else Chưa đạt   (Điều 16.1)
 // extra questions done: ratio uses correct / assigned, capped at 1.0 for the level, actual numbers kept
 ```
+The handling of extra questions is **an interpretation** of "vẫn ghi nhận kết quả thực tế" and
+decides who gets "Rất tốt" praise; to be confirmed with BQL (F-12).
 
 ---
 
@@ -138,7 +154,7 @@ Goal: every **scheduled** step of the week happens on time without any homework 
   4. Approved → posted to the main group at **Sunday 08:00** (call; deadline 10:00).
      Not approved by **Sunday 09:00** → reminder to GV; **09:30** → BQL asked "đăng bản kế hoạch
      (không kèm bài bổ trợ) hay chờ?"; **10:00** with nothing approved → nothing posted, lapse
-     observed (Điều 22 "kế hoạch muộn", GV side since the bot is the TA), alert.
+     fact recorded for the GV under Điều 19 b (rule 7, no amount), alert.
   5. A plan without supplementary may be posted on BQL's approval; supplementary content is
      never posted without the GV's.
 - **Writes:** `Week`, `Assignment` rows (k12, workbook, shadowing, summary, notebook, supplementary
@@ -156,18 +172,23 @@ Goal: every **scheduled** step of the week happens on time without any homework 
 - **Templates:** `reminder.deadline`, `reminder.session-tomorrow`, `reminder.session-soon`.
 
 ### 3.5 `teacher-watch` (GV-1, GV-3, GV-4, GV-7 parsing)
-- **Zoom link (GV-1):** observer on main groups: a message from the class's GV containing a Zoom
-  URL on a session day → `zoom.link.seen` with the time. Job at **T−15**: no link yet → DM to the
-  GV. At **T−5**: still none → if `zoomLink` is configured and setting `postFixedLinkAtT5: true`
-  **(call: on for classes with a fixed link)**, post it; record the lapse fact (`coveredByBot`);
-  else alert BQL.
+- **Zoom link (GV-1):** observer on main groups: a message from **any staff member** of the class
+  containing a Zoom URL on a session day → `zoom.link.seen` with the time. Job at **T−15**: no
+  link yet → DM to the GV. At **T−5**: still none → alert BQL; posting a fixed link instead is a
+  per-class setting `postFixedLinkAtT5`, **off** until F-8 is answered; when on, the bot posts it
+  and records the fact with `coveredByBot`.
 - **Report (GV-3):** observer recognises a lesson report (rules: "BÁO CÁO BUỔI HỌC" heading or the
   five numbered sections of the GV CHÍNH format; fast-tier classification when unsure). At
   **end + 2 h** without a report: DM to the GV with the report template pre-filled (class,
   session number, date, attendance from Zoom if known later). At **end + 3 h**: lapse observed.
 - **Report parsing (GV-7):** extract `sĩ số`, absentees, content, homework, recording URL,
-  passcode, next lesson, ⭐ ratings → `Session` + `Score` remarks; writes the GV CHÍNH block and
-  the DANH SÁCH attendance column (§3.7). Lines it cannot parse → one question to the GV.
+  passcode, next lesson, ⭐ ratings → `Session` + `Score` remarks. Lines it cannot parse → one
+  question to the GV.
+- **Sheets for GV-7 are Watch, not Do:** Quy trình GV step 7 has the GV write the GV CHÍNH block
+  and the attendance. The bot checks by the next morning that the block exists and the session's
+  attendance **column** (one column per session date in DANH SÁCH) is filled; if not, it offers the
+  GV "Linglot điền giúp từ báo cáo trên Zalo?" and writes only on "ok", into the existing column.
+  It never appends a duplicate block or column.
 - **Workbook (GV-4):** report without workbook pages attached or named → one DM to the GV.
   The workbook becomes an `Assignment` (due per §2.2).
 - **Tests:** report arriving at +2 h 59 min → no lapse; report without recording link → GV asked;
@@ -182,7 +203,9 @@ Goal: every **scheduled** step of the week happens on time without any homework 
 
 ### 3.7 Sheets service (pack, used from Phase 1)
 - Google service account (key `GOOGLE_SA_JSON` in secrets); each class sheet shared with it
-  (Editor). One spreadsheet per class (settings `classes[].sheetId`).
+  (Editor). One spreadsheet per class, stored once as `Class.sheetId`. (Phase 0's
+  `group-registry.sheets` setting is migrated into `Class.sheetId` when `classes-timetable`
+  ships, and the registry then reads it from the classes service.)
 - **Write discipline:** the bot writes only blocks it created or recognises (by the block header,
   e.g. "KẾ HOẠCH TUẦN 12 LỚP B2.2 (…)"), never reorders, never deletes; appends below the last
   block. Before writing, it reads the block; if a person changed a cell the bot wrote before, it
@@ -236,8 +259,12 @@ every student's private group").
 - Saturday 17:00 adds the PG nudge for those still missing work (with §3.4).
 
 ### 4.4 `friday-progress` (TA-4)
-- Friday 19:00: main-group table per class: name + ✅ / ❌ per assignment kind, **no scores**
-  (call: scores are only in the Monday stats). Students with everything done are listed first.
+- Friday 19:00: main-group table per class: name + ✅ / ❌ per assignment, **no scores**
+  (call: scores are only in the Monday stats). Only assignments **due by this Saturday** and only
+  kinds the bot can actually see (submissions it received; K12/shadowing only once their data
+  source exists, F-7) appear; everything else is left out rather than marked ❌. Students with
+  everything done are listed first. The same filter applies to nudges (§4.3) and the Saturday
+  reminder, which cites only the posted, approved plan.
 - Mode path shadow → confirm (GV) → auto.
 
 ### 4.5 `weekly-stats` (TA-7, TA-8, Điều 14.4, 16)
@@ -245,15 +272,16 @@ every student's private group").
 - **Monday 08:00** draft: the THỐNG KÊ table (§2.3), Điều 16 levels, praise lines for "Rất tốt",
   reminders for "Chưa đạt"/missing, proposed notebook remarks. Sent to the GV (#A). Approved →
   posted to the main group; **11:00** reminder; **11:45** BQL decides; **12:00** never posted
-  without approval (lapse observed).
+  without approval (lapse fact for the GV under Điều 19 b, rule 7; see also F-13).
 - **Praise (Điều 16.1):** for each "Rất tốt": PG message to student and parent, e.g. "Em đã hoàn
   thành rất tốt, đúng đủ 20/20 câu." (template `stats.praise`, numbers from data).
 - **Sheets:** THỐNG KÊ block for the week; DANH SÁCH unchanged.
 - **Feeds** GV's pre-class brief (GV-2, §4.8).
 
 ### 4.6 `escalation-routing` and `qa` (TA-x3, Điều 12.4)
-- **Relevance:** in PG/MG, the bot answers when addressed (base §6.3) or when a parent asks a
-  question in a PG that matches a routine topic and no staff answered within 10 min **(call)**.
+- **Relevance:** in PG/MG, the bot answers when addressed (base §6.3). An unaddressed parent
+  question is left to staff and handled by `parent-response-watch` after 2 h (§4.7); one rule,
+  one time limit.
 - **Answerable from data:** schedule, this week's plan, what is missing, how to submit, where the
   book files are, deadlines, the center's contact. Everything else → holding reply + `ctx.ask` to
   the routed person (§3.2) with the full context; relay; "ghi nhớ" → knowledge note (Phase 4).
@@ -291,9 +319,10 @@ every student's private group").
      submission was perfect: praise only.
   5. Annotation (sharp + SVG overlay, red `#E00000`): ✓ beside correct, the correct answer beside
      wrong, score top-right, comment at the bottom (or overlaid in free space).
-- **Review (call, since the bot replaces the TA):** the GV receives one batch per class: items
-  marked unsure first, plus **one random fully-graded submission per class per week** as a spot
-  check. "ok" approves the batch; "bài 5 câu 3 đúng" fixes and redraws. Returns go out as each
+- **Review (call, since the bot replaces the TA):** **until the quality gate below passes, the GV
+  reviews every graded submission** (parent design decision 4, §6.9), presented as one batch per
+  class with unsure items first. "ok" approves the batch; "bài 5 câu 3 đúng" fixes and redraws.
+  After the gate: unsure items plus one random fully-graded submission per class per week. Returns go out as each
   batch is approved, 13:00–21:30, the rest Monday 07:00 (base §6.4 Sunday budget).
 - **Accuracy loop:** the GV's rotation student (Điều 7.4, §6.4) is graded by the GV; the bot grades
   the same submission silently; disagreements feed the eval set. Gate to reduce review to
@@ -308,10 +337,15 @@ every student's private group").
 ## 6. Phase 4: oversight
 
 ### 6.1 `risk-flags` (Điều 3.2, 7.1, 11.5, 12.2)
-Weekly after `week.closed`: missing work 2 weeks running; absent 2 of last 4 sessions; falling
-3-week trend; possible AI use (homework ≥ 2 levels above in-class ⭐ and test results, identical
-answers to another student's or to a generated answer). Flags go to the GV (and BQL when
-unresolved after a reminder, per Điều 11.5). Never visible to students or parents.
+- **Weak, absent, not submitting, slow progress (Điều 12.2):** reported **immediately** (as soon
+  as the condition is met: second missed session of the last four, second week without work, a
+  falling 3-week trend) to the GV **and** BQL, as the article requires.
+- **Not doing homework or using AI (Điều 11.5):** first the student is reminded (the bot sends a
+  neutral reminder in the PG, or the GV does and tells the bot "đã nhắc"); if nothing changes the
+  next week, reported to the GV and BQL. "Possible AI use" signals (homework ≥ 2 levels above
+  in-class ⭐ and test results; answers identical to another student's or to a generated answer)
+  are raised to the GV as a question first; the reminder to the student never mentions AI.
+- Flags are never visible to students or parents.
 
 ### 6.2 `lapses-ledger` (Chương VI)
 Facts observed by other features (`lapse.observed`), each with its article and evidence, listed
@@ -321,8 +355,8 @@ disciplinary "nhắc nhở" unless BQL says so (pending answer). Delays caused b
 
 ### 6.3 `test-cycles` (GV-6, Điều 8)
 Session counter per cycle (26): at session 11 and 24 the GV is told the midterm/final is due in
-two sessions; after the test session, tracks scores and per-student comments; monthly line for
-BQL for the 150k support (Điều 18).
+two sessions; after the test session, tracks scores and per-student comments; one line per
+completed **cycle** for BQL for the 150k support (Điều 8.3, 18: per cycle of 26 sessions).
 
 ### 6.4 `gv-rotation` (Điều 7.4)
 Each Monday picks the next student in rotation per class (never the same twice before all have
@@ -418,3 +452,6 @@ work are `essential`, everything else pauses at the cap.
 | F-8 | Fixed Zoom link per class? (parent Q13) | Phase 1 teacher-watch | alert BQL instead of posting |
 | F-9 | AI monthly budget ceiling (parent Q14) | Phase 2–3 | US$30/month cap, alert at 80 % |
 | F-10 | 1-1 classes: same process or lighter? (parent Q15) | Phase 1 | same rhythm, no main-group stats |
+| F-11 | With the bot as TA, who drafts supplementary homework (Điều 11.1, 15.1 make it the TA's job), and is the GV's extra approval load (weekly plan, grading batches, Monday stats) acceptable? | Phase 1 | GV supplies or writes it; bot handles the workflow |
+| F-12 | K12: when a student does extra questions, is the level from correct ÷ assigned (capped) as in §2.5? | Phase 2 | as in §2.5 |
+| F-13 | Monday stats need no GV approval in Điều 14.4; keep GV approval while the bot learns, or post directly? | Phase 2 | GV approval until 4 clean weeks, then `auto` |
