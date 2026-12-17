@@ -48,6 +48,8 @@ const TIMER_TRIES = 3;
 const TIMER_RETRY_MS = 5 * MINUTE;
 /** Upper bound on cron steps when looking for the latest missed occurrence. */
 const MAX_OCCURRENCES = 20_000;
+/** How often the resync tick looks for anything already due. */
+const RESYNC_MS = 60_000;
 
 type Row = {
   key: string; feature: string; job_id: string; class_id: string | null; next_run_at: string | null; last_run_at: string | null;
@@ -59,7 +61,6 @@ type TimerRow = { key: string; at: string; handler_id: string; payload_json: str
 const jobKey = (feature: string, jobId: string, classId?: string): string => (classId === undefined ? `${feature}:${jobId}` : `${feature}:${jobId}:${classId}`);
 const iso = (d: Date | null): string | null => (d ? d.toISOString() : null);
 const date = (s: string | null): Date | null => (s ? new Date(s) : null);
-const RESYNC_MS = 60_000;
 /** "HH:mm dd/MM" on the Vietnam clock. */
 function vnStamp(d: Date): string {
   const p = vnParts(d);
@@ -118,6 +119,7 @@ export class Scheduler implements SchedulePort {
   private readonly jobSlots = new Slots();
   private readonly timerSlots = new Slots();
   private readonly firing = new Set<string>();
+  private resyncAlerted = false;
   private resyncCancel: (() => void) | undefined;
   private readonly handlers = new Map<string, (payload: unknown) => Promise<void>>();
   private readonly inflight = new Set<Promise<void>>();
@@ -140,8 +142,23 @@ export class Scheduler implements SchedulePort {
     this.resyncCancel?.();
     this.resyncCancel = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + (this.d.resyncMs ?? RESYNC_MS)), () => {
       if (!this.started) return;
-      this.resync();
-      this.armResync();
+      try {
+        this.resync();
+        this.resyncAlerted = false;
+      } catch (err) {
+        this.d.log.error({ err: msgOf(err) }, "scheduler resync failed");
+        if (!this.resyncAlerted) {
+          this.resyncAlerted = true;
+          this.track(this.d.bus.emit("alert.raised", {
+            level: "warn",
+            key: "scheduler-resync-error",
+            titleVi: "Bộ hẹn giờ gặp lỗi khi kiểm tra lại",
+            detailVi: "Bot không kiểm tra lại được các công việc đến hạn. Bot sẽ thử lại sau 1 phút.",
+          }));
+        }
+      } finally {
+        this.armResync();
+      }
     });
   }
 
@@ -241,28 +258,28 @@ export class Scheduler implements SchedulePort {
     }
     this.firing.add(key);
     try {
-    await withCorrelation(newCorrelationId(), async () => {
-      try {
-        await handler(JSON.parse(t.payload_json));
-        this.d.db.prepare("DELETE FROM timers WHERE key = ? AND at = ?").run(key, t.at);
-      } catch (err) {
-        this.d.log.error({ timer: key, handler: t.handler_id, err: msgOf(err) }, "timer handler failed");
-        if (t.attempts + 1 >= TIMER_TRIES) {
+      await withCorrelation(newCorrelationId(), async () => {
+        try {
+          await handler(JSON.parse(t.payload_json));
           this.d.db.prepare("DELETE FROM timers WHERE key = ? AND at = ?").run(key, t.at);
-          await this.d.bus.emit("alert.raised", {
-            level: "warn",
-            key: `timer-failed:${key}`,
-            titleVi: "Hẹn giờ bị lỗi nhiều lần",
-            detailVi: `Hẹn giờ "${key}" lỗi ${TIMER_TRIES} lần liên tiếp nên bot bỏ hẹn giờ này.`,
-          });
-          return;
+        } catch (err) {
+          this.d.log.error({ timer: key, handler: t.handler_id, err: msgOf(err) }, "timer handler failed");
+          if (t.attempts + 1 >= TIMER_TRIES) {
+            this.d.db.prepare("DELETE FROM timers WHERE key = ? AND at = ?").run(key, t.at);
+            await this.d.bus.emit("alert.raised", {
+              level: "warn",
+              key: `timer-failed:${key}`,
+              titleVi: "Hẹn giờ bị lỗi nhiều lần",
+              detailVi: `Hẹn giờ "${key}" lỗi ${TIMER_TRIES} lần liên tiếp nên bot bỏ hẹn giờ này.`,
+            });
+            return;
+          }
+          const retryAt = new Date(this.d.clock.now().getTime() + TIMER_RETRY_MS);
+          this.d.db.prepare("UPDATE timers SET attempts = attempts + 1, at = ? WHERE key = ?").run(retryAt.toISOString(), key);
+          this.firing.delete(key);
+          if (this.started) this.armTimer(this.d.db.prepare("SELECT * FROM timers WHERE key = ?").get(key) as TimerRow);
         }
-        const retryAt = new Date(this.d.clock.now().getTime() + TIMER_RETRY_MS);
-        this.d.db.prepare("UPDATE timers SET attempts = attempts + 1, at = ? WHERE key = ?").run(retryAt.toISOString(), key);
-        this.firing.delete(key);
-        if (this.started) this.armTimer(this.d.db.prepare("SELECT * FROM timers WHERE key = ?").get(key) as TimerRow);
-      }
-    });
+      });
     } finally {
       this.firing.delete(key);
     }
@@ -400,7 +417,6 @@ export class Scheduler implements SchedulePort {
     await this.dispatch(key, this.latestDue(row, def, new Date(expected), this.d.clock.now()));
   }
 
-  /** Decides whether the due run still happens, advances the schedule, then runs the job. */
   /** A per-class row whose class has gone is removed (kept, inactive, when paused so its pause state is not lost). */
   private retireIfClassGone(row: Row, def: JobDef): boolean {
     if (!def.perClass || row.class_id === null || !this.d.listClasses || this.d.listClasses().includes(row.class_id)) return false;
@@ -411,6 +427,7 @@ export class Scheduler implements SchedulePort {
     return true;
   }
 
+  /** Decides whether the due run still happens, advances the schedule, then runs the job. */
   private async dispatch(key: string, scheduledFor: Date): Promise<void> {
     const row = this.row(key);
     if (!row) return;

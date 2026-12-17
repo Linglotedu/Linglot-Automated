@@ -21,11 +21,11 @@ let scheduler: Scheduler;
 const SAT = 19; // 2026-12-19 is a Saturday in Vietnam
 const vn = (day: number, hh: number, mm = 0) => vnDate(2026, 12, day, hh, mm);
 
-function make(over: { clock?: Clock; resyncMs?: number; ctx?: boolean } = {}): Scheduler {
+function make(over: { db?: Db; clock?: Clock; resyncMs?: number; ctx?: boolean } = {}): Scheduler {
   const bus = new EventBus<CoreEvents>();
   bus.on("alert.raised", (a) => void alerts.push(a));
   return new Scheduler({
-    db, clock: over.clock ?? clock, bus, resyncMs: over.resyncMs ?? 365 * 86_400_000,
+    db: over.db ?? db, clock: over.clock ?? clock, bus, resyncMs: over.resyncMs ?? 365 * 86_400_000,
     log: { info: () => {}, warn: () => {}, error: () => {} },
     jobs: () => jobs,
     ctxOf: () => (over.ctx === false ? undefined : ({} as FeatureCtx)),
@@ -312,6 +312,35 @@ describe("handles and resync", () => {
     scheduler.cancel("k");
     await clock.set(vn(18, 14));
     expect(tries).toBe(1);
+  });
+
+  it("keeps ticking after one resync throws, and alerts once", async () => {
+    const mc = new ManualClock(vn(SAT, 16).getTime());
+    let failures = 2;
+    const flaky = new Proxy(db, {
+      get(target, prop) {
+        if (prop === "prepare") {
+          return (sql: string) => {
+            if (sql.includes("next_run_at IS NOT NULL") && failures > 0) { failures--; throw new Error("disk"); }
+            return target.prepare(sql);
+          };
+        }
+        const v: unknown = Reflect.get(target, prop, target);
+        return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    addJob();
+    scheduler = make({ db: flaky, clock: mc, resyncMs: 60_000 });
+    scheduler.start();
+    mc.t = vn(SAT, 17, 30).getTime();
+    await mc.fireEarliest(); // first tick throws
+    mc.timers = mc.timers.filter((x) => x.at > mc.t); // the job's own timer was lost in the sleep
+    await mc.fireEarliest(); // second tick throws too, no second alert
+    expect(calls).toEqual([]);
+    expect(alerts.map((a) => a.key)).toEqual(["scheduler-resync-error"]);
+    mc.timers = mc.timers.filter((x) => x.at > mc.t);
+    await mc.fireEarliest(); // third tick works
+    expect(calls).toEqual([{ scheduledFor: vn(SAT, 17).toISOString(), late: true }]);
   });
 
   it("after a clock jump, the periodic resync runs a job inside its window once, late", async () => {
