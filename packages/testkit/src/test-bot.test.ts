@@ -1,0 +1,70 @@
+import { existsSync, readdirSync } from "node:fs";
+import { basename, join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { createTestBot, type TestBot } from "./test-bot.js";
+
+const CONTROL = "control";
+const BQL = "bql-lan";
+
+let tb: TestBot | undefined;
+afterEach(async () => {
+  await tb?.close();
+  tb = undefined;
+});
+
+async function readyBot(): Promise<TestBot> {
+  tb = await createTestBot({ modes: { echo: "auto" } });
+  tb.bot.services.directory.grantRole(BQL, "bql");
+  return tb;
+}
+
+describe("createTestBot", () => {
+  it("answers 'bot ping' with one pong in the control group", async () => {
+    const t = await readyBot();
+    await t.say(CONTROL, BQL, "bot ping");
+    await t.run(60_000);
+    expect(t.channel.sent.map((m) => [m.threadId, m.text])).toEqual([[CONTROL, "pong"]]);
+  });
+
+  it("starts on Monday 21 December 2026 in a data folder with Vietnamese letters, and close() frees the lock and the folder", async () => {
+    const t = await readyBot();
+    expect(basename(t.dir)).toMatch(/^dữ liệu thử nghiệm-/);
+    expect(t.clock.now().toISOString()).toBe("2026-12-20T17:00:00.000Z");
+    expect(existsSync(join(t.dir, "bot.lock"))).toBe(true);
+    const dir = t.dir;
+    await t.close();
+    expect(existsSync(dir)).toBe(false);
+    expect(t.bot.status().phase).toBe("stopped");
+    await t.close(); // twice is harmless
+  });
+
+  it("keeps a pending outbox row and an open ask over restart()", async () => {
+    const t = await readyBot();
+    const before = t.bot;
+    const s = t.bot.services;
+    const later = new Date(t.clock.now().getTime() + 3_600_000);
+    s.outbox.enqueue(
+      { threadId: CONTROL, threadKind: "group", text: "sau một giờ" },
+      { priority: 2, idempotencyKey: "later", notBefore: later, feature: "echo", correlationId: "c1" },
+    );
+    const handle = s.asks.ask({ to: { threadId: CONTROL }, textVi: "Tối nay họp lúc mấy giờ?", kind: "question" });
+    await t.run(1);
+
+    await t.restart();
+    expect(t.bot).not.toBe(before);
+    const rows = t.bot.services.db.prepare("SELECT idempotency_key, state FROM outbox WHERE idempotency_key = 'later'").all();
+    expect(rows).toEqual([{ idempotency_key: "later", state: "queued" }]);
+    expect(t.bot.services.db.prepare("SELECT id, state FROM asks WHERE id = ?").all(handle.id)).toEqual([{ id: handle.id, state: "open" }]);
+    expect(existsSync(join(t.dir, "bot.lock"))).toBe(true);
+
+    await t.run(3_700_000);
+    expect(t.channel.sent.map((m) => m.text)).toContain("sau một giờ");
+  });
+
+  it("applies setting overrides after the start and loads only the enabled features", async () => {
+    tb = await createTestBot({ enabled: [], settings: { "commands.approvalHours": 2 } });
+    expect(tb.bot.status().features.loaded).toEqual(["core-maintenance"]);
+    expect(tb.bot.services.settings.effective<{ approvalHours: number }>("commands").approvalHours).toBe(2);
+    expect(readdirSync(tb.dir)).toContain("config");
+  });
+});

@@ -5,6 +5,7 @@
     { "path": "test" },
     { "path": "packages/core" },
     { "path": "packages/testkit" },
+    { "path": "packages/testkit/tsconfig.bot.json" },
     { "path": "packages/ai" },
     { "path": "packages/channel-zalo" },
     { "path": "packages/host" },
