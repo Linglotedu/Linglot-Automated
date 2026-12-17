@@ -1,12 +1,12 @@
 /* eslint-disable @typescript-eslint/require-await -- stubs implement async interfaces */
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, symlinkSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as tar from "tar";
 import type { AlertInput } from "../alerts/alerts.js";
 import { openDatabase, type Db } from "../db/database.js";
-import { createBackup, isMoved, prepareMove, restoreBackup, type MoveHost } from "./backup.js";
+import { createBackup, isMoved, prepareMove, restoreBackup, sweepStaging, type MoveHost } from "./backup.js";
 import { decryptFile, encryptFile, WrongPassphraseError } from "./crypto.js";
 import { createNightlyBackup } from "./nightly.js";
 
@@ -176,5 +176,103 @@ describe("nightly backup", () => {
     await n.run();
     expect(existsSync(copy)).toBe(false);
     expect(alerts.filter((a) => a.key === "backup.offsite.no-passphrase")).toHaveLength(1);
+  });
+});
+
+describe("hardening", () => {
+  it("sweepStaging removes stale staging folders and runs at the start of backup/restore/move", async () => {
+    for (const n of [".move-a", ".restore-b", ".backup-stage-c"]) { mkdirSync(join(src, n)); writeFileSync(join(src, n, "secrets.json"), "{}"); }
+    await sweepStaging(src);
+    expect(leftovers(src)).toEqual([]);
+    mkdirSync(join(src, ".move-x"));
+    await createBackup({ dataDir: src, outFile: join(root, "s.tar.gz"), includeMedia: false, db, clock: testClock });
+    expect(leftovers(src)).toEqual([]);
+    mkdirSync(join(src, ".restore-x"));
+    await restoreBackup({ file: join(root, "s.tar.gz"), dataDir: dest });
+    mkdirSync(join(dest, ".restore-y"));
+    await restoreBackup({ file: join(root, "s.tar.gz"), dataDir: dest, force: true });
+    expect(leftovers(dest)).toEqual([]);
+    mkdirSync(join(src, ".move-z"));
+    await prepareMove({ clock: testClock, dataDir: src, db, host: fakeHost([]), passphrase: "mật khẩu chuyển máy" });
+    expect(leftovers(src)).toEqual([]);
+  });
+
+  async function crafted(build: (stage: string) => void): Promise<string> {
+    const stage = join(root, "crafted");
+    rmSync(stage, { recursive: true, force: true });
+    mkdirSync(join(stage, "db"), { recursive: true });
+    mkdirSync(join(stage, "config"), { recursive: true });
+    const tmpDb = openDatabase(join(stage, "db", "linglot.sqlite"));
+    tmpDb.exec("create table t(id integer)");
+    tmpDb.close();
+    writeFileSync(join(stage, "manifest.json"), "{}");
+    build(stage);
+    const out = join(root, "crafted.tar.gz");
+    await tar.create({ gzip: true, file: out, cwd: stage, preservePaths: true }, readdirSync(stage));
+    return out;
+  }
+
+  it("ignores or rejects ../, absolute, symlink, admin-token and secrets.enc entries", async () => {
+    const outside = join(root, "evil.txt"); // where an escaped ../ entry would land
+    const file = await crafted((st) => {
+      mkdirSync(join(st, "zalo"));
+      writeFileSync(join(st, "config", "admin-token"), "pwned");
+      writeFileSync(join(st, "config", "secrets.enc"), "pwned");
+      writeFileSync(join(st, "config", "machine.yaml"), "host: dev\n");
+      try { symlinkSync(root, join(st, "zalo", "link"), "junction"); } catch { /* not permitted */ }
+    });
+    const sub = join(root, "hostile", "sub");
+    mkdirSync(sub, { recursive: true });
+    writeFileSync(join(root, "hostile", "evil.txt"), "x");
+    const dotdot = join(root, "h2.tar.gz");
+    await tar.create({ gzip: true, file: dotdot, cwd: sub, preservePaths: true }, ["../evil.txt"]);
+    const absolute = join(root, "h3.tar.gz");
+    await tar.create({ gzip: true, file: absolute, preservePaths: true }, [join(root, "hostile", "evil.txt")]);
+    for (const bad of [dotdot, absolute]) {
+      await expect(restoreBackup({ file: bad, dataDir: join(root, "bad-dest") })).rejects.toThrow(/TAR_ENTRY|not valid|không hợp lệ|\.\.|absolute|path/i);
+    }
+    expect(existsSync(outside)).toBe(false);
+    await restoreBackup({ file, dataDir: dest });
+    expect(existsSync(join(dest, "config", "admin-token"))).toBe(false);
+    expect(existsSync(join(dest, "config", "secrets.enc"))).toBe(false);
+    expect(existsSync(join(dest, "config", "machine.yaml"))).toBe(true);
+    expect(existsSync(join(dest, "zalo", "link"))).toBe(false);
+    expect(readdirSync(root).includes("evil.txt")).toBe(false);
+  });
+
+  it("does not import secrets when the database in the archive is corrupt", async () => {
+    const file = await crafted((st) => {
+      writeFileSync(join(st, "secrets.json"), '{"A":"1"}');
+      writeFileSync(join(st, "db", "linglot.sqlite"), Buffer.alloc(8192, 7));
+    });
+    const calls: string[] = [];
+    await expect(restoreBackup({ file, dataDir: dest, host: fakeHost(calls) })).rejects.toThrow();
+    expect(calls).toEqual([]);
+    expect(existsSync(join(dest, "db"))).toBe(false);
+  });
+
+  it("encryptFile with a missing input rejects cleanly and leaves nothing", async () => {
+    await expect(encryptFile(join(root, "nope"), join(root, "o.enc"), "pw")).rejects.toThrow(/ENOENT/);
+    expect(readdirSync(root).filter((n) => n.startsWith("o.enc"))).toEqual([]);
+  });
+
+  it("NFD and NFC passphrases are the same", async () => {
+    const plain = join(root, "p"); writeFileSync(plain, "abc");
+    await encryptFile(plain, join(root, "e"), "Việt".normalize("NFC"));
+    await decryptFile(join(root, "e"), join(root, "d"), "Việt".normalize("NFD"));
+    expect(readFileSync(join(root, "d"), "utf8")).toBe("abc");
+  });
+
+  it("detects tampering and truncation, but passes I/O errors through", async () => {
+    const plain = join(root, "p"); writeFileSync(plain, "abc".repeat(500));
+    await encryptFile(plain, join(root, "e"), "pw");
+    const bytes = readFileSync(join(root, "e"));
+    bytes[40] = bytes[40]! ^ 1;
+    writeFileSync(join(root, "t"), bytes);
+    await expect(decryptFile(join(root, "t"), join(root, "o1"), "pw")).rejects.toBeInstanceOf(WrongPassphraseError);
+    writeFileSync(join(root, "tr"), readFileSync(join(root, "e")).subarray(0, 60));
+    await expect(decryptFile(join(root, "tr"), join(root, "o2"), "pw")).rejects.toBeInstanceOf(WrongPassphraseError);
+    await expect(decryptFile(join(root, "missing"), join(root, "o3"), "pw")).rejects.not.toBeInstanceOf(WrongPassphraseError);
+    expect(readdirSync(root).filter((n) => /^o\d/.test(n))).toEqual([]);
   });
 });

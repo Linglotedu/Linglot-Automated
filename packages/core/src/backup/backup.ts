@@ -39,10 +39,33 @@ export type CreateBackupOptions = {
   /** Secrets to pack as secrets.json (machine moves only). */
   secrets?: Record<string, string>;
   forMove?: boolean;
+  /** Remove stale staging folders first (default true). prepareMove sweeps once itself. */
+  sweep?: boolean;
   clock: Clock;
   version?: string;
   host?: string;
 };
+
+const STAGING_PREFIXES = [".move-", ".restore-", ".backup-stage-"];
+const ALLOWED_TOP = new Set(["db", "config", "zalo", "media", "manifest.json", SECRETS_ENTRY]);
+
+/** Removes staging folders a crashed or killed run left behind (they may hold plaintext secrets). Call at boot too. */
+export async function sweepStaging(dataDir: string): Promise<void> {
+  if (!existsSync(dataDir)) return;
+  for (const n of await readdir(dataDir)) {
+    if (STAGING_PREFIXES.some((p) => n.startsWith(p))) await rm(join(dataDir, n), { recursive: true, force: true });
+  }
+}
+
+/** Only plain files and folders under the known top-level names; never the machine-bound config files. */
+function acceptEntry(path: string, entry: { type?: string }): boolean {
+  if (entry.type !== "File" && entry.type !== "Directory") return false;
+  const parts = path.replace(/\\/g, "/").split("/").filter((x) => x !== "" && x !== ".");
+  const top = parts[0];
+  if (top === undefined || !ALLOWED_TOP.has(top)) return false;
+  if (top === "config" && parts[1] !== undefined && EXCLUDED_CONFIG.has(parts[1])) return false;
+  return true;
+}
 
 /** True while `data/MOVED.txt` exists: the bot and launcher must not start. */
 export function isMoved(dataDir: string): boolean {
@@ -52,6 +75,7 @@ export function isMoved(dataDir: string): boolean {
 /** Packs the database (a consistent online copy), config, Zalo session and optionally media into a `.tar.gz`. */
 export async function createBackup(o: CreateBackupOptions): Promise<{ file: string; bytes: number }> {
   await mkdir(o.dataDir, { recursive: true });
+  if (o.sweep !== false) await sweepStaging(o.dataDir);
   const stage = await mkdtemp(join(o.dataDir, ".backup-stage-"));
   try {
     await mkdir(join(stage, "db"), { recursive: true });
@@ -96,6 +120,7 @@ export async function restoreBackup(o: RestoreOptions): Promise<void> {
   const dbTarget = join(o.dataDir, DB_REL);
   if (existsSync(dbTarget) && !o.force) throw new Error(`Đã có dữ liệu tại ${o.dataDir}. Dùng --force để ghi đè.`);
   await mkdir(o.dataDir, { recursive: true });
+  await sweepStaging(o.dataDir);
   const work = await mkdtemp(join(o.dataDir, ".restore-"));
   try {
     let archive = o.file;
@@ -106,16 +131,17 @@ export async function restoreBackup(o: RestoreOptions): Promise<void> {
     }
     const out = join(work, "out");
     await mkdir(out);
-    await tar.extract({ file: archive, cwd: out });
+    await tar.extract({ file: archive, cwd: out, preservePaths: false, strict: true, filter: (path, entry) => acceptEntry(path, entry) });
     if (archive !== o.file) await rm(archive, { force: true });
     if (!existsSync(join(out, "manifest.json")) || !existsSync(join(out, DB_REL))) throw new Error("Tệp sao lưu không hợp lệ (thiếu manifest hoặc cơ sở dữ liệu).");
 
+    // Read the secrets into memory and delete the plaintext file at once; they are imported only after the checks pass.
+    let secrets: Record<string, string> | undefined;
     const secretsFile = join(out, SECRETS_ENTRY);
     if (existsSync(secretsFile)) {
-      const values = JSON.parse(await readFile(secretsFile, "utf8")) as Record<string, string>;
+      secrets = JSON.parse(await readFile(secretsFile, "utf8")) as Record<string, string>;
       await rm(secretsFile, { force: true });
       if (!o.host) throw new Error("Bản sao lưu có chứa bí mật nhưng không có nơi để lưu chúng.");
-      await o.host.secretsImport(values);
     }
 
     // Check the restored DB before touching the live folders.
@@ -123,6 +149,7 @@ export async function restoreBackup(o: RestoreOptions): Promise<void> {
     let result: string;
     try { result = integrityCheck(check); } finally { check.close(); }
     if (result !== "ok") throw new Error(`Cơ sở dữ liệu trong bản sao lưu bị lỗi: ${result}`);
+    if (secrets && o.host) await o.host.secretsImport(secrets);
 
     for (const name of await readdir(out)) {
       if (name === "manifest.json") continue;
@@ -164,9 +191,10 @@ export async function prepareMove(o: PrepareMoveOptions): Promise<string> {
   const outFile = o.outFile ?? join(o.dataDir, "backups", `linglot-move-${stamp}.lglbk`);
   const secrets = await o.host.secretsExport();
   await mkdir(o.dataDir, { recursive: true });
+  await sweepStaging(o.dataDir);
   const plain = join(await mkdtemp(join(o.dataDir, ".move-")), "plain.tar.gz");
   try {
-    await createBackup({ clock: o.clock, dataDir: o.dataDir, outFile: plain, includeMedia: o.includeMedia ?? true, db: o.db, secrets, forMove: true, ...(o.version !== undefined && { version: o.version }), ...(o.hostName !== undefined && { host: o.hostName }) });
+    await createBackup({ sweep: false, clock: o.clock, dataDir: o.dataDir, outFile: plain, includeMedia: o.includeMedia ?? true, db: o.db, secrets, forMove: true, ...(o.version !== undefined && { version: o.version }), ...(o.hostName !== undefined && { host: o.hostName }) });
     await mkdir(join(outFile, ".."), { recursive: true });
     await encryptFile(plain, outFile, o.passphrase);
   } finally {

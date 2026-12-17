@@ -1,6 +1,6 @@
 import { createCipheriv, createDecipheriv, randomBytes, scrypt, type BinaryLike } from "node:crypto";
 import { createReadStream, createWriteStream } from "node:fs";
-import { open, rm } from "node:fs/promises";
+import { open, rename, rm } from "node:fs/promises";
 import { pipeline } from "node:stream/promises";
 import { Transform } from "node:stream";
 
@@ -21,7 +21,7 @@ export class WrongPassphraseError extends Error {
 
 function deriveKey(passphrase: BinaryLike, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    scrypt(passphrase, salt, 32, SCRYPT, (e, key) => (e ? reject(e) : resolve(key)));
+    scrypt(typeof passphrase === "string" ? passphrase.normalize("NFC") : passphrase, salt, 32, SCRYPT, (e, key) => (e ? reject(e) : resolve(key)));
   });
 }
 
@@ -43,24 +43,26 @@ export async function encryptFile(inFile: string, outFile: string, passphrase: s
   const salt = randomBytes(SALT_LEN);
   const iv = randomBytes(IV_LEN);
   const cipher = createCipheriv("aes-256-gcm", await deriveKey(passphrase, salt), iv);
-  const out = createWriteStream(outFile);
+  const partial = `${outFile}.partial`;
+  const head = Buffer.concat([Buffer.from(BACKUP_HEADER, "latin1"), salt, iv]);
+  const frame = new Transform({
+    construct(cb) { this.push(head); cb(); },
+    transform(chunk, _enc, cb) { cb(null, chunk); },
+    flush(cb) { cb(null, cipher.getAuthTag()); },
+  });
   try {
-    out.write(Buffer.concat([Buffer.from(BACKUP_HEADER, "latin1"), salt, iv]));
-    const tail = new Transform({
-      transform(chunk, _enc, cb) { cb(null, chunk); },
-      flush(cb) { cb(null, cipher.getAuthTag()); },
-    });
-    const body = createReadStream(inFile).pipe(cipher);
-    body.on("error", (e) => tail.destroy(e));
-    await pipeline(body, tail, out);
+    await pipeline(createReadStream(inFile), cipher, frame, createWriteStream(partial));
+    await rename(partial, outFile);
   } catch (e) {
-    out.destroy();
-    await rm(outFile, { force: true });
+    await rm(partial, { force: true });
     throw e;
   }
 }
 
-/** Decrypts to `outFile`. A wrong passphrase or a damaged file throws `WrongPassphraseError` and leaves no output. */
+/**
+ * Decrypts to `outFile`. A wrong passphrase, tampering or truncation throws `WrongPassphraseError`; I/O errors
+ * pass through unchanged. No partial output is left.
+ */
 export async function decryptFile(inFile: string, outFile: string, passphrase: string): Promise<void> {
   const fh = await open(inFile, "r");
   let size: number;
@@ -81,10 +83,14 @@ export async function decryptFile(inFile: string, outFile: string, passphrase: s
   const iv = head.subarray(BACKUP_HEADER.length + SALT_LEN);
   const decipher = createDecipheriv("aes-256-gcm", await deriveKey(passphrase, salt), iv);
   decipher.setAuthTag(tag);
+  const partial = `${outFile}.partial`;
   try {
-    await pipeline(createReadStream(inFile, { start: HEAD_LEN, end: size - TAG_LEN - 1 }), decipher, createWriteStream(outFile));
-  } catch {
-    await rm(outFile, { force: true });
-    throw new WrongPassphraseError();
+    if (size === HEAD_LEN + TAG_LEN) throw new WrongPassphraseError();
+    await pipeline(createReadStream(inFile, { start: HEAD_LEN, end: size - TAG_LEN - 1 }), decipher, createWriteStream(partial));
+    await rename(partial, outFile);
+  } catch (e) {
+    await rm(partial, { force: true });
+    if (e instanceof Error && /authenticate/i.test(e.message)) throw new WrongPassphraseError();
+    throw e;
   }
 }
