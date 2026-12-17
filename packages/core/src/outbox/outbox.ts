@@ -10,6 +10,10 @@ import { splitText } from "./split.js";
 export type Priority = 0 | 1 | 2 | 3;
 export type OutboxState = "queued" | "sending" | "sent" | "sent_unrecorded" | "failed" | "skipped" | "cancelled" | "draft";
 export type OutboxPurpose = "message" | "reaction" | "return";
+/** How a feature may act: off drops its sends, shadow only records drafts, confirm and auto queue normally. */
+export type OutboxMode = "off" | "shadow" | "confirm" | "auto";
+/** States an item never leaves. */
+export const TERMINAL_STATES: readonly OutboxState[] = ["sent", "sent_unrecorded", "failed", "skipped", "cancelled"];
 
 export type EnqueueOptions = {
   priority: Priority;
@@ -87,15 +91,23 @@ const toItem = (r: Row): OutboxItem => ({
 /** The queue of everything the bot will send. Only the Dispatcher takes items out and talks to the channel. */
 export class Outbox {
   private readonly listeners = new Set<() => void>();
+  private readonly finishListeners = new Set<() => void>();
 
   constructor(
     private readonly db: Db,
-    private readonly deps: { clock: Pick<Clock, "now">; settings: SettingsRegistry },
+    private readonly deps: {
+      clock: Pick<Clock, "now">;
+      settings: SettingsRegistry;
+      /** The feature's mode. Without it every feature counts as "auto". */
+      modeOf?: (feature: string) => OutboxMode;
+    },
   ) {}
 
   /**
    * Queues a message. The same idempotency key twice gives one row (`duplicate: true`).
    * Text longer than the split size becomes parts keyed `<key>#<n>`, queued in order; the id returned is the first part's.
+   * The idempotency check comes before the mode step. A feature in "shadow" mode gets a `draft` row that is never sent
+   * (and never blocks a real send with the same key); in "off" mode nothing is stored.
    */
   enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult {
     const purpose = o.purpose ?? "message";
@@ -104,6 +116,16 @@ export class Outbox {
       .prepare("SELECT id FROM outbox WHERE idempotency_key IN (?, ?) AND state <> 'draft' ORDER BY seq LIMIT 1")
       .get(o.idempotencyKey, `${o.idempotencyKey}#1`) as { id: string } | undefined;
     if (existing) return { id: existing.id, duplicate: true, dropped: false };
+
+    const mode = this.deps.modeOf?.(o.feature) ?? "auto";
+    if (mode === "off") return { id: "", duplicate: false, dropped: true };
+    const state = mode === "shadow" ? "draft" : "queued";
+    if (state === "draft") {
+      const draft = this.db
+        .prepare("SELECT id FROM outbox WHERE idempotency_key IN (?, ?) AND state = 'draft' ORDER BY seq LIMIT 1")
+        .get(o.idempotencyKey, `${o.idempotencyKey}#1`) as { id: string } | undefined;
+      if (draft) return { id: draft.id, duplicate: true, dropped: false };
+    }
 
     const max = this.deps.settings.effective<OutboxSettings>("outbox").splitAtCharacters;
     const texts = purpose !== "reaction" && m.text !== undefined && m.text.length > max ? splitText(m.text, max) : undefined;
@@ -118,7 +140,7 @@ export class Outbox {
     const insert = this.db.prepare(
       `INSERT INTO outbox (id, thread_id, thread_kind, purpose, message_json, reaction_json, priority, idempotency_key,
          part_group, part_index, not_before, deadline, feature, correlation_id, state, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     const ids: string[] = [];
     this.db.transaction(() => {
@@ -128,7 +150,7 @@ export class Outbox {
         insert.run(
           id, msg.threadId, msg.threadKind, purpose, JSON.stringify(msg), o.reaction ? JSON.stringify(o.reaction) : null,
           o.priority, texts ? `${o.idempotencyKey}#${i + 1}` : o.idempotencyKey, o.idempotencyKey, i,
-          o.notBefore?.toISOString() ?? null, o.deadline?.toISOString() ?? null, o.feature, o.correlationId, now, now,
+          o.notBefore?.toISOString() ?? null, o.deadline?.toISOString() ?? null, o.feature, o.correlationId, state, now, now,
         );
       });
     })();
@@ -141,7 +163,10 @@ export class Outbox {
     const changed = this.db
       .prepare("UPDATE outbox SET state = 'cancelled', reason = ?, updated_at = ? WHERE id = ? AND state IN ('queued', 'draft')")
       .run(reason, this.deps.clock.now().toISOString(), id).changes;
-    if (changed > 0) this.notify();
+    if (changed > 0) {
+      this.notify();
+      this.notifyFinished();
+    }
   }
 
   get(id: string): OutboxItem | undefined {
@@ -165,6 +190,12 @@ export class Outbox {
     return () => this.listeners.delete(fn);
   }
 
+  /** An item reached a final state (sent, failed, skipped or cancelled). Unlike onChange this does not wake the dispatcher. */
+  onFinished(fn: () => void): () => void {
+    this.finishListeners.add(fn);
+    return () => this.finishListeners.delete(fn);
+  }
+
   /** Called by the dispatcher. `state` must be one of the finished states or "queued". */
   update(id: string, fields: { state?: OutboxState; reason?: string | null; attempts?: number; nextAttemptAt?: Date | null; lateEmitted?: boolean }): void {
     const sets: string[] = ["updated_at = ?"];
@@ -175,6 +206,7 @@ export class Outbox {
     if (fields.nextAttemptAt !== undefined) { sets.push("next_attempt_at = ?"); values.push(fields.nextAttemptAt?.toISOString() ?? null); }
     if (fields.lateEmitted !== undefined) { sets.push("late_emitted = ?"); values.push(fields.lateEmitted ? 1 : 0); }
     this.db.prepare(`UPDATE outbox SET ${sets.join(", ")} WHERE id = ?`).run(...values, id);
+    if (fields.state !== undefined && TERMINAL_STATES.includes(fields.state)) this.notifyFinished();
   }
 
   /** Called by the dispatcher: the channel accepted the message. Reactions pass no SentRef (the purpose marks them). */
@@ -184,6 +216,7 @@ export class Outbox {
         `UPDATE outbox SET state = 'sent', reason = NULL, sent_msg_id = ?, sent_cli_msg_id = ?, sent_at = ?, updated_at = ? WHERE id = ?`,
       )
       .run(ref?.msgId ?? null, ref?.cliMsgId ?? null, (ref?.at ?? at).toISOString(), this.deps.clock.now().toISOString(), id);
+    this.notifyFinished();
   }
 
   /** State of the earlier parts of a split message: "pending", "broken" or "clear". */
@@ -217,5 +250,9 @@ export class Outbox {
 
   private notify(): void {
     for (const fn of [...this.listeners]) fn();
+  }
+
+  private notifyFinished(): void {
+    for (const fn of [...this.finishListeners]) fn();
   }
 }
