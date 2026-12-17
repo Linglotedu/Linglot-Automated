@@ -1,0 +1,173 @@
+import { readFileSync } from "node:fs";
+import { parse } from "yaml";
+import { z } from "zod";
+import type { Db } from "../db/database.js";
+
+/** `HH:mm`, 00:00 to 23:59. */
+export const zTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "HH:mm");
+/** ISO weekday: 1 = Monday ... 7 = Sunday. */
+export const zWeekday = z.number().int().min(1).max(7);
+
+/** A setting was rejected. `messageVi` is meant for the staff, `messageEn` for the log. */
+export class SettingsError extends Error {
+  constructor(
+    readonly scope: string,
+    readonly path: string,
+    readonly value: unknown,
+    readonly messageVi: string,
+    readonly messageEn: string,
+  ) {
+    super(messageEn);
+    this.name = "SettingsError";
+  }
+}
+
+export type Override = {
+  scope: string;
+  path: string;
+  /** "" for a global override. */
+  classId: string;
+  value: unknown;
+  setBy: string;
+  reason: string;
+  setAt: string;
+};
+
+export type HiddenDefault = { scope: string; path: string; classId: string; default: unknown; override: unknown };
+
+type Row = { scope: string; path: string; class_id: string; value_json: string; set_by: string; reason: string; set_at: string };
+type Obj = Record<string, unknown>;
+type Warner = { warn(obj: object, msg?: string): void };
+
+const getPath = (obj: unknown, path: string): unknown =>
+  path.split(".").reduce<unknown>((o, k) => (o !== null && typeof o === "object" ? (o as Obj)[k] : undefined), obj);
+
+function withPath(obj: Obj, path: string, value: unknown): Obj {
+  const copy = structuredClone(obj);
+  const keys = path.split(".");
+  let cur = copy;
+  for (const k of keys.slice(0, -1)) {
+    const next = cur[k];
+    if (next === null || typeof next !== "object") cur[k] = {};
+    cur = cur[k] as Obj;
+  }
+  cur[keys[keys.length - 1]!] = value;
+  return copy;
+}
+
+const show = (v: unknown): string => JSON.stringify(v) ?? String(v);
+
+export class SettingsRegistry {
+  private readonly scopes = new Map<string, { schema: z.ZodType; defaults: Obj }>();
+  private readonly warned = new Set<string>();
+
+  constructor(
+    private readonly db: Db,
+    private readonly deps: { now: () => Date; logger: Warner },
+  ) {}
+
+  register<T>(scope: string, schema: z.ZodType<T>, defaults: unknown): void {
+    const parsed = schema.parse(defaults);
+    this.scopes.set(scope, { schema, defaults: parsed as Obj });
+  }
+
+  /** Defaults, then global overrides, then the class's overrides. Overrides the current schema cannot take are ignored with one warning. */
+  effective<T>(scope: string, classId?: string): T {
+    const s = this.need(scope);
+    const rows = this.rows(scope).filter((r) => r.class_id === "" || r.class_id === (classId ?? ""));
+    rows.sort((a, b) => (a.class_id === b.class_id ? 0 : a.class_id === "" ? -1 : 1));
+    let current = s.defaults;
+    for (const r of rows) {
+      const attempt = this.apply(s.schema, current, r.path, JSON.parse(r.value_json));
+      if (attempt.ok) current = attempt.data;
+      else this.warnOnce(`${scope}|${r.path}|${r.class_id}`, { scope, path: r.path, classId: r.class_id }, "Ignoring a stored setting override the current schema does not accept");
+    }
+    return current as T;
+  }
+
+  setOverride(scope: string, path: string, value: unknown, by: string, reason: string, classId?: string): void {
+    const s = this.need(scope);
+    const base = this.effective<Obj>(scope, classId);
+    const attempt = this.apply(s.schema, base, path, value);
+    if (!attempt.ok) {
+      throw new SettingsError(
+        scope,
+        path,
+        value,
+        `Giá trị ${show(value)} không hợp lệ cho cài đặt "${scope}.${path}"${attempt.detail ? ` (${attempt.detail})` : ""}.`,
+        `Invalid value ${show(value)} for setting "${scope}.${path}"${attempt.detail ? `: ${attempt.detail}` : ""}.`,
+      );
+    }
+    this.db
+      .prepare(
+        `INSERT INTO settings_override (scope, path, class_id, value_json, set_by, reason, set_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (scope, path, class_id) DO UPDATE SET value_json = excluded.value_json, set_by = excluded.set_by, reason = excluded.reason, set_at = excluded.set_at`,
+      )
+      .run(scope, path, classId ?? "", JSON.stringify(value), by, reason, this.deps.now().toISOString());
+  }
+
+  clearOverride(scope: string, path: string, classId?: string): void {
+    this.db.prepare("DELETE FROM settings_override WHERE scope = ? AND path = ? AND class_id = ?").run(scope, path, classId ?? "");
+  }
+
+  overrides(scope?: string): Override[] {
+    const rows = (scope === undefined
+      ? this.db.prepare("SELECT * FROM settings_override ORDER BY scope, path, class_id").all()
+      : this.db.prepare("SELECT * FROM settings_override WHERE scope = ? ORDER BY path, class_id").all(scope)) as Row[];
+    return rows.map((r) => ({ scope: r.scope, path: r.path, classId: r.class_id, value: JSON.parse(r.value_json) as unknown, setBy: r.set_by, reason: r.reason, setAt: r.set_at }));
+  }
+
+  /** Overrides that currently mask a different default (for example after the default changed in a release). */
+  hiddenDefaults(): HiddenDefault[] {
+    const out: HiddenDefault[] = [];
+    for (const o of this.overrides()) {
+      const s = this.scopes.get(o.scope);
+      if (!s) continue;
+      const def = getPath(s.defaults, o.path);
+      if (def !== undefined && show(def) !== show(o.value)) out.push({ scope: o.scope, path: o.path, classId: o.classId, default: def, override: o.value });
+    }
+    return out;
+  }
+
+  private need(scope: string) {
+    const s = this.scopes.get(scope);
+    if (!s) throw new SettingsError(scope, "", undefined, `Không có nhóm cài đặt "${scope}".`, `Unknown settings scope "${scope}".`);
+    return s;
+  }
+
+  private rows(scope: string): Row[] {
+    return this.db.prepare("SELECT * FROM settings_override WHERE scope = ?").all(scope) as Row[];
+  }
+
+  private apply(schema: z.ZodType, base: Obj, path: string, value: unknown): { ok: true; data: Obj } | { ok: false; detail?: string } {
+    const result = schema.safeParse(withPath(base, path, value));
+    if (!result.success) return { ok: false, detail: result.error.issues.map((i) => i.message).join("; ") };
+    // zod strips keys it does not know, so a path missing from the parsed result is not in the schema.
+    if (getPath(result.data, path) === undefined) return { ok: false, detail: "cài đặt không tồn tại" };
+    return { ok: true, data: result.data as Obj };
+  }
+
+  private warnOnce(key: string, obj: object, msg: string): void {
+    if (this.warned.has(key)) return;
+    this.warned.add(key);
+    this.deps.logger.warn(obj, msg);
+  }
+}
+
+/**
+ * Reads a defaults file. Top-level keys are scopes; inside a scope an optional `_source` map names where each
+ * value comes from (for example `postAt: "Điều 14.4"`). Returns the values without `_source`, and the sources apart.
+ */
+export function loadDefaultsYaml(file: string): { values: Record<string, Obj>; sources: Record<string, Record<string, string>> } {
+  const raw: unknown = parse(readFileSync(file, "utf8")) ?? {};
+  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`Defaults file ${file} must be a mapping of scopes`);
+  const values: Record<string, Obj> = {};
+  const sources: Record<string, Record<string, string>> = {};
+  for (const [scope, body] of Object.entries(raw as Obj)) {
+    if (body === null || typeof body !== "object" || Array.isArray(body)) throw new Error(`Scope "${scope}" in ${file} must be a mapping`);
+    const { _source, ...rest } = body as Obj;
+    values[scope] = rest;
+    sources[scope] = (_source ?? {}) as Record<string, string>;
+  }
+  return { values, sources };
+}

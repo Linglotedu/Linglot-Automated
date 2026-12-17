@@ -1,0 +1,164 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
+import { openDatabase, type Db } from "../db/database.js";
+import { migrate } from "../db/migrate.js";
+import { coreMigrations } from "./core-migrations.js";
+import { SettingsError, SettingsRegistry, loadDefaultsYaml, zTime, zWeekday } from "./settings.js";
+
+let dir: string;
+let db: Db;
+const clock = { now: () => new Date("2026-12-18T00:00:00Z") };
+const schema = z.object({ postAt: zTime, weekday: zWeekday, nested: z.object({ n: z.number() }) });
+const defaults = { postAt: "20:00", weekday: 3, nested: { n: 1 } };
+type S = z.infer<typeof schema>;
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "linglot-set-"));
+  db = openDatabase(join(dir, "a.db"));
+  migrate(db, coreMigrations(), { clock, ownerOrder: ["core"] });
+});
+afterEach(() => {
+  db.close();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const make = (warn = vi.fn()) => {
+  const r = new SettingsRegistry(db, { now: clock.now, logger: { warn } });
+  r.register("hw", schema, defaults);
+  return { r, warn };
+};
+
+describe("SettingsRegistry", () => {
+  it("returns defaults when no override exists", () => {
+    expect(make().r.effective<S>("hw")).toEqual(defaults);
+  });
+
+  it("class override beats global beats default, without touching other classes", () => {
+    const { r } = make();
+    r.setOverride("hw", "postAt", "21:00", "tri", "why");
+    r.setOverride("hw", "postAt", "19:30", "tri", "why", "A1.1");
+    r.setOverride("hw", "nested.n", 5, "tri", "why");
+    expect(r.effective<S>("hw").postAt).toBe("21:00");
+    expect(r.effective<S>("hw", "A1.1")).toMatchObject({ postAt: "19:30", nested: { n: 5 } });
+    expect(r.effective<S>("hw", "B1.1").postAt).toBe("21:00");
+    expect(r.overrides("hw")).toHaveLength(3);
+    expect(r.overrides("other")).toEqual([]);
+  });
+
+  it("rejects an invalid value with a Vietnamese message and stores nothing", () => {
+    const { r } = make();
+    let err: unknown;
+    try {
+      r.setOverride("hw", "postAt", "25:00", "tri", "why");
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(SettingsError);
+    const e = err as SettingsError;
+    expect(e.messageVi).toContain("25:00");
+    expect(e.messageVi).toContain("postAt");
+    expect(e.messageEn).toContain("postAt");
+    expect(r.overrides()).toEqual([]);
+    expect(r.effective<S>("hw").postAt).toBe("20:00");
+  });
+
+  it("rejects unknown scopes and paths not in the schema", () => {
+    const { r } = make();
+    expect(() => r.setOverride("nope", "x", 1, "tri", "r")).toThrow(SettingsError);
+    expect(() => r.setOverride("hw", "bogus", 1, "tri", "r")).toThrow(SettingsError);
+    expect(r.overrides()).toEqual([]);
+  });
+
+  it("clearOverride removes only the matching row", () => {
+    const { r } = make();
+    r.setOverride("hw", "postAt", "21:00", "tri", "r");
+    r.setOverride("hw", "postAt", "19:30", "tri", "r", "A1.1");
+    r.clearOverride("hw", "postAt", "A1.1");
+    expect(r.effective<S>("hw", "A1.1").postAt).toBe("21:00");
+    r.clearOverride("hw", "postAt");
+    expect(r.effective<S>("hw").postAt).toBe("20:00");
+  });
+
+  it("overrides persist across registry instances", () => {
+    make().r.setOverride("hw", "weekday", 5, "tri", "r");
+    expect(make().r.effective<S>("hw").weekday).toBe(5);
+  });
+
+  it("hiddenDefaults lists an override whose default later changed", () => {
+    make().r.setOverride("hw", "postAt", "21:00", "tri", "r");
+    const r2 = new SettingsRegistry(db, { now: clock.now, logger: { warn: vi.fn() } });
+    r2.register("hw", schema, { ...defaults, postAt: "18:00" });
+    expect(r2.hiddenDefaults()).toEqual([{ scope: "hw", path: "postAt", classId: "", default: "18:00", override: "21:00" }]);
+    const r3 = new SettingsRegistry(db, { now: clock.now, logger: { warn: vi.fn() } });
+    r3.register("hw", schema, { ...defaults, postAt: "21:00" });
+    expect(r3.hiddenDefaults()).toEqual([]);
+  });
+
+  it("ignores overrides whose path the schema no longer knows, warning once", () => {
+    db.prepare("INSERT INTO settings_override VALUES ('hw','removedKey','','1','tri','r','t')").run();
+    const { r, warn } = make();
+    expect(r.effective<S>("hw")).toEqual(defaults);
+    expect(r.effective<S>("hw", "A1.1")).toEqual(defaults);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores a stored override that no longer validates, warning once", () => {
+    db.prepare("INSERT INTO settings_override VALUES ('hw','postAt','','\"99:99\"','tri','r','t')").run();
+    const { r, warn } = make();
+    expect(r.effective<S>("hw").postAt).toBe("20:00");
+    r.effective<S>("hw");
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("rejects defaults that do not satisfy the schema", () => {
+    const r = new SettingsRegistry(db, { now: clock.now, logger: { warn: vi.fn() } });
+    expect(() => r.register("bad", schema, { postAt: "x" })).toThrow();
+  });
+});
+
+describe("zod helpers", () => {
+  it("zTime accepts 00:00 to 23:59 only", () => {
+    expect(zTime.safeParse("00:00").success).toBe(true);
+    expect(zTime.safeParse("23:59").success).toBe(true);
+    for (const bad of ["24:00", "25:00", "9:00", "12:60", "ab"]) expect(zTime.safeParse(bad).success).toBe(false);
+  });
+  it("zWeekday accepts 1 to 7", () => {
+    expect(zWeekday.safeParse(1).success && zWeekday.safeParse(7).success).toBe(true);
+    for (const bad of [0, 8, 1.5]) expect(zWeekday.safeParse(bad).success).toBe(false);
+  });
+});
+
+describe("loadDefaultsYaml", () => {
+  it("splits values from _source documentation", () => {
+    const f = join(dir, "d.yaml");
+    writeFileSync(f, "hw:\n  postAt: '20:00'\n  _source:\n    postAt: 'Điều 14.4'\nother:\n  a: 1\n");
+    expect(loadDefaultsYaml(f)).toEqual({
+      values: { hw: { postAt: "20:00" }, other: { a: 1 } },
+      sources: { hw: { postAt: "Điều 14.4" }, other: {} },
+    });
+  });
+  it("rejects a non-mapping file", () => {
+    const f = join(dir, "d.yaml");
+    writeFileSync(f, "- a\n");
+    expect(() => loadDefaultsYaml(f)).toThrow();
+  });
+});
+
+describe("coreMigrations", () => {
+  it("reads 001_core from the module-relative folder and from assetsRoot", () => {
+    const m = coreMigrations();
+    expect(m.map((x) => [x.owner, x.id])).toEqual([["core", "001_core"]]);
+    const root = join(dir, "assets");
+    require_mkdir(join(root, "migrations"));
+    writeFileSync(join(root, "migrations", "002_x.sql"), "CREATE TABLE x (a TEXT);");
+    expect(coreMigrations({ assetsRoot: root }).map((x) => x.id)).toEqual(["002_x"]);
+  });
+});
+
+import { mkdirSync } from "node:fs";
+function require_mkdir(p: string): void {
+  mkdirSync(p, { recursive: true });
+}

@@ -7,3 +7,6 @@ export * from "./log/daily-file-stream.js";
 export * from "./db/database.js";
 export * from "./db/migrate.js";
 export * from "./db/additive-lint.js";
+export * from "./settings/settings.js";
+export * from "./settings/machine-config.js";
+export * from "./settings/core-migrations.js";
