@@ -1,0 +1,9 @@
+{
+  "type": "leave", "act": "leave", "threadId": "5500100", "isSelf": false,
+  "data": {
+    "subType": 1, "groupId": "5500100", "creatorId": "9002002", "groupName": "Lớp A1", "sourceId": "9003003",
+    "updateMembers": [ { "id": "9003003", "dName": "Bé Minh Khôi", "avatar": "", "type": 0, "avatar_25": "" } ],
+    "groupSetting": null, "groupTopic": null, "info": null, "extraData": null,
+    "time": "1766020440000", "avt": null, "fullAvt": null, "isAdd": 0, "hideGroupInfo": 0, "version": "1", "groupType": 1
+  }
+}

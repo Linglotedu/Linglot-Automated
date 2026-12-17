@@ -1,5 +1,11 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
-  "include": ["src"]
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    // zca-js 2.4.0's root index.d.ts does `export * from "./dist"`, which NodeNext cannot resolve (no extension).
+    "paths": { "zca-js": ["../../node_modules/zca-js/dist/index.d.ts"] }
+  },
+  "include": ["src"],
+  "references": [{ "path": "../core" }, { "path": "../testkit" }]
 }

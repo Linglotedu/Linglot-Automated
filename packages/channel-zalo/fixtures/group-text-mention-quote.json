@@ -1,0 +1,15 @@
+{
+  "type": 1,
+  "threadId": "5500100",
+  "isSelf": false,
+  "data": {
+    "actionId": "3", "msgId": "70000003", "cliMsgId": "80000003", "msgType": "webchat",
+    "uidFrom": "9002002", "idTo": "5500100", "dName": "Cô Lan Anh", "ts": "1766019720000",
+    "status": 1, "content": "@Linglot Bot gửi giúp thông báo nhé", "notify": "1", "ttl": 0, "userId": "5500100",
+    "uin": "0", "topOut": "0", "topOutTimeOut": "0", "topOutImprTimeOut": "0", "propertyExt": null,
+    "paramsExt": { "countUnread": 1, "containType": 0, "platformType": 1 }, "cmd": 521, "st": 3, "at": 0,
+    "realMsgId": "0",
+    "mentions": [ { "uid": "9000000", "pos": 0, "len": 12, "type": 0 } ],
+    "quote": { "ownerId": 9000000, "cliMsgId": 80000000, "globalMsgId": 70000000, "cliMsgType": 1, "ts": 1766019000000, "msg": "Đã gửi nhắc lịch", "attach": "", "fromD": "Linglot Bot", "ttl": 0 }
+  }
+}

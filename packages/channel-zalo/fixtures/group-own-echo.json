@@ -1,0 +1,13 @@
+{
+  "type": 1,
+  "threadId": "5500100",
+  "isSelf": true,
+  "data": {
+    "actionId": "10", "msgId": "70000010", "cliMsgId": "80000010", "msgType": "webchat",
+    "uidFrom": "9000000", "idTo": "5500100", "dName": "Linglot Bot", "ts": "1766020140000",
+    "status": 1, "content": "Lịch tuần này đã gửi", "notify": "1", "ttl": 0, "userId": "5500100",
+    "uin": "0", "topOut": "0", "topOutTimeOut": "0", "topOutImprTimeOut": "0", "propertyExt": null,
+    "paramsExt": { "countUnread": 0, "containType": 0, "platformType": 1 }, "cmd": 521, "st": 3, "at": 0,
+    "realMsgId": "0", "mentions": [], "quote": null
+  }
+}

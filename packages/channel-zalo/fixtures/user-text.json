@@ -1,0 +1,13 @@
+{
+  "type": 0,
+  "threadId": "9001001",
+  "isSelf": false,
+  "data": {
+    "actionId": "1", "msgId": "70000001", "cliMsgId": "80000001", "msgType": "webchat",
+    "uidFrom": "9001001", "idTo": "9000000", "dName": "Phụ huynh Mai An", "ts": "1766019600000",
+    "status": 1, "content": "Chào cô, hôm nay bé nghỉ học ạ", "notify": "1", "ttl": 0, "userId": "9000000",
+    "uin": "0", "topOut": "0", "topOutTimeOut": "0", "topOutImprTimeOut": "0", "propertyExt": null,
+    "paramsExt": { "countUnread": 1, "containType": 0, "platformType": 1 }, "cmd": 501, "st": 3, "at": 0,
+    "realMsgId": "0", "quote": null
+  }
+}

@@ -1,0 +1,129 @@
+import { describe, expect, it } from "vitest";
+import { fixture } from "./fixtures.js";
+import { normalizeZca, type NormalizeOptions } from "./normalize.js";
+
+const OWN = "9000000";
+const opts: NormalizeOptions = { selfNames: ["Linglot Bot"] };
+const norm = (name: string, o: NormalizeOptions = opts) => normalizeZca(fixture(name), OWN, o);
+
+describe("normalizeZca: messages", () => {
+  it("normalizes a direct text message", () => {
+    expect(norm("user-text")).toEqual({
+      kind: "message",
+      msgId: "70000001",
+      ref: { msgId: "70000001", cliMsgId: "80000001", threadId: "9001001", threadKind: "user" },
+      threadId: "9001001",
+      threadKind: "user",
+      senderId: "9001001",
+      senderName: "Phụ huynh Mai An",
+      text: "Chào cô, hôm nay bé nghỉ học ạ",
+      mentions: [],
+      attachments: [],
+      at: new Date(1766019600000),
+    });
+  });
+
+  it("passes NFD text through unchanged (matchers normalize)", () => {
+    const e = norm("user-text-nfd");
+    expect(e?.text).toBe("Em xin phép nghỉ buổi tối ạ");
+    expect(e?.text).not.toBe(e?.text?.normalize("NFC"));
+  });
+
+  it("reads mentions and the quote of a group message", () => {
+    const e = norm("group-text-mention-quote");
+    expect(e?.threadKind).toBe("group");
+    expect(e?.threadId).toBe("5500100");
+    expect(e?.senderId).toBe("9002002");
+    expect(e?.mentions).toEqual(["9000000"]);
+    expect(e?.quote).toEqual({ msgId: "70000000", senderId: "9000000" });
+    expect(e?.fromSelf).toBeUndefined();
+  });
+
+  it("adds the bot to mentions when the text names it without a structured mention", () => {
+    expect(norm("group-text-plain-selfname")?.mentions).toEqual([OWN]);
+    expect(norm("group-text-plain-selfname", { selfNames: ["Ai Khác"] })?.mentions).toEqual([]);
+  });
+
+  it.each([
+    ["group-photo", { kind: "photo", refId: "70000005", url: "https://files.example.test/photo/abc.jpg" }],
+    ["group-file", { kind: "file", refId: "70000006", url: "https://files.example.test/file/bai-tap-tuan-3.pdf", name: "bai-tap-tuan-3.pdf", size: 20480 }],
+    ["group-link", { kind: "link", refId: "70000007", url: "https://docs.example.test/bang-diem", name: "Bảng điểm mẫu" }],
+    ["group-voice", { kind: "voice", refId: "70000008", url: "https://files.example.test/voice/v1.aac" }],
+    ["group-video", { kind: "video", refId: "70000009", url: "https://files.example.test/video/v1.mp4" }],
+  ])("maps %s to an attachment and no text", (name, attachment) => {
+    const e = norm(name);
+    expect(e?.attachments).toEqual([attachment]);
+    expect(e?.text).toBeUndefined();
+  });
+
+  it("marks the account's own message fromSelf instead of dropping it", () => {
+    const e = norm("group-own-echo");
+    expect(e?.fromSelf).toBe(true);
+    expect(e?.senderId).toBe(OWN);
+    expect(e?.text).toBe("Lịch tuần này đã gửi");
+    expect(e?.ref.msgId).toBe("70000010");
+  });
+
+  it("returns null for shapes it does not know", () => {
+    expect(normalizeZca(null, OWN, opts)).toBeNull();
+    expect(normalizeZca({ hello: 1 }, OWN, opts)).toBeNull();
+    expect(normalizeZca({ type: 0, data: { content: 5 } }, OWN, opts)).toBeNull();
+  });
+});
+
+describe("normalizeZca: reactions", () => {
+  it("maps a like on our message; targetMsgId is the same id a SentRef carries", () => {
+    const e = norm("reaction-like-on-own");
+    expect(e?.kind).toBe("reaction");
+    expect(e?.reaction).toEqual({ emoji: "👍", targetMsgId: "70000010" });
+    expect(e?.threadKind).toBe("group");
+    expect(e?.senderId).toBe("9002002");
+    expect(e?.msgId).toBe("70000011");
+  });
+
+  it("maps a heart in a direct chat", () => {
+    const e = norm("reaction-heart-unknown");
+    expect(e?.reaction).toEqual({ emoji: "❤", targetMsgId: "70000001" });
+    expect(e?.threadKind).toBe("user");
+    expect(e?.threadId).toBe("9001001");
+  });
+
+  it("passes an unknown icon through and marks our own reactions fromSelf", () => {
+    const raw = fixture<{ data: { content: { rIcon: string } }; isSelf: boolean }>("reaction-heart-unknown");
+    raw.data.content.rIcon = ":>";
+    raw.isSelf = true;
+    const e = normalizeZca(raw, OWN, opts);
+    expect(e?.reaction?.emoji).toBe(":>");
+    expect(e?.fromSelf).toBe(true);
+  });
+});
+
+describe("normalizeZca: group events", () => {
+  it("renamed", () => {
+    const e = norm("group-event-rename");
+    expect(e).toMatchObject({ kind: "group", threadId: "5500100", threadKind: "group", groupEvent: { type: "renamed", name: "Lớp A1 - Khóa mới" } });
+  });
+
+  it("the bot added to a group is member_joined with the bot among the ids", () => {
+    const e = norm("group-event-join-self");
+    expect(e?.groupEvent).toEqual({ type: "member_joined", name: "Nhóm thử nghiệm mới", memberIds: ["9000000", "9004004"] });
+    expect(e?.senderId).toBe("9002002");
+  });
+
+  it("a member leaving is member_left", () => {
+    expect(norm("group-event-leave")?.groupEvent).toEqual({ type: "member_left", name: "Lớp A1", memberIds: ["9003003"] });
+  });
+
+  it("the bot removed is self_removed", () => {
+    expect(norm("group-event-remove-self")?.groupEvent).toMatchObject({ type: "self_removed", memberIds: ["9000000"] });
+  });
+
+  it("gives each event a stable id so a replay is recognised as the same event", () => {
+    expect(norm("group-event-leave")?.msgId).toBe(norm("group-event-leave")?.msgId);
+    expect(norm("group-event-leave")?.msgId).not.toBe(norm("group-event-remove-self")?.msgId);
+  });
+
+  it("ignores group events the platform does not use", () => {
+    expect(norm("group-event-pin-ignored")).toBeNull();
+  });
+});

@@ -1,0 +1,175 @@
+import { foldVi, type AttachmentRef, type GroupEventType, type IncomingEvent, type MessageRef, type ThreadKind } from "@linglot/core";
+import { iconToEmoji } from "./reactions.js";
+
+export type NormalizeOptions = {
+  /** Names the bot answers to. "@<name>" in the text counts as a mention even when Zalo sent no structured one. */
+  selfNames?: readonly string[];
+};
+
+type Rec = Record<string, unknown>;
+
+const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+const str = (v: unknown): string | undefined => (typeof v === "string" && v.length > 0 ? v : typeof v === "number" ? String(v) : undefined);
+
+const ATTACHMENT_KIND: Record<string, AttachmentRef["kind"]> = {
+  "chat.photo": "photo",
+  "share.file": "file",
+  "chat.recommended": "link",
+  "chat.link": "link",
+  "chat.video.msg": "video",
+  "chat.voice": "voice",
+};
+
+function toDate(ts: unknown): Date {
+  const n = Number(ts);
+  return Number.isFinite(n) && n > 0 ? new Date(n) : new Date(0);
+}
+
+function attachmentOf(msgId: string, msgType: string, content: unknown): AttachmentRef[] {
+  const kind = ATTACHMENT_KIND[msgType];
+  if (kind === undefined || !isRec(content)) return [];
+  const url = str(content.href);
+  const name = str(content.title);
+  let size: number | undefined;
+  if (typeof content.params === "string") {
+    try {
+      const params: unknown = JSON.parse(content.params);
+      const n = isRec(params) ? Number(params.fileSize) : NaN;
+      if (Number.isFinite(n) && n > 0) size = n;
+    } catch {
+      // params is free-form; a file without a readable size is still a file
+    }
+  }
+  return [{ kind, refId: msgId, ...(url ? { url } : {}), ...(name ? { name } : {}), ...(kind === "file" && size !== undefined ? { size } : {}) }];
+}
+
+function mentionsOf(raw: unknown, text: string | undefined, ownId: string, selfNames: readonly string[]): string[] {
+  const out: string[] = [];
+  if (Array.isArray(raw)) {
+    for (const m of raw) {
+      if (!isRec(m)) continue;
+      const id = m.type === 1 ? "all" : str(m.uid);
+      if (id !== undefined && !out.includes(id)) out.push(id);
+    }
+  }
+  if (text !== undefined && !out.includes(ownId)) {
+    const folded = foldVi(text);
+    if (selfNames.some((n) => foldVi(n).length > 0 && folded.includes(`@${foldVi(n)}`))) out.push(ownId);
+  }
+  return out;
+}
+
+function normalizeMessage(msg: Rec, data: Rec, ownId: string, opts: NormalizeOptions): IncomingEvent | null {
+  const msgId = str(data.msgId);
+  const threadId = str(msg.threadId);
+  const msgType = str(data.msgType);
+  if (msgId === undefined || threadId === undefined || msgType === undefined) return null;
+  if (msg.type !== 0 && msg.type !== 1) return null;
+  if (typeof data.content !== "string" && !isRec(data.content)) return null;
+  const threadKind: ThreadKind = msg.type === 1 ? "group" : "user";
+  const fromSelf = msg.isSelf === true || str(data.uidFrom) === ownId;
+  const text = typeof data.content === "string" ? data.content : undefined;
+  const quote = isRec(data.quote) && str(data.quote.globalMsgId) !== undefined
+    ? { msgId: str(data.quote.globalMsgId) as string, senderId: str(data.quote.ownerId) ?? "" }
+    : undefined;
+  return {
+    kind: "message",
+    msgId,
+    ref: { msgId, cliMsgId: str(data.cliMsgId) ?? "", threadId, threadKind },
+    threadId,
+    threadKind,
+    senderId: fromSelf ? ownId : (str(data.uidFrom) ?? ""),
+    senderName: str(data.dName) ?? "",
+    ...(text !== undefined ? { text } : {}),
+    mentions: mentionsOf(data.mentions, text, ownId, opts.selfNames ?? []),
+    ...(quote ? { quote } : {}),
+    attachments: attachmentOf(msgId, msgType, data.content),
+    ...(fromSelf ? { fromSelf: true } : {}),
+    at: toDate(data.ts),
+  };
+}
+
+function normalizeReaction(r: Rec, data: Rec, ownId: string): IncomingEvent | null {
+  const content = data.content;
+  if (!isRec(content) || !Array.isArray(content.rMsg)) return null;
+  const target = content.rMsg.find(isRec);
+  const targetMsgId = target ? str(target.gMsgID) : undefined;
+  const msgId = str(data.msgId);
+  const threadId = str(r.threadId);
+  if (targetMsgId === undefined || msgId === undefined || threadId === undefined) return null;
+  const threadKind: ThreadKind = r.isGroup === true ? "group" : "user";
+  const fromSelf = r.isSelf === true || str(data.uidFrom) === ownId;
+  return {
+    kind: "reaction",
+    msgId,
+    ref: { msgId, cliMsgId: str(data.cliMsgId) ?? "", threadId, threadKind },
+    threadId,
+    threadKind,
+    senderId: fromSelf ? ownId : (str(data.uidFrom) ?? ""),
+    senderName: str(data.dName) ?? "",
+    mentions: [],
+    attachments: [],
+    reaction: { emoji: iconToEmoji(typeof content.rIcon === "string" ? content.rIcon : ""), targetMsgId },
+    ...(fromSelf ? { fromSelf: true } : {}),
+    at: toDate(data.ts),
+  };
+}
+
+function groupEventType(act: string, ids: string[], ownId: string): GroupEventType | undefined {
+  switch (act) {
+    case "update":
+      return "renamed";
+    case "join":
+      return "member_joined";
+    case "leave":
+      return ids.includes(ownId) ? "self_removed" : "member_left";
+    case "remove_member":
+    case "block_member":
+      return ids.includes(ownId) ? "self_removed" : "member_left";
+    default:
+      return undefined;
+  }
+}
+
+function normalizeGroupEvent(e: Rec, data: Rec, ownId: string): IncomingEvent | null {
+  const act = str(e.act);
+  const threadId = str(e.threadId);
+  if (act === undefined || threadId === undefined) return null;
+  const members = Array.isArray(data.updateMembers) ? data.updateMembers.filter(isRec).map((m) => str(m.id)).filter((id): id is string => id !== undefined) : [];
+  const type = groupEventType(act, members, ownId);
+  if (type === undefined) return null;
+  const name = str(data.groupName);
+  const time = str(data.time) ?? "0";
+  const msgId = `ge:${act}:${threadId}:${time}:${members.join(",")}`;
+  const ref: MessageRef = { msgId, cliMsgId: msgId, threadId, threadKind: "group" };
+  const senderId = str(data.sourceId) ?? "";
+  const fromSelf = e.isSelf === true || senderId === ownId;
+  return {
+    kind: "group",
+    msgId,
+    ref,
+    threadId,
+    threadKind: "group",
+    senderId,
+    senderName: "",
+    mentions: [],
+    attachments: [],
+    groupEvent: { type, ...(name ? { name } : {}), ...(type === "renamed" ? {} : { memberIds: members }) },
+    ...(fromSelf ? { fromSelf: true } : {}),
+    at: toDate(time),
+  };
+}
+
+/**
+ * Turns one zca-js listener payload (a message, a reaction or a group event) into an IncomingEvent.
+ * Text is passed through untouched: Vietnamese normalization (NFC, folding) belongs to the matchers.
+ * The account's own messages are returned with `fromSelf: true`, not dropped. Unknown shapes give null.
+ */
+export function normalizeZca(raw: unknown, ownId: string, opts: NormalizeOptions = {}): IncomingEvent | null {
+  if (!isRec(raw)) return null;
+  const data = raw.data;
+  if (typeof raw.act === "string" && typeof raw.type === "string") return isRec(data) ? normalizeGroupEvent(raw, data, ownId) : null;
+  if (!isRec(data)) return null;
+  if (isRec(data.content) && "rIcon" in data.content) return normalizeReaction(raw, data, ownId);
+  return normalizeMessage(raw, data, ownId, opts);
+}

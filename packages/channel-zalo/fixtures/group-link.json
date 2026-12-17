@@ -1,0 +1,14 @@
+{
+  "type": 1,
+  "threadId": "5500100",
+  "isSelf": false,
+  "data": {
+    "actionId": "7", "msgId": "70000007", "cliMsgId": "80000007", "msgType": "chat.recommended",
+    "uidFrom": "9002002", "idTo": "5500100", "dName": "Cô Lan Anh", "ts": "1766019960000",
+    "status": 1,
+    "content": { "title": "Bảng điểm mẫu", "description": "xem tại đây", "href": "https://docs.example.test/bang-diem", "thumb": "", "childnumber": 0, "action": "recommened.link", "params": "{}", "type": "link" },
+    "notify": "1", "ttl": 0, "userId": "5500100", "uin": "0", "topOut": "0", "topOutTimeOut": "0", "topOutImprTimeOut": "0",
+    "propertyExt": null, "paramsExt": { "countUnread": 1, "containType": 0, "platformType": 1 }, "cmd": 521, "st": 3, "at": 0,
+    "realMsgId": "0", "mentions": [], "quote": null
+  }
+}

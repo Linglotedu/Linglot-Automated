@@ -1,0 +1,11 @@
+{
+  "data": {
+    "actionId": "12", "msgId": "70000012", "cliMsgId": "80000012", "msgType": "webchat",
+    "uidFrom": "9001001", "idTo": "9000000", "dName": "Phụ huynh Mai An",
+    "content": { "rMsg": [ { "gMsgID": "70000001", "cMsgID": "80000001", "msgType": 1 } ], "rIcon": "/-heart", "rType": 5, "source": 6 },
+    "ts": "1766020260000", "ttl": 0
+  },
+  "threadId": "9001001",
+  "isSelf": false,
+  "isGroup": false
+}

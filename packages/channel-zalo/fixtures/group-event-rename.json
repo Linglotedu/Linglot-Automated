@@ -1,0 +1,8 @@
+{
+  "type": "update", "act": "update", "threadId": "5500100", "isSelf": false,
+  "data": {
+    "subType": 1, "groupId": "5500100", "creatorId": "9002002", "groupName": "Lớp A1 - Khóa mới", "sourceId": "9002002",
+    "updateMembers": [], "groupSetting": null, "groupTopic": null, "info": null, "extraData": null,
+    "time": "1766020320000", "avt": null, "fullAvt": null, "isAdd": 0, "hideGroupInfo": 0, "version": "1", "groupType": 1
+  }
+}

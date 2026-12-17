@@ -1,0 +1,14 @@
+{
+  "type": 1,
+  "threadId": "5500100",
+  "isSelf": false,
+  "data": {
+    "actionId": "9", "msgId": "70000009", "cliMsgId": "80000009", "msgType": "chat.video.msg",
+    "uidFrom": "9003003", "idTo": "5500100", "dName": "Bé Minh Khôi", "ts": "1766020080000",
+    "status": 1,
+    "content": { "title": "", "description": "", "href": "https://files.example.test/video/v1.mp4", "thumb": "https://files.example.test/video/v1.jpg", "childnumber": 0, "action": "", "params": "{\"duration\":12000}", "type": "video" },
+    "notify": "1", "ttl": 0, "userId": "5500100", "uin": "0", "topOut": "0", "topOutTimeOut": "0", "topOutImprTimeOut": "0",
+    "propertyExt": null, "paramsExt": { "countUnread": 1, "containType": 0, "platformType": 1 }, "cmd": 521, "st": 3, "at": 0,
+    "realMsgId": "0", "mentions": [], "quote": null
+  }
+}

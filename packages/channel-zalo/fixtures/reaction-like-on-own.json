@@ -1,0 +1,11 @@
+{
+  "data": {
+    "actionId": "11", "msgId": "70000011", "cliMsgId": "80000011", "msgType": "webchat",
+    "uidFrom": "9002002", "idTo": "5500100", "dName": "Cô Lan Anh",
+    "content": { "rMsg": [ { "gMsgID": "70000010", "cMsgID": "80000010", "msgType": 1 } ], "rIcon": "/-strong", "rType": 3, "source": 6 },
+    "ts": "1766020200000", "ttl": 0
+  },
+  "threadId": "5500100",
+  "isSelf": false,
+  "isGroup": true
+}

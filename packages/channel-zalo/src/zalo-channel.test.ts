@@ -1,0 +1,400 @@
+import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ChannelSendError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
+import { FakeClock } from "@linglot/testkit";
+import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
+import { fixture } from "./fixtures.js";
+import { NotSupportedError } from "./errors.js";
+import { STUB_OWN_ID, StubZca } from "./stub-zca.js";
+import { ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
+
+let dir: string;
+let sessionFile: string;
+let clock: FakeClock;
+let stub: StubZca;
+let qrs: Buffer[];
+let statuses: ChannelStatus[];
+let events: IncomingEvent[];
+let logged: { level: string; obj: Record<string, unknown>; msg: string }[];
+const channels: ZaloChannel[] = [];
+
+const log = (level: string) => (obj: Record<string, unknown>, msg: string): void => {
+  logged.push({ level, obj, msg });
+};
+
+function make(extra: Partial<ZaloChannelOptions> = {}): ZaloChannel {
+  const c = new ZaloChannel({
+    sessionFile,
+    selfNames: ["Linglot Bot"],
+    onQr: (png) => qrs.push(png),
+    clock,
+    log: { info: log("info"), warn: log("warn"), error: log("error") },
+    zcaFactory: stub.factory,
+    host: "windows-service",
+    onStatus: (s) => statuses.push(s),
+    echoWaitMs: 1000,
+    ...extra,
+  });
+  channels.push(c);
+  return c;
+}
+
+const flush = async (): Promise<void> => {
+  for (let i = 0; i < 5; i++) await Promise.resolve();
+};
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "dữ liệu zalo "));
+  sessionFile = join(dir, "zalo-session.json");
+  clock = new FakeClock(new Date("2026-12-18T03:00:00Z"));
+  stub = new StubZca();
+  qrs = [];
+  statuses = [];
+  events = [];
+  logged = [];
+});
+afterEach(() => {
+  for (const c of channels.splice(0)) c.stop();
+  rmSync(dir, { recursive: true, force: true });
+});
+
+const ref = (msgId: string, cliMsgId = "c1") => ({ msgId, cliMsgId, threadId: "5500100", threadKind: "group" as const });
+
+describe("sign-in", () => {
+  it("uses the saved session without any QR, reports connected, and keeps the session file", async () => {
+    writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
+    const c = make();
+    await c.start((e) => events.push(e));
+    await flush();
+    expect(stub.calls.login).toBe(1);
+    expect(stub.calls.loginQR).toBe(0);
+    expect(qrs).toHaveLength(0);
+    expect(c.status()).toMatchObject({ connected: true, account: { id: STUB_OWN_ID, name: "Linglot Bot" } });
+    expect(c.status().since).toEqual(clock.now());
+    expect(stub.calls.listenerStart).toBe(1);
+    expect(JSON.parse(readFileSync(sessionFile, "utf8"))).toEqual({ imei: "stub-imei", userAgent: "stub-ua", cookie: [{ key: "zpsid", value: "stub-cookie" }] });
+  });
+
+  it("falls back to the QR flow when the saved session is rejected, passing PNG bytes to onQr", async () => {
+    writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
+    stub.loginError = new Error("session expired");
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
+    stub.qrScript = async (cb) => {
+      await cb({ type: LoginQRCallbackEventType.QRCodeGenerated, data: { code: "c", image: `data:image/png;base64,${png.toString("base64")}`, options: {}, token: "t" }, actions: { saveToFile: () => Promise.reject(new Error("must never be used")), retry: () => {}, abort: () => {} } });
+      await cb({ type: LoginQRCallbackEventType.GotLoginInfo, data: { cookie: [{ key: "k" }], imei: "qr-imei", userAgent: "qr-ua" }, actions: null });
+    };
+    const c = make();
+    await c.start((e) => events.push(e));
+    expect(c.status()).toMatchObject({ connected: false, needsQr: true });
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(qrs).toHaveLength(1);
+    expect(qrs[0]?.equals(png)).toBe(true);
+    expect(c.status().needsQr).toBeUndefined();
+    expect(logged.some((l) => JSON.stringify(l).includes("stub-cookie"))).toBe(false);
+  });
+
+  it("retries an expired QR and aborts a declined one, ending with a reason", async () => {
+    const calls: string[] = [];
+    stub.qrScript = async (cb) => {
+      await cb({ type: LoginQRCallbackEventType.QRCodeExpired, data: null, actions: { retry: () => calls.push("retry"), abort: () => calls.push("abort") } });
+      await cb({ type: LoginQRCallbackEventType.QRCodeDeclined, data: { code: "c" }, actions: { retry: () => {}, abort: () => calls.push("abort") } });
+      throw new Error("declined");
+    };
+    const c = make();
+    await c.start(() => {});
+    await vi.waitFor(() => expect(c.status().reason).toBe("QR sign-in failed"));
+    expect(calls).toEqual(["retry", "abort"]);
+    expect(c.status()).toMatchObject({ connected: false, needsQr: true });
+  });
+
+  it("refreshes the session file every 30 minutes and stops after stop()", async () => {
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    writeFileSync(sessionFile, "stale");
+    await clock.advance(29 * 60_000);
+    expect(readFileSync(sessionFile, "utf8")).toBe("stale");
+    await clock.advance(61_000);
+    expect((JSON.parse(readFileSync(sessionFile, "utf8")) as { imei: string }).imei).toBe("stub-imei");
+    c.stop();
+    writeFileSync(sessionFile, "stale");
+    await clock.advance(60 * 60_000);
+    expect(readFileSync(sessionFile, "utf8")).toBe("stale");
+  });
+
+  it("never logs cookies or session data", async () => {
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    expect(JSON.stringify(logged)).not.toMatch(/stub-cookie|stub-imei|stub-ua/u);
+  });
+});
+
+describe("dev host guard (one bot per account)", () => {
+  it("refuses the production account on a dev host: no listener, status reason, throws", async () => {
+    writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
+    const c = make({ host: "dev", productionAccountId: STUB_OWN_ID });
+    await expect(c.start(() => {})).rejects.toThrow("dev clone must not sign in to production");
+    expect(stub.calls.listenerStart).toBe(0);
+    expect(c.status()).toMatchObject({ connected: false, reason: "dev clone must not sign in to production" });
+    expect((JSON.parse(readFileSync(sessionFile, "utf8")) as { imei: string }).imei).toBe("i");
+  });
+
+  it("also refuses when the account is only known after a QR sign-in", async () => {
+    const c = make({ host: "dev", productionAccountId: STUB_OWN_ID });
+    await c.start(() => {});
+    await vi.waitFor(() => expect(c.status().reason).toBe("dev clone must not sign in to production"));
+    expect(stub.calls.listenerStart).toBe(0);
+    expect(existsSync(sessionFile)).toBe(false);
+  });
+
+  it.each([
+    ["a different account on dev", { host: "dev" as const, productionAccountId: "1234" }],
+    ["the production account with the override", { host: "dev" as const, productionAccountId: STUB_OWN_ID, allowProductionInDev: true }],
+    ["the production account on the service host", { host: "windows-service" as const, productionAccountId: STUB_OWN_ID }],
+  ])("allows %s", async (_n, extra) => {
+    const c = make(extra);
+    await c.start(() => {});
+    await flush();
+    expect(c.status().connected).toBe(true);
+  });
+});
+
+describe("incoming events", () => {
+  it("delivers normalized events, including our own posts as fromSelf", async () => {
+    const c = make();
+    await c.start((e) => events.push(e));
+    await flush();
+    stub.emit("message", fixture("user-text"));
+    stub.emit("message", fixture("group-own-echo"));
+    stub.emit("reaction", fixture("reaction-like-on-own"));
+    stub.emit("group_event", fixture("group-event-leave"));
+    stub.emit("group_event", fixture("group-event-pin-ignored"));
+    expect(events.map((e) => [e.kind, e.fromSelf === true])).toEqual([["message", false], ["message", true], ["reaction", false], ["group", false]]);
+  });
+
+  it("keeps going when the event handler throws", async () => {
+    const c = make();
+    let n = 0;
+    await c.start(() => {
+      n++;
+      throw new Error("boom");
+    });
+    await flush();
+    stub.emit("message", fixture("user-text"));
+    stub.emit("message", fixture("user-text-nfd"));
+    expect(n).toBe(2);
+    expect(logged.filter((l) => l.level === "error")).toHaveLength(2);
+    expect(JSON.stringify(logged)).not.toContain("Chào cô");
+  });
+});
+
+describe("send", () => {
+  async function ready(extra: Partial<ZaloChannelOptions> = {}): Promise<ZaloChannel> {
+    const c = make(extra);
+    await c.start((e) => events.push(e));
+    await flush();
+    return c;
+  }
+
+  it("sends text to a group and returns a SentRef whose msgId can be reacted to", async () => {
+    const c = await ready();
+    const sent = await c.send({ threadId: "5500100", threadKind: "group", text: "Lịch tuần này" });
+    expect(stub.calls.sendMessage[0]).toEqual([{ msg: "Lịch tuần này" }, "5500100", 1]);
+    expect(sent).toEqual({ msgId: "70001000", cliMsgId: "80001000", at: clock.now() });
+
+    await c.react({ msgId: sent.msgId, cliMsgId: sent.cliMsgId ?? "", threadId: "5500100", threadKind: "group" }, "👍");
+    expect(stub.calls.addReaction[0]).toEqual(["/-strong", { data: { msgId: "70001000", cliMsgId: "80001000" }, threadId: "5500100", type: 1 }]);
+  });
+
+  it("an incoming reaction on our message carries the SentRef msgId", async () => {
+    const c = await ready();
+    const sent = await c.send({ threadId: "5500100", threadKind: "group", text: "x" });
+    const raw = fixture<{ data: { content: { rMsg: { gMsgID: string }[] } } }>("reaction-like-on-own");
+    raw.data.content.rMsg[0]!.gMsgID = sent.msgId;
+    stub.emit("reaction", raw);
+    expect(events.at(-1)?.reaction?.targetMsgId).toBe(sent.msgId);
+  });
+
+  it("sends to a direct thread with thread type 0", async () => {
+    const c = await ready();
+    await c.send({ threadId: "9001001", threadKind: "user", text: "Chào" });
+    expect(stub.calls.sendMessage[0]?.[2]).toBe(0);
+  });
+
+  it("returns no cliMsgId when the echo never arrives, and react then falls back to the ref", async () => {
+    stub.echo = false;
+    const c = await ready();
+    const pending = c.send({ threadId: "5500100", threadKind: "group", text: "x" });
+    await vi.waitFor(() => expect(stub.calls.sendMessage).toHaveLength(1));
+    await clock.advance(1001);
+    const sent = await pending;
+    expect(sent.cliMsgId).toBeUndefined();
+    await expect(c.react(ref(sent.msgId, ""), "👍")).rejects.toMatchObject({ maybeSent: false });
+  });
+
+  it("quotes a cached message and sends plainly (with a log) when the quote is unknown", async () => {
+    const c = await ready();
+    stub.emit("message", fixture("group-text-mention-quote"));
+    await c.send({ threadId: "5500100", threadKind: "group", text: "ok", quote: ref("70000003", "80000003") });
+    const first = stub.calls.sendMessage[0]?.[0] as { quote?: Record<string, unknown> };
+    expect(first.quote).toMatchObject({ msgId: "70000003", cliMsgId: "80000003", uidFrom: "9002002", msgType: "webchat" });
+
+    await c.send({ threadId: "5500100", threadKind: "group", text: "ok", quote: ref("unknown") });
+    expect((stub.calls.sendMessage[1]?.[0] as { quote?: unknown }).quote).toBeUndefined();
+    expect(logged.some((l) => l.level === "warn" && l.msg.includes("Quoted message"))).toBe(true);
+  });
+
+  it("forgets raw messages after 7 days", async () => {
+    const c = await ready();
+    stub.emit("message", fixture("group-text-mention-quote"));
+    await clock.advance(7 * 24 * 3600_000 + 1000);
+    await c.send({ threadId: "5500100", threadKind: "group", text: "ok", quote: ref("70000003", "80000003") });
+    expect((stub.calls.sendMessage[0]?.[0] as { quote?: unknown }).quote).toBeUndefined();
+  });
+
+  it("turns mentionIds into positioned mentions, prepending a name the text lacks", async () => {
+    const c = await ready();
+    await c.send({ threadId: "5500100", threadKind: "group", text: "Nhờ @Cô Lan Anh xem giúp", mentionIds: ["9002002"] });
+    expect(stub.calls.sendMessage[0]?.[0]).toEqual({ msg: "Nhờ @Cô Lan Anh xem giúp", mentions: [{ uid: "9002002", len: 11, pos: 4 }] });
+
+    await c.send({ threadId: "5500100", threadKind: "group", text: "Xem giúp", mentionIds: ["9002002", "9999999"] });
+    expect(stub.calls.sendMessage[1]?.[0]).toEqual({ msg: "@Cô Lan Anh Xem giúp", mentions: [{ uid: "9002002", len: 11, pos: 0 }] });
+  });
+
+  it("throws NotSupportedError for images and files", async () => {
+    const c = await ready();
+    await expect(c.send({ threadId: "t", threadKind: "group", images: ["a.png"] })).rejects.toBeInstanceOf(NotSupportedError);
+    await expect(c.send({ threadId: "t", threadKind: "group", text: "x", files: ["a.pdf"] })).rejects.toBeInstanceOf(NotSupportedError);
+    expect(stub.calls.sendMessage).toHaveLength(0);
+  });
+
+  it("classifies errors: not connected and validation are maybeSent false", async () => {
+    const c = make();
+    await expect(c.send({ threadId: "t", threadKind: "group", text: "x" })).rejects.toMatchObject({ name: "ChannelSendError", maybeSent: false });
+    await c.start(() => {});
+    await flush();
+    stub.sendImpl = () => Promise.reject(new ZaloApiError("Missing message content"));
+    await expect(c.send({ threadId: "t", threadKind: "group", text: "x" })).rejects.toMatchObject({ maybeSent: false });
+    await expect(c.send({ threadId: "t", threadKind: "group" })).rejects.toMatchObject({ maybeSent: false });
+  });
+
+  it("classifies errors: a Zalo error response with a code is rejected (maybeSent false)", async () => {
+    const c = await ready();
+    stub.sendImpl = () => Promise.reject(new ZaloApiError("Rate limited", 114));
+    const err = await c.send({ threadId: "t", threadKind: "group", text: "x" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ChannelSendError);
+    expect((err as ChannelSendError).maybeSent).toBe(false);
+  });
+
+  it("classifies errors: network failures and unknown errors are maybeSent true", async () => {
+    const c = await ready();
+    stub.sendImpl = () => Promise.reject(Object.assign(new Error("fetch failed"), { cause: { code: "ETIMEDOUT" } }));
+    await expect(c.send({ threadId: "t", threadKind: "group", text: "x" })).rejects.toMatchObject({ maybeSent: true });
+    stub.sendImpl = () => Promise.reject(new ZaloApiError("Something odd"));
+    await expect(c.send({ threadId: "t", threadKind: "group", text: "x" })).rejects.toMatchObject({ maybeSent: true });
+    stub.sendImpl = () => Promise.resolve({ message: null });
+    await expect(c.send({ threadId: "t", threadKind: "group", text: "x" })).rejects.toMatchObject({ maybeSent: true });
+  });
+
+  it("passes unknown emoji through to addReaction and maps hearts", async () => {
+    const c = await ready();
+    await c.react(ref("70000001"), "❤");
+    await c.react(ref("70000001"), "🙏");
+    expect(stub.calls.addReaction.map((a) => a[0])).toEqual(["/-heart", "🙏"]);
+  });
+
+  it("a failing reaction is classified too", async () => {
+    const c = await ready();
+    stub.reactImpl = () => Promise.reject(new ZaloApiError("Invalid reaction"));
+    await expect(c.react(ref("70000001"), "👍")).rejects.toMatchObject({ maybeSent: false });
+  });
+});
+
+describe("groups", () => {
+  it("lists groups with member counts and ids", async () => {
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    const groups = await c.listGroups();
+    expect(groups).toEqual([
+      { id: "5500100", name: "Lớp A1", memberCount: 3, memberIds: ["9002002", "9000000", "9003003"] },
+      { id: "5500200", name: "Nhóm thử nghiệm", memberCount: 2, memberIds: ["9002002", "9000000"] },
+    ]);
+  });
+
+  it("batches getGroupInfo calls", async () => {
+    stub.groupInfo = { gridInfoMap: Object.fromEntries(Array.from({ length: 120 }, (_, i) => [`g${i}`, { groupId: `g${i}`, name: `N${i}`, totalMember: 1, memVerList: [] }])) };
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    expect(await c.listGroups()).toHaveLength(120);
+    expect((stub.calls.getGroupInfo as string[][]).map((b) => b.length)).toEqual([50, 50, 20]);
+  });
+
+  it("lists members with names where known and marks the bot itself", async () => {
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    expect(await c.groupMembers("5500100")).toEqual([
+      { id: "9002002", displayName: "Cô Lan Anh", isSelf: false },
+      { id: "9000000", displayName: "Linglot Bot", isSelf: true },
+      { id: "9003003", displayName: "", isSelf: false },
+    ]);
+    expect(await c.groupMembers("nope")).toEqual([]);
+  });
+
+  it("downloadMedia is not supported yet", async () => {
+    const c = make();
+    await expect(c.downloadMedia({ kind: "photo", refId: "1" })).rejects.toBeInstanceOf(NotSupportedError);
+  });
+});
+
+describe("takeover protection", () => {
+  async function ready(): Promise<ZaloChannel> {
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    return c;
+  }
+
+  it("lets zca-js retry the first takeover code and then stops on the second within 10 minutes", async () => {
+    const c = await ready();
+    stub.emit("disconnected", 3000, "duplicate");
+    expect(stub.calls.listenerStop).toBe(0);
+    expect(c.status()).toMatchObject({ connected: false, reason: "reconnecting" });
+    stub.emit("connected");
+    expect(c.status().connected).toBe(true);
+    await clock.advance(4 * 60_000);
+    stub.emit("disconnected", 3003, "kicked");
+    expect(stub.calls.listenerStop).toBe(1);
+    expect(c.status()).toMatchObject({ connected: false, reason: "another session" });
+    expect(statuses.at(-1)).toMatchObject({ connected: false, reason: "another session" });
+  });
+
+  it("keeps retrying when the takeover codes are 11 minutes apart or the drops are ordinary", async () => {
+    const c = await ready();
+    stub.emit("disconnected", 3000, "");
+    await clock.advance(11 * 60_000);
+    stub.emit("disconnected", 3000, "");
+    stub.emit("disconnected", 1006, "");
+    expect(stub.calls.listenerStop).toBe(0);
+    expect(c.status().reason).toBe("reconnecting");
+  });
+
+  it("stops at once on a closed event with a takeover code (zca-js already gave up)", async () => {
+    const c = await ready();
+    stub.emit("closed", 3000, "");
+    expect(stub.calls.listenerStop).toBe(1);
+    expect(c.status()).toMatchObject({ connected: false, reason: "another session" });
+  });
+
+  it("an ordinary closed event only marks the channel disconnected", async () => {
+    const c = await ready();
+    stub.emit("closed", 1006, "");
+    expect(stub.calls.listenerStop).toBe(0);
+    expect(c.status()).toMatchObject({ connected: false, reason: "connection closed" });
+  });
+});

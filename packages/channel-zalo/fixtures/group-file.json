@@ -1,0 +1,14 @@
+{
+  "type": 1,
+  "threadId": "5500100",
+  "isSelf": false,
+  "data": {
+    "actionId": "6", "msgId": "70000006", "cliMsgId": "80000006", "msgType": "share.file",
+    "uidFrom": "9002002", "idTo": "5500100", "dName": "Cô Lan Anh", "ts": "1766019900000",
+    "status": 1,
+    "content": { "title": "bai-tap-tuan-3.pdf", "description": "", "href": "https://files.example.test/file/bai-tap-tuan-3.pdf", "thumb": "", "childnumber": 0, "action": "", "params": "{\"fileSize\":\"20480\"}", "type": "file" },
+    "notify": "1", "ttl": 0, "userId": "5500100", "uin": "0", "topOut": "0", "topOutTimeOut": "0", "topOutImprTimeOut": "0",
+    "propertyExt": null, "paramsExt": { "countUnread": 1, "containType": 0, "platformType": 1 }, "cmd": 521, "st": 3, "at": 0,
+    "realMsgId": "0", "mentions": [], "quote": null
+  }
+}
