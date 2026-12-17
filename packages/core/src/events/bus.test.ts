@@ -17,6 +17,26 @@ describe("EventBus", () => {
     expect(error.mock.calls[0]![0]).toMatchObject({ handler: "explodes" });
   });
 
+  it("an async handler that rejects is logged and the next still runs", async () => {
+    const error = vi.fn();
+    const bus = new EventBus<Ext>({ warn: vi.fn(), error });
+    let ran = false;
+    bus.on("pack.thing", function rejects() { return Promise.reject(new Error("late")); });
+    bus.on("pack.thing", () => { ran = true; });
+    await bus.emit("pack.thing", { n: 1 });
+    expect(ran).toBe(true);
+    expect(error.mock.calls[0]![0]).toMatchObject({ handler: "rejects" });
+  });
+
+  it("without a logger, failures go to console.error", async () => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const bus = new EventBus<Ext>();
+    bus.on("pack.thing", function bad() { throw new Error("x"); });
+    await bus.emit("pack.thing", { n: 1 });
+    expect(spy).toHaveBeenCalledOnce();
+    spy.mockRestore();
+  });
+
   it("runs handlers sequentially and unsubscribe works", async () => {
     const bus = new EventBus<Ext>();
     const order: string[] = [];

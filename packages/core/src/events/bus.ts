@@ -30,7 +30,8 @@ export class EventBus<E extends Record<string, unknown>> {
       try {
         await (entry.fn as (e: E[K]) => void | Promise<void>)(event);
       } catch (err) {
-        this.logger?.error({ event: String(key), handler: entry.name, err }, "event handler failed");
+        if (this.logger) this.logger.error({ event: String(key), handler: entry.name, err }, "event handler failed");
+        else console.error(`event handler failed: ${String(key)} / ${entry.name}`, err);
       }
     }
   }

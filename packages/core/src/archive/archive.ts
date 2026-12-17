@@ -34,9 +34,10 @@ export class Archive {
   record(e: IncomingEvent, opts: { storeText: boolean }): boolean {
     const result = this.db
       .prepare(
-        `INSERT OR IGNORE INTO messages
+        `INSERT INTO messages
            (msg_id, thread_id, thread_kind, kind, direction, sender_id, sender_name, text, attachment_count, at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(msg_id) DO NOTHING`,
       )
       .run(
         e.msgId, e.threadId, e.threadKind, e.kind, e.fromSelf ? "self" : "in", e.senderId, e.senderName,
@@ -45,14 +46,27 @@ export class Archive {
     return result.changes > 0;
   }
 
-  recordSent(threadId: string, text: string, sentRef: SentRef, outboxId: string): void {
+  /**
+   * Stores a message the outbox sent. If the self-listen echo was archived first, the row is upgraded
+   * to 'out' and linked to the outbox entry. Text is stored only when `storeText` is true.
+   */
+  recordSent(
+    m: { threadId: string; threadKind: ThreadKind; text?: string; attachmentCount: number; sentRef: SentRef; outboxId: string },
+    opts: { storeText: boolean },
+  ): void {
     this.db
       .prepare(
-        `INSERT OR IGNORE INTO messages
+        `INSERT INTO messages
            (msg_id, thread_id, thread_kind, kind, direction, sender_id, text, attachment_count, outbox_id, at)
-         VALUES (?, ?, COALESCE((SELECT thread_kind FROM messages WHERE thread_id = ? LIMIT 1), 'group'), 'message', 'out', 'self', ?, 0, ?, ?)`,
+         VALUES (?, ?, ?, 'message', 'out', 'self', ?, ?, ?, ?)
+         ON CONFLICT(msg_id) DO UPDATE SET
+           direction = 'out', outbox_id = excluded.outbox_id, text = excluded.text,
+           attachment_count = excluded.attachment_count`,
       )
-      .run(sentRef.msgId, threadId, threadId, text, outboxId, sentRef.at.toISOString());
+      .run(
+        m.sentRef.msgId, m.threadId, m.threadKind, opts.storeText ? (m.text ?? null) : null,
+        m.attachmentCount, m.outboxId, m.sentRef.at.toISOString(),
+      );
   }
 
   listThread(threadId: string, since: Date): ArchivedMessage[] {

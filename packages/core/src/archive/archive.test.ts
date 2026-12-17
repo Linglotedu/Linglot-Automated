@@ -31,6 +31,10 @@ const ev = (msgId: string, over: Partial<IncomingEvent> = {}): IncomingEvent => 
   at: new Date("2026-12-18T09:00:00Z"), ...over,
 });
 
+const sent = (text: string, msgId: string, at: Date) => ({
+  threadId: "T1", threadKind: "group" as const, text, attachmentCount: 0, sentRef: { msgId, at }, outboxId: "ob1",
+});
+
 describe("Archive", () => {
   it("archives a replayed message once", () => {
     const a = new Archive(db, clock);
@@ -50,16 +54,33 @@ describe("Archive", () => {
   it("stores text when allowed, and sent messages with their outbox id", () => {
     const a = new Archive(db, clock);
     a.record(ev("m1"), { storeText: true });
-    a.recordSent("T1", "trả lời", { msgId: "s1", at: new Date("2026-12-18T09:30:00Z") }, "ob1");
+    a.recordSent(sent("trả lời", "s1", new Date("2026-12-18T09:30:00Z")), { storeText: true });
     const list = a.listThread("T1", new Date("2026-12-18T00:00:00Z"));
     expect(list.map((m) => [m.direction, m.text, m.outboxId])).toEqual([["in", "xin chào", null], ["out", "trả lời", "ob1"]]);
     expect(a.listThread("T1", new Date("2026-12-18T09:15:00Z"))).toHaveLength(1);
   });
 
-  it("an echo of a sent message is not archived twice", () => {
+  it("echo after recordSent is not archived twice and stays 'out'", () => {
     const a = new Archive(db, clock);
-    a.recordSent("T1", "x", { msgId: "s1", at: now }, "ob1");
+    a.recordSent(sent("x", "s1", now), { storeText: true });
     expect(a.record(ev("s1", { fromSelf: true }), { storeText: true })).toBe(false);
+    expect(a.listThread("T1", new Date(0))[0]).toMatchObject({ direction: "out", outboxId: "ob1" });
+  });
+
+  it("recordSent after the echo upgrades the row to 'out' with the outbox link", () => {
+    const a = new Archive(db, clock);
+    a.record(ev("s1", { fromSelf: true }), { storeText: false });
+    a.recordSent(sent("x", "s1", now), { storeText: true });
+    const rows = a.listThread("T1", new Date(0));
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ direction: "out", outboxId: "ob1", text: "x" });
+    expect(a.lastIncomingAt("T1")).toBeUndefined();
+  });
+
+  it("recordSent stores no text and keeps the thread kind when storeText is false", () => {
+    const a = new Archive(db, clock);
+    a.recordSent({ ...sent("bí mật", "s2", now), threadKind: "user", attachmentCount: 2 }, { storeText: false });
+    expect(a.listThread("T1", new Date(0))[0]).toMatchObject({ text: null, threadKind: "user", attachmentCount: 2 });
   });
 
   it("lastIncomingAt ignores sent and account-human messages", () => {
@@ -67,7 +88,7 @@ describe("Archive", () => {
     expect(a.lastIncomingAt("T1")).toBeUndefined();
     a.record(ev("m1", { at: new Date("2026-12-18T08:00:00Z") }), { storeText: false });
     a.record(ev("m2", { at: new Date("2026-12-18T09:00:00Z"), fromSelf: true }), { storeText: false });
-    a.recordSent("T1", "x", { msgId: "s1", at: new Date("2026-12-18T09:30:00Z") }, "ob1");
+    a.recordSent(sent("x", "s1", new Date("2026-12-18T09:30:00Z")), { storeText: true });
     expect(a.lastIncomingAt("T1")).toEqual(new Date("2026-12-18T08:00:00Z"));
   });
 
