@@ -1,7 +1,7 @@
 import { existsSync, readdirSync } from "node:fs";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { createTestBot, type TestBot } from "./test-bot.js";
+import { createTestBot, echoPack, type TestBot } from "./test-bot.js";
 
 const CONTROL = "control";
 const BQL = "bql-lan";
@@ -19,10 +19,15 @@ async function readyBot(): Promise<TestBot> {
 }
 
 describe("createTestBot", () => {
+  it("exports the echo pack next to createTestBot", () => {
+    expect(echoPack.features.map((f) => f.id)).toEqual(["echo"]);
+  });
+
   it("answers 'bot ping' with one pong in the control group", async () => {
     const t = await readyBot();
     await t.say(CONTROL, BQL, "bot ping");
-    await t.run(60_000);
+    expect(t.channel.sent).toEqual([]);
+    await t.flush();
     expect(t.channel.sent.map((m) => [m.threadId, m.text])).toEqual([[CONTROL, "pong"]]);
   });
 
@@ -47,8 +52,11 @@ describe("createTestBot", () => {
       { threadId: CONTROL, threadKind: "group", text: "sau một giờ" },
       { priority: 2, idempotencyKey: "later", notBefore: later, feature: "echo", correlationId: "c1" },
     );
-    const handle = s.asks.ask({ to: { threadId: CONTROL }, textVi: "Tối nay họp lúc mấy giờ?", kind: "question" });
-    await t.run(1);
+    const handle = s.asks.ask({
+      to: { threadId: CONTROL }, textVi: "Tối nay họp lúc mấy giờ?", kind: "question", onResolved: { action: "echo.ping", args: {} },
+      context: { continuation: { requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" } },
+    });
+    await t.flush();
 
     await t.restart();
     expect(t.bot).not.toBe(before);
@@ -56,6 +64,13 @@ describe("createTestBot", () => {
     expect(rows).toEqual([{ idempotency_key: "later", state: "queued" }]);
     expect(t.bot.services.db.prepare("SELECT id, state FROM asks WHERE id = ?").all(handle.id)).toEqual([{ id: handle.id, state: "open" }]);
     expect(existsSync(join(t.dir, "bot.lock"))).toBe(true);
+
+    // the open ask still takes its answer, and its continuation runs
+    await t.say(CONTROL, BQL, `${handle.code} 19 giờ`);
+    await t.flush();
+    const ask = t.bot.services.asks.result(handle.id);
+    expect(ask).toMatchObject({ outcome: "answered", text: expect.stringContaining("19") as unknown });
+    expect(t.bot.services.db.prepare("SELECT continuation FROM asks WHERE id = ?").get(handle.id)).toEqual({ continuation: "done" });
 
     await t.run(3_700_000);
     expect(t.channel.sent.map((m) => m.text)).toContain("sau một giờ");

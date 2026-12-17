@@ -6,6 +6,8 @@ import { loadMachineConfig, vnDate, type IncomingEvent, type MachineConfig, type
 import { createHost } from "@linglot/host";
 import { compose, FakeLauncherLink, type Bot } from "@linglot/runtime";
 import { echoPack } from "./echo-pack.js";
+
+export { echoFeature, echoPack } from "./echo-pack.js";
 import { FakeAi } from "./fake-ai.js";
 import { FakeChannel } from "./fake-channel.js";
 import { FakeClock } from "./fake-clock.js";
@@ -35,10 +37,15 @@ export type TestBot = {
   dir: string;
   /** Stops the bot and composes a new one on the same folder, channel and clock. */
   restart(): Promise<void>;
-  /** Delivers a message and waits until the bot has handled it (replies are then queued or sent). */
+  /** Delivers a message and settles the pipeline. Replies are queued, not sent: call `flush()` or `run(ms)` to send them. */
   say(threadId: string, fromId: string, text: string, opts?: Partial<IncomingEvent>): Promise<void>;
   /** Moves the clock forward, running everything that falls due. */
   run(ms: number): Promise<void>;
+  /**
+   * Sends what is due: advances the clock by the longest single-send delay (jitter maximum plus thread spacing, as set)
+   * until no queued message is due, then settles. Messages with a later `notBefore` stay queued.
+   */
+  flush(): Promise<void>;
   /** Stops the bot and deletes the data folder. */
   close(): Promise<void>;
 };
@@ -105,6 +112,17 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
     async run(ms) {
       await settle();
       await clock.advance(ms);
+    },
+    async flush() {
+      await settle();
+      for (let i = 0; i < 200; i++) {
+        const now = clock.now().toISOString();
+        const due = current.services.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE state = 'queued' AND (not_before IS NULL OR not_before <= ?)").get(now) as { n: number };
+        if (due.n === 0) break;
+        const s = current.services.settings.effective<{ jitterMaxSeconds: number; threadSpacingSeconds: number }>("outbox");
+        await clock.advance((s.jitterMaxSeconds + s.threadSpacingSeconds) * 1000);
+      }
+      await settle();
     },
     async close() {
       if (closed) return;
