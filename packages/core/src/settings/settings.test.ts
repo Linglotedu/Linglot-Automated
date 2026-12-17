@@ -215,7 +215,7 @@ describe("loadDefaultsYaml", () => {
 describe("coreMigrations", () => {
   it("reads the core migrations from the module-relative folder and from assetsRoot", () => {
     const m = coreMigrations();
-    expect(m.map((x) => [x.owner, x.id])).toEqual([["core", "001_core"], ["core", "002_archive"], ["core", "003_directory"], ["core", "004_outbox"], ["core", "005_drafts_broadcasts"]]);
+    expect(m.map((x) => [x.owner, x.id])).toEqual([["core", "001_core"], ["core", "002_archive"], ["core", "003_directory"], ["core", "004_outbox"], ["core", "005_drafts_broadcasts"], ["core", "006_commands"]]);
     const root = join(dir, "assets");
     require_mkdir(join(root, "migrations"));
     writeFileSync(join(root, "migrations", "002_x.sql"), "CREATE TABLE x (a TEXT);");
