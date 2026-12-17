@@ -39,16 +39,20 @@ type Row = { scope: string; path: string; class_id: string; value_json: string; 
 type Obj = Record<string, unknown>;
 type Warner = { warn(obj: object, msg?: string): void };
 
-const getPath = (obj: unknown, path: string): unknown =>
-  path.split(".").reduce<unknown>((o, k) => (o !== null && typeof o === "object" ? (o as Obj)[k] : undefined), obj);
+const FORBIDDEN = new Set(["__proto__", "constructor", "prototype"]);
+const safePath = (path: string): boolean => path.split(".").every((k) => k !== "" && !FORBIDDEN.has(k));
 
+const getPath = (obj: unknown, path: string): unknown =>
+  path.split(".").reduce<unknown>((o, k) => (o !== null && typeof o === "object" && Object.hasOwn(o, k) ? (o as Obj)[k] : undefined), obj);
+
+/** Copy of `obj` with `value` at `path`. The path must have passed `safePath`. */
 function withPath(obj: Obj, path: string, value: unknown): Obj {
   const copy = structuredClone(obj);
   const keys = path.split(".");
   let cur = copy;
   for (const k of keys.slice(0, -1)) {
-    const next = cur[k];
-    if (next === null || typeof next !== "object") cur[k] = {};
+    const next = Object.hasOwn(cur, k) ? cur[k] : undefined;
+    if (next === null || typeof next !== "object" || Array.isArray(next)) cur[k] = {};
     cur = cur[k] as Obj;
   }
   cur[keys[keys.length - 1]!] = value;
@@ -74,19 +78,17 @@ export class SettingsRegistry {
   /** Defaults, then global overrides, then the class's overrides. Overrides the current schema cannot take are ignored with one warning. */
   effective<T>(scope: string, classId?: string): T {
     const s = this.need(scope);
-    const rows = this.rows(scope).filter((r) => r.class_id === "" || r.class_id === (classId ?? ""));
-    rows.sort((a, b) => (a.class_id === b.class_id ? 0 : a.class_id === "" ? -1 : 1));
-    let current = s.defaults;
-    for (const r of rows) {
-      const attempt = this.apply(s.schema, current, r.path, JSON.parse(r.value_json));
-      if (attempt.ok) current = attempt.data;
-      else this.warnOnce(`${scope}|${r.path}|${r.class_id}`, { scope, path: r.path, classId: r.class_id }, "Ignoring a stored setting override the current schema does not accept");
-    }
+    const rows = this.rows(scope);
+    let current = this.applyLayer(scope, s.schema, s.defaults, rows.filter((r) => r.class_id === ""));
+    if (classId) current = this.applyLayer(scope, s.schema, current, rows.filter((r) => r.class_id === classId));
     return current as T;
   }
 
   setOverride(scope: string, path: string, value: unknown, by: string, reason: string, classId?: string): void {
     const s = this.need(scope);
+    if (!safePath(path)) {
+      throw new SettingsError(scope, path, value, `Tên cài đặt "${scope}.${path}" không hợp lệ.`, `Invalid setting path "${scope}.${path}".`);
+    }
     const base = this.effective<Obj>(scope, classId);
     const attempt = this.apply(s.schema, base, path, value);
     if (!attempt.ok) {
@@ -94,8 +96,8 @@ export class SettingsRegistry {
         scope,
         path,
         value,
-        `Giá trị ${show(value)} không hợp lệ cho cài đặt "${scope}.${path}"${attempt.detail ? ` (${attempt.detail})` : ""}.`,
-        `Invalid value ${show(value)} for setting "${scope}.${path}"${attempt.detail ? `: ${attempt.detail}` : ""}.`,
+        `Giá trị ${show(value)} không hợp lệ cho cài đặt "${scope}.${path}"${attempt.vi ? ` (${attempt.vi})` : ""}.`,
+        `Invalid value ${show(value)} for setting "${scope}.${path}"${attempt.en ? `: ${attempt.en}` : ""}.`,
       );
     }
     this.db
@@ -112,9 +114,14 @@ export class SettingsRegistry {
 
   overrides(scope?: string): Override[] {
     const rows = (scope === undefined
-      ? this.db.prepare("SELECT * FROM settings_override ORDER BY scope, path, class_id").all()
-      : this.db.prepare("SELECT * FROM settings_override WHERE scope = ? ORDER BY path, class_id").all(scope)) as Row[];
-    return rows.map((r) => ({ scope: r.scope, path: r.path, classId: r.class_id, value: JSON.parse(r.value_json) as unknown, setBy: r.set_by, reason: r.reason, setAt: r.set_at }));
+      ? this.db.prepare("SELECT * FROM settings_override ORDER BY scope, class_id, path, set_at").all()
+      : this.db.prepare("SELECT * FROM settings_override WHERE scope = ? ORDER BY class_id, path, set_at").all(scope)) as Row[];
+    const out: Override[] = [];
+    for (const r of rows) {
+      const v = this.parseValue(r);
+      if (v.ok) out.push({ scope: r.scope, path: r.path, classId: r.class_id, value: v.value, setBy: r.set_by, reason: r.reason, setAt: r.set_at });
+    }
+    return out;
   }
 
   /** Overrides that currently mask a different default (for example after the default changed in a release). */
@@ -136,14 +143,57 @@ export class SettingsRegistry {
   }
 
   private rows(scope: string): Row[] {
-    return this.db.prepare("SELECT * FROM settings_override WHERE scope = ?").all(scope) as Row[];
+    return this.db.prepare("SELECT * FROM settings_override WHERE scope = ? ORDER BY class_id, path, set_at").all(scope) as Row[];
   }
 
-  private apply(schema: z.ZodType, base: Obj, path: string, value: unknown): { ok: true; data: Obj } | { ok: false; detail?: string } {
-    const result = schema.safeParse(withPath(base, path, value));
-    if (!result.success) return { ok: false, detail: result.error.issues.map((i) => i.message).join("; ") };
+  private parseValue(r: Row): { ok: true; value: unknown } | { ok: false } {
+    try {
+      return { ok: true, value: JSON.parse(r.value_json) as unknown };
+    } catch {
+      this.warnOnce(`${r.scope}|${r.path}|${r.class_id}|json`, { scope: r.scope, path: r.path, classId: r.class_id }, "Ignoring a stored setting override with unreadable JSON");
+      return { ok: false };
+    }
+  }
+
+  /** Applies one layer (all global rows, or all rows of one class) together; falls back to row by row when the whole does not validate. */
+  private applyLayer(scope: string, schema: z.ZodType, base: Obj, rows: Row[]): Obj {
+    const items: { row: Row; path: string; value: unknown }[] = [];
+    for (const row of rows) {
+      if (!safePath(row.path)) {
+        this.warnOnce(`${scope}|${row.path}|${row.class_id}`, { scope, path: row.path, classId: row.class_id }, "Ignoring a stored setting override with an unsafe path");
+        continue;
+      }
+      const v = this.parseValue(row);
+      if (v.ok) items.push({ row, path: row.path, value: v.value });
+    }
+    if (items.length === 0) return base;
+    const all = this.applyAll(schema, base, items);
+    if (all.ok) return all.data;
+    let current = base;
+    for (const it of items) {
+      const one = this.applyAll(schema, current, [it]);
+      if (one.ok) current = one.data;
+      else this.warnOnce(`${scope}|${it.path}|${it.row.class_id}`, { scope, path: it.path, classId: it.row.class_id }, "Ignoring a stored setting override the current schema does not accept");
+    }
+    return current;
+  }
+
+  private apply(schema: z.ZodType, base: Obj, path: string, value: unknown) {
+    return this.applyAll(schema, base, [{ path, value }]);
+  }
+
+  private applyAll(schema: z.ZodType, base: Obj, items: { path: string; value: unknown }[]): { ok: true; data: Obj } | { ok: false; vi?: string; en?: string } {
+    let merged = base;
+    for (const it of items) merged = withPath(merged, it.path, it.value);
+    const result = schema.safeParse(merged);
+    if (!result.success) {
+      const msg = result.error.issues.map((i) => i.message).join("; ");
+      return { ok: false, vi: msg, en: msg };
+    }
     // zod strips keys it does not know, so a path missing from the parsed result is not in the schema.
-    if (getPath(result.data, path) === undefined) return { ok: false, detail: "cài đặt không tồn tại" };
+    for (const it of items) {
+      if (getPath(result.data, it.path) === undefined) return { ok: false, vi: "cài đặt không tồn tại", en: "no such setting" };
+    }
     return { ok: true, data: result.data as Obj };
   }
 

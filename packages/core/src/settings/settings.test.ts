@@ -119,6 +119,71 @@ describe("SettingsRegistry", () => {
   });
 });
 
+describe("SettingsRegistry hardening", () => {
+  it("rejects prototype-polluting paths and leaves Object.prototype alone", () => {
+    const { r } = make();
+    for (const path of ["__proto__.polluted", "constructor.prototype.x", "nested.__proto__.y", "prototype", "a..b"]) {
+      expect(() => r.setOverride("hw", path, 1, "tri", "r")).toThrow(SettingsError);
+    }
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(({} as Record<string, unknown>).x).toBeUndefined();
+    expect(r.overrides()).toEqual([]);
+  });
+
+  it("ignores a stored row with an unsafe path, warning", () => {
+    db.prepare("INSERT INTO settings_override VALUES ('hw','__proto__.polluted','','1','tri','r','t')").run();
+    const { r, warn } = make();
+    expect(r.effective<S>("hw")).toEqual(defaults);
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips a row with corrupt JSON in effective() and overrides()", () => {
+    db.prepare("INSERT INTO settings_override VALUES ('hw','postAt','','{oops','tri','r','t')").run();
+    db.prepare("INSERT INTO settings_override VALUES ('hw','weekday','','5','tri','r','t')").run();
+    const { r, warn } = make();
+    expect(r.effective<S>("hw")).toMatchObject({ postAt: "20:00", weekday: 5 });
+    expect(r.overrides("hw").map((o) => o.path)).toEqual(["weekday"]);
+    expect(r.overrides().map((o) => o.path)).toEqual(["weekday"]);
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it("applies a layer together so cross-field rules do not depend on row order", () => {
+    const s2 = z.object({ start: zTime, end: zTime }).refine((v) => v.start < v.end, "start must be before end");
+    for (const order of [["start", "end"], ["end", "start"]]) {
+      const d = openDatabase(join(dir, `o-${order[0]}.db`));
+      migrate(d, coreMigrations(), { clock, ownerOrder: ["core"] });
+      const rows: Record<string, string> = { start: '"10:00"', end: '"11:00"' };
+      for (const k of order) d.prepare("INSERT INTO settings_override VALUES ('t',?,'',?,'tri','r','t')").run(k, rows[k]);
+      const warn = vi.fn();
+      const reg = new SettingsRegistry(d, { now: clock.now, logger: { warn } });
+      reg.register("t", s2, { start: "08:00", end: "09:00" });
+      expect(reg.effective("t")).toEqual({ start: "10:00", end: "11:00" });
+      expect(warn).not.toHaveBeenCalled();
+      d.close();
+    }
+  });
+
+  it("keeps sibling keys of a nested override and replaces arrays", () => {
+    const s3 = z.object({ nested: z.object({ a: z.number(), b: z.number() }), list: z.array(z.number()) });
+    const reg = new SettingsRegistry(db, { now: clock.now, logger: { warn: vi.fn() } });
+    reg.register("n", s3, { nested: { a: 1, b: 2 }, list: [1, 2, 3] });
+    reg.setOverride("n", "nested.a", 9, "tri", "r");
+    reg.setOverride("n", "list", [4], "tri", "r");
+    expect(reg.effective("n")).toEqual({ nested: { a: 9, b: 2 }, list: [4] });
+  });
+
+  it("gives English text for an unknown setting", () => {
+    const { r } = make();
+    try {
+      r.setOverride("hw", "bogus", 1, "tri", "r");
+      expect.unreachable();
+    } catch (e) {
+      expect((e as SettingsError).messageEn).toContain("no such setting");
+    }
+  });
+});
+
 describe("zod helpers", () => {
   it("zTime accepts 00:00 to 23:59 only", () => {
     expect(zTime.safeParse("00:00").success).toBe(true);
