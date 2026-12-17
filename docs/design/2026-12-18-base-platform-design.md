@@ -582,6 +582,11 @@ What this means for the build:
   home** (the native Windows path of §7). Later it may move to a small server in Vietnam,
   which could also host Linglot's website on the domain Linglot already owns. The move uses
   §7.8; the server option (§7.9) and secure remote access are built then, not now.
+  **Update, same day:** for now the bot runs on **Tri's own PC** (the development machine), and
+  later moves to cô Hà's. Everything machine-specific sits behind the host layer
+  (`packages/host`: Windows service, dev, Linux) and `machine.yaml`, so changing machines is an
+  install + restore, not a code change. Production install at `C:\Linglot\`, development clone at
+  `D:\Linglot-Automated`; §7.6's `check` rule keeps the two from signing in twice.
 - **Q-B11 Class spreadsheets:** one link per class; Tri provides them.
 - **Q-B12 Control room:** the existing Zalo group **"XÂY ZALO LÀM VIỆC"**.
 - **Q-B13 Releases from the private repo** (my call): the PC keeps a fine-grained, read-only
