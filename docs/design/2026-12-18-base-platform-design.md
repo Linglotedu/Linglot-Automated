@@ -231,9 +231,9 @@ overridden on this machine says so in its notes. Every value is validated (zod) 
 set and at start-up; an invalid one is refused with a plain message.
 
 > **As built (Phase 0):** the admin page changes modes, secrets, the control and test groups and
-> BQL roles, and can reset ("Đặt lại") an override; it has no editor for other values, and the
-> control room has no setting or mode commands yet. Such a value is changed through its default
-> in git.
+> BQL roles, edits any setting value ("Sửa cài đặt": scalars by kind, lists and objects as JSON,
+> validated by the scope's schema, each change audited as `settings.change` with old and new value)
+> and resets ("Đặt lại") an override. The control room has no setting or mode commands yet.
 
 ### 6.3 Directory and group registry
 Generic in core (people, roles, groups, memberships, confidence, evidence); Linglot's
@@ -466,8 +466,10 @@ Tri / cô Hà's agent ──push──► main ──CI green──► automatic
 
 > **As built:** the repository is public (Tri, 18/12), so the machine downloads releases without
 > a GitHub token. The release (tag `v<yyyy.m.d>-<build>`) also carries the installer kit
-> `Linglot-CaiDat.zip`. Machines update only when a person presses "Cập nhật bây giờ" on the
-> admin page; the launcher checks GitHub when that page asks for its status.
+> `Linglot-CaiDat.zip`. Machines update by themselves every night at `updates.autoAt` (default
+> 03:00 Vietnam time) through the same updater path, skipping a night while a broadcast runs or
+> another update is busy; `updates.auto` (or "Tạm dừng tự cập nhật") pauses it, and "Cập nhật
+> bây giờ" still updates at once. The bot hands the schedule to the launcher in `health.json`.
 
 ### 9.2 Content and code
 Not an approval rule, a guide for the agent's care: **content** (wording, default times,
@@ -627,8 +629,8 @@ What this means for the build:
   (DPAPI). The admin page and the digest warn 30 days before it expires; renewing means
   pasting a new one. If the repo is made public, the token is dropped.
   **As built:** the repo is public; no token is asked at install and none is needed. The
-  installer's `--github-token` option and the admin page's token field remain for a private
-  fork.
+  installer's `--github-token` option and the admin page's token field (folded under "Repo riêng
+  tư (không bắt buộc)" until a token is set) remain for a private fork.
 
 ### Still open (none block Phase 0)
 - The class spreadsheet links and a Google service account with access (needed at step 0h).

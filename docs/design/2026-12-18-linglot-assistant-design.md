@@ -478,8 +478,8 @@ eval set grows from every correction the TA makes.
 
 > **As built (Phase 0):** paid Gemini is the main provider and Claude the backup (free tiers are
 > not used for student data). One provider `gemini` (`gemini-3.5-flash-lite`, key
-> `AI_GEMINI_KEY`) serves the fast, vision and writer tiers. A separate `gemini-vision`
-> provider (a stronger flash model, same key) for the vision tier is decided but not built yet.
+> `AI_GEMINI_KEY`) serves the fast and writer tiers; `gemini-vision` (`gemini-3.8-flash`, same
+> key) serves the vision tier, with Claude after it.
 > No Phase 0 feature calls the AI; the bot only probes it hourly when a key is set. Settings
 > scope `ai`, `packages/ai/src/settings.ts`.
 - **Every structured output is schema-validated**; one retry with the validation error, then

@@ -51,4 +51,5 @@ Mức cao nhất cho phép (maxMode) nếu có.>
 ## Cài đặt
 
 <Phạm vi `<feature-id>`: từng khóa, giá trị mặc định, ý nghĩa. Mặc định nằm trong
-packs/linglot/config/defaults.yaml (ghi đè mặc định trong mã của tính năng).>
+packs/linglot/config/defaults.yaml (ghi đè mặc định trong mã của tính năng). Trên một máy, mọi giá trị
+sửa được ở Bảng điều khiển, mục Cài đặt, phần “Sửa cài đặt”.>

@@ -647,7 +647,8 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 ### Task 26: Launcher: updater and rollback  ⚠ Amended: M6, M18, M19, M20, M27
 
 > **As built:** the repo is public: releases are read without a token (token support stays optional,
-> with no expiry). An update starts only from the admin page ("Cập nhật bây giờ"); the launcher
+> with no expiry). The launcher updates by itself every night at `updates.autoAt` (Task 32b,
+> `apps/launcher/src/auto-update.ts`), and "Cập nhật bây giờ" updates at once; the launcher also
 > checks GitHub when the page asks for its status, at most every 10 minutes.
 
 **Files:** Create `apps/launcher/src/{updater,github}.ts` + tests.

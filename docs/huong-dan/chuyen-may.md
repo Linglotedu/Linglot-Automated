@@ -2,7 +2,7 @@
 
 Dùng khi cô muốn bot chạy trên một máy tính mới, ví dụ máy cũ hỏng hay chậm. Mọi dữ liệu, khóa và phiên đăng nhập Zalo đều đi theo, nên ở máy mới thường không phải nhập lại khóa.
 
-Việc này có phần cô làm trên Bảng điều khiển và phần **Tri làm**: lấy tệp ra khỏi máy cũ và chép vào máy mới cần quyền quản trị đặc biệt. Cô hẹn Tri trước khi bắt đầu.
+Cô tự làm được cả việc này trên Bảng điều khiển: tải tệp chuyển máy về ở máy cũ, chép sang USB, rồi tải tệp lên ở máy mới. Nên báo Tri trước khi bắt đầu để Tri theo dõi.
 
 **Thứ tự rất quan trọng.** Bot cũ phải dừng hẳn rồi bot mới mới được chạy. Hai máy cùng đăng nhập một tài khoản Zalo thì Zalo có thể khóa tài khoản.
 
@@ -21,9 +21,9 @@ Việc này có phần cô làm trên Bảng điều khiển và phần **Tri l�
 5. Ô **Nhập lại mật khẩu**: gõ lại đúng mật khẩu đó.
 6. Ô **Gõ chữ CHUYEN MAY để xác nhận**: gõ `CHUYEN MAY`.
 7. Bấm nút đỏ **Chuyển máy**.
-8. Trang báo "Đã tạo tệp chuyển máy: … Bot sẽ dừng trên máy này." Cô chụp màn hình dòng này: nó ghi chỗ để tệp.
+8. Trang báo "Đã tạo tệp chuyển máy. Bot đã dừng trên máy này." và hiện trang **Đã tạo tệp chuyển máy**.
 
-Từ lúc này bot trên máy cũ **dừng hẳn**, không tự chạy lại, kể cả khi khởi động lại máy. Bảng điều khiển trên máy cũ cũng không mở được nữa. Đó là bình thường.
+Từ lúc này bot trên máy cũ **dừng hẳn**: không nhận, không gửi tin, và không tự chạy lại, kể cả khi khởi động lại máy. Bảng điều khiển trên máy cũ chỉ còn trang này, để cô lấy tệp.
 
 Nếu trang báo lỗi:
 
@@ -31,9 +31,13 @@ Nếu trang báo lỗi:
 - "Hai lần nhập mật khẩu không giống nhau.": gõ lại hai ô mật khẩu.
 - "Chuyển máy không thành công. Bấm “Báo lỗi cho Tri”.": bot cũ vẫn chạy bình thường; bấm **Báo lỗi cho Tri** rồi nhắn Tri.
 
-## Bước 2: Lấy tệp ra (Tri làm)
+## Bước 2: Lấy tệp ra (máy cũ, cô làm)
 
-Tệp tên dạng `linglot-move-….lglbk`, nằm trong thư mục `C:\Linglot\data\backups` của máy cũ. Thư mục này được khóa để bảo vệ dữ liệu học sinh, nên Tri chép tệp ra USB bằng quyền quản trị. Cô gửi Tri ảnh chụp ở bước 1.
+1. Trên trang **Đã tạo tệp chuyển máy**, bấm **Tải tệp chuyển máy về**. Trình duyệt lưu tệp tên dạng `linglot-move-….lglbk` vào thư mục **Tải về** (Downloads). Trang ghi sẵn tên và cỡ tệp.
+2. Cắm USB, mở thư mục **Tải về**, chép tệp `linglot-move-….lglbk` sang USB.
+3. Khi đã chép xong, quay lại trang và bấm **Tắt hẳn bot trên máy này**. Trang báo "Đang tắt hẳn bot trên máy này". Từ lúc đó Bảng điều khiển trên máy cũ không mở được nữa, đó là bình thường.
+
+Nếu lỡ đóng trang trước khi tải: mở lại Bảng điều khiển bằng biểu tượng, trang vẫn là **Đã tạo tệp chuyển máy** cho tới khi cô bấm **Tắt hẳn bot trên máy này** hoặc khởi động lại máy. Tệp đã được mã hóa bằng mật khẩu chuyển máy.
 
 ## Bước 3: Cài Linglot trên máy mới (cô làm)
 
@@ -42,23 +46,26 @@ Làm theo [Cài đặt](cai-dat.md), bước 1 đến bước 4, với hai khác
 1. Ở bước "[3/9] Khoá bí mật…", cô **bấm Enter để bỏ qua cả ba khóa**: khóa sẽ được chuyển từ máy cũ.
 2. **Không quét mã QR Zalo** trên máy mới. Phiên đăng nhập Zalo cũng được chuyển sang.
 
-## Bước 4: Đưa dữ liệu vào máy mới
+## Bước 4: Đưa dữ liệu vào máy mới (cô làm)
 
-1. **Tri** chép tệp `linglot-move-….lglbk` vào thư mục `C:\Linglot\data\backups` của máy mới (cần quyền quản trị).
-2. **Cô** mở **Bảng điều khiển Linglot** trên máy mới, bấm **Bảo trì**.
-3. Bấm dòng **Khôi phục từ một bản sao lưu** để mở ra.
-4. Ô **Bản sao lưu**: chọn tệp `linglot-move-…`.
-5. Ô **Mật khẩu của bản sao lưu (nếu có)**: gõ mật khẩu chuyển máy.
-6. Ô **Gõ chữ KHOI PHUC để xác nhận**: gõ `KHOI PHUC`.
-7. Bấm nút đỏ **Khôi phục**.
-8. Trang báo "Đã khôi phục. Nếu bot chưa tự chạy lại, khởi động lại bot." Bot tự khởi động lại trong vài phút. Nếu sau 10 phút Bảng điều khiển vẫn không mở được, khởi động lại máy tính một lần.
+1. Cắm USB vào máy mới. Mở **Bảng điều khiển Linglot** trên máy mới, bấm **Bảo trì**.
+2. Ở phần **Nhận dữ liệu từ máy cũ (làm trên máy mới)**, ô **Tệp chuyển máy**: bấm chọn tệp, tìm tệp `linglot-move-….lglbk` trong USB.
+3. Bấm **Tải tệp chuyển máy lên**. Dòng dưới nút ghi "Đang tải lên, đừng đóng trang…". Xong thì trang tự tải lại và báo "Đã tải tệp chuyển máy lên (…)".
+4. Bấm dòng **Khôi phục từ một bản sao lưu** để mở ra.
+5. Ô **Bản sao lưu**: chọn tệp `linglot-move-tai-len-…` (tệp vừa tải lên).
+6. Ô **Mật khẩu của bản sao lưu (nếu có)**: gõ mật khẩu chuyển máy.
+7. Ô **Gõ chữ KHOI PHUC để xác nhận**: gõ `KHOI PHUC`.
+8. Bấm nút đỏ **Khôi phục**.
+9. Trang báo "Đã khôi phục. Nếu bot chưa tự chạy lại, khởi động lại bot." Bot tự khởi động lại trong vài phút. Nếu sau 10 phút Bảng điều khiển vẫn không mở được, khởi động lại máy tính một lần.
 
-Nếu trang báo "Khôi phục không thành công (sai mật khẩu hoặc tệp hỏng). Dữ liệu hiện tại chưa bị đổi.", cô kiểm tra lại mật khẩu rồi làm lại từ bước 3 của phần này.
+Nếu trang báo "Khôi phục không thành công (sai mật khẩu hoặc tệp hỏng). Dữ liệu hiện tại chưa bị đổi.", cô kiểm tra lại mật khẩu rồi làm lại từ bước 4 của phần này.
+
+Nếu bước 3 báo "Đây không phải tệp chuyển máy của Linglot (tệp .lglbk)…", cô đã chọn nhầm tệp: chọn lại đúng tệp `linglot-move-….lglbk`.
 
 ## Bước 5: Kiểm tra trên máy mới
 
 1. Mở **Trạng thái**. Dòng **Zalo** nên là "Zalo: đã kết nối".
-2. Nếu Zalo ghi "cần đăng nhập lại": bấm **Zalo** và quét mã QR **một lần** (Zalo đôi khi coi máy mới là thiết bị lạ).
+2. Nếu Zalo ghi "cần đăng nhập lại": bấm **Zalo** và quét mã QR **một lần** (Zalo đôi khi coi máy mới là thiết bị lạ). Không có mã thì bấm **Đăng nhập lại**.
 3. Mở **Cài đặt**: các khóa ghi "đã có"; nhóm điều khiển, nhóm thử nghiệm và ban quản lý vẫn như ở máy cũ.
 4. Mở **Tính năng**: các tính năng vẫn ở đúng mức như ở máy cũ.
 5. Gõ `Trạng thái` trong nhóm điều hành để chắc bot trả lời (nếu "Phòng điều khiển" đang ở mức tự động).
@@ -68,6 +75,6 @@ Ba biểu tượng trên màn hình nền của máy mới (Bảng điều khi�
 ## Sau khi chuyển xong
 
 - Máy cũ: bot đã dừng. Tri sẽ gỡ Linglot khỏi máy cũ khi chắc máy mới chạy ổn.
-- Tệp `.lglbk` trên USB chứa toàn bộ dữ liệu, đã mã hóa bằng mật khẩu của cô. Sau khi máy mới chạy ổn vài ngày, Tri xóa tệp trên USB.
+- Tệp `.lglbk` trên USB và trong thư mục Tải về của máy cũ chứa toàn bộ dữ liệu, đã mã hóa bằng mật khẩu của cô. Sau khi máy mới chạy ổn vài ngày, cô xóa tệp trên USB và trong thư mục Tải về.
 
-**Khi nào nhắn Tri.** Ở bước 2 và bước 4 (Tri làm); khi Zalo không đăng nhập được sau một lần quét; khi máy mới thiếu khóa hay sai nhóm.
+**Khi nào nhắn Tri.** Khi trang ở máy cũ báo "Không tìm thấy tệp chuyển máy"; khi tải tệp lên hay khôi phục vẫn không được sau một lần làm lại; khi Zalo không đăng nhập được sau một lần quét; khi máy mới thiếu khóa hay sai nhóm.

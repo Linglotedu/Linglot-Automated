@@ -21,8 +21,8 @@ examples ("B1.7", "Cô Lan", "Phạm Minh Hiền").
 1. **Understand.** Restate the request in plain Vietnamese and get the requester's "đúng rồi" before
    touching anything. Never guess business rules.
 2. **Is it a setting?** If it is a runtime value (a feature mode, a key, which group is the control
-   room, who is BQL), tell the requester how to change it on the admin page. No code. See
-   "Setting, content or code" below.
+   room, who is BQL, a time or number in a feature's settings), tell the requester how to change it
+   on the admin page. No code. See "Setting, content or code" below.
 3. **Trace to the rules.** Find the article in `docs/reference/`. A new rule is added there first,
    with the date and who asked.
 4. **Document first.** Create or update `docs/features/<id>.md` from
@@ -36,8 +36,9 @@ examples ("B1.7", "Cô Lan", "Phạm Minh Hiền").
 8. **Record.** Add a change note (below), commit with a clear English message, push to `main`, then
    check that CI went green and the release appeared (`gh run list`). If CI is red, fix it before
    anything else.
-9. **Explain.** Tell the requester what changed, that it will appear under "Cập nhật" on the admin
-   page, what they will see in shadow mode, and how to turn it on after a week.
+9. **Explain.** Tell the requester what changed, that the machine installs it by itself the next
+   night at 03:00 (or at once with "Cập nhật bây giờ" under Bảo trì → Cập nhật, where the notes are
+   shown), what they will see in shadow mode, and how to turn it on after a week.
 
 ## Commands
 
@@ -110,8 +111,8 @@ Rules the code enforces, and what to do about them:
   field: the options belong to each send. In an action, `actx.send(msg, { priority?, idempotencyKey? })`;
   in a job or observer, `ctx.send(msg, { idempotencyKey, priority?, notBefore?, deadline? })`.
   `priority` is 0 deadline-bound, 1 reply (the default), 2 nudge, 3 digest/broadcast. The audience
-  (family or staff, which decides quiet hours and the family limits) is never passed: the outbox
-  derives it from the directory, so a feature cannot mark a family group as staff.
+  (family, staff or control, which decides quiet hours and the family limits) is never passed: the
+  outbox derives it from the directory, so a feature cannot mark a family group as staff.
 - **Template samples.** Every `<name>.md` needs `<name>.sample.json` beside it, or the feature fails
   to load. The sample is one JSON object (not an array) with a key for every variable the template
   uses: `{{name}}` needs a string, number or boolean; `{{#each list}}` needs an array (`{{this}}`
@@ -145,12 +146,12 @@ Rules the code enforces, and what to do about them:
 
 | | Who changes it, where | Examples |
 |---|---|---|
-| **Setting** (runtime, no commit) | the person, on the admin page (Bảng điều khiển) | 1. Turn "Phòng điều khiển" from "nháp" to "tự động" (mục Tính năng). 2. Make a new staff member BQL (mục Cài đặt, "Người và vai trò"). 3. Replace the Gemini key or pick another group as the control room (mục Cài đặt). |
-| **Content** (commit: defaults, templates; feature doc and tests updated) | an agent, `kind: content` | 1. Send the morning message at 07:00 instead of 07:30 (`control-room.digestAt` in `defaults.yaml`). 2. Reword a message the bot sends (a template). 3. Let broadcasts reach the main groups (`control-room.broadcastTargets: main-groups`), only after cô Hà says so. |
+| **Setting** (runtime, no commit) | the person, on the admin page (Bảng điều khiển) | 1. Turn "Phòng điều khiển" from "nháp" to "tự động" (mục Tính năng). 2. Make a new staff member BQL (mục Cài đặt, "Người và vai trò"). 3. Send the morning message at 07:00 on this machine (mục Cài đặt, "Sửa cài đặt", `control-room.digestAt`); also keys, the control group, pausing the nightly update. |
+| **Content** (commit: defaults, templates; feature doc and tests updated) | an agent, `kind: content` | 1. Change a default for every machine, e.g. `control-room.digestAt` in `defaults.yaml`. 2. Reword a message the bot sends (a template). 3. Let broadcasts reach the main groups by default (`control-room.broadcastTargets: main-groups`), only after cô Hà says so. |
 | **Code** (commit: logic; simulated week and change note) | an agent, `kind: feature` or `fix`; `core` goes to Tri first | 1. A new command, e.g. "nhắc lịch học lớp B1.7" (a new feature). 2. Recognise a new style of group name (`packs/linglot/src/recognition.ts`). 3. Anything under `packages/` (outbox limits logic, approvals): stop and tell Tri. |
 
-Phase 0 has no screen that edits a setting's value (only "Đặt lại" of an override). A value with no
-screen, such as a time, is changed as content: the default in `defaults.yaml`, for every machine.
+"Sửa cài đặt" edits any setting's value on this machine (validated by the setting's schema, recorded
+in the audit log with old and new value; lists as JSON). A default for every machine is content.
 
 ## Care rules
 
@@ -196,8 +197,10 @@ push to main ──► CI (Linux: npm ci, npm run check, change note, released m
                  Linglot-CaiDat.zip
                    │
                    ▼
-                 On the machine: Bảng điều khiển → Bảo trì → Cập nhật shows "Có bản mới ...";
-                 a person presses "Cập nhật bây giờ" (the launcher does not update on its own).
+                 On the machine: every night at 03:00 Vietnam time (setting `updates.autoAt`,
+                 paused with `updates.auto` or "Tạm dừng tự cập nhật" under Bảo trì) the launcher
+                 updates by itself, skipping a night while a broadcast runs; a person can also press
+                 "Cập nhật bây giờ" under Bảo trì → Cập nhật. Telegram gets one line per result.
                  The launcher downloads, verifies SHA-256, self-tests, stops the bot, backs up,
                  migrates, switches, starts, watches 5 minutes and rolls back by itself if the
                  new version does not run. Job errors in the next 24 hours suggest "Quay lại bản trước".

@@ -9,8 +9,11 @@ Hai nơi báo sự cố:
 
 **Nút "Báo lỗi cho Tri".** Ở mọi sự cố, cô có thể bấm đúp biểu tượng **Báo lỗi cho Tri** trên màn hình nền rồi bấm nút **Báo lỗi cho Tri**. Bot gói nhật ký 3 ngày gần nhất và tình trạng máy (không có tin nhắn, khóa hay mật khẩu).
 
-- Nếu trang báo "Đã gửi gói báo lỗi cho Tri qua e-mail." là xong.
-- Nếu trang báo "Đã lưu gói báo lỗi tại … hãy gửi tệp này cho Tri.", cô chụp màn hình dòng đó gửi Tri qua Zalo. Thư mục đó được khóa, có thể cô không mở được; Tri sẽ tự lấy tệp.
+- Nếu trang báo "Đã gửi gói báo lỗi cho Tri qua e-mail. …" là xong.
+- Nếu trang báo "Đã tạo gói báo lỗi (…). Chưa cài e-mail, hãy bấm “Tải gói báo lỗi về” bên dưới rồi gửi tệp cho Tri qua Zalo.":
+  1. Kéo xuống phần **Báo lỗi cho Tri**. Dòng "Gói gần nhất: linglot-bao-loi-….zip (… KB, tạo lúc …)" là gói vừa tạo.
+  2. Bấm **Tải gói báo lỗi về**. Trình duyệt lưu tệp vào thư mục **Tải về** (Downloads).
+  3. Mở Zalo, vào cuộc trò chuyện với Tri, bấm biểu tượng kẹp giấy, chọn tệp `linglot-bao-loi-….zip` trong thư mục Tải về và gửi.
 
 Khi nhắn Tri, cô gửi kèm ảnh chụp màn hình trang Trạng thái.
 
@@ -41,7 +44,7 @@ Nếu trình duyệt báo "Cần mã truy cập. Mở Bảng điều khiển b�
 **Cô thấy gì.**
 
 - Tin Telegram 🔴 **"Zalo của bot đã dừng: tài khoản đang được dùng ở nơi khác"**, kèm giải thích: tài khoản bị một phiên khác (tức là một nơi khác đang đăng nhập cùng tài khoản: máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khóa.
-- Hoặc trang Trạng thái có ô đỏ **"Zalo: mất kết nối"** (lý do có thể ghi bằng tiếng Anh "another session"), hay ô đỏ **"Zalo: cần đăng nhập lại"**.
+- Hoặc trang Trạng thái có ô đỏ **"Zalo: mất kết nối"** với lý do "Tài khoản Zalo của bot đang được dùng ở nơi khác (máy hoặc trình duyệt khác), nên bot đã ngừng kết nối.", hay ô đỏ **"Zalo: cần đăng nhập lại"**.
 - Hoặc tin Telegram 🔴 **"Không kết nối được Zalo"** (nghĩa là: lúc khởi động, bot không vào được Zalo).
 
 **Nghĩa là gì.**
@@ -60,12 +63,14 @@ Nếu ô đỏ ghi **"Zalo: cần đăng nhập lại"**:
 Nếu có tin **"tài khoản đang được dùng ở nơi khác"**:
 
 1. Tìm nơi đang đăng nhập tài khoản Linglot ngoài điện thoại (Zalo PC, Zalo Web trên máy khác) và đăng xuất ở đó.
-2. Khởi động lại máy tính cài bot **một lần**. Ở bản hiện tại, trang Zalo chưa có nút đăng nhập lại sau khi bị chiếm, nên phải khởi động lại để bot thử kết nối lại.
-3. Mở **Bảng điều khiển**, bấm **Zalo**. Nếu thấy "Đã đăng nhập" là xong. Nếu thấy mã QR thì quét một lần.
+2. Mở **Bảng điều khiển**, bấm **Zalo**, rồi bấm nút **Đăng nhập lại**. Trang báo "Đã bắt đầu đăng nhập lại…" và hiện mã QR mới sau vài giây.
+3. Quét mã QR **một lần** bằng Zalo trên điện thoại của tài khoản Linglot, bấm xác nhận. Trang chuyển sang "Đã đăng nhập" là xong.
+
+Nút **Đăng nhập lại** chỉ hiện khi Zalo chưa kết nối, và chỉ bấm được 1 lần mỗi 2 phút, tối đa 5 lần mỗi giờ (bấm nhiều lần liền thì Zalo có thể chặn). Khi vừa bấm, nút mờ đi và trang ghi "có thể bấm lần nữa lúc …". Nếu mã QR đã hết hạn nhiều lần ("Mã QR đã hết hạn nhiều lần mà chưa ai quét…"), cũng bấm **Đăng nhập lại** như trên.
 
 Nếu chỉ thấy **"Zalo: mất kết nối"** mà không có tin bị chiếm: đợi 10 đến 15 phút, bot tự thử lại.
 
-**Đừng** quét mã QR hay khởi động lại máy nhiều lần liền. Làm một lần, không được thì nhắn Tri.
+**Đừng** bấm **Đăng nhập lại**, quét mã QR hay khởi động lại máy nhiều lần liền. Làm một lần, không được thì nhắn Tri.
 
 **Khi nào nhắn Tri.** Khi bị chiếm lần thứ hai trong ngày; khi đã làm các bước trên mà Zalo vẫn đỏ; khi có tin "Không kết nối được Zalo".
 
@@ -126,7 +131,9 @@ Nếu chỉ thấy **"Zalo: mất kết nối"** mà không có tin bị chiếm
 
 Nếu có tin **"Cơ sở dữ liệu có lỗi"**: không tự khôi phục, nhắn Tri ngay.
 
-**Khi nào nhắn Tri.** Khi "Sao lưu ngay" vẫn không thành công sau khi dọn ổ đĩa; khi có tin "Cơ sở dữ liệu có lỗi"; khi thấy việc định kỳ "bị tạm dừng" (bot đã thử nhiều lần không được và chờ Tri sửa).
+**Việc định kỳ bị tạm dừng.** Khi một việc định kỳ lỗi 3 lần liền, bot tạm dừng nó và báo "Một công việc định kỳ đã bị tạm dừng". Mở **Bảo trì**, phần **Công việc bị tạm dừng**: mỗi dòng có tên việc, lý do và nút **Chạy lại**. Sao lưu đêm thường bị tạm dừng vì ổ đĩa đầy: dọn ổ đĩa như trên, bấm **Sao lưu ngay** cho chắc, rồi bấm **Chạy lại** ở dòng **nightly-backup**. Trang báo "Đã bật lại công việc … Lần chạy tới: …". Với việc khác, nhắn Tri trước khi bấm **Chạy lại**.
+
+**Khi nào nhắn Tri.** Khi "Sao lưu ngay" vẫn không thành công sau khi dọn ổ đĩa; khi có tin "Cơ sở dữ liệu có lỗi"; khi một việc định kỳ bị tạm dừng lại sau khi đã bấm **Chạy lại**.
 
 ## 6. Bot không gửi một tin mà cô chờ
 

@@ -1,8 +1,16 @@
 # Cập nhật bot và quay lại bản trước
 
-Khi Tri (hoặc một trợ lý lập trình) sửa bot, một **bản mới** được đưa lên trang GitHub của Linglot (GitHub là trang web nơi Tri cất mã nguồn và các bản của bot). Máy của cô **không tự cập nhật**: cô xem ghi chú rồi bấm nút. Như vậy cô luôn biết bot vừa đổi gì.
+Khi Tri (hoặc một trợ lý lập trình) sửa bot, một **bản mới** được đưa lên trang GitHub của Linglot (GitHub là trang web nơi Tri cất mã nguồn và các bản của bot). Máy của cô **tự cập nhật** mỗi đêm lúc 03:00, nên thường cô không phải làm gì. Cô vẫn có thể cập nhật ngay bằng nút, và đọc ghi chú để biết bot vừa đổi gì.
 
-## Cập nhật lên bản mới
+## Tự cập nhật mỗi đêm
+
+- Mỗi ngày lúc 03:00 (giờ Việt Nam), máy tự kiểm tra bản mới. Có bản mới thì máy cài theo đúng các bước như khi bấm **Cập nhật bây giờ** (xem bên dưới): sao lưu, thử, chuyển, theo dõi 5 phút, tự quay lại bản cũ nếu lỗi.
+- Hôm nào bot đang gửi tin hàng loạt, hoặc đang có một lần cập nhật khác, máy để sang đêm hôm sau.
+- Tri nhận một tin Telegram khi cập nhật xong, và một cảnh báo khi không thành công.
+- Ở trang **Bảo trì**, phần **Cập nhật**, mục **Tự cập nhật** ghi "Tự cập nhật: đang bật. Mỗi ngày lúc 03:00 …". Muốn tạm dừng (ví dụ trong tuần thi), bấm **Tạm dừng tự cập nhật**; trang ghi "đang tạm dừng". Bấm **Bật lại tự cập nhật** để bật lại.
+- Muốn đổi giờ: mở **Cài đặt**, phần **Sửa cài đặt**, dòng gập **Tự cập nhật**, sửa ô `autoAt` (ví dụ 04:00) rồi bấm **Lưu**. Chỉ đổi khi Tri đồng ý.
+
+## Cập nhật ngay bằng nút
 
 1. Bấm đúp biểu tượng **Cập nhật Linglot** trên màn hình nền. Trang **Bảo trì** mở ra.
 2. Ở phần **Cập nhật**, đọc dòng **Tình trạng**:
@@ -27,7 +35,7 @@ Trước khi chuyển, bot tự sao lưu dữ liệu. Sau khi chuyển, bot tự
 
 <!-- ảnh: trang Bảo trì (thêm khi cài trên máy thật, Task 33) -->
 
-Nên cập nhật vào lúc ít việc (không phải giờ gửi thông báo), vì bot dừng vài phút.
+Nếu bấm tay, nên cập nhật vào lúc ít việc (không phải giờ gửi thông báo), vì bot dừng vài phút.
 
 ## Khi cập nhật không thành công
 
@@ -63,10 +71,11 @@ Dòng xám "Không nối được với trình cập nhật (bot đang chạy �
 
 Từ trên xuống:
 
-1. **Cập nhật**: Tình trạng, nút **Cập nhật bây giờ** và **Quay lại bản trước**.
-2. **Sao lưu và khôi phục**: nút **Sao lưu ngay**, bảng các bản sao lưu (Tệp, Lúc, Cỡ), và phần gập "Khôi phục từ một bản sao lưu". Bot tự sao lưu mỗi đêm lúc 02:30 và giữ 30 bản gần nhất.
+1. **Cập nhật**: Tình trạng, nút **Cập nhật bây giờ** và **Quay lại bản trước**, và mục **Tự cập nhật** (nút **Tạm dừng tự cập nhật** hoặc **Bật lại tự cập nhật**).
+2. **Sao lưu và khôi phục**: nút **Sao lưu ngay**, bảng các bản sao lưu (Tệp, Lúc, Cỡ), phần **Nhận dữ liệu từ máy cũ** (chỉ dùng khi chuyển máy) và phần gập "Khôi phục từ một bản sao lưu". Bot tự sao lưu mỗi đêm lúc 02:30 và giữ 30 bản gần nhất.
 3. **Chuyển máy**: phần gập "Chuyển bot sang máy tính khác" (xem [Chuyển máy](chuyen-may.md)).
-4. **Lỗi và cảnh báo gần đây**: 20 cảnh báo mới nhất (Lúc, Mức, Nội dung). Mức là "Nghiêm trọng", "Chú ý" hoặc "Thông tin".
-5. **Báo lỗi cho Tri**: nút gói nhật ký 3 ngày gần nhất và tình trạng máy để gửi Tri. Gói không có tin nhắn, khóa hay mật khẩu.
+4. **Công việc bị tạm dừng**: việc định kỳ bot đã tạm dừng vì lỗi nhiều lần, kèm lý do và nút **Chạy lại** (xem [Khi có sự cố](su-co.md)). Bình thường ghi "Không có công việc nào bị tạm dừng."
+5. **Lỗi và cảnh báo gần đây**: 20 cảnh báo mới nhất (Lúc, Mức, Nội dung). Mức là "Nghiêm trọng", "Chú ý" hoặc "Thông tin".
+6. **Báo lỗi cho Tri**: nút tạo gói nhật ký 3 ngày gần nhất và tình trạng máy, rồi nút **Tải gói báo lỗi về** để gửi Tri qua Zalo. Gói không có tin nhắn, khóa hay mật khẩu.
 
 Khôi phục thay toàn bộ dữ liệu hiện tại bằng một bản cũ, dữ liệu sau thời điểm đó sẽ mất. Cô chỉ làm khi Tri bảo.

@@ -11,20 +11,18 @@ Có những việc cô **tự làm được ngay** trên Bảng điều khiển,
 1. Bật hay tắt một tính năng, chuyển từ "nháp" sang "tự động": trang **Tính năng**.
 2. Cho một người mới làm ban quản lý: trang **Cài đặt**, phần **Người và vai trò**.
 3. Nhập khóa AI mới, hay chọn nhóm khác làm nhóm điều hành: trang **Cài đặt**.
+4. Đổi giờ hay con số có sẵn, ví dụ gửi tin buổi sáng lúc 07:00 thay vì 07:30: trang **Cài đặt**, phần **Sửa cài đặt**, dòng gập **Phòng điều khiển**, ô `digestAt`, rồi bấm **Lưu** (cách làm ở [Sử dụng hằng ngày](su-dung.md)). Việc như cho phép gửi thông báo vào nhóm chính của lớp (ô `broadcastTargets`) cũng là cài đặt, nhưng cô hỏi Tri trước khi đổi.
 
-**Đổi nội dung: nhờ trợ lý, việc nhỏ.** Đổi chữ hoặc con số có sẵn, không đổi cách bot làm việc.
+**Đổi nội dung: nhờ trợ lý, việc nhỏ.** Đổi chữ trong tin nhắn, hay giá trị mặc định cho mọi máy, không đổi cách bot làm việc.
 
-1. Gửi tin buổi sáng lúc 07:00 thay vì 07:30.
-2. Sửa câu chữ một tin bot gửi.
-3. Cho phép gửi thông báo vào nhóm chính của lớp (hết giai đoạn thử).
+1. Sửa câu chữ một tin bot gửi.
+2. Đổi giờ mặc định cho cả những máy cài sau này (chứ không chỉ máy này).
 
 **Sửa bot: nhờ trợ lý, việc lớn hơn.** Bot làm thêm việc mới, hoặc làm một việc theo cách khác.
 
 1. Lệnh mới, ví dụ "nhắc lịch học lớp B1.7 vào 18:00 hôm trước".
 2. Bot nhận ra một kiểu tên nhóm Zalo mới.
 3. Đổi cách bot giới hạn số tin gửi, cách duyệt: đây là phần "lõi", trợ lý sẽ dừng lại và hỏi Tri.
-
-Ở bản hiện tại, Bảng điều khiển chưa có chỗ đổi giờ hay con số. Những thay đổi như ví dụ "Đổi nội dung" ở trên đều qua trợ lý.
 
 ## Chuẩn bị một lần (Tri làm)
 

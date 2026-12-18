@@ -93,26 +93,27 @@ Trang Zalo có thể ở một trong ba dạng:
 
 - Khung xanh "Đã đăng nhập": xong, không phải làm gì.
 - Khung đỏ "Cần quét mã QR" kèm mã: quét như trên. Mã hết hạn thì trang tự đổi mã mới.
-- Khung đỏ "Mất kết nối Zalo": bot đang tự nối lại, cô chờ vài phút.
+- Khung đỏ "Mất kết nối Zalo" kèm lý do bằng tiếng Việt, ví dụ "Mất kết nối với Zalo; bot đang tự kết nối lại.": cô chờ vài phút. Nếu lý do nói bot đã ngừng kết nối, hoặc vẫn đỏ sau 10 phút, bấm **Đăng nhập lại** rồi quét mã QR mới.
 
 Lưu ý quan trọng:
 
 - Chỉ quét **một lần**. Đừng quét đi quét lại nhiều lần trong ngày: Zalo có thể nghi ngờ và khóa tài khoản.
 - Không đăng nhập tài khoản Linglot trên Zalo máy tính (Zalo PC) hay Zalo Web ở máy khác cùng lúc. Hai nơi giành nhau một tài khoản thì bot sẽ tự dừng để giữ an toàn cho tài khoản (xem [Sự cố](su-co.md), mục 2). Zalo trên điện thoại vẫn dùng bình thường.
-- Nếu trang ghi "Mã QR hết hạn nhiều lần, mở Bảng điều khiển để thử lại" mà không hiện mã mới, cô khởi động lại máy tính một lần rồi mở lại mục Zalo. Vẫn không được thì nhắn Tri.
+- Nếu trang ghi "Mã QR đã hết hạn nhiều lần mà chưa ai quét, nên bot ngừng tạo mã mới.", cô bấm nút **Đăng nhập lại** ngay dưới khung đó: trang hiện mã QR mới sau vài giây. Nút này chỉ bấm được 1 lần mỗi 2 phút và 5 lần mỗi giờ (để Zalo không chặn); khi vừa bấm, trang ghi "có thể bấm lần nữa lúc …". Vẫn không được thì nhắn Tri.
 
 ## Bước 6: Chọn nhóm và người
 
-Sau khi Zalo đã đăng nhập, cô bấm nút **Cài đặt** trên thanh menu. Trang này có bốn phần, từ trên xuống:
+Sau khi Zalo đã đăng nhập, cô bấm nút **Cài đặt** trên thanh menu. Trang này có năm phần, từ trên xuống:
 
-1. **Khoá và mật khẩu**: mỗi khóa một ô, ghi "đã có (đặt lúc …)" hoặc "chưa có". Để nhập khóa còn thiếu: dán vào ô, bấm **Lưu khoá** (hoặc **Thay khoá** nếu đã có). Ô luôn để trống sau khi lưu, đó là bình thường. Dòng "Token GitHub chỉ đọc (để tự cập nhật)" cô để trống: không cần.
+1. **Khoá và mật khẩu**: mỗi khóa một ô, ghi "đã có (đặt lúc …)" hoặc "chưa có". Để nhập khóa còn thiếu: dán vào ô, bấm **Lưu khoá** (hoặc **Thay khoá** nếu đã có). Ô luôn để trống sau khi lưu, đó là bình thường. Token GitHub nằm trong dòng gập "Repo riêng tư (không bắt buộc)": cô không mở, để trống.
 2. **Cài đặt đã chỉnh riêng**: lúc mới cài ghi "Chưa chỉnh gì riêng: mọi cài đặt đang theo mặc định."
-3. **Nhóm điều khiển và nhóm thử nghiệm**:
+3. **Sửa cài đặt**: mọi cài đặt của bot, mỗi nhóm một dòng gập. Lúc cài đặt cô không cần sửa gì ở đây; cách sửa ở [Sử dụng hằng ngày](su-dung.md).
+4. **Nhóm điều khiển và nhóm thử nghiệm**:
    1. Ở ô **Nhóm điều khiển**, chọn nhóm Zalo ban quản lý dùng để ra lệnh cho bot (trong tin nhắn của bot gọi là "nhóm điều hành").
    2. Ở ô **Nhóm thử nghiệm**, chọn nhóm "Linglot – Thử nghiệm".
    3. Bấm **Lưu hai nhóm**. Trang báo "Đã lưu. Nhóm điều khiển có hiệu lực ngay; nhóm thử nghiệm có hiệu lực sau khi khởi động lại bot."
    4. Khởi động lại máy tính một lần để nhóm thử nghiệm có hiệu lực.
-4. **Người và vai trò**: danh sách thành viên nhóm điều khiển. Đánh dấu ô **là ban quản lý** cho những người được duyệt tin, rồi bấm **Lưu vai trò**. Lần đầu bot nhận ra nhóm điều khiển, mọi thành viên lúc đó đều tự được làm ban quản lý một lần; ai vào nhóm sau thì cô đánh dấu ở đây.
+5. **Người và vai trò**: danh sách thành viên nhóm điều khiển. Đánh dấu ô **là ban quản lý** cho những người được duyệt tin, rồi bấm **Lưu vai trò**. Lần đầu bot nhận ra nhóm điều khiển, mọi thành viên lúc đó đều tự được làm ban quản lý một lần; ai vào nhóm sau thì cô đánh dấu ở đây.
 
 <!-- ảnh: trang Cài đặt (thêm khi cài trên máy thật, Task 33) -->
 

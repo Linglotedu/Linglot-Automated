@@ -35,7 +35,7 @@ Cuối trang là bảng **Nhóm cần xác nhận**: các nhóm Zalo bot đoán 
 
 ## Trang Tính năng và bản nháp
 
-Mỗi tính năng là một khung: tên ("Sổ nhóm Zalo", "Phòng điều khiển", "Bảo trì tự động"), mức hiện tại, và bốn nút:
+Mỗi tính năng là một khung: tên ("Sổ nhóm Zalo", "Phòng điều khiển", "Bảo trì tự động"), một dòng nói tính năng làm gì, mức hiện tại, và bốn nút:
 
 - **tắt**: không làm gì cả.
 - **nháp**: chỉ soạn nháp để mình xem, không gửi gì lên Zalo.
@@ -55,6 +55,17 @@ Nút đang dùng có chữ "(đang dùng)". Nên đi lần lượt: nháp, rồi
 <!-- ảnh: trang Tính năng (thêm khi cài trên máy thật, Task 33) -->
 
 Mới cài, mọi tính năng ở mức **nháp**: cô gõ lệnh trong Zalo thì bot **không trả lời trong nhóm**, câu trả lời nằm ở bản nháp của "Phòng điều khiển". Sau lần kiểm tra đầu tiên, cô (hoặc Tri) chuyển "Phòng điều khiển" sang **tự động** để bot trả lời lệnh ngay. Việc gửi thông báo tới các nhóm vẫn luôn cần ban quản lý duyệt.
+
+## Trang Cài đặt: sửa một cài đặt
+
+Phần **Sửa cài đặt** liệt kê mọi cài đặt của bot, mỗi nhóm một dòng gập (ví dụ "Phòng điều khiển", "Hàng đợi gửi tin", "Tự cập nhật"). Mỗi dòng trong bảng có: tên cài đặt (chữ tiếng Anh, ví dụ `digestAt` là giờ gửi tin buổi sáng), ô giá trị, nút **Lưu**, và giá trị mặc định.
+
+1. Bấm vào dòng gập của nhóm để mở bảng.
+2. Sửa ô giá trị. Giờ thì chọn giờ và phút; bật/tắt thì chọn **bật** hoặc **tắt**; danh sách thì sửa trong ô lớn, giữ đúng dấu ngoặc `[ ]` và dấu ngoặc kép.
+3. Bấm **Lưu** ở đúng dòng đó.
+4. Trang báo "Đã lưu …" và cài đặt có hiệu lực ngay. Nếu giá trị sai, trang báo đỏ "… không hợp lệ …" và không lưu gì.
+
+Cài đặt đã sửa hiện ở phần **Cài đặt đã chỉnh riêng**, có nút **Đặt lại** để quay về mặc định. Mỗi lần sửa hay đặt lại được ghi ở **Lịch sử thay đổi cài đặt** (lúc nào, giá trị trước và sau). Không chắc thì hỏi Tri trước khi đổi.
 
 ## Ra lệnh cho bot trong nhóm điều hành
 
