@@ -84,6 +84,11 @@ export class SettingsRegistry {
     this.scopes.set(scope, { schema, defaults: parsed as Obj });
   }
 
+  /** The default values of every registered scope (`{ [scope]: defaults }`), for the release bundle's `assets/defaults.json`. */
+  allDefaults(): Record<string, unknown> {
+    return Object.fromEntries([...this.scopes].map(([scope, s]) => [scope, structuredClone(s.defaults)]));
+  }
+
   /** Defaults, then global overrides, then the class's overrides. Overrides the current schema cannot take are ignored with one warning. */
   effective<T>(scope: string, classId?: string): T {
     const s = this.need(scope);

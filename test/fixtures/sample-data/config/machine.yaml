@@ -1,0 +1,4 @@
+# Sample data folder for release self-tests (no real accounts or groups).
+host: dev
+adminPort: 47800
+testMode: true

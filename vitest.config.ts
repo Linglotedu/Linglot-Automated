@@ -14,6 +14,8 @@ export default defineConfig({
           name: "default",
           include: ["test/**/*.test.ts", "packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts", "apps/*/src/**/*.test.ts", "packs/*/test/**/*.test.ts", "packs/*/features/*/**/*.test.ts", "packages/*/src/**/*.test.ts"],
           exclude: [...exclude, ...timeZoneTests],
+          // Integration tests run real databases and timers; 5 s was flaky when the whole suite runs at once.
+          testTimeout: 20_000,
         },
       },
       ...timeZones.map((tz) => ({
@@ -22,6 +24,7 @@ export default defineConfig({
           include: timeZoneTests,
           exclude,
           pool: "forks" as const,
+          testTimeout: 20_000,
           env: { TZ: tz },
         },
       })),

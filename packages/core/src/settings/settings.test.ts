@@ -36,6 +36,12 @@ describe("SettingsRegistry", () => {
     expect(make().r.effective<S>("hw")).toEqual(defaults);
   });
 
+  it("allDefaults lists every scope with its defaults, unaffected by overrides", () => {
+    const { r } = make();
+    r.setOverride("hw", "weekday", 5, "tri", "test");
+    expect(r.allDefaults()).toEqual({ hw: defaults });
+  });
+
   it("class override beats global beats default, without touching other classes", () => {
     const { r } = make();
     r.setOverride("hw", "postAt", "21:00", "tri", "why");
