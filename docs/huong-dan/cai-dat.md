@@ -51,6 +51,7 @@ Nếu lỡ bấm **Không** ở câu hỏi quyền, cửa sổ sẽ báo "Cần 
   Khoá AI Gemini (Enter để bỏ qua):
   Mã bot Telegram (để báo động khi bot ngừng) (Enter để bỏ qua):
   Mã cuộc trò chuyện Telegram nhận báo động (Enter để bỏ qua):
+  Đường dẫn kiểm tra từ xa (healthchecks.io) / Remote check URL (không bắt buộc / optional) (Enter để bỏ qua):
 ```
 
 1. Chép khóa (bôi đen rồi bấm Ctrl+C) từ tin nhắn Tri gửi.
@@ -60,7 +61,13 @@ Nếu lỡ bấm **Không** ở câu hỏi quyền, cửa sổ sẽ báo "Cần 
 
 Nếu dán nhầm khóa vào ô khác (ví dụ mã bot Telegram vào ô khóa Gemini), cửa sổ báo "Giá trị này giống mã bot Telegram, không phải khoá AI Gemini. Chưa lưu." rồi hỏi lại ô đó. Cô dán đúng khóa là được; khóa sai không bị lưu.
 
+Ô thứ tư, **đường dẫn kiểm tra từ xa**, không bắt buộc: chỉ nhập nếu Tri gửi cho cô một đường dẫn bắt đầu bằng `https://hc-ping.com/`. Không có thì bấm Enter.
+
 Khóa được cất mã hóa trên máy, không ai đọc lại được, kể cả trên Bảng điều khiển.
+
+### Kiểm tra từ xa là gì
+
+Khi máy tính tắt, ngủ, mất mạng hay dịch vụ Linglot bị tắt, chính bot không thể báo ai được. Kiểm tra từ xa lo việc đó: cứ 5 phút, khi bot chạy bình thường, máy gửi một tín hiệu "còn sống" tới dịch vụ healthchecks.io. Nếu tín hiệu ngừng (máy tắt, bot dừng, hoặc Zalo mất kết nối quá 20 phút), chính healthchecks.io báo cho Tri. Tri tự đặt việc báo này (qua e-mail hay Telegram) trên trang healthchecks.io; cô không cần làm gì thêm. Đường dẫn là bí mật như các khóa khác: nhập ở bước này hoặc ở Bảng điều khiển, mục **Cài đặt**, dòng "Đường dẫn kiểm tra từ xa (healthchecks.io)". Khi lưu, bot gửi thử một tín hiệu và báo kết quả.
 
 Nếu cài lại trên máy đã có Linglot, cửa sổ ghi "đã có, Enter để giữ nguyên": bấm Enter là giữ khóa cũ.
 

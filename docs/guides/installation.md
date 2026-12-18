@@ -51,6 +51,7 @@ At step "[3/9] Khoá bí mật…" (secret keys), the window asks in turn:
   Khoá AI Gemini (Enter để bỏ qua):
   Mã bot Telegram (để báo động khi bot ngừng) (Enter để bỏ qua):
   Mã cuộc trò chuyện Telegram nhận báo động (Enter để bỏ qua):
+  Đường dẫn kiểm tra từ xa (healthchecks.io) / Remote check URL (không bắt buộc / optional) (Enter để bỏ qua):
 ```
 
 That is: the Gemini AI key, the Telegram bot token (for alerts when the bot stops), and the Telegram chat that receives the alerts; "Enter để bỏ qua" means "Enter to skip".
@@ -62,7 +63,13 @@ That is: the Gemini AI key, the Telegram bot token (for alerts when the bot stop
 
 If you paste a key into the wrong prompt (for example the Telegram bot token into the Gemini one), the window says "This looks like the Telegram bot token, not the Gemini AI key. Not saved." and asks that prompt again. Paste the right key; the wrong one is not stored.
 
+The fourth prompt, the **remote check URL**, is optional: enter it only if Tri sent you a link starting with `https://hc-ping.com/`. Otherwise press Enter.
+
 The keys are stored encrypted on the computer; nobody can read them back, not even on the dashboard.
+
+### What the remote check is
+
+When the computer is off, asleep or offline, or the Linglot service is stopped, the bot itself cannot tell anyone. The remote check covers that: every 5 minutes, while the bot runs normally, the computer sends an "alive" signal to the healthchecks.io service. When the signals stop (the computer is off, the bot stopped, or Zalo has been disconnected for more than 20 minutes), healthchecks.io itself tells Tri. Tri sets up that alert (by e-mail or Telegram) on the healthchecks.io site; you do not need to do anything else. The URL is a secret like the other keys: enter it at this step or on the dashboard, **Settings** (Cài đặt), row "Remote check URL (healthchecks.io)". When it is saved, the bot sends one test signal and shows the result.
 
 If you reinstall on a computer that already has Linglot, the window says "đã có, Enter để giữ nguyên" (already set, Enter keeps it): press Enter to keep the old key.
 
