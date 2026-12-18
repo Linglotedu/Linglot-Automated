@@ -547,10 +547,14 @@ describe("machine move from the page", () => {
       expect(file.status).toBe(200);
       expect(file.headers.get("content-disposition")).toMatch(/^attachment; filename="linglot-move-\d{8}T\d{6}\.lglbk"$/);
       expect(Buffer.from(await file.arrayBuffer()).subarray(0, 6).toString("latin1")).toBe("LGLBK1");
-      // Then it asks for the typed word.
-      const ask = await fetch(`${base}/bao-tri/tat-han`, form({}));
-      expect(ask.status).toBe(200);
-      expect(await ask.text()).toContain("DA CHEP");
+      // Then it asks for the typed word (once the server has seen the download end; a refusal changes nothing).
+      let ask = "";
+      await vi.waitFor(async () => {
+        const r = await fetch(`${base}/bao-tri/tat-han`, form({}));
+        expect(r.status).toBe(200);
+        ask = await r.text();
+      });
+      expect(ask).toContain("DA CHEP");
       expect(restarted).toBe(0);
       expect((await fetch(`${base}/bao-tri/tat-han`, form({ typed: "da chep" }))).status).toBe(200);
       expect(service).toEqual(["disable", "stop"]);
@@ -586,6 +590,8 @@ describe("machine move when disabling the service fails", () => {
       const page = await (await fetch(`${base}/`, { headers: { cookie } })).text();
       expect(page).toContain("Đã tạo tệp chuyển máy. Bot đã dừng trên máy này.");
       await (await fetch(`${base}/bao-tri/tep-chuyen-may/tai-ve`, { headers: { cookie } })).arrayBuffer();
+      const ask = new URLSearchParams({ _csrf: csrf }).toString();
+      await vi.waitFor(async () => expect((await fetch(`${base}/bao-tri/tat-han`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: ask })).status).toBe(200));
       const off = new URLSearchParams({ _csrf: csrf, typed: "COPIED" }).toString();
       const done = await fetch(`${base}/bao-tri/tat-han`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: off });
       expect(await done.text()).toContain("Chưa tắt hẳn được");
@@ -665,6 +671,7 @@ describe("a bot started on a moved folder", () => {
     expect(file.status).toBe(200);
     expect(await file.text()).toBe("LGLBK1 encrypted");
     const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+    await vi.waitFor(async () => expect((await fetch(`${base}/bao-tri/tat-han`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: `_csrf=${csrf}` })).status).toBe(200));
     expect((await fetch(`${base}/bao-tri/tat-han`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: `_csrf=${csrf}&typed=DA+CHEP` })).status).toBe(200);
     expect(await run).toBe(2);
     shutdown();

@@ -805,8 +805,13 @@ describe("machine move: download on the old machine, upload on the new one", () 
     expect((await post("/bao-tri/tat-han", {}, false)).status).toBe(403);
     expect(finished).toEqual([]);
     // Downloaded: it asks for the typed word first, a wrong one is refused.
-    const ask = await post("/bao-tri/tat-han", {});
-    expect(ask.body).toContain("Đã chép tệp chuyển máy sang USB chưa?");
+    let ask = "";
+    await vi.waitFor(async () => {
+      const r = await post("/bao-tri/tat-han", {});
+      expect(r.status).toBe(200);
+      ask = r.body;
+    });
+    expect(ask).toContain("Đã chép tệp chuyển máy sang USB chưa?");
     expect((await post("/bao-tri/tat-han", { typed: "xong" })).body).toContain("Chưa gõ đúng chữ xác nhận DA CHEP");
     expect(finished).toEqual([]);
     expect((await post("/bao-tri/tat-han", { typed: "DA CHEP" })).status).toBe(200);
