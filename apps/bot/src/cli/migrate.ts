@@ -12,8 +12,8 @@ const describe = (e: unknown): string => (e instanceof Error ? e.message : Strin
  * `migrate [--dry-run] [--data <dir>]`: runs pending migrations (core, AI, pack, features). The bot must be stopped
  * (the data folder's lock is taken). The database is first copied with the SQLite backup API to
  * `data/backups/pre-migrate-<time>.sqlite` (the newest 5 are kept); restoring it is the updater's job (M6). Refuses a
- * moved folder (exit 2) and a running bot (exit 3). `--dry-run` migrates a copy and
- * prints what would change. Exit 1 when anything failed.
+ * moved folder (exit 2) and a running bot (exit 3); exit 4 when the pre-migration copy could not be made (the
+ * database was not touched). `--dry-run` migrates a copy and prints what would change. Exit 1 when a migration failed.
  */
 export const migrateCommand: Command = async (env, { flags, dataDir }) => {
   const dbFile = join(dataDir, DB_FILE);
@@ -63,8 +63,15 @@ export const migrateCommand: Command = async (env, { flags, dataDir }) => {
   try {
     mkdirSync(join(dataDir, "db"), { recursive: true });
     if (existsSync(dbFile)) {
-      const backup = preMigrateBackupFile(dataDir, env.clock.now());
-      await copyDatabase(dbFile, backup);
+      let backup: string;
+      try {
+        backup = preMigrateBackupFile(dataDir, env.clock.now());
+        await copyDatabase(dbFile, backup);
+      } catch (err) {
+        // Exit 4: nothing was migrated, so the updater must not restore anything.
+        env.err(`✗ Không sao lưu được cơ sở dữ liệu trước khi cập nhật; cơ sở dữ liệu chưa thay đổi: ${describe(err)}`);
+        return 4;
+      }
       prunePreMigrateBackups(dataDir);
       env.out(`Đã sao lưu cơ sở dữ liệu: ${backup}`);
     }

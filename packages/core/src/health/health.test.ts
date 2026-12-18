@@ -9,7 +9,7 @@ import { measureClockDrift } from "./clock-drift.js";
 import { formatDoctor, runDoctor, type DoctorSecrets } from "./doctor.js";
 import { Heartbeat, heartbeatAgeMs, readHeartbeat, writeHeartbeat, type HealthStatus } from "./heartbeat.js";
 import { purgeFilesOlderThan } from "./maintenance.js";
-import { preMigrateBackupFile, prunePreMigrateBackups } from "./self-test.js";
+import { copyDatabase, preMigrateBackupFile, prunePreMigrateBackups } from "./self-test.js";
 
 const T0 = new Date("2026-12-18T03:00:00Z");
 let dir: string;
@@ -85,6 +85,27 @@ describe("pre-migration copies", () => {
     expect(readdirSync(join(dir, "backups")).sort()).toEqual([
       "linglot-20261218-023000.tar.gz", ...[3, 4, 5, 6, 7].map((i) => `pre-migrate-20261218-03000${i}.sqlite`),
     ]);
+  });
+});
+
+describe("copyDatabase", () => {
+  it("writes a complete copy under the final name and leaves no temporary file", async () => {
+    const src = join(dir, "live.sqlite");
+    const db = openDatabase(src);
+    db.exec("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('hello')");
+    db.close();
+    await copyDatabase(src, join(dir, "copy.sqlite"));
+    const copy = openDatabase(join(dir, "copy.sqlite"));
+    expect(copy.prepare("SELECT v FROM t").get()).toEqual({ v: "hello" });
+    copy.close();
+    expect(readdirSync(dir).filter((n) => n.includes(".tmp"))).toEqual([]);
+  });
+
+  it("never leaves a file under the final name when the copy fails", async () => {
+    writeFileSync(join(dir, "not-a-db.sqlite"), "this is not sqlite at all, just text that is long enough to read");
+    await expect(copyDatabase(join(dir, "not-a-db.sqlite"), join(dir, "copy.sqlite"))).rejects.toThrow();
+    expect(existsSync(join(dir, "copy.sqlite"))).toBe(false);
+    expect(readdirSync(dir).filter((n) => n.startsWith("copy"))).toEqual([]);
   });
 });
 

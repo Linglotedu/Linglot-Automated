@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,13 +17,31 @@ import { CORE_MAINTENANCE_ID, createCoreMaintenance, registerCoreSettings, withC
 /** Where the database lives inside a data folder. */
 export const DB_FILE = join("db", "linglot.sqlite");
 
-/** Copies a live database with SQLite's online backup API (never a file copy: the WAL may hold recent writes). */
+/**
+ * Copies a live database with SQLite's online backup API (never a file copy: the WAL may hold recent writes). The copy
+ * is written to `<dest>.tmp`, flushed to disk and only then renamed, so a file under `destFile` is always complete
+ * (the updater restores from it after a failed migration).
+ */
 export async function copyDatabase(srcFile: string, destFile: string): Promise<void> {
-  const src = new Database(srcFile, { readonly: true, fileMustExist: true });
+  const temp = `${destFile}.tmp`;
+  rmSync(temp, { force: true });
   try {
-    await src.backup(destFile);
-  } finally {
-    src.close();
+    const src = new Database(srcFile, { readonly: true, fileMustExist: true });
+    try {
+      await src.backup(temp);
+    } finally {
+      src.close();
+    }
+    const fd = openSync(temp, "r+");
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temp, destFile);
+  } catch (err) {
+    rmSync(temp, { force: true });
+    throw err;
   }
 }
 

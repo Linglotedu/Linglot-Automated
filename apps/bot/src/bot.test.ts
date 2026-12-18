@@ -368,6 +368,16 @@ describe("command line", () => {
     expect(out.at(-1)).toBe("Không có bản cập nhật cơ sở dữ liệu nào đang chờ.");
   });
 
+  it("migrate exits 4 and leaves the database alone when its own backup cannot be made", async () => {
+    mkdirSync(join(dir, "db"), { recursive: true });
+    openDatabase(join(dir, "db", "linglot.sqlite")).close();
+    writeFileSync(join(dir, "backups"), "a file where the backups folder should be");
+    const before = readFileSync(join(dir, "db", "linglot.sqlite"));
+    expect(await runCli(["migrate"], env())).toBe(4);
+    expect(readFileSync(join(dir, "db", "linglot.sqlite")).equals(before)).toBe(true);
+    expect(err.join("\n")).toContain("chưa thay đổi");
+  });
+
   it("lists features with their modes, and says simulate is not available yet", async () => {
     expect(await runCli(["features"], env())).toBe(0);
     expect(out.join("\n")).toContain("- fixture-status 1.0.0 — Trạng thái thử: nháp");
