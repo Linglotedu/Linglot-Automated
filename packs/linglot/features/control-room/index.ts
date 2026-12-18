@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFeature } from "@linglot/core";
 import { controlRoomActions } from "./actions.js";
-import { FEATURE_ID } from "./engine.js";
+import { dropDueHeldAfterRestore, FEATURE_ID, type Ctx } from "./engine.js";
 import { controlRoomIntents } from "./intents.js";
 import { controlRoomJobs } from "./jobs.js";
 import { controlRoomMigrations } from "./migrations.js";
@@ -41,6 +41,7 @@ export const controlRoom = defineFeature({
   actions: controlRoomActions,
   observers: controlRoomObservers,
   jobs: controlRoomJobs,
+  afterRestore: (ctx, now) => dropDueHeldAfterRestore(ctx as Ctx, now),
   intents: controlRoomIntents,
   templatesDir: devTemplates ?? "templates/control-room",
   migrations: controlRoomMigrations,

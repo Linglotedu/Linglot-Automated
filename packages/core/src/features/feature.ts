@@ -183,6 +183,12 @@ export type FeatureDef = {
   templatesDir?: string;
   migrations?: Migration[];
   selfTest?: (ctx: FeatureCtx<AnyEvent>) => Promise<void>;
+  /**
+   * Called once on the first start after a restore, before jobs, sends and broadcasts start: the restored database is
+   * older than what happened, so the feature drops its own pending work that was due before `now` and may already have
+   * run (prefer loss over a duplicate). Returns how many items it dropped, for the owner's restore summary.
+   */
+  afterRestore?: (ctx: FeatureCtx<AnyEvent>, now: Date) => number;
 };
 
 export function defineFeature(f: FeatureDef): FeatureDef {

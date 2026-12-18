@@ -660,6 +660,22 @@ describe("control-room: fix round 2", () => {
   }
   const heldCount = () => countRows("SELECT COUNT(*) AS n FROM f_control_room_held");
 
+  it("after a restore, drops a held broadcast that was due before it (it may have gone out already) and says so", async () => {
+    const t = await start(MAIN);
+    hold(t, {}, -10, "held-due");
+    hold(t, {}, 120, "held-later");
+    writeFileSync(join(t.dir, "RESTORED.json"), JSON.stringify({ restoredAt: t.clock.now().toISOString() }));
+    await t.restart();
+    await t.run(5 * 60_000);
+    expect(db().prepare("SELECT nonce FROM f_control_room_held").all()).toEqual([{ nonce: "held-later" }]);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("bắt đầu gửi tin đã duyệt trước đó"))).toBe(false);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("khôi phục"))).toBe(true);
+    const alert = db().prepare("SELECT detail_vi, detail_en FROM alerts WHERE key LIKE 'restore.settled:%'").get() as { detail_vi: string; detail_en: string };
+    expect(alert.detail_vi).toContain("1 tin hẹn giờ đã tới giờ bị bỏ");
+    expect(alert.detail_en).toContain("1 held messages that were due were dropped");
+  });
+
   it("starts a held broadcast when every gate still holds", async () => {
     const t = await start(MAIN);
     hold(t);

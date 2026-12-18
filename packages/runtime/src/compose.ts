@@ -657,7 +657,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       status,
       start() {
         // After a restore nothing in the older database may go out again (prefer loss over a duplicate).
-        const settled = settleAfterRestore(theDb3, dataDir, clock.now());
+        const settled = settleAfterRestore(theDb3, dataDir, clock.now(), (at) => plugins.afterRestore(at));
         if (settled) {
           logger.warn({ ...settled.counts }, "restored from a backup: unsent messages, broadcasts, past-due jobs and timers were dropped");
           alerts.raise(settled.alert);

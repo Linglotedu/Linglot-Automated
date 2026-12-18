@@ -63,6 +63,7 @@ export class PluginHost {
   private readonly jobs: { feature: string; job: JobDef }[] = [];
   private readonly workflows: { feature: string; workflow: WorkflowDef }[] = [];
   private readonly ctxs = new Map<string, FeatureCtx>();
+  private readonly restoreHooks: { feature: string; run: (now: Date) => number }[] = [];
   private readonly templates = new Map<string, LoadedTemplate[]>();
   private didLoad = false;
 
@@ -80,6 +81,22 @@ export class PluginHost {
 
   report(): HostReport {
     return { loaded: [...this.loaded], failed: [...this.failed], jobs: [...this.jobs], workflows: [...this.workflows] };
+  }
+
+  /**
+   * Runs every loaded feature's `afterRestore` (see FeatureDef) and returns how many items they dropped in all. A hook
+   * that throws is logged and counts nothing; the others still run.
+   */
+  afterRestore(now: Date): number {
+    let n = 0;
+    for (const h of this.restoreHooks) {
+      try {
+        n += h.run(now);
+      } catch (err) {
+        this.platform.log.warn({ feature: h.feature, err: err instanceof Error ? err.message : String(err) }, "afterRestore failed");
+      }
+    }
+    return n;
   }
 
   /** The context of a loaded feature (for the self-test and the admin page). */
@@ -313,6 +330,11 @@ export class PluginHost {
     const undo: (() => void)[] = [];
     try {
       const ctx = this.makeCtx(def, pack, services, x.templates, x.owned);
+      if (def.afterRestore) {
+        const hook = { feature: def.id, run: (now: Date) => def.afterRestore!(ctx, now) };
+        this.restoreHooks.push(hook);
+        undo.push(() => this.restoreHooks.splice(this.restoreHooks.indexOf(hook), 1));
+      }
       for (const a of def.actions ?? []) {
         // The action runs with its feature's context beside the bus's own (db, settings, templates, pack services).
         p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args) });

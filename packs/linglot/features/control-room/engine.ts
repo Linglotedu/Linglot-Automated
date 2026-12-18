@@ -395,6 +395,24 @@ function heldRefusal(ctx: Ctx, j: BroadcastJob): Bi | undefined {
 }
 
 /**
+ * After a restore: a held broadcast that was due before the restore may already have been started (the backup is older
+ * than its release), so it is dropped, never started again, and the group is told. Returns how many were dropped.
+ */
+export function dropDueHeldAfterRestore(ctx: Ctx, now: Date): number {
+  const rows = ctx.db.prepare("SELECT nonce, payload FROM f_control_room_held WHERE release_at <= ?").all(now.toISOString()) as { nonce: string; payload: string }[];
+  const reason: Bi = {
+    vi: "bot vừa được khôi phục từ bản sao lưu và tin này đã tới giờ gửi, nên có thể đã được gửi rồi; xem trong nhóm, nếu chưa có thì gửi lại bằng lệnh",
+    en: "the bot was just restored from a backup and this message was already due, so it may have gone out; check the groups, and send it again with the command if it has not",
+  };
+  for (const r of rows) {
+    ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(r.nonce);
+    const j = JSON.parse(r.payload) as BroadcastJob;
+    for (const w of j.where ?? []) ctx.send({ ...w, ...biText(render(ctx, "broadcast-held-refused", { reason })) }, { idempotencyKey: `control-held-restored:${r.nonce}:${w.threadId}` });
+  }
+  return rows.length;
+}
+
+/**
  * Starts the held broadcasts whose time has come, each one on its own. Everything that was true at approval is checked
  * again: the mode, the trial-phase setting and the roles. A row that fails a check is dropped with an explanation (no
  * retry); one that waited more than three hours past its time expires; a start that keeps failing is dropped after 10 tries.
