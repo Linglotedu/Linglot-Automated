@@ -89,6 +89,8 @@ const QUESTION_WORDS = new Set(["hả", "à", "á", "chưa", "không", "ko", "h�
 
 /** Words that answer nothing ("ok" is an approval word, never a yes; it neither confirms nor closes a question). */
 const NO_CONTENT = new Set(["ok", "oke", "okay"]);
+/** How long after a person's question closed a yes from them to the bot still gets "that question has closed". */
+const CLOSED_REPLY_MS = 60 * 60_000;
 
 /** Two commands this close are a tie: both are offered, nothing is asked. */
 const TIE = 0.06;
@@ -134,6 +136,18 @@ export class Pipeline {
   private readonly inflight = new Set<Promise<void>>();
   /** Open "Did you mean…?" questions, by thread and sender. Short-lived, so kept in memory: a restart forgets them. */
   private readonly suggestions = new Map<string, PendingSuggestion>();
+  /** When each person's last question in a thread closed or expired: a later yes to the bot is told so, once. */
+  private readonly closedAt = new Map<string, number>();
+
+  /** Closes this person's open question (if any), remembering when, for one "it has closed" reply. */
+  private closeSuggestion(key: string): void {
+    const open = this.suggestions.get(key);
+    if (!open) return;
+    this.suggestions.delete(key);
+    const now = this.d.clock.now().getTime();
+    for (const [k, at] of this.closedAt) if (now - at > CLOSED_REPLY_MS) this.closedAt.delete(k);
+    this.closedAt.set(key, Math.min(now, open.until));
+  }
 
   /**
    * Resolves when every event handed to `handle` so far has finished (archive through intent), or after `maxMs`
@@ -260,10 +274,13 @@ export class Pipeline {
     // "đúng" / "correct" to this person's open "Did you mean…?" in this thread runs the command it named (through the bus,
     // which checks the permission again).
     const confirmed = this.takeSuggestion(e, text, me.names);
-    if (confirmed === "keep") return;
-    if (confirmed === "none") {
-      // A yes to me with nothing open (closed by another message, or expired): say so once, never stay silent.
-      if (level === "addressed") this.reply(e, this.core("suggest-closed", {}), "suggest");
+    if (confirmed === "keep" || confirmed === "none") return;
+    if (confirmed === "closed") {
+      // A yes to me from someone whose own question here closed or expired within the hour: say so, once.
+      if (level === "addressed") {
+        this.closedAt.delete(`${e.threadId}\u0000${e.senderId}`);
+        this.reply(e, this.core("suggest-closed", {}), "suggest");
+      }
       return;
     }
     if (confirmed) {
@@ -288,22 +305,30 @@ export class Pipeline {
   }
 
   /**
-   * The open suggestion this "yes" answers, removed. "none" when the text is a yes with nothing (unexpired) to confirm:
-   * it is an answer, never a command to guess at. "keep" when the text has no content word ("dạ", "cô ơi", "👍") while
+   * The open suggestion this "yes" answers, removed. "closed" when the text is a yes and this person's own question here
+   * closed or expired within the last hour; "none" when it is a yes with no such question: either way it is an answer,
+   * never a command to guess at. "keep" when the text has no content word ("dạ", "cô ơi", "👍") while
    * a question is open: the question stays open and nothing else happens. undefined when the text is no yes.
    */
-  private takeSuggestion(e: IncomingEvent, text: string, names: string[]): PendingSuggestion | "none" | "keep" | undefined {
+  private takeSuggestion(e: IncomingEvent, text: string, names: string[]): PendingSuggestion | "closed" | "none" | "keep" | undefined {
     const key = `${e.threadId}\u0000${e.senderId}`;
     if (!isYesAnswer(text, names)) {
       const open = this.suggestions.get(key);
       if (open && open.until > this.d.clock.now().getTime() && !hasContent(text, names)) return "keep";
       // Anything else this person writes here (a no, a question, other talk, addressed or not) closes their question.
-      this.suggestions.delete(key);
+      this.closeSuggestion(key);
       return undefined;
     }
+    const now = this.d.clock.now().getTime();
     const open = this.suggestions.get(key);
-    this.suggestions.delete(key);
-    return open && open.until > this.d.clock.now().getTime() ? open : "none";
+    if (open && open.until > now) {
+      this.suggestions.delete(key);
+      this.closedAt.delete(key);
+      return open;
+    }
+    this.closeSuggestion(key); // an expired one counts as closed when it expired
+    const closed = this.closedAt.get(key);
+    return closed !== undefined && now - closed <= CLOSED_REPLY_MS ? "closed" : "none";
   }
 
   /**
@@ -318,7 +343,7 @@ export class Pipeline {
     const key = `${e.threadId}\u0000${e.senderId}`;
     // takeSuggestion already closed this person's question (only a yes keeps it, and a yes never gets here); kept so
     // no reply from here can leave an older question open.
-    this.suggestions.delete(key);
+    this.closeSuggestion(key);
     const ranked = this.d.suggest?.({ text, allowed }) ?? [];
     const th = this.fuzzy();
     const top = ranked[0];
@@ -328,6 +353,7 @@ export class Pipeline {
       if (tied.length > 1) {
         this.reply(e, this.core("suggest-closest", { unsure: true, unknown: false, items: tied.slice(0, 3) }), "suggest");
       } else if (top.runnable && !askOpen) {
+        this.closedAt.delete(key);
         this.suggestions.set(key, { action: top.action, args: top.args, until: this.d.clock.now().getTime() + th.minutes * 60_000 });
         this.reply(e, this.core("suggest-run", { label: top.label }), "suggest");
       } else {

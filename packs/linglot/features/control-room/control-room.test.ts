@@ -928,6 +928,43 @@ describe("control-room: English commands and forgiving typing", () => {
     expect(statusReplies(t)).toHaveLength(1);
   });
 
+  it("says nothing to an ordinary 'đúng rồi' in a staff DM when no question was asked", async () => {
+    const t = await start();
+    const before = textsTo(t, BQL).length;
+    await t.say(BQL, BQL, "đúng rồi", { threadKind: "user" });
+    await t.flush();
+    expect(textsTo(t, BQL).slice(before)).toEqual([]);
+  });
+
+  it("says nothing to someone else's addressed 'correct' and leaves the asker's question open", async () => {
+    const t = await start();
+    t.bot.services.directory.grantRole("bql-hoa", "bql");
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.flush();
+    const before = textsTo(t, CONTROL).length;
+    await t.say(CONTROL, "bql-hoa", "Linglot correct");
+    await t.flush();
+    expect(textsTo(t, CONTROL).slice(before)).toEqual([]);
+    await t.say(CONTROL, BQL, "đúng");
+    await t.flush();
+    expect(statusReplies(t)).toHaveLength(1);
+  });
+
+  it("tells the asker exactly once that their closed question has closed", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.flush();
+    await t.say(CONTROL, BQL, "không");
+    await t.flush();
+    const before = textsTo(t, CONTROL).length;
+    await t.say(CONTROL, BQL, "Linglot đúng");
+    await t.flush();
+    await t.say(CONTROL, BQL, "Linglot đúng rồi");
+    await t.flush();
+    expect(textsTo(t, CONTROL).slice(before).filter((x) => x.includes("đã đóng"))).toHaveLength(1);
+    expect(statusReplies(t)).toHaveLength(0);
+  });
+
   it("keeps a question to the person who was asked: someone else's 'correct' does not run it", async () => {
     const t = await start();
     t.bot.services.directory.grantRole("bql-hoa", "bql");
