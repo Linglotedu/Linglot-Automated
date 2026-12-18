@@ -29,9 +29,9 @@ export const controlRoomJobs: JobDef[] = [
     catchUpMinutes: 5,
     run(c) {
       const ctx = asCtx(c);
-      if (modeOf(ctx) === "off") return Promise.resolve();
+      // Held broadcasts are looked at even while the feature is off, so a stale one expires.
       releaseHeld(ctx);
-      reportProgress(ctx);
+      if (modeOf(ctx) !== "off") reportProgress(ctx);
       return Promise.resolve();
     },
   },

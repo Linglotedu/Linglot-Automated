@@ -128,13 +128,32 @@ describe("CommandBus", () => {
 
   it("keeps internal actions out of the list, marks hidden ones, and lets 'everyone' pass for any person only", async () => {
     bus.register(greet({ id: "x/step", internal: true }));
-    bus.register(greet({ id: "x/open", permission: ["everyone"], hiddenFromHelp: true }));
+    bus.register(greet({ id: "x/open", permission: ["everyone"], noConfirm: true, hiddenFromHelp: true }));
     expect(bus.summaries(person("stranger"))).toEqual([{ id: "x/open", feature: "x", hidden: true }]);
     expect(bus.summaries({ kind: "scheduler" }).map((s) => s.id)).not.toContain("x/step");
     expect(bus.summaries({ kind: "scheduler" }).map((s) => s.id)).not.toContain("x/open");
     expect((await bus.run({ ...cmd({ name: "o" }, person("stranger")), action: "x/open" })).status).toBe("done");
     // an internal action can still be run through the bus itself
     expect((await bus.run({ ...cmd({ name: "i" }), action: "x/step" })).status).toBe("done");
+  });
+
+  it("refuses to register an 'everyone' action that asks for approval or lacks noConfirm", () => {
+    expect(() => bus.register(greet({ id: "x/e1", permission: ["everyone"] }))).toThrow(/noConfirm/);
+    expect(() => bus.register(greet({ id: "x/e2", permission: ["everyone"], noConfirm: true, requiresApproval: { role: "bql" } }))).toThrow(/noConfirm/);
+    expect(() => bus.register(greet({ id: "x/e3", permission: ["everyone"], noConfirm: true }))).not.toThrow();
+  });
+
+  it("gives an approved run who approved it", async () => {
+    modes.set("x", "confirm", { kind: "admin-page" }, "test");
+    let seen: string | undefined;
+    bus.register(greet({ id: "x/who", run: (ctx) => { seen = ctx.approvedBy; return Promise.resolve({}); } }));
+    ask.approved.add("ask1");
+    (ask as unknown as { approverOf: (id: string) => string }).approverOf = () => "bqlPerson";
+    const first = await bus.run({ ...cmd({ name: "w" }), action: "x/who" });
+    expect(first.status).toBe("awaiting_confirmation");
+    const done = await bus.run({ ...cmd({ name: "w" }), action: "x/who", confirmed: true, confirmedBy: { askId: first.askId as string } });
+    expect(done.status).toBe("done");
+    expect(seen).toBe("bqlPerson");
   });
 
   it("in confirm mode asks for no approval for a noConfirm action, and builds the approval text from the view", async () => {

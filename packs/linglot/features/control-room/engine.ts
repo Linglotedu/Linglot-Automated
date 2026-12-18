@@ -260,21 +260,78 @@ export function holdIfLate(ctx: Ctx, j: BroadcastJob): Date | undefined {
   return at;
 }
 
-/** Starts the held broadcasts whose time has come. */
+const HELD_EXPIRY_MS = 3 * 3_600_000;
+const MAX_RELEASE_TRIES = 10;
+
+type HeldRow = { nonce: string; payload: string; release_at: string; tries: number };
+
+/** Anyone whose role still lets them ask for or approve a broadcast (the admin page and the scheduler need none). */
+const mayStillAct = (ctx: Ctx, who: string): boolean => who === "admin-page" || who === "scheduler" || ctx.directory.hasRole(who, "bql") || ctx.directory.hasRole(who, "admin");
+
+/** Why a held broadcast may not start now, or undefined when every gate still holds. */
+function heldRefusal(ctx: Ctx, j: BroadcastJob): string | undefined {
+  if (!targetsAllowed(ctx, j.threadIds)) return "đang trong giai đoạn thử, chỉ được gửi vào nhóm thử nghiệm";
+  if (!mayStillAct(ctx, j.by) || !mayStillAct(ctx, j.approver)) return "người yêu cầu hoặc người duyệt không còn quyền";
+  return undefined;
+}
+
+/**
+ * Starts the held broadcasts whose time has come, each one on its own. Everything that was true at approval is checked
+ * again: the mode, the trial-phase setting and the roles. A row that fails a check is dropped with an explanation (no
+ * retry); one that waited more than three hours past its time expires; a start that keeps failing is dropped after 10 tries.
+ */
 export function releaseHeld(ctx: Ctx): void {
-  const rows = ctx.db.prepare("SELECT nonce, payload FROM f_control_room_held WHERE release_at <= ? ORDER BY release_at").all(ctx.clock.now().toISOString()) as { nonce: string; payload: string }[];
+  const now = ctx.clock.now();
+  const mode = modeOf(ctx);
+  const rows = ctx.db.prepare("SELECT nonce, payload, release_at, tries FROM f_control_room_held ORDER BY release_at").all() as HeldRow[];
   for (const r of rows) {
     const j = JSON.parse(r.payload) as BroadcastJob;
+    const due = new Date(r.release_at).getTime() <= now.getTime();
+    const expired = now.getTime() - new Date(r.release_at).getTime() > HELD_EXPIRY_MS;
+    const drop = (reasonVi: string): void => {
+      ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(r.nonce);
+      for (const w of j.where) ctx.send({ ...w, text: render(ctx, "broadcast-held-refused", { reasonVi }) }, { idempotencyKey: `control-held-drop:${r.nonce}:${w.threadId}` });
+    };
+    if (expired) {
+      drop("đã quá hạn, tin không còn được gửi nữa");
+      continue;
+    }
+    if (!due || mode === "off") continue;
+    if (mode === "shadow") {
+      drop("tính năng đang ở chế độ thử");
+      continue;
+    }
+    const why = heldRefusal(ctx, j);
+    if (why !== undefined) {
+      drop(why);
+      continue;
+    }
     try {
       ctx.db.transaction(() => {
         ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(r.nonce);
         startBroadcast(ctx, j);
       })();
-      for (const w of j.where) ctx.send({ ...w, text: "Đã tới giờ gửi: mình bắt đầu gửi tin đã duyệt hôm qua." }, { idempotencyKey: `control-release:${r.nonce}:${w.threadId}` });
+      for (const w of j.where) ctx.send({ ...w, text: "Đã tới giờ gửi: mình bắt đầu gửi tin đã duyệt trước đó." }, { idempotencyKey: `control-release:${r.nonce}:${w.threadId}` });
     } catch (err) {
-      ctx.log.warn({ err: msgOf(err) }, "held broadcast could not be started; it will be tried again");
+      ctx.log.warn({ err: msgOf(err), tries: r.tries + 1 }, "held broadcast could not be started");
+      if (r.tries + 1 >= MAX_RELEASE_TRIES) {
+        ctx.pack.alert({
+          level: "warn", key: `control-room-held:${r.nonce}`, titleVi: "Không gửi được tin đang giữ",
+          detailVi: "Linglot đã thử nhiều lần mà không bắt đầu gửi được một tin đã duyệt và đang giữ, nên bỏ tin đó. Hãy gõ lại lệnh nếu vẫn cần gửi.",
+        });
+        drop("mình đã thử nhiều lần mà không bắt đầu gửi được");
+      } else {
+        ctx.db.prepare("UPDATE f_control_room_held SET tries = tries + 1 WHERE nonce = ?").run(r.nonce);
+      }
     }
   }
+}
+
+/** Deletes every held broadcast and says how many there were. */
+export function cancelHeld(ctx: Ctx, really: boolean): number {
+  const n = (ctx.db.prepare("SELECT COUNT(*) AS n FROM f_control_room_held").get() as { n: number }).n;
+  if (really && n > 0) ctx.db.prepare("DELETE FROM f_control_room_held").run();
+  return n;
 }
 
 // --- progress of a broadcast ---------------------------------------------------------------------------------------------------

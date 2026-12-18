@@ -17,6 +17,7 @@ const commands: RuleIntent[] = [
     patterns: [/^\s*gui (cac )?nhom (.+?):\s*([\s\S]+)$/],
     args: (m, original) => ({ targets: (m[2] as string).trim(), text: cutOriginal(m, original, 3), nonce: randomUUID() }),
   },
+  { action: "control.cancelHeld", feature: FEATURE_ID, patterns: [/^\s*huy tin giu[\s.!?]*$/], args: () => ({ nonce: randomUUID() }) },
   { action: "control.help", feature: FEATURE_ID, patterns: [/^\s*(huong dan|giup|help)[\s.?!]*$/], args: () => ({ nonce: randomUUID() }) },
 ];
 

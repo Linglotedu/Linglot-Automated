@@ -3,7 +3,7 @@ import { z } from "zod";
 import { defineAction } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import {
-  alreadyStarted, answer, FEATURE_ID, holdIfLate, placeAllowed, previewVi, REFUSAL_VI, render, resolveTargets, sentTodayText, startBroadcast, statusText, targetsAllowed,
+  alreadyStarted, answer, cancelHeld, FEATURE_ID, holdIfLate, placeAllowed, previewVi, REFUSAL_VI, render, resolveTargets, sentTodayText, startBroadcast, statusText, targetsAllowed,
   threadKindOf, TRIAL_REFUSAL_VI, viewOf, WRONG_PLACE_VI, type Ctx, type ReplyTo,
 } from "./engine.js";
 
@@ -64,9 +64,26 @@ export const refuseAction = defineAction({
   args: z.object({ nonce }),
   permission: ["everyone"],
   hiddenFromHelp: true,
+  addressedOnly: true,
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run: (actx) => Promise.resolve(answer(actx, REFUSAL_VI)),
+});
+
+export const cancelHeldAction = defineAction({
+  id: "control.cancelHeld",
+  feature: FEATURE_ID,
+  args: z.object({ nonce }),
+  permission: [...PERMISSION],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run(actx) {
+    const ctx = needCtx(actx);
+    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE_VI));
+    // In shadow nothing may change: the answer only says how many there are.
+    const n = cancelHeld(ctx, actx.mode !== "shadow");
+    return Promise.resolve(answer(actx, n === 0 ? "Không có tin nào đang được giữ." : actx.mode === "shadow" ? `(Chế độ thử) Đang giữ ${n} tin; chưa hủy gì.` : `Đã hủy ${n} tin đang giữ.`));
+  },
 });
 
 /**
@@ -129,10 +146,7 @@ export const broadcastSendAction = defineAction({
     // Safe to run twice: the same command never makes a second broadcast.
     if (alreadyStarted(ctx, a.nonce)) return Promise.resolve({ messageVi: "Tin này đã được gửi đi rồi." });
     const by = r.kind === "person" ? r.zaloId : r.kind;
-    // Who approved it (the ask is still pending in the bus's table while this runs).
-    const approver = (ctx.db
-      .prepare("SELECT a.resolved_by AS by FROM idempotency i JOIN asks a ON a.id = i.ask_id WHERE i.key = ? AND i.kind = 'pending'")
-      .get(`control.broadcastSend:${a.nonce}`) as { by: string | null } | undefined)?.by ?? by;
+    const approver = actx.approvedBy ?? by;
     const job = { threadIds: a.threadIds, text: a.text, nonce: a.nonce, by, approver, where };
     // The estimate is made now, at approval time, not when the preview was shown.
     const releaseAt = holdIfLate(ctx, job);
@@ -145,4 +159,4 @@ export const broadcastSendAction = defineAction({
   },
 });
 
-export const controlRoomActions = [statusAction, sentTodayAction, broadcastAction, broadcastSendAction, helpAction, refuseAction];
+export const controlRoomActions = [statusAction, sentTodayAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, cancelHeldAction];

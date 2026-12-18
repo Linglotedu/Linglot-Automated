@@ -77,6 +77,7 @@ describe("control-room: who may ask, and where", () => {
 
   it("refuses politely someone who is not BQL, without repeating what they asked", async () => {
     const t = await start();
+    dir().grantRole(OUTSIDER, "staff");
     await t.say(CONTROL, OUTSIDER, "Trạng thái");
     await t.say(CONTROL, OUTSIDER, "gửi các nhóm B1.1: Họp phụ huynh lúc chín giờ");
     await t.flush();
@@ -265,6 +266,7 @@ describe("control-room: broadcast", () => {
 describe("control-room: shadow mode", () => {
   it("makes its replies drafts: nothing is said, nothing is asked, nothing is queued", async () => {
     const t = await start({ mode: "shadow" });
+    dir().grantRole(OUTSIDER, "staff");
     await t.say(CONTROL, BQL, "trạng thái");
     await t.say(CONTROL, BQL, "gửi các nhóm B1.1: Mai nghỉ học");
     await t.say(CONTROL, OUTSIDER, "trạng thái");
@@ -627,5 +629,117 @@ describe("control-room: fix round 1", () => {
     await t.run(12 * 60_000);
     expect(db().prepare("SELECT done_sent FROM f_control_room_broadcasts WHERE broadcast_id = 'gone'").get()).toEqual({ done_sent: 1 });
     expect(t.bot.services.alerts.digestItems(new Date(0)).some((a) => a.key === "control-room-progress:gone")).toBe(true);
+  });
+});
+
+describe("control-room: fix round 2", () => {
+  const BODY = "Mai cả lớp nghỉ học, thứ Tư học bù nhé.";
+  const MAIN = { settings: { "control-room.broadcastTargets": "main-groups" } };
+
+  /** A broadcast held for the morning, due in one minute (made directly so the tests need not wait for the night). */
+  function hold(t: TestBot, over: Record<string, unknown> = {}, minutesFromNow = 1, nonce = "held-1"): void {
+    const job = { threadIds: ["g-b1-1", "g-b1-2"], text: BODY, nonce, by: BQL, approver: BQL, where: [{ threadId: CONTROL, threadKind: "group" }], ...over };
+    db()
+      .prepare("INSERT INTO f_control_room_held (nonce, payload, release_at, created_at) VALUES (?, ?, ?, ?)")
+      .run(nonce, JSON.stringify(job), new Date(t.clock.now().getTime() + minutesFromNow * 60_000).toISOString(), t.clock.now().toISOString());
+  }
+  const heldCount = () => countRows("SELECT COUNT(*) AS n FROM f_control_room_held");
+
+  it("starts a held broadcast when every gate still holds", async () => {
+    const t = await start(MAIN);
+    hold(t);
+    await t.run(10 * 60_000);
+    expect(heldCount()).toBe(0);
+    expect(sentBroadcastItems()).toHaveLength(2);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("bắt đầu gửi tin đã duyệt trước đó"))).toBe(true);
+  });
+
+  it("drops a held broadcast, with a draft saying why, when the feature went back to shadow", async () => {
+    const t = await start(MAIN);
+    hold(t);
+    t.bot.services.modes.set(FEATURE, "shadow", { kind: "admin-page" }, "test");
+    await t.run(5 * 60_000);
+    expect(heldCount()).toBe(0);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+    const draft = db().prepare("SELECT message_json FROM outbox WHERE state = 'draft' AND idempotency_key LIKE 'control-held-drop:%'").get() as { message_json: string };
+    expect(draft.message_json).toContain("tính năng đang ở chế độ thử");
+  });
+
+  it("keeps a held broadcast while the feature is off, and drops it once it is stale", async () => {
+    const t = await start(MAIN);
+    hold(t);
+    t.bot.services.modes.set(FEATURE, "off", { kind: "admin-page" }, "test");
+    await t.run(60 * 60_000);
+    expect(heldCount()).toBe(1);
+    await t.run(3 * 3_600_000);
+    expect(heldCount()).toBe(0);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+  });
+
+  it("drops a held broadcast that is more than three hours late, and tells the group", async () => {
+    const t = await start(MAIN);
+    hold(t, {}, -4 * 60);
+    await t.run(2 * 60_000);
+    expect(heldCount()).toBe(0);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Mình không gửi tin đang giữ") && x.includes("quá hạn"))).toBe(true);
+  });
+
+  it("drops a held broadcast when the setting went back to the trial phase", async () => {
+    const t = await start(MAIN);
+    hold(t);
+    t.bot.services.settings.setOverride("control-room", "broadcastTargets", "test-only", "test", "test");
+    await t.run(5 * 60_000);
+    expect(heldCount()).toBe(0);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("giai đoạn thử"))).toBe(true);
+  });
+
+  it("drops a held broadcast whose requester or approver lost the role", async () => {
+    const t = await start(MAIN);
+    dir().grantRole("bql-mai", "bql");
+    hold(t, { approver: "bql-mai" }, 1, "h-a");
+    dir().revokeRole("bql-mai", "bql");
+    await t.run(5 * 60_000);
+    expect(heldCount()).toBe(0);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("không còn quyền"))).toBe(true);
+    hold(t, {}, 1, "h-b");
+    dir().revokeRole(BQL, "bql");
+    await t.run(5 * 60_000);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+  });
+
+  it("cancels the held broadcasts on 'hủy tin giữ' and says how many", async () => {
+    const t = await start(MAIN);
+    hold(t, {}, 600, "c-1");
+    hold(t, {}, 600, "c-2");
+    await t.say(CONTROL, BQL, "Hủy tin giữ");
+    await t.say(CONTROL, BQL, "huy tin giu");
+    await t.flush();
+    const replies = textsTo(t, CONTROL);
+    expect(replies.some((x) => x.includes("Đã hủy 2 tin đang giữ"))).toBe(true);
+    expect(replies.some((x) => x.includes("Không có tin nào đang được giữ"))).toBe(true);
+    expect(heldCount()).toBe(0);
+  });
+
+  it("does not cancel for someone without the role, and a shadow cancel changes nothing", async () => {
+    const t = await start({ mode: "shadow", ...MAIN });
+    dir().grantRole(OUTSIDER, "staff");
+    hold(t, {}, 600);
+    await t.say(CONTROL, OUTSIDER, "hủy tin giữ");
+    await t.say(CONTROL, BQL, "hủy tin giữ");
+    await t.flush();
+    expect(heldCount()).toBe(1);
+  });
+
+  it("gives an unaddressed chat line from a member with no role no refusal, but an addressed one gets it", async () => {
+    const t = await start();
+    await t.say(CONTROL, OUTSIDER, "trạng thái");
+    await t.flush();
+    expect(t.channel.sent).toHaveLength(0);
+    await t.say(CONTROL, OUTSIDER, "bot trạng thái");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
   });
 });

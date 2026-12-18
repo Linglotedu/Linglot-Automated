@@ -22,6 +22,8 @@ export interface AskPort {
     deadline?: Date;
   }): { id: string; code: string };
   isApproved(askId: string): boolean;
+  /** The Zalo id of whoever approved `askId`, when known. */
+  approverOf?(askId: string): string | undefined;
 }
 
 export type CommandInput = {
@@ -81,15 +83,19 @@ export class CommandBus {
   }
 
   register(a: AnyActionDef): void {
+    // Anyone may attempt an "everyone" action, so it must be a reply with no side effects and no approval of its own.
+    if (a.permission.includes("everyone") && (a.requiresApproval !== undefined || a.noConfirm !== true)) {
+      throw new Error(`Action "${a.id}" has permission "everyone", so it must set noConfirm and may not require approval`);
+    }
     if (this.actions.has(a.id)) throw new Error(`Action "${a.id}" is already registered`);
     this.actions.set(a.id, a);
   }
 
   /** Actions this requester might be allowed to run (for the intent resolver's `allowed` list). Own-class rules are judged without a class; `run` decides for real. */
-  summaries(requester: Requester): { id: string; feature: string; hidden?: boolean }[] {
+  summaries(requester: Requester): { id: string; feature: string; hidden?: boolean; addressedOnly?: boolean }[] {
     return [...this.actions.values()]
       .filter((a) => a.internal !== true && mayAttempt(a.permission, requester, this.deps.directory))
-      .map((a) => ({ id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}) }));
+      .map((a) => ({ id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}) }));
   }
 
   /** Drops the open approval `askId` (rejected or expired) so the same command can be asked again. */
@@ -299,6 +305,7 @@ export class CommandBus {
     let sends = 0;
     const ctx: ActionCtx = {
       mode, requester: cmd.requester, correlationId, reason: cmd.reason, log: this.deps.log,
+      ...(cmd.confirmedBy && this.deps.ask?.approverOf?.(cmd.confirmedBy.askId) !== undefined ? { approvedBy: this.deps.ask.approverOf(cmd.confirmedBy.askId) as string } : {}),
       send: (m, o) =>
         this.deps.outbox.enqueue(m, {
           priority: o?.priority ?? 1,

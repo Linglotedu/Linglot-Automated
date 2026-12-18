@@ -18,11 +18,15 @@ export type ApproverSpec = {
   threadId?: string;
 };
 
+/**
+ * `"everyone"` lets any person try the action. Use it only for a reply with no side effects (a polite refusal); the bus refuses
+ * to register an "everyone" action that requires approval or lacks `noConfirm`.
+ */
 export type PermissionRule = "scheduler" | "everyone" | `role:${string}` | `role:${string}(own-class)`;
 
 export type ActionResult = { messageVi?: string; data?: unknown };
 
-export type ActionSummary = { id: string; feature: string; descriptionVi?: string; hidden?: boolean };
+export type ActionSummary = { id: string; feature: string; descriptionVi?: string; hidden?: boolean; addressedOnly?: boolean };
 
 export function actorOf(r: Requester): string {
   return r.kind === "person" ? `person:${r.zaloId}` : r.kind;

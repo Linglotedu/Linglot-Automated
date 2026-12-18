@@ -26,6 +26,7 @@ CREATE TABLE f_control_room_held (
   nonce      TEXT PRIMARY KEY,
   payload    TEXT NOT NULL,
   release_at TEXT NOT NULL,
+  tries      INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 `,

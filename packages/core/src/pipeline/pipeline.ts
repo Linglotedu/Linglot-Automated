@@ -172,7 +172,9 @@ export class Pipeline {
     if (level === "observe" && cls !== "control" && cls !== "test") return;
 
     const requester: Requester = { kind: "person", zaloId: e.senderId, threadId: e.threadId };
-    const allowed = this.d.commands.summaries(requester);
+    // Actions for anyone (a polite refusal) answer only a message meant for the bot, or someone the bot knows.
+    const known = level === "addressed" || this.d.directory.rolesOf(e.senderId).length > 0;
+    const allowed = this.d.commands.summaries(requester).filter((a) => known || !a.addressedOnly);
     const text = stripLeadingName(e.text ?? "", me.names);
     const resolver = level === "addressed" ? this.d.resolver : this.d.probe;
     const intent = await resolver.resolve({ text, requester, threadKind: cls === "dm" ? "dm" : cls, allowed });

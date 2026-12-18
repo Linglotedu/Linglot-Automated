@@ -162,6 +162,10 @@ export class Asks implements AskPort {
     return { id: h.id, code: h.code };
   }
 
+  approverOf(askId: string): string | undefined {
+    return this.row(askId)?.resolved_by ?? undefined;
+  }
+
   isApproved(askId: string): boolean {
     return this.row(askId)?.state === "approved";
   }

@@ -17,6 +17,8 @@ export type ActionCtx = {
   /** Queues a message through the outbox under this action's feature. The default idempotency key is derived from the action and its key. */
   send(m: OutgoingMessage, o?: { priority?: Priority; idempotencyKey?: string }): EnqueueResult;
   log: Pick<Logger, "info" | "warn" | "error">;
+  /** When this run follows an approval: the Zalo id of the person who approved it. */
+  approvedBy?: string;
   /** The owning feature's context (its db, settings, templates and pack services). Set by the plugin host when it registers the action. */
   feature?: FeatureCtx;
 };
@@ -47,9 +49,14 @@ export type ActionDef<A> = {
   describeVi?: (a: A, view: ActionView) => string;
   /** A step of a larger command: never offered to the intent resolver or the help text, reachable only through the command bus. */
   internal?: boolean;
+  /** Offered to the intent resolver only when the message is addressed to the bot or comes from someone with a role. */
+  addressedOnly?: boolean;
   /** Offered to the intent resolver but left out of the help text. */
   hiddenFromHelp?: boolean;
-  /** In `confirm` mode this action does not ask for approval by itself (a read-only action, or one step of a command whose later step asks). */
+  /**
+   * In `confirm` mode this action does not ask for approval by itself. Only for read-only actions, or for a step of a command
+   * whose later step asks (so the person is asked once, not twice). Never for an action that changes something by itself.
+   */
   noConfirm?: boolean;
   /**
    * Does the work. When `ctx.mode === "shadow"` it must not change anything except through `ctx.send` (which then stores drafts):

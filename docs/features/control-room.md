@@ -10,6 +10,7 @@
 - "Trạng thái" hoặc "Tình hình bot": bot chạy bình thường không, Zalo đã kết nối chưa, bao nhiêu tin đang chờ gửi, hôm nay đã gửi bao nhiêu.
 - "Bot đã gửi gì hôm nay" hoặc "Đã gửi gì hôm nay lớp B1.7": số tin đã gửi (chia theo tính năng, hoặc theo từng nhóm của lớp). Không hiện nội dung tin.
 - "Gửi các nhóm B1.7, B2.2: <nội dung>", "Gửi các nhóm tất cả nhóm chính: <nội dung>" hoặc "Gửi các nhóm thử nghiệm: <nội dung>".
+- "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng; bot nói đã hủy bao nhiêu tin.
 - "Hướng dẫn", "Giúp", "Help".
 
 **Gửi thông báo.** Bot tìm nhóm chính của các lớp, rồi gửi vào nhóm điều hành bản xem trước (danh sách nhóm, nội dung, mã #A). Ban quản lý trả lời "ok" kèm mã (hoặc 👍) thì bot mới gửi; "không" thì hủy. Nội dung không đổi được sau khi đã xem trước: muốn đổi thì gõ lệnh mới. Mỗi nhóm cách nhau một khoảng ngẫu nhiên (cài đặt chung của hàng đợi, hiện 15 đến 40 giây). Bot báo tiến độ khi xong nửa chừng và khi xong hẳn (tối đa hai tin). Gửi hơn 5 nhóm thì lần duyệt này chính là sự xác nhận của ban quản lý. Nếu không kịp gửi xong trước 21:30, bản xem trước có ghi chú.
@@ -24,9 +25,11 @@
 
 **Người không có quyền.** Gõ một trong các lệnh ở nhóm điều hành hoặc nhóm thử nghiệm sẽ nhận đúng một câu từ chối lịch sự (không nhắc lại điều đã gõ, không trích dẫn tin). "Giúp" hay "Linglot, bạn làm được gì" từ người bình thường nhận phần hướng dẫn chung của bot.
 
-**Kịp giờ.** Bản xem trước ghi chú nếu không kịp gửi xong trước 21:30. Lúc duyệt bot tính lại: nếu lúc đó không kịp nhưng sáng mai kịp, tin được giữ và bắt đầu gửi từ 07:00, bot báo trong nhóm.
+**Kịp giờ.** Bản xem trước ghi chú nếu không kịp gửi xong trước 21:30. Lúc duyệt bot tính lại: nếu lúc đó không kịp nhưng sáng mai kịp, tin được giữ và bắt đầu gửi lúc 07:00, bot báo trong nhóm. Trước khi gửi bot kiểm tra lại: tính năng phải đang ở `confirm` hoặc `auto` (ở `shadow` tin bị bỏ, chỉ còn bản nháp), cài đặt vẫn cho phép các nhóm đó, người yêu cầu và người duyệt vẫn còn quyền BQL/admin. Không qua được một bước thì tin bị bỏ và bot nói lý do trong nhóm (không thử lại). Tin giữ quá 3 giờ sau giờ hẹn thì hết hạn và bị bỏ; nếu tính năng đang `off` thì tin nằm yên cho tới lúc hết hạn. Thử gửi lỗi 10 lần thì bỏ và báo cảnh báo.
 
-**Quản trị viên từ tệp cấu hình.** Mã bị xóa khỏi `admins:` sẽ mất vai trò admin mà tệp đã cấp; vai trò admin cấp ở trang quản trị thì giữ nguyên.
+**Quản trị viên từ tệp cấu hình.** Mã bị xóa khỏi `admins:` sẽ mất vai trò admin mà tệp đã cấp; vai trò admin cấp ở trang quản trị thì giữ nguyên. Hai trường hợp đặc biệt: người vốn đã là admin (cấp ở trang quản trị) rồi mới được ghi vào tệp thì bot không ghi nhận là "do tệp cấp", nên sau này xóa khỏi tệp vẫn còn admin; người được tệp cấp rồi bị thu hồi ở trang quản trị nhưng vẫn còn trong tệp thì sẽ được cấp lại ở lần bot khởi động sau.
+
+**Người không có vai trò.** Một câu chat thường (không gọi bot) của người không có vai trò nào thì bot không phản hồi, kể cả khi trùng với một lệnh; câu từ chối chỉ gửi khi người đó gọi bot (gắn thẻ, "Linglot, ...") hoặc đã có một vai trò nào đó.
 
 **Có thể sai ở đâu.** Chưa chọn nhóm điều hành hoặc nhóm thử nghiệm: bot không gửi tin buổi sáng, báo trên trang quản trị. Lớp chưa có nhóm chính trong sổ nhóm: bot nói chưa thấy và không gửi gì. Lệnh gõ trong một nhóm khác (không phải nhóm điều hành hay thử nghiệm): bot không phản hồi gì, vì bot chỉ trả lời ở hai nhóm này và tin nhắn riêng của người có vai trò.
 
