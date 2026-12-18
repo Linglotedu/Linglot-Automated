@@ -1,0 +1,72 @@
+# Cập nhật bot và quay lại bản trước
+
+Khi Tri (hoặc một trợ lý lập trình) sửa bot, một **bản mới** được đưa lên trang GitHub của Linglot. Máy của cô **không tự cập nhật**: cô xem ghi chú rồi bấm nút. Như vậy cô luôn biết bot vừa đổi gì.
+
+## Cập nhật lên bản mới
+
+1. Bấm đúp biểu tượng **Cập nhật Linglot** trên màn hình nền. Trang **Bảo trì** mở ra.
+2. Ở phần **Cập nhật**, đọc dòng **Tình trạng**:
+   - "Có bản mới 2026.12.21-60.": có bản mới, làm tiếp bước 3.
+   - "Đang dùng bản mới nhất (2026.12.20-57).": không cần làm gì.
+   - "Chưa có thông tin cập nhật.": bot đang hỏi GitHub. Đợi một phút rồi tải lại trang (bấm F5).
+3. Bấm **Cập nhật bây giờ**.
+4. Trang hỏi lại **"Cập nhật bây giờ?"**, có khung vàng "Bot sẽ dừng, cập nhật rồi khởi động lại." và phần **Ghi chú cập nhật**: mỗi dòng là một bản, ghi bằng tiếng Việt bot đã đổi gì. Cô đọc qua.
+5. Bấm **Đồng ý, cập nhật** (hoặc **Không, quay lại** nếu chưa muốn).
+6. Trang báo "Đã yêu cầu cập nhật. Xem tình trạng ở mục Cập nhật."
+
+Trong vài phút sau đó, cô bấm F5 để xem dòng Tình trạng đổi dần:
+
+1. "Đang tải bản …"
+2. "Đang kiểm tra bản …"
+3. "Đang thử bản …"
+4. "Đang chuyển sang bản …; bot tạm dừng vài phút". Lúc này Bảng điều khiển **không mở được** vài phút. Đó là bình thường, cô đợi rồi mở lại bằng biểu tượng.
+5. "Đang theo dõi bản … trong 5 phút"
+6. **"Đã cập nhật lên bản …"**: xong.
+
+Trước khi chuyển, bot tự sao lưu dữ liệu. Sau khi chuyển, bot tự theo dõi 5 phút: nếu bản mới không chạy, bot **tự quay lại bản cũ** và giữ nguyên dữ liệu.
+
+<!-- ảnh: trang Bảo trì (thêm khi cài trên máy thật, Task 33) -->
+
+Nên cập nhật vào lúc ít việc (không phải giờ gửi thông báo), vì bot dừng vài phút.
+
+## Khi cập nhật không thành công
+
+Dòng Tình trạng sẽ nói rõ, ví dụ:
+
+- "Không kiểm tra được bản mới: không kết nối được với GitHub (kiểm tra mạng rồi thử lại)": máy mất mạng. Kiểm tra Internet rồi bấm lại.
+- "Bản … không qua bước tự kiểm tra (mã …). Bot vẫn chạy bản …": bản mới có lỗi, bot vẫn chạy bản cũ. Không cần làm gì, nhắn Tri.
+- "Bản … chạy không ổn (…); đã quay lại bản …. Dữ liệu được giữ nguyên.": bot đã tự quay lại. Tri cũng nhận tin báo động "Cập nhật không thành công, đã quay lại bản cũ".
+- "Bản … đã được thử trên máy này và không chạy được; chờ bản sau.": bản lỗi đó sẽ không được cài lại. Đợi Tri ra bản sửa.
+
+Chi tiết từng trường hợp ở [Khi có sự cố](su-co.md), mục 3.
+
+## Quay lại bản trước
+
+Dùng khi bot sau cập nhật chạy không như trước (trả lời sai, thiếu việc), dù bot không tự quay lại.
+
+Trong 24 giờ đầu sau khi cập nhật, nếu một việc định kỳ của bot bị lỗi, trang Bảo trì hiện khung đỏ **"Sau lần cập nhật gần đây có lỗi"**, kèm "Việc cần làm: nếu bot chạy không ổn, bấm “Quay lại bản trước”, rồi báo Tri."
+
+1. Mở **Bảo trì** (biểu tượng **Cập nhật Linglot**).
+2. Ở phần **Cập nhật**, bấm **Quay lại bản trước**.
+3. Trang hỏi **"Quay lại bản trước?"**: "Bot sẽ dừng, chạy lại bằng phiên bản cũ và khởi động lại."
+4. Bấm **Đồng ý, quay lại bản trước**.
+5. Đợi vài phút, mở lại Bảng điều khiển. Dòng Tình trạng ghi "Đã quay lại bản …".
+6. Nhắn Tri: bản nào lỗi, cô thấy gì.
+
+Quay lại bản trước không làm mất dữ liệu.
+
+## Nếu thấy "Không nối được với trình cập nhật"
+
+Dòng xám "Không nối được với trình cập nhật (bot đang chạy ở chế độ phát triển, không qua trình khởi chạy). Hai nút dưới chưa dùng được." nghĩa là bot đang chạy theo kiểu thử của Tri, không phải bản cài chính thức. Hai nút Cập nhật và Quay lại không dùng được. Nhắn Tri.
+
+## Trang Bảo trì có gì
+
+Từ trên xuống:
+
+1. **Cập nhật**: Tình trạng, nút **Cập nhật bây giờ** và **Quay lại bản trước**.
+2. **Sao lưu và khôi phục**: nút **Sao lưu ngay**, bảng các bản sao lưu (Tệp, Lúc, Cỡ), và phần gập "Khôi phục từ một bản sao lưu". Bot tự sao lưu mỗi đêm lúc 02:30 và giữ 30 bản gần nhất.
+3. **Chuyển máy**: phần gập "Chuyển bot sang máy tính khác" (xem [Chuyển máy](chuyen-may.md)).
+4. **Lỗi và cảnh báo gần đây**: 20 cảnh báo mới nhất (Lúc, Mức, Nội dung). Mức là "Nghiêm trọng", "Chú ý" hoặc "Thông tin".
+5. **Báo lỗi cho Tri**: nút gói nhật ký 3 ngày gần nhất và tình trạng máy để gửi Tri. Gói không có tin nhắn, khóa hay mật khẩu.
+
+Khôi phục thay toàn bộ dữ liệu hiện tại bằng một bản cũ, dữ liệu sau thời điểm đó sẽ mất. Cô chỉ làm khi Tri bảo.

@@ -1,0 +1,155 @@
+# Khi có sự cố
+
+Hướng dẫn này nói sáu sự cố bot đã biết cách xử lý. Mỗi sự cố có: cô thấy gì, nghĩa là gì, cô làm gì, và khi nào nhắn Tri.
+
+Hai nơi báo sự cố:
+
+- **Bảng điều khiển**: trang **Trạng thái** (ô vàng ⚠ hoặc đỏ ✖) và trang **Bảo trì**, phần "Lỗi và cảnh báo gần đây".
+- **Tin báo động Telegram**: gửi tới cuộc trò chuyện Telegram đã nhập lúc cài (thường là của Tri). 🔴 là nghiêm trọng, 🟠 là cần chú ý.
+
+**Nút "Báo lỗi cho Tri".** Ở mọi sự cố, cô có thể bấm đúp biểu tượng **Báo lỗi cho Tri** trên màn hình nền rồi bấm nút **Báo lỗi cho Tri**. Bot gói nhật ký 3 ngày gần nhất và tình trạng máy (không có tin nhắn, khóa hay mật khẩu).
+
+- Nếu trang báo "Đã gửi gói báo lỗi cho Tri qua e-mail." là xong.
+- Nếu trang báo "Đã lưu gói báo lỗi tại … hãy gửi tệp này cho Tri.", cô chụp màn hình dòng đó gửi Tri qua Zalo. Thư mục đó được khóa, có thể cô không mở được; Tri sẽ tự lấy tệp.
+
+Khi nhắn Tri, cô gửi kèm ảnh chụp màn hình trang Trạng thái.
+
+## 1. Bot không chạy, Bảng điều khiển không mở được
+
+**Cô thấy gì.**
+
+- Bấm biểu tượng **Bảng điều khiển Linglot** mà trình duyệt báo không truy cập được trang (ví dụ "127.0.0.1 từ chối kết nối").
+- Hoặc trang Trạng thái có ô đỏ **"Bot cần được xem"**, hay ô vàng **"Bot đang khởi động"**.
+- Có thể có tin Telegram 🔴 **"Bot Linglot liên tục bị lỗi"**.
+
+**Nghĩa là gì.** Bot đang dừng, đang khởi động lại, hoặc đang cập nhật. Bot có một "người trông" chạy kèm: khi bot ngừng, người trông tự chạy lại bot sau vài giây đến vài phút. Tin "liên tục bị lỗi" nghĩa là bot đã ngừng nhiều lần trong 30 phút, người trông vẫn thử lại mỗi 10 phút.
+
+**Cô làm gì.**
+
+1. Kiểm tra máy tính đang bật, không ở màn hình ngủ, có điện.
+2. Đợi 5 phút rồi mở lại bằng biểu tượng. Nếu vừa bấm cập nhật, đây là lúc bot tạm dừng.
+3. Nếu trang báo "Bot đang khởi động": đợi. Quá 10 phút vẫn thế thì nhắn Tri.
+4. Nếu vẫn không mở được: khởi động lại máy tính **một lần**. Bot tự chạy khi máy bật lên.
+5. Nếu trang mở được và có ô đỏ "Bot cần được xem": bấm **Báo lỗi cho Tri** ở trang Bảo trì.
+
+**Khi nào nhắn Tri.** Sau khi khởi động lại máy mà vẫn không mở được; khi có tin "Bot Linglot liên tục bị lỗi"; khi có ô đỏ "Bot cần được xem".
+
+Nếu trình duyệt báo "Cần mã truy cập. Mở Bảng điều khiển bằng biểu tượng trên màn hình nền.", bot vẫn chạy: cô chỉ cần mở bằng biểu tượng, đừng gõ địa chỉ.
+
+## 2. Zalo bị đăng xuất hoặc bị chiếm
+
+**Cô thấy gì.**
+
+- Tin Telegram 🔴 **"Zalo của bot đã dừng: tài khoản đang được dùng ở nơi khác"**, kèm giải thích: tài khoản bị một phiên khác (máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khóa.
+- Hoặc trang Trạng thái có ô đỏ **"Zalo: mất kết nối"** (lý do có thể ghi bằng tiếng Anh "another session"), hay ô đỏ **"Zalo: cần đăng nhập lại"**.
+- Hoặc tin Telegram 🔴 **"Không kết nối được Zalo"**.
+
+**Nghĩa là gì.**
+
+- "Bị chiếm": có người đăng nhập tài khoản Linglot trên Zalo máy tính hoặc Zalo Web ở chỗ khác. Bot chủ động dừng, không giành lại, vì giành qua giành lại thì Zalo có thể khóa tài khoản. Trong lúc này bot không nhận và không gửi tin. Tin đang chờ vẫn nằm trong hàng đợi; riêng câu trả lời lệnh chờ quá 2 giờ thì bị bỏ, vì trả lời quá muộn không còn ích gì.
+- "Cần đăng nhập lại": phiên đăng nhập của bot hết hạn, cần quét mã QR.
+- "Mất kết nối" mà không có tin bị chiếm: thường chỉ là mạng chập chờn, bot tự nối lại.
+
+**Cô làm gì.**
+
+Nếu ô đỏ ghi **"Zalo: cần đăng nhập lại"**:
+
+1. Bấm **Mở** (hoặc nút **Zalo** trên menu).
+2. Quét mã QR bằng Zalo trên điện thoại của tài khoản Linglot, bấm xác nhận (như bước 5 của [Cài đặt](cai-dat.md)).
+
+Nếu có tin **"tài khoản đang được dùng ở nơi khác"**:
+
+1. Tìm nơi đang đăng nhập tài khoản Linglot ngoài điện thoại (Zalo PC, Zalo Web trên máy khác) và đăng xuất ở đó.
+2. Khởi động lại máy tính cài bot **một lần**. Ở bản hiện tại, trang Zalo chưa có nút đăng nhập lại sau khi bị chiếm, nên phải khởi động lại để bot thử kết nối lại.
+3. Mở **Bảng điều khiển**, bấm **Zalo**. Nếu thấy "Đã đăng nhập" là xong. Nếu thấy mã QR thì quét một lần.
+
+Nếu chỉ thấy **"Zalo: mất kết nối"** mà không có tin bị chiếm: đợi 10 đến 15 phút, bot tự thử lại.
+
+**Đừng** quét mã QR hay khởi động lại máy nhiều lần liền. Làm một lần, không được thì nhắn Tri.
+
+**Khi nào nhắn Tri.** Khi bị chiếm lần thứ hai trong ngày; khi đã làm các bước trên mà Zalo vẫn đỏ; khi có tin "Không kết nối được Zalo".
+
+## 3. Cập nhật không thành công và bot đã quay lại bản cũ
+
+**Cô thấy gì.**
+
+- Tin Telegram 🔴 **"Cập nhật không thành công, đã quay lại bản cũ"**: "Bản … chạy không ổn (…) nên bot đã quay lại bản …. Dữ liệu được giữ nguyên. Báo Tri."
+- Trang Bảo trì, dòng Tình trạng: "Bản … chạy không ổn (…); đã quay lại bản …. Dữ liệu được giữ nguyên."
+- Hoặc khung đỏ **"Sau lần cập nhật gần đây có lỗi"** trong 24 giờ sau khi cập nhật (tin Telegram 🟠 "Có lỗi sau lần cập nhật gần đây").
+
+**Nghĩa là gì.** Bản mới chạy không ổn trong 5 phút đầu nên bot tự trở về bản cũ. Dữ liệu không mất. Bản lỗi được đánh dấu và sẽ không được cài lại trên máy này. Khung "Sau lần cập nhật gần đây có lỗi" nghĩa là bản mới vẫn chạy nhưng một việc định kỳ bị lỗi.
+
+**Cô làm gì.**
+
+1. Nếu bot đã tự quay lại: không cần làm gì thêm, bot đang chạy bản cũ. Đừng bấm cập nhật lại; đợi Tri ra bản sửa.
+2. Nếu thấy khung "Sau lần cập nhật gần đây có lỗi" và bot chạy không như trước: bấm **Quay lại bản trước** (xem [Cập nhật](cap-nhat.md)).
+
+**Khi nào nhắn Tri.** Luôn nhắn, để Tri biết bản nào lỗi. Nhắn **ngay** nếu thấy tin "Bản lỗi … vẫn đang chạy — không ghi được con trỏ" hoặc "Không dừng được bot cũ".
+
+## 4. AI không trả lời
+
+**Cô thấy gì.**
+
+- Tin Telegram 🟠 **"Không gọi được AI"**: "Kiểm tra AI hằng giờ thất bại: … Các việc không cần AI vẫn chạy bình thường."
+- Hoặc trang Trạng thái có ô vàng **"AI: chưa có khoá"**.
+- Hoặc tin 🟠 **"Chi phí AI sắp chạm giới hạn"**.
+
+**Nghĩa là gì.** Bot không gọi được dịch vụ AI: khóa sai hoặc hết hạn, dịch vụ đang trục trặc, hoặc hết tiền dùng trong tháng. Ở giai đoạn này, sổ nhóm và phòng điều khiển **không cần AI**: lệnh vẫn chạy, tin vẫn gửi. Bot báo một lần mỗi lần AI hỏng, không báo lặp lại mỗi giờ.
+
+**Cô làm gì.**
+
+1. Mở **Cài đặt**, xem dòng **Khoá AI Gemini**.
+2. Nếu ghi "chưa có" hoặc "không đọc được — hãy nhập lại": dán khóa Tri gửi vào ô, bấm **Lưu khoá**.
+3. Nếu ghi "đã có": đợi vài giờ, dịch vụ AI thường tự hết trục trặc.
+
+**Khi nào nhắn Tri.** Khi có tin "Chi phí AI sắp chạm giới hạn"; khi AI hỏng quá một ngày; khi cần khóa mới.
+
+## 5. Ổ đĩa đầy hoặc sao lưu không chạy
+
+**Cô thấy gì.**
+
+- Trang Trạng thái có ô vàng **"Sao lưu: đã cũ"** (bản gần nhất đã hơn 36 giờ) hoặc **"Sao lưu: chưa có bản nào"**.
+- Trang Bảo trì, phần "Lỗi và cảnh báo gần đây", có dòng "Một công việc định kỳ đã bị tạm dừng" hay "Công việc định kỳ không chạy được" nhắc tới **nightly-backup** (sao lưu đêm).
+- Hoặc tin Telegram 🔴 **"Cơ sở dữ liệu có lỗi"**.
+
+**Nghĩa là gì.** Bot sao lưu mỗi đêm lúc 02:30. Bản sao lưu cũ thường do máy tắt hoặc ngủ lúc đó, hoặc ổ đĩa sắp đầy (bot cần ít nhất 2 GB trống). "Cơ sở dữ liệu có lỗi" nghĩa là kiểm tra hằng ngày thấy dữ liệu bị hỏng; bản sao lưu gần nhất vẫn còn.
+
+**Cô làm gì.**
+
+1. Mở **Bảo trì**, bấm **Sao lưu ngay**.
+   - Trang báo "Đã sao lưu (… MB)." là ổn.
+   - Trang báo "Sao lưu không thành công. Bấm “Báo lỗi cho Tri”." thì làm tiếp bước 2.
+2. Xem ổ đĩa: mở **File Explorer**, bấm **This PC** (Máy tính này), xem ổ **C:** còn trống bao nhiêu.
+3. Nếu còn dưới 2 GB: dọn **Thùng rác**, xóa bớt tệp riêng lớn không cần (phim, tệp tải về cũ). **Không** xóa gì trong thư mục `C:\Linglot`.
+4. Bấm **Sao lưu ngay** lần nữa.
+5. Để máy luôn bật qua đêm.
+
+Nếu có tin **"Cơ sở dữ liệu có lỗi"**: không tự khôi phục, nhắn Tri ngay.
+
+**Khi nào nhắn Tri.** Khi "Sao lưu ngay" vẫn không thành công sau khi dọn ổ đĩa; khi có tin "Cơ sở dữ liệu có lỗi"; khi thấy việc định kỳ "bị tạm dừng" (bot đã thử nhiều lần không được và chờ Tri sửa).
+
+## 6. Bot không gửi một tin mà cô chờ
+
+**Cô thấy gì.** Cô chờ bot trả lời, gửi thông báo, hoặc gửi tin buổi sáng, mà không thấy gì trong Zalo.
+
+**Nghĩa là gì.** Thường không phải lỗi. Bot cố ý không gửi trong các trường hợp sau:
+
+- **Tính năng đang ở mức "nháp"**: bot chỉ soạn nháp. Xem ở **Tính năng**, dòng "… bản nháp".
+- **Tính năng đang ở mức "cần duyệt"**: bot đang chờ ban quản lý trả lời mã #A trong nhóm điều hành. Sau 24 giờ không ai duyệt thì bot báo "#A… đã hết hạn, chưa có gì được gửi."
+- **Giai đoạn thử**: hiện bot chỉ gửi vào nhóm thử nghiệm. Gửi tới nhóm lớp thì bot trả lời "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi."
+- **Giờ yên lặng 21:30 đến 07:00**: bot không gửi vào nhóm có phụ huynh, học sinh. Tin đã duyệt muộn được giữ tới 07:00.
+- **Gõ lệnh sai chỗ hoặc thiếu quyền**: bot chỉ nghe lệnh ở nhóm điều hành, nhóm thử nghiệm và tin nhắn riêng, và chỉ từ ban quản lý.
+- **Zalo đang mất kết nối**: tin nằm chờ trong hàng đợi và được gửi khi nối lại; câu trả lời lệnh đã chờ quá 2 giờ thì bị bỏ (xem mục 2).
+- **Đồng hồ máy tính sai giờ**: bot tạm giữ tin gửi phụ huynh, học sinh, có cảnh báo "Đồng hồ máy tính bị lệch".
+- **Nhóm riêng chưa được xác nhận**: bot không gửi gì vào nhóm riêng khi chưa ai trả lời mã #G cho nhóm đó.
+- **Bot dừng giữa lúc gửi**: có cảnh báo "Có tin nhắn đang gửi dở khi bot dừng". Bot **không** gửi lại những tin không rõ đã đi hay chưa, vì thà thiếu một tin còn hơn gửi trùng hai lần cho phụ huynh.
+
+**Cô làm gì.**
+
+1. Gõ `Trạng thái` trong nhóm điều hành, hoặc mở trang **Trạng thái**. Xem Zalo, Hàng đợi, và dòng "Giai đoạn thử".
+2. Mở **Tính năng**: tính năng đó đang ở mức nào, có bản nháp không.
+3. Nếu là chờ duyệt: trả lời mã #A (xem [Dùng hằng ngày](su-dung.md)).
+4. Nếu có cảnh báo "Có tin nhắn đang gửi dở…": vào nhóm xem tin đã tới chưa. Chưa tới thì gõ lại lệnh.
+5. Nếu có cảnh báo "Đồng hồ máy tính bị lệch": vào **Cài đặt** của Windows, chọn **Thời gian và ngôn ngữ**, bấm **Đồng bộ ngay**.
+
+**Khi nào nhắn Tri.** Khi không trường hợp nào ở trên giải thích được; khi một tin lẽ ra phải gửi đã quá một giờ mà hàng đợi vẫn trống. Bấm **Báo lỗi cho Tri** và kể cô chờ tin gì, lúc nào.

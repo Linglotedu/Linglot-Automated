@@ -25,3 +25,14 @@ Lý do: cô Hà yêu cầu ngày 20/12.
 | `internal` | tooling, tests, docs, no visible change |
 
 The body is plain Vietnamese: what changed, for whom, why. If you added a dependency, say why.
+
+## Where the notes go
+
+- CI (`node dist/scripts/scripts/repo-checks/changes-cli.js`) fails a push that touches shipped code
+  without adding a note, or adds one without a valid `kind` or with an empty body.
+- The release workflow collects the notes added since the previous release and groups them under
+  "Thay đổi lõi", "Tính năng mới", "Sửa lỗi", "Nội dung và mặc định", "Nội bộ" in the GitHub release.
+- On the machine, "Bảo trì → Cập nhật bây giờ" shows "Ghi chú cập nhật": one line per release
+  between the running version and the new one ("Bản <version>: <body>"). Cô Hà reads them there,
+  so write the body for her: short sentences, no code names.
+- A note is never edited after its release; a correction is a new note.

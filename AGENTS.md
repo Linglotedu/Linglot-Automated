@@ -1,34 +1,126 @@
 # AGENTS.md: how any agent works in this repo
 
+This file is the single entry point for every agent. Read it fully before you change anything.
+
 Who asks you for things:
 - **Tri** (builder, technical).
 - **cô Thu Hà** (owner, not technical). She asks for changes in Vietnamese and cannot review code.
-  Explain in plain Vietnamese, one question at a time, no jargon.
+  Explain in plain Vietnamese, one question at a time, no jargon. Her guide for asking you is
+  [docs/huong-dan/yeu-cau-tinh-nang.md](docs/huong-dan/yeu-cau-tinh-nang.md).
 
 Everything a person sees (every message the bot sends, every admin page text, every change note and
 guide) is **Vietnamese with diacritics (NFC)**. Code, identifiers, commit messages and developer docs
 are English. Use invented names in tests; never put real student names or class data in the repo.
 
+**The repository is public.** Anything you commit can be read by anyone: no secrets, tokens, Zalo or
+Telegram IDs, phone numbers, real names of students or parents, or real class lists. Use generic
+examples ("B1.7", "Cô Lan", "Phạm Minh Hiền").
+
 ## Process for every request from a person
 
 1. **Understand.** Restate the request in plain Vietnamese and get the requester's "đúng rồi" before
    touching anything. Never guess business rules.
-2. **Is it a setting?** If it is a runtime value (a time for one class, a feature mode, a timetable),
-   tell the requester how to change it on the admin page or in the control room. No code.
+2. **Is it a setting?** If it is a runtime value (a feature mode, a key, which group is the control
+   room, who is BQL), tell the requester how to change it on the admin page. No code. See
+   "Setting, content or code" below.
 3. **Trace to the rules.** Find the article in `docs/reference/`. A new rule is added there first,
    with the date and who asked.
-4. **Document first.** Create or update `docs/features/<id>.md` from `docs/features/_template.md`:
-   purpose, who it serves, when it runs, exact Vietnamese messages, approvals, what can go wrong, how
-   to switch it off.
+4. **Document first.** Create or update `docs/features/<id>.md` from
+   [docs/features/_template.md](docs/features/_template.md): purpose, who it serves, when it runs,
+   which rule, exact Vietnamese messages, approvals, what can go wrong, how to switch it off.
 5. **Stay in the lane.** Content = config defaults and templates only. Code = only inside
    `packs/linglot/` unless the core truly lacks something; then stop and tell Tri.
 6. **Test.** Tests for the new behaviour, including a simulated week. `npm run check` must pass.
 7. **Ship safely.** A new feature starts in `shadow` mode. Never change a running feature's mode in a
    commit; modes are runtime settings.
 8. **Record.** Add a change note (below), commit with a clear English message, push to `main`, then
-   check that CI went green and the release appeared. If CI is red, fix it before anything else.
-9. **Explain.** Tell the requester what changed, that it will appear in "Cập nhật Linglot", what they
-   will see in shadow mode, and how to turn it on after a week.
+   check that CI went green and the release appeared (`gh run list`). If CI is red, fix it before
+   anything else.
+9. **Explain.** Tell the requester what changed, that it will appear under "Cập nhật" on the admin
+   page, what they will see in shadow mode, and how to turn it on after a week.
+
+## Commands
+
+Use Node 24.24.0 (`.nvmrc`); install with `npm ci`.
+
+| Command | What it does |
+|---|---|
+| `npm run check` | Type-check (builds every `dist/`), lint with the boundary rules, all tests and repo checks. This is what CI runs on Linux; run it before every push. |
+| `npm run typecheck` | Only `tsc -b`. Run it before the bot commands below: they use the built files in `apps/bot/dist/`. |
+| `npm run lint` | ESLint, including the package boundary rules. |
+| `npm test` | All tests (`vitest run`). For one file: `npx vitest run <path>`. |
+| `node apps/bot/dist/main.js --help` | The bot's command line (text in Vietnamese). |
+| `node apps/bot/dist/main.js simulate` | The Phase 0 week on the fake channel in a temporary folder; `--days 3` for the first three days. Never touches real data or Zalo. Exit 0 = every check held. |
+| `node apps/bot/dist/main.js self-test --data <folder>` | Loads every feature, renders every template sample, validates `machine.yaml`, and tries the migrations on a copy of the database. No network. Without `--data` it uses `.data/` of the clone. |
+| `node apps/bot/dist/main.js features` | Every feature with its version, mode and number of overrides. Read-only. |
+| `node apps/bot/dist/main.js start --fake-channel` | Runs the bot on the fake channel (no Zalo) with the admin page, for development. |
+| `node apps/bot/dist/main.js migrate --dry-run --data <folder>` | Runs pending migrations on a copy and prints what would change. |
+| `node dist/scripts/scripts/repo-checks/changes-cli.js` | The CI check that a change to shipped code adds a change note (after `npm run typecheck`). |
+
+The other bot commands (`start` without `--fake-channel`, `check`, `doctor`, `backup`, `restore`)
+work on a real machine's data and Zalo. Agents do not run them.
+
+After every push: `gh run list --branch main --limit 5`, then `gh run view <id> --log-failed` for a
+red run. A release appears under `gh release list` a few minutes after CI goes green on `main`.
+
+## Adding a feature
+
+Copy the shape of `packs/linglot/features/control-room/` (the smaller of the two real features):
+
+```
+packs/linglot/features/<id>/
+  index.ts          defineFeature({ id, version, title: { vi, en }, source, defaultMode: "shadow", settings,
+                    secrets?, hosts?, actions, observers, jobs, intents, templatesDir, migrations })
+  settings.ts       zod schema + code defaults (`<ID>_DEFAULTS`)
+  actions.ts        defineAction: permission (e.g. ["role:bql", "role:admin"]), idempotencyKey from a nonce,
+                    requiresApproval for anything that sends outside the control room
+  intents.ts        RuleIntent: patterns run on folded text (no diacritics, lower case); values are cut from the
+                    original text with cutOriginal, so they keep their diacritics
+  jobs.ts           cron in Vietnam time, catchUpMinutes
+  observers.ts      reactions to events (group renamed, member joined...)
+  migrations.ts     the feature's SQL as strings in code (the single-file bundle must carry them)
+  engine.ts         the logic
+  <id>.test.ts      tests on createTestBot (`@linglot/testkit/test-bot`)
+packs/linglot/templates/<id>/vi/<name>.md         every message, with {{variables}}
+packs/linglot/templates/<id>/vi/<name>.sample.json   sample values; self-test renders each sample
+packs/linglot/config/defaults.yaml                scope `<id>`: values and `_source:` beside them
+docs/features/<id>.md                             from docs/features/_template.md
+changes/YYYY-MM-DD-<slug>.md                      kind: feature
+```
+
+Rules the code enforces, and what to do about them:
+
+- **Register it** in `packs/linglot/src/index.ts` (`features: [...]`). Load order is the array order.
+- **`defaultMode: "shadow"`.** Add `maxMode` when the feature must never run above a mode.
+- **Declare what it reaches.** `secrets: [...]` lists the secret names its services may read and
+  `hosts: [...]` the hosts its `fetch` may call; anything else is refused (group-registry declares
+  `GOOGLE_SA_JSON` and the two Google hosts).
+- **Templates** live in `templates/<feature>/vi/` so two features can never share a name (the release
+  build refuses a collision). Resolve the folder as `control-room/index.ts` does (repository path,
+  else `templates/<id>` under the assets root of a bundle).
+- **Migrations** are embedded strings with `owner: "<id>"` and ids `001_init`, `002_...`. Tables are
+  named `f_<id with - as _>_...`. Additive only: no `DROP`, no `RENAME`, no `ADD COLUMN ... NOT NULL`
+  without `DEFAULT`. A released migration is never edited (CI compares with the last release). Lint
+  them in the feature's test with `lintAdditive` and `lintFeatureTables` from `@linglot/core`, as
+  `control-room.test.ts` does.
+- **`noConfirm`** only on read-only actions, or on the first step of a command whose later step asks
+  for approval (so the person is asked once). Never on an action that changes something by itself.
+- **Sends** go through `ctx.send` only (the outbox applies limits, quiet hours, shadow drafts and
+  idempotency). A lint rule refuses any other send.
+- **Tests** use `createTestBot({ pack: createLinglotPack(), modes: { "<id>": "auto" } })`, drive it
+  with `say()` and `run(ms)`, and cover shadow mode, a restart in the middle (`restart()`), and a
+  week of `run()` for anything scheduled. Use invented names.
+
+## Setting, content or code
+
+| | Who changes it, where | Examples |
+|---|---|---|
+| **Setting** (runtime, no commit) | the person, on the admin page (Bảng điều khiển) | 1. Turn "Phòng điều khiển" from "nháp" to "tự động" (mục Tính năng). 2. Make a new staff member BQL (mục Cài đặt, "Người và vai trò"). 3. Replace the Gemini key or pick another group as the control room (mục Cài đặt). |
+| **Content** (commit: defaults, templates; feature doc and tests updated) | an agent, `kind: content` | 1. Send the morning message at 07:00 instead of 07:30 (`control-room.digestAt` in `defaults.yaml`). 2. Reword a message the bot sends (a template). 3. Let broadcasts reach the main groups (`control-room.broadcastTargets: main-groups`), only after cô Hà says so. |
+| **Code** (commit: logic; simulated week and change note) | an agent, `kind: feature` or `fix`; `core` goes to Tri first | 1. A new command, e.g. "nhắc lịch học lớp B1.7" (a new feature). 2. Recognise a new style of group name (`packs/linglot/src/recognition.ts`). 3. Anything under `packages/` (outbox limits logic, approvals): stop and tell Tri. |
+
+Phase 0 has no screen that edits a setting's value (only "Đặt lại" of an override). A value with no
+screen, such as a time, is changed as content: the default in `defaults.yaml`, for every machine.
 
 ## Care rules
 
@@ -38,18 +130,51 @@ are English. Use invented names in tests; never put real student names or class 
 - Update the matching guide in `docs/huong-dan/` whenever behaviour people rely on changes. A change
   without its guide update is incomplete.
 
+## Safety list
+
+- **No family sends in Phase 0.** Broadcasts go to the test group only (`broadcastTargets: test-only`);
+  the bot never writes to main, private or 1-1 groups. Do not change that default without cô Hà's
+  explicit yes.
+- **Prefer loss over a duplicate.** A message whose fate is unknown (the bot stopped while sending) is
+  never re-sent; idempotency keys make every command and send run once. Keep it that way: never add
+  a retry that could post twice.
+- **Never commit secrets, IDs or student names.** The repo is public. Keys live in the machine's
+  encrypted store, IDs in `machine.yaml` on the machine.
+- **Never sign in to Zalo, and never repeatedly.** A development clone never signs in to the
+  production account; repeated sign-ins and sessions fighting over the account get it flagged.
+  Use `--fake-channel` and `simulate`.
+- **CI must be green after a push.** Check with `gh run list`; a red CI means no release, fix it first.
+- **Migrations are additive only**, and released ones are never edited.
+
 ## Change notes
 
 Any change touching `packages/`, `apps/`, `packs/` or `installer/` needs a new
 `changes/YYYY-MM-DD-<slug>.md` with front matter `kind: feature|fix|content|core|internal` and a
 plain-Vietnamese body (what changed, for whom, why; say why if you add a dependency). See
-`changes/README.md`. CI fails without it.
+[changes/README.md](changes/README.md). CI fails without it. The notes become the release notes and
+the "Ghi chú cập nhật" shown before an update.
 
-## Commands
+## Release flow
 
-- `npm run check`: type-check, lint (with boundary rules), tests and repo checks. This is what CI runs
-  on Linux; run it before every push.
-- Use Node 24.24.0 (`.nvmrc`).
+```
+push to main ──► CI (Linux: npm ci, npm run check, change note, released migrations)
+                   │ green
+                   ▼
+                 Release workflow (Windows): build the bundle, self-test it, check it against the
+                 previous release's database, publish GitHub Release v<yyyy.m.d>-<build> with the zip,
+                 its SHA-256, manifest.json, the notes from changes/, and the installer kit
+                 Linglot-CaiDat.zip
+                   │
+                   ▼
+                 On the machine: Bảng điều khiển → Bảo trì → Cập nhật shows "Có bản mới ...";
+                 a person presses "Cập nhật bây giờ" (the launcher does not update on its own).
+                 The launcher downloads, verifies SHA-256, self-tests, stops the bot, backs up,
+                 migrates, switches, starts, watches 5 minutes and rolls back by itself if the
+                 new version does not run. Job errors in the next 24 hours suggest "Quay lại bản trước".
+```
+
+A red CI produces no release, so a broken push never reaches the machine. A bad commit is undone
+with `git revert`, which becomes a new release. The repo is public: the machine needs no GitHub token.
 
 ## Never
 
@@ -61,3 +186,12 @@ plain-Vietnamese body (what changed, for whom, why; say why if you add a depende
 - Add a dependency without saying why in the change note.
 - Name or credit an AI or model in a commit, branch, tag, file or doc (the one-line `CLAUDE.md` is the
   only exception).
+
+## Where things are
+
+- Design: `docs/design/` (three documents; "As built" notes mark where reality differs).
+- Phase 0 plan: `docs/plans/2026-12-18-phase-0-base-platform.md`.
+- Feature docs: `docs/features/`. Rules of the centre: `docs/reference/`.
+- Guides for cô Hà (Vietnamese): [cài đặt](docs/huong-dan/cai-dat.md), [dùng hằng ngày](docs/huong-dan/su-dung.md),
+  [cập nhật](docs/huong-dan/cap-nhat.md), [sự cố](docs/huong-dan/su-co.md),
+  [nhờ sửa bot](docs/huong-dan/yeu-cau-tinh-nang.md), [chuyển máy](docs/huong-dan/chuyen-may.md).

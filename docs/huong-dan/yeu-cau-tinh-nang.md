@@ -1,0 +1,93 @@
+# Nhờ sửa hoặc thêm tính năng cho bot
+
+Cô không cần biết lập trình để nhờ sửa bot. Cô nhờ một **trợ lý lập trình**: một chương trình AI biết đọc và sửa mã nguồn của bot, Tri đã cài sẵn trên máy cho cô. Trợ lý này luôn đọc tệp quy trình của dự án (AGENTS.md) trước, nên làm theo đúng các bước dưới đây.
+
+## Trước hết: đây là cài đặt hay cần sửa bot?
+
+Có những việc cô **tự làm được ngay** trên Bảng điều khiển, không cần nhờ ai. Có những việc phải **sửa bot**, khi đó mới nhờ trợ lý.
+
+**Cài đặt: cô tự đổi, có hiệu lực ngay, không cần cập nhật.**
+
+1. Bật hay tắt một tính năng, chuyển từ "nháp" sang "tự động": trang **Tính năng**.
+2. Cho một người mới làm ban quản lý: trang **Cài đặt**, phần **Người và vai trò**.
+3. Nhập khóa AI mới, hay chọn nhóm khác làm nhóm điều hành: trang **Cài đặt**.
+
+**Đổi nội dung: nhờ trợ lý, việc nhỏ.** Đổi chữ hoặc con số có sẵn, không đổi cách bot làm việc.
+
+1. Gửi tin buổi sáng lúc 07:00 thay vì 07:30.
+2. Sửa câu chữ một tin bot gửi.
+3. Cho phép gửi thông báo vào nhóm chính của lớp (hết giai đoạn thử).
+
+**Sửa bot: nhờ trợ lý, việc lớn hơn.** Bot làm thêm việc mới, hoặc làm một việc theo cách khác.
+
+1. Lệnh mới, ví dụ "nhắc lịch học lớp B1.7 vào 18:00 hôm trước".
+2. Bot nhận ra một kiểu tên nhóm Zalo mới.
+3. Đổi cách bot giới hạn số tin gửi, cách duyệt: đây là phần "lõi", trợ lý sẽ dừng lại và hỏi Tri.
+
+Ở bản hiện tại, Bảng điều khiển chưa có chỗ đổi giờ hay con số. Những thay đổi như ví dụ "Đổi nội dung" ở trên đều qua trợ lý.
+
+## Cách nhờ: chép mẫu này
+
+Mở trợ lý lập trình trong thư mục **Linglot-Automated**, rồi chép mẫu dưới đây, điền vào chỗ trống:
+
+```
+Chào em. Cô là Thu Hà, chủ trung tâm Linglot. Em đọc AGENTS.md rồi làm theo đúng quy trình trong đó nhé.
+
+Cô muốn: <bot làm gì, một hai câu>
+Cho ai: <ban quản lý / giáo viên / phụ huynh / học sinh, lớp nào>
+Khi nào: <giờ nào, ngày nào, hoặc khi có chuyện gì>
+Tin nhắn cô muốn bot gửi (nếu có): "<câu chữ>"
+Theo quy định: <điều mấy trong quy chế, nếu cô biết>
+Ví dụ: <một tình huống cụ thể>
+
+Em nhắc lại yêu cầu bằng tiếng Việt cho cô xác nhận trước khi làm. Mỗi lần hỏi cô một câu thôi.
+Làm xong em giải thích cho cô: đã đổi gì, cô sẽ thấy gì, và cách bật lên.
+```
+
+Ví dụ đã điền:
+
+```
+Cô muốn: mỗi tối thứ Năm bot nhắc lớp B1.7 nộp bài.
+Cho ai: nhóm chính lớp B1.7.
+Khi nào: thứ Năm, 19:00.
+Tin nhắn cô muốn bot gửi: "Các em nhớ nộp bài Unit 5 trước thứ Bảy nhé."
+Theo quy định: cô không nhớ điều mấy.
+Ví dụ: tuần này thứ Năm 24/12.
+```
+
+## Trợ lý sẽ làm gì
+
+Theo AGENTS.md, trợ lý làm lần lượt:
+
+1. **Nhắc lại yêu cầu** bằng tiếng Việt và chờ cô trả lời "đúng rồi". Chưa rõ chỗ nào thì hỏi cô, mỗi lần một câu.
+2. **Xem có phải cài đặt không.** Nếu cô tự đổi được trên Bảng điều khiển, trợ lý chỉ cách và không sửa gì.
+3. **Tìm quy định** trong quy chế của trung tâm. Quy định mới thì ghi vào trước, kèm ngày và ai yêu cầu.
+4. **Viết tài liệu** cho tính năng: làm gì, cho ai, khi nào, đúng từng câu bot sẽ gửi, ai duyệt, có thể sai ở đâu, cách tắt.
+5. **Sửa bot và kiểm tra**, gồm cả chạy thử một tuần giả lập trên máy (không dùng Zalo thật).
+6. **Ghi chú thay đổi** bằng tiếng Việt. Ghi chú này chính là "Ghi chú cập nhật" cô đọc trước khi bấm cập nhật.
+7. **Đưa lên GitHub** và kiểm tra bản mới đã được tạo. Nếu kiểm tra tự động báo lỗi, trợ lý phải sửa xong mới làm tiếp.
+8. **Giải thích cho cô**: đã đổi gì, cô sẽ thấy gì.
+
+Tính năng mới luôn bắt đầu ở mức **nháp**: trong tuần đầu, bot chỉ soạn nháp, không gửi gì cho ai.
+
+## Cô duyệt thế nào
+
+Cô không cần đọc mã. Cô duyệt ở ba chỗ:
+
+1. **Trước khi làm**: trợ lý nhắc lại yêu cầu. Đúng ý thì trả lời "đúng rồi". Chưa đúng thì nói lại chỗ sai.
+2. **Khi có bản mới**: mở **Cập nhật Linglot**, đọc "Ghi chú cập nhật", bấm **Đồng ý, cập nhật** (xem [Cập nhật](cap-nhat.md)).
+3. **Sau một tuần nháp**: mở **Tính năng**, đọc các bản nháp của tính năng mới. Nếu nhiều ngày liền đều đúng, chuyển lên **cần duyệt**, rồi **tự động**. Thấy sai thì nhờ trợ lý sửa, tính năng vẫn ở nháp.
+
+Riêng việc cho bot gửi vào nhóm chính của lớp (hết giai đoạn thử), trợ lý chỉ làm khi cô nói rõ "đồng ý gửi vào nhóm chính".
+
+## Khi nào nhắn Tri
+
+- Trợ lý nói việc này đụng tới phần "lõi" và cần Tri xem.
+- Trợ lý báo kiểm tra tự động (CI) bị đỏ mà không sửa được.
+- Cô không chắc việc mình muốn là cài đặt hay sửa bot.
+
+## Những điều trợ lý không bao giờ làm
+
+- Đăng nhập Zalo của trung tâm, hay gửi tin thật ngoài nhóm thử nghiệm.
+- Tự chuyển một tính năng đang chạy sang mức khác: việc đó do cô bấm trên Bảng điều khiển.
+- Ghi tên thật học sinh, số điện thoại, khóa hay mật khẩu vào mã nguồn: mã nguồn của bot ai cũng xem được.

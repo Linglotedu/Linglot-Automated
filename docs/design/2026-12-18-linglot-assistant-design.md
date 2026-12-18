@@ -319,6 +319,10 @@ scripts/
 docs/
 ```
 
+> **As built:** the code is an npm-workspace monorepo (`packages/`, `apps/`, `packs/linglot/`,
+> base platform design §3). Templates are `packs/linglot/templates/<feature>/vi/<name>.md`, one
+> folder per feature; defaults with `_source:` are `packs/linglot/config/defaults.yaml`.
+
 **Language and tools (Tri's call by default, can change):** TypeScript in strict mode, for
 type-checked commands and schemas. zca-js (already in use), better-sqlite3, zod, pino,
 vitest, googleapis, sharp (already in use), a PDF renderer (pdf.js-based), croner for
@@ -471,6 +475,13 @@ eval set grows from every correction the TA makes.
 | writer | parent-facing text, comments, digests | template + data → text | same as fast, stronger for long reports |
 
 - Provider fallback from the prototype stays; each tier has its own ordered list.
+
+> **As built (Phase 0):** paid Gemini is the main provider and Claude the backup (free tiers are
+> not used for student data). One provider `gemini` (`gemini-3.5-flash-lite`, key
+> `AI_GEMINI_KEY`) serves the fast, vision and writer tiers. A separate `gemini-vision`
+> provider (a stronger flash model, same key) for the vision tier is decided but not built yet.
+> No Phase 0 feature calls the AI; the bot only probes it hourly when a key is set. Settings
+> scope `ai`, `packages/ai/src/settings.ts`.
 - **Every structured output is schema-validated**; one retry with the validation error, then
   escalate. Nothing unvalidated reaches the command bus.
 - **Prompts are files** in `src/ai/prompts/`, versioned; each AI call logs the prompt version.
@@ -485,6 +496,11 @@ eval set grows from every correction the TA makes.
 
 The account is a personal account driven by an unofficial library, so the adapter is
 deliberately conservative. All numbers are config and start low:
+
+> **As built:** Tri set the values below as "careful, not conservative" (18/12); the table shows
+> the defaults in the code. In Phase 0 nothing is sent to family threads: control-room
+> broadcasts go to the test group only (`broadcastTargets: test-only`).
+
 
 | Limit | Start value | Why |
 |---|---|---|

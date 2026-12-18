@@ -120,6 +120,12 @@ docs/features/{_template,group-registry,control-room}.md   docs/huong-dan/*.md
 docs/acceptance/phase-0-windows-checklist.md
 ```
 
+> **As built:** pack templates are `packs/linglot/templates/<feature>/vi/` (one folder per feature,
+> collisions refused by the release build); feature migrations are SQL strings in
+> `features/<id>/migrations.ts`; `packages/runtime` (`@linglot/runtime`, M11) holds `compose`. The
+> repository is public, so no GitHub token is needed anywhere (installer, updater, doctor, digest).
+> Outbox limits are the "careful" values in Global Constraints. AGENTS.md has the real feature layout.
+
 Package names: `@linglot/core`, `@linglot/testkit`, `@linglot/ai`, `@linglot/channel-zalo`, `@linglot/host`, `@linglot/admin`, `@linglot/bot`, `@linglot/launcher`, `@linglot/pack-linglot`.
 
 ---
@@ -640,6 +646,10 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
 
 ### Task 26: Launcher: updater and rollback  ⚠ Amended: M6, M18, M19, M20, M27
 
+> **As built:** the repo is public: releases are read without a token (token support stays optional,
+> with no expiry). An update starts only from the admin page ("Cập nhật bây giờ"); the launcher
+> checks GitHub when the page asks for its status, at most every 10 minutes.
+
 **Files:** Create `apps/launcher/src/{updater,github}.ts` + tests.
 
 **Interfaces:**
@@ -722,6 +732,11 @@ expect(matchStudent("Minh Trí", rosterWithTwoTri).score).toBeLessThan(0.9); // 
 - [ ] **Step 5: Commit** `"Add the group registry feature"`
 
 ### Task 30: Control-room basics feature  ⚠ Amended: M1, M5, M13, M21, M24
+
+> **As built:** broadcasts are test-only in Phase 0 (M24); `control.broadcast` is `noConfirm` and its
+> internal second step `control.broadcastSend` has `requiresApproval: { role: "bql" }`, so a broadcast
+> is approved exactly once, in every mode. The digest has no GitHub token warning (public repo).
+> See `docs/features/control-room.md`.
 
 **Files:** Create `packs/linglot/features/control-room/{index,actions,jobs,intents}.ts`, `templates/vi/{status,sent-today,broadcast-preview,broadcast-progress,digest,help}.md`, tests; defaults scope `control-room`.
 

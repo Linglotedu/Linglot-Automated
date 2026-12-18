@@ -153,6 +153,11 @@ defineAction({
 The command bus is the only way to run an action: permission → feature mode
 (`off | shadow | confirm | auto`) → idempotency → run inside an error boundary → audit.
 
+> **As built:** in `confirm` mode an action may set `noConfirm` so it is not asked about by
+> itself: read-only actions ("Trạng thái"), and the first step of a two-step command whose
+> second step asks (a broadcast is approved once, on its preview). `requiresApproval` on an
+> action applies in every mode, `auto` included (M22).
+
 ### 4.4 The context a feature gets (`ctx`)
 | Service | What it gives | Guarantees |
 |---|---|---|
@@ -189,6 +194,12 @@ docs/features/weekly-stats.md   what it does, for whom, when, which rule, which 
 Adding a feature never edits `core/`. If a feature needs something the core lacks, that is a
 core change: its own branch, Tri's review, core version bump (§9.2).
 
+> **As built:** templates live in the pack, one folder per feature:
+> `packs/linglot/templates/<feature>/vi/<name>.md` (plus `<name>.sample.json`), so two features
+> can never share a template name; the release build refuses a collision. Migrations are SQL
+> strings in `features/<id>/migrations.ts` (the single-file bundle carries them), not `.sql`
+> files. The real layout is in `AGENTS.md`, "Adding a feature".
+
 ---
 
 ## 6. Base services
@@ -219,6 +230,11 @@ riêng: 19:30, mặc định 19:00 – đặt lại?"), and an update that chang
 overridden on this machine says so in its notes. Every value is validated (zod) when it is
 set and at start-up; an invalid one is refused with a plain message.
 
+> **As built (Phase 0):** the admin page changes modes, secrets, the control and test groups and
+> BQL roles, and can reset ("Đặt lại") an override; it has no editor for other values, and the
+> control room has no setting or mode commands yet. Such a value is changed through its default
+> in git.
+
 ### 6.3 Directory and group registry
 Generic in core (people, roles, groups, memberships, confidence, evidence); Linglot's
 recognition rules in the pack:
@@ -241,6 +257,12 @@ recognition rules in the pack:
 - **Broadcast** (Tri's rule): one queued item per group, released one after another with a
   random 15–40 s gap, below deadline-bound posts in priority. The requester sees progress
   ("đã gửi 6/15 nhóm") and can cancel the rest. More than 5 groups needs BQL confirmation.
+
+> **As built:** outbox limits are "careful, not conservative" (Tri, 18/12): ≤ 20 sends/min and
+> ≤ 1500/day, ≥ 5 s and ≤ 10 per 10 min per thread, jitter 1–4 s, broadcast gap 15–40 s. In
+> Phase 0 broadcasts reach the test group only (`control-room.broadcastTargets: test-only`, M24):
+> the preview still lists the main groups, and the approval is answered with "Giai đoạn thử".
+> Every broadcast from the control room is approved once by BQL, whatever its size.
 - **Shadow drafts do not use Zalo sends.** They are listed on the admin page ("Bản nháp")
   and summarised in **one** control-room message per day (what the bot would have sent, by
   class, with a link to the admin page for the full text). So shadow weeks cost no send budget
@@ -406,6 +428,8 @@ also needs secure remote access to the admin page. Built only if Q-B10 chooses a
   `data\`, put into the desktop shortcut's URL by the installer) and a correct `Host` header,
   so a website open in the same browser cannot reach it (cross-site requests, DNS rebinding).
   Changing modes, settings or starting a broadcast also needs a confirmation click.
+  (**As built:** a second click is asked for switching a feature to "tự động", updating,
+  rolling back; restore and move also need a typed word. Broadcasts are started from Zalo.)
 - Vietnamese, large text, five screens:
   1. **Trạng thái**: lights for Zalo, AI, Google, queue, last message sent, last backup,
      version; one sentence on anything red and what to do.
@@ -440,12 +464,21 @@ Tri / cô Hà's agent ──push──► main ──CI green──► automatic
 - Rollback: any earlier release can be reinstalled from the admin page; a bad commit is
   undone with `git revert`, which itself becomes a new release.
 
+> **As built:** the repository is public (Tri, 18/12), so the machine downloads releases without
+> a GitHub token. The release (tag `v<yyyy.m.d>-<build>`) also carries the installer kit
+> `Linglot-CaiDat.zip`. Machines update only when a person presses "Cập nhật bây giờ" on the
+> admin page; the launcher checks GitHub when that page asks for its status.
+
 ### 9.2 Content and code
 Not an approval rule, a guide for the agent's care: **content** (wording, default times,
 thresholds, templates) needs the feature doc and tests updated; **code** (new feature,
 changed logic) also needs a simulated week passing and a short note in the CHANGELOG for Tri
 explaining what changed and why. Changes to `packages/` (the core) are flagged in the
 CHANGELOG as "core" so Tri sees them first.
+
+> **As built:** there is no CHANGELOG file. Each change adds one note `changes/YYYY-MM-DD-<slug>.md`
+> with `kind: feature|fix|content|core|internal` (M18); CI refuses shipped-code changes without
+> one, and the release notes and the admin page's "Ghi chú cập nhật" are built from them.
 
 Feature modes and per-machine values are not changed by commits at all; they are runtime
 settings (§6.2).
@@ -593,6 +626,9 @@ What this means for the build:
   GitHub token limited to this repository, entered once at install and stored encrypted
   (DPAPI). The admin page and the digest warn 30 days before it expires; renewing means
   pasting a new one. If the repo is made public, the token is dropped.
+  **As built:** the repo is public; no token is asked at install and none is needed. The
+  installer's `--github-token` option and the admin page's token field remain for a private
+  fork.
 
 ### Still open (none block Phase 0)
 - The class spreadsheet links and a Google service account with access (needed at step 0h).
