@@ -10,9 +10,9 @@ describe("the Phase 0 week", () => {
       expect(failed).toEqual([]);
       // every day of the week and the whole-week rules were checked
       expect(new Set(report.checks.map((c) => c.day))).toEqual(new Set([0, 1, 2, 3, 4, 5, 6, 7]));
-      expect(report.checks.filter((c) => c.day === 0)).toHaveLength(5);
+      expect(report.checks.filter((c) => c.day === 0)).toHaveLength(6);
       // the six approved sends of Tuesday and the one of Wednesday reached family groups; nothing else did
-      expect(report.familySent).toBe(7);
+      expect(report.familySent).toBe(21);
       expect(report.ok).toBe(true);
       expect(summaryVi(report)).toMatch(/Kết quả: ĐẠT/);
     },

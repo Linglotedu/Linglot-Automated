@@ -84,6 +84,12 @@ export type WeekReport = {
 const BODY_TRIAL = "Thông báo: tuần này lớp học bình thường, các con nhớ mang sách bài tập nhé.";
 const BODY_SIX = "Thông báo: thứ Bảy 26/12 các lớp nghỉ, học bù vào chủ nhật 27/12 cùng giờ.";
 const BODY_TWO = "Nhắc lịch: tối thứ Năm có buổi luyện nói thêm, phụ huynh cho các con tham gia nhé.";
+const BODY_NIGHT = "Nhắc: sáng chủ nhật 27/12 các lớp học bù đúng giờ thứ Bảy, phụ huynh nhắc các con giúp trung tâm nhé.";
+/**
+ * The limits the week checks against. They are fixed here, not read from settings: a changed default must not quietly
+ * loosen the check (the week then fails on "Giới hạn gửi").
+ */
+export const PINNED_LIMITS = { perMinute: 20, threadSpacingSeconds: 5, quietStart: "21:30", quietEnd: "07:00" } as const;
 const SIX_CLASSES = ["B1.1", "B1.2", "B1.5", "B1.7", "B1.8", "B2.1"];
 const AI_KEY = { AI_GEMINI_KEY: "khoa-gia-lap-cho-mo-phong" };
 
@@ -142,6 +148,7 @@ export async function runPhase0Week(o: { days?: number; assetsRoot?: string } = 
   };
 
   let takeoverAt = 0;
+  let nightTargets: string[] = [];
   const script: SimStep[] = [
     {
       at: "Mon 12:00",
@@ -292,9 +299,13 @@ export async function runPhase0Week(o: { days?: number; assetsRoot?: string } = 
       },
     },
     {
-      at: "Fri 14:00",
+      at: "Fri 18:30",
       do: async (t) => {
         const during = t.channel.sentLog.filter((l) => l.at.getTime() > takeoverAt).length;
+        // The registry's daily batch fell due at 18:00 while the channel was stopped: it must wait, not use up its retries.
+        const batchKey = "registry-confirm:2026-12-25%";
+        const waiting = t.bot.services.db.prepare("SELECT state, attempts FROM outbox WHERE idempotency_key LIKE ?").all(batchKey) as { state: string; attempts: number }[];
+        check(t, "Tin xác nhận #G 18:00 rơi vào lúc kênh dừng: được giữ trong hàng đợi, không tốn lượt thử", waiting.length > 0 && waiting.every((r) => r.state === "queued" && r.attempts === 0), waiting.map((r) => `${r.state}/${r.attempts}`).join(", "));
         const rows = t.bot.services.db.prepare("SELECT level, repeat_count AS n FROM alerts WHERE key = 'channel.takeover'").all() as { level: string; n: number }[];
         check(t, "Cảnh báo nghiêm trọng về Zalo bị chiếm được báo đúng một lần", rows.length === 1 && rows[0]?.level === "critical" && rows[0].n === 1, `${rows.length} cảnh báo`);
         check(t, "Trong lúc kênh dừng: bot vẫn chạy và không gửi tin nào", during === 0 && t.bot.status().phase === "running", `${during} tin`);
@@ -303,7 +314,11 @@ export async function runPhase0Week(o: { days?: number; assetsRoot?: string } = 
         const since = t.clock.now().getTime();
         await t.say(CONTROL, BQL, "trạng thái");
         await t.flush();
+        await t.run(5 * 60_000);
         check(t, "Sau khi đăng nhập lại: kênh kết nối lại và bot trả lời lệnh", t.channel.status().connected && textsTo(t, CONTROL, since).some((x) => x.includes("phiên bản")));
+        const batches = textsTo(t, CONTROL, takeoverAt).filter((x) => x.includes("Linglot cần xác nhận")).length;
+        const after = t.bot.services.db.prepare("SELECT state, attempts FROM outbox WHERE idempotency_key LIKE ?").all(batchKey) as { state: string; attempts: number }[];
+        check(t, "Tin xác nhận #G đang chờ được gửi đúng một lần sau khi đăng nhập lại", batches === 1 && after.length > 0 && after.every((r) => r.state === "sent" && r.attempts === 0), `${batches} tin`);
       },
     },
     {
@@ -314,8 +329,30 @@ export async function runPhase0Week(o: { days?: number; assetsRoot?: string } = 
       },
     },
     {
+      at: "Sat 21:25",
+      do: async (t) => {
+        const code = await startBroadcast(t, ["tất cả nhóm chính"], BODY_NIGHT);
+        const mains = t.bot.services.directory.activeGroups().filter((g) => g.kind === "main").map((g) => g.zaloId);
+        for (const id of mains) approved.push({ threadId: id, text: BODY_NIGHT });
+        nightTargets = mains;
+        await t.run(5 * 60_000);
+        const held = textsTo(t, CONTROL, t.clock.now().getTime() - 10 * 60_000).some((x) => x.includes("sẽ bắt đầu gửi lúc 07:00"));
+        const early = t.channel.sentLog.filter((l) => l.message.text === BODY_NIGHT).length;
+        check(t, `Tin gửi ${mains.length} nhóm chính duyệt lúc 21:25 không kịp xong trước 21:30: được giữ tới 07:00`, code !== undefined && held && early === 0, `mã ${code ?? "không có"}, ${early} tin đã gửi`);
+      },
+    },
+    {
       at: "Sun 07:45",
       do: (t) => {
+        const night = t.channel.sentLog.filter((l) => l.message.text === BODY_NIGHT);
+        const seven = MONDAY.getTime() + 6 * DAY_MS + 7 * 3_600_000;
+        const threads = new Set(night.map((l) => l.message.threadId));
+        check(
+          t,
+          "Tin giữ qua đêm được gửi từ 07:00, mỗi nhóm đúng một lần",
+          nightTargets.length > 0 && night.length === nightTargets.length && threads.size === night.length && nightTargets.every((id) => threads.has(id)) && night.every((l) => l.at.getTime() >= seven),
+          `${night.length}/${nightTargets.length} tin, tin đầu lúc ${night[0] ? hm(night[0].at) : "-"}`,
+        );
         check(t, "Chủ nhật: tin buổi sáng gửi bình thường", textsTo(t, CONTROL, MONDAY.getTime() + 6 * DAY_MS).filter((x) => x.includes("Tin buổi sáng")).length === 1);
         return Promise.resolve();
       },
@@ -329,11 +366,19 @@ export async function runPhase0Week(o: { days?: number; assetsRoot?: string } = 
       check(tb, "Mô phỏng chạy hết, không lỗi", false, err instanceof Error ? err.message : String(err));
     }
     const s = tb.bot.services.settings.effective<OutboxSettings>("outbox");
-    const results = checkSends(tb.channel.sentLog, { perMinute: s.globalPerMinute, threadSpacingMs: s.threadSpacingSeconds * 1000, quietStart: s.quietStart, quietEnd: s.quietEnd }, { threads: family, approved });
+    const L = PINNED_LIMITS;
+    const same = s.globalPerMinute === L.perMinute && s.threadSpacingSeconds === L.threadSpacingSeconds && s.quietStart === L.quietStart && s.quietEnd === L.quietEnd;
+    checks.push({
+      day: 0,
+      nameVi: `Giới hạn gửi trong cài đặt đúng như đã chốt (${L.perMinute} tin/phút, cách ${L.threadSpacingSeconds} giây, yên lặng ${L.quietStart}–${L.quietEnd})`,
+      ok: same,
+      detailVi: same ? "" : `cài đặt: ${s.globalPerMinute} tin/phút, ${s.threadSpacingSeconds} giây, ${s.quietStart}–${s.quietEnd}`,
+    });
+    const results = checkSends(tb.channel.sentLog, { perMinute: L.perMinute, threadSpacingMs: L.threadSpacingSeconds * 1000, quietStart: L.quietStart, quietEnd: L.quietEnd }, { threads: family, approved });
     const NAMES: Record<SendCheckId, string> = {
-      "per-minute": `Không quá ${s.globalPerMinute} tin trong một phút`,
-      "thread-spacing": `Hai tin vào cùng một cuộc trò chuyện cách nhau ít nhất ${s.threadSpacingSeconds} giây`,
-      "quiet-hours": `Không tin nào vào nhóm chính, nhóm riêng từ ${s.quietStart} đến ${s.quietEnd}`,
+      "per-minute": `Không quá ${L.perMinute} tin trong một phút`,
+      "thread-spacing": `Hai tin vào cùng một cuộc trò chuyện cách nhau ít nhất ${L.threadSpacingSeconds} giây`,
+      "quiet-hours": `Không tin nào vào nhóm chính, nhóm riêng từ ${L.quietStart} đến ${L.quietEnd}`,
       "family-approved-only": "Nhóm chính, nhóm riêng chỉ nhận đúng các tin đã được duyệt, mỗi tin một lần",
     };
     for (const r of results) {

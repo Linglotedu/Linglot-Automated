@@ -548,3 +548,94 @@ describe("shadow commands and the real outbox", () => {
     expect(draft).toEqual([{ state: "draft" }]);
   });
 });
+
+describe("outbox while the channel is disconnected", () => {
+  const alerts = () => events.filter((e) => e.name === "alert.raised");
+
+  it("holds sends for a 2-hour disconnect: no attempt used, no alert, delivered once after the reconnect", async () => {
+    group("g1", "control");
+    channel.disconnect(1006);
+    const r = outbox.enqueue(msg("g1", "trả lời"), o("k"));
+    await run(2 * 60 * MIN);
+    expect(channel.sent).toHaveLength(0);
+    expect(outbox.get(r.id)).toMatchObject({ state: "queued", attempts: 0 });
+    expect(alerts()).toEqual([]);
+    channel.reconnect();
+    await clock.advance(MIN);
+    expect(sentTexts()).toEqual(["trả lời"]);
+    expect(outbox.get(r.id)).toMatchObject({ state: "sent", attempts: 0 });
+    await clock.advance(30 * MIN);
+    expect(channel.sent).toHaveLength(1);
+    expect(alerts()).toEqual([]);
+  });
+
+  it("puts back a send that failed because the channel dropped mid-send, without using an attempt; an uncertain one still fails", async () => {
+    group("g1", "control");
+    const spy = vi.spyOn(channel, "send");
+    spy.mockImplementationOnce(() => {
+      channel.disconnect(1006);
+      return Promise.reject(new ChannelSendError("not connected", false));
+    });
+    const r = outbox.enqueue(msg("g1", "một"), o("k1"));
+    await run(30 * MIN);
+    expect(outbox.get(r.id)).toMatchObject({ state: "queued", attempts: 0, reason: "channel disconnected" });
+    expect(alerts()).toEqual([]);
+    channel.reconnect();
+    await clock.advance(MIN);
+    expect(outbox.get(r.id)?.state).toBe("sent");
+
+    spy.mockImplementationOnce(() => {
+      channel.disconnect(1006);
+      return Promise.reject(new ChannelSendError("timeout after the request left", true));
+    });
+    const u = outbox.enqueue(msg("g1", "hai"), o("k2"));
+    await clock.advance(MIN);
+    expect(outbox.get(u.id)).toMatchObject({ state: "failed", reason: "uncertain delivery" });
+    channel.reconnect();
+    await clock.advance(10 * MIN);
+    expect(sentTexts()).toEqual(["một"]);
+  });
+
+  it("on the way back keeps quiet hours: a family message held over a disconnect into the evening waits until 07:00", async () => {
+    build(vn(20, 0));
+    group("g3", "main");
+    channel.disconnect(1006);
+    const r = outbox.enqueue(msg("g3", "nhắc lịch"), o("k", { priority: 2 }));
+    await run(2 * 60 * MIN);
+    channel.reconnect();
+    await clock.advance(MIN);
+    expect(outbox.get(r.id)).toMatchObject({ state: "queued", reason: "quiet hours" });
+    await clock.set(vn(7, 0, 0, 19));
+    await clock.advance(MIN);
+    expect(outbox.get(r.id)?.state).toBe("sent");
+    expect(channel.sent).toHaveLength(1);
+  });
+
+  it("drops what went stale during a long disconnect: a reply after 2 hours and a digest of an earlier day; a broadcast item goes on", async () => {
+    group("g1", "control");
+    group("g3", "main");
+    channel.disconnect(1006);
+    const reply = outbox.enqueue(msg("g1", "trả lời"), o("reply", { priority: 1 }));
+    const digest = outbox.enqueue(msg("g1", "Tin buổi sáng"), o("digest", { priority: 3 }));
+    const item = outbox.enqueue(msg("g3", "tin đã duyệt"), o("broadcast:b:0:1", { priority: 3, correlationId: "broadcast:b" }));
+    await run(60 * MIN);
+    await clock.set(vn(9, 0, 0, 19));
+    channel.reconnect();
+    await clock.advance(5 * MIN);
+    expect(outbox.get(reply.id)).toMatchObject({ state: "skipped", reason: "stale after disconnect" });
+    expect(outbox.get(digest.id)).toMatchObject({ state: "skipped", reason: "stale after disconnect" });
+    expect(outbox.get(item.id)?.state).toBe("sent");
+    expect(sentTexts()).toEqual(["tin đã duyệt"]);
+  });
+
+  it("keeps a reply that waited less than 2 hours, and a digest of the same day", async () => {
+    group("g1", "control");
+    channel.disconnect(1006);
+    outbox.enqueue(msg("g1", "trả lời"), o("reply", { priority: 1 }));
+    outbox.enqueue(msg("g1", "Tin buổi sáng"), o("digest", { priority: 3 }));
+    await run(90 * MIN);
+    channel.reconnect();
+    await clock.advance(5 * MIN);
+    expect(sentTexts().sort()).toEqual(["Tin buổi sáng", "trả lời"]);
+  });
+});

@@ -104,6 +104,14 @@ describe("FakeChannel", () => {
     expect(channel.status().connected).toBe(true);
   });
 
+  it("signs in again on start() after a plain disconnect, like the real channel", async () => {
+    const channel = new FakeChannel();
+    await channel.start(() => {});
+    channel.disconnect(1006);
+    await channel.start(() => {});
+    expect(channel.status().connected).toBe(true);
+  });
+
   it("returns group members from the map", async () => {
     const channel = new FakeChannel();
     channel.members.set("g1", [{ id: "u1", displayName: "Mai", isSelf: false }]);

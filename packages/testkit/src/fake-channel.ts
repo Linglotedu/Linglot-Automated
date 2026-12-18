@@ -42,12 +42,12 @@ export class FakeChannel implements Channel {
     this.current = { connected: true, account, ...(opts.clock ? { since: opts.clock.now() } : {}) };
   }
 
-  /** Like the Zalo channel, a start (a new sign-in) forgets earlier takeovers and connects again. */
+  /** Like the Zalo channel, a start (a new sign-in) forgets earlier takeovers and connects again after any disconnect. */
   start(onEvent: (e: IncomingEvent) => void): Promise<void> {
     this.onEvent = onEvent;
     this.cancelReconnect?.();
     this.cancelReconnect = undefined;
-    if (this.current.reason === TAKEOVER_REASON) this.reconnect();
+    if (!this.current.connected) this.reconnect();
     this.guard = new TakeoverGuard();
     return Promise.resolve();
   }

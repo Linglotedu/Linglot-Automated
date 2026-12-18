@@ -170,6 +170,7 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
     groupMembers: (id) => inner.groupMembers(id),
     downloadMedia: (a) => inner.downloadMedia(a),
     status: () => inner.status(),
+    ...(inner.onStatus ? { onStatus: (fn: (s: ChannelStatus) => void) => (inner.onStatus as (f: typeof fn) => () => void).call(inner, fn) } : {}),
     ...("stop" in inner && typeof inner.stop === "function" ? { stop: () => (inner as { stop(): void }).stop() } : {}),
   };
 }

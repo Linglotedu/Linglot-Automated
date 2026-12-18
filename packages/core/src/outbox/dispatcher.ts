@@ -1,6 +1,7 @@
 import type { Archive } from "../archive/archive.js";
 import { ChannelSendError, type Channel, type OutgoingMessage, type SentRef } from "../channel/channel.js";
 import type { Clock } from "../time/clock.js";
+import { vnParts } from "../time/vn-time.js";
 import type { Directory } from "../directory/directory.js";
 import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
@@ -35,6 +36,20 @@ const IDLE_POLL_MS = 30_000;
 const WRITE_TRIES = 3;
 const WRITE_WAIT_MS = 100;
 const FAILURES_BEFORE_PAUSE = 3;
+/**
+ * After a disconnect, a reply or a deadline-bound message that became due while the channel was down is dropped once it
+ * is this late (past its deadline, or past the time it became due): an answer two hours later only confuses. Other
+ * messages (digests, nudges, batches) are dropped when they became due on an earlier Vietnam day. Broadcast items are
+ * never dropped here: the broadcast has its own expiry.
+ */
+export const STALE_REPLY_MS = 2 * 3_600_000;
+export const STALE_AFTER_DISCONNECT = "stale after disconnect";
+export const CHANNEL_DISCONNECTED = "channel disconnected";
+
+const vnDay = (d: Date): string => {
+  const p = vnParts(d);
+  return `${p.y}-${p.m}-${p.d}`;
+};
 
 /**
  * The one place that talks to the channel's send. Sends one item at a time, highest priority first.
@@ -54,6 +69,9 @@ export class Dispatcher {
   private pausedUntil: Date | undefined;
   /** Messages the channel accepted but whose row could not be written yet: id to SentRef. */
   private readonly unrecorded = new Map<string, SentRef | undefined>();
+  private unwatchChannel: (() => void) | undefined;
+  /** When the channel was first seen disconnected; cleared (after dropping stale items) once it is back. */
+  private offlineSince: Date | undefined;
 
   constructor(private readonly d: DispatcherDeps) {}
 
@@ -74,6 +92,15 @@ export class Dispatcher {
       this.dirty = true;
       this.wakeUp?.();
     });
+    // While the channel is down nothing is attempted; a reconnect wakes the loop (the idle poll is the fallback).
+    this.unwatchChannel = this.d.channel.onStatus?.((s) => {
+      if (!s.connected) {
+        this.offlineSince ??= this.d.clock.now();
+        return;
+      }
+      this.dirty = true;
+      this.wakeUp?.();
+    });
     this.loop = this.run();
   }
 
@@ -83,6 +110,8 @@ export class Dispatcher {
     this.wakeUp?.();
     this.unsubscribe?.();
     this.unsubscribe = undefined;
+    this.unwatchChannel?.();
+    this.unwatchChannel = undefined;
     await this.loop;
     this.loop = undefined;
   }
@@ -212,10 +241,39 @@ export class Dispatcher {
     }
   }
 
+  /** True when the channel can send. A disconnect is remembered, so stale items can be dropped when it is back. */
+  private connected(): boolean {
+    if (this.d.channel.status().connected) return true;
+    this.offlineSince ??= this.d.clock.now();
+    return false;
+  }
+
+  /** Whether an item that became due during the outage is too late to send now (see STALE_REPLY_MS). */
+  private stale(item: OutboxItem, dueAt: Date, now: Date): boolean {
+    if (item.deadline) return now.getTime() - item.deadline.getTime() > STALE_REPLY_MS;
+    if (item.priority <= 1) return now.getTime() - dueAt.getTime() > STALE_REPLY_MS;
+    return vnDay(dueAt) !== vnDay(now);
+  }
+
+  /** Back after a disconnect: drops what became due while the channel was down and is now too late. Everything else goes the normal way. */
+  private dropStale(since: Date, now: Date): void {
+    for (const item of this.d.outbox.queued()) {
+      if (item.correlationId.startsWith("broadcast:")) continue;
+      const dueAt = item.notBefore && item.notBefore.getTime() > item.createdAt.getTime() ? item.notBefore : item.createdAt;
+      if (dueAt.getTime() < since.getTime() || dueAt.getTime() > now.getTime()) continue;
+      if (this.stale(item, dueAt, now)) this.skip(item, STALE_AFTER_DISCONNECT);
+    }
+  }
+
   private async once(): Promise<TickResult> {
     const now = this.d.clock.now();
     await this.flushUnrecorded();
     await this.flagLate(now);
+    if (!this.connected()) return { sent: false };
+    if (this.offlineSince) {
+      this.dropStale(this.offlineSince, now);
+      this.offlineSince = undefined;
+    }
     if (this.pausedUntil && this.pausedUntil.getTime() > now.getTime()) return { sent: false, nextAt: this.pausedUntil };
 
     let nextAt: Date | undefined;
@@ -261,6 +319,7 @@ export class Dispatcher {
     const jitterMs = (s.jitterMinSeconds + this.d.random() * Math.max(0, s.jitterMaxSeconds - s.jitterMinSeconds)) * 1000;
     await Promise.race([this.d.clock.sleep(jitterMs), this.stopped]);
     if (this.stopping) return { sent: false };
+    if (!this.connected()) return { sent: false };
 
     const now = this.d.clock.now();
     const item = this.d.outbox.get(id);
@@ -337,8 +396,16 @@ export class Dispatcher {
   }
 
   private async failed(item: OutboxItem, err: unknown): Promise<void> {
-    const attempts = item.attempts + 1;
     const now = this.d.clock.now();
+    // Nothing left and the channel is down: the message waits for the reconnect, using no attempt, no slot and no alert.
+    // A send that may have gone out (maybeSent) is never put back: losing a message beats sending it twice.
+    if (err instanceof ChannelSendError && !err.maybeSent && !this.connected()) {
+      if (!(await this.persist(() => this.d.outbox.update(item.id, { state: "queued", reason: CHANNEL_DISCONNECTED })))) {
+        this.d.logger?.warn({ outboxId: item.id }, "could not put a send back in the queue after a disconnect");
+      }
+      return;
+    }
+    const attempts = item.attempts + 1;
     const s = this.settings();
     const detail = err instanceof Error ? err.name : "error";
     this.d.logger?.warn({ outboxId: item.id, threadId: item.threadId, attempts, err: detail }, "send failed");
