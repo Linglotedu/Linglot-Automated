@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, TelegramSink, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
 import { CONFIG_LOST_EN, CONFIG_LOST_VI, compose, createLauncherLink, installedTree, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_EN, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureEn, startFailureVi } from "@linglot/runtime";
 import { createQrHolder, startAdminForBot, startMovedAdmin } from "./admin.js";
+import { startAdminWithRetry } from "./admin-retry.js";
 import { fileLog, loadOptions, type Command } from "./common.js";
 
 export const DRY_RUN_REFUSED_VI = "Bot thật đang chạy — dừng bot trước khi chạy thử, hoặc dùng --fake-channel";
@@ -128,22 +129,25 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   env.out(`Bot Linglot ${s.version} đang chạy${s.dryRun ? " (chạy thử: không gửi gì)" : ""}${flags["fake-channel"] ? " với kênh giả" : ""}. ${s.features.loaded.length} tính năng đã nạp${s.features.failed.length ? `, ${s.features.failed.length} lỗi` : ""}.`);
   for (const f of s.features.failed) env.err(`✗ ${f.id}: ${f.reasonVi}`);
   // The admin page (never on a dry run: that runs on a throwaway copy). The URL holds the token and is not logged.
-  let admin: Awaited<ReturnType<typeof startAdminForBot>> | undefined;
+  let admin: { close(): Promise<void> } | undefined;
   let restartNow: () => void = () => {};
   const restart = new Promise<void>((resolve) => {
     restartNow = () => void setTimeout(resolve, 1500);
   });
   const adminPort = env.adminPort === undefined ? machine.adminPort : env.adminPort;
   if (!dryRun && adminPort !== false && channelUsed) {
-    try {
-      admin = await startAdminForBot({
-        bot, channel: channelUsed, host: env.createHost(machine), machine: bot.services.machine, dataDir, clock: env.clock, version: env.version, fetchImpl: env.fetchImpl,
-        pack: env.pack, qr: env.qr ?? createQrHolder(env.clock), loadOptions: () => loadOptions(env), port: adminPort, requestRestart: restartNow,
-      });
-    } catch (err) {
-      log.warn({ err }, "admin page could not start");
-      env.err("Bảng điều khiển không khởi động được (cổng đang bị dùng?). Bot vẫn chạy.");
-    }
+    const channelForAdmin = channelUsed;
+    const qr = env.qr ?? createQrHolder(env.clock);
+    const running = bot;
+    const page = await startAdminWithRetry({
+      port: adminPort, clock: env.clock, log, raise: (a) => running.services.alerts.raise(a),
+      start: () => startAdminForBot({
+        bot: running, channel: channelForAdmin, host: env.createHost(machine), machine: running.services.machine, dataDir, clock: env.clock, version: env.version, fetchImpl: env.fetchImpl,
+        pack: env.pack, qr, loadOptions: () => loadOptions(env), port: adminPort, requestRestart: restartNow,
+      }),
+    });
+    admin = page;
+    if (page.current() === undefined) env.err("Bảng điều khiển không khởi động được (cổng đang bị dùng?). Bot vẫn chạy và thử lại mỗi phút.");
   }
   // The launcher can ask the bot to stop over IPC (it must not restart it afterwards: the exit code is 0 either way).
   const stopRequested = new Promise<void>((resolve) => void bot.services.launcher.onStop(resolve));
