@@ -5,8 +5,8 @@ export const commandSettingsSchema = z
   .object({
     /** How long an approval stays open before the command may be asked again. */
     approvalHours: z.number().min(0.1),
-    /** A typed command at least this similar to a trigger phrase counts as that command (0 to 1). */
-    fuzzyConfident: z.number().min(0).max(1),
+    /** A typed command at least this similar to a trigger phrase counts as that command (0.7 to 1, like any intent). */
+    fuzzyConfident: z.number().min(0.7).max(1),
     /** Below `fuzzyConfident` but at least this similar: the bot asks "did you mean…?" instead (0 to 1). */
     fuzzySuggest: z.number().min(0).max(1),
     /** How long a "did you mean…?" waits for its "yes". */
@@ -14,7 +14,7 @@ export const commandSettingsSchema = z
   })
   .refine((s) => s.fuzzySuggest <= s.fuzzyConfident, { message: "fuzzySuggest must not be above fuzzyConfident", path: ["fuzzySuggest"] });
 export type CommandSettings = z.infer<typeof commandSettingsSchema>;
-export const COMMAND_SETTINGS_DEFAULTS: CommandSettings = { approvalHours: 24, fuzzyConfident: 0.8, fuzzySuggest: 0.55, suggestionMinutes: 10 };
+export const COMMAND_SETTINGS_DEFAULTS: CommandSettings = { approvalHours: 24, fuzzyConfident: 0.8, fuzzySuggest: 0.6, suggestionMinutes: 10 };
 
 export function registerCommandSettings(registry: SettingsRegistry): void {
   registry.register("commands", commandSettingsSchema, COMMAND_SETTINGS_DEFAULTS, {

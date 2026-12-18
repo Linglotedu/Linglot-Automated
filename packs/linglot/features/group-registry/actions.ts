@@ -45,6 +45,8 @@ export const listUnmatchedAction = defineAction({
   feature: FEATURE_ID,
   args: z.object({ nonce }),
   permission: ["role:bql", "role:staff"],
+  // Read-only: no approval in confirm mode, and it may run on a confident guess of a mistyped "nhóm chưa khớp".
+  noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run: (actx) => Promise.resolve(biMessage(listUnmatched(needCtx(actx)))),
 });

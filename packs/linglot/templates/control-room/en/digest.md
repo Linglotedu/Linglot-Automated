@@ -1,5 +1,5 @@
 Linglot morning message, {{date}}
-Bot: {{state}}; Zalo {{zalo}}.
+Bot {{state}}; Zalo {{zalo}}.
 Yesterday the bot sent {{sentYesterday}} message(s).
 {{#if draftTotal}}Drafts yesterday: {{draftTotal}}
 {{#each draftLines}}- {{this}}

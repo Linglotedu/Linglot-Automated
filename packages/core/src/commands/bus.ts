@@ -99,10 +99,12 @@ export class CommandBus {
   }
 
   /** Actions this requester might be allowed to run (for the intent resolver's `allowed` list). Own-class rules are judged without a class; `run` decides for real. */
-  summaries(requester: Requester): { id: string; feature: string; hidden?: boolean; addressedOnly?: boolean }[] {
+  summaries(requester: Requester): { id: string; feature: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean }[] {
     return [...this.actions.values()]
       .filter((a) => a.internal !== true && mayAttempt(a.permission, requester, this.deps.directory))
-      .map((a) => ({ id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}) }));
+      .map((a) => ({
+        id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}), ...(a.noConfirm ? { noConfirm: true } : {}),
+      }));
   }
 
   /** Drops the open approval `askId` (rejected or expired) so the same command can be asked again. */

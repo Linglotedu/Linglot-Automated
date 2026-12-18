@@ -3,7 +3,9 @@ import type { Clock } from "../time/clock.js";
 import type { Archive } from "../archive/archive.js";
 import type { IncomingEvent, OutgoingMessage } from "../channel/channel.js";
 import type { CommandBus } from "../commands/bus.js";
-import type { IntentResolver } from "../commands/intent.js";
+import type { FuzzyThresholds, IntentResolver, IntentSuggestion } from "../commands/intent.js";
+import type { ActionSummary } from "../commands/types.js";
+import { foldVi } from "../time/normalize-vi.js";
 import type { Requester } from "../commands/types.js";
 import type { Directory, GroupRecord } from "../directory/directory.js";
 import type { CoreEvents } from "../events/types.js";
@@ -35,6 +37,12 @@ export type PipelineDeps = {
   pinned: () => Pinned;
   /** The help text in both languages. Defaults to the `help` template in packages/core/templates. */
   help?: (actionIds: string[]) => Bi;
+  /** The commands a text may have meant (the rule resolver's `suggest`). Without it there are no suggestions. */
+  suggest?: (input: { text: string; allowed: ActionSummary[] }) => IntentSuggestion[];
+  /** The similarity thresholds and how long a "Did you mean…?" waits (setting scope `commands`). */
+  fuzzy?: () => FuzzyThresholds & { minutes: number };
+  /** The core's templates folder (the bundle's `assets/templates`); default: this package's folder. */
+  templatesDir?: string;
   clock: Pick<Clock, "now" | "setTimer">;
   log: Pick<Logger, "info" | "warn" | "error">;
 };
@@ -59,11 +67,21 @@ export function renderCore(name: string, data: Record<string, unknown>, template
 
 const TIMED_OUT = Symbol("timed out");
 
+/** The answers that say yes to "Did you mean…?" (folded, punctuation dropped). Not "ok": that word belongs to approvals. */
+const YES_WORDS = new Set(["dung", "dung roi", "dung vay", "phai", "phai roi", "yes", "yep", "correct", "right"]);
+/** Two commands this close are a tie: both are offered, nothing is asked. */
+const TIE = 0.06;
+const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
+
+type PendingSuggestion = { action: string; args: unknown; until: number };
+
 /** Every incoming event enters the bot here. */
 export class Pipeline {
   constructor(private readonly d: PipelineDeps) {}
 
   private readonly inflight = new Set<Promise<void>>();
+  /** Open "Did you mean…?" questions, by thread and sender. Short-lived, so kept in memory: a restart forgets them. */
+  private readonly suggestions = new Map<string, PendingSuggestion>();
 
   /**
    * Resolves when every event handed to `handle` so far has finished (archive through intent), or after `maxMs`
@@ -186,18 +204,73 @@ export class Pipeline {
     const known = level === "addressed" || this.d.directory.rolesOf(e.senderId).length > 0;
     const allowed = this.d.commands.summaries(requester).filter((a) => known || !a.addressedOnly);
     const text = stripLeadingName(e.text ?? "", me.names);
+
+    // "đúng" / "yes" to this person's open "Did you mean…?" in this thread runs the command it named (through the bus,
+    // which checks the permission again).
+    const confirmed = this.takeSuggestion(e, text);
+    if (confirmed === "none") return;
+    if (confirmed) {
+      const outcome = await this.d.commands.run({ action: confirmed.action, args: confirmed.args, requester, reason: `suggestion confirmed by message ${e.msgId}` });
+      if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
+      return;
+    }
+
     const resolver = level === "addressed" ? this.d.resolver : this.d.probe;
     const intent = await resolver.resolve({ text, requester, threadKind: cls === "dm" ? "dm" : cls, allowed });
 
     if (!intent) {
-      if (level === "addressed" && (explicit || cls === "dm")) {
-        const help = (this.d.help ?? renderHelp)(allowed.filter((a) => !a.hidden).map((a) => a.id));
-        this.reply(e, help, "help");
-      }
+      this.answerUnknown(e, text, allowed, { known, help: level === "addressed" && (explicit || cls === "dm") });
       return;
     }
     const outcome = await this.d.commands.run({ action: intent.action, args: intent.args, requester, reason: `message ${e.msgId}` });
     if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
+  }
+
+  private fuzzy(): FuzzyThresholds & { minutes: number } {
+    return this.d.fuzzy?.() ?? FUZZY_FALLBACK;
+  }
+
+  /**
+   * The open suggestion this "yes" answers, removed. "none" when the text is a yes with nothing (unexpired) to confirm:
+   * it is an answer, never a command to guess at. undefined when the text is no yes.
+   */
+  private takeSuggestion(e: IncomingEvent, text: string): PendingSuggestion | "none" | undefined {
+    if (!YES_WORDS.has(foldVi(text).replace(/[.,!?;:"'()]/gu, "").replace(/\s+/gu, " ").trim())) return undefined;
+    const key = `${e.threadId}\u0000${e.senderId}`;
+    const open = this.suggestions.get(key);
+    this.suggestions.delete(key);
+    return open && open.until > this.d.clock.now().getTime() ? open : "none";
+  }
+
+  /**
+   * No command matched. Someone addressing the bot, or someone with a role, gets "Did you mean…?" when one command is
+   * likely (a "yes" then runs a command that may run on a guess; any other only gets the exact command to type), or the
+   * close candidates on a tie. A message addressed to the bot that is like nothing gets the 2–3 closest commands with
+   * examples. Nobody else gets anything (unaddressed chatter stays unanswered).
+   */
+  private answerUnknown(e: IncomingEvent, text: string, allowed: ActionSummary[], o: { known: boolean; help: boolean }): void {
+    const ranked = this.d.suggest?.({ text, allowed }) ?? [];
+    const th = this.fuzzy();
+    const top = ranked[0];
+    if (top && top.score >= th.suggest && o.known) {
+      const tied = ranked.filter((s) => s.score >= th.suggest && top.score - s.score < TIE);
+      if (tied.length > 1) {
+        this.reply(e, this.core("suggest-closest", { unsure: true, unknown: false, items: tied.slice(0, 3) }), "suggest");
+      } else if (top.runnable) {
+        this.suggestions.set(`${e.threadId}\u0000${e.senderId}`, { action: top.action, args: top.args, until: this.d.clock.now().getTime() + th.minutes * 60_000 });
+        this.reply(e, this.core("suggest-run", { label: top.label }), "suggest");
+      } else {
+        this.reply(e, this.core("suggest-type", { label: top.label, example: top.example }), "suggest");
+      }
+      return;
+    }
+    if (!o.help) return;
+    if (ranked.length > 0) this.reply(e, this.core("suggest-closest", { unsure: false, unknown: true, items: ranked.slice(0, 3) }), "help");
+    else this.reply(e, (this.d.help ?? ((ids: string[]) => renderHelp(ids, this.d.templatesDir)))(allowed.filter((a) => !a.hidden).map((a) => a.id)), "help");
+  }
+
+  private core(name: string, data: Record<string, unknown>): Bi {
+    return renderCore(name, data, this.d.templatesDir);
   }
 
   private reply(e: IncomingEvent, text: Bi, kind: string): void {

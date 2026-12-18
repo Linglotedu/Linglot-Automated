@@ -423,7 +423,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       view: () => ({ directory, pinned, settings, now: () => clock.now() }),
       approvalHours: () => settings.effective<{ approvalHours: number }>("commands").approvalHours,
     });
-    const intents = new RuleIntentResolver();
+    const commandSettings = (): { fuzzyConfident: number; fuzzySuggest: number; suggestionMinutes: number } =>
+      settings.effective<{ fuzzyConfident: number; fuzzySuggest: number; suggestionMinutes: number }>("commands");
+    const intents = new RuleIntentResolver([], () => ({ confident: commandSettings().fuzzyConfident, suggest: commandSettings().fuzzySuggest }));
     const workflows = new WorkflowEngine({ db, clock, schedule: scheduler, asks, events, log: logger });
 
     const hasAiKey = async (): Promise<boolean> => {
@@ -478,6 +480,12 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       meId: () => o.channel.status().account?.id,
       // The help template lives in the bundle's assets (not beside the code, which is one file in a release).
       help: (ids) => renderHelp(ids, join(o.assetsRoot, "templates")),
+      templatesDir: join(o.assetsRoot, "templates"),
+      suggest: (input) => intents.suggest(input),
+      fuzzy: () => {
+        const c = commandSettings();
+        return { confident: c.fuzzyConfident, suggest: c.fuzzySuggest, minutes: c.suggestionMinutes };
+      },
     });
     launcher.setOverridesProvider(() => settings.overrideDefaults());
     // The launcher leaves alerts (for example the post-update watch) as files; read them now, not at the next start.
