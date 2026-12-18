@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CHANNEL_REASONS, type ChannelStatus } from "@linglot/core";
+import { AuditLog, CHANNEL_REASONS, type ChannelStatus } from "@linglot/core";
 import type { SecretMeta, SecretStore } from "@linglot/host";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { createQrHolder, startAdmin, type AdminDeps, type AdminServer } from "./index.js";
@@ -409,6 +409,59 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     await tb.clock.advance(50 * 60_000);
     await post("/zalo/dang-nhap-lai", {});
     expect(tb.channel.signIns).toBe(6);
+  });
+});
+
+describe("editing setting values", () => {
+  beforeEach(login);
+  const history = (): { actor: string; args: unknown }[] => new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => ({ actor: r.actor, args: r.args }));
+
+  it("shows every scope's values with an editor that fits the kind, and never a stored key", async () => {
+    await secrets.set("AI_GEMINI_KEY", SECRET_VALUE);
+    const r = await get("/cai-dat");
+    expect(r.body).toContain("Sửa cài đặt");
+    expect(r.body).toMatch(/name="path" value="globalPerDay">[\s\S]*?<input type="number" name="value" value="1500"/);
+    expect(r.body).toMatch(/name="path" value="quietStart">[\s\S]*?<input type="time" name="value" value="21:30"/);
+    expect(r.body).toMatch(/name="path" value="familyText">[\s\S]*?<select name="value"/);
+    expect(r.body).toMatch(/name="path" value="names">[\s\S]*?<textarea name="value"/);
+    expect(r.body).not.toContain(SECRET_VALUE);
+  });
+
+  it("saves a valid value, records who, when, old and new, and shows it in the history", async () => {
+    expect((await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "1200" })).status).toBe(303);
+    expect(tb.bot.services.settings.effective<{ globalPerDay: number }>("outbox").globalPerDay).toBe(1200);
+    expect(history()).toEqual([{ actor: "admin-page", args: { scope: "outbox", path: "globalPerDay", old: 1500, new: 1200 } }]);
+    await post("/cai-dat/sua", { scope: "outbox", path: "quietStart", value: "22:00" });
+    await post("/cai-dat/sua", { scope: "archive", path: "familyText", value: "true" });
+    await post("/cai-dat/sua", { scope: "pipeline", path: "names", value: '["linglot", "trợ lý"]' });
+    const s = tb.bot.services.settings;
+    expect(s.effective<{ quietStart: string }>("outbox").quietStart).toBe("22:00");
+    expect(s.effective<{ familyText: boolean }>("archive").familyText).toBe(true);
+    expect(s.effective<{ names: string[] }>("pipeline").names).toEqual(["linglot", "trợ lý"]);
+    const page = await get("/cai-dat");
+    expect(page.body).toContain("Đã lưu outbox.globalPerDay");
+    expect(page.body).toContain("Lịch sử thay đổi cài đặt");
+    expect(page.body).toMatch(/outbox\.globalPerDay<\/td><td><code>1500<\/code> → <code>1200<\/code>/);
+    await post("/cai-dat/dat-lai", { scope: "outbox", path: "globalPerDay", classId: "" });
+    expect(history()[0]).toEqual({ actor: "admin-page", args: { scope: "outbox", path: "globalPerDay", old: 1200, new: null } });
+  });
+
+  it("refuses values the schema does not accept, unknown settings and broken JSON, changing nothing", async () => {
+    for (const [scope, path, value] of [
+      ["outbox", "globalPerDay", "abc"],
+      ["outbox", "globalPerDay", "0"],
+      ["outbox", "quietStart", "25:00"],
+      ["archive", "familyText", "maybe"],
+      ["pipeline", "names", "[linglot"],
+      ["outbox", "noSuchThing", "1"],
+      ["nope", "x", "1"],
+    ] as const) {
+      expect((await post("/cai-dat/sua", { scope, path, value })).status).toBe(303);
+    }
+    expect(tb.bot.services.settings.overrides()).toEqual([]);
+    expect(history()).toEqual([]);
+    const page = await get("/cai-dat");
+    expect(page.body).toContain("không hợp lệ");
   });
 });
 

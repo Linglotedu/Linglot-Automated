@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { AuditLog, SettingsError, type SettingField } from "@linglot/core";
 import { KNOWN_SECRET_NAMES } from "@linglot/host";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
@@ -64,6 +66,91 @@ ${list.map((o) => html`<tr><td>${o.scope}.${o.path}${o.classId ? ` (lớp ${o.cl
 <td><form method="post" action="/cai-dat/dat-lai">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="scope" value="${o.scope}"><input type="hidden" name="path" value="${o.path}"><input type="hidden" name="classId" value="${o.classId}"><button type="submit" class="secondary">Đặt lại</button></form></td></tr>`)}</table>`}`;
 }
 
+const SCOPE_VI: Record<string, string> = {
+  outbox: "Hàng đợi gửi tin",
+  pipeline: "Xử lý tin nhắn đến",
+  archive: "Lưu trữ tin nhắn",
+  commands: "Lệnh và duyệt",
+  alerts: "Cảnh báo",
+  ai: "AI",
+  updates: "Tự cập nhật",
+};
+/** Secrets live in the key store, never in settings; a field that looks like one is still never shown or edited here. */
+const SECRETISH = /(token|password|passphrase|secret|apikey)$/i;
+const AUDIT_ACTION = "settings.change";
+const show = (v: unknown): string => (v === undefined ? "" : JSON.stringify(v) ?? String(v));
+
+function editableFields(ctx: PageCtx, scope: string): SettingField[] {
+  return ctx.deps.bot.services.settings.fields(scope).filter((f) => !SECRETISH.test(f.path.split(".").at(-1) ?? ""));
+}
+
+function fieldInput(f: SettingField): Safe {
+  const v = f.value;
+  switch (f.kind) {
+    case "number":
+      return html`<input type="number" name="value" value="${typeof v === "number" ? String(v) : ""}" step="any" aria-label="${f.path}">`;
+    case "time":
+      return html`<input type="time" name="value" value="${typeof v === "string" ? v : ""}" aria-label="${f.path}">`;
+    case "boolean":
+      return html`<select name="value" aria-label="${f.path}"><option value="true"${v === true ? " selected" : ""}>bật</option><option value="false"${v === true ? "" : " selected"}>tắt</option></select>`;
+    case "enum":
+      return html`<select name="value" aria-label="${f.path}">${(f.options ?? []).map((o) => html`<option value="${o}"${o === v ? " selected" : ""}>${o}</option>`)}</select>`;
+    case "string":
+      return html`<input type="text" name="value" value="${typeof v === "string" ? v : ""}" aria-label="${f.path}">`;
+    default:
+      return html`<textarea name="value" rows="${Math.min(12, Math.max(2, Math.ceil(show(v).length / 60)))}" spellcheck="false" aria-label="${f.path}">${v === undefined ? "" : JSON.stringify(v, null, 2)}</textarea>`;
+  }
+}
+
+function editorSection(ctx: PageCtx): Safe {
+  const { settings } = ctx.deps.bot.services;
+  const scopes = settings.scopeNames().map((scope) => {
+    const title = SCOPE_VI[scope] ?? ctx.deps.featureInfo?.(scope)?.titleVi ?? scope;
+    const rows = editableFields(ctx, scope).map((f) => html`<tr><td><code>${f.path}</code>${f.overridden ? html`<br><small>(đã chỉnh riêng)</small>` : ""}</td>
+<td><form method="post" action="/cai-dat/sua">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="scope" value="${scope}"><input type="hidden" name="path" value="${f.path}"><div class="row">${fieldInput(f)}<button type="submit" class="secondary">Lưu</button></div></form></td>
+<td><code>${show(f.default)}</code></td></tr>`);
+    return html`<details><summary>${title} <small>(${scope})</small></summary>
+<table><tr><th>Cài đặt</th><th>Giá trị</th><th>Mặc định</th></tr>${rows}</table></details>`;
+  });
+  const audit = new AuditLog(ctx.deps.bot.services.db).list({ action: AUDIT_ACTION, limit: 10 });
+  return html`<h2>Sửa cài đặt</h2>
+<p>Sửa một giá trị rồi bấm “Lưu” ở dòng đó. Bot kiểm tra giá trị trước khi lưu; giá trị sai không được lưu. Danh sách và nhóm giá trị được sửa dạng JSON. Nếu không chắc, hỏi Tri trước khi đổi.</p>
+${scopes}
+${audit.length === 0 ? "" : html`<h3>Lịch sử thay đổi cài đặt</h3><table><tr><th>Lúc</th><th>Cài đặt</th><th>Trước → sau</th><th>Ai đổi</th></tr>
+${audit.map((a) => {
+    const x = a.args as { scope?: string; path?: string; old?: unknown; new?: unknown };
+    return html`<tr><td>${formatVn(a.at)}</td><td>${x.scope}.${x.path}</td><td><code>${show(x.old)}</code> → <code>${x.new === null ? "mặc định" : show(x.new)}</code></td><td>${a.actor === "admin-page" ? "Bảng điều khiển" : a.actor}</td></tr>`;
+  })}</table>`}`;
+}
+
+function audit(ctx: PageCtx, scope: string, path: string, old: unknown, next: unknown): void {
+  new AuditLog(ctx.deps.bot.services.db).write({
+    id: randomUUID(), at: ctx.clock.now(), correlationId: randomUUID(), actor: "admin-page", action: AUDIT_ACTION,
+    args: { scope, path, old: old ?? null, new: next }, status: "done", reason: "Bảng điều khiển",
+  });
+}
+
+/** The form value as the setting's kind; the schema then decides whether it is allowed. */
+function parseValue(f: SettingField, raw: string): { ok: true; value: unknown } | { ok: false; vi: string } {
+  const t = raw.trim();
+  switch (f.kind) {
+    case "number": {
+      const n = Number(t.replace(",", "."));
+      return t !== "" && Number.isFinite(n) ? { ok: true, value: n } : { ok: false, vi: `Giá trị “${t}” không hợp lệ: cần một con số.` };
+    }
+    case "boolean":
+      return t === "true" || t === "false" ? { ok: true, value: t === "true" } : { ok: false, vi: "Giá trị không hợp lệ: chọn bật hoặc tắt." };
+    case "json":
+      try {
+        return { ok: true, value: JSON.parse(t) as unknown };
+      } catch {
+        return { ok: false, vi: "Giá trị không hợp lệ: JSON viết sai (thiếu dấu ngoặc hoặc dấu phẩy?)." };
+      }
+    default:
+      return { ok: true, value: t };
+  }
+}
+
 type Person = { id: string; name: string };
 
 async function controlMembers(ctx: PageCtx): Promise<{ people: Person[]; error?: string } | undefined> {
@@ -126,7 +213,7 @@ ${allow.length === 0 ? html`<p>Không có mã nào thêm.</p>` : html`<ul>${allo
 const settingsMain: Page = {
   titleVi: "Cài đặt",
   async get(ctx) {
-    return { body: html`${await keysSection(ctx)}${overridesSection(ctx)}${await groupsSection(ctx)}${await peopleSection(ctx)}` };
+    return { body: html`${await keysSection(ctx)}${overridesSection(ctx)}${editorSection(ctx)}${await groupsSection(ctx)}${await peopleSection(ctx)}` };
   },
 };
 
@@ -175,9 +262,53 @@ const resetOverride: Page = {
     if (!settings.overrides().some((o) => o.scope === scope && o.path === path && o.classId === classId)) {
       ctx.flash("Không tìm thấy cài đặt này.", true);
     } else {
+      const old = settings.overrides().find((o) => o.scope === scope && o.path === path && o.classId === classId)?.value;
       settings.clearOverride(scope, path, classId === "" ? undefined : classId);
+      if (classId === "") audit(ctx, scope, path, old, null);
+      ctx.deps.bot.services.scheduler.regenerate();
       ctx.flash(`Đã đặt lại ${scope}.${path} về mặc định.`);
     }
+    return { redirect: "/cai-dat" };
+  },
+};
+
+const editSetting: Page = {
+  titleVi: "Cài đặt",
+  post(ctx) {
+    const scope = ctx.form.get("scope") ?? "";
+    const path = ctx.form.get("path") ?? "";
+    const { settings, scheduler } = ctx.deps.bot.services;
+    let field: SettingField | undefined;
+    try {
+      field = editableFields(ctx, scope).find((f) => f.path === path);
+    } catch {
+      field = undefined;
+    }
+    if (!field) {
+      ctx.flash("Không tìm thấy cài đặt này.", true);
+      return { redirect: "/cai-dat" };
+    }
+    const parsed = parseValue(field, ctx.form.get("value") ?? "");
+    if (!parsed.ok) {
+      ctx.flash(`${scope}.${path}: ${parsed.vi}`, true);
+      return { redirect: "/cai-dat" };
+    }
+    if (show(parsed.value) === show(field.value)) {
+      ctx.flash("Không có gì thay đổi.");
+      return { redirect: "/cai-dat" };
+    }
+    try {
+      settings.setOverride(scope, path, parsed.value, "admin-page", "Sửa từ Bảng điều khiển");
+    } catch (err) {
+      if (!(err instanceof SettingsError)) throw err;
+      ctx.flash(err.messageVi, true);
+      return { redirect: "/cai-dat" };
+    }
+    audit(ctx, scope, path, field.value, parsed.value);
+    // A changed time (for example a digest time) moves the next run of its job.
+    scheduler.regenerate();
+    ctx.log.info({ scope, path }, "setting changed from the admin page");
+    ctx.flash(`Đã lưu ${scope}.${path}.`);
     return { redirect: "/cai-dat" };
   },
 };
@@ -253,6 +384,7 @@ export const settingsRoutes: Record<string, Page> = {
   "/cai-dat": settingsMain,
   "/cai-dat/khoa": saveKey,
   "/cai-dat/dat-lai": resetOverride,
+  "/cai-dat/sua": editSetting,
   "/cai-dat/nguoi": savePeople,
   "/cai-dat/nhom": saveGroups,
 };

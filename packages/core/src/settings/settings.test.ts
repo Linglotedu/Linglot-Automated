@@ -31,6 +31,40 @@ const make = (warn = vi.fn()) => {
   return { r, warn };
 };
 
+describe("SettingsRegistry fields (the admin page's editor)", () => {
+  it("lists every leaf of a scope with its kind, current value, default and whether it is overridden", () => {
+    const r = new SettingsRegistry(db, { now: clock.now, logger: { warn: vi.fn() } });
+    const kinds = z
+      .object({
+        at: zTime,
+        name: z.string(),
+        n: z.number().int().min(1),
+        on: z.boolean(),
+        mode: z.enum(["a", "b"]),
+        list: z.array(z.string()),
+        later: z.number().optional(),
+        deep: z.object({ k: z.boolean(), more: z.object({ x: z.number() }) }),
+      })
+      .refine((v) => v.n < 100, { message: "n too big" });
+    r.register("kinds", kinds, { at: "07:30", name: "x", n: 3, on: false, mode: "a", list: ["p"], deep: { k: true, more: { x: 1 } } });
+    r.setOverride("kinds", "n", 5, "admin-page", "test");
+    expect(r.scopeNames()).toEqual(["kinds"]);
+    expect(r.fields("kinds")).toEqual([
+      { scope: "kinds", path: "at", kind: "time", value: "07:30", default: "07:30", overridden: false },
+      { scope: "kinds", path: "name", kind: "string", value: "x", default: "x", overridden: false },
+      { scope: "kinds", path: "n", kind: "number", value: 5, default: 3, overridden: true },
+      { scope: "kinds", path: "on", kind: "boolean", value: false, default: false, overridden: false },
+      { scope: "kinds", path: "mode", kind: "enum", options: ["a", "b"], value: "a", default: "a", overridden: false },
+      { scope: "kinds", path: "list", kind: "json", value: ["p"], default: ["p"], overridden: false },
+      { scope: "kinds", path: "later", kind: "number", value: undefined, default: undefined, overridden: false },
+      { scope: "kinds", path: "deep.k", kind: "boolean", value: true, default: true, overridden: false },
+      { scope: "kinds", path: "deep.more.x", kind: "number", value: 1, default: 1, overridden: false },
+    ]);
+    r.setOverride("kinds", "deep", { k: false, more: { x: 2 } }, "admin-page", "test");
+    expect(r.fields("kinds").filter((f) => f.overridden).map((f) => f.path)).toEqual(["n", "deep.k", "deep.more.x"]);
+  });
+});
+
 describe("SettingsRegistry", () => {
   it("returns defaults when no override exists", () => {
     expect(make().r.effective<S>("hw")).toEqual(defaults);

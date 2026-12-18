@@ -42,6 +42,34 @@ export type OverrideProblem = {
   messageVi: string;
 };
 
+/** How a setting is edited: a plain value of one of these kinds, or JSON for lists and objects. */
+export type SettingKind = "string" | "time" | "number" | "boolean" | "enum" | "json";
+
+/** One editable leaf of a scope (global value, not a class's). */
+export type SettingField = { scope: string; path: string; kind: SettingKind; options?: string[]; value: unknown; default: unknown; overridden: boolean };
+
+/** Optional, nullable and default wrappers say nothing about how a value is edited. */
+function unwrap(schema: z.ZodType): z.ZodType {
+  let s = schema;
+  while (s instanceof z.ZodOptional || s instanceof z.ZodNullable || s instanceof z.ZodDefault) s = s.unwrap() as z.ZodType;
+  return s;
+}
+
+function leaves(schema: z.ZodType, prefix: string, out: { path: string; kind: SettingKind; options?: string[] }[]): void {
+  const s = unwrap(schema);
+  if (s instanceof z.ZodObject) {
+    for (const [k, sub] of Object.entries((s as z.ZodObject).shape as Record<string, z.ZodType>)) leaves(sub, prefix === "" ? k : `${prefix}.${k}`, out);
+    return;
+  }
+  // zTime is one shared schema, so a time setting is recognised by identity.
+  if (s === zTime) out.push({ path: prefix, kind: "time" });
+  else if (s instanceof z.ZodString) out.push({ path: prefix, kind: "string" });
+  else if (s instanceof z.ZodNumber) out.push({ path: prefix, kind: "number" });
+  else if (s instanceof z.ZodBoolean) out.push({ path: prefix, kind: "boolean" });
+  else if (s instanceof z.ZodEnum) out.push({ path: prefix, kind: "enum", options: (s.options as unknown[]).map(String) });
+  else out.push({ path: prefix, kind: "json" });
+}
+
 export type HiddenDefault = { scope: string; path: string; classId: string; default: unknown; override: unknown };
 
 type Row = { scope: string; path: string; class_id: string; value_json: string; set_by: string; reason: string; set_at: string };
@@ -87,6 +115,28 @@ export class SettingsRegistry {
   /** The default values of every registered scope (`{ [scope]: defaults }`), for the release bundle's `assets/defaults.json`. */
   allDefaults(): Record<string, unknown> {
     return Object.fromEntries([...this.scopes].map(([scope, s]) => [scope, structuredClone(s.defaults)]));
+  }
+
+  /** The registered scopes, in registration order. */
+  scopeNames(): string[] {
+    return [...this.scopes.keys()];
+  }
+
+  /**
+   * Every leaf of `scope` with how it is edited, its global value and default, and whether a global override covers
+   * it (an override of the leaf itself or of an object above it). Lists, records and anything unusual are `json`.
+   */
+  fields(scope: string): SettingField[] {
+    const s = this.need(scope);
+    const value = this.effective<Obj>(scope);
+    const overridden = this.rows(scope).filter((r) => r.class_id === "").map((r) => r.path);
+    const out: { path: string; kind: SettingKind; options?: string[] }[] = [];
+    leaves(s.schema, "", out);
+    return out.map((f) => ({
+      scope, path: f.path, kind: f.kind, ...(f.options ? { options: f.options } : {}),
+      value: getPath(value, f.path), default: getPath(s.defaults, f.path),
+      overridden: overridden.some((o) => o === f.path || f.path.startsWith(`${o}.`)),
+    }));
   }
 
   /** Defaults, then global overrides, then the class's overrides. Overrides the current schema cannot take are ignored with one warning. */
