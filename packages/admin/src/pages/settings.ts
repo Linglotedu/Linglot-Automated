@@ -1,5 +1,5 @@
 import { AuditLog, foldVi, SettingsError, type SettingField } from "@linglot/core";
-import { KNOWN_SECRET_NAMES } from "@linglot/host";
+import { KNOWN_SECRET_NAMES, pingRemoteCheck, secretShapeProblem } from "@linglot/host";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { perLang, same, type T } from "../i18n.js";
@@ -45,7 +45,8 @@ ${hiddenCsrf(ctx.csrf)}<input type="hidden" name="name" value="${name}">
       : form);
   }
   return html`<h2>${t(S.keysHeading)}</h2>
-<p class="muted">${t(S.keysIntro)}</p>${rows}`;
+<p class="muted">${t(S.keysIntro)}</p>${rows}
+<form method="post" action="/cai-dat/thu-bao-dong" class="card">${hiddenCsrf(ctx.csrf)}<p>${t(S.testAlertIntro)}</p><div class="row"><button type="submit">${t(S.testAlert)}</button></div></form>`;
 }
 
 function overridesSection(ctx: PageCtx): Safe {
@@ -288,6 +289,12 @@ const saveKey: Page = {
       ctx.flash(S.noKeyValue, true);
       return { redirect: "/cai-dat" };
     }
+    // A key pasted into the wrong row is refused before it overwrites a working one.
+    const bad = secretShapeProblem(name, value);
+    if (bad !== undefined) {
+      ctx.flash(bad, true);
+      return { redirect: "/cai-dat" };
+    }
     let expiresAt: string | undefined;
     const exp = ctx.form.get("expiresAt") ?? "";
     if (WITH_EXPIRY.has(name) && exp !== "") {
@@ -305,7 +312,30 @@ const saveKey: Page = {
     } catch (err) {
       ctx.log.error({ name, err }, "secret could not be saved");
       ctx.flash(S.keyFailed, true);
+      return { redirect: "/cai-dat" };
     }
+    // An alert key is proven at once with a real send, so a wrong one is caught now and not on the night it is needed.
+    if (name === "TELEGRAM_BOT_TOKEN" || name === "TELEGRAM_CHAT_ID") await flashTelegramTest(ctx);
+    if (name === "HEALTHCHECK_URL") {
+      const r = await (ctx.deps.remotePing ?? ((u: string) => pingRemoteCheck(u)))(value);
+      if (r.ok) ctx.flash(S.pingSent);
+      else ctx.flash(S.pingFailed(r.detail), true);
+    }
+    return { redirect: "/cai-dat" };
+  },
+};
+
+async function flashTelegramTest(ctx: PageCtx): Promise<void> {
+  const [r] = await ctx.deps.bot.services.alerts.sendTest("telegram");
+  if (r?.result === "sent") ctx.flash(S.testAlertSent);
+  else if (r?.result === "failed") ctx.flash(S.testAlertFailed(r.error), true);
+  else ctx.flash(S.testAlertSkipped, true);
+}
+
+const testAlert: Page = {
+  title: settingsMain.title,
+  async post(ctx) {
+    await flashTelegramTest(ctx);
     return { redirect: "/cai-dat" };
   },
 };
@@ -457,6 +487,7 @@ const saveGroups: Page = {
 export const settingsRoutes: Record<string, Page> = {
   "/cai-dat": settingsMain,
   "/cai-dat/khoa": saveKey,
+  "/cai-dat/thu-bao-dong": testAlert,
   "/cai-dat/dat-lai": resetOverride,
   "/cai-dat/sua": editSetting,
   "/cai-dat/nguoi": savePeople,

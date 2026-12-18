@@ -6,11 +6,12 @@ import { ensureToken } from "@linglot/admin";
 import type { CommandOptions, CommandResult } from "@linglot/host";
 import type { Extract, LatestRelease, ReleaseSource } from "@linglot/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { InstallLog, readAtMost, runInstall, systemTool, whoamiExpected, type InstallDeps } from "./install.js";
+import { InstallLog, pipeLock, readAtMost, runInstall, systemTool, whoamiExpected, type InstallDeps } from "./install.js";
 
 const SID = "S-1-5-21-1111-2222-3333-1001";
-const GEMINI = "gem-secret-Ặ-0123456789";
-const TG_TOKEN = "123456:tg-secret-token-abc";
+const GEMINI = "AIzaSyA-gem-secret-0123456789abcdef";
+const TG_TOKEN = "123456:tg-secret-token-abcdefghijklmnopqrstu";
+const HC_URL = "https://hc-ping.com/0f3a2b1c-1111-2222-3333-444455556666";
 const TG_CHAT = "-100987654321";
 const GH = "github_pat_secret-xyz";
 const VERSION = "2026.12.18-7";
@@ -84,7 +85,7 @@ function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall
       if (script.includes("User Shell Folders")) return ok(Buffer.from(desktop, "utf8").toString("base64"));
       const payload = /FromBase64String\('([^']*)'\)/.exec(script)?.[1] ?? "";
       if (script.includes("::Protect(")) return ok(Buffer.from(`ENC:${payload}`).toString("base64"));
-      return ok(Buffer.from(Buffer.from(payload, "base64").toString("utf8").replace(/^ENC:/, "")).toString("base64"));
+      return ok(Buffer.from(payload, "base64").toString("utf8").replace(/^ENC:/, "")); // Unprotect: the plain bytes, as base64
     }
     if (cmd === "sc.exe") return state.installed > 0 ? ok(`        STATE              : ${state.running ? 4 : 1}  RUNNING`) : { code: 1060, stdout: "", stderr: "" };
     if (cmd.endsWith("LinglotAssistant.exe")) {
@@ -147,6 +148,7 @@ function fakeSource(o: { files?: Record<string, string>; badSha?: boolean; none?
 }
 
 function deps(over: Partial<InstallDeps> & { answers?: string[]; typed?: string[]; win?: ReturnType<typeof fakeWindows> } = {}) {
+  const tests = { telegram: [] as { token: string; chatId: string }[], pings: [] as string[] };
   const win = over.win ?? fakeWindows();
   const src = fakeSource();
   const printed: string[] = [];
@@ -158,9 +160,12 @@ function deps(over: Partial<InstallDeps> & { answers?: string[]; typed?: string[
     io: { print: (l) => printed.push(l), promptHidden: (label) => (prompts.push(label), Promise.resolve(answers.shift() ?? "")), ask: (label) => (prompts.push(label), Promise.resolve(typed.shift() ?? "")) },
     osRelease: () => "10.0.26100", freeBytes: () => Promise.resolve(50 * 1024 ** 3), online: () => Promise.resolve(true),
     whoami: (_port, nonce) => Promise.resolve(`${whoamiExpected(readFileSync(join(root, "data", "config", "admin-token"), "utf8").trim(), nonce)}\n`), sleep: () => Promise.resolve(), nowIso: () => "2026-12-18T01:02:03.000Z", nodeVersion: "24.24.0",
+    telegramTest: (token, chatId) => (tests.telegram.push({ token, chatId }), Promise.resolve({ ok: true })),
+    remotePing: (url) => (tests.pings.push(url), Promise.resolve({ ok: true })),
+    portFree: () => Promise.resolve(true),
     ...over,
   };
-  return { d, win, src, printed, prompts };
+  return { d, win, src, printed, prompts, tests };
 }
 
 const data = (): string => join(root, "data");
@@ -296,11 +301,66 @@ describe("running it again (repair)", () => {
   });
 });
 
+describe("one installer at a time", () => {
+  it("a second run while one is running says so, changes nothing and exits 0; the lock is let go at the end", async () => {
+    let held = false;
+    const lock = (): Promise<(() => void) | undefined> => {
+      if (held) return Promise.resolve(undefined);
+      held = true;
+      return Promise.resolve(() => void (held = false));
+    };
+    const first = deps({ singleInstance: lock });
+    let release!: () => void;
+    const paused = new Promise<void>((r) => (release = r));
+    first.d.io.promptHidden = async () => (await paused, "");
+    const running = runInstall(["--user-sid", SID], first.d);
+    await new Promise((r) => setTimeout(r, 50));
+    const second = deps({ singleInstance: lock });
+    expect(await runInstall(["--user-sid", SID], second.d)).toBe(0);
+    expect(second.win.calls).toEqual([]);
+    expect(second.printed.join("\n")).toContain("Trình cài đặt đang chạy ở một cửa sổ khác");
+    expect(second.printed.join("\n")).toContain("The installer is already running in another window");
+    release();
+    expect(await running).toBe(0);
+    expect(held).toBe(false);
+  });
+});
+
+describe("pipeLock", () => {
+  it.runIf(process.platform === "win32")("is held by one caller at a time and free again once released", async () => {
+    const path = `\\\\.\\pipe\\linglot-installer-test-${process.pid}`;
+    const first = await pipeLock(path);
+    expect(first).toBeTypeOf("function");
+    expect(await pipeLock(path)).toBeUndefined();
+    first!();
+    await new Promise((r) => setTimeout(r, 50));
+    const again = await pipeLock(path);
+    expect(again).toBeTypeOf("function");
+    again!();
+  });
+});
+
+describe("machine.yaml repair", () => {
+  it("rewrites an emptied machine.yaml, and fixes a wrong host line while keeping the other settings", async () => {
+    const yaml = (): string => join(data(), "config", "machine.yaml");
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    writeFileSync(yaml(), "");
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    expect(readFileSync(yaml(), "utf8")).toBe("host: windows-service\n");
+    writeFileSync(yaml(), "host: dev\ncontrolGroupId: g1\n");
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    expect(readFileSync(yaml(), "utf8")).toBe("host: windows-service\ncontrolGroupId: g1\n");
+    writeFileSync(yaml(), "host: windows-service\nadminPort: 47801\n");
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    expect(readFileSync(yaml(), "utf8")).toBe("host: windows-service\nadminPort: 47801\n");
+  });
+});
+
 describe("secrets", () => {
   it("stores typed keys through DPAPI, never on a command line, in the log or on screen; Enter skips", async () => {
     const { d, win, printed, prompts } = deps({ answers: [GEMINI, TG_TOKEN, ""] });
     expect(await runInstall(["--user-sid", SID], d)).toBe(0);
-    expect(prompts).toHaveLength(3);
+    expect(prompts).toHaveLength(4);
     const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, { blob: string }>;
     expect(Object.keys(store).sort()).toEqual(["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN"]);
     expect(Buffer.from(store.AI_GEMINI_KEY!.blob, "base64").toString()).toBe(`ENC:${Buffer.from(GEMINI).toString("base64")}`);
@@ -319,7 +379,7 @@ describe("secrets", () => {
     writeFileSync(env, `\uFEFF# old bot\nGEMINI_API_KEY="${GEMINI}"\nexport TELEGRAM_BOT_TOKEN=${TG_TOKEN}\r\nTELEGRAM_CHAT_ID='${TG_CHAT}'\nZALO_SESSION=do-not-take\n`);
     const { d, win, printed, prompts } = deps();
     expect(await runInstall(["--user-sid", SID, "--import-keys", env], d)).toBe(0);
-    expect(prompts).toHaveLength(0); // all three came from the file
+    expect(prompts).toHaveLength(1); // three came from the file; only the optional remote check URL is asked
     const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, unknown>;
     expect(Object.keys(store).sort()).toEqual(["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]);
     expect(existsSync(env)).toBe(true); // the installer never deletes it
@@ -333,6 +393,59 @@ describe("secrets", () => {
     }
   });
 
+  it("refuses a key pasted into the wrong prompt, says what it looks like, and asks again; Enter says skipped", async () => {
+    const { d, printed, prompts } = deps({ answers: [TG_TOKEN, GEMINI, TG_TOKEN, TG_CHAT, ""] });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(prompts).toHaveLength(5);
+    const screen = printed.join("\n");
+    expect(screen).toContain("Giá trị này giống mã bot Telegram, không phải khoá AI Gemini. Chưa lưu.");
+    expect(screen).toContain("This looks like the Telegram bot token, not the Gemini AI key. Not saved.");
+    expect(screen).toContain("Bỏ qua: chưa lưu khoá này. / Skipped: this key was not saved.");
+    const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, unknown>;
+    expect(Object.keys(store).sort()).toEqual(["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]);
+    expect(screen).not.toContain(TG_TOKEN);
+  });
+
+  it("does not import a key of the wrong shape from a .env file, and says so", async () => {
+    const env = join(base, "keys.env");
+    writeFileSync(env, `GEMINI_API_KEY=${TG_TOKEN}\nTELEGRAM_CHAT_ID=${TG_CHAT}\n`);
+    const { d, printed } = deps();
+    expect(await runInstall(["--user-sid", SID, "--import-keys", env], d)).toBe(0);
+    const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, unknown>;
+    expect(Object.keys(store)).toEqual(["TELEGRAM_CHAT_ID"]);
+    expect(printed.join("\n")).toContain("AI_GEMINI_KEY: Giá trị này giống mã bot Telegram");
+  });
+
+  it("sends one real Telegram test message at the end and says it arrived; lists the keys still missing", async () => {
+    const { d, printed, tests } = deps({ answers: ["", TG_TOKEN, TG_CHAT, ""] });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(tests.telegram).toEqual([{ token: TG_TOKEN, chatId: TG_CHAT }]);
+    expect(tests.pings).toEqual([]);
+    const screen = printed.join("\n");
+    expect(screen).toContain("Đã gửi một tin thử tới Telegram");
+    expect(screen).toContain("A test message was sent to Telegram");
+    expect(screen).toMatch(/Còn thiếu các khoá sau[^\n]*\n\s+- khoá AI Gemini[^\n]*\n\s+- đường dẫn kiểm tra từ xa/);
+    expect(screen.indexOf("Đã gửi một tin thử")).toBeLessThan(screen.indexOf("Cài đặt xong."));
+  });
+
+  it("says plainly when the Telegram test fails, so a wrong key is caught at install", async () => {
+    const { d, printed } = deps({ answers: ["", TG_TOKEN, TG_CHAT, ""], telegramTest: () => Promise.resolve({ ok: false, detail: "HTTP 401" }) });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    const screen = printed.join("\n");
+    expect(screen).toContain("CHƯA gửi được tin thử tới Telegram (HTTP 401)");
+    expect(screen).toContain("The test message to Telegram FAILED (HTTP 401)");
+  });
+
+  it("asks for the remote check URL, refuses a plain http one, and pings it once at the end", async () => {
+    const { d, printed, tests, prompts } = deps({ answers: ["", "", "", "http://hc-ping.com/x", HC_URL] });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(prompts[3]).toContain("Remote check URL");
+    expect(tests.pings).toEqual([HC_URL]);
+    expect(printed.join("\n")).toContain("Đã báo cho dịch vụ kiểm tra từ xa.");
+    expect(printed.join("\n")).not.toContain(HC_URL);
+    expect(log()).not.toContain(HC_URL);
+  });
+
   it("refuses a missing .env file before changing anything", async () => {
     const { d, printed } = deps();
     expect(await runInstall(["--user-sid", SID, "--import-keys", join(base, "nope.env")], d)).toBe(1);
@@ -341,7 +454,7 @@ describe("secrets", () => {
   });
 
   it("asks for a GitHub token only with --github-token, stores it without expiry and downloads with it", async () => {
-    const { d, src, printed } = deps({ answers: ["", "", "", GH] });
+    const { d, src, printed } = deps({ answers: ["", "", "", "", GH] });
     expect(await runInstall(["--user-sid", SID, "--github-token"], d)).toBe(0);
     const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, { expiresAt?: string }>;
     expect(Object.keys(store)).toEqual(["GITHUB_READ_TOKEN"]);
@@ -602,6 +715,82 @@ describe("security fixes", () => {
     const silent = deps({ whoami: () => Promise.resolve(undefined) });
     expect(await runInstall(["--user-sid", SID], silent.d)).toBe(0);
     expect(silent.win.calls.some((c) => c.cmd === "explorer.exe")).toBe(false);
+  });
+
+  it("writes no token shortcut when another program answers on the port", async () => {
+    const squatted = deps({ whoami: () => Promise.resolve("0".repeat(64)) });
+    expect(await runInstall(["--user-sid", SID], squatted.d)).toBe(0);
+    expect(readdirSync(desktop)).toEqual([]);
+    expect(squatted.printed.join("\n")).toContain("No icons were made");
+    expect(squatted.printed.join("\n")).not.toContain("Cài đặt xong.");
+  });
+
+  it("moves the admin page to the next free port when another program holds 47800, before the service starts", async () => {
+    const { d, printed } = deps({ portFree: (p) => Promise.resolve(p !== 47800 && p !== 47801) });
+    let askedPort = 0;
+    d.whoami = (port, nonce) => ((askedPort = port), Promise.resolve(whoamiExpected(readFileSync(join(root, "data", "config", "admin-token"), "utf8").trim(), nonce)));
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(readFileSync(join(data(), "config", "machine.yaml"), "utf8")).toMatch(/^adminPort: 47802$/m);
+    expect(askedPort).toBe(47802);
+    expect(readFileSync(join(desktop, "Bảng điều khiển Linglot.url"), "utf8")).toContain("http://127.0.0.1:47802/");
+    expect(printed.join("\n")).toContain("Bảng điều khiển dùng cổng 47802");
+  });
+
+  it("shows the reason the bot wrote to health.json and does not say done, when the bot cannot start", async () => {
+    const { d, printed } = deps({ whoami: () => Promise.resolve(undefined), nowIso: () => "2026-12-18T01:02:03.000Z" });
+    d.sleep = () => {
+      writeFileSync(join(data(), "health.json"), JSON.stringify({ at: "2026-12-18T01:03:00.000Z", phase: "failed", reasonVi: "Cơ sở dữ liệu bị lỗi", reasonEn: "The database is damaged" }));
+      return Promise.resolve();
+    };
+    expect(await runInstall(["--user-sid", SID], d)).toBe(1);
+    const screen = printed.join("\n");
+    expect(screen).toContain("Đang chờ bot khởi động");
+    expect(screen).toContain("Cơ sở dữ liệu bị lỗi");
+    expect(screen).toContain("The database is damaged");
+    expect(screen).toContain("Cài đặt chưa xong: bot không khởi động được");
+    expect(screen).not.toContain("Cài đặt xong.");
+  });
+
+  it("ignores a failed health.json older than this run's start, and never says plain done when nothing answered", async () => {
+    const { d, printed } = deps({ whoami: () => Promise.resolve(undefined) });
+    d.sleep = () => {
+      writeFileSync(join(data(), "health.json"), JSON.stringify({ at: "2026-12-17T00:00:00.000Z", phase: "failed", reasonVi: "lỗi cũ", reasonEn: "old" }));
+      return Promise.resolve();
+    };
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    const screen = printed.join("\n");
+    expect(screen).not.toContain("lỗi cũ");
+    expect(screen).toContain("bot chưa trả lời");
+    expect(screen).not.toContain("Cài đặt xong.");
+  });
+
+  it("a repair says not to close the window, schedules a restart before stopping, and removes it once the service runs", async () => {
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    const handlers: (() => Promise<void>)[] = [];
+    let unregistered = 0;
+    const again = deps({ onInterrupt: (h) => (handlers.push(h), () => void unregistered++) });
+    again.win.state.installed = 1;
+    again.win.state.running = true;
+    const order: string[] = [];
+    const scripts = (): string[] => again.win.calls.filter((c) => c.cmd === "powershell").map((c) => c.input ?? "");
+    expect(await runInstall(["--user-sid", SID], again.d)).toBe(0);
+    for (const c of again.win.calls) {
+      if (c.input?.includes("Register-ScheduledTask")) order.push("task");
+      if (c.cmd.endsWith("LinglotAssistant.exe") && (c.args[0] === "stop" || c.args[0] === "start")) order.push(c.args[0]);
+      if (c.input?.includes("Unregister-ScheduledTask")) order.push("untask");
+    }
+    expect(order).toEqual(["task", "stop", "start", "untask"]);
+    expect(scripts().find((x) => x.includes("Register-ScheduledTask"))).toMatch(/-UserId 'SYSTEM'[\s\S]*LinglotRestartAfterInstall/);
+    const screen = again.printed.join("\n");
+    expect(screen).toContain("ĐỪNG ĐÓNG CỬA SỔ NÀY");
+    expect(screen).toContain("DO NOT CLOSE THIS WINDOW");
+    expect(screen.indexOf("ĐỪNG ĐÓNG")).toBeLessThan(screen.indexOf("[6/9]"));
+    // The interrupt handler was there while the service was down, and it starts the service.
+    expect(handlers).toHaveLength(1);
+    expect(unregistered).toBe(1);
+    again.win.state.running = false;
+    await handlers[0]!();
+    expect(again.win.state.running).toBe(true);
   });
 
   it("starts the service again when a repair that stopped it fails", async () => {

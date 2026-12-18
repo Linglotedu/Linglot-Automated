@@ -3,10 +3,14 @@ import type { Readable, Writable } from "node:stream";
 import type { SecretName } from "@linglot/host";
 
 /** The keys asked for at install, under the names the bot and launcher read (packages/host KNOWN_SECRET_NAMES). */
-export const INSTALL_KEYS: { name: SecretName; labelVi: string }[] = [
-  { name: "AI_GEMINI_KEY", labelVi: "Khoá AI Gemini" },
-  { name: "TELEGRAM_BOT_TOKEN", labelVi: "Mã bot Telegram (để báo động khi bot ngừng)" },
-  { name: "TELEGRAM_CHAT_ID", labelVi: "Mã cuộc trò chuyện Telegram nhận báo động" },
+export const INSTALL_KEYS: { name: SecretName; labelVi: string; missingVi: string; missingEn: string }[] = [
+  { name: "AI_GEMINI_KEY", labelVi: "Khoá AI Gemini", missingVi: "khoá AI Gemini: bot chỉ hiểu lệnh gõ đúng, không hiểu câu tự do", missingEn: "Gemini AI key: the bot understands exact commands only, not free sentences" },
+  { name: "TELEGRAM_BOT_TOKEN", labelVi: "Mã bot Telegram (để báo động khi bot ngừng)", missingVi: "mã bot Telegram: không ai được báo khi bot ngừng", missingEn: "Telegram bot token: nobody is told when the bot stops" },
+  { name: "TELEGRAM_CHAT_ID", labelVi: "Mã cuộc trò chuyện Telegram nhận báo động", missingVi: "mã cuộc trò chuyện Telegram: không ai được báo khi bot ngừng", missingEn: "Telegram chat ID: nobody is told when the bot stops" },
+  {
+    name: "HEALTHCHECK_URL", labelVi: "Đường dẫn kiểm tra từ xa (healthchecks.io) / Remote check URL (không bắt buộc / optional)",
+    missingVi: "đường dẫn kiểm tra từ xa (không bắt buộc): không ai được báo khi máy tắt hoặc mất mạng", missingEn: "remote check URL (optional): nobody is told when the computer is off or offline",
+  },
 ];
 
 /** Names accepted in a `.env` file for `--import-keys`, and the secret each one is stored as. Everything else is ignored. */
@@ -15,6 +19,7 @@ const ENV_NAMES: Record<string, SecretName> = {
   AI_GEMINI_KEY: "AI_GEMINI_KEY",
   TELEGRAM_BOT_TOKEN: "TELEGRAM_BOT_TOKEN",
   TELEGRAM_CHAT_ID: "TELEGRAM_CHAT_ID",
+  HEALTHCHECK_URL: "HEALTHCHECK_URL",
 };
 
 /** `KEY=VALUE` lines (optional `export `, quotes, comments, CRLF, BOM) → the known secrets. Unknown names are skipped unread. */

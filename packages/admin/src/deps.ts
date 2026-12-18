@@ -1,5 +1,5 @@
 import type { Channel, Clock, DoctorLine } from "@linglot/core";
-import type { SecretStore } from "@linglot/host";
+import type { SecretStore, TestOutcome } from "@linglot/host";
 import type { Bot, BotServices } from "@linglot/runtime";
 
 /** The newest QR code the channel produced (the Zalo channel's `onQr` writes here). */
@@ -31,7 +31,7 @@ export type SupportMail = { subjectVi: string; textVi: string; file: string };
  * one is missing the page says it is not available and what to do instead.
  */
 export type AdminDeps = {
-  bot: Pick<Bot, "status"> & { services: Pick<BotServices, "modes" | "settings" | "drafts" | "directory" | "launcher" | "db" | "machine" | "scheduler"> };
+  bot: Pick<Bot, "status"> & { services: Pick<BotServices, "modes" | "settings" | "drafts" | "directory" | "launcher" | "db" | "machine" | "scheduler" | "alerts"> };
   channel: Channel;
   secrets: SecretStore;
   qr: QrHolder;
@@ -58,6 +58,8 @@ export type AdminDeps = {
    * service for good once the person has it.
    */
   finishMove?(): Promise<void>;
+  /** One GET to the remote check URL after it is saved. Default: the real request (`pingRemoteCheck`). */
+  remotePing?(url: string): Promise<TestOutcome>;
   /** E-mails the support bundle through the e-mail alert sink. "skipped" when e-mail is not set up. */
   sendSupport?(mail: SupportMail): Promise<"sent" | "skipped">;
 };

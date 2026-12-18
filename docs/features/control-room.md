@@ -72,7 +72,7 @@ Mẫu nằm trong `packs/linglot/templates/control-room/vi/`. Ví dụ (tên l�
 - Giữ tới sáng: "Bây giờ không kịp gửi xong trước 21:30 nên mình giữ tin đã duyệt, sẽ bắt đầu gửi lúc 07:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa."
 - Từ chối người không có quyền: "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé."
 
-**Tin buổi sáng** (07:30, một tin vào nhóm điều hành): tình trạng bot, số tin hôm qua đã gửi, số tin nháp theo tính năng, số nhóm chưa có người xác nhận, các cảnh báo mức thông tin và lưu ý từ lần trước, thành viên mới trong phòng điều khiển. Dù có 30 tin nháp vẫn chỉ một tin.
+**Tin buổi sáng** (07:30, một tin vào nhóm điều hành): tình trạng bot, số tin hôm qua đã gửi, số tin nháp theo tính năng, số nhóm chưa có người xác nhận, các cảnh báo mức thông tin và lưu ý từ lần trước (cảnh báo nghiêm trọng trong một ngày qua đứng đầu, ghi "Nghiêm trọng:"), thành viên mới trong phòng điều khiển. Dù có 30 tin nháp vẫn chỉ một tin.
 
 ## Duyệt
 

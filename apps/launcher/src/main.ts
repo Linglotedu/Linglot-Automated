@@ -5,6 +5,7 @@ import { githubReleaseSource } from "./github.js";
 import type { UpdateStatus } from "./ipc.js";
 import { dailyLog } from "./log.js";
 import { readReleaseRepo } from "./machine.js";
+import { readHealth, RemoteCheck } from "./remote-check.js";
 import { Supervisor } from "./supervisor.js";
 import { readSecret, telegramNotifier } from "./telegram.js";
 import { Updater } from "./updater.js";
@@ -34,6 +35,8 @@ const updater: Updater = new Updater({
 });
 // The daily automatic update (setting `updates.autoAt`, default 03:00 Vietnam time; paused with `updates.auto`).
 const autoUpdater: AutoUpdater = new AutoUpdater({ dataDir, updater, notify, log });
+// The outside ping (healthchecks.io), only when HEALTHCHECK_URL is set: it stops when the bot, the service or the PC does.
+const remoteCheck = new RemoteCheck({ getUrl: () => readSecret(dataDir, "HEALTHCHECK_URL"), health: () => readHealth(dataDir), log });
 
 // A stray error must not take the supervisor down: log what it was (never the stack, which can hold paths and values) and carry on.
 process.on("uncaughtException", (err) => log(`uncaught exception: ${err.name}: ${err.message}`));
@@ -45,6 +48,7 @@ const shutdown = (): void => {
   stopping = true;
   log("launcher stopping");
   autoUpdater.stop();
+  remoteCheck.stop();
   void supervisor.stop().then(() => process.exit(0));
 };
 process.once("SIGINT", shutdown);
@@ -54,3 +58,4 @@ supervisor.start();
 // Finish what the last launcher left: an update waiting for this launcher (exit 75), or a switch it was watching.
 void updater.resume();
 autoUpdater.start();
+remoteCheck.start();

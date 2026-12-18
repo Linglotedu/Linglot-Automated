@@ -151,6 +151,7 @@ Nếu có tin **"Cơ sở dữ liệu có lỗi"**: không tự khôi phục, nh
 - **Zalo đang mất kết nối**: tin nằm chờ trong hàng đợi và được gửi khi nối lại; câu trả lời lệnh đã chờ quá 2 giờ thì bị bỏ (xem mục 2).
 - **Đồng hồ máy tính sai giờ**: bot tạm giữ tin gửi phụ huynh, học sinh, có cảnh báo "Đồng hồ máy tính bị lệch".
 - **Nhóm riêng chưa được xác nhận**: bot không gửi gì vào nhóm riêng khi chưa ai trả lời mã #G cho nhóm đó.
+- **Zalo chặn gửi từ tài khoản Linglot**: trang **Trạng thái** có đèn đỏ "Gửi tin: đã ngừng hết". Zalo từ chối nhiều tin liên tiếp ở nhiều nhóm, nên bot ngừng gửi mọi tin để tài khoản không bị khoá. Cô đừng gửi tay hàng loạt từ tài khoản này; báo Tri. Bot chỉ gửi lại sau khi được khởi động lại.
 - **Bot dừng giữa lúc gửi**: có cảnh báo "Có tin nhắn đang gửi dở khi bot dừng". Bot **không** gửi lại những tin không rõ đã đi hay chưa, vì thà thiếu một tin còn hơn gửi trùng hai lần cho phụ huynh.
 
 **Cô làm gì.**

@@ -323,7 +323,7 @@ Cách đọc:
 - **Hôm qua bot đã gửi**: tổng số tin thật đã gửi.
 - **Tin nháp hôm qua**: những gì bot đã soạn nhưng chưa gửi, theo từng tính năng. Xem chi tiết ở trang **Tính năng**.
 - **Nhóm chưa có người xác nhận**: trả lời các mã #G lúc 18:00.
-- **Cảnh báo từ lần trước**: việc đã xảy ra từ tin sáng hôm trước (bot dừng, một việc định kỳ bị bỏ qua…). Xem chi tiết ở **Bảo trì**, phần "Lỗi và cảnh báo gần đây".
+- **Cảnh báo từ lần trước**: việc đã xảy ra từ tin sáng hôm trước (bot dừng, một việc định kỳ bị bỏ qua…). Dòng bắt đầu bằng "Nghiêm trọng:" là sự cố lớn đã báo Tri qua Telegram; nếu Tri chưa nhắn gì, cô báo Tri. Xem chi tiết ở **Bảo trì**, phần "Lỗi và cảnh báo gần đây".
 - **Thành viên mới trong phòng điều khiển**: người mới vào nhóm điều hành, chưa có quyền. Nếu họ là ban quản lý, cô cấp quyền ở **Cài đặt**.
 
 Dù nhiều việc đến đâu cũng chỉ có một tin buổi sáng. Khi "Phòng điều khiển" còn ở mức nháp, tin buổi sáng cũng chỉ là bản nháp.

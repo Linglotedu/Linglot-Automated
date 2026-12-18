@@ -462,6 +462,35 @@ describe("outbox safety rules", () => {
     expect(calls).toBeGreaterThan(3);
   });
 
+  it("Zalo refusing the account (three refusals in a row, in different groups): every send held, one critical alert, no retry", async () => {
+    for (const g of ["a", "b", "c", "d"]) group(g, "control");
+    let calls = 0;
+    channel.send = () => {
+      calls++;
+      return Promise.reject(new ChannelSendError("Zalo refused (code 221)", false, { refused: true }));
+    };
+    for (const g of ["a", "b", "c", "d"]) outbox.enqueue(msg(g), o("k" + g));
+    await run(100_000);
+    expect(calls).toBe(3);
+    const critical = events.filter((e) => e.name === "alert.raised" && (e.data as { level: string }).level === "critical");
+    expect(critical.map((e) => (e.data as { key: string }).key)).toEqual(["zalo.account-refused"]);
+    expect((critical[0]!.data as { detailVi: string }).detailVi).toContain("báo Tri");
+    expect(dispatcher.sendHoldReason()?.en).toContain("Zalo");
+    await clock.advance(6 * 60 * MIN);
+    expect(calls).toBe(3); // held: nothing is tried again
+  });
+
+  it("one group refusing a message (the same group each time) is not an account refusal", async () => {
+    for (const g of ["a", "b"]) group(g, "control");
+    channel.send = (m) => (m.threadId === "a" ? Promise.reject(new ChannelSendError("refused", false, { refused: true })) : Promise.resolve({ msgId: "x", cliMsgId: "y", at: clock.now() }));
+    outbox.enqueue(msg("a"), o("ka"));
+    await run(30 * MIN);
+    expect(dispatcher.sendHoldReason()).toBeUndefined();
+    outbox.enqueue(msg("b"), o("kb"));
+    await clock.advance(MIN);
+    expect(alertKeys()).not.toContain("zalo.account-refused");
+  });
+
   it("never retries an unknown error or one that may have been delivered", async () => {
     group("g1", "control");
     group("g2", "control");

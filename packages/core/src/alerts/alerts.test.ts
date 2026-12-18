@@ -354,3 +354,142 @@ describe("alert settings", () => {
     expect(s.effective<{ emailTo: string[] }>("alerts").emailTo).toEqual(["tri@linglot.test"]);
   });
 });
+
+/** The test database, except that every write to `alerts` throws as a full disk does. */
+function fullDisk(real: Db): Db {
+  return new Proxy(real, {
+    get(target, prop, receiver) {
+      if (prop === "prepare") {
+        return (sql: string) => {
+          if (/^\s*(INSERT|UPDATE)/i.test(sql)) throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
+          return target.prepare(sql);
+        };
+      }
+      const v: unknown = Reflect.get(target, prop, receiver);
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+}
+
+describe("an alert the database cannot hold (full disk, busy database)", () => {
+  it("still goes to the sinks, critical and warn, and info does not", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const mail = fakeSink("email", "critical");
+    const alerts = new Alerts({ events, clock, db: fullDisk(db), log, sinks: [tg, mail] });
+    alerts.raise(input("critical", "backup.failed"));
+    alerts.raise(input("warn", "w"));
+    alerts.raise(input("info", "i"));
+    await alerts.flush();
+    expect(tg.sent.map((a) => a.key).sort()).toEqual(["backup.failed", "w"]);
+    expect(mail.sent.map((a) => a.key)).toEqual(["backup.failed"]);
+    expect(logs.error.length).toBeGreaterThan(0);
+  });
+
+  it("sends the same key at most once an hour, so a broken database cannot flood Telegram", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db: fullDisk(db), log, sinks: [tg] });
+    alerts.raise(input("critical", "k"));
+    alerts.raise(input("critical", "k"));
+    now = new Date(now.getTime() + 30 * 60_000);
+    alerts.raise(input("critical", "k"));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(1);
+    now = new Date(now.getTime() + 31 * 60_000);
+    alerts.raise(input("critical", "k"));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(2);
+  });
+});
+
+/** A sink that fails while `down` is true. */
+function flakySink(name: string, minLevel: "warn" | "critical"): AlertSink & { sent: Alert[]; down: boolean } {
+  const s = {
+    name, minLevel, sent: [] as Alert[], down: true,
+    status: async () => "ok" as const,
+    send: async (a: Alert) => {
+      if (s.down) throw new Error("Telegram answered HTTP 401");
+      s.sent.push(a);
+      return "sent" as const;
+    },
+  };
+  return s;
+}
+
+describe("alert channel health and retries", () => {
+  it("a critical alert that failed is sent again on a backoff, and recorded as sent once it goes", async () => {
+    const tg = flakySink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg] });
+    alerts.raise(input("critical", "zalo.takeover"));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(0);
+    advanceTo(new Date(now.getTime() + 60_000));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(0); // still down: tried again, failed again
+    tg.down = false;
+    advanceTo(new Date(now.getTime() + 5 * 60_000));
+    await alerts.flush();
+    expect(tg.sent.map((a) => a.key)).toEqual(["zalo.takeover"]);
+    expect(alerts.digestItems(new Date(0))[0]!.sentTo).toEqual(["telegram"]);
+    advanceTo(new Date(now.getTime() + 3 * 3_600_000));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(1); // sent once, never again
+  });
+
+  it("a warning that failed is not retried", async () => {
+    const tg = flakySink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg] });
+    alerts.raise(input("warn", "w"));
+    await alerts.flush();
+    tg.down = false;
+    advanceTo(new Date(now.getTime() + 3_600_000));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(0);
+  });
+
+  it("after a restart, a critical alert of the last day that reached nobody is sent again", async () => {
+    const tg = flakySink("telegram", "warn");
+    const first = new Alerts({ events, clock, db, log, sinks: [tg] });
+    first.raise(input("critical", "db.full"));
+    await first.flush();
+    first.stop();
+    tg.down = false;
+    const again = new Alerts({ events, clock, db, log, sinks: [tg] });
+    again.start();
+    advanceTo(new Date(now.getTime() + 60_000));
+    await again.flush();
+    expect(tg.sent.map((a) => a.key)).toEqual(["db.full"]);
+    expect(again.digestItems(new Date(0))[0]!.sentTo).toEqual(["telegram"]);
+  });
+
+  it("remembers for each sink when it last worked and its last error", async () => {
+    const tg = flakySink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg] });
+    expect(alerts.sinkHealth()).toEqual([{ name: "telegram", lastOkAt: undefined, lastError: undefined }]);
+    alerts.raise(input("warn", "a"));
+    await alerts.flush();
+    expect(alerts.sinkHealth()[0]).toMatchObject({ lastOkAt: undefined, lastError: { at: now, message: "Telegram answered HTTP 401" } });
+    tg.down = false;
+    const later = new Date(now.getTime() + 60_000);
+    now = later;
+    alerts.raise(input("warn", "b"));
+    await alerts.flush();
+    expect(alerts.sinkHealth()[0]).toMatchObject({ lastOkAt: later, lastError: undefined });
+    // A restart still knows when it last worked (from the stored alerts).
+    expect(new Alerts({ events, clock, db, log, sinks: [tg] }).sinkHealth()[0]!.lastOkAt).toEqual(later);
+  });
+
+  it("sendTest sends one test alert to every sink, stores nothing, and reports each result", async () => {
+    const tg = flakySink("telegram", "warn");
+    const mail = fakeSink("email", "critical");
+    const off: AlertSink = { name: "off", minLevel: "critical", status: async () => "not configured", send: async () => "skipped" };
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg, mail, off] });
+    expect(await alerts.sendTest()).toEqual([
+      { name: "telegram", result: "failed", error: "Telegram answered HTTP 401" },
+      { name: "email", result: "sent" },
+      { name: "off", result: "skipped" },
+    ]);
+    expect(mail.sent[0]).toMatchObject({ key: "alerts.test" });
+    expect(alerts.digestItems(new Date(0))).toEqual([]);
+    expect(alerts.sinkHealth()[0]!.lastError?.message).toBe("Telegram answered HTTP 401");
+  });
+});

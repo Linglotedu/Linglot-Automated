@@ -7,8 +7,12 @@ export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "control-room";
 const NO_CONTROL_ROOM_KEY = "control-room-no-control-room";
-/** Alerts of these levels go into the morning message; critical ones already reached Tri directly. */
+/**
+ * Alerts of these levels go into the morning message. Critical ones of the past day go too, first and marked serious:
+ * Telegram reaches Tri, but cô Hà reads Zalo.
+ */
 const DIGEST_LEVELS = new Set(["info", "warn"]);
+const DIGEST_CRITICAL_MS = 86_400_000;
 const DIGEST_ALERT_LINES = 8;
 const DIGEST_JOINER_LINES = 8;
 const DIGEST_TITLE_CHARS = 120;
@@ -515,15 +519,19 @@ export function sendDigest(ctx: Ctx): "sent" | "held" | "draft" {
   const drafts = ctx.pack.drafts.summaryForDay(yesterday).byFeature;
   const draftLines = Object.entries(drafts).sort((a, b) => b[1] - a[1]).map(([f, n]) => countLine(featureName(f), n));
   const draftTotal = Object.values(drafts).reduce((s, n) => s + n, 0);
-  const alertRows = ctx.pack.alerts.digestItems(new Date(now.getTime() - DIGEST_LOOKBACK_MS)).filter((a) => DIGEST_LEVELS.has(a.level));
+  const recent = ctx.pack.alerts.digestItems(new Date(now.getTime() - DIGEST_LOOKBACK_MS));
+  const critical = recent.filter((a) => a.level === "critical" && now.getTime() - a.at.getTime() <= DIGEST_CRITICAL_MS);
+  // Critical first, so the 8-line cap never pushes them out.
+  const alertRows = [...critical, ...recent.filter((a) => DIGEST_LEVELS.has(a.level))];
   const cut = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
   const seen = new Set<string>();
   const titles: Bi[] = [];
   for (const a of alertRows) {
-    const vi = cut(a.titleVi, DIGEST_TITLE_CHARS);
+    const serious = a.level === "critical";
+    const vi = `${serious ? "Nghiêm trọng: " : ""}${cut(a.titleVi, DIGEST_TITLE_CHARS)}`;
     if (seen.has(vi)) continue;
     seen.add(vi);
-    titles.push({ vi, en: cut(a.titleEn, DIGEST_TITLE_CHARS) });
+    titles.push({ vi, en: `${serious ? "Serious: " : ""}${cut(a.titleEn, DIGEST_TITLE_CHARS)}` });
   }
   const alertLines = titles.slice(0, DIGEST_ALERT_LINES);
   const moreAlerts = titles.length - alertLines.length;
