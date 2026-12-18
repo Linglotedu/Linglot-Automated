@@ -317,7 +317,8 @@ describe("admin page wiring", () => {
       const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
       const page = await (await fetch(`http://127.0.0.1:${admin.port}/tinh-nang`, { headers: { cookie } })).text();
       expect(page).toContain("Trạng thái thử");
-      expect(page).toContain("<p>Trả lời “Trạng thái” trong nhóm điều hành để thử.</p>");
+      // Song ngữ by default: the English under the Vietnamese.
+      expect(page).toContain('<p>Trả lời “Trạng thái” trong nhóm điều hành để thử.<span class="en" lang="en">Answers “Status” in the control group, for testing.</span></p>');
     } finally {
       await admin.close();
     }
