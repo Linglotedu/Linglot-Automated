@@ -24,50 +24,57 @@ jobs:
       run:
         shell: bash
     env:
-      GH_TOKEN: ${{ github.token }}
       BUILD: ${{ github.run_number }}
       SHA: ${{ github.event.workflow_run.head_sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           fetch-tags: true
 
-      # Never publish a build lower than the newest release (the launcher compares builds only).
+      # Publish only the tip of main: if a newer commit landed, its own CI run will release it.
+      - name: Check this commit is still the tip of main
+        run: |
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor origin/main "$SHA"; then
+            echo "::error::$SHA is no longer the tip of main (origin/main has newer commits); not releasing a stale build."
+            exit 1
+          fi
+
+      # Never publish a build lower than the newest release (the launcher compares builds only). Fails visibly.
       - name: Check this build is the newest
-        id: guard
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           newest=$(gh release list --limit 200 --json tagName --jq '.[].tagName' | sed -n 's/^v.*-\([0-9][0-9]*\)$/\1/p' | sort -n | tail -1)
           echo "newest existing build: ${newest:-none}"
           if [ -n "$newest" ] && [ "$BUILD" -le "$newest" ]; then
-            echo "::warning::Build $BUILD is not newer than release build $newest; nothing published."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "::error::Build $BUILD is not newer than release build $newest; nothing published."
+            exit 1
           fi
 
-      - uses: actions/setup-node@v4
-        if: steps.guard.outputs.skip != 'true'
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version-file: .nvmrc
           cache: npm
 
       - name: Install
-        if: steps.guard.outputs.skip != 'true'
         run: npm ci
 
       - name: Build the bundle
-        if: steps.guard.outputs.skip != 'true'
         run: |
           node scripts/build-release.mjs --build "$BUILD" --commit "$SHA"
           echo "VERSION=$(node -p "require('./release/manifest.json').version")" >> "$GITHUB_ENV"
 
       - name: Self-test the bundle
-        if: steps.guard.outputs.skip != 'true'
         run: node release/stage/bot.mjs self-test --data test/fixtures/sample-data
 
       # The previous release must still run on a database the new bundle migrated (additive rule, so a rollback works).
+      # Order: the previous bundle creates the database and a row is stored, the new bundle migrates it, the previous bundle checks it.
       - name: Compatibility with the previous release
-        if: steps.guard.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           prev=$(gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -E '^v.*-[0-9]+$' | sort -t- -k2 -n | tail -1 || true)
           if [ -z "$prev" ]; then
@@ -75,19 +82,22 @@ jobs:
             exit 0
           fi
           echo "Previous release: $prev"
+          TAR="${SYSTEMROOT:-C:/Windows}/System32/tar.exe"   # Git's GNU tar cannot read zip files
           mkdir -p "$RUNNER_TEMP/prev" "$RUNNER_TEMP/compat"
           gh release download "$prev" --pattern '*.zip' --dir "$RUNNER_TEMP/prev"
-          tar -xf "$RUNNER_TEMP/prev"/*.zip -C "$RUNNER_TEMP/prev"
+          "$TAR" -xf "$(cygpath -w "$RUNNER_TEMP"/prev/*.zip)" -C "$(cygpath -w "$RUNNER_TEMP/prev")"
           cp -r test/fixtures/sample-data/. "$RUNNER_TEMP/compat/"
+          node "$RUNNER_TEMP/prev/bot.mjs" migrate --data "$RUNNER_TEMP/compat"
+          node scripts/seed-compat-db.mjs "$RUNNER_TEMP/prev" "$RUNNER_TEMP/compat"
           node release/stage/bot.mjs migrate --data "$RUNNER_TEMP/compat"
           node "$RUNNER_TEMP/prev/bot.mjs" self-test --data "$RUNNER_TEMP/compat"
 
       - name: Release notes
-        if: steps.guard.outputs.skip != 'true'
         run: node dist/scripts/scripts/release-notes.js release/notes.md
 
       - name: Publish
-        if: steps.guard.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "v$VERSION" \
             "release/linglot-$VERSION-win-x64.zip" \

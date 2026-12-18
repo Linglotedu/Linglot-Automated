@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, DB_FILE, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, migrate, MigrationError, ModeRegistry, Limiter,
-  openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
+  openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID,
   type AiClient, type AlertLimits, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, preMigrateBackupFile, prunePreMigrateBackups, writeFailedHeartbeat,
@@ -423,6 +423,8 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const pipeline = new Pipeline({
       archive, directory, events, asks, commands, resolver: intents, probe: intents, outbox, settings, pinned, clock, log: logger,
       meId: () => o.channel.status().account?.id,
+      // The help template lives in the bundle's assets (not beside the code, which is one file in a release).
+      help: (ids) => renderHelp(ids, join(o.assetsRoot, "templates")),
     });
     launcher.setOverridesProvider(() => settings.overrideDefaults());
     // The launcher leaves alerts (for example the post-update watch) as files; read them now, not at the next start.

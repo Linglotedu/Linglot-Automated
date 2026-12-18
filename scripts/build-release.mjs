@@ -21,6 +21,7 @@ export const NODE_VERSION = "24.24.0";
  */
 export const EXTERNALS = ["better-sqlite3", "zca-js", "nodemailer"];
 
+const MARKER = ".linglot-release-out";
 const BANNER = 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
 
 function run(cmd, args, opts = {}) {
@@ -31,9 +32,10 @@ function run(cmd, args, opts = {}) {
 
 const json = (file) => JSON.parse(readFileSync(file, "utf8"));
 
-/** `YYYY.M.D-<build>` (UTC date). */
+/** `YYYY.M.D-<build>` with the date in Vietnam (UTC+7), the days the center works in; the build number alone orders releases. */
 export function versionFor(now, buildNumber) {
-  return `${now.getUTCFullYear()}.${now.getUTCMonth() + 1}.${now.getUTCDate()}-${buildNumber}`;
+  const vn = new Date(now.getTime() + 7 * 3600_000);
+  return `${vn.getUTCFullYear()}.${vn.getUTCMonth() + 1}.${vn.getUTCDate()}-${buildNumber}`;
 }
 
 function gitCommit() {
@@ -45,19 +47,58 @@ function npmCli() {
   return join(resolve(process.execPath, ".."), "node_modules", "npm", "bin", "npm-cli.js");
 }
 
-/** Installs the externals at the exact versions the root lock holds, then proves it with `npm ls`. */
-function installExternals(stage) {
-  const lock = json(join(repo, "package-lock.json"));
-  const dependencies = {};
-  for (const name of EXTERNALS) {
-    const entry = lock.packages?.[`node_modules/${name}`];
-    if (!entry?.version) throw new Error(`${name} is not in package-lock.json`);
-    dependencies[name] = entry.version;
+/**
+ * A package-lock.json for the externals only: the closure of EXTERNALS (dependencies, optional and peer dependencies)
+ * taken from the root lock with the same paths, versions, `resolved` URLs and integrity hashes. Nothing is resolved
+ * afresh, so what ships is exactly what the repository tested.
+ */
+export function lockSubset(rootLock, externals) {
+  const all = rootLock.packages ?? {};
+  const keep = new Map();
+  const find = (from, name) => {
+    for (let p = from; ; ) {
+      const key = p === "" ? `node_modules/${name}` : `${p}/node_modules/${name}`;
+      if (all[key]) return key;
+      if (p === "") return undefined;
+      const i = p.lastIndexOf("/node_modules/");
+      p = i === -1 ? "" : p.slice(0, i);
+    }
+  };
+  const visit = (key) => {
+    if (keep.has(key)) return;
+    const entry = all[key];
+    keep.set(key, entry);
+    const optional = Object.keys(entry.optionalDependencies ?? {});
+    for (const dep of [...Object.keys(entry.dependencies ?? {}), ...optional, ...Object.keys(entry.peerDependencies ?? {})]) {
+      const found = find(key, dep);
+      if (found) visit(found);
+      else if (!optional.includes(dep) && !(entry.peerDependenciesMeta?.[dep]?.optional)) throw new Error(`${dep} (needed by ${key}) is not in package-lock.json`);
+    }
+  };
+  for (const name of externals) {
+    const key = `node_modules/${name}`;
+    if (!all[key]) throw new Error(`${name} is not in package-lock.json`);
+    visit(key);
   }
+  const packages = {
+    "": { name: "linglot-release", version: "0.0.0", dependencies: Object.fromEntries(externals.map((n) => [n, all[`node_modules/${n}`].version])) },
+  };
+  for (const key of [...keep.keys()].sort()) {
+    const { dev, devOptional, peer, ...entry } = keep.get(key);
+    packages[key] = entry;
+  }
+  return { name: "linglot-release", version: "0.0.0", lockfileVersion: 3, requires: true, packages };
+}
+
+/** Installs the externals from that lock (`npm ci`, no install scripts: better-sqlite3 ships its prebuilt addon), then proves it with `npm ls`. */
+function installExternals(stage) {
+  const lock = lockSubset(json(join(repo, "package-lock.json")), EXTERNALS);
+  const dependencies = lock.packages[""].dependencies;
   writeFileSync(join(stage, "package.json"), `${JSON.stringify({ name: "linglot-release", version: "0.0.0", private: true, type: "module", dependencies }, null, 2)}\n`);
+  writeFileSync(join(stage, "package-lock.json"), `${JSON.stringify(lock, null, 2)}\n`);
   const npm = existsSync(npmCli()) ? [process.execPath, [npmCli()]] : ["npm", []];
   const args = (...a) => [...npm[1], ...a];
-  run(npm[0], args("install", "--omit=dev", "--no-audit", "--no-fund", "--no-package-lock", "--ignore-scripts=false"), { cwd: stage });
+  run(npm[0], args("ci", "--omit=dev", "--ignore-scripts", "--no-audit", "--no-fund"), { cwd: stage });
   run(npm[0], args("ls", "--omit=dev", "--all", ...EXTERNALS), { cwd: stage });
   rmSync(join(stage, "package.json"));
   rmSync(join(stage, "package-lock.json"), { force: true });
@@ -126,8 +167,13 @@ export async function buildRelease(o = {}) {
   const now = o.now ?? new Date();
   const version = o.version ?? versionFor(now, buildNumber);
   const stage = join(outDir, "stage");
+  // Only wipe a folder this script made (or an empty one): a mistyped --out must not delete anything else.
+  if (existsSync(outDir) && readdirSync(outDir).length > 0 && !existsSync(join(outDir, MARKER))) {
+    throw new Error(`${outDir} is not empty and was not made by build-release; refusing to delete it`);
+  }
   rmSync(outDir, { recursive: true, force: true });
   mkdirSync(stage, { recursive: true });
+  writeFileSync(join(outDir, MARKER), "made by scripts/build-release.mjs\n");
 
   if (!o.skipTsc) run(process.execPath, [join(repo, "node_modules", "typescript", "bin", "tsc"), "-b"], { cwd: repo });
 

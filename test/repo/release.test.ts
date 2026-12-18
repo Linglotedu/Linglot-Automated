@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const repo = resolve(import.meta.dirname, "../..");
@@ -39,7 +40,7 @@ afterAll(() => {
 describe("release bundle", () => {
   it("names the version YYYY.M.D-<build> and lists the three release files", () => {
     expect(version).toMatch(/^\d{4}\.\d{1,2}\.\d{1,2}-4242$/);
-    expect(readdirSync(out).sort()).toEqual(["manifest.json", `linglot-${version}-win-x64.zip`, `linglot-${version}-win-x64.zip.sha256`, "stage"].sort());
+    expect(readdirSync(out).sort()).toEqual([".linglot-release-out", "manifest.json", `linglot-${version}-win-x64.zip`, `linglot-${version}-win-x64.zip.sha256`, "stage"].sort());
   });
 
   it("has a complete manifest inside the zip, identical to the manifest asset", () => {
@@ -59,6 +60,49 @@ describe("release bundle", () => {
     expect(bot).toContain(`from "${"zca"}-js"`); // still imported by name, not inlined
     expect(bot).not.toContain("zpw_ver"); // a string from zca-js's own source
     for (const name of ["better-sqlite3", "zca-js", "nodemailer"]) expect(existsSync(join(extracted, "node_modules", name, "package.json"))).toBe(true);
+  });
+
+  it("installs exactly the versions of the root lock, for every package including nested ones", () => {
+    const rootLock = (JSON.parse(readFileSync(join(repo, "package-lock.json"), "utf8")) as { packages: Record<string, { version: string }> }).packages;
+    const seen: string[] = [];
+    const walk = (dir: string): void => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        if (!entry.isDirectory() || entry.name === ".bin") continue;
+        const sub = join(dir, entry.name);
+        if (entry.name.startsWith("@")) {
+          walk(sub);
+          continue;
+        }
+        const pkgFile = join(sub, "package.json");
+        if (existsSync(pkgFile)) {
+          const key = relative(extracted, sub).replace(/\\/g, "/");
+          const have = (JSON.parse(readFileSync(pkgFile, "utf8")) as { version: string }).version;
+          expect(have, key).toBe(rootLock[key]?.version);
+          seen.push(key);
+        }
+        if (existsSync(join(sub, "node_modules"))) walk(join(sub, "node_modules"));
+      }
+    };
+    walk(join(extracted, "node_modules"));
+    expect(seen.length).toBeGreaterThan(10);
+  });
+
+  it("ships the help template where compose looks for it", () => {
+    expect(readFileSync(join(extracted, "assets", "templates", "vi", "help.md"), "utf8")).toContain("Linglot");
+  });
+
+  it("dates versions by the day in Vietnam", async () => {
+    const { versionFor } = (await import(pathToFileURL(join(repo, "scripts", "build-release.mjs")).href)) as { versionFor: (d: Date, n: number) => string };
+    expect(versionFor(new Date("2026-12-18T18:30:00Z"), 7)).toBe("2026.12.19-7"); // 01:30 on the 19th in Vietnam
+    expect(versionFor(new Date("2026-12-18T10:00:00Z"), 8)).toBe("2026.12.18-8");
+  });
+
+  it("refuses to wipe a folder it did not make", () => {
+    const other = join(work, "other");
+    mkdirSync(other);
+    cpSync(fixture, join(other, "keep"), { recursive: true });
+    expect(() => execFileSync(process.execPath, [join(repo, "scripts", "build-release.mjs"), "--out", other, "--skip-tsc"], { stdio: "pipe", cwd: repo })).toThrow();
+    expect(existsSync(join(other, "keep"))).toBe(true);
   });
 
   it("makes launcher.mjs and boot.mjs self-contained", () => {
@@ -88,5 +132,17 @@ describe("release bundle", () => {
     expect(run("self-test")).toContain("ĐẠT");
     run("migrate");
     expect(run("self-test")).toContain("Cập nhật cơ sở dữ liệu chạy được");
+  }, 120_000);
+
+  it("stays compatible: a database with a stored row, created and seeded by one bundle, migrates and checks with another", () => {
+    const prev = join(work, "prev-bundle");
+    cpSync(extracted, prev, { recursive: true }); // stands in for the previous release
+    const data = join(work, "compat");
+    cpSync(fixture, data, { recursive: true });
+    const node = (...args: string[]): string => execFileSync(process.execPath, args, { encoding: "utf8", cwd: work });
+    node(join(prev, "bot.mjs"), "migrate", "--data", data);
+    node(join(repo, "scripts", "seed-compat-db.mjs"), prev, data);
+    node(join(out, "stage", "bot.mjs"), "migrate", "--data", data);
+    expect(node(join(prev, "bot.mjs"), "self-test", "--data", data)).toContain("ĐẠT");
   }, 120_000);
 });

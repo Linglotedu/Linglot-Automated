@@ -40,9 +40,9 @@ export type PipelineDeps = {
 
 const HELP_DIR = fileURLToPath(new URL("../../templates/", import.meta.url));
 
-/** Renders the shipped `core/help` template. */
-export function renderHelp(actionIds: string[]): string {
-  const t = loadTemplates(HELP_DIR).find((x) => x.name === "help" && x.lang === "vi");
+/** Renders the shipped `core/help` template; `templatesDir` is the bundle's `assets/templates` (default: this package's folder). */
+export function renderHelp(actionIds: string[], templatesDir: string = HELP_DIR): string {
+  const t = loadTemplates(templatesDir).find((x) => x.name === "help" && x.lang === "vi");
   if (!t) throw new Error("Template vi/help is missing");
   return renderTemplate(t.source, { actions: actionIds }).trim();
 }
