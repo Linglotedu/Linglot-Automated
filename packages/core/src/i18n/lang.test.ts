@@ -127,4 +127,13 @@ describe("a Telegram alert stays under Telegram's limit", () => {
     expect(text).toContain(`Lỗi\n${long}`);
     expect(text.endsWith("…")).toBe(true);
   });
+
+  it("never cuts an emoji in half (no lone surrogate)", () => {
+    for (let shift = 0; shift < 4; shift++) {
+      const detailEn = `${"y".repeat(400 + shift)}${"👍".repeat(2000)}`;
+      const text = formatAlertText({ level: "warn", key: "k", titleVi: "Lỗi", detailVi: "x".repeat(3000), titleEn: "Error", detailEn, at: new Date() }, "vi+en");
+      expect(text.length).toBeLessThanOrEqual(4000);
+      expect(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(text), `shift ${shift}`).toBe(false);
+    }
+  });
 });

@@ -28,7 +28,10 @@ export function formatAlertText(a: Alert, mode: LangMode = "vi+en"): string {
   const whole = `${ICON[a.level]} ${pickText(`${a.titleVi}\n${a.detailVi}`, en, mode)}`;
   if (whole.length <= TELEGRAM_MAX) return whole;
   // Too long for one Telegram message: the first language stays whole as far as it fits, the rest is cut.
-  return `${whole.slice(0, TELEGRAM_MAX - 1)}…`;
+  // Cut at a code point boundary: half an emoji (a lone surrogate) would make Telegram refuse the whole message.
+  let cut = whole.slice(0, TELEGRAM_MAX - 1);
+  if (/[\uD800-\uDBFF]$/u.test(cut)) cut = cut.slice(0, -1);
+  return `${cut}…`;
 }
 
 /** Telegram refuses a message over 4096 characters; keep a margin. */
