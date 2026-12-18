@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, DB_FILE, Directory, Dispatcher, Drafts,
+  Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, migrate, MigrationError, ModeRegistry, Limiter,
   openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
@@ -177,10 +177,6 @@ export function loadMachineConfigVi(dataDir: string, root?: string): MachineConf
   return machine;
 }
 
-/** Written beside `db/` once a database with a schema exists: from then on a missing database is a loss, not a first start. */
-export const DB_MARKER = "db-created";
-const DB_LOST_VI = "Cơ sở dữ liệu của bot bị mất (thư mục data\\db trống), dù máy này đã từng có. Bot không tự tạo cơ sở dữ liệu mới rỗng — báo Tri để khôi phục từ bản sao lưu";
-const DB_LOST_EN = "The bot's database is missing (the data\\db folder is empty) although this computer had one. The bot does not make a new empty one — tell Tri to restore it from a backup";
 
 /** Leaves a critical alert where the next start (or the launcher) picks it up, when the database cannot hold it. */
 function writePendingAlert(dataDir: string, now: Date, a: { key: string; titleVi: string; detailVi: string; titleEn: string; detailEn: string }): void {
@@ -330,7 +326,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const machine = loadMachineConfigVi(dataDir, o.root);
     log = o.log ?? createLogger({ dir: join(dataDir, "logs"), clock });
     const logger = log;
-    if (!existsSync(join(dataDir, DB_FILE)) && existsSync(join(dataDir, DB_MARKER))) {
+    if (databaseLost(dataDir)) {
       // Opening would create a new empty database and the bot would run on it with nobody told: refuse instead.
       const alert = {
         key: "db.missing", titleVi: "Cơ sở dữ liệu bị mất, bot không khởi động", detailVi: `${DB_LOST_VI}.`,

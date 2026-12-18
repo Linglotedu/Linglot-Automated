@@ -505,6 +505,19 @@ describe("fix round 1: failures that must leave the old bot safe", () => {
     expect(existsSync(join(root, "versions", v(2).version, "BAD"))).toBe(false);
   }, SLOW);
 
+  it("treats migrate's lost-database refusal (exit 5) as untouched: old bot restarted, version not marked bad, the reason named", async () => {
+    const sup = await startWith(v(1));
+    publish({ ...v(2), behavior: { codes: { migrate: 5 } } });
+    const status = await makeUpdater(sup).runUpdate();
+    expect(status.state).toBe("failed");
+    expect(status.messageVi).toContain("Cơ sở dữ liệu của bot bị mất");
+    expect(status.messageEn).toContain("The bot's database is missing");
+    expect(readPointer(root)).toBe(v(1).version);
+    await until(() => calls().length === 6);
+    expect(sup.state).toBe("running");
+    expect(existsSync(join(root, "versions", v(2).version, "BAD"))).toBe(false);
+  }, SLOW);
+
   it("refuses to restore a broken pre-migrate copy: keeps the live database and raises a critical alert", async () => {
     const sup = await startWith(v(1));
     publish({ ...v(2), behavior: { codes: { migrate: 1 }, badCopy: true } });

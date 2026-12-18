@@ -869,6 +869,14 @@ describe("command line", () => {
     expect(err.join("\n")).toContain("chưa thay đổi");
   });
 
+  it("migrate refuses (exit 5) and creates nothing when the database is missing on a machine that had one", async () => {
+    writeFileSync(join(dir, "db-created"), "2026-12-01T00:00:00.000Z\n");
+    expect(await runCli(["migrate"], env())).toBe(5);
+    expect(existsSync(join(dir, "db", "linglot.sqlite"))).toBe(false);
+    expect(err.join("\n")).toContain("Cơ sở dữ liệu của bot bị mất");
+    expect(err.join("\n")).toContain("The bot's database is missing");
+  });
+
   it("lists features with their modes", async () => {
     expect(await runCli(["features"], env())).toBe(0);
     expect(out.join("\n")).toContain("- fixture-status 1.0.0 — Trạng thái thử: nháp");

@@ -160,6 +160,9 @@ const INTERRUPTED = bi(
   "The last update was interrupted (the launcher stopped part-way); the bot runs the version named in current.txt. Check the bot and try again.",
 );
 
+// Same words as the bot's own refusal (@linglot/core DB_LOST_*); the launcher does not import the core.
+const DB_LOST_VI = "Cơ sở dữ liệu của bot bị mất (thư mục data\\db trống), dù máy này đã từng có. Bot không tự tạo cơ sở dữ liệu mới rỗng — báo Tri để khôi phục từ bản sao lưu";
+const DB_LOST_EN = "The bot's database is missing (the data\\db folder is empty) although this computer had one. The bot does not make a new empty one — tell Tri to restore it from a backup";
 const UNTOUCHED = bi("cơ sở dữ liệu chưa bị thay đổi", "the database was not changed");
 const NO_INFO = bi("Chưa có thông tin cập nhật", "No update information yet");
 
@@ -420,11 +423,12 @@ export class Updater {
     const before = this.preMigrateCopies();
     const migrated = await this.bot(dir, ["migrate", "--data", this.dataDir]);
     if (migrated !== 0) {
-      // 2 moved, 3 locked, 4 its own copy failed: migrate stopped before touching the database.
-      const untouched = migrated === 2 || migrated === 3 || migrated === 4;
+      // 2 moved, 3 locked, 4 its own copy failed, 5 the database is lost: migrate stopped before touching the database.
+      const untouched = migrated === 2 || migrated === 3 || migrated === 4 || migrated === 5;
       const restored = untouched ? UNTOUCHED : this.restoreDatabase(before);
       if (!untouched) this.markBad(version, `migrate exited with code ${migrated}`);
       this.o.supervisor.start(); // current.txt still names the old version
+      if (migrated === 5) return this.set("failed", bi(`${DB_LOST_VI}. Chưa cập nhật lên bản ${version}; ${UNTOUCHED.vi}.`, `${DB_LOST_EN}. Version ${version} was not installed; ${UNTOUCHED.en}.`), to);
       return this.set("failed", bi(
         `Cập nhật cơ sở dữ liệu cho bản ${version} thất bại (mã ${migrated}); ${restored.vi}. Bot chạy lại bản ${from}. Báo Tri.`,
         `The database update for version ${version} failed (code ${migrated}); ${restored.en}. The bot runs version ${from} again. Tell Tri.`,

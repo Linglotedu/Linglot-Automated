@@ -2,7 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { copyDatabase, DB_FILE, isMoved, migrateDatabase, openDatabase, preMigrateBackupFile, prunePreMigrateBackups, type MigrationRun } from "@linglot/core";
+import { copyDatabase, databaseLost, DB_FILE, DB_LOST_EN, DB_LOST_VI, isMoved, migrateDatabase, openDatabase, preMigrateBackupFile, prunePreMigrateBackups, type MigrationRun } from "@linglot/core";
 import { acquireBotLock, BotLockedError, MOVED_MESSAGE_VI } from "@linglot/runtime";
 import { loadOptions, type Command } from "./common.js";
 
@@ -13,7 +13,8 @@ const describe = (e: unknown): string => (e instanceof Error ? e.message : Strin
  * (the data folder's lock is taken). The database is first copied with the SQLite backup API to
  * `data/backups/pre-migrate-<time>.sqlite` (the newest 5 are kept); restoring it is the updater's job (M6). Refuses a
  * moved folder (exit 2) and a running bot (exit 3); exit 4 when the pre-migration copy could not be made (the
- * database was not touched). `--dry-run` migrates a copy and prints what would change. Exit 1 when a migration failed.
+ * database was not touched), and exit 5 when the database is missing although this folder had one (A10: never make a new
+ * empty one; nothing is created). `--dry-run` migrates a copy and prints what would change. Exit 1 when a migration failed.
  */
 export const migrateCommand: Command = async (env, { flags, dataDir }) => {
   const dbFile = join(dataDir, DB_FILE);
@@ -61,6 +62,12 @@ export const migrateCommand: Command = async (env, { flags, dataDir }) => {
     throw err;
   }
   try {
+    if (databaseLost(dataDir)) {
+      // Exit 5: like 2-4, nothing was touched; the updater restarts the old version, which refuses to start and alerts.
+      env.err(`✗ ${DB_LOST_VI}.`);
+      env.err(`✗ ${DB_LOST_EN}.`);
+      return 5;
+    }
     mkdirSync(join(dataDir, "db"), { recursive: true });
     if (existsSync(dbFile)) {
       let backup: string;

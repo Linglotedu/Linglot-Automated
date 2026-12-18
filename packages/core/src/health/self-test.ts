@@ -17,6 +17,20 @@ import { CORE_MAINTENANCE_ID, createCoreMaintenance, registerCoreSettings, withC
 /** Where the database lives inside a data folder. */
 export const DB_FILE = join("db", "linglot.sqlite");
 
+/** Written beside `db/` once a database with a schema exists: from then on a missing database is a loss, not a first start. */
+export const DB_MARKER = "db-created";
+export const DB_LOST_VI = "Cơ sở dữ liệu của bot bị mất (thư mục data\\db trống), dù máy này đã từng có. Bot không tự tạo cơ sở dữ liệu mới rỗng — báo Tri để khôi phục từ bản sao lưu";
+export const DB_LOST_EN = "The bot's database is missing (the data\\db folder is empty) although this computer had one. The bot does not make a new empty one — tell Tri to restore it from a backup";
+
+/**
+ * True when the database file is gone although the install marker says this data folder had one (A10). Every path
+ * that can create the database (the bot's start, `migrate`) checks this first and refuses: opening would make a new
+ * empty database and the bot would run on it with nobody told.
+ */
+export function databaseLost(dataDir: string): boolean {
+  return !existsSync(join(dataDir, DB_FILE)) && existsSync(join(dataDir, DB_MARKER));
+}
+
 /**
  * Copies a live database with SQLite's online backup API (never a file copy: the WAL may hold recent writes). The copy
  * is written to `<dest>.tmp`, flushed to disk and only then renamed, so a file under `destFile` is always complete
