@@ -68,7 +68,7 @@ Nếu có tin **"tài khoản đang được dùng ở nơi khác"**:
 2. Mở **Bảng điều khiển**, bấm **Zalo**, rồi bấm nút **Đăng nhập lại**. Trang báo "Đã bắt đầu đăng nhập lại…" và hiện mã QR mới sau vài giây.
 3. Quét mã QR **một lần** bằng Zalo trên điện thoại của tài khoản Linglot, bấm xác nhận. Trang chuyển sang "Đã đăng nhập" là xong.
 
-Nút **Đăng nhập lại** chỉ hiện khi bot đã ngừng kết nối (bị chiếm, hoặc mã QR hết hạn hay hỏng). Khi bot đang tự kết nối lại, trang ghi "Bot đang tự kết nối lại, cô chờ vài phút." và không có nút; khi mã QR đang hiện, trang ghi "Mã QR đang hiện ở trang Zalo, cô quét mã đó.". Mỗi lần tạo mã QR mới đều được đếm, kể cả khi khởi động lại máy: tối đa 1 lần mỗi 2 phút và 5 lần mỗi giờ (bấm nhiều lần liền thì Zalo có thể chặn). Khi vừa đăng nhập, nút mờ đi và trang ghi "có thể bấm lần nữa lúc …". Nếu mã QR đã hết hạn nhiều lần ("Mã QR đã hết hạn nhiều lần mà chưa ai quét…"), cũng bấm **Đăng nhập lại** như trên.
+Nút **Đăng nhập lại** chỉ hiện khi bot đã ngừng kết nối (bị chiếm, hoặc mã QR hết hạn hay hỏng). Khi bot đang tự kết nối lại, trang ghi "Bot đang tự kết nối lại, cô chờ vài phút." và không có nút; khi mã QR đang hiện, trang ghi "Mã QR đang hiện ở trang Zalo, cô quét mã đó.". Mỗi lần tạo mã QR mới đều được đếm, kể cả khi khởi động lại máy: tối đa 1 lần mỗi 2 phút và 5 lần mỗi giờ (bấm nhiều lần liền thì Zalo có thể chặn). Khi vừa tạo mã QR, dưới nút ghi "Nếu cần mã QR mới, bot vừa tạo mã gần đây nên phải chờ tới …". Nếu mã QR đã hết hạn nhiều lần ("Mã QR đã hết hạn nhiều lần mà chưa ai quét…"), cũng bấm **Đăng nhập lại** như trên.
 
 Nếu chỉ thấy **"Zalo: mất kết nối"** mà không có tin bị chiếm: bot tự thử lại, cô chờ. Nếu lý do là "Chưa có mạng, bot đang chờ mạng", máy tính đang mất mạng: kiểm tra Internet; khi có mạng bot tự kết nối (bot thử lại bằng phiên đăng nhập đã lưu mỗi 20 phút, không cần quét mã). Nếu mất kết nối liền hơn 20 phút, Tri nhận tin báo động 🔴 **"Zalo mất kết nối hơn 20 phút"**, và khi kết nối lại thì nhận tin "Zalo đã kết nối lại"; mỗi lần mất kết nối có tin riêng. Khi trang Zalo hiện nút **Đăng nhập lại** mà dòng Zalo vẫn đỏ, cô bấm nút đó: bot thử phiên đăng nhập đã lưu trước (trang báo "Đang kết nối bằng phiên đã lưu…" hoặc "Đã kết nối."), chỉ khi Zalo không nhận phiên đó mới hiện mã QR để quét. Nếu trang báo "Chưa có mạng, bot sẽ tự thử lại", cô không cần bấm thêm. Nút **Đăng nhập lại** chỉ bấm được 1 lần mỗi 2 phút. Nếu bấm rồi mà vẫn không được, dùng nút thứ hai **Quét mã QR mới**: bot tạo mã QR mới ngay (tính vào giới hạn mã QR) để cô quét.
 
@@ -91,7 +91,7 @@ Nếu chỉ thấy **"Zalo: mất kết nối"** mà không có tin bị chiếm
 1. Nếu bot đã tự quay lại: không cần làm gì thêm, bot đang chạy bản cũ. Đừng bấm cập nhật lại; đợi Tri ra bản sửa.
 2. Nếu thấy khung "Sau lần cập nhật gần đây có lỗi" và bot chạy không như trước: bấm **Quay lại bản trước** (xem [Cập nhật](cap-nhat.md)).
 
-**Khi nào nhắn Tri.** Luôn nhắn, để Tri biết bản nào lỗi. Nhắn **ngay** nếu thấy tin "Bản lỗi … vẫn đang chạy — không ghi được con trỏ" (nghĩa là: bot muốn quay về bản cũ mà không quay được, bản lỗi vẫn đang chạy) hoặc "Không dừng được bot cũ" (nghĩa là: bot không tắt được để đổi bản).
+**Khi nào nhắn Tri.** Luôn nhắn, để Tri biết bản nào lỗi. Nhắn **ngay** nếu thấy tin "Không có bản tốt nào đang chạy" (nghĩa là: bot không quay lại được bản cũ và không có bản nào chạy được; bot đang dừng) hoặc "Không dừng được bot cũ" (nghĩa là: bot không tắt được để đổi bản).
 
 ## 4. AI không trả lời
 

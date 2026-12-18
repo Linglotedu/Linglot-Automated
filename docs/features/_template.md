@@ -1,8 +1,8 @@
-# <Tên tính năng bằng tiếng Việt> (<feature-id>)
+# <Tên tính năng bằng tiếng Việt> / <English name> (<feature-id>)
 
 <!--
 Mẫu cho mọi tài liệu tính năng. Chép tệp này thành docs/features/<feature-id>.md và điền từng mục.
-Viết tiếng Việt có dấu, câu ngắn, cho cô Thu Hà đọc được. Xóa khối hướng dẫn này và các chỗ <...> khi điền xong.
+Viết tiếng Việt có dấu, câu ngắn, cho cô Thu Hà đọc được. Mọi câu bot gửi và mọi lệnh ghi cả tiếng Việt và tiếng Anh. Xóa khối hướng dẫn này và các chỗ <...> khi điền xong.
 Một mục không áp dụng thì ghi "Không có." chứ đừng xóa mục.
 -->
 
@@ -25,11 +25,14 @@ packs/linglot/config/defaults.yaml. Chưa có quy định thì ghi "Quyết đ�
 
 ## Lệnh
 
-<Mỗi lệnh gõ trong Zalo: câu gõ, ai được gõ, gõ ở đâu. Không có thì ghi "Không có.">
+<Mỗi lệnh gõ trong Zalo: câu gõ tiếng Việt và tiếng Anh, ai được gõ, gõ ở đâu; lệnh chỉ để xem có được đoán khi gõ sai
+không (`guess`). Không có thì ghi "Không có.">
 
 ## Tin nhắn mẫu
 
-<Đúng từng chữ bot gửi, lấy từ packs/linglot/templates/<feature-id>/vi/*.md. Ghi rõ gửi vào nhóm nào.>
+<Đúng từng chữ bot gửi, bằng tiếng Việt (packs/linglot/templates/<feature-id>/vi/*.md) và tiếng Anh
+(packs/linglot/templates/<feature-id>/en/*.md). Ghi rõ gửi vào nhóm nào và ngôn ngữ theo cài đặt nào
+(`language.control`, `language.staff`, `language.family`).>
 
 ## Duyệt
 
@@ -52,5 +55,5 @@ Mức cao nhất cho phép (maxMode) nếu có.>
 
 <Phạm vi `<feature-id>`: từng khóa, giá trị mặc định, ý nghĩa. Mặc định nằm trong
 packs/linglot/config/defaults.yaml (ghi đè mặc định trong mã của tính năng). Trên một máy, mọi giá trị
-được khai báo trong `settings.fields` (nhãn tiếng Việt, sửa được, cần gõ xác nhận hay chỉ xem) thì hiện ở Bảng
+được khai báo trong `settings.fields` (nhãn tiếng Việt `labelVi` và tiếng Anh `labelEn`, sửa được, cần gõ xác nhận hay chỉ xem) thì hiện ở Bảng
 điều khiển, mục Cài đặt, phần “Sửa cài đặt”.>

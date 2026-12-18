@@ -299,7 +299,7 @@ Linglot morning message, 21/12
 Bot is running normally; Zalo connected.
 Yesterday the bot sent 12 message(s).
 Drafts yesterday: 30
-- group register: 30 messages
+- group registry: 30 messages
 3 group(s) still need someone to confirm them.
 Alerts since last time:
 - The computer's clock is wrong

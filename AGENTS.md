@@ -7,6 +7,11 @@ Who asks you for things:
 - **cô Thu Hà** (owner, not technical). She asks for changes in Vietnamese and cannot review code.
   Explain in plain Vietnamese, one question at a time, no jargon. Her guide for asking you is
   [docs/huong-dan/yeu-cau-tinh-nang.md](docs/huong-dan/yeu-cau-tinh-nang.md).
+- **Staff who read English** (for example a teacher or assistant). They ask in English with
+  [docs/guides/feature-requests.md](docs/guides/feature-requests.md) and say who they are and their role.
+  Work with them in English. A request that changes what families receive, or that the rules reserve for
+  cô Hà (sending to the main groups, a new rule), waits for cô Hà's own "đồng ý"; anything in the core
+  goes to Tri.
 
 Everything cô Hà, the staff and the control room see is **bilingual by design: Vietnamese with
 diacritics (NFC) first, English second**. Every template exists in `vi/` and `en/` (one shared sample),
@@ -23,7 +28,8 @@ examples ("B1.7", "Cô Lan", "Phạm Minh Hiền").
 
 ## Process for every request from a person
 
-1. **Understand.** Restate the request in plain Vietnamese and get the requester's "đúng rồi" before
+1. **Understand.** Restate the request in the requester's language (plain Vietnamese for cô Hà, plain
+   English for staff who wrote in English) and get their confirmation ("đúng rồi" / "yes, that's right") before
    touching anything. Never guess business rules.
 2. **Is it a setting?** If it is a runtime value (a feature mode, a key, which group is the control
    room, who is BQL, a time or number in a feature's settings), tell the requester how to change it
@@ -32,7 +38,7 @@ examples ("B1.7", "Cô Lan", "Phạm Minh Hiền").
    with the date and who asked.
 4. **Document first.** Create or update `docs/features/<id>.md` from
    [docs/features/_template.md](docs/features/_template.md): purpose, who it serves, when it runs,
-   which rule, exact Vietnamese messages, approvals, what can go wrong, how to switch it off.
+   which rule, exact messages in Vietnamese and English, approvals, what can go wrong, how to switch it off.
 5. **Stay in the lane.** Content = config defaults and templates only. Code = only inside
    `packs/linglot/` unless the core truly lacks something; then stop and tell Tri.
 6. **Test.** Tests for the new behaviour, including a simulated week. `npm run check` must pass.
@@ -115,7 +121,11 @@ Rules the code enforces, and what to do about them:
   Vietnamese, a blank line, English, as one message (a long one is split per language). A data value
   that differs by language is passed as `{ vi, en }` and renders in each template's own language. A
   person's own words (a broadcast body, a name) are passed once and never translated. Alerts carry
-  `titleEn`/`detailEn` (the type requires them).
+  `titleEn`/`detailEn` (the type requires them). An action that describes its approval gives `describeVi`
+  and `describeEn` together (the bus refuses one without the other); an action's reply is `biMessage(b)`
+  (`messageVi` + `messageEn`). A reason or error a person reads (health, family hold, feature load,
+  launcher state, settings refusal) carries its English beside the Vietnamese from where it is made; never
+  translate at display time.
 - **Migrations** are embedded strings with `owner: "<id>"` and ids `001_init`, `002_...`. Tables are
   named `f_<id with - as _>_...`. Additive only: no `DROP`, no `RENAME`, no `ADD COLUMN ... NOT NULL`
   without `DEFAULT`. A released migration is never edited (CI compares with the last release). Lint

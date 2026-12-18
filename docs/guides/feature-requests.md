@@ -43,7 +43,7 @@ If the screen looks strange, the assistant asks something you do not understand,
 Template:
 
 ```
-Hello. I work at the Linglot centre. Please read AGENTS.md and follow its process exactly.
+Hello. I am <your name>, <your role, e.g. teacher of class B1.7> at the Linglot centre. Please read AGENTS.md and follow its process exactly.
 
 What I want: <what the bot should do, in a sentence or two>
 For whom: <management / teachers / parents / students, which class>

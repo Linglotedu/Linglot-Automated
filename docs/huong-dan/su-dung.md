@@ -298,7 +298,7 @@ Tin buổi sáng của Linglot, 21/12
 Bot: chạy bình thường; Zalo đã kết nối.
 Hôm qua bot đã gửi 12 tin.
 Tin nháp hôm qua: 30
-- sổ nhóm: 30 tin
+- sổ nhóm Zalo: 30 tin
 Có 3 nhóm chưa có người xác nhận.
 Cảnh báo từ lần trước:
 - Đồng hồ máy tính bị lệch
@@ -309,7 +309,7 @@ Linglot morning message, 21/12
 Bot is running normally; Zalo connected.
 Yesterday the bot sent 12 message(s).
 Drafts yesterday: 30
-- group register: 30 messages
+- group registry: 30 messages
 3 group(s) still need someone to confirm them.
 Alerts since last time:
 - The computer's clock is wrong

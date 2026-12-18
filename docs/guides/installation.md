@@ -103,7 +103,7 @@ Important:
 
 - Scan **once**. Do not scan again and again during the day: Zalo may get suspicious and lock the account.
 - Do not sign in to the Linglot account on Zalo for desktop (Zalo PC) or Zalo Web on another computer at the same time. If two places fight over one account, the bot stops by itself to keep the account safe (see [When something goes wrong](troubleshooting.md), section 2). Zalo on the phone works as usual.
-- If the page says "The QR code expired several times without being scanned, so the bot stopped making new ones.", press **Sign in again** right under that box: a new QR code appears in a few seconds. Every new QR code the bot makes (including the ones it makes on its own at start-up) counts: at most 1 every 2 minutes and 5 an hour, even across a restart (so Zalo does not block it). Right after a sign-in the button is greyed out; if the bot has to wait, the page says "The bot signed in several times just now, so it waits until … to make a new QR code". If it still does not work, message Tri.
+- If the page says "The QR code expired several times without being scanned, so the bot stopped making new ones.", press **Sign in again** right under that box: a new QR code appears in a few seconds. Every new QR code the bot makes (including the ones it makes on its own at start-up) counts: at most 1 every 2 minutes and 5 an hour, even across a restart (so Zalo does not block it). Right after a new QR code, the line under the button says "If a new QR code is needed, it made one recently and must wait until …"; if the bot has to wait, the page says "The bot signed in several times just now, so it waits until … to make a new QR code". If it still does not work, message Tri.
 
 ## Step 6: Choose the groups and the people
 
