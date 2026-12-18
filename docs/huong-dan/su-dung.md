@@ -105,6 +105,8 @@ Nhóm điều hành là nhóm Zalo đã chọn ở trang Cài đặt (ô "Nhóm 
 | Xem bot đã gửi gì | `Đã gửi gì hôm nay` (thêm `lớp B1.7` nếu muốn) | `What was sent today` (thêm `class B1.7`) |
 | Gửi thông báo | `Gửi các nhóm B1.7, B2.2: nội dung` | `Send to groups B1.7, B2.2: message` |
 | Bỏ tin đang giữ | `Hủy tin giữ` | `Cancel held` |
+| Dừng ngay mọi tin bot đang gửi | `Dừng gửi` | `Stop sending` |
+| Cho bot gửi lại sau khi dừng | `Tiếp tục gửi` | `Resume sending` |
 | Xem bot làm được gì | `Hướng dẫn` hoặc `Giúp` | `Help` |
 | Đọc lại danh sách nhóm | `Đồng bộ nhóm` | `Sync groups` |
 | Xem nhóm đang chờ xác nhận | `Nhóm chưa khớp` | `Unmatched groups` |
@@ -223,6 +225,8 @@ Cũng có thể ghi "tất cả nhóm chính" (hoặc "all main groups") hay "th
 
 Nội dung đã xem trước thì không sửa được. Muốn đổi chữ, cô trả lời "không" để hủy rồi gõ lệnh mới.
 
+**Dừng khẩn cấp.** Lỡ duyệt nhầm, hoặc thấy bot gửi gì không đúng, cô gõ `Dừng gửi` (không cần duyệt). Bot dừng ngay đợt gửi hàng loạt đang chạy và giữ lại mọi tin khác, chỉ còn gửi vào nhóm điều hành và nhắn riêng cho ban quản lý. Bot trả lời, ví dụ, "Đã dừng gửi: bot không gửi tin nào nữa, trừ vào nhóm điều hành. - Đợt gửi hàng loạt đã dừng: 3/10 nhóm đã nhận tin." Đợt đã dừng thì không chạy lại; muốn gửi tiếp cho các nhóm còn lại, cô gõ lệnh mới. Khi đang dừng, "Trạng thái" có dòng "Đang dừng gửi (từ 14:05 21/12)…" và lệnh "Gửi các nhóm" bị từ chối. Muốn bot gửi lại, cô gõ `Tiếp tục gửi`; bot xin duyệt bằng mã #A, và chỉ gửi lại sau khi ban quản lý duyệt. Những tin đã giữ trong lúc dừng sẽ được gửi đi khi đó.
+
 ### Xem bot làm được gì
 
 Cô gõ `Hướng dẫn` (hoặc "Giúp", "Help"). Bot trả lời danh sách các lệnh, tiếng Việt trước:
@@ -234,6 +238,8 @@ Phòng điều khiển làm được các việc sau (dành cho ban quản lý):
 - "Gửi các nhóm B1.7, B2.2: nội dung" hoặc "Gửi các nhóm tất cả nhóm chính: nội dung": mình đưa bản xem trước, ban quản lý trả lời "ok" kèm mã #A thì mới gửi.
 - Mỗi sáng 07:30 mình gửi một tin tóm tắt vào nhóm này.
 - "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng.
+- "Dừng gửi": dừng ngay mọi tin bot đang gửi (kể cả đợt gửi hàng loạt đang chạy), trừ tin vào nhóm này. Không cần duyệt.
+- "Tiếp tục gửi": cho bot gửi trở lại sau khi đã dừng; cần ban quản lý duyệt.
 
 The control room can do the following (for the management):
 - "Status": see how the bot is running.

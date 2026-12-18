@@ -105,6 +105,8 @@ In any other group the bot does not answer commands.
 | See what was sent | `Đã gửi gì hôm nay` (add `lớp B1.7` if you like) | `What was sent today` (add `class B1.7`) |
 | Send an announcement | `Gửi các nhóm B1.7, B2.2: nội dung` | `Send to groups B1.7, B2.2: message` |
 | Drop a held message | `Hủy tin giữ` | `Cancel held` |
+| Stop at once everything the bot is sending | `Dừng gửi` | `Stop sending` |
+| Let the bot send again after a stop | `Tiếp tục gửi` | `Resume sending` |
 | See what the bot can do | `Hướng dẫn` or `Giúp` | `Help` |
 | Re-read the group list | `Đồng bộ nhóm` | `Sync groups` |
 | See groups waiting for confirmation | `Nhóm chưa khớp` | `Unmatched groups` |
@@ -223,6 +225,8 @@ Instead of class codes you can write "all main groups" (or "tất cả nhóm ch�
 
 A previewed message cannot be edited. To change the wording, answer "no" to cancel it and type a new command.
 
+**Emergency stop.** If something was approved by mistake, or the bot is sending something wrong, type `Stop sending` (no approval needed). The bot stops the running broadcast at once and holds every other message; it then writes only to the control group and in direct messages to the management. It answers, for example, "Sending stopped: the bot sends nothing more, except to the control group. - Broadcast stopped: 3/10 group(s) had received it." A stopped broadcast does not start again; to reach the remaining groups, type a new command. While sending is stopped, "Status" shows "Sending is stopped (since 14:05 21/12)…" and "Send to groups" is refused. To let the bot send again, type `Resume sending`; the bot asks for an approval with an #A code and sends again only once the management approves. The messages held during the stop then go out.
+
 ### Seeing what the bot can do
 
 Type `Help` (or "Hướng dẫn", "Giúp"). The bot lists its commands, Vietnamese first:
@@ -237,6 +241,8 @@ The control room can do the following (for the management):
 - "Send to groups B1.7, B2.2: message" or "Send to groups all main groups: message": I show a preview, and it is sent only after the management replies "ok" with the #A code.
 - Every morning at 07:30 I post a summary in this group.
 - "Cancel held": drop approved messages that are being held until the morning.
+- "Stop sending": stop at once every message the bot is sending (a running broadcast included), except messages to this group. No approval needed.
+- "Resume sending": let the bot send again after a stop; the management must approve.
 ```
 
 ### People outside the management

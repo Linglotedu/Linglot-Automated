@@ -3,8 +3,8 @@ import { z } from "zod";
 import { biMessage, biText, defineAction, type Bi } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import {
-  alreadyStarted, answer, cancelHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, resolveTargets, sentTodayText, startBroadcast, statusText, targetsAllowed,
-  threadKindOf, TRIAL_REFUSAL, viewOf, WRONG_PLACE, type Ctx, type ReplyTo,
+  alreadyStarted, answer, cancelHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
+  stopSendingText, targetsAllowed, threadKindOf, TRIAL_REFUSAL, viewOf, WRONG_PLACE, type Ctx, type ReplyTo,
 } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -103,6 +103,7 @@ export const broadcastAction = defineAction({
   async run(actx, a) {
     const ctx = needCtx(actx);
     if (!placeAllowed(ctx, actx.requester)) return answer(actx, WRONG_PLACE);
+    if (ctx.pack.sendingStopped()) return answer(actx, STOPPED_REFUSAL);
     const found = resolveTargets(ctx, a.targets);
     if (!found.ok) return answer(actx, found.reason);
     // In shadow the preview is only shown as a draft: no approval is opened and nothing can be sent.
@@ -154,6 +155,10 @@ export const broadcastSendAction = defineAction({
       tell(TRIAL_REFUSAL);
       return Promise.resolve({ ...biMessage(TRIAL_REFUSAL), data: { refused: true } });
     }
+    if (ctx.pack.sendingStopped()) {
+      tell(STOPPED_REFUSAL);
+      return Promise.resolve({ ...biMessage(STOPPED_REFUSAL), data: { refused: true } });
+    }
     // Safe to run twice: the same command never makes a second broadcast.
     if (alreadyStarted(ctx, a.nonce)) return Promise.resolve(biMessage({ vi: "Tin này đã được gửi đi rồi.", en: "This message has already been sent." }));
     const by = r.kind === "person" ? r.zaloId : r.kind;
@@ -170,4 +175,75 @@ export const broadcastSendAction = defineAction({
   },
 });
 
-export const controlRoomActions = [statusAction, sentTodayAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, cancelHeldAction];
+/**
+ * "Dừng gửi" / "stop sending": the emergency stop. No approval: stopping is the safe direction. Every send except to the
+ * control group and staff DMs waits, and every running broadcast is cancelled. In shadow nothing changes.
+ */
+export const stopSendingAction = defineAction({
+  id: "control.stopSending",
+  feature: FEATURE_ID,
+  args: z.object({ nonce }),
+  permission: [...PERMISSION],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run(actx) {
+    const ctx = needCtx(actx);
+    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
+    if (actx.mode === "shadow") {
+      return Promise.resolve(answer(actx, { vi: "(Chế độ thử) Chưa dừng gì; bot vẫn gửi như thường.", en: "(Trial mode) Nothing stopped; the bot sends as usual." }));
+    }
+    const r = actx.requester;
+    const results = ctx.pack.stopSending(r.kind === "person" ? r.zaloId : r.kind);
+    return Promise.resolve(answer(actx, stopSendingText(results)));
+  },
+});
+
+/** "Tiếp tục gửi" / "resume sending", step one: says when nothing is stopped; otherwise asks for the approval of step two. */
+export const resumeSendingAction = defineAction({
+  id: "control.resumeSending",
+  feature: FEATURE_ID,
+  args: z.object({ nonce }),
+  permission: [...PERMISSION],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  async run(actx, a) {
+    const ctx = needCtx(actx);
+    if (!placeAllowed(ctx, actx.requester)) return answer(actx, WRONG_PLACE);
+    if (actx.mode === "shadow") return answer(actx, { vi: "(Chế độ thử) Chưa thay đổi gì.", en: "(Trial mode) Nothing changed." });
+    if (!ctx.pack.sendingStopped()) return answer(actx, { vi: "Bot không dừng gửi nên không có gì để tiếp tục.", en: "Sending is not stopped, so there is nothing to resume." });
+    const out = await ctx.pack.run({ action: "control.resumeSend", args: { nonce: a.nonce }, requester: actx.requester, reason: actx.reason });
+    if (out.status === "awaiting_confirmation") {
+      const code = out.askCode ?? "#A";
+      return biMessage({ vi: `Mình đã xin ban quản lý duyệt việc gửi lại (${code}).`, en: `I have asked the management to approve sending again (${code}).` });
+    }
+    if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
+    return biMessage({ vi: "Chưa tiếp tục gửi được.", en: "Sending could not be resumed." });
+  },
+});
+
+/** Step two, reached only through `control.resumeSending` and only after its approval. */
+export const resumeSendAction = defineAction({
+  id: "control.resumeSend",
+  feature: FEATURE_ID,
+  args: z.object({ nonce }),
+  permission: [...PERMISSION],
+  internal: true,
+  idempotencyKey: (a) => a.nonce,
+  requiresApproval: { role: "bql" },
+  describeVi: () => "Cho bot gửi tin trở lại? (Bot đang dừng gửi vì lệnh “dừng gửi”; tin đang chờ sẽ được gửi đi.)",
+  describeEn: () => "Let the bot send again? (Sending was stopped with “stop sending”; the messages waiting will go out.)",
+  run(actx) {
+    const ctx = needCtx(actx);
+    if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: "(Chế độ thử) Chưa thay đổi gì.", en: "(Trial mode) Nothing changed." }));
+    ctx.pack.resumeSending();
+    const control = ctx.pack.pinned().controlGroupId;
+    const text: Bi = { vi: "Bot gửi tin trở lại như thường.", en: "The bot is sending again as usual." };
+    if (control !== undefined) actx.send({ threadId: control, threadKind: "group", ...biText(text) });
+    return Promise.resolve(biMessage(text));
+  },
+});
+
+export const controlRoomActions = [
+  statusAction, sentTodayAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, cancelHeldAction, stopSendingAction, resumeSendingAction,
+  resumeSendAction,
+];
