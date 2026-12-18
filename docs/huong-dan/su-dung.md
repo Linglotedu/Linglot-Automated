@@ -1,14 +1,24 @@
 # Dùng Linglot hằng ngày
 
+*English: [Using Linglot every day](../guides/daily-use.md)*
+
 Hướng dẫn này nói cô dùng bot mỗi ngày thế nào: xem Bảng điều khiển, ra lệnh trong nhóm điều hành, đọc tin buổi sáng, trả lời các mã #G và #A, và xem bản nháp.
 
 Tên người, tên lớp trong các ví dụ dưới đây là tên bịa.
+
+**Hai thứ tiếng.** Mọi tin bot gửi vào nhóm điều hành, nhóm thử nghiệm, cho nhân viên, cùng cảnh báo Telegram và e-mail, có tiếng Việt trước, một dòng trống, rồi tiếng Anh, trong cùng một tin. Tin cho học viên và phụ huynh chỉ có tiếng Việt. Muốn đổi, xem phần **Ngôn ngữ** ở "Trang Cài đặt" bên dưới. Các ví dụ trong hướng dẫn này là tin như bot gửi với cài đặt mặc định.
 
 ## Mở Bảng điều khiển
 
 Bấm đúp biểu tượng **Bảng điều khiển Linglot** trên màn hình nền. Trang mở trong trình duyệt, chỉ mở được trên chính máy cài bot.
 
-Trên cùng là thanh menu xanh với năm nút: **Trạng thái**, **Zalo**, **Tính năng**, **Cài đặt**, **Bảo trì**.
+Trên cùng là thanh menu xanh với năm nút: **Trạng thái**, **Zalo**, **Tính năng**, **Cài đặt**, **Bảo trì**. Góc trên bên phải có ba chữ **Tiếng Việt · English · Song ngữ** để chọn ngôn ngữ của trang:
+
+- **Song ngữ** (mặc định): mỗi chữ tiếng Việt có tiếng Anh nhỏ hơn, màu xám, ở ngay dưới.
+- **Tiếng Việt**: chỉ tiếng Việt.
+- **English**: chỉ tiếng Anh.
+
+Mỗi trình duyệt nhớ lựa chọn của mình; đổi ở đây không đổi gì của bot.
 
 Nếu trình duyệt báo "Cần mã truy cập. Mở Bảng điều khiển bằng biểu tượng trên màn hình nền.", cô đóng trang và mở lại bằng biểu tượng (đừng gõ địa chỉ bằng tay).
 
@@ -58,26 +68,74 @@ Mới cài, mọi tính năng ở mức **nháp**: cô gõ lệnh trong Zalo th�
 
 ## Trang Cài đặt: sửa một cài đặt
 
-Phần **Sửa cài đặt** liệt kê các cài đặt cô được xem, mỗi nhóm một dòng gập (ví dụ "Phòng điều khiển", "Hàng đợi gửi tin", "Tự cập nhật"). Mỗi dòng trong bảng có: tên cài đặt bằng tiếng Việt (ví dụ "Giờ gửi tin buổi sáng vào nhóm điều hành"), ô giá trị và nút **Lưu**, và giá trị mặc định.
+Phần **Sửa cài đặt** liệt kê các cài đặt cô được xem, mỗi nhóm một dòng gập (ví dụ "Phòng điều khiển", "Hàng đợi gửi tin", "Tự cập nhật", "Ngôn ngữ"). Mỗi dòng trong bảng có: tên cài đặt (ví dụ "Giờ gửi tin buổi sáng vào nhóm điều hành"), ô giá trị và nút **Lưu**, và giá trị mặc định.
 
 Có ba loại dòng:
 
-- Dòng thường (giờ gửi tin, giờ tự cập nhật, số ngày giữ dữ liệu…): cô sửa rồi bấm **Lưu**.
-- Dòng giới hạn gửi tin và giờ im lặng: ngoài ô giá trị còn ô "Gõ chữ THAY DOI để xác nhận". Đây là giới hạn giữ cho tài khoản Zalo an toàn: chỉ đổi khi Tri đồng ý.
+- Dòng thường (giờ gửi tin, giờ tự cập nhật, số ngày giữ dữ liệu, ngôn ngữ tin nhắn…): cô sửa rồi bấm **Lưu**.
+- Dòng giới hạn gửi tin và giờ im lặng: ngoài ô giá trị còn ô "Gõ chữ THAY DOI (hoặc CHANGE) để xác nhận". Đây là giới hạn giữ cho tài khoản Zalo an toàn: chỉ đổi khi Tri đồng ý.
 - Dòng ghi "Chỉ xem: nhờ Tri đổi." (ví dụ lưu nội dung tin của phụ huynh, nơi gửi thông báo, nhà cung cấp AI): cô chỉ xem, nhờ Tri đổi.
 
 1. Bấm vào dòng gập của nhóm để mở bảng.
-2. Sửa ô giá trị. Giờ thì chọn giờ và phút; bật/tắt thì chọn **bật** hoặc **tắt**. Với dòng giới hạn, gõ thêm `THAY DOI` vào ô xác nhận.
+2. Sửa ô giá trị. Giờ thì chọn giờ và phút; bật/tắt thì chọn **bật** hoặc **tắt**. Với dòng giới hạn, gõ thêm `THAY DOI` (hoặc `CHANGE`) vào ô xác nhận.
 3. Bấm **Lưu** ở đúng dòng đó.
 4. Trang báo "Đã lưu …" và cài đặt có hiệu lực ngay. Nếu giá trị sai, trang báo đỏ "… không hợp lệ …" và không lưu gì.
 
-Cài đặt đã sửa hiện ở phần **Cài đặt đã chỉnh riêng**, có nút **Đặt lại** để quay về mặc định. Với giới hạn gửi tin và giờ im lặng, nút **Đặt lại** cũng cần gõ `THAY DOI`. Dòng ghi "Mục này Tri đổi." thì không có nút: Tri đặt lại giúp. Mỗi lần sửa hay đặt lại được ghi ở **Lịch sử thay đổi cài đặt** (lúc nào, giá trị trước và sau). Không chắc thì hỏi Tri trước khi đổi.
+Cài đặt đã sửa hiện ở phần **Cài đặt đã chỉnh riêng**, có nút **Đặt lại** để quay về mặc định. Với giới hạn gửi tin và giờ im lặng, nút **Đặt lại** cũng cần gõ `THAY DOI` (hoặc `CHANGE`). Dòng ghi "Mục này Tri đổi." thì không có nút: Tri đặt lại giúp. Mỗi lần sửa hay đặt lại được ghi ở **Lịch sử thay đổi cài đặt** (lúc nào, giá trị trước và sau). Không chắc thì hỏi Tri trước khi đổi.
+
+### Ngôn ngữ tin nhắn
+
+Dòng gập **Ngôn ngữ** có ba dòng, mỗi dòng cho một nhóm người đọc:
+
+- tin gửi vào nhóm điều hành, nhóm thử nghiệm, Telegram và e-mail (mặc định **Song ngữ**);
+- tin gửi cho nhân viên (mặc định **Song ngữ**);
+- tin gửi cho học viên và phụ huynh (mặc định **Tiếng Việt**).
+
+Mỗi dòng chọn được **Tiếng Việt**, **Tiếng Anh** hoặc **Song ngữ (tiếng Việt trước, tiếng Anh sau)**. Bấm **Lưu** ở dòng đó; tin gửi sau đó theo ngôn ngữ mới. Lời của chính cô (ví dụ nội dung một thông báo) luôn được gửi đúng như cô gõ, không dịch.
 
 ## Ra lệnh cho bot trong nhóm điều hành
 
-Nhóm điều hành là nhóm Zalo đã chọn ở trang Cài đặt (ô "Nhóm điều khiển"). Lệnh cũng dùng được trong nhóm thử nghiệm, hoặc nhắn riêng cho tài khoản Linglot. Chỉ người là **ban quản lý** mới dùng được. Gõ có dấu hay không dấu, chữ hoa hay thường đều được.
+Nhóm điều hành là nhóm Zalo đã chọn ở trang Cài đặt (ô "Nhóm điều khiển"). Lệnh cũng dùng được trong nhóm thử nghiệm, hoặc nhắn riêng cho tài khoản Linglot. Chỉ người là **ban quản lý** mới dùng được. Gõ có dấu hay không dấu, chữ hoa hay thường đều được, và mỗi lệnh có cả cách gõ tiếng Anh (bảng bên dưới).
 
 Ở nhóm khác, bot không trả lời lệnh.
+
+| Việc | Gõ tiếng Việt | Gõ tiếng Anh |
+|---|---|---|
+| Xem tình hình bot | `Trạng thái` hoặc `Tình hình bot` | `Status` hoặc `Bot status` |
+| Xem bot đã gửi gì | `Đã gửi gì hôm nay` (thêm `lớp B1.7` nếu muốn) | `What was sent today` (thêm `class B1.7`) |
+| Gửi thông báo | `Gửi các nhóm B1.7, B2.2: nội dung` | `Send to groups B1.7, B2.2: message` |
+| Bỏ tin đang giữ | `Hủy tin giữ` | `Cancel held` |
+| Xem bot làm được gì | `Hướng dẫn` hoặc `Giúp` | `Help` |
+| Đọc lại danh sách nhóm | `Đồng bộ nhóm` | `Sync groups` |
+| Xem nhóm đang chờ xác nhận | `Nhóm chưa khớp` | `Unmatched groups` |
+
+### Gõ sai một chút cũng được
+
+Bot hiểu lệnh khi cô gõ thiếu dấu, sai một chữ, đảo hai từ, hay khi bàn phím còn để Telex/VNI (ví dụ `trangj thais` hoặc `tra5ng tha1i` vẫn là "Trạng thái"):
+
+- Lệnh chỉ để **xem** (trạng thái, đã gửi gì, hướng dẫn, nhóm chưa khớp): nếu bot chắc chắn thì làm luôn.
+- Nếu bot chưa chắc, bot hỏi lại, ví dụ cô gõ `tình hình`:
+
+  ```
+  Ý cô là “Trạng thái”? Trả lời 'đúng'.
+
+  Did you mean “Status”? Reply 'yes'.
+  ```
+
+  Cô trả lời `đúng` (hoặc `yes`) trong vòng 10 phút thì bot làm. Chỉ người đã gõ lệnh mới trả lời được câu hỏi đó.
+- Lệnh **gửi tin, hủy tin, hay đổi gì đó** thì bot không bao giờ tự làm khi phải đoán. Bot chỉ nhắc cách gõ đúng, ví dụ cô gõ `huy tin giuu`:
+
+  ```
+  Ý cô là “Hủy tin giữ”? Lệnh này cần gõ đúng mẫu, ví dụ:
+  hủy tin giữ
+
+  Did you mean “Cancel held”? This command must be typed exactly, for example:
+  cancel held
+  ```
+
+- Nếu cô gọi bot ("Linglot …") mà bot không hiểu, bot gợi ý 2–3 lệnh gần nhất kèm ví dụ.
+
+Tin không gọi bot và không giống lệnh nào (chuyện trò trong nhóm) thì bot im lặng.
 
 ### Hỏi tình hình bot
 
@@ -95,9 +153,15 @@ Zalo: đã kết nối (Linglot).
 Hàng đợi: 0 tin chờ gửi, 3 tin nháp.
 Hôm nay đã gửi 5 tin.
 Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm.
+
+Linglot is running normally (version 2026.12.20-57).
+Zalo: connected (Linglot).
+Queue: 0 message(s) waiting, 3 draft(s).
+Sent today: 5 message(s).
+Trial phase: messages go to the test group only.
 ```
 
-"Tình hình bot" cũng được.
+"Tình hình bot", "Status" hay "Bot status" cũng được.
 
 ### Hỏi bot đã gửi gì hôm nay
 
@@ -107,21 +171,25 @@ Cô gõ `Bot đã gửi gì hôm nay`. Bot trả lời:
 Hôm nay (21/12) bot đã gửi 14 tin:
 - trả lời lệnh: 9 tin
 - xin duyệt: 5 tin
+
+Today (21/12) the bot sent 14 messages:
+- command replies: 9 messages
+- approval requests: 5 messages
 ```
 
 Muốn xem một lớp, cô gõ `Đã gửi gì hôm nay lớp B1.7`. Bot chỉ đếm số tin, không chép lại nội dung.
 
 ### Nhờ bot gửi thông báo tới nhiều nhóm
 
-Cô gõ "Gửi các nhóm", tên các lớp, dấu hai chấm, rồi nội dung:
+Cô gõ "Gửi các nhóm" (hoặc "Send to groups"), tên các lớp, dấu hai chấm, rồi nội dung:
 
 ```
 Gửi các nhóm B1.7, B2.2: Mai cả lớp nghỉ học.
 ```
 
-Cũng có thể ghi "tất cả nhóm chính" hoặc "thử nghiệm" thay cho tên lớp.
+Cũng có thể ghi "tất cả nhóm chính" (hoặc "all main groups") hay "thử nghiệm" (hoặc "test group") thay cho tên lớp. Nội dung được gửi đúng như cô gõ, không dịch.
 
-1. Bot trả lời "Mình đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (#A1)."
+1. Bot trả lời "Mình đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (#A1)." (kèm câu tiếng Anh bên dưới).
 2. Trong nhóm điều hành, bot gửi bản xem trước:
 
    ```
@@ -134,10 +202,20 @@ Cũng có thể ghi "tất cả nhóm chính" hoặc "thử nghiệm" thay cho t
    Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm, nên dù được duyệt tin này cũng chưa được gửi đi.
    Trả lời "ok" kèm mã dưới đây để gửi, hoặc "không" để hủy.
    #A1
+
+   Preview of the message to 2 group(s):
+   - B1.7 NHÓM CHÍNH
+   - B2.2 NHÓM CHÍNH
+   Message:
+   Mai cả lớp nghỉ học.
+
+   Trial phase: messages go to the test group only, so even if approved this message will not be sent.
+   Reply "ok" with the code below to send it, or "no" to cancel.
+   #A1
    ```
 
 3. Một người ban quản lý duyệt (xem "Trả lời mã #A" bên dưới).
-4. Bot gửi lần lượt từng nhóm, mỗi nhóm cách nhau 15 đến 40 giây, và báo tiến độ nhiều nhất hai lần, ví dụ "Đã xử lý 2/4 nhóm, đang gửi tiếp." rồi "Gửi xong: 4/4 nhóm đã nhận tin."
+4. Bot gửi lần lượt từng nhóm, mỗi nhóm cách nhau 15 đến 40 giây, và báo tiến độ nhiều nhất hai lần, ví dụ "Đã xử lý 2/4 nhóm, đang gửi tiếp." rồi "Gửi xong: 4/4 nhóm đã nhận tin." (mỗi tin kèm câu tiếng Anh).
 
 **Giai đoạn thử.** Hiện nay bot chỉ được gửi vào nhóm thử nghiệm. Gửi tới nhóm lớp thì bản xem trước vẫn hiện đủ, nhưng khi duyệt bot trả lời "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi." Muốn thử thật, cô gõ `Gửi các nhóm thử nghiệm: Chiều nay bot thử gửi tin.`
 
@@ -147,7 +225,7 @@ Nội dung đã xem trước thì không sửa được. Muốn đổi chữ, c�
 
 ### Xem bot làm được gì
 
-Cô gõ `Hướng dẫn` (hoặc "Giúp"). Bot trả lời:
+Cô gõ `Hướng dẫn` (hoặc "Giúp", "Help"). Bot trả lời danh sách các lệnh, tiếng Việt trước:
 
 ```
 Phòng điều khiển làm được các việc sau (dành cho ban quản lý):
@@ -156,11 +234,15 @@ Phòng điều khiển làm được các việc sau (dành cho ban quản lý):
 - "Gửi các nhóm B1.7, B2.2: nội dung" hoặc "Gửi các nhóm tất cả nhóm chính: nội dung": mình đưa bản xem trước, ban quản lý trả lời "ok" kèm mã #A thì mới gửi.
 - Mỗi sáng 07:30 mình gửi một tin tóm tắt vào nhóm này.
 - "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng.
+
+The control room can do the following (for the management):
+- "Status": see how the bot is running.
+…
 ```
 
 ### Người không phải ban quản lý
 
-Nếu một người không có quyền gõ lệnh (và gọi bot), bot trả lời đúng một câu: "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé." Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**.
+Nếu một người không có quyền gõ lệnh (và gọi bot), bot trả lời đúng một câu (kèm tiếng Anh): "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé." Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**.
 
 ## Trả lời mã #A (duyệt)
 
@@ -170,11 +252,11 @@ Mỗi việc cần duyệt có một mã như **#A1**, **#A2**. Trong nhóm, cô
 2. Bấm trả lời (trích dẫn) đúng tin xem trước rồi gõ `ok`.
 3. Thả biểu tượng 👍 vào tin xem trước.
 
-Bot trả lời "Đã duyệt #A1." rồi bắt đầu làm.
+Bot trả lời "Đã duyệt #A1." (và "#A1 approved.") rồi bắt đầu làm.
 
-- Chữ dùng để duyệt: ok, oke, okay, đồng ý, duyệt, chuẩn, 👍.
-- Chữ dùng để từ chối: không, từ chối, hủy. Ví dụ `#A1 không`. Bot trả lời "#A1 đã bị từ chối."
-- Câu khác, ví dụ "#A1 ok nhưng đổi giờ", **không** phải là duyệt. Bot trả lời "Chưa duyệt #A1. Gõ 'ok' để duyệt hoặc 'không' để từ chối."
+- Chữ dùng để duyệt: ok, oke, okay, yes, approve, đồng ý, duyệt, chuẩn, 👍.
+- Chữ dùng để từ chối: không, no, reject, từ chối, hủy, cancel. Ví dụ `#A1 không`. Bot trả lời "#A1 đã bị từ chối."
+- Câu khác, ví dụ "#A1 ok nhưng đổi giờ" hay "#A1 yess", **không** phải là duyệt: chữ duyệt phải đúng y như danh sách trên. Bot trả lời "Chưa duyệt #A1. Gõ 'ok' để duyệt hoặc 'không' để từ chối."
 - Chỉ gõ "ok" trống không trong nhóm thì bot không biết cô duyệt việc nào, nên phải kèm mã hoặc trích dẫn.
 - Sau 24 giờ không ai duyệt, bot báo "#A1 đã hết hạn, chưa có gì được gửi."
 
@@ -186,20 +268,24 @@ Mỗi ngày lúc 18:00, nếu có nhóm Zalo bot chưa chắc là của ai, bot 
 Linglot cần xác nhận 2 nhóm:
 #G7 nhóm "B2.2. Minh Hiền" → Phạm Minh Hiền (B2.2)? Trả lời #G7 đúng / #G7 sai / #G7 là <tên>
 #G8 nhóm "B2.2. Mi An" chưa khớp bạn nào trong lớp B2.2. Trả lời #G8 là <tên>
+
+Linglot needs 2 group(s) confirmed:
+#G7 group "B2.2. Minh Hiền" → Phạm Minh Hiền (B2.2)? Reply #G7 correct / #G7 wrong / #G7 is <name>
+#G8 group "B2.2. Mi An" matches no student in class B2.2. Reply #G8 is <name>
 ```
 
-Cô trả lời từng mã, mỗi câu một dòng hoặc mỗi câu một tin:
+Cô trả lời từng mã, mỗi câu một dòng hoặc mỗi câu một tin, bằng tiếng Việt hay tiếng Anh:
 
-- `#G7 đúng`: đúng là nhóm riêng của bạn đó. Bot trả lời "Đã ghi nhận #G7: nhóm "B2.2. Minh Hiền" là của Phạm Minh Hiền (B2.2)."
-- `#G7 sai`: không phải bạn đó.
-- `#G8 là Trần Mi An`: chỉ đúng tên bạn học sinh.
-- `#G8 không phải nhóm riêng`: nhóm này không phải nhóm riêng của học sinh nào.
-- Bạn rời lớp: `#G10 giữ` hoặc `#G10 đóng` (đóng thì bot sẽ không gửi gì vào nhóm đó).
+- `#G7 đúng` (hoặc `#G7 correct`): đúng là nhóm riêng của bạn đó. Bot trả lời "Đã ghi nhận #G7: nhóm "B2.2. Minh Hiền" là của Phạm Minh Hiền (B2.2)."
+- `#G7 sai` (hoặc `wrong`): không phải bạn đó.
+- `#G8 là Trần Mi An` (hoặc `#G8 is Trần Mi An`): chỉ đúng tên bạn học sinh.
+- `#G8 không phải nhóm riêng` (hoặc `not a private group`): nhóm này không phải nhóm riêng của học sinh nào.
+- Bạn rời lớp: `#G10 giữ` / `keep` hoặc `#G10 đóng` / `close` (đóng thì bot sẽ không gửi gì vào nhóm đó).
 - Nhóm đổi tên sang lớp khác: `#G11 đúng` (bạn chuyển lớp) hoặc `#G11 sai` (giữ lớp cũ).
 
 Bot không gửi gì cho gia đình qua một nhóm riêng khi chưa có người xác nhận nhóm đó.
 
-Muốn xem lại các nhóm đang chờ, cô gõ `Nhóm chưa khớp`. Muốn bot đọc lại danh sách nhóm Zalo ngay, gõ `Đồng bộ nhóm`; bot trả lời ví dụ "Đã đồng bộ 40 nhóm: 1 nhóm mới, 0 nhóm đổi tên, 0 nhóm bot không còn trong."
+Muốn xem lại các nhóm đang chờ, cô gõ `Nhóm chưa khớp`. Muốn bot đọc lại danh sách nhóm Zalo ngay, gõ `Đồng bộ nhóm`; bot trả lời ví dụ "Đã đồng bộ 40 nhóm: 1 nhóm mới, 0 nhóm đổi tên, 0 nhóm bot không còn trong." (kèm câu tiếng Anh).
 
 Khi "Sổ nhóm Zalo" còn ở mức nháp, các câu trả lời #G chưa có tác dụng.
 
@@ -217,6 +303,17 @@ Có 3 nhóm chưa có người xác nhận.
 Cảnh báo từ lần trước:
 - Đồng hồ máy tính bị lệch
 Thành viên mới trong phòng điều khiển (chưa được cấp quyền):
+- Cô Lan
+
+Linglot morning message, 21/12
+Bot is running normally; Zalo connected.
+Yesterday the bot sent 12 message(s).
+Drafts yesterday: 30
+- group register: 30 messages
+3 group(s) still need someone to confirm them.
+Alerts since last time:
+- The computer's clock is wrong
+New members in the control room (no rights given yet):
 - Cô Lan
 ```
 

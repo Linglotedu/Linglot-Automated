@@ -18,6 +18,11 @@ const repo = resolve(import.meta.dirname, "..", "..");
 
 /** The guides people follow step by step: every command and every relative link in them is checked. */
 const GUIDES = ["cai-dat", "su-dung", "cap-nhat", "su-co", "yeu-cau-tinh-nang", "chuyen-may"].map((n) => `docs/huong-dan/${n}.md`);
+/** Each Vietnamese guide (primary) and its English twin in docs/guides/. */
+const TWINS: [string, string][] = [
+  ["cai-dat", "installation"], ["su-dung", "daily-use"], ["cap-nhat", "updates"], ["su-co", "troubleshooting"],
+  ["yeu-cau-tinh-nang", "feature-requests"], ["chuyen-may", "moving-computers"],
+].map(([vi, en]) => [`docs/huong-dan/${vi}.md`, `docs/guides/${en}.md`]);
 
 function markdownFiles(dir: string): string[] {
   const abs = join(repo, dir);
@@ -28,7 +33,7 @@ function markdownFiles(dir: string): string[] {
 }
 
 /** Files whose commands are checked (AGENTS.md and the guides) and whose links are checked (also the feature docs). */
-const commandFiles = (): string[] => ["AGENTS.md", ...markdownFiles("docs/huong-dan")];
+const commandFiles = (): string[] => ["AGENTS.md", ...markdownFiles("docs/huong-dan"), ...markdownFiles("docs/guides")];
 const linkFiles = (): string[] => [...commandFiles(), ...markdownFiles("docs/features"), "changes/README.md"];
 
 /** Every `node …` and `npm run …` command in inline code spans and fenced code blocks, one per line. */
@@ -176,10 +181,24 @@ describe("the checker itself", () => {
   });
 });
 
-describe("AGENTS.md and the Vietnamese guides", () => {
+describe("AGENTS.md and the guides in both languages", () => {
   it("has every guide the brief lists", () => {
     for (const g of GUIDES) expect(inRepo(g), g).toBe(true);
     expect(inRepo("docs/features/_template.md")).toBe(true);
+  });
+
+  it("has an English twin for every Vietnamese guide, each linking to the other, with the same sections", () => {
+    expect(markdownFiles("docs/guides").sort()).toEqual(TWINS.map(([, en]) => en).sort());
+    expect(markdownFiles("docs/huong-dan").sort()).toEqual(TWINS.map(([vi]) => vi).sort());
+    const headings = (f: string): number => readFileSync(join(repo, f), "utf8").split("\n").filter((l) => /^#{1,3} /u.test(l)).length;
+    for (const [vi, en] of TWINS) {
+      const viText = readFileSync(join(repo, vi), "utf8");
+      const enText = readFileSync(join(repo, en), "utf8");
+      const name = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
+      expect(extractLinks(viText), `${vi} links to its English twin`).toContain(`../guides/${name(en)}`);
+      expect(extractLinks(enText), `${en} links to its Vietnamese twin`).toContain(`../huong-dan/${name(vi)}`);
+      expect(headings(en), `${en} has the sections of ${vi}`).toBe(headings(vi));
+    }
   });
 
   it("names the commands an agent needs", () => {

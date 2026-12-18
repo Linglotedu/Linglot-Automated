@@ -1,0 +1,151 @@
+# Installing Linglot on a computer
+
+*Tiếng Việt: [Cài đặt Linglot trên máy tính](../huong-dan/cai-dat.md) (the Vietnamese guide is the main one)*
+
+This guide walks you through installing the Linglot bot on a Windows computer, one step at a time. Each step names the buttons exactly as they appear on screen. The installer itself speaks Vietnamese; this guide gives the English meaning next to each message.
+
+The whole installation takes about 15 to 30 minutes. If it stops part-way, just run it again from the start: the installer can be run many times and keeps the existing data.
+
+## What you need
+
+- A computer with Windows 10 (version 2004 or later) or Windows 11, an Internet connection, and at least 5 GB of free disk space.
+- The computer plugged in and left on day and night. The installer turns off sleep while on mains power.
+- A Windows account with administrator rights. When Windows asks "Do you want to allow this app to make changes to your device?", press **Yes**.
+- A phone signed in to the Linglot account's Zalo (to scan the QR code at the end).
+- Three "keys" Tri sends you over Zalo, each in its own message. A key is like a private password that lets the bot use a service. Telegram is a messaging app like Zalo; the bot uses it to tell Tri when something goes wrong.
+  1. **Gemini AI key** (Khoá AI Gemini): lets the bot use Google's artificial intelligence (AI). It looks like a run of about 40 letters and digits, usually starting with `AIza`.
+  2. **Telegram bot token** (Mã bot Telegram): lets the bot send alerts through Telegram. It looks like digits, a colon, then a long run of letters and digits, for example `1234567890:AAE…`.
+  3. **Telegram chat ID** (Mã cuộc trò chuyện Telegram): says who gets the alerts (usually Tri). Just a number, for example `123456789`.
+
+  These only show the shape; they are not real keys. Copy each one exactly from Tri's message, with no added spaces.
+
+  If a key is missing, just press Enter during installation to skip it; you can enter it later (see step 6).
+
+GitHub is the website where Tri keeps the source code and the Linglot releases. You do not need a GitHub account or a "GitHub token" (a key for private pages): the Linglot releases are public, anyone can download them.
+
+## Step 1: Download the installer
+
+1. Open the browser and go to https://github.com/linglotedu/Linglot-Automated/releases/latest
+2. Under **Assets** (the attached files), click **Linglot-CaiDat.zip** to download it.
+3. Open the **Downloads** folder, right-click **Linglot-CaiDat.zip** and choose **Properties**. If there is an **Unblock** box at the bottom, tick it and press **OK**. If there is no such box, skip this.
+4. Right-click **Linglot-CaiDat.zip**, choose **Extract All…**, then press **Extract**.
+
+You must extract the whole folder. If you open a file inside the zip directly, the installer says "Hay giai nen (Extract All) toan bo tep Linglot-CaiDat.zip roi bam dup lai…" (extract the whole zip first, then double-click again). In that case, do step 4 again.
+
+## Step 2: Run the installer
+
+1. Open the extracted folder and double-click **Cai dat Linglot.cmd**.
+2. Windows may show a blue box **"Windows protected your PC"**. This is a general warning for newly downloaded programs, not a virus. Click **More info**, then press **Run anyway**.
+3. Windows asks whether to allow changes to the device: press **Yes**.
+4. A black window opens and works through 9 steps, from "[1/9] Kiểm tra máy…" (checking the computer) to "[9/9] Tạo biểu tượng trên màn hình nền…" (creating the desktop icons). Leave it running.
+
+If you pressed **No** at the permission question, the window says "Cần quyền quản trị (Administrator) để cài đặt Linglot…" (administrator rights are needed). Double-click the file again and choose **Yes**.
+
+## Step 3: Enter the three keys
+
+At step "[3/9] Khoá bí mật…" (secret keys), the window asks in turn:
+
+```
+  Khoá AI Gemini (Enter để bỏ qua):
+  Mã bot Telegram (để báo động khi bot ngừng) (Enter để bỏ qua):
+  Mã cuộc trò chuyện Telegram nhận báo động (Enter để bỏ qua):
+```
+
+That is: the Gemini AI key, the Telegram bot token (for alerts when the bot stops), and the Telegram chat that receives the alerts; "Enter để bỏ qua" means "Enter to skip".
+
+1. Copy the key (select it, then Ctrl+C) from Tri's message.
+2. Right-click in the black window to paste (or press Ctrl+V). **Nothing appears on screen**: that keeps the key secret, it is not an error.
+3. Press Enter. The window says "Đã lưu." (saved).
+4. Do the same for the other two keys. Press Enter to skip any key you do not have yet.
+
+The keys are stored encrypted on the computer; nobody can read them back, not even on the dashboard.
+
+If you reinstall on a computer that already has Linglot, the window says "đã có, Enter để giữ nguyên" (already set, Enter keeps it): press Enter to keep the old key.
+
+## Step 4: Wait for the installation to finish
+
+The installer downloads the newest Linglot release, checks it, copies it to `C:\Linglot`, installs the background service and creates three desktop icons:
+
+- **Bảng điều khiển Linglot** (Linglot dashboard): the page to see and control the bot.
+- **Cập nhật Linglot** (Update Linglot): opens the update section directly.
+- **Báo lỗi cho Tri** (Report a problem to Tri): opens the problem-report button directly.
+
+When you see **"Cài đặt xong."** (installation finished), the window continues with "Việc tiếp theo: đăng nhập Zalo cho bot…" (next: sign the bot in to Zalo). The dashboard usually opens in the browser by itself. Press any key to close the black window.
+
+If the window says **"Cài đặt chưa xong: …"** (installation not finished), read the reason right after it. The usual ones:
+
+- "Máy chưa vào được Internet…": no Internet; check the network and run it again.
+- "Ổ đĩa chỉ còn … GB trống; cần ít nhất 5 GB.": not enough disk space; free some and run it again.
+- "Cần Windows 10 bản 2004…": Windows is too old; update it first.
+
+You can run the installer again at any time. If it still fails, send Tri a screenshot of the black window.
+
+## Step 5: Sign the bot in to Zalo
+
+The installer does not sign in to Zalo; you do it on the dashboard. By default the page shows **Song ngữ** (bilingual): every Vietnamese text has the English in small grey type under it. To see only one language, click **Tiếng Việt** or **English** in the top right corner.
+
+1. Double-click the **Bảng điều khiển Linglot** icon on the desktop (if the page has not opened by itself).
+2. Press **Zalo** in the menu at the top.
+3. The page shows a red box **"Scan the QR code"**, three steps and a large QR code. If it says "Waiting for the QR code from Zalo", wait a few seconds: the page reloads every 5 seconds.
+4. On the phone, open the Linglot account's Zalo and tap the QR-scan icon (in the search box or under Personal).
+5. Scan the code on the screen, then confirm the sign-in on the phone.
+6. Wait a few seconds. The page turns into a green **"Signed in"** box that says "No QR code needed."
+
+<!-- screenshot: the Zalo page (added at the real install, Task 33) -->
+
+The Zalo page shows one of three things:
+
+- A green "Signed in" box: done, nothing to do.
+- A red "Scan the QR code" box with a code: scan it as above. When a code expires the page replaces it.
+- A red "Zalo disconnected" box with the reason, for example "The connection to Zalo was lost; the bot is reconnecting by itself.": wait a few minutes; the bot tries again and the page shows no button meanwhile. If the Zalo line is still red once the page shows **Sign in again** (after about 20 minutes without a connection, or after a takeover), press that button. The bot first tries the saved session, and only shows a QR code to scan if that fails.
+
+Important:
+
+- Scan **once**. Do not scan again and again during the day: Zalo may get suspicious and lock the account.
+- Do not sign in to the Linglot account on Zalo for desktop (Zalo PC) or Zalo Web on another computer at the same time. If two places fight over one account, the bot stops by itself to keep the account safe (see [When something goes wrong](troubleshooting.md), section 2). Zalo on the phone works as usual.
+- If the page says "The QR code expired several times without being scanned, so the bot stopped making new ones.", press **Sign in again** right under that box: a new QR code appears in a few seconds. Every new QR code the bot makes (including the ones it makes on its own at start-up) counts: at most 1 every 2 minutes and 5 an hour, even across a restart (so Zalo does not block it). Right after a sign-in the button is greyed out; if the bot has to wait, the page says "The bot signed in several times just now, so it waits until … to make a new QR code". If it still does not work, message Tri.
+
+## Step 6: Choose the groups and the people
+
+Once Zalo is signed in, press **Settings** in the menu. The page has five sections, from top to bottom:
+
+1. **Keys and passwords**: one box per key, saying "set (at …)" or "not set". To enter a missing key, paste it into the box and press **Save key** (or **Replace key** if one is already there). The box is always empty after saving; that is normal. The GitHub token sits in the folded line "Private repository (optional)": do not open it, leave it empty.
+2. **Settings changed on this computer**: right after installation it says "Nothing changed here: every setting follows its default."
+3. **Change settings**: all of the bot's settings, one folded line per area. Nothing to change here during installation; how to change things is in [Using Linglot every day](daily-use.md).
+4. **Control group and test group**:
+   1. In **Control group**, choose the Zalo group the management uses to give the bot commands (the bot's messages call it "nhóm điều hành").
+   2. In **Test group**, choose the group "Linglot – Thử nghiệm".
+   3. Press **Save both groups**. The page says "Saved. The control group applies at once; the test group applies after the bot restarts."
+   4. Restart the computer once so the test group takes effect.
+5. **People and roles**: the members of the control group. Tick **is management** for the people who may approve messages, then press **Save roles**. The first time the bot recognises the control group, everyone in it at that moment becomes management once; tick anyone who joins later here.
+
+<!-- screenshot: the Settings page (added at the real install, Task 33) -->
+
+The group list comes from Zalo, so Zalo must be signed in first. If the page says "The group list could not be read from Zalo (perhaps not signed in)…", do step 5 again.
+
+## Step 7: Final check
+
+1. Press **Status**.
+2. The bold line at the top should be "Everything is running well." or "Everything runs; … need(s) attention."
+3. The line "Zalo: connected" has a ✔.
+
+Right after installation, "Backup: none yet" with a ⚠ is normal: the bot backs up by itself at 02:30 tonight. To have one now, go to **Maintenance** and press **Back up now**.
+
+Newly installed features are all at the **drafts** level: the bot only writes drafts and says nothing in Zalo yet. How to read the drafts and move up step by step is in [Using Linglot every day](daily-use.md).
+
+## Other guides
+
+- [Using Linglot every day](daily-use.md)
+- [Updating, and going back to the previous version](updates.md)
+- [When something goes wrong](troubleshooting.md)
+- [Asking for a fix or a new feature](feature-requests.md)
+- [Moving the bot to another computer](moving-computers.md)
+
+---
+
+> **For Tri (skip this part)**
+>
+> Instead of typing the three keys, they can be read from a `.env` file: open Command Prompt in the extracted folder and run
+> `"Cai dat Linglot.cmd" --import-keys keys.env`. Names read: `GEMINI_API_KEY` or `AI_GEMINI_KEY`,
+> `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`; other names are ignored. The installer reminds you to delete that file right
+> after installing (from the Recycle Bin too). Other options: `--github-token` (private releases only), `--reset-untrusted-root`.

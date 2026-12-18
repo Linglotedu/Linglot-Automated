@@ -1,0 +1,323 @@
+# Using Linglot every day
+
+*Tiếng Việt: [Dùng Linglot hằng ngày](../huong-dan/su-dung.md) (the Vietnamese guide is the main one)*
+
+This guide covers the daily routine: checking the dashboard, giving the bot commands in the control group, reading the morning message, answering #G and #A codes, and reviewing drafts.
+
+All names of people and classes in the examples are made up.
+
+**Two languages.** Every message the bot sends to the control group, the test group and staff, as well as Telegram and e-mail alerts, has the Vietnamese first, a blank line, then the English, in one message. Messages to students and parents are in Vietnamese only. To change this, see **Language** under "The Settings page" below. The examples here show messages as the bot sends them with the default settings.
+
+## Opening the dashboard
+
+Double-click the **Bảng điều khiển Linglot** (Linglot dashboard) icon on the desktop. The page opens in the browser and only works on the computer the bot is installed on.
+
+Along the top is a blue menu with five buttons: **Status**, **Zalo**, **Features**, **Settings**, **Maintenance**. In the top right corner you can pick the page's language with **Tiếng Việt · English · Song ngữ**:
+
+- **Song ngữ** (bilingual, the default): every Vietnamese text has the English in smaller grey type right under it.
+- **Tiếng Việt**: Vietnamese only.
+- **English**: English only.
+
+Each browser remembers its own choice; it changes nothing in the bot itself.
+
+If the browser says "An access code is needed. Open the dashboard with the icon on the desktop.", close the page and open it again from the icon (do not type the address by hand).
+
+## The Status page
+
+This is the first page. The bold line at the top sums things up:
+
+- "Everything is running well."
+- "Everything runs; 1 thing needs attention."
+- "1 thing needs dealing with."
+
+Below it is a list of boxes, one per topic, each starting with a mark:
+
+- ✔ (green border): fine.
+- ⚠ (yellow border): needs attention.
+- ✖ (red border): an error to deal with.
+- – (grey border): for information only.
+
+The boxes are: Zalo (connected or not), AI (key present or not), Google (not used in this phase), Queue (how many messages are waiting, how many drafts), Last message sent, Backup and Version. A yellow or red box always has a **"What to do: …"** line, and usually an **Open** link that takes you straight to the page to fix it.
+
+At the bottom is the **Groups to confirm** table: Zalo groups whose kind and class the bot guessed but nobody has confirmed yet.
+
+<!-- screenshot: the Status page (added at the real install, Task 33) -->
+
+## The Features page and drafts
+
+Each feature has its own box: its name ("Group registry", "Control room", "Automatic maintenance"), a line on what it does, its current level, and four buttons:
+
+- **off**: does nothing.
+- **drafts**: only writes drafts for us to look at; sends nothing to Zalo.
+- **needs approval**: writes the message, then asks the management to approve before sending.
+- **automatic**: does the work and sends by itself, without asking.
+
+The button in use says "(in use)". Go up one step at a time: drafts, then needs approval, then automatic.
+
+To change a level:
+
+1. Press the level you want in that feature's box.
+2. If you chose **automatic**, the page asks "Switch … to automatic?". Press **Yes, switch to automatic**, or **No, go back**.
+3. The page confirms "… is now at the level …".
+
+**Drafts.** Under each box is a line "… drafts (the 5 newest shown)". Click it to open a table: **When**, **Group**, **Draft text**. This is what the bot *would* send at the automatic level. Read the drafts every day during the first week, and only move up once they have been right for several days in a row.
+
+<!-- screenshot: the Features page (added at the real install, Task 33) -->
+
+Right after installation every feature is at **drafts**: when you type a command in Zalo, the bot **does not answer in the group**; the answer is in the "Control room" drafts. After the first check, you (or Tri) switch "Control room" to **automatic** so the bot answers commands at once. Sending announcements to groups always needs the management's approval anyway.
+
+## The Settings page: changing a setting
+
+The **Change settings** section lists the settings you can see, one folded line per area (for example "Control room", "Sending queue", "Automatic update", "Language"). Each row of a table has the setting's name (for example "Time of the morning message to the control group"), a value box with a **Save** button, and the default value.
+
+There are three kinds of row:
+
+- Ordinary rows (message times, the update time, how many days to keep data, message languages…): change the value and press **Save**.
+- Sending limits and quiet hours: besides the value there is a box "Type CHANGE (or THAY DOI) to confirm". These limits keep the Zalo account safe: only change them when Tri agrees.
+- Rows marked "View only: ask Tri to change it." (for example storing parents' message text, where announcements may go, the AI providers): look only, and ask Tri.
+
+1. Click the folded line of the area to open its table.
+2. Change the value. For a time, pick the hour and minutes; for on/off, choose **on** or **off**. For a limit, also type `CHANGE` (or `THAY DOI`) in the confirmation box.
+3. Press **Save** on that same row.
+4. The page confirms "… saved." and the setting applies at once. If the value is wrong, a red message says "… not a valid value …" and nothing is saved.
+
+Changed settings appear under **Settings changed on this computer**, each with a **Reset** button to go back to the default. For sending limits and quiet hours, **Reset** also needs `CHANGE` (or `THAY DOI`). Rows marked "Tri changes this one." have no button: Tri resets those. Every change and reset is listed under **History of setting changes** (when, the value before and after). If unsure, ask Tri before changing anything.
+
+### Message languages
+
+The folded line **Language** has three rows, one per audience:
+
+- messages to the control group, the test group, Telegram and e-mail (default **Bilingual**);
+- messages to staff (default **Bilingual**);
+- messages to students and parents (default **Vietnamese**).
+
+Each row offers **Vietnamese**, **English** or **Bilingual (Vietnamese first, then English)**. Press **Save** on that row; messages sent after that use the new language. Your own words (for example the text of an announcement) are always sent exactly as you typed them, never translated.
+
+## Giving the bot commands in the control group
+
+The control group is the Zalo group chosen on the Settings page ("Control group"). Commands also work in the test group, or in a direct message to the Linglot account. Only people in the **management** can use them. Accents and capitals do not matter, and every command can be typed in English too (see the table).
+
+In any other group the bot does not answer commands.
+
+| To… | Type in Vietnamese | Type in English |
+|---|---|---|
+| See how the bot is doing | `Trạng thái` or `Tình hình bot` | `Status` or `Bot status` |
+| See what was sent | `Đã gửi gì hôm nay` (add `lớp B1.7` if you like) | `What was sent today` (add `class B1.7`) |
+| Send an announcement | `Gửi các nhóm B1.7, B2.2: nội dung` | `Send to groups B1.7, B2.2: message` |
+| Drop a held message | `Hủy tin giữ` | `Cancel held` |
+| See what the bot can do | `Hướng dẫn` or `Giúp` | `Help` |
+| Re-read the group list | `Đồng bộ nhóm` | `Sync groups` |
+| See groups waiting for confirmation | `Nhóm chưa khớp` | `Unmatched groups` |
+
+### Small typos are fine
+
+The bot understands a command typed without accents, with one wrong letter, with two words swapped, or with Telex/VNI leftovers when the Vietnamese keyboard was off (`trangj thais` or `tra5ng tha1i` still mean "Trạng thái"):
+
+- A command that only **shows** something (status, what was sent, help, unmatched groups) runs at once when the bot is sure.
+- When the bot is not sure, it asks. For example, if you type `tình hình`:
+
+  ```
+  Ý cô là “Trạng thái”? Trả lời 'đúng'.
+
+  Did you mean “Status”? Reply 'yes'.
+  ```
+
+  Reply `yes` (or `đúng`) within 10 minutes and the bot does it. Only the person who typed the command can answer that question.
+- A command that **sends, cancels or changes** something never runs on a guess. The bot only shows how to type it. For example, `huy tin giuu` gets:
+
+  ```
+  Ý cô là “Hủy tin giữ”? Lệnh này cần gõ đúng mẫu, ví dụ:
+  hủy tin giữ
+
+  Did you mean “Cancel held”? This command must be typed exactly, for example:
+  cancel held
+  ```
+
+- If you address the bot ("Linglot …") and it does not understand, it suggests the 2–3 closest commands with examples.
+
+Messages that do not address the bot and look like no command (ordinary chat in the group) get no answer.
+
+### Asking how the bot is doing
+
+Type:
+
+```
+Status
+```
+
+The bot answers (for example):
+
+```
+Linglot chạy bình thường (phiên bản 2026.12.20-57).
+Zalo: đã kết nối (Linglot).
+Hàng đợi: 0 tin chờ gửi, 3 tin nháp.
+Hôm nay đã gửi 5 tin.
+Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm.
+
+Linglot is running normally (version 2026.12.20-57).
+Zalo: connected (Linglot).
+Queue: 0 message(s) waiting, 3 draft(s).
+Sent today: 5 message(s).
+Trial phase: messages go to the test group only.
+```
+
+"Bot status", "Trạng thái" or "Tình hình bot" work too.
+
+### Asking what was sent today
+
+Type `What was sent today`. The bot answers:
+
+```
+Hôm nay (21/12) bot đã gửi 14 tin:
+- trả lời lệnh: 9 tin
+- xin duyệt: 5 tin
+
+Today (21/12) the bot sent 14 messages:
+- command replies: 9 messages
+- approval requests: 5 messages
+```
+
+For one class, type `What was sent today class B1.7`. The bot only counts messages; it never repeats what they said.
+
+### Sending an announcement to several groups
+
+Type "Send to groups" (or "Gửi các nhóm"), the classes, a colon, then the message:
+
+```
+Send to groups B1.7, B2.2: Mai cả lớp nghỉ học.
+```
+
+Instead of class codes you can write "all main groups" (or "tất cả nhóm chính") or "test group" (or "thử nghiệm"). The message is sent exactly as you typed it, never translated.
+
+1. The bot answers "I have put the preview in the control group, waiting for approval (#A1)." (under the Vietnamese).
+2. In the control group the bot posts the preview:
+
+   ```
+   Xem trước tin gửi tới 2 nhóm:
+   - B1.7 NHÓM CHÍNH
+   - B2.2 NHÓM CHÍNH
+   Nội dung:
+   Mai cả lớp nghỉ học.
+
+   Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm, nên dù được duyệt tin này cũng chưa được gửi đi.
+   Trả lời "ok" kèm mã dưới đây để gửi, hoặc "không" để hủy.
+   #A1
+
+   Preview of the message to 2 group(s):
+   - B1.7 NHÓM CHÍNH
+   - B2.2 NHÓM CHÍNH
+   Message:
+   Mai cả lớp nghỉ học.
+
+   Trial phase: messages go to the test group only, so even if approved this message will not be sent.
+   Reply "ok" with the code below to send it, or "no" to cancel.
+   #A1
+   ```
+
+3. Someone in the management approves it (see "Answering #A codes" below).
+4. The bot sends to one group at a time, 15 to 40 seconds apart, and reports progress at most twice, for example "2/4 groups done, still sending." and then "Finished: 4/4 groups received the message." (each under its Vietnamese).
+
+**Trial phase.** For now the bot may only send to the test group. If you address class groups, the preview still shows everything, but on approval the bot answers "Trial phase: messages go to the test group only. This message was not sent." To try it for real, type `Send to groups test group: The bot is testing this afternoon.`
+
+**Late in the day.** Between 21:30 and 07:00 the bot sends nothing to groups with parents and students. If an approval comes too late, the bot says "There is not enough time to finish sending before 21:30, so I am holding the approved message and will start sending at 07:00. Type "cancel held" if it should not go out." To drop it, type `Cancel held`; the bot answers "Cancelled 1 held message(s)."
+
+A previewed message cannot be edited. To change the wording, answer "no" to cancel it and type a new command.
+
+### Seeing what the bot can do
+
+Type `Help` (or "Hướng dẫn", "Giúp"). The bot lists its commands, Vietnamese first:
+
+```
+Phòng điều khiển làm được các việc sau (dành cho ban quản lý):
+…
+
+The control room can do the following (for the management):
+- "Status": see how the bot is running.
+- "What was sent today" or "What was sent today class B1.7": see how many messages went out.
+- "Send to groups B1.7, B2.2: message" or "Send to groups all main groups: message": I show a preview, and it is sent only after the management replies "ok" with the #A code.
+- Every morning at 07:30 I post a summary in this group.
+- "Cancel held": drop approved messages that are being held until the morning.
+```
+
+### People outside the management
+
+If someone without the right gives a command (and addresses the bot), the bot answers with one sentence (in both languages): "Only the management can do this. Please ask someone in the management team." To give that person the right, open **Settings**, **People and roles**.
+
+## Answering #A codes (approvals)
+
+Everything that needs approval gets a code such as **#A1** or **#A2**. In the group you approve in one of three ways:
+
+1. Type the code with ok: `#A1 ok`
+2. Reply to (quote) the preview message and type `ok`.
+3. React to the preview with 👍.
+
+The bot answers "Đã duyệt #A1." / "#A1 approved." and starts.
+
+- Words that approve: ok, oke, okay, yes, approve, đồng ý, duyệt, chuẩn, 👍.
+- Words that reject: không, no, reject, từ chối, hủy, cancel. For example `#A1 no`. The bot answers "#A1 was rejected."
+- Anything else, such as "#A1 ok but change the time" or "#A1 yess", is **not** an approval: the word must be exactly one of the list above. The bot answers "#A1 is not approved yet. Type 'ok' to approve or 'no' to reject."
+- A bare "ok" in a group does not tell the bot which request you mean, so always add the code or quote the message.
+- After 24 hours without an answer, the bot says "#A1 expired; nothing was sent."
+
+## Answering #G codes (confirming groups)
+
+Every day at 18:00, if there are Zalo groups the bot is unsure about, it posts one message in the control group with at most 10 items:
+
+```
+Linglot cần xác nhận 2 nhóm:
+…
+
+Linglot needs 2 group(s) confirmed:
+#G7 group "B2.2. Minh Hiền" → Phạm Minh Hiền (B2.2)? Reply #G7 correct / #G7 wrong / #G7 is <name>
+#G8 group "B2.2. Mi An" matches no student in class B2.2. Reply #G8 is <name>
+```
+
+Answer each code, on one line or in one message each, in English or Vietnamese:
+
+- `#G7 correct` (or `#G7 đúng`): yes, it is that student's private group. The bot answers "Noted #G7: the group "B2.2. Minh Hiền" belongs to Phạm Minh Hiền (B2.2)."
+- `#G7 wrong` (or `sai`): not that student.
+- `#G8 is Trần Mi An` (or `#G8 là Trần Mi An`): name the right student.
+- `#G8 not a private group` (or `không phải nhóm riêng`): this group is nobody's private group.
+- A student left the class: `#G10 keep` / `giữ` or `#G10 close` / `đóng` (closed means the bot sends nothing to that group).
+- A group was renamed to another class: `#G11 correct` (the student moved class) or `#G11 wrong` (keep the old class).
+
+The bot never writes to a family through a private group that nobody has confirmed.
+
+To see the groups still waiting, type `Unmatched groups`. To make the bot re-read the Zalo group list now, type `Sync groups`; it answers for example "Synced 40 groups: 1 new, 0 renamed, 0 the bot is no longer in." (under the Vietnamese).
+
+While "Group registry" is at the drafts level, #G answers have no effect.
+
+## Reading the morning message
+
+Every morning at 07:30 the bot posts one message in the control group, for example:
+
+```
+Tin buổi sáng của Linglot, 21/12
+…
+
+Linglot morning message, 21/12
+Bot is running normally; Zalo connected.
+Yesterday the bot sent 12 message(s).
+Drafts yesterday: 30
+- group register: 30 messages
+3 group(s) still need someone to confirm them.
+Alerts since last time:
+- The computer's clock is wrong
+New members in the control room (no rights given yet):
+- Cô Lan
+```
+
+How to read it:
+
+- **Bot / Zalo**: whether the bot runs normally and Zalo is connected.
+- **Yesterday the bot sent**: the real messages sent.
+- **Drafts yesterday**: what the bot wrote but did not send, per feature. See the details on the **Features** page.
+- **Groups still to confirm**: answer the #G codes at 18:00.
+- **Alerts since last time**: what happened since the previous morning (the bot stopped, a scheduled job was skipped…). See the details under **Maintenance**, "Recent errors and alerts".
+- **New members in the control room**: people who joined the control group and have no rights yet. If they are management, give them the right under **Settings**.
+
+However much happens, there is only one morning message. While "Control room" is at the drafts level, the morning message is only a draft too.
+
+## When something looks wrong
+
+See [When something goes wrong](troubleshooting.md). To have the bot do something new, see [Asking for a fix or a new feature](feature-requests.md).

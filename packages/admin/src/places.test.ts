@@ -104,7 +104,7 @@ let deps: AdminDeps;
 const seen = { menu: new Set<string>(), labels: new Set<string>() };
 const seenEn = { menu: new Set<string>(), labels: new Set<string>() };
 /** Things the English guides and texts name that are not on the admin page. */
-const OUTSIDE_EN = new Set(["Personal", "Extract All", "More info", "Run anyway", "Yes", "Unblock", "OK", "Properties", "Apply", "Assets", "Time & language", "Sync now", "Settings → Time → Sync now", "Report a problem to Tri", "Linglot dashboard", "Update Linglot", "This PC", "File Explorer", "Downloads", "Recycle Bin", "GitHub"]);
+const OUTSIDE_EN = new Set(["Personal", "Extract All", "Extract All…", "Extract", "Linglot-CaiDat.zip", "Cai dat Linglot.cmd", "Cập nhật Linglot", "Báo lỗi cho Tri", "Bảng điều khiển Linglot", "More info", "Run anyway", "Yes", "Unblock", "OK", "Properties", "Apply", "Assets", "Time & language", "Sync now", "Settings → Time → Sync now", "Report a problem to Tri", "Linglot dashboard", "Update Linglot", "This PC", "File Explorer", "Downloads", "Recycle Bin", "GitHub"]);
 
 function fetchPage(path: string, cookie: string, method = "GET", body = ""): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((done, fail) => {

@@ -1,5 +1,7 @@
 # Chuyển bot sang máy tính khác
 
+*English: [Moving the bot to another computer](../guides/moving-computers.md)*
+
 Dùng khi cô muốn bot chạy trên một máy tính mới, ví dụ máy cũ hỏng hay chậm. Mọi dữ liệu, khóa và phiên đăng nhập Zalo đều đi theo, nên ở máy mới thường không phải nhập lại khóa.
 
 Cô tự làm được cả việc này trên Bảng điều khiển: tải tệp chuyển máy về ở máy cũ, chép sang USB, rồi tải tệp lên ở máy mới. Nên báo Tri trước khi bắt đầu để Tri theo dõi.
@@ -19,7 +21,7 @@ Cô tự làm được cả việc này trên Bảng điều khiển: tải tệ
 3. Đọc dòng đỏ: bot sẽ tạo một tệp mã hóa chứa mọi dữ liệu và khóa, rồi dừng và không chạy lại trên máy này.
 4. Ô **Mật khẩu cho tệp chuyển máy (ít nhất 8 ký tự)**: gõ mật khẩu.
 5. Ô **Nhập lại mật khẩu**: gõ lại đúng mật khẩu đó.
-6. Ô **Gõ chữ CHUYEN MAY để xác nhận**: gõ `CHUYEN MAY`.
+6. Ô **Gõ chữ CHUYEN MAY (hoặc MOVE) để xác nhận**: gõ `CHUYEN MAY` (hoặc `MOVE`).
 7. Bấm nút đỏ **Chuyển máy**.
 8. Trang báo "Đã tạo tệp chuyển máy. Bot đã dừng trên máy này." và hiện trang **Đã tạo tệp chuyển máy**.
 
@@ -27,7 +29,7 @@ Từ lúc này bot trên máy cũ **dừng hẳn**: không nhận, không gửi 
 
 Nếu trang báo lỗi:
 
-- "Chưa gõ đúng chữ xác nhận CHUYEN MAY nên chưa chuyển.": gõ lại đúng chữ.
+- "Chưa gõ đúng chữ xác nhận CHUYEN MAY (hoặc MOVE) nên chưa chuyển.": gõ lại đúng chữ.
 - "Hai lần nhập mật khẩu không giống nhau.": gõ lại hai ô mật khẩu.
 - "Chuyển máy không thành công. Bấm “Báo lỗi cho Tri”.": bot cũ vẫn chạy bình thường; bấm **Báo lỗi cho Tri** rồi nhắn Tri.
 
@@ -56,7 +58,7 @@ Làm theo [Cài đặt](cai-dat.md), bước 1 đến bước 4, với hai khác
 4. Bấm dòng **Khôi phục từ một bản sao lưu** để mở ra.
 5. Ô **Bản sao lưu**: chọn tệp `linglot-move-tai-len-…` (tệp vừa tải lên).
 6. Ô **Mật khẩu của bản sao lưu (nếu có)**: gõ mật khẩu chuyển máy.
-7. Ô **Gõ chữ KHOI PHUC để xác nhận**: gõ `KHOI PHUC`.
+7. Ô **Gõ chữ KHOI PHUC (hoặc RESTORE) để xác nhận**: gõ `KHOI PHUC` (hoặc `RESTORE`).
 8. Bấm nút đỏ **Khôi phục**.
 9. Trang báo "Đã khôi phục. Nếu bot chưa tự chạy lại, khởi động lại bot." Bot tự khởi động lại trong vài phút. Nếu sau 10 phút Bảng điều khiển vẫn không mở được, khởi động lại máy tính một lần.
 

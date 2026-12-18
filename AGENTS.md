@@ -82,8 +82,9 @@ packs/linglot/features/<id>/
   settings.ts       zod schema + code defaults (`<ID>_DEFAULTS`)
   actions.ts        defineAction: permission (e.g. ["role:bql", "role:admin"]), idempotencyKey from a nonce,
                     requiresApproval for anything that sends outside the control room
-  intents.ts        RuleIntent: patterns run on folded text (no diacritics, lower case); values are cut from the
-                    original text with cutOriginal, so they keep their diacritics
+  intents.ts        RuleIntent: patterns run on folded text (no diacritics, lower case), Vietnamese AND English;
+                    values are cut from the original text with cutOriginal, so they keep their diacritics;
+                    label/example { vi, en } and triggers for typos; `guess` only on read-only noConfirm commands
   jobs.ts           cron in Vietnam time, catchUpMinutes
   observers.ts      reactions to events (group renamed, member joined...)
   migrations.ts     the feature's SQL as strings in code (the single-file bundle must carry them)
@@ -120,6 +121,15 @@ Rules the code enforces, and what to do about them:
   without `DEFAULT`. A released migration is never edited (CI compares with the last release). Lint
   them in the feature's test with `lintAdditive` and `lintFeatureTables` from `@linglot/core`, as
   `control-room.test.ts` does.
+- **Forgiving commands.** Give every command its Vietnamese and English phrasings, a `label` and an `example`
+  in both languages, and `triggers` (folded phrases). When no pattern matches, the resolver strips Telex/VNI
+  residue, collapses repeated letters, allows swapped words and one-letter typos, and compares with the
+  triggers (thresholds `commands.fuzzyConfident` 0.8 and `commands.fuzzySuggest` 0.6). A confident guess runs
+  only a read-only `noConfirm` command that has `guess`; an unsure one asks "Ý cô là “X”? Trả lời 'đúng'"
+  (valid 10 minutes, `commands.suggestionMinutes`, for that person in that thread). A command with side
+  effects never runs on a guess: the person gets the exact command to type, and its payload is never
+  altered (M21). Approval words stay strict (M25). Suggestions follow the addressedOnly rule: only for a
+  message addressed to the bot or from someone with a role; unaddressed chatter gets nothing.
 - **`noConfirm`** only on read-only actions, or on the first step of a command whose later step asks
   for approval (so the person is asked once). Never on an action that changes something by itself.
 - **Sends** go through `ctx.send` only (the outbox applies limits, quiet hours, shadow drafts and
@@ -186,8 +196,9 @@ page. Typed words take both languages: THAY DOI / CHANGE, KHOI PHUC / RESTORE, C
 - **Content** (wording, default times, thresholds, templates): update the feature doc and tests.
 - **Code** (new feature, changed logic): also pass a simulated week and write the change note.
 - Changes under `packages/` are the core: mark the note `kind: core` so Tri sees it first.
-- Update the matching guide in `docs/huong-dan/` whenever behaviour people rely on changes. A change
-  without its guide update is incomplete.
+- Update the matching guide in `docs/huong-dan/` and its English twin in `docs/guides/` whenever behaviour
+  people rely on changes (same sections; each links to the other; `test/repo/docs-links.test.ts` checks
+  both). A change without its guide update is incomplete.
 
 ## Safety list
 
@@ -255,6 +266,9 @@ with `git revert`, which becomes a new release. The repo is public: the machine 
 - Design: `docs/design/` (three documents; "As built" notes mark where reality differs).
 - Phase 0 plan: `docs/plans/2026-12-18-phase-0-base-platform.md`.
 - Feature docs: `docs/features/`. Rules of the centre: `docs/reference/`.
-- Guides for cô Hà (Vietnamese): [cài đặt](docs/huong-dan/cai-dat.md), [dùng hằng ngày](docs/huong-dan/su-dung.md),
+- Guides for cô Hà (Vietnamese, primary): [cài đặt](docs/huong-dan/cai-dat.md), [dùng hằng ngày](docs/huong-dan/su-dung.md),
   [cập nhật](docs/huong-dan/cap-nhat.md), [sự cố](docs/huong-dan/su-co.md),
   [nhờ sửa bot](docs/huong-dan/yeu-cau-tinh-nang.md), [chuyển máy](docs/huong-dan/chuyen-may.md).
+- Their English twins for English-speaking staff: [installation](docs/guides/installation.md),
+  [daily use](docs/guides/daily-use.md), [updates](docs/guides/updates.md), [troubleshooting](docs/guides/troubleshooting.md),
+  [feature requests](docs/guides/feature-requests.md), [moving computers](docs/guides/moving-computers.md).

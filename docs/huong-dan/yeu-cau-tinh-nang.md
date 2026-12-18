@@ -1,5 +1,7 @@
 # Nhờ sửa hoặc thêm tính năng cho bot
 
+*English: [Asking for a fix or a new feature](../guides/feature-requests.md)*
+
 Cô không cần biết lập trình để nhờ sửa bot. Cô nhờ một **trợ lý lập trình**: một chương trình AI biết đọc và sửa mã nguồn của bot. Trợ lý này luôn đọc tệp quy trình của dự án (AGENTS.md) trước, nên làm theo đúng các bước dưới đây.
 
 ## Trước hết: đây là cài đặt hay cần sửa bot?
@@ -71,9 +73,9 @@ Theo AGENTS.md, trợ lý làm lần lượt:
 1. **Nhắc lại yêu cầu** bằng tiếng Việt và chờ cô trả lời "đúng rồi". Chưa rõ chỗ nào thì hỏi cô, mỗi lần một câu.
 2. **Xem có phải cài đặt không.** Nếu cô tự đổi được trên Bảng điều khiển, trợ lý chỉ cách và không sửa gì.
 3. **Tìm quy định** trong quy chế của trung tâm. Quy định mới thì ghi vào trước, kèm ngày và ai yêu cầu.
-4. **Viết tài liệu** cho tính năng: làm gì, cho ai, khi nào, đúng từng câu bot sẽ gửi, ai duyệt, có thể sai ở đâu, cách tắt.
+4. **Viết tài liệu** cho tính năng: làm gì, cho ai, khi nào, đúng từng câu bot sẽ gửi (bằng tiếng Việt và tiếng Anh), ai duyệt, có thể sai ở đâu, cách tắt.
 5. **Sửa bot và kiểm tra**, gồm cả chạy thử một tuần giả lập trên máy (không dùng Zalo thật).
-6. **Ghi chú thay đổi** bằng tiếng Việt. Ghi chú này chính là "Ghi chú cập nhật" cô đọc trước khi bấm cập nhật.
+6. **Ghi chú thay đổi** bằng tiếng Việt, rồi tiếng Anh. Ghi chú này chính là "Ghi chú cập nhật" cô đọc trước khi bấm cập nhật.
 7. **Đưa lên GitHub** (trang web nơi Tri cất mã nguồn và các bản của bot) và kiểm tra bản mới đã được tạo. Nếu kiểm tra tự động báo lỗi, trợ lý phải sửa xong mới làm tiếp.
 8. **Giải thích cho cô**: đã đổi gì, cô sẽ thấy gì.
 

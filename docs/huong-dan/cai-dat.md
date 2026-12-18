@@ -1,5 +1,7 @@
 # Cài đặt Linglot trên máy tính
 
+*English: [Installing Linglot on a computer](../guides/installation.md)*
+
 Hướng dẫn này giúp cô cài bot Linglot lên một máy tính Windows. Cô làm lần lượt từng bước. Mỗi bước có tên nút đúng như trên màn hình.
 
 Cả việc cài mất khoảng 15 đến 30 phút. Nếu bị dừng giữa chừng, cô cứ chạy lại từ đầu: trình cài đặt làm lại được nhiều lần, dữ liệu cũ vẫn giữ nguyên.
@@ -78,7 +80,7 @@ Cô có thể chạy lại tệp cài đặt bất cứ lúc nào. Nếu vẫn l
 
 ## Bước 5: Đăng nhập Zalo cho bot
 
-Trình cài đặt không đăng nhập Zalo. Cô làm trên Bảng điều khiển:
+Trình cài đặt không đăng nhập Zalo. Cô làm trên Bảng điều khiển. Trang mặc định hiện **Song ngữ**: mỗi chữ tiếng Việt có tiếng Anh nhỏ, màu xám ở dưới; muốn chỉ một thứ tiếng, bấm **Tiếng Việt** hoặc **English** ở góc trên bên phải.
 
 1. Bấm đúp biểu tượng **Bảng điều khiển Linglot** trên màn hình nền (nếu trang chưa tự mở).
 2. Bấm nút **Zalo** ở thanh menu trên cùng.

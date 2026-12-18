@@ -1,5 +1,7 @@
 # Cập nhật bot và quay lại bản trước
 
+*English: [Updating, and going back to the previous version](../guides/updates.md)*
+
 Khi Tri (hoặc một trợ lý lập trình) sửa bot, một **bản mới** được đưa lên trang GitHub của Linglot (GitHub là trang web nơi Tri cất mã nguồn và các bản của bot). Máy của cô **tự cập nhật** mỗi đêm lúc 03:00, nên thường cô không phải làm gì. Cô vẫn có thể cập nhật ngay bằng nút, và đọc ghi chú để biết bot vừa đổi gì.
 
 ## Tự cập nhật mỗi đêm
@@ -18,7 +20,7 @@ Khi Tri (hoặc một trợ lý lập trình) sửa bot, một **bản mới** �
    - "Đang dùng bản mới nhất (2026.12.20-57).": không cần làm gì.
    - "Chưa có thông tin cập nhật.": bot đang hỏi GitHub. Đợi một phút rồi tải lại trang (bấm F5).
 3. Bấm **Cập nhật bây giờ**.
-4. Trang hỏi lại **"Cập nhật bây giờ?"**, có khung vàng "Bot sẽ dừng, cập nhật rồi khởi động lại." và phần **Ghi chú cập nhật**: mỗi dòng là một bản, ghi bằng tiếng Việt bot đã đổi gì. Cô đọc qua.
+4. Trang hỏi lại **"Cập nhật bây giờ?"**, có khung vàng "Bot sẽ dừng, cập nhật rồi khởi động lại." và phần **Ghi chú cập nhật**: mỗi dòng là một bản, ghi bot đã đổi gì bằng tiếng Việt, rồi tiếng Anh. Cô đọc qua.
 5. Bấm **Đồng ý, cập nhật** (hoặc **Không, quay lại** nếu chưa muốn).
 6. Trang báo "Đã yêu cầu cập nhật. Xem tình trạng ở mục Cập nhật."
 
