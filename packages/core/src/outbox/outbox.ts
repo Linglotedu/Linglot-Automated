@@ -30,7 +30,8 @@ export type EnqueueOptions = {
   forceDraft?: boolean;
 };
 
-export type EnqueueResult = { id: string; duplicate: boolean; dropped: boolean };
+/** `partIds`: every part of a message split for length (M13), in order, when this call stored them; `id` is the first. */
+export type EnqueueResult = { id: string; duplicate: boolean; dropped: boolean; partIds?: string[] };
 
 export type OutboxItem = {
   id: string;
@@ -172,7 +173,7 @@ export class Outbox {
       });
     })();
     this.notify();
-    return { id: ids[0]!, duplicate: false, dropped: false };
+    return { id: ids[0]!, duplicate: false, dropped: false, ...(ids.length > 1 ? { partIds: ids } : {}) };
   }
 
   /** Cancels an item that has not been sent yet. Items already sending, sent or finished are left alone. */

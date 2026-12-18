@@ -264,6 +264,18 @@ describe("approvals", () => {
     expect(ran).toEqual([]);
   });
 
+  it("is approved by a thumbs-up on any part of an approval split for length", async () => {
+    const long = Array.from({ length: 60 }, (_, i) => `Dòng ${i} của một thông báo rất dài.`).join("\n");
+    const a = await openBroadcast(long);
+    const parts = db.prepare("SELECT msg_id FROM ask_targets WHERE ask_id = ? ORDER BY rowid").all(a.id) as { msg_id: string | null }[];
+    expect(parts.length).toBeGreaterThan(1);
+    expect(parts.every((p) => p.msg_id !== null)).toBe(true);
+    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: parts.at(-1)!.msg_id! } });
+    await asks.idle();
+    expect(asks.result(a.id).outcome).toBe("approved");
+    expect(ran).toEqual([{ text: long }]);
+  });
+
   it.each(["yes", "Approve", "OK", "đồng ý", "👍"])('approves on the strict word "%s" in either language', async (word) => {
     const a = await openBroadcast();
     reply({ text: `${a.code} ${word}` });

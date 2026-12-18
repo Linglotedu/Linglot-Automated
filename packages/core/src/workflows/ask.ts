@@ -478,7 +478,9 @@ export class Asks implements AskPort {
         { priority: 1, idempotencyKey: `${key ?? `ask:${ask.id}${suffix}:${t.threadId}`}`, feature: "core-ask", correlationId: `ask:${ask.id}` },
       );
       if (r.dropped || r.id === "") continue;
-      this.d.db.prepare("INSERT OR IGNORE INTO ask_targets (ask_id, outbox_id, thread_id, round) VALUES (?, ?, ?, ?)").run(ask.id, r.id, t.threadId, round);
+      // Every part of a long (often bilingual) ask is a target, so a 👍 or a quote on any part answers it.
+      const insert = this.d.db.prepare("INSERT OR IGNORE INTO ask_targets (ask_id, outbox_id, thread_id, round) VALUES (?, ?, ?, ?)");
+      for (const id of r.partIds ?? [r.id]) insert.run(ask.id, id, t.threadId, round);
     }
   }
 
