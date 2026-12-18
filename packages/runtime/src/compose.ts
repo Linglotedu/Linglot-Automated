@@ -172,6 +172,7 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
     status: () => inner.status(),
     ...(inner.onStatus ? { onStatus: (fn: (s: ChannelStatus) => void) => (inner.onStatus as (f: typeof fn) => () => void).call(inner, fn) } : {}),
     ...("stop" in inner && typeof inner.stop === "function" ? { stop: () => (inner as { stop(): void }).stop() } : {}),
+    ...(inner.signInAgain ? { signInAgain: () => (inner.signInAgain as () => Promise<void>).call(inner) } : {}),
   };
 }
 
@@ -180,7 +181,7 @@ const CORE_SENDERS = new Set(["core-pipeline", "core-ask"]);
 const TAKEOVER_TITLE_VI = "Zalo của bot đã dừng: tài khoản đang được dùng ở nơi khác";
 const TAKEOVER_DETAIL_VI =
   "Tài khoản Zalo của bot bị một phiên khác (máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khoá. " +
-  "Bot không nhận và không gửi tin cho tới khi đăng nhập lại: hãy đăng xuất Zalo ở nơi khác, rồi mở Bảng điều khiển, mục Zalo, để đăng nhập lại.";
+  "Bot không nhận và không gửi tin cho tới khi đăng nhập lại: hãy đăng xuất Zalo ở nơi khác, rồi mở Bảng điều khiển, mục Zalo, bấm “Đăng nhập lại” và quét mã QR.";
 const AI_KEY_NAMES = KNOWN_SECRET_NAMES.filter((n) => n.startsWith("AI_"));
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 

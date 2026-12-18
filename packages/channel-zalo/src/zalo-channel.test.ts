@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChannelSendError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
+import { ChannelSendError, SignInRefusedError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
 import { FakeClock } from "@linglot/testkit";
 import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
@@ -119,7 +119,7 @@ describe("sign-in", () => {
     };
     const c = make();
     await c.start(() => {});
-    await vi.waitFor(() => expect(c.status().reason).toBe("Mã QR hết hạn nhiều lần, mở Bảng điều khiển để thử lại"));
+    await vi.waitFor(() => expect(c.status().reason).toBe("QR code expired too many times"));
     expect(retries).toBe(9);
   });
 
@@ -156,6 +156,86 @@ describe("sign-in", () => {
     await c.start(() => {});
     await flush();
     expect(JSON.stringify(logged)).not.toMatch(/stub-cookie|stub-imei|stub-ua/u);
+  });
+});
+
+describe("sign in again (admin page button)", () => {
+  const png = (n: number): string => `data:image/png;base64,${Buffer.from([0x89, n]).toString("base64")}`;
+  const generated = (n: number) => ({ type: LoginQRCallbackEventType.QRCodeGenerated, data: { code: "c", image: png(n), options: {}, token: "t" }, actions: { retry: () => {}, abort: () => {} } });
+
+  it("after a takeover stop, starts one fresh QR sign-in (not the saved session) and connects again", async () => {
+    writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
+    const c = make();
+    await c.start((e) => events.push(e));
+    await flush();
+    stub.drop(3000);
+    await clock.advance(1000);
+    stub.drop(3003);
+    expect(c.status().reason).toBe("another session");
+    stub.socketOpen = false;
+    stub.qrScript = async (cb) => {
+      await cb(generated(1));
+    };
+    await c.signInAgain();
+    expect(c.status()).toMatchObject({ connected: false, needsQr: true, reason: "waiting for QR sign-in" });
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(stub.calls.login).toBe(1);
+    expect(stub.calls.loginQR).toBe(1);
+    expect(qrs).toHaveLength(1);
+    stub.emit("message", fixture("user-text"));
+    expect(events).toHaveLength(1);
+    expect(logged.some((l) => l.msg === "Fresh QR sign-in requested from the admin page")).toBe(true);
+  });
+
+  it("after 10 expired codes, gives a new QR flow with a fresh expiry count", async () => {
+    let expiries = 10;
+    stub.qrScript = async (cb) => {
+      for (let i = 0; i < expiries; i++) await cb({ type: LoginQRCallbackEventType.QRCodeExpired, data: null, actions: { retry: () => {}, abort: () => {} } });
+      if (expiries >= 10) throw new Error("aborted");
+    };
+    const c = make();
+    await c.start(() => {});
+    await vi.waitFor(() => expect(c.status().reason).toBe("QR code expired too many times"));
+    expiries = 3;
+    await c.signInAgain();
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(stub.calls.loginQR).toBe(2);
+  });
+
+  it("is refused while connected and before start()", async () => {
+    const c = make();
+    await expect(c.signInAgain()).rejects.toBeInstanceOf(SignInRefusedError);
+    await c.start(() => {});
+    await flush();
+    expect(c.status().connected).toBe(true);
+    await expect(c.signInAgain()).rejects.toMatchObject({ why: "connected" });
+    expect(stub.calls.loginQR).toBe(1);
+  });
+
+  it("a newer sign-in silences the older QR flow: its codes are aborted and it never attaches", async () => {
+    let release: () => void = () => {};
+    const aborted: number[] = [];
+    let run = 0;
+    stub.qrScript = async (cb) => {
+      const n = ++run;
+      if (n === 1) {
+        await new Promise<void>((r) => (release = r));
+        await cb({ ...generated(9), actions: { retry: () => {}, abort: () => aborted.push(n) } });
+        throw new Error("aborted");
+      }
+      await cb(generated(2));
+    };
+    const c = make();
+    await c.start(() => {});
+    expect(c.status().needsQr).toBe(true);
+    await c.signInAgain();
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    release();
+    await flush();
+    await flush();
+    expect(aborted).toEqual([1]);
+    expect(qrs.map((q) => q[1])).toEqual([2]);
+    expect(c.status().connected).toBe(true);
   });
 });
 

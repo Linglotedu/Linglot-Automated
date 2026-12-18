@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ChannelStatus } from "@linglot/core";
+import { CHANNEL_REASONS, type ChannelStatus } from "@linglot/core";
 import type { SecretMeta, SecretStore } from "@linglot/host";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { createQrHolder, startAdmin, type AdminDeps, type AdminServer } from "./index.js";
@@ -346,6 +346,69 @@ describe("pages", () => {
     await post("/bao-tri/khoi-phuc", { file: "a.tar.gz", typed: "khoi phuc" });
     await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYỂN MÁY" });
     expect(calls).toEqual(["restore:a.tar.gz", "move:15"]);
+  });
+});
+
+describe("Zalo sign-in again and Vietnamese reasons", () => {
+  beforeEach(login);
+
+  it("no page shows a channel reason in English: every reason code maps to Vietnamese", async () => {
+    const reasons = [...Object.values(CHANNEL_REASONS), "disconnected (1006)", "some new english reason"];
+    for (const reason of reasons) {
+      for (const needsQr of [false, true]) {
+        await srv.close();
+        await start({ connected: false, needsQr, reason });
+        await login();
+        for (const path of ["/", "/zalo"]) {
+          const body = (await get(path)).body;
+          expect(body, `${path} ${reason}`).not.toContain(reason);
+          expect(body).not.toMatch(/\b(reconnecting|connecting|another session|sign-in|disconnected)\b/);
+        }
+      }
+    }
+    const api = await send(srv, { path: "/api/status", headers: { authorization: `Bearer ${token}` } });
+    expect(api.body).toContain("some new english reason"); // the API (for Tri and the launcher) keeps the code
+  });
+
+  it("offers “Đăng nhập lại” after a takeover stop; one press starts one fresh QR sign-in", async () => {
+    expect((await get("/zalo")).body).not.toContain("Đăng nhập lại</button>");
+    expect((await post("/zalo/dang-nhap-lai", {})).status).toBe(303);
+    expect(tb.channel.signIns).toBe(0); // connected: refused
+    tb.channel.takeover();
+    tb.channel.takeover();
+    expect(tb.channel.status().reason).toBe("another session");
+    const page = await get("/zalo");
+    expect(page.body).toContain("Đăng nhập lại</button>");
+    expect(page.body).toContain("Tài khoản Zalo của bot đang được dùng ở nơi khác");
+    expect((await post("/zalo/dang-nhap-lai", {}, false)).status).toBe(403);
+    expect(tb.channel.signIns).toBe(0);
+    qr.set(Buffer.from("OLD"));
+    expect((await post("/zalo/dang-nhap-lai", {})).status).toBe(303);
+    expect(tb.channel.signIns).toBe(1);
+    expect(qr.latest()).toBeUndefined(); // the old code is gone
+    const after = await get("/zalo");
+    expect(after.body).toContain("Đã bắt đầu đăng nhập lại");
+    expect(after.body).toContain("Đang chờ mã QR");
+  });
+
+  it("allows at most one press per 2 minutes and 5 per hour, and says when the next one is possible", async () => {
+    tb.channel.takeover();
+    tb.channel.takeover();
+    await post("/zalo/dang-nhap-lai", {});
+    await post("/zalo/dang-nhap-lai", {});
+    expect(tb.channel.signIns).toBe(1);
+    const page = await get("/zalo");
+    expect(page.body).toContain("Chưa đăng nhập lại: vừa thử gần đây");
+    expect(page.body).toMatch(/có thể bấm lần nữa lúc \d\d:\d\d/);
+    expect(page.body).toMatch(/<button type="submit" disabled>Đăng nhập lại<\/button>/);
+    for (let i = 0; i < 6; i++) {
+      await tb.clock.advance(2 * 60_000);
+      await post("/zalo/dang-nhap-lai", {});
+    }
+    expect(tb.channel.signIns).toBe(5);
+    await tb.clock.advance(50 * 60_000);
+    await post("/zalo/dang-nhap-lai", {});
+    expect(tb.channel.signIns).toBe(6);
   });
 });
 

@@ -1,5 +1,7 @@
 import {
+  CHANNEL_REASONS,
   ChannelSendError,
+  SignInRefusedError,
   TAKEOVER_REASON,
   TakeoverGuard,
   type AttachmentRef,
@@ -117,7 +119,7 @@ export class FakeChannel implements Channel {
   }
 
   disconnect(code?: number): void {
-    this.setStatus({ connected: false, ...(this.current.account ? { account: this.current.account } : {}), reason: code === undefined ? "disconnected" : `disconnected (${code})` });
+    this.setStatus({ connected: false, ...(this.current.account ? { account: this.current.account } : {}), reason: code === undefined ? CHANNEL_REASONS.disconnected : `${CHANNEL_REASONS.disconnected} (${code})` });
   }
 
   /**
@@ -133,12 +135,30 @@ export class FakeChannel implements Channel {
       this.setStatus({ connected: false, ...account, reason: TAKEOVER_REASON });
       return;
     }
-    this.setStatus({ connected: false, ...account, reason: "reconnecting" });
+    this.setStatus({ connected: false, ...account, reason: CHANNEL_REASONS.reconnecting });
     if (!this.opts.clock) return this.reconnect();
     this.cancelReconnect = this.opts.clock.setTimer(new Date(at.getTime() + TAKEOVER_RECONNECT_MS), () => {
       this.cancelReconnect = undefined;
       this.reconnect();
     });
+  }
+
+  /** How many fresh sign-ins `signInAgain()` started. */
+  signIns = 0;
+
+  /**
+   * Like the Zalo channel: refused while connected or before `start()`; otherwise forgets earlier takeovers and waits
+   * for a QR scan (`needsQr`) until the test calls `reconnect()`.
+   */
+  signInAgain(): Promise<void> {
+    if (!this.onEvent) return Promise.reject(new SignInRefusedError("not-started"));
+    if (this.current.connected) return Promise.reject(new SignInRefusedError("connected"));
+    this.signIns++;
+    this.cancelReconnect?.();
+    this.cancelReconnect = undefined;
+    this.guard = new TakeoverGuard();
+    this.setStatus({ connected: false, needsQr: true, reason: CHANNEL_REASONS.waitingQr });
+    return Promise.resolve();
   }
 
   reconnect(): void {

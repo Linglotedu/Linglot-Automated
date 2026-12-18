@@ -12,6 +12,7 @@ import { maintenanceRoutes } from "./pages/maintenance.js";
 import { settingsRoutes } from "./pages/settings.js";
 import { statusRoutes } from "./pages/status.js";
 import { zaloRoutes } from "./pages/zalo.js";
+import { SignInLimit } from "./sign-in-limit.js";
 
 export type StartAdminOptions = {
   /** 0 picks a free port (tests). */
@@ -60,6 +61,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   let port = o.port;
   const flashes: { textVi: string; error?: boolean }[] = [];
   const { deps, clock, log } = o;
+  const signIn = new SignInLimit(clock);
 
   const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: string, reissueCsrf: boolean): void => {
     if (r.redirect) {
@@ -140,7 +142,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       if (!safeEqual(form.get("_csrf") ?? undefined, csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, "Yêu cầu không hợp lệ (thiếu mã CSRF). Tải lại trang rồi thử lại.\n");
     }
     const ctx: PageCtx = {
-      deps, clock, log, csrf, query: url.searchParams, form,
+      deps, clock, log, csrf, query: url.searchParams, form, signIn,
       flash: (textVi, error) => void flashes.push({ textVi, ...(error ? { error } : {}) }),
     };
     sendPage(res, await handler(ctx), url.pathname, page.titleVi, method === "GET");

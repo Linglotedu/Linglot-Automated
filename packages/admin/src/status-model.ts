@@ -4,6 +4,7 @@ import { KNOWN_SECRET_NAMES } from "@linglot/host";
 import type { Db } from "@linglot/core";
 import type { PageCtx } from "./ctx.js";
 import { ago, formatVn } from "./layout.js";
+import { channelReasonVi } from "./reasons.js";
 
 export type LightLevel = "ok" | "warn" | "bad" | "off";
 export type Light = { id: string; level: LightLevel; titleVi: string; detailVi: string; fixVi?: string; fixPath?: string };
@@ -59,7 +60,7 @@ export async function statusLights(ctx: PageCtx): Promise<Light[]> {
   } else if (s.channel.needsQr || s.phase === "needs-qr") {
     lights.push({ id: "zalo", level: "bad", titleVi: "Zalo: cần đăng nhập lại", detailVi: "Bot đã bị đăng xuất khỏi Zalo nên chưa đọc hay gửi được tin.", fixVi: "Mở mục Zalo và quét mã QR bằng điện thoại.", fixPath: "/zalo" });
   } else {
-    lights.push({ id: "zalo", level: "bad", titleVi: "Zalo: mất kết nối", detailVi: s.channel.reason ? `Lý do: ${s.channel.reason}.` : "Bot không nối được với Zalo.", fixVi: "Chờ vài phút, bot tự thử lại. Nếu vẫn đỏ, mở mục Zalo hoặc báo Tri.", fixPath: "/zalo" });
+    lights.push({ id: "zalo", level: "bad", titleVi: "Zalo: mất kết nối", detailVi: channelReasonVi(s.channel.reason), fixVi: "Nếu vừa mất kết nối, chờ vài phút, bot tự thử lại. Nếu bot đã ngừng kết nối hoặc vẫn đỏ sau 10 phút, mở mục Zalo và bấm “Đăng nhập lại”.", fixPath: "/zalo" });
   }
 
   if (await hasAiKey(ctx)) lights.push({ id: "ai", level: "ok", titleVi: "AI: đã có khoá", detailVi: "Bot có khoá để dùng AI." });

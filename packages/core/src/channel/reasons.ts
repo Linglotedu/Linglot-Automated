@@ -1,0 +1,19 @@
+import { TAKEOVER_REASON } from "./takeover.js";
+
+/**
+ * Every `ChannelStatus.reason` a channel of this platform sets. They are English codes for the log; people see them
+ * only through the admin page's Vietnamese map (packages/admin `channelReasonVi`), never raw.
+ */
+export const CHANNEL_REASONS = {
+  waitingQr: "waiting for QR sign-in",
+  qrFailed: "QR sign-in failed",
+  qrExpired: "QR code expired too many times",
+  devProduction: "dev clone must not sign in to production",
+  connecting: "connecting",
+  reconnecting: "reconnecting",
+  takeover: TAKEOVER_REASON,
+  /** The fake channel adds the close code: `disconnected (1006)`. */
+  disconnected: "disconnected",
+} as const;
+
+export type ChannelReason = (typeof CHANNEL_REASONS)[keyof typeof CHANNEL_REASONS];

@@ -1,6 +1,7 @@
 import type { Clock } from "@linglot/core";
 import type { AdminDeps, AdminLog } from "./deps.js";
 import type { Safe } from "./html.js";
+import type { SignInLimit } from "./sign-in-limit.js";
 
 export type PageResult = {
   status?: number;
@@ -18,6 +19,8 @@ export type PageCtx = {
   csrf: string;
   query: URLSearchParams;
   form: URLSearchParams;
+  /** The "Đăng nhập lại" rate limit of this server. */
+  signIn: SignInLimit;
   /** Queues a message shown on the next page that is rendered. */
   flash(textVi: string, error?: boolean): void;
 };

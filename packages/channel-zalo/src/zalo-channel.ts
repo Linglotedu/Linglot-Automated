@@ -11,6 +11,8 @@ import {
   type MessageRef,
   type OutgoingMessage,
   type SentRef,
+  CHANNEL_REASONS,
+  SignInRefusedError,
   TakeoverGuard,
   TAKEOVER_REASON,
 } from "@linglot/core";
@@ -84,14 +86,14 @@ export type ZaloChannelOptions = {
   sessionRefreshMs?: number;
 };
 
-export const DEV_PRODUCTION_REASON = "dev clone must not sign in to production";
+export const DEV_PRODUCTION_REASON = CHANNEL_REASONS.devProduction;
 export { TAKEOVER_REASON };
 
 const GROUP_BATCH = 50;
 /** Reconnect waits after a drop; the last one repeats. */
 export const RECONNECT_DELAYS_MS: readonly number[] = [5_000, 30_000, 120_000, 300_000];
 const MAX_QR_EXPIRIES = 10;
-export const QR_EXPIRED_REASON = "Mã QR hết hạn nhiều lần, mở Bảng điều khiển để thử lại";
+export const QR_EXPIRED_REASON = CHANNEL_REASONS.qrExpired;
 
 const PRE_REQUEST_ERROR = /^(Missing|Invalid|Failed to encrypt|Exceed|Thread type|File .* size exceed|This kind of)/u;
 
@@ -130,6 +132,8 @@ export class ZaloChannel implements Channel {
   private cancelReconnect: (() => void) | undefined;
   private reconnectAttempts = 0;
   private qrExpiries = 0;
+  /** Bumped by every QR flow; only the newest one may show codes or sign in. */
+  private qrAttempt = 0;
   private readonly statusListeners = new Set<(s: ChannelStatus) => void>();
 
   constructor(private readonly o: ZaloChannelOptions) {
@@ -160,13 +164,39 @@ export class ZaloChannel implements Channel {
         return;
       }
     }
-    this.setState({ connected: false, needsQr: true, reason: "waiting for QR sign-in" });
+    this.beginQr(client);
+  }
+
+  /**
+   * One fresh QR sign-in after the channel gave up (takeover stop, expired QR codes, a failed QR), without the saved
+   * session: whoever signs in again scans the code on the admin page. Refused while connected or before `start()`.
+   * The admin page limits how often it may be asked (Zalo answers repeated sign-ins with HTTP 429).
+   */
+  signInAgain(): Promise<void> {
+    if (this.onEvent === undefined) return Promise.reject(new SignInRefusedError("not-started"));
+    if (this.state.connected) return Promise.reject(new SignInRefusedError("connected"));
+    this.o.log.info({ previous: this.state.reason ?? "none" }, "Fresh QR sign-in requested from the admin page");
+    this.stop();
+    this.stopped = false;
+    this.guard = new TakeoverGuard();
+    this.reconnectAttempts = 0;
+    this.qrExpiries = 0;
+    this.api = undefined;
+    this.beginQr(this.factory());
+    return Promise.resolve();
+  }
+
+  /** Starts the QR flow in the background. A newer flow makes an older one go quiet (its codes and its result are dropped). */
+  private beginQr(client: ZcaClientLike): void {
+    const attempt = ++this.qrAttempt;
+    this.setState({ connected: false, needsQr: true, reason: CHANNEL_REASONS.waitingQr });
     // The QR flow can take minutes (a person must scan it), so it must not hold up the bot's start.
-    void this.qrSignIn(client).catch((err: unknown) => {
+    void this.qrSignIn(client, attempt).catch((err: unknown) => {
+      if (attempt !== this.qrAttempt) return;
       this.o.log.error({ errName: errName(err) }, "QR sign-in failed");
       // attach() has already recorded its own reason (the dev guard); do not hide it behind a generic one.
       if (this.state.reason === DEV_PRODUCTION_REASON) return;
-      this.setState({ connected: false, needsQr: true, reason: this.qrExpiries >= MAX_QR_EXPIRIES ? QR_EXPIRED_REASON : "QR sign-in failed" });
+      this.setState({ connected: false, needsQr: true, reason: this.qrExpiries >= MAX_QR_EXPIRIES ? QR_EXPIRED_REASON : CHANNEL_REASONS.qrFailed });
     });
   }
 
@@ -280,13 +310,18 @@ export class ZaloChannel implements Channel {
     }
   }
 
-  private async qrSignIn(client: ZcaClientLike): Promise<void> {
-    const api = await client.loginQR({}, (e) => this.onQrEvent(e));
-    if (this.stopped) return;
+  private async qrSignIn(client: ZcaClientLike, attempt: number): Promise<void> {
+    const api = await client.loginQR({}, (e) => this.onQrEvent(e, attempt));
+    if (this.stopped || attempt !== this.qrAttempt) return;
     await this.attach(api);
   }
 
-  private onQrEvent(e: LoginQRCallbackEvent): void {
+  private onQrEvent(e: LoginQRCallbackEvent, attempt: number): void {
+    if (attempt !== this.qrAttempt) {
+      // A newer sign-in replaced this one: stop the old code from being shown or renewed.
+      (e as { actions?: { abort?: () => void } | null }).actions?.abort?.();
+      return;
+    }
     switch (e.type) {
       case LoginQRCallbackEventType.QRCodeGenerated:
         try {
@@ -332,7 +367,7 @@ export class ZaloChannel implements Channel {
     this.saveSession(api);
     this.armRefresh();
     this.wire(api, ++this.generation);
-    this.setState({ connected: false, account: { id: ownId, name }, reason: "connecting" });
+    this.setState({ connected: false, account: { id: ownId, name }, reason: CHANNEL_REASONS.connecting });
     // zca-js's own retry cannot be stopped once a close is in flight, so the channel reconnects itself.
     api.listener.start({ retryOnClose: false });
   }
@@ -358,7 +393,7 @@ export class ZaloChannel implements Channel {
       this.reconnectAttempts = 0;
       this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: true, since: this.o.clock.now() });
     });
-    on("disconnected", () => this.setState({ ...this.state, connected: false, reason: "reconnecting" }));
+    on("disconnected", () => this.setState({ ...this.state, connected: false, reason: CHANNEL_REASONS.reconnecting }));
     // With retryOnClose off, "closed" follows every drop and is the one place that decides what happens next.
     on("closed", (code: number) => {
       if (this.guard.onClose(code, this.o.clock.now()) === "stop") this.haltForTakeover();
@@ -371,7 +406,7 @@ export class ZaloChannel implements Channel {
     this.cancelReconnect?.();
     const delay = RECONNECT_DELAYS_MS[Math.min(this.reconnectAttempts, RECONNECT_DELAYS_MS.length - 1)] as number;
     this.reconnectAttempts++;
-    this.setState({ ...this.state, connected: false, reason: "reconnecting" });
+    this.setState({ ...this.state, connected: false, reason: CHANNEL_REASONS.reconnecting });
     this.cancelReconnect = this.o.clock.setTimer(new Date(this.o.clock.now().getTime() + delay), () => {
       this.cancelReconnect = undefined;
       if (gen !== this.generation || this.stopped) return;

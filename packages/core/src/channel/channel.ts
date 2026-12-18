@@ -68,6 +68,19 @@ export interface Channel {
   status(): ChannelStatus;
   /** Calls `fn` on every status change; returns a function that stops listening. The bot uses it to raise the takeover alert. */
   onStatus?(fn: (s: ChannelStatus) => void): () => void;
+  /**
+   * Starts one fresh QR sign-in after the channel gave up (a takeover stop, too many expired QR codes), without a
+   * restart of the bot. Throws `SignInRefusedError` while connected or before `start()`. The admin page rate-limits it.
+   */
+  signInAgain?(): Promise<void>;
+}
+
+/** `signInAgain` refused: the channel is connected, or has not been started. */
+export class SignInRefusedError extends Error {
+  constructor(readonly why: "connected" | "not-started") {
+    super(`Sign-in refused: ${why}`);
+    this.name = "SignInRefusedError";
+  }
 }
 
 /**
