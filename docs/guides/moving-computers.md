@@ -60,9 +60,10 @@ Follow the [installation guide](installation.md), steps 1 to 4, with two differe
 6. **The backup's password (if any)**: type the move password.
 7. **Type RESTORE (or KHOI PHUC) to confirm**: type `RESTORE`.
 8. Press the red **Restore** button.
-9. The page says "Restored. If the bot has not started again by itself, restart it." The bot restarts by itself within a few minutes. If the dashboard still does not open after 10 minutes, restart the computer once.
+9. The button greys out and says "Working; do not close the page or press again." Wait; do not press again.
+10. The page says **Restored** and names the file that keeps the data from just before. The bot restarts by itself; wait about 1 minute, then press **Open the dashboard again**. Meanwhile the dashboard says "The bot is restarting", which is normal. If the dashboard still does not open after 10 minutes, restart the computer once.
 
-If the page says "The restore failed (wrong password or a damaged file). The current data has not changed.", check the password and start again from step 4 of this section.
+If the page says **The restore failed** ("wrong password or a damaged file. The current data has not changed."), wait about 1 minute, press **Open the dashboard again**, check the password and start again from step 4 of this section. If you forgot the password, the page says "Nothing was restored: this file needs its password…" at once and the bot does not stop; enter the password and press again.
 
 If step 3 says "This is not a Linglot machine-move file (.lglbk)…", you picked the wrong file: choose the right `linglot-move-….lglbk`.
 

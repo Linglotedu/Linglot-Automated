@@ -587,3 +587,19 @@ export const SAFE = {
   restoredKept: (name: string): T =>
     t(`Đã khôi phục. Dữ liệu ngay trước đó được giữ trong tệp ${name}; khôi phục tệp đó nếu cần quay lại.`, `Restored. The data from just before is kept in the file ${name}; restore that file to go back.`),
 } as const;
+
+/** Long operations (restore, machine move): one at a time, and an answer that needs no database. */
+export const BUSY = {
+  working: t("Đang làm, đừng đóng trang và đừng bấm lại.", "Working; do not close the page or press again."),
+  again: t("Đang khôi phục hoặc đang tạo tệp chuyển máy. Chờ việc đó xong, đừng bấm lại.", "A restore or a move file is already in progress. Wait for it to finish; do not press again."),
+  restarting: t("Bot đang khởi động lại. Chờ khoảng 1 phút rồi mở lại Bảng điều khiển.", "The bot is restarting. Wait about 1 minute, then open the dashboard again."),
+  restoreDoneHeading: t("Đã khôi phục", "Restored"),
+  restoreDoneNext: t("Bot đang khởi động lại trên dữ liệu đã khôi phục. Chờ khoảng 1 phút rồi bấm nút bên dưới.", "The bot is restarting on the restored data. Wait about 1 minute, then press the button below."),
+  restoreFailedHeading: t("Khôi phục không thành công", "The restore failed"),
+  restoreFailedNext: t("Bot đang khởi động lại trên dữ liệu cũ. Chờ khoảng 1 phút, bấm nút bên dưới, kiểm tra lại mật khẩu rồi khôi phục lại.", "The bot is restarting on the old data. Wait about 1 minute, press the button below, check the password and restore again."),
+  reopen: t("Mở lại Bảng điều khiển", "Open the dashboard again"),
+  restoreNotStarted: t(
+    "Chưa khôi phục: tệp này cần mật khẩu, hoặc bot chưa lưu được dữ liệu hiện tại. Dữ liệu chưa bị đổi. Nhập mật khẩu rồi thử lại; nếu vẫn không được, nhắn Tri.",
+    "Nothing was restored: this file needs its password, or the bot could not keep the current data first. The data has not changed. Enter the password and try again; if it still fails, message Tri.",
+  ),
+} as const;

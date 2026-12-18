@@ -163,8 +163,11 @@ beforeAll(async () => {
   await fetchBoth("/bao-tri/cap-nhat", "POST", form({}));
   await fetchBoth("/bao-tri/quay-lai", "POST", form({}));
   await fetchBoth("/tinh-nang/doi-che-do", "POST", form({ feature: tb.bot.services.modes.list()[0]?.feature ?? "", mode: "auto" }));
-  // The moved page (the bot has stopped).
+  // The answer after a restore (its own page, it needs no database).
   mkdirSync(join(tb.dir, "backups"), { recursive: true });
+  writeFileSync(join(tb.dir, "backups", "linglot-20261218-023000.tar.gz"), "x");
+  await fetchBoth("/bao-tri/khoi-phuc", "POST", form({ file: "linglot-20261218-023000.tar.gz", typed: "KHOI PHUC" }));
+  // The moved page (the bot has stopped).
   writeFileSync(join(tb.dir, "backups", "linglot-move-20261218T020000.lglbk"), "LGLBK1");
   await tb.bot.stop();
   writeFileSync(join(tb.dir, "MOVED.txt"), "x");

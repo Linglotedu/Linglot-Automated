@@ -60,9 +60,10 @@ Làm theo [Cài đặt](cai-dat.md), bước 1 đến bước 4, với hai khác
 6. Ô **Mật khẩu của bản sao lưu (nếu có)**: gõ mật khẩu chuyển máy.
 7. Ô **Gõ chữ KHOI PHUC (hoặc RESTORE) để xác nhận**: gõ `KHOI PHUC` (hoặc `RESTORE`).
 8. Bấm nút đỏ **Khôi phục**.
-9. Trang báo "Đã khôi phục. Nếu bot chưa tự chạy lại, khởi động lại bot." Bot tự khởi động lại trong vài phút. Nếu sau 10 phút Bảng điều khiển vẫn không mở được, khởi động lại máy tính một lần.
+9. Nút đổi thành mờ và ghi "Đang làm, đừng đóng trang và đừng bấm lại." Cô chờ, không bấm lại.
+10. Trang báo **Đã khôi phục** và tên tệp giữ dữ liệu ngay trước đó. Bot tự khởi động lại; chờ khoảng 1 phút rồi bấm **Mở lại Bảng điều khiển**. Trong lúc đó Bảng điều khiển ghi "Bot đang khởi động lại", đó là bình thường. Nếu sau 10 phút Bảng điều khiển vẫn không mở được, khởi động lại máy tính một lần.
 
-Nếu trang báo "Khôi phục không thành công (sai mật khẩu hoặc tệp hỏng). Dữ liệu hiện tại chưa bị đổi.", cô kiểm tra lại mật khẩu rồi làm lại từ bước 4 của phần này.
+Nếu trang báo **Khôi phục không thành công** ("sai mật khẩu hoặc tệp hỏng. Dữ liệu hiện tại chưa bị đổi."), cô chờ khoảng 1 phút, bấm **Mở lại Bảng điều khiển**, kiểm tra lại mật khẩu rồi làm lại từ bước 4 của phần này. Nếu quên gõ mật khẩu, trang báo "Chưa khôi phục: tệp này cần mật khẩu…" ngay, bot không dừng; cô gõ mật khẩu rồi bấm lại.
 
 Nếu bước 3 báo "Đây không phải tệp chuyển máy của Linglot (tệp .lglbk)…", cô đã chọn nhầm tệp: chọn lại đúng tệp `linglot-move-….lglbk`.
 

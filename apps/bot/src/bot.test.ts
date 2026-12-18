@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
-  createBackup, restoreBackup, defineAction, defineFeature, definePack, writeHeartbeat, loadMachineConfig, migrateDatabase, openDatabase, readHeartbeat, vnDate,
+  createBackup, encryptFile, restoreBackup, defineAction, defineFeature, definePack, writeHeartbeat, loadMachineConfig, migrateDatabase, openDatabase, readHeartbeat, vnDate,
   type Channel, type FeatureDef, type PackDef,
 } from "@linglot/core";
 import { createHost } from "@linglot/host";
@@ -77,6 +77,14 @@ async function makeBot(over: Partial<Parameters<typeof compose>[0]> = {}): Promi
   });
   bots.push(bot);
   return bot;
+}
+
+/** An encrypted backup of the bot's data at `out`, with the password "dung-mat-khau-1". */
+async function prepareMoveFile(bot: Bot, out: string): Promise<void> {
+  const plain = `${out}.plain.tar.gz`;
+  await createBackup({ dataDir: dir, outFile: plain, includeMedia: false, db: bot.services.db, clock });
+  await encryptFile(plain, out, "dung-mat-khau-1");
+  rmSync(plain);
 }
 
 beforeEach(() => {
@@ -370,11 +378,70 @@ describe("admin page wiring", () => {
       expect((await fetch(`${base}/bao-tri/sao-luu`, form({}))).status).toBe(303);
       const file = readdirSync(join(dir, "backups")).find((n) => n.endsWith(".tar.gz"))!;
       expect(file).toBeTruthy();
-      expect((await fetch(`${base}/bao-tri/khoi-phuc`, form({ file, typed: "KHOI PHUC" }))).status).toBe(303);
+      // The answer needs no database (the bot has closed it): the outcome and the next step, never the plain 500.
+      const res = await fetch(`${base}/bao-tri/khoi-phuc`, form({ file, typed: "KHOI PHUC" }));
+      expect(res.status).toBe(200);
+      const body = await res.text();
+      expect(body).toContain("Đã khôi phục");
+      expect(body).toContain("Mở lại Bảng điều khiển");
       expect(restarted).toBe(1);
       expect(bot.status().phase).toBe("stopped");
       expect(existsSync(join(dir, "bot.lock"))).toBe(false);
       expect(existsSync(join(dir, "db", "linglot.sqlite"))).toBe(true);
+      // Until the process restarts, every page says so instead of failing on the closed database.
+      const after = await fetch(`${base}/bao-tri`, { headers: { cookie } });
+      expect(after.status).toBe(503);
+      expect(await after.text()).toContain("Bot đang khởi động lại");
+    } finally {
+      await admin.close();
+    }
+  });
+
+  it("a wrong password on a restore says so on a page that needs no database", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    const admin = await adminFor(bot, () => {});
+    try {
+      mkdirSync(join(dir, "backups"), { recursive: true });
+      await prepareMoveFile(bot, join(dir, "backups", "linglot-move-20261218T090000.lglbk"));
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const base = `http://127.0.0.1:${admin.port}`;
+      const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+      const form = (fields: Record<string, string>) => ({ method: "POST", redirect: "manual" as const, headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: csrf, ...fields }).toString() });
+      // No password at all: refused before anything stops, the page still works.
+      expect((await fetch(`${base}/bao-tri/khoi-phuc`, form({ file: "linglot-move-20261218T090000.lglbk", typed: "KHOI PHUC" }))).status).toBe(303);
+      expect(bot.status().phase).toBe("running");
+      expect(await (await fetch(`${base}/bao-tri`, { headers: { cookie } })).text()).toContain("Chưa khôi phục");
+      const res = await fetch(`${base}/bao-tri/khoi-phuc`, form({ file: "linglot-move-20261218T090000.lglbk", passphrase: "sai-mat-khau-1", typed: "KHOI PHUC" }));
+      expect(res.status).toBe(200);
+      expect(await res.text()).toContain("Khôi phục không thành công");
+    } finally {
+      await admin.close();
+    }
+  });
+
+  it("a double click on Restore runs one restore and asks for one restart", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    let restarted = 0;
+    const admin = await adminFor(bot, () => restarted++);
+    try {
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const base = `http://127.0.0.1:${admin.port}`;
+      const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+      const form = (fields: Record<string, string>) => ({ method: "POST", redirect: "manual" as const, headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: csrf, ...fields }).toString() });
+      await fetch(`${base}/bao-tri/sao-luu`, form({}));
+      const file = readdirSync(join(dir, "backups")).find((n) => n.endsWith(".tar.gz"))!;
+      const [a, b] = await Promise.all([fetch(`${base}/bao-tri/khoi-phuc`, form({ file, typed: "KHOI PHUC" })), fetch(`${base}/bao-tri/khoi-phuc`, form({ file, typed: "KHOI PHUC" }))]);
+      const texts = [await a.text(), await b.text()];
+      expect(restarted).toBe(1);
+      expect(readdirSync(join(dir, "backups")).filter((n) => n.startsWith("linglot-truoc-khoi-phuc-"))).toHaveLength(1);
+      expect(texts.filter((t) => t.includes("Đã khôi phục"))).toHaveLength(1);
+      expect(texts.some((t) => t.includes("đừng bấm lại") || t.includes("Bot đang khởi động lại"))).toBe(true);
     } finally {
       await admin.close();
     }

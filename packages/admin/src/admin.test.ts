@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFile
 import { request } from "node:http";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuditLog, CHANNEL_REASONS, SignInLimit, signInLimitFile, type ChannelStatus } from "@linglot/core";
 import type { SecretMeta, SecretStore } from "@linglot/host";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
@@ -391,6 +391,28 @@ describe("pages", () => {
     await post("/bao-tri/khoi-phuc", { file: "a.tar.gz", typed: "khoi phuc" });
     await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYỂN MÁY" });
     expect(calls).toEqual(["restore:a.tar.gz", "move:15"]);
+  });
+
+  it("two presses of Restore or Move while one runs call it once and tell the second to wait", async () => {
+    await login();
+    const calls: string[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    deps.restore = async (f) => { calls.push(`restore:${f}`); await gate; };
+    deps.move = async (p) => { calls.push(`move:${p.length}`); await gate; return join(tb.dir, "backups", "move.lglbk"); };
+    mkdirSync(join(tb.dir, "backups"), { recursive: true });
+    writeFileSync(join(tb.dir, "backups", "a.tar.gz"), "x");
+    const first = post("/bao-tri/khoi-phuc", { file: "a.tar.gz", typed: "KHOI PHUC" });
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const again = await post("/bao-tri/khoi-phuc", { file: "a.tar.gz", typed: "KHOI PHUC" });
+    const move = await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYEN MAY" });
+    expect([again.status, move.status]).toEqual([409, 409]);
+    expect(again.body).toContain("đừng bấm lại");
+    release();
+    expect((await first).status).toBe(200);
+    expect(calls).toEqual(["restore:a.tar.gz"]);
+    // The forms disable their button on submit.
+    expect((await get("/bao-tri")).body).toContain('action="/bao-tri/khoi-phuc" data-once');
   });
 });
 

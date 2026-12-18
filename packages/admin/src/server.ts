@@ -9,7 +9,7 @@ import type { AdminDeps, AdminLog } from "./deps.js";
 import { html } from "./html.js";
 import { LANG_COOKIE, LANG_PATH, plain, say, sayRich, sayWith, uiLangOf, UI_LANGS, type T, type UiLang } from "./i18n.js";
 import { APP_JS, CSS, menuPathOf, renderPage } from "./layout.js";
-import { SERVER } from "./strings.js";
+import { BUSY, SERVER } from "./strings.js";
 import { featuresRoutes } from "./pages/features.js";
 import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.js";
 import { settingsRoutes } from "./pages/settings.js";
@@ -174,6 +174,10 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       flashes.push({ text: SERVER.uploaded(up.name) });
       return text(res, 200, "ok\n");
     }
+
+    // After a restore the bot has closed its database and the process is about to restart: say so, not the plain 500.
+    const phase = deps.bot.status().phase;
+    if (!moved && (phase === "stopped" || phase === "stopping")) return text(res, 503, say1(BUSY.restarting));
 
     let page = moved ? movedRoutes[url.pathname] : ROUTES[url.pathname];
     if (moved && !page) {

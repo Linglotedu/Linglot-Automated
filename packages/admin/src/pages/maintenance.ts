@@ -1,13 +1,13 @@
 import { join } from "node:path";
 import { foldVi, splitReleaseBody, UPDATES_SCOPE, type UpdateSettings } from "@linglot/core";
-import { msgOf, type Page, type PageCtx } from "../ctx.js";
+import { msgOf, type Page, type PageCtx, type PageResult } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { join as joinT, perLang, same, type T } from "../i18n.js";
 import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
 import { auditSettingChange } from "../settings-audit.js";
 import { backupFiles } from "../status-model.js";
-import { COMMON, LAYOUT, LEVEL, MAINT as M, SAFE, SETTINGS } from "../strings.js";
+import { BUSY, COMMON, LAYOUT, LEVEL, MAINT as M, SAFE, SETTINGS } from "../strings.js";
 import { buildSupportZip } from "../support.js";
 
 type AlertRowDb = { at: string; level: string; key: string; title_vi: string; detail_vi: string; title_en: string; detail_en: string; repeat_count: number };
@@ -81,7 +81,7 @@ ${files.slice(0, 10).map((f) => html`<tr><td>${f.name}</td><td>${formatVn(f.at, 
 <p class="muted" data-status role="status"></p>
 <noscript><p class="fix">${t(M.needsJs)}</p></noscript></form>
 <details id="khoi-phuc"><summary>${t(M.restoreFold)}</summary>
-${ctx.deps.restore ? html`<form method="post" action="/bao-tri/khoi-phuc">${hiddenCsrf(ctx.csrf)}
+${ctx.deps.restore ? html`<form method="post" action="/bao-tri/khoi-phuc" data-once data-working="${ctx.p(BUSY.working)}">${hiddenCsrf(ctx.csrf)}
 <p class="fix">${t(M.restoreWarn)}</p>
 <p>${t(SAFE.restoreKeepNote)}</p>
 <label for="restoreFile">${t(M.restoreFile)}</label><select id="restoreFile" name="file">${files.map((f) => html`<option value="${f.name}">${f.name} — ${formatVn(f.at, ctx.lang)} (${ago(f.at, now, ctx.lang)})</option>`)}</select>
@@ -96,7 +96,7 @@ function moveSection(ctx: PageCtx): Safe {
   const { t } = ctx;
   return html`<h2>${t(M.moveHeading)}</h2>
 <details><summary>${t(M.moveFold)}</summary>
-${ctx.deps.move ? html`<form method="post" action="/bao-tri/chuyen-may">${hiddenCsrf(ctx.csrf)}
+${ctx.deps.move ? html`<form method="post" action="/bao-tri/chuyen-may" data-once data-working="${ctx.p(BUSY.working)}">${hiddenCsrf(ctx.csrf)}
 <p class="fix">${t(M.moveWarn)}</p>
 <label for="mvPass">${t(M.movePass)}</label><input id="mvPass" type="password" name="passphrase" autocomplete="new-password">
 <label for="mvPass2">${t(M.movePass2)}</label><input id="mvPass2" type="password" name="passphrase2" autocomplete="new-password">
@@ -249,26 +249,52 @@ const backupNow: Page = {
   },
 };
 
+/** Restore and move each take a minute and stop the bot: one at a time per page server, whatever the clicks. */
+const longRunning = new WeakSet<object>();
+async function oneAtATime(ctx: PageCtx, run: () => Promise<PageResult>): Promise<PageResult> {
+  if (longRunning.has(ctx.deps)) return { status: 409, body: html`<h2>${ctx.t(M.heading)}</h2><p class="fix">${ctx.t(BUSY.again)}</p>` };
+  longRunning.add(ctx.deps);
+  try {
+    return await run();
+  } finally {
+    longRunning.delete(ctx.deps);
+  }
+}
+
+/** The answer after the bot has stopped for a restore: words only, the database is closed. */
+const restoreOutcome = (ctx: PageCtx, heading: T, text: T, next: T): PageResult => ({
+  body: html`<h2>${ctx.t(heading)}</h2><p>${ctx.t(text)}</p><p class="fix">${ctx.t(next)}</p><p><a class="button" href="/bao-tri">${ctx.t(BUSY.reopen)}</a></p>`,
+});
+
 const restore: Page = {
   title: M.heading,
   async post(ctx) {
     const name = ctx.form.get("file") ?? "";
     // Only files that are really in data/backups: the form value is a name, never a path.
     const file = backupFiles(ctx.deps.dataDir).find((f) => f.name === name);
-    if (!ctx.deps.restore || !file) {
+    const deps = ctx.deps;
+    if (!deps.restore || !file) {
       ctx.flash(M.noSuchBackup, true);
-    } else if (!typed(ctx, RESTORE_WORDS)) {
+      return { redirect: "/bao-tri" };
+    }
+    if (!typed(ctx, RESTORE_WORDS)) {
       ctx.flash(M.restoreNeedsWord, true);
-    } else {
+      return { redirect: "/bao-tri" };
+    }
+    return oneAtATime(ctx, async () => {
       try {
-        const kept = await ctx.deps.restore(file.name, ctx.form.get("passphrase") || undefined);
-        ctx.flash(kept ? SAFE.restoredKept(kept) : M.restored);
+        const kept = await deps.restore?.(file.name, ctx.form.get("passphrase") || undefined);
+        return restoreOutcome(ctx, BUSY.restoreDoneHeading, kept ? SAFE.restoredKept(kept) : M.restored, BUSY.restoreDoneNext);
       } catch (err) {
         ctx.log.error({ err }, "restore failed");
-        ctx.flash(M.restoreFailed, true);
+        // Refused before the bot stopped: nothing changed and the page still works.
+        if (!botStopped(ctx)) {
+          ctx.flash(BUSY.restoreNotStarted, true);
+          return { redirect: "/bao-tri" };
+        }
+        return restoreOutcome(ctx, BUSY.restoreFailedHeading, M.restoreFailed, BUSY.restoreFailedNext);
       }
-    }
-    return { redirect: "/bao-tri" };
+    });
   },
 };
 
@@ -276,18 +302,22 @@ const move: Page = {
   title: M.heading,
   async post(ctx) {
     const pass = ctx.form.get("passphrase") ?? "";
-    if (!ctx.deps.move) ctx.flash(M.moveUnavailable, true);
+    const deps = ctx.deps;
+    if (!deps.move) ctx.flash(M.moveUnavailable, true);
     else if (!typed(ctx, MOVE_WORDS)) ctx.flash(M.moveNeedsWord, true);
     else if (pass.length < 8) ctx.flash(M.passTooShort, true);
     else if (pass !== (ctx.form.get("passphrase2") ?? "")) ctx.flash(M.passMismatch, true);
     else {
-      try {
-        await ctx.deps.move(pass);
-        ctx.flash(M.moved);
-      } catch (err) {
-        ctx.log.error({ err }, "move failed");
-        ctx.flash(M.moveFailed, true);
-      }
+      return oneAtATime(ctx, async () => {
+        try {
+          await deps.move?.(pass);
+          ctx.flash(M.moved);
+        } catch (err) {
+          ctx.log.error({ err }, "move failed");
+          ctx.flash(M.moveFailed, true);
+        }
+        return { redirect: "/bao-tri" };
+      });
     }
     return { redirect: "/bao-tri" };
   },

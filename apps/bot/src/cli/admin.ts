@@ -59,6 +59,9 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
     // is a bare name from data/backups.
     restore: async (file, passphrase) => {
       const path = join(dataDir, "backups", file);
+      // A missing password is caught before anything stops, so the page keeps working and says what to do.
+      const secured = await isEncryptedBackup(path);
+      if (secured && !passphrase) throw new Error("Cần mật khẩu của bản sao lưu.");
       // Undoable: the data from just before is kept first, while the database is still open. If that copy cannot be
       // made nothing has changed yet, so the restore is refused and the bot keeps running.
       const kept = `linglot-truoc-khoi-phuc-${stamp(clock)}.tar.gz`;
@@ -67,8 +70,6 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
         await bot.stop();
         const lock = acquireBotLock(dataDir, { startedAt: clock.now().toISOString() });
         try {
-          const secured = await isEncryptedBackup(path);
-          if (secured && !passphrase) throw new Error("Cần mật khẩu của bản sao lưu.");
           await restoreBackup({ clock, file: path, dataDir, force: true, host: moveHost(host), ...(secured && passphrase ? { passphrase } : {}) });
         } finally {
           lock.release();

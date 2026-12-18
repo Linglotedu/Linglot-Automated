@@ -515,7 +515,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       scheduler, alerts, plugins, pipeline, ai, launcher, checkClock: () => maintenance.checkClock(),
     };
     const theDb3 = db;
-    let stopping = false;
     // A channel that stopped because another session took the account over needs a person: one critical alert each time.
     let stopStatusWatch: (() => void) | undefined;
     let takenOver = false;
@@ -571,6 +570,43 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       });
     };
 
+    const stopNow = async (): Promise<void> => {
+      if (phase === "stopped") return;
+      phase = "stopping";
+      heartbeat.beat();
+      try {
+        stopStatusWatch?.();
+        cancelDownTimer?.();
+        (channel as Channel & { stop?: () => void }).stop?.();
+        await channelStart;
+        // Let messages already being handled finish (their replies still need the database), at most 10 s.
+        if (!(await pipeline.idle(10_000))) logger.warn({}, "messages still in progress at shutdown were abandoned");
+        await scheduler.stop();
+        broadcasts.stop();
+        await dispatcher.stop();
+        await asks.idle();
+        await workflows.idle();
+        await alerts.flush();
+      } catch (err) {
+        logger.error({ err: msgOf(err) }, "error while stopping");
+      } finally {
+        stopAlerts();
+        heartbeat.stop();
+        heartbeat.beat();
+        launcher.close();
+        logger.info({}, "bot stopped");
+        phase = "stopped";
+        dbRef = undefined;
+        try {
+          theDb3.close();
+        } finally {
+          if (ownsLog) await logger.close();
+          lock.release();
+        }
+      }
+    };
+    let stopRun: Promise<void> | undefined;
+
     return {
       services,
       status,
@@ -602,41 +638,10 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         logger.info({ version, dryRun: o.dryRun, loaded: features.loaded.length, failed: features.failed.length }, "bot started");
         return Promise.resolve();
       },
-      async stop() {
-        if (phase === "stopped" || stopping) return;
-        stopping = true;
-        phase = "stopping";
-        heartbeat.beat();
-        try {
-          stopStatusWatch?.();
-          cancelDownTimer?.();
-          (channel as Channel & { stop?: () => void }).stop?.();
-          await channelStart;
-          // Let messages already being handled finish (their replies still need the database), at most 10 s.
-          if (!(await pipeline.idle(10_000))) logger.warn({}, "messages still in progress at shutdown were abandoned");
-          await scheduler.stop();
-          broadcasts.stop();
-          await dispatcher.stop();
-          await asks.idle();
-          await workflows.idle();
-          await alerts.flush();
-        } catch (err) {
-          logger.error({ err: msgOf(err) }, "error while stopping");
-        } finally {
-          stopAlerts();
-          heartbeat.stop();
-          heartbeat.beat();
-          launcher.close();
-          logger.info({}, "bot stopped");
-          phase = "stopped";
-          dbRef = undefined;
-          try {
-            theDb3.close();
-          } finally {
-            if (ownsLog) await logger.close();
-            lock.release();
-          }
-        }
+      stop() {
+        // A second call waits for the stop already under way (the caller may exit the process right after it).
+        stopRun ??= stopNow();
+        return stopRun;
       },
     };
   } catch (err) {
