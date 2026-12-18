@@ -58,7 +58,8 @@ const backups: string[] = [];
 async function login(): Promise<void> {
   const r = await send(srv, { path: `/?t=${token}` });
   const set = (r.headers["set-cookie"] as string[]).map((c) => c.split(";")[0] ?? "");
-  cookie = set.join("; ");
+  // These tests read the Vietnamese page; admin-lang.test.ts covers English and Song ngữ.
+  cookie = `${set.join("; ")}; lgl_lang=vi`;
   csrf = (set.find((c) => c.startsWith("lgl_csrf=")) ?? "").slice("lgl_csrf=".length);
 }
 
@@ -77,7 +78,7 @@ async function start(statusOverride?: Partial<ChannelStatus>): Promise<void> {
   deps = {
     bot, channel: tb.channel, secrets, qr, dataDir: tb.dir, version: "9.9.9-test",
     doctor: () => Promise.resolve([{ status: "ok" as const, textVi: "Mọi thứ ổn." }]),
-    featureInfo: (id) => (id === "echo" ? { titleVi: "Phản hồi thử", descriptionVi: "Trả lời lại để thử." } : undefined),
+    featureInfo: (id) => (id === "echo" ? { title: { vi: "Phản hồi thử", en: "Echo test" }, description: { vi: "Trả lời lại để thử.", en: "Answers back, for testing." } } : undefined),
     backupNow: () => {
       backups.push("x");
       return Promise.resolve({ file: join(tb.dir, "backups", "x.tar.gz"), bytes: 2048 });
@@ -463,7 +464,7 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     expect(tb.channel.status().connected).toBe(true);
     expect(tb.channel.sessionSignIns).toBe(1);
     expect(tb.channel.signIns).toBe(1);
-    expect((await get("/zalo")).body).toContain("Đã kết nối / Connected.");
+    expect((await get("/zalo")).body).toContain("Đã kết nối.");
   });
 
   it("offers the button once the channel gave up reconnecting, and shows only the wait while over the sign-in limit", async () => {
@@ -472,7 +473,7 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     const page = await get("/zalo");
     expect(page.body).toContain("Bot đã tự kết nối lại nhiều lần mà không được.");
     expect(page.body).toContain("Đăng nhập lại</button>");
-    expect(page.body).toContain("Quét mã QR mới / Scan a new QR code</button>");
+    expect(page.body).toContain("Quét mã QR mới</button>");
     tb.channel.retrying(); // a slow background try: no button meanwhile
     expect((await get("/zalo")).body).not.toContain("Đăng nhập lại</button>");
     tb.channel.giveUpReconnecting();
@@ -492,8 +493,8 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     tb.channel.offline = true;
     tb.channel.goOffline();
     const page = await get("/zalo");
-    expect(page.body).toContain("Chưa có mạng, bot đang chờ mạng / Waiting for the network.");
-    expect(page.body).toContain("Quét mã QR mới / Scan a new QR code</button>");
+    expect(page.body).toContain("Chưa có mạng, bot đang chờ mạng.");
+    expect(page.body).toContain("Quét mã QR mới</button>");
     await post("/zalo/dang-nhap-lai", {});
     expect((await get("/zalo")).body).toContain("Chưa có mạng, bot sẽ tự thử lại.");
     expect(tb.channel.signIns).toBe(0);
@@ -501,16 +502,16 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     await post("/zalo/quet-qr", {});
     expect(tb.channel.signIns).toBe(1);
     expect((await get("/zalo")).body).toContain("Đang tạo mã QR mới.");
-    expect((await get("/zalo")).body).not.toContain("Quét mã QR mới / Scan a new QR code</button>"); // a code is live
+    expect((await get("/zalo")).body).not.toContain("Quét mã QR mới</button>"); // a code is live
     await post("/zalo/quet-qr", {});
     expect(tb.channel.signIns).toBe(1);
     // while a login runs the button is hidden and a post is refused
     tb.channel.expireQr();
     tb.channel.retrying();
-    expect((await get("/zalo")).body).not.toContain("Quét mã QR mới / Scan a new QR code</button>");
+    expect((await get("/zalo")).body).not.toContain("Quét mã QR mới</button>");
     await post("/zalo/quet-qr", {});
     expect(tb.channel.signIns).toBe(1);
-    expect((await get("/zalo")).body).toContain("Bot đang đăng nhập, cô chờ một chút / Signing in, please wait.");
+    expect((await get("/zalo")).body).toContain("Bot đang đăng nhập, cô chờ một chút.");
   });
 
   it("offers nothing while the channel reconnects by itself or a QR code is live, and says to wait", async () => {
@@ -603,11 +604,11 @@ describe("automatic update switch", () => {
 
   it("shows the daily time and pauses and resumes the automatic update, with an audit row", async () => {
     const page = await get("/bao-tri");
-    expect(page.body).toContain("Tự cập nhật: <strong>đang bật</strong>. Mỗi ngày lúc 03:00");
+    expect(page.body).toContain("Tự cập nhật: đang bật. Mỗi ngày lúc 03:00");
     expect((await post("/bao-tri/tu-cap-nhat", { auto: "off" })).status).toBe(303);
     const s = tb.bot.services.settings;
     expect(s.effective<{ auto: boolean }>("updates").auto).toBe(false);
-    expect((await get("/bao-tri")).body).toContain("Tự cập nhật: <strong>đang tạm dừng</strong>");
+    expect((await get("/bao-tri")).body).toContain("Tự cập nhật: đang tạm dừng");
     expect(new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => r.args)).toEqual([{ scope: "updates", path: "auto", old: true, new: false }]);
     await post("/bao-tri/tu-cap-nhat", { auto: "on" });
     expect(s.effective<{ auto: boolean }>("updates").auto).toBe(true);
@@ -627,7 +628,7 @@ describe("paused jobs", () => {
     scheduler.pause(key, "Lỗi 3 lần liên tiếp: TypeError: cannot read x of undefined");
     const page = await get("/bao-tri");
     expect(page.body).toContain("Công việc bị tạm dừng");
-    expect(page.body).toContain("<td>Lỗi 3 lần liên tiếp</td>");
+    expect(page.body).toContain("<td>Lỗi 3 lần liên tiếp (chi tiết trong nhật ký và gói báo lỗi)</td>");
     expect(page.body).not.toContain("TypeError");
     expect(page.body).toContain("Chạy lại</button>");
     expect((await post("/bao-tri/chay-lai", { key: "not-a-job" })).status).toBe(303);
@@ -717,7 +718,7 @@ describe("downloads (support bundle)", () => {
     const page = await get("/bao-tri");
     expect(page.body).toContain("Tải gói báo lỗi về");
     expect(page.body).toContain("gửi tệp này cho Tri qua Zalo");
-    expect(page.body).toMatch(/linglot-bao-loi-\d{8}T\d{6}\.zip<\/strong> \(\d+ KB/);
+    expect(page.body).toMatch(/Gói gần nhất: linglot-bao-loi-\d{8}T\d{6}\.zip \(\d+ KB/);
     const newest = readdirSync(join(tb.dir, "support")).sort().at(-1) ?? "";
     const r = await download("/bao-tri/bao-loi/tai-ve");
     expect(r.status).toBe(200);
@@ -760,7 +761,7 @@ describe("machine move: download on the old machine, upload on the new one", () 
       expect(r.status, path).toBe(200);
       expect(r.body).toContain("Đã tạo tệp chuyển máy");
       expect(r.body).toContain("Tải tệp chuyển máy về");
-      expect(r.body).toContain("linglot-move-20261218T020000.lglbk</strong> (5 KB");
+      expect(r.body).toContain("linglot-move-20261218T020000.lglbk (5 KB");
       expect(r.body).toContain("Tắt hẳn bot trên máy này");
     }
     const dl = await new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; bytes: Buffer }>((resolve, reject) => {

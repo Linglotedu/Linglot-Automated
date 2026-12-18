@@ -4,6 +4,8 @@ import { mkdir, readdir, rename, rm, stat, statfs } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { isEncryptedBackup } from "@linglot/core";
+import type { T } from "./i18n.js";
+import { UPLOAD } from "./strings.js";
 
 /** A machine-move file holds the database, settings and (Phase 0) little media: 2 GB is far above it. */
 export const MAX_UPLOAD_BYTES = 2 * 1024 ** 3;
@@ -19,7 +21,7 @@ export const diskFreeBytes = async (dir: string): Promise<number> => {
   return Number(s.bavail) * Number(s.bsize);
 };
 
-export type UploadResult = { ok: true; name: string; bytes: number } | { ok: false; status: number; messageVi: string };
+export type UploadResult = { ok: true; name: string; bytes: number } | { ok: false; status: number; message: T };
 
 /**
  * Receives a machine-move file sent by the browser as the raw request body (admin.js, `fetch` with the file) into
@@ -28,7 +30,7 @@ export type UploadResult = { ok: true; name: string; bytes: number } | { ok: fal
  * checking the archive and the database) is the restore's job, which runs only when a person restores it.
  */
 export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: string; now: Date; maxBytes: number; freeBytes?: (dir: string) => Promise<number> }): Promise<UploadResult> {
-  const tooBig: UploadResult = { ok: false, status: 413, messageVi: `Tệp quá lớn (tối đa ${Math.floor(o.maxBytes / 1024 ** 2)} MB).` };
+  const tooBig: UploadResult = { ok: false, status: 413, message: UPLOAD.tooBig(Math.floor(o.maxBytes / 1024 ** 2)) };
   const declared = Number(req.headers["content-length"] ?? Number.NaN);
   if (Number.isFinite(declared) && declared > o.maxBytes) {
     req.resume();
@@ -39,7 +41,7 @@ export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: stri
   // The file, and the restore that unpacks it beside the live data, need room: twice its size plus 1 GB.
   const free = o.freeBytes ?? diskFreeBytes;
   const needs = (size: number): number => 2 * size + GB;
-  const noRoom = (size: number): UploadResult => ({ ok: false, status: 507, messageVi: `Ổ đĩa không đủ chỗ: cần còn trống ít nhất ${Math.ceil(needs(size) / GB)} GB. Dọn bớt ổ đĩa rồi thử lại.` });
+  const noRoom = (size: number): UploadResult => ({ ok: false, status: 507, message: UPLOAD.noRoom(Math.ceil(needs(size) / GB)) });
   if (Number.isFinite(declared) && (await free(dir)) < needs(declared)) {
     req.resume();
     return noRoom(declared);
@@ -80,7 +82,7 @@ export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: stri
     }
     if (bytes === 0 || !(await isEncryptedBackup(part))) {
       await rm(part, { force: true });
-      return { ok: false, status: 400, messageVi: "Đây không phải tệp chuyển máy của Linglot (tệp .lglbk). Chọn đúng tệp rồi thử lại." };
+      return { ok: false, status: 400, message: UPLOAD.notMoveFile };
     }
     if (!Number.isFinite(declared) && (await free(dir)) + bytes < needs(bytes)) {
       await rm(part, { force: true });

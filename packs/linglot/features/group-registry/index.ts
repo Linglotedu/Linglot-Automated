@@ -32,7 +32,10 @@ export const groupRegistry = defineFeature({
   id: FEATURE_ID,
   version: "1.0.0",
   title: { vi: "Sổ nhóm Zalo", en: "Group registry" },
-  description: { vi: "Nhận biết các nhóm Zalo (nhóm lớp, nhóm riêng, nhóm nội bộ) và hỏi xác nhận trong nhóm điều hành khi chưa chắc." },
+  description: {
+    vi: "Nhận biết các nhóm Zalo (nhóm lớp, nhóm riêng, nhóm nội bộ) và hỏi xác nhận trong nhóm điều hành khi chưa chắc.",
+    en: "Recognises the Zalo groups (class groups, private groups, internal groups) and asks for confirmation in the control group when unsure.",
+  },
   source: [],
   defaultMode: "shadow",
   secrets: ["GOOGLE_SA_JSON"],

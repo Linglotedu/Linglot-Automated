@@ -72,6 +72,20 @@ export function placesIn(text: string, markdown: boolean): Place[] {
   return out;
 }
 
+/**
+ * The same for English texts (the English alerts and catalogue, docs/guides): "the dashboard, X", "under X" for a menu,
+ * and a control in “X” or **X** after press, click, choose, open or tick.
+ */
+export function placesInEn(text: string, markdown: boolean): Place[] {
+  const out: Place[] = [];
+  const word = "\\p{Lu}\\p{L}*(?: \\p{Ll}+)?";
+  for (const re of [`dashboard(?:,| →) (${word})`, `(?<!\\p{L})under (${word})`]) for (const m of text.matchAll(new RegExp(re, "gu"))) out.push({ kind: "menu", name: m[1] as string });
+  const verbs = "(?<!\\p{L})(?:[Pp]ress|[Cc]lick|[Cc]hoose|[Oo]pen|[Tt]ick)";
+  for (const m of text.matchAll(new RegExp(`${verbs} “([^”]+)”`, "gu"))) out.push({ kind: "label", name: m[1] as string });
+  if (markdown) for (const m of text.matchAll(new RegExp(`${verbs} \\*\\*([^*]+)\\*\\*`, "gu"))) out.push({ kind: "label", name: m[1] as string });
+  return out;
+}
+
 const textOf = (inner: string): string => inner.replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
 
 /** Menu items, headings, buttons, links, labels, folded lines and options of rendered pages. */
@@ -88,6 +102,9 @@ let tb: TestBot;
 let srv: AdminServer;
 let deps: AdminDeps;
 const seen = { menu: new Set<string>(), labels: new Set<string>() };
+const seenEn = { menu: new Set<string>(), labels: new Set<string>() };
+/** Things the English guides and texts name that are not on the admin page. */
+const OUTSIDE_EN = new Set(["Personal", "Extract All", "More info", "Run anyway", "Yes", "Unblock", "OK", "Properties", "Apply", "Assets", "Time & language", "Sync now", "Settings → Time → Sync now", "Report a problem to Tri", "Linglot dashboard", "Update Linglot", "This PC", "File Explorer", "Downloads", "Recycle Bin", "GitHub"]);
 
 function fetchPage(path: string, cookie: string, method = "GET", body = ""): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }> {
   return new Promise((done, fail) => {
@@ -113,12 +130,20 @@ beforeAll(async () => {
   srv = await startAdmin({ port: 0, host: "127.0.0.1", tokenFile: join(tb.dir, "config", "admin-token"), deps, clock: tb.clock, log: { info() {}, warn() {}, error() {} } });
   const token = readFileSync(join(tb.dir, "config", "admin-token"), "utf8").trim();
   const signIn = await fetchPage(`/?t=${token}`, "");
-  const cookie = (signIn.headers["set-cookie"] as string[]).map((c) => c.split(";")[0]).join("; ");
-  const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)?.[1] ?? "";
-  const collect = (html: string): void => {
+  const base = (signIn.headers["set-cookie"] as string[]).map((c) => c.split(";")[0]).join("; ");
+  const csrf = /lgl_csrf=([0-9a-f]+)/.exec(base)?.[1] ?? "";
+  // Every page is read twice: in Vietnamese for the Vietnamese texts, in English for the English ones.
+  const cookie = `${base}; lgl_lang=vi`;
+  const cookieEn = `${base}; lgl_lang=en`;
+  const into = (html: string, to: typeof seen): void => {
     const r = renderedLabels(html);
-    for (const x of r.menu) seen.menu.add(x);
-    for (const x of r.labels) seen.labels.add(x);
+    for (const x of r.menu) to.menu.add(x);
+    for (const x of r.labels) to.labels.add(x);
+  };
+  const collect = (html: string): void => into(html, seen);
+  const fetchBoth = async (path: string, method = "GET", body = ""): Promise<void> => {
+    collect((await fetchPage(path, cookie, method, body)).body);
+    into((await fetchPage(path, cookieEn, method, body)).body, seenEn);
   };
   const form = (o: Record<string, string>): string => new URLSearchParams({ _csrf: csrf, ...o }).toString();
 
@@ -132,18 +157,18 @@ beforeAll(async () => {
   writeFileSync(join(tb.dir, "support", "linglot-bao-loi-20261218T020000.zip"), "x");
   tb.channel.takeover();
   tb.channel.takeover();
-  for (const p of ["/", "/zalo", "/tinh-nang", "/cai-dat", "/bao-tri"]) collect((await fetchPage(p, cookie)).body);
+  for (const p of ["/", "/zalo", "/tinh-nang", "/cai-dat", "/bao-tri"]) await fetchBoth(p);
   await fetchPage("/bao-tri/tu-cap-nhat", cookie, "POST", form({ auto: "off" }));
-  collect((await fetchPage("/bao-tri", cookie)).body);
-  collect((await fetchPage("/bao-tri/cap-nhat", cookie, "POST", form({}))).body);
-  collect((await fetchPage("/bao-tri/quay-lai", cookie, "POST", form({}))).body);
-  collect((await fetchPage("/tinh-nang/doi-che-do", cookie, "POST", form({ feature: tb.bot.services.modes.list()[0]?.feature ?? "", mode: "auto" }))).body);
+  await fetchBoth("/bao-tri");
+  await fetchBoth("/bao-tri/cap-nhat", "POST", form({}));
+  await fetchBoth("/bao-tri/quay-lai", "POST", form({}));
+  await fetchBoth("/tinh-nang/doi-che-do", "POST", form({ feature: tb.bot.services.modes.list()[0]?.feature ?? "", mode: "auto" }));
   // The moved page (the bot has stopped).
   mkdirSync(join(tb.dir, "backups"), { recursive: true });
   writeFileSync(join(tb.dir, "backups", "linglot-move-20261218T020000.lglbk"), "LGLBK1");
   await tb.bot.stop();
   writeFileSync(join(tb.dir, "MOVED.txt"), "x");
-  collect((await fetchPage("/", cookie)).body);
+  await fetchBoth("/");
 });
 
 afterAll(async () => {
@@ -185,6 +210,26 @@ describe("places named in texts and guides exist on the admin page", () => {
       }
     }
     expect(count).toBeGreaterThan(50);
+    expect(wrong).toEqual([]);
+  });
+
+  it("every menu and control named in English (texts, the catalogue, docs/guides) is rendered by some English page", () => {
+    expect([...seenEn.menu]).toEqual(expect.arrayContaining(["Status", "Zalo", "Features", "Settings", "Maintenance"]));
+    const menuOk = (n: string): boolean => [...seenEn.menu, ...OUTSIDE_EN].some((m) => n === m || n.startsWith(`${m} `));
+    const labelOk = (n: string): boolean => OUTSIDE_EN.has(n) || menuOk(n) || [...seenEn.labels].some((l) => l === n || l.startsWith(n));
+    const sources = [
+      ...["packages", "packs", "apps", "installer"].flatMap((d) => files(join(repo, d), shipped)).map((f) => ({ f, md: false })),
+      ...files(join(repo, "docs", "guides"), (n) => n.endsWith(".md")).map((f) => ({ f, md: true })),
+    ];
+    const wrong: string[] = [];
+    let count = 0;
+    for (const { f, md } of sources) {
+      for (const p of placesInEn(readFileSync(f, "utf8"), md)) {
+        count++;
+        if (!(p.kind === "menu" ? menuOk(p.name) : labelOk(p.name))) wrong.push(`${relative(repo, f)}: ${p.kind} “${p.name}”`);
+      }
+    }
+    expect(count).toBeGreaterThan(30);
     expect(wrong).toEqual([]);
   });
 });

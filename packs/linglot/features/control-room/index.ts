@@ -21,7 +21,10 @@ export const controlRoom = defineFeature({
   id: FEATURE_ID,
   version: "1.0.0",
   title: { vi: "Phòng điều khiển", en: "Control room" },
-  description: { vi: "Nhận lệnh trong nhóm điều hành (trạng thái, đã gửi gì, gửi thông báo) và chỉ gửi thông báo sau khi ban quản lý duyệt." },
+  description: {
+    vi: "Nhận lệnh trong nhóm điều hành (trạng thái, đã gửi gì, gửi thông báo) và chỉ gửi thông báo sau khi ban quản lý duyệt.",
+    en: "Takes commands in the control group (status, what was sent, announcements) and sends an announcement only after the management approves it.",
+  },
   source: [],
   defaultMode: "shadow",
   settings: {

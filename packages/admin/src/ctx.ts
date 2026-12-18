@@ -2,10 +2,11 @@ import type { Clock } from "@linglot/core";
 import type { AdminDeps, AdminLog } from "./deps.js";
 import type { Safe } from "./html.js";
 import type { SignInLimit } from "@linglot/core";
+import type { T, UiLang } from "./i18n.js";
 
 export type PageResult = {
   status?: number;
-  titleVi?: string;
+  title?: T;
   body?: Safe;
   /** Reload every 5 s (the Zalo QR). */
   refresh?: boolean;
@@ -23,12 +24,18 @@ export type PageCtx = {
   form: URLSearchParams;
   /** The fresh sign-in limit (`data/zalo/sign-ins.json`, shared with the channel, which records each sign-in). */
   signIn: SignInLimit;
+  /** What this browser chose with the language switch (cookie), Song ngữ by default. */
+  lang: UiLang;
+  /** A catalogue text as HTML in the page's language. */
+  t: (text: T) => Safe;
+  /** A catalogue text as plain text (attributes, options), in the page's language. */
+  p: (text: T) => string;
   /** Queues a message shown on the next page that is rendered. */
-  flash(textVi: string, error?: boolean): void;
+  flash(text: T, error?: boolean): void;
 };
 
 export type Page = {
-  titleVi: string;
+  title: T;
   get?(ctx: PageCtx): Promise<PageResult> | PageResult;
   post?(ctx: PageCtx): Promise<PageResult> | PageResult;
 };

@@ -1,0 +1,574 @@
+import { CHANNEL_REASONS, type ChannelReason, type Mode, type SignInRefusal } from "@linglot/core";
+import type { T } from "./i18n.js";
+
+/**
+ * The one catalogue of the admin page's words, in Vietnamese and English. Pages never write text of their own: they
+ * take it from here (a constant, or a function for a sentence with values in it). The type makes a missing language
+ * a compile error; `admin-lang.test.ts` renders every page in the three modes and fails on any text outside it.
+ * Typed confirmation words accept both languages (THAY DOI or CHANGE, KHOI PHUC or RESTORE, CHUYEN MAY or MOVE).
+ */
+
+const t = (vi: string, en: string): T => ({ vi, en });
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`;
+
+export const LAYOUT = {
+  title: t("Bảng điều khiển Linglot", "Linglot dashboard"),
+  mainMenu: t("Menu chính", "Main menu"),
+  language: t("Ngôn ngữ", "Language"),
+  /** Each switch position is named in its own words, whatever the page shows. */
+  switchVi: t("Tiếng Việt", "Tiếng Việt"),
+  switchEn: t("English", "English"),
+  switchBoth: t("Song ngữ", "Song ngữ"),
+  switchBothHint: t("Tiếng Việt và tiếng Anh", "Vietnamese and English"),
+  nav: {
+    status: t("Trạng thái", "Status"),
+    zalo: t("Zalo", "Zalo"),
+    features: t("Tính năng", "Features"),
+    settings: t("Cài đặt", "Settings"),
+    maintenance: t("Bảo trì", "Maintenance"),
+  },
+  noFile: t("Chưa chọn tệp.", "No file chosen."),
+  uploading: t("Đang tải lên, đừng đóng trang…", "Uploading, do not close the page…"),
+  uploadFailed: t("Tải lên không thành công.", "The upload failed."),
+} as const;
+
+export const TIME = {
+  none: t("chưa có", "none yet"),
+  unknown: t("không rõ", "unknown"),
+  daysAgo: (n: number): T => t(`${n} ngày trước`, `${plural(n, "day", "days")} ago`),
+  hoursAgo: (n: number): T => t(`${n} giờ trước`, `${plural(n, "hour", "hours")} ago`),
+  minutesAgo: (n: number): T => t(`${n} phút trước`, `${plural(n, "minute", "minutes")} ago`),
+} as const;
+
+export const COMMON = {
+  open: t("Mở", "Open"),
+  todo: t("Việc cần làm:", "What to do:"),
+  badRequest: t("Yêu cầu không hợp lệ.", "Invalid request."),
+  nothingChanged: t("Không có gì thay đổi.", "Nothing changed."),
+  noGoBack: t("Không, quay lại", "No, go back"),
+  levelWord: { ok: t("Tốt", "Good"), warn: t("Chú ý", "Attention"), bad: t("Lỗi", "Error"), off: t("", "") },
+} as const;
+
+/** The plain-text answers of the server (no page around them). */
+export const SERVER = {
+  badRequest: t("Yêu cầu không hợp lệ.", "Invalid request."),
+  badHost: t("Địa chỉ không hợp lệ.", "Invalid address."),
+  needToken: t("Cần mã truy cập. Mở Bảng điều khiển bằng biểu tượng trên màn hình nền.", "An access code is needed. Open the dashboard with the icon on the desktop."),
+  notSupported: t("Không hỗ trợ.", "Not supported."),
+  noCsrf: t("Yêu cầu không hợp lệ (thiếu mã CSRF). Tải lại trang rồi thử lại.", "Invalid request (the CSRF code is missing). Reload the page and try again."),
+  moved: t("Bot đã chuyển sang máy khác nên không làm việc này nữa. Tải lại trang.", "The bot has moved to another computer, so it no longer does this. Reload the page."),
+  noPage: t("Không có trang này.", "There is no such page."),
+  tooLarge: t("Dữ liệu gửi lên quá lớn.", "What was sent is too large."),
+  failed: t("Có lỗi trong Bảng điều khiển. Báo Tri.", "Something went wrong in the dashboard. Tell Tri."),
+  uploaded: (name: string): T =>
+    t(
+      `Đã tải tệp chuyển máy lên (${name}). Giờ mở “Khôi phục từ một bản sao lưu” bên dưới, chọn tệp này, nhập mật khẩu chuyển máy và gõ KHOI PHUC.`,
+      `The machine-move file is uploaded (${name}). Now open “Restore from a backup” below, choose this file, enter the move password and type RESTORE.`,
+    ),
+} as const;
+
+export const UPLOAD = {
+  tooBig: (mb: number): T => t(`Tệp quá lớn (tối đa ${mb} MB).`, `The file is too large (at most ${mb} MB).`),
+  noRoom: (gb: number): T => t(`Ổ đĩa không đủ chỗ: cần còn trống ít nhất ${gb} GB. Dọn bớt ổ đĩa rồi thử lại.`, `Not enough disk space: at least ${gb} GB must be free. Free some space and try again.`),
+  notMoveFile: t("Đây không phải tệp chuyển máy của Linglot (tệp .lglbk). Chọn đúng tệp rồi thử lại.", "This is not a Linglot machine-move file (.lglbk). Choose the right file and try again."),
+} as const;
+
+// --- Zalo reasons --------------------------------------------------------------------------------------------------
+
+/**
+ * The one place that turns a channel's status reason (an English code, kept for the log) into words for people.
+ * Every page that shows why Zalo is not connected goes through `channelReason`; nothing shows the raw code.
+ */
+export const CHANNEL_REASON: Record<ChannelReason, T> = {
+  [CHANNEL_REASONS.waitingQr]: t("Bot đang chờ quét mã QR để đăng nhập Zalo.", "The bot is waiting for the QR code to be scanned to sign in to Zalo."),
+  [CHANNEL_REASONS.qrFailed]: t("Đăng nhập Zalo bằng mã QR chưa thành công (bị từ chối trên điện thoại hoặc lỗi mạng).", "Signing in to Zalo with the QR code did not work (refused on the phone, or a network error)."),
+  [CHANNEL_REASONS.qrExpired]: t("Mã QR đã hết hạn nhiều lần mà chưa ai quét, nên bot ngừng tạo mã mới.", "The QR code expired several times without being scanned, so the bot stopped making new ones."),
+  [CHANNEL_REASONS.devProduction]: t("Bản thử nghiệm của Tri không được đăng nhập tài khoản Zalo thật.", "Tri's development copy may not sign in to the real Zalo account."),
+  [CHANNEL_REASONS.connecting]: t("Bot đang kết nối với Zalo.", "The bot is connecting to Zalo."),
+  [CHANNEL_REASONS.reconnecting]: t("Mất kết nối với Zalo; bot đang tự kết nối lại.", "The connection to Zalo was lost; the bot is reconnecting by itself."),
+  [CHANNEL_REASONS.takeover]: t(
+    "Tài khoản Zalo của bot đang được dùng ở nơi khác (máy hoặc trình duyệt khác), nên bot đã ngừng kết nối.",
+    "The bot's Zalo account is in use somewhere else (another computer or browser), so the bot disconnected.",
+  ),
+  [CHANNEL_REASONS.needsSignIn]: t(
+    "Bot đã tự kết nối lại nhiều lần mà không được. Bấm “Đăng nhập lại”; nếu vẫn không được, bấm “Quét mã QR mới”.",
+    "The bot tried to reconnect many times without success. Press “Sign in again”; if that does not work, press “Scan a new QR code”.",
+  ),
+  [CHANNEL_REASONS.loginStuck]: t("Đăng nhập Zalo bị treo; bot sẽ tự khởi động lại.", "Zalo sign-in is stuck; the bot will restart itself."),
+  [CHANNEL_REASONS.offline]: t("Chưa có mạng, bot đang chờ mạng. Bot tự thử lại mỗi 20 phút.", "Waiting for the network. The bot tries again every 20 minutes."),
+  [CHANNEL_REASONS.signInWait]: t("Bot vừa đăng nhập nhiều lần nên chờ một lúc rồi mới tạo mã QR mới (để Zalo không chặn).", "The bot signed in several times just now, so it waits a while before making a new QR code (so Zalo does not block it)."),
+  [CHANNEL_REASONS.disconnected]: t("Mất kết nối với Zalo.", "The connection to Zalo was lost."),
+};
+export const CHANNEL_FALLBACK = t("Bot chưa nối được với Zalo.", "The bot is not connected to Zalo yet.");
+export const signInWaitUntil = (hhmm: string): T =>
+  t(`Bot vừa đăng nhập nhiều lần nên chờ tới ${hhmm} mới tạo mã QR mới (để Zalo không chặn).`, `The bot signed in several times just now, so it waits until ${hhmm} to make a new QR code (so Zalo does not block it).`);
+
+// --- Trạng thái ------------------------------------------------------------------------------------------------------
+
+export const STATUS = {
+  heading: t("Trạng thái", "Status"),
+  allGood: t("Mọi thứ đang chạy tốt.", "Everything is running well."),
+  bad: (n: number): T => t(`Có ${n} việc cần xử lý.`, `${plural(n, "thing needs", "things need")} dealing with.`),
+  warn: (n: number): T => t(`Mọi thứ chạy, có ${n} điều cần chú ý.`, `Everything runs; ${plural(n, "thing needs", "things need")} attention.`),
+  toConfirm: t("Nhóm cần xác nhận", "Groups to confirm"),
+  toConfirmCount: (n: number): T => t(`Nhóm cần xác nhận (${n})`, `Groups to confirm (${n})`),
+  noneToConfirm: t("Không có nhóm nào chờ xác nhận.", "No group is waiting to be confirmed."),
+  toConfirmIntro: t(
+    "Bot đoán loại và lớp của các nhóm này nhưng chưa có ai xác nhận. Chúng sẽ được hỏi trong nhóm điều khiển.",
+    "The bot guessed the kind and class of these groups, but nobody has confirmed them yet. They will be asked about in the control group.",
+  ),
+  colGroup: t("Nhóm", "Group"),
+  colGuess: t("Bot đoán là", "The bot's guess"),
+  kind: {
+    main: t("nhóm lớp chính", "class main group"),
+    private: t("nhóm riêng của học viên", "a student's private group"),
+    control: t("nhóm điều khiển", "control group"),
+    staff: t("nhóm nhân viên", "staff group"),
+    one_to_one: t("tin nhắn riêng", "one-to-one chat"),
+    test: t("nhóm thử nghiệm", "test group"),
+    unknown: t("chưa rõ loại", "kind not known"),
+  } as Record<string, T>,
+  ofClass: (c: string): T => t(`, lớp ${c}`, `, class ${c}`),
+  ofStudent: (s: string): T => t(`, học viên ${s}`, `, student ${s}`),
+} as const;
+
+export const LIGHTS = {
+  botFailed: t("Bot cần được xem", "The bot needs checking"),
+  botFailedDetail: t("Bot không hoạt động bình thường.", "The bot is not working normally."),
+  botFailedFix: t("Chụp màn hình trang này gửi Tri, hoặc bấm “Báo lỗi cho Tri” ở mục Bảo trì.", "Send Tri a screenshot of this page, or press “Report a problem to Tri” under Maintenance."),
+  botStarting: t("Bot đang khởi động", "The bot is starting"),
+  botStartingDetail: t("Chờ vài phút rồi tải lại trang.", "Wait a few minutes, then reload the page."),
+  botStartingFix: t("Nếu quá 10 phút vẫn thế, báo Tri.", "If it is still like this after 10 minutes, tell Tri."),
+  botStopping: t("Bot đang dừng", "The bot is stopping"),
+  botStoppingDetail: t("Bot đang tắt.", "The bot is shutting down."),
+  botStoppingFix: t("Bình thường nó sẽ tự chạy lại; nếu không, báo Tri.", "Normally it starts again by itself; if not, tell Tri."),
+  zaloOk: t("Zalo: đã kết nối", "Zalo: connected"),
+  zaloAccount: (name: string): T => t(`Tài khoản ${name}.`, `Account ${name}.`),
+  zaloSignedIn: t("Đã đăng nhập.", "Signed in."),
+  zaloNeedsQr: t("Zalo: cần đăng nhập lại", "Zalo: needs signing in again"),
+  zaloNeedsQrDetail: t("Bot đã bị đăng xuất khỏi Zalo nên chưa đọc hay gửi được tin.", "The bot was signed out of Zalo, so it cannot read or send messages."),
+  zaloNeedsQrFix: t("Mở mục Zalo và quét mã QR bằng điện thoại.", "Open Zalo in the menu and scan the QR code with the phone."),
+  zaloDown: t("Zalo: mất kết nối", "Zalo: disconnected"),
+  zaloDownFix: t(
+    "Nếu vừa mất kết nối, chờ vài phút, bot tự thử lại. Nếu bot đã ngừng kết nối hoặc vẫn đỏ sau 10 phút, mở mục Zalo và bấm “Đăng nhập lại”.",
+    "If it just disconnected, wait a few minutes: the bot tries again by itself. If the bot stopped connecting, or this is still red after 10 minutes, open Zalo in the menu and press “Sign in again”.",
+  ),
+  aiOk: t("AI: đã có khoá", "AI: key present"),
+  aiOkDetail: t("Bot có khoá để dùng AI.", "The bot has a key to use AI."),
+  aiMissing: t("AI: chưa có khoá", "AI: no key yet"),
+  aiMissingDetail: t("Các việc cần AI sẽ phải chờ.", "Work that needs AI will have to wait."),
+  aiMissingFix: t("Nhập khoá AI trong mục Cài đặt.", "Enter an AI key under Settings."),
+  google: t("Google: chưa dùng", "Google: not used yet"),
+  googleDetail: t("Sẽ có ở giai đoạn sau.", "Comes in a later phase."),
+  queueHeld: t("Hàng đợi: đang giữ tin gửi cho phụ huynh/học viên", "Queue: holding messages to parents and students"),
+  queueHeldFix: t("Kiểm tra đồng hồ máy tính (ngày giờ) rồi báo Tri nếu vẫn bị giữ.", "Check the computer's clock (date and time), then tell Tri if they are still held."),
+  queue: (n: number): T => t(`Hàng đợi: ${n} tin chờ gửi`, `Queue: ${plural(n, "message", "messages")} waiting`),
+  drafts: (n: number): T => t(`${n} bản nháp chờ xem.`, `${plural(n, "draft", "drafts")} to look at.`),
+  lastSend: t("Tin gửi gần nhất", "Last message sent"),
+  lastSendNone: t("Chưa gửi tin nào.", "Nothing sent yet."),
+  backupNone: t("Sao lưu: chưa có bản nào", "Backup: none yet"),
+  backupNoneDetail: t("Chưa có bản sao lưu nào trên máy này.", "There is no backup on this computer yet."),
+  backupNoneFix: t("Bấm “Sao lưu ngay” ở mục Bảo trì.", "Press “Back up now” under Maintenance."),
+  backupOld: t("Sao lưu: đã cũ", "Backup: old"),
+  backupOldDetail: (when: string, ago: string): T => t(`Bản gần nhất là ${when} (${ago}).`, `The latest is from ${when} (${ago}).`),
+  backupOldFix: t("Bấm “Sao lưu ngay” ở mục Bảo trì và báo Tri nếu bản tự động không chạy.", "Press “Back up now” under Maintenance, and tell Tri if the automatic backup does not run."),
+  backupOk: t("Sao lưu: gần đây", "Backup: recent"),
+  backupOkDetail: (when: string): T => t(`Bản gần nhất ${when}.`, `The latest is from ${when}.`),
+  version: (v: string): T => t(`Phiên bản ${v}`, `Version ${v}`),
+  dryRun: t("Đang chạy thử: không gửi gì lên Zalo.", "Dry run: nothing is sent to Zalo."),
+  live: t("Chạy thật.", "Running for real."),
+} as const;
+
+// --- Tính năng -------------------------------------------------------------------------------------------------------
+
+export const MODE: Record<Mode, T> = { off: t("tắt", "off"), shadow: t("nháp", "drafts"), confirm: t("cần duyệt", "needs approval"), auto: t("tự động", "automatic") };
+export const MODE_HELP: Record<Mode, T> = {
+  off: t("Không làm gì cả.", "Does nothing."),
+  shadow: t("Chỉ soạn nháp để mình xem, không gửi gì lên Zalo.", "Only writes drafts for us to look at; sends nothing to Zalo."),
+  confirm: t("Soạn xong, hỏi ban quản lý duyệt rồi mới gửi.", "Writes the message, then asks the management to approve before sending."),
+  auto: t("Tự làm và tự gửi, không hỏi lại.", "Does the work and sends by itself, without asking."),
+};
+
+export const FEATURES = {
+  heading: t("Tính năng", "Features"),
+  intro: t(
+    "Mỗi tính năng có bốn mức: tắt (không làm gì), nháp (chỉ soạn nháp, không gửi), cần duyệt (hỏi ban quản lý trước khi gửi) và tự động (tự gửi). Nên đi lần lượt từ nháp lên.",
+    "Each feature has four levels: off (does nothing), drafts (only writes drafts, sends nothing), needs approval (asks the management before sending) and automatic (sends by itself). Go up one step at a time, starting from drafts.",
+  ),
+  known: {
+    "group-registry": { title: t("Sổ nhóm", "Group register"), description: t("Nhận biết các nhóm Zalo (lớp, phụ huynh, nội bộ) và nhờ người xác nhận khi chưa chắc.", "Recognises the Zalo groups (classes, parents, internal) and asks someone to confirm when unsure.") },
+    "control-room": { title: t("Phòng điều khiển", "Control room"), description: t("Nhận lệnh trong nhóm điều khiển, ví dụ gửi thông báo tới các nhóm sau khi được duyệt.", "Takes commands in the control group, for example sending an announcement to groups once approved.") },
+    "core-maintenance": { title: t("Bảo trì tự động", "Automatic maintenance"), description: t("Dọn dữ liệu cũ, sao lưu hằng đêm, kiểm tra đồng hồ máy và khoá bí mật.", "Clears old data, backs up every night, checks the computer's clock and the secret keys.") },
+  } as Record<string, { title: T; description: T }>,
+  current: (mode: T, help: T): T => t(`Mức hiện tại: ${mode.vi} — ${help.vi}`, `Current level: ${mode.en} — ${help.en}`),
+  inUse: (mode: T): T => t(`${mode.vi} (đang dùng)`, `${mode.en} (in use)`),
+  maxNote: (mode: T): T => t(`Tính năng này không được vượt quá mức “${mode.vi}”.`, `This feature may not go above “${mode.en}”.`),
+  noDrafts: t("Chưa có bản nháp nào.", "No drafts yet."),
+  draftsSummary: (all: number, shown: number): T => t(`${all} bản nháp (hiện ${shown} mới nhất)`, `${plural(all, "draft", "drafts")} (the ${shown} newest shown)`),
+  colAt: t("Lúc", "When"),
+  colGroup: t("Nhóm", "Group"),
+  colDraft: t("Nội dung nháp", "Draft text"),
+  mediaOnly: t("(chỉ có ảnh hoặc tệp)", "(photos or files only)"),
+  confirmAutoTitle: t("Xác nhận chuyển sang tự động", "Confirm switching to automatic"),
+  confirmAutoHeading: (title: T): T => t(`Chuyển “${title.vi}” sang tự động?`, `Switch “${title.en}” to automatic?`),
+  confirmAutoWarn: t("Ở mức tự động, bot tự gửi tin lên Zalo mà không hỏi lại.", "At the automatic level the bot sends messages to Zalo without asking again."),
+  confirmAutoWarnDetail: t("Chỉ làm khi các bản nháp đã đúng nhiều ngày liền.", "Only do this once the drafts have been right for many days in a row."),
+  confirmAutoYes: t("Đồng ý, chuyển sang tự động", "Yes, switch to automatic"),
+  changed: (title: T, mode: T): T => t(`Đã chuyển “${title.vi}” sang mức ${mode.vi}.`, `“${title.en}” is now at the level ${mode.en}.`),
+  refused: t("Không đổi được: mức này không được phép cho tính năng đó.", "Not changed: this level is not allowed for that feature."),
+  failed: t("Không đổi được mức này, thử lại hoặc báo Tri.", "The level could not be changed; try again or tell Tri."),
+  auditReason: t("Đổi từ Bảng điều khiển", "Changed from the dashboard"),
+} as const;
+
+// --- Zalo ------------------------------------------------------------------------------------------------------------
+
+export const ZALO = {
+  heading: t("Đăng nhập Zalo", "Zalo sign-in"),
+  refusal: {
+    connected: t("Zalo đang kết nối, không cần đăng nhập lại.", "Zalo is connected; no need to sign in again."),
+    "not-started": t("Bot chưa khởi động xong; thử lại sau vài phút.", "The bot has not finished starting; try again in a few minutes."),
+    reconnecting: t("Bot đang tự kết nối lại, cô chờ vài phút.", "The bot is reconnecting by itself; please wait a few minutes."),
+    "qr-live": t("Mã QR đang hiện ở trang Zalo, cô quét mã đó.", "A QR code is showing on the Zalo page; please scan that one."),
+    "too-soon": t("Bot vừa thử đăng nhập bằng phiên đã lưu; chờ khoảng 2 phút rồi bấm lại.", "The bot just tried the saved session; wait about 2 minutes, then press again."),
+    "signing-in": t("Bot đang đăng nhập, cô chờ một chút.", "Signing in, please wait."),
+  } satisfies Record<SignInRefusal, T>,
+  scanQr: t("Quét mã QR mới", "Scan a new QR code"),
+  scanQrNote: t("Chỉ dùng khi “Đăng nhập lại” không được: bot tạo mã QR mới ngay (tính vào giới hạn mã QR).", "Only when “Sign in again” does not work: the bot makes a new QR code at once (it counts towards the QR limit)."),
+  signInAgain: t("Đăng nhập lại", "Sign in again"),
+  signInWaitNote: (hhmm: string): T =>
+    t(`Bot thử phiên đăng nhập đã lưu trước. Nếu cần mã QR mới, bot vừa tạo mã gần đây nên phải chờ tới ${hhmm}.`, `The bot tries the saved session first. If a new QR code is needed, it made one recently and must wait until ${hhmm}.`),
+  signInNote: (perHour: number, left: number): T =>
+    t(
+      `Bot thử phiên đăng nhập đã lưu trước; nếu không được thì tạo một mã QR mới. Mã QR tối đa 1 lần mỗi 2 phút và ${perHour} lần mỗi giờ (còn ${left} lần trong giờ này), để Zalo không chặn.`,
+      `The bot tries the saved session first; if that fails it makes a new QR code. At most 1 QR code every 2 minutes and ${perHour} an hour (${left} left this hour), so Zalo does not block it.`,
+    ),
+  connected: t("Đã đăng nhập", "Signed in"),
+  connectedDetail: (account: string | undefined): T =>
+    account ? t(`Tài khoản ${account}. Không cần quét mã QR.`, `Account ${account}. No QR code needed.`) : t("Không cần quét mã QR.", "No QR code needed."),
+  waitTitle: t("Chờ trước khi tạo mã QR mới", "Waiting before making a new QR code"),
+  waitDetail: t("Trang tự tải lại; khi tới giờ, mã QR hiện ở đây.", "The page reloads by itself; when the time comes, the QR code appears here."),
+  lostTitle: t("Mất kết nối Zalo", "Zalo disconnected"),
+  lostFix: t(
+    "Nếu bot đang tự kết nối lại, chờ vài phút. Nếu bot đã ngừng kết nối, bấm “Đăng nhập lại” rồi quét mã QR. Nếu vẫn lỗi, bấm “Báo lỗi cho Tri” ở mục Bảo trì.",
+    "If the bot is reconnecting by itself, wait a few minutes. If it stopped connecting, press “Sign in again”, then scan the QR code. If it still fails, press “Report a problem to Tri” under Maintenance.",
+  ),
+  step1: t("Mở Zalo trên điện thoại của tài khoản Linglot.", "Open Zalo on the Linglot account's phone."),
+  step2: t("Chọn biểu tượng quét mã QR (trong ô tìm kiếm hoặc mục Cá nhân).", "Choose the QR scan icon (in the search box or under Personal)."),
+  step3: t("Quét mã bên dưới và bấm xác nhận đăng nhập trên điện thoại.", "Scan the code below and confirm the sign-in on the phone."),
+  needsTitle: t("Cần đăng nhập", "Sign-in needed"),
+  waitingQr: t("Đang chờ mã QR từ Zalo. Trang tự tải lại sau vài giây.", "Waiting for the QR code from Zalo. The page reloads in a few seconds."),
+  scanTitle: t("Cần quét mã QR", "Scan the QR code"),
+  qrAlt: t("Mã QR đăng nhập Zalo", "Zalo sign-in QR code"),
+  qrMade: (when: string, ago: string): T =>
+    t(
+      `Mã tạo lúc ${when} (${ago}). Trang tự tải lại mỗi 5 giây; mã hết hạn sẽ được đổi mã mới. Nếu mã không đổi nữa, bấm “Đăng nhập lại”.`,
+      `Code made at ${when} (${ago}). The page reloads every 5 seconds; an expired code is replaced. If the code stops changing, press “Sign in again”.`,
+    ),
+  cannotSignIn: t("Kênh Zalo này không đăng nhập lại được từ trang này. Khởi động lại máy tính một lần.", "This Zalo channel cannot sign in again from this page. Restart the computer once."),
+  flashConnected: t("Đã kết nối.", "Connected."),
+  flashConnecting: t("Đang kết nối bằng phiên đã lưu…", "Connecting with the saved session…"),
+  flashOffline: t("Chưa có mạng, bot sẽ tự thử lại.", "No network yet; the bot will try again by itself."),
+  flashSignInWait: t(
+    "Phiên đã lưu không dùng được, và bot vừa tạo mã QR gần đây nên phải chờ; trang ghi giờ sẽ tạo mã mới.",
+    "The saved session cannot be used, and the bot made a QR code recently so it must wait; the page shows when it will make a new one.",
+  ),
+  flashStarted: t(
+    "Đã bắt đầu đăng nhập lại. Nếu cần quét, mã QR mới hiện ở đây sau vài giây; quét bằng Zalo trên điện thoại.",
+    "Signing in again has started. If scanning is needed, a new QR code appears here in a few seconds; scan it with Zalo on the phone.",
+  ),
+  flashFailed: t("Không bắt đầu đăng nhập lại được. Thử lại sau vài phút hoặc báo Tri.", "Signing in again could not start. Try again in a few minutes or tell Tri."),
+  cannotQr: t("Kênh Zalo này không tạo mã QR mới từ trang này được.", "This Zalo channel cannot make a new QR code from this page."),
+  qrWait: t("Bot vừa tạo mã QR gần đây nên phải chờ; trang ghi giờ sẽ tạo mã mới.", "The bot made a QR code recently, so it must wait; the page shows when it will make a new one."),
+  qrMaking: t("Đang tạo mã QR mới. Mã hiện ở đây sau vài giây; quét bằng Zalo trên điện thoại.", "Making a new QR code. It appears here in a few seconds; scan it with Zalo on the phone."),
+  qrFailed: t("Không tạo được mã QR mới. Thử lại sau vài phút hoặc báo Tri.", "A new QR code could not be made. Try again in a few minutes or tell Tri."),
+} as const;
+
+// --- Cài đặt ---------------------------------------------------------------------------------------------------------
+
+export const SECRET_LABEL: Record<string, T> = {
+  AI_GEMINI_KEY: t("Khoá AI Gemini", "Gemini AI key"),
+  AI_GROQ_KEY: t("Khoá AI Groq", "Groq AI key"),
+  AI_OPENROUTER_KEY: t("Khoá AI OpenRouter", "OpenRouter AI key"),
+  AI_DEEPSEEK_KEY: t("Khoá AI DeepSeek", "DeepSeek AI key"),
+  AI_CLAUDE_KEY: t("Khoá AI Claude", "Claude AI key"),
+  TELEGRAM_BOT_TOKEN: t("Telegram: mã bot (nhận báo động)", "Telegram: bot token (receives alerts)"),
+  TELEGRAM_CHAT_ID: t("Telegram: mã cuộc trò chuyện nhận báo động", "Telegram: chat that receives alerts"),
+  SMTP_URL: t("E-mail báo động (địa chỉ SMTP)", "Alert e-mail (SMTP address)"),
+  GOOGLE_SA_JSON: t("Tài khoản dịch vụ Google (JSON)", "Google service account (JSON)"),
+  GITHUB_READ_TOKEN: t("Token GitHub chỉ đọc (không bắt buộc, chỉ khi repo riêng tư)", "Read-only GitHub token (optional, only for a private repository)"),
+  BACKUP_PASSPHRASE: t("Mật khẩu cho bản sao lưu ngoài máy", "Password for off-site backups"),
+};
+
+/** Scopes of the core, named for people; a feature's scope takes the feature's title. */
+export const SCOPE: Record<string, T> = {
+  outbox: t("Hàng đợi gửi tin", "Sending queue"),
+  pipeline: t("Xử lý tin nhắn đến", "Incoming messages"),
+  archive: t("Lưu trữ tin nhắn", "Message archive"),
+  commands: t("Lệnh và duyệt", "Commands and approvals"),
+  alerts: t("Cảnh báo", "Alerts"),
+  ai: t("AI", "AI"),
+  updates: t("Tự cập nhật", "Automatic update"),
+  language: t("Ngôn ngữ", "Language"),
+};
+
+export const SETTINGS = {
+  keysHeading: t("Khoá và mật khẩu", "Keys and passwords"),
+  keysIntro: t("Chỉ ghi, không xem lại được: ô nhập luôn để trống, trang này không bao giờ hiện giá trị đã lưu.", "Write-only: the boxes are always empty, and this page never shows a saved value."),
+  secretNone: t("chưa có", "not set"),
+  secretBad: t("không đọc được — hãy nhập lại", "unreadable — please enter it again"),
+  secretSet: (when: string, expires: string | undefined): T =>
+    t(`đã có (đặt lúc ${when}${expires ? `, hết hạn ${expires}` : ""})`, `set (at ${when}${expires ? `, expires ${expires}` : ""})`),
+  newValue: t("Giá trị mới", "New value"),
+  expiresAt: t("Ngày hết hạn", "Expiry date"),
+  replaceKey: t("Thay khoá", "Replace key"),
+  saveKey: t("Lưu khoá", "Save key"),
+  privateRepo: t("Repo riêng tư (không bắt buộc)", "Private repository (optional)"),
+  privateRepoNote: t("Chỉ cần khi Tri chuyển kho mã nguồn sang riêng tư. Kho hiện là công khai: để trống.", "Only needed if Tri makes the code repository private. It is public now: leave this empty."),
+  overridesHeading: t("Cài đặt đã chỉnh riêng", "Settings changed on this computer"),
+  newDefault: (name: T, cls: string | undefined, def: string, override: string): T =>
+    t(
+      `${name.vi}${cls ? ` (lớp ${cls})` : ""}: mặc định mới là ${def} nhưng máy này đang dùng ${override}. Bấm “Đặt lại” nếu muốn dùng mặc định mới.`,
+      `${name.en}${cls ? ` (class ${cls})` : ""}: the new default is ${def} but this computer uses ${override}. Press “Reset” to use the new default.`,
+    ),
+  noOverrides: t("Chưa chỉnh gì riêng: mọi cài đặt đang theo mặc định.", "Nothing changed here: every setting follows its default."),
+  colSetting: t("Cài đặt", "Setting"),
+  colValue: t("Giá trị", "Value"),
+  colWho: t("Ai đổi, lúc nào", "Who changed it, when"),
+  colDefault: t("Mặc định", "Default"),
+  colAt: t("Lúc", "When"),
+  colChange: t("Trước → sau", "Before → after"),
+  colBy: t("Ai đổi", "Changed by"),
+  ofClass: (name: T, cls: string): T => t(`${name.vi} (lớp ${cls})`, `${name.en} (class ${cls})`),
+  triOnly: t("Mục này Tri đổi.", "Tri changes this one."),
+  confirmWord: t("Gõ chữ THAY DOI (hoặc CHANGE) để xác nhận", "Type CHANGE (or THAY DOI) to confirm"),
+  confirmLimitNote: t("Đây là giới hạn giữ cho tài khoản Zalo an toàn: chỉ đổi khi Tri đồng ý.", "This is a limit that keeps the Zalo account safe: change it only when Tri agrees."),
+  reset: t("Đặt lại", "Reset"),
+  save: t("Lưu", "Save"),
+  readonly: t("Chỉ xem: nhờ Tri đổi.", "View only: ask Tri to change it."),
+  overridden: t("(đã chỉnh riêng)", "(changed here)"),
+  on: t("bật", "on"),
+  off: t("tắt", "off"),
+  notSet: t("(chưa đặt)", "(not set)"),
+  defaultValue: t("mặc định", "default"),
+  byDashboard: t("Bảng điều khiển", "Dashboard"),
+  editorHeading: t("Sửa cài đặt", "Change settings"),
+  editorIntro: t(
+    "Sửa một giá trị rồi bấm “Lưu” ở dòng đó. Bot kiểm tra giá trị trước khi lưu; giá trị sai không được lưu. Dòng ghi “Chỉ xem” thì nhờ Tri đổi. Nếu không chắc, hỏi Tri trước khi đổi.",
+    "Change a value, then press “Save” on that line. The bot checks the value before saving; a wrong value is not saved. Lines marked “View only” are for Tri. If unsure, ask Tri first.",
+  ),
+  history: t("Lịch sử thay đổi cài đặt", "History of setting changes"),
+  badNumber: (v: string): T => t(`Giá trị “${v}” không hợp lệ: cần một con số.`, `The value “${v}” is not valid: a number is needed.`),
+  badBoolean: t("Giá trị không hợp lệ: chọn bật hoặc tắt.", "Not a valid value: choose on or off."),
+  badEnum: t("Giá trị không hợp lệ: chọn một mục trong danh sách.", "Not a valid value: choose an item from the list."),
+  badJson: t("Giá trị không hợp lệ: JSON viết sai (thiếu dấu ngoặc hoặc dấu phẩy?).", "Not a valid value: the JSON is malformed (a missing bracket or comma?)."),
+  tooLong: (max: number): T => t(`Giá trị không hợp lệ: dài quá ${max} ký tự.`, `Not a valid value: longer than ${max} characters.`),
+  peopleHeading: t("Người và vai trò", "People and roles"),
+  admins: t("Quản trị viên (đặt trong tệp cấu hình máy, chỉ xem)", "Administrators (set in the machine's configuration file, view only)"),
+  noneYet: t("Chưa có.", "None yet."),
+  noControl: t("Chưa chọn nhóm điều khiển, nên chưa có danh sách người. Chọn nhóm điều khiển ở phần bên dưới trước.", "No control group is chosen, so there is no list of people yet. Choose the control group below first."),
+  peopleIntro: t(
+    "Đây là các thành viên của nhóm điều khiển. Đánh dấu những người là ban quản lý: họ được duyệt tin và bật chế độ tự động. Không ai được tự cấp quyền.",
+    "These are the members of the control group. Tick the people who are the management: they may approve messages and switch features to automatic. Nobody can give themselves rights.",
+  ),
+  membersFallback: t("Chưa lấy được danh sách thành viên từ Zalo; đang hiện những người bot đã biết.", "The member list could not be read from Zalo; showing the people the bot already knows."),
+  colName: t("Tên", "Name"),
+  colManagement: t("Ban quản lý", "Management"),
+  isManagement: t("là ban quản lý", "is management"),
+  saveRoles: t("Lưu vai trò", "Save roles"),
+  groupsHeading: t("Nhóm điều khiển và nhóm thử nghiệm", "Control group and test group"),
+  groupsIntro: t(
+    "Bot chỉ nhận lệnh trong nhóm điều khiển, và khi thử nghiệm chỉ gửi vào nhóm thử nghiệm. Chọn từ các nhóm mà tài khoản Zalo đang tham gia.",
+    "The bot takes commands only in the control group, and while testing it sends only to the test group. Choose from the groups the Zalo account is in.",
+  ),
+  groupsUnavailable: t("Chưa lấy được danh sách nhóm từ Zalo (có thể chưa đăng nhập). Thử lại sau khi Zalo đã kết nối.", "The group list could not be read from Zalo (perhaps not signed in). Try again once Zalo is connected."),
+  notChosen: t("(chưa chọn)", "(not chosen)"),
+  currentGroup: (id: string): T => t(`(nhóm đang chọn: ${id})`, `(chosen group: ${id})`),
+  controlGroup: t("Nhóm điều khiển", "Control group"),
+  testGroup: t("Nhóm thử nghiệm", "Test group"),
+  saveGroups: t("Lưu hai nhóm", "Save both groups"),
+  allowHeading: t("Danh sách được phép gửi khi thử nghiệm", "Allowed while testing"),
+  testModeOn: t("Chế độ thử nghiệm: đang bật. Khi bật, bot chỉ gửi vào nhóm thử nghiệm và các mã dưới đây (chỉ xem; sửa trong tệp cấu hình máy).", "Test mode: on. While on, the bot sends only to the test group and the codes below (view only; change them in the machine's configuration file)."),
+  testModeOff: t("Chế độ thử nghiệm: đang tắt. Khi bật, bot chỉ gửi vào nhóm thử nghiệm và các mã dưới đây (chỉ xem; sửa trong tệp cấu hình máy).", "Test mode: off. When on, the bot sends only to the test group and the codes below (view only; change them in the machine's configuration file)."),
+  noExtra: t("Không có mã nào thêm.", "No extra codes."),
+  badKeyName: t("Tên khoá không hợp lệ.", "Not a valid key name."),
+  noKeyValue: t("Chưa nhập giá trị cho khoá (hoặc quá dài).", "No value entered for the key (or it is too long)."),
+  badExpiry: t("Ngày hết hạn không hợp lệ.", "Not a valid expiry date."),
+  keySaved: (label: T): T => t(`Đã lưu ${label.vi}.`, `${label.en} saved.`),
+  keyFailed: t("Không lưu được khoá. Thử lại hoặc báo Tri.", "The key could not be saved. Try again or tell Tri."),
+  notFound: t("Không tìm thấy cài đặt này.", "This setting was not found."),
+  notReset: (name: T): T => t(`Mục này Tri đổi: “${name.vi}” chưa được đặt lại.`, `Tri changes this one: “${name.en}” was not reset.`),
+  resetNeedsWord: (name: T): T => t(`${name.vi}: chưa gõ đúng chữ xác nhận THAY DOI (hoặc CHANGE) nên chưa đặt lại.`, `${name.en}: the confirmation word CHANGE (or THAY DOI) was not typed, so nothing was reset.`),
+  resetDone: (name: T): T => t(`Đã đặt lại “${name.vi}” về mặc định.`, `“${name.en}” is back to its default.`),
+  readonlyRefused: (name: T): T => t(`${name.vi}: cài đặt này chỉ xem trên trang; nhờ Tri đổi.`, `${name.en}: this setting is view-only on the page; ask Tri to change it.`),
+  saveNeedsWord: (name: T): T => t(`${name.vi}: chưa gõ đúng chữ xác nhận THAY DOI (hoặc CHANGE) nên chưa lưu.`, `${name.en}: the confirmation word CHANGE (or THAY DOI) was not typed, so nothing was saved.`),
+  badValue: (name: T, why: T): T => t(`${name.vi}: ${why.vi}`, `${name.en}: ${why.en}`),
+  rejected: (name: T, why: string): T => t(`${name.vi}: giá trị không hợp lệ (${why})`, `${name.en}: not a valid value (${why})`),
+  saved: (name: T): T => t(`Đã lưu “${name.vi}”.`, `“${name.en}” saved.`),
+  auditReason: t("Sửa từ Bảng điều khiển", "Changed from the dashboard"),
+  rolesSaved: (n: number): T => t(`Đã lưu vai trò (${n} thay đổi).`, `Roles saved (${plural(n, "change", "changes")}).`),
+  sameGroup: t("Nhóm điều khiển và nhóm thử nghiệm phải là hai nhóm khác nhau.", "The control group and the test group must be two different groups."),
+  groupsNotRead: t("Chưa lấy được danh sách nhóm từ Zalo nên chưa lưu được.", "The group list could not be read from Zalo, so nothing was saved."),
+  groupNotListed: t("Nhóm đã chọn không nằm trong danh sách nhóm của tài khoản.", "The chosen group is not in the account's group list."),
+  machineYamlFailed: t("Không ghi được tệp cấu hình máy. Báo Tri.", "The machine's configuration file could not be written. Tell Tri."),
+  groupsSaved: t("Đã lưu. Nhóm điều khiển có hiệu lực ngay; nhóm thử nghiệm có hiệu lực sau khi khởi động lại bot.", "Saved. The control group applies at once; the test group applies after the bot restarts."),
+} as const;
+
+// --- Bảo trì ---------------------------------------------------------------------------------------------------------
+
+export const LEVEL: Record<string, T> = { critical: t("Nghiêm trọng", "Critical"), warn: t("Chú ý", "Warning"), info: t("Thông tin", "Information") };
+
+export const MAINT = {
+  heading: t("Bảo trì", "Maintenance"),
+  updateHeading: t("Cập nhật", "Update"),
+  updateErrors: t("Sau lần cập nhật gần đây có lỗi", "Errors after the recent update"),
+  updateErrorsFix: t("Nếu bot chạy không ổn, bấm “Quay lại bản trước”, rồi báo Tri.", "If the bot is not working well, press “Go back to the previous version”, then tell Tri."),
+  noLauncher: t(
+    "Không nối được với trình cập nhật (bot đang chạy ở chế độ phát triển, không qua trình khởi chạy). Hai nút dưới chưa dùng được.",
+    "Cannot reach the updater (the bot runs in development mode, not through the launcher). The two buttons below do not work yet.",
+  ),
+  updateState: t("Tình trạng:", "State:"),
+  noUpdateInfo: t("Chưa có thông tin cập nhật.", "No update information yet."),
+  updateNow: t("Cập nhật bây giờ", "Update now"),
+  rollback: t("Quay lại bản trước", "Go back to the previous version"),
+  autoHeading: t("Tự cập nhật", "Automatic update"),
+  autoOn: (at: string): T =>
+    t(
+      `Tự cập nhật: đang bật. Mỗi ngày lúc ${at} (giờ Việt Nam) máy tự kiểm tra và cài bản mới, như khi bấm “Cập nhật bây giờ”. Hôm nào bot đang gửi tin hàng loạt thì để sang hôm sau.`,
+      `Automatic update: on. Every day at ${at} (Vietnam time) the computer checks for and installs a new version, as if “Update now” were pressed. On a day the bot is sending a broadcast, it waits until the next day.`,
+    ),
+  autoPause: t("Tạm dừng tự cập nhật", "Pause automatic updates"),
+  autoOff: t("Tự cập nhật: đang tạm dừng. Máy chỉ cập nhật khi có người bấm “Cập nhật bây giờ”.", "Automatic update: paused. The computer updates only when someone presses “Update now”."),
+  autoResume: t("Bật lại tự cập nhật", "Turn automatic updates back on"),
+  autoAtNote: t("Giờ tự cập nhật đổi được ở mục Cài đặt, phần “Sửa cài đặt” (Tự cập nhật, autoAt).", "The update time can be changed under Settings, “Change settings” (Automatic update, autoAt)."),
+  backupHeading: t("Sao lưu và khôi phục", "Backup and restore"),
+  backupNow: t("Sao lưu ngay", "Back up now"),
+  noBackups: t("Chưa có bản sao lưu nào.", "No backups yet."),
+  colFile: t("Tệp", "File"),
+  colAt: t("Lúc", "When"),
+  colSize: t("Cỡ", "Size"),
+  receiveHeading: t("Nhận dữ liệu từ máy cũ (làm trên máy mới)", "Receive the data from the old computer (on the new one)"),
+  receiveIntro: t(
+    "Chọn tệp chuyển máy (linglot-move-….lglbk) đã chép từ máy cũ, ví dụ trong USB hoặc thư mục Tải về, rồi bấm “Tải tệp chuyển máy lên”. Sau đó dùng “Khôi phục từ một bản sao lưu” bên dưới.",
+    "Choose the machine-move file (linglot-move-….lglbk) copied from the old computer, for example on a USB stick or in Downloads, then press “Upload the move file”. Then use “Restore from a backup” below.",
+  ),
+  moveFile: t("Tệp chuyển máy", "Machine-move file"),
+  upload: t("Tải tệp chuyển máy lên", "Upload the move file"),
+  needsJs: t("Cần bật JavaScript trong trình duyệt để tải tệp lên.", "JavaScript must be on in the browser to upload the file."),
+  restoreFold: t("Khôi phục từ một bản sao lưu", "Restore from a backup"),
+  restoreWarn: t("Khôi phục thay toàn bộ dữ liệu hiện tại bằng bản đã chọn. Dữ liệu sau thời điểm đó sẽ mất.", "Restoring replaces all current data with the chosen copy. Data after that time is lost."),
+  restoreFile: t("Bản sao lưu", "Backup"),
+  restorePass: t("Mật khẩu của bản sao lưu (nếu có)", "The backup's password (if any)"),
+  restoreWord: t("Gõ chữ KHOI PHUC (hoặc RESTORE) để xác nhận", "Type RESTORE (or KHOI PHUC) to confirm"),
+  restore: t("Khôi phục", "Restore"),
+  restoreUnavailable: t(
+    "Khôi phục cần dừng bot trước, nên không làm được từ trang này. Nhờ Tri chạy lệnh khôi phục với một trong các tệp ở bảng trên.",
+    "Restoring needs the bot stopped first, so it cannot be done from this page. Ask Tri to run the restore command with one of the files in the table above.",
+  ),
+  moveHeading: t("Chuyển máy", "Move to another computer"),
+  moveFold: t("Chuyển bot sang máy tính khác", "Move the bot to another computer"),
+  moveWarn: t(
+    "Bot sẽ tạo một tệp mã hoá chứa mọi dữ liệu và khoá, rồi dừng và không chạy lại trên máy này. Ghi nhớ mật khẩu: mất mật khẩu thì không mở được tệp.",
+    "The bot makes an encrypted file with all data and keys, then stops and never runs on this computer again. Remember the password: without it the file cannot be opened.",
+  ),
+  movePass: t("Mật khẩu cho tệp chuyển máy (ít nhất 8 ký tự)", "Password for the move file (at least 8 characters)"),
+  movePass2: t("Nhập lại mật khẩu", "Enter the password again"),
+  moveWord: t("Gõ chữ CHUYEN MAY (hoặc MOVE) để xác nhận", "Type MOVE (or CHUYEN MAY) to confirm"),
+  move: t("Chuyển máy", "Move computer"),
+  moveUnavailable: t("Chuyển máy chưa dùng được từ trang này. Nhờ Tri chạy lệnh sao lưu để chuyển máy.", "Moving is not available from this page. Ask Tri to run the backup command for a move."),
+  pausedHeading: t("Công việc bị tạm dừng", "Paused jobs"),
+  noPaused: t("Không có công việc nào bị tạm dừng.", "No job is paused."),
+  pausedIntro: t(
+    "Bot tạm dừng một công việc định kỳ khi nó lỗi nhiều lần liên tiếp. Khi lỗi đã được sửa (hoặc Tri bảo làm), bấm “Chạy lại”: công việc chạy lại từ lần hẹn giờ kế tiếp.",
+    "The bot pauses a scheduled job when it fails several times in a row. Once the error is fixed (or Tri says so), press “Run again”: the job runs again from its next scheduled time.",
+  ),
+  colJob: t("Công việc", "Job"),
+  colReason: t("Lý do", "Reason"),
+  ofClass: (cls: string): T => t(` (lớp ${cls})`, ` (class ${cls})`),
+  pausedReason: (failures: string | undefined): T =>
+    failures ? t(`Lỗi ${failures} lần liên tiếp (chi tiết trong nhật ký và gói báo lỗi)`, `Failed ${failures} times in a row (details in the log and the problem report)`) : t("Lỗi nhiều lần liên tiếp", "Failed several times in a row"),
+  runAgain: t("Chạy lại", "Run again"),
+  errorsHeading: t("Lỗi và cảnh báo gần đây", "Recent errors and alerts"),
+  noAlerts: t("Chưa có cảnh báo nào.", "No alerts yet."),
+  colLevel: t("Mức", "Level"),
+  colText: t("Nội dung", "Details"),
+  supportHeading: t("Báo lỗi cho Tri", "Report a problem to Tri"),
+  supportIntro: t(
+    "Bấm “Báo lỗi cho Tri” để tạo gói báo lỗi: nhật ký 3 ngày gần nhất, tình trạng bot và kết quả kiểm tra máy. Không có tin nhắn, khoá hay mật khẩu. Gói cũng được gửi qua e-mail nếu đã cài e-mail báo động.",
+    "Press “Report a problem to Tri” to make a problem report: the last 3 days of logs, the bot's state and the computer check. No messages, keys or passwords. It is also e-mailed if alert e-mail is set up.",
+  ),
+  support: t("Báo lỗi cho Tri", "Report a problem to Tri"),
+  latestBundle: (name: string, size: string, when: string): T => t(`Gói gần nhất: ${name} (${size}, tạo lúc ${when}).`, `Latest report: ${name} (${size}, made at ${when}).`),
+  downloadBundle: t("Tải gói báo lỗi về", "Download the problem report"),
+  bundleHow: t(
+    "Trình duyệt lưu tệp vào thư mục Tải về (Downloads). Mở Zalo, vào cuộc trò chuyện với Tri và gửi tệp này cho Tri qua Zalo (bấm biểu tượng kẹp giấy, chọn tệp).",
+    "The browser saves the file in Downloads. Open Zalo, go to the chat with Tri and send him the file (press the paper-clip icon, choose the file).",
+  ),
+  noBundle: t("Chưa có gói báo lỗi nào.", "No problem report yet."),
+  confirmUpdateTitle: t("Xác nhận cập nhật", "Confirm the update"),
+  confirmUpdateHeading: t("Cập nhật bây giờ?", "Update now?"),
+  confirmUpdateWarn: t("Bot sẽ dừng, cập nhật rồi khởi động lại.", "The bot will stop, update and start again."),
+  confirmDowntime: t("Mất vài phút, trong thời gian đó bot không trả lời.", "It takes a few minutes, during which the bot does not answer."),
+  notesHeading: t("Ghi chú cập nhật", "Update notes"),
+  noNotes: t("Chưa có ghi chú.", "No notes yet."),
+  noNewVersion: t("Trình cập nhật chưa báo bản mới nào.", "The updater has not reported a new version."),
+  confirmUpdateYes: t("Đồng ý, cập nhật", "Yes, update"),
+  updateRequested: t("Đã yêu cầu cập nhật. Xem tình trạng ở mục Cập nhật.", "The update was requested. See its state under Update."),
+  launcherMissing: t("Không gửi được yêu cầu: bot không chạy qua trình khởi chạy.", "The request could not be sent: the bot does not run through the launcher."),
+  confirmRollbackTitle: t("Xác nhận quay lại bản trước", "Confirm going back to the previous version"),
+  confirmRollbackHeading: t("Quay lại bản trước?", "Go back to the previous version?"),
+  confirmRollbackWarn: t("Bot sẽ dừng, chạy lại bằng phiên bản cũ và khởi động lại.", "The bot will stop, switch to the old version and start again."),
+  confirmRollbackYes: t("Đồng ý, quay lại bản trước", "Yes, go back to the previous version"),
+  rollbackRequested: t("Đã yêu cầu quay lại bản trước.", "Going back to the previous version was requested."),
+  autoResumed: t("Đã bật lại tự cập nhật.", "Automatic updates are on again."),
+  autoPaused: t("Đã tạm dừng tự cập nhật. Bấm “Bật lại tự cập nhật” khi muốn máy tự cập nhật lại.", "Automatic updates are paused. Press “Turn automatic updates back on” when the computer should update by itself again."),
+  backedUp: (size: string): T => t(`Đã sao lưu (${size}).`, `Backed up (${size}).`),
+  backupFailed: t("Sao lưu không thành công. Bấm “Báo lỗi cho Tri”.", "The backup failed. Press “Report a problem to Tri”."),
+  noSuchBackup: t("Không chọn được bản sao lưu này.", "This backup cannot be chosen."),
+  restoreNeedsWord: t("Chưa gõ đúng chữ xác nhận KHOI PHUC (hoặc RESTORE) nên chưa khôi phục.", "The confirmation word RESTORE (or KHOI PHUC) was not typed, so nothing was restored."),
+  restored: t("Đã khôi phục. Nếu bot chưa tự chạy lại, khởi động lại bot.", "Restored. If the bot has not started again by itself, restart it."),
+  restoreFailed: t("Khôi phục không thành công (sai mật khẩu hoặc tệp hỏng). Dữ liệu hiện tại chưa bị đổi.", "The restore failed (wrong password or a damaged file). The current data has not changed."),
+  moveNeedsWord: t("Chưa gõ đúng chữ xác nhận CHUYEN MAY (hoặc MOVE) nên chưa chuyển.", "The confirmation word MOVE (or CHUYEN MAY) was not typed, so nothing was moved."),
+  passTooShort: t("Mật khẩu cần ít nhất 8 ký tự.", "The password needs at least 8 characters."),
+  passMismatch: t("Hai lần nhập mật khẩu không giống nhau.", "The two passwords are not the same."),
+  moved: t("Đã tạo tệp chuyển máy. Bot đã dừng trên máy này.", "The move file is made. The bot has stopped on this computer."),
+  moveFailed: t("Chuyển máy không thành công. Bấm “Báo lỗi cho Tri”.", "The move failed. Press “Report a problem to Tri”."),
+  doctorFailed: (why: string): T => t(`Không chạy được kiểm tra máy: ${why}`, `The computer check could not run: ${why}`),
+  supportSubject: (version: string): T => t(`Báo lỗi từ Bảng điều khiển (${version})`, `Problem report from the dashboard (${version})`),
+  supportBody: t("Gói báo lỗi đính kèm: nhật ký 3 ngày, tình trạng bot, kết quả kiểm tra máy.", "Problem report attached: 3 days of logs, the bot's state, the computer check."),
+  supportSent: t("Đã gửi gói báo lỗi cho Tri qua e-mail. Có thể tải gói về bên dưới để gửi thêm qua Zalo.", "The problem report was e-mailed to Tri. You can also download it below and send it over Zalo."),
+  supportMade: (size: string, mailFailed: boolean): T =>
+    t(
+      `Đã tạo gói báo lỗi (${size}). ${mailFailed ? "Gửi e-mail không được, " : "Chưa cài e-mail, "}hãy bấm “Tải gói báo lỗi về” bên dưới rồi gửi tệp cho Tri qua Zalo.`,
+      `The problem report is made (${size}). ${mailFailed ? "E-mailing it failed, so " : "E-mail is not set up, so "}press “Download the problem report” below and send the file to Tri over Zalo.`,
+    ),
+  supportFailed: t("Không tạo được gói báo lỗi. Chụp màn hình trang này gửi Tri.", "The problem report could not be made. Send Tri a screenshot of this page."),
+  noSuchJob: t("Không tìm thấy công việc bị tạm dừng này.", "This paused job was not found."),
+  jobResumed: (job: string, next: string | undefined): T => t(`Đã bật lại công việc ${job}.${next ? ` Lần chạy tới: ${next}.` : ""}`, `Job ${job} is on again.${next ? ` Next run: ${next}.` : ""}`),
+  noBundleHeading: t("Chưa có gói báo lỗi", "No problem report yet"),
+  noBundleText: t("Bấm “Báo lỗi cho Tri” ở mục Bảo trì trước.", "Press “Report a problem to Tri” under Maintenance first."),
+  maintenanceLink: t("Mở mục Bảo trì", "Open Maintenance"),
+  stillRunning: t("Bot trên máy này vẫn đang chạy", "The bot on this computer is still running"),
+  stillRunningDetail: t(
+    "Đã đánh dấu chuyển máy nhưng bot chưa dừng được, nên chưa đưa tệp chuyển máy ra. Nhắn Tri ngay (chụp màn hình trang này); đừng khởi động lại máy và đừng cài bot ở máy mới cho tới khi Tri trả lời.",
+    "The move is marked but the bot has not stopped, so the move file is not handed out. Message Tri now (with a screenshot of this page); do not restart the computer and do not install the bot on the new one until Tri answers.",
+  ),
+  noMoveFile: t("Không có tệp chuyển máy", "No move file"),
+  noMoveFileText: t("Chưa có tệp chuyển máy nào trên máy này.", "There is no move file on this computer."),
+  movedHeading: t("Đã tạo tệp chuyển máy", "The move file is made"),
+  movedStopped: t("Bot đã dừng trên máy này", "The bot has stopped on this computer"),
+  movedStoppedDetail: t("Bot không nhận và không gửi tin nữa, và sẽ không chạy lại trên máy này.", "The bot no longer receives or sends messages, and will not run on this computer again."),
+  movedStep1: (name: string, size: string): T => t(`Bấm “Tải tệp chuyển máy về”. Trình duyệt lưu tệp ${name} (${size}) vào thư mục Tải về (Downloads).`, `Press “Download the move file”. The browser saves ${name} (${size}) in Downloads.`),
+  movedStep2: t("Chép tệp đó từ thư mục Tải về sang USB.", "Copy that file from Downloads to a USB stick."),
+  movedStep3: t("Khi đã chép xong, bấm “Tắt hẳn bot trên máy này”.", "Once it is copied, press “Switch the bot off for good on this computer”."),
+  downloadMove: t("Tải tệp chuyển máy về", "Download the move file"),
+  moveFileMissing: t("Không tìm thấy tệp chuyển máy", "The move file was not found"),
+  moveFileMissingDetail: t("Chụp màn hình trang này gửi Tri.", "Send Tri a screenshot of this page."),
+  moveEncrypted: t("Tệp đã được mã hoá bằng mật khẩu chuyển máy; không có mật khẩu thì không mở được.", "The file is encrypted with the move password; it cannot be opened without it."),
+  finish: t("Tắt hẳn bot trên máy này", "Switch the bot off for good on this computer"),
+  finishedHeading: t("Đã chuyển máy", "Moved"),
+  finishedText: t("Bot trên máy này đã dừng. Có thể đóng trang này.", "The bot on this computer has stopped. You can close this page."),
+  notFinishedHeading: t("Chưa tắt hẳn được", "Not switched off for good yet"),
+  notFinishedText: t("Bot đã dừng nhưng chưa tắt hẳn được. Khởi động lại máy tính một lần; bot sẽ không chạy lại trên máy này.", "The bot has stopped but could not be switched off for good. Restart the computer once; the bot will not run on this computer again."),
+  finishingHeading: t("Đang tắt hẳn bot trên máy này", "Switching the bot off for good on this computer"),
+  finishingText: t("Có thể đóng trang này. Bảng điều khiển trên máy này sẽ không mở được nữa; đó là bình thường.", "You can close this page. The dashboard on this computer will not open any more; that is normal."),
+} as const;

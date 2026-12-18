@@ -50,7 +50,7 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
       }),
     featureInfo: (id) => {
       const f = o.pack.features.find((x) => x.id === id);
-      return f ? { titleVi: f.title.vi, ...(f.description ? { descriptionVi: f.description.vi } : {}) } : undefined;
+      return f ? { title: f.title, ...(f.description ? { description: f.description } : {}) } : undefined;
     },
     backupNow: () =>
       createBackup({ dataDir, outFile: join(dataDir, "backups", `linglot-manual-${stamp(clock)}.tar.gz`), includeMedia: false, db: s.db, clock, version: o.version, host: machine.host }),

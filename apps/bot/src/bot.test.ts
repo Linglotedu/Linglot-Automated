@@ -30,7 +30,7 @@ const statusFeature: FeatureDef = defineFeature({
   id: "fixture-status",
   version: "1.0.0",
   title: { vi: "Trạng thái thử", en: "Fixture status" },
-  description: { vi: "Trả lời “Trạng thái” trong nhóm điều hành để thử." },
+  description: { vi: "Trả lời “Trạng thái” trong nhóm điều hành để thử.", en: "Answers “Status” in the control group, for testing." },
   source: [],
   defaultMode: "shadow",
   settings: { schema: z.object({ replyAt: z.string().regex(/^\d\d:\d\d$/) }), defaults: { replyAt: "08:00" } },

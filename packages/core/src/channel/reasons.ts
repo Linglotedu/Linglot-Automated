@@ -2,7 +2,7 @@ import { TAKEOVER_REASON } from "./takeover.js";
 
 /**
  * Every `ChannelStatus.reason` a channel of this platform sets. They are English codes for the log; people see them
- * only through the admin page's Vietnamese map (packages/admin `channelReasonVi`), never raw.
+ * only through the admin page's catalogue (packages/admin `channelReason`), never raw.
  */
 export const CHANNEL_REASONS = {
   waitingQr: "waiting for QR sign-in",

@@ -40,7 +40,7 @@ export type AdminDeps = {
   /** The doctor's lines (the same ones `doctor` prints). */
   doctor(): Promise<DoctorLine[]>;
   /** Title and plain description of a feature for the Tính năng page; unknown features show their id. */
-  featureInfo?(id: string): { titleVi: string; descriptionVi?: string } | undefined;
+  featureInfo?(id: string): { title: { vi: string; en: string }; description?: { vi: string; en: string } } | undefined;
   backupNow(): Promise<{ file: string; bytes: number }>;
   /**
    * Restores a backup. `file` is a bare file name that the page has already checked against the files listed in

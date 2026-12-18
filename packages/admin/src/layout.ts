@@ -1,13 +1,13 @@
 import { html, raw, Safe } from "./html.js";
+import { LANG_PATH, plain, say, type T, type UiLang } from "./i18n.js";
+import { LAYOUT, TIME } from "./strings.js";
 
-export const TITLE_VI = "Bảng điều khiển Linglot";
-
-export const NAV: { path: string; labelVi: string }[] = [
-  { path: "/", labelVi: "Trạng thái" },
-  { path: "/zalo", labelVi: "Zalo" },
-  { path: "/tinh-nang", labelVi: "Tính năng" },
-  { path: "/cai-dat", labelVi: "Cài đặt" },
-  { path: "/bao-tri", labelVi: "Bảo trì" },
+export const NAV: { path: string; label: T }[] = [
+  { path: "/", label: LAYOUT.nav.status },
+  { path: "/zalo", label: LAYOUT.nav.zalo },
+  { path: "/tinh-nang", label: LAYOUT.nav.features },
+  { path: "/cai-dat", label: LAYOUT.nav.settings },
+  { path: "/bao-tri", label: LAYOUT.nav.maintenance },
 ];
 
 /** One shared stylesheet: 18 px base, high contrast, readable at 125 % scaling on a 1366x768 screen. */
@@ -20,6 +20,11 @@ header h1 { margin: 0 0 6px; font-size: 1.15rem; }
 nav { display: flex; flex-wrap: wrap; gap: 6px; }
 nav a { display: inline-block; padding: 8px 14px; min-height: 44px; line-height: 28px; color: #fff; background: #1f5f9e; border-radius: 6px; text-decoration: none; font-weight: 600; }
 nav a[aria-current="page"] { background: #fff; color: #0b3d6b; }
+header .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px; }
+nav.lang a { background: transparent; border: 2px solid #9fc0e0; min-height: 36px; line-height: 20px; padding: 6px 10px; font-weight: 600; }
+nav.lang a[aria-current="true"] { background: #fff; color: #0b3d6b; }
+.en { display: block; font-size: 0.85em; font-weight: normal; color: #555; }
+header .en, nav a .en, button .en, .button .en { color: inherit; opacity: 0.8; }
 main { max-width: 960px; margin: 0 auto; padding: 12px 16px 48px; }
 h2 { font-size: 1.35rem; margin: 20px 0 8px; }
 h3 { font-size: 1.1rem; margin: 14px 0 6px; }
@@ -53,21 +58,31 @@ code { background: #eee; padding: 0 4px; }
 :focus-visible { outline: 3px solid #f5a300; outline-offset: 2px; }
 `;
 
-export type PageOptions = { titleVi: string; path: string; body: Safe; flash?: { textVi: string; error?: boolean }[]; refresh?: boolean };
+export type PageOptions = { title: T; path: string; body: Safe; flash?: { text: T; error?: boolean }[]; refresh?: boolean; lang: UiLang };
+
+/** The three positions of the language switch, each named in its own words; the default is Song ngữ. */
+const SWITCH: { lang: UiLang; label: T; hint?: T }[] = [
+  { lang: "vi", label: LAYOUT.switchVi },
+  { lang: "en", label: LAYOUT.switchEn },
+  { lang: "both", label: LAYOUT.switchBoth, hint: LAYOUT.switchBothHint },
+];
 
 export function renderPage(o: PageOptions): string {
-  const nav = NAV.map((n) => html`<a href="${n.path}"${n.path === o.path ? raw(' aria-current="page"') : ""}>${n.labelVi}</a>`);
-  const flash = (o.flash ?? []).map((f) => html`<div class="flash${f.error ? " error" : ""}" role="status">${f.textVi}</div>`);
+  const t = (x: T): Safe => say(o.lang, x);
+  const nav = NAV.map((n) => html`<a href="${n.path}"${n.path === o.path ? raw(' aria-current="page"') : ""}>${t(n.label)}</a>`);
+  const back = encodeURIComponent(NAV.some((n) => n.path === o.path) ? o.path : "/");
+  const langs = SWITCH.map((s, i) => html`${i > 0 ? " · " : ""}<a href="${LANG_PATH}?l=${s.lang}&amp;back=${raw(back)}"${s.lang === o.lang ? raw(' aria-current="true"') : ""}${s.hint ? html` title="${plain(o.lang, s.hint)}"` : ""}>${s.label.vi}</a>`);
+  const flash = (o.flash ?? []).map((f) => html`<div class="flash${f.error ? " error" : ""}" role="status">${t(f.text)}</div>`);
   return html`<!doctype html>
-<html lang="vi">
+<html lang="${o.lang === "en" ? "en" : "vi"}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${o.titleVi} – ${TITLE_VI}</title>
+<title>${plain(o.lang, o.title)} – ${plain(o.lang, LAYOUT.title)}</title>
 <link rel="stylesheet" href="/static/admin.css">
 </head>
 <body${o.refresh ? raw(' data-refresh="5"') : ""}>
-<header><h1>${TITLE_VI}</h1><nav aria-label="Menu chính">${nav}</nav></header>
+<header><div class="top"><h1>${t(LAYOUT.title)}</h1><nav class="lang" aria-label="${plain(o.lang, LAYOUT.language)}">${langs}</nav></div><nav aria-label="${plain(o.lang, LAYOUT.mainMenu)}">${nav}</nav></header>
 <main>
 ${flash}
 ${o.body}
@@ -79,7 +94,8 @@ ${o.body}
 
 /**
  * The only script: reloads the page every few seconds while a page asks for it (the Zalo QR), and sends the chosen
- * machine-move file as the raw request body (a plain form cannot stream a large file to this server).
+ * machine-move file as the raw request body (a plain form cannot stream a large file to this server). Its words come
+ * from the form's data attributes (the catalogue, in the page's language).
  */
 export const APP_JS = `(function () {
   var s = document.body.getAttribute("data-refresh");
@@ -92,12 +108,12 @@ export const APP_JS = `(function () {
     var say = f.querySelector("[data-status]");
     var button = f.querySelector("button");
     var file = input && input.files && input.files[0];
-    if (!file) { say.textContent = "Chưa chọn tệp."; return; }
+    if (!file) { say.textContent = f.getAttribute("data-no-file"); return; }
     button.disabled = true;
-    say.textContent = "Đang tải lên, đừng đóng trang…";
+    say.textContent = f.getAttribute("data-uploading");
     fetch(f.getAttribute("action"), { method: "POST", headers: { "content-type": "application/octet-stream", "x-csrf": f.querySelector("input[name=_csrf]").value }, body: file })
       .then(function (r) { return r.text().then(function (t) { if (!r.ok) { throw new Error(t); } location.href = "/bao-tri#khoi-phuc"; }); })
-      .catch(function (err) { button.disabled = false; say.textContent = (err && err.message) || "Tải lên không thành công."; });
+      .catch(function (err) { button.disabled = false; say.textContent = (err && err.message) || f.getAttribute("data-failed"); });
   });
 })();
 `;
@@ -106,19 +122,20 @@ export const hiddenCsrf = (csrf: string): Safe => html`<input type="hidden" name
 
 const VN = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric", hourCycle: "h23" });
 
-/** `14:05 18/12/2026` in Vietnam time. */
-export function formatVn(d: Date | string | undefined): string {
-  if (d === undefined) return "chưa có";
+/** `14:05 18/12/2026` in Vietnam time (the same in both languages); a missing or unreadable time in words. */
+export function formatVn(d: Date | string | undefined, lang: UiLang = "both"): string {
+  if (d === undefined) return plain(lang, TIME.none);
   const date = typeof d === "string" ? new Date(d) : d;
-  if (Number.isNaN(date.getTime())) return "không rõ";
+  if (Number.isNaN(date.getTime())) return plain(lang, TIME.unknown);
   const p = Object.fromEntries(VN.formatToParts(date).map((x) => [x.type, x.value]));
   return `${p.hour}:${p.minute} ${p.day}/${p.month}/${p.year}`;
 }
 
-export function ago(from: Date, now: Date): string {
+/** "3 giờ trước" / "3 hours ago" (plain text, in `lang`). */
+export function ago(from: Date, now: Date, lang: UiLang): string {
   const ms = Math.max(0, now.getTime() - from.getTime());
   const h = 3_600_000;
-  if (ms >= 24 * h) return `${Math.floor(ms / (24 * h))} ngày trước`;
-  if (ms >= h) return `${Math.floor(ms / h)} giờ trước`;
-  return `${Math.max(1, Math.round(ms / 60_000))} phút trước`;
+  if (ms >= 24 * h) return plain(lang, TIME.daysAgo(Math.floor(ms / (24 * h))));
+  if (ms >= h) return plain(lang, TIME.hoursAgo(Math.floor(ms / h)));
+  return plain(lang, TIME.minutesAgo(Math.max(1, Math.round(ms / 60_000))));
 }

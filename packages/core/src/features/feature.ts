@@ -153,8 +153,8 @@ export type FeatureDef = {
   id: string;
   version: string;
   title: { vi: string; en: string };
-  /** One plain Vietnamese sentence on what the feature does, shown under its title on the admin page's Tính năng list. */
-  description?: { vi: string };
+  /** One plain sentence on what the feature does, in both languages, shown under its title on the admin page's Features list. */
+  description?: { vi: string; en: string };
   /** Where the feature's rules come from (document sections). */
   source: string[];
   /** `fields`: the settings people may see and change on the admin page (an allowlist; see `FieldMeta`). */

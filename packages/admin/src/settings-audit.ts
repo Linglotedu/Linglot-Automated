@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { AuditLog, type Clock } from "@linglot/core";
 import type { AdminDeps } from "./deps.js";
 import type { PageCtx } from "./ctx.js";
+import { SETTINGS } from "./strings.js";
 
 /** The audit action of every setting change (who, when, old → new; `new: null` is a reset; a class in `classId`). */
 export const SETTINGS_AUDIT_ACTION = "settings.change";
@@ -16,7 +17,7 @@ function write(services: Pick<Services, "db">, at: Date, actor: string, reason: 
 }
 
 export function auditSettingChange(ctx: PageCtx, scope: string, path: string, old: unknown, next: unknown): void {
-  write(ctx.deps.bot.services, ctx.clock.now(), "admin-page", "Bảng điều khiển", { scope, path, old, new: next });
+  write(ctx.deps.bot.services, ctx.clock.now(), "admin-page", SETTINGS.byDashboard.vi, { scope, path, old, new: next });
 }
 
 /**

@@ -7,7 +7,9 @@ import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, ensureToken, hostAllowed, 
 import type { Page, PageCtx, PageResult } from "./ctx.js";
 import type { AdminDeps, AdminLog } from "./deps.js";
 import { html } from "./html.js";
-import { APP_JS, CSS, renderPage } from "./layout.js";
+import { LANG_COOKIE, LANG_PATH, plain, say, uiLangOf, UI_LANGS, type T, type UiLang } from "./i18n.js";
+import { APP_JS, CSS, NAV, renderPage } from "./layout.js";
+import { SERVER } from "./strings.js";
 import { featuresRoutes } from "./pages/features.js";
 import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.js";
 import { settingsRoutes } from "./pages/settings.js";
@@ -72,11 +74,11 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   const csrf = csrfFor(token);
   const csrfCookie = `${CSRF_COOKIE}=${csrf}; SameSite=Strict; Path=/`;
   let port = o.port;
-  const flashes: { textVi: string; error?: boolean }[] = [];
+  const flashes: { text: T; error?: boolean }[] = [];
   const { deps, clock, log } = o;
   const signIn = new SignInLimit({ file: signInLimitFile(deps.dataDir), clock });
 
-  const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: string, reissueCsrf: boolean): void => {
+  const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: T, reissueCsrf: boolean, lang: UiLang): void => {
     if (r.redirect) {
       res.writeHead(303, { location: r.redirect });
       res.end();
@@ -84,7 +86,8 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     }
     if (r.file) return sendFile(res, r.file);
     const page = renderPage({
-      titleVi: r.titleVi ?? fallbackTitle,
+      title: r.title ?? fallbackTitle,
+      lang,
       path,
       body: r.body ?? html``,
       flash: flashes.splice(0),
@@ -97,7 +100,10 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     const base = `http://127.0.0.1:${port}`;
     // Built by concatenation: a target like //host/x must stay a path on this server, never a protocol-relative address.
     const target = req.url ?? "/";
-    if (!target.startsWith("/")) return text(res, 400, "Yêu cầu không hợp lệ.\n");
+    // The plain-text answers use the browser's language too (its cookie; Song ngữ by default).
+    const lang = uiLangOf(parseCookies(req.headers.cookie)[LANG_COOKIE]);
+    const say1 = (x: T): string => `${plain(lang, x)}\n`;
+    if (!target.startsWith("/")) return text(res, 400, say1(SERVER.badRequest));
     const url = new URL(base + target);
     const method = req.method ?? "GET";
     res.setHeader("content-security-policy", CSP);
@@ -106,13 +112,13 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     res.setHeader("cache-control", "no-store");
     res.setHeader("x-content-type-options", "nosniff");
 
-    if (!hostAllowed(req.headers.host, port)) return text(res, 403, "Địa chỉ không hợp lệ.\n");
+    if (!hostAllowed(req.headers.host, port)) return text(res, 403, say1(SERVER.badHost));
 
     // No token needed: proves this server holds the admin token without revealing it. The installer checks it before it
     // opens a browser at a URL that carries the token (another program could be listening on the port).
     if (url.pathname === "/api/whoami" && method === "GET") {
       const nonce = url.searchParams.get("nonce") ?? "";
-      if (!/^[0-9a-f]{32,128}$/.test(nonce)) return text(res, 400, "Yêu cầu không hợp lệ.\n");
+      if (!/^[0-9a-f]{32,128}$/.test(nonce)) return text(res, 400, say1(SERVER.badRequest));
       return text(res, 200, `${whoamiProof(token, nonce)}\n`);
     }
 
@@ -133,7 +139,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
         "set-cookie": [`${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/`, csrfCookie],
       }), res.end());
     }
-    if (!viaBearer && !viaCookie) return text(res, 401, "Cần mã truy cập. Mở Bảng điều khiển bằng biểu tượng trên màn hình nền.\n");
+    if (!viaBearer && !viaCookie) return text(res, 401, say1(SERVER.needToken));
 
     // After a machine move the bot has stopped: the page only hands out the move file and can stop the service.
     const moved = isMoved(deps.dataDir);
@@ -142,52 +148,64 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       return void (await handleApi(req, res, method, url.pathname, deps, clock, log));
     }
 
-    if (method !== "GET" && method !== "POST") return text(res, 405, "Không hỗ trợ.\n", "text/plain; charset=utf-8", { allow: "GET, POST" });
+    if (method !== "GET" && method !== "POST") return text(res, 405, say1(SERVER.notSupported), "text/plain; charset=utf-8", { allow: "GET, POST" });
+
+    // The language switch: a preference of this browser (a cookie), not a setting, so it is not audited. It goes back
+    // to the page it came from (only one of the menu's pages).
+    if (method === "GET" && url.pathname === LANG_PATH) {
+      const want = url.searchParams.get("l") ?? "";
+      const backParam = url.searchParams.get("back") ?? "/";
+      const back = NAV.some((n) => n.path === backParam) ? backParam : "/";
+      if (!(UI_LANGS as readonly string[]).includes(want)) return void (res.writeHead(303, { location: back }), res.end());
+      return void (res.writeHead(303, { location: back, "set-cookie": `${LANG_COOKIE}=${want}; SameSite=Strict; Path=/; Max-Age=31536000` }), res.end());
+    }
 
     if (method === "GET" && url.pathname === "/static/admin.css") return text(res, 200, CSS, "text/css; charset=utf-8");
     if (method === "GET" && url.pathname === "/static/admin.js") return text(res, 200, APP_JS, "text/javascript; charset=utf-8");
 
     if (method === "POST" && url.pathname === UPLOAD_PATH && !moved) {
-      if (!safeEqual(firstHeader(req.headers["x-csrf"]), csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, "Yêu cầu không hợp lệ (thiếu mã CSRF). Tải lại trang rồi thử lại.\n");
+      if (!safeEqual(firstHeader(req.headers["x-csrf"]), csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, say1(SERVER.noCsrf));
       const up = await receiveMoveUpload(req, { dataDir: deps.dataDir, now: clock.now(), maxBytes: o.maxUploadBytes ?? MAX_UPLOAD_BYTES, ...(o.freeBytes ? { freeBytes: o.freeBytes } : {}) });
       if (!up.ok) {
         log.warn({ status: up.status }, "machine-move upload refused");
-        return text(res, up.status, `${up.messageVi}\n`);
+        return text(res, up.status, say1(up.message));
       }
       log.info({ bytes: up.bytes }, "machine-move file uploaded");
-      flashes.push({ textVi: `Đã tải tệp chuyển máy lên (${up.name}). Giờ mở “Khôi phục từ một bản sao lưu” bên dưới, chọn tệp này, nhập mật khẩu chuyển máy và gõ KHOI PHUC.` });
+      flashes.push({ text: SERVER.uploaded(up.name) });
       return text(res, 200, "ok\n");
     }
 
     let page = moved ? movedRoutes[url.pathname] : ROUTES[url.pathname];
     if (moved && !page) {
-      if (method === "POST") return text(res, 409, "Bot đã chuyển sang máy khác nên không làm việc này nữa. Tải lại trang.\n");
-      if (!ROUTES[url.pathname]) return text(res, 404, "Không có trang này.\n");
+      if (method === "POST") return text(res, 409, say1(SERVER.moved));
+      if (!ROUTES[url.pathname]) return text(res, 404, say1(SERVER.noPage));
       page = movedPage;
     }
-    if (!page) return text(res, 404, "Không có trang này.\n");
+    if (!page) return text(res, 404, say1(SERVER.noPage));
     const handler = method === "POST" ? page.post?.bind(page) : page.get?.bind(page);
-    if (!handler) return text(res, 405, "Không hỗ trợ.\n", "text/plain; charset=utf-8", { allow: method === "POST" ? "GET" : "POST" });
+    if (!handler) return text(res, 405, say1(SERVER.notSupported), "text/plain; charset=utf-8", { allow: method === "POST" ? "GET" : "POST" });
 
     let form = new URLSearchParams();
     if (method === "POST") {
       const body = await readForm(req);
-      if (!body) return text(res, 413, "Dữ liệu gửi lên quá lớn.\n");
+      if (!body) return text(res, 413, say1(SERVER.tooLarge));
       form = body;
       // Double submit: the hidden field, the cookie and the server's own value must all agree.
-      if (!safeEqual(form.get("_csrf") ?? undefined, csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, "Yêu cầu không hợp lệ (thiếu mã CSRF). Tải lại trang rồi thử lại.\n");
+      if (!safeEqual(form.get("_csrf") ?? undefined, csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, say1(SERVER.noCsrf));
     }
     const ctx: PageCtx = {
-      deps, clock, log, csrf, query: url.searchParams, form, signIn,
-      flash: (textVi, error) => void flashes.push({ textVi, ...(error ? { error } : {}) }),
+      deps, clock, log, csrf, query: url.searchParams, form, signIn, lang,
+      t: (x) => say(lang, x),
+      p: (x) => plain(lang, x),
+      flash: (msg, error) => void flashes.push({ text: msg, ...(error ? { error } : {}) }),
     };
-    sendPage(res, await handler(ctx), url.pathname, page.titleVi, method === "GET");
+    sendPage(res, await handler(ctx), url.pathname, page.title, method === "GET", lang);
   };
 
   const server: Server = createServer((req, res) => {
     handle(req, res).catch((err: unknown) => {
       log.error({ err, path: (req.url ?? "").split("?")[0] }, "admin request failed");
-      if (!res.headersSent) text(res, 500, "Có lỗi trong Bảng điều khiển. Báo Tri.\n");
+      if (!res.headersSent) text(res, 500, `${plain(uiLangOf(parseCookies(req.headers.cookie)[LANG_COOKIE]), SERVER.failed)}\n`);
       else res.end();
     });
   });

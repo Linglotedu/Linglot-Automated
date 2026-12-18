@@ -137,11 +137,11 @@ Rules the code enforces, and what to do about them:
   realistic values with invented names; the one sample (in `vi/`) is rendered in both languages, e.g.
   `control-room/vi/sent-today.sample.json`:
   `{ "head": { "vi": "Hôm nay (21/12) bot đã gửi 14 tin:", "en": "Today (21/12) the bot sent 14 messages:" }, "lines": [] }`.
-- **Title on the admin page.** The Tính năng page shows `title.vi` of `defineFeature`: the bot
-  passes it as `featureInfo` (`apps/bot/src/cli/admin.ts`), title only, so a pack feature shows no
-  description line. The fallback table in `packages/admin/src/pages/features.ts` is used only for
-  features outside the pack (core-maintenance shows "Bảo trì tự động" with its description). Pick a
-  short, plain Vietnamese title; it is all cô Hà sees.
+- **Title on the admin page.** The Tính năng (Features) page shows `title` and `description` of
+  `defineFeature` in the page's language: the bot passes them as `featureInfo`
+  (`apps/bot/src/cli/admin.ts`). The fallback table `FEATURES.known` in `packages/admin/src/strings.ts`
+  is used only for features outside the pack (core-maintenance shows "Bảo trì tự động" / "Automatic
+  maintenance"). Pick a short, plain title in both languages; it is all cô Hà sees.
 - **Rules come first.** `source: [...]` in `defineFeature` and `_source:` in `defaults.yaml` name an
   article of `docs/reference/quy-che-chuyen-mon-linglot.md` as it is written there ("Điều 14.4",
   "Quy trình trợ giảng 6"). That file keeps the BQL's text: chapters `### CHƯƠNG …`, articles
@@ -168,11 +168,18 @@ Rules the code enforces, and what to do about them:
 | **Code** (commit: logic; simulated week and change note) | an agent, `kind: feature` or `fix`; `core` goes to Tri first | 1. A new command, e.g. "nhắc lịch học lớp B1.7" (a new feature). 2. Recognise a new style of group name (`packs/linglot/src/recognition.ts`). 3. Anything under `packages/` (outbox limits logic, approvals): stop and tell Tri. |
 
 "Sửa cài đặt" is an allowlist: a scope labels its fields when it registers them
-(`settings.fields: { path: { labelVi, edit: "page" | "confirm" | "readonly", optionsVi? } }` in `defineFeature`, or
-`register(scope, schema, defaults, { fields })`). Unlabelled fields are not shown; `confirm` needs the typed word
-THAY DOI (rate limits, quiet hours); `readonly` is Tri's (anything with group IDs, roles, URLs, consent). Changes are
-validated by the schema and audited with old and new value. A default for every machine is content.
-A new feature setting that people should change gets a Vietnamese `labelVi`.
+(`settings.fields: { path: { labelVi, labelEn, edit: "page" | "confirm" | "readonly", optionsVi?, optionsEn? } }` in
+`defineFeature`, or `register(scope, schema, defaults, { fields })`). Unlabelled fields are not shown; an enum needs
+`optionsVi` and `optionsEn` to be editable; `confirm` needs the typed word THAY DOI or CHANGE (rate limits, quiet
+hours); `readonly` is Tri's (anything with group IDs, roles, URLs, consent). Changes are validated by the schema and
+audited with old and new value. A default for every machine is content. A new feature setting that people should
+change gets `labelVi` and `labelEn`.
+
+The admin page takes every word from one catalogue, `packages/admin/src/strings.ts` (`{ vi, en }` per text, functions
+for sentences with values); pages never write their own text. The header switch "Tiếng Việt · English · Song ngữ"
+(cookie `lgl_lang`, default Song ngữ: Vietnamese, then English smaller and grey) is a browser preference, not a
+setting. `admin-lang.test.ts` renders every page in the three positions and fails on Vietnamese left in the English
+page. Typed words take both languages: THAY DOI / CHANGE, KHOI PHUC / RESTORE, CHUYEN MAY / MOVE.
 
 ## Care rules
 
