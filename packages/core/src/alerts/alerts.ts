@@ -49,6 +49,21 @@ const FRESH_FILE_MS = 10_000;
 const RANK: Record<AlertLevel, number> = { info: 0, warn: 1, critical: 2 };
 
 const DEDUPE_MS = 60 * 60_000;
+/** A critical alert that a sink failed to take is sent to it again after 1, 5, 15, 60 minutes, then hourly, for a day. */
+const RETRY_MINUTES = [1, 5, 15, 60];
+const RETRY_FOR_MS = 24 * 3_600_000;
+
+/** What the alert channel last did, per sink: when it last delivered, and its last error since then. */
+export type SinkHealth = { name: string; lastOkAt: Date | undefined; lastError: { at: Date; message: string } | undefined };
+export type SinkTestResult = { name: string; result: "sent" | "skipped" } | { name: string; result: "failed"; error: string };
+
+const TEST_ALERT = {
+  key: "alerts.test",
+  titleVi: "Gửi thử báo động",
+  titleEn: "Test alert",
+  detailVi: "Đây là tin thử từ Bảng điều khiển Linglot. Nhận được tin này nghĩa là kênh báo động đang chạy.",
+  detailEn: "This is a test message from the Linglot dashboard. If it arrived, the alert channel works.",
+};
 
 export const alertSettingsSchema = z.object({
   emailTo: z.array(z.string().min(1)),
@@ -94,13 +109,92 @@ export class Alerts {
   private readonly inflight = new Set<Promise<void>>();
   /** When each key last went out without being stored (database write failed). */
   private readonly unstored = new Map<string, number>();
+  private readonly health = new Map<string, { lastOkAt?: Date; lastError?: { at: Date; message: string } }>();
+  private readonly retryTimers = new Set<() => void>();
   private win: { end: number; total: number; critical: number; heldCritical: Map<string, { vi: string; en: string }[]>; perSink: Map<string, number>; held: Map<string, number>; cancel: () => void } | undefined;
 
   constructor(private readonly d: AlertsDeps) {}
 
-  /** Subscribes to `alert.raised`. Returns the unsubscribe function. */
+  /**
+   * Subscribes to `alert.raised`, and sends again the critical alerts of the last day that reached no sink (a restart
+   * during an outage of Telegram). Returns the function that stops both.
+   */
   start(): () => void {
-    return this.d.events.on("alert.raised", (a) => this.raise(a));
+    const off = this.d.events.on("alert.raised", (a) => this.raise(a));
+    try {
+      const from = new Date(this.d.clock.now().getTime() - RETRY_FOR_MS).toISOString();
+      const rows = this.d.db.prepare("SELECT * FROM alerts WHERE level = 'critical' AND sent_to = '' AND at >= ? ORDER BY at, id").all(from) as Row[];
+      for (const r of rows) {
+        const row = toRow(r);
+        const alert: Alert = { level: "critical", key: row.key, titleVi: row.titleVi, detailVi: row.detailVi.slice(0, MAX_DETAIL), titleEn: row.titleEn, detailEn: row.detailEn.slice(0, MAX_DETAIL), at: row.at };
+        this.scheduleRetry(row.id, alert, [...this.d.sinks], 0);
+      }
+    } catch (err) {
+      this.d.log.warn({ err: msgOf(err) }, "unsent critical alerts could not be read");
+    }
+    return () => {
+      off();
+      this.stop();
+    };
+  }
+
+  /** Cancels the pending retries. */
+  stop(): void {
+    for (const cancel of this.retryTimers) cancel();
+    this.retryTimers.clear();
+  }
+
+  /** Each sink's last delivery and its last error since then. A restart reads the last delivery from the stored alerts. */
+  sinkHealth(): SinkHealth[] {
+    return this.d.sinks.map((s) => {
+      const h = this.health.get(s.name);
+      return { name: s.name, lastOkAt: h?.lastOkAt ?? this.storedLastOk(s.name), lastError: h?.lastError };
+    });
+  }
+
+  private storedLastOk(name: string): Date | undefined {
+    try {
+      const row = this.d.db.prepare("SELECT MAX(at) AS at FROM alerts WHERE ',' || sent_to || ',' LIKE ?").get(`%,${name},%`) as { at: string | null } | undefined;
+      return row?.at ? new Date(row.at) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private noteOk(name: string): void {
+    this.health.set(name, { lastOkAt: this.d.clock.now() });
+  }
+
+  private noteError(name: string, err: unknown): void {
+    this.health.set(name, { ...this.health.get(name), lastError: { at: this.d.clock.now(), message: msgOf(err) } });
+  }
+
+  /** Sends one test alert to every sink (the dashboard's “Gửi thử báo động”). Nothing is stored. */
+  async sendTest(): Promise<SinkTestResult[]> {
+    const alert: Alert = { level: "info", ...TEST_ALERT, at: this.d.clock.now() };
+    const out: SinkTestResult[] = [];
+    for (const s of this.d.sinks) {
+      try {
+        const result = await s.send(alert);
+        if (result === "sent") this.noteOk(s.name);
+        out.push({ name: s.name, result });
+      } catch (err) {
+        this.noteError(s.name, err);
+        out.push({ name: s.name, result: "failed", error: msgOf(err) });
+      }
+    }
+    return out;
+  }
+
+  private scheduleRetry(id: number | null, alert: Alert, sinks: AlertSink[], attempt: number): void {
+    const minutes = RETRY_MINUTES[Math.min(attempt, RETRY_MINUTES.length - 1)] as number;
+    const at = new Date(this.d.clock.now().getTime() + minutes * 60_000);
+    if (at.getTime() > alert.at.getTime() + RETRY_FOR_MS) return;
+    const cancel = this.d.clock.setTimer(at, () => {
+      this.retryTimers.delete(cancel);
+      this.track(this.deliver(id, alert, sinks, attempt + 1));
+    });
+    this.retryTimers.add(cancel);
   }
 
   raise(a: AlertInput): void {
@@ -287,20 +381,30 @@ export class Alerts {
     return Number(r.lastInsertRowid);
   }
 
-  private async deliver(id: number | null, alert: Alert, sinks: AlertSink[]): Promise<void> {
+  private async deliver(id: number | null, alert: Alert, sinks: AlertSink[], attempt = 0): Promise<void> {
     const sent: string[] = [];
+    const failed: AlertSink[] = [];
     await Promise.all(
       sinks.map(async (s) => {
         try {
-          if ((await s.send(alert)) === "sent") sent.push(s.name);
+          if ((await s.send(alert)) === "sent") {
+            sent.push(s.name);
+            this.noteOk(s.name);
+          }
         } catch (err) {
+          failed.push(s);
+          this.noteError(s.name, err);
           this.d.log.warn({ sink: s.name, key: alert.key, err: msgOf(err) }, "alert sink failed");
         }
       }),
     );
+    // A critical alert matters too much to lose to a short outage; it goes to Tri only, so a repeat does no harm.
+    if (alert.level === "critical" && failed.length > 0) this.scheduleRetry(id, alert, failed, attempt);
     if (sent.length === 0 || id === null) return;
     try {
-      this.d.db.prepare("UPDATE alerts SET sent_to = ? WHERE id = ?").run(sent.sort().join(","), id);
+      const prior = (this.d.db.prepare("SELECT sent_to FROM alerts WHERE id = ?").get(id) as { sent_to: string } | undefined)?.sent_to ?? "";
+      const all = new Set([...(prior === "" ? [] : prior.split(",")), ...sent]);
+      this.d.db.prepare("UPDATE alerts SET sent_to = ? WHERE id = ?").run([...all].sort().join(","), id);
     } catch (err) {
       this.d.log.error({ key: alert.key, err: msgOf(err) }, "alert delivery could not be recorded");
     }
