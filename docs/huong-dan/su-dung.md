@@ -259,6 +259,7 @@ Bot trả lời "Đã duyệt #A1." (và "#A1 approved.") rồi bắt đầu là
 - Câu khác, ví dụ "#A1 ok nhưng đổi giờ" hay "#A1 yess", **không** phải là duyệt: chữ duyệt phải đúng y như danh sách trên. Bot trả lời "Chưa duyệt #A1. Gõ 'ok' để duyệt hoặc 'không' để từ chối."
 - Chỉ gõ "ok" trống không trong nhóm thì bot không biết cô duyệt việc nào, nên phải kèm mã hoặc trích dẫn.
 - Sau 24 giờ không ai duyệt, bot báo "#A1 đã hết hạn, chưa có gì được gửi."
+- Chỉ trả lời mã #A trong nhóm nhận bản xem trước (thường là nhóm điều hành) hoặc nhắn riêng cho bot. Gõ mã ở nhóm khác, ví dụ nhóm lớp, thì bot không làm gì và không trả lời ở đó.
 
 ## Trả lời mã #G (xác nhận nhóm)
 

@@ -227,6 +227,31 @@ describe("approvals", () => {
     expect(asks.result(a.id).outcome).toBe("approved");
   });
 
+  it("answers an approval only where it was asked or in a DM: a code written in a class group changes nothing and gets no reply", async () => {
+    const a = await openBroadcast();
+    const before = texts().length;
+    const inClass = (text: string): void => channel.deliver({ threadId: "g-main", senderId: "bql1", text });
+    inClass(`${a.code} cái này là gì vậy`);
+    inClass(`${a.code} ok`);
+    await flush();
+    expect(consumed).toEqual([false, false]);
+    expect(asks.result(a.id).outcome).toBe("open");
+    reply({ text: `${a.code} ok` });
+    await flush();
+    expect(asks.result(a.id).outcome).toBe("approved");
+    inClass(`${a.code} ok`);
+    await flush();
+    expect(consumed.at(-1)).toBe(false);
+    expect(channel.sent.slice(before).some((m) => m.threadId === "g-main")).toBe(false);
+  });
+
+  it("accepts a role approver's answer in a direct message", async () => {
+    const a = await openBroadcast();
+    channel.deliver({ threadId: "bql1", threadKind: "user", senderId: "bql1", text: `${a.code} ok` });
+    await asks.idle();
+    expect(asks.result(a.id).outcome).toBe("approved");
+  });
+
   it("refuses a GV of another class for an own-class approval", () => {
     directory.registerRoles(["gv"]);
     directory.grantRole("gvB17", "gv", { classId: "B1.7" });

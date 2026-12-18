@@ -226,6 +226,8 @@ export class Asks implements AskPort {
     if (named) {
       // A reply that names or quotes something never falls back to guessing another ask.
       if (!ask || !this.isAllowed(ask, e.senderId, e.threadId)) return false;
+      // Anywhere else (a class group, another group) the bot says nothing and the message flows on.
+      if (!this.answersHere(ask, e)) return false;
       if (ask.state !== "open") {
         this.reply(e, { vi: `Yêu cầu ${ask.code} đã được xử lý rồi.`, en: `Request ${ask.code} has already been dealt with.` }, `ask-closed:${ask.id}:${e.msgId}`);
         return true;
@@ -287,6 +289,12 @@ export class Asks implements AskPort {
     return this.d.db
       .prepare(`SELECT a.* FROM asks a JOIN ask_targets t ON t.ask_id = a.id WHERE t.msg_id = ?${anyState ? "" : " AND a.state = 'open'"} ORDER BY (a.state = 'open') DESC, a.created_at DESC LIMIT 1`)
       .get(msgId) as Row | undefined;
+  }
+
+  /** An approval or question is answered only in a thread it was sent to, or in a direct message to the bot. */
+  private answersHere(a: Row, e: IncomingEvent): boolean {
+    if (e.threadKind === "user") return true;
+    return this.d.db.prepare("SELECT 1 FROM ask_targets WHERE ask_id = ? AND thread_id = ?").get(a.id, e.threadId) !== undefined;
   }
 
   private isAllowed(a: Row, sender: string, threadId: string): boolean {
