@@ -653,8 +653,11 @@ export class Updater {
     }
     delete this.status_.lastUpdate;
     // Undoable both ways: the nightly run skips the version left until a newer one comes out; "Cập nhật bây giờ" reinstalls it.
+    // A second rollback in a row keeps the highest build held, so the first version left is still skipped.
+    const before = this.hold();
+    const held = before && before.build > fromManifest.build ? before : { version: from, build: fromManifest.build };
     try {
-      writeFileSynced(this.holdFile(), JSON.stringify({ version: from, build: fromManifest.build }));
+      writeFileSynced(this.holdFile(), JSON.stringify(held));
     } catch (err) {
       this.log(`could not write update-hold.json: ${msgOf(err)}`);
     }

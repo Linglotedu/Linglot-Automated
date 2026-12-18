@@ -828,6 +828,20 @@ describe("a version a person rolled back from", () => {
     expect(existsSync(join(data, "update-hold.json"))).toBe(false);
   }, SLOW);
 
+  it("two rollbacks in a row keep the first version left held: the daily run does not reinstall it", async () => {
+    const sup = await startWith(v(3), [v(1), v(2)]);
+    publish(v(3));
+    const up = makeUpdater(sup);
+    expect((await up.runRollback()).state).toBe("rolled_back");
+    expect(readPointer(root)).toBe(v(2).version);
+    expect((await up.runRollback()).state).toBe("rolled_back");
+    expect(readPointer(root)).toBe(v(1).version);
+    const held = await up.runUpdate({ auto: true });
+    expect(held.state).toBe("idle");
+    expect(held.messageVi).toContain(`bỏ qua bản ${v(3).version}`);
+    expect(readPointer(root)).toBe(v(1).version);
+  }, SLOW);
+
   it("Update now installs the held version and clears the hold", async () => {
     const sup = await startWith(v(2), [v(1)]);
     publish(v(2));
