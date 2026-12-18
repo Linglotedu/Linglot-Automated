@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { RuleIntent } from "@linglot/core";
+import { CLASS_ID_PATTERN } from "../../src/class-id.js";
 import { FEATURE_ID } from "./engine.js";
 
 /** Patterns run on folded text (no diacritics, lower case). */
@@ -9,7 +10,7 @@ export const registryIntents: RuleIntent[] = [
   {
     action: "registry.importRoster",
     feature: FEATURE_ID,
-    patterns: [/\bnhap danh sach\s+(?:lop\s+)?([abc][12]\.\d+|ie\d+)\b/],
+    patterns: [new RegExp(String.raw`\bnhap danh sach\s+(?:lop\s+)?(${CLASS_ID_PATTERN.source.slice(1, -1)})\b`, "i")],
     args: (m) => ({ classId: (m[1] as string).toUpperCase(), nonce: randomUUID() }),
   },
 ];

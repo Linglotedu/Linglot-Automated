@@ -16,7 +16,7 @@ export type RosterDiff = {
   moved: { id: string; row: number }[];
   added: RosterEntry[];
   /** A spelling change of a student already in the class (never a second student). `sure` is false when the match was only likely. */
-  renamed: { id: string; from: string; to: string; row: number; score: number; sure: boolean }[];
+  renamed: { id: string; from: string; to: string; row: number; score: number }[];
   /** On the class list before, not on the sheet now. */
   removed: { id: string; name: string }[];
   /** Names that appear more than once on the sheet (flagged, both kept). */
@@ -24,6 +24,9 @@ export type RosterDiff = {
 };
 
 export const rosterChanged = (d: RosterDiff): boolean => d.added.length + d.renamed.length + d.removed.length > 0;
+
+/** The last word of a name (the given name), diacritics kept, case ignored. */
+const givenName = (name: string): string => normalizeVi(name).toLowerCase().split(" ").pop() ?? "";
 
 /** Compares the sheet with the students the bot has for the class. Exact names pair first, then the closest spellings. */
 export function diffRoster(existing: StudentRecord[], rows: RosterEntry[], th: MatchThresholds): RosterDiff {
@@ -47,9 +50,11 @@ export function diffRoster(existing: StudentRecord[], rows: RosterEntry[], th: M
   for (const r of rest) {
     const m = matchStudent(r.name, free.map((e) => ({ id: e.id, name: e.name })), th);
     const e = m.id === undefined ? undefined : free.find((x) => x.id === m.id);
-    if (e && m.score >= th.confirm) {
+    // A spelling change keeps the child: it must be a near-certain match with the same given name. Anything else is a
+    // different child (a new one and a leaver), because a student id carries a private group with it.
+    if (e && m.score >= th.apply && givenName(e.name) === givenName(r.name)) {
       free.splice(free.indexOf(e), 1);
-      diff.renamed.push({ id: e.id, from: e.name, to: r.name, row: r.row, score: m.score, sure: m.score >= th.apply });
+      diff.renamed.push({ id: e.id, from: e.name, to: r.name, row: r.row, score: m.score });
     } else diff.added.push(r);
   }
   diff.removed = free.map((e) => ({ id: e.id, name: e.name }));

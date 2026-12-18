@@ -208,7 +208,7 @@ beforeEach(() => {
     commands: new CommandBus({ db, clock, directory, modes, outbox: outbox, events: events as never, log }),
     intents: new RuleIntentResolver(),
     ai: {} as never, ask: {} as never, schedule,
-    channel: {} as never, pinned: () => ({}), secrets: { get: () => Promise.resolve(undefined) }, fetch: (() => Promise.reject(new Error("offline"))),
+    archive: {} as never, channel: {} as never, pinned: () => ({}), secrets: { get: () => Promise.resolve(undefined) }, fetch: (() => Promise.reject(new Error("offline"))),
     assetsRoot: dir,
   };
 });
@@ -336,6 +336,33 @@ describe("PluginHost", () => {
     platform.modes.set("ctx-feature", "auto", { kind: "admin-page" }, "test");
     await platform.commands.run({ action: "ctx/see", args: {}, requester: { kind: "scheduler" }, reason: "test" });
     expect(seen).toEqual({ feature: "ctx-feature", made: { made: true } });
+  });
+
+  it("gives the pack services only the secrets and hosts its features declare", async () => {
+    const calls: string[] = [];
+    const got: string[] = [];
+    platform.secrets = { get: (n) => (got.push(n), Promise.resolve("v")) };
+    platform.fetch = ((u: string) => (calls.push(u), Promise.resolve(new Response("ok")))) as never;
+    let seen!: Platform;
+    new PluginHost(platform).load(
+      pack([feat("scoped", { secrets: ["WANTED"], hosts: ["api.example.org"] })], { services: (p) => ((seen = p), {}) }),
+      ["scoped"],
+    );
+    await expect(seen.secrets.get("WANTED")).resolves.toBe("v");
+    await expect(seen.secrets.get("OTHER")).rejects.toThrow(/not declared/);
+    expect(got).toEqual(["WANTED"]);
+    await seen.fetch("https://api.example.org/x");
+    await expect(seen.fetch("https://evil.example.com/x")).rejects.toThrow(/not declared/);
+    await expect(seen.fetch("http://api.example.org/x")).rejects.toThrow(/not declared/);
+    expect(calls).toEqual(["https://api.example.org/x"]);
+  });
+
+  it("reads a pack's defaults from assets/config/<pack id>.yaml when the pack names no file", () => {
+    mkdirSync(join(dir, "config"), { recursive: true });
+    writeFileSync(join(dir, "config", "demo.yaml"), "from-assets:\n  limit: 7\n");
+    const f = feat("from-assets", { settings: { schema: cfg, defaults: { limit: 1, nested: { a: "x" } } } });
+    new PluginHost(platform).load(pack([f]), ["from-assets"]);
+    expect(platform.settings.effective<{ limit: number }>("from-assets").limit).toBe(7);
   });
 
   it("registers intents and collects jobs and workflows", () => {

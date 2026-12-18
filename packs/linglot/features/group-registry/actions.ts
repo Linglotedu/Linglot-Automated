@@ -1,8 +1,8 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { defineAction } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
-import { applyRosterRows, controlRoom, FEATURE_ID, importRoster, listUnmatched, syncGroups, vnDay, type Ctx } from "./engine.js";
+import { applyRosterRows, controlRoom, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 
@@ -63,7 +63,7 @@ export const importRosterAction = defineAction({
       // A later import changes students: it goes to the control room for approval, never to anywhere else.
       if (controlRoom(ctx, `duyệt thay đổi danh sách lớp ${a.classId}`) === undefined) return `Danh sách lớp ${a.classId} có thay đổi nhưng chưa chọn nhóm điều hành nên mình chưa hỏi duyệt được.`;
       const o = await ctx.pack.run({
-        action: "registry.applyRoster", args: { classId: a.classId, day: vnDay(ctx.clock.now()), rows: r.rows, summaryVi: r.summaryVi }, requester: actx.requester, reason: `roster import ${a.classId}`,
+        action: "registry.applyRoster", args: { classId: a.classId, gen: rosterGeneration(ctx, a.classId), rows: r.rows, summaryVi: r.summaryVi }, requester: actx.requester, reason: `roster import ${a.classId}`,
       });
       return o.messageVi ?? r.messageVi;
     });
@@ -74,10 +74,10 @@ export const importRosterAction = defineAction({
 export const applyRosterAction = defineAction({
   id: "registry.applyRoster",
   feature: FEATURE_ID,
-  args: z.object({ classId: zClassId, day: z.string().min(1), rows: z.array(z.object({ name: z.string().min(1), row: z.number().int().min(1) })).min(1), summaryVi: z.string().min(1) }),
+  args: z.object({ classId: zClassId, gen: z.number().int().min(0), rows: z.array(z.object({ name: z.string().min(1), row: z.number().int().min(1) })).min(1), summaryVi: z.string().min(1) }),
   permission: ["scheduler", "role:bql"],
   scope: (a) => a.classId,
-  idempotencyKey: (a) => `${a.classId}:${a.day}:${createHash("sha256").update(JSON.stringify(a.rows)).digest("hex").slice(0, 16)}`,
+  idempotencyKey: (a) => `${a.classId}:${a.gen}:${rowsDigest(a.rows)}`,
   // Approval applies in every mode (M22); the control room decides.
   requiresApproval: { role: "bql" },
   describeVi: (a) => `${a.summaryVi}\nDuyệt để cập nhật danh sách lớp ${a.classId}.`,

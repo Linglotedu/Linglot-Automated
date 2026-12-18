@@ -27,5 +27,13 @@ CREATE TABLE f_group_registry_state (
   value TEXT NOT NULL
 );
 `,
+  },  {
+    owner: "group-registry",
+    id: "002_item_kinds",
+    sql: `
+-- Kinds of question: student (who is it?), auto (a match the bot applied, waiting for a person), leaver, moved.
+ALTER TABLE f_group_registry_pending ADD COLUMN kind TEXT NOT NULL DEFAULT 'student';
+ALTER TABLE f_group_registry_pending ADD COLUMN detail_json TEXT NOT NULL DEFAULT '{}';
+`,
   },
 ];

@@ -1,0 +1,35 @@
+import { describe, expect, it } from "vitest";
+import { DEFAULT_THRESHOLDS } from "../src/matching.js";
+import { diffRoster, type StudentRecord } from "../src/students.js";
+
+const stu = (id: string, name: string, row = 2): StudentRecord => ({ id, classId: "B2.2", name, row, active: true });
+const row = (name: string, n = 2) => ({ name, row: n });
+
+describe("diffRoster", () => {
+  it("shows a different family name as a leaver and a newcomer, never as a rename", () => {
+    const d = diffRoster([stu("a", "Lê Bảo An")], [row("Trần Bảo An")], DEFAULT_THRESHOLDS);
+    expect(d.renamed).toEqual([]);
+    expect(d.added.map((r) => r.name)).toEqual(["Trần Bảo An"]);
+    expect(d.removed).toEqual([{ id: "a", name: "Lê Bảo An" }]);
+  });
+
+  it("treats a near-certain respelling with the same given name as a rename that keeps the id", () => {
+    const d = diffRoster([stu("a", "Phạm Minh Hiền"), stu("b", "Nguyễn Na Uy")], [row("phạm minh Hiền"), row("Nguyễn NaUy", 3)], DEFAULT_THRESHOLDS);
+    expect(d.renamed.map((r) => [r.id, r.to])).toContainEqual(["a", "phạm minh Hiền"]);
+    expect(d.removed.map((r) => r.id)).not.toContain("a");
+  });
+
+  it("does not rename when the given name differs only by a mark", () => {
+    const d = diffRoster([stu("a", "Phạm Minh Hiền")], [row("Phạm Minh Hiển")], DEFAULT_THRESHOLDS);
+    expect(d.renamed).toEqual([]);
+    expect(d.added).toHaveLength(1);
+    expect(d.removed).toHaveLength(1);
+  });
+
+  it("pairs exact names first and notes a moved row and duplicate names", () => {
+    const d = diffRoster([stu("a", "Lê Bảo An", 2)], [row("Lê Bảo An", 5), row("lê bảo an", 6)], DEFAULT_THRESHOLDS);
+    expect(d.unchanged).toBe(1);
+    expect(d.moved).toEqual([{ id: "a", row: 5 }]);
+    expect(d.duplicates).toEqual(["Lê Bảo An"]);
+  });
+});

@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { AiClient } from "../ai/types.js";
+import type { Archive } from "../archive/archive.js";
 import type { Channel, OutgoingMessage } from "../channel/channel.js";
 import type { AnyActionDef } from "../commands/action.js";
 import type { AskPort, CommandBus } from "../commands/bus.js";
@@ -51,6 +52,8 @@ export type Platform = {
   schedule: SchedulePort;
   /** Read-only view of the channel for packs: the groups the account is in, their members and whether it is connected. */
   channel: Pick<Channel, "listGroups" | "groupMembers" | "status">;
+  /** What the archive holds about a person's messages (text only where the consent rules stored it). */
+  archive: Pick<Archive, "memberActivity">;
   /** The control and test group ids pinned on this machine (by the admin page); empty until the admin picks them. */
   pinned: () => Pinned;
   /** Reads a stored secret; undefined when it is not set. */
@@ -132,6 +135,10 @@ export type FeatureDef = {
   /** Where the feature's rules come from (document sections). */
   source: string[];
   settings: { schema: z.ZodType; defaults: unknown };
+  /** Secrets (by name) the pack's services may read. Any other name is refused. */
+  secrets?: string[];
+  /** Hosts the pack's services may call with `fetch`. Any other host is refused. */
+  hosts?: string[];
   /** Must be "shadow": a feature starts by only drafting. */
   defaultMode: Mode;
   /** The highest mode this feature may ever run in. */

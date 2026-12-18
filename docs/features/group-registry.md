@@ -11,11 +11,13 @@
 
 **Cách đọc tên nhóm** (không phân biệt hoa thường, dấu): `<lớp> NHÓM CHÍNH` là nhóm chính; `<lớp>. <tên học sinh>` là nhóm riêng; tên có `1-1` là nhóm 1-1. Tên nhóm điều hành, thử nghiệm, giáo viên chỉ là gợi ý: nhóm thật được chọn bằng mã nhóm trên trang quản trị.
 
-**Đối chiếu học sinh.** Từ 90% trở lên: tự áp dụng. Từ 60% đến dưới 90%, hoặc hai bạn cùng điểm: hỏi. Dưới 60%: hỏi "là <tên>". Điều người đã xác nhận thì lần đồng bộ sau không đổi.
+**Đối chiếu học sinh.** Tên chỉ khác nhau ở dấu (Thu / Thư) luôn bị hỏi. Từ 90% trở lên: tự áp dụng, rồi vào tin xác nhận hằng ngày như một câu "#Gn đúng" để người xác nhận (chưa xác nhận thì chưa gửi gì cho gia đình). Từ 60% đến dưới 90%, hoặc hai bạn cùng điểm: hỏi. Dưới 60%: hỏi "là <tên>". Điều người đã xác nhận thì lần đồng bộ sau không đổi.
 
 **Tin nhắn mẫu.**
 - "Linglot cần xác nhận 2 nhóm:" rồi từng dòng `#G7 nhóm "B2.2. Minh Hiền" → Phạm Minh Hiền (B2.2)? Trả lời #G7 đúng / #G7 sai / #G7 là <tên>`.
 - Lệnh: "đồng bộ nhóm", "nhóm chưa khớp", "nhập danh sách B2.2".
+
+**Trả lời.** "#Gn đúng", "#Gn sai", "#Gn là <tên>", "#Gn không phải nhóm riêng"; với bạn rời lớp: "#Gn giữ" hoặc "#Gn đóng"; với nhóm đổi tên sang lớp khác: "#Gn đúng" (chuyển lớp) hoặc "#Gn sai" (giữ). Ở chế độ shadow các câu trả lời không có tác dụng.
 
 **Duyệt.** Lần nhập danh sách đầu tiên của một lớp được áp dụng ngay. Các lần sau, nếu bảng tính khác với danh sách bot đang có, bot gửi phần khác biệt vào nhóm điều hành để duyệt (#A) rồi mới cập nhật. Ở chế độ shadow chỉ mô tả, không cập nhật.
 
@@ -25,4 +27,4 @@
 
 **Tắt.** Đặt chế độ của "group-registry" về `off` trên trang quản trị.
 
-**Cài đặt** (phạm vi `group-registry`): `syncEveryHours` 6, `apply` 0,9, `confirm` 0,6, `maxConfirmPerDay` 10, `confirmAt` 18:00, `rosterImportAt` 06:00, `sheets` (mã bảng tính từng lớp), `names`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`.
+**Cài đặt** (phạm vi `group-registry`): `syncEveryHours` 6, `apply` 0,9, `confirm` 0,6, `maxConfirmPerDay` 10, `confirmAt` 18:00, `rosterImportAt` 06:00, `sheets` (danh sách `{classId, sheetId}`), `names`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`.

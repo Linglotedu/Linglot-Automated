@@ -25,10 +25,10 @@ const CHILD_MANY_CUES = 0.7;
 const PHOTO_BONUS = 0.1;
 const CLOSE = 0.1;
 
-/** Third-person cues of a parent: "cháu", "bé", "con nhà em", "phụ huynh", "mẹ/bố/ba/má <Tên>". Diacritics matter for "bé" and "ba". */
-const PARENT_CUES: RegExp[] = [/(?:^|[^\p{L}])(?:cháu|bé)(?![\p{L}])/iu, /con nhà em/iu, /phụ huynh/iu, /(?:^|[^\p{L}])(?:mẹ|bố|má|ba)\s+\p{Lu}\p{Ll}+/u];
-/** A child calls themselves "con" or "em" when writing to the teacher. */
-const CHILD_CUE = /(?:^|[^\p{L}])(?:con|em)(?![\p{L}])/iu;
+/** Third-person cues of a parent: "cháu", "bé", "con nhà em", "phụ huynh", "mẹ/bố/má <Tên>", "ba của …" ("ba" alone is also the number three). Diacritics matter. */
+const PARENT_CUES: RegExp[] = [/(?:^|[^\p{L}])(?:cháu|bé)(?![\p{L}])/iu, /con nhà em/iu, /phụ huynh/iu, /(?:^|[^\p{L}])(?:mẹ|bố|má)\s+\p{Lu}\p{Ll}+/u, /(?:^|[^\p{L}])ba\s+(?:của|nhà|bé|cháu|con)(?![\p{L}])/iu];
+/** A child calls themselves "con" when writing to the teacher ("em" alone is not evidence: staff and parents say it too). */
+const CHILD_CUE = /(?:^|[^\p{L}])con(?![\p{L}])/iu;
 const TEACHER_WORD = /(?:^|[^\p{L}])(?:cô|thầy)(?![\p{L}])/iu;
 
 /**
@@ -51,7 +51,7 @@ export function inferMemberRole(member: MemberInfoInput, studentName: string): I
   if (childMessages > 0) {
     const w = childMessages >= 2 ? CHILD_MANY_CUES : CHILD_WEAK;
     if (w > hs) hs = w;
-    evidence.push(`xưng "con"/"em" với cô (${childMessages} tin)`);
+    evidence.push(`xưng "con" với cô (${childMessages} tin)`);
   }
   if (parentMessages > 0) {
     ph = parentMessages >= 3 ? PARENT_MANY_CUES : PARENT_ONE_CUE;

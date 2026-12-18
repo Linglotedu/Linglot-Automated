@@ -411,6 +411,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const platform: Platform = {
       db, clock, log: logger, settings, events: events as Platform["events"], directory, outbox, broadcasts, drafts, commands, modes, intents, ai, ask: asks,
       schedule: scheduler, assetsRoot: o.assetsRoot,
+      archive,
       channel: { listGroups: () => channel.listGroups(), groupMembers: (id) => channel.groupMembers(id), status: () => channel.status() },
       pinned,
       secrets: { get: getSecret },

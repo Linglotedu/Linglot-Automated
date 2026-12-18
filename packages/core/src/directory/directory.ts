@@ -188,6 +188,16 @@ export class Directory {
     return this.repo.groupsOfClass(classId).map(toGroup);
   }
 
+  /** Every active group. */
+  activeGroups(): GroupRecord[] {
+    return this.repo.activeGroups().map(toGroup);
+  }
+
+  /** Active groups mapped to one subject (opaque to core). */
+  groupsOfSubject(subjectId: string): GroupRecord[] {
+    return this.repo.groupsOfSubject(subjectId).map(toGroup);
+  }
+
   /** Active groups whose classification no person has confirmed. */
   unconfirmed(): GroupRecord[] {
     return this.repo.unconfirmed().map(toGroup);

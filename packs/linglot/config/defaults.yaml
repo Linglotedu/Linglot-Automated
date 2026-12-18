@@ -7,7 +7,7 @@ group-registry:
   maxConfirmPerDay: 10
   confirmAt: "18:00"
   rosterImportAt: "06:00"
-  sheets: {}
+  sheets: []
   names:
     control: ["XÂY ZALO LÀM VIỆC"]
     test: ["Linglot – Thử nghiệm", "Testing ground"]

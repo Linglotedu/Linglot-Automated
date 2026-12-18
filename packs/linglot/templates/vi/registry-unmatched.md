@@ -1,7 +1,10 @@
 {{#if count}}Nhóm đang chờ xác nhận ({{count}}):
 {{#each items}}{{#if proposed}}{{code}} "{{groupName}}" → {{studentName}} ({{classId}})?
 {{/if}}{{#if unmatched}}{{code}} "{{groupName}}" chưa khớp bạn nào trong lớp {{classId}}
-{{/if}}{{/each}}Trả lời "#G<số> đúng", "#G<số> sai" hoặc "#G<số> là <tên>".
+{{/if}}{{#if auto}}{{code}} "{{groupName}}" Linglot đã tự xếp cho {{studentName}} ({{classId}}), chưa có người xác nhận
+{{/if}}{{#if leaver}}{{code}} bạn {{studentName}} rời lớp {{classId}} — nhóm "{{groupName}}" giữ hay đóng?
+{{/if}}{{#if moved}}{{code}} nhóm "{{groupName}}" đổi tên sang lớp {{newClassId}} — bạn {{studentName}} chuyển lớp?
+{{/if}}{{/each}}Trả lời "#G<số> đúng", "#G<số> sai", "#G<số> là <tên>", "#G<số> không phải nhóm riêng", hoặc "#G<số> giữ" / "#G<số> đóng".
 {{/if}}{{#if unknownCount}}Nhóm chưa nhận ra là nhóm gì:
 {{#each unknown}}- {{this}}
 {{/each}}{{#if unknownMore}}...và còn nữa.

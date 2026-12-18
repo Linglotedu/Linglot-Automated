@@ -99,4 +99,18 @@ describe("Archive", () => {
     expect(a.purgeOlderThan(365)).toBe(1);
     expect(a.listThread("T1", new Date(0)).map((m) => m.msgId)).toEqual(["new"]);
   });
+
+  it("memberActivity gives a person's stored texts (none where text was not kept) and attachment count", () => {
+    const a = new Archive(db, clock);
+    a.record(ev("m1", { text: "một" }), { storeText: true });
+    now = new Date("2026-12-18T10:01:00Z");
+    a.record(ev("m2", { text: "hai", at: now }), { storeText: true });
+    a.record(ev("m3", { text: "ba" }), { storeText: false });
+    a.record(ev("m4", { senderId: "u2", text: "khác" }), { storeText: true });
+    const r = a.memberActivity("T1", "u1", 10);
+    expect(r.texts.sort()).toEqual(["hai", "một"]);
+    expect(r.attachments).toBe(6);
+    expect(a.memberActivity("T1", "u1", 1).texts).toHaveLength(1);
+    expect(a.memberActivity("T1", "nobody")).toEqual({ texts: [], attachments: 0 });
+  });
 });

@@ -9,7 +9,7 @@ describe("inferMemberRole", () => {
   });
 
   it("adds 0.1 when the student sends homework photos", () => {
-    const r = inferMemberRole({ name: "minh hien", messages: [], homeworkPhotos: 2 }, STUDENT);
+    const r = inferMemberRole({ name: "minh hiền", messages: [], homeworkPhotos: 2 }, STUDENT);
     expect(r.role).toBe("hs");
     expect(r.confidence).toBeCloseTo(0.9);
   });
@@ -24,6 +24,12 @@ describe("inferMemberRole", () => {
     const r = inferMemberRole({ name: "Hà", messages: ["Con chào cô ạ", "Cô ơi con nộp bài rồi ạ"] }, STUDENT);
     expect(r.role).toBe("hs");
     expect(r.confidence).toBe(0.7);
+  });
+
+  it("does not take 'em' alone as a child, nor 'ba' (three) as a parent", () => {
+    expect(inferMemberRole({ name: "Hà", messages: ["Em chào cô ạ", "Cô ơi em nộp bài rồi ạ"] }, STUDENT).role).toBe("unknown");
+    expect(inferMemberRole({ name: "Hà", messages: ["Cô cho ba bạn nghỉ nhé"] }, STUDENT).role).toBe("unknown");
+    expect(inferMemberRole({ name: "Nam", messages: ["Ba của bé đón lúc 5 giờ ạ"] }, STUDENT).role).toBe("ph");
   });
 
   it("stays unknown below 0.7, and with no text and a different name", () => {

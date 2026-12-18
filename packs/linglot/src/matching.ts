@@ -1,4 +1,4 @@
-import { compactVi, foldVi } from "@linglot/core";
+import { compactVi, foldVi, normalizeVi } from "@linglot/core";
 
 export type RosterName = { id: string; name: string };
 export type MatchThresholds = { /** At or above: applied without asking. */ apply: number; /** At or above (and below `apply`): ask a person. Below: no match. */ confirm: number };
@@ -12,6 +12,23 @@ const UNIQUE_SUFFIX_SCORE = 0.92;
 const UNIQUE_GIVEN_NAME_SCORE = 0.75;
 
 const tokensOf = (s: string): string[] => foldVi(s).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== "");
+
+const nfcTokens = (s: string): string[] => normalizeVi(s).toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((t) => t !== "");
+
+/**
+ * True when the two names read the same without diacritics but are written differently with them ("Minh Thu" and "Minh Thư",
+ * "Ánh" and "Anh"): different children can differ only by a mark, so such a pair is never applied without asking.
+ */
+function differsOnlyByMarks(a: string, b: string): boolean {
+  const ta = nfcTokens(a);
+  const tb = nfcTokens(b);
+  const onlyA = ta.filter((t) => !tb.includes(t));
+  const onlyB = tb.filter((t) => !ta.includes(t));
+  if (onlyA.some((x) => onlyB.some((y) => foldVi(x) === foldVi(y)))) return true;
+  const ca = ta.join("");
+  const cb = tb.join("");
+  return ca !== cb && foldVi(ca) === foldVi(cb);
+}
 
 /** Dice coefficient of the two token sets: 2 |A ∩ B| / (|A| + |B|). Word order does not matter. */
 function tokenSetSimilarity(a: string[], b: string[]): number {
@@ -50,6 +67,7 @@ export function matchStudent(candidate: string, roster: RosterName[], th: MatchT
       if (compact !== "" && compactVi(r.name) === compact) score = 1;
       const tail = tailLength(tokens, ct, compact);
       if (sharing === 1 && tail > 0) score = Math.max(score, tail === 1 ? UNIQUE_GIVEN_NAME_SCORE : UNIQUE_SUFFIX_SCORE);
+      if (differsOnlyByMarks(candidate, r.name)) score = Math.min(score, Math.max(th.apply - 0.05, th.confirm));
       return { id: r.id, score };
     })
     .sort((a, b) => b.score - a.score);

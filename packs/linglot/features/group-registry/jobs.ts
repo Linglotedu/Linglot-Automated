@@ -37,7 +37,7 @@ export const registryJobs: JobDef[] = [
     async run(c) {
       const ctx = asCtx(c);
       if (modeOf(ctx) === "off") return;
-      const classes = Object.keys(settingsOf(ctx).sheets).sort();
+      const classes = settingsOf(ctx).sheets.map((x) => x.classId).sort();
       if (classes.length === 0) {
         storeOf(ctx).setState("roster_status", "chưa cấu hình: chưa có liên kết bảng tính của lớp nào");
         ctx.log.info({}, "roster import: no class sheets configured");

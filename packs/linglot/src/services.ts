@@ -8,6 +8,7 @@ export type LinglotServices = {
   students: StudentStore;
   roster: RosterSource;
   channel: Platform["channel"];
+  archive: Platform["archive"];
   pinned: Platform["pinned"];
   modeOf: (feature: string) => Mode;
   /** Runs an action through the command bus (permission, mode, approval and audit apply). */
@@ -41,6 +42,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     students: new StudentStore(platform.db, platform.clock),
     roster,
     channel: platform.channel,
+    archive: platform.archive,
     pinned: platform.pinned,
     modeOf: (f) => platform.modes.get(f),
     run: (cmd) => platform.commands.run(cmd),

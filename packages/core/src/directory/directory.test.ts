@@ -99,6 +99,18 @@ describe("groups", () => {
     expect(() => d.confirmGroup("missing", "x")).toThrow();
   });
 
+  it("lists active groups and the active groups of one subject", () => {
+    d.upsertGroup({ zaloId: "G1", name: "a", memberCount: 1 });
+    d.upsertGroup({ zaloId: "G2", name: "b", memberCount: 1 });
+    d.upsertGroup({ zaloId: "G3", name: "c", memberCount: 1 });
+    d.classifyGroup("G1", { kind: "private", classId: "C1", subjectId: "S1", confidence: 0.6, evidence: ev("rule") });
+    d.classifyGroup("G3", { kind: "private", classId: "C1", subjectId: "S1", confidence: 0.6, evidence: ev("rule") });
+    d.setGroupActive("G3", false);
+    expect(d.activeGroups().map((g) => g.zaloId)).toEqual(["G1", "G2"]);
+    expect(d.groupsOfSubject("S1").map((g) => g.zaloId)).toEqual(["G1"]);
+    expect(d.groupsOfSubject("none")).toEqual([]);
+  });
+
   it("refuses to confirm an unclassified group, so it stays unconfirmed and classifiable", () => {
     d.upsertGroup({ zaloId: "G1", name: "a", memberCount: 1 });
     expect(() => d.confirmGroup("G1", "Hoa Test")).toThrow(DirectoryError);

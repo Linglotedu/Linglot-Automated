@@ -15,7 +15,7 @@ export { REGISTRY_DEFAULTS, registrySettingsSchema, type RegistrySettings } from
 /** The class sheets as set now, or none when the feature is not loaded. */
 export function registrySheets(settings: Pick<SettingsRegistry, "effective">): Record<string, string> {
   try {
-    return settings.effective<RegistrySettings>(FEATURE_ID).sheets;
+    return Object.fromEntries(settings.effective<RegistrySettings>(FEATURE_ID).sheets.map((x) => [x.classId, x.sheetId]));
   } catch {
     return {};
   }
@@ -34,6 +34,8 @@ export const groupRegistry = defineFeature({
   title: { vi: "Sổ nhóm Zalo", en: "Group registry" },
   source: [],
   defaultMode: "shadow",
+  secrets: ["GOOGLE_SA_JSON"],
+  hosts: ["oauth2.googleapis.com", "sheets.googleapis.com"],
   settings: { schema: registrySettingsSchema, defaults: REGISTRY_DEFAULTS },
   actions: registryActions,
   observers: registryObservers,

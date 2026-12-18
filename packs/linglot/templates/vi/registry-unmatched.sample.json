@@ -1,2 +1,2 @@
-{ "count": 1, "items": [{ "code": "#G7", "groupName": "B2.2. Minh Hiền", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "proposed": true, "unmatched": false }],
+{ "count": 1, "items": [{ "code": "#G7", "groupName": "B2.2. Minh Hiền", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "newClassId": "", "proposed": true, "unmatched": false, "auto": false, "leaver": false, "moved": false }],
   "unknownCount": 1, "unknownMore": false, "unknown": ["Nhóm bạn bè"], "rosterStatus": "đã đọc lớp B2.2" }

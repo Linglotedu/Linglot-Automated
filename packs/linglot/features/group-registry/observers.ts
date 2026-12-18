@@ -1,5 +1,5 @@
 import type { IncomingEvent, Observer } from "@linglot/core";
-import { answerPending, classifyOne, refreshMembers, storeOf, type Ctx } from "./engine.js";
+import { answerPending, classifyOne, modeOf, refreshMembers, storeOf, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
 export const OBSERVERS = { reclassify: "reclassify", answers: "answers" } as const;
@@ -38,6 +38,11 @@ export const registryObservers: Observer[] = [
     filter: (e: IncomingEvent) => e.kind === "message" && /#g\d/iu.test(e.text ?? ""),
     handle(c, e: IncomingEvent) {
       const ctx = c as Ctx;
+      // In shadow the question was only a draft: an answer to it changes nothing.
+      if (modeOf(ctx) === "shadow") {
+        ctx.log.info({ msgId: e.msgId }, "answer ignored: the feature is in shadow mode");
+        return Promise.resolve();
+      }
       const reply = answerPending(ctx, e);
       if (reply !== undefined) ctx.send({ threadId: e.threadId, threadKind: "group", text: reply, quote: e.ref }, { idempotencyKey: `registry-answer:${e.msgId}` });
       return Promise.resolve();

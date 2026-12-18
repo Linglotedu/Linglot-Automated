@@ -12,8 +12,11 @@ describe("matchStudent", () => {
     expect(m.score).toBeGreaterThanOrEqual(0.9);
   });
 
-  it("ignores diacritics, case and word order", () => {
-    expect(matchStudent("hien minh pham", roster)).toMatchObject({ id: "s1" });
+  it("ignores case and word order, and finds the student even when marks are missing (but asks)", () => {
+    expect(matchStudent("hiền minh phạm", roster)).toMatchObject({ id: "s1", score: 1 });
+    const lazy = matchStudent("hien minh pham", roster);
+    expect(lazy.id).toBe("s1");
+    expect(lazy.score).toBeLessThan(0.9);
     expect(matchStudent("PHẠM MINH HIỀN".normalize("NFD"), roster).score).toBe(1);
   });
 
@@ -45,6 +48,14 @@ describe("matchStudent", () => {
   it("finds nothing for an unrelated name, and nothing in an empty class", () => {
     expect(matchStudent("Tuấn Kiệt", roster)).toEqual({ score: 0, alternatives: [] });
     expect(matchStudent("Na Uy", [])).toEqual({ score: 0, alternatives: [] });
+  });
+
+  it("never applies names that differ only by a mark", () => {
+    const r = mk(["Phạm Minh Thư", "Hoàng Ánh"]);
+    expect(matchStudent("Minh Thu", r).score).toBeLessThan(0.9);
+    expect(matchStudent("Minh Thư", r).score).toBeGreaterThanOrEqual(0.9);
+    expect(matchStudent("Anh", r).score).toBeLessThan(0.9);
+    expect(matchStudent("Ánh", r).score).toBeGreaterThanOrEqual(0.6);
   });
 
   it("takes the thresholds as given", () => {

@@ -52,6 +52,14 @@ export class DirectoryRepo {
     return this.db.prepare("SELECT * FROM dir_groups WHERE class_id = ? AND active = 1 ORDER BY zalo_id").all(classId) as GroupRow[];
   }
 
+  activeGroups(): GroupRow[] {
+    return this.db.prepare("SELECT * FROM dir_groups WHERE active = 1 ORDER BY zalo_id").all() as GroupRow[];
+  }
+
+  groupsOfSubject(subjectId: string): GroupRow[] {
+    return this.db.prepare("SELECT * FROM dir_groups WHERE subject_id = ? AND active = 1 ORDER BY zalo_id").all(subjectId) as GroupRow[];
+  }
+
   unconfirmed(): GroupRow[] {
     return this.db
       .prepare("SELECT * FROM dir_groups WHERE active = 1 AND evidence_source <> 'person' ORDER BY zalo_id")

@@ -16,8 +16,8 @@ export const registrySettingsSchema = z
     confirmAt: zTime,
     /** When the class sheets are read every day. */
     rosterImportAt: zTime,
-    /** Spreadsheet id per class. */
-    sheets: z.record(zClassId, z.string().min(1)),
+    /** The class sheets: spreadsheet id per class. */
+    sheets: z.array(z.object({ classId: zClassId, sheetId: z.string().min(1) })).refine((l) => new Set(l.map((x) => x.classId)).size === l.length, { message: "a class appears twice" }),
     /** Group names the rules propose as control, test and staff groups (the real ones are pinned by id). */
     names: z.object({ control: z.array(z.string().min(1)), test: z.array(z.string().min(1)), staff: z.array(z.string().min(1)) }),
   })
@@ -32,7 +32,7 @@ export const REGISTRY_DEFAULTS: RegistrySettings = {
   maxConfirmPerDay: 10,
   confirmAt: "18:00",
   rosterImportAt: "06:00",
-  sheets: {},
+  sheets: [],
   names: {
     control: ["XÂY ZALO LÀM VIỆC"],
     test: ["Linglot – Thử nghiệm", "Testing ground"],

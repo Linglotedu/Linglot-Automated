@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { isAbsolute, join } from "node:path";
 import { AuditLog } from "../commands/audit.js";
 import { CommandBus, type AskPort } from "../commands/bus.js";
@@ -9,6 +10,7 @@ import { MODE_ORDER } from "../commands/types.js";
 import { openDatabase, type Db } from "../db/database.js";
 import { createdTables, lintAdditive, lintFeatureTables } from "../db/additive-lint.js";
 import { migrate, MigrationError, type Migration } from "../db/migrate.js";
+import { Archive } from "../archive/archive.js";
 import { Directory } from "../directory/directory.js";
 import { EventBus } from "../events/bus.js";
 import { CORE_EVENT_NAMES } from "../events/types.js";
@@ -117,10 +119,13 @@ export class PluginHost {
     const packFailure = base.failures.find((f) => f.owner === packOwner);
     if (packFailure) return failAll("Cập nhật cơ sở dữ liệu của gói thất bại.", packFailure.error.message);
 
+    // The pack names its defaults file; in a release bundle the file is `assets/config/<pack id>.yaml`.
+    const bundled = join(p.assetsRoot, "config", `${pack.id}.yaml`);
+    const yamlPath = pack.defaultsYaml ?? (existsSync(bundled) ? bundled : undefined);
     let yaml: ReturnType<typeof loadDefaultsYaml> | undefined;
-    if (pack.defaultsYaml) {
+    if (yamlPath) {
       try {
-        yaml = loadDefaultsYaml(pack.defaultsYaml);
+        yaml = loadDefaultsYaml(yamlPath);
       } catch (e) {
         return failAll("Không đọc được tệp cài đặt mặc định của gói.", msgOf(e));
       }
@@ -128,7 +133,7 @@ export class PluginHost {
 
     let services: unknown;
     try {
-      services = pack.services(p);
+      services = pack.services(this.scoped(candidates));
     } catch (e) {
       return failAll("Không khởi tạo được các dịch vụ chung của gói.", msgOf(e));
     }
@@ -166,6 +171,24 @@ export class PluginHost {
       }
     }
     return this.summary();
+  }
+
+  /** The platform as the pack's services see it: secrets and network hosts limited to what the enabled features declare. */
+  private scoped(features: FeatureDef[]): Platform {
+    const p = this.platform;
+    const secrets = new Set(features.flatMap((f) => f.secrets ?? []));
+    const hosts = new Set(features.flatMap((f) => f.hosts ?? []));
+    return {
+      ...p,
+      secrets: {
+        get: (name) => (secrets.has(name) ? p.secrets.get(name) : Promise.reject(new Error(`Secret "${name}" is not declared by any feature of the pack`))),
+      },
+      fetch: (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
+        if (url.protocol !== "https:" || !hosts.has(url.hostname)) return Promise.reject(new Error(`Host "${url.hostname}" is not declared by any feature of the pack`));
+        return p.fetch(input, init);
+      },
+    };
   }
 
   private fail(id: string, reasonVi: string, detail: string): void {
@@ -419,6 +442,7 @@ export function offlinePlatform(db: Db, o: OfflinePlatformOptions): Platform {
     ai: o.ai,
     ask,
     schedule: o.schedule ?? { once: () => {}, cancel: () => {}, registerHandler: () => {} },
+    archive: new Archive(db, clock),
     // Offline: no groups, no secrets, no network.
     channel: { listGroups: () => Promise.resolve([]), groupMembers: () => Promise.resolve([]), status: () => ({ connected: false }) },
     pinned: () => ({}),

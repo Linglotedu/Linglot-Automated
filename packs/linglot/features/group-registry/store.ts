@@ -2,6 +2,9 @@ import type { FeatureDb } from "@linglot/core";
 
 export type PendingState = "open" | "confirmed" | "auto" | "closed";
 
+/** student: who is this group's student? auto: the bot applied a match, a person should confirm it. leaver: the student left the class. moved: a confirmed group was renamed into another class. */
+export type PendingKind = "student" | "auto" | "leaver" | "moved";
+
 export type Pending = {
   id: number;
   groupId: string;
@@ -11,18 +14,20 @@ export type Pending = {
   proposedScore: number;
   rejected: string[];
   state: PendingState;
+  kind: PendingKind;
+  detail: Record<string, string>;
   lastAskedOn: string | null;
   createdAt: string;
 };
 
 type Row = {
   id: number; group_id: string; class_id: string; candidate_name: string; proposed_student_id: string | null; proposed_score: number;
-  rejected_json: string; state: PendingState; last_asked_on: string | null; created_at: string;
+  rejected_json: string; state: PendingState; kind: PendingKind; detail_json: string; last_asked_on: string | null; created_at: string;
 };
 
 const toPending = (r: Row): Pending => ({
   id: r.id, groupId: r.group_id, classId: r.class_id, candidateName: r.candidate_name, proposedStudentId: r.proposed_student_id,
-  proposedScore: r.proposed_score, rejected: JSON.parse(r.rejected_json) as string[], state: r.state, lastAskedOn: r.last_asked_on, createdAt: r.created_at,
+  proposedScore: r.proposed_score, rejected: JSON.parse(r.rejected_json) as string[], state: r.state, kind: r.kind, detail: JSON.parse(r.detail_json) as Record<string, string>, lastAskedOn: r.last_asked_on, createdAt: r.created_at,
 });
 
 export const codeOf = (id: number): string => `#G${id}`;
@@ -48,17 +53,22 @@ export class RegistryStore {
   }
 
   /** Opens an item for the group, or updates the open one's proposal. */
-  propose(p: { groupId: string; classId: string; candidateName: string; studentId: string | null; score: number }, at: Date): Pending {
+  propose(
+    p: { groupId: string; classId: string; candidateName: string; studentId: string | null; score: number; kind?: PendingKind; detail?: Record<string, string> },
+    at: Date,
+  ): Pending {
+    const kind = p.kind ?? "student";
+    const detail = JSON.stringify(p.detail ?? {});
     const open = this.openFor(p.groupId);
     if (open) {
       this.db
-        .prepare("UPDATE f_group_registry_pending SET class_id = ?, candidate_name = ?, proposed_student_id = ?, proposed_score = ? WHERE id = ?")
-        .run(p.classId, p.candidateName, p.studentId, p.score, open.id);
+        .prepare("UPDATE f_group_registry_pending SET class_id = ?, candidate_name = ?, proposed_student_id = ?, proposed_score = ?, kind = ?, detail_json = ? WHERE id = ?")
+        .run(p.classId, p.candidateName, p.studentId, p.score, kind, detail, open.id);
       return this.get(open.id) as Pending;
     }
     const res = this.db
-      .prepare("INSERT INTO f_group_registry_pending (group_id, class_id, candidate_name, proposed_student_id, proposed_score, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-      .run(p.groupId, p.classId, p.candidateName, p.studentId, p.score, at.toISOString());
+      .prepare("INSERT INTO f_group_registry_pending (group_id, class_id, candidate_name, proposed_student_id, proposed_score, kind, detail_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(p.groupId, p.classId, p.candidateName, p.studentId, p.score, kind, detail, at.toISOString());
     return this.get(Number(res.lastInsertRowid)) as Pending;
   }
 
@@ -67,7 +77,7 @@ export class RegistryStore {
     const p = this.get(id);
     if (!p) return;
     const rejected = p.proposedStudentId ? [...new Set([...p.rejected, p.proposedStudentId])] : p.rejected;
-    this.db.prepare("UPDATE f_group_registry_pending SET rejected_json = ?, proposed_student_id = NULL, proposed_score = 0 WHERE id = ?").run(JSON.stringify(rejected), id);
+    this.db.prepare("UPDATE f_group_registry_pending SET rejected_json = ?, proposed_student_id = NULL, proposed_score = 0, kind = 'student' WHERE id = ?").run(JSON.stringify(rejected), id);
   }
 
   close(groupId: string, state: Exclude<PendingState, "open">, at: Date, by?: string): void {
@@ -76,14 +86,10 @@ export class RegistryStore {
       .run(state, at.toISOString(), by ?? null, groupId);
   }
 
-  /** Open items of active groups, never-asked first, then the longest-ago asked. */
+  /** Open items: questions first, then the bot's own matches awaiting a tap; never-asked first, then the longest-ago asked. */
   openItems(): Pending[] {
     const rows = this.db
-      .prepare(
-        `SELECT p.* FROM f_group_registry_pending p JOIN dir_groups g ON g.zalo_id = p.group_id
-         WHERE p.state = 'open' AND g.active = 1
-         ORDER BY (p.last_asked_on IS NOT NULL), p.last_asked_on, p.id`,
-      )
+      .prepare("SELECT * FROM f_group_registry_pending WHERE state = 'open' ORDER BY (kind = 'auto'), (last_asked_on IS NOT NULL), last_asked_on, id")
       .all() as Row[];
     return rows.map(toPending);
   }

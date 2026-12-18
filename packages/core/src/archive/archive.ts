@@ -69,6 +69,22 @@ export class Archive {
       );
   }
 
+  /**
+   * What one person wrote in a thread: their latest stored texts (none where the consent rules kept no text) and how many
+   * attachments they sent in all.
+   */
+  memberActivity(threadId: string, senderId: string, limit = 30): { texts: string[]; attachments: number } {
+    const texts = (
+      this.db
+        .prepare("SELECT text FROM messages WHERE thread_id = ? AND sender_id = ? AND direction = 'in' AND text IS NOT NULL ORDER BY at DESC LIMIT ?")
+        .all(threadId, senderId, limit) as { text: string }[]
+    ).map((r) => r.text);
+    const n = this.db
+      .prepare("SELECT COALESCE(SUM(attachment_count), 0) AS n FROM messages WHERE thread_id = ? AND sender_id = ? AND direction = 'in'")
+      .get(threadId, senderId) as { n: number };
+    return { texts, attachments: n.n };
+  }
+
   listThread(threadId: string, since: Date): ArchivedMessage[] {
     const rows = this.db
       .prepare("SELECT * FROM messages WHERE thread_id = ? AND at >= ? ORDER BY at, id")

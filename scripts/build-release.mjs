@@ -120,6 +120,8 @@ function copyAssets(stage) {
   for (const p of existsSync(join(repo, "packs")) ? readdirSync(join(repo, "packs")) : []) {
     copyIf(join(repo, "packs", p, "templates"), join(assets, "templates"));
     copyIf(join(repo, "packs", p, "prompts"), join(assets, "prompts"));
+    // The pack's defaults file: the host reads `assets/config/<pack id>.yaml` when the pack names no path.
+    copyIf(join(repo, "packs", p, "config", "defaults.yaml"), join(assets, "config", `${p}.yaml`));
   }
   return assets;
 }
