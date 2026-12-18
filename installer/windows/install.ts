@@ -4,7 +4,7 @@ import { homedir, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { MachineConfig } from "@linglot/core";
-import { createDirWithSddl, createFileWithSddl, createHost, DATA_SDDL, MARKER_SDDL, rootGate, grantInstallReader, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, runCommand, setDirSddl, untrustedReason, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
+import { createDirWithSddl, createFileWithSddl, createHost, PS_ARGS, psInput, DATA_SDDL, MARKER_SDDL, rootGate, grantInstallReader, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, runCommand, setDirSddl, untrustedReason, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
 import { githubReleaseSource, readManifest, readPointer, readReleaseRepo, sha256File, tarExtract, VERIFIED_FILE, writePointer, type Extract, type ReleaseSource } from "@linglot/launcher";
 import { INSTALL_KEYS, parseEnvKeys, promptHidden, promptLine } from "./keys.js";
 import { userDesktop, writeShortcuts } from "./shortcuts.js";
@@ -47,7 +47,6 @@ const DEFAULT_PORT = 47800;
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const TOKEN = /^[0-9a-f]{64}$/;
 const SHA = /^[0-9a-f]{64}$/;
-const PS_ARGS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"];
 /** Written by an elevated run right after it created and locked an empty root; its owner proves an administrator wrote it. */
 export const ROOT_MARKER = ".linglot-root";
 const SERVICE: Pick<ServiceInstall, "name" | "display"> = { name: "LinglotAssistant", display: "Linglot Assistant" };
@@ -151,7 +150,7 @@ async function identity(run: RunCommand): Promise<{ admin: boolean; sid: string 
     "[Console]::Out.Write(([string]$admin) + ' ' + $id.User.Value)",
     "",
   ].join("\n");
-  const r = await run("powershell", PS_ARGS, { input: script, timeoutMs: 30_000 });
+  const r = await run("powershell", PS_ARGS, { input: psInput([script]), timeoutMs: 30_000 });
   const m = /^(True|False) (S-1-[\d-]+)$/.exec(r.stdout.trim());
   return { admin: r.code === 0 && m?.[1] === "True", sid: m?.[2] };
 }
@@ -317,7 +316,14 @@ async function secureRoot(deps: InstallDeps, o: Options, dataDir: string, log: I
       }
       return untrustedReason(await readOwnerAccessSddl(deps.run, path), kind);
     };
-    const rootWhy = (await fresh(root, "root")) ?? (readdirSync(root).length > 0 ? "không trống" : undefined);
+    const empty = (): string | undefined => {
+      try {
+        return readdirSync(root).length > 0 ? "không trống" : undefined;
+      } catch {
+        return "không đọc được thư mục";
+      }
+    };
+    const rootWhy = (await fresh(root, "root")) ?? empty();
     if (rootWhy !== undefined) throw new InstallError(`Thư mục ${root} vừa tạo không an toàn (${rootWhy}). Chưa cài gì. Hãy báo Tri.`);
     if ((await createDirWithSddl(deps.run, dataDir, DATA_SDDL)) !== "created") throw new InstallError(`Thư mục ${dataDir} đã có sẵn trong thư mục vừa tạo. Chưa cài gì. Hãy báo Tri.`);
     const dataWhy = await fresh(dataDir, "data");

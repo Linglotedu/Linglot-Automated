@@ -23,10 +23,12 @@ export const runPowerShell: RunPowerShell = (script) =>
     });
     child.on("close", (code) => {
       clearTimeout(timer);
-      if (code === 0) resolve(out.trim());
+      if (code === 0 && out.trim() !== "") resolve(out.trim());
+      else if (code === 0) reject(new Error("PowerShell gave no answer"));
       else reject(new Error(`PowerShell exited with code ${code}`));
     });
-    child.stdin.end(script);
+    // `-Command -` waits for a blank line before a multi-line statement runs: always end with one (as packages/host psInput).
+    child.stdin.end(`${script.replace(/\n*$/, "")}\n\n`);
   });
 
 /** Decrypts one LocalMachine-DPAPI blob (base64) the way packages/host does. */

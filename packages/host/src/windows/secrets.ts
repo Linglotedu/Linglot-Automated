@@ -1,14 +1,16 @@
 import type { RunCommand } from "../command.js";
 import type { Codec } from "../files.js";
-
-const PS_ARGS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"];
+import { PS_ARGS, psInput } from "../powershell.js";
 const PREAMBLE = "$ErrorActionPreference = 'Stop'\nAdd-Type -AssemblyName System.Security\n$scope = [System.Security.Cryptography.DataProtectionScope]::LocalMachine\n";
 
 async function powershell(run: RunCommand, script: string): Promise<string> {
   // The script, including the base64 value, goes to stdin: nothing secret is ever on a command line.
-  const r = await run("powershell", PS_ARGS, { input: script, timeoutMs: 30_000 });
+  const r = await run("powershell", PS_ARGS, { input: psInput([script]), timeoutMs: 30_000 });
   if (r.code !== 0) throw new Error(`DPAPI call failed (code ${r.code}): ${r.stderr.trim().split("\n")[0] ?? ""}`);
-  return r.stdout.trim();
+  const out = r.stdout.trim();
+  // An empty answer means the script did not run (see psInput), never an empty value: values are never empty.
+  if (out === "") throw new Error("DPAPI call gave no answer");
+  return out;
 }
 
 /** DPAPI with LocalMachine scope: only this computer can decrypt, whichever Windows user runs the bot. */

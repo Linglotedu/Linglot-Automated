@@ -1,6 +1,6 @@
 import { renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { RunCommand } from "@linglot/host";
+import { PS_ARGS, psInput, type RunCommand } from "@linglot/host";
 
 export type Shortcut = { fileName: string; url: string };
 
@@ -27,7 +27,6 @@ export function writeShortcuts(desktop: string, port: number, token: string): st
   });
 }
 
-const PS_ARGS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"];
 const SID = /^S-1-\d+(-\d+)+$/;
 
 /**
@@ -49,7 +48,7 @@ export async function userDesktop(run: RunCommand, sid: string): Promise<string 
     "[Console]::Out.Write([Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($path)))",
     "",
   ].join("\n");
-  const r = await run("powershell", PS_ARGS, { input: script, timeoutMs: 30_000 });
+  const r = await run("powershell", PS_ARGS, { input: psInput([script]), timeoutMs: 30_000 });
   if (r.code !== 0) return undefined;
   const path = Buffer.from(r.stdout.trim(), "base64").toString("utf8");
   return path === "" ? undefined : path;

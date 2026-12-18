@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import type { RunCommand } from "../command.js";
+import { PS_ARGS, psInput } from "../powershell.js";
 import { rightsMask, SDDL_ALIASES } from "./checks.js";
 
 /**
@@ -17,14 +18,13 @@ const GENERIC_READ = 0x80000000;
 const GENERIC_EXECUTE = 0x20000000;
 /** What Users may hold on the root: read and execute (0x1200a9) and the generic read/execute bits. */
 const USERS_ALLOWED = 0x1200a9 | GENERIC_READ | GENERIC_EXECUTE;
-const PS_ARGS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"];
 const SID = /^S-1-\d+(-\d+)+$/;
 
 const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64");
 const pathLine = (path: string): string => `$p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(path)}'))`;
 
 async function powershell(run: RunCommand, lines: string[]): Promise<{ code: number; stdout: string }> {
-  return run("powershell", PS_ARGS, { input: ["$ErrorActionPreference = 'Stop'", ...lines, ""].join("\n"), timeoutMs: 60_000 });
+  return run("powershell", PS_ARGS, { input: psInput(["$ErrorActionPreference = 'Stop'", ...lines]), timeoutMs: 60_000 });
 }
 
 /** Replaces owner, group and DACL of a folder in one call (DirectoryInfo.SetAccessControl). Throws when it fails. */
@@ -35,8 +35,9 @@ export async function setDirSddl(run: RunCommand, path: string, sddl: string): P
     "$ds = New-Object System.Security.AccessControl.DirectorySecurity",
     `$ds.SetSecurityDescriptorSddlForm('${sddl}')`,
     "(Get-Item -LiteralPath $p -Force).SetAccessControl($ds)",
+    "[Console]::Out.Write('SET')",
   ]);
-  if (r.code !== 0) throw new Error(`Could not set the access rules of ${path} (code ${r.code})`);
+  if (r.code !== 0 || r.stdout.trim() !== "SET") throw new Error(`Could not set the access rules of ${path} (code ${r.code})`);
 }
 
 /** The marker file's rules: owner Administrators set explicitly (an elevated token may default to the user), SYSTEM and Administrators only. */
@@ -105,7 +106,8 @@ public static class LinglotNative {
 }
 `;
 
-const addNative = `Add-Type -TypeDefinition @'${NATIVE}'@`;
+/** One line (a multi-line here-string would wait for a blank line on stdin): the C# source travels as base64. */
+const addNative = `Add-Type -TypeDefinition ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${b64(NATIVE)}')))`;
 
 /**
  * Creates a folder with its complete security descriptor (CreateDirectoryW + SECURITY_ATTRIBUTES from SDDL), so it never
@@ -119,9 +121,11 @@ export async function createDirWithSddl(run: RunCommand, path: string, sddl: str
     `$e = [LinglotNative]::Create($p, '${sddl}')`,
     "if ($e -eq 183) { exit 4 }",
     "if ($e -ne 0) { exit 5 }",
+    "[Console]::Out.Write('CREATED')",
   ]);
   if (r.code === 4) return "exists";
-  if (r.code !== 0) throw new Error(`Could not create ${path} (code ${r.code})`);
+  // Only an explicit answer counts: exit 0 with no output means the script never ran.
+  if (r.code !== 0 || r.stdout.trim() !== "CREATED") throw new Error(`Could not create ${path} (code ${r.code})`);
   return "created";
 }
 
@@ -143,8 +147,13 @@ export function gateReason(stdout: string): string | undefined {
  * gives its attributes, owner and DACL. Undefined when it passes; a reason otherwise (any error fails closed).
  */
 export async function rootGate(run: RunCommand, path: string): Promise<string | undefined> {
+  return gateReason(await readGateLine(run, path));
+}
+
+/** The raw `GATE …` line for `path` ("" when PowerShell failed, which gateReason refuses). */
+export async function readGateLine(run: RunCommand, path: string): Promise<string> {
   const r = await powershell(run, [pathLine(path), addNative, "[Console]::Out.Write([LinglotNative]::Gate($p))"]);
-  return r.code === 0 ? gateReason(r.stdout) : `unreadable (code ${r.code})`;
+  return r.code === 0 ? r.stdout.trim() : "";
 }
 
 /** Creates a new file (fails if anything is there) with its security descriptor set at creation, holding `text` (ASCII). */
@@ -158,8 +167,9 @@ export async function createFileWithSddl(run: RunCommand, path: string, sddl: st
     `$b = [Convert]::FromBase64String('${b64(text)}')`,
     "$s.Write($b, 0, $b.Length)",
     "$s.Close()",
+    "[Console]::Out.Write('WROTE')",
   ]);
-  if (r.code !== 0) throw new Error(`Could not create ${path} (code ${r.code})`);
+  if (r.code !== 0 || r.stdout.trim() !== "WROTE") throw new Error(`Could not create ${path} (code ${r.code})`);
 }
 
 /** Owner and DACL of a file or folder as SDDL (`GetSecurityDescriptorSddlForm('Owner, Access')`), or undefined. */

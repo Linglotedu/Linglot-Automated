@@ -4,6 +4,11 @@ import { createDirWithSddl, createFileWithSddl, DATA_SDDL, gateReason, grantInst
 import { join } from "node:path";
 
 const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64");
+/** The script with the base64 C# source of its one-line Add-Type decoded and appended, for assertions. */
+const withNative = (script: string): string => {
+  const m = /Add-Type -TypeDefinition \(\[Text\.Encoding\]::UTF8\.GetString\(\[Convert\]::FromBase64String\('([^']*)'\)\)\)/.exec(script);
+  return `${script}\n${m ? Buffer.from(m[1] as string, "base64").toString("utf8") : ""}`;
+};
 
 describe("SDDL rules", () => {
   it("parses owner, protection and ACEs, mapping aliases to SIDs", () => {
@@ -48,7 +53,7 @@ describe("root gate", () => {
   it("opens one handle without following a reparse point and without sharing DELETE, and reads everything from it", async () => {
     const run = fakeRun(() => ({ stdout: `GATE attrs=0x00000010 sddl=${good}` }));
     expect(await rootGate(run, "C:\\Linglot")).toBeUndefined();
-    const script = run.calls[0]!.o?.input ?? "";
+    const script = withNative(run.calls[0]!.o?.input ?? "");
     expect(script).toContain("CreateFileW(path, 0x80 | 0x20000, 1 | 2, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero)");
     expect(script).toContain("GetFileInformationByHandle(h, out info)");
     expect(script).toContain("GetSecurityInfo(h, 1, 1 | 4,");
@@ -67,6 +72,18 @@ describe("root gate", () => {
     expect(gateReason(line)).toMatch(why);
   });
 
+  it("ends every script with a blank line and loads the C# in one line (no here-string waiting on stdin)", async () => {
+    const run = fakeRun(() => ({ stdout: "x" }));
+    await rootGate(run, "C:\\x");
+    await createDirWithSddl(run, "C:\\x", ROOT_SDDL).catch(() => undefined);
+    for (const c of run.calls) {
+      const input = c.o?.input ?? "";
+      expect(input.endsWith("\n\n")).toBe(true);
+      expect(input).not.toContain("@'");
+      expect(input.split("\n").filter((l) => l.startsWith("Add-Type"))).toHaveLength(1);
+    }
+  });
+
   it("fails closed when PowerShell fails", async () => {
     expect(await rootGate(fakeRun(() => ({ code: 1, stdout: `GATE attrs=0x00000010 sddl=${good}` })), "C:\\x")).toMatch(/unreadable/);
   });
@@ -74,9 +91,9 @@ describe("root gate", () => {
 
 describe("Windows calls", () => {
   it("creates a folder with its descriptor in the same call, and reports one that already exists", async () => {
-    const run = fakeRun(() => ({}));
+    const run = fakeRun(() => ({ stdout: "CREATED" }));
     expect(await createDirWithSddl(run, "C:\\Linglot", ROOT_SDDL)).toBe("created");
-    const script = run.calls[0]!.o?.input ?? "";
+    const script = withNative(run.calls[0]!.o?.input ?? "");
     expect(script).toContain("CreateDirectoryW(string path, ref SA sa)");
     expect(script).toContain("ConvertStringSecurityDescriptorToSecurityDescriptorW");
     expect(script).toContain(`$e = [LinglotNative]::Create($p, '${ROOT_SDDL}')`);
@@ -84,10 +101,12 @@ describe("Windows calls", () => {
     expect(script).not.toContain("Test-Path");
     expect(await createDirWithSddl(fakeRun(() => ({ code: 4 })), "C:\\Linglot", ROOT_SDDL)).toBe("exists");
     await expect(createDirWithSddl(fakeRun(() => ({ code: 1 })), "C:\\Linglot", ROOT_SDDL)).rejects.toThrow();
+    // Exit 0 with no answer means the script never ran: never "created".
+    await expect(createDirWithSddl(fakeRun(() => ({})), "C:\\Linglot", ROOT_SDDL)).rejects.toThrow();
   });
 
   it("creates the marker as a new file with owner Administrators set explicitly", async () => {
-    const run = fakeRun(() => ({}));
+    const run = fakeRun(() => ({ stdout: "WROTE" }));
     await createFileWithSddl(run, "C:\\Linglot\\.linglot-root", MARKER_SDDL, "2026-12-18\n");
     const script = run.calls[0]!.o?.input ?? "";
     expect(MARKER_SDDL.startsWith("O:BA")).toBe(true);
@@ -95,10 +114,11 @@ describe("Windows calls", () => {
     expect(script).toContain("[IO.FileMode]::CreateNew");
     expect(script).toContain(`FromBase64String('${b64("2026-12-18\n")}')`);
     await expect(createFileWithSddl(fakeRun(() => ({ code: 1 })), "C:\\x", MARKER_SDDL, "")).rejects.toThrow();
+    await expect(createFileWithSddl(fakeRun(() => ({})), "C:\\x", MARKER_SDDL, "")).rejects.toThrow();
   });
 
   it("sets owner, group and DACL in one SetAccessControl, path as base64 on stdin", async () => {
-    const run = fakeRun(() => ({}));
+    const run = fakeRun(() => ({ stdout: "SET" }));
     await setDirSddl(run, "C:\\Linglot ổ", ROOT_SDDL);
     const script = run.calls[0]!.o?.input ?? "";
     expect(run.calls[0]!.cmd).toBe("powershell");

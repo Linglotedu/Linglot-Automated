@@ -64,21 +64,21 @@ function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall
       if (script.includes("[LinglotNative]::Create(")) {
         const p = pathIn(script);
         if (existsSync(p) || isLinkPath(p)) return { code: 4, stdout: "", stderr: "" };
-        if (o.hijackCreate?.(p) === true) return ok(); // something else made it between the check and the call
+        if (o.hijackCreate?.(p) === true) return ok("CREATED"); // something else made it between the check and the call
         mkdirSync(p, { recursive: true });
         sddl[p] = sddlOf();
-        return ok();
+        return ok("CREATED");
       }
       if (script.includes("FileStream")) {
         const p = pathIn(script);
         if (existsSync(p)) return { code: 1, stdout: "", stderr: "" };
         writeFileSync(p, Buffer.from(/FromBase64String\('([^']*)'\)\s*\n\$s\.Write/.exec(script)?.[1] ?? "", "base64"));
         sddl[p] = sddlOf();
-        return ok();
+        return ok("WROTE");
       }
       if (script.includes("SetSecurityDescriptorSddlForm")) {
         sddl[pathIn(script)] = (/SddlForm\('([^']*)'\)/.exec(script)?.[1] ?? "").replace(/G:[A-Z]{2}/, "");
-        return ok();
+        return ok("SET");
       }
       if (script.includes("GetSecurityDescriptorSddlForm")) return ok(sddl[pathIn(script)] ?? DEFAULT_SDDL);
       if (script.includes("User Shell Folders")) return ok(Buffer.from(desktop, "utf8").toString("base64"));

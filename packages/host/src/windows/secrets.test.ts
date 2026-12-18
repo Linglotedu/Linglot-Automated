@@ -34,6 +34,7 @@ describe("DPAPI secret store", () => {
     expect(call.o?.input).toContain("DataProtectionScope]::LocalMachine");
     expect(call.o?.input).toContain("Add-Type -AssemblyName System.Security");
     expect(call.o?.input).not.toContain("sekrit-value");
+    expect(call.o?.input?.endsWith("\n\n")).toBe(true); // -Command - runs a pending statement only after a blank line
   });
 
   it("round-trips, lists, and stores only protected blobs in the file", async () => {
@@ -69,6 +70,9 @@ describe("DPAPI secret store", () => {
     await expect(store.set("bad name; rm", "x")).rejects.toThrow(/Invalid secret name/);
     const failing = make(fakeRun(() => ({ code: 1, stderr: "boom" })));
     await expect(failing.store.set("SMTP_URL", "x")).rejects.toThrow(/DPAPI call failed/);
+    // Exit 0 with nothing printed means the script never ran: a failure, never an empty blob.
+    const silent = make(fakeRun(() => ({ code: 0, stdout: "" })));
+    await expect(silent.store.set("SMTP_URL", "x")).rejects.toThrow(/no answer/);
   });
 
   it("restricts the file to SYSTEM and Administrators on every write, before it replaces the old one", async () => {
