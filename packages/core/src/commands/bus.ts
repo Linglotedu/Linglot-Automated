@@ -7,7 +7,7 @@ import type { EnqueueResult, Priority } from "../outbox/outbox.js";
 import type { CoreEvents } from "../events/types.js";
 import type { Logger } from "../log/logger.js";
 import { currentCorrelationId, newCorrelationId, withCorrelation } from "../log/correlation.js";
-import type { ActionCtx, AnyActionDef } from "./action.js";
+import type { ActionCtx, ActionView, AnyActionDef } from "./action.js";
 import { AuditLog } from "./audit.js";
 import type { ModeRegistry } from "./modes.js";
 import { isPermitted, mayAttempt } from "./permissions.js";
@@ -54,6 +54,8 @@ export type BusDeps = {
   outbox: { enqueue(m: OutgoingMessage, o: { priority: Priority; idempotencyKey: string; feature: string; correlationId: string; forceDraft?: boolean }): EnqueueResult };
   events: { emit(key: "action.done", e: CoreEvents["action.done"]): Promise<void> };
   ask?: AskPort;
+  /** What an approval text may read (the plugin host adds the feature's templates). Without it the view is empty. */
+  view?: () => Omit<ActionView, "templates">;
   /** How long an approval stays open. Default 24 (setting `commands.approvalHours`). */
   approvalHours?: () => number;
   log: Pick<Logger, "info" | "warn" | "error">;
@@ -84,10 +86,10 @@ export class CommandBus {
   }
 
   /** Actions this requester might be allowed to run (for the intent resolver's `allowed` list). Own-class rules are judged without a class; `run` decides for real. */
-  summaries(requester: Requester): { id: string; feature: string }[] {
+  summaries(requester: Requester): { id: string; feature: string; hidden?: boolean }[] {
     return [...this.actions.values()]
-      .filter((a) => mayAttempt(a.permission, requester, this.deps.directory))
-      .map((a) => ({ id: a.id, feature: a.feature }));
+      .filter((a) => a.internal !== true && mayAttempt(a.permission, requester, this.deps.directory))
+      .map((a) => ({ id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}) }));
   }
 
   /** Drops the open approval `askId` (rejected or expired) so the same command can be asked again. */
@@ -230,7 +232,7 @@ export class CommandBus {
 
   private approvalFor(def: AnyActionDef, args: unknown, confirmMode: boolean, classId: string | undefined): ApproverSpec | "unresolvable" | undefined {
     const forced = typeof def.requiresApproval === "function" ? def.requiresApproval(args) : def.requiresApproval;
-    const spec = forced ?? (confirmMode ? (def.approver?.(args) ?? { role: "bql" }) : undefined);
+    const spec = forced ?? (confirmMode && !def.noConfirm ? (def.approver?.(args) ?? { role: "bql" }) : undefined);
     if (!spec) return undefined;
     if (!spec.ownClass) return spec;
     const cls = spec.classId ?? classId;
@@ -254,7 +256,7 @@ export class CommandBus {
       const deadline = new Date(now.getTime() + (this.deps.approvalHours?.() ?? 24) * 3_600_000);
       const ask = this.deps.ask.openApproval({
         approver,
-        textVi: def.describeVi?.(args) ?? `Xác nhận thực hiện "${def.id}"?`,
+        textVi: def.describeVi?.(args, this.viewFor(def)) ?? `Xác nhận thực hiện "${def.id}"?`,
         continuation: { action: cmd.action, args: cmd.args, requester: cmd.requester, reason: cmd.reason },
         deadline,
       });
@@ -268,6 +270,18 @@ export class CommandBus {
       this.deps.log.error({ err, action: def.id }, "opening the approval failed");
       return this.finish(cmd, correlationId, "error", { messageVi: "Mình chưa thể xin duyệt lúc này." });
     }
+  }
+
+  /** Set by the plugin host: the templates of a feature, for its approval texts. */
+  templatesOf: ((feature: string) => ActionView["templates"] | undefined) | undefined;
+
+  private viewFor(def: AnyActionDef): ActionView {
+    const base = this.deps.view?.() ?? {
+      directory: { group: () => null, activeGroups: () => [] }, pinned: () => ({}),
+      settings: { effective: (): never => { throw new Error("No settings view is wired"); } }, now: () => this.deps.clock.now(),
+    };
+    const own = this.templatesOf?.(def.feature) ?? { render: (): never => { throw new Error("No templates view is wired"); } };
+    return { ...base, templates: own };
   }
 
   private deleteRow(key: string, kind: string): void {

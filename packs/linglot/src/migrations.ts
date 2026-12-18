@@ -23,4 +23,18 @@ CREATE TABLE p_linglot_students (
 CREATE INDEX p_linglot_students_class ON p_linglot_students (class_id, active);
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "002_role_sources",
+    sql: `
+-- Roles the pack granted from machine.yaml, so a person removed from the file loses only those roles
+-- (never a role someone gave on the admin page).
+CREATE TABLE p_linglot_role_sources (
+  person_id TEXT NOT NULL,
+  role      TEXT NOT NULL,
+  source    TEXT NOT NULL,
+  PRIMARY KEY (person_id, role, source)
+);
+`,
+  },
 ];

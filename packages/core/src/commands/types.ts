@@ -18,11 +18,11 @@ export type ApproverSpec = {
   threadId?: string;
 };
 
-export type PermissionRule = "scheduler" | `role:${string}` | `role:${string}(own-class)`;
+export type PermissionRule = "scheduler" | "everyone" | `role:${string}` | `role:${string}(own-class)`;
 
 export type ActionResult = { messageVi?: string; data?: unknown };
 
-export type ActionSummary = { id: string; feature: string; descriptionVi?: string };
+export type ActionSummary = { id: string; feature: string; descriptionVi?: string; hidden?: boolean };
 
 export function actorOf(r: Requester): string {
   return r.kind === "person" ? `person:${r.zaloId}` : r.kind;

@@ -26,7 +26,7 @@ export function registrySheets(settings: Pick<SettingsRegistry, "effective">): R
  * carries them in `assets/templates`, which a relative path reaches through the platform's assets root.
  */
 const here = dirname(fileURLToPath(import.meta.url));
-const devTemplates = [join(here, "..", "..", "templates"), join(here, "..", "..", "..", "templates")].find((p) => existsSync(join(p, "vi", "registry-confirm.md")));
+const devTemplates = [join(here, "..", "..", "templates", "group-registry"), join(here, "..", "..", "..", "templates", "group-registry")].find((p) => existsSync(join(p, "vi", "registry-confirm.md")));
 
 export const groupRegistry = defineFeature({
   id: FEATURE_ID,
@@ -41,6 +41,6 @@ export const groupRegistry = defineFeature({
   observers: registryObservers,
   jobs: registryJobs,
   intents: registryIntents,
-  templatesDir: devTemplates ?? "templates",
+  templatesDir: devTemplates ?? "templates/group-registry",
   migrations: registryMigrations,
 });

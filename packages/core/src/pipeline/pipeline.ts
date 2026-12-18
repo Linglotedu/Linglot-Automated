@@ -179,7 +179,7 @@ export class Pipeline {
 
     if (!intent) {
       if (level === "addressed" && (explicit || cls === "dm")) {
-        const help = (this.d.help ?? renderHelp)(allowed.map((a) => a.id));
+        const help = (this.d.help ?? renderHelp)(allowed.filter((a) => !a.hidden).map((a) => a.id));
         this.reply(e, help, "help");
       }
       return;

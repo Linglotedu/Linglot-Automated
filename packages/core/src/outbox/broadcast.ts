@@ -97,14 +97,14 @@ export class Broadcasts {
       const insert = this.db.prepare("INSERT INTO broadcast_items (broadcast_id, position, thread_id) VALUES (?, ?, ?)");
       threadIds.forEach((t, i) => insert.run(id, i, t));
     })();
-    const finishesBefore2130 = this.finishesBeforeQuiet(threadIds.length, now, s);
+    const finishesBefore2130 = canFinishBeforeQuiet(threadIds.length, now, s);
     if (!needsConfirmation) this.advance();
     return { id, needsConfirmation, finishesBefore2130 };
   }
 
   /** Whether `count` threads could all be sent before quiet hours start today, judged now with the longest gap (for a preview). */
   canFinishBeforeQuiet(count: number): boolean {
-    return this.finishesBeforeQuiet(count, this.deps.clock.now(), this.settings());
+    return canFinishBeforeQuiet(count, this.deps.clock.now(), this.settings());
   }
 
   /** Releases a broadcast that waited for approval. Confirming twice does nothing; a cancelled one cannot be confirmed. */
@@ -243,18 +243,6 @@ export class Broadcasts {
     return last;
   }
 
-  /** Estimates with the longest gap and jitter: the first item goes out at once, the others follow one gap apart. */
-  private finishesBeforeQuiet(count: number, now: Date, s: OutboxSettings): boolean {
-    const [qh, qm] = s.quietStart.split(":").map(Number) as [number, number];
-    const [eh, em] = s.quietEnd.split(":").map(Number) as [number, number];
-    const p = vnParts(now);
-    const dayStart = vnDate(p.y, p.m, p.d, eh, em);
-    const cutoff = vnDate(p.y, p.m, p.d, qh, qm);
-    const start = now.getTime() < dayStart.getTime() ? dayStart : now;
-    const finish = start.getTime() + ((count - 1) * s.broadcastGapMaxSeconds + count * s.jitterMaxSeconds) * 1000;
-    return start.getTime() < cutoff.getTime() && finish < cutoff.getTime();
-  }
-
   private settings(): OutboxSettings {
     return this.deps.settings.effective<OutboxSettings>("outbox");
   }
@@ -268,4 +256,16 @@ export class Broadcasts {
   private items(id: string): ItemRow[] {
     return this.db.prepare(ITEMS_SQL).all(id) as ItemRow[];
   }
+}
+
+/** Estimates with the longest gap and jitter: the first item goes out at once, the others follow one gap apart. */
+export function canFinishBeforeQuiet(count: number, now: Date, s: Pick<OutboxSettings, "quietStart" | "quietEnd" | "broadcastGapMaxSeconds" | "jitterMaxSeconds">): boolean {
+  const [qh, qm] = s.quietStart.split(":").map(Number) as [number, number];
+  const [eh, em] = s.quietEnd.split(":").map(Number) as [number, number];
+  const p = vnParts(now);
+  const dayStart = vnDate(p.y, p.m, p.d, eh, em);
+  const cutoff = vnDate(p.y, p.m, p.d, qh, qm);
+  const start = now.getTime() < dayStart.getTime() ? dayStart : now;
+  const finish = start.getTime() + ((count - 1) * s.broadcastGapMaxSeconds + count * s.jitterMaxSeconds) * 1000;
+  return start.getTime() < cutoff.getTime() && finish < cutoff.getTime();
 }

@@ -12,8 +12,12 @@ export type LinglotServices = {
   pinned: Platform["pinned"];
   alerts: Platform["alerts"];
   health: Platform["health"];
+  /** The platform's settings, read only (for texts built from several scopes). */
+  settings: Pick<Platform["settings"], "effective">;
   /** Following a broadcast started from the control room. */
-  broadcasts: Pick<Broadcasts, "confirm" | "progress" | "state" | "canFinishBeforeQuiet">;
+  broadcasts: Pick<Broadcasts, "progress" | "state" | "canFinishBeforeQuiet">;
+  /** Confirms a broadcast the control room made (the approval of its preview is the confirmation). Any other broadcast is refused. */
+  confirmBroadcast: (id: string, by: string) => void;
   drafts: Pick<Drafts, "summaryForDay">;
   modeOf: (feature: string) => Mode;
   /** Runs an action through the command bus (permission, mode, approval and audit apply). */
@@ -31,6 +35,30 @@ export type LinglotPackOptions = {
   roster?: RosterSource;
 };
 
+/**
+ * The ids in machine.yaml `admins` hold the admin role. One removed from the file loses it, but only when this sync
+ * gave it: an admin role granted on the admin page stays.
+ */
+function syncMachineAdmins(platform: Platform): void {
+  const wanted = new Set(platform.admins());
+  const granted = (platform.db.prepare("SELECT person_id FROM p_linglot_role_sources WHERE role = 'admin' AND source = 'machine'").all() as { person_id: string }[]).map((r) => r.person_id);
+  for (const id of granted) {
+    if (wanted.has(id)) continue;
+    platform.directory.revokeRole(id, "admin");
+    platform.db.prepare("DELETE FROM p_linglot_role_sources WHERE person_id = ? AND role = 'admin' AND source = 'machine'").run(id);
+  }
+  for (const id of wanted) {
+    if (granted.includes(id)) {
+      platform.directory.grantRole(id, "admin");
+      continue;
+    }
+    // Already an admin by another route: nothing to track, and it must survive the file changing.
+    if (platform.directory.hasRole(id, "admin")) continue;
+    platform.directory.grantRole(id, "admin");
+    platform.db.prepare("INSERT OR IGNORE INTO p_linglot_role_sources (person_id, role, source) VALUES (?, 'admin', 'machine')").run(id);
+  }
+}
+
 export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsOf: () => Record<string, string>): LinglotServices {
   // Roles of the Linglot pack (M10); the core only knows admin, bql and staff.
   platform.directory.registerRoles(["gv", "ta", "hs", "ph", "chuyen_mon"]);
@@ -42,8 +70,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
       fetch: platform.fetch,
       now: () => platform.clock.now().getTime(),
     });
-  // The machine's admins (machine.yaml `admins`) hold the admin role; granting is idempotent.
-  for (const id of platform.admins()) platform.directory.grantRole(id, "admin");
+  syncMachineAdmins(platform);
   const fire = (p: Promise<void>): void => void p.catch((err: unknown) => platform.log.error({ err: err instanceof Error ? err.message : String(err) }, "event handler failed"));
   return {
     students: new StudentStore(platform.db, platform.clock),
@@ -53,7 +80,13 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     pinned: platform.pinned,
     alerts: platform.alerts,
     health: platform.health,
+    settings: platform.settings,
     broadcasts: platform.broadcasts,
+    confirmBroadcast: (id, by) => {
+      const row = platform.db.prepare("SELECT feature FROM broadcasts WHERE id = ?").get(id) as { feature: string } | undefined;
+      if (row?.feature !== "control-room") throw new Error("Only a broadcast of the control room may be confirmed here");
+      platform.broadcasts.confirm(id, by);
+    },
     drafts: platform.drafts,
     modeOf: (f) => platform.modes.get(f),
     run: (cmd) => platform.commands.run(cmd),

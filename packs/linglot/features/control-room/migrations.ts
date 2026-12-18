@@ -18,7 +18,15 @@ CREATE TABLE f_control_room_broadcasts (
   reply_threads TEXT NOT NULL,
   half_sent     INTEGER NOT NULL DEFAULT 0,
   done_sent     INTEGER NOT NULL DEFAULT 0,
+  failures      INTEGER NOT NULL DEFAULT 0,
   created_at    TEXT NOT NULL
+);
+-- Approved broadcasts that could not finish before quiet hours: held until the morning, then started by the progress job.
+CREATE TABLE f_control_room_held (
+  nonce      TEXT PRIMARY KEY,
+  payload    TEXT NOT NULL,
+  release_at TEXT NOT NULL,
+  created_at TEXT NOT NULL
 );
 `,
   },

@@ -1,5 +1,5 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
-import { grantFirstRoles, modeOf, reportProgress, sendDigest, type Ctx } from "./engine.js";
+import { grantFirstRoles, modeOf, releaseHeld, reportProgress, sendDigest, type Ctx } from "./engine.js";
 import type { ControlRoomSettings } from "./settings.js";
 
 const cronAt = (hhmm: string): string => {
@@ -30,6 +30,7 @@ export const controlRoomJobs: JobDef[] = [
     run(c) {
       const ctx = asCtx(c);
       if (modeOf(ctx) === "off") return Promise.resolve();
+      releaseHeld(ctx);
       reportProgress(ctx);
       return Promise.resolve();
     },

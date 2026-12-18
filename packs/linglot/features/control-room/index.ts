@@ -14,7 +14,7 @@ export { CONTROL_ROOM_DEFAULTS, controlRoomSettingsSchema, type ControlRoomSetti
 
 /** Templates sit in the pack's `templates/` folder, found beside the sources; a release bundle reaches them through the assets root. */
 const here = dirname(fileURLToPath(import.meta.url));
-const devTemplates = [join(here, "..", "..", "templates"), join(here, "..", "..", "..", "templates")].find((p) => existsSync(join(p, "vi", "broadcast-preview.md")));
+const devTemplates = [join(here, "..", "..", "templates", "control-room"), join(here, "..", "..", "..", "templates", "control-room")].find((p) => existsSync(join(p, "vi", "broadcast-preview.md")));
 
 /** The control room: status, what was sent today, broadcasts with a preview and an approval, and the morning message. */
 export const controlRoom = defineFeature({
@@ -28,6 +28,6 @@ export const controlRoom = defineFeature({
   observers: controlRoomObservers,
   jobs: controlRoomJobs,
   intents: controlRoomIntents,
-  templatesDir: devTemplates ?? "templates",
+  templatesDir: devTemplates ?? "templates/control-room",
   migrations: controlRoomMigrations,
 });

@@ -13,6 +13,7 @@ export function isPermitted(
 ): boolean {
   return rules.some((rule) => {
     if (rule === "scheduler") return who.kind === "scheduler";
+    if (rule === "everyone") return who.kind === "person";
     const m = /^role:([^()]+?)(\(own-class\))?$/.exec(rule);
     if (!m) return false;
     const role = m[1] as string;
@@ -29,6 +30,7 @@ export function isPermitted(
 export function mayAttempt(rules: PermissionRule[], who: Requester, directory: Pick<Directory, "hasRole" | "rolesOf">): boolean {
   return rules.some((rule) => {
     if (rule === "scheduler") return who.kind === "scheduler";
+    if (rule === "everyone") return who.kind === "person";
     const m = /^role:([^()]+?)(\(own-class\))?$/.exec(rule);
     if (!m) return false;
     if (who.kind === "admin-page") return true;

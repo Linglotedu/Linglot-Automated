@@ -2,6 +2,9 @@ import type { z } from "zod";
 import type { FeatureCtx } from "../features/feature.js";
 import type { OutgoingMessage } from "../channel/channel.js";
 import type { EnqueueResult, Priority } from "../outbox/outbox.js";
+import type { Directory } from "../directory/directory.js";
+import type { Pinned } from "../pipeline/relevance.js";
+import type { SettingsRegistry } from "../settings/settings.js";
 import type { Logger } from "../log/logger.js";
 import type { ActionResult, ApproverSpec, Mode, PermissionRule, Requester } from "./types.js";
 
@@ -18,6 +21,16 @@ export type ActionCtx = {
   feature?: FeatureCtx;
 };
 
+/** What an approval text may read, so it is built from what will run and not from what the caller says. Read-only. */
+export type ActionView = {
+  directory: Pick<Directory, "group" | "activeGroups">;
+  pinned: () => Pinned;
+  settings: Pick<SettingsRegistry, "effective">;
+  now: () => Date;
+  /** The owning feature's templates. */
+  templates: { render(name: string, data: Record<string, unknown>, lang?: string): string };
+};
+
 export type ActionDef<A> = {
   id: string;
   feature: string;
@@ -31,7 +44,13 @@ export type ActionDef<A> = {
   /** Approval that applies in every mode, including auto. */
   requiresApproval?: ApproverSpec | ((a: A) => ApproverSpec);
   /** What the approver is shown. */
-  describeVi?: (a: A) => string;
+  describeVi?: (a: A, view: ActionView) => string;
+  /** A step of a larger command: never offered to the intent resolver or the help text, reachable only through the command bus. */
+  internal?: boolean;
+  /** Offered to the intent resolver but left out of the help text. */
+  hiddenFromHelp?: boolean;
+  /** In `confirm` mode this action does not ask for approval by itself (a read-only action, or one step of a command whose later step asks). */
+  noConfirm?: boolean;
   /**
    * Does the work. When `ctx.mode === "shadow"` it must not change anything except through `ctx.send` (which then stores drafts):
    * `requiresApproval` is skipped in shadow mode on that assumption. It must also be safe to run twice apart from its sends,

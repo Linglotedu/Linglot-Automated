@@ -68,7 +68,10 @@ export class PluginHost {
   constructor(
     private readonly platform: Platform,
     private readonly opts: HostOptions = {},
-  ) {}
+  ) {
+    // The command bus builds an action's approval text; it reads the feature's templates through the host.
+    platform.commands.templatesOf = (feature) => this.ctxs.get(feature)?.templates;
+  }
 
   private summary(): LoadReport {
     return { loaded: [...this.loaded], failed: [...this.failed] };

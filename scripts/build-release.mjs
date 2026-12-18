@@ -108,6 +108,22 @@ function installExternals(stage) {
   rmSync(join(stage, "node_modules", ".package-lock.json"), { force: true });
 }
 
+/** Copies a folder tree and fails the build when a file would replace one already there (two features sharing a template name). */
+function copyNoOverwrite(from, to) {
+  if (!existsSync(from)) return;
+  for (const entry of readdirSync(from, { withFileTypes: true })) {
+    const src = join(from, entry.name);
+    const dest = join(to, entry.name);
+    if (entry.isDirectory()) {
+      mkdirSync(dest, { recursive: true });
+      copyNoOverwrite(src, dest);
+    } else {
+      if (existsSync(dest)) throw new Error(`Template collision: ${src} would replace ${dest}. Template names must be unique; keep each feature's templates in templates/<feature>/.`);
+      cpSync(src, dest);
+    }
+  }
+}
+
 function copyAssets(stage) {
   const assets = join(stage, "assets");
   mkdirSync(join(assets, "migrations", "ai"), { recursive: true });
@@ -118,7 +134,7 @@ function copyAssets(stage) {
   mkdirSync(join(assets, "prompts"), { recursive: true });
   copyIf(join(repo, "packages", "ai", "prompts"), join(assets, "prompts"));
   for (const p of existsSync(join(repo, "packs")) ? readdirSync(join(repo, "packs")) : []) {
-    copyIf(join(repo, "packs", p, "templates"), join(assets, "templates"));
+    copyNoOverwrite(join(repo, "packs", p, "templates"), join(assets, "templates"));
     copyIf(join(repo, "packs", p, "prompts"), join(assets, "prompts"));
     // The pack's defaults file: the host reads `assets/config/<pack id>.yaml` when the pack names no path.
     copyIf(join(repo, "packs", p, "config", "defaults.yaml"), join(assets, "config", `${p}.yaml`));

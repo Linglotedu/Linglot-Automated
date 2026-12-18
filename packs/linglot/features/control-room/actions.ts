@@ -2,7 +2,10 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { defineAction } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
-import { answer, FEATURE_ID, placeAllowed, previewText, render, resolveTargets, sentTodayText, statusText, targetsAllowed, TRIAL_REFUSAL_VI, WRONG_PLACE_VI, type Ctx } from "./engine.js";
+import {
+  alreadyStarted, answer, FEATURE_ID, holdIfLate, placeAllowed, previewVi, REFUSAL_VI, render, resolveTargets, sentTodayText, startBroadcast, statusText, targetsAllowed,
+  threadKindOf, TRIAL_REFUSAL_VI, viewOf, WRONG_PLACE_VI, type Ctx, type ReplyTo,
+} from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const PERMISSION = ["role:bql", "role:admin"] as const;
@@ -17,6 +20,7 @@ export const statusAction = defineAction({
   feature: FEATURE_ID,
   args: z.object({ nonce }),
   permission: [...PERMISSION],
+  noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run(actx) {
     const ctx = needCtx(actx);
@@ -30,6 +34,7 @@ export const sentTodayAction = defineAction({
   feature: FEATURE_ID,
   args: z.object({ classId: zClassId.optional(), nonce }),
   permission: [...PERMISSION],
+  noConfirm: true,
   idempotencyKey: (a) => `${a.classId ?? "all"}:${a.nonce}`,
   run(actx, a) {
     const ctx = needCtx(actx);
@@ -43,12 +48,25 @@ export const helpAction = defineAction({
   feature: FEATURE_ID,
   args: z.object({ nonce }),
   permission: [...PERMISSION],
+  noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run(actx) {
     const ctx = needCtx(actx);
     if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE_VI));
-    return Promise.resolve(answer(actx, render(ctx, "control-help", {})));
+    return Promise.resolve(answer(actx, render(ctx, "help", {})));
   },
+});
+
+/** What anyone else gets for one of the commands above: a polite no that never repeats what they wrote. */
+export const refuseAction = defineAction({
+  id: "control.refuse",
+  feature: FEATURE_ID,
+  args: z.object({ nonce }),
+  permission: ["everyone"],
+  hiddenFromHelp: true,
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run: (actx) => Promise.resolve(answer(actx, REFUSAL_VI)),
 });
 
 /**
@@ -60,57 +78,71 @@ export const broadcastAction = defineAction({
   feature: FEATURE_ID,
   args: z.object({ targets: z.string().min(1).max(300), text: z.string().min(1).max(4000), nonce }),
   permission: [...PERMISSION],
+  noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   async run(actx, a) {
     const ctx = needCtx(actx);
     if (!placeAllowed(ctx, actx.requester)) return answer(actx, WRONG_PLACE_VI);
     const found = resolveTargets(ctx, a.targets);
     if (!found.ok) return answer(actx, found.reasonVi);
-    const previewVi = previewText(ctx, found, a.text);
     // In shadow the preview is only shown as a draft: no approval is opened and nothing can be sent.
-    if (actx.mode === "shadow") return answer(actx, `${previewVi}\n(Chế độ thử: chưa xin duyệt và chưa gửi gì.)`);
+    if (actx.mode === "shadow") return answer(actx, `${previewVi(viewOf(ctx), found.threadIds, a.text)}\n(Chế độ thử: chưa xin duyệt và chưa gửi gì.)`);
     const out = await ctx.pack.run({
-      action: "control.broadcastSend", args: { threadIds: found.threadIds, text: a.text, previewVi, nonce: a.nonce }, requester: actx.requester, reason: actx.reason,
+      action: "control.broadcastSend", args: { threadIds: found.threadIds, text: a.text, nonce: a.nonce }, requester: actx.requester, reason: actx.reason,
     });
     if (out.status === "awaiting_confirmation") return { messageVi: `Mình đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (${out.askCode ?? "#A"}).`, data: { askCode: out.askCode } };
     return { messageVi: out.messageVi ?? "Chưa gửi được tin này." };
   },
 });
 
-/** Step two: runs only after the preview was approved (in every mode, M22), and only for the groups the setting allows. */
+/**
+ * Step two, reached only through `control.broadcast`: runs after the preview was approved (in every mode, M22). The approval
+ * text is built from these very groups; the place and the groups are checked again here.
+ */
 export const broadcastSendAction = defineAction({
   id: "control.broadcastSend",
   feature: FEATURE_ID,
-  args: z.object({ threadIds: z.array(z.string().min(1)).min(1).max(300), text: z.string().min(1).max(4000), previewVi: z.string().min(1), nonce }),
+  args: z.object({ threadIds: z.array(z.string().min(1)).min(1).max(300), text: z.string().min(1).max(4000), nonce }),
   permission: [...PERMISSION],
+  internal: true,
   idempotencyKey: (a) => a.nonce,
   requiresApproval: { role: "bql" },
-  describeVi: (a) => a.previewVi,
+  describeVi: (a, view) => previewVi(view, a.threadIds, a.text),
   run(actx, a) {
     const ctx = needCtx(actx);
     const r = actx.requester;
     const pin = ctx.pack.pinned();
-    // The people who should hear how it went: the control room and wherever the command was given.
-    const where = [...new Set([pin.controlGroupId, r.kind === "person" ? r.threadId : undefined].filter((t): t is string => t !== undefined))];
+    // The people who should hear how it went: the control room and wherever the command was given (a DM stays a DM).
+    const where: ReplyTo[] = [
+      ...(pin.controlGroupId !== undefined ? [{ threadId: pin.controlGroupId, threadKind: "group" as const }] : []),
+      ...(r.kind === "person" && r.threadId !== pin.controlGroupId ? [{ threadId: r.threadId, threadKind: threadKindOf(r) }] : []),
+    ];
     const tell = (text: string): void => {
-      for (const t of where) actx.send({ threadId: t, threadKind: "group", text });
+      for (const w of where) actx.send({ ...w, text });
     };
     if (actx.mode === "shadow") return Promise.resolve({ messageVi: "(Chế độ thử) Chưa gửi gì." });
+    if (!placeAllowed(ctx, r)) return Promise.resolve({ messageVi: WRONG_PLACE_VI });
     if (!targetsAllowed(ctx, a.threadIds)) {
       tell(TRIAL_REFUSAL_VI);
       return Promise.resolve({ messageVi: TRIAL_REFUSAL_VI, data: { refused: true } });
     }
     // Safe to run twice: the same command never makes a second broadcast.
-    if (ctx.db.prepare("SELECT 1 FROM f_control_room_broadcasts WHERE nonce = ?").get(a.nonce)) return Promise.resolve({ messageVi: "Tin này đã được gửi đi rồi." });
+    if (alreadyStarted(ctx, a.nonce)) return Promise.resolve({ messageVi: "Tin này đã được gửi đi rồi." });
     const by = r.kind === "person" ? r.zaloId : r.kind;
-    const b = ctx.broadcast.create({ threadIds: a.threadIds, message: { text: a.text }, requestedBy: by });
-    // The preview was approved by the control room: that is the confirmation a broadcast to many groups needs.
-    if (b.needsConfirmation) ctx.pack.broadcasts.confirm(b.id, by);
-    ctx.db
-      .prepare("INSERT INTO f_control_room_broadcasts (broadcast_id, nonce, reply_threads, created_at) VALUES (?, ?, ?, ?)")
-      .run(b.id, a.nonce, JSON.stringify(where), ctx.clock.now().toISOString());
-    return Promise.resolve({ messageVi: `Đang gửi tin tới ${a.threadIds.length} nhóm.`, data: { broadcastId: b.id } });
+    // Who approved it (the ask is still pending in the bus's table while this runs).
+    const approver = (ctx.db
+      .prepare("SELECT a.resolved_by AS by FROM idempotency i JOIN asks a ON a.id = i.ask_id WHERE i.key = ? AND i.kind = 'pending'")
+      .get(`control.broadcastSend:${a.nonce}`) as { by: string | null } | undefined)?.by ?? by;
+    const job = { threadIds: a.threadIds, text: a.text, nonce: a.nonce, by, approver, where };
+    // The estimate is made now, at approval time, not when the preview was shown.
+    const releaseAt = holdIfLate(ctx, job);
+    if (releaseAt) {
+      tell(render(ctx, "broadcast-held", {}));
+      return Promise.resolve({ messageVi: "Tin được giữ tới sáng mai.", data: { heldUntil: releaseAt.toISOString() } });
+    }
+    const id = startBroadcast(ctx, job);
+    return Promise.resolve({ messageVi: `Đang gửi tin tới ${a.threadIds.length} nhóm.`, data: { broadcastId: id } });
   },
 });
 
-export const controlRoomActions = [statusAction, sentTodayAction, broadcastAction, broadcastSendAction, helpAction];
+export const controlRoomActions = [statusAction, sentTodayAction, broadcastAction, broadcastSendAction, helpAction, refuseAction];

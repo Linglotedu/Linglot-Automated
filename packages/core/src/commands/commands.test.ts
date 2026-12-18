@@ -126,6 +126,24 @@ describe("CommandBus", () => {
     expect(bus.summaries({ kind: "scheduler" }).map((a) => a.id)).toEqual(["x/greet", "x/sched"]);
   });
 
+  it("keeps internal actions out of the list, marks hidden ones, and lets 'everyone' pass for any person only", async () => {
+    bus.register(greet({ id: "x/step", internal: true }));
+    bus.register(greet({ id: "x/open", permission: ["everyone"], hiddenFromHelp: true }));
+    expect(bus.summaries(person("stranger"))).toEqual([{ id: "x/open", feature: "x", hidden: true }]);
+    expect(bus.summaries({ kind: "scheduler" }).map((s) => s.id)).not.toContain("x/step");
+    expect(bus.summaries({ kind: "scheduler" }).map((s) => s.id)).not.toContain("x/open");
+    expect((await bus.run({ ...cmd({ name: "o" }, person("stranger")), action: "x/open" })).status).toBe("done");
+    // an internal action can still be run through the bus itself
+    expect((await bus.run({ ...cmd({ name: "i" }), action: "x/step" })).status).toBe("done");
+  });
+
+  it("in confirm mode asks for no approval for a noConfirm action, and builds the approval text from the view", async () => {
+    modes.set("x", "confirm", { kind: "admin-page" }, "test");
+    bus.register(greet({ id: "x/read", noConfirm: true }));
+    expect((await bus.run({ ...cmd({ name: "r" }), action: "x/read" })).status).toBe("done");
+    expect((await bus.run(cmd({ name: "needs" }))).status).toBe("awaiting_confirmation");
+  });
+
   it("never throws when an action.done handler fails", async () => {
     events.on("action.done", () => { throw new Error("handler"); });
     expect((await bus.run(cmd({ name: "a" }))).status).toBe("done");

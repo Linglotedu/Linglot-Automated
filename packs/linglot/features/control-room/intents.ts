@@ -3,7 +3,7 @@ import { cutOriginal, type RuleIntent } from "@linglot/core";
 import { FEATURE_ID } from "./engine.js";
 
 /** Patterns run on folded text (no diacritics, lower case); values are cut from the original so they keep their diacritics (M21). */
-export const controlRoomIntents: RuleIntent[] = [
+const commands: RuleIntent[] = [
   { action: "control.status", feature: FEATURE_ID, patterns: [/^\s*(trang thai|tinh hinh bot)\b/], args: () => ({ nonce: randomUUID() }) },
   {
     action: "control.sentToday",
@@ -19,3 +19,13 @@ export const controlRoomIntents: RuleIntent[] = [
   },
   { action: "control.help", feature: FEATURE_ID, patterns: [/^\s*(huong dan|giup|help)[\s.?!]*$/], args: () => ({ nonce: randomUUID() }) },
 ];
+
+/**
+ * The same commands from someone who may not give them: the rules are tried in order and the first whose action the person
+ * may attempt wins, so these only catch people without the role. "help" is left out: anyone may ask for the generic help.
+ */
+const refusals: RuleIntent[] = commands
+  .filter((i) => i.action !== "control.help")
+  .map((i) => ({ action: "control.refuse", feature: FEATURE_ID, patterns: i.patterns, args: () => ({ nonce: randomUUID() }) }));
+
+export const controlRoomIntents: RuleIntent[] = [...commands, ...refusals];

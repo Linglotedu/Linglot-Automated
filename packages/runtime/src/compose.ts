@@ -376,6 +376,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     });
     const commands: CommandBus = new CommandBus({
       db, clock, directory, modes, outbox, events, ask: asks, log: logger,
+      view: () => ({ directory, pinned, settings, now: () => clock.now() }),
       approvalHours: () => settings.effective<{ approvalHours: number }>("commands").approvalHours,
     });
     const intents = new RuleIntentResolver();

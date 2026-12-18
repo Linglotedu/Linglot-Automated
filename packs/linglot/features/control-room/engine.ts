@@ -1,4 +1,4 @@
-import { vnDate, vnParts, type ActionCtx, type ActionResult, type FeatureCtx, type GroupRecord, type Mode, type Requester } from "@linglot/core";
+import { canFinishBeforeQuiet, vnDate, vnParts, type ActionCtx, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
 import { CLASS_ID_PATTERN } from "../../src/class-id.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { ControlRoomSettings } from "./settings.js";
@@ -10,6 +10,11 @@ const NO_CONTROL_ROOM_KEY = "control-room-no-control-room";
 /** Alerts of these levels go into the morning message; critical ones already reached Tri directly. */
 const DIGEST_LEVELS = new Set(["info", "warn"]);
 const DIGEST_ALERT_LINES = 8;
+const DIGEST_JOINER_LINES = 8;
+const DIGEST_TITLE_CHARS = 120;
+const MAX_STORED_JOINERS = 100;
+/** A progress row that cannot be read this many times in a row is closed with a warning. */
+const MAX_PROGRESS_FAILURES = 10;
 const DIGEST_LOOKBACK_MS = 7 * 86_400_000;
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -21,6 +26,7 @@ export const settingsOf = (ctx: Ctx): ControlRoomSettings => ctx.settings.get<Co
 /** Said to anyone without the BQL or admin role. It never repeats what they asked for. */
 export const REFUSAL_VI = "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé.";
 export const WRONG_PLACE_VI = "Lệnh này chỉ dùng trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho mình nhé.";
+export const TRIAL_NOTE_VI = "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm";
 export const TRIAL_REFUSAL_VI = "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi.";
 const BAD_TARGET_VI = 'Mình chưa hiểu bạn muốn gửi vào nhóm nào. Bạn ghi mã lớp (ví dụ B1.7, B2.2), "tất cả nhóm chính" hoặc "nhóm thử nghiệm" nhé.';
 
@@ -68,7 +74,10 @@ export function placeAllowed(ctx: Ctx, r: Requester): boolean {
   return r.threadId === r.zaloId && ctx.directory.group(r.threadId) === null;
 }
 
-const threadKindOf = (r: { threadId: string; zaloId: string }) => (r.threadId === r.zaloId ? ("user" as const) : ("group" as const));
+export const threadKindOf = (r: { threadId: string; zaloId: string }) => (r.threadId === r.zaloId ? ("user" as const) : ("group" as const));
+
+/** A thread to tell about a broadcast, with its kind (a direct message is not a group). */
+export type ReplyTo = { threadId: string; threadKind: "group" | "user" };
 
 /**
  * The reply to the person who asked. In shadow mode it is a draft in the outbox (nothing is said aloud); otherwise it is
@@ -105,7 +114,8 @@ function healthLine(ctx: Ctx): { stateVi: string; zaloVi: string; version: strin
 
 export const statusText = (ctx: Ctx): string => {
   const now = ctx.clock.now();
-  return render(ctx, "status", { ...healthLine(ctx), sentToday: sentBetween(ctx, dayStart(now), addDays(now, 1)).total });
+  const trialVi = settingsOf(ctx).broadcastTargets === "test-only" ? TRIAL_NOTE_VI : "";
+  return render(ctx, "status", { ...healthLine(ctx), trialVi, sentToday: sentBetween(ctx, dayStart(now), addDays(now, 1)).total });
 };
 
 // --- what was sent -----------------------------------------------------------------------------------------------------
@@ -180,32 +190,100 @@ export function resolveTargets(ctx: Ctx, folded: string): Resolved {
   return { ok: true, threadIds: [...found.keys()], labels: [...found.values()] };
 }
 
-export function previewText(ctx: Ctx, r: { threadIds: string[]; labels: string[] }, text: string): string {
-  const s = settingsOf(ctx);
-  const test = ctx.pack.pinned().testGroupId;
-  return render(ctx, "broadcast-preview", {
-    count: r.threadIds.length,
-    targets: r.labels,
-    text,
-    late: !ctx.pack.broadcasts.canFinishBeforeQuiet(r.threadIds.length),
-    trial: s.broadcastTargets === "test-only" && r.threadIds.some((id) => id !== test),
-  });
+/** The text the approver sees, built from the groups that will really be written to (never from what the caller says). */
+export function previewVi(view: ActionView, threadIds: string[], text: string): string {
+  const test = view.pinned().testGroupId;
+  const s = view.settings.effective<ControlRoomSettings>(FEATURE_ID);
+  return view.templates
+    .render("broadcast-preview", {
+      count: threadIds.length,
+      targets: threadIds.map((id) => view.directory.group(id)?.name ?? "nhóm không rõ"),
+      text,
+      late: !canFinishBeforeQuiet(threadIds.length, view.now(), view.settings.effective<OutboxSettings>("outbox")),
+      trial: s.broadcastTargets === "test-only" && threadIds.some((id) => id !== test),
+    })
+    .trim();
 }
+
+/** The same view the approval text gets, for the preview shown by the command itself. */
+export const viewOf = (ctx: Ctx): ActionView => ({
+  directory: ctx.directory, pinned: ctx.pack.pinned, settings: ctx.pack.settings, now: () => ctx.clock.now(), templates: ctx.templates,
+});
 
 /** Whether the setting lets a broadcast go to all of these threads. The preview shows anything; approval is where this refuses. */
 export function targetsAllowed(ctx: Ctx, threadIds: string[]): boolean {
   const test = ctx.pack.pinned().testGroupId;
-  if (settingsOf(ctx).broadcastTargets === "test-only") return threadIds.every((id) => id === test);
-  return threadIds.every((id) => id === test || ctx.directory.group(id)?.kind === "main");
+  const live = (id: string): boolean => ctx.directory.group(id)?.active === true;
+  if (settingsOf(ctx).broadcastTargets === "test-only") return threadIds.every((id) => id === test && live(id));
+  return threadIds.every((id) => live(id) && (id === test || ctx.directory.group(id)?.kind === "main"));
+}
+
+// --- starting a broadcast ---------------------------------------------------------------------------------------------
+
+export type BroadcastJob = { threadIds: string[]; text: string; nonce: string; by: string; approver: string; where: ReplyTo[] };
+
+/**
+ * Makes the broadcast, confirms it and writes down its nonce in ONE transaction: it either all happens or none of it does,
+ * so a crash can never leave a broadcast that a second run would repeat.
+ */
+export function startBroadcast(ctx: Ctx, j: BroadcastJob): string {
+  return ctx.db.transaction((): string => {
+    const b = ctx.broadcast.create({ threadIds: j.threadIds, message: { text: j.text }, requestedBy: j.by });
+    // The preview was approved by the control room: that is the confirmation a broadcast to many groups needs.
+    if (b.needsConfirmation) ctx.pack.confirmBroadcast(b.id, j.approver);
+    ctx.db
+      .prepare("INSERT INTO f_control_room_broadcasts (broadcast_id, nonce, reply_threads, created_at) VALUES (?, ?, ?, ?)")
+      .run(b.id, j.nonce, JSON.stringify(j.where), ctx.clock.now().toISOString());
+    return b.id;
+  })();
+}
+
+export const alreadyStarted = (ctx: Ctx, nonce: string): boolean =>
+  ctx.db.prepare("SELECT 1 FROM f_control_room_broadcasts WHERE nonce = ? UNION SELECT 1 FROM f_control_room_held WHERE nonce = ?").get(nonce, nonce) !== undefined;
+
+/** The next time quiet hours end (07:00): today's if it is still to come, otherwise tomorrow's. */
+function nextQuietEnd(ctx: Ctx): Date {
+  const [h, m] = ctx.pack.settings.effective<OutboxSettings>("outbox").quietEnd.split(":").map(Number) as [number, number];
+  const now = ctx.clock.now();
+  const p = vnParts(now);
+  const today = vnDate(p.y, p.m, p.d, h, m);
+  return today.getTime() > now.getTime() ? today : vnDate(p.y, p.m, p.d + 1, h, m);
+}
+
+/** True when the broadcast was held for the morning because it cannot finish before quiet hours but could from then. */
+export function holdIfLate(ctx: Ctx, j: BroadcastJob): Date | undefined {
+  const outbox = ctx.pack.settings.effective<OutboxSettings>("outbox");
+  if (canFinishBeforeQuiet(j.threadIds.length, ctx.clock.now(), outbox)) return undefined;
+  const at = nextQuietEnd(ctx);
+  if (!canFinishBeforeQuiet(j.threadIds.length, at, outbox)) return undefined; // too big for any day: start now, the outbox spreads it
+  ctx.db.prepare("INSERT INTO f_control_room_held (nonce, payload, release_at, created_at) VALUES (?, ?, ?, ?)").run(j.nonce, JSON.stringify(j), at.toISOString(), ctx.clock.now().toISOString());
+  return at;
+}
+
+/** Starts the held broadcasts whose time has come. */
+export function releaseHeld(ctx: Ctx): void {
+  const rows = ctx.db.prepare("SELECT nonce, payload FROM f_control_room_held WHERE release_at <= ? ORDER BY release_at").all(ctx.clock.now().toISOString()) as { nonce: string; payload: string }[];
+  for (const r of rows) {
+    const j = JSON.parse(r.payload) as BroadcastJob;
+    try {
+      ctx.db.transaction(() => {
+        ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(r.nonce);
+        startBroadcast(ctx, j);
+      })();
+      for (const w of j.where) ctx.send({ ...w, text: "Đã tới giờ gửi: mình bắt đầu gửi tin đã duyệt hôm qua." }, { idempotencyKey: `control-release:${r.nonce}:${w.threadId}` });
+    } catch (err) {
+      ctx.log.warn({ err: msgOf(err) }, "held broadcast could not be started; it will be tried again");
+    }
+  }
 }
 
 // --- progress of a broadcast ---------------------------------------------------------------------------------------------------
 
-type BroadcastRow = { broadcast_id: string; reply_threads: string; half_sent: number; done_sent: number };
+type BroadcastRow = { broadcast_id: string; reply_threads: string; half_sent: number; done_sent: number; failures: number };
 
 /** Replies at half way and at the end, each once (the key makes a repeat harmless). */
 export function reportProgress(ctx: Ctx): void {
-  const rows = ctx.db.prepare("SELECT broadcast_id, reply_threads, half_sent, done_sent FROM f_control_room_broadcasts WHERE done_sent = 0 ORDER BY created_at").all() as BroadcastRow[];
+  const rows = ctx.db.prepare("SELECT broadcast_id, reply_threads, half_sent, done_sent, failures FROM f_control_room_broadcasts WHERE done_sent = 0 ORDER BY created_at").all() as BroadcastRow[];
   for (const row of rows) {
     let progress;
     let state;
@@ -214,13 +292,23 @@ export function reportProgress(ctx: Ctx): void {
       state = ctx.pack.broadcasts.state(row.broadcast_id);
     } catch (err) {
       ctx.log.warn({ broadcastId: row.broadcast_id, err: msgOf(err) }, "broadcast progress unreadable");
+      if (row.failures + 1 >= MAX_PROGRESS_FAILURES) {
+        ctx.db.prepare("UPDATE f_control_room_broadcasts SET failures = failures + 1, done_sent = 1 WHERE broadcast_id = ?").run(row.broadcast_id);
+        ctx.log.warn({ broadcastId: row.broadcast_id }, "broadcast progress closed after repeated failures");
+        ctx.pack.alert({
+          level: "warn", key: `control-room-progress:${row.broadcast_id}`, titleVi: "Không theo dõi được một đợt gửi tin",
+          detailVi: "Linglot không đọc được tiến độ của một đợt gửi tin sau nhiều lần thử nên thôi báo tiến độ cho đợt đó. Tin vẫn gửi như bình thường; xem trang quản trị nếu cần.",
+        });
+      } else {
+        ctx.db.prepare("UPDATE f_control_room_broadcasts SET failures = failures + 1 WHERE broadcast_id = ?").run(row.broadcast_id);
+      }
       continue;
     }
-    const threads = JSON.parse(row.reply_threads) as string[];
+    const threads = JSON.parse(row.reply_threads) as ReplyTo[];
     const finished = state === "done" || state === "cancelled";
     const handled = progress.sent + progress.skipped + progress.failed + progress.cancelled;
     const say = (kind: "half" | "done", text: string): void => {
-      for (const t of threads) ctx.send({ threadId: t, threadKind: "group", text }, { idempotencyKey: `control-progress:${row.broadcast_id}:${kind}:${t}` });
+      for (const t of threads) ctx.send({ ...t, text }, { idempotencyKey: `control-progress:${row.broadcast_id}:${kind}:${t.threadId}` });
     };
     if (finished) {
       say("done", render(ctx, "broadcast-progress", { done: true, half: false, total: progress.total, sent: progress.sent, notSent: progress.total - progress.sent, handled, cancelled: state === "cancelled" }));
@@ -281,7 +369,7 @@ export async function noteJoiners(ctx: Ctx, ids: string[]): Promise<void> {
   }
   const known = JSON.parse(getState(ctx, "new_members") ?? "[]") as Joiner[];
   for (const id of fresh) if (!known.some((k) => k.id === id)) known.push({ id, name: names.get(id) ?? id });
-  setState(ctx, "new_members", JSON.stringify(known));
+  setState(ctx, "new_members", JSON.stringify(known.slice(-MAX_STORED_JOINERS)));
   ctx.log.info({ count: fresh.length }, "new member(s) in the control room; no role granted");
 }
 
@@ -305,10 +393,13 @@ export function sendDigest(ctx: Ctx): "sent" | "held" | "draft" {
   const draftLines = Object.entries(drafts).sort((a, b) => b[1] - a[1]).map(([f, n]) => `${featureVi(f)}: ${n} tin`);
   const draftTotal = Object.values(drafts).reduce((s, n) => s + n, 0);
   const alertRows = ctx.pack.alerts.digestItems(new Date(now.getTime() - DIGEST_LOOKBACK_MS)).filter((a) => DIGEST_LEVELS.has(a.level));
-  const titles = [...new Set(alertRows.map((a) => a.titleVi))];
+  const cut = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+  const titles = [...new Set(alertRows.map((a) => cut(a.titleVi, DIGEST_TITLE_CHARS)))];
   const alertLines = titles.slice(0, DIGEST_ALERT_LINES);
   if (titles.length > alertLines.length) alertLines.push(`… và ${titles.length - alertLines.length} cảnh báo khác`);
   const joiners = JSON.parse(getState(ctx, "new_members") ?? "[]") as Joiner[];
+  const joinerLines = joiners.slice(0, DIGEST_JOINER_LINES).map((j) => cut(j.name, 60));
+  if (joiners.length > joinerLines.length) joinerLines.push(`… và ${joiners.length - joinerLines.length} người khác`);
   const h = healthLine(ctx);
   const text = render(ctx, "digest", {
     dateVi: dateVi(now),
@@ -320,7 +411,7 @@ export function sendDigest(ctx: Ctx): "sent" | "held" | "draft" {
     draftLines,
     unconfirmed: ctx.directory.unconfirmed().length,
     alertLines,
-    joiners: joiners.map((j) => j.name),
+    joiners: joinerLines,
   });
   ctx.send({ threadId: control, threadKind: "group", text }, { idempotencyKey: `control-digest:${vnDay(now)}` });
   if (modeOf(ctx) === "shadow") return "draft";

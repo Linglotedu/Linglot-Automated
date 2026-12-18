@@ -20,9 +20,15 @@
 
 **Vai trò ban đầu.** Lần đầu bot nhận ra nhóm điều hành đã chọn (theo mã nhóm, không theo tên), mọi người trong nhóm (trừ chính bot) được cấp vai trò BQL, đúng một lần. Ai vào nhóm sau đó không tự có quyền: bot chỉ ghi nhận và nêu tên trong tin buổi sáng; quyền do trang quản trị cấp. Các mã Zalo trong `admins:` của tệp cấu hình máy là quản trị viên.
 
-**Chế độ shadow.** Bắt đầu ở shadow: mọi câu trả lời chỉ là bản nháp (xem trên trang quản trị), bot chưa nói gì và chưa xin duyệt gì. Chuyển sang `auto` trên trang quản trị sau lần kiểm tra đầu tiên; tính năng chỉ viết vào nhóm điều hành, nhóm thử nghiệm và (khi được duyệt, sau giai đoạn thử) các nhóm chính.
+**Chế độ shadow.** Bắt đầu ở shadow: mọi câu trả lời chỉ là bản nháp (xem trên trang quản trị), bot chưa nói gì và chưa xin duyệt gì. Việc cấp vai trò BQL lần đầu và quản trị viên từ tệp cấu hình vẫn được làm ở shadow (nếu không thì không ai dùng được để kiểm tra). Chuyển sang `auto` trên trang quản trị sau lần kiểm tra đầu tiên; tính năng chỉ viết vào nhóm điều hành, nhóm thử nghiệm và (khi được duyệt, sau giai đoạn thử) các nhóm chính. Ở chế độ `confirm`, "Trạng thái", "Đã gửi gì", "Hướng dẫn" vẫn trả lời ngay; gửi thông báo chỉ cần đúng một lần duyệt (bản xem trước).
 
-**Có thể sai ở đâu.** Chưa chọn nhóm điều hành hoặc nhóm thử nghiệm: bot không gửi tin buổi sáng, báo trên trang quản trị. Lớp chưa có nhóm chính trong sổ nhóm: bot nói chưa thấy và không gửi gì. Gõ lệnh trong nhóm khác: bot không trả lời.
+**Người không có quyền.** Gõ một trong các lệnh ở nhóm điều hành hoặc nhóm thử nghiệm sẽ nhận đúng một câu từ chối lịch sự (không nhắc lại điều đã gõ, không trích dẫn tin). "Giúp" hay "Linglot, bạn làm được gì" từ người bình thường nhận phần hướng dẫn chung của bot.
+
+**Kịp giờ.** Bản xem trước ghi chú nếu không kịp gửi xong trước 21:30. Lúc duyệt bot tính lại: nếu lúc đó không kịp nhưng sáng mai kịp, tin được giữ và bắt đầu gửi từ 07:00, bot báo trong nhóm.
+
+**Quản trị viên từ tệp cấu hình.** Mã bị xóa khỏi `admins:` sẽ mất vai trò admin mà tệp đã cấp; vai trò admin cấp ở trang quản trị thì giữ nguyên.
+
+**Có thể sai ở đâu.** Chưa chọn nhóm điều hành hoặc nhóm thử nghiệm: bot không gửi tin buổi sáng, báo trên trang quản trị. Lớp chưa có nhóm chính trong sổ nhóm: bot nói chưa thấy và không gửi gì. Lệnh gõ trong một nhóm khác (không phải nhóm điều hành hay thử nghiệm): bot không phản hồi gì, vì bot chỉ trả lời ở hai nhóm này và tin nhắn riêng của người có vai trò.
 
 **Tắt.** Đặt chế độ của "control-room" về `off` trên trang quản trị.
 
