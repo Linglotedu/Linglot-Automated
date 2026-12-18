@@ -354,3 +354,49 @@ describe("alert settings", () => {
     expect(s.effective<{ emailTo: string[] }>("alerts").emailTo).toEqual(["tri@linglot.test"]);
   });
 });
+
+/** The test database, except that every write to `alerts` throws as a full disk does. */
+function fullDisk(real: Db): Db {
+  return new Proxy(real, {
+    get(target, prop, receiver) {
+      if (prop === "prepare") {
+        return (sql: string) => {
+          if (/^\s*(INSERT|UPDATE)/i.test(sql)) throw Object.assign(new Error("database or disk is full"), { code: "SQLITE_FULL" });
+          return target.prepare(sql);
+        };
+      }
+      const v: unknown = Reflect.get(target, prop, receiver);
+      return typeof v === "function" ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+    },
+  });
+}
+
+describe("an alert the database cannot hold (full disk, busy database)", () => {
+  it("still goes to the sinks, critical and warn, and info does not", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const mail = fakeSink("email", "critical");
+    const alerts = new Alerts({ events, clock, db: fullDisk(db), log, sinks: [tg, mail] });
+    alerts.raise(input("critical", "backup.failed"));
+    alerts.raise(input("warn", "w"));
+    alerts.raise(input("info", "i"));
+    await alerts.flush();
+    expect(tg.sent.map((a) => a.key).sort()).toEqual(["backup.failed", "w"]);
+    expect(mail.sent.map((a) => a.key)).toEqual(["backup.failed"]);
+    expect(logs.error.length).toBeGreaterThan(0);
+  });
+
+  it("sends the same key at most once an hour, so a broken database cannot flood Telegram", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db: fullDisk(db), log, sinks: [tg] });
+    alerts.raise(input("critical", "k"));
+    alerts.raise(input("critical", "k"));
+    now = new Date(now.getTime() + 30 * 60_000);
+    alerts.raise(input("critical", "k"));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(1);
+    now = new Date(now.getTime() + 31 * 60_000);
+    alerts.raise(input("critical", "k"));
+    await alerts.flush();
+    expect(tg.sent).toHaveLength(2);
+  });
+});

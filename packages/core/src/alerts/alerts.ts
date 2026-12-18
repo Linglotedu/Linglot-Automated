@@ -92,6 +92,8 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
  */
 export class Alerts {
   private readonly inflight = new Set<Promise<void>>();
+  /** When each key last went out without being stored (database write failed). */
+  private readonly unstored = new Map<string, number>();
   private win: { end: number; total: number; critical: number; heldCritical: Map<string, { vi: string; en: string }[]>; perSink: Map<string, number>; held: Map<string, number>; cancel: () => void } | undefined;
 
   constructor(private readonly d: AlertsDeps) {}
@@ -102,18 +104,36 @@ export class Alerts {
   }
 
   raise(a: AlertInput): void {
+    const at = a.at ?? this.d.clock.now();
+    let id: number | null;
     try {
-      const at = a.at ?? this.d.clock.now();
-      const id = this.store({ ...a, at });
-      if (id === undefined) return;
+      const stored = this.store({ ...a, at });
+      if (stored === undefined) return;
+      id = stored;
+    } catch (err) {
+      // A full disk or a busy database must not silence the alert: warn and critical still go to the sinks, at most
+      // once an hour per key (kept in memory, since the database cannot dedupe).
+      this.d.log.error({ key: a.key, err: msgOf(err) }, "alert could not be recorded; sending it without storing");
+      if (a.level === "info" || !this.firstUnstored(a.key, at)) return;
+      id = null;
+    }
+    try {
       const alert: Alert = { level: a.level, key: a.key, titleVi: a.titleVi, detailVi: a.detailVi.slice(0, MAX_DETAIL), titleEn: a.titleEn, detailEn: a.detailEn.slice(0, MAX_DETAIL), at };
       const wanted = this.d.sinks.filter((s) => a.level === "critical" || (a.level === "warn" && s.minLevel === "warn"));
       const sinks = this.admit(wanted, a.level, { vi: a.titleVi, en: a.titleEn });
       if (sinks.length === 0) return;
       this.track(this.deliver(id, alert, sinks));
     } catch (err) {
-      this.d.log.error({ key: a.key, err: msgOf(err) }, "alert could not be recorded");
+      this.d.log.error({ key: a.key, err: msgOf(err) }, "alert could not be sent");
     }
+  }
+
+  /** True for the first alert of `key` that could not be stored within the hour. */
+  private firstUnstored(key: string, at: Date): boolean {
+    const last = this.unstored.get(key);
+    if (last !== undefined && at.getTime() - last < DEDUPE_MS) return false;
+    this.unstored.set(key, at.getTime());
+    return true;
   }
 
   private track(p0: Promise<void>): void {
@@ -267,7 +287,7 @@ export class Alerts {
     return Number(r.lastInsertRowid);
   }
 
-  private async deliver(id: number, alert: Alert, sinks: AlertSink[]): Promise<void> {
+  private async deliver(id: number | null, alert: Alert, sinks: AlertSink[]): Promise<void> {
     const sent: string[] = [];
     await Promise.all(
       sinks.map(async (s) => {
@@ -278,7 +298,7 @@ export class Alerts {
         }
       }),
     );
-    if (sent.length === 0) return;
+    if (sent.length === 0 || id === null) return;
     try {
       this.d.db.prepare("UPDATE alerts SET sent_to = ? WHERE id = ?").run(sent.sort().join(","), id);
     } catch (err) {
