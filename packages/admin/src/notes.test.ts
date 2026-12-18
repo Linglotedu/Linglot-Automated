@@ -28,3 +28,13 @@ describe("a bold value in a catalogue sentence", () => {
     expect(sayWith("both", line, v).value).toContain('<span class="en" lang="en">State: <strong>Update failed');
   });
 });
+
+describe("markers count only as whole lines", () => {
+  it("does not split at a marker quoted inside a Vietnamese sentence", () => {
+    const body = "<!-- vi -->\n## Thay đổi lõi\n\nGhi chú có dòng `<!-- en -->` riêng.\n<!-- en -->\n## Core changes\n\nNotes have their own `<!-- en -->` line.\n";
+    expect(noteText(`Bản 2: ${body}`)).toEqual({
+      vi: "Bản 2: ## Thay đổi lõi\n\nGhi chú có dòng `<!-- en -->` riêng.",
+      en: "Version 2: ## Core changes\n\nNotes have their own `<!-- en -->` line.",
+    });
+  });
+});

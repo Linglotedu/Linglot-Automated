@@ -21,6 +21,7 @@ export * from "./directory/directory.js";
 export * from "./channel/contract.js";
 export * from "./ai/types.js";
 export * from "./i18n/lang.js";
+export * from "./i18n/notes.js";
 export * from "./outbox/split.js";
 export * from "./outbox/audience.js";
 export * from "./outbox/settings.js";

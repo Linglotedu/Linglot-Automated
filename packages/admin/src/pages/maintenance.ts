@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { foldVi, UPDATES_SCOPE, type UpdateSettings } from "@linglot/core";
+import { foldVi, splitReleaseBody, UPDATES_SCOPE, type UpdateSettings } from "@linglot/core";
 import { msgOf, type Page, type PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { join as joinT, perLang, same, type T } from "../i18n.js";
@@ -123,14 +123,9 @@ ${rows.map((r) => {
  * A note without those markers (an older release, the overrides note) shows once, as it is.
  */
 export function noteText(note: string): T {
-  const vi = note.indexOf("<!-- vi -->");
-  const en = note.indexOf("<!-- en -->");
-  if (vi < 0 || en < vi) return same(note);
-  const head = note.slice(0, vi);
-  return {
-    vi: `${head}${note.slice(vi + "<!-- vi -->".length, en).trim()}`,
-    en: `${head.replace(/^Bản /u, "Version ")}${note.slice(en + "<!-- en -->".length).trim()}`,
-  };
+  const parts = splitReleaseBody(note);
+  if (!parts) return same(note);
+  return { vi: `${parts.head}${parts.vi}`, en: `${parts.head.replace(/^Bản /u, "Version ")}${parts.en}` };
 }
 
 /** Only the short reason: a raw error (older pauses stored it after a colon) stays in the log. The count is kept. */
