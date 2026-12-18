@@ -112,6 +112,17 @@ describe("group-registry: sync", () => {
     expect((db().prepare("SELECT value FROM f_group_registry_state WHERE key = 'last_sync'").get() as { value: string }).value).not.toBe(first.value);
   }, 60_000); // days of simulated time: slow when the whole suite runs at once
 
+  it("syncs right after Zalo signs in, without waiting for the next 10-minute look", async () => {
+    const t = await start();
+    t.channel.disconnect();
+    t.channel.groups = GROUPS.map((g) => ({ ...g }));
+    await t.run(15 * 60_000);
+    expect(dir().group("g-main")).toBeNull();
+    t.channel.reconnect();
+    await t.run(1_000);
+    expect(dir().group("g-main")?.kind).toBe("main");
+  });
+
   it("does nothing while the channel is disconnected, and treats an empty list as a glitch", async () => {
     const t = await start();
     t.channel.groups = GROUPS.map((g) => ({ ...g }));

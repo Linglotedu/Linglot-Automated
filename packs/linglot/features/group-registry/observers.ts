@@ -1,10 +1,36 @@
-import type { IncomingEvent, Observer } from "@linglot/core";
-import { answerPending, classifyOne, modeOf, refreshMembers, storeOf, type Ctx } from "./engine.js";
+import type { ChannelStatus, IncomingEvent, Observer } from "@linglot/core";
+import { answerPending, classifyOne, modeOf, refreshMembers, storeOf, syncGroups, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
-export const OBSERVERS = { reclassify: "reclassify", answers: "answers" } as const;
+export const OBSERVERS = { reclassify: "reclassify", answers: "answers", syncOnConnect: "sync-on-connect" } as const;
+
+/** A reconnect within this long of the last sync does not sync again (a flapping connection must not hammer Zalo). */
+const CONNECT_SYNC_GAP_MS = 10 * 60_000;
 
 export const registryObservers: Observer[] = [
+  {
+    // Right after a sign-in (or a reconnect) the registry reads the groups at once: until it has, the admin page cannot
+    // tell a class group from the control group (B1), and the 10-minute job may be up to 10 minutes away.
+    id: OBSERVERS.syncOnConnect,
+    on: "channel.status",
+    filter: (s: ChannelStatus) => s.connected,
+    async handle(c) {
+      const ctx = c as Ctx;
+      if (modeOf(ctx) === "off" || ctx.pack.busy.has("sync")) return;
+      const last = storeOf(ctx).getState("last_sync");
+      if (last !== undefined && ctx.clock.now().getTime() - new Date(last).getTime() < CONNECT_SYNC_GAP_MS) return;
+      ctx.pack.busy.add("sync");
+      try {
+        const out = await syncGroups(ctx);
+        if ("skipped" in out) ctx.log.info({ why: out.skipped.en }, "group sync after sign-in postponed");
+        else ctx.log.info({ total: out.total, created: out.created }, "group sync after sign-in done");
+      } catch (err) {
+        ctx.log.warn({ err: err instanceof Error ? err.message : String(err) }, "group sync after sign-in failed");
+      } finally {
+        ctx.pack.busy.delete("sync");
+      }
+    },
+  },
   {
     // Core has already recorded the rename, member change or removal (M12); the registry re-reads what it means.
     id: OBSERVERS.reclassify,

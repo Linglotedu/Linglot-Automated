@@ -41,6 +41,11 @@ export type AdminDeps = {
   doctor(): Promise<DoctorLine[]>;
   /** Title and plain description of a feature for the Tính năng page; unknown features show their id. */
   featureInfo?(id: string): { title: { vi: string; en: string }; description?: { vi: string; en: string } } | undefined;
+  /**
+   * What the pack's name rules read a group name as ("main", "private", "one_to_one", ...). The group pickers use it
+   * for groups the directory does not know yet (before the first group sync), so a family group is never offered.
+   */
+  recognizeKind?(name: string): string;
   backupNow(): Promise<{ file: string; bytes: number }>;
   /**
    * Restores a backup. `file` is a bare file name that the page has already checked against the files listed in

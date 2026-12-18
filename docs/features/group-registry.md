@@ -14,7 +14,7 @@ Cô Thu Hà, Tri và người có quyền BQL/nhân viên trong nhóm điều h�
 
 ## Khi nào chạy
 
-- Đồng bộ danh sách nhóm: sau khi bot khởi động (trong khoảng 10 phút) và mỗi 6 giờ; khi có nhóm đổi tên, thành viên vào/ra, bot bị gỡ khỏi nhóm.
+- Đồng bộ danh sách nhóm: ngay sau khi Zalo đăng nhập hoặc kết nối lại (nếu lần đồng bộ trước đã quá 10 phút), sau khi bot khởi động (trong khoảng 10 phút) và mỗi 6 giờ; khi có nhóm đổi tên, thành viên vào/ra, bot bị gỡ khỏi nhóm.
 - Nhập danh sách lớp từ bảng tính: mỗi ngày 06:00 và khi gõ "nhập danh sách <lớp>".
 - Tin xác nhận: mỗi ngày 18:00, một tin, tối đa 10 mục, gửi vào nhóm điều hành đã chọn trên trang quản trị.
 

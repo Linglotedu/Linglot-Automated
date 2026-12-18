@@ -574,6 +574,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       }
     };
     const watchStatus = (s: ChannelStatus): void => {
+      void events.emit("channel.status", s); // features react to it (the group registry syncs right after a sign-in)
       const now = !s.connected && s.reason === TAKEOVER_REASON;
       if (now && !takenOver) {
         logger.error({}, "the Zalo account was taken over by another session; the channel stopped");

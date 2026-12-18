@@ -52,6 +52,7 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
       const f = o.pack.features.find((x) => x.id === id);
       return f ? { title: f.title, ...(f.description ? { description: f.description } : {}) } : undefined;
     },
+    ...(o.pack.recognizeGroupKind ? { recognizeKind: (name: string) => (o.pack.recognizeGroupKind as NonNullable<PackDef["recognizeGroupKind"]>)(name, s.settings) } : {}),
     backupNow: () =>
       createBackup({ dataDir, outFile: join(dataDir, "backups", `linglot-manual-${stamp(clock)}.tar.gz`), includeMedia: false, db: s.db, clock, version: o.version, host: machine.host }),
     // Whole-file restore: stop the bot (closes the database, frees the lock), restore under the lock, then ask the

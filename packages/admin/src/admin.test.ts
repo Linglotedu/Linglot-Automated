@@ -372,6 +372,24 @@ describe("pages", () => {
     expect((await get("/cai-dat")).body).toContain("“B1.10 NHÓM CHÍNH” là nhóm lớp chính nên không chọn làm nhóm điều khiển hay nhóm thử nghiệm được");
   });
 
+  it("on a fresh directory, neither offers nor saves a group whose name reads as a class main, private or 1-1 group", async () => {
+    deps.recognizeKind = (name) => (/NHÓM CHÍNH/u.test(name) ? "main" : / - /u.test(name) ? "private" : /1-1/u.test(name) ? "one_to_one" : "unknown");
+    tb.channel.groups = [
+      { id: "g1", name: "Điều hành", memberCount: 3 }, { id: "g2", name: "Testing ground", memberCount: 2 },
+      { id: "g3", name: "B1.10 NHÓM CHÍNH", memberCount: 25 }, { id: "g4", name: "B1.10 - Phạm Minh Hiền", memberCount: 4 },
+      { id: "g5", name: "IELTS NGỌC ÁNH 1-1", memberCount: 2 },
+    ];
+    expect(tb.bot.services.directory.group("g3")).toBeNull();
+    const page = (await get("/cai-dat")).body;
+    expect(page).toContain('value="g1"');
+    for (const id of ["g3", "g4", "g5"]) expect(page).not.toContain(`value="${id}"`);
+    await post("/cai-dat/nhom", { controlGroupId: "g3", testGroupId: "g2", typed: "THAY DOI" });
+    expect(tb.bot.services.machine.controlGroupId).toBe("control");
+    expect((await get("/cai-dat")).body).toContain("“B1.10 NHÓM CHÍNH” là nhóm lớp chính nên không chọn làm nhóm điều khiển hay nhóm thử nghiệm được");
+    await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "g4", typed: "THAY DOI" });
+    expect(tb.bot.services.machine.testGroupId).not.toBe("g4");
+  });
+
   it("asks for the confirm word before changing the groups, and names what it saved, applied at once", async () => {
     tb.channel.groups = [{ id: "g1", name: "Điều hành", memberCount: 3 }, { id: "g2", name: "Testing ground", memberCount: 2 }];
     await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "g2" });

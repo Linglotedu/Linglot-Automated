@@ -198,6 +198,11 @@ export type PackDef<S = unknown> = {
   defaultsYaml?: string;
   /** Event names the pack emits and its observers may subscribe to. */
   events?: string[];
+  /**
+   * What the pack's name rules read a group name as (for example "main", "private", "one_to_one", "unknown"), so the
+   * admin page can refuse a family group the directory does not know yet.
+   */
+  recognizeGroupKind?: (name: string, settings: Pick<SettingsRegistry, "effective">) => string;
 };
 
 export function definePack<S>(p: PackDef<S>): PackDef<S> {

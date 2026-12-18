@@ -265,9 +265,13 @@ ${adminBlock}`;
 
 /** Kinds of group with parents or students in them: never the control or the test group. */
 const FAMILY_KINDS = new Set(["main", "private", "one_to_one"]);
-/** What the bot takes a group to be, from the directory ("chưa rõ loại" when it does not know it yet). */
-const kindOf = (ctx: PageCtx, id: string): { kind: string; label: T } => {
-  const kind = ctx.deps.bot.services.directory.group(id)?.kind ?? "unknown";
+/**
+ * What the bot takes a group to be: the directory's kind, or, while the directory does not know the group yet (before
+ * the first group sync), what the pack's name rules read its name as ("chưa rõ loại" when neither knows).
+ */
+const kindOf = (ctx: PageCtx, id: string, name?: string): { kind: string; label: T } => {
+  let kind: string = ctx.deps.bot.services.directory.group(id)?.kind ?? "unknown";
+  if (kind === "unknown" && name !== undefined && ctx.deps.recognizeKind) kind = ctx.deps.recognizeKind(name);
   return { kind, label: STATUS.kind[kind] ?? STATUS.kind.unknown ?? same(kind) };
 };
 
@@ -278,8 +282,8 @@ async function groupsSection(ctx: PageCtx): Promise<Safe> {
   let error: T | undefined;
   try {
     groups = (await ctx.deps.channel.listGroups())
-      .filter((g) => !FAMILY_KINDS.has(kindOf(ctx, g.id).kind))
-      .map((g) => ({ id: g.id, name: g.name, label: p(PICK.option(g.name, g.memberCount, kindOf(ctx, g.id).label)) }));
+      .filter((g) => !FAMILY_KINDS.has(kindOf(ctx, g.id, g.name).kind))
+      .map((g) => ({ id: g.id, name: g.name, label: p(PICK.option(g.name, g.memberCount, kindOf(ctx, g.id, g.name).label)) }));
   } catch (err) {
     ctx.log.warn({ err }, "group list unavailable");
     error = S.groupsUnavailable;
@@ -519,7 +523,7 @@ const saveGroups: Page = {
         return { redirect: "/cai-dat" };
       }
       // A group with parents or students is never pinned, whatever the form says.
-      const k = id === "" ? undefined : kindOf(ctx, id);
+      const k = id === "" ? undefined : kindOf(ctx, id, listed.get(id)?.name);
       if (k && FAMILY_KINDS.has(k.kind)) {
         ctx.flash(PICK.refused(listed.get(id)?.name ?? ctx.deps.bot.services.directory.group(id)?.name ?? id, k.label), true);
         return { redirect: "/cai-dat" };

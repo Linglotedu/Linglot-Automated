@@ -3,7 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { definePack, type PackDef } from "@linglot/core";
 import { controlRoom } from "../features/control-room/index.js";
-import { groupRegistry, registrySheets } from "../features/group-registry/index.js";
+import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings } from "../features/group-registry/index.js";
+import { recognizeGroup } from "./recognition.js";
 import { packMigrations } from "./migrations.js";
 import { buildServices, type LinglotPackOptions, type LinglotServices } from "./services.js";
 
@@ -29,6 +30,15 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     services: (platform) => buildServices(platform, o, () => registrySheets(platform.settings)),
     features: [groupRegistry, controlRoom],
     ...(defaultsYaml ? { defaultsYaml } : {}),
+    recognizeGroupKind: (name, settings) => {
+      let names = REGISTRY_DEFAULTS.names;
+      try {
+        names = settings.effective<RegistrySettings>("group-registry").names;
+      } catch {
+        // The registry is not loaded: its default names still read class, private and 1-1 groups the same way.
+      }
+      return recognizeGroup(name, names).kind;
+    },
   });
 }
 
