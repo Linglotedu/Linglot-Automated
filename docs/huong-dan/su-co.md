@@ -27,7 +27,7 @@ Khi nhắn Tri, cô gửi kèm ảnh chụp màn hình trang Trạng thái.
 - Hoặc trang Trạng thái có ô đỏ **"Bot cần được xem"**, hay ô vàng **"Bot đang khởi động"**.
 - Có thể có tin Telegram 🔴 **"Bot Linglot liên tục bị lỗi"** (nghĩa là: bot cứ chạy lên rồi lại tắt nhiều lần).
 
-**Nghĩa là gì.** Bot đang dừng, đang khởi động lại, hoặc đang cập nhật. Bot có một "người trông" chạy kèm: khi bot ngừng, người trông tự chạy lại bot sau vài giây đến vài phút. Tin "liên tục bị lỗi" nghĩa là bot đã ngừng nhiều lần trong 30 phút, người trông vẫn thử lại mỗi 10 phút.
+**Nghĩa là gì.** Bot đang dừng, đang khởi động lại, hoặc đang cập nhật. Bot có một "người trông" chạy kèm: khi bot ngừng, người trông tự chạy lại bot sau vài giây đến vài phút. Tin "liên tục bị lỗi" nghĩa là bot đã ngừng nhiều lần trong 30 phút, người trông vẫn thử lại mỗi 10 phút. Nếu chuyện đó xảy ra trong 24 giờ sau một lần cập nhật, bot tự quay lại bản trước (bản đã chạy tốt) và có tin "Cập nhật không thành công, đã quay lại bản cũ" thay cho tin này.
 
 **Cô làm gì.**
 

@@ -849,6 +849,36 @@ describe("the 24-hour watch after an update", () => {
   }, SLOW);
 });
 
+describe("a crash loop after the watch", () => {
+  const pending = (): { key: string; level: string }[] =>
+    existsSync(join(data, "alerts", "pending")) ? readdirSync(join(data, "alerts", "pending")).map((f) => JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { key: string; level: string }) : [];
+
+  it("within 24 h of an update goes back to the last good version once, marks the new one BAD and raises the alert", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    const up = makeUpdater(sup);
+    expect((await up.runUpdate()).state).toBe("done");
+    offsetMs = 2 * 3_600_000;
+    expect(up.onCrashLoop()).toBe(true);
+    await until(() => up.status.state === "rolled_back");
+    expect(readPointer(root)).toBe(v(1).version);
+    expect(existsSync(join(root, "versions", v(2).version, "BAD"))).toBe(true);
+    expect(pending()).toEqual([expect.objectContaining({ key: "update-rolled-back", level: "critical" })]);
+    // A crash loop on the version it went back to does not switch again.
+    expect(up.onCrashLoop()).toBe(false);
+  }, SLOW);
+
+  it("with no recent update only leaves the alert to the supervisor", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    const up = makeUpdater(sup);
+    expect((await up.runUpdate()).state).toBe("done");
+    offsetMs = 25 * 3_600_000;
+    expect(up.onCrashLoop()).toBe(false);
+    expect(readPointer(root)).toBe(v(2).version);
+  }, SLOW);
+});
+
 describe("requests from the bot", () => {
   it("answers a status request at once and checks for a release in the background, with the notes", async () => {
     const sup = await startWith(v(1));

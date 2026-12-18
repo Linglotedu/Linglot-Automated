@@ -57,6 +57,11 @@ export type SupervisorOptions = {
   onRequest?: RequestHandler;
   /** The bot reported a failed scheduled job (the updater's 24-hour watch). */
   onJobError?: (job: string, at: string) => void;
+  /**
+   * The bot keeps crashing. Returns true when the updater takes over (a recent update is rolled back, with its own
+   * alert); then the supervisor neither restarts the bot nor raises its own crash-loop alert.
+   */
+  onCrashLoop?: () => boolean;
 };
 
 export type SupervisorState = "stopped" | "running" | "waiting" | "moved";
@@ -386,6 +391,10 @@ export class Supervisor {
     const loop = this.crashTimes.length >= CRASH_LOOP_COUNT;
     const delay = loop ? CRASH_BACKOFF_MS[CRASH_BACKOFF_MS.length - 1]! : CRASH_BACKOFF_MS[Math.min(this.crashFailures, CRASH_BACKOFF_MS.length - 1)]!;
     this.crashFailures++;
+    if (loop && this.o.onCrashLoop?.()) {
+      this.log("crash loop soon after an update; the updater goes back to the last good version");
+      return;
+    }
     if (loop && (this.lastAlertAt === undefined || now - this.lastAlertAt >= CRASH_LOOP_WINDOW_MS)) {
       this.lastAlertAt = now;
       this.raiseCrashLoop(this.crashTimes.length, code, now);
@@ -396,9 +405,9 @@ export class Supervisor {
 
   private raiseCrashLoop(count: number, code: number | null, now: number): void {
     const titleVi = "Bot Linglot liên tục bị lỗi";
-    const detailVi = `Bot đã dừng bất thường ${count} lần trong 30 phút gần nhất (mã thoát cuối: ${code ?? "không rõ"}). Bộ khởi chạy vẫn thử lại mỗi 10 phút. Xem nhật ký trong thư mục data\\logs.`;
+    const detailVi = `Bot đã dừng bất thường ${count} lần trong 30 phút gần nhất (mã thoát cuối: ${code ?? "không rõ"}). Bộ khởi chạy vẫn thử lại mỗi 10 phút. Báo Tri ngay; nhật ký ở thư mục data\\logs.`;
     const titleEn = "The Linglot bot keeps crashing";
-    const detailEn = `The bot stopped unexpectedly ${count} times in the last 30 minutes (last exit code: ${code ?? "unknown"}). The launcher keeps trying every 10 minutes. See the logs in data\\logs.`;
+    const detailEn = `The bot stopped unexpectedly ${count} times in the last 30 minutes (last exit code: ${code ?? "unknown"}). The launcher keeps trying every 10 minutes. Tell Tri now; the logs are in data\\logs.`;
     if (!writePendingAlert(this.dataDir, { level: "critical", key: "launcher.crash-loop", titleVi, detailVi, titleEn, detailEn }, now)) this.log("could not write the crash-loop alert file");
     this.log(`crash loop: ${count} crashes in 30 min; alert written`);
     void this.o.notify?.(`${titleVi}\n${detailVi}\n\n${titleEn}\n${detailEn}`);

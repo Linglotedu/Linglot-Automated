@@ -317,6 +317,26 @@ export class Updater {
     this.o.supervisor.nudgeAlerts();
   }
 
+  /**
+   * The supervisor saw a crash loop. Within 24 h of an update whose previous version is still on disk and good, that is
+   * a failed watch: mark the new version BAD, go back, raise the critical alert. Once only: going back clears
+   * lastUpdate, so a crash loop on the old version is left to the supervisor's own alert. Returns true when it acts.
+   */
+  onCrashLoop(): boolean {
+    const last = this.status_.lastUpdate;
+    if (this.busy || !last || this.now() - Date.parse(last.at) > DAY) return false;
+    if (readPointer(this.o.root) !== last.version || this.isBad(last.from) || !this.installedManifest(last.from)) return false;
+    this.busy = true;
+    this.log(`crash loop on ${last.version} within 24 h of the update; going back to ${last.from}`);
+    void this.afterFailedWatch(last.version, last.from, bi("bot dừng bất thường nhiều lần sau cập nhật", "the bot stopped unexpectedly many times after the update"), { from: last.from, to: last.version })
+      .catch((err: unknown) => {
+        this.log(`going back after the crash loop failed: ${msgOf(err)}`);
+        this.ensureRunning();
+      })
+      .finally(() => (this.busy = false));
+    return true;
+  }
+
   // ---------------------------------------------------------------- update
 
   private async update(o: { target?: string; resumed?: boolean; auto?: boolean }): Promise<UpdateStatus> {
