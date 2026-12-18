@@ -1,0 +1,17 @@
+# Defaults of the Linglot pack. A value here wins over the feature's code default (deep merge).
+# `_source` names the rule or decision behind a value.
+group-registry:
+  syncEveryHours: 6
+  apply: 0.9
+  confirm: 0.6
+  maxConfirmPerDay: 10
+  confirmAt: "18:00"
+  rosterImportAt: "06:00"
+  sheets: {}
+  names:
+    control: ["XÂY ZALO LÀM VIỆC"]
+    test: ["Linglot – Thử nghiệm", "Testing ground"]
+    staff: ["GV LINGLOT ONLINE"]
+  _source:
+    names: "Tên nhóm hiện có trên tài khoản; chỉ gợi ý, nhóm điều hành và nhóm thử nghiệm được chọn bằng mã nhóm trên trang quản trị"
+    maxConfirmPerDay: "Một tin xác nhận mỗi ngày, tối đa 10 mục"

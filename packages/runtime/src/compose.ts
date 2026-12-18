@@ -411,6 +411,10 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const platform: Platform = {
       db, clock, log: logger, settings, events: events as Platform["events"], directory, outbox, broadcasts, drafts, commands, modes, intents, ai, ask: asks,
       schedule: scheduler, assetsRoot: o.assetsRoot,
+      channel: { listGroups: () => channel.listGroups(), groupMembers: (id) => channel.groupMembers(id), status: () => channel.status() },
+      pinned,
+      secrets: { get: getSecret },
+      fetch: o.fetchImpl ?? fetch,
     };
     const plugins = new PluginHost(platform);
     features = plugins.load(withCoreFeatures(o.pack, [maintenance.feature]), enabledWithCore(o.pack, o.enabled));

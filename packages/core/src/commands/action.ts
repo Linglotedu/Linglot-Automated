@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import type { FeatureCtx } from "../features/feature.js";
 import type { OutgoingMessage } from "../channel/channel.js";
 import type { EnqueueResult, Priority } from "../outbox/outbox.js";
 import type { Logger } from "../log/logger.js";
@@ -13,6 +14,8 @@ export type ActionCtx = {
   /** Queues a message through the outbox under this action's feature. The default idempotency key is derived from the action and its key. */
   send(m: OutgoingMessage, o?: { priority?: Priority; idempotencyKey?: string }): EnqueueResult;
   log: Pick<Logger, "info" | "warn" | "error">;
+  /** The owning feature's context (its db, settings, templates and pack services). Set by the plugin host when it registers the action. */
+  feature?: FeatureCtx;
 };
 
 export type ActionDef<A> = {

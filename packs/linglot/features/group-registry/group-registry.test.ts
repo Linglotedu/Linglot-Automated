@@ -1,0 +1,420 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig } from "@linglot/core";
+import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { createLinglotPack, type RosterEntry, type RosterSource, RosterNotConfigured } from "../../src/index.js";
+import { packMigrations } from "../../src/migrations.js";
+import { registryMigrations } from "./migrations.js";
+import { REGISTRY_DEFAULTS } from "./settings.js";
+
+const CONTROL = "control";
+const BQL = "bql-lan";
+const FEATURE = "group-registry";
+
+/** A roster the tests edit: one list per class. */
+class FakeRoster implements RosterSource {
+  lists: Record<string, RosterEntry[]> = {};
+  read(classId: string): Promise<RosterEntry[]> {
+    const l = this.lists[classId];
+    return l ? Promise.resolve(l) : Promise.reject(new RosterNotConfigured(`Lớp ${classId} chưa có liên kết bảng tính.`));
+  }
+}
+const rows = (...names: string[]): RosterEntry[] => names.map((name, i) => ({ name, row: i + 2 }));
+
+let tb: TestBot | undefined;
+let roster: FakeRoster;
+let alerts: AlertEvent[];
+afterEach(async () => {
+  await tb?.close();
+  tb = undefined;
+});
+
+/** Late afternoon of Monday 21 December 2026 (Vietnam), so the 18:00 jobs are close. */
+const AFTERNOON = new Date(vnDate(2026, 12, 21).getTime() + 17.5 * 3_600_000);
+
+async function start(o: { mode?: "shadow" | "confirm" | "auto"; machine?: Partial<MachineConfig>; sheets?: boolean; afternoon?: boolean } = {}): Promise<TestBot> {
+  roster = new FakeRoster();
+  alerts = [];
+  tb = await createTestBot({
+    pack: createLinglotPack({ roster }),
+    ...(o.afternoon ? { start: AFTERNOON } : {}),
+    modes: { [FEATURE]: o.mode ?? "auto" },
+    ...(o.machine ? { machine: o.machine } : {}),
+    ...(o.sheets === false ? {} : { settings: { "group-registry.sheets": { "B2.2": "sheet-1" } } }),
+  });
+  tb.bot.services.directory.grantRole(BQL, "bql");
+  tb.bot.services.events.on("alert.raised", (e) => void alerts.push(e));
+  return tb;
+}
+
+const dir = () => (tb as TestBot).bot.services.directory;
+const db = () => (tb as TestBot).bot.services.db;
+const students = (classId: string) => db().prepare("SELECT id, name, active FROM p_linglot_students WHERE class_id = ? ORDER BY name").all(classId) as { id: string; name: string; active: number }[];
+const sentTexts = (t: TestBot, thread = CONTROL): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
+
+const GROUPS = [
+  { id: "g-main", name: "B2.2 NHÓM CHÍNH", memberCount: 30 },
+  { id: "g-hien", name: "B2.2. Minh Hiền", memberCount: 3 },
+  { id: "g-an", name: "B2.2. Mi An", memberCount: 3 },
+  { id: "g-1-1", name: "IELTS- NGỌC ÁNH 1-1", memberCount: 2 },
+  { id: "g-misc", name: "Nhóm bạn bè", memberCount: 5 },
+  { id: CONTROL, name: "Điều hành thử", memberCount: 4 },
+];
+
+/** Loads the class list and then lists the groups, as the control-room commands do. */
+async function seed(t: TestBot): Promise<void> {
+  roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Lê Bảo An");
+  t.channel.groups = GROUPS.map((g) => ({ ...g }));
+  await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+  await t.say(CONTROL, BQL, "đồng bộ nhóm");
+}
+
+describe("group-registry: sync", () => {
+  it("imports the first roster directly, then classifies groups from the name rules and the roster", async () => {
+    const t = await start();
+    await seed(t);
+    expect(students("B2.2").map((s) => s.name)).toEqual(["Lê Bảo An", "Nguyễn Na Uy", "Phạm Minh Hiền"]);
+    const hien = dir().group("g-hien");
+    const id = students("B2.2").find((s) => s.name === "Phạm Minh Hiền")?.id;
+    expect(hien).toMatchObject({ kind: "private", classId: "B2.2", subjectId: id, confirmed: false });
+    expect(hien?.evidence?.source).toBe("sheet");
+    expect(dir().group("g-main")).toMatchObject({ kind: "main", classId: "B2.2" });
+    expect(dir().group("g-1-1")?.kind).toBe("one_to_one");
+    expect(dir().group("g-misc")?.kind).toBe("unknown");
+    // the pinned control group is the control group, by id, with a person's evidence
+    expect(dir().group(CONTROL)).toMatchObject({ kind: "control", confirmed: true });
+  });
+
+  it("leaves a group the roster cannot settle as a question, without a student", async () => {
+    const t = await start();
+    await seed(t);
+    const an = dir().group("g-an");
+    expect(an).toMatchObject({ kind: "private", classId: "B2.2" });
+    expect(an?.subjectId).toBeUndefined();
+    const open = db().prepare("SELECT group_id FROM f_group_registry_pending WHERE state = 'open'").all();
+    expect(open).toEqual([{ group_id: "g-an" }]);
+  });
+
+  it("syncs on its own soon after start and not again before syncEveryHours", async () => {
+    const t = await start();
+    t.channel.groups = GROUPS.map((g) => ({ ...g }));
+    await t.run(10 * 60_000);
+    expect(dir().group("g-main")?.kind).toBe("main");
+    const first = db().prepare("SELECT value FROM f_group_registry_state WHERE key = 'last_sync'").get() as { value: string };
+    t.channel.groups = [...t.channel.groups, { id: "g-new", name: "B2.3 NHÓM CHÍNH", memberCount: 9 }];
+    await t.run(30 * 60_000);
+    expect(dir().group("g-new")).toBeNull();
+    await t.run(6 * 3_600_000);
+    expect(dir().group("g-new")?.kind).toBe("main");
+    expect((db().prepare("SELECT value FROM f_group_registry_state WHERE key = 'last_sync'").get() as { value: string }).value).not.toBe(first.value);
+  });
+
+  it("does nothing while the channel is disconnected, and treats an empty list as a glitch", async () => {
+    const t = await start();
+    t.channel.groups = GROUPS.map((g) => ({ ...g }));
+    t.channel.disconnect();
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect(dir().group("g-main")).toBeNull();
+    t.channel.reconnect();
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect(dir().group("g-main")).not.toBeNull();
+    t.channel.groups = [];
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect(dir().group("g-main")?.active).toBe(true);
+  });
+
+  it("deactivates a group the account is no longer in", async () => {
+    const t = await start();
+    await seed(t);
+    t.channel.groups = GROUPS.filter((g) => g.id !== "g-hien").map((g) => ({ ...g }));
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect(dir().group("g-hien")?.active).toBe(false);
+    expect(dir().group("g-main")?.active).toBe(true);
+  });
+});
+
+describe("group-registry: renames and removals", () => {
+  it("re-reads a renamed group and keeps its student", async () => {
+    const t = await start();
+    await seed(t);
+    const before = dir().group("g-hien")?.subjectId;
+    expect(before).toBeDefined();
+    t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.2. Minh Hiền (mẹ Lan)" } });
+    await t.run(0);
+    const after = dir().group("g-hien");
+    expect(after?.name).toBe("B2.2. Minh Hiền (mẹ Lan)");
+    expect(after).toMatchObject({ kind: "private", classId: "B2.2", subjectId: before });
+  });
+
+  it("moves a group to another class when its name says so, and drops the old student", async () => {
+    const t = await start();
+    await seed(t);
+    t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.3. Minh Hiền" } });
+    await t.run(0);
+    const g = dir().group("g-hien");
+    expect(g).toMatchObject({ kind: "private", classId: "B2.3" });
+    expect(g?.subjectId).toBeUndefined();
+  });
+
+  it("marks a group inactive when the bot is removed from it, and closes its question", async () => {
+    const t = await start();
+    await seed(t);
+    t.channel.deliver({ kind: "group", threadId: "g-an", threadKind: "group", groupEvent: { type: "self_removed" } });
+    await t.run(0);
+    expect(dir().group("g-an")?.active).toBe(false);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM f_group_registry_pending WHERE state = 'open'").get()).toEqual({ n: 0 });
+  });
+
+  it("does not change a mapping a person confirmed, at the next sync or a rename", async () => {
+    const t = await start();
+    await seed(t);
+    const other = students("B2.2").find((s) => s.name === "Nguyễn Na Uy")?.id as string;
+    dir().classifyGroup("g-hien", { kind: "private", classId: "B2.2", subjectId: other, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.2. Minh Hiền ạ" } });
+    await t.run(0);
+    expect(dir().group("g-hien")).toMatchObject({ subjectId: other, confirmed: true });
+  });
+});
+
+describe("group-registry: the daily confirmation and the answers", () => {
+  it("sends one message at 18:00 to the control room and accepts '#G… là <tên>'", async () => {
+    const t = await start({ afternoon: true });
+    await seed(t);
+    await t.run(3_600_000);
+    await t.flush();
+    const batch = sentTexts(t).filter((x) => x.includes("Linglot cần xác nhận"));
+    expect(batch).toHaveLength(1);
+    expect(batch[0]).toMatch(/#G1 nhóm "B2\.2\. Mi An" chưa khớp bạn nào trong lớp B2\.2/);
+    // no second message the same day
+    await t.run(3_600_000);
+    await t.flush();
+    expect(sentTexts(t).filter((x) => x.includes("Linglot cần xác nhận"))).toHaveLength(1);
+
+    await t.say(CONTROL, BQL, "#G1 là Bảo An");
+    await t.flush();
+    const bao = students("B2.2").find((s) => s.name === "Lê Bảo An")?.id;
+    expect(dir().group("g-an")).toMatchObject({ subjectId: bao, confirmed: true });
+    expect(dir().group("g-an")?.evidence?.source).toBe("person");
+    expect(sentTexts(t).at(-1)).toContain("Đã ghi nhận #G1");
+  });
+
+  it("lists up to maxConfirmPerDay items in the one message", async () => {
+    const t = await start({ afternoon: true });
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy");
+    t.channel.groups = [{ id: CONTROL, name: "Điều hành thử", memberCount: 2 }, ...Array.from({ length: 13 }, (_, i) => ({ id: `g-${i}`, name: `B2.2. Bạn Số${i}x`, memberCount: 3 }))];
+    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    await t.run(3_600_000);
+    await t.flush();
+    const batch = sentTexts(t).find((x) => x.includes("Linglot cần xác nhận")) as string;
+    expect(batch).toContain("Linglot cần xác nhận 10 nhóm");
+    expect(batch.match(/#G\d+ nhóm/g)).toHaveLength(10);
+  });
+
+  it("confirms a proposed student with 'đúng' and remembers a 'sai'", async () => {
+    const t = await start();
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Phạm Minh Hiếu");
+    t.channel.groups = [{ id: CONTROL, name: "Điều hành thử", memberCount: 2 }, { id: "g-h", name: "B2.2. Hiền", memberCount: 3 }];
+    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    const open = db().prepare("SELECT id, proposed_student_id AS s FROM f_group_registry_pending WHERE state = 'open'").get() as { id: number; s: string };
+    expect(open.s).toBeTruthy();
+    await t.say(CONTROL, BQL, `#G${open.id} sai`);
+    expect(db().prepare("SELECT proposed_student_id AS s, rejected_json AS r FROM f_group_registry_pending WHERE id = ?").get(open.id)).toEqual({ s: null, r: JSON.stringify([open.s]) });
+    // the next sync does not propose the rejected student again
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect((db().prepare("SELECT proposed_student_id AS s FROM f_group_registry_pending WHERE id = ?").get(open.id) as { s: string | null }).s).not.toBe(open.s);
+    await t.say(CONTROL, BQL, `#G${open.id} là Minh Hiếu`);
+    const hieu = students("B2.2").find((s) => s.name === "Phạm Minh Hiếu")?.id;
+    expect(dir().group("g-h")).toMatchObject({ subjectId: hieu, confirmed: true });
+  });
+
+  it("ignores answers from people without a role, and from outside the control room", async () => {
+    const t = await start();
+    await seed(t);
+    await t.say(CONTROL, "someone-else", "#G1 là Bảo An");
+    expect(dir().group("g-an")?.confirmed).toBe(false);
+    await t.say("g-main", BQL, "#G1 là Bảo An");
+    expect(dir().group("g-an")?.confirmed).toBe(false);
+  });
+
+  it("holds the batch and warns the admin when no control room is pinned, and sends nowhere else", async () => {
+    const t = await start({ afternoon: true, machine: { controlGroupId: undefined } });
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy");
+    t.channel.groups = [{ id: "g-an", name: "B2.2. Mi An", memberCount: 3 }, { id: "g-cu", name: "XÂY ZALO LÀM VIỆC", memberCount: 3 }];
+    // no control room, so a command cannot be typed there: sync by the job, import through the admin page's bus
+    await t.bot.services.commands.run({ action: "registry.importRoster", args: { classId: "B2.2" }, requester: { kind: "admin-page" }, reason: "test" });
+    await t.run(10 * 60_000);
+    await t.run(3_600_000);
+    await t.flush();
+    expect(t.channel.sent).toEqual([]);
+    const warn = alerts.find((a) => a.key === "registry-no-control-room");
+    expect(warn?.level).toBe("warn");
+    expect(warn?.detailVi).toContain("XÂY ZALO LÀM VIỆC");
+    expect(db().prepare("SELECT COUNT(*) AS n FROM f_group_registry_pending WHERE state = 'open'").get()).toEqual({ n: 1 });
+  });
+
+  it("drafts the daily message in shadow mode and sends nothing", async () => {
+    const t = await start({ afternoon: true, mode: "shadow" });
+    await seed(t);
+    await t.run(3_600_000);
+    await t.flush();
+    expect(sentTexts(t).some((x) => x.includes("Linglot cần xác nhận"))).toBe(false);
+    const drafts = t.bot.services.drafts.list({ feature: FEATURE });
+    expect(drafts.some((d) => d.message.text?.includes("Linglot cần xác nhận"))).toBe(true);
+  });
+});
+
+describe("group-registry: roster import", () => {
+  it("proposes later changes for approval, keeps a renamed student's id and applies the diff once approved", async () => {
+    const t = await start();
+    await seed(t);
+    const idBefore = students("B2.2").find((s) => s.name === "Phạm Minh Hiền")?.id;
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiển", "Trần Gia Bảo");
+    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.flush();
+    expect(students("B2.2").map((s) => s.name)).toContain("Phạm Minh Hiền");
+    const ask = sentTexts(t).find((x) => x.includes("khác với danh sách bot đang có")) as string;
+    expect(ask).toContain("+ Thêm: Trần Gia Bảo (dòng 4)");
+    expect(ask).toContain("~ Đổi tên: Phạm Minh Hiền → Phạm Minh Hiển");
+    expect(ask).toContain("- Bỏ khỏi lớp: Lê Bảo An");
+    const code = /#A\d+/.exec(t.channel.sent.map((m) => m.text ?? "").join("\n"))?.[0] as string;
+    expect(code).toBeDefined();
+    await t.say(CONTROL, BQL, `${code} ok`);
+    await t.bot.services.asks.idle();
+    const after = students("B2.2");
+    expect(after.find((s) => s.name === "Phạm Minh Hiển")?.id).toBe(idBefore);
+    expect(after.find((s) => s.name === "Trần Gia Bảo")?.active).toBe(1);
+    expect(after.find((s) => s.name === "Lê Bảo An")?.active).toBe(0);
+  });
+
+  it("does not ask when the sheet has not changed, and ignores a moved row", async () => {
+    const t = await start();
+    await seed(t);
+    roster.lists["B2.2"] = [{ name: "Nguyễn Na Uy", row: 9 }, ...rows("Phạm Minh Hiền", "Lê Bảo An").map((r) => ({ ...r, row: r.row + 10 }))];
+    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.flush();
+    expect(sentTexts(t).at(-1)).toContain("không có gì thay đổi");
+  });
+
+  it("only describes a later change in shadow mode: the first import applies, the second does not", async () => {
+    const t = await start({ mode: "shadow" });
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy");
+    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    expect(students("B2.2")).toHaveLength(1);
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Trần Gia Bảo");
+    await t.bot.services.commands.run({ action: "registry.importRoster", args: { classId: "B2.2" }, requester: { kind: "admin-page" }, reason: "test" });
+    expect(students("B2.2")).toHaveLength(1);
+  });
+
+  it("flags names that appear twice in a sheet", async () => {
+    const t = await start();
+    roster.lists["B2.2"] = rows("Lê Minh Trí", "Phạm Bảo An", "lê minh trí");
+    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    expect(students("B2.2")).toHaveLength(3);
+    expect(alerts.some((a) => a.key.startsWith("registry-duplicate:B2.2:"))).toBe(true);
+  });
+
+  it("says 'chưa cấu hình' and does nothing without a Google key or sheets", async () => {
+    tb = await createTestBot({ pack: createLinglotPack(), modes: { [FEATURE]: "auto" } });
+    tb.bot.services.directory.grantRole(BQL, "bql");
+    await tb.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await tb.flush();
+    expect(sentTexts(tb).at(-1)).toMatch(/Chưa cấu hình/);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM p_linglot_students").get()).toEqual({ n: 0 });
+    // the daily job with no sheets configured also does nothing and says why
+    await tb.run(7 * 3_600_000);
+    expect((db().prepare("SELECT value FROM f_group_registry_state WHERE key = 'roster_status'").get() as { value: string }).value).toMatch(/^chưa cấu hình/);
+  });
+
+  it("reads each configured class every day at 06:00", async () => {
+    const t = await start();
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền");
+    await t.run(7 * 3_600_000);
+    expect(students("B2.2")).toHaveLength(2);
+  });
+});
+
+describe("group-registry: roles in private groups", () => {
+  const setup = async (familyText: boolean): Promise<TestBot> => {
+    const t = await start();
+    if (familyText) t.bot.services.settings.setOverride("archive", "familyText", true, "test", "test", "B2.2");
+    await seed(t);
+    return t;
+  };
+
+  it("uses the display name only when no text is stored (no consent)", async () => {
+    const t = await setup(false);
+    t.channel.members.set("g-hien", [
+      { id: "u-student", displayName: "Minh Hiền", isSelf: false },
+      { id: "u-parent", displayName: "Lan", isSelf: false },
+    ]);
+    t.channel.deliver({ threadId: "g-hien", senderId: "u-parent", text: "Cô ơi hôm nay cháu ốm, xin nghỉ ạ" });
+    await t.run(0);
+    expect(db().prepare("SELECT text FROM messages WHERE sender_id = 'u-parent'").get()).toEqual({ text: null });
+    t.channel.groups = GROUPS.map((g) => (g.id === "g-hien" ? { ...g, memberCount: 4 } : { ...g }));
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect(dir().memberRole("g-hien", "u-student")).toMatchObject({ role: "hs", confidence: 0.8, confirmed: false });
+    expect(dir().memberRole("g-hien", "u-parent")).toBeNull();
+  });
+
+  it("reads what a parent writes only where the text was stored (consent on)", async () => {
+    const t = await setup(true);
+    t.channel.members.set("g-hien", [{ id: "u-parent", displayName: "Lan", isSelf: false }]);
+    t.channel.deliver({ threadId: "g-hien", senderId: "u-parent", text: "Cô ơi hôm nay cháu ốm, xin nghỉ ạ" });
+    await t.run(0);
+    t.channel.groups = GROUPS.map((g) => (g.id === "g-hien" ? { ...g, memberCount: 4 } : { ...g }));
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect(dir().memberRole("g-hien", "u-parent")).toMatchObject({ role: "ph", confidence: 0.75 });
+  });
+
+  it("never replaces a role a person confirmed", async () => {
+    const t = await setup(false);
+    dir().setMemberRole("g-hien", "u-student", { role: "ph", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.channel.members.set("g-hien", [{ id: "u-student", displayName: "Minh Hiền", isSelf: false }]);
+    t.channel.groups = GROUPS.map((g) => (g.id === "g-hien" ? { ...g, memberCount: 4 } : { ...g }));
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect(dir().memberRole("g-hien", "u-student")).toMatchObject({ role: "ph", confirmed: true });
+  });
+});
+
+describe("group-registry: control-room commands", () => {
+  it("lists the groups that are waiting, and the ones no rule recognized", async () => {
+    const t = await start();
+    await seed(t);
+    await t.say(CONTROL, BQL, "nhóm chưa khớp");
+    await t.flush();
+    const text = sentTexts(t).at(-1) as string;
+    expect(text).toContain('#G1 "B2.2. Mi An" chưa khớp bạn nào trong lớp B2.2');
+    expect(text).toContain("- Nhóm bạn bè");
+  });
+
+  it("refuses the commands to people without a role", async () => {
+    const t = await start();
+    t.channel.groups = GROUPS.map((g) => ({ ...g }));
+    await t.say(CONTROL, "nobody", "đồng bộ nhóm");
+    expect(dir().group("g-main")).toBeNull();
+  });
+});
+
+describe("group-registry: shipped files", () => {
+  it("has YAML defaults equal to the code defaults", () => {
+    const yaml = loadDefaultsYaml(new URL("../../config/defaults.yaml", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+    expect(yaml.values["group-registry"]).toEqual(REGISTRY_DEFAULTS);
+    expect(Object.keys(yaml.sources["group-registry"] ?? {}).length).toBeGreaterThan(0);
+  });
+
+  it("knows the real test group's name as a hint, beside the brief's", () => {
+    expect(REGISTRY_DEFAULTS.names.test).toEqual(["Linglot – Thử nghiệm", "Testing ground"]);
+    expect(REGISTRY_DEFAULTS.names.control).toEqual(["XÂY ZALO LÀM VIỆC"]);
+    expect(REGISTRY_DEFAULTS.names.staff).toEqual(["GV LINGLOT ONLINE"]);
+  });
+
+  it("has additive migrations whose tables carry the right prefix", () => {
+    for (const m of packMigrations) expect(lintAdditive(m.sql)).toEqual([]);
+    for (const m of registryMigrations) {
+      expect(lintAdditive(m.sql)).toEqual([]);
+      expect(lintFeatureTables(m.sql, FEATURE)).toEqual([]);
+    }
+  });
+});

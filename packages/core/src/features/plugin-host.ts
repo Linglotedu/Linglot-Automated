@@ -241,15 +241,16 @@ export class PluginHost {
     const { def } = x;
     const undo: (() => void)[] = [];
     try {
+      const ctx = this.makeCtx(def, pack, services, x.templates, x.owned);
       for (const a of def.actions ?? []) {
-        p.commands.register(a);
+        // The action runs with its feature's context beside the bus's own (db, settings, templates, pack services).
+        p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args) });
         undo.push(() => p.commands.unregister(a.id));
       }
       if (def.intents?.length) {
         p.intents.add(def.intents);
         undo.push(() => p.intents.remove(def.intents!));
       }
-      const ctx = this.makeCtx(def, pack, services, x.templates, x.owned);
       for (const o of def.observers ?? []) {
         const off = p.events.on(o.on, async (e: unknown) => {
           try {
@@ -418,6 +419,11 @@ export function offlinePlatform(db: Db, o: OfflinePlatformOptions): Platform {
     ai: o.ai,
     ask,
     schedule: o.schedule ?? { once: () => {}, cancel: () => {}, registerHandler: () => {} },
+    // Offline: no groups, no secrets, no network.
+    channel: { listGroups: () => Promise.resolve([]), groupMembers: () => Promise.resolve([]), status: () => ({ connected: false }) },
+    pinned: () => ({}),
+    secrets: { get: () => Promise.resolve(undefined) },
+    fetch: () => Promise.reject(new Error("offline")),
     assetsRoot: o.assetsRoot,
   };
 }

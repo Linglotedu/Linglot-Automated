@@ -1,0 +1,28 @@
+# Sổ nhóm Zalo (group-registry)
+
+**Mục đích.** Biết mỗi nhóm Zalo của trung tâm là gì: nhóm chính của lớp nào, nhóm riêng của học sinh nào, nhóm 1-1, nhóm giáo viên. Các tính năng sau dựa vào đây để không gửi nhầm nhóm.
+
+**Ai dùng.** Cô Thu Hà, Tri và người có quyền BQL/nhân viên trong nhóm điều hành.
+
+**Khi nào chạy.**
+- Đồng bộ danh sách nhóm: sau khi bot khởi động (trong khoảng 10 phút) và mỗi 6 giờ; khi có nhóm đổi tên, thành viên vào/ra, bot bị gỡ khỏi nhóm.
+- Nhập danh sách lớp từ bảng tính: mỗi ngày 06:00 và khi gõ "nhập danh sách <lớp>".
+- Tin xác nhận: mỗi ngày 18:00, một tin, tối đa 10 mục, gửi vào nhóm điều hành đã chọn trên trang quản trị.
+
+**Cách đọc tên nhóm** (không phân biệt hoa thường, dấu): `<lớp> NHÓM CHÍNH` là nhóm chính; `<lớp>. <tên học sinh>` là nhóm riêng; tên có `1-1` là nhóm 1-1. Tên nhóm điều hành, thử nghiệm, giáo viên chỉ là gợi ý: nhóm thật được chọn bằng mã nhóm trên trang quản trị.
+
+**Đối chiếu học sinh.** Từ 90% trở lên: tự áp dụng. Từ 60% đến dưới 90%, hoặc hai bạn cùng điểm: hỏi. Dưới 60%: hỏi "là <tên>". Điều người đã xác nhận thì lần đồng bộ sau không đổi.
+
+**Tin nhắn mẫu.**
+- "Linglot cần xác nhận 2 nhóm:" rồi từng dòng `#G7 nhóm "B2.2. Minh Hiền" → Phạm Minh Hiền (B2.2)? Trả lời #G7 đúng / #G7 sai / #G7 là <tên>`.
+- Lệnh: "đồng bộ nhóm", "nhóm chưa khớp", "nhập danh sách B2.2".
+
+**Duyệt.** Lần nhập danh sách đầu tiên của một lớp được áp dụng ngay. Các lần sau, nếu bảng tính khác với danh sách bot đang có, bot gửi phần khác biệt vào nhóm điều hành để duyệt (#A) rồi mới cập nhật. Ở chế độ shadow chỉ mô tả, không cập nhật.
+
+**Vai trò trong nhóm riêng.** Đoán học sinh (hs) hay phụ huynh (ph) từ tên hiển thị và cách xưng hô; chỉ đọc tin nhắn khi trung tâm đã bật lưu nội dung tin nhắn gia đình cho lớp đó. Dưới 0,7 là "chưa rõ". Chỉ là thông tin tham khảo ở giai đoạn 0.
+
+**Có thể sai ở đâu.** Tên trùng trong lớp; học sinh đổi tên; nhóm đổi tên sang lớp khác (bot xếp theo tên mới, trừ khi người đã xác nhận). Chưa chọn nhóm điều hành: bot giữ câu hỏi lại và báo trên trang quản trị, không gửi sang chỗ khác. Chưa có khóa Google hoặc liên kết bảng tính: bot báo "chưa cấu hình" và không làm gì.
+
+**Tắt.** Đặt chế độ của "group-registry" về `off` trên trang quản trị.
+
+**Cài đặt** (phạm vi `group-registry`): `syncEveryHours` 6, `apply` 0,9, `confirm` 0,6, `maxConfirmPerDay` 10, `confirmAt` 18:00, `rosterImportAt` 06:00, `sheets` (mã bảng tính từng lớp), `names`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`.

@@ -1,0 +1,63 @@
+import { compactVi, foldVi } from "@linglot/core";
+
+export type RosterName = { id: string; name: string };
+export type MatchThresholds = { /** At or above: applied without asking. */ apply: number; /** At or above (and below `apply`): ask a person. Below: no match. */ confirm: number };
+export type Match = { id?: string; score: number; alternatives: { id: string; score: number }[] };
+
+export const DEFAULT_THRESHOLDS: MatchThresholds = { apply: 0.9, confirm: 0.6 };
+
+/** A short name written as the end of the full name ("Minh Hiền" for "Phạm Minh Hiền") that only one student has. */
+const UNIQUE_SUFFIX_SCORE = 0.92;
+/** The given name alone ("Hiền"): never enough to apply, enough to ask. */
+const UNIQUE_GIVEN_NAME_SCORE = 0.75;
+
+const tokensOf = (s: string): string[] => foldVi(s).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== "");
+
+/** Dice coefficient of the two token sets: 2 |A ∩ B| / (|A| + |B|). Word order does not matter. */
+function tokenSetSimilarity(a: string[], b: string[]): number {
+  const sa = new Set(a);
+  const sb = new Set(b);
+  if (sa.size === 0 || sb.size === 0) return 0;
+  let common = 0;
+  for (const t of sa) if (sb.has(t)) common++;
+  return (2 * common) / (sa.size + sb.size);
+}
+
+/** How many of the student's last words the candidate is ("Minh Hiền" or "MinhHiền" of "Phạm Minh Hiền" is 2); 0 when it is not the end of the name. */
+function tailLength(full: string[], cand: string[], compact: string): number {
+  if (cand.length < full.length && cand.every((t, i) => full[full.length - cand.length + i] === t)) return cand.length;
+  for (let k = 1; k < full.length; k++) if (full.slice(-k).join("") === compact) return k;
+  return 0;
+}
+
+/**
+ * How well a name from a group title (or a sheet) matches the students of a class. The score of a student is the highest of:
+ * the token-set similarity of the folded names, 1 when the compact forms are equal ("NaUy" = "Na Uy"), and a bonus when the
+ * candidate is the end of the student's name (given name, or middle and given name) and no other student's name ends the same way.
+ * Two students tied at the top make the match ambiguous: the score is held below `apply`, so a person decides.
+ * `id` is set when the score reaches `confirm`.
+ */
+export function matchStudent(candidate: string, roster: RosterName[], th: MatchThresholds = DEFAULT_THRESHOLDS): Match {
+  const ct = tokensOf(candidate);
+  const compact = compactVi(candidate);
+  if (ct.length === 0 || roster.length === 0) return { score: 0, alternatives: [] };
+
+  const rows = roster.map((r) => ({ r, tokens: tokensOf(r.name) }));
+  const sharing = rows.filter((x) => tailLength(x.tokens, ct, compact) > 0).length;
+  const scored = rows
+    .map(({ r, tokens }) => {
+      let score = tokenSetSimilarity(ct, tokens);
+      if (compact !== "" && compactVi(r.name) === compact) score = 1;
+      const tail = tailLength(tokens, ct, compact);
+      if (sharing === 1 && tail > 0) score = Math.max(score, tail === 1 ? UNIQUE_GIVEN_NAME_SCORE : UNIQUE_SUFFIX_SCORE);
+      return { id: r.id, score };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const best = scored[0] as { id: string; score: number };
+  const second = scored[1];
+  let score = best.score;
+  if (second && second.score >= best.score - 1e-9 && best.score >= th.confirm) score = Math.min(score, Math.max(th.apply - 0.05, th.confirm));
+  const alternatives = scored.slice(1).filter((s) => s.score >= th.confirm).slice(0, 3);
+  return { ...(score >= th.confirm ? { id: best.id } : {}), score, alternatives };
+}

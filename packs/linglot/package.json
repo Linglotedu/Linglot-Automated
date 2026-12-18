@@ -3,18 +3,23 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "main": "dist/index.js",
-  "types": "dist/index.d.ts",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
   "exports": {
     ".": {
-      "types": "./dist/index.d.ts",
-      "default": "./dist/index.js"
+      "types": "./dist/src/index.d.ts",
+      "default": "./dist/src/index.js"
     }
   },
   "engines": {
     "node": ">=24.24.0 <25"
   },
   "dependencies": {
-    "@linglot/core": "0.0.0"
+    "@linglot/core": "0.0.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@linglot/testkit": "0.0.0",
+    "vitest": "5.1.2"
   }
 }

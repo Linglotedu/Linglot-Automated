@@ -1,0 +1,107 @@
+import { randomUUID } from "node:crypto";
+import { compactVi, normalizeVi, type Clock, type Db } from "@linglot/core";
+import { matchStudent, type MatchThresholds } from "./matching.js";
+import type { RosterEntry } from "./roster/danh-sach.js";
+
+export type StudentRecord = { id: string; classId: string; name: string; row: number | null; active: boolean };
+
+type Row = { id: string; class_id: string; name: string; sheet_row: number | null; active: number };
+
+const toStudent = (r: Row): StudentRecord => ({ id: r.id, classId: r.class_id, name: r.name, row: r.sheet_row, active: r.active === 1 });
+
+/** What a new sheet changes in a class's students. */
+export type RosterDiff = {
+  unchanged: number;
+  /** Same student, the sheet row moved: applied silently. */
+  moved: { id: string; row: number }[];
+  added: RosterEntry[];
+  /** A spelling change of a student already in the class (never a second student). `sure` is false when the match was only likely. */
+  renamed: { id: string; from: string; to: string; row: number; score: number; sure: boolean }[];
+  /** On the class list before, not on the sheet now. */
+  removed: { id: string; name: string }[];
+  /** Names that appear more than once on the sheet (flagged, both kept). */
+  duplicates: string[];
+};
+
+export const rosterChanged = (d: RosterDiff): boolean => d.added.length + d.renamed.length + d.removed.length > 0;
+
+/** Compares the sheet with the students the bot has for the class. Exact names pair first, then the closest spellings. */
+export function diffRoster(existing: StudentRecord[], rows: RosterEntry[], th: MatchThresholds): RosterDiff {
+  const diff: RosterDiff = { unchanged: 0, moved: [], added: [], renamed: [], removed: [], duplicates: [] };
+  const seen = new Map<string, string[]>();
+  for (const r of rows) seen.set(compactVi(r.name), [...(seen.get(compactVi(r.name)) ?? []), r.name]);
+  diff.duplicates = [...seen.values()].filter((names) => names.length > 1).map((names) => names[0] as string);
+
+  const free = [...existing];
+  const rest: RosterEntry[] = [];
+  for (const r of rows) {
+    const i = free.findIndex((e) => normalizeVi(e.name) === normalizeVi(r.name));
+    if (i < 0) {
+      rest.push(r);
+      continue;
+    }
+    const [e] = free.splice(i, 1) as [StudentRecord];
+    diff.unchanged++;
+    if (e.row !== r.row) diff.moved.push({ id: e.id, row: r.row });
+  }
+  for (const r of rest) {
+    const m = matchStudent(r.name, free.map((e) => ({ id: e.id, name: e.name })), th);
+    const e = m.id === undefined ? undefined : free.find((x) => x.id === m.id);
+    if (e && m.score >= th.confirm) {
+      free.splice(free.indexOf(e), 1);
+      diff.renamed.push({ id: e.id, from: e.name, to: r.name, row: r.row, score: m.score, sure: m.score >= th.apply });
+    } else diff.added.push(r);
+  }
+  diff.removed = free.map((e) => ({ id: e.id, name: e.name }));
+  return diff;
+}
+
+/** The students of every class. Lives in the pack's table (M14); the core directory only holds opaque subject ids. */
+export class StudentStore {
+  constructor(
+    private readonly db: Db,
+    private readonly clock: Pick<Clock, "now">,
+  ) {}
+
+  list(classId: string, o: { includeInactive?: boolean } = {}): StudentRecord[] {
+    const rows = this.db
+      .prepare(`SELECT * FROM p_linglot_students WHERE class_id = ?${o.includeInactive ? "" : " AND active = 1"} ORDER BY sheet_row, name`)
+      .all(classId) as Row[];
+    return rows.map(toStudent);
+  }
+
+  get(id: string): StudentRecord | null {
+    const r = this.db.prepare("SELECT * FROM p_linglot_students WHERE id = ?").get(id) as Row | undefined;
+    return r ? toStudent(r) : null;
+  }
+
+  /** Classes that have at least one active student. */
+  classes(): string[] {
+    return (this.db.prepare("SELECT DISTINCT class_id FROM p_linglot_students WHERE active = 1 ORDER BY class_id").all() as { class_id: string }[]).map((r) => r.class_id);
+  }
+
+  /** The first import of a class: every name becomes a student. */
+  addMany(classId: string, rows: RosterEntry[]): StudentRecord[] {
+    const at = this.clock.now().toISOString();
+    const insert = this.db.prepare("INSERT INTO p_linglot_students (id, class_id, name, sheet_row, active, created_at, updated_at) VALUES (?, ?, ?, ?, 1, ?, ?)");
+    return this.db.transaction(() =>
+      rows.map((r) => {
+        const id = randomUUID();
+        insert.run(id, classId, r.name, r.row, at, at);
+        return { id, classId, name: r.name, row: r.row, active: true };
+      }),
+    )();
+  }
+
+  /** Applies a diff: moved rows, new students, spelling changes (the student keeps their id) and leavers (kept, inactive). */
+  apply(classId: string, diff: RosterDiff): { added: number; renamed: number; removed: number } {
+    const at = this.clock.now().toISOString();
+    return this.db.transaction(() => {
+      for (const m of diff.moved) this.db.prepare("UPDATE p_linglot_students SET sheet_row = ?, updated_at = ? WHERE id = ?").run(m.row, at, m.id);
+      for (const r of diff.renamed) this.db.prepare("UPDATE p_linglot_students SET name = ?, sheet_row = ?, updated_at = ? WHERE id = ?").run(r.to, r.row, at, r.id);
+      for (const r of diff.removed) this.db.prepare("UPDATE p_linglot_students SET active = 0, left_at = ?, updated_at = ? WHERE id = ?").run(at, at, r.id);
+      this.addMany(classId, diff.added);
+      return { added: diff.added.length, renamed: diff.renamed.length, removed: diff.removed.length };
+    })();
+  }
+}

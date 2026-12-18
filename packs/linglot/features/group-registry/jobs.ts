@@ -1,0 +1,65 @@
+import type { FeatureCtx, JobDef } from "@linglot/core";
+import { modeOf, sendConfirmBatch, storeOf, syncDue, syncGroups, vnDay, type Ctx } from "./engine.js";
+import type { RegistrySettings } from "./settings.js";
+
+const cronAt = (hhmm: string): string => {
+  const [h, m] = hhmm.split(":").map(Number) as [number, number];
+  return `${m} ${h} * * *`;
+};
+
+const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
+const settingsOf = (ctx: Ctx): RegistrySettings => ctx.settings.get<RegistrySettings>();
+
+export const registryJobs: JobDef[] = [
+  {
+    // Looks every 10 minutes and syncs when `syncEveryHours` have passed (so: soon after the bot starts, then every 6 h).
+    // A disconnected channel just means "try again at the next look".
+    id: "sync",
+    schedule: () => ({ cron: "*/10 * * * *" }),
+    catchUpMinutes: 30,
+    async run(c) {
+      const ctx = asCtx(c);
+      if (modeOf(ctx) === "off" || !syncDue(ctx) || ctx.pack.busy.has("sync")) return;
+      ctx.pack.busy.add("sync");
+      try {
+        const out = await syncGroups(ctx);
+        if ("skipped" in out) ctx.log.info({ why: out.skipped }, "group sync postponed");
+        else ctx.log.info({ total: out.total, created: out.created, renamed: out.renamed, deactivated: out.deactivated }, "group sync done");
+      } finally {
+        ctx.pack.busy.delete("sync");
+      }
+    },
+  },
+  {
+    id: "roster-import",
+    schedule: (s) => ({ cron: cronAt((s as RegistrySettings).rosterImportAt) }),
+    catchUpMinutes: 180,
+    async run(c) {
+      const ctx = asCtx(c);
+      if (modeOf(ctx) === "off") return;
+      const classes = Object.keys(settingsOf(ctx).sheets).sort();
+      if (classes.length === 0) {
+        storeOf(ctx).setState("roster_status", "chưa cấu hình: chưa có liên kết bảng tính của lớp nào");
+        ctx.log.info({}, "roster import: no class sheets configured");
+        return;
+      }
+      const day = vnDay(ctx.clock.now());
+      for (const classId of classes) {
+        const out = await ctx.pack.run({ action: "registry.importRoster", args: { classId, nonce: day }, requester: { kind: "scheduler" }, reason: "daily roster import" });
+        if (out.status === "error") ctx.log.warn({ classId }, "roster import failed");
+      }
+    },
+  },
+  {
+    id: "confirm",
+    schedule: (s) => ({ cron: cronAt((s as RegistrySettings).confirmAt) }),
+    catchUpMinutes: 180,
+    run(c) {
+      const ctx = asCtx(c);
+      if (modeOf(ctx) === "off") return Promise.resolve();
+      const out = sendConfirmBatch(ctx);
+      ctx.log.info({ out }, "daily confirmation batch");
+      return Promise.resolve();
+    },
+  },
+];

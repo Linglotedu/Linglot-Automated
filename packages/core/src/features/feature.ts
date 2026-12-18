@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { AiClient } from "../ai/types.js";
-import type { OutgoingMessage } from "../channel/channel.js";
+import type { Channel, OutgoingMessage } from "../channel/channel.js";
 import type { AnyActionDef } from "../commands/action.js";
 import type { AskPort, CommandBus } from "../commands/bus.js";
 import type { RuleIntent, RuleIntentResolver } from "../commands/intent.js";
@@ -14,6 +14,7 @@ import type { CoreEvents } from "../events/types.js";
 import type { Broadcasts, BroadcastMessage } from "../outbox/broadcast.js";
 import type { Drafts } from "../outbox/drafts.js";
 import type { EnqueueResult, Outbox, Priority } from "../outbox/outbox.js";
+import type { Pinned } from "../pipeline/relevance.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import type { Clock } from "../time/clock.js";
 import type { FeatureDb } from "./guarded-db.js";
@@ -48,6 +49,14 @@ export type Platform = {
   ai: AiClient;
   ask: AskPort;
   schedule: SchedulePort;
+  /** Read-only view of the channel for packs: the groups the account is in, their members and whether it is connected. */
+  channel: Pick<Channel, "listGroups" | "groupMembers" | "status">;
+  /** The control and test group ids pinned on this machine (by the admin page); empty until the admin picks them. */
+  pinned: () => Pinned;
+  /** Reads a stored secret; undefined when it is not set. */
+  secrets: { get(name: string): Promise<string | undefined> };
+  /** The HTTP client for packs (replaced in tests). */
+  fetch: typeof fetch;
   /** Folder that holds `migrations/` and bundled templates: repo paths in development, `assets/` in a bundle. */
   assetsRoot: string;
 };

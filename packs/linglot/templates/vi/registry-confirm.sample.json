@@ -1,0 +1,4 @@
+{ "count": 2, "items": [
+  { "code": "#G7", "groupName": "B2.2. Minh Hiền", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "proposed": true, "unmatched": false },
+  { "code": "#G8", "groupName": "B2.2. Mi An", "studentName": "", "classId": "B2.2", "proposed": false, "unmatched": true }
+] }

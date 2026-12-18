@@ -1,0 +1,44 @@
+import { defineFeature, type SettingsRegistry } from "@linglot/core";
+import { fileURLToPath } from "node:url";
+import { existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { registryActions } from "./actions.js";
+import { FEATURE_ID } from "./engine.js";
+import { registryIntents } from "./intents.js";
+import { registryJobs } from "./jobs.js";
+import { registryMigrations } from "./migrations.js";
+import { registryObservers } from "./observers.js";
+import { REGISTRY_DEFAULTS, registrySettingsSchema, type RegistrySettings } from "./settings.js";
+
+export { REGISTRY_DEFAULTS, registrySettingsSchema, type RegistrySettings } from "./settings.js";
+
+/** The class sheets as set now, or none when the feature is not loaded. */
+export function registrySheets(settings: Pick<SettingsRegistry, "effective">): Record<string, string> {
+  try {
+    return settings.effective<RegistrySettings>(FEATURE_ID).sheets;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Templates sit in the pack's `templates/` folder. In the repository that is found beside the sources; a release bundle
+ * carries them in `assets/templates`, which a relative path reaches through the platform's assets root.
+ */
+const here = dirname(fileURLToPath(import.meta.url));
+const devTemplates = [join(here, "..", "..", "templates"), join(here, "..", "..", "..", "templates")].find((p) => existsSync(join(p, "vi", "registry-confirm.md")));
+
+export const groupRegistry = defineFeature({
+  id: FEATURE_ID,
+  version: "1.0.0",
+  title: { vi: "Sổ nhóm Zalo", en: "Group registry" },
+  source: [],
+  defaultMode: "shadow",
+  settings: { schema: registrySettingsSchema, defaults: REGISTRY_DEFAULTS },
+  actions: registryActions,
+  observers: registryObservers,
+  jobs: registryJobs,
+  intents: registryIntents,
+  templatesDir: devTemplates ?? "templates",
+  migrations: registryMigrations,
+});

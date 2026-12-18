@@ -208,6 +208,7 @@ beforeEach(() => {
     commands: new CommandBus({ db, clock, directory, modes, outbox: outbox, events: events as never, log }),
     intents: new RuleIntentResolver(),
     ai: {} as never, ask: {} as never, schedule,
+    channel: {} as never, pinned: () => ({}), secrets: { get: () => Promise.resolve(undefined) }, fetch: (() => Promise.reject(new Error("offline"))),
     assetsRoot: dir,
   };
 });
@@ -320,6 +321,21 @@ describe("PluginHost", () => {
     expect(platform.commands.has("shared/do")).toBe(true);
     expect(platform.commands.has("four/do")).toBe(true);
     expect(platform.commands.has("three/do")).toBe(false);
+  });
+
+  it("hands an action its own feature's context (pack services included)", async () => {
+    let seen: { feature?: string; made?: unknown } = {};
+    const a = defineAction({
+      id: "ctx/see", feature: "ctx-feature", args: z.object({}), permission: ["scheduler"], idempotencyKey: () => "k",
+      run: (c) => {
+        seen = { ...(c.feature ? { feature: c.feature.feature } : {}), made: c.feature?.pack };
+        return Promise.resolve({});
+      },
+    });
+    new PluginHost(platform).load(pack([feat("ctx-feature", { actions: [a] })]), ["ctx-feature"]);
+    platform.modes.set("ctx-feature", "auto", { kind: "admin-page" }, "test");
+    await platform.commands.run({ action: "ctx/see", args: {}, requester: { kind: "scheduler" }, reason: "test" });
+    expect(seen).toEqual({ feature: "ctx-feature", made: { made: true } });
   });
 
   it("registers intents and collects jobs and workflows", () => {

@@ -1,6 +1,10 @@
 {
   "extends": "../../tsconfig.base.json",
-  "compilerOptions": { "rootDir": "src", "outDir": "dist" },
-  "include": ["src"],
-  "references": [{ "path": "../../packages/core" }]
+  "compilerOptions": { "rootDir": ".", "outDir": "dist" },
+  "include": ["src", "features", "test"],
+  "references": [
+    { "path": "../../packages/core" },
+    { "path": "../../packages/testkit" },
+    { "path": "../../packages/testkit/tsconfig.bot.json" }
+  ]
 }
