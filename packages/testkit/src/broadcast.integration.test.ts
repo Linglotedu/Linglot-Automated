@@ -342,7 +342,7 @@ describe("test mode allow-list", () => {
 
 describe("a broadcast split into parts", () => {
   /** Two groups, a message long enough to go as two parts in each. */
-  async function splitBroadcast(): Promise<{ id: string; partsOf: (pos: number) => { id: string; state: string }[] }> {
+  function splitBroadcast(): { id: string; partsOf: (pos: number) => { id: string; state: string }[] } {
     settings.setOverride("outbox", "splitAtCharacters", 200, "test", "split");
     const ids = groups(2);
     startAll();
@@ -352,7 +352,7 @@ describe("a broadcast split into parts", () => {
   }
 
   it("counts a group as sent only when every part went out, and never sends a half-sent group again", async () => {
-    const b = await splitBroadcast();
+    const b = splitBroadcast();
     for (let i = 0; i < 40 && channel.sent.length < 1; i++) await clock.advance(SEC);
     expect(sentTo()).toEqual(["t1"]);
     const parts = b.partsOf(0);
@@ -366,7 +366,7 @@ describe("a broadcast split into parts", () => {
   });
 
   it("does not release the next group while a later part of this one is still waiting", async () => {
-    const b = await splitBroadcast();
+    const b = splitBroadcast();
     for (let i = 0; i < 40 && channel.sent.length < 1; i++) await clock.advance(SEC);
     expect(sentTo()).toEqual(["t1"]);
     expect(b.partsOf(0)[1]!.state).toBe("queued");
@@ -374,7 +374,7 @@ describe("a broadcast split into parts", () => {
   });
 
   it("cancels every part still waiting", async () => {
-    const b = await splitBroadcast();
+    const b = splitBroadcast();
     for (let i = 0; i < 40 && channel.sent.length < 1; i++) await clock.advance(SEC);
     broadcasts.cancel(b.id, "bql1");
     await clock.advance(10 * 60 * SEC);
