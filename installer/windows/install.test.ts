@@ -300,6 +300,22 @@ describe("running it again (repair)", () => {
   });
 });
 
+describe("machine.yaml repair", () => {
+  it("rewrites an emptied machine.yaml, and fixes a wrong host line while keeping the other settings", async () => {
+    const yaml = (): string => join(data(), "config", "machine.yaml");
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    writeFileSync(yaml(), "");
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    expect(readFileSync(yaml(), "utf8")).toBe("host: windows-service\n");
+    writeFileSync(yaml(), "host: dev\ncontrolGroupId: g1\n");
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    expect(readFileSync(yaml(), "utf8")).toBe("host: windows-service\ncontrolGroupId: g1\n");
+    writeFileSync(yaml(), "host: windows-service\nadminPort: 47801\n");
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    expect(readFileSync(yaml(), "utf8")).toBe("host: windows-service\nadminPort: 47801\n");
+  });
+});
+
 describe("secrets", () => {
   it("stores typed keys through DPAPI, never on a command line, in the log or on screen; Enter skips", async () => {
     const { d, win, printed, prompts } = deps({ answers: [GEMINI, TG_TOKEN, ""] });

@@ -1,4 +1,4 @@
-import { copyFileSync, cpSync, existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -145,14 +145,40 @@ export function startExitCode(err: unknown): number {
   return 1;
 }
 
-/** Reads machine.yaml, turning any problem into a Vietnamese `BotStartError`. */
-export function loadMachineConfigVi(dataDir: string): MachineConfig {
+/** True when `root` holds an installed service (the installer's `bin\service\LinglotAssistant.exe`), not a development checkout. */
+export function installedTree(root: string): boolean {
+  return existsSync(join(root, "bin", "service", "LinglotAssistant.exe"));
+}
+
+export const CONFIG_LOST_VI =
+  "Tệp cấu hình máy (machine.yaml) bị mất, trống hoặc sai trên máy đã cài, nên bot không chạy (để không chạy nhầm ở chế độ thử, mất khoá và nhóm đã chọn). Chạy lại trình cài đặt “Cai dat Linglot.cmd” để sửa; nếu vẫn vậy, báo Tri.";
+export const CONFIG_LOST_EN =
+  "The machine's configuration file (machine.yaml) is missing, empty or wrong on an installed computer, so the bot does not run (rather than run by mistake in development mode, without its keys and chosen groups). Run the installer “Cai dat Linglot.cmd” again to fix it; if that does not help, tell Tri.";
+
+/**
+ * Reads machine.yaml, turning any problem into a Vietnamese `BotStartError`. With `root` of an installed service, a
+ * missing or empty file, or one whose host is not `windows-service`, is refused too: the defaults are a development
+ * machine's, never safe on the production PC.
+ */
+export function loadMachineConfigVi(dataDir: string, root?: string): MachineConfig {
+  let machine: MachineConfig;
   try {
-    return loadMachineConfig(dataDir);
+    machine = loadMachineConfig(dataDir);
   } catch (err) {
     throw new BotStartError("config", `Không đọc được tệp cấu hình máy (machine.yaml): ${msgOf(err)}`, `The machine's configuration file (machine.yaml) could not be read: ${msgOf(err)}`, { cause: err });
   }
+  if (root !== undefined && installedTree(root)) {
+    const file = join(dataDir, "config", "machine.yaml");
+    const text = existsSync(file) ? readFileSync(file, "utf8") : "";
+    if (text.trim() === "" || machine.host !== "windows-service") throw new BotStartError("config", CONFIG_LOST_VI, CONFIG_LOST_EN);
+  }
+  return machine;
 }
+
+/** Written beside `db/` once a database with a schema exists: from then on a missing database is a loss, not a first start. */
+export const DB_MARKER = "db-created";
+const DB_LOST_VI = "Cơ sở dữ liệu của bot bị mất (thư mục data\\db trống), dù máy này đã từng có. Bot không tự tạo cơ sở dữ liệu mới rỗng — báo Tri để khôi phục từ bản sao lưu";
+const DB_LOST_EN = "The bot's database is missing (the data\\db folder is empty) although this computer had one. The bot does not make a new empty one — tell Tri to restore it from a backup";
 
 /** Leaves a critical alert where the next start (or the launcher) picks it up, when the database cannot hold it. */
 function writePendingAlert(dataDir: string, now: Date, a: { key: string; titleVi: string; detailVi: string; titleEn: string; detailEn: string }): void {
@@ -297,9 +323,24 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
   let db: Db | undefined;
   let alertsRef: Alerts | undefined;
   try {
-    const machine = loadMachineConfigVi(dataDir);
+    const machine = loadMachineConfigVi(dataDir, o.root);
     log = o.log ?? createLogger({ dir: join(dataDir, "logs"), clock });
     const logger = log;
+    if (!existsSync(join(dataDir, DB_FILE)) && existsSync(join(dataDir, DB_MARKER))) {
+      // Opening would create a new empty database and the bot would run on it with nobody told: refuse instead.
+      const alert = {
+        key: "db.missing", titleVi: "Cơ sở dữ liệu bị mất, bot không khởi động", detailVi: `${DB_LOST_VI}.`,
+        titleEn: "The database is missing; the bot does not start", detailEn: `${DB_LOST_EN}.`,
+      };
+      logger.error({}, "database missing although one existed; not starting");
+      try {
+        await new TelegramSink({ getSecret: (n) => o.host.secrets.get(n), log: logger }).send({ level: "critical", ...alert, at: clock.now() });
+      } catch (err) {
+        logger.warn({ err: msgOf(err) }, "missing-database alert could not be sent");
+      }
+      writePendingAlert(dataDir, clock.now(), alert);
+      throw new BotStartError("database", DB_LOST_VI, DB_LOST_EN);
+    }
     mkdirSync(join(dataDir, "db"), { recursive: true });
     let integrity: string;
     try {
@@ -344,6 +385,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     });
     const broken = base.failures[0];
     if (broken) throw new MigrationError(broken.owner, broken.id, broken.error);
+    if (!existsSync(join(dataDir, DB_MARKER))) writeFileSync(join(dataDir, DB_MARKER), `${clock.now().toISOString()}\n`);
     heartbeat.beat(); // migrations can be long: show we are still starting
 
     const settings = new SettingsRegistry(db, { now: () => clock.now(), logger });

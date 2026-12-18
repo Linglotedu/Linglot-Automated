@@ -258,6 +258,38 @@ describe("compose", () => {
     expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "failed" });
   });
 
+  it("an installed computer with machine.yaml empty, missing or not windows-service refuses to start, never as dev", async () => {
+    mkdirSync(join(dir, "bin", "service"), { recursive: true });
+    writeFileSync(join(dir, "bin", "service", "LinglotAssistant.exe"), "winsw");
+    for (const yaml of ["", "  \n", undefined, "host: dev\n"]) {
+      if (yaml === undefined) rmSync(join(dir, "config", "machine.yaml"));
+      else writeMachine(yaml);
+      const err = await makeBot().catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(BotStartError);
+      expect(startFailureVi(err)).toContain("machine.yaml");
+      expect(startFailureVi(err)).toContain("Cai dat Linglot.cmd");
+      expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "failed" });
+    }
+    // The same file on a development checkout (no installed service) is the developer's default.
+    rmSync(join(dir, "bin"), { recursive: true });
+    writeMachine("");
+    await expect(makeBot()).resolves.toBeDefined();
+  });
+
+  it("refuses to start with a new empty database when the one it had is gone; a first start makes one", async () => {
+    const first = await makeBot();
+    await first.stop();
+    bots = [];
+    expect(existsSync(join(dir, "db-created"))).toBe(true);
+    rmSync(join(dir, "db"), { recursive: true, force: true });
+    const err = await makeBot().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BotStartError);
+    expect(startFailureVi(err)).toContain("khôi phục");
+    expect(existsSync(join(dir, "db", "linglot.sqlite"))).toBe(false); // no new empty database
+    expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "failed" });
+    expect(readdirSync(join(dir, "alerts", "pending")).length).toBe(1);
+  });
+
   it("wires the launcher link: overrides with their defaults, pending alert files read on a nudge", async () => {
     const link = new FakeLauncherLink();
     const bot = await makeBot({ launcher: link });
@@ -694,6 +726,16 @@ describe("command line", () => {
     expect(hb?.phase).toBe("failed");
     expect(hb?.reasonVi).toMatch(/^Không đọc được tệp cấu hình máy \(machine\.yaml\)/);
     expect(err.join("\n")).toContain("machine.yaml");
+  });
+
+  it("start on an installed computer with an empty machine.yaml exits 1, never runs as dev, and tries Telegram with the machine's keys", async () => {
+    mkdirSync(join(dir, "bin", "service"), { recursive: true });
+    writeFileSync(join(dir, "bin", "service", "LinglotAssistant.exe"), "winsw");
+    writeMachine("");
+    const hosts: string[] = [];
+    expect(await runCli(["start", "--fake-channel"], env({ createHost: (m) => (hosts.push(m.host), createHost({ ...m, host: "dev" }, dir, { warn: () => {} })) }))).toBe(1);
+    expect(hosts).toEqual(["windows-service"]); // only for the alert's keys; no bot was built
+    expect(readHeartbeat(join(dir, "health.json"))?.reasonVi).toContain("Cai dat Linglot.cmd");
   });
 
   it("start on a moved folder exits 2 and says why in health.json", async () => {

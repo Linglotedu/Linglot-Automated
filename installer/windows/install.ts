@@ -518,7 +518,14 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     // 6. Machine settings and the admin token (kept when valid: the tree was made and locked by this installer).
     say("[6/9] Cấu hình máy…");
     const machineYaml = join(dataDir, "config", "machine.yaml");
-    if (!existsSync(machineYaml)) atomicWrite(machineYaml, "host: windows-service\n");
+    // A missing or emptied file (a power cut during a save), or one without the service host line, is repaired; the
+    // bot refuses to start on an installed computer without it.
+    const yamlText = existsSync(machineYaml) ? readFileSync(machineYaml, "utf8") : "";
+    if (!/^host:\s*windows-service\s*$/m.test(yamlText)) {
+      const rest = yamlText.split(/\r?\n/).filter((l) => !/^host\s*:/.test(l)).join("\n").trim();
+      atomicWrite(machineYaml, `host: windows-service\n${rest === "" ? "" : `${rest}\n`}`);
+      log.line("machine.yaml host line written");
+    }
     await assertStillTrusted(deps, dataDir, log, "writing the admin token");
     let token = readAdminToken(tokenFile);
     if (token === undefined) {

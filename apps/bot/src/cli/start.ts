@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
-import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
-import { compose, createLauncherLink, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_EN, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureEn, startFailureVi } from "@linglot/runtime";
+import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, TelegramSink, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
+import { CONFIG_LOST_EN, CONFIG_LOST_VI, compose, createLauncherLink, installedTree, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_EN, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureEn, startFailureVi } from "@linglot/runtime";
 import { createQrHolder, startAdminForBot, startMovedAdmin } from "./admin.js";
 import { fileLog, loadOptions, type Command } from "./common.js";
 
@@ -67,12 +67,25 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
 
   let machine: MachineConfig;
   try {
-    machine = loadMachineConfigVi(dataDir);
+    machine = loadMachineConfigVi(dataDir, env.root);
   } catch (err) {
     const reasonVi = startFailureVi(err);
     log.error({ err: err instanceof Error ? err.message : String(err) }, "machine config could not be read");
     writeFailedHeartbeat(join(dataDir, "health.json"), { at: env.clock.now(), reasonVi, reasonEn: startFailureEn(err), version: env.version });
     env.err(reasonVi);
+    if (!dryRun && installedTree(env.root)) {
+      // On the production PC the keys are in its encrypted store whatever machine.yaml says: tell Tri straight away.
+      const host = env.createHost({ host: "windows-service", adminPort: 47800, testMode: false, testAllowList: [], releaseRepo: "linglotedu/Linglot-Automated", admins: [], dataDir });
+      try {
+        await new TelegramSink({ getSecret: (n) => host.secrets.get(n), log, fetchImpl: env.fetchImpl }).send({
+          level: "critical", key: "config.lost", at: env.clock.now(),
+          titleVi: "Bot không chạy: tệp cấu hình máy bị mất hoặc trống", detailVi: CONFIG_LOST_VI,
+          titleEn: "The bot does not run: the machine's configuration file is missing or empty", detailEn: CONFIG_LOST_EN,
+        });
+      } catch (sendErr) {
+        log.warn({ err: sendErr instanceof Error ? sendErr.message : String(sendErr) }, "config alert could not be sent");
+      }
+    }
     await cleanup();
     return 1;
   }
