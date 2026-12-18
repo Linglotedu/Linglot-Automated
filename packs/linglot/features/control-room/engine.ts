@@ -503,36 +503,21 @@ export function reportProgress(ctx: Ctx): void {
 
 type Joiner = { id: string; name: string };
 
-/** Everyone in the control group who is a person (not the bot's own account). */
-async function humansOfControlRoom(ctx: Ctx, groupId: string): Promise<Joiner[]> {
-  const members = await ctx.pack.channel.groupMembers(groupId);
-  const me = ctx.pack.channel.status().account?.id;
-  return members.filter((m) => !m.isSelf && m.id !== "" && m.id !== me).map((m) => ({ id: m.id, name: m.displayName }));
-}
-
 /**
- * The first time the control group (by its pinned id, never by its name) is known as the control group, every person in it
- * becomes BQL. It happens once: the record is kept, and people who join later are only reported.
+ * The first time the control group (by its pinned id, never by its name) is known as the control group, that is written
+ * down, so people who join later are named in the morning message. Nobody gets a role for being in the group: the owner
+ * ticks the management on the admin page (Cài đặt, “Người và vai trò”). A wrong pin can then give no one any right.
  */
-export async function grantFirstRoles(ctx: Ctx): Promise<"done" | "already" | "waiting"> {
+export function noteControlRoom(ctx: Ctx): "done" | "already" | "waiting" {
   if (getState(ctx, "first_roles_done") !== undefined) return "already";
   const control = ctx.pack.pinned().controlGroupId;
   if (control === undefined || ctx.directory.group(control)?.kind !== "control") return "waiting";
-  let people: Joiner[];
-  try {
-    people = await humansOfControlRoom(ctx, control);
-  } catch (err) {
-    ctx.log.warn({ err: msgOf(err) }, "control room members could not be read; first roles wait");
-    return "waiting";
-  }
-  if (people.length === 0) return "waiting";
-  for (const p of people) ctx.directory.grantRole(p.id, "bql");
   setState(ctx, "first_roles_done", ctx.clock.now().toISOString());
-  ctx.log.info({ granted: people.length }, "first roles granted to the control room members");
+  ctx.log.info({}, "control room known; the management is chosen on the admin page");
   return "done";
 }
 
-/** Notes people who joined the control room after the first roles were given. They get no role; the digest names them. */
+/** Notes people who joined the control room after it was first known. They get no role; the digest names them. */
 export async function noteJoiners(ctx: Ctx, ids: string[]): Promise<void> {
   if (getState(ctx, "first_roles_done") === undefined) return;
   const control = ctx.pack.pinned().controlGroupId;

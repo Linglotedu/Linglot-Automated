@@ -158,8 +158,11 @@ export async function runPhase0Week(o: { days?: number; assetsRoot?: string } = 
           return !r || r.kind !== g.kind || (g.classId !== undefined && r.classId !== g.classId) || r.name !== g.name;
         });
         check(t, `Đồng bộ phân loại đúng cả ${groups.length} nhóm (15 nhóm chính, 30 nhóm riêng, nhóm điều hành, nhóm thử nghiệm)`, wrong.length === 0, wrong.map((g) => g.name).join(", "));
-        const bql = STAFF.filter((s) => t.bot.services.directory.hasRole(s.id, "bql")).length;
-        check(t, "Thành viên nhóm điều hành được quyền ban quản lý (lần đầu), tài khoản bot thì không", bql === STAFF.length && !t.bot.services.directory.hasRole(SELF, "bql"), `${bql}/${STAFF.length} người`);
+        const dir = t.bot.services.directory;
+        const bql = STAFF.filter((s) => dir.hasRole(s.id, "bql")).length;
+        check(t, "Ở trong nhóm điều hành không tự cho ai quyền ban quản lý (chủ trung tâm chọn trên trang Cài đặt)", bql === 0 && !dir.hasRole(SELF, "bql"), `${bql}/${STAFF.length} người`);
+        // The owner ticks the management on the admin page (Settings, People and roles); done here as the page would.
+        for (const s of STAFF) dir.grantRole(s.id, "bql");
         return Promise.resolve();
       },
     },

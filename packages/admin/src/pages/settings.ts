@@ -6,7 +6,7 @@ import { perLang, same, type T } from "../i18n.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
 import { updateMachineYaml } from "../machine-yaml.js";
 import { auditSettingChange as audit, resetOverride as resetStored, SETTINGS_AUDIT_ACTION as AUDIT_ACTION } from "../settings-audit.js";
-import { COMMON, FEATURES, LAYOUT, SCOPE, SECRET_LABEL, SETTINGS as S } from "../strings.js";
+import { COMMON, FEATURES, LAYOUT, PICK, SCOPE, SECRET_LABEL, SETTINGS as S, STATUS } from "../strings.js";
 
 const WITH_EXPIRY = new Set(["GITHUB_READ_TOKEN"]);
 const PRIVATE_REPO_ONLY = new Set(["GITHUB_READ_TOKEN"]);
@@ -231,8 +231,10 @@ async function peopleSection(ctx: PageCtx): Promise<Safe> {
   const admins = machine.admins;
   const adminBlock = html`<h3>${t(S.admins)}</h3>${admins.length === 0 ? html`<p>${t(S.noneYet)}</p>` : html`<ul>${admins.map((a) => html`<li>${a}</li>`)}</ul>`}`;
   if (!m) return html`<h2>${t(S.peopleHeading)}</h2><p>${t(S.noControl)}</p>${adminBlock}`;
+  const anyone = ctx.deps.bot.services.db.prepare("SELECT 1 FROM dir_roles WHERE role = 'bql' LIMIT 1").get() !== undefined;
   return html`<h2>${t(S.peopleHeading)}</h2>
 <p>${t(S.peopleIntro)}</p>
+${anyone ? "" : html`<p class="fix">${t(PICK.noManagement)}</p>`}
 ${m.error ? html`<p class="fix">${t(m.error)}</p>` : ""}
 <form method="post" action="/cai-dat/nguoi">${hiddenCsrf(ctx.csrf)}
 <table><tr><th>${t(S.colName)}</th><th>${t(S.colManagement)}</th></tr>
@@ -241,27 +243,39 @@ ${m.people.map((x) => html`<tr><td>${x.name}<input type="hidden" name="member" v
 ${adminBlock}`;
 }
 
+/** Kinds of group with parents or students in them: never the control or the test group. */
+const FAMILY_KINDS = new Set(["main", "private", "one_to_one"]);
+/** What the bot takes a group to be, from the directory ("chưa rõ loại" when it does not know it yet). */
+const kindOf = (ctx: PageCtx, id: string): { kind: string; label: T } => {
+  const kind = ctx.deps.bot.services.directory.group(id)?.kind ?? "unknown";
+  return { kind, label: STATUS.kind[kind] ?? STATUS.kind.unknown ?? same(kind) };
+};
+
 async function groupsSection(ctx: PageCtx): Promise<Safe> {
   const { t, p } = ctx;
   const { machine } = ctx.deps.bot.services;
-  let groups: { id: string; name: string }[] = [];
+  let groups: { id: string; name: string; label: string }[] = [];
   let error: T | undefined;
   try {
-    groups = (await ctx.deps.channel.listGroups()).map((g) => ({ id: g.id, name: g.name }));
+    groups = (await ctx.deps.channel.listGroups())
+      .filter((g) => !FAMILY_KINDS.has(kindOf(ctx, g.id).kind))
+      .map((g) => ({ id: g.id, name: g.name, label: p(PICK.option(g.name, g.memberCount, kindOf(ctx, g.id).label)) }));
   } catch (err) {
     ctx.log.warn({ err }, "group list unavailable");
     error = S.groupsUnavailable;
   }
   const picker = (field: string, current: string | undefined): Safe => html`<select id="${field}" name="${field}"><option value="">${p(S.notChosen)}</option>
-${groups.map((g) => html`<option value="${g.id}"${g.id === current ? " selected" : ""}>${g.name}</option>`)}
+${groups.map((g) => html`<option value="${g.id}"${g.id === current ? " selected" : ""}>${g.label}</option>`)}
 ${current && !groups.some((g) => g.id === current) ? html`<option value="${current}" selected>${p(S.currentGroup(current))}</option>` : ""}</select>`;
   const allow = machine.testAllowList;
   return html`<h2>${t(S.groupsHeading)}</h2>
 <p>${t(S.groupsIntro)}</p>
+<p>${t(PICK.onlySafe)}</p>
 ${error ? html`<p class="fix">${t(error)}</p>` : ""}
 <form method="post" action="/cai-dat/nhom">${hiddenCsrf(ctx.csrf)}
 <label for="controlGroupId">${t(S.controlGroup)}</label>${picker("controlGroupId", machine.controlGroupId)}
 <label for="testGroupId">${t(S.testGroup)}</label>${picker("testGroupId", machine.testGroupId)}
+<label>${t(S.confirmWord)} <input type="text" name="typed" autocomplete="off"></label>
 <div class="row"><button type="submit"${groups.length === 0 ? " disabled" : ""}>${t(S.saveGroups)}</button></div></form>
 <h3>${t(S.allowHeading)}</h3>
 <p>${ctx.tb(machine.testMode ? S.testModeOn : S.testModeOff)}</p>
@@ -423,18 +437,32 @@ const saveGroups: Page = {
       return { redirect: "/cai-dat" };
     }
     const { machine } = ctx.deps.bot.services;
-    let known: Set<string>;
+    if (control === (machine.controlGroupId ?? "") && test === (machine.testGroupId ?? "")) {
+      ctx.flash(COMMON.nothingChanged);
+      return { redirect: "/cai-dat" };
+    }
+    let listed: Map<string, { name: string; memberCount: number }>;
     try {
-      known = new Set((await ctx.deps.channel.listGroups()).map((g) => g.id));
+      listed = new Map((await ctx.deps.channel.listGroups()).map((g) => [g.id, { name: g.name, memberCount: g.memberCount }]));
     } catch {
       ctx.flash(S.groupsNotRead, true);
       return { redirect: "/cai-dat" };
     }
     for (const id of [control, test]) {
-      if (id !== "" && !known.has(id) && id !== machine.controlGroupId && id !== machine.testGroupId) {
+      if (id !== "" && !listed.has(id) && id !== machine.controlGroupId && id !== machine.testGroupId) {
         ctx.flash(S.groupNotListed, true);
         return { redirect: "/cai-dat" };
       }
+      // A group with parents or students is never pinned, whatever the form says.
+      const k = id === "" ? undefined : kindOf(ctx, id);
+      if (k && FAMILY_KINDS.has(k.kind)) {
+        ctx.flash(PICK.refused(listed.get(id)?.name ?? ctx.deps.bot.services.directory.group(id)?.name ?? id, k.label), true);
+        return { redirect: "/cai-dat" };
+      }
+    }
+    if (!confirmed(ctx)) {
+      ctx.flash(PICK.needsWord, true);
+      return { redirect: "/cai-dat" };
     }
     try {
       updateMachineYaml(ctx.deps.dataDir, { controlGroupId: control || undefined, testGroupId: test || undefined });
@@ -443,13 +471,18 @@ const saveGroups: Page = {
       ctx.flash(S.machineYamlFailed, true);
       return { redirect: "/cai-dat" };
     }
-    // The bot reads these from the same object on every message, so the control group applies now. The test-mode
-    // allow-list is built at start-up, so the test group applies after a restart.
+    // The bot reads these from the same object on every message, so both apply now. Only the test-mode allow-list is
+    // built at start-up, so with test mode on the test group joins it after a restart.
     if (test) machine.testGroupId = test;
     else delete machine.testGroupId;
     if (control) machine.controlGroupId = control;
     else delete machine.controlGroupId;
-    ctx.flash(S.groupsSaved);
+    const chosen = (id: string): T => {
+      const g = listed.get(id);
+      return id === "" ? S.notChosen : g ? PICK.chosen(g.name, g.memberCount) : same(`“${ctx.deps.bot.services.directory.group(id)?.name ?? id}”`);
+    };
+    ctx.flash(PICK.saved(chosen(control), chosen(test)));
+    if (machine.testMode && test !== "") ctx.flash(PICK.testModeRestart);
     return { redirect: "/cai-dat" };
   },
 };

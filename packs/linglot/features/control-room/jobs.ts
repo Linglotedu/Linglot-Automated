@@ -1,5 +1,5 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
-import { grantFirstRoles, modeOf, releaseHeld, reportProgress, sendDigest, type Ctx } from "./engine.js";
+import { noteControlRoom, modeOf, releaseHeld, reportProgress, sendDigest, type Ctx } from "./engine.js";
 import type { ControlRoomSettings } from "./settings.js";
 
 const cronAt = (hhmm: string): string => {
@@ -36,14 +36,14 @@ export const controlRoomJobs: JobDef[] = [
     },
   },
   {
-    // A safety net for the first roles: the group may have been classified before this feature existed.
+    // A safety net: the control group may have been classified before this feature existed.
     id: "first-roles",
     schedule: () => ({ cron: "*/10 * * * *" }),
     catchUpMinutes: 30,
-    async run(c) {
+    run(c) {
       const ctx = asCtx(c);
-      if (modeOf(ctx) === "off") return;
-      await grantFirstRoles(ctx);
+      if (modeOf(ctx) !== "off") noteControlRoom(ctx);
+      return Promise.resolve();
     },
   },
 ];

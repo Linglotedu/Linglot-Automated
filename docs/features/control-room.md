@@ -10,7 +10,7 @@ Ban quản lý (BQL) và quản trị viên (Tri). Người khác gõ các lện
 
 **Nơi dùng.** Nhóm điều hành, nhóm thử nghiệm, hoặc nhắn riêng cho bot (người có vai trò). Hai nhóm này được chọn bằng mã nhóm trên trang quản trị (trang quản trị gọi nhóm điều hành là "nhóm điều khiển").
 
-**Vai trò ban đầu.** Lần đầu bot nhận ra nhóm điều hành đã chọn (theo mã nhóm, không theo tên), mọi người trong nhóm (trừ chính bot) được cấp vai trò BQL, đúng một lần. Ai vào nhóm sau đó không tự có quyền: bot chỉ ghi nhận và nêu tên trong tin buổi sáng; quyền do trang quản trị cấp (mục Cài đặt, phần "Người và vai trò"). Các mã Zalo trong `admins:` của tệp cấu hình máy là quản trị viên.
+**Vai trò.** Ở trong nhóm điều hành không tự cho ai vai trò BQL, kể cả lần đầu: chủ trung tâm đánh dấu ban quản lý trên trang quản trị (mục Cài đặt, phần "Người và vai trò"). Nhờ vậy chọn nhầm nhóm điều hành không cho ai quyền gì. Ai vào nhóm sau lần đầu bot nhận ra nhóm (theo mã nhóm, không theo tên) được nêu tên trong tin buổi sáng. Các mã Zalo trong `admins:` của tệp cấu hình máy là quản trị viên.
 
 **Quản trị viên từ tệp cấu hình.** Mã bị xóa khỏi `admins:` sẽ mất vai trò admin mà tệp đã cấp; vai trò admin cấp ở trang quản trị thì giữ nguyên. Hai trường hợp đặc biệt: người vốn đã là admin (cấp ở trang quản trị) rồi mới được ghi vào tệp thì bot không ghi nhận là "do tệp cấp", nên sau này xóa khỏi tệp vẫn còn admin; người được tệp cấp rồi bị thu hồi ở trang quản trị nhưng vẫn còn trong tệp thì sẽ được cấp lại ở lần bot khởi động sau.
 

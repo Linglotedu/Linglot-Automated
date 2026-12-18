@@ -589,3 +589,35 @@ export const WAITING = {
     `Sending is stopped (since ${at}): the bot writes only to the control group. Type “resume sending” in the control group to send again.`,
   ),
 } as const;
+
+/** Choosing the control and test groups, and who holds the management role (Cài đặt). */
+export const PICK = {
+  /** An option of the group pickers: name, size and what the bot takes the group to be. */
+  option: (name: string, members: number, kind: T): T => t(`${name} (${members} thành viên, ${kind.vi})`, `${name} (${plural(members, "member", "members")}, ${kind.en})`),
+  onlySafe: t(
+    "Danh sách không có nhóm lớp chính, nhóm riêng của học viên hay nhóm 1-1: những nhóm có phụ huynh và học viên không bao giờ được chọn ở đây. Đổi nhóm cần gõ chữ xác nhận.",
+    "The lists leave out main class groups, students' private groups and 1-1 groups: groups with parents and students can never be chosen here. Changing a group needs the confirmation word.",
+  ),
+  refused: (name: string, kind: T): T => t(
+    `“${name}” là ${kind.vi} nên không chọn làm nhóm điều khiển hay nhóm thử nghiệm được. Chưa lưu gì; chọn một nhóm khác.`,
+    `“${name}” is a ${kind.en}, so it cannot be the control group or the test group. Nothing was saved; choose another group.`,
+  ),
+  needsWord: t(
+    "Nhóm điều khiển và nhóm thử nghiệm: chưa gõ đúng chữ xác nhận THAY DOI (hoặc CHANGE) nên chưa lưu.",
+    "Control group and test group: the confirmation word CHANGE (or THAY DOI) was not typed, so nothing was saved.",
+  ),
+  /** `control` and `test` are "“name” (3 thành viên)" in each language, or "(chưa chọn)". */
+  saved: (control: T, test: T): T => t(
+    `Đã lưu: nhóm điều khiển ${control.vi}, nhóm thử nghiệm ${test.vi}. Có hiệu lực ngay.`,
+    `Saved: control group ${control.en}, test group ${test.en}. They apply at once.`,
+  ),
+  chosen: (name: string, members: number): T => t(`“${name}” (${members} thành viên)`, `“${name}” (${plural(members, "member", "members")})`),
+  testModeRestart: t(
+    "Chế độ thử nghiệm đang bật: danh sách được phép gửi chỉ nhận nhóm thử nghiệm mới sau khi khởi động lại bot.",
+    "Test mode is on: the list of groups allowed while testing takes the new test group only after the bot restarts.",
+  ),
+  noManagement: t(
+    "Chưa ai là ban quản lý. Đánh dấu những người quản lý rồi bấm “Lưu vai trò”: chỉ họ được ra lệnh cho bot và duyệt tin.",
+    "Nobody is management yet. Tick the people who manage, then press “Save roles”: only they may give the bot commands and approve messages.",
+  ),
+} as const;

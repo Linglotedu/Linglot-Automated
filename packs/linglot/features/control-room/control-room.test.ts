@@ -313,21 +313,17 @@ describe("control-room: first roles", () => {
     { id: "mai-bql", displayName: "Cô Mai", isSelf: false },
   ];
 
-  it("grants bql to the humans of the pinned control group once, never to the bot, and admin to machine.yaml's ids", async () => {
+  it("gives nobody a role for being in the control group (the owner ticks the management on the page); admin goes to machine.yaml's ids", async () => {
     const t = await start({ roles: false, classify: false });
     t.channel.members.set(CONTROL, members);
-    await t.run(10 * 60_000);
-    expect(dir().hasRole("lan-bql", "bql")).toBe(true);
-    expect(dir().hasRole("mai-bql", "bql")).toBe(true);
+    await t.run(30 * 60_000);
+    expect(dir().hasRole("lan-bql", "bql")).toBe(false);
+    expect(dir().hasRole("mai-bql", "bql")).toBe(false);
     expect(dir().hasRole(SELF, "bql")).toBe(false);
     expect(dir().hasRole(ADMIN, "admin")).toBe(true);
-
-    // once: a person revoked later is not given the role again, and someone joining is only reported
-    dir().revokeRole("mai-bql", "bql");
     t.channel.members.set(CONTROL, [...members, { id: "hanh-moi", displayName: "Cô Hạnh", isSelf: false }]);
     t.channel.deliver({ kind: "group", threadId: CONTROL, senderId: "", groupEvent: { type: "member_joined", memberIds: ["hanh-moi"] } });
     await t.run(30 * 60_000);
-    expect(dir().hasRole("mai-bql", "bql")).toBe(false);
     expect(dir().hasRole("hanh-moi", "bql")).toBe(false);
     expect(dir().hasRole("hanh-moi", "admin")).toBe(false);
   });
