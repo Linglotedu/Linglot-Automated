@@ -414,6 +414,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       archive,
       channel: { listGroups: () => channel.listGroups(), groupMembers: (id) => channel.groupMembers(id), status: () => channel.status() },
       pinned,
+      admins: () => machine.admins,
+      alerts,
+      health: () => status(),
       secrets: { get: getSecret },
       fetch: o.fetchImpl ?? fetch,
     };

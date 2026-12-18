@@ -487,6 +487,9 @@ export function offlinePlatform(db: Db, o: OfflinePlatformOptions): Platform {
     // Offline: no groups, no secrets, no network.
     channel: { listGroups: () => Promise.resolve([]), groupMembers: () => Promise.resolve([]), status: () => ({ connected: false }) },
     pinned: () => ({}),
+    admins: () => [],
+    alerts: { digestItems: () => [], markDigested: () => {} },
+    health: () => ({ phase: "offline", version: "offline", dryRun: false, channel: { connected: false }, queue: { queued: 0, drafts: 0 } }),
     secrets: { get: () => Promise.resolve(undefined) },
     fetch: () => Promise.reject(new Error("offline")),
     assetsRoot: o.assetsRoot,

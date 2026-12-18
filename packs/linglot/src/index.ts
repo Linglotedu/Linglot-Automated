@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { definePack, type PackDef } from "@linglot/core";
+import { controlRoom } from "../features/control-room/index.js";
 import { groupRegistry, registrySheets } from "../features/group-registry/index.js";
 import { packMigrations } from "./migrations.js";
 import { buildServices, type LinglotPackOptions, type LinglotServices } from "./services.js";
@@ -26,7 +27,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     id: "linglot",
     migrations: packMigrations,
     services: (platform) => buildServices(platform, o, () => registrySheets(platform.settings)),
-    features: [groupRegistry],
+    features: [groupRegistry, controlRoom],
     ...(defaultsYaml ? { defaultsYaml } : {}),
   });
 }

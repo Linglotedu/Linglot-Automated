@@ -1,0 +1,407 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig, type Mode } from "@linglot/core";
+import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { createLinglotPack } from "../../src/index.js";
+import { packMigrations } from "../../src/migrations.js";
+import { controlRoomMigrations } from "./migrations.js";
+import { CONTROL_ROOM_DEFAULTS } from "./settings.js";
+
+const CONTROL = "control";
+const TEST = "test";
+const BQL = "bql-lan";
+const ADMIN = "tri-admin";
+const OUTSIDER = "khach-nam";
+const SELF = "fake-account";
+const FEATURE = "control-room";
+
+let tb: TestBot | undefined;
+afterEach(async () => {
+  await tb?.close();
+  tb = undefined;
+});
+
+/** Monday 21 December 2026, 10:00 in Vietnam: family threads may be written to. */
+const MORNING = vnDate(2026, 12, 21, 10, 0);
+/** Half an hour before the morning message. */
+const EARLY = vnDate(2026, 12, 21, 7, 0);
+
+const mainGroups = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `g-b1-${i + 1}`, name: `B1.${i + 1} NHÓM CHÍNH`, memberCount: 25 }));
+const ROOMS = [{ id: CONTROL, name: "Điều hành thử", memberCount: 3 }, { id: TEST, name: "Nhóm thử", memberCount: 2 }];
+
+type StartOptions = {
+  mode?: Mode;
+  groups?: number;
+  start?: Date;
+  machine?: Partial<MachineConfig>;
+  settings?: Record<string, unknown>;
+  /** Give the first roles by hand (default). The first-roles test turns it off. */
+  roles?: boolean;
+  classify?: boolean;
+};
+
+async function start(o: StartOptions = {}): Promise<TestBot> {
+  tb = await createTestBot({
+    pack: createLinglotPack(),
+    start: o.start ?? MORNING,
+    modes: { [FEATURE]: o.mode ?? "auto" },
+    machine: { admins: [ADMIN], ...o.machine },
+    ...(o.settings ? { settings: o.settings } : {}),
+  });
+  tb.channel.groups = [...ROOMS, ...mainGroups(o.groups ?? 2)];
+  if (o.roles !== false) tb.bot.services.directory.grantRole(BQL, "bql");
+  // The registry's own sync classifies the groups (it runs by itself soon after start).
+  if (o.classify !== false) await tb.run(10 * 60_000);
+  return tb;
+}
+
+const db = () => (tb as TestBot).bot.services.db;
+const dir = () => (tb as TestBot).bot.services.directory;
+const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
+const countRows = (sql: string, ...args: unknown[]): number => (db().prepare(sql).get(...args) as { n: number }).n;
+const sentBroadcastItems = () =>
+  db().prepare("SELECT thread_id, sent_at, message_json FROM outbox WHERE idempotency_key LIKE 'broadcast:%' AND state = 'sent' ORDER BY sent_at, seq").all() as { thread_id: string; sent_at: string; message_json: string }[];
+
+describe("control-room: who may ask, and where", () => {
+  it("answers 'Trạng thái' (decomposed letters) from a BQL member in the control group", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Trạng thái".normalize("NFD"));
+    await t.flush();
+    const reply = textsTo(t, CONTROL).find((x) => x.includes("phiên bản"));
+    expect(reply).toBeDefined();
+    expect(reply).toContain("Zalo: đã kết nối");
+    expect(reply).toContain("Hàng đợi:");
+  });
+
+  it("refuses politely someone who is not BQL, without repeating what they asked", async () => {
+    const t = await start();
+    await t.say(CONTROL, OUTSIDER, "Trạng thái");
+    await t.say(CONTROL, OUTSIDER, "gửi các nhóm B1.1: Họp phụ huynh lúc chín giờ");
+    await t.flush();
+    const replies = textsTo(t, CONTROL);
+    expect(replies).toHaveLength(2);
+    for (const r of replies) {
+      expect(r).toContain("ban quản lý");
+      expect(r.toLowerCase()).not.toContain("trạng thái");
+      expect(r).not.toContain("Họp");
+      expect(r).not.toContain("B1.1");
+    }
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+  });
+
+  it("stays quiet for ordinary talk and for strangers' direct messages", async () => {
+    const t = await start();
+    await t.say(CONTROL, OUTSIDER, "hôm nay trời đẹp quá");
+    await t.say(OUTSIDER, OUTSIDER, "trạng thái", { threadKind: "user" });
+    await t.flush();
+    expect(t.channel.sent).toHaveLength(0);
+  });
+
+  it("answers a BQL member's direct message, and an admin from machine.yaml in the control group", async () => {
+    const t = await start();
+    await t.say(BQL, BQL, "tình hình bot", { threadKind: "user" });
+    await t.say(CONTROL, ADMIN, "trạng thái");
+    await t.flush();
+    expect(textsTo(t, BQL).some((x) => x.includes("phiên bản"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("phiên bản"))).toBe(true);
+  });
+
+  it("gives the admin role to the ids in machine.yaml and to nobody else", async () => {
+    await start();
+    expect(dir().hasRole(ADMIN, "admin")).toBe(true);
+    expect(dir().hasRole(BQL, "admin")).toBe(false);
+  });
+});
+
+describe("control-room: what was sent today", () => {
+  it("counts today's sends, overall and for one class", async () => {
+    const t = await start({ settings: { "control-room.broadcastTargets": "main-groups" } });
+    await t.say(CONTROL, BQL, "gửi các nhóm B1.1: Mai nghỉ học");
+    await t.flush();
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(5 * 60_000);
+    await t.say(CONTROL, BQL, "Bot đã gửi gì hôm nay");
+    await t.say(CONTROL, BQL, "đã gửi gì hôm nay lớp b1.1");
+    await t.say(CONTROL, BQL, "đã gửi gì hôm nay lớp B1.2");
+    await t.flush();
+    const replies = textsTo(t, CONTROL);
+    expect(replies.some((x) => /Hôm nay \(21\/12\) bot đã gửi \d+ tin:/.test(x))).toBe(true);
+    expect(replies.some((x) => x.includes("các nhóm lớp B1.1 nhận 1 tin") && x.includes("B1.1 NHÓM CHÍNH: 1 tin"))).toBe(true);
+    expect(replies.some((x) => x.includes("chưa có tin nào gửi tới các nhóm lớp B1.2"))).toBe(true);
+  });
+});
+
+describe("control-room: broadcast", () => {
+  const BODY = "Mai cả lớp nghỉ học, thứ Tư học bù nhé.";
+
+  it("shows a preview with a #A code and queues nothing before approval", async () => {
+    const t = await start({ settings: { "control-room.broadcastTargets": "main-groups" } });
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1, B1.2: ${BODY}`);
+    await t.flush();
+    const preview = textsTo(t, CONTROL).find((x) => x.includes("Xem trước"));
+    expect(preview).toBeDefined();
+    expect(preview).toMatch(/#A\d+/);
+    expect(preview).toContain("tới 2 nhóm");
+    expect(preview).toContain("B1.1 NHÓM CHÍNH");
+    expect(preview).toContain("B1.2 NHÓM CHÍNH");
+    expect(preview).toContain(BODY);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+    expect(countRows("SELECT COUNT(*) AS n FROM outbox WHERE thread_id LIKE 'g-b1-%'")).toBe(0);
+  });
+
+  it("sends the approved text with its diacritics, one group at a time, at least the configured gap apart", async () => {
+    const t = await start({ settings: { "control-room.broadcastTargets": "main-groups" } });
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1, B1.2: ${BODY}`);
+    await t.flush();
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(10 * 60_000);
+    const items = sentBroadcastItems();
+    expect(items.map((i) => i.thread_id).sort()).toEqual(["g-b1-1", "g-b1-2"]);
+    expect(t.channel.sent.filter((m) => m.threadId.startsWith("g-b1-")).map((m) => m.text)).toEqual([BODY, BODY]);
+    const gapMin = t.bot.services.settings.effective<{ broadcastGapMinSeconds: number }>("outbox").broadcastGapMinSeconds;
+    const [first, second] = items as [(typeof items)[number], (typeof items)[number]];
+    expect(new Date(second.sent_at).getTime() - new Date(first.sent_at).getTime()).toBeGreaterThanOrEqual(gapMin * 1000);
+  });
+
+  it("reports progress at half way and at the end, two replies and no more", async () => {
+    const t = await start({ groups: 4, settings: { "control-room.broadcastTargets": "main-groups" } });
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1, B1.2, B1.3, B1.4: ${BODY}`);
+    await t.flush();
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(30 * 60_000);
+    const progress = textsTo(t, CONTROL).filter((x) => x.includes("nhóm, đang gửi tiếp") || x.includes("Gửi xong"));
+    expect(progress).toHaveLength(2);
+    expect(progress[0]).toMatch(/Đã xử lý [2-3]\/4 nhóm/);
+    expect(progress[1]).toContain("Gửi xong: 4/4 nhóm đã nhận tin.");
+  });
+
+  it("previews 'tất cả nhóm chính' for 15 groups and needs the approval before anything is queued", async () => {
+    const t = await start({ groups: 15, settings: { "control-room.broadcastTargets": "main-groups" } });
+    await t.say(CONTROL, BQL, `gửi các nhóm tất cả nhóm chính: ${BODY}`);
+    await t.flush();
+    const preview = textsTo(t, CONTROL).find((x) => x.includes("Xem trước"));
+    expect(preview).toContain("tới 15 nhóm");
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(2000);
+    // more than five groups: the approval is the BQL confirmation, so the broadcast runs
+    expect(db().prepare("SELECT state FROM broadcasts").all()).toEqual([{ state: "running" }]);
+    await t.run(60 * 60_000);
+    expect(sentBroadcastItems()).toHaveLength(15);
+  });
+
+  it("in the trial phase (default) shows the preview but refuses at approval: only the test group", async () => {
+    const t = await start({ groups: 15 });
+    await t.say(CONTROL, BQL, `gửi các nhóm tất cả nhóm chính: ${BODY}`);
+    await t.flush();
+    const preview = textsTo(t, CONTROL).find((x) => x.includes("Xem trước"));
+    expect(preview).toContain("tới 15 nhóm");
+    expect(preview).toContain("Giai đoạn thử");
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(60 * 60_000);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm"))).toBe(true);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+    expect(t.channel.sent.some((m) => m.threadId.startsWith("g-b1-"))).toBe(false);
+  });
+
+  it("sends to the test group in the trial phase", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, `Gửi các nhóm thử nghiệm: ${BODY}`);
+    await t.flush();
+    const preview = textsTo(t, CONTROL).find((x) => x.includes("Xem trước")) ?? "";
+    expect(preview).toContain("tới 1 nhóm");
+    expect(preview).not.toContain("Giai đoạn thử");
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(5 * 60_000);
+    expect(textsTo(t, TEST)).toContain(BODY);
+  });
+
+  it("answers a command given in the test group, with the approval in the control room", async () => {
+    const t = await start();
+    await t.say(TEST, BQL, `gửi các nhóm thử nghiệm: ${BODY}`);
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Xem trước") && /#A\d+/.test(x))).toBe(true);
+    expect(textsTo(t, TEST).some((x) => x.includes("chờ duyệt"))).toBe(true);
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(5 * 60_000);
+    expect(textsTo(t, TEST)).toContain(BODY);
+  });
+
+  it("does not guess: an unknown class or an unreadable target stops before any approval", async () => {
+    const t = await start({ settings: { "control-room.broadcastTargets": "main-groups" } });
+    await t.say(CONTROL, BQL, `gửi các nhóm B2.9: ${BODY}`);
+    await t.say(CONTROL, BQL, `gửi các nhóm lớp nào đó: ${BODY}`);
+    await t.flush();
+    const replies = textsTo(t, CONTROL);
+    expect(replies.some((x) => x.includes("chưa thấy nhóm chính của lớp B2.9"))).toBe(true);
+    expect(replies.some((x) => x.includes("chưa hiểu bạn muốn gửi vào nhóm nào"))).toBe(true);
+    expect(replies.some((x) => /#A\d+/.test(x))).toBe(false);
+  });
+
+  it("survives a restart between the preview and the approval, and runs once", async () => {
+    const t = await start({ settings: { "control-room.broadcastTargets": "main-groups" } });
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1, B1.2: ${BODY}`);
+    await t.flush();
+    await t.restart();
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(10 * 60_000);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(1);
+    expect(sentBroadcastItems()).toHaveLength(2);
+  });
+
+  it("does not run when the preview is approved by someone who is not BQL", async () => {
+    const t = await start({ settings: { "control-room.broadcastTargets": "main-groups" } });
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1: ${BODY}`);
+    await t.flush();
+    await t.say(CONTROL, OUTSIDER, "#A1 ok");
+    await t.run(5 * 60_000);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+  });
+});
+
+describe("control-room: shadow mode", () => {
+  it("makes its replies drafts: nothing is said, nothing is asked, nothing is queued", async () => {
+    const t = await start({ mode: "shadow" });
+    await t.say(CONTROL, BQL, "trạng thái");
+    await t.say(CONTROL, BQL, "gửi các nhóm B1.1: Mai nghỉ học");
+    await t.say(CONTROL, OUTSIDER, "trạng thái");
+    await t.flush();
+    expect(t.channel.sent).toHaveLength(0);
+    const drafts = db().prepare("SELECT message_json FROM outbox WHERE state = 'draft' AND feature = ?").all(FEATURE) as { message_json: string }[];
+    expect(drafts.length).toBe(3);
+    expect(drafts.some((d) => d.message_json.includes("Xem trước"))).toBe(true);
+    expect(countRows("SELECT COUNT(*) AS n FROM asks")).toBe(0);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+  });
+
+  it("answers for real once switched to auto, with the same command", async () => {
+    const t = await start({ mode: "shadow" });
+    await t.say(CONTROL, BQL, "trạng thái");
+    t.bot.services.modes.set(FEATURE, "auto", { kind: "admin-page" }, "after the first check");
+    await t.say(CONTROL, BQL, "trạng thái");
+    await t.flush();
+    expect(textsTo(t, CONTROL).filter((x) => x.includes("phiên bản"))).toHaveLength(1);
+  });
+});
+
+describe("control-room: first roles", () => {
+  const members = [
+    { id: SELF, displayName: "Linglot", isSelf: true },
+    { id: "lan-bql", displayName: "Cô Lan", isSelf: false },
+    { id: "mai-bql", displayName: "Cô Mai", isSelf: false },
+  ];
+
+  it("grants bql to the humans of the pinned control group once, never to the bot, and admin to machine.yaml's ids", async () => {
+    const t = await start({ roles: false, classify: false });
+    t.channel.members.set(CONTROL, members);
+    await t.run(10 * 60_000);
+    expect(dir().hasRole("lan-bql", "bql")).toBe(true);
+    expect(dir().hasRole("mai-bql", "bql")).toBe(true);
+    expect(dir().hasRole(SELF, "bql")).toBe(false);
+    expect(dir().hasRole(ADMIN, "admin")).toBe(true);
+
+    // once: a person revoked later is not given the role again, and someone joining is only reported
+    dir().revokeRole("mai-bql", "bql");
+    t.channel.members.set(CONTROL, [...members, { id: "hanh-moi", displayName: "Cô Hạnh", isSelf: false }]);
+    t.channel.deliver({ kind: "group", threadId: CONTROL, senderId: "", groupEvent: { type: "member_joined", memberIds: ["hanh-moi"] } });
+    await t.run(30 * 60_000);
+    expect(dir().hasRole("mai-bql", "bql")).toBe(false);
+    expect(dir().hasRole("hanh-moi", "bql")).toBe(false);
+    expect(dir().hasRole("hanh-moi", "admin")).toBe(false);
+  });
+
+  it("names a later joiner in the morning message, and grants nothing", async () => {
+    const t = await start({ roles: false, classify: false, start: EARLY });
+    t.channel.members.set(CONTROL, members);
+    await t.run(10 * 60_000);
+    t.channel.members.set(CONTROL, [...members, { id: "hanh-moi", displayName: "Cô Hạnh", isSelf: false }]);
+    t.channel.deliver({ kind: "group", threadId: CONTROL, senderId: "", groupEvent: { type: "member_joined", memberIds: ["hanh-moi"] } });
+    await t.run(31 * 60_000);
+    const digest = textsTo(t, CONTROL).find((x) => x.includes("Tin buổi sáng"));
+    expect(digest).toContain("Thành viên mới trong phòng điều khiển");
+    expect(digest).toContain("Cô Hạnh");
+    expect(dir().hasRole("hanh-moi", "bql")).toBe(false);
+  });
+
+  it("never grants by the group's name: a group that only looks like the control room gives no roles", async () => {
+    const t = await start({ roles: false, classify: false, machine: { controlGroupId: undefined } });
+    t.channel.groups = [{ id: "g-lookalike", name: "XÂY ZALO LÀM VIỆC", memberCount: 3 }];
+    t.channel.members.set("g-lookalike", members);
+    await t.run(60 * 60_000);
+    expect(dir().group("g-lookalike")?.kind).toBe("control");
+    expect(dir().hasRole("lan-bql", "bql")).toBe(false);
+    expect(dir().hasRole("mai-bql", "bql")).toBe(false);
+  });
+});
+
+describe("control-room: the morning message", () => {
+  it("is one message at 07:30 even with 30 drafts, and reports what it should", async () => {
+    const t = await start({ start: EARLY, classify: false });
+    const alerts: AlertEvent[] = [];
+    t.bot.services.events.on("alert.raised", (e) => void alerts.push(e));
+    for (let i = 0; i < 30; i++) {
+      t.bot.services.outbox.enqueue(
+        { threadId: "g-b1-1", threadKind: "group", text: `nháp ${i}` },
+        { priority: 1, idempotencyKey: `draft-${i}`, feature: "group-registry", correlationId: "digest-test", forceDraft: true },
+      );
+    }
+    t.bot.services.alerts.raise({ level: "info", key: "k-info", titleVi: "Đã đồng bộ lại danh sách nhóm", detailVi: "x" });
+    t.bot.services.alerts.raise({ level: "warn", key: "k-warn", titleVi: "Đồng hồ máy bị lệch", detailVi: "x" });
+    t.bot.services.alerts.raise({ level: "critical", key: "k-crit", titleVi: "Cơ sở dữ liệu lỗi", detailVi: "x" });
+    // the drafts were made yesterday
+    db().prepare("UPDATE outbox SET created_at = ? WHERE state = 'draft'").run(vnDate(2026, 12, 20, 12, 0).toISOString());
+    await t.run(29 * 60_000);
+    expect(textsTo(t, CONTROL).filter((x) => x.includes("Tin buổi sáng"))).toHaveLength(0);
+    await t.run(2 * 60_000);
+    await t.flush();
+    const digests = textsTo(t, CONTROL).filter((x) => x.includes("Tin buổi sáng"));
+    expect(digests).toHaveLength(1);
+    const text = digests[0] as string;
+    expect(text).toContain("Tin nháp hôm qua: 30");
+    expect(text).toContain("sổ nhóm: 30 tin");
+    expect(text).toContain("Đã đồng bộ lại danh sách nhóm");
+    expect(text).toContain("Đồng hồ máy bị lệch");
+    expect(text).not.toContain("Cơ sở dữ liệu lỗi");
+    expect(text).toContain("Hôm qua bot đã gửi");
+    expect(text).toContain("Bot: chạy bình thường");
+    expect(text).not.toMatch(/GitHub/i);
+    // the info and warn alerts are reported once; the critical one was never the digest's
+    const left = (t.bot.services.alerts.digestItems(new Date(0))).map((a) => a.key);
+    expect(left).toEqual(["k-crit"]);
+  });
+
+  it("is a draft in shadow mode and leaves the alerts for the real one", async () => {
+    const t = await start({ mode: "shadow", start: EARLY, classify: false });
+    t.bot.services.alerts.raise({ level: "info", key: "k-info", titleVi: "Đã đồng bộ lại danh sách nhóm", detailVi: "x" });
+    await t.run(40 * 60_000);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Tin buổi sáng"))).toBe(false);
+    expect(countRows("SELECT COUNT(*) AS n FROM outbox WHERE state = 'draft' AND idempotency_key LIKE 'control-digest:%'")).toBe(1);
+    expect(t.bot.services.alerts.digestItems(new Date(0)).map((a) => a.key)).toContain("k-info");
+  });
+
+  it("is held, with a warning, while no control room is pinned", async () => {
+    const t = await start({ start: EARLY, classify: false, roles: false, machine: { controlGroupId: undefined } });
+    await t.run(40 * 60_000);
+    expect(t.channel.sent.some((m) => (m.text ?? "").includes("Tin buổi sáng"))).toBe(false);
+    expect(t.bot.services.alerts.digestItems(new Date(0)).some((a) => a.key === "control-room-no-control-room")).toBe(true);
+  });
+});
+
+describe("control-room: shipped files", () => {
+  it("has YAML defaults equal to the code defaults", () => {
+    const yaml = loadDefaultsYaml(new URL("../../config/defaults.yaml", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+    expect(yaml.values[FEATURE]).toEqual(CONTROL_ROOM_DEFAULTS);
+  });
+
+  it("defaults to the trial phase: broadcasts only to the test group, the morning message at 07:30", () => {
+    expect(CONTROL_ROOM_DEFAULTS).toEqual({ digestAt: "07:30", broadcastTargets: "test-only" });
+  });
+
+  it("has additive migrations whose tables carry the right prefix", () => {
+    for (const m of packMigrations) expect(lintAdditive(m.sql)).toEqual([]);
+    for (const m of controlRoomMigrations) {
+      expect(lintAdditive(m.sql)).toEqual([]);
+      expect(lintFeatureTables(m.sql, FEATURE)).toEqual([]);
+    }
+  });
+});

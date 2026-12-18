@@ -15,3 +15,10 @@ group-registry:
   _source:
     names: "Tên nhóm hiện có trên tài khoản; chỉ gợi ý, nhóm điều hành và nhóm thử nghiệm được chọn bằng mã nhóm trên trang quản trị"
     maxConfirmPerDay: "Một tin xác nhận mỗi ngày, tối đa 10 mục"
+
+control-room:
+  digestAt: "07:30"
+  broadcastTargets: test-only
+  _source:
+    digestAt: "Một tin tóm tắt mỗi sáng 07:30 vào nhóm điều hành"
+    broadcastTargets: "Giai đoạn 0: chỉ gửi vào nhóm thử nghiệm; đổi thành main-groups khi cô Hà đồng ý gửi vào nhóm chính"

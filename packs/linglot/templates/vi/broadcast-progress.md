@@ -1,0 +1,1 @@
+{{#if done}}Gửi xong: {{sent}}/{{total}} nhóm đã nhận tin.{{#if notSent}} {{notSent}} nhóm chưa nhận (bị bỏ qua hoặc lỗi).{{/if}}{{#if cancelled}} Việc gửi đã bị hủy giữa chừng.{{/if}}{{/if}}{{#if half}}Đã xử lý {{handled}}/{{total}} nhóm, đang gửi tiếp.{{/if}}

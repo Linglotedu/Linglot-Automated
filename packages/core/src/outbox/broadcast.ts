@@ -102,6 +102,11 @@ export class Broadcasts {
     return { id, needsConfirmation, finishesBefore2130 };
   }
 
+  /** Whether `count` threads could all be sent before quiet hours start today, judged now with the longest gap (for a preview). */
+  canFinishBeforeQuiet(count: number): boolean {
+    return this.finishesBeforeQuiet(count, this.deps.clock.now(), this.settings());
+  }
+
   /** Releases a broadcast that waited for approval. Confirming twice does nothing; a cancelled one cannot be confirmed. */
   confirm(id: string, by: string): void {
     const b = this.row(id);
