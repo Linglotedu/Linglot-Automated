@@ -9,7 +9,7 @@ const schema = z.object({
   testMode: z.boolean().default(false),
   testAllowList: z.array(z.string()).default([]),
   backupCopyDir: z.string().optional(),
-  releaseRepo: z.string().default("thaitri2005/Linglot-Automated"),
+  releaseRepo: z.string().default("linglotedu/Linglot-Automated"),
   controlGroupId: z.string().optional(),
   testGroupId: z.string().optional(),
   admins: z.array(z.string()).default([]),

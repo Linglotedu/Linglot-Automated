@@ -194,7 +194,7 @@ describe("first install", () => {
     expect(readdirSync(join(root, "versions"))).toEqual([VERSION]); // no staging leftovers
     expect(readFileSync(join(data(), "config", "machine.yaml"), "utf8")).toMatch(/^host: windows-service$/m);
     expect(src.seen.downloads).toBe(1);
-    expect(src.seen.repos).toEqual(["thaitri2005/Linglot-Automated"]);
+    expect(src.seen.repos).toEqual(["linglotedu/Linglot-Automated"]);
 
     // The service command is bin\node\node.exe bin\launcher\boot.mjs.
     const xml = readFileSync(join(root, "bin", "service", "LinglotAssistant.xml"), "utf8");

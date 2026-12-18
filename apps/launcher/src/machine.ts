@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /** The same default as `machine.yaml`'s schema in packages/core. */
-export const DEFAULT_RELEASE_REPO = "thaitri2005/Linglot-Automated";
+export const DEFAULT_RELEASE_REPO = "linglotedu/Linglot-Automated";
 
 /**
  * `releaseRepo` from `<dataDir>/config/machine.yaml`. The launcher has no YAML parser (Node built-ins only), so it reads

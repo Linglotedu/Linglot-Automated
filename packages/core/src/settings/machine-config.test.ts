@@ -17,7 +17,7 @@ const write = (text: string) => {
 describe("loadMachineConfig", () => {
   it("fills defaults when the file is missing", () => {
     expect(loadMachineConfig(dir)).toEqual({
-      host: "dev", dataDir: dir, adminPort: 47800, testMode: false, testAllowList: [], admins: [], releaseRepo: "thaitri2005/Linglot-Automated",
+      host: "dev", dataDir: dir, adminPort: 47800, testMode: false, testAllowList: [], admins: [], releaseRepo: "linglotedu/Linglot-Automated",
     });
   });
   it("fills defaults for a partial file and keeps given values", () => {

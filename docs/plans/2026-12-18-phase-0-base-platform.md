@@ -217,7 +217,7 @@ expect(() => parseNote("---\nkind: misc\n---\n…")).toThrow(/kind/);
 - [ ] **Step 2–4: FAIL → implement → PASS.**
 - [ ] **Step 5: `ci.yml`** — on every push and PR: `ubuntu-latest`, Node from `.nvmrc`, `npm ci`, `npm run check`, changes check against the latest release tag (`git describe --tags --match "v*" --abbrev=0`, falling back to the root commit). Concurrency group per ref.
 - [ ] **Step 6: `AGENTS.md` v1** — the nine-step process of §9.3 verbatim in substance, the "Never" list, the content/code care rules of §9.2, how to run `npm run check`, where change notes go. `CLAUDE.md` is exactly one line: `Read AGENTS.md and follow it.` `README.md`: what the project is, links to `docs/huong-dan/` and `docs/design/`.
-- [ ] **Step 7: Protect `main`**: `gh api -X PUT repos/thaitri2005/Linglot-Automated/branches/main/protection` with `allow_force_pushes=false`, `allow_deletions=false`, no required reviews, no required status checks (CI gates releases, not pushes). Verify with `gh api …/protection`.
+- [ ] **Step 7: Protect `main`**: `gh api -X PUT repos/linglotedu/Linglot-Automated/branches/main/protection` with `allow_force_pushes=false`, `allow_deletions=false`, no required reviews, no required status checks (CI gates releases, not pushes). Verify with `gh api …/protection`.
 - [ ] **Step 8: Commit and push**; CI green on GitHub. `"Add CI, change notes and agent instructions"`
 
 ---
@@ -299,7 +299,7 @@ expect(lintAdditive("CREATE TABLE IF NOT EXISTS x (id TEXT PRIMARY KEY)")).toEqu
   - `class SettingsRegistry { register<T>(scope: string, schema: z.ZodType<T>, defaults: unknown): void; effective<T>(scope: string, classId?: string): T; setOverride(scope, path: string, value: unknown, by: string, reason: string, classId?: string): void; clearOverride(scope, path, classId?): void; overrides(scope?): Override[]; hiddenDefaults(): { scope; path; default; override }[] }`
   - Precedence: defaults < global override < per-class override. `setOverride` validates the merged result with the scope's schema and throws `SettingsError` with `messageVi` on failure; nothing is stored then.
   - `loadDefaultsYaml(file: string): Record<string, unknown>` (top-level keys = scopes).
-  - `type MachineConfig = { host: "windows-service" | "linux-docker" | "dev"; dataDir: string; adminPort: number /*default 47800*/; testMode: boolean; testAllowList: string[]; backupCopyDir?: string; releaseRepo: string /*"thaitri2005/Linglot-Automated"*/ }`; `loadMachineConfig(dataDir: string): MachineConfig` from `data/config/machine.yaml`, zod-validated, defaults filled.
+  - `type MachineConfig = { host: "windows-service" | "linux-docker" | "dev"; dataDir: string; adminPort: number /*default 47800*/; testMode: boolean; testAllowList: string[]; backupCopyDir?: string; releaseRepo: string /*"linglotedu/Linglot-Automated"*/ }`; `loadMachineConfig(dataDir: string): MachineConfig` from `data/config/machine.yaml`, zod-validated, defaults filled.
 - Table `settings_override(scope, path, class_id, value_json, set_by, reason, set_at)`.
 
 - [ ] **Step 1: Failing tests**: effective = defaults when no override; class override beats global; invalid override (`postAt: "25:00"` against `zTime`) throws `SettingsError` whose `messageVi` contains `"25:00"` and stores nothing; `hiddenDefaults()` lists an override whose default later changed; machine config fills `adminPort: 47800` and rejects `host: "mac"`.

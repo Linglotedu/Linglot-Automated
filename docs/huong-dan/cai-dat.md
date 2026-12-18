@@ -23,7 +23,7 @@ GitHub là trang web nơi Tri cất mã nguồn và các bản Linglot. Cô khô
 
 ## Bước 1: Tải bộ cài
 
-1. Mở trình duyệt, vào trang https://github.com/thaitri2005/Linglot-Automated/releases/latest
+1. Mở trình duyệt, vào trang https://github.com/linglotedu/Linglot-Automated/releases/latest
 2. Ở phần **Assets** (tệp đính kèm), bấm vào **Linglot-CaiDat.zip** để tải về.
 3. Mở thư mục **Downloads** (Tải xuống), bấm chuột phải vào **Linglot-CaiDat.zip**, chọn **Properties** (Thuộc tính). Nếu ở dưới cùng có ô **Unblock** (Bỏ chặn), cô đánh dấu vào ô đó rồi bấm **OK**. Không có ô này thì bỏ qua.
 4. Bấm chuột phải vào **Linglot-CaiDat.zip**, chọn **Extract All…** (Giải nén tất cả…), rồi bấm **Extract** (Giải nén).
