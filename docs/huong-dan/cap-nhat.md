@@ -80,4 +80,4 @@ Từ trên xuống:
 5. **Lỗi và cảnh báo gần đây**: 20 cảnh báo mới nhất (Lúc, Mức, Nội dung). Mức là "Nghiêm trọng", "Chú ý" hoặc "Thông tin".
 6. **Báo lỗi cho Tri**: nút tạo gói nhật ký 3 ngày gần nhất và tình trạng máy, rồi nút **Tải gói báo lỗi về** để gửi Tri qua Zalo. Gói không có tin nhắn, khóa hay mật khẩu.
 
-Khôi phục thay toàn bộ dữ liệu hiện tại bằng một bản cũ, dữ liệu sau thời điểm đó sẽ mất. Cô chỉ làm khi Tri bảo.
+Khôi phục thay toàn bộ dữ liệu hiện tại bằng một bản cũ, dữ liệu sau thời điểm đó sẽ mất. Cô chỉ làm khi Tri bảo. Trước khi khôi phục, bot tự lưu dữ liệu hiện tại thành tệp `linglot-truoc-khoi-phuc-….tar.gz` trong bảng sao lưu; nếu chọn nhầm bản, cô khôi phục lại tệp đó theo cùng cách. Sau khi khôi phục, bot bỏ mọi tin chưa gửi và không chạy bù việc đã qua giờ, để không gửi trùng; một cảnh báo "Đã khôi phục từ bản sao lưu" cho biết đã bỏ bao nhiêu tin.

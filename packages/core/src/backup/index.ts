@@ -1,3 +1,4 @@
 export * from "./crypto.js";
 export * from "./backup.js";
 export * from "./nightly.js";
+export * from "./after-restore.js";

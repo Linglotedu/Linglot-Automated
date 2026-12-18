@@ -45,8 +45,9 @@ export type AdminDeps = {
   /**
    * Restores a backup. `file` is a bare file name that the page has already checked against the files listed in
    * `data/backups`; the implementation joins it with that folder and must stop the bot first (whole-file restore, M6).
+   * It first keeps the current data in `data/backups` and returns that file's name, so the page can say how to undo.
    */
-  restore?(file: string, passphrase?: string): Promise<void>;
+  restore?(file: string, passphrase?: string): Promise<string | void>;
   /**
    * Prepares a machine move: encrypted archive with secrets in `data/backups`, MOVED.txt, service disabled, and the
    * bot's own work stopped (Zalo, jobs, database). The process keeps serving the page; `finishMove` stops it.

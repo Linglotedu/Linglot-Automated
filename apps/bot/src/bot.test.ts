@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
-  defineAction, defineFeature, definePack, writeHeartbeat, loadMachineConfig, migrateDatabase, openDatabase, readHeartbeat, vnDate,
+  createBackup, restoreBackup, defineAction, defineFeature, definePack, writeHeartbeat, loadMachineConfig, migrateDatabase, openDatabase, readHeartbeat, vnDate,
   type Channel, type FeatureDef, type PackDef,
 } from "@linglot/core";
 import { createHost } from "@linglot/host";
@@ -281,6 +281,37 @@ describe("compose", () => {
     await bot.services.checkClock();
     expect(bot.status().familyHold).toBe("đồng hồ máy nhanh 10 phút");
   });
+
+  it("after a restore sends nothing that was queued or due in the backup, and tells the owner", async () => {
+    const bot = await makeBot();
+    const s = bot.services;
+    s.directory.upsertGroup({ zaloId: CONTROL, name: "Điều hành Linglot", memberCount: 4 });
+    s.modes.set("fixture-status", "auto", { kind: "admin-page" }, "test");
+    s.outbox.enqueue({ threadId: CONTROL, threadKind: "group", text: "Tin đã gửi sau bản sao lưu" }, { priority: 2, idempotencyKey: "old-1", feature: "fixture-status", correlationId: "c1" });
+    const past = new Date(clock.now().getTime() - 60 * 60_000).toISOString();
+    s.db.prepare("INSERT INTO jobs (key, feature, job_id, next_run_at) VALUES ('core-maintenance:integrity', 'core-maintenance', 'integrity', ?)").run(past);
+    s.db.prepare("INSERT INTO timers (key, at, handler_id, payload_json) VALUES ('t1', ?, 'nobody', '{}')").run(past);
+    const file = join(dir, "backups", "b.tar.gz");
+    await createBackup({ dataDir: dir, outFile: file, includeMedia: false, db: s.db, clock });
+    await bot.stop();
+    await restoreBackup({ clock, file, dataDir: dir, force: true });
+
+    const again = await makeBot();
+    await again.start();
+    await clock.advance(60_000);
+    expect(channel.sent).toEqual([]);
+    const db = again.services.db;
+    expect(db.prepare("SELECT state, reason FROM outbox").all()).toEqual([{ state: "skipped", reason: "restored from backup" }]);
+    const job = db.prepare("SELECT last_run_at, next_run_at FROM jobs WHERE key = 'core-maintenance:integrity'").get() as { last_run_at: string | null; next_run_at: string };
+    expect(job.last_run_at).toBeNull();
+    expect(new Date(job.next_run_at).getTime()).toBeGreaterThan(clock.now().getTime());
+    expect(db.prepare("SELECT COUNT(*) AS n FROM timers").get()).toEqual({ n: 0 });
+    const alert = db.prepare("SELECT level, detail_vi, detail_en FROM alerts WHERE key LIKE 'restore.settled:%'").all() as { level: string; detail_vi: string; detail_en: string }[];
+    expect(alert).toHaveLength(1);
+    expect(alert[0]!.detail_vi).toContain("1 tin chưa gửi đã bị bỏ");
+    expect(alert[0]!.detail_en).toContain("1 unsent messages were dropped");
+    expect(existsSync(join(dir, "RESTORED.json"))).toBe(false);
+  });
 });
 
 describe("admin page wiring", () => {
@@ -344,6 +375,40 @@ describe("admin page wiring", () => {
       expect(bot.status().phase).toBe("stopped");
       expect(existsSync(join(dir, "bot.lock"))).toBe(false);
       expect(existsSync(join(dir, "db", "linglot.sqlite"))).toBe(true);
+    } finally {
+      await admin.close();
+    }
+  });
+
+  it("keeps the data from just before a page restore in a file that restores it back", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    const admin = await adminFor(bot, () => {});
+    try {
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const base = `http://127.0.0.1:${admin.port}`;
+      const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+      const form = (fields: Record<string, string>) => ({ method: "POST", redirect: "manual" as const, headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: csrf, ...fields }).toString() });
+      await fetch(`${base}/bao-tri/sao-luu`, form({}));
+      const older = readdirSync(join(dir, "backups")).find((n) => n.endsWith(".tar.gz"))!;
+      bot.services.directory.upsertGroup({ zaloId: "g-moi", name: "Nhóm sau bản sao lưu", memberCount: 3 });
+      await clock.advance(60_000);
+      await fetch(`${base}/bao-tri/khoi-phuc`, form({ file: older, typed: "KHOI PHUC" }));
+      const kept = readdirSync(join(dir, "backups")).find((n) => n.startsWith("linglot-truoc-khoi-phuc-"))!;
+      expect(kept).toMatch(/^linglot-truoc-khoi-phuc-\d{8}-\d{6}\.tar\.gz$/);
+      const groups = (): string[] => {
+        const db = openDatabase(join(dir, "db", "linglot.sqlite"));
+        try {
+          return (db.prepare("SELECT zalo_id FROM dir_groups").all() as { zalo_id: string }[]).map((r) => r.zalo_id);
+        } finally {
+          db.close();
+        }
+      };
+      expect(groups()).not.toContain("g-moi");
+      await restoreBackup({ clock, file: join(dir, "backups", kept), dataDir: dir, force: true });
+      expect(groups()).toContain("g-moi");
     } finally {
       await admin.close();
     }

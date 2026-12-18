@@ -577,3 +577,13 @@ export const MAINT = {
   finishingHeading: t("Đang tắt hẳn bot trên máy này", "Switching the bot off for good on this computer"),
   finishingText: t("Có thể đóng trang này. Bảng điều khiển trên máy này sẽ không mở được nữa; đó là bình thường.", "You can close this page. The dashboard on this computer will not open any more; that is normal."),
 } as const;
+
+/** Restore and move safety (machine, restore, updates). */
+export const SAFE = {
+  restoreKeepNote: t(
+    "Trước khi khôi phục, bot tự lưu dữ liệu hiện tại thành một tệp linglot-truoc-khoi-phuc-….tar.gz; nếu chọn nhầm, khôi phục lại tệp đó theo cách này. Tin chưa gửi trong bản đã chọn sẽ bị bỏ để không gửi trùng.",
+    "Before restoring, the bot keeps the current data as a file linglot-truoc-khoi-phuc-….tar.gz; if you chose the wrong one, restore that file the same way. Unsent messages in the chosen copy are dropped so nothing is sent twice.",
+  ),
+  restoredKept: (name: string): T =>
+    t(`Đã khôi phục. Dữ liệu ngay trước đó được giữ trong tệp ${name}; khôi phục tệp đó nếu cần quay lại.`, `Restored. The data from just before is kept in the file ${name}; restore that file to go back.`),
+} as const;

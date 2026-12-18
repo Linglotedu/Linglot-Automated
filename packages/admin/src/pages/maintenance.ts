@@ -7,7 +7,7 @@ import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
 import { auditSettingChange } from "../settings-audit.js";
 import { backupFiles } from "../status-model.js";
-import { COMMON, LAYOUT, LEVEL, MAINT as M, SETTINGS } from "../strings.js";
+import { COMMON, LAYOUT, LEVEL, MAINT as M, SAFE, SETTINGS } from "../strings.js";
 import { buildSupportZip } from "../support.js";
 
 type AlertRowDb = { at: string; level: string; key: string; title_vi: string; detail_vi: string; title_en: string; detail_en: string; repeat_count: number };
@@ -83,7 +83,8 @@ ${files.slice(0, 10).map((f) => html`<tr><td>${f.name}</td><td>${formatVn(f.at, 
 <details id="khoi-phuc"><summary>${t(M.restoreFold)}</summary>
 ${ctx.deps.restore ? html`<form method="post" action="/bao-tri/khoi-phuc">${hiddenCsrf(ctx.csrf)}
 <p class="fix">${t(M.restoreWarn)}</p>
-<label for="restoreFile">${t(M.restoreFile)}</label><select id="restoreFile" name="file">${files.map((f) => html`<option value="${f.name}">${f.name} — ${formatVn(f.at, ctx.lang)}</option>`)}</select>
+<p>${t(SAFE.restoreKeepNote)}</p>
+<label for="restoreFile">${t(M.restoreFile)}</label><select id="restoreFile" name="file">${files.map((f) => html`<option value="${f.name}">${f.name} — ${formatVn(f.at, ctx.lang)} (${ago(f.at, now, ctx.lang)})</option>`)}</select>
 <label for="restorePass">${t(M.restorePass)}</label><input id="restorePass" type="password" name="passphrase" autocomplete="off">
 <label for="restoreTyped">${t(M.restoreWord)}</label><input id="restoreTyped" type="text" name="typed" autocomplete="off">
 <div class="row"><button type="submit" class="danger"${files.length === 0 ? " disabled" : ""}>${t(M.restore)}</button></div></form>`
@@ -260,8 +261,8 @@ const restore: Page = {
       ctx.flash(M.restoreNeedsWord, true);
     } else {
       try {
-        await ctx.deps.restore(file.name, ctx.form.get("passphrase") || undefined);
-        ctx.flash(M.restored);
+        const kept = await ctx.deps.restore(file.name, ctx.form.get("passphrase") || undefined);
+        ctx.flash(kept ? SAFE.restoredKept(kept) : M.restored);
       } catch (err) {
         ctx.log.error({ err }, "restore failed");
         ctx.flash(M.restoreFailed, true);

@@ -67,6 +67,13 @@ describe("backup and restore", () => {
     expect(leftovers(src)).toEqual([]);
   });
 
+  it("leaves a marker naming when the backup was made, so the next start sends nothing from it again", async () => {
+    const out = join(root, "b.tar.gz");
+    await createBackup({ dataDir: src, outFile: out, includeMedia: false, db, clock: testClock });
+    await restoreBackup({ clock: realClock, file: out, dataDir: dest });
+    expect(JSON.parse(readFileSync(join(dest, "RESTORED.json"), "utf8"))).toMatchObject({ backupCreatedAt: "2026-01-01T00:00:00.000Z" });
+  });
+
   it("refuses to overwrite an existing database unless forced", async () => {
     const out = join(root, "b.tar.gz");
     await createBackup({ dataDir: src, outFile: out, includeMedia: false, db, clock: testClock });

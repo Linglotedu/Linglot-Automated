@@ -8,7 +8,7 @@ import {
   openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
-  copyDatabase, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
+  copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
 } from "@linglot/core";
 import { aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
@@ -575,6 +575,12 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       services,
       status,
       start() {
+        // After a restore nothing in the older database may go out again (prefer loss over a duplicate).
+        const settled = settleAfterRestore(theDb3, dataDir, clock.now());
+        if (settled) {
+          logger.warn({ ...settled.counts }, "restored from a backup: unsent messages, broadcasts, past-due jobs and timers were dropped");
+          alerts.raise(settled.alert);
+        }
         scheduler.start();
         asks.resume();
         dispatcher.start();

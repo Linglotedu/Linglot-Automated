@@ -80,4 +80,4 @@ From top to bottom:
 5. **Recent errors and alerts**: the 20 newest alerts (When, Level, Details). The level is "Critical", "Warning" or "Information".
 6. **Report a problem to Tri**: a button that makes a bundle of the last 3 days of logs and the computer's state, then **Download the problem report** to send it to Tri over Zalo. It contains no messages, keys or passwords.
 
-Restoring replaces all current data with an older copy; anything after that time is lost. Only do it when Tri says so.
+Restoring replaces all current data with an older copy; anything after that time is lost. Only do it when Tri says so. Before restoring, the bot keeps the current data as a file `linglot-truoc-khoi-phuc-….tar.gz` in the backup table; if you chose the wrong copy, restore that file the same way. After a restore the bot drops every unsent message and does not catch up on jobs that are past due, so nothing is sent twice; an alert "Restored from a backup" says how many were dropped.

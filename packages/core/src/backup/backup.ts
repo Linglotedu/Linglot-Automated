@@ -4,6 +4,7 @@ import { join } from "node:path";
 import * as tar from "tar";
 import { integrityCheck, openDatabase, type Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
+import { writeRestoredMarker } from "./after-restore.js";
 import { decryptFile, encryptFile, isEncryptedBackup } from "./crypto.js";
 
 const DB_REL = join("db", "linglot.sqlite");
@@ -164,6 +165,7 @@ async function restoreBackupUnlocked(o: RestoreOptions): Promise<void> {
     if (result !== "ok") throw new Error(`Cơ sở dữ liệu trong bản sao lưu bị lỗi: ${result}`);
     if (secrets && o.host) await o.host.secretsImport(secrets);
 
+    const manifest = JSON.parse(await readFile(join(out, "manifest.json"), "utf8")) as Partial<BackupManifest>;
     for (const name of await readdir(out)) {
       if (name === "manifest.json") continue;
       const from = join(out, name);
@@ -177,6 +179,8 @@ async function restoreBackupUnlocked(o: RestoreOptions): Promise<void> {
         await rename(from, to);
       }
     }
+    // The next start skips what may already have been sent after this backup was made (prefer loss over a duplicate).
+    writeRestoredMarker(o.dataDir, { restoredAt: o.clock.now().toISOString(), ...(manifest.createdAt ? { backupCreatedAt: manifest.createdAt } : {}) });
   } finally {
     await rm(work, { recursive: true, force: true });
   }

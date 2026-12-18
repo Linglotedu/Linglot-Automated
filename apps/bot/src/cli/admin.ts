@@ -59,6 +59,10 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
     // is a bare name from data/backups.
     restore: async (file, passphrase) => {
       const path = join(dataDir, "backups", file);
+      // Undoable: the data from just before is kept first, while the database is still open. If that copy cannot be
+      // made nothing has changed yet, so the restore is refused and the bot keeps running.
+      const kept = `linglot-truoc-khoi-phuc-${stamp(clock)}.tar.gz`;
+      await createBackup({ dataDir, outFile: join(dataDir, "backups", kept), includeMedia: false, db: s.db, clock, version: o.version, host: machine.host });
       try {
         await bot.stop();
         const lock = acquireBotLock(dataDir, { startedAt: clock.now().toISOString() });
@@ -72,6 +76,7 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
       } finally {
         o.requestRestart();
       }
+      return kept;
     },
     // The move stops the bot's own work but not the process: the page stays up to hand out the move file (the data
     // folder is unreadable for the person), and `finishMove` stops the service once they have it. The launcher leaves
