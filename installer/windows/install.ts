@@ -4,7 +4,7 @@ import { homedir, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { MachineConfig } from "@linglot/core";
-import { createDirWithSddl, createFileWithSddl, createHost, DATA_SDDL, MARKER_SDDL, grantInstallReader, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, runCommand, setDirSddl, untrustedReason, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
+import { createDirWithSddl, createFileWithSddl, createHost, DATA_SDDL, MARKER_SDDL, rootGate, grantInstallReader, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, runCommand, setDirSddl, untrustedReason, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
 import { githubReleaseSource, readManifest, readPointer, readReleaseRepo, sha256File, tarExtract, VERIFIED_FILE, writePointer, type Extract, type ReleaseSource } from "@linglot/launcher";
 import { INSTALL_KEYS, parseEnvKeys, promptHidden, promptLine } from "./keys.js";
 import { userDesktop, writeShortcuts } from "./shortcuts.js";
@@ -190,9 +190,10 @@ export function findLink(dir: string): string | undefined {
  * access rules the installer sets. Nothing is changed here.
  */
 async function rootUntrusted(run: RunCommand, root: string, dataDir: string): Promise<string | undefined> {
-  if (isLink(root)) return "thư mục gốc là một liên kết (junction)";
-  const rootWhy = untrustedReason(await readOwnerAccessSddl(run, root), "root");
-  if (rootWhy !== undefined) return `quyền của thư mục gốc: ${rootWhy}`;
+  // The gate first: one handle gives attributes, owner and rules. Once the root is owned by SYSTEM or Administrators with
+  // a protected DACL, no ordinary user can change, swap or rename anything inside it, so the path checks below are stable.
+  const gate = await rootGate(run, root);
+  if (gate !== undefined) return gate.startsWith("reparse") ? "thư mục gốc là một liên kết (junction)" : `thư mục gốc: ${gate}`;
   const marker = join(root, ROOT_MARKER);
   if (!existsSync(marker) || isLink(marker) || !lstatSync(marker).isFile()) return "không có dấu của trình cài đặt (có thể lần cài trước bị dừng giữa chừng)";
   // One link only: a hard link to some other administrator-owned file would otherwise pass for the marker.
@@ -309,7 +310,11 @@ async function secureRoot(deps: InstallDeps, o: Options, dataDir: string, log: I
   if ((await createDirWithSddl(deps.run, root, ROOT_SDDL)) === "created") {
     // Created with its rules in one call; prove nothing slipped in between the existence check and the creation.
     const fresh = async (path: string, kind: "root" | "data"): Promise<string | undefined> => {
-      if (isLink(path) || !lstatSync(path).isDirectory()) return "là một liên kết (junction)";
+      try {
+        if (isLink(path) || !lstatSync(path).isDirectory()) return "là một liên kết (junction)";
+      } catch {
+        return "không đọc được thư mục";
+      }
       return untrustedReason(await readOwnerAccessSddl(deps.run, path), kind);
     };
     const rootWhy = (await fresh(root, "root")) ?? (readdirSync(root).length > 0 ? "không trống" : undefined);

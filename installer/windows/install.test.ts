@@ -34,9 +34,9 @@ const isLinkPath = (p: string): boolean => {
     return false;
   }
 };
-const creates = (c: Call, path: string): boolean => c.input?.includes("CreateDirectory") === true && c.input.includes(Buffer.from(path, "utf8").toString("base64"));
+const creates = (c: Call, path: string): boolean => c.input?.includes("[LinglotNative]::Create(") === true && c.input.includes(Buffer.from(path, "utf8").toString("base64"));
 
-function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall?: (c: Call) => void; hijackCreate?: (path: string) => boolean } = {}) {
+function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall?: (c: Call) => void; hijackCreate?: (path: string) => boolean; gate?: string } = {}) {
   const calls: Call[] = [];
   const sddl: Record<string, string> = { ...o.sddl };
   const state = { installed: 0, running: false, starts: 0, stops: 0 };
@@ -48,8 +48,20 @@ function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall
     if (cmd === "powershell") {
       const script = opts?.input ?? "";
       if (script.includes("IsInRole")) return ok(`${o.admin === false ? "False" : "True"} S-1-5-21-9999-9999-9999-500`);
-      const sddlOf = (): string => (/SddlForm\('([^']*)'\)/.exec(script)?.[1] ?? "").replace(/G:[A-Z]{2}/, "");
-      if (script.includes("CreateDirectory")) {
+      const sddlOf = (): string => (/(?:SddlForm|::Create)\((?:\$p, )?'([^']*)'\)/.exec(script)?.[1] ?? "").replace(/G:[A-Z]{2}/, "");
+      if (script.includes("[LinglotNative]::Gate(")) {
+        if (o.gate !== undefined) return ok(o.gate);
+        const p = pathIn(script);
+        let attrs = 0x10;
+        try {
+          const st = lstatSync(p);
+          attrs = st.isSymbolicLink() ? 0x410 : st.isDirectory() ? 0x10 : 0x20;
+        } catch {
+          return ok("GATE error=2");
+        }
+        return ok(`GATE attrs=0x${attrs.toString(16).padStart(8, "0")} sddl=${sddl[p] ?? DEFAULT_SDDL}`);
+      }
+      if (script.includes("[LinglotNative]::Create(")) {
         const p = pathIn(script);
         if (existsSync(p) || isLinkPath(p)) return { code: 4, stdout: "", stderr: "" };
         if (o.hijackCreate?.(p) === true) return ok(); // something else made it between the check and the call
@@ -638,5 +650,37 @@ describe("security fixes", () => {
     expect(systemTool("powershell", "C:\\Windows")).toBe(join("C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe"));
     expect(systemTool("explorer.exe", "C:\\Windows")).toBe(join("C:\\Windows", "explorer.exe"));
     expect(systemTool("C:\\Linglot\\bin\\service\\LinglotAssistant.exe", "C:\\Windows")).toBe("C:\\Linglot\\bin\\service\\LinglotAssistant.exe");
+  });
+});
+
+describe("root gate", () => {
+  const isGate = (c: Call): boolean => c.input?.includes("[LinglotNative]::Gate(") === true;
+
+  it("takes an existing root (ERROR_ALREADY_EXISTS) through the gate before any other check", async () => {
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    const again = deps();
+    again.win.state.installed = 1;
+    expect(await runInstall(["--user-sid", SID], again.d)).toBe(0);
+    const createAt = again.win.calls.findIndex((c) => creates(c, root));
+    const gateAt = again.win.calls.findIndex(isGate);
+    expect(createAt).toBeGreaterThan(-1);
+    expect(gateAt).toBe(createAt + 1); // "exists", then the gate, before any other read
+    expect(again.win.calls[gateAt]!.input).toContain(Buffer.from(root, "utf8").toString("base64"));
+  });
+
+  it.each([
+    ["a non-Administrators owner", "GATE attrs=0x00000010 sddl=O:S-1-5-21-5-5-5-1002D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"],
+    ["a reparse point", "GATE attrs=0x00000410 sddl=O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"],
+    ["a bad DACL", "GATE attrs=0x00000010 sddl=O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;AU)"],
+    ["an error", "GATE error=32"],
+  ])("refuses %s at the gate, with no call after it", async (_n, line) => {
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    const win = fakeWindows({ gate: line });
+    const { d, printed } = deps({ win });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(1);
+    const gateAt = win.calls.findIndex(isGate);
+    expect(gateAt).toBeGreaterThan(-1);
+    expect(win.calls).toHaveLength(gateAt + 1); // nothing read or changed after the gate
+    expect(printed.join("\n")).toContain("không an toàn");
   });
 });

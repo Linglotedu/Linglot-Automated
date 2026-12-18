@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fakeRun } from "../fake.test-helper.js";
-import { createDirWithSddl, createFileWithSddl, DATA_SDDL, grantInstallReader, MARKER_SDDL, parseSddl, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, setDirSddl, untrustedReason } from "./install-acl.js";
+import { createDirWithSddl, createFileWithSddl, DATA_SDDL, gateReason, grantInstallReader, rootGate, MARKER_SDDL, parseSddl, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, setDirSddl, untrustedReason } from "./install-acl.js";
 import { join } from "node:path";
 
 const b64 = (s: string): string => Buffer.from(s, "utf8").toString("base64");
@@ -43,14 +43,45 @@ describe("SDDL rules", () => {
   });
 });
 
+describe("root gate", () => {
+  const good = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)";
+  it("opens one handle without following a reparse point and without sharing DELETE, and reads everything from it", async () => {
+    const run = fakeRun(() => ({ stdout: `GATE attrs=0x00000010 sddl=${good}` }));
+    expect(await rootGate(run, "C:\\Linglot")).toBeUndefined();
+    const script = run.calls[0]!.o?.input ?? "";
+    expect(script).toContain("CreateFileW(path, 0x80 | 0x20000, 1 | 2, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero)");
+    expect(script).toContain("GetFileInformationByHandle(h, out info)");
+    expect(script).toContain("GetSecurityInfo(h, 1, 1 | 4,");
+    expect(script).toContain("[Console]::Out.Write([LinglotNative]::Gate($p))");
+  });
+
+  it.each([
+    ["a reparse point", `GATE attrs=0x00000410 sddl=${good}`, /reparse/],
+    ["a file", `GATE attrs=0x00000020 sddl=${good}`, /not a folder/],
+    ["an ordinary owner", "GATE attrs=0x00000010 sddl=O:S-1-5-21-1-2-3-1001D:PAI(A;OICI;FA;;;SY)", /owner/],
+    ["an unprotected DACL", "GATE attrs=0x00000010 sddl=O:BAD:AI(A;OICIID;FA;;;AU)", /protected/],
+    ["a foreign ACE", "GATE attrs=0x00000010 sddl=O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;AU)", /ACE/],
+    ["an error line", "GATE error=5", /unreadable \(error=5\)/],
+    ["anything else", "garbage", /unreadable/],
+  ] as const)("refuses %s", (_n, line, why) => {
+    expect(gateReason(line)).toMatch(why);
+  });
+
+  it("fails closed when PowerShell fails", async () => {
+    expect(await rootGate(fakeRun(() => ({ code: 1, stdout: `GATE attrs=0x00000010 sddl=${good}` })), "C:\\x")).toMatch(/unreadable/);
+  });
+});
+
 describe("Windows calls", () => {
   it("creates a folder with its descriptor in the same call, and reports one that already exists", async () => {
     const run = fakeRun(() => ({}));
     expect(await createDirWithSddl(run, "C:\\Linglot", ROOT_SDDL)).toBe("created");
     const script = run.calls[0]!.o?.input ?? "";
-    expect(script.indexOf("if (Test-Path -LiteralPath $p) { exit 4 }")).toBeLessThan(script.indexOf("CreateDirectory"));
-    expect(script).toContain("[IO.Directory]::CreateDirectory($p, $ds)");
-    expect(script).toContain(`SetSecurityDescriptorSddlForm('${ROOT_SDDL}')`);
+    expect(script).toContain("CreateDirectoryW(string path, ref SA sa)");
+    expect(script).toContain("ConvertStringSecurityDescriptorToSecurityDescriptorW");
+    expect(script).toContain(`$e = [LinglotNative]::Create($p, '${ROOT_SDDL}')`);
+    expect(script).toContain("if ($e -eq 183) { exit 4 }"); // ERROR_ALREADY_EXISTS
+    expect(script).not.toContain("Test-Path");
     expect(await createDirWithSddl(fakeRun(() => ({ code: 4 })), "C:\\Linglot", ROOT_SDDL)).toBe("exists");
     await expect(createDirWithSddl(fakeRun(() => ({ code: 1 })), "C:\\Linglot", ROOT_SDDL)).rejects.toThrow();
   });

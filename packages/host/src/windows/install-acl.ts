@@ -47,23 +47,104 @@ const checkSddl = (sddl: string): void => {
 };
 
 /**
- * Creates a folder with its complete security descriptor in the same call (`[IO.Directory]::CreateDirectory($p, $ds)`),
- * so it never exists with inherited rules. "exists" when anything is already at the path (nothing is changed then).
- * CreateDirectory itself succeeds on an existing folder, so a folder slipped in between the check and the call is
- * caught by the caller's checks afterwards (owner, rules, emptiness, links).
+ * Win32 calls compiled by Add-Type in the same PowerShell process: CreateDirectoryW with a SECURITY_ATTRIBUTES built
+ * from SDDL (the folder exists only with those rules), and a handle-based read of an existing folder (attributes, owner,
+ * DACL from one handle opened without following a reparse point and without sharing DELETE, so it cannot be swapped
+ * or renamed while it is read).
+ */
+const NATIVE = String.raw`
+using System;
+using System.Runtime.InteropServices;
+public static class LinglotNative {
+  [StructLayout(LayoutKind.Sequential)] public struct SA { public int nLength; public IntPtr sd; public int inherit; }
+  [StructLayout(LayoutKind.Sequential)] public struct INFO {
+    public uint attrs; public uint c1; public uint c2; public uint a1; public uint a2; public uint w1; public uint w2;
+    public uint serial; public uint sizeHigh; public uint sizeLow; public uint links; public uint idxHigh; public uint idxLow;
+  }
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool ConvertStringSecurityDescriptorToSecurityDescriptorW(string s, uint rev, out IntPtr sd, IntPtr size);
+  [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool ConvertSecurityDescriptorToStringSecurityDescriptorW(IntPtr sd, uint rev, uint info, out IntPtr s, IntPtr len);
+  [DllImport("advapi32.dll")]
+  static extern uint GetSecurityInfo(IntPtr h, int type, uint info, out IntPtr owner, out IntPtr group, out IntPtr dacl, out IntPtr sacl, out IntPtr sd);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern bool CreateDirectoryW(string path, ref SA sa);
+  [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+  static extern IntPtr CreateFileW(string path, uint access, uint share, IntPtr sa, uint disposition, uint flags, IntPtr template);
+  [DllImport("kernel32.dll", SetLastError = true)]
+  static extern bool GetFileInformationByHandle(IntPtr h, out INFO info);
+  [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll")] static extern IntPtr LocalFree(IntPtr p);
+
+  public static int Create(string path, string sddl) {
+    IntPtr sd;
+    if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl, 1, out sd, IntPtr.Zero)) return -1;
+    try {
+      SA sa = new SA(); sa.nLength = Marshal.SizeOf(typeof(SA)); sa.sd = sd; sa.inherit = 0;
+      return CreateDirectoryW(path, ref sa) ? 0 : Marshal.GetLastWin32Error();
+    } finally { LocalFree(sd); }
+  }
+
+  public static string Gate(string path) {
+    // FILE_READ_ATTRIBUTES | READ_CONTROL; share read and write, not delete; OPEN_EXISTING; BACKUP_SEMANTICS | OPEN_REPARSE_POINT
+    IntPtr h = CreateFileW(path, 0x80 | 0x20000, 1 | 2, IntPtr.Zero, 3, 0x02000000 | 0x00200000, IntPtr.Zero);
+    if (h == new IntPtr(-1)) return "GATE error=" + Marshal.GetLastWin32Error();
+    try {
+      INFO info;
+      if (!GetFileInformationByHandle(h, out info)) return "GATE error=" + Marshal.GetLastWin32Error();
+      IntPtr o, g, d, x, sd;
+      uint rc = GetSecurityInfo(h, 1, 1 | 4, out o, out g, out d, out x, out sd);
+      if (rc != 0) return "GATE error=" + rc;
+      try {
+        IntPtr str;
+        if (!ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, 1, 1 | 4, out str, IntPtr.Zero)) return "GATE error=" + Marshal.GetLastWin32Error();
+        try { return "GATE attrs=0x" + info.attrs.ToString("x8") + " sddl=" + Marshal.PtrToStringUni(str); } finally { LocalFree(str); }
+      } finally { LocalFree(sd); }
+    } finally { CloseHandle(h); }
+  }
+}
+`;
+
+const addNative = `Add-Type -TypeDefinition @'${NATIVE}'@`;
+
+/**
+ * Creates a folder with its complete security descriptor (CreateDirectoryW + SECURITY_ATTRIBUTES from SDDL), so it never
+ * exists with inherited rules. "exists" on ERROR_ALREADY_EXISTS (183): nothing is changed then.
  */
 export async function createDirWithSddl(run: RunCommand, path: string, sddl: string): Promise<"created" | "exists"> {
   checkSddl(sddl);
   const r = await powershell(run, [
     pathLine(path),
-    "if (Test-Path -LiteralPath $p) { exit 4 }",
-    "$ds = New-Object System.Security.AccessControl.DirectorySecurity",
-    `$ds.SetSecurityDescriptorSddlForm('${sddl}')`,
-    "[void][IO.Directory]::CreateDirectory($p, $ds)",
+    addNative,
+    `$e = [LinglotNative]::Create($p, '${sddl}')`,
+    "if ($e -eq 183) { exit 4 }",
+    "if ($e -ne 0) { exit 5 }",
   ]);
   if (r.code === 4) return "exists";
   if (r.code !== 0) throw new Error(`Could not create ${path} (code ${r.code})`);
   return "created";
+}
+
+const FILE_ATTRIBUTE_DIRECTORY = 0x10;
+const FILE_ATTRIBUTE_REPARSE_POINT = 0x400;
+
+/** Reads `GATE attrs=0x… sddl=…` and says why the folder fails the root rules, or undefined. Anything else fails closed. */
+export function gateReason(stdout: string): string | undefined {
+  const m = /^GATE attrs=0x([0-9a-f]{8}) sddl=(\S+)$/.exec(stdout.trim());
+  if (!m) return `unreadable (${/^GATE error=\d+$/.test(stdout.trim()) ? stdout.trim().slice(5) : "no answer"})`;
+  const attrs = Number.parseInt(m[1] as string, 16);
+  if ((attrs & FILE_ATTRIBUTE_REPARSE_POINT) !== 0) return "reparse point (junction)";
+  if ((attrs & FILE_ATTRIBUTE_DIRECTORY) === 0) return "not a folder";
+  return untrustedReason(m[2], "root");
+}
+
+/**
+ * The first check of an existing root: one handle, opened without following a reparse point and without sharing DELETE,
+ * gives its attributes, owner and DACL. Undefined when it passes; a reason otherwise (any error fails closed).
+ */
+export async function rootGate(run: RunCommand, path: string): Promise<string | undefined> {
+  const r = await powershell(run, [pathLine(path), addNative, "[Console]::Out.Write([LinglotNative]::Gate($p))"]);
+  return r.code === 0 ? gateReason(r.stdout) : `unreadable (code ${r.code})`;
 }
 
 /** Creates a new file (fails if anything is there) with its security descriptor set at creation, holding `text` (ASCII). */
