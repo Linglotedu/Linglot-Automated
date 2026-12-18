@@ -23,6 +23,22 @@ export function say(lang: UiLang, t: T): Safe {
   return raw(`${escapeHtml(t.vi)}<span class="en" lang="en">${escapeHtml(t.en)}</span>`);
 }
 
+const strong = (escaped: string): string => escaped.replace(/\*([^*\n]+)\*/gu, "<strong>$1</strong>");
+
+/**
+ * `say` for a text that marks its emphasis with `*…*` (only catalogue sentences that ask for it, never data alone):
+ * the marked part is bold in every language mode.
+ */
+export function sayRich(lang: UiLang, t: T): Safe {
+  if (lang === "vi") return raw(strong(escapeHtml(t.vi)));
+  if (lang === "en") return raw(strong(escapeHtml(t.en)));
+  if (t.vi === t.en) return raw(strong(escapeHtml(t.vi)));
+  return raw(`${strong(escapeHtml(t.vi))}<span class="en" lang="en">${strong(escapeHtml(t.en))}</span>`);
+}
+
+/** The two texts as one sentence each ("Việc cần làm: …" / "What to do: …"), so a label stays with its sentence. */
+export const join = (a: T, b: T): T => ({ vi: `${a.vi} ${b.vi}`, en: `${a.en} ${b.en}` });
+
 /**
  * A `T` as plain text, where no markup is allowed (an attribute, an `<option>`, the page title, a plain-text answer):
  * one language, or "Vietnamese / English".
@@ -35,3 +51,6 @@ export function plain(lang: UiLang, t: T): string {
 
 /** The same text in both languages (a name, a code, a number). */
 export const same = (s: string): T => ({ vi: s, en: s });
+
+/** A text whose values depend on the language too (a time that may read "không rõ" / "unknown"): each side built in its own language. */
+export const perLang = (f: (lang: "vi" | "en") => T): T => ({ vi: f("vi").vi, en: f("en").en });

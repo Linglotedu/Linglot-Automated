@@ -9,7 +9,7 @@ import { CHANNEL_FALLBACK, CHANNEL_REASON, signInWaitUntil } from "./strings.js"
  */
 export function channelReason(reason: string | undefined, retryAt?: Date): T {
   if (reason === undefined || reason === "") return CHANNEL_FALLBACK;
-  if (reason === CHANNEL_REASONS.signInWait && retryAt) return signInWaitUntil(formatVn(retryAt).slice(0, 5));
+  if (reason === CHANNEL_REASONS.signInWait && retryAt) return signInWaitUntil(formatVn(retryAt, "vi").slice(0, 5));
   const known = (CHANNEL_REASON as Record<string, T>)[reason];
   if (known !== undefined) return known;
   // `disconnected (1006)`: the code is for the log.

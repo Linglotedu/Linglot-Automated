@@ -1,12 +1,13 @@
 import { CHANNEL_REASONS, SIGN_IN_PER_HOUR, SignInRefusedError } from "@linglot/core";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
-import type { T } from "../i18n.js";
+import { join, perLang, type T } from "../i18n.js";
 import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { channelReason } from "../reasons.js";
 import { COMMON, ZALO } from "../strings.js";
 
-const hhmm = (d: Date): string => formatVn(d).slice(0, 5);
+/** "14:05" (a valid time reads the same in both languages). */
+const hhmm = (d: Date): string => formatVn(d, "vi").slice(0, 5);
 
 /**
  * The person's own way to a QR code, whatever the saved session does: offered whenever Zalo is not connected and no
@@ -62,7 +63,7 @@ const zalo: Page = {
     if (!ch.needsQr) {
       return { body: html`${heading}
 <div class="light bad"><span class="mark">✖</span><div><strong>${t(ZALO.lostTitle)}</strong>${why}
-<div class="fix">${t(COMMON.todo)} ${t(ZALO.lostFix)}</div></div></div>
+<div class="fix">${t(join(COMMON.todo, ZALO.lostFix))}</div></div></div>
 ${again}` };
     }
     const qr = ctx.deps.qr.latest();
@@ -77,7 +78,7 @@ ${again}` };
 ${again}` };
     }
     const now = ctx.clock.now();
-    const made: T = { vi: ZALO.qrMade(formatVn(qr.at), ago(qr.at, now, "vi")).vi, en: ZALO.qrMade(formatVn(qr.at), ago(qr.at, now, "en")).en };
+    const made: T = perLang((l) => ZALO.qrMade(formatVn(qr.at, l), ago(qr.at, now, l)));
     return {
       refresh: true,
       body: html`${heading}

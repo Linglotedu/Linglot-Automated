@@ -60,6 +60,15 @@ code { background: #eee; padding: 0 4px; }
 
 export type PageOptions = { title: T; path: string; body: Safe; flash?: { text: T; error?: boolean }[]; refresh?: boolean; lang: UiLang };
 
+/**
+ * The menu page a path belongs to (the longest menu prefix: `/bao-tri/cap-nhat` → `/bao-tri`), else `/`. The language
+ * switch goes back there; nothing outside the menu can be a target.
+ */
+export function menuPathOf(path: string): string {
+  const hit = NAV.filter((n) => n.path !== "/" && (path === n.path || path.startsWith(`${n.path}/`))).sort((a, b) => b.path.length - a.path.length)[0];
+  return hit?.path ?? "/";
+}
+
 /** The three positions of the language switch, each named in its own words; the default is Song ngữ. */
 const SWITCH: { lang: UiLang; label: T; hint?: T }[] = [
   { lang: "vi", label: LAYOUT.switchVi },
@@ -70,7 +79,7 @@ const SWITCH: { lang: UiLang; label: T; hint?: T }[] = [
 export function renderPage(o: PageOptions): string {
   const t = (x: T): Safe => say(o.lang, x);
   const nav = NAV.map((n) => html`<a href="${n.path}"${n.path === o.path ? raw(' aria-current="page"') : ""}>${t(n.label)}</a>`);
-  const back = encodeURIComponent(NAV.some((n) => n.path === o.path) ? o.path : "/");
+  const back = encodeURIComponent(menuPathOf(o.path));
   const langs = SWITCH.map((s, i) => html`${i > 0 ? " · " : ""}<a href="${LANG_PATH}?l=${s.lang}&amp;back=${raw(back)}"${s.lang === o.lang ? raw(' aria-current="true"') : ""}${s.hint ? html` title="${plain(o.lang, s.hint)}"` : ""}>${s.label.vi}</a>`);
   const flash = (o.flash ?? []).map((f) => html`<div class="flash${f.error ? " error" : ""}" role="status">${t(f.text)}</div>`);
   return html`<!doctype html>
@@ -123,7 +132,7 @@ export const hiddenCsrf = (csrf: string): Safe => html`<input type="hidden" name
 const VN = new Intl.DateTimeFormat("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit", year: "numeric", hourCycle: "h23" });
 
 /** `14:05 18/12/2026` in Vietnam time (the same in both languages); a missing or unreadable time in words. */
-export function formatVn(d: Date | string | undefined, lang: UiLang = "both"): string {
+export function formatVn(d: Date | string | undefined, lang: UiLang): string {
   if (d === undefined) return plain(lang, TIME.none);
   const date = typeof d === "string" ? new Date(d) : d;
   if (Number.isNaN(date.getTime())) return plain(lang, TIME.unknown);

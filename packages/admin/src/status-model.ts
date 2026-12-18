@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { KNOWN_SECRET_NAMES } from "@linglot/host";
 import type { Db } from "@linglot/core";
 import type { PageCtx } from "./ctx.js";
-import { same, type T } from "./i18n.js";
+import { perLang, type T } from "./i18n.js";
 import { ago, formatVn } from "./layout.js";
 import { channelReason } from "./reasons.js";
 import { LIGHTS } from "./strings.js";
@@ -50,8 +50,7 @@ export async function statusLights(ctx: PageCtx): Promise<Light[]> {
   const lights: Light[] = [];
 
   if (s.phase === "failed" || s.phase === "needs-attention") {
-    // The bot writes its own reason in Vietnamese only; it is shown as it is.
-    lights.push({ id: "bot", level: "bad", title: LIGHTS.botFailed, detail: s.reasonVi ? same(s.reasonVi) : LIGHTS.botFailedDetail, fix: LIGHTS.botFailedFix, fixPath: "/bao-tri" });
+    lights.push({ id: "bot", level: "bad", title: LIGHTS.botFailed, detail: s.reasonVi ? { vi: s.reasonVi, en: s.reasonEn ?? s.reasonVi } : LIGHTS.botFailedDetail, fix: LIGHTS.botFailedFix, fixPath: "/bao-tri" });
   } else if (s.phase === "starting") {
     lights.push({ id: "bot", level: "warn", title: LIGHTS.botStarting, detail: LIGHTS.botStartingDetail, fix: LIGHTS.botStartingFix });
   } else if (s.phase === "stopping" || s.phase === "stopped") {
@@ -73,22 +72,21 @@ export async function statusLights(ctx: PageCtx): Promise<Light[]> {
 
   const q = s.queue;
   if (s.familyHold) {
-    lights.push({ id: "queue", level: "warn", title: LIGHTS.queueHeld, detail: same(s.familyHold), fix: LIGHTS.queueHeldFix });
+    lights.push({ id: "queue", level: "warn", title: LIGHTS.queueHeld, detail: { vi: s.familyHold, en: s.familyHoldEn ?? s.familyHold }, fix: LIGHTS.queueHeldFix });
   } else {
     lights.push({ id: "queue", level: "ok", title: LIGHTS.queue(q.queued), detail: LIGHTS.drafts(q.drafts) });
   }
 
   const sent = lastSendAt(ctx.deps.bot.services.db);
-  const at = (d: Date): T => ({ vi: `${formatVn(d)} (${ago(d, now, "vi")})`, en: `${formatVn(d)} (${ago(d, now, "en")})` });
+  const at = (d: Date): T => perLang((l) => ({ vi: `${formatVn(d, l)} (${ago(d, now, l)})`, en: `${formatVn(d, l)} (${ago(d, now, l)})` }));
   lights.push({ id: "lastSend", level: "off", title: LIGHTS.lastSend, detail: sent ? at(sent) : LIGHTS.lastSendNone });
 
   const backups = backupFiles(ctx.deps.dataDir);
   const newest = backups[0];
   if (!newest) lights.push({ id: "backup", level: "warn", title: LIGHTS.backupNone, detail: LIGHTS.backupNoneDetail, fix: LIGHTS.backupNoneFix, fixPath: "/bao-tri" });
   else if (now.getTime() - newest.at.getTime() > BACKUP_STALE_MS) {
-    const when = formatVn(newest.at);
-    lights.push({ id: "backup", level: "warn", title: LIGHTS.backupOld, detail: { vi: LIGHTS.backupOldDetail(when, ago(newest.at, now, "vi")).vi, en: LIGHTS.backupOldDetail(when, ago(newest.at, now, "en")).en }, fix: LIGHTS.backupOldFix, fixPath: "/bao-tri" });
-  } else lights.push({ id: "backup", level: "ok", title: LIGHTS.backupOk, detail: LIGHTS.backupOkDetail(formatVn(newest.at)) });
+    lights.push({ id: "backup", level: "warn", title: LIGHTS.backupOld, detail: perLang((l) => LIGHTS.backupOldDetail(formatVn(newest.at, l), ago(newest.at, now, l))), fix: LIGHTS.backupOldFix, fixPath: "/bao-tri" });
+  } else lights.push({ id: "backup", level: "ok", title: LIGHTS.backupOk, detail: perLang((l) => LIGHTS.backupOkDetail(formatVn(newest.at, l))) });
 
   lights.push({ id: "version", level: "off", title: LIGHTS.version(ctx.deps.version), detail: s.dryRun ? LIGHTS.dryRun : LIGHTS.live });
   return lights;

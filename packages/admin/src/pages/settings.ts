@@ -2,11 +2,11 @@ import { AuditLog, foldVi, SettingsError, type SettingField } from "@linglot/cor
 import { KNOWN_SECRET_NAMES } from "@linglot/host";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
-import { same, type T } from "../i18n.js";
+import { perLang, same, type T } from "../i18n.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
 import { updateMachineYaml } from "../machine-yaml.js";
 import { auditSettingChange as audit, resetOverride as resetStored, SETTINGS_AUDIT_ACTION as AUDIT_ACTION } from "../settings-audit.js";
-import { COMMON, LAYOUT, SCOPE, SECRET_LABEL, SETTINGS as S } from "../strings.js";
+import { COMMON, FEATURES, LAYOUT, SCOPE, SECRET_LABEL, SETTINGS as S } from "../strings.js";
 
 const WITH_EXPIRY = new Set(["GITHUB_READ_TOKEN"]);
 const PRIVATE_REPO_ONLY = new Set(["GITHUB_READ_TOKEN"]);
@@ -20,7 +20,7 @@ async function secretStatus(ctx: PageCtx, name: string): Promise<{ text: T; leve
     const m = await ctx.deps.secrets.meta(name);
     if (!m) return { text: S.secretNone, level: "off" };
     if (m.unreadable) return { text: S.secretBad, level: "bad" };
-    return { text: S.secretSet(formatVn(m.setAt), m.expiresAt?.slice(0, 10)), level: "ok" };
+    return { text: perLang((l) => S.secretSet(formatVn(m.setAt, l), m.expiresAt?.slice(0, 10))), level: "ok" };
   } catch {
     return { text: S.secretBad, level: "bad" };
   }
@@ -56,11 +56,16 @@ function overridesSection(ctx: PageCtx): Safe {
   const problems = settings.validateOverrides();
   const named = (scope: string, path: string, classId: string): T => (classId ? S.ofClass(nameOf(ctx, scope, path), classId) : nameOf(ctx, scope, path));
   return html`<h2>${t(S.overridesHeading)}</h2>
-${problems.map((x) => html`<div class="light bad"><span class="mark">✖</span><div>${x.messageVi}</div></div>`)}
+${problems.map((x) => html`<div class="light bad"><span class="mark">✖</span><div>${t({ vi: x.messageVi, en: x.messageEn })}</div></div>`)}
 ${hidden.map((h) => html`<div class="light warn"><span class="mark">⚠</span><div>${t(S.newDefault(nameOf(ctx, h.scope, h.path), h.classId || undefined, JSON.stringify(h.default), JSON.stringify(h.override)))}</div></div>`)}
 ${list.length === 0 ? html`<p>${t(S.noOverrides)}</p>` : html`<table><tr><th>${t(S.colSetting)}</th><th>${t(S.colValue)}</th><th>${t(S.colWho)}</th><th></th></tr>
-${list.map((o) => html`<tr><td>${t(named(o.scope, o.path, o.classId))}</td><td><code>${JSON.stringify(o.value)}</code></td><td>${o.setBy}, ${formatVn(o.setAt, ctx.lang)}${o.reason ? html`<br>${o.reason}` : ""}</td>
+${list.map((o) => html`<tr><td>${t(named(o.scope, o.path, o.classId))}</td><td><code>${JSON.stringify(o.value)}</code></td><td>${o.setBy === "admin-page" ? t(S.byDashboard) : o.setBy}, ${formatVn(o.setAt, ctx.lang)}${o.reason ? html`<br>${t(knownReason(o.reason))}` : ""}</td>
 <td>${resetCell(ctx, o.scope, o.path, o.classId)}</td></tr>`)}</table>`}`;
+}
+
+/** A reason the dashboard itself stored (in Vietnamese), shown in the reader's language; any other reason as it is. */
+function knownReason(reason: string): T {
+  return [S.auditReason, S.byDashboard, FEATURES.auditReason].find((x) => x.vi === reason) ?? same(reason);
 }
 
 /** How the page may treat a stored override: by the edit class of its field (anything unlabelled is Tri's). */
@@ -259,7 +264,7 @@ ${error ? html`<p class="fix">${t(error)}</p>` : ""}
 <label for="testGroupId">${t(S.testGroup)}</label>${picker("testGroupId", machine.testGroupId)}
 <div class="row"><button type="submit"${groups.length === 0 ? " disabled" : ""}>${t(S.saveGroups)}</button></div></form>
 <h3>${t(S.allowHeading)}</h3>
-<p>${t(machine.testMode ? S.testModeOn : S.testModeOff)}</p>
+<p>${ctx.tb(machine.testMode ? S.testModeOn : S.testModeOff)}</p>
 ${allow.length === 0 ? html`<p>${t(S.noExtra)}</p>` : html`<ul>${allow.map((a) => html`<li>${a}</li>`)}</ul>`}`;
 }
 
@@ -370,8 +375,7 @@ const editSetting: Page = {
       settings.setOverride(scope, path, parsed.value, "admin-page", S.auditReason.vi);
     } catch (err) {
       if (!(err instanceof SettingsError)) throw err;
-      // The schema explains in Vietnamese only; it is shown inside both sentences.
-      ctx.flash(S.rejected(name, err.messageVi), true);
+      ctx.flash(S.badValue(name, { vi: err.messageVi, en: err.messageEn }), true);
       return { redirect: "/cai-dat" };
     }
     audit(ctx, scope, path, field.value, parsed.value);

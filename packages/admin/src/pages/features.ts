@@ -55,7 +55,7 @@ ${modes.map((f) => {
     return html`<section class="card" aria-label="${p(info.title)}">
 <h3>${t(info.title)} <small>(${f.feature})</small></h3>
 ${info.description ? html`<p>${t(info.description)}</p>` : ""}
-<p>${t(FEATURES.current(MODE[f.mode], MODE_HELP[f.mode]))}</p>
+<p>${ctx.tb(FEATURES.current(MODE[f.mode], MODE_HELP[f.mode]))}</p>
 ${modeForm(ctx, f.feature, f.mode, f.maxMode)}
 ${f.maxMode !== "auto" ? html`<p class="muted">${t(FEATURES.maxNote(MODE[f.maxMode]))}</p>` : ""}
 ${draftsOf(ctx, f.feature)}

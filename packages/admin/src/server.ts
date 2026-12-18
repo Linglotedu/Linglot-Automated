@@ -7,8 +7,8 @@ import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, ensureToken, hostAllowed, 
 import type { Page, PageCtx, PageResult } from "./ctx.js";
 import type { AdminDeps, AdminLog } from "./deps.js";
 import { html } from "./html.js";
-import { LANG_COOKIE, LANG_PATH, plain, say, uiLangOf, UI_LANGS, type T, type UiLang } from "./i18n.js";
-import { APP_JS, CSS, NAV, renderPage } from "./layout.js";
+import { LANG_COOKIE, LANG_PATH, plain, say, sayRich, uiLangOf, UI_LANGS, type T, type UiLang } from "./i18n.js";
+import { APP_JS, CSS, menuPathOf, renderPage } from "./layout.js";
 import { SERVER } from "./strings.js";
 import { featuresRoutes } from "./pages/features.js";
 import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.js";
@@ -155,7 +155,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     if (method === "GET" && url.pathname === LANG_PATH) {
       const want = url.searchParams.get("l") ?? "";
       const backParam = url.searchParams.get("back") ?? "/";
-      const back = NAV.some((n) => n.path === backParam) ? backParam : "/";
+      const back = menuPathOf(backParam);
       if (!(UI_LANGS as readonly string[]).includes(want)) return void (res.writeHead(303, { location: back }), res.end());
       return void (res.writeHead(303, { location: back, "set-cookie": `${LANG_COOKIE}=${want}; SameSite=Strict; Path=/; Max-Age=31536000` }), res.end());
     }
@@ -196,6 +196,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     const ctx: PageCtx = {
       deps, clock, log, csrf, query: url.searchParams, form, signIn, lang,
       t: (x) => say(lang, x),
+      tb: (x) => sayRich(lang, x),
       p: (x) => plain(lang, x),
       flash: (msg, error) => void flashes.push({ text: msg, ...(error ? { error } : {}) }),
     };

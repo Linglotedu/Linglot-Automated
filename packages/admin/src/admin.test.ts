@@ -604,11 +604,11 @@ describe("automatic update switch", () => {
 
   it("shows the daily time and pauses and resumes the automatic update, with an audit row", async () => {
     const page = await get("/bao-tri");
-    expect(page.body).toContain("Tự cập nhật: đang bật. Mỗi ngày lúc 03:00");
+    expect(page.body).toContain("Tự cập nhật: <strong>đang bật</strong>. Mỗi ngày lúc 03:00");
     expect((await post("/bao-tri/tu-cap-nhat", { auto: "off" })).status).toBe(303);
     const s = tb.bot.services.settings;
     expect(s.effective<{ auto: boolean }>("updates").auto).toBe(false);
-    expect((await get("/bao-tri")).body).toContain("Tự cập nhật: đang tạm dừng");
+    expect((await get("/bao-tri")).body).toContain("Tự cập nhật: <strong>đang tạm dừng</strong>");
     expect(new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => r.args)).toEqual([{ scope: "updates", path: "auto", old: true, new: false }]);
     await post("/bao-tri/tu-cap-nhat", { auto: "on" });
     expect(s.effective<{ auto: boolean }>("updates").auto).toBe(true);
@@ -718,7 +718,7 @@ describe("downloads (support bundle)", () => {
     const page = await get("/bao-tri");
     expect(page.body).toContain("Tải gói báo lỗi về");
     expect(page.body).toContain("gửi tệp này cho Tri qua Zalo");
-    expect(page.body).toMatch(/Gói gần nhất: linglot-bao-loi-\d{8}T\d{6}\.zip \(\d+ KB/);
+    expect(page.body).toMatch(/Gói gần nhất: <strong>linglot-bao-loi-\d{8}T\d{6}\.zip<\/strong> \(\d+ KB/);
     const newest = readdirSync(join(tb.dir, "support")).sort().at(-1) ?? "";
     const r = await download("/bao-tri/bao-loi/tai-ve");
     expect(r.status).toBe(200);
@@ -761,7 +761,7 @@ describe("machine move: download on the old machine, upload on the new one", () 
       expect(r.status, path).toBe(200);
       expect(r.body).toContain("Đã tạo tệp chuyển máy");
       expect(r.body).toContain("Tải tệp chuyển máy về");
-      expect(r.body).toContain("linglot-move-20261218T020000.lglbk (5 KB");
+      expect(r.body).toContain("<strong>linglot-move-20261218T020000.lglbk</strong> (5 KB");
       expect(r.body).toContain("Tắt hẳn bot trên máy này");
     }
     const dl = await new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; bytes: Buffer }>((resolve, reject) => {

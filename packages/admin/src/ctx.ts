@@ -28,6 +28,8 @@ export type PageCtx = {
   lang: UiLang;
   /** A catalogue text as HTML in the page's language. */
   t: (text: T) => Safe;
+  /** `t` for a catalogue sentence that marks a bold part with `*…*`. */
+  tb: (text: T) => Safe;
   /** A catalogue text as plain text (attributes, options), in the page's language. */
   p: (text: T) => string;
   /** Queues a message shown on the next page that is rendered. */

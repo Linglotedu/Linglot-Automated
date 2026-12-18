@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { foldVi, UPDATES_SCOPE, type UpdateSettings } from "@linglot/core";
 import { msgOf, type Page, type PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
-import { same, type T } from "../i18n.js";
+import { join as joinT, perLang, same, type T } from "../i18n.js";
 import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
 import { auditSettingChange } from "../settings-audit.js";
@@ -43,9 +43,12 @@ function updateSection(ctx: PageCtx): Safe {
   const recent = recentAlerts(ctx).filter((a) => a.key.startsWith("update-watch") && ctx.clock.now().getTime() - new Date(a.at).getTime() < DAY);
   const first = recent[0];
   return html`<h2>${t(M.updateHeading)}</h2>
-${first ? html`<div class="light bad"><span class="mark">✖</span><div><strong>${t(M.updateErrors)}</strong>${t(alertText(first).detail)}<div class="fix">${t(COMMON.todo)} ${t(M.updateErrorsFix)}</div></div></div>` : ""}
+${first ? html`<div class="light bad"><span class="mark">✖</span><div><strong>${t(M.updateErrors)}</strong>${t(alertText(first).detail)}<div class="fix">${t(joinT(COMMON.todo, M.updateErrorsFix))}</div></div></div>` : ""}
 ${link.connected ? "" : html`<div class="light off"><span class="mark">–</span><div>${t(M.noLauncher)}</div></div>`}
-${st ? html`<p>${t(M.updateState)} <strong>${st.messageVi}</strong> (${formatVn(st.at, ctx.lang)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})</p>` : html`<p>${t(M.noUpdateInfo)}</p>`}
+${st ? html`<p>${ctx.tb(perLang((l) => {
+    const tail = ` (${formatVn(st.at, l)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})`;
+    return { vi: `${M.updateState.vi} *${st.messageVi}*${tail}`, en: `${M.updateState.en} *${st.messageEn ?? st.messageVi}*${tail}` };
+  }))}</p>` : html`<p>${t(M.noUpdateInfo)}</p>`}
 <div class="row">${post(ctx, "/bao-tri/cap-nhat", M.updateNow)}${post(ctx, "/bao-tri/quay-lai", M.rollback, "", "secondary")}</div>
 ${autoUpdateBlock(ctx)}`;
 }
@@ -55,9 +58,9 @@ function autoUpdateBlock(ctx: PageCtx): Safe {
   const u = ctx.deps.bot.services.settings.effective<UpdateSettings>(UPDATES_SCOPE);
   return html`<h3>${t(M.autoHeading)}</h3>
 ${u.auto
-    ? html`<p>${t(M.autoOn(u.autoAt))}</p>
+    ? html`<p>${ctx.tb(M.autoOn(u.autoAt))}</p>
 ${post(ctx, "/bao-tri/tu-cap-nhat", M.autoPause, html`<input type="hidden" name="auto" value="off">`, "secondary")}`
-    : html`<p>${t(M.autoOff)}</p>
+    : html`<p>${ctx.tb(M.autoOff)}</p>
 ${post(ctx, "/bao-tri/tu-cap-nhat", M.autoResume, html`<input type="hidden" name="auto" value="on">`)}`}
 <p class="muted">${t(M.autoAtNote)}</p>`;
 }
@@ -110,9 +113,20 @@ ${rows.length === 0 ? html`<p>${t(M.noAlerts)}</p>` : html`<table><tr><th>${t(M.
 ${rows.map((r) => {
     const a = alertText(r);
     const n = r.repeat_count > 1 ? ` (×${r.repeat_count})` : "";
-    return html`<tr><td>${formatVn(r.at, ctx.lang)}</td><td>${t(LEVEL[r.level] ?? same(r.level))}</td><td><strong>${t({ vi: a.title.vi + n, en: a.title.en + n })}</strong>${t(a.detail)}</td></tr>`;
+    return html`<tr><td>${formatVn(r.at, ctx.lang)}</td><td>${t(LEVEL[r.level] ?? same(r.level))}</td><td><strong>${t({ vi: a.title.vi + n, en: a.title.en + n })}</strong><br>${t(a.detail)}</td></tr>`;
   })}</table>`}`;
 }
+
+/**
+ * An update note as the page shows it. Change notes are written Vietnamese, a blank line, then English, so a note splits
+ * there into its two languages; a note without the English part shows as it is in both.
+ */
+const noteText = (note: string): T => {
+  const at = note.indexOf("\n\n");
+  if (at < 0) return same(note);
+  const head = /^(Bản \S+: )/u.exec(note)?.[1] ?? "";
+  return { vi: note.slice(0, at), en: `${head.replace("Bản", "Version")}${note.slice(at + 2)}` };
+};
 
 /** Only the short reason: a raw error (older pauses stored it after a colon) stays in the log. The count is kept. */
 const pausedReason = (reason: string | null): T => M.pausedReason(/(\d+)/u.exec((reason ?? "").replace(/:[\s\S]*$/, ""))?.[1]);
@@ -137,7 +151,7 @@ function supportSection(ctx: PageCtx): Safe {
   return html`<h2 id="bao-loi">${t(M.supportHeading)}</h2>
 <p>${t(M.supportIntro)}</p>
 ${post(ctx, "/bao-tri/bao-loi", M.support)}
-${newest ? html`<div class="card"><p>${t(M.latestBundle(newest.name, size(newest.bytes), formatVn(newest.at)))}</p>
+${newest ? html`<div class="card"><p>${ctx.tb(perLang((l) => M.latestBundle(newest.name, size(newest.bytes), formatVn(newest.at, l))))}</p>
 <p><a class="button" href="/bao-tri/bao-loi/tai-ve" download>${t(M.downloadBundle)}</a></p>
 <p>${t(M.bundleHow)}</p></div>` : html`<p class="muted">${t(M.noBundle)}</p>`}`;
 }
@@ -162,7 +176,11 @@ const requestUpdate: Page = {
         body: html`<h2>${t(M.confirmUpdateHeading)}</h2>
 <div class="light warn"><span class="mark">⚠</span><div><strong>${t(M.confirmUpdateWarn)}</strong>${t(M.confirmDowntime)}</div></div>
 <h3>${t(M.notesHeading)}</h3>
-${st?.notesVi && st.notesVi.length > 0 ? html`<ul>${st.notesVi.map((n) => html`<li>${n}</li>`)}</ul>` : html`<p>${t(M.noNotes)} ${st ? st.messageVi : t(M.noNewVersion)}${st?.from && st.to ? ` (${st.from} → ${st.to})` : ""}</p>`}
+${st?.notesVi && st.notesVi.length > 0 ? html`<ul>${st.notesVi.map((n) => html`<li>${t(noteText(n))}</li>`)}</ul>` : html`<p>${t(perLang((l) => {
+          const tail = st?.from && st.to ? ` (${st.from} → ${st.to})` : "";
+          const state = st ? (l === "en" ? st.messageEn ?? st.messageVi : st.messageVi) : M.noNewVersion[l];
+          return { vi: `${M.noNotes.vi} ${state}${tail}`, en: `${M.noNotes.en} ${state}${tail}` };
+        }))}</p>`}
 <form method="post" action="/bao-tri/cap-nhat">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="confirm" value="yes">
 <div class="row"><button type="submit">${t(M.confirmUpdateYes)}</button> <a class="button secondary" href="/bao-tri">${t(COMMON.noGoBack)}</a></div></form>`,
       };
@@ -307,7 +325,7 @@ const resumeJob: Page = {
     scheduler.resume(key);
     const next = scheduler.list().find((j) => j.key === key)?.nextRunAt;
     ctx.log.info({ job: key }, "paused job resumed from the admin page");
-    ctx.flash(M.jobResumed(job.jobId, next ? formatVn(next) : undefined));
+    ctx.flash(perLang((l) => M.jobResumed(job.jobId, next ? formatVn(next, l) : undefined)));
     return { redirect: "/bao-tri" };
   },
 };
@@ -354,7 +372,7 @@ export const movedPage: Page = {
       body: html`<h2>${t(M.movedHeading)}</h2>
 <div class="light ok"><span class="mark">✔</span><div><strong>${t(M.movedStopped)}</strong>${t(M.movedStoppedDetail)}</div></div>
 ${f ? html`<ol>
-<li>${t(M.movedStep1(f.name, sizeVi(f.bytes)))}</li>
+<li>${ctx.tb(M.movedStep1(f.name, sizeVi(f.bytes)))}</li>
 <li>${t(M.movedStep2)}</li>
 <li>${t(M.movedStep3)}</li>
 </ol>

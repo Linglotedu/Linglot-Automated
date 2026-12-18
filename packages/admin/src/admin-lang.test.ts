@@ -84,7 +84,7 @@ beforeAll(async () => {
   if (job) tb.bot.services.scheduler.pause(job, "Lỗi 3 lần liên tiếp");
   mkdirSync(join(tb.dir, "support"), { recursive: true });
   writeFileSync(join(tb.dir, "support", "linglot-bao-loi-20261218T020000.zip"), "x");
-  tb.bot.services.settings.setOverride("updates", "autoAt", "04:00", "admin-page", "test");
+  tb.bot.services.settings.setOverride("updates", "autoAt", "04:00", "admin-page", "Sửa từ Bảng điều khiển");
   tb.bot.services.alerts.raise({ level: "warn", key: "k", titleVi: "Đồng hồ máy tính bị lệch", detailVi: "Chỉnh giờ.", titleEn: "The computer's clock is wrong", detailEn: "Fix the time." });
   tb.channel.takeover();
   tb.channel.takeover();
@@ -212,5 +212,30 @@ describe("the catalogue", () => {
       expect(x.en.trim(), path).not.toBe("");
       expect(VI_LETTERS.test(x.en.replace(names, "")), `${path}: ${x.en}`).toBe(false);
     }
+  });
+});
+
+describe("round 1 fixes on the page", () => {
+  it("names a change the dashboard made in the page's language, keeps bold values bold, and keeps a label with its sentence", () => {
+    const en = pages.get("en")?.get("/cai-dat") ?? "";
+    expect(en).toContain("Dashboard, ");
+    expect(en).toContain("Changed from the dashboard");
+    expect(pages.get("vi")?.get("/bao-tri")).toContain("Tự cập nhật: <strong>đang bật</strong>.");
+    expect(pages.get("en")?.get("/bao-tri")).toContain("Automatic update: <strong>on</strong>.");
+    expect(pages.get("both")?.get("/")).toMatch(/<div class="fix">Việc cần làm: [^<]+<span class="en" lang="en">What to do: /u);
+    expect(pages.get("vi")?.get("/bao-tri")).toMatch(/<strong>Đồng hồ máy tính bị lệch<\/strong><br>Chỉnh giờ\./u);
+  });
+
+  it("goes back to the menu section of the page the switch was used on", async () => {
+    const r = await fetchPage("/ngon-ngu?l=en&back=%2Fbao-tri%2Fcap-nhat", cookieFor("both"));
+    expect(r.headers.location).toBe("/bao-tri");
+    expect(pages.get("en")?.get("confirm update")).toContain("back=%2Fbao-tri\"");
+  });
+
+  it("shows a refused setting's reason in English on the English page", async () => {
+    await fetchPage("/cai-dat/sua", cookieFor("en"), "POST", form({ scope: "outbox", path: "globalPerMinute", value: "0", typed: "change" }));
+    const page = (await fetchPage("/cai-dat", cookieFor("en"))).body;
+    expect(page).toContain("Invalid value 0 for setting");
+    expect(leftoverVietnamese(visibleText(page))).toEqual([]);
   });
 });

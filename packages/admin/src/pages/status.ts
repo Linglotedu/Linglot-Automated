@@ -1,6 +1,6 @@
 import type { Page } from "../ctx.js";
 import { html } from "../html.js";
-import { same } from "../i18n.js";
+import { join, same } from "../i18n.js";
 import { statusLights, type LightLevel } from "../status-model.js";
 import { COMMON, STATUS } from "../strings.js";
 
@@ -21,7 +21,7 @@ const status: Page = {
 <ul class="lights">
 ${lights.map((l) => html`<li class="light ${l.level}">
 <span class="mark" aria-label="${p(COMMON.levelWord[l.level])}">${MARK[l.level]}</span>
-<div><strong>${t(l.title)}</strong>${t(l.detail)}${l.fix ? html`<div class="fix">${t(COMMON.todo)} ${t(l.fix)}${l.fixPath ? html` <a href="${l.fixPath}">${t(COMMON.open)}</a>` : ""}</div>` : ""}</div>
+<div><strong>${t(l.title)}</strong>${t(l.detail)}${l.fix ? html`<div class="fix">${t(join(COMMON.todo, l.fix))}${l.fixPath ? html` <a href="${l.fixPath}">${t(COMMON.open)}</a>` : ""}</div>` : ""}</div>
 </li>`)}
 </ul>
 ${unconfirmed.length === 0 ? html`<h2>${t(STATUS.toConfirm)}</h2><p>${t(STATUS.noneToConfirm)}</p>` : html`<h2>${t(STATUS.toConfirmCount(unconfirmed.length))}</h2>
