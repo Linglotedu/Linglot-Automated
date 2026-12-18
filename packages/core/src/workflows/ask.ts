@@ -11,6 +11,8 @@ import type { SchedulePort, PlatformLog } from "../features/feature.js";
 import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
 import { foldVi, normalizeVi } from "../time/normalize-vi.js";
 import type { Bi } from "../i18n/lang.js";
+import { PARTICLES, VOCATIVES } from "../i18n/politeness.js";
+import { PIPELINE_SETTINGS_DEFAULTS } from "../pipeline/settings.js";
 
 export type AskKind = "approval" | "question";
 export type AskOutcome = "approved" | "answered" | "rejected" | "expired";
@@ -49,6 +51,8 @@ export type AsksDeps = {
   commands: () => AskCommands;
   /** Where an approval goes when its approver names no person or thread (the control room). */
   defaultThreadId?: () => string | undefined;
+  /** The bot's names (setting `pipeline.names`), dropped around an answer. Default: the pipeline's default names. */
+  names?: () => string[];
   log: Pick<PlatformLog, "info" | "warn" | "error">;
 };
 
@@ -69,8 +73,34 @@ const UNCLEAR = { vi: "Linglot chưa rõ bạn trả lời yêu cầu nào — v
 const QUESTION_HINT = { vi: "(Trả lời bằng cách trích dẫn tin này hoặc ghi mã #E…)", en: "(Reply by quoting this message or writing the code #E…)" };
 const CODE_RE = /#([ae])(\d+)\b/giu;
 
+/** Who asked for what an approval would run (a person's Zalo id), if anyone. */
+function requesterOf(r: Row): string | undefined {
+  const c = JSON.parse(r.context_json) as { continuation?: { requester?: { kind?: string; zaloId?: string } } };
+  const who = c.continuation?.requester;
+  return who?.kind === "person" ? who.zaloId : undefined;
+}
+
 /** The question in both languages; an ask stored without English (older rows) shows its Vietnamese text. */
 const textOf = (r: Row): Bi => ({ vi: r.text_vi, en: r.text_en === "" ? r.text_vi : r.text_en });
+
+/**
+ * Drops what only wraps an answer, at its start and end: the bot's name, an @mention, politeness particles and forms of
+ * address ("@Linglot #A1 ok ạ", "dạ #A1 đồng ý cô"). The words are compared with their diacritics, so "à" (a question)
+ * and "có" stay. What is left must still be exactly an approval or rejection word.
+ */
+export function stripPoliteness(s: string, names: string[]): string {
+  const own = new Set(names.map((n) => foldVi(n)));
+  const wrap = (w: string): boolean => {
+    const bare = w.replace(/[.,!;:"'()]/gu, "");
+    return bare === "" || bare.startsWith("@") || own.has(foldVi(bare)) || PARTICLES.has(bare) || VOCATIVES.has(bare);
+  };
+  const words = s.normalize("NFC").toLowerCase().split(/\s+/u).filter((w) => w !== "");
+  let i = 0;
+  let j = words.length;
+  while (i < j && wrap(words[i]!)) i++;
+  while (j > i && wrap(words[j - 1]!)) j--;
+  return words.slice(i, j).join(" ");
+}
 
 /** Reduces a reply to the words that decide it: folded, punctuation and skin-tone marks dropped. */
 function decisionWord(s: string): string {
@@ -204,7 +234,16 @@ export class Asks implements AskPort {
     if (e.kind === "reaction") {
       if (e.reaction?.emoji !== "👍") return false;
       const ask = this.byMessage(e.reaction.targetMsgId);
-      if (!ask || ask.kind !== "approval" || !this.isAllowed(ask, e.senderId, e.threadId)) return false;
+      if (!ask) return this.thumbElsewhere(e, e.reaction.targetMsgId);
+      if (ask.kind !== "approval" || !this.isAllowed(ask, e.senderId, e.threadId)) return false;
+      // A 👍 from the person who asked is often "seen" or a slip; it never approves their own request.
+      if (requesterOf(ask) === e.senderId) {
+        this.reply(e, {
+          vi: `👍 của người gửi yêu cầu không tính là duyệt ${ask.code}. Muốn duyệt, gõ '${ask.code} ok', hoặc nhờ một người khác trong ban quản lý thả 👍 vào bản xem trước.`,
+          en: `A 👍 from the person who asked does not approve ${ask.code}. To approve, type '${ask.code} ok', or ask someone else in the management to put 👍 on the preview.`,
+        }, `ask-thumb-own:${ask.id}:${e.senderId}`);
+        return true;
+      }
       this.resolve(ask, { outcome: "approved" }, e);
       return true;
     }
@@ -226,6 +265,8 @@ export class Asks implements AskPort {
     if (named) {
       // A reply that names or quotes something never falls back to guessing another ask.
       if (!ask || !this.isAllowed(ask, e.senderId, e.threadId)) return false;
+      // Anywhere else (a class group, another group) the bot says nothing and the message flows on.
+      if (!this.answersHere(ask, e)) return false;
       if (ask.state !== "open") {
         this.reply(e, { vi: `Yêu cầu ${ask.code} đã được xử lý rồi.`, en: `Request ${ask.code} has already been dealt with.` }, `ask-closed:${ask.id}:${e.msgId}`);
         return true;
@@ -239,7 +280,7 @@ export class Asks implements AskPort {
 
   /** A bare approve/reject word that names no code and quotes nothing. Everything else needs a code or a quote. */
   private answerUnnamed(text: string, e: IncomingEvent): boolean {
-    const word = decisionWord(text);
+    const word = decisionWord(stripPoliteness(text, this.d.names?.() ?? PIPELINE_SETTINGS_DEFAULTS.names));
     const approve = APPROVE_WORDS.has(word);
     if (!approve && !REJECT_WORDS.has(word)) return false;
     const open = (this.d.db
@@ -261,14 +302,14 @@ export class Asks implements AskPort {
     const rest = normalizeVi(text.replace(own, " "));
     if (rest === "") return false;
     if (ask.kind === "approval") {
-      const word = decisionWord(rest);
+      const word = decisionWord(stripPoliteness(rest, this.d.names?.() ?? PIPELINE_SETTINGS_DEFAULTS.names));
       if (APPROVE_WORDS.has(word)) this.resolve(ask, { outcome: "approved" }, e);
       else if (REJECT_WORDS.has(word)) this.resolve(ask, { outcome: "rejected" }, e);
       else {
         // Not a strict yes or no: the approval stays open and the text is kept as a note.
         const notes = [...(JSON.parse(ask.notes_json) as unknown[]), { at: this.d.clock.now().toISOString(), by: e.senderId, text: rest }];
         this.d.db.prepare("UPDATE asks SET notes_json = ? WHERE id = ?").run(JSON.stringify(notes), ask.id);
-        this.reply(e, { vi: `Chưa duyệt ${ask.code}. Gõ 'ok' để duyệt hoặc 'không' để từ chối.`, en: `${ask.code} is not approved yet. Type 'ok' to approve or 'no' to reject.` }, `ask-notyet:${ask.id}:${e.msgId}`);
+        this.reply(e, { vi: `Chưa duyệt ${ask.code}. Gõ '${ask.code} ok' để duyệt hoặc '${ask.code} không' để từ chối.`, en: `${ask.code} is not approved yet. Type '${ask.code} ok' to approve or '${ask.code} no' to reject.` }, `ask-notyet:${ask.id}:${e.msgId}`);
       }
       return true;
     }
@@ -276,9 +317,30 @@ export class Asks implements AskPort {
     return true;
   }
 
+  /**
+   * A 👍 on a bot message that is not the approval itself but names an open approval's code (for example "waiting for
+   * approval (#A1)"): it approves nothing, and the person is told once how to approve. Any other 👍 flows on.
+   */
+  private thumbElsewhere(e: IncomingEvent, targetMsgId: string): boolean {
+    const sent = this.d.db.prepare("SELECT message_json FROM outbox WHERE sent_msg_id = ? LIMIT 1").get(targetMsgId) as { message_json: string } | undefined;
+    if (!sent) return false;
+    const text = (JSON.parse(sent.message_json) as { text?: string }).text ?? "";
+    for (const m of text.matchAll(CODE_RE)) {
+      if ((m[1] as string).toUpperCase() !== "A") continue;
+      const ask = this.d.db.prepare("SELECT * FROM asks WHERE code = ? AND state = 'open'").get(`#A${m[2] as string}`) as Row | undefined;
+      if (!ask || !this.isAllowed(ask, e.senderId, e.threadId) || !this.answersHere(ask, e)) continue;
+      this.reply(e, {
+        vi: `👍 này không nằm trên bản xem trước nên chưa duyệt ${ask.code}. Muốn duyệt, thả 👍 vào bản xem trước hoặc gõ '${ask.code} ok'.`,
+        en: `This 👍 is not on the preview, so ${ask.code} is not approved. To approve, put 👍 on the preview or type '${ask.code} ok'.`,
+      }, `ask-thumb-elsewhere:${ask.id}:${e.senderId}`);
+      return true;
+    }
+    return false;
+  }
+
   private reply(e: IncomingEvent, text: Bi, key: string): void {
     this.d.outbox.enqueue(
-      { threadId: e.threadId, threadKind: e.threadKind, text: text.vi, textEn: text.en, quote: e.ref },
+      { threadId: e.threadId, threadKind: e.threadKind, text: text.vi, textEn: text.en, ...(e.kind === "reaction" ? {} : { quote: e.ref }) },
       { priority: 1, idempotencyKey: key, feature: "core-ask", correlationId: `ask-reply:${e.msgId}` },
     );
   }
@@ -287,6 +349,12 @@ export class Asks implements AskPort {
     return this.d.db
       .prepare(`SELECT a.* FROM asks a JOIN ask_targets t ON t.ask_id = a.id WHERE t.msg_id = ?${anyState ? "" : " AND a.state = 'open'"} ORDER BY (a.state = 'open') DESC, a.created_at DESC LIMIT 1`)
       .get(msgId) as Row | undefined;
+  }
+
+  /** An approval or question is answered only in a thread it was sent to, or in a direct message to the bot. */
+  private answersHere(a: Row, e: IncomingEvent): boolean {
+    if (e.threadKind === "user") return true;
+    return this.d.db.prepare("SELECT 1 FROM ask_targets WHERE ask_id = ? AND thread_id = ?").get(a.id, e.threadId) !== undefined;
   }
 
   private isAllowed(a: Row, sender: string, threadId: string): boolean {

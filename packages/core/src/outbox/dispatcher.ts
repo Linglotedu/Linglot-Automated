@@ -50,6 +50,8 @@ const ACCOUNT_HOLD_EN = "Zalo is refusing sends from the Linglot account, so the
 export const STALE_REPLY_MS = 2 * 3_600_000;
 export const STALE_AFTER_DISCONNECT = "stale after disconnect";
 export const CHANNEL_DISCONNECTED = "channel disconnected";
+/** The reason on a row held by "dừng gửi" / "stop sending". */
+export const SENDING_STOPPED = "sending stopped";
 
 const vnDay = (d: Date): string => {
   const p = vnParts(d);
@@ -226,6 +228,18 @@ export class Dispatcher {
     return true;
   }
 
+  /**
+   * True (and the row's reason updated) while sending is stopped ("dừng gửi"): only the pinned control group and direct
+   * messages to staff still go out, so the people who stopped it can read the bot and approve "tiếp tục gửi".
+   */
+  private heldForStop(item: OutboxItem, audience: Audience): boolean {
+    if (!this.settings().paused) return false;
+    if (item.threadId === this.d.pinned?.().controlGroupId) return false;
+    if (item.threadKind === "user" && audience === "staff") return false;
+    if (item.reason !== SENDING_STOPPED) this.d.outbox.update(item.id, { reason: SENDING_STOPPED });
+    return true;
+  }
+
   private skip(item: OutboxItem, reason: string): void {
     this.d.outbox.update(item.id, { state: "skipped", reason });
     void this.d.bus.emit("send.skipped", { outboxId: item.id, reason });
@@ -314,7 +328,7 @@ export class Dispatcher {
         continue;
       }
       if (earlier === "pending") continue;
-      if (this.heldForClock(item, view.audience)) continue;
+      if (this.heldForClock(item, view.audience) || this.heldForStop(item, view.audience)) continue;
       const dueAt = [item.notBefore, item.nextAttemptAt].filter((x): x is Date => x !== undefined).sort((a, b) => b.getTime() - a.getTime())[0];
       if (dueAt && dueAt.getTime() > now.getTime()) {
         wakeAt(dueAt);
@@ -349,7 +363,7 @@ export class Dispatcher {
       this.skip(item, view.skip);
       return { sent: false, nextAt: now };
     }
-    if (this.heldForClock(item, view.audience)) return { sent: false };
+    if (this.heldForClock(item, view.audience) || this.heldForStop(item, view.audience)) return { sent: false };
     const verdict = this.d.limiter.canSend(item.threadId, view.audience, now, item.purpose, item.priority);
     if (!verdict.ok) {
       this.d.outbox.update(item.id, { reason: verdict.reason });

@@ -1,4 +1,4 @@
-import type { AlertEvent, Broadcasts, CommandBus, Drafts, Mode, Platform } from "@linglot/core";
+import type { AlertEvent, Broadcasts, CommandBus, Drafts, Mode, OutboxSettings, Platform } from "@linglot/core";
 import type { RosterSource } from "./roster/sheet-source.js";
 import { GoogleSheetRoster } from "./roster/sheet-source.js";
 import { StudentStore } from "./students.js";
@@ -28,6 +28,17 @@ export type LinglotServices = {
   groupClassified: (e: { groupId: string; kind: string; classId?: string }) => void;
   /** Names of work in progress, so a job and a command never sync at the same time. */
   busy: Set<string>;
+  /** When sending was stopped ("dừng gửi") and by whom; undefined while the bot sends normally. */
+  sendingStopped: () => { at: Date; by: string } | undefined;
+  /**
+   * "Dừng gửi": holds every send except to the control group and staff DMs, and cancels every running broadcast.
+   * Returns how far each cancelled broadcast had got. Safe to repeat.
+   */
+  stopSending: (by: string) => { sent: number; total: number }[];
+  /** "Tiếp tục gửi", after its approval: sending goes on. */
+  resumeSending: () => void;
+  /** The codes of the approvals still waiting for an answer (#A1, #A4), oldest first. */
+  openApprovals: () => string[];
 };
 
 export type LinglotPackOptions = {
@@ -93,5 +104,22 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     alert: (e) => fire(platform.events.emit("alert.raised", e)),
     groupClassified: (e) => fire(platform.events.emit("group.classified", e)),
     busy: new Set(),
+    sendingStopped: () => {
+      if (!platform.settings.effective<OutboxSettings>("outbox").paused) return undefined;
+      const o = platform.settings.overrides("outbox").find((r) => r.path === "paused" && r.classId === "");
+      return { at: new Date(o?.setAt ?? platform.clock.now().toISOString()), by: o?.setBy ?? "" };
+    },
+    stopSending: (by) => {
+      platform.settings.setOverride("outbox", "paused", true, by, "dừng gửi / stop sending");
+      const running = platform.db.prepare("SELECT id FROM broadcasts WHERE state IN ('running', 'pending_confirmation') ORDER BY created_at").all() as { id: string }[];
+      return running.map(({ id }) => {
+        platform.broadcasts.cancel(id, by);
+        const p = platform.broadcasts.progress(id);
+        return { sent: p.sent, total: p.total };
+      });
+    },
+    resumeSending: () => platform.settings.clearOverride("outbox", "paused"),
+    openApprovals: () =>
+      (platform.db.prepare("SELECT code FROM asks WHERE state = 'open' AND kind = 'approval' ORDER BY created_at").all() as { code: string }[]).map((r) => r.code),
   };
 }

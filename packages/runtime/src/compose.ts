@@ -7,7 +7,7 @@ import {
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, migrate, MigrationError, ModeRegistry, Limiter,
   openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
-  type AiClient, type AlertLimits, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
+  type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
 } from "@linglot/core";
@@ -478,6 +478,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       db, clock, schedule: scheduler, outbox, directory, events,
       commands: () => commands,
       defaultThreadId: () => machine.controlGroupId,
+      names: () => settings.effective<PipelineSettings>("pipeline").names,
       log: logger,
     });
     const commands: CommandBus = new CommandBus({

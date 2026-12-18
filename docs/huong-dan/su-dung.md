@@ -39,6 +39,8 @@ Bên dưới là các ô, mỗi ô một việc, có dấu ở đầu:
 
 Các ô gồm: Zalo (đã kết nối chưa), AI (đã có khóa chưa), Google (chưa dùng ở giai đoạn này), Hàng đợi (bao nhiêu tin chờ gửi, bao nhiêu bản nháp), Tin gửi gần nhất, Sao lưu, Phiên bản. Ô vàng hoặc đỏ luôn có dòng **"Việc cần làm: …"** và thường có chữ **Mở** để đi thẳng tới trang cần sửa.
 
+Phần **Đang chờ** cho biết bot đang chờ hay sắp làm gì: các mã #A chưa ai duyệt, các đợt gửi hàng loạt đang chạy (đã tới bao nhiêu nhóm), và dòng "Đang dừng gửi" nếu ai đó đã gõ "dừng gửi"; không có gì thì ghi "Không có việc gì đang chờ…". Tin giữ tới sáng thì xem bằng lệnh "Trạng thái" trong nhóm điều hành.
+
 Cuối trang là bảng **Nhóm cần xác nhận**: các nhóm Zalo bot đoán được loại và lớp nhưng chưa ai xác nhận.
 
 <!-- ảnh: trang Trạng thái (thêm khi cài trên máy thật, Task 33) -->
@@ -105,6 +107,8 @@ Nhóm điều hành là nhóm Zalo đã chọn ở trang Cài đặt (ô "Nhóm 
 | Xem bot đã gửi gì | `Đã gửi gì hôm nay` (thêm `lớp B1.7` nếu muốn) | `What was sent today` (thêm `class B1.7`) |
 | Gửi thông báo | `Gửi các nhóm B1.7, B2.2: nội dung` | `Send to groups B1.7, B2.2: message` |
 | Bỏ tin đang giữ | `Hủy tin giữ` | `Cancel held` |
+| Dừng ngay mọi tin bot đang gửi | `Dừng gửi` | `Stop sending` |
+| Cho bot gửi lại sau khi dừng | `Tiếp tục gửi` | `Resume sending` |
 | Xem bot làm được gì | `Hướng dẫn` hoặc `Giúp` | `Help` |
 | Đọc lại danh sách nhóm | `Đồng bộ nhóm` | `Sync groups` |
 | Xem nhóm đang chờ xác nhận | `Nhóm chưa khớp` | `Unmatched groups` |
@@ -162,6 +166,8 @@ Trial phase: messages go to the test group only.
 ```
 
 "Tình hình bot", "Status" hay "Bot status" cũng được.
+
+Khi có việc đang chờ, bot thêm từng dòng, ví dụ "Đang chờ duyệt: #A3.", "Đang giữ 1 tin gửi hàng loạt tới sáng: 2 nhóm, gửi lúc 07:00 22/12.", "Đang gửi hàng loạt: 3/10 nhóm đã nhận." và "Đang dừng gửi (từ 14:05 21/12)…". Không có dòng nào nghĩa là không có gì đang chờ.
 
 ### Hỏi bot đã gửi gì hôm nay
 
@@ -223,6 +229,8 @@ Cũng có thể ghi "tất cả nhóm chính" (hoặc "all main groups") hay "th
 
 Nội dung đã xem trước thì không sửa được. Muốn đổi chữ, cô trả lời "không" để hủy rồi gõ lệnh mới.
 
+**Dừng khẩn cấp.** Lỡ duyệt nhầm, hoặc thấy bot gửi gì không đúng, cô gõ `Dừng gửi` (không cần duyệt). Bot dừng ngay đợt gửi hàng loạt đang chạy và giữ lại mọi tin khác, chỉ còn gửi vào nhóm điều hành và nhắn riêng cho ban quản lý. Bot trả lời, ví dụ, "Đã dừng gửi: bot không gửi tin nào nữa, trừ vào nhóm điều hành. - Đợt gửi hàng loạt đã dừng: 3/10 nhóm đã nhận tin." Đợt đã dừng thì không chạy lại; muốn gửi tiếp cho các nhóm còn lại, cô gõ lệnh mới. Khi đang dừng, "Trạng thái" có dòng "Đang dừng gửi (từ 14:05 21/12)…" và lệnh "Gửi các nhóm" bị từ chối. Muốn bot gửi lại, cô gõ `Tiếp tục gửi`; bot xin duyệt bằng mã #A, và chỉ gửi lại sau khi ban quản lý duyệt. Những tin đã giữ trong lúc dừng sẽ được gửi đi khi đó.
+
 ### Xem bot làm được gì
 
 Cô gõ `Hướng dẫn` (hoặc "Giúp", "Help"). Bot trả lời danh sách các lệnh, tiếng Việt trước:
@@ -234,6 +242,8 @@ Phòng điều khiển làm được các việc sau (dành cho ban quản lý):
 - "Gửi các nhóm B1.7, B2.2: nội dung" hoặc "Gửi các nhóm tất cả nhóm chính: nội dung": mình đưa bản xem trước, ban quản lý trả lời "ok" kèm mã #A thì mới gửi.
 - Mỗi sáng 07:30 mình gửi một tin tóm tắt vào nhóm này.
 - "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng.
+- "Dừng gửi": dừng ngay mọi tin bot đang gửi (kể cả đợt gửi hàng loạt đang chạy), trừ tin vào nhóm này. Không cần duyệt.
+- "Tiếp tục gửi": cho bot gửi trở lại sau khi đã dừng; cần ban quản lý duyệt.
 
 The control room can do the following (for the management):
 - "Status": see how the bot is running.
@@ -242,7 +252,7 @@ The control room can do the following (for the management):
 
 ### Người không phải ban quản lý
 
-Nếu một người không có quyền gõ lệnh (và gọi bot), bot trả lời đúng một câu (kèm tiếng Anh): "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé." Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**.
+Nếu một người không có quyền gõ lệnh (và gọi bot), bot trả lời đúng một câu (kèm tiếng Anh): "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé." Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**. Phần này cũng liệt kê người còn quyền ban quản lý mà đã rời nhóm điều khiển (ghi "không còn trong nhóm điều khiển"): bỏ dấu rồi bấm **Lưu vai trò** để lấy lại quyền. Rời nhóm Zalo không tự mất quyền.
 
 ## Trả lời mã #A (duyệt)
 
@@ -250,15 +260,17 @@ Mỗi việc cần duyệt có một mã như **#A1**, **#A2**. Trong nhóm, cô
 
 1. Gõ mã kèm chữ ok: `#A1 ok`
 2. Bấm trả lời (trích dẫn) đúng tin xem trước rồi gõ `ok`.
-3. Thả biểu tượng 👍 vào tin xem trước.
+3. Thả biểu tượng 👍 vào chính tin xem trước. Cách này chỉ dành cho một người khác trong ban quản lý: 👍 của người gõ lệnh không tính, và 👍 vào tin khác (ví dụ tin "chờ duyệt (#A1)") cũng không tính. Khi đó bot nhắc một lần cách duyệt đúng.
 
 Bot trả lời "Đã duyệt #A1." (và "#A1 approved.") rồi bắt đầu làm.
 
 - Chữ dùng để duyệt: ok, oke, okay, yes, approve, đồng ý, duyệt, chuẩn, 👍.
 - Chữ dùng để từ chối: không, no, reject, từ chối, hủy, cancel. Ví dụ `#A1 không`. Bot trả lời "#A1 đã bị từ chối."
-- Câu khác, ví dụ "#A1 ok nhưng đổi giờ" hay "#A1 yess", **không** phải là duyệt: chữ duyệt phải đúng y như danh sách trên. Bot trả lời "Chưa duyệt #A1. Gõ 'ok' để duyệt hoặc 'không' để từ chối."
+- Tên bot, lời gọi @Linglot và các tiếng lễ phép quanh chữ duyệt không sao: `@Linglot #A1 ok ạ`, `dạ #A1 đồng ý`, `#A1 ok nhé cô` đều là duyệt.
+- Câu khác, ví dụ "#A1 ok nhưng đổi giờ", "#A1 ok à" hay "#A1 yess", **không** phải là duyệt: chữ duyệt phải đúng y như danh sách trên. Bot trả lời "Chưa duyệt #A1. Gõ '#A1 ok' để duyệt hoặc '#A1 không' để từ chối."
 - Chỉ gõ "ok" trống không trong nhóm thì bot không biết cô duyệt việc nào, nên phải kèm mã hoặc trích dẫn.
 - Sau 24 giờ không ai duyệt, bot báo "#A1 đã hết hạn, chưa có gì được gửi."
+- Chỉ trả lời mã #A trong nhóm nhận bản xem trước (thường là nhóm điều hành) hoặc nhắn riêng cho bot. Gõ mã ở nhóm khác, ví dụ nhóm lớp, thì bot không làm gì và không trả lời ở đó.
 
 ## Trả lời mã #G (xác nhận nhóm)
 

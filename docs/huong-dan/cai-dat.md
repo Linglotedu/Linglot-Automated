@@ -126,11 +126,10 @@ Sau khi Zalo đã đăng nhập, cô bấm nút **Cài đặt** trên thanh menu
 2. **Cài đặt đã chỉnh riêng**: lúc mới cài ghi "Chưa chỉnh gì riêng: mọi cài đặt đang theo mặc định."
 3. **Sửa cài đặt**: mọi cài đặt của bot, mỗi nhóm một dòng gập. Lúc cài đặt cô không cần sửa gì ở đây; cách sửa ở [Sử dụng hằng ngày](su-dung.md).
 4. **Nhóm điều khiển và nhóm thử nghiệm**:
-   1. Ở ô **Nhóm điều khiển**, chọn nhóm Zalo ban quản lý dùng để ra lệnh cho bot (trong tin nhắn của bot gọi là "nhóm điều hành").
-   2. Ở ô **Nhóm thử nghiệm**, chọn nhóm "Linglot – Thử nghiệm".
-   3. Bấm **Lưu hai nhóm**. Trang báo "Đã lưu. Nhóm điều khiển có hiệu lực ngay; nhóm thử nghiệm có hiệu lực sau khi khởi động lại bot."
-   4. Khởi động lại máy tính một lần để nhóm thử nghiệm có hiệu lực.
-5. **Người và vai trò**: danh sách thành viên nhóm điều khiển. Đánh dấu ô **là ban quản lý** cho những người được duyệt tin, rồi bấm **Lưu vai trò**. Lần đầu bot nhận ra nhóm điều khiển, mọi thành viên lúc đó đều tự được làm ban quản lý một lần; ai vào nhóm sau thì cô đánh dấu ở đây.
+   1. Ở ô **Nhóm điều khiển**, chọn nhóm Zalo ban quản lý dùng để ra lệnh cho bot (trong tin nhắn của bot gọi là "nhóm điều hành"). Mỗi nhóm hiện kèm số thành viên và loại nhóm bot nhận ra, ví dụ "Testing ground (3 thành viên, nhóm thử nghiệm)". Nhóm lớp chính, nhóm riêng của học viên và nhóm 1-1 không có trong danh sách: những nhóm có phụ huynh, học viên không bao giờ chọn được ở đây.
+   2. Ở ô **Nhóm thử nghiệm**, chọn nhóm "Testing ground".
+   3. Gõ chữ `THAY DOI` (hoặc `CHANGE`) vào ô xác nhận, rồi bấm **Lưu hai nhóm**. Trang báo tên hai nhóm đã chọn và số thành viên, ví dụ "Đã lưu: nhóm điều khiển “Điều hành” (3 thành viên), nhóm thử nghiệm “Testing ground” (3 thành viên). Có hiệu lực ngay." Cô xem lại tên: chọn nhầm thì chọn lại và lưu lần nữa.
+5. **Người và vai trò**: danh sách thành viên nhóm điều khiển. Ở trong nhóm không tự cho ai quyền gì: cô đánh dấu ô **là ban quản lý** cho những người được ra lệnh và duyệt tin, rồi bấm **Lưu vai trò**. Khi chưa ai được đánh dấu, trang ghi "Chưa ai là ban quản lý…". Người có quyền mà không ở nhóm điều khiển (đã rời nhóm, hay sau khi đổi nhóm) vẫn hiện ở cuối bảng, ghi "không còn trong nhóm điều khiển": bỏ dấu rồi bấm **Lưu vai trò** để lấy lại quyền. Đổi sang nhóm điều khiển khác thì trang nêu tên những người như vậy.
 
 <!-- ảnh: trang Cài đặt (thêm khi cài trên máy thật, Task 33) -->
 

@@ -313,21 +313,17 @@ describe("control-room: first roles", () => {
     { id: "mai-bql", displayName: "Cô Mai", isSelf: false },
   ];
 
-  it("grants bql to the humans of the pinned control group once, never to the bot, and admin to machine.yaml's ids", async () => {
+  it("gives nobody a role for being in the control group (the owner ticks the management on the page); admin goes to machine.yaml's ids", async () => {
     const t = await start({ roles: false, classify: false });
     t.channel.members.set(CONTROL, members);
-    await t.run(10 * 60_000);
-    expect(dir().hasRole("lan-bql", "bql")).toBe(true);
-    expect(dir().hasRole("mai-bql", "bql")).toBe(true);
+    await t.run(30 * 60_000);
+    expect(dir().hasRole("lan-bql", "bql")).toBe(false);
+    expect(dir().hasRole("mai-bql", "bql")).toBe(false);
     expect(dir().hasRole(SELF, "bql")).toBe(false);
     expect(dir().hasRole(ADMIN, "admin")).toBe(true);
-
-    // once: a person revoked later is not given the role again, and someone joining is only reported
-    dir().revokeRole("mai-bql", "bql");
     t.channel.members.set(CONTROL, [...members, { id: "hanh-moi", displayName: "Cô Hạnh", isSelf: false }]);
     t.channel.deliver({ kind: "group", threadId: CONTROL, senderId: "", groupEvent: { type: "member_joined", memberIds: ["hanh-moi"] } });
     await t.run(30 * 60_000);
-    expect(dir().hasRole("mai-bql", "bql")).toBe(false);
     expect(dir().hasRole("hanh-moi", "bql")).toBe(false);
     expect(dir().hasRole("hanh-moi", "admin")).toBe(false);
   });
@@ -1027,5 +1023,124 @@ describe("control-room: English commands and forgiving typing", () => {
     }
     await t.flush();
     expect(textsTo(t, CONTROL).slice(before)).toEqual([]);
+  });
+});
+
+describe("control-room: stop and resume sending", () => {
+  const BODY = "Mai cả lớp nghỉ học, thứ Tư học bù nhé.";
+  const MAIN = { groups: 4, settings: { "control-room.broadcastTargets": "main-groups" } };
+  const familyQueued = (t: TestBot, key: string) =>
+    t.bot.services.outbox.enqueue({ threadId: "g-b1-4", threadKind: "group", text: "Nhắc lịch học" }, { priority: 2, idempotencyKey: key, feature: "core-ask", correlationId: key });
+
+  it("'dừng gửi' stops a running broadcast at once, holds every send except the control room, and needs no approval", async () => {
+    const t = await start(MAIN);
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1, B1.2, B1.3, B1.4: ${BODY}`);
+    await t.flush();
+    await t.say(CONTROL, BQL, "#A1 ok");
+    for (let i = 0; i < 60 && sentBroadcastItems().length < 1; i++) await t.run(5_000);
+    expect(sentBroadcastItems()).toHaveLength(1);
+    await t.say(CONTROL, BQL, "Dừng gửi");
+    await t.flush();
+    const reply = textsTo(t, CONTROL).find((x) => x.startsWith("Đã dừng gửi")) ?? "";
+    expect(reply).toContain("1/4");
+    expect(reply).toContain("tiếp tục gửi");
+    familyQueued(t, "family-1");
+    await t.run(15 * 60_000);
+    expect(sentBroadcastItems()).toHaveLength(1);
+    expect(t.channel.sent.some((m) => m.threadId === "g-b1-4")).toBe(false);
+    expect(db().prepare("SELECT state FROM broadcasts").all()).toEqual([{ state: "cancelled" }]);
+    // The control room still hears from the bot, and the status says sending is stopped.
+    await t.say(CONTROL, BQL, "trạng thái");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("Đang dừng gửi");
+  });
+
+  it("'tiếp tục gửi' needs an approval, then what was held goes out", async () => {
+    const t = await start(MAIN);
+    await t.say(CONTROL, BQL, "dừng gửi");
+    await t.flush();
+    familyQueued(t, "family-2");
+    await t.run(10 * 60_000);
+    expect(t.channel.sent.some((m) => m.threadId === "g-b1-4")).toBe(false);
+    await t.say(CONTROL, BQL, "tiếp tục gửi");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => /#A\d+/.test(x) && x.includes("gửi tin trở lại"))).toBe(true);
+    await t.run(10 * 60_000);
+    expect(t.channel.sent.some((m) => m.threadId === "g-b1-4")).toBe(false);
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(10 * 60_000);
+    expect(t.channel.sent.some((m) => m.threadId === "g-b1-4")).toBe(true);
+    await t.say(CONTROL, BQL, "trạng thái");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).not.toContain("Đang dừng gửi");
+  });
+
+  it("refuses a new broadcast while sending is stopped, and says how to resume", async () => {
+    const t = await start(MAIN);
+    await t.say(CONTROL, BQL, "stop sending");
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1: ${BODY}`);
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("tiếp tục gửi");
+    expect(countRows("SELECT COUNT(*) AS n FROM asks")).toBe(0);
+  });
+
+  it("'tiếp tục gửi' when nothing is stopped asks nothing", async () => {
+    const t = await start(MAIN);
+    await t.say(CONTROL, BQL, "resume sending");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("không dừng gửi");
+    expect(countRows("SELECT COUNT(*) AS n FROM asks")).toBe(0);
+  });
+
+  it("changes nothing in shadow mode or for someone without the role", async () => {
+    const t = await start({ ...MAIN, mode: "shadow" });
+    dir().grantRole(OUTSIDER, "staff");
+    await t.say(CONTROL, OUTSIDER, "dừng gửi");
+    await t.say(CONTROL, BQL, "dừng gửi");
+    await t.flush();
+    expect(t.bot.services.settings.effective<{ paused: boolean }>("outbox").paused).toBe(false);
+  });
+});
+
+describe("control-room: status shows what is waiting", () => {
+  const BODY = "Mai cả lớp nghỉ học, thứ Tư học bù nhé.";
+  const MAIN = { groups: 4, settings: { "control-room.broadcastTargets": "main-groups" } };
+  const status = async (t: TestBot): Promise<string> => {
+    await t.say(CONTROL, BQL, "trạng thái");
+    await t.flush();
+    return textsTo(t, CONTROL).filter((x) => x.includes("phiên bản")).at(-1) ?? "";
+  };
+
+  it("lists the open approvals by code", async () => {
+    const t = await start(MAIN);
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1: ${BODY}`);
+    await t.say(CONTROL, BQL, "tiếp tục gửi");
+    await t.flush();
+    expect(await status(t)).toContain("Đang chờ duyệt: #A1.");
+  });
+
+  it("lists a broadcast held for the morning, with its time and number of groups", async () => {
+    const t = await start(MAIN);
+    const job = { threadIds: ["g-b1-1", "g-b1-2"], text: BODY, nonce: "h-1", by: BQL, approver: BQL, where: [{ threadId: CONTROL, threadKind: "group" }] };
+    db().prepare("INSERT INTO f_control_room_held (nonce, payload, release_at, created_at) VALUES (?, ?, ?, ?)")
+      .run("h-1", JSON.stringify(job), vnDate(2026, 12, 22, 7, 0).toISOString(), t.clock.now().toISOString());
+    expect(await status(t)).toContain("Đang giữ 1 tin gửi hàng loạt tới sáng: 2 nhóm, gửi lúc 07:00 22/12.");
+  });
+
+  it("lists a broadcast in progress with how many groups it has reached", async () => {
+    const t = await start(MAIN);
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1, B1.2, B1.3, B1.4: ${BODY}`);
+    await t.flush();
+    await t.say(CONTROL, BQL, "#A1 ok");
+    for (let i = 0; i < 120 && sentBroadcastItems().length < 1; i++) await t.run(5_000);
+    expect(await status(t)).toMatch(/Đang gửi hàng loạt: 1\/4 nhóm đã nhận/);
+  });
+
+  it("says nothing extra when nothing waits", async () => {
+    const t = await start(MAIN);
+    const s = await status(t);
+    expect(s).not.toContain("Đang chờ duyệt");
+    expect(s).not.toContain("Đang giữ");
+    expect(s).not.toContain("Đang gửi hàng loạt");
   });
 });

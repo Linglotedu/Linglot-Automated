@@ -12,6 +12,7 @@ import type { CoreEvents } from "../events/types.js";
 import type { EventBus } from "../events/bus.js";
 import { loadTemplates, renderTemplate } from "../features/templates.js";
 import type { Bi } from "../i18n/lang.js";
+import { PARTICLES, VOCATIVES } from "../i18n/politeness.js";
 import { newCorrelationId, withCorrelation } from "../log/correlation.js";
 import type { Logger } from "../log/logger.js";
 import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
@@ -77,13 +78,6 @@ const TIMED_OUT = Symbol("timed out");
  * approvals), so an answer can never approve something else.
  */
 const YES_ANSWERS = new Set(["đúng", "đúng vậy", "phải", "chính xác", "correct", "right"]);
-/** Politeness particles around a short answer ("dạ đúng ạ", "đúng rồi nhé"); none of them changes its meaning. */
-const PARTICLES = new Set(["dạ", "vâng", "ạ", "ơi", "nhé", "nha", "đó", "đấy", "thế", "ừ", "rồi"]);
-/**
- * Forms of address, dropped before and after the yes-word ("cô ơi, đúng", "đúng rồi cô ạ"). Compared with diacritics,
- * so "cô" is never "có" ("có phải" stays no yes).
- */
-const VOCATIVES = new Set(["cô", "em", "chị", "anh", "thầy"]);
 /** A word that turns the answer into a question or a no ("đúng hả", "phải không", "đúng chưa"). */
 const QUESTION_WORDS = new Set(["hả", "à", "á", "chưa", "không", "ko", "hông", "sao"]);
 

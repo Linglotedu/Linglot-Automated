@@ -30,6 +30,7 @@ let engine: WorkflowEngine;
 let consumed: boolean[];
 let ran: { text: string }[];
 let alerts: { level: string; key: string }[];
+let outbox: Outbox;
 
 /** Wires every service on the shared database. Calling it again simulates a restart. */
 function build(): void {
@@ -44,7 +45,7 @@ function build(): void {
   alerts = [];
   events.on("alert.raised", (a) => void alerts.push({ level: a.level, key: a.key }));
   events.on("workflow.finished", (e) => void finished.push({ id: e.workflowId, outcome: e.outcome }));
-  const outbox = new Outbox(db, { clock, settings });
+  outbox = new Outbox(db, { clock, settings });
   const limiter = new Limiter(db, { settings, lastIncomingAt: (t) => archive.lastIncomingAt(t) });
   dispatcher = new Dispatcher({
     outbox, limiter, channel, directory, archive, bus: events, settings, clock, random: () => 0.5,
@@ -126,14 +127,15 @@ afterEach(async () => {
 });
 
 describe("approvals", () => {
-  it("is sent with its code and approved by a thumbs-up on the bot's message", async () => {
+  it("is sent with its code and approved by another approver's thumbs-up on the bot's message", async () => {
+    directory.grantRole("bql2", "bql");
     const a = await openBroadcast();
     expect(a.code).toBe("#A1");
     expect(texts()[0]).toContain("#A1");
-    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
+    reply({ senderId: "bql2", kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
     await asks.idle();
     expect(consumed).toEqual([true]);
-    expect(asks.result(a.id)).toEqual({ outcome: "approved", by: "bql1" });
+    expect(asks.result(a.id)).toEqual({ outcome: "approved", by: "bql2" });
     expect(ran).toEqual([{ text: "Mai nghỉ học" }]);
     expect(finished.some((f) => f.id === a.id && f.outcome === "approved")).toBe(true);
   });
@@ -157,21 +159,31 @@ describe("approvals", () => {
     expect(asks.result(a.id).outcome).toBe("approved");
   });
 
-  it('keeps the approval open on "ok, nhưng đổi sang B2.3", says so once, and approves on a later plain ok', async () => {
+  it('keeps the approval open on "ok, nhưng đổi sang B2.3", says exactly what to type, and approves on a later polite ok', async () => {
     const a = await openBroadcast();
     reply({ text: `${a.code} ok, nhưng đổi sang B2.3` });
-    reply({ text: "dạ ok", quote: { msgId: msgIdOf(a.id), senderId: "bot" } });
+    reply({ text: `${a.code} ok à` });
     await flush();
     expect(consumed).toEqual([true, true]);
     expect(asks.result(a.id).outcome).toBe("open");
-    expect(texts().filter((t) => t.startsWith("Chưa duyệt #A1. Gõ 'ok' để duyệt hoặc 'không' để từ chối."))).toHaveLength(2);
+    expect(texts().filter((t) => t.startsWith("Chưa duyệt #A1. Gõ '#A1 ok' để duyệt hoặc '#A1 không' để từ chối."))).toHaveLength(2);
     expect(ran).toEqual([]);
     const notes = JSON.parse((db.prepare("SELECT notes_json FROM asks WHERE id = ?").get(a.id) as { notes_json: string }).notes_json) as { text: string }[];
-    expect(notes.map((n) => n.text)).toEqual(["ok, nhưng đổi sang B2.3", "dạ ok"]);
-    reply({ text: `${a.code} ok` });
+    expect(notes.map((n) => n.text)).toEqual(["ok, nhưng đổi sang B2.3", "ok à"]);
+    reply({ text: "dạ ok", quote: { msgId: msgIdOf(a.id), senderId: "bot" } });
     await asks.idle();
     expect(ran).toHaveLength(1);
   });
+
+  it.each(["@Linglot #A1 ok", "#A1 ok ạ", "#A1 ok nhé", "Linglot #A1 dạ ok", "#A1 ok cô", "dạ #A1 đồng ý ạ", "@Linglot #A1 không ạ"])(
+    'reads "%s" as a plain answer: the bot\'s name, a mention and polite words around it are dropped',
+    async (text) => {
+      const a = await openBroadcast();
+      reply({ text });
+      await asks.idle();
+      expect(asks.result(a.id).outcome).toBe(text.includes("không") ? "rejected" : "approved");
+    },
+  );
 
   it("never falls through to another open ask when the reply names or quotes a closed one", async () => {
     const a = await openBroadcast("Một");
@@ -227,6 +239,62 @@ describe("approvals", () => {
     expect(asks.result(a.id).outcome).toBe("approved");
   });
 
+  it("does not count the requester's own thumbs-up, and says once how to approve", async () => {
+    const a = await openBroadcast();
+    const before = texts().length;
+    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
+    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
+    await flush();
+    expect(consumed).toEqual([true, true]);
+    expect(asks.result(a.id).outcome).toBe("open");
+    expect(ran).toEqual([]);
+    expect(texts().slice(before)).toEqual([
+      "👍 của người gửi yêu cầu không tính là duyệt #A1. Muốn duyệt, gõ '#A1 ok', hoặc nhờ một người khác trong ban quản lý thả 👍 vào bản xem trước.",
+    ]);
+    reply({ text: `${a.code} ok` });
+    await asks.idle();
+    expect(asks.result(a.id).outcome).toBe("approved");
+  });
+
+  it("does not count a thumbs-up on another bot message that names the code, and says once how to approve", async () => {
+    directory.grantRole("bql2", "bql");
+    const a = await openBroadcast();
+    outbox.enqueue({ threadId: GROUP, threadKind: "group", text: `Mình đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (${a.code}).` }, { priority: 1, idempotencyKey: "said", feature: "x", correlationId: "c" });
+    await flush();
+    const said = (db.prepare("SELECT sent_msg_id FROM outbox WHERE idempotency_key = 'said'").get() as { sent_msg_id: string }).sent_msg_id;
+    const before = texts().length;
+    reply({ senderId: "bql2", kind: "reaction", reaction: { emoji: "👍", targetMsgId: said } });
+    reply({ senderId: "bql2", kind: "reaction", reaction: { emoji: "👍", targetMsgId: said } });
+    await flush();
+    expect(asks.result(a.id).outcome).toBe("open");
+    expect(texts().slice(before)).toEqual(["👍 này không nằm trên bản xem trước nên chưa duyệt #A1. Muốn duyệt, thả 👍 vào bản xem trước hoặc gõ '#A1 ok'."]);
+  });
+
+  it("answers an approval only where it was asked or in a DM: a code written in a class group changes nothing and gets no reply", async () => {
+    const a = await openBroadcast();
+    const before = texts().length;
+    const inClass = (text: string): void => channel.deliver({ threadId: "g-main", senderId: "bql1", text });
+    inClass(`${a.code} cái này là gì vậy`);
+    inClass(`${a.code} ok`);
+    await flush();
+    expect(consumed).toEqual([false, false]);
+    expect(asks.result(a.id).outcome).toBe("open");
+    reply({ text: `${a.code} ok` });
+    await flush();
+    expect(asks.result(a.id).outcome).toBe("approved");
+    inClass(`${a.code} ok`);
+    await flush();
+    expect(consumed.at(-1)).toBe(false);
+    expect(channel.sent.slice(before).some((m) => m.threadId === "g-main")).toBe(false);
+  });
+
+  it("accepts a role approver's answer in a direct message", async () => {
+    const a = await openBroadcast();
+    channel.deliver({ threadId: "bql1", threadKind: "user", senderId: "bql1", text: `${a.code} ok` });
+    await asks.idle();
+    expect(asks.result(a.id).outcome).toBe("approved");
+  });
+
   it("refuses a GV of another class for an own-class approval", () => {
     directory.registerRoles(["gv"]);
     directory.grantRole("gvB17", "gv", { classId: "B1.7" });
@@ -270,7 +338,8 @@ describe("approvals", () => {
     const parts = db.prepare("SELECT msg_id FROM ask_targets WHERE ask_id = ? ORDER BY rowid").all(a.id) as { msg_id: string | null }[];
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.every((p) => p.msg_id !== null)).toBe(true);
-    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: parts.at(-1)!.msg_id! } });
+    directory.grantRole("bql2", "bql");
+    reply({ senderId: "bql2", kind: "reaction", reaction: { emoji: "👍", targetMsgId: parts.at(-1)!.msg_id! } });
     await asks.idle();
     expect(asks.result(a.id).outcome).toBe("approved");
     expect(ran).toEqual([{ text: long }]);
@@ -294,6 +363,8 @@ describe("approvals", () => {
     const a = await openBroadcast();
     reply({ text: `${a.code} yess` });
     reply({ text: `${a.code} yes, but change it to B2.3` });
+    reply({ text: `${a.code} ok nhưng đổi giờ ạ` });
+    reply({ text: `@Linglot ${a.code} có ok không` });
     await flush();
     expect(asks.result(a.id).outcome).toBe("open");
     expect(ran).toEqual([]);

@@ -10,7 +10,7 @@ Ban quản lý (BQL) và quản trị viên (Tri). Người khác gõ các lện
 
 **Nơi dùng.** Nhóm điều hành, nhóm thử nghiệm, hoặc nhắn riêng cho bot (người có vai trò). Hai nhóm này được chọn bằng mã nhóm trên trang quản trị (trang quản trị gọi nhóm điều hành là "nhóm điều khiển").
 
-**Vai trò ban đầu.** Lần đầu bot nhận ra nhóm điều hành đã chọn (theo mã nhóm, không theo tên), mọi người trong nhóm (trừ chính bot) được cấp vai trò BQL, đúng một lần. Ai vào nhóm sau đó không tự có quyền: bot chỉ ghi nhận và nêu tên trong tin buổi sáng; quyền do trang quản trị cấp (mục Cài đặt, phần "Người và vai trò"). Các mã Zalo trong `admins:` của tệp cấu hình máy là quản trị viên.
+**Vai trò.** Ở trong nhóm điều hành không tự cho ai vai trò BQL, kể cả lần đầu: chủ trung tâm đánh dấu ban quản lý trên trang quản trị (mục Cài đặt, phần "Người và vai trò"), nơi cũng liệt kê và cho bỏ quyền của người BQL không còn ở nhóm. Nhờ vậy chọn nhầm nhóm điều hành không cho ai quyền gì. Ai vào nhóm sau lần đầu bot nhận ra nhóm (theo mã nhóm, không theo tên) được nêu tên trong tin buổi sáng. Các mã Zalo trong `admins:` của tệp cấu hình máy là quản trị viên.
 
 **Quản trị viên từ tệp cấu hình.** Mã bị xóa khỏi `admins:` sẽ mất vai trò admin mà tệp đã cấp; vai trò admin cấp ở trang quản trị thì giữ nguyên. Hai trường hợp đặc biệt: người vốn đã là admin (cấp ở trang quản trị) rồi mới được ghi vào tệp thì bot không ghi nhận là "do tệp cấp", nên sau này xóa khỏi tệp vẫn còn admin; người được tệp cấp rồi bị thu hồi ở trang quản trị nhưng vẫn còn trong tệp thì sẽ được cấp lại ở lần bot khởi động sau.
 
@@ -29,10 +29,12 @@ Chưa dựa vào điều khoản nào trong quy chế (`source: []`). Cách gử
 
 Không phân biệt hoa thường, dấu:
 
-- "Trạng thái" hoặc "Tình hình bot": bot chạy bình thường không, Zalo đã kết nối chưa, bao nhiêu tin đang chờ gửi, hôm nay đã gửi bao nhiêu.
+- "Trạng thái" hoặc "Tình hình bot": bot chạy bình thường không, Zalo đã kết nối chưa, bao nhiêu tin đang chờ gửi, hôm nay đã gửi bao nhiêu; thêm các mã #A đang chờ duyệt, tin gửi hàng loạt đang giữ tới sáng (số nhóm, giờ gửi), đợt gửi hàng loạt đang chạy (đã tới bao nhiêu nhóm) và việc đang dừng gửi, nếu có.
 - "Bot đã gửi gì hôm nay" hoặc "Đã gửi gì hôm nay lớp B1.7": số tin đã gửi (chia theo tính năng, hoặc theo từng nhóm của lớp). Không hiện nội dung tin.
 - "Gửi các nhóm B1.7, B2.2: <nội dung>", "Gửi các nhóm tất cả nhóm chính: <nội dung>" hoặc "Gửi các nhóm thử nghiệm: <nội dung>".
 - "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng; bot nói đã hủy bao nhiêu tin.
+- "Dừng gửi" ("Stop sending"): dừng khẩn cấp, không cần duyệt. Bot hủy mọi đợt gửi hàng loạt đang chạy (báo mỗi đợt đã tới bao nhiêu nhóm) và giữ mọi tin khác trong hàng đợi; chỉ tin vào nhóm điều hành và tin nhắn riêng cho nhân viên vẫn đi (cài đặt `outbox.paused`). Tin giữ tới sáng chờ, không bắt đầu. Lệnh "Gửi các nhóm" bị từ chối. "Trạng thái" có dòng "Đang dừng gửi". Ở chế độ nháp không đổi gì.
+- "Tiếp tục gửi" ("Resume sending"): xin ban quản lý duyệt (#A), duyệt xong thì bot gửi lại và các tin đang giữ đi tiếp. Khi bot không dừng gửi, bot nói vậy và không xin duyệt.
 - "Hướng dẫn", "Giúp", "Help".
 
 **Người không có quyền.** Gõ một trong các lệnh ở nhóm điều hành hoặc nhóm thử nghiệm sẽ nhận đúng một câu từ chối lịch sự (không nhắc lại điều đã gõ, không trích dẫn tin). "Giúp" hay "Linglot, bạn làm được gì" từ người bình thường nhận phần hướng dẫn chung của bot.

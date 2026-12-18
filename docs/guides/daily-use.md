@@ -39,6 +39,8 @@ Below it is a list of boxes, one per topic, each starting with a mark:
 
 The boxes are: Zalo (connected or not), AI (key present or not), Google (not used in this phase), Queue (how many messages are waiting, how many drafts), Last message sent, Backup and Version. A yellow or red box always has a **"What to do: …"** line, and usually an **Open** link that takes you straight to the page to fix it.
 
+The **Waiting** part shows what the bot is waiting for or about to do: the #A codes nobody has approved yet, broadcasts in progress (how many groups they have reached), and a "Sending is stopped" line if someone typed "stop sending"; when there is none it says "Nothing is waiting…". Messages held for the morning are shown by the "Status" command in the control group.
+
 At the bottom is the **Groups to confirm** table: Zalo groups whose kind and class the bot guessed but nobody has confirmed yet.
 
 <!-- screenshot: the Status page (added at the real install, Task 33) -->
@@ -105,6 +107,8 @@ In any other group the bot does not answer commands.
 | See what was sent | `Đã gửi gì hôm nay` (add `lớp B1.7` if you like) | `What was sent today` (add `class B1.7`) |
 | Send an announcement | `Gửi các nhóm B1.7, B2.2: nội dung` | `Send to groups B1.7, B2.2: message` |
 | Drop a held message | `Hủy tin giữ` | `Cancel held` |
+| Stop at once everything the bot is sending | `Dừng gửi` | `Stop sending` |
+| Let the bot send again after a stop | `Tiếp tục gửi` | `Resume sending` |
 | See what the bot can do | `Hướng dẫn` or `Giúp` | `Help` |
 | Re-read the group list | `Đồng bộ nhóm` | `Sync groups` |
 | See groups waiting for confirmation | `Nhóm chưa khớp` | `Unmatched groups` |
@@ -162,6 +166,8 @@ Trial phase: messages go to the test group only.
 ```
 
 "Bot status", "Trạng thái" or "Tình hình bot" work too.
+
+When something is waiting, the bot adds a line for each, for example "Waiting for approval: #A3.", "1 broadcast held for the morning: 2 group(s), sending at 07:00 22/12.", "Broadcast in progress: 3/10 group(s) have received it." and "Sending is stopped (since 14:05 21/12)…". No such line means nothing is waiting.
 
 ### Asking what was sent today
 
@@ -223,6 +229,8 @@ Instead of class codes you can write "all main groups" (or "tất cả nhóm ch�
 
 A previewed message cannot be edited. To change the wording, answer "no" to cancel it and type a new command.
 
+**Emergency stop.** If something was approved by mistake, or the bot is sending something wrong, type `Stop sending` (no approval needed). The bot stops the running broadcast at once and holds every other message; it then writes only to the control group and in direct messages to the management. It answers, for example, "Sending stopped: the bot sends nothing more, except to the control group. - Broadcast stopped: 3/10 group(s) had received it." A stopped broadcast does not start again; to reach the remaining groups, type a new command. While sending is stopped, "Status" shows "Sending is stopped (since 14:05 21/12)…" and "Send to groups" is refused. To let the bot send again, type `Resume sending`; the bot asks for an approval with an #A code and sends again only once the management approves. The messages held during the stop then go out.
+
 ### Seeing what the bot can do
 
 Type `Help` (or "Hướng dẫn", "Giúp"). The bot lists its commands, Vietnamese first:
@@ -237,11 +245,13 @@ The control room can do the following (for the management):
 - "Send to groups B1.7, B2.2: message" or "Send to groups all main groups: message": I show a preview, and it is sent only after the management replies "ok" with the #A code.
 - Every morning at 07:30 I post a summary in this group.
 - "Cancel held": drop approved messages that are being held until the morning.
+- "Stop sending": stop at once every message the bot is sending (a running broadcast included), except messages to this group. No approval needed.
+- "Resume sending": let the bot send again after a stop; the management must approve.
 ```
 
 ### People outside the management
 
-If someone without the right gives a command (and addresses the bot), the bot answers with one sentence (in both languages): "Only the management can do this. Please ask someone in the management team." To give that person the right, open **Settings**, **People and roles**.
+If someone without the right gives a command (and addresses the bot), the bot answers with one sentence (in both languages): "Only the management can do this. Please ask someone in the management team." To give that person the right, open **Settings**, **People and roles**. That part also lists people who still hold the management role but have left the control group (marked "no longer in the control group"): untick and press **Save roles** to take the role away. Leaving the Zalo group does not remove the role by itself.
 
 ## Answering #A codes (approvals)
 
@@ -249,15 +259,17 @@ Everything that needs approval gets a code such as **#A1** or **#A2**. In the gr
 
 1. Type the code with ok: `#A1 ok`
 2. Reply to (quote) the preview message and type `ok`.
-3. React to the preview with 👍.
+3. React to the preview itself with 👍. This way is only for someone else in the management: a 👍 from the person who gave the command does not count, and neither does a 👍 on another message (for example the "waiting for approval (#A1)" one). The bot then says once how to approve.
 
 The bot answers "Đã duyệt #A1." / "#A1 approved." and starts.
 
 - Words that approve: ok, oke, okay, yes, approve, đồng ý, duyệt, chuẩn, 👍.
 - Words that reject: không, no, reject, từ chối, hủy, cancel. For example `#A1 no`. The bot answers "#A1 was rejected."
-- Anything else, such as "#A1 ok but change the time" or "#A1 yess", is **not** an approval: the word must be exactly one of the list above. The bot answers "#A1 is not approved yet. Type 'ok' to approve or 'no' to reject."
+- The bot's name, an @Linglot mention and polite words around the approval word are fine: `@Linglot #A1 ok ạ`, `dạ #A1 đồng ý`, `#A1 ok nhé cô` all approve.
+- Anything else, such as "#A1 ok but change the time", "#A1 ok à" or "#A1 yess", is **not** an approval: the word must be exactly one of the list above. The bot answers "#A1 is not approved yet. Type '#A1 ok' to approve or '#A1 no' to reject."
 - A bare "ok" in a group does not tell the bot which request you mean, so always add the code or quote the message.
 - After 24 hours without an answer, the bot says "#A1 expired; nothing was sent."
+- Answer an #A code only in the group that got the preview (usually the control group) or in a direct message to the bot. A code typed in another group, a class group for example, does nothing and the bot does not answer there.
 
 ## Answering #G codes (confirming groups)
 

@@ -206,6 +206,20 @@ describe("pages", () => {
     expect(r.body).toContain("Việc cần làm");
   });
 
+  it("the status page lists open approvals, broadcasts in progress and a stop, and nothing when nothing waits", async () => {
+    expect((await get("/")).body).toContain("Không có việc gì đang chờ");
+    const s = tb.bot.services;
+    s.asks.ask({ to: { threadId: "control" }, approver: { role: "bql" }, textVi: "Duyệt?", kind: "approval" });
+    s.directory.upsertGroup({ zaloId: "g1", name: "Nhóm 1", memberCount: 3 });
+    s.directory.upsertGroup({ zaloId: "g2", name: "Nhóm 2", memberCount: 3 });
+    s.broadcasts.create({ threadIds: ["g1", "g2"], message: { text: "Thử" }, requestedBy: "bql1", feature: "core-ask" });
+    s.settings.setOverride("outbox", "paused", true, "bql1", "dừng gửi");
+    const body = (await get("/")).body;
+    expect(body).toContain("Đang chờ duyệt: #A1");
+    expect(body).toContain("Đang gửi hàng loạt: 0/2 nhóm đã nhận");
+    expect(body).toContain("Đang dừng gửi");
+  });
+
   it("the settings page never contains a stored key's value, only whether it exists", async () => {
     await secrets.set("AI_GEMINI_KEY", SECRET_VALUE);
     await secrets.set("GITHUB_READ_TOKEN", SECRET_VALUE + "-gh", { expiresAt: "2027-03-01T16:59:59.000Z" });
@@ -324,17 +338,77 @@ describe("pages", () => {
 
   it("saves the pinned groups into machine.yaml, keeps the other keys and applies the control group at once", async () => {
     tb.channel.groups = [{ id: "g1", name: "Điều hành", memberCount: 3 }, { id: "g2", name: "Thử nghiệm", memberCount: 2 }];
-    expect((await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "g1" })).status).toBe(303);
+    expect((await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "g1", typed: "THAY DOI" })).status).toBe(303);
     expect(readFileSync(join(tb.dir, "config", "machine.yaml"), "utf8")).toContain("control");
-    await post("/cai-dat/nhom", { controlGroupId: "nope", testGroupId: "g2" });
+    await post("/cai-dat/nhom", { controlGroupId: "nope", testGroupId: "g2", typed: "THAY DOI" });
     expect(tb.bot.services.machine.controlGroupId).toBe("control");
-    await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "g2" });
+    await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "g2", typed: "THAY DOI" });
     const yaml = readFileSync(join(tb.dir, "config", "machine.yaml"), "utf8");
     expect(yaml).toMatch(/controlGroupId: g1/);
     expect(yaml).toMatch(/testGroupId: g2/);
     expect(yaml).toMatch(/host: dev/);
     expect(existsSync(join(tb.dir, "config", "machine.yaml.tmp"))).toBe(false);
     expect(tb.bot.services.machine.controlGroupId).toBe("g1");
+  });
+
+  it("offers only groups that are no class, private or 1-1 group, with their kind and size, and refuses one posted anyway", async () => {
+    const dir = tb.bot.services.directory;
+    tb.channel.groups = [
+      { id: "g1", name: "Điều hành", memberCount: 3 }, { id: "g2", name: "Testing ground", memberCount: 2 },
+      { id: "g3", name: "B1.10 NHÓM CHÍNH", memberCount: 25 }, { id: "g4", name: "B1.10 - Phạm Minh Hiền", memberCount: 4 },
+    ];
+    const at = tb.clock.now();
+    for (const g of tb.channel.groups) dir.upsertGroup({ zaloId: g.id, name: g.name, memberCount: g.memberCount });
+    dir.classifyGroup("g3", { kind: "main", classId: "B1.10", confidence: 0.95, evidence: { source: "rule", detail: "t", at } });
+    dir.classifyGroup("g4", { kind: "private", classId: "B1.10", confidence: 0.9, evidence: { source: "rule", detail: "t", at } });
+    const page = (await get("/cai-dat")).body;
+    expect(page).toContain("Điều hành (3 thành viên");
+    expect(page).toContain("Testing ground (2 thành viên");
+    expect(page).not.toContain('value="g3"');
+    expect(page).not.toContain('value="g4"');
+    await post("/cai-dat/nhom", { controlGroupId: "g3", testGroupId: "g2", typed: "THAY DOI" });
+    expect(tb.bot.services.machine.controlGroupId).toBe("control");
+    expect((await get("/cai-dat")).body).toContain("“B1.10 NHÓM CHÍNH” là nhóm lớp chính nên không chọn làm nhóm điều khiển hay nhóm thử nghiệm được");
+  });
+
+  it("asks for the confirm word before changing the groups, and names what it saved, applied at once", async () => {
+    tb.channel.groups = [{ id: "g1", name: "Điều hành", memberCount: 3 }, { id: "g2", name: "Testing ground", memberCount: 2 }];
+    await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "g2" });
+    expect(tb.bot.services.machine.controlGroupId).toBe("control");
+    expect((await get("/cai-dat")).body).toContain("chưa gõ đúng chữ xác nhận THAY DOI");
+    await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "g2", typed: "change" });
+    expect(tb.bot.services.machine.controlGroupId).toBe("g1");
+    const page = (await get("/cai-dat")).body;
+    expect(page).toContain("Đã lưu: nhóm điều khiển “Điều hành” (3 thành viên), nhóm thử nghiệm “Testing ground” (2 thành viên). Có hiệu lực ngay.");
+    expect(page).not.toContain("khởi động lại");
+  });
+
+  it("lists everyone with the management role, in the control group or not, and lets the owner take it away", async () => {
+    tb.channel.members.set("control", [{ id: "u1", displayName: "Cô Lan", isSelf: false }]);
+    const dir = tb.bot.services.directory;
+    dir.grantRole("u1", "bql");
+    dir.grantRole("left-1", "bql");
+    const page = (await get("/cai-dat")).body;
+    expect(page).toContain("Cô Lan");
+    expect(page).toContain("left-1");
+    expect(page).toContain("không còn trong nhóm điều khiển");
+    await post("/cai-dat/nguoi", { member: ["u1"], holder: ["left-1"], bql: ["u1"] });
+    expect(dir.hasRole("u1", "bql")).toBe(true);
+    expect(dir.hasRole("left-1", "bql")).toBe(false);
+    // A holder outside the group can be unticked, never ticked back on from the page.
+    await post("/cai-dat/nguoi", { member: ["u1"], holder: ["left-1"], bql: ["u1", "left-1"] });
+    expect(dir.hasRole("left-1", "bql")).toBe(false);
+  });
+
+  it("names the management holders outside the new control group when the pin changes", async () => {
+    tb.channel.groups = [{ id: "g1", name: "Điều hành mới", memberCount: 2 }];
+    tb.channel.members.set("g1", [{ id: "u1", displayName: "Cô Lan", isSelf: false }]);
+    const dir = tb.bot.services.directory;
+    dir.grantRole("u1", "bql");
+    dir.grantRole("p-old", "bql");
+    await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "", typed: "THAY DOI" });
+    const page = (await get("/cai-dat")).body;
+    expect(page).toContain("1 người có quyền ban quản lý nhưng không ở nhóm điều khiển mới: p-old.");
   });
 
   it("ticks bql only for members of the control group and never touches anyone else", async () => {

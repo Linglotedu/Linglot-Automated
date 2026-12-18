@@ -23,6 +23,11 @@ export const outboxSettingsSchema = z.object({
   staffRoles: z.array(z.string().min(1)),
   /** After 3 failed send attempts in a row the dispatcher stops sending for this long. */
   failurePauseSeconds: z.number().min(0),
+  /**
+   * Set by the control room's "dừng gửi" / "stop sending" and cleared by an approved "tiếp tục gửi": while true, nothing is
+   * sent except to the pinned control group and direct messages to staff. Not shown on the page (a command changes it).
+   */
+  paused: z.boolean(),
 })
   .refine((s) => s.jitterMinSeconds <= s.jitterMaxSeconds, { message: "jitter min must not be above max", path: ["jitterMinSeconds"] })
   .refine((s) => s.broadcastGapMinSeconds <= s.broadcastGapMaxSeconds, { message: "broadcast gap min must not be above max", path: ["broadcastGapMinSeconds"] })
@@ -50,6 +55,7 @@ export const OUTBOX_SETTINGS_DEFAULTS: OutboxSettings = {
   retryMinutes: [1, 5, 15],
   staffRoles: ["admin", "bql", "staff", "gv", "ta", "chuyen_mon"],
   failurePauseSeconds: 120,
+  paused: false,
 };
 
 /** Rate limits and quiet hours need a typed confirmation on the admin page; the rest is Tri's. */

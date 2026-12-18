@@ -41,6 +41,11 @@ export const TRIAL_REFUSAL: Bi = {
   vi: "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi.",
   en: "Trial phase: messages go to the test group only. This message was not sent.",
 };
+/** Said while sending is stopped ("dừng gửi"), to anything that would send outside the control room. */
+export const STOPPED_REFUSAL: Bi = {
+  vi: "Bot đang dừng gửi nên chưa gửi tin này. Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt), rồi gõ lại lệnh.",
+  en: "Sending is stopped, so this message was not sent. To send again, type “resume sending” (the management must approve), then type the command again.",
+};
 const BAD_TARGET: Bi = {
   vi: 'Mình chưa hiểu bạn muốn gửi vào nhóm nào. Bạn ghi mã lớp (ví dụ B1.7, B2.2), "tất cả nhóm chính" hoặc "nhóm thử nghiệm" nhé.',
   en: 'I could not tell which groups to send to. Write class codes (for example B1.7, B2.2), "all main groups" or "test group".',
@@ -144,11 +149,63 @@ function healthLine(ctx: Ctx): { state: Bi; zalo: Bi; version: string; queued: n
   };
 }
 
+/** "14:05 21/12" in Vietnam time. */
+const timeDay = (d: Date): string => {
+  const p = vnParts(d);
+  return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")} ${dayMonth(d)}`;
+};
+
+/** The status line while sending is stopped, or empty. */
+function stoppedLine(ctx: Ctx): Bi {
+  const s = ctx.pack.sendingStopped();
+  if (!s) return same("");
+  const at = timeDay(s.at);
+  return {
+    vi: `Đang dừng gửi (từ ${at}): bot chỉ gửi vào nhóm điều hành. Gõ “tiếp tục gửi” để gửi lại.`,
+    en: `Sending is stopped (since ${at}): the bot writes only to the control group. Type “resume sending” to send again.`,
+  };
+}
+
+/** What the bot is waiting for or about to do: open approvals, broadcasts held for the morning, broadcasts in progress. */
+function waitingLines(ctx: Ctx): Bi[] {
+  const lines: Bi[] = [];
+  const codes = ctx.pack.openApprovals();
+  if (codes.length > 0) lines.push({ vi: `Đang chờ duyệt: ${codes.join(", ")}.`, en: `Waiting for approval: ${codes.join(", ")}.` });
+  const held = ctx.db.prepare("SELECT payload, release_at FROM f_control_room_held ORDER BY release_at").all() as { payload: string; release_at: string }[];
+  for (const h of held) {
+    const n = (JSON.parse(h.payload) as BroadcastJob).threadIds.length;
+    const at = timeDay(new Date(h.release_at));
+    lines.push({ vi: `Đang giữ 1 tin gửi hàng loạt tới sáng: ${n} nhóm, gửi lúc ${at}.`, en: `1 broadcast held for the morning: ${n} group(s), sending at ${at}.` });
+  }
+  const running = ctx.db.prepare("SELECT broadcast_id FROM f_control_room_broadcasts WHERE done_sent = 0 ORDER BY created_at").all() as { broadcast_id: string }[];
+  for (const r of running) {
+    try {
+      if (ctx.pack.broadcasts.state(r.broadcast_id) !== "running") continue;
+      const p = ctx.pack.broadcasts.progress(r.broadcast_id);
+      lines.push({ vi: `Đang gửi hàng loạt: ${p.sent}/${p.total} nhóm đã nhận.`, en: `Broadcast in progress: ${p.sent}/${p.total} group(s) have received it.` });
+    } catch {
+      // unreadable: the progress job reports it
+    }
+  }
+  return lines;
+}
+
 export const statusText = (ctx: Ctx): Bi => {
   const now = ctx.clock.now();
   const trial = settingsOf(ctx).broadcastTargets === "test-only" ? TRIAL_NOTE : same("");
-  return render(ctx, "status", { ...healthLine(ctx), trial, sentToday: sentBetween(ctx, dayStart(now), addDays(now, 1)).total });
+  return render(ctx, "status", {
+    ...healthLine(ctx), trial, stopped: stoppedLine(ctx), waiting: waitingLines(ctx), sentToday: sentBetween(ctx, dayStart(now), addDays(now, 1)).total,
+  });
 };
+
+/** "Dừng gửi": what was stopped, in both languages. */
+export function stopSendingText(results: { sent: number; total: number }[]): Bi {
+  const lines = results.map((r) => ({ vi: `- Đợt gửi hàng loạt đã dừng: ${r.sent}/${r.total} nhóm đã nhận tin.`, en: `- Broadcast stopped: ${r.sent}/${r.total} group(s) had received it.` }));
+  return {
+    vi: ["Đã dừng gửi: bot không gửi tin nào nữa, trừ vào nhóm điều hành.", ...lines.map((l) => l.vi), "Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt)."].join("\n"),
+    en: ["Sending stopped: the bot sends nothing more, except to the control group.", ...lines.map((l) => l.en), "To send again, type “resume sending” (the management must approve)."].join("\n"),
+  };
+}
 
 // --- what was sent -----------------------------------------------------------------------------------------------------
 
@@ -358,7 +415,8 @@ export function releaseHeld(ctx: Ctx): void {
       drop({ vi: "đã quá hạn, tin không còn được gửi nữa", en: "it is past its time, so it will not be sent any more" });
       continue;
     }
-    if (!due || mode === "off") continue;
+    // While sending is stopped a held broadcast waits (it still expires as above).
+    if (!due || mode === "off" || ctx.pack.sendingStopped()) continue;
     if (mode === "shadow") {
       drop({ vi: "tính năng đang ở chế độ thử", en: "the feature is in trial (shadow) mode" });
       continue;
@@ -449,36 +507,21 @@ export function reportProgress(ctx: Ctx): void {
 
 type Joiner = { id: string; name: string };
 
-/** Everyone in the control group who is a person (not the bot's own account). */
-async function humansOfControlRoom(ctx: Ctx, groupId: string): Promise<Joiner[]> {
-  const members = await ctx.pack.channel.groupMembers(groupId);
-  const me = ctx.pack.channel.status().account?.id;
-  return members.filter((m) => !m.isSelf && m.id !== "" && m.id !== me).map((m) => ({ id: m.id, name: m.displayName }));
-}
-
 /**
- * The first time the control group (by its pinned id, never by its name) is known as the control group, every person in it
- * becomes BQL. It happens once: the record is kept, and people who join later are only reported.
+ * The first time the control group (by its pinned id, never by its name) is known as the control group, that is written
+ * down, so people who join later are named in the morning message. Nobody gets a role for being in the group: the owner
+ * ticks the management on the admin page (Cài đặt, “Người và vai trò”). A wrong pin can then give no one any right.
  */
-export async function grantFirstRoles(ctx: Ctx): Promise<"done" | "already" | "waiting"> {
+export function noteControlRoom(ctx: Ctx): "done" | "already" | "waiting" {
   if (getState(ctx, "first_roles_done") !== undefined) return "already";
   const control = ctx.pack.pinned().controlGroupId;
   if (control === undefined || ctx.directory.group(control)?.kind !== "control") return "waiting";
-  let people: Joiner[];
-  try {
-    people = await humansOfControlRoom(ctx, control);
-  } catch (err) {
-    ctx.log.warn({ err: msgOf(err) }, "control room members could not be read; first roles wait");
-    return "waiting";
-  }
-  if (people.length === 0) return "waiting";
-  for (const p of people) ctx.directory.grantRole(p.id, "bql");
   setState(ctx, "first_roles_done", ctx.clock.now().toISOString());
-  ctx.log.info({ granted: people.length }, "first roles granted to the control room members");
+  ctx.log.info({}, "control room known; the management is chosen on the admin page");
   return "done";
 }
 
-/** Notes people who joined the control room after the first roles were given. They get no role; the digest names them. */
+/** Notes people who joined the control room after it was first known. They get no role; the digest names them. */
 export async function noteJoiners(ctx: Ctx, ids: string[]): Promise<void> {
   if (getState(ctx, "first_roles_done") === undefined) return;
   const control = ctx.pack.pinned().controlGroupId;
