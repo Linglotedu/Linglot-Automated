@@ -246,7 +246,7 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
   }
   if (held && (apply || !(gone.length >= MIN_MASS && gone.length / known.length > MASS_SHARE))) {
     // The alerts have no "resolve": the same key with an info level says it is over.
-    ctx.pack.alert({ level: "info", key: "registry-mass-removal", titleVi: "Danh sách nhóm đã ổn trở lại", detailVi: "Các nhóm từng biến mất khỏi danh sách Zalo đã được xử lý ở lần đồng bộ này." });
+    ctx.pack.alert({ level: "info", key: "registry-mass-removal-over", titleVi: "Danh sách nhóm đã ổn trở lại", detailVi: "Các nhóm từng biến mất khỏi danh sách Zalo đã được xử lý ở lần đồng bộ này." });
   }
   report.open = activeItems(ctx).length;
   checkPinned(ctx, listed, groups.map((g) => g.name));

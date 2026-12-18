@@ -384,6 +384,45 @@ describe("PluginHost", () => {
     await expect(f("https://api.example.org:443/x")).resolves.toBeInstanceOf(Response);
   });
 
+  it("drops credentials when a redirect crosses to another declared origin, and refuses Requests, user info and streams", async () => {
+    const calls: { url: string; init?: RequestInit }[] = [];
+    platform.fetch = ((u: string, init?: RequestInit) => {
+      calls.push({ url: u, ...(init ? { init } : {}) });
+      const to = (code: number, loc: string): Promise<Response> => Promise.resolve(new Response("body", { status: code, headers: { location: loc } }));
+      if (u === "https://a.example.org/x") return to(302, "https://b.example.org/y");
+      if (u === "https://a.example.org/same") return to(302, "/other");
+      if (u === "https://a.example.org/head") return to(303, "/h");
+      if (u === "https://a.example.org/post") return to(307, "/p");
+      return Promise.resolve(new Response("ok"));
+    }) as never;
+    let seenPlatform!: Platform;
+    new PluginHost(platform).load(pack([feat("creds", { hosts: ["a.example.org", "b.example.org"] })], { services: (p) => ((seenPlatform = p), {}) }), ["creds"]);
+    const f = seenPlatform.fetch;
+    const headers = { Authorization: "Bearer t", Cookie: "s=1", "Proxy-Authorization": "x", "X-Keep": "1" };
+    await f("https://a.example.org/x", { headers });
+    expect(new Headers(calls[0]?.init?.headers).get("authorization")).toBe("Bearer t");
+    const hopB = new Headers(calls[1]?.init?.headers);
+    expect(calls[1]?.url).toBe("https://b.example.org/y");
+    expect([hopB.get("authorization"), hopB.get("cookie"), hopB.get("proxy-authorization"), hopB.get("x-keep")]).toEqual([null, null, null, "1"]);
+    // the same origin keeps them
+    calls.length = 0;
+    await f("https://a.example.org/same", { headers });
+    expect(new Headers(calls[1]?.init?.headers).get("authorization")).toBe("Bearer t");
+    // HEAD stays HEAD after a 303
+    calls.length = 0;
+    await f("https://a.example.org/head", { method: "HEAD" });
+    expect(calls[1]?.init?.method).toBe("HEAD");
+    // a redirect response's body is cancelled, and a replayable body is sent again on 307
+    calls.length = 0;
+    await f("https://a.example.org/post", { method: "POST", body: "abc" });
+    expect(calls[1]?.init).toMatchObject({ method: "POST", body: "abc" });
+    // a stream cannot be replayed
+    await expect(f("https://a.example.org/post", { method: "POST", body: new ReadableStream() })).rejects.toThrow(/streamed body/);
+    // Requests and user info are refused
+    await expect(f(new Request("https://a.example.org/x"))).rejects.toThrow(/not a Request/);
+    await expect(f("https://user:pw@a.example.org/x")).rejects.toThrow(/user info/);
+  });
+
   it("reads a pack's defaults from assets/config/<pack id>.yaml when the pack names no file", () => {
     mkdirSync(join(dir, "config"), { recursive: true });
     writeFileSync(join(dir, "config", "demo.yaml"), "from-assets:\n  limit: 7\n");

@@ -159,7 +159,10 @@ describe("review fixes: round 2", () => {
     await t.say(CONTROL, BQL, "đồng bộ nhóm");
     t.channel.groups = [CTRL, ...g];
     await t.say(CONTROL, BQL, "đồng bộ nhóm");
-    expect(alerts.filter((a) => a.key === "registry-mass-removal").map((a) => a.level)).toEqual(["warn", "info"]);
+    expect(alerts.filter((a) => a.key.startsWith("registry-mass-removal")).map((a) => [a.key, a.level])).toEqual([["registry-mass-removal", "warn"], ["registry-mass-removal-over", "info"]]);
+    // the real alert store keeps both (a lower level on the same key within an hour would only count as a repeat)
+    const stored = db().prepare("SELECT key FROM alerts WHERE key LIKE 'registry-mass-removal%' ORDER BY id").all();
+    expect(stored).toEqual([{ key: "registry-mass-removal" }, { key: "registry-mass-removal-over" }]);
     expect(dir().group("g-7")?.active).toBe(true);
   });
 });

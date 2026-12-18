@@ -185,8 +185,10 @@ export class PluginHost {
       secrets: {
         get: (name) => (secrets.has(name) ? p.secrets.get(name) : Promise.reject(new Error(`Secret "${name}" is not declared by any feature of the pack`))),
       },
+      // Only a string or URL is accepted (a Request would carry its own method, headers and body past the checks).
       fetch: async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-        // Every hop (the first request and each redirect) must be https, on a declared host, on the default port.
+        if (typeof input !== "string" && !(input instanceof URL)) throw new Error("fetch takes a URL or a string, not a Request");
+        // Every hop (the first request and each redirect) must be https, on a declared host, on the default port, with no user info.
         const check = (raw: string | URL, base?: string | URL): URL => {
           let u: URL;
           try {
@@ -194,23 +196,36 @@ export class PluginHost {
           } catch {
             throw new Error("The address is not an absolute URL");
           }
+          if (u.username !== "" || u.password !== "") throw new Error("A URL with user info is not allowed");
           if (u.protocol !== "https:" || !hosts.has(u.hostname) || (u.port !== "" && u.port !== "443")) {
             throw new Error(`Host "${u.host}" is not declared by any feature of the pack`);
           }
           return u;
         };
-        let current = check(typeof input === "string" || input instanceof URL ? input : input.url);
-        let req: Parameters<typeof fetch>[1] = { ...init, redirect: "manual" };
+        let current = check(input);
+        let req: NonNullable<Parameters<typeof fetch>[1]> = { ...init, redirect: "manual" };
         for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-          const res = await p.fetch(hop === 0 ? input : current.toString(), req);
+          const res = await p.fetch(current.toString(), req);
           const location = res.headers.get("location");
           if (![301, 302, 303, 307, 308].includes(res.status) || location === null) return res;
-          current = check(location, current);
-          // As browsers do: a 303, or a 301/302 after POST, continues as a GET without a body.
-          if (res.status === 303 || ((res.status === 301 || res.status === 302) && (req?.method ?? "GET").toUpperCase() === "POST")) {
+          await res.body?.cancel().catch(() => undefined);
+          const next = check(location, current);
+          const method = (req.method ?? "GET").toUpperCase();
+          if (res.status === 307 || res.status === 308) {
+            const b = req.body;
+            if (typeof b === "object" && b !== null && (b instanceof ReadableStream || Symbol.asyncIterator in b)) throw new Error("A streamed body cannot be sent again after a redirect");
+          } else if (res.status === 303 ? method !== "HEAD" : method === "POST") {
+            // As browsers do: a 303 (not HEAD), or a 301/302 after POST, continues as a GET without a body.
             req = { ...req, method: "GET" };
             delete (req as { body?: unknown }).body;
           }
+          if (next.origin !== current.origin && req.headers !== undefined) {
+            // Credentials never travel to another origin.
+            const h = new Headers(req.headers);
+            for (const name of ["authorization", "cookie", "proxy-authorization"]) h.delete(name);
+            req = { ...req, headers: h };
+          }
+          current = next;
         }
         throw new Error("Too many redirects");
       },
