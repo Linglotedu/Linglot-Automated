@@ -21,14 +21,13 @@ export const NODE_PIN: Pin = {
   sha256: "97cde0e6f2bfc44422cdb37ea507ca06f257b8bd70852ee532d44684e46561fc",
 };
 /**
- * WinSW 2.12.0 x64. TODO(Tri): set `sha256`. GitHub publishes no asset digest for this release (it predates digests), so
- * the value must come from a checked copy: download WinSW-x64.exe from the release page on a trusted machine, run
- * `certutil -hashfile WinSW-x64.exe SHA256` (or `Get-FileHash`), compare with a second source, and paste it here.
- * Until then the installer build fails on purpose.
+ * WinSW 2.12.0 x64. GitHub publishes no asset digest for this release (it predates digests), so the value was taken from
+ * a copy downloaded from the official release page (18,243,033 bytes, not code-signed) on 18/12/2026 and cross-checked
+ * against the same pin used by independent projects on GitHub.
  */
 export const WINSW_PIN: Pin = {
   url: "https://github.com/winsw/winsw/releases/download/v2.12.0/WinSW-x64.exe",
-  sha256: "",
+  sha256: "05b82d46ad331cc16bdc00de5c6332c1ef818df8ceefcd49c726553209b3a0da",
 };
 
 const MARKER = ".linglot-installer-out";
