@@ -208,7 +208,7 @@ beforeEach(() => {
     commands: new CommandBus({ db, clock, directory, modes, outbox: outbox, events: events as never, log }),
     intents: new RuleIntentResolver(),
     ai: {} as never, ask: {} as never, schedule,
-    archive: {} as never, channel: {} as never, pinned: () => ({}), admins: () => [], alerts: { digestItems: () => [], markDigested: () => {} }, health: () => ({ phase: "test", version: "test", dryRun: false, channel: { connected: false }, queue: { queued: 0, drafts: 0 } }), secrets: { get: () => Promise.resolve(undefined) }, fetch: (() => Promise.reject(new Error("offline"))),
+    archive: {} as never, channel: {} as never, pinned: () => ({}), admins: () => [], sendHold: { reason: () => undefined, lift: () => false }, alerts: { digestItems: () => [], markDigested: () => {} }, health: () => ({ phase: "test", version: "test", dryRun: false, channel: { connected: false }, queue: { queued: 0, drafts: 0 } }), secrets: { get: () => Promise.resolve(undefined) }, fetch: (() => Promise.reject(new Error("offline"))),
     assetsRoot: dir,
   };
 });

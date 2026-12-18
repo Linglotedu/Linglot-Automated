@@ -37,10 +37,17 @@ const IDLE_POLL_MS = 30_000;
 const WRITE_TRIES = 3;
 const WRITE_WAIT_MS = 100;
 const FAILURES_BEFORE_PAUSE = 3;
-/** This many refusals in a row, in at least two different chats, mean the service refuses the account itself. */
-const REFUSALS_BEFORE_HOLD = 3;
-const ACCOUNT_HOLD_VI = "Zalo đang từ chối gửi tin từ tài khoản Linglot, nên bot đã ngừng gửi mọi tin để tài khoản không bị khoá.";
-const ACCOUNT_HOLD_EN = "Zalo is refusing sends from the Linglot account, so the bot has stopped sending anything to keep the account from being locked.";
+/**
+ * Refusals in a row from this many different chats mean the service refuses the account itself. A chat that refuses for
+ * its own reasons (the bot left it, a person blocks strangers) repeats one id, so it never reaches the count alone.
+ */
+const REFUSAL_CHATS_BEFORE_HOLD = 3;
+/** While held, one probe to the control group after this long, then again after twice as long each time it is refused. */
+export const ACCOUNT_PROBE_FIRST_MS = 30 * 60_000;
+const ACCOUNT_PROBE_MAX_MS = 4 * 3_600_000;
+const ACCOUNT_HOLD_VI = "Zalo đang từ chối gửi tin từ tài khoản Linglot, nên bot đã ngừng gửi mọi tin để tài khoản không bị khoá. Sau 30 phút bot thử gửi một tin vào nhóm điều khiển; nếu được, bot tự gửi lại như thường.";
+const ACCOUNT_HOLD_EN = "Zalo is refusing sends from the Linglot account, so the bot has stopped sending anything to keep the account from being locked. After 30 minutes the bot tries one message to the control group; if it goes through, the bot sends again as usual.";
+const PROBE_TEXT = "Bot thử gửi lại sau khi Zalo từ chối gửi tin. / The bot is testing sending again after Zalo refused its messages.";
 /**
  * After a disconnect, a reply or a deadline-bound message that became due while the channel was down is dropped once it
  * is this late (past its deadline, or past the time it became due): an answer two hours later only confuses. Other
@@ -77,6 +84,9 @@ export class Dispatcher {
   /** The chats of the refusals in a row since the last send that went through. */
   private refusals: string[] = [];
   private accountHeld = false;
+  /** While held: when the next probe to the control group is due, and the wait after that one if it is refused. */
+  private probeAt: Date | undefined;
+  private probeWaitMs = ACCOUNT_PROBE_FIRST_MS;
   private pausedUntil: Date | undefined;
   /** Messages the channel accepted but whose row could not be written yet: id to SentRef. */
   private readonly unrecorded = new Map<string, SentRef | undefined>();
@@ -144,12 +154,31 @@ export class Dispatcher {
     }
   }
 
-  /** The current clock-sanity hold reason, if any. */
-  /** Why every send is held (the service refuses the account), or undefined. Lifted only by a restart. */
+  /**
+   * Why every send is held (the service refuses the account), or undefined. Lifted by a probe to the control group that
+   * goes through, by `liftSendHold` ("tiếp tục gửi" after its approval), or by a restart.
+   */
   sendHoldReason(): { vi: string; en: string } | undefined {
     return this.accountHeld ? { vi: ACCOUNT_HOLD_VI, en: ACCOUNT_HOLD_EN } : undefined;
   }
 
+  /** Lifts the account hold ("tiếp tục gửi" after its approval). False when nothing was held. */
+  liftSendHold(): boolean {
+    if (!this.accountHeld) return false;
+    this.releaseHold();
+    return true;
+  }
+
+  private releaseHold(): void {
+    this.accountHeld = false;
+    this.probeAt = undefined;
+    this.probeWaitMs = ACCOUNT_PROBE_FIRST_MS;
+    this.refusals = [];
+    this.dirty = true;
+    this.wakeUp?.();
+  }
+
+  /** The current clock-sanity hold reason, if any. */
   familyHoldReason(): string | undefined {
     return this.familyHold;
   }
@@ -307,7 +336,10 @@ export class Dispatcher {
       this.dropStale(this.offlineSince, now);
       this.offlineSince = undefined;
     }
-    if (this.accountHeld) return { sent: false };
+    if (this.accountHeld) {
+      if (this.probeAt && this.probeAt.getTime() <= now.getTime()) await this.probe(now);
+      if (this.accountHeld) return this.probeAt ? { sent: false, nextAt: this.probeAt } : { sent: false };
+    }
     if (this.pausedUntil && this.pausedUntil.getTime() > now.getTime()) return { sent: false, nextAt: this.pausedUntil };
 
     let nextAt: Date | undefined;
@@ -345,6 +377,37 @@ export class Dispatcher {
     }
     if (!chosen) return nextAt ? { sent: false, nextAt } : { sent: false };
     return this.send(chosen.id);
+  }
+
+  /**
+   * One message to the pinned control group while the account is held. Through: the hold is lifted and Tri is told
+   * (info). Refused, or no control group: still held, the next probe waits twice as long, and no new critical alert.
+   */
+  private async probe(now: Date): Promise<void> {
+    const control = this.d.pinned?.().controlGroupId;
+    const wait = this.probeWaitMs;
+    this.probeWaitMs = Math.min(wait * 2, ACCOUNT_PROBE_MAX_MS);
+    this.probeAt = new Date(now.getTime() + this.probeWaitMs);
+    if (control === undefined) return;
+    try {
+      await this.d.channel.send({ threadId: control, threadKind: "group", text: PROBE_TEXT });
+    } catch (err) {
+      this.d.logger?.warn({ err: err instanceof Error ? err.name : "error" }, "the probe to the control group failed; sends stay held");
+      return;
+    } finally {
+      if (!(await this.persist(() => this.d.limiter.recordSend(control, this.d.clock.now())))) {
+        this.d.logger?.warn({}, "could not record the probe in the limiter log");
+      }
+    }
+    this.releaseHold();
+    await this.d.bus.emit("alert.raised", {
+      level: "info",
+      key: "zalo.account-resumed",
+      titleVi: "Zalo nhận tin trở lại; bot gửi tin như thường",
+      detailVi: "Bot đã gửi được một tin thử vào nhóm điều khiển, nên đã thôi giữ tin. Tin đang chờ được gửi tiếp.",
+      titleEn: "Zalo accepts messages again; the bot sends as usual",
+      detailEn: "The bot sent a test message to the control group, so it stopped holding messages. The waiting messages go out now.",
+    });
   }
 
   /** Waits the random pause, checks again, then sends. */
@@ -478,19 +541,22 @@ export class Dispatcher {
       });
     }
 
-    // Zalo saying "no" in several chats in a row is a refusal of the account (anti-spam, restriction): retrying makes it
-    // worse, so every send is held, never retried, and Tri is told once. Only a restart lifts it.
+    // Zalo saying "no" in several different chats in a row is a refusal of the account (anti-spam, restriction):
+    // retrying makes it worse, so every send is held, never retried, and Tri is told once. A probe to the control group
+    // after 30 minutes (then with backoff), "tiếp tục gửi" after its approval, or a restart lifts it.
     this.refusals = err instanceof ChannelSendError && err.refused ? [...this.refusals, item.threadId] : [];
-    if (!this.accountHeld && this.refusals.length >= REFUSALS_BEFORE_HOLD && new Set(this.refusals).size >= 2) {
+    if (!this.accountHeld && new Set(this.refusals).size >= REFUSAL_CHATS_BEFORE_HOLD) {
       this.accountHeld = true;
+      this.probeWaitMs = ACCOUNT_PROBE_FIRST_MS;
+      this.probeAt = new Date(now.getTime() + ACCOUNT_PROBE_FIRST_MS);
       this.d.logger?.warn({ refusals: this.refusals.length }, "the service refuses the account; every send is held");
       await this.d.bus.emit("alert.raised", {
         level: "critical",
         key: "zalo.account-refused",
         titleVi: "Zalo đang chặn gửi tin từ tài khoản Linglot",
-        detailVi: `${ACCOUNT_HOLD_VI} Tin đang chờ vẫn nằm trong hàng đợi. Đừng gửi tay hàng loạt từ tài khoản này; báo Tri. Bot chỉ gửi lại sau khi được khởi động lại.`,
+        detailVi: `${ACCOUNT_HOLD_VI} Tin đang chờ vẫn nằm trong hàng đợi. Đừng gửi tay hàng loạt từ tài khoản này; báo Tri. Muốn gửi lại ngay: gõ “tiếp tục gửi” trong nhóm điều khiển rồi duyệt mã #A hiện trên trang Trạng thái của Bảng điều khiển.`,
         titleEn: "Zalo is blocking sends from the Linglot account",
-        detailEn: `${ACCOUNT_HOLD_EN} Waiting messages stay in the queue. Do not send to many groups by hand from this account; tell Tri. The bot sends again only after it is restarted.`,
+        detailEn: `${ACCOUNT_HOLD_EN} Waiting messages stay in the queue. Do not send to many groups by hand from this account; tell Tri. To send again at once: type “resume sending” in the control group, then approve the #A code shown on the dashboard's Status page.`,
       });
     }
 

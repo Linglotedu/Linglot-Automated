@@ -521,6 +521,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       channel: { listGroups: () => channel.listGroups(), groupMembers: (id) => channel.groupMembers(id), status: () => channel.status() },
       pinned,
       admins: () => machine.admins,
+      sendHold: { reason: () => dispatcher.sendHoldReason(), lift: () => dispatcher.liftSendHold() },
       alerts,
       health: () => status(),
       secrets: { get: getSecret },

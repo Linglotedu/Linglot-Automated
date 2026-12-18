@@ -35,7 +35,9 @@ export type LinglotServices = {
    * Returns how far each cancelled broadcast had got. Safe to repeat.
    */
   stopSending: (by: string) => { sent: number; total: number }[];
-  /** "Tiếp tục gửi", after its approval: sending goes on. */
+  /** Why Zalo's refusal of the account holds every send, if it does ("tiếp tục gửi" lifts it too). */
+  accountHeld: () => { vi: string; en: string } | undefined;
+  /** "Tiếp tục gửi", after its approval: sending goes on, and a hold set when Zalo refused the account is lifted. */
   resumeSending: () => void;
   /** The codes of the approvals still waiting for an answer (#A1, #A4), oldest first. */
   openApprovals: () => string[];
@@ -118,7 +120,11 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
         return { sent: p.sent, total: p.total };
       });
     },
-    resumeSending: () => platform.settings.clearOverride("outbox", "paused"),
+    accountHeld: () => platform.sendHold.reason(),
+    resumeSending: () => {
+      platform.settings.clearOverride("outbox", "paused");
+      platform.sendHold.lift();
+    },
     openApprovals: () =>
       (platform.db.prepare("SELECT code FROM asks WHERE state = 'open' AND kind = 'approval' ORDER BY created_at").all() as { code: string }[]).map((r) => r.code),
   };

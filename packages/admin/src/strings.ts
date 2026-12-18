@@ -162,7 +162,10 @@ export const LIGHTS = {
   googleDetail: t("Sẽ có ở giai đoạn sau.", "Comes in a later phase."),
   queueHeld: t("Hàng đợi: đang giữ tin gửi cho phụ huynh/học viên", "Queue: holding messages to parents and students"),
   sendHeld: t("Gửi tin: đã ngừng hết", "Sending: everything stopped"),
-  sendHeldFix: t("Đừng gửi tay hàng loạt từ tài khoản Linglot. Báo Tri; bot gửi lại sau khi được khởi động lại.", "Do not send to many groups by hand from the Linglot account. Tell Tri; the bot sends again after it is restarted."),
+  sendHeldFix: t(
+    "Đừng gửi tay hàng loạt từ tài khoản Linglot; báo Tri. Bot tự thử gửi một tin vào nhóm điều khiển sau 30 phút rồi thưa dần, và gửi lại như thường nếu được. Muốn gửi lại ngay: gõ “tiếp tục gửi” trong nhóm điều khiển rồi duyệt mã #A hiện trên trang này.",
+    "Do not send to many groups by hand from the Linglot account; tell Tri. The bot tries one message to the control group after 30 minutes, then less often, and sends as usual again once it goes through. To send again at once: type “resume sending” in the control group, then approve the #A code shown on this page.",
+  ),
   queueHeldFix: t("Kiểm tra đồng hồ máy tính (ngày giờ) rồi báo Tri nếu vẫn bị giữ.", "Check the computer's clock (date and time), then tell Tri if they are still held."),
   queue: (n: number): T => t(`Hàng đợi: ${n} tin chờ gửi`, `Queue: ${plural(n, "message", "messages")} waiting`),
   drafts: (n: number): T => t(`${n} bản nháp chờ xem.`, `${plural(n, "draft", "drafts")} to look at.`),

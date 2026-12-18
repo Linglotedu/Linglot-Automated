@@ -2,7 +2,7 @@ import { fileURLToPath } from "node:url";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig, type Mode } from "@linglot/core";
+import { ChannelSendError, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack } from "../../src/index.js";
 import { packMigrations } from "../../src/migrations.js";
@@ -1073,6 +1073,26 @@ describe("control-room: stop and resume sending", () => {
     await t.say(CONTROL, BQL, "trạng thái");
     await t.flush();
     expect(textsTo(t, CONTROL).at(-1)).not.toContain("Đang dừng gửi");
+  });
+
+  it("'tiếp tục gửi' with its approval also lifts the hold set when Zalo refused the account", async () => {
+    const t = await start(MAIN);
+    const realSend = t.channel.send.bind(t.channel);
+    t.channel.send = () => Promise.reject(new ChannelSendError("Zalo refused (code 221)", false, { refused: true }));
+    for (const g of ["g-b1-1", "g-b1-2", "g-b1-3"]) {
+      t.bot.services.outbox.enqueue({ threadId: g, threadKind: "group", text: "Nhắc lịch học" }, { priority: 2, idempotencyKey: `held-${g}`, feature: "core-ask", correlationId: g });
+    }
+    await t.run(3 * 60_000);
+    expect(t.bot.services.dispatcher.sendHoldReason()).toBeDefined();
+    t.channel.send = realSend;
+    await t.say(CONTROL, BQL, "tiếp tục gửi");
+    await t.flush();
+    const code = (db().prepare("SELECT code FROM asks WHERE state = 'open' AND kind = 'approval'").get() as { code: string } | undefined)?.code;
+    expect(code).toBeDefined();
+    await t.say(CONTROL, BQL, `${code} ok`);
+    await t.run(10 * 60_000);
+    expect(t.bot.services.dispatcher.sendHoldReason()).toBeUndefined();
+    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Bot gửi tin trở lại"))).toBe(true);
   });
 
   it("refuses a new broadcast while sending is stopped, and says how to resume", async () => {

@@ -462,22 +462,95 @@ describe("outbox safety rules", () => {
     expect(calls).toBeGreaterThan(3);
   });
 
-  it("Zalo refusing the account (three refusals in a row, in different groups): every send held, one critical alert, no retry", async () => {
+  it("Zalo refusing the account (three refusals in a row, in three different groups): every send held, one critical alert, no retry", async () => {
     for (const g of ["a", "b", "c", "d"]) group(g, "control");
-    let calls = 0;
-    channel.send = () => {
-      calls++;
+    group("g1", "control");
+    const tried: string[] = [];
+    channel.send = (m) => {
+      tried.push(m.threadId);
       return Promise.reject(new ChannelSendError("Zalo refused (code 221)", false, { refused: true }));
     };
     for (const g of ["a", "b", "c", "d"]) outbox.enqueue(msg(g), o("k" + g));
     await run(100_000);
-    expect(calls).toBe(3);
-    const critical = events.filter((e) => e.name === "alert.raised" && (e.data as { level: string }).level === "critical");
-    expect(critical.map((e) => (e.data as { key: string }).key)).toEqual(["zalo.account-refused"]);
-    expect((critical[0]!.data as { detailVi: string }).detailVi).toContain("báo Tri");
+    expect(tried).toEqual(["a", "b", "c"]);
+    const critical = (): unknown[] => events.filter((e) => e.name === "alert.raised" && (e.data as { level: string }).level === "critical").map((e) => e.data);
+    expect(critical().map((e) => (e as { key: string }).key)).toEqual(["zalo.account-refused"]);
+    const detail = (critical()[0] as { detailVi: string; detailEn: string });
+    expect(detail.detailVi).toContain("tiếp tục gửi");
+    expect(detail.detailEn).toContain("resume sending");
     expect(dispatcher.sendHoldReason()?.en).toContain("Zalo");
-    await clock.advance(6 * 60 * MIN);
-    expect(calls).toBe(3); // held: nothing is tried again
+    // Held: the queue is never retried. Only one probe to the control group after 30 minutes, then again with backoff.
+    await clock.advance(27 * MIN);
+    expect(tried).toEqual(["a", "b", "c"]);
+    await clock.advance(4 * MIN);
+    expect(tried).toEqual(["a", "b", "c", "g1"]);
+    await clock.advance(57 * MIN);
+    expect(tried).toEqual(["a", "b", "c", "g1"]);
+    await clock.advance(4 * MIN);
+    expect(tried).toEqual(["a", "b", "c", "g1", "g1"]);
+    expect(critical()).toHaveLength(1); // a refused probe does not repeat the critical alert
+    expect(dispatcher.sendHoldReason()).toBeDefined();
+  });
+
+  it("lifts the account hold when the probe to the control group goes through, with an info alert, and sends the queue again", async () => {
+    for (const g of ["a", "b", "c", "d"]) group(g, "control");
+    group("g1", "control");
+    let refusing = true;
+    const sent: string[] = [];
+    channel.send = (m) => {
+      if (refusing) return Promise.reject(new ChannelSendError("Zalo refused (code 221)", false, { refused: true }));
+      sent.push(m.threadId);
+      return Promise.resolve({ msgId: "x" + sent.length, cliMsgId: "y", at: clock.now() });
+    };
+    for (const g of ["a", "b", "c", "d"]) outbox.enqueue(msg(g), o("k" + g));
+    await run(100_000);
+    expect(dispatcher.sendHoldReason()).toBeDefined();
+    refusing = false;
+    await clock.advance(31 * MIN);
+    expect(sent[0]).toBe("g1");
+    expect(dispatcher.sendHoldReason()).toBeUndefined();
+    const info = events.filter((e) => e.name === "alert.raised" && (e.data as { level: string }).level === "info").map((e) => (e.data as { key: string }).key);
+    expect(info).toContain("zalo.account-resumed");
+    await clock.advance(30 * MIN);
+    expect(sent).toEqual(expect.arrayContaining(["a", "b", "c", "d"]));
+  });
+
+  it("two chats refusing for their own reasons, then a control-room send, do not hold the account", async () => {
+    for (const g of ["a", "b", "g1"]) group(g, "control");
+    const sent: string[] = [];
+    channel.send = (m) => {
+      if (m.threadId === "a" || m.threadId === "b") return Promise.reject(new ChannelSendError("refused", false, { refused: true }));
+      sent.push(m.threadId);
+      return Promise.resolve({ msgId: "x", cliMsgId: "y", at: clock.now() });
+    };
+    outbox.enqueue(msg("a"), o("ka"));
+    outbox.enqueue(msg("b"), o("kb"));
+    await run(3 * MIN); // a, b, then a's retry: three refusals in a row from two chats
+    expect(dispatcher.sendHoldReason()).toBeUndefined();
+    outbox.enqueue(msg("g1"), o("kg"));
+    await clock.advance(MIN);
+    expect(sent).toEqual(["g1"]);
+    expect(alertKeys()).not.toContain("zalo.account-refused");
+  });
+
+  it("liftSendHold (“tiếp tục gửi” after its approval) clears the account hold at once", async () => {
+    for (const g of ["a", "b", "c", "d"]) group(g, "control");
+    let refusing = true;
+    const sent: string[] = [];
+    channel.send = (m) => {
+      if (refusing) return Promise.reject(new ChannelSendError("Zalo refused (code 221)", false, { refused: true }));
+      sent.push(m.threadId);
+      return Promise.resolve({ msgId: "x" + sent.length, cliMsgId: "y", at: clock.now() });
+    };
+    for (const g of ["a", "b", "c", "d"]) outbox.enqueue(msg(g), o("k" + g));
+    await run(100_000);
+    expect(dispatcher.sendHoldReason()).toBeDefined();
+    refusing = false;
+    expect(dispatcher.liftSendHold()).toBe(true);
+    expect(dispatcher.sendHoldReason()).toBeUndefined();
+    await clock.advance(20 * MIN);
+    expect(sent).toEqual(expect.arrayContaining(["a", "b", "c", "d"]));
+    expect(dispatcher.liftSendHold()).toBe(false);
   });
 
   it("one group refusing a message (the same group each time) is not an account refusal", async () => {

@@ -210,7 +210,7 @@ export const resumeSendingAction = defineAction({
     const ctx = needCtx(actx);
     if (!placeAllowed(ctx, actx.requester)) return answer(actx, WRONG_PLACE);
     if (actx.mode === "shadow") return answer(actx, { vi: "(Chế độ thử) Chưa thay đổi gì.", en: "(Trial mode) Nothing changed." });
-    if (!ctx.pack.sendingStopped()) return answer(actx, { vi: "Bot không dừng gửi nên không có gì để tiếp tục.", en: "Sending is not stopped, so there is nothing to resume." });
+    if (!ctx.pack.sendingStopped() && !ctx.pack.accountHeld()) return answer(actx, { vi: "Bot không dừng gửi nên không có gì để tiếp tục.", en: "Sending is not stopped, so there is nothing to resume." });
     const out = await ctx.pack.run({ action: "control.resumeSend", args: { nonce: a.nonce }, requester: actx.requester, reason: actx.reason });
     if (out.status === "awaiting_confirmation") {
       const code = out.askCode ?? "#A";
@@ -230,8 +230,8 @@ export const resumeSendAction = defineAction({
   internal: true,
   idempotencyKey: (a) => a.nonce,
   requiresApproval: { role: "bql" },
-  describeVi: () => "Cho bot gửi tin trở lại? (Bot đang dừng gửi vì lệnh “dừng gửi”; tin đang chờ sẽ được gửi đi.)",
-  describeEn: () => "Let the bot send again? (Sending was stopped with “stop sending”; the messages waiting will go out.)",
+  describeVi: () => "Cho bot gửi tin trở lại? (Bot đang dừng gửi, vì lệnh “dừng gửi” hoặc vì Zalo đã từ chối gửi tin; tin đang chờ sẽ được gửi đi.)",
+  describeEn: () => "Let the bot send again? (Sending is stopped, by “stop sending” or because Zalo refused the bot's messages; the messages waiting will go out.)",
   run(actx) {
     const ctx = needCtx(actx);
     if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: "(Chế độ thử) Chưa thay đổi gì.", en: "(Trial mode) Nothing changed." }));

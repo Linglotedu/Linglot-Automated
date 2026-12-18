@@ -79,6 +79,11 @@ export type Platform = {
   alerts: Pick<Alerts, "digestItems" | "markDigested">;
   /** The bot's health now (phase, version, channel, queue). */
   health: () => PlatformHealth;
+  /**
+   * The hold set when Zalo refuses the account (every send stopped): its reason, and `lift()` for "tiếp tục gửi" after
+   * its approval (false when nothing was held).
+   */
+  sendHold: { reason(): { vi: string; en: string } | undefined; lift(): boolean };
   /** Reads a stored secret; undefined when it is not set. */
   secrets: { get(name: string): Promise<string | undefined> };
   /** The HTTP client for packs (replaced in tests). */
