@@ -256,7 +256,8 @@ Bot trả lời "Đã duyệt #A1." (và "#A1 approved.") rồi bắt đầu là
 
 - Chữ dùng để duyệt: ok, oke, okay, yes, approve, đồng ý, duyệt, chuẩn, 👍.
 - Chữ dùng để từ chối: không, no, reject, từ chối, hủy, cancel. Ví dụ `#A1 không`. Bot trả lời "#A1 đã bị từ chối."
-- Câu khác, ví dụ "#A1 ok nhưng đổi giờ" hay "#A1 yess", **không** phải là duyệt: chữ duyệt phải đúng y như danh sách trên. Bot trả lời "Chưa duyệt #A1. Gõ 'ok' để duyệt hoặc 'không' để từ chối."
+- Tên bot, lời gọi @Linglot và các tiếng lễ phép quanh chữ duyệt không sao: `@Linglot #A1 ok ạ`, `dạ #A1 đồng ý`, `#A1 ok nhé cô` đều là duyệt.
+- Câu khác, ví dụ "#A1 ok nhưng đổi giờ", "#A1 ok à" hay "#A1 yess", **không** phải là duyệt: chữ duyệt phải đúng y như danh sách trên. Bot trả lời "Chưa duyệt #A1. Gõ '#A1 ok' để duyệt hoặc '#A1 không' để từ chối."
 - Chỉ gõ "ok" trống không trong nhóm thì bot không biết cô duyệt việc nào, nên phải kèm mã hoặc trích dẫn.
 - Sau 24 giờ không ai duyệt, bot báo "#A1 đã hết hạn, chưa có gì được gửi."
 - Chỉ trả lời mã #A trong nhóm nhận bản xem trước (thường là nhóm điều hành) hoặc nhắn riêng cho bot. Gõ mã ở nhóm khác, ví dụ nhóm lớp, thì bot không làm gì và không trả lời ở đó.

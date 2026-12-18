@@ -11,6 +11,8 @@ import type { SchedulePort, PlatformLog } from "../features/feature.js";
 import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
 import { foldVi, normalizeVi } from "../time/normalize-vi.js";
 import type { Bi } from "../i18n/lang.js";
+import { PARTICLES, VOCATIVES } from "../i18n/politeness.js";
+import { PIPELINE_SETTINGS_DEFAULTS } from "../pipeline/settings.js";
 
 export type AskKind = "approval" | "question";
 export type AskOutcome = "approved" | "answered" | "rejected" | "expired";
@@ -49,6 +51,8 @@ export type AsksDeps = {
   commands: () => AskCommands;
   /** Where an approval goes when its approver names no person or thread (the control room). */
   defaultThreadId?: () => string | undefined;
+  /** The bot's names (setting `pipeline.names`), dropped around an answer. Default: the pipeline's default names. */
+  names?: () => string[];
   log: Pick<PlatformLog, "info" | "warn" | "error">;
 };
 
@@ -71,6 +75,25 @@ const CODE_RE = /#([ae])(\d+)\b/giu;
 
 /** The question in both languages; an ask stored without English (older rows) shows its Vietnamese text. */
 const textOf = (r: Row): Bi => ({ vi: r.text_vi, en: r.text_en === "" ? r.text_vi : r.text_en });
+
+/**
+ * Drops what only wraps an answer, at its start and end: the bot's name, an @mention, politeness particles and forms of
+ * address ("@Linglot #A1 ok ạ", "dạ #A1 đồng ý cô"). The words are compared with their diacritics, so "à" (a question)
+ * and "có" stay. What is left must still be exactly an approval or rejection word.
+ */
+export function stripPoliteness(s: string, names: string[]): string {
+  const own = new Set(names.map((n) => foldVi(n)));
+  const wrap = (w: string): boolean => {
+    const bare = w.replace(/[.,!;:"'()]/gu, "");
+    return bare === "" || bare.startsWith("@") || own.has(foldVi(bare)) || PARTICLES.has(bare) || VOCATIVES.has(bare);
+  };
+  const words = s.normalize("NFC").toLowerCase().split(/\s+/u).filter((w) => w !== "");
+  let i = 0;
+  let j = words.length;
+  while (i < j && wrap(words[i]!)) i++;
+  while (j > i && wrap(words[j - 1]!)) j--;
+  return words.slice(i, j).join(" ");
+}
 
 /** Reduces a reply to the words that decide it: folded, punctuation and skin-tone marks dropped. */
 function decisionWord(s: string): string {
@@ -241,7 +264,7 @@ export class Asks implements AskPort {
 
   /** A bare approve/reject word that names no code and quotes nothing. Everything else needs a code or a quote. */
   private answerUnnamed(text: string, e: IncomingEvent): boolean {
-    const word = decisionWord(text);
+    const word = decisionWord(stripPoliteness(text, this.d.names?.() ?? PIPELINE_SETTINGS_DEFAULTS.names));
     const approve = APPROVE_WORDS.has(word);
     if (!approve && !REJECT_WORDS.has(word)) return false;
     const open = (this.d.db
@@ -263,14 +286,14 @@ export class Asks implements AskPort {
     const rest = normalizeVi(text.replace(own, " "));
     if (rest === "") return false;
     if (ask.kind === "approval") {
-      const word = decisionWord(rest);
+      const word = decisionWord(stripPoliteness(rest, this.d.names?.() ?? PIPELINE_SETTINGS_DEFAULTS.names));
       if (APPROVE_WORDS.has(word)) this.resolve(ask, { outcome: "approved" }, e);
       else if (REJECT_WORDS.has(word)) this.resolve(ask, { outcome: "rejected" }, e);
       else {
         // Not a strict yes or no: the approval stays open and the text is kept as a note.
         const notes = [...(JSON.parse(ask.notes_json) as unknown[]), { at: this.d.clock.now().toISOString(), by: e.senderId, text: rest }];
         this.d.db.prepare("UPDATE asks SET notes_json = ? WHERE id = ?").run(JSON.stringify(notes), ask.id);
-        this.reply(e, { vi: `Chưa duyệt ${ask.code}. Gõ 'ok' để duyệt hoặc 'không' để từ chối.`, en: `${ask.code} is not approved yet. Type 'ok' to approve or 'no' to reject.` }, `ask-notyet:${ask.id}:${e.msgId}`);
+        this.reply(e, { vi: `Chưa duyệt ${ask.code}. Gõ '${ask.code} ok' để duyệt hoặc '${ask.code} không' để từ chối.`, en: `${ask.code} is not approved yet. Type '${ask.code} ok' to approve or '${ask.code} no' to reject.` }, `ask-notyet:${ask.id}:${e.msgId}`);
       }
       return true;
     }

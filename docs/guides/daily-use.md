@@ -255,7 +255,8 @@ The bot answers "Đã duyệt #A1." / "#A1 approved." and starts.
 
 - Words that approve: ok, oke, okay, yes, approve, đồng ý, duyệt, chuẩn, 👍.
 - Words that reject: không, no, reject, từ chối, hủy, cancel. For example `#A1 no`. The bot answers "#A1 was rejected."
-- Anything else, such as "#A1 ok but change the time" or "#A1 yess", is **not** an approval: the word must be exactly one of the list above. The bot answers "#A1 is not approved yet. Type 'ok' to approve or 'no' to reject."
+- The bot's name, an @Linglot mention and polite words around the approval word are fine: `@Linglot #A1 ok ạ`, `dạ #A1 đồng ý`, `#A1 ok nhé cô` all approve.
+- Anything else, such as "#A1 ok but change the time", "#A1 ok à" or "#A1 yess", is **not** an approval: the word must be exactly one of the list above. The bot answers "#A1 is not approved yet. Type '#A1 ok' to approve or '#A1 no' to reject."
 - A bare "ok" in a group does not tell the bot which request you mean, so always add the code or quote the message.
 - After 24 hours without an answer, the bot says "#A1 expired; nothing was sent."
 - Answer an #A code only in the group that got the preview (usually the control group) or in a direct message to the bot. A code typed in another group, a class group for example, does nothing and the bot does not answer there.

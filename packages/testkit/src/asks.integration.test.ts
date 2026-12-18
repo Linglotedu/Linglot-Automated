@@ -157,21 +157,31 @@ describe("approvals", () => {
     expect(asks.result(a.id).outcome).toBe("approved");
   });
 
-  it('keeps the approval open on "ok, nhưng đổi sang B2.3", says so once, and approves on a later plain ok', async () => {
+  it('keeps the approval open on "ok, nhưng đổi sang B2.3", says exactly what to type, and approves on a later polite ok', async () => {
     const a = await openBroadcast();
     reply({ text: `${a.code} ok, nhưng đổi sang B2.3` });
-    reply({ text: "dạ ok", quote: { msgId: msgIdOf(a.id), senderId: "bot" } });
+    reply({ text: `${a.code} ok à` });
     await flush();
     expect(consumed).toEqual([true, true]);
     expect(asks.result(a.id).outcome).toBe("open");
-    expect(texts().filter((t) => t.startsWith("Chưa duyệt #A1. Gõ 'ok' để duyệt hoặc 'không' để từ chối."))).toHaveLength(2);
+    expect(texts().filter((t) => t.startsWith("Chưa duyệt #A1. Gõ '#A1 ok' để duyệt hoặc '#A1 không' để từ chối."))).toHaveLength(2);
     expect(ran).toEqual([]);
     const notes = JSON.parse((db.prepare("SELECT notes_json FROM asks WHERE id = ?").get(a.id) as { notes_json: string }).notes_json) as { text: string }[];
-    expect(notes.map((n) => n.text)).toEqual(["ok, nhưng đổi sang B2.3", "dạ ok"]);
-    reply({ text: `${a.code} ok` });
+    expect(notes.map((n) => n.text)).toEqual(["ok, nhưng đổi sang B2.3", "ok à"]);
+    reply({ text: "dạ ok", quote: { msgId: msgIdOf(a.id), senderId: "bot" } });
     await asks.idle();
     expect(ran).toHaveLength(1);
   });
+
+  it.each(["@Linglot #A1 ok", "#A1 ok ạ", "#A1 ok nhé", "Linglot #A1 dạ ok", "#A1 ok cô", "dạ #A1 đồng ý ạ", "@Linglot #A1 không ạ"])(
+    'reads "%s" as a plain answer: the bot\'s name, a mention and polite words around it are dropped',
+    async (text) => {
+      const a = await openBroadcast();
+      reply({ text });
+      await asks.idle();
+      expect(asks.result(a.id).outcome).toBe(text.includes("không") ? "rejected" : "approved");
+    },
+  );
 
   it("never falls through to another open ask when the reply names or quotes a closed one", async () => {
     const a = await openBroadcast("Một");
@@ -319,6 +329,8 @@ describe("approvals", () => {
     const a = await openBroadcast();
     reply({ text: `${a.code} yess` });
     reply({ text: `${a.code} yes, but change it to B2.3` });
+    reply({ text: `${a.code} ok nhưng đổi giờ ạ` });
+    reply({ text: `@Linglot ${a.code} có ok không` });
     await flush();
     expect(asks.result(a.id).outcome).toBe("open");
     expect(ran).toEqual([]);
