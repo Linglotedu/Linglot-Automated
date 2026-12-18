@@ -1,19 +1,20 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { homedir, release } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { MachineConfig } from "@linglot/core";
-import { createHost, lockInstallAcls, runCommand, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
-import { githubReleaseSource, readManifest, readPointer, readReleaseRepo, sha256File, tarExtract, writePointer, type Extract, type ReleaseSource } from "@linglot/launcher";
+import { createHost, grantInstallReader, runCommand, secureInstallTree, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
+import { githubReleaseSource, readManifest, readPointer, readReleaseRepo, sha256File, tarExtract, VERIFIED_FILE, writePointer, type Extract, type ReleaseSource } from "@linglot/launcher";
 import { INSTALL_KEYS, parseEnvKeys, promptHidden } from "./keys.js";
 import { userDesktop, writeShortcuts } from "./shortcuts.js";
 
 /**
  * The Windows installer (`install.mjs`, started elevated by `Cai dat Linglot.cmd` with the kit's own Node). Every step is
- * printed in Vietnamese and logged to `<root>\data\logs\install.log` (never a key). Running it again repairs: files under
- * `bin\` are refreshed with the service stopped, `data\` is left as it is, the service is installed only when missing.
- * Every Windows effect goes through `run` (tests inject a fake).
+ * printed in Vietnamese and logged to `<root>\data\logs\install.log` (never a key). The install tree is secured before
+ * anything under it is read or written. Running it again repairs: files under `bin\` are refreshed with the service
+ * stopped, `data\` is left as it is, the service is installed only when missing. Every Windows effect goes through `run`
+ * (tests inject a fake).
  */
 export type InstallIo = { print(line: string): void; promptHidden(labelVi: string): Promise<string> };
 
@@ -22,6 +23,8 @@ export type InstallDeps = {
   root: string;
   /** The unpacked kit: `node\node.exe`, `WinSW-x64.exe`, `install.mjs`. */
   kitDir: string;
+  /** The folder the user started from (relative `--import-keys` paths); `--cwd` from the .cmd overrides it. */
+  cwd: string;
   run: RunCommand;
   io: InstallIo;
   releaseSource: (getToken: () => Promise<string | undefined>, repo: string) => ReleaseSource;
@@ -30,7 +33,8 @@ export type InstallDeps = {
   osRelease: () => string;
   freeBytes: (path: string) => Promise<number>;
   online: () => Promise<boolean>;
-  adminPageUp: (port: number) => Promise<boolean>;
+  /** The body of `GET http://127.0.0.1:<port>/api/whoami?nonce=<nonce>`, or undefined when nothing answers. */
+  whoami: (port: number, nonce: string) => Promise<string | undefined>;
   sleep: (ms: number) => Promise<void>;
   nowIso: () => string;
   /** The kit's Node version (`process.versions.node`): the release must need exactly this one. */
@@ -42,13 +46,15 @@ const MIN_FREE = 5 * 1024 ** 3;
 const DEFAULT_PORT = 47800;
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const TOKEN = /^[0-9a-f]{64}$/;
+const SHA = /^[0-9a-f]{64}$/;
 const PS_ARGS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"];
+const TRUSTED_OWNERS = new Set(["S-1-5-18", "S-1-5-32-544"]);
 const SERVICE: Pick<ServiceInstall, "name" | "display"> = { name: "LinglotAssistant", display: "Linglot Assistant" };
 
 /** A failure the user can act on: the message is Vietnamese. */
 class InstallError extends Error {}
 
-type Options = { userSid?: string; importKeys?: string; githubToken: boolean; elevationRefused: boolean };
+type Options = { userSid?: string; importKeys?: string; cwd?: string; githubToken: boolean; elevationRefused: boolean };
 
 function parseArgs(args: string[]): Options {
   const o: Options = { githubToken: false, elevationRefused: false };
@@ -61,6 +67,7 @@ function parseArgs(args: string[]): Options {
     };
     if (a === "--elevated") continue; // set by the .cmd after it elevated itself
     else if (a === "--user-sid") o.userSid = value();
+    else if (a === "--cwd") o.cwd = value();
     else if (a === "--import-keys") o.importKeys = value();
     else if (a === "--github-token") o.githubToken = true;
     else if (a === "--elevation-refused") o.elevationRefused = true;
@@ -69,14 +76,22 @@ function parseArgs(args: string[]): Options {
   return o;
 }
 
-/** install.log, written once `data\logs` exists (lines before that are kept and flushed). Known key values are masked. */
-class InstallLog {
+const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/**
+ * install.log, written once `data\logs` exists after the tree is secured (lines before that are kept and flushed then).
+ * Known key values of 8 characters or more are masked where they stand as a whole token.
+ */
+export class InstallLog {
   private file: string | undefined;
   private pending: string[] = [];
-  private readonly secrets = new Set<string>();
+  private readonly secrets: RegExp[] = [];
   constructor(private readonly nowIso: () => string) {}
+  get attached(): boolean {
+    return this.file !== undefined;
+  }
   hide(value: string): void {
-    if (value !== "") this.secrets.add(value);
+    if (value.length >= 8) this.secrets.push(new RegExp(`(?<![A-Za-z0-9_-])${escapeRe(value)}(?![A-Za-z0-9_-])`, "g"));
   }
   attach(file: string): void {
     this.file = file;
@@ -85,12 +100,18 @@ class InstallLog {
   }
   line(message: string): void {
     let text = message.replace(/[\r\n]+/g, " ");
-    for (const s of this.secrets) text = text.split(s).join("***");
+    for (const re of this.secrets) text = text.replace(re, "***");
     const entry = `${this.nowIso()} ${text}\n`;
     if (this.file === undefined) this.pending.push(entry);
     else appendFileSync(this.file, entry, "utf8");
   }
 }
+
+const atomicWrite = (to: string, text: string): void => {
+  mkdirSync(dirname(to), { recursive: true });
+  writeFileSync(`${to}.tmp`, text, "utf8");
+  renameSync(`${to}.tmp`, to);
+};
 
 const atomicCopy = (from: string, to: string): void => {
   mkdirSync(dirname(to), { recursive: true });
@@ -98,18 +119,14 @@ const atomicCopy = (from: string, to: string): void => {
   renameSync(`${to}.tmp`, to);
 };
 
-/** The admin token (`data\config\admin-token`): 32 random bytes as hex, the format packages/admin `ensureToken` reads; an existing valid one is kept. */
-function ensureAdminToken(file: string): string {
+/** A valid admin token already in `file` (64 hex, the format packages/admin `ensureToken` reads), else undefined. */
+function readAdminToken(file: string): string | undefined {
   try {
-    const existing = readFileSync(file, "utf8").trim();
-    if (TOKEN.test(existing)) return existing;
+    const t = readFileSync(file, "utf8").trim();
+    return TOKEN.test(t) ? t : undefined;
   } catch {
-    // missing: create below
+    return undefined;
   }
-  const token = randomBytes(32).toString("hex");
-  mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${token}\n`, { mode: 0o600 });
-  return token;
 }
 
 /** `adminPort` from machine.yaml (one top-level line, as the launcher reads `releaseRepo`), or 47800. */
@@ -137,6 +154,19 @@ async function identity(run: RunCommand): Promise<{ admin: boolean; sid: string 
   return { admin: r.code === 0 && m?.[1] === "True", sid: m?.[2] };
 }
 
+/** The owner SID of an existing folder (path passed as base64 so no code page touches it), or undefined. */
+async function ownerSid(run: RunCommand, path: string): Promise<string | undefined> {
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    `$p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(path, "utf8").toString("base64")}'))`,
+    "[Console]::Out.Write((Get-Acl -LiteralPath $p).GetOwner([Security.Principal.SecurityIdentifier]).Value)",
+    "",
+  ].join("\n");
+  const r = await run("powershell", PS_ARGS, { input: script, timeoutMs: 30_000 });
+  const sid = r.stdout.trim();
+  return r.code === 0 && /^S-1-[\d-]+$/.test(sid) ? sid : undefined;
+}
+
 function windowsBuild(osRelease: string): number {
   const [major, , build] = osRelease.split(".").map(Number);
   return major !== undefined && major >= 10 ? (build ?? 0) : 0;
@@ -144,12 +174,16 @@ function windowsBuild(osRelease: string): number {
 
 type Release = { version: string; launcher: string; node: string };
 
-/** The version folder's facts, or undefined when it is not a complete bundle. */
+/**
+ * The version folder's facts, or undefined when it is not a complete bundle that this installer or the updater
+ * verified (`VERIFIED` holds the zip's checked SHA-256). Called only after the tree is secured.
+ */
 function installedRelease(root: string, version: string | null): Release | undefined {
   if (version === null) return undefined;
   const dir = join(root, "versions", version);
   if (!["bot.mjs", "boot.mjs", "launcher.mjs"].every((f) => existsSync(join(dir, f)))) return undefined;
   try {
+    if (!SHA.test(readFileSync(join(dir, VERIFIED_FILE), "utf8").trim())) return undefined;
     const m = readManifest(dir);
     if (m.version !== version) return undefined;
     return { version, launcher: VERSION.test(m.minLauncher) ? m.minLauncher : version, node: m.node };
@@ -158,14 +192,14 @@ function installedRelease(root: string, version: string | null): Release | undef
   }
 }
 
-/** Download → SHA-256 → extract into `versions\<v>.partial` → manifest → one rename (the updater's order). Staging files are removed on failure. */
+/** Download → SHA-256 → extract into `versions\<v>.partial` → manifest → `VERIFIED` → one rename (the updater's order). Staging files are removed on failure. */
 async function downloadRelease(source: ReleaseSource, root: string, extract: Extract, nodeVersion: string, log: InstallLog): Promise<Release> {
   const rel = await source.release(0);
   if (rel === null) throw new InstallError("Chưa có bản phát hành nào của Linglot trên GitHub. Báo Tri.");
   if (!VERSION.test(rel.version)) throw new InstallError(`Tên bản "${rel.version}" không hợp lệ. Báo Tri.`);
   const already = installedRelease(root, rel.version);
   if (already && already.node === nodeVersion) {
-    log.line(`version ${rel.version} is already on disk; not downloading it again`);
+    log.line(`version ${rel.version} is already on disk and verified; not downloading it again`);
     return already;
   }
   const versions = join(root, "versions");
@@ -188,8 +222,9 @@ async function downloadRelease(source: ReleaseSource, root: string, extract: Ext
     if (m.version !== rel.version || m.build !== rel.build) throw new InstallError(`Bản tải về ghi ${m.version} (build ${m.build}), không phải ${rel.version}. Báo Tri.`);
     if (m.node !== nodeVersion) throw new InstallError(`Bản ${rel.version} cần Node ${m.node} nhưng bộ cài này có Node ${nodeVersion}: hãy tải bộ cài Linglot-CaiDat.zip mới nhất.`);
     for (const f of ["bot.mjs", "boot.mjs", "launcher.mjs"]) if (!existsSync(join(partial, f))) throw new InstallError(`Bản tải về thiếu tệp ${f}. Báo Tri.`);
+    writeFileSync(join(partial, VERIFIED_FILE), `${expected}\n`, "utf8");
     const dir = join(versions, rel.version);
-    rmSync(dir, { recursive: true, force: true }); // an incomplete leftover of an earlier attempt
+    rmSync(dir, { recursive: true, force: true }); // an unverified or incomplete leftover
     renameSync(partial, dir);
     log.line(`version ${rel.version} verified and unpacked`);
     return { version: rel.version, launcher: VERSION.test(m.minLauncher) ? m.minLauncher : rel.version, node: m.node };
@@ -210,6 +245,9 @@ async function stopService(host: Host, running: boolean, sleep: (ms: number) => 
   throw new InstallError("Không dừng được dịch vụ Linglot để làm mới tệp. Khởi động lại máy rồi chạy lại trình cài đặt.");
 }
 
+/** HMAC-SHA256(token, nonce) hex: what packages/admin `whoamiProof` answers on `/api/whoami`. */
+export const whoamiExpected = (token: string, nonce: string): string => createHmac("sha256", token).update(nonce).digest("hex");
+
 const NEXT_STEPS_VI = [
   "",
   "Việc tiếp theo: đăng nhập Zalo cho bot (trình cài đặt không làm việc này).",
@@ -227,6 +265,8 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     log.line(vi);
   };
   const dataDir = join(deps.root, "data");
+  let host: Host | undefined;
+  let stoppedService = false;
   try {
     const o = parseArgs(args);
     if (o.elevationRefused) {
@@ -245,43 +285,63 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     if (free < MIN_FREE) throw new InstallError(`Ổ đĩa chỉ còn ${(free / 1024 ** 3).toFixed(1)} GB trống; cần ít nhất 5 GB.`);
     let envKeys = new Map<SecretName, string>();
     if (o.importKeys !== undefined) {
+      const file = resolve(o.cwd ?? deps.cwd, o.importKeys);
       try {
-        envKeys = parseEnvKeys(readFileSync(o.importKeys, "utf8"));
+        envKeys = parseEnvKeys(readFileSync(file, "utf8"));
       } catch {
-        throw new InstallError(`Không đọc được tệp khoá ${o.importKeys}.`);
+        throw new InstallError(`Không đọc được tệp khoá ${file}.`);
       }
+      o.importKeys = file;
       for (const v of envKeys.values()) log.hide(v);
     }
-    const current = installedRelease(deps.root, readPointer(deps.root));
-    const repair = current !== undefined || existsSync(join(deps.root, "bin", "launcher", "boot.mjs"));
+    const rootExisted = existsSync(deps.root);
+    if (rootExisted) {
+      // A folder an ordinary account made could hold planted files that would run as SYSTEM: refuse it.
+      const owner = await ownerSid(deps.run, deps.root);
+      if (owner === undefined || !TRUSTED_OWNERS.has(owner)) {
+        throw new InstallError(`Thư mục ${deps.root} đã có sẵn nhưng không do quyền quản trị tạo. Hãy đổi tên hoặc xoá thư mục đó rồi chạy lại trình cài đặt.`);
+      }
+    }
     const online = await deps.online();
-    if (!online && current === undefined) throw new InstallError("Máy chưa vào được Internet (không mở được GitHub). Kiểm tra mạng rồi chạy lại.");
-    say(repair ? "  Đã có Linglot trên máy: chạy ở chế độ sửa chữa, dữ liệu giữ nguyên." : "  Máy đạt yêu cầu.");
-    if (!online) say("  Chưa vào được Internet; vẫn sửa chữa được vì không cần tải gì.");
+    if (!online && !rootExisted) throw new InstallError("Máy chưa vào được Internet (không mở được GitHub). Kiểm tra mạng rồi chạy lại.");
 
-    // 2. Folders.
-    say("[2/9] Tạo thư mục…");
+    // 2. Secure the install tree first (owner Administrators, data\ for SYSTEM and Administrators only), then folders.
+    say("[2/9] Tạo thư mục và khoá quyền truy cập…");
+    const tokenFile = join(dataDir, "config", "admin-token");
+    const tokenExisted = existsSync(tokenFile);
+    mkdirSync(deps.root, { recursive: true });
+    await secureInstallTree(deps.run, deps.root, dataDir);
     for (const d of [join(deps.root, "bin"), join(deps.root, "versions"), join(dataDir, "config"), join(dataDir, "logs")]) mkdirSync(d, { recursive: true });
     log.attach(join(dataDir, "logs", "install.log"));
+    log.line("install tree secured");
+
+    // Only now is anything under the root read.
+    const firstInstall = readPointer(deps.root) === null;
+    const current = installedRelease(deps.root, readPointer(deps.root));
+    const repair = current !== undefined || existsSync(join(deps.root, "bin", "launcher", "boot.mjs"));
+    if (!online && current === undefined) throw new InstallError("Máy chưa vào được Internet (không mở được GitHub) và cần tải bản Linglot. Kiểm tra mạng rồi chạy lại.");
+    say(repair ? "  Đã có Linglot trên máy: chạy ở chế độ sửa chữa, dữ liệu giữ nguyên." : "  Máy đạt yêu cầu.");
+    if (!online) say("  Chưa vào được Internet; vẫn sửa chữa được vì không cần tải gì.");
 
     // 3. Keys, stored with DPAPI by the host's secret store (values go to PowerShell on stdin only).
     say("[3/9] Khoá bí mật…");
     const cfg: MachineConfig = { host: "windows-service", adminPort: adminPort(dataDir), testMode: false, testAllowList: [], releaseRepo: readReleaseRepo(dataDir), admins: [], dataDir };
-    const host = createHost(cfg, deps.root, { run: deps.run, nowIso: deps.nowIso, warn: (m) => log.line(`secret store: ${m}`) });
-    for (const [name, value] of envKeys) await host.secrets.set(name, value);
+    const h = createHost(cfg, deps.root, { run: deps.run, nowIso: deps.nowIso, warn: (m) => log.line(`secret store: ${m}`) });
+    host = h;
+    for (const [name, value] of envKeys) await h.secrets.set(name, value);
     if (o.importKeys !== undefined) {
       log.line(`imported from a .env file: ${[...envKeys.keys()].join(", ") || "(none)"}`);
       say(`  Đã lưu ${envKeys.size} khoá từ tệp ${o.importKeys}.`);
       say(`  QUAN TRỌNG: tệp đó chứa khoá ở dạng chữ thường. Hãy xoá tệp ${o.importKeys} ngay sau khi cài xong (và dọn cả Thùng rác).`);
     }
-    const stored = new Set(await host.secrets.list());
+    const stored = new Set(await h.secrets.list());
     let githubToken: string | undefined;
     const ask = async (name: SecretName, labelVi: string): Promise<string | undefined> => {
       const keep = stored.has(name) ? "đã có, Enter để giữ nguyên" : "Enter để bỏ qua";
       const value = await deps.io.promptHidden(`  ${labelVi} (${keep})`);
       if (value === "") return undefined;
       log.hide(value);
-      await host.secrets.set(name, value);
+      await h.secrets.set(name, value);
       log.line(`stored ${name}`);
       deps.io.print("  Đã lưu.");
       return value;
@@ -289,14 +349,14 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     for (const k of INSTALL_KEYS) if (!envKeys.has(k.name)) await ask(k.name, k.labelVi);
     if (o.githubToken) githubToken = await ask("GITHUB_READ_TOKEN", "Token GitHub chỉ đọc");
 
-    // 4. The bot itself: keep the installed version (updates go through “Cập nhật Linglot”), else download the newest.
+    // 4. The bot itself: keep a verified installed version (updates go through “Cập nhật Linglot”), else download the newest.
     say("[4/9] Tải bản Linglot mới nhất…");
     let rel: Release;
     if (current !== undefined) {
       rel = current;
       say(`  Giữ bản đang có ${current.version}; cập nhật bằng “Cập nhật Linglot”.`);
     } else {
-      const getToken = async (): Promise<string | undefined> => githubToken ?? (await host.secrets.get("GITHUB_READ_TOKEN"));
+      const getToken = async (): Promise<string | undefined> => githubToken ?? (await h.secrets.get("GITHUB_READ_TOKEN"));
       rel = await downloadRelease(deps.releaseSource(getToken, cfg.releaseRepo), deps.root, deps.extract, deps.nodeVersion, log);
       writePointer(deps.root, rel.version);
       say(`  Đã tải và kiểm tra bản ${rel.version}.`);
@@ -304,9 +364,12 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
 
     // 5. Files under bin\ (the service is stopped first so nothing is in use).
     say("[5/9] Chép chương trình…");
-    const status = await host.service.status();
+    const status = await h.service.status();
     if (status === "unknown") throw new InstallError("Không đọc được trạng thái dịch vụ Linglot. Khởi động lại máy rồi chạy lại trình cài đặt.");
-    if (status === "running" || status === "stopping") await stopService(host, status === "running", deps.sleep);
+    if (status === "running" || status === "stopping") {
+      stoppedService = true;
+      await stopService(h, status === "running", deps.sleep);
+    }
     const bin = join(deps.root, "bin");
     const versionDir = join(deps.root, "versions", rel.version);
     if (rel.node === deps.nodeVersion || !existsSync(join(bin, "node", "node.exe"))) atomicCopy(join(deps.kitDir, "node", "node.exe"), join(bin, "node", "node.exe"));
@@ -318,37 +381,42 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
       atomicCopy(join(versionDir, "launcher.mjs"), join(bin, "launcher", rel.launcher, "launcher.mjs"));
       writePointer(join(bin, "launcher"), rel.launcher, undefined, launcherPointer);
     }
-    const winswExe = join(bin, "service", `${SERVICE.name}.exe`);
-    atomicCopy(join(deps.kitDir, "WinSW-x64.exe"), winswExe);
+    atomicCopy(join(deps.kitDir, "WinSW-x64.exe"), join(bin, "service", `${SERVICE.name}.exe`));
     log.line(`files under bin refreshed (version ${rel.version})`);
 
-    // 6. Machine settings and the admin token (both kept when present).
+    // 6. Machine settings and the admin token. A token found on a first install predates the lock and is not trusted.
     say("[6/9] Cấu hình máy…");
     const machineYaml = join(dataDir, "config", "machine.yaml");
-    if (!existsSync(machineYaml)) writeFileSync(machineYaml, "host: windows-service\n", "utf8");
-    const token = ensureAdminToken(join(dataDir, "config", "admin-token"));
+    if (!existsSync(machineYaml)) atomicWrite(machineYaml, "host: windows-service\n");
+    let token = firstInstall && tokenExisted ? undefined : readAdminToken(tokenFile);
+    if (token === undefined) {
+      token = randomBytes(32).toString("hex");
+      atomicWrite(tokenFile, `${token}\n`);
+      log.line("admin token created");
+    }
     log.hide(token);
 
-    // 7. Access rights: install root for SYSTEM/Administrators (users read), data\ for SYSTEM/Administrators only.
-    say("[7/9] Khoá quyền truy cập thư mục dữ liệu…");
+    // 7. The user who installed may read the admin token and the logs (M27).
+    say("[7/9] Cấp quyền đọc cho tài khoản cài đặt…");
     const userSid = o.userSid ?? who.sid;
-    await lockInstallAcls(deps.run, deps.root, dataDir, userSid);
+    if (userSid !== undefined) await grantInstallReader(deps.run, dataDir, userSid);
 
     // 8. The service: bin\node\node.exe bin\launcher\boot.mjs, installed only when missing; and no sleep on AC power.
     say("[8/9] Cài và chạy dịch vụ Linglot…");
     const service: ServiceInstall = { ...SERVICE, exe: join(bin, "node", "node.exe"), args: [join(bin, "launcher", "boot.mjs")] };
     if (status === "missing") {
-      await host.service.install(service);
+      await h.service.install(service);
       log.line("service installed");
     } else {
-      writeFileSync(join(bin, "service", `${SERVICE.name}.xml`), winswXml(service), "utf8");
+      atomicWrite(join(bin, "service", `${SERVICE.name}.xml`), winswXml(service));
     }
-    await host.service.start();
+    await h.service.start();
+    stoppedService = false;
     log.line("service started");
     const power = await deps.run("powercfg", ["/change", "standby-timeout-ac", "0"], { timeoutMs: 30_000 });
     if (power.code !== 0) say("  Chưa tắt được chế độ ngủ khi cắm điện; hãy chỉnh trong Cài đặt > Nguồn > Không bao giờ.");
 
-    // 9. Shortcuts on the signed-in user's desktop, then the dashboard.
+    // 9. Shortcuts on the signed-in user's desktop, then the dashboard, only once the page proves it holds our token.
     say("[9/9] Tạo biểu tượng trên màn hình nền…");
     const port = cfg.adminPort;
     const fallback = join(homedir(), "Desktop");
@@ -358,11 +426,18 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     } else {
       const [dashboard] = writeShortcuts(desktop, port, token);
       log.line("shortcuts written");
-      let up = false;
-      for (let i = 0; i < 30 && !(up = await deps.adminPageUp(port)); i++) await deps.sleep(3_000);
-      // explorer.exe hands the file to the signed-in user's browser (not elevated); the token never is on a command line.
-      if (up && dashboard !== undefined) await deps.run("explorer.exe", [dashboard], { timeoutMs: 30_000 });
-      else say("  Bảng điều khiển chưa sẵn sàng; vài phút nữa hãy bấm đúp “Bảng điều khiển Linglot” trên màn hình nền.");
+      const nonce = randomBytes(16).toString("hex");
+      let answer: string | undefined;
+      for (let i = 0; i < 30 && (answer = await deps.whoami(port, nonce)) === undefined; i++) await deps.sleep(3_000);
+      if (answer === undefined) {
+        say("  Bảng điều khiển chưa sẵn sàng; vài phút nữa hãy bấm đúp “Bảng điều khiển Linglot” trên màn hình nền.");
+      } else if (answer.trim() !== whoamiExpected(token, nonce)) {
+        log.line(`port ${port} answered but not with this machine's admin token; browser not opened`);
+        say(`  CẢNH BÁO: cổng ${port} đang do một chương trình khác giữ, không phải Linglot. Chưa mở trang. Báo Tri trước khi bấm các biểu tượng.`);
+      } else if (dashboard !== undefined) {
+        // explorer.exe hands the file to the signed-in user's browser (not elevated); the token never is on a command line.
+        await deps.run("explorer.exe", [dashboard], { timeoutMs: 30_000 });
+      }
     }
     say("Cài đặt xong.");
     for (const l of NEXT_STEPS_VI) deps.io.print(l);
@@ -374,7 +449,18 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     log.line(`install stopped: ${known ? msg : `${err instanceof Error ? err.name : "error"}: ${msg}`}`);
     deps.io.print("");
     deps.io.print(`Cài đặt chưa xong: ${known ? msg : `lỗi không mong đợi (${msg})`}`);
-    deps.io.print(`Có thể chạy lại tệp cài đặt bất cứ lúc nào. Nếu vẫn lỗi, gửi Tri tệp ${join(dataDir, "logs", "install.log")}.`);
+    if (stoppedService && host !== undefined) {
+      // A repair stopped the bot: bring it back on whatever is on disk rather than leave it down.
+      try {
+        await host.service.start();
+        log.line("service started again after the failure");
+        deps.io.print("Đã chạy lại dịch vụ Linglot như trước.");
+      } catch {
+        log.line("service could not be started again after the failure");
+        deps.io.print("Chưa chạy lại được dịch vụ Linglot; khởi động lại máy sẽ chạy lại dịch vụ.");
+      }
+    }
+    deps.io.print(log.attached ? `Có thể chạy lại tệp cài đặt bất cứ lúc nào. Nếu vẫn lỗi, gửi Tri tệp ${join(dataDir, "logs", "install.log")}.` : "Có thể chạy lại tệp cài đặt bất cứ lúc nào.");
     return 1;
   }
 }
@@ -397,18 +483,45 @@ const reachable = async (url: string): Promise<boolean> => {
   }
 };
 
+const whoami = async (port: number, nonce: string): Promise<string | undefined> => {
+  try {
+    const res = await fetch(`http://127.0.0.1:${port}/api/whoami?nonce=${nonce}`, { signal: AbortSignal.timeout(5_000) });
+    return await res.text();
+  } catch {
+    return undefined;
+  }
+};
+
+/** Windows tools by full System32 path, so nothing in the kit folder or on PATH can stand in for them. */
+export function systemTool(cmd: string, systemRoot: string): string {
+  const sys = join(systemRoot, "System32");
+  const tools: Record<string, string> = {
+    powershell: join(sys, "WindowsPowerShell", "v1.0", "powershell.exe"),
+    icacls: join(sys, "icacls.exe"),
+    "sc.exe": join(sys, "sc.exe"),
+    powercfg: join(sys, "powercfg.exe"),
+    "explorer.exe": join(systemRoot, "explorer.exe"),
+  };
+  return tools[cmd] ?? cmd;
+}
+
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const systemRoot = process.env.SystemRoot ?? "C:\\Windows";
+  const startedIn = process.cwd();
+  // The elevated process starts in System32 anyway; make sure no tool is ever looked up in the user's folder.
+  if (process.platform === "win32") process.chdir(join(systemRoot, "System32"));
   process.exitCode = await runInstall(process.argv.slice(2), {
     root: "C:\\Linglot",
     kitDir: dirname(fileURLToPath(import.meta.url)),
-    run: runCommand,
+    cwd: startedIn,
+    run: (cmd, args, o) => runCommand(systemTool(cmd, systemRoot), args, o),
     io: { print: (l) => console.log(l), promptHidden: (label) => promptHidden(label, process.stdin, process.stdout) },
     releaseSource: (getToken, repo) => githubReleaseSource({ repo, getToken }),
     extract: tarExtract,
     osRelease: release,
     freeBytes,
     online: () => reachable("https://api.github.com/"),
-    adminPageUp: (port) => reachable(`http://127.0.0.1:${port}/`),
+    whoami,
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     nowIso: () => new Date().toISOString(),
     nodeVersion: process.versions.node,

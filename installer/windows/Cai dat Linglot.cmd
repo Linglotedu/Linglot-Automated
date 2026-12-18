@@ -1,6 +1,7 @@
 @echo off
 rem Linglot installer: double-click this file. It asks Windows for administrator rights once,
 rem then runs install.mjs with the Node that ships beside it. All messages come from install.mjs.
+rem The elevated run starts in System32, so the folder it was started from is passed as --cwd (for --import-keys).
 setlocal
 chcp 65001 >nul
 if not exist "%~dp0node\node.exe" (
@@ -14,7 +15,8 @@ if not errorlevel 1 goto run
 if "%~1"=="--elevated" goto refused
 set "LINGLOT_SELF=%~f0"
 set "LINGLOT_ARGS=%*"
-powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $a = '--elevated --user-sid ' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value + ' ' + $env:LINGLOT_ARGS; Start-Process -Verb RunAs -FilePath $env:LINGLOT_SELF -ArgumentList $a -ErrorAction Stop; exit 0 } catch { exit 1 }"
+set "LINGLOT_CWD=%CD%"
+powershell -NoProfile -ExecutionPolicy Bypass -Command "try { $q = [char]34; $a = '--elevated --user-sid ' + [Security.Principal.WindowsIdentity]::GetCurrent().User.Value + ' --cwd ' + $q + $env:LINGLOT_CWD.TrimEnd([char]92) + [char]92 + '.' + $q + ' ' + $env:LINGLOT_ARGS; Start-Process -Verb RunAs -FilePath $env:LINGLOT_SELF -ArgumentList $a -ErrorAction Stop; exit 0 } catch { exit 1 }"
 if errorlevel 1 goto refused
 exit /b 0
 

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, win32 } from "node:path";
@@ -174,17 +174,43 @@ async function icacls(run: RunCommand, args: string[]): Promise<void> {
   if (r.code !== 0) throw new Error(`icacls failed on ${args[0] ?? "?"} (code ${r.code})`);
 }
 
+const SYSTEM_FULL = `*${SYSTEM}:(OI)(CI)F`;
+const ADMINS_FULL = `*${ADMINS}:(OI)(CI)F`;
+
 /**
- * The installer's ACLs (M27), by SID so no localized name is involved. The install root runs as SYSTEM, so only SYSTEM
- * and Administrators may change it (Users read and run); `data\` is SYSTEM and Administrators only, inherited by every
- * folder below it. `readerSid` (the user who installed) may then read `config\admin-token` and `logs\` for the CLIs.
- * Re-running it re-applies the same state. Throws when icacls fails.
+ * Secures the install tree (M27), by SID so no localized name is involved; run it before anything under `root` is read
+ * or written. The service runs `bin\` as LocalSystem, so: owner Administrators everywhere; `data\` SYSTEM and
+ * Administrators only (inherited by everything below); the root SYSTEM and Administrators full, Users read and run
+ * (inherited by `bin\`, `versions\`). Explicit ACEs below are reset so nothing planted keeps write access. The order
+ * never leaves anything under `data\` readable by Users, not even for a moment: `data\` is locked before its children
+ * are reset and before the root's grants change. Re-running re-applies the same state. Throws when icacls fails.
  */
-export async function lockInstallAcls(run: RunCommand, root: string, dataDir: string, readerSid?: string): Promise<void> {
-  if (readerSid !== undefined && !SID.test(readerSid)) throw new Error("Not a SID");
-  await icacls(run, [root, "/inheritance:r", "/grant:r", `*${SYSTEM}:(OI)(CI)F`, `*${ADMINS}:(OI)(CI)F`, "*S-1-5-32-545:(OI)(CI)RX"]);
-  await icacls(run, [dataDir, "/inheritance:r", "/grant:r", `*${SYSTEM}:(OI)(CI)F`, `*${ADMINS}:(OI)(CI)F`]);
-  if (readerSid === undefined) return;
+export async function secureInstallTree(run: RunCommand, root: string, dataDir: string, list: (dir: string) => string[] = listNames): Promise<void> {
+  await icacls(run, [root, "/setowner", `*${ADMINS}`, "/T", "/C"]);
+  const dataExisted = existsSync(dataDir);
+  if (dataExisted) {
+    await icacls(run, [dataDir, "/inheritance:r", "/grant:r", SYSTEM_FULL, ADMINS_FULL]);
+    for (const name of list(dataDir)) await icacls(run, [join(dataDir, name), "/reset", "/T", "/C"]);
+  }
+  await icacls(run, [root, "/inheritance:r", "/grant:r", SYSTEM_FULL, ADMINS_FULL, "*S-1-5-32-545:(OI)(CI)RX"]);
+  for (const name of list(root)) if (join(root, name) !== dataDir) await icacls(run, [join(root, name), "/reset", "/T", "/C"]);
+  if (!dataExisted) {
+    mkdirSync(dataDir, { recursive: true });
+    await icacls(run, [dataDir, "/inheritance:r", "/grant:r", SYSTEM_FULL, ADMINS_FULL]);
+  }
+}
+
+/** Lets the user who installed read `config\admin-token` and `logs\` (for the command-line tools, M27). Both must exist. */
+export async function grantInstallReader(run: RunCommand, dataDir: string, readerSid: string): Promise<void> {
+  if (!SID.test(readerSid)) throw new Error("Not a SID");
   await icacls(run, [join(dataDir, "config", "admin-token"), "/grant:r", `*${readerSid}:R`]);
   await icacls(run, [join(dataDir, "logs"), "/grant:r", `*${readerSid}:(OI)(CI)R`]);
+}
+
+function listNames(dir: string): string[] {
+  try {
+    return readdirSync(dir).sort();
+  } catch {
+    return [];
+  }
 }

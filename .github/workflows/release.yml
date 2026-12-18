@@ -106,12 +106,14 @@ jobs:
             --target "$SHA" --title "Linglot $VERSION" --notes-file release/notes.md
 
       # The installer kit (Linglot-CaiDat.zip: Cai dat Linglot.cmd, install.mjs, Node, WinSW) for a new machine or a repair,
-      # attached to the same release. It runs after Publish so a missing or wrong SHA-256 pin fails this workflow visibly
-      # without holding back the bot update itself. Downloads are public: no token on the build step.
+      # attached to the same release after Publish, so it never holds back the bot update. A SHA-256 pin that is still empty
+      # (WinSW until Tri sets it) is a known pending state: a warning, no kit. Any other failure fails the run.
+      # The "Installer" workflow attaches a kit to an existing release later. Downloads are public: no token on the build.
       - name: Build the installer
-        run: node dist/scripts/scripts/build-installer.js --out release/installer
+        run: node dist/scripts/scripts/build-installer.js --out release/installer --skip-if-unpinned
 
       - name: Attach the installer
+        if: hashFiles('release/installer/Linglot-CaiDat.zip') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release upload "v$VERSION" release/installer/Linglot-CaiDat.zip

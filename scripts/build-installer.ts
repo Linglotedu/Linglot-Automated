@@ -1,7 +1,8 @@
-// Builds the Windows installer kit: `node dist/scripts/scripts/build-installer.js [--out <dir>]` from the repository root
-// (after `tsc -b`). Writes <out>/Linglot-CaiDat.zip with `Cai dat Linglot.cmd`, `install.mjs` (installer/windows/install.ts
-// bundled), `node/node.exe` (official Node win-x64) and `WinSW-x64.exe`. Both downloads are checked against the SHA-256
-// pinned below; a missing or wrong pin fails the build.
+// Builds the Windows installer kit: `node dist/scripts/scripts/build-installer.js [--out <dir>] [--skip-if-unpinned]` from
+// the repository root (after `tsc -b`). Writes <out>/Linglot-CaiDat.zip with `Cai dat Linglot.cmd`, `install.mjs`
+// (installer/windows/install.ts bundled), `node/node.exe` (official Node win-x64) and `WinSW-x64.exe`. Both downloads are
+// checked against the SHA-256 pinned below; a wrong pin fails the build. A pin still empty fails it too, except with
+// --skip-if-unpinned, which prints a GitHub ::warning:: and exits 0 without a kit.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
@@ -33,12 +34,14 @@ export const WINSW_PIN: Pin = {
 const MARKER = ".linglot-installer-out";
 const CMD = "Cai dat Linglot.cmd";
 
-/** Throws unless every pin is a 64-hex SHA-256. */
+/** A pin that was never filled in (a known pending state, unlike a malformed or mismatching one). */
+export class PinMissingError extends Error {}
+
+/** Throws unless every pin is a 64-hex SHA-256: `PinMissingError` for an empty one, a plain error for anything else. */
 export function checkPins(pins: { node: Pin; winsw: Pin }): void {
   for (const [name, pin] of Object.entries(pins)) {
-    if (!/^[0-9a-f]{64}$/.test(pin.sha256)) {
-      throw new Error(`The SHA-256 pin for ${name} (${pin.url}) is not set; refusing to build the installer. Set it in scripts/build-installer.ts.`);
-    }
+    if (pin.sha256 === "") throw new PinMissingError(`The SHA-256 pin for ${name} (${pin.url}) is not set; refusing to build the installer. Set it in scripts/build-installer.ts.`);
+    if (!/^[0-9a-f]{64}$/.test(pin.sha256)) throw new Error(`The SHA-256 pin for ${name} is not 64 lowercase hex characters; refusing to build the installer.`);
   }
 }
 
@@ -135,6 +138,11 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
   if ((JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as { name?: string }).name !== "linglot-assistant") {
     throw new Error("Run build-installer from the repository root");
   }
-  const r = await buildInstaller({ repo, ...(out !== undefined ? { outDir: out } : {}) });
-  console.log(`installer=${r.zipFile}`);
+  try {
+    const r = await buildInstaller({ repo, ...(out !== undefined ? { outDir: out } : {}) });
+    console.log(`installer=${r.zipFile}`);
+  } catch (err) {
+    if (!(err instanceof PinMissingError && args.includes("--skip-if-unpinned"))) throw err;
+    console.log(`::warning::Installer not built: ${err.message}`);
+  }
 }

@@ -239,6 +239,8 @@ describe("runUpdate", () => {
       "Thay đổi mặc định đang bị ghi đè trên máy này: outbox.perMinute",
     ]);
     expect(readPointer(root)).toBe(v(5).version);
+    const zip = published.find((p) => p.bundle.version === v(5).version)!.zip;
+    expect(readFileSync(join(root, "versions", v(5).version, "VERIFIED"), "utf8").trim()).toBe(createHash("sha256").update(zip).digest("hex"));
     expect(calls()).toEqual([
       `${v(3).version} start`,
       `${v(5).version} self-test`,

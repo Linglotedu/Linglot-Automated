@@ -1,0 +1,44 @@
+name: Installer
+
+# Builds the installer kit for an existing release and attaches it (replacing any earlier one), e.g. after the WinSW
+# SHA-256 pin was set. The kit is built from the branch this workflow runs on (where the pin lives); the installer it
+# holds always downloads the newest release, so it does not need to come from the tag's commit.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v2026.12.20-57"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build the installer
+        run: |
+          npx tsc -b
+          node dist/scripts/scripts/build-installer.js --out release/installer
+
+      - name: Attach the installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" release/installer/Linglot-CaiDat.zip --clobber

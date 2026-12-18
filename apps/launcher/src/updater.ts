@@ -20,6 +20,8 @@ const PRE_MIGRATE = /^pre-migrate-.*\.sqlite$/;
 /** Heartbeat phases that count as alive in the health watch (Zalo being connected is not part of it, M27). */
 const ALIVE = new Set(["running", "needs-qr", "needs-attention"]);
 const KEEP_VERSIONS = 3;
+/** Written into `versions/<v>/` after the SHA-256 check (shared with the installer). */
+export const VERIFIED_FILE = "VERIFIED";
 export { tarExtract, type Extract };
 
 /** Exit code that tells the service (WinSW) to start the launcher again; the boot shim then picks the staged one. */
@@ -460,6 +462,8 @@ export class Updater {
       if (actual !== expected) throw new UpdateError("Mã kiểm tra SHA-256 không khớp: bản tải về bị hỏng hoặc bị thay đổi.");
       await this.extract(part, partial);
       rmSync(part, { force: true });
+      // The zip's checked SHA-256: the installer's repair trusts a version folder only when this file is there.
+      writeFileSync(join(partial, VERIFIED_FILE), `${actual}\n`);
       let m: ReleaseManifest;
       try {
         m = readManifest(partial);

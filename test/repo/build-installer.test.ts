@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { buildInstaller, checkPins, NODE_PIN, type Pin } from "../../scripts/build-installer.js";
+import { buildInstaller, checkPins, NODE_PIN, PinMissingError, WINSW_PIN, type Pin } from "../../scripts/build-installer.js";
 
 const repo = resolve(import.meta.dirname, "../..");
 const NODE_ZIP = Buffer.from("fake node zip");
@@ -74,8 +74,29 @@ describe("pins", () => {
     expect(NODE_PIN.sha256).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("refuses to build while a pin is not set", () => {
+  it("refuses to build while a pin is not set (a known pending state) or is malformed (an error)", () => {
+    expect(() => checkPins(pins({ winsw: "" }))).toThrow(PinMissingError);
     expect(() => checkPins(pins({ winsw: "" }))).toThrow(/winsw/);
+    let err: unknown;
+    try {
+      checkPins(pins({ winsw: "ABC" }));
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(PinMissingError);
+  });
+
+  // Only while the WinSW pin is still empty: the command line then stops before any download.
+  it.runIf(WINSW_PIN.sha256 === "")("with --skip-if-unpinned, an empty pin is a ::warning:: and exit 0 with no kit; without it the build fails", () => {
+    const out = join(work, "unpinned");
+    const cli = join(repo, "dist", "scripts", "scripts", "build-installer.js");
+    const skipped = spawnSync(process.execPath, [cli, "--out", out, "--skip-if-unpinned"], { encoding: "utf8", cwd: repo });
+    expect(skipped.status).toBe(0);
+    expect(skipped.stdout).toContain("::warning::Installer not built");
+    expect(existsSync(join(out, "Linglot-CaiDat.zip"))).toBe(false);
+    const failed = spawnSync(process.execPath, [cli, "--out", out], { encoding: "utf8", cwd: repo });
+    expect(failed.status).not.toBe(0);
   });
 
   it("fails on a download whose SHA-256 differs from the pin, and leaves no kit", async () => {

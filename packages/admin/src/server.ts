@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import type { Clock } from "@linglot/core";
 import { apiCheck, apiLauncher, apiStatus, type ApiReply } from "./api.js";
-import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, ensureToken, hostAllowed, parseCookies, safeEqual } from "./auth.js";
+import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, ensureToken, hostAllowed, parseCookies, safeEqual, whoamiProof } from "./auth.js";
 import type { Page, PageCtx, PageResult } from "./ctx.js";
 import type { AdminDeps, AdminLog } from "./deps.js";
 import { html } from "./html.js";
@@ -91,6 +91,14 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     res.setHeader("x-content-type-options", "nosniff");
 
     if (!hostAllowed(req.headers.host, port)) return text(res, 403, "Địa chỉ không hợp lệ.\n");
+
+    // No token needed: proves this server holds the admin token without revealing it. The installer checks it before it
+    // opens a browser at a URL that carries the token (another program could be listening on the port).
+    if (url.pathname === "/api/whoami" && method === "GET") {
+      const nonce = url.searchParams.get("nonce") ?? "";
+      if (!/^[0-9a-f]{32,128}$/.test(nonce)) return text(res, 400, "Yêu cầu không hợp lệ.\n");
+      return text(res, 200, `${whoamiProof(token, nonce)}\n`);
+    }
 
     const isApi = url.pathname.startsWith("/api/");
     const bearer = bearerOf(req.headers.authorization);

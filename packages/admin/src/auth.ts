@@ -52,3 +52,8 @@ export function csrfFor(token: string): string {
 export function hostAllowed(host: string | undefined, port: number): boolean {
   return host === `127.0.0.1:${port}` || host === `localhost:${port}`;
 }
+
+/** The answer of `GET /api/whoami?nonce=<hex>`: HMAC-SHA256 keyed with the admin token, hex. */
+export function whoamiProof(token: string, nonce: string): string {
+  return createHmac("sha256", token).update(nonce).digest("hex");
+}

@@ -1,9 +1,10 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { readFile } from "node:fs/promises";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeRun } from "../fake.test-helper.js";
 import { join } from "node:path";
-import { aclCheck, aclFixVi, lockInstallAcls, parseSddlAllows, powerCheck, rightsMask, timeServiceCheck, windowsChecks } from "./checks.js";
+import { aclCheck, aclFixVi, grantInstallReader, parseSddlAllows, powerCheck, rightsMask, secureInstallTree, timeServiceCheck, windowsChecks } from "./checks.js";
 
 // Vietnamese labels on purpose: the parser must not depend on them.
 const powercfg = (acHex: string): string => `GUID của Gói Nguồn: 381b4222-f694-41f0-9685-ff5bb260df2e  (Cân bằng)
@@ -141,26 +142,55 @@ describe("windowsChecks (full)", () => {
   });
 });
 
-describe("lockInstallAcls", () => {
-  const root = "C:\\Linglot";
-  const data = "C:\\Linglot\\data";
-  it("locks the root (users may only read) and the data folder (SYSTEM and Administrators only) by SID, then lets the user read the token and logs", async () => {
+describe("secureInstallTree", () => {
+  let base: string;
+  beforeEach(() => {
+    base = mkdtempSync(join(tmpdir(), "linglot-acl-cài-"));
+  });
+  afterEach(() => rmSync(base, { recursive: true, force: true }));
+  const sys = "*S-1-5-18:(OI)(CI)F";
+  const adm = "*S-1-5-32-544:(OI)(CI)F";
+
+  it("takes ownership, locks data\\ before resetting anything, then the root, then resets the root's other children", async () => {
+    const root = join(base, "Linglot");
+    const data = join(root, "data");
+    mkdirSync(join(data, "config"), { recursive: true });
+    mkdirSync(join(root, "bin"));
+    writeFileSync(join(root, "current.txt"), "v");
     const run = fakeRun(() => ({}));
-    await lockInstallAcls(run, root, data, "S-1-5-21-1-2-3-1001");
+    await secureInstallTree(run, root, data);
     expect(run.calls.map((c) => [c.cmd, ...c.args])).toEqual([
-      ["icacls", root, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX"],
-      ["icacls", data, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"],
-      ["icacls", join(data, "config", "admin-token"), "/grant:r", "*S-1-5-21-1-2-3-1001:R"],
-      ["icacls", join(data, "logs"), "/grant:r", "*S-1-5-21-1-2-3-1001:(OI)(CI)R"],
+      ["icacls", root, "/setowner", "*S-1-5-32-544", "/T", "/C"],
+      ["icacls", data, "/inheritance:r", "/grant:r", sys, adm],
+      ["icacls", join(data, "config"), "/reset", "/T", "/C"],
+      ["icacls", root, "/inheritance:r", "/grant:r", sys, adm, "*S-1-5-32-545:(OI)(CI)RX"],
+      ["icacls", join(root, "bin"), "/reset", "/T", "/C"],
+      ["icacls", join(root, "current.txt"), "/reset", "/T", "/C"],
     ]);
   });
-  it("grants nobody else when no user SID is given", async () => {
+
+  it("creates data\\ only after the root is locked, and locks it at once", async () => {
+    const root = join(base, "Linglot");
+    mkdirSync(root);
     const run = fakeRun(() => ({}));
-    await lockInstallAcls(run, root, data);
-    expect(run.calls).toHaveLength(2);
+    await secureInstallTree(run, root, join(root, "data"));
+    expect(run.calls.map((c) => c.args[0])).toEqual([root, root, join(root, "data")]);
+    expect(existsSync(join(root, "data"))).toBe(true);
   });
-  it("refuses a malformed SID and throws when icacls fails", async () => {
-    await expect(lockInstallAcls(fakeRun(() => ({})), root, data, "S-1-5-21 /grant Everyone:F")).rejects.toThrow(/SID/);
-    await expect(lockInstallAcls(fakeRun(() => ({ code: 5 })), root, data)).rejects.toThrow(/icacls/);
+
+  it("throws when icacls fails", async () => {
+    await expect(secureInstallTree(fakeRun(() => ({ code: 5 })), base, join(base, "data"))).rejects.toThrow(/icacls/);
+  });
+});
+
+describe("grantInstallReader", () => {
+  it("lets the user read the admin token and the logs, by SID", async () => {
+    const run = fakeRun(() => ({}));
+    await grantInstallReader(run, "D", "S-1-5-21-1-2-3-1001");
+    expect(run.calls.map((c) => [c.cmd, ...c.args])).toEqual([
+      ["icacls", join("D", "config", "admin-token"), "/grant:r", "*S-1-5-21-1-2-3-1001:R"],
+      ["icacls", join("D", "logs"), "/grant:r", "*S-1-5-21-1-2-3-1001:(OI)(CI)R"],
+    ]);
+    await expect(grantInstallReader(run, "D", "S-1-5-21 /grant Everyone:F")).rejects.toThrow(/SID/);
   });
 });

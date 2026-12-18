@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
@@ -109,6 +110,16 @@ describe("access control", () => {
     expect((await send(srv, { path: "/?t=" + "0".repeat(64) })).status).toBe(401);
     expect((await send(srv, { path: "/api/status", headers: { authorization: "Bearer nope" } })).status).toBe(401);
     expect((await send(srv, { path: "/", headers: { cookie: "lgl_admin=nope" } })).status).toBe(401);
+  });
+
+  it("proves it holds the token without needing it: /api/whoami answers HMAC-SHA256(token, nonce)", async () => {
+    const nonce = "ab".repeat(16);
+    const r = await send(srv, { path: `/api/whoami?nonce=${nonce}` });
+    expect(r.status).toBe(200);
+    expect(r.body.trim()).toBe(createHmac("sha256", token).update(nonce).digest("hex"));
+    expect(r.body).not.toContain(token);
+    expect((await send(srv, { path: "/api/whoami?nonce=xyz" })).status).toBe(400);
+    expect((await send(srv, { path: "/api/whoami" })).status).toBe(400);
   });
 
   it("answers 403 for a Host header that is not this machine's loopback address, even with a good token", async () => {
