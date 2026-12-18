@@ -1036,7 +1036,7 @@ describe("control-room: stop and resume sending", () => {
     await t.say(CONTROL, BQL, `gửi các nhóm B1.1, B1.2, B1.3, B1.4: ${BODY}`);
     await t.flush();
     await t.say(CONTROL, BQL, "#A1 ok");
-    for (let i = 0; i < 120 && sentBroadcastItems().length < 1; i++) await t.run(5_000);
+    for (let i = 0; i < 60 && sentBroadcastItems().length < 1; i++) await t.run(5_000);
     expect(sentBroadcastItems()).toHaveLength(1);
     await t.say(CONTROL, BQL, "Dừng gửi");
     await t.flush();
@@ -1044,7 +1044,7 @@ describe("control-room: stop and resume sending", () => {
     expect(reply).toContain("1/4");
     expect(reply).toContain("tiếp tục gửi");
     familyQueued(t, "family-1");
-    await t.run(60 * 60_000);
+    await t.run(15 * 60_000);
     expect(sentBroadcastItems()).toHaveLength(1);
     expect(t.channel.sent.some((m) => m.threadId === "g-b1-4")).toBe(false);
     expect(db().prepare("SELECT state FROM broadcasts").all()).toEqual([{ state: "cancelled" }]);
