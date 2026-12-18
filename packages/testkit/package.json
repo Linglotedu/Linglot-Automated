@@ -17,6 +17,10 @@
     "./test-bot": {
       "types": "./dist/test-bot.d.ts",
       "default": "./dist/test-bot.js"
+    },
+    "./simulate": {
+      "types": "./dist/simulate.d.ts",
+      "default": "./dist/simulate.js"
     }
   },
   "engines": {

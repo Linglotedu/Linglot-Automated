@@ -30,9 +30,3 @@ export const features: Command = (env, { dataDir }) => {
   }
   return Promise.resolve(0);
 };
-
-/** `simulate --days N`: the simulation harness arrives with Task 31. */
-export const simulate: Command = (env) => {
-  env.err("Lệnh simulate chưa có trong bản này (sẽ có cùng bộ mô phỏng tuần Phase 0).");
-  return Promise.resolve(2);
-};

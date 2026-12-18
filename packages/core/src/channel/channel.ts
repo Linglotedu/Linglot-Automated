@@ -66,6 +66,8 @@ export interface Channel {
   groupMembers(groupId: string): Promise<MemberInfo[]>;
   downloadMedia(att: AttachmentRef): Promise<LocalFile>;
   status(): ChannelStatus;
+  /** Calls `fn` on every status change; returns a function that stops listening. The bot uses it to raise the takeover alert. */
+  onStatus?(fn: (s: ChannelStatus) => void): () => void;
 }
 
 /**

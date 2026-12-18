@@ -6,7 +6,7 @@ import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, DB_FILE, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, migrate, MigrationError, ModeRegistry, Limiter,
   openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
-  TelegramSink, testModeAllowList, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID,
+  TelegramSink, testModeAllowList, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, preMigrateBackupFile, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
@@ -22,8 +22,8 @@ export type ComposeOptions = {
   root: string;
   host: Host;
   channel: Channel;
-  /** Default: the AI gateway with this machine's keys. */
-  ai?: AiClient;
+  /** Default: the AI gateway with this machine's keys. A client with a `probe()` gets the hourly AI check, as the gateway does. */
+  ai?: AiClient & { probe?: () => Promise<{ ok: boolean; detail: string }> };
   clock: Clock;
   /** Everything runs, nothing reaches Zalo: sends are logged (without text) and recorded as sent. */
   dryRun: boolean;
@@ -176,6 +176,10 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
 
 /** Outbox senders that belong to the core, not to a feature (pipeline replies, asks). */
 const CORE_SENDERS = new Set(["core-pipeline", "core-ask"]);
+const TAKEOVER_TITLE_VI = "Zalo của bot đã dừng: tài khoản đang được dùng ở nơi khác";
+const TAKEOVER_DETAIL_VI =
+  "Tài khoản Zalo của bot bị một phiên khác (máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khoá. " +
+  "Bot không nhận và không gửi tin cho tới khi đăng nhập lại: hãy đăng xuất Zalo ở nơi khác, rồi mở Bảng điều khiển, mục Zalo, để đăng nhập lại.";
 const AI_KEY_NAMES = KNOWN_SECRET_NAMES.filter((n) => n.startsWith("AI_"));
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -344,7 +348,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     let ai: AiClient;
     let aiProbe: (() => Promise<{ ok: boolean; detail: string }>) | undefined;
     if (o.ai) {
-      ai = o.ai;
+      const injected = o.ai;
+      ai = injected;
+      if (injected.probe) aiProbe = () => (injected.probe as () => Promise<{ ok: boolean; detail: string }>).call(injected);
     } else {
       const gateway = createAiGateway({
         db, clock, settings, getSecret, log: logger, events,
@@ -448,6 +454,17 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     };
     const theDb3 = db;
     let stopping = false;
+    // A channel that stopped because another session took the account over needs a person: one critical alert each time.
+    let stopStatusWatch: (() => void) | undefined;
+    let takenOver = false;
+    const watchStatus = (s: ChannelStatus): void => {
+      const now = !s.connected && s.reason === TAKEOVER_REASON;
+      if (now && !takenOver) {
+        logger.error({}, "the Zalo account was taken over by another session; the channel stopped");
+        alerts.raise({ level: "critical", key: "channel.takeover", titleVi: TAKEOVER_TITLE_VI, detailVi: TAKEOVER_DETAIL_VI });
+      }
+      takenOver = now;
+    };
 
     return {
       services,
@@ -458,6 +475,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         dispatcher.start();
         broadcasts.start();
         phase = "running";
+        stopStatusWatch = o.channel.onStatus?.(watchStatus);
         channelStart = channel.start((e) => void pipeline.handle(e)).catch((err: unknown) => {
           logger.error({ err: msgOf(err) }, "channel failed to start");
           if (phase === "running") {
@@ -478,6 +496,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         phase = "stopping";
         heartbeat.beat();
         try {
+          stopStatusWatch?.();
           (channel as Channel & { stop?: () => void }).stop?.();
           await channelStart;
           // Let messages already being handled finish (their replies still need the database), at most 10 s.

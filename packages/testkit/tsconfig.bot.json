@@ -1,6 +1,6 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": { "rootDir": "src", "outDir": "dist", "tsBuildInfoFile": "dist/tsconfig.bot.tsbuildinfo" },
-  "include": ["src/test-bot*.ts"],
+  "include": ["src/test-bot*.ts", "src/simulate*.ts"],
   "references": [{ "path": "." }, { "path": "../core" }, { "path": "../host" }, { "path": "../runtime" }]
 }

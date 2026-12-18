@@ -118,6 +118,9 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
   const jobs: JobDef[] = [];
   if (deps) {
     const d = deps;
+    // One warning per outage: an hourly check that keeps failing would otherwise alert every hour (the alerts' own
+    // dedupe window is exactly one hour). A check that passes ends the outage. A restart forgets it, so says it once more.
+    let aiDown = false;
     jobs.push(
       createNightlyBackup({
         dataDir: d.dataDir, db: d.db, clock: d.clock, log: d.log, alerts: d.alerts, backupCopyDir: d.backupCopyDir, getSecret: d.getSecret,
@@ -159,9 +162,10 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
           } catch (err) {
             r = { ok: false, detail: msgOf(err) };
           }
-          if (!r.ok) {
+          if (!r.ok && !aiDown) {
             d.alerts.raise({ level: "warn", key: "ai.probe", titleVi: "Không gọi được AI", detailVi: `Kiểm tra AI hằng giờ thất bại: ${r.detail}. Các việc không cần AI vẫn chạy bình thường.` });
           }
+          aiDown = !r.ok;
         },
       },
       {

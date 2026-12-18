@@ -26,10 +26,21 @@ export class FakeAi implements AiClient {
     return this;
   }
 
-  /** Every later call rejects with `err`. */
+  /** Every later call rejects with `err`, and `probe()` reports the failure. */
   failWith(err: Error): this {
     this.failure = err;
     return this;
+  }
+
+  /** Ends `failWith`: calls are answered again. */
+  recover(): this {
+    this.failure = undefined;
+    return this;
+  }
+
+  /** The health check the bot runs every hour, like the AI gateway's (not recorded in `calls`). */
+  probe(): Promise<{ ok: boolean; detail: string }> {
+    return Promise.resolve(this.failure ? { ok: false, detail: this.failure.message } : { ok: true, detail: "fake AI" });
   }
 
   extract<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts): Promise<T> {

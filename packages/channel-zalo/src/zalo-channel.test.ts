@@ -435,6 +435,21 @@ describe("takeover protection and reconnection", () => {
     expect(statuses.at(-1)).toMatchObject({ reason: "another session" });
   });
 
+  it("tells onStatus() listeners about the halt, and a listener removed hears nothing more", async () => {
+    const c = await ready();
+    const heard: (string | undefined)[] = [];
+    const gone: (string | undefined)[] = [];
+    c.onStatus((s) => void heard.push(s.reason));
+    const off = c.onStatus((s) => void gone.push(s.reason));
+    off();
+    stub.drop(3000);
+    await clock.advance(5_000);
+    await flush();
+    stub.drop(3003);
+    expect(heard.at(-1)).toBe("another session");
+    expect(gone).toEqual([]);
+  });
+
   it("keeps reconnecting when takeover codes are 11 minutes apart", async () => {
     const c = await ready();
     stub.drop(3000);

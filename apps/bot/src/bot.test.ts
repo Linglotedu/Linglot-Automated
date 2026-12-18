@@ -378,11 +378,30 @@ describe("command line", () => {
     expect(err.join("\n")).toContain("chưa thay đổi");
   });
 
-  it("lists features with their modes, and says simulate is not available yet", async () => {
+  it("lists features with their modes", async () => {
     expect(await runCli(["features"], env())).toBe(0);
     expect(out.join("\n")).toContain("- fixture-status 1.0.0 — Trạng thái thử: nháp");
-    expect(await runCli(["simulate", "--days", "7"], env())).toBe(2);
     expect(await runCli(["nope"], env())).toBe(64);
+  });
+
+  it("simulate runs the first day of the Phase 0 week on the fake channel in a temporary folder and prints a Vietnamese summary", async () => {
+    const before = readdirSync(dir);
+    expect(await runCli(["simulate", "--days", "1"], env())).toBe(0);
+    const text = out.join("\n");
+    expect(text).toContain("Mô phỏng tuần Phase 0: 1 ngày trên kênh giả");
+    expect(text).toContain("Ngày 1 (thứ Hai 21/12):");
+    expect(text).toContain("chế độ tự động");
+    expect(text).toMatch(/Kết quả: ĐẠT \(\d+\/\d+ kiểm tra\)\./);
+    expect(readdirSync(dir)).toEqual(before);
+  }, 60_000);
+
+  it("simulate refuses anything that could reach real data or Zalo, and a day count outside 1 to 7", async () => {
+    for (const args of [["--data", dir], ["--i-stopped-production"], ["--allow-signin"], ["--dry-run"], ["--fake-channel"], ["--days", "8"], ["--days", "hai"], ["thêm"]]) {
+      err = [];
+      expect(await runCli(["simulate", ...args], env())).toBe(64);
+      expect(err.join("\n")).not.toBe("");
+    }
+    expect(out.join("\n")).not.toContain("Kết quả");
   });
 
   it("makes a manual backup", async () => {

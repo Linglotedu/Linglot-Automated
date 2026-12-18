@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { IncomingEvent } from "@linglot/core";
+import { ChannelSendError, TAKEOVER_REASON, type IncomingEvent } from "@linglot/core";
 import { FakeChannel } from "./fake-channel.js";
 import { FakeClock } from "./fake-clock.js";
 import { runChannelContract } from "./channel-contract.js";
@@ -64,6 +64,44 @@ describe("FakeChannel", () => {
     expect(channel.status()).toMatchObject({ connected: false, reason: "disconnected (1000)" });
     channel.reconnect();
     expect(seen).toEqual([false, true]);
+  });
+
+  it("logs each send with the clock's time", async () => {
+    const clock = new FakeClock(new Date("2026-12-18T03:00:00Z"));
+    const channel = new FakeChannel({ clock });
+    await channel.send({ threadId: "g1", threadKind: "group", text: "một" });
+    await clock.advance(5_000);
+    await channel.send({ threadId: "g2", threadKind: "group", text: "hai" });
+    expect(channel.sentLog.map((l) => [l.at.toISOString(), l.message.text])).toEqual([
+      ["2026-12-18T03:00:00.000Z", "một"],
+      ["2026-12-18T03:00:05.000Z", "hai"],
+    ]);
+  });
+
+  it("refuses to send while disconnected, as a real channel does, with an error that is safe to retry", async () => {
+    const channel = new FakeChannel();
+    channel.disconnect();
+    const err = await channel.send({ threadId: "g1", threadKind: "group", text: "x" }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(ChannelSendError);
+    expect((err as ChannelSendError).maybeSent).toBe(false);
+    expect(channel.sent).toEqual([]);
+  });
+
+  it("follows the takeover rule: the first takeover reconnects after 5 s, a second within 10 minutes stops it until start()", async () => {
+    const clock = new FakeClock(new Date("2026-12-18T03:00:00Z"));
+    const channel = new FakeChannel({ clock });
+    await channel.start(() => {});
+    channel.takeover();
+    expect(channel.status()).toMatchObject({ connected: false, reason: "reconnecting" });
+    await clock.advance(5_000);
+    expect(channel.status().connected).toBe(true);
+    await clock.advance(6 * 60_000);
+    channel.takeover();
+    expect(channel.status()).toMatchObject({ connected: false, reason: TAKEOVER_REASON });
+    await clock.advance(60 * 60_000);
+    expect(channel.status()).toMatchObject({ connected: false, reason: TAKEOVER_REASON });
+    await channel.start(() => {});
+    expect(channel.status().connected).toBe(true);
   });
 
   it("returns group members from the map", async () => {

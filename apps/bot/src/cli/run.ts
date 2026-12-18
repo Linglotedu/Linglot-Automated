@@ -5,9 +5,10 @@ import { check } from "./check.js";
 import type { Command, Flags } from "./common.js";
 import { doctor } from "./doctor.js";
 import type { CliEnv } from "./env.js";
-import { features, simulate } from "./features.js";
+import { features } from "./features.js";
 import { migrateCommand } from "./migrate.js";
 import { selfTestCommand } from "./self-test.js";
+import { simulate } from "./simulate.js";
 import { start } from "./start.js";
 
 const COMMANDS: Record<string, Command> = {
@@ -23,7 +24,7 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   backup [--media] [--for-move]                                   sao lưu (hoặc chuẩn bị chuyển máy)
   restore <tệp> [--force]                                         khôi phục từ bản sao lưu
   features                                                        danh sách tính năng và chế độ
-  simulate --days <N>                                             mô phỏng (chưa có)
+  simulate [--days <N>]                                           mô phỏng tuần Phase 0 trên kênh giả (N từ 1 đến 7)
 Mọi lệnh nhận --data <thư mục> để chọn thư mục dữ liệu.`;
 
 /** Parses the command line and runs the command. Returns the exit code; never calls process.exit. */

@@ -83,3 +83,32 @@ describe("createTestBot", () => {
     expect(readdirSync(tb.dir)).toContain("config");
   });
 });
+
+describe("the bot around its channel and its AI", () => {
+  const alertRows = (t: TestBot, key: string) =>
+    t.bot.services.db.prepare("SELECT level, repeat_count AS n FROM alerts WHERE key = ? ORDER BY id").all(key) as { level: string; n: number }[];
+
+  it("raises one critical alert when the channel stops because another session took the account, and sends nothing more", async () => {
+    const t = await readyBot();
+    t.channel.takeover();
+    await t.run(5_000);
+    expect(alertRows(t, "channel.takeover")).toEqual([]);
+    await t.run(4 * 60_000);
+    t.channel.takeover();
+    await t.run(60_000);
+    expect(t.channel.status()).toMatchObject({ connected: false, reason: "another session" });
+    expect(alertRows(t, "channel.takeover")).toEqual([{ level: "critical", n: 1 }]);
+    await t.say(CONTROL, BQL, "bot ping");
+    await t.run(30 * 60_000);
+    expect(t.channel.sent).toEqual([]);
+    expect(alertRows(t, "channel.takeover")).toEqual([{ level: "critical", n: 1 }]);
+  });
+
+  it("runs the hourly AI check on an injected client that has one, once a key is stored", async () => {
+    tb = await createTestBot({ secrets: { AI_GEMINI_KEY: "khoa-thu" } });
+    tb.ai.failWith(new Error("503"));
+    await tb.run(3 * 3_600_000);
+    expect(alertRows(tb, "ai.probe")).toEqual([{ level: "warn", n: 1 }]);
+    expect(tb.ai.calls).toEqual([]);
+  });
+});

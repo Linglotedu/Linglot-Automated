@@ -1,22 +1,30 @@
-import type {
-  AttachmentRef,
-  Channel,
-  ChannelStatus,
-  Clock,
-  GroupInfo,
-  IncomingEvent,
-  LocalFile,
-  MemberInfo,
-  MessageRef,
-  OutgoingMessage,
-  SentRef,
+import {
+  ChannelSendError,
+  TAKEOVER_REASON,
+  TakeoverGuard,
+  type AttachmentRef,
+  type Channel,
+  type ChannelStatus,
+  type Clock,
+  type GroupInfo,
+  type IncomingEvent,
+  type LocalFile,
+  type MemberInfo,
+  type MessageRef,
+  type OutgoingMessage,
+  type SentRef,
 } from "@linglot/core";
 
 export type FakeReaction = { ref: MessageRef; emoji: string };
 
+/** How long the fake waits before winning the account back after a first takeover (the Zalo channel's first reconnect delay). */
+const TAKEOVER_RECONNECT_MS = 5_000;
+
 /** An in-memory channel for tests. Nothing here ever touches a network. */
 export class FakeChannel implements Channel {
   sent: OutgoingMessage[] = [];
+  /** Every message sent, with the clock's time (the epoch when the fake has no clock). */
+  sentLog: { at: Date; message: OutgoingMessage }[] = [];
   reactions: FakeReaction[] = [];
   groups: GroupInfo[] = [];
   members = new Map<string, MemberInfo[]>();
@@ -26,14 +34,21 @@ export class FakeChannel implements Channel {
   private current: ChannelStatus;
   private counter = 0;
   private nextSendError: Error | undefined;
+  private guard = new TakeoverGuard();
+  private cancelReconnect: (() => void) | undefined;
 
   constructor(private readonly opts: { clock?: Clock; account?: { id: string; name: string } } = {}) {
     const account = opts.account ?? { id: "fake-account", name: "Tài khoản thử" };
     this.current = { connected: true, account, ...(opts.clock ? { since: opts.clock.now() } : {}) };
   }
 
+  /** Like the Zalo channel, a start (a new sign-in) forgets earlier takeovers and connects again. */
   start(onEvent: (e: IncomingEvent) => void): Promise<void> {
     this.onEvent = onEvent;
+    this.cancelReconnect?.();
+    this.cancelReconnect = undefined;
+    if (this.current.reason === TAKEOVER_REASON) this.reconnect();
+    this.guard = new TakeoverGuard();
     return Promise.resolve();
   }
 
@@ -43,7 +58,9 @@ export class FakeChannel implements Channel {
       this.nextSendError = undefined;
       return Promise.reject(err);
     }
+    if (!this.current.connected) return Promise.reject(new ChannelSendError("Fake channel is not connected", false));
     this.sent.push(msg);
+    this.sentLog.push({ at: this.opts.clock?.now() ?? new Date(0), message: msg });
     const msgId = `sent-${++this.counter}`;
     return Promise.resolve({ msgId, cliMsgId: `cli-${msgId}`, at: this.opts.clock?.now() ?? new Date(0) });
   }
@@ -101,6 +118,27 @@ export class FakeChannel implements Channel {
 
   disconnect(code?: number): void {
     this.setStatus({ connected: false, ...(this.current.account ? { account: this.current.account } : {}), reason: code === undefined ? "disconnected" : `disconnected (${code})` });
+  }
+
+  /**
+   * Another session takes the account over (Zalo close code 3000), with the Zalo channel's rule: the first time the fake
+   * reconnects after 5 s; a second takeover within 10 minutes stops it (reason `TAKEOVER_REASON`) until `start()`.
+   */
+  takeover(): void {
+    const at = this.opts.clock?.now() ?? new Date(0);
+    this.cancelReconnect?.();
+    this.cancelReconnect = undefined;
+    const account = this.current.account ? { account: this.current.account } : {};
+    if (this.guard.onClose(3000, at) === "stop") {
+      this.setStatus({ connected: false, ...account, reason: TAKEOVER_REASON });
+      return;
+    }
+    this.setStatus({ connected: false, ...account, reason: "reconnecting" });
+    if (!this.opts.clock) return this.reconnect();
+    this.cancelReconnect = this.opts.clock.setTimer(new Date(at.getTime() + TAKEOVER_RECONNECT_MS), () => {
+      this.cancelReconnect = undefined;
+      this.reconnect();
+    });
   }
 
   reconnect(): void {

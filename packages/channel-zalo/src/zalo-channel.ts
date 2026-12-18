@@ -11,6 +11,8 @@ import {
   type MessageRef,
   type OutgoingMessage,
   type SentRef,
+  TakeoverGuard,
+  TAKEOVER_REASON,
 } from "@linglot/core";
 import { LoginQRCallbackEventType, ThreadType, Zalo, ZaloApiError, type API, type LoginQRCallbackEvent, type MessageContent, type Reactions, type SendMessageQuote } from "zca-js";
 import { NotSupportedError } from "./errors.js";
@@ -18,7 +20,6 @@ import { normalizeZca } from "./normalize.js";
 import { RawMessageCache } from "./raw-cache.js";
 import { emojiToIcon } from "./reactions.js";
 import { SessionStore, type SavedSession } from "./session.js";
-import { TakeoverGuard } from "./takeover.js";
 
 /** The slice of zca-js's `API` the channel uses. Tests pass a stub of this shape; production passes the real one. */
 export type ZcaApiLike = {
@@ -84,7 +85,7 @@ export type ZaloChannelOptions = {
 };
 
 export const DEV_PRODUCTION_REASON = "dev clone must not sign in to production";
-export const TAKEOVER_REASON = "another session";
+export { TAKEOVER_REASON };
 
 const GROUP_BATCH = 50;
 /** Reconnect waits after a drop; the last one repeats. */
@@ -129,6 +130,7 @@ export class ZaloChannel implements Channel {
   private cancelReconnect: (() => void) | undefined;
   private reconnectAttempts = 0;
   private qrExpiries = 0;
+  private readonly statusListeners = new Set<(s: ChannelStatus) => void>();
 
   constructor(private readonly o: ZaloChannelOptions) {
     this.store = new SessionStore(o.sessionFile);
@@ -261,12 +263,20 @@ export class ZaloChannel implements Channel {
     return this.api;
   }
 
+  /** Calls `fn` on every status change (as the `onStatus` option does). Returns a function that stops listening. */
+  onStatus(fn: (s: ChannelStatus) => void): () => void {
+    this.statusListeners.add(fn);
+    return () => void this.statusListeners.delete(fn);
+  }
+
   private setState(next: ChannelStatus): void {
     this.state = next;
-    try {
-      this.o.onStatus?.(this.status());
-    } catch (err) {
-      this.o.log.error({ errName: errName(err) }, "Status callback threw");
+    for (const fn of [this.o.onStatus, ...this.statusListeners]) {
+      try {
+        fn?.(this.status());
+      } catch (err) {
+        this.o.log.error({ errName: errName(err) }, "Status callback threw");
+      }
     }
   }
 

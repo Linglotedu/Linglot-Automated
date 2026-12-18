@@ -25,6 +25,12 @@ export type TestBotOptions = {
   machine?: Partial<MachineConfig>;
   /** Setting overrides applied after the first start, as "<scope>.<path>" (e.g. "outbox.dailyCap") to a value. */
   settings?: Record<string, unknown>;
+  /** Secrets stored on the (development) host before the bot starts, e.g. a made-up AI key so the hourly AI check runs. */
+  secrets?: Record<string, string>;
+  /** Heartbeat interval. Default: the bot's own (30 s). A simulated week sets it longer: every beat writes a file. */
+  heartbeatMs?: number;
+  /** Folder with the core's `migrations/` and `templates/`. Default: packages/core of this checkout. */
+  assetsRoot?: string;
 };
 
 export type TestBot = {
@@ -50,7 +56,8 @@ export type TestBot = {
   close(): Promise<void>;
 };
 
-const CORE_ASSETS = dirname(dirname(fileURLToPath(import.meta.resolve("@linglot/core"))));
+/** packages/core of this checkout. Resolved only when needed: a release bundle passes `assetsRoot` instead. */
+const coreAssets = (): string => dirname(dirname(fileURLToPath(import.meta.resolve("@linglot/core"))));
 
 /** A whole bot on fakes and a throwaway data folder, started and ready for `say()`. */
 export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
@@ -65,12 +72,22 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
   writeFileSync(join(dir, "config", "machine.yaml"), JSON.stringify(machine));
   const fakeFetch = (() => Promise.resolve(new Response(null, { headers: { date: clock.now().toUTCString() } }))) as unknown as typeof fetch;
 
+  const assetsRoot = o.assetsRoot ?? coreAssets();
+  const hostOf = () => createHost(loadMachineConfig(dir), dir, { warn: () => {} });
+
   const build = (): Promise<Bot> =>
     compose({
-      dataDir: dir, root: dir, host: createHost(loadMachineConfig(dir), dir, { warn: () => {} }), channel, ai, clock, dryRun: false, pack,
-      ...(o.enabled ? { enabled: o.enabled } : {}), assetsRoot: CORE_ASSETS, fetchImpl: fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5,
+      dataDir: dir, root: dir, host: hostOf(), channel, ai, clock, dryRun: false, pack,
+      ...(o.enabled ? { enabled: o.enabled } : {}), assetsRoot, fetchImpl: fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5,
+      ...(o.heartbeatMs !== undefined ? { heartbeatMs: o.heartbeatMs } : {}),
     });
 
+  try {
+    for (const [name, value] of Object.entries(o.secrets ?? {})) await hostOf().secrets.set(name, value);
+  } catch (err) {
+    rmSync(dir, { recursive: true, force: true });
+    throw err;
+  }
   let current = await build();
   let closed = false;
   try {

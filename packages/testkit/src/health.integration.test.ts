@@ -124,4 +124,23 @@ describe("core maintenance", () => {
     expect(alerts.map((a) => a.key)).toEqual(["ai.probe"]);
     expect(createCoreMaintenance().feature.jobs).toEqual([]);
   });
+
+  it("warns once per AI outage, however many hourly checks fail, and again after the AI came back and failed anew", async () => {
+    let ok = false;
+    const m = maintenance(() => clock.now().toUTCString(), () => (ok ? Promise.resolve({ ok: true, detail: "fine" }) : Promise.reject(new Error("503"))));
+    const probe = m.feature.jobs!.find((j) => j.id === "ai-probe")!;
+    const runHourly = async (hours: number): Promise<void> => {
+      for (let h = 0; h < hours; h++) {
+        await probe.run({} as never, { scheduledFor: clock.now(), late: false });
+        await clock.advance(3_600_000);
+      }
+    };
+    await runHourly(24);
+    expect(alerts.map((a) => [a.level, a.key])).toEqual([["warn", "ai.probe"]]);
+    ok = true;
+    await runHourly(2);
+    ok = false;
+    await runHourly(3);
+    expect(alerts.map((a) => a.key)).toEqual(["ai.probe", "ai.probe"]);
+  });
 });

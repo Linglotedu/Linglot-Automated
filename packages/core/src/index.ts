@@ -11,6 +11,7 @@ export * from "./settings/settings.js";
 export * from "./settings/machine-config.js";
 export * from "./settings/core-migrations.js";
 export * from "./channel/channel.js";
+export * from "./channel/takeover.js";
 export * from "./events/types.js";
 export * from "./events/bus.js";
 export * from "./archive/archive.js";
