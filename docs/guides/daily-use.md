@@ -249,7 +249,7 @@ Everything that needs approval gets a code such as **#A1** or **#A2**. In the gr
 
 1. Type the code with ok: `#A1 ok`
 2. Reply to (quote) the preview message and type `ok`.
-3. React to the preview with 👍.
+3. React to the preview itself with 👍. This way is only for someone else in the management: a 👍 from the person who gave the command does not count, and neither does a 👍 on another message (for example the "waiting for approval (#A1)" one). The bot then says once how to approve.
 
 The bot answers "Đã duyệt #A1." / "#A1 approved." and starts.
 

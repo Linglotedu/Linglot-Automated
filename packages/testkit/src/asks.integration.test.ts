@@ -30,6 +30,7 @@ let engine: WorkflowEngine;
 let consumed: boolean[];
 let ran: { text: string }[];
 let alerts: { level: string; key: string }[];
+let outbox: Outbox;
 
 /** Wires every service on the shared database. Calling it again simulates a restart. */
 function build(): void {
@@ -44,7 +45,7 @@ function build(): void {
   alerts = [];
   events.on("alert.raised", (a) => void alerts.push({ level: a.level, key: a.key }));
   events.on("workflow.finished", (e) => void finished.push({ id: e.workflowId, outcome: e.outcome }));
-  const outbox = new Outbox(db, { clock, settings });
+  outbox = new Outbox(db, { clock, settings });
   const limiter = new Limiter(db, { settings, lastIncomingAt: (t) => archive.lastIncomingAt(t) });
   dispatcher = new Dispatcher({
     outbox, limiter, channel, directory, archive, bus: events, settings, clock, random: () => 0.5,
@@ -126,14 +127,15 @@ afterEach(async () => {
 });
 
 describe("approvals", () => {
-  it("is sent with its code and approved by a thumbs-up on the bot's message", async () => {
+  it("is sent with its code and approved by another approver's thumbs-up on the bot's message", async () => {
+    directory.grantRole("bql2", "bql");
     const a = await openBroadcast();
     expect(a.code).toBe("#A1");
     expect(texts()[0]).toContain("#A1");
-    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
+    reply({ senderId: "bql2", kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
     await asks.idle();
     expect(consumed).toEqual([true]);
-    expect(asks.result(a.id)).toEqual({ outcome: "approved", by: "bql1" });
+    expect(asks.result(a.id)).toEqual({ outcome: "approved", by: "bql2" });
     expect(ran).toEqual([{ text: "Mai nghỉ học" }]);
     expect(finished.some((f) => f.id === a.id && f.outcome === "approved")).toBe(true);
   });
@@ -237,6 +239,37 @@ describe("approvals", () => {
     expect(asks.result(a.id).outcome).toBe("approved");
   });
 
+  it("does not count the requester's own thumbs-up, and says once how to approve", async () => {
+    const a = await openBroadcast();
+    const before = texts().length;
+    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
+    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
+    await flush();
+    expect(consumed).toEqual([true, true]);
+    expect(asks.result(a.id).outcome).toBe("open");
+    expect(ran).toEqual([]);
+    expect(texts().slice(before)).toEqual([
+      "👍 của người gửi yêu cầu không tính là duyệt #A1. Muốn duyệt, gõ '#A1 ok', hoặc nhờ một người khác trong ban quản lý thả 👍 vào bản xem trước.",
+    ]);
+    reply({ text: `${a.code} ok` });
+    await asks.idle();
+    expect(asks.result(a.id).outcome).toBe("approved");
+  });
+
+  it("does not count a thumbs-up on another bot message that names the code, and says once how to approve", async () => {
+    directory.grantRole("bql2", "bql");
+    const a = await openBroadcast();
+    outbox.enqueue({ threadId: GROUP, threadKind: "group", text: `Mình đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (${a.code}).` }, { priority: 1, idempotencyKey: "said", feature: "x", correlationId: "c" });
+    await flush();
+    const said = (db.prepare("SELECT sent_msg_id FROM outbox WHERE idempotency_key = 'said'").get() as { sent_msg_id: string }).sent_msg_id;
+    const before = texts().length;
+    reply({ senderId: "bql2", kind: "reaction", reaction: { emoji: "👍", targetMsgId: said } });
+    reply({ senderId: "bql2", kind: "reaction", reaction: { emoji: "👍", targetMsgId: said } });
+    await flush();
+    expect(asks.result(a.id).outcome).toBe("open");
+    expect(texts().slice(before)).toEqual(["👍 này không nằm trên bản xem trước nên chưa duyệt #A1. Muốn duyệt, thả 👍 vào bản xem trước hoặc gõ '#A1 ok'."]);
+  });
+
   it("answers an approval only where it was asked or in a DM: a code written in a class group changes nothing and gets no reply", async () => {
     const a = await openBroadcast();
     const before = texts().length;
@@ -305,7 +338,8 @@ describe("approvals", () => {
     const parts = db.prepare("SELECT msg_id FROM ask_targets WHERE ask_id = ? ORDER BY rowid").all(a.id) as { msg_id: string | null }[];
     expect(parts.length).toBeGreaterThan(1);
     expect(parts.every((p) => p.msg_id !== null)).toBe(true);
-    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: parts.at(-1)!.msg_id! } });
+    directory.grantRole("bql2", "bql");
+    reply({ senderId: "bql2", kind: "reaction", reaction: { emoji: "👍", targetMsgId: parts.at(-1)!.msg_id! } });
     await asks.idle();
     expect(asks.result(a.id).outcome).toBe("approved");
     expect(ran).toEqual([{ text: long }]);

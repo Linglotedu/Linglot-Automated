@@ -250,7 +250,7 @@ Mỗi việc cần duyệt có một mã như **#A1**, **#A2**. Trong nhóm, cô
 
 1. Gõ mã kèm chữ ok: `#A1 ok`
 2. Bấm trả lời (trích dẫn) đúng tin xem trước rồi gõ `ok`.
-3. Thả biểu tượng 👍 vào tin xem trước.
+3. Thả biểu tượng 👍 vào chính tin xem trước. Cách này chỉ dành cho một người khác trong ban quản lý: 👍 của người gõ lệnh không tính, và 👍 vào tin khác (ví dụ tin "chờ duyệt (#A1)") cũng không tính. Khi đó bot nhắc một lần cách duyệt đúng.
 
 Bot trả lời "Đã duyệt #A1." (và "#A1 approved.") rồi bắt đầu làm.
 

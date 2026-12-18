@@ -73,6 +73,13 @@ const UNCLEAR = { vi: "Linglot chưa rõ bạn trả lời yêu cầu nào — v
 const QUESTION_HINT = { vi: "(Trả lời bằng cách trích dẫn tin này hoặc ghi mã #E…)", en: "(Reply by quoting this message or writing the code #E…)" };
 const CODE_RE = /#([ae])(\d+)\b/giu;
 
+/** Who asked for what an approval would run (a person's Zalo id), if anyone. */
+function requesterOf(r: Row): string | undefined {
+  const c = JSON.parse(r.context_json) as { continuation?: { requester?: { kind?: string; zaloId?: string } } };
+  const who = c.continuation?.requester;
+  return who?.kind === "person" ? who.zaloId : undefined;
+}
+
 /** The question in both languages; an ask stored without English (older rows) shows its Vietnamese text. */
 const textOf = (r: Row): Bi => ({ vi: r.text_vi, en: r.text_en === "" ? r.text_vi : r.text_en });
 
@@ -227,7 +234,16 @@ export class Asks implements AskPort {
     if (e.kind === "reaction") {
       if (e.reaction?.emoji !== "👍") return false;
       const ask = this.byMessage(e.reaction.targetMsgId);
-      if (!ask || ask.kind !== "approval" || !this.isAllowed(ask, e.senderId, e.threadId)) return false;
+      if (!ask) return this.thumbElsewhere(e, e.reaction.targetMsgId);
+      if (ask.kind !== "approval" || !this.isAllowed(ask, e.senderId, e.threadId)) return false;
+      // A 👍 from the person who asked is often "seen" or a slip; it never approves their own request.
+      if (requesterOf(ask) === e.senderId) {
+        this.reply(e, {
+          vi: `👍 của người gửi yêu cầu không tính là duyệt ${ask.code}. Muốn duyệt, gõ '${ask.code} ok', hoặc nhờ một người khác trong ban quản lý thả 👍 vào bản xem trước.`,
+          en: `A 👍 from the person who asked does not approve ${ask.code}. To approve, type '${ask.code} ok', or ask someone else in the management to put 👍 on the preview.`,
+        }, `ask-thumb-own:${ask.id}:${e.senderId}`);
+        return true;
+      }
       this.resolve(ask, { outcome: "approved" }, e);
       return true;
     }
@@ -301,9 +317,30 @@ export class Asks implements AskPort {
     return true;
   }
 
+  /**
+   * A 👍 on a bot message that is not the approval itself but names an open approval's code (for example "waiting for
+   * approval (#A1)"): it approves nothing, and the person is told once how to approve. Any other 👍 flows on.
+   */
+  private thumbElsewhere(e: IncomingEvent, targetMsgId: string): boolean {
+    const sent = this.d.db.prepare("SELECT message_json FROM outbox WHERE sent_msg_id = ? LIMIT 1").get(targetMsgId) as { message_json: string } | undefined;
+    if (!sent) return false;
+    const text = (JSON.parse(sent.message_json) as { text?: string }).text ?? "";
+    for (const m of text.matchAll(CODE_RE)) {
+      if ((m[1] as string).toUpperCase() !== "A") continue;
+      const ask = this.d.db.prepare("SELECT * FROM asks WHERE code = ? AND state = 'open'").get(`#A${m[2] as string}`) as Row | undefined;
+      if (!ask || !this.isAllowed(ask, e.senderId, e.threadId) || !this.answersHere(ask, e)) continue;
+      this.reply(e, {
+        vi: `👍 này không nằm trên bản xem trước nên chưa duyệt ${ask.code}. Muốn duyệt, thả 👍 vào bản xem trước hoặc gõ '${ask.code} ok'.`,
+        en: `This 👍 is not on the preview, so ${ask.code} is not approved. To approve, put 👍 on the preview or type '${ask.code} ok'.`,
+      }, `ask-thumb-elsewhere:${ask.id}:${e.senderId}`);
+      return true;
+    }
+    return false;
+  }
+
   private reply(e: IncomingEvent, text: Bi, key: string): void {
     this.d.outbox.enqueue(
-      { threadId: e.threadId, threadKind: e.threadKind, text: text.vi, textEn: text.en, quote: e.ref },
+      { threadId: e.threadId, threadKind: e.threadKind, text: text.vi, textEn: text.en, ...(e.kind === "reaction" ? {} : { quote: e.ref }) },
       { priority: 1, idempotencyKey: key, feature: "core-ask", correlationId: `ask-reply:${e.msgId}` },
     );
   }
