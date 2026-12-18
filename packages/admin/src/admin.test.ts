@@ -313,6 +313,7 @@ describe("pages", () => {
   it("the maintenance page asks to confirm a rollback and reports when no launcher is attached", async () => {
     const m = await get("/bao-tri");
     expect(m.body).toContain("Không nối được với trình cập nhật");
+    expect(m.body).toContain('<h2 id="bao-loi">Báo lỗi cho Tri</h2>'); // the installer's "Báo lỗi cho Tri" shortcut opens /bao-tri#bao-loi
     const ask = await post("/bao-tri/quay-lai", {});
     expect(ask.status).toBe(200);
     expect(ask.body).toContain("Quay lại bản trước?");

@@ -166,3 +166,25 @@ export async function windowsChecks(
     await safely("time", () => timeServiceCheck(run)),
   ];
 }
+
+const SID = /^S-1-\d+(-\d+)+$/;
+
+async function icacls(run: RunCommand, args: string[]): Promise<void> {
+  const r = await run("icacls", args, { timeoutMs: 120_000 });
+  if (r.code !== 0) throw new Error(`icacls failed on ${args[0] ?? "?"} (code ${r.code})`);
+}
+
+/**
+ * The installer's ACLs (M27), by SID so no localized name is involved. The install root runs as SYSTEM, so only SYSTEM
+ * and Administrators may change it (Users read and run); `data\` is SYSTEM and Administrators only, inherited by every
+ * folder below it. `readerSid` (the user who installed) may then read `config\admin-token` and `logs\` for the CLIs.
+ * Re-running it re-applies the same state. Throws when icacls fails.
+ */
+export async function lockInstallAcls(run: RunCommand, root: string, dataDir: string, readerSid?: string): Promise<void> {
+  if (readerSid !== undefined && !SID.test(readerSid)) throw new Error("Not a SID");
+  await icacls(run, [root, "/inheritance:r", "/grant:r", `*${SYSTEM}:(OI)(CI)F`, `*${ADMINS}:(OI)(CI)F`, "*S-1-5-32-545:(OI)(CI)RX"]);
+  await icacls(run, [dataDir, "/inheritance:r", "/grant:r", `*${SYSTEM}:(OI)(CI)F`, `*${ADMINS}:(OI)(CI)F`]);
+  if (readerSid === undefined) return;
+  await icacls(run, [join(dataDir, "config", "admin-token"), "/grant:r", `*${readerSid}:R`]);
+  await icacls(run, [join(dataDir, "logs"), "/grant:r", `*${readerSid}:(OI)(CI)R`]);
+}

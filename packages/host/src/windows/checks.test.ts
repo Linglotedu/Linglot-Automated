@@ -2,7 +2,8 @@ import { writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { describe, expect, it } from "vitest";
 import { fakeRun } from "../fake.test-helper.js";
-import { aclCheck, aclFixVi, parseSddlAllows, powerCheck, rightsMask, timeServiceCheck, windowsChecks } from "./checks.js";
+import { join } from "node:path";
+import { aclCheck, aclFixVi, lockInstallAcls, parseSddlAllows, powerCheck, rightsMask, timeServiceCheck, windowsChecks } from "./checks.js";
 
 // Vietnamese labels on purpose: the parser must not depend on them.
 const powercfg = (acHex: string): string => `GUID của Gói Nguồn: 381b4222-f694-41f0-9685-ff5bb260df2e  (Cân bằng)
@@ -137,5 +138,29 @@ describe("windowsChecks (full)", () => {
     const out = await windowsChecks(run, "C:\\x", () => Promise.resolve({ bavail: 1000, bsize: 4096 }), () => Promise.resolve("D:(A;;FA;;;SY)(A;;FA;;;BA)"));
     expect(out.map((c) => [c.id, c.ok])).toEqual([["power", true], ["disk", false], ["acl", true], ["time", true]]);
     expect(out[1]!.fixVi).toBeTruthy();
+  });
+});
+
+describe("lockInstallAcls", () => {
+  const root = "C:\\Linglot";
+  const data = "C:\\Linglot\\data";
+  it("locks the root (users may only read) and the data folder (SYSTEM and Administrators only) by SID, then lets the user read the token and logs", async () => {
+    const run = fakeRun(() => ({}));
+    await lockInstallAcls(run, root, data, "S-1-5-21-1-2-3-1001");
+    expect(run.calls.map((c) => [c.cmd, ...c.args])).toEqual([
+      ["icacls", root, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX"],
+      ["icacls", data, "/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F"],
+      ["icacls", join(data, "config", "admin-token"), "/grant:r", "*S-1-5-21-1-2-3-1001:R"],
+      ["icacls", join(data, "logs"), "/grant:r", "*S-1-5-21-1-2-3-1001:(OI)(CI)R"],
+    ]);
+  });
+  it("grants nobody else when no user SID is given", async () => {
+    const run = fakeRun(() => ({}));
+    await lockInstallAcls(run, root, data);
+    expect(run.calls).toHaveLength(2);
+  });
+  it("refuses a malformed SID and throws when icacls fails", async () => {
+    await expect(lockInstallAcls(fakeRun(() => ({})), root, data, "S-1-5-21 /grant Everyone:F")).rejects.toThrow(/SID/);
+    await expect(lockInstallAcls(fakeRun(() => ({ code: 5 })), root, data)).rejects.toThrow(/icacls/);
   });
 });

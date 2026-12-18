@@ -12,7 +12,7 @@ export default defineConfig({
       {
         test: {
           name: "default",
-          include: ["test/**/*.test.ts", "packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts", "apps/*/src/**/*.test.ts", "packs/*/test/**/*.test.ts", "packs/*/features/*/**/*.test.ts", "packages/*/src/**/*.test.ts"],
+          include: ["test/**/*.test.ts", "packages/*/test/**/*.test.ts", "apps/*/test/**/*.test.ts", "apps/*/src/**/*.test.ts", "packs/*/test/**/*.test.ts", "packs/*/features/*/**/*.test.ts", "packages/*/src/**/*.test.ts", "installer/**/*.test.ts"],
           exclude: [...exclude, ...timeZoneTests],
           // Integration tests run real databases and timers; 5 s was flaky when the whole suite runs at once.
           testTimeout: 20_000,

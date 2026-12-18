@@ -3,6 +3,7 @@ import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, 
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { writePendingAlert } from "./alerts.js";
+import { tarExtract, type Extract } from "./extract.js";
 import type { LatestRelease, ReleaseSource } from "./github.js";
 import { sha256File } from "./github.js";
 import type { BotRequest, OverrideDefault, UpdateState, UpdateStatus } from "./ipc.js";
@@ -19,13 +20,13 @@ const PRE_MIGRATE = /^pre-migrate-.*\.sqlite$/;
 /** Heartbeat phases that count as alive in the health watch (Zalo being connected is not part of it, M27). */
 const ALIVE = new Set(["running", "needs-qr", "needs-attention"]);
 const KEEP_VERSIONS = 3;
+export { tarExtract, type Extract };
+
 /** Exit code that tells the service (WinSW) to start the launcher again; the boot shim then picks the staged one. */
 export const EXIT_RESTART_LAUNCHER = 75;
 
 /** Runs `node <script> <args>` and resolves with its exit code (1 when it could not start or timed out). */
 export type RunNode = (script: string, args: string[], o: { cwd: string; env: NodeJS.ProcessEnv; timeoutMs: number }) => Promise<number>;
-/** Extracts a zip into a folder (created if needed); rejects when it cannot. */
-export type Extract = (zipFile: string, destDir: string) => Promise<void>;
 
 /** The parts of the Supervisor the updater uses. */
 export type SupervisorPort = {
@@ -91,19 +92,6 @@ export const spawnNode = (nodeExe: string): RunNode => (script, args, o) =>
       clearTimeout(timer);
       resolve(code ?? 1);
     });
-  });
-
-/**
- * Extracts with Windows' own `tar.exe` (bsdtar, Windows 10 and later; it refuses absolute paths and `..`). The
- * System32 copy is used by full path so another `tar` on PATH (Git's GNU tar cannot read zips) is never picked.
- */
-export const tarExtract: Extract = (zipFile, destDir) =>
-  new Promise((resolve, reject) => {
-    mkdirSync(destDir, { recursive: true });
-    const tar = process.platform === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
-    const child = spawn(tar, ["-xf", zipFile, "-C", destDir], { stdio: "ignore", windowsHide: true });
-    child.on("error", (e) => reject(new Error(`tar.exe could not start: ${e.message}`)));
-    child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`tar.exe exited with code ${code ?? "none"}`))));
   });
 
 /**

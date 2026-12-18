@@ -1,0 +1,353 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { ensureToken } from "@linglot/admin";
+import type { CommandOptions, CommandResult } from "@linglot/host";
+import type { Extract, LatestRelease, ReleaseSource } from "@linglot/launcher";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { runInstall, type InstallDeps } from "./install.js";
+
+const SID = "S-1-5-21-1111-2222-3333-1001";
+const GEMINI = "gem-secret-Ặ-0123456789";
+const TG_TOKEN = "123456:tg-secret-token-abc";
+const TG_CHAT = "-100987654321";
+const GH = "github_pat_secret-xyz";
+const VERSION = "2026.12.18-7";
+
+type Call = { cmd: string; args: string[]; input?: string };
+
+let base: string;
+let root: string;
+let kit: string;
+let desktop: string;
+
+/** A fake Windows: DPAPI, icacls, WinSW, sc.exe, powercfg and explorer, answering by exit code and fixed fields only. */
+function fakeWindows(o: { admin?: boolean } = {}) {
+  const calls: Call[] = [];
+  const state = { installed: 0, running: false, starts: 0, stops: 0 };
+  const answer = (cmd: string, args: string[], opts?: CommandOptions): CommandResult => {
+    calls.push({ cmd, args, ...(opts?.input !== undefined ? { input: opts.input } : {}) });
+    const ok = (stdout = ""): CommandResult => ({ code: 0, stdout, stderr: "" });
+    if (cmd === "powershell") {
+      const script = opts?.input ?? "";
+      if (script.includes("IsInRole")) return ok(`${o.admin === false ? "False" : "True"} S-1-5-21-9999-9999-9999-500`);
+      if (script.includes("User Shell Folders")) return ok(Buffer.from(desktop, "utf8").toString("base64"));
+      const payload = /FromBase64String\('([^']*)'\)/.exec(script)?.[1] ?? "";
+      if (script.includes("::Protect(")) return ok(Buffer.from(`ENC:${payload}`).toString("base64"));
+      return ok(Buffer.from(Buffer.from(payload, "base64").toString("utf8").replace(/^ENC:/, "")).toString("base64"));
+    }
+    if (cmd === "sc.exe") return state.installed > 0 ? ok(`        STATE              : ${state.running ? 4 : 1}  RUNNING`) : { code: 1060, stdout: "", stderr: "" };
+    if (cmd.endsWith("LinglotAssistant.exe")) {
+      const verb = args[0];
+      if (verb === "status") return ok(state.installed === 0 ? "NonExistent" : state.running ? "Started" : "Stopped");
+      if (verb === "install") state.installed++;
+      if (verb === "start") {
+        state.running = true;
+        state.starts++;
+      }
+      if (verb === "stop") {
+        state.running = false;
+        state.stops++;
+      }
+      return ok();
+    }
+    if (cmd === "explorer.exe") return { code: 1, stdout: "", stderr: "" }; // explorer reports 1 even when it worked
+    return ok(); // icacls, powercfg
+  };
+  const run = (cmd: string, args: string[], opts?: CommandOptions): Promise<CommandResult> => Promise.resolve(answer(cmd, args, opts));
+  return { run, calls, state };
+}
+
+/** The fake "zip" is JSON of its files; `fakeExtract` writes them out. */
+const bundle = (version = VERSION, node = "24.24.0"): Record<string, string> => ({
+  "bot.mjs": "// bot",
+  "boot.mjs": "// boot shim",
+  "launcher.mjs": "// launcher",
+  "manifest.json": JSON.stringify({ version, build: 7, commit: "abc", node, minLauncher: "0.0.0", createdAt: "2026-12-18T00:00:00.000Z" }),
+});
+const fakeExtract: Extract = (zip, dest) => {
+  for (const [name, body] of Object.entries(JSON.parse(readFileSync(zip, "utf8")) as Record<string, string>)) {
+    mkdirSync(dirname(join(dest, name)), { recursive: true });
+    writeFileSync(join(dest, name), body);
+  }
+  return Promise.resolve();
+};
+
+function fakeSource(o: { files?: Record<string, string>; badSha?: boolean; none?: boolean } = {}) {
+  const zip = JSON.stringify(o.files ?? bundle());
+  const seen = { downloads: 0, tokens: [] as (string | undefined)[], repos: [] as string[] };
+  const rel: LatestRelease = {
+    version: VERSION, build: 7, notesMd: "", notesVi: [], assetUrl: "https://api.github.com/zip", shaUrl: "https://api.github.com/sha",
+    manifest: { version: VERSION, build: 7, commit: "abc", node: "24.24.0", minLauncher: "0.0.0", createdAt: "2026-12-18T00:00:00.000Z" },
+  };
+  const make = (getToken: () => Promise<string | undefined>, repo: string): ReleaseSource => ({
+    release: async () => {
+      seen.tokens.push(await getToken());
+      seen.repos.push(repo);
+      return o.none ? null : rel;
+    },
+    download: (_url, dest) => {
+      seen.downloads++;
+      writeFileSync(dest, zip);
+      return Promise.resolve();
+    },
+    fetchText: () => Promise.resolve(`${o.badSha ? "0".repeat(64) : createHash("sha256").update(zip).digest("hex")}  linglot.zip\n`),
+  });
+  return { make, seen };
+}
+
+function deps(over: Partial<InstallDeps> & { answers?: string[] } = {}) {
+  const win = fakeWindows();
+  const src = fakeSource();
+  const printed: string[] = [];
+  const answers = [...(over.answers ?? [])];
+  const prompts: string[] = [];
+  const d: InstallDeps = {
+    root, kitDir: kit, run: win.run, extract: fakeExtract, releaseSource: src.make,
+    io: { print: (l) => printed.push(l), promptHidden: (label) => (prompts.push(label), Promise.resolve(answers.shift() ?? "")) },
+    osRelease: () => "10.0.26100", freeBytes: () => Promise.resolve(50 * 1024 ** 3), online: () => Promise.resolve(true),
+    adminPageUp: () => Promise.resolve(true), sleep: () => Promise.resolve(), nowIso: () => "2026-12-18T01:02:03.000Z", nodeVersion: "24.24.0",
+    ...over,
+  };
+  return { d, win, src, printed, prompts };
+}
+
+const data = (): string => join(root, "data");
+const log = (): string => readFileSync(join(data(), "logs", "install.log"), "utf8");
+const allArgs = (calls: Call[]): string => calls.map((c) => [c.cmd, ...c.args].join(" ")).join("\n");
+
+beforeEach(() => {
+  base = mkdtempSync(join(tmpdir(), "linglot-cài đặt-"));
+  root = join(base, "dữ liệu thử nghiệm", "Linglot");
+  kit = join(base, "Linglot-CaiDat");
+  desktop = join(base, "Users", "Cô Hà", "Desktop");
+  mkdirSync(join(kit, "node"), { recursive: true });
+  writeFileSync(join(kit, "node", "node.exe"), "node-binary");
+  writeFileSync(join(kit, "WinSW-x64.exe"), "winsw-binary");
+  mkdirSync(desktop, { recursive: true });
+});
+afterEach(() => rmSync(base, { recursive: true, force: true }));
+
+describe("first install", () => {
+  it("lays out C:\\Linglot, installs and starts the service once, and points at the downloaded release", async () => {
+    const { d, win, src, printed } = deps();
+    expect(await runInstall(["--elevated", "--user-sid", SID], d)).toBe(0);
+
+    expect(readFileSync(join(root, "bin", "node", "node.exe"), "utf8")).toBe("node-binary");
+    expect(readFileSync(join(root, "bin", "service", "LinglotAssistant.exe"), "utf8")).toBe("winsw-binary");
+    expect(readFileSync(join(root, "bin", "launcher", "boot.mjs"), "utf8")).toBe("// boot shim");
+    expect(readFileSync(join(root, "bin", "launcher", "0.0.0", "launcher.mjs"), "utf8")).toBe("// launcher");
+    expect(readFileSync(join(root, "bin", "launcher", "current.txt"), "utf8").trim()).toBe("0.0.0");
+    expect(readFileSync(join(root, "versions", VERSION, "bot.mjs"), "utf8")).toBe("// bot");
+    expect(readFileSync(join(root, "current.txt"), "utf8").trim()).toBe(VERSION);
+    expect(readdirSync(join(root, "versions"))).toEqual([VERSION]); // no staging leftovers
+    expect(readFileSync(join(data(), "config", "machine.yaml"), "utf8")).toMatch(/^host: windows-service$/m);
+    expect(src.seen.downloads).toBe(1);
+    expect(src.seen.repos).toEqual(["thaitri2005/Linglot-Automated"]);
+
+    // The service command is bin\node\node.exe bin\launcher\boot.mjs.
+    const xml = readFileSync(join(root, "bin", "service", "LinglotAssistant.xml"), "utf8");
+    expect(xml).toContain(`<executable>${join(root, "bin", "node", "node.exe")}</executable>`);
+    expect(xml).toContain(join(root, "bin", "launcher", "boot.mjs"));
+    expect(win.state).toMatchObject({ installed: 1, running: true, starts: 1 });
+
+    const cmds = allArgs(win.calls);
+    expect(cmds).toContain("powercfg /change standby-timeout-ac 0");
+    expect(cmds).toContain(`icacls ${data()} /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F`);
+    expect(cmds).toContain(`icacls ${join(data(), "config", "admin-token")} /grant:r *${SID}:R`);
+    expect(printed.join("\n")).toContain("Zalo");
+    expect(log()).toContain("install finished");
+  });
+
+  it("writes the three shortcuts to the user's desktop with 127.0.0.1:47800 and the admin token, then opens the dashboard", async () => {
+    const { d, win } = deps();
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    const token = readFileSync(join(data(), "config", "admin-token"), "utf8").trim();
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect(ensureToken(join(data(), "config", "admin-token"))).toBe(token); // the admin page accepts the installer's token
+    const url = (name: string): string => /^URL=(.*)\r$/m.exec(readFileSync(join(desktop, `${name}.url`), "utf8"))?.[1] ?? "";
+    expect(url("Bảng điều khiển Linglot")).toBe(`http://127.0.0.1:47800/?t=${token}`);
+    expect(url("Cập nhật Linglot")).toBe(`http://127.0.0.1:47800/bao-tri?t=${token}`);
+    expect(url("Báo lỗi cho Tri")).toBe(`http://127.0.0.1:47800/bao-tri?t=${token}#bao-loi`);
+    const desktopCall = win.calls.find((c) => c.input?.includes("User Shell Folders"));
+    expect(desktopCall?.input).toContain(SID);
+    const open = win.calls.find((c) => c.cmd === "explorer.exe");
+    expect(open?.args).toEqual([join(desktop, "Bảng điều khiển Linglot.url")]); // the token is never on a command line
+  });
+
+  it("uses the port from an existing machine.yaml", async () => {
+    mkdirSync(join(data(), "config"), { recursive: true });
+    writeFileSync(join(data(), "config", "machine.yaml"), "host: windows-service\nadminPort: 48123\n");
+    const { d } = deps();
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(readFileSync(join(desktop, "Bảng điều khiển Linglot.url"), "utf8")).toContain("http://127.0.0.1:48123/?t=");
+  });
+
+  it("falls back to the elevated user's SID when none is passed", async () => {
+    const { d, win } = deps();
+    expect(await runInstall([], d)).toBe(0);
+    expect(allArgs(win.calls)).toContain("/grant:r *S-1-5-21-9999-9999-9999-500:R");
+  });
+});
+
+describe("running it again (repair)", () => {
+  it("does not reinstall the service, download again or touch data\\, but refreshes bin\\ with the service stopped", async () => {
+    const first = deps();
+    expect(await runInstall(["--user-sid", SID], first.d)).toBe(0);
+    mkdirSync(join(data(), "db"), { recursive: true });
+    writeFileSync(join(data(), "db", "linglot.sqlite"), "precious");
+    writeFileSync(join(data(), "config", "machine.yaml"), "host: windows-service\ncontrolGroupId: g1\n");
+    const token = readFileSync(join(data(), "config", "admin-token"), "utf8");
+    rmSync(join(root, "bin", "launcher", "boot.mjs"));
+    writeFileSync(join(kit, "node", "node.exe"), "node-binary-2");
+
+    const again = deps();
+    again.win.state.installed = 1;
+    again.win.state.running = true;
+    expect(await runInstall(["--user-sid", SID], again.d)).toBe(0);
+
+    expect(again.win.state).toMatchObject({ installed: 1, running: true, stops: 1, starts: 1 });
+    expect(again.src.seen.downloads).toBe(0);
+    expect(readFileSync(join(data(), "db", "linglot.sqlite"), "utf8")).toBe("precious");
+    expect(readFileSync(join(data(), "config", "machine.yaml"), "utf8")).toContain("controlGroupId: g1");
+    expect(readFileSync(join(data(), "config", "admin-token"), "utf8")).toBe(token);
+    expect(readFileSync(join(root, "bin", "launcher", "boot.mjs"), "utf8")).toBe("// boot shim");
+    expect(readFileSync(join(root, "bin", "node", "node.exe"), "utf8")).toBe("node-binary-2");
+    expect(readFileSync(join(root, "current.txt"), "utf8").trim()).toBe(VERSION);
+    // The stop happens before the files under bin\ are replaced.
+    const stopAt = again.win.calls.findIndex((c) => c.args[0] === "stop");
+    expect(stopAt).toBeGreaterThan(-1);
+    expect(again.win.calls.findIndex((c) => c.args[0] === "install")).toBe(-1);
+    expect(allArgs(again.win.calls)).toContain(`icacls ${data()} /inheritance:r`); // ACLs re-applied
+  });
+
+  it("installs the service when it went missing", async () => {
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    const again = deps();
+    expect(await runInstall(["--user-sid", SID], again.d)).toBe(0);
+    expect(again.win.state.installed).toBe(1);
+  });
+
+  it("keeps the bot's Node when the kit's is not the one the installed version needs", async () => {
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    const again = deps({ nodeVersion: "24.23.0" });
+    again.win.state.installed = 1;
+    writeFileSync(join(kit, "node", "node.exe"), "older-node");
+    expect(await runInstall(["--user-sid", SID], again.d)).toBe(0);
+    expect(readFileSync(join(root, "bin", "node", "node.exe"), "utf8")).toBe("node-binary");
+  });
+});
+
+describe("secrets", () => {
+  it("stores typed keys through DPAPI, never on a command line, in the log or on screen; Enter skips", async () => {
+    const { d, win, printed, prompts } = deps({ answers: [GEMINI, TG_TOKEN, ""] });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(prompts).toHaveLength(3);
+    const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, { blob: string }>;
+    expect(Object.keys(store).sort()).toEqual(["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN"]);
+    expect(Buffer.from(store.AI_GEMINI_KEY!.blob, "base64").toString()).toBe(`ENC:${Buffer.from(GEMINI).toString("base64")}`);
+    for (const value of [GEMINI, TG_TOKEN]) {
+      expect(win.calls.some((c) => c.args.join(" ").includes(value))).toBe(false);
+      expect(log()).not.toContain(value);
+      expect(printed.join("\n")).not.toContain(value);
+    }
+    // secrets.enc is restricted to SYSTEM and Administrators before the value is written.
+    expect(allArgs(win.calls)).toMatch(/icacls .*\.tmp \/inheritance:r \/grant:r \*S-1-5-18:F \*S-1-5-32-544:F/);
+  });
+
+  it("imports the known keys from a .env file, ignores the rest, never echoes them and asks to delete the file", async () => {
+    const env = join(base, "khoá cũ", "keys.env");
+    mkdirSync(dirname(env), { recursive: true });
+    writeFileSync(env, `\uFEFF# old bot\nGEMINI_API_KEY="${GEMINI}"\nexport TELEGRAM_BOT_TOKEN=${TG_TOKEN}\r\nTELEGRAM_CHAT_ID='${TG_CHAT}'\nZALO_SESSION=do-not-take\n`);
+    const { d, win, printed, prompts } = deps();
+    expect(await runInstall(["--user-sid", SID, "--import-keys", env], d)).toBe(0);
+    expect(prompts).toHaveLength(0); // all three came from the file
+    const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, unknown>;
+    expect(Object.keys(store).sort()).toEqual(["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]);
+    expect(existsSync(env)).toBe(true); // the installer never deletes it
+    const screen = printed.join("\n");
+    expect(screen).toContain("xoá");
+    expect(screen).toContain(env);
+    for (const value of [GEMINI, TG_TOKEN, TG_CHAT, "do-not-take"]) {
+      expect(screen).not.toContain(value);
+      expect(log()).not.toContain(value);
+      expect(win.calls.some((c) => c.args.join(" ").includes(value))).toBe(false);
+    }
+  });
+
+  it("refuses a missing .env file before changing anything", async () => {
+    const { d, printed } = deps();
+    expect(await runInstall(["--user-sid", SID, "--import-keys", join(base, "nope.env")], d)).toBe(1);
+    expect(existsSync(root)).toBe(false);
+    expect(printed.join("\n")).toContain("nope.env");
+  });
+
+  it("asks for a GitHub token only with --github-token, stores it without expiry and downloads with it", async () => {
+    const { d, src, printed } = deps({ answers: ["", "", "", GH] });
+    expect(await runInstall(["--user-sid", SID, "--github-token"], d)).toBe(0);
+    const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, { expiresAt?: string }>;
+    expect(Object.keys(store)).toEqual(["GITHUB_READ_TOKEN"]);
+    expect(store.GITHUB_READ_TOKEN!.expiresAt).toBeUndefined();
+    expect(src.seen.tokens).toEqual([GH]);
+    expect(log()).not.toContain(GH);
+    expect(printed.join("\n")).not.toContain(GH);
+  });
+
+  it("does not ask for a GitHub token by default (public repository)", async () => {
+    const { d, src, prompts } = deps();
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(prompts.some((p) => p.includes("GitHub"))).toBe(false);
+    expect(src.seen.tokens).toEqual([undefined]);
+  });
+});
+
+describe("refusals", () => {
+  it.each([
+    ["an old Windows", { osRelease: () => "10.0.18363" }, "Windows"],
+    ["too little disk", { freeBytes: () => Promise.resolve(4 * 1024 ** 3) }, "GB"],
+    ["no internet on a first install", { online: () => Promise.resolve(false) }, "Internet"],
+  ] as const)("stops on %s before creating anything", async (_name, over, word) => {
+    const { d, printed } = deps(over);
+    expect(await runInstall(["--user-sid", SID], d)).toBe(1);
+    expect(existsSync(root)).toBe(false);
+    expect(printed.join("\n")).toContain(word);
+  });
+
+  it("stops when not elevated", async () => {
+    const { d } = deps();
+    d.run = fakeWindows({ admin: false }).run;
+    expect(await runInstall([], d)).toBe(1);
+    expect(existsSync(root)).toBe(false);
+  });
+
+  it("explains a refused elevation", async () => {
+    const { d, printed } = deps();
+    expect(await runInstall(["--elevation-refused"], d)).toBe(1);
+    expect(printed.join("\n")).toContain("quyền quản trị");
+  });
+
+  it("removes a download whose SHA-256 does not match and points at nothing", async () => {
+    const { d, win } = deps();
+    const bad = fakeSource({ badSha: true });
+    d.releaseSource = bad.make;
+    expect(await runInstall(["--user-sid", SID], d)).toBe(1);
+    expect(readdirSync(join(root, "versions"))).toEqual([]);
+    expect(existsSync(join(root, "current.txt"))).toBe(false);
+    expect(win.state.installed).toBe(0);
+    expect(log()).toContain("SHA-256");
+  });
+
+  it("refuses a release that needs another Node than the kit's", async () => {
+    const { d } = deps();
+    d.releaseSource = fakeSource({ files: bundle(VERSION, "26.0.0") }).make;
+    expect(await runInstall(["--user-sid", SID], d)).toBe(1);
+    expect(existsSync(join(root, "current.txt"))).toBe(false);
+  });
+
+  it("rejects an unknown option", async () => {
+    const { d } = deps();
+    expect(await runInstall(["--frobnicate"], d)).toBe(1);
+    expect(existsSync(root)).toBe(false);
+  });
+});

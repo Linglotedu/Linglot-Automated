@@ -72,7 +72,7 @@ ${rows.map((r) => html`<tr><td>${formatVn(r.at)}</td><td>${LEVEL_VI[r.level] ?? 
 }
 
 function supportSection(ctx: PageCtx): Safe {
-  return html`<h2>Báo lỗi cho Tri</h2>
+  return html`<h2 id="bao-loi">Báo lỗi cho Tri</h2>
 <p>Gói gồm nhật ký 3 ngày gần nhất, tình trạng bot và kết quả kiểm tra máy. Không có tin nhắn, khoá hay mật khẩu. Gói được lưu trong thư mục <code>support</code> của dữ liệu và gửi qua e-mail nếu đã cài e-mail báo động.</p>
 ${post(ctx, "/bao-tri/bao-loi", "Báo lỗi cho Tri")}`;
 }
