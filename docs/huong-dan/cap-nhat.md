@@ -1,6 +1,6 @@
 # Cập nhật bot và quay lại bản trước
 
-Khi Tri (hoặc một trợ lý lập trình) sửa bot, một **bản mới** được đưa lên trang GitHub của Linglot. Máy của cô **không tự cập nhật**: cô xem ghi chú rồi bấm nút. Như vậy cô luôn biết bot vừa đổi gì.
+Khi Tri (hoặc một trợ lý lập trình) sửa bot, một **bản mới** được đưa lên trang GitHub của Linglot (GitHub là trang web nơi Tri cất mã nguồn và các bản của bot). Máy của cô **không tự cập nhật**: cô xem ghi chú rồi bấm nút. Như vậy cô luôn biết bot vừa đổi gì.
 
 ## Cập nhật lên bản mới
 

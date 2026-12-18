@@ -35,7 +35,7 @@ Cuối trang là bảng **Nhóm cần xác nhận**: các nhóm Zalo bot đoán 
 
 ## Trang Tính năng và bản nháp
 
-Mỗi tính năng là một khung: tên ("Sổ nhóm Zalo", "Phòng điều khiển", "Bảo trì hệ thống"), một câu giải thích, mức hiện tại, và bốn nút:
+Mỗi tính năng là một khung: tên ("Sổ nhóm Zalo", "Phòng điều khiển", "Bảo trì tự động"), mức hiện tại, và bốn nút:
 
 - **tắt**: không làm gì cả.
 - **nháp**: chỉ soạn nháp để mình xem, không gửi gì lên Zalo.

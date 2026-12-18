@@ -1,6 +1,6 @@
 # Nhờ sửa hoặc thêm tính năng cho bot
 
-Cô không cần biết lập trình để nhờ sửa bot. Cô nhờ một **trợ lý lập trình**: một chương trình AI biết đọc và sửa mã nguồn của bot, Tri đã cài sẵn trên máy cho cô. Trợ lý này luôn đọc tệp quy trình của dự án (AGENTS.md) trước, nên làm theo đúng các bước dưới đây.
+Cô không cần biết lập trình để nhờ sửa bot. Cô nhờ một **trợ lý lập trình**: một chương trình AI biết đọc và sửa mã nguồn của bot. Trợ lý này luôn đọc tệp quy trình của dự án (AGENTS.md) trước, nên làm theo đúng các bước dưới đây.
 
 ## Trước hết: đây là cài đặt hay cần sửa bot?
 
@@ -26,9 +26,20 @@ Có những việc cô **tự làm được ngay** trên Bảng điều khiển,
 
 Ở bản hiện tại, Bảng điều khiển chưa có chỗ đổi giờ hay con số. Những thay đổi như ví dụ "Đổi nội dung" ở trên đều qua trợ lý.
 
+## Chuẩn bị một lần (Tri làm)
+
+Tri cài chương trình trợ lý lập trình lên máy của cô, nối sẵn với mã nguồn của bot, và đặt một biểu tượng trên màn hình nền. Lần đầu, Tri ngồi cùng cô thử nhờ một việc nhỏ để cô quen màn hình. Sau đó cô tự làm được.
+
 ## Cách nhờ: chép mẫu này
 
-Mở trợ lý lập trình trong thư mục **Linglot-Automated**, rồi chép mẫu dưới đây, điền vào chỗ trống:
+1. Mở Notepad (hoặc Zalo, phần "Cloud của tôi"), chép mẫu dưới đây và điền vào chỗ trống.
+2. Bấm đúp biểu tượng trợ lý lập trình trên màn hình nền.
+3. Bôi đen cả mẫu đã điền, bấm Ctrl+C, bấm vào ô gõ của trợ lý, bấm Ctrl+V.
+4. Bấm Enter. Trợ lý sẽ trả lời bằng tiếng Việt và hỏi lại cô.
+
+Nếu màn hình trông lạ, trợ lý hỏi điều cô không hiểu, hoặc cô không chắc, thì **đừng làm tiếp**: gửi mẫu đã điền cho Tri qua Zalo, Tri sẽ làm giúp.
+
+Mẫu:
 
 ```
 Chào em. Cô là Thu Hà, chủ trung tâm Linglot. Em đọc AGENTS.md rồi làm theo đúng quy trình trong đó nhé.
@@ -65,7 +76,7 @@ Theo AGENTS.md, trợ lý làm lần lượt:
 4. **Viết tài liệu** cho tính năng: làm gì, cho ai, khi nào, đúng từng câu bot sẽ gửi, ai duyệt, có thể sai ở đâu, cách tắt.
 5. **Sửa bot và kiểm tra**, gồm cả chạy thử một tuần giả lập trên máy (không dùng Zalo thật).
 6. **Ghi chú thay đổi** bằng tiếng Việt. Ghi chú này chính là "Ghi chú cập nhật" cô đọc trước khi bấm cập nhật.
-7. **Đưa lên GitHub** và kiểm tra bản mới đã được tạo. Nếu kiểm tra tự động báo lỗi, trợ lý phải sửa xong mới làm tiếp.
+7. **Đưa lên GitHub** (trang web nơi Tri cất mã nguồn và các bản của bot) và kiểm tra bản mới đã được tạo. Nếu kiểm tra tự động báo lỗi, trợ lý phải sửa xong mới làm tiếp.
 8. **Giải thích cho cô**: đã đổi gì, cô sẽ thấy gì.
 
 Tính năng mới luôn bắt đầu ở mức **nháp**: trong tuần đầu, bot chỉ soạn nháp, không gửi gì cho ai.
@@ -83,7 +94,7 @@ Riêng việc cho bot gửi vào nhóm chính của lớp (hết giai đoạn th
 ## Khi nào nhắn Tri
 
 - Trợ lý nói việc này đụng tới phần "lõi" và cần Tri xem.
-- Trợ lý báo kiểm tra tự động (CI) bị đỏ mà không sửa được.
+- Trợ lý báo kiểm tra tự động (CI: GitHub tự chạy hàng nghìn bài kiểm tra mỗi khi mã nguồn thay đổi; "đỏ" là có bài không qua) bị đỏ mà không sửa được.
 - Cô không chắc việc mình muốn là cài đặt hay sửa bot.
 
 ## Những điều trợ lý không bao giờ làm

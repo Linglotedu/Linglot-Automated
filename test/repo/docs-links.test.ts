@@ -1,10 +1,18 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
  * The agent guide and the Vietnamese guides must only tell people to run commands that exist and link to files that
  * exist. Paths are built with node:path from the repository root, so this works on Linux CI and in folders with spaces.
+ *
+ * Scope:
+ * - Commands: every `node …` and `npm run …` in inline code or fenced blocks of AGENTS.md and docs/huong-dan/*.md.
+ *   `npm run x` must be a root package.json script; `node <path>` must be a file in the repo, or for a `dist/` output
+ *   its TypeScript source; for the bot entry (apps/bot/dist/main.js) the command and every `--option` must appear in
+ *   the bot's usage text (apps/bot/src/cli/run.ts). Other commands (npx, gh, .cmd files) are not checked.
+ * - Links: every relative markdown link in AGENTS.md, docs/huong-dan, docs/features and changes/README.md must resolve
+ *   to an existing file or folder (anchors are ignored, not checked). Web and mail links are not checked.
  */
 const repo = resolve(import.meta.dirname, "..", "..");
 
@@ -103,12 +111,33 @@ function commandProblem(command: string, o: { scripts: Record<string, string>; e
   return undefined;
 }
 
+/**
+ * The relative links of `markdown` (the text of `file`, a repo path with "/") that do not resolve. `exists` gets a
+ * repo path with "/"; a link that climbs out of the repository counts as broken.
+ */
+function brokenLinks(file: string, markdown: string, exists: (repoPath: string) => boolean): string[] {
+  const dir = file.includes("/") ? file.slice(0, file.lastIndexOf("/")) : "";
+  return extractLinks(markdown).filter((target) => {
+    const parts = dir === "" ? [] : dir.split("/");
+    for (const p of target.split("/")) {
+      if (p === "" || p === ".") continue;
+      if (p === "..") {
+        if (parts.length === 0) return true;
+        parts.pop();
+      } else parts.push(p);
+    }
+    return !exists(parts.join("/"));
+  });
+}
+
 const scripts = (JSON.parse(readFileSync(join(repo, "package.json"), "utf8")) as { scripts: Record<string, string> }).scripts;
 const cli = botCli(readFileSync(join(repo, "apps", "bot", "src", "cli", "run.ts"), "utf8"));
 const inRepo = (p: string): boolean => {
   const abs = join(repo, ...p.split("/"));
   return existsSync(abs) && statSync(abs).isFile();
 };
+/** A file or a folder: links may point at either. */
+const linkTargetExists = (p: string): boolean => existsSync(join(repo, ...p.split("/")));
 
 describe("the checker itself", () => {
   it("finds commands in code spans and fenced blocks, and links with spaces and anchors", () => {
@@ -133,6 +162,12 @@ describe("the checker itself", () => {
     expect(commandProblem("node apps/bot/dist/main.js start --turbo", o)).toMatch(/--turbo/u);
     expect(commandProblem("node apps/bot/dist/nothing.js", o)).toMatch(/nothing/u);
     expect(commandProblem("node dist/scripts/scripts/repo-checks/changes-cli.js", o)).toBeUndefined();
+  });
+
+  it("catches a link that does not resolve, relative to the file, with spaces and ..", () => {
+    const md = "[ok](su-co.md), [up](../features/_template.md), [gone](khong-co.md), [space](<thu muc/la.md>), [out](../../../x.md)";
+    expect(brokenLinks("docs/huong-dan/cai-dat.md", md, linkTargetExists)).toEqual(["khong-co.md", "thu muc/la.md", "../../../x.md"]);
+    expect(brokenLinks("AGENTS.md", "[g](docs/huong-dan/su-co.md#muc-2)", linkTargetExists)).toEqual([]);
   });
 
   it("reads the bot's real commands from its usage text", () => {
@@ -163,8 +198,6 @@ describe("AGENTS.md and the Vietnamese guides", () => {
   });
 
   it.each(linkFiles())("%s only links to files that exist", (file) => {
-    const dir = dirname(join(repo, file));
-    const broken = extractLinks(readFileSync(join(repo, file), "utf8")).filter((t) => !existsSync(join(dir, ...t.split("/"))));
-    expect(broken).toEqual([]);
+    expect(brokenLinks(file, readFileSync(join(repo, file), "utf8"), linkTargetExists)).toEqual([]);
   });
 });

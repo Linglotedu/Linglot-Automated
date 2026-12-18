@@ -10,14 +10,16 @@ Cả việc cài mất khoảng 15 đến 30 phút. Nếu bị dừng giữa ch�
 - Máy cắm điện và để chạy suốt ngày đêm. Trình cài đặt sẽ tắt chế độ ngủ khi cắm điện.
 - Tài khoản Windows của cô có quyền quản trị. Khi Windows hỏi "Có cho phép ứng dụng này thay đổi thiết bị không?", cô bấm **Có** là được.
 - Điện thoại đang đăng nhập Zalo của tài khoản Linglot (để quét mã QR ở cuối).
-- Ba "khóa" Tri gửi cho cô. Khóa giống như một mật khẩu riêng để bot dùng một dịch vụ:
-  1. **Khóa AI Gemini**: để bot dùng trí tuệ nhân tạo (AI) của Google.
-  2. **Mã bot Telegram**: để bot gửi tin báo động qua Telegram khi có sự cố.
-  3. **Mã cuộc trò chuyện Telegram**: cho biết tin báo động gửi tới ai (thường là Tri).
+- Ba "khóa" Tri gửi cho cô qua Zalo, mỗi khóa một tin nhắn riêng. Khóa giống như một mật khẩu riêng để bot dùng một dịch vụ. Telegram là một ứng dụng nhắn tin giống Zalo; bot dùng nó để báo Tri khi có sự cố.
+  1. **Khóa AI Gemini**: để bot dùng trí tuệ nhân tạo (AI) của Google. Trông như một dãy khoảng 40 chữ và số liền nhau, thường bắt đầu bằng `AIza`.
+  2. **Mã bot Telegram**: để bot gửi tin báo động qua Telegram. Trông như một dãy số, dấu hai chấm, rồi một dãy chữ và số dài, ví dụ `1234567890:AAE…`.
+  3. **Mã cuộc trò chuyện Telegram**: cho biết tin báo động gửi tới ai (thường là Tri). Chỉ là một dãy số, ví dụ `123456789`.
+
+  Đây là những ví dụ hình dạng, không phải khóa thật. Cô chép nguyên văn từ tin Tri gửi, không thêm dấu cách.
 
   Thiếu khóa nào thì lúc cài cô cứ bấm Enter để bỏ qua, nhập sau cũng được (xem bước 6).
 
-Cô không cần tài khoản GitHub hay "token GitHub": bộ cài tải bot từ trang công khai.
+GitHub là trang web nơi Tri cất mã nguồn và các bản Linglot. Cô không cần tài khoản GitHub hay "token GitHub" (token là một loại khóa để vào trang riêng tư): bản Linglot nằm ở trang công khai, ai cũng tải được.
 
 ## Bước 1: Tải bộ cài
 
@@ -55,8 +57,6 @@ Nếu lỡ bấm **Không** ở câu hỏi quyền, cửa sổ sẽ báo "Cần 
 Khóa được cất mã hóa trên máy, không ai đọc lại được, kể cả trên Bảng điều khiển.
 
 Nếu cài lại trên máy đã có Linglot, cửa sổ ghi "đã có, Enter để giữ nguyên": bấm Enter là giữ khóa cũ.
-
-(Dành cho Tri: thay vì gõ, có thể chạy `"Cai dat Linglot.cmd" --import-keys keys.env` để đọc khóa từ một tệp `.env`. Xóa tệp đó ngay sau khi cài.)
 
 ## Bước 4: Chờ cài xong
 
@@ -135,3 +135,12 @@ Các tính năng mới cài đều ở mức **nháp**: bot chỉ soạn nháp, 
 - [Khi có sự cố](su-co.md)
 - [Nhờ sửa hoặc thêm tính năng cho bot](yeu-cau-tinh-nang.md)
 - [Chuyển bot sang máy khác](chuyen-may.md)
+
+---
+
+> **Dành cho Tri (cô bỏ qua phần này)**
+>
+> Thay vì gõ ba khóa, có thể đọc khóa từ một tệp `.env`: mở Command Prompt trong thư mục đã giải nén và chạy
+> `"Cai dat Linglot.cmd" --import-keys keys.env`. Tên được đọc: `GEMINI_API_KEY` hoặc `AI_GEMINI_KEY`,
+> `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`; tên khác bị bỏ qua. Trình cài đặt nhắc xóa tệp đó ngay sau khi
+> cài (cả trong Thùng rác). Tùy chọn khác: `--github-token` (chỉ cho bản riêng tư), `--reset-untrusted-root`.

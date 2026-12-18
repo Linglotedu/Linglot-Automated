@@ -5,7 +5,7 @@ Hướng dẫn này nói sáu sự cố bot đã biết cách xử lý. Mỗi s�
 Hai nơi báo sự cố:
 
 - **Bảng điều khiển**: trang **Trạng thái** (ô vàng ⚠ hoặc đỏ ✖) và trang **Bảo trì**, phần "Lỗi và cảnh báo gần đây".
-- **Tin báo động Telegram**: gửi tới cuộc trò chuyện Telegram đã nhập lúc cài (thường là của Tri). 🔴 là nghiêm trọng, 🟠 là cần chú ý.
+- **Tin báo động Telegram** (Telegram là một ứng dụng nhắn tin giống Zalo, bot dùng nó để báo sự cố): gửi tới cuộc trò chuyện Telegram đã nhập lúc cài (thường là của Tri). 🔴 là nghiêm trọng, 🟠 là cần chú ý.
 
 **Nút "Báo lỗi cho Tri".** Ở mọi sự cố, cô có thể bấm đúp biểu tượng **Báo lỗi cho Tri** trên màn hình nền rồi bấm nút **Báo lỗi cho Tri**. Bot gói nhật ký 3 ngày gần nhất và tình trạng máy (không có tin nhắn, khóa hay mật khẩu).
 
@@ -20,7 +20,7 @@ Khi nhắn Tri, cô gửi kèm ảnh chụp màn hình trang Trạng thái.
 
 - Bấm biểu tượng **Bảng điều khiển Linglot** mà trình duyệt báo không truy cập được trang (ví dụ "127.0.0.1 từ chối kết nối").
 - Hoặc trang Trạng thái có ô đỏ **"Bot cần được xem"**, hay ô vàng **"Bot đang khởi động"**.
-- Có thể có tin Telegram 🔴 **"Bot Linglot liên tục bị lỗi"**.
+- Có thể có tin Telegram 🔴 **"Bot Linglot liên tục bị lỗi"** (nghĩa là: bot cứ chạy lên rồi lại tắt nhiều lần).
 
 **Nghĩa là gì.** Bot đang dừng, đang khởi động lại, hoặc đang cập nhật. Bot có một "người trông" chạy kèm: khi bot ngừng, người trông tự chạy lại bot sau vài giây đến vài phút. Tin "liên tục bị lỗi" nghĩa là bot đã ngừng nhiều lần trong 30 phút, người trông vẫn thử lại mỗi 10 phút.
 
@@ -40,9 +40,9 @@ Nếu trình duyệt báo "Cần mã truy cập. Mở Bảng điều khiển b�
 
 **Cô thấy gì.**
 
-- Tin Telegram 🔴 **"Zalo của bot đã dừng: tài khoản đang được dùng ở nơi khác"**, kèm giải thích: tài khoản bị một phiên khác (máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khóa.
+- Tin Telegram 🔴 **"Zalo của bot đã dừng: tài khoản đang được dùng ở nơi khác"**, kèm giải thích: tài khoản bị một phiên khác (tức là một nơi khác đang đăng nhập cùng tài khoản: máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khóa.
 - Hoặc trang Trạng thái có ô đỏ **"Zalo: mất kết nối"** (lý do có thể ghi bằng tiếng Anh "another session"), hay ô đỏ **"Zalo: cần đăng nhập lại"**.
-- Hoặc tin Telegram 🔴 **"Không kết nối được Zalo"**.
+- Hoặc tin Telegram 🔴 **"Không kết nối được Zalo"** (nghĩa là: lúc khởi động, bot không vào được Zalo).
 
 **Nghĩa là gì.**
 
@@ -84,15 +84,15 @@ Nếu chỉ thấy **"Zalo: mất kết nối"** mà không có tin bị chiếm
 1. Nếu bot đã tự quay lại: không cần làm gì thêm, bot đang chạy bản cũ. Đừng bấm cập nhật lại; đợi Tri ra bản sửa.
 2. Nếu thấy khung "Sau lần cập nhật gần đây có lỗi" và bot chạy không như trước: bấm **Quay lại bản trước** (xem [Cập nhật](cap-nhat.md)).
 
-**Khi nào nhắn Tri.** Luôn nhắn, để Tri biết bản nào lỗi. Nhắn **ngay** nếu thấy tin "Bản lỗi … vẫn đang chạy — không ghi được con trỏ" hoặc "Không dừng được bot cũ".
+**Khi nào nhắn Tri.** Luôn nhắn, để Tri biết bản nào lỗi. Nhắn **ngay** nếu thấy tin "Bản lỗi … vẫn đang chạy — không ghi được con trỏ" (nghĩa là: bot muốn quay về bản cũ mà không quay được, bản lỗi vẫn đang chạy) hoặc "Không dừng được bot cũ" (nghĩa là: bot không tắt được để đổi bản).
 
 ## 4. AI không trả lời
 
 **Cô thấy gì.**
 
-- Tin Telegram 🟠 **"Không gọi được AI"**: "Kiểm tra AI hằng giờ thất bại: … Các việc không cần AI vẫn chạy bình thường."
+- Tin Telegram 🟠 **"Không gọi được AI"**: "Kiểm tra AI hằng giờ thất bại: … Các việc không cần AI vẫn chạy bình thường." (nghĩa là: mỗi giờ bot thử gọi AI một lần, và lần này không được).
 - Hoặc trang Trạng thái có ô vàng **"AI: chưa có khoá"**.
-- Hoặc tin 🟠 **"Chi phí AI sắp chạm giới hạn"**.
+- Hoặc tin 🟠 **"Chi phí AI sắp chạm giới hạn"** (nghĩa là: tiền dùng AI trong ngày hoặc trong tháng đã tới 80% mức tối đa Tri đặt).
 
 **Nghĩa là gì.** Bot không gọi được dịch vụ AI: khóa sai hoặc hết hạn, dịch vụ đang trục trặc, hoặc hết tiền dùng trong tháng. Ở giai đoạn này, sổ nhóm và phòng điều khiển **không cần AI**: lệnh vẫn chạy, tin vẫn gửi. Bot báo một lần mỗi lần AI hỏng, không báo lặp lại mỗi giờ.
 
@@ -109,8 +109,8 @@ Nếu chỉ thấy **"Zalo: mất kết nối"** mà không có tin bị chiếm
 **Cô thấy gì.**
 
 - Trang Trạng thái có ô vàng **"Sao lưu: đã cũ"** (bản gần nhất đã hơn 36 giờ) hoặc **"Sao lưu: chưa có bản nào"**.
-- Trang Bảo trì, phần "Lỗi và cảnh báo gần đây", có dòng "Một công việc định kỳ đã bị tạm dừng" hay "Công việc định kỳ không chạy được" nhắc tới **nightly-backup** (sao lưu đêm).
-- Hoặc tin Telegram 🔴 **"Cơ sở dữ liệu có lỗi"**.
+- Trang Bảo trì, phần "Lỗi và cảnh báo gần đây", có dòng "Một công việc định kỳ đã bị tạm dừng" hay "Công việc định kỳ không chạy được" (công việc định kỳ là việc bot tự làm theo giờ) nhắc tới **nightly-backup** (sao lưu đêm).
+- Hoặc tin Telegram 🔴 **"Cơ sở dữ liệu có lỗi"** (cơ sở dữ liệu là kho lưu mọi thông tin của bot: nhóm, học sinh, tin đã gửi).
 
 **Nghĩa là gì.** Bot sao lưu mỗi đêm lúc 02:30. Bản sao lưu cũ thường do máy tắt hoặc ngủ lúc đó, hoặc ổ đĩa sắp đầy (bot cần ít nhất 2 GB trống). "Cơ sở dữ liệu có lỗi" nghĩa là kiểm tra hằng ngày thấy dữ liệu bị hỏng; bản sao lưu gần nhất vẫn còn.
 

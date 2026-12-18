@@ -106,10 +106,40 @@ Rules the code enforces, and what to do about them:
 - **`noConfirm`** only on read-only actions, or on the first step of a command whose later step asks
   for approval (so the person is asked once). Never on an action that changes something by itself.
 - **Sends** go through `ctx.send` only (the outbox applies limits, quiet hours, shadow drafts and
-  idempotency). A lint rule refuses any other send.
+  idempotency). A lint rule refuses any other send. `defineAction` has no `audience` or `priority`
+  field: the options belong to each send. In an action, `actx.send(msg, { priority?, idempotencyKey? })`;
+  in a job or observer, `ctx.send(msg, { idempotencyKey, priority?, notBefore?, deadline? })`.
+  `priority` is 0 deadline-bound, 1 reply (the default), 2 nudge, 3 digest/broadcast. The audience
+  (family or staff, which decides quiet hours and the family limits) is never passed: the outbox
+  derives it from the directory, so a feature cannot mark a family group as staff.
+- **Template samples.** Every `<name>.md` needs `<name>.sample.json` beside it, or the feature fails
+  to load. The sample is one JSON object (not an array) with a key for every variable the template
+  uses: `{{name}}` needs a string, number or boolean; `{{#each list}}` needs an array (`{{this}}`
+  is the item, or use the item's keys); `{{#if flag}}` takes any value (missing, null, false, 0, ""
+  and [] count as false). A missing variable is an error. self-test renders every sample, so write
+  realistic Vietnamese values with invented names, e.g. `control-room/vi/broadcast-preview.sample.json`:
+  `{ "count": 2, "targets": ["B1.7 NHÓM CHÍNH", "B2.2 NHÓM CHÍNH"], "text": "Mai cả lớp nghỉ học.", "late": false, "trial": true }`.
+- **Title on the admin page.** The Tính năng page shows `title.vi` of `defineFeature`: the bot
+  passes it as `featureInfo` (`apps/bot/src/cli/admin.ts`), title only, so a pack feature shows no
+  description line. The fallback table in `packages/admin/src/pages/features.ts` is used only for
+  features outside the pack (core-maintenance shows "Bảo trì tự động" with its description). Pick a
+  short, plain Vietnamese title; it is all cô Hà sees.
+- **Rules come first.** `source: [...]` in `defineFeature` and `_source:` in `defaults.yaml` name an
+  article of `docs/reference/quy-che-chuyen-mon-linglot.md` as it is written there ("Điều 14.4",
+  "Quy trình trợ giảng 6"). That file keeps the BQL's text: chapters `### CHƯƠNG …`, articles
+  `**Điều N. Title**` with numbered clauses. Never reword it. A rule that is not in it goes under a
+  section `## QUY ĐỊNH BỔ SUNG` at the end, one entry each:
+  `**BS-<n>. <title>** (thêm ngày dd/mm/yyyy, theo yêu cầu của <who>)` followed by the rule in the
+  requester's words; the feature then cites `"BS-<n>"`. A change to an existing article is the
+  same kind of entry ("sửa Điều 11.2: …").
 - **Tests** use `createTestBot({ pack: createLinglotPack(), modes: { "<id>": "auto" } })`, drive it
   with `say()` and `run(ms)`, and cover shadow mode, a restart in the middle (`restart()`), and a
   week of `run()` for anything scheduled. Use invented names.
+- **Change note kind** (one note per change; a change spanning kinds takes the highest in this
+  order): anything under `packages/` → `core`; a new feature or a new command → `feature`; changed
+  logic that fixes wrong behaviour → `fix`; only defaults in `defaults.yaml` or templates →
+  `content`; tests, tooling, docs → `internal` (no note is required when nothing under
+  `packages/`, `apps/`, `packs/` or `installer/` changes).
 
 ## Setting, content or code
 
@@ -181,7 +211,8 @@ with `git revert`, which becomes a new release. The repo is public: the machine 
 - Work under `C:\Linglot\`, or read `data\`, secrets or the Zalo session.
 - Sign in to the production Zalo account from a development clone.
 - Send real messages anywhere except the test group "Linglot – Thử nghiệm".
-- Push with CI red, force-push, or rewrite history.
+- Push on top of a red `main`, force-push, or rewrite history. After every push, check CI and fix a
+  red run before anything else.
 - Disable tests or lint rules.
 - Add a dependency without saying why in the change note.
 - Name or credit an AI or model in a commit, branch, tag, file or doc (the one-line `CLAUDE.md` is the
