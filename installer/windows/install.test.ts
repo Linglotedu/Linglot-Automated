@@ -34,7 +34,7 @@ const isLinkPath = (p: string): boolean => {
     return false;
   }
 };
-const creates = (c: Call, path: string): boolean => c.input?.includes("[LinglotNative]::Create(") === true && c.input.includes(Buffer.from(path, "utf8").toString("base64"));
+const creates = (c: Call, path: string): boolean => c.input?.includes("[LinglotNative]::Create(") === true && pathIn(c.input) === path;
 
 function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall?: (c: Call) => void; hijackCreate?: (path: string) => boolean; gate?: string } = {}) {
   const calls: Call[] = [];
@@ -665,7 +665,7 @@ describe("root gate", () => {
     const gateAt = again.win.calls.findIndex(isGate);
     expect(createAt).toBeGreaterThan(-1);
     expect(gateAt).toBe(createAt + 1); // "exists", then the gate, before any other read
-    expect(again.win.calls[gateAt]!.input).toContain(Buffer.from(root, "utf8").toString("base64"));
+    expect(pathIn(again.win.calls[gateAt]!.input ?? "")).toBe(root);
   });
 
   it.each([

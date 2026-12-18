@@ -387,6 +387,7 @@ describe("a launcher that is too old for the release", () => {
     const zipDownloads = seen.filter((s) => s.host === "files" && s.path.includes(".zip")).length;
     const sup2 = makeSupervisor();
     sup2.start();
+    await until(() => calls().length > 3); // the old bot has started again before the update resumes (no race with self-test)
     const up2 = makeUpdater(sup2, { launcherVersion: "2026.12.12-2" });
     const resumed = await up2.resumePending();
     expect(resumed?.state).toBe("done");
