@@ -1,7 +1,7 @@
 import { fork as nodeFork } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { idleHandler, parseBotMessage, writeUpdateStatus, type LauncherMessage, type RequestHandler } from "./ipc.js";
+import { idleHandler, parseBotMessage, writeUpdateStatus, type LauncherMessage, type OverrideDefault, type RequestHandler, type UpdateStatus } from "./ipc.js";
 import type { LogFn } from "./log.js";
 import { writePendingAlert } from "./alerts.js";
 import { readManifest } from "./manifest.js";
@@ -52,8 +52,10 @@ export type SupervisorOptions = {
   log?: LogFn;
   /** Telegram (or anything else) for when the bot keeps crashing; failures are the notifier's own business. */
   notify?: Notify;
-  /** Answers update/rollback/status requests from the bot (Task 26 supplies the real one). */
+  /** Answers update/rollback/status requests from the bot (the updater). */
   onRequest?: RequestHandler;
+  /** The bot reported a failed scheduled job (the updater's 24-hour watch). */
+  onJobError?: (job: string, at: string) => void;
 };
 
 export type SupervisorState = "stopped" | "running" | "waiting" | "moved";
@@ -82,6 +84,8 @@ export class Supervisor {
   private lastAlertAt: number | undefined;
   private pointerAlertAt: number | undefined;
   private shutdown = false;
+  private exits_ = 0;
+  private overridesWaiters = new Set<(items: OverrideDefault[] | undefined) => void>();
 
   constructor(private readonly o: SupervisorOptions) {
     this.dataDir = o.dataDir ?? join(o.root, "data");
@@ -93,6 +97,48 @@ export class Supervisor {
 
   get state(): SupervisorState {
     return this.state_;
+  }
+
+  /** How many times a bot process has exited since this supervisor was made (the updater's health watch). */
+  get exits(): number {
+    return this.exits_;
+  }
+
+  /** Writes `data/update-status.json` and sends the status to the bot, if one runs. */
+  pushStatus(status: UpdateStatus): void {
+    try {
+      writeUpdateStatus(this.dataDir, status);
+    } catch (err) {
+      this.log(`could not write update-status.json: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    this.sendToBot({ type: "update-status", status });
+  }
+
+  /** Tells the bot a launcher alert file is waiting in `data/alerts/pending`. */
+  nudgeAlerts(): void {
+    this.sendToBot({ type: "alerts-pending" });
+  }
+
+  /** Asks the running bot for its setting overrides; undefined when no bot runs or it does not answer in time. */
+  requestOverrides(timeoutMs: number): Promise<OverrideDefault[] | undefined> {
+    if (!this.child || !this.sendToBot({ type: "overrides-request" })) return Promise.resolve(undefined);
+    return new Promise((resolve) => {
+      const done = (items: OverrideDefault[] | undefined): void => {
+        this.timers.clearTimeout(timer);
+        this.overridesWaiters.delete(done);
+        resolve(items);
+      };
+      const timer = this.timers.setTimeout(() => done(undefined), timeoutMs);
+      this.overridesWaiters.add(done);
+    });
+  }
+
+  private sendToBot(m: LauncherMessage): boolean {
+    try {
+      return this.child?.send(m) ?? false;
+    } catch {
+      return false;
+    }
   }
 
   start(): void {
@@ -117,7 +163,9 @@ export class Supervisor {
     this.restartTimer = undefined;
     if (this.shutdown || this.child) return;
     if (existsSync(this.movedFile)) return this.idleUntilMoved("MOVED.txt present; the bot is not started");
-    const version = readPointer(this.o.root) ?? this.recoverPointer();
+    const named = readPointer(this.o.root);
+    // A pointer at a version whose folder or bot.mjs is gone is as broken as an unreadable one.
+    const version = named !== null && existsSync(join(versionDir(this.o.root, named), "bot.mjs")) ? named : this.recoverPointer();
     if (version === null) return this.later(MINUTE);
     const dir = versionDir(this.o.root, version);
     const script = join(dir, "bot.mjs");
@@ -160,7 +208,7 @@ export class Supervisor {
         return undefined;
       }
     });
-    this.log(found === null ? "current.txt is unreadable and no installed version was found" : `current.txt is unreadable; using version ${found}`);
+    this.log(found === null ? "current.txt is unreadable or names a missing version, and no installed version was found" : `current.txt is unreadable or names a missing version; using version ${found}`);
     if (this.pointerAlertAt === undefined || now - this.pointerAlertAt >= CRASH_LOOP_WINDOW_MS) {
       this.pointerAlertAt = now;
       writePendingAlert(this.dataDir, {
@@ -185,7 +233,9 @@ export class Supervisor {
     const uptime = now - startedAt;
     const intent = this.intent;
     if (child !== undefined) {
+      this.exits_++;
       this.child = undefined;
+      for (const w of [...this.overridesWaiters]) w(undefined);
       this.timers.clearTimeout(this.killTimer);
       this.timers.clearTimeout(this.watchTimer);
       this.exitWaiter?.resolve();
@@ -330,8 +380,21 @@ export class Supervisor {
   }
 
   private async handleMessage(child: ChildLike, m: unknown): Promise<void> {
-    const req = parseBotMessage(m);
-    if (!req) return;
+    const msg = parseBotMessage(m);
+    if (!msg) return;
+    if (msg.type === "job-error") {
+      try {
+        this.o.onJobError?.(msg.job, msg.at);
+      } catch (err) {
+        this.log(`job error handler failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      return;
+    }
+    if (msg.type === "overrides") {
+      for (const w of [...this.overridesWaiters]) w(msg.items);
+      return;
+    }
+    const req = msg;
     try {
       const status = await this.onRequest(req);
       try {

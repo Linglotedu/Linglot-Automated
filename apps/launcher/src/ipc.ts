@@ -1,25 +1,50 @@
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-/** What the bot may ask the launcher. */
-export type BotMessage = { type: "update-request" } | { type: "rollback-request" } | { type: "status-request" };
+/** A stored setting override and the default it masks (absent when the bot does not know the scope or path). */
+export type OverrideDefault = { scope: string; path: string; classId: string; default?: unknown };
 
-/** The launcher's update state as the bot and the admin page see it (Task 26 fills it in). */
-export type UpdateStatus = { state: string; messageVi: string; at: string; from?: string; to?: string; notesVi?: string[] };
+/** What the bot may ask or tell the launcher. */
+export type BotRequest = { type: "update-request" } | { type: "rollback-request" } | { type: "status-request" };
+export type BotMessage = BotRequest | { type: "job-error"; job: string; at: string } | { type: "overrides"; items: OverrideDefault[] };
 
-export type LauncherMessage = { type: "update-status"; status: UpdateStatus } | { type: "stop" };
+export type UpdateState = "idle" | "checking" | "downloading" | "verifying" | "testing" | "switching" | "watching" | "done" | "rolled_back" | "failed";
+
+/** The launcher's update state as the bot and the admin page see it, also in `data/update-status.json`. */
+export type UpdateStatus = {
+  state: UpdateState;
+  messageVi: string;
+  at: string;
+  from?: string;
+  to?: string;
+  /** One entry per release between the running version and the new one (oldest first), plus overridden defaults that change. */
+  notesVi?: string[];
+  /** The last update that went through, for the 24-hour watch after it (M18). */
+  lastUpdate?: { at: string; version: string; build: number; from: string };
+};
+
+export type LauncherMessage = { type: "update-status"; status: UpdateStatus } | { type: "stop" } | { type: "overrides-request" } | { type: "alerts-pending" };
+
+const isObj = (m: unknown): m is Record<string, unknown> => typeof m === "object" && m !== null;
 
 export function parseBotMessage(m: unknown): BotMessage | undefined {
-  const t = typeof m === "object" && m !== null ? (m as { type?: unknown }).type : undefined;
-  return t === "update-request" || t === "rollback-request" || t === "status-request" ? { type: t } : undefined;
+  if (!isObj(m)) return undefined;
+  const t = m.type;
+  if (t === "update-request" || t === "rollback-request" || t === "status-request") return { type: t };
+  if (t === "job-error" && typeof m.job === "string" && typeof m.at === "string") return { type: t, job: m.job, at: m.at };
+  if (t === "overrides" && Array.isArray(m.items)) {
+    const items = m.items.filter((i): i is OverrideDefault => isObj(i) && typeof i.scope === "string" && typeof i.path === "string" && typeof i.classId === "string");
+    return { type: t, items };
+  }
+  return undefined;
 }
 
-/** Answers a bot request. Task 26 replaces this with the real updater; until then nothing can be updated. */
-export type RequestHandler = (m: BotMessage) => UpdateStatus | Promise<UpdateStatus>;
+/** Answers an update, rollback or status request from the bot (the updater; the idle answer when there is none). */
+export type RequestHandler = (m: BotRequest) => UpdateStatus | Promise<UpdateStatus>;
 
 export const idleHandler = (now: () => Date): RequestHandler => () => ({
   state: "idle",
-  messageVi: "Chưa có cập nhật (bộ cập nhật được thêm ở bước sau)",
+  messageVi: "Chưa có thông tin cập nhật",
   at: now().toISOString(),
 });
 

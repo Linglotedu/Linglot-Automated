@@ -36,13 +36,28 @@ export async function dpapiDecode(blob: string, run: RunPowerShell = runPowerShe
   return Buffer.from(out, "base64").toString("utf8");
 }
 
+const readBlobs = (dataDir: string): Record<string, { blob?: unknown } | undefined> =>
+  JSON.parse(readFileSync(join(dataDir, "config", "secrets.enc"), "utf8")) as Record<string, { blob?: unknown } | undefined>;
+
 /** Reads TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID from `data/config/secrets.enc` (`{ NAME: { blob, ... } }`). */
 export async function readTelegramSecrets(dataDir: string, run: RunPowerShell = runPowerShell): Promise<{ token: string; chatId: string } | undefined> {
-  const all = JSON.parse(readFileSync(join(dataDir, "config", "secrets.enc"), "utf8")) as Record<string, { blob?: unknown } | undefined>;
+  const all = readBlobs(dataDir);
   const tokenBlob = all.TELEGRAM_BOT_TOKEN?.blob;
   const chatBlob = all.TELEGRAM_CHAT_ID?.blob;
   if (typeof tokenBlob !== "string" || typeof chatBlob !== "string") return undefined;
   return { token: (await dpapiDecode(tokenBlob, run)).trim(), chatId: (await dpapiDecode(chatBlob, run)).trim() };
+}
+
+/** One secret from `data/config/secrets.enc`, or undefined when the file or the name is missing. */
+export async function readSecret(dataDir: string, name: string, run: RunPowerShell = runPowerShell): Promise<string | undefined> {
+  let all;
+  try {
+    all = readBlobs(dataDir);
+  } catch {
+    return undefined;
+  }
+  const blob = all[name]?.blob;
+  return typeof blob === "string" ? (await dpapiDecode(blob, run)).trim() || undefined : undefined;
 }
 
 export type Notify = (text: string) => Promise<void>;

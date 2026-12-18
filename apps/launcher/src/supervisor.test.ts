@@ -69,8 +69,13 @@ const heartbeat = (ageMs: number, phase = "running"): void => {
   writeFileSync(data("health.json"), JSON.stringify({ at: new Date(timers.t - ageMs).toISOString(), phase }));
 };
 
+let jobErrors: { job: string; at: string }[];
+
 function make(): Supervisor {
-  return new Supervisor({ root, nodeExe: "node-test.exe", timers, fork, log: (l) => logs.push(l), notify: (t) => (notified.push(t), Promise.resolve()) });
+  return new Supervisor({
+    root, nodeExe: "node-test.exe", timers, fork, log: (l) => logs.push(l), notify: (t) => (notified.push(t), Promise.resolve()),
+    onJobError: (job, at) => void jobErrors.push({ job, at }),
+  });
 }
 
 beforeEach(() => {
@@ -83,6 +88,7 @@ beforeEach(() => {
   forks = [];
   logs = [];
   notified = [];
+  jobErrors = [];
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
@@ -193,12 +199,13 @@ describe("exit handling", () => {
     expect(existsSync(data("alerts"))).toBe(false);
   });
 
-  it("counts a missing bot.mjs as a crash", () => {
+  it("treats a pointer at a version without bot.mjs as broken, and retries a minute later", () => {
     rmSync(join(root, "versions", "1.0.0", "bot.mjs"));
     make().start();
     expect(children).toHaveLength(0);
+    expect(readdirSync(data("alerts", "pending"))).toHaveLength(1);
     writeFileSync(join(root, "versions", "1.0.0", "bot.mjs"), "");
-    timers.advance(5_000);
+    timers.advance(60_000);
     expect(children).toHaveLength(1);
   });
 });
@@ -332,8 +339,45 @@ describe("requests from the bot", () => {
     await new Promise((r) => setTimeout(r, 0));
     const reply = last().sent[0] as { type: string; status: { state: string; messageVi: string } };
     expect(reply.type).toBe("update-status");
-    expect(reply.status).toMatchObject({ state: "idle", messageVi: "Chưa có cập nhật (bộ cập nhật được thêm ở bước sau)" });
+    expect(reply.status).toMatchObject({ state: "idle", messageVi: "Chưa có thông tin cập nhật" });
     expect((JSON.parse(readFileSync(data("update-status.json"), "utf8")) as { state: string }).state).toBe("idle");
+  });
+
+  it("passes job errors to onJobError and counts exits for the updater's watch", async () => {
+    const s = make();
+    s.start();
+    last().emit("message", { type: "job-error", job: "hw:daily", at: "2026-12-18T03:00:00.000Z" });
+    last().emit("message", { type: "job-error", job: 5 });
+    expect(jobErrors).toEqual([{ job: "hw:daily", at: "2026-12-18T03:00:00.000Z" }]);
+    expect(last().sent).toEqual([]);
+    expect(s.exits).toBe(0);
+    last().exit(1);
+    expect(s.exits).toBe(1);
+  });
+
+  it("asks the bot for its setting overrides and resolves with the answer, or undefined after the timeout", async () => {
+    const s = make();
+    s.start();
+    const asked = s.requestOverrides(5_000);
+    expect(last().sent).toEqual([{ type: "overrides-request" }]);
+    last().emit("message", { type: "overrides", items: [{ scope: "hw", path: "postAt", classId: "", default: "20:00" }, { bad: 1 }] });
+    expect(await asked).toEqual([{ scope: "hw", path: "postAt", classId: "", default: "20:00" }]);
+    const late = s.requestOverrides(5_000);
+    timers.advance(5_000);
+    expect(await late).toBeUndefined();
+    const pending = s.requestOverrides(5_000);
+    last().exit(1);
+    expect(await pending).toBeUndefined();
+    expect(await s.requestOverrides(5_000)).toBeUndefined();
+  });
+
+  it("pushes a status to the bot and the file, and nudges the bot to read pending alerts", () => {
+    const s = make();
+    s.start();
+    s.pushStatus({ state: "downloading", messageVi: "Đang tải bản 2", at: "2026-12-18T03:00:00.000Z" });
+    s.nudgeAlerts();
+    expect(last().sent).toEqual([{ type: "update-status", status: { state: "downloading", messageVi: "Đang tải bản 2", at: "2026-12-18T03:00:00.000Z" } }, { type: "alerts-pending" }]);
+    expect((JSON.parse(readFileSync(data("update-status.json"), "utf8")) as { state: string }).state).toBe("downloading");
   });
 
   it("ignores unknown messages", async () => {
@@ -364,6 +408,14 @@ describe("a broken pointer", () => {
     const alert = JSON.parse(readFileSync(data("alerts", "pending", f[0]!), "utf8")) as { level: string; detailVi: string };
     expect(alert.level).toBe("warn");
     expect(alert.detailVi).toContain("1.1.0");
+  });
+
+  it("treats a pointer at a version folder that is gone as broken and starts the newest installed version", () => {
+    manifest("1.1.0", 9);
+    writePointer(root, "2.0.0");
+    make().start();
+    expect(forks[0]!.file).toBe(join(root, "versions", "1.1.0", "bot.mjs"));
+    expect(readFileSync(join(root, "current.txt"), "utf8").trim()).toBe("1.1.0");
   });
 
   it("warns and keeps retrying when no installed version is usable", () => {
