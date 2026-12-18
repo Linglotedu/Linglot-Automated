@@ -73,10 +73,15 @@ ${post(ctx, "/bao-tri/tu-cap-nhat", M.autoResume, html`<input type="hidden" name
 <p class="muted">${t(M.autoAtNote)}</p>`;
 }
 
+/** The copy a restore keeps of the data it replaces (apps/bot restore): offered last and never preselected. */
+const KEPT_BEFORE_RESTORE = /^linglot-truoc-khoi-phuc-/;
+
 function backupSection(ctx: PageCtx): Safe {
   const { t, p } = ctx;
   const files = backupFiles(ctx.deps.dataDir);
   const now = ctx.clock.now();
+  // A failed restore leaves its kept copy as the newest file: a quick retry must not restore the current data instead.
+  const choices = [...files.filter((f) => !KEPT_BEFORE_RESTORE.test(f.name)), ...files.filter((f) => KEPT_BEFORE_RESTORE.test(f.name))];
   return html`<h2>${t(M.backupHeading)}</h2>
 <div class="row">${post(ctx, "/bao-tri/sao-luu", M.backupNow)}</div>
 ${files.length === 0 ? html`<p>${t(M.noBackups)}</p>` : html`<table><tr><th>${t(M.colFile)}</th><th>${t(M.colAt)}</th><th>${t(M.colSize)}</th></tr>
@@ -92,7 +97,7 @@ ${files.slice(0, 10).map((f) => html`<tr><td>${f.name}</td><td>${formatVn(f.at, 
 ${ctx.deps.restore ? html`<form method="post" action="/bao-tri/khoi-phuc" data-once data-working="${ctx.p(BUSY.working)}">${hiddenCsrf(ctx.csrf)}
 <p class="fix">${t(M.restoreWarn)}</p>
 <p>${t(SAFE.restoreKeepNote)}</p>
-<label for="restoreFile">${t(M.restoreFile)}</label><select id="restoreFile" name="file">${files.map((f) => html`<option value="${f.name}">${f.name} — ${formatVn(f.at, ctx.lang)} (${ago(f.at, now, ctx.lang)})</option>`)}</select>
+<label for="restoreFile">${t(M.restoreFile)}</label><select id="restoreFile" name="file">${choices.map((f, i) => html`<option value="${f.name}"${i === 0 ? " selected" : ""}>${f.name} — ${formatVn(f.at, ctx.lang)} (${ago(f.at, now, ctx.lang)})</option>`)}</select>
 <label for="restorePass">${t(M.restorePass)}</label><input id="restorePass" type="password" name="passphrase" autocomplete="off">
 <label for="restoreTyped">${t(M.restoreWord)}</label><input id="restoreTyped" type="text" name="typed" autocomplete="off">
 <div class="row"><button type="submit" class="danger"${files.length === 0 ? " disabled" : ""}>${t(M.restore)}</button></div></form>`
@@ -323,7 +328,7 @@ const restore: Page = {
           ctx.flash(BUSY.restoreNotStarted, true);
           return { redirect: "/bao-tri" };
         }
-        return restoreOutcome(ctx, BUSY.restoreFailedHeading, M.restoreFailed, BUSY.restoreFailedNext);
+        return restoreOutcome(ctx, BUSY.restoreFailedHeading, M.restoreFailed, BUSY.restoreFailedNext(file.name));
       }
     });
   },

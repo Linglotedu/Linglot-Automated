@@ -673,7 +673,11 @@ export const BUSY = {
   restoreDoneHeading: t("Đã khôi phục", "Restored"),
   restoreDoneNext: t("Bot đang khởi động lại trên dữ liệu đã khôi phục. Chờ khoảng 1 phút rồi bấm nút bên dưới.", "The bot is restarting on the restored data. Wait about 1 minute, then press the button below."),
   restoreFailedHeading: t("Khôi phục không thành công", "The restore failed"),
-  restoreFailedNext: t("Bot đang khởi động lại trên dữ liệu cũ. Chờ khoảng 1 phút, bấm nút bên dưới, kiểm tra lại mật khẩu rồi khôi phục lại.", "The bot is restarting on the old data. Wait about 1 minute, press the button below, check the password and restore again."),
+  restoreFailedNext: (file: string): T =>
+    t(
+      `Bot đang khởi động lại trên dữ liệu cũ. Chờ khoảng 1 phút, bấm nút bên dưới, chọn lại tệp ${file} (không chọn tệp linglot-truoc-khoi-phuc-…), kiểm tra lại mật khẩu rồi khôi phục lại.`,
+      `The bot is restarting on the old data. Wait about 1 minute, press the button below, choose the file ${file} again (not a linglot-truoc-khoi-phuc-… file), check the password and restore again.`,
+    ),
   reopen: t("Mở lại Bảng điều khiển", "Open the dashboard again"),
   restoreNotStarted: t(
     "Chưa khôi phục: tệp này cần mật khẩu, hoặc bot chưa lưu được dữ liệu hiện tại. Dữ liệu chưa bị đổi. Nhập mật khẩu rồi thử lại; nếu vẫn không được, nhắn Tri.",

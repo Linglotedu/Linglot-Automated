@@ -530,6 +530,24 @@ describe("pages", () => {
     expect(calls).toEqual(["restore:a.tar.gz", "move:15"]);
   });
 
+  it("after a failed restore, never preselects the copy kept before it, and the failure page names the file to choose again", async () => {
+    mkdirSync(join(tb.dir, "backups"), { recursive: true });
+    writeFileSync(join(tb.dir, "backups", "move.lglbk"), "x");
+    utimesSync(join(tb.dir, "backups", "move.lglbk"), new Date(Date.now() - 60_000), new Date(Date.now() - 60_000));
+    writeFileSync(join(tb.dir, "backups", "linglot-truoc-khoi-phuc-20261219-0830.tar.gz"), "x");
+    deps.restore = async () => {
+      await tb.bot.stop();
+      throw new Error("wrong passphrase");
+    };
+    const page = (await get("/bao-tri")).body;
+    const select = page.slice(page.indexOf('<select id="restoreFile"'), page.indexOf("</select>", page.indexOf('<select id="restoreFile"')));
+    expect(select).toMatch(/<option value="move\.lglbk" selected>/u);
+    expect(select).not.toMatch(/linglot-truoc-khoi-phuc-[^"]*" selected/u);
+    expect(select.indexOf("move.lglbk")).toBeLessThan(select.indexOf("linglot-truoc-khoi-phuc-"));
+    const failed = await post("/bao-tri/khoi-phuc", { file: "move.lglbk", passphrase: "sai-mat-khau", typed: "KHOI PHUC" });
+    expect(failed.body).toContain("chọn lại tệp move.lglbk");
+  });
+
   it("two presses of Restore or Move while one runs call it once and tell the second to wait", async () => {
     await login();
     const calls: string[] = [];
@@ -967,7 +985,7 @@ describe("machine move: download on the old machine, upload on the new one", () 
     expect(readFileSync(join(tb.dir, "backups", listed[0] ?? "")).equals(moveFile)).toBe(true);
     const page = await get("/bao-tri");
     expect(page.body).toContain("Đã tải tệp chuyển máy lên");
-    expect(page.body).toContain(`<option value="${listed[0]}">`);
+    expect(page.body).toContain(`<option value="${listed[0]}" selected>`);
     await post("/bao-tri/khoi-phuc", { file: listed[0] ?? "", passphrase: "matkhau-dai-123", typed: "KHOI PHUC" });
     expect(calls).toEqual([`${listed[0]}:matkhau-dai-123`]);
   });
