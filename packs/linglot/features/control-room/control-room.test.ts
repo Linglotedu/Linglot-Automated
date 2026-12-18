@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -391,7 +392,7 @@ describe("control-room: the morning message", () => {
 
 describe("control-room: shipped files", () => {
   it("has YAML defaults equal to the code defaults", () => {
-    const yaml = loadDefaultsYaml(new URL("../../config/defaults.yaml", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+    const yaml = loadDefaultsYaml(fileURLToPath(new URL("../../config/defaults.yaml", import.meta.url)));
     expect(yaml.values[FEATURE]).toEqual(CONTROL_ROOM_DEFAULTS);
   });
 

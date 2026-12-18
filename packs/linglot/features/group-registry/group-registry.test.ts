@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
@@ -412,7 +413,7 @@ describe("group-registry: control-room commands", () => {
 
 describe("group-registry: shipped files", () => {
   it("has YAML defaults equal to the code defaults", () => {
-    const yaml = loadDefaultsYaml(new URL("../../config/defaults.yaml", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+    const yaml = loadDefaultsYaml(fileURLToPath(new URL("../../config/defaults.yaml", import.meta.url)));
     expect(yaml.values["group-registry"]).toEqual(REGISTRY_DEFAULTS);
     expect(Object.keys(yaml.sources["group-registry"] ?? {}).length).toBeGreaterThan(0);
   });
