@@ -78,7 +78,7 @@ const SCOPE_VI: Record<string, string> = {
 /** Secrets live in the key store, never in settings; a field that looks like one is still never shown or edited here. */
 const SECRETISH = /(token|password|passphrase|secret|apikey)$/i;
 const AUDIT_ACTION = "settings.change";
-const show = (v: unknown): string => (v === undefined ? "" : JSON.stringify(v) ?? String(v));
+const show = (v: unknown): string => (v === undefined ? "" : JSON.stringify(v) ?? "");
 
 function editableFields(ctx: PageCtx, scope: string): SettingField[] {
   return ctx.deps.bot.services.settings.fields(scope).filter((f) => !SECRETISH.test(f.path.split(".").at(-1) ?? ""));

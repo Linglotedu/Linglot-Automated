@@ -58,7 +58,7 @@ function unwrap(schema: z.ZodType): z.ZodType {
 function leaves(schema: z.ZodType, prefix: string, out: { path: string; kind: SettingKind; options?: string[] }[]): void {
   const s = unwrap(schema);
   if (s instanceof z.ZodObject) {
-    for (const [k, sub] of Object.entries((s as z.ZodObject).shape as Record<string, z.ZodType>)) leaves(sub, prefix === "" ? k : `${prefix}.${k}`, out);
+    for (const [k, sub] of Object.entries(s.shape as Record<string, z.ZodType>)) leaves(sub, prefix === "" ? k : `${prefix}.${k}`, out);
     return;
   }
   // zTime is one shared schema, so a time setting is recognised by identity.
