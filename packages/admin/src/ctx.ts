@@ -10,6 +10,8 @@ export type PageResult = {
   /** Reload every 5 s (the Zalo QR). */
   refresh?: boolean;
   redirect?: string;
+  /** Sends this file as a download (`Content-Disposition: attachment`) instead of a page. */
+  file?: { path: string; name: string; type: string };
 };
 
 export type PageCtx = {

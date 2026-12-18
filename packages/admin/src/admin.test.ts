@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -485,6 +485,49 @@ describe("support bundle", () => {
     delete (deps as { sendSupport?: unknown }).sendSupport;
     await post("/bao-tri/bao-loi", {});
     expect((await get("/bao-tri")).body).toContain("Chưa cài e-mail");
+  });
+});
+
+describe("downloads (support bundle)", () => {
+  beforeEach(login);
+
+  const download = (path: string): Promise<{ status: number; headers: Record<string, string | string[] | undefined>; bytes: Buffer }> =>
+    new Promise((resolve, reject) => {
+      const req = request({ host: "127.0.0.1", port: srv.port, path, headers: { host: `127.0.0.1:${srv.port}`, cookie } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, bytes: Buffer.concat(chunks) }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+
+  it("offers the newest support bundle as an attachment, with its size, and nothing secret inside", async () => {
+    await secrets.set("AI_GEMINI_KEY", SECRET_VALUE);
+    expect((await download("/bao-tri/bao-loi/tai-ve")).status).toBe(404);
+    expect((await get("/bao-tri")).body).toContain("Chưa có gói báo lỗi nào.");
+    await post("/bao-tri/bao-loi", {});
+    await tb.clock.advance(60_000);
+    await post("/bao-tri/bao-loi", {});
+    const page = await get("/bao-tri");
+    expect(page.body).toContain("Tải gói báo lỗi về");
+    expect(page.body).toContain("gửi tệp này cho Tri qua Zalo");
+    expect(page.body).toMatch(/linglot-bao-loi-\d{8}T\d{6}\.zip<\/strong> \(\d+ KB/);
+    const newest = readdirSync(join(tb.dir, "support")).sort().at(-1) ?? "";
+    const r = await download("/bao-tri/bao-loi/tai-ve");
+    expect(r.status).toBe(200);
+    expect(r.headers["content-type"]).toBe("application/zip");
+    expect(r.headers["content-disposition"]).toBe(`attachment; filename="${newest}"`);
+    expect(r.bytes.equals(readFileSync(join(tb.dir, "support", newest)))).toBe(true);
+    const text = r.bytes.toString("latin1");
+    expect(text).not.toContain(token);
+    expect(text).not.toContain(SECRET_VALUE);
+  });
+
+  it("refuses the download without the cookie or with a foreign Host", async () => {
+    await post("/bao-tri/bao-loi", {});
+    expect((await send(srv, { path: "/bao-tri/bao-loi/tai-ve" })).status).toBe(401);
+    expect((await send(srv, { path: "/bao-tri/bao-loi/tai-ve", host: `evil.example:${srv.port}`, headers: { cookie } })).status).toBe(403);
   });
 });
 

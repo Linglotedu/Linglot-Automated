@@ -1,7 +1,9 @@
+import { join } from "node:path";
 import { foldVi } from "@linglot/core";
 import { msgOf, type Page, type PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { ago, formatVn, hiddenCsrf } from "../layout.js";
+import { newestFile, sizeVi, SUPPORT_RE } from "../files.js";
 import { backupFiles } from "../status-model.js";
 import { buildSupportZip } from "../support.js";
 
@@ -11,7 +13,8 @@ const LEVEL_VI: Record<string, string> = { critical: "Nghiêm trọng", warn: "C
 const RESTORE_WORD = "khoi phuc";
 const MOVE_WORD = "chuyen may";
 const DAY = 86_400_000;
-const size = (b: number): string => (b >= 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.ceil(b / 1024))} KB`);
+const size = sizeVi;
+const supportDir = (ctx: PageCtx): string => join(ctx.deps.dataDir, "support");
 
 function recentAlerts(ctx: PageCtx): AlertRowDb[] {
   return ctx.deps.bot.services.db.prepare("SELECT at, level, key, title_vi, detail_vi, repeat_count FROM alerts ORDER BY id DESC LIMIT 20").all() as AlertRowDb[];
@@ -81,9 +84,13 @@ ${paused.map((j) => html`<tr><td>${ctx.deps.featureInfo?.(j.feature)?.titleVi ??
 }
 
 function supportSection(ctx: PageCtx): Safe {
+  const newest = newestFile(supportDir(ctx), SUPPORT_RE);
   return html`<h2 id="bao-loi">Báo lỗi cho Tri</h2>
-<p>Gói gồm nhật ký 3 ngày gần nhất, tình trạng bot và kết quả kiểm tra máy. Không có tin nhắn, khoá hay mật khẩu. Gói được lưu trong thư mục <code>support</code> của dữ liệu và gửi qua e-mail nếu đã cài e-mail báo động.</p>
-${post(ctx, "/bao-tri/bao-loi", "Báo lỗi cho Tri")}`;
+<p>Bấm “Báo lỗi cho Tri” để tạo gói báo lỗi: nhật ký 3 ngày gần nhất, tình trạng bot và kết quả kiểm tra máy. Không có tin nhắn, khoá hay mật khẩu. Gói cũng được gửi qua e-mail nếu đã cài e-mail báo động.</p>
+${post(ctx, "/bao-tri/bao-loi", "Báo lỗi cho Tri")}
+${newest ? html`<div class="card"><p>Gói gần nhất: <strong>${newest.name}</strong> (${size(newest.bytes)}, tạo lúc ${formatVn(newest.at)}).</p>
+<p><a class="button" href="/bao-tri/bao-loi/tai-ve" download>Tải gói báo lỗi về</a></p>
+<p>Trình duyệt lưu tệp vào thư mục Tải về (Downloads). Mở Zalo, vào cuộc trò chuyện với Tri và gửi tệp này cho Tri qua Zalo (bấm biểu tượng kẹp giấy, chọn tệp).</p></div>` : html`<p class="muted">Chưa có gói báo lỗi nào.</p>`}`;
 }
 
 const main: Page = {
@@ -205,7 +212,9 @@ const supportBundle: Page = {
         }
       }
       ctx.flash(
-        sent === "sent" ? "Đã gửi gói báo lỗi cho Tri qua e-mail." : `Đã lưu gói báo lỗi tại ${zip.file}. ${sent === "failed" ? "Gửi e-mail không được, " : "Chưa cài e-mail, "}hãy gửi tệp này cho Tri.`,
+        sent === "sent"
+          ? "Đã gửi gói báo lỗi cho Tri qua e-mail. Có thể tải gói về bên dưới để gửi thêm qua Zalo."
+          : `Đã tạo gói báo lỗi (${size(zip.bytes)}). ${sent === "failed" ? "Gửi e-mail không được, " : "Chưa cài e-mail, "}hãy bấm “Tải gói báo lỗi về” bên dưới rồi gửi tệp cho Tri qua Zalo.`,
         sent !== "sent",
       );
     } catch (err) {
@@ -234,6 +243,16 @@ const resumeJob: Page = {
   },
 };
 
+const supportDownload: Page = {
+  titleVi: "Bảo trì",
+  get(ctx) {
+    const f = newestFile(supportDir(ctx), SUPPORT_RE);
+    if (!f) return { status: 404, body: html`<h2>Chưa có gói báo lỗi</h2><p>Bấm “Báo lỗi cho Tri” ở <a href="/bao-tri#bao-loi">mục Bảo trì</a> trước.</p>` };
+    ctx.log.info({ bytes: f.bytes }, "support bundle downloaded from the admin page");
+    return { file: { path: f.path, name: f.name, type: "application/zip" } };
+  },
+};
+
 export const maintenanceRoutes: Record<string, Page> = {
   "/bao-tri": main,
   "/bao-tri/cap-nhat": requestUpdate,
@@ -242,5 +261,6 @@ export const maintenanceRoutes: Record<string, Page> = {
   "/bao-tri/khoi-phuc": restore,
   "/bao-tri/chuyen-may": move,
   "/bao-tri/bao-loi": supportBundle,
+  "/bao-tri/bao-loi/tai-ve": supportDownload,
   "/bao-tri/chay-lai": resumeJob,
 };

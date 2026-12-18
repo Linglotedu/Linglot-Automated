@@ -1,3 +1,4 @@
+import { createReadStream, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Clock } from "@linglot/core";
@@ -69,6 +70,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       res.end();
       return;
     }
+    if (r.file) return sendFile(res, r.file);
     const page = renderPage({
       titleVi: r.titleVi ?? fallbackTitle,
       path,
@@ -173,6 +175,15 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
         server.closeAllConnections();
       }),
   };
+}
+
+/** A download: the name is ours (a file we listed), ASCII, so it goes into the header as it is. */
+function sendFile(res: ServerResponse, f: { path: string; name: string; type: string }): void {
+  const size = statSync(f.path).size;
+  res.writeHead(200, { "content-type": f.type, "content-length": size, "content-disposition": `attachment; filename="${f.name}"` });
+  const stream = createReadStream(f.path);
+  stream.on("error", () => res.destroy());
+  stream.pipe(res);
 }
 
 async function handleApi(res: ServerResponse, method: string, path: string, deps: AdminDeps): Promise<void> {
