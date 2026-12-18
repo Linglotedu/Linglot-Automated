@@ -46,7 +46,7 @@ ${lights.map((l) => html`<li class="light ${l.level}">
 </ul>
 ${(() => {
     const w = waiting(ctx);
-    return w.length === 0 ? "" : html`<h2>${t(WAITING.heading)}</h2><ul>${w.map((x) => html`<li>${t(x)}</li>`)}</ul>`;
+    return html`<h2>${t(WAITING.heading)}</h2>${w.length === 0 ? html`<p>${t(WAITING.none)}</p>` : html`<ul>${w.map((x) => html`<li>${t(x)}</li>`)}</ul>`}`;
   })()}
 ${unconfirmed.length === 0 ? html`<h2>${t(STATUS.toConfirm)}</h2><p>${t(STATUS.noneToConfirm)}</p>` : html`<h2>${t(STATUS.toConfirmCount(unconfirmed.length))}</h2>
 <p>${t(STATUS.toConfirmIntro)}</p>

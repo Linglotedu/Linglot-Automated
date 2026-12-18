@@ -581,6 +581,7 @@ export const MAINT = {
 /** The status page's list of what the bot is waiting for or about to do. */
 export const WAITING = {
   heading: t("Đang chờ", "Waiting"),
+  none: t("Không có việc gì đang chờ: không mã #A nào chờ duyệt, không đợt gửi hàng loạt nào đang chạy.", "Nothing is waiting: no #A code to approve, no broadcast in progress."),
   approvals: (codes: string): T => t(`Đang chờ duyệt: ${codes}. Trả lời trong nhóm điều hành, ví dụ “#A1 ok” hoặc “#A1 không”.`, `Waiting for approval: ${codes}. Answer in the control group, for example “#A1 ok” or “#A1 no”.`),
   broadcast: (sent: number, total: number): T => t(`Đang gửi hàng loạt: ${sent}/${total} nhóm đã nhận.`, `Broadcast in progress: ${sent}/${total} group(s) have received it.`),
   stopped: (at: string): T => t(

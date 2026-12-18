@@ -207,7 +207,7 @@ describe("pages", () => {
   });
 
   it("the status page lists open approvals, broadcasts in progress and a stop, and nothing when nothing waits", async () => {
-    expect((await get("/")).body).not.toContain("Đang chờ");
+    expect((await get("/")).body).toContain("Không có việc gì đang chờ");
     const s = tb.bot.services;
     s.asks.ask({ to: { threadId: "control" }, approver: { role: "bql" }, textVi: "Duyệt?", kind: "approval" });
     s.directory.upsertGroup({ zaloId: "g1", name: "Nhóm 1", memberCount: 3 });

@@ -39,7 +39,7 @@ Bên dưới là các ô, mỗi ô một việc, có dấu ở đầu:
 
 Các ô gồm: Zalo (đã kết nối chưa), AI (đã có khóa chưa), Google (chưa dùng ở giai đoạn này), Hàng đợi (bao nhiêu tin chờ gửi, bao nhiêu bản nháp), Tin gửi gần nhất, Sao lưu, Phiên bản. Ô vàng hoặc đỏ luôn có dòng **"Việc cần làm: …"** và thường có chữ **Mở** để đi thẳng tới trang cần sửa.
 
-Khi bot đang chờ hay sắp làm gì, trang có thêm phần **Đang chờ**: các mã #A chưa ai duyệt, các đợt gửi hàng loạt đang chạy (đã tới bao nhiêu nhóm), và dòng "Đang dừng gửi" nếu ai đó đã gõ "dừng gửi". Tin giữ tới sáng thì xem bằng lệnh "Trạng thái" trong nhóm điều hành.
+Phần **Đang chờ** cho biết bot đang chờ hay sắp làm gì: các mã #A chưa ai duyệt, các đợt gửi hàng loạt đang chạy (đã tới bao nhiêu nhóm), và dòng "Đang dừng gửi" nếu ai đó đã gõ "dừng gửi"; không có gì thì ghi "Không có việc gì đang chờ…". Tin giữ tới sáng thì xem bằng lệnh "Trạng thái" trong nhóm điều hành.
 
 Cuối trang là bảng **Nhóm cần xác nhận**: các nhóm Zalo bot đoán được loại và lớp nhưng chưa ai xác nhận.
 

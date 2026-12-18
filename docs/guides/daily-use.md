@@ -39,7 +39,7 @@ Below it is a list of boxes, one per topic, each starting with a mark:
 
 The boxes are: Zalo (connected or not), AI (key present or not), Google (not used in this phase), Queue (how many messages are waiting, how many drafts), Last message sent, Backup and Version. A yellow or red box always has a **"What to do: …"** line, and usually an **Open** link that takes you straight to the page to fix it.
 
-When the bot is waiting for something or about to do something, the page has a **Waiting** part: the #A codes nobody has approved yet, broadcasts in progress (how many groups they have reached), and a "Sending is stopped" line if someone typed "stop sending". Messages held for the morning are shown by the "Status" command in the control group.
+The **Waiting** part shows what the bot is waiting for or about to do: the #A codes nobody has approved yet, broadcasts in progress (how many groups they have reached), and a "Sending is stopped" line if someone typed "stop sending"; when there is none it says "Nothing is waiting…". Messages held for the morning are shown by the "Status" command in the control group.
 
 At the bottom is the **Groups to confirm** table: Zalo groups whose kind and class the bot guessed but nobody has confirmed yet.
 
