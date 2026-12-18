@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ensureToken } from "@linglot/admin";
 import type { CommandOptions, CommandResult } from "@linglot/host";
 import type { Extract, LatestRelease, ReleaseSource } from "@linglot/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { InstallLog, runInstall, systemTool, whoamiExpected, type InstallDeps } from "./install.js";
+import { InstallLog, readAtMost, runInstall, systemTool, whoamiExpected, type InstallDeps } from "./install.js";
 
 const SID = "S-1-5-21-1111-2222-3333-1001";
 const GEMINI = "gem-secret-Ặ-0123456789";
@@ -23,8 +23,13 @@ let kit: string;
 let desktop: string;
 
 /** A fake Windows: DPAPI, icacls, WinSW, sc.exe, powercfg and explorer, answering by exit code and fixed fields only. */
-function fakeWindows(o: { admin?: boolean; owner?: string; onCall?: (c: Call) => void } = {}) {
+const DEFAULT_SDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+const pathIn = (script: string): string => Buffer.from(/\$p = \[Text\.Encoding\]::UTF8\.GetString\(\[Convert\]::FromBase64String\('([^']*)'\)\)/.exec(script)?.[1] ?? "", "base64").toString("utf8");
+
+/** `sddl`: what Get-Acl reports per path (Owner, Access); paths the installer sets are remembered. Default: SYSTEM/Administrators only. */
+function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall?: (c: Call) => void } = {}) {
   const calls: Call[] = [];
+  const sddl: Record<string, string> = { ...o.sddl };
   const state = { installed: 0, running: false, starts: 0, stops: 0 };
   const answer = (cmd: string, args: string[], opts?: CommandOptions): CommandResult => {
     const call = { cmd, args, ...(opts?.input !== undefined ? { input: opts.input } : {}) };
@@ -34,7 +39,11 @@ function fakeWindows(o: { admin?: boolean; owner?: string; onCall?: (c: Call) =>
     if (cmd === "powershell") {
       const script = opts?.input ?? "";
       if (script.includes("IsInRole")) return ok(`${o.admin === false ? "False" : "True"} S-1-5-21-9999-9999-9999-500`);
-      if (script.includes("GetOwner")) return ok(o.owner ?? "S-1-5-32-544");
+      if (script.includes("SetSecurityDescriptorSddlForm")) {
+        sddl[pathIn(script)] = (/SddlForm\('([^']*)'\)/.exec(script)?.[1] ?? "").replace(/G:[A-Z]{2}/, "");
+        return ok();
+      }
+      if (script.includes("GetSecurityDescriptorSddlForm")) return ok(sddl[pathIn(script)] ?? DEFAULT_SDDL);
       if (script.includes("User Shell Folders")) return ok(Buffer.from(desktop, "utf8").toString("base64"));
       const payload = /FromBase64String\('([^']*)'\)/.exec(script)?.[1] ?? "";
       if (script.includes("::Protect(")) return ok(Buffer.from(`ENC:${payload}`).toString("base64"));
@@ -59,7 +68,7 @@ function fakeWindows(o: { admin?: boolean; owner?: string; onCall?: (c: Call) =>
     return ok(); // icacls, powercfg
   };
   const run = (cmd: string, args: string[], opts?: CommandOptions): Promise<CommandResult> => Promise.resolve(answer(cmd, args, opts));
-  return { run, calls, state };
+  return { run, calls, state, sddl };
 }
 
 /** The fake "zip" is JSON of its files; `fakeExtract` writes them out. */
@@ -100,15 +109,16 @@ function fakeSource(o: { files?: Record<string, string>; badSha?: boolean; none?
   return { make, seen };
 }
 
-function deps(over: Partial<InstallDeps> & { answers?: string[]; win?: ReturnType<typeof fakeWindows> } = {}) {
+function deps(over: Partial<InstallDeps> & { answers?: string[]; typed?: string[]; win?: ReturnType<typeof fakeWindows> } = {}) {
   const win = over.win ?? fakeWindows();
   const src = fakeSource();
   const printed: string[] = [];
   const answers = [...(over.answers ?? [])];
   const prompts: string[] = [];
+  const typed = [...(over.typed ?? [])];
   const d: InstallDeps = {
     root, kitDir: kit, cwd: base, run: win.run, extract: fakeExtract, releaseSource: src.make,
-    io: { print: (l) => printed.push(l), promptHidden: (label) => (prompts.push(label), Promise.resolve(answers.shift() ?? "")) },
+    io: { print: (l) => printed.push(l), promptHidden: (label) => (prompts.push(label), Promise.resolve(answers.shift() ?? "")), ask: (label) => (prompts.push(label), Promise.resolve(typed.shift() ?? "")) },
     osRelease: () => "10.0.26100", freeBytes: () => Promise.resolve(50 * 1024 ** 3), online: () => Promise.resolve(true),
     whoami: (_port, nonce) => Promise.resolve(`${whoamiExpected(readFileSync(join(root, "data", "config", "admin-token"), "utf8").trim(), nonce)}\n`), sleep: () => Promise.resolve(), nowIso: () => "2026-12-18T01:02:03.000Z", nodeVersion: "24.24.0",
     ...over,
@@ -157,7 +167,10 @@ describe("first install", () => {
 
     const cmds = allArgs(win.calls);
     expect(cmds).toContain("powercfg /change standby-timeout-ac 0");
-    expect(cmds).toContain(`icacls ${data()} /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F`);
+    expect(win.sddl[root]).toBe("O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)");
+    expect(win.sddl[data()]).toBe("O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)");
+    expect(existsSync(join(root, ".linglot-root"))).toBe(true);
+    expect(win.calls.some((c) => c.args.includes("/reset"))).toBe(false); // a fresh root needs no reset
     expect(cmds).toContain(`icacls ${join(data(), "config", "admin-token")} /grant:r *${SID}:R`);
     expect(printed.join("\n")).toContain("Zalo");
     expect(log()).toContain("install finished");
@@ -180,9 +193,10 @@ describe("first install", () => {
   });
 
   it("uses the port from an existing machine.yaml", async () => {
-    mkdirSync(join(data(), "config"), { recursive: true });
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
     writeFileSync(join(data(), "config", "machine.yaml"), "host: windows-service\nadminPort: 48123\n");
     const { d } = deps();
+    d.whoami = (_port, nonce) => Promise.resolve(whoamiExpected(readFileSync(join(data(), "config", "admin-token"), "utf8").trim(), nonce));
     expect(await runInstall(["--user-sid", SID], d)).toBe(0);
     expect(readFileSync(join(desktop, "Bảng điều khiển Linglot.url"), "utf8")).toContain("http://127.0.0.1:48123/?t=");
   });
@@ -222,7 +236,10 @@ describe("running it again (repair)", () => {
     const stopAt = again.win.calls.findIndex((c) => c.args[0] === "stop");
     expect(stopAt).toBeGreaterThan(-1);
     expect(again.win.calls.findIndex((c) => c.args[0] === "install")).toBe(-1);
-    expect(allArgs(again.win.calls)).toContain(`icacls ${data()} /inheritance:r`); // ACLs re-applied
+    // Access rules re-applied: root and data\ SDDL, then every child reset (owner Administrators, explicit ACEs dropped).
+    expect(again.win.sddl[root]).toContain("(A;OICI;0x1200a9;;;BU)");
+    expect(allArgs(again.win.calls)).toContain(`icacls ${join(root, "bin")} /setowner *S-1-5-32-544 /T /C /L`);
+    expect(allArgs(again.win.calls)).toContain(`icacls ${join(data(), "db")} /reset /T /C /L`);
   });
 
   it("installs the service when it went missing", async () => {
@@ -360,7 +377,7 @@ describe("security fixes", () => {
     const seen: string[][] = [];
     const win = fakeWindows({
       onCall: (c) => {
-        if (c.cmd === "icacls" && c.args[1] === "/setowner") {
+        if (c.input?.includes("SetSecurityDescriptorSddlForm") === true && seen.length === 0) {
           const all = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String) : []);
           seen.push(all(root));
         }
@@ -368,23 +385,89 @@ describe("security fixes", () => {
     });
     const { d } = deps({ win, answers: [GEMINI] });
     expect(await runInstall(["--user-sid", SID], d)).toBe(0);
-    expect(seen).toEqual([[]]); // the root was just created, empty
-    const owner = win.calls.findIndex((c) => c.args[1] === "/setowner");
+    expect(seen).toEqual([[]]); // the root was just created, empty, and locked in one call
+    const owner = win.calls.findIndex((c) => c.input?.includes("SetSecurityDescriptorSddlForm") === true);
     const firstSecret = win.calls.findIndex((c) => c.input?.includes("::Protect(") === true);
     expect(owner).toBeGreaterThan(-1);
     expect(owner).toBeLessThan(firstSecret);
-    expect(win.calls[owner]!.args).toEqual([root, "/setowner", "*S-1-5-32-544", "/T", "/C"]);
+    expect(win.calls[owner]!.input).toContain("O:BAG:SYD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;BU)");
     expect(log()).toMatch(/installer started[\s\S]*install tree secured/); // lines from before the lock were kept and flushed
   });
 
-  it("refuses a pre-existing root that an ordinary account owns, before changing anything", async () => {
-    mkdirSync(join(root, "versions"), { recursive: true });
-    const win = fakeWindows({ owner: "S-1-5-21-5-5-5-1002" });
+  it.each([
+    ["a root this installer did not make (no marker)", (): void => {
+      mkdirSync(join(root, "versions"), { recursive: true });
+    }, {}],
+    ["an ordinary owner", (): void => void 0, { root: "O:S-1-5-21-5-5-5-1002D:PAI(A;OICI;FA;;;SY)" }],
+    ["a foreign explicit ACE on the root", (): void => void 0, { root: "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;S-1-5-21-5-5-5-1002)" }],
+    ["an unprotected root", (): void => void 0, { root: "O:BAD:AI(A;OICI;FA;;;SY)(A;OICIID;0x1301bf;;;AU)" }],
+    ["Users on data", (): void => void 0, { data: "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)" }],
+    ["a marker an ordinary account wrote", (): void => void 0, { marker: "O:S-1-5-21-5-5-5-1002D:PAI(A;;FA;;;SY)" }],
+    ["a junction inside the tree", (): void => symlinkSync(base, join(root, "versions", "x"), "junction"), {}],
+  ] as const)("refuses an existing root with %s, before any change", async (_n, plant, acl) => {
+    if (!_n.includes("no marker")) expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0); // a good install first
+    plant();
+    const win = fakeWindows({
+      sddl: {
+        ...("root" in acl ? { [root]: acl.root } : {}),
+        ...("data" in acl ? { [join(root, "data")]: acl.data } : {}),
+        ...("marker" in acl ? { [join(root, ".linglot-root")]: acl.marker } : {}),
+      },
+    });
     const { d, printed } = deps({ win });
     expect(await runInstall(["--user-sid", SID], d)).toBe(1);
-    expect(win.calls.some((c) => c.cmd === "icacls")).toBe(false);
-    expect(printed.join("\n")).toContain("không do quyền quản trị tạo");
-    expect(printed.join("\n")).not.toContain("install.log"); // the log never got a folder
+    expect(win.calls.some((c) => c.cmd === "icacls" || c.input?.includes("SetSecurityDescriptorSddlForm") === true)).toBe(false);
+    expect(printed.join("\n")).toContain("không an toàn");
+    expect(printed.join("\n")).toContain("báo Tri");
+  });
+
+  it("refuses a root that is itself a junction", async () => {
+    mkdirSync(dirname(root), { recursive: true });
+    mkdirSync(join(base, "elsewhere"));
+    symlinkSync(join(base, "elsewhere"), root, "junction");
+    const win = fakeWindows();
+    const { d, printed } = deps({ win });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(1);
+    expect(printed.join("\n")).toContain("junction");
+    expect(win.calls.some((c) => c.input?.includes("SetSecurityDescriptorSddlForm") === true)).toBe(false);
+  });
+
+  it("stops when the fresh root is written to between creating and locking it; later runs refuse it until it is renamed aside", async () => {
+    const win = fakeWindows({
+      onCall: (c) => {
+        if (c.input?.includes("SetSecurityDescriptorSddlForm") === true && !existsSync(join(root, "planted"))) mkdirSync(join(root, "planted"));
+      },
+    });
+    const first = deps({ win });
+    expect(await runInstall(["--user-sid", SID], first.d)).toBe(1);
+    expect(first.printed.join("\n")).toContain("vừa ghi vào");
+    expect(existsSync(join(root, "data"))).toBe(false);
+
+    const second = deps();
+    expect(await runInstall(["--user-sid", SID], second.d)).toBe(1);
+    expect(second.printed.join("\n")).toContain("không an toàn");
+
+    const declined = deps({ typed: ["khong"] });
+    expect(await runInstall(["--user-sid", SID, "--reset-untrusted-root"], declined.d)).toBe(1);
+    expect(existsSync(join(root, "planted"))).toBe(true);
+
+    const third = deps({ typed: ["doi ten"] });
+    expect(await runInstall(["--user-sid", SID, "--reset-untrusted-root"], third.d)).toBe(0);
+    const aside = readdirSync(dirname(root)).filter((n) => n.startsWith("Linglot.untrusted-"));
+    expect(aside).toEqual(["Linglot.untrusted-20261218010203"]);
+    expect(existsSync(join(dirname(root), aside[0]!, "planted"))).toBe(true); // moved aside, never deleted
+    expect(existsSync(join(root, "planted"))).toBe(false);
+    expect(readFileSync(join(root, "current.txt"), "utf8").trim()).toBe(VERSION);
+  });
+
+  it("never resets data\\ as an ordinary child, whatever its letter case", async () => {
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    renameSync(join(root, "data"), join(root, "DATA.tmp"));
+    renameSync(join(root, "DATA.tmp"), join(root, "DATA"));
+    const again = deps();
+    again.win.state.installed = 1;
+    await runInstall(["--user-sid", SID], again.d);
+    expect(again.win.calls.some((c) => c.cmd === "icacls" && /[\\/]DATA$/.test(c.args[0] ?? "") && c.args[1] !== "/grant:r")).toBe(false);
   });
 
   it("does not trust an installed version without VERIFIED: it downloads and verifies again", async () => {
@@ -399,14 +482,19 @@ describe("security fixes", () => {
     expect(readFileSync(join(root, "versions", VERSION, "VERIFIED"), "utf8").trim()).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it("replaces an admin token found on a first install (it predates the lock) and writes it through a temp file", async () => {
-    mkdirSync(join(data(), "config"), { recursive: true });
-    writeFileSync(join(data(), "config", "admin-token"), `${"a".repeat(64)}\n`);
+  it("replaces an admin token that is not valid, through a temp file", async () => {
     expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
-    const token = readFileSync(join(data(), "config", "admin-token"), "utf8").trim();
-    expect(token).toMatch(/^[0-9a-f]{64}$/);
-    expect(token).not.toBe("a".repeat(64));
+    writeFileSync(join(data(), "config", "admin-token"), "not-a-token\n");
+    const again = deps();
+    again.win.state.installed = 1;
+    expect(await runInstall(["--user-sid", SID], again.d)).toBe(0);
+    expect(readFileSync(join(data(), "config", "admin-token"), "utf8").trim()).toMatch(/^[0-9a-f]{64}$/);
     expect(existsSync(join(data(), "config", "admin-token.tmp"))).toBe(false);
+  });
+
+  it("reads at most 1 KB of the whoami answer", async () => {
+    expect(await readAtMost(new Response("a".repeat(5000)), 1024)).toBe("a".repeat(1024));
+    expect(await readAtMost(new Response("abc"), 1024)).toBe("abc");
   });
 
   it("opens the browser only when the page on the port proves it holds this machine's token", async () => {

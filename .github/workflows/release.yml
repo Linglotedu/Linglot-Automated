@@ -32,11 +32,17 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
           fetch-depth: 0
           fetch-tags: true
+          persist-credentials: false
 
       # Publish only the tip of main: if a newer commit landed, its own CI run will release it.
+      # The checkout keeps no credentials, so this one fetch passes the token in a header for this command only.
       - name: Check this commit is still the tip of main
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          git fetch --no-tags origin main
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 | tr -d '\n')
+          echo "::add-mask::$auth"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" fetch --no-tags origin main
           if ! git merge-base --is-ancestor origin/main "$SHA"; then
             echo "::error::$SHA is no longer the tip of main (origin/main has newer commits); not releasing a stale build."
             exit 1

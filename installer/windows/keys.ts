@@ -1,3 +1,4 @@
+import { createInterface } from "node:readline/promises";
 import type { Readable, Writable } from "node:stream";
 import type { SecretName } from "@linglot/host";
 
@@ -73,4 +74,14 @@ export function promptHidden(labelVi: string, input: TtyIn, output: Writable): P
     input.on("end", onEnd);
     input.resume();
   });
+}
+
+/** Reads one visible line (a typed confirmation). */
+export async function promptLine(labelVi: string, input: Readable, output: Writable): Promise<string> {
+  const rl = createInterface({ input, output });
+  try {
+    return (await rl.question(`${labelVi}: `)).trim();
+  } finally {
+    rl.close();
+  }
 }

@@ -1,12 +1,12 @@
 import { createHmac, randomBytes } from "node:crypto";
-import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
 import { homedir, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { MachineConfig } from "@linglot/core";
-import { createHost, grantInstallReader, runCommand, secureInstallTree, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
+import { createHost, DATA_SDDL, grantInstallReader, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, runCommand, setDirSddl, untrustedReason, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
 import { githubReleaseSource, readManifest, readPointer, readReleaseRepo, sha256File, tarExtract, VERIFIED_FILE, writePointer, type Extract, type ReleaseSource } from "@linglot/launcher";
-import { INSTALL_KEYS, parseEnvKeys, promptHidden } from "./keys.js";
+import { INSTALL_KEYS, parseEnvKeys, promptHidden, promptLine } from "./keys.js";
 import { userDesktop, writeShortcuts } from "./shortcuts.js";
 
 /**
@@ -16,7 +16,7 @@ import { userDesktop, writeShortcuts } from "./shortcuts.js";
  * stopped, `data\` is left as it is, the service is installed only when missing. Every Windows effect goes through `run`
  * (tests inject a fake).
  */
-export type InstallIo = { print(line: string): void; promptHidden(labelVi: string): Promise<string> };
+export type InstallIo = { print(line: string): void; promptHidden(labelVi: string): Promise<string>; ask(labelVi: string): Promise<string> };
 
 export type InstallDeps = {
   /** `C:\Linglot`. */
@@ -48,16 +48,17 @@ const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 const TOKEN = /^[0-9a-f]{64}$/;
 const SHA = /^[0-9a-f]{64}$/;
 const PS_ARGS = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "-"];
-const TRUSTED_OWNERS = new Set(["S-1-5-18", "S-1-5-32-544"]);
+/** Written by an elevated run right after it created and locked an empty root; its owner proves an administrator wrote it. */
+export const ROOT_MARKER = ".linglot-root";
 const SERVICE: Pick<ServiceInstall, "name" | "display"> = { name: "LinglotAssistant", display: "Linglot Assistant" };
 
 /** A failure the user can act on: the message is Vietnamese. */
 class InstallError extends Error {}
 
-type Options = { userSid?: string; importKeys?: string; cwd?: string; githubToken: boolean; elevationRefused: boolean };
+type Options = { userSid?: string; importKeys?: string; cwd?: string; githubToken: boolean; elevationRefused: boolean; resetUntrustedRoot: boolean };
 
 function parseArgs(args: string[]): Options {
-  const o: Options = { githubToken: false, elevationRefused: false };
+  const o: Options = { githubToken: false, elevationRefused: false, resetUntrustedRoot: false };
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     const value = (): string => {
@@ -71,7 +72,8 @@ function parseArgs(args: string[]): Options {
     else if (a === "--import-keys") o.importKeys = value();
     else if (a === "--github-token") o.githubToken = true;
     else if (a === "--elevation-refused") o.elevationRefused = true;
-    else throw new InstallError(`Không hiểu tuỳ chọn "${a}". Dùng: --import-keys <tệp .env>, --github-token.`);
+    else if (a === "--reset-untrusted-root") o.resetUntrustedRoot = true;
+    else throw new InstallError(`Không hiểu tuỳ chọn "${a}". Dùng: --import-keys <tệp .env>, --github-token, --reset-untrusted-root.`);
   }
   return o;
 }
@@ -154,17 +156,54 @@ async function identity(run: RunCommand): Promise<{ admin: boolean; sid: string 
   return { admin: r.code === 0 && m?.[1] === "True", sid: m?.[2] };
 }
 
-/** The owner SID of an existing folder (path passed as base64 so no code page touches it), or undefined. */
-async function ownerSid(run: RunCommand, path: string): Promise<string | undefined> {
-  const script = [
-    "$ErrorActionPreference = 'Stop'",
-    `$p = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('${Buffer.from(path, "utf8").toString("base64")}'))`,
-    "[Console]::Out.Write((Get-Acl -LiteralPath $p).GetOwner([Security.Principal.SecurityIdentifier]).Value)",
-    "",
-  ].join("\n");
-  const r = await run("powershell", PS_ARGS, { input: script, timeoutMs: 30_000 });
-  const sid = r.stdout.trim();
-  return r.code === 0 && /^S-1-[\d-]+$/.test(sid) ? sid : undefined;
+const isLink = (p: string): boolean => {
+  try {
+    return lstatSync(p).isSymbolicLink(); // Node reports junctions and symbolic links alike
+  } catch {
+    return false;
+  }
+};
+
+/** The first link (junction or symbolic link) at or below `dir`, found with lstat only (links are never followed). */
+export function findLink(dir: string): string | undefined {
+  if (isLink(dir)) return dir;
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return undefined;
+  }
+  for (const e of entries) {
+    const p = join(dir, e.name);
+    if (e.isSymbolicLink()) return p;
+    if (e.isDirectory()) {
+      const found = findLink(p);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Why an existing root cannot be used for a repair, or undefined. It must have been made by this installer (the marker,
+ * owned by SYSTEM or Administrators), hold no link anywhere, and the root and data\ must carry exactly the protected
+ * access rules the installer sets. Nothing is changed here.
+ */
+async function rootUntrusted(run: RunCommand, root: string, dataDir: string): Promise<string | undefined> {
+  if (isLink(root)) return "thư mục gốc là một liên kết (junction)";
+  const rootWhy = untrustedReason(await readOwnerAccessSddl(run, root), "root");
+  if (rootWhy !== undefined) return `quyền của thư mục gốc: ${rootWhy}`;
+  const marker = join(root, ROOT_MARKER);
+  if (!existsSync(marker) || isLink(marker) || !lstatSync(marker).isFile()) return "không có dấu của trình cài đặt (có thể lần cài trước bị dừng giữa chừng)";
+  if (untrustedReason(await readOwnerAccessSddl(run, marker), "owner-only") !== undefined) return "dấu của trình cài đặt không do quyền quản trị ghi";
+  if (existsSync(dataDir)) {
+    if (isLink(dataDir)) return "thư mục data là một liên kết (junction)";
+    const dataWhy = untrustedReason(await readOwnerAccessSddl(run, dataDir), "data");
+    if (dataWhy !== undefined) return `quyền của thư mục data: ${dataWhy}`;
+  }
+  const link = findLink(root);
+  if (link !== undefined) return `có liên kết (junction) tại ${link}`;
+  return undefined;
 }
 
 function windowsBuild(osRelease: string): number {
@@ -257,6 +296,63 @@ const NEXT_STEPS_VI = [
   "Khoá chưa nhập lúc cài có thể nhập sau ở mục “Cài đặt” của Bảng điều khiển.",
 ];
 
+/**
+ * Makes the root safe before anything under it is read. A root this run creates (non-recursive mkdir: an existing one is
+ * never taken for new) gets its complete protected access rules and owner in one call, must still be empty, and gets
+ * data\ locked before anything is written. An existing root is used only when rootUntrusted finds nothing; then the same
+ * rules are applied again and every child is reset (owner Administrators, explicit ACEs dropped). Otherwise it is refused;
+ * with --reset-untrusted-root and a typed confirmation it is renamed aside (never deleted) and a fresh root is made.
+ */
+async function secureRoot(deps: InstallDeps, o: Options, dataDir: string, log: InstallLog): Promise<void> {
+  const root = deps.root;
+  mkdirSync(dirname(root), { recursive: true });
+  let created = true;
+  try {
+    mkdirSync(root);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
+    created = false;
+  }
+  if (created) {
+    await setDirSddl(deps.run, root, ROOT_SDDL);
+    if (readdirSync(root).length > 0) {
+      throw new InstallError(`Có chương trình khác vừa ghi vào thư mục ${root} trong lúc cài. Chưa cài gì. Báo Tri.`);
+    }
+    mkdirSync(dataDir);
+    await setDirSddl(deps.run, dataDir, DATA_SDDL);
+    writeFileSync(join(root, ROOT_MARKER), `${deps.nowIso()}\n`, "utf8");
+    log.line("new install root created and locked");
+    return;
+  }
+  const why = await rootUntrusted(deps.run, root, dataDir);
+  if (why !== undefined) {
+    log.line(`existing root refused: ${why}`);
+    if (!o.resetUntrustedRoot) {
+      throw new InstallError(`Thư mục ${root} có sẵn nhưng không an toàn để dùng (${why}). Không thay đổi gì. Hãy báo Tri.`);
+    }
+    const aside = `${root}.untrusted-${deps.nowIso().replace(/[^0-9]/g, "").slice(0, 14)}`;
+    const typed = await deps.io.ask(`Đổi tên thư mục ${root} thành ${aside} rồi cài mới? Gõ DOI TEN để đồng ý`);
+    if (typed.trim().toUpperCase() !== "DOI TEN") throw new InstallError("Không đổi tên thư mục. Chưa cài gì.");
+    try {
+      renameSync(root, aside);
+    } catch {
+      throw new InstallError(`Không đổi tên được ${root} (có thể đang được dùng). Khởi động lại máy rồi chạy lại.`);
+    }
+    log.line(`untrusted root renamed to ${aside}`);
+    deps.io.print(`  Đã đổi tên thư mục cũ thành ${aside} (không xoá gì).`);
+    return secureRoot(deps, { ...o, resetUntrustedRoot: false }, dataDir, log);
+  }
+  await setDirSddl(deps.run, root, ROOT_SDDL);
+  if (!existsSync(dataDir)) mkdirSync(dataDir);
+  await setDirSddl(deps.run, dataDir, DATA_SDDL);
+  for (const name of readdirSync(dataDir)) await resetInstallChild(deps.run, join(dataDir, name));
+  // Case-insensitive: Windows paths are, so a folder named DATA is data\ and keeps its own lock.
+  for (const name of readdirSync(root)) if (name.toLowerCase() !== "data") await resetInstallChild(deps.run, join(root, name));
+  const link = findLink(root);
+  if (link !== undefined) throw new InstallError(`Có liên kết (junction) lạ tại ${link}. Dừng cài đặt. Báo Tri.`);
+  log.line("existing install root checked and locked again");
+}
+
 /** Runs the installer; resolves with the process exit code (0 done, 1 stopped with a Vietnamese reason). */
 export async function runInstall(args: string[], deps: InstallDeps): Promise<number> {
   const log = new InstallLog(deps.nowIso);
@@ -294,29 +390,18 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
       o.importKeys = file;
       for (const v of envKeys.values()) log.hide(v);
     }
-    const rootExisted = existsSync(deps.root);
-    if (rootExisted) {
-      // A folder an ordinary account made could hold planted files that would run as SYSTEM: refuse it.
-      const owner = await ownerSid(deps.run, deps.root);
-      if (owner === undefined || !TRUSTED_OWNERS.has(owner)) {
-        throw new InstallError(`Thư mục ${deps.root} đã có sẵn nhưng không do quyền quản trị tạo. Hãy đổi tên hoặc xoá thư mục đó rồi chạy lại trình cài đặt.`);
-      }
-    }
     const online = await deps.online();
-    if (!online && !rootExisted) throw new InstallError("Máy chưa vào được Internet (không mở được GitHub). Kiểm tra mạng rồi chạy lại.");
+    if (!online && !existsSync(deps.root)) throw new InstallError("Máy chưa vào được Internet (không mở được GitHub). Kiểm tra mạng rồi chạy lại.");
 
     // 2. Secure the install tree first (owner Administrators, data\ for SYSTEM and Administrators only), then folders.
     say("[2/9] Tạo thư mục và khoá quyền truy cập…");
     const tokenFile = join(dataDir, "config", "admin-token");
-    const tokenExisted = existsSync(tokenFile);
-    mkdirSync(deps.root, { recursive: true });
-    await secureInstallTree(deps.run, deps.root, dataDir);
+    await secureRoot(deps, o, dataDir, log);
     for (const d of [join(deps.root, "bin"), join(deps.root, "versions"), join(dataDir, "config"), join(dataDir, "logs")]) mkdirSync(d, { recursive: true });
     log.attach(join(dataDir, "logs", "install.log"));
     log.line("install tree secured");
 
     // Only now is anything under the root read.
-    const firstInstall = readPointer(deps.root) === null;
     const current = installedRelease(deps.root, readPointer(deps.root));
     const repair = current !== undefined || existsSync(join(deps.root, "bin", "launcher", "boot.mjs"));
     if (!online && current === undefined) throw new InstallError("Máy chưa vào được Internet (không mở được GitHub) và cần tải bản Linglot. Kiểm tra mạng rồi chạy lại.");
@@ -384,11 +469,11 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     atomicCopy(join(deps.kitDir, "WinSW-x64.exe"), join(bin, "service", `${SERVICE.name}.exe`));
     log.line(`files under bin refreshed (version ${rel.version})`);
 
-    // 6. Machine settings and the admin token. A token found on a first install predates the lock and is not trusted.
+    // 6. Machine settings and the admin token (kept when valid: the tree was made and locked by this installer).
     say("[6/9] Cấu hình máy…");
     const machineYaml = join(dataDir, "config", "machine.yaml");
     if (!existsSync(machineYaml)) atomicWrite(machineYaml, "host: windows-service\n");
-    let token = firstInstall && tokenExisted ? undefined : readAdminToken(tokenFile);
+    let token = readAdminToken(tokenFile);
     if (token === undefined) {
       token = randomBytes(32).toString("hex");
       atomicWrite(tokenFile, `${token}\n`);
@@ -483,10 +568,26 @@ const reachable = async (url: string): Promise<boolean> => {
   }
 };
 
+/** At most `limit` bytes of a response body (the rest is cancelled), as UTF-8. */
+export async function readAtMost(res: Response, limit: number): Promise<string> {
+  if (!res.body) return "";
+  const reader: ReadableStreamDefaultReader<Uint8Array> = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  while (size < limit) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    size += value.length;
+  }
+  await reader.cancel();
+  return Buffer.concat(chunks).subarray(0, limit).toString("utf8");
+}
+
 const whoami = async (port: number, nonce: string): Promise<string | undefined> => {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/whoami?nonce=${nonce}`, { signal: AbortSignal.timeout(5_000) });
-    return await res.text();
+    return await readAtMost(res, 1024);
   } catch {
     return undefined;
   }
@@ -515,7 +616,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     kitDir: dirname(fileURLToPath(import.meta.url)),
     cwd: startedIn,
     run: (cmd, args, o) => runCommand(systemTool(cmd, systemRoot), args, o),
-    io: { print: (l) => console.log(l), promptHidden: (label) => promptHidden(label, process.stdin, process.stdout) },
+    io: { print: (l) => console.log(l), promptHidden: (label) => promptHidden(label, process.stdin, process.stdout), ask: (label) => promptLine(label, process.stdin, process.stdout) },
     releaseSource: (getToken, repo) => githubReleaseSource({ repo, getToken }),
     extract: tarExtract,
     osRelease: release,
