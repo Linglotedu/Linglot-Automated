@@ -1,5 +1,5 @@
 import { createHmac } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
@@ -310,11 +310,44 @@ describe("pages", () => {
     expect(dir.hasRole("outsider", "bql")).toBe(true);
   });
 
-  it("lists overrides and resets one", async () => {
-    tb.bot.services.settings.setOverride("outbox", "globalPerDay", 1200, "person:x", "thử");
-    expect((await get("/cai-dat")).body).toContain("Hàng đợi gửi tin: Số tin tối đa mỗi ngày (tất cả nhóm)");
+  it("resets an override by its field's edit class: typed word for limits, never for Tri's settings, always audited", async () => {
+    const s = tb.bot.services.settings;
+    s.setOverride("outbox", "globalPerDay", 1200, "person:x", "thử");
+    s.setOverride("archive", "familyText", true, "tri", "đã báo phụ huynh");
+    s.setOverride("outbox", "splitAtCharacters", 1500, "tri", "thử");
+    s.setOverride("updates", "autoAt", "04:00", "admin-page", "thử");
+    const page = (await get("/cai-dat")).body;
+    expect(page).toContain("Hàng đợi gửi tin: Số tin tối đa mỗi ngày (tất cả nhóm)");
+    // readonly and hidden fields: no reset button, only the note
+    expect(page).toMatch(/Lưu trữ tin nhắn: Lưu nội dung[\s\S]*?<td><small>Mục này Tri đổi\.<\/small><\/td>/);
+    expect(page).toMatch(/outbox\.splitAtCharacters[\s\S]*?<td><small>Mục này Tri đổi\.<\/small><\/td>/);
+    for (const [scope, path] of [["archive", "familyText"], ["outbox", "splitAtCharacters"]] as const) {
+      await post("/cai-dat/dat-lai", { scope, path, classId: "", typed: "THAY DOI" });
+    }
+    expect((await get("/cai-dat")).body).toContain("Mục này Tri đổi: “outbox.splitAtCharacters” chưa được đặt lại.");
     await post("/cai-dat/dat-lai", { scope: "outbox", path: "globalPerDay", classId: "" });
-    expect(tb.bot.services.settings.overrides()).toHaveLength(0);
+    expect(s.overrides().map((o) => o.path).sort()).toEqual(["autoAt", "familyText", "globalPerDay", "splitAtCharacters"]);
+    await post("/cai-dat/dat-lai", { scope: "outbox", path: "globalPerDay", classId: "", typed: "thay doi" });
+    await post("/cai-dat/dat-lai", { scope: "updates", path: "autoAt", classId: "" });
+    expect(s.overrides().map((o) => o.path).sort()).toEqual(["familyText", "splitAtCharacters"]);
+    const audit = new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => [r.actor, r.args]);
+    expect(audit).toEqual([
+      ["admin-page", { scope: "updates", path: "autoAt", old: "04:00", new: null }],
+      ["admin-page", { scope: "outbox", path: "globalPerDay", old: 1200, new: null }],
+    ]);
+  });
+
+  it("lets Tri's command line reset any override through the API, audited as cli", async () => {
+    tb.bot.services.settings.setOverride("archive", "familyText", true, "tri", "đã báo phụ huynh");
+    const call = (body: string): Promise<Res> => send(srv, { method: "POST", path: "/api/settings/reset", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body });
+    expect((await send(srv, { method: "POST", path: "/api/settings/reset", headers: { cookie }, body: "{}" })).status).toBe(401);
+    expect((await call("{bad")).status).toBe(400);
+    expect((await call(JSON.stringify({ scope: "archive", path: "nope" }))).status).toBe(404);
+    const ok = await call(JSON.stringify({ scope: "archive", path: "familyText" }));
+    expect(ok.status).toBe(200);
+    expect(JSON.parse(ok.body)).toEqual({ ok: true, old: true });
+    expect(tb.bot.services.settings.overrides()).toEqual([]);
+    expect(new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => [r.actor, r.args])).toEqual([["cli", { scope: "archive", path: "familyText", old: true, new: null }]]);
   });
 
   it("shows the QR as a data URL while sign-in is needed, and says so when connected", async () => {
@@ -430,6 +463,33 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     await tb.clock.advance(50 * 60_000);
     await post("/zalo/dang-nhap-lai", {});
     expect(tb.channel.signIns).toBe(6);
+  });
+
+  it("offers the button once the channel gave up reconnecting, and shows only the wait while over the sign-in limit", async () => {
+    tb.channel.disconnect();
+    tb.channel.giveUpReconnecting();
+    const page = await get("/zalo");
+    expect(page.body).toContain("Bot đã tự kết nối lại nhiều lần trong khoảng nửa giờ mà không được");
+    expect(page.body).toContain("Đăng nhập lại</button>");
+    await post("/zalo/dang-nhap-lai", {});
+    expect(tb.channel.signIns).toBe(1);
+    tb.channel.expireQr();
+    qr.set(Buffer.from("OLDCODE"));
+    await post("/zalo/dang-nhap-lai", {}); // refused by the page: too soon
+    tb.channel.signInLimit = undefined;
+    await tb.clock.advance(3 * 60_000);
+    // the channel itself is over its limit: it waits and says until when
+    const wait = new SignInLimit({ file: signInLimitFile(tb.dir), clock: tb.clock });
+    for (let i = 0; i < 4; i++) wait.record();
+    tb.channel.signInLimit = wait;
+    tb.channel.reconnect();
+    tb.channel.giveUpReconnecting();
+    await tb.channel.signInAgain();
+    expect(tb.channel.status().reason).toBe("waiting before the next sign-in");
+    const w = await get("/zalo");
+    expect(w.body).toMatch(/Bot vừa đăng nhập nhiều lần nên chờ tới \d\d:\d\d mới tạo mã QR mới/);
+    expect(w.body).not.toContain("Đang chờ mã QR");
+    expect(w.body).not.toContain("data:image/png");
   });
 
   it("offers nothing while the channel reconnects by itself or a QR code is live, and says to wait", async () => {
@@ -736,6 +796,21 @@ describe("machine move: download on the old machine, upload on the new one", () 
     expect(full.status).toBe(507);
     expect(full.body).toContain("Ổ đĩa không đủ chỗ");
     expect(readdirSync(join(tb.dir, "backups"))).toHaveLength(2);
+  });
+
+  it("prunes uploads by when they arrived, not by name", async () => {
+    mkdirSync(join(tb.dir, "backups"), { recursive: true });
+    const older = join(tb.dir, "backups", "linglot-move-tai-len-29991231T000000-ffffff.lglbk");
+    const newer = join(tb.dir, "backups", "linglot-move-tai-len-20000101T000000-000000.lglbk");
+    writeFileSync(older, moveFile);
+    writeFileSync(newer, moveFile);
+    utimesSync(older, new Date("2026-01-01T00:00:00Z"), new Date("2026-01-01T00:00:00Z"));
+    utimesSync(newer, new Date("2026-06-01T00:00:00Z"), new Date("2026-06-01T00:00:00Z"));
+    expect((await rawPost("/bao-tri/tai-len", moveFile, { "x-csrf": csrf })).status).toBe(200);
+    const left = readdirSync(join(tb.dir, "backups"));
+    expect(left).toHaveLength(2);
+    expect(left).toContain("linglot-move-tai-len-20000101T000000-000000.lglbk");
+    expect(left).not.toContain("linglot-move-tai-len-29991231T000000-ffffff.lglbk");
   });
 
   it("refuses a file that is not an encrypted Linglot backup, and one over the size limit, leaving nothing behind", async () => {

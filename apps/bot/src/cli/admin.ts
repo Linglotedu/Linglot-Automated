@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { createBackup, EmailSink, isMoved, isEncryptedBackup, prepareMove, restoreBackup, runDoctor, runSelfTest, type Channel, type Clock, type LoadPackOptions, type MachineConfig, type PackDef } from "@linglot/core";
-import { createQrHolder, startAdmin, type AdminDeps, type AdminServer, type QrHolder } from "@linglot/admin";
+import { createQrHolder, startAdmin, type AdminDeps, type AdminLog, type AdminServer, type QrHolder } from "@linglot/admin";
 import type { Host } from "@linglot/host";
 import { acquireBotLock, type Bot } from "@linglot/runtime";
 import { moveHost, stamp } from "./common.js";
@@ -77,12 +77,29 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
     // folder is unreadable for the person), and `finishMove` stops the service once they have it. The launcher leaves
     // a bot alone once MOVED.txt exists, and the disabled service does not start again after a reboot.
     move: async (passphrase) => {
+      let file: string | undefined;
+      let failure: Error | undefined;
       try {
-        return await prepareMove({ dataDir, db: s.db, host: { ...moveHost(host), stopService: () => Promise.resolve() }, passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
-      } finally {
-        // Once MOVED.txt exists this bot must not keep working, even when disabling the service failed after it.
-        if (isMoved(dataDir)) await bot.stop();
+        file = await prepareMove({ dataDir, db: s.db, host: { ...moveHost(host), stopService: () => Promise.resolve() }, passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
+      } catch (err) {
+        failure = err instanceof Error ? err : new Error(String(err));
       }
+      // Once MOVED.txt exists this bot must not keep working, even when disabling the service failed after it.
+      if (isMoved(dataDir)) {
+        try {
+          await bot.stop();
+        } catch (err) {
+          // The move's own result or error stays what the page reports; this one needs Tri at once.
+          s.log.error({ err: err instanceof Error ? err.message : String(err) }, "the bot could not be stopped after the move was marked");
+          try {
+            s.alerts.raise({ level: "critical", key: "move.stop-failed", titleVi: "Chuyển máy: bot cũ chưa dừng được", detailVi: "Đã đánh dấu chuyển máy nhưng bot trên máy cũ chưa dừng được. Đừng cài bot ở máy mới; Tri cần xem máy cũ ngay." });
+          } catch {
+            // the log line above still says it
+          }
+        }
+      }
+      if (failure !== undefined) throw failure;
+      return file as string;
     },
     finishMove: async () => {
       try {
@@ -94,6 +111,37 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
     sendSupport: (m) => email.sendFile({ subject: m.subjectVi, text: m.textVi, file: m.file, filename: m.file.split(/[\\/]/).pop() ?? "bao-loi.zip" }),
   };
   const srv = await startAdmin({ port: o.port, host: "127.0.0.1", tokenFile: join(dataDir, "config", "admin-token"), deps, clock, log: s.log });
+  return { close: () => srv.close(), port: srv.port };
+}
+
+/**
+ * The admin page of a bot started on a data folder marked MOVED.txt: no bot runs, the page only hands out the move
+ * file and stops the service ("Tắt hẳn bot trên máy này"). This is how the file stays reachable when the old machine
+ * restarted before it was downloaded (for example after disabling the service failed).
+ */
+export async function startMovedAdmin(o: { host: Host; dataDir: string; clock: Clock; version: string; port: number; log: AdminLog; finished: () => void }): Promise<Pick<AdminServer, "close" | "port">> {
+  const status = (): ReturnType<AdminDeps["bot"]["status"]> => ({
+    phase: "stopped", version: o.version, pid: process.pid, dryRun: false, channel: { connected: false }, queue: { queued: 0, drafts: 0 }, features: { loaded: [], failed: [] },
+  });
+  // In moved mode the server only renders the move page, the download and the stop button: nothing else of the bot is used.
+  const deps = {
+    bot: { status, services: {} },
+    channel: {},
+    secrets: o.host.secrets,
+    qr: createQrHolder(o.clock),
+    dataDir: o.dataDir,
+    version: o.version,
+    doctor: () => Promise.resolve([]),
+    backupNow: () => Promise.reject(new Error("moved")),
+    finishMove: async () => {
+      try {
+        await moveHost(o.host).stopService();
+      } finally {
+        o.finished();
+      }
+    },
+  } as unknown as AdminDeps;
+  const srv = await startAdmin({ port: o.port, host: "127.0.0.1", tokenFile: join(o.dataDir, "config", "admin-token"), deps, clock: o.clock, log: o.log });
   return { close: () => srv.close(), port: srv.port };
 }
 

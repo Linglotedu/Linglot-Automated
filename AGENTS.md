@@ -58,8 +58,10 @@ Use Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 | `node apps/bot/dist/main.js migrate --dry-run --data <folder>` | Runs pending migrations on a copy and prints what would change. |
 | `node dist/scripts/scripts/repo-checks/changes-cli.js` | The CI check that a change to shipped code adds a change note (after `npm run typecheck`). |
 
-The other bot commands (`start` without `--fake-channel`, `check`, `doctor`, `backup`, `restore`)
-work on a real machine's data and Zalo. Agents do not run them.
+The other bot commands (`start` without `--fake-channel`, `check`, `doctor`, `backup`, `restore`,
+`settings reset`) work on a real machine's data and Zalo. Agents do not run them. `settings reset
+<scope.path> [--class <id>]` is Tri's way to clear an override the page will not reset (read-only or
+unlabelled settings): through the running bot's admin API, or under the bot lock when no bot runs; audited as `cli`.
 
 After every push: `gh run list --branch main --limit 5`, then `gh run view <id> --log-failed` for a
 red run. A release appears under `gh release list` a few minutes after CI goes green on `main`.

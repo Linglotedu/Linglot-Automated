@@ -71,7 +71,7 @@ Có ba loại dòng:
 3. Bấm **Lưu** ở đúng dòng đó.
 4. Trang báo "Đã lưu …" và cài đặt có hiệu lực ngay. Nếu giá trị sai, trang báo đỏ "… không hợp lệ …" và không lưu gì.
 
-Cài đặt đã sửa hiện ở phần **Cài đặt đã chỉnh riêng**, có nút **Đặt lại** để quay về mặc định. Mỗi lần sửa hay đặt lại được ghi ở **Lịch sử thay đổi cài đặt** (lúc nào, giá trị trước và sau). Không chắc thì hỏi Tri trước khi đổi.
+Cài đặt đã sửa hiện ở phần **Cài đặt đã chỉnh riêng**, có nút **Đặt lại** để quay về mặc định. Với giới hạn gửi tin và giờ im lặng, nút **Đặt lại** cũng cần gõ `THAY DOI`. Dòng ghi "Mục này Tri đổi." thì không có nút: Tri đặt lại giúp. Mỗi lần sửa hay đặt lại được ghi ở **Lịch sử thay đổi cài đặt** (lúc nào, giá trị trước và sau). Không chắc thì hỏi Tri trước khi đổi.
 
 ## Ra lệnh cho bot trong nhóm điều hành
 

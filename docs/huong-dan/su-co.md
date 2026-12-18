@@ -68,7 +68,7 @@ Nếu có tin **"tài khoản đang được dùng ở nơi khác"**:
 
 Nút **Đăng nhập lại** chỉ hiện khi bot đã ngừng kết nối (bị chiếm, hoặc mã QR hết hạn hay hỏng). Khi bot đang tự kết nối lại, trang ghi "Bot đang tự kết nối lại, cô chờ vài phút." và không có nút; khi mã QR đang hiện, trang ghi "Mã QR đang hiện ở trang Zalo, cô quét mã đó.". Mỗi lần tạo mã QR mới đều được đếm, kể cả khi khởi động lại máy: tối đa 1 lần mỗi 2 phút và 5 lần mỗi giờ (bấm nhiều lần liền thì Zalo có thể chặn). Khi vừa đăng nhập, nút mờ đi và trang ghi "có thể bấm lần nữa lúc …". Nếu mã QR đã hết hạn nhiều lần ("Mã QR đã hết hạn nhiều lần mà chưa ai quét…"), cũng bấm **Đăng nhập lại** như trên.
 
-Nếu chỉ thấy **"Zalo: mất kết nối"** mà không có tin bị chiếm: đợi 10 đến 15 phút, bot tự thử lại.
+Nếu chỉ thấy **"Zalo: mất kết nối"** mà không có tin bị chiếm: bot tự thử lại trong khoảng nửa giờ, cô chờ. Nếu dòng Zalo vẫn đỏ khi trang Zalo đã hiện nút **Đăng nhập lại** (lý do "Bot đã tự kết nối lại nhiều lần trong khoảng nửa giờ mà không được…"), cô kiểm tra mạng Internet rồi bấm nút đó và quét mã QR một lần. Nếu mã QR treo không đổi khoảng 3 phút, bot tự bỏ mã đó và trang lại hiện nút **Đăng nhập lại**.
 
 **Đừng** bấm **Đăng nhập lại**, quét mã QR hay khởi động lại máy nhiều lần liền. Làm một lần, không được thì nhắn Tri.
 

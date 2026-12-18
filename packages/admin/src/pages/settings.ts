@@ -4,7 +4,7 @@ import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
 import { updateMachineYaml } from "../machine-yaml.js";
-import { auditSettingChange as audit, SETTINGS_AUDIT_ACTION as AUDIT_ACTION } from "../settings-audit.js";
+import { auditSettingChange as audit, resetOverride as resetStored, SETTINGS_AUDIT_ACTION as AUDIT_ACTION } from "../settings-audit.js";
 
 const SECRET_LABEL: Record<string, string> = {
   AI_GEMINI_KEY: "Khoá AI Gemini",
@@ -68,7 +68,25 @@ ${problems.map((p) => html`<div class="light bad"><span class="mark">✖</span><
 ${hidden.map((h) => html`<div class="light warn"><span class="mark">⚠</span><div>${nameOf(ctx, h.scope, h.path)}${h.classId ? ` (lớp ${h.classId})` : ""}: mặc định mới là ${JSON.stringify(h.default)} nhưng máy này đang dùng ${JSON.stringify(h.override)}. Bấm “Đặt lại” nếu muốn dùng mặc định mới.</div></div>`)}
 ${list.length === 0 ? html`<p>Chưa chỉnh gì riêng: mọi cài đặt đang theo mặc định.</p>` : html`<table><tr><th>Cài đặt</th><th>Giá trị</th><th>Ai đổi, lúc nào</th><th></th></tr>
 ${list.map((o) => html`<tr><td>${nameOf(ctx, o.scope, o.path)}${o.classId ? ` (lớp ${o.classId})` : ""}</td><td><code>${JSON.stringify(o.value)}</code></td><td>${o.setBy}, ${formatVn(o.setAt)}${o.reason ? html`<br>${o.reason}` : ""}</td>
-<td><form method="post" action="/cai-dat/dat-lai">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="scope" value="${o.scope}"><input type="hidden" name="path" value="${o.path}"><input type="hidden" name="classId" value="${o.classId}"><button type="submit" class="secondary">Đặt lại</button></form></td></tr>`)}</table>`}`;
+<td>${resetCell(ctx, o.scope, o.path, o.classId)}</td></tr>`)}</table>`}`;
+}
+
+/** How the page may treat a stored override: by the edit class of its field (anything unlabelled is Tri's). */
+function editOf(ctx: PageCtx, scope: string, path: string): SettingField["edit"] {
+  try {
+    return ctx.deps.bot.services.settings.fields(scope).find((f) => f.path === path)?.edit ?? "hidden";
+  } catch {
+    return "hidden";
+  }
+}
+
+const TRI_ONLY_VI = "Mục này Tri đổi";
+
+function resetCell(ctx: PageCtx, scope: string, path: string, classId: string): Safe {
+  const edit = editOf(ctx, scope, path);
+  if (edit === "readonly" || edit === "hidden") return html`<small>${TRI_ONLY_VI}.</small>`;
+  const confirm = edit === "confirm" ? html`<label>Gõ chữ THAY DOI để xác nhận <input type="text" name="typed" autocomplete="off"></label>` : "";
+  return html`<form method="post" action="/cai-dat/dat-lai">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="scope" value="${scope}"><input type="hidden" name="path" value="${path}"><input type="hidden" name="classId" value="${classId}">${confirm}<button type="submit" class="secondary">Đặt lại</button></form>`;
 }
 
 const SCOPE_VI: Record<string, string> = {
@@ -302,16 +320,23 @@ const resetOverride: Page = {
     const scope = ctx.form.get("scope") ?? "";
     const path = ctx.form.get("path") ?? "";
     const classId = ctx.form.get("classId") ?? "";
-    const { settings } = ctx.deps.bot.services;
-    if (!settings.overrides().some((o) => o.scope === scope && o.path === path && o.classId === classId)) {
+    const { services } = ctx.deps.bot;
+    if (!services.settings.overrides().some((o) => o.scope === scope && o.path === path && o.classId === classId)) {
       ctx.flash("Không tìm thấy cài đặt này.", true);
-    } else {
-      const old = settings.overrides().find((o) => o.scope === scope && o.path === path && o.classId === classId)?.value;
-      settings.clearOverride(scope, path, classId === "" ? undefined : classId);
-      if (classId === "") audit(ctx, scope, path, old, null);
-      ctx.deps.bot.services.scheduler.regenerate();
-      ctx.flash(`Đã đặt lại “${nameOf(ctx, scope, path)}” về mặc định.`);
+      return { redirect: "/cai-dat" };
     }
+    const edit = editOf(ctx, scope, path);
+    if (edit === "readonly" || edit === "hidden") {
+      ctx.flash(`${TRI_ONLY_VI}: “${nameOf(ctx, scope, path)}” chưa được đặt lại.`, true);
+      return { redirect: "/cai-dat" };
+    }
+    if (edit === "confirm" && foldVi(ctx.form.get("typed") ?? "") !== CONFIRM_WORD) {
+      ctx.flash(`${nameOf(ctx, scope, path)}: chưa gõ đúng chữ xác nhận THAY DOI nên chưa đặt lại.`, true);
+      return { redirect: "/cai-dat" };
+    }
+    resetStored(services, ctx.clock, { scope, path, classId, actor: "admin-page", reason: "Bảng điều khiển" });
+    ctx.log.info({ scope, path, classId }, "setting reset from the admin page");
+    ctx.flash(`Đã đặt lại “${nameOf(ctx, scope, path)}” về mặc định.`);
     return { redirect: "/cai-dat" };
   },
 };

@@ -1,4 +1,4 @@
-import { SIGN_IN_PER_HOUR, SignInRefusedError, type SignInRefusal } from "@linglot/core";
+import { CHANNEL_REASONS, SIGN_IN_PER_HOUR, SignInRefusedError, type SignInRefusal } from "@linglot/core";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { ago, formatVn, hiddenCsrf } from "../layout.js";
@@ -46,6 +46,14 @@ const zalo: Page = {
       };
     }
     const again = signInAgainForm(ctx);
+    if (ch.reason === CHANNEL_REASONS.signInWait) {
+      // No QR is coming until then: only the wait, never an old code or "Đang chờ mã QR".
+      return {
+        refresh: true,
+        body: html`<h2>Đăng nhập Zalo</h2>
+<div class="light warn"><span class="mark">⚠</span><div><strong>Chờ trước khi tạo mã QR mới</strong>${why} Trang tự tải lại; khi tới giờ, mã QR hiện ở đây.</div></div>`,
+      };
+    }
     if (!ch.needsQr) {
       return {
         body: html`<h2>Đăng nhập Zalo</h2>

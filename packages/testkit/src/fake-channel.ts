@@ -180,6 +180,14 @@ export class FakeChannel implements Channel {
     return Promise.resolve();
   }
 
+  /** Reconnecting failed again and again: the Zalo channel's `needsSignIn` end state (no more automatic tries). */
+  giveUpReconnecting(): void {
+    this.cancelReconnect?.();
+    this.cancelReconnect = undefined;
+    this.qrLive = false;
+    this.setStatus({ connected: false, ...(this.current.account ? { account: this.current.account } : {}), reason: CHANNEL_REASONS.needsSignIn });
+  }
+
   /** The running QR flow ends with expired codes (the Zalo channel's `qrExpired` end state). */
   expireQr(): void {
     this.qrLive = false;

@@ -173,16 +173,28 @@ describe("exit handling", () => {
     expect(children).toHaveLength(2);
   });
 
-  it("does not start the bot while MOVED.txt exists", () => {
+  it("with MOVED.txt, starts the bot once (it only serves the move page), idles after it exits, and starts normally once MOVED.txt is gone", () => {
     mkdirSync(data(), { recursive: true });
     writeFileSync(data("MOVED.txt"), "moved");
     const s = make();
     s.start();
-    expect(children).toHaveLength(0);
-    timers.advance(5 * 60_000);
-    expect(children).toHaveLength(0);
+    expect(children).toHaveLength(1);
+    expect(logs.some((l) => l.includes("serve the move page"))).toBe(true);
+    last().exit(2);
+    timers.advance(30 * 60_000);
+    expect(children).toHaveLength(1);
+    expect(s.state).toBe("moved");
     rmSync(data("MOVED.txt"));
     timers.advance(60_000);
+    expect(children).toHaveLength(2);
+  });
+
+  it("does not start the move page again after it crashed", () => {
+    mkdirSync(data(), { recursive: true });
+    writeFileSync(data("MOVED.txt"), "moved");
+    make().start();
+    last().exit(1);
+    timers.advance(60 * 60_000);
     expect(children).toHaveLength(1);
   });
 
@@ -280,7 +292,7 @@ describe("heartbeat watch", () => {
     timers.advance(60 * 60_000);
     expect(first.sent).toEqual([]);
     expect(first.killed).toBe(false);
-    first.exit(0);
+    first.exit(2); // after a move the bot exits 2
     timers.advance(60 * 60_000);
     expect(children).toHaveLength(1);
   });

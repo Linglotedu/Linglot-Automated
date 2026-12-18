@@ -304,7 +304,7 @@ const botStopped = (ctx: PageCtx): boolean => {
   return phase === "stopped" || phase === "stopping";
 };
 
-const STILL_RUNNING = html`<div class="light bad"><span class="mark">✖</span><div><strong>Bot trên máy này vẫn đang chạy</strong>Đã đánh dấu chuyển máy nhưng bot chưa dừng, nên chưa đưa tệp chuyển máy ra. Khởi động lại máy tính một lần rồi mở lại trang này; nếu vẫn thấy dòng này, báo Tri.</div></div>`;
+const STILL_RUNNING = html`<div class="light bad"><span class="mark">✖</span><div><strong>Bot trên máy này vẫn đang chạy</strong>Đã đánh dấu chuyển máy nhưng bot chưa dừng được, nên chưa đưa tệp chuyển máy ra. Nhắn Tri ngay (chụp màn hình trang này); đừng khởi động lại máy và đừng cài bot ở máy mới cho tới khi Tri trả lời.</div></div>`;
 
 const moveDownload: Page = {
   titleVi: "Chuyển máy",

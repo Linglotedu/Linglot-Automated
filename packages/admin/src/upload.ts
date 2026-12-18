@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, readdir, rename, rm, statfs } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, statfs } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { isEncryptedBackup } from "@linglot/core";
@@ -90,8 +90,9 @@ export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: stri
     const name = `linglot-move-tai-len-${stamp}-${randomBytes(3).toString("hex")}.lglbk`;
     await rename(part, join(dir, name));
     // Keep the newest few: each one holds all the data of a machine.
-    const uploads = (await readdir(dir)).filter((n) => UPLOAD_RE.test(n)).sort().reverse();
-    for (const old of uploads.filter((n) => n !== name).slice(KEEP_UPLOADS - 1)) await rm(join(dir, old), { force: true });
+    const uploads = await Promise.all((await readdir(dir)).filter((n) => UPLOAD_RE.test(n) && n !== name).map(async (n) => ({ n, at: (await stat(join(dir, n))).mtimeMs })));
+    uploads.sort((a, b) => b.at - a.at || (a.n < b.n ? 1 : -1)); // newest first, by when it arrived
+    for (const old of uploads.slice(KEEP_UPLOADS - 1)) await rm(join(dir, old.n), { force: true });
     return { ok: true, name, bytes };
   } catch (err) {
     out.destroy();

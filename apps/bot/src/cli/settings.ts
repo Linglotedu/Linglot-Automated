@@ -1,0 +1,77 @@
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import { AuditLog, DB_FILE, loadMachineConfig, openDatabase, SettingsRegistry } from "@linglot/core";
+import { acquireBotLock, BotLockedError } from "@linglot/runtime";
+import type { Command } from "./common.js";
+
+const USAGE = "Cách dùng: settings reset <phạm vi.đường dẫn> [--class <lớp>]   (ví dụ: settings reset archive.familyText)";
+
+/**
+ * `settings reset <scope.path> [--class <id>]`: Tri's way to remove a stored override the admin page does not reset
+ * (read-only or unlabelled settings). Through the running bot's admin API when it runs (audited, job times
+ * recomputed at once); otherwise directly in the database under the bot lock. Audited as actor `cli`.
+ */
+export const settings: Command = async (env, { flags, positionals, dataDir }) => {
+  const [sub, target] = positionals;
+  const dot = target?.indexOf(".") ?? -1;
+  if (sub !== "reset" || target === undefined || dot < 1 || dot === target.length - 1) {
+    env.err(USAGE);
+    return 64;
+  }
+  const scope = target.slice(0, dot);
+  const path = target.slice(dot + 1);
+  const classId = typeof flags.class === "string" ? flags.class : "";
+  const name = `${target}${classId ? ` (lớp ${classId})` : ""}`;
+
+  const machine = loadMachineConfig(dataDir);
+  const answer = await env.adminClient(machine).resetSetting(scope, path, classId);
+  if (answer.state === "ok") {
+    env.out(`Đã đặt lại ${name} về mặc định (trước đó: ${JSON.stringify(answer.old)}).`);
+    return 0;
+  }
+  if (answer.state === "missing") {
+    env.err(`Không có giá trị riêng nào cho ${name}.`);
+    return 1;
+  }
+  if (answer.state === "refused") {
+    env.err(`Bot đang chạy nhưng từ chối yêu cầu (HTTP ${answer.status}).`);
+    return 1;
+  }
+
+  // No bot answers: change the database itself, holding the lock so no bot starts meanwhile.
+  const dbFile = join(dataDir, DB_FILE);
+  if (!existsSync(dbFile)) {
+    env.err(`Chưa có cơ sở dữ liệu trong ${dataDir}.`);
+    return 1;
+  }
+  let lock;
+  try {
+    lock = acquireBotLock(dataDir, { startedAt: env.clock.now().toISOString() });
+  } catch (err) {
+    if (err instanceof BotLockedError) {
+      env.err(`Bot đang chạy (tiến trình ${err.pid}) nhưng Bảng điều khiển không trả lời; thử lại sau.`);
+      return 3;
+    }
+    throw err;
+  }
+  const db = openDatabase(dbFile);
+  try {
+    const registry = new SettingsRegistry(db, { now: () => env.clock.now(), logger: { warn: () => {} } });
+    const row = registry.overrides().find((o) => o.scope === scope && o.path === path && o.classId === classId);
+    if (!row) {
+      env.err(`Không có giá trị riêng nào cho ${name}.`);
+      return 1;
+    }
+    registry.clearOverride(scope, path, classId === "" ? undefined : classId);
+    new AuditLog(db).write({
+      id: randomUUID(), at: env.clock.now(), correlationId: randomUUID(), actor: "cli", action: "settings.change",
+      args: { scope, path, ...(classId ? { classId } : {}), old: row.value, new: null }, status: "done", reason: "bot settings reset",
+    });
+    env.out(`Đã đặt lại ${name} về mặc định (trước đó: ${JSON.stringify(row.value)}).`);
+    return 0;
+  } finally {
+    db.close();
+    lock.release();
+  }
+};

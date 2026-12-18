@@ -8,7 +8,7 @@ import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
 import { NotSupportedError } from "./errors.js";
 import { STUB_OWN_ID, StubZca } from "./stub-zca.js";
-import { ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
+import { QR_SILENCE_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
 
 let dir: string;
 let sessionFile: string;
@@ -286,6 +286,73 @@ describe("sign in again (admin page button)", () => {
     await vi.waitFor(() => expect(d.status().connected).toBe(true));
     expect(stub.calls.loginQR).toBe(2);
     expect(limit.state().left).toBe(3);
+  });
+});
+
+describe("end states that offer “Đăng nhập lại”", () => {
+  it("stops reconnecting after 6 failed tries in a row, then a fresh sign-in works again", async () => {
+    stub.connectOnStart = false;
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    for (const wait of [5_000, 30_000, 120_000, 300_000, 300_000, 300_000]) {
+      stub.drop(1006);
+      expect(c.signInAgainState()).toBe("reconnecting");
+      await clock.advance(wait);
+    }
+    const starts = stub.calls.listenerStart;
+    stub.drop(1006);
+    expect(c.status()).toMatchObject({ connected: false, reason: "gave up reconnecting" });
+    await clock.advance(60 * 60_000);
+    expect(stub.calls.listenerStart).toBe(starts); // no more automatic tries
+    expect(c.signInAgainState()).toBe("allowed");
+    stub.connectOnStart = true;
+    stub.socketOpen = false;
+    await c.signInAgain();
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(stub.calls.loginQR).toBe(2);
+  });
+
+  it("aborts a QR flow that reports nothing for 3 minutes and counts it as failed", async () => {
+    const aborted: string[] = [];
+    let release: () => void = () => {};
+    stub.qrScript = async (cb) => {
+      await cb({ type: LoginQRCallbackEventType.QRCodeGenerated, data: { code: "c", image: "AAAA", options: {}, token: "t" }, actions: { retry: () => {}, abort: () => aborted.push("abort") } });
+      await new Promise<void>((r) => (release = r));
+    };
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    expect(c.signInAgainState()).toBe("qr-live");
+    await clock.advance(QR_SILENCE_MS - 1);
+    expect(aborted).toEqual([]);
+    await clock.advance(1);
+    expect(aborted).toEqual(["abort"]);
+    expect(c.status()).toMatchObject({ connected: false, needsQr: true, reason: "QR sign-in failed" });
+    expect(c.signInAgainState()).toBe("allowed");
+    release(); // the stuck flow resolves late: dropped, it never attaches
+    await flush();
+    await flush();
+    expect(c.status().connected).toBe(false);
+  });
+
+  it("does not abort a flow that keeps reporting (codes renewed every minute)", async () => {
+    let tick: () => Promise<void> = () => Promise.resolve();
+    const aborted: string[] = [];
+    stub.qrScript = async (cb) => {
+      const ev = { type: LoginQRCallbackEventType.QRCodeExpired, data: null, actions: { retry: () => {}, abort: () => aborted.push("abort") } };
+      tick = async () => void (await cb(ev));
+      await new Promise<void>(() => {});
+    };
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    for (let i = 0; i < 5; i++) {
+      await clock.advance(60_000);
+      await tick();
+    }
+    expect(aborted).toEqual([]);
+    expect(c.signInAgainState()).toBe("qr-live");
   });
 });
 

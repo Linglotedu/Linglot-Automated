@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { createServer } from "node:http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
@@ -371,6 +372,82 @@ describe("machine move when disabling the service fails", () => {
   });
 });
 
+describe("machine move when the bot cannot be stopped either", () => {
+  it("keeps the move's own error, raises a critical alert, and tells cô to message Tri instead of restarting", async () => {
+    const real = await makeBot();
+    await real.start();
+    const bot = { ...real, stop: () => Promise.reject(new Error("stuck")) };
+    const machine = loadMachineConfig(dir);
+    const h = createHost(machine, dir, { warn: () => {} });
+    const host = { ...h, service: { ...h.service, disable: () => Promise.reject(new Error("access denied")) } };
+    const admin = await startAdminForBot({
+      bot, channel, host, machine: real.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
+      pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0,
+      requestRestart: () => {},
+    });
+    try {
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const base = `http://127.0.0.1:${admin.port}`;
+      const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+      const body = new URLSearchParams({ _csrf: csrf, passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYEN MAY" }).toString();
+      expect((await fetch(`${base}/bao-tri/chuyen-may`, { method: "POST", redirect: "manual", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body })).status).toBe(303);
+      const page = await (await fetch(`${base}/`, { headers: { cookie } })).text();
+      expect(page).toContain("Chuyển máy không thành công"); // the move's own error
+      expect(page).toContain("Nhắn Tri ngay");
+      expect(page).not.toContain("Tải tệp chuyển máy về");
+      expect(real.services.db.prepare("SELECT level FROM alerts WHERE key = 'move.stop-failed'").all()).toEqual([{ level: "critical" }]);
+    } finally {
+      await admin.close();
+      await real.stop();
+    }
+  });
+});
+
+describe("a bot started on a moved folder", () => {
+  const freePort = (): Promise<number> =>
+    new Promise((resolve) => {
+      const s = createServer();
+      s.listen(0, "127.0.0.1", () => {
+        const port = (s.address() as { port: number }).port;
+        s.close(() => resolve(port));
+      });
+    });
+
+  it("serves only the move page (so the file can still be taken after a restart) and exits 2", async () => {
+    mkdirSync(join(dir, "backups"), { recursive: true });
+    writeFileSync(join(dir, "backups", "linglot-move-20261218T020000.lglbk"), "LGLBK1 encrypted");
+    writeFileSync(join(dir, "MOVED.txt"), "đã chuyển");
+    const port = await freePort();
+    let shutdown: () => void = () => {};
+    const out: string[] = [];
+    const run = runCli(["start"], {
+      out: (l) => void out.push(l), err: (l) => void out.push(l), root: dir, dataDir: dir, assetsRoot, version: "0.1.0-test", clock, fetchImpl: fakeFetch, pack: fixturePack, ai: new FakeAi(),
+      launcher: new FakeLauncherLink(false), createHost: (m) => createHost(m, dir, { warn: () => {} }),
+      createChannel: (): Channel => {
+        throw new Error("no channel on a moved folder");
+      },
+      adminClient: (): AdminClient => new FakeAdminClient(), adminPort: port, confirm: () => Promise.resolve(false), askSecret: () => Promise.resolve(""),
+      waitForShutdown: () => new Promise<void>((r) => (shutdown = r)),
+    });
+    const base = `http://127.0.0.1:${port}`;
+    await vi.waitFor(async () => expect((await fetch(`${base}/api/whoami?nonce=${"ab".repeat(16)}`)).status).toBe(200));
+    const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+    const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
+    const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+    const page = await (await fetch(`${base}/cai-dat`, { headers: { cookie } })).text();
+    expect(page).toContain("Đã tạo tệp chuyển máy");
+    const file = await fetch(`${base}/bao-tri/tep-chuyen-may/tai-ve`, { headers: { cookie } });
+    expect(file.status).toBe(200);
+    expect(await file.text()).toBe("LGLBK1 encrypted");
+    const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+    expect((await fetch(`${base}/bao-tri/tat-han`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: `_csrf=${csrf}` })).status).toBe(200);
+    expect(await run).toBe(2);
+    shutdown();
+  });
+});
+
 describe("command line", () => {
   let out: string[];
   let err: string[];
@@ -394,6 +471,26 @@ describe("command line", () => {
   beforeEach(() => {
     out = [];
     err = [];
+  });
+
+  it("settings reset removes an override Tri set: through the running bot's API, or directly under the lock when none runs", async () => {
+    const bot = await makeBot();
+    bot.services.settings.setOverride("archive", "familyText", true, "tri", "đã báo phụ huynh");
+    await bot.stop();
+    expect(await runCli(["settings", "reset"], env())).toBe(64);
+    expect(await runCli(["settings", "reset", "archive.nope"], env())).toBe(1);
+    expect(await runCli(["settings", "reset", "archive.familyText"], env())).toBe(0);
+    expect(out.join("\n")).toContain("Đã đặt lại archive.familyText về mặc định (trước đó: true).");
+    const db = openDatabase(join(dir, "db", "linglot.sqlite"));
+    try {
+      expect(db.prepare("SELECT COUNT(*) AS n FROM settings_override").get()).toEqual({ n: 0 });
+      expect((db.prepare("SELECT actor, args_json FROM audit WHERE action = 'settings.change'").all() as { actor: string; args_json: string }[]).map((r) => [r.actor, JSON.parse(r.args_json) as unknown])).toEqual([["cli", { scope: "archive", path: "familyText", old: true, new: null }]]);
+    } finally {
+      db.close();
+    }
+    const api = new FakeAdminClient({ state: "down" }, { state: "ok", old: 1200 });
+    expect(await runCli(["settings", "reset", "outbox.globalPerDay", "--class", "B1.7"], env({ adminClient: () => api }))).toBe(0);
+    expect(api.resets).toEqual([{ scope: "outbox", path: "globalPerDay", classId: "B1.7" }]);
   });
 
   it("start refuses a moved data folder", async () => {

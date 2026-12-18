@@ -37,7 +37,9 @@ Nếu trang báo lỗi:
 2. Cắm USB, mở thư mục **Tải về**, chép tệp `linglot-move-….lglbk` sang USB.
 3. Khi đã chép xong, quay lại trang và bấm **Tắt hẳn bot trên máy này**. Trang báo "Đang tắt hẳn bot trên máy này". Từ lúc đó Bảng điều khiển trên máy cũ không mở được nữa, đó là bình thường.
 
-Nếu lỡ đóng trang trước khi tải: mở lại Bảng điều khiển bằng biểu tượng, trang vẫn là **Đã tạo tệp chuyển máy** cho tới khi cô bấm **Tắt hẳn bot trên máy này** hoặc khởi động lại máy. Tệp đã được mã hóa bằng mật khẩu chuyển máy.
+Nếu lỡ đóng trang trước khi tải: mở lại Bảng điều khiển bằng biểu tượng, trang vẫn là **Đã tạo tệp chuyển máy** cho tới khi cô bấm **Tắt hẳn bot trên máy này**. Nếu máy cũ đã khởi động lại trước khi tải, cô vẫn mở được Bảng điều khiển: trang hiện **Đã tạo tệp chuyển máy** để tải tệp (bot cũ vẫn không chạy). Tệp đã được mã hóa bằng mật khẩu chuyển máy.
+
+Nếu trang ghi **"Bot trên máy này vẫn đang chạy"**: đừng khởi động lại máy và đừng cài bot ở máy mới; chụp màn hình và nhắn Tri ngay.
 
 ## Bước 3: Cài Linglot trên máy mới (cô làm)
 

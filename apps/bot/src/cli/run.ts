@@ -8,11 +8,12 @@ import type { CliEnv } from "./env.js";
 import { features } from "./features.js";
 import { migrateCommand } from "./migrate.js";
 import { selfTestCommand } from "./self-test.js";
+import { settings } from "./settings.js";
 import { simulate } from "./simulate.js";
 import { start } from "./start.js";
 
 const COMMANDS: Record<string, Command> = {
-  start, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate,
+  start, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings,
 };
 
 export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
@@ -25,6 +26,7 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   restore <tệp> [--force]                                         khôi phục từ bản sao lưu
   features                                                        danh sách tính năng và chế độ
   simulate [--days <N>]                                           mô phỏng tuần Phase 0 trên kênh giả (N từ 1 đến 7)
+  settings reset <phạm vi.đường dẫn> [--class <lớp>]              bỏ giá trị riêng của một cài đặt (cho Tri)
 Mọi lệnh nhận --data <thư mục> để chọn thư mục dữ liệu.`;
 
 /** Parses the command line and runs the command. Returns the exit code; never calls process.exit. */
@@ -45,6 +47,7 @@ export async function runCli(argv: string[], env: CliEnv): Promise<number> {
         "allow-signin": { type: "boolean" },
         force: { type: "boolean" },
         days: { type: "string" },
+        class: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
     });

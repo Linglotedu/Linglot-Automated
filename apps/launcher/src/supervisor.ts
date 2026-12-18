@@ -75,6 +75,8 @@ export class Supervisor {
   private exitWaiter: { promise: Promise<void>; resolve: () => void } | undefined;
   private restartTimer: unknown;
   private movedTimer: unknown;
+  /** The bot already served the move page for the current MOVED.txt (it is started once for that, not again). */
+  private movedServed = false;
   private watchTimer: unknown;
   private killTimer: unknown;
   private crashFailures = 0;
@@ -171,7 +173,13 @@ export class Supervisor {
   private launch(): void {
     this.restartTimer = undefined;
     if (this.shutdown || this.child) return;
-    if (existsSync(this.movedFile)) return this.idleUntilMoved("MOVED.txt present; the bot is not started");
+    if (existsSync(this.movedFile)) {
+      // Once per MOVED.txt the bot is started anyway: it runs no bot, only the page that hands out the move file
+      // (the old machine may have restarted before it was downloaded), and exits 2 when told to stop.
+      if (this.movedServed) return this.idleUntilMoved("MOVED.txt present; the bot is not started");
+      this.movedServed = true;
+      this.log("MOVED.txt present; starting the bot once to serve the move page");
+    }
     const named = readPointer(this.o.root);
     // A pointer at a version whose folder or bot.mjs is gone is as broken as an unreadable one.
     const version = named !== null && existsSync(join(versionDir(this.o.root, named), "bot.mjs")) ? named : this.recoverPointer();
@@ -321,6 +329,7 @@ export class Supervisor {
       }
       this.log("MOVED.txt removed; starting the bot");
       this.movedTimer = undefined;
+      this.movedServed = false;
       this.launch();
     };
     this.movedTimer = this.timers.setTimeout(check, MOVED_CHECK_MS);

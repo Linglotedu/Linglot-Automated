@@ -14,6 +14,7 @@ import { settingsRoutes } from "./pages/settings.js";
 import { statusRoutes } from "./pages/status.js";
 import { zaloRoutes } from "./pages/zalo.js";
 import { MAX_UPLOAD_BYTES, receiveMoveUpload } from "./upload.js";
+import { resetOverride } from "./settings-audit.js";
 
 export type StartAdminOptions = {
   /** 0 picks a free port (tests). */
@@ -48,7 +49,7 @@ const text = (res: ServerResponse, status: number, body: string, type = "text/pl
   res.end(body);
 };
 
-async function readForm(req: IncomingMessage): Promise<URLSearchParams | undefined> {
+async function readText(req: IncomingMessage): Promise<string | undefined> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const c of req) {
@@ -57,7 +58,12 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams | undefin
     if (size > MAX_BODY) return undefined;
     chunks.push(b);
   }
-  return new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+async function readForm(req: IncomingMessage): Promise<URLSearchParams | undefined> {
+  const t = await readText(req);
+  return t === undefined ? undefined : new URLSearchParams(t);
 }
 
 export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
@@ -133,7 +139,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     const moved = isMoved(deps.dataDir);
     if (isApi) {
       if (moved) return text(res, 503, JSON.stringify({ error: "moved" }), "application/json; charset=utf-8");
-      return void (await handleApi(res, method, url.pathname, deps));
+      return void (await handleApi(req, res, method, url.pathname, deps, clock, log));
     }
 
     if (method !== "GET" && method !== "POST") return text(res, 405, "Không hỗ trợ.\n", "text/plain; charset=utf-8", { allow: "GET, POST" });
@@ -216,8 +222,23 @@ function sendFile(res: ServerResponse, f: { path: string; name: string; type: st
   stream.pipe(res);
 }
 
-async function handleApi(res: ServerResponse, method: string, path: string, deps: AdminDeps): Promise<void> {
+async function handleApi(req: IncomingMessage, res: ServerResponse, method: string, path: string, deps: AdminDeps, clock: Clock, log: AdminLog): Promise<void> {
   const reply = (r: ApiReply): void => text(res, r.status, JSON.stringify(r.body), "application/json; charset=utf-8");
+  // Tri's command line (`bot settings reset`): any stored override, whatever its edit class on the page.
+  if (path === "/api/settings/reset" && method === "POST") {
+    const body = await readText(req);
+    if (body === undefined) return reply({ status: 413, body: { error: "too large" } });
+    let o: { scope?: unknown; path?: unknown; classId?: unknown } = {};
+    try {
+      o = JSON.parse(body || "{}") as typeof o;
+    } catch {
+      return reply({ status: 400, body: { error: "bad json" } });
+    }
+    if (typeof o.scope !== "string" || typeof o.path !== "string") return reply({ status: 400, body: { error: "scope and path required" } });
+    const r = resetOverride(deps.bot.services, clock, { scope: o.scope, path: o.path, classId: typeof o.classId === "string" ? o.classId : "", actor: "cli", reason: "bot settings reset" });
+    if (r.ok) log.info({ scope: o.scope, path: o.path }, "setting reset from the command line");
+    return reply(r.ok ? { status: 200, body: { ok: true, old: r.old } } : { status: 404, body: { ok: false, error: "no such override" } });
+  }
   if (path === "/api/status" && method === "GET") return reply(apiStatus(deps));
   if (path === "/api/check" && method === "GET") return reply(await apiCheck(deps));
   if (path === "/api/update" && method === "POST") return reply(apiLauncher(deps, "update"));

@@ -16,6 +16,7 @@ export type Flags = {
   "allow-signin"?: boolean;
   force?: boolean;
   days?: string;
+  class?: string;
 };
 
 export type CommandArgs = { flags: Flags; positionals: string[]; dataDir: string };

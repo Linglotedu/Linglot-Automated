@@ -1,8 +1,8 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
-import { compose, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureVi } from "@linglot/runtime";
-import { createQrHolder, startAdminForBot } from "./admin.js";
+import { compose, createLauncherLink, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureVi } from "@linglot/runtime";
+import { createQrHolder, startAdminForBot, startMovedAdmin } from "./admin.js";
 import { fileLog, loadOptions, type Command } from "./common.js";
 
 export const DRY_RUN_REFUSED_VI = "Bot thật đang chạy — dừng bot trước khi chạy thử, hoặc dùng --fake-channel";
@@ -17,7 +17,32 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   const dryRun = flags["dry-run"] === true;
   if (isMoved(liveDir)) {
     env.err(MOVED_MESSAGE_VI);
-    if (!dryRun) writeFailedHeartbeat(join(liveDir, "health.json"), { at: env.clock.now(), reasonVi: MOVED_MESSAGE_VI, version: env.version });
+    if (dryRun) return 2;
+    writeFailedHeartbeat(join(liveDir, "health.json"), { at: env.clock.now(), reasonVi: MOVED_MESSAGE_VI, version: env.version });
+    // No bot runs here any more, but the page stays up so the move file can still be downloaded (exit 2 afterwards).
+    let machine: MachineConfig | undefined;
+    try {
+      machine = loadMachineConfigVi(liveDir);
+    } catch {
+      return 2;
+    }
+    const port = env.adminPort === undefined ? machine.adminPort : env.adminPort;
+    if (port === false) return 2;
+    const log = fileLog(liveDir, env.clock);
+    let finish: () => void = () => {};
+    const finished = new Promise<void>((resolve) => (finish = resolve));
+    try {
+      const admin = await startMovedAdmin({ host: env.createHost(machine), dataDir: liveDir, clock: env.clock, version: env.version, port, log, finished: () => void setTimeout(finish, 1500) }); // the page answers before it closes
+      const link = env.launcher ?? createLauncherLink();
+      const stopRequested = new Promise<void>((resolve) => void link.onStop(resolve));
+      await Promise.race([env.waitForShutdown(), finished, stopRequested]);
+      await admin.close();
+      link.close();
+    } catch (err) {
+      log.warn({ err: err instanceof Error ? err.message : String(err) }, "moved-mode admin page could not start");
+    } finally {
+      await log.close();
+    }
     return 2;
   }
   if (dryRun && !flags["fake-channel"]) {
@@ -105,5 +130,6 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   await admin?.close();
   await bot.stop();
   await cleanup();
-  return 0;
+  // A bot that moved this machine's data away ends with 2, so the launcher idles instead of starting it again.
+  return !dryRun && isMoved(liveDir) ? 2 : 0;
 };
