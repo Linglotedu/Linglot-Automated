@@ -16,8 +16,10 @@ permissions:
 
 jobs:
   installer:
-    # Only from main, where the pins are reviewed.
+    # Only from main, where the pins are reviewed. The "release" environment must exist in the repository settings with a
+    # deployment branch rule that allows main only, so this upload cannot run from any other branch even if edited there.
     if: github.ref == 'refs/heads/main'
+    environment: release
     runs-on: windows-latest
     defaults:
       run:

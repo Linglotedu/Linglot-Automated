@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { ensureToken } from "@linglot/admin";
@@ -27,7 +27,16 @@ const DEFAULT_SDDL = "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 const pathIn = (script: string): string => Buffer.from(/\$p = \[Text\.Encoding\]::UTF8\.GetString\(\[Convert\]::FromBase64String\('([^']*)'\)\)/.exec(script)?.[1] ?? "", "base64").toString("utf8");
 
 /** `sddl`: what Get-Acl reports per path (Owner, Access); paths the installer sets are remembered. Default: SYSTEM/Administrators only. */
-function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall?: (c: Call) => void } = {}) {
+const isLinkPath = (p: string): boolean => {
+  try {
+    return lstatSync(p).isSymbolicLink();
+  } catch {
+    return false;
+  }
+};
+const creates = (c: Call, path: string): boolean => c.input?.includes("CreateDirectory") === true && c.input.includes(Buffer.from(path, "utf8").toString("base64"));
+
+function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall?: (c: Call) => void; hijackCreate?: (path: string) => boolean } = {}) {
   const calls: Call[] = [];
   const sddl: Record<string, string> = { ...o.sddl };
   const state = { installed: 0, running: false, starts: 0, stops: 0 };
@@ -39,6 +48,22 @@ function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall
     if (cmd === "powershell") {
       const script = opts?.input ?? "";
       if (script.includes("IsInRole")) return ok(`${o.admin === false ? "False" : "True"} S-1-5-21-9999-9999-9999-500`);
+      const sddlOf = (): string => (/SddlForm\('([^']*)'\)/.exec(script)?.[1] ?? "").replace(/G:[A-Z]{2}/, "");
+      if (script.includes("CreateDirectory")) {
+        const p = pathIn(script);
+        if (existsSync(p) || isLinkPath(p)) return { code: 4, stdout: "", stderr: "" };
+        if (o.hijackCreate?.(p) === true) return ok(); // something else made it between the check and the call
+        mkdirSync(p, { recursive: true });
+        sddl[p] = sddlOf();
+        return ok();
+      }
+      if (script.includes("FileStream")) {
+        const p = pathIn(script);
+        if (existsSync(p)) return { code: 1, stdout: "", stderr: "" };
+        writeFileSync(p, Buffer.from(/FromBase64String\('([^']*)'\)\s*\n\$s\.Write/.exec(script)?.[1] ?? "", "base64"));
+        sddl[p] = sddlOf();
+        return ok();
+      }
       if (script.includes("SetSecurityDescriptorSddlForm")) {
         sddl[pathIn(script)] = (/SddlForm\('([^']*)'\)/.exec(script)?.[1] ?? "").replace(/G:[A-Z]{2}/, "");
         return ok();
@@ -377,16 +402,18 @@ describe("security fixes", () => {
     const seen: string[][] = [];
     const win = fakeWindows({
       onCall: (c) => {
-        if (c.input?.includes("SetSecurityDescriptorSddlForm") === true && seen.length === 0) {
-          const all = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir, { recursive: true }).map(String) : []);
-          seen.push(all(root));
-        }
+        if (creates(c, root)) seen.push([String(existsSync(root))]);
       },
     });
     const { d } = deps({ win, answers: [GEMINI] });
     expect(await runInstall(["--user-sid", SID], d)).toBe(0);
-    expect(seen).toEqual([[]]); // the root was just created, empty, and locked in one call
-    const owner = win.calls.findIndex((c) => c.input?.includes("SetSecurityDescriptorSddlForm") === true);
+    expect(seen).toEqual([["false"]]); // the root does not exist until it is created with its rules in one call
+    const owner = win.calls.findIndex((c) => creates(c, root));
+    const dataAt = win.calls.findIndex((c) => creates(c, join(root, "data")));
+    const markerAt = win.calls.findIndex((c) => c.input?.includes("FileStream") === true);
+    expect(owner).toBeLessThan(dataAt);
+    expect(dataAt).toBeLessThan(markerAt); // the marker comes last
+    expect(win.calls[markerAt]!.input).toContain("O:BAG:SYD:PAI(A;;FA;;;SY)(A;;FA;;;BA)");
     const firstSecret = win.calls.findIndex((c) => c.input?.includes("::Protect(") === true);
     expect(owner).toBeGreaterThan(-1);
     expect(owner).toBeLessThan(firstSecret);
@@ -404,6 +431,9 @@ describe("security fixes", () => {
     ["Users on data", (): void => void 0, { data: "O:BAD:PAI(A;OICI;FA;;;SY)(A;OICI;0x1200a9;;;BU)" }],
     ["a marker an ordinary account wrote", (): void => void 0, { marker: "O:S-1-5-21-5-5-5-1002D:PAI(A;;FA;;;SY)" }],
     ["a junction inside the tree", (): void => symlinkSync(base, join(root, "versions", "x"), "junction"), {}],
+    ["a hard-linked marker", (): void => linkSync(join(root, ".linglot-root"), join(base, "second-name")), {}],
+    ["no data folder", (): void => rmSync(join(root, "data"), { recursive: true }), {}],
+    ["a conditional ACE on data", (): void => void 0, { data: "O:BAD:PAI(A;OICI;FA;;;SY)(XA;OICI;FA;;;WD;(Member_of {SID(BA)}))" }],
   ] as const)("refuses an existing root with %s, before any change", async (_n, plant, acl) => {
     if (!_n.includes("no marker")) expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0); // a good install first
     plant();
@@ -416,7 +446,8 @@ describe("security fixes", () => {
     });
     const { d, printed } = deps({ win });
     expect(await runInstall(["--user-sid", SID], d)).toBe(1);
-    expect(win.calls.some((c) => c.cmd === "icacls" || c.input?.includes("SetSecurityDescriptorSddlForm") === true)).toBe(false);
+    expect(win.calls.some((c) => c.cmd === "icacls" || c.input?.includes(".SetAccessControl(") === true)).toBe(false);
+    expect(existsSync(join(root, ".linglot-root")) || _n.includes("no marker")).toBe(true); // nothing removed
     expect(printed.join("\n")).toContain("không an toàn");
     expect(printed.join("\n")).toContain("báo Tri");
   });
@@ -429,18 +460,72 @@ describe("security fixes", () => {
     const { d, printed } = deps({ win });
     expect(await runInstall(["--user-sid", SID], d)).toBe(1);
     expect(printed.join("\n")).toContain("junction");
-    expect(win.calls.some((c) => c.input?.includes("SetSecurityDescriptorSddlForm") === true)).toBe(false);
+    expect(win.calls.some((c) => c.input?.includes(".SetAccessControl(") === true)).toBe(false);
   });
 
-  it("stops when the fresh root is written to between creating and locking it; later runs refuse it until it is renamed aside", async () => {
+  it.each([
+    ["a junction", (p: string): void => {
+      mkdirSync(join(base, "attacker"), { recursive: true });
+      symlinkSync(join(base, "attacker"), p, "junction");
+    }, "junction"],
+    ["a folder with planted files", (p: string): void => {
+      mkdirSync(join(p, "versions"), { recursive: true });
+    }, "không trống"],
+  ] as const)("refuses a fresh root that turns out to be %s after creation, and writes no marker", async (_n, slip, word) => {
     const win = fakeWindows({
-      onCall: (c) => {
-        if (c.input?.includes("SetSecurityDescriptorSddlForm") === true && !existsSync(join(root, "planted"))) mkdirSync(join(root, "planted"));
+      hijackCreate: (p) => {
+        if (p !== root) return false;
+        slip(p);
+        return true;
       },
+    });
+    const { d, printed } = deps({ win });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(1);
+    expect(printed.join("\n")).toContain(word);
+    expect(existsSync(join(root, ".linglot-root"))).toBe(false);
+    expect(win.calls.some((c) => creates(c, join(root, "data")))).toBe(false);
+  });
+
+  it("never trusts a fresh root whose run stopped before the marker (data\\ slipped in with other rules)", async () => {
+    const win = fakeWindows({
+      sddl: { [join(root, "data")]: "O:S-1-5-21-5-5-5-1002D:PAI(A;OICI;FA;;;SY)" },
+      hijackCreate: (p) => p === join(root, "data") && (mkdirSync(p), true),
     });
     const first = deps({ win });
     expect(await runInstall(["--user-sid", SID], first.d)).toBe(1);
-    expect(first.printed.join("\n")).toContain("vừa ghi vào");
+    expect(existsSync(join(root, ".linglot-root"))).toBe(false);
+    const second = deps();
+    expect(await runInstall(["--user-sid", SID], second.d)).toBe(1);
+    expect(second.printed.join("\n")).toContain("không có dấu");
+  });
+
+  it.each([
+    ["storing keys", (c: Call): boolean => c.input?.includes("FileStream") === true, (): boolean => !existsSync(join(root, "data", "config", "secrets.enc"))],
+    ["copying program files", (c: Call): boolean => c.cmd === "sc.exe", (): boolean => !existsSync(join(root, "bin", "node", "node.exe"))],
+    ["installing the service", (c: Call): boolean => c.cmd === "icacls" && c.args[1] === "/grant:r", (): boolean => true],
+  ] as const)("checks the root again and stops when a link appears before %s", async (_n, when, untouched) => {
+    let planted = false;
+    const win = fakeWindows({
+      onCall: (c) => {
+        if (!planted && when(c)) {
+          planted = true;
+          symlinkSync(base, join(root, "sneaky"), "junction");
+        }
+      },
+    });
+    const { d, printed } = deps({ win, answers: [GEMINI] });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(1);
+    expect(planted).toBe(true);
+    expect(printed.join("\n")).toContain("đã bị thay đổi");
+    expect(untouched()).toBe(true);
+    expect(win.state.installed).toBe(0);
+  });
+
+  it("stops when the fresh root is taken before this run creates it; later runs refuse it until it is renamed aside", async () => {
+    mkdirSync(join(root, "planted"), { recursive: true }); // someone else made it first: not ours
+    const first = deps();
+    expect(await runInstall(["--user-sid", SID], first.d)).toBe(1);
+    expect(first.printed.join("\n")).toContain("không an toàn");
     expect(existsSync(join(root, "data"))).toBe(false);
 
     const second = deps();

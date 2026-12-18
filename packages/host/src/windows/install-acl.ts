@@ -29,7 +29,7 @@ async function powershell(run: RunCommand, lines: string[]): Promise<{ code: num
 
 /** Replaces owner, group and DACL of a folder in one call (DirectoryInfo.SetAccessControl). Throws when it fails. */
 export async function setDirSddl(run: RunCommand, path: string, sddl: string): Promise<void> {
-  if (!/^[A-Za-z0-9:;()\-]+$/.test(sddl)) throw new Error("Unexpected SDDL");
+  checkSddl(sddl);
   const r = await powershell(run, [
     pathLine(path),
     "$ds = New-Object System.Security.AccessControl.DirectorySecurity",
@@ -39,6 +39,48 @@ export async function setDirSddl(run: RunCommand, path: string, sddl: string): P
   if (r.code !== 0) throw new Error(`Could not set the access rules of ${path} (code ${r.code})`);
 }
 
+/** The marker file's rules: owner Administrators set explicitly (an elevated token may default to the user), SYSTEM and Administrators only. */
+export const MARKER_SDDL = "O:BAG:SYD:PAI(A;;FA;;;SY)(A;;FA;;;BA)";
+
+const checkSddl = (sddl: string): void => {
+  if (!/^[A-Za-z0-9:;()\-]+$/.test(sddl)) throw new Error("Unexpected SDDL");
+};
+
+/**
+ * Creates a folder with its complete security descriptor in the same call (`[IO.Directory]::CreateDirectory($p, $ds)`),
+ * so it never exists with inherited rules. "exists" when anything is already at the path (nothing is changed then).
+ * CreateDirectory itself succeeds on an existing folder, so a folder slipped in between the check and the call is
+ * caught by the caller's checks afterwards (owner, rules, emptiness, links).
+ */
+export async function createDirWithSddl(run: RunCommand, path: string, sddl: string): Promise<"created" | "exists"> {
+  checkSddl(sddl);
+  const r = await powershell(run, [
+    pathLine(path),
+    "if (Test-Path -LiteralPath $p) { exit 4 }",
+    "$ds = New-Object System.Security.AccessControl.DirectorySecurity",
+    `$ds.SetSecurityDescriptorSddlForm('${sddl}')`,
+    "[void][IO.Directory]::CreateDirectory($p, $ds)",
+  ]);
+  if (r.code === 4) return "exists";
+  if (r.code !== 0) throw new Error(`Could not create ${path} (code ${r.code})`);
+  return "created";
+}
+
+/** Creates a new file (fails if anything is there) with its security descriptor set at creation, holding `text` (ASCII). */
+export async function createFileWithSddl(run: RunCommand, path: string, sddl: string, text: string): Promise<void> {
+  checkSddl(sddl);
+  const r = await powershell(run, [
+    pathLine(path),
+    "$fs = New-Object System.Security.AccessControl.FileSecurity",
+    `$fs.SetSecurityDescriptorSddlForm('${sddl}')`,
+    "$s = New-Object System.IO.FileStream($p, [IO.FileMode]::CreateNew, [Security.AccessControl.FileSystemRights]::Write, [IO.FileShare]::None, 4096, [IO.FileOptions]::None, $fs)",
+    `$b = [Convert]::FromBase64String('${b64(text)}')`,
+    "$s.Write($b, 0, $b.Length)",
+    "$s.Close()",
+  ]);
+  if (r.code !== 0) throw new Error(`Could not create ${path} (code ${r.code})`);
+}
+
 /** Owner and DACL of a file or folder as SDDL (`GetSecurityDescriptorSddlForm('Owner, Access')`), or undefined. */
 export async function readOwnerAccessSddl(run: RunCommand, path: string): Promise<string | undefined> {
   const r = await powershell(run, [pathLine(path), "[Console]::Out.Write((Get-Acl -LiteralPath $p).GetSecurityDescriptorSddlForm('Owner, Access'))"]);
@@ -46,7 +88,8 @@ export async function readOwnerAccessSddl(run: RunCommand, path: string): Promis
   return r.code === 0 && sddl.startsWith("O:") ? sddl : undefined;
 }
 
-export type ParsedSddl = { owner: string | undefined; protected: boolean; aces: { type: string; sid: string; mask: number }[] };
+/** `complete` is false when any part of the string (an ACE, a trailing section) was not fully understood. */
+export type ParsedSddl = { owner: string | undefined; protected: boolean; aces: { type: string; sid: string; mask: number }[]; complete: boolean };
 
 const sidOf = (t: string): string => SDDL_ALIASES[t] ?? t;
 
@@ -58,12 +101,17 @@ export function parseSddl(sddl: string): ParsedSddl {
   const afterGroup = group === undefined ? rest : rest.slice(2 + group.length);
   const dacl = afterGroup.startsWith("D:") ? afterGroup : "";
   const flags = /^D:([A-Z]*)/.exec(dacl)?.[1] ?? "";
-  const aces = [...dacl.matchAll(/\(([^;()]*);[^;()]*;([^;()]*);[^;()]*;[^;()]*;([^;()]*)(?:;[^()]*)?\)/g)].map((m) => ({
-    type: m[1] as string,
-    sid: sidOf(m[3] as string),
-    mask: rightsMask(m[2] as string),
-  }));
-  return { owner: owner === undefined ? undefined : sidOf(owner), protected: flags.includes("P"), aces };
+  // Every ACE must be exactly (type;flags;rights;guid;guid;sid) with nothing left over: a conditional or callback ACE
+  // (a seventh field, nested parentheses), a resource attribute or any other section makes the whole string incomplete.
+  const body = dacl.slice(2 + flags.length);
+  const ACE = /\(([A-Z]{1,2});([A-Z]*);(0x[0-9A-Fa-f]+|[A-Z]*);;;(S-1-[0-9-]+|[A-Z]{2})\)/y;
+  const aces: ParsedSddl["aces"] = [];
+  let at = 0;
+  for (let m: RegExpExecArray | null; (ACE.lastIndex = at), (m = ACE.exec(body)) !== null; at = ACE.lastIndex) {
+    aces.push({ type: m[1] as string, sid: sidOf(m[4] as string), mask: rightsMask(m[3] as string) });
+  }
+  const complete = owner !== undefined && dacl !== "" && at === body.length;
+  return { owner: owner === undefined ? undefined : sidOf(owner), protected: flags.includes("P"), aces, complete };
 }
 
 /**
@@ -73,6 +121,7 @@ export function parseSddl(sddl: string): ParsedSddl {
 export function untrustedReason(sddl: string | undefined, kind: "root" | "data" | "owner-only"): string | undefined {
   if (sddl === undefined) return "access rules unreadable";
   const p = parseSddl(sddl);
+  if (kind !== "owner-only" && !p.complete) return "access rules not fully understood";
   if (p.owner !== SYSTEM && p.owner !== ADMINS) return `owner ${p.owner ?? "?"}`;
   if (kind === "owner-only") return undefined;
   if (!p.protected) return "DACL not protected";

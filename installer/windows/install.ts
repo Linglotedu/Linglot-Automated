@@ -4,7 +4,7 @@ import { homedir, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { MachineConfig } from "@linglot/core";
-import { createHost, DATA_SDDL, grantInstallReader, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, runCommand, setDirSddl, untrustedReason, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
+import { createDirWithSddl, createFileWithSddl, createHost, DATA_SDDL, MARKER_SDDL, grantInstallReader, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, runCommand, setDirSddl, untrustedReason, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
 import { githubReleaseSource, readManifest, readPointer, readReleaseRepo, sha256File, tarExtract, VERIFIED_FILE, writePointer, type Extract, type ReleaseSource } from "@linglot/launcher";
 import { INSTALL_KEYS, parseEnvKeys, promptHidden, promptLine } from "./keys.js";
 import { userDesktop, writeShortcuts } from "./shortcuts.js";
@@ -195,12 +195,12 @@ async function rootUntrusted(run: RunCommand, root: string, dataDir: string): Pr
   if (rootWhy !== undefined) return `quyền của thư mục gốc: ${rootWhy}`;
   const marker = join(root, ROOT_MARKER);
   if (!existsSync(marker) || isLink(marker) || !lstatSync(marker).isFile()) return "không có dấu của trình cài đặt (có thể lần cài trước bị dừng giữa chừng)";
+  // One link only: a hard link to some other administrator-owned file would otherwise pass for the marker.
+  if (lstatSync(marker).nlink !== 1) return "dấu của trình cài đặt có nhiều liên kết cứng";
   if (untrustedReason(await readOwnerAccessSddl(run, marker), "owner-only") !== undefined) return "dấu của trình cài đặt không do quyền quản trị ghi";
-  if (existsSync(dataDir)) {
-    if (isLink(dataDir)) return "thư mục data là một liên kết (junction)";
-    const dataWhy = untrustedReason(await readOwnerAccessSddl(run, dataDir), "data");
-    if (dataWhy !== undefined) return `quyền của thư mục data: ${dataWhy}`;
-  }
+  if (!existsSync(dataDir) || isLink(dataDir) || !lstatSync(dataDir).isDirectory()) return "thư mục data bị thiếu hoặc là một liên kết";
+  const dataWhy = untrustedReason(await readOwnerAccessSddl(run, dataDir), "data");
+  if (dataWhy !== undefined) return `quyền của thư mục data: ${dataWhy}`;
   const link = findLink(root);
   if (link !== undefined) return `có liên kết (junction) tại ${link}`;
   return undefined;
@@ -305,22 +305,20 @@ const NEXT_STEPS_VI = [
  */
 async function secureRoot(deps: InstallDeps, o: Options, dataDir: string, log: InstallLog): Promise<void> {
   const root = deps.root;
-  mkdirSync(dirname(root), { recursive: true });
-  let created = true;
-  try {
-    mkdirSync(root);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    created = false;
-  }
-  if (created) {
-    await setDirSddl(deps.run, root, ROOT_SDDL);
-    if (readdirSync(root).length > 0) {
-      throw new InstallError(`Có chương trình khác vừa ghi vào thư mục ${root} trong lúc cài. Chưa cài gì. Báo Tri.`);
-    }
-    mkdirSync(dataDir);
-    await setDirSddl(deps.run, dataDir, DATA_SDDL);
-    writeFileSync(join(root, ROOT_MARKER), `${deps.nowIso()}\n`, "utf8");
+  mkdirSync(dirname(root), { recursive: true }); // C:\ on a real machine; never the root itself
+  if ((await createDirWithSddl(deps.run, root, ROOT_SDDL)) === "created") {
+    // Created with its rules in one call; prove nothing slipped in between the existence check and the creation.
+    const fresh = async (path: string, kind: "root" | "data"): Promise<string | undefined> => {
+      if (isLink(path) || !lstatSync(path).isDirectory()) return "là một liên kết (junction)";
+      return untrustedReason(await readOwnerAccessSddl(deps.run, path), kind);
+    };
+    const rootWhy = (await fresh(root, "root")) ?? (readdirSync(root).length > 0 ? "không trống" : undefined);
+    if (rootWhy !== undefined) throw new InstallError(`Thư mục ${root} vừa tạo không an toàn (${rootWhy}). Chưa cài gì. Hãy báo Tri.`);
+    if ((await createDirWithSddl(deps.run, dataDir, DATA_SDDL)) !== "created") throw new InstallError(`Thư mục ${dataDir} đã có sẵn trong thư mục vừa tạo. Chưa cài gì. Hãy báo Tri.`);
+    const dataWhy = await fresh(dataDir, "data");
+    if (dataWhy !== undefined) throw new InstallError(`Thư mục ${dataDir} vừa tạo không an toàn (${dataWhy}). Chưa cài gì. Hãy báo Tri.`);
+    // Last: a fresh root whose run stopped before this point never counts as trusted later.
+    await createFileWithSddl(deps.run, join(root, ROOT_MARKER), MARKER_SDDL, `${deps.nowIso()}\n`);
     log.line("new install root created and locked");
     return;
   }
@@ -343,7 +341,6 @@ async function secureRoot(deps: InstallDeps, o: Options, dataDir: string, log: I
     return secureRoot(deps, { ...o, resetUntrustedRoot: false }, dataDir, log);
   }
   await setDirSddl(deps.run, root, ROOT_SDDL);
-  if (!existsSync(dataDir)) mkdirSync(dataDir);
   await setDirSddl(deps.run, dataDir, DATA_SDDL);
   for (const name of readdirSync(dataDir)) await resetInstallChild(deps.run, join(dataDir, name));
   // Case-insensitive: Windows paths are, so a folder named DATA is data\ and keeps its own lock.
@@ -351,6 +348,14 @@ async function secureRoot(deps: InstallDeps, o: Options, dataDir: string, log: I
   const link = findLink(root);
   if (link !== undefined) throw new InstallError(`Có liên kết (junction) lạ tại ${link}. Dừng cài đặt. Báo Tri.`);
   log.line("existing install root checked and locked again");
+}
+
+/** Checks the root again (owner, rules, marker, no links) before a step that writes something sensitive; throws when it fails. */
+async function assertStillTrusted(deps: InstallDeps, dataDir: string, log: InstallLog, beforeWhat: string): Promise<void> {
+  const why = await rootUntrusted(deps.run, deps.root, dataDir);
+  if (why === undefined) return;
+  log.line(`root no longer trusted before ${beforeWhat}: ${why}`);
+  throw new InstallError(`Thư mục ${deps.root} đã bị thay đổi trong lúc cài (${why}). Dừng lại. Hãy báo Tri.`);
 }
 
 /** Runs the installer; resolves with the process exit code (0 done, 1 stopped with a Vietnamese reason). */
@@ -410,6 +415,7 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
 
     // 3. Keys, stored with DPAPI by the host's secret store (values go to PowerShell on stdin only).
     say("[3/9] Khoá bí mật…");
+    await assertStillTrusted(deps, dataDir, log, "storing keys");
     const cfg: MachineConfig = { host: "windows-service", adminPort: adminPort(dataDir), testMode: false, testAllowList: [], releaseRepo: readReleaseRepo(dataDir), admins: [], dataDir };
     const h = createHost(cfg, deps.root, { run: deps.run, nowIso: deps.nowIso, warn: (m) => log.line(`secret store: ${m}`) });
     host = h;
@@ -455,6 +461,7 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
       stoppedService = true;
       await stopService(h, status === "running", deps.sleep);
     }
+    await assertStillTrusted(deps, dataDir, log, "copying program files");
     const bin = join(deps.root, "bin");
     const versionDir = join(deps.root, "versions", rel.version);
     if (rel.node === deps.nodeVersion || !existsSync(join(bin, "node", "node.exe"))) atomicCopy(join(deps.kitDir, "node", "node.exe"), join(bin, "node", "node.exe"));
@@ -473,6 +480,7 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     say("[6/9] Cấu hình máy…");
     const machineYaml = join(dataDir, "config", "machine.yaml");
     if (!existsSync(machineYaml)) atomicWrite(machineYaml, "host: windows-service\n");
+    await assertStillTrusted(deps, dataDir, log, "writing the admin token");
     let token = readAdminToken(tokenFile);
     if (token === undefined) {
       token = randomBytes(32).toString("hex");
@@ -488,6 +496,7 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
 
     // 8. The service: bin\node\node.exe bin\launcher\boot.mjs, installed only when missing; and no sleep on AC power.
     say("[8/9] Cài và chạy dịch vụ Linglot…");
+    await assertStillTrusted(deps, dataDir, log, "installing and starting the service");
     const service: ServiceInstall = { ...SERVICE, exe: join(bin, "node", "node.exe"), args: [join(bin, "launcher", "boot.mjs")] };
     if (status === "missing") {
       await h.service.install(service);
