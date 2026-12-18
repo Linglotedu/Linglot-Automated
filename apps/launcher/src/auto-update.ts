@@ -53,6 +53,7 @@ export class AutoUpdater {
   private armedFor: number | undefined;
   private inflight: Promise<void> = Promise.resolve();
   private started = false;
+  private known: { auto: boolean; at: string } = { ...DEFAULT };
 
   constructor(private readonly o: AutoUpdaterOptions) {
     this.timers = o.timers ?? realTimers;
@@ -82,15 +83,19 @@ export class AutoUpdater {
     return this.inflight;
   }
 
+  /**
+   * The setting from health.json. A heartbeat without it (a bot that failed to start writes a bare one) keeps the
+   * last one this launcher saw, so a paused update stays paused while the bot is down.
+   */
   private schedule(): { auto: boolean; at: string; broadcasting: boolean } {
+    let h: { updates?: { auto?: unknown; at?: unknown }; broadcasting?: unknown } = {};
     try {
-      const h = JSON.parse(readFileSync(join(this.o.dataDir, "health.json"), "utf8")) as { updates?: { auto?: unknown; at?: unknown }; broadcasting?: unknown };
-      const auto = typeof h.updates?.auto === "boolean" ? h.updates.auto : DEFAULT.auto;
-      const at = typeof h.updates?.at === "string" && TIME.test(h.updates.at) ? h.updates.at : DEFAULT.at;
-      return { auto, at, broadcasting: h.broadcasting === true };
+      h = JSON.parse(readFileSync(join(this.o.dataDir, "health.json"), "utf8")) as typeof h;
     } catch {
-      return { ...DEFAULT, broadcasting: false };
+      // missing or caught half-written: the last known setting applies
     }
+    if (typeof h.updates?.auto === "boolean" && typeof h.updates.at === "string" && TIME.test(h.updates.at)) this.known = { auto: h.updates.auto, at: h.updates.at };
+    return { ...this.known, broadcasting: h.broadcasting === true };
   }
 
   /** (Re)arms the run timer for the next due time; nothing changes when it is already armed for that moment. */

@@ -114,6 +114,15 @@ describe("daily automatic update", () => {
     expect(logs.some((l) => l.includes("paused"))).toBe(true);
   });
 
+  it("stays paused while the bot is down and its heartbeat no longer carries the setting", async () => {
+    health({ updates: { auto: false, at: "03:00" } });
+    auto.start();
+    health({ phase: "failed", reasonVi: "Bot không khởi động được" });
+    timers.advanceTo("2026-12-18T20:00:00Z");
+    await auto.idle();
+    expect(updater.runs).toEqual([]);
+  });
+
   it("skips a day when a broadcast is going out or a manual update runs, and tries again the next day", async () => {
     health({ updates: { auto: true, at: "03:00" }, broadcasting: true });
     auto.start();
