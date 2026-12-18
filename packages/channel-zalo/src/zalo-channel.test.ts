@@ -8,7 +8,7 @@ import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
 import { NotSupportedError } from "./errors.js";
 import { STUB_OWN_ID, StubZca } from "./stub-zca.js";
-import { QR_SILENCE_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
+import { QR_SILENCE_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
 
 let dir: string;
 let sessionFile: string;
@@ -163,9 +163,10 @@ describe("sign in again (admin page button)", () => {
   const png = (n: number): string => `data:image/png;base64,${Buffer.from([0x89, n]).toString("base64")}`;
   const generated = (n: number) => ({ type: LoginQRCallbackEventType.QRCodeGenerated, data: { code: "c", image: png(n), options: {}, token: "t" }, actions: { retry: () => {}, abort: () => {} } });
 
-  it("after a takeover stop, starts one fresh QR sign-in (not the saved session) and connects again", async () => {
+  it("after a takeover stop, tries the saved session first, and only when Zalo refuses it starts one fresh QR sign-in", async () => {
     writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
-    const c = make();
+    const limit = new SignInLimit({ file: signInLimitFile(dir), clock });
+    const c = make({ signInLimit: limit });
     await c.start((e) => events.push(e));
     await flush();
     stub.drop(3000);
@@ -173,18 +174,27 @@ describe("sign in again (admin page button)", () => {
     stub.drop(3003);
     expect(c.status().reason).toBe("another session");
     stub.socketOpen = false;
+    await c.signInAgain(); // the person signed out elsewhere: the saved session works, no QR, nothing counted
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(stub.calls.login).toBe(2);
+    expect(stub.calls.loginQR).toBe(0);
+    expect(limit.state().left).toBe(5);
+    stub.drop(3000);
+    await clock.advance(1000);
+    stub.drop(3003);
+    stub.socketOpen = false;
+    stub.loginError = new Error("session expired");
     stub.qrScript = async (cb) => {
       await cb(generated(1));
     };
     await c.signInAgain();
-    expect(c.status()).toMatchObject({ connected: false, needsQr: true, reason: "waiting for QR sign-in" });
     await vi.waitFor(() => expect(c.status().connected).toBe(true));
-    expect(stub.calls.login).toBe(1);
+    expect(stub.calls.login).toBe(3);
     expect(stub.calls.loginQR).toBe(1);
     expect(qrs).toHaveLength(1);
+    expect(limit.state().left).toBe(4); // only the QR counts
     stub.emit("message", fixture("user-text"));
     expect(events).toHaveLength(1);
-    expect(logged.some((l) => l.msg === "Fresh QR sign-in requested from the admin page")).toBe(true);
   });
 
   it("after 10 expired codes, gives a new QR flow with a fresh expiry count", async () => {
@@ -290,9 +300,11 @@ describe("sign in again (admin page button)", () => {
 });
 
 describe("end states that offer “Đăng nhập lại”", () => {
-  it("stops reconnecting after 6 failed tries in a row, then a fresh sign-in works again", async () => {
+  it("after 6 failed reconnects offers the button and retries with the saved session every 20 minutes: a network back after an hour reconnects on its own, never with a QR", async () => {
+    writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
+    const limit = new SignInLimit({ file: signInLimitFile(dir), clock });
     stub.connectOnStart = false;
-    const c = make();
+    const c = make({ signInLimit: limit });
     await c.start(() => {});
     await flush();
     for (const wait of [5_000, 30_000, 120_000, 300_000, 300_000, 300_000]) {
@@ -300,17 +312,49 @@ describe("end states that offer “Đăng nhập lại”", () => {
       expect(c.signInAgainState()).toBe("reconnecting");
       await clock.advance(wait);
     }
-    const starts = stub.calls.listenerStart;
     stub.drop(1006);
     expect(c.status()).toMatchObject({ connected: false, reason: "gave up reconnecting" });
-    await clock.advance(60 * 60_000);
-    expect(stub.calls.listenerStart).toBe(starts); // no more automatic tries
     expect(c.signInAgainState()).toBe("allowed");
+    // the network is still down: each slow try fails and the channel waits again
+    stub.loginError = new Error("network down");
+    const logins = stub.calls.login;
+    await clock.advance(SLOW_RETRY_MS);
+    await flush();
+    await clock.advance(SLOW_RETRY_MS);
+    await flush();
+    expect(stub.calls.login).toBe(logins + 2);
+    expect(c.status().reason).toBe("gave up reconnecting");
+    // an hour after giving up the network is back: the next slow try reconnects by itself
+    stub.loginError = undefined;
     stub.connectOnStart = true;
     stub.socketOpen = false;
-    await c.signInAgain();
+    await clock.advance(SLOW_RETRY_MS);
     await vi.waitFor(() => expect(c.status().connected).toBe(true));
-    expect(stub.calls.loginQR).toBe(2);
+    expect(stub.calls.loginQR).toBe(0);
+    expect(limit.state().left).toBe(5);
+    expect(logged.some((l) => l.msg === "Retrying Zalo with the saved session")).toBe(true);
+  });
+
+  it("a slow try whose connection drops again gives up at once and keeps the 20-minute rhythm", async () => {
+    writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
+    stub.connectOnStart = false;
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    for (const wait of [5_000, 30_000, 120_000, 300_000, 300_000, 300_000]) {
+      stub.drop(1006);
+      await clock.advance(wait);
+    }
+    stub.drop(1006);
+    stub.socketOpen = false;
+    await clock.advance(SLOW_RETRY_MS);
+    await flush();
+    expect(c.status().reason).toBe("connecting");
+    stub.drop(1006); // still no network
+    expect(c.status().reason).toBe("gave up reconnecting");
+    const starts = stub.calls.listenerStart;
+    await clock.advance(SLOW_RETRY_MS - 1);
+    expect(stub.calls.listenerStart).toBe(starts);
   });
 
   it("aborts a QR flow that reports nothing for 3 minutes and counts it as failed", async () => {

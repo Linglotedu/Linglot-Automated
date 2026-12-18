@@ -26,11 +26,12 @@ function signInAgainForm(ctx: PageCtx): Safe {
   if (state === "unsupported" || state === "connected") return html``;
   if (state !== "allowed") return html`<p class="muted">${REFUSAL_VI[state]}</p>`;
   const st = ctx.signIn.state();
+  // The saved session is always tried first and is not counted; only a new QR code is.
   const note = st.nextAt
-    ? html`Vừa đăng nhập gần đây; có thể bấm lần nữa lúc ${hhmm(st.nextAt)}.`
-    : html`Mỗi lần bấm, bot tạo một mã QR mới. Tối đa 1 lần mỗi 2 phút và ${SIGN_IN_PER_HOUR} lần mỗi giờ (còn ${st.left} lần trong giờ này), để Zalo không chặn.`;
+    ? html`Bot thử phiên đăng nhập đã lưu trước. Nếu cần mã QR mới, bot vừa tạo mã gần đây nên phải chờ tới ${hhmm(st.nextAt)}.`
+    : html`Bot thử phiên đăng nhập đã lưu trước; nếu không được thì tạo một mã QR mới. Mã QR tối đa 1 lần mỗi 2 phút và ${SIGN_IN_PER_HOUR} lần mỗi giờ (còn ${st.left} lần trong giờ này), để Zalo không chặn.`;
   return html`<form method="post" action="/zalo/dang-nhap-lai">${hiddenCsrf(ctx.csrf)}
-<div class="row"><button type="submit"${st.nextAt ? " disabled" : ""}>Đăng nhập lại</button></div>
+<div class="row"><button type="submit">Đăng nhập lại</button></div>
 <p class="muted">${note}</p></form>`;
 }
 
@@ -101,17 +102,17 @@ const signInAgain: Page = {
       ctx.flash(REFUSAL_VI[state], state !== "connected");
       return { redirect: "/zalo" };
     }
-    const st = ctx.signIn.state();
-    if (st.nextAt) {
-      ctx.flash(`Chưa đăng nhập lại: vừa đăng nhập gần đây. Có thể bấm lại lúc ${hhmm(st.nextAt)}.`, true);
-      return { redirect: "/zalo" };
-    }
     try {
-      // The channel records the sign-in in the shared limit file.
+      // The channel tries the saved session first; a QR it then needs goes through the shared limit (it waits if over).
       await channel.signInAgain();
       ctx.deps.qr.clear();
-      ctx.log.info({}, "fresh Zalo sign-in started from the admin page");
-      ctx.flash("Đã bắt đầu đăng nhập lại. Mã QR mới hiện ở đây sau vài giây; quét bằng Zalo trên điện thoại.");
+      ctx.log.info({}, "sign-in again started from the admin page");
+      const now = channel.status();
+      ctx.flash(now.connected
+        ? "Đã đăng nhập lại bằng phiên đã lưu, không cần quét mã."
+        : now.reason === CHANNEL_REASONS.signInWait
+          ? "Phiên đã lưu không dùng được, và bot vừa tạo mã QR gần đây nên phải chờ; trang ghi giờ sẽ tạo mã mới."
+          : "Đã bắt đầu đăng nhập lại. Nếu cần quét, mã QR mới hiện ở đây sau vài giây; quét bằng Zalo trên điện thoại.");
     } catch (err) {
       if (err instanceof SignInRefusedError) {
         ctx.flash(REFUSAL_VI[err.why], err.why !== "connected");

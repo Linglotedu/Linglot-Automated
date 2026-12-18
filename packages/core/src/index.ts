@@ -48,6 +48,7 @@ export * from "./pipeline/relevance.js";
 export * from "./pipeline/pipeline.js";
 export * from "./alerts/sinks.js";
 export * from "./alerts/alerts.js";
+export * from "./alerts/alert-template.js";
 export * from "./backup/index.js";
 export * from "./health/heartbeat.js";
 export * from "./settings/update-settings.js";

@@ -161,13 +161,26 @@ export class FakeChannel implements Channel {
     return "allowed";
   }
 
-  /** Forgets earlier takeovers and waits for a QR scan (`needsQr`) until the test calls `reconnect()` or `expireQr()`. */
+  /** Whether the saved session still signs in (then "Đăng nhập lại" connects without a QR and counts nothing). */
+  sessionWorks = false;
+  /** How many saved-session sign-ins `signInAgain()` made. */
+  sessionSignIns = 0;
+
+  /**
+   * Like the Zalo channel: the saved session first (`sessionWorks`), else a QR sign-in that waits for a scan
+   * (`needsQr`) until the test calls `reconnect()` or `expireQr()`, and that the limit counts.
+   */
   signInAgain(): Promise<void> {
     const st = this.signInAgainState();
     if (st !== "allowed") return Promise.reject(new SignInRefusedError(st));
     this.cancelReconnect?.();
     this.cancelReconnect = undefined;
     this.guard = new TakeoverGuard();
+    if (this.sessionWorks) {
+      this.sessionSignIns++;
+      this.reconnect();
+      return Promise.resolve();
+    }
     const wait = this.signInLimit?.state().nextAt;
     if (wait) {
       this.setStatus({ connected: false, needsQr: true, reason: CHANNEL_REASONS.signInWait, retryAt: wait });
@@ -178,6 +191,11 @@ export class FakeChannel implements Channel {
     this.qrLive = true;
     this.setStatus({ connected: false, needsQr: true, reason: CHANNEL_REASONS.waitingQr });
     return Promise.resolve();
+  }
+
+  /** A background try with the saved session is under way (the Zalo channel's slow retry). */
+  retrying(): void {
+    this.setStatus({ connected: false, ...(this.current.account ? { account: this.current.account } : {}), reason: CHANNEL_REASONS.connecting });
   }
 
   /** Reconnecting failed again and again: the Zalo channel's `needsSignIn` end state (no more automatic tries). */

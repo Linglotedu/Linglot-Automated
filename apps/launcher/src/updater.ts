@@ -24,6 +24,9 @@ const KEEP_VERSIONS = 3;
 export const VERIFIED_FILE = "VERIFIED";
 export { tarExtract, type Extract };
 
+/** Waits between tries of a pointer write Windows refused for a moment (about 20 s in all). */
+export const POINTER_RETRY_DELAYS_MS: readonly number[] = [100, 200, 400, 800, 1600, 3200, 3200, 3200, 3200, 3200];
+
 /** Exit code that tells the service (WinSW) to start the launcher again; the boot shim then picks the staged one. */
 export const EXIT_RESTART_LAUNCHER = 75;
 
@@ -68,6 +71,8 @@ export type UpdaterOptions = ReleaseSource & {
   startingMs?: number;
   /** How long to wait for the bot's override list; default 10 s. */
   overridesTimeoutMs?: number;
+  /** Waits between retries of a refused pointer write; default `POINTER_RETRY_DELAYS_MS` (tests shorten them). */
+  pointerRetryDelaysMs?: readonly number[];
   /** Writes current.txt (tests inject failures); default `writePointer(root, v)`. */
   writePointer?: (version: string) => void;
 };
@@ -691,18 +696,28 @@ export class Updater {
   }
 
   /** Writes current.txt, trying 3 times 200 ms apart. False when it still could not. */
+  /**
+   * Writes current.txt. Windows refuses a rename for a moment while a scanner or indexer holds the file (EPERM,
+   * EBUSY, EACCES): those are retried with growing waits for about 20 s. Any other error is tried 3 times, 200 ms apart.
+   */
   private async pointTo(version: string): Promise<boolean> {
     const write = this.o.writePointer ?? ((v: string) => writePointer(this.o.root, v));
-    for (let attempt = 1; attempt <= 3; attempt++) {
+    const delays = this.o.pointerRetryDelaysMs ?? POINTER_RETRY_DELAYS_MS;
+    let other = 0;
+    for (let attempt = 1; ; attempt++) {
       try {
         write(version);
         return true;
       } catch (err) {
-        this.log(`could not write current.txt (${version}), attempt ${attempt}: ${msgOf(err)}`);
-        if (attempt < 3) await new Promise((r) => setTimeout(r, 200));
+        const code = (err as NodeJS.ErrnoException).code;
+        const transient = code === "EPERM" || code === "EBUSY" || code === "EACCES";
+        this.log(`could not write current.txt (${version}), attempt ${attempt}${code ? ` (${code})` : ""}: ${msgOf(err)}`);
+        if (!transient) other++;
+        const wait = transient ? delays[attempt - 1] : other < 3 ? 200 : undefined;
+        if (wait === undefined) return false;
+        await new Promise((r) => setTimeout(r, wait));
       }
     }
-    return false;
   }
 
   private isBad(version: string): boolean {

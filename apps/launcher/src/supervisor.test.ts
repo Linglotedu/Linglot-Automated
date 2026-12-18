@@ -211,6 +211,22 @@ describe("exit handling", () => {
     expect(existsSync(data("alerts"))).toBe(false);
   });
 
+  it("never starts a version marked BAD: falls back to the newest good one, repairs the pointer and raises a critical alert", () => {
+    for (const [v, build] of [["1.0.0", 1], ["1.1.0", 2], ["1.2.0", 3]] as const) {
+      mkdirSync(join(root, "versions", v), { recursive: true });
+      writeFileSync(join(root, "versions", v, "bot.mjs"), "");
+      writeFileSync(join(root, "versions", v, "manifest.json"), JSON.stringify({ version: v, build, commit: "x", node: "24.24.0", minLauncher: "1", createdAt: "2026-12-18T00:00:00Z" }));
+    }
+    writeFileSync(join(root, "versions", "1.2.0", "BAD"), "failed its watch");
+    writePointer(root, "1.2.0");
+    make().start();
+    expect(forks[0]?.file).toBe(join(root, "versions", "1.1.0", "bot.mjs"));
+    expect(readFileSync(join(root, "current.txt"), "utf8").trim()).toBe("1.1.0");
+    const alerts = readdirSync(data("alerts", "pending")).map((f) => JSON.parse(readFileSync(data("alerts", "pending", f), "utf8")) as { level: string; key: string; detailVi: string });
+    expect(alerts).toEqual([expect.objectContaining({ level: "critical", key: "launcher.pointer-bad" })]);
+    expect(alerts[0]?.detailVi).toContain("dùng bản 1.1.0");
+  });
+
   it("treats a pointer at a version without bot.mjs as broken, and retries a minute later", () => {
     rmSync(join(root, "versions", "1.0.0", "bot.mjs"));
     make().start();

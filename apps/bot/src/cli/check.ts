@@ -1,4 +1,5 @@
 import { channelContractChecks, loadMachineConfig, type CheckResult } from "@linglot/core";
+import { MOVED_FOLDER_VI } from "./admin-client.js";
 import { fileLog, type Command } from "./common.js";
 
 export const CHECK_REFUSAL_VI = "Bot đang không chạy; `check` không đăng nhập Zalo từ bản phát triển.";
@@ -20,8 +21,8 @@ export const check: Command = async (env, { flags, dataDir }) => {
   const answer = await env.adminClient(machine).check();
   if (answer.state === "ok") return print(env.out, answer.results);
   if (answer.state === "refused") {
-    // A bot is running: never sign in beside it.
-    env.err(`${CHECK_REJECTED_VI} (HTTP ${answer.status})`);
+    // A bot is running: never sign in beside it. 503 is the page of a moved folder.
+    env.err(answer.status === 503 ? MOVED_FOLDER_VI : `${CHECK_REJECTED_VI} (HTTP ${answer.status})`);
     return 1;
   }
   if (flags["allow-signin"] !== true || machine.host !== "dev") {

@@ -92,6 +92,28 @@ afterEach(async () => {
 });
 
 describe("compose", () => {
+  it("raises one critical alert (from its template) when Zalo stays disconnected, and one info line when it is back", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    channel.disconnect();
+    channel.giveUpReconnecting();
+    channel.retrying(); // slow background tries come and go
+    channel.giveUpReconnecting();
+    channel.retrying();
+    channel.giveUpReconnecting();
+    const rows = (): { key: string; level: string; title_vi: string; detail_vi: string; repeat_count: number }[] =>
+      bot.services.db.prepare("SELECT key, level, title_vi, detail_vi, repeat_count FROM alerts ORDER BY id").all() as never;
+    const first = rows().filter((r) => r.key.startsWith("channel."));
+    expect(first.map((r) => [r.key, r.level, r.title_vi, r.repeat_count])).toEqual([["channel.needs-sign-in", "critical", "Zalo mất kết nối hơn 20 phút", 1]]);
+    expect(first[0]?.detail_vi).toContain("Bot vẫn thử lại mỗi 20 phút. Nếu cô thấy trang Zalo đỏ, bấm “Đăng nhập lại”.");
+    channel.reconnect();
+    expect(rows().filter((r) => r.key.startsWith("channel.")).map((r) => [r.key, r.level, r.title_vi])).toEqual([
+      ["channel.needs-sign-in", "critical", "Zalo mất kết nối hơn 20 phút"],
+      ["channel.back", "info", "Zalo đã kết nối lại"],
+    ]);
+    await bot.stop();
+  });
+
   it("tells the launcher, in health.json, when to update by itself and whether a broadcast is going out", async () => {
     const bot = await makeBot();
     await bot.start();
@@ -480,7 +502,7 @@ describe("command line", () => {
     expect(await runCli(["settings", "reset"], env())).toBe(64);
     expect(await runCli(["settings", "reset", "archive.nope"], env())).toBe(1);
     expect(await runCli(["settings", "reset", "archive.familyText"], env())).toBe(0);
-    expect(out.join("\n")).toContain("Đã đặt lại archive.familyText về mặc định (trước đó: true).");
+    expect(out.join("\n")).toContain("Đã đặt lại archive.familyText về mặc định (trước đó: true). Có hiệu lực khi bot chạy lại.");
     const db = openDatabase(join(dir, "db", "linglot.sqlite"));
     try {
       expect(db.prepare("SELECT COUNT(*) AS n FROM settings_override").get()).toEqual({ n: 0 });
@@ -491,6 +513,36 @@ describe("command line", () => {
     const api = new FakeAdminClient({ state: "down" }, { state: "ok", old: 1200 });
     expect(await runCli(["settings", "reset", "outbox.globalPerDay", "--class", "B1.7"], env({ adminClient: () => api }))).toBe(0);
     expect(api.resets).toEqual([{ scope: "outbox", path: "globalPerDay", classId: "B1.7" }]);
+  });
+
+  it("settings reset refuses while another bot holds the lock (3), on a moved folder (2), and says so for a moved page's 503", async () => {
+    const bot = await makeBot();
+    bot.services.settings.setOverride("archive", "familyText", true, "tri", "đã báo phụ huynh");
+    await bot.stop();
+    const lock = acquireBotLock(dir, { startedAt: clock.now().toISOString() });
+    try {
+      expect(await runCli(["settings", "reset", "archive.familyText"], env())).toBe(3);
+      expect(err.join("\n")).toContain("Bảng điều khiển không trả lời");
+    } finally {
+      lock.release();
+    }
+    writeFileSync(join(dir, "MOVED.txt"), "đã chuyển");
+    expect(await runCli(["settings", "reset", "archive.familyText"], env())).toBe(2);
+    expect(err.join("\n")).toContain("đã chuyển sang máy khác (có MOVED.txt); không đổi cài đặt ở đây");
+    const moved = new FakeAdminClient({ state: "down" }, { state: "moved" });
+    expect(await runCli(["settings", "reset", "archive.familyText"], env({ adminClient: () => moved }))).toBe(2);
+    expect(err.join("\n")).toContain("Thư mục này đã chuyển máy");
+    const db = openDatabase(join(dir, "db", "linglot.sqlite"));
+    try {
+      expect(db.prepare("SELECT COUNT(*) AS n FROM settings_override").get()).toEqual({ n: 1 });
+    } finally {
+      db.close();
+    }
+  });
+
+  it("check reports the 503 of a moved folder's page in words", async () => {
+    expect(await runCli(["check"], env({ adminClient: () => new FakeAdminClient({ state: "refused", status: 503 }) }))).toBe(1);
+    expect(err.join("\n")).toContain("Thư mục này đã chuyển máy");
   });
 
   it("start refuses a moved data folder", async () => {

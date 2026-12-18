@@ -93,7 +93,7 @@ Trang Zalo có thể ở một trong ba dạng:
 
 - Khung xanh "Đã đăng nhập": xong, không phải làm gì.
 - Khung đỏ "Cần quét mã QR" kèm mã: quét như trên. Mã hết hạn thì trang tự đổi mã mới.
-- Khung đỏ "Mất kết nối Zalo" kèm lý do bằng tiếng Việt, ví dụ "Mất kết nối với Zalo; bot đang tự kết nối lại.": cô chờ vài phút: bot tự thử lại, trong lúc đó trang không có nút. Nếu dòng Zalo vẫn đỏ khi trang đã hiện nút **Đăng nhập lại** (bot ngừng tự thử sau khoảng nửa giờ, hoặc đã bị chiếm), bấm nút đó rồi quét mã QR mới.
+- Khung đỏ "Mất kết nối Zalo" kèm lý do bằng tiếng Việt, ví dụ "Mất kết nối với Zalo; bot đang tự kết nối lại.": cô chờ vài phút: bot tự thử lại, trong lúc đó trang không có nút. Nếu dòng Zalo vẫn đỏ khi trang đã hiện nút **Đăng nhập lại** (sau khoảng 20 phút không kết nối được, hoặc đã bị chiếm), bấm nút đó. Bot thử phiên đăng nhập đã lưu trước; chỉ khi không được mới hiện mã QR để quét.
 
 Lưu ý quan trọng:
 

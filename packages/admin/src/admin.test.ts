@@ -438,53 +438,47 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     expect(after.body).toContain("Đang chờ mã QR");
   });
 
-  it("allows at most one sign-in per 2 minutes and 5 per hour, kept across a restart, and says when the next one is possible", async () => {
+  it("counts only new QR codes (1 per 2 minutes, 5 per hour, across a restart); the saved session is tried first and never counted", async () => {
     tb.channel.takeover();
     tb.channel.takeover();
-    await post("/zalo/dang-nhap-lai", {});
-    tb.channel.expireQr();
     await post("/zalo/dang-nhap-lai", {});
     expect(tb.channel.signIns).toBe(1);
+    tb.channel.expireQr();
+    await post("/zalo/dang-nhap-lai", {}); // a second QR this soon: the channel waits
+    expect(tb.channel.signIns).toBe(1);
+    expect(tb.channel.status().reason).toBe("waiting before the next sign-in");
     const page = await get("/zalo");
-    expect(page.body).toContain("Chưa đăng nhập lại: vừa đăng nhập gần đây");
-    expect(page.body).toMatch(/có thể bấm lần nữa lúc \d\d:\d\d/);
-    expect(page.body).toMatch(/<button type="submit" disabled>Đăng nhập lại<\/button>/);
+    expect(page.body).toContain("bot vừa tạo mã QR gần đây nên phải chờ");
+    expect(page.body).toMatch(/Bot vừa đăng nhập nhiều lần nên chờ tới \d\d:\d\d mới tạo mã QR mới/);
     // a restart of the admin page (and of the bot) does not reset the count
     await srv.close();
     await start();
     await login();
-    expect((await get("/zalo")).body).toMatch(/<button type="submit" disabled>Đăng nhập lại<\/button>/);
-    for (let i = 0; i < 6; i++) {
-      await tb.clock.advance(2 * 60_000);
-      await post("/zalo/dang-nhap-lai", {});
-      tb.channel.expireQr();
-    }
-    expect(tb.channel.signIns).toBe(5);
-    await tb.clock.advance(50 * 60_000);
+    tb.channel.expireQr();
+    expect((await get("/zalo")).body).toMatch(/nếu cần mã QR mới, bot vừa tạo mã gần đây nên phải chờ tới \d\d:\d\d/i);
+    // the saved session works again: no QR, nothing counted
+    tb.channel.sessionWorks = true;
     await post("/zalo/dang-nhap-lai", {});
-    expect(tb.channel.signIns).toBe(6);
+    expect(tb.channel.status().connected).toBe(true);
+    expect(tb.channel.sessionSignIns).toBe(1);
+    expect(tb.channel.signIns).toBe(1);
+    expect((await get("/zalo")).body).toContain("Đã đăng nhập lại bằng phiên đã lưu, không cần quét mã.");
   });
 
   it("offers the button once the channel gave up reconnecting, and shows only the wait while over the sign-in limit", async () => {
     tb.channel.disconnect();
     tb.channel.giveUpReconnecting();
     const page = await get("/zalo");
-    expect(page.body).toContain("Bot đã tự kết nối lại nhiều lần trong khoảng nửa giờ mà không được");
+    expect(page.body).toContain("Bot đã tự kết nối lại nhiều lần trong khoảng 20 phút mà không được. Bot vẫn thử lại mỗi 20 phút");
     expect(page.body).toContain("Đăng nhập lại</button>");
-    await post("/zalo/dang-nhap-lai", {});
-    expect(tb.channel.signIns).toBe(1);
-    tb.channel.expireQr();
-    qr.set(Buffer.from("OLDCODE"));
-    await post("/zalo/dang-nhap-lai", {}); // refused by the page: too soon
-    tb.channel.signInLimit = undefined;
-    await tb.clock.advance(3 * 60_000);
-    // the channel itself is over its limit: it waits and says until when
-    const wait = new SignInLimit({ file: signInLimitFile(tb.dir), clock: tb.clock });
-    for (let i = 0; i < 4; i++) wait.record();
-    tb.channel.signInLimit = wait;
-    tb.channel.reconnect();
+    tb.channel.retrying(); // a slow background try: no button meanwhile
+    expect((await get("/zalo")).body).not.toContain("Đăng nhập lại</button>");
     tb.channel.giveUpReconnecting();
-    await tb.channel.signInAgain();
+    // the channel is over its limit: it waits and says until when
+    const wait = new SignInLimit({ file: signInLimitFile(tb.dir), clock: tb.clock });
+    for (let i = 0; i < 5; i++) wait.record();
+    qr.set(Buffer.from("OLDCODE"));
+    await post("/zalo/dang-nhap-lai", {});
     expect(tb.channel.status().reason).toBe("waiting before the next sign-in");
     const w = await get("/zalo");
     expect(w.body).toMatch(/Bot vừa đăng nhập nhiều lần nên chờ tới \d\d:\d\d mới tạo mã QR mới/);

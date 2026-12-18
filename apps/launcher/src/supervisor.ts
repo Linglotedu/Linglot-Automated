@@ -182,7 +182,8 @@ export class Supervisor {
     }
     const named = readPointer(this.o.root);
     // A pointer at a version whose folder or bot.mjs is gone is as broken as an unreadable one.
-    const version = named !== null && existsSync(join(versionDir(this.o.root, named), "bot.mjs")) ? named : this.recoverPointer();
+    const bad = named !== null && existsSync(join(versionDir(this.o.root, named), "BAD"));
+    const version = named !== null && !bad && existsSync(join(versionDir(this.o.root, named), "bot.mjs")) ? named : this.recoverPointer(bad ? named : undefined);
     if (version === null) return this.later(MINUTE);
     const dir = versionDir(this.o.root, version);
     const script = join(dir, "bot.mjs");
@@ -215,8 +216,11 @@ export class Supervisor {
     this.armWatch();
   }
 
-  /** current.txt is unreadable: use the newest installed version that has a manifest, repair the pointer, and warn (at most every 30 min). */
-  private recoverPointer(): string | null {
+  /**
+   * current.txt is unreadable, names a missing version, or names one the updater marked BAD: use the newest good
+   * installed version that has a manifest, repair the pointer, and alert (at most every 30 min; critical for BAD).
+   */
+  private recoverPointer(badVersion?: string): string | null {
     const now = this.timers.now();
     const found = newestVersion(join(this.o.root, "versions"), "bot.mjs", (d) => {
       // Never a half-extracted folder, nor a version the updater marked as failed.
@@ -228,9 +232,19 @@ export class Supervisor {
       }
     });
     this.log(found === null ? "current.txt is unreadable or names a missing version, and no installed version was found" : `current.txt is unreadable or names a missing version; using version ${found}`);
+    if (badVersion !== undefined) this.log(`current.txt names version ${badVersion}, which is marked BAD; not starting it`);
     if (this.pointerAlertAt === undefined || now - this.pointerAlertAt >= CRASH_LOOP_WINDOW_MS) {
       this.pointerAlertAt = now;
-      writePendingAlert(this.dataDir, {
+      if (badVersion !== undefined) {
+        writePendingAlert(this.dataDir, {
+          level: "critical",
+          key: "launcher.pointer-bad",
+          titleVi: `Không chạy bản lỗi ${badVersion}`,
+          detailVi: found === null
+            ? `Tệp con trỏ chỉ tới bản ${badVersion}, bản này đã bị đánh dấu lỗi, và không còn bản tốt nào trên máy. Bot chưa chạy; báo Tri ngay.`
+            : `Tệp con trỏ chỉ tới bản ${badVersion}, bản này đã bị đánh dấu lỗi, nên bộ khởi chạy dùng bản ${found}. Báo Tri.`,
+        }, now);
+      } else writePendingAlert(this.dataDir, {
         level: "warn",
         key: "launcher.pointer-broken",
         titleVi: "Tệp con trỏ phiên bản bị hỏng",

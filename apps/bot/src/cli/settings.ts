@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
-import { AuditLog, DB_FILE, loadMachineConfig, openDatabase, SettingsRegistry } from "@linglot/core";
+import { AuditLog, DB_FILE, isMoved, loadMachineConfig, openDatabase, SettingsRegistry } from "@linglot/core";
 import { acquireBotLock, BotLockedError } from "@linglot/runtime";
+import { MOVED_FOLDER_VI } from "./admin-client.js";
 import type { Command } from "./common.js";
 
 const USAGE = "Cách dùng: settings reset <phạm vi.đường dẫn> [--class <lớp>]   (ví dụ: settings reset archive.familyText)";
@@ -34,12 +35,20 @@ export const settings: Command = async (env, { flags, positionals, dataDir }) =>
     env.err(`Không có giá trị riêng nào cho ${name}.`);
     return 1;
   }
+  if (answer.state === "moved") {
+    env.err(MOVED_FOLDER_VI);
+    return 2;
+  }
   if (answer.state === "refused") {
     env.err(`Bot đang chạy nhưng từ chối yêu cầu (HTTP ${answer.status}).`);
     return 1;
   }
 
-  // No bot answers: change the database itself, holding the lock so no bot starts meanwhile.
+  // No bot answers: change the database itself, holding the lock so no bot starts meanwhile. Never on a moved folder.
+  if (isMoved(dataDir)) {
+    env.err("Thư mục dữ liệu này đã chuyển sang máy khác (có MOVED.txt); không đổi cài đặt ở đây. Đổi trên máy mới.");
+    return 2;
+  }
   const dbFile = join(dataDir, DB_FILE);
   if (!existsSync(dbFile)) {
     env.err(`Chưa có cơ sở dữ liệu trong ${dataDir}.`);
@@ -68,7 +77,8 @@ export const settings: Command = async (env, { flags, positionals, dataDir }) =>
       id: randomUUID(), at: env.clock.now(), correlationId: randomUUID(), actor: "cli", action: "settings.change",
       args: { scope, path, ...(classId ? { classId } : {}), old: row.value, new: null }, status: "done", reason: "bot settings reset",
     });
-    env.out(`Đã đặt lại ${name} về mặc định (trước đó: ${JSON.stringify(row.value)}).`);
+    // The scheduler reads its times again when the bot starts, so a changed time applies then.
+    env.out(`Đã đặt lại ${name} về mặc định (trước đó: ${JSON.stringify(row.value)}). Có hiệu lực khi bot chạy lại.`);
     return 0;
   } finally {
     db.close();

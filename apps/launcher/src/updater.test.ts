@@ -284,9 +284,8 @@ describe("daily automatic update", () => {
     try {
       timers.advanceTo("2026-12-18T20:00:00Z");
       await auto.idle();
-      // The rollback itself is tested above; here only the one warning line matters (on a loaded Windows machine
-      // the pointer write can be refused, which the updater reports as failed rather than rolled back).
-      expect(["rolled_back", "failed"]).toContain(statusFile().state);
+      expect(statusFile().state).toBe("rolled_back");
+      expect(readPointer(root)).toBe(v(1).version);
       expect(sent).toHaveLength(1);
       expect(sent[0]).toMatch(/^\[Chú ý\] Tự cập nhật không thành công: Bản .* chạy không ổn/);
     } finally {
@@ -560,7 +559,7 @@ describe("fix round 1: failures that must leave the old bot safe", () => {
     expect(readPointer(root)).toBe(v(1).version);
   }, SLOW);
 
-  it("never claims a rollback when current.txt cannot be pointed back: failed, critical alert naming the bad version", async () => {
+  it("never claims a rollback when current.txt cannot be pointed back: failed, critical alert naming the bad version, and the launcher refuses that version", async () => {
     const sup = await startWith(v(1));
     publish({ ...v(2), behavior: { beatForMs: 300 } });
     let tries = 0;
@@ -575,9 +574,47 @@ describe("fix round 1: failures that must leave the old bot safe", () => {
     }).runUpdate();
     expect(status.state).toBe("failed");
     expect(tries).toBe(3);
-    expect(readPointer(root)).toBe(v(2).version);
     const titles = readdirSync(join(data, "alerts", "pending")).map((f) => (JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { titleVi: string }).titleVi);
     expect(titles).toContain(`Bản lỗi ${v(2).version} vẫn đang chạy — không ghi được con trỏ`);
+    // The launcher then refuses the version marked BAD, starts the good one and repairs the pointer itself.
+    expect(titles).toContain(`Không chạy bản lỗi ${v(2).version}`);
+    expect(readPointer(root)).toBe(v(1).version);
+  }, SLOW);
+
+  it("retries a pointer write that Windows refuses for a moment (EPERM, EBUSY), and the update goes through", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    const refused: string[] = [];
+    const status = await makeUpdater(sup, {
+      pointerRetryDelaysMs: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      writePointer: (ver) => {
+        if (refused.length < 5) {
+          const code = refused.length % 2 === 0 ? "EPERM" : "EBUSY";
+          refused.push(code);
+          throw Object.assign(new Error(`${code}: operation not permitted, rename`), { code });
+        }
+        writePointer(root, ver);
+      },
+    }).runUpdate();
+    expect(refused).toEqual(["EPERM", "EBUSY", "EPERM", "EBUSY", "EPERM"]);
+    expect(status.state).toBe("done");
+    expect(readPointer(root)).toBe(v(2).version);
+  }, SLOW);
+
+  it("gives up on a pointer write refused for the whole retry time", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    let tries = 0;
+    const status = await makeUpdater(sup, {
+      pointerRetryDelaysMs: [5, 5, 5],
+      writePointer: () => {
+        tries++;
+        throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+      },
+    }).runUpdate();
+    expect(tries).toBe(4);
+    expect(status.state).toBe("failed");
+    expect(readPointer(root)).toBe(v(1).version);
   }, SLOW);
 
   it("marks a version that failed as BAD and does not try it again", async () => {

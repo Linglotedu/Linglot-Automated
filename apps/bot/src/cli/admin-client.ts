@@ -5,7 +5,10 @@ import type { CheckResult } from "@linglot/core";
 export type AdminCheck = { state: "down" } | { state: "refused"; status: number } | { state: "ok"; results: CheckResult[] };
 
 /** The answer of `POST /api/settings/reset`. `missing`: no such override is stored. */
-export type AdminReset = { state: "down" } | { state: "refused"; status: number } | { state: "missing" } | { state: "ok"; old: unknown };
+export type AdminReset = { state: "down" } | { state: "refused"; status: number } | { state: "missing" } | { state: "moved" } | { state: "ok"; old: unknown };
+
+/** The admin page of a moved folder answers every API call 503 (it only hands out the move file). */
+export const MOVED_FOLDER_VI = "Thư mục này đã chuyển máy (có MOVED.txt): bot ở đây không chạy nữa, nên không làm việc này ở đây.";
 
 /** How the command line talks to the running bot's admin API (Task 24 serves it on 127.0.0.1). */
 export interface AdminClient {
@@ -43,6 +46,7 @@ export function httpAdminClient(o: { port: number; tokenFile: string; fetchImpl:
         return { state: "down" };
       }
       if (res.status === 404) return { state: "missing" };
+      if (res.status === 503) return { state: "moved" };
       if (!res.ok) return { state: "refused", status: res.status };
       try {
         return { state: "ok", old: ((await res.json()) as { old?: unknown }).old };

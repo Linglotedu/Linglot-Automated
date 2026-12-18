@@ -8,7 +8,7 @@ import {
   openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
-  copyDatabase, preMigrateBackupFile, prunePreMigrateBackups, writeFailedHeartbeat,
+  copyDatabase, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
 } from "@linglot/core";
 import { aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
@@ -468,6 +468,14 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     // A channel that stopped because another session took the account over needs a person: one critical alert each time.
     let stopStatusWatch: (() => void) | undefined;
     let takenOver = false;
+    let signInAlerted = false;
+    const raiseFromTemplate = (level: "critical" | "info", key: string, name: string): void => {
+      try {
+        alerts.raise({ level, key, ...alertFromTemplate(join(o.assetsRoot, "templates"), name) });
+      } catch (err) {
+        logger.error({ err: msgOf(err), name }, "alert template could not be rendered");
+      }
+    };
     const watchStatus = (s: ChannelStatus): void => {
       const now = !s.connected && s.reason === TAKEOVER_REASON;
       if (now && !takenOver) {
@@ -475,6 +483,15 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         alerts.raise({ level: "critical", key: "channel.takeover", titleVi: TAKEOVER_TITLE_VI, detailVi: TAKEOVER_DETAIL_VI });
       }
       takenOver = now;
+      // Gave up fast reconnects: one critical alert until the channel is connected again, then one info line.
+      if (!s.connected && s.reason === CHANNEL_REASONS.needsSignIn && !signInAlerted) {
+        signInAlerted = true;
+        logger.warn({}, "Zalo stayed disconnected; the channel retries with the saved session every 20 minutes");
+        raiseFromTemplate("critical", "channel.needs-sign-in", "channel-needs-sign-in");
+      } else if (s.connected && signInAlerted) {
+        signInAlerted = false;
+        raiseFromTemplate("info", "channel.back", "channel-back");
+      }
     };
 
     return {
