@@ -1,0 +1,172 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { randomBytes } from "node:crypto";
+import type { AddressInfo } from "node:net";
+import type { Clock } from "@linglot/core";
+import { apiCheck, apiLauncher, apiStatus, type ApiReply } from "./api.js";
+import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, ensureToken, hostAllowed, parseCookies, safeEqual } from "./auth.js";
+import type { Page, PageCtx, PageResult } from "./ctx.js";
+import type { AdminDeps, AdminLog } from "./deps.js";
+import { html } from "./html.js";
+import { APP_JS, CSS, renderPage } from "./layout.js";
+import { featuresRoutes } from "./pages/features.js";
+import { maintenanceRoutes } from "./pages/maintenance.js";
+import { settingsRoutes } from "./pages/settings.js";
+import { statusRoutes } from "./pages/status.js";
+import { zaloRoutes } from "./pages/zalo.js";
+
+export type StartAdminOptions = {
+  /** 0 picks a free port (tests). */
+  port: number;
+  /** Always loopback; anything else is refused. */
+  host?: "127.0.0.1";
+  tokenFile: string;
+  deps: AdminDeps;
+  clock: Clock;
+  log: AdminLog;
+};
+
+export type AdminServer = {
+  /** Includes `?t=<token>`: the first load signs the browser in and strips it. */
+  url: string;
+  port: number;
+  close(): Promise<void>;
+};
+
+const ROUTES: Record<string, Page> = { ...statusRoutes, ...zaloRoutes, ...featuresRoutes, ...settingsRoutes, ...maintenanceRoutes };
+const MAX_BODY = 64 * 1024;
+const CSP = "default-src 'self'; img-src 'self' data:; script-src 'self'";
+
+const text = (res: ServerResponse, status: number, body: string, type = "text/plain; charset=utf-8", extra: Record<string, string | string[]> = {}): void => {
+  res.writeHead(status, { "content-type": type, "content-length": Buffer.byteLength(body), ...extra });
+  res.end(body);
+};
+
+async function readForm(req: IncomingMessage): Promise<URLSearchParams | undefined> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const c of req) {
+    const b = c as Buffer;
+    size += b.length;
+    if (size > MAX_BODY) return undefined;
+    chunks.push(b);
+  }
+  return new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+}
+
+export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
+  if (o.host !== undefined && o.host !== "127.0.0.1") throw new Error("The admin page only listens on 127.0.0.1");
+  const token = ensureToken(o.tokenFile);
+  const sessionNonce = randomBytes(16).toString("hex");
+  const csrf = csrfFor(token, sessionNonce);
+  let port = o.port;
+  const flashes: { textVi: string; error?: boolean }[] = [];
+  const { deps, clock, log } = o;
+
+  const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: string): void => {
+    if (r.redirect) {
+      res.writeHead(303, { location: r.redirect });
+      res.end();
+      return;
+    }
+    const page = renderPage({
+      titleVi: r.titleVi ?? fallbackTitle,
+      path,
+      body: r.body ?? html``,
+      flash: flashes.splice(0),
+      ...(r.refresh ? { refresh: true } : {}),
+    });
+    text(res, r.status ?? 200, page, "text/html; charset=utf-8");
+  };
+
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const base = `http://127.0.0.1:${port}`;
+    const url = new URL(req.url ?? "/", base);
+    const method = req.method ?? "GET";
+    res.setHeader("content-security-policy", CSP);
+    res.setHeader("x-frame-options", "DENY");
+    res.setHeader("referrer-policy", "no-referrer");
+    res.setHeader("cache-control", "no-store");
+    res.setHeader("x-content-type-options", "nosniff");
+
+    if (!hostAllowed(req.headers.host, port)) return text(res, 403, "Địa chỉ không hợp lệ.\n");
+
+    const isApi = url.pathname.startsWith("/api/");
+    const bearer = bearerOf(req.headers.authorization);
+    const cookies = parseCookies(req.headers.cookie);
+    const viaBearer = bearer !== undefined && safeEqual(bearer, token);
+    const viaCookie = !isApi && safeEqual(cookies[COOKIE_NAME], token);
+    const queryToken = url.searchParams.get("t");
+
+    // First load: ?t=<token> on a GET signs the browser in, then the token is stripped from the address.
+    if (!isApi && method === "GET" && queryToken !== null && safeEqual(queryToken, token)) {
+      url.searchParams.delete("t");
+      const cleaned = `${url.pathname}${url.search}`;
+      return void (res.writeHead(303, {
+        location: cleaned,
+        "set-cookie": [`${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/`, `${CSRF_COOKIE}=${csrf}; SameSite=Strict; Path=/`],
+      }), res.end());
+    }
+    if (!viaBearer && !viaCookie) return text(res, 401, "Cần mã truy cập. Mở Bảng điều khiển bằng biểu tượng trên màn hình nền.\n");
+
+    if (isApi) return void (await handleApi(res, method, url.pathname, deps));
+
+    if (method !== "GET" && method !== "POST") return text(res, 405, "Không hỗ trợ.\n", "text/plain; charset=utf-8", { allow: "GET, POST" });
+
+    if (method === "GET" && url.pathname === "/static/admin.css") return text(res, 200, CSS, "text/css; charset=utf-8");
+    if (method === "GET" && url.pathname === "/static/admin.js") return text(res, 200, APP_JS, "text/javascript; charset=utf-8");
+
+    const page = ROUTES[url.pathname];
+    if (!page) return text(res, 404, "Không có trang này.\n");
+    const handler = method === "POST" ? page.post?.bind(page) : page.get?.bind(page);
+    if (!handler) return text(res, 405, "Không hỗ trợ.\n", "text/plain; charset=utf-8", { allow: method === "POST" ? "GET" : "POST" });
+
+    let form = new URLSearchParams();
+    if (method === "POST") {
+      const body = await readForm(req);
+      if (!body) return text(res, 413, "Dữ liệu gửi lên quá lớn.\n");
+      form = body;
+      // Double submit: the hidden field, the cookie and the server's own value must all agree.
+      if (!safeEqual(form.get("_csrf") ?? undefined, csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, "Yêu cầu không hợp lệ (thiếu mã CSRF). Tải lại trang rồi thử lại.\n");
+    }
+    const ctx: PageCtx = {
+      deps, clock, log, csrf, query: url.searchParams, form,
+      flash: (textVi, error) => void flashes.push({ textVi, ...(error ? { error } : {}) }),
+    };
+    sendPage(res, await handler(ctx), url.pathname, page.titleVi);
+  };
+
+  const server: Server = createServer((req, res) => {
+    handle(req, res).catch((err: unknown) => {
+      log.error({ err: err instanceof Error ? err.message : String(err), path: (req.url ?? "").split("?")[0] }, "admin request failed");
+      if (!res.headersSent) text(res, 500, "Có lỗi trong Bảng điều khiển. Báo Tri.\n");
+      else res.end();
+    });
+  });
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(o.port, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  port = (server.address() as AddressInfo).port;
+  log.info({ port }, "admin page listening");
+  return {
+    url: `http://127.0.0.1:${port}/?t=${token}`,
+    port,
+    close: () =>
+      new Promise<void>((resolve) => {
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
+}
+
+async function handleApi(res: ServerResponse, method: string, path: string, deps: AdminDeps): Promise<void> {
+  const reply = (r: ApiReply): void => text(res, r.status, JSON.stringify(r.body), "application/json; charset=utf-8");
+  if (path === "/api/status" && method === "GET") return reply(apiStatus(deps));
+  if (path === "/api/check" && method === "GET") return reply(await apiCheck(deps));
+  if (path === "/api/update" && method === "POST") return reply(apiLauncher(deps, "update"));
+  if (path === "/api/rollback" && method === "POST") return reply(apiLauncher(deps, "rollback"));
+  return reply({ status: 404, body: { error: "not found" } });
+}

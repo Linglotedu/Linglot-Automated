@@ -1,0 +1,205 @@
+import { foldVi } from "@linglot/core";
+import { msgOf, type Page, type PageCtx } from "../ctx.js";
+import { html, type Safe } from "../html.js";
+import { ago, formatVn, hiddenCsrf } from "../layout.js";
+import { backupFiles } from "../status-model.js";
+import { buildSupportZip } from "../support.js";
+
+type AlertRowDb = { at: string; level: string; key: string; title_vi: string; detail_vi: string; repeat_count: number };
+
+const LEVEL_VI: Record<string, string> = { critical: "Nghiêm trọng", warn: "Chú ý", info: "Thông tin" };
+const RESTORE_WORD = "khoi phuc";
+const MOVE_WORD = "chuyen may";
+const DAY = 86_400_000;
+const size = (b: number): string => (b >= 1_048_576 ? `${(b / 1_048_576).toFixed(1)} MB` : `${Math.max(1, Math.ceil(b / 1024))} KB`);
+
+function recentAlerts(ctx: PageCtx): AlertRowDb[] {
+  return ctx.deps.bot.services.db.prepare("SELECT at, level, key, title_vi, detail_vi, repeat_count FROM alerts ORDER BY id DESC LIMIT 20").all() as AlertRowDb[];
+}
+
+function post(ctx: PageCtx, action: string, label: string, extra: Safe | string = "", cls = ""): Safe {
+  return html`<form method="post" action="${action}">${hiddenCsrf(ctx.csrf)}${extra}<button type="submit" class="${cls}">${label}</button></form>`;
+}
+
+function updateSection(ctx: PageCtx): Safe {
+  const link = ctx.deps.bot.services.launcher;
+  if (link.connected) link.requestStatus();
+  const st = link.lastStatus();
+  const recent = recentAlerts(ctx).filter((a) => a.key.startsWith("update-watch") && ctx.clock.now().getTime() - new Date(a.at).getTime() < DAY);
+  return html`<h2>Cập nhật</h2>
+${recent.length > 0 ? html`<div class="light bad"><span class="mark">✖</span><div><strong>Sau lần cập nhật gần đây có lỗi</strong>${recent[0]?.detail_vi ?? ""}<div class="fix">Việc cần làm: nếu bot chạy không ổn, bấm “Quay lại bản trước”, rồi báo Tri.</div></div></div>` : ""}
+${link.connected ? "" : html`<div class="light off"><span class="mark">–</span><div>Không nối được với trình cập nhật (bot đang chạy ở chế độ phát triển, không qua trình khởi chạy). Hai nút dưới chưa dùng được.</div></div>`}
+<p>${st ? html`Tình trạng: <strong>${st.messageVi}</strong> (${formatVn(st.at)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})` : "Chưa có thông tin cập nhật."}</p>
+<div class="row">${post(ctx, "/bao-tri/cap-nhat", "Cập nhật bây giờ")}${post(ctx, "/bao-tri/quay-lai", "Quay lại bản trước", "", "secondary")}</div>`;
+}
+
+function backupSection(ctx: PageCtx): Safe {
+  const files = backupFiles(ctx.deps.dataDir);
+  const now = ctx.clock.now();
+  return html`<h2>Sao lưu và khôi phục</h2>
+<div class="row">${post(ctx, "/bao-tri/sao-luu", "Sao lưu ngay")}</div>
+${files.length === 0 ? html`<p>Chưa có bản sao lưu nào.</p>` : html`<table><tr><th>Tệp</th><th>Lúc</th><th>Cỡ</th></tr>
+${files.slice(0, 10).map((f) => html`<tr><td>${f.name}</td><td>${formatVn(f.at)} (${ago(f.at, now)})</td><td>${size(f.bytes)}</td></tr>`)}</table>`}
+<details><summary>Khôi phục từ một bản sao lưu</summary>
+${ctx.deps.restore ? html`<form method="post" action="/bao-tri/khoi-phuc">${hiddenCsrf(ctx.csrf)}
+<p class="fix">Khôi phục thay toàn bộ dữ liệu hiện tại bằng bản đã chọn. Dữ liệu sau thời điểm đó sẽ mất.</p>
+<label for="restoreFile">Bản sao lưu</label><select id="restoreFile" name="file">${files.map((f) => html`<option value="${f.name}">${f.name} — ${formatVn(f.at)}</option>`)}</select>
+<label for="restorePass">Mật khẩu của bản sao lưu (nếu có)</label><input id="restorePass" type="password" name="passphrase" autocomplete="off">
+<label for="restoreTyped">Gõ chữ KHOI PHUC để xác nhận</label><input id="restoreTyped" type="text" name="typed" autocomplete="off">
+<div class="row"><button type="submit" class="danger"${files.length === 0 ? " disabled" : ""}>Khôi phục</button></div></form>`
+    : html`<p>Khôi phục cần dừng bot trước, nên không làm được từ trang này. Nhờ Tri chạy lệnh khôi phục với một trong các tệp ở bảng trên.</p>`}
+</details>`;
+}
+
+function moveSection(ctx: PageCtx): Safe {
+  return html`<h2>Chuyển máy</h2>
+<details><summary>Chuyển bot sang máy tính khác</summary>
+${ctx.deps.move ? html`<form method="post" action="/bao-tri/chuyen-may">${hiddenCsrf(ctx.csrf)}
+<p class="fix">Bot sẽ tạo một tệp mã hoá chứa mọi dữ liệu và khoá, rồi dừng và không chạy lại trên máy này. Ghi nhớ mật khẩu: mất mật khẩu thì không mở được tệp.</p>
+<label for="mvPass">Mật khẩu cho tệp chuyển máy (ít nhất 8 ký tự)</label><input id="mvPass" type="password" name="passphrase" autocomplete="new-password">
+<label for="mvPass2">Nhập lại mật khẩu</label><input id="mvPass2" type="password" name="passphrase2" autocomplete="new-password">
+<label for="mvTyped">Gõ chữ CHUYEN MAY để xác nhận</label><input id="mvTyped" type="text" name="typed" autocomplete="off">
+<div class="row"><button type="submit" class="danger">Chuyển máy</button></div></form>`
+    : html`<p>Chuyển máy chưa dùng được từ trang này. Nhờ Tri chạy lệnh sao lưu để chuyển máy.</p>`}
+</details>`;
+}
+
+function errorsSection(ctx: PageCtx): Safe {
+  const rows = recentAlerts(ctx);
+  return html`<h2>Lỗi và cảnh báo gần đây</h2>
+${rows.length === 0 ? html`<p>Chưa có cảnh báo nào.</p>` : html`<table><tr><th>Lúc</th><th>Mức</th><th>Nội dung</th></tr>
+${rows.map((r) => html`<tr><td>${formatVn(r.at)}</td><td>${LEVEL_VI[r.level] ?? r.level}</td><td><strong>${r.title_vi}${r.repeat_count > 1 ? ` (×${r.repeat_count})` : ""}</strong><br>${r.detail_vi}</td></tr>`)}</table>`}`;
+}
+
+function supportSection(ctx: PageCtx): Safe {
+  return html`<h2>Báo lỗi cho Tri</h2>
+<p>Gói gồm nhật ký 3 ngày gần nhất, tình trạng bot và kết quả kiểm tra máy. Không có tin nhắn, khoá hay mật khẩu. Gói được lưu trong thư mục <code>support</code> của dữ liệu và gửi qua e-mail nếu đã cài e-mail báo động.</p>
+${post(ctx, "/bao-tri/bao-loi", "Báo lỗi cho Tri")}`;
+}
+
+const main: Page = {
+  titleVi: "Bảo trì",
+  get(ctx) {
+    return { body: html`<h2>Bảo trì</h2>${updateSection(ctx)}${backupSection(ctx)}${moveSection(ctx)}${errorsSection(ctx)}${supportSection(ctx)}` };
+  },
+};
+
+const requestUpdate: Page = {
+  titleVi: "Bảo trì",
+  post(ctx) {
+    ctx.flash(ctx.deps.bot.services.launcher.requestUpdate() ? "Đã yêu cầu cập nhật. Xem tình trạng ở mục Cập nhật." : "Không gửi được yêu cầu: bot không chạy qua trình khởi chạy.", !ctx.deps.bot.services.launcher.connected);
+    return { redirect: "/bao-tri" };
+  },
+};
+
+const requestRollback: Page = {
+  titleVi: "Bảo trì",
+  post(ctx) {
+    if (ctx.form.get("confirm") !== "yes") {
+      return {
+        titleVi: "Xác nhận quay lại bản trước",
+        body: html`<h2>Quay lại bản trước?</h2>
+<div class="light warn"><span class="mark">⚠</span><div><strong>Bot sẽ dừng, chạy lại bằng phiên bản cũ và khởi động lại.</strong>Mất vài phút, trong thời gian đó bot không trả lời.</div></div>
+<form method="post" action="/bao-tri/quay-lai">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="confirm" value="yes">
+<div class="row"><button type="submit" class="danger">Đồng ý, quay lại bản trước</button> <a class="button secondary" href="/bao-tri">Không, quay lại</a></div></form>`,
+      };
+    }
+    ctx.flash(ctx.deps.bot.services.launcher.requestRollback() ? "Đã yêu cầu quay lại bản trước." : "Không gửi được yêu cầu: bot không chạy qua trình khởi chạy.", !ctx.deps.bot.services.launcher.connected);
+    return { redirect: "/bao-tri" };
+  },
+};
+
+const backupNow: Page = {
+  titleVi: "Bảo trì",
+  async post(ctx) {
+    try {
+      const r = await ctx.deps.backupNow();
+      ctx.flash(`Đã sao lưu (${size(r.bytes)}).`);
+    } catch (err) {
+      ctx.log.error({ err: msgOf(err) }, "manual backup failed");
+      ctx.flash("Sao lưu không thành công. Bấm “Báo lỗi cho Tri”.", true);
+    }
+    return { redirect: "/bao-tri" };
+  },
+};
+
+const restore: Page = {
+  titleVi: "Bảo trì",
+  async post(ctx) {
+    const name = ctx.form.get("file") ?? "";
+    // Only files that are really in data/backups: the form value is a name, never a path.
+    const file = backupFiles(ctx.deps.dataDir).find((f) => f.name === name);
+    if (!ctx.deps.restore || !file) {
+      ctx.flash("Không chọn được bản sao lưu này.", true);
+    } else if (foldVi(ctx.form.get("typed") ?? "") !== RESTORE_WORD) {
+      ctx.flash("Chưa gõ đúng chữ xác nhận KHOI PHUC nên chưa khôi phục.", true);
+    } else {
+      try {
+        await ctx.deps.restore(file.name, ctx.form.get("passphrase") || undefined);
+        ctx.flash("Đã khôi phục. Nếu bot chưa tự chạy lại, khởi động lại bot.");
+      } catch (err) {
+        ctx.log.error({ err: msgOf(err) }, "restore failed");
+        ctx.flash("Khôi phục không thành công (sai mật khẩu hoặc tệp hỏng). Dữ liệu hiện tại chưa bị đổi.", true);
+      }
+    }
+    return { redirect: "/bao-tri" };
+  },
+};
+
+const move: Page = {
+  titleVi: "Bảo trì",
+  async post(ctx) {
+    const pass = ctx.form.get("passphrase") ?? "";
+    if (!ctx.deps.move) ctx.flash("Chuyển máy chưa dùng được từ trang này.", true);
+    else if (foldVi(ctx.form.get("typed") ?? "") !== MOVE_WORD) ctx.flash("Chưa gõ đúng chữ xác nhận CHUYEN MAY nên chưa chuyển.", true);
+    else if (pass.length < 8) ctx.flash("Mật khẩu cần ít nhất 8 ký tự.", true);
+    else if (pass !== (ctx.form.get("passphrase2") ?? "")) ctx.flash("Hai lần nhập mật khẩu không giống nhau.", true);
+    else {
+      try {
+        const file = await ctx.deps.move(pass);
+        ctx.flash(`Đã tạo tệp chuyển máy: ${file}. Bot sẽ dừng trên máy này.`);
+      } catch (err) {
+        ctx.log.error({ err: msgOf(err) }, "move failed");
+        ctx.flash("Chuyển máy không thành công. Bấm “Báo lỗi cho Tri”.", true);
+      }
+    }
+    return { redirect: "/bao-tri" };
+  },
+};
+
+const supportBundle: Page = {
+  titleVi: "Bảo trì",
+  async post(ctx) {
+    try {
+      const lines = await ctx.deps.doctor().catch((err: unknown) => [{ status: "fail" as const, textVi: `Không chạy được kiểm tra máy: ${msgOf(err)}` }]);
+      const zip = buildSupportZip({ dataDir: ctx.deps.dataDir, clock: ctx.clock, version: ctx.deps.version, doctor: lines });
+      let sent: "sent" | "skipped" | "failed" = "skipped";
+      if (ctx.deps.sendSupport) {
+        try {
+          sent = await ctx.deps.sendSupport({ subjectVi: `Báo lỗi từ Bảng điều khiển (${ctx.deps.version})`, textVi: "Gói báo lỗi đính kèm: nhật ký 3 ngày, tình trạng bot, kết quả kiểm tra máy.", file: zip.file });
+        } catch (err) {
+          ctx.log.warn({ err: msgOf(err) }, "support bundle e-mail failed");
+          sent = "failed";
+        }
+      }
+      ctx.flash(
+        sent === "sent" ? "Đã gửi gói báo lỗi cho Tri qua e-mail." : `Đã lưu gói báo lỗi tại ${zip.file}. ${sent === "failed" ? "Gửi e-mail không được, " : "Chưa cài e-mail, "}hãy gửi tệp này cho Tri.`,
+        sent !== "sent",
+      );
+    } catch (err) {
+      ctx.log.error({ err: msgOf(err) }, "support bundle failed");
+      ctx.flash("Không tạo được gói báo lỗi. Chụp màn hình trang này gửi Tri.", true);
+    }
+    return { redirect: "/bao-tri" };
+  },
+};
+
+export const maintenanceRoutes: Record<string, Page> = {
+  "/bao-tri": main,
+  "/bao-tri/cap-nhat": requestUpdate,
+  "/bao-tri/quay-lai": requestRollback,
+  "/bao-tri/sao-luu": backupNow,
+  "/bao-tri/khoi-phuc": restore,
+  "/bao-tri/chuyen-may": move,
+  "/bao-tri/bao-loi": supportBundle,
+};

@@ -1,0 +1,257 @@
+import { KNOWN_SECRET_NAMES } from "@linglot/host";
+import { msgOf, type Page, type PageCtx } from "../ctx.js";
+import { html, type Safe } from "../html.js";
+import { formatVn, hiddenCsrf } from "../layout.js";
+import { updateMachineYaml } from "../machine-yaml.js";
+
+const SECRET_LABEL: Record<string, string> = {
+  AI_GEMINI_KEY: "Khoá AI Gemini",
+  AI_GROQ_KEY: "Khoá AI Groq",
+  AI_OPENROUTER_KEY: "Khoá AI OpenRouter",
+  AI_DEEPSEEK_KEY: "Khoá AI DeepSeek",
+  AI_CLAUDE_KEY: "Khoá AI Claude",
+  TELEGRAM_BOT_TOKEN: "Telegram: mã bot (nhận báo động)",
+  TELEGRAM_CHAT_ID: "Telegram: mã cuộc trò chuyện nhận báo động",
+  SMTP_URL: "E-mail báo động (địa chỉ SMTP)",
+  GOOGLE_SA_JSON: "Tài khoản dịch vụ Google (JSON)",
+  GITHUB_READ_TOKEN: "Token GitHub chỉ đọc (để tự cập nhật)",
+};
+const WITH_EXPIRY = new Set(["GITHUB_READ_TOKEN"]);
+const MULTILINE = new Set(["GOOGLE_SA_JSON"]);
+const MAX_SECRET_CHARS = 20_000;
+const SECRET_NAMES: readonly string[] = KNOWN_SECRET_NAMES;
+
+async function secretStatus(ctx: PageCtx, name: string): Promise<{ text: string; level: "ok" | "off" | "bad" }> {
+  try {
+    const m = await ctx.deps.secrets.meta(name);
+    if (!m) return { text: "chưa có", level: "off" };
+    if (m.unreadable) return { text: "không đọc được — hãy nhập lại", level: "bad" };
+    const exp = m.expiresAt ? `, hết hạn ${m.expiresAt.slice(0, 10)}` : "";
+    return { text: `đã có (đặt lúc ${formatVn(m.setAt)}${exp})`, level: "ok" };
+  } catch {
+    return { text: "không đọc được — hãy nhập lại", level: "bad" };
+  }
+}
+
+async function keysSection(ctx: PageCtx): Promise<Safe> {
+  const rows: Safe[] = [];
+  for (const name of KNOWN_SECRET_NAMES) {
+    const st = await secretStatus(ctx, name);
+    const field = MULTILINE.has(name)
+      ? html`<textarea name="value" rows="3" autocomplete="off" spellcheck="false" aria-label="Giá trị mới"></textarea>`
+      : html`<input type="password" name="value" autocomplete="new-password" spellcheck="false" aria-label="Giá trị mới">`;
+    rows.push(html`<form method="post" action="/cai-dat/khoa" class="card">
+${hiddenCsrf(ctx.csrf)}<input type="hidden" name="name" value="${name}">
+<strong>${SECRET_LABEL[name] ?? name}</strong> <code>${name}</code> — <span class="${st.level === "bad" ? "fix" : ""}">${st.text}</span>
+<div class="row">${field}${WITH_EXPIRY.has(name) ? html`<label>Ngày hết hạn <input type="date" name="expiresAt"></label>` : ""}<button type="submit">${st.level === "ok" ? "Thay khoá" : "Lưu khoá"}</button></div>
+</form>`);
+  }
+  return html`<h2>Khoá và mật khẩu</h2>
+<p class="muted">Chỉ ghi, không xem lại được: ô nhập luôn để trống, trang này không bao giờ hiện giá trị đã lưu.</p>${rows}`;
+}
+
+function overridesSection(ctx: PageCtx): Safe {
+  const { settings } = ctx.deps.bot.services;
+  const list = settings.overrides();
+  const hidden = settings.hiddenDefaults();
+  const problems = settings.validateOverrides();
+  return html`<h2>Cài đặt đã chỉnh riêng</h2>
+${problems.map((p) => html`<div class="light bad"><span class="mark">✖</span><div>${p.messageVi}</div></div>`)}
+${hidden.map((h) => html`<div class="light warn"><span class="mark">⚠</span><div>${h.scope}.${h.path}${h.classId ? ` (lớp ${h.classId})` : ""}: mặc định mới là ${JSON.stringify(h.default)} nhưng máy này đang dùng ${JSON.stringify(h.override)}. Bấm “Đặt lại” nếu muốn dùng mặc định mới.</div></div>`)}
+${list.length === 0 ? html`<p>Chưa chỉnh gì riêng: mọi cài đặt đang theo mặc định.</p>` : html`<table><tr><th>Cài đặt</th><th>Giá trị</th><th>Ai đổi, lúc nào</th><th></th></tr>
+${list.map((o) => html`<tr><td>${o.scope}.${o.path}${o.classId ? ` (lớp ${o.classId})` : ""}</td><td><code>${JSON.stringify(o.value)}</code></td><td>${o.setBy}, ${formatVn(o.setAt)}${o.reason ? html`<br>${o.reason}` : ""}</td>
+<td><form method="post" action="/cai-dat/dat-lai">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="scope" value="${o.scope}"><input type="hidden" name="path" value="${o.path}"><input type="hidden" name="classId" value="${o.classId}"><button type="submit" class="secondary">Đặt lại</button></form></td></tr>`)}</table>`}`;
+}
+
+type Person = { id: string; name: string };
+
+async function controlMembers(ctx: PageCtx): Promise<{ people: Person[]; error?: string } | undefined> {
+  const id = ctx.deps.bot.services.machine.controlGroupId;
+  if (!id) return undefined;
+  try {
+    const m = await ctx.deps.channel.groupMembers(id);
+    return { people: m.filter((x) => !x.isSelf).map((x) => ({ id: x.id, name: x.displayName })) };
+  } catch (err) {
+    ctx.log.warn({ err: msgOf(err) }, "control group members unavailable");
+    const known = ctx.deps.bot.services.directory.membersOf(id).map((x) => ({ id: x.personZaloId, name: x.personZaloId }));
+    return { people: known, error: "Chưa lấy được danh sách thành viên từ Zalo; đang hiện những người bot đã biết." };
+  }
+}
+
+async function peopleSection(ctx: PageCtx): Promise<Safe> {
+  const { machine, directory } = ctx.deps.bot.services;
+  const m = await controlMembers(ctx);
+  const admins = machine.admins;
+  const adminBlock = html`<h3>Quản trị viên (đặt trong tệp cấu hình máy, chỉ xem)</h3>${admins.length === 0 ? html`<p>Chưa có.</p>` : html`<ul>${admins.map((a) => html`<li>${a}</li>`)}</ul>`}`;
+  if (!m) {
+    return html`<h2>Người và vai trò</h2><p>Chưa chọn nhóm điều khiển, nên chưa có danh sách người. Chọn nhóm điều khiển ở phần bên dưới trước.</p>${adminBlock}`;
+  }
+  return html`<h2>Người và vai trò</h2>
+<p>Đây là các thành viên của nhóm điều khiển. Đánh dấu những người là <strong>ban quản lý</strong>: họ được duyệt tin và bật chế độ tự động. Không ai được tự cấp quyền.</p>
+${m.error ? html`<p class="fix">${m.error}</p>` : ""}
+<form method="post" action="/cai-dat/nguoi">${hiddenCsrf(ctx.csrf)}
+<table><tr><th>Tên</th><th>Ban quản lý</th></tr>
+${m.people.map((p) => html`<tr><td>${p.name}<input type="hidden" name="member" value="${p.id}"></td><td><label><input type="checkbox" name="bql" value="${p.id}"${directory.hasRole(p.id, "bql") ? " checked" : ""}> là ban quản lý</label></td></tr>`)}
+</table><button type="submit">Lưu vai trò</button></form>
+${adminBlock}`;
+}
+
+async function groupsSection(ctx: PageCtx): Promise<Safe> {
+  const { machine } = ctx.deps.bot.services;
+  let groups: { id: string; name: string }[] = [];
+  let error: string | undefined;
+  try {
+    groups = (await ctx.deps.channel.listGroups()).map((g) => ({ id: g.id, name: g.name }));
+  } catch (err) {
+    ctx.log.warn({ err: msgOf(err) }, "group list unavailable");
+    error = "Chưa lấy được danh sách nhóm từ Zalo (có thể chưa đăng nhập). Thử lại sau khi Zalo đã kết nối.";
+  }
+  const picker = (field: string, current: string | undefined): Safe => html`<select id="${field}" name="${field}"><option value="">(chưa chọn)</option>
+${groups.map((g) => html`<option value="${g.id}"${g.id === current ? " selected" : ""}>${g.name}</option>`)}
+${current && !groups.some((g) => g.id === current) ? html`<option value="${current}" selected>(nhóm đang chọn: ${current})</option>` : ""}</select>`;
+  const allow = machine.testAllowList;
+  return html`<h2>Nhóm điều khiển và nhóm thử nghiệm</h2>
+<p>Bot chỉ nhận lệnh trong <strong>nhóm điều khiển</strong>, và khi thử nghiệm chỉ gửi vào <strong>nhóm thử nghiệm</strong>. Chọn từ các nhóm mà tài khoản Zalo đang tham gia.</p>
+${error ? html`<p class="fix">${error}</p>` : ""}
+<form method="post" action="/cai-dat/nhom">${hiddenCsrf(ctx.csrf)}
+<label for="controlGroupId">Nhóm điều khiển</label>${picker("controlGroupId", machine.controlGroupId)}
+<label for="testGroupId">Nhóm thử nghiệm</label>${picker("testGroupId", machine.testGroupId)}
+<div class="row"><button type="submit"${groups.length === 0 ? " disabled" : ""}>Lưu hai nhóm</button></div></form>
+<h3>Danh sách được phép gửi khi thử nghiệm</h3>
+<p>Chế độ thử nghiệm: <strong>${machine.testMode ? "đang bật" : "đang tắt"}</strong>. Khi bật, bot chỉ gửi vào nhóm thử nghiệm và các mã dưới đây (chỉ xem; sửa trong tệp cấu hình máy).</p>
+${allow.length === 0 ? html`<p>Không có mã nào thêm.</p>` : html`<ul>${allow.map((a) => html`<li>${a}</li>`)}</ul>`}`;
+}
+
+const settingsMain: Page = {
+  titleVi: "Cài đặt",
+  async get(ctx) {
+    return { body: html`${await keysSection(ctx)}${overridesSection(ctx)}${await groupsSection(ctx)}${await peopleSection(ctx)}` };
+  },
+};
+
+const saveKey: Page = {
+  titleVi: "Cài đặt",
+  async post(ctx) {
+    const name = ctx.form.get("name") ?? "";
+    const value = (ctx.form.get("value") ?? "").trim();
+    if (!SECRET_NAMES.includes(name)) {
+      ctx.flash("Tên khoá không hợp lệ.", true);
+      return { redirect: "/cai-dat" };
+    }
+    if (value === "" || value.length > MAX_SECRET_CHARS) {
+      ctx.flash("Chưa nhập giá trị cho khoá (hoặc quá dài).", true);
+      return { redirect: "/cai-dat" };
+    }
+    let expiresAt: string | undefined;
+    const exp = ctx.form.get("expiresAt") ?? "";
+    if (WITH_EXPIRY.has(name) && exp !== "") {
+      const d = /^\d{4}-\d{2}-\d{2}$/.test(exp) ? new Date(`${exp}T23:59:59+07:00`) : undefined;
+      if (!d || Number.isNaN(d.getTime())) {
+        ctx.flash("Ngày hết hạn không hợp lệ.", true);
+        return { redirect: "/cai-dat" };
+      }
+      expiresAt = d.toISOString();
+    }
+    try {
+      await ctx.deps.secrets.set(name, value, expiresAt ? { expiresAt } : undefined);
+      ctx.log.info({ name }, "secret saved from the admin page");
+      ctx.flash(`Đã lưu ${SECRET_LABEL[name] ?? name}.`);
+    } catch (err) {
+      ctx.log.error({ name, err: msgOf(err).replaceAll(value, "***") }, "secret could not be saved");
+      ctx.flash("Không lưu được khoá. Thử lại hoặc báo Tri.", true);
+    }
+    return { redirect: "/cai-dat" };
+  },
+};
+
+const resetOverride: Page = {
+  titleVi: "Cài đặt",
+  post(ctx) {
+    const scope = ctx.form.get("scope") ?? "";
+    const path = ctx.form.get("path") ?? "";
+    const classId = ctx.form.get("classId") ?? "";
+    const { settings } = ctx.deps.bot.services;
+    if (!settings.overrides().some((o) => o.scope === scope && o.path === path && o.classId === classId)) {
+      ctx.flash("Không tìm thấy cài đặt này.", true);
+    } else {
+      settings.clearOverride(scope, path, classId === "" ? undefined : classId);
+      ctx.flash(`Đã đặt lại ${scope}.${path} về mặc định.`);
+    }
+    return { redirect: "/cai-dat" };
+  },
+};
+
+const savePeople: Page = {
+  titleVi: "Cài đặt",
+  async post(ctx) {
+    const m = await controlMembers(ctx);
+    if (!m) {
+      ctx.flash("Chưa chọn nhóm điều khiển.", true);
+      return { redirect: "/cai-dat" };
+    }
+    const shown = new Set(ctx.form.getAll("member"));
+    const allowed = new Set(m.people.map((p) => p.id));
+    const ticked = new Set(ctx.form.getAll("bql"));
+    const { directory } = ctx.deps.bot.services;
+    let changed = 0;
+    for (const id of shown) {
+      if (!allowed.has(id)) continue;
+      const want = ticked.has(id);
+      if (want === directory.hasRole(id, "bql")) continue;
+      if (want) directory.grantRole(id, "bql");
+      else directory.revokeRole(id, "bql");
+      changed++;
+    }
+    ctx.flash(changed === 0 ? "Không có gì thay đổi." : `Đã lưu vai trò (${changed} thay đổi).`);
+    return { redirect: "/cai-dat" };
+  },
+};
+
+const saveGroups: Page = {
+  titleVi: "Cài đặt",
+  async post(ctx) {
+    const control = ctx.form.get("controlGroupId") ?? "";
+    const test = ctx.form.get("testGroupId") ?? "";
+    if (control !== "" && control === test) {
+      ctx.flash("Nhóm điều khiển và nhóm thử nghiệm phải là hai nhóm khác nhau.", true);
+      return { redirect: "/cai-dat" };
+    }
+    const { machine } = ctx.deps.bot.services;
+    let known: Set<string>;
+    try {
+      known = new Set((await ctx.deps.channel.listGroups()).map((g) => g.id));
+    } catch {
+      ctx.flash("Chưa lấy được danh sách nhóm từ Zalo nên chưa lưu được.", true);
+      return { redirect: "/cai-dat" };
+    }
+    for (const id of [control, test]) {
+      if (id !== "" && !known.has(id) && id !== machine.controlGroupId && id !== machine.testGroupId) {
+        ctx.flash("Nhóm đã chọn không nằm trong danh sách nhóm của tài khoản.", true);
+        return { redirect: "/cai-dat" };
+      }
+    }
+    try {
+      updateMachineYaml(ctx.deps.dataDir, { controlGroupId: control || undefined, testGroupId: test || undefined });
+    } catch (err) {
+      ctx.log.error({ err: msgOf(err) }, "machine.yaml could not be written");
+      ctx.flash("Không ghi được tệp cấu hình máy. Báo Tri.", true);
+      return { redirect: "/cai-dat" };
+    }
+    // The bot reads these from the same object on every message, so the control group applies now. The test-mode
+    // allow-list is built at start-up, so the test group applies after a restart.
+    if (test) machine.testGroupId = test;
+    else delete machine.testGroupId;
+    if (control) machine.controlGroupId = control;
+    else delete machine.controlGroupId;
+    ctx.flash("Đã lưu. Nhóm điều khiển có hiệu lực ngay; nhóm thử nghiệm có hiệu lực sau khi khởi động lại bot.");
+    return { redirect: "/cai-dat" };
+  },
+};
+
+export const settingsRoutes: Record<string, Page> = {
+  "/cai-dat": settingsMain,
+  "/cai-dat/khoa": saveKey,
+  "/cai-dat/dat-lai": resetOverride,
+  "/cai-dat/nguoi": savePeople,
+  "/cai-dat/nhom": saveGroups,
+};

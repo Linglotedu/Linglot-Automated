@@ -1,0 +1,391 @@
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { request } from "node:http";
+import { join } from "node:path";
+import { inflateRawSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { ChannelStatus } from "@linglot/core";
+import type { SecretMeta, SecretStore } from "@linglot/host";
+import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { createQrHolder, startAdmin, type AdminDeps, type AdminServer } from "./index.js";
+import { buildSupportZip } from "./support.js";
+
+class MemorySecrets implements SecretStore {
+  values = new Map<string, string>();
+  metas = new Map<string, SecretMeta>();
+  get(name: string): Promise<string | undefined> {
+    return Promise.resolve(this.values.get(name));
+  }
+  set(name: string, value: string, opts?: { expiresAt?: string }): Promise<void> {
+    this.values.set(name, value);
+    this.metas.set(name, { setAt: "2026-12-18T03:00:00.000Z", ...(opts?.expiresAt ? { expiresAt: opts.expiresAt } : {}) });
+    return Promise.resolve();
+  }
+  list(): Promise<string[]> {
+    return Promise.resolve([...this.values.keys()]);
+  }
+  meta(name: string): Promise<SecretMeta | undefined> {
+    return Promise.resolve(this.metas.get(name));
+  }
+}
+
+type Res = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
+
+function send(srv: AdminServer, o: { method?: string; path: string; headers?: Record<string, string>; body?: string; host?: string }): Promise<Res> {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: "127.0.0.1", port: srv.port, method: o.method ?? "GET", path: o.path, headers: { host: o.host ?? `127.0.0.1:${srv.port}`, ...o.headers } }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (c: Buffer) => chunks.push(c));
+      res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, body: Buffer.concat(chunks).toString("utf8") }));
+    });
+    req.on("error", reject);
+    req.end(o.body);
+  });
+}
+
+const SECRET_VALUE = "sk-test-DO-NOT-SHOW-123456";
+let tb: TestBot;
+let srv: AdminServer;
+let secrets: MemorySecrets;
+let qr: ReturnType<typeof createQrHolder>;
+let token: string;
+let cookie: string;
+let csrf: string;
+let deps: AdminDeps;
+const backups: string[] = [];
+
+/** Signs in as a browser would: ?t= then the cookies. */
+async function login(): Promise<void> {
+  const r = await send(srv, { path: `/?t=${token}` });
+  const set = (r.headers["set-cookie"] as string[]).map((c) => c.split(";")[0] ?? "");
+  cookie = set.join("; ");
+  csrf = (set.find((c) => c.startsWith("lgl_csrf=")) ?? "").slice("lgl_csrf=".length);
+}
+
+const get = (path: string): Promise<Res> => send(srv, { path, headers: { cookie } });
+const post = (path: string, fields: Record<string, string | string[]>, withCsrf = true): Promise<Res> => {
+  const p = new URLSearchParams();
+  if (withCsrf) p.set("_csrf", csrf);
+  for (const [k, v] of Object.entries(fields)) for (const x of Array.isArray(v) ? v : [v]) p.append(k, x);
+  return send(srv, { method: "POST", path, headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: p.toString() });
+};
+
+async function start(statusOverride?: Partial<ChannelStatus>): Promise<void> {
+  const bot = statusOverride
+    ? { status: () => ({ ...tb.bot.status(), channel: { ...tb.bot.status().channel, ...statusOverride } }), services: tb.bot.services }
+    : tb.bot;
+  deps = {
+    bot, channel: tb.channel, secrets, qr, dataDir: tb.dir, version: "9.9.9-test",
+    doctor: () => Promise.resolve([{ status: "ok" as const, textVi: "Mọi thứ ổn." }]),
+    featureInfo: (id) => (id === "echo" ? { titleVi: "Phản hồi thử", descriptionVi: "Trả lời lại để thử." } : undefined),
+    backupNow: () => {
+      backups.push("x");
+      return Promise.resolve({ file: join(tb.dir, "backups", "x.tar.gz"), bytes: 2048 });
+    },
+  };
+  srv = await startAdmin({ port: 0, host: "127.0.0.1", tokenFile: join(tb.dir, "config", "admin-token"), deps, clock: tb.clock, log: { info() {}, warn() {}, error() {} } });
+  token = readFileSync(join(tb.dir, "config", "admin-token"), "utf8").trim();
+}
+
+beforeEach(async () => {
+  tb = await createTestBot();
+  secrets = new MemorySecrets();
+  qr = createQrHolder(tb.clock);
+  backups.length = 0;
+  await start();
+});
+afterEach(async () => {
+  await srv.close();
+  await tb.close();
+});
+
+describe("access control", () => {
+  it("creates a 64-hex token file and puts the token in the returned url", () => {
+    expect(token).toMatch(/^[0-9a-f]{64}$/);
+    expect(srv.url).toBe(`http://127.0.0.1:${srv.port}/?t=${token}`);
+  });
+
+  it("answers 401 without a token and with a wrong one", async () => {
+    expect((await send(srv, { path: "/" })).status).toBe(401);
+    expect((await send(srv, { path: "/?t=" + "0".repeat(64) })).status).toBe(401);
+    expect((await send(srv, { path: "/api/status", headers: { authorization: "Bearer nope" } })).status).toBe(401);
+    expect((await send(srv, { path: "/", headers: { cookie: "lgl_admin=nope" } })).status).toBe(401);
+  });
+
+  it("answers 403 for a Host header that is not this machine's loopback address, even with a good token", async () => {
+    expect((await send(srv, { path: `/?t=${token}`, host: `evil.example:${srv.port}` })).status).toBe(403);
+    expect((await send(srv, { path: "/api/status", host: "127.0.0.1", headers: { authorization: `Bearer ${token}` } })).status).toBe(403);
+    expect((await send(srv, { path: "/api/status", host: `localhost:${srv.port}`, headers: { authorization: `Bearer ${token}` } })).status).toBe(200);
+  });
+
+  it("?t= signs in with an HttpOnly SameSite=Strict cookie and redirects to the address without the token", async () => {
+    const r = await send(srv, { path: `/zalo?t=${token}` });
+    expect(r.status).toBe(303);
+    expect(r.headers.location).toBe("/zalo");
+    const cookies = r.headers["set-cookie"] as string[];
+    const admin = cookies.find((c) => c.startsWith("lgl_admin="));
+    expect(admin).toContain("HttpOnly");
+    expect(admin).toContain("SameSite=Strict");
+    expect(admin).toContain("Path=/");
+    await login();
+    const page = await get("/");
+    expect(page.status).toBe(200);
+    expect(page.body).toContain("Bảng điều khiển Linglot");
+    expect(page.headers["content-security-policy"]).toBe("default-src 'self'; img-src 'self' data:; script-src 'self'");
+    expect(page.headers["x-frame-options"]).toBe("DENY");
+    expect(page.headers["referrer-policy"]).toBe("no-referrer");
+  });
+
+  it("a Bearer token works on the API and the page does not need a cookie for it", async () => {
+    const r = await send(srv, { path: "/api/status", headers: { authorization: `Bearer ${token}` } });
+    expect(r.status).toBe(200);
+    const body = JSON.parse(r.body) as { phase: string; version: string; queue: unknown; launcher: { connected: boolean } };
+    expect(body.phase).toBe("running");
+    expect(body.launcher.connected).toBe(false);
+    // The cookie is not an API credential: the API is for the command line and the launcher.
+    await login();
+    expect((await send(srv, { path: "/api/status", headers: { cookie } })).status).toBe(401);
+  });
+
+  it("refuses a POST without the CSRF field, with a wrong one, or without the CSRF cookie", async () => {
+    await login();
+    expect((await post("/bao-tri/sao-luu", {}, false)).status).toBe(403);
+    expect((await send(srv, { method: "POST", path: "/bao-tri/sao-luu", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: "_csrf=wrong" })).status).toBe(403);
+    expect((await send(srv, { method: "POST", path: "/bao-tri/sao-luu", headers: { cookie: cookie.split("; ")[0] ?? "", "content-type": "application/x-www-form-urlencoded" }, body: `_csrf=${csrf}` })).status).toBe(403);
+    expect(backups).toHaveLength(0);
+    expect((await post("/bao-tri/sao-luu", {})).status).toBe(303);
+    expect(backups).toHaveLength(1);
+  });
+
+  it("does not change state on GET and refuses other methods", async () => {
+    await login();
+    expect((await get("/bao-tri/sao-luu")).status).toBe(405);
+    expect((await send(srv, { method: "DELETE", path: "/", headers: { cookie } })).status).toBe(405);
+    expect(backups).toHaveLength(0);
+  });
+});
+
+describe("API", () => {
+  const auth = (): Record<string, string> => ({ authorization: `Bearer ${token}` });
+
+  it("/api/check runs the read-only channel contract and never sends", async () => {
+    const r = await send(srv, { path: "/api/check", headers: auth() });
+    expect(r.status).toBe(200);
+    const body = JSON.parse(r.body) as { results: { id: string; ok: boolean; skipped?: boolean }[] };
+    expect(body.results.map((x) => x.id)).toContain("start-status");
+    expect(tb.channel.sent).toHaveLength(0);
+  });
+
+  it("/api/update and /api/rollback pass on to the launcher; 503 when there is none", async () => {
+    expect((await send(srv, { method: "POST", path: "/api/update", headers: auth() })).status).toBe(503);
+    expect((await send(srv, { method: "POST", path: "/api/rollback", headers: auth() })).status).toBe(503);
+    expect((await send(srv, { method: "GET", path: "/api/update", headers: auth() })).status).toBe(404);
+  });
+});
+
+describe("pages", () => {
+  beforeEach(login);
+
+  it("the status page shows the lights in Vietnamese", async () => {
+    const r = await get("/");
+    expect(r.body).toContain("Zalo: đã kết nối");
+    expect(r.body).toContain("Phiên bản 9.9.9-test");
+    expect(r.body).toContain("AI: chưa có khoá");
+    expect(r.body).toContain("Việc cần làm");
+  });
+
+  it("the settings page never contains a stored key's value, only whether it exists", async () => {
+    await secrets.set("AI_GEMINI_KEY", SECRET_VALUE);
+    await secrets.set("GITHUB_READ_TOKEN", SECRET_VALUE + "-gh", { expiresAt: "2027-03-01T16:59:59.000Z" });
+    secrets.metas.set("SMTP_URL", { setAt: "2026-12-18T03:00:00.000Z", unreadable: true });
+    const r = await get("/cai-dat");
+    expect(r.status).toBe(200);
+    expect(r.body).not.toContain(SECRET_VALUE);
+    expect(r.body).toContain("đã có");
+    expect(r.body).toContain("chưa có");
+    expect(r.body).toContain("không đọc được");
+    expect(r.body).toContain("hết hạn 2027-03-01");
+  });
+
+  it("saving a key stores it, and neither the redirect nor the page after it shows the value", async () => {
+    const r = await post("/cai-dat/khoa", { name: "GITHUB_READ_TOKEN", value: SECRET_VALUE, expiresAt: "2027-03-01" });
+    expect(r.status).toBe(303);
+    expect(r.body).not.toContain(SECRET_VALUE);
+    expect(secrets.values.get("GITHUB_READ_TOKEN")).toBe(SECRET_VALUE);
+    expect(secrets.metas.get("GITHUB_READ_TOKEN")?.expiresAt).toBe("2027-03-01T16:59:59.000Z");
+    const page = await get("/cai-dat");
+    expect(page.body).not.toContain(SECRET_VALUE);
+    expect(page.body).toContain("Đã lưu");
+    expect((await post("/cai-dat/khoa", { name: "NOT_A_KEY", value: "x" })).status).toBe(303);
+    expect(secrets.values.has("NOT_A_KEY")).toBe(false);
+  });
+
+  it("a switch to tự động without the confirm step leaves the mode unchanged; with it, it is recorded as the admin page", async () => {
+    const { modes } = tb.bot.services;
+    const before = modes.get("echo");
+    expect(before).toBe("shadow");
+    const ask = await post("/tinh-nang/doi-che-do", { feature: "echo", mode: "auto" });
+    expect(ask.status).toBe(200);
+    expect(ask.body).toContain("tự động");
+    expect(ask.body).toContain('name="confirm" value="yes"');
+    expect(modes.get("echo")).toBe("shadow");
+    expect((await post("/tinh-nang/doi-che-do", { feature: "echo", mode: "auto", confirm: "no" })).status).toBe(200);
+    expect(modes.get("echo")).toBe("shadow");
+
+    const done = await post("/tinh-nang/doi-che-do", { feature: "echo", mode: "auto", confirm: "yes" });
+    expect(done.status).toBe(303);
+    expect(modes.get("echo")).toBe("auto");
+    const row = tb.bot.services.db.prepare("SELECT set_by FROM feature_modes WHERE feature = 'echo'").get() as { set_by: string };
+    expect(row.set_by).toBe("admin-page");
+  });
+
+  it("other modes change at once; an unknown feature or mode is refused", async () => {
+    expect((await post("/tinh-nang/doi-che-do", { feature: "echo", mode: "confirm" })).status).toBe(303);
+    expect(tb.bot.services.modes.get("echo")).toBe("confirm");
+    await post("/tinh-nang/doi-che-do", { feature: "echo", mode: "bogus" });
+    await post("/tinh-nang/doi-che-do", { feature: "nope", mode: "off" });
+    expect(tb.bot.services.modes.get("echo")).toBe("confirm");
+    expect((await get("/tinh-nang")).body).toContain("Phản hồi thử");
+  });
+
+  it("escapes group names (a name with a script tag is shown as text)", async () => {
+    tb.channel.groups = [{ id: "g1", name: "<script>alert(1)</script> & \"Lớp\"", memberCount: 3 }];
+    const r = await get("/cai-dat");
+    expect(r.body).not.toContain("<script>alert(1)");
+    expect(r.body).toContain("&lt;script&gt;alert(1)&lt;/script&gt; &amp; &quot;Lớp&quot;");
+  });
+
+  it("saves the pinned groups into machine.yaml, keeps the other keys and applies the control group at once", async () => {
+    tb.channel.groups = [{ id: "g1", name: "Điều hành", memberCount: 3 }, { id: "g2", name: "Thử nghiệm", memberCount: 2 }];
+    expect((await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "g1" })).status).toBe(303);
+    expect(readFileSync(join(tb.dir, "config", "machine.yaml"), "utf8")).toContain("control");
+    await post("/cai-dat/nhom", { controlGroupId: "nope", testGroupId: "g2" });
+    expect(tb.bot.services.machine.controlGroupId).toBe("control");
+    await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "g2" });
+    const yaml = readFileSync(join(tb.dir, "config", "machine.yaml"), "utf8");
+    expect(yaml).toMatch(/controlGroupId: g1/);
+    expect(yaml).toMatch(/testGroupId: g2/);
+    expect(yaml).toMatch(/host: dev/);
+    expect(existsSync(join(tb.dir, "config", "machine.yaml.tmp"))).toBe(false);
+    expect(tb.bot.services.machine.controlGroupId).toBe("g1");
+  });
+
+  it("ticks bql only for members of the control group and never touches anyone else", async () => {
+    tb.channel.members.set("control", [
+      { id: "u1", displayName: "Cô Lan", isSelf: false },
+      { id: "u2", displayName: "Thầy Nam", isSelf: false },
+      { id: "bot", displayName: "Linglot", isSelf: true },
+    ]);
+    tb.bot.services.directory.grantRole("outsider", "bql");
+    expect((await get("/cai-dat")).body).toContain("Cô Lan");
+    await post("/cai-dat/nguoi", { member: ["u1", "u2", "outsider"], bql: ["u1", "outsider"] });
+    const dir = tb.bot.services.directory;
+    expect(dir.hasRole("u1", "bql")).toBe(true);
+    expect(dir.hasRole("u2", "bql")).toBe(false);
+    await post("/cai-dat/nguoi", { member: ["u1", "u2"], bql: ["u2"] });
+    expect(dir.hasRole("u1", "bql")).toBe(false);
+    expect(dir.hasRole("u2", "bql")).toBe(true);
+    expect(dir.hasRole("outsider", "bql")).toBe(true);
+  });
+
+  it("lists overrides and resets one", async () => {
+    tb.bot.services.settings.setOverride("outbox", "globalPerDay", 1200, "person:x", "thử");
+    expect((await get("/cai-dat")).body).toContain("outbox.globalPerDay");
+    await post("/cai-dat/dat-lai", { scope: "outbox", path: "globalPerDay", classId: "" });
+    expect(tb.bot.services.settings.overrides()).toHaveLength(0);
+  });
+
+  it("shows the QR as a data URL while sign-in is needed, and says so when connected", async () => {
+    expect((await get("/zalo")).body).toContain("Đã đăng nhập");
+    await srv.close();
+    await start({ connected: false, needsQr: true });
+    await login();
+    const wait = await get("/zalo");
+    expect(wait.body).toContain("Đang chờ mã QR");
+    qr.set(Buffer.from("PNGDATA"));
+    const r = await get("/zalo");
+    expect(r.body).toContain(`src="data:image/png;base64,${Buffer.from("PNGDATA").toString("base64")}"`);
+    expect(r.body).toContain('data-refresh="5"');
+    expect(r.body).toContain("Cần quét mã QR");
+    expect((await get("/static/admin.js")).body).toContain("location.reload");
+  });
+
+  it("the maintenance page asks to confirm a rollback and reports when no launcher is attached", async () => {
+    const m = await get("/bao-tri");
+    expect(m.body).toContain("Không nối được với trình cập nhật");
+    const ask = await post("/bao-tri/quay-lai", {});
+    expect(ask.status).toBe(200);
+    expect(ask.body).toContain("Quay lại bản trước?");
+  });
+
+  it("restore and move need the typed confirmation and only accept files listed in data/backups", async () => {
+    deps.restore = () => Promise.reject(new Error("must not run"));
+    deps.move = () => Promise.reject(new Error("must not run"));
+    mkdirSync(join(tb.dir, "backups"), { recursive: true });
+    writeFileSync(join(tb.dir, "backups", "a.tar.gz"), "x");
+    await post("/bao-tri/khoi-phuc", { file: "a.tar.gz", typed: "" });
+    await post("/bao-tri/khoi-phuc", { file: "../config/machine.yaml", typed: "KHOI PHUC" });
+    await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "" });
+    await post("/bao-tri/chuyen-may", { passphrase: "ngan", passphrase2: "ngan", typed: "CHUYEN MAY" });
+    await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "khac-hoan-toan", typed: "CHUYEN MAY" });
+    // none of the calls above ran the operations (they would reject, and a rejection would flash an error about a failure)
+    const calls: string[] = [];
+    deps.restore = (f) => (calls.push(`restore:${f}`), Promise.resolve());
+    deps.move = (p) => (calls.push(`move:${p.length}`), Promise.resolve(join(tb.dir, "backups", "move.lglbk")));
+    await post("/bao-tri/khoi-phuc", { file: "a.tar.gz", typed: "khoi phuc" });
+    await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYỂN MÁY" });
+    expect(calls).toEqual(["restore:a.tar.gz", "move:15"]);
+  });
+});
+
+describe("support bundle", () => {
+  function readZip(buf: Buffer): Map<string, Buffer> {
+    const out = new Map<string, Buffer>();
+    const end = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+    const count = buf.readUInt16LE(end + 10);
+    let p = buf.readUInt32LE(end + 16);
+    for (let i = 0; i < count; i++) {
+      const method = buf.readUInt16LE(p + 10);
+      const size = buf.readUInt32LE(p + 20);
+      const nameLen = buf.readUInt16LE(p + 28);
+      const local = buf.readUInt32LE(p + 42);
+      const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
+      const start = local + 30 + buf.readUInt16LE(local + 26);
+      expect(method).toBe(8);
+      out.set(name, inflateRawSync(buf.subarray(start, start + size)));
+      p += 46 + nameLen;
+    }
+    return out;
+  }
+
+  it("holds the last 3 days of logs, health.json and the doctor output, and nothing secret", () => {
+    const dir = tb.dir;
+    mkdirSync(join(dir, "logs"), { recursive: true });
+    // the test clock is Monday 2026-12-21, Vietnam time
+    for (const d of ["2026-12-17", "2026-12-18", "2026-12-19", "2026-12-20", "2026-12-21"]) writeFileSync(join(dir, "logs", `bot-${d}.log`), `log ${d}\n`);
+    writeFileSync(join(dir, "logs", "notes.txt"), "not a log");
+    mkdirSync(join(dir, "config"), { recursive: true });
+    writeFileSync(join(dir, "config", "secrets.enc"), "SECRET");
+    const r = buildSupportZip({ dataDir: dir, clock: tb.clock, version: "1.2.3", doctor: [{ status: "warn", textVi: "Chưa có khoá AI.", fixVi: "Nhập khoá." }] });
+    const files = readZip(readFileSync(r.file));
+    expect([...files.keys()].sort()).toEqual(["doctor.txt", "health.json", "logs/bot-2026-12-19.log", "logs/bot-2026-12-20.log", "logs/bot-2026-12-21.log", "thong-tin.txt"]);
+    expect(files.get("doctor.txt")?.toString()).toContain("Chưa có khoá AI.");
+    expect(files.get("logs/bot-2026-12-20.log")?.toString()).toBe("log 2026-12-20\n");
+    for (const content of files.values()) expect(content.toString()).not.toContain("SECRET");
+    expect(r.file).toContain(join(dir, "support"));
+  });
+
+  it("the button saves the bundle under data/support and e-mails it when e-mail is set up", async () => {
+    await login();
+    const mails: string[] = [];
+    deps.sendSupport = (m) => (mails.push(m.file), Promise.resolve("sent"));
+    expect((await post("/bao-tri/bao-loi", {})).status).toBe(303);
+    expect(mails).toHaveLength(1);
+    expect(mails[0]).toMatch(/support[\\/]linglot-bao-loi-.*\.zip$/);
+    expect(existsSync(mails[0] ?? "")).toBe(true);
+    expect((await get("/bao-tri")).body).toContain("Đã gửi gói báo lỗi");
+    deps.sendSupport = undefined as never;
+    delete (deps as { sendSupport?: unknown }).sendSupport;
+    await post("/bao-tri/bao-loi", {});
+    expect((await get("/bao-tri")).body).toContain("Chưa cài e-mail");
+  });
+});

@@ -72,7 +72,7 @@ export class TelegramSink implements AlertSink {
 }
 
 export type MailTransport = {
-  sendMail(m: { from: string; to: string[]; subject: string; text: string }): Promise<unknown>;
+  sendMail(m: { from: string; to: string[]; subject: string; text: string; attachments?: { filename: string; path: string }[] }): Promise<unknown>;
 };
 
 export class EmailSink implements AlertSink {
@@ -117,7 +117,16 @@ export class EmailSink implements AlertSink {
     return transport;
   }
 
-  async send(a: Alert): Promise<"sent" | "skipped"> {
+  send(a: Alert): Promise<"sent" | "skipped"> {
+    return this.deliver({ subject: `[Linglot] ${a.titleVi}`, text: a.detailVi });
+  }
+
+  /** E-mails a file (the admin page's support bundle) to the same recipients. "skipped" when e-mail is not set up. */
+  sendFile(m: { subject: string; text: string; file: string; filename: string }): Promise<"sent" | "skipped"> {
+    return this.deliver({ subject: m.subject, text: m.text, attachments: [{ filename: m.filename, path: m.file }] });
+  }
+
+  private async deliver(m: { subject: string; text: string; attachments?: { filename: string; path: string }[] }): Promise<"sent" | "skipped"> {
     const c = await this.config();
     if (!c) {
       if (!this.warned) {
@@ -127,7 +136,7 @@ export class EmailSink implements AlertSink {
       return "skipped";
     }
     try {
-      await this.transportFor(c.url).sendMail({ from: c.from, to: c.to, subject: `[Linglot] ${a.titleVi}`, text: a.detailVi });
+      await this.transportFor(c.url).sendMail({ from: c.from, to: c.to, ...m });
     } catch (err) {
       // SMTP errors can echo the connection URL, which holds the password.
       const code = err instanceof Error && "code" in err ? String((err as { code: unknown }).code) : "error";

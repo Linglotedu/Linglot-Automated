@@ -6,5 +6,14 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
-  "engines": { "node": ">=24.24.0 <25" }
+  "engines": { "node": ">=24.24.0 <25" },
+  "dependencies": {
+    "@linglot/core": "0.0.0",
+    "@linglot/host": "0.0.0",
+    "@linglot/runtime": "0.0.0",
+    "yaml": "2.9.1"
+  },
+  "devDependencies": {
+    "@linglot/testkit": "0.0.0"
+  }
 }

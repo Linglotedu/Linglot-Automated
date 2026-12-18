@@ -1,0 +1,57 @@
+import type { Channel, Clock, DoctorLine } from "@linglot/core";
+import type { SecretStore } from "@linglot/host";
+import type { Bot, BotServices } from "@linglot/runtime";
+
+/** The newest QR code the channel produced (the Zalo channel's `onQr` writes here). */
+export interface QrHolder {
+  set(png: Buffer): void;
+  latest(): { png: Buffer; at: Date } | undefined;
+  clear(): void;
+}
+
+export function createQrHolder(clock: Pick<Clock, "now">): QrHolder {
+  let current: { png: Buffer; at: Date } | undefined;
+  return {
+    set: (png) => {
+      current = { png, at: clock.now() };
+    },
+    latest: () => current,
+    clear: () => {
+      current = undefined;
+    },
+  };
+}
+
+/** What the "Báo lỗi cho Tri" button hands over for e-mailing. */
+export type SupportMail = { subjectVi: string; textVi: string; file: string };
+
+/**
+ * Everything the admin page needs from the running bot. `bot` is what `compose` returned; the rest are the machine's
+ * own pieces. Operations that need more than the bot (restore, move, e-mail with an attachment) are optional: when
+ * one is missing the page says it is not available and what to do instead.
+ */
+export type AdminDeps = {
+  bot: Pick<Bot, "status"> & { services: Pick<BotServices, "modes" | "settings" | "drafts" | "directory" | "launcher" | "db" | "machine"> };
+  channel: Channel;
+  secrets: SecretStore;
+  qr: QrHolder;
+  dataDir: string;
+  version: string;
+  /** The doctor's lines (the same ones `doctor` prints). */
+  doctor(): Promise<DoctorLine[]>;
+  /** Title and plain description of a feature for the Tính năng page; unknown features show their id. */
+  featureInfo?(id: string): { titleVi: string; descriptionVi?: string } | undefined;
+  backupNow(): Promise<{ file: string; bytes: number }>;
+  /** Restores a file from `data/backups` (the bot must be stopped for a whole-file restore, so the composer decides). */
+  restore?(file: string, passphrase?: string): Promise<void>;
+  /** Prepares a machine move (encrypted archive with secrets, MOVED.txt, service disabled and stopped). Returns the archive path. */
+  move?(passphrase: string): Promise<string>;
+  /** E-mails the support bundle through the e-mail alert sink. "skipped" when e-mail is not set up. */
+  sendSupport?(mail: SupportMail): Promise<"sent" | "skipped">;
+};
+
+export type AdminLog = {
+  info(obj: Record<string, unknown>, msg: string): void;
+  warn(obj: Record<string, unknown>, msg: string): void;
+  error(obj: Record<string, unknown>, msg: string): void;
+};

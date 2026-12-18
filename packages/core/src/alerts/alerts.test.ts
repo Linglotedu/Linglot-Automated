@@ -318,6 +318,15 @@ describe("EmailSink", () => {
     expect(factory).not.toHaveBeenCalled();
   });
 
+  it("sends a file as an attachment to the same recipients", async () => {
+    const sendMail = vi.fn(async () => ({}));
+    const sink = new EmailSink({ getSecret, getRecipients: () => ["tri@linglot.test"], transportFactory: () => ({ sendMail }) });
+    expect(await sink.sendFile({ subject: "Báo lỗi", text: "Gói đính kèm", file: "C:/dữ liệu/b.zip", filename: "b.zip" })).toBe("sent");
+    expect(sendMail).toHaveBeenCalledWith({ from: "alerts@linglot.test", to: ["tri@linglot.test"], subject: "Báo lỗi", text: "Gói đính kèm", attachments: [{ filename: "b.zip", path: "C:/dữ liệu/b.zip" }] });
+    const none = new EmailSink({ getSecret: async () => undefined, getRecipients: () => ["a@b.test"], transportFactory: () => ({ sendMail }) });
+    expect(await none.sendFile({ subject: "s", text: "t", file: "f", filename: "f" })).toBe("skipped");
+  });
+
   it("hides the password when the transport fails", async () => {
     const sink = new EmailSink({ getSecret, getRecipients: () => ["a@b.test"], transportFactory: () => ({ sendMail: async () => { throw Object.assign(new Error("auth failed for smtps://u:p%40ss@h"), { code: "EAUTH" }); } }) });
     await expect(sink.send(alert)).rejects.toThrow("E-mail send failed (EAUTH)");
