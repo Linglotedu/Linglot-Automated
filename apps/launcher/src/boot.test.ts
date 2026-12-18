@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -60,6 +60,36 @@ describe("boot shim", () => {
     pointer("1.0.0");
     mkdirSync(dir, { recursive: true });
     expect(await runBoot(dir, deps(() => ({ code: 1, takes: 100 })))).toBe(1);
+    expect(ran).toEqual(["1.0.0"]);
+  });
+
+  it("falls back to the last launcher it ran when current.txt is empty, repairs it and leaves a warn alert", async () => {
+    const root = mkdtempSync(join(tmpdir(), "Linglot Test boot root "));
+    try {
+      const bin = join(root, "bin", "launcher");
+      mkdirSync(join(bin, "1.0.0"), { recursive: true });
+      writeFileSync(join(bin, "1.0.0", "launcher.mjs"), "");
+      writeFileSync(join(bin, "current.txt"), "1.0.0\n");
+      const d = { run: (): Promise<number> => Promise.resolve(0), now: () => t, log: () => undefined };
+      t = 0;
+      await runBoot(bin, { ...d, run: () => ((t += 3_600_000), Promise.resolve(0)) });
+      writeFileSync(join(bin, "current.txt"), "");
+      const ranFiles: string[] = [];
+      await runBoot(bin, { ...d, run: (f) => (ranFiles.push(f), Promise.resolve(0)) });
+      expect(ranFiles).toEqual([join(bin, "1.0.0", "launcher.mjs")]);
+      expect(readFileSync(join(bin, "current.txt"), "utf8").trim()).toBe("1.0.0");
+      const files = readdirSync(join(root, "data", "alerts", "pending"));
+      expect(files).toHaveLength(1);
+      expect(readFileSync(join(root, "data", "alerts", "pending", files[0]!), "utf8")).toContain("1.0.0");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("carries on without revert protection when boot-state.json cannot be saved", async () => {
+    pointer("1.0.0");
+    mkdirSync(join(dir, "boot-state.json"));
+    expect(await runBoot(dir, deps(() => ({ code: 0, takes: 1_000 })))).toBe(0);
     expect(ran).toEqual(["1.0.0"]);
   });
 });

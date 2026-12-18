@@ -1,9 +1,11 @@
 import { fork as nodeFork } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { idleHandler, parseBotMessage, writeUpdateStatus, type LauncherMessage, type RequestHandler } from "./ipc.js";
 import type { LogFn } from "./log.js";
-import { readPointer, versionDir } from "./pointer.js";
+import { writePendingAlert } from "./alerts.js";
+import { readManifest } from "./manifest.js";
+import { newestVersion, readPointer, versionDir, writePointer } from "./pointer.js";
 import type { Notify } from "./telegram.js";
 
 const SECOND = 1000;
@@ -19,6 +21,7 @@ export const HEARTBEAT_CHECK_MS = 30 * SECOND;
 export const STALE_MS = 3 * MINUTE;
 export const STALE_STARTING_MS = 10 * MINUTE;
 export const STOP_GRACE_MS = 30 * SECOND;
+export const STOP_AFTER_KILL_MS = 10 * SECOND;
 export const CRASH_LOOP_COUNT = 5;
 export const CRASH_LOOP_WINDOW_MS = 30 * MINUTE;
 
@@ -77,6 +80,7 @@ export class Supervisor {
   private crashTimes: number[] = [];
   private quickZeroExits: number[] = [];
   private lastAlertAt: number | undefined;
+  private pointerAlertAt: number | undefined;
   private shutdown = false;
 
   constructor(private readonly o: SupervisorOptions) {
@@ -113,11 +117,8 @@ export class Supervisor {
     this.restartTimer = undefined;
     if (this.shutdown || this.child) return;
     if (existsSync(this.movedFile)) return this.idleUntilMoved("MOVED.txt present; the bot is not started");
-    const version = readPointer(this.o.root);
-    if (version === null) {
-      this.log("current.txt is missing or unreadable; trying again in 1 min");
-      return this.later(MINUTE);
-    }
+    const version = readPointer(this.o.root) ?? this.recoverPointer();
+    if (version === null) return this.later(MINUTE);
     const dir = versionDir(this.o.root, version);
     const script = join(dir, "bot.mjs");
     let child: ChildLike;
@@ -149,6 +150,36 @@ export class Supervisor {
     this.armWatch();
   }
 
+  /** current.txt is unreadable: use the newest installed version that has a manifest, repair the pointer, and warn (at most every 30 min). */
+  private recoverPointer(): string | null {
+    const now = this.timers.now();
+    const found = newestVersion(join(this.o.root, "versions"), "bot.mjs", (d) => {
+      try {
+        return readManifest(d).build;
+      } catch {
+        return undefined;
+      }
+    });
+    this.log(found === null ? "current.txt is unreadable and no installed version was found" : `current.txt is unreadable; using version ${found}`);
+    if (this.pointerAlertAt === undefined || now - this.pointerAlertAt >= CRASH_LOOP_WINDOW_MS) {
+      this.pointerAlertAt = now;
+      writePendingAlert(this.dataDir, {
+        level: "warn",
+        key: "launcher.pointer-broken",
+        titleVi: "Tệp con trỏ phiên bản bị hỏng",
+        detailVi: found === null ? "Tệp con trỏ phiên bản bị hỏng và không tìm thấy bản cài đặt nào để dùng. Bot chưa chạy; cần cài lại hoặc báo Tri." : `Tệp con trỏ phiên bản bị hỏng, đã dùng bản ${found}`,
+      }, now);
+    }
+    if (found !== null) {
+      try {
+        writePointer(this.o.root, found);
+      } catch {
+        // the fallback still runs this time
+      }
+    }
+    return found;
+  }
+
   private onExit(code: number | null, child: ChildLike | undefined, startedAt: number): void {
     const now = this.timers.now();
     const uptime = now - startedAt;
@@ -170,8 +201,8 @@ export class Supervisor {
       this.crashFailures = 0;
       this.lockedFailures = 0;
     }
-    if (intent === "recycle") return this.crashed(code, now);
     if (code === 2) return this.idleUntilMoved("the data folder was moved (exit code 2); idling");
+    if (intent === "recycle") return this.crashed(code, now);
     if (code === 3) {
       const delay = LOCKED_BACKOFF_MS[Math.min(this.lockedFailures++, LOCKED_BACKOFF_MS.length - 1)]!;
       this.log(`start refused (exit code 3); trying again in ${Math.round(delay / SECOND)} s`);
@@ -206,15 +237,7 @@ export class Supervisor {
   private raiseCrashLoop(count: number, code: number | null, now: number): void {
     const titleVi = "Bot Linglot liên tục bị lỗi";
     const detailVi = `Bot đã dừng bất thường ${count} lần trong 30 phút gần nhất (mã thoát cuối: ${code ?? "không rõ"}). Bộ khởi chạy vẫn thử lại mỗi 10 phút. Xem nhật ký trong thư mục data\\logs.`;
-    try {
-      const dir = join(this.dataDir, "alerts", "pending");
-      mkdirSync(dir, { recursive: true });
-      const name = `${new Date(now).toISOString().replace(/[-:.]/g, "")}-launcher-crash-loop.json`;
-      writeFileSync(join(dir, `${name}.tmp`), JSON.stringify({ level: "critical", key: "launcher.crash-loop", titleVi, detailVi, at: new Date(now).toISOString() }));
-      renameSync(join(dir, `${name}.tmp`), join(dir, name));
-    } catch (err) {
-      this.log(`could not write the crash-loop alert file: ${err instanceof Error ? err.message : String(err)}`);
-    }
+    if (!writePendingAlert(this.dataDir, { level: "critical", key: "launcher.crash-loop", titleVi, detailVi }, now)) this.log("could not write the crash-loop alert file");
     this.log(`crash loop: ${count} crashes in 30 min; alert written`);
     void this.o.notify?.(`${titleVi}\n${detailVi}`);
   }
@@ -297,6 +320,11 @@ export class Supervisor {
       } catch {
         // already gone
       }
+      // A process that survives the kill must not hold shutdown forever.
+      this.killTimer = this.timers.setTimeout(() => {
+        this.log("the bot did not exit after the kill; giving up waiting");
+        this.exitWaiter?.resolve();
+      }, STOP_AFTER_KILL_MS);
     }, STOP_GRACE_MS);
     return this.exitWaiter.promise;
   }

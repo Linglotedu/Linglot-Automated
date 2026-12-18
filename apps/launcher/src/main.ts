@@ -13,6 +13,10 @@ const dataDir = process.env.LINGLOT_DATA ?? join(root, "data");
 const log = dailyLog(dataDir);
 const supervisor = new Supervisor({ root, dataDir, nodeExe: process.execPath, log, notify: telegramNotifier({ dataDir, log }) });
 
+// A stray error must not take the supervisor down: log what it was (never the stack, which can hold paths and values) and carry on.
+process.on("uncaughtException", (err) => log(`uncaught exception: ${err.name}: ${err.message}`));
+process.on("unhandledRejection", (reason) => log(`unhandled rejection: ${reason instanceof Error ? `${reason.name}: ${reason.message}` : typeof reason}`));
+
 let stopping = false;
 const shutdown = (): void => {
   if (stopping) return;

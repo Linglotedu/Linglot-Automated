@@ -1,10 +1,35 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, writeSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 /** The file operations `writePointer` uses (injected in tests to interrupt it between the two steps). */
 export type PointerFs = { writeFileSync(path: string, data: string): void; renameSync(from: string, to: string): void };
 
-const REAL_FS: PointerFs = { writeFileSync: (p, d) => writeFileSync(p, d, "utf8"), renameSync };
+/** Writes and fsyncs, so a power cut cannot leave an empty file behind after the rename. */
+export function writeFileSynced(path: string, data: string): void {
+  const fd = openSync(path, "w");
+  try {
+    writeSync(fd, data);
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+/** Best effort: flush the directory entry (Windows refuses to open a directory; that is fine). */
+export function syncDir(dir: string): void {
+  try {
+    const fd = openSync(dir, "r");
+    try {
+      fsyncSync(fd);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    // not supported here
+  }
+}
+
+const REAL_FS: PointerFs = { writeFileSync: writeFileSynced, renameSync };
 
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
@@ -28,4 +53,23 @@ export function writePointer(root: string, version: string, fs: PointerFs = REAL
   const temp = `${file}.tmp`;
   fs.writeFileSync(temp, `${version}\n`);
   fs.renameSync(temp, file);
+  syncDir(dirname(file));
+}
+
+/**
+ * The newest `<parent>/<v>/<file>` on disk, for when the pointer is unreadable. `rank` returns a sort key for a version
+ * folder (undefined = not usable); the default is the file's modification time.
+ */
+export function newestVersion(parent: string, file: string, rank?: (dir: string) => number | undefined): string | null {
+  let best: { v: string; key: number } | undefined;
+  try {
+    for (const e of readdirSync(parent, { withFileTypes: true })) {
+      if (!e.isDirectory() || !VERSION.test(e.name) || !existsSync(join(parent, e.name, file))) continue;
+      const key = rank ? rank(join(parent, e.name)) : statSync(join(parent, e.name, file)).mtimeMs;
+      if (key !== undefined && (best === undefined || key > best.key)) best = { v: e.name, key };
+    }
+  } catch {
+    return null;
+  }
+  return best?.v ?? null;
 }

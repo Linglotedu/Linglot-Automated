@@ -344,3 +344,60 @@ describe("requests from the bot", () => {
     expect(last().sent).toEqual([]);
   });
 });
+
+describe("a broken pointer", () => {
+  const manifest = (v: string, build: number): void => {
+    mkdirSync(join(root, "versions", v), { recursive: true });
+    writeFileSync(join(root, "versions", v, "bot.mjs"), "");
+    writeFileSync(join(root, "versions", v, "manifest.json"), JSON.stringify({ version: v, build, commit: "c", node: "24.24.0", minLauncher: "1.0.0", createdAt: "2026-12-18T00:00:00Z" }));
+  };
+
+  it("starts the installed version with the highest build, repairs current.txt and leaves a warn alert", () => {
+    manifest("1.0.0", 5);
+    manifest("1.1.0", 9);
+    writeFileSync(join(root, "current.txt"), "");
+    make().start();
+    expect(forks[0]!.file).toBe(join(root, "versions", "1.1.0", "bot.mjs"));
+    expect(readFileSync(join(root, "current.txt"), "utf8").trim()).toBe("1.1.0");
+    const f = readdirSync(data("alerts", "pending"));
+    expect(f).toHaveLength(1);
+    const alert = JSON.parse(readFileSync(data("alerts", "pending", f[0]!), "utf8")) as { level: string; detailVi: string };
+    expect(alert.level).toBe("warn");
+    expect(alert.detailVi).toContain("1.1.0");
+  });
+
+  it("warns and keeps retrying when no installed version is usable", () => {
+    writeFileSync(join(root, "current.txt"), "");
+    make().start();
+    expect(children).toHaveLength(0);
+    expect(readdirSync(data("alerts", "pending"))).toHaveLength(1);
+    timers.advance(60_000);
+    expect(readdirSync(data("alerts", "pending"))).toHaveLength(1);
+  });
+});
+
+describe("stop and recycle limits", () => {
+  it("stop() resolves 10 s after the kill even when the process never exits", async () => {
+    const s = make();
+    s.start();
+    last().kill = () => true;
+    const done = s.stop();
+    timers.advance(30_000);
+    timers.advance(10_000);
+    await done;
+    expect(s.state).toBe("stopped");
+  });
+
+  it("goes idle on exit code 2 even while the bot is being recycled", () => {
+    const s = make();
+    s.start();
+    heartbeat(0);
+    timers.advance(3.5 * 60_000);
+    mkdirSync(data(), { recursive: true });
+    writeFileSync(data("MOVED.txt"), "x");
+    last().exit(2);
+    timers.advance(10 * 60_000);
+    expect(children).toHaveLength(1);
+    expect(s.state).toBe("moved");
+  });
+});
