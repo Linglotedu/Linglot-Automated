@@ -197,13 +197,16 @@ export async function latestRelease(o: GithubOptions): Promise<LatestRelease | n
 }
 
 /**
- * One update note: "Bản <v>: <body>". A body split into languages starts with a `<!-- vi -->` line; that line stays
- * first and on its own (the dashboard reads markers only as whole lines), with "Bản <v>:" on the next line.
+ * One update note: "Bản <v>: <body>". A body split into languages has a `<!-- vi -->` line (the first line whose trimmed
+ * text is the marker, the same rule as the dashboard's parser in packages/core/src/i18n/notes.ts); that line stays on
+ * its own with "Bản <v>:" on the next line, and any lines before it (a preface added on GitHub) are kept.
  */
 export function noteOf(version: string, body: string | undefined): string {
   if (!body) return `Bản ${version}`;
-  const m = /^<!-- vi -->\r?\n/u.exec(body);
-  return m ? `<!-- vi -->\nBản ${version}:\n${body.slice(m[0].length)}` : `Bản ${version}: ${body}`;
+  const lines = body.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.trim() === "<!-- vi -->");
+  if (at < 0) return `Bản ${version}: ${body}`;
+  return [...lines.slice(0, at), "<!-- vi -->", `Bản ${version}:`, ...lines.slice(at + 1)].join("\n");
 }
 
 /** The release functions the updater uses, bound to one repository. The token is read for each call (it may change). */

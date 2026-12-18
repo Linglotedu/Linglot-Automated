@@ -87,6 +87,9 @@ const VOCATIVES = new Set(["cô", "em", "chị", "anh", "thầy"]);
 /** A word that turns the answer into a question or a no ("đúng hả", "phải không", "đúng chưa"). */
 const QUESTION_WORDS = new Set(["hả", "à", "á", "chưa", "không", "ko", "hông", "sao"]);
 
+/** Words that answer nothing ("ok" is an approval word, never a yes; it neither confirms nor closes a question). */
+const NO_CONTENT = new Set(["ok", "oke", "okay"]);
+
 /** Two commands this close are a tie: both are offered, nothing is asked. */
 const TIE = 0.06;
 const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
@@ -114,6 +117,14 @@ export function isYesAnswer(text: string, names: string[]): boolean {
   while (i < j && around(words[i]!)) i++;
   while (j > i && around(words[j - 1]!)) j--;
   return YES_ANSWERS.has(words.slice(i, j).filter((w) => !PARTICLES.has(w)).join(" "));
+}
+
+/**
+ * True when `text` has a word that says something: not only particles, forms of address, the bot's name, emoji or "ok"
+ * ("dạ", "cô ơi", "vâng ạ", "👍"). Such a message is no answer, so it leaves an open question open.
+ */
+function hasContent(text: string, names: string[]): boolean {
+  return rawWords(text, names).some((w) => !PARTICLES.has(w) && !VOCATIVES.has(w) && !NO_CONTENT.has(w));
 }
 
 /** Every incoming event enters the bot here. */
@@ -249,7 +260,12 @@ export class Pipeline {
     // "đúng" / "correct" to this person's open "Did you mean…?" in this thread runs the command it named (through the bus,
     // which checks the permission again).
     const confirmed = this.takeSuggestion(e, text, me.names);
-    if (confirmed === "none") return;
+    if (confirmed === "keep") return;
+    if (confirmed === "none") {
+      // A yes to me with nothing open (closed by another message, or expired): say so once, never stay silent.
+      if (level === "addressed") this.reply(e, this.core("suggest-closed", {}), "suggest");
+      return;
+    }
     if (confirmed) {
       const outcome = await this.d.commands.run({ action: confirmed.action, args: confirmed.args, requester, reason: `suggestion confirmed by message ${e.msgId}` });
       if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
@@ -273,11 +289,14 @@ export class Pipeline {
 
   /**
    * The open suggestion this "yes" answers, removed. "none" when the text is a yes with nothing (unexpired) to confirm:
-   * it is an answer, never a command to guess at. undefined when the text is no yes.
+   * it is an answer, never a command to guess at. "keep" when the text has no content word ("dạ", "cô ơi", "👍") while
+   * a question is open: the question stays open and nothing else happens. undefined when the text is no yes.
    */
-  private takeSuggestion(e: IncomingEvent, text: string, names: string[]): PendingSuggestion | "none" | undefined {
+  private takeSuggestion(e: IncomingEvent, text: string, names: string[]): PendingSuggestion | "none" | "keep" | undefined {
     const key = `${e.threadId}\u0000${e.senderId}`;
     if (!isYesAnswer(text, names)) {
+      const open = this.suggestions.get(key);
+      if (open && open.until > this.d.clock.now().getTime() && !hasContent(text, names)) return "keep";
       // Anything else this person writes here (a no, a question, other talk, addressed or not) closes their question.
       this.suggestions.delete(key);
       return undefined;

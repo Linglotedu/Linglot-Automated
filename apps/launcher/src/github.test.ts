@@ -161,3 +161,10 @@ describe("noteOf (one update note)", () => {
     expect(noteOf("1", undefined)).toBe("Bản 1");
   });
 });
+
+describe("noteOf finds the marker as the dashboard parser does", () => {
+  it("accepts spaces, a CR or a BOM around the marker and keeps lines before it", () => {
+    expect(noteOf("7", "\uFEFF<!-- vi --> \r\nSửa lỗi.\r\n<!-- en -->\r\nFix.")).toBe("<!-- vi -->\nBản 7:\nSửa lỗi.\n<!-- en -->\nFix.");
+    expect(noteOf("7", "Cần khởi động lại máy.\n\n<!-- vi -->\nSửa lỗi.\n<!-- en -->\nFix.")).toBe("Cần khởi động lại máy.\n\n<!-- vi -->\nBản 7:\nSửa lỗi.\n<!-- en -->\nFix.");
+  });
+});

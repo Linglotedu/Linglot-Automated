@@ -883,6 +883,42 @@ describe("control-room: English commands and forgiving typing", () => {
     },
   );
 
+  it.each(["dạ", "cô ơi", "vâng ạ", "dạ vâng", "ừ", "👍", "ok", "Linglot"])("keeps the question open after %j, so 'đúng rồi ạ' runs it", async (filler) => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.flush();
+    await t.say(CONTROL, BQL, filler);
+    await t.flush();
+    await t.say(CONTROL, BQL, "đúng rồi ạ");
+    await t.flush();
+    expect(statusReplies(t)).toHaveLength(1);
+  });
+
+  it("closes the question after 'không', so 'đúng rồi' runs nothing", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.flush();
+    await t.say(CONTROL, BQL, "không");
+    await t.flush();
+    await t.say(CONTROL, BQL, "đúng rồi");
+    await t.flush();
+    expect(statusReplies(t)).toHaveLength(0);
+  });
+
+  it("tells an addressed yes once that the question has closed; an unaddressed one stays silent", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.flush();
+    await t.say(CONTROL, BQL, "không");
+    await t.say(CONTROL, BQL, "đúng rồi");
+    await t.flush();
+    const before = textsTo(t, CONTROL).length;
+    await t.say(CONTROL, BQL, "Linglot đúng");
+    await t.flush();
+    expect(statusReplies(t)).toHaveLength(0);
+    expect(textsTo(t, CONTROL).slice(before)).toEqual([expect.stringContaining("đã đóng")]);
+  });
+
   it.each(["đúng rồi cô", "dạ đúng rồi cô ạ", "chính xác", "Linglot đúng rồi cô"])("takes %j as yes", async (answer) => {
     const t = await start();
     await t.say(CONTROL, BQL, "Linglot tình hình");

@@ -58,7 +58,7 @@ To change a level:
 
 1. Press the level you want in that feature's box.
 2. If you chose **automatic**, the page asks "Switch … to automatic?". Press **Yes, switch to automatic**, or **No, go back**.
-3. The page confirms "… is now at the level …".
+3. The page confirms "“…” is now set to “…”."
 
 **Drafts.** Under each box is a line "… drafts (the 5 newest shown)". Click it to open a table: **When**, **Group**, **Draft text**. This is what the bot *would* send at the automatic level. Read the drafts every day during the first week, and only move up once they have been right for several days in a row.
 
@@ -122,7 +122,7 @@ A correctly typed command always works, whether or not you address the bot. When
   Did you mean “Status”? Reply 'correct'.
   ```
 
-  Reply `correct` (or `đúng`, `dạ đúng`, `đúng rồi`) within 10 minutes and the bot does it. Only the person who typed the command can answer that question. Do not answer "ok" or "yes": those words are for approvals (#A). While an approval is waiting for you in the group, the bot does not ask; it only shows how to type the command.
+  Reply `correct` (or `đúng`, `dạ đúng`, `đúng rồi`) within 10 minutes and the bot does it. Only the person who typed the command can answer that question. Do not answer "ok" or "yes": those words are for approvals (#A). A message with only "dạ", "vâng", "cô ơi" or an emoji leaves the question open; a message that says something else (for example "không", "thôi", another command) closes it. If you address the bot with "correct" after the question has closed, it says "That “Did you mean…?” question has closed. Please type the command again." While an approval is waiting for you in the group, the bot does not ask; it only shows how to type the command.
 - A command that **sends, cancels or changes** something never runs on a guess. The bot only shows how to type it. For example, `Linglot huy tin giuu` gets:
 
   ```

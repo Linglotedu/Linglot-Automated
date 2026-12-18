@@ -58,7 +58,7 @@ Nút đang dùng có chữ "(đang dùng)". Nên đi lần lượt: nháp, rồi
 
 1. Bấm nút mức muốn chuyển trong khung của tính năng đó.
 2. Nếu chọn **tự động**, trang hỏi lại "Chuyển … sang tự động?". Bấm **Đồng ý, chuyển sang tự động**, hoặc **Không, quay lại**.
-3. Trang báo "Đã chuyển … sang mức …".
+3. Trang báo "Đã chuyển “…” sang mức …."
 
 **Bản nháp.** Dưới mỗi khung có dòng "… bản nháp (hiện 5 mới nhất)". Bấm vào dòng đó để mở bảng: **Lúc**, **Nhóm**, **Nội dung nháp**. Đây là những gì bot *sẽ* gửi nếu đang ở mức tự động. Cô đọc nháp mỗi ngày trong tuần đầu: nếu nháp đúng nhiều ngày liền thì mới bật lên.
 
@@ -122,7 +122,7 @@ Lệnh gõ đúng thì bot luôn làm, dù cô có gọi bot hay không. Khi cô
   Did you mean “Status”? Reply 'correct'.
   ```
 
-  Cô trả lời `đúng` (hay `dạ đúng`, `đúng rồi`; tiếng Anh: `correct`) trong vòng 10 phút thì bot làm. Chỉ người đã gõ lệnh mới trả lời được câu hỏi đó. Đừng trả lời "ok" hay "yes": hai chữ đó dành cho việc duyệt (#A). Khi đang có một việc chờ cô duyệt trong nhóm, bot không hỏi lại mà chỉ nhắc cách gõ đúng.
+  Cô trả lời `đúng` (hay `dạ đúng`, `đúng rồi`; tiếng Anh: `correct`) trong vòng 10 phút thì bot làm. Chỉ người đã gõ lệnh mới trả lời được câu hỏi đó. Đừng trả lời "ok" hay "yes": hai chữ đó dành cho việc duyệt (#A). Tin chỉ có "dạ", "vâng", "cô ơi" hay biểu tượng cảm xúc thì câu hỏi vẫn còn; còn tin nói điều khác (ví dụ "không", "thôi", một lệnh khác) thì câu hỏi đóng lại. Khi câu hỏi đã đóng mà cô gọi bot trả lời "đúng", bot báo "Câu hỏi “Ý cô là…?” đã đóng. Cô gõ lại lệnh nhé." Khi đang có một việc chờ cô duyệt trong nhóm, bot không hỏi lại mà chỉ nhắc cách gõ đúng.
 - Lệnh **gửi tin, hủy tin, hay đổi gì đó** thì bot không bao giờ tự làm khi phải đoán. Bot chỉ nhắc cách gõ đúng, ví dụ cô gõ `Linglot huy tin giuu`:
 
   ```

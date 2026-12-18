@@ -120,14 +120,17 @@ ${rows.map((r) => {
 /**
  * An update note as the page shows it. A body written by scripts/release-notes.ts carries its Vietnamese part after a
  * `<!-- vi -->` line and its English part after a `<!-- en -->` line; the launcher puts "Bản <v>:" on the line after
- * `<!-- vi -->`, and the English side gets "Version <v>:" in its place. A note without those markers (an older
- * release) shows once, as it is.
+ * `<!-- vi -->`, and the English side gets "Version <v>:" in its place. Text before the `<!-- vi -->` line (a preface
+ * added to the release on GitHub) shows above both parts. A note without those markers (an older release) shows once,
+ * as it is.
  */
 export function noteText(note: string): T {
   const parts = splitReleaseBody(note);
   if (!parts) return same(note);
+  const head = parts.head.trim();
+  const above = (text: string): string => (head ? `${head}\n${text}` : text);
   const version = /^Bản (\S+):\n/u.exec(parts.vi);
-  return { vi: parts.vi, en: version ? `Version ${version[1]}:\n${parts.en}` : parts.en };
+  return { vi: above(parts.vi), en: above(version ? `Version ${version[1]}:\n${parts.en}` : parts.en) };
 }
 
 /** Only the short reason: a raw error (older pauses stored it after a colon) stays in the log. The count is kept. */

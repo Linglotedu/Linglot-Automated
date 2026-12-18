@@ -45,3 +45,13 @@ describe("a marker that is not a whole line", () => {
     expect(noteText(old)).toEqual({ vi: old, en: old });
   });
 });
+
+describe("text before the vi marker", () => {
+  it("shows above both languages, as the launcher keeps it", () => {
+    const note = "Cần khởi động lại máy sau bản này.\n<!-- vi -->\nBản 7:\nSửa lỗi.\n<!-- en -->\nFix.";
+    expect(noteText(note)).toEqual({
+      vi: "Cần khởi động lại máy sau bản này.\nBản 7:\nSửa lỗi.",
+      en: "Cần khởi động lại máy sau bản này.\nVersion 7:\nFix.",
+    });
+  });
+});
