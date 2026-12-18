@@ -63,7 +63,7 @@ describe("RuleIntentResolver guesses", () => {
   const resolve = (text: string) => r.resolve({ text, allowed });
 
   it("runs a confident guess only for a read-only noConfirm command with a guess", async () => {
-    expect(await resolve("trangj thais")).toMatchObject({ action: "a/status", args: { via: "pattern" }, confidence: 1 });
+    expect(await resolve("trangj thais")).toMatchObject({ action: "a/status", args: { via: "guess" }, confidence: 1 });
     expect(await resolve("staus")).toMatchObject({ action: "a/status", args: { via: "guess" } });
     expect(await resolve("huy tin giuu")).toBeNull();
     expect(r.suggest({ text: "huy tin giuu", allowed })[0]).toMatchObject({ action: "a/cancel", score: 1, runnable: false });
@@ -72,7 +72,7 @@ describe("RuleIntentResolver guesses", () => {
   it("never runs a command with side effects on a guess, and never alters its payload: it only suggests the exact command", async () => {
     expect(await resolve("guwir cacs nhoms B1.7: Mai nghỉ")).toBeNull();
     const [top] = r.suggest({ text: "guwir cacs nhoms B1.7: Mai nghỉ", allowed });
-    expect(top).toEqual({ action: "a/broadcast", label: intents[1]!.label, example: intents[1]!.example, score: 0.95, runnable: false });
+    expect(top).toEqual({ action: "a/broadcast", label: intents[1]!.label, example: intents[1]!.example, score: 0.95, full: true, runnable: false });
   });
 
   it("leaves an unsure match to a suggestion, and a tie between two commands unresolved", async () => {
@@ -86,5 +86,45 @@ describe("RuleIntentResolver guesses", () => {
     const strict = new RuleIntentResolver(intents, () => ({ confident: 0.9, suggest: 0.6 }));
     expect(await strict.resolve({ text: "staus", allowed })).toBeNull();
     expect(r.suggest({ text: "trang thai", allowed: allowed.filter((a) => a.id !== "a/status") }).map((s) => s.action)).not.toContain("a/status");
+  });
+});
+
+describe("RuleIntentResolver never runs everyday chatter (the pack's read-only commands)", () => {
+  // The triggers and patterns of the pack's read-only commands, copied so the core test stays free of the pack.
+  const readOnly: RuleIntent[] = [
+    { action: "p/status", feature: "p", patterns: [/^\s*(trang thai|tinh hinh bot|(bot )?status)\b/], args: () => ({}), label: { vi: "Trạng thái", en: "Status" }, triggers: ["trang thai", "tinh hinh bot", "status", "bot status"], guess: () => ({}) },
+    {
+      action: "p/sent", feature: "p", patterns: [/^\s*(bot )?da gui gi( hom nay)?( lop (?<cls>\S+?))?[\s.?!]*$/], args: (m) => ({ cls: m.groups?.cls?.toUpperCase() }),
+      label: { vi: "Đã gửi gì hôm nay", en: "What was sent today" }, triggers: ["da gui gi hom nay", "bot da gui gi", "what was sent today", "sent today"], guess: () => ({}),
+    },
+    { action: "p/help", feature: "p", patterns: [/^\s*(huong dan|giup|help)[\s.?!]*$/], args: () => ({}), label: { vi: "Hướng dẫn", en: "Help" }, triggers: ["huong dan", "giup", "help"], guess: () => ({}) },
+    { action: "p/unmatched", feature: "p", patterns: [/\bnhom chua khop\b/, /\bunmatched(?: groups?)?\b/], args: () => ({}), label: { vi: "Nhóm chưa khớp", en: "Unmatched groups" }, triggers: ["nhom chua khop", "unmatched groups", "unmatched"], guess: () => ({}) },
+  ];
+  const ok: ActionSummary[] = readOnly.map((i) => ({ id: i.action, feature: "p", noConfirm: true }));
+  const r = new RuleIntentResolver(readOnly);
+
+  it.each(["vào nhóm chưa", "có nhóm chưa", "nhóm chưa", "chưa có nhóm", "đường dẫn", "trang trại", "tạm thời", "hello", "giữ", "tình hình", "đã gửi chưa", "dạ đúng"])(
+    "does not run anything for %j",
+    async (text) => {
+      expect(await r.resolve({ text, allowed: ok })).toBeNull();
+    },
+  );
+
+  it.each([["trangj thais", "p/status"], ["staus", "p/status"], ["thái trạng", "p/status"], ["nhom chuaa khopp", "p/unmatched"], ["unmached", "p/unmatched"], ["helpp", "p/help"]])(
+    "still runs %j (the whole command, typo or residue)",
+    async (text, action) => {
+      expect((await r.resolve({ text, allowed: ok }))?.action).toBe(action);
+    },
+  );
+
+  it("takes a class code from the typed words, never from the cleaned text (IE9 stays IE9)", async () => {
+    expect((await r.resolve({ text: "đã gửii gì lớp IE9", allowed: ok }))?.args).toEqual({ cls: "IE9" });
+    expect((await r.resolve({ text: "ddax guwir gif lowps IE9", allowed: ok }))?.args).toEqual({ cls: "IE9" });
+    expect((await r.resolve({ text: "ddax guwir gif lowps B1.7", allowed: ok }))?.args).toEqual({ cls: "B1.7" });
+  });
+
+  it("the exact view acts on patterns only (for unaddressed messages)", async () => {
+    expect(await r.exact().resolve({ text: "trangj thais", requester: { kind: "scheduler" }, threadKind: "control", allowed: ok })).toBeNull();
+    expect((await r.exact().resolve({ text: "trạng thái", requester: { kind: "scheduler" }, threadKind: "control", allowed: ok }))?.action).toBe("p/status");
   });
 });

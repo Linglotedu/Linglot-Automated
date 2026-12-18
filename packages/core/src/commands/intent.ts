@@ -1,7 +1,7 @@
 import type { GroupKind } from "../directory/directory.js";
 import { foldVi, normalizeVi } from "../time/normalize-vi.js";
 import type { Bi } from "../i18n/lang.js";
-import { residueText, similarity } from "./fuzzy.js";
+import { matchTrigger, residueSegments } from "./fuzzy.js";
 import type { ActionSummary, Requester } from "./types.js";
 
 export type Intent = { action: string; args: unknown; confidence: number; source: "rule" | "ai" };
@@ -26,15 +26,19 @@ export type RuleIntent = {
   /** Phrases, in either language, a typed text is compared with when no pattern matches. */
   triggers?: string[];
   /**
-   * Only for a read-only command whose action is `noConfirm`: the arguments of a run on a guess. With it a confident
+   * Only for a read-only command whose action is `noConfirm`: the arguments of a run on a guess. A value such a command
+   * reads from its pattern must be a named group (`(?<cls>\S+)`), so a guess can take it again from the typed words. With it a confident
    * guess runs and an unsure one asks "Did you mean…?"; without it a guess only shows the exact command to type, so a
    * command with side effects (a broadcast, a cancel, a setting, an approval) never runs on a guess.
    */
   guess?: () => unknown;
 };
 
-/** A command the typed text may have meant (`score` 0 to 1). `runnable` when it may run on a guess, with `args`. */
-export type IntentSuggestion = { action: string; label: Bi; example: Bi; score: number; runnable: boolean; args?: unknown };
+/**
+ * A command the typed text may have meant (`score` 0 to 1). `full` when the text is the whole command (every word of a
+ * trigger, nothing else, or the command's own pattern). `runnable` when it may run on a guess, with `args`.
+ */
+export type IntentSuggestion = { action: string; label: Bi; example: Bi; score: number; full: boolean; runnable: boolean; args?: unknown };
 
 /** Similarity thresholds (setting scope `commands`): at least `confident` runs a safe guess; at least `suggest` asks. */
 export type FuzzyThresholds = { confident: number; suggest: number };
@@ -100,10 +104,14 @@ export class RuleIntentResolver implements IntentResolver {
   }
 
   /**
-   * A pattern on the folded text, else a confident and unambiguous guess at a command that may run on one (read-only,
-   * `noConfirm`, with `guess`). Anything less sure is left to `suggest`.
+   * The same rules with their patterns only: no typo tolerance, no guess. For messages nobody addressed to the bot (the
+   * control and test groups' chatter), which act only on an exact command, as before Task 32c.
    */
-  private match(input: { text: string; allowed: ActionSummary[] }): Intent | null {
+  exact(): IntentResolver {
+    return { resolve: (input) => Promise.resolve(this.patternMatch(input)) };
+  }
+
+  private patternMatch(input: { text: string; allowed: ActionSummary[] }): Intent | null {
     const folded = foldVi(input.text);
     for (const { intent, patterns } of this.rules) {
       if (!input.allowed.some((a) => a.id === intent.action)) continue;
@@ -112,9 +120,19 @@ export class RuleIntentResolver implements IntentResolver {
         if (m) return { action: intent.action, args: intent.args(m, input.text), confidence: 1, source: "rule" };
       }
     }
+    return null;
+  }
+
+  /**
+   * A pattern on the folded text, else a confident and unambiguous guess at a command that may run on one (read-only,
+   * `noConfirm`, with `guess`). Anything less sure is left to `suggest`.
+   */
+  private match(input: { text: string; allowed: ActionSummary[] }): Intent | null {
+    const exact = this.patternMatch(input);
+    if (exact) return exact;
     const ranked = this.suggest(input);
     const top = ranked[0];
-    if (!top || !top.runnable || top.score < this.thresholds().confident) return null;
+    if (!top || !top.runnable || !top.full || top.score < this.thresholds().confident) return null;
     const rival = ranked.find((s) => s.action !== top.action);
     if (rival && top.score - rival.score < TIE) return null;
     return { action: top.action, args: top.args, confidence: top.score, source: "rule" };
@@ -126,28 +144,70 @@ export class RuleIntentResolver implements IntentResolver {
    * similarity to a trigger. Nothing here runs anything.
    */
   suggest(input: { text: string; allowed: ActionSummary[] }): IntentSuggestion[] {
-    const cleaned = residueText(input.text);
+    const seg = residueSegments(input.text);
     const best = new Map<string, IntentSuggestion>();
     for (const { intent, patterns } of this.rules) {
       const allowed = input.allowed.find((a) => a.id === intent.action);
       if (!allowed || allowed.hidden || !intent.label) continue;
       let score = 0;
-      let m: RegExpMatchArray | null = null;
+      let full = false;
+      let hit: { m: RegExpMatchArray; p: RegExp } | undefined;
       for (const p of patterns) {
-        m = p.exec(cleaned);
-        if (m) break;
+        const m = p.exec(seg.cleaned);
+        if (m) {
+          hit = { m, p };
+          break;
+        }
       }
-      if (m) score = RESIDUE_SCORE;
-      for (const t of intent.triggers ?? []) score = Math.max(score, similarity(input.text, t));
-      const runnable = intent.guess !== undefined && allowed.noConfirm === true;
-      // A read-only command recognised by its pattern keeps the values the pattern reads (a class code); never a body.
-      const args = runnable ? (m ? intent.args(m, cleaned) : intent.guess?.()) : undefined;
-      const s: IntentSuggestion = { action: intent.action, label: intent.label, example: intent.example ?? intent.label, score, runnable, ...(runnable ? { args } : {}) };
+      if (hit) {
+        score = RESIDUE_SCORE;
+        full = true;
+      }
+      for (const t of intent.triggers ?? []) {
+        const r = matchTrigger(input.text, t);
+        score = Math.max(score, r.score);
+        full ||= r.full;
+      }
+      let runnable = intent.guess !== undefined && allowed.noConfirm === true;
+      let args: unknown;
+      if (runnable) {
+        // A value is never read from the cleaned text: it is taken again from the typed words. When that fails the
+        // command is only suggested.
+        args = hit ? valuesFromOriginal(intent, hit, seg) : intent.guess?.();
+        if (args === undefined) runnable = false;
+      }
+      const s: IntentSuggestion = { action: intent.action, label: intent.label, example: intent.example ?? intent.label, score, full, runnable, ...(runnable ? { args } : {}) };
       const prev = best.get(intent.action);
       if (!prev || prev.score < score) best.set(intent.action, s);
     }
     return [...best.values()].sort((a, b) => b.score - a.score);
   }
+}
+
+/**
+ * The args of a read-only command whose pattern matched only on the cleaned text. The values such a command reads are
+ * its pattern's named groups (`(?<cls>…)`). Without a named value: its `guess` args. With one, the words it captured are
+ * put back as they were typed (folded: "ie9", not "ie"), the pattern is run again on that text and the args come from
+ * that match. undefined when the pattern no longer matches.
+ */
+function valuesFromOriginal(
+  intent: RuleIntent,
+  hit: { m: RegExpMatchArray; p: RegExp },
+  seg: ReturnType<typeof residueSegments>,
+): unknown {
+  const named = (hit.m as RegExpMatchArray & { indices?: { groups?: Record<string, [number, number] | undefined> } }).indices?.groups ?? {};
+  const spans = Object.values(named).filter((x): x is [number, number] => x !== undefined && x[1] > x[0]);
+  if (spans.length === 0) return intent.guess?.();
+  const restore = seg.words.filter((w) => spans.some(([s, e]) => w.cs < e && w.ce > s));
+  let text = "";
+  let at = 0;
+  for (const w of restore) {
+    text += seg.cleaned.slice(at, w.cs) + seg.folded.slice(w.os, w.oe);
+    at = w.ce;
+  }
+  text += seg.cleaned.slice(at);
+  const again = hit.p.exec(text);
+  return again ? intent.args(again, text) : undefined;
 }
 
 export const INTENT_MIN_CONFIDENCE = 0.7;

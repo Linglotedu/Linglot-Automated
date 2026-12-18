@@ -65,15 +65,55 @@ const ratio = (a: string, b: string): number => {
   return n === 0 ? 1 : 1 - editDistance(a, b) / n;
 };
 
-/** How well the typed words cover the trigger's words, in any order; extra typed words lower it a little. */
+/** A trigger word counts as present only when a typed word is at least this close to it. */
+const WORD_MATCH = 0.75;
+
+/**
+ * Pairs the trigger words with typed words one to one (each typed word used at most once), best pairs first. Returns the
+ * ratio of each trigger word's partner (0 when it has none).
+ */
+function pairUp(typed: string[], trigger: string[]): { word: string; partner: string | undefined; r: number }[] {
+  const pairs: { t: number; w: number; r: number }[] = [];
+  trigger.forEach((t, ti) => typed.forEach((w, wi) => pairs.push({ t: ti, w: wi, r: ratio(w, t) })));
+  pairs.sort((a, b) => b.r - a.r);
+  const usedT = new Set<number>();
+  const usedW = new Set<number>();
+  const out = trigger.map((word) => ({ word, partner: undefined as string | undefined, r: 0 }));
+  for (const p of pairs) {
+    if (usedT.has(p.t) || usedW.has(p.w)) continue;
+    usedT.add(p.t);
+    usedW.add(p.w);
+    out[p.t] = { word: trigger[p.t]!, partner: typed[p.w], r: p.r };
+  }
+  return out;
+}
+
+/** How well the typed words cover the trigger's words, one to one, in any order; extra typed words lower it a little. */
 function tokenScore(typed: string[], trigger: string[]): number {
   if (typed.length === 0 || trigger.length === 0) return 0;
-  let sum = 0;
-  for (const t of trigger) {
-    const best = Math.max(...typed.map((w) => ratio(w, t)));
-    sum += best >= 0.5 ? best : 0;
-  }
+  const sum = pairUp(typed, trigger).reduce((s, p) => s + (p.r >= WORD_MATCH ? p.r : 0), 0);
   return (sum / trigger.length) * Math.sqrt(trigger.length / Math.max(typed.length, trigger.length));
+}
+
+/**
+ * A typed word that may stand for a trigger word in a guess that runs: the same word, or one typo (two for long words)
+ * in a word of five letters or more that keeps its first letter. Short words must be exact, so "trai" is never "thai"
+ * and "duong" is never "huong".
+ */
+function sameWord(typed: string, word: string): boolean {
+  if (typed === word) return true;
+  const n = [...word].length;
+  if (n < 5 || typed[0] !== word[0]) return false;
+  return editDistance(typed, word) <= (n >= 8 ? 2 : 1);
+}
+
+/** Every trigger word has its own typed word that stands for it, and no typed word is left over. */
+function fullForms(a: string, b: string): boolean {
+  if (a === "" || b === "") return false;
+  const ta = a.split(" ");
+  const tb = b.split(" ");
+  if (ta.length !== tb.length) return false;
+  return pairUp(ta, tb).every((p) => p.partner !== undefined && sameWord(p.partner, p.word));
 }
 
 function scoreForms(a: string, b: string): number {
@@ -88,4 +128,33 @@ function scoreForms(a: string, b: string): number {
 /** 0 (nothing alike) to 1 (the same command once folded and cleaned). */
 export function similarity(typed: string, trigger: string): number {
   return Math.max(scoreForms(plainForm(typed), plainForm(trigger)), scoreForms(residueForm(typed), residueForm(trigger)));
+}
+
+/**
+ * The similarity, and whether the typed text is the whole trigger (`full`): every trigger word is there, one to one,
+ * exact or with one typo in a long word, and nothing else was typed. Only a `full` match may run on a guess.
+ */
+export function matchTrigger(typed: string, trigger: string): { score: number; full: boolean } {
+  const full = fullForms(plainForm(typed), plainForm(trigger)) || fullForms(residueForm(typed), residueForm(trigger));
+  return { score: similarity(typed, trigger), full };
+}
+
+/**
+ * `residueText` with a map back to the folded original: for each word, where it sits in the cleaned text and in the
+ * folded text. Used to take a value a pattern captured on the cleaned text from the original words instead.
+ */
+export function residueSegments(s: string): { folded: string; cleaned: string; words: { cs: number; ce: number; os: number; oe: number }[] } {
+  const folded = foldVi(s);
+  const words: { cs: number; ce: number; os: number; oe: number }[] = [];
+  let cleaned = "";
+  let last = 0;
+  for (const m of folded.matchAll(/[\p{L}\p{N}]+/gu)) {
+    cleaned += folded.slice(last, m.index);
+    const w = collapse(stripResidue(m[0]));
+    words.push({ cs: cleaned.length, ce: cleaned.length + w.length, os: m.index, oe: m.index + m[0].length });
+    cleaned += w;
+    last = m.index + m[0].length;
+  }
+  cleaned += folded.slice(last);
+  return { folded, cleaned, words };
 }

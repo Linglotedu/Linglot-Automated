@@ -26,7 +26,7 @@ export const registryIntents: RuleIntent[] = [
     args: () => ({ nonce: randomUUID() }),
     label: { vi: "Nhóm chưa khớp", en: "Unmatched groups" },
     example: { vi: "nhóm chưa khớp", en: "unmatched groups" },
-    triggers: ["nhom chua khop", "unmatched groups"],
+    triggers: ["nhom chua khop", "unmatched groups", "unmatched"],
     guess: () => ({ nonce: randomUUID() }),
   },
   {
