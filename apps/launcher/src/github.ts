@@ -191,9 +191,19 @@ export async function latestRelease(o: GithubOptions): Promise<LatestRelease | n
   const newer = usable.filter((c) => o.runningBuild === undefined || c.build > o.runningBuild);
   return {
     version: top.version, build: top.build, notesMd: top.body,
-    notesVi: newer.map((c) => (c.body ? `Bản ${c.version}: ${c.body}` : `Bản ${c.version}`)),
+    notesVi: newer.map((c) => noteOf(c.version, c.body)),
     assetUrl: top.zip, shaUrl: top.sha, manifest,
   };
+}
+
+/**
+ * One update note: "Bản <v>: <body>". A body split into languages starts with a `<!-- vi -->` line; that line stays
+ * first and on its own (the dashboard reads markers only as whole lines), with "Bản <v>:" on the next line.
+ */
+export function noteOf(version: string, body: string | undefined): string {
+  if (!body) return `Bản ${version}`;
+  const m = /^<!-- vi -->\r?\n/u.exec(body);
+  return m ? `<!-- vi -->\nBản ${version}:\n${body.slice(m[0].length)}` : `Bản ${version}: ${body}`;
 }
 
 /** The release functions the updater uses, bound to one repository. The token is read for each call (it may change). */

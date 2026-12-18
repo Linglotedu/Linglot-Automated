@@ -3,14 +3,14 @@ import { sayWith, VALUE } from "./i18n.js";
 import { noteText } from "./pages/maintenance.js";
 
 describe("an update note on the dashboard", () => {
-  // A release body as scripts/release-notes.ts writes it, prefixed by the launcher (github.ts) with "Bản <v>: ".
+  // A release body as scripts/release-notes.ts writes it, with "Bản <v>:" added by the launcher (github.ts noteOf) on the line after <!-- vi -->.
   const body =
     "<!-- vi -->\n## Thay đổi lõi\n\nLệnh dễ gõ hơn.\n\nĐoạn hai.\n\n## Sửa lỗi\n\nSửa lỗi A.\n<!-- en -->\n## Core changes\n\nCommands are more forgiving.\n\nSecond paragraph.\n\n## Fixes\n\nFixed A.\n";
 
   it("reads the two languages from the markers of a multi-paragraph release body", () => {
-    const t = noteText(`Bản 2026.12.20-7: ${body}`);
-    expect(t.vi).toBe("Bản 2026.12.20-7: ## Thay đổi lõi\n\nLệnh dễ gõ hơn.\n\nĐoạn hai.\n\n## Sửa lỗi\n\nSửa lỗi A.");
-    expect(t.en).toBe("Version 2026.12.20-7: ## Core changes\n\nCommands are more forgiving.\n\nSecond paragraph.\n\n## Fixes\n\nFixed A.");
+    const t = noteText(`<!-- vi -->\nBản 2026.12.20-7:\n${body.slice("<!-- vi -->\n".length)}`);
+    expect(t.vi).toBe("Bản 2026.12.20-7:\n## Thay đổi lõi\n\nLệnh dễ gõ hơn.\n\nĐoạn hai.\n\n## Sửa lỗi\n\nSửa lỗi A.");
+    expect(t.en).toBe("Version 2026.12.20-7:\n## Core changes\n\nCommands are more forgiving.\n\nSecond paragraph.\n\n## Fixes\n\nFixed A.");
   });
 
   it("shows a note without markers once, as it is, in every language", () => {
@@ -32,9 +32,16 @@ describe("a bold value in a catalogue sentence", () => {
 describe("markers count only as whole lines", () => {
   it("does not split at a marker quoted inside a Vietnamese sentence", () => {
     const body = "<!-- vi -->\n## Thay đổi lõi\n\nGhi chú có dòng `<!-- en -->` riêng.\n<!-- en -->\n## Core changes\n\nNotes have their own `<!-- en -->` line.\n";
-    expect(noteText(`Bản 2: ${body}`)).toEqual({
-      vi: "Bản 2: ## Thay đổi lõi\n\nGhi chú có dòng `<!-- en -->` riêng.",
-      en: "Version 2: ## Core changes\n\nNotes have their own `<!-- en -->` line.",
+    expect(noteText(`<!-- vi -->\nBản 2:\n${body.slice("<!-- vi -->\n".length)}`)).toEqual({
+      vi: "Bản 2:\n## Thay đổi lõi\n\nGhi chú có dòng `<!-- en -->` riêng.",
+      en: "Version 2:\n## Core changes\n\nNotes have their own `<!-- en -->` line.",
     });
+  });
+});
+
+describe("a marker that is not a whole line", () => {
+  it("is no marker: the note shows once, as it is", () => {
+    const old = "Bản 1: <!-- vi -->\nA\n<!-- en -->\nB";
+    expect(noteText(old)).toEqual({ vi: old, en: old });
   });
 });

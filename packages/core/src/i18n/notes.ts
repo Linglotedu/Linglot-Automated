@@ -20,16 +20,15 @@ export function splitNoteBody(body: string): { vi: string; en?: string } {
 }
 
 /**
- * A text holding a marked release body: the head (the launcher writes "Bản <v>: " on the line of the `<!-- vi -->`
- * marker, as the body's first line is that marker), the Vietnamese part and the English part (after the first
- * `<!-- en -->` line below it). undefined when either marker is missing: the text then shows as it is.
+ * A text holding a marked release body: the text before the `<!-- vi -->` line, the Vietnamese part and the English
+ * part (after the first `<!-- en -->` line below it). Both markers count only as whole lines. undefined when either is
+ * missing: the text then shows as it is.
  */
 export function splitReleaseBody(text: string): { head: string; vi: string; en: string } | undefined {
   const lines = text.split(/\r?\n/);
-  const first = lines[0]?.trimEnd() ?? "";
-  // The vi marker is the first line itself, or ends it after a head without code quotes ("Bản 2026.12.20-7: ").
-  if (!first.endsWith(VI_MARKER) || first.slice(0, -VI_MARKER.length).includes("`")) return undefined;
-  const en = lineIndex(lines, EN_MARKER, 1);
+  const vi = lineIndex(lines, VI_MARKER);
+  if (vi < 0) return undefined;
+  const en = lineIndex(lines, EN_MARKER, vi + 1);
   if (en < 0) return undefined;
-  return { head: first.slice(0, -VI_MARKER.length), vi: lines.slice(1, en).join("\n").trim(), en: lines.slice(en + 1).join("\n").trim() };
+  return { head: lines.slice(0, vi).join("\n"), vi: lines.slice(vi + 1, en).join("\n").trim(), en: lines.slice(en + 1).join("\n").trim() };
 }

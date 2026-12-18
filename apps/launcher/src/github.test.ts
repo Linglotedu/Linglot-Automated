@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { downloadToFile, latestRelease } from "./github.js";
+import { downloadToFile, latestRelease, noteOf } from "./github.js";
 
 const TOKEN = "ghp_secretTestToken123";
 type Seen = { host: string; path: string; auth: string | undefined; accept: string | undefined };
@@ -147,5 +147,17 @@ describe("latestRelease", () => {
 
   it("rejects a repository name that is not owner/name", async () => {
     await expect(latestRelease({ repo: "../../etc", apiBase: apiUrl, origins: [filesUrl] })).rejects.toThrow(/repository owner\/name/);
+  });
+});
+
+describe("noteOf (one update note)", () => {
+  it("keeps <!-- vi --> on its own first line, with Bản <v>: on the next", () => {
+    expect(noteOf("2026.12.20-7", "<!-- vi -->\n## Sửa lỗi\n\nSửa A.\n<!-- en -->\n## Fixes\n\nFixed A.\n")).toBe(
+      "<!-- vi -->\nBản 2026.12.20-7:\n## Sửa lỗi\n\nSửa A.\n<!-- en -->\n## Fixes\n\nFixed A.\n",
+    );
+  });
+  it("leaves a body without markers as before", () => {
+    expect(noteOf("1", "Sửa A.")).toBe("Bản 1: Sửa A.");
+    expect(noteOf("1", undefined)).toBe("Bản 1");
   });
 });

@@ -150,7 +150,7 @@ export const LIGHTS = {
   zaloNeedsQrFix: t("Mở mục Zalo và quét mã QR bằng điện thoại.", "Open Zalo in the menu and scan the QR code with the phone."),
   zaloDown: t("Zalo: mất kết nối", "Zalo: disconnected"),
   zaloDownFix: t(
-    "Nếu vừa mất kết nối, chờ vài phút, bot tự thử lại. Nếu bot đã ngừng kết nối hoặc vẫn đỏ sau 10 phút, mở mục Zalo và bấm “Đăng nhập lại”.",
+    "Nếu vừa mất kết nối, chờ vài phút, bot tự thử lại. Nếu bot đã ngừng tự kết nối lại hoặc vẫn đỏ sau 10 phút, mở mục Zalo và bấm “Đăng nhập lại”.",
     "If it just disconnected, wait a few minutes: the bot tries again by itself. If the bot has stopped trying to reconnect, or this is still red after 10 minutes, open Zalo in the menu and press “Sign in again”.",
   ),
   aiOk: t("AI: đã có khoá", "AI: key present"),
@@ -249,7 +249,7 @@ export const ZALO = {
   waitDetail: t("Trang tự tải lại; khi tới giờ, mã QR hiện ở đây.", "The page reloads by itself; when the time comes, the QR code appears here."),
   lostTitle: t("Mất kết nối Zalo", "Zalo disconnected"),
   lostFix: t(
-    "Nếu bot đang tự kết nối lại, chờ vài phút. Nếu bot đã ngừng kết nối, bấm “Đăng nhập lại” rồi quét mã QR. Nếu vẫn lỗi, bấm “Báo lỗi cho Tri” ở mục Bảo trì.",
+    "Nếu bot đang tự kết nối lại, chờ vài phút. Nếu bot đã ngừng tự kết nối lại, bấm “Đăng nhập lại” rồi quét mã QR. Nếu vẫn lỗi, bấm “Báo lỗi cho Tri” ở mục Bảo trì.",
     "If the bot is reconnecting by itself, wait a few minutes. If it has stopped trying to reconnect, press “Sign in again”, then scan the QR code. If it still fails, press “Report a problem to Tri” under Maintenance.",
   ),
   step1: t("Mở Zalo trên điện thoại của tài khoản Linglot.", "Open Zalo on the Linglot account's phone."),
