@@ -178,6 +178,8 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
     ...("stop" in inner && typeof inner.stop === "function" ? { stop: () => (inner as { stop(): void }).stop() } : {}),
     ...(inner.signInAgain ? { signInAgain: () => (inner.signInAgain as () => Promise<void>).call(inner) } : {}),
     ...(inner.signInAgainState ? { signInAgainState: () => (inner.signInAgainState as () => SignInState).call(inner) } : {}),
+    ...(inner.startQrSignIn ? { startQrSignIn: () => (inner.startQrSignIn as () => Promise<void>).call(inner) } : {}),
+    ...(inner.qrSignInState ? { qrSignInState: () => (inner.qrSignInState as () => SignInState).call(inner) } : {}),
   };
 }
 

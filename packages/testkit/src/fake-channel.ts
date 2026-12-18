@@ -209,10 +209,17 @@ export class FakeChannel implements Channel {
   }
 
   /** "Quét mã QR mới": like the Zalo channel, whenever not connected and no QR is live; counted by the limit. */
+  qrSignInState(): SignInState {
+    if (!this.onEvent) return "not-started";
+    if (this.current.connected) return "connected";
+    if (this.qrLive) return "qr-live";
+    if (this.current.reason === CHANNEL_REASONS.connecting) return "signing-in";
+    return "allowed";
+  }
+
   startQrSignIn(): Promise<void> {
-    if (!this.onEvent) return Promise.reject(new SignInRefusedError("not-started"));
-    if (this.current.connected) return Promise.reject(new SignInRefusedError("connected"));
-    if (this.qrLive) return Promise.reject(new SignInRefusedError("qr-live"));
+    const st = this.qrSignInState();
+    if (st !== "allowed") return Promise.reject(new SignInRefusedError(st));
     const wait = this.signInLimit?.state().nextAt;
     if (wait) {
       this.setStatus({ connected: false, needsQr: true, reason: CHANNEL_REASONS.signInWait, retryAt: wait });

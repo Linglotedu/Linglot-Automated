@@ -12,6 +12,7 @@ const REFUSAL_VI: Record<SignInRefusal, string> = {
   reconnecting: "Bot đang tự kết nối lại, cô chờ vài phút.",
   "qr-live": "Mã QR đang hiện ở trang Zalo, cô quét mã đó.",
   "too-soon": "Bot vừa thử đăng nhập bằng phiên đã lưu; chờ khoảng 2 phút rồi bấm lại.",
+  "signing-in": "Bot đang đăng nhập, cô chờ một chút / Signing in, please wait.",
 };
 
 export const SCAN_QR_LABEL = "Quét mã QR mới / Scan a new QR code";
@@ -22,9 +23,9 @@ export const SCAN_QR_LABEL = "Quét mã QR mới / Scan a new QR code";
  */
 function scanQrForm(ctx: PageCtx): Safe {
   const ch = ctx.deps.channel;
-  if (!ch.startQrSignIn || !ch.signInAgainState) return html``;
-  const st = ch.signInAgainState();
-  if (st === "connected" || st === "qr-live" || st === "not-started") return html``;
+  if (!ch.startQrSignIn || !ch.qrSignInState) return html``;
+  // Hidden while connected, while a code shows, and while a login runs (one Zalo login at a time).
+  if (ch.qrSignInState() !== "allowed") return html``;
   return html`<form method="post" action="/zalo/quet-qr">${hiddenCsrf(ctx.csrf)}
 <div class="row"><button type="submit" class="secondary">${SCAN_QR_LABEL}</button></div>
 <p class="muted">Chỉ dùng khi “Đăng nhập lại” không được: bot tạo mã QR mới ngay (tính vào giới hạn mã QR).</p></form>`;

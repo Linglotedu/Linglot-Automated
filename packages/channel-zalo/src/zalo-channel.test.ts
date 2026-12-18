@@ -544,6 +544,47 @@ describe("no network is not a refused session", () => {
     await vi.waitFor(() => expect(stub.calls.login).toBe(2));
   });
 
+  it("refuses “Quét mã QR mới” while a background login runs: never two Zalo logins at once", async () => {
+    saveSession();
+    stub.loginError = offline();
+    const c = make();
+    await c.start(() => {});
+    expect(c.status().reason).toBe("waiting for the network");
+    let open: () => void = () => {};
+    stub.loginHold = new Promise<void>((r) => (open = r));
+    await clock.advance(SLOW_RETRY_MS); // the slow retry's login is now running
+    await flush();
+    expect(c.status().reason).toBe("connecting");
+    expect(c.qrSignInState()).toBe("signing-in");
+    await expect(c.startQrSignIn()).rejects.toMatchObject({ why: "signing-in" });
+    expect(stub.calls.loginQR).toBe(0);
+    open();
+    await flush();
+  });
+
+  it("a boot login that times out is offline even when Zalo answers the probe: the session is kept, no QR", async () => {
+    saveSession();
+    zaloReachable = true;
+    let open: () => void = () => {};
+    stub.loginHold = new Promise<void>((r) => (open = r));
+    const c = make();
+    const started = c.start(() => {});
+    await clock.advance(SESSION_LOGIN_TIMEOUT_MS);
+    await started;
+    expect(c.status().reason).toBe("waiting for the network");
+    expect(stub.calls.loginQR).toBe(0);
+    expect(existsSync(sessionFile)).toBe(true);
+    // the timed-out login settles later: nothing else starts (no second login, no QR); "Quét mã QR mới" waited meanwhile
+    expect(c.qrSignInState()).toBe("signing-in");
+    stub.loginError = offline();
+    open();
+    await flush();
+    await flush();
+    expect(stub.calls.login).toBe(1);
+    expect(stub.calls.loginQR).toBe(0);
+    expect(c.qrSignInState()).toBe("allowed");
+  });
+
   it("drops a sign-in whose account lookup outlives a stop", async () => {
     saveSession();
     let open: () => void = () => {};

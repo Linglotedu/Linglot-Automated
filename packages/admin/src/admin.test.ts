@@ -503,6 +503,13 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     expect((await get("/zalo")).body).not.toContain("Quét mã QR mới / Scan a new QR code</button>"); // a code is live
     await post("/zalo/quet-qr", {});
     expect(tb.channel.signIns).toBe(1);
+    // while a login runs the button is hidden and a post is refused
+    tb.channel.expireQr();
+    tb.channel.retrying();
+    expect((await get("/zalo")).body).not.toContain("Quét mã QR mới / Scan a new QR code</button>");
+    await post("/zalo/quet-qr", {});
+    expect(tb.channel.signIns).toBe(1);
+    expect((await get("/zalo")).body).toContain("Bot đang đăng nhập, cô chờ một chút / Signing in, please wait.");
   });
 
   it("offers nothing while the channel reconnects by itself or a QR code is live, and says to wait", async () => {

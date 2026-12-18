@@ -61,7 +61,7 @@ export type ChannelStatus = {
 
 /** Whether "Đăng nhập lại" may start a fresh sign-in now, or why not. */
 export type SignInState = "allowed" | SignInRefusal;
-export type SignInRefusal = "connected" | "not-started" | "reconnecting" | "qr-live" | "too-soon";
+export type SignInRefusal = "connected" | "not-started" | "reconnecting" | "qr-live" | "too-soon" | "signing-in";
 
 export interface Channel {
   start(onEvent: (e: IncomingEvent) => void): Promise<void>;
@@ -85,6 +85,8 @@ export interface Channel {
    * (counted by the sign-in limit). Throws `SignInRefusedError` otherwise.
    */
   startQrSignIn?(): Promise<void>;
+  /** "allowed", or why "Quét mã QR mới" is refused now (never while a login is running: one Zalo login at a time). */
+  qrSignInState?(): SignInState;
   /** "allowed" in an end state; why not while connected, reconnecting or showing a live QR code. */
   signInAgainState?(): SignInState;
 }
