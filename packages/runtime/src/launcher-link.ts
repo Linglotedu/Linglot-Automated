@@ -4,7 +4,8 @@ export type BotToLauncher = { type: "update-request" } | { type: "rollback-reque
 /** The launcher's update state; Task 26 defines the full `UpdateStatus`, this is the part the bot relies on. */
 export type LauncherUpdateStatus = { state: string; messageVi: string; at: string; from?: string; to?: string; /** What changes in the update (one line per release), shown before the admin page asks for it. */ notesVi?: string[] };
 
-export type LauncherToBot = { type: "update-status"; status: LauncherUpdateStatus };
+/** `stop`: the launcher asks the bot to shut down cleanly and exit 0 (the launcher does not restart it afterwards). */
+export type LauncherToBot = { type: "update-status"; status: LauncherUpdateStatus } | { type: "stop" };
 
 /** The bot's side of the launcher IPC channel (M20). Every request returns false when no launcher is listening. */
 export interface LauncherLink {
@@ -16,6 +17,8 @@ export interface LauncherLink {
   /** The last status the launcher sent. */
   lastStatus(): LauncherUpdateStatus | undefined;
   onStatus(fn: (s: LauncherUpdateStatus) => void): () => void;
+  /** Called when the launcher asks the bot to stop. */
+  onStop(fn: () => void): () => void;
   close(): void;
 }
 
@@ -27,16 +30,29 @@ export type IpcProcess = {
   off(event: "message", fn: (m: unknown) => void): unknown;
 };
 
-const isStatus = (m: unknown): m is LauncherToBot =>
+const isStop = (m: unknown): boolean => typeof m === "object" && m !== null && (m as { type?: unknown }).type === "stop";
+
+const isStatus = (m: unknown): m is { type: "update-status"; status: LauncherUpdateStatus } =>
   typeof m === "object" && m !== null && (m as { type?: unknown }).type === "update-status" &&
   typeof (m as { status?: { state?: unknown } }).status?.state === "string";
 
 /** Talks to the launcher over `process.send` / `process.on("message")`. Does nothing when the bot was not forked. */
 export function createLauncherLink(proc: IpcProcess = process): LauncherLink {
   const listeners = new Set<(s: LauncherUpdateStatus) => void>();
+  const stopListeners = new Set<() => void>();
   let last: LauncherUpdateStatus | undefined;
   const forked = typeof proc.send === "function";
   const onMessage = (m: unknown): void => {
+    if (isStop(m)) {
+      for (const fn of stopListeners) {
+        try {
+          fn();
+        } catch {
+          // a listener's failure must not break the IPC channel
+        }
+      }
+      return;
+    }
     if (!isStatus(m)) return;
     last = m.status;
     for (const fn of listeners) {
@@ -68,8 +84,13 @@ export function createLauncherLink(proc: IpcProcess = process): LauncherLink {
       listeners.add(fn);
       return () => void listeners.delete(fn);
     },
+    onStop(fn) {
+      stopListeners.add(fn);
+      return () => void stopListeners.delete(fn);
+    },
     close() {
       listeners.clear();
+      stopListeners.clear();
       if (forked) proc.off("message", onMessage);
     },
   };
@@ -79,6 +100,7 @@ export function createLauncherLink(proc: IpcProcess = process): LauncherLink {
 export class FakeLauncherLink implements LauncherLink {
   readonly sent: BotToLauncher[] = [];
   private readonly listeners = new Set<(s: LauncherUpdateStatus) => void>();
+  private readonly stopListeners = new Set<() => void>();
   private last: LauncherUpdateStatus | undefined;
 
   constructor(readonly connected = true) {}
@@ -99,8 +121,17 @@ export class FakeLauncherLink implements LauncherLink {
     this.listeners.add(fn);
     return () => void this.listeners.delete(fn);
   }
+  onStop(fn: () => void): () => void {
+    this.stopListeners.add(fn);
+    return () => void this.stopListeners.delete(fn);
+  }
   close(): void {
     this.listeners.clear();
+    this.stopListeners.clear();
+  }
+  /** As if the launcher sent `stop`. */
+  emitStop(): void {
+    for (const fn of this.stopListeners) fn();
   }
   /** As if the launcher sent an `update-status` message. */
   emitStatus(status: LauncherUpdateStatus): void {

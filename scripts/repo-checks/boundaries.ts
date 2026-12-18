@@ -68,7 +68,7 @@ export function findBoundaryViolations(files: SourceFile[]): Violation[] {
         }
       }
 
-      if (path.startsWith("apps/launcher/src/") && !specifier.startsWith("node:") && !specifier.startsWith(".")) {
+      if (path.startsWith("apps/launcher/src/") && !isTest(path) && !specifier.startsWith("node:") && !specifier.startsWith(".")) {
         add("launcher-no-deps", `imports ${specifier}`);
       }
     }

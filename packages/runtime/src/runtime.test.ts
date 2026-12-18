@@ -106,6 +106,20 @@ describe("launcher link", () => {
     expect(seen).toEqual(["downloading"]);
   });
 
+  it("tells the bot to stop when the launcher sends stop", () => {
+    const { proc, deliver } = fakeProc();
+    const link = createLauncherLink(proc);
+    let stops = 0;
+    link.onStop(() => void stops++);
+    deliver({ type: "stop" });
+    deliver({ type: "update-status", status: { state: "idle", messageVi: "x", at: "t" } });
+    expect(stops).toBe(1);
+    const fake = new FakeLauncherLink();
+    fake.onStop(() => void stops++);
+    fake.emitStop();
+    expect(stops).toBe(2);
+  });
+
   it("does nothing when the bot was not started by the launcher", () => {
     const link = createLauncherLink({ on: () => undefined, off: () => undefined });
     expect(link.connected).toBe(false);

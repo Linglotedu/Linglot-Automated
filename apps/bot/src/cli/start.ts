@@ -98,7 +98,9 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
       env.err("Bảng điều khiển không khởi động được (cổng đang bị dùng?). Bot vẫn chạy.");
     }
   }
-  await Promise.race([env.waitForShutdown(), restart]);
+  // The launcher can ask the bot to stop over IPC (it must not restart it afterwards: the exit code is 0 either way).
+  const stopRequested = new Promise<void>((resolve) => void bot.services.launcher.onStop(resolve));
+  await Promise.race([env.waitForShutdown(), restart, stopRequested]);
   env.out("Đang dừng bot…");
   await admin?.close();
   await bot.stop();

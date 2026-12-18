@@ -1,0 +1,324 @@
+import { fork as nodeFork } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { idleHandler, parseBotMessage, writeUpdateStatus, type LauncherMessage, type RequestHandler } from "./ipc.js";
+import type { LogFn } from "./log.js";
+import { readPointer, versionDir } from "./pointer.js";
+import type { Notify } from "./telegram.js";
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+
+/** After a crash: 5 s, 30 s, 2 min, then every 10 min. */
+export const CRASH_BACKOFF_MS = [5 * SECOND, 30 * SECOND, 2 * MINUTE, 10 * MINUTE];
+/** After exit code 3 (another bot holds the lock, or a start refusal). */
+export const LOCKED_BACKOFF_MS = [30 * SECOND, 2 * MINUTE, 10 * MINUTE];
+export const STABLE_AFTER_MS = 60 * MINUTE;
+export const MOVED_CHECK_MS = MINUTE;
+export const HEARTBEAT_CHECK_MS = 30 * SECOND;
+export const STALE_MS = 3 * MINUTE;
+export const STALE_STARTING_MS = 10 * MINUTE;
+export const STOP_GRACE_MS = 30 * SECOND;
+export const CRASH_LOOP_COUNT = 5;
+export const CRASH_LOOP_WINDOW_MS = 30 * MINUTE;
+
+export type Timers = { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; now(): number };
+export const realTimers: Timers = { setTimeout: (fn, ms) => setTimeout(fn, ms), clearTimeout: (h) => clearTimeout(h as NodeJS.Timeout), now: () => Date.now() };
+
+/** The parts of a child process the supervisor uses. */
+export type ChildLike = {
+  readonly pid?: number | undefined;
+  send(message: unknown): boolean;
+  kill(): boolean;
+  on(event: "exit", fn: (code: number | null, signal: string | null) => void): unknown;
+  on(event: "message", fn: (m: unknown) => void): unknown;
+  on(event: "error", fn: (e: Error) => void): unknown;
+};
+export type ForkFn = (modulePath: string, args: string[], o: { cwd: string; env: NodeJS.ProcessEnv; execPath: string }) => ChildLike;
+
+const realFork: ForkFn = (modulePath, args, o) =>
+  nodeFork(modulePath, args, { cwd: o.cwd, env: o.env, execPath: o.execPath, stdio: ["ignore", "ignore", "ignore", "ipc"], windowsHide: true });
+
+export type SupervisorOptions = {
+  root: string;
+  nodeExe: string;
+  /** Default `<root>/data`. */
+  dataDir?: string;
+  timers?: Timers;
+  fork?: ForkFn;
+  log?: LogFn;
+  /** Telegram (or anything else) for when the bot keeps crashing; failures are the notifier's own business. */
+  notify?: Notify;
+  /** Answers update/rollback/status requests from the bot (Task 26 supplies the real one). */
+  onRequest?: RequestHandler;
+};
+
+export type SupervisorState = "stopped" | "running" | "waiting" | "moved";
+
+/** Starts the bot, restarts it, watches its heartbeat and relays its update requests. */
+export class Supervisor {
+  private readonly dataDir: string;
+  private readonly timers: Timers;
+  private readonly fork: ForkFn;
+  private readonly log: LogFn;
+  private readonly onRequest: RequestHandler;
+
+  private state_: SupervisorState = "stopped";
+  private child: ChildLike | undefined;
+  private startedAt = 0;
+  private intent: "none" | "shutdown" | "recycle" = "none";
+  private exitWaiter: { promise: Promise<void>; resolve: () => void } | undefined;
+  private restartTimer: unknown;
+  private movedTimer: unknown;
+  private watchTimer: unknown;
+  private killTimer: unknown;
+  private crashFailures = 0;
+  private lockedFailures = 0;
+  private crashTimes: number[] = [];
+  private quickZeroExits: number[] = [];
+  private lastAlertAt: number | undefined;
+  private shutdown = false;
+
+  constructor(private readonly o: SupervisorOptions) {
+    this.dataDir = o.dataDir ?? join(o.root, "data");
+    this.timers = o.timers ?? realTimers;
+    this.fork = o.fork ?? realFork;
+    this.log = o.log ?? (() => undefined);
+    this.onRequest = o.onRequest ?? idleHandler(() => new Date(this.timers.now()));
+  }
+
+  get state(): SupervisorState {
+    return this.state_;
+  }
+
+  start(): void {
+    this.shutdown = false;
+    this.launch();
+  }
+
+  /** Asks the bot to stop, kills it after 30 s, and does not restart it. Resolves once it is gone. */
+  async stop(): Promise<void> {
+    this.shutdown = true;
+    this.intent = "shutdown";
+    this.clearAll();
+    this.state_ = "stopped";
+    if (this.child) await this.terminate();
+  }
+
+  private get movedFile(): string {
+    return join(this.dataDir, "MOVED.txt");
+  }
+
+  private launch(): void {
+    this.restartTimer = undefined;
+    if (this.shutdown || this.child) return;
+    if (existsSync(this.movedFile)) return this.idleUntilMoved("MOVED.txt present; the bot is not started");
+    const version = readPointer(this.o.root);
+    if (version === null) {
+      this.log("current.txt is missing or unreadable; trying again in 1 min");
+      return this.later(MINUTE);
+    }
+    const dir = versionDir(this.o.root, version);
+    const script = join(dir, "bot.mjs");
+    let child: ChildLike;
+    try {
+      if (!existsSync(script)) throw new Error(`${script} does not exist`);
+      child = this.fork(script, ["start"], { cwd: dir, execPath: this.o.nodeExe, env: { ...process.env, LINGLOT_ROOT: this.o.root, LINGLOT_DATA: this.dataDir } });
+    } catch (err) {
+      this.log(`could not start version ${version}: ${err instanceof Error ? err.message : String(err)}`);
+      this.onExit(1, undefined, this.timers.now());
+      return;
+    }
+    this.child = child;
+    this.startedAt = this.timers.now();
+    this.intent = "none";
+    this.state_ = "running";
+    let done = false;
+    const once = (code: number | null): void => {
+      if (done) return;
+      done = true;
+      this.onExit(code, child, this.startedAt);
+    };
+    child.on("exit", (code) => once(code));
+    child.on("error", (e) => {
+      this.log(`bot process error: ${e.name}`);
+      if (child.pid === undefined) once(1);
+    });
+    child.on("message", (m) => void this.handleMessage(child, m));
+    this.log(`started version ${version} (pid ${child.pid ?? "?"})`);
+    this.armWatch();
+  }
+
+  private onExit(code: number | null, child: ChildLike | undefined, startedAt: number): void {
+    const now = this.timers.now();
+    const uptime = now - startedAt;
+    const intent = this.intent;
+    if (child !== undefined) {
+      this.child = undefined;
+      this.timers.clearTimeout(this.killTimer);
+      this.timers.clearTimeout(this.watchTimer);
+      this.exitWaiter?.resolve();
+      this.exitWaiter = undefined;
+    }
+    this.intent = "none";
+    this.log(`bot exited with code ${code ?? "none"} after ${Math.round(uptime / SECOND)} s${intent === "none" ? "" : ` (${intent})`}`);
+    if (this.shutdown || intent === "shutdown") {
+      this.state_ = "stopped";
+      return;
+    }
+    if (child !== undefined && uptime >= STABLE_AFTER_MS) {
+      this.crashFailures = 0;
+      this.lockedFailures = 0;
+    }
+    if (intent === "recycle") return this.crashed(code, now);
+    if (code === 2) return this.idleUntilMoved("the data folder was moved (exit code 2); idling");
+    if (code === 3) {
+      const delay = LOCKED_BACKOFF_MS[Math.min(this.lockedFailures++, LOCKED_BACKOFF_MS.length - 1)]!;
+      this.log(`start refused (exit code 3); trying again in ${Math.round(delay / SECOND)} s`);
+      return this.later(delay);
+    }
+    if (code === 0) {
+      this.quickZeroExits = this.quickZeroExits.filter((t) => now - t < 30 * SECOND);
+      this.quickZeroExits.push(now);
+      if (this.quickZeroExits.length < 3) {
+        this.state_ = "waiting";
+        return this.launch();
+      }
+      this.log("the bot keeps exiting with code 0; treating it as a crash");
+    }
+    this.crashed(code, now);
+  }
+
+  private crashed(code: number | null, now: number): void {
+    this.crashTimes = this.crashTimes.filter((t) => now - t < CRASH_LOOP_WINDOW_MS);
+    this.crashTimes.push(now);
+    const loop = this.crashTimes.length >= CRASH_LOOP_COUNT;
+    const delay = loop ? CRASH_BACKOFF_MS[CRASH_BACKOFF_MS.length - 1]! : CRASH_BACKOFF_MS[Math.min(this.crashFailures, CRASH_BACKOFF_MS.length - 1)]!;
+    this.crashFailures++;
+    if (loop && (this.lastAlertAt === undefined || now - this.lastAlertAt >= CRASH_LOOP_WINDOW_MS)) {
+      this.lastAlertAt = now;
+      this.raiseCrashLoop(this.crashTimes.length, code, now);
+    }
+    this.log(`restarting in ${Math.round(delay / SECOND)} s`);
+    this.later(delay);
+  }
+
+  private raiseCrashLoop(count: number, code: number | null, now: number): void {
+    const titleVi = "Bot Linglot liên tục bị lỗi";
+    const detailVi = `Bot đã dừng bất thường ${count} lần trong 30 phút gần nhất (mã thoát cuối: ${code ?? "không rõ"}). Bộ khởi chạy vẫn thử lại mỗi 10 phút. Xem nhật ký trong thư mục data\\logs.`;
+    try {
+      const dir = join(this.dataDir, "alerts", "pending");
+      mkdirSync(dir, { recursive: true });
+      const name = `${new Date(now).toISOString().replace(/[-:.]/g, "")}-launcher-crash-loop.json`;
+      writeFileSync(join(dir, `${name}.tmp`), JSON.stringify({ level: "critical", key: "launcher.crash-loop", titleVi, detailVi, at: new Date(now).toISOString() }));
+      renameSync(join(dir, `${name}.tmp`), join(dir, name));
+    } catch (err) {
+      this.log(`could not write the crash-loop alert file: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    this.log(`crash loop: ${count} crashes in 30 min; alert written`);
+    void this.o.notify?.(`${titleVi}\n${detailVi}`);
+  }
+
+  private later(ms: number): void {
+    this.state_ = "waiting";
+    this.timers.clearTimeout(this.restartTimer);
+    this.restartTimer = this.timers.setTimeout(() => this.launch(), ms);
+  }
+
+  private idleUntilMoved(why: string): void {
+    this.log(why);
+    this.state_ = "moved";
+    this.timers.clearTimeout(this.movedTimer);
+    const check = (): void => {
+      if (this.shutdown) return;
+      if (existsSync(this.movedFile)) {
+        this.movedTimer = this.timers.setTimeout(check, MOVED_CHECK_MS);
+        return;
+      }
+      this.log("MOVED.txt removed; starting the bot");
+      this.movedTimer = undefined;
+      this.launch();
+    };
+    this.movedTimer = this.timers.setTimeout(check, MOVED_CHECK_MS);
+  }
+
+  private armWatch(): void {
+    this.timers.clearTimeout(this.watchTimer);
+    this.watchTimer = this.timers.setTimeout(() => {
+      this.checkHeartbeat();
+      if (this.child && !this.shutdown) this.armWatch();
+    }, HEARTBEAT_CHECK_MS);
+  }
+
+  /** Restarts the bot when `health.json` is older than 3 min (10 min while it is starting or waiting for a QR scan). */
+  checkHeartbeat(): void {
+    if (!this.child || this.intent !== "none") return;
+    const now = this.timers.now();
+    let at = 0;
+    let phase = "starting";
+    try {
+      const h = JSON.parse(readFileSync(join(this.dataDir, "health.json"), "utf8")) as { at?: unknown; phase?: unknown };
+      if (typeof h.at === "string" && !Number.isNaN(Date.parse(h.at))) at = Date.parse(h.at);
+      if (typeof h.phase === "string") phase = h.phase;
+    } catch {
+      // no readable heartbeat yet: the clock runs from the start of this process
+    }
+    // A heartbeat from before this process started belongs to an earlier run.
+    if (at < this.startedAt) {
+      at = this.startedAt;
+      phase = "starting";
+    }
+    const limit = phase === "starting" || phase === "needs-qr" ? STALE_STARTING_MS : STALE_MS;
+    if (now - at <= limit) return;
+    this.log(`heartbeat is ${Math.round((now - at) / SECOND)} s old (phase ${phase}); restarting the bot`);
+    this.intent = "recycle";
+    void this.terminate();
+  }
+
+  /** IPC stop, then kill after 30 s. Resolves when the child has exited. */
+  private terminate(): Promise<void> {
+    const child = this.child;
+    if (!child) return Promise.resolve();
+    if (!this.exitWaiter) {
+      let resolve!: () => void;
+      const promise = new Promise<void>((r) => (resolve = r));
+      this.exitWaiter = { promise, resolve };
+    }
+    try {
+      child.send({ type: "stop" } satisfies LauncherMessage);
+    } catch {
+      // the channel may already be closed; the kill below still applies
+    }
+    this.timers.clearTimeout(this.killTimer);
+    this.killTimer = this.timers.setTimeout(() => {
+      this.log("the bot did not stop in 30 s; killing it");
+      try {
+        child.kill();
+      } catch {
+        // already gone
+      }
+    }, STOP_GRACE_MS);
+    return this.exitWaiter.promise;
+  }
+
+  private async handleMessage(child: ChildLike, m: unknown): Promise<void> {
+    const req = parseBotMessage(m);
+    if (!req) return;
+    try {
+      const status = await this.onRequest(req);
+      try {
+        writeUpdateStatus(this.dataDir, status);
+      } catch (err) {
+        this.log(`could not write update-status.json: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      child.send({ type: "update-status", status } satisfies LauncherMessage);
+    } catch (err) {
+      this.log(`request ${req.type} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  private clearAll(): void {
+    for (const t of [this.restartTimer, this.movedTimer, this.watchTimer]) this.timers.clearTimeout(t);
+    this.restartTimer = this.movedTimer = this.watchTimer = undefined;
+  }
+}

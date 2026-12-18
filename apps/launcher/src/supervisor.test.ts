@@ -1,0 +1,346 @@
+import { EventEmitter } from "node:events";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { writePointer } from "./pointer.js";
+import { Supervisor, type ChildLike, type ForkFn, type Timers } from "./supervisor.js";
+
+class FakeTimers implements Timers {
+  t = Date.parse("2026-12-18T03:00:00Z");
+  private seq = 0;
+  private pending = new Map<number, { at: number; fn: () => void }>();
+  now = (): number => this.t;
+  setTimeout = (fn: () => void, ms: number): unknown => {
+    const id = ++this.seq;
+    this.pending.set(id, { at: this.t + ms, fn });
+    return id;
+  };
+  clearTimeout = (h: unknown): void => void this.pending.delete(h as number);
+  advance(ms: number): void {
+    const end = this.t + ms;
+    for (;;) {
+      const next = [...this.pending.entries()].filter(([, v]) => v.at <= end).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0];
+      if (!next) break;
+      this.pending.delete(next[0]);
+      this.t = Math.max(this.t, next[1].at);
+      next[1].fn();
+    }
+    this.t = end;
+  }
+}
+
+class FakeChild extends EventEmitter implements ChildLike {
+  pid = 1000;
+  sent: unknown[] = [];
+  killed = false;
+  send(m: unknown): boolean {
+    this.sent.push(m);
+    return true;
+  }
+  kill(): boolean {
+    this.killed = true;
+    this.emit("exit", null, "SIGTERM");
+    return true;
+  }
+  exit(code: number): void {
+    this.emit("exit", code, null);
+  }
+}
+
+let root: string;
+let timers: FakeTimers;
+let children: FakeChild[];
+let forks: { file: string; args: string[]; cwd: string; env: NodeJS.ProcessEnv; execPath: string }[];
+let logs: string[];
+let notified: string[];
+
+const fork: ForkFn = (file, args, o) => {
+  const c = new FakeChild();
+  c.pid = 1000 + children.length;
+  children.push(c);
+  forks.push({ file, args, ...o });
+  return c;
+};
+const last = (): FakeChild => children[children.length - 1]!;
+const data = (...p: string[]): string => join(root, "data", ...p);
+const heartbeat = (ageMs: number, phase = "running"): void => {
+  mkdirSync(data(), { recursive: true });
+  writeFileSync(data("health.json"), JSON.stringify({ at: new Date(timers.t - ageMs).toISOString(), phase }));
+};
+
+function make(): Supervisor {
+  return new Supervisor({ root, nodeExe: "node-test.exe", timers, fork, log: (l) => logs.push(l), notify: (t) => (notified.push(t), Promise.resolve()) });
+}
+
+beforeEach(() => {
+  root = mkdtempSync(join(tmpdir(), "Linglot Test dữ liệu thử nghiệm "));
+  mkdirSync(join(root, "versions", "1.0.0"), { recursive: true });
+  writeFileSync(join(root, "versions", "1.0.0", "bot.mjs"), "");
+  writePointer(root, "1.0.0");
+  timers = new FakeTimers();
+  children = [];
+  forks = [];
+  logs = [];
+  notified = [];
+});
+afterEach(() => rmSync(root, { recursive: true, force: true }));
+
+describe("starting the bot", () => {
+  it("forks versions/<current>/bot.mjs start with the version folder as cwd and the data paths in the environment", () => {
+    make().start();
+    expect(forks).toHaveLength(1);
+    expect(forks[0]).toMatchObject({ file: join(root, "versions", "1.0.0", "bot.mjs"), args: ["start"], cwd: join(root, "versions", "1.0.0"), execPath: "node-test.exe" });
+    expect(forks[0]!.env.LINGLOT_ROOT).toBe(root);
+    expect(forks[0]!.env.LINGLOT_DATA).toBe(join(root, "data"));
+  });
+
+  it("waits and retries when current.txt does not exist yet", () => {
+    rmSync(join(root, "current.txt"));
+    const s = make();
+    s.start();
+    expect(forks).toHaveLength(0);
+    writePointer(root, "1.0.0");
+    timers.advance(60_000);
+    expect(forks).toHaveLength(1);
+  });
+});
+
+describe("exit handling", () => {
+  it("restarts after a crash with back-off 5 s, 30 s, 2 min, 10 min", () => {
+    make().start();
+    for (const wait of [5_000, 30_000, 120_000, 600_000]) {
+      const n = children.length;
+      last().exit(1);
+      timers.advance(wait - 1);
+      expect(children).toHaveLength(n);
+      timers.advance(1);
+      expect(children).toHaveLength(n + 1);
+    }
+  });
+
+  it("resets the back-off after an hour up", () => {
+    make().start();
+    last().exit(1);
+    timers.advance(5_000);
+    last().exit(1);
+    timers.advance(30_000);
+    for (let i = 0; i < 121; i++) {
+      heartbeat(0);
+      timers.advance(30_000);
+    }
+    last().exit(1);
+    timers.advance(5_000);
+    expect(children).toHaveLength(4);
+  });
+
+  it("restarts at once after exit code 0 (page restore or graceful restart)", () => {
+    make().start();
+    last().exit(0);
+    expect(children).toHaveLength(2);
+  });
+
+  it("treats a bot that keeps exiting 0 straight away as crashing", () => {
+    make().start();
+    last().exit(0);
+    last().exit(0);
+    last().exit(0);
+    expect(children).toHaveLength(3);
+    timers.advance(5_000);
+    expect(children).toHaveLength(4);
+  });
+
+  it("idles after exit code 2, with no restart and no alert, until MOVED.txt is removed", () => {
+    const s = make();
+    s.start();
+    mkdirSync(data(), { recursive: true });
+    writeFileSync(data("MOVED.txt"), "moved");
+    last().exit(2);
+    timers.advance(10 * 60_000);
+    expect(children).toHaveLength(1);
+    expect(s.state).toBe("moved");
+    expect(existsSync(data("alerts"))).toBe(false);
+    rmSync(data("MOVED.txt"));
+    timers.advance(59_999);
+    expect(children).toHaveLength(1);
+    timers.advance(1);
+    expect(children).toHaveLength(2);
+  });
+
+  it("does not start the bot while MOVED.txt exists", () => {
+    mkdirSync(data(), { recursive: true });
+    writeFileSync(data("MOVED.txt"), "moved");
+    const s = make();
+    s.start();
+    expect(children).toHaveLength(0);
+    timers.advance(5 * 60_000);
+    expect(children).toHaveLength(0);
+    rmSync(data("MOVED.txt"));
+    timers.advance(60_000);
+    expect(children).toHaveLength(1);
+  });
+
+  it("retries after exit code 3 with back-off 30 s, 2 min, 10 min and raises no alert", () => {
+    make().start();
+    for (const wait of [30_000, 120_000, 600_000, 600_000]) {
+      const n = children.length;
+      last().exit(3);
+      timers.advance(wait - 1);
+      expect(children).toHaveLength(n);
+      timers.advance(1);
+      expect(children).toHaveLength(n + 1);
+    }
+    expect(existsSync(data("alerts"))).toBe(false);
+  });
+
+  it("counts a missing bot.mjs as a crash", () => {
+    rmSync(join(root, "versions", "1.0.0", "bot.mjs"));
+    make().start();
+    expect(children).toHaveLength(0);
+    writeFileSync(join(root, "versions", "1.0.0", "bot.mjs"), "");
+    timers.advance(5_000);
+    expect(children).toHaveLength(1);
+  });
+});
+
+describe("crash loop", () => {
+  it("writes a critical pending alert (tmp, then rename) and tells Telegram after 5 crashes in 30 min, then keeps retrying every 10 min", async () => {
+    make().start();
+    for (let i = 0; i < 5; i++) {
+      last().exit(1);
+      timers.advance(i === 0 ? 5_000 : i === 1 ? 30_000 : i === 2 ? 120_000 : 600_000);
+    }
+    const files = readdirSync(data("alerts", "pending"));
+    expect(files).toHaveLength(1);
+    expect(files[0]).toMatch(/\.json$/);
+    const alert = JSON.parse(readFileSync(data("alerts", "pending", files[0]!), "utf8")) as { titleVi: unknown; detailVi: unknown; at: string };
+    expect(alert).toMatchObject({ level: "critical", key: "launcher.crash-loop" });
+    expect(typeof alert.titleVi).toBe("string");
+    expect(typeof alert.detailVi).toBe("string");
+    expect(Number.isNaN(Date.parse(alert.at))).toBe(false);
+    await Promise.resolve();
+    expect(notified).toHaveLength(1);
+    const n = children.length;
+    last().exit(1);
+    timers.advance(600_000);
+    expect(children).toHaveLength(n + 1);
+    expect(readdirSync(data("alerts", "pending"))).toHaveLength(1);
+  });
+
+  it("does not alert for crashes spread over more than 30 min", () => {
+    make().start();
+    for (let i = 0; i < 6; i++) {
+      last().exit(1);
+      timers.advance(31 * 60_000);
+    }
+    expect(existsSync(data("alerts"))).toBe(false);
+  });
+});
+
+describe("heartbeat watch", () => {
+  const beat = (phase = "running"): void => heartbeat(0, phase);
+
+  it("asks the bot to stop over IPC, then kills it after 30 s, then starts it again", () => {
+    make().start();
+    const first = last();
+    beat();
+    timers.advance(3 * 60_000);
+    expect(first.sent).toEqual([]);
+    timers.advance(30_000);
+    expect(first.sent).toContainEqual({ type: "stop" });
+    expect(first.killed).toBe(false);
+    timers.advance(30_000);
+    expect(first.killed).toBe(true);
+    timers.advance(5_000);
+    expect(children).toHaveLength(2);
+  });
+
+  it("restarts after the bot obeys the IPC stop", () => {
+    make().start();
+    const first = last();
+    beat();
+    timers.advance(3.5 * 60_000);
+    first.exit(0);
+    timers.advance(5_000);
+    expect(children).toHaveLength(2);
+  });
+
+  it("leaves a fresh heartbeat alone", () => {
+    make().start();
+    for (let i = 0; i < 10; i++) {
+      beat();
+      timers.advance(30_000);
+    }
+    expect(last().sent).toEqual([]);
+  });
+
+  it("allows 10 min while the phase is starting or needs-qr", () => {
+    make().start();
+    beat("starting");
+    timers.advance(5 * 60_000);
+    expect(last().sent).toEqual([]);
+    beat("needs-qr");
+    timers.advance(10 * 60_000);
+    expect(last().sent).toEqual([]);
+    timers.advance(30_000);
+    expect(last().sent).toContainEqual({ type: "stop" });
+  });
+
+  it("gives a new process time: an old heartbeat file from before the start is not held against it", () => {
+    heartbeat(60 * 60_000);
+    make().start();
+    timers.advance(30_000);
+    expect(last().sent).toEqual([]);
+    timers.advance(9 * 60_000);
+    expect(last().sent).toEqual([]);
+    timers.advance(60_000);
+    expect(last().sent).toContainEqual({ type: "stop" });
+  });
+});
+
+describe("stop", () => {
+  it("asks the bot to stop over IPC and does not restart it after it exits", async () => {
+    const s = make();
+    s.start();
+    const child = last();
+    const done = s.stop();
+    expect(child.sent).toContainEqual({ type: "stop" });
+    child.exit(0);
+    await done;
+    timers.advance(60 * 60_000);
+    expect(children).toHaveLength(1);
+    expect(s.state).toBe("stopped");
+  });
+
+  it("kills a bot that has not exited after 30 s", async () => {
+    const s = make();
+    s.start();
+    const child = last();
+    const done = s.stop();
+    timers.advance(30_000);
+    await done;
+    expect(child.killed).toBe(true);
+    timers.advance(60 * 60_000);
+    expect(children).toHaveLength(1);
+  });
+});
+
+describe("requests from the bot", () => {
+  it.each(["update-request", "rollback-request", "status-request"])("answers %s with the idle status and writes update-status.json", async (type) => {
+    make().start();
+    last().emit("message", { type });
+    await new Promise((r) => setTimeout(r, 0));
+    const reply = last().sent[0] as { type: string; status: { state: string; messageVi: string } };
+    expect(reply.type).toBe("update-status");
+    expect(reply.status).toMatchObject({ state: "idle", messageVi: "Chưa có cập nhật (bộ cập nhật được thêm ở bước sau)" });
+    expect((JSON.parse(readFileSync(data("update-status.json"), "utf8")) as { state: string }).state).toBe("idle");
+  });
+
+  it("ignores unknown messages", async () => {
+    make().start();
+    last().emit("message", { type: "nope" });
+    last().emit("message", "text");
+    await new Promise((r) => setTimeout(r, 0));
+    expect(last().sent).toEqual([]);
+  });
+});
