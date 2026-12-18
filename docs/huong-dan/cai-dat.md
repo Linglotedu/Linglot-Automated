@@ -37,7 +37,9 @@ Phải giải nén cả thư mục. Nếu bấm thẳng vào tệp bên trong t�
 1. Mở thư mục vừa giải nén. Bấm đúp vào tệp **Cai dat Linglot.cmd**.
 2. Windows có thể hiện khung màu xanh **"Windows protected your PC"** (bản tiếng Việt: **"Windows đã bảo vệ PC của bạn"**). Đây là cảnh báo chung cho chương trình mới tải về, không phải virus. Cô bấm dòng chữ **More info** (Thông tin thêm), rồi bấm nút **Run anyway** (Vẫn chạy).
 3. Windows hỏi có cho phép thay đổi thiết bị không: bấm **Có** (Yes).
-4. Một cửa sổ nền đen hiện ra và chạy lần lượt 9 bước, từ "[1/9] Kiểm tra máy…" đến "[9/9] Tạo biểu tượng trên màn hình nền…". Cô để yên cho nó chạy.
+4. Một cửa sổ nền đen hiện ra và chạy lần lượt 9 bước, từ "[1/9] Kiểm tra máy…" đến "[9/9] Chờ bot khởi động và tạo biểu tượng trên màn hình nền…". Cô để yên cho nó chạy. Khi cài lại trên máy đã có Linglot, cửa sổ ghi "ĐỪNG ĐÓNG CỬA SỔ NÀY": bot tạm dừng trong lúc chép tệp, cô đợi tới khi cửa sổ báo xong. Lỡ đóng thì bot vẫn tự chạy lại sau vài phút.
+
+Nếu cửa sổ thứ hai hiện ra và ghi "Trình cài đặt đang chạy ở một cửa sổ khác", cô đóng cửa sổ thứ hai đó và dùng cửa sổ đầu.
 
 Nếu lỡ bấm **Không** ở câu hỏi quyền, cửa sổ sẽ báo "Cần quyền quản trị (Administrator) để cài đặt Linglot…". Cô bấm đúp lại tệp và chọn **Có**.
 
@@ -71,6 +73,8 @@ Trình cài đặt tự tải bản Linglot mới nhất, kiểm tra, chép vào
 - **Báo lỗi cho Tri**: mở thẳng nút gửi báo lỗi.
 
 Ngay trước dòng cuối, trình cài đặt gửi một tin thử tới Telegram của Tri bằng hai khóa Telegram và ghi kết quả: "Đã gửi một tin thử tới Telegram…" là ổn. Nếu thấy "CHƯA gửi được tin thử tới Telegram…", khóa Telegram bị sai: báo Tri, rồi nhập lại hai khóa ở Bảng điều khiển, mục **Cài đặt**, và bấm **Gửi thử báo động**. Cửa sổ cũng liệt kê các khóa còn thiếu và việc gì sẽ không chạy khi thiếu chúng.
+
+Ở bước 9, cửa sổ ghi "Đang chờ bot khởi động…" và đợi tới vài phút. Nếu bot không chạy được, cửa sổ ghi "Bot không khởi động được. Lý do:" kèm lý do, rồi "Cài đặt chưa xong". Cô chụp màn hình gửi Tri. Nếu cửa sổ ghi "Đã cài tệp và dịch vụ, nhưng bot chưa trả lời", cô đợi vài phút rồi bấm đúp "Bảng điều khiển Linglot"; trang vẫn không mở thì chụp màn hình gửi Tri.
 
 Khi thấy dòng **"Cài đặt xong."**, cửa sổ ghi tiếp "Việc tiếp theo: đăng nhập Zalo cho bot…". Bảng điều khiển thường tự mở trong trình duyệt. Cô bấm một phím bất kỳ để đóng cửa sổ đen.
 

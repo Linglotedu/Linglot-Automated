@@ -44,6 +44,13 @@ export type InstallDeps = {
   telegramTest: (token: string, chatId: string, text: string) => Promise<TestOutcome>;
   /** One GET to the remote check URL. */
   remotePing: (url: string) => Promise<TestOutcome>;
+  /** True when nothing listens on 127.0.0.1:`port` (it could be bound now). */
+  portFree: (port: number) => Promise<boolean>;
+  /**
+   * Runs `handler` when the run is interrupted (Ctrl+C, Ctrl+Break, the window closed) while it is registered; returns
+   * the function that unregisters it. Default: none.
+   */
+  onInterrupt?: (handler: () => Promise<void>) => () => void;
   /** Takes the machine-wide installer lock: its release function, or undefined when another run holds it. Default: none. */
   singleInstance?: () => Promise<(() => void) | undefined>;
 };
@@ -387,6 +394,7 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
   let host: Host | undefined;
   let stoppedService = false;
   let releaseLock: (() => void) | undefined;
+  let unregisterInterrupt: (() => void) | undefined;
   try {
     const o = parseArgs(args);
     if (o.elevationRefused) {
@@ -510,6 +518,14 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     const status = await h.service.status();
     if (status === "unknown") throw new InstallError("Không đọc được trạng thái dịch vụ Linglot. Khởi động lại máy rồi chạy lại trình cài đặt.");
     if (status === "running" || status === "stopping") {
+      say("  Bot tạm dừng trong lúc chép tệp. ĐỪNG ĐÓNG CỬA SỔ NÀY cho tới khi cài xong.");
+      say("  The bot pauses while files are copied. DO NOT CLOSE THIS WINDOW until the install has finished.");
+      // If the run dies anyway (window closed, power to the console lost), Windows starts the service again by itself.
+      await scheduleRestart(deps.run, log);
+      unregisterInterrupt = deps.onInterrupt?.(async () => {
+        log.line("interrupted while the service was stopped; starting it again");
+        await h.service.start();
+      });
       stoppedService = true;
       await stopService(h, status === "running", deps.sleep);
     }
@@ -539,6 +555,24 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
       atomicWrite(machineYaml, `host: windows-service\n${rest === "" ? "" : `${rest}\n`}`);
       log.line("machine.yaml host line written");
     }
+    // The admin page's port: when another program holds it (the bot is stopped or not installed yet, so it is not
+    // ours), the next free one is written to machine.yaml before the service starts.
+    let port = adminPort(dataDir);
+    if (!(await deps.portFree(port))) {
+      let next: number | undefined;
+      for (let p = port + 1; p <= port + 20 && p <= 65535; p++) {
+        if (await deps.portFree(p)) {
+          next = p;
+          break;
+        }
+      }
+      if (next === undefined) throw new InstallError(`Cổng ${port} và 20 cổng sau nó đều đang bị chương trình khác giữ, nên Bảng điều khiển không mở được. Khởi động lại máy rồi chạy lại trình cài đặt; nếu vẫn vậy, báo Tri. / Port ${port} and the 20 after it are all held by other programs, so the dashboard cannot open. Restart the computer and run the installer again; if it still happens, tell Tri.`);
+      const text = readFileSync(machineYaml, "utf8").split(/\r?\n/).filter((l) => !/^adminPort\s*:/.test(l)).join("\n").trim();
+      atomicWrite(machineYaml, `${text}\nadminPort: ${next}\n`);
+      log.line(`port ${port} is held by another program; admin page moved to ${next}`);
+      say(`  Cổng ${port} đang do chương trình khác giữ; Bảng điều khiển dùng cổng ${next}. / Port ${port} is held by another program; the dashboard uses port ${next}.`);
+      port = next;
+    }
     await assertStillTrusted(deps, dataDir, log, "writing the admin token");
     let token = readAdminToken(tokenFile);
     if (token === undefined) {
@@ -563,36 +597,64 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     } else {
       atomicWrite(join(bin, "service", `${SERVICE.name}.xml`), winswXml(service));
     }
+    const startedAt = Date.parse(deps.nowIso());
     await h.service.start();
     stoppedService = false;
+    unregisterInterrupt?.();
+    unregisterInterrupt = undefined;
+    await removeScheduledRestart(deps.run, log);
     log.line("service started");
     const power = await deps.run("powercfg", ["/change", "standby-timeout-ac", "0"], { timeoutMs: 30_000 });
     if (power.code !== 0) say("  Chưa tắt được chế độ ngủ khi cắm điện; hãy chỉnh trong Cài đặt > Nguồn > Không bao giờ.");
 
-    // 9. Shortcuts on the signed-in user's desktop, then the dashboard, only once the page proves it holds our token.
-    say("[9/9] Tạo biểu tượng trên màn hình nền…");
-    const port = cfg.adminPort;
-    const fallback = join(homedir(), "Desktop");
-    const desktop = (userSid !== undefined ? await userDesktop(deps.run, userSid) : undefined) ?? (existsSync(fallback) ? fallback : undefined);
-    if (desktop === undefined) {
-      say("  Không tìm thấy màn hình nền nên chưa tạo được biểu tượng. Báo Tri.");
+    // 9. Wait for the bot, then the shortcuts on the signed-in user's desktop, and the dashboard once the page proves
+    // it holds our token. A start-up failure the bot wrote to health.json is shown here, where someone is watching.
+    say("[9/9] Chờ bot khởi động và tạo biểu tượng trên màn hình nền…");
+    say("  Đang chờ bot khởi động (có thể mất vài phút)… / Waiting for the bot to start (this can take a few minutes)…");
+    const nonce = randomBytes(16).toString("hex");
+    let answer: string | undefined;
+    let failed: { vi: string; en: string } | undefined;
+    for (let i = 0; i < 30; i++) {
+      answer = await deps.whoami(port, nonce);
+      if (answer !== undefined) break;
+      failed = failedHeartbeat(dataDir, startedAt) ?? failed;
+      if (failed !== undefined) break;
+      await deps.sleep(3_000);
+    }
+    if (failed !== undefined) {
+      log.line(`the bot could not start: ${failed.en}`);
+      say("  Bot không khởi động được. Lý do:");
+      say(`  ${failed.vi}`);
+      say("  The bot could not start. Reason:");
+      say(`  ${failed.en}`);
+      throw new InstallError("bot không khởi động được (lý do ở trên). Chụp màn hình cửa sổ này gửi Tri. / the bot could not start (reason above). Send Tri a screenshot of this window.");
+    }
+    const ours = answer !== undefined && answer.trim() === whoamiExpected(token, nonce);
+    if (answer !== undefined && !ours) {
+      // Another program answers on our port: no shortcut may carry the token to it.
+      log.line(`port ${port} answered but not with this machine's admin token; no shortcuts written, browser not opened`);
+      say(`  CẢNH BÁO: cổng ${port} đang do một chương trình khác giữ, không phải Linglot. Chưa tạo biểu tượng và chưa mở trang. Báo Tri.`);
+      say(`  WARNING: port ${port} is held by another program, not Linglot. No icons were made and the page was not opened. Tell Tri.`);
     } else {
-      const [dashboard] = writeShortcuts(desktop, port, token);
-      log.line("shortcuts written");
-      const nonce = randomBytes(16).toString("hex");
-      let answer: string | undefined;
-      for (let i = 0; i < 30 && (answer = await deps.whoami(port, nonce)) === undefined; i++) await deps.sleep(3_000);
-      if (answer === undefined) {
-        say("  Bảng điều khiển chưa sẵn sàng; vài phút nữa hãy bấm đúp “Bảng điều khiển Linglot” trên màn hình nền.");
-      } else if (answer.trim() !== whoamiExpected(token, nonce)) {
-        log.line(`port ${port} answered but not with this machine's admin token; browser not opened`);
-        say(`  CẢNH BÁO: cổng ${port} đang do một chương trình khác giữ, không phải Linglot. Chưa mở trang. Báo Tri trước khi bấm các biểu tượng.`);
-      } else if (dashboard !== undefined) {
+      const fallback = join(homedir(), "Desktop");
+      const desktop = (userSid !== undefined ? await userDesktop(deps.run, userSid) : undefined) ?? (existsSync(fallback) ? fallback : undefined);
+      if (desktop === undefined) {
+        say("  Không tìm thấy màn hình nền nên chưa tạo được biểu tượng. Báo Tri.");
+      } else {
+        const [dashboard] = writeShortcuts(desktop, port, token);
+        log.line("shortcuts written");
         // explorer.exe hands the file to the signed-in user's browser (not elevated); the token never is on a command line.
-        await deps.run("explorer.exe", [dashboard], { timeoutMs: 30_000 });
+        if (ours && dashboard !== undefined) await deps.run("explorer.exe", [dashboard], { timeoutMs: 30_000 });
       }
     }
     await checkAlertKeys(h, deps, say);
+    if (!ours) {
+      // Files and service are in place, but the bot has not proved it runs: never an unqualified "done".
+      say("Đã cài tệp và dịch vụ, nhưng bot chưa trả lời. Vài phút nữa hãy bấm đúp “Bảng điều khiển Linglot” trên màn hình nền; nếu trang vẫn không mở, chụp màn hình cửa sổ này gửi Tri.");
+      say("Files and service are installed, but the bot has not answered yet. In a few minutes double-click “Bảng điều khiển Linglot” on the desktop; if the page still does not open, send Tri a screenshot of this window.");
+      log.line("install finished; the bot has not answered yet");
+      return 0;
+    }
     say("Cài đặt xong.");
     for (const l of NEXT_STEPS_VI) deps.io.print(l);
     log.line("install finished");
@@ -607,6 +669,7 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
       // A repair stopped the bot: bring it back on whatever is on disk rather than leave it down.
       try {
         await host.service.start();
+        await removeScheduledRestart(deps.run, log);
         log.line("service started again after the failure");
         deps.io.print("Đã chạy lại dịch vụ Linglot như trước.");
       } catch {
@@ -617,6 +680,7 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     deps.io.print(log.attached ? `Có thể chạy lại tệp cài đặt bất cứ lúc nào. Nếu vẫn lỗi, gửi Tri tệp ${join(dataDir, "logs", "install.log")}.` : "Có thể chạy lại tệp cài đặt bất cứ lúc nào.");
     return 1;
   } finally {
+    unregisterInterrupt?.();
     releaseLock?.();
   }
 }
@@ -630,6 +694,49 @@ export function pipeLock(path = "\\\\.\\pipe\\linglot-installer"): Promise<(() =
     const server = createServer();
     server.once("error", () => resolve(undefined));
     server.listen(path, () => resolve(() => void server.close()));
+  });
+}
+
+const RESTART_TASK = "LinglotRestartAfterInstall";
+
+/** A one-shot SYSTEM task that starts the service in 5 minutes, in case this run dies while the service is stopped. */
+async function scheduleRestart(run: RunCommand, log: InstallLog): Promise<void> {
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    `$a = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\\sc.exe') -Argument 'start ${SERVICE.name}'`,
+    "$t = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(5)",
+    "$p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest",
+    `Register-ScheduledTask -TaskName '${RESTART_TASK}' -Action $a -Trigger $t -Principal $p -Force | Out-Null`,
+    "[Console]::Out.Write('REGISTERED')",
+  ].join("\n");
+  const r = await run("powershell", PS_ARGS, { input: psInput([script]), timeoutMs: 60_000 });
+  log.line(r.code === 0 ? "restart task registered" : `restart task could not be registered (code ${r.code})`);
+}
+
+/** Deletes the one-shot restart task once the service runs again. */
+async function removeScheduledRestart(run: RunCommand, log: InstallLog): Promise<void> {
+  const script = `Unregister-ScheduledTask -TaskName '${RESTART_TASK}' -Confirm:$false -ErrorAction SilentlyContinue\n[Console]::Out.Write('REMOVED')`;
+  const r = await run("powershell", PS_ARGS, { input: psInput([script]), timeoutMs: 60_000 });
+  if (r.code !== 0) log.line(`restart task could not be removed (code ${r.code})`);
+}
+
+/** The reason in health.json when the bot wrote phase "failed" after `since` (an older file is a previous run's). */
+function failedHeartbeat(dataDir: string, since: number): { vi: string; en: string } | undefined {
+  try {
+    const h = JSON.parse(readFileSync(join(dataDir, "health.json"), "utf8")) as { at?: unknown; phase?: unknown; reasonVi?: unknown; reasonEn?: unknown };
+    if (h.phase !== "failed" || typeof h.at !== "string" || !(Date.parse(h.at) >= since) || typeof h.reasonVi !== "string") return undefined;
+    return { vi: h.reasonVi, en: typeof h.reasonEn === "string" ? h.reasonEn : h.reasonVi };
+  } catch {
+    return undefined;
+  }
+}
+
+/** True when 127.0.0.1:`port` can be bound now (nothing else listens there). */
+function portFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once("error", () => resolve(false));
+    server.listen(port, "127.0.0.1", () => server.close(() => resolve(true)));
   });
 }
 
@@ -749,5 +856,15 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     telegramTest: (token, chatId, text) => sendTelegramText({ token, chatId, text }),
     remotePing: (url) => pingRemoteCheck(url),
     singleInstance: () => pipeLock(),
+    portFree,
+    onInterrupt: (handler) => {
+      // Ctrl+C, Ctrl+Break and closing the console (SIGHUP, about 10 s before Windows ends the process).
+      const signals: NodeJS.Signals[] = ["SIGINT", "SIGBREAK", "SIGHUP"];
+      const on = (): void => void handler().catch(() => {}).finally(() => process.exit(1));
+      for (const sig of signals) process.on(sig, on);
+      return () => {
+        for (const sig of signals) process.off(sig, on);
+      };
+    },
   });
 }

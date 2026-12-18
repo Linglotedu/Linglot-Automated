@@ -37,7 +37,9 @@ You must extract the whole folder. If you open a file inside the zip directly, t
 1. Open the extracted folder and double-click **Cai dat Linglot.cmd**.
 2. Windows may show a blue box **"Windows protected your PC"**. This is a general warning for newly downloaded programs, not a virus. Click **More info**, then press **Run anyway**.
 3. Windows asks whether to allow changes to the device: press **Yes**.
-4. A black window opens and works through 9 steps, from "[1/9] Kiểm tra máy…" (checking the computer) to "[9/9] Tạo biểu tượng trên màn hình nền…" (creating the desktop icons). Leave it running.
+4. A black window opens and works through 9 steps, from "[1/9] Kiểm tra máy…" (checking the computer) to "[9/9] Chờ bot khởi động và tạo biểu tượng trên màn hình nền…" (waiting for the bot to start and creating the desktop icons). Leave it running. When you reinstall on a computer that already has Linglot, the window says "DO NOT CLOSE THIS WINDOW": the bot pauses while files are copied; wait until the window says it has finished. If you close it by mistake, the bot still starts again by itself after a few minutes.
+
+If a second window opens and says "The installer is already running in another window", close that second window and use the first one.
 
 If you pressed **No** at the permission question, the window says "Cần quyền quản trị (Administrator) để cài đặt Linglot…" (administrator rights are needed). Double-click the file again and choose **Yes**.
 
@@ -73,6 +75,8 @@ The installer downloads the newest Linglot release, checks it, copies it to `C:\
 - **Báo lỗi cho Tri** (Report a problem to Tri): opens the problem-report button directly.
 
 Just before the last line, the installer sends one test message to Tri's Telegram with the two Telegram keys and says how it went: "A test message was sent to Telegram…" means it worked. If you see "The test message to Telegram FAILED…", a Telegram key is wrong: tell Tri, then enter both keys again on the dashboard, **Settings** (Cài đặt), and press **Send a test alert** (Gửi thử báo động). The window also lists the keys still missing and what does not work without them.
+
+At step 9 the window says "Waiting for the bot to start…" and waits up to a few minutes. If the bot cannot run, the window says "The bot could not start. Reason:" with the reason, then "Cài đặt chưa xong" (not finished). Send Tri a screenshot. If it says "Files and service are installed, but the bot has not answered yet", wait a few minutes and double-click "Bảng điều khiển Linglot"; if the page still does not open, send Tri a screenshot.
 
 When you see **"Cài đặt xong."** (installation finished), the window continues with "Việc tiếp theo: đăng nhập Zalo cho bot…" (next: sign the bot in to Zalo). The dashboard usually opens in the browser by itself. Press any key to close the black window.
 

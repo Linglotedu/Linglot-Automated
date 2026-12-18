@@ -162,6 +162,7 @@ function deps(over: Partial<InstallDeps> & { answers?: string[]; typed?: string[
     whoami: (_port, nonce) => Promise.resolve(`${whoamiExpected(readFileSync(join(root, "data", "config", "admin-token"), "utf8").trim(), nonce)}\n`), sleep: () => Promise.resolve(), nowIso: () => "2026-12-18T01:02:03.000Z", nodeVersion: "24.24.0",
     telegramTest: (token, chatId) => (tests.telegram.push({ token, chatId }), Promise.resolve({ ok: true })),
     remotePing: (url) => (tests.pings.push(url), Promise.resolve({ ok: true })),
+    portFree: () => Promise.resolve(true),
     ...over,
   };
   return { d, win, src, printed, prompts, tests };
@@ -714,6 +715,82 @@ describe("security fixes", () => {
     const silent = deps({ whoami: () => Promise.resolve(undefined) });
     expect(await runInstall(["--user-sid", SID], silent.d)).toBe(0);
     expect(silent.win.calls.some((c) => c.cmd === "explorer.exe")).toBe(false);
+  });
+
+  it("writes no token shortcut when another program answers on the port", async () => {
+    const squatted = deps({ whoami: () => Promise.resolve("0".repeat(64)) });
+    expect(await runInstall(["--user-sid", SID], squatted.d)).toBe(0);
+    expect(readdirSync(desktop)).toEqual([]);
+    expect(squatted.printed.join("\n")).toContain("No icons were made");
+    expect(squatted.printed.join("\n")).not.toContain("Cài đặt xong.");
+  });
+
+  it("moves the admin page to the next free port when another program holds 47800, before the service starts", async () => {
+    const { d, printed } = deps({ portFree: (p) => Promise.resolve(p !== 47800 && p !== 47801) });
+    let askedPort = 0;
+    d.whoami = (port, nonce) => ((askedPort = port), Promise.resolve(whoamiExpected(readFileSync(join(root, "data", "config", "admin-token"), "utf8").trim(), nonce)));
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(readFileSync(join(data(), "config", "machine.yaml"), "utf8")).toMatch(/^adminPort: 47802$/m);
+    expect(askedPort).toBe(47802);
+    expect(readFileSync(join(desktop, "Bảng điều khiển Linglot.url"), "utf8")).toContain("http://127.0.0.1:47802/");
+    expect(printed.join("\n")).toContain("Bảng điều khiển dùng cổng 47802");
+  });
+
+  it("shows the reason the bot wrote to health.json and does not say done, when the bot cannot start", async () => {
+    const { d, printed } = deps({ whoami: () => Promise.resolve(undefined), nowIso: () => "2026-12-18T01:02:03.000Z" });
+    d.sleep = () => {
+      writeFileSync(join(data(), "health.json"), JSON.stringify({ at: "2026-12-18T01:03:00.000Z", phase: "failed", reasonVi: "Cơ sở dữ liệu bị lỗi", reasonEn: "The database is damaged" }));
+      return Promise.resolve();
+    };
+    expect(await runInstall(["--user-sid", SID], d)).toBe(1);
+    const screen = printed.join("\n");
+    expect(screen).toContain("Đang chờ bot khởi động");
+    expect(screen).toContain("Cơ sở dữ liệu bị lỗi");
+    expect(screen).toContain("The database is damaged");
+    expect(screen).toContain("Cài đặt chưa xong: bot không khởi động được");
+    expect(screen).not.toContain("Cài đặt xong.");
+  });
+
+  it("ignores a failed health.json older than this run's start, and never says plain done when nothing answered", async () => {
+    const { d, printed } = deps({ whoami: () => Promise.resolve(undefined) });
+    d.sleep = () => {
+      writeFileSync(join(data(), "health.json"), JSON.stringify({ at: "2026-12-17T00:00:00.000Z", phase: "failed", reasonVi: "lỗi cũ", reasonEn: "old" }));
+      return Promise.resolve();
+    };
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    const screen = printed.join("\n");
+    expect(screen).not.toContain("lỗi cũ");
+    expect(screen).toContain("bot chưa trả lời");
+    expect(screen).not.toContain("Cài đặt xong.");
+  });
+
+  it("a repair says not to close the window, schedules a restart before stopping, and removes it once the service runs", async () => {
+    expect(await runInstall(["--user-sid", SID], deps().d)).toBe(0);
+    const handlers: (() => Promise<void>)[] = [];
+    let unregistered = 0;
+    const again = deps({ onInterrupt: (h) => (handlers.push(h), () => void unregistered++) });
+    again.win.state.installed = 1;
+    again.win.state.running = true;
+    const order: string[] = [];
+    const scripts = (): string[] => again.win.calls.filter((c) => c.cmd === "powershell").map((c) => c.input ?? "");
+    expect(await runInstall(["--user-sid", SID], again.d)).toBe(0);
+    for (const c of again.win.calls) {
+      if (c.input?.includes("Register-ScheduledTask")) order.push("task");
+      if (c.cmd.endsWith("LinglotAssistant.exe") && (c.args[0] === "stop" || c.args[0] === "start")) order.push(c.args[0]);
+      if (c.input?.includes("Unregister-ScheduledTask")) order.push("untask");
+    }
+    expect(order).toEqual(["task", "stop", "start", "untask"]);
+    expect(scripts().find((x) => x.includes("Register-ScheduledTask"))).toMatch(/-UserId 'SYSTEM'[\s\S]*LinglotRestartAfterInstall/);
+    const screen = again.printed.join("\n");
+    expect(screen).toContain("ĐỪNG ĐÓNG CỬA SỔ NÀY");
+    expect(screen).toContain("DO NOT CLOSE THIS WINDOW");
+    expect(screen.indexOf("ĐỪNG ĐÓNG")).toBeLessThan(screen.indexOf("[6/9]"));
+    // The interrupt handler was there while the service was down, and it starts the service.
+    expect(handlers).toHaveLength(1);
+    expect(unregistered).toBe(1);
+    again.win.state.running = false;
+    await handlers[0]!();
+    expect(again.win.state.running).toBe(true);
   });
 
   it("starts the service again when a repair that stopped it fails", async () => {
