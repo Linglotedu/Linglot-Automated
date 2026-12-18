@@ -243,6 +243,50 @@ describe("pages", () => {
     expect(secrets.values.has("NOT_A_KEY")).toBe(false);
   });
 
+  it("refuses a Telegram token pasted into the Gemini row, and keeps the working key", async () => {
+    await secrets.set("AI_GEMINI_KEY", "AIzaSyA-working-key-0123456789abcdef");
+    await post("/cai-dat/khoa", { name: "AI_GEMINI_KEY", value: "123456789:AAH-abcdefghijklmnopqrstuvwxyz012" });
+    expect(secrets.values.get("AI_GEMINI_KEY")).toBe("AIzaSyA-working-key-0123456789abcdef");
+    const page = (await get("/cai-dat")).body;
+    expect(page).toContain("Giá trị này giống mã bot Telegram, không phải khoá AI Gemini. Chưa lưu.");
+    expect(page).not.toContain("123456789:AAH");
+  });
+
+  it("saving a Telegram key sends a real test at once and says whether it got through", async () => {
+    const calls: (string | undefined)[] = [];
+    tb.bot.services.alerts.sendTest = (only) => (calls.push(only), Promise.resolve([{ name: "telegram", result: "failed" as const, error: "Telegram answered HTTP 401" }]));
+    await post("/cai-dat/khoa", { name: "TELEGRAM_CHAT_ID", value: "-1001234567890" });
+    expect(calls).toEqual(["telegram"]);
+    expect(secrets.values.get("TELEGRAM_CHAT_ID")).toBe("-1001234567890");
+    expect((await get("/cai-dat")).body).toContain("Tin thử tới Telegram KHÔNG gửi được (Telegram answered HTTP 401)");
+    tb.bot.services.alerts.sendTest = () => Promise.resolve([{ name: "telegram", result: "sent" as const }]);
+    await post("/cai-dat/thu-bao-dong", {});
+    expect((await get("/cai-dat")).body).toContain("Đã gửi tin thử tới Telegram.");
+  });
+
+  it("saving the remote check URL pings it once and shows the result, never the URL", async () => {
+    const url = "https://hc-ping.com/0f3a2b1c-1111-2222-3333-444455556666";
+    const pinged: string[] = [];
+    deps.remotePing = (u) => (pinged.push(u), Promise.resolve({ ok: true }));
+    await post("/cai-dat/khoa", { name: "HEALTHCHECK_URL", value: url });
+    expect(pinged).toEqual([url]);
+    const page = (await get("/cai-dat")).body;
+    expect(page).toContain("Đã báo cho dịch vụ kiểm tra từ xa");
+    expect(page).not.toContain(url);
+  });
+
+  it("the Telegram alert light: missing keys, failing, working", async () => {
+    const light = async (): Promise<string> => (await get("/")).body.split("<li ").find((x) => x.includes("Báo động Telegram")) ?? "";
+    expect(await light()).toMatch(/^class="light warn"[\s\S]*chưa cài/);
+    await secrets.set("TELEGRAM_BOT_TOKEN", "123456789:AAH-abcdefghijklmnopqrstuvwxyz012");
+    await secrets.set("TELEGRAM_CHAT_ID", "-100123");
+    const at = tb.clock.now();
+    tb.bot.services.alerts.sinkHealth = () => [{ name: "telegram", lastOkAt: undefined, lastError: { at, message: "Telegram answered HTTP 401" } }];
+    expect(await light()).toMatch(/^class="light bad"[\s\S]*không gửi được/);
+    tb.bot.services.alerts.sinkHealth = () => [{ name: "telegram", lastOkAt: at, lastError: undefined }];
+    expect(await light()).toMatch(/^class="light ok"[\s\S]*đang chạy/);
+  });
+
   it("a switch to tự động without the confirm step leaves the mode unchanged; with it, it is recorded as the admin page", async () => {
     const { modes } = tb.bot.services;
     const before = modes.get("echo");

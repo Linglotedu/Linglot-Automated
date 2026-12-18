@@ -53,8 +53,10 @@ Nếu lỡ bấm **Không** ở câu hỏi quyền, cửa sổ sẽ báo "Cần 
 
 1. Chép khóa (bôi đen rồi bấm Ctrl+C) từ tin nhắn Tri gửi.
 2. Bấm chuột phải vào cửa sổ đen để dán (hoặc bấm Ctrl+V). **Chữ sẽ không hiện ra**: đó là để giữ bí mật, không phải lỗi.
-3. Bấm Enter. Cửa sổ báo "Đã lưu."
-4. Làm tương tự với hai khóa còn lại. Khóa nào chưa có thì bấm Enter để bỏ qua.
+3. Bấm Enter. Cửa sổ báo "Đã lưu. / Saved."
+4. Làm tương tự với hai khóa còn lại. Khóa nào chưa có thì bấm Enter để bỏ qua: cửa sổ ghi "Bỏ qua: chưa lưu khoá này."
+
+Nếu dán nhầm khóa vào ô khác (ví dụ mã bot Telegram vào ô khóa Gemini), cửa sổ báo "Giá trị này giống mã bot Telegram, không phải khoá AI Gemini. Chưa lưu." rồi hỏi lại ô đó. Cô dán đúng khóa là được; khóa sai không bị lưu.
 
 Khóa được cất mã hóa trên máy, không ai đọc lại được, kể cả trên Bảng điều khiển.
 
@@ -67,6 +69,8 @@ Trình cài đặt tự tải bản Linglot mới nhất, kiểm tra, chép vào
 - **Bảng điều khiển Linglot**: trang để xem và điều khiển bot.
 - **Cập nhật Linglot**: mở thẳng phần cập nhật.
 - **Báo lỗi cho Tri**: mở thẳng nút gửi báo lỗi.
+
+Ngay trước dòng cuối, trình cài đặt gửi một tin thử tới Telegram của Tri bằng hai khóa Telegram và ghi kết quả: "Đã gửi một tin thử tới Telegram…" là ổn. Nếu thấy "CHƯA gửi được tin thử tới Telegram…", khóa Telegram bị sai: báo Tri, rồi nhập lại hai khóa ở Bảng điều khiển, mục **Cài đặt**, và bấm **Gửi thử báo động**. Cửa sổ cũng liệt kê các khóa còn thiếu và việc gì sẽ không chạy khi thiếu chúng.
 
 Khi thấy dòng **"Cài đặt xong."**, cửa sổ ghi tiếp "Việc tiếp theo: đăng nhập Zalo cho bot…". Bảng điều khiển thường tự mở trong trình duyệt. Cô bấm một phím bất kỳ để đóng cửa sổ đen.
 

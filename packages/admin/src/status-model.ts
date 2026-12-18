@@ -38,6 +38,31 @@ export function backupFiles(dataDir: string): { name: string; bytes: number; at:
   return out.sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
+async function hasSecret(ctx: PageCtx, name: string): Promise<boolean> {
+  try {
+    const m = await ctx.deps.secrets.meta(name);
+    return m !== undefined && m.unreadable !== true;
+  } catch {
+    return false;
+  }
+}
+
+/** The Telegram alert light: missing keys, failing (the last send failed), working, or never tried. */
+async function alertsLight(ctx: PageCtx, now: Date): Promise<Light> {
+  const fixPath = "/cai-dat";
+  if (!(await hasSecret(ctx, "TELEGRAM_BOT_TOKEN")) || !(await hasSecret(ctx, "TELEGRAM_CHAT_ID"))) {
+    return { id: "alerts", level: "warn", title: LIGHTS.alertsMissing, detail: LIGHTS.alertsMissingDetail, fix: LIGHTS.alertsMissingFix, fixPath };
+  }
+  const h = ctx.deps.bot.services.alerts.sinkHealth().find((x) => x.name === "telegram");
+  const err = h?.lastError;
+  if (err && (!h.lastOkAt || err.at >= h.lastOkAt)) {
+    return { id: "alerts", level: "bad", title: LIGHTS.alertsFailing, detail: perLang((l) => LIGHTS.alertsFailingDetail(`${formatVn(err.at, l)} (${ago(err.at, now, l)})`, err.message)), fix: LIGHTS.alertsFailingFix, fixPath };
+  }
+  const ok = h?.lastOkAt;
+  if (ok) return { id: "alerts", level: "ok", title: LIGHTS.alertsOk, detail: perLang((l) => LIGHTS.alertsOkDetail(`${formatVn(ok, l)} (${ago(ok, now, l)})`)) };
+  return { id: "alerts", level: "off", title: LIGHTS.alertsUntested, detail: LIGHTS.alertsUntestedDetail, fix: LIGHTS.alertsUntestedFix, fixPath };
+}
+
 export function lastSendAt(db: Db): Date | undefined {
   const row = db.prepare("SELECT MAX(sent_at) AS at FROM outbox WHERE state = 'sent'").get() as { at: string | null };
   return row.at ? new Date(row.at) : undefined;
@@ -67,6 +92,8 @@ export async function statusLights(ctx: PageCtx): Promise<Light[]> {
 
   if (await hasAiKey(ctx)) lights.push({ id: "ai", level: "ok", title: LIGHTS.aiOk, detail: LIGHTS.aiOkDetail });
   else lights.push({ id: "ai", level: "warn", title: LIGHTS.aiMissing, detail: LIGHTS.aiMissingDetail, fix: LIGHTS.aiMissingFix, fixPath: "/cai-dat" });
+
+  lights.push(await alertsLight(ctx, now));
 
   lights.push({ id: "google", level: "off", title: LIGHTS.google, detail: LIGHTS.googleDetail });
 

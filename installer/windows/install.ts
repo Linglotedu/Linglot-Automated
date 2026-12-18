@@ -4,7 +4,7 @@ import { homedir, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { MachineConfig } from "@linglot/core";
-import { createDirWithSddl, createFileWithSddl, createHost, PS_ARGS, psInput, DATA_SDDL, MARKER_SDDL, rootGate, grantInstallReader, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, runCommand, setDirSddl, untrustedReason, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall } from "@linglot/host";
+import { createDirWithSddl, createFileWithSddl, createHost, PS_ARGS, psInput, DATA_SDDL, MARKER_SDDL, rootGate, grantInstallReader, pingRemoteCheck, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, runCommand, secretShapeProblem, sendTelegramText, setDirSddl, untrustedReason, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall, type TestOutcome } from "@linglot/host";
 import { githubReleaseSource, readManifest, readPointer, readReleaseRepo, sha256File, tarExtract, VERIFIED_FILE, writePointer, type Extract, type ReleaseSource } from "@linglot/launcher";
 import { INSTALL_KEYS, parseEnvKeys, promptHidden, promptLine } from "./keys.js";
 import { userDesktop, writeShortcuts } from "./shortcuts.js";
@@ -39,6 +39,10 @@ export type InstallDeps = {
   nowIso: () => string;
   /** The kit's Node version (`process.versions.node`): the release must need exactly this one. */
   nodeVersion: string;
+  /** Sends one Telegram message (the test of the alert keys at the end of the install). */
+  telegramTest: (token: string, chatId: string, text: string) => Promise<TestOutcome>;
+  /** One GET to the remote check URL. */
+  remotePing: (url: string) => Promise<TestOutcome>;
 };
 
 const MIN_BUILD = 19041;
@@ -430,7 +434,17 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     const cfg: MachineConfig = { host: "windows-service", adminPort: adminPort(dataDir), testMode: false, testAllowList: [], releaseRepo: readReleaseRepo(dataDir), admins: [], dataDir };
     const h = createHost(cfg, deps.root, { run: deps.run, nowIso: deps.nowIso, warn: (m) => log.line(`secret store: ${m}`) });
     host = h;
-    for (const [name, value] of envKeys) await h.secrets.set(name, value);
+    for (const [name, value] of envKeys) {
+      const bad = secretShapeProblem(name, value);
+      if (bad !== undefined) {
+        envKeys.delete(name);
+        log.line(`${name} in the .env file has the wrong shape; not imported`);
+        say(`  ${name}: ${bad.vi}`);
+        deps.io.print(`  ${name}: ${bad.en}`);
+        continue;
+      }
+      await h.secrets.set(name, value);
+    }
     if (o.importKeys !== undefined) {
       log.line(`imported from a .env file: ${[...envKeys.keys()].join(", ") || "(none)"}`);
       say(`  Đã lưu ${envKeys.size} khoá từ tệp ${o.importKeys}.`);
@@ -440,13 +454,27 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     let githubToken: string | undefined;
     const ask = async (name: SecretName, labelVi: string): Promise<string | undefined> => {
       const keep = stored.has(name) ? "đã có, Enter để giữ nguyên" : "Enter để bỏ qua";
-      const value = await deps.io.promptHidden(`  ${labelVi} (${keep})`);
-      if (value === "") return undefined;
-      log.hide(value);
-      await h.secrets.set(name, value);
-      log.line(`stored ${name}`);
-      deps.io.print("  Đã lưu.");
-      return value;
+      for (;;) {
+        const value = await deps.io.promptHidden(`  ${labelVi} (${keep})`);
+        if (value === "") {
+          log.line(`${name}: ${stored.has(name) ? "kept" : "skipped"}`);
+          deps.io.print(stored.has(name) ? "  Giữ nguyên khoá đã có. / Kept the stored key." : "  Bỏ qua: chưa lưu khoá này. / Skipped: this key was not saved.");
+          return undefined;
+        }
+        // A key pasted into the wrong prompt is refused here, before it is stored.
+        const bad = secretShapeProblem(name, value);
+        if (bad !== undefined) {
+          log.line(`${name}: refused, wrong shape`);
+          deps.io.print(`  ${bad.vi}`);
+          deps.io.print(`  ${bad.en}`);
+          continue;
+        }
+        log.hide(value);
+        await h.secrets.set(name, value);
+        log.line(`stored ${name}`);
+        deps.io.print("  Đã lưu. / Saved.");
+        return value;
+      }
     };
     for (const k of INSTALL_KEYS) if (!envKeys.has(k.name)) await ask(k.name, k.labelVi);
     if (o.githubToken) githubToken = await ask("GITHUB_READ_TOKEN", "Token GitHub chỉ đọc");
@@ -544,6 +572,7 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
         await deps.run("explorer.exe", [dashboard], { timeoutMs: 30_000 });
       }
     }
+    await checkAlertKeys(h, deps, say);
     say("Cài đặt xong.");
     for (const l of NEXT_STEPS_VI) deps.io.print(l);
     log.line("install finished");
@@ -567,6 +596,43 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     }
     deps.io.print(log.attached ? `Có thể chạy lại tệp cài đặt bất cứ lúc nào. Nếu vẫn lỗi, gửi Tri tệp ${join(dataDir, "logs", "install.log")}.` : "Có thể chạy lại tệp cài đặt bất cứ lúc nào.");
     return 1;
+  }
+}
+
+const TEST_TEXT = "Linglot: tin thử sau khi cài đặt. Nhận được tin này là kênh báo động đã chạy.\nLinglot: test message after the install. If it arrived, the alert channel works.";
+
+/** Sends one real Telegram message and one remote check ping with the stored keys, says how each went, and lists the keys still missing. */
+async function checkAlertKeys(h: Host, deps: InstallDeps, say: (line: string) => void): Promise<void> {
+  const get = async (n: SecretName): Promise<string | undefined> => {
+    try {
+      return (await h.secrets.get(n))?.trim() || undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const token = await get("TELEGRAM_BOT_TOKEN");
+  const chatId = await get("TELEGRAM_CHAT_ID");
+  if (token !== undefined && chatId !== undefined) {
+    const r = await deps.telegramTest(token, chatId, TEST_TEXT);
+    if (r.ok) {
+      say("  Đã gửi một tin thử tới Telegram. Tri sẽ nhận được tin đó; nếu không nhận được, mã bot hoặc mã cuộc trò chuyện bị sai.");
+      say("  A test message was sent to Telegram. Tri should receive it; if not, the bot token or the chat ID is wrong.");
+    } else {
+      say(`  CHƯA gửi được tin thử tới Telegram (${r.detail}): mã bot hoặc mã cuộc trò chuyện sai, hoặc máy chưa vào mạng. Báo động sẽ không tới Tri. Hãy nhập lại hai khoá ở Bảng điều khiển, mục Cài đặt, rồi bấm “Gửi thử báo động”.`);
+      say(`  The test message to Telegram FAILED (${r.detail}): the bot token or the chat ID is wrong, or the computer is offline. Alerts will not reach Tri. Enter both keys again on the dashboard, Settings, then press “Send a test alert”.`);
+    }
+  }
+  const url = await get("HEALTHCHECK_URL");
+  if (url !== undefined) {
+    const r = await deps.remotePing(url);
+    if (r.ok) say("  Đã báo cho dịch vụ kiểm tra từ xa. / The remote check service was pinged.");
+    else say(`  CHƯA báo được cho dịch vụ kiểm tra từ xa (${r.detail}): đường dẫn có thể sai. / The remote check ping FAILED (${r.detail}): the URL may be wrong.`);
+  }
+  const missing: string[] = [];
+  for (const k of INSTALL_KEYS) if ((await get(k.name)) === undefined) missing.push(`  - ${k.missingVi} / ${k.missingEn}`);
+  if (missing.length > 0) {
+    say("  Còn thiếu các khoá sau (thêm ở Bảng điều khiển, mục Cài đặt): / These keys are still missing (add them on the dashboard, Settings):");
+    for (const m of missing) say(m);
   }
 }
 
@@ -646,5 +712,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
     nowIso: () => new Date().toISOString(),
     nodeVersion: process.versions.node,
+    telegramTest: (token, chatId, text) => sendTelegramText({ token, chatId, text }),
+    remotePing: (url) => pingRemoteCheck(url),
   });
 }

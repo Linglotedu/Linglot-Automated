@@ -55,8 +55,10 @@ That is: the Gemini AI key, the Telegram bot token (for alerts when the bot stop
 
 1. Copy the key (select it, then Ctrl+C) from Tri's message.
 2. Right-click in the black window to paste (or press Ctrl+V). **Nothing appears on screen**: that keeps the key secret, it is not an error.
-3. Press Enter. The window says "Đã lưu." (saved).
-4. Do the same for the other two keys. Press Enter to skip any key you do not have yet.
+3. Press Enter. The window says "Đã lưu. / Saved."
+4. Do the same for the other two keys. Press Enter to skip any key you do not have yet: the window says "Bỏ qua: chưa lưu khoá này." (skipped: this key was not saved).
+
+If you paste a key into the wrong prompt (for example the Telegram bot token into the Gemini one), the window says "This looks like the Telegram bot token, not the Gemini AI key. Not saved." and asks that prompt again. Paste the right key; the wrong one is not stored.
 
 The keys are stored encrypted on the computer; nobody can read them back, not even on the dashboard.
 
@@ -69,6 +71,8 @@ The installer downloads the newest Linglot release, checks it, copies it to `C:\
 - **Bảng điều khiển Linglot** (Linglot dashboard): the page to see and control the bot.
 - **Cập nhật Linglot** (Update Linglot): opens the update section directly.
 - **Báo lỗi cho Tri** (Report a problem to Tri): opens the problem-report button directly.
+
+Just before the last line, the installer sends one test message to Tri's Telegram with the two Telegram keys and says how it went: "A test message was sent to Telegram…" means it worked. If you see "The test message to Telegram FAILED…", a Telegram key is wrong: tell Tri, then enter both keys again on the dashboard, **Settings** (Cài đặt), and press **Send a test alert** (Gửi thử báo động). The window also lists the keys still missing and what does not work without them.
 
 When you see **"Cài đặt xong."** (installation finished), the window continues with "Việc tiếp theo: đăng nhập Zalo cho bot…" (next: sign the bot in to Zalo). The dashboard usually opens in the browser by itself. Press any key to close the black window.
 

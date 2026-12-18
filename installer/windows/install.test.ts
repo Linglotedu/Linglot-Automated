@@ -9,8 +9,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { InstallLog, readAtMost, runInstall, systemTool, whoamiExpected, type InstallDeps } from "./install.js";
 
 const SID = "S-1-5-21-1111-2222-3333-1001";
-const GEMINI = "gem-secret-Ặ-0123456789";
-const TG_TOKEN = "123456:tg-secret-token-abc";
+const GEMINI = "AIzaSyA-gem-secret-0123456789abcdef";
+const TG_TOKEN = "123456:tg-secret-token-abcdefghijklmnopqrstu";
+const HC_URL = "https://hc-ping.com/0f3a2b1c-1111-2222-3333-444455556666";
 const TG_CHAT = "-100987654321";
 const GH = "github_pat_secret-xyz";
 const VERSION = "2026.12.18-7";
@@ -84,7 +85,7 @@ function fakeWindows(o: { admin?: boolean; sddl?: Record<string, string>; onCall
       if (script.includes("User Shell Folders")) return ok(Buffer.from(desktop, "utf8").toString("base64"));
       const payload = /FromBase64String\('([^']*)'\)/.exec(script)?.[1] ?? "";
       if (script.includes("::Protect(")) return ok(Buffer.from(`ENC:${payload}`).toString("base64"));
-      return ok(Buffer.from(Buffer.from(payload, "base64").toString("utf8").replace(/^ENC:/, "")).toString("base64"));
+      return ok(Buffer.from(payload, "base64").toString("utf8").replace(/^ENC:/, "")); // Unprotect: the plain bytes, as base64
     }
     if (cmd === "sc.exe") return state.installed > 0 ? ok(`        STATE              : ${state.running ? 4 : 1}  RUNNING`) : { code: 1060, stdout: "", stderr: "" };
     if (cmd.endsWith("LinglotAssistant.exe")) {
@@ -147,6 +148,7 @@ function fakeSource(o: { files?: Record<string, string>; badSha?: boolean; none?
 }
 
 function deps(over: Partial<InstallDeps> & { answers?: string[]; typed?: string[]; win?: ReturnType<typeof fakeWindows> } = {}) {
+  const tests = { telegram: [] as { token: string; chatId: string }[], pings: [] as string[] };
   const win = over.win ?? fakeWindows();
   const src = fakeSource();
   const printed: string[] = [];
@@ -158,9 +160,11 @@ function deps(over: Partial<InstallDeps> & { answers?: string[]; typed?: string[
     io: { print: (l) => printed.push(l), promptHidden: (label) => (prompts.push(label), Promise.resolve(answers.shift() ?? "")), ask: (label) => (prompts.push(label), Promise.resolve(typed.shift() ?? "")) },
     osRelease: () => "10.0.26100", freeBytes: () => Promise.resolve(50 * 1024 ** 3), online: () => Promise.resolve(true),
     whoami: (_port, nonce) => Promise.resolve(`${whoamiExpected(readFileSync(join(root, "data", "config", "admin-token"), "utf8").trim(), nonce)}\n`), sleep: () => Promise.resolve(), nowIso: () => "2026-12-18T01:02:03.000Z", nodeVersion: "24.24.0",
+    telegramTest: (token, chatId) => (tests.telegram.push({ token, chatId }), Promise.resolve({ ok: true })),
+    remotePing: (url) => (tests.pings.push(url), Promise.resolve({ ok: true })),
     ...over,
   };
-  return { d, win, src, printed, prompts };
+  return { d, win, src, printed, prompts, tests };
 }
 
 const data = (): string => join(root, "data");
@@ -300,7 +304,7 @@ describe("secrets", () => {
   it("stores typed keys through DPAPI, never on a command line, in the log or on screen; Enter skips", async () => {
     const { d, win, printed, prompts } = deps({ answers: [GEMINI, TG_TOKEN, ""] });
     expect(await runInstall(["--user-sid", SID], d)).toBe(0);
-    expect(prompts).toHaveLength(3);
+    expect(prompts).toHaveLength(4);
     const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, { blob: string }>;
     expect(Object.keys(store).sort()).toEqual(["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN"]);
     expect(Buffer.from(store.AI_GEMINI_KEY!.blob, "base64").toString()).toBe(`ENC:${Buffer.from(GEMINI).toString("base64")}`);
@@ -319,7 +323,7 @@ describe("secrets", () => {
     writeFileSync(env, `\uFEFF# old bot\nGEMINI_API_KEY="${GEMINI}"\nexport TELEGRAM_BOT_TOKEN=${TG_TOKEN}\r\nTELEGRAM_CHAT_ID='${TG_CHAT}'\nZALO_SESSION=do-not-take\n`);
     const { d, win, printed, prompts } = deps();
     expect(await runInstall(["--user-sid", SID, "--import-keys", env], d)).toBe(0);
-    expect(prompts).toHaveLength(0); // all three came from the file
+    expect(prompts).toHaveLength(1); // three came from the file; only the optional remote check URL is asked
     const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, unknown>;
     expect(Object.keys(store).sort()).toEqual(["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]);
     expect(existsSync(env)).toBe(true); // the installer never deletes it
@@ -333,6 +337,59 @@ describe("secrets", () => {
     }
   });
 
+  it("refuses a key pasted into the wrong prompt, says what it looks like, and asks again; Enter says skipped", async () => {
+    const { d, printed, prompts } = deps({ answers: [TG_TOKEN, GEMINI, TG_TOKEN, TG_CHAT, ""] });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(prompts).toHaveLength(5);
+    const screen = printed.join("\n");
+    expect(screen).toContain("Giá trị này giống mã bot Telegram, không phải khoá AI Gemini. Chưa lưu.");
+    expect(screen).toContain("This looks like the Telegram bot token, not the Gemini AI key. Not saved.");
+    expect(screen).toContain("Bỏ qua: chưa lưu khoá này. / Skipped: this key was not saved.");
+    const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, unknown>;
+    expect(Object.keys(store).sort()).toEqual(["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]);
+    expect(screen).not.toContain(TG_TOKEN);
+  });
+
+  it("does not import a key of the wrong shape from a .env file, and says so", async () => {
+    const env = join(base, "keys.env");
+    writeFileSync(env, `GEMINI_API_KEY=${TG_TOKEN}\nTELEGRAM_CHAT_ID=${TG_CHAT}\n`);
+    const { d, printed } = deps();
+    expect(await runInstall(["--user-sid", SID, "--import-keys", env], d)).toBe(0);
+    const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, unknown>;
+    expect(Object.keys(store)).toEqual(["TELEGRAM_CHAT_ID"]);
+    expect(printed.join("\n")).toContain("AI_GEMINI_KEY: Giá trị này giống mã bot Telegram");
+  });
+
+  it("sends one real Telegram test message at the end and says it arrived; lists the keys still missing", async () => {
+    const { d, printed, tests } = deps({ answers: ["", TG_TOKEN, TG_CHAT, ""] });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(tests.telegram).toEqual([{ token: TG_TOKEN, chatId: TG_CHAT }]);
+    expect(tests.pings).toEqual([]);
+    const screen = printed.join("\n");
+    expect(screen).toContain("Đã gửi một tin thử tới Telegram");
+    expect(screen).toContain("A test message was sent to Telegram");
+    expect(screen).toMatch(/Còn thiếu các khoá sau[^\n]*\n\s+- khoá AI Gemini[^\n]*\n\s+- đường dẫn kiểm tra từ xa/);
+    expect(screen.indexOf("Đã gửi một tin thử")).toBeLessThan(screen.indexOf("Cài đặt xong."));
+  });
+
+  it("says plainly when the Telegram test fails, so a wrong key is caught at install", async () => {
+    const { d, printed } = deps({ answers: ["", TG_TOKEN, TG_CHAT, ""], telegramTest: () => Promise.resolve({ ok: false, detail: "HTTP 401" }) });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    const screen = printed.join("\n");
+    expect(screen).toContain("CHƯA gửi được tin thử tới Telegram (HTTP 401)");
+    expect(screen).toContain("The test message to Telegram FAILED (HTTP 401)");
+  });
+
+  it("asks for the remote check URL, refuses a plain http one, and pings it once at the end", async () => {
+    const { d, printed, tests, prompts } = deps({ answers: ["", "", "", "http://hc-ping.com/x", HC_URL] });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(prompts[3]).toContain("Remote check URL");
+    expect(tests.pings).toEqual([HC_URL]);
+    expect(printed.join("\n")).toContain("Đã báo cho dịch vụ kiểm tra từ xa.");
+    expect(printed.join("\n")).not.toContain(HC_URL);
+    expect(log()).not.toContain(HC_URL);
+  });
+
   it("refuses a missing .env file before changing anything", async () => {
     const { d, printed } = deps();
     expect(await runInstall(["--user-sid", SID, "--import-keys", join(base, "nope.env")], d)).toBe(1);
@@ -341,7 +398,7 @@ describe("secrets", () => {
   });
 
   it("asks for a GitHub token only with --github-token, stores it without expiry and downloads with it", async () => {
-    const { d, src, printed } = deps({ answers: ["", "", "", GH] });
+    const { d, src, printed } = deps({ answers: ["", "", "", "", GH] });
     expect(await runInstall(["--user-sid", SID, "--github-token"], d)).toBe(0);
     const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, { expiresAt?: string }>;
     expect(Object.keys(store)).toEqual(["GITHUB_READ_TOKEN"]);

@@ -169,11 +169,11 @@ export class Alerts {
     this.health.set(name, { ...this.health.get(name), lastError: { at: this.d.clock.now(), message: msgOf(err) } });
   }
 
-  /** Sends one test alert to every sink (the dashboard's “Gửi thử báo động”). Nothing is stored. */
-  async sendTest(): Promise<SinkTestResult[]> {
+  /** Sends one test alert to every sink, or only to the one named `only` (the dashboard's “Gửi thử báo động”). Nothing is stored. */
+  async sendTest(only?: string): Promise<SinkTestResult[]> {
     const alert: Alert = { level: "info", ...TEST_ALERT, at: this.d.clock.now() };
     const out: SinkTestResult[] = [];
-    for (const s of this.d.sinks) {
+    for (const s of this.d.sinks.filter((x) => only === undefined || x.name === only)) {
       try {
         const result = await s.send(alert);
         if (result === "sent") this.noteOk(s.name);
