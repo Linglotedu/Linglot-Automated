@@ -118,15 +118,20 @@ ${rows.map((r) => {
 }
 
 /**
- * An update note as the page shows it. Change notes are written Vietnamese, a blank line, then English, so a note splits
- * there into its two languages; a note without the English part shows as it is in both.
+ * An update note as the page shows it. The launcher gives "Bản <v>: <release body>"; a body written by
+ * scripts/release-notes.ts carries its Vietnamese part after `<!-- vi -->` and its English part after `<!-- en -->`.
+ * A note without those markers (an older release, the overrides note) shows once, as it is.
  */
-const noteText = (note: string): T => {
-  const at = note.indexOf("\n\n");
-  if (at < 0) return same(note);
-  const head = /^(Bản \S+: )/u.exec(note)?.[1] ?? "";
-  return { vi: note.slice(0, at), en: `${head.replace("Bản", "Version")}${note.slice(at + 2)}` };
-};
+export function noteText(note: string): T {
+  const vi = note.indexOf("<!-- vi -->");
+  const en = note.indexOf("<!-- en -->");
+  if (vi < 0 || en < vi) return same(note);
+  const head = note.slice(0, vi);
+  return {
+    vi: `${head}${note.slice(vi + "<!-- vi -->".length, en).trim()}`,
+    en: `${head.replace(/^Bản /u, "Version ")}${note.slice(en + "<!-- en -->".length).trim()}`,
+  };
+}
 
 /** Only the short reason: a raw error (older pauses stored it after a colon) stays in the log. The count is kept. */
 const pausedReason = (reason: string | null): T => M.pausedReason(/(\d+)/u.exec((reason ?? "").replace(/:[\s\S]*$/, ""))?.[1]);

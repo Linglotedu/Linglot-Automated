@@ -234,7 +234,7 @@ page. Typed words take both languages: THAY DOI / CHANGE, KHOI PHUC / RESTORE, C
 
 Any change touching `packages/`, `apps/`, `packs/` or `installer/` needs a new
 `changes/YYYY-MM-DD-<slug>.md` with front matter `kind: feature|fix|content|core|internal` and a
-bilingual body: plain Vietnamese, a blank line, then plain English (what changed, for whom, why; say why
+bilingual body: plain Vietnamese, a line `<!-- en -->`, then plain English (what changed, for whom, why; say why
 if you add a dependency). See
 [changes/README.md](changes/README.md). CI fails without it. The notes become the release notes and
 the "Ghi chú cập nhật" shown before an update.

@@ -12,6 +12,22 @@ export function missingChangeNote(changedPaths: string[], addedNotes: string[]):
 
 export type Note = { kind: NoteKind; body: string };
 
+/**
+ * The line that starts a note's English part (the Vietnamese comes first). Explicit, so a paragraph break inside
+ * either language never splits it, and an HTML comment, so GitHub does not show it.
+ */
+export const EN_MARKER = "<!-- en -->";
+/** The line that starts the Vietnamese part of a release body (written by release-notes.ts). */
+export const VI_MARKER = "<!-- vi -->";
+
+/** A note's Vietnamese and English parts; a note without the marker is Vietnamese only. */
+export function splitNoteBody(body: string): { vi: string; en?: string } {
+  const lines = body.split(/\r?\n/);
+  const at = lines.findIndex((l) => l.trim() === EN_MARKER);
+  if (at < 0) return { vi: body.trim() };
+  return { vi: lines.slice(0, at).join("\n").trim(), en: lines.slice(at + 1).join("\n").trim() };
+}
+
 export function parseNote(text: string): Note {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text.replace(/^﻿/, ""));
   if (!match) throw new Error("change note: missing front matter (--- kind: ... ---)");

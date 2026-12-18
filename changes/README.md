@@ -12,7 +12,7 @@ kind: feature
 ---
 Bot nhắc lịch học vào 18:00 hôm trước. Chỉ dành cho lớp B1.
 Lý do: cô Hà yêu cầu ngày 20/12.
-
+<!-- en -->
 The bot reminds about classes at 18:00 the day before. Only for the B1 classes.
 Why: cô Hà asked on 20/12.
 ```
@@ -28,7 +28,9 @@ Why: cô Hà asked on 20/12.
 | `internal` | tooling, tests, docs, no visible change |
 
 The body is bilingual, like everything people read: plain Vietnamese first (what changed, for whom, why), then a
-blank line and the same in plain English. If you added a dependency, say why (in both).
+line `<!-- en -->` on its own and the same in plain English. Either part may have several paragraphs: only the marker
+splits them. The release notes put every note's Vietnamese under `<!-- vi -->` and its English under `<!-- en -->`, and
+the update screen shows each reader their language. If you added a dependency, say why (in both).
 
 ## Where the notes go
 

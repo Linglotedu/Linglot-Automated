@@ -695,7 +695,8 @@ export class Updater {
       const next = getPath(getPath(defaults, i.scope), i.path);
       if (next !== undefined && JSON.stringify(next) !== JSON.stringify(i.default)) changed.add(`${i.scope}.${i.path}`);
     }
-    return changed.size > 0 ? `Thay đổi mặc định đang bị ghi đè trên máy này: ${[...changed].join(", ")}\n\nChanged defaults that this computer overrides: ${[...changed].join(", ")}` : undefined;
+    // The same markers as a release body, so the dashboard shows each reader one language.
+    return changed.size > 0 ? `<!-- vi -->\nThay đổi mặc định đang bị ghi đè trên máy này: ${[...changed].join(", ")}\n<!-- en -->\nChanged defaults that this computer overrides: ${[...changed].join(", ")}` : undefined;
   }
 
   private preMigrateCopies(): Set<string> {

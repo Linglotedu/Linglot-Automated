@@ -306,7 +306,7 @@ describe("runUpdate", () => {
     expect(status.notesVi).toEqual([
       `Bản ${v(4).version}: Sửa lỗi nhắc bài`,
       `Bản ${v(5).version}: Thêm nhắc học phí`,
-      "Thay đổi mặc định đang bị ghi đè trên máy này: outbox.perMinute\n\nChanged defaults that this computer overrides: outbox.perMinute",
+      "<!-- vi -->\nThay đổi mặc định đang bị ghi đè trên máy này: outbox.perMinute\n<!-- en -->\nChanged defaults that this computer overrides: outbox.perMinute",
     ]);
     expect(status.messageEn).toBe(`Updated to version ${v(5).version}.`);
     expect(readPointer(root)).toBe(v(5).version);
