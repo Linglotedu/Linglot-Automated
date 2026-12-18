@@ -1,10 +1,10 @@
-import { randomUUID } from "node:crypto";
 import { AuditLog, SettingsError, type SettingField } from "@linglot/core";
 import { KNOWN_SECRET_NAMES } from "@linglot/host";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
 import { updateMachineYaml } from "../machine-yaml.js";
+import { auditSettingChange as audit, SETTINGS_AUDIT_ACTION as AUDIT_ACTION } from "../settings-audit.js";
 
 const SECRET_LABEL: Record<string, string> = {
   AI_GEMINI_KEY: "Khoá AI Gemini",
@@ -77,7 +77,6 @@ const SCOPE_VI: Record<string, string> = {
 };
 /** Secrets live in the key store, never in settings; a field that looks like one is still never shown or edited here. */
 const SECRETISH = /(token|password|passphrase|secret|apikey)$/i;
-const AUDIT_ACTION = "settings.change";
 const show = (v: unknown): string => (v === undefined ? "" : JSON.stringify(v) ?? "");
 
 function editableFields(ctx: PageCtx, scope: string): SettingField[] {
@@ -121,13 +120,6 @@ ${audit.map((a) => {
     const x = a.args as { scope?: string; path?: string; old?: unknown; new?: unknown };
     return html`<tr><td>${formatVn(a.at)}</td><td>${x.scope}.${x.path}</td><td><code>${show(x.old)}</code> → <code>${x.new === null ? "mặc định" : show(x.new)}</code></td><td>${a.actor === "admin-page" ? "Bảng điều khiển" : a.actor}</td></tr>`;
   })}</table>`}`;
-}
-
-function audit(ctx: PageCtx, scope: string, path: string, old: unknown, next: unknown): void {
-  new AuditLog(ctx.deps.bot.services.db).write({
-    id: randomUUID(), at: ctx.clock.now(), correlationId: randomUUID(), actor: "admin-page", action: AUDIT_ACTION,
-    args: { scope, path, old: old ?? null, new: next }, status: "done", reason: "Bảng điều khiển",
-  });
 }
 
 /** The form value as the setting's kind; the schema then decides whether it is allowed. */

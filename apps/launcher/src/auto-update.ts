@@ -1,0 +1,139 @@
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { UpdateStatus } from "./ipc.js";
+import type { LogFn } from "./log.js";
+import { realTimers, type Timers } from "./supervisor.js";
+import type { Notify } from "./telegram.js";
+
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+const VN_OFFSET = 7 * HOUR;
+const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
+/** Used until the bot has written its setting (and when health.json cannot be read). */
+const DEFAULT = { auto: true, at: "03:00" };
+
+/** The parts of the Updater the daily run uses. */
+export type AutoUpdatePort = {
+  /** True while an update or rollback (for example a manual one) is running. */
+  readonly running: boolean;
+  runUpdate(): Promise<UpdateStatus>;
+};
+
+export type AutoUpdaterOptions = {
+  dataDir: string;
+  updater: AutoUpdatePort;
+  timers?: Timers;
+  notify?: Notify;
+  log?: LogFn;
+};
+
+/** The next moment (ms) after `nowMs` that is `at` (HH:MM) in Vietnam (UTC+7, no DST), whatever the machine's time zone. */
+export function nextVnTime(at: string, nowMs: number): number {
+  const m = TIME.exec(at) ?? TIME.exec(DEFAULT.at)!;
+  const vn = new Date(nowMs + VN_OFFSET);
+  let t = Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate(), Number(m[1]), Number(m[2])) - VN_OFFSET;
+  while (t <= nowMs) t += DAY;
+  return t;
+}
+
+/**
+ * The machine installs releases by itself: every day at the time set on the admin page (setting `updates.autoAt`,
+ * default 03:00 Vietnam time) it runs the same update as "Cập nhật bây giờ" (backup, migrate, 5-minute watch,
+ * rollback). The bot writes the setting, and whether a broadcast is going out, into `data/health.json`; the time is
+ * read again every hour. A day is skipped (and tried again the next day) while paused (`updates.auto` off), while a
+ * broadcast is going out, while another update runs, and on a moved data folder. Telegram gets one info line after
+ * an update and a warning when it failed or was rolled back.
+ */
+export class AutoUpdater {
+  private readonly timers: Timers;
+  private readonly log: LogFn;
+  private runTimer: unknown;
+  private checkTimer: unknown;
+  private armedFor: number | undefined;
+  private inflight: Promise<void> = Promise.resolve();
+  private started = false;
+
+  constructor(private readonly o: AutoUpdaterOptions) {
+    this.timers = o.timers ?? realTimers;
+    this.log = o.log ?? (() => undefined);
+  }
+
+  /** When the next run is due (ms), while started. */
+  get nextAt(): number | undefined {
+    return this.armedFor;
+  }
+
+  start(): void {
+    this.started = true;
+    this.arm();
+    this.armCheck();
+  }
+
+  stop(): void {
+    this.started = false;
+    this.timers.clearTimeout(this.runTimer);
+    this.timers.clearTimeout(this.checkTimer);
+    this.runTimer = this.checkTimer = this.armedFor = undefined;
+  }
+
+  /** Resolves when the run in progress (if any) has finished. */
+  idle(): Promise<void> {
+    return this.inflight;
+  }
+
+  private schedule(): { auto: boolean; at: string; broadcasting: boolean } {
+    try {
+      const h = JSON.parse(readFileSync(join(this.o.dataDir, "health.json"), "utf8")) as { updates?: { auto?: unknown; at?: unknown }; broadcasting?: unknown };
+      const auto = typeof h.updates?.auto === "boolean" ? h.updates.auto : DEFAULT.auto;
+      const at = typeof h.updates?.at === "string" && TIME.test(h.updates.at) ? h.updates.at : DEFAULT.at;
+      return { auto, at, broadcasting: h.broadcasting === true };
+    } catch {
+      return { ...DEFAULT, broadcasting: false };
+    }
+  }
+
+  /** (Re)arms the run timer for the next due time; nothing changes when it is already armed for that moment. */
+  private arm(): void {
+    if (!this.started) return;
+    const due = nextVnTime(this.schedule().at, this.timers.now());
+    if (due === this.armedFor) return;
+    this.timers.clearTimeout(this.runTimer);
+    this.armedFor = due;
+    this.runTimer = this.timers.setTimeout(() => this.fire(), due - this.timers.now());
+  }
+
+  /** Every hour: pick up a changed time. */
+  private armCheck(): void {
+    this.checkTimer = this.timers.setTimeout(() => {
+      if (!this.started) return;
+      this.arm();
+      this.armCheck();
+    }, HOUR);
+  }
+
+  private fire(): void {
+    this.runTimer = this.armedFor = undefined;
+    this.inflight = this.attempt().catch((err: unknown) => this.log(`automatic update failed unexpectedly: ${err instanceof Error ? err.message : String(err)}`)).finally(() => this.arm());
+  }
+
+  private async attempt(): Promise<void> {
+    const s = this.schedule();
+    if (!s.auto) return this.log("automatic update paused on the admin page; not checking today");
+    if (existsSync(join(this.o.dataDir, "MOVED.txt"))) return this.log("automatic update skipped: the data folder was moved");
+    if (s.broadcasting) return this.log("automatic update skipped: a broadcast is going out; trying again tomorrow");
+    if (this.o.updater.running) return this.log("automatic update skipped: another update is running; trying again tomorrow");
+    this.log("automatic update: checking for a new release");
+    const r = await this.o.updater.runUpdate();
+    if (r.state === "done") await this.notify(`[Thông tin] Linglot đã tự cập nhật lên bản ${r.to ?? "mới"}${r.from ? ` (từ bản ${r.from})` : ""}.`);
+    else if (r.state === "rolled_back" || r.state === "failed") await this.notify(`[Chú ý] Tự cập nhật không thành công: ${r.messageVi}`);
+  }
+
+  private async notify(text: string): Promise<void> {
+    try {
+      await this.o.notify?.(text);
+    } catch {
+      // the notifier logs its own failures
+    }
+  }
+}

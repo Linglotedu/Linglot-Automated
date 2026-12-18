@@ -1,9 +1,10 @@
 import { join } from "node:path";
-import { foldVi } from "@linglot/core";
+import { foldVi, UPDATES_SCOPE, type UpdateSettings } from "@linglot/core";
 import { msgOf, type Page, type PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
+import { auditSettingChange } from "../settings-audit.js";
 import { backupFiles } from "../status-model.js";
 import { buildSupportZip } from "../support.js";
 
@@ -34,7 +35,19 @@ function updateSection(ctx: PageCtx): Safe {
 ${recent.length > 0 ? html`<div class="light bad"><span class="mark">✖</span><div><strong>Sau lần cập nhật gần đây có lỗi</strong>${recent[0]?.detail_vi ?? ""}<div class="fix">Việc cần làm: nếu bot chạy không ổn, bấm “Quay lại bản trước”, rồi báo Tri.</div></div></div>` : ""}
 ${link.connected ? "" : html`<div class="light off"><span class="mark">–</span><div>Không nối được với trình cập nhật (bot đang chạy ở chế độ phát triển, không qua trình khởi chạy). Hai nút dưới chưa dùng được.</div></div>`}
 <p>${st ? html`Tình trạng: <strong>${st.messageVi}</strong> (${formatVn(st.at)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})` : "Chưa có thông tin cập nhật."}</p>
-<div class="row">${post(ctx, "/bao-tri/cap-nhat", "Cập nhật bây giờ")}${post(ctx, "/bao-tri/quay-lai", "Quay lại bản trước", "", "secondary")}</div>`;
+<div class="row">${post(ctx, "/bao-tri/cap-nhat", "Cập nhật bây giờ")}${post(ctx, "/bao-tri/quay-lai", "Quay lại bản trước", "", "secondary")}</div>
+${autoUpdateBlock(ctx)}`;
+}
+
+function autoUpdateBlock(ctx: PageCtx): Safe {
+  const u = ctx.deps.bot.services.settings.effective<UpdateSettings>(UPDATES_SCOPE);
+  return html`<h3>Tự cập nhật</h3>
+${u.auto
+    ? html`<p>Tự cập nhật: <strong>đang bật</strong>. Mỗi ngày lúc ${u.autoAt} (giờ Việt Nam) máy tự kiểm tra và cài bản mới, như khi bấm “Cập nhật bây giờ”. Hôm nào bot đang gửi tin hàng loạt thì để sang hôm sau.</p>
+${post(ctx, "/bao-tri/tu-cap-nhat", "Tạm dừng tự cập nhật", html`<input type="hidden" name="auto" value="off">`, "secondary")}`
+    : html`<p>Tự cập nhật: <strong>đang tạm dừng</strong>. Máy chỉ cập nhật khi có người bấm “Cập nhật bây giờ”.</p>
+${post(ctx, "/bao-tri/tu-cap-nhat", "Bật lại tự cập nhật", html`<input type="hidden" name="auto" value="on">`)}`}
+<p class="muted">Giờ tự cập nhật đổi được ở mục Cài đặt, phần “Sửa cài đặt” (Tự cập nhật, <code>autoAt</code>).</p>`;
 }
 
 function backupSection(ctx: PageCtx): Safe {
@@ -142,6 +155,27 @@ const requestRollback: Page = {
       };
     }
     ctx.flash(ctx.deps.bot.services.launcher.requestRollback() ? "Đã yêu cầu quay lại bản trước." : "Không gửi được yêu cầu: bot không chạy qua trình khởi chạy.", !ctx.deps.bot.services.launcher.connected);
+    return { redirect: "/bao-tri" };
+  },
+};
+
+const autoUpdateToggle: Page = {
+  titleVi: "Bảo trì",
+  post(ctx) {
+    const want = ctx.form.get("auto");
+    if (want !== "on" && want !== "off") {
+      ctx.flash("Yêu cầu không hợp lệ.", true);
+      return { redirect: "/bao-tri" };
+    }
+    const { settings } = ctx.deps.bot.services;
+    const old = settings.effective<UpdateSettings>(UPDATES_SCOPE).auto;
+    const next = want === "on";
+    if (old !== next) {
+      settings.setOverride(UPDATES_SCOPE, "auto", next, "admin-page", "Bảng điều khiển");
+      auditSettingChange(ctx, UPDATES_SCOPE, "auto", old, next);
+      ctx.log.info({ auto: next }, "automatic update switched from the admin page");
+    }
+    ctx.flash(next ? "Đã bật lại tự cập nhật." : "Đã tạm dừng tự cập nhật. Bấm “Bật lại tự cập nhật” khi muốn máy tự cập nhật lại.");
     return { redirect: "/bao-tri" };
   },
 };
@@ -318,5 +352,6 @@ export const maintenanceRoutes: Record<string, Page> = {
   "/bao-tri/bao-loi": supportBundle,
   "/bao-tri/bao-loi/tai-ve": supportDownload,
   "/bao-tri/chay-lai": resumeJob,
+  "/bao-tri/tu-cap-nhat": autoUpdateToggle,
   "/bao-tri/tep-chuyen-may/tai-ve": moveDownload,
 };

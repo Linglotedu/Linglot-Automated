@@ -9,7 +9,7 @@ import {
   TelegramSink, testModeAllowList, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, preMigrateBackupFile, prunePreMigrateBackups, writeFailedHeartbeat,
-  type HealthPhase, type LoadReport, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
+  type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
 } from "@linglot/core";
 import { aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
 import { KNOWN_SECRET_NAMES, type Host } from "@linglot/host";
@@ -57,6 +57,10 @@ export type BotStatus = {
   familyHold?: string;
   /** Why the bot is not working normally (`needs-attention`, `failed`). */
   reasonVi?: string;
+  /** The daily automatic update (setting scope `updates`), for the launcher. */
+  updates?: { auto: boolean; at: string };
+  /** A broadcast is going out (one in state `running`). */
+  broadcasting?: boolean;
 };
 
 /** The wired services, for the admin page (Task 24) and the test bot (Task 23b). */
@@ -226,6 +230,8 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
   let dispatcherRef: Dispatcher | undefined;
   let dbRef: Db | undefined;
   const count = (state: string): number => (dbRef ? (dbRef.prepare("SELECT COUNT(*) AS n FROM outbox WHERE state = ?").get(state) as { n: number }).n : 0);
+  let updatesRef: (() => UpdateSettings) | undefined;
+  const broadcasting = (): boolean => (dbRef ? (dbRef.prepare("SELECT COUNT(*) AS n FROM broadcasts WHERE state = 'running'").get() as { n: number }).n > 0 : false);
   const status = (): BotStatus => {
     const channel = o.channel.status();
     const live: BotPhase = phase === "running" && channel.needsQr ? "needs-qr" : phase;
@@ -235,6 +241,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       queue: { queued: count("queued"), drafts: count("draft") }, features,
       ...(hold !== undefined ? { familyHold: hold } : {}),
       ...(reasonVi !== undefined ? { reasonVi } : {}),
+      ...(updatesRef && dbRef ? { updates: ((u) => ({ auto: u.auto, at: u.autoAt }))(updatesRef()), broadcasting: broadcasting() } : {}),
     };
   };
   const heartbeat = new Heartbeat({
@@ -303,6 +310,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const settings = new SettingsRegistry(db, { now: () => clock.now(), logger });
     registerCoreSettings(settings);
     registerAiSettings(settings);
+    updatesRef = () => settings.effective<UpdateSettings>(UPDATES_SCOPE);
 
     const events = new EventBus<CoreEvents>(logger);
     const getSecret = (name: string): Promise<string | undefined> => o.host.secrets.get(name);

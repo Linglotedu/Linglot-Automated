@@ -11,6 +11,7 @@ import type { FeatureDef, JobDef, PackDef, PlatformLog } from "../features/featu
 import { registerOutboxSettings } from "../outbox/settings.js";
 import { registerPipelineSettings } from "../pipeline/settings.js";
 import type { SettingsRegistry } from "../settings/settings.js";
+import { registerUpdateSettings } from "../settings/update-settings.js";
 import type { Clock } from "../time/clock.js";
 import { describeDriftVi, measureClockDrift, MAX_CLOCK_DRIFT_MS } from "./clock-drift.js";
 
@@ -36,6 +37,7 @@ export function registerCoreSettings(settings: SettingsRegistry): void {
   registerPipelineSettings(settings);
   registerCommandSettings(settings);
   registerAlertSettings(settings);
+  registerUpdateSettings(settings);
 }
 
 export type MaintenanceDeps = {

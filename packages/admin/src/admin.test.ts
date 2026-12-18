@@ -465,6 +465,24 @@ describe("editing setting values", () => {
   });
 });
 
+describe("automatic update switch", () => {
+  beforeEach(login);
+
+  it("shows the daily time and pauses and resumes the automatic update, with an audit row", async () => {
+    const page = await get("/bao-tri");
+    expect(page.body).toContain("Tự cập nhật: <strong>đang bật</strong>. Mỗi ngày lúc 03:00");
+    expect((await post("/bao-tri/tu-cap-nhat", { auto: "off" })).status).toBe(303);
+    const s = tb.bot.services.settings;
+    expect(s.effective<{ auto: boolean }>("updates").auto).toBe(false);
+    expect((await get("/bao-tri")).body).toContain("Tự cập nhật: <strong>đang tạm dừng</strong>");
+    expect(new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => r.args)).toEqual([{ scope: "updates", path: "auto", old: true, new: false }]);
+    await post("/bao-tri/tu-cap-nhat", { auto: "on" });
+    expect(s.effective<{ auto: boolean }>("updates").auto).toBe(true);
+    await post("/bao-tri/tu-cap-nhat", { auto: "maybe" });
+    expect(s.effective<{ auto: boolean }>("updates").auto).toBe(true);
+  });
+});
+
 describe("paused jobs", () => {
   beforeEach(login);
 

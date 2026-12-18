@@ -1,5 +1,6 @@
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { AutoUpdater } from "./auto-update.js";
 import { githubReleaseSource } from "./github.js";
 import type { UpdateStatus } from "./ipc.js";
 import { dailyLog } from "./log.js";
@@ -19,8 +20,9 @@ const dataDir = process.env.LINGLOT_DATA ?? join(root, "data");
 /** The launcher's version is the name of its folder under bin/launcher. */
 const launcherVersion = basename(here);
 const log = dailyLog(dataDir);
+const notify = telegramNotifier({ dataDir, log });
 const supervisor: Supervisor = new Supervisor({
-  root, dataDir, nodeExe: process.execPath, log, notify: telegramNotifier({ dataDir, log }),
+  root, dataDir, nodeExe: process.execPath, log, notify,
   onRequest: (m): UpdateStatus => updater.handle(m),
   onJobError: (job, at): void => updater.onJobError(job, at),
 });
@@ -29,6 +31,8 @@ const updater: Updater = new Updater({
   ...githubReleaseSource({ repo: readReleaseRepo(dataDir), getToken: () => readSecret(dataDir, "GITHUB_READ_TOKEN") }),
   exit: (code) => process.exit(code),
 });
+// The daily automatic update (setting `updates.autoAt`, default 03:00 Vietnam time; paused with `updates.auto`).
+const autoUpdater = new AutoUpdater({ dataDir, updater, notify, log });
 
 // A stray error must not take the supervisor down: log what it was (never the stack, which can hold paths and values) and carry on.
 process.on("uncaughtException", (err) => log(`uncaught exception: ${err.name}: ${err.message}`));
@@ -39,6 +43,7 @@ const shutdown = (): void => {
   if (stopping) return;
   stopping = true;
   log("launcher stopping");
+  autoUpdater.stop();
   void supervisor.stop().then(() => process.exit(0));
 };
 process.once("SIGINT", shutdown);
@@ -47,3 +52,4 @@ log(`launcher ${launcherVersion} started (root ${root})`);
 supervisor.start();
 // Finish what the last launcher left: an update waiting for this launcher (exit 75), or a switch it was watching.
 void updater.resume();
+autoUpdater.start();

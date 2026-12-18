@@ -9,6 +9,7 @@ import { githubReleaseSource } from "./github.js";
 import { readPointer, writePointer } from "./pointer.js";
 import { Supervisor } from "./supervisor.js";
 import { checkSqliteCopy, tarExtract, Updater, type Extract, type SupervisorPort, type UpdaterOptions } from "./updater.js";
+import { AutoUpdater } from "./auto-update.js";
 import type { UpdateStatus } from "./ipc.js";
 
 const NODE = process.versions.node;
@@ -224,6 +225,73 @@ afterEach(async () => {
 });
 
 const v = (n: number): Bundle => ({ version: `2026.12.${10 + n}-${n}`, build: n });
+
+describe("daily automatic update", () => {
+  /** Only the daily timer is faked; the updater itself runs on the real clock, as in the tests above. */
+  function fakeTimers(startIso: string) {
+    let t = Date.parse(startIso);
+    const pending = new Map<number, { at: number; fn: () => void }>();
+    let seq = 0;
+    return {
+      now: () => t,
+      setTimeout: (fn: () => void, ms: number): unknown => (pending.set(++seq, { at: t + ms, fn }), seq),
+      clearTimeout: (h: unknown): void => void pending.delete(h as number),
+      advanceTo(iso: string): void {
+        const end = Date.parse(iso);
+        for (;;) {
+          const next = [...pending.entries()].filter(([, v]) => v.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
+          if (!next) break;
+          pending.delete(next[0]);
+          t = next[1].at;
+          next[1].fn();
+        }
+        t = end;
+      },
+    };
+  }
+
+  it("installs the new release at 03:00 Vietnam time through the full update path and sends one info line", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2), "Sửa lỗi nhỏ");
+    const up = makeUpdater(sup);
+    const timers = fakeTimers("2026-12-18T10:00:00Z");
+    const sent: string[] = [];
+    const auto = new AutoUpdater({ dataDir: data, updater: up, timers, notify: (t) => (sent.push(t), Promise.resolve()), log: (l) => logs.push(l) });
+    auto.start();
+    try {
+      timers.advanceTo("2026-12-18T19:59:00Z");
+      expect(calls()).toEqual([`${v(1).version} start`]);
+      timers.advanceTo("2026-12-18T20:00:00Z");
+      await auto.idle();
+      expect(readPointer(root)).toBe(v(2).version);
+      expect(calls()).toEqual([`${v(1).version} start`, `${v(2).version} self-test`, `${v(2).version} migrate --dry-run`, `${v(1).version} backup`, `${v(2).version} migrate`, `${v(2).version} start`]);
+      expect(statusFile()).toMatchObject({ state: "done", to: v(2).version });
+      expect(sent).toEqual([`[Thông tin] Linglot đã tự cập nhật lên bản ${v(2).version} (từ bản ${v(1).version}).`]);
+      expect(new Date(auto.nextAt ?? 0).toISOString()).toBe("2026-12-19T20:00:00.000Z");
+    } finally {
+      auto.stop();
+    }
+  }, SLOW);
+
+  it("warns on Telegram when the new release is rolled back", async () => {
+    const sup = await startWith(v(1));
+    publish({ ...v(2), behavior: { beatForMs: 300 } });
+    const up = makeUpdater(sup);
+    const timers = fakeTimers("2026-12-18T10:00:00Z");
+    const sent: string[] = [];
+    const auto = new AutoUpdater({ dataDir: data, updater: up, timers, notify: (t) => (sent.push(t), Promise.resolve()) });
+    auto.start();
+    try {
+      timers.advanceTo("2026-12-18T20:00:00Z");
+      await auto.idle();
+      expect(readPointer(root)).toBe(v(1).version);
+      expect(sent).toHaveLength(1);
+      expect(sent[0]).toMatch(/^\[Chú ý\] Tự cập nhật không thành công: Bản .* chạy không ổn/);
+    } finally {
+      auto.stop();
+    }
+  }, SLOW);
+});
 
 describe("runUpdate", () => {
   it("installs a newer release: tests it, stops, backs up, migrates, switches, watches, keeps the old version and prunes beyond 3", async () => {

@@ -23,6 +23,10 @@ export type HealthStatus = {
   familyHold?: string;
   /** Why the bot is not working normally (phase `failed` or `needs-attention`), for people. */
   reasonVi?: string;
+  /** The daily automatic update as set on this machine (setting scope `updates`); the launcher schedules by it. */
+  updates?: { auto: boolean; at: string };
+  /** True while a broadcast is going out: the launcher's automatic update waits for the next day. */
+  broadcasting?: boolean;
 };
 
 /** Writes a `failed` heartbeat: the bot could not start and `reasonVi` says why (launcher, admin page, doctor read it). */

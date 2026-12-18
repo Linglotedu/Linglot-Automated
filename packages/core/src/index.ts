@@ -49,6 +49,7 @@ export * from "./alerts/sinks.js";
 export * from "./alerts/alerts.js";
 export * from "./backup/index.js";
 export * from "./health/heartbeat.js";
+export * from "./settings/update-settings.js";
 export * from "./health/clock-drift.js";
 export * from "./health/maintenance.js";
 export * from "./health/self-test.js";

@@ -90,6 +90,23 @@ afterEach(async () => {
 });
 
 describe("compose", () => {
+  it("tells the launcher, in health.json, when to update by itself and whether a broadcast is going out", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ updates: { auto: true, at: "03:00" }, broadcasting: false });
+    bot.services.settings.setOverride("updates", "auto", false, "admin-page", "test");
+    bot.services.settings.setOverride("updates", "autoAt", "04:15", "admin-page", "test");
+    // A broadcast still going out (the dispatcher would finish a real one to unknown groups at once).
+    bot.services.db.prepare("INSERT INTO broadcasts (id, feature, requested_by, message_json, state, created_at) VALUES ('b1', 'fixture-status', 'tester', '{}', 'running', ?)").run(clock.now().toISOString());
+    expect(bot.status().broadcasting).toBe(true);
+    bot.services.db.prepare("UPDATE broadcasts SET state = 'done' WHERE id = 'b1'").run();
+    expect(bot.status().broadcasting).toBe(false);
+    await clock.advance(30_000);
+    expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ updates: { auto: false, at: "04:15" } });
+    await bot.stop();
+    expect(bot.status().updates).toBeUndefined();
+  });
+
   it("starts, answers a control-room request end to end, writes heartbeats and stops cleanly", async () => {
     const bot = await makeBot();
     expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "starting", pid: process.pid });

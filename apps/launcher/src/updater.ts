@@ -183,6 +183,11 @@ export class Updater {
     return this.status_;
   }
 
+  /** True while an update, rollback or resume runs (the daily automatic update then waits for the next day). */
+  get running(): boolean {
+    return this.busy;
+  }
+
   /** Answers a bot request at once; updates, rollbacks and checks run in the background and push their status. */
   handle(m: BotRequest): UpdateStatus {
     if (m.type === "update-request") void this.runUpdate();
