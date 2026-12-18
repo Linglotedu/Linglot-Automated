@@ -285,7 +285,7 @@ with `git revert`, which becomes a new release. The repo is public: the machine 
 
 - Work under `C:\Linglot\`, or read `data\`, secrets or the Zalo session.
 - Sign in to the production Zalo account from a development clone.
-- Send real messages anywhere except the test group "Linglot – Thử nghiệm".
+- Send real messages anywhere except the pinned test group (today "Testing ground").
 - Push on top of a red `main`, force-push, or rewrite history. After every push, check CI and fix a
   red run before anything else.
 - Disable tests or lint rules.
