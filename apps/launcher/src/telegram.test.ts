@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readTelegramSecrets, telegramNotifier } from "./telegram.js";
+import { readSecret, readTelegramSecrets, telegramNotifier } from "./telegram.js";
 
 let dir: string;
 beforeEach(() => {
@@ -22,6 +22,12 @@ describe("telegram", () => {
   it("decrypts the token and chat id through PowerShell scripts that hold the blobs, not the plain values", async () => {
     expect(await readTelegramSecrets(dir, run)).toEqual({ token: "123:SECRET", chatId: "-42" });
     expect(scripts.join("")).toContain("ProtectedData]::Unprotect");
+  });
+
+  it("reads one named secret (the GitHub read token), and undefined when it or the file is missing", async () => {
+    expect(await readSecret(dir, "TELEGRAM_BOT_TOKEN", run)).toBe("123:SECRET");
+    expect(await readSecret(dir, "GITHUB_READ_TOKEN", run)).toBeUndefined();
+    expect(await readSecret(join(dir, "nowhere"), "GITHUB_READ_TOKEN", run)).toBeUndefined();
   });
 
   it("posts to the Bot API with a timeout signal", async () => {

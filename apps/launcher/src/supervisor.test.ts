@@ -343,7 +343,7 @@ describe("requests from the bot", () => {
     expect((JSON.parse(readFileSync(data("update-status.json"), "utf8")) as { state: string }).state).toBe("idle");
   });
 
-  it("passes job errors to onJobError and counts exits for the updater's watch", async () => {
+  it("passes job errors to onJobError and counts exits for the updater's watch", () => {
     const s = make();
     s.start();
     last().emit("message", { type: "job-error", job: "hw:daily", at: "2026-12-18T03:00:00.000Z" });

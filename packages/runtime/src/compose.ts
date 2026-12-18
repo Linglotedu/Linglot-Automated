@@ -357,7 +357,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     }
 
     const theDb2 = db;
-    let launcherRef: LauncherLink | undefined;
+    const launcher = o.launcher ?? createLauncherLink();
     const scheduler = new Scheduler({
       db, clock, bus: events, log: logger,
       jobs: () => plugins.report().jobs,
@@ -366,7 +366,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       // Until the pack provides its own class list (Task 29), the classes are those of active classified groups.
       listClasses: () => (theDb2.prepare("SELECT DISTINCT class_id FROM dir_groups WHERE class_id IS NOT NULL AND active = 1 ORDER BY class_id").all() as { class_id: string }[]).map((r) => r.class_id),
       // The launcher watches job failures for 24 h after an update (M18).
-      onJobError: (job, at) => void launcherRef?.reportJobError(job, at),
+      onJobError: (job, at) => void launcher.reportJobError(job, at),
     });
     const asks = new Asks({
       db, clock, schedule: scheduler, outbox, directory, events,
@@ -424,8 +424,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       archive, directory, events, asks, commands, resolver: intents, probe: intents, outbox, settings, pinned, clock, log: logger,
       meId: () => o.channel.status().account?.id,
     });
-    const launcher = o.launcher ?? createLauncherLink();
-    launcherRef = launcher;
     launcher.setOverridesProvider(() => settings.overrideDefaults());
     // The launcher leaves alerts (for example the post-update watch) as files; read them now, not at the next start.
     launcher.onAlertsPending(() => {
