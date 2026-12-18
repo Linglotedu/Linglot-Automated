@@ -58,6 +58,13 @@ describe("matchStudent", () => {
     expect(matchStudent("Ánh", r).score).toBeGreaterThanOrEqual(0.6);
   });
 
+  it("keeps a marks-only pair strictly below apply even when confirm equals apply", () => {
+    const r = mk(["Phạm Minh Thư"]);
+    for (const th of [{ apply: 0.9, confirm: 0.9 }, { apply: 0.6, confirm: 0.6 }, { apply: 0.9, confirm: 0.6 }]) {
+      expect(matchStudent("Minh Thu", r, th).score).toBeLessThan(th.apply);
+    }
+  });
+
   it("takes the thresholds as given", () => {
     const m = matchStudent("An", roster, { apply: 0.7, confirm: 0.5 });
     expect(m.score).toBe(0.75);

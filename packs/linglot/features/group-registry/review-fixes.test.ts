@@ -125,6 +125,45 @@ describe("review fixes: renames of a group", () => {
   });
 });
 
+describe("review fixes: round 2", () => {
+  it("closes a moved question when the group's name reads as its class again", async () => {
+    const t = await start();
+    await setup(t, [hien]);
+    await t.say(CONTROL, BQL, `${codeFor("g-hien")} đúng`);
+    t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.3. Minh Hiền" } });
+    await t.run(0);
+    expect(kindOf("g-hien")).toBe("moved");
+    t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.2. Minh Hiền" } });
+    await t.run(0);
+    expect(db().prepare("SELECT COUNT(*) AS n FROM f_group_registry_pending WHERE group_id = 'g-hien' AND state = 'open'").get()).toEqual({ n: 0 });
+  });
+
+  it("keeps the subject and asks normally when the new class has no such student yet", async () => {
+    const t = await start();
+    await setup(t, [hien]);
+    await t.say(CONTROL, BQL, `${codeFor("g-hien")} đúng`);
+    const subject = dir().group("g-hien")?.subjectId;
+    t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.3. Minh Hiền" } });
+    await t.run(0);
+    await t.say(CONTROL, BQL, `${codeFor("g-hien")} đúng`);
+    expect(dir().group("g-hien")).toMatchObject({ classId: "B2.3", subjectId: subject, confirmed: true });
+    expect(kindOf("g-hien")).toBe("student");
+  });
+
+  it("says the groups are fine again once a held mass removal is settled", async () => {
+    const t = await start();
+    const g = Array.from({ length: 8 }, (_, i) => ({ id: `g-${i}`, name: `Nhóm ${i}`, memberCount: 3 }));
+    t.channel.groups = [CTRL, ...g];
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    t.channel.groups = [CTRL, ...g.slice(0, 4)];
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    t.channel.groups = [CTRL, ...g];
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect(alerts.filter((a) => a.key === "registry-mass-removal").map((a) => a.level)).toEqual(["warn", "info"]);
+    expect(dir().group("g-7")?.active).toBe(true);
+  });
+});
+
 describe("review fixes: leavers and the bot's own matches", () => {
   it("gives a leaver with a confirmed private group a question of its own, and a different Bảo An is a new student", async () => {
     const t = await start();

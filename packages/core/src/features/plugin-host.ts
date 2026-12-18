@@ -54,6 +54,8 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
 
 type Prepared = { def: FeatureDef; defaults: unknown; templates: LoadedTemplate[]; migrations: Migration[]; owned: Set<string> };
 
+const MAX_REDIRECTS = 5;
+
 export class PluginHost {
   private readonly loaded: string[] = [];
   private readonly failed: { id: string; reasonVi: string }[] = [];
@@ -183,10 +185,34 @@ export class PluginHost {
       secrets: {
         get: (name) => (secrets.has(name) ? p.secrets.get(name) : Promise.reject(new Error(`Secret "${name}" is not declared by any feature of the pack`))),
       },
-      fetch: (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
-        const url = new URL(typeof input === "string" || input instanceof URL ? input : input.url);
-        if (url.protocol !== "https:" || !hosts.has(url.hostname)) return Promise.reject(new Error(`Host "${url.hostname}" is not declared by any feature of the pack`));
-        return p.fetch(input, init);
+      fetch: async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+        // Every hop (the first request and each redirect) must be https, on a declared host, on the default port.
+        const check = (raw: string | URL, base?: string | URL): URL => {
+          let u: URL;
+          try {
+            u = new URL(raw, base);
+          } catch {
+            throw new Error("The address is not an absolute URL");
+          }
+          if (u.protocol !== "https:" || !hosts.has(u.hostname) || (u.port !== "" && u.port !== "443")) {
+            throw new Error(`Host "${u.host}" is not declared by any feature of the pack`);
+          }
+          return u;
+        };
+        let current = check(typeof input === "string" || input instanceof URL ? input : input.url);
+        let req: Parameters<typeof fetch>[1] = { ...init, redirect: "manual" };
+        for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+          const res = await p.fetch(hop === 0 ? input : current.toString(), req);
+          const location = res.headers.get("location");
+          if (![301, 302, 303, 307, 308].includes(res.status) || location === null) return res;
+          current = check(location, current);
+          // As browsers do: a 303, or a 301/302 after POST, continues as a GET without a body.
+          if (res.status === 303 || ((res.status === 301 || res.status === 302) && (req?.method ?? "GET").toUpperCase() === "POST")) {
+            req = { ...req, method: "GET" };
+            delete (req as { body?: unknown }).body;
+          }
+        }
+        throw new Error("Too many redirects");
       },
     };
   }

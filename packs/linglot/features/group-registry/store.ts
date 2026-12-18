@@ -1,6 +1,6 @@
 import type { FeatureDb } from "@linglot/core";
 
-export type PendingState = "open" | "confirmed" | "auto" | "closed";
+export type PendingState = "open" | "confirmed" | "closed";
 
 /** student: who is this group's student? auto: the bot applied a match, a person should confirm it. leaver: the student left the class. moved: a confirmed group was renamed into another class. */
 export type PendingKind = "student" | "auto" | "leaver" | "moved";

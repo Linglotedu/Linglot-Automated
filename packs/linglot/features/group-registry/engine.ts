@@ -94,6 +94,10 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
 
   const rec = recognizeGroup(group.name, s.names);
   if (group.confirmed) {
+    const movedAway = group.kind === "private" && group.subjectId && rec.kind === "private" && rec.classId !== undefined && rec.classId !== group.classId;
+    // A "moved" question goes stale when the name reads as the original class again.
+    const open = store.openFor(group.zaloId);
+    if (open?.kind === "moved" && !movedAway) store.close(group.zaloId, "closed", at);
     if (group.kind === "private" && group.subjectId && rec.kind === "private" && rec.classId !== undefined && rec.classId !== group.classId) raiseMoved(ctx, group, rec.classId);
     return "kept";
   }
@@ -217,6 +221,7 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
 
   const listed = new Set(groups.map((g) => g.id));
   const gone = known.filter((id) => !listed.has(id)).sort();
+  const held = (store.getState("pending_deactivation") ?? "[]") !== "[]";
   let apply = true;
   if (gone.length >= MIN_MASS && gone.length / known.length > MASS_SHARE) {
     // Likely a partial list: wait until the next sync names the same groups.
@@ -238,6 +243,10 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
       report.deactivated++;
     }
     store.setState("pending_deactivation", "[]");
+  }
+  if (held && (apply || !(gone.length >= MIN_MASS && gone.length / known.length > MASS_SHARE))) {
+    // The alerts have no "resolve": the same key with an info level says it is over.
+    ctx.pack.alert({ level: "info", key: "registry-mass-removal", titleVi: "Danh sách nhóm đã ổn trở lại", detailVi: "Các nhóm từng biến mất khỏi danh sách Zalo đã được xử lý ở lần đồng bộ này." });
   }
   report.open = activeItems(ctx).length;
   checkPinned(ctx, listed, groups.map((g) => g.name));
@@ -392,9 +401,12 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): string | undefined {
       if (YES.includes(word)) {
         const rec = recognizeGroup(group?.name ?? "", s.names);
         const hit = rec.studentName ? matchStudent(rec.studentName, ctx.pack.students.list(newClass).map((r) => ({ id: r.id, name: r.name })), th) : undefined;
-        const subject = hit?.id !== undefined && hit.score >= s.confirm ? hit.id : undefined;
+        const found = hit?.id !== undefined && hit.score >= s.confirm ? hit.id : undefined;
+        // No such student in the new class (yet): the subject stays and a normal question is opened for the new class.
+        const subject = found ?? p.proposedStudentId ?? undefined;
         ctx.directory.classifyGroup(p.groupId, { kind: "private", classId: newClass, ...(subject ? { subjectId: subject } : {}), confidence: 1, evidence: person(`chuyển lớp ${p.classId} → ${newClass}, theo ${e.senderId}`) });
         store.close(p.groupId, "confirmed", at, e.senderId);
+        if (found === undefined) store.propose({ groupId: p.groupId, classId: newClass, candidateName: rec.studentName ?? groupName, studentId: null, score: 0 }, at);
         ctx.pack.groupClassified({ groupId: p.groupId, kind: "private", classId: newClass });
         return void replies.push({ ...info, kind: "movedClass", studentName: p.detail.studentName ?? "", name: newClass });
       }

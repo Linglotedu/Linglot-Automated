@@ -357,6 +357,33 @@ describe("PluginHost", () => {
     expect(calls).toEqual(["https://api.example.org/x"]);
   });
 
+  it("refuses a redirect from a declared host to an undeclared one, and checks relative URLs, ports and hop count", async () => {
+    const seen: string[] = [];
+    const redirect = (to: string): Response => new Response(null, { status: 302, headers: { location: to } });
+    platform.fetch = ((u: string) => {
+      seen.push(u);
+      if (u === "https://api.example.org/to-evil") return Promise.resolve(redirect("https://evil.example.com/x"));
+      if (u === "https://api.example.org/to-http") return Promise.resolve(redirect("http://api.example.org/x"));
+      if (u === "https://api.example.org/to-port") return Promise.resolve(redirect("https://api.example.org:8443/x"));
+      if (u === "https://api.example.org/hop") return Promise.resolve(redirect("/final"));
+      if (u === "https://api.example.org/loop") return Promise.resolve(redirect("/loop"));
+      return Promise.resolve(new Response("ok"));
+    }) as never;
+    let seenPlatform!: Platform;
+    new PluginHost(platform).load(pack([feat("hops", { hosts: ["api.example.org"] })], { services: (p) => ((seenPlatform = p), {}) }), ["hops"]);
+    const f = seenPlatform.fetch;
+    await expect(f("https://api.example.org/to-evil")).rejects.toThrow(/not declared/);
+    await expect(f("https://api.example.org/to-http")).rejects.toThrow(/not declared/);
+    await expect(f("https://api.example.org/to-port")).rejects.toThrow(/not declared/);
+    expect(seen).not.toContain("https://evil.example.com/x");
+    expect(await (await f("https://api.example.org/hop")).text()).toBe("ok");
+    expect(seen).toContain("https://api.example.org/final");
+    await expect(f("https://api.example.org/loop")).rejects.toThrow(/Too many redirects/);
+    await expect(f("/relative")).rejects.toThrow(/absolute/);
+    await expect(f("https://api.example.org:8443/x")).rejects.toThrow(/not declared/);
+    await expect(f("https://api.example.org:443/x")).resolves.toBeInstanceOf(Response);
+  });
+
   it("reads a pack's defaults from assets/config/<pack id>.yaml when the pack names no file", () => {
     mkdirSync(join(dir, "config"), { recursive: true });
     writeFileSync(join(dir, "config", "demo.yaml"), "from-assets:\n  limit: 7\n");

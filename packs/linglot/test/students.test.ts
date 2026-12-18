@@ -26,6 +26,15 @@ describe("diffRoster", () => {
     expect(d.removed).toHaveLength(1);
   });
 
+  it("counts marks added to a fully unmarked name as a rename, keeping the id", () => {
+    const d = diffRoster([stu("a", "Nguyen Van An")], [row("Nguyễn Văn An")], DEFAULT_THRESHOLDS);
+    expect(d.renamed).toEqual([{ id: "a", from: "Nguyen Van An", to: "Nguyễn Văn An", row: 2, score: 1 }]);
+    expect(d.added).toEqual([]);
+    expect(d.removed).toEqual([]);
+    // but not a change between two marked spellings, nor to a different name
+    expect(diffRoster([stu("a", "Nguyễn Văn An")], [row("Nguyên Văn An")], DEFAULT_THRESHOLDS).renamed).toEqual([]);
+  });
+
   it("pairs exact names first and notes a moved row and duplicate names", () => {
     const d = diffRoster([stu("a", "Lê Bảo An", 2)], [row("Lê Bảo An", 5), row("lê bảo an", 6)], DEFAULT_THRESHOLDS);
     expect(d.unchanged).toBe(1);

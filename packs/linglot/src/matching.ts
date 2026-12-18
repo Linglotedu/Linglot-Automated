@@ -54,6 +54,9 @@ function tailLength(full: string[], cand: string[], compact: string): number {
  * Two students tied at the top make the match ambiguous: the score is held below `apply`, so a person decides.
  * `id` is set when the score reaches `confirm`.
  */
+/** The highest score a doubtful match may have: close to apply, but always strictly below it. */
+const belowApply = (th: MatchThresholds): number => Math.min(th.apply - 0.01, Math.max(th.apply - 0.05, th.confirm));
+
 export function matchStudent(candidate: string, roster: RosterName[], th: MatchThresholds = DEFAULT_THRESHOLDS): Match {
   const ct = tokensOf(candidate);
   const compact = compactVi(candidate);
@@ -67,7 +70,7 @@ export function matchStudent(candidate: string, roster: RosterName[], th: MatchT
       if (compact !== "" && compactVi(r.name) === compact) score = 1;
       const tail = tailLength(tokens, ct, compact);
       if (sharing === 1 && tail > 0) score = Math.max(score, tail === 1 ? UNIQUE_GIVEN_NAME_SCORE : UNIQUE_SUFFIX_SCORE);
-      if (differsOnlyByMarks(candidate, r.name)) score = Math.min(score, Math.max(th.apply - 0.05, th.confirm));
+      if (differsOnlyByMarks(candidate, r.name)) score = Math.min(score, belowApply(th));
       return { id: r.id, score };
     })
     .sort((a, b) => b.score - a.score);
@@ -75,7 +78,7 @@ export function matchStudent(candidate: string, roster: RosterName[], th: MatchT
   const best = scored[0] as { id: string; score: number };
   const second = scored[1];
   let score = best.score;
-  if (second && second.score >= best.score - 1e-9 && best.score >= th.confirm) score = Math.min(score, Math.max(th.apply - 0.05, th.confirm));
+  if (second && second.score >= best.score - 1e-9 && best.score >= th.confirm) score = Math.min(score, belowApply(th));
   const alternatives = scored.slice(1).filter((s) => s.score >= th.confirm).slice(0, 3);
   return { ...(score >= th.confirm ? { id: best.id } : {}), score, alternatives };
 }

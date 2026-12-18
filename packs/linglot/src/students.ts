@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { compactVi, normalizeVi, type Clock, type Db } from "@linglot/core";
+import { compactVi, foldVi, normalizeVi, type Clock, type Db } from "@linglot/core";
 import { matchStudent, type MatchThresholds } from "./matching.js";
 import type { RosterEntry } from "./roster/danh-sach.js";
 
@@ -48,6 +48,13 @@ export function diffRoster(existing: StudentRecord[], rows: RosterEntry[], th: M
     if (e.row !== r.row) diff.moved.push({ id: e.id, row: r.row });
   }
   for (const r of rest) {
+    // Marks added to a name written without any ("Nguyen Van An" -> "Nguyễn Văn An") is the same child, spelled properly.
+    const unmarked = free.find((e) => foldVi(e.name) === foldVi(r.name) && normalizeVi(e.name).toLowerCase() === foldVi(e.name) && normalizeVi(r.name).toLowerCase() !== foldVi(r.name));
+    if (unmarked) {
+      free.splice(free.indexOf(unmarked), 1);
+      diff.renamed.push({ id: unmarked.id, from: unmarked.name, to: r.name, row: r.row, score: 1 });
+      continue;
+    }
     const m = matchStudent(r.name, free.map((e) => ({ id: e.id, name: e.name })), th);
     const e = m.id === undefined ? undefined : free.find((x) => x.id === m.id);
     // A spelling change keeps the child: it must be a near-certain match with the same given name. Anything else is a
