@@ -3,6 +3,7 @@ import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } fr
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as tar from "tar";
+import { parse, stringify } from "yaml";
 import { integrityCheck, openDatabase, type Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
 import { writeRestoredMarker } from "./after-restore.js";
@@ -12,6 +13,31 @@ const DB_REL = join("db", "linglot.sqlite");
 /** Never packed: they are tied to this machine (DPAPI) or are regenerated. */
 const EXCLUDED_CONFIG = new Set(["secrets.enc", "admin-token"]);
 const SECRETS_ENTRY = "secrets.json";
+/**
+ * Keys of machine.yaml that belong to the computer, not to the data: the admin page's port (A6, picked by this
+ * computer's installer, which made the shortcuts for it), the kind of host, and the folder backups are copied to. A
+ * restore keeps this install's values (or their absence) and never takes the source computer's. The admin token and
+ * the secrets store are per machine too, and are never packed.
+ */
+const MACHINE_KEYS = ["adminPort", "host", "backupCopyDir"] as const;
+
+const yamlObject = (text: string): Record<string, unknown> => {
+  const v: unknown = parse(text);
+  return typeof v === "object" && v !== null && !Array.isArray(v) ? { ...(v as Record<string, unknown>) } : {};
+};
+
+/** Puts this install's per-machine values into the archive's machine.yaml before it replaces this one. */
+async function keepMachineKeys(restored: string, live: string): Promise<void> {
+  if (!existsSync(restored)) return;
+  const here = existsSync(live) ? yamlObject(await readFile(live, "utf8")) : {};
+  const theirs = yamlObject(await readFile(restored, "utf8"));
+  if (MACHINE_KEYS.every((k) => JSON.stringify(theirs[k]) === JSON.stringify(here[k]))) return;
+  for (const k of MACHINE_KEYS) {
+    if (k in here) theirs[k] = here[k];
+    else delete theirs[k];
+  }
+  await writeFile(restored, stringify(theirs));
+}
 export const MOVED_FILE = "MOVED.txt";
 
 export type BackupManifest = {
@@ -195,6 +221,7 @@ async function restoreBackupUnlocked(o: RestoreOptions): Promise<RestoreResult> 
       const to = join(o.dataDir, name);
       if (name === "config") {
         await mkdir(to, { recursive: true });
+        await keepMachineKeys(join(from, "machine.yaml"), join(to, "machine.yaml"));
         for (const f of await readdir(from)) await rename(join(from, f), join(to, f)).catch(async () => { await rm(join(to, f), { recursive: true, force: true }); await rename(join(from, f), join(to, f)); });
       } else {
         if (name === "db") await Promise.all(["", "-wal", "-shm"].map((s) => rm(dbTarget + s, { force: true })));

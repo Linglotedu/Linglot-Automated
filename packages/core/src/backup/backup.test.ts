@@ -9,6 +9,7 @@ import { openDatabase, type Db } from "../db/database.js";
 import { createBackup, isMoved, prepareMove, restoreBackup, sweepStaging, type MoveHost } from "./backup.js";
 import { decryptFile, encryptFile, WrongPassphraseError } from "./crypto.js";
 import { createNightlyBackup } from "./nightly.js";
+import { loadMachineConfig } from "../settings/machine-config.js";
 
 let root: string;
 let src: string;
@@ -53,10 +54,33 @@ function fakeHost(calls: string[], secrets: Record<string, string> = { A: "1" })
 const leftovers = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).filter((n) => n.startsWith(".")) : []);
 
 describe("backup and restore", () => {
+  it("keeps this computer's own values (admin port, host, backup copy folder) when it restores another computer's machine.yaml", async () => {
+    writeFileSync(join(src, "config", "machine.yaml"), "host: windows-service\nadmins: [u1]\ncontrolGroupId: g-ctl\nbackupCopyDir: E:\\old\n");
+    const out = join(root, "b.tar.gz");
+    await createBackup({ dataDir: src, outFile: out, includeMedia: false, db, clock: testClock });
+    mkdirSync(join(dest, "config"), { recursive: true });
+    writeFileSync(join(dest, "config", "machine.yaml"), "host: windows-service\nadminPort: 47801\nbackupCopyDir: F:\\here\ncontrolGroupId: g-old\n");
+    await restoreBackup({ clock: realClock, file: out, dataDir: dest });
+    const m = loadMachineConfig(dest);
+    expect(m.adminPort).toBe(47801);
+    expect(m.backupCopyDir).toBe("F:\\here");
+    expect(m.host).toBe("windows-service");
+    expect(m.controlGroupId).toBe("g-ctl");
+    expect(m.admins).toEqual(["u1"]);
+    // The reverse: the source had its own port, this computer has none, so the default stays.
+    writeFileSync(join(src, "config", "machine.yaml"), "host: windows-service\nadminPort: 47801\n");
+    await createBackup({ dataDir: src, outFile: out, includeMedia: false, db, clock: testClock });
+    writeFileSync(join(dest, "config", "machine.yaml"), "host: windows-service\n");
+    await restoreBackup({ clock: realClock, file: out, dataDir: dest, force: true });
+    expect(loadMachineConfig(dest).adminPort).toBe(47800);
+  });
+
   it("round-trips db rows and config in a path with spaces and Vietnamese, without secrets", async () => {
     const out = join(root, "bản sao", "b.tar.gz");
     const r = await createBackup({ dataDir: src, outFile: out, includeMedia: false, db, clock: testClock });
     expect(r.bytes).toBeGreaterThan(0);
+    mkdirSync(join(dest, "config"), { recursive: true });
+    writeFileSync(join(dest, "config", "machine.yaml"), "host: dev\n");
     await restoreBackup({ clock: realClock, file: out, dataDir: dest });
     expect(count(join(dest, "db", "linglot.sqlite"))).toBe(50);
     expect(readFileSync(join(dest, "config", "machine.yaml"), "utf8")).toBe("host: dev\nadmins: [u1]\n");
