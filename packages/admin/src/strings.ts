@@ -1,5 +1,5 @@
 import { CHANNEL_REASONS, type ChannelReason, type Mode, type SignInRefusal } from "@linglot/core";
-import type { T } from "./i18n.js";
+import { VALUE, type T } from "./i18n.js";
 
 /**
  * The one catalogue of the admin page's words, in Vietnamese and English. Pages never write text of their own: they
@@ -426,6 +426,8 @@ export const MAINT = {
     "Cannot reach the updater (the bot runs in development mode, not through the launcher). The two buttons below do not work yet.",
   ),
   updateState: t("Tình trạng:", "State:"),
+  /** "Tình trạng: <bold state> (time, from → to)". */
+  updateStateLine: (tail: string): T => t(`Tình trạng: ${VALUE}${tail}`, `State: ${VALUE}${tail}`),
   noUpdateInfo: t("Chưa có thông tin cập nhật.", "No update information yet."),
   updateNow: t("Cập nhật bây giờ", "Update now"),
   rollback: t("Quay lại bản trước", "Go back to the previous version"),
@@ -496,7 +498,8 @@ export const MAINT = {
     "Press “Report a problem to Tri” to make a problem report: the last 3 days of logs, the bot's state and the computer check. No messages, keys or passwords. It is also e-mailed if alert e-mail is set up.",
   ),
   support: t("Báo lỗi cho Tri", "Report a problem to Tri"),
-  latestBundle: (name: string, size: string, when: string): T => t(`Gói gần nhất: *${name}* (${size}, tạo lúc ${when}).`, `Latest report: *${name}* (${size}, made at ${when}).`),
+  /** The file name goes in bold at `VALUE` (`sayWith`). */
+  latestBundle: (size: string, when: string): T => t(`Gói gần nhất: ${VALUE} (${size}, tạo lúc ${when}).`, `Latest report: ${VALUE} (${size}, made at ${when}).`),
   downloadBundle: t("Tải gói báo lỗi về", "Download the problem report"),
   bundleHow: t(
     "Trình duyệt lưu tệp vào thư mục Tải về (Downloads). Mở Zalo, vào cuộc trò chuyện với Tri và gửi tệp này cho Tri qua Zalo (bấm biểu tượng kẹp giấy, chọn tệp).",
@@ -556,7 +559,8 @@ export const MAINT = {
   movedHeading: t("Đã tạo tệp chuyển máy", "The move file is made"),
   movedStopped: t("Bot đã dừng trên máy này", "The bot has stopped on this computer"),
   movedStoppedDetail: t("Bot không nhận và không gửi tin nữa, và sẽ không chạy lại trên máy này.", "The bot no longer receives or sends messages, and will not run on this computer again."),
-  movedStep1: (name: string, size: string): T => t(`Bấm “Tải tệp chuyển máy về”. Trình duyệt lưu tệp *${name}* (${size}) vào thư mục Tải về (Downloads).`, `Press “Download the move file”. The browser saves *${name}* (${size}) in Downloads.`),
+  /** The file name goes in bold at `VALUE` (`sayWith`). */
+  movedStep1: (size: string): T => t(`Bấm “Tải tệp chuyển máy về”. Trình duyệt lưu tệp ${VALUE} (${size}) vào thư mục Tải về (Downloads).`, `Press “Download the move file”. The browser saves ${VALUE} (${size}) in Downloads.`),
   movedStep2: t("Chép tệp đó từ thư mục Tải về sang USB.", "Copy that file from Downloads to a USB stick."),
   movedStep3: t("Khi đã chép xong, bấm “Tắt hẳn bot trên máy này”.", "Once it is copied, press “Switch the bot off for good on this computer”."),
   downloadMove: t("Tải tệp chuyển máy về", "Download the move file"),

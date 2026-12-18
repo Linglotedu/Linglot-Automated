@@ -7,7 +7,7 @@ import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, ensureToken, hostAllowed, 
 import type { Page, PageCtx, PageResult } from "./ctx.js";
 import type { AdminDeps, AdminLog } from "./deps.js";
 import { html } from "./html.js";
-import { LANG_COOKIE, LANG_PATH, plain, say, sayRich, uiLangOf, UI_LANGS, type T, type UiLang } from "./i18n.js";
+import { LANG_COOKIE, LANG_PATH, plain, say, sayRich, sayWith, uiLangOf, UI_LANGS, type T, type UiLang } from "./i18n.js";
 import { APP_JS, CSS, menuPathOf, renderPage } from "./layout.js";
 import { SERVER } from "./strings.js";
 import { featuresRoutes } from "./pages/features.js";
@@ -197,6 +197,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       deps, clock, log, csrf, query: url.searchParams, form, signIn, lang,
       t: (x) => say(lang, x),
       tb: (x) => sayRich(lang, x),
+      tw: (x, v) => sayWith(lang, x, v),
       p: (x) => plain(lang, x),
       flash: (msg, error) => void flashes.push({ text: msg, ...(error ? { error } : {}) }),
     };

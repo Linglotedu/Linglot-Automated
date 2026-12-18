@@ -45,10 +45,10 @@ function updateSection(ctx: PageCtx): Safe {
   return html`<h2>${t(M.updateHeading)}</h2>
 ${first ? html`<div class="light bad"><span class="mark">✖</span><div><strong>${t(M.updateErrors)}</strong>${t(alertText(first).detail)}<div class="fix">${t(joinT(COMMON.todo, M.updateErrorsFix))}</div></div></div>` : ""}
 ${link.connected ? "" : html`<div class="light off"><span class="mark">–</span><div>${t(M.noLauncher)}</div></div>`}
-${st ? html`<p>${ctx.tb(perLang((l) => {
-    const tail = ` (${formatVn(st.at, l)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})`;
-    return { vi: `${M.updateState.vi} *${st.messageVi}*${tail}`, en: `${M.updateState.en} *${st.messageEn ?? st.messageVi}*${tail}` };
-  }))}</p>` : html`<p>${t(M.noUpdateInfo)}</p>`}
+${st ? html`<p>${ctx.tw(
+    perLang((l) => M.updateStateLine(` (${formatVn(st.at, l)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})`)),
+    { vi: st.messageVi, en: st.messageEn ?? st.messageVi },
+  )}</p>` : html`<p>${t(M.noUpdateInfo)}</p>`}
 <div class="row">${post(ctx, "/bao-tri/cap-nhat", M.updateNow)}${post(ctx, "/bao-tri/quay-lai", M.rollback, "", "secondary")}</div>
 ${autoUpdateBlock(ctx)}`;
 }
@@ -156,7 +156,7 @@ function supportSection(ctx: PageCtx): Safe {
   return html`<h2 id="bao-loi">${t(M.supportHeading)}</h2>
 <p>${t(M.supportIntro)}</p>
 ${post(ctx, "/bao-tri/bao-loi", M.support)}
-${newest ? html`<div class="card"><p>${ctx.tb(perLang((l) => M.latestBundle(newest.name, size(newest.bytes), formatVn(newest.at, l))))}</p>
+${newest ? html`<div class="card"><p>${ctx.tw(perLang((l) => M.latestBundle(size(newest.bytes), formatVn(newest.at, l))), same(newest.name))}</p>
 <p><a class="button" href="/bao-tri/bao-loi/tai-ve" download>${t(M.downloadBundle)}</a></p>
 <p>${t(M.bundleHow)}</p></div>` : html`<p class="muted">${t(M.noBundle)}</p>`}`;
 }
@@ -377,7 +377,7 @@ export const movedPage: Page = {
       body: html`<h2>${t(M.movedHeading)}</h2>
 <div class="light ok"><span class="mark">✔</span><div><strong>${t(M.movedStopped)}</strong>${t(M.movedStoppedDetail)}</div></div>
 ${f ? html`<ol>
-<li>${ctx.tb(M.movedStep1(f.name, sizeVi(f.bytes)))}</li>
+<li>${ctx.tw(M.movedStep1(sizeVi(f.bytes)), same(f.name))}</li>
 <li>${t(M.movedStep2)}</li>
 <li>${t(M.movedStep3)}</li>
 </ol>

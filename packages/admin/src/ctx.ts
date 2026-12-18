@@ -30,6 +30,8 @@ export type PageCtx = {
   t: (text: T) => Safe;
   /** `t` for a catalogue sentence that marks a bold part with `*…*`. */
   tb: (text: T) => Safe;
+  /** A catalogue sentence with its `VALUE` slot filled by `value` in bold (data is never parsed). */
+  tw: (text: T, value: T) => Safe;
   /** A catalogue text as plain text (attributes, options), in the page's language. */
   p: (text: T) => string;
   /** Queues a message shown on the next page that is rendered. */

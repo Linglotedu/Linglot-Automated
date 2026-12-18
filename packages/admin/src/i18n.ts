@@ -36,6 +36,22 @@ export function sayRich(lang: UiLang, t: T): Safe {
   return raw(`${strong(escapeHtml(t.vi))}<span class="en" lang="en">${strong(escapeHtml(t.en))}</span>`);
 }
 
+/** Where a catalogue sentence puts its bold value (`sayWith`); never part of what people read. */
+export const VALUE = "\u0000";
+
+/**
+ * A catalogue sentence with one value in bold: the sentence marks the place with `VALUE`, the value (data, escaped like
+ * everything else) is put there inside `<strong>`. Nothing in the data is parsed, so a `*` or a line break in it is
+ * just text.
+ */
+export function sayWith(lang: UiLang, t: T, value: T): Safe {
+  const one = (s: string, v: string): string => s.split(VALUE).map(escapeHtml).join(`<strong>${escapeHtml(v)}</strong>`);
+  if (lang === "vi") return raw(one(t.vi, value.vi));
+  if (lang === "en") return raw(one(t.en, value.en));
+  if (t.vi === t.en && value.vi === value.en) return raw(one(t.vi, value.vi));
+  return raw(`${one(t.vi, value.vi)}<span class="en" lang="en">${one(t.en, value.en)}</span>`);
+}
+
 /** The two texts as one sentence each ("Việc cần làm: …" / "What to do: …"), so a label stays with its sentence. */
 export const join = (a: T, b: T): T => ({ vi: `${a.vi} ${b.vi}`, en: `${a.en} ${b.en}` });
 
