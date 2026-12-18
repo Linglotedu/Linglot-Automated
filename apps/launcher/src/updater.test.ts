@@ -275,7 +275,8 @@ describe("daily automatic update", () => {
 
   it("warns on Telegram when the new release is rolled back", async () => {
     const sup = await startWith(v(1));
-    publish({ ...v(2), behavior: { beatForMs: 300 } });
+    // A feature that fails to load fails the watch at its first heartbeat, whatever the machine's load.
+    publish({ ...v(2), behavior: { failedFeatures: [{ id: "x", reasonVi: "lỗi" }] } });
     const up = makeUpdater(sup);
     const timers = fakeTimers("2026-12-18T10:00:00Z");
     const sent: string[] = [];
@@ -350,7 +351,8 @@ describe("runUpdate", () => {
   it("rolls back when the new bot stops beating during the watch: old pointer, old bot, database left migrated", async () => {
     const sup = await startWith(v(1));
     publish({ ...v(2), behavior: { beatForMs: 300 } });
-    const status = await makeUpdater(sup).runUpdate();
+    // A long watch: a bot process that starts slowly (a loaded machine) still stops beating well inside it.
+    const status = await makeUpdater(sup, { watchMs: 15_000 }).runUpdate();
     expect(status.state).toBe("rolled_back");
     expect(status.messageVi).toContain(v(1).version);
     expect(readPointer(root)).toBe(v(1).version);
@@ -559,26 +561,44 @@ describe("fix round 1: failures that must leave the old bot safe", () => {
     expect(readPointer(root)).toBe(v(1).version);
   }, SLOW);
 
-  it("never claims a rollback when current.txt cannot be pointed back: failed, critical alert naming the bad version, and the launcher refuses that version", async () => {
+  it("reports the truth when current.txt cannot be pointed back: the launcher refuses the BAD version, runs the old one, and that is a rollback", async () => {
     const sup = await startWith(v(1));
-    publish({ ...v(2), behavior: { beatForMs: 300 } });
+    publish({ ...v(2), behavior: { failedFeatures: [{ id: "x", reasonVi: "lỗi" }] } });
     let tries = 0;
     const status = await makeUpdater(sup, {
       writePointer: (ver) => {
         if (ver === v(1).version) {
           tries++;
-          throw new Error("EPERM");
+          throw new Error("disk says no");
         }
         writePointer(root, ver);
       },
     }).runUpdate();
-    expect(status.state).toBe("failed");
     expect(tries).toBe(3);
+    expect(status.state).toBe("rolled_back");
+    expect(status.messageVi).toContain(`đã quay lại bản ${v(1).version} (con trỏ được sửa khi khởi động)`);
+    expect(readPointer(root)).toBe(v(1).version); // repaired by the launcher (it prefers the version the update came from)
+    await until(() => calls().at(-1) === `${v(1).version} start`);
+    const titles = readdirSync(join(data, "alerts", "pending")).map((f) => (JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { titleVi: string }).titleVi);
+    expect(titles).toContain(`Không chạy bản lỗi ${v(2).version}`);
+    expect(titles).toContain("Cập nhật không thành công, đã quay lại bản cũ");
+    expect(titles).not.toContain(`Bản lỗi ${v(2).version} vẫn đang chạy — không ghi được con trỏ`);
+  }, SLOW);
+
+  it("says failed, with the critical alert, only when nothing good can run after the pointer could not be written", async () => {
+    const sup = await startWith(v(1));
+    writeFileSync(join(root, "versions", v(1).version, "BAD"), "marked by hand for this test");
+    publish({ ...v(2), behavior: { failedFeatures: [{ id: "x", reasonVi: "lỗi" }] } });
+    const status = await makeUpdater(sup, {
+      writePointer: (ver) => {
+        if (ver === v(1).version) throw new Error("disk says no");
+        writePointer(root, ver);
+      },
+    }).runUpdate();
+    expect(status.state).toBe("failed");
     const titles = readdirSync(join(data, "alerts", "pending")).map((f) => (JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { titleVi: string }).titleVi);
     expect(titles).toContain(`Bản lỗi ${v(2).version} vẫn đang chạy — không ghi được con trỏ`);
-    // The launcher then refuses the version marked BAD, starts the good one and repairs the pointer itself.
-    expect(titles).toContain(`Không chạy bản lỗi ${v(2).version}`);
-    expect(readPointer(root)).toBe(v(1).version);
+    expect(sup.state).not.toBe("running");
   }, SLOW);
 
   it("retries a pointer write that Windows refuses for a moment (EPERM, EBUSY), and the update goes through", async () => {

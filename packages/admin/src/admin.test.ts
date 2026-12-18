@@ -462,7 +462,7 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     expect(tb.channel.status().connected).toBe(true);
     expect(tb.channel.sessionSignIns).toBe(1);
     expect(tb.channel.signIns).toBe(1);
-    expect((await get("/zalo")).body).toContain("Đã đăng nhập lại bằng phiên đã lưu, không cần quét mã.");
+    expect((await get("/zalo")).body).toContain("Đang kết nối bằng phiên đã lưu…");
   });
 
   it("offers the button once the channel gave up reconnecting, and shows only the wait while over the sign-in limit", async () => {

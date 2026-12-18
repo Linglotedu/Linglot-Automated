@@ -9,7 +9,7 @@ import { sha256File } from "./github.js";
 import type { BotRequest, OverrideDefault, UpdateState, UpdateStatus } from "./ipc.js";
 import type { LogFn } from "./log.js";
 import { compareVersions, readManifest, type ReleaseManifest } from "./manifest.js";
-import { readPointer, versionDir, writeFileSynced, writePointer } from "./pointer.js";
+import { readPointer, VERIFIED_FILE, versionDir, writeFileSynced, writePointer } from "./pointer.js";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
@@ -20,8 +20,7 @@ const PRE_MIGRATE = /^pre-migrate-.*\.sqlite$/;
 /** Heartbeat phases that count as alive in the health watch (Zalo being connected is not part of it, M27). */
 const ALIVE = new Set(["running", "needs-qr", "needs-attention"]);
 const KEEP_VERSIONS = 3;
-/** Written into `versions/<v>/` after the SHA-256 check (shared with the installer). */
-export const VERIFIED_FILE = "VERIFIED";
+export { VERIFIED_FILE };
 export { tarExtract, type Extract };
 
 /** Waits between tries of a pointer write Windows refused for a moment (about 20 s in all). */
@@ -394,16 +393,34 @@ export class Updater {
   private async afterFailedWatch(version: string, from: string, problem: string, extra: StatusExtra): Promise<UpdateStatus> {
     this.markBad(version, problem);
     delete this.status_.lastUpdate;
-    if (!(await this.switchBack(from))) return this.stuckOnBad(version, from, problem, extra);
+    let back = from;
+    let note = "";
+    if (!(await this.switchBack(from))) {
+      // The pointer could not be written, but the launcher refuses a BAD version on its own: report what really runs.
+      const runs = this.goodVersionRunning(version);
+      if (runs === undefined) return this.stuckOnBad(version, from, problem, extra);
+      back = runs;
+      note = " (con trỏ được sửa khi khởi động)";
+    }
     writePendingAlert(this.dataDir, {
       level: "critical", key: "update-rolled-back", titleVi: "Cập nhật không thành công, đã quay lại bản cũ",
-      detailVi: `Bản ${version} chạy không ổn (${problem}) nên bot đã quay lại bản ${from}. Dữ liệu được giữ nguyên. Báo Tri.`,
+      detailVi: `Bản ${version} chạy không ổn (${problem}) nên bot đã quay lại bản ${back}${note}. Dữ liệu được giữ nguyên. Báo Tri.`,
     }, this.now());
     this.o.supervisor.nudgeAlerts();
-    return this.set("rolled_back", `Bản ${version} chạy không ổn (${problem}); đã quay lại bản ${from}. Dữ liệu được giữ nguyên.`, extra);
+    return this.set("rolled_back", `Bản ${version} chạy không ổn (${problem}); đã quay lại bản ${back}${note}. Dữ liệu được giữ nguyên.`, extra);
   }
 
-  /** current.txt could not be pointed back: the bad version is what runs. Never claim a rollback. */
+  /**
+   * After a switch back whose pointer write failed: the version that runs now, when it is a good one (not `bad`, not
+   * marked BAD, and the supervisor runs it), else undefined.
+   */
+  private goodVersionRunning(bad: string): string | undefined {
+    const runs = readPointer(this.o.root);
+    if (runs === null || runs === bad || this.isBad(runs) || this.o.supervisor.state !== "running") return undefined;
+    return runs;
+  }
+
+  /** current.txt could not be pointed back and no good version runs instead. Never claim a rollback. */
   private stuckOnBad(version: string, from: string, problem: string, extra: StatusExtra): UpdateStatus {
     writePendingAlert(this.dataDir, {
       level: "critical", key: "update-pointer-stuck", titleVi: `Bản lỗi ${version} vẫn đang chạy — không ghi được con trỏ`,
@@ -548,7 +565,11 @@ export class Updater {
     const problem = await this.startAndWatch(target, extra);
     if (problem) {
       this.markBad(target, problem);
-      if (!(await this.switchBack(from))) return this.stuckOnBad(target, from, problem, extra);
+      if (!(await this.switchBack(from))) {
+        const runs = this.goodVersionRunning(target);
+        if (runs === undefined) return this.stuckOnBad(target, from, problem, extra);
+        return this.set("failed", `Bản ${target} chạy không ổn (${problem}); đã trở lại bản ${runs} (con trỏ được sửa khi khởi động).`, extra);
+      }
       return this.set("failed", `Bản ${target} chạy không ổn (${problem}); đã trở lại bản ${from}.`, extra);
     }
     delete this.status_.lastUpdate;
@@ -695,7 +716,6 @@ export class Updater {
     return "đã khôi phục cơ sở dữ liệu từ bản sao trước khi cập nhật";
   }
 
-  /** Writes current.txt, trying 3 times 200 ms apart. False when it still could not. */
   /**
    * Writes current.txt. Windows refuses a rename for a moment while a scanner or indexer holds the file (EPERM,
    * EBUSY, EACCES): those are retried with growing waits for about 20 s. Any other error is tried 3 times, 200 ms apart.

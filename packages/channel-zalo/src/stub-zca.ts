@@ -13,6 +13,8 @@ export class StubZca {
   /** True: every send is echoed back as the account's own message (selfListen), before sendMessage resolves. */
   echo = true;
   loginError: unknown;
+  /** While set, login() waits for it before answering (a slow or hanging network). */
+  loginHold: Promise<void> | undefined;
   socketOpen = false;
   connectOnStart = true;
   private retryOnClose = false;
@@ -68,9 +70,11 @@ export class StubZca {
   };
 
   readonly factory: ZcaFactory = (): ZcaClientLike => ({
-    login: () => {
+    login: async () => {
       this.calls.login++;
-      return this.loginError !== undefined ? Promise.reject(this.loginError as Error) : Promise.resolve(this.api);
+      if (this.loginHold) await this.loginHold;
+      if (this.loginError !== undefined) throw this.loginError as Error;
+      return this.api;
     },
     loginQR: async (_opts, callback) => {
       this.calls.loginQR++;

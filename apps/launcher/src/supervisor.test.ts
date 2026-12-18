@@ -216,6 +216,7 @@ describe("exit handling", () => {
       mkdirSync(join(root, "versions", v), { recursive: true });
       writeFileSync(join(root, "versions", v, "bot.mjs"), "");
       writeFileSync(join(root, "versions", v, "manifest.json"), JSON.stringify({ version: v, build, commit: "x", node: "24.24.0", minLauncher: "1", createdAt: "2026-12-18T00:00:00Z" }));
+      writeFileSync(join(root, "versions", v, "VERIFIED"), "sha\n");
     }
     writeFileSync(join(root, "versions", "1.2.0", "BAD"), "failed its watch");
     writePointer(root, "1.2.0");
@@ -435,7 +436,40 @@ describe("a broken pointer", () => {
     mkdirSync(join(root, "versions", v), { recursive: true });
     writeFileSync(join(root, "versions", v, "bot.mjs"), "");
     writeFileSync(join(root, "versions", v, "manifest.json"), JSON.stringify({ version: v, build, commit: "c", node: "24.24.0", minLauncher: "1.0.0", createdAt: "2026-12-18T00:00:00Z" }));
+    writeFileSync(join(root, "versions", v, "VERIFIED"), "sha\n");
   };
+
+  it("prefers the version the updater came from, and never an unverified one", () => {
+    manifest("1.0.0", 5);
+    manifest("1.1.0", 9);
+    manifest("1.2.0", 12);
+    rmSync(join(root, "versions", "1.2.0", "VERIFIED"));
+    writeFileSync(join(root, "current.txt"), "");
+    make().start();
+    expect(forks[0]!.file).toBe(join(root, "versions", "1.1.0", "bot.mjs")); // the newest verified one
+    mkdirSync(data(), { recursive: true });
+    writeFileSync(data("update-status.json"), JSON.stringify({ state: "watching", messageVi: "", at: "", from: "1.0.0", to: "1.2.0" }));
+    writeFileSync(join(root, "current.txt"), "");
+    last().exit(1);
+    timers.advance(5_000);
+    expect(forks.at(-1)!.file).toBe(join(root, "versions", "1.0.0", "bot.mjs"));
+  });
+
+  it("with no version that can run: tells Telegram directly at most once an hour and writes the reason into health.json", () => {
+    writeFileSync(join(root, "current.txt"), "");
+    rmSync(join(root, "versions", "1.0.0"), { recursive: true, force: true });
+    make().start();
+    expect(children).toHaveLength(0);
+    expect(notified).toHaveLength(1);
+    expect(notified[0]).toContain("Bot Linglot không chạy được");
+    const health = JSON.parse(readFileSync(data("health.json"), "utf8")) as { phase: string; state: string; reasonVi: string };
+    expect(health).toMatchObject({ phase: "failed", state: "no-good-version" });
+    expect(health.reasonVi).toContain("Không có bản Linglot nào chạy được");
+    timers.advance(59 * 60_000);
+    expect(notified).toHaveLength(1);
+    timers.advance(2 * 60_000);
+    expect(notified).toHaveLength(2);
+  });
 
   it("starts the installed version with the highest build, repairs current.txt and leaves a warn alert", () => {
     manifest("1.0.0", 5);

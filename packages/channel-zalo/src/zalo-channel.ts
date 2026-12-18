@@ -86,6 +86,8 @@ export type ZaloChannelOptions = {
   echoWaitMs?: number;
   /** Counts fresh QR sign-ins across restarts (shared with the admin page); without it there is no limit. */
   signInLimit?: SignInLimit;
+  /** Limits the button's saved-session tries (one per 2 minutes, across restarts); without it there is no limit. */
+  sessionTryLimit?: SignInLimit;
   /** How often the session file is rewritten. Default 30 minutes. */
   sessionRefreshMs?: number;
 };
@@ -99,7 +101,31 @@ export const RECONNECT_DELAYS_MS: readonly number[] = [5_000, 30_000, 120_000, 3
 const MAX_QR_EXPIRIES = 10;
 /** Failed reconnects in a row (5 s, 30 s, 2 min, then 5 min each: about 20 minutes) before the channel slows down to `SLOW_RETRY_MS`. */
 export const MAX_RECONNECTS = 6;
-/** In `needsSignIn`, how often the saved session is tried again (never a QR). */
+/** A saved-session login with no answer for this long counts as offline. */
+export const SESSION_LOGIN_TIMEOUT_MS = 60_000;
+
+export type LoginOutcome = "ok" | "offline" | "refused" | "none";
+
+/** A saved-session login that did not answer in time. */
+export class LoginTimeoutError extends Error {
+  constructor() {
+    super("Zalo login timed out");
+    this.name = "LoginTimeoutError";
+  }
+}
+
+/**
+ * Zalo's own "no" to a saved session (zca-js `loginCookie`): the session is refused or incomplete. Everything else
+ * (fetch failures, DNS, timeouts, HTTP errors, anything unknown) is treated as "offline": try again later, never a QR.
+ */
+const REFUSED_LOGIN = /^(Đăng nhập thất bại|Khởi tạo ngữ cảnh thất bại|Missing required params)/u;
+
+export function classifyLoginError(err: unknown): "offline" | "refused" {
+  if (err instanceof ZaloApiError && (REFUSED_LOGIN.test(err.message) || typeof err.code === "number")) return "refused";
+  return "offline";
+}
+
+/** In an end state, how often the saved session is tried again (never a QR). */
 export const SLOW_RETRY_MS = 20 * 60_000;
 /** A QR flow that reports nothing for this long is stuck: it is aborted and counts as failed. */
 export const QR_SILENCE_MS = 3 * 60_000;
@@ -150,6 +176,8 @@ export class ZaloChannel implements Channel {
   private qrAbort: (() => void) | undefined;
   private cancelQrWait: (() => void) | undefined;
   private cancelSlowRetry: (() => void) | undefined;
+  /** Bumped by every stop() (and so every start and sign-in): a saved-session try that outlives it changes nothing. */
+  private epoch = 0;
   /** Aborts a QR flow that has been silent for `QR_SILENCE_MS`. */
   private cancelQrWatch: (() => void) | undefined;
   private readonly statusListeners = new Set<(s: ChannelStatus) => void>();
@@ -168,43 +196,31 @@ export class ZaloChannel implements Channel {
     this.reconnectAttempts = 0;
     this.qrExpiries = 0;
     this.api = undefined;
-    const client = this.factory();
-    const saved = this.store.load();
-    if (saved !== undefined) {
-      let api: ZcaApiLike | undefined;
-      try {
-        api = await client.login(saved);
-      } catch (err) {
-        this.o.log.warn({ errName: errName(err) }, "Saved Zalo session no longer works, falling back to QR sign-in");
-      }
-      if (api !== undefined) {
-        await this.attach(api);
-        return;
-      }
-    }
-    this.beginQr(client);
+    // The saved session first. A boot during an outage waits for the network (slow retry), never a QR.
+    const outcome = await this.trySavedSession();
+    if (outcome === "ok" || outcome === "stale") return;
+    if (outcome === "offline") return this.waitForNetwork();
+    this.beginQr(this.factory());
   }
 
   /**
-   * One fresh QR sign-in after the channel gave up (takeover stop, expired QR codes, a failed QR), without the saved
-   * session: whoever signs in again scans the code on the admin page. Refused while connected or before `start()`.
-   * The admin page limits how often it may be asked (Zalo answers repeated sign-ins with HTTP 429).
-   */
-  /**
-   * "allowed" only in an end state: a takeover stop, expired or failed QR codes, the dev guard, or a needed QR with
-   * no flow running. Connecting and reconnecting are the channel's own job; a live QR code is to be scanned.
+   * "allowed" only in an end state: a takeover stop, expired or failed QR codes, the dev guard, given-up reconnects,
+   * or a needed QR with no flow running. Connecting and reconnecting are the channel's own job; a live QR code is to
+   * be scanned; and a saved-session try from the button is allowed once per 2 minutes.
    */
   signInAgainState(): SignInState {
     if (this.onEvent === undefined) return "not-started";
     if (this.state.connected) return "connected";
     if (this.state.reason === CHANNEL_REASONS.reconnecting || this.state.reason === CHANNEL_REASONS.connecting) return "reconnecting";
     if (this.qrLive) return "qr-live";
+    if (this.o.sessionTryLimit?.state().nextAt && this.store.load() !== undefined) return "too-soon";
     return "allowed";
   }
 
   /**
-   * "Đăng nhập lại": first the saved session (no QR, not counted against the sign-in limit); only when that fails a
-   * fresh QR sign-in, which the limit counts.
+   * "Đăng nhập lại": first the saved session (no QR; at most one try per 2 minutes). Without a network it waits for
+   * the network (slow retry) and starts no QR. Only when Zalo refuses the session (or there is none) does it start
+   * a fresh QR sign-in, which the sign-in limit counts.
    */
   async signInAgain(): Promise<void> {
     const st = this.signInAgainState();
@@ -216,50 +232,86 @@ export class ZaloChannel implements Channel {
     this.reconnectAttempts = 0;
     this.qrExpiries = 0;
     this.api = undefined;
-    if (await this.trySavedSession()) return;
-    if (this.stopped) return;
+    if (this.store.load() !== undefined) this.o.sessionTryLimit?.record();
+    const outcome = await this.trySavedSession();
+    if (outcome === "ok" || outcome === "stale") return;
+    if (outcome === "offline") return this.waitForNetwork();
     this.beginQr(this.factory());
   }
 
+  /** No network: show "gave up reconnecting" (the button stays offered) and keep the slow saved-session retry. */
+  private waitForNetwork(): void {
+    this.o.log.warn({}, "Zalo is not reachable; retrying with the saved session every 20 minutes");
+    this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: false, reason: CHANNEL_REASONS.needsSignIn });
+    this.armSlowRetry();
+  }
+
   /**
-   * Signs in with the saved session, if there is one and Zalo takes it. Never a QR, so the sign-in limit is not
-   * involved. While it runs the status says "connecting" (no second press).
+   * Signs in with the saved session. "none": no session; "offline": no answer from Zalo (network, DNS, timeout after
+   * 60 s, or any error we do not know); "refused": Zalo turned the session down; "stale": the channel was stopped or
+   * restarted meanwhile (nothing else is changed). Never a QR, so the sign-in limit is not involved. While it runs the
+   * status says "connecting" (no second press).
    */
-  private async trySavedSession(): Promise<boolean> {
+  private async trySavedSession(): Promise<LoginOutcome | "stale"> {
     const saved = this.store.load();
-    if (saved === undefined) return false;
+    if (saved === undefined) return "none";
+    const epoch = this.epoch;
     const before = this.state;
     this.setState({ ...(before.account ? { account: before.account } : {}), connected: false, reason: CHANNEL_REASONS.connecting });
     let api: ZcaApiLike;
     try {
-      api = await this.factory().login(saved);
+      api = await this.withTimeout(this.factory().login(saved), SESSION_LOGIN_TIMEOUT_MS);
     } catch (err) {
-      this.o.log.warn({ errName: errName(err) }, "Saved Zalo session did not sign in");
+      if (epoch !== this.epoch) return "stale";
+      const kind = classifyLoginError(err);
+      this.o.log.warn({ errName: errName(err), kind }, "Saved Zalo session did not sign in");
       if (this.state.reason === CHANNEL_REASONS.connecting) this.setState(before);
-      return false;
+      return kind;
     }
-    if (this.stopped) return true;
-    try {
-      await this.attach(api);
-    } catch (err) {
-      this.o.log.warn({ errName: errName(err) }, "Saved Zalo session could not be attached");
-      return false;
-    }
-    return true;
+    if (epoch !== this.epoch) return "stale";
+    // attach() throws only for the dev guard, which has set its own reason: the caller sees it.
+    await this.attach(api);
+    return "ok";
   }
 
-  /** In `needsSignIn`: every 20 minutes one try with the saved session, until a connection or a person's sign-in. */
+  /** Rejects with `LoginTimeoutError` when `p` has not settled after `ms` (on the injected clock). */
+  private withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const cancel = this.o.clock.setTimer(new Date(this.o.clock.now().getTime() + ms), () => reject(new LoginTimeoutError()));
+      p.then(
+        (v) => {
+          cancel();
+          resolve(v);
+        },
+        (e: unknown) => {
+          cancel();
+          reject(e instanceof Error ? e : new Error(String(e)));
+        },
+      );
+    });
+  }
+
+  /** The end states in which the saved session is tried again in the background. */
+  private slowRetryState(): boolean {
+    if (this.state.connected || this.qrLive) return false;
+    const r = this.state.reason;
+    return r === CHANNEL_REASONS.needsSignIn || r === CHANNEL_REASONS.qrFailed || r === QR_EXPIRED_REASON;
+  }
+
+  /** In an end state: every 20 minutes one try with the saved session, until a connection or a person's sign-in. */
   private armSlowRetry(): void {
     this.cancelSlowRetry?.();
     this.cancelSlowRetry = this.o.clock.setTimer(new Date(this.o.clock.now().getTime() + SLOW_RETRY_MS), () => {
       this.cancelSlowRetry = undefined;
-      if (this.state.reason !== CHANNEL_REASONS.needsSignIn || this.onEvent === undefined) return;
+      if (!this.slowRetryState() || this.onEvent === undefined) return;
       this.o.log.info({}, "Retrying Zalo with the saved session");
+      const wasStopped = this.stopped;
       this.stopped = false;
-      // A connection resets the count; a failure gives up again at once and re-arms this retry.
-      void this.trySavedSession().then((ok) => {
-        if (!ok && this.state.reason === CHANNEL_REASONS.needsSignIn) {
-          this.stopped = true;
+      // A connection resets the count; a failure keeps (or restores) the end state and re-arms this retry.
+      void this.trySavedSession().then((outcome) => {
+        if (outcome === "stale" || outcome === "ok") return;
+        if (this.slowRetryState()) {
+          this.stopped = wasStopped;
           this.armSlowRetry();
         }
       });
@@ -305,6 +357,8 @@ export class ZaloChannel implements Channel {
         // attach() has already recorded its own reason (the dev guard); do not hide it behind a generic one.
         if (this.state.reason === DEV_PRODUCTION_REASON) return;
         this.setState({ connected: false, needsQr: true, reason: this.qrExpiries >= MAX_QR_EXPIRIES ? QR_EXPIRED_REASON : CHANNEL_REASONS.qrFailed });
+        // With a saved session, a network that comes back still reconnects without anyone scanning.
+        if (this.store.load() !== undefined) this.armSlowRetry();
       },
     );
   }
@@ -319,6 +373,7 @@ export class ZaloChannel implements Channel {
       this.abortQr();
       this.qrAttempt++; // its late codes and result are dropped
       this.setState({ connected: false, needsQr: true, reason: CHANNEL_REASONS.qrFailed });
+      if (this.store.load() !== undefined) this.armSlowRetry();
     });
   }
 
@@ -337,6 +392,7 @@ export class ZaloChannel implements Channel {
   /** Stops listening and the session refresh. Safe to call twice. */
   stop(): void {
     this.stopped = true;
+    this.epoch++;
     this.generation++;
     this.cancelRefresh?.();
     this.cancelRefresh = undefined;

@@ -8,6 +8,7 @@ import { migrate } from "../db/migrate.js";
 import { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
 import { coreMigrations } from "../settings/core-migrations.js";
+import { alertFromTemplate } from "./alert-template.js";
 import { Alerts, registerAlertSettings } from "./alerts.js";
 import { EmailSink, TelegramSink, type Alert, type AlertSink, type MailTransport } from "./sinks.js";
 import { SettingsRegistry } from "../settings/settings.js";
@@ -79,6 +80,17 @@ describe("Alerts routing", () => {
     expect(mail.sent.map((a) => a.key)).toEqual(["c"]);
     const rows = alerts.digestItems(new Date(0));
     expect(rows.map((r) => [r.key, r.sentTo])).toEqual([["c", ["email", "telegram"]], ["w", ["telegram"]], ["i", []]]);
+  });
+
+  it("the 'Zalo is back' line (its template, raised at warn) reaches Telegram, like the critical alert before it", async () => {
+    const tg = fakeSink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg] });
+    const templates = join(import.meta.dirname, "..", "..", "templates");
+    alerts.raise({ level: "critical", key: "channel.needs-sign-in", ...alertFromTemplate(templates, "channel-needs-sign-in") });
+    alerts.raise({ level: "warn", key: "channel.back", ...alertFromTemplate(templates, "channel-back") });
+    await alerts.flush();
+    expect(tg.sent.map((a) => [a.key, a.titleVi])).toEqual([["channel.needs-sign-in", "Zalo mất kết nối hơn 20 phút"], ["channel.back", "Zalo đã kết nối lại"]]);
+    expect(tg.sent[1]?.detailVi).toContain("Không cần làm gì thêm.");
   });
 
   it("a failing sink is logged and does not block the other", async () => {

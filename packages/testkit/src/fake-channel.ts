@@ -163,6 +163,8 @@ export class FakeChannel implements Channel {
 
   /** Whether the saved session still signs in (then "Đăng nhập lại" connects without a QR and counts nothing). */
   sessionWorks = false;
+  /** No network: "Đăng nhập lại" starts no QR and the channel keeps waiting (`needsSignIn`). */
+  offline = false;
   /** How many saved-session sign-ins `signInAgain()` made. */
   sessionSignIns = 0;
 
@@ -179,6 +181,11 @@ export class FakeChannel implements Channel {
     if (this.sessionWorks) {
       this.sessionSignIns++;
       this.reconnect();
+      return Promise.resolve();
+    }
+    if (this.offline) {
+      // Like the Zalo channel: no network is not a refusal, so no QR; it keeps waiting for the network.
+      this.giveUpReconnecting();
       return Promise.resolve();
     }
     const wait = this.signInLimit?.state().nextAt;

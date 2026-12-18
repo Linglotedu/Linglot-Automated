@@ -61,7 +61,7 @@ export type ChannelStatus = {
 
 /** Whether "Đăng nhập lại" may start a fresh sign-in now, or why not. */
 export type SignInState = "allowed" | SignInRefusal;
-export type SignInRefusal = "connected" | "not-started" | "reconnecting" | "qr-live";
+export type SignInRefusal = "connected" | "not-started" | "reconnecting" | "qr-live" | "too-soon";
 
 export interface Channel {
   start(onEvent: (e: IncomingEvent) => void): Promise<void>;

@@ -109,7 +109,7 @@ describe("compose", () => {
     channel.reconnect();
     expect(rows().filter((r) => r.key.startsWith("channel.")).map((r) => [r.key, r.level, r.title_vi])).toEqual([
       ["channel.needs-sign-in", "critical", "Zalo mất kết nối hơn 20 phút"],
-      ["channel.back", "info", "Zalo đã kết nối lại"],
+      ["channel.back", "warn", "Zalo đã kết nối lại"],
     ]);
     await bot.stop();
   });

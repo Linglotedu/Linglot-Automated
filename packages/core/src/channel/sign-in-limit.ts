@@ -10,18 +10,23 @@ const HOUR = 60 * 60_000;
 /** `data/zalo/sign-ins.json`: when fresh QR sign-ins started (the channel and the admin page read the same file). */
 export const signInLimitFile = (dataDir: string): string => join(dataDir, "zalo", "sign-ins.json");
 
+/** `data/zalo/session-tries.json`: the "Đăng nhập lại" tries with the saved session (one per 2 minutes, no hourly cap). */
+export const sessionTryLimitFile = (dataDir: string): string => join(dataDir, "zalo", "session-tries.json");
+
 /**
  * Counts fresh QR sign-ins (the channel's own and the admin page's "Đăng nhập lại") in a file, so the limit holds
  * across restarts of the bot. Every call reads the file: two instances on one file agree.
  */
 export class SignInLimit {
-  constructor(private readonly o: { file: string; clock: Pick<Clock, "now"> }) {}
+  /** `perHour` defaults to 5; the saved-session tries pass `Infinity` (only the 2-minute gap applies). */
+  constructor(private readonly o: { file: string; clock: Pick<Clock, "now">; perHour?: number }) {}
 
   /** When the next sign-in is allowed (undefined: now), and how many are left in the current hour. */
   state(): { nextAt?: Date; left: number } {
     const now = this.o.clock.now().getTime();
     const times = this.read(now);
-    const left = SIGN_IN_PER_HOUR - times.length;
+    const perHour = this.o.perHour ?? SIGN_IN_PER_HOUR;
+    const left = perHour === Infinity ? Infinity : perHour - times.length;
     const last = times.at(-1);
     const gapUntil = last === undefined ? 0 : last + SIGN_IN_GAP_MS;
     const hourUntil = left > 0 ? 0 : (times[0] ?? now) + HOUR;

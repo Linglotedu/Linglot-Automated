@@ -33,6 +33,9 @@ const REAL_FS: PointerFs = { writeFileSync: writeFileSynced, renameSync };
 
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+-]*$/;
 
+/** Written into `versions/<v>/` after the SHA-256 check (shared with the installer and the launcher's recovery). */
+export const VERIFIED_FILE = "VERIFIED";
+
 export const pointerFile = (root: string): string => join(root, "current.txt");
 export const versionDir = (root: string, version: string): string => join(root, "versions", version);
 

@@ -11,6 +11,7 @@ const REFUSAL_VI: Record<SignInRefusal, string> = {
   "not-started": "Bot chưa khởi động xong; thử lại sau vài phút.",
   reconnecting: "Bot đang tự kết nối lại, cô chờ vài phút.",
   "qr-live": "Mã QR đang hiện ở trang Zalo, cô quét mã đó.",
+  "too-soon": "Bot vừa thử đăng nhập bằng phiên đã lưu; chờ khoảng 2 phút rồi bấm lại.",
 };
 
 /** "allowed", or why "Đăng nhập lại" is not offered now. A channel that cannot sign in again offers nothing. */
@@ -108,11 +109,13 @@ const signInAgain: Page = {
       ctx.deps.qr.clear();
       ctx.log.info({}, "sign-in again started from the admin page");
       const now = channel.status();
-      ctx.flash(now.connected
-        ? "Đã đăng nhập lại bằng phiên đã lưu, không cần quét mã."
-        : now.reason === CHANNEL_REASONS.signInWait
-          ? "Phiên đã lưu không dùng được, và bot vừa tạo mã QR gần đây nên phải chờ; trang ghi giờ sẽ tạo mã mới."
-          : "Đã bắt đầu đăng nhập lại. Nếu cần quét, mã QR mới hiện ở đây sau vài giây; quét bằng Zalo trên điện thoại.");
+      ctx.flash(now.connected || now.reason === CHANNEL_REASONS.connecting
+        ? "Đang kết nối bằng phiên đã lưu…"
+        : now.reason === CHANNEL_REASONS.needsSignIn
+          ? "Chưa có mạng, bot sẽ tự thử lại."
+          : now.reason === CHANNEL_REASONS.signInWait
+            ? "Phiên đã lưu không dùng được, và bot vừa tạo mã QR gần đây nên phải chờ; trang ghi giờ sẽ tạo mã mới."
+            : "Đã bắt đầu đăng nhập lại. Nếu cần quét, mã QR mới hiện ở đây sau vài giây; quét bằng Zalo trên điện thoại.", now.reason === CHANNEL_REASONS.needsSignIn);
     } catch (err) {
       if (err instanceof SignInRefusedError) {
         ctx.flash(REFUSAL_VI[err.why], err.why !== "connected");

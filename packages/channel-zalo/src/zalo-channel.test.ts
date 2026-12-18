@@ -8,7 +8,7 @@ import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
 import { NotSupportedError } from "./errors.js";
 import { STUB_OWN_ID, StubZca } from "./stub-zca.js";
-import { QR_SILENCE_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
+import { classifyLoginError, LoginTimeoutError, QR_SILENCE_MS, SESSION_LOGIN_TIMEOUT_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
 
 let dir: string;
 let sessionFile: string;
@@ -79,7 +79,7 @@ describe("sign-in", () => {
 
   it("falls back to the QR flow when the saved session is rejected, passing PNG bytes to onQr", async () => {
     writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
-    stub.loginError = new Error("session expired");
+    stub.loginError = new ZaloApiError("Đăng nhập thất bại");
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
     stub.qrScript = async (cb) => {
       await cb({ type: LoginQRCallbackEventType.QRCodeGenerated, data: { code: "c", image: `data:image/png;base64,${png.toString("base64")}`, options: {}, token: "t" }, actions: { saveToFile: () => Promise.reject(new Error("must never be used")), retry: () => {}, abort: () => {} } });
@@ -183,7 +183,7 @@ describe("sign in again (admin page button)", () => {
     await clock.advance(1000);
     stub.drop(3003);
     stub.socketOpen = false;
-    stub.loginError = new Error("session expired");
+    stub.loginError = new ZaloApiError("Đăng nhập thất bại");
     stub.qrScript = async (cb) => {
       await cb(generated(1));
     };
@@ -397,6 +397,119 @@ describe("end states that offer “Đăng nhập lại”", () => {
     }
     expect(aborted).toEqual([]);
     expect(c.signInAgainState()).toBe("qr-live");
+  });
+});
+
+describe("no network is not a refused session", () => {
+  const offline = (): Error => Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+  const saveSession = (): void => writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
+
+  it("classifies login errors: Zalo's refusals start a QR; network, timeouts and anything unknown wait for the network", () => {
+    expect(classifyLoginError(new ZaloApiError("Đăng nhập thất bại"))).toBe("refused");
+    expect(classifyLoginError(new ZaloApiError("Khởi tạo ngữ cảnh thất bại."))).toBe("refused");
+    expect(classifyLoginError(new ZaloApiError("Missing required params"))).toBe("refused");
+    expect(classifyLoginError(new ZaloApiError("Failed to fetch login info: Bad Gateway"))).toBe("offline");
+    expect(classifyLoginError(offline())).toBe("offline");
+    expect(classifyLoginError(new LoginTimeoutError())).toBe("offline");
+    expect(classifyLoginError("weird")).toBe("offline");
+  });
+
+  it("a press while offline starts no QR and counts nothing; when the network returns the bot reconnects by itself", async () => {
+    saveSession();
+    const limit = new SignInLimit({ file: signInLimitFile(dir), clock });
+    const c = make({ signInLimit: limit });
+    await c.start(() => {});
+    await flush();
+    stub.drop(3000);
+    await clock.advance(1000);
+    stub.drop(3003);
+    stub.socketOpen = false;
+    stub.loginError = offline();
+    await c.signInAgain();
+    expect(c.status().reason).toBe("gave up reconnecting");
+    expect(stub.calls.loginQR).toBe(0);
+    expect(limit.state().left).toBe(5);
+    stub.loginError = undefined;
+    await clock.advance(SLOW_RETRY_MS);
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(stub.calls.loginQR).toBe(0);
+    expect(limit.state().left).toBe(5);
+  });
+
+  it("a boot during an outage starts no QR and connects once the network is back", async () => {
+    saveSession();
+    stub.loginError = offline();
+    const c = make({ signInLimit: new SignInLimit({ file: signInLimitFile(dir), clock }) });
+    await c.start(() => {});
+    expect(c.status().reason).toBe("gave up reconnecting");
+    expect(stub.calls.loginQR).toBe(0);
+    stub.loginError = undefined;
+    await clock.advance(SLOW_RETRY_MS);
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(stub.calls.loginQR).toBe(0);
+  });
+
+  it("a login with no answer for 60 s counts as offline", async () => {
+    saveSession();
+    stub.loginHold = new Promise<void>(() => {});
+    const c = make();
+    const started = c.start(() => {});
+    await flush();
+    expect(c.status().reason).toBe("connecting");
+    await clock.advance(SESSION_LOGIN_TIMEOUT_MS);
+    await started;
+    expect(c.status().reason).toBe("gave up reconnecting");
+    expect(stub.calls.loginQR).toBe(0);
+  });
+
+  it("after a failed QR flow, a saved session is still tried every 20 minutes", async () => {
+    saveSession();
+    stub.loginError = new ZaloApiError("Đăng nhập thất bại");
+    stub.qrScript = () => Promise.reject(new Error("declined"));
+    const c = make();
+    await c.start(() => {});
+    await vi.waitFor(() => expect(c.status().reason).toBe("QR sign-in failed"));
+    stub.loginError = undefined; // e.g. Zalo was only briefly refusing
+    await clock.advance(SLOW_RETRY_MS);
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+  });
+
+  it("a slow try still running when the channel stops changes nothing afterwards", async () => {
+    saveSession();
+    stub.loginError = offline();
+    const c = make();
+    await c.start(() => {});
+    let open: () => void = () => {};
+    stub.loginHold = new Promise<void>((r) => (open = r));
+    stub.loginError = undefined;
+    await clock.advance(SLOW_RETRY_MS);
+    await flush();
+    expect(c.status().reason).toBe("connecting");
+    c.stop();
+    const listeners = stub.calls.listenerStart;
+    open();
+    await flush();
+    await flush();
+    expect(stub.calls.listenerStart).toBe(listeners); // no attach after stop
+    expect((clock as unknown as { timers: unknown[] }).timers).toHaveLength(0); // and no new retry armed
+  });
+
+  it("allows one saved-session try from the button per 2 minutes, across a restart", async () => {
+    saveSession();
+    stub.loginError = offline();
+    const tries = () => new SignInLimit({ file: join(dir, "session-tries.json"), clock });
+    const c = make({ sessionTryLimit: tries() });
+    await c.start(() => {});
+    expect(c.signInAgainState()).toBe("allowed");
+    await c.signInAgain();
+    expect(c.signInAgainState()).toBe("too-soon");
+    await expect(c.signInAgain()).rejects.toMatchObject({ why: "too-soon" });
+    c.stop();
+    const d = make({ sessionTryLimit: tries() });
+    await d.start(() => {});
+    expect(d.signInAgainState()).toBe("too-soon");
+    await clock.advance(2 * 60_000);
+    expect(d.signInAgainState()).toBe("allowed");
   });
 });
 

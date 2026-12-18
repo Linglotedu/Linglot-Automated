@@ -469,7 +469,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     let stopStatusWatch: (() => void) | undefined;
     let takenOver = false;
     let signInAlerted = false;
-    const raiseFromTemplate = (level: "critical" | "info", key: string, name: string): void => {
+    const raiseFromTemplate = (level: "critical" | "warn", key: string, name: string): void => {
       try {
         alerts.raise({ level, key, ...alertFromTemplate(join(o.assetsRoot, "templates"), name) });
       } catch (err) {
@@ -483,14 +483,15 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         alerts.raise({ level: "critical", key: "channel.takeover", titleVi: TAKEOVER_TITLE_VI, detailVi: TAKEOVER_DETAIL_VI });
       }
       takenOver = now;
-      // Gave up fast reconnects: one critical alert until the channel is connected again, then one info line.
+      // Gave up fast reconnects: one critical alert until the channel is connected again, then one reassuring line.
       if (!s.connected && s.reason === CHANNEL_REASONS.needsSignIn && !signInAlerted) {
         signInAlerted = true;
         logger.warn({}, "Zalo stayed disconnected; the channel retries with the saved session every 20 minutes");
         raiseFromTemplate("critical", "channel.needs-sign-in", "channel-needs-sign-in");
       } else if (s.connected && signInAlerted) {
         signInAlerted = false;
-        raiseFromTemplate("info", "channel.back", "channel-back");
+        // warn, not info: Telegram gets warn and above, and whoever read the critical alert must hear it is over.
+        raiseFromTemplate("warn", "channel.back", "channel-back");
       }
     };
 

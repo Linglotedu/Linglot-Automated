@@ -1,15 +1,16 @@
 import { fork as nodeFork } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { idleHandler, parseBotMessage, writeUpdateStatus, type LauncherMessage, type OverrideDefault, type RequestHandler, type UpdateStatus } from "./ipc.js";
 import type { LogFn } from "./log.js";
 import { writePendingAlert } from "./alerts.js";
 import { readManifest } from "./manifest.js";
-import { newestVersion, readPointer, versionDir, writePointer } from "./pointer.js";
+import { newestVersion, readPointer, VERIFIED_FILE, versionDir, writePointer } from "./pointer.js";
 import type { Notify } from "./telegram.js";
 
 const SECOND = 1000;
 const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
 
 /** After a crash: 5 s, 30 s, 2 min, then every 10 min. */
 export const CRASH_BACKOFF_MS = [5 * SECOND, 30 * SECOND, 2 * MINUTE, 10 * MINUTE];
@@ -84,7 +85,9 @@ export class Supervisor {
   private crashTimes: number[] = [];
   private quickZeroExits: number[] = [];
   private lastAlertAt: number | undefined;
-  private pointerAlertAt: number | undefined;
+  private pointerBrokenAlertAt: number | undefined;
+  private pointerBadAlertAt: number | undefined;
+  private noVersionNotifiedAt: number | undefined;
   private shutdown = false;
   private exits_ = 0;
   private overridesWaiters = new Set<(items: OverrideDefault[] | undefined) => void>();
@@ -184,7 +187,10 @@ export class Supervisor {
     // A pointer at a version whose folder or bot.mjs is gone is as broken as an unreadable one.
     const bad = named !== null && existsSync(join(versionDir(this.o.root, named), "BAD"));
     const version = named !== null && !bad && existsSync(join(versionDir(this.o.root, named), "bot.mjs")) ? named : this.recoverPointer(bad ? named : undefined);
-    if (version === null) return this.later(MINUTE);
+    if (version === null) {
+      this.noGoodVersion();
+      return this.later(MINUTE);
+    }
     const dir = versionDir(this.o.root, version);
     const script = join(dir, "bot.mjs");
     let child: ChildLike;
@@ -216,26 +222,44 @@ export class Supervisor {
     this.armWatch();
   }
 
+  /** Usable as a fallback: bot.mjs and a manifest, not half-extracted, not marked BAD. Its build, or undefined. */
+  private goodBuild(dir: string): number | undefined {
+    if (dir.endsWith(".partial") || existsSync(join(dir, "BAD")) || !existsSync(join(dir, "bot.mjs"))) return undefined;
+    try {
+      return readManifest(dir).build;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** The version the updater came from (`data/update-status.json`), if it names one. */
+  private updaterFrom(): string | undefined {
+    try {
+      const s = JSON.parse(readFileSync(join(this.dataDir, "update-status.json"), "utf8")) as { from?: unknown };
+      return typeof s.from === "string" && /^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(s.from) ? s.from : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
   /**
-   * current.txt is unreadable, names a missing version, or names one the updater marked BAD: use the newest good
-   * installed version that has a manifest, repair the pointer, and alert (at most every 30 min; critical for BAD).
+   * current.txt is unreadable, names a missing version, or names one the updater marked BAD. Use the version the
+   * updater came from when it is good, else the newest good version whose download was verified (VERIFIED, written by
+   * the updater and the installer); never an unverified or half-extracted one. Repair the pointer and alert (each
+   * kind at most every 30 min; critical for BAD).
    */
   private recoverPointer(badVersion?: string): string | null {
     const now = this.timers.now();
-    const found = newestVersion(join(this.o.root, "versions"), "bot.mjs", (d) => {
-      // Never a half-extracted folder, nor a version the updater marked as failed.
-      if (d.endsWith(".partial") || existsSync(join(d, "BAD"))) return undefined;
-      try {
-        return readManifest(d).build;
-      } catch {
-        return undefined;
-      }
-    });
-    this.log(found === null ? "current.txt is unreadable or names a missing version, and no installed version was found" : `current.txt is unreadable or names a missing version; using version ${found}`);
-    if (badVersion !== undefined) this.log(`current.txt names version ${badVersion}, which is marked BAD; not starting it`);
-    if (this.pointerAlertAt === undefined || now - this.pointerAlertAt >= CRASH_LOOP_WINDOW_MS) {
-      this.pointerAlertAt = now;
-      if (badVersion !== undefined) {
+    const versions = join(this.o.root, "versions");
+    const from = this.updaterFrom();
+    const found = from !== undefined && from !== badVersion && this.goodBuild(versionDir(this.o.root, from)) !== undefined
+      ? from
+      : newestVersion(versions, "bot.mjs", (d) => (existsSync(join(d, VERIFIED_FILE)) ? this.goodBuild(d) : undefined));
+    const why = badVersion !== undefined ? `current.txt names version ${badVersion}, which is marked BAD` : "current.txt is unreadable or names a missing version";
+    this.log(found === null ? `${why}, and no good installed version was found` : `${why}; using version ${found}`);
+    if (badVersion !== undefined) {
+      if (this.pointerBadAlertAt === undefined || now - this.pointerBadAlertAt >= CRASH_LOOP_WINDOW_MS) {
+        this.pointerBadAlertAt = now;
         writePendingAlert(this.dataDir, {
           level: "critical",
           key: "launcher.pointer-bad",
@@ -244,7 +268,10 @@ export class Supervisor {
             ? `Tệp con trỏ chỉ tới bản ${badVersion}, bản này đã bị đánh dấu lỗi, và không còn bản tốt nào trên máy. Bot chưa chạy; báo Tri ngay.`
             : `Tệp con trỏ chỉ tới bản ${badVersion}, bản này đã bị đánh dấu lỗi, nên bộ khởi chạy dùng bản ${found}. Báo Tri.`,
         }, now);
-      } else writePendingAlert(this.dataDir, {
+      }
+    } else if (this.pointerBrokenAlertAt === undefined || now - this.pointerBrokenAlertAt >= CRASH_LOOP_WINDOW_MS) {
+      this.pointerBrokenAlertAt = now;
+      writePendingAlert(this.dataDir, {
         level: "warn",
         key: "launcher.pointer-broken",
         titleVi: "Tệp con trỏ phiên bản bị hỏng",
@@ -259,6 +286,30 @@ export class Supervisor {
       }
     }
     return found;
+  }
+
+  /**
+   * No version can run: the bot cannot start and so cannot raise alerts itself. Tell Telegram directly (the
+   * launcher's own sender, at most once an hour) and put the reason in health.json for the doctor and the installer.
+   */
+  private noGoodVersion(): void {
+    const now = this.timers.now();
+    const reasonVi = "Không có bản Linglot nào chạy được trên máy này (bản lỗi hoặc thiếu tệp). Bot chưa chạy; báo Tri ngay.";
+    try {
+      mkdirSync(this.dataDir, { recursive: true });
+      const body = `${JSON.stringify({
+        at: new Date(now).toISOString(), version: "", pid: process.pid, phase: "failed", state: "no-good-version", reasonVi,
+        channel: { connected: false }, queue: { queued: 0, drafts: 0 }, features: { loaded: [], failed: [] },
+      }, null, 2)}\n`;
+      writeFileSync(join(this.dataDir, "health.json.tmp"), body);
+      renameSync(join(this.dataDir, "health.json.tmp"), join(this.dataDir, "health.json"));
+    } catch (err) {
+      this.log(`could not write health.json: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    if (this.noVersionNotifiedAt !== undefined && now - this.noVersionNotifiedAt < HOUR) return;
+    this.noVersionNotifiedAt = now;
+    this.log("no good version to run; telling Telegram directly");
+    void this.o.notify?.(`[Nghiêm trọng] Bot Linglot không chạy được\n${reasonVi}`);
   }
 
   private onExit(code: number | null, child: ChildLike | undefined, startedAt: number): void {
