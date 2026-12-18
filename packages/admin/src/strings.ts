@@ -161,6 +161,8 @@ export const LIGHTS = {
   google: t("Google: chưa dùng", "Google: not used yet"),
   googleDetail: t("Sẽ có ở giai đoạn sau.", "Comes in a later phase."),
   queueHeld: t("Hàng đợi: đang giữ tin gửi cho phụ huynh/học viên", "Queue: holding messages to parents and students"),
+  sendHeld: t("Gửi tin: đã ngừng hết", "Sending: everything stopped"),
+  sendHeldFix: t("Đừng gửi tay hàng loạt từ tài khoản Linglot. Báo Tri; bot gửi lại sau khi được khởi động lại.", "Do not send to many groups by hand from the Linglot account. Tell Tri; the bot sends again after it is restarted."),
   queueHeldFix: t("Kiểm tra đồng hồ máy tính (ngày giờ) rồi báo Tri nếu vẫn bị giữ.", "Check the computer's clock (date and time), then tell Tri if they are still held."),
   queue: (n: number): T => t(`Hàng đợi: ${n} tin chờ gửi`, `Queue: ${plural(n, "message", "messages")} waiting`),
   drafts: (n: number): T => t(`${n} bản nháp chờ xem.`, `${plural(n, "draft", "drafts")} to look at.`),

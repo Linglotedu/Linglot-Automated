@@ -9,7 +9,7 @@ import { fixture } from "./fixtures.js";
 import { NotSupportedError } from "./errors.js";
 import { STUB_OWN_ID, StubZca } from "./stub-zca.js";
 import { LOGIN_STUCK_MS, LoginGate } from "./login-gate.js";
-import { classifyLoginError, LoginTimeoutError, QR_SILENCE_MS, SESSION_LOGIN_TIMEOUT_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
+import { classifyLoginError, classifySendError, LoginTimeoutError, QR_SILENCE_MS, SESSION_LOGIN_TIMEOUT_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
 
 let dir: string;
 let sessionFile: string;
@@ -407,6 +407,15 @@ describe("end states that offer “Đăng nhập lại”", () => {
     }
     expect(aborted).toEqual([]);
     expect(c.signInAgainState()).toBe("qr-live");
+  });
+});
+
+describe("classifySendError", () => {
+  it("marks Zalo's own numbered answer as a refusal, safe to retry; a network fault may have sent and is no refusal", () => {
+    const refused = classifySendError(new ZaloApiError("Tài khoản bị hạn chế", 221));
+    expect(refused).toMatchObject({ maybeSent: false, refused: true });
+    expect(classifySendError(new ZaloApiError("Missing threadId"))).toMatchObject({ maybeSent: false, refused: false });
+    expect(classifySendError(new TypeError("fetch failed"))).toMatchObject({ maybeSent: true, refused: false });
   });
 });
 

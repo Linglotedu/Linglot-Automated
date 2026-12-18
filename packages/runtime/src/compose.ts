@@ -61,6 +61,8 @@ export type BotStatus = {
   features: LoadReport;
   familyHold?: string;
   familyHoldEn?: string;
+  /** Every send is held because Zalo refuses the account (lifted by a restart). */
+  sendHold?: { vi: string; en: string };
   /** Why the bot is not working normally (`needs-attention`, `failed`), in Vietnamese and English. */
   reasonVi?: string;
   reasonEn?: string;
@@ -298,10 +300,12 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const live: BotPhase = phase === "running" && channel.needsQr ? "needs-qr" : phase;
     const hold = dispatcherRef?.familyHoldReason();
     const holdEn = dispatcherRef?.familyHoldReasonEn();
+    const sendHold = dispatcherRef?.sendHoldReason();
     return {
       phase: live, version, pid: process.pid, dryRun: o.dryRun, channel,
       queue: { queued: count("queued"), drafts: count("draft") }, features,
       ...(hold !== undefined ? { familyHold: hold, familyHoldEn: holdEn ?? hold } : {}),
+      ...(sendHold !== undefined ? { sendHold } : {}),
       ...(reasonVi !== undefined ? { reasonVi, reasonEn: reasonEn ?? reasonVi } : {}),
       ...(updatesRef && dbRef ? { updates: ((u) => ({ auto: u.auto, at: u.autoAt }))(updatesRef()), broadcasting: broadcasting() } : {}),
     };

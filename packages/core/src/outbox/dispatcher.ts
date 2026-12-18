@@ -37,6 +37,10 @@ const IDLE_POLL_MS = 30_000;
 const WRITE_TRIES = 3;
 const WRITE_WAIT_MS = 100;
 const FAILURES_BEFORE_PAUSE = 3;
+/** This many refusals in a row, in at least two different chats, mean the service refuses the account itself. */
+const REFUSALS_BEFORE_HOLD = 3;
+const ACCOUNT_HOLD_VI = "Zalo đang từ chối gửi tin từ tài khoản Linglot, nên bot đã ngừng gửi mọi tin để tài khoản không bị khoá.";
+const ACCOUNT_HOLD_EN = "Zalo is refusing sends from the Linglot account, so the bot has stopped sending anything to keep the account from being locked.";
 /**
  * After a disconnect, a reply or a deadline-bound message that became due while the channel was down is dropped once it
  * is this late (past its deadline, or past the time it became due): an answer two hours later only confuses. Other
@@ -68,6 +72,9 @@ export class Dispatcher {
   private familyHold: string | undefined;
   private familyHoldEn: string | undefined;
   private failureStreak = 0;
+  /** The chats of the refusals in a row since the last send that went through. */
+  private refusals: string[] = [];
+  private accountHeld = false;
   private pausedUntil: Date | undefined;
   /** Messages the channel accepted but whose row could not be written yet: id to SentRef. */
   private readonly unrecorded = new Map<string, SentRef | undefined>();
@@ -136,6 +143,11 @@ export class Dispatcher {
   }
 
   /** The current clock-sanity hold reason, if any. */
+  /** Why every send is held (the service refuses the account), or undefined. Lifted only by a restart. */
+  sendHoldReason(): { vi: string; en: string } | undefined {
+    return this.accountHeld ? { vi: ACCOUNT_HOLD_VI, en: ACCOUNT_HOLD_EN } : undefined;
+  }
+
   familyHoldReason(): string | undefined {
     return this.familyHold;
   }
@@ -281,6 +293,7 @@ export class Dispatcher {
       this.dropStale(this.offlineSince, now);
       this.offlineSince = undefined;
     }
+    if (this.accountHeld) return { sent: false };
     if (this.pausedUntil && this.pausedUntil.getTime() > now.getTime()) return { sent: false, nextAt: this.pausedUntil };
 
     let nextAt: Date | undefined;
@@ -354,6 +367,7 @@ export class Dispatcher {
     }
 
     this.failureStreak = 0;
+    this.refusals = [];
     await this.afterSend(item, view.audience, sentRef);
     return { sent: true };
   }
@@ -447,6 +461,22 @@ export class Dispatcher {
         detailEn: safeToRetry
           ? `The message to conversation ${item.threadId} (feature ${item.feature}) could not be sent after ${attempts} tries.`
           : `It is unknown whether the message to ${item.threadId} (feature ${item.feature}) went out, so the bot does not resend it. Please check in the group.`,
+      });
+    }
+
+    // Zalo saying "no" in several chats in a row is a refusal of the account (anti-spam, restriction): retrying makes it
+    // worse, so every send is held, never retried, and Tri is told once. Only a restart lifts it.
+    this.refusals = err instanceof ChannelSendError && err.refused ? [...this.refusals, item.threadId] : [];
+    if (!this.accountHeld && this.refusals.length >= REFUSALS_BEFORE_HOLD && new Set(this.refusals).size >= 2) {
+      this.accountHeld = true;
+      this.d.logger?.warn({ refusals: this.refusals.length }, "the service refuses the account; every send is held");
+      await this.d.bus.emit("alert.raised", {
+        level: "critical",
+        key: "zalo.account-refused",
+        titleVi: "Zalo đang chặn gửi tin từ tài khoản Linglot",
+        detailVi: `${ACCOUNT_HOLD_VI} Tin đang chờ vẫn nằm trong hàng đợi. Đừng gửi tay hàng loạt từ tài khoản này; báo Tri. Bot chỉ gửi lại sau khi được khởi động lại.`,
+        titleEn: "Zalo is blocking sends from the Linglot account",
+        detailEn: `${ACCOUNT_HOLD_EN} Waiting messages stay in the queue. Do not send to many groups by hand from this account; tell Tri. The bot sends again only after it is restarted.`,
       });
     }
 

@@ -157,7 +157,8 @@ export function classifySendError(err: unknown): ChannelSendError {
   if (err instanceof ChannelSendError) return err;
   const message = err instanceof Error ? err.message : String(err);
   if (err instanceof ZaloApiError && (typeof err.code === "number" || PRE_REQUEST_ERROR.test(message))) {
-    return new ChannelSendError(message, false, { cause: err });
+    // A numeric code is Zalo's own answer: nothing was sent, and it may be a refusal of the account itself.
+    return new ChannelSendError(message, false, { cause: err, refused: typeof err.code === "number" });
   }
   return new ChannelSendError(message, true, { cause: err });
 }

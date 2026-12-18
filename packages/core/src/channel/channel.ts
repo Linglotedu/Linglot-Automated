@@ -111,8 +111,11 @@ export class SignInRefusedError extends Error {
  * The outbox retries only errors with `maybeSent === false`; any other error is treated as uncertain delivery.
  */
 export class ChannelSendError extends Error {
-  constructor(message: string, readonly maybeSent: boolean, options?: { cause?: unknown }) {
-    super(message, options);
+  /** The service answered "no" to this send (not a network fault): several in a row in different chats mean the account is refused. */
+  readonly refused: boolean;
+  constructor(message: string, readonly maybeSent: boolean, options?: { cause?: unknown; refused?: boolean }) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
     this.name = "ChannelSendError";
+    this.refused = options?.refused === true;
   }
 }

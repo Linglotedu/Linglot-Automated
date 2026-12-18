@@ -98,7 +98,9 @@ export async function statusLights(ctx: PageCtx): Promise<Light[]> {
   lights.push({ id: "google", level: "off", title: LIGHTS.google, detail: LIGHTS.googleDetail });
 
   const q = s.queue;
-  if (s.familyHold) {
+  if (s.sendHold) {
+    lights.push({ id: "queue", level: "bad", title: LIGHTS.sendHeld, detail: s.sendHold, fix: LIGHTS.sendHeldFix });
+  } else if (s.familyHold) {
     lights.push({ id: "queue", level: "warn", title: LIGHTS.queueHeld, detail: { vi: s.familyHold, en: s.familyHoldEn ?? s.familyHold }, fix: LIGHTS.queueHeldFix });
   } else {
     lights.push({ id: "queue", level: "ok", title: LIGHTS.queue(q.queued), detail: LIGHTS.drafts(q.drafts) });
