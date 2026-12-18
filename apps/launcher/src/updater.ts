@@ -133,6 +133,7 @@ export class Updater {
   private readonly nodeVersion: string;
   private status_: UpdateStatus;
   private busy = false;
+  private checking: Promise<void> | undefined;
   private lastCheckAt: number | undefined;
   private readonly watchAlerted = new Set<string>();
 
@@ -163,6 +164,7 @@ export class Updater {
     if (this.busy) return this.status_;
     this.busy = true;
     try {
+      await this.checking; // a background check started by a status request finishes first
       return await this.update(o);
     } catch (err) {
       this.log(`update failed unexpectedly: ${msgOf(err)}`);
@@ -178,6 +180,7 @@ export class Updater {
     if (this.busy) return this.status_;
     this.busy = true;
     try {
+      await this.checking;
       return await this.rollback(o.version);
     } catch (err) {
       this.log(`rollback failed unexpectedly: ${msgOf(err)}`);
@@ -278,7 +281,8 @@ export class Updater {
 
     this.set("switching", `Đang chuyển sang bản ${version}; bot tạm dừng vài phút`, to);
     await this.o.supervisor.stop();
-    const backup = await this.bot(versionDir(this.o.root, from), ["backup", "--data", this.dataDir]);
+    // A machine whose bot never wrote a database has nothing to back up (the bot's backup would refuse).
+    const backup = existsSync(join(this.dataDir, DB_FILE)) ? await this.bot(versionDir(this.o.root, from), ["backup", "--data", this.dataDir]) : 0;
     if (backup !== 0) {
       this.o.supervisor.start();
       return this.set("failed", `Không sao lưu được dữ liệu trước khi cập nhật (mã ${backup}); bot chạy lại bản ${from}.`, to);
@@ -584,12 +588,11 @@ export class Updater {
   /** A status request: check GitHub in the background (at most every 10 min), so the admin page can show the notes before asking. */
   private checkSoon(): void {
     const now = this.now();
-    if (this.busy || (this.lastCheckAt !== undefined && now - this.lastCheckAt < 10 * MINUTE)) return;
+    if (this.busy || this.checking || (this.lastCheckAt !== undefined && now - this.lastCheckAt < 10 * MINUTE)) return;
     // Keep a recent failure or rollback on screen rather than replacing it with "no update".
     if ((this.status_.state === "failed" || this.status_.state === "rolled_back") && now - Date.parse(this.status_.at) < DAY) return;
     this.lastCheckAt = now;
-    this.busy = true;
-    void this.check().finally(() => (this.busy = false));
+    this.checking = this.check().finally(() => (this.checking = undefined));
   }
 
   private async check(): Promise<void> {

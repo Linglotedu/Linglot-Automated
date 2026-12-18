@@ -326,6 +326,26 @@ describe("runUpdate", () => {
   }, SLOW);
 });
 
+describe("runUpdate on a fresh machine and alongside a check", () => {
+  it("skips the backup when there is no database yet", async () => {
+    const sup = await startWith(v(1));
+    rmSync(join(data, "db"), { recursive: true, force: true });
+    publish(v(2));
+    expect((await makeUpdater(sup).runUpdate()).state).toBe("done");
+    expect(calls()).not.toContain(`${v(1).version} backup`);
+  }, SLOW);
+
+  it("runs an update requested while a background check is still going", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    const up = makeUpdater(sup);
+    up.handle({ type: "status-request" });
+    up.handle({ type: "update-request" });
+    await until(() => up.status.state === "done", 15_000);
+    expect(readPointer(root)).toBe(v(2).version);
+  }, SLOW);
+});
+
 describe("a launcher that is too old for the release", () => {
   it("stages the bundle's launcher, leaves a marker, exits 75, and the next launcher finishes the update without downloading again", async () => {
     const sup = await startWith(v(1));
