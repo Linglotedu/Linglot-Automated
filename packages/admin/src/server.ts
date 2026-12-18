@@ -238,7 +238,15 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
 const firstHeader = (h: string | string[] | undefined): string | undefined => (Array.isArray(h) ? h[0] : h);
 
 /** A download: the name is ours (a file we listed), ASCII, so it goes into the header as it is. */
-function sendFile(res: ServerResponse, f: { path: string; name: string; type: string }): void {
+function sendFile(res: ServerResponse, f: NonNullable<PageResult["file"]>): void {
+  let ended = false;
+  const end = (complete: boolean): void => {
+    if (ended) return;
+    ended = true;
+    f.onEnd?.(complete);
+  };
+  res.on("finish", () => end(true));
+  res.on("close", () => end(false));
   const size = statSync(f.path).size;
   res.writeHead(200, { "content-type": f.type, "content-length": size, "content-disposition": `attachment; filename="${f.name}"` });
   const stream = createReadStream(f.path);

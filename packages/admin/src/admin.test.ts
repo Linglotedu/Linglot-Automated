@@ -804,7 +804,12 @@ describe("machine move: download on the old machine, upload on the new one", () 
     expect((await send(srv, { path: "/api/status", headers: { authorization: `Bearer ${token}` } })).status).toBe(503);
     expect((await post("/bao-tri/tat-han", {}, false)).status).toBe(403);
     expect(finished).toEqual([]);
-    expect((await post("/bao-tri/tat-han", {})).status).toBe(200);
+    // Downloaded: it asks for the typed word first, a wrong one is refused.
+    const ask = await post("/bao-tri/tat-han", {});
+    expect(ask.body).toContain("Đã chép tệp chuyển máy sang USB chưa?");
+    expect((await post("/bao-tri/tat-han", { typed: "xong" })).body).toContain("Chưa gõ đúng chữ xác nhận DA CHEP");
+    expect(finished).toEqual([]);
+    expect((await post("/bao-tri/tat-han", { typed: "DA CHEP" })).status).toBe(200);
     expect(finished).toEqual(["stop"]);
   });
 

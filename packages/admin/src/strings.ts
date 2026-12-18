@@ -615,3 +615,14 @@ export const ROLLBACK = {
   busy: t("Đang có một lần cập nhật hoặc quay lại; chờ xong rồi xem lại mục Cập nhật.", "An update or rollback is already running; wait for it to finish, then look at Update again."),
   already: (version: string): T => t(`Bot đã chạy bản ${version}, nên không quay lại thêm. Xem tình trạng ở mục Cập nhật.`, `The bot already runs version ${version}, so it does not go back further. See the state under Update.`),
 } as const;
+
+/** "Tắt hẳn bot trên máy này": only once the move file was downloaded, and with a typed word. */
+export const FINISH = {
+  notDownloaded: t("Chưa tải tệp chuyển máy về. Bấm “Tải tệp chuyển máy về” trước, chép tệp sang USB, rồi mới tắt hẳn.", "The move file has not been downloaded. Press “Download the move file” first, copy it to a USB stick, then switch off."),
+  downloading: t("Tệp chuyển máy đang tải về. Chờ tải xong rồi mới tắt hẳn.", "The move file is still downloading. Wait until it has finished, then switch off."),
+  confirmHeading: t("Đã chép tệp chuyển máy sang USB chưa?", "Is the move file copied to a USB stick?"),
+  confirmText: t("Sau bước này Bảng điều khiển trên máy này không mở được nữa, nên không tải tệp chuyển máy được nữa.", "After this the dashboard on this computer does not open any more, so the move file can no longer be downloaded."),
+  word: t("Gõ chữ DA CHEP (hoặc COPIED) để xác nhận", "Type COPIED (or DA CHEP) to confirm"),
+  wrongWord: t("Chưa gõ đúng chữ xác nhận DA CHEP (hoặc COPIED) nên chưa tắt.", "The confirmation word COPIED (or DA CHEP) was not typed, so nothing was switched off."),
+  notYet: t("Chưa, quay lại", "Not yet, go back"),
+} as const;

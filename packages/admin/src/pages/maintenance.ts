@@ -7,7 +7,7 @@ import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
 import { auditSettingChange } from "../settings-audit.js";
 import { backupFiles } from "../status-model.js";
-import { BUSY, COMMON, LAYOUT, LEVEL, MAINT as M, ROLLBACK, SAFE, SETTINGS } from "../strings.js";
+import { BUSY, COMMON, FINISH, LAYOUT, LEVEL, MAINT as M, ROLLBACK, SAFE, SETTINGS } from "../strings.js";
 import { buildSupportZip } from "../support.js";
 
 type AlertRowDb = { at: string; level: string; key: string; title_vi: string; detail_vi: string; title_en: string; detail_en: string; repeat_count: number };
@@ -15,6 +15,7 @@ type AlertRowDb = { at: string; level: string; key: string; title_vi: string; de
 /** Typed to confirm, in either language. */
 const RESTORE_WORDS = new Set(["khoi phuc", "restore"]);
 const MOVE_WORDS = new Set(["chuyen may", "move"]);
+const FINISH_WORDS = new Set(["da chep", "copied"]);
 const DAY = 86_400_000;
 const size = sizeVi;
 const supportDir = (ctx: PageCtx): string => join(ctx.deps.dataDir, "support");
@@ -414,14 +415,28 @@ const botStopped = (ctx: PageCtx): boolean => {
 const stillRunning = (ctx: PageCtx): Safe =>
   html`<div class="light bad"><span class="mark">✖</span><div><strong>${ctx.t(M.stillRunning)}</strong>${ctx.t(M.stillRunningDetail)}</div></div>`;
 
+/** Move-file downloads of this page server: whether one went through whole, and how many are still streaming. */
+const downloads = new WeakMap<object, { complete: boolean; streaming: number }>();
+const downloadsOf = (ctx: PageCtx): { complete: boolean; streaming: number } => {
+  let d = downloads.get(ctx.deps);
+  if (!d) downloads.set(ctx.deps, (d = { complete: false, streaming: 0 }));
+  return d;
+};
+
 const moveDownload: Page = {
   title: M.moveHeading,
   get(ctx) {
     if (!botStopped(ctx)) return { status: 409, body: stillRunning(ctx) };
     const f = newestFile(backupsDir(ctx), MOVE_RE);
     if (!f) return { status: 404, body: html`<h2>${ctx.t(M.noMoveFile)}</h2><p>${ctx.t(M.noMoveFileText)}</p>` };
-    ctx.log.info({ bytes: f.bytes }, "machine-move file downloaded from the admin page");
-    return { file: { path: f.path, name: f.name, type: "application/octet-stream" } };
+    const d = downloadsOf(ctx);
+    d.streaming++;
+    const onEnd = (complete: boolean): void => {
+      d.streaming--;
+      if (complete) d.complete = true;
+      ctx.log.info({ bytes: f.bytes, complete }, "machine-move file download ended");
+    };
+    return { file: { path: f.path, name: f.name, type: "application/octet-stream", onEnd } };
   },
 };
 
@@ -452,6 +467,23 @@ const finishMove: Page = {
   async post(ctx) {
     const { t } = ctx;
     if (!ctx.deps.finishMove) return { body: html`<h2>${t(M.finishedHeading)}</h2><p>${t(M.finishedText)}</p>` };
+    // Impossible first: not before the move file went out whole (when there is one; without it the page says to call Tri).
+    if (newestFile(backupsDir(ctx), MOVE_RE)) {
+      const d = downloadsOf(ctx);
+      const refuse = d.streaming > 0 ? FINISH.downloading : !d.complete ? FINISH.notDownloaded : undefined;
+      if (refuse) return { status: 409, body: html`<h2>${t(M.movedHeading)}</h2><p class="fix">${t(refuse)}</p><p><a class="button" href="/bao-tri/tep-chuyen-may/tai-ve" download>${t(M.downloadMove)}</a></p>` };
+    }
+    if (!typed(ctx, FINISH_WORDS)) {
+      const wrong = (ctx.form.get("typed") ?? "") !== "";
+      return {
+        body: html`<h2>${t(FINISH.confirmHeading)}</h2>
+${wrong ? html`<p class="fix">${t(FINISH.wrongWord)}</p>` : ""}
+<div class="light warn"><span class="mark">⚠</span><div>${t(FINISH.confirmText)}</div></div>
+<form method="post" action="/bao-tri/tat-han">${hiddenCsrf(ctx.csrf)}
+<label for="finishTyped">${t(FINISH.word)}</label><input id="finishTyped" type="text" name="typed" autocomplete="off">
+<div class="row"><button type="submit" class="danger">${t(M.finish)}</button> <a class="button secondary" href="/">${t(FINISH.notYet)}</a></div></form>`,
+      };
+    }
     try {
       await ctx.deps.finishMove();
     } catch (err) {

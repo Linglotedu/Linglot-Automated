@@ -488,8 +488,11 @@ describe("machine move from the page", () => {
     await bot.start();
     let restarted = 0;
     const machine = loadMachineConfig(dir);
+    const real = createHost(machine, dir, { warn: () => {} });
+    const service: string[] = [];
+    const host = { ...real, service: { ...real.service, disable: () => (service.push("disable"), Promise.resolve()), stop: () => (service.push("stop"), Promise.resolve()) } };
     const admin = await startAdminForBot({
-      bot, channel, host: createHost(machine, dir, { warn: () => {} }), machine: bot.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
+      bot, channel, host, machine: bot.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
       pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0,
       requestRestart: () => restarted++,
     });
@@ -504,14 +507,27 @@ describe("machine move from the page", () => {
       expect(bot.status().phase).toBe("stopped");
       expect(existsSync(join(dir, "MOVED.txt"))).toBe(true);
       expect(restarted).toBe(0);
+      // The service stays enabled until "Tắt hẳn": after a reboot the launcher serves this page again.
+      expect(service).toEqual([]);
       const page = await (await fetch(`${base}/`, { headers: { cookie } })).text();
       expect(page).toContain("Đã tạo tệp chuyển máy. Bot đã dừng trên máy này.");
       expect(page).toContain("Tải tệp chuyển máy về");
+      // Not before the file was downloaded.
+      const early = await fetch(`${base}/bao-tri/tat-han`, form({ typed: "DA CHEP" }));
+      expect(early.status).toBe(409);
+      expect(await early.text()).toContain("Chưa tải tệp chuyển máy về");
+      expect(service).toEqual([]);
       const file = await fetch(`${base}/bao-tri/tep-chuyen-may/tai-ve`, { headers: { cookie } });
       expect(file.status).toBe(200);
       expect(file.headers.get("content-disposition")).toMatch(/^attachment; filename="linglot-move-\d{8}T\d{6}\.lglbk"$/);
       expect(Buffer.from(await file.arrayBuffer()).subarray(0, 6).toString("latin1")).toBe("LGLBK1");
-      expect((await fetch(`${base}/bao-tri/tat-han`, form({}))).status).toBe(200);
+      // Then it asks for the typed word.
+      const ask = await fetch(`${base}/bao-tri/tat-han`, form({}));
+      expect(ask.status).toBe(200);
+      expect(await ask.text()).toContain("DA CHEP");
+      expect(restarted).toBe(0);
+      expect((await fetch(`${base}/bao-tri/tat-han`, form({ typed: "da chep" }))).status).toBe(200);
+      expect(service).toEqual(["disable", "stop"]);
       expect(restarted).toBe(1);
     } finally {
       await admin.close();
@@ -520,7 +536,7 @@ describe("machine move from the page", () => {
 });
 
 describe("machine move when disabling the service fails", () => {
-  it("still stops the bot once MOVED.txt exists, so it never runs beside the new machine", async () => {
+  it("makes the move all the same, and Tắt hẳn still stops the service and says it is not off for good", async () => {
     const bot = await makeBot();
     await bot.start();
     const machine = loadMachineConfig(dir);
@@ -542,8 +558,11 @@ describe("machine move when disabling the service fails", () => {
       expect(existsSync(join(dir, "MOVED.txt"))).toBe(true);
       expect(bot.status().phase).toBe("stopped");
       const page = await (await fetch(`${base}/`, { headers: { cookie } })).text();
-      expect(page).toContain("Chuyển máy không thành công");
-      expect(page).toContain("Tải tệp chuyển máy về");
+      expect(page).toContain("Đã tạo tệp chuyển máy. Bot đã dừng trên máy này.");
+      await (await fetch(`${base}/bao-tri/tep-chuyen-may/tai-ve`, { headers: { cookie } })).arrayBuffer();
+      const off = new URLSearchParams({ _csrf: csrf, typed: "COPIED" }).toString();
+      const done = await fetch(`${base}/bao-tri/tat-han`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: off });
+      expect(await done.text()).toContain("Chưa tắt hẳn được");
     } finally {
       await admin.close();
     }
@@ -551,7 +570,7 @@ describe("machine move when disabling the service fails", () => {
 });
 
 describe("machine move when the bot cannot be stopped either", () => {
-  it("keeps the move's own error, raises a critical alert, and tells cô to message Tri instead of restarting", async () => {
+  it("raises a critical alert and tells cô to message Tri instead of handing out the file", async () => {
     const real = await makeBot();
     await real.start();
     const bot = { ...real, stop: () => Promise.reject(new Error("stuck")) };
@@ -572,7 +591,7 @@ describe("machine move when the bot cannot be stopped either", () => {
       const body = new URLSearchParams({ _csrf: csrf, passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYEN MAY" }).toString();
       expect((await fetch(`${base}/bao-tri/chuyen-may`, { method: "POST", redirect: "manual", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body })).status).toBe(303);
       const page = await (await fetch(`${base}/`, { headers: { cookie } })).text();
-      expect(page).toContain("Chuyển máy không thành công"); // the move's own error
+      expect(page).toContain("Bot trên máy này vẫn đang chạy");
       expect(page).toContain("Nhắn Tri ngay");
       expect(page).not.toContain("Tải tệp chuyển máy về");
       expect(real.services.db.prepare("SELECT level FROM alerts WHERE key = 'move.stop-failed'").all()).toEqual([{ level: "critical" }]);
@@ -620,7 +639,7 @@ describe("a bot started on a moved folder", () => {
     expect(file.status).toBe(200);
     expect(await file.text()).toBe("LGLBK1 encrypted");
     const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
-    expect((await fetch(`${base}/bao-tri/tat-han`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: `_csrf=${csrf}` })).status).toBe(200);
+    expect((await fetch(`${base}/bao-tri/tat-han`, { method: "POST", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: `_csrf=${csrf}&typed=DA+CHEP` })).status).toBe(200);
     expect(await run).toBe(2);
     shutdown();
   });

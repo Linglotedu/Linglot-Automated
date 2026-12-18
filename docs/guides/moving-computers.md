@@ -37,7 +37,9 @@ If the page shows an error:
 
 1. On the page **The move file is made**, press **Download the move file**. The browser saves a file named like `linglot-move-….lglbk` in **Downloads**. The page shows its name and size.
 2. Plug in the USB stick, open **Downloads** and copy `linglot-move-….lglbk` to the stick.
-3. Once it is copied, go back to the page and press **Switch the bot off for good on this computer**. The page says "Switching the bot off for good on this computer". From then on the dashboard on the old computer will not open any more; that is normal.
+3. Once it is copied, go back to the page and press **Switch the bot off for good on this computer**. The page asks **"Is the move file copied to a USB stick?"**: type `COPIED` (or `DA CHEP`) and press **Switch the bot off for good on this computer** again. The page says "Switching the bot off for good on this computer". From then on the dashboard on the old computer will not open any more; that is normal.
+
+The button does nothing until the file has been downloaded whole: the page says "The move file has not been downloaded…" (or "The move file is still downloading…"); download it first.
 
 If you closed the page before downloading: open the dashboard again from the icon; it stays on **The move file is made** until you press **Switch the bot off for good on this computer**. If the old computer was restarted before you downloaded the file, the dashboard still opens and shows **The move file is made** so you can download it (the old bot still does not run). The file is encrypted with the move password.
 

@@ -37,7 +37,9 @@ Nếu trang báo lỗi:
 
 1. Trên trang **Đã tạo tệp chuyển máy**, bấm **Tải tệp chuyển máy về**. Trình duyệt lưu tệp tên dạng `linglot-move-….lglbk` vào thư mục **Tải về** (Downloads). Trang ghi sẵn tên và cỡ tệp.
 2. Cắm USB, mở thư mục **Tải về**, chép tệp `linglot-move-….lglbk` sang USB.
-3. Khi đã chép xong, quay lại trang và bấm **Tắt hẳn bot trên máy này**. Trang báo "Đang tắt hẳn bot trên máy này". Từ lúc đó Bảng điều khiển trên máy cũ không mở được nữa, đó là bình thường.
+3. Khi đã chép xong, quay lại trang và bấm **Tắt hẳn bot trên máy này**. Trang hỏi **"Đã chép tệp chuyển máy sang USB chưa?"**: gõ `DA CHEP` (hoặc `COPIED`) rồi bấm **Tắt hẳn bot trên máy này** lần nữa. Trang báo "Đang tắt hẳn bot trên máy này". Từ lúc đó Bảng điều khiển trên máy cũ không mở được nữa, đó là bình thường.
+
+Nút này không làm gì khi tệp chưa được tải về hết: trang báo "Chưa tải tệp chuyển máy về…" (hoặc "Tệp chuyển máy đang tải về…"); cô tải tệp về trước.
 
 Nếu lỡ đóng trang trước khi tải: mở lại Bảng điều khiển bằng biểu tượng, trang vẫn là **Đã tạo tệp chuyển máy** cho tới khi cô bấm **Tắt hẳn bot trên máy này**. Nếu máy cũ đã khởi động lại trước khi tải, cô vẫn mở được Bảng điều khiển: trang hiện **Đã tạo tệp chuyển máy** để tải tệp (bot cũ vẫn không chạy). Tệp đã được mã hóa bằng mật khẩu chuyển máy.
 

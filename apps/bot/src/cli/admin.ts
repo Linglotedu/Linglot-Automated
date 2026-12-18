@@ -80,13 +80,14 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
       return kept;
     },
     // The move stops the bot's own work but not the process: the page stays up to hand out the move file (the data
-    // folder is unreadable for the person), and `finishMove` stops the service once they have it. The launcher leaves
-    // a bot alone once MOVED.txt exists, and the disabled service does not start again after a reboot.
+    // folder is unreadable for the person), and `finishMove` disables and stops the service once they have it. Until
+    // then the service stays enabled, so after a reboot the launcher serves this page again (MOVED.txt keeps the bot
+    // itself from ever running).
     move: async (passphrase) => {
       let file: string | undefined;
       let failure: Error | undefined;
       try {
-        file = await prepareMove({ dataDir, db: s.db, host: { ...moveHost(host), stopService: () => Promise.resolve() }, passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
+        file = await prepareMove({ dataDir, db: s.db, host: { ...moveHost(host), disableService: () => Promise.resolve(), stopService: () => Promise.resolve() }, passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
       } catch (err) {
         failure = err instanceof Error ? err : new Error(String(err));
       }
@@ -109,7 +110,7 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
     },
     finishMove: async () => {
       try {
-        await moveHost(host).stopService();
+        await switchOffForGood(host);
       } finally {
         o.requestRestart();
       }
@@ -141,7 +142,7 @@ export async function startMovedAdmin(o: { host: Host; dataDir: string; clock: C
     backupNow: () => Promise.reject(new Error("moved")),
     finishMove: async () => {
       try {
-        await moveHost(o.host).stopService();
+        await switchOffForGood(o.host);
       } finally {
         o.finished();
       }
@@ -149,6 +150,22 @@ export async function startMovedAdmin(o: { host: Host; dataDir: string; clock: C
   } as unknown as AdminDeps;
   const srv = await startAdmin({ port: o.port, host: "127.0.0.1", tokenFile: join(o.dataDir, "config", "admin-token"), deps, clock: o.clock, log: o.log });
   return { close: () => srv.close(), port: srv.port };
+}
+
+/**
+ * "Tắt hẳn bot trên máy này": the service no longer starts with Windows, then stops (last: it may end this process).
+ * It stops even when disabling failed; that error is then reported (the page says to restart the computer once).
+ */
+async function switchOffForGood(host: Host): Promise<void> {
+  const h = moveHost(host);
+  let failed: Error | undefined;
+  try {
+    await h.disableService();
+  } catch (err) {
+    failed = err instanceof Error ? err : new Error("disabling the service failed");
+  }
+  await h.stopService();
+  if (failed !== undefined) throw failed;
 }
 
 export { createQrHolder };
