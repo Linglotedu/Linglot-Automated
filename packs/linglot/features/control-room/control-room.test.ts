@@ -1104,3 +1104,46 @@ describe("control-room: stop and resume sending", () => {
     expect(t.bot.services.settings.effective<{ paused: boolean }>("outbox").paused).toBe(false);
   });
 });
+
+describe("control-room: status shows what is waiting", () => {
+  const BODY = "Mai cả lớp nghỉ học, thứ Tư học bù nhé.";
+  const MAIN = { groups: 4, settings: { "control-room.broadcastTargets": "main-groups" } };
+  const status = async (t: TestBot): Promise<string> => {
+    await t.say(CONTROL, BQL, "trạng thái");
+    await t.flush();
+    return textsTo(t, CONTROL).filter((x) => x.includes("phiên bản")).at(-1) ?? "";
+  };
+
+  it("lists the open approvals by code", async () => {
+    const t = await start(MAIN);
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1: ${BODY}`);
+    await t.say(CONTROL, BQL, "tiếp tục gửi");
+    await t.flush();
+    expect(await status(t)).toContain("Đang chờ duyệt: #A1.");
+  });
+
+  it("lists a broadcast held for the morning, with its time and number of groups", async () => {
+    const t = await start(MAIN);
+    const job = { threadIds: ["g-b1-1", "g-b1-2"], text: BODY, nonce: "h-1", by: BQL, approver: BQL, where: [{ threadId: CONTROL, threadKind: "group" }] };
+    db().prepare("INSERT INTO f_control_room_held (nonce, payload, release_at, created_at) VALUES (?, ?, ?, ?)")
+      .run("h-1", JSON.stringify(job), vnDate(2026, 12, 22, 7, 0).toISOString(), t.clock.now().toISOString());
+    expect(await status(t)).toContain("Đang giữ 1 tin gửi hàng loạt tới sáng: 2 nhóm, gửi lúc 07:00 22/12.");
+  });
+
+  it("lists a broadcast in progress with how many groups it has reached", async () => {
+    const t = await start(MAIN);
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1, B1.2, B1.3, B1.4: ${BODY}`);
+    await t.flush();
+    await t.say(CONTROL, BQL, "#A1 ok");
+    for (let i = 0; i < 120 && sentBroadcastItems().length < 1; i++) await t.run(5_000);
+    expect(await status(t)).toMatch(/Đang gửi hàng loạt: 1\/4 nhóm đã nhận/);
+  });
+
+  it("says nothing extra when nothing waits", async () => {
+    const t = await start(MAIN);
+    const s = await status(t);
+    expect(s).not.toContain("Đang chờ duyệt");
+    expect(s).not.toContain("Đang giữ");
+    expect(s).not.toContain("Đang gửi hàng loạt");
+  });
+});

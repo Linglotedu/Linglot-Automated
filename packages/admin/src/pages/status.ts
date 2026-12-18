@@ -2,9 +2,29 @@ import type { Page } from "../ctx.js";
 import { html } from "../html.js";
 import { join, same } from "../i18n.js";
 import { statusLights, type LightLevel } from "../status-model.js";
-import { COMMON, STATUS } from "../strings.js";
+import { formatVn } from "../layout.js";
+import { COMMON, STATUS, WAITING } from "../strings.js";
+import type { PageCtx } from "../ctx.js";
+import type { T } from "../i18n.js";
 
 const MARK: Record<LightLevel, string> = { ok: "✔", warn: "⚠", bad: "✖", off: "–" };
+
+/** What the bot is waiting for or about to do: open approvals, broadcasts in progress, a stop. Empty when nothing waits. */
+function waiting(ctx: PageCtx): T[] {
+  const { db, settings, broadcasts } = ctx.deps.bot.services;
+  const out: T[] = [];
+  const codes = (db.prepare("SELECT code FROM asks WHERE state = 'open' AND kind = 'approval' ORDER BY created_at").all() as { code: string }[]).map((r) => r.code);
+  if (codes.length > 0) out.push(WAITING.approvals(codes.join(", ")));
+  for (const { id } of db.prepare("SELECT id FROM broadcasts WHERE state = 'running' ORDER BY created_at").all() as { id: string }[]) {
+    const p = broadcasts.progress(id);
+    out.push(WAITING.broadcast(p.sent, p.total));
+  }
+  if (settings.effective<{ paused: boolean }>("outbox").paused) {
+    const o = settings.overrides("outbox").find((r) => r.path === "paused" && r.classId === "");
+    out.push(WAITING.stopped(formatVn(o?.setAt, ctx.lang)));
+  }
+  return out;
+}
 
 const status: Page = {
   title: STATUS.heading,
@@ -24,6 +44,10 @@ ${lights.map((l) => html`<li class="light ${l.level}">
 <div><strong>${t(l.title)}</strong>${t(l.detail)}${l.fix ? html`<div class="fix">${t(join(COMMON.todo, l.fix))}${l.fixPath ? html` <a href="${l.fixPath}">${t(COMMON.open)}</a>` : ""}</div>` : ""}</div>
 </li>`)}
 </ul>
+${(() => {
+    const w = waiting(ctx);
+    return w.length === 0 ? "" : html`<h2>${t(WAITING.heading)}</h2><ul>${w.map((x) => html`<li>${t(x)}</li>`)}</ul>`;
+  })()}
 ${unconfirmed.length === 0 ? html`<h2>${t(STATUS.toConfirm)}</h2><p>${t(STATUS.noneToConfirm)}</p>` : html`<h2>${t(STATUS.toConfirmCount(unconfirmed.length))}</h2>
 <p>${t(STATUS.toConfirmIntro)}</p>
 <table><tr><th>${t(STATUS.colGroup)}</th><th>${t(STATUS.colGuess)}</th></tr>

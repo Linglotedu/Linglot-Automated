@@ -39,6 +39,8 @@ Bên dưới là các ô, mỗi ô một việc, có dấu ở đầu:
 
 Các ô gồm: Zalo (đã kết nối chưa), AI (đã có khóa chưa), Google (chưa dùng ở giai đoạn này), Hàng đợi (bao nhiêu tin chờ gửi, bao nhiêu bản nháp), Tin gửi gần nhất, Sao lưu, Phiên bản. Ô vàng hoặc đỏ luôn có dòng **"Việc cần làm: …"** và thường có chữ **Mở** để đi thẳng tới trang cần sửa.
 
+Khi bot đang chờ hay sắp làm gì, trang có thêm phần **Đang chờ**: các mã #A chưa ai duyệt, các đợt gửi hàng loạt đang chạy (đã tới bao nhiêu nhóm), và dòng "Đang dừng gửi" nếu ai đó đã gõ "dừng gửi". Tin giữ tới sáng thì xem bằng lệnh "Trạng thái" trong nhóm điều hành.
+
 Cuối trang là bảng **Nhóm cần xác nhận**: các nhóm Zalo bot đoán được loại và lớp nhưng chưa ai xác nhận.
 
 <!-- ảnh: trang Trạng thái (thêm khi cài trên máy thật, Task 33) -->
@@ -164,6 +166,8 @@ Trial phase: messages go to the test group only.
 ```
 
 "Tình hình bot", "Status" hay "Bot status" cũng được.
+
+Khi có việc đang chờ, bot thêm từng dòng, ví dụ "Đang chờ duyệt: #A3.", "Đang giữ 1 tin gửi hàng loạt tới sáng: 2 nhóm, gửi lúc 07:00 22/12.", "Đang gửi hàng loạt: 3/10 nhóm đã nhận." và "Đang dừng gửi (từ 14:05 21/12)…". Không có dòng nào nghĩa là không có gì đang chờ.
 
 ### Hỏi bot đã gửi gì hôm nay
 

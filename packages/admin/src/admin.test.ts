@@ -206,6 +206,20 @@ describe("pages", () => {
     expect(r.body).toContain("Việc cần làm");
   });
 
+  it("the status page lists open approvals, broadcasts in progress and a stop, and nothing when nothing waits", async () => {
+    expect((await get("/")).body).not.toContain("Đang chờ");
+    const s = tb.bot.services;
+    s.asks.ask({ to: { threadId: "control" }, approver: { role: "bql" }, textVi: "Duyệt?", kind: "approval" });
+    s.directory.upsertGroup({ zaloId: "g1", name: "Nhóm 1", memberCount: 3 });
+    s.directory.upsertGroup({ zaloId: "g2", name: "Nhóm 2", memberCount: 3 });
+    s.broadcasts.create({ threadIds: ["g1", "g2"], message: { text: "Thử" }, requestedBy: "bql1", feature: "core-ask" });
+    s.settings.setOverride("outbox", "paused", true, "bql1", "dừng gửi");
+    const body = (await get("/")).body;
+    expect(body).toContain("Đang chờ duyệt: #A1");
+    expect(body).toContain("Đang gửi hàng loạt: 0/2 nhóm đã nhận");
+    expect(body).toContain("Đang dừng gửi");
+  });
+
   it("the settings page never contains a stored key's value, only whether it exists", async () => {
     await secrets.set("AI_GEMINI_KEY", SECRET_VALUE);
     await secrets.set("GITHUB_READ_TOKEN", SECRET_VALUE + "-gh", { expiresAt: "2027-03-01T16:59:59.000Z" });

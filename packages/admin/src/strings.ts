@@ -577,3 +577,14 @@ export const MAINT = {
   finishingHeading: t("Đang tắt hẳn bot trên máy này", "Switching the bot off for good on this computer"),
   finishingText: t("Có thể đóng trang này. Bảng điều khiển trên máy này sẽ không mở được nữa; đó là bình thường.", "You can close this page. The dashboard on this computer will not open any more; that is normal."),
 } as const;
+
+/** The status page's list of what the bot is waiting for or about to do. */
+export const WAITING = {
+  heading: t("Đang chờ", "Waiting"),
+  approvals: (codes: string): T => t(`Đang chờ duyệt: ${codes}. Trả lời trong nhóm điều hành, ví dụ “#A1 ok” hoặc “#A1 không”.`, `Waiting for approval: ${codes}. Answer in the control group, for example “#A1 ok” or “#A1 no”.`),
+  broadcast: (sent: number, total: number): T => t(`Đang gửi hàng loạt: ${sent}/${total} nhóm đã nhận.`, `Broadcast in progress: ${sent}/${total} group(s) have received it.`),
+  stopped: (at: string): T => t(
+    `Đang dừng gửi (từ ${at}): bot chỉ gửi vào nhóm điều hành. Gõ “tiếp tục gửi” trong nhóm điều hành để gửi lại.`,
+    `Sending is stopped (since ${at}): the bot writes only to the control group. Type “resume sending” in the control group to send again.`,
+  ),
+} as const;

@@ -162,10 +162,36 @@ function stoppedLine(ctx: Ctx): Bi {
   };
 }
 
+/** What the bot is waiting for or about to do: open approvals, broadcasts held for the morning, broadcasts in progress. */
+function waitingLines(ctx: Ctx): Bi[] {
+  const lines: Bi[] = [];
+  const codes = ctx.pack.openApprovals();
+  if (codes.length > 0) lines.push({ vi: `Đang chờ duyệt: ${codes.join(", ")}.`, en: `Waiting for approval: ${codes.join(", ")}.` });
+  const held = ctx.db.prepare("SELECT payload, release_at FROM f_control_room_held ORDER BY release_at").all() as { payload: string; release_at: string }[];
+  for (const h of held) {
+    const n = (JSON.parse(h.payload) as BroadcastJob).threadIds.length;
+    const at = timeDay(new Date(h.release_at));
+    lines.push({ vi: `Đang giữ 1 tin gửi hàng loạt tới sáng: ${n} nhóm, gửi lúc ${at}.`, en: `1 broadcast held for the morning: ${n} group(s), sending at ${at}.` });
+  }
+  const running = ctx.db.prepare("SELECT broadcast_id FROM f_control_room_broadcasts WHERE done_sent = 0 ORDER BY created_at").all() as { broadcast_id: string }[];
+  for (const r of running) {
+    try {
+      if (ctx.pack.broadcasts.state(r.broadcast_id) !== "running") continue;
+      const p = ctx.pack.broadcasts.progress(r.broadcast_id);
+      lines.push({ vi: `Đang gửi hàng loạt: ${p.sent}/${p.total} nhóm đã nhận.`, en: `Broadcast in progress: ${p.sent}/${p.total} group(s) have received it.` });
+    } catch {
+      // unreadable: the progress job reports it
+    }
+  }
+  return lines;
+}
+
 export const statusText = (ctx: Ctx): Bi => {
   const now = ctx.clock.now();
   const trial = settingsOf(ctx).broadcastTargets === "test-only" ? TRIAL_NOTE : same("");
-  return render(ctx, "status", { ...healthLine(ctx), trial, stopped: stoppedLine(ctx), sentToday: sentBetween(ctx, dayStart(now), addDays(now, 1)).total });
+  return render(ctx, "status", {
+    ...healthLine(ctx), trial, stopped: stoppedLine(ctx), waiting: waitingLines(ctx), sentToday: sentBetween(ctx, dayStart(now), addDays(now, 1)).total,
+  });
 };
 
 /** "Dừng gửi": what was stopped, in both languages. */

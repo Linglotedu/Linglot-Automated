@@ -29,7 +29,7 @@ Chưa dựa vào điều khoản nào trong quy chế (`source: []`). Cách gử
 
 Không phân biệt hoa thường, dấu:
 
-- "Trạng thái" hoặc "Tình hình bot": bot chạy bình thường không, Zalo đã kết nối chưa, bao nhiêu tin đang chờ gửi, hôm nay đã gửi bao nhiêu.
+- "Trạng thái" hoặc "Tình hình bot": bot chạy bình thường không, Zalo đã kết nối chưa, bao nhiêu tin đang chờ gửi, hôm nay đã gửi bao nhiêu; thêm các mã #A đang chờ duyệt, tin gửi hàng loạt đang giữ tới sáng (số nhóm, giờ gửi), đợt gửi hàng loạt đang chạy (đã tới bao nhiêu nhóm) và việc đang dừng gửi, nếu có.
 - "Bot đã gửi gì hôm nay" hoặc "Đã gửi gì hôm nay lớp B1.7": số tin đã gửi (chia theo tính năng, hoặc theo từng nhóm của lớp). Không hiện nội dung tin.
 - "Gửi các nhóm B1.7, B2.2: <nội dung>", "Gửi các nhóm tất cả nhóm chính: <nội dung>" hoặc "Gửi các nhóm thử nghiệm: <nội dung>".
 - "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng; bot nói đã hủy bao nhiêu tin.
