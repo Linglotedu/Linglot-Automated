@@ -313,7 +313,7 @@ How to read it:
 - **Yesterday the bot sent**: the real messages sent.
 - **Drafts yesterday**: what the bot wrote but did not send, per feature. See the details on the **Features** page.
 - **Groups still to confirm**: answer the #G codes at 18:00.
-- **Alerts since last time**: what happened since the previous morning (the bot stopped, a scheduled job was skipped…). See the details under **Maintenance**, "Recent errors and alerts".
+- **Alerts since last time**: what happened since the previous morning (the bot stopped, a scheduled job was skipped…). A line starting with "Serious:" ("Nghiêm trọng:" in Vietnamese) is a major problem already sent to Tri on Telegram; if Tri has not been in touch, tell Tri. See the details under **Maintenance**, "Recent errors and alerts".
 - **New members in the control room**: people who joined the control group and have no rights yet. If they are management, give them the right under **Settings**.
 
 However much happens, there is only one morning message. While "Control room" is at the drafts level, the morning message is only a draft too.

@@ -383,13 +383,14 @@ describe("control-room: the morning message", () => {
     expect(text).toContain("sổ nhóm Zalo: 30 tin");
     expect(text).toContain("Đã đồng bộ lại danh sách nhóm");
     expect(text).toContain("Đồng hồ máy bị lệch");
-    expect(text).not.toContain("Cơ sở dữ liệu lỗi");
+    // The critical one is there too, first and marked serious: cô Hà reads Zalo, not Tri's Telegram.
+    expect(text).toContain("Nghiêm trọng: Cơ sở dữ liệu lỗi");
+    expect(text.indexOf("Nghiêm trọng: Cơ sở dữ liệu lỗi")).toBeLessThan(text.indexOf("Đã đồng bộ lại danh sách nhóm"));
     expect(text).toContain("Hôm qua bot đã gửi");
     expect(text).toContain("Bot: chạy bình thường");
     expect(text).not.toMatch(/GitHub/i);
-    // the info and warn alerts are reported once; the critical one was never the digest's
-    const left = (t.bot.services.alerts.digestItems(new Date(0))).map((a) => a.key);
-    expect(left).toEqual(["k-crit"]);
+    // every alert is reported once
+    expect(t.bot.services.alerts.digestItems(new Date(0))).toEqual([]);
   });
 
   it("is a draft in shadow mode and leaves the alerts for the real one", async () => {
