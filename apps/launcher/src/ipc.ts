@@ -6,7 +6,8 @@ import { writeFileSynced } from "./pointer.js";
 export type OverrideDefault = { scope: string; path: string; classId: string; default?: unknown };
 
 /** What the bot may ask or tell the launcher. */
-export type BotRequest = { type: "update-request" } | { type: "rollback-request" } | { type: "status-request" };
+/** A rollback request may name the version it leaves and the one it goes to (as the page showed them). */
+export type BotRequest = { type: "update-request" } | { type: "rollback-request"; from?: string; to?: string } | { type: "status-request" };
 export type BotMessage = BotRequest | { type: "job-error"; job: string; at: string } | { type: "overrides"; items: OverrideDefault[] };
 
 export type UpdateState = "idle" | "checking" | "downloading" | "verifying" | "testing" | "switching" | "watching" | "done" | "rolled_back" | "failed";
@@ -24,6 +25,8 @@ export type UpdateStatus = {
   notesVi?: string[];
   /** The last update that went through, for the 24-hour watch after it (M18). */
   lastUpdate?: { at: string; version: string; build: number; from: string };
+  /** Where "Quay lại bản trước" would go now: the newest good installed version older than the running one ("" for none). */
+  rollbackTo?: string;
 };
 
 export type LauncherMessage = { type: "update-status"; status: UpdateStatus } | { type: "stop" } | { type: "overrides-request" } | { type: "alerts-pending" };
@@ -33,7 +36,8 @@ const isObj = (m: unknown): m is Record<string, unknown> => typeof m === "object
 export function parseBotMessage(m: unknown): BotMessage | undefined {
   if (!isObj(m)) return undefined;
   const t = m.type;
-  if (t === "update-request" || t === "rollback-request" || t === "status-request") return { type: t };
+  if (t === "rollback-request") return { type: t, ...(typeof m.from === "string" ? { from: m.from } : {}), ...(typeof m.to === "string" ? { to: m.to } : {}) };
+  if (t === "update-request" || t === "status-request") return { type: t };
   if (t === "job-error" && typeof m.job === "string" && typeof m.at === "string") return { type: t, job: m.job, at: m.at };
   if (t === "overrides" && Array.isArray(m.items)) {
     const items = m.items.filter((i): i is OverrideDefault => isObj(i) && typeof i.scope === "string" && typeof i.path === "string" && typeof i.classId === "string");

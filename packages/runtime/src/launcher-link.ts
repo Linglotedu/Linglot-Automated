@@ -6,12 +6,12 @@ export type OverrideDefault = { scope: string; path: string; classId: string; de
  * after an update). `overrides`: the answer to `overrides-request`.
  */
 export type BotToLauncher =
-  | { type: "update-request" } | { type: "rollback-request" } | { type: "status-request" }
+  | { type: "update-request" } | { type: "rollback-request"; from?: string; to?: string } | { type: "status-request" }
   | { type: "job-error"; job: string; at: string }
   | { type: "overrides"; items: OverrideDefault[] };
 
 /** The launcher's update state; Task 26 defines the full `UpdateStatus`, this is the part the bot relies on. */
-export type LauncherUpdateStatus = { state: string; messageVi: string; /** English (absent from an older launcher). */ messageEn?: string; at: string; from?: string; to?: string; /** What changes in the update (one line per release), shown before the admin page asks for it. */ notesVi?: string[] };
+export type LauncherUpdateStatus = { state: string; messageVi: string; /** English (absent from an older launcher). */ messageEn?: string; at: string; from?: string; to?: string; /** What changes in the update (one line per release), shown before the admin page asks for it. */ notesVi?: string[]; /** Where a rollback would go now ("" for nowhere; absent from an older launcher). */ rollbackTo?: string };
 
 /**
  * `stop`: the launcher asks the bot to shut down cleanly and exit 0 (the launcher does not restart it afterwards).
@@ -25,7 +25,8 @@ export interface LauncherLink {
   /** True when the bot was started by the launcher with an IPC channel. */
   readonly connected: boolean;
   requestUpdate(): boolean;
-  requestRollback(): boolean;
+  /** `from`/`to`: the versions the page showed; the launcher ignores the request when `from` no longer runs. */
+  requestRollback(o?: { from?: string; to?: string }): boolean;
   requestStatus(): boolean;
   /** The last status the launcher sent. */
   lastStatus(): LauncherUpdateStatus | undefined;
@@ -111,7 +112,7 @@ export function createLauncherLink(proc: IpcProcess = process): LauncherLink {
       return forked && proc.connected !== false;
     },
     requestUpdate: () => send({ type: "update-request" }),
-    requestRollback: () => send({ type: "rollback-request" }),
+    requestRollback: (o = {}) => send({ type: "rollback-request", ...o }),
     requestStatus: () => send({ type: "status-request" }),
     lastStatus: () => last,
     onStatus(fn) {
@@ -154,8 +155,8 @@ export class FakeLauncherLink implements LauncherLink {
   requestUpdate(): boolean {
     return this.push({ type: "update-request" });
   }
-  requestRollback(): boolean {
-    return this.push({ type: "rollback-request" });
+  requestRollback(o: { from?: string; to?: string } = {}): boolean {
+    return this.push({ type: "rollback-request", ...o });
   }
   requestStatus(): boolean {
     return this.push({ type: "status-request" });

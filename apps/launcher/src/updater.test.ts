@@ -774,6 +774,57 @@ describe("runRollback", () => {
     const sup = await startWith(v(1));
     expect((await makeUpdater(sup).runRollback()).state).toBe("failed");
   }, SLOW);
+
+  it("names where a rollback goes in every status, and none when there is nothing older", async () => {
+    const sup = await startWith(v(3), [v(1), v(2)]);
+    const up = makeUpdater(sup);
+    expect(up.handle({ type: "status-request" }).rollbackTo).toBe(v(2).version);
+    await up.runRollback();
+    expect(up.status.rollbackTo).toBe(v(1).version);
+  }, SLOW);
+
+  it("a second request carrying the version it left does nothing once that rollback is done", async () => {
+    const sup = await startWith(v(3), [v(1), v(2)]);
+    const up = makeUpdater(sup);
+    up.handle({ type: "rollback-request", from: v(3).version, to: v(2).version });
+    await until(() => up.status.state === "rolled_back");
+    up.handle({ type: "rollback-request", from: v(3).version, to: v(2).version });
+    await wait(300);
+    expect(readPointer(root)).toBe(v(2).version);
+    expect(up.status.state).toBe("rolled_back");
+    expect(calls()).toEqual([`${v(3).version} start`, `${v(2).version} start`]);
+  }, SLOW);
+});
+
+describe("a version a person rolled back from", () => {
+  it("is not installed again by the daily run, a newer one is, and Update now reinstalls it", async () => {
+    const sup = await startWith(v(2), [v(1)]);
+    publish(v(2));
+    const up = makeUpdater(sup);
+    expect((await up.runRollback()).state).toBe("rolled_back");
+    expect(up.status.messageVi).toContain(`bỏ qua bản ${v(2).version}`);
+    // The nightly run: v2 is the newest release and is held.
+    const held = await up.runUpdate({ auto: true });
+    expect(held.state).toBe("idle");
+    expect(held.messageVi).toContain(`bỏ qua bản ${v(2).version}`);
+    expect(readPointer(root)).toBe(v(1).version);
+    // A newer release is installed by the nightly run and clears the hold.
+    publish(v(3));
+    expect((await up.runUpdate({ auto: true })).state).toBe("done");
+    expect(readPointer(root)).toBe(v(3).version);
+    expect(existsSync(join(data, "update-hold.json"))).toBe(false);
+  }, SLOW);
+
+  it("Update now installs the held version and clears the hold", async () => {
+    const sup = await startWith(v(2), [v(1)]);
+    publish(v(2));
+    const up = makeUpdater(sup);
+    await up.runRollback();
+    expect(existsSync(join(data, "update-hold.json"))).toBe(true);
+    expect((await up.runUpdate()).state).toBe("done");
+    expect(readPointer(root)).toBe(v(2).version);
+    expect(existsSync(join(data, "update-hold.json"))).toBe(false);
+  }, SLOW);
 });
 
 describe("the 24-hour watch after an update", () => {

@@ -603,3 +603,15 @@ export const BUSY = {
     "Nothing was restored: this file needs its password, or the bot could not keep the current data first. The data has not changed. Enter the password and try again; if it still fails, message Tri.",
   ),
 } as const;
+
+/** Going back to the previous version: where to, once, and what the nightly update does afterwards. */
+export const ROLLBACK = {
+  fromTo: (from: string, to: string): T => t(`Bot sẽ quay lại từ bản ${from} về bản ${to}.`, `The bot goes back from version ${from} to version ${to}.`),
+  holdNote: t(
+    "Sau đó tự cập nhật hằng đêm sẽ bỏ qua bản đang dùng cho tới khi có bản mới hơn. Muốn cài lại bản này, bấm “Cập nhật bây giờ”.",
+    "Afterwards the nightly automatic update skips the current version until a newer one comes out. To install it again, press “Update now”.",
+  ),
+  none: t("Không có bản cũ hơn trên máy để quay lại.", "There is no older version on this computer to go back to."),
+  busy: t("Đang có một lần cập nhật hoặc quay lại; chờ xong rồi xem lại mục Cập nhật.", "An update or rollback is already running; wait for it to finish, then look at Update again."),
+  already: (version: string): T => t(`Bot đã chạy bản ${version}, nên không quay lại thêm. Xem tình trạng ở mục Cập nhật.`, `The bot already runs version ${version}, so it does not go back further. See the state under Update.`),
+} as const;

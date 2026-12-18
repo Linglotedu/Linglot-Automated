@@ -7,7 +7,7 @@ import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
 import { auditSettingChange } from "../settings-audit.js";
 import { backupFiles } from "../status-model.js";
-import { BUSY, COMMON, LAYOUT, LEVEL, MAINT as M, SAFE, SETTINGS } from "../strings.js";
+import { BUSY, COMMON, LAYOUT, LEVEL, MAINT as M, ROLLBACK, SAFE, SETTINGS } from "../strings.js";
 import { buildSupportZip } from "../support.js";
 
 type AlertRowDb = { at: string; level: string; key: string; title_vi: string; detail_vi: string; title_en: string; detail_en: string; repeat_count: number };
@@ -31,17 +31,23 @@ const alertText = (r: AlertRowDb): { title: T; detail: T } => ({
   detail: { vi: r.detail_vi, en: r.detail_en || r.detail_vi },
 });
 
-function post(ctx: PageCtx, action: string, label: T, extra: Safe | string = "", cls = ""): Safe {
-  return html`<form method="post" action="${action}">${hiddenCsrf(ctx.csrf)}${extra}<button type="submit" class="${cls}">${ctx.t(label)}</button></form>`;
+function post(ctx: PageCtx, action: string, label: T, extra: Safe | string = "", cls = "", disabled = false): Safe {
+  return html`<form method="post" action="${action}">${hiddenCsrf(ctx.csrf)}${extra}<button type="submit" class="${cls}"${disabled ? " disabled" : ""}>${ctx.t(label)}</button></form>`;
 }
+
+/** The launcher is in the middle of an update or a rollback. */
+const UPDATE_RUNNING = new Set(["checking", "downloading", "verifying", "testing", "switching", "watching"]);
 
 function updateSection(ctx: PageCtx): Safe {
   const { t } = ctx;
   const link = ctx.deps.bot.services.launcher;
   if (link.connected) link.requestStatus();
   const st = link.lastStatus();
-  const recent = recentAlerts(ctx).filter((a) => a.key.startsWith("update-watch") && ctx.clock.now().getTime() - new Date(a.at).getTime() < DAY);
+  // Once a rollback finished after the alert, the banner's advice is done: it goes.
+  const rolledBackAfter = (at: string): boolean => st?.state === "rolled_back" && new Date(st.at).getTime() > new Date(at).getTime();
+  const recent = recentAlerts(ctx).filter((a) => a.key.startsWith("update-watch") && ctx.clock.now().getTime() - new Date(a.at).getTime() < DAY && !rolledBackAfter(a.at));
   const first = recent[0];
+  const noRollback = st?.rollbackTo === "";
   return html`<h2>${t(M.updateHeading)}</h2>
 ${first ? html`<div class="light bad"><span class="mark">✖</span><div><strong>${t(M.updateErrors)}</strong>${t(alertText(first).detail)}<div class="fix">${t(joinT(COMMON.todo, M.updateErrorsFix))}</div></div></div>` : ""}
 ${link.connected ? "" : html`<div class="light off"><span class="mark">–</span><div>${t(M.noLauncher)}</div></div>`}
@@ -49,7 +55,8 @@ ${st ? html`<p>${ctx.tw(
     perLang((l) => M.updateStateLine(` (${formatVn(st.at, l)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})`)),
     { vi: st.messageVi, en: st.messageEn ?? st.messageVi },
   )}</p>` : html`<p>${t(M.noUpdateInfo)}</p>`}
-<div class="row">${post(ctx, "/bao-tri/cap-nhat", M.updateNow)}${post(ctx, "/bao-tri/quay-lai", M.rollback, "", "secondary")}</div>
+<div class="row">${post(ctx, "/bao-tri/cap-nhat", M.updateNow)}${post(ctx, "/bao-tri/quay-lai", M.rollback, "", "secondary", noRollback)}</div>
+${noRollback ? html`<p class="muted">${t(ROLLBACK.none)}</p>` : ""}
 ${autoUpdateBlock(ctx)}`;
 }
 
@@ -200,16 +207,37 @@ const requestRollback: Page = {
   title: M.heading,
   post(ctx) {
     const { t } = ctx;
+    const link = ctx.deps.bot.services.launcher;
+    const st = link.lastStatus();
+    const from = ctx.deps.version;
     if (ctx.form.get("confirm") !== "yes") {
+      const to = st?.rollbackTo;
+      if (to === "") {
+        ctx.flash(ROLLBACK.none, true);
+        return { redirect: "/bao-tri" };
+      }
       return {
         title: M.confirmRollbackTitle,
         body: html`<h2>${t(M.confirmRollbackHeading)}</h2>
 <div class="light warn"><span class="mark">⚠</span><div><strong>${t(M.confirmRollbackWarn)}</strong>${t(M.confirmDowntime)}</div></div>
-<form method="post" action="/bao-tri/quay-lai">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="confirm" value="yes">
+${to ? html`<p>${t(ROLLBACK.fromTo(from, to))}</p>` : ""}
+<p>${t(ROLLBACK.holdNote)}</p>
+<form method="post" action="/bao-tri/quay-lai">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="confirm" value="yes"><input type="hidden" name="from" value="${from}">${to ? html`<input type="hidden" name="to" value="${to}">` : ""}
 <div class="row"><button type="submit" class="danger">${t(M.confirmRollbackYes)}</button> <a class="button secondary" href="/bao-tri">${t(COMMON.noGoBack)}</a></div></form>`,
       };
     }
-    ctx.flash(ctx.deps.bot.services.launcher.requestRollback() ? M.rollbackRequested : M.launcherMissing, !ctx.deps.bot.services.launcher.connected);
+    // Pressed again after that rollback finished (the bot now runs another version), or while one runs: nothing is sent.
+    const shown = ctx.form.get("from");
+    if (shown && shown !== from) {
+      ctx.flash(ROLLBACK.already(from));
+      return { redirect: "/bao-tri" };
+    }
+    if (st && UPDATE_RUNNING.has(st.state)) {
+      ctx.flash(ROLLBACK.busy);
+      return { redirect: "/bao-tri" };
+    }
+    const to = ctx.form.get("to");
+    ctx.flash(link.requestRollback({ ...(shown ? { from: shown } : {}), ...(to ? { to } : {}) }) ? M.rollbackRequested : M.launcherMissing, !link.connected);
     return { redirect: "/bao-tri" };
   },
 };

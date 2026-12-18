@@ -58,12 +58,14 @@ Trong 24 giờ đầu sau khi cập nhật, nếu một việc định kỳ củ
 
 1. Mở **Bảo trì** (biểu tượng **Cập nhật Linglot**).
 2. Ở phần **Cập nhật**, bấm **Quay lại bản trước**.
-3. Trang hỏi **"Quay lại bản trước?"**: "Bot sẽ dừng, chạy lại bằng phiên bản cũ và khởi động lại."
+3. Trang hỏi **"Quay lại bản trước?"**: "Bot sẽ dừng, chạy lại bằng phiên bản cũ và khởi động lại.", kèm dòng "Bot sẽ quay lại từ bản … về bản …" cho biết bản sẽ về.
 4. Bấm **Đồng ý, quay lại bản trước**.
-5. Đợi vài phút, mở lại Bảng điều khiển. Dòng Tình trạng ghi "Đã quay lại bản …".
+5. Đợi vài phút, mở lại Bảng điều khiển. Dòng Tình trạng ghi "Đã quay lại bản …", và khung đỏ biến mất.
 6. Nhắn Tri: bản nào lỗi, cô thấy gì.
 
-Quay lại bản trước không làm mất dữ liệu.
+Quay lại bản trước không làm mất dữ liệu. Chỉ bấm một lần: bấm lại sau khi đã quay lại xong, trang báo "Bot đã chạy bản …, nên không quay lại thêm." Nếu trên máy không còn bản cũ hơn, nút mờ đi và trang ghi "Không có bản cũ hơn trên máy để quay lại."
+
+Sau khi quay lại, tự cập nhật lúc 03:00 bỏ qua bản vừa rời cho tới khi có bản mới hơn (bản sửa của Tri sẽ tự được cài). Muốn cài lại bản vừa rời, bấm **Cập nhật bây giờ**.
 
 ## Nếu thấy "Không nối được với trình cập nhật"
 
