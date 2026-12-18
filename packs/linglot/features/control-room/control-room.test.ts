@@ -828,14 +828,13 @@ describe("control-room: English commands and forgiving typing", () => {
     expect(statusReplies(t)).toHaveLength(1);
   });
 
-  it("never lets a new guess replace an open question when the answer has a yes-word in it", async () => {
+  it("closes an open question on any message that is not a yes, even one with a yes-word in it", async () => {
     const t = await start();
     await t.say(CONTROL, BQL, "Linglot tình hình");
     await t.say(CONTROL, BQL, "Linglot đúng hướng dẫn");
     await t.say(CONTROL, BQL, "đúng");
     await t.flush();
-    expect(statusReplies(t)).toHaveLength(1);
-    expect(textsTo(t, CONTROL).filter((x) => x.includes("Ý cô là"))).toHaveLength(1);
+    expect(statusReplies(t)).toHaveLength(0);
   });
 
   it("forgets an older question once the bot answers something else, so 'đúng' never runs the older command", async () => {
@@ -867,6 +866,30 @@ describe("control-room: English commands and forgiving typing", () => {
     await t.say(CONTROL, BQL, answer);
     await t.flush();
     expect(statusReplies(t)).toHaveLength(0);
+  });
+
+  it.each(["dạ đừng ạ", "không đúng", "thôi khỏi", "Linglot không đúng", "Linglot đúng không?", "Linglot đã gửi gì hôm nay"])(
+    "closes the question after %j, so a later 'đúng rồi' runs nothing",
+    async (answer) => {
+      const t = await start();
+      await t.say(CONTROL, BQL, "Linglot tình hình");
+      await t.flush();
+      await t.say(CONTROL, BQL, answer);
+      await t.flush();
+      await t.run(3 * 60_000);
+      await t.say(CONTROL, BQL, "đúng rồi");
+      await t.flush();
+      expect(statusReplies(t)).toHaveLength(0);
+    },
+  );
+
+  it.each(["đúng rồi cô", "dạ đúng rồi cô ạ", "chính xác", "Linglot đúng rồi cô"])("takes %j as yes", async (answer) => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.flush();
+    await t.say(CONTROL, BQL, answer);
+    await t.flush();
+    expect(statusReplies(t)).toHaveLength(1);
   });
 
   it("keeps a question to the person who was asked: someone else's 'correct' does not run it", async () => {

@@ -76,10 +76,13 @@ const TIMED_OUT = Symbol("timed out");
  * the same letters as "đúng", never count). None of them is an approval or rejection word ("ok", "yes", "no" belong to
  * approvals), so an answer can never approve something else.
  */
-const YES_ANSWERS = new Set(["đúng", "đúng vậy", "phải", "correct", "right"]);
+const YES_ANSWERS = new Set(["đúng", "đúng vậy", "phải", "chính xác", "correct", "right"]);
 /** Politeness particles around a short answer ("dạ đúng ạ", "đúng rồi nhé"); none of them changes its meaning. */
-const PARTICLES = new Set(["dạ", "vâng", "ạ", "ơi", "nhé", "nha", "đó", "ừ", "rồi"]);
-/** Forms of address, dropped only at the start ("cô ơi, đúng"); elsewhere they may carry meaning ("có phải"). */
+const PARTICLES = new Set(["dạ", "vâng", "ạ", "ơi", "nhé", "nha", "đó", "đấy", "thế", "ừ", "rồi"]);
+/**
+ * Forms of address, dropped before and after the yes-word ("cô ơi, đúng", "đúng rồi cô ạ"). Compared with diacritics,
+ * so "cô" is never "có" ("có phải" stays no yes).
+ */
 const VOCATIVES = new Set(["cô", "em", "chị", "anh", "thầy"]);
 /** A word that turns the answer into a question or a no ("đúng hả", "phải không", "đúng chưa"). */
 const QUESTION_WORDS = new Set(["hả", "à", "á", "chưa", "không", "ko", "hông", "sao"]);
@@ -98,22 +101,19 @@ function rawWords(text: string, names: string[]): string[] {
 
 /**
  * True when `text` says yes to a "Did you mean…?": one of the yes-words with diacritics (`đúng`, `phải`, `correct`,
- * `right`), around it only politeness particles and, at the start, a form of address or the bot's name. A question
+ * `right`, `chính xác`), around it only politeness particles, forms of address and the bot's name. A question
  * mark or a question word anywhere ("đúng hả?", "phải không") makes it no yes.
  */
 export function isYesAnswer(text: string, names: string[]): boolean {
   if (text.includes("?")) return false;
   const words = rawWords(text, names);
   if (words.some((w) => QUESTION_WORDS.has(w))) return false;
+  const around = (w: string): boolean => VOCATIVES.has(w) || PARTICLES.has(w);
   let i = 0;
-  while (i < words.length && (VOCATIVES.has(words[i]!) || PARTICLES.has(words[i]!))) i++;
-  return YES_ANSWERS.has(words.slice(i).filter((w) => !PARTICLES.has(w)).join(" "));
-}
-
-/** True when a short message (four words at most) holds a yes-word: an answer, never a new command to guess at. */
-function looksLikeAnswer(text: string, names: string[]): boolean {
-  const words = rawWords(text, names);
-  return words.length <= 4 && words.some((w) => YES_ANSWERS.has(w));
+  let j = words.length;
+  while (i < j && around(words[i]!)) i++;
+  while (j > i && around(words[j - 1]!)) j--;
+  return YES_ANSWERS.has(words.slice(i, j).filter((w) => !PARTICLES.has(w)).join(" "));
 }
 
 /** Every incoming event enters the bot here. */
@@ -246,7 +246,7 @@ export class Pipeline {
     const allowed = this.d.commands.summaries(requester).filter((a) => known || !a.addressedOnly);
     const text = stripLeadingName(e.text ?? "", me.names);
 
-    // "đúng" / "yes" to this person's open "Did you mean…?" in this thread runs the command it named (through the bus,
+    // "đúng" / "correct" to this person's open "Did you mean…?" in this thread runs the command it named (through the bus,
     // which checks the permission again).
     const confirmed = this.takeSuggestion(e, text, me.names);
     if (confirmed === "none") return;
@@ -276,8 +276,12 @@ export class Pipeline {
    * it is an answer, never a command to guess at. undefined when the text is no yes.
    */
   private takeSuggestion(e: IncomingEvent, text: string, names: string[]): PendingSuggestion | "none" | undefined {
-    if (!isYesAnswer(text, names)) return undefined;
     const key = `${e.threadId}\u0000${e.senderId}`;
+    if (!isYesAnswer(text, names)) {
+      // Anything else this person writes here (a no, a question, other talk, addressed or not) closes their question.
+      this.suggestions.delete(key);
+      return undefined;
+    }
     const open = this.suggestions.get(key);
     this.suggestions.delete(key);
     return open && open.until > this.d.clock.now().getTime() ? open : "none";
@@ -288,17 +292,13 @@ export class Pipeline {
    * ("đúng" / "correct" then runs a command that may run on a guess; any other only gets the exact command to type), the
    * close candidates on a tie, or, when it is like nothing, the 2–3 closest commands with examples. Unaddressed messages
    * get nothing, whoever writes them (as before Task 32c). While an approval or question waits for this person in this
-   * thread, no "Did you mean…?" is asked (their next short answer belongs to it); and a message with a yes-word never
-   * replaces an open "Did you mean…?".
+   * thread, no "Did you mean…?" is asked (their next short answer belongs to it).
    */
   private answerUnknown(e: IncomingEvent, text: string, allowed: ActionSummary[], o: { addressed: boolean; help: boolean; names: string[] }): void {
     if (!o.addressed) return;
     const key = `${e.threadId}\u0000${e.senderId}`;
-    // An open (unexpired) question is never replaced by a short reply with a yes-word in it; an expired one goes.
-    const open = this.suggestions.get(key);
-    if (open && open.until <= this.d.clock.now().getTime()) this.suggestions.delete(key);
-    else if (open && looksLikeAnswer(text, o.names)) return;
-    // Whatever the bot answers now, an older question is no longer the one the person is looking at.
+    // takeSuggestion already closed this person's question (only a yes keeps it, and a yes never gets here); kept so
+    // no reply from here can leave an older question open.
     this.suggestions.delete(key);
     const ranked = this.d.suggest?.({ text, allowed }) ?? [];
     const th = this.fuzzy();

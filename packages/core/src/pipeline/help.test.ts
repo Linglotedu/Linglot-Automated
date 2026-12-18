@@ -28,10 +28,10 @@ describe("renderHelp", () => {
 
 describe("isYesAnswer (the answer to \"Did you mean…?\")", () => {
   const names = ["linglot", "bot"];
-  it.each(["đúng", "Đúng.", "dạ đúng ạ", "đúng rồi nhé", "vâng, đúng rồi", "Correct.", "right", "cô ơi đúng", "Linglot ơi, đúng rồi", "phải", "đúng vậy"])("takes %j as yes", (text) => {
+  it.each(["đúng", "Đúng.", "dạ đúng ạ", "đúng rồi nhé", "vâng, đúng rồi", "Correct.", "right", "cô ơi đúng", "Linglot ơi, đúng rồi", "phải", "đúng vậy", "đúng rồi cô", "dạ đúng rồi cô ạ", "đúng rồi chị", "đúng rồi em", "đúng đấy", "đúng thế", "phải đấy", "chính xác", "Chính xác ạ", "Linglot đúng rồi cô"])("takes %j as yes", (text) => {
     expect(isYesAnswer(text, names)).toBe(true);
   });
-  it.each(["dạ đừng ạ", "đừng nhé", "em đừng", "đừng", "dùng", "dung", "đúng hả?", "đúng à?", "đúng à", "phải à?", "phải hả cô?", "phải hả cô", "có phải", "đúng chưa", "phải không", "yes", "ok", "đúng không?"])(
+  it.each(["dạ đừng ạ", "đừng nhé", "em đừng", "đừng", "dùng", "dung", "đúng hả?", "đúng à?", "đúng à", "phải à?", "phải hả cô?", "phải hả cô", "có phải", "đúng chưa", "phải không", "yes", "ok", "đúng không?", "cô đúng không", "có", "chính", "xác", "đúng cô hả"])(
     "never takes %j as yes",
     (text) => {
       expect(isYesAnswer(text, names)).toBe(false);
