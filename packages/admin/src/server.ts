@@ -9,7 +9,7 @@ import type { AdminDeps, AdminLog } from "./deps.js";
 import { html } from "./html.js";
 import { LANG_COOKIE, LANG_PATH, plain, say, sayRich, sayWith, uiLangOf, UI_LANGS, type T, type UiLang } from "./i18n.js";
 import { APP_JS, CSS, menuPathOf, renderPage } from "./layout.js";
-import { SERVER } from "./strings.js";
+import { BUSY, SERVER } from "./strings.js";
 import { featuresRoutes } from "./pages/features.js";
 import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.js";
 import { settingsRoutes } from "./pages/settings.js";
@@ -175,6 +175,10 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       return text(res, 200, "ok\n");
     }
 
+    // After a restore the bot has closed its database and the process is about to restart: say so, not the plain 500.
+    const phase = deps.bot.status().phase;
+    if (!moved && (phase === "stopped" || phase === "stopping")) return text(res, 503, say1(BUSY.restarting));
+
     let page = moved ? movedRoutes[url.pathname] : ROUTES[url.pathname];
     if (moved && !page) {
       if (method === "POST") return text(res, 409, say1(SERVER.moved));
@@ -234,7 +238,15 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
 const firstHeader = (h: string | string[] | undefined): string | undefined => (Array.isArray(h) ? h[0] : h);
 
 /** A download: the name is ours (a file we listed), ASCII, so it goes into the header as it is. */
-function sendFile(res: ServerResponse, f: { path: string; name: string; type: string }): void {
+function sendFile(res: ServerResponse, f: NonNullable<PageResult["file"]>): void {
+  let ended = false;
+  const end = (complete: boolean): void => {
+    if (ended) return;
+    ended = true;
+    f.onEnd?.(complete);
+  };
+  res.on("finish", () => end(true));
+  res.on("close", () => end(false));
   const size = statSync(f.path).size;
   res.writeHead(200, { "content-type": f.type, "content-length": size, "content-disposition": `attachment; filename="${f.name}"` });
   const stream = createReadStream(f.path);

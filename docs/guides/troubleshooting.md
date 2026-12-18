@@ -27,7 +27,7 @@ When you message Tri, add a screenshot of the Status page.
 - Or the Status page has a red box **"The bot needs checking"**, or a yellow box **"The bot is starting"**.
 - There may be a 🔴 Telegram alert **"The Linglot bot keeps crashing"** (the bot keeps starting and stopping again).
 
-**What it means.** The bot is stopped, restarting, or updating. A "watcher" (the launcher) runs alongside the bot: when the bot stops, the watcher starts it again after a few seconds to a few minutes. "Keeps crashing" means the bot stopped several times within 30 minutes; the watcher keeps trying every 10 minutes.
+**What it means.** The bot is stopped, restarting, or updating. A "watcher" (the launcher) runs alongside the bot: when the bot stops, the watcher starts it again after a few seconds to a few minutes. "Keeps crashing" means the bot stopped several times within 30 minutes; the watcher keeps trying every 10 minutes. If that happens within 24 hours of an update, the bot goes back to the previous version (the one that ran well) by itself, and you get "The update failed; the old version is back" instead.
 
 **What to do.**
 

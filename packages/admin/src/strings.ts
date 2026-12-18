@@ -651,3 +651,61 @@ export const PICK = {
     "Nobody is management yet. Tick the people who manage, then press “Save roles”: only they may give the bot commands and approve messages.",
   ),
 } as const;
+
+/** Restore and move safety (machine, restore, updates). */
+export const SAFE = {
+  restoreKeepNote: t(
+    "Trước khi khôi phục, bot tự lưu dữ liệu hiện tại thành một tệp linglot-truoc-khoi-phuc-….tar.gz; nếu chọn nhầm, khôi phục lại tệp đó theo cách này. Tin chưa gửi trong bản đã chọn sẽ bị bỏ để không gửi trùng.",
+    "Before restoring, the bot keeps the current data as a file linglot-truoc-khoi-phuc-….tar.gz; if you chose the wrong one, restore that file the same way. Unsent messages in the chosen copy are dropped so nothing is sent twice.",
+  ),
+  restoredKept: (name: string): T =>
+    t(`Đã khôi phục. Dữ liệu ngay trước đó được giữ trong tệp ${name}; khôi phục tệp đó nếu cần quay lại.`, `Restored. The data from just before is kept in the file ${name}; restore that file to go back.`),
+} as const;
+
+/** Long operations (restore, machine move): one at a time, and an answer that needs no database. */
+export const BUSY = {
+  working: t("Đang làm, đừng đóng trang và đừng bấm lại.", "Working; do not close the page or press again."),
+  again: t("Đang khôi phục hoặc đang tạo tệp chuyển máy. Chờ việc đó xong, đừng bấm lại.", "A restore or a move file is already in progress. Wait for it to finish; do not press again."),
+  restarting: t("Bot đang khởi động lại. Chờ khoảng 1 phút rồi mở lại Bảng điều khiển.", "The bot is restarting. Wait about 1 minute, then open the dashboard again."),
+  restoreDoneHeading: t("Đã khôi phục", "Restored"),
+  restoreDoneNext: t("Bot đang khởi động lại trên dữ liệu đã khôi phục. Chờ khoảng 1 phút rồi bấm nút bên dưới.", "The bot is restarting on the restored data. Wait about 1 minute, then press the button below."),
+  restoreFailedHeading: t("Khôi phục không thành công", "The restore failed"),
+  restoreFailedNext: t("Bot đang khởi động lại trên dữ liệu cũ. Chờ khoảng 1 phút, bấm nút bên dưới, kiểm tra lại mật khẩu rồi khôi phục lại.", "The bot is restarting on the old data. Wait about 1 minute, press the button below, check the password and restore again."),
+  reopen: t("Mở lại Bảng điều khiển", "Open the dashboard again"),
+  restoreNotStarted: t(
+    "Chưa khôi phục: tệp này cần mật khẩu, hoặc bot chưa lưu được dữ liệu hiện tại. Dữ liệu chưa bị đổi. Nhập mật khẩu rồi thử lại; nếu vẫn không được, nhắn Tri.",
+    "Nothing was restored: this file needs its password, or the bot could not keep the current data first. The data has not changed. Enter the password and try again; if it still fails, message Tri.",
+  ),
+} as const;
+
+/** Going back to the previous version: where to, once, and what the nightly update does afterwards. */
+export const ROLLBACK = {
+  fromTo: (from: string, to: string): T => t(`Bot sẽ quay lại từ bản ${from} về bản ${to}.`, `The bot goes back from version ${from} to version ${to}.`),
+  holdNote: t(
+    "Sau đó tự cập nhật hằng đêm sẽ bỏ qua bản đang dùng cho tới khi có bản mới hơn. Muốn cài lại bản này, bấm “Cập nhật bây giờ”.",
+    "Afterwards the nightly automatic update skips the current version until a newer one comes out. To install it again, press “Update now”.",
+  ),
+  none: t("Không có bản cũ hơn trên máy để quay lại.", "There is no older version on this computer to go back to."),
+  busy: t("Đang có một lần cập nhật hoặc quay lại; chờ xong rồi xem lại mục Cập nhật.", "An update or rollback is already running; wait for it to finish, then look at Update again."),
+  already: (version: string): T => t(`Bot đã chạy bản ${version}, nên không quay lại thêm. Xem tình trạng ở mục Cập nhật.`, `The bot already runs version ${version}, so it does not go back further. See the state under Update.`),
+} as const;
+
+/** "Tắt hẳn bot trên máy này": only once the move file was downloaded, and with a typed word. */
+export const FINISH = {
+  notDownloaded: t("Chưa tải tệp chuyển máy về. Bấm “Tải tệp chuyển máy về” trước, chép tệp sang USB, rồi mới tắt hẳn.", "The move file has not been downloaded. Press “Download the move file” first, copy it to a USB stick, then switch off."),
+  downloading: t("Tệp chuyển máy đang tải về. Chờ tải xong rồi mới tắt hẳn.", "The move file is still downloading. Wait until it has finished, then switch off."),
+  confirmHeading: t("Đã chép tệp chuyển máy sang USB chưa?", "Is the move file copied to a USB stick?"),
+  confirmText: t("Sau bước này Bảng điều khiển trên máy này không mở được nữa, nên không tải tệp chuyển máy được nữa.", "After this the dashboard on this computer does not open any more, so the move file can no longer be downloaded."),
+  word: t("Gõ chữ DA CHEP (hoặc COPIED) để xác nhận", "Type COPIED (or DA CHEP) to confirm"),
+  wrongWord: t("Chưa gõ đúng chữ xác nhận DA CHEP (hoặc COPIED) nên chưa tắt.", "The confirmation word COPIED (or DA CHEP) was not typed, so nothing was switched off."),
+  notYet: t("Chưa, quay lại", "Not yet, go back"),
+} as const;
+
+/** A backup from another computer: its Zalo session is not brought over (two bots on one account). */
+export const TWIN = {
+  heading: t("Phiên Zalo không được mang sang", "The Zalo session was not brought over"),
+  detail: t(
+    "Bản sao lưu này từ máy khác nên phiên Zalo không được mang sang, để hai máy không cùng chạy một tài khoản. Tắt hẳn bot ở máy cũ, rồi quét mã QR ở mục Zalo.",
+    "This backup comes from another computer, so its Zalo session was not brought over: two computers must not run one account. Switch the bot off on the old computer, then scan the QR code on the Zalo page.",
+  ),
+} as const;

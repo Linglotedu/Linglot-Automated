@@ -263,6 +263,30 @@ describe("crash loop", () => {
     expect(readdirSync(data("alerts", "pending"))).toHaveLength(1);
   });
 
+  it("tells the owner to message Tri at once in the crash-loop alert", () => {
+    make().start();
+    for (let i = 0; i < 5; i++) {
+      last().exit(1);
+      timers.advance(i === 0 ? 5_000 : i === 1 ? 30_000 : i === 2 ? 120_000 : 600_000);
+    }
+    const [file] = readdirSync(data("alerts", "pending"));
+    const alert = JSON.parse(readFileSync(data("alerts", "pending", file!), "utf8")) as { detailVi: string; detailEn: string };
+    expect(alert.detailVi).toContain("Báo Tri ngay");
+    expect(alert.detailEn).toContain("Tell Tri now");
+  });
+
+  it("hands a crash loop to the updater, and writes no crash-loop alert of its own when it takes over", () => {
+    let asked = 0;
+    const s = new Supervisor({ root, nodeExe: "node-test.exe", timers, fork, log: (l) => logs.push(l), notify: (t) => (notified.push(t), Promise.resolve()), onCrashLoop: () => (asked++, true) });
+    s.start();
+    for (let i = 0; i < 5; i++) {
+      last().exit(1);
+      timers.advance(i === 0 ? 5_000 : i === 1 ? 30_000 : i === 2 ? 120_000 : 600_000);
+    }
+    expect(asked).toBe(1);
+    expect(existsSync(data("alerts"))).toBe(false);
+  });
+
   it("does not alert for crashes spread over more than 30 min", () => {
     make().start();
     for (let i = 0; i < 6; i++) {

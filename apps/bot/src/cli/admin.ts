@@ -59,28 +59,36 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
     // is a bare name from data/backups.
     restore: async (file, passphrase) => {
       const path = join(dataDir, "backups", file);
+      // A missing password is caught before anything stops, so the page keeps working and says what to do.
+      const secured = await isEncryptedBackup(path);
+      if (secured && !passphrase) throw new Error("Cần mật khẩu của bản sao lưu.");
+      // Undoable: the data from just before is kept first, while the database is still open. If that copy cannot be
+      // made nothing has changed yet, so the restore is refused and the bot keeps running.
+      const kept = `linglot-truoc-khoi-phuc-${stamp(clock)}.tar.gz`;
+      let sessionDropped = false;
+      await createBackup({ dataDir, outFile: join(dataDir, "backups", kept), includeMedia: false, db: s.db, clock, version: o.version, host: machine.host });
       try {
         await bot.stop();
         const lock = acquireBotLock(dataDir, { startedAt: clock.now().toISOString() });
         try {
-          const secured = await isEncryptedBackup(path);
-          if (secured && !passphrase) throw new Error("Cần mật khẩu của bản sao lưu.");
-          await restoreBackup({ clock, file: path, dataDir, force: true, host: moveHost(host), ...(secured && passphrase ? { passphrase } : {}) });
+          sessionDropped = (await restoreBackup({ clock, file: path, dataDir, force: true, host: moveHost(host), ...(secured && passphrase ? { passphrase } : {}) })).sessionDropped;
         } finally {
           lock.release();
         }
       } finally {
         o.requestRestart();
       }
+      return { kept, sessionDropped };
     },
     // The move stops the bot's own work but not the process: the page stays up to hand out the move file (the data
-    // folder is unreadable for the person), and `finishMove` stops the service once they have it. The launcher leaves
-    // a bot alone once MOVED.txt exists, and the disabled service does not start again after a reboot.
+    // folder is unreadable for the person), and `finishMove` disables and stops the service once they have it. Until
+    // then the service stays enabled, so after a reboot the launcher serves this page again (MOVED.txt keeps the bot
+    // itself from ever running).
     move: async (passphrase) => {
       let file: string | undefined;
       let failure: Error | undefined;
       try {
-        file = await prepareMove({ dataDir, db: s.db, host: { ...moveHost(host), stopService: () => Promise.resolve() }, passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
+        file = await prepareMove({ dataDir, db: s.db, host: { ...moveHost(host), disableService: () => Promise.resolve(), stopService: () => Promise.resolve() }, passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
       } catch (err) {
         failure = err instanceof Error ? err : new Error(String(err));
       }
@@ -103,7 +111,7 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
     },
     finishMove: async () => {
       try {
-        await moveHost(host).stopService();
+        await switchOffForGood(host);
       } finally {
         o.requestRestart();
       }
@@ -135,7 +143,7 @@ export async function startMovedAdmin(o: { host: Host; dataDir: string; clock: C
     backupNow: () => Promise.reject(new Error("moved")),
     finishMove: async () => {
       try {
-        await moveHost(o.host).stopService();
+        await switchOffForGood(o.host);
       } finally {
         o.finished();
       }
@@ -143,6 +151,22 @@ export async function startMovedAdmin(o: { host: Host; dataDir: string; clock: C
   } as unknown as AdminDeps;
   const srv = await startAdmin({ port: o.port, host: "127.0.0.1", tokenFile: join(o.dataDir, "config", "admin-token"), deps, clock: o.clock, log: o.log });
   return { close: () => srv.close(), port: srv.port };
+}
+
+/**
+ * "Tắt hẳn bot trên máy này": the service no longer starts with Windows, then stops (last: it may end this process).
+ * It stops even when disabling failed; that error is then reported (the page says to restart the computer once).
+ */
+async function switchOffForGood(host: Host): Promise<void> {
+  const h = moveHost(host);
+  let failed: Error | undefined;
+  try {
+    await h.disableService();
+  } catch (err) {
+    failed = err instanceof Error ? err : new Error("disabling the service failed");
+  }
+  await h.stopService();
+  if (failed !== undefined) throw failed;
 }
 
 export { createQrHolder };

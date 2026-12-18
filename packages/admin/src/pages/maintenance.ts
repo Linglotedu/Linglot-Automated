@@ -1,13 +1,13 @@
 import { join } from "node:path";
 import { foldVi, splitReleaseBody, UPDATES_SCOPE, type UpdateSettings } from "@linglot/core";
-import { msgOf, type Page, type PageCtx } from "../ctx.js";
+import { msgOf, type Page, type PageCtx, type PageResult } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { join as joinT, perLang, same, type T } from "../i18n.js";
 import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
 import { auditSettingChange } from "../settings-audit.js";
 import { backupFiles } from "../status-model.js";
-import { COMMON, LAYOUT, LEVEL, MAINT as M, SETTINGS } from "../strings.js";
+import { BUSY, COMMON, FINISH, LAYOUT, LEVEL, MAINT as M, ROLLBACK, SAFE, SETTINGS, TWIN } from "../strings.js";
 import { buildSupportZip } from "../support.js";
 
 type AlertRowDb = { at: string; level: string; key: string; title_vi: string; detail_vi: string; title_en: string; detail_en: string; repeat_count: number };
@@ -15,6 +15,7 @@ type AlertRowDb = { at: string; level: string; key: string; title_vi: string; de
 /** Typed to confirm, in either language. */
 const RESTORE_WORDS = new Set(["khoi phuc", "restore"]);
 const MOVE_WORDS = new Set(["chuyen may", "move"]);
+const FINISH_WORDS = new Set(["da chep", "copied"]);
 const DAY = 86_400_000;
 const size = sizeVi;
 const supportDir = (ctx: PageCtx): string => join(ctx.deps.dataDir, "support");
@@ -31,17 +32,23 @@ const alertText = (r: AlertRowDb): { title: T; detail: T } => ({
   detail: { vi: r.detail_vi, en: r.detail_en || r.detail_vi },
 });
 
-function post(ctx: PageCtx, action: string, label: T, extra: Safe | string = "", cls = ""): Safe {
-  return html`<form method="post" action="${action}">${hiddenCsrf(ctx.csrf)}${extra}<button type="submit" class="${cls}">${ctx.t(label)}</button></form>`;
+function post(ctx: PageCtx, action: string, label: T, extra: Safe | string = "", cls = "", disabled = false): Safe {
+  return html`<form method="post" action="${action}">${hiddenCsrf(ctx.csrf)}${extra}<button type="submit" class="${cls}"${disabled ? " disabled" : ""}>${ctx.t(label)}</button></form>`;
 }
+
+/** The launcher is in the middle of an update or a rollback. */
+const UPDATE_RUNNING = new Set(["checking", "downloading", "verifying", "testing", "switching", "watching"]);
 
 function updateSection(ctx: PageCtx): Safe {
   const { t } = ctx;
   const link = ctx.deps.bot.services.launcher;
   if (link.connected) link.requestStatus();
   const st = link.lastStatus();
-  const recent = recentAlerts(ctx).filter((a) => a.key.startsWith("update-watch") && ctx.clock.now().getTime() - new Date(a.at).getTime() < DAY);
+  // Once a rollback finished after the alert, the banner's advice is done: it goes.
+  const rolledBackAfter = (at: string): boolean => st?.state === "rolled_back" && new Date(st.at).getTime() > new Date(at).getTime();
+  const recent = recentAlerts(ctx).filter((a) => a.key.startsWith("update-watch") && ctx.clock.now().getTime() - new Date(a.at).getTime() < DAY && !rolledBackAfter(a.at));
   const first = recent[0];
+  const noRollback = st?.rollbackTo === "";
   return html`<h2>${t(M.updateHeading)}</h2>
 ${first ? html`<div class="light bad"><span class="mark">✖</span><div><strong>${t(M.updateErrors)}</strong>${t(alertText(first).detail)}<div class="fix">${t(joinT(COMMON.todo, M.updateErrorsFix))}</div></div></div>` : ""}
 ${link.connected ? "" : html`<div class="light off"><span class="mark">–</span><div>${t(M.noLauncher)}</div></div>`}
@@ -49,7 +56,8 @@ ${st ? html`<p>${ctx.tw(
     perLang((l) => M.updateStateLine(` (${formatVn(st.at, l)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})`)),
     { vi: st.messageVi, en: st.messageEn ?? st.messageVi },
   )}</p>` : html`<p>${t(M.noUpdateInfo)}</p>`}
-<div class="row">${post(ctx, "/bao-tri/cap-nhat", M.updateNow)}${post(ctx, "/bao-tri/quay-lai", M.rollback, "", "secondary")}</div>
+<div class="row">${post(ctx, "/bao-tri/cap-nhat", M.updateNow)}${post(ctx, "/bao-tri/quay-lai", M.rollback, "", "secondary", noRollback)}</div>
+${noRollback ? html`<p class="muted">${t(ROLLBACK.none)}</p>` : ""}
 ${autoUpdateBlock(ctx)}`;
 }
 
@@ -81,9 +89,10 @@ ${files.slice(0, 10).map((f) => html`<tr><td>${f.name}</td><td>${formatVn(f.at, 
 <p class="muted" data-status role="status"></p>
 <noscript><p class="fix">${t(M.needsJs)}</p></noscript></form>
 <details id="khoi-phuc"><summary>${t(M.restoreFold)}</summary>
-${ctx.deps.restore ? html`<form method="post" action="/bao-tri/khoi-phuc">${hiddenCsrf(ctx.csrf)}
+${ctx.deps.restore ? html`<form method="post" action="/bao-tri/khoi-phuc" data-once data-working="${ctx.p(BUSY.working)}">${hiddenCsrf(ctx.csrf)}
 <p class="fix">${t(M.restoreWarn)}</p>
-<label for="restoreFile">${t(M.restoreFile)}</label><select id="restoreFile" name="file">${files.map((f) => html`<option value="${f.name}">${f.name} — ${formatVn(f.at, ctx.lang)}</option>`)}</select>
+<p>${t(SAFE.restoreKeepNote)}</p>
+<label for="restoreFile">${t(M.restoreFile)}</label><select id="restoreFile" name="file">${files.map((f) => html`<option value="${f.name}">${f.name} — ${formatVn(f.at, ctx.lang)} (${ago(f.at, now, ctx.lang)})</option>`)}</select>
 <label for="restorePass">${t(M.restorePass)}</label><input id="restorePass" type="password" name="passphrase" autocomplete="off">
 <label for="restoreTyped">${t(M.restoreWord)}</label><input id="restoreTyped" type="text" name="typed" autocomplete="off">
 <div class="row"><button type="submit" class="danger"${files.length === 0 ? " disabled" : ""}>${t(M.restore)}</button></div></form>`
@@ -95,7 +104,7 @@ function moveSection(ctx: PageCtx): Safe {
   const { t } = ctx;
   return html`<h2>${t(M.moveHeading)}</h2>
 <details><summary>${t(M.moveFold)}</summary>
-${ctx.deps.move ? html`<form method="post" action="/bao-tri/chuyen-may">${hiddenCsrf(ctx.csrf)}
+${ctx.deps.move ? html`<form method="post" action="/bao-tri/chuyen-may" data-once data-working="${ctx.p(BUSY.working)}">${hiddenCsrf(ctx.csrf)}
 <p class="fix">${t(M.moveWarn)}</p>
 <label for="mvPass">${t(M.movePass)}</label><input id="mvPass" type="password" name="passphrase" autocomplete="new-password">
 <label for="mvPass2">${t(M.movePass2)}</label><input id="mvPass2" type="password" name="passphrase2" autocomplete="new-password">
@@ -199,16 +208,37 @@ const requestRollback: Page = {
   title: M.heading,
   post(ctx) {
     const { t } = ctx;
+    const link = ctx.deps.bot.services.launcher;
+    const st = link.lastStatus();
+    const from = ctx.deps.version;
     if (ctx.form.get("confirm") !== "yes") {
+      const to = st?.rollbackTo;
+      if (to === "") {
+        ctx.flash(ROLLBACK.none, true);
+        return { redirect: "/bao-tri" };
+      }
       return {
         title: M.confirmRollbackTitle,
         body: html`<h2>${t(M.confirmRollbackHeading)}</h2>
 <div class="light warn"><span class="mark">⚠</span><div><strong>${t(M.confirmRollbackWarn)}</strong>${t(M.confirmDowntime)}</div></div>
-<form method="post" action="/bao-tri/quay-lai">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="confirm" value="yes">
+${to ? html`<p>${t(ROLLBACK.fromTo(from, to))}</p>` : ""}
+<p>${t(ROLLBACK.holdNote)}</p>
+<form method="post" action="/bao-tri/quay-lai">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="confirm" value="yes"><input type="hidden" name="from" value="${from}">${to ? html`<input type="hidden" name="to" value="${to}">` : ""}
 <div class="row"><button type="submit" class="danger">${t(M.confirmRollbackYes)}</button> <a class="button secondary" href="/bao-tri">${t(COMMON.noGoBack)}</a></div></form>`,
       };
     }
-    ctx.flash(ctx.deps.bot.services.launcher.requestRollback() ? M.rollbackRequested : M.launcherMissing, !ctx.deps.bot.services.launcher.connected);
+    // Pressed again after that rollback finished (the bot now runs another version), or while one runs: nothing is sent.
+    const shown = ctx.form.get("from");
+    if (shown && shown !== from) {
+      ctx.flash(ROLLBACK.already(from));
+      return { redirect: "/bao-tri" };
+    }
+    if (st && UPDATE_RUNNING.has(st.state)) {
+      ctx.flash(ROLLBACK.busy);
+      return { redirect: "/bao-tri" };
+    }
+    const to = ctx.form.get("to");
+    ctx.flash(link.requestRollback({ ...(shown ? { from: shown } : {}), ...(to ? { to } : {}) }) ? M.rollbackRequested : M.launcherMissing, !link.connected);
     return { redirect: "/bao-tri" };
   },
 };
@@ -248,26 +278,54 @@ const backupNow: Page = {
   },
 };
 
+/** Restore and move each take a minute and stop the bot: one at a time per page server, whatever the clicks. */
+const longRunning = new WeakSet<object>();
+async function oneAtATime(ctx: PageCtx, run: () => Promise<PageResult>): Promise<PageResult> {
+  if (longRunning.has(ctx.deps)) return { status: 409, body: html`<h2>${ctx.t(M.heading)}</h2><p class="fix">${ctx.t(BUSY.again)}</p>` };
+  longRunning.add(ctx.deps);
+  try {
+    return await run();
+  } finally {
+    longRunning.delete(ctx.deps);
+  }
+}
+
+/** The answer after the bot has stopped for a restore: words only, the database is closed. */
+const restoreOutcome = (ctx: PageCtx, heading: T, text: T, next: T): PageResult => ({
+  body: html`<h2>${ctx.t(heading)}</h2><p>${ctx.t(text)}</p><p class="fix">${ctx.t(next)}</p><p><a class="button" href="/bao-tri">${ctx.t(BUSY.reopen)}</a></p>`,
+});
+
 const restore: Page = {
   title: M.heading,
   async post(ctx) {
     const name = ctx.form.get("file") ?? "";
     // Only files that are really in data/backups: the form value is a name, never a path.
     const file = backupFiles(ctx.deps.dataDir).find((f) => f.name === name);
-    if (!ctx.deps.restore || !file) {
+    const deps = ctx.deps;
+    if (!deps.restore || !file) {
       ctx.flash(M.noSuchBackup, true);
-    } else if (!typed(ctx, RESTORE_WORDS)) {
+      return { redirect: "/bao-tri" };
+    }
+    if (!typed(ctx, RESTORE_WORDS)) {
       ctx.flash(M.restoreNeedsWord, true);
-    } else {
+      return { redirect: "/bao-tri" };
+    }
+    return oneAtATime(ctx, async () => {
       try {
-        await ctx.deps.restore(file.name, ctx.form.get("passphrase") || undefined);
-        ctx.flash(M.restored);
+        const r = await deps.restore?.(file.name, ctx.form.get("passphrase") || undefined);
+        const done = restoreOutcome(ctx, BUSY.restoreDoneHeading, r ? SAFE.restoredKept(r.kept) : M.restored, BUSY.restoreDoneNext);
+        if (!r?.sessionDropped) return done;
+        return { body: html`${done.body}<div class="light warn"><span class="mark">⚠</span><div><strong>${ctx.t(TWIN.heading)}</strong>${ctx.t(TWIN.detail)}</div></div>` };
       } catch (err) {
         ctx.log.error({ err }, "restore failed");
-        ctx.flash(M.restoreFailed, true);
+        // Refused before the bot stopped: nothing changed and the page still works.
+        if (!botStopped(ctx)) {
+          ctx.flash(BUSY.restoreNotStarted, true);
+          return { redirect: "/bao-tri" };
+        }
+        return restoreOutcome(ctx, BUSY.restoreFailedHeading, M.restoreFailed, BUSY.restoreFailedNext);
       }
-    }
-    return { redirect: "/bao-tri" };
+    });
   },
 };
 
@@ -275,18 +333,22 @@ const move: Page = {
   title: M.heading,
   async post(ctx) {
     const pass = ctx.form.get("passphrase") ?? "";
-    if (!ctx.deps.move) ctx.flash(M.moveUnavailable, true);
+    const deps = ctx.deps;
+    if (!deps.move) ctx.flash(M.moveUnavailable, true);
     else if (!typed(ctx, MOVE_WORDS)) ctx.flash(M.moveNeedsWord, true);
     else if (pass.length < 8) ctx.flash(M.passTooShort, true);
     else if (pass !== (ctx.form.get("passphrase2") ?? "")) ctx.flash(M.passMismatch, true);
     else {
-      try {
-        await ctx.deps.move(pass);
-        ctx.flash(M.moved);
-      } catch (err) {
-        ctx.log.error({ err }, "move failed");
-        ctx.flash(M.moveFailed, true);
-      }
+      return oneAtATime(ctx, async () => {
+        try {
+          await deps.move?.(pass);
+          ctx.flash(M.moved);
+        } catch (err) {
+          ctx.log.error({ err }, "move failed");
+          ctx.flash(M.moveFailed, true);
+        }
+        return { redirect: "/bao-tri" };
+      });
     }
     return { redirect: "/bao-tri" };
   },
@@ -355,14 +417,28 @@ const botStopped = (ctx: PageCtx): boolean => {
 const stillRunning = (ctx: PageCtx): Safe =>
   html`<div class="light bad"><span class="mark">✖</span><div><strong>${ctx.t(M.stillRunning)}</strong>${ctx.t(M.stillRunningDetail)}</div></div>`;
 
+/** Move-file downloads of this page server: whether one went through whole, and how many are still streaming. */
+const downloads = new WeakMap<object, { complete: boolean; streaming: number }>();
+const downloadsOf = (ctx: PageCtx): { complete: boolean; streaming: number } => {
+  let d = downloads.get(ctx.deps);
+  if (!d) downloads.set(ctx.deps, (d = { complete: false, streaming: 0 }));
+  return d;
+};
+
 const moveDownload: Page = {
   title: M.moveHeading,
   get(ctx) {
     if (!botStopped(ctx)) return { status: 409, body: stillRunning(ctx) };
     const f = newestFile(backupsDir(ctx), MOVE_RE);
     if (!f) return { status: 404, body: html`<h2>${ctx.t(M.noMoveFile)}</h2><p>${ctx.t(M.noMoveFileText)}</p>` };
-    ctx.log.info({ bytes: f.bytes }, "machine-move file downloaded from the admin page");
-    return { file: { path: f.path, name: f.name, type: "application/octet-stream" } };
+    const d = downloadsOf(ctx);
+    d.streaming++;
+    const onEnd = (complete: boolean): void => {
+      d.streaming--;
+      if (complete) d.complete = true;
+      ctx.log.info({ bytes: f.bytes, complete }, "machine-move file download ended");
+    };
+    return { file: { path: f.path, name: f.name, type: "application/octet-stream", onEnd } };
   },
 };
 
@@ -393,6 +469,23 @@ const finishMove: Page = {
   async post(ctx) {
     const { t } = ctx;
     if (!ctx.deps.finishMove) return { body: html`<h2>${t(M.finishedHeading)}</h2><p>${t(M.finishedText)}</p>` };
+    // Impossible first: not before the move file went out whole (when there is one; without it the page says to call Tri).
+    if (newestFile(backupsDir(ctx), MOVE_RE)) {
+      const d = downloadsOf(ctx);
+      const refuse = d.streaming > 0 ? FINISH.downloading : !d.complete ? FINISH.notDownloaded : undefined;
+      if (refuse) return { status: 409, body: html`<h2>${t(M.movedHeading)}</h2><p class="fix">${t(refuse)}</p><p><a class="button" href="/bao-tri/tep-chuyen-may/tai-ve" download>${t(M.downloadMove)}</a></p>` };
+    }
+    if (!typed(ctx, FINISH_WORDS)) {
+      const wrong = (ctx.form.get("typed") ?? "") !== "";
+      return {
+        body: html`<h2>${t(FINISH.confirmHeading)}</h2>
+${wrong ? html`<p class="fix">${t(FINISH.wrongWord)}</p>` : ""}
+<div class="light warn"><span class="mark">⚠</span><div>${t(FINISH.confirmText)}</div></div>
+<form method="post" action="/bao-tri/tat-han">${hiddenCsrf(ctx.csrf)}
+<label for="finishTyped">${t(FINISH.word)}</label><input id="finishTyped" type="text" name="typed" autocomplete="off">
+<div class="row"><button type="submit" class="danger">${t(M.finish)}</button> <a class="button secondary" href="/">${t(FINISH.notYet)}</a></div></form>`,
+      };
+    }
     try {
       await ctx.deps.finishMove();
     } catch (err) {

@@ -58,12 +58,14 @@ Trong 24 giờ đầu sau khi cập nhật, nếu một việc định kỳ củ
 
 1. Mở **Bảo trì** (biểu tượng **Cập nhật Linglot**).
 2. Ở phần **Cập nhật**, bấm **Quay lại bản trước**.
-3. Trang hỏi **"Quay lại bản trước?"**: "Bot sẽ dừng, chạy lại bằng phiên bản cũ và khởi động lại."
+3. Trang hỏi **"Quay lại bản trước?"**: "Bot sẽ dừng, chạy lại bằng phiên bản cũ và khởi động lại.", kèm dòng "Bot sẽ quay lại từ bản … về bản …" cho biết bản sẽ về.
 4. Bấm **Đồng ý, quay lại bản trước**.
-5. Đợi vài phút, mở lại Bảng điều khiển. Dòng Tình trạng ghi "Đã quay lại bản …".
+5. Đợi vài phút, mở lại Bảng điều khiển. Dòng Tình trạng ghi "Đã quay lại bản …", và khung đỏ biến mất.
 6. Nhắn Tri: bản nào lỗi, cô thấy gì.
 
-Quay lại bản trước không làm mất dữ liệu.
+Quay lại bản trước không làm mất dữ liệu. Chỉ bấm một lần: bấm lại sau khi đã quay lại xong, trang báo "Bot đã chạy bản …, nên không quay lại thêm." Nếu trên máy không còn bản cũ hơn, nút mờ đi và trang ghi "Không có bản cũ hơn trên máy để quay lại."
+
+Sau khi quay lại, tự cập nhật lúc 03:00 bỏ qua bản vừa rời cho tới khi có bản mới hơn (bản sửa của Tri sẽ tự được cài). Muốn cài lại bản vừa rời, bấm **Cập nhật bây giờ**.
 
 ## Nếu thấy "Không nối được với trình cập nhật"
 
@@ -80,4 +82,4 @@ Từ trên xuống:
 5. **Lỗi và cảnh báo gần đây**: 20 cảnh báo mới nhất (Lúc, Mức, Nội dung). Mức là "Nghiêm trọng", "Chú ý" hoặc "Thông tin".
 6. **Báo lỗi cho Tri**: nút tạo gói nhật ký 3 ngày gần nhất và tình trạng máy, rồi nút **Tải gói báo lỗi về** để gửi Tri qua Zalo. Gói không có tin nhắn, khóa hay mật khẩu.
 
-Khôi phục thay toàn bộ dữ liệu hiện tại bằng một bản cũ, dữ liệu sau thời điểm đó sẽ mất. Cô chỉ làm khi Tri bảo.
+Khôi phục thay toàn bộ dữ liệu hiện tại bằng một bản cũ, dữ liệu sau thời điểm đó sẽ mất. Cô chỉ làm khi Tri bảo. Trước khi khôi phục, bot tự lưu dữ liệu hiện tại thành tệp `linglot-truoc-khoi-phuc-….tar.gz` trong bảng sao lưu; nếu chọn nhầm bản, cô khôi phục lại tệp đó theo cùng cách. Sau khi khôi phục, bot bỏ mọi tin chưa gửi và không chạy bù việc đã qua giờ, để không gửi trùng; một cảnh báo "Đã khôi phục từ bản sao lưu" cho biết đã bỏ bao nhiêu tin.

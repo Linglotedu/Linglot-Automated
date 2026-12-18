@@ -12,7 +12,8 @@ export type PageResult = {
   refresh?: boolean;
   redirect?: string;
   /** Sends this file as a download (`Content-Disposition: attachment`) instead of a page. */
-  file?: { path: string; name: string; type: string };
+  /** `onEnd(true)` once every byte was handed to the browser; `onEnd(false)` when the download was cut. */
+  file?: { path: string; name: string; type: string; onEnd?: (complete: boolean) => void };
 };
 
 export type PageCtx = {

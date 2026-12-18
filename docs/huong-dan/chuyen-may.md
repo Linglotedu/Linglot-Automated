@@ -37,7 +37,9 @@ Nếu trang báo lỗi:
 
 1. Trên trang **Đã tạo tệp chuyển máy**, bấm **Tải tệp chuyển máy về**. Trình duyệt lưu tệp tên dạng `linglot-move-….lglbk` vào thư mục **Tải về** (Downloads). Trang ghi sẵn tên và cỡ tệp.
 2. Cắm USB, mở thư mục **Tải về**, chép tệp `linglot-move-….lglbk` sang USB.
-3. Khi đã chép xong, quay lại trang và bấm **Tắt hẳn bot trên máy này**. Trang báo "Đang tắt hẳn bot trên máy này". Từ lúc đó Bảng điều khiển trên máy cũ không mở được nữa, đó là bình thường.
+3. Khi đã chép xong, quay lại trang và bấm **Tắt hẳn bot trên máy này**. Trang hỏi **"Đã chép tệp chuyển máy sang USB chưa?"**: gõ `DA CHEP` (hoặc `COPIED`) rồi bấm **Tắt hẳn bot trên máy này** lần nữa. Trang báo "Đang tắt hẳn bot trên máy này". Từ lúc đó Bảng điều khiển trên máy cũ không mở được nữa, đó là bình thường.
+
+Nút này không làm gì khi tệp chưa được tải về hết: trang báo "Chưa tải tệp chuyển máy về…" (hoặc "Tệp chuyển máy đang tải về…"); cô tải tệp về trước.
 
 Nếu lỡ đóng trang trước khi tải: mở lại Bảng điều khiển bằng biểu tượng, trang vẫn là **Đã tạo tệp chuyển máy** cho tới khi cô bấm **Tắt hẳn bot trên máy này**. Nếu máy cũ đã khởi động lại trước khi tải, cô vẫn mở được Bảng điều khiển: trang hiện **Đã tạo tệp chuyển máy** để tải tệp (bot cũ vẫn không chạy). Tệp đã được mã hóa bằng mật khẩu chuyển máy.
 
@@ -60,9 +62,10 @@ Làm theo [Cài đặt](cai-dat.md), bước 1 đến bước 4, với hai khác
 6. Ô **Mật khẩu của bản sao lưu (nếu có)**: gõ mật khẩu chuyển máy.
 7. Ô **Gõ chữ KHOI PHUC (hoặc RESTORE) để xác nhận**: gõ `KHOI PHUC` (hoặc `RESTORE`).
 8. Bấm nút đỏ **Khôi phục**.
-9. Trang báo "Đã khôi phục. Nếu bot chưa tự chạy lại, khởi động lại bot." Bot tự khởi động lại trong vài phút. Nếu sau 10 phút Bảng điều khiển vẫn không mở được, khởi động lại máy tính một lần.
+9. Nút đổi thành mờ và ghi "Đang làm, đừng đóng trang và đừng bấm lại." Cô chờ, không bấm lại.
+10. Trang báo **Đã khôi phục** và tên tệp giữ dữ liệu ngay trước đó. Bot tự khởi động lại; chờ khoảng 1 phút rồi bấm **Mở lại Bảng điều khiển**. Trong lúc đó Bảng điều khiển ghi "Bot đang khởi động lại", đó là bình thường. Nếu sau 10 phút Bảng điều khiển vẫn không mở được, khởi động lại máy tính một lần.
 
-Nếu trang báo "Khôi phục không thành công (sai mật khẩu hoặc tệp hỏng). Dữ liệu hiện tại chưa bị đổi.", cô kiểm tra lại mật khẩu rồi làm lại từ bước 4 của phần này.
+Nếu trang báo **Khôi phục không thành công** ("sai mật khẩu hoặc tệp hỏng. Dữ liệu hiện tại chưa bị đổi."), cô chờ khoảng 1 phút, bấm **Mở lại Bảng điều khiển**, kiểm tra lại mật khẩu rồi làm lại từ bước 4 của phần này. Nếu quên gõ mật khẩu, trang báo "Chưa khôi phục: tệp này cần mật khẩu…" ngay, bot không dừng; cô gõ mật khẩu rồi bấm lại.
 
 Nếu bước 3 báo "Đây không phải tệp chuyển máy của Linglot (tệp .lglbk)…", cô đã chọn nhầm tệp: chọn lại đúng tệp `linglot-move-….lglbk`.
 
@@ -80,5 +83,7 @@ Ba biểu tượng trên màn hình nền của máy mới (Bảng điều khi�
 
 - Máy cũ: bot đã dừng. Tri sẽ gỡ Linglot khỏi máy cũ khi chắc máy mới chạy ổn.
 - Tệp `.lglbk` trên USB và trong thư mục Tải về của máy cũ chứa toàn bộ dữ liệu, đã mã hóa bằng mật khẩu của cô. Sau khi máy mới chạy ổn vài ngày, cô xóa tệp trên USB và trong thư mục Tải về.
+
+**Nếu máy cũ không làm được bước 1.** Khi máy cũ hỏng hẳn, Tri có thể khôi phục một bản sao lưu thường (không phải tệp chuyển máy) trên máy mới. Bản đó không mang phiên Zalo sang: trang báo "Phiên Zalo không được mang sang", để hai máy không cùng chạy một tài khoản Zalo. Chỉ quét mã QR ở mục **Zalo** sau khi chắc bot ở máy cũ đã tắt hẳn (máy cũ tắt nguồn hoặc đã gỡ).
 
 **Khi nào nhắn Tri.** Khi trang ở máy cũ báo "Không tìm thấy tệp chuyển máy"; khi tải tệp lên hay khôi phục vẫn không được sau một lần làm lại; khi Zalo không đăng nhập được sau một lần quét; khi máy mới thiếu khóa hay sai nhóm.

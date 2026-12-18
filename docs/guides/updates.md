@@ -58,12 +58,14 @@ In the first 24 hours after an update, if one of the bot's scheduled jobs fails,
 
 1. Open **Maintenance** (the **Cập nhật Linglot** icon).
 2. Under **Update**, press **Go back to the previous version**.
-3. The page asks **"Go back to the previous version?"**: "The bot will stop, switch to the old version and start again."
+3. The page asks **"Go back to the previous version?"**: "The bot will stop, switch to the old version and start again.", with a line "The bot goes back from version … to version …" that names where it goes.
 4. Press **Yes, go back to the previous version**.
-5. Wait a few minutes and open the dashboard again. The State line says "Đã quay lại bản …" (back on version …).
+5. Wait a few minutes and open the dashboard again. The State line says "Đã quay lại bản …" (back on version …), and the red box is gone.
 6. Message Tri: which version was faulty and what you saw.
 
-Going back to the previous version loses no data.
+Going back to the previous version loses no data. Press it once: pressed again after the rollback has finished, the page says "The bot already runs version …, so it does not go back further." If there is no older version on this computer, the button is greyed out and the page says "There is no older version on this computer to go back to."
+
+After a rollback, the 03:00 automatic update skips the version you left until a newer one comes out (Tri's fix is then installed by itself). To install the version you left again, press **Update now**.
 
 ## If you see "Cannot reach the updater"
 
@@ -80,4 +82,4 @@ From top to bottom:
 5. **Recent errors and alerts**: the 20 newest alerts (When, Level, Details). The level is "Critical", "Warning" or "Information".
 6. **Report a problem to Tri**: a button that makes a bundle of the last 3 days of logs and the computer's state, then **Download the problem report** to send it to Tri over Zalo. It contains no messages, keys or passwords.
 
-Restoring replaces all current data with an older copy; anything after that time is lost. Only do it when Tri says so.
+Restoring replaces all current data with an older copy; anything after that time is lost. Only do it when Tri says so. Before restoring, the bot keeps the current data as a file `linglot-truoc-khoi-phuc-….tar.gz` in the backup table; if you chose the wrong copy, restore that file the same way. After a restore the bot drops every unsent message and does not catch up on jobs that are past due, so nothing is sent twice; an alert "Restored from a backup" says how many were dropped.

@@ -8,7 +8,7 @@ import {
   openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
-  copyDatabase, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
+  copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
 } from "@linglot/core";
 import { aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
@@ -562,7 +562,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       scheduler, alerts, plugins, pipeline, ai, launcher, checkClock: () => maintenance.checkClock(),
     };
     const theDb3 = db;
-    let stopping = false;
     // A channel that stopped because another session took the account over needs a person: one critical alert each time.
     let stopStatusWatch: (() => void) | undefined;
     let takenOver = false;
@@ -618,10 +617,53 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       });
     };
 
+    const stopNow = async (): Promise<void> => {
+      if (phase === "stopped") return;
+      phase = "stopping";
+      heartbeat.beat();
+      try {
+        stopStatusWatch?.();
+        cancelDownTimer?.();
+        (channel as Channel & { stop?: () => void }).stop?.();
+        await channelStart;
+        // Let messages already being handled finish (their replies still need the database), at most 10 s.
+        if (!(await pipeline.idle(10_000))) logger.warn({}, "messages still in progress at shutdown were abandoned");
+        await scheduler.stop();
+        broadcasts.stop();
+        await dispatcher.stop();
+        await asks.idle();
+        await workflows.idle();
+        await alerts.flush();
+      } catch (err) {
+        logger.error({ err: msgOf(err) }, "error while stopping");
+      } finally {
+        stopAlerts();
+        heartbeat.stop();
+        heartbeat.beat();
+        launcher.close();
+        logger.info({}, "bot stopped");
+        phase = "stopped";
+        dbRef = undefined;
+        try {
+          theDb3.close();
+        } finally {
+          if (ownsLog) await logger.close();
+          lock.release();
+        }
+      }
+    };
+    let stopRun: Promise<void> | undefined;
+
     return {
       services,
       status,
       start() {
+        // After a restore nothing in the older database may go out again (prefer loss over a duplicate).
+        const settled = settleAfterRestore(theDb3, dataDir, clock.now());
+        if (settled) {
+          logger.warn({ ...settled.counts }, "restored from a backup: unsent messages, broadcasts, past-due jobs and timers were dropped");
+          alerts.raise(settled.alert);
+        }
         scheduler.start();
         asks.resume();
         dispatcher.start();
@@ -643,41 +685,10 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         logger.info({ version, dryRun: o.dryRun, loaded: features.loaded.length, failed: features.failed.length }, "bot started");
         return Promise.resolve();
       },
-      async stop() {
-        if (phase === "stopped" || stopping) return;
-        stopping = true;
-        phase = "stopping";
-        heartbeat.beat();
-        try {
-          stopStatusWatch?.();
-          cancelDownTimer?.();
-          (channel as Channel & { stop?: () => void }).stop?.();
-          await channelStart;
-          // Let messages already being handled finish (their replies still need the database), at most 10 s.
-          if (!(await pipeline.idle(10_000))) logger.warn({}, "messages still in progress at shutdown were abandoned");
-          await scheduler.stop();
-          broadcasts.stop();
-          await dispatcher.stop();
-          await asks.idle();
-          await workflows.idle();
-          await alerts.flush();
-        } catch (err) {
-          logger.error({ err: msgOf(err) }, "error while stopping");
-        } finally {
-          stopAlerts();
-          heartbeat.stop();
-          heartbeat.beat();
-          launcher.close();
-          logger.info({}, "bot stopped");
-          phase = "stopped";
-          dbRef = undefined;
-          try {
-            theDb3.close();
-          } finally {
-            if (ownsLog) await logger.close();
-            lock.release();
-          }
-        }
+      stop() {
+        // A second call waits for the stop already under way (the caller may exit the process right after it).
+        stopRun ??= stopNow();
+        return stopRun;
       },
     };
   } catch (err) {

@@ -774,6 +774,57 @@ describe("runRollback", () => {
     const sup = await startWith(v(1));
     expect((await makeUpdater(sup).runRollback()).state).toBe("failed");
   }, SLOW);
+
+  it("names where a rollback goes in every status, and none when there is nothing older", async () => {
+    const sup = await startWith(v(3), [v(1), v(2)]);
+    const up = makeUpdater(sup);
+    expect(up.handle({ type: "status-request" }).rollbackTo).toBe(v(2).version);
+    await up.runRollback();
+    expect(up.status.rollbackTo).toBe(v(1).version);
+  }, SLOW);
+
+  it("a second request carrying the version it left does nothing once that rollback is done", async () => {
+    const sup = await startWith(v(3), [v(1), v(2)]);
+    const up = makeUpdater(sup);
+    up.handle({ type: "rollback-request", from: v(3).version, to: v(2).version });
+    await until(() => up.status.state === "rolled_back");
+    up.handle({ type: "rollback-request", from: v(3).version, to: v(2).version });
+    await wait(300);
+    expect(readPointer(root)).toBe(v(2).version);
+    expect(up.status.state).toBe("rolled_back");
+    expect(calls()).toEqual([`${v(3).version} start`, `${v(2).version} start`]);
+  }, SLOW);
+});
+
+describe("a version a person rolled back from", () => {
+  it("is not installed again by the daily run, a newer one is, and Update now reinstalls it", async () => {
+    const sup = await startWith(v(2), [v(1)]);
+    publish(v(2));
+    const up = makeUpdater(sup);
+    expect((await up.runRollback()).state).toBe("rolled_back");
+    expect(up.status.messageVi).toContain(`bỏ qua bản ${v(2).version}`);
+    // The nightly run: v2 is the newest release and is held.
+    const held = await up.runUpdate({ auto: true });
+    expect(held.state).toBe("idle");
+    expect(held.messageVi).toContain(`bỏ qua bản ${v(2).version}`);
+    expect(readPointer(root)).toBe(v(1).version);
+    // A newer release is installed by the nightly run and clears the hold.
+    publish(v(3));
+    expect((await up.runUpdate({ auto: true })).state).toBe("done");
+    expect(readPointer(root)).toBe(v(3).version);
+    expect(existsSync(join(data, "update-hold.json"))).toBe(false);
+  }, SLOW);
+
+  it("Update now installs the held version and clears the hold", async () => {
+    const sup = await startWith(v(2), [v(1)]);
+    publish(v(2));
+    const up = makeUpdater(sup);
+    await up.runRollback();
+    expect(existsSync(join(data, "update-hold.json"))).toBe(true);
+    expect((await up.runUpdate()).state).toBe("done");
+    expect(readPointer(root)).toBe(v(2).version);
+    expect(existsSync(join(data, "update-hold.json"))).toBe(false);
+  }, SLOW);
 });
 
 describe("the 24-hour watch after an update", () => {
@@ -795,6 +846,36 @@ describe("the 24-hour watch after an update", () => {
     offsetMs = 0;
     makeUpdater(sup).onJobError("hw:third", new Date().toISOString());
     expect(pending()).toHaveLength(2);
+  }, SLOW);
+});
+
+describe("a crash loop after the watch", () => {
+  const pending = (): { key: string; level: string }[] =>
+    existsSync(join(data, "alerts", "pending")) ? readdirSync(join(data, "alerts", "pending")).map((f) => JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { key: string; level: string }) : [];
+
+  it("within 24 h of an update goes back to the last good version once, marks the new one BAD and raises the alert", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    const up = makeUpdater(sup);
+    expect((await up.runUpdate()).state).toBe("done");
+    offsetMs = 2 * 3_600_000;
+    expect(up.onCrashLoop()).toBe(true);
+    await until(() => up.status.state === "rolled_back");
+    expect(readPointer(root)).toBe(v(1).version);
+    expect(existsSync(join(root, "versions", v(2).version, "BAD"))).toBe(true);
+    expect(pending()).toEqual([expect.objectContaining({ key: "update-rolled-back", level: "critical" })]);
+    // A crash loop on the version it went back to does not switch again.
+    expect(up.onCrashLoop()).toBe(false);
+  }, SLOW);
+
+  it("with no recent update only leaves the alert to the supervisor", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    const up = makeUpdater(sup);
+    expect((await up.runUpdate()).state).toBe("done");
+    offsetMs = 25 * 3_600_000;
+    expect(up.onCrashLoop()).toBe(false);
+    expect(readPointer(root)).toBe(v(2).version);
   }, SLOW);
 });
 

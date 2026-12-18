@@ -58,8 +58,9 @@ export const restore: Command = async (env, { flags, positionals, dataDir }) => 
     const machine = loadMachineConfig(dataDir);
     const host = env.createHost(machine);
     const passphrase = (await isEncryptedBackup(file)) ? await env.askSecret("Mật khẩu của bản sao lưu: ") : undefined;
-    await restoreBackup({ clock: env.clock, file, dataDir, force: flags.force === true, host: moveHost(host), ...(passphrase !== undefined ? { passphrase } : {}) });
+    const r = await restoreBackup({ clock: env.clock, file, dataDir, force: flags.force === true, host: moveHost(host), ...(passphrase !== undefined ? { passphrase } : {}) });
     env.out(`Đã khôi phục ${file} vào ${dataDir}.`);
+    if (r.sessionDropped) env.out("Bản sao lưu từ máy khác: phiên Zalo không được mang sang. Tắt hẳn bot ở máy cũ rồi quét mã QR. / A backup from another computer: the Zalo session was not brought over. Switch the old bot off, then scan the QR code.");
     return 0;
   } finally {
     lock.release();

@@ -109,6 +109,12 @@ ${o.body}
 export const APP_JS = `(function () {
   var s = document.body.getAttribute("data-refresh");
   if (s) { setTimeout(function () { location.reload(); }, Number(s) * 1000); }
+  document.querySelectorAll("form[data-once]").forEach(function (o) {
+    o.addEventListener("submit", function () {
+      var b = o.querySelector("button[type=submit]");
+      if (b) { b.disabled = true; var w = document.createElement("p"); w.className = "muted"; w.setAttribute("role", "status"); w.textContent = o.getAttribute("data-working"); b.parentNode.appendChild(w); }
+    });
+  });
   var f = document.querySelector("form[data-upload]");
   if (!f) return;
   f.addEventListener("submit", function (e) {

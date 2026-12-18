@@ -199,7 +199,7 @@ export class Updater {
   }
 
   get status(): UpdateStatus {
-    return this.status_;
+    return { ...this.status_, rollbackTo: this.rollbackTarget() };
   }
 
   /** True while an update, rollback or resume runs (the daily automatic update then waits for the next day). */
@@ -210,13 +210,18 @@ export class Updater {
   /** Answers a bot request at once; updates, rollbacks and checks run in the background and push their status. */
   handle(m: BotRequest): UpdateStatus {
     if (m.type === "update-request") void this.runUpdate();
-    else if (m.type === "rollback-request") void this.runRollback();
+    else if (m.type === "rollback-request") {
+      // Pressed again after that rollback finished: the bot no longer runs the version the page showed, so nothing to do.
+      const runs = readPointer(this.o.root);
+      if (m.from !== undefined && m.from !== runs) this.log(`rollback request from ${m.from} ignored: ${runs ?? "no version"} runs now`);
+      else void this.runRollback(m.to !== undefined ? { version: m.to } : {});
+    }
     else this.checkSoon();
-    return this.status_;
+    return this.status;
   }
 
   /** Updates to the newest release, or (`target`) to a version already in `versions/`. */
-  async runUpdate(o: { target?: string; resumed?: boolean } = {}): Promise<UpdateStatus> {
+  async runUpdate(o: { target?: string; resumed?: boolean; auto?: boolean } = {}): Promise<UpdateStatus> {
     if (this.busy) return this.status_;
     this.busy = true;
     try {
@@ -312,9 +317,29 @@ export class Updater {
     this.o.supervisor.nudgeAlerts();
   }
 
+  /**
+   * The supervisor saw a crash loop. Within 24 h of an update whose previous version is still on disk and good, that is
+   * a failed watch: mark the new version BAD, go back, raise the critical alert. Once only: going back clears
+   * lastUpdate, so a crash loop on the old version is left to the supervisor's own alert. Returns true when it acts.
+   */
+  onCrashLoop(): boolean {
+    const last = this.status_.lastUpdate;
+    if (this.busy || !last || this.now() - Date.parse(last.at) > DAY) return false;
+    if (readPointer(this.o.root) !== last.version || this.isBad(last.from) || !this.installedManifest(last.from)) return false;
+    this.busy = true;
+    this.log(`crash loop on ${last.version} within 24 h of the update; going back to ${last.from}`);
+    void this.afterFailedWatch(last.version, last.from, bi("bot dừng bất thường nhiều lần sau cập nhật", "the bot stopped unexpectedly many times after the update"), { from: last.from, to: last.version })
+      .catch((err: unknown) => {
+        this.log(`going back after the crash loop failed: ${msgOf(err)}`);
+        this.ensureRunning();
+      })
+      .finally(() => (this.busy = false));
+    return true;
+  }
+
   // ---------------------------------------------------------------- update
 
-  private async update(o: { target?: string; resumed?: boolean }): Promise<UpdateStatus> {
+  private async update(o: { target?: string; resumed?: boolean; auto?: boolean }): Promise<UpdateStatus> {
     if (existsSync(join(this.dataDir, "MOVED.txt"))) return this.set("failed", bi("Thư mục dữ liệu đã được chuyển sang máy khác; không cập nhật ở đây.", "The data folder has moved to another computer; no update here."));
     const from = readPointer(this.o.root);
     const fromManifest = from !== null ? this.installedManifest(from) : undefined;
@@ -334,6 +359,14 @@ export class Updater {
         return this.set("failed", bi(`Không kiểm tra được bản mới: ${netMsg(err).vi}`, `Could not check for a new version: ${netMsg(err).en}`), base);
       }
       if (!rel || rel.build <= fromManifest.build) return this.set("idle", bi(`Đang dùng bản mới nhất (${from}).`, `Already on the newest version (${from}).`), base);
+      // A person went back from this version: the nightly run leaves it alone until a newer one comes out.
+      const hold = this.hold();
+      if (o.auto && hold && rel.build <= hold.build) {
+        return this.set("idle", bi(
+          `Tự cập nhật bỏ qua bản ${hold.version} vì đã quay lại bản trước; bản mới hơn sẽ được cài tự động. Bấm “Cập nhật bây giờ” để cài lại bản ${hold.version}.`,
+          `The automatic update skips version ${hold.version} because it was rolled back; a newer version will be installed automatically. Press “Update now” to install version ${hold.version} again.`,
+        ), base);
+      }
       if (rel.manifest.node !== this.nodeVersion) return this.set("failed", this.nodeMessage(rel.manifest.node), { ...base, to: rel.version, notesVi: rel.notesVi });
       version = rel.version;
       notesVi = rel.notesVi;
@@ -407,6 +440,7 @@ export class Updater {
     const problem = await this.startAndWatch(version, to);
     if (problem) return this.afterFailedWatch(version, from, problem, to);
     this.prune(version, from);
+    rmSync(this.holdFile(), { force: true });
     return this.set("done", bi(`Đã cập nhật lên bản ${version}.`, `Updated to version ${version}.`), to);
   }
 
@@ -591,9 +625,7 @@ export class Updater {
       const m = VERSION.test(chosen) && chosen !== from && !this.isBad(chosen) ? this.installedManifest(chosen) : undefined;
       if (m && m.node === this.nodeVersion) target = chosen;
     } else {
-      target = this.installed()
-        .filter((x) => x.version !== from && x.manifest.build < fromManifest.build && x.manifest.node === this.nodeVersion)
-        .sort((a, b) => b.manifest.build - a.manifest.build)[0]?.version;
+      target = this.rollbackTarget() || undefined;
     }
     if (target === undefined) return this.set("failed", chosen !== undefined ? bi(`Không dùng được bản ${chosen} trên máy này.`, `Version ${chosen} cannot be used on this computer.`) : bi("Không có bản cũ hơn trên máy để quay lại.", "There is no older version on this computer to go back to."), { from });
     const extra = { from, to: target };
@@ -616,7 +648,40 @@ export class Updater {
       return this.set("failed", bi(`Bản ${target} chạy không ổn (${problem.vi}); đã trở lại bản ${from}.`, `Version ${target} did not run well (${problem.en}); back on version ${from}.`), extra);
     }
     delete this.status_.lastUpdate;
-    return this.set("rolled_back", bi(`Đã quay lại bản ${target}.`, `Back on version ${target}.`), extra);
+    // Undoable both ways: the nightly run skips the version left until a newer one comes out; "Cập nhật bây giờ" reinstalls it.
+    try {
+      writeFileSynced(this.holdFile(), JSON.stringify({ version: from, build: fromManifest.build }));
+    } catch (err) {
+      this.log(`could not write update-hold.json: ${msgOf(err)}`);
+    }
+    return this.set("rolled_back", bi(
+      `Đã quay lại bản ${target}. Tự cập nhật sẽ bỏ qua bản ${from} cho tới khi có bản mới hơn; bấm “Cập nhật bây giờ” để cài lại bản ${from}.`,
+      `Back on version ${target}. The automatic update skips version ${from} until a newer one comes out; press “Update now” to install version ${from} again.`,
+    ), extra);
+  }
+
+  private holdFile(): string {
+    return join(this.dataDir, "update-hold.json");
+  }
+
+  /** The version a person rolled back from (`data/update-hold.json`), if any. */
+  private hold(): { version: string; build: number } | undefined {
+    try {
+      const h = JSON.parse(readFileSync(this.holdFile(), "utf8")) as { version?: unknown; build?: unknown };
+      return typeof h.version === "string" && typeof h.build === "number" ? { version: h.version, build: h.build } : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Where a rollback would go now: the newest good installed version older than the running one. */
+  private rollbackTarget(): string {
+    const from = readPointer(this.o.root);
+    const m = from !== null ? this.installedManifest(from) : undefined;
+    if (from === null || !m) return "";
+    return this.installed()
+      .filter((x) => x.version !== from && x.manifest.build < m.build && x.manifest.node === this.nodeVersion)
+      .sort((a, b) => b.manifest.build - a.manifest.build)[0]?.version ?? "";
   }
 
   // ---------------------------------------------------------------- shared steps
@@ -887,6 +952,7 @@ export class Updater {
       ...(extra.to !== undefined ? { to: extra.to } : {}),
       ...(extra.notesVi !== undefined && extra.notesVi.length > 0 ? { notesVi: extra.notesVi } : {}),
       ...(lastUpdate ? { lastUpdate } : {}),
+      rollbackTo: this.rollbackTarget(),
     };
     this.log(`update ${state}: ${message.en}`);
     this.o.supervisor.pushStatus(this.status_);

@@ -3,9 +3,10 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFile
 import { request } from "node:http";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuditLog, CHANNEL_REASONS, SignInLimit, signInLimitFile, type ChannelStatus } from "@linglot/core";
 import type { SecretMeta, SecretStore } from "@linglot/host";
+import { FakeLauncherLink } from "@linglot/runtime";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { createQrHolder, startAdmin, type AdminDeps, type AdminServer } from "./index.js";
 import { buildSupportZip } from "./support.js";
@@ -510,6 +511,28 @@ describe("pages", () => {
     await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYỂN MÁY" });
     expect(calls).toEqual(["restore:a.tar.gz", "move:15"]);
   });
+
+  it("two presses of Restore or Move while one runs call it once and tell the second to wait", async () => {
+    await login();
+    const calls: string[] = [];
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    deps.restore = async (f) => { calls.push(`restore:${f}`); await gate; };
+    deps.move = async (p) => { calls.push(`move:${p.length}`); await gate; return join(tb.dir, "backups", "move.lglbk"); };
+    mkdirSync(join(tb.dir, "backups"), { recursive: true });
+    writeFileSync(join(tb.dir, "backups", "a.tar.gz"), "x");
+    const first = post("/bao-tri/khoi-phuc", { file: "a.tar.gz", typed: "KHOI PHUC" });
+    await vi.waitFor(() => expect(calls).toHaveLength(1));
+    const again = await post("/bao-tri/khoi-phuc", { file: "a.tar.gz", typed: "KHOI PHUC" });
+    const move = await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYEN MAY" });
+    expect([again.status, move.status]).toEqual([409, 409]);
+    expect(again.body).toContain("đừng bấm lại");
+    release();
+    expect((await first).status).toBe(200);
+    expect(calls).toEqual(["restore:a.tar.gz"]);
+    // The forms disable their button on submit.
+    expect((await get("/bao-tri")).body).toContain('action="/bao-tri/khoi-phuc" data-once');
+  });
 });
 
 describe("Zalo sign-in again and Vietnamese reasons", () => {
@@ -899,7 +922,17 @@ describe("machine move: download on the old machine, upload on the new one", () 
     expect((await send(srv, { path: "/api/status", headers: { authorization: `Bearer ${token}` } })).status).toBe(503);
     expect((await post("/bao-tri/tat-han", {}, false)).status).toBe(403);
     expect(finished).toEqual([]);
-    expect((await post("/bao-tri/tat-han", {})).status).toBe(200);
+    // Downloaded: it asks for the typed word first, a wrong one is refused.
+    let ask = "";
+    await vi.waitFor(async () => {
+      const r = await post("/bao-tri/tat-han", {});
+      expect(r.status).toBe(200);
+      ask = r.body;
+    });
+    expect(ask).toContain("Đã chép tệp chuyển máy sang USB chưa?");
+    expect((await post("/bao-tri/tat-han", { typed: "xong" })).body).toContain("Chưa gõ đúng chữ xác nhận DA CHEP");
+    expect(finished).toEqual([]);
+    expect((await post("/bao-tri/tat-han", { typed: "DA CHEP" })).status).toBe(200);
     expect(finished).toEqual(["stop"]);
   });
 
@@ -998,6 +1031,39 @@ describe("after a restart and other edge cases", () => {
     expect(r.body).toContain("Nhóm cần xác nhận");
     expect(r.body).toContain("Lớp &lt;b&gt;A1&lt;/b&gt; thử");
     expect(r.body).toContain("nhóm lớp chính, lớp A1");
+  });
+
+  it("a rollback names where it goes, goes there once, and the error banner goes once it is done", async () => {
+    await login();
+    const link = new FakeLauncherLink(true);
+    deps.bot = { status: () => tb.bot.status(), services: { ...tb.bot.services, launcher: link } };
+    const now = tb.clock.now();
+    tb.bot.services.alerts.raise({ level: "warn", key: "update-watch:5", titleVi: "Có lỗi sau lần cập nhật gần đây", detailVi: "Công việc lỗi.", titleEn: "Errors after the recent update", detailEn: "A job failed." });
+    // Nothing older on this computer: the button says why it cannot be used.
+    link.emitStatus({ state: "done", messageVi: "Đã cập nhật lên bản 9.9.9-test.", at: new Date(now.getTime() - 60_000).toISOString(), rollbackTo: "" });
+    const none = await get("/bao-tri");
+    expect(none.body).toContain("Sau lần cập nhật gần đây có lỗi");
+    expect(none.body).toMatch(/<button type="submit" class="secondary" disabled>Quay lại bản trước<\/button>/);
+    expect(none.body).toContain("Không có bản cũ hơn trên máy để quay lại");
+    link.emitStatus({ state: "done", messageVi: "Đã cập nhật lên bản 9.9.9-test.", at: new Date(now.getTime() - 60_000).toISOString(), rollbackTo: "9.9.8-test" });
+    const ask = await post("/bao-tri/quay-lai", {});
+    expect(ask.body).toContain("từ bản 9.9.9-test về bản 9.9.8-test");
+    expect(ask.body).toContain('name="from" value="9.9.9-test"');
+    expect(ask.body).toContain('name="to" value="9.9.8-test"');
+    await post("/bao-tri/quay-lai", { confirm: "yes", from: "9.9.9-test", to: "9.9.8-test" });
+    const rollbacks = (): unknown[] => link.sent.filter((m) => m.type === "rollback-request");
+    expect(rollbacks()).toEqual([{ type: "rollback-request", from: "9.9.9-test", to: "9.9.8-test" }]);
+    // The page went back (a new status after the alert): no red banner; a stale second press sends nothing.
+    link.emitStatus({ state: "rolled_back", messageVi: "Đã quay lại bản 9.9.8-test.", at: new Date(now.getTime() + 60_000).toISOString(), from: "9.9.9-test", to: "9.9.8-test", rollbackTo: "9.9.7-test" });
+    expect((await get("/bao-tri")).body).not.toContain("Sau lần cập nhật gần đây có lỗi");
+    await post("/bao-tri/quay-lai", { confirm: "yes", from: "9.9.10-test", to: "9.9.9-test" });
+    expect(rollbacks()).toHaveLength(1);
+    expect((await get("/bao-tri")).body).toContain("không quay lại thêm");
+    // While an update or rollback runs, a press is not "requested".
+    link.emitStatus({ state: "switching", messageVi: "Đang quay lại", at: now.toISOString(), rollbackTo: "9.9.7-test" });
+    await post("/bao-tri/quay-lai", { confirm: "yes", from: "9.9.9-test", to: "9.9.7-test" });
+    expect(rollbacks()).toHaveLength(1);
+    expect((await get("/bao-tri")).body).toContain("Đang có một lần cập nhật hoặc quay lại");
   });
 
   it("asks to confirm an update and shows the notes the launcher sent", async () => {

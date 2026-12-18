@@ -26,6 +26,7 @@ const supervisor: Supervisor = new Supervisor({
   root, dataDir, nodeExe: process.execPath, log, notify,
   onRequest: (m): UpdateStatus => updater.handle(m),
   onJobError: (job, at): void => updater.onJobError(job, at),
+  onCrashLoop: (): boolean => updater.onCrashLoop(),
 });
 const updater: Updater = new Updater({
   root, dataDir, nodeExe: process.execPath, launcherVersion, supervisor, log,

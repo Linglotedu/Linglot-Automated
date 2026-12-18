@@ -19,7 +19,7 @@ const DEFAULT = { auto: true, at: "03:00" };
 export type AutoUpdatePort = {
   /** True while an update or rollback (for example a manual one) is running. */
   readonly running: boolean;
-  runUpdate(): Promise<UpdateStatus>;
+  runUpdate(o?: { auto?: boolean }): Promise<UpdateStatus>;
 };
 
 export type AutoUpdaterOptions = {
@@ -175,7 +175,7 @@ export class AutoUpdater {
     this.auto = true;
     let r: UpdateStatus;
     try {
-      r = await this.o.updater.runUpdate();
+      r = await this.o.updater.runUpdate({ auto: true });
     } finally {
       this.auto = false;
     }
