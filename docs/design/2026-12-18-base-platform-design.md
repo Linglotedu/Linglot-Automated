@@ -28,6 +28,38 @@ From Tri (18/12/2026):
    leaves the bot broken or silently wrong. The safe state is always "the last version that
    worked, with its data".
 
+### Design principle: foolproof (Tri, 18/12/2026)
+
+The people using this are busy and not technical, and they type quickly on a phone. Design every
+part so that a normal mistake either cannot happen, does no harm, or is caught at once with a clear
+next step. In order of preference:
+
+1. **Make the mistake impossible.** Dangerous values are not editable on the page; commands that
+   send or change something only run from an exact command plus approval; family sends are off until
+   cô Hà turns them on; the bot cannot run twice on one Zalo account.
+2. **Make it harmless.** Doing something twice (double click, repeated command, re-running the
+   installer, pressing update again) does nothing extra. Prefer losing a message over sending it twice.
+   Every change a person makes can be undone, and the page says how.
+3. **Catch it and say what to do.** Every refusal, error and alert says, in Vietnamese then English,
+   what happened, what it means for the reader, and the one next step (a button, a word to type,
+   or who to call). Never a stack trace, a code with no words, or silence.
+
+Supporting rules:
+- **Forgiving input, strict action.** Accept what people actually type (missing accents, Telex
+  leftovers, typos, either language, polite words around a command). Guess only for things that
+  just read; anything that sends, changes or deletes needs the exact command and an approval.
+- **Never silently wrong.** When something a person asked for did not happen, they are told. When
+  the bot is down, a person is told within 20 minutes (§6.9).
+- **Safe defaults.** A fresh install, a reset setting or an unknown value falls back to the safest
+  behaviour (test group only, quiet hours on, sends held).
+- **Visible state.** The page and the "trạng thái" command always show what the bot is doing now,
+  what it is waiting for, and what is held.
+- **One obvious way.** One button or command per task, named after its outcome, the same words in
+  the guides, the page and the messages.
+- **Recover by itself when safe, escalate when not.** Reconnect, retry and roll back on their own
+  within limits; past the limit, stop and tell a person exactly what to press.
+- **Every guarantee has a test.** A foolproof rule that no test pins down is a wish (§12).
+
 ### Non-goals for the base
 - Linglot features beyond the two that prove the base works (§11, step 0h).
 - Hosting for other businesses. The platform/pack split makes it possible later; nothing is

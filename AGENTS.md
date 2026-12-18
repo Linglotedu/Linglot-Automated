@@ -214,6 +214,24 @@ page. Typed words take both languages: THAY DOI / CHANGE, KHOI PHUC / RESTORE, C
   people rely on changes (same sections; each links to the other; `test/repo/docs-links.test.ts` checks
   both). A change without its guide update is incomplete.
 
+## Foolproof rules
+
+Design principle (full text: [base platform design §1](docs/design/2026-12-18-base-platform-design.md)):
+a normal mistake by cô Hà or staff either cannot happen, does no harm, or is caught at once with a
+clear next step. Check every change against these before you call it done:
+
+- **Impossible first.** Can the person reach a harmful state from the page, a command or a typo? Remove
+  the path (readonly setting, exact command + approval, safe default) rather than warn about it.
+- **Twice is harmless.** Double clicks, repeated commands, retries, re-running a script: no second send,
+  no second change. Prefer loss over a duplicate.
+- **Undoable.** A person's change can be undone, and the page or reply says how.
+- **Every refusal says what next**, in Vietnamese then English: what happened, what it means, the one
+  next step. No raw errors, no codes without words, no silence when something they asked for failed.
+- **Forgiving input, strict action.** Tolerate typos, missing accents and either language for reading;
+  never guess on anything that sends, changes or deletes.
+- **Same words everywhere.** A button, command or feature has one name in the page, messages and guides.
+- **A test for each guarantee.** Add the test that would fail if the mistake became possible again.
+
 ## Safety list
 
 - **No family sends in Phase 0.** Broadcasts go to the test group only (`broadcastTargets: test-only`);
