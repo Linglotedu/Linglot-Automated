@@ -181,10 +181,15 @@ export class AutoUpdater {
     }
     if (r.state === "done") {
       await this.notify(
-        `[Thông tin] Linglot đã tự cập nhật lên bản ${r.to ?? "mới"}${r.from ? ` (từ bản ${r.from})` : ""}.\n\n[Information] Linglot updated itself to version ${r.to ?? "new"}${r.from ? ` (from version ${r.from})` : ""}.`,
+        `[Thông tin] Linglot đã tự cập nhật lên bản ${r.to ?? "mới"}${r.from ? ` (từ bản ${r.from})` : ""}.\n\n[Information] Linglot updated itself to ${r.to ? `version ${r.to}` : "a new version"}${r.from ? ` (from version ${r.from})` : ""}.`,
       );
     }
-    else if (r.state === "rolled_back" || r.state === "failed") await this.notify(`[Chú ý] Tự cập nhật không thành công: ${r.messageVi}\n\n[Attention] The automatic update did not succeed: ${r.messageEn ?? r.messageVi}`);
+    else if (r.state === "rolled_back" || r.state === "failed") await this.notify(
+      // Both halves only when both languages exist: a status from an older launcher has no English, and is not repeated.
+      r.messageEn !== undefined && r.messageEn !== "" && r.messageEn !== r.messageVi
+        ? `[Chú ý] Tự cập nhật không thành công: ${r.messageVi}\n\n[Attention] The automatic update did not succeed: ${r.messageEn}`
+        : `[Chú ý] Tự cập nhật không thành công: ${r.messageVi}`,
+    );
   }
 
   /**
@@ -194,7 +199,7 @@ export class AutoUpdater {
   async onLauncherRestart(s: UpdateStatus): Promise<void> {
     if (!this.auto) return;
     await this.notify(
-      `[Thông tin] Tự cập nhật: đang thay trình khởi chạy để cài bản ${s.to ?? "mới"}; việc cập nhật tự tiếp tục sau khi khởi động lại.\n\n[Information] Automatic update: replacing the launcher to install version ${s.to ?? "new"}; the update carries on by itself after the restart.`,
+      `[Thông tin] Tự cập nhật: đang thay trình khởi chạy để cài bản ${s.to ?? "mới"}; việc cập nhật tự tiếp tục sau khi khởi động lại.\n\n[Information] Automatic update: replacing the launcher to install ${s.to ? `version ${s.to}` : "a new version"}; the update carries on by itself after the restart.`,
     );
   }
 

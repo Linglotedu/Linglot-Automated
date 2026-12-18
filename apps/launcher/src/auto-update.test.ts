@@ -180,6 +180,18 @@ describe("daily automatic update", () => {
     expect(sent).toHaveLength(2);
   });
 
+  it("never sends a half twice or empty: no English, no version", async () => {
+    updater.result = { state: "done", messageVi: "Đã cập nhật.", at: "" };
+    auto.start();
+    timers.advanceTo("2026-12-18T20:00:00Z");
+    await auto.idle();
+    expect(sent).toEqual(["[Thông tin] Linglot đã tự cập nhật lên bản mới.\n\n[Information] Linglot updated itself to a new version."]);
+    updater.result = { state: "failed", messageVi: "Không tải được bản mới.", at: "" };
+    timers.advanceTo("2026-12-19T20:00:00Z");
+    await auto.idle();
+    expect(sent[1]).toBe("[Chú ý] Tự cập nhật không thành công: Không tải được bản mới.");
+  });
+
   it("skips a day when the PC slept through the time and woke up more than 30 minutes late", async () => {
     auto.start();
     timers.advanceTo("2026-12-18T19:00:00Z");
