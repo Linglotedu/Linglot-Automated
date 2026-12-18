@@ -334,9 +334,12 @@ export class Supervisor {
     }, HEARTBEAT_CHECK_MS);
   }
 
-  /** Restarts the bot when `health.json` is older than 3 min (10 min while it is starting or waiting for a QR scan). */
+  /** Restarts the bot when `health.json` is older than 3 min (10 min while it is starting or waiting for a QR scan); never after a move. */
   checkHeartbeat(): void {
     if (!this.child || this.intent !== "none") return;
+    // A bot that wrote MOVED.txt has stopped its own work on purpose and only serves the move file until the person
+    // stops the service (or the PC restarts): its silence is not a hang.
+    if (existsSync(this.movedFile)) return;
     const now = this.timers.now();
     let at = 0;
     let phase = "starting";

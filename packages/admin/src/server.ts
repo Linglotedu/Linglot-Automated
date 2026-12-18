@@ -1,7 +1,7 @@
 import { createReadStream, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import type { Clock } from "@linglot/core";
+import { isMoved, type Clock } from "@linglot/core";
 import { apiCheck, apiLauncher, apiStatus, type ApiReply } from "./api.js";
 import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, ensureToken, hostAllowed, parseCookies, safeEqual, whoamiProof } from "./auth.js";
 import type { Page, PageCtx, PageResult } from "./ctx.js";
@@ -9,11 +9,12 @@ import type { AdminDeps, AdminLog } from "./deps.js";
 import { html } from "./html.js";
 import { APP_JS, CSS, renderPage } from "./layout.js";
 import { featuresRoutes } from "./pages/features.js";
-import { maintenanceRoutes } from "./pages/maintenance.js";
+import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.js";
 import { settingsRoutes } from "./pages/settings.js";
 import { statusRoutes } from "./pages/status.js";
 import { zaloRoutes } from "./pages/zalo.js";
 import { SignInLimit } from "./sign-in-limit.js";
+import { MAX_UPLOAD_BYTES, receiveMoveUpload } from "./upload.js";
 
 export type StartAdminOptions = {
   /** 0 picks a free port (tests). */
@@ -24,6 +25,8 @@ export type StartAdminOptions = {
   deps: AdminDeps;
   clock: Clock;
   log: AdminLog;
+  /** Largest machine-move file the page accepts (default 2 GB; tests set less). */
+  maxUploadBytes?: number;
 };
 
 export type AdminServer = {
@@ -35,6 +38,8 @@ export type AdminServer = {
 
 const ROUTES: Record<string, Page> = { ...statusRoutes, ...zaloRoutes, ...featuresRoutes, ...settingsRoutes, ...maintenanceRoutes };
 const MAX_BODY = 64 * 1024;
+/** The machine-move file upload: the raw file as the body, the CSRF value in a header (admin.js sends it). */
+export const UPLOAD_PATH = "/bao-tri/tai-len";
 const CSP = "default-src 'self'; img-src 'self' data:; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 const text = (res: ServerResponse, status: number, body: string, type = "text/plain; charset=utf-8", extra: Record<string, string | string[]> = {}): void => {
@@ -123,14 +128,36 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     }
     if (!viaBearer && !viaCookie) return text(res, 401, "Cần mã truy cập. Mở Bảng điều khiển bằng biểu tượng trên màn hình nền.\n");
 
-    if (isApi) return void (await handleApi(res, method, url.pathname, deps));
+    // After a machine move the bot has stopped: the page only hands out the move file and can stop the service.
+    const moved = isMoved(deps.dataDir);
+    if (isApi) {
+      if (moved) return text(res, 503, JSON.stringify({ error: "moved" }), "application/json; charset=utf-8");
+      return void (await handleApi(res, method, url.pathname, deps));
+    }
 
     if (method !== "GET" && method !== "POST") return text(res, 405, "Không hỗ trợ.\n", "text/plain; charset=utf-8", { allow: "GET, POST" });
 
     if (method === "GET" && url.pathname === "/static/admin.css") return text(res, 200, CSS, "text/css; charset=utf-8");
     if (method === "GET" && url.pathname === "/static/admin.js") return text(res, 200, APP_JS, "text/javascript; charset=utf-8");
 
-    const page = ROUTES[url.pathname];
+    if (method === "POST" && url.pathname === UPLOAD_PATH && !moved) {
+      if (!safeEqual(firstHeader(req.headers["x-csrf"]), csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, "Yêu cầu không hợp lệ (thiếu mã CSRF). Tải lại trang rồi thử lại.\n");
+      const up = await receiveMoveUpload(req, { dataDir: deps.dataDir, now: clock.now(), maxBytes: o.maxUploadBytes ?? MAX_UPLOAD_BYTES });
+      if (!up.ok) {
+        log.warn({ status: up.status }, "machine-move upload refused");
+        return text(res, up.status, `${up.messageVi}\n`);
+      }
+      log.info({ bytes: up.bytes }, "machine-move file uploaded");
+      flashes.push({ textVi: `Đã tải tệp chuyển máy lên (${up.name}). Giờ mở “Khôi phục từ một bản sao lưu” bên dưới, chọn tệp này, nhập mật khẩu chuyển máy và gõ KHOI PHUC.` });
+      return text(res, 200, "ok\n");
+    }
+
+    let page = moved ? movedRoutes[url.pathname] : ROUTES[url.pathname];
+    if (moved && !page) {
+      if (method === "POST") return text(res, 409, "Bot đã chuyển sang máy khác nên không làm việc này nữa. Tải lại trang.\n");
+      if (!ROUTES[url.pathname]) return text(res, 404, "Không có trang này.\n");
+      page = movedPage;
+    }
     if (!page) return text(res, 404, "Không có trang này.\n");
     const handler = method === "POST" ? page.post?.bind(page) : page.get?.bind(page);
     if (!handler) return text(res, 405, "Không hỗ trợ.\n", "text/plain; charset=utf-8", { allow: method === "POST" ? "GET" : "POST" });
@@ -176,6 +203,8 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       }),
   };
 }
+
+const firstHeader = (h: string | string[] | undefined): string | undefined => (Array.isArray(h) ? h[0] : h);
 
 /** A download: the name is ours (a file we listed), ASCII, so it goes into the header as it is. */
 function sendFile(res: ServerResponse, f: { path: string; name: string; type: string }): void {

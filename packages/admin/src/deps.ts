@@ -47,8 +47,17 @@ export type AdminDeps = {
    * `data/backups`; the implementation joins it with that folder and must stop the bot first (whole-file restore, M6).
    */
   restore?(file: string, passphrase?: string): Promise<void>;
-  /** Prepares a machine move (encrypted archive with secrets, MOVED.txt, service disabled and stopped). Returns the archive path. */
+  /**
+   * Prepares a machine move: encrypted archive with secrets in `data/backups`, MOVED.txt, service disabled, and the
+   * bot's own work stopped (Zalo, jobs, database). The process keeps serving the page; `finishMove` stops it.
+   * Returns the archive path.
+   */
   move?(passphrase: string): Promise<string>;
+  /**
+   * After a move the page stays up (the bot itself has stopped) so the move file can be downloaded; this stops the
+   * service for good once the person has it.
+   */
+  finishMove?(): Promise<void>;
   /** E-mails the support bundle through the e-mail alert sink. "skipped" when e-mail is not set up. */
   sendSupport?(mail: SupportMail): Promise<"sent" | "skipped">;
 };

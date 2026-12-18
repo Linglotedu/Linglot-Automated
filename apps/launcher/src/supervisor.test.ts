@@ -272,6 +272,19 @@ describe("heartbeat watch", () => {
     expect(children).toHaveLength(2);
   });
 
+  it("leaves a bot alone that has written MOVED.txt (it is handing the move file over), and idles once it exits", () => {
+    make().start();
+    const first = last();
+    beat("stopping");
+    writeFileSync(data("MOVED.txt"), "đã chuyển");
+    timers.advance(60 * 60_000);
+    expect(first.sent).toEqual([]);
+    expect(first.killed).toBe(false);
+    first.exit(0);
+    timers.advance(60 * 60_000);
+    expect(children).toHaveLength(1);
+  });
+
   it("leaves a fresh heartbeat alone", () => {
     make().start();
     for (let i = 0; i < 10; i++) {

@@ -3,7 +3,7 @@ import { foldVi } from "@linglot/core";
 import { msgOf, type Page, type PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { ago, formatVn, hiddenCsrf } from "../layout.js";
-import { newestFile, sizeVi, SUPPORT_RE } from "../files.js";
+import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
 import { backupFiles } from "../status-model.js";
 import { buildSupportZip } from "../support.js";
 
@@ -15,6 +15,7 @@ const MOVE_WORD = "chuyen may";
 const DAY = 86_400_000;
 const size = sizeVi;
 const supportDir = (ctx: PageCtx): string => join(ctx.deps.dataDir, "support");
+const backupsDir = (ctx: PageCtx): string => join(ctx.deps.dataDir, "backups");
 
 function recentAlerts(ctx: PageCtx): AlertRowDb[] {
   return ctx.deps.bot.services.db.prepare("SELECT at, level, key, title_vi, detail_vi, repeat_count FROM alerts ORDER BY id DESC LIMIT 20").all() as AlertRowDb[];
@@ -43,7 +44,14 @@ function backupSection(ctx: PageCtx): Safe {
 <div class="row">${post(ctx, "/bao-tri/sao-luu", "Sao lưu ngay")}</div>
 ${files.length === 0 ? html`<p>Chưa có bản sao lưu nào.</p>` : html`<table><tr><th>Tệp</th><th>Lúc</th><th>Cỡ</th></tr>
 ${files.slice(0, 10).map((f) => html`<tr><td>${f.name}</td><td>${formatVn(f.at)} (${ago(f.at, now)})</td><td>${size(f.bytes)}</td></tr>`)}</table>`}
-<details><summary>Khôi phục từ một bản sao lưu</summary>
+<h3>Nhận dữ liệu từ máy cũ (làm trên máy mới)</h3>
+<form method="post" action="/bao-tri/tai-len" data-upload>${hiddenCsrf(ctx.csrf)}
+<p>Chọn tệp chuyển máy (<code>linglot-move-….lglbk</code>) đã chép từ máy cũ, ví dụ trong USB hoặc thư mục Tải về, rồi bấm “Tải tệp chuyển máy lên”. Sau đó dùng “Khôi phục từ một bản sao lưu” bên dưới.</p>
+<label for="moveUpload">Tệp chuyển máy</label><input id="moveUpload" type="file" name="file" accept=".lglbk">
+<div class="row"><button type="submit">Tải tệp chuyển máy lên</button></div>
+<p class="muted" data-status role="status"></p>
+<noscript><p class="fix">Cần bật JavaScript trong trình duyệt để tải tệp lên.</p></noscript></form>
+<details id="khoi-phuc"><summary>Khôi phục từ một bản sao lưu</summary>
 ${ctx.deps.restore ? html`<form method="post" action="/bao-tri/khoi-phuc">${hiddenCsrf(ctx.csrf)}
 <p class="fix">Khôi phục thay toàn bộ dữ liệu hiện tại bằng bản đã chọn. Dữ liệu sau thời điểm đó sẽ mất.</p>
 <label for="restoreFile">Bản sao lưu</label><select id="restoreFile" name="file">${files.map((f) => html`<option value="${f.name}">${f.name} — ${formatVn(f.at)}</option>`)}</select>
@@ -185,8 +193,8 @@ const move: Page = {
     else if (pass !== (ctx.form.get("passphrase2") ?? "")) ctx.flash("Hai lần nhập mật khẩu không giống nhau.", true);
     else {
       try {
-        const file = await ctx.deps.move(pass);
-        ctx.flash(`Đã tạo tệp chuyển máy: ${file}. Bot sẽ dừng trên máy này.`);
+        await ctx.deps.move(pass);
+        ctx.flash("Đã tạo tệp chuyển máy. Bot đã dừng trên máy này.");
       } catch (err) {
         ctx.log.error({ err }, "move failed");
         ctx.flash("Chuyển máy không thành công. Bấm “Báo lỗi cho Tri”.", true);
@@ -253,6 +261,53 @@ const supportDownload: Page = {
   },
 };
 
+const moveDownload: Page = {
+  titleVi: "Chuyển máy",
+  get(ctx) {
+    const f = newestFile(backupsDir(ctx), MOVE_RE);
+    if (!f) return { status: 404, body: html`<h2>Không có tệp chuyển máy</h2><p>Chưa có tệp chuyển máy nào trên máy này.</p>` };
+    ctx.log.info({ bytes: f.bytes }, "machine-move file downloaded from the admin page");
+    return { file: { path: f.path, name: f.name, type: "application/octet-stream" } };
+  },
+};
+
+/** What every page shows once the data folder is marked moved: the move file to take away, and the stop button. */
+export const movedPage: Page = {
+  titleVi: "Chuyển máy",
+  get(ctx) {
+    const f = newestFile(backupsDir(ctx), MOVE_RE);
+    return {
+      body: html`<h2>Đã tạo tệp chuyển máy</h2>
+<div class="light ok"><span class="mark">✔</span><div><strong>Bot đã dừng trên máy này</strong>Bot không nhận và không gửi tin nữa, và sẽ không chạy lại trên máy này.</div></div>
+${f ? html`<ol>
+<li>Bấm “Tải tệp chuyển máy về”. Trình duyệt lưu tệp <strong>${f.name}</strong> (${sizeVi(f.bytes)}) vào thư mục Tải về (Downloads).</li>
+<li>Chép tệp đó từ thư mục Tải về sang USB.</li>
+<li>Khi đã chép xong, bấm “Tắt hẳn bot trên máy này”.</li>
+</ol>
+<p><a class="button" href="/bao-tri/tep-chuyen-may/tai-ve" download>Tải tệp chuyển máy về</a></p>` : html`<div class="light bad"><span class="mark">✖</span><div><strong>Không tìm thấy tệp chuyển máy</strong>Chụp màn hình trang này gửi Tri.</div></div>`}
+<p>Tệp đã được mã hoá bằng mật khẩu chuyển máy; không có mật khẩu thì không mở được.</p>
+${post(ctx, "/bao-tri/tat-han", "Tắt hẳn bot trên máy này", "", "secondary")}`,
+    };
+  },
+};
+
+const finishMove: Page = {
+  titleVi: "Chuyển máy",
+  async post(ctx) {
+    if (!ctx.deps.finishMove) return { body: html`<h2>Đã chuyển máy</h2><p>Bot trên máy này đã dừng. Có thể đóng trang này.</p>` };
+    try {
+      await ctx.deps.finishMove();
+    } catch (err) {
+      ctx.log.error({ err }, "stopping the service after a move failed");
+      return { body: html`<h2>Chưa tắt hẳn được</h2><p>Bot đã dừng nhưng chưa tắt hẳn được. Khởi động lại máy tính một lần; bot sẽ không chạy lại trên máy này.</p>` };
+    }
+    return { body: html`<h2>Đang tắt hẳn bot trên máy này</h2><p>Có thể đóng trang này. Bảng điều khiển trên máy này sẽ không mở được nữa; đó là bình thường.</p>` };
+  },
+};
+
+/** The only pages that answer once the data folder is marked moved (everything else shows `movedPage`). */
+export const movedRoutes: Record<string, Page> = { "/bao-tri/tep-chuyen-may/tai-ve": moveDownload, "/bao-tri/tat-han": finishMove };
+
 export const maintenanceRoutes: Record<string, Page> = {
   "/bao-tri": main,
   "/bao-tri/cap-nhat": requestUpdate,
@@ -263,4 +318,5 @@ export const maintenanceRoutes: Record<string, Page> = {
   "/bao-tri/bao-loi": supportBundle,
   "/bao-tri/bao-loi/tai-ve": supportDownload,
   "/bao-tri/chay-lai": resumeJob,
+  "/bao-tri/tep-chuyen-may/tai-ve": moveDownload,
 };

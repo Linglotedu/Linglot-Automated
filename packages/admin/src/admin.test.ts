@@ -531,6 +531,76 @@ describe("downloads (support bundle)", () => {
   });
 });
 
+describe("machine move: download on the old machine, upload on the new one", () => {
+  beforeEach(login);
+
+  const rawPost = (path: string, body: Buffer, headers: Record<string, string>): Promise<Res> =>
+    send(srv, { method: "POST", path, headers: { cookie, "content-type": "application/octet-stream", ...headers }, body: body as unknown as string });
+  const moveFile = Buffer.concat([Buffer.from("LGLBK1"), Buffer.alloc(4096, 7)]);
+
+  it("after a move the page serves only the move file and the stop button; nothing else touches the bot", async () => {
+    const finished: string[] = [];
+    deps.finishMove = () => (finished.push("stop"), Promise.resolve());
+    mkdirSync(join(tb.dir, "backups"), { recursive: true });
+    writeFileSync(join(tb.dir, "backups", "linglot-move-20261218T020000.lglbk"), moveFile);
+    writeFileSync(join(tb.dir, "MOVED.txt"), "đã chuyển");
+    for (const path of ["/", "/cai-dat", "/zalo", "/bao-tri"]) {
+      const r = await get(path);
+      expect(r.status, path).toBe(200);
+      expect(r.body).toContain("Đã tạo tệp chuyển máy");
+      expect(r.body).toContain("Tải tệp chuyển máy về");
+      expect(r.body).toContain("linglot-move-20261218T020000.lglbk</strong> (5 KB");
+      expect(r.body).toContain("Tắt hẳn bot trên máy này");
+    }
+    const dl = await new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; bytes: Buffer }>((resolve, reject) => {
+      const req = request({ host: "127.0.0.1", port: srv.port, path: "/bao-tri/tep-chuyen-may/tai-ve", headers: { host: `127.0.0.1:${srv.port}`, cookie } }, (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c: Buffer) => chunks.push(c));
+        res.on("end", () => resolve({ status: res.statusCode ?? 0, headers: res.headers, bytes: Buffer.concat(chunks) }));
+      });
+      req.on("error", reject);
+      req.end();
+    });
+    expect(dl.status).toBe(200);
+    expect(dl.headers["content-disposition"]).toBe('attachment; filename="linglot-move-20261218T020000.lglbk"');
+    expect(dl.bytes.equals(moveFile)).toBe(true);
+    expect((await post("/bao-tri/sao-luu", {})).status).toBe(409);
+    expect(backups).toHaveLength(0);
+    expect((await send(srv, { path: "/api/status", headers: { authorization: `Bearer ${token}` } })).status).toBe(503);
+    expect((await post("/bao-tri/tat-han", {}, false)).status).toBe(403);
+    expect(finished).toEqual([]);
+    expect((await post("/bao-tri/tat-han", {})).status).toBe(200);
+    expect(finished).toEqual(["stop"]);
+  });
+
+  it("accepts an encrypted move file uploaded from the browser and lists it for restore", async () => {
+    const calls: string[] = [];
+    deps.restore = (f, pass) => (calls.push(`${f}:${pass}`), Promise.resolve());
+    expect((await get("/bao-tri")).body).toContain("Tải tệp chuyển máy lên");
+    expect((await rawPost("/bao-tri/tai-len", moveFile, {})).status).toBe(403);
+    const ok = await rawPost("/bao-tri/tai-len", moveFile, { "x-csrf": csrf });
+    expect(ok.status).toBe(200);
+    const listed = readdirSync(join(tb.dir, "backups"));
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).toMatch(/^linglot-move-tai-len-\d{8}T\d{6}\.lglbk$/);
+    expect(readFileSync(join(tb.dir, "backups", listed[0] ?? "")).equals(moveFile)).toBe(true);
+    const page = await get("/bao-tri");
+    expect(page.body).toContain("Đã tải tệp chuyển máy lên");
+    expect(page.body).toContain(`<option value="${listed[0]}">`);
+    await post("/bao-tri/khoi-phuc", { file: listed[0] ?? "", passphrase: "matkhau-dai-123", typed: "KHOI PHUC" });
+    expect(calls).toEqual([`${listed[0]}:matkhau-dai-123`]);
+  });
+
+  it("refuses a file that is not an encrypted Linglot backup, and one over the size limit, leaving nothing behind", async () => {
+    expect((await rawPost("/bao-tri/tai-len", Buffer.from("PK\u0003\u0004 not ours"), { "x-csrf": csrf })).status).toBe(400);
+    await srv.close();
+    srv = await startAdmin({ port: 0, host: "127.0.0.1", tokenFile: join(tb.dir, "config", "admin-token"), deps, clock: tb.clock, log: { info() {}, warn() {}, error() {} }, maxUploadBytes: 1000 });
+    expect((await rawPost("/bao-tri/tai-len", moveFile, { "x-csrf": csrf })).status).toBe(413);
+    const left = existsSync(join(tb.dir, "backups")) ? readdirSync(join(tb.dir, "backups")) : [];
+    expect(left).toEqual([]);
+  });
+});
+
 describe("after a restart and other edge cases", () => {
   it("keeps old cookies and open pages valid across a restart, and re-issues the CSRF cookie on every page", async () => {
     await login();

@@ -77,10 +77,28 @@ ${o.body}
 </html>`.value;
 }
 
-/** The only script: reloads the page every few seconds while a page asks for it (the Zalo QR). */
+/**
+ * The only script: reloads the page every few seconds while a page asks for it (the Zalo QR), and sends the chosen
+ * machine-move file as the raw request body (a plain form cannot stream a large file to this server).
+ */
 export const APP_JS = `(function () {
   var s = document.body.getAttribute("data-refresh");
   if (s) { setTimeout(function () { location.reload(); }, Number(s) * 1000); }
+  var f = document.querySelector("form[data-upload]");
+  if (!f) return;
+  f.addEventListener("submit", function (e) {
+    e.preventDefault();
+    var input = f.querySelector("input[type=file]");
+    var say = f.querySelector("[data-status]");
+    var button = f.querySelector("button");
+    var file = input && input.files && input.files[0];
+    if (!file) { say.textContent = "Chưa chọn tệp."; return; }
+    button.disabled = true;
+    say.textContent = "Đang tải lên, đừng đóng trang…";
+    fetch(f.getAttribute("action"), { method: "POST", headers: { "content-type": "application/octet-stream", "x-csrf": f.querySelector("input[name=_csrf]").value }, body: file })
+      .then(function (r) { return r.text().then(function (t) { if (!r.ok) { throw new Error(t); } location.href = "/bao-tri#khoi-phuc"; }); })
+      .catch(function (err) { button.disabled = false; say.textContent = (err && err.message) || "Tải lên không thành công."; });
+  });
 })();
 `;
 

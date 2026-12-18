@@ -269,6 +269,43 @@ describe("admin page wiring", () => {
   });
 });
 
+describe("machine move from the page", () => {
+  it("makes the encrypted file, stops the bot but keeps the page up to download it, then asks the process to end", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    let restarted = 0;
+    const machine = loadMachineConfig(dir);
+    const admin = await startAdminForBot({
+      bot, channel, host: createHost(machine, dir, { warn: () => {} }), machine: bot.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
+      pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0,
+      requestRestart: () => restarted++,
+    });
+    try {
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const base = `http://127.0.0.1:${admin.port}`;
+      const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+      const form = (fields: Record<string, string>) => ({ method: "POST", redirect: "manual" as const, headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: csrf, ...fields }).toString() });
+      expect((await fetch(`${base}/bao-tri/chuyen-may`, form({ passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYEN MAY" }))).status).toBe(303);
+      expect(bot.status().phase).toBe("stopped");
+      expect(existsSync(join(dir, "MOVED.txt"))).toBe(true);
+      expect(restarted).toBe(0);
+      const page = await (await fetch(`${base}/`, { headers: { cookie } })).text();
+      expect(page).toContain("Đã tạo tệp chuyển máy. Bot đã dừng trên máy này.");
+      expect(page).toContain("Tải tệp chuyển máy về");
+      const file = await fetch(`${base}/bao-tri/tep-chuyen-may/tai-ve`, { headers: { cookie } });
+      expect(file.status).toBe(200);
+      expect(file.headers.get("content-disposition")).toMatch(/^attachment; filename="linglot-move-\d{8}T\d{6}\.lglbk"$/);
+      expect(Buffer.from(await file.arrayBuffer()).subarray(0, 6).toString("latin1")).toBe("LGLBK1");
+      expect((await fetch(`${base}/bao-tri/tat-han`, form({}))).status).toBe(200);
+      expect(restarted).toBe(1);
+    } finally {
+      await admin.close();
+    }
+  });
+});
+
 describe("command line", () => {
   let out: string[];
   let err: string[];

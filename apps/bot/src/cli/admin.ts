@@ -21,7 +21,10 @@ export type StartAdminForBotOptions = {
   loadOptions: () => LoadPackOptions;
   /** 0 picks a free port (tests). */
   port: number;
-  /** Called when a restore has finished (or failed after the bot was stopped): the process must exit so the launcher starts it again. */
+  /**
+   * Called when a restore has finished (or failed after the bot was stopped), or a move is finished: the process must
+   * exit, so the launcher starts it again (after a move it idles on MOVED.txt).
+   */
   requestRestart: () => void;
 };
 
@@ -70,7 +73,21 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
         o.requestRestart();
       }
     },
-    move: (passphrase) => prepareMove({ dataDir, db: s.db, host: moveHost(host), passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host }),
+    // The move stops the bot's own work but not the process: the page stays up to hand out the move file (the data
+    // folder is unreadable for the person), and `finishMove` stops the service once they have it. The launcher leaves
+    // a bot alone once MOVED.txt exists, and the disabled service does not start again after a reboot.
+    move: async (passphrase) => {
+      const file = await prepareMove({ dataDir, db: s.db, host: { ...moveHost(host), stopService: () => Promise.resolve() }, passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
+      await bot.stop();
+      return file;
+    },
+    finishMove: async () => {
+      try {
+        await moveHost(host).stopService();
+      } finally {
+        o.requestRestart();
+      }
+    },
     sendSupport: (m) => email.sendFile({ subject: m.subjectVi, text: m.textVi, file: m.file, filename: m.file.split(/[\\/]/).pop() ?? "bao-loi.zip" }),
   };
   const srv = await startAdmin({ port: o.port, host: "127.0.0.1", tokenFile: join(dataDir, "config", "admin-token"), deps, clock, log: s.log });
