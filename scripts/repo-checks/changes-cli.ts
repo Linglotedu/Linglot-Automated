@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { missingChangeNote, parseNote } from "./changes.js";
+import { checkNewNote, missingChangeNote } from "./changes.js";
 const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
 
 function git(...args: string[]): string {
@@ -31,7 +31,7 @@ for (const line of git("diff", "--name-status", "--no-renames", base, "HEAD").sp
 const problems: string[] = [];
 for (const path of added.filter((p) => !p.endsWith("/README.md"))) {
   try {
-    parseNote(readFileSync(join(repoRoot, path), "utf8"));
+    checkNewNote(readFileSync(join(repoRoot, path), "utf8"));
   } catch (error) {
     problems.push(`${path}: ${(error as Error).message}`);
   }

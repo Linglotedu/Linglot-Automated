@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { missingChangeNote, parseNote } from "../../scripts/repo-checks/changes.js";
+import { checkNewNote, missingChangeNote, parseNote } from "../../scripts/repo-checks/changes.js";
 
 describe("missingChangeNote", () => {
   it("asks for a note when a pack file changed", () => {
@@ -42,5 +42,25 @@ describe("parseNote", () => {
   it("rejects missing front matter and an empty body", () => {
     expect(() => parseNote("Đổi")).toThrow(/front matter/);
     expect(() => parseNote("---\nkind: fix\n---\n  \n")).toThrow(/body/);
+  });
+});
+
+describe("checkNewNote (a note added since the last release)", () => {
+  it("accepts Vietnamese, a <!-- en --> line, then English (each part may have paragraphs)", () => {
+    const note = checkNewNote("---\nkind: fix\n---\nSửa lỗi A.\n\nĐoạn hai.\n<!-- en -->\nFixed A.\n\nSecond paragraph.\n");
+    expect(note.kind).toBe("fix");
+  });
+
+  it("accepts CRLF files", () => {
+    expect(checkNewNote("---\r\nkind: fix\r\n---\r\nSửa lỗi.\r\n<!-- en -->\r\nFixed.\r\n").kind).toBe("fix");
+  });
+
+  it("refuses a note without the <!-- en --> marker, even when it has an English paragraph", () => {
+    expect(() => checkNewNote("---\nkind: fix\n---\nSửa lỗi.\n\nFixed.\n")).toThrow(/<!-- en -->/);
+  });
+
+  it("refuses an empty English or Vietnamese part", () => {
+    expect(() => checkNewNote("---\nkind: fix\n---\nSửa lỗi.\n<!-- en -->\n   \n")).toThrow(/English/);
+    expect(() => checkNewNote("---\nkind: fix\n---\n<!-- en -->\nFixed.\n")).toThrow(/Vietnamese/);
   });
 });

@@ -8,3 +8,6 @@ Mỗi lần bot tạo mã QR Zalo mới đều được đếm, kể cả khi kh
 giờ); nút “Đăng nhập lại” chỉ hiện khi bot đã ngừng kết nối. Khi chuyển máy, bot luôn dừng hẳn trước khi đưa
 tệp ra. Lần tạm dừng tự cập nhật được giữ cả khi trình khởi chạy khởi động lại; máy ngủ qua giờ cập nhật thì
 để sang hôm sau. Tải tệp chuyển máy lên cần đủ chỗ trống trên ổ đĩa và chỉ giữ 2 tệp mới nhất.
+<!-- en -->
+“Edit settings” now shows only the settings you may change, with Vietnamese names. Sending limits and quiet hours need THAY DOI typed to confirm; important settings (storing parents' message text, where notices go, the AI provider…) are view only, and Tri changes them. Sending limits have a safe ceiling.
+Every new Zalo QR code the bot makes is counted, even across restarts (at most 1 every 2 minutes, 5 an hour); the “Sign in again” button shows only when the bot has stopped connecting. During a computer move, the bot always stops completely before handing out the file. A pause of automatic updates is kept when the launcher restarts; a computer asleep through the update time waits until the next day. Uploading a move file needs enough free disk space, and only the 2 newest files are kept.
