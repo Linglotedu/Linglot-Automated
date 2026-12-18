@@ -137,6 +137,11 @@ describe("CommandBus", () => {
     expect((await bus.run({ ...cmd({ name: "i" }), action: "x/step" })).status).toBe("done");
   });
 
+  it("refuses an action that describes its approval in one language only", () => {
+    expect(() => bus.register(greet({ id: "x/d1", describeVi: () => "Gửi?" }))).toThrow(/describeVi and describeEn/);
+    expect(() => bus.register(greet({ id: "x/d2", describeVi: () => "Gửi?", describeEn: () => "Send?" }))).not.toThrow();
+  });
+
   it("refuses to register an 'everyone' action that asks for approval or lacks noConfirm", () => {
     expect(() => bus.register(greet({ id: "x/e1", permission: ["everyone"] }))).toThrow(/noConfirm/);
     expect(() => bus.register(greet({ id: "x/e2", permission: ["everyone"], noConfirm: true, requiresApproval: { role: "bql" } }))).toThrow(/noConfirm/);

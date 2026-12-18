@@ -54,6 +54,26 @@ function topLevelNames(source: string): string[] {
   return [...names].sort();
 }
 
+/**
+ * Every data name a template reads, with the lists it sits in (`items[].code`, `items[].#if confirmed`), so a branch
+ * or a field dropped inside an `#each` body is caught too.
+ */
+function allNames(source: string): string[] {
+  const names = new Set<string>();
+  const stack: { kind: "each" | "if"; name: string }[] = [];
+  const scope = (): string => stack.filter((s) => s.kind === "each").map((s) => `${s.name}[].`).join("");
+  for (const m of source.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)) {
+    const tag = m[1]!;
+    const open = /^#(each|if)\s+(\S+)$/.exec(tag);
+    if (open) {
+      names.add(`${scope()}#${open[1]} ${open[2]}`);
+      stack.push({ kind: open[1] as "each" | "if", name: open[2]! });
+    } else if (/^\/(each|if)$/.test(tag)) stack.pop();
+    else names.add(`${scope()}${tag}`);
+  }
+  return [...names].sort();
+}
+
 const mdNames = (dir: string): string[] => (existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".md")).map((f) => f.slice(0, -3)).sort() : []);
 
 describe("templates in both languages", () => {
@@ -69,8 +89,10 @@ describe("templates in both languages", () => {
     expect(vi.length, "no Vietnamese templates").toBeGreaterThan(0);
     expect(en, "a template exists in one language only").toEqual(vi);
     for (const name of vi) {
-      const a = topLevelNames(readFileSync(join(root, "vi", `${name}.md`), "utf8"));
-      const b = topLevelNames(readFileSync(join(root, "en", `${name}.md`), "utf8"));
+      const a = allNames(readFileSync(join(root, "vi", `${name}.md`), "utf8"));
+      const b = allNames(readFileSync(join(root, "en", `${name}.md`), "utf8"));
+      // The top-level names too (the same rule as the core's templateVariables).
+      expect(topLevelNames(readFileSync(join(root, "en", `${name}.md`), "utf8"))).toEqual(topLevelNames(readFileSync(join(root, "vi", `${name}.md`), "utf8")));
       expect(b, `vi/${name}.md and en/${name}.md read different data`).toEqual(a);
     }
     // One sample serves both languages: it lives beside the Vietnamese file only.
@@ -81,5 +103,7 @@ describe("templates in both languages", () => {
   it("finds a template that reads other data in its English version", () => {
     expect(topLevelNames("{{a}} {{#each xs}}{{y}}{{/each}}")).toEqual(["a", "xs"]);
     expect(topLevelNames("{{a}} {{#if f}}{{b.c}}{{/if}}")).toEqual(["a", "b", "f"]);
+    // A branch dropped inside a list is a difference too.
+    expect(allNames("{{#each items}}{{#if x}}{{code}}{{/if}}{{/each}}")).not.toEqual(allNames("{{#each items}}{{code}}{{/each}}"));
   });
 });

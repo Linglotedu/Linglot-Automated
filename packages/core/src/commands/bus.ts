@@ -94,6 +94,10 @@ export class CommandBus {
     if (a.permission.includes("everyone") && (a.requiresApproval !== undefined || a.noConfirm !== true)) {
       throw new Error(`Action "${a.id}" has permission "everyone", so it must set noConfirm and may not require approval`);
     }
+    // An approval is read in both languages: an action that describes itself does so in Vietnamese and English.
+    if ((a.describeVi === undefined) !== (a.describeEn === undefined)) {
+      throw new Error(`Action "${a.id}" must give describeVi and describeEn together`);
+    }
     if (this.actions.has(a.id)) throw new Error(`Action "${a.id}" is already registered`);
     this.actions.set(a.id, a);
   }

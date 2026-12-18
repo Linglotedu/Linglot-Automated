@@ -60,7 +60,7 @@ function build(): void {
   bus.register(
     defineAction({
       id: "x/broadcast", feature: "x", args: z.object({ text: z.string() }), permission: ["role:bql"],
-      idempotencyKey: (a) => `bc:${a.text}`, requiresApproval: { role: "bql" }, describeVi: (a) => `Gửi "${a.text}" tới các nhóm?`,
+      idempotencyKey: (a) => `bc:${a.text}`, requiresApproval: { role: "bql" }, describeVi: (a) => `Gửi "${a.text}" tới các nhóm?`, describeEn: (a) => `Send "${a.text}" to the groups?`,
       run: (_ctx, a) => { ran.push({ text: a.text }); return Promise.resolve({}); },
     }),
   );
