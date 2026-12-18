@@ -251,7 +251,7 @@ The control room can do the following (for the management):
 
 ### People outside the management
 
-If someone without the right gives a command (and addresses the bot), the bot answers with one sentence (in both languages): "Only the management can do this. Please ask someone in the management team." To give that person the right, open **Settings**, **People and roles**.
+If someone without the right gives a command (and addresses the bot), the bot answers with one sentence (in both languages): "Only the management can do this. Please ask someone in the management team." To give that person the right, open **Settings**, **People and roles**. That part also lists people who still hold the management role but have left the control group (marked "no longer in the control group"): untick and press **Save roles** to take the role away. Leaving the Zalo group does not remove the role by itself.
 
 ## Answering #A codes (approvals)
 

@@ -616,6 +616,15 @@ export const PICK = {
     "Chế độ thử nghiệm đang bật: danh sách được phép gửi chỉ nhận nhóm thử nghiệm mới sau khi khởi động lại bot.",
     "Test mode is on: the list of groups allowed while testing takes the new test group only after the bot restarts.",
   ),
+  strays: (n: number, names: string): T => t(
+    `${n} người có quyền ban quản lý nhưng không ở nhóm điều khiển mới: ${names}. Nếu họ không còn là ban quản lý, bỏ dấu ở phần “Người và vai trò” rồi bấm “Lưu vai trò”.`,
+    `${plural(n, "person holds", "people hold")} the management role but ${n === 1 ? "is" : "are"} not in the new control group: ${names}. If they are no longer management, untick them under “People and roles” and press “Save roles”.`,
+  ),
+  notInGroup: t("không còn trong nhóm điều khiển", "no longer in the control group"),
+  holdersIntro: t(
+    "Những người dưới đây còn quyền ban quản lý nhưng không ở nhóm điều khiển. Bỏ dấu rồi bấm “Lưu vai trò” để lấy lại quyền; trang này không cấp lại quyền cho người ngoài nhóm.",
+    "The people below still hold the management role but are not in the control group. Untick and press “Save roles” to take it away; this page never gives the role back to someone outside the group.",
+  ),
   noManagement: t(
     "Chưa ai là ban quản lý. Đánh dấu những người quản lý rồi bấm “Lưu vai trò”: chỉ họ được ra lệnh cho bot và duyệt tin.",
     "Nobody is management yet. Tick the people who manage, then press “Save roles”: only they may give the bot commands and approve messages.",

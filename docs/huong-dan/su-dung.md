@@ -252,7 +252,7 @@ The control room can do the following (for the management):
 
 ### Người không phải ban quản lý
 
-Nếu một người không có quyền gõ lệnh (và gọi bot), bot trả lời đúng một câu (kèm tiếng Anh): "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé." Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**.
+Nếu một người không có quyền gõ lệnh (và gọi bot), bot trả lời đúng một câu (kèm tiếng Anh): "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé." Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**. Phần này cũng liệt kê người còn quyền ban quản lý mà đã rời nhóm điều khiển (ghi "không còn trong nhóm điều khiển"): bỏ dấu rồi bấm **Lưu vai trò** để lấy lại quyền. Rời nhóm Zalo không tự mất quyền.
 
 ## Trả lời mã #A (duyệt)
 

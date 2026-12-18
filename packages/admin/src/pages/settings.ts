@@ -224,21 +224,40 @@ async function controlMembers(ctx: PageCtx): Promise<{ people: Person[]; error?:
   }
 }
 
+/** Everyone who holds the management role (bql), whether or not they are in the control group. */
+function bqlHolders(ctx: PageCtx): string[] {
+  return (ctx.deps.bot.services.db.prepare("SELECT DISTINCT person_zalo_id AS id FROM dir_roles WHERE role = 'bql' ORDER BY person_zalo_id").all() as { id: string }[]).map((r) => r.id);
+}
+
+/** The name a person last wrote under, from the archive; their id when the bot never saw them write. */
+function personName(ctx: PageCtx, id: string): string {
+  const r = ctx.deps.bot.services.db.prepare("SELECT sender_name AS n FROM messages WHERE sender_id = ? AND sender_name <> '' ORDER BY at DESC LIMIT 1").get(id) as { n: string } | undefined;
+  return r?.n ?? id;
+}
+
 async function peopleSection(ctx: PageCtx): Promise<Safe> {
   const { t } = ctx;
   const { machine, directory } = ctx.deps.bot.services;
   const m = await controlMembers(ctx);
   const admins = machine.admins;
   const adminBlock = html`<h3>${t(S.admins)}</h3>${admins.length === 0 ? html`<p>${t(S.noneYet)}</p>` : html`<ul>${admins.map((a) => html`<li>${a}</li>`)}</ul>`}`;
-  if (!m) return html`<h2>${t(S.peopleHeading)}</h2><p>${t(S.noControl)}</p>${adminBlock}`;
-  const anyone = ctx.deps.bot.services.db.prepare("SELECT 1 FROM dir_roles WHERE role = 'bql' LIMIT 1").get() !== undefined;
+  const holders = bqlHolders(ctx);
+  const inGroup = new Set((m?.people ?? []).map((x) => x.id));
+  // Holders outside the control group stay visible so their role can be taken away (a person who left, a wrong pin).
+  const strays = holders.filter((id) => !inGroup.has(id));
+  const strayRows = strays.map((id) => html`<tr><td>${personName(ctx, id)} <small>(${t(PICK.notInGroup)})</small><input type="hidden" name="holder" value="${id}"></td><td><label><input type="checkbox" name="bql" value="${id}" checked> ${t(S.isManagement)}</label></td></tr>`);
+  if (!m) {
+    return html`<h2>${t(S.peopleHeading)}</h2><p>${t(S.noControl)}</p>${strays.length === 0 ? "" : html`<p>${t(PICK.holdersIntro)}</p>
+<form method="post" action="/cai-dat/nguoi">${hiddenCsrf(ctx.csrf)}<table><tr><th>${t(S.colName)}</th><th>${t(S.colManagement)}</th></tr>${strayRows}</table><button type="submit">${t(S.saveRoles)}</button></form>`}${adminBlock}`;
+  }
   return html`<h2>${t(S.peopleHeading)}</h2>
 <p>${t(S.peopleIntro)}</p>
-${anyone ? "" : html`<p class="fix">${t(PICK.noManagement)}</p>`}
+${holders.length === 0 ? html`<p class="fix">${t(PICK.noManagement)}</p>` : ""}
 ${m.error ? html`<p class="fix">${t(m.error)}</p>` : ""}
 <form method="post" action="/cai-dat/nguoi">${hiddenCsrf(ctx.csrf)}
 <table><tr><th>${t(S.colName)}</th><th>${t(S.colManagement)}</th></tr>
 ${m.people.map((x) => html`<tr><td>${x.name}<input type="hidden" name="member" value="${x.id}"></td><td><label><input type="checkbox" name="bql" value="${x.id}"${directory.hasRole(x.id, "bql") ? " checked" : ""}> ${t(S.isManagement)}</label></td></tr>`)}
+${strays.length === 0 ? "" : html`<tr><td colspan="2"><small>${t(PICK.holdersIntro)}</small></td></tr>${strayRows}`}
 </table><button type="submit">${t(S.saveRoles)}</button></form>
 ${adminBlock}`;
 }
@@ -404,11 +423,7 @@ const editSetting: Page = {
 const savePeople: Page = {
   title: settingsMain.title,
   async post(ctx) {
-    const m = await controlMembers(ctx);
-    if (!m) {
-      ctx.flash(S.noControl, true);
-      return { redirect: "/cai-dat" };
-    }
+    const m = (await controlMembers(ctx)) ?? { people: [] };
     const shown = new Set(ctx.form.getAll("member"));
     const allowed = new Set(m.people.map((x) => x.id));
     const ticked = new Set(ctx.form.getAll("bql"));
@@ -422,10 +437,30 @@ const savePeople: Page = {
       else directory.revokeRole(id, "bql");
       changed++;
     }
+    // A holder outside the control group can only lose the role here.
+    for (const id of new Set(ctx.form.getAll("holder"))) {
+      if (allowed.has(id) || ticked.has(id) || !directory.hasRole(id, "bql")) continue;
+      directory.revokeRole(id, "bql");
+      changed++;
+    }
     ctx.flash(changed === 0 ? COMMON.nothingChanged : S.rolesSaved(changed));
     return { redirect: "/cai-dat" };
   },
 };
+
+/** After the control pin moved: names the management holders who are not in the new group (only from a member list that was read). */
+async function flashStrays(ctx: PageCtx, control: string): Promise<void> {
+  let inGroup: Set<string>;
+  try {
+    const members = await ctx.deps.channel.groupMembers(control);
+    if (members.length === 0) return;
+    inGroup = new Set(members.map((x) => x.id));
+  } catch {
+    return;
+  }
+  const strays = bqlHolders(ctx).filter((id) => !inGroup.has(id));
+  if (strays.length > 0) ctx.flash(PICK.strays(strays.length, strays.map((id) => personName(ctx, id)).join(", ")));
+}
 
 const saveGroups: Page = {
   title: settingsMain.title,
@@ -464,6 +499,7 @@ const saveGroups: Page = {
       ctx.flash(PICK.needsWord, true);
       return { redirect: "/cai-dat" };
     }
+    const controlChanged = control !== "" && control !== machine.controlGroupId;
     try {
       updateMachineYaml(ctx.deps.dataDir, { controlGroupId: control || undefined, testGroupId: test || undefined });
     } catch (err) {
@@ -483,6 +519,7 @@ const saveGroups: Page = {
     };
     ctx.flash(PICK.saved(chosen(control), chosen(test)));
     if (machine.testMode && test !== "") ctx.flash(PICK.testModeRestart);
+    if (controlChanged) await flashStrays(ctx, control);
     return { redirect: "/cai-dat" };
   },
 };

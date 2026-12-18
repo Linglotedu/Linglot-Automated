@@ -339,6 +339,34 @@ describe("pages", () => {
     expect(page).not.toContain("khởi động lại");
   });
 
+  it("lists everyone with the management role, in the control group or not, and lets the owner take it away", async () => {
+    tb.channel.members.set("control", [{ id: "u1", displayName: "Cô Lan", isSelf: false }]);
+    const dir = tb.bot.services.directory;
+    dir.grantRole("u1", "bql");
+    dir.grantRole("left-1", "bql");
+    const page = (await get("/cai-dat")).body;
+    expect(page).toContain("Cô Lan");
+    expect(page).toContain("left-1");
+    expect(page).toContain("không còn trong nhóm điều khiển");
+    await post("/cai-dat/nguoi", { member: ["u1"], holder: ["left-1"], bql: ["u1"] });
+    expect(dir.hasRole("u1", "bql")).toBe(true);
+    expect(dir.hasRole("left-1", "bql")).toBe(false);
+    // A holder outside the group can be unticked, never ticked back on from the page.
+    await post("/cai-dat/nguoi", { member: ["u1"], holder: ["left-1"], bql: ["u1", "left-1"] });
+    expect(dir.hasRole("left-1", "bql")).toBe(false);
+  });
+
+  it("names the management holders outside the new control group when the pin changes", async () => {
+    tb.channel.groups = [{ id: "g1", name: "Điều hành mới", memberCount: 2 }];
+    tb.channel.members.set("g1", [{ id: "u1", displayName: "Cô Lan", isSelf: false }]);
+    const dir = tb.bot.services.directory;
+    dir.grantRole("u1", "bql");
+    dir.grantRole("p-old", "bql");
+    await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "", typed: "THAY DOI" });
+    const page = (await get("/cai-dat")).body;
+    expect(page).toContain("1 người có quyền ban quản lý nhưng không ở nhóm điều khiển mới: p-old.");
+  });
+
   it("ticks bql only for members of the control group and never touches anyone else", async () => {
     tb.channel.members.set("control", [
       { id: "u1", displayName: "Cô Lan", isSelf: false },
