@@ -29,6 +29,7 @@ const statusFeature: FeatureDef = defineFeature({
   id: "fixture-status",
   version: "1.0.0",
   title: { vi: "Trạng thái thử", en: "Fixture status" },
+  description: { vi: "Trả lời “Trạng thái” trong nhóm điều hành để thử." },
   source: [],
   defaultMode: "shadow",
   settings: { schema: z.object({ replyAt: z.string().regex(/^\d\d:\d\d$/) }), defaults: { replyAt: "08:00" } },
@@ -255,6 +256,22 @@ describe("admin page wiring", () => {
       expect(ok.status).toBe(200);
       expect(((await ok.json()) as { phase: string; version: string }).phase).toBe("running");
       expect((await fetch(`http://127.0.0.1:${admin.port}/api/status`)).status).toBe(401);
+    } finally {
+      await admin.close();
+    }
+  });
+
+  it("shows each feature's title and description on the Tính năng page", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    const admin = await adminFor(bot, () => {});
+    try {
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const login = await fetch(`http://127.0.0.1:${admin.port}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const page = await (await fetch(`http://127.0.0.1:${admin.port}/tinh-nang`, { headers: { cookie } })).text();
+      expect(page).toContain("Trạng thái thử");
+      expect(page).toContain("<p>Trả lời “Trạng thái” trong nhóm điều hành để thử.</p>");
     } finally {
       await admin.close();
     }

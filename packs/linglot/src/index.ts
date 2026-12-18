@@ -16,7 +16,7 @@ export { CsvRoster, GoogleSheetRoster, RosterNotConfigured, parseCsv, type Roste
 export { StudentStore, diffRoster, type RosterDiff, type StudentRecord } from "./students.js";
 export type { LinglotServices, LinglotPackOptions } from "./services.js";
 
-/** `config/defaults.yaml` beside the sources. A release bundle has no such file: the code defaults (the same values) apply. */
+/** `config/defaults.yaml` beside the sources (development). In a release bundle the pack names no file and the host reads the copy that scripts/build-release.mjs puts in `assets/config/linglot.yaml`. */
 const here = dirname(fileURLToPath(import.meta.url));
 const YAML_CANDIDATE = join(here, "..", "..", "config", "defaults.yaml");
 const defaultsYaml = [YAML_CANDIDATE, join(here, "..", "config", "defaults.yaml")].find((p) => existsSync(p));

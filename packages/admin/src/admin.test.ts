@@ -218,6 +218,17 @@ describe("pages", () => {
     expect(r.body).toContain("hết hạn 2027-03-01");
   });
 
+  it("folds the GitHub token away as optional until it is set", async () => {
+    const before = (await get("/cai-dat")).body;
+    expect(before).toMatch(/<details class="card"><summary>Repo riêng tư \(không bắt buộc\)<\/summary>[\s\S]*?value="GITHUB_READ_TOKEN"[\s\S]*?<\/details>/);
+    expect(before).not.toMatch(/<details[^>]*><summary>Repo riêng tư[^]*?value="AI_GEMINI_KEY"[^]*?<\/details>/);
+    await secrets.set("GITHUB_READ_TOKEN", SECRET_VALUE);
+    const after = (await get("/cai-dat")).body;
+    expect(after).not.toContain("Repo riêng tư (không bắt buộc)");
+    expect(after).toContain("Token GitHub chỉ đọc (không bắt buộc, chỉ khi repo riêng tư)");
+    expect(after).not.toContain(SECRET_VALUE);
+  });
+
   it("saving a key stores it, and neither the redirect nor the page after it shows the value", async () => {
     const r = await post("/cai-dat/khoa", { name: "GITHUB_READ_TOKEN", value: SECRET_VALUE, expiresAt: "2027-03-01" });
     expect(r.status).toBe(303);

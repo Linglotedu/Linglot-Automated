@@ -50,7 +50,12 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   providers: [
     {
       name: "gemini", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-      model: "gemini-3.5-flash-lite", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "low" }, tiers: ["fast", "vision", "writer"],
+      model: "gemini-3.5-flash-lite", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "low" }, tiers: ["fast", "writer"],
+    },
+    {
+      // Reading photos (homework, timetables) needs the stronger model; the same Gemini key pays for both.
+      name: "gemini-vision", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+      model: "gemini-3.8-flash", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "low" }, tiers: ["vision"],
     },
     {
       name: "groq", enabled: true, type: "openai", baseUrl: "https://api.groq.com/openai/v1",

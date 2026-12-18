@@ -152,6 +152,8 @@ export type FeatureDef = {
   id: string;
   version: string;
   title: { vi: string; en: string };
+  /** One plain Vietnamese sentence on what the feature does, shown under its title on the admin page's Tính năng list. */
+  description?: { vi: string };
   /** Where the feature's rules come from (document sections). */
   source: string[];
   settings: { schema: z.ZodType; defaults: unknown };

@@ -16,10 +16,11 @@ const SECRET_LABEL: Record<string, string> = {
   TELEGRAM_CHAT_ID: "Telegram: mã cuộc trò chuyện nhận báo động",
   SMTP_URL: "E-mail báo động (địa chỉ SMTP)",
   GOOGLE_SA_JSON: "Tài khoản dịch vụ Google (JSON)",
-  GITHUB_READ_TOKEN: "Token GitHub chỉ đọc (để tự cập nhật)",
+  GITHUB_READ_TOKEN: "Token GitHub chỉ đọc (không bắt buộc, chỉ khi repo riêng tư)",
   BACKUP_PASSPHRASE: "Mật khẩu cho bản sao lưu ngoài máy",
 };
 const WITH_EXPIRY = new Set(["GITHUB_READ_TOKEN"]);
+const PRIVATE_REPO_ONLY = new Set(["GITHUB_READ_TOKEN"]);
 const MULTILINE = new Set(["GOOGLE_SA_JSON"]);
 const MAX_SECRET_CHARS = 20_000;
 const SECRET_NAMES: readonly string[] = KNOWN_SECRET_NAMES;
@@ -43,11 +44,15 @@ async function keysSection(ctx: PageCtx): Promise<Safe> {
     const field = MULTILINE.has(name)
       ? html`<textarea name="value" rows="3" autocomplete="off" spellcheck="false" aria-label="Giá trị mới"></textarea>`
       : html`<input type="password" name="value" autocomplete="new-password" spellcheck="false" aria-label="Giá trị mới">`;
-    rows.push(html`<form method="post" action="/cai-dat/khoa" class="card">
+    const form = html`<form method="post" action="/cai-dat/khoa" class="card">
 ${hiddenCsrf(ctx.csrf)}<input type="hidden" name="name" value="${name}">
 <strong>${SECRET_LABEL[name] ?? name}</strong> <code>${name}</code> — <span class="${st.level === "bad" ? "fix" : ""}">${st.text}</span>
 <div class="row">${field}${WITH_EXPIRY.has(name) ? html`<label>Ngày hết hạn <input type="date" name="expiresAt"></label>` : ""}<button type="submit">${st.level === "ok" ? "Thay khoá" : "Lưu khoá"}</button></div>
-</form>`);
+</form>`;
+    // The release repository is public: the token is only for a private one, so it stays folded away until it is needed.
+    rows.push(PRIVATE_REPO_ONLY.has(name) && st.level === "off"
+      ? html`<details class="card"><summary>Repo riêng tư (không bắt buộc)</summary><p>Chỉ cần khi Tri chuyển kho mã nguồn sang riêng tư. Kho hiện là công khai: để trống.</p>${form}</details>`
+      : form);
   }
   return html`<h2>Khoá và mật khẩu</h2>
 <p class="muted">Chỉ ghi, không xem lại được: ô nhập luôn để trống, trang này không bao giờ hiện giá trị đã lưu.</p>${rows}`;
