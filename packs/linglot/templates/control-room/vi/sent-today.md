@@ -1,3 +1,3 @@
-{{headVi}}
+{{head}}
 {{#each lines}}- {{this}}
 {{/each}}

@@ -27,8 +27,12 @@ export const controlRoom = defineFeature({
   settings: {
     schema: controlRoomSettingsSchema, defaults: CONTROL_ROOM_DEFAULTS,
     fields: {
-      digestAt: { labelVi: "Giờ gửi tin buổi sáng vào nhóm điều hành", edit: "page" },
-      broadcastTargets: { labelVi: "Thông báo được gửi tới", edit: "readonly", optionsVi: { "test-only": "chỉ nhóm thử nghiệm", "main-groups": "cả nhóm chính của các lớp" } },
+      digestAt: { labelVi: "Giờ gửi tin buổi sáng vào nhóm điều hành", labelEn: "Time of the morning message to the control group", edit: "page" },
+      broadcastTargets: {
+        labelVi: "Thông báo được gửi tới", labelEn: "Announcements may go to", edit: "readonly",
+        optionsVi: { "test-only": "chỉ nhóm thử nghiệm", "main-groups": "cả nhóm chính của các lớp" },
+        optionsEn: { "test-only": "the test group only", "main-groups": "the classes' main groups too" },
+      },
     },
   },
   actions: controlRoomActions,

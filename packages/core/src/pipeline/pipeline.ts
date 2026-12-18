@@ -9,6 +9,7 @@ import type { Directory, GroupRecord } from "../directory/directory.js";
 import type { CoreEvents } from "../events/types.js";
 import type { EventBus } from "../events/bus.js";
 import { loadTemplates, renderTemplate } from "../features/templates.js";
+import type { Bi } from "../i18n/lang.js";
 import { newCorrelationId, withCorrelation } from "../log/correlation.js";
 import type { Logger } from "../log/logger.js";
 import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
@@ -32,19 +33,28 @@ export type PipelineDeps = {
   /** The bot's own Zalo id (the channel's account). */
   meId: () => string | undefined;
   pinned: () => Pinned;
-  /** The help text. Defaults to the `help` template in packages/core/templates/vi. */
-  help?: (actionIds: string[]) => string;
+  /** The help text in both languages. Defaults to the `help` template in packages/core/templates. */
+  help?: (actionIds: string[]) => Bi;
   clock: Pick<Clock, "now" | "setTimer">;
   log: Pick<Logger, "info" | "warn" | "error">;
 };
 
 const HELP_DIR = fileURLToPath(new URL("../../templates/", import.meta.url));
 
-/** Renders the shipped `core/help` template; `templatesDir` is the bundle's `assets/templates` (default: this package's folder). */
-export function renderHelp(actionIds: string[], templatesDir: string = HELP_DIR): string {
-  const t = loadTemplates(templatesDir).find((x) => x.name === "help" && x.lang === "vi");
-  if (!t) throw new Error("Template vi/help is missing");
-  return renderTemplate(t.source, { actions: actionIds }).trim();
+/** Renders the shipped `core/help` template in both languages; `templatesDir` is the bundle's `assets/templates` (default: this package's folder). */
+export function renderHelp(actionIds: string[], templatesDir: string = HELP_DIR): Bi {
+  return renderCore("help", { actions: actionIds }, templatesDir);
+}
+
+/** One of the core's own templates (`packages/core/templates/<lang>/<name>.md`) in both languages, trimmed. */
+export function renderCore(name: string, data: Record<string, unknown>, templatesDir: string = HELP_DIR): Bi {
+  const all = loadTemplates(templatesDir);
+  const one = (lang: "vi" | "en"): string => {
+    const t = all.find((x) => x.name === name && x.lang === lang);
+    if (!t) throw new Error(`Template ${lang}/${name} is missing`);
+    return renderTemplate(t.source, data, lang).trim();
+  };
+  return { vi: one("vi"), en: one("en") };
 }
 
 const TIMED_OUT = Symbol("timed out");
@@ -130,9 +140,9 @@ export class Pipeline {
    * so a hanging observer cannot block the queue. Alerts are fire-and-forget: a hanging alert handler blocks nothing.
    */
   private async stage<T>(name: string, e: IncomingEvent, fn: () => T | Promise<T>, timed = false): Promise<T | undefined> {
-    const raise = (key: string, detailVi: string): void => {
+    const raise = (key: string, detailVi: string, detailEn: string): void => {
       this.d.events
-        .emit("alert.raised", { level: "warn", key, titleVi: "Lỗi khi xử lý tin nhắn", detailVi })
+        .emit("alert.raised", { level: "warn", key, titleVi: "Lỗi khi xử lý tin nhắn", detailVi, titleEn: "Error while handling a message", detailEn })
         .catch(() => undefined);
     };
     let cancel: (() => void) | undefined;
@@ -147,12 +157,12 @@ export class Pipeline {
       const result = await Promise.race([work, timeout]);
       if (result !== TIMED_OUT) return result;
       this.d.log.error({ stage: name, msgId: e.msgId, threadId: e.threadId, ms }, "pipeline stage timed out");
-      raise(`pipeline-timeout:${name}`, `Bước "${name}" không phản hồi sau ${Math.round(ms / 1000)} giây và đã bị bỏ qua.`);
+      raise(`pipeline-timeout:${name}`, `Bước "${name}" không phản hồi sau ${Math.round(ms / 1000)} giây và đã bị bỏ qua.`, `Step "${name}" did not answer within ${Math.round(ms / 1000)} seconds and was skipped.`);
       return undefined;
     } catch (err) {
       const detail = err instanceof Error ? err.message : String(err);
       this.d.log.error({ stage: name, msgId: e.msgId, threadId: e.threadId, err: detail }, "pipeline stage failed");
-      raise(`pipeline-error:${name}`, `Bước "${name}" gặp lỗi: ${detail}`);
+      raise(`pipeline-error:${name}`, `Bước "${name}" gặp lỗi: ${detail}`, `Step "${name}" failed: ${detail}`);
       return undefined;
     } finally {
       cancel?.();
@@ -187,12 +197,12 @@ export class Pipeline {
       return;
     }
     const outcome = await this.d.commands.run({ action: intent.action, args: intent.args, requester, reason: `message ${e.msgId}` });
-    if (outcome.messageVi) this.reply(e, outcome.messageVi, "reply");
+    if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
   }
 
-  private reply(e: IncomingEvent, text: string, kind: string): void {
+  private reply(e: IncomingEvent, text: Bi, kind: string): void {
     this.d.outbox.enqueue(
-      { threadId: e.threadId, threadKind: e.threadKind, text },
+      { threadId: e.threadId, threadKind: e.threadKind, text: text.vi, textEn: text.en },
       { priority: 1, idempotencyKey: kind === "reply" ? `reply:${e.msgId}` : `${kind}:${e.msgId}`, feature: "core-pipeline", correlationId: `msg:${e.msgId}` },
     );
   }

@@ -40,7 +40,13 @@ export type IncomingEvent = {
 export type OutgoingMessage = {
   threadId: string;
   threadKind: ThreadKind;
+  /** The text, in Vietnamese when `textEn` is given. */
   text?: string;
+  /**
+   * The same text in English. The outbox turns `text` and `textEn` into the language of whoever reads the thread
+   * (setting `language.<audience>`) before it stores the message, so the channel never sees this field.
+   */
+  textEn?: string;
   images?: string[];
   files?: string[];
   quote?: MessageRef;

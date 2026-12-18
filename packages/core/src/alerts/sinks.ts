@@ -1,8 +1,10 @@
 import nodemailer from "nodemailer";
 import type { PlatformLog } from "../features/feature.js";
+import { pickText, type LangMode } from "../i18n/lang.js";
 
 export type AlertLevel = "info" | "warn" | "critical";
-export type Alert = { level: AlertLevel; key: string; titleVi: string; detailVi: string; at: Date };
+/** `titleEn`/`detailEn` are the English words; an alert written without them shows its Vietnamese in every language. */
+export type Alert = { level: AlertLevel; key: string; titleVi: string; detailVi: string; titleEn?: string; detailEn?: string; at: Date };
 
 /**
  * Where an alert can go. `minLevel` is the lowest level this sink gets immediately (critical goes to every sink).
@@ -20,9 +22,19 @@ export type GetSecret = (name: string) => Promise<string | undefined>;
 const ICON: Record<AlertLevel, string> = { critical: "🔴", warn: "🟠", info: "🔵" };
 const TIMEOUT_MS = 10_000;
 
-export function formatAlertText(a: Alert): string {
-  return `${ICON[a.level]} ${a.titleVi}\n${a.detailVi}`;
+/** The alert as Telegram shows it, in `mode` (the control room's language): `vi+en` gives the Vietnamese, a blank line, the English. */
+export function formatAlertText(a: Alert, mode: LangMode = "vi+en"): string {
+  const en = a.titleEn !== undefined && a.titleEn !== "" ? `${a.titleEn}\n${a.detailEn ?? ""}` : undefined;
+  return `${ICON[a.level]} ${pickText(`${a.titleVi}\n${a.detailVi}`, en, mode)}`;
 }
+
+/** The subject and body of an alert e-mail in `mode`. */
+export function formatAlertMail(a: Alert, mode: LangMode = "vi+en"): { subject: string; text: string } {
+  const hasEn = a.titleEn !== undefined && a.titleEn !== "";
+  const subject = pickText(a.titleVi, hasEn ? a.titleEn : undefined, mode).replace(LANG_GAP, " / ");
+  return { subject: `[Linglot] ${subject}`, text: pickText(a.detailVi, hasEn ? a.detailEn : undefined, mode) };
+}
+const LANG_GAP = /\n\n/u;
 
 const nonEmpty = (v: string | undefined): string | undefined => (v !== undefined && v.trim() !== "" ? v.trim() : undefined);
 
@@ -31,7 +43,8 @@ export class TelegramSink implements AlertSink {
   readonly minLevel = "warn" as const;
   private warned = false;
 
-  constructor(private readonly o: { getSecret: GetSecret; fetchImpl?: typeof fetch; log?: PlatformLog }) {}
+  /** `lang` is the control room's language (setting `language.control`), read for every alert; default bilingual. */
+  constructor(private readonly o: { getSecret: GetSecret; fetchImpl?: typeof fetch; log?: PlatformLog; lang?: () => LangMode }) {}
 
   private async creds(): Promise<{ token: string; chatId: string } | undefined> {
     const token = nonEmpty(await this.o.getSecret("TELEGRAM_BOT_TOKEN"));
@@ -58,7 +71,7 @@ export class TelegramSink implements AlertSink {
       res = await f(`https://api.telegram.org/bot${c.token}/sendMessage`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ chat_id: c.chatId, text: formatAlertText(a) }),
+        body: JSON.stringify({ chat_id: c.chatId, text: formatAlertText(a, this.o.lang?.() ?? "vi+en") }),
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
     } catch (err) {
@@ -88,6 +101,8 @@ export class EmailSink implements AlertSink {
       getRecipients: () => string[];
       transportFactory?: (smtpUrl: string) => MailTransport;
       log?: PlatformLog;
+      /** The control room's language (setting `language.control`); default bilingual. */
+      lang?: () => LangMode;
     },
   ) {}
 
@@ -118,7 +133,7 @@ export class EmailSink implements AlertSink {
   }
 
   send(a: Alert): Promise<"sent" | "skipped"> {
-    return this.deliver({ subject: `[Linglot] ${a.titleVi}`, text: a.detailVi });
+    return this.deliver(formatAlertMail(a, this.o.lang?.() ?? "vi+en"));
   }
 
   /** E-mails a file (the admin page's support bundle) to the same recipients. "skipped" when e-mail is not set up. */

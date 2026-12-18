@@ -6,6 +6,7 @@ import type { Directory } from "../directory/directory.js";
 import type { Pinned } from "../pipeline/relevance.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import type { Logger } from "../log/logger.js";
+import type { TemplatesPort } from "../features/templates.js";
 import type { ActionResult, ApproverSpec, Mode, PermissionRule, Requester } from "./types.js";
 
 export type ActionCtx = {
@@ -30,7 +31,7 @@ export type ActionView = {
   settings: Pick<SettingsRegistry, "effective">;
   now: () => Date;
   /** The owning feature's templates. */
-  templates: { render(name: string, data: Record<string, unknown>, lang?: string): string };
+  templates: TemplatesPort;
 };
 
 export type ActionDef<A> = {
@@ -47,6 +48,8 @@ export type ActionDef<A> = {
   requiresApproval?: ApproverSpec | ((a: A) => ApproverSpec);
   /** What the approver is shown. */
   describeVi?: (a: A, view: ActionView) => string;
+  /** The same in English (the outbox shows the approver's language). */
+  describeEn?: (a: A, view: ActionView) => string;
   /** A step of a larger command: never offered to the intent resolver or the help text, reachable only through the command bus. */
   internal?: boolean;
   /** Offered to the intent resolver only when the message is addressed to the bot or comes from someone with a role. */

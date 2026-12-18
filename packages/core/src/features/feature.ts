@@ -20,6 +20,7 @@ import type { Pinned } from "../pipeline/relevance.js";
 import type { FieldMeta, SettingsRegistry } from "../settings/settings.js";
 import type { Clock } from "../time/clock.js";
 import type { FeatureDb } from "./guarded-db.js";
+import type { TemplatesPort } from "./templates.js";
 
 /** Persisted one-off timers. Task 15 implements it; tests use a fake. */
 export interface SchedulePort {
@@ -103,7 +104,7 @@ export type FeatureCtx<S = unknown> = {
   log: PlatformLog;
   audit: { record(e: { action: string; args?: unknown; status: string; reason: string; result?: unknown }): void };
   clock: Pick<Clock, "now">;
-  templates: { render(name: string, data: Record<string, unknown>, lang?: string): string };
+  templates: TemplatesPort;
   /** The pack's shared services (built once). */
   pack: S;
 };

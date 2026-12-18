@@ -1,1 +1,3 @@
-{"stateVi": "chạy bình thường", "version": "1.2.0", "zaloVi": "đã kết nối (Tài khoản thử)", "queued": 2, "drafts": 5, "sentToday": 14, "holdVi": "", "reasonVi": "", "trialVi": "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm"}
+{ "state": { "vi": "chạy bình thường", "en": "is running normally" }, "version": "1.2.0", "zalo": { "vi": "đã kết nối (Tài khoản thử)", "en": "connected (Tài khoản thử)" },
+  "queued": 2, "drafts": 5, "sentToday": 14, "hold": { "vi": "", "en": "" }, "reason": { "vi": "", "en": "" },
+  "trial": { "vi": "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm", "en": "Trial phase: messages go to the test group only" } }

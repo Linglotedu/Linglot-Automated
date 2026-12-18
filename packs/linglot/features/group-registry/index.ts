@@ -40,10 +40,10 @@ export const groupRegistry = defineFeature({
   settings: {
     schema: registrySettingsSchema, defaults: REGISTRY_DEFAULTS,
     fields: {
-      confirmAt: { labelVi: "Giờ gửi tin hỏi xác nhận nhóm mỗi ngày", edit: "page" },
-      maxConfirmPerDay: { labelVi: "Số mục hỏi xác nhận tối đa mỗi ngày", edit: "page" },
-      rosterImportAt: { labelVi: "Giờ đọc danh sách lớp mỗi ngày", edit: "page" },
-      sheets: { labelVi: "Bảng tính danh sách của từng lớp", edit: "readonly" },
+      confirmAt: { labelVi: "Giờ gửi tin hỏi xác nhận nhóm mỗi ngày", labelEn: "Time of the daily group-confirmation message", edit: "page" },
+      maxConfirmPerDay: { labelVi: "Số mục hỏi xác nhận tối đa mỗi ngày", labelEn: "Most items asked for confirmation per day", edit: "page" },
+      rosterImportAt: { labelVi: "Giờ đọc danh sách lớp mỗi ngày", labelEn: "Time the class lists are read each day", edit: "page" },
+      sheets: { labelVi: "Bảng tính danh sách của từng lớp", labelEn: "Each class's list spreadsheet", edit: "readonly" },
     },
   },
   actions: registryActions,

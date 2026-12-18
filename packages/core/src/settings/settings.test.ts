@@ -52,20 +52,20 @@ describe("SettingsRegistry fields (the admin page's editor)", () => {
     const r = new SettingsRegistry(db, { now: clock.now, logger: { warn: vi.fn() } });
     r.register("kinds", kinds, defaults, {
       fields: {
-        at: { labelVi: "Giờ", edit: "page" },
-        name: { labelVi: "Tên", edit: "page" },
-        short: { labelVi: "Tên ngắn", edit: "page" },
-        n: { labelVi: "Số", edit: "confirm" },
-        mode: { labelVi: "Chế độ", edit: "page", optionsVi: { a: "kiểu A", b: "kiểu B" } },
-        other: { labelVi: "Khác", edit: "page", optionsVi: { x: "chỉ x" } },
-        list: { labelVi: "Danh sách", edit: "readonly" },
+        at: { labelVi: "Giờ", labelEn: "Time", edit: "page" },
+        name: { labelVi: "Tên", labelEn: "Name", edit: "page" },
+        short: { labelVi: "Tên ngắn", labelEn: "Short name", edit: "page" },
+        n: { labelVi: "Số", labelEn: "Number", edit: "confirm" },
+        mode: { labelVi: "Chế độ", labelEn: "Mode", edit: "page", optionsVi: { a: "kiểu A", b: "kiểu B" }, optionsEn: { a: "type A", b: "type B" } },
+        other: { labelVi: "Khác", labelEn: "Other", edit: "page", optionsVi: { x: "chỉ x" }, optionsEn: { x: "only x" } },
+        list: { labelVi: "Danh sách", labelEn: "List", edit: "readonly" },
       },
     });
     r.setOverride("kinds", "n", 5, "admin-page", "test");
     expect(r.scopeNames()).toEqual(["kinds"]);
     const f = Object.fromEntries(r.fields("kinds").map((x) => [x.path, x]));
     expect(Object.keys(f)).toEqual(["at", "name", "short", "n", "on", "mode", "other", "list", "later", "deep.k", "deep.more.x"]);
-    expect(f.at).toEqual({ scope: "kinds", path: "at", kind: "time", value: "07:30", default: "07:30", overridden: false, edit: "page", labelVi: "Giờ" });
+    expect(f.at).toEqual({ scope: "kinds", path: "at", kind: "time", value: "07:30", default: "07:30", overridden: false, edit: "page", labelVi: "Giờ", labelEn: "Time" });
     expect(f.name).toMatchObject({ kind: "string", maxLength: 500 });
     expect(f.short).toMatchObject({ kind: "string", maxLength: 20 });
     expect(f.n).toMatchObject({ kind: "number", value: 5, default: 3, overridden: true, edit: "confirm" });
@@ -282,7 +282,7 @@ describe("loadDefaultsYaml", () => {
 describe("coreMigrations", () => {
   it("reads the core migrations from the module-relative folder and from assetsRoot", () => {
     const m = coreMigrations();
-    expect(m.map((x) => [x.owner, x.id])).toEqual([["core", "001_core"], ["core", "002_archive"], ["core", "003_directory"], ["core", "004_outbox"], ["core", "005_drafts_broadcasts"], ["core", "006_commands"], ["core", "007_jobs"], ["core", "008_workflows"], ["core", "009_alerts"]]);
+    expect(m.map((x) => [x.owner, x.id])).toEqual([["core", "001_core"], ["core", "002_archive"], ["core", "003_directory"], ["core", "004_outbox"], ["core", "005_drafts_broadcasts"], ["core", "006_commands"], ["core", "007_jobs"], ["core", "008_workflows"], ["core", "009_alerts"], ["core", "010_bilingual"]]);
     const root = join(dir, "assets");
     require_mkdir(join(root, "migrations"));
     writeFileSync(join(root, "migrations", "002_x.sql"), "CREATE TABLE x (a TEXT);");

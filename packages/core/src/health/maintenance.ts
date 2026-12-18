@@ -7,6 +7,7 @@ import type { Archive } from "../archive/archive.js";
 import { createNightlyBackup } from "../backup/nightly.js";
 import { registerCommandSettings } from "../commands/settings.js";
 import { integrityCheck, type Db } from "../db/database.js";
+import { registerLanguageSettings } from "../i18n/lang.js";
 import type { FeatureDef, JobDef, PackDef, PlatformLog } from "../features/feature.js";
 import { registerOutboxSettings } from "../outbox/settings.js";
 import { registerPipelineSettings } from "../pipeline/settings.js";
@@ -38,6 +39,7 @@ export function registerCoreSettings(settings: SettingsRegistry): void {
   registerCommandSettings(settings);
   registerAlertSettings(settings);
   registerUpdateSettings(settings);
+  registerLanguageSettings(settings);
 }
 
 export type MaintenanceDeps = {
@@ -111,6 +113,8 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
         key: "clock.drift",
         titleVi: "Đồng hồ máy tính bị lệch",
         detailVi: `Đồng hồ máy ${describeDriftVi(r.driftMs)} so với giờ chuẩn. Bot tạm giữ tin gửi phụ huynh và học sinh cho tới khi giờ đúng lại. Hãy chỉnh giờ Windows (Cài đặt → Thời gian → Đồng bộ ngay).`,
+        titleEn: "The computer's clock is wrong",
+        detailEn: `The computer's clock is ${Math.round(Math.abs(r.driftMs) / 60_000)} minutes ${r.driftMs > 0 ? "fast" : "slow"}. The bot holds messages to parents and students until the time is right again. Fix the Windows time (Settings → Time → Sync now).`,
       });
     } else {
       deps.holdFamily(null);
@@ -147,7 +151,7 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
         run: () => {
           const result = integrityCheck(d.db);
           if (result !== "ok") {
-            d.alerts.raise({ level: "critical", key: "db.integrity", titleVi: "Cơ sở dữ liệu có lỗi", detailVi: `Kiểm tra toàn vẹn hằng ngày báo: ${result}. Hãy báo Tri; bản sao lưu gần nhất vẫn còn.` });
+            d.alerts.raise({ level: "critical", key: "db.integrity", titleVi: "Cơ sở dữ liệu có lỗi", detailVi: `Kiểm tra toàn vẹn hằng ngày báo: ${result}. Hãy báo Tri; bản sao lưu gần nhất vẫn còn.`, titleEn: "The database has errors", detailEn: `The daily integrity check reported: ${result}. Tell Tri; the latest backup is still there.` });
           }
           return Promise.resolve();
         },
@@ -165,7 +169,7 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
             r = { ok: false, detail: msgOf(err) };
           }
           if (!r.ok && !aiDown) {
-            d.alerts.raise({ level: "warn", key: "ai.probe", titleVi: "Không gọi được AI", detailVi: `Kiểm tra AI hằng giờ thất bại: ${r.detail}. Các việc không cần AI vẫn chạy bình thường.` });
+            d.alerts.raise({ level: "warn", key: "ai.probe", titleVi: "Không gọi được AI", detailVi: `Kiểm tra AI hằng giờ thất bại: ${r.detail}. Các việc không cần AI vẫn chạy bình thường.`, titleEn: "AI cannot be reached", detailEn: `The hourly AI check failed: ${r.detail}. Work that needs no AI runs as usual.` });
           }
           aiDown = !r.ok;
         },
@@ -187,9 +191,9 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
     settings: {
       schema: maintenanceSettingsSchema, defaults: MAINTENANCE_DEFAULTS,
       fields: {
-        archiveDays: { labelVi: "Giữ tin nhắn đã lưu (ngày)", edit: "page" },
-        mediaDays: { labelVi: "Giữ ảnh và tệp đã tải (ngày)", edit: "page" },
-        logDays: { labelVi: "Giữ nhật ký (ngày)", edit: "page" },
+        archiveDays: { labelVi: "Giữ tin nhắn đã lưu (ngày)", labelEn: "Keep stored messages (days)", edit: "page" },
+        mediaDays: { labelVi: "Giữ ảnh và tệp đã tải (ngày)", labelEn: "Keep downloaded photos and files (days)", edit: "page" },
+        logDays: { labelVi: "Giữ nhật ký (ngày)", labelEn: "Keep logs (days)", edit: "page" },
       },
     },
     defaultMode: "shadow",

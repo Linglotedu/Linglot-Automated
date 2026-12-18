@@ -52,6 +52,17 @@ describe("selfTest", () => {
     expect(drafted).toMatchObject({ duplicate: false, dropped: false });
   });
 
+  it("renders the one shared sample in both languages, each picking its own words", async () => {
+    tpl("state", "Bot {{state}}", { state: { vi: "chạy tốt", en: "is fine" } });
+    mkdirSync(join(dir, "t", "en"), { recursive: true });
+    writeFileSync(join(dir, "t", "en", "state.md"), "Bot {{state}} and {{missing}}");
+    const report = await selfTest(definePack({ id: "demo", migrations: [], services: () => ({}), features: [feat("both", { templatesDir: join(dir, "t") })] }), opts());
+    expect(report.features[0]!.templates).toEqual([
+      { lang: "en", name: "state", ok: false, errorVi: expect.stringContaining("missing") as string },
+      { lang: "vi", name: "state", ok: true },
+    ]);
+  });
+
   it("reports failures: broken load, template that does not render, throwing self-test", async () => {
     tpl("bad", "Chào {{missing}}", { name: "Mai" });
     const pack = definePack({

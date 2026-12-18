@@ -1,1 +1,2 @@
-{ "headVi": "Hôm nay (21/12) bot đã gửi 14 tin:", "lines": ["trả lời lệnh: 9 tin", "xin duyệt: 5 tin"] }
+{ "head": { "vi": "Hôm nay (21/12) bot đã gửi 14 tin:", "en": "Today (21/12) the bot sent 14 messages:" },
+  "lines": [{ "vi": "trả lời lệnh: 9 tin", "en": "command replies: 9 messages" }, { "vi": "xin duyệt: 5 tin", "en": "approval requests: 5 messages" }] }

@@ -22,13 +22,13 @@ export const ARCHIVE_SETTINGS_DEFAULTS: ArchiveSettings = { familyText: false };
 export function registerPipelineSettings(registry: SettingsRegistry): void {
   registry.register("pipeline", pipelineSettingsSchema, PIPELINE_SETTINGS_DEFAULTS, {
     fields: {
-      replyKinds: { labelVi: "Loại nhóm bot được trả lời", edit: "readonly" },
-      names: { labelVi: "Tên gọi bot ở đầu tin", edit: "readonly" },
-      stageTimeoutMs: { labelVi: "Thời gian tối đa cho mỗi bước xử lý tin (mili giây)", edit: "readonly" },
+      replyKinds: { labelVi: "Loại nhóm bot được trả lời", labelEn: "Kinds of group the bot answers in", edit: "readonly" },
+      names: { labelVi: "Tên gọi bot ở đầu tin", labelEn: "Names that address the bot at the start of a message", edit: "readonly" },
+      stageTimeoutMs: { labelVi: "Thời gian tối đa cho mỗi bước xử lý tin (mili giây)", labelEn: "Longest time for each step of handling a message (milliseconds)", edit: "readonly" },
     },
   });
   // Text of family threads is stored only after the consent notice (M4): Tri switches it, never a click.
   registry.register("archive", archiveSettingsSchema, ARCHIVE_SETTINGS_DEFAULTS, {
-    fields: { familyText: { labelVi: "Lưu nội dung tin nhắn của phụ huynh và học viên (sau khi đã báo và được đồng ý)", edit: "readonly" } },
+    fields: { familyText: { labelVi: "Lưu nội dung tin nhắn của phụ huynh và học viên (sau khi đã báo và được đồng ý)", labelEn: "Store the text of parents' and students' messages (after the notice and their consent)", edit: "readonly" } },
   });
 }

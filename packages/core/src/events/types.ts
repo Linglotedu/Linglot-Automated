@@ -2,7 +2,8 @@ import type { ChannelStatus, IncomingEvent, SentRef } from "../channel/channel.j
 
 /** Minimal shapes; later tasks refine them without renaming the event keys. */
 export type AuditEntry = { id: string; action: string; requester: string; status: string; at: Date };
-export type AlertEvent = { level: "info" | "warn" | "critical"; key: string; titleVi: string; detailVi: string };
+/** An alert in both languages (Telegram, e-mail and the digest show the control room's language). */
+export type AlertEvent = { level: "info" | "warn" | "critical"; key: string; titleVi: string; detailVi: string; titleEn: string; detailEn: string };
 export type WorkflowResult = { workflowId: string; status: "done" | "failed" | "cancelled"; at: Date; outcome?: string };
 
 export type CoreEvents = {

@@ -103,8 +103,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   async function warnAt80(s: AiSettings): Promise<void> {
     const { day, month } = ledger.periods();
     const checks = [
-      { period: day, spent: ledger.spentSince(day.since), cap: s.dailyUsd, vi: "hôm nay" },
-      { period: month, spent: ledger.spentSince(month.since), cap: s.monthlyUsd, vi: "tháng này" },
+      { period: day, spent: ledger.spentSince(day.since), cap: s.dailyUsd, vi: "hôm nay", en: "today" },
+      { period: month, spent: ledger.spentSince(month.since), cap: s.monthlyUsd, vi: "tháng này", en: "this month" },
     ];
     for (const c of checks) {
       if (c.spent < 0.8 * c.cap || ledger.alertRaised(c.period.key)) continue;
@@ -113,6 +113,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         key: "ai-budget-80",
         titleVi: "Chi phí AI sắp chạm giới hạn",
         detailVi: `Chi phí AI ${c.vi} đã dùng ${c.spent.toFixed(2)} trong ${c.cap.toFixed(2)} USD (từ 80%).`,
+        titleEn: "AI spending is close to its limit",
+        detailEn: `AI spending ${c.en} is ${c.spent.toFixed(2)} of ${c.cap.toFixed(2)} USD (80% or more).`,
       });
       ledger.markAlertRaised(c.period.key);
     }

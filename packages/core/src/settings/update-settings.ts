@@ -17,8 +17,8 @@ export const UPDATES_SCOPE = "updates";
 export function registerUpdateSettings(registry: SettingsRegistry): void {
   registry.register(UPDATES_SCOPE, updateSettingsSchema, UPDATE_SETTINGS_DEFAULTS, {
     fields: {
-      auto: { labelVi: "Tự cập nhật mỗi ngày", edit: "page" },
-      autoAt: { labelVi: "Giờ tự cập nhật (giờ Việt Nam)", edit: "page" },
+      auto: { labelVi: "Tự cập nhật mỗi ngày", labelEn: "Update automatically every day", edit: "page" },
+      autoAt: { labelVi: "Giờ tự cập nhật (giờ Việt Nam)", labelEn: "Time of the automatic update (Vietnam time)", edit: "page" },
     },
   });
 }

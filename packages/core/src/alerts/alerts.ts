@@ -9,7 +9,8 @@ import type { SettingsRegistry } from "../settings/settings.js";
 import type { Clock } from "../time/clock.js";
 import type { Alert, AlertLevel, AlertSink } from "./sinks.js";
 
-export type AlertInput = { level: AlertLevel; key: string; titleVi: string; detailVi: string; at?: Date | undefined };
+/** Every alert is written in both languages; Telegram, e-mail and the digest show the control room's language. */
+export type AlertInput = { level: AlertLevel; key: string; titleVi: string; detailVi: string; titleEn: string; detailEn: string; at?: Date | undefined };
 
 export type AlertRow = {
   id: number;
@@ -18,6 +19,9 @@ export type AlertRow = {
   key: string;
   titleVi: string;
   detailVi: string;
+  /** The Vietnamese text for a row stored before alerts had English. */
+  titleEn: string;
+  detailEn: string;
   sentTo: string[];
   digestedAt: Date | null;
   /** 1 for the alert itself, plus one per repeat suppressed within the hour. */
@@ -54,7 +58,7 @@ export const alertSettingsSchema = z.object({
 });
 export function registerAlertSettings(registry: SettingsRegistry): void {
   registry.register("alerts", alertSettingsSchema, { emailTo: [], ...DEFAULT_LIMITS }, {
-    fields: { emailTo: { labelVi: "Địa chỉ e-mail nhận cảnh báo", edit: "readonly" } },
+    fields: { emailTo: { labelVi: "Địa chỉ e-mail nhận cảnh báo", labelEn: "E-mail addresses that receive alerts", edit: "readonly" } },
   });
 }
 
@@ -63,19 +67,22 @@ const pendingFileSchema = z.object({
   key: z.string().min(1),
   titleVi: z.string(),
   detailVi: z.string(),
+  titleEn: z.string().optional(),
+  detailEn: z.string().optional(),
   at: z.string().refine((s) => !Number.isNaN(new Date(s).getTime())).optional(),
 });
 
 type Row = {
-  id: number; at: string; level: AlertLevel; key: string; title_vi: string; detail_vi: string;
+  id: number; at: string; level: AlertLevel; key: string; title_vi: string; detail_vi: string; title_en: string; detail_en: string;
   sent_to: string; digested_at: string | null; repeat_count: number;
 };
 const toRow = (r: Row): AlertRow => ({
   id: r.id, at: new Date(r.at), level: r.level, key: r.key, titleVi: r.title_vi, detailVi: r.detail_vi,
+  titleEn: r.title_en === "" ? r.title_vi : r.title_en, detailEn: r.detail_en === "" ? r.detail_vi : r.detail_en,
   sentTo: r.sent_to === "" ? [] : r.sent_to.split(","), digestedAt: r.digested_at ? new Date(r.digested_at) : null, repeatCount: r.repeat_count,
 });
-const criticalNote = (titles: string[] | undefined): string =>
-  titles && titles.length > 0 ? `\nCảnh báo nghiêm trọng bị giữ lại: ${titles.slice(0, SUMMARY_TITLES).join("; ")}${titles.length > SUMMARY_TITLES ? "…" : ""}` : "";
+const criticalNote = (titles: string[] | undefined, lead: string): string =>
+  titles && titles.length > 0 ? `\n${lead}: ${titles.slice(0, SUMMARY_TITLES).join("; ")}${titles.length > SUMMARY_TITLES ? "…" : ""}` : "";
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /**
@@ -99,7 +106,7 @@ export class Alerts {
       const at = a.at ?? this.d.clock.now();
       const id = this.store({ ...a, at });
       if (id === undefined) return;
-      const alert: Alert = { level: a.level, key: a.key, titleVi: a.titleVi, detailVi: a.detailVi.slice(0, MAX_DETAIL), at };
+      const alert: Alert = { level: a.level, key: a.key, titleVi: a.titleVi, detailVi: a.detailVi.slice(0, MAX_DETAIL), titleEn: a.titleEn, detailEn: a.detailEn.slice(0, MAX_DETAIL), at };
       const wanted = this.d.sinks.filter((s) => a.level === "critical" || (a.level === "warn" && s.minLevel === "warn"));
       const sinks = this.admit(wanted, a.level, a.titleVi);
       if (sinks.length === 0) return;
@@ -166,8 +173,10 @@ export class Alerts {
       const sink = this.d.sinks.find((s) => s.name === name);
       if (!sink || n === 0) continue;
       const summary: Alert = {
-        level: "warn", key: "alerts-held", titleVi: "Cảnh báo bị giữ lại",
-        detailVi: `Đã có thêm ${n} cảnh báo bị giữ lại — xem Bảng điều khiển, mục Bảo trì, phần “Lỗi và cảnh báo gần đây”.${criticalNote(w.heldCritical.get(name))}`, at: this.d.clock.now(),
+        level: "warn", key: "alerts-held", titleVi: "Cảnh báo bị giữ lại", titleEn: "Alerts held back",
+        detailVi: `Đã có thêm ${n} cảnh báo bị giữ lại — xem Bảng điều khiển, mục Bảo trì, phần “Lỗi và cảnh báo gần đây”.${criticalNote(w.heldCritical.get(name), "Cảnh báo nghiêm trọng bị giữ lại")}`,
+        detailEn: `${n} more alerts were held back — see the dashboard, Maintenance, “Recent errors and alerts”.${criticalNote(w.heldCritical.get(name), "Critical alerts held back")}`,
+        at: this.d.clock.now(),
       };
       this.track(
         sink.send(summary).then(
@@ -188,7 +197,7 @@ export class Alerts {
     const rows = this.d.db.prepare("SELECT * FROM alerts WHERE at >= ? AND digested_at IS NULL ORDER BY at, id").all(since.toISOString()) as Row[];
     return rows.map((r) => {
       const row = toRow(r);
-      return row.repeatCount > 1 ? { ...row, titleVi: `${row.titleVi} (×${row.repeatCount})` } : row;
+      return row.repeatCount > 1 ? { ...row, titleVi: `${row.titleVi} (×${row.repeatCount})`, titleEn: `${row.titleEn} (×${row.repeatCount})` } : row;
     });
   }
 
@@ -235,7 +244,11 @@ export class Alerts {
       await rename(file, join(dir, "bad", name));
       return;
     }
-    this.raise({ level: parsed.level, key: parsed.key, titleVi: parsed.titleVi, detailVi: parsed.detailVi, at: parsed.at ? new Date(parsed.at) : undefined });
+    // The launcher writes both languages; a file from an older launcher has only Vietnamese.
+    this.raise({
+      level: parsed.level, key: parsed.key, titleVi: parsed.titleVi, detailVi: parsed.detailVi,
+      titleEn: parsed.titleEn ?? parsed.titleVi, detailEn: parsed.detailEn ?? parsed.detailVi, at: parsed.at ? new Date(parsed.at) : undefined,
+    });
     await rm(file, { force: true });
   }
 
@@ -249,8 +262,8 @@ export class Alerts {
       return undefined;
     }
     const r = this.d.db
-      .prepare("INSERT INTO alerts (at, level, key, title_vi, detail_vi) VALUES (?, ?, ?, ?, ?)")
-      .run(a.at.toISOString(), a.level, a.key, a.titleVi, a.detailVi);
+      .prepare("INSERT INTO alerts (at, level, key, title_vi, detail_vi, title_en, detail_en) VALUES (?, ?, ?, ?, ?, ?, ?)")
+      .run(a.at.toISOString(), a.level, a.key, a.titleVi, a.detailVi, a.titleEn, a.detailEn);
     return Number(r.lastInsertRowid);
   }
 

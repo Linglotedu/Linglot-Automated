@@ -1,5 +1,5 @@
-Tin buổi sáng của Linglot, {{dateVi}}
-Bot: {{stateVi}}; Zalo {{zaloVi}}.
+Tin buổi sáng của Linglot, {{date}}
+Bot: {{state}}; Zalo {{zalo}}.
 Hôm qua bot đã gửi {{sentYesterday}} tin.
 {{#if draftTotal}}Tin nháp hôm qua: {{draftTotal}}
 {{#each draftLines}}- {{this}}

@@ -295,6 +295,8 @@ export class Updater {
     writePendingAlert(this.dataDir, {
       level: "warn", key, titleVi: "Có lỗi sau lần cập nhật gần đây",
       detailVi: `Công việc "${job}" bị lỗi trong 24 giờ đầu sau khi cập nhật lên bản ${last.version}. Nếu bot chạy không ổn, bấm “Quay lại bản trước” ở Bảng điều khiển, mục Bảo trì.`,
+      titleEn: "Errors after the recent update",
+      detailEn: `Job "${job}" failed within 24 hours of the update to version ${last.version}. If the bot is not working well, press “Go back to the previous version” on the dashboard, Maintenance.`,
     }, this.now());
     this.o.supervisor.nudgeAlerts();
   }
@@ -409,6 +411,8 @@ export class Updater {
     writePendingAlert(this.dataDir, {
       level: "critical", key: "update-rolled-back", titleVi: "Cập nhật không thành công, đã quay lại bản cũ",
       detailVi: `Bản ${version} chạy không ổn (${problem}) nên bot đã quay lại bản ${back}${note}. Dữ liệu được giữ nguyên. Báo Tri.`,
+      titleEn: "The update failed; the old version is back",
+      detailEn: `Version ${version} did not run well (${problem}), so the bot went back to version ${back}. The data is kept. Tell Tri.`,
     }, this.now());
     this.o.supervisor.nudgeAlerts();
     return this.set("rolled_back", `Bản ${version} chạy không ổn (${problem}); đã quay lại bản ${back}${note}. Dữ liệu được giữ nguyên.`, extra);
@@ -434,6 +438,8 @@ export class Updater {
     writePendingAlert(this.dataDir, {
       level: "critical", key: "update-no-good-version", titleVi: "Không có bản tốt nào đang chạy",
       detailVi: `Bản ${version} chạy không ổn (${problem}), không ghi được con trỏ để quay lại bản ${from}, và bộ khởi chạy không tìm được bản tốt nào để chạy. Bot đang dừng. Báo Tri ngay.`,
+      titleEn: "No good version is running",
+      detailEn: `Version ${version} did not run well (${problem}), the pointer back to version ${from} could not be written, and the launcher found no good version to run. The bot is stopped. Tell Tri now.`,
     }, this.now());
     this.o.supervisor.nudgeAlerts();
     return this.set("failed", `Bản ${version} chạy không ổn (${problem}); không quay lại được bản ${from} và không có bản tốt nào đang chạy. Báo Tri ngay.`, extra);
@@ -446,6 +452,8 @@ export class Updater {
     writePendingAlert(this.dataDir, {
       level: "critical", key: "update-stop-failed", titleVi: "Không dừng được bot cũ",
       detailVi: "Trình cập nhật không dừng được bot đang chạy (kể cả khi buộc dừng), nên không cập nhật hay đổi phiên bản. Khởi động lại máy rồi thử lại, hoặc báo Tri.",
+      titleEn: "The old bot could not be stopped",
+      detailEn: "The updater could not stop the running bot (not even by force), so it did not update or switch versions. Restart the computer and try again, or tell Tri.",
     }, this.now());
     this.o.supervisor.nudgeAlerts();
     return false;
@@ -695,6 +703,8 @@ export class Updater {
       writePendingAlert(this.dataDir, {
         level: "critical", key: "update-restore-refused", titleVi: "Không khôi phục được cơ sở dữ liệu sau lần cập nhật lỗi",
         detailVi: `Bản sao trước khi cập nhật (backups\\${copy}) không dùng được (${why}), nên cơ sở dữ liệu hiện tại được giữ nguyên. Báo Tri.`,
+        titleEn: "The database could not be restored after the failed update",
+        detailEn: `The copy taken before the update (backups\\${copy}) cannot be used (${why}), so the current database is kept. Tell Tri.`,
       }, this.now());
       return `CHƯA khôi phục cơ sở dữ liệu vì bản sao trước khi cập nhật không dùng được (${why}); dữ liệu hiện tại được giữ nguyên`;
     };

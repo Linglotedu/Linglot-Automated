@@ -6,6 +6,7 @@ import type { Directory } from "../directory/directory.js";
 import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
 import type { SettingsRegistry } from "../settings/settings.js";
+import { audienceOf } from "./audience.js";
 import type { Audience, Limiter } from "./limiter.js";
 import type { Outbox, OutboxItem } from "./outbox.js";
 import type { OutboxSettings } from "./settings.js";
@@ -86,6 +87,8 @@ export class Dispatcher {
         key: "send-interrupted",
         titleVi: "Có tin nhắn đang gửi dở khi bot dừng",
         detailVi: `${uncertain.length} tin nhắn không rõ đã gửi hay chưa, nên bot không gửi lại. Hãy kiểm tra trong nhóm.`,
+        titleEn: "Messages were being sent when the bot stopped",
+        detailEn: `For ${uncertain.length} message(s) it is unknown whether they went out, so the bot does not send them again. Please check in the group.`,
       });
     }
     this.unsubscribe = this.d.outbox.onChange(() => {
@@ -184,19 +187,16 @@ export class Dispatcher {
   private inspect(item: OutboxItem): Inspection {
     const allowed = this.d.allowedThreads?.();
     if (allowed && !allowed.has(item.threadId)) return { skip: "thread not on the test allow-list" };
-    if (item.threadKind === "user") {
-      const staffRoles = this.settings().staffRoles;
-      const staff = this.d.directory.rolesOf(item.threadId).some((r) => staffRoles.includes(r.role));
-      return { audience: staff ? "staff" : "family" };
+    if (item.threadKind === "group") {
+      const group = this.d.directory.group(item.threadId);
+      if (!group) return { skip: "group unknown" };
+      if (!group.active) return { skip: "group inactive" };
+      if (group.kind === "private" && !group.confirmed) return { skip: "group not confirmed" };
     }
-    const group = this.d.directory.group(item.threadId);
-    if (!group) return { skip: "group unknown" };
-    if (!group.active) return { skip: "group inactive" };
-    if (group.kind === "private" && !group.confirmed) return { skip: "group not confirmed" };
-    const pins = this.d.pinned?.() ?? {};
-    if (item.threadId === pins.controlGroupId || item.threadId === pins.testGroupId) return { audience: "control" };
-    if (group.kind === "staff" && group.confirmed) return { audience: "staff" };
-    return { audience: "family" };
+    const audience = audienceOf(item.threadId, item.threadKind, {
+      directory: this.d.directory, staffRoles: () => this.settings().staffRoles, ...(this.d.pinned ? { pinned: this.d.pinned } : {}),
+    });
+    return audience ? { audience } : { skip: "group unknown" };
   }
 
   /** True (and the row's reason updated) when the clock-sanity hold keeps this family send queued. */
@@ -365,6 +365,8 @@ export class Dispatcher {
         key: "send-unrecorded",
         titleVi: "Đã gửi tin nhưng không ghi được kết quả",
         detailVi: `Tin nhắn tới ${item.threadId} đã gửi đi nhưng cơ sở dữ liệu không ghi được. Bot sẽ thử ghi lại và không gửi lại tin này.`,
+        titleEn: "A message was sent but its result could not be recorded",
+        detailEn: `The message to ${item.threadId} went out but the database could not record it. The bot will try to record it again and will not resend it.`,
       });
     }
     const at = this.d.clock.now();
@@ -434,6 +436,10 @@ export class Dispatcher {
         detailVi: safeToRetry
           ? `Tin nhắn tới cuộc trò chuyện ${item.threadId} (chức năng ${item.feature}) không gửi được sau ${attempts} lần thử.`
           : `Không rõ tin nhắn tới ${item.threadId} (chức năng ${item.feature}) đã gửi hay chưa, nên bot không gửi lại. Hãy kiểm tra trong nhóm.`,
+        titleEn: "A message could not be sent",
+        detailEn: safeToRetry
+          ? `The message to conversation ${item.threadId} (feature ${item.feature}) could not be sent after ${attempts} tries.`
+          : `It is unknown whether the message to ${item.threadId} (feature ${item.feature}) went out, so the bot does not resend it. Please check in the group.`,
       });
     }
 
@@ -446,6 +452,8 @@ export class Dispatcher {
         key: "send-failures",
         titleVi: "Gửi tin liên tiếp bị lỗi",
         detailVi: `Ba lần gửi liên tiếp không thành công. Bot tạm dừng gửi ${Math.round(s.failurePauseSeconds)} giây rồi thử lại.`,
+        titleEn: "Several sends in a row failed",
+        detailEn: `Three sends in a row failed. The bot pauses sending for ${Math.round(s.failurePauseSeconds)} seconds, then tries again.`,
       });
     }
   }

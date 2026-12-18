@@ -1,1 +1,3 @@
-{ "dateVi": "21/12", "stateVi": "chạy bình thường", "zaloVi": "đã kết nối", "sentYesterday": 12, "draftTotal": 30, "noDrafts": false, "draftLines": ["sổ nhóm: 30 tin"], "unconfirmed": 3, "alertLines": ["Đồng hồ máy tính bị lệch"], "joiners": ["Cô Lan"] }
+{ "date": "21/12", "state": { "vi": "chạy bình thường", "en": "is running normally" }, "zalo": { "vi": "đã kết nối", "en": "connected" }, "sentYesterday": 12, "draftTotal": 30, "noDrafts": false,
+  "draftLines": [{ "vi": "sổ nhóm: 30 tin", "en": "group register: 30 messages" }], "unconfirmed": 3,
+  "alertLines": [{ "vi": "Đồng hồ máy tính bị lệch", "en": "The computer's clock is wrong" }], "joiners": [{ "vi": "Cô Lan", "en": "Cô Lan" }] }

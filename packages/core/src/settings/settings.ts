@@ -51,8 +51,8 @@ export type SettingKind = "string" | "time" | "number" | "boolean" | "enum" | "j
  */
 export type SettingEdit = "page" | "confirm" | "readonly";
 
-/** What a scope says about one of its fields for people. Enum values need `optionsVi` to be editable. */
-export type FieldMeta = { labelVi: string; edit: SettingEdit; optionsVi?: Record<string, string> };
+/** What a scope says about one of its fields for people, in both languages. Enum values need `optionsVi` and `optionsEn` to be editable. */
+export type FieldMeta = { labelVi: string; labelEn: string; edit: SettingEdit; optionsVi?: Record<string, string>; optionsEn?: Record<string, string> };
 
 export type RegisterOptions = { fields?: Record<string, FieldMeta> };
 
@@ -67,7 +67,9 @@ export type SettingField = {
   overridden: boolean;
   edit: SettingEdit | "hidden";
   labelVi?: string;
+  labelEn?: string;
   optionsVi?: Record<string, string>;
+  optionsEn?: Record<string, string>;
   /** Longest string the field takes (its schema's own limit, else 500). */
   maxLength?: number;
 };
@@ -167,14 +169,15 @@ export class SettingsRegistry {
     return out.map((f) => {
       const meta = s.fields[f.path];
       let edit: SettingField["edit"] = meta ? meta.edit : "hidden";
-      if (edit !== "hidden" && f.kind === "enum" && (f.options ?? []).some((o) => meta?.optionsVi?.[o] === undefined)) edit = "readonly";
+      if (edit !== "hidden" && f.kind === "enum" && (f.options ?? []).some((o) => meta?.optionsVi?.[o] === undefined || meta.optionsEn?.[o] === undefined)) edit = "readonly";
       return {
         scope, path: f.path, kind: f.kind, ...(f.options ? { options: f.options } : {}),
         value: getPath(value, f.path), default: getPath(s.defaults, f.path),
         overridden: overridden.some((o) => o === f.path || f.path.startsWith(`${o}.`)),
         edit,
-        ...(meta ? { labelVi: meta.labelVi } : {}),
+        ...(meta ? { labelVi: meta.labelVi, labelEn: meta.labelEn } : {}),
         ...(meta?.optionsVi ? { optionsVi: meta.optionsVi } : {}),
+        ...(meta?.optionsEn ? { optionsEn: meta.optionsEn } : {}),
         ...(f.kind === "string" ? { maxLength: f.maxLength ?? DEFAULT_MAX_STRING } : {}),
       };
     });

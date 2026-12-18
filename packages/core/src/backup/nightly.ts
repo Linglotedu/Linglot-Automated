@@ -46,7 +46,7 @@ export function createNightlyBackup(d: NightlyDeps): { run(): Promise<{ file: st
     const file = join(dir, name);
     await createBackup({ clock: d.clock, dataDir: d.dataDir, outFile: file, includeMedia: false, db: d.db, ...(d.version !== undefined && { version: d.version }), ...(d.host !== undefined && { host: d.host }) });
     const check = integrityCheck(d.db);
-    if (check !== "ok") d.alerts.raise({ level: "critical", key: "backup.integrity", titleVi: "Cơ sở dữ liệu có lỗi", detailVi: `Kiểm tra toàn vẹn sau khi sao lưu báo: ${check}` });
+    if (check !== "ok") d.alerts.raise({ level: "critical", key: "backup.integrity", titleVi: "Cơ sở dữ liệu có lỗi", detailVi: `Kiểm tra toàn vẹn sau khi sao lưu báo: ${check}`, titleEn: "The database has errors", detailEn: `The integrity check after the backup reported: ${check}` });
     await prune(dir, LOCAL_NAME, keep);
 
     const copyDir = d.backupCopyDir();
@@ -56,7 +56,7 @@ export function createNightlyBackup(d: NightlyDeps): { run(): Promise<{ file: st
         if (!pass) {
           if (!warnedNoPassphrase) {
             warnedNoPassphrase = true;
-            d.alerts.raise({ level: "warn", key: "backup.offsite.no-passphrase", titleVi: "Chưa sao lưu ra nơi khác", detailVi: "Đã đặt thư mục sao lưu ngoài máy nhưng thiếu mật khẩu BACKUP_PASSPHRASE nên bỏ qua bản sao." });
+            d.alerts.raise({ level: "warn", key: "backup.offsite.no-passphrase", titleVi: "Chưa sao lưu ra nơi khác", detailVi: "Đã đặt thư mục sao lưu ngoài máy nhưng thiếu mật khẩu BACKUP_PASSPHRASE nên bỏ qua bản sao.", titleEn: "No off-site backup", detailEn: "An off-site backup folder is set but the BACKUP_PASSPHRASE password is missing, so the copy was skipped." });
           }
         } else {
           warnedNoPassphrase = false;
@@ -66,7 +66,7 @@ export function createNightlyBackup(d: NightlyDeps): { run(): Promise<{ file: st
         }
       } catch (e) {
         d.log.error({ err: e instanceof Error ? e.message : String(e) }, "off-site backup copy failed");
-        d.alerts.raise({ level: "warn", key: "backup.offsite.failed", titleVi: "Sao chép bản sao lưu ra ngoài thất bại", detailVi: e instanceof Error ? e.message : String(e) });
+        d.alerts.raise({ level: "warn", key: "backup.offsite.failed", titleVi: "Sao chép bản sao lưu ra ngoài thất bại", detailVi: e instanceof Error ? e.message : String(e), titleEn: "Copying the backup off-site failed", detailEn: e instanceof Error ? e.message : String(e) });
       }
     }
     d.log.info({ file }, "nightly backup done");

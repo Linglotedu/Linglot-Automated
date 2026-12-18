@@ -16,10 +16,12 @@ describe("renderHelp", () => {
     cpSync(join(import.meta.dirname, "..", "..", "templates"), join(assets, "templates"), { recursive: true });
     const file = join(assets, "templates", "vi", "help.md");
     writeFileSync(file, `BUNDLE ${readFileSync(file, "utf8")}`);
-    expect(renderHelp(["a.b"], join(assets, "templates"))).toContain("BUNDLE");
+    expect(renderHelp(["a.b"], join(assets, "templates")).vi).toContain("BUNDLE");
   });
 
   it("falls back to the package's own templates", () => {
-    expect(renderHelp(["a.b"]).length).toBeGreaterThan(0);
+    const help = renderHelp(["a.b"]);
+    expect(help.vi.length).toBeGreaterThan(0);
+    expect(help.en).toContain("Linglot assistant");
   });
 });

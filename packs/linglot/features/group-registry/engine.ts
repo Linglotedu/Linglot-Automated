@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { foldVi, vnParts, type FeatureCtx, type GroupRecord, type IncomingEvent, type Mode } from "@linglot/core";
+import { foldVi, vnParts, type Bi, type FeatureCtx, type GroupRecord, type IncomingEvent, type Mode } from "@linglot/core";
 import { inferMemberRole } from "../../src/member-roles.js";
 import { matchStudent, type MatchThresholds } from "../../src/matching.js";
 import { recognizeGroup } from "../../src/recognition.js";
@@ -37,13 +37,15 @@ export function activeItems(ctx: Ctx): Pending[] {
 }
 
 /** Raises the doctor/admin warning for a missing control room (deduped by key) and says so in the log. */
-function warnNoControlRoom(ctx: Ctx, what: string): void {
-  ctx.log.warn({ what }, "control room is not pinned; held");
+function warnNoControlRoom(ctx: Ctx, what: Bi): void {
+  ctx.log.warn({}, "control room is not pinned; held");
   ctx.pack.alert({
     level: "warn",
     key: NO_CONTROL_ROOM_KEY,
     titleVi: "Chưa chọn nhóm điều hành",
-    detailVi: `Chưa chọn nhóm điều hành nên Linglot giữ lại việc này: ${what}. Hãy chọn nhóm này ở Bảng điều khiển, mục Cài đặt, ô “Nhóm điều khiển”, rồi bấm “Lưu hai nhóm”.`,
+    detailVi: `Chưa chọn nhóm điều hành nên Linglot giữ lại việc này: ${what.vi}. Hãy chọn nhóm này ở Bảng điều khiển, mục Cài đặt, ô “Nhóm điều khiển”, rồi bấm “Lưu hai nhóm”.`,
+    titleEn: "No control group chosen",
+    detailEn: `No control group is chosen, so Linglot holds this: ${what.en}. Choose it on the dashboard, Settings, “Control group”, then press “Save both groups”.`,
   });
 }
 
@@ -188,19 +190,19 @@ async function refreshMembersIfChanged(ctx: Ctx, groupId: string): Promise<void>
 // --- sync ---------------------------------------------------------------------------------------------------------
 
 export type SyncReport =
-  | { skipped: string }
+  | { skipped: Bi }
   | { total: number; created: number; renamed: number; deactivated: number; reactivated: number; byKind: Record<string, number>; open: number };
 
 /** Lists the account's groups, records them, classifies each and deactivates the ones the account is no longer in. */
 export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
   const channel = ctx.pack.channel;
-  if (!channel.status().connected) return { skipped: "Zalo chưa kết nối" };
+  if (!channel.status().connected) return { skipped: { vi: "Zalo chưa kết nối", en: "Zalo is not connected" } };
   const groups = await channel.listGroups();
   const known = ctx.directory.activeGroups().map((g) => g.zaloId);
   // An empty answer while the bot knows groups is a glitch, not a mass removal.
   if (groups.length === 0 && known.length > 0) {
     ctx.log.warn({ known: known.length }, "the channel listed no groups; nothing changed");
-    return { skipped: "Zalo trả về danh sách nhóm trống" };
+    return { skipped: { vi: "Zalo trả về danh sách nhóm trống", en: "Zalo returned an empty group list" } };
   }
   const store = storeOf(ctx);
   const at = ctx.clock.now();
@@ -233,6 +235,8 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
         key: "registry-mass-removal",
         titleVi: "Nhiều nhóm biến mất khỏi danh sách",
         detailVi: `${gone.length} trong ${known.length} nhóm không còn trong danh sách Zalo lần này. Linglot chưa tắt các nhóm đó; nếu lần đồng bộ sau vẫn vậy thì sẽ tắt.`,
+        titleEn: "Many groups vanished from the list",
+        detailEn: `${gone.length} of ${known.length} groups are missing from Zalo's list this time. Linglot has not switched them off; if the next sync says the same, it will.`,
       });
     }
   }
@@ -246,7 +250,7 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
   }
   if (held && (apply || !(gone.length >= MIN_MASS && gone.length / known.length > MASS_SHARE))) {
     // The alerts have no "resolve": the same key with an info level says it is over.
-    ctx.pack.alert({ level: "info", key: "registry-mass-removal-over", titleVi: "Danh sách nhóm đã ổn trở lại", detailVi: "Các nhóm từng biến mất khỏi danh sách Zalo đã được xử lý ở lần đồng bộ này." });
+    ctx.pack.alert({ level: "info", key: "registry-mass-removal-over", titleVi: "Danh sách nhóm đã ổn trở lại", detailVi: "Các nhóm từng biến mất khỏi danh sách Zalo đã được xử lý ở lần đồng bộ này.", titleEn: "The group list is fine again", detailEn: "The groups that vanished from Zalo's list were dealt with in this sync." });
   }
   report.open = activeItems(ctx).length;
   checkPinned(ctx, listed, groups.map((g) => g.name));
@@ -264,6 +268,8 @@ function checkPinned(ctx: Ctx, ids: Set<string>, names: string[]): void {
       key: NO_CONTROL_ROOM_KEY,
       titleVi: "Chưa chọn nhóm điều hành",
       detailVi: `Chưa chọn nhóm điều hành (Bảng điều khiển, mục Cài đặt, ô “Nhóm điều khiển”), nên các câu hỏi xác nhận nhóm đang được giữ lại.${hint ? ` Có thể là nhóm "${hint}".` : ""}`,
+      titleEn: "No control group chosen",
+      detailEn: `No control group is chosen (dashboard, Settings, “Control group”), so the group-confirmation questions are held.${hint ? ` It may be the group "${hint}".` : ""}`,
     });
   } else if (!ids.has(pinned.controlGroupId)) {
     ctx.pack.alert({
@@ -271,6 +277,8 @@ function checkPinned(ctx: Ctx, ids: Set<string>, names: string[]): void {
       key: "registry-control-room-missing",
       titleVi: "Không thấy nhóm điều hành",
       detailVi: "Nhóm điều hành đã chọn không còn trong danh sách nhóm của tài khoản Zalo. Hãy chọn lại ở Bảng điều khiển, mục Cài đặt, ô “Nhóm điều khiển”.",
+      titleEn: "The control group is missing",
+      detailEn: "The chosen control group is no longer in the Zalo account's group list. Choose it again on the dashboard, Settings, “Control group”.",
     });
   }
 }
@@ -316,7 +324,7 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
   if (ids.length === 0) return "none";
   const control = ctx.pack.pinned().controlGroupId;
   if (control === undefined) {
-    warnNoControlRoom(ctx, `${ids.length} nhóm cần xác nhận`);
+    warnNoControlRoom(ctx, { vi: `${ids.length} nhóm cần xác nhận`, en: `${ids.length} group(s) to confirm` });
     return "held";
   }
   const items = ids.map((id) => store.get(id)).filter((p): p is Pending => p !== null && p.state === "open");
@@ -325,8 +333,8 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
     return "none";
   }
   store.setState("batch", JSON.stringify({ day: today, ids, done: false }));
-  const text = ctx.templates.render("registry-confirm", { count: items.length, items: items.map((p) => lineOf(ctx, p)) });
-  ctx.send({ threadId: control, threadKind: "group", text }, { idempotencyKey: `registry-confirm:${today}` });
+  const text = ctx.templates.both("registry-confirm", { count: items.length, items: items.map((p) => lineOf(ctx, p)) });
+  ctx.send({ threadId: control, threadKind: "group", text: text.vi, textEn: text.en }, { idempotencyKey: `registry-confirm:${today}` });
   if (modeOf(ctx) === "shadow") return "sent";
   store.markAsked(items.map((p) => p.id), today);
   store.setState("batch", JSON.stringify({ day: today, ids, done: true }));
@@ -337,15 +345,22 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
 
 const ANSWER_ROLES = ["admin", "bql", "staff"];
 const CODE = /#g(\d+)/giu;
-const YES = ["dung", "dung roi", "dong y", "ok"];
-const NO = ["sai", "khong", "khong phai"];
+/** Answer words in both languages, compared with the folded answer as a whole (never fuzzy). */
+const YES = ["dung", "dung roi", "dong y", "ok", "correct", "yes", "right"];
+const NO = ["sai", "khong", "khong phai", "wrong", "no", "incorrect"];
+const NOT_PRIVATE = ["khong phai nhom rieng", "not a private group", "not private"];
+const KEEP = ["giu", "keep"];
+const CLOSE = ["dong", "close"];
 
 type ReplyKind = "confirmed" | "rejected" | "notFound" | "closed" | "unknown" | "noProposal" | "unclear" | "notPrivate" | "kept" | "closedGroup" | "movedClass" | "keptClass";
 const REPLY_KINDS: ReplyKind[] = ["confirmed", "rejected", "notFound", "closed", "unknown", "noProposal", "unclear", "notPrivate", "kept", "closedGroup", "movedClass", "keptClass"];
 type Reply = { code: string; kind: ReplyKind; groupName?: string; studentName?: string; classId?: string; name?: string };
 
-/** Reads "#G7 đúng", "#G7 sai", "#G7 là <tên>", "#G7 không phải nhóm riêng", "#G7 giữ/đóng" (several per message) and applies them. */
-export function answerPending(ctx: Ctx, e: IncomingEvent): string | undefined {
+/**
+ * Reads "#G7 đúng" / "correct", "#G7 sai" / "wrong", "#G7 là <tên>" / "is <name>", "#G7 không phải nhóm riêng" /
+ * "not a private group", "#G7 giữ" / "keep" and "#G7 đóng" / "close" (several per message) and applies them.
+ */
+export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
   const pinned = ctx.pack.pinned();
   if (e.kind !== "message" || !e.text || (e.threadId !== pinned.controlGroupId && e.threadId !== pinned.testGroupId)) return undefined;
   if (!ANSWER_ROLES.some((r) => ctx.directory.hasRole(e.senderId, r))) return undefined;
@@ -379,17 +394,17 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): string | undefined {
       replies.push({ ...info, kind: "confirmed", studentName: student?.name ?? "" });
     };
 
-    if (word === "khong phai nhom rieng") {
+    if (NOT_PRIVATE.includes(word)) {
       ctx.directory.classifyGroup(p.groupId, { kind: "unknown", confidence: 1, evidence: person(`không phải nhóm riêng, theo ${e.senderId}`) });
       store.close(p.groupId, "closed", at, e.senderId);
       return void replies.push({ ...info, kind: "notPrivate" });
     }
     if (p.kind === "leaver") {
-      if (word === "giu") {
+      if (KEEP.includes(word)) {
         store.close(p.groupId, "closed", at, e.senderId);
         return void replies.push({ ...info, kind: "kept", studentName: p.detail.studentName ?? "" });
       }
-      if (word === "dong") {
+      if (CLOSE.includes(word)) {
         ctx.directory.classifyGroup(p.groupId, { kind: "unknown", confidence: 1, evidence: person(`đóng vì ${p.detail.studentName ?? "học sinh"} rời lớp, theo ${e.senderId}`) });
         store.close(p.groupId, "closed", at, e.senderId);
         return void replies.push({ ...info, kind: "closedGroup", studentName: p.detail.studentName ?? "" });
@@ -430,7 +445,7 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): string | undefined {
       store.reject(p.id);
       return void replies.push({ ...info, kind: "rejected" });
     }
-    const named = /^la(?:\s*:\s*|\s+)(\S.*)$/u.exec(word);
+    const named = /^(?:la|is)(?:\s*:\s*|\s+)(\S.*)$/u.exec(word);
     if (named) {
       const name = rest.replace(/^[^\s:]+\s*:?\s*/u, "").trim();
       const m2 = matchStudent(name, ctx.pack.students.list(p.classId).map((r) => ({ id: r.id, name: r.name })), th);
@@ -443,39 +458,49 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): string | undefined {
     code: r.code, groupName: r.groupName ?? "", studentName: r.studentName ?? "", classId: r.classId ?? "", name: r.name ?? "",
     ...Object.fromEntries(REPLY_KINDS.map((k) => [k, r.kind === k])),
   }));
-  return ctx.templates.render("registry-answer", { items });
+  return ctx.templates.both("registry-answer", { items });
 }
 
 // --- groups waiting -----------------------------------------------------------------------------------------------
 
-/** What "nhóm chưa khớp" shows: the items with their codes (questions and the bot's own unconfirmed matches), and groups no rule recognized. */
-export function listUnmatched(ctx: Ctx): string {
+/** Writes down how the last roster read went, in both languages (`roster_status` keeps the Vietnamese). */
+export function setRosterStatus(ctx: Ctx, status: Bi): void {
+  const store = storeOf(ctx);
+  store.setState("roster_status", status.vi);
+  store.setState("roster_status_en", status.en);
+}
+
+/**
+ * What "nhóm chưa khớp" / "unmatched groups" shows: the items with their codes (questions and the bot's own unconfirmed
+ * matches), and groups no rule recognized.
+ */
+export function listUnmatched(ctx: Ctx): Bi {
   const store = storeOf(ctx);
   const items = activeItems(ctx).map((p) => lineOf(ctx, p));
   const unknown = ctx.directory.activeGroups().filter((g) => g.kind === "unknown").map((g) => g.name).sort();
   const status = store.getState("roster_status");
-  return ctx.templates.render("registry-unmatched", {
+  return ctx.templates.both("registry-unmatched", {
     count: items.length, items, unknownCount: Math.min(unknown.length, 10), unknownMore: unknown.length > 10, unknown: unknown.slice(0, 10),
-    ...(status ? { rosterStatus: status } : {}),
+    ...(status ? { rosterStatus: { vi: status, en: store.getState("roster_status_en") ?? status } } : {}),
   });
 }
 
 // --- rosters ------------------------------------------------------------------------------------------------------
 
 export type RosterRun =
-  | { status: "not-configured"; messageVi: string }
-  | { status: "empty"; messageVi: string }
-  | { status: "first"; messageVi: string }
-  | { status: "same"; messageVi: string }
-  | { status: "needs-approval"; messageVi: string; rows: RosterEntry[]; summaryVi: string };
+  | { status: "not-configured"; message: Bi }
+  | { status: "empty"; message: Bi }
+  | { status: "first"; message: Bi }
+  | { status: "same"; message: Bi }
+  | { status: "needs-approval"; message: Bi; rows: RosterEntry[]; summary: Bi };
 
 /** How many roster changes of this class have been applied: part of the approval's key, so an old approval never blocks a new one. */
 export const rosterGeneration = (ctx: Ctx, classId: string): number => Number(storeOf(ctx).getState(`roster_gen:${classId}`) ?? "0");
 
-function describeDiff(ctx: Ctx, classId: string, diff: RosterDiff, existing: Map<string, string>): string {
-  return ctx.templates.render("registry-roster", {
+function describeDiff(ctx: Ctx, classId: string, diff: RosterDiff, existing: Map<string, string>): Bi {
+  return ctx.templates.both("registry-roster", {
     classId,
-    added: diff.added.map((r) => `${r.name} (dòng ${r.row})`),
+    added: diff.added.map((r) => ({ vi: `${r.name} (dòng ${r.row})`, en: `${r.name} (row ${r.row})` })),
     renamed: diff.renamed.map((r) => `${r.from} → ${r.to}`),
     removed: diff.removed.map((r) => existing.get(r.id) ?? r.name),
     duplicates: diff.duplicates,
@@ -487,36 +512,41 @@ function describeDiff(ctx: Ctx, classId: string, diff: RosterDiff, existing: Map
  * the bot has and, if they differ, come back as `needs-approval` with the diff written out for the approver.
  */
 export async function importRoster(ctx: Ctx, classId: string): Promise<RosterRun> {
-  const store = storeOf(ctx);
   let rows: RosterEntry[];
   try {
     rows = await ctx.pack.roster.read(classId);
   } catch (err) {
     if (err instanceof RosterNotConfigured) {
-      store.setState("roster_status", `chưa cấu hình: ${err.messageVi}`);
-      ctx.pack.alert({ level: "info", key: "registry-roster-not-configured", titleVi: "Chưa nhập được danh sách lớp", detailVi: err.messageVi });
-      return { status: "not-configured", messageVi: `Chưa cấu hình: ${err.messageVi}` };
+      // The sheet source explains in Vietnamese only; English readers see that explanation as it is.
+      setRosterStatus(ctx, { vi: `chưa cấu hình: ${err.messageVi}`, en: `not set up: ${err.messageVi}` });
+      ctx.pack.alert({ level: "info", key: "registry-roster-not-configured", titleVi: "Chưa nhập được danh sách lớp", detailVi: err.messageVi, titleEn: "A class list could not be imported", detailEn: err.messageVi });
+      return { status: "not-configured", message: { vi: `Chưa cấu hình: ${err.messageVi}`, en: `Not set up: ${err.messageVi}` } };
     }
     throw err;
   }
-  if (rows.length === 0) return { status: "empty", messageVi: `Không thấy học sinh nào trong tab DANH SÁCH của lớp ${classId}. Mình giữ nguyên danh sách cũ.` };
+  if (rows.length === 0) {
+    return {
+      status: "empty",
+      message: { vi: `Không thấy học sinh nào trong tab DANH SÁCH của lớp ${classId}. Mình giữ nguyên danh sách cũ.`, en: `No students found in the DANH SÁCH tab of class ${classId}. I am keeping the old list.` },
+    };
+  }
   const existing = ctx.pack.students.list(classId);
   const diff = diffRoster(existing, rows, thresholds(settingsOf(ctx)));
   for (const name of diff.duplicates) {
-    ctx.pack.alert({ level: "warn", key: `registry-duplicate:${classId}:${foldVi(name)}`, titleVi: `Tên trùng trong lớp ${classId}`, detailVi: `Bảng tính lớp ${classId} có hơn một bạn tên "${name}". Hãy kiểm tra để không nhầm bạn.` });
+    ctx.pack.alert({ level: "warn", key: `registry-duplicate:${classId}:${foldVi(name)}`, titleVi: `Tên trùng trong lớp ${classId}`, detailVi: `Bảng tính lớp ${classId} có hơn một bạn tên "${name}". Hãy kiểm tra để không nhầm bạn.`, titleEn: `Duplicate name in class ${classId}`, detailEn: `The sheet of class ${classId} has more than one student called "${name}". Please check so they are not mixed up.` });
   }
-  store.setState("roster_status", `đã đọc lớp ${classId}`);
+  setRosterStatus(ctx, { vi: `đã đọc lớp ${classId}`, en: `class ${classId} read` });
   if (existing.length === 0) {
     ctx.pack.students.addMany(classId, rows);
     ctx.log.info({ classId, count: rows.length }, "first roster import applied");
-    return { status: "first", messageVi: ctx.templates.render("registry-roster-first", { classId, count: rows.length, duplicates: diff.duplicates }) };
+    return { status: "first", message: ctx.templates.both("registry-roster-first", { classId, count: rows.length, duplicates: diff.duplicates }) };
   }
   if (!rosterChanged(diff)) {
     if (diff.moved.length > 0) ctx.pack.students.apply(classId, { ...diff, added: [], renamed: [], removed: [] });
-    return { status: "same", messageVi: `Danh sách lớp ${classId} không có gì thay đổi.` };
+    return { status: "same", message: { vi: `Danh sách lớp ${classId} không có gì thay đổi.`, en: `The list of class ${classId} has not changed.` } };
   }
-  const summaryVi = describeDiff(ctx, classId, diff, new Map(existing.map((e) => [e.id, e.name])));
-  return { status: "needs-approval", messageVi: summaryVi, rows, summaryVi };
+  const summary = describeDiff(ctx, classId, diff, new Map(existing.map((e) => [e.id, e.name])));
+  return { status: "needs-approval", message: summary, rows, summary };
 }
 
 /**
@@ -541,7 +571,7 @@ export function applyRosterRows(ctx: Ctx, classId: string, rows: RosterEntry[]):
 export const rowsDigest = (rows: RosterEntry[]): string => createHash("sha256").update(JSON.stringify(rows)).digest("hex").slice(0, 16);
 
 /** The control room that approvals go to, or undefined (the caller holds the work and warns). */
-export function controlRoom(ctx: Ctx, what: string): string | undefined {
+export function controlRoom(ctx: Ctx, what: Bi): string | undefined {
   const id = ctx.pack.pinned().controlGroupId;
   if (id === undefined) warnNoControlRoom(ctx, what);
   return id;

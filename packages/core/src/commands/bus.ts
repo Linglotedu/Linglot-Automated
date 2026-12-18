@@ -9,6 +9,7 @@ import type { Logger } from "../log/logger.js";
 import { currentCorrelationId, newCorrelationId, withCorrelation } from "../log/correlation.js";
 import type { ActionCtx, ActionView, AnyActionDef } from "./action.js";
 import { AuditLog } from "./audit.js";
+import type { Bi } from "../i18n/lang.js";
 import type { ModeRegistry } from "./modes.js";
 import { isPermitted, mayAttempt } from "./permissions.js";
 import { actorOf, type ActionResult, type ApproverSpec, type Requester } from "./types.js";
@@ -18,6 +19,7 @@ export interface AskPort {
   openApproval(o: {
     approver: ApproverSpec;
     textVi: string;
+    textEn?: string;
     continuation: { action: string; args: unknown; requester: Requester; reason: string };
     deadline?: Date;
   }): { id: string; code: string };
@@ -42,6 +44,7 @@ export type CommandOutcome = {
   status: CommandStatus;
   result?: ActionResult;
   messageVi?: string;
+  messageEn?: string;
   auditId: string;
   /** For awaiting_confirmation: the open approval. */
   askId?: string;
@@ -62,6 +65,10 @@ export type BusDeps = {
   approvalHours?: () => number;
   log: Pick<Logger, "info" | "warn" | "error">;
 };
+
+/** A reply in both languages, as a command outcome carries it. */
+const CANNOT_ASK: Bi = { vi: "Mình chưa thể xin duyệt lúc này.", en: "I cannot ask for approval right now." };
+const say = (b: Bi): { messageVi: string; messageEn: string } => ({ messageVi: b.vi, messageEn: b.en });
 
 type IdemRow = { kind: "real" | "shadow" | "pending"; outcome_json: string | null; ask_id: string | null };
 
@@ -136,22 +143,22 @@ export class CommandBus {
 
   private async execute(cmd: CommandInput, correlationId: string): Promise<CommandOutcome> {
     const def = this.actions.get(cmd.action);
-    if (!def) return this.failBeforeRun(cmd, correlationId, "invalid", `Tôi chưa có thao tác "${cmd.action}".`);
+    if (!def) return this.failBeforeRun(cmd, correlationId, "invalid", { vi: `Tôi chưa có thao tác "${cmd.action}".`, en: `There is no action "${cmd.action}".` });
 
     const parsed = def.args.safeParse(cmd.args);
     if (!parsed.success) {
       const where = parsed.error.issues.map((i) => i.path.join(".") || "(chung)").join(", ");
-      return this.failBeforeRun(cmd, correlationId, "invalid", `Thông tin chưa hợp lệ (${where}). Bạn kiểm tra lại giúp mình nhé.`);
+      return this.failBeforeRun(cmd, correlationId, "invalid", { vi: `Thông tin chưa hợp lệ (${where}). Bạn kiểm tra lại giúp mình nhé.`, en: `Some details are not valid (${where}). Please check them.` });
     }
     const args: unknown = parsed.data;
 
     const classId = def.scope?.(args);
     if (!isPermitted(def.permission, cmd.requester, classId, this.deps.directory)) {
-      return this.failBeforeRun(cmd, correlationId, "denied", "Bạn chưa có quyền thực hiện việc này.");
+      return this.failBeforeRun(cmd, correlationId, "denied", { vi: "Bạn chưa có quyền thực hiện việc này.", en: "You do not have permission to do this." });
     }
 
     const key = `${def.id}:${def.idempotencyKey(args)}`;
-    if (this.inflight.has(key)) return this.finish(cmd, correlationId, "duplicate", { messageVi: "Việc này đang được xử lý." });
+    if (this.inflight.has(key)) return this.finish(cmd, correlationId, "duplicate", say({ vi: "Việc này đang được xử lý.", en: "This is already being handled." }));
     this.inflight.add(key);
     try {
       return await this.guarded(cmd, def, args, classId, key, correlationId);
@@ -161,9 +168,9 @@ export class CommandBus {
   }
 
   /** A confirmed command that cannot even start must not leave its approval pending for ever. */
-  private failBeforeRun(cmd: CommandInput, correlationId: string, status: "invalid" | "denied", messageVi: string): Promise<CommandOutcome> {
+  private failBeforeRun(cmd: CommandInput, correlationId: string, status: "invalid" | "denied", message: Bi): Promise<CommandOutcome> {
     if (cmd.confirmed && cmd.confirmedBy) this.releasePending(cmd.confirmedBy.askId);
-    return this.finish(cmd, correlationId, status, { messageVi });
+    return this.finish(cmd, correlationId, status, say(message));
   }
 
   private contentHash(def: AnyActionDef, args: unknown, who: Requester): string {
@@ -203,22 +210,22 @@ export class CommandBus {
     if (cmd.confirmed) {
       const askId = cmd.confirmedBy?.askId;
       if (!askId || !this.deps.ask?.isApproved(askId) || pending?.ask_id !== askId) {
-        return this.finish(cmd, correlationId, "denied", { messageVi: "Việc này chưa được duyệt." });
+        return this.finish(cmd, correlationId, "denied", say({ vi: "Việc này chưa được duyệt.", en: "This has not been approved." }));
       }
       if (pendingInfo(pending).hash !== this.contentHash(def, args, cmd.requester)) {
-        return this.finish(cmd, correlationId, "denied", { messageVi: "Nội dung khác với bản đã duyệt" });
+        return this.finish(cmd, correlationId, "denied", say({ vi: "Nội dung khác với bản đã duyệt", en: "The content differs from what was approved" }));
       }
       confirmed = true;
     } else if (pending) {
       return this.finish(cmd, correlationId, "awaiting_confirmation", {
-        messageVi: "Việc này đang chờ duyệt.", ...(pending.ask_id ? { askId: pending.ask_id } : {}),
+        ...say({ vi: "Việc này đang chờ duyệt.", en: "This is waiting for approval." }), ...(pending.ask_id ? { askId: pending.ask_id } : {}),
       });
     }
 
     const mode = this.deps.modes.get(def.feature);
     if (mode === "off") {
       if (pending) this.deleteRow(key, "pending");
-      return this.finish(cmd, correlationId, "dropped", { messageVi: "Tính năng này đang tắt." });
+      return this.finish(cmd, correlationId, "dropped", say({ vi: "Tính năng này đang tắt.", en: "This feature is switched off." }));
     }
     if (mode === "shadow" && shadow) {
       return this.finish(cmd, correlationId, "duplicate", { ...(shadow.outcome_json ? { result: JSON.parse(shadow.outcome_json) as ActionResult } : {}) });
@@ -228,7 +235,7 @@ export class CommandBus {
       const spec = this.approvalFor(def, args, mode === "confirm", classId);
       if (spec === "unresolvable") {
         this.deps.log.error({ action: def.id }, "approver needs a class but the action has no scope");
-        return this.finish(cmd, correlationId, "error", { messageVi: "Mình chưa xác định được người duyệt." });
+        return this.finish(cmd, correlationId, "error", say({ vi: "Mình chưa xác định được người duyệt.", en: "I could not work out who should approve this." }));
       }
       if (spec) return this.openApproval(cmd, def, args, key, spec, correlationId);
     }
@@ -255,7 +262,7 @@ export class CommandBus {
   ): Promise<CommandOutcome> {
     if (!this.deps.ask) {
       this.deps.log.error({ action: def.id }, "approval needed but no ask port is wired");
-      return this.finish(cmd, correlationId, "error", { messageVi: "Mình chưa thể xin duyệt lúc này." });
+      return this.finish(cmd, correlationId, "error", say(CANNOT_ASK));
     }
     try {
       const now = this.deps.clock.now();
@@ -263,6 +270,7 @@ export class CommandBus {
       const ask = this.deps.ask.openApproval({
         approver,
         textVi: def.describeVi?.(args, this.viewFor(def)) ?? `Xác nhận thực hiện "${def.id}"?`,
+        textEn: def.describeEn?.(args, this.viewFor(def)) ?? `Confirm running "${def.id}"?`,
         continuation: { action: cmd.action, args: cmd.args, requester: cmd.requester, reason: cmd.reason },
         deadline,
       });
@@ -270,11 +278,11 @@ export class CommandBus {
         .prepare("INSERT OR REPLACE INTO idempotency (key, kind, outcome_json, ask_id, created_at) VALUES (?, 'pending', ?, ?, ?)")
         .run(key, JSON.stringify({ hash: this.contentHash(def, args, cmd.requester), deadline: deadline.toISOString() }), ask.id, now.toISOString());
       return this.finish(cmd, correlationId, "awaiting_confirmation", {
-        messageVi: `Đang chờ duyệt (${ask.code}).`, askId: ask.id, askCode: ask.code,
+        ...say({ vi: `Đang chờ duyệt (${ask.code}).`, en: `Waiting for approval (${ask.code}).` }), askId: ask.id, askCode: ask.code,
       });
     } catch (err) {
       this.deps.log.error({ err, action: def.id }, "opening the approval failed");
-      return this.finish(cmd, correlationId, "error", { messageVi: "Mình chưa thể xin duyệt lúc này." });
+      return this.finish(cmd, correlationId, "error", say(CANNOT_ASK));
     }
   }
 
@@ -286,7 +294,10 @@ export class CommandBus {
       directory: { group: () => null, activeGroups: () => [] }, pinned: () => ({}),
       settings: { effective: (): never => { throw new Error("No settings view is wired"); } }, now: () => this.deps.clock.now(),
     };
-    const own = this.templatesOf?.(def.feature) ?? { render: (): never => { throw new Error("No templates view is wired"); } };
+    const none = (): never => {
+      throw new Error("No templates view is wired");
+    };
+    const own = this.templatesOf?.(def.feature) ?? { render: none, both: none };
     return { ...base, templates: own };
   }
 
@@ -325,11 +336,11 @@ export class CommandBus {
           .run(key, kind, JSON.stringify(result ?? null), this.deps.clock.now().toISOString());
       });
       write();
-      return this.finish(cmd, correlationId, "done", { result, ...(result?.messageVi ? { messageVi: result.messageVi } : {}) });
+      return this.finish(cmd, correlationId, "done", { result, ...(result?.messageVi ? { messageVi: result.messageVi } : {}), ...(result?.messageEn ? { messageEn: result.messageEn } : {}) });
     } catch (err) {
       this.deps.log.error({ err, action: def.id }, "action failed");
       this.deleteRow(key, "pending");
-      return this.finish(cmd, correlationId, "error", { messageVi: "Có lỗi khi thực hiện, mình đã ghi lại để kiểm tra." });
+      return this.finish(cmd, correlationId, "error", say({ vi: "Có lỗi khi thực hiện, mình đã ghi lại để kiểm tra.", en: "Something went wrong; I have logged it for checking." }));
     }
   }
 }

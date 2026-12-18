@@ -264,6 +264,29 @@ describe("approvals", () => {
     expect(ran).toEqual([]);
   });
 
+  it.each(["yes", "Approve", "OK", "đồng ý", "👍"])('approves on the strict word "%s" in either language', async (word) => {
+    const a = await openBroadcast();
+    reply({ text: `${a.code} ${word}` });
+    await asks.idle();
+    expect(asks.result(a.id).outcome).toBe("approved");
+  });
+
+  it.each(["no", "Reject", "cancel", "từ chối", "hủy"])('rejects on the strict word "%s" in either language', async (word) => {
+    const a = await openBroadcast();
+    reply({ text: `${a.code} ${word}` });
+    await asks.idle();
+    expect(asks.result(a.id).outcome).toBe("rejected");
+  });
+
+  it("stays strict in English too: a near word or a yes with a change is not an approval", async () => {
+    const a = await openBroadcast();
+    reply({ text: `${a.code} yess` });
+    reply({ text: `${a.code} yes, but change it to B2.3` });
+    await flush();
+    expect(asks.result(a.id).outcome).toBe("open");
+    expect(ran).toEqual([]);
+  });
+
   it("ignores someone who may not approve, and lets the message flow on", async () => {
     const a = await openBroadcast();
     reply({ senderId: "stranger", text: `${a.code} ok` });

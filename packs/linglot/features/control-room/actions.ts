@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { defineAction } from "@linglot/core";
+import { biMessage, biText, defineAction, type Bi } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import {
-  alreadyStarted, answer, cancelHeld, FEATURE_ID, holdIfLate, placeAllowed, previewVi, REFUSAL_VI, render, resolveTargets, sentTodayText, startBroadcast, statusText, targetsAllowed,
-  threadKindOf, TRIAL_REFUSAL_VI, viewOf, WRONG_PLACE_VI, type Ctx, type ReplyTo,
+  alreadyStarted, answer, cancelHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, resolveTargets, sentTodayText, startBroadcast, statusText, targetsAllowed,
+  threadKindOf, TRIAL_REFUSAL, viewOf, WRONG_PLACE, type Ctx, type ReplyTo,
 } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -24,7 +24,7 @@ export const statusAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx) {
     const ctx = needCtx(actx);
-    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE_VI));
+    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
     return Promise.resolve(answer(actx, statusText(ctx)));
   },
 });
@@ -38,7 +38,7 @@ export const sentTodayAction = defineAction({
   idempotencyKey: (a) => `${a.classId ?? "all"}:${a.nonce}`,
   run(actx, a) {
     const ctx = needCtx(actx);
-    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE_VI));
+    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
     return Promise.resolve(answer(actx, sentTodayText(ctx, a.classId)));
   },
 });
@@ -52,7 +52,7 @@ export const helpAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx) {
     const ctx = needCtx(actx);
-    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE_VI));
+    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
     return Promise.resolve(answer(actx, render(ctx, "help", {})));
   },
 });
@@ -67,7 +67,7 @@ export const refuseAction = defineAction({
   addressedOnly: true,
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run: (actx) => Promise.resolve(answer(actx, REFUSAL_VI)),
+  run: (actx) => Promise.resolve(answer(actx, REFUSAL)),
 });
 
 export const cancelHeldAction = defineAction({
@@ -79,10 +79,13 @@ export const cancelHeldAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx) {
     const ctx = needCtx(actx);
-    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE_VI));
+    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
     // In shadow nothing may change: the answer only says how many there are.
     const n = cancelHeld(ctx, actx.mode !== "shadow");
-    return Promise.resolve(answer(actx, n === 0 ? "Không có tin nào đang được giữ." : actx.mode === "shadow" ? `(Chế độ thử) Đang giữ ${n} tin; chưa hủy gì.` : `Đã hủy ${n} tin đang giữ.`));
+    const text: Bi = n === 0 ? { vi: "Không có tin nào đang được giữ.", en: "No message is being held." }
+      : actx.mode === "shadow" ? { vi: `(Chế độ thử) Đang giữ ${n} tin; chưa hủy gì.`, en: `(Trial mode) ${n} message(s) held; nothing cancelled.` }
+      : { vi: `Đã hủy ${n} tin đang giữ.`, en: `Cancelled ${n} held message(s).` };
+    return Promise.resolve(answer(actx, text));
   },
 });
 
@@ -99,16 +102,23 @@ export const broadcastAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   async run(actx, a) {
     const ctx = needCtx(actx);
-    if (!placeAllowed(ctx, actx.requester)) return answer(actx, WRONG_PLACE_VI);
+    if (!placeAllowed(ctx, actx.requester)) return answer(actx, WRONG_PLACE);
     const found = resolveTargets(ctx, a.targets);
-    if (!found.ok) return answer(actx, found.reasonVi);
+    if (!found.ok) return answer(actx, found.reason);
     // In shadow the preview is only shown as a draft: no approval is opened and nothing can be sent.
-    if (actx.mode === "shadow") return answer(actx, `${previewVi(viewOf(ctx), found.threadIds, a.text)}\n(Chế độ thử: chưa xin duyệt và chưa gửi gì.)`);
+    if (actx.mode === "shadow") {
+      const p = preview(viewOf(ctx), found.threadIds, a.text);
+      return answer(actx, { vi: `${p.vi}\n(Chế độ thử: chưa xin duyệt và chưa gửi gì.)`, en: `${p.en}\n(Trial mode: no approval asked and nothing sent.)` });
+    }
     const out = await ctx.pack.run({
       action: "control.broadcastSend", args: { threadIds: found.threadIds, text: a.text, nonce: a.nonce }, requester: actx.requester, reason: actx.reason,
     });
-    if (out.status === "awaiting_confirmation") return { messageVi: `Mình đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (${out.askCode ?? "#A"}).`, data: { askCode: out.askCode } };
-    return { messageVi: out.messageVi ?? "Chưa gửi được tin này." };
+    if (out.status === "awaiting_confirmation") {
+      const code = out.askCode ?? "#A";
+      return { ...biMessage({ vi: `Mình đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (${code}).`, en: `I have put the preview in the control group, waiting for approval (${code}).` }), data: { askCode: out.askCode } };
+    }
+    if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
+    return biMessage({ vi: "Chưa gửi được tin này.", en: "This message could not be sent." });
   },
 });
 
@@ -124,7 +134,8 @@ export const broadcastSendAction = defineAction({
   internal: true,
   idempotencyKey: (a) => a.nonce,
   requiresApproval: { role: "bql" },
-  describeVi: (a, view) => previewVi(view, a.threadIds, a.text),
+  describeVi: (a, view) => preview(view, a.threadIds, a.text).vi,
+  describeEn: (a, view) => preview(view, a.threadIds, a.text).en,
   run(actx, a) {
     const ctx = needCtx(actx);
     const r = actx.requester;
@@ -134,17 +145,17 @@ export const broadcastSendAction = defineAction({
       ...(pin.controlGroupId !== undefined ? [{ threadId: pin.controlGroupId, threadKind: "group" as const }] : []),
       ...(r.kind === "person" && r.threadId !== pin.controlGroupId ? [{ threadId: r.threadId, threadKind: threadKindOf(r) }] : []),
     ];
-    const tell = (text: string): void => {
-      for (const w of where) actx.send({ ...w, text });
+    const tell = (text: Bi): void => {
+      for (const w of where) actx.send({ ...w, ...biText(text) });
     };
-    if (actx.mode === "shadow") return Promise.resolve({ messageVi: "(Chế độ thử) Chưa gửi gì." });
-    if (!placeAllowed(ctx, r)) return Promise.resolve({ messageVi: WRONG_PLACE_VI });
+    if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: "(Chế độ thử) Chưa gửi gì.", en: "(Trial mode) Nothing sent." }));
+    if (!placeAllowed(ctx, r)) return Promise.resolve(biMessage(WRONG_PLACE));
     if (!targetsAllowed(ctx, a.threadIds)) {
-      tell(TRIAL_REFUSAL_VI);
-      return Promise.resolve({ messageVi: TRIAL_REFUSAL_VI, data: { refused: true } });
+      tell(TRIAL_REFUSAL);
+      return Promise.resolve({ ...biMessage(TRIAL_REFUSAL), data: { refused: true } });
     }
     // Safe to run twice: the same command never makes a second broadcast.
-    if (alreadyStarted(ctx, a.nonce)) return Promise.resolve({ messageVi: "Tin này đã được gửi đi rồi." });
+    if (alreadyStarted(ctx, a.nonce)) return Promise.resolve(biMessage({ vi: "Tin này đã được gửi đi rồi.", en: "This message has already been sent." }));
     const by = r.kind === "person" ? r.zaloId : r.kind;
     const approver = actx.approvedBy ?? by;
     const job = { threadIds: a.threadIds, text: a.text, nonce: a.nonce, by, approver, where };
@@ -152,10 +163,10 @@ export const broadcastSendAction = defineAction({
     const releaseAt = holdIfLate(ctx, job);
     if (releaseAt) {
       tell(render(ctx, "broadcast-held", {}));
-      return Promise.resolve({ messageVi: "Tin được giữ tới sáng mai.", data: { heldUntil: releaseAt.toISOString() } });
+      return Promise.resolve({ ...biMessage({ vi: "Tin được giữ tới sáng mai.", en: "The message is held until tomorrow morning." }), data: { heldUntil: releaseAt.toISOString() } });
     }
     const id = startBroadcast(ctx, job);
-    return Promise.resolve({ messageVi: `Đang gửi tin tới ${a.threadIds.length} nhóm.`, data: { broadcastId: id } });
+    return Promise.resolve({ ...biMessage({ vi: `Đang gửi tin tới ${a.threadIds.length} nhóm.`, en: `Sending the message to ${a.threadIds.length} group(s).` }), data: { broadcastId: id } });
   },
 });
 

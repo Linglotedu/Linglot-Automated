@@ -1,4 +1,4 @@
-import { canFinishBeforeQuiet, vnDate, vnParts, type ActionCtx, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
+import { biMessage, biText, canFinishBeforeQuiet, same, vnDate, vnParts, type ActionCtx, type Bi, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
 import { CLASS_ID_PATTERN } from "../../src/class-id.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { ControlRoomSettings } from "./settings.js";
@@ -21,17 +21,32 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
 export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 export const settingsOf = (ctx: Ctx): ControlRoomSettings => ctx.settings.get<ControlRoomSettings>();
 
-// --- Vietnamese texts that are not templates --------------------------------------------------------------------------
+// --- texts that are not templates (both languages) ----------------------------------------------------------------------
 
 /** Said to anyone without the BQL or admin role. It never repeats what they asked for. */
-export const REFUSAL_VI = "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé.";
-export const WRONG_PLACE_VI = "Lệnh này chỉ dùng trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho mình nhé.";
-export const TRIAL_NOTE_VI = "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm";
-export const TRIAL_REFUSAL_VI = "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi.";
-const BAD_TARGET_VI = 'Mình chưa hiểu bạn muốn gửi vào nhóm nào. Bạn ghi mã lớp (ví dụ B1.7, B2.2), "tất cả nhóm chính" hoặc "nhóm thử nghiệm" nhé.';
+export const REFUSAL: Bi = {
+  vi: "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé.",
+  en: "Only the management can do this. Please ask someone in the management team.",
+};
+export const WRONG_PLACE: Bi = {
+  vi: "Lệnh này chỉ dùng trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho mình nhé.",
+  en: "This command works only in the control group, the test group or a direct message to me.",
+};
+export const TRIAL_NOTE: Bi = { vi: "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm", en: "Trial phase: messages go to the test group only" };
+export const TRIAL_REFUSAL: Bi = {
+  vi: "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi.",
+  en: "Trial phase: messages go to the test group only. This message was not sent.",
+};
+const BAD_TARGET: Bi = {
+  vi: 'Mình chưa hiểu bạn muốn gửi vào nhóm nào. Bạn ghi mã lớp (ví dụ B1.7, B2.2), "tất cả nhóm chính" hoặc "nhóm thử nghiệm" nhé.',
+  en: 'I could not tell which groups to send to. Write class codes (for example B1.7, B2.2), "all main groups" or "test group".',
+};
 
-/** A template, without the line break its file ends with. */
-export const render = (ctx: Ctx, name: string, data: Record<string, unknown>): string => ctx.templates.render(name, data).trim();
+/** A template in both languages, without the line break its files end with. */
+export const render = (ctx: Ctx, name: string, data: Record<string, unknown>): Bi => {
+  const b = ctx.templates.both(name, data);
+  return { vi: b.vi.trim(), en: b.en.trim() };
+};
 
 // --- small helpers --------------------------------------------------------------------------------------------------
 
@@ -49,7 +64,7 @@ const addDays = (d: Date, n: number): Date => {
   const p = vnParts(d);
   return vnDate(p.y, p.m, p.d + n);
 };
-const dateVi = (d: Date): string => {
+const dayMonth = (d: Date): string => {
   const p = vnParts(d);
   return `${String(p.d).padStart(2, "0")}/${String(p.m).padStart(2, "0")}`;
 };
@@ -61,8 +76,15 @@ export function setState(ctx: Ctx, key: string, value: string): void {
   ctx.db.prepare("INSERT INTO f_control_room_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(key, value);
 }
 
-const FEATURE_NAMES_VI: Record<string, string> = { "core-pipeline": "trả lời lệnh", "core-ask": "xin duyệt", "control-room": "phòng điều khiển", "group-registry": "sổ nhóm" };
-const featureVi = (id: string): string => FEATURE_NAMES_VI[id] ?? id;
+const FEATURE_NAMES: Record<string, Bi> = {
+  "core-pipeline": { vi: "trả lời lệnh", en: "command replies" },
+  "core-ask": { vi: "xin duyệt", en: "approval requests" },
+  "control-room": { vi: "phòng điều khiển", en: "control room" },
+  "group-registry": { vi: "sổ nhóm", en: "group register" },
+};
+const featureName = (id: string): Bi => FEATURE_NAMES[id] ?? same(id);
+/** "sổ nhóm: 30 tin" / "group register: 30 messages". */
+const countLine = (name: Bi, n: number): Bi => ({ vi: `${name.vi}: ${n} tin`, en: `${name.en}: ${n} message${n === 1 ? "" : "s"}` });
 
 // --- where a command may be given, and how it is answered -------------------------------------------------------------
 
@@ -83,39 +105,46 @@ export type ReplyTo = { threadId: string; threadKind: "group" | "user" };
  * The reply to the person who asked. In shadow mode it is a draft in the outbox (nothing is said aloud); otherwise it is
  * the action's message, which the pipeline sends where the command was given.
  */
-export function answer(actx: ActionCtx, text: string, data?: unknown): ActionResult {
+export function answer(actx: ActionCtx, text: Bi, data?: unknown): ActionResult {
   const r = actx.requester;
   if (actx.mode === "shadow" && r.kind === "person") {
-    actx.send({ threadId: r.threadId, threadKind: threadKindOf(r), text });
+    actx.send({ threadId: r.threadId, threadKind: threadKindOf(r), ...biText(text) });
     return { data: { draft: true, ...(data !== undefined ? { data } : {}) } };
   }
-  return { messageVi: text, ...(data !== undefined ? { data } : {}) };
+  return { ...biMessage(text), ...(data !== undefined ? { data } : {}) };
 }
 
 // --- status ------------------------------------------------------------------------------------------------------------
 
-const PHASE_VI: Record<string, string> = {
-  starting: "đang khởi động", running: "chạy bình thường", "needs-qr": "chờ quét mã đăng nhập Zalo", "needs-attention": "cần được kiểm tra",
-  stopping: "đang dừng", stopped: "đã dừng", failed: "gặp lỗi",
+const PHASES: Record<string, Bi> = {
+  starting: { vi: "đang khởi động", en: "is starting" },
+  running: { vi: "chạy bình thường", en: "is running normally" },
+  "needs-qr": { vi: "chờ quét mã đăng nhập Zalo", en: "is waiting for the Zalo QR code to be scanned" },
+  "needs-attention": { vi: "cần được kiểm tra", en: "needs checking" },
+  stopping: { vi: "đang dừng", en: "is stopping" },
+  stopped: { vi: "đã dừng", en: "has stopped" },
+  failed: { vi: "gặp lỗi", en: "has failed" },
 };
 
-function healthLine(ctx: Ctx): { stateVi: string; zaloVi: string; version: string; queued: number; drafts: number; holdVi: string; reasonVi: string } {
+function healthLine(ctx: Ctx): { state: Bi; zalo: Bi; version: string; queued: number; drafts: number; hold: Bi; reason: Bi } {
   const h = ctx.pack.health();
+  const account = h.channel.account ? ` (${h.channel.account.name})` : "";
   return {
-    stateVi: PHASE_VI[h.phase] ?? h.phase,
-    zaloVi: h.channel.connected ? `đã kết nối${h.channel.account ? ` (${h.channel.account.name})` : ""}` : "chưa kết nối",
+    state: PHASES[h.phase] ?? same(h.phase),
+    zalo: h.channel.connected ? { vi: `đã kết nối${account}`, en: `connected${account}` } : { vi: "chưa kết nối", en: "not connected" },
     version: h.version,
     queued: h.queue.queued,
     drafts: h.queue.drafts,
-    holdVi: h.familyHold ?? "",
-    reasonVi: h.reasonVi ?? "",
+    // The health reasons are written in Vietnamese only; English readers see them as they are.
+    hold: same(h.familyHold ?? ""),
+    reason: same(h.reasonVi ?? ""),
   };
 }
 
-export const statusText = (ctx: Ctx): string => {
+export const statusText = (ctx: Ctx): Bi => {
   const now = ctx.clock.now();
-  const trialVi = settingsOf(ctx).broadcastTargets === "test-only" ? TRIAL_NOTE_VI : "";
-  return render(ctx, "status", { ...healthLine(ctx), trialVi, sentToday: sentBetween(ctx, dayStart(now), addDays(now, 1)).total });
+  const trial = settingsOf(ctx).broadcastTargets === "test-only" ? TRIAL_NOTE : same("");
+  return render(ctx, "status", { ...healthLine(ctx), trial, sentToday: sentBetween(ctx, dayStart(now), addDays(now, 1)).total });
 };
 
 // --- what was sent -----------------------------------------------------------------------------------------------------
@@ -134,75 +163,105 @@ export function sentBetween(ctx: Ctx, from: Date, to: Date): { total: number; ro
   return { total: rows.reduce((s, r) => s + r.n, 0), rows };
 }
 
-export function sentTodayText(ctx: Ctx, classId: string | undefined): string {
+export function sentTodayText(ctx: Ctx, classId: string | undefined): Bi {
   const now = ctx.clock.now();
   const { total, rows } = sentBetween(ctx, dayStart(now), addDays(now, 1));
   if (classId !== undefined) {
     const perGroup = new Map<string, number>();
     for (const r of rows) if (ctx.directory.group(r.thread_id)?.classId === classId) perGroup.set(r.thread_id, (perGroup.get(r.thread_id) ?? 0) + r.n);
     const classTotal = [...perGroup.values()].reduce((s, n) => s + n, 0);
-    const lines = [...perGroup].map(([id, n]) => `${ctx.directory.group(id)?.name ?? "nhóm không rõ"}: ${n} tin`);
+    const lines = [...perGroup].map(([id, n]) => countLine(groupName(ctx, id), n));
+    const day = dayMonth(now);
     return render(ctx, "sent-today", {
-      headVi: classTotal === 0 ? `Hôm nay (${dateVi(now)}) chưa có tin nào gửi tới các nhóm lớp ${classId}.` : `Hôm nay (${dateVi(now)}) các nhóm lớp ${classId} nhận ${classTotal} tin:`,
+      head: classTotal === 0
+        ? { vi: `Hôm nay (${day}) chưa có tin nào gửi tới các nhóm lớp ${classId}.`, en: `Today (${day}) no message has gone to the groups of class ${classId}.` }
+        : { vi: `Hôm nay (${day}) các nhóm lớp ${classId} nhận ${classTotal} tin:`, en: `Today (${day}) the groups of class ${classId} received ${classTotal} message${classTotal === 1 ? "" : "s"}:` },
       lines,
     });
   }
   const perFeature = new Map<string, number>();
   for (const r of rows) perFeature.set(r.feature, (perFeature.get(r.feature) ?? 0) + r.n);
-  const lines = [...perFeature].sort((a, b) => b[1] - a[1]).map(([f, n]) => `${featureVi(f)}: ${n} tin`);
+  const lines = [...perFeature].sort((a, b) => b[1] - a[1]).map(([f, n]) => countLine(featureName(f), n));
+  const day = dayMonth(now);
   return render(ctx, "sent-today", {
-    headVi: total === 0 ? `Hôm nay (${dateVi(now)}) bot chưa gửi tin nào.` : `Hôm nay (${dateVi(now)}) bot đã gửi ${total} tin:`,
+    head: total === 0
+      ? { vi: `Hôm nay (${day}) bot chưa gửi tin nào.`, en: `Today (${day}) the bot has not sent anything yet.` }
+      : { vi: `Hôm nay (${day}) bot đã gửi ${total} tin:`, en: `Today (${day}) the bot sent ${total} message${total === 1 ? "" : "s"}:` },
     lines,
   });
 }
 
 // --- broadcast targets ---------------------------------------------------------------------------------------------------
 
-export type Resolved = { ok: true; threadIds: string[]; labels: string[] } | { ok: false; reasonVi: string };
+export type Resolved = { ok: true; threadIds: string[]; labels: string[] } | { ok: false; reason: Bi };
 
-/** Turns "b1.7, b2.2", "tat ca nhom chinh" or "thu nghiem" (folded text) into group ids and names. */
+/** A group's name for a message, or "unknown group". */
+const groupName = (ctx: { directory: { group(id: string): { name: string } | null } }, id: string): Bi => {
+  const name = ctx.directory.group(id)?.name;
+  return name === undefined ? { vi: "nhóm không rõ", en: "unknown group" } : same(name);
+};
+
+/**
+ * Turns "b1.7, b2.2", "tat ca nhom chinh" / "all main groups" or "thu nghiem" / "test group" (folded text) into group
+ * ids and names.
+ */
 export function resolveTargets(ctx: Ctx, folded: string): Resolved {
-  const tokens = folded.split(/\s*(?:,|;|\bva\b)\s*/u).map((t) => t.trim()).filter((t) => t !== "");
-  if (tokens.length === 0) return { ok: false, reasonVi: BAD_TARGET_VI };
+  const tokens = folded.split(/\s*(?:,|;|\bva\b|\band\b)\s*/u).map((t) => t.trim()).filter((t) => t !== "");
+  if (tokens.length === 0) return { ok: false, reason: BAD_TARGET };
   const found = new Map<string, string>();
-  const missing: string[] = [];
+  const missing: Bi[] = [];
   const add = (g: GroupRecord): void => void found.set(g.zaloId, g.name);
   for (const token of tokens) {
-    if (/^tat ca (cac )?nhom chinh$/u.test(token)) {
+    if (/^(tat ca (cac )?nhom chinh|all (the )?main groups)$/u.test(token)) {
       const mains = ctx.directory.activeGroups().filter((g) => g.kind === "main");
-      if (mains.length === 0) missing.push("nhóm chính nào");
+      if (mains.length === 0) missing.push({ vi: "nhóm chính nào", en: "any main group" });
       mains.forEach(add);
-    } else if (/^(nhom )?thu nghiem$/u.test(token)) {
+    } else if (/^((nhom )?thu nghiem|(the )?test( group)?)$/u.test(token)) {
       const id = ctx.pack.pinned().testGroupId;
       const g = id === undefined ? null : ctx.directory.group(id);
-      if (!g || !g.active) return { ok: false, reasonVi: "Chưa chọn nhóm thử nghiệm (Bảng điều khiển, mục Cài đặt, ô “Nhóm thử nghiệm”) nên mình chưa gửi được." };
+      if (!g || !g.active) {
+        return {
+          ok: false,
+          reason: {
+            vi: "Chưa chọn nhóm thử nghiệm (Bảng điều khiển, mục Cài đặt, ô “Nhóm thử nghiệm”) nên mình chưa gửi được.",
+            en: "No test group is chosen yet (dashboard, Settings, “Test group”), so I could not send.",
+          },
+        };
+      }
       add(g);
     } else if (CLASS_ID_PATTERN.test(token.toUpperCase())) {
       const classId = token.toUpperCase();
       const mains = ctx.directory.groupsOfClass(classId).filter((g) => g.kind === "main");
-      if (mains.length === 0) missing.push(`nhóm chính của lớp ${classId}`);
+      if (mains.length === 0) missing.push({ vi: `nhóm chính của lớp ${classId}`, en: `the main group of class ${classId}` });
       mains.forEach(add);
     } else {
-      return { ok: false, reasonVi: BAD_TARGET_VI };
+      return { ok: false, reason: BAD_TARGET };
     }
   }
-  if (missing.length > 0) return { ok: false, reasonVi: `Mình chưa thấy ${missing.join(", ")} nên chưa gửi gì. Bạn kiểm tra lại giúp mình nhé.` };
+  if (missing.length > 0) {
+    return {
+      ok: false,
+      reason: {
+        vi: `Mình chưa thấy ${missing.map((m) => m.vi).join(", ")} nên chưa gửi gì. Bạn kiểm tra lại giúp mình nhé.`,
+        en: `I cannot find ${missing.map((m) => m.en).join(", ")}, so nothing was sent. Please check.`,
+      },
+    };
+  }
   return { ok: true, threadIds: [...found.keys()], labels: [...found.values()] };
 }
 
 /** The text the approver sees, built from the groups that will really be written to (never from what the caller says). */
-export function previewVi(view: ActionView, threadIds: string[], text: string): string {
+export function preview(view: ActionView, threadIds: string[], text: string): Bi {
   const test = view.pinned().testGroupId;
   const s = view.settings.effective<ControlRoomSettings>(FEATURE_ID);
-  return view.templates
-    .render("broadcast-preview", {
-      count: threadIds.length,
-      targets: threadIds.map((id) => view.directory.group(id)?.name ?? "nhóm không rõ"),
-      text,
-      late: !canFinishBeforeQuiet(threadIds.length, view.now(), view.settings.effective<OutboxSettings>("outbox")),
-      trial: s.broadcastTargets === "test-only" && threadIds.some((id) => id !== test),
-    })
-    .trim();
+  const b = view.templates.both("broadcast-preview", {
+    count: threadIds.length,
+    targets: threadIds.map((id) => groupName(view, id)),
+    text,
+    late: !canFinishBeforeQuiet(threadIds.length, view.now(), view.settings.effective<OutboxSettings>("outbox")),
+    trial: s.broadcastTargets === "test-only" && threadIds.some((id) => id !== test),
+  });
+  return { vi: b.vi.trim(), en: b.en.trim() };
 }
 
 /** The same view the approval text gets, for the preview shown by the command itself. */
@@ -269,9 +328,9 @@ type HeldRow = { nonce: string; payload: string; release_at: string; tries: numb
 const mayStillAct = (ctx: Ctx, who: string): boolean => who === "admin-page" || who === "scheduler" || ctx.directory.hasRole(who, "bql") || ctx.directory.hasRole(who, "admin");
 
 /** Why a held broadcast may not start now, or undefined when every gate still holds. */
-function heldRefusal(ctx: Ctx, j: BroadcastJob): string | undefined {
-  if (!targetsAllowed(ctx, j.threadIds)) return "đang trong giai đoạn thử, chỉ được gửi vào nhóm thử nghiệm";
-  if (!mayStillAct(ctx, j.by) || !mayStillAct(ctx, j.approver)) return "người yêu cầu hoặc người duyệt không còn quyền";
+function heldRefusal(ctx: Ctx, j: BroadcastJob): Bi | undefined {
+  if (!targetsAllowed(ctx, j.threadIds)) return { vi: "đang trong giai đoạn thử, chỉ được gửi vào nhóm thử nghiệm", en: "this is the trial phase, when messages may go to the test group only" };
+  if (!mayStillAct(ctx, j.by) || !mayStillAct(ctx, j.approver)) return { vi: "người yêu cầu hoặc người duyệt không còn quyền", en: "the person who asked or who approved no longer has the right" };
   return undefined;
 }
 
@@ -288,17 +347,17 @@ export function releaseHeld(ctx: Ctx): void {
     const j = JSON.parse(r.payload) as BroadcastJob;
     const due = new Date(r.release_at).getTime() <= now.getTime();
     const expired = now.getTime() - new Date(r.release_at).getTime() > HELD_EXPIRY_MS;
-    const drop = (reasonVi: string): void => {
+    const drop = (reason: Bi): void => {
       ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(r.nonce);
-      for (const w of j.where) ctx.send({ ...w, text: render(ctx, "broadcast-held-refused", { reasonVi }) }, { idempotencyKey: `control-held-drop:${r.nonce}:${w.threadId}` });
+      for (const w of j.where) ctx.send({ ...w, ...biText(render(ctx, "broadcast-held-refused", { reason })) }, { idempotencyKey: `control-held-drop:${r.nonce}:${w.threadId}` });
     };
     if (expired) {
-      drop("đã quá hạn, tin không còn được gửi nữa");
+      drop({ vi: "đã quá hạn, tin không còn được gửi nữa", en: "it is past its time, so it will not be sent any more" });
       continue;
     }
     if (!due || mode === "off") continue;
     if (mode === "shadow") {
-      drop("tính năng đang ở chế độ thử");
+      drop({ vi: "tính năng đang ở chế độ thử", en: "the feature is in trial (shadow) mode" });
       continue;
     }
     const why = heldRefusal(ctx, j);
@@ -311,15 +370,19 @@ export function releaseHeld(ctx: Ctx): void {
         ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(r.nonce);
         startBroadcast(ctx, j);
       })();
-      for (const w of j.where) ctx.send({ ...w, text: "Đã tới giờ gửi: mình bắt đầu gửi tin đã duyệt trước đó." }, { idempotencyKey: `control-release:${r.nonce}:${w.threadId}` });
+      for (const w of j.where) {
+        ctx.send({ ...w, text: "Đã tới giờ gửi: mình bắt đầu gửi tin đã duyệt trước đó.", textEn: "It is time: I am starting to send the message approved earlier." }, { idempotencyKey: `control-release:${r.nonce}:${w.threadId}` });
+      }
     } catch (err) {
       ctx.log.warn({ err: msgOf(err), tries: r.tries + 1 }, "held broadcast could not be started");
       if (r.tries + 1 >= MAX_RELEASE_TRIES) {
         ctx.pack.alert({
           level: "warn", key: `control-room-held:${r.nonce}`, titleVi: "Không gửi được tin đang giữ",
           detailVi: "Linglot đã thử nhiều lần mà không bắt đầu gửi được một tin đã duyệt và đang giữ, nên bỏ tin đó. Hãy gõ lại lệnh nếu vẫn cần gửi.",
+          titleEn: "A held message could not be sent",
+          detailEn: "Linglot tried several times to start sending an approved, held message and could not, so it dropped it. Type the command again if it still needs to go out.",
         });
-        drop("mình đã thử nhiều lần mà không bắt đầu gửi được");
+        drop({ vi: "mình đã thử nhiều lần mà không bắt đầu gửi được", en: "I tried several times and could not start sending it" });
       } else {
         ctx.db.prepare("UPDATE f_control_room_held SET tries = tries + 1 WHERE nonce = ?").run(r.nonce);
       }
@@ -355,6 +418,8 @@ export function reportProgress(ctx: Ctx): void {
         ctx.pack.alert({
           level: "warn", key: `control-room-progress:${row.broadcast_id}`, titleVi: "Không theo dõi được một đợt gửi tin",
           detailVi: "Linglot không đọc được tiến độ của một đợt gửi tin sau nhiều lần thử nên thôi báo tiến độ cho đợt đó. Tin vẫn gửi như bình thường; xem Bảng điều khiển, mục Bảo trì, nếu cần.",
+          titleEn: "A broadcast could not be followed",
+          detailEn: "Linglot could not read the progress of a broadcast after several tries, so it stopped reporting on it. The messages still go out as usual; see the dashboard, Maintenance, if needed.",
         });
       } else {
         ctx.db.prepare("UPDATE f_control_room_broadcasts SET failures = failures + 1 WHERE broadcast_id = ?").run(row.broadcast_id);
@@ -364,8 +429,8 @@ export function reportProgress(ctx: Ctx): void {
     const threads = JSON.parse(row.reply_threads) as ReplyTo[];
     const finished = state === "done" || state === "cancelled";
     const handled = progress.sent + progress.skipped + progress.failed + progress.cancelled;
-    const say = (kind: "half" | "done", text: string): void => {
-      for (const t of threads) ctx.send({ ...t, text }, { idempotencyKey: `control-progress:${row.broadcast_id}:${kind}:${t.threadId}` });
+    const say = (kind: "half" | "done", text: Bi): void => {
+      for (const t of threads) ctx.send({ ...t, ...biText(text) }, { idempotencyKey: `control-progress:${row.broadcast_id}:${kind}:${t.threadId}` });
     };
     if (finished) {
       say("done", render(ctx, "broadcast-progress", { done: true, half: false, total: progress.total, sent: progress.sent, notSent: progress.total - progress.sent, handled, cancelled: state === "cancelled" }));
@@ -440,6 +505,8 @@ export function sendDigest(ctx: Ctx): "sent" | "held" | "draft" {
     ctx.pack.alert({
       level: "warn", key: NO_CONTROL_ROOM_KEY, titleVi: "Chưa chọn nhóm điều hành",
       detailVi: "Chưa chọn nhóm điều hành nên Linglot giữ lại tin buổi sáng. Hãy chọn nhóm này ở Bảng điều khiển, mục Cài đặt, ô “Nhóm điều khiển”, rồi bấm “Lưu hai nhóm”.",
+      titleEn: "No control group chosen",
+      detailEn: "No control group is chosen, so Linglot holds the morning message. Choose it on the dashboard, Settings, “Control group”, then press “Save both groups”.",
     });
     return "held";
   }
@@ -447,21 +514,30 @@ export function sendDigest(ctx: Ctx): "sent" | "held" | "draft" {
   const today = dayStart(now);
   const yesterday = addDays(today, -1);
   const drafts = ctx.pack.drafts.summaryForDay(yesterday).byFeature;
-  const draftLines = Object.entries(drafts).sort((a, b) => b[1] - a[1]).map(([f, n]) => `${featureVi(f)}: ${n} tin`);
+  const draftLines = Object.entries(drafts).sort((a, b) => b[1] - a[1]).map(([f, n]) => countLine(featureName(f), n));
   const draftTotal = Object.values(drafts).reduce((s, n) => s + n, 0);
   const alertRows = ctx.pack.alerts.digestItems(new Date(now.getTime() - DIGEST_LOOKBACK_MS)).filter((a) => DIGEST_LEVELS.has(a.level));
   const cut = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
-  const titles = [...new Set(alertRows.map((a) => cut(a.titleVi, DIGEST_TITLE_CHARS)))];
+  const seen = new Set<string>();
+  const titles: Bi[] = [];
+  for (const a of alertRows) {
+    const vi = cut(a.titleVi, DIGEST_TITLE_CHARS);
+    if (seen.has(vi)) continue;
+    seen.add(vi);
+    titles.push({ vi, en: cut(a.titleEn, DIGEST_TITLE_CHARS) });
+  }
   const alertLines = titles.slice(0, DIGEST_ALERT_LINES);
-  if (titles.length > alertLines.length) alertLines.push(`… và ${titles.length - alertLines.length} cảnh báo khác`);
+  const moreAlerts = titles.length - alertLines.length;
+  if (moreAlerts > 0) alertLines.push({ vi: `… và ${moreAlerts} cảnh báo khác`, en: `… and ${moreAlerts} more alert${moreAlerts === 1 ? "" : "s"}` });
   const joiners = JSON.parse(getState(ctx, "new_members") ?? "[]") as Joiner[];
-  const joinerLines = joiners.slice(0, DIGEST_JOINER_LINES).map((j) => cut(j.name, 60));
-  if (joiners.length > joinerLines.length) joinerLines.push(`… và ${joiners.length - joinerLines.length} người khác`);
+  const joinerLines: Bi[] = joiners.slice(0, DIGEST_JOINER_LINES).map((j) => same(cut(j.name, 60)));
+  const moreJoiners = joiners.length - joinerLines.length;
+  if (moreJoiners > 0) joinerLines.push({ vi: `… và ${moreJoiners} người khác`, en: `… and ${moreJoiners} more` });
   const h = healthLine(ctx);
   const text = render(ctx, "digest", {
-    dateVi: dateVi(now),
-    stateVi: h.stateVi,
-    zaloVi: h.zaloVi,
+    date: dayMonth(now),
+    state: h.state,
+    zalo: h.zalo,
     sentYesterday: sentBetween(ctx, yesterday, today).total,
     draftTotal,
     noDrafts: draftTotal === 0,
@@ -470,7 +546,7 @@ export function sendDigest(ctx: Ctx): "sent" | "held" | "draft" {
     alertLines,
     joiners: joinerLines,
   });
-  ctx.send({ threadId: control, threadKind: "group", text }, { idempotencyKey: `control-digest:${vnDay(now)}` });
+  ctx.send({ threadId: control, threadKind: "group", ...biText(text) }, { idempotencyKey: `control-digest:${vnDay(now)}` });
   if (modeOf(ctx) === "shadow") return "draft";
   // What the message reported is done with; in shadow it was only a draft, so it stays for the real one.
   ctx.pack.alerts.markDigested(alertRows.map((a) => a.id));

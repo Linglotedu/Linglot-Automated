@@ -92,7 +92,7 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
           // The move's own result or error stays what the page reports; this one needs Tri at once.
           s.log.error({ err: err instanceof Error ? err.message : String(err) }, "the bot could not be stopped after the move was marked");
           try {
-            s.alerts.raise({ level: "critical", key: "move.stop-failed", titleVi: "Chuyển máy: bot cũ chưa dừng được", detailVi: "Đã đánh dấu chuyển máy nhưng bot trên máy cũ chưa dừng được. Đừng cài bot ở máy mới; Tri cần xem máy cũ ngay." });
+            s.alerts.raise({ level: "critical", key: "move.stop-failed", titleVi: "Chuyển máy: bot cũ chưa dừng được", detailVi: "Đã đánh dấu chuyển máy nhưng bot trên máy cũ chưa dừng được. Đừng cài bot ở máy mới; Tri cần xem máy cũ ngay.", titleEn: "Machine move: the old bot has not stopped", detailEn: "The move is marked but the bot on the old computer has not stopped. Do not install the bot on the new computer; Tri needs to look at the old one now." });
           } catch {
             // the log line above still says it
           }

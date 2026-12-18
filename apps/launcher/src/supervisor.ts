@@ -280,6 +280,10 @@ export class Supervisor {
           detailVi: found === null
             ? `Tệp con trỏ chỉ tới bản ${badVersion}, bản này đã bị đánh dấu lỗi, và không còn bản tốt nào trên máy. Bot chưa chạy; báo Tri ngay.`
             : `Tệp con trỏ chỉ tới bản ${badVersion}, bản này đã bị đánh dấu lỗi, nên bộ khởi chạy dùng bản ${found}. Báo Tri.`,
+          titleEn: `Not running the bad version ${badVersion}`,
+          detailEn: found === null
+            ? `The version pointer names ${badVersion}, which is marked bad, and no good version is left on this computer. The bot is not running; tell Tri now.`
+            : `The version pointer names ${badVersion}, which is marked bad, so the launcher runs version ${found}. Tell Tri.`,
         }, now);
       }
     } else if (this.pointerBrokenAlertAt === undefined || now - this.pointerBrokenAlertAt >= CRASH_LOOP_WINDOW_MS) {
@@ -289,6 +293,8 @@ export class Supervisor {
         key: "launcher.pointer-broken",
         titleVi: "Tệp con trỏ phiên bản bị hỏng",
         detailVi: found === null ? "Tệp con trỏ phiên bản bị hỏng và không tìm thấy bản cài đặt nào để dùng. Bot chưa chạy; cần cài lại hoặc báo Tri." : `Tệp con trỏ phiên bản bị hỏng, đã dùng bản ${found}`,
+        titleEn: "The version pointer file is broken",
+        detailEn: found === null ? "The version pointer file is broken and no installed version was found. The bot is not running; reinstall or tell Tri." : `The version pointer file is broken; version ${found} was used`,
       }, now);
     }
     if (found !== null) {
@@ -390,9 +396,11 @@ export class Supervisor {
   private raiseCrashLoop(count: number, code: number | null, now: number): void {
     const titleVi = "Bot Linglot liên tục bị lỗi";
     const detailVi = `Bot đã dừng bất thường ${count} lần trong 30 phút gần nhất (mã thoát cuối: ${code ?? "không rõ"}). Bộ khởi chạy vẫn thử lại mỗi 10 phút. Xem nhật ký trong thư mục data\\logs.`;
-    if (!writePendingAlert(this.dataDir, { level: "critical", key: "launcher.crash-loop", titleVi, detailVi }, now)) this.log("could not write the crash-loop alert file");
+    const titleEn = "The Linglot bot keeps crashing";
+    const detailEn = `The bot stopped unexpectedly ${count} times in the last 30 minutes (last exit code: ${code ?? "unknown"}). The launcher keeps trying every 10 minutes. See the logs in data\\logs.`;
+    if (!writePendingAlert(this.dataDir, { level: "critical", key: "launcher.crash-loop", titleVi, detailVi, titleEn, detailEn }, now)) this.log("could not write the crash-loop alert file");
     this.log(`crash loop: ${count} crashes in 30 min; alert written`);
-    void this.o.notify?.(`${titleVi}\n${detailVi}`);
+    void this.o.notify?.(`${titleVi}\n${detailVi}\n\n${titleEn}\n${detailEn}`);
   }
 
   private later(ms: number): void {

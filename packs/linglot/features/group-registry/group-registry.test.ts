@@ -242,6 +242,27 @@ describe("group-registry: the daily confirmation and the answers", () => {
     expect(dir().group("g-h")).toMatchObject({ subjectId: hieu, confirmed: true });
   });
 
+  it("takes the same answers in English: 'wrong', 'is <name>', 'not a private group', and replies in both languages", async () => {
+    const t = await start();
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Phạm Minh Hiếu");
+    t.channel.groups = [{ id: CONTROL, name: "Điều hành thử", memberCount: 2 }, { id: "g-h", name: "B2.2. Hiền", memberCount: 3 }, { id: "g-x", name: "B2.2. Na", memberCount: 3 }];
+    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    const pending = (id: string) => db().prepare("SELECT id, proposed_student_id AS s FROM f_group_registry_pending WHERE state = 'open' AND group_id = ?").get(id) as { id: number; s: string };
+    const h = pending("g-h");
+    await t.say(CONTROL, BQL, `#G${h.id} wrong`);
+    expect((db().prepare("SELECT proposed_student_id AS s FROM f_group_registry_pending WHERE id = ?").get(h.id) as { s: string | null }).s).toBeNull();
+    await t.say(CONTROL, BQL, `#G${h.id} is Minh Hiếu`);
+    const hieu = students("B2.2").find((s) => s.name === "Phạm Minh Hiếu")?.id;
+    expect(dir().group("g-h")).toMatchObject({ subjectId: hieu, confirmed: true });
+    const x = pending("g-x");
+    await t.say(CONTROL, BQL, `#G${x.id} not a private group`);
+    expect(dir().group("g-x")).toMatchObject({ kind: "unknown", confirmed: true });
+    await t.flush();
+    const reply = sentTexts(t).find((m) => m.includes(`Đã ghi nhận #G${h.id}: nhóm`)) ?? "";
+    expect(reply).toContain(`\n\nNoted #G${h.id}: the group "B2.2. Hiền" belongs to Phạm Minh Hiếu (B2.2).`);
+  });
+
   it("ignores answers from people without a role, and from outside the control room", async () => {
     const t = await start();
     await seed(t);

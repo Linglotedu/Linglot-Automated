@@ -4,7 +4,7 @@ import type { Clock } from "../time/clock.js";
 import type { MessageRef, OutgoingMessage, SentRef, ThreadKind } from "../channel/channel.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import type { OutboxSettings } from "./settings.js";
-import { splitText } from "./split.js";
+import { composeParts, langOf, type LangAudience } from "../i18n/lang.js";
 
 /** 0 deadline-bound, 1 reply, 2 nudge, 3 digest/broadcast. */
 export type Priority = 0 | 1 | 2 | 3;
@@ -102,12 +102,19 @@ export class Outbox {
       settings: SettingsRegistry;
       /** The feature's mode. Without it every feature counts as "auto". */
       modeOf?: (feature: string) => OutboxMode;
+      /**
+       * Who reads a thread (see `audienceOf`), which decides the language of a message given in both. Without it, or for a
+       * thread it does not know, the family's language applies.
+       */
+      audienceOf?: (threadId: string, threadKind: OutgoingMessage["threadKind"]) => LangAudience | undefined;
     },
   ) {}
 
   /**
    * Queues a message. The same idempotency key twice gives one row (`duplicate: true`).
-   * Text longer than the split size becomes parts keyed `<key>#<n>`, queued in order; the id returned is the first part's.
+   * A message with `textEn` is first written in the language of the thread's audience (setting `language`): Vietnamese,
+   * English, or both, Vietnamese first. Text longer than the split size becomes parts keyed `<key>#<n>`, queued in order
+   * (a bilingual message is split per language); the id returned is the first part's.
    * The idempotency check comes before the mode step. A feature in "shadow" mode gets a `draft` row that is never sent
    * (and never blocks a real send with the same key); in "off" mode nothing is stored.
    */
@@ -131,13 +138,20 @@ export class Outbox {
     }
 
     const max = this.deps.settings.effective<OutboxSettings>("outbox").splitAtCharacters;
-    const texts = purpose !== "reaction" && m.text !== undefined && m.text.length > max ? splitText(m.text, max) : undefined;
+    const { textEn, ...plain } = m;
+    let texts: string[] | undefined;
+    if (purpose !== "reaction" && plain.text !== undefined) {
+      const mode = textEn === undefined ? "vi" : langOf(this.deps.settings, this.deps.audienceOf?.(m.threadId, m.threadKind) ?? "family");
+      const parts = composeParts(plain.text, textEn, mode, max);
+      if (parts.length > 1) texts = parts;
+      else plain.text = parts[0]!;
+    }
     const messages: OutgoingMessage[] = texts
       ? texts.map((text, i) => {
           if (i > 0) return { threadId: m.threadId, threadKind: m.threadKind, text };
-          return { ...m, text };
+          return { ...plain, text };
         })
-      : [m];
+      : [plain];
 
     const now = this.deps.clock.now().toISOString();
     const insert = this.db.prepare(

@@ -32,7 +32,7 @@ export const registryObservers: Observer[] = [
     },
   },
   {
-    // "#G7 đúng" / "#G7 sai" / "#G7 là <tên>" in the control room.
+    // "#G7 đúng" / "#G7 sai" / "#G7 là <tên>" (or "correct" / "wrong" / "is <name>") in the control room.
     id: OBSERVERS.answers,
     on: "message.received",
     filter: (e: IncomingEvent) => e.kind === "message" && /#g\d/iu.test(e.text ?? ""),
@@ -44,7 +44,7 @@ export const registryObservers: Observer[] = [
         return Promise.resolve();
       }
       const reply = answerPending(ctx, e);
-      if (reply !== undefined) ctx.send({ threadId: e.threadId, threadKind: "group", text: reply, quote: e.ref }, { idempotencyKey: `registry-answer:${e.msgId}` });
+      if (reply !== undefined) ctx.send({ threadId: e.threadId, threadKind: "group", text: reply.vi, textEn: reply.en, quote: e.ref }, { idempotencyKey: `registry-answer:${e.msgId}` });
       return Promise.resolve();
     },
   },

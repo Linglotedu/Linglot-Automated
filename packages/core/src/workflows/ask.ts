@@ -10,6 +10,7 @@ import type { CoreEvents } from "../events/types.js";
 import type { SchedulePort, PlatformLog } from "../features/feature.js";
 import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
 import { foldVi, normalizeVi } from "../time/normalize-vi.js";
+import type { Bi } from "../i18n/lang.js";
 
 export type AskKind = "approval" | "question";
 export type AskOutcome = "approved" | "answered" | "rejected" | "expired";
@@ -20,6 +21,8 @@ export type AskQuestion = {
   /** Who may answer. Without it: the people in `to` (a thread: anyone writing in it). */
   approver?: ApproverSpec;
   textVi: string;
+  /** The question in English; the outbox shows the reader's language. Without it every language gets `textVi`. */
+  textEn?: string;
   kind: AskKind;
   deadline?: Date;
   remindAt?: Date[];
@@ -50,7 +53,7 @@ export type AsksDeps = {
 };
 
 type Row = {
-  id: string; code: string; kind: AskKind; text_vi: string; to_json: string; approver_json: string | null; extra_json: string;
+  id: string; code: string; kind: AskKind; text_vi: string; text_en: string; to_json: string; approver_json: string | null; extra_json: string;
   remind_json: string; escalate_json: string; escalate_idx: number; context_json: string; on_resolved_json: string | null;
   deadline_at: string | null; window_ms: number; state: AskOutcome | "open"; answer_text: string | null; resolved_by: string | null;
   resolved_thread: string | null; continuation: "pending" | "done" | "failed" | null; notes_json: string; notified: number; created_at: string; resolved_at: string | null;
@@ -59,11 +62,15 @@ type Row = {
 const REMIND = "core-ask.remind";
 const DEADLINE = "core-ask.deadline";
 const MIN_WINDOW_MS = 3_600_000;
-const APPROVE_WORDS = new Set(["ok", "oke", "okay", "dong y", "duyet", "chuan", "👍"]);
-const REJECT_WORDS = new Set(["khong", "tu choi", "huy"]);
-const UNCLEAR_VI = "Linglot chưa rõ bạn trả lời yêu cầu nào — vui lòng ghi mã yêu cầu.";
-const QUESTION_HINT = "(Trả lời bằng cách trích dẫn tin này hoặc ghi mã #E…)";
+/** Strict (M25): after the code and punctuation are removed, the whole reply must be one of these. Never fuzzy. */
+export const APPROVE_WORDS: ReadonlySet<string> = new Set(["ok", "oke", "okay", "yes", "approve", "dong y", "duyet", "chuan", "👍"]);
+export const REJECT_WORDS: ReadonlySet<string> = new Set(["khong", "no", "reject", "tu choi", "huy", "cancel"]);
+const UNCLEAR = { vi: "Linglot chưa rõ bạn trả lời yêu cầu nào — vui lòng ghi mã yêu cầu.", en: "Linglot cannot tell which request you are answering — please write its code." };
+const QUESTION_HINT = { vi: "(Trả lời bằng cách trích dẫn tin này hoặc ghi mã #E…)", en: "(Reply by quoting this message or writing the code #E…)" };
 const CODE_RE = /#([ae])(\d+)\b/giu;
+
+/** The question in both languages; an ask stored without English (older rows) shows its Vietnamese text. */
+const textOf = (r: Row): Bi => ({ vi: r.text_vi, en: r.text_en === "" ? r.text_vi : r.text_en });
 
 /** Reduces a reply to the words that decide it: folded, punctuation and skin-tone marks dropped. */
 function decisionWord(s: string): string {
@@ -120,11 +127,11 @@ export class Asks implements AskPort {
       const code = `#${prefix}${n}`;
       this.d.db
         .prepare(
-          `INSERT INTO asks (id, code, kind, text_vi, to_json, approver_json, remind_json, escalate_json, context_json, on_resolved_json, deadline_at, window_ms, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO asks (id, code, kind, text_vi, text_en, to_json, approver_json, remind_json, escalate_json, context_json, on_resolved_json, deadline_at, window_ms, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(
-          id, code, q.kind, q.textVi, JSON.stringify(q.to), q.approver ? JSON.stringify(q.approver) : null,
+          id, code, q.kind, q.textVi, q.textEn ?? "", JSON.stringify(q.to), q.approver ? JSON.stringify(q.approver) : null,
           JSON.stringify((q.remindAt ?? []).map((d) => d.toISOString())), JSON.stringify(q.escalateTo ?? []),
           JSON.stringify(q.context ?? {}), q.onResolved ? JSON.stringify(q.onResolved) : null,
           q.deadline ? q.deadline.toISOString() : null,
@@ -138,7 +145,7 @@ export class Asks implements AskPort {
     if (q.to.threadId) targets.push({ threadId: q.to.threadId, threadKind: "group" });
     for (const z of q.to.zaloIds ?? []) targets.push({ threadId: z, threadKind: "user" });
     if (targets.length === 0) this.d.log.warn({ askId: id }, "ask has nobody to send to");
-    this.send(row, targets, row.text_vi, 0, targets.length === 1 ? `ask:${id}` : undefined);
+    this.send(row, targets, textOf(row), 0, targets.length === 1 ? `ask:${id}` : undefined);
     (q.remindAt ?? []).forEach((at, i) => this.d.schedule.once(`ask:${id}:remind:${i}`, at, REMIND, { askId: id, i }));
     if (q.deadline) this.d.schedule.once(`ask:${id}:deadline:0`, q.deadline, DEADLINE, { askId: id, idx: 0 });
     return { id, code, result: () => Promise.resolve(this.result(id)) };
@@ -154,7 +161,7 @@ export class Asks implements AskPort {
     const to = approver.zaloIds?.length ? { zaloIds: approver.zaloIds } : approver.threadId ? { threadId: approver.threadId } : fallback ? { threadId: fallback } : undefined;
     if (!to) throw new Error("No place to send the approval: the approver names no person or thread and there is no control room");
     const h = this.ask({
-      to, approver, textVi: o.textVi, kind: "approval",
+      to, approver, textVi: o.textVi, ...(o.textEn !== undefined ? { textEn: o.textEn } : {}), kind: "approval",
       ...(o.deadline ? { deadline: o.deadline } : {}),
       onResolved: { action: continuation.action, args: continuation.args },
       context: { continuation: { requester: continuation.requester, reason: continuation.reason } },
@@ -213,7 +220,7 @@ export class Asks implements AskPort {
       // A reply that names or quotes something never falls back to guessing another ask.
       if (!ask || !this.isAllowed(ask, e.senderId, e.threadId)) return false;
       if (ask.state !== "open") {
-        this.reply(e, `Yêu cầu ${ask.code} đã được xử lý rồi.`, `ask-closed:${ask.id}:${e.msgId}`);
+        this.reply(e, { vi: `Yêu cầu ${ask.code} đã được xử lý rồi.`, en: `Request ${ask.code} has already been dealt with.` }, `ask-closed:${ask.id}:${e.msgId}`);
         return true;
       }
       return this.answer(ask, text, e);
@@ -236,7 +243,7 @@ export class Asks implements AskPort {
       return true;
     }
     if (open.length >= 2) {
-      this.reply(e, UNCLEAR_VI, `ask-unclear:${e.threadId}:${e.senderId}:${open.map((a) => a.id).join(",")}`);
+      this.reply(e, UNCLEAR, `ask-unclear:${e.threadId}:${e.senderId}:${open.map((a) => a.id).join(",")}`);
       return true;
     }
     return false;
@@ -254,7 +261,7 @@ export class Asks implements AskPort {
         // Not a strict yes or no: the approval stays open and the text is kept as a note.
         const notes = [...(JSON.parse(ask.notes_json) as unknown[]), { at: this.d.clock.now().toISOString(), by: e.senderId, text: rest }];
         this.d.db.prepare("UPDATE asks SET notes_json = ? WHERE id = ?").run(JSON.stringify(notes), ask.id);
-        this.reply(e, `Chưa duyệt ${ask.code}. Gõ 'ok' để duyệt hoặc 'không' để từ chối.`, `ask-notyet:${ask.id}:${e.msgId}`);
+        this.reply(e, { vi: `Chưa duyệt ${ask.code}. Gõ 'ok' để duyệt hoặc 'không' để từ chối.`, en: `${ask.code} is not approved yet. Type 'ok' to approve or 'no' to reject.` }, `ask-notyet:${ask.id}:${e.msgId}`);
       }
       return true;
     }
@@ -262,9 +269,9 @@ export class Asks implements AskPort {
     return true;
   }
 
-  private reply(e: IncomingEvent, text: string, key: string): void {
+  private reply(e: IncomingEvent, text: Bi, key: string): void {
     this.d.outbox.enqueue(
-      { threadId: e.threadId, threadKind: e.threadKind, text, quote: e.ref },
+      { threadId: e.threadId, threadKind: e.threadKind, text: text.vi, textEn: text.en, quote: e.ref },
       { priority: 1, idempotencyKey: key, feature: "core-ask", correlationId: `ask-reply:${e.msgId}` },
     );
   }
@@ -347,13 +354,16 @@ export class Asks implements AskPort {
   /** Tells the thread(s) an approval was sent to how it ended. */
   private notifyOutcome(ask: Row): void {
     if (ask.kind !== "approval") return;
-    const text = ask.state === "approved" ? `Đã duyệt ${ask.code}.` : ask.state === "rejected" ? `${ask.code} đã bị từ chối.` : ask.state === "expired" ? `${ask.code} đã hết hạn, chưa có gì được gửi.` : undefined;
+    const text: Bi | undefined = ask.state === "approved" ? { vi: `Đã duyệt ${ask.code}.`, en: `${ask.code} approved.` }
+      : ask.state === "rejected" ? { vi: `${ask.code} đã bị từ chối.`, en: `${ask.code} was rejected.` }
+      : ask.state === "expired" ? { vi: `${ask.code} đã hết hạn, chưa có gì được gửi.`, en: `${ask.code} expired; nothing was sent.` }
+      : undefined;
     if (!text) return;
     const to = JSON.parse(ask.to_json) as AskQuestion["to"];
     const threads = (this.d.db.prepare("SELECT DISTINCT thread_id AS t FROM ask_targets WHERE ask_id = ?").all(ask.id) as { t: string }[]).map((r) => r.t);
     for (const t of threads) {
       this.d.outbox.enqueue(
-        { threadId: t, threadKind: t === to.threadId ? "group" : "user", text },
+        { threadId: t, threadKind: t === to.threadId ? "group" : "user", text: text.vi, textEn: text.en },
         { priority: 1, idempotencyKey: threads.length === 1 ? `ask-outcome:${ask.id}` : `ask-outcome:${ask.id}:${t}`, feature: "core-ask", correlationId: `ask:${ask.id}` },
       );
     }
@@ -378,12 +388,18 @@ export class Asks implements AskPort {
       }
       if (out.status === "invalid") {
         // Stays pending: after the feature loads again, resume() retries it.
-        await this.alert("warn", `ask-continuation-pending:${askId}`, ask.code, "chưa chạy được vì lệnh chưa hợp lệ (có thể tính năng chưa tải); bot sẽ thử lại");
+        await this.alert("warn", `ask-continuation-pending:${askId}`, ask.code, {
+          vi: "chưa chạy được vì lệnh chưa hợp lệ (có thể tính năng chưa tải); bot sẽ thử lại",
+          en: "could not run yet because the command is not valid (perhaps its feature has not loaded); the bot will try again",
+        });
         return;
       }
       if (out.status === "error" || out.status === "denied") {
         this.d.db.prepare("UPDATE asks SET continuation = 'failed' WHERE id = ?").run(askId);
-        await this.alert("critical", `ask-continuation-failed:${askId}`, ask.code, `đã được duyệt nhưng việc thực hiện lỗi (${out.status}); cần người kiểm tra`);
+        await this.alert("critical", `ask-continuation-failed:${askId}`, ask.code, {
+          vi: `đã được duyệt nhưng việc thực hiện lỗi (${out.status}); cần người kiểm tra`,
+          en: `was approved but carrying it out failed (${out.status}); someone needs to check`,
+        });
         return;
       }
       this.d.db.prepare("UPDATE asks SET continuation = 'done' WHERE id = ?").run(askId);
@@ -392,8 +408,10 @@ export class Asks implements AskPort {
     }
   }
 
-  private alert(level: "warn" | "critical", key: string, code: string, detail: string): Promise<void> {
-    return this.d.events.emit("alert.raised", { level, key, titleVi: `Yêu cầu ${code} chưa hoàn tất`, detailVi: `Yêu cầu ${code} ${detail}.` });
+  private alert(level: "warn" | "critical", key: string, code: string, detail: Bi): Promise<void> {
+    return this.d.events.emit("alert.raised", {
+      level, key, titleVi: `Yêu cầu ${code} chưa hoàn tất`, detailVi: `Yêu cầu ${code} ${detail.vi}.`, titleEn: `Request ${code} is not finished`, detailEn: `Request ${code} ${detail.en}.`,
+    });
   }
 
   // --- timers -------------------------------------------------------------------------------------------------
@@ -401,7 +419,8 @@ export class Asks implements AskPort {
   private onRemind(p: { askId: string; i: number }): Promise<void> {
     const ask = this.row(p.askId);
     if (!ask || ask.state !== "open") return Promise.resolve();
-    this.send(ask, this.currentTargets(ask), `Nhắc: ${ask.text_vi}`, ask.escalate_idx, undefined, `:remind${p.i}`);
+    const t = textOf(ask);
+    this.send(ask, this.currentTargets(ask), { vi: `Nhắc: ${t.vi}`, en: `Reminder: ${t.en}` }, ask.escalate_idx, undefined, `:remind${p.i}`);
     return Promise.resolve();
   }
 
@@ -418,7 +437,8 @@ export class Asks implements AskPort {
     const extra = [...(JSON.parse(ask.extra_json) as string[]), next];
     const deadline = new Date(this.d.clock.now().getTime() + ask.window_ms);
     this.d.db.prepare("UPDATE asks SET escalate_idx = ?, extra_json = ?, deadline_at = ? WHERE id = ?").run(idx, JSON.stringify(extra), deadline.toISOString(), ask.id);
-    this.send(this.row(ask.id) as Row, [{ threadId: next, threadKind: "user" }], `Chuyển tiếp (chưa có người trả lời): ${ask.text_vi}`, idx, undefined, `:esc${idx}`);
+    const t = textOf(ask);
+    this.send(this.row(ask.id) as Row, [{ threadId: next, threadKind: "user" }], { vi: `Chuyển tiếp (chưa có người trả lời): ${t.vi}`, en: `Passed on (nobody answered yet): ${t.en}` }, idx, undefined, `:esc${idx}`);
     this.d.schedule.once(`ask:${ask.id}:deadline:${idx}`, deadline, DEADLINE, { askId: ask.id, idx });
     return Promise.resolve();
   }
@@ -443,10 +463,11 @@ export class Asks implements AskPort {
     });
   }
 
-  private send(ask: Row, targets: { threadId: string; threadKind: ThreadKind }[], text: string, round: number, key?: string, suffix = ""): void {
+  private send(ask: Row, targets: { threadId: string; threadKind: ThreadKind }[], text: Bi, round: number, key?: string, suffix = ""): void {
+    const tail = (lang: "vi" | "en"): string => (ask.kind === "question" ? `\n${ask.code}\n${QUESTION_HINT[lang]}` : `\n${ask.code}`);
     for (const t of targets) {
       const r = this.d.outbox.enqueue(
-        { threadId: t.threadId, threadKind: t.threadKind, text: ask.kind === "question" ? `${text}\n${ask.code}\n${QUESTION_HINT}` : `${text}\n${ask.code}` },
+        { threadId: t.threadId, threadKind: t.threadKind, text: `${text.vi}${tail("vi")}`, textEn: `${text.en}${tail("en")}` },
         { priority: 1, idempotencyKey: `${key ?? `ask:${ask.id}${suffix}:${t.threadId}`}`, feature: "core-ask", correlationId: `ask:${ask.id}` },
       );
       if (r.dropped || r.id === "") continue;

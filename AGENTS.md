@@ -8,9 +8,14 @@ Who asks you for things:
   Explain in plain Vietnamese, one question at a time, no jargon. Her guide for asking you is
   [docs/huong-dan/yeu-cau-tinh-nang.md](docs/huong-dan/yeu-cau-tinh-nang.md).
 
-Everything a person sees (every message the bot sends, every admin page text, every change note and
-guide) is **Vietnamese with diacritics (NFC)**. Code, identifiers, commit messages and developer docs
-are English. Use invented names in tests; never put real student names or class data in the repo.
+Everything cô Hà, the staff and the control room see is **bilingual by design: Vietnamese with
+diacritics (NFC) first, English second**. Every template exists in `vi/` and `en/` (one shared sample),
+every admin page string lives in the admin catalogue with `vi` and `en`, every alert has `titleEn` and
+`detailEn`, every labelled setting has `labelEn`, change notes and guides come in both languages
+(`docs/huong-dan/` is primary, `docs/guides/` its English twin). Messages to students and parents
+follow the setting `language.family` (Vietnamese by default). Code, identifiers, logs, commit messages
+and developer docs are English. Use invented names in tests; never put real student names or class data
+in the repo.
 
 **The repository is public.** Anything you commit can be read by anyone: no secrets, tokens, Zalo or
 Telegram IDs, phone numbers, real names of students or parents, or real class lists. Use generic
@@ -84,8 +89,9 @@ packs/linglot/features/<id>/
   migrations.ts     the feature's SQL as strings in code (the single-file bundle must carry them)
   engine.ts         the logic
   <id>.test.ts      tests on createTestBot (`@linglot/testkit/test-bot`)
-packs/linglot/templates/<id>/vi/<name>.md         every message, with {{variables}}
-packs/linglot/templates/<id>/vi/<name>.sample.json   sample values; self-test renders each sample
+packs/linglot/templates/<id>/vi/<name>.md         every message in Vietnamese, with {{variables}}
+packs/linglot/templates/<id>/en/<name>.md         the same message in English, reading the same variables
+packs/linglot/templates/<id>/vi/<name>.sample.json   sample values shared by both languages; self-test renders each
 packs/linglot/config/defaults.yaml                scope `<id>`: values and `_source:` beside them
 docs/features/<id>.md                             from docs/features/_template.md
 changes/YYYY-MM-DD-<slug>.md                      kind: feature
@@ -98,9 +104,17 @@ Rules the code enforces, and what to do about them:
 - **Declare what it reaches.** `secrets: [...]` lists the secret names its services may read and
   `hosts: [...]` the hosts its `fetch` may call; anything else is refused (group-registry declares
   `GOOGLE_SA_JSON` and the two Google hosts).
-- **Templates** live in `templates/<feature>/vi/` so two features can never share a name (the release
-  build refuses a collision). Resolve the folder as `control-room/index.ts` does (repository path,
-  else `templates/<id>` under the assets root of a bundle).
+- **Templates** live in `templates/<feature>/vi/` and `templates/<feature>/en/` so two features can never
+  share a name (the release build refuses a collision). Both languages are required and must read the
+  same variables (`test/repo/templates.test.ts`). Resolve the folder as `control-room/index.ts` does
+  (repository path, else `templates/<id>` under the assets root of a bundle).
+- **Both languages in every message.** Render with `ctx.templates.both(name, data)` and send
+  `{ text: b.vi, textEn: b.en }` (`biText(b)`); return `biMessage(b)` from an action. The outbox writes
+  the reader's language from the setting `language.<audience>` (control and staff `vi+en`, family `vi`):
+  Vietnamese, a blank line, English, as one message (a long one is split per language). A data value
+  that differs by language is passed as `{ vi, en }` and renders in each template's own language. A
+  person's own words (a broadcast body, a name) are passed once and never translated. Alerts carry
+  `titleEn`/`detailEn` (the type requires them).
 - **Migrations** are embedded strings with `owner: "<id>"` and ids `001_init`, `002_...`. Tables are
   named `f_<id with - as _>_...`. Additive only: no `DROP`, no `RENAME`, no `ADD COLUMN ... NOT NULL`
   without `DEFAULT`. A released migration is never edited (CI compares with the last release). Lint
@@ -120,8 +134,9 @@ Rules the code enforces, and what to do about them:
   uses: `{{name}}` needs a string, number or boolean; `{{#each list}}` needs an array (`{{this}}`
   is the item, or use the item's keys); `{{#if flag}}` takes any value (missing, null, false, 0, ""
   and [] count as false). A missing variable is an error. self-test renders every sample, so write
-  realistic Vietnamese values with invented names, e.g. `control-room/vi/broadcast-preview.sample.json`:
-  `{ "count": 2, "targets": ["B1.7 NHÓM CHÍNH", "B2.2 NHÓM CHÍNH"], "text": "Mai cả lớp nghỉ học.", "late": false, "trial": true }`.
+  realistic values with invented names; the one sample (in `vi/`) is rendered in both languages, e.g.
+  `control-room/vi/sent-today.sample.json`:
+  `{ "head": { "vi": "Hôm nay (21/12) bot đã gửi 14 tin:", "en": "Today (21/12) the bot sent 14 messages:" }, "lines": [] }`.
 - **Title on the admin page.** The Tính năng page shows `title.vi` of `defineFeature`: the bot
   passes it as `featureInfo` (`apps/bot/src/cli/admin.ts`), title only, so a pack feature shows no
   description line. The fallback table in `packages/admin/src/pages/features.ts` is used only for
@@ -187,7 +202,8 @@ A new feature setting that people should change gets a Vietnamese `labelVi`.
 
 Any change touching `packages/`, `apps/`, `packs/` or `installer/` needs a new
 `changes/YYYY-MM-DD-<slug>.md` with front matter `kind: feature|fix|content|core|internal` and a
-plain-Vietnamese body (what changed, for whom, why; say why if you add a dependency). See
+bilingual body: plain Vietnamese, a blank line, then plain English (what changed, for whom, why; say why
+if you add a dependency). See
 [changes/README.md](changes/README.md). CI fails without it. The notes become the release notes and
 the "Ghi chú cập nhật" shown before an update.
 

@@ -54,19 +54,19 @@ export const OUTBOX_SETTINGS_DEFAULTS: OutboxSettings = {
 
 /** Rate limits and quiet hours need a typed confirmation on the admin page; the rest is Tri's. */
 export const OUTBOX_FIELDS: Record<string, FieldMeta> = {
-  globalPerMinute: { labelVi: "Số tin tối đa mỗi phút (tất cả nhóm)", edit: "confirm" },
-  globalPerDay: { labelVi: "Số tin tối đa mỗi ngày (tất cả nhóm)", edit: "confirm" },
-  threadSpacingSeconds: { labelVi: "Số giây tối thiểu giữa hai tin trong một nhóm", edit: "confirm" },
-  threadPer10Minutes: { labelVi: "Số tin tối đa vào một nhóm trong 10 phút", edit: "confirm" },
-  quietStart: { labelVi: "Giờ bắt đầu im lặng (không gửi cho phụ huynh, học viên)", edit: "confirm" },
-  quietEnd: { labelVi: "Giờ hết im lặng", edit: "confirm" },
-  jitterMinSeconds: { labelVi: "Chờ ngẫu nhiên trước mỗi tin, ít nhất (giây)", edit: "confirm" },
-  jitterMaxSeconds: { labelVi: "Chờ ngẫu nhiên trước mỗi tin, nhiều nhất (giây)", edit: "confirm" },
-  broadcastGapMinSeconds: { labelVi: "Khoảng cách giữa các nhóm khi gửi hàng loạt, ít nhất (giây)", edit: "confirm" },
-  broadcastGapMaxSeconds: { labelVi: "Khoảng cách giữa các nhóm khi gửi hàng loạt, nhiều nhất (giây)", edit: "confirm" },
-  broadcastConfirmAboveGroups: { labelVi: "Gửi tới nhiều hơn số nhóm này thì cần ban quản lý duyệt", edit: "readonly" },
-  retryMinutes: { labelVi: "Thử gửi lại sau (phút)", edit: "readonly" },
-  staffRoles: { labelVi: "Vai trò được tính là nhân viên", edit: "readonly" },
+  globalPerMinute: { labelVi: "Số tin tối đa mỗi phút (tất cả nhóm)", labelEn: "Most messages per minute (all groups)", edit: "confirm" },
+  globalPerDay: { labelVi: "Số tin tối đa mỗi ngày (tất cả nhóm)", labelEn: "Most messages per day (all groups)", edit: "confirm" },
+  threadSpacingSeconds: { labelVi: "Số giây tối thiểu giữa hai tin trong một nhóm", labelEn: "Fewest seconds between two messages in one group", edit: "confirm" },
+  threadPer10Minutes: { labelVi: "Số tin tối đa vào một nhóm trong 10 phút", labelEn: "Most messages to one group in 10 minutes", edit: "confirm" },
+  quietStart: { labelVi: "Giờ bắt đầu im lặng (không gửi cho phụ huynh, học viên)", labelEn: "Quiet hours start (nothing to parents or students)", edit: "confirm" },
+  quietEnd: { labelVi: "Giờ hết im lặng", labelEn: "Quiet hours end", edit: "confirm" },
+  jitterMinSeconds: { labelVi: "Chờ ngẫu nhiên trước mỗi tin, ít nhất (giây)", labelEn: "Random wait before each message, at least (seconds)", edit: "confirm" },
+  jitterMaxSeconds: { labelVi: "Chờ ngẫu nhiên trước mỗi tin, nhiều nhất (giây)", labelEn: "Random wait before each message, at most (seconds)", edit: "confirm" },
+  broadcastGapMinSeconds: { labelVi: "Khoảng cách giữa các nhóm khi gửi hàng loạt, ít nhất (giây)", labelEn: "Gap between groups in a broadcast, at least (seconds)", edit: "confirm" },
+  broadcastGapMaxSeconds: { labelVi: "Khoảng cách giữa các nhóm khi gửi hàng loạt, nhiều nhất (giây)", labelEn: "Gap between groups in a broadcast, at most (seconds)", edit: "confirm" },
+  broadcastConfirmAboveGroups: { labelVi: "Gửi tới nhiều hơn số nhóm này thì cần ban quản lý duyệt", labelEn: "A broadcast to more groups than this needs the management to approve", edit: "readonly" },
+  retryMinutes: { labelVi: "Thử gửi lại sau (phút)", labelEn: "Retry sending after (minutes)", edit: "readonly" },
+  staffRoles: { labelVi: "Vai trò được tính là nhân viên", labelEn: "Roles that count as staff", edit: "readonly" },
 };
 
 export function registerOutboxSettings(registry: SettingsRegistry): void {

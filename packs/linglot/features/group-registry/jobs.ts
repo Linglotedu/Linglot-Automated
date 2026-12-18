@@ -1,5 +1,5 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
-import { modeOf, sendConfirmBatch, storeOf, syncDue, syncGroups, vnDay, type Ctx } from "./engine.js";
+import { modeOf, sendConfirmBatch, setRosterStatus, syncDue, syncGroups, vnDay, type Ctx } from "./engine.js";
 import type { RegistrySettings } from "./settings.js";
 
 const cronAt = (hhmm: string): string => {
@@ -23,7 +23,7 @@ export const registryJobs: JobDef[] = [
       ctx.pack.busy.add("sync");
       try {
         const out = await syncGroups(ctx);
-        if ("skipped" in out) ctx.log.info({ why: out.skipped }, "group sync postponed");
+        if ("skipped" in out) ctx.log.info({ why: out.skipped.en }, "group sync postponed");
         else ctx.log.info({ total: out.total, created: out.created, renamed: out.renamed, deactivated: out.deactivated }, "group sync done");
       } finally {
         ctx.pack.busy.delete("sync");
@@ -39,7 +39,7 @@ export const registryJobs: JobDef[] = [
       if (modeOf(ctx) === "off") return;
       const classes = settingsOf(ctx).sheets.map((x) => x.classId).sort();
       if (classes.length === 0) {
-        storeOf(ctx).setState("roster_status", "chưa cấu hình: chưa có liên kết bảng tính của lớp nào");
+        setRosterStatus(ctx, { vi: "chưa cấu hình: chưa có liên kết bảng tính của lớp nào", en: "not set up: no class has a spreadsheet link yet" });
         ctx.log.info({}, "roster import: no class sheets configured");
         return;
       }

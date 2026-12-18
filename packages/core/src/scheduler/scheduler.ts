@@ -156,6 +156,8 @@ export class Scheduler implements SchedulePort {
             key: "scheduler-resync-error",
             titleVi: "Bộ hẹn giờ gặp lỗi khi kiểm tra lại",
             detailVi: "Bot không kiểm tra lại được các công việc đến hạn. Bot sẽ thử lại sau 1 phút.",
+            titleEn: "The scheduler failed while checking again",
+            detailEn: "The bot could not check which jobs are due. It will try again in 1 minute.",
           }));
         }
       } finally {
@@ -254,6 +256,8 @@ export class Scheduler implements SchedulePort {
           key: `timer-no-handler:${t.handler_id}`,
           titleVi: "Có hẹn giờ chưa có nơi xử lý",
           detailVi: `Hẹn giờ "${t.key}" đã đến hạn nhưng chưa có bộ xử lý "${t.handler_id}". Bot sẽ chạy lại khi tính năng đó được nạp.`,
+          titleEn: "A timer has nothing to handle it yet",
+          detailEn: `Timer "${t.key}" is due but its handler "${t.handler_id}" is not there yet. The bot runs it once that feature loads.`,
         });
       }
       return;
@@ -273,6 +277,8 @@ export class Scheduler implements SchedulePort {
               key: `timer-failed:${key}`,
               titleVi: "Hẹn giờ bị lỗi nhiều lần",
               detailVi: `Hẹn giờ "${key}" lỗi ${TIMER_TRIES} lần liên tiếp nên bot bỏ hẹn giờ này.`,
+              titleEn: "A timer failed several times",
+              detailEn: `Timer "${key}" failed ${TIMER_TRIES} times in a row, so the bot dropped it.`,
             });
             return;
           }
@@ -450,6 +456,8 @@ export class Scheduler implements SchedulePort {
         key: `job-skipped:${key}`,
         titleVi: "Một công việc định kỳ đã bị bỏ qua",
         detailVi: `Công việc "${key}" đáng lẽ chạy lúc ${vnStamp(scheduledFor)} nhưng bot không chạy kịp trong ${def.catchUpMinutes} phút nên bỏ qua.`,
+        titleEn: "A scheduled job was skipped",
+        detailEn: `Job "${key}" should have run at ${vnStamp(scheduledFor)} but the bot could not run it within ${def.catchUpMinutes} minutes, so it was skipped.`,
       });
       return;
     }
@@ -465,6 +473,8 @@ export class Scheduler implements SchedulePort {
         key: `job-no-feature:${key}`,
         titleVi: "Công việc định kỳ không chạy được",
         detailVi: `Công việc "${key}" đến giờ chạy nhưng tính năng "${row.feature}" chưa được nạp.`,
+        titleEn: "A scheduled job could not run",
+        detailEn: `Job "${key}" is due but feature "${row.feature}" is not loaded.`,
       });
       return;
     }
@@ -505,6 +515,8 @@ export class Scheduler implements SchedulePort {
         key: `job-paused:${key}`,
         titleVi: "Một công việc định kỳ đã bị tạm dừng",
         detailVi: `Công việc "${key}" lỗi ${failures} lần liên tiếp nên bot tạm dừng nó. Khi lỗi đã được sửa, bấm “Chạy lại” ở Bảng điều khiển, mục Bảo trì, phần “Công việc bị tạm dừng”.`,
+        titleEn: "A scheduled job was paused",
+        detailEn: `Job "${key}" failed ${failures} times in a row, so the bot paused it. Once the error is fixed, press “Run again” on the dashboard, Maintenance, “Paused jobs”.`,
       });
     }
   }

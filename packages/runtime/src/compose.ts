@@ -6,7 +6,7 @@ import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, DB_FILE, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, migrate, MigrationError, ModeRegistry, Limiter,
   openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
-  TelegramSink, testModeAllowList, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
+  TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
@@ -119,6 +119,7 @@ export class BotStartError extends Error {
 }
 
 export const DB_BROKEN_VI = "Cơ sở dữ liệu bị lỗi, bot không chạy được nên Bảng điều khiển cũng không mở được — báo Tri để khôi phục từ bản sao lưu";
+const DB_BROKEN_EN = "The database is damaged, so the bot cannot run and the dashboard does not open either — tell Tri to restore it from a backup";
 
 /** The Vietnamese reason for a start-up failure. */
 export function startFailureVi(err: unknown): string {
@@ -144,7 +145,7 @@ export function loadMachineConfigVi(dataDir: string): MachineConfig {
 }
 
 /** Leaves a critical alert where the next start (or the launcher) picks it up, when the database cannot hold it. */
-function writePendingAlert(dataDir: string, now: Date, a: { key: string; titleVi: string; detailVi: string }): void {
+function writePendingAlert(dataDir: string, now: Date, a: { key: string; titleVi: string; detailVi: string; titleEn: string; detailEn: string }): void {
   try {
     const dir = join(dataDir, "alerts", "pending");
     mkdirSync(dir, { recursive: true });
@@ -194,7 +195,13 @@ const TAKEOVER_TITLE_VI = "Zalo của bot đã dừng: tài khoản đang đư�
 const TAKEOVER_DETAIL_VI =
   "Tài khoản Zalo của bot bị một phiên khác (máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khoá. " +
   "Bot không nhận và không gửi tin cho tới khi đăng nhập lại: hãy đăng xuất Zalo ở nơi khác, rồi mở Bảng điều khiển, mục Zalo, bấm “Đăng nhập lại” và quét mã QR.";
-const LOGIN_STUCK_TITLE_VI = "Đăng nhập Zalo bị treo; bot sẽ tự khởi động lại / Zalo sign-in is stuck; the bot will restart itself";
+const TAKEOVER_TITLE_EN = "The bot's Zalo has stopped: the account is in use somewhere else";
+const TAKEOVER_DETAIL_EN =
+  "Another session (another computer or browser) took over the bot's Zalo account twice in 10 minutes, so the bot disconnected to keep the account from being locked. " +
+  "The bot neither receives nor sends until it signs in again: sign Zalo out elsewhere, then open the dashboard, Zalo, press “Sign in again” and scan the QR code.";
+const LOGIN_STUCK_TITLE_VI = "Đăng nhập Zalo bị treo; bot sẽ tự khởi động lại";
+const LOGIN_STUCK_TITLE_EN = "Zalo sign-in is stuck; the bot will restart itself";
+const LOGIN_STUCK_DETAIL_EN = "A Zalo sign-in made no progress for more than 10 minutes. The bot restarts itself to drop the stuck sign-in; the saved session is kept. If this keeps happening, tell Tri.";
 const LOGIN_STUCK_DETAIL_VI = "Một lần đăng nhập Zalo không có tiến triển hơn 10 phút. Bot tự khởi động lại để bỏ lần đăng nhập bị treo; phiên đăng nhập đã lưu được giữ. Nếu lặp lại nhiều lần, báo Tri.";
 /** Channel states that mean "no connection to Zalo" (not a sign-in a person must do): after 20 minutes, one alert. */
 const NETWORK_DOWN = new Set<string>([CHANNEL_REASONS.offline, CHANNEL_REASONS.reconnecting, CHANNEL_REASONS.connecting, CHANNEL_REASONS.needsSignIn, CHANNEL_REASONS.disconnected]);
@@ -289,7 +296,10 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     if (integrity !== "ok") {
       // Nothing may run (or migrate) on a damaged database. The alert cannot be stored in it: send it straight to
       // Telegram and leave a pending file.
-      const alert = { key: "db.integrity", titleVi: "Cơ sở dữ liệu bị lỗi, bot không khởi động", detailVi: `Kiểm tra toàn vẹn báo: ${integrity}. ${DB_BROKEN_VI}.` };
+      const alert = {
+        key: "db.integrity", titleVi: "Cơ sở dữ liệu bị lỗi, bot không khởi động", detailVi: `Kiểm tra toàn vẹn báo: ${integrity}. ${DB_BROKEN_VI}.`,
+        titleEn: "The database is damaged; the bot does not start", detailEn: `The integrity check reported: ${integrity}. ${DB_BROKEN_EN}.`,
+      };
       logger.error({ integrity }, "database integrity check failed; not starting");
       try {
         await new TelegramSink({ getSecret: (n) => o.host.secrets.get(n), log: logger }).send({ level: "critical", ...alert, at: clock.now() });
@@ -330,8 +340,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const alerts = new Alerts({
       events, clock, db, log: logger,
       sinks: [
-        new TelegramSink({ getSecret, log: logger }),
-        new EmailSink({ getSecret, getRecipients: () => settings.effective<{ emailTo: string[] }>("alerts").emailTo, log: logger }),
+        // Alerts are written in the control room's language (setting `language.control`).
+        new TelegramSink({ getSecret, log: logger, lang: () => langOf(settings, "control") }),
+        new EmailSink({ getSecret, getRecipients: () => settings.effective<{ emailTo: string[] }>("alerts").emailTo, log: logger, lang: () => langOf(settings, "control") }),
       ],
       limits: () => {
         const s = settings.effective<AlertLimits>("alerts");
@@ -355,7 +366,11 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const modes = new ModeRegistry(db, { clock, directory });
     // The platform's own replies (command results, approval questions) are not features: they always send.
     // A feature's own sends follow its mode.
-    const outbox = new Outbox(db, { clock, settings, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)) });
+    const outbox = new Outbox(db, {
+      clock, settings, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)),
+      // The language of a message follows who reads the thread, derived the way the dispatcher derives it.
+      audienceOf: (threadId, threadKind) => audienceOf(threadId, threadKind, { directory, pinned, staffRoles: () => settings.effective<OutboxSettings>("outbox").staffRoles }),
+    });
     const limiter = new Limiter(db, { settings, lastIncomingAt: (t) => archive.lastIncomingAt(t) });
     const allowList = testModeAllowList({ testMode: machine.testMode, testAllowList: machine.testAllowList, ...(machine.testGroupId !== undefined ? { testGroupId: machine.testGroupId } : {}) });
     const random = o.random ?? Math.random;
@@ -455,7 +470,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     heartbeat.beat();
     for (const w of plugins.report().workflows) workflows.register(w.workflow);
     for (const f of features.failed) {
-      alerts.raise({ level: "warn", key: `feature-failed:${f.id}`, titleVi: `Tính năng ${f.id} không nạp được`, detailVi: f.reasonVi });
+      alerts.raise({ level: "warn", key: `feature-failed:${f.id}`, titleVi: `Tính năng ${f.id} không nạp được`, detailVi: f.reasonVi, titleEn: `Feature ${f.id} did not load`, detailEn: f.reasonVi });
     }
 
     const pipeline = new Pipeline({
@@ -495,14 +510,14 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       const now = !s.connected && s.reason === TAKEOVER_REASON;
       if (now && !takenOver) {
         logger.error({}, "the Zalo account was taken over by another session; the channel stopped");
-        alerts.raise({ level: "critical", key: "channel.takeover", titleVi: TAKEOVER_TITLE_VI, detailVi: TAKEOVER_DETAIL_VI });
+        alerts.raise({ level: "critical", key: "channel.takeover", titleVi: TAKEOVER_TITLE_VI, detailVi: TAKEOVER_DETAIL_VI, titleEn: TAKEOVER_TITLE_EN, detailEn: TAKEOVER_DETAIL_EN });
       }
       takenOver = now;
       // A hung zca-js login cannot be cancelled: one critical alert, then a fresh process (the session file stays).
       if (s.reason === CHANNEL_REASONS.loginStuck && !stuckHandled) {
         stuckHandled = true;
         logger.error({}, "Zalo sign-in is stuck; restarting the bot");
-        alerts.raise({ level: "critical", key: "channel.login-stuck", titleVi: LOGIN_STUCK_TITLE_VI, detailVi: LOGIN_STUCK_DETAIL_VI });
+        alerts.raise({ level: "critical", key: "channel.login-stuck", titleVi: LOGIN_STUCK_TITLE_VI, detailVi: LOGIN_STUCK_DETAIL_VI, titleEn: LOGIN_STUCK_TITLE_EN, detailEn: LOGIN_STUCK_DETAIL_EN });
         o.requestExit?.(1);
         return;
       }
@@ -549,7 +564,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
             reasonVi = `Kênh Zalo không khởi động được: ${msgOf(err)}`;
             heartbeat.beat();
           }
-          alerts.raise({ level: "critical", key: "channel.start", titleVi: "Không kết nối được Zalo", detailVi: `Kênh Zalo không khởi động được: ${msgOf(err)}` });
+          alerts.raise({ level: "critical", key: "channel.start", titleVi: "Không kết nối được Zalo", detailVi: `Kênh Zalo không khởi động được: ${msgOf(err)}`, titleEn: "Could not connect to Zalo", detailEn: `The Zalo channel did not start: ${msgOf(err)}` });
         });
         heartbeat.start();
         void maintenance.checkClock().catch((err: unknown) => logger.warn({ err: msgOf(err) }, "clock check failed"));

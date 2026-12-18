@@ -51,7 +51,7 @@ export async function runBoot(binDir: string, deps: BootDeps): Promise<number> {
     } catch {
       // the loop below reads the pointer again; the fallback is used there too
     }
-    writePendingAlert(join(binDir, "..", "..", "data"), { level: "warn", key: "boot.pointer-broken", titleVi: "Tệp con trỏ phiên bản bị hỏng", detailVi: `Tệp con trỏ phiên bản bị hỏng, đã dùng bản ${fallback}` }, deps.now());
+    writePendingAlert(join(binDir, "..", "..", "data"), { level: "warn", key: "boot.pointer-broken", titleVi: "Tệp con trỏ phiên bản bị hỏng", detailVi: `Tệp con trỏ phiên bản bị hỏng, đã dùng bản ${fallback}`, titleEn: "The version pointer file is broken", detailEn: `The version pointer file is broken; version ${fallback} was used` }, deps.now());
     return fallback;
   })();
   if (first === null) {

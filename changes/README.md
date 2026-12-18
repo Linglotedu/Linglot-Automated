@@ -12,6 +12,9 @@ kind: feature
 ---
 Bot nhắc lịch học vào 18:00 hôm trước. Chỉ dành cho lớp B1.
 Lý do: cô Hà yêu cầu ngày 20/12.
+
+The bot reminds about classes at 18:00 the day before. Only for the B1 classes.
+Why: cô Hà asked on 20/12.
 ```
 
 `kind` is one of:
@@ -24,7 +27,8 @@ Lý do: cô Hà yêu cầu ngày 20/12.
 | `core` | anything under `packages/`: Tri reads these first |
 | `internal` | tooling, tests, docs, no visible change |
 
-The body is plain Vietnamese: what changed, for whom, why. If you added a dependency, say why.
+The body is bilingual, like everything people read: plain Vietnamese first (what changed, for whom, why), then a
+blank line and the same in plain English. If you added a dependency, say why (in both).
 
 ## Where the notes go
 
@@ -33,6 +37,6 @@ The body is plain Vietnamese: what changed, for whom, why. If you added a depend
 - The release workflow collects the notes added since the previous release and groups them under
   "Thay đổi lõi", "Tính năng mới", "Sửa lỗi", "Nội dung và mặc định", "Nội bộ" in the GitHub release.
 - On the machine, "Bảo trì → Cập nhật bây giờ" shows "Ghi chú cập nhật": one line per release
-  between the running version and the new one ("Bản <version>: <body>"). Cô Hà reads them there,
-  so write the body for her: short sentences, no code names.
+  between the running version and the new one ("Bản <version>: <body>"). Cô Hà and the staff read
+  them there, so write the body for them in both languages: short sentences, no code names.
 - A note is never edited after its release; a correction is a new note.

@@ -24,7 +24,8 @@ export type ApproverSpec = {
  */
 export type PermissionRule = "scheduler" | "everyone" | `role:${string}` | `role:${string}(own-class)`;
 
-export type ActionResult = { messageVi?: string; data?: unknown };
+/** `messageVi` is the reply; `messageEn` the same reply in English (the outbox picks the reader's language). */
+export type ActionResult = { messageVi?: string; messageEn?: string; data?: unknown };
 
 export type ActionSummary = { id: string; feature: string; descriptionVi?: string; hidden?: boolean; addressedOnly?: boolean };
 

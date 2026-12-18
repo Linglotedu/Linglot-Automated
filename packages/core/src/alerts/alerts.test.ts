@@ -65,7 +65,7 @@ function fakeSink(name: string, minLevel: "warn" | "critical", fail = false): Al
     },
   };
 }
-const input = (level: "info" | "warn" | "critical", key = "k1") => ({ level, key, titleVi: "Tiêu đề", detailVi: "Chi tiết" });
+const input = (level: "info" | "warn" | "critical", key = "k1") => ({ level, key, titleVi: "Tiêu đề", detailVi: "Chi tiết", titleEn: "Title", detailEn: "Detail" });
 
 describe("Alerts routing", () => {
   it("sends critical to every sink, warn to the Telegram-level sink only, info to none", async () => {

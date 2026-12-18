@@ -75,6 +75,23 @@ describe("control-room: who may ask, and where", () => {
     expect(reply).toContain("Hàng đợi:");
   });
 
+  it("answers in Vietnamese, a blank line, then English by default, and in English only when the control room's language is English", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "trạng thái");
+    await t.flush();
+    const both = textsTo(t, CONTROL).find((x) => x.includes("phiên bản")) ?? "";
+    const [vi, en] = both.split("\n\n");
+    expect(vi).toContain("Hàng đợi:");
+    expect(en).toContain("Queue:");
+    expect(en).not.toMatch(/Hàng đợi|phiên bản/);
+    t.bot.services.settings.setOverride("language", "control", "en", "admin-page", "test");
+    await t.say(CONTROL, BQL, "tình hình bot");
+    await t.flush();
+    const english = textsTo(t, CONTROL).filter((x) => x.includes("Queue:")).at(-1) ?? "";
+    expect(english).toMatch(/^Linglot is running normally \(version /);
+    expect(english).not.toContain("Hàng đợi");
+  });
+
   it("refuses politely someone who is not BQL, without repeating what they asked", async () => {
     const t = await start();
     dir().grantRole(OUTSIDER, "staff");
@@ -350,9 +367,9 @@ describe("control-room: the morning message", () => {
         { priority: 1, idempotencyKey: `draft-${i}`, feature: "group-registry", correlationId: "digest-test", forceDraft: true },
       );
     }
-    t.bot.services.alerts.raise({ level: "info", key: "k-info", titleVi: "Đã đồng bộ lại danh sách nhóm", detailVi: "x" });
-    t.bot.services.alerts.raise({ level: "warn", key: "k-warn", titleVi: "Đồng hồ máy bị lệch", detailVi: "x" });
-    t.bot.services.alerts.raise({ level: "critical", key: "k-crit", titleVi: "Cơ sở dữ liệu lỗi", detailVi: "x" });
+    t.bot.services.alerts.raise({ level: "info", key: "k-info", titleVi: "Đã đồng bộ lại danh sách nhóm", detailVi: "x", titleEn: "Alert", detailEn: "x" });
+    t.bot.services.alerts.raise({ level: "warn", key: "k-warn", titleVi: "Đồng hồ máy bị lệch", detailVi: "x", titleEn: "Alert", detailEn: "x" });
+    t.bot.services.alerts.raise({ level: "critical", key: "k-crit", titleVi: "Cơ sở dữ liệu lỗi", detailVi: "x", titleEn: "Alert", detailEn: "x" });
     // the drafts were made yesterday
     db().prepare("UPDATE outbox SET created_at = ? WHERE state = 'draft'").run(vnDate(2026, 12, 20, 12, 0).toISOString());
     await t.run(29 * 60_000);
@@ -377,7 +394,7 @@ describe("control-room: the morning message", () => {
 
   it("is a draft in shadow mode and leaves the alerts for the real one", async () => {
     const t = await start({ mode: "shadow", start: EARLY, classify: false });
-    t.bot.services.alerts.raise({ level: "info", key: "k-info", titleVi: "Đã đồng bộ lại danh sách nhóm", detailVi: "x" });
+    t.bot.services.alerts.raise({ level: "info", key: "k-info", titleVi: "Đã đồng bộ lại danh sách nhóm", detailVi: "x", titleEn: "Alert", detailEn: "x" });
     await t.run(40 * 60_000);
     expect(textsTo(t, CONTROL).some((x) => x.includes("Tin buổi sáng"))).toBe(false);
     expect(countRows("SELECT COUNT(*) AS n FROM outbox WHERE state = 'draft' AND idempotency_key LIKE 'control-digest:%'")).toBe(1);
@@ -547,7 +564,7 @@ describe("control-room: fix round 1", () => {
     const t = await start({ start: EARLY, classify: false });
     const joiners = Array.from({ length: 200 }, (_, i) => ({ id: `j${i}`, name: `Người mới số ${i} ${"x".repeat(80)}` }));
     db().prepare("INSERT INTO f_control_room_state (key, value) VALUES ('new_members', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify(joiners));
-    for (let i = 0; i < 200; i++) t.bot.services.alerts.raise({ level: "warn", key: `k${i}`, titleVi: `Cảnh báo ${i} ${"dài ".repeat(60)}`, detailVi: "x" });
+    for (let i = 0; i < 200; i++) t.bot.services.alerts.raise({ level: "warn", key: `k${i}`, titleVi: `Cảnh báo ${i} ${"dài ".repeat(60)}`, detailVi: "x", titleEn: "Alert", detailEn: "x" });
     await t.run(40 * 60_000);
     await t.flush();
     const digests = t.channel.sent.filter((m) => m.threadId === CONTROL && (m.text ?? "").includes("Tin buổi sáng"));

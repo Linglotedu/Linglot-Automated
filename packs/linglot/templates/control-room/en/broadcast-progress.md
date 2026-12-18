@@ -1,0 +1,1 @@
+{{#if done}}Finished: {{sent}}/{{total}} groups received the message.{{#if notSent}} {{notSent}} group(s) did not (skipped or failed).{{/if}}{{#if cancelled}} Sending was cancelled part-way.{{/if}}{{/if}}{{#if half}}{{handled}}/{{total}} groups done, still sending.{{/if}}

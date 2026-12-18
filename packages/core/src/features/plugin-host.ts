@@ -423,7 +423,10 @@ export class PluginHost {
         render(name, data, lang = "vi") {
           const source = byName.get(`${lang}/${name}`);
           if (source === undefined) throw new TemplateError(`Template "${lang}/${name}" of feature "${id}" does not exist`);
-          return renderTemplate(source, data);
+          return renderTemplate(source, data, lang);
+        },
+        both(name, data) {
+          return { vi: this.render(name, data, "vi"), en: this.render(name, data, "en") };
         },
       },
       pack: services,
@@ -519,9 +522,10 @@ export async function selfTest(pack: PackDef<unknown>, o: SelfTestOptions): Prom
         continue;
       }
       const entry: SelfTestFeature = { id, loaded: true, templates: [], selfTest: "none" };
+      // Every language renders the same (shared) sample.
       for (const t of host.templatesOf(id)) {
         try {
-          renderTemplate(t.source, t.sample);
+          renderTemplate(t.source, t.sample, t.lang === "en" ? "en" : "vi");
           entry.templates.push({ lang: t.lang, name: t.name, ok: true });
         } catch (e) {
           entry.templates.push({ lang: t.lang, name: t.name, ok: false, errorVi: `Mẫu "${t.lang}/${t.name}" không hiển thị được với dữ liệu mẫu: ${msgOf(e)}` });

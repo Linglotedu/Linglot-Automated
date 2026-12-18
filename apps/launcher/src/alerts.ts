@@ -3,8 +3,11 @@ import { join } from "node:path";
 
 let seq = 0;
 
-/** Writes `<dataDir>/alerts/pending/<name>.json` through `.json.tmp` and a rename (the bot's alerts drain it). Returns false on failure. */
-export function writePendingAlert(dataDir: string, a: { level: "warn" | "critical"; key: string; titleVi: string; detailVi: string }, now: number): boolean {
+/**
+ * Writes `<dataDir>/alerts/pending/<name>.json` through `.json.tmp` and a rename (the bot's alerts drain it), in Vietnamese
+ * and English like every alert. Returns false on failure.
+ */
+export function writePendingAlert(dataDir: string, a: { level: "warn" | "critical"; key: string; titleVi: string; detailVi: string; titleEn: string; detailEn: string }, now: number): boolean {
   try {
     const dir = join(dataDir, "alerts", "pending");
     mkdirSync(dir, { recursive: true });

@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { isBi, type Bi, type Lang } from "../i18n/lang.js";
 
 /** A template could not be rendered. `variable` names the missing or unusable variable when that is the cause. */
 export class TemplateError extends Error {
@@ -75,22 +76,25 @@ function need(name: string, scope: Scope): unknown {
   return v;
 }
 
-function run(nodes: Node[], scope: Scope): string {
+function run(nodes: Node[], scope: Scope, lang: Lang): string {
   let out = "";
   for (const n of nodes) {
     if (n.t === "text") out += n.text;
     else if (n.t === "var") {
-      const v = need(n.name, scope);
+      const found = need(n.name, scope);
+      // A value given in both languages renders in the template's own language.
+      const v = isBi(found) ? found[lang] : found;
       if (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") throw new TemplateError(`Template variable "${n.name}" is not text or a number`, n.name);
       out += String(v);
     } else if (n.t === "if") {
-      const v = lookup(n.name, scope); // a missing or null value is simply false
+      const raw = lookup(n.name, scope); // a missing or null value is simply false
+      const v = isBi(raw) ? raw[lang] : raw;
       const truthy = Array.isArray(v) ? v.length > 0 : Boolean(v);
-      if (truthy) out += run(n.body, scope);
+      if (truthy) out += run(n.body, scope, lang);
     } else {
       const v = need(n.name, scope);
       if (!Array.isArray(v)) throw new TemplateError(`Template variable "${n.name}" is not a list`, n.name);
-      for (const item of v) out += run(n.body, { data: item, parent: scope });
+      for (const item of v) out += run(n.body, { data: item, parent: scope }, lang);
     }
   }
   return out;
@@ -99,16 +103,44 @@ function run(nodes: Node[], scope: Scope): string {
 /**
  * `{{name}}` (dotted paths allowed), `{{#each list}}...{{this}}...{{/each}}` and `{{#if x}}...{{/if}}`.
  * A missing variable throws `TemplateError` naming it: a template never renders an empty hole.
+ * A value `{ vi, en }` renders as the text of `lang`, so one sample and one data object serve both languages.
  * The result is NFC-normalized (every person-facing string is).
  */
-export function renderTemplate(source: string, data: Record<string, unknown>): string {
-  return run(parse(source), { data, parent: undefined }).normalize("NFC");
+export function renderTemplate(source: string, data: Record<string, unknown>, lang: Lang = "vi"): string {
+  return run(parse(source), { data, parent: undefined }, lang).normalize("NFC");
+}
+
+/**
+ * The data names a template reads at its top level: plain variables (the first part of a dotted path), `#each` lists and
+ * `#if` flags. Names inside an `#each` body belong to the list's items and are not counted. The `vi` and `en` versions of
+ * a template must read the same names, so one sample serves both.
+ */
+export function templateVariables(source: string): string[] {
+  const names = new Set<string>();
+  const walk = (nodes: Node[]): void => {
+    for (const n of nodes) {
+      if (n.t === "var") {
+        if (n.name !== "this") names.add(n.name.split(".")[0]!);
+      } else if (n.t === "if") {
+        names.add(n.name.split(".")[0]!);
+        walk(n.body);
+      } else if (n.t === "each") names.add(n.name.split(".")[0]!);
+    }
+  };
+  walk(parse(source));
+  return [...names].sort();
+}
+
+/** Renders `source` in Vietnamese and English (the two files of one template) with the same data. */
+export function renderBoth(sources: Bi, data: Record<string, unknown>): Bi {
+  return { vi: renderTemplate(sources.vi, data, "vi"), en: renderTemplate(sources.en, data, "en") };
 }
 
 export type LoadedTemplate = { name: string; lang: string; source: string; sample: Record<string, unknown> };
 
 /**
- * Reads `<dir>/<lang>/<name>.md` with its `<name>.sample.json`. A template without a sample, a sample that
+ * Reads `<dir>/<lang>/<name>.md` with its sample. The sample is shared between the languages: it lives beside the
+ * Vietnamese file (`vi/<name>.sample.json`) and every language renders it. A template without a sample, a sample that
  * is not a JSON object, or a missing folder throws (the feature then fails to load).
  */
 export function loadTemplates(dir: string): LoadedTemplate[] {
@@ -120,8 +152,9 @@ export function loadTemplates(dir: string): LoadedTemplate[] {
     for (const file of readdirSync(langDir).sort()) {
       if (!file.endsWith(".md")) continue;
       const name = file.slice(0, -3);
-      const samplePath = join(langDir, `${name}.sample.json`);
-      if (!existsSync(samplePath)) throw new Error(`Template ${lang}/${name}.md has no ${name}.sample.json`);
+      const own = join(langDir, `${name}.sample.json`);
+      const samplePath = existsSync(own) ? own : join(dir, "vi", `${name}.sample.json`);
+      if (!existsSync(samplePath)) throw new Error(`Template ${lang}/${name}.md has no ${name}.sample.json (it lives in vi/)`);
       let sample: unknown;
       try {
         sample = JSON.parse(readFileSync(samplePath, "utf8"));
@@ -135,3 +168,9 @@ export function loadTemplates(dir: string): LoadedTemplate[] {
   }
   return out;
 }
+
+/** A feature's templates: one language, or both at once (the outbox then picks the language of whoever reads it). */
+export type TemplatesPort = {
+  render(name: string, data: Record<string, unknown>, lang?: Lang): string;
+  both(name: string, data: Record<string, unknown>): Bi;
+};
