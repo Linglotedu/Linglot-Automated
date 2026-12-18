@@ -25,8 +25,14 @@ const TIMEOUT_MS = 10_000;
 /** The alert as Telegram shows it, in `mode` (the control room's language): `vi+en` gives the Vietnamese, a blank line, the English. */
 export function formatAlertText(a: Alert, mode: LangMode = "vi+en"): string {
   const en = a.titleEn !== undefined && a.titleEn !== "" ? `${a.titleEn}\n${a.detailEn ?? ""}` : undefined;
-  return `${ICON[a.level]} ${pickText(`${a.titleVi}\n${a.detailVi}`, en, mode)}`;
+  const whole = `${ICON[a.level]} ${pickText(`${a.titleVi}\n${a.detailVi}`, en, mode)}`;
+  if (whole.length <= TELEGRAM_MAX) return whole;
+  // Too long for one Telegram message: the first language stays whole as far as it fits, the rest is cut.
+  return `${whole.slice(0, TELEGRAM_MAX - 1)}…`;
 }
+
+/** Telegram refuses a message over 4096 characters; keep a margin. */
+export const TELEGRAM_MAX = 4000;
 
 /** The subject and body of an alert e-mail in `mode`. */
 export function formatAlertMail(a: Alert, mode: LangMode = "vi+en"): { subject: string; text: string } {

@@ -118,3 +118,13 @@ describe("alert texts follow the control room's language", () => {
     expect(formatAlertMail(a, "vi")).toEqual({ subject: "[Linglot] Đồng hồ lệch", text: "Chỉnh giờ." });
   });
 });
+
+describe("a Telegram alert stays under Telegram's limit", () => {
+  it("keeps the Vietnamese whole and cuts the English to fit", () => {
+    const long = "x".repeat(3500);
+    const text = formatAlertText({ level: "warn", key: "k", titleVi: "Lỗi", detailVi: long, titleEn: "Error", detailEn: long, at: new Date() }, "vi+en");
+    expect(text.length).toBeLessThanOrEqual(4000);
+    expect(text).toContain(`Lỗi\n${long}`);
+    expect(text.endsWith("…")).toBe(true);
+  });
+});
