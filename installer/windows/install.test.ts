@@ -6,7 +6,7 @@ import { ensureToken } from "@linglot/admin";
 import type { CommandOptions, CommandResult } from "@linglot/host";
 import type { Extract, LatestRelease, ReleaseSource } from "@linglot/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { InstallLog, readAtMost, runInstall, systemTool, whoamiExpected, type InstallDeps } from "./install.js";
+import { InstallLog, pipeLock, readAtMost, runInstall, systemTool, whoamiExpected, type InstallDeps } from "./install.js";
 
 const SID = "S-1-5-21-1111-2222-3333-1001";
 const GEMINI = "AIzaSyA-gem-secret-0123456789abcdef";
@@ -297,6 +297,45 @@ describe("running it again (repair)", () => {
     writeFileSync(join(kit, "node", "node.exe"), "older-node");
     expect(await runInstall(["--user-sid", SID], again.d)).toBe(0);
     expect(readFileSync(join(root, "bin", "node", "node.exe"), "utf8")).toBe("node-binary");
+  });
+});
+
+describe("one installer at a time", () => {
+  it("a second run while one is running says so, changes nothing and exits 0; the lock is let go at the end", async () => {
+    let held = false;
+    const lock = (): Promise<(() => void) | undefined> => {
+      if (held) return Promise.resolve(undefined);
+      held = true;
+      return Promise.resolve(() => void (held = false));
+    };
+    const first = deps({ singleInstance: lock });
+    let release!: () => void;
+    const paused = new Promise<void>((r) => (release = r));
+    first.d.io.promptHidden = async () => (await paused, "");
+    const running = runInstall(["--user-sid", SID], first.d);
+    await new Promise((r) => setTimeout(r, 50));
+    const second = deps({ singleInstance: lock });
+    expect(await runInstall(["--user-sid", SID], second.d)).toBe(0);
+    expect(second.win.calls).toEqual([]);
+    expect(second.printed.join("\n")).toContain("Trình cài đặt đang chạy ở một cửa sổ khác");
+    expect(second.printed.join("\n")).toContain("The installer is already running in another window");
+    release();
+    expect(await running).toBe(0);
+    expect(held).toBe(false);
+  });
+});
+
+describe("pipeLock", () => {
+  it.runIf(process.platform === "win32")("is held by one caller at a time and free again once released", async () => {
+    const path = `\\\\.\\pipe\\linglot-installer-test-${process.pid}`;
+    const first = await pipeLock(path);
+    expect(first).toBeTypeOf("function");
+    expect(await pipeLock(path)).toBeUndefined();
+    first!();
+    await new Promise((r) => setTimeout(r, 50));
+    const again = await pipeLock(path);
+    expect(again).toBeTypeOf("function");
+    again!();
   });
 });
 

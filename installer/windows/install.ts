@@ -1,5 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { appendFileSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statfsSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { homedir, release } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -43,6 +44,8 @@ export type InstallDeps = {
   telegramTest: (token: string, chatId: string, text: string) => Promise<TestOutcome>;
   /** One GET to the remote check URL. */
   remotePing: (url: string) => Promise<TestOutcome>;
+  /** Takes the machine-wide installer lock: its release function, or undefined when another run holds it. Default: none. */
+  singleInstance?: () => Promise<(() => void) | undefined>;
 };
 
 const MIN_BUILD = 19041;
@@ -383,11 +386,21 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
   const dataDir = join(deps.root, "data");
   let host: Host | undefined;
   let stoppedService = false;
+  let releaseLock: (() => void) | undefined;
   try {
     const o = parseArgs(args);
     if (o.elevationRefused) {
       deps.io.print("Cần quyền quản trị (Administrator) để cài đặt Linglot. Hãy bấm đúp lại tệp “Cai dat Linglot.cmd” và chọn “Có” (Yes) khi Windows hỏi.");
       return 1;
+    }
+    if (deps.singleInstance) {
+      const release = await deps.singleInstance();
+      if (release === undefined) {
+        deps.io.print("Trình cài đặt đang chạy ở một cửa sổ khác; hãy dùng cửa sổ đó. Cửa sổ này không thay đổi gì.");
+        deps.io.print("The installer is already running in another window; use that one. This window changed nothing.");
+        return 0;
+      }
+      releaseLock = release;
     }
     log.line(`installer started (node ${deps.nodeVersion}, args: ${args.filter((a) => a.startsWith("--")).join(" ")})`);
 
@@ -603,7 +616,21 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     }
     deps.io.print(log.attached ? `Có thể chạy lại tệp cài đặt bất cứ lúc nào. Nếu vẫn lỗi, gửi Tri tệp ${join(dataDir, "logs", "install.log")}.` : "Có thể chạy lại tệp cài đặt bất cứ lúc nào.");
     return 1;
+  } finally {
+    releaseLock?.();
   }
+}
+
+/**
+ * The machine-wide installer lock: a named pipe held for the run. It disappears with the process, so a power cut or a
+ * closed window never leaves a stale lock behind.
+ */
+export function pipeLock(path = "\\\\.\\pipe\\linglot-installer"): Promise<(() => void) | undefined> {
+  return new Promise((resolve) => {
+    const server = createServer();
+    server.once("error", () => resolve(undefined));
+    server.listen(path, () => resolve(() => void server.close()));
+  });
 }
 
 const TEST_TEXT = "Linglot: tin thử sau khi cài đặt. Nhận được tin này là kênh báo động đã chạy.\nLinglot: test message after the install. If it arrived, the alert channel works.";
@@ -721,5 +748,6 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     nodeVersion: process.versions.node,
     telegramTest: (token, chatId, text) => sendTelegramText({ token, chatId, text }),
     remotePing: (url) => pingRemoteCheck(url),
+    singleInstance: () => pipeLock(),
   });
 }
