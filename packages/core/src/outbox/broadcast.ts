@@ -20,12 +20,33 @@ type ItemRow = {
   id: number; position: number; thread_id: string; attempt: number; outbox_id: string | null; dropped_at: string | null;
   o_state: string | null; o_reason: string | null; o_updated: string | null; o_not_before: string | null;
 };
+type RawItemRow = ItemRow & { parts: number; parts_sent: number; parts_open: number };
 
+/**
+ * One row per item. A long message is several outbox parts (one part group); `outbox_id` is the first. The item takes the
+ * state of the whole group: open while any part waits, sent only when every part went out, and "partial" when some
+ * parts went out and the rest never will (counted as not sent, and never sent again: that would repeat the first part).
+ */
 const ITEMS_SQL = `
   SELECT i.id, i.position, i.thread_id, i.attempt, i.outbox_id, i.dropped_at,
-         o.state AS o_state, o.reason AS o_reason, o.updated_at AS o_updated, o.not_before AS o_not_before
+         o.state AS o_state, o.reason AS o_reason, o.not_before AS o_not_before,
+         (SELECT MAX(p.updated_at) FROM outbox p WHERE p.part_group = o.part_group) AS o_updated,
+         (SELECT COUNT(*) FROM outbox p WHERE p.part_group = o.part_group) AS parts,
+         (SELECT COUNT(*) FROM outbox p WHERE p.part_group = o.part_group AND p.state IN ('sent', 'sent_unrecorded')) AS parts_sent,
+         (SELECT COUNT(*) FROM outbox p WHERE p.part_group = o.part_group AND p.state IN ('queued', 'sending')) AS parts_open
   FROM broadcast_items i LEFT JOIN outbox o ON o.id = i.outbox_id
   WHERE i.broadcast_id = ? ORDER BY i.id`;
+
+const PARTIAL = "partial";
+
+function itemOf(r: RawItemRow): ItemRow {
+  const { parts, parts_sent: sent, parts_open: open, ...item } = r;
+  if (item.o_state === null || parts <= 1) return item;
+  if (open > 0) return { ...item, o_state: OPEN_STATES.has(item.o_state) ? item.o_state : "queued" };
+  if (sent === parts) return { ...item, o_state: "sent" };
+  if (sent > 0) return { ...item, o_state: PARTIAL };
+  return item;
+}
 
 /** A released item is finished once it can no longer change: sent, failed, skipped, cancelled, or only a draft. */
 const POLL_MS = 60_000;
@@ -122,9 +143,14 @@ export class Broadcasts {
     const b = this.row(id);
     if (b.state === "cancelled" || b.state === "done") return;
     this.db.prepare("UPDATE broadcasts SET state = 'cancelled', cancelled_by = ?, cancelled_at = ? WHERE id = ?").run(by, this.deps.clock.now().toISOString(), id);
-    for (const item of this.items(id)) {
-      if (item.outbox_id && item.o_state === "queued") this.deps.outbox.cancel(item.outbox_id, `broadcast cancelled by ${by}`);
-    }
+    // Every part still waiting is cancelled, not only the first: a stop stops the whole message.
+    const waiting = this.db
+      .prepare(
+        `SELECT p.id FROM broadcast_items i JOIN outbox o ON o.id = i.outbox_id JOIN outbox p ON p.part_group = o.part_group
+         WHERE i.broadcast_id = ? AND p.state = 'queued' ORDER BY p.seq`,
+      )
+      .all(id) as { id: string }[];
+    for (const w of waiting) this.deps.outbox.cancel(w.id, `broadcast cancelled by ${by}`);
   }
 
   state(id: string): BroadcastState {
@@ -146,7 +172,7 @@ export class Broadcasts {
       if (item.dropped_at) p.skipped++;
       else if (!item.outbox_id) { if (b.state === "cancelled") p.cancelled++; }
       else if (SENT_STATES.has(item.o_state ?? "")) p.sent++;
-      else if (item.o_state === "failed") p.failed++;
+      else if (item.o_state === "failed" || item.o_state === PARTIAL) p.failed++;
       else if (item.o_state === "skipped" || item.o_state === "draft") p.skipped++;
       else if (item.o_state === "cancelled") p.cancelled++;
       else if (item.o_state === "queued" && item.o_not_before) {
@@ -254,7 +280,7 @@ export class Broadcasts {
   }
 
   private items(id: string): ItemRow[] {
-    return this.db.prepare(ITEMS_SQL).all(id) as ItemRow[];
+    return (this.db.prepare(ITEMS_SQL).all(id) as RawItemRow[]).map(itemOf);
   }
 }
 

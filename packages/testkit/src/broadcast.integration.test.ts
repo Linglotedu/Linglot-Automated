@@ -25,11 +25,12 @@ let drafts: Drafts;
 let sentAt: { threadId: string; at: number }[];
 let allowed: ReadonlySet<string> | undefined;
 let modes: Record<string, OutboxMode>;
+let settings: SettingsRegistry;
 
 function build(start: Date): void {
   clock = new FakeClock(start);
   channel = new FakeChannel({ clock });
-  const settings = new SettingsRegistry(db, { now: () => clock.now(), logger: { warn: () => {} } });
+  settings = new SettingsRegistry(db, { now: () => clock.now(), logger: { warn: () => {} } });
   registerOutboxSettings(settings);
   applyOutboxLimits(settings, SMALL_OUTBOX_LIMITS);
   directory = new Directory(db, clock);
@@ -336,5 +337,49 @@ describe("test mode allow-list", () => {
     await clock.advance(60 * SEC);
     expect(channel.sent).toHaveLength(0);
     expect(outbox.get(r.id)?.state).toBe("skipped");
+  });
+});
+
+describe("a broadcast split into parts", () => {
+  /** Two groups, a message long enough to go as two parts in each. */
+  async function splitBroadcast(): Promise<{ id: string; partsOf: (pos: number) => { id: string; state: string }[] }> {
+    settings.setOverride("outbox", "splitAtCharacters", 200, "test", "split");
+    const ids = groups(2);
+    startAll();
+    const r = broadcasts.create({ threadIds: ids, message: { text: `${"Lịch học tuần này. ".repeat(6)}\n\n${"Phần hai của lịch. ".repeat(6)}` }, requestedBy: "u1", feature: "bc" });
+    const partsOf = (pos: number) => db.prepare("SELECT o.id, o.state FROM outbox o WHERE o.part_group = ? ORDER BY o.part_index").all(`broadcast:${r.id}:${pos}:1`) as { id: string; state: string }[];
+    return { id: r.id, partsOf };
+  }
+
+  it("counts a group as sent only when every part went out, and never sends a half-sent group again", async () => {
+    const b = await splitBroadcast();
+    for (let i = 0; i < 40 && channel.sent.length < 1; i++) await clock.advance(SEC);
+    expect(sentTo()).toEqual(["t1"]);
+    const parts = b.partsOf(0);
+    expect(parts).toHaveLength(2);
+    // The second part fails for good: the group got only half the message.
+    outbox.update(parts[1]!.id, { state: "failed", reason: "send failed" });
+    await clock.advance(10 * 60 * SEC);
+    expect(sentTo().filter((t) => t === "t1")).toHaveLength(1);
+    expect(broadcasts.progress(b.id)).toEqual({ total: 2, sent: 1, skipped: 0, failed: 1, cancelled: 0 });
+    expect(broadcasts.state(b.id)).toBe("done");
+  });
+
+  it("does not release the next group while a later part of this one is still waiting", async () => {
+    const b = await splitBroadcast();
+    for (let i = 0; i < 40 && channel.sent.length < 1; i++) await clock.advance(SEC);
+    expect(sentTo()).toEqual(["t1"]);
+    expect(b.partsOf(0)[1]!.state).toBe("queued");
+    expect(b.partsOf(1)).toEqual([]);
+  });
+
+  it("cancels every part still waiting", async () => {
+    const b = await splitBroadcast();
+    for (let i = 0; i < 40 && channel.sent.length < 1; i++) await clock.advance(SEC);
+    broadcasts.cancel(b.id, "bql1");
+    await clock.advance(10 * 60 * SEC);
+    expect(sentTo()).toEqual(["t1"]);
+    expect(b.partsOf(0).map((p) => p.state)).toEqual(["sent", "cancelled"]);
+    expect(broadcasts.progress(b.id)).toMatchObject({ total: 2, sent: 0 });
   });
 });
