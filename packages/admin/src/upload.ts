@@ -1,12 +1,23 @@
 import { randomBytes } from "node:crypto";
 import { createWriteStream } from "node:fs";
-import { mkdir, rename, rm } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, statfs } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import { join } from "node:path";
 import { isEncryptedBackup } from "@linglot/core";
 
 /** A machine-move file holds the database, settings and (Phase 0) little media: 2 GB is far above it. */
 export const MAX_UPLOAD_BYTES = 2 * 1024 ** 3;
+
+/** Uploaded move files kept in `data/backups` (older ones are removed). */
+export const KEEP_UPLOADS = 2;
+const UPLOAD_RE = /^linglot-move-tai-len-.*\.lglbk$/;
+const GB = 1024 ** 3;
+
+/** Free bytes on the disk that holds `dir`. */
+export const diskFreeBytes = async (dir: string): Promise<number> => {
+  const s = await statfs(dir);
+  return Number(s.bavail) * Number(s.bsize);
+};
 
 export type UploadResult = { ok: true; name: string; bytes: number } | { ok: false; status: number; messageVi: string };
 
@@ -16,7 +27,7 @@ export type UploadResult = { ok: true; name: string; bytes: number } | { ok: fal
  * backup header (`LGLBK1`), and then renamed to `linglot-move-tai-len-<time>.lglbk`. Everything else (decrypting,
  * checking the archive and the database) is the restore's job, which runs only when a person restores it.
  */
-export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: string; now: Date; maxBytes: number }): Promise<UploadResult> {
+export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: string; now: Date; maxBytes: number; freeBytes?: (dir: string) => Promise<number> }): Promise<UploadResult> {
   const tooBig: UploadResult = { ok: false, status: 413, messageVi: `Tệp quá lớn (tối đa ${Math.floor(o.maxBytes / 1024 ** 2)} MB).` };
   const declared = Number(req.headers["content-length"] ?? Number.NaN);
   if (Number.isFinite(declared) && declared > o.maxBytes) {
@@ -25,6 +36,14 @@ export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: stri
   }
   const dir = join(o.dataDir, "backups");
   await mkdir(dir, { recursive: true });
+  // The file, and the restore that unpacks it beside the live data, need room: twice its size plus 1 GB.
+  const free = o.freeBytes ?? diskFreeBytes;
+  const needs = (size: number): number => 2 * size + GB;
+  const noRoom = (size: number): UploadResult => ({ ok: false, status: 507, messageVi: `Ổ đĩa không đủ chỗ: cần còn trống ít nhất ${Math.ceil(needs(size) / GB)} GB. Dọn bớt ổ đĩa rồi thử lại.` });
+  if (Number.isFinite(declared) && (await free(dir)) < needs(declared)) {
+    req.resume();
+    return noRoom(declared);
+  }
   const part = join(dir, `.upload-${randomBytes(8).toString("hex")}.part`);
   let bytes = 0;
   let tooLarge = false;
@@ -63,9 +82,16 @@ export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: stri
       await rm(part, { force: true });
       return { ok: false, status: 400, messageVi: "Đây không phải tệp chuyển máy của Linglot (tệp .lglbk). Chọn đúng tệp rồi thử lại." };
     }
+    if (!Number.isFinite(declared) && (await free(dir)) + bytes < needs(bytes)) {
+      await rm(part, { force: true });
+      return noRoom(bytes);
+    }
     const stamp = o.now.toISOString().replace(/[-:]/g, "").slice(0, 15);
-    const name = `linglot-move-tai-len-${stamp}.lglbk`;
+    const name = `linglot-move-tai-len-${stamp}-${randomBytes(3).toString("hex")}.lglbk`;
     await rename(part, join(dir, name));
+    // Keep the newest few: each one holds all the data of a machine.
+    const uploads = (await readdir(dir)).filter((n) => UPLOAD_RE.test(n)).sort().reverse();
+    for (const old of uploads.filter((n) => n !== name).slice(KEEP_UPLOADS - 1)) await rm(join(dir, old), { force: true });
     return { ok: true, name, bytes };
   } catch (err) {
     out.destroy();

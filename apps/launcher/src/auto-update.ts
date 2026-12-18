@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { UpdateStatus } from "./ipc.js";
 import type { LogFn } from "./log.js";
@@ -8,6 +8,8 @@ import type { Notify } from "./telegram.js";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
+/** Later than this after the set time (the PC slept), the day is skipped. */
+const LATE_MS = 30 * MINUTE;
 const VN_OFFSET = 7 * HOUR;
 const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 /** Used until the bot has written its setting (and when health.json cannot be read). */
@@ -53,11 +55,39 @@ export class AutoUpdater {
   private armedFor: number | undefined;
   private inflight: Promise<void> = Promise.resolve();
   private started = false;
-  private known: { auto: boolean; at: string } = { ...DEFAULT };
+  /** True while this class's own run is updating (not a manual one). */
+  private auto = false;
+  private known: { auto: boolean; at: string };
 
   constructor(private readonly o: AutoUpdaterOptions) {
     this.timers = o.timers ?? realTimers;
     this.log = o.log ?? (() => undefined);
+    this.known = this.loadKnown();
+  }
+
+  private get knownFile(): string {
+    return join(this.o.dataDir, "update-schedule.json");
+  }
+
+  /** The last setting seen in health.json, kept by this launcher so a pause outlives a restart of the launcher too. */
+  private loadKnown(): { auto: boolean; at: string } {
+    try {
+      const k = JSON.parse(readFileSync(this.knownFile, "utf8")) as { auto?: unknown; at?: unknown };
+      if (typeof k.auto === "boolean" && typeof k.at === "string" && TIME.test(k.at)) return { auto: k.auto, at: k.at };
+    } catch {
+      // none yet, or damaged: the default
+    }
+    return { ...DEFAULT };
+  }
+
+  private saveKnown(): void {
+    try {
+      mkdirSync(this.o.dataDir, { recursive: true });
+      writeFileSync(`${this.knownFile}.tmp`, `${JSON.stringify(this.known)}\n`);
+      renameSync(`${this.knownFile}.tmp`, this.knownFile);
+    } catch (err) {
+      this.log(`could not write update-schedule.json: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   /** When the next run is due (ms), while started. */
@@ -85,7 +115,7 @@ export class AutoUpdater {
 
   /**
    * The setting from health.json. A heartbeat without it (a bot that failed to start writes a bare one) keeps the
-   * last one this launcher saw, so a paused update stays paused while the bot is down.
+   * last one seen, also across launcher restarts (`data/update-schedule.json`), so a pause holds while the bot is down.
    */
   private schedule(): { auto: boolean; at: string; broadcasting: boolean } {
     let h: { updates?: { auto?: unknown; at?: unknown }; broadcasting?: unknown } = {};
@@ -94,7 +124,13 @@ export class AutoUpdater {
     } catch {
       // missing or caught half-written: the last known setting applies
     }
-    if (typeof h.updates?.auto === "boolean" && typeof h.updates.at === "string" && TIME.test(h.updates.at)) this.known = { auto: h.updates.auto, at: h.updates.at };
+    if (typeof h.updates?.auto === "boolean" && typeof h.updates.at === "string" && TIME.test(h.updates.at)) {
+      const next = { auto: h.updates.auto, at: h.updates.at };
+      if (next.auto !== this.known.auto || next.at !== this.known.at) {
+        this.known = next;
+        this.saveKnown();
+      }
+    }
     return { ...this.known, broadcasting: h.broadcasting === true };
   }
 
@@ -118,7 +154,14 @@ export class AutoUpdater {
   }
 
   private fire(): void {
+    const due = this.armedFor ?? this.timers.now();
     this.runTimer = this.armedFor = undefined;
+    // A machine that slept through the time wakes up with the timer overdue: not a good moment, wait for tomorrow.
+    if (this.timers.now() - due > LATE_MS) {
+      this.log(`automatic update skipped: woke up ${Math.round((this.timers.now() - due) / MINUTE)} min after the set time; trying again tomorrow`);
+      this.arm();
+      return;
+    }
     this.inflight = this.attempt().catch((err: unknown) => this.log(`automatic update failed unexpectedly: ${err instanceof Error ? err.message : String(err)}`)).finally(() => this.arm());
   }
 
@@ -129,9 +172,24 @@ export class AutoUpdater {
     if (s.broadcasting) return this.log("automatic update skipped: a broadcast is going out; trying again tomorrow");
     if (this.o.updater.running) return this.log("automatic update skipped: another update is running; trying again tomorrow");
     this.log("automatic update: checking for a new release");
-    const r = await this.o.updater.runUpdate();
+    this.auto = true;
+    let r: UpdateStatus;
+    try {
+      r = await this.o.updater.runUpdate();
+    } finally {
+      this.auto = false;
+    }
     if (r.state === "done") await this.notify(`[Thông tin] Linglot đã tự cập nhật lên bản ${r.to ?? "mới"}${r.from ? ` (từ bản ${r.from})` : ""}.`);
     else if (r.state === "rolled_back" || r.state === "failed") await this.notify(`[Chú ý] Tự cập nhật không thành công: ${r.messageVi}`);
+  }
+
+  /**
+   * The updater calls this just before the launcher exits to swap itself (exit 75): during an automatic run, Tri gets a
+   * line now, because nothing after the exit can send one. The update then finishes in the next launcher.
+   */
+  async onLauncherRestart(s: UpdateStatus): Promise<void> {
+    if (!this.auto) return;
+    await this.notify(`[Thông tin] Tự cập nhật: đang thay trình khởi chạy để cài bản ${s.to ?? "mới"}; việc cập nhật tự tiếp tục sau khi khởi động lại.`);
   }
 
   private async notify(text: string): Promise<void> {

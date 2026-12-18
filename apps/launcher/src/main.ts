@@ -30,9 +30,10 @@ const updater: Updater = new Updater({
   root, dataDir, nodeExe: process.execPath, launcherVersion, supervisor, log,
   ...githubReleaseSource({ repo: readReleaseRepo(dataDir), getToken: () => readSecret(dataDir, "GITHUB_READ_TOKEN") }),
   exit: (code) => process.exit(code),
+  beforeRestart: (s) => autoUpdater.onLauncherRestart(s),
 });
 // The daily automatic update (setting `updates.autoAt`, default 03:00 Vietnam time; paused with `updates.auto`).
-const autoUpdater = new AutoUpdater({ dataDir, updater, notify, log });
+const autoUpdater: AutoUpdater = new AutoUpdater({ dataDir, updater, notify, log });
 
 // A stray error must not take the supervisor down: log what it was (never the stack, which can hold paths and values) and carry on.
 process.on("uncaughtException", (err) => log(`uncaught exception: ${err.name}: ${err.message}`));

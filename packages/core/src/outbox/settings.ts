@@ -1,10 +1,10 @@
 import { z } from "zod";
-import { SettingsRegistry, zTime } from "../settings/settings.js";
+import { SettingsRegistry, zTime, type FieldMeta } from "../settings/settings.js";
 
 export const outboxSettingsSchema = z.object({
-  globalPerMinute: z.number().int().min(1),
-  globalPerDay: z.number().int().min(1),
-  threadSpacingSeconds: z.number().min(0),
+  globalPerMinute: z.number().int().min(1).max(30),
+  globalPerDay: z.number().int().min(1).max(2000),
+  threadSpacingSeconds: z.number().min(3).max(60),
   threadPer10Minutes: z.number().int().min(1),
   quietStart: zTime,
   quietEnd: zTime,
@@ -23,7 +23,10 @@ export const outboxSettingsSchema = z.object({
   staffRoles: z.array(z.string().min(1)),
   /** After 3 failed send attempts in a row the dispatcher stops sending for this long. */
   failurePauseSeconds: z.number().min(0),
-});
+})
+  .refine((s) => s.jitterMinSeconds <= s.jitterMaxSeconds, { message: "jitter min must not be above max", path: ["jitterMinSeconds"] })
+  .refine((s) => s.broadcastGapMinSeconds <= s.broadcastGapMaxSeconds, { message: "broadcast gap min must not be above max", path: ["broadcastGapMinSeconds"] })
+  .refine((s) => s.quietStart !== s.quietEnd, { message: "quiet hours must start and end at different times", path: ["quietEnd"] });
 
 export type OutboxSettings = z.infer<typeof outboxSettingsSchema>;
 
@@ -49,8 +52,25 @@ export const OUTBOX_SETTINGS_DEFAULTS: OutboxSettings = {
   failurePauseSeconds: 120,
 };
 
+/** Rate limits and quiet hours need a typed confirmation on the admin page; the rest is Tri's. */
+export const OUTBOX_FIELDS: Record<string, FieldMeta> = {
+  globalPerMinute: { labelVi: "Số tin tối đa mỗi phút (tất cả nhóm)", edit: "confirm" },
+  globalPerDay: { labelVi: "Số tin tối đa mỗi ngày (tất cả nhóm)", edit: "confirm" },
+  threadSpacingSeconds: { labelVi: "Số giây tối thiểu giữa hai tin trong một nhóm", edit: "confirm" },
+  threadPer10Minutes: { labelVi: "Số tin tối đa vào một nhóm trong 10 phút", edit: "confirm" },
+  quietStart: { labelVi: "Giờ bắt đầu im lặng (không gửi cho phụ huynh, học viên)", edit: "confirm" },
+  quietEnd: { labelVi: "Giờ hết im lặng", edit: "confirm" },
+  jitterMinSeconds: { labelVi: "Chờ ngẫu nhiên trước mỗi tin, ít nhất (giây)", edit: "confirm" },
+  jitterMaxSeconds: { labelVi: "Chờ ngẫu nhiên trước mỗi tin, nhiều nhất (giây)", edit: "confirm" },
+  broadcastGapMinSeconds: { labelVi: "Khoảng cách giữa các nhóm khi gửi hàng loạt, ít nhất (giây)", edit: "confirm" },
+  broadcastGapMaxSeconds: { labelVi: "Khoảng cách giữa các nhóm khi gửi hàng loạt, nhiều nhất (giây)", edit: "confirm" },
+  broadcastConfirmAboveGroups: { labelVi: "Gửi tới nhiều hơn số nhóm này thì cần ban quản lý duyệt", edit: "readonly" },
+  retryMinutes: { labelVi: "Thử gửi lại sau (phút)", edit: "readonly" },
+  staffRoles: { labelVi: "Vai trò được tính là nhân viên", edit: "readonly" },
+};
+
 export function registerOutboxSettings(registry: SettingsRegistry): void {
-  registry.register("outbox", outboxSettingsSchema, OUTBOX_SETTINGS_DEFAULTS);
+  registry.register("outbox", outboxSettingsSchema, OUTBOX_SETTINGS_DEFAULTS, { fields: OUTBOX_FIELDS });
 }
 
 /** The tighter limits of the first design (6 a minute, 20 s apart...). Tests use them so limit behaviour stays small and readable. */

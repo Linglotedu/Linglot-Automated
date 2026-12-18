@@ -497,7 +497,9 @@ export class Scheduler implements SchedulePort {
     const failures = (this.row(key)?.consecutive_failures ?? 0) + 1;
     this.d.db.prepare("UPDATE jobs SET last_status = 'error', last_error = ?, running_for = NULL, consecutive_failures = ? WHERE key = ?").run(error, failures, key);
     if (failures >= FAILURES_BEFORE_PAUSE) {
-      this.pause(key, `Lỗi ${failures} lần liên tiếp: ${error}`);
+      // People see a short Vietnamese reason; the error itself stays in last_error and the log.
+      this.d.log.warn({ job: key, failures, error }, "job paused after repeated failures");
+      this.pause(key, `Lỗi ${failures} lần liên tiếp (chi tiết trong nhật ký và gói báo lỗi)`);
       await this.d.bus.emit("alert.raised", {
         level: "warn",
         key: `job-paused:${key}`,

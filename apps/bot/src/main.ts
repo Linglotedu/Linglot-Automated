@@ -1,7 +1,7 @@
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
-import { foldVi, systemClock } from "@linglot/core";
+import { foldVi, SignInLimit, signInLimitFile, systemClock } from "@linglot/core";
 import { createQrHolder } from "@linglot/admin";
 import { ZaloChannel } from "@linglot/channel-zalo";
 import { createHost } from "@linglot/host";
@@ -44,6 +44,8 @@ const env: CliEnv = {
       log,
       host: machine.host,
       allowProductionInDev,
+      // Shared with the admin page's "Đăng nhập lại": every fresh QR sign-in counts, across restarts.
+      signInLimit: new SignInLimit({ file: signInLimitFile(machine.dataDir), clock }),
       ...(machine.productionAccountId !== undefined ? { productionAccountId: machine.productionAccountId } : {}),
     }),
   adminClient: (machine) => httpAdminClient({ port: machine.adminPort, tokenFile: join(machine.dataDir, "config", "admin-token"), fetchImpl: fetch }),

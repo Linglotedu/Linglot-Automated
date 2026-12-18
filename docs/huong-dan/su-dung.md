@@ -58,10 +58,16 @@ Mới cài, mọi tính năng ở mức **nháp**: cô gõ lệnh trong Zalo th�
 
 ## Trang Cài đặt: sửa một cài đặt
 
-Phần **Sửa cài đặt** liệt kê mọi cài đặt của bot, mỗi nhóm một dòng gập (ví dụ "Phòng điều khiển", "Hàng đợi gửi tin", "Tự cập nhật"). Mỗi dòng trong bảng có: tên cài đặt (chữ tiếng Anh, ví dụ `digestAt` là giờ gửi tin buổi sáng), ô giá trị, nút **Lưu**, và giá trị mặc định.
+Phần **Sửa cài đặt** liệt kê các cài đặt cô được xem, mỗi nhóm một dòng gập (ví dụ "Phòng điều khiển", "Hàng đợi gửi tin", "Tự cập nhật"). Mỗi dòng trong bảng có: tên cài đặt bằng tiếng Việt (ví dụ "Giờ gửi tin buổi sáng vào nhóm điều hành"), ô giá trị và nút **Lưu**, và giá trị mặc định.
+
+Có ba loại dòng:
+
+- Dòng thường (giờ gửi tin, giờ tự cập nhật, số ngày giữ dữ liệu…): cô sửa rồi bấm **Lưu**.
+- Dòng giới hạn gửi tin và giờ im lặng: ngoài ô giá trị còn ô "Gõ chữ THAY DOI để xác nhận". Đây là giới hạn giữ cho tài khoản Zalo an toàn: chỉ đổi khi Tri đồng ý.
+- Dòng ghi "Chỉ xem: nhờ Tri đổi." (ví dụ lưu nội dung tin của phụ huynh, nơi gửi thông báo, nhà cung cấp AI): cô chỉ xem, nhờ Tri đổi.
 
 1. Bấm vào dòng gập của nhóm để mở bảng.
-2. Sửa ô giá trị. Giờ thì chọn giờ và phút; bật/tắt thì chọn **bật** hoặc **tắt**; danh sách thì sửa trong ô lớn, giữ đúng dấu ngoặc `[ ]` và dấu ngoặc kép.
+2. Sửa ô giá trị. Giờ thì chọn giờ và phút; bật/tắt thì chọn **bật** hoặc **tắt**. Với dòng giới hạn, gõ thêm `THAY DOI` vào ô xác nhận.
 3. Bấm **Lưu** ở đúng dòng đó.
 4. Trang báo "Đã lưu …" và cài đặt có hiệu lực ngay. Nếu giá trị sai, trang báo đỏ "… không hợp lệ …" và không lưu gì.
 

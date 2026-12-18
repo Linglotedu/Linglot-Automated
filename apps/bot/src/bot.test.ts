@@ -340,6 +340,37 @@ describe("machine move from the page", () => {
   });
 });
 
+describe("machine move when disabling the service fails", () => {
+  it("still stops the bot once MOVED.txt exists, so it never runs beside the new machine", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    const machine = loadMachineConfig(dir);
+    const real = createHost(machine, dir, { warn: () => {} });
+    const host = { ...real, service: { ...real.service, disable: () => Promise.reject(new Error("access denied")) } };
+    const admin = await startAdminForBot({
+      bot, channel, host, machine: bot.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
+      pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0,
+      requestRestart: () => {},
+    });
+    try {
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const base = `http://127.0.0.1:${admin.port}`;
+      const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+      const body = new URLSearchParams({ _csrf: csrf, passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYEN MAY" }).toString();
+      expect((await fetch(`${base}/bao-tri/chuyen-may`, { method: "POST", redirect: "manual", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body })).status).toBe(303);
+      expect(existsSync(join(dir, "MOVED.txt"))).toBe(true);
+      expect(bot.status().phase).toBe("stopped");
+      const page = await (await fetch(`${base}/`, { headers: { cookie } })).text();
+      expect(page).toContain("Chuyển máy không thành công");
+      expect(page).toContain("Tải tệp chuyển máy về");
+    } finally {
+      await admin.close();
+    }
+  });
+});
+
 describe("command line", () => {
   let out: string[];
   let err: string[];

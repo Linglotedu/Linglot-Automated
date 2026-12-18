@@ -1,4 +1,5 @@
 import { CHANNEL_REASONS, type ChannelReason } from "@linglot/core";
+import { formatVn } from "./layout.js";
 
 /**
  * The one place that turns a channel's status reason (an English code, kept for the log) into words for people.
@@ -12,14 +13,16 @@ export const CHANNEL_REASON_VI: Record<ChannelReason, string> = {
   [CHANNEL_REASONS.connecting]: "Bot đang kết nối với Zalo.",
   [CHANNEL_REASONS.reconnecting]: "Mất kết nối với Zalo; bot đang tự kết nối lại.",
   [CHANNEL_REASONS.takeover]: "Tài khoản Zalo của bot đang được dùng ở nơi khác (máy hoặc trình duyệt khác), nên bot đã ngừng kết nối.",
+  [CHANNEL_REASONS.signInWait]: "Bot vừa đăng nhập nhiều lần nên chờ một lúc rồi mới tạo mã QR mới (để Zalo không chặn).",
   [CHANNEL_REASONS.disconnected]: "Mất kết nối với Zalo.",
 };
 
 const FALLBACK_VI = "Bot chưa nối được với Zalo.";
 
 /** Vietnamese for a channel reason. A reason this map does not know is never shown as it is: it gets the general sentence. */
-export function channelReasonVi(reason: string | undefined): string {
+export function channelReasonVi(reason: string | undefined, retryAt?: Date): string {
   if (reason === undefined || reason === "") return FALLBACK_VI;
+  if (reason === CHANNEL_REASONS.signInWait && retryAt) return `Bot vừa đăng nhập nhiều lần nên chờ tới ${formatVn(retryAt).slice(0, 5)} mới tạo mã QR mới (để Zalo không chặn).`;
   const known = (CHANNEL_REASON_VI as Record<string, string>)[reason];
   if (known !== undefined) return known;
   // `disconnected (1006)`: the code is for the log.

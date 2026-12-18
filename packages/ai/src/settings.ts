@@ -89,5 +89,11 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
 };
 
 export function registerAiSettings(registry: SettingsRegistry): void {
-  registry.register("ai", aiSettingsSchema, AI_SETTINGS_DEFAULTS);
+  registry.register("ai", aiSettingsSchema, AI_SETTINGS_DEFAULTS, {
+    fields: {
+      providers: { labelVi: "Nhà cung cấp AI (địa chỉ, mẫu, tên khoá)", edit: "readonly" },
+      dailyUsd: { labelVi: "Chi phí AI tối đa mỗi ngày (USD)", edit: "readonly" },
+      monthlyUsd: { labelVi: "Chi phí AI tối đa mỗi tháng (USD)", edit: "readonly" },
+    },
+  });
 }

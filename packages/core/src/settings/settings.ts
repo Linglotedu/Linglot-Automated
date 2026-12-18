@@ -45,8 +45,35 @@ export type OverrideProblem = {
 /** How a setting is edited: a plain value of one of these kinds, or JSON for lists and objects. */
 export type SettingKind = "string" | "time" | "number" | "boolean" | "enum" | "json";
 
-/** One editable leaf of a scope (global value, not a class's). */
-export type SettingField = { scope: string; path: string; kind: SettingKind; options?: string[]; value: unknown; default: unknown; overridden: boolean };
+/**
+ * How the admin page may change a field: `page` freely, `confirm` only with a typed confirmation word, `readonly`
+ * never (shown, Tri changes it). A field the scope gives no `labelVi` is `hidden`: not shown, never editable.
+ */
+export type SettingEdit = "page" | "confirm" | "readonly";
+
+/** What a scope says about one of its fields for people. Enum values need `optionsVi` to be editable. */
+export type FieldMeta = { labelVi: string; edit: SettingEdit; optionsVi?: Record<string, string> };
+
+export type RegisterOptions = { fields?: Record<string, FieldMeta> };
+
+/** One leaf of a scope (global value, not a class's), with what the admin page may do with it. */
+export type SettingField = {
+  scope: string;
+  path: string;
+  kind: SettingKind;
+  options?: string[];
+  value: unknown;
+  default: unknown;
+  overridden: boolean;
+  edit: SettingEdit | "hidden";
+  labelVi?: string;
+  optionsVi?: Record<string, string>;
+  /** Longest string the field takes (its schema's own limit, else 500). */
+  maxLength?: number;
+};
+
+/** A string setting without its own limit takes at most this many characters on the admin page. */
+export const DEFAULT_MAX_STRING = 500;
 
 /** Optional, nullable and default wrappers say nothing about how a value is edited. */
 function unwrap(schema: z.ZodType): z.ZodType {
@@ -55,7 +82,9 @@ function unwrap(schema: z.ZodType): z.ZodType {
   return s;
 }
 
-function leaves(schema: z.ZodType, prefix: string, out: { path: string; kind: SettingKind; options?: string[] }[]): void {
+type Leaf = { path: string; kind: SettingKind; options?: string[]; maxLength?: number };
+
+function leaves(schema: z.ZodType, prefix: string, out: Leaf[]): void {
   const s = unwrap(schema);
   if (s instanceof z.ZodObject) {
     for (const [k, sub] of Object.entries(s.shape as Record<string, z.ZodType>)) leaves(sub, prefix === "" ? k : `${prefix}.${k}`, out);
@@ -63,7 +92,7 @@ function leaves(schema: z.ZodType, prefix: string, out: { path: string; kind: Se
   }
   // zTime is one shared schema, so a time setting is recognised by identity.
   if (s === zTime) out.push({ path: prefix, kind: "time" });
-  else if (s instanceof z.ZodString) out.push({ path: prefix, kind: "string" });
+  else if (s instanceof z.ZodString) out.push({ path: prefix, kind: "string", ...(typeof s.maxLength === "number" ? { maxLength: s.maxLength } : {}) });
   else if (s instanceof z.ZodNumber) out.push({ path: prefix, kind: "number" });
   else if (s instanceof z.ZodBoolean) out.push({ path: prefix, kind: "boolean" });
   else if (s instanceof z.ZodEnum) out.push({ path: prefix, kind: "enum", options: (s.options as unknown[]).map(String) });
@@ -99,7 +128,7 @@ function withPath(obj: Obj, path: string, value: unknown): Obj {
 const show = (v: unknown): string => JSON.stringify(v) ?? String(v);
 
 export class SettingsRegistry {
-  private readonly scopes = new Map<string, { schema: z.ZodType; defaults: Obj }>();
+  private readonly scopes = new Map<string, { schema: z.ZodType; defaults: Obj; fields: Record<string, FieldMeta> }>();
   private readonly warned = new Set<string>();
 
   constructor(
@@ -107,9 +136,10 @@ export class SettingsRegistry {
     private readonly deps: { now: () => Date; logger: Warner },
   ) {}
 
-  register<T>(scope: string, schema: z.ZodType<T>, defaults: unknown): void {
+  /** `opts.fields` labels the fields people may see on the admin page, and how they may change them (an allowlist). */
+  register<T>(scope: string, schema: z.ZodType<T>, defaults: unknown, opts: RegisterOptions = {}): void {
     const parsed = schema.parse(defaults);
-    this.scopes.set(scope, { schema, defaults: parsed as Obj });
+    this.scopes.set(scope, { schema, defaults: parsed as Obj, fields: opts.fields ?? {} });
   }
 
   /** The default values of every registered scope (`{ [scope]: defaults }`), for the release bundle's `assets/defaults.json`. */
@@ -125,18 +155,29 @@ export class SettingsRegistry {
   /**
    * Every leaf of `scope` with how it is edited, its global value and default, and whether a global override covers
    * it (an override of the leaf itself or of an object above it). Lists, records and anything unusual are `json`.
+   * `edit` comes from the scope's field labels: unlabelled fields are `hidden`, and an enum without Vietnamese
+   * names for its values is at most `readonly`.
    */
   fields(scope: string): SettingField[] {
     const s = this.need(scope);
     const value = this.effective<Obj>(scope);
     const overridden = this.rows(scope).filter((r) => r.class_id === "").map((r) => r.path);
-    const out: { path: string; kind: SettingKind; options?: string[] }[] = [];
+    const out: Leaf[] = [];
     leaves(s.schema, "", out);
-    return out.map((f) => ({
-      scope, path: f.path, kind: f.kind, ...(f.options ? { options: f.options } : {}),
-      value: getPath(value, f.path), default: getPath(s.defaults, f.path),
-      overridden: overridden.some((o) => o === f.path || f.path.startsWith(`${o}.`)),
-    }));
+    return out.map((f) => {
+      const meta = s.fields[f.path];
+      let edit: SettingField["edit"] = meta ? meta.edit : "hidden";
+      if (edit !== "hidden" && f.kind === "enum" && (f.options ?? []).some((o) => meta?.optionsVi?.[o] === undefined)) edit = "readonly";
+      return {
+        scope, path: f.path, kind: f.kind, ...(f.options ? { options: f.options } : {}),
+        value: getPath(value, f.path), default: getPath(s.defaults, f.path),
+        overridden: overridden.some((o) => o === f.path || f.path.startsWith(`${o}.`)),
+        edit,
+        ...(meta ? { labelVi: meta.labelVi } : {}),
+        ...(meta?.optionsVi ? { optionsVi: meta.optionsVi } : {}),
+        ...(f.kind === "string" ? { maxLength: f.maxLength ?? DEFAULT_MAX_STRING } : {}),
+      };
+    });
   }
 
   /** Defaults, then global overrides, then the class's overrides. Overrides the current schema cannot take are ignored with one warning. */

@@ -32,36 +32,51 @@ const make = (warn = vi.fn()) => {
 };
 
 describe("SettingsRegistry fields (the admin page's editor)", () => {
-  it("lists every leaf of a scope with its kind, current value, default and whether it is overridden", () => {
+  const kinds = z
+    .object({
+      at: zTime,
+      name: z.string(),
+      short: z.string().max(20),
+      n: z.number().int().min(1),
+      on: z.boolean(),
+      mode: z.enum(["a", "b"]),
+      other: z.enum(["x", "y"]),
+      list: z.array(z.string()),
+      later: z.number().optional(),
+      deep: z.object({ k: z.boolean(), more: z.object({ x: z.number() }) }),
+    })
+    .refine((v) => v.n < 100, { message: "n too big" });
+  const defaults = { at: "07:30", name: "x", short: "s", n: 3, on: false, mode: "a", other: "x", list: ["p"], deep: { k: true, more: { x: 1 } } };
+
+  it("lists every leaf with its kind, value, default, override and what the page may do (an allowlist)", () => {
     const r = new SettingsRegistry(db, { now: clock.now, logger: { warn: vi.fn() } });
-    const kinds = z
-      .object({
-        at: zTime,
-        name: z.string(),
-        n: z.number().int().min(1),
-        on: z.boolean(),
-        mode: z.enum(["a", "b"]),
-        list: z.array(z.string()),
-        later: z.number().optional(),
-        deep: z.object({ k: z.boolean(), more: z.object({ x: z.number() }) }),
-      })
-      .refine((v) => v.n < 100, { message: "n too big" });
-    r.register("kinds", kinds, { at: "07:30", name: "x", n: 3, on: false, mode: "a", list: ["p"], deep: { k: true, more: { x: 1 } } });
+    r.register("kinds", kinds, defaults, {
+      fields: {
+        at: { labelVi: "Giờ", edit: "page" },
+        name: { labelVi: "Tên", edit: "page" },
+        short: { labelVi: "Tên ngắn", edit: "page" },
+        n: { labelVi: "Số", edit: "confirm" },
+        mode: { labelVi: "Chế độ", edit: "page", optionsVi: { a: "kiểu A", b: "kiểu B" } },
+        other: { labelVi: "Khác", edit: "page", optionsVi: { x: "chỉ x" } },
+        list: { labelVi: "Danh sách", edit: "readonly" },
+      },
+    });
     r.setOverride("kinds", "n", 5, "admin-page", "test");
     expect(r.scopeNames()).toEqual(["kinds"]);
-    expect(r.fields("kinds")).toEqual([
-      { scope: "kinds", path: "at", kind: "time", value: "07:30", default: "07:30", overridden: false },
-      { scope: "kinds", path: "name", kind: "string", value: "x", default: "x", overridden: false },
-      { scope: "kinds", path: "n", kind: "number", value: 5, default: 3, overridden: true },
-      { scope: "kinds", path: "on", kind: "boolean", value: false, default: false, overridden: false },
-      { scope: "kinds", path: "mode", kind: "enum", options: ["a", "b"], value: "a", default: "a", overridden: false },
-      { scope: "kinds", path: "list", kind: "json", value: ["p"], default: ["p"], overridden: false },
-      { scope: "kinds", path: "later", kind: "number", value: undefined, default: undefined, overridden: false },
-      { scope: "kinds", path: "deep.k", kind: "boolean", value: true, default: true, overridden: false },
-      { scope: "kinds", path: "deep.more.x", kind: "number", value: 1, default: 1, overridden: false },
-    ]);
+    const f = Object.fromEntries(r.fields("kinds").map((x) => [x.path, x]));
+    expect(Object.keys(f)).toEqual(["at", "name", "short", "n", "on", "mode", "other", "list", "later", "deep.k", "deep.more.x"]);
+    expect(f.at).toEqual({ scope: "kinds", path: "at", kind: "time", value: "07:30", default: "07:30", overridden: false, edit: "page", labelVi: "Giờ" });
+    expect(f.name).toMatchObject({ kind: "string", maxLength: 500 });
+    expect(f.short).toMatchObject({ kind: "string", maxLength: 20 });
+    expect(f.n).toMatchObject({ kind: "number", value: 5, default: 3, overridden: true, edit: "confirm" });
+    expect(f.on).toMatchObject({ kind: "boolean", edit: "hidden" });
+    expect(f.on?.labelVi).toBeUndefined();
+    expect(f.mode).toMatchObject({ kind: "enum", options: ["a", "b"], edit: "page", optionsVi: { a: "kiểu A", b: "kiểu B" } });
+    expect(f.other).toMatchObject({ kind: "enum", edit: "readonly" }); // "y" has no Vietnamese name
+    expect(f.list).toMatchObject({ kind: "json", edit: "readonly" });
+    expect(f["deep.more.x"]).toMatchObject({ kind: "number", edit: "hidden" });
     r.setOverride("kinds", "deep", { k: false, more: { x: 2 } }, "admin-page", "test");
-    expect(r.fields("kinds").filter((f) => f.overridden).map((f) => f.path)).toEqual(["n", "deep.k", "deep.more.x"]);
+    expect(r.fields("kinds").filter((x) => x.overridden).map((x) => x.path)).toEqual(["n", "deep.k", "deep.more.x"]);
   });
 });
 

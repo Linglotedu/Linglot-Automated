@@ -8,7 +8,7 @@ Khi Tri (hoặc một trợ lý lập trình) sửa bot, một **bản mới** �
 - Hôm nào bot đang gửi tin hàng loạt, hoặc đang có một lần cập nhật khác, máy để sang đêm hôm sau.
 - Tri nhận một tin Telegram khi cập nhật xong, và một cảnh báo khi không thành công.
 - Ở trang **Bảo trì**, phần **Cập nhật**, mục **Tự cập nhật** ghi "Tự cập nhật: đang bật. Mỗi ngày lúc 03:00 …". Muốn tạm dừng (ví dụ trong tuần thi), bấm **Tạm dừng tự cập nhật**; trang ghi "đang tạm dừng". Bấm **Bật lại tự cập nhật** để bật lại.
-- Muốn đổi giờ: mở **Cài đặt**, phần **Sửa cài đặt**, dòng gập **Tự cập nhật**, sửa ô `autoAt` (ví dụ 04:00) rồi bấm **Lưu**. Chỉ đổi khi Tri đồng ý.
+- Muốn đổi giờ: mở **Cài đặt**, phần **Sửa cài đặt**, dòng gập **Tự cập nhật**, sửa dòng "Giờ tự cập nhật (giờ Việt Nam)" (ví dụ 04:00) rồi bấm **Lưu**. Chỉ đổi khi Tri đồng ý.
 
 ## Cập nhật ngay bằng nút
 

@@ -92,4 +92,4 @@ Chưa chọn nhóm điều hành hoặc nhóm thử nghiệm: bot không gửi t
 
 ## Cài đặt
 
-Phạm vi `control-room`: `digestAt` 07:30, `broadcastTargets` `test-only`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`. Trên một máy, sửa ở Bảng điều khiển, mục Cài đặt, phần “Sửa cài đặt” (dòng gập “Phòng điều khiển”).
+Phạm vi `control-room`: `digestAt` 07:30, `broadcastTargets` `test-only`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`. Trên một máy, sửa ở Bảng điều khiển, mục Cài đặt, phần “Sửa cài đặt” (dòng gập “Phòng điều khiển”: giờ gửi tin sửa được; nơi gửi thông báo chỉ xem, Tri đổi).

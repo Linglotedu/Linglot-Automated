@@ -20,6 +20,15 @@ export type ArchiveSettings = z.infer<typeof archiveSettingsSchema>;
 export const ARCHIVE_SETTINGS_DEFAULTS: ArchiveSettings = { familyText: false };
 
 export function registerPipelineSettings(registry: SettingsRegistry): void {
-  registry.register("pipeline", pipelineSettingsSchema, PIPELINE_SETTINGS_DEFAULTS);
-  registry.register("archive", archiveSettingsSchema, ARCHIVE_SETTINGS_DEFAULTS);
+  registry.register("pipeline", pipelineSettingsSchema, PIPELINE_SETTINGS_DEFAULTS, {
+    fields: {
+      replyKinds: { labelVi: "Loại nhóm bot được trả lời", edit: "readonly" },
+      names: { labelVi: "Tên gọi bot ở đầu tin", edit: "readonly" },
+      stageTimeoutMs: { labelVi: "Thời gian tối đa cho mỗi bước xử lý tin (mili giây)", edit: "readonly" },
+    },
+  });
+  // Text of family threads is stored only after the consent notice (M4): Tri switches it, never a click.
+  registry.register("archive", archiveSettingsSchema, ARCHIVE_SETTINGS_DEFAULTS, {
+    fields: { familyText: { labelVi: "Lưu nội dung tin nhắn của phụ huynh và học viên (sau khi đã báo và được đồng ý)", edit: "readonly" } },
+  });
 }

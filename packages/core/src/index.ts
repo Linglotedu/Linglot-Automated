@@ -13,6 +13,7 @@ export * from "./settings/core-migrations.js";
 export * from "./channel/channel.js";
 export * from "./channel/takeover.js";
 export * from "./channel/reasons.js";
+export * from "./channel/sign-in-limit.js";
 export * from "./events/types.js";
 export * from "./events/bus.js";
 export * from "./archive/archive.js";

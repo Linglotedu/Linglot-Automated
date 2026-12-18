@@ -439,8 +439,10 @@ describe("a launcher that is too old for the release", () => {
   it("stages the bundle's launcher, leaves a marker, exits 75, and the next launcher finishes the update without downloading again", async () => {
     const sup = await startWith(v(1));
     publish({ ...v(2), minLauncher: "2026.12.12-2" });
-    const status = await makeUpdater(sup).runUpdate();
+    const before: string[] = [];
+    const status = await makeUpdater(sup, { beforeRestart: (s) => (before.push(`${s.state} ${s.to} exits=${exitCodes.length}`), Promise.resolve()) }).runUpdate();
     expect(status.state).toBe("switching");
+    expect(before).toEqual([`switching ${v(2).version} exits=0`]); // told before the exit, so a Telegram line can still go out
     expect(exitCodes).toEqual([75]);
     expect(readPointer(root)).toBe(v(1).version);
     const bin = join(root, "bin", "launcher");

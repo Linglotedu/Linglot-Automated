@@ -331,7 +331,7 @@ export class PluginHost {
         undo.push(off);
       }
       // Settings and modes have no undo, so they go last: nothing after them can fail.
-      p.settings.register(def.id, def.settings.schema, x.defaults);
+      p.settings.register(def.id, def.settings.schema, x.defaults, def.settings.fields ? { fields: def.settings.fields } : {});
       p.modes.declare(def.id, { defaultMode: def.defaultMode, ...(def.maxMode ? { maxMode: def.maxMode } : {}) });
       this.templates.set(def.id, x.templates);
       this.ctxs.set(def.id, ctx);

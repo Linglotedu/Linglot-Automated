@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { AuditLog, CHANNEL_REASONS, type ChannelStatus } from "@linglot/core";
+import { AuditLog, CHANNEL_REASONS, SignInLimit, signInLimitFile, type ChannelStatus } from "@linglot/core";
 import type { SecretMeta, SecretStore } from "@linglot/host";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { createQrHolder, startAdmin, type AdminDeps, type AdminServer } from "./index.js";
@@ -312,7 +312,7 @@ describe("pages", () => {
 
   it("lists overrides and resets one", async () => {
     tb.bot.services.settings.setOverride("outbox", "globalPerDay", 1200, "person:x", "thử");
-    expect((await get("/cai-dat")).body).toContain("outbox.globalPerDay");
+    expect((await get("/cai-dat")).body).toContain("Hàng đợi gửi tin: Số tin tối đa mỗi ngày (tất cả nhóm)");
     await post("/cai-dat/dat-lai", { scope: "outbox", path: "globalPerDay", classId: "" });
     expect(tb.bot.services.settings.overrides()).toHaveLength(0);
   });
@@ -361,7 +361,10 @@ describe("pages", () => {
 });
 
 describe("Zalo sign-in again and Vietnamese reasons", () => {
-  beforeEach(login);
+  beforeEach(async () => {
+    tb.channel.signInLimit = new SignInLimit({ file: signInLimitFile(tb.dir), clock: tb.clock });
+    await login();
+  });
 
   it("no page shows a channel reason in English: every reason code maps to Vietnamese", async () => {
     const reasons = [...Object.values(CHANNEL_REASONS), "disconnected (1006)", "some new english reason"];
@@ -402,77 +405,115 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     expect(after.body).toContain("Đang chờ mã QR");
   });
 
-  it("allows at most one press per 2 minutes and 5 per hour, and says when the next one is possible", async () => {
+  it("allows at most one sign-in per 2 minutes and 5 per hour, kept across a restart, and says when the next one is possible", async () => {
     tb.channel.takeover();
     tb.channel.takeover();
     await post("/zalo/dang-nhap-lai", {});
+    tb.channel.expireQr();
     await post("/zalo/dang-nhap-lai", {});
     expect(tb.channel.signIns).toBe(1);
     const page = await get("/zalo");
-    expect(page.body).toContain("Chưa đăng nhập lại: vừa thử gần đây");
+    expect(page.body).toContain("Chưa đăng nhập lại: vừa đăng nhập gần đây");
     expect(page.body).toMatch(/có thể bấm lần nữa lúc \d\d:\d\d/);
     expect(page.body).toMatch(/<button type="submit" disabled>Đăng nhập lại<\/button>/);
+    // a restart of the admin page (and of the bot) does not reset the count
+    await srv.close();
+    await start();
+    await login();
+    expect((await get("/zalo")).body).toMatch(/<button type="submit" disabled>Đăng nhập lại<\/button>/);
     for (let i = 0; i < 6; i++) {
       await tb.clock.advance(2 * 60_000);
       await post("/zalo/dang-nhap-lai", {});
+      tb.channel.expireQr();
     }
     expect(tb.channel.signIns).toBe(5);
     await tb.clock.advance(50 * 60_000);
     await post("/zalo/dang-nhap-lai", {});
     expect(tb.channel.signIns).toBe(6);
   });
+
+  it("offers nothing while the channel reconnects by itself or a QR code is live, and says to wait", async () => {
+    tb.channel.disconnect();
+    tb.channel.takeover(); // first takeover: the channel reconnects by itself
+    expect(tb.channel.status().reason).toBe("reconnecting");
+    const page = await get("/zalo");
+    expect(page.body).not.toContain("Đăng nhập lại</button>");
+    expect(page.body).toContain("Bot đang tự kết nối lại, cô chờ vài phút.");
+    await post("/zalo/dang-nhap-lai", {});
+    expect(tb.channel.signIns).toBe(0);
+    expect((await get("/zalo")).body).toContain("Bot đang tự kết nối lại, cô chờ vài phút.");
+    tb.channel.takeover(); // second within 10 minutes: stopped
+    await post("/zalo/dang-nhap-lai", {});
+    expect(tb.channel.signIns).toBe(1);
+    await tb.clock.advance(3 * 60_000);
+    await post("/zalo/dang-nhap-lai", {});
+    expect(tb.channel.signIns).toBe(1); // the QR code is live
+    expect((await get("/zalo")).body).toContain("Mã QR đang hiện ở trang Zalo, cô quét mã đó.");
+  });
 });
+
 
 describe("editing setting values", () => {
   beforeEach(login);
   const history = (): { actor: string; args: unknown }[] => new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => ({ actor: r.actor, args: r.args }));
+  const eff = <T>(scope: string): T => tb.bot.services.settings.effective<T>(scope);
 
-  it("shows every scope's values with an editor that fits the kind, and never a stored key", async () => {
+  it("shows only labelled settings, in Vietnamese, with an editor that fits the kind and never a stored key", async () => {
     await secrets.set("AI_GEMINI_KEY", SECRET_VALUE);
     const r = await get("/cai-dat");
     expect(r.body).toContain("Sửa cài đặt");
-    expect(r.body).toMatch(/name="path" value="globalPerDay">[\s\S]*?<input type="number" name="value" value="1500"/);
-    expect(r.body).toMatch(/name="path" value="quietStart">[\s\S]*?<input type="time" name="value" value="21:30"/);
-    expect(r.body).toMatch(/name="path" value="familyText">[\s\S]*?<select name="value"/);
-    expect(r.body).toMatch(/name="path" value="names">[\s\S]*?<textarea name="value"/);
+    expect(r.body).toMatch(/Giờ tự cập nhật \(giờ Việt Nam\)<\/td>\s*<td><form[\s\S]*?<input type="time" name="value" value="03:00"/);
+    expect(r.body).toMatch(/Số tin tối đa mỗi ngày \(tất cả nhóm\)<\/td>\s*<td><form[\s\S]*?<input type="number" name="value" value="1500"[\s\S]*?Gõ chữ THAY DOI/);
+    expect(r.body).toMatch(/Lưu nội dung tin nhắn của phụ huynh[^<]*<\/td>\s*<td><code>tắt<\/code><br><small>Chỉ xem/);
+    expect(r.body).not.toContain("<code>globalPerDay</code>");
+    expect(r.body).not.toContain("splitAtCharacters"); // unlabelled: not shown at all
     expect(r.body).not.toContain(SECRET_VALUE);
   });
 
-  it("saves a valid value, records who, when, old and new, and shows it in the history", async () => {
-    expect((await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "1200" })).status).toBe(303);
-    expect(tb.bot.services.settings.effective<{ globalPerDay: number }>("outbox").globalPerDay).toBe(1200);
-    expect(history()).toEqual([{ actor: "admin-page", args: { scope: "outbox", path: "globalPerDay", old: 1500, new: 1200 } }]);
-    await post("/cai-dat/sua", { scope: "outbox", path: "quietStart", value: "22:00" });
-    await post("/cai-dat/sua", { scope: "archive", path: "familyText", value: "true" });
-    await post("/cai-dat/sua", { scope: "pipeline", path: "names", value: '["linglot", "trợ lý"]' });
-    const s = tb.bot.services.settings;
-    expect(s.effective<{ quietStart: string }>("outbox").quietStart).toBe("22:00");
-    expect(s.effective<{ familyText: boolean }>("archive").familyText).toBe(true);
-    expect(s.effective<{ names: string[] }>("pipeline").names).toEqual(["linglot", "trợ lý"]);
+  it("saves a freely editable value, records who, when, old and new, and shows it in Vietnamese in the history", async () => {
+    expect((await post("/cai-dat/sua", { scope: "updates", path: "autoAt", value: "04:00" })).status).toBe(303);
+    expect(eff<{ autoAt: string }>("updates").autoAt).toBe("04:00");
+    await post("/cai-dat/sua", { scope: "commands", path: "approvalHours", value: "12" });
+    expect(eff<{ approvalHours: number }>("commands").approvalHours).toBe(12);
+    expect(history().at(-1)).toEqual({ actor: "admin-page", args: { scope: "updates", path: "autoAt", old: "03:00", new: "04:00" } });
     const page = await get("/cai-dat");
-    expect(page.body).toContain("Đã lưu outbox.globalPerDay");
-    expect(page.body).toContain("Lịch sử thay đổi cài đặt");
-    expect(page.body).toMatch(/outbox\.globalPerDay<\/td><td><code>1500<\/code> → <code>1200<\/code>/);
-    await post("/cai-dat/dat-lai", { scope: "outbox", path: "globalPerDay", classId: "" });
-    expect(history()[0]).toEqual({ actor: "admin-page", args: { scope: "outbox", path: "globalPerDay", old: 1200, new: null } });
+    expect(page.body).toContain("Đã lưu “Lệnh và duyệt: Một yêu cầu duyệt còn hiệu lực trong (giờ)”.");
+    expect(page.body).toMatch(/Tự cập nhật: Giờ tự cập nhật \(giờ Việt Nam\)<\/td><td><code>03:00<\/code> → <code>04:00<\/code>/);
+    await post("/cai-dat/dat-lai", { scope: "updates", path: "autoAt", classId: "" });
+    expect(history()[0]).toEqual({ actor: "admin-page", args: { scope: "updates", path: "autoAt", old: "04:00", new: null } });
   });
 
-  it("refuses values the schema does not accept, unknown settings and broken JSON, changing nothing", async () => {
+  it("needs the typed word THAY DOI for rate limits and quiet hours, and the outbox schema keeps them in bounds", async () => {
+    await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "1200" });
+    expect(eff<{ globalPerDay: number }>("outbox").globalPerDay).toBe(1500);
+    expect((await get("/cai-dat")).body).toContain("chưa gõ đúng chữ xác nhận THAY DOI");
+    await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "2500", typed: "THAY DOI" });
+    await post("/cai-dat/sua", { scope: "outbox", path: "threadSpacingSeconds", value: "1", typed: "THAY DOI" });
+    await post("/cai-dat/sua", { scope: "outbox", path: "quietEnd", value: "21:30", typed: "THAY DOI" });
+    await post("/cai-dat/sua", { scope: "outbox", path: "jitterMinSeconds", value: "9", typed: "THAY DOI" });
+    expect(tb.bot.services.settings.overrides()).toEqual([]);
+    await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "1200", typed: "thay đổi" });
+    expect(eff<{ globalPerDay: number }>("outbox").globalPerDay).toBe(1200);
+  });
+
+  it("refuses read-only, unlabelled and unknown settings and bad values, changing nothing", async () => {
     for (const [scope, path, value] of [
-      ["outbox", "globalPerDay", "abc"],
-      ["outbox", "globalPerDay", "0"],
-      ["outbox", "quietStart", "25:00"],
-      ["archive", "familyText", "maybe"],
-      ["pipeline", "names", "[linglot"],
-      ["outbox", "noSuchThing", "1"],
+      ["archive", "familyText", "true"],
+      ["pipeline", "names", '["linglot"]'],
+      ["pipeline", "replyKinds", '["control"]'],
+      ["outbox", "staffRoles", '["admin"]'],
+      ["outbox", "splitAtCharacters", "2000"],
+      ["updates", "autoAt", "25:00"],
+      ["commands", "approvalHours", "abc"],
       ["nope", "x", "1"],
     ] as const) {
-      expect((await post("/cai-dat/sua", { scope, path, value })).status).toBe(303);
+      expect((await post("/cai-dat/sua", { scope, path, value, typed: "THAY DOI" })).status).toBe(303);
     }
+    expect(eff<{ familyText: boolean }>("archive").familyText).toBe(false);
     expect(tb.bot.services.settings.overrides()).toEqual([]);
     expect(history()).toEqual([]);
     const page = await get("/cai-dat");
-    expect(page.body).toContain("không hợp lệ");
+    expect(page.body).toContain("cài đặt này chỉ xem trên trang; nhờ Tri đổi");
   });
 });
 
@@ -502,10 +543,11 @@ describe("paused jobs", () => {
     const key = scheduler.list().find((j) => j.key.includes("purge"))?.key ?? "";
     expect(key).not.toBe("");
     expect((await get("/bao-tri")).body).toContain("Không có công việc nào bị tạm dừng.");
-    scheduler.pause(key, "Lỗi 3 lần liên tiếp: thử");
+    scheduler.pause(key, "Lỗi 3 lần liên tiếp: TypeError: cannot read x of undefined");
     const page = await get("/bao-tri");
     expect(page.body).toContain("Công việc bị tạm dừng");
-    expect(page.body).toContain("Lỗi 3 lần liên tiếp: thử");
+    expect(page.body).toContain("<td>Lỗi 3 lần liên tiếp</td>");
+    expect(page.body).not.toContain("TypeError");
     expect(page.body).toContain("Chạy lại</button>");
     expect((await post("/bao-tri/chay-lai", { key: "not-a-job" })).status).toBe(303);
     expect(scheduler.list().find((j) => j.key === key)?.pausedReason).not.toBeNull();
@@ -626,6 +668,12 @@ describe("machine move: download on the old machine, upload on the new one", () 
     mkdirSync(join(tb.dir, "backups"), { recursive: true });
     writeFileSync(join(tb.dir, "backups", "linglot-move-20261218T020000.lglbk"), moveFile);
     writeFileSync(join(tb.dir, "MOVED.txt"), "đã chuyển");
+    // Marked moved but the bot still runs: no move file is handed out.
+    const early = await get("/");
+    expect(early.body).toContain("Bot trên máy này vẫn đang chạy");
+    expect(early.body).not.toContain("Tải tệp chuyển máy về");
+    expect((await get("/bao-tri/tep-chuyen-may/tai-ve")).status).toBe(409);
+    await tb.bot.stop();
     for (const path of ["/", "/cai-dat", "/zalo", "/bao-tri"]) {
       const r = await get(path);
       expect(r.status, path).toBe(200);
@@ -664,13 +712,30 @@ describe("machine move: download on the old machine, upload on the new one", () 
     expect(ok.status).toBe(200);
     const listed = readdirSync(join(tb.dir, "backups"));
     expect(listed).toHaveLength(1);
-    expect(listed[0]).toMatch(/^linglot-move-tai-len-\d{8}T\d{6}\.lglbk$/);
+    expect(listed[0]).toMatch(/^linglot-move-tai-len-\d{8}T\d{6}-[0-9a-f]{6}\.lglbk$/);
     expect(readFileSync(join(tb.dir, "backups", listed[0] ?? "")).equals(moveFile)).toBe(true);
     const page = await get("/bao-tri");
     expect(page.body).toContain("Đã tải tệp chuyển máy lên");
     expect(page.body).toContain(`<option value="${listed[0]}">`);
     await post("/bao-tri/khoi-phuc", { file: listed[0] ?? "", passphrase: "matkhau-dai-123", typed: "KHOI PHUC" });
     expect(calls).toEqual([`${listed[0]}:matkhau-dai-123`]);
+  });
+
+  it("keeps only the newest two uploads, each under its own name, and refuses when the disk is too full", async () => {
+    const seen: string[] = [];
+    for (let i = 0; i < 3; i++) {
+      expect((await rawPost("/bao-tri/tai-len", moveFile, { "x-csrf": csrf })).status).toBe(200);
+      seen.push(...readdirSync(join(tb.dir, "backups")).filter((n) => !seen.includes(n)));
+      await tb.clock.advance(60_000);
+    }
+    expect(new Set(seen).size).toBe(3);
+    expect(readdirSync(join(tb.dir, "backups")).sort()).toEqual(seen.slice(1).sort()); // the first one is gone
+    await srv.close();
+    srv = await startAdmin({ port: 0, host: "127.0.0.1", tokenFile: join(tb.dir, "config", "admin-token"), deps, clock: tb.clock, log: { info() {}, warn() {}, error() {} }, freeBytes: () => Promise.resolve(1024 ** 3) });
+    const full = await rawPost("/bao-tri/tai-len", moveFile, { "x-csrf": csrf });
+    expect(full.status).toBe(507);
+    expect(full.body).toContain("Ổ đĩa không đủ chỗ");
+    expect(readdirSync(join(tb.dir, "backups"))).toHaveLength(2);
   });
 
   it("refuses a file that is not an encrypted Linglot backup, and one over the size limit, leaving nothing behind", async () => {

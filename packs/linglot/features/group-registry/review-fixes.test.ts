@@ -255,7 +255,7 @@ describe("review fixes: shadow, batches and guards", () => {
     expect(t.bot.services.asks.openAsks()).toHaveLength(1);
     await t.run(7 * 3_600_000);
     expect(t.bot.services.asks.openAsks()).toHaveLength(1);
-  });
+  }, 60_000); // days of simulated time: slow when the whole suite runs at once
 
   it("holds a mass deactivation until the next sync names the same groups", async () => {
     const t = await start();

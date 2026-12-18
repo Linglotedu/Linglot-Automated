@@ -11,7 +11,7 @@ Có những việc cô **tự làm được ngay** trên Bảng điều khiển,
 1. Bật hay tắt một tính năng, chuyển từ "nháp" sang "tự động": trang **Tính năng**.
 2. Cho một người mới làm ban quản lý: trang **Cài đặt**, phần **Người và vai trò**.
 3. Nhập khóa AI mới, hay chọn nhóm khác làm nhóm điều hành: trang **Cài đặt**.
-4. Đổi giờ hay con số có sẵn, ví dụ gửi tin buổi sáng lúc 07:00 thay vì 07:30: trang **Cài đặt**, phần **Sửa cài đặt**, dòng gập **Phòng điều khiển**, ô `digestAt`, rồi bấm **Lưu** (cách làm ở [Sử dụng hằng ngày](su-dung.md)). Việc như cho phép gửi thông báo vào nhóm chính của lớp (ô `broadcastTargets`) cũng là cài đặt, nhưng cô hỏi Tri trước khi đổi.
+4. Đổi giờ hay con số có sẵn, ví dụ gửi tin buổi sáng lúc 07:00 thay vì 07:30: trang **Cài đặt**, phần **Sửa cài đặt**, dòng gập **Phòng điều khiển**, dòng "Giờ gửi tin buổi sáng vào nhóm điều hành", rồi bấm **Lưu** (cách làm ở [Sử dụng hằng ngày](su-dung.md)). Có cài đặt trang chỉ cho xem, ví dụ "Thông báo được gửi tới" (cho phép gửi vào nhóm chính của lớp): cô nhờ Tri đổi.
 
 **Đổi nội dung: nhờ trợ lý, việc nhỏ.** Đổi chữ trong tin nhắn, hay giá trị mặc định cho mọi máy, không đổi cách bot làm việc.
 

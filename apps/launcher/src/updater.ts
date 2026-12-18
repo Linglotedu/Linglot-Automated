@@ -56,6 +56,8 @@ export type UpdaterOptions = ReleaseSource & {
   extract?: Extract;
   log?: LogFn;
   now?: () => number;
+  /** Runs just before the launcher exits 75 for a launcher swap (the daily update's Telegram line). */
+  beforeRestart?: (status: UpdateStatus) => Promise<void>;
   /** Ends the launcher process (after a launcher swap, with code 75). */
   exit?: (code: number) => void;
   /** Health watch after a switch: default 5 min, checked every 5 s, heartbeat stale after 90 s. */
@@ -505,6 +507,11 @@ export class Updater {
     renameSync(`${marker}.tmp`, marker);
     const status = this.set("switching", `Đang cập nhật trình khởi chạy lên bản ${name}; việc cập nhật sẽ tự tiếp tục sau khi khởi động lại.`, extra);
     this.log(`launcher ${this.o.launcherVersion} is older than ${m.minLauncher}; staged launcher ${name} and exiting with code ${EXIT_RESTART_LAUNCHER}`);
+    try {
+      await this.o.beforeRestart?.(status);
+    } catch (err) {
+      this.log(`beforeRestart failed: ${msgOf(err)}`);
+    }
     this.o.exit?.(EXIT_RESTART_LAUNCHER);
     return status;
   }

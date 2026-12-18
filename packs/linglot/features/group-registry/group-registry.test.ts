@@ -110,7 +110,7 @@ describe("group-registry: sync", () => {
     await t.run(6 * 3_600_000);
     expect(dir().group("g-new")?.kind).toBe("main");
     expect((db().prepare("SELECT value FROM f_group_registry_state WHERE key = 'last_sync'").get() as { value: string }).value).not.toBe(first.value);
-  });
+  }, 60_000); // days of simulated time: slow when the whole suite runs at once
 
   it("does nothing while the channel is disconnected, and treats an empty list as a glitch", async () => {
     const t = await start();

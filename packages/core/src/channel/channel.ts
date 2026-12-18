@@ -55,7 +55,13 @@ export type ChannelStatus = {
   account?: { id: string; name: string };
   needsQr?: boolean;
   reason?: string;
+  /** With reason `signInWait`: when the channel starts the next QR sign-in. */
+  retryAt?: Date;
 };
+
+/** Whether "Đăng nhập lại" may start a fresh sign-in now, or why not. */
+export type SignInState = "allowed" | SignInRefusal;
+export type SignInRefusal = "connected" | "not-started" | "reconnecting" | "qr-live";
 
 export interface Channel {
   start(onEvent: (e: IncomingEvent) => void): Promise<void>;
@@ -69,15 +75,18 @@ export interface Channel {
   /** Calls `fn` on every status change; returns a function that stops listening. The bot uses it to raise the takeover alert. */
   onStatus?(fn: (s: ChannelStatus) => void): () => void;
   /**
-   * Starts one fresh QR sign-in after the channel gave up (a takeover stop, too many expired QR codes), without a
-   * restart of the bot. Throws `SignInRefusedError` while connected or before `start()`. The admin page rate-limits it.
+   * Starts one fresh QR sign-in after the channel gave up (a takeover stop, expired or failed QR codes), without a
+   * restart of the bot. Only from such an end state (`signInAgainState()` is "allowed"); otherwise it throws
+   * `SignInRefusedError`. Fresh sign-ins go through the channel's `SignInLimit`.
    */
   signInAgain?(): Promise<void>;
+  /** "allowed" in an end state; why not while connected, reconnecting or showing a live QR code. */
+  signInAgainState?(): SignInState;
 }
 
-/** `signInAgain` refused: the channel is connected, or has not been started. */
+/** `signInAgain` refused, and why. */
 export class SignInRefusedError extends Error {
-  constructor(readonly why: "connected" | "not-started") {
+  constructor(readonly why: SignInRefusal) {
     super(`Sign-in refused: ${why}`);
     this.name = "SignInRefusedError";
   }

@@ -9,5 +9,7 @@ export type CommandSettings = z.infer<typeof commandSettingsSchema>;
 export const COMMAND_SETTINGS_DEFAULTS: CommandSettings = { approvalHours: 24 };
 
 export function registerCommandSettings(registry: SettingsRegistry): void {
-  registry.register("commands", commandSettingsSchema, COMMAND_SETTINGS_DEFAULTS);
+  registry.register("commands", commandSettingsSchema, COMMAND_SETTINGS_DEFAULTS, {
+    fields: { approvalHours: { labelVi: "Một yêu cầu duyệt còn hiệu lực trong (giờ)", edit: "page" } },
+  });
 }

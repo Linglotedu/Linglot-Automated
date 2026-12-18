@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { createBackup, EmailSink, isEncryptedBackup, prepareMove, restoreBackup, runDoctor, runSelfTest, type Channel, type Clock, type LoadPackOptions, type MachineConfig, type PackDef } from "@linglot/core";
+import { createBackup, EmailSink, isMoved, isEncryptedBackup, prepareMove, restoreBackup, runDoctor, runSelfTest, type Channel, type Clock, type LoadPackOptions, type MachineConfig, type PackDef } from "@linglot/core";
 import { createQrHolder, startAdmin, type AdminDeps, type AdminServer, type QrHolder } from "@linglot/admin";
 import type { Host } from "@linglot/host";
 import { acquireBotLock, type Bot } from "@linglot/runtime";
@@ -77,9 +77,12 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
     // folder is unreadable for the person), and `finishMove` stops the service once they have it. The launcher leaves
     // a bot alone once MOVED.txt exists, and the disabled service does not start again after a reboot.
     move: async (passphrase) => {
-      const file = await prepareMove({ dataDir, db: s.db, host: { ...moveHost(host), stopService: () => Promise.resolve() }, passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
-      await bot.stop();
-      return file;
+      try {
+        return await prepareMove({ dataDir, db: s.db, host: { ...moveHost(host), stopService: () => Promise.resolve() }, passphrase, includeMedia: true, clock, version: o.version, hostName: machine.host });
+      } finally {
+        // Once MOVED.txt exists this bot must not keep working, even when disabling the service failed after it.
+        if (isMoved(dataDir)) await bot.stop();
+      }
     },
     finishMove: async () => {
       try {

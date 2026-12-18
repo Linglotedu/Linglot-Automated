@@ -12,6 +12,8 @@ export const CHANNEL_REASONS = {
   connecting: "connecting",
   reconnecting: "reconnecting",
   takeover: TAKEOVER_REASON,
+  /** Too many fresh sign-ins lately: the channel waits until `ChannelStatus.retryAt` before the next QR. */
+  signInWait: "waiting before the next sign-in",
   /** The fake channel adds the close code: `disconnected (1006)`. */
   disconnected: "disconnected",
 } as const;

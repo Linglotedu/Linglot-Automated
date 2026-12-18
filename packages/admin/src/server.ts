@@ -1,7 +1,7 @@
 import { createReadStream, statSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { isMoved, type Clock } from "@linglot/core";
+import { isMoved, SignInLimit, signInLimitFile, type Clock } from "@linglot/core";
 import { apiCheck, apiLauncher, apiStatus, type ApiReply } from "./api.js";
 import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, ensureToken, hostAllowed, parseCookies, safeEqual, whoamiProof } from "./auth.js";
 import type { Page, PageCtx, PageResult } from "./ctx.js";
@@ -13,7 +13,6 @@ import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.j
 import { settingsRoutes } from "./pages/settings.js";
 import { statusRoutes } from "./pages/status.js";
 import { zaloRoutes } from "./pages/zalo.js";
-import { SignInLimit } from "./sign-in-limit.js";
 import { MAX_UPLOAD_BYTES, receiveMoveUpload } from "./upload.js";
 
 export type StartAdminOptions = {
@@ -27,6 +26,8 @@ export type StartAdminOptions = {
   log: AdminLog;
   /** Largest machine-move file the page accepts (default 2 GB; tests set less). */
   maxUploadBytes?: number;
+  /** Free bytes on the data disk (default: statfs; tests inject). */
+  freeBytes?: (dir: string) => Promise<number>;
 };
 
 export type AdminServer = {
@@ -67,7 +68,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   let port = o.port;
   const flashes: { textVi: string; error?: boolean }[] = [];
   const { deps, clock, log } = o;
-  const signIn = new SignInLimit(clock);
+  const signIn = new SignInLimit({ file: signInLimitFile(deps.dataDir), clock });
 
   const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: string, reissueCsrf: boolean): void => {
     if (r.redirect) {
@@ -142,7 +143,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
 
     if (method === "POST" && url.pathname === UPLOAD_PATH && !moved) {
       if (!safeEqual(firstHeader(req.headers["x-csrf"]), csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, "Yêu cầu không hợp lệ (thiếu mã CSRF). Tải lại trang rồi thử lại.\n");
-      const up = await receiveMoveUpload(req, { dataDir: deps.dataDir, now: clock.now(), maxBytes: o.maxUploadBytes ?? MAX_UPLOAD_BYTES });
+      const up = await receiveMoveUpload(req, { dataDir: deps.dataDir, now: clock.now(), maxBytes: o.maxUploadBytes ?? MAX_UPLOAD_BYTES, ...(o.freeBytes ? { freeBytes: o.freeBytes } : {}) });
       if (!up.ok) {
         log.warn({ status: up.status }, "machine-move upload refused");
         return text(res, up.status, `${up.messageVi}\n`);

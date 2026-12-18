@@ -150,8 +150,12 @@ Rules the code enforces, and what to do about them:
 | **Content** (commit: defaults, templates; feature doc and tests updated) | an agent, `kind: content` | 1. Change a default for every machine, e.g. `control-room.digestAt` in `defaults.yaml`. 2. Reword a message the bot sends (a template). 3. Let broadcasts reach the main groups by default (`control-room.broadcastTargets: main-groups`), only after cô Hà says so. |
 | **Code** (commit: logic; simulated week and change note) | an agent, `kind: feature` or `fix`; `core` goes to Tri first | 1. A new command, e.g. "nhắc lịch học lớp B1.7" (a new feature). 2. Recognise a new style of group name (`packs/linglot/src/recognition.ts`). 3. Anything under `packages/` (outbox limits logic, approvals): stop and tell Tri. |
 
-"Sửa cài đặt" edits any setting's value on this machine (validated by the setting's schema, recorded
-in the audit log with old and new value; lists as JSON). A default for every machine is content.
+"Sửa cài đặt" is an allowlist: a scope labels its fields when it registers them
+(`settings.fields: { path: { labelVi, edit: "page" | "confirm" | "readonly", optionsVi? } }` in `defineFeature`, or
+`register(scope, schema, defaults, { fields })`). Unlabelled fields are not shown; `confirm` needs the typed word
+THAY DOI (rate limits, quiet hours); `readonly` is Tri's (anything with group IDs, roles, URLs, consent). Changes are
+validated by the schema and audited with old and new value. A default for every machine is content.
+A new feature setting that people should change gets a Vietnamese `labelVi`.
 
 ## Care rules
 

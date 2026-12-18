@@ -17,7 +17,7 @@ import type { Broadcasts, BroadcastMessage } from "../outbox/broadcast.js";
 import type { Drafts } from "../outbox/drafts.js";
 import type { EnqueueResult, Outbox, Priority } from "../outbox/outbox.js";
 import type { Pinned } from "../pipeline/relevance.js";
-import type { SettingsRegistry } from "../settings/settings.js";
+import type { FieldMeta, SettingsRegistry } from "../settings/settings.js";
 import type { Clock } from "../time/clock.js";
 import type { FeatureDb } from "./guarded-db.js";
 
@@ -156,7 +156,8 @@ export type FeatureDef = {
   description?: { vi: string };
   /** Where the feature's rules come from (document sections). */
   source: string[];
-  settings: { schema: z.ZodType; defaults: unknown };
+  /** `fields`: the settings people may see and change on the admin page (an allowlist; see `FieldMeta`). */
+  settings: { schema: z.ZodType; defaults: unknown; fields?: Record<string, FieldMeta> };
   /** Secrets (by name) the pack's services may read. Any other name is refused. */
   secrets?: string[];
   /** Hosts the pack's services may call with `fetch`. Any other host is refused. */

@@ -21,6 +21,10 @@ class FakeTimers implements Timers {
   get count(): number {
     return this.pending.size;
   }
+  /** The clock jumps (the PC slept): nothing fires on the way. */
+  jump(ms: number): void {
+    this.t += ms;
+  }
   advanceTo(iso: string): void {
     const end = Date.parse(iso);
     for (;;) {
@@ -37,11 +41,13 @@ class FakeTimers implements Timers {
 class StubUpdater implements AutoUpdatePort {
   running = false;
   runs: string[] = [];
+  /** Acts out a launcher swap: the updater calls back before the launcher exits 75. */
+  onRun: (() => Promise<void>) | undefined;
   result: UpdateStatus = { state: "idle", messageVi: "Đang dùng bản mới nhất (1).", at: "" };
   constructor(private readonly timers: FakeTimers) {}
   runUpdate(): Promise<UpdateStatus> {
     this.runs.push(new Date(this.timers.now()).toISOString());
-    return Promise.resolve(this.result);
+    return (this.onRun ?? (() => Promise.resolve()))().then(() => this.result);
   }
 }
 
@@ -123,6 +129,18 @@ describe("daily automatic update", () => {
     expect(updater.runs).toEqual([]);
   });
 
+  it("keeps a pause across a restart of the launcher while the bot is down", async () => {
+    health({ updates: { auto: false, at: "03:00" } });
+    auto.start();
+    auto.stop();
+    health({ phase: "failed", reasonVi: "Bot không khởi động được" });
+    auto = new AutoUpdater({ dataDir: dir, updater, timers, notify: (t) => (sent.push(t), Promise.resolve()), log: (l) => logs.push(l) });
+    auto.start();
+    timers.advanceTo("2026-12-19T20:00:00Z");
+    await auto.idle();
+    expect(updater.runs).toEqual([]);
+  });
+
   it("skips a day when a broadcast is going out or a manual update runs, and tries again the next day", async () => {
     health({ updates: { auto: true, at: "03:00" }, broadcasting: true });
     auto.start();
@@ -160,6 +178,30 @@ describe("daily automatic update", () => {
     await auto.idle();
     expect(sent[1]).toBe("[Chú ý] Tự cập nhật không thành công: Bản 2026.12.20-3 chạy không ổn (bot không còn báo nhịp); đã quay lại bản 2026.12.19-2. Dữ liệu được giữ nguyên.");
     expect(sent).toHaveLength(2);
+  });
+
+  it("skips a day when the PC slept through the time and woke up more than 30 minutes late", async () => {
+    auto.start();
+    timers.advanceTo("2026-12-18T19:00:00Z");
+    timers.jump(120 * 60_000); // asleep from 02:00 to 04:00
+    timers.advanceTo("2026-12-18T21:01:00Z");
+    await auto.idle();
+    expect(updater.runs).toEqual([]);
+    expect(logs.some((l) => l.includes("woke up"))).toBe(true);
+    timers.advanceTo("2026-12-19T20:00:00Z");
+    await auto.idle();
+    expect(updater.runs).toEqual(["2026-12-19T20:00:00.000Z"]);
+  });
+
+  it("sends a line before the launcher restarts to swap itself during an automatic run, and never for a manual one", async () => {
+    await auto.onLauncherRestart({ state: "switching", messageVi: "", at: "", to: "2026.12.19-2" });
+    expect(sent).toEqual([]);
+    updater.onRun = () => auto.onLauncherRestart({ state: "switching", messageVi: "", at: "", to: "2026.12.19-2" });
+    updater.result = { state: "switching", messageVi: "Đang cập nhật trình khởi chạy…", at: "", to: "2026.12.19-2" };
+    auto.start();
+    timers.advanceTo("2026-12-18T20:00:00Z");
+    await auto.idle();
+    expect(sent).toEqual(["[Thông tin] Tự cập nhật: đang thay trình khởi chạy để cài bản 2026.12.19-2; việc cập nhật tự tiếp tục sau khi khởi động lại."]);
   });
 
   it("stop() leaves no timer behind", () => {

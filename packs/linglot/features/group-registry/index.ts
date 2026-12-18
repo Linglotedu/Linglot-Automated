@@ -37,7 +37,15 @@ export const groupRegistry = defineFeature({
   defaultMode: "shadow",
   secrets: ["GOOGLE_SA_JSON"],
   hosts: ["oauth2.googleapis.com", "sheets.googleapis.com"],
-  settings: { schema: registrySettingsSchema, defaults: REGISTRY_DEFAULTS },
+  settings: {
+    schema: registrySettingsSchema, defaults: REGISTRY_DEFAULTS,
+    fields: {
+      confirmAt: { labelVi: "Giờ gửi tin hỏi xác nhận nhóm mỗi ngày", edit: "page" },
+      maxConfirmPerDay: { labelVi: "Số mục hỏi xác nhận tối đa mỗi ngày", edit: "page" },
+      rosterImportAt: { labelVi: "Giờ đọc danh sách lớp mỗi ngày", edit: "page" },
+      sheets: { labelVi: "Bảng tính danh sách của từng lớp", edit: "readonly" },
+    },
+  },
   actions: registryActions,
   observers: registryObservers,
   jobs: registryJobs,

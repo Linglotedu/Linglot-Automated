@@ -95,12 +95,15 @@ ${rows.length === 0 ? html`<p>Chưa có cảnh báo nào.</p>` : html`<table><tr
 ${rows.map((r) => html`<tr><td>${formatVn(r.at)}</td><td>${LEVEL_VI[r.level] ?? r.level}</td><td><strong>${r.title_vi}${r.repeat_count > 1 ? ` (×${r.repeat_count})` : ""}</strong><br>${r.detail_vi}</td></tr>`)}</table>`}`;
 }
 
+/** Only the Vietnamese summary: a raw error (older pauses stored it after a colon) stays in the log. */
+const pausedReasonVi = (reason: string | null): string => (reason ?? "").replace(/:[\s\S]*$/, "").trim() || "Lỗi nhiều lần liên tiếp";
+
 function pausedJobsSection(ctx: PageCtx): Safe {
   const paused = ctx.deps.bot.services.scheduler.list().filter((j) => j.pausedReason !== null && j.active);
   return html`<h2 id="tam-dung">Công việc bị tạm dừng</h2>
 ${paused.length === 0 ? html`<p>Không có công việc nào bị tạm dừng.</p>` : html`<p>Bot tạm dừng một công việc định kỳ khi nó lỗi nhiều lần liên tiếp. Khi lỗi đã được sửa (hoặc Tri bảo làm), bấm “Chạy lại”: công việc chạy lại từ lần hẹn giờ kế tiếp.</p>
 <table><tr><th>Công việc</th><th>Lý do</th><th></th></tr>
-${paused.map((j) => html`<tr><td>${ctx.deps.featureInfo?.(j.feature)?.titleVi ?? j.feature}: ${j.jobId}${j.classId ? ` (lớp ${j.classId})` : ""}</td><td>${j.pausedReason ?? ""}</td>
+${paused.map((j) => html`<tr><td>${ctx.deps.featureInfo?.(j.feature)?.titleVi ?? j.feature}: ${j.jobId}${j.classId ? ` (lớp ${j.classId})` : ""}</td><td>${pausedReasonVi(j.pausedReason)}</td>
 <td>${post(ctx, "/bao-tri/chay-lai", "Chạy lại", html`<input type="hidden" name="key" value="${j.key}">`, "secondary")}</td></tr>`)}</table>`}`;
 }
 
@@ -295,9 +298,18 @@ const supportDownload: Page = {
   },
 };
 
+/** The bot's own work has stopped (after a move it must never run beside the new machine). */
+const botStopped = (ctx: PageCtx): boolean => {
+  const phase = ctx.deps.bot.status().phase;
+  return phase === "stopped" || phase === "stopping";
+};
+
+const STILL_RUNNING = html`<div class="light bad"><span class="mark">✖</span><div><strong>Bot trên máy này vẫn đang chạy</strong>Đã đánh dấu chuyển máy nhưng bot chưa dừng, nên chưa đưa tệp chuyển máy ra. Khởi động lại máy tính một lần rồi mở lại trang này; nếu vẫn thấy dòng này, báo Tri.</div></div>`;
+
 const moveDownload: Page = {
   titleVi: "Chuyển máy",
   get(ctx) {
+    if (!botStopped(ctx)) return { status: 409, body: STILL_RUNNING };
     const f = newestFile(backupsDir(ctx), MOVE_RE);
     if (!f) return { status: 404, body: html`<h2>Không có tệp chuyển máy</h2><p>Chưa có tệp chuyển máy nào trên máy này.</p>` };
     ctx.log.info({ bytes: f.bytes }, "machine-move file downloaded from the admin page");
@@ -309,6 +321,7 @@ const moveDownload: Page = {
 export const movedPage: Page = {
   titleVi: "Chuyển máy",
   get(ctx) {
+    if (!botStopped(ctx)) return { body: html`<h2>Chuyển máy</h2>${STILL_RUNNING}` };
     const f = newestFile(backupsDir(ctx), MOVE_RE);
     return {
       body: html`<h2>Đã tạo tệp chuyển máy</h2>
@@ -353,5 +366,4 @@ export const maintenanceRoutes: Record<string, Page> = {
   "/bao-tri/bao-loi/tai-ve": supportDownload,
   "/bao-tri/chay-lai": resumeJob,
   "/bao-tri/tu-cap-nhat": autoUpdateToggle,
-  "/bao-tri/tep-chuyen-may/tai-ve": moveDownload,
 };

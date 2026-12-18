@@ -1,7 +1,7 @@
 import type { Clock } from "@linglot/core";
 import type { AdminDeps, AdminLog } from "./deps.js";
 import type { Safe } from "./html.js";
-import type { SignInLimit } from "./sign-in-limit.js";
+import type { SignInLimit } from "@linglot/core";
 
 export type PageResult = {
   status?: number;
@@ -21,7 +21,7 @@ export type PageCtx = {
   csrf: string;
   query: URLSearchParams;
   form: URLSearchParams;
-  /** The "Đăng nhập lại" rate limit of this server. */
+  /** The fresh sign-in limit (`data/zalo/sign-ins.json`, shared with the channel, which records each sign-in). */
   signIn: SignInLimit;
   /** Queues a message shown on the next page that is rendered. */
   flash(textVi: string, error?: boolean): void;

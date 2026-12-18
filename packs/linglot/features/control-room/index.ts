@@ -24,7 +24,13 @@ export const controlRoom = defineFeature({
   description: { vi: "Nhận lệnh trong nhóm điều hành (trạng thái, đã gửi gì, gửi thông báo) và chỉ gửi thông báo sau khi ban quản lý duyệt." },
   source: [],
   defaultMode: "shadow",
-  settings: { schema: controlRoomSettingsSchema, defaults: CONTROL_ROOM_DEFAULTS },
+  settings: {
+    schema: controlRoomSettingsSchema, defaults: CONTROL_ROOM_DEFAULTS,
+    fields: {
+      digestAt: { labelVi: "Giờ gửi tin buổi sáng vào nhóm điều hành", edit: "page" },
+      broadcastTargets: { labelVi: "Thông báo được gửi tới", edit: "readonly", optionsVi: { "test-only": "chỉ nhóm thử nghiệm", "main-groups": "cả nhóm chính của các lớp" } },
+    },
+  },
   actions: controlRoomActions,
   observers: controlRoomObservers,
   jobs: controlRoomJobs,

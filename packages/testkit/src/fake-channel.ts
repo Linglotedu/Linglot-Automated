@@ -3,6 +3,8 @@ import {
   ChannelSendError,
   SignInRefusedError,
   TAKEOVER_REASON,
+  type SignInLimit,
+  type SignInState,
   TakeoverGuard,
   type AttachmentRef,
   type Channel,
@@ -145,23 +147,47 @@ export class FakeChannel implements Channel {
 
   /** How many fresh sign-ins `signInAgain()` started. */
   signIns = 0;
+  /** Like the Zalo channel's: each fresh sign-in is recorded; over the limit the fake waits (status `signInWait`). */
+  signInLimit: SignInLimit | undefined;
+  /** A QR flow is running (after `signInAgain()`, until `expireQr()` or `reconnect()`). */
+  private qrLive = false;
 
-  /**
-   * Like the Zalo channel: refused while connected or before `start()`; otherwise forgets earlier takeovers and waits
-   * for a QR scan (`needsQr`) until the test calls `reconnect()`.
-   */
+  /** Like the Zalo channel: allowed only in an end state (not connected, not reconnecting, no live QR). */
+  signInAgainState(): SignInState {
+    if (!this.onEvent) return "not-started";
+    if (this.current.connected) return "connected";
+    if (this.current.reason === CHANNEL_REASONS.reconnecting || this.current.reason === CHANNEL_REASONS.connecting) return "reconnecting";
+    if (this.qrLive) return "qr-live";
+    return "allowed";
+  }
+
+  /** Forgets earlier takeovers and waits for a QR scan (`needsQr`) until the test calls `reconnect()` or `expireQr()`. */
   signInAgain(): Promise<void> {
-    if (!this.onEvent) return Promise.reject(new SignInRefusedError("not-started"));
-    if (this.current.connected) return Promise.reject(new SignInRefusedError("connected"));
-    this.signIns++;
+    const st = this.signInAgainState();
+    if (st !== "allowed") return Promise.reject(new SignInRefusedError(st));
     this.cancelReconnect?.();
     this.cancelReconnect = undefined;
     this.guard = new TakeoverGuard();
+    const wait = this.signInLimit?.state().nextAt;
+    if (wait) {
+      this.setStatus({ connected: false, needsQr: true, reason: CHANNEL_REASONS.signInWait, retryAt: wait });
+      return Promise.resolve();
+    }
+    this.signInLimit?.record();
+    this.signIns++;
+    this.qrLive = true;
     this.setStatus({ connected: false, needsQr: true, reason: CHANNEL_REASONS.waitingQr });
     return Promise.resolve();
   }
 
+  /** The running QR flow ends with expired codes (the Zalo channel's `qrExpired` end state). */
+  expireQr(): void {
+    this.qrLive = false;
+    this.setStatus({ connected: false, needsQr: true, reason: CHANNEL_REASONS.qrExpired });
+  }
+
   reconnect(): void {
+    this.qrLive = false;
     this.setStatus({ connected: true, ...(this.current.account ? { account: this.current.account } : {}), ...(this.opts.clock ? { since: this.opts.clock.now() } : {}) });
   }
 

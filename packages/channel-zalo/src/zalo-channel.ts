@@ -13,6 +13,8 @@ import {
   type SentRef,
   CHANNEL_REASONS,
   SignInRefusedError,
+  type SignInLimit,
+  type SignInState,
   TakeoverGuard,
   TAKEOVER_REASON,
 } from "@linglot/core";
@@ -82,6 +84,8 @@ export type ZaloChannelOptions = {
   onStatus?: (s: ChannelStatus) => void;
   /** How long send() waits for Zalo to echo our own message, which carries the cliMsgId reactions need. */
   echoWaitMs?: number;
+  /** Counts fresh QR sign-ins across restarts (shared with the admin page); without it there is no limit. */
+  signInLimit?: SignInLimit;
   /** How often the session file is rewritten. Default 30 minutes. */
   sessionRefreshMs?: number;
 };
@@ -134,6 +138,11 @@ export class ZaloChannel implements Channel {
   private qrExpiries = 0;
   /** Bumped by every QR flow; only the newest one may show codes or sign in. */
   private qrAttempt = 0;
+  /** A QR flow is running (a code is or will be shown). */
+  private qrLive = false;
+  /** Aborts the running QR flow (from its latest event). */
+  private qrAbort: (() => void) | undefined;
+  private cancelQrWait: (() => void) | undefined;
   private readonly statusListeners = new Set<(s: ChannelStatus) => void>();
 
   constructor(private readonly o: ZaloChannelOptions) {
@@ -172,9 +181,21 @@ export class ZaloChannel implements Channel {
    * session: whoever signs in again scans the code on the admin page. Refused while connected or before `start()`.
    * The admin page limits how often it may be asked (Zalo answers repeated sign-ins with HTTP 429).
    */
+  /**
+   * "allowed" only in an end state: a takeover stop, expired or failed QR codes, the dev guard, or a needed QR with
+   * no flow running. Connecting and reconnecting are the channel's own job; a live QR code is to be scanned.
+   */
+  signInAgainState(): SignInState {
+    if (this.onEvent === undefined) return "not-started";
+    if (this.state.connected) return "connected";
+    if (this.state.reason === CHANNEL_REASONS.reconnecting || this.state.reason === CHANNEL_REASONS.connecting) return "reconnecting";
+    if (this.qrLive) return "qr-live";
+    return "allowed";
+  }
+
   signInAgain(): Promise<void> {
-    if (this.onEvent === undefined) return Promise.reject(new SignInRefusedError("not-started"));
-    if (this.state.connected) return Promise.reject(new SignInRefusedError("connected"));
+    const st = this.signInAgainState();
+    if (st !== "allowed") return Promise.reject(new SignInRefusedError(st));
     this.o.log.info({ previous: this.state.reason ?? "none" }, "Fresh QR sign-in requested from the admin page");
     this.stop();
     this.stopped = false;
@@ -186,18 +207,55 @@ export class ZaloChannel implements Channel {
     return Promise.resolve();
   }
 
-  /** Starts the QR flow in the background. A newer flow makes an older one go quiet (its codes and its result are dropped). */
+  /**
+   * Starts the QR flow in the background, if the sign-in limit allows; otherwise waits until it does (the status
+   * says until when). A newer flow makes an older one go quiet: it is aborted, its codes and its result are dropped.
+   */
   private beginQr(client: ZcaClientLike): void {
+    this.cancelQrWait?.();
+    this.cancelQrWait = undefined;
+    const limit = this.o.signInLimit?.state();
+    if (limit?.nextAt) {
+      const at = limit.nextAt;
+      this.o.log.warn({ retryAt: at.toISOString() }, "Too many fresh sign-ins lately; waiting before the next QR");
+      this.setState({ connected: false, needsQr: true, reason: CHANNEL_REASONS.signInWait, retryAt: at });
+      this.cancelQrWait = this.o.clock.setTimer(at, () => {
+        this.cancelQrWait = undefined;
+        if (!this.stopped) this.beginQr(this.factory());
+      });
+      return;
+    }
+    this.o.signInLimit?.record();
+    this.abortQr();
     const attempt = ++this.qrAttempt;
+    this.qrLive = true;
     this.setState({ connected: false, needsQr: true, reason: CHANNEL_REASONS.waitingQr });
     // The QR flow can take minutes (a person must scan it), so it must not hold up the bot's start.
-    void this.qrSignIn(client, attempt).catch((err: unknown) => {
-      if (attempt !== this.qrAttempt) return;
-      this.o.log.error({ errName: errName(err) }, "QR sign-in failed");
-      // attach() has already recorded its own reason (the dev guard); do not hide it behind a generic one.
-      if (this.state.reason === DEV_PRODUCTION_REASON) return;
-      this.setState({ connected: false, needsQr: true, reason: this.qrExpiries >= MAX_QR_EXPIRIES ? QR_EXPIRED_REASON : CHANNEL_REASONS.qrFailed });
-    });
+    void this.qrSignIn(client, attempt).then(
+      () => {
+        if (attempt === this.qrAttempt) this.qrLive = false;
+      },
+      (err: unknown) => {
+        if (attempt !== this.qrAttempt) return;
+        this.qrLive = false;
+        this.o.log.error({ errName: errName(err) }, "QR sign-in failed");
+        // attach() has already recorded its own reason (the dev guard); do not hide it behind a generic one.
+        if (this.state.reason === DEV_PRODUCTION_REASON) return;
+        this.setState({ connected: false, needsQr: true, reason: this.qrExpiries >= MAX_QR_EXPIRIES ? QR_EXPIRED_REASON : CHANNEL_REASONS.qrFailed });
+      },
+    );
+  }
+
+  /** Ends the running QR flow, if any (its last code is no longer shown or renewed). */
+  private abortQr(): void {
+    const abort = this.qrAbort;
+    this.qrAbort = undefined;
+    this.qrLive = false;
+    try {
+      abort?.();
+    } catch {
+      // an ended flow may refuse
+    }
   }
 
   /** Stops listening and the session refresh. Safe to call twice. */
@@ -208,6 +266,8 @@ export class ZaloChannel implements Channel {
     this.cancelRefresh = undefined;
     this.cancelReconnect?.();
     this.cancelReconnect = undefined;
+    this.cancelQrWait?.();
+    this.cancelQrWait = undefined;
     try {
       this.api?.listener.stop();
     } catch {
@@ -322,6 +382,8 @@ export class ZaloChannel implements Channel {
       (e as { actions?: { abort?: () => void } | null }).actions?.abort?.();
       return;
     }
+    const actions = (e as { actions?: { abort?: () => void } | null }).actions;
+    if (typeof actions?.abort === "function") this.qrAbort = () => actions.abort?.();
     switch (e.type) {
       case LoginQRCallbackEventType.QRCodeGenerated:
         try {

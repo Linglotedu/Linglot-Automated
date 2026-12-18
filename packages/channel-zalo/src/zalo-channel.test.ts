@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChannelSendError, SignInRefusedError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
+import { ChannelSendError, SignInLimit, signInLimitFile, SignInRefusedError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
 import { FakeClock } from "@linglot/testkit";
 import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
@@ -212,30 +212,80 @@ describe("sign in again (admin page button)", () => {
     expect(stub.calls.loginQR).toBe(1);
   });
 
-  it("a newer sign-in silences the older QR flow: its codes are aborted and it never attaches", async () => {
+  it("is refused while the channel reconnects by itself and while a QR code is live", async () => {
+    const c = make();
+    await c.start(() => {});
+    await flush();
+    stub.drop(1006);
+    expect(c.status().reason).toBe("reconnecting");
+    expect(c.signInAgainState()).toBe("reconnecting");
+    await expect(c.signInAgain()).rejects.toMatchObject({ why: "reconnecting" });
+    c.stop();
+    rmSync(sessionFile, { force: true });
+    stub.socketOpen = false;
+    let release: () => void = () => {};
+    stub.qrScript = async (cb) => {
+      await cb(generated(1));
+      await new Promise<void>((r) => (release = r));
+    };
+    const d = make();
+    await d.start(() => {});
+    await flush();
+    expect(d.signInAgainState()).toBe("qr-live");
+    await expect(d.signInAgain()).rejects.toMatchObject({ why: "qr-live" });
+    expect(stub.calls.loginQR).toBe(2);
+    release();
+  });
+
+  it("a new flow aborts the running one, whose late codes and result are dropped", async () => {
     let release: () => void = () => {};
     const aborted: number[] = [];
     let run = 0;
     stub.qrScript = async (cb) => {
       const n = ++run;
       if (n === 1) {
-        await new Promise<void>((r) => (release = r));
         await cb({ ...generated(9), actions: { retry: () => {}, abort: () => aborted.push(n) } });
+        await new Promise<void>((r) => (release = r));
+        await cb({ ...generated(8), actions: { retry: () => {}, abort: () => aborted.push(n) } });
         throw new Error("aborted");
       }
       await cb(generated(2));
     };
     const c = make();
     await c.start(() => {});
-    expect(c.status().needsQr).toBe(true);
-    await c.signInAgain();
+    await flush();
+    expect(qrs.map((q) => q[1])).toEqual([9]);
+    await c.start(() => {}); // a fresh start (e.g. the bot restarting its channel) replaces the live flow
     await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(aborted).toEqual([1]);
     release();
     await flush();
     await flush();
-    expect(aborted).toEqual([1]);
-    expect(qrs.map((q) => q[1])).toEqual([2]);
+    expect(qrs.map((q) => q[1])).toEqual([9, 2]);
     expect(c.status().connected).toBe(true);
+  });
+
+  it("counts every fresh QR sign-in, also the automatic one at start, and waits (saying until when) over the limit", async () => {
+    const limit = new SignInLimit({ file: signInLimitFile(dir), clock });
+    stub.qrScript = async (cb) => {
+      for (let i = 0; i < 10; i++) await cb({ type: LoginQRCallbackEventType.QRCodeExpired, data: null, actions: { retry: () => {}, abort: () => {} } });
+      throw new Error("aborted");
+    };
+    const c = make({ signInLimit: limit });
+    await c.start(() => {});
+    await vi.waitFor(() => expect(c.status().reason).toBe("QR code expired too many times"));
+    expect(limit.state().left).toBe(4);
+    // A restarted bot (new channel, same file) may not start another QR at once.
+    c.stop();
+    const d = make({ signInLimit: new SignInLimit({ file: signInLimitFile(dir), clock }) });
+    await d.start(() => {});
+    expect(stub.calls.loginQR).toBe(1);
+    expect(d.status()).toMatchObject({ connected: false, needsQr: true, reason: "waiting before the next sign-in", retryAt: new Date(clock.now().getTime() + 2 * 60_000) });
+    stub.qrScript = async () => {};
+    await clock.advance(2 * 60_000);
+    await vi.waitFor(() => expect(d.status().connected).toBe(true));
+    expect(stub.calls.loginQR).toBe(2);
+    expect(limit.state().left).toBe(3);
   });
 });
 

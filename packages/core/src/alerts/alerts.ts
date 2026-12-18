@@ -53,7 +53,9 @@ export const alertSettingsSchema = z.object({
   maxCriticalPerMinute: z.number().int().min(1),
 });
 export function registerAlertSettings(registry: SettingsRegistry): void {
-  registry.register("alerts", alertSettingsSchema, { emailTo: [], ...DEFAULT_LIMITS });
+  registry.register("alerts", alertSettingsSchema, { emailTo: [], ...DEFAULT_LIMITS }, {
+    fields: { emailTo: { labelVi: "Địa chỉ e-mail nhận cảnh báo", edit: "readonly" } },
+  });
 }
 
 const pendingFileSchema = z.object({

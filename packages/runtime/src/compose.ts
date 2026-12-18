@@ -9,7 +9,7 @@ import {
   TelegramSink, testModeAllowList, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, preMigrateBackupFile, prunePreMigrateBackups, writeFailedHeartbeat,
-  type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
+  type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
 } from "@linglot/core";
 import { aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
 import { KNOWN_SECRET_NAMES, type Host } from "@linglot/host";
@@ -177,6 +177,7 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
     ...(inner.onStatus ? { onStatus: (fn: (s: ChannelStatus) => void) => (inner.onStatus as (f: typeof fn) => () => void).call(inner, fn) } : {}),
     ...("stop" in inner && typeof inner.stop === "function" ? { stop: () => (inner as { stop(): void }).stop() } : {}),
     ...(inner.signInAgain ? { signInAgain: () => (inner.signInAgain as () => Promise<void>).call(inner) } : {}),
+    ...(inner.signInAgainState ? { signInAgainState: () => (inner.signInAgainState as () => SignInState).call(inner) } : {}),
   };
 }
 

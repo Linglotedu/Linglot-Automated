@@ -184,7 +184,14 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
     version: "1.0.0",
     title: { vi: "Bảo trì hệ thống", en: "Core maintenance" },
     source: [],
-    settings: { schema: maintenanceSettingsSchema, defaults: MAINTENANCE_DEFAULTS },
+    settings: {
+      schema: maintenanceSettingsSchema, defaults: MAINTENANCE_DEFAULTS,
+      fields: {
+        archiveDays: { labelVi: "Giữ tin nhắn đã lưu (ngày)", edit: "page" },
+        mediaDays: { labelVi: "Giữ ảnh và tệp đã tải (ngày)", edit: "page" },
+        logDays: { labelVi: "Giữ nhật ký (ngày)", edit: "page" },
+      },
+    },
     defaultMode: "shadow",
     jobs,
   };

@@ -61,6 +61,6 @@ Tên trùng trong lớp; học sinh đổi tên; nhóm đổi tên sang lớp kh
 
 ## Cài đặt
 
-Phạm vi `group-registry`: `syncEveryHours` 6, `apply` 0,9, `confirm` 0,6, `maxConfirmPerDay` 10, `confirmAt` 18:00, `rosterImportAt` 06:00, `sheets` (danh sách `{classId, sheetId}`), `names`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`. Trên một máy, sửa ở Bảng điều khiển, mục Cài đặt, phần “Sửa cài đặt” (dòng gập “Sổ nhóm Zalo”; danh sách sửa dạng JSON).
+Phạm vi `group-registry`: `syncEveryHours` 6, `apply` 0,9, `confirm` 0,6, `maxConfirmPerDay` 10, `confirmAt` 18:00, `rosterImportAt` 06:00, `sheets` (danh sách `{classId, sheetId}`), `names`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`. Trên một máy, sửa ở Bảng điều khiển, mục Cài đặt, phần “Sửa cài đặt” (dòng gập “Sổ nhóm Zalo”: giờ hỏi xác nhận, số mục mỗi ngày và giờ đọc danh sách lớp sửa được; bảng tính của các lớp chỉ xem).
 
 Tính năng được đọc khóa `GOOGLE_SA_JSON` (tài khoản dịch vụ Google) và chỉ được gọi `oauth2.googleapis.com`, `sheets.googleapis.com`.
