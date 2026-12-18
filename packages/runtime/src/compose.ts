@@ -42,6 +42,11 @@ export type ComposeOptions = {
   random?: () => number;
   /** Heartbeat period; default 30 s. */
   heartbeatMs?: number;
+  /**
+   * Asks the process to end with `code` (the bot's own restart: a Zalo login hung beyond recovery). The launcher
+   * restarts a bot that exits 1 with its usual crash backoff.
+   */
+  requestExit?: (code: number) => void;
 };
 
 export type BotPhase = HealthPhase | "stopped";
@@ -189,6 +194,8 @@ const TAKEOVER_TITLE_VI = "Zalo của bot đã dừng: tài khoản đang đư�
 const TAKEOVER_DETAIL_VI =
   "Tài khoản Zalo của bot bị một phiên khác (máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khoá. " +
   "Bot không nhận và không gửi tin cho tới khi đăng nhập lại: hãy đăng xuất Zalo ở nơi khác, rồi mở Bảng điều khiển, mục Zalo, bấm “Đăng nhập lại” và quét mã QR.";
+const LOGIN_STUCK_TITLE_VI = "Đăng nhập Zalo bị treo; bot sẽ tự khởi động lại / Zalo sign-in is stuck; the bot will restart itself";
+const LOGIN_STUCK_DETAIL_VI = "Một lần đăng nhập Zalo không có tiến triển hơn 10 phút. Bot tự khởi động lại để bỏ lần đăng nhập bị treo; phiên đăng nhập đã lưu được giữ. Nếu lặp lại nhiều lần, báo Tri.";
 /** Channel states that mean "no connection to Zalo" (not a sign-in a person must do): after 20 minutes, one alert. */
 const NETWORK_DOWN = new Set<string>([CHANNEL_REASONS.offline, CHANNEL_REASONS.reconnecting, CHANNEL_REASONS.connecting, CHANNEL_REASONS.needsSignIn, CHANNEL_REASONS.disconnected]);
 const DOWN_ALERT_AFTER_MS = 20 * 60_000;
@@ -473,6 +480,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     // A channel that stopped because another session took the account over needs a person: one critical alert each time.
     let stopStatusWatch: (() => void) | undefined;
     let takenOver = false;
+    let stuckHandled = false;
     let downSince: Date | undefined;
     let downAlertKey: string | undefined;
     let cancelDownTimer: (() => void) | undefined;
@@ -490,6 +498,14 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         alerts.raise({ level: "critical", key: "channel.takeover", titleVi: TAKEOVER_TITLE_VI, detailVi: TAKEOVER_DETAIL_VI });
       }
       takenOver = now;
+      // A hung zca-js login cannot be cancelled: one critical alert, then a fresh process (the session file stays).
+      if (s.reason === CHANNEL_REASONS.loginStuck && !stuckHandled) {
+        stuckHandled = true;
+        logger.error({}, "Zalo sign-in is stuck; restarting the bot");
+        alerts.raise({ level: "critical", key: "channel.login-stuck", titleVi: LOGIN_STUCK_TITLE_VI, detailVi: LOGIN_STUCK_DETAIL_VI });
+        o.requestExit?.(1);
+        return;
+      }
       // Zalo down for 20 minutes in a row (no network, reconnecting, given up): one critical alert per outage, and one
       // reassuring line when it is back. The keys carry the outage's start, so the hour-long dedupe never swallows the
       // next outage's alert (down → back → down gives three lines).

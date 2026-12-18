@@ -409,7 +409,8 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
         for (const path of ["/", "/zalo"]) {
           const body = (await get(path)).body;
           expect(body, `${path} ${reason}`).not.toContain(reason);
-          expect(body).not.toMatch(/\b(reconnecting|connecting|another session|sign-in|disconnected)\b/);
+          // (bilingual lines, e.g. "Zalo sign-in is stuck", are meant; raw codes never are)
+          expect(body).not.toMatch(/\b(reconnecting|connecting|another session|disconnected)\b/);
         }
       }
     }

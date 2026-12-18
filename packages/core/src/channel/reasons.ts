@@ -12,6 +12,8 @@ export const CHANNEL_REASONS = {
   connecting: "connecting",
   reconnecting: "reconnecting",
   takeover: TAKEOVER_REASON,
+  /** A login made no progress for 10 minutes: the bot raises one alert and restarts itself (a hung request). */
+  loginStuck: "sign-in stuck",
   /** No answer from Zalo at all (no network): the channel waits and retries the saved session every 20 minutes. */
   offline: "waiting for the network",
   /** Reconnecting failed again and again: the channel stopped trying until someone signs in again. */

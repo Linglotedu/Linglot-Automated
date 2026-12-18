@@ -200,6 +200,11 @@ export class FakeChannel implements Channel {
     return Promise.resolve();
   }
 
+  /** A login hung for 10 minutes: the Zalo channel's `loginStuck` status (the bot alerts and restarts itself). */
+  loginStuck(): void {
+    this.setStatus({ connected: false, ...(this.current.account ? { account: this.current.account } : {}), reason: CHANNEL_REASONS.loginStuck });
+  }
+
   /** No answer from Zalo: the Zalo channel's `offline` state (waiting for the network, slow retry). */
   goOffline(): void {
     this.cancelReconnect?.();

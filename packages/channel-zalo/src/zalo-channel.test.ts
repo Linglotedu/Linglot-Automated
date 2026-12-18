@@ -8,6 +8,7 @@ import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
 import { NotSupportedError } from "./errors.js";
 import { STUB_OWN_ID, StubZca } from "./stub-zca.js";
+import { LOGIN_STUCK_MS, LoginGate } from "./login-gate.js";
 import { classifyLoginError, LoginTimeoutError, QR_SILENCE_MS, SESSION_LOGIN_TIMEOUT_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
 
 let dir: string;
@@ -252,7 +253,7 @@ describe("sign in again (admin page button)", () => {
     release();
   });
 
-  it("a new flow aborts the running one, whose late codes and result are dropped", async () => {
+  it("stop() then start() during a live QR starts no second login until the first one has settled", async () => {
     let release: () => void = () => {};
     const aborted: number[] = [];
     let run = 0;
@@ -270,14 +271,17 @@ describe("sign in again (admin page button)", () => {
     await c.start(() => {});
     await flush();
     expect(qrs.map((q) => q[1])).toEqual([9]);
-    await c.start(() => {}); // a fresh start (e.g. the bot restarting its channel) replaces the live flow
-    await vi.waitFor(() => expect(c.status().connected).toBe(true));
-    expect(aborted).toEqual([1]);
+    c.stop();
+    const again = c.start(() => {}); // e.g. the bot restarting its channel
+    await flush();
+    expect(stub.calls.loginQR).toBe(1); // waits for the first login
+    expect(c.status().reason).toBe("connecting");
     release();
-    await flush();
-    await flush();
+    await again;
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(stub.calls.loginQR).toBe(2);
+    expect(new Set(aborted)).toEqual(new Set([1])); // the old flow was aborted (at the stop and at its late code), never shown
     expect(qrs.map((q) => q[1])).toEqual([9, 2]);
-    expect(c.status().connected).toBe(true);
   });
 
   it("counts every fresh QR sign-in, also the automatic one at start, and waits (saying until when) over the limit", async () => {
@@ -378,7 +382,8 @@ describe("end states that offer “Đăng nhập lại”", () => {
     await clock.advance(1);
     expect(aborted).toEqual(["abort"]);
     expect(c.status()).toMatchObject({ connected: false, needsQr: true, reason: "QR sign-in failed" });
-    expect(c.signInAgainState()).toBe("allowed");
+    // zca-js may ignore the abort: the gate stays busy until its login settles (no second login beside it)
+    expect(c.signInAgainState()).toBe("signing-in");
     release(); // the stuck flow resolves late: dropped, it never attaches
     await flush();
     await flush();
@@ -538,10 +543,10 @@ describe("no network is not a refused session", () => {
     await clock.advance(SLOW_RETRY_MS); // the first login still hangs: no second one
     await flush();
     expect(stub.calls.login).toBe(1);
-    open();
-    await flush();
-    await clock.advance(SLOW_RETRY_MS);
-    await vi.waitFor(() => expect(stub.calls.login).toBe(2));
+    open(); // the timed-out login signs in after all: it is used (no QR, no second login)
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(stub.calls.login).toBe(1);
+    expect(stub.calls.loginQR).toBe(0);
   });
 
   it("refuses “Quét mã QR mới” while a background login runs: never two Zalo logins at once", async () => {
@@ -639,6 +644,82 @@ describe("no network is not a refused session", () => {
     expect(d.signInAgainState()).toBe("too-soon");
     await clock.advance(2 * 60_000);
     expect(d.signInAgainState()).toBe("allowed");
+  });
+});
+
+describe("one login gate for every Zalo login", () => {
+  const offline = (): Error => Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+
+  it("a QR flow hung before its first callback: after the watchdog both buttons and the slow retry are refused, no second login", async () => {
+    writeFileSync(sessionFile, JSON.stringify({ imei: "i", userAgent: "u", cookie: [] }));
+    stub.loginError = offline();
+    stub.qrScript = () => new Promise<void>(() => {}); // zca-js stuck in its own HTTP calls, ignoring any abort
+    const c = make();
+    await c.start(() => {});
+    expect(c.status().reason).toBe("waiting for the network");
+    await c.startQrSignIn();
+    await flush();
+    expect(stub.calls.loginQR).toBe(1);
+    await clock.advance(QR_SILENCE_MS);
+    expect(c.status().reason).toBe("QR sign-in failed");
+    expect(c.signInAgainState()).toBe("signing-in");
+    expect(c.qrSignInState()).toBe("signing-in");
+    await expect(c.signInAgain()).rejects.toMatchObject({ why: "signing-in" });
+    await expect(c.startQrSignIn()).rejects.toMatchObject({ why: "signing-in" });
+    const logins = stub.calls.login;
+    await clock.advance(SLOW_RETRY_MS); // the slow retry finds the gate busy and waits
+    await flush();
+    expect(stub.calls.login).toBe(logins);
+    expect(stub.calls.loginQR).toBe(1);
+  });
+
+  it("a login that makes no progress for 10 minutes says the bot must restart (once)", async () => {
+    stub.qrScript = () => new Promise<void>(() => {});
+    const c = make();
+    await c.start(() => {});
+    await clock.advance(LOGIN_STUCK_MS - 1);
+    expect(statuses.some((x) => x.reason === "sign-in stuck")).toBe(false);
+    await clock.advance(1);
+    expect(statuses.filter((x) => x.reason === "sign-in stuck")).toHaveLength(1);
+    await clock.advance(LOGIN_STUCK_MS);
+    expect(statuses.filter((x) => x.reason === "sign-in stuck")).toHaveLength(1);
+    expect(existsSync(sessionFile)).toBe(false); // nothing written that would skip the next start's session
+  });
+
+  it("a QR flow that keeps reporting is not stuck", async () => {
+    let tick: () => Promise<void> = () => Promise.resolve();
+    stub.qrScript = async (cb) => {
+      const ev = { type: LoginQRCallbackEventType.QRCodeExpired, data: null, actions: { retry: () => {}, abort: () => {} } };
+      tick = async () => void (await cb(ev));
+      await new Promise<void>(() => {});
+    };
+    const c = make();
+    await c.start(() => {});
+    for (let i = 0; i < 12; i++) {
+      await clock.advance(60_000);
+      await tick();
+    }
+    expect(statuses.some((x) => x.reason === "sign-in stuck")).toBe(false);
+  });
+});
+
+describe("LoginGate", () => {
+  it("holds one login until zca-js settles it, says busy meanwhile, and wakes waiters", async () => {
+    const stuck: number[] = [];
+    const gate = new LoginGate(clock, () => stuck.push(1), 1000);
+    let finish: () => void = () => {};
+    const first = gate.run(() => new Promise<void>((r) => (finish = r)));
+    expect(first).not.toBe("busy");
+    expect(gate.run(() => Promise.resolve())).toBe("busy");
+    let woke = false;
+    void gate.whenFree().then(() => (woke = true));
+    finish();
+    await flush();
+    expect(gate.busy).toBe(false);
+    expect(woke).toBe(true);
+    expect(gate.run(() => Promise.resolve())).not.toBe("busy");
+    await clock.advance(5000);
+    expect(stuck).toEqual([]);
   });
 });
 

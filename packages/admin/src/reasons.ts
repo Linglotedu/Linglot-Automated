@@ -14,6 +14,7 @@ export const CHANNEL_REASON_VI: Record<ChannelReason, string> = {
   [CHANNEL_REASONS.reconnecting]: "Mất kết nối với Zalo; bot đang tự kết nối lại.",
   [CHANNEL_REASONS.takeover]: "Tài khoản Zalo của bot đang được dùng ở nơi khác (máy hoặc trình duyệt khác), nên bot đã ngừng kết nối.",
   [CHANNEL_REASONS.needsSignIn]: "Bot đã tự kết nối lại nhiều lần mà không được. Bấm “Đăng nhập lại”; nếu vẫn không được, bấm “Quét mã QR mới / Scan a new QR code”.",
+  [CHANNEL_REASONS.loginStuck]: "Đăng nhập Zalo bị treo; bot sẽ tự khởi động lại / Zalo sign-in is stuck; the bot will restart itself.",
   [CHANNEL_REASONS.offline]: "Chưa có mạng, bot đang chờ mạng / Waiting for the network. Bot tự thử lại mỗi 20 phút.",
   [CHANNEL_REASONS.signInWait]: "Bot vừa đăng nhập nhiều lần nên chờ một lúc rồi mới tạo mã QR mới (để Zalo không chặn).",
   [CHANNEL_REASONS.disconnected]: "Mất kết nối với Zalo.",

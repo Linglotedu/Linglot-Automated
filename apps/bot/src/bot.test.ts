@@ -92,6 +92,18 @@ afterEach(async () => {
 });
 
 describe("compose", () => {
+  it("a stuck Zalo login: one critical alert and a request to restart the process (exit 1, the launcher restarts it)", async () => {
+    const exits: number[] = [];
+    const bot = await makeBot({ requestExit: (code) => void exits.push(code) });
+    await bot.start();
+    channel.loginStuck();
+    channel.loginStuck();
+    expect(exits).toEqual([1]);
+    const rows = bot.services.db.prepare("SELECT key, level FROM alerts WHERE key = 'channel.login-stuck'").all();
+    expect(rows).toEqual([{ key: "channel.login-stuck", level: "critical" }]);
+    await bot.stop();
+  });
+
   it("alerts once per outage after 20 minutes down and once when back: down → back → down gives three lines", async () => {
     const bot = await makeBot();
     await bot.start();

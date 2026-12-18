@@ -20,6 +20,7 @@ import {
 } from "@linglot/core";
 import { LoginQRCallbackEventType, ThreadType, Zalo, ZaloApiError, type API, type LoginQRCallbackEvent, type MessageContent, type Reactions, type SendMessageQuote } from "zca-js";
 import { NotSupportedError } from "./errors.js";
+import { LoginGate } from "./login-gate.js";
 import { normalizeZca } from "./normalize.js";
 import { RawMessageCache } from "./raw-cache.js";
 import { emojiToIcon } from "./reactions.js";
@@ -196,8 +197,8 @@ export class ZaloChannel implements Channel {
   private cancelSlowRetry: (() => void) | undefined;
   /** Bumped by every stop() (and so every start and sign-in): a saved-session try that outlives it changes nothing. */
   private epoch = 0;
-  /** The saved-session login still running (also after its 60 s timeout), so no second one starts beside it. */
-  private loginInFlight: Promise<unknown> | undefined;
+  /** At most one zca-js login of any kind at a time; freed only when zca-js settles it. */
+  private readonly gate: LoginGate;
   /** Why the last saved-session login failed: only "offline" is worth a background retry. */
   private lastSessionError: "offline" | "refused" | undefined;
   /** Aborts a QR flow that has been silent for `QR_SILENCE_MS`. */
@@ -205,6 +206,7 @@ export class ZaloChannel implements Channel {
   private readonly statusListeners = new Set<(s: ChannelStatus) => void>();
 
   constructor(private readonly o: ZaloChannelOptions) {
+    this.gate = new LoginGate(o.clock, () => this.loginStuck());
     this.store = new SessionStore(o.sessionFile);
     this.cache = new RawMessageCache(o.clock);
     this.factory = o.zcaFactory ?? defaultFactory;
@@ -218,23 +220,32 @@ export class ZaloChannel implements Channel {
     this.reconnectAttempts = 0;
     this.qrExpiries = 0;
     this.api = undefined;
+    // An earlier login (before a stop) may still be running: never a second one beside it. Wait for it; if it
+    // signs in meanwhile, that sign-in counts.
+    if (this.gate.busy) {
+      this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: false, reason: CHANNEL_REASONS.connecting });
+      const epoch = this.epoch;
+      await this.gate.whenFree();
+      if (epoch !== this.epoch || this.stopped || this.state.connected) return;
+    }
     // The saved session first. A boot during an outage waits for the network (slow retry), never a QR.
     const outcome = await this.trySavedSession();
     if (outcome === "ok" || outcome === "stale") return;
-    if (outcome === "offline") return this.waitForNetwork();
+    if (outcome === "offline" || outcome === "busy") return this.waitForNetwork();
     this.beginQr(this.factory());
   }
 
   /**
    * "allowed" only in an end state: a takeover stop, expired or failed QR codes, the dev guard, given-up reconnects,
-   * or a needed QR with no flow running. Connecting and reconnecting are the channel's own job; a live QR code is to
-   * be scanned; and a saved-session try from the button is allowed once per 2 minutes.
+   * offline, or a needed QR with no flow running. Never while any login runs (the gate); a live QR code is to be
+   * scanned; and a saved-session try from the button is allowed once per 2 minutes.
    */
   signInAgainState(): SignInState {
     if (this.onEvent === undefined) return "not-started";
     if (this.state.connected) return "connected";
-    if (this.state.reason === CHANNEL_REASONS.reconnecting || this.state.reason === CHANNEL_REASONS.connecting) return "reconnecting";
+    if (this.state.reason === CHANNEL_REASONS.reconnecting) return "reconnecting";
     if (this.qrLive) return "qr-live";
+    if (this.gate.busy || this.state.reason === CHANNEL_REASONS.connecting) return "signing-in";
     if (this.o.sessionTryLimit?.state().nextAt && this.store.load() !== undefined) return "too-soon";
     return "allowed";
   }
@@ -256,17 +267,18 @@ export class ZaloChannel implements Channel {
     this.api = undefined;
     if (this.store.load() !== undefined) this.o.sessionTryLimit?.record();
     const outcome = await this.trySavedSession();
+    if (outcome === "busy") throw new SignInRefusedError("signing-in");
     if (outcome === "ok" || outcome === "stale") return;
     if (outcome === "offline") return this.waitForNetwork();
     this.beginQr(this.factory());
   }
 
-  /** "Quét mã QR mới" is allowed when not connected, no QR code is live and no login runs (never two logins at once). */
+  /** "Quét mã QR mới" is allowed when not connected, no QR code is live and no login runs (the gate). */
   qrSignInState(): SignInState {
     if (this.onEvent === undefined) return "not-started";
     if (this.state.connected) return "connected";
     if (this.qrLive) return "qr-live";
-    if (this.loginInFlight !== undefined || this.state.reason === CHANNEL_REASONS.connecting) return "signing-in";
+    if (this.gate.busy || this.state.reason === CHANNEL_REASONS.connecting) return "signing-in";
     return "allowed";
   }
 
@@ -279,7 +291,7 @@ export class ZaloChannel implements Channel {
 
   /**
    * "Quét mã QR mới": a person chooses a fresh QR sign-in at once, whatever the saved session would do. Allowed
-   * whenever the channel is not connected and no QR flow runs; counted by the sign-in limit (it waits when over).
+   * whenever the channel is not connected, no QR flow runs and no login runs; counted by the sign-in limit.
    */
   startQrSignIn(): Promise<void> {
     const st = this.qrSignInState();
@@ -296,32 +308,27 @@ export class ZaloChannel implements Channel {
   }
 
   /**
-   * Signs in with the saved session. "none": no session; "offline": no answer from Zalo (network, DNS, timeout after
-   * 60 s, or any error we do not know); "refused": Zalo turned the session down; "stale": the channel was stopped or
-   * restarted meanwhile (nothing else is changed). Never a QR, so the sign-in limit is not involved. While it runs the
-   * status says "connecting" (no second press).
+   * Signs in with the saved session, through the login gate. "none": no session; "busy": another login runs (none
+   * started); "offline": no answer from Zalo (network, DNS, a 60 s timeout, or any unknown error while Zalo does not
+   * answer either); "refused": Zalo turned the session down; "stale": the channel was stopped or restarted meanwhile.
+   * A login that timed out but signs in later is still used while the channel is not connected and not stopped.
    */
-  private async trySavedSession(): Promise<LoginOutcome | "stale"> {
+  private async trySavedSession(): Promise<LoginOutcome | "stale" | "busy"> {
     const saved = this.store.load();
     if (saved === undefined) return "none";
-    // A login that timed out may still be running: never start a second one beside it.
-    if (this.loginInFlight !== undefined) {
-      this.o.log.warn({}, "An earlier Zalo login has not finished; not starting another");
-      return "offline";
+    const login = this.gate.run(() => this.factory().login(saved));
+    if (login === "busy") {
+      this.o.log.warn({}, "Another Zalo login is still running; not starting a second one");
+      return "busy";
     }
     const epoch = this.epoch;
     const before = this.state;
     this.setState({ ...(before.account ? { account: before.account } : {}), connected: false, reason: CHANNEL_REASONS.connecting });
-    const login = this.factory().login(saved);
-    this.loginInFlight = login;
-    login.then(
-      () => (this.loginInFlight === login ? (this.loginInFlight = undefined) : undefined),
-      () => (this.loginInFlight === login ? (this.loginInFlight = undefined) : undefined),
-    );
     let api: ZcaApiLike;
     try {
       api = await this.withTimeout(login, SESSION_LOGIN_TIMEOUT_MS);
     } catch (err) {
+      if (err instanceof LoginTimeoutError) this.useLateSignIn(login);
       if (epoch !== this.epoch) return "stale";
       let kind = classifyLoginError(err);
       // Zalo answers but the session fails: it is dead, and only a QR helps. A timeout is never that: the login is
@@ -333,10 +340,24 @@ export class ZaloChannel implements Channel {
       if (this.state.reason === CHANNEL_REASONS.connecting) this.setState(before);
       return kind;
     }
-    if (epoch !== this.epoch) return "stale";
+    if (this.stopped || this.state.connected) return "stale";
     // attach() throws only for the dev guard, which has set its own reason: the caller sees it.
     await this.attach(api);
     return "ok";
+  }
+
+  /** A session login that timed out may still sign in: then it is used, unless the channel stopped or connected meanwhile. */
+  private useLateSignIn(login: Promise<ZcaApiLike>): void {
+    login.then(
+      (api) => {
+        if (this.stopped || this.state.connected || this.onEvent === undefined) return;
+        this.o.log.info({}, "A Zalo login that had timed out signed in after all");
+        this.cancelSlowRetry?.();
+        this.cancelSlowRetry = undefined;
+        this.attach(api).catch((err: unknown) => this.o.log.warn({ errName: errName(err) }, "Late Zalo sign-in could not be attached"));
+      },
+      () => undefined,
+    );
   }
 
   private async reachable(): Promise<boolean> {
@@ -386,7 +407,7 @@ export class ZaloChannel implements Channel {
         .then((outcome) => {
           if (outcome === "stale" || outcome === "ok") return;
           this.stopped = wasStopped;
-          if (outcome === "offline" && this.slowRetryState()) return this.armSlowRetry();
+          if ((outcome === "offline" || outcome === "busy") && this.slowRetryState()) return this.armSlowRetry();
           if (outcome === "refused" || outcome === "none") this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: false, reason: CHANNEL_REASONS.needsSignIn });
         })
         .catch((err: unknown) => this.o.log.error({ errName: errName(err) }, "Background Zalo retry failed"));
@@ -400,15 +421,11 @@ export class ZaloChannel implements Channel {
   private beginQr(client: ZcaClientLike): void {
     this.cancelQrWait?.();
     this.cancelQrWait = undefined;
-    // Never a QR login beside a session login still running: wait until it has settled, then decide again.
-    const pending = this.loginInFlight;
-    if (pending !== undefined) {
+    // Never a QR login beside another login (the gate): wait until it has settled, then decide again.
+    if (this.gate.busy) {
       const epoch = this.epoch;
       this.o.log.info({}, "A Zalo login is still running; the QR sign-in waits for it");
-      void pending.then(
-        () => (epoch === this.epoch && !this.stopped && !this.state.connected ? this.beginQr(client) : undefined),
-        () => (epoch === this.epoch && !this.stopped && !this.state.connected ? this.beginQr(client) : undefined),
-      );
+      void this.gate.whenFree().then(() => (epoch === this.epoch && !this.stopped && !this.state.connected ? this.beginQr(client) : undefined));
       return;
     }
     const limit = this.o.signInLimit?.state();
@@ -475,10 +492,22 @@ export class ZaloChannel implements Channel {
     }
   }
 
+  /**
+   * A login has hung for 10 minutes: zca-js ignores aborts, so only a fresh process ends it. The status says so (the
+   * bot raises one critical alert and restarts itself); the saved session stays for the next start.
+   */
+  private loginStuck(): void {
+    this.o.log.error({}, "A Zalo login has made no progress for 10 minutes; the bot must restart");
+    this.setState({ ...(this.state.account ? { account: this.state.account } : {}), connected: false, reason: CHANNEL_REASONS.loginStuck });
+  }
+
   /** Stops listening and the session refresh. Safe to call twice. */
   stop(): void {
     this.stopped = true;
     this.epoch++;
+    // A running QR flow is over for us: its later codes and result are dropped (its login may still hold the gate).
+    this.qrAttempt++;
+    this.abortQr();
     this.generation++;
     this.cancelRefresh?.();
     this.cancelRefresh = undefined;
@@ -592,8 +621,11 @@ export class ZaloChannel implements Channel {
     }
   }
 
+  /** The QR login, through the gate: its slot is held until zca-js settles it (also through its loginCookie). */
   private async qrSignIn(client: ZcaClientLike, attempt: number): Promise<void> {
-    const api = await client.loginQR({}, (e) => this.onQrEvent(e, attempt));
+    const login = this.gate.run(() => client.loginQR({}, (e) => this.onQrEvent(e, attempt)));
+    if (login === "busy") throw new Error("Another Zalo login is still running");
+    const api = await login;
     if (this.stopped || attempt !== this.qrAttempt) return;
     await this.attach(api);
   }
@@ -605,6 +637,7 @@ export class ZaloChannel implements Channel {
       return;
     }
     this.watchQr(attempt);
+    this.gate.touch(); // the flow is alive
     const actions = (e as { actions?: { abort?: () => void } | null }).actions;
     if (typeof actions?.abort === "function") this.qrAbort = () => actions.abort?.();
     switch (e.type) {

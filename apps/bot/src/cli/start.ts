@@ -77,6 +77,15 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     return 1;
   }
 
+  // The bot's own request to end (a hung Zalo login): the launcher restarts it like a crash.
+  let exitCode = 0;
+  let exitNow: (code: number) => void = () => {};
+  const exitRequested = new Promise<void>((resolve) => {
+    exitNow = (code) => {
+      exitCode = code;
+      resolve();
+    };
+  });
   let bot;
   let channelUsed: Channel | undefined;
   try {
@@ -92,7 +101,7 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     channelUsed = channel;
     bot = await compose({
       dataDir, root: env.root, host, channel, clock: env.clock, dryRun, pack: env.pack, assetsRoot: env.assetsRoot,
-      version: env.version, fetchImpl: env.fetchImpl, log,
+      version: env.version, fetchImpl: env.fetchImpl, log, requestExit: (code) => exitNow(code),
       ...(env.ai ? { ai: env.ai } : {}), ...(env.launcher ? { launcher: env.launcher } : {}),
     });
   } catch (err) {
@@ -125,11 +134,12 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   }
   // The launcher can ask the bot to stop over IPC (it must not restart it afterwards: the exit code is 0 either way).
   const stopRequested = new Promise<void>((resolve) => void bot.services.launcher.onStop(resolve));
-  await Promise.race([env.waitForShutdown(), restart, stopRequested]);
+  await Promise.race([env.waitForShutdown(), restart, stopRequested, exitRequested]);
   env.out("Đang dừng bot…");
   await admin?.close();
   await bot.stop();
   await cleanup();
   // A bot that moved this machine's data away ends with 2, so the launcher idles instead of starting it again.
-  return !dryRun && isMoved(liveDir) ? 2 : 0;
+  if (!dryRun && isMoved(liveDir)) return 2;
+  return exitCode;
 };
