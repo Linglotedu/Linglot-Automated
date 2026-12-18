@@ -29,6 +29,7 @@ runChannelContract("ZaloChannel on a stub zca-js", () => {
     zcaFactory: stub.factory,
     host: "dev",
     echoWaitMs: 50,
+    isZaloReachable: () => Promise.resolve(false), // never contact Zalo from a test
   });
   return Promise.resolve({
     channel,

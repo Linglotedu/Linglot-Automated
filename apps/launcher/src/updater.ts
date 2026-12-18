@@ -36,6 +36,8 @@ export type RunNode = (script: string, args: string[], o: { cwd: string; env: No
 export type SupervisorPort = {
   readonly state: string;
   readonly exits: number;
+  /** The version the running bot process was started with (undefined when none runs). */
+  readonly runningVersion?: string | undefined;
   start(): void;
   /** True when the bot is gone, false when it survived the kill. */
   stop(): Promise<boolean>;
@@ -395,12 +397,14 @@ export class Updater {
     delete this.status_.lastUpdate;
     let back = from;
     let note = "";
-    if (!(await this.switchBack(from))) {
+    const switched = await this.switchBack(from);
+    if (switched === "stop-failed") return this.set("failed", `Bản ${version} chạy không ổn (${problem}) nhưng không dừng được nó để quay lại bản ${from}. Báo Tri.`, extra);
+    if (switched === "pointer-failed") {
       // The pointer could not be written, but the launcher refuses a BAD version on its own: report what really runs.
       const runs = this.goodVersionRunning(version);
-      if (runs === undefined) return this.stuckOnBad(version, from, problem, extra);
+      if (runs === undefined) return this.noGoodVersionRunning(version, from, problem, extra);
       back = runs;
-      note = " (con trỏ được sửa khi khởi động)";
+      note = this.pointerNote(runs);
     }
     writePendingAlert(this.dataDir, {
       level: "critical", key: "update-rolled-back", titleVi: "Cập nhật không thành công, đã quay lại bản cũ",
@@ -415,19 +419,24 @@ export class Updater {
    * marked BAD, and the supervisor runs it), else undefined.
    */
   private goodVersionRunning(bad: string): string | undefined {
-    const runs = readPointer(this.o.root);
-    if (runs === null || runs === bad || this.isBad(runs) || this.o.supervisor.state !== "running") return undefined;
+    const runs = this.o.supervisor.runningVersion;
+    if (runs === undefined || runs === bad || this.isBad(runs) || this.o.supervisor.state !== "running") return undefined;
     return runs;
   }
 
-  /** current.txt could not be pointed back and no good version runs instead. Never claim a rollback. */
-  private stuckOnBad(version: string, from: string, problem: string, extra: StatusExtra): UpdateStatus {
+  /** Whether current.txt already names the version that runs, or will be repaired when the launcher next starts it. */
+  private pointerNote(runs: string): string {
+    return readPointer(this.o.root) === runs ? " (con trỏ được sửa khi khởi động)" : " (con trỏ sẽ được sửa ở lần khởi động sau)";
+  }
+
+  /** current.txt could not be pointed back and no good version runs at all (the launcher found none). Never claim a rollback. */
+  private noGoodVersionRunning(version: string, from: string, problem: string, extra: StatusExtra): UpdateStatus {
     writePendingAlert(this.dataDir, {
-      level: "critical", key: "update-pointer-stuck", titleVi: `Bản lỗi ${version} vẫn đang chạy — không ghi được con trỏ`,
-      detailVi: `Bản ${version} chạy không ổn (${problem}) nhưng không ghi được tệp current.txt để quay lại bản ${from}. Báo Tri ngay.`,
+      level: "critical", key: "update-no-good-version", titleVi: "Không có bản tốt nào đang chạy",
+      detailVi: `Bản ${version} chạy không ổn (${problem}), không ghi được con trỏ để quay lại bản ${from}, và bộ khởi chạy không tìm được bản tốt nào để chạy. Bot đang dừng. Báo Tri ngay.`,
     }, this.now());
     this.o.supervisor.nudgeAlerts();
-    return this.set("failed", `Bản ${version} chạy không ổn (${problem}) nhưng không ghi được con trỏ để quay lại bản ${from}; bản lỗi vẫn đang chạy. Báo Tri ngay.`, extra);
+    return this.set("failed", `Bản ${version} chạy không ổn (${problem}); không quay lại được bản ${from} và không có bản tốt nào đang chạy. Báo Tri ngay.`, extra);
   }
 
   /** Stops the bot; when it will not die, restarts it as soon as it does, raises a critical alert and returns false. */
@@ -443,11 +452,16 @@ export class Updater {
   }
 
   /** Stop, point back at `from`, start. False when current.txt could not be written (the bot then runs whatever it names). */
-  private async switchBack(from: string): Promise<boolean> {
-    await this.o.supervisor.stop(); // a bot that will not die is restarted by start() once it does
+  /**
+   * Stop, point back at `from`, start. "stop-failed": the bad bot would not die (it is restarted once it does, with
+   * the critical "Không dừng được bot cũ" alert). "pointer-failed": current.txt could not be written; the launcher
+   * then starts whatever good version it finds.
+   */
+  private async switchBack(from: string): Promise<"ok" | "stop-failed" | "pointer-failed"> {
+    if (!(await this.stopBot())) return "stop-failed";
     const ok = await this.pointTo(from);
     this.o.supervisor.start();
-    return ok;
+    return ok ? "ok" : "pointer-failed";
   }
 
   /** True when `minLauncher` is above this launcher. A launcher whose version is not a release number (a development build, "dist") never swaps. */
@@ -565,10 +579,12 @@ export class Updater {
     const problem = await this.startAndWatch(target, extra);
     if (problem) {
       this.markBad(target, problem);
-      if (!(await this.switchBack(from))) {
+      const switched = await this.switchBack(from);
+      if (switched === "stop-failed") return this.set("failed", `Bản ${target} chạy không ổn (${problem}) nhưng không dừng được nó để trở lại bản ${from}. Báo Tri.`, extra);
+      if (switched === "pointer-failed") {
         const runs = this.goodVersionRunning(target);
-        if (runs === undefined) return this.stuckOnBad(target, from, problem, extra);
-        return this.set("failed", `Bản ${target} chạy không ổn (${problem}); đã trở lại bản ${runs} (con trỏ được sửa khi khởi động).`, extra);
+        if (runs === undefined) return this.noGoodVersionRunning(target, from, problem, extra);
+        return this.set("failed", `Bản ${target} chạy không ổn (${problem}); đã trở lại bản ${runs}${this.pointerNote(runs)}.`, extra);
       }
       return this.set("failed", `Bản ${target} chạy không ổn (${problem}); đã trở lại bản ${from}.`, extra);
     }

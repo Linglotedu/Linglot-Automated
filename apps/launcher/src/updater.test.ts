@@ -582,7 +582,7 @@ describe("fix round 1: failures that must leave the old bot safe", () => {
     const titles = readdirSync(join(data, "alerts", "pending")).map((f) => (JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { titleVi: string }).titleVi);
     expect(titles).toContain(`Không chạy bản lỗi ${v(2).version}`);
     expect(titles).toContain("Cập nhật không thành công, đã quay lại bản cũ");
-    expect(titles).not.toContain(`Bản lỗi ${v(2).version} vẫn đang chạy — không ghi được con trỏ`);
+    expect(titles).not.toContain("Không có bản tốt nào đang chạy");
   }, SLOW);
 
   it("says failed, with the critical alert, only when nothing good can run after the pointer could not be written", async () => {
@@ -596,9 +596,60 @@ describe("fix round 1: failures that must leave the old bot safe", () => {
       },
     }).runUpdate();
     expect(status.state).toBe("failed");
+    expect(status.messageVi).toContain("không có bản tốt nào đang chạy");
     const titles = readdirSync(join(data, "alerts", "pending")).map((f) => (JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { titleVi: string }).titleVi);
-    expect(titles).toContain(`Bản lỗi ${v(2).version} vẫn đang chạy — không ghi được con trỏ`);
+    expect(titles).toContain("Không có bản tốt nào đang chạy");
     expect(sup.state).not.toBe("running");
+  }, SLOW);
+
+  it("reports the version the launcher really started, even when it could not repair current.txt either", async () => {
+    const sup = await startWith(v(1));
+    publish({ ...v(2), behavior: { failedFeatures: [{ id: "x", reasonVi: "lỗi" }] } });
+    // The launcher's own pointer repair fails too: current.txt keeps naming the bad version.
+    const port: SupervisorPort = {
+      get state() { return sup.state; },
+      get exits() { return sup.exits; },
+      get runningVersion() { return sup.runningVersion; },
+      start: () => {
+        sup.start();
+        if (sup.runningVersion === v(1).version) writePointer(root, v(2).version);
+      },
+      stop: () => sup.stop(),
+      pushStatus: (st) => sup.pushStatus(st),
+      requestOverrides: (ms) => sup.requestOverrides(ms),
+      nudgeAlerts: () => sup.nudgeAlerts(),
+    };
+    const status = await makeUpdater(port, {
+      writePointer: (ver) => {
+        if (ver === v(1).version) throw new Error("disk says no");
+        writePointer(root, ver);
+      },
+    }).runUpdate();
+    expect(status.state).toBe("rolled_back");
+    expect(status.messageVi).toContain(`đã quay lại bản ${v(1).version} (con trỏ sẽ được sửa ở lần khởi động sau)`);
+    expect(sup.runningVersion).toBe(v(1).version);
+  }, SLOW);
+
+  it("does not claim a rollback when the bad bot cannot be stopped: failed, with the 'Không dừng được bot cũ' alert", async () => {
+    const sup = await startWith(v(1));
+    publish({ ...v(2), behavior: { failedFeatures: [{ id: "x", reasonVi: "lỗi" }] } });
+    let stops = 0;
+    const port: SupervisorPort = {
+      get state() { return sup.state; },
+      get exits() { return sup.exits; },
+      get runningVersion() { return sup.runningVersion; },
+      start: () => sup.start(),
+      // the first stop (before the switch) works; the bad version then refuses to die
+      stop: async () => (++stops === 1 ? sup.stop() : false),
+      pushStatus: (st) => sup.pushStatus(st),
+      requestOverrides: (ms) => sup.requestOverrides(ms),
+      nudgeAlerts: () => sup.nudgeAlerts(),
+    };
+    const status = await makeUpdater(port).runUpdate();
+    expect(status.state).toBe("failed");
+    expect(status.messageVi).toContain("không dừng được nó");
+    const titles = readdirSync(join(data, "alerts", "pending")).map((f) => (JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { titleVi: string }).titleVi);
+    expect(titles).toContain("Không dừng được bot cũ");
   }, SLOW);
 
   it("retries a pointer write that Windows refuses for a moment (EPERM, EBUSY), and the update goes through", async () => {

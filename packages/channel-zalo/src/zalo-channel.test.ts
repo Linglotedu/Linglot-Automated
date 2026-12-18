@@ -18,6 +18,8 @@ let qrs: Buffer[];
 let statuses: ChannelStatus[];
 let events: IncomingEvent[];
 let logged: { level: string; obj: Record<string, unknown>; msg: string }[];
+/** What the injected reachability probe answers (false: no network). */
+let zaloReachable: boolean;
 const channels: ZaloChannel[] = [];
 
 const log = (level: string) => (obj: Record<string, unknown>, msg: string): void => {
@@ -35,6 +37,8 @@ function make(extra: Partial<ZaloChannelOptions> = {}): ZaloChannel {
     host: "windows-service",
     onStatus: (s) => statuses.push(s),
     echoWaitMs: 1000,
+    // Never the real probe (it would contact Zalo): tests say whether Zalo answers.
+    isZaloReachable: () => Promise.resolve(zaloReachable),
     ...extra,
   });
   channels.push(c);
@@ -54,6 +58,7 @@ beforeEach(() => {
   statuses = [];
   events = [];
   logged = [];
+  zaloReachable = false;
 });
 afterEach(() => {
   for (const c of channels.splice(0)) c.stop();
@@ -426,7 +431,7 @@ describe("no network is not a refused session", () => {
     stub.socketOpen = false;
     stub.loginError = offline();
     await c.signInAgain();
-    expect(c.status().reason).toBe("gave up reconnecting");
+    expect(c.status().reason).toBe("waiting for the network");
     expect(stub.calls.loginQR).toBe(0);
     expect(limit.state().left).toBe(5);
     stub.loginError = undefined;
@@ -441,7 +446,7 @@ describe("no network is not a refused session", () => {
     stub.loginError = offline();
     const c = make({ signInLimit: new SignInLimit({ file: signInLimitFile(dir), clock }) });
     await c.start(() => {});
-    expect(c.status().reason).toBe("gave up reconnecting");
+    expect(c.status().reason).toBe("waiting for the network");
     expect(stub.calls.loginQR).toBe(0);
     stub.loginError = undefined;
     await clock.advance(SLOW_RETRY_MS);
@@ -458,20 +463,103 @@ describe("no network is not a refused session", () => {
     expect(c.status().reason).toBe("connecting");
     await clock.advance(SESSION_LOGIN_TIMEOUT_MS);
     await started;
-    expect(c.status().reason).toBe("gave up reconnecting");
+    expect(c.status().reason).toBe("waiting for the network");
     expect(stub.calls.loginQR).toBe(0);
   });
 
-  it("after a failed QR flow, a saved session is still tried every 20 minutes", async () => {
+  it("a session that failed only for want of a network is tried again after a failed QR flow; a refused one is not", async () => {
     saveSession();
-    stub.loginError = new ZaloApiError("Đăng nhập thất bại");
+    stub.loginError = offline();
     stub.qrScript = () => Promise.reject(new Error("declined"));
     const c = make();
     await c.start(() => {});
+    expect(c.status().reason).toBe("waiting for the network");
+    await c.startQrSignIn(); // the person chose a QR, it failed
     await vi.waitFor(() => expect(c.status().reason).toBe("QR sign-in failed"));
-    stub.loginError = undefined; // e.g. Zalo was only briefly refusing
+    stub.loginError = undefined;
     await clock.advance(SLOW_RETRY_MS);
     await vi.waitFor(() => expect(c.status().connected).toBe(true));
+
+    rmSync(sessionFile, { force: true });
+    saveSession();
+    stub.socketOpen = false;
+    stub.loginError = new ZaloApiError("Đăng nhập thất bại");
+    const d = make();
+    await d.start(() => {}); // refused: a QR starts and fails
+    await vi.waitFor(() => expect(d.status().reason).toBe("QR sign-in failed"));
+    const logins = stub.calls.login;
+    await clock.advance(3 * SLOW_RETRY_MS);
+    expect(stub.calls.login).toBe(logins); // a dead session is not tried again in the background
+  });
+
+  it("a login error while Zalo answers means a dead session: a QR starts", async () => {
+    saveSession();
+    zaloReachable = true;
+    stub.loginError = offline(); // e.g. a reset connection, but chat.zalo.me answers
+    stub.qrScript = async () => {};
+    const c = make();
+    await c.start(() => {});
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(stub.calls.loginQR).toBe(1);
+  });
+
+  it("“Quét mã QR mới” starts a QR at once while offline, and is refused while connected or a code is live", async () => {
+    saveSession();
+    stub.loginError = offline();
+    let release: () => void = () => {};
+    stub.qrScript = async (cb) => {
+      await cb({ type: LoginQRCallbackEventType.QRCodeGenerated, data: { code: "c", image: "AAAA", options: {}, token: "t" }, actions: { retry: () => {}, abort: () => {} } });
+      await new Promise<void>((r) => (release = r));
+    };
+    const limit = new SignInLimit({ file: signInLimitFile(dir), clock });
+    const c = make({ signInLimit: limit });
+    await c.start(() => {});
+    expect(c.status().reason).toBe("waiting for the network");
+    await c.startQrSignIn();
+    await flush();
+    expect(stub.calls.loginQR).toBe(1);
+    expect(limit.state().left).toBe(4);
+    await expect(c.startQrSignIn()).rejects.toMatchObject({ why: "qr-live" });
+    release();
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    await expect(c.startQrSignIn()).rejects.toMatchObject({ why: "connected" });
+  });
+
+  it("never starts a second login while one that timed out is still running", async () => {
+    saveSession();
+    let open: () => void = () => {};
+    stub.loginHold = new Promise<void>((r) => (open = r));
+    const c = make();
+    const started = c.start(() => {});
+    await clock.advance(SESSION_LOGIN_TIMEOUT_MS);
+    await started;
+    expect(c.status().reason).toBe("waiting for the network");
+    expect(stub.calls.login).toBe(1);
+    await clock.advance(SLOW_RETRY_MS); // the first login still hangs: no second one
+    await flush();
+    expect(stub.calls.login).toBe(1);
+    open();
+    await flush();
+    await clock.advance(SLOW_RETRY_MS);
+    await vi.waitFor(() => expect(stub.calls.login).toBe(2));
+  });
+
+  it("drops a sign-in whose account lookup outlives a stop", async () => {
+    saveSession();
+    let open: () => void = () => {};
+    const slowInfo = new Promise<void>((r) => (open = r));
+    stub.api.fetchAccountInfo = async () => {
+      await slowInfo;
+      return { profile: { displayName: "Linglot Bot" } };
+    };
+    const c = make();
+    const started = c.start(() => {});
+    await flush();
+    c.stop();
+    open();
+    await started;
+    await flush();
+    expect(stub.calls.listenerStart).toBe(0);
   });
 
   it("a slow try still running when the channel stops changes nothing afterwards", async () => {

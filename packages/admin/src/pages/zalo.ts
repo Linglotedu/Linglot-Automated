@@ -14,6 +14,22 @@ const REFUSAL_VI: Record<SignInRefusal, string> = {
   "too-soon": "Bot vừa thử đăng nhập bằng phiên đã lưu; chờ khoảng 2 phút rồi bấm lại.",
 };
 
+export const SCAN_QR_LABEL = "Quét mã QR mới / Scan a new QR code";
+
+/**
+ * The person's own way to a QR code, whatever the saved session does: offered whenever Zalo is not connected and no
+ * QR code is showing. Counted by the QR sign-in limit (the channel waits when over it).
+ */
+function scanQrForm(ctx: PageCtx): Safe {
+  const ch = ctx.deps.channel;
+  if (!ch.startQrSignIn || !ch.signInAgainState) return html``;
+  const st = ch.signInAgainState();
+  if (st === "connected" || st === "qr-live" || st === "not-started") return html``;
+  return html`<form method="post" action="/zalo/quet-qr">${hiddenCsrf(ctx.csrf)}
+<div class="row"><button type="submit" class="secondary">${SCAN_QR_LABEL}</button></div>
+<p class="muted">Chỉ dùng khi “Đăng nhập lại” không được: bot tạo mã QR mới ngay (tính vào giới hạn mã QR).</p></form>`;
+}
+
 /** "allowed", or why "Đăng nhập lại" is not offered now. A channel that cannot sign in again offers nothing. */
 function signInState(ctx: PageCtx): ReturnType<NonNullable<PageCtx["deps"]["channel"]["signInAgainState"]>> | "unsupported" {
   const ch = ctx.deps.channel;
@@ -47,7 +63,7 @@ const zalo: Page = {
 <div class="light ok"><span class="mark">✔</span><div><strong>Đã đăng nhập</strong>${ch.account ? `Tài khoản ${ch.account.name}.` : ""} Không cần quét mã QR.</div></div>`,
       };
     }
-    const again = signInAgainForm(ctx);
+    const again = html`${signInAgainForm(ctx)}${scanQrForm(ctx)}`;
     if (ch.reason === CHANNEL_REASONS.signInWait) {
       // No QR is coming until then: only the wait, never an old code or "Đang chờ mã QR".
       return {
@@ -109,9 +125,11 @@ const signInAgain: Page = {
       ctx.deps.qr.clear();
       ctx.log.info({}, "sign-in again started from the admin page");
       const now = channel.status();
-      ctx.flash(now.connected || now.reason === CHANNEL_REASONS.connecting
+      ctx.flash(now.connected
+        ? "Đã kết nối / Connected."
+        : now.reason === CHANNEL_REASONS.connecting
         ? "Đang kết nối bằng phiên đã lưu…"
-        : now.reason === CHANNEL_REASONS.needsSignIn
+        : now.reason === CHANNEL_REASONS.offline
           ? "Chưa có mạng, bot sẽ tự thử lại."
           : now.reason === CHANNEL_REASONS.signInWait
             ? "Phiên đã lưu không dùng được, và bot vừa tạo mã QR gần đây nên phải chờ; trang ghi giờ sẽ tạo mã mới."
@@ -128,4 +146,30 @@ const signInAgain: Page = {
   },
 };
 
-export const zaloRoutes: Record<string, Page> = { "/zalo": zalo, "/zalo/dang-nhap-lai": signInAgain };
+const scanQr: Page = {
+  titleVi: "Zalo",
+  async post(ctx) {
+    const { channel } = ctx.deps;
+    if (!channel.startQrSignIn) {
+      ctx.flash("Kênh Zalo này không tạo mã QR mới từ trang này được.", true);
+      return { redirect: "/zalo" };
+    }
+    try {
+      await channel.startQrSignIn();
+      ctx.deps.qr.clear();
+      ctx.log.info({}, "fresh QR sign-in chosen on the admin page");
+      ctx.flash(channel.status().reason === CHANNEL_REASONS.signInWait
+        ? "Bot vừa tạo mã QR gần đây nên phải chờ; trang ghi giờ sẽ tạo mã mới."
+        : "Đang tạo mã QR mới. Mã hiện ở đây sau vài giây; quét bằng Zalo trên điện thoại.");
+    } catch (err) {
+      if (err instanceof SignInRefusedError) ctx.flash(REFUSAL_VI[err.why], err.why !== "connected");
+      else {
+        ctx.log.error({ err }, "fresh QR sign-in failed to start");
+        ctx.flash("Không tạo được mã QR mới. Thử lại sau vài phút hoặc báo Tri.", true);
+      }
+    }
+    return { redirect: "/zalo" };
+  },
+};
+
+export const zaloRoutes: Record<string, Page> = { "/zalo": zalo, "/zalo/dang-nhap-lai": signInAgain, "/zalo/quet-qr": scanQr };

@@ -455,17 +455,69 @@ describe("a broken pointer", () => {
     expect(forks.at(-1)!.file).toBe(join(root, "versions", "1.0.0", "bot.mjs"));
   });
 
-  it("with no version that can run: tells Telegram directly at most once an hour and writes the reason into health.json", () => {
+  it("uses the version an old, finished update came from only while that update is recent or failed", () => {
+    manifest("1.0.0", 5);
+    manifest("1.1.0", 9);
+    mkdirSync(data(), { recursive: true });
+    writeFileSync(data("update-status.json"), JSON.stringify({ state: "done", messageVi: "", at: new Date(timers.now()).toISOString(), from: "1.0.0", to: "1.1.0" }));
+    writeFileSync(join(root, "current.txt"), "");
+    make().start();
+    expect(forks[0]!.file).toBe(join(root, "versions", "1.1.0", "bot.mjs")); // done: the newest verified one
+    writeFileSync(data("update-status.json"), JSON.stringify({ state: "rolled_back", messageVi: "", at: new Date(timers.now() - 25 * 3_600_000).toISOString(), from: "1.0.0" }));
+    writeFileSync(join(root, "current.txt"), "");
+    last().exit(1);
+    timers.advance(5_000);
+    expect(forks.at(-1)!.file).toBe(join(root, "versions", "1.1.0", "bot.mjs")); // a rollback older than 24 h: same
+    writeFileSync(data("update-status.json"), JSON.stringify({ state: "failed", messageVi: "", at: new Date(timers.now() - 3_600_000).toISOString(), from: "1.0.0" }));
+    writeFileSync(join(root, "current.txt"), "");
+    last().exit(1);
+    timers.advance(30_000);
+    expect(forks.at(-1)!.file).toBe(join(root, "versions", "1.0.0", "bot.mjs")); // a failure an hour ago: its from
+  });
+
+  it("knows which version it started, and forgets it when the bot exits", () => {
+    const s = make();
+    s.start();
+    expect(s.runningVersion).toBe("1.0.0");
+    last().exit(1);
+    expect(s.runningVersion).toBeUndefined();
+  });
+
+  it("retries the no-good-version Telegram line after 5 minutes when it could not be sent", async () => {
+    writeFileSync(join(root, "current.txt"), "");
+    rmSync(join(root, "versions", "1.0.0"), { recursive: true, force: true });
+    let ok = false;
+    const sent: string[] = [];
+    const s = new Supervisor({ root, nodeExe: "node-test.exe", timers, fork, log: (l) => logs.push(l), notify: (t) => (sent.push(t), Promise.resolve(ok)) });
+    s.start();
+    await Promise.resolve();
+    expect(sent).toHaveLength(1);
+    timers.advance(4 * 60_000);
+    expect(sent).toHaveLength(1);
+    ok = true;
+    timers.advance(60_000);
+    await Promise.resolve();
+    expect(sent).toHaveLength(2);
+    await Promise.resolve();
+    timers.advance(30 * 60_000);
+    expect(sent).toHaveLength(2); // sent: an hour's rest
+  });
+
+  it("with no version that can run: tells Telegram directly at most once an hour and writes the reason into health.json", async () => {
     writeFileSync(join(root, "current.txt"), "");
     rmSync(join(root, "versions", "1.0.0"), { recursive: true, force: true });
     make().start();
+    await Promise.resolve(); // the send is confirmed: an hour's rest
     expect(children).toHaveLength(0);
     expect(notified).toHaveLength(1);
     expect(notified[0]).toContain("Bot Linglot không chạy được");
     const health = JSON.parse(readFileSync(data("health.json"), "utf8")) as { phase: string; state: string; reasonVi: string };
     expect(health).toMatchObject({ phase: "failed", state: "no-good-version" });
     expect(health.reasonVi).toContain("Không có bản Linglot nào chạy được");
-    timers.advance(59 * 60_000);
+    for (let i = 0; i < 59; i++) {
+      timers.advance(60_000);
+      await Promise.resolve();
+    }
     expect(notified).toHaveLength(1);
     timers.advance(2 * 60_000);
     expect(notified).toHaveLength(2);

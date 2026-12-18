@@ -462,15 +462,16 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     expect(tb.channel.status().connected).toBe(true);
     expect(tb.channel.sessionSignIns).toBe(1);
     expect(tb.channel.signIns).toBe(1);
-    expect((await get("/zalo")).body).toContain("Đang kết nối bằng phiên đã lưu…");
+    expect((await get("/zalo")).body).toContain("Đã kết nối / Connected.");
   });
 
   it("offers the button once the channel gave up reconnecting, and shows only the wait while over the sign-in limit", async () => {
     tb.channel.disconnect();
     tb.channel.giveUpReconnecting();
     const page = await get("/zalo");
-    expect(page.body).toContain("Bot đã tự kết nối lại nhiều lần trong khoảng 20 phút mà không được. Bot vẫn thử lại mỗi 20 phút");
+    expect(page.body).toContain("Bot đã tự kết nối lại nhiều lần mà không được.");
     expect(page.body).toContain("Đăng nhập lại</button>");
+    expect(page.body).toContain("Quét mã QR mới / Scan a new QR code</button>");
     tb.channel.retrying(); // a slow background try: no button meanwhile
     expect((await get("/zalo")).body).not.toContain("Đăng nhập lại</button>");
     tb.channel.giveUpReconnecting();
@@ -484,6 +485,24 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
     expect(w.body).toMatch(/Bot vừa đăng nhập nhiều lần nên chờ tới \d\d:\d\d mới tạo mã QR mới/);
     expect(w.body).not.toContain("Đang chờ mã QR");
     expect(w.body).not.toContain("data:image/png");
+  });
+
+  it("offline: says it waits for the network, and offers the person's own way to a QR, which the limit counts", async () => {
+    tb.channel.offline = true;
+    tb.channel.goOffline();
+    const page = await get("/zalo");
+    expect(page.body).toContain("Chưa có mạng, bot đang chờ mạng / Waiting for the network.");
+    expect(page.body).toContain("Quét mã QR mới / Scan a new QR code</button>");
+    await post("/zalo/dang-nhap-lai", {});
+    expect((await get("/zalo")).body).toContain("Chưa có mạng, bot sẽ tự thử lại.");
+    expect(tb.channel.signIns).toBe(0);
+    expect((await post("/zalo/quet-qr", {}, false)).status).toBe(403);
+    await post("/zalo/quet-qr", {});
+    expect(tb.channel.signIns).toBe(1);
+    expect((await get("/zalo")).body).toContain("Đang tạo mã QR mới.");
+    expect((await get("/zalo")).body).not.toContain("Quét mã QR mới / Scan a new QR code</button>"); // a code is live
+    await post("/zalo/quet-qr", {});
+    expect(tb.channel.signIns).toBe(1);
   });
 
   it("offers nothing while the channel reconnects by itself or a QR code is live, and says to wait", async () => {

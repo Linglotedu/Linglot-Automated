@@ -88,6 +88,7 @@ export class Supervisor {
   private pointerBrokenAlertAt: number | undefined;
   private pointerBadAlertAt: number | undefined;
   private noVersionNotifiedAt: number | undefined;
+  private runningVersion_: string | undefined;
   private shutdown = false;
   private exits_ = 0;
   private overridesWaiters = new Set<(items: OverrideDefault[] | undefined) => void>();
@@ -102,6 +103,11 @@ export class Supervisor {
 
   get state(): SupervisorState {
     return this.state_;
+  }
+
+  /** The version of the bot process running now (set when it is started, cleared when it exits). */
+  get runningVersion(): string | undefined {
+    return this.runningVersion_;
   }
 
   /** How many times a bot process has exited since this supervisor was made (the updater's health watch). */
@@ -203,6 +209,7 @@ export class Supervisor {
       return;
     }
     this.child = child;
+    this.runningVersion_ = version;
     this.startedAt = this.timers.now();
     this.intent = "none";
     this.state_ = "running";
@@ -232,11 +239,17 @@ export class Supervisor {
     }
   }
 
-  /** The version the updater came from (`data/update-status.json`), if it names one. */
+  /**
+   * The version an update came from (`data/update-status.json`), but only while that update runs, or when it failed
+   * or was rolled back in the last 24 h: an old `from` says nothing about which version to run now.
+   */
   private updaterFrom(): string | undefined {
     try {
-      const s = JSON.parse(readFileSync(join(this.dataDir, "update-status.json"), "utf8")) as { from?: unknown };
-      return typeof s.from === "string" && /^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(s.from) ? s.from : undefined;
+      const s = JSON.parse(readFileSync(join(this.dataDir, "update-status.json"), "utf8")) as { from?: unknown; state?: unknown; at?: unknown };
+      if (typeof s.from !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._+-]*$/.test(s.from)) return undefined;
+      const active = ["checking", "downloading", "verifying", "testing", "switching", "watching"].includes(String(s.state));
+      const recentFailure = (s.state === "failed" || s.state === "rolled_back") && typeof s.at === "string" && this.timers.now() - Date.parse(s.at) < 24 * HOUR;
+      return active || recentFailure ? s.from : undefined;
     } catch {
       return undefined;
     }
@@ -307,9 +320,14 @@ export class Supervisor {
       this.log(`could not write health.json: ${err instanceof Error ? err.message : String(err)}`);
     }
     if (this.noVersionNotifiedAt !== undefined && now - this.noVersionNotifiedAt < HOUR) return;
-    this.noVersionNotifiedAt = now;
+    // Until it is known to have gone out, the next try is in 5 minutes; a sent line holds for an hour.
+    this.noVersionNotifiedAt = now - HOUR + 5 * MINUTE;
     this.log("no good version to run; telling Telegram directly");
-    void this.o.notify?.(`[Nghiêm trọng] Bot Linglot không chạy được\n${reasonVi}`);
+    void Promise.resolve(this.o.notify?.(`[Nghiêm trọng] Bot Linglot không chạy được\n${reasonVi}`))
+      .then((sent) => {
+        if (sent !== false) this.noVersionNotifiedAt = now;
+      })
+      .catch(() => undefined);
   }
 
   private onExit(code: number | null, child: ChildLike | undefined, startedAt: number): void {
@@ -319,6 +337,7 @@ export class Supervisor {
     if (child !== undefined) {
       this.exits_++;
       this.child = undefined;
+      this.runningVersion_ = undefined;
       for (const w of [...this.overridesWaiters]) w(undefined);
       this.timers.clearTimeout(this.killTimer);
       this.timers.clearTimeout(this.watchTimer);

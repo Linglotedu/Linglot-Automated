@@ -187,6 +187,9 @@ const TAKEOVER_TITLE_VI = "Zalo của bot đã dừng: tài khoản đang đư�
 const TAKEOVER_DETAIL_VI =
   "Tài khoản Zalo của bot bị một phiên khác (máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khoá. " +
   "Bot không nhận và không gửi tin cho tới khi đăng nhập lại: hãy đăng xuất Zalo ở nơi khác, rồi mở Bảng điều khiển, mục Zalo, bấm “Đăng nhập lại” và quét mã QR.";
+/** Channel states that mean "no connection to Zalo" (not a sign-in a person must do): after 20 minutes, one alert. */
+const NETWORK_DOWN = new Set<string>([CHANNEL_REASONS.offline, CHANNEL_REASONS.reconnecting, CHANNEL_REASONS.connecting, CHANNEL_REASONS.needsSignIn, CHANNEL_REASONS.disconnected]);
+const DOWN_ALERT_AFTER_MS = 20 * 60_000;
 const AI_KEY_NAMES = KNOWN_SECRET_NAMES.filter((n) => n.startsWith("AI_"));
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -468,7 +471,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     // A channel that stopped because another session took the account over needs a person: one critical alert each time.
     let stopStatusWatch: (() => void) | undefined;
     let takenOver = false;
-    let signInAlerted = false;
+    let downSince: Date | undefined;
+    let downAlertKey: string | undefined;
+    let cancelDownTimer: (() => void) | undefined;
     const raiseFromTemplate = (level: "critical" | "warn", key: string, name: string): void => {
       try {
         alerts.raise({ level, key, ...alertFromTemplate(join(o.assetsRoot, "templates"), name) });
@@ -483,16 +488,30 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         alerts.raise({ level: "critical", key: "channel.takeover", titleVi: TAKEOVER_TITLE_VI, detailVi: TAKEOVER_DETAIL_VI });
       }
       takenOver = now;
-      // Gave up fast reconnects: one critical alert until the channel is connected again, then one reassuring line.
-      if (!s.connected && s.reason === CHANNEL_REASONS.needsSignIn && !signInAlerted) {
-        signInAlerted = true;
-        logger.warn({}, "Zalo stayed disconnected; the channel retries with the saved session every 20 minutes");
-        raiseFromTemplate("critical", "channel.needs-sign-in", "channel-needs-sign-in");
-      } else if (s.connected && signInAlerted) {
-        signInAlerted = false;
-        // warn, not info: Telegram gets warn and above, and whoever read the critical alert must hear it is over.
-        raiseFromTemplate("warn", "channel.back", "channel-back");
+      // Zalo down for 20 minutes in a row (no network, reconnecting, given up): one critical alert per outage, and one
+      // reassuring line when it is back. The keys carry the outage's start, so the hour-long dedupe never swallows the
+      // next outage's alert (down → back → down gives three lines).
+      if (s.connected) {
+        cancelDownTimer?.();
+        cancelDownTimer = undefined;
+        downSince = undefined;
+        if (downAlertKey !== undefined) {
+          // warn, not info: Telegram gets warn and above, and whoever read the critical alert must hear it is over.
+          raiseFromTemplate("warn", `channel.back:${downAlertKey}`, "channel-back");
+          downAlertKey = undefined;
+        }
+        return;
       }
+      if (downSince !== undefined || !NETWORK_DOWN.has((s.reason ?? "").replace(/ \(\d+\)$/, ""))) return;
+      const since = clock.now();
+      downSince = since;
+      cancelDownTimer = clock.setTimer(new Date(since.getTime() + DOWN_ALERT_AFTER_MS), () => {
+        cancelDownTimer = undefined;
+        if (o.channel.status().connected || downSince !== since) return;
+        downAlertKey = since.toISOString();
+        logger.warn({}, "Zalo has been disconnected for 20 minutes; the channel keeps retrying");
+        raiseFromTemplate("critical", `channel.down:${downAlertKey}`, "channel-needs-sign-in");
+      });
     };
 
     return {
@@ -526,6 +545,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         heartbeat.beat();
         try {
           stopStatusWatch?.();
+          cancelDownTimer?.();
           (channel as Channel & { stop?: () => void }).stop?.();
           await channelStart;
           // Let messages already being handled finish (their replies still need the database), at most 10 s.

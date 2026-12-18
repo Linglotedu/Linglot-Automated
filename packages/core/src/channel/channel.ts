@@ -80,6 +80,11 @@ export interface Channel {
    * `SignInRefusedError`. Fresh sign-ins go through the channel's `SignInLimit`.
    */
   signInAgain?(): Promise<void>;
+  /**
+   * "Quét mã QR mới": a fresh QR sign-in a person chose, whenever the channel is not connected and no QR flow runs
+   * (counted by the sign-in limit). Throws `SignInRefusedError` otherwise.
+   */
+  startQrSignIn?(): Promise<void>;
   /** "allowed" in an end state; why not while connected, reconnecting or showing a live QR code. */
   signInAgainState?(): SignInState;
 }

@@ -62,7 +62,8 @@ export async function readSecret(dataDir: string, name: string, run: RunPowerShe
   return typeof blob === "string" ? (await dpapiDecode(blob, run)).trim() || undefined : undefined;
 }
 
-export type Notify = (text: string) => Promise<void>;
+/** Sends a line; resolves false when it could not be sent (true or nothing: sent). Never throws. */
+export type Notify = (text: string) => Promise<boolean | void>;
 
 /** Sends a Telegram message straight to the Bot API (the bot is down, so nothing else can). Any failure is only logged, never the token. */
 export function telegramNotifier(o: { dataDir: string; log: LogFn; run?: RunPowerShell; fetchImpl?: typeof fetch }): Notify {
@@ -72,7 +73,7 @@ export function telegramNotifier(o: { dataDir: string; log: LogFn; run?: RunPowe
       const s = await readTelegramSecrets(o.dataDir, o.run);
       if (!s) {
         o.log("telegram: no token or chat id stored; alert not sent");
-        return;
+        return false;
       }
       const res = await doFetch(`https://api.telegram.org/bot${s.token}/sendMessage`, {
         method: "POST",
@@ -81,9 +82,11 @@ export function telegramNotifier(o: { dataDir: string; log: LogFn; run?: RunPowe
         signal: AbortSignal.timeout(10_000),
       });
       o.log(res.ok ? "telegram: alert sent" : `telegram: Bot API answered ${res.status}`);
+      return res.ok;
     } catch (err) {
       // An error message can carry the request URL (which holds the token), so only its class is logged.
       o.log(`telegram: alert not sent (${err instanceof Error ? err.name : "error"})`);
+      return false;
     }
   };
 }

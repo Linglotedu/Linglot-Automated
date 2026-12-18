@@ -12,6 +12,8 @@ export const CHANNEL_REASONS = {
   connecting: "connecting",
   reconnecting: "reconnecting",
   takeover: TAKEOVER_REASON,
+  /** No answer from Zalo at all (no network): the channel waits and retries the saved session every 20 minutes. */
+  offline: "waiting for the network",
   /** Reconnecting failed again and again: the channel stopped trying until someone signs in again. */
   needsSignIn: "gave up reconnecting",
   /** Too many fresh sign-ins lately: the channel waits until `ChannelStatus.retryAt` before the next QR. */

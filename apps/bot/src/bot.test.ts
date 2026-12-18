@@ -92,25 +92,36 @@ afterEach(async () => {
 });
 
 describe("compose", () => {
-  it("raises one critical alert (from its template) when Zalo stays disconnected, and one info line when it is back", async () => {
+  it("alerts once per outage after 20 minutes down and once when back: down → back → down gives three lines", async () => {
     const bot = await makeBot();
     await bot.start();
-    channel.disconnect();
-    channel.giveUpReconnecting();
-    channel.retrying(); // slow background tries come and go
-    channel.giveUpReconnecting();
-    channel.retrying();
-    channel.giveUpReconnecting();
-    const rows = (): { key: string; level: string; title_vi: string; detail_vi: string; repeat_count: number }[] =>
-      bot.services.db.prepare("SELECT key, level, title_vi, detail_vi, repeat_count FROM alerts ORDER BY id").all() as never;
-    const first = rows().filter((r) => r.key.startsWith("channel."));
-    expect(first.map((r) => [r.key, r.level, r.title_vi, r.repeat_count])).toEqual([["channel.needs-sign-in", "critical", "Zalo mất kết nối hơn 20 phút", 1]]);
-    expect(first[0]?.detail_vi).toContain("Bot vẫn thử lại mỗi 20 phút. Nếu cô thấy trang Zalo đỏ, bấm “Đăng nhập lại”.");
+    const rows = (): { key: string; level: string; title_vi: string; detail_vi: string }[] =>
+      (bot.services.db.prepare("SELECT key, level, title_vi, detail_vi FROM alerts ORDER BY id").all() as { key: string; level: string; title_vi: string; detail_vi: string }[]).filter((r) => r.key.startsWith("channel."));
+    channel.goOffline();
+    await clock.advance(19 * 60_000);
+    channel.retrying(); // slow background tries come and go: still the same outage
+    channel.goOffline();
+    expect(rows()).toEqual([]);
+    await clock.advance(60_000);
+    expect(rows().map((r) => [r.level, r.title_vi])).toEqual([["critical", "Zalo mất kết nối hơn 20 phút"]]);
+    expect(rows()[0]?.detail_vi).toContain("Bot vẫn tự thử lại.");
     channel.reconnect();
-    expect(rows().filter((r) => r.key.startsWith("channel.")).map((r) => [r.key, r.level, r.title_vi])).toEqual([
-      ["channel.needs-sign-in", "critical", "Zalo mất kết nối hơn 20 phút"],
-      ["channel.back", "warn", "Zalo đã kết nối lại"],
+    await clock.advance(5 * 60_000);
+    channel.disconnect(1006);
+    channel.giveUpReconnecting();
+    await clock.advance(20 * 60_000);
+    expect(rows().map((r) => [r.level, r.title_vi])).toEqual([
+      ["critical", "Zalo mất kết nối hơn 20 phút"],
+      ["warn", "Zalo đã kết nối lại"],
+      ["critical", "Zalo mất kết nối hơn 20 phút"],
     ]);
+    // A short drop never alerts.
+    channel.reconnect();
+    channel.disconnect();
+    await clock.advance(10 * 60_000);
+    channel.reconnect();
+    await clock.advance(30 * 60_000);
+    expect(rows()).toHaveLength(4); // only the back line of the second outage was added
     await bot.stop();
   });
 

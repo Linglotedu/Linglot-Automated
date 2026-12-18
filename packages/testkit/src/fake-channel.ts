@@ -185,9 +185,34 @@ export class FakeChannel implements Channel {
     }
     if (this.offline) {
       // Like the Zalo channel: no network is not a refusal, so no QR; it keeps waiting for the network.
-      this.giveUpReconnecting();
+      this.goOffline();
       return Promise.resolve();
     }
+    const wait = this.signInLimit?.state().nextAt;
+    if (wait) {
+      this.setStatus({ connected: false, needsQr: true, reason: CHANNEL_REASONS.signInWait, retryAt: wait });
+      return Promise.resolve();
+    }
+    this.signInLimit?.record();
+    this.signIns++;
+    this.qrLive = true;
+    this.setStatus({ connected: false, needsQr: true, reason: CHANNEL_REASONS.waitingQr });
+    return Promise.resolve();
+  }
+
+  /** No answer from Zalo: the Zalo channel's `offline` state (waiting for the network, slow retry). */
+  goOffline(): void {
+    this.cancelReconnect?.();
+    this.cancelReconnect = undefined;
+    this.qrLive = false;
+    this.setStatus({ connected: false, ...(this.current.account ? { account: this.current.account } : {}), reason: CHANNEL_REASONS.offline });
+  }
+
+  /** "Quét mã QR mới": like the Zalo channel, whenever not connected and no QR is live; counted by the limit. */
+  startQrSignIn(): Promise<void> {
+    if (!this.onEvent) return Promise.reject(new SignInRefusedError("not-started"));
+    if (this.current.connected) return Promise.reject(new SignInRefusedError("connected"));
+    if (this.qrLive) return Promise.reject(new SignInRefusedError("qr-live"));
     const wait = this.signInLimit?.state().nextAt;
     if (wait) {
       this.setStatus({ connected: false, needsQr: true, reason: CHANNEL_REASONS.signInWait, retryAt: wait });
