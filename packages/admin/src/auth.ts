@@ -43,9 +43,9 @@ export function bearerOf(header: string | undefined): string | undefined {
   return m?.[1];
 }
 
-/** The per-session CSRF value: bound to the admin token and to this run of the server. */
-export function csrfFor(token: string, sessionNonce: string): string {
-  return createHmac("sha256", token).update(`csrf:${sessionNonce}`).digest("hex");
+/** The CSRF value: bound to the admin token alone, so it survives a restart of the server (cookies and open pages stay valid). */
+export function csrfFor(token: string): string {
+  return createHmac("sha256", token).update("csrf").digest("hex");
 }
 
 /** `Host` must be exactly this machine's loopback address with the server's port. */

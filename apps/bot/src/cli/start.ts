@@ -2,7 +2,8 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
 import { compose, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureVi } from "@linglot/runtime";
-import { fileLog, type Command } from "./common.js";
+import { createQrHolder, startAdminForBot } from "./admin.js";
+import { fileLog, loadOptions, type Command } from "./common.js";
 
 export const DRY_RUN_REFUSED_VI = "Bot thật đang chạy — dừng bot trước khi chạy thử, hoặc dùng --fake-channel";
 
@@ -52,6 +53,7 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   }
 
   let bot;
+  let channelUsed: Channel | undefined;
   try {
     const host = env.createHost(machine);
     let channel: Channel;
@@ -62,6 +64,7 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     } else {
       channel = env.createChannel({ machine, log, clock: env.clock, allowProductionInDev: flags["i-stopped-production"] === true });
     }
+    channelUsed = channel;
     bot = await compose({
       dataDir, root: env.root, host, channel, clock: env.clock, dryRun, pack: env.pack, assetsRoot: env.assetsRoot,
       version: env.version, fetchImpl: env.fetchImpl, log,
@@ -77,8 +80,27 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   const s = bot.status();
   env.out(`Bot Linglot ${s.version} đang chạy${s.dryRun ? " (chạy thử: không gửi gì)" : ""}${flags["fake-channel"] ? " với kênh giả" : ""}. ${s.features.loaded.length} tính năng đã nạp${s.features.failed.length ? `, ${s.features.failed.length} lỗi` : ""}.`);
   for (const f of s.features.failed) env.err(`✗ ${f.id}: ${f.reasonVi}`);
-  await env.waitForShutdown();
+  // The admin page (never on a dry run: that runs on a throwaway copy). The URL holds the token and is not logged.
+  let admin: Awaited<ReturnType<typeof startAdminForBot>> | undefined;
+  let restartNow: () => void = () => {};
+  const restart = new Promise<void>((resolve) => {
+    restartNow = () => void setTimeout(resolve, 1500);
+  });
+  const adminPort = env.adminPort === undefined ? machine.adminPort : env.adminPort;
+  if (!dryRun && adminPort !== false && channelUsed) {
+    try {
+      admin = await startAdminForBot({
+        bot, channel: channelUsed, host: env.createHost(machine), machine: bot.services.machine, dataDir, clock: env.clock, version: env.version, fetchImpl: env.fetchImpl,
+        pack: env.pack, qr: env.qr ?? createQrHolder(env.clock), loadOptions: () => loadOptions(env), port: adminPort, requestRestart: restartNow,
+      });
+    } catch (err) {
+      log.warn({ err }, "admin page could not start");
+      env.err("Bảng điều khiển không khởi động được (cổng đang bị dùng?). Bot vẫn chạy.");
+    }
+  }
+  await Promise.race([env.waitForShutdown(), restart]);
   env.out("Đang dừng bot…");
+  await admin?.close();
   await bot.stop();
   await cleanup();
   return 0;

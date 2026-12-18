@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { KNOWN_SECRET_NAMES } from "@linglot/host";
+import type { Db } from "@linglot/core";
 import type { PageCtx } from "./ctx.js";
 import { ago, formatVn } from "./layout.js";
 
@@ -34,8 +35,8 @@ export function backupFiles(dataDir: string): { name: string; bytes: number; at:
   return out.sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
-export function lastSendAt(ctx: PageCtx): Date | undefined {
-  const row = ctx.deps.bot.services.db.prepare("SELECT MAX(sent_at) AS at FROM outbox WHERE state = 'sent'").get() as { at: string | null };
+export function lastSendAt(db: Db): Date | undefined {
+  const row = db.prepare("SELECT MAX(sent_at) AS at FROM outbox WHERE state = 'sent'").get() as { at: string | null };
   return row.at ? new Date(row.at) : undefined;
 }
 
@@ -73,7 +74,7 @@ export async function statusLights(ctx: PageCtx): Promise<Light[]> {
     lights.push({ id: "queue", level: "ok", titleVi: `Hàng đợi: ${q.queued} tin chờ gửi`, detailVi: `${q.drafts} bản nháp chờ xem.` });
   }
 
-  const sent = lastSendAt(ctx);
+  const sent = lastSendAt(ctx.deps.bot.services.db);
   lights.push({ id: "lastSend", level: "off", titleVi: "Tin gửi gần nhất", detailVi: sent ? `${formatVn(sent)} (${ago(sent, now)})` : "Chưa gửi tin nào." });
 
   const backups = backupFiles(ctx.deps.dataDir);

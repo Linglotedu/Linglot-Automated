@@ -2,7 +2,7 @@
 export type BotToLauncher = { type: "update-request" } | { type: "rollback-request" } | { type: "status-request" };
 
 /** The launcher's update state; Task 26 defines the full `UpdateStatus`, this is the part the bot relies on. */
-export type LauncherUpdateStatus = { state: string; messageVi: string; at: string; from?: string; to?: string };
+export type LauncherUpdateStatus = { state: string; messageVi: string; at: string; from?: string; to?: string; /** What changes in the update (one line per release), shown before the admin page asks for it. */ notesVi?: string[] };
 
 export type LauncherToBot = { type: "update-status"; status: LauncherUpdateStatus };
 

@@ -1,5 +1,4 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { randomBytes } from "node:crypto";
 import type { AddressInfo } from "node:net";
 import type { Clock } from "@linglot/core";
 import { apiCheck, apiLauncher, apiStatus, type ApiReply } from "./api.js";
@@ -34,7 +33,7 @@ export type AdminServer = {
 
 const ROUTES: Record<string, Page> = { ...statusRoutes, ...zaloRoutes, ...featuresRoutes, ...settingsRoutes, ...maintenanceRoutes };
 const MAX_BODY = 64 * 1024;
-const CSP = "default-src 'self'; img-src 'self' data:; script-src 'self'";
+const CSP = "default-src 'self'; img-src 'self' data:; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'";
 
 const text = (res: ServerResponse, status: number, body: string, type = "text/plain; charset=utf-8", extra: Record<string, string | string[]> = {}): void => {
   res.writeHead(status, { "content-type": type, "content-length": Buffer.byteLength(body), ...extra });
@@ -56,13 +55,13 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams | undefin
 export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   if (o.host !== undefined && o.host !== "127.0.0.1") throw new Error("The admin page only listens on 127.0.0.1");
   const token = ensureToken(o.tokenFile);
-  const sessionNonce = randomBytes(16).toString("hex");
-  const csrf = csrfFor(token, sessionNonce);
+  const csrf = csrfFor(token);
+  const csrfCookie = `${CSRF_COOKIE}=${csrf}; SameSite=Strict; Path=/`;
   let port = o.port;
   const flashes: { textVi: string; error?: boolean }[] = [];
   const { deps, clock, log } = o;
 
-  const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: string): void => {
+  const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: string, reissueCsrf: boolean): void => {
     if (r.redirect) {
       res.writeHead(303, { location: r.redirect });
       res.end();
@@ -75,12 +74,15 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       flash: flashes.splice(0),
       ...(r.refresh ? { refresh: true } : {}),
     });
-    text(res, r.status ?? 200, page, "text/html; charset=utf-8");
+    text(res, r.status ?? 200, page, "text/html; charset=utf-8", reissueCsrf ? { "set-cookie": csrfCookie } : {});
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const base = `http://127.0.0.1:${port}`;
-    const url = new URL(req.url ?? "/", base);
+    // Built by concatenation: a target like //host/x must stay a path on this server, never a protocol-relative address.
+    const target = req.url ?? "/";
+    if (!target.startsWith("/")) return text(res, 400, "Yêu cầu không hợp lệ.\n");
+    const url = new URL(base + target);
     const method = req.method ?? "GET";
     res.setHeader("content-security-policy", CSP);
     res.setHeader("x-frame-options", "DENY");
@@ -93,17 +95,18 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     const isApi = url.pathname.startsWith("/api/");
     const bearer = bearerOf(req.headers.authorization);
     const cookies = parseCookies(req.headers.cookie);
-    const viaBearer = bearer !== undefined && safeEqual(bearer, token);
+    // A Bearer token is for the API (command line, launcher); pages need the browser cookie.
+    const viaBearer = isApi && bearer !== undefined && safeEqual(bearer, token);
     const viaCookie = !isApi && safeEqual(cookies[COOKIE_NAME], token);
     const queryToken = url.searchParams.get("t");
 
     // First load: ?t=<token> on a GET signs the browser in, then the token is stripped from the address.
     if (!isApi && method === "GET" && queryToken !== null && safeEqual(queryToken, token)) {
       url.searchParams.delete("t");
-      const cleaned = `${url.pathname}${url.search}`;
+      const cleaned = `/${url.pathname.replace(/^\/+/, "")}${url.search}`;
       return void (res.writeHead(303, {
         location: cleaned,
-        "set-cookie": [`${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/`, `${CSRF_COOKIE}=${csrf}; SameSite=Strict; Path=/`],
+        "set-cookie": [`${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/`, csrfCookie],
       }), res.end());
     }
     if (!viaBearer && !viaCookie) return text(res, 401, "Cần mã truy cập. Mở Bảng điều khiển bằng biểu tượng trên màn hình nền.\n");
@@ -132,12 +135,12 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       deps, clock, log, csrf, query: url.searchParams, form,
       flash: (textVi, error) => void flashes.push({ textVi, ...(error ? { error } : {}) }),
     };
-    sendPage(res, await handler(ctx), url.pathname, page.titleVi);
+    sendPage(res, await handler(ctx), url.pathname, page.titleVi, method === "GET");
   };
 
   const server: Server = createServer((req, res) => {
     handle(req, res).catch((err: unknown) => {
-      log.error({ err: err instanceof Error ? err.message : String(err), path: (req.url ?? "").split("?")[0] }, "admin request failed");
+      log.error({ err, path: (req.url ?? "").split("?")[0] }, "admin request failed");
       if (!res.headersSent) text(res, 500, "Có lỗi trong Bảng điều khiển. Báo Tri.\n");
       else res.end();
     });

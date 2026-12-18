@@ -8,6 +8,7 @@
   "exports": { ".": { "types": "./dist/index.d.ts", "default": "./dist/index.js" } },
   "engines": { "node": ">=24.24.0 <25" },
   "dependencies": {
+    "@linglot/admin": "0.0.0",
     "@linglot/ai": "0.0.0",
     "@linglot/channel-zalo": "0.0.0",
     "@linglot/core": "0.0.0",

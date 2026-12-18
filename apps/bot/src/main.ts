@@ -1,8 +1,8 @@
-import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { foldVi, systemClock } from "@linglot/core";
+import { createQrHolder } from "@linglot/admin";
 import { ZaloChannel } from "@linglot/channel-zalo";
 import { createHost } from "@linglot/host";
 import { pack } from "@linglot/pack-linglot";
@@ -24,7 +24,10 @@ async function ask(question: string): Promise<string> {
   }
 }
 
+const qr = createQrHolder(systemClock);
+
 const env: CliEnv = {
+  qr,
   out: (l) => console.log(l),
   err: (l) => console.error(l),
   ...paths,
@@ -36,11 +39,7 @@ const env: CliEnv = {
     new ZaloChannel({
       sessionFile: join(machine.dataDir, "zalo", "session.json"),
       selfNames: ["Linglot"],
-      onQr: (png) => {
-        // The admin page (Task 24) shows this file while a sign-in is needed.
-        mkdirSync(join(machine.dataDir, "zalo"), { recursive: true });
-        writeFileSync(join(machine.dataDir, "zalo", "qr.png"), png);
-      },
+      onQr: (png) => qr.set(png),
       clock,
       log,
       host: machine.host,

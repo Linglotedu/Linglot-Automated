@@ -1,5 +1,5 @@
 import { ModeError, MODE_ORDER, type Mode } from "@linglot/core";
-import { msgOf, type Page, type PageCtx } from "../ctx.js";
+import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
 
@@ -100,7 +100,7 @@ ${hiddenCsrf(ctx.csrf)}<input type="hidden" name="feature" value="${feature}"><i
       ctx.deps.bot.services.modes.set(feature, target, { kind: "admin-page" }, "Đổi từ Bảng điều khiển");
       ctx.flash(`Đã chuyển “${title}” sang mức ${MODE_VI[target]}.`);
     } catch (err) {
-      ctx.log.warn({ feature, mode: target, err: msgOf(err) }, "mode change refused");
+      ctx.log.warn({ feature, mode: target, err }, "mode change refused");
       ctx.flash(err instanceof ModeError ? "Không đổi được: mức này không được phép cho tính năng đó." : "Không đổi được mức này, thử lại hoặc báo Tri.", true);
     }
     return { redirect: "/tinh-nang" };

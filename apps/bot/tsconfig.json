@@ -3,6 +3,7 @@
   "compilerOptions": { "rootDir": "src", "outDir": "dist" },
   "include": ["src"],
   "references": [
+    { "path": "../../packages/admin" },
     { "path": "../../packages/core" },
     { "path": "../../packages/ai" },
     { "path": "../../packages/host" },

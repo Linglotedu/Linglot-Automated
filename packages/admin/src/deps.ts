@@ -42,7 +42,10 @@ export type AdminDeps = {
   /** Title and plain description of a feature for the Tính năng page; unknown features show their id. */
   featureInfo?(id: string): { titleVi: string; descriptionVi?: string } | undefined;
   backupNow(): Promise<{ file: string; bytes: number }>;
-  /** Restores a file from `data/backups` (the bot must be stopped for a whole-file restore, so the composer decides). */
+  /**
+   * Restores a backup. `file` is a bare file name that the page has already checked against the files listed in
+   * `data/backups`; the implementation joins it with that folder and must stop the bot first (whole-file restore, M6).
+   */
   restore?(file: string, passphrase?: string): Promise<void>;
   /** Prepares a machine move (encrypted archive with secrets, MOVED.txt, service disabled and stopped). Returns the archive path. */
   move?(passphrase: string): Promise<string>;

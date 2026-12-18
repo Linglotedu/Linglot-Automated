@@ -130,18 +130,19 @@ describe("access control", () => {
     const page = await get("/");
     expect(page.status).toBe(200);
     expect(page.body).toContain("Bảng điều khiển Linglot");
-    expect(page.headers["content-security-policy"]).toBe("default-src 'self'; img-src 'self' data:; script-src 'self'");
+    expect(page.headers["content-security-policy"]).toBe("default-src 'self'; img-src 'self' data:; script-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
     expect(page.headers["x-frame-options"]).toBe("DENY");
     expect(page.headers["referrer-policy"]).toBe("no-referrer");
   });
 
-  it("a Bearer token works on the API and the page does not need a cookie for it", async () => {
+  it("a Bearer token works on the API only; pages need the browser cookie", async () => {
     const r = await send(srv, { path: "/api/status", headers: { authorization: `Bearer ${token}` } });
     expect(r.status).toBe(200);
     const body = JSON.parse(r.body) as { phase: string; version: string; queue: unknown; launcher: { connected: boolean } };
     expect(body.phase).toBe("running");
     expect(body.launcher.connected).toBe(false);
     // The cookie is not an API credential: the API is for the command line and the launcher.
+    expect((await send(srv, { path: "/", headers: { authorization: `Bearer ${token}` } })).status).toBe(401);
     await login();
     expect((await send(srv, { path: "/api/status", headers: { cookie } })).status).toBe(401);
   });
@@ -318,19 +319,18 @@ describe("pages", () => {
   });
 
   it("restore and move need the typed confirmation and only accept files listed in data/backups", async () => {
-    deps.restore = () => Promise.reject(new Error("must not run"));
-    deps.move = () => Promise.reject(new Error("must not run"));
+    const calls: string[] = [];
+    deps.restore = (f) => (calls.push(`restore:${f}`), Promise.resolve());
+    deps.move = (p) => (calls.push(`move:${p.length}`), Promise.resolve(join(tb.dir, "backups", "move.lglbk")));
     mkdirSync(join(tb.dir, "backups"), { recursive: true });
     writeFileSync(join(tb.dir, "backups", "a.tar.gz"), "x");
     await post("/bao-tri/khoi-phuc", { file: "a.tar.gz", typed: "" });
     await post("/bao-tri/khoi-phuc", { file: "../config/machine.yaml", typed: "KHOI PHUC" });
+    await post("/bao-tri/khoi-phuc", { file: "..\\config\\machine.yaml", typed: "KHOI PHUC" });
     await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "" });
     await post("/bao-tri/chuyen-may", { passphrase: "ngan", passphrase2: "ngan", typed: "CHUYEN MAY" });
     await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "khac-hoan-toan", typed: "CHUYEN MAY" });
-    // none of the calls above ran the operations (they would reject, and a rejection would flash an error about a failure)
-    const calls: string[] = [];
-    deps.restore = (f) => (calls.push(`restore:${f}`), Promise.resolve());
-    deps.move = (p) => (calls.push(`move:${p.length}`), Promise.resolve(join(tb.dir, "backups", "move.lglbk")));
+    expect(calls).toEqual([]);
     await post("/bao-tri/khoi-phuc", { file: "a.tar.gz", typed: "khoi phuc" });
     await post("/bao-tri/chuyen-may", { passphrase: "matkhau-dai-123", passphrase2: "matkhau-dai-123", typed: "CHUYỂN MÁY" });
     expect(calls).toEqual(["restore:a.tar.gz", "move:15"]);
@@ -387,5 +387,51 @@ describe("support bundle", () => {
     delete (deps as { sendSupport?: unknown }).sendSupport;
     await post("/bao-tri/bao-loi", {});
     expect((await get("/bao-tri")).body).toContain("Chưa cài e-mail");
+  });
+});
+
+describe("after a restart and other edge cases", () => {
+  it("keeps old cookies and open pages valid across a restart, and re-issues the CSRF cookie on every page", async () => {
+    await login();
+    const page = await get("/bao-tri");
+    const field = /name="_csrf" value="([0-9a-f]+)"/.exec(page.body)?.[1];
+    expect(field).toBe(csrf);
+    expect(page.headers["set-cookie"]).toEqual([`lgl_csrf=${csrf}; SameSite=Strict; Path=/`]);
+    await srv.close();
+    await start();
+    // old cookies and the old page's field are still good
+    expect((await post("/bao-tri/sao-luu", {})).status).toBe(303);
+    // a browser that lost the CSRF cookie gets it back with one page load, then can post
+    cookie = cookie.split("; ")[0] ?? "";
+    expect((await send(srv, { method: "POST", path: "/bao-tri/sao-luu", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: `_csrf=${csrf}` })).status).toBe(403);
+    const fresh = await get("/");
+    cookie += "; " + ((fresh.headers["set-cookie"] as string[])[0] ?? "").split(";")[0];
+    expect((await post("/bao-tri/sao-luu", {})).status).toBe(303);
+  });
+
+  it("never redirects to another host after login, whatever the path looks like", async () => {
+    const r = await send(srv, { path: `//evil.example/x?t=${token}&a=1` });
+    expect(r.status).toBe(303);
+    expect(r.headers.location).toBe("/evil.example/x?a=1");
+    expect((await send(srv, { path: "http://evil.example/", headers: {} })).status).toBe(400);
+  });
+
+  it("lists the groups that no person has confirmed on the status page, with what the bot guessed", async () => {
+    const dir = tb.bot.services.directory;
+    dir.upsertGroup({ zaloId: "gx", name: "Lớp <b>A1</b> thử", memberCount: 4 });
+    dir.classifyGroup("gx", { kind: "main", classId: "A1", confidence: 0.6, evidence: { source: "rule", detail: "tên nhóm", at: tb.clock.now() } });
+    await login();
+    const r = await get("/");
+    expect(r.body).toContain("Nhóm cần xác nhận");
+    expect(r.body).toContain("Lớp &lt;b&gt;A1&lt;/b&gt; thử");
+    expect(r.body).toContain("nhóm lớp chính, lớp A1");
+  });
+
+  it("asks to confirm an update and shows the notes the launcher sent", async () => {
+    await login();
+    const ask = await post("/bao-tri/cap-nhat", {});
+    expect(ask.status).toBe(200);
+    expect(ask.body).toContain("Cập nhật bây giờ?");
+    expect((await post("/bao-tri/cap-nhat", { confirm: "yes" })).status).toBe(303);
   });
 });

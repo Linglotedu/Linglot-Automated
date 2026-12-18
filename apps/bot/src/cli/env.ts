@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AiClient, Channel, ClosableLogger, Clock, MachineConfig, PackDef } from "@linglot/core";
+import type { QrHolder } from "@linglot/admin";
 import type { Host } from "@linglot/host";
 import type { LauncherLink } from "@linglot/runtime";
 import type { AdminClient } from "./admin-client.js";
@@ -32,6 +33,10 @@ export type CliEnv = {
   /** Default: the AI gateway. Tests pass a fake. */
   ai?: AiClient;
   launcher?: LauncherLink;
+  /** Holds the newest sign-in QR for the admin page; the Zalo channel's onQr writes to it. */
+  qr?: QrHolder;
+  /** Admin page port: default the machine's adminPort; `false` leaves the page off (tests). */
+  adminPort?: number | false;
 };
 
 export type Paths = { root: string; dataDir: string; assetsRoot: string; version: string };

@@ -1,5 +1,5 @@
 import { KNOWN_SECRET_NAMES } from "@linglot/host";
-import { msgOf, type Page, type PageCtx } from "../ctx.js";
+import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
 import { updateMachineYaml } from "../machine-yaml.js";
@@ -72,7 +72,7 @@ async function controlMembers(ctx: PageCtx): Promise<{ people: Person[]; error?:
     const m = await ctx.deps.channel.groupMembers(id);
     return { people: m.filter((x) => !x.isSelf).map((x) => ({ id: x.id, name: x.displayName })) };
   } catch (err) {
-    ctx.log.warn({ err: msgOf(err) }, "control group members unavailable");
+    ctx.log.warn({ err }, "control group members unavailable");
     const known = ctx.deps.bot.services.directory.membersOf(id).map((x) => ({ id: x.personZaloId, name: x.personZaloId }));
     return { people: known, error: "Chưa lấy được danh sách thành viên từ Zalo; đang hiện những người bot đã biết." };
   }
@@ -103,7 +103,7 @@ async function groupsSection(ctx: PageCtx): Promise<Safe> {
   try {
     groups = (await ctx.deps.channel.listGroups()).map((g) => ({ id: g.id, name: g.name }));
   } catch (err) {
-    ctx.log.warn({ err: msgOf(err) }, "group list unavailable");
+    ctx.log.warn({ err }, "group list unavailable");
     error = "Chưa lấy được danh sách nhóm từ Zalo (có thể chưa đăng nhập). Thử lại sau khi Zalo đã kết nối.";
   }
   const picker = (field: string, current: string | undefined): Safe => html`<select id="${field}" name="${field}"><option value="">(chưa chọn)</option>
@@ -157,7 +157,7 @@ const saveKey: Page = {
       ctx.log.info({ name }, "secret saved from the admin page");
       ctx.flash(`Đã lưu ${SECRET_LABEL[name] ?? name}.`);
     } catch (err) {
-      ctx.log.error({ name, err: msgOf(err).replaceAll(value, "***") }, "secret could not be saved");
+      ctx.log.error({ name, err }, "secret could not be saved");
       ctx.flash("Không lưu được khoá. Thử lại hoặc báo Tri.", true);
     }
     return { redirect: "/cai-dat" };
@@ -233,7 +233,7 @@ const saveGroups: Page = {
     try {
       updateMachineYaml(ctx.deps.dataDir, { controlGroupId: control || undefined, testGroupId: test || undefined });
     } catch (err) {
-      ctx.log.error({ err: msgOf(err) }, "machine.yaml could not be written");
+      ctx.log.error({ err }, "machine.yaml could not be written");
       ctx.flash("Không ghi được tệp cấu hình máy. Báo Tri.", true);
       return { redirect: "/cai-dat" };
     }

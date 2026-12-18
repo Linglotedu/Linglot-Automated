@@ -17,6 +17,7 @@ import { FakeAdminClient, type AdminClient } from "./cli/admin-client.js";
 import { devCoreFolder, type CliEnv } from "./cli/env.js";
 import { CHECK_REFUSAL_VI } from "./cli/check.js";
 import { DRY_RUN_REFUSED_VI } from "./cli/start.js";
+import { createQrHolder, startAdminForBot } from "./cli/admin.js";
 import { runCli } from "./cli/run.js";
 
 const CONTROL = "g-dieu-hanh";
@@ -202,6 +203,56 @@ describe("compose", () => {
   });
 });
 
+describe("admin page wiring", () => {
+  async function adminFor(bot: Bot, requestRestart: () => void): Promise<{ port: number; close(): Promise<void> }> {
+    const machine = loadMachineConfig(dir);
+    return startAdminForBot({
+      bot, channel, host: createHost(machine, dir, { warn: () => {} }), machine: bot.services.machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch,
+      pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0, requestRestart,
+    });
+  }
+
+  it("serves /api/status with the access token, and refuses without it", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    const admin = await adminFor(bot, () => {});
+    try {
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const ok = await fetch(`http://127.0.0.1:${admin.port}/api/status`, { headers: { authorization: `Bearer ${token}` } });
+      expect(ok.status).toBe(200);
+      expect(((await ok.json()) as { phase: string; version: string }).phase).toBe("running");
+      expect((await fetch(`http://127.0.0.1:${admin.port}/api/status`)).status).toBe(401);
+    } finally {
+      await admin.close();
+    }
+  });
+
+  it("backs up from the page and restores that file: the bot stops under the lock and the process is asked to restart", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    let restarted = 0;
+    const admin = await adminFor(bot, () => restarted++);
+    try {
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const base = `http://127.0.0.1:${admin.port}`;
+      const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+      const form = (fields: Record<string, string>) => ({ method: "POST", redirect: "manual" as const, headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: csrf, ...fields }).toString() });
+      expect((await fetch(`${base}/bao-tri/sao-luu`, form({}))).status).toBe(303);
+      const file = readdirSync(join(dir, "backups")).find((n) => n.endsWith(".tar.gz"))!;
+      expect(file).toBeTruthy();
+      expect((await fetch(`${base}/bao-tri/khoi-phuc`, form({ file, typed: "KHOI PHUC" }))).status).toBe(303);
+      expect(restarted).toBe(1);
+      expect(bot.status().phase).toBe("stopped");
+      expect(existsSync(join(dir, "bot.lock"))).toBe(false);
+      expect(existsSync(join(dir, "db", "linglot.sqlite"))).toBe(true);
+    } finally {
+      await admin.close();
+    }
+  });
+});
+
 describe("command line", () => {
   let out: string[];
   let err: string[];
@@ -216,6 +267,7 @@ describe("command line", () => {
       throw new Error("tests never connect to Zalo");
     },
     adminClient: (): AdminClient => new FakeAdminClient(),
+    adminPort: false,
     confirm: () => Promise.resolve(false),
     askSecret: () => Promise.resolve(""),
     waitForShutdown: () => new Promise<void>((r) => (shutdown = r)),

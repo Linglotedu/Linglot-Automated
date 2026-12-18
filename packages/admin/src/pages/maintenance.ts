@@ -87,7 +87,20 @@ const main: Page = {
 const requestUpdate: Page = {
   titleVi: "Bảo trì",
   post(ctx) {
-    ctx.flash(ctx.deps.bot.services.launcher.requestUpdate() ? "Đã yêu cầu cập nhật. Xem tình trạng ở mục Cập nhật." : "Không gửi được yêu cầu: bot không chạy qua trình khởi chạy.", !ctx.deps.bot.services.launcher.connected);
+    const link = ctx.deps.bot.services.launcher;
+    if (ctx.form.get("confirm") !== "yes") {
+      const st = link.lastStatus();
+      return {
+        titleVi: "Xác nhận cập nhật",
+        body: html`<h2>Cập nhật bây giờ?</h2>
+<div class="light warn"><span class="mark">⚠</span><div><strong>Bot sẽ dừng, cập nhật rồi khởi động lại.</strong>Mất vài phút, trong thời gian đó bot không trả lời.</div></div>
+<h3>Ghi chú cập nhật</h3>
+${st?.notesVi && st.notesVi.length > 0 ? html`<ul>${st.notesVi.map((n) => html`<li>${n}</li>`)}</ul>` : html`<p>Chưa có ghi chú. ${st ? st.messageVi : "Trình cập nhật chưa báo bản mới nào."}${st?.from && st.to ? ` (${st.from} → ${st.to})` : ""}</p>`}
+<form method="post" action="/bao-tri/cap-nhat">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="confirm" value="yes">
+<div class="row"><button type="submit">Đồng ý, cập nhật</button> <a class="button secondary" href="/bao-tri">Không, quay lại</a></div></form>`,
+      };
+    }
+    ctx.flash(link.requestUpdate() ? "Đã yêu cầu cập nhật. Xem tình trạng ở mục Cập nhật." : "Không gửi được yêu cầu: bot không chạy qua trình khởi chạy.", !link.connected);
     return { redirect: "/bao-tri" };
   },
 };
@@ -116,7 +129,7 @@ const backupNow: Page = {
       const r = await ctx.deps.backupNow();
       ctx.flash(`Đã sao lưu (${size(r.bytes)}).`);
     } catch (err) {
-      ctx.log.error({ err: msgOf(err) }, "manual backup failed");
+      ctx.log.error({ err }, "manual backup failed");
       ctx.flash("Sao lưu không thành công. Bấm “Báo lỗi cho Tri”.", true);
     }
     return { redirect: "/bao-tri" };
@@ -138,7 +151,7 @@ const restore: Page = {
         await ctx.deps.restore(file.name, ctx.form.get("passphrase") || undefined);
         ctx.flash("Đã khôi phục. Nếu bot chưa tự chạy lại, khởi động lại bot.");
       } catch (err) {
-        ctx.log.error({ err: msgOf(err) }, "restore failed");
+        ctx.log.error({ err }, "restore failed");
         ctx.flash("Khôi phục không thành công (sai mật khẩu hoặc tệp hỏng). Dữ liệu hiện tại chưa bị đổi.", true);
       }
     }
@@ -159,7 +172,7 @@ const move: Page = {
         const file = await ctx.deps.move(pass);
         ctx.flash(`Đã tạo tệp chuyển máy: ${file}. Bot sẽ dừng trên máy này.`);
       } catch (err) {
-        ctx.log.error({ err: msgOf(err) }, "move failed");
+        ctx.log.error({ err }, "move failed");
         ctx.flash("Chuyển máy không thành công. Bấm “Báo lỗi cho Tri”.", true);
       }
     }
@@ -178,7 +191,7 @@ const supportBundle: Page = {
         try {
           sent = await ctx.deps.sendSupport({ subjectVi: `Báo lỗi từ Bảng điều khiển (${ctx.deps.version})`, textVi: "Gói báo lỗi đính kèm: nhật ký 3 ngày, tình trạng bot, kết quả kiểm tra máy.", file: zip.file });
         } catch (err) {
-          ctx.log.warn({ err: msgOf(err) }, "support bundle e-mail failed");
+          ctx.log.warn({ err }, "support bundle e-mail failed");
           sent = "failed";
         }
       }
@@ -187,7 +200,7 @@ const supportBundle: Page = {
         sent !== "sent",
       );
     } catch (err) {
-      ctx.log.error({ err: msgOf(err) }, "support bundle failed");
+      ctx.log.error({ err }, "support bundle failed");
       ctx.flash("Không tạo được gói báo lỗi. Chụp màn hình trang này gửi Tri.", true);
     }
     return { redirect: "/bao-tri" };
