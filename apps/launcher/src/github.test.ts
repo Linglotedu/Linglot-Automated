@@ -14,6 +14,7 @@ let apiUrl: string;
 let filesUrl: string;
 let seen: Seen[];
 let releases: unknown[];
+let page2: unknown[];
 let manifests: Map<string, unknown>;
 let dir: string;
 
@@ -34,13 +35,19 @@ const manifest = (version: string, build: number) => ({ version, build, commit: 
 beforeEach(async () => {
   seen = [];
   releases = [];
+  page2 = [];
   manifests = new Map();
   dir = mkdtempSync(join(tmpdir(), "Linglot Test dữ liệu thử nghiệm "));
   api = createServer((req, res) => {
     record(req, "api");
     const url = req.url ?? "";
     if (url === "/repos/linglot/app/releases?per_page=30") {
-      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(releases));
+      const link = page2.length > 0 ? { link: `<${apiUrl}/repos/linglot/app/releases?per_page=30&page=2>; rel="next", <${apiUrl}/x>; rel="last"` } : {};
+      res.writeHead(200, { "content-type": "application/json", ...link }).end(JSON.stringify(releases));
+      return;
+    }
+    if (url === "/repos/linglot/app/releases?per_page=30&page=2") {
+      res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(page2));
       return;
     }
     const m = /^\/repos\/linglot\/app\/releases\/assets\/(.+)$/.exec(url);
@@ -80,7 +87,7 @@ describe("latestRelease", () => {
       release("2026.12.19-50", "Bản cũ"),
     ];
     manifests.set("2026.12.22-60", manifest("2026.12.22-60", 60));
-    const r = await latestRelease({ repo: "linglot/app", apiBase: apiUrl, runningBuild: 50 });
+    const r = await latestRelease({ repo: "linglot/app", apiBase: apiUrl, runningBuild: 50, origins: [filesUrl] });
     expect(r).toMatchObject({ version: "2026.12.22-60", build: 60, notesMd: "Sửa lỗi gửi bài tập", manifest: { build: 60, node: "24.24.0" } });
     expect(r!.notesVi).toEqual(["Bản 2026.12.20-57: Thêm nhắc học phí", "Bản 2026.12.21-58: Thêm trang cài đặt", "Bản 2026.12.22-60: Sửa lỗi gửi bài tập"]);
     expect(r!.assetUrl).toContain(encodeURIComponent("2026.12.22-60/linglot-2026.12.22-60-win-x64.zip"));
@@ -89,21 +96,40 @@ describe("latestRelease", () => {
     expect(seen.filter((s) => s.path.includes("manifest.json")).length).toBe(2);
   });
 
+  it("follows the next page while it can still hold releases newer than the running one", async () => {
+    releases = [release("2026.12.22-60", "Mới nhất")];
+    page2 = [release("2026.12.21-58", "Giữa"), release("2026.12.19-50", "Đang chạy")];
+    manifests.set("2026.12.22-60", manifest("2026.12.22-60", 60));
+    const r = await latestRelease({ repo: "linglot/app", apiBase: apiUrl, runningBuild: 50, origins: [filesUrl] });
+    expect(r!.notesVi).toEqual(["Bản 2026.12.21-58: Giữa", "Bản 2026.12.22-60: Mới nhất"]);
+    seen = [];
+    await latestRelease({ repo: "linglot/app", apiBase: apiUrl, runningBuild: 60, origins: [filesUrl] });
+    expect(seen.some((s) => s.path.includes("page=2"))).toBe(false);
+  });
+
+  it("refuses to follow an asset to a host that is not GitHub (or explicitly allowed)", async () => {
+    releases = [release("2026.12.22-60", "x")];
+    manifests.set("2026.12.22-60", manifest("2026.12.22-60", 60));
+    await expect(latestRelease({ repo: "linglot/app", apiBase: apiUrl })).rejects.toThrow(/không thuộc GitHub/);
+    expect(seen.some((s) => s.host === "files")).toBe(false);
+    await expect(downloadToFile(`${filesUrl}/dl/x`, join(dir, "x.part"), {})).rejects.toThrow(/không thuộc GitHub/);
+  });
+
   it("returns null when there is no release", async () => {
-    expect(await latestRelease({ repo: "linglot/app", apiBase: apiUrl })).toBeNull();
+    expect(await latestRelease({ repo: "linglot/app", apiBase: apiUrl, origins: [filesUrl] })).toBeNull();
   });
 
   it("refuses a manifest that disagrees with the release", async () => {
     releases = [release("2026.12.22-60", "x")];
     manifests.set("2026.12.22-60", manifest("2026.12.22-61", 60));
-    await expect(latestRelease({ repo: "linglot/app", apiBase: apiUrl })).rejects.toThrow(/manifest/);
+    await expect(latestRelease({ repo: "linglot/app", apiBase: apiUrl, origins: [filesUrl] })).rejects.toThrow(/manifest/);
   });
 
   it("sends the token to the API only: not to the host the asset redirects to", async () => {
     releases = [release("2026.12.22-60", "x")];
     manifests.set("2026.12.22-60", manifest("2026.12.22-60", 60));
-    const r = await latestRelease({ repo: "linglot/app", apiBase: apiUrl, token: TOKEN });
-    await downloadToFile(r!.assetUrl, join(dir, "bundle.zip.part"), { token: TOKEN });
+    const r = await latestRelease({ repo: "linglot/app", apiBase: apiUrl, token: TOKEN, origins: [filesUrl] });
+    await downloadToFile(r!.assetUrl, join(dir, "bundle.zip.part"), { token: TOKEN, origins: [apiUrl, filesUrl] });
     expect(readFileSync(join(dir, "bundle.zip.part"), "utf8")).toBe("content of 2026.12.22-60/linglot-2026.12.22-60-win-x64.zip");
     const apiSeen = seen.filter((s) => s.host === "api");
     const fileSeen = seen.filter((s) => s.host === "files");
@@ -115,11 +141,11 @@ describe("latestRelease", () => {
   });
 
   it("sends no Authorization header for a public repository (no token)", async () => {
-    await latestRelease({ repo: "linglot/app", apiBase: apiUrl });
+    await latestRelease({ repo: "linglot/app", apiBase: apiUrl, origins: [filesUrl] });
     expect(seen.every((s) => s.auth === undefined)).toBe(true);
   });
 
   it("rejects a repository name that is not owner/name", async () => {
-    await expect(latestRelease({ repo: "../../etc", apiBase: apiUrl })).rejects.toThrow(/repository owner\/name/);
+    await expect(latestRelease({ repo: "../../etc", apiBase: apiUrl, origins: [filesUrl] })).rejects.toThrow(/repository owner\/name/);
   });
 });

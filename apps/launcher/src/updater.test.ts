@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
+import { DatabaseSync } from "node:sqlite";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -7,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { githubReleaseSource } from "./github.js";
 import { readPointer, writePointer } from "./pointer.js";
 import { Supervisor } from "./supervisor.js";
-import { tarExtract, Updater, type Extract, type UpdaterOptions } from "./updater.js";
+import { checkSqliteCopy, tarExtract, Updater, type Extract, type SupervisorPort, type UpdaterOptions } from "./updater.js";
 import type { UpdateStatus } from "./ipc.js";
 
 const NODE = process.versions.node;
@@ -23,11 +24,13 @@ type Behavior = {
   phase?: string;
   failedFeatures?: { id: string; reasonVi: string }[];
   overrides?: unknown[];
+  badCopy?: boolean;
 };
 type Bundle = { version: string; build: number; node?: string; minLauncher?: string; behavior?: Partial<Behavior>; defaults?: unknown };
 
 /** A tiny stand-in for the real bot: logs each call to data/calls.log and acts out its behavior.json. */
 const FAKE_BOT = `import { appendFileSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 const here = dirname(fileURLToPath(import.meta.url));
@@ -55,8 +58,15 @@ if (cmd === "start") {
 } else {
   if (cmd === "migrate" && existsSync(db)) {
     mkdirSync(join(data, "backups"), { recursive: true });
-    copyFileSync(db, join(data, "backups", "pre-migrate-" + Date.now() + ".sqlite"));
-    writeFileSync(db, readFileSync(db, "utf8") + (codes.migrate ? " half-migrated" : " migrated-" + b.version));
+    const copy = join(data, "backups", "pre-migrate-" + Date.now() + ".sqlite");
+    // Exit 4 = its own copy failed half way (nothing migrated); badCopy = a broken copy, then a failed migration.
+    if (codes.migrate === 4 || b.badCopy) writeFileSync(copy, "SQLite format 3\\0 but cut off");
+    else copyFileSync(db, copy);
+    if (codes.migrate !== 4) {
+      const d = new DatabaseSync(db);
+      d.prepare("INSERT INTO marks VALUES (?)").run(codes.migrate ? "half-migrated" : "migrated-" + b.version);
+      d.close();
+    }
   }
   if (cmd === "backup") {
     mkdirSync(join(data, "backups"), { recursive: true });
@@ -119,7 +129,14 @@ function install(b: Bundle): void {
 }
 
 const calls = (): string[] => (existsSync(join(data, "calls.log")) ? readFileSync(join(data, "calls.log"), "utf8").trim().split("\n") : []);
-const dbText = (): string => readFileSync(join(data, "db", "linglot.sqlite"), "utf8");
+const dbText = (): string => {
+  const d = new DatabaseSync(join(data, "db", "linglot.sqlite"));
+  try {
+    return (d.prepare("SELECT v FROM marks ORDER BY rowid").all() as { v: string }[]).map((r) => r.v).join(" ");
+  } finally {
+    d.close();
+  }
+};
 const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 async function until(fn: () => boolean, ms = 5_000): Promise<void> {
   const end = Date.now() + ms;
@@ -135,10 +152,10 @@ function makeSupervisor(): Supervisor {
   return s;
 }
 
-function makeUpdater(sup: Supervisor, over: Partial<UpdaterOptions> = {}): Updater {
+function makeUpdater(sup: SupervisorPort, over: Partial<UpdaterOptions> = {}): Updater {
   return new Updater({
     root, dataDir: data, nodeExe: process.execPath, launcherVersion: "1", supervisor: sup,
-    ...githubReleaseSource({ repo: "linglot/app", apiBase: apiUrl, getToken: () => Promise.resolve(TOKEN) }),
+    ...githubReleaseSource({ repo: "linglot/app", apiBase: apiUrl, origins: [filesUrl], getToken: () => Promise.resolve(TOKEN) }),
     extract: fakeExtract, log: (l) => logs.push(l), exit: (c) => void exitCodes.push(c),
     now: () => Date.now() + offsetMs,
     watchMs: 3_000, checkMs: 100, staleMs: 1_500, overridesTimeoutMs: 2_000,
@@ -151,7 +168,9 @@ async function startWith(running: Bundle, others: Bundle[] = []): Promise<Superv
   for (const b of [...others, running]) install(b);
   writePointer(root, running.version);
   mkdirSync(join(data, "db"), { recursive: true });
-  writeFileSync(join(data, "db", "linglot.sqlite"), "original");
+  const d = new DatabaseSync(join(data, "db", "linglot.sqlite"));
+  d.exec("CREATE TABLE marks (v TEXT); INSERT INTO marks VALUES ('original')");
+  d.close();
   const sup = makeSupervisor();
   sup.start();
   await until(() => existsSync(join(data, "health.json")));
@@ -359,7 +378,8 @@ describe("a launcher that is too old for the release", () => {
     expect(readFileSync(join(bin, "2026.12.12-2", "launcher.mjs"), "utf8")).toBe(`// launcher of ${v(2).version}\n`);
     expect(JSON.parse(readFileSync(join(data, "update-pending.json"), "utf8"))).toEqual({ version: v(2).version, stage: "after-launcher-swap" });
     expect(sup.state).toBe("stopped");
-    expect(calls()).toEqual([`${v(1).version} start`]);
+    // The launcher is staged only for a bundle that passed its tests.
+    expect(calls()).toEqual([`${v(1).version} start`, `${v(2).version} self-test`, `${v(2).version} migrate --dry-run`]);
 
     // The boot shim starts the new launcher: it starts the bot and resumes.
     const zipDownloads = seen.filter((s) => s.host === "files" && s.path.includes(".zip")).length;
@@ -371,7 +391,16 @@ describe("a launcher that is too old for the release", () => {
     expect(readPointer(root)).toBe(v(2).version);
     expect(existsSync(join(data, "update-pending.json"))).toBe(false);
     expect(seen.filter((s) => s.host === "files" && s.path.includes(".zip")).length).toBe(zipDownloads);
-    expect(calls().slice(1)).toEqual([`${v(1).version} start`, `${v(2).version} self-test`, `${v(2).version} migrate --dry-run`, `${v(1).version} backup`, `${v(2).version} migrate`, `${v(2).version} start`]);
+    expect(calls().slice(3)).toEqual([`${v(1).version} start`, `${v(2).version} self-test`, `${v(2).version} migrate --dry-run`, `${v(1).version} backup`, `${v(2).version} migrate`, `${v(2).version} start`]);
+  }, SLOW);
+
+  it("never swaps from a development launcher whose version is not a release number", async () => {
+    const sup = await startWith(v(1));
+    publish({ ...v(2), minLauncher: "2026.12.12-2" });
+    const status = await makeUpdater(sup, { launcherVersion: "dist" }).runUpdate();
+    expect(status.state).toBe("done");
+    expect(exitCodes).toEqual([]);
+    expect(existsSync(join(root, "bin"))).toBe(false);
   }, SLOW);
 
   it("does not swap again when the resumed launcher is still too old", async () => {
@@ -381,6 +410,161 @@ describe("a launcher that is too old for the release", () => {
     const status = await makeUpdater(sup).resumePending();
     expect(status?.state).toBe("failed");
     expect(exitCodes).toEqual([]);
+    expect(readPointer(root)).toBe(v(1).version);
+  }, SLOW);
+});
+
+describe("fix round 1: failures that must leave the old bot safe", () => {
+  it("does not restore when migrate failed during its own backup (exit 4): live database untouched, old bot running", async () => {
+    const sup = await startWith(v(1));
+    publish({ ...v(2), behavior: { codes: { migrate: 4 } } });
+    const status = await makeUpdater(sup).runUpdate();
+    expect(status.state).toBe("failed");
+    expect(status.messageVi).toContain("chưa bị thay đổi");
+    expect(dbText()).toBe("original");
+    expect(readPointer(root)).toBe(v(1).version);
+    await until(() => calls().length === 6);
+    expect(sup.state).toBe("running");
+    expect(existsSync(join(root, "versions", v(2).version, "BAD"))).toBe(false);
+  }, SLOW);
+
+  it("refuses to restore a broken pre-migrate copy: keeps the live database and raises a critical alert", async () => {
+    const sup = await startWith(v(1));
+    publish({ ...v(2), behavior: { codes: { migrate: 1 }, badCopy: true } });
+    const status = await makeUpdater(sup).runUpdate();
+    expect(status.state).toBe("failed");
+    expect(status.messageVi).toContain("CHƯA khôi phục");
+    expect(dbText()).toBe("original half-migrated");
+    const alerts = readdirSync(join(data, "alerts", "pending")).map((f) => JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { key: string; level: string });
+    expect(alerts).toContainEqual(expect.objectContaining({ key: "update-restore-refused", level: "critical" }));
+    expect(readdirSync(join(data, "db")).filter((n) => n.includes("restore-tmp"))).toEqual([]);
+    expect(readPointer(root)).toBe(v(1).version);
+  }, SLOW);
+
+  it("checkSqliteCopy accepts a sound copy and names what is wrong with an empty, foreign or damaged one", () => {
+    const ok = join(root, "ok.sqlite");
+    const d = new DatabaseSync(ok);
+    d.exec("CREATE TABLE t (v TEXT); INSERT INTO t VALUES ('x')");
+    d.close();
+    expect(checkSqliteCopy(ok)).toBeUndefined();
+    writeFileSync(join(root, "empty.sqlite"), "");
+    expect(checkSqliteCopy(join(root, "empty.sqlite"))).toBe("tệp rỗng");
+    writeFileSync(join(root, "text.sqlite"), "hello, not a database at all");
+    expect(checkSqliteCopy(join(root, "text.sqlite"))).toBe("không phải tệp SQLite");
+    const cut = readFileSync(ok).subarray(0, 100);
+    writeFileSync(join(root, "cut.sqlite"), cut);
+    expect(checkSqliteCopy(join(root, "cut.sqlite"))).toBeDefined();
+    expect(checkSqliteCopy(join(root, "missing.sqlite"))).toBe("không đọc được tệp");
+  });
+
+  it("keeps the old bot running when the pre-update backup fails", async () => {
+    const sup = await startWith({ ...v(1), behavior: { codes: { backup: 1 } } });
+    publish(v(2));
+    const status = await makeUpdater(sup).runUpdate();
+    expect(status.state).toBe("failed");
+    await until(() => calls().length === 5);
+    expect(calls().slice(-2)).toEqual([`${v(1).version} backup`, `${v(1).version} start`]);
+    expect(readPointer(root)).toBe(v(1).version);
+    expect(sup.state).toBe("running");
+  }, SLOW);
+
+  it("aborts before the backup when the old bot cannot be stopped, with a critical alert", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    const stuck: SupervisorPort = {
+      get state() { return sup.state; }, get exits() { return sup.exits; },
+      start: () => sup.start(), stop: () => Promise.resolve(false),
+      pushStatus: (st) => sup.pushStatus(st), requestOverrides: (t) => sup.requestOverrides(t), nudgeAlerts: () => sup.nudgeAlerts(),
+    };
+    const status = await makeUpdater(stuck).runUpdate();
+    expect(status.state).toBe("failed");
+    expect(status.messageVi).toContain("Không dừng được bot cũ");
+    expect(calls()).not.toContain(`${v(1).version} backup`);
+    const keys = readdirSync(join(data, "alerts", "pending")).map((f) => (JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { key: string; titleVi: string }).titleVi);
+    expect(keys).toContain("Không dừng được bot cũ");
+    expect(readPointer(root)).toBe(v(1).version);
+  }, SLOW);
+
+  it("never claims a rollback when current.txt cannot be pointed back: failed, critical alert naming the bad version", async () => {
+    const sup = await startWith(v(1));
+    publish({ ...v(2), behavior: { beatForMs: 300 } });
+    let tries = 0;
+    const status = await makeUpdater(sup, {
+      writePointer: (ver) => {
+        if (ver === v(1).version) {
+          tries++;
+          throw new Error("EPERM");
+        }
+        writePointer(root, ver);
+      },
+    }).runUpdate();
+    expect(status.state).toBe("failed");
+    expect(tries).toBe(3);
+    expect(readPointer(root)).toBe(v(2).version);
+    const titles = readdirSync(join(data, "alerts", "pending")).map((f) => (JSON.parse(readFileSync(join(data, "alerts", "pending", f), "utf8")) as { titleVi: string }).titleVi);
+    expect(titles).toContain(`Bản lỗi ${v(2).version} vẫn đang chạy — không ghi được con trỏ`);
+  }, SLOW);
+
+  it("marks a version that failed as BAD and does not try it again", async () => {
+    const sup = await startWith(v(1));
+    publish({ ...v(2), behavior: { codes: { "self-test": 1 } } });
+    const up = makeUpdater(sup);
+    expect((await up.runUpdate()).state).toBe("failed");
+    expect(existsSync(join(root, "versions", v(2).version, "BAD"))).toBe(true);
+    const again = await up.runUpdate();
+    expect(again.messageVi).toContain("đã được thử");
+    expect(calls().filter((c) => c.endsWith("self-test"))).toHaveLength(1);
+  }, SLOW);
+
+  it("gives a bot that is still starting up to startingMs before judging it", async () => {
+    const sup = await startWith(v(1));
+    publish({ ...v(2), behavior: { phase: "starting" } });
+    const t0 = Date.now();
+    const status = await makeUpdater(sup, { watchMs: 500, startingMs: 2_500 }).runUpdate();
+    expect(status.state).toBe("rolled_back");
+    expect(status.messageVi).toContain("khởi động");
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(2_500);
+  }, SLOW);
+
+  it("cleans the staging files when extraction is refused", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    const status = await makeUpdater(sup, { extract: () => Promise.reject(new Error("tar.exe exited with code 1")) }).runUpdate();
+    expect(status.state).toBe("failed");
+    expect(readdirSync(join(root, "versions"))).toEqual([v(1).version]);
+    expect(readPointer(root)).toBe(v(1).version);
+  }, SLOW);
+});
+
+describe("a launcher restarted in the middle of a switch", () => {
+  const interruptedAt = (state: string, to: Bundle): void => {
+    mkdirSync(data, { recursive: true });
+    writeFileSync(join(data, "update-status.json"), JSON.stringify({ state, messageVi: "x", at: new Date().toISOString(), from: v(1).version, to: to.version, lastUpdate: { at: new Date().toISOString(), version: to.version, build: to.build, from: v(1).version } }));
+  };
+
+  it("watches the new version the pointer already names, and finishes the update when it is healthy", async () => {
+    interruptedAt("watching", v(2));
+    const sup = await startWith(v(2), [v(1)]);
+    const status = await makeUpdater(sup).resume();
+    expect(status?.state).toBe("done");
+    expect(readPointer(root)).toBe(v(2).version);
+  }, SLOW);
+
+  it("rolls back when the watched version is unhealthy", async () => {
+    interruptedAt("switching", { ...v(2), behavior: { beatForMs: 300 } });
+    const sup = await startWith({ ...v(2), behavior: { beatForMs: 300 } }, [v(1)]);
+    const status = await makeUpdater(sup).resume();
+    expect(status?.state).toBe("rolled_back");
+    expect(readPointer(root)).toBe(v(1).version);
+  }, SLOW);
+
+  it("only reports the interruption when the pointer still names the old version", async () => {
+    interruptedAt("switching", v(2));
+    const sup = await startWith(v(1), [v(2)]);
+    const up = makeUpdater(sup);
+    expect(await up.resume()).toBeUndefined();
+    expect(up.status.state).toBe("failed");
+    expect(up.status.messageVi).toContain("gián đoạn");
     expect(readPointer(root)).toBe(v(1).version);
   }, SLOW);
 });
@@ -457,5 +641,19 @@ describe.runIf(process.platform === "win32")("tarExtract (Windows tar.exe)", () 
     expect(readFileSync(join(dest, "bot.mjs"), "utf8")).toBe("console.log('xin chào')\n");
     expect(readFileSync(join(dest, "assets", "defaults.json"), "utf8")).toBe("{}");
     await expect(tarExtract(join(root, "missing.zip"), join(root, "x"))).rejects.toThrow(/tar/);
+  });
+
+  it("refuses a hostile zip whose entry climbs out with ../ (nothing is written outside the folder)", async () => {
+    const work = join(root, "work", "inner");
+    mkdirSync(work, { recursive: true });
+    writeFileSync(join(work, "ok.txt"), "ok");
+    writeFileSync(join(root, "work", "evil.txt"), "evil");
+    const zip = join(root, "evil.zip");
+    const { execFileSync } = await import("node:child_process");
+    execFileSync(join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe"), ["-a", "-c", "-P", "-f", zip, "ok.txt", "../evil.txt"], { cwd: work });
+    rmSync(join(root, "work"), { recursive: true });
+    const dest = join(root, "versions", "x.partial");
+    await expect(tarExtract(zip, dest)).rejects.toThrow(/tar/);
+    expect(existsSync(join(root, "versions", "evil.txt"))).toBe(false);
   });
 });

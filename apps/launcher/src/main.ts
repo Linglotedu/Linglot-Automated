@@ -45,5 +45,5 @@ process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 log(`launcher ${launcherVersion} started (root ${root})`);
 supervisor.start();
-// After a launcher swap (exit 75), finish the update that was waiting for this launcher.
-void updater.resumePending();
+// Finish what the last launcher left: an update waiting for this launcher (exit 75), or a switch it was watching.
+void updater.resume();

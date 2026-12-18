@@ -15,6 +15,8 @@ export type GithubOptions = {
   apiBase?: string;
   /** The running version's build: `notesVi` lists only releases above it. */
   runningBuild?: number;
+  /** Origins allowed besides GitHub's own and the API base (fake servers in tests). */
+  origins?: string[];
 };
 
 export type LatestRelease = {
@@ -39,6 +41,21 @@ const API_TIMEOUT_MS = 30_000;
 const DOWNLOAD_TIMEOUT_MS = 15 * 60_000;
 const MAX_REDIRECTS = 5;
 
+/** Token, fetch and extra allowed origins (the API base when it is not api.github.com; fake servers in tests). */
+export type Http = { token?: string; fetchImpl?: typeof fetch; origins?: string[] };
+
+/** The only places release files are fetched from (GitHub's API, its site, and its asset storage hosts). */
+export const GITHUB_ORIGINS = ["https://api.github.com", "https://github.com", "https://objects.githubusercontent.com", "https://release-assets.githubusercontent.com"];
+const MAX_PAGES = 5;
+
+const originOf = (url: string): string => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return "";
+  }
+};
+
 /** Host and path only: never the query (signed download URLs) and never a header. */
 const where = (url: string): string => {
   try {
@@ -53,12 +70,14 @@ const where = (url: string): string => {
  * GET with redirects followed by hand, so the token goes only to the host it was meant for: after a redirect to
  * another origin (GitHub's asset storage) the Authorization header is dropped for good.
  */
-export async function githubGet(url: string, o: { token?: string; fetchImpl?: typeof fetch; accept: string; timeoutMs?: number }): Promise<Response> {
+export async function githubGet(url: string, o: Http & { accept: string; timeoutMs?: number }): Promise<Response> {
   const doFetch = o.fetchImpl ?? fetch;
   const signal = AbortSignal.timeout(o.timeoutMs ?? API_TIMEOUT_MS);
+  const allowed = new Set([...GITHUB_ORIGINS, ...(o.origins ?? [])]);
   let current = url;
   let token = o.token;
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (!allowed.has(originOf(current))) throw new Error(`Địa chỉ tải không thuộc GitHub, không tải (${where(current)})`);
     const headers: Record<string, string> = { accept: o.accept, "user-agent": "linglot-launcher", "x-github-api-version": "2022-11-28" };
     if (token !== undefined) headers.authorization = `Bearer ${token}`;
     const res = await doFetch(current, { headers, redirect: "manual", signal });
@@ -80,20 +99,20 @@ export async function githubGet(url: string, o: { token?: string; fetchImpl?: ty
   throw new Error(`GitHub chuyển hướng quá nhiều lần (${where(url)})`);
 }
 
-async function getJson(url: string, o: { token?: string; fetchImpl?: typeof fetch }, accept: string): Promise<unknown> {
+async function getJson(url: string, o: Http, accept: string): Promise<unknown> {
   const res = await githubGet(url, { ...o, accept });
   return await res.json();
 }
 
 /** Downloads a release asset to `dest` (streamed). */
-export async function downloadToFile(url: string, dest: string, o: { token?: string; fetchImpl?: typeof fetch }): Promise<void> {
+export async function downloadToFile(url: string, dest: string, o: Http): Promise<void> {
   const res = await githubGet(url, { ...o, accept: "application/octet-stream", timeoutMs: DOWNLOAD_TIMEOUT_MS });
   if (!res.body) throw new Error(`Tệp tải về rỗng (${where(url)})`);
   await pipeline(Readable.fromWeb(res.body), createWriteStream(dest));
 }
 
 /** A release asset as text (the `.sha256` file). */
-export async function downloadText(url: string, o: { token?: string; fetchImpl?: typeof fetch }): Promise<string> {
+export async function downloadText(url: string, o: Http): Promise<string> {
   const res = await githubGet(url, { ...o, accept: "application/octet-stream" });
   return res.text();
 }
@@ -130,17 +149,29 @@ function candidate(r: GhRelease): Candidate | undefined {
 
 /**
  * The newest published release (highest build), with notes for every release newer than `runningBuild`. Lists
- * `GET /repos/{repo}/releases?per_page=30`; a release's build is read from its tag (`…-<build>`), or from its
+ * `GET /repos/{repo}/releases?per_page=30` (and its next pages while needed, at most 5); a release's build is read from its tag (`…-<build>`), or from its
  * `manifest.json` asset when the tag does not say. The chosen release's `manifest.json` asset is always fetched and
  * must agree with the tag. Null when there is no usable release.
  */
 export async function latestRelease(o: GithubOptions): Promise<LatestRelease | null> {
   if (!REPO.test(o.repo)) throw new Error(`Tên kho GitHub không hợp lệ (cần dạng chủ/tên, repository owner/name): ${o.repo}`);
   const base = (o.apiBase ?? "https://api.github.com").replace(/\/$/, "");
-  const http = { ...(o.token !== undefined ? { token: o.token } : {}), ...(o.fetchImpl ? { fetchImpl: o.fetchImpl } : {}) };
-  const list = await getJson(`${base}/repos/${o.repo}/releases?per_page=30`, http, "application/vnd.github+json");
-  if (!Array.isArray(list)) throw new Error("Danh sách bản phát hành của GitHub không đọc được");
-  const found = (list as GhRelease[]).map(candidate).filter((c): c is Candidate => c !== undefined);
+  const http: Http = {
+    ...(o.token !== undefined ? { token: o.token } : {}), ...(o.fetchImpl ? { fetchImpl: o.fetchImpl } : {}),
+    origins: [originOf(base), ...(o.origins ?? [])],
+  };
+  // Newest first, 30 a page; further pages (Link: rel="next", at most 5) only while they can still hold newer releases.
+  const found: Candidate[] = [];
+  let next: string | undefined = `${base}/repos/${o.repo}/releases?per_page=30`;
+  for (let page = 0; next !== undefined && page < MAX_PAGES; page++) {
+    const res = await githubGet(next, { ...http, accept: "application/vnd.github+json" });
+    const list: unknown = await res.json();
+    if (!Array.isArray(list)) throw new Error("Danh sách bản phát hành của GitHub không đọc được");
+    const cands = (list as GhRelease[]).map(candidate).filter((c): c is Candidate => c !== undefined);
+    found.push(...cands);
+    const reachedRunning = o.runningBuild !== undefined && cands.some((c) => c.build !== undefined && c.build <= o.runningBuild!);
+    next = reachedRunning ? undefined : /<([^>]+)>\s*;\s*rel="next"/.exec(res.headers.get("link") ?? "")?.[1];
+  }
   const manifestOf = async (c: Candidate): Promise<ReleaseManifest> => parseManifest(await getJson(c.manifest, http, "application/octet-stream"), `manifest.json of ${c.version}`);
   for (const c of found) {
     if (c.build !== undefined) continue;
@@ -172,15 +203,16 @@ export type ReleaseSource = {
   fetchText(url: string): Promise<string>;
 };
 
-export function githubReleaseSource(o: { repo: string; getToken: () => Promise<string | undefined>; fetchImpl?: typeof fetch; apiBase?: string }): ReleaseSource {
-  const http = async (): Promise<{ token?: string; fetchImpl?: typeof fetch }> => {
+export function githubReleaseSource(o: { repo: string; getToken: () => Promise<string | undefined>; fetchImpl?: typeof fetch; apiBase?: string; origins?: string[] }): ReleaseSource {
+  const origins = [...(o.apiBase ? [originOf(o.apiBase)] : []), ...(o.origins ?? [])];
+  const http = async (): Promise<Http> => {
     let token: string | undefined;
     try {
       token = await o.getToken();
     } catch {
       // no readable token: try without (a public repository needs none)
     }
-    return { ...(token ? { token } : {}), ...(o.fetchImpl ? { fetchImpl: o.fetchImpl } : {}) };
+    return { ...(token ? { token } : {}), ...(o.fetchImpl ? { fetchImpl: o.fetchImpl } : {}), origins };
   };
   return {
     release: async (runningBuild) => latestRelease({ repo: o.repo, runningBuild, ...(o.apiBase ? { apiBase: o.apiBase } : {}), ...(await http()) }),

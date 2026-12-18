@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { writePendingAlert } from "./alerts.js";
 import type { LatestRelease, ReleaseSource } from "./github.js";
@@ -31,7 +32,8 @@ export type SupervisorPort = {
   readonly state: string;
   readonly exits: number;
   start(): void;
-  stop(): Promise<void>;
+  /** True when the bot is gone, false when it survived the kill. */
+  stop(): Promise<boolean>;
   pushStatus(status: UpdateStatus): void;
   requestOverrides(timeoutMs: number): Promise<OverrideDefault[] | undefined>;
   nudgeAlerts(): void;
@@ -57,8 +59,12 @@ export type UpdaterOptions = ReleaseSource & {
   watchMs?: number;
   checkMs?: number;
   staleMs?: number;
+  /** How long a bot still `starting` is given before it counts as failed; default 10 min (M27). */
+  startingMs?: number;
   /** How long to wait for the bot's override list; default 10 s. */
   overridesTimeoutMs?: number;
+  /** Writes current.txt (tests inject failures); default `writePointer(root, v)`. */
+  writePointer?: (version: string) => void;
 };
 
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
@@ -100,6 +106,38 @@ export const tarExtract: Extract = (zipFile, destDir) =>
     child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`tar.exe exited with code ${code ?? "none"}`))));
   });
 
+/**
+ * Why a database copy must not be restored, or undefined when it is sound: missing or empty, not an SQLite file, or
+ * failing SQLite's quick check (opened through Node's built-in SQLite; the file is our own temporary copy).
+ */
+export function checkSqliteCopy(file: string): string | undefined {
+  const header = Buffer.alloc(16);
+  try {
+    if (statSync(file).size === 0) return "tệp rỗng";
+    const fd = openSync(file, "r");
+    try {
+      readSync(fd, header, 0, 16, 0);
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return "không đọc được tệp";
+  }
+  if (!header.equals(Buffer.from("SQLite format 3\0", "latin1"))) return "không phải tệp SQLite";
+  try {
+    const db = new DatabaseSync(file);
+    try {
+      const row = db.prepare("PRAGMA quick_check").get() as { quick_check?: unknown } | undefined;
+      if (row?.quick_check !== "ok") return `kiểm tra SQLite báo lỗi: ${String(row?.quick_check)}`;
+    } finally {
+      db.close();
+    }
+  } catch (err) {
+    return `SQLite không mở được: ${msgOf(err)}`;
+  }
+  return undefined;
+}
+
 /** A failure with a message for people (Vietnamese); anything else is reported with a generic prefix. */
 class UpdateError extends Error {
   constructor(readonly messageVi: string) {
@@ -113,6 +151,8 @@ const getPath = (obj: unknown, path: string): unknown =>
 
 /** The parts of a status that carry over from step to step. */
 type StatusExtra = { from?: string; to?: string; notesVi?: string[] };
+
+const INTERRUPTED_VI = "Lần cập nhật trước bị gián đoạn (trình khởi chạy đã dừng giữa chừng); bot chạy bản đang ghi trong current.txt. Kiểm tra bot và thử lại.";
 
 const IN_PROGRESS = new Set<UpdateState>(["checking", "downloading", "verifying", "testing", "switching", "watching"]);
 
@@ -136,6 +176,8 @@ export class Updater {
   private checking: Promise<void> | undefined;
   private lastCheckAt: number | undefined;
   private readonly watchAlerted = new Set<string>();
+  /** The stored status of an operation a launcher restart cut off (see resume). */
+  private interrupted: UpdateStatus | undefined;
 
   constructor(private readonly o: UpdaterOptions) {
     this.dataDir = o.dataDir ?? join(o.root, "data");
@@ -210,6 +252,35 @@ export class Updater {
     return this.runUpdate({ target: marker.version, resumed: true });
   }
 
+  /**
+   * At launcher start: finish what the last launcher left. A launcher swap's marker resumes that update; a switch or
+   * watch cut off after current.txt already named the new version is watched now (and rolled back if it fails); one
+   * cut off before that just stays reported as interrupted (no database restore, M6).
+   */
+  async resume(): Promise<UpdateStatus | undefined> {
+    const pending = await this.resumePending();
+    if (pending) return pending;
+    const s = this.interrupted;
+    this.interrupted = undefined;
+    if (!s || (s.state !== "switching" && s.state !== "watching") || !s.from || !s.to || s.from === s.to) return undefined;
+    if (readPointer(this.o.root) !== s.to || this.busy) return undefined;
+    const { from, to } = s;
+    this.busy = true;
+    try {
+      this.log(`the last launcher stopped while switching to ${to}; watching it now`);
+      const extra = { from, to, ...(s.notesVi ? { notesVi: s.notesVi } : {}) };
+      const problem = await this.startAndWatch(to, extra);
+      if (problem) return await this.afterFailedWatch(to, from, problem, extra);
+      if (this.status_.lastUpdate?.version === to) {
+        this.prune(to, from);
+        return this.set("done", `Đã cập nhật lên bản ${to}.`, extra);
+      }
+      return this.set("rolled_back", `Đã chuyển sang bản ${to}.`, extra);
+    } finally {
+      this.busy = false;
+    }
+  }
+
   /** The bot reported a failed job: in the 24 h after an update that becomes a warn alert (once per job) and a rollback suggestion on the admin page. */
   onJobError(job: string, at: string): void {
     const last = this.status_.lastUpdate;
@@ -259,28 +330,35 @@ export class Updater {
     }
     const to = { ...base, to: version, notesVi };
     const dir = versionDir(this.o.root, version);
+    if (this.isBad(version)) return this.set("failed", `Bản ${version} đã được thử trên máy này và không chạy được; chờ bản sau.`, to);
     const m = this.installedManifest(version);
     if (!m) return this.set("failed", `Bản ${version} trên máy không đầy đủ (thiếu bot.mjs hoặc manifest.json).`, to);
     if (m.build <= fromManifest.build) return this.set("idle", `Đang dùng bản mới nhất (${from}).`, base);
     if (m.node !== this.nodeVersion) return this.set("failed", this.nodeMessage(m.node), to);
-    if (compareVersions(m.minLauncher, this.o.launcherVersion) > 0) {
-      if (o.resumed) return this.set("failed", `Bản ${version} cần trình khởi chạy ${m.minLauncher}, nhưng trình khởi chạy vẫn là ${this.o.launcherVersion}. Báo Tri.`, to);
-      return this.swapLauncher(version, dir, m, to);
-    }
+    const needsLauncher = this.launcherTooOld(m.minLauncher);
+    if (needsLauncher && o.resumed) return this.set("failed", `Bản ${version} cần trình khởi chạy ${m.minLauncher}, nhưng trình khởi chạy vẫn là ${this.o.launcherVersion}. Báo Tri.`, to);
 
     this.set("testing", `Đang thử bản ${version}`, to);
     const selfTest = await this.bot(dir, ["self-test", "--data", this.dataDir]);
-    if (selfTest !== 0) return this.set("failed", `Bản ${version} không qua bước tự kiểm tra (mã ${selfTest}). Bot vẫn chạy bản ${from}.`, to);
+    if (selfTest !== 0) {
+      this.markBad(version, `self-test exited with code ${selfTest}`);
+      return this.set("failed", `Bản ${version} không qua bước tự kiểm tra (mã ${selfTest}). Bot vẫn chạy bản ${from}.`, to);
+    }
     const dryRun = await this.bot(dir, ["migrate", "--dry-run", "--data", this.dataDir]);
-    if (dryRun !== 0) return this.set("failed", `Bản ${version} không cập nhật được cơ sở dữ liệu trên bản sao (mã ${dryRun}). Bot vẫn chạy bản ${from}.`, to);
+    if (dryRun !== 0) {
+      this.markBad(version, `migrate --dry-run exited with code ${dryRun}`);
+      return this.set("failed", `Bản ${version} không cập nhật được cơ sở dữ liệu trên bản sao (mã ${dryRun}). Bot vẫn chạy bản ${from}.`, to);
+    }
     const note = await this.overridesNote(dir);
     if (note) {
       to.notesVi = [...notesVi, note];
       this.set("testing", `Đang thử bản ${version}`, to);
     }
+    // The launcher is swapped only for a bundle that passed its tests.
+    if (needsLauncher) return this.swapLauncher(version, dir, m, to);
 
     this.set("switching", `Đang chuyển sang bản ${version}; bot tạm dừng vài phút`, to);
-    await this.o.supervisor.stop();
+    if (!(await this.stopBot())) return this.set("failed", `Không dừng được bot cũ nên chưa cập nhật lên bản ${version}; bot cũ vẫn chạy. Báo Tri.`, to);
     // A machine whose bot never wrote a database has nothing to back up (the bot's backup would refuse).
     const backup = existsSync(join(this.dataDir, DB_FILE)) ? await this.bot(versionDir(this.o.root, from), ["backup", "--data", this.dataDir]) : 0;
     if (backup !== 0) {
@@ -290,35 +368,76 @@ export class Updater {
     const before = this.preMigrateCopies();
     const migrated = await this.bot(dir, ["migrate", "--data", this.dataDir]);
     if (migrated !== 0) {
-      const restored = this.restoreDatabase(before);
-      this.pointTo(from);
-      this.o.supervisor.start();
+      // 2 moved, 3 locked, 4 its own copy failed: migrate stopped before touching the database.
+      const untouched = migrated === 2 || migrated === 3 || migrated === 4;
+      const restored = untouched ? "cơ sở dữ liệu chưa bị thay đổi" : this.restoreDatabase(before);
+      if (!untouched) this.markBad(version, `migrate exited with code ${migrated}`);
+      this.o.supervisor.start(); // current.txt still names the old version
       return this.set("failed", `Cập nhật cơ sở dữ liệu cho bản ${version} thất bại (mã ${migrated}); ${restored}. Bot chạy lại bản ${from}. Báo Tri.`, to);
     }
-    try {
-      writePointer(this.o.root, version);
-    } catch (err) {
+    if (!(await this.pointTo(version))) {
       // The database is migrated, which the old version tolerates (migrations are additive).
       this.o.supervisor.start();
-      return this.set("failed", `Không chuyển được sang bản ${version}: ${msgOf(err)}. Bot chạy lại bản ${from}.`, to);
+      return this.set("failed", `Không ghi được con trỏ phiên bản để chuyển sang bản ${version}; bot chạy lại bản ${from}.`, to);
     }
     this.status_.lastUpdate = { at: new Date(this.now()).toISOString(), version, build: m.build, from };
     this.log(`switched to ${version} (build ${m.build}); watching it`);
     const problem = await this.startAndWatch(version, to);
-    if (problem) {
-      await this.o.supervisor.stop();
-      this.pointTo(from);
-      this.o.supervisor.start();
-      delete this.status_.lastUpdate;
-      writePendingAlert(this.dataDir, {
-        level: "critical", key: "update-rolled-back", titleVi: "Cập nhật không thành công, đã quay lại bản cũ",
-        detailVi: `Bản ${version} chạy không ổn (${problem}) nên bot đã quay lại bản ${from}. Dữ liệu được giữ nguyên. Báo Tri.`,
-      }, this.now());
-      this.o.supervisor.nudgeAlerts();
-      return this.set("rolled_back", `Bản ${version} chạy không ổn (${problem}); đã quay lại bản ${from}. Dữ liệu được giữ nguyên.`, to);
-    }
+    if (problem) return this.afterFailedWatch(version, from, problem, to);
     this.prune(version, from);
     return this.set("done", `Đã cập nhật lên bản ${version}.`, to);
+  }
+
+  /** The new version failed its health watch: mark it, put the old one back and say exactly what happened. */
+  private async afterFailedWatch(version: string, from: string, problem: string, extra: StatusExtra): Promise<UpdateStatus> {
+    this.markBad(version, problem);
+    delete this.status_.lastUpdate;
+    if (!(await this.switchBack(from))) return this.stuckOnBad(version, from, problem, extra);
+    writePendingAlert(this.dataDir, {
+      level: "critical", key: "update-rolled-back", titleVi: "Cập nhật không thành công, đã quay lại bản cũ",
+      detailVi: `Bản ${version} chạy không ổn (${problem}) nên bot đã quay lại bản ${from}. Dữ liệu được giữ nguyên. Báo Tri.`,
+    }, this.now());
+    this.o.supervisor.nudgeAlerts();
+    return this.set("rolled_back", `Bản ${version} chạy không ổn (${problem}); đã quay lại bản ${from}. Dữ liệu được giữ nguyên.`, extra);
+  }
+
+  /** current.txt could not be pointed back: the bad version is what runs. Never claim a rollback. */
+  private stuckOnBad(version: string, from: string, problem: string, extra: StatusExtra): UpdateStatus {
+    writePendingAlert(this.dataDir, {
+      level: "critical", key: "update-pointer-stuck", titleVi: `Bản lỗi ${version} vẫn đang chạy — không ghi được con trỏ`,
+      detailVi: `Bản ${version} chạy không ổn (${problem}) nhưng không ghi được tệp current.txt để quay lại bản ${from}. Báo Tri ngay.`,
+    }, this.now());
+    this.o.supervisor.nudgeAlerts();
+    return this.set("failed", `Bản ${version} chạy không ổn (${problem}) nhưng không ghi được con trỏ để quay lại bản ${from}; bản lỗi vẫn đang chạy. Báo Tri ngay.`, extra);
+  }
+
+  /** Stops the bot; when it will not die, restarts it as soon as it does, raises a critical alert and returns false. */
+  private async stopBot(): Promise<boolean> {
+    if (await this.o.supervisor.stop()) return true;
+    this.o.supervisor.start();
+    writePendingAlert(this.dataDir, {
+      level: "critical", key: "update-stop-failed", titleVi: "Không dừng được bot cũ",
+      detailVi: "Trình cập nhật không dừng được bot đang chạy (kể cả khi buộc dừng), nên không cập nhật hay đổi phiên bản. Khởi động lại máy rồi thử lại, hoặc báo Tri.",
+    }, this.now());
+    this.o.supervisor.nudgeAlerts();
+    return false;
+  }
+
+  /** Stop, point back at `from`, start. False when current.txt could not be written (the bot then runs whatever it names). */
+  private async switchBack(from: string): Promise<boolean> {
+    await this.o.supervisor.stop(); // a bot that will not die is restarted by start() once it does
+    const ok = await this.pointTo(from);
+    this.o.supervisor.start();
+    return ok;
+  }
+
+  /** True when `minLauncher` is above this launcher. A launcher whose version is not a release number (a development build, "dist") never swaps. */
+  private launcherTooOld(minLauncher: string): boolean {
+    if (!/^\d+(?:[.-]\d+)*$/.test(this.o.launcherVersion)) {
+      this.log(`launcher version "${this.o.launcherVersion}" is not a release number; not swapping launchers`);
+      return false;
+    }
+    return compareVersions(minLauncher, this.o.launcherVersion) > 0;
   }
 
   private nodeMessage(node: string): string {
@@ -374,6 +493,7 @@ export class Updater {
   private async swapLauncher(version: string, dir: string, m: ReleaseManifest, extra: StatusExtra): Promise<UpdateStatus> {
     const src = join(dir, "launcher.mjs");
     if (!existsSync(src)) return this.set("failed", `Bản ${version} cần trình khởi chạy mới nhưng không kèm launcher.mjs. Báo Tri.`, extra);
+    if (!(await this.stopBot())) return this.set("failed", `Không dừng được bot cũ nên chưa cập nhật trình khởi chạy; bot cũ vẫn chạy. Báo Tri.`, extra);
     const name = VERSION.test(m.minLauncher) ? m.minLauncher : version;
     const bin = join(this.o.root, "bin", "launcher");
     const target = join(bin, name);
@@ -388,7 +508,6 @@ export class Updater {
     renameSync(`${marker}.tmp`, marker);
     const status = this.set("switching", `Đang cập nhật trình khởi chạy lên bản ${name}; việc cập nhật sẽ tự tiếp tục sau khi khởi động lại.`, extra);
     this.log(`launcher ${this.o.launcherVersion} is older than ${m.minLauncher}; staged launcher ${name} and exiting with code ${EXIT_RESTART_LAUNCHER}`);
-    await this.o.supervisor.stop();
     this.o.exit?.(EXIT_RESTART_LAUNCHER);
     return status;
   }
@@ -402,7 +521,7 @@ export class Updater {
     if (from === null || !fromManifest) return this.set("failed", "Không xác định được phiên bản đang chạy; chưa quay lại được. Báo Tri.");
     let target: string | undefined;
     if (chosen !== undefined) {
-      const m = VERSION.test(chosen) && chosen !== from ? this.installedManifest(chosen) : undefined;
+      const m = VERSION.test(chosen) && chosen !== from && !this.isBad(chosen) ? this.installedManifest(chosen) : undefined;
       if (m && m.node === this.nodeVersion) target = chosen;
     } else {
       target = this.installed()
@@ -412,13 +531,15 @@ export class Updater {
     if (target === undefined) return this.set("failed", chosen !== undefined ? `Không dùng được bản ${chosen} trên máy này.` : "Không có bản cũ hơn trên máy để quay lại.", { from });
     const extra = { from, to: target };
     this.set("switching", `Đang quay lại bản ${target}; bot tạm dừng vài phút`, extra);
-    await this.o.supervisor.stop();
-    this.pointTo(target);
+    if (!(await this.stopBot())) return this.set("failed", `Không dừng được bot nên chưa quay lại bản ${target}; bot vẫn chạy bản ${from}. Báo Tri.`, extra);
+    if (!(await this.pointTo(target))) {
+      this.o.supervisor.start();
+      return this.set("failed", `Không ghi được con trỏ phiên bản nên chưa quay lại bản ${target}; bot chạy lại bản ${from}.`, extra);
+    }
     const problem = await this.startAndWatch(target, extra);
     if (problem) {
-      await this.o.supervisor.stop();
-      this.pointTo(from);
-      this.o.supervisor.start();
+      this.markBad(target, problem);
+      if (!(await this.switchBack(from))) return this.stuckOnBad(target, from, problem, extra);
       return this.set("failed", `Bản ${target} chạy không ổn (${problem}); đã trở lại bản ${from}.`, extra);
     }
     delete this.status_.lastUpdate;
@@ -436,6 +557,8 @@ export class Updater {
     this.set("watching", `Đang theo dõi bản ${version} trong ${Math.max(1, Math.round(watchMs / MINUTE))} phút`, extra);
     const checkMs = this.o.checkMs ?? 5 * SECOND;
     const staleMs = this.o.staleMs ?? 90 * SECOND;
+    // M27: a bot that is still starting (migrations, loading) gets 10 minutes, and need not beat meanwhile.
+    const startingMs = this.o.startingMs ?? 10 * MINUTE;
     let lastBeat: number | undefined;
     let phase: string | undefined;
     for (;;) {
@@ -449,9 +572,11 @@ export class Updater {
         if (phase === "failed") return hb.reasonVi ?? "bot không khởi động được";
         if (hb.failed.length > 0) return `tính năng ${hb.failed.join(", ")} không nạp được`;
       }
-      if (t - (lastBeat ?? startedAt) > staleMs) return "bot không còn báo nhịp";
-      if (t - startedAt >= watchMs) {
-        if (phase === undefined || !ALIVE.has(phase)) return `bot chưa chạy được sau ${Math.round(watchMs / SECOND)} giây (trạng thái ${phase ?? "chưa có"})`;
+      const starting = phase === undefined || phase === "starting";
+      if (starting && t - startedAt >= startingMs) return `bot vẫn đang khởi động sau ${Math.round(startingMs / SECOND)} giây`;
+      if (!starting && t - (lastBeat ?? startedAt) > staleMs) return "bot không còn báo nhịp";
+      if (t - startedAt >= watchMs && !starting) {
+        if (!ALIVE.has(phase!)) return `bot chưa chạy được (trạng thái ${phase})`;
         return undefined;
       }
     }
@@ -518,25 +643,74 @@ export class Updater {
     if (copy === undefined) return "cơ sở dữ liệu chưa bị thay đổi";
     const db = join(this.dataDir, DB_FILE);
     const temp = `${db}.restore-tmp`;
+    const refuse = (why: string): string => {
+      for (const f of [temp, `${temp}-wal`, `${temp}-shm`]) rmSync(f, { force: true });
+      this.log(`not restoring the database from backups/${copy}: ${why}`);
+      writePendingAlert(this.dataDir, {
+        level: "critical", key: "update-restore-refused", titleVi: "Không khôi phục được cơ sở dữ liệu sau lần cập nhật lỗi",
+        detailVi: `Bản sao trước khi cập nhật (backups\\${copy}) không dùng được (${why}), nên cơ sở dữ liệu hiện tại được giữ nguyên. Báo Tri.`,
+      }, this.now());
+      return `CHƯA khôi phục cơ sở dữ liệu vì bản sao trước khi cập nhật không dùng được (${why}); dữ liệu hiện tại được giữ nguyên`;
+    };
     try {
       copyFileSync(join(this.dataDir, "backups", copy), temp);
-      rmSync(`${db}-wal`, { force: true });
-      rmSync(`${db}-shm`, { force: true });
-      renameSync(temp, db);
-      this.log(`database restored from backups/${copy}`);
-      return "đã khôi phục cơ sở dữ liệu từ bản sao trước khi cập nhật";
     } catch (err) {
-      rmSync(temp, { force: true });
-      this.log(`could not restore the database from backups/${copy}: ${msgOf(err)}`);
-      return `CHƯA khôi phục được cơ sở dữ liệu (bản sao: backups\\${copy})`;
+      return refuse(`không chép được: ${msgOf(err)}`);
     }
+    const problem = checkSqliteCopy(temp);
+    if (problem) return refuse(problem);
+    // Move the live files aside, put the copy in, and move them back if that fails.
+    const live = [db, `${db}-wal`, `${db}-shm`];
+    const aside = (f: string): string => `${f}.before-restore`;
+    const moved: string[] = [];
+    try {
+      for (const f of live) {
+        if (!existsSync(f)) continue;
+        rmSync(aside(f), { force: true });
+        renameSync(f, aside(f));
+        moved.push(f);
+      }
+      renameSync(temp, db);
+    } catch (err) {
+      for (const f of moved.reverse()) {
+        try {
+          rmSync(f, { force: true });
+          renameSync(aside(f), f);
+        } catch {
+          // reported below
+        }
+      }
+      return refuse(`không thay được tệp: ${msgOf(err)}`);
+    }
+    this.log(`database restored from backups/${copy}; the replaced files are kept as *.before-restore`);
+    return "đã khôi phục cơ sở dữ liệu từ bản sao trước khi cập nhật";
   }
 
-  private pointTo(version: string): void {
+  /** Writes current.txt, trying 3 times 200 ms apart. False when it still could not. */
+  private async pointTo(version: string): Promise<boolean> {
+    const write = this.o.writePointer ?? ((v: string) => writePointer(this.o.root, v));
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        write(version);
+        return true;
+      } catch (err) {
+        this.log(`could not write current.txt (${version}), attempt ${attempt}: ${msgOf(err)}`);
+        if (attempt < 3) await new Promise((r) => setTimeout(r, 200));
+      }
+    }
+    return false;
+  }
+
+  private isBad(version: string): boolean {
+    return existsSync(join(versionDir(this.o.root, version), "BAD"));
+  }
+
+  /** `versions/<v>/BAD`: this version failed here; rollback, pointer recovery and updates never pick it again. */
+  private markBad(version: string, why: string): void {
     try {
-      writePointer(this.o.root, version);
+      writeFileSync(join(versionDir(this.o.root, version), "BAD"), `${new Date(this.now()).toISOString()} ${why}\n`, "utf8");
     } catch (err) {
-      this.log(`could not write current.txt (${version}): ${msgOf(err)}`);
+      this.log(`could not mark ${version} as bad: ${msgOf(err)}`);
     }
   }
 
@@ -555,10 +729,13 @@ export class Updater {
     }
   }
 
-  private installed(): { version: string; manifest: ReleaseManifest }[] {
+  /** Installed versions with a manifest; versions marked BAD only when asked (for pruning). Never `.partial` folders. */
+  private installed(withBad = false): { version: string; manifest: ReleaseManifest }[] {
     let names: string[];
     try {
-      names = readdirSync(join(this.o.root, "versions"), { withFileTypes: true }).filter((e) => e.isDirectory() && VERSION.test(e.name)).map((e) => e.name);
+      names = readdirSync(join(this.o.root, "versions"), { withFileTypes: true })
+        .filter((e) => e.isDirectory() && VERSION.test(e.name) && !e.name.endsWith(".partial") && (withBad || !this.isBad(e.name)))
+        .map((e) => e.name);
     } catch {
       return [];
     }
@@ -568,10 +745,11 @@ export class Updater {
     });
   }
 
-  /** Keeps the 3 newest versions (by build) plus the running and the previous one; folders without a manifest are left alone. */
+  /** Keeps the 3 newest good versions (by build) plus the running and the previous one; BAD ones go; folders without a manifest are left alone. */
   private prune(running: string, previous: string): void {
-    const all = this.installed().sort((a, b) => b.manifest.build - a.manifest.build);
-    const keep = new Set([...all.slice(0, KEEP_VERSIONS).map((x) => x.version), running, previous]);
+    const all = this.installed(true).sort((a, b) => b.manifest.build - a.manifest.build);
+    const good = all.filter((x) => !this.isBad(x.version));
+    const keep = new Set([...good.slice(0, KEEP_VERSIONS).map((x) => x.version), running, previous]);
     for (const x of all) {
       if (keep.has(x.version)) continue;
       try {
@@ -634,7 +812,10 @@ export class Updater {
       const s = JSON.parse(readFileSync(join(this.dataDir, "update-status.json"), "utf8")) as UpdateStatus;
       if (typeof s.state !== "string" || typeof s.messageVi !== "string") throw new Error("malformed");
       const resuming = existsSync(join(this.dataDir, "update-pending.json"));
-      if (IN_PROGRESS.has(s.state) && !resuming) return { ...s, state: "failed", messageVi: "Lần cập nhật trước bị gián đoạn (trình khởi chạy đã dừng giữa chừng). Kiểm tra bot và thử lại.", at };
+      if (IN_PROGRESS.has(s.state) && !resuming) {
+        this.interrupted = s;
+        return { ...s, state: "failed", messageVi: INTERRUPTED_VI, at };
+      }
       return s;
     } catch {
       return { state: "idle", messageVi: "Chưa có thông tin cập nhật", at };

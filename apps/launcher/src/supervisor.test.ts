@@ -410,6 +410,16 @@ describe("a broken pointer", () => {
     expect(alert.detailVi).toContain("1.1.0");
   });
 
+  it("never recovers to a version marked BAD by the updater or a half-extracted .partial folder", () => {
+    manifest("1.1.0", 9);
+    manifest("1.2.0", 12);
+    writeFileSync(join(root, "versions", "1.2.0", "BAD"), "self-test failed");
+    manifest("1.3.0.partial", 13);
+    writeFileSync(join(root, "current.txt"), "");
+    make().start();
+    expect(forks[0]!.file).toBe(join(root, "versions", "1.1.0", "bot.mjs"));
+  });
+
   it("treats a pointer at a version folder that is gone as broken and starts the newest installed version", () => {
     manifest("1.1.0", 9);
     writePointer(root, "2.0.0");
@@ -429,15 +439,36 @@ describe("a broken pointer", () => {
 });
 
 describe("stop and recycle limits", () => {
-  it("stop() resolves 10 s after the kill even when the process never exits", async () => {
+  it("stop() resolves false 10 s after the kill when the process never exits, and true when it does", async () => {
     const s = make();
     s.start();
     last().kill = () => true;
     const done = s.stop();
     timers.advance(30_000);
     timers.advance(10_000);
-    await done;
+    expect(await done).toBe(false);
     expect(s.state).toBe("stopped");
+  });
+
+  it("restarts the bot once a child that survived stop() finally exits after start() was asked for", async () => {
+    const s = make();
+    s.start();
+    const stuck = last();
+    stuck.kill = () => true;
+    const done = s.stop();
+    timers.advance(40_000);
+    expect(await done).toBe(false);
+    s.start();
+    expect(children).toHaveLength(1);
+    stuck.exit(1);
+    timers.advance(5_000);
+    expect(children).toHaveLength(2);
+    expect(s.state).toBe("running");
+    const s2 = make();
+    s2.start();
+    const ok = s2.stop();
+    last().exit(0);
+    expect(await ok).toBe(true);
   });
 
   it("goes idle on exit code 2 even while the bot is being recycled", () => {

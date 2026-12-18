@@ -143,16 +143,25 @@ export class Supervisor {
 
   start(): void {
     this.shutdown = false;
+    if (this.child) {
+      // A bot that survived stop() is still on its way out: when it finally exits, it is restarted.
+      this.intent = "none";
+      return;
+    }
     this.launch();
   }
 
-  /** Asks the bot to stop, kills it after 30 s, and does not restart it. Resolves once it is gone. */
-  async stop(): Promise<void> {
+  /**
+   * Asks the bot to stop, kills it after 30 s, and does not restart it. Resolves true once it is gone, false when it
+   * survived the kill too (given up after 10 more seconds).
+   */
+  async stop(): Promise<boolean> {
     this.shutdown = true;
     this.intent = "shutdown";
     this.clearAll();
     this.state_ = "stopped";
     if (this.child) await this.terminate();
+    return this.child === undefined;
   }
 
   private get movedFile(): string {
@@ -202,6 +211,8 @@ export class Supervisor {
   private recoverPointer(): string | null {
     const now = this.timers.now();
     const found = newestVersion(join(this.o.root, "versions"), "bot.mjs", (d) => {
+      // Never a half-extracted folder, nor a version the updater marked as failed.
+      if (d.endsWith(".partial") || existsSync(join(d, "BAD"))) return undefined;
       try {
         return readManifest(d).build;
       } catch {

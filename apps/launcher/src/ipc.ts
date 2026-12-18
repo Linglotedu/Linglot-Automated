@@ -1,5 +1,6 @@
-import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { mkdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
+import { writeFileSynced } from "./pointer.js";
 
 /** A stored setting override and the default it masks (absent when the bot does not know the scope or path). */
 export type OverrideDefault = { scope: string; path: string; classId: string; default?: unknown };
@@ -48,10 +49,10 @@ export const idleHandler = (now: () => Date): RequestHandler => () => ({
   at: now().toISOString(),
 });
 
-/** Writes `data/update-status.json` through a temporary file and a rename. */
+/** Writes `data/update-status.json` through a flushed temporary file and a rename (a restarted launcher reads it to resume a watch). */
 export function writeUpdateStatus(dataDir: string, status: UpdateStatus): void {
   mkdirSync(dataDir, { recursive: true });
   const file = join(dataDir, "update-status.json");
-  writeFileSync(`${file}.tmp`, `${JSON.stringify(status, null, 2)}\n`, "utf8");
+  writeFileSynced(`${file}.tmp`, `${JSON.stringify(status, null, 2)}\n`);
   renameSync(`${file}.tmp`, file);
 }
