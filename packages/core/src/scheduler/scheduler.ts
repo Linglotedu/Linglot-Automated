@@ -502,7 +502,7 @@ export class Scheduler implements SchedulePort {
         level: "warn",
         key: `job-paused:${key}`,
         titleVi: "Một công việc định kỳ đã bị tạm dừng",
-        detailVi: `Công việc "${key}" lỗi ${failures} lần liên tiếp nên bot tạm dừng nó. Sửa lỗi rồi bật lại trên trang quản trị.`,
+        detailVi: `Công việc "${key}" lỗi ${failures} lần liên tiếp nên bot tạm dừng nó. Khi lỗi đã được sửa, bấm “Chạy lại” ở Bảng điều khiển, mục Bảo trì, phần “Công việc bị tạm dừng”.`,
       });
     }
   }

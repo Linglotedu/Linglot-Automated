@@ -412,6 +412,29 @@ describe("Zalo sign-in again and Vietnamese reasons", () => {
   });
 });
 
+describe("paused jobs", () => {
+  beforeEach(login);
+
+  it("lists a paused job with its reason and “Chạy lại” turns it back on", async () => {
+    const { scheduler } = tb.bot.services;
+    const key = scheduler.list().find((j) => j.key.includes("purge"))?.key ?? "";
+    expect(key).not.toBe("");
+    expect((await get("/bao-tri")).body).toContain("Không có công việc nào bị tạm dừng.");
+    scheduler.pause(key, "Lỗi 3 lần liên tiếp: thử");
+    const page = await get("/bao-tri");
+    expect(page.body).toContain("Công việc bị tạm dừng");
+    expect(page.body).toContain("Lỗi 3 lần liên tiếp: thử");
+    expect(page.body).toContain("Chạy lại</button>");
+    expect((await post("/bao-tri/chay-lai", { key: "not-a-job" })).status).toBe(303);
+    expect(scheduler.list().find((j) => j.key === key)?.pausedReason).not.toBeNull();
+    expect((await post("/bao-tri/chay-lai", { key })).status).toBe(303);
+    const row = scheduler.list().find((j) => j.key === key);
+    expect(row?.pausedReason).toBeNull();
+    expect(row?.consecutiveFailures).toBe(0);
+    expect((await get("/bao-tri")).body).toContain("Đã bật lại công việc");
+  });
+});
+
 describe("support bundle", () => {
   function readZip(buf: Buffer): Map<string, Buffer> {
     const out = new Map<string, Buffer>();

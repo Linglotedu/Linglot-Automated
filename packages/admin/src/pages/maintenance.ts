@@ -71,6 +71,15 @@ ${rows.length === 0 ? html`<p>Chưa có cảnh báo nào.</p>` : html`<table><tr
 ${rows.map((r) => html`<tr><td>${formatVn(r.at)}</td><td>${LEVEL_VI[r.level] ?? r.level}</td><td><strong>${r.title_vi}${r.repeat_count > 1 ? ` (×${r.repeat_count})` : ""}</strong><br>${r.detail_vi}</td></tr>`)}</table>`}`;
 }
 
+function pausedJobsSection(ctx: PageCtx): Safe {
+  const paused = ctx.deps.bot.services.scheduler.list().filter((j) => j.pausedReason !== null && j.active);
+  return html`<h2 id="tam-dung">Công việc bị tạm dừng</h2>
+${paused.length === 0 ? html`<p>Không có công việc nào bị tạm dừng.</p>` : html`<p>Bot tạm dừng một công việc định kỳ khi nó lỗi nhiều lần liên tiếp. Khi lỗi đã được sửa (hoặc Tri bảo làm), bấm “Chạy lại”: công việc chạy lại từ lần hẹn giờ kế tiếp.</p>
+<table><tr><th>Công việc</th><th>Lý do</th><th></th></tr>
+${paused.map((j) => html`<tr><td>${ctx.deps.featureInfo?.(j.feature)?.titleVi ?? j.feature}: ${j.jobId}${j.classId ? ` (lớp ${j.classId})` : ""}</td><td>${j.pausedReason ?? ""}</td>
+<td>${post(ctx, "/bao-tri/chay-lai", "Chạy lại", html`<input type="hidden" name="key" value="${j.key}">`, "secondary")}</td></tr>`)}</table>`}`;
+}
+
 function supportSection(ctx: PageCtx): Safe {
   return html`<h2 id="bao-loi">Báo lỗi cho Tri</h2>
 <p>Gói gồm nhật ký 3 ngày gần nhất, tình trạng bot và kết quả kiểm tra máy. Không có tin nhắn, khoá hay mật khẩu. Gói được lưu trong thư mục <code>support</code> của dữ liệu và gửi qua e-mail nếu đã cài e-mail báo động.</p>
@@ -80,7 +89,7 @@ ${post(ctx, "/bao-tri/bao-loi", "Báo lỗi cho Tri")}`;
 const main: Page = {
   titleVi: "Bảo trì",
   get(ctx) {
-    return { body: html`<h2>Bảo trì</h2>${updateSection(ctx)}${backupSection(ctx)}${moveSection(ctx)}${errorsSection(ctx)}${supportSection(ctx)}` };
+    return { body: html`<h2>Bảo trì</h2>${updateSection(ctx)}${backupSection(ctx)}${moveSection(ctx)}${pausedJobsSection(ctx)}${errorsSection(ctx)}${supportSection(ctx)}` };
   },
 };
 
@@ -207,6 +216,24 @@ const supportBundle: Page = {
   },
 };
 
+const resumeJob: Page = {
+  titleVi: "Bảo trì",
+  post(ctx) {
+    const key = ctx.form.get("key") ?? "";
+    const { scheduler } = ctx.deps.bot.services;
+    const job = scheduler.list().find((j) => j.key === key && j.pausedReason !== null);
+    if (!job) {
+      ctx.flash("Không tìm thấy công việc bị tạm dừng này.", true);
+      return { redirect: "/bao-tri" };
+    }
+    scheduler.resume(key);
+    const next = scheduler.list().find((j) => j.key === key)?.nextRunAt;
+    ctx.log.info({ job: key }, "paused job resumed from the admin page");
+    ctx.flash(`Đã bật lại công việc ${job.jobId}.${next ? ` Lần chạy tới: ${formatVn(next)}.` : ""}`);
+    return { redirect: "/bao-tri" };
+  },
+};
+
 export const maintenanceRoutes: Record<string, Page> = {
   "/bao-tri": main,
   "/bao-tri/cap-nhat": requestUpdate,
@@ -215,4 +242,5 @@ export const maintenanceRoutes: Record<string, Page> = {
   "/bao-tri/khoi-phuc": restore,
   "/bao-tri/chuyen-may": move,
   "/bao-tri/bao-loi": supportBundle,
+  "/bao-tri/chay-lai": resumeJob,
 };
