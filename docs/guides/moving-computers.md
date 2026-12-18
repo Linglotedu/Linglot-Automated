@@ -84,4 +84,6 @@ The three desktop icons on the new computer (dashboard, update, problem report) 
 - Old computer: the bot has stopped. Tri removes Linglot from it once he is sure the new computer runs well.
 - The `.lglbk` file on the USB stick and in the old computer's Downloads holds all the data, encrypted with your password. Once the new computer has run well for a few days, delete the file from the USB stick and from Downloads.
 
+**If the old computer cannot do step 1.** When the old computer is dead, Tri can restore an ordinary backup (not a move file) on the new one. Such a backup does not bring the Zalo session over: the page says "The Zalo session was not brought over", so that two computers never run one Zalo account. Scan the QR code on the **Zalo** page only once you are sure the bot on the old computer is off for good (powered off or uninstalled).
+
 **When to message Tri.** When the old computer's page says "No move file"; when uploading or restoring still fails after one more try; when Zalo will not sign in after one scan; when the new computer is missing keys or has the wrong groups.

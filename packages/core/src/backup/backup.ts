@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { cp, mkdir, mkdtemp, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as tar from "tar";
 import { integrityCheck, openDatabase, type Db } from "../db/database.js";
@@ -20,7 +21,19 @@ export type BackupManifest = {
   includesMedia: boolean;
   forMove: boolean;
   includesSecrets: boolean;
+  /** Which install made it (a hash of its admin token, which is never packed). Absent in older backups. */
+  machine?: string;
 };
+
+/** This install's identity: the first 16 hex of the SHA-256 of `config/admin-token` (unique per install, never backed up). */
+export function machineIdOf(dataDir: string): string | undefined {
+  try {
+    const token = readFileSync(join(dataDir, "config", "admin-token"), "utf8").trim();
+    return token ? createHash("sha256").update(token).digest("hex").slice(0, 16) : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** What a machine move needs from the host layer; the composer implements it with the real Host. */
 export interface MoveHost {
@@ -113,6 +126,7 @@ async function createBackupUnlocked(o: CreateBackupOptions): Promise<{ file: str
       includesMedia: o.includeMedia,
       forMove: o.forMove ?? false,
       includesSecrets: o.secrets !== undefined,
+      ...((id) => (id ? { machine: id } : {}))(machineIdOf(o.dataDir)),
     };
     await writeFile(join(stage, "manifest.json"), JSON.stringify(manifest, null, 2));
     await mkdir(join(o.outFile, ".."), { recursive: true });
@@ -123,6 +137,9 @@ async function createBackupUnlocked(o: CreateBackupOptions): Promise<{ file: str
   }
 }
 
+/** `sessionDropped`: the backup came from another computer, so its Zalo session was not restored (sign in with a QR). */
+export type RestoreResult = { sessionDropped: boolean };
+
 export type RestoreOptions = { clock: Clock; file: string; dataDir: string; passphrase?: string; force?: boolean; host?: Pick<MoveHost, "secretsImport"> };
 
 /**
@@ -130,7 +147,7 @@ export type RestoreOptions = { clock: Clock; file: string; dataDir: string; pass
  * extracted to a temporary folder first and renamed into place, so a wrong passphrase or a damaged file writes nothing.
  * Secrets in the archive go through `host.secretsImport`; the plaintext file is deleted before anything is moved.
  */
-async function restoreBackupUnlocked(o: RestoreOptions): Promise<void> {
+async function restoreBackupUnlocked(o: RestoreOptions): Promise<RestoreResult> {
   const dbTarget = join(o.dataDir, DB_REL);
   if (existsSync(dbTarget) && !o.force) throw new Error(`Đã có dữ liệu tại ${o.dataDir}. Dùng --force để ghi đè.`);
   await mkdir(o.dataDir, { recursive: true });
@@ -166,6 +183,12 @@ async function restoreBackupUnlocked(o: RestoreOptions): Promise<void> {
     if (secrets && o.host) await o.host.secretsImport(secrets);
 
     const manifest = JSON.parse(await readFile(join(out, "manifest.json"), "utf8")) as Partial<BackupManifest>;
+    // Impossible first: an ordinary backup restored on another computer must not make a twin of the old bot on the same
+    // Zalo account. Its session stays behind (this computer keeps its own, if any) and the owner signs in with a QR.
+    // Only a move file (the old computer is marked moved and stopped) or a backup of this same install carries it.
+    const here = machineIdOf(o.dataDir);
+    const sessionDropped = manifest.forMove !== true && (manifest.machine === undefined || manifest.machine !== here) && existsSync(join(out, "zalo"));
+    if (sessionDropped) await rm(join(out, "zalo"), { recursive: true, force: true });
     for (const name of await readdir(out)) {
       if (name === "manifest.json") continue;
       const from = join(out, name);
@@ -181,6 +204,7 @@ async function restoreBackupUnlocked(o: RestoreOptions): Promise<void> {
     }
     // The next start skips what may already have been sent after this backup was made (prefer loss over a duplicate).
     writeRestoredMarker(o.dataDir, { restoredAt: o.clock.now().toISOString(), ...(manifest.createdAt ? { backupCreatedAt: manifest.createdAt } : {}) });
+    return { sessionDropped };
   } finally {
     await rm(work, { recursive: true, force: true });
   }
@@ -225,5 +249,5 @@ async function prepareMoveUnlocked(o: PrepareMoveOptions): Promise<string> {
 
 /** Serialized with every other backup, restore and move in this process. */
 export const createBackup = (o: CreateBackupOptions): Promise<{ file: string; bytes: number }> => exclusive(() => createBackupUnlocked(o));
-export const restoreBackup = (o: RestoreOptions): Promise<void> => exclusive(() => restoreBackupUnlocked(o));
+export const restoreBackup = (o: RestoreOptions): Promise<RestoreResult> => exclusive(() => restoreBackupUnlocked(o));
 export const prepareMove = (o: PrepareMoveOptions): Promise<string> => exclusive(() => prepareMoveUnlocked(o));

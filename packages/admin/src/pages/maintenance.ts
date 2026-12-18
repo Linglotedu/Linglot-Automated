@@ -7,7 +7,7 @@ import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
 import { auditSettingChange } from "../settings-audit.js";
 import { backupFiles } from "../status-model.js";
-import { BUSY, COMMON, FINISH, LAYOUT, LEVEL, MAINT as M, ROLLBACK, SAFE, SETTINGS } from "../strings.js";
+import { BUSY, COMMON, FINISH, LAYOUT, LEVEL, MAINT as M, ROLLBACK, SAFE, SETTINGS, TWIN } from "../strings.js";
 import { buildSupportZip } from "../support.js";
 
 type AlertRowDb = { at: string; level: string; key: string; title_vi: string; detail_vi: string; title_en: string; detail_en: string; repeat_count: number };
@@ -312,8 +312,10 @@ const restore: Page = {
     }
     return oneAtATime(ctx, async () => {
       try {
-        const kept = await deps.restore?.(file.name, ctx.form.get("passphrase") || undefined);
-        return restoreOutcome(ctx, BUSY.restoreDoneHeading, kept ? SAFE.restoredKept(kept) : M.restored, BUSY.restoreDoneNext);
+        const r = await deps.restore?.(file.name, ctx.form.get("passphrase") || undefined);
+        const done = restoreOutcome(ctx, BUSY.restoreDoneHeading, r ? SAFE.restoredKept(r.kept) : M.restored, BUSY.restoreDoneNext);
+        if (!r?.sessionDropped) return done;
+        return { body: html`${done.body}<div class="light warn"><span class="mark">⚠</span><div><strong>${ctx.t(TWIN.heading)}</strong>${ctx.t(TWIN.detail)}</div></div>` };
       } catch (err) {
         ctx.log.error({ err }, "restore failed");
         // Refused before the bot stopped: nothing changed and the page still works.

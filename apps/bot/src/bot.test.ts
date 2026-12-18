@@ -397,6 +397,32 @@ describe("admin page wiring", () => {
     }
   });
 
+  it("restoring a backup made on another computer leaves its Zalo session behind and says to sign in with a QR", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    const admin = await adminFor(bot, () => {});
+    try {
+      mkdirSync(join(dir, "zalo"), { recursive: true });
+      writeFileSync(join(dir, "zalo", "session.json"), '{"s":"old-pc"}');
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const base = `http://127.0.0.1:${admin.port}`;
+      const login = await fetch(`${base}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const csrf = /lgl_csrf=([0-9a-f]+)/.exec(cookie)![1]!;
+      const form = (fields: Record<string, string>) => ({ method: "POST", redirect: "manual" as const, headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: csrf, ...fields }).toString() });
+      await fetch(`${base}/bao-tri/sao-luu`, form({}));
+      const file = readdirSync(join(dir, "backups")).find((n) => n.endsWith(".tar.gz"))!;
+      // As if this were a second computer: another install (admin token), no session of its own yet.
+      writeFileSync(join(dir, "config", "admin-token"), "f".repeat(64));
+      rmSync(join(dir, "zalo"), { recursive: true });
+      const body = await (await fetch(`${base}/bao-tri/khoi-phuc`, form({ file, typed: "KHOI PHUC" }))).text();
+      expect(body).toContain("Phiên Zalo không được mang sang");
+      expect(existsSync(join(dir, "zalo", "session.json"))).toBe(false);
+    } finally {
+      await admin.close();
+    }
+  });
+
   it("a wrong password on a restore says so on a page that needs no database", async () => {
     const bot = await makeBot();
     await bot.start();

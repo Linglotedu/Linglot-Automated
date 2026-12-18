@@ -60,7 +60,8 @@ describe("backup and restore", () => {
     await restoreBackup({ clock: realClock, file: out, dataDir: dest });
     expect(count(join(dest, "db", "linglot.sqlite"))).toBe(50);
     expect(readFileSync(join(dest, "config", "machine.yaml"), "utf8")).toBe("host: dev\nadmins: [u1]\n");
-    expect(readFileSync(join(dest, "zalo", "session.json"), "utf8")).toBe('{"s":1}');
+    // Another computer (no admin token of the source): the Zalo session stays behind.
+    expect(existsSync(join(dest, "zalo", "session.json"))).toBe(false);
     expect(existsSync(join(dest, "config", "secrets.enc"))).toBe(false);
     expect(existsSync(join(dest, "config", "admin-token"))).toBe(false);
     expect(leftovers(dest)).toEqual([]);
@@ -72,6 +73,21 @@ describe("backup and restore", () => {
     await createBackup({ dataDir: src, outFile: out, includeMedia: false, db, clock: testClock });
     await restoreBackup({ clock: realClock, file: out, dataDir: dest });
     expect(JSON.parse(readFileSync(join(dest, "RESTORED.json"), "utf8"))).toMatchObject({ backupCreatedAt: "2026-01-01T00:00:00.000Z" });
+  });
+
+  it("does not bring the Zalo session of an ordinary backup to another computer, so two bots never share it", async () => {
+    const out = join(root, "b.tar.gz");
+    await createBackup({ dataDir: src, outFile: out, includeMedia: false, db, clock: testClock });
+    mkdirSync(join(dest, "config"), { recursive: true });
+    writeFileSync(join(dest, "config", "admin-token"), "ANOTHER-TOKEN");
+    expect(await restoreBackup({ clock: realClock, file: out, dataDir: dest })).toEqual({ sessionDropped: true });
+    expect(count(join(dest, "db", "linglot.sqlite"))).toBe(50);
+    expect(existsSync(join(dest, "zalo", "session.json"))).toBe(false);
+    // On the computer that made it, the session comes back.
+    db.close();
+    rmSync(join(src, "zalo"), { recursive: true });
+    expect(await restoreBackup({ clock: realClock, file: out, dataDir: src, force: true })).toEqual({ sessionDropped: false });
+    expect(readFileSync(join(src, "zalo", "session.json"), "utf8")).toBe('{"s":1}');
   });
 
   it("refuses to overwrite an existing database unless forced", async () => {
@@ -122,6 +138,8 @@ describe("prepareMove", () => {
     await restoreBackup({ clock: realClock, file, dataDir: dest, passphrase: "mật khẩu chuyển máy", host: host2 });
     expect(host2.imported).toEqual([{ ZALO_KEY: "abc", BACKUP_PASSPHRASE: "p" }]);
     expect(count(join(dest, "db", "linglot.sqlite"))).toBe(50);
+    // A move file carries the Zalo session to the new computer.
+    expect(readFileSync(join(dest, "zalo", "session.json"), "utf8")).toBe('{"s":1}');
     expect(existsSync(join(dest, "secrets.json"))).toBe(false);
     expect(leftovers(dest)).toEqual([]);
     expect(isMoved(dest)).toBe(false);

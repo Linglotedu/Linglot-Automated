@@ -84,4 +84,6 @@ Ba biểu tượng trên màn hình nền của máy mới (Bảng điều khi�
 - Máy cũ: bot đã dừng. Tri sẽ gỡ Linglot khỏi máy cũ khi chắc máy mới chạy ổn.
 - Tệp `.lglbk` trên USB và trong thư mục Tải về của máy cũ chứa toàn bộ dữ liệu, đã mã hóa bằng mật khẩu của cô. Sau khi máy mới chạy ổn vài ngày, cô xóa tệp trên USB và trong thư mục Tải về.
 
+**Nếu máy cũ không làm được bước 1.** Khi máy cũ hỏng hẳn, Tri có thể khôi phục một bản sao lưu thường (không phải tệp chuyển máy) trên máy mới. Bản đó không mang phiên Zalo sang: trang báo "Phiên Zalo không được mang sang", để hai máy không cùng chạy một tài khoản Zalo. Chỉ quét mã QR ở mục **Zalo** sau khi chắc bot ở máy cũ đã tắt hẳn (máy cũ tắt nguồn hoặc đã gỡ).
+
 **Khi nào nhắn Tri.** Khi trang ở máy cũ báo "Không tìm thấy tệp chuyển máy"; khi tải tệp lên hay khôi phục vẫn không được sau một lần làm lại; khi Zalo không đăng nhập được sau một lần quét; khi máy mới thiếu khóa hay sai nhóm.

@@ -626,3 +626,12 @@ export const FINISH = {
   wrongWord: t("Chưa gõ đúng chữ xác nhận DA CHEP (hoặc COPIED) nên chưa tắt.", "The confirmation word COPIED (or DA CHEP) was not typed, so nothing was switched off."),
   notYet: t("Chưa, quay lại", "Not yet, go back"),
 } as const;
+
+/** A backup from another computer: its Zalo session is not brought over (two bots on one account). */
+export const TWIN = {
+  heading: t("Phiên Zalo không được mang sang", "The Zalo session was not brought over"),
+  detail: t(
+    "Bản sao lưu này từ máy khác nên phiên Zalo không được mang sang, để hai máy không cùng chạy một tài khoản. Tắt hẳn bot ở máy cũ, rồi quét mã QR ở mục Zalo.",
+    "This backup comes from another computer, so its Zalo session was not brought over: two computers must not run one account. Switch the bot off on the old computer, then scan the QR code on the Zalo page.",
+  ),
+} as const;
