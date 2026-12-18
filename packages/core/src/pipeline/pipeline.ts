@@ -72,22 +72,48 @@ export function renderCore(name: string, data: Record<string, unknown>, template
 const TIMED_OUT = Symbol("timed out");
 
 /**
- * The answers that say yes to "Did you mean…?" (folded, punctuation and politeness words dropped). None of them is an
- * approval or rejection word ("ok", "yes", "no" belong to approvals), so an answer can never approve something else.
+ * The answers that say yes to "Did you mean…?", compared with their diacritics (so "đừng" and "dùng", which fold to
+ * the same letters as "đúng", never count). None of them is an approval or rejection word ("ok", "yes", "no" belong to
+ * approvals), so an answer can never approve something else.
  */
-const YES_WORDS = new Set(["dung", "dung vay", "phai", "correct", "right"]);
-/** Politeness particles and vocatives around a short answer ("dạ đúng ạ", "đúng rồi nhé", "Linglot ơi, đúng"). */
-const PARTICLES = new Set(["da", "vang", "a", "oi", "nhe", "nha", "do", "u", "roi", "ha", "em", "co"]);
+const YES_ANSWERS = new Set(["đúng", "đúng vậy", "phải", "correct", "right"]);
+/** Politeness particles around a short answer ("dạ đúng ạ", "đúng rồi nhé"); none of them changes its meaning. */
+const PARTICLES = new Set(["dạ", "vâng", "ạ", "ơi", "nhé", "nha", "đó", "ừ", "rồi"]);
+/** Forms of address, dropped only at the start ("cô ơi, đúng"); elsewhere they may carry meaning ("có phải"). */
+const VOCATIVES = new Set(["cô", "em", "chị", "anh", "thầy"]);
+/** A word that turns the answer into a question or a no ("đúng hả", "phải không", "đúng chưa"). */
+const QUESTION_WORDS = new Set(["hả", "à", "á", "chưa", "không", "ko", "hông", "sao"]);
+
 /** Two commands this close are a tie: both are offered, nothing is asked. */
 const TIE = 0.06;
 const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
 
 type PendingSuggestion = { action: string; args: unknown; until: number };
 
-/** The folded words of a short answer without punctuation, politeness particles and the bot's names. */
-function answerWords(text: string, names: string[]): string[] {
-  const skip = new Set([...PARTICLES, ...names.map((n) => foldVi(n))]);
-  return foldVi(text).replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/u).filter((w) => w !== "" && !skip.has(w));
+/** The words of an answer, lower case with their diacritics, without punctuation and the bot's names. */
+function rawWords(text: string, names: string[]): string[] {
+  const own = new Set(names.map((n) => foldVi(n)));
+  return text.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/u).filter((w) => w !== "" && !own.has(foldVi(w)));
+}
+
+/**
+ * True when `text` says yes to a "Did you mean…?": one of the yes-words with diacritics (`đúng`, `phải`, `correct`,
+ * `right`), around it only politeness particles and, at the start, a form of address or the bot's name. A question
+ * mark or a question word anywhere ("đúng hả?", "phải không") makes it no yes.
+ */
+export function isYesAnswer(text: string, names: string[]): boolean {
+  if (text.includes("?")) return false;
+  const words = rawWords(text, names);
+  if (words.some((w) => QUESTION_WORDS.has(w))) return false;
+  let i = 0;
+  while (i < words.length && (VOCATIVES.has(words[i]!) || PARTICLES.has(words[i]!))) i++;
+  return YES_ANSWERS.has(words.slice(i).filter((w) => !PARTICLES.has(w)).join(" "));
+}
+
+/** True when a short message (four words at most) holds a yes-word: an answer, never a new command to guess at. */
+function looksLikeAnswer(text: string, names: string[]): boolean {
+  const words = rawWords(text, names);
+  return words.length <= 4 && words.some((w) => YES_ANSWERS.has(w));
 }
 
 /** Every incoming event enters the bot here. */
@@ -250,7 +276,7 @@ export class Pipeline {
    * it is an answer, never a command to guess at. undefined when the text is no yes.
    */
   private takeSuggestion(e: IncomingEvent, text: string, names: string[]): PendingSuggestion | "none" | undefined {
-    if (!YES_WORDS.has(answerWords(text, names).join(" "))) return undefined;
+    if (!isYesAnswer(text, names)) return undefined;
     const key = `${e.threadId}\u0000${e.senderId}`;
     const open = this.suggestions.get(key);
     this.suggestions.delete(key);
@@ -268,7 +294,12 @@ export class Pipeline {
   private answerUnknown(e: IncomingEvent, text: string, allowed: ActionSummary[], o: { addressed: boolean; help: boolean; names: string[] }): void {
     if (!o.addressed) return;
     const key = `${e.threadId}\u0000${e.senderId}`;
-    if (this.suggestions.has(key) && answerWords(text, o.names).some((w) => YES_WORDS.has(w))) return;
+    // An open (unexpired) question is never replaced by a short reply with a yes-word in it; an expired one goes.
+    const open = this.suggestions.get(key);
+    if (open && open.until <= this.d.clock.now().getTime()) this.suggestions.delete(key);
+    else if (open && looksLikeAnswer(text, o.names)) return;
+    // Whatever the bot answers now, an older question is no longer the one the person is looking at.
+    this.suggestions.delete(key);
     const ranked = this.d.suggest?.({ text, allowed }) ?? [];
     const th = this.fuzzy();
     const top = ranked[0];

@@ -2,7 +2,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { renderHelp } from "./pipeline.js";
+import { isYesAnswer, renderHelp } from "./pipeline.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -24,4 +24,17 @@ describe("renderHelp", () => {
     expect(help.vi.length).toBeGreaterThan(0);
     expect(help.en).toContain("Linglot assistant");
   });
+});
+
+describe("isYesAnswer (the answer to \"Did you mean…?\")", () => {
+  const names = ["linglot", "bot"];
+  it.each(["đúng", "Đúng.", "dạ đúng ạ", "đúng rồi nhé", "vâng, đúng rồi", "Correct.", "right", "cô ơi đúng", "Linglot ơi, đúng rồi", "phải", "đúng vậy"])("takes %j as yes", (text) => {
+    expect(isYesAnswer(text, names)).toBe(true);
+  });
+  it.each(["dạ đừng ạ", "đừng nhé", "em đừng", "đừng", "dùng", "dung", "đúng hả?", "đúng à?", "đúng à", "phải à?", "phải hả cô?", "phải hả cô", "có phải", "đúng chưa", "phải không", "yes", "ok", "đúng không?"])(
+    "never takes %j as yes",
+    (text) => {
+      expect(isYesAnswer(text, names)).toBe(false);
+    },
+  );
 });

@@ -838,6 +838,37 @@ describe("control-room: English commands and forgiving typing", () => {
     expect(textsTo(t, CONTROL).filter((x) => x.includes("Ý cô là"))).toHaveLength(1);
   });
 
+  it("forgets an older question once the bot answers something else, so 'đúng' never runs the older command", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.say(CONTROL, BQL, `gửi các nhóm thử nghiệm: ${BODY}`);
+    await t.flush();
+    await t.say(CONTROL, BQL, "Linglot đã gửi gì lớp");
+    await t.flush();
+    expect(latest(t)).toContain("Lệnh này cần gõ đúng mẫu");
+    await t.say(CONTROL, BQL, "đúng");
+    await t.flush();
+    expect(statusReplies(t)).toHaveLength(0);
+  });
+
+  it("answers a later question with a yes-word in it once the old one has expired", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.run(11 * 60_000);
+    const before = textsTo(t, CONTROL).length;
+    await t.say(CONTROL, BQL, "Linglot ơi, dùng lệnh nào để xem tình hình bot");
+    await t.flush();
+    expect(textsTo(t, CONTROL).length).toBeGreaterThan(before);
+  });
+
+  it.each(["dạ đừng ạ", "đúng hả?", "phải không", "có phải"])("does not take %j as yes", async (answer) => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.say(CONTROL, BQL, answer);
+    await t.flush();
+    expect(statusReplies(t)).toHaveLength(0);
+  });
+
   it("keeps a question to the person who was asked: someone else's 'correct' does not run it", async () => {
     const t = await start();
     t.bot.services.directory.grantRole("bql-hoa", "bql");
