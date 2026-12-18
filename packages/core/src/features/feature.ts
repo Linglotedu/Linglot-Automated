@@ -42,10 +42,12 @@ export type PlatformHealth = {
   dryRun: boolean;
   channel: ChannelStatus;
   queue: { queued: number; drafts: number };
-  /** Why family sends are held (clock check), when they are. */
+  /** Why family sends are held (clock check), when they are, in Vietnamese and English. */
   familyHold?: string;
-  /** Why the bot is not working normally. */
+  familyHoldEn?: string;
+  /** Why the bot is not working normally, in Vietnamese and English. */
   reasonVi?: string;
+  reasonEn?: string;
 };
 
 /** The injected core services. Packs build their own services from it; features get a narrowed `FeatureCtx`. */

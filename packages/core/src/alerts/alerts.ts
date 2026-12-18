@@ -92,7 +92,7 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
  */
 export class Alerts {
   private readonly inflight = new Set<Promise<void>>();
-  private win: { end: number; total: number; critical: number; heldCritical: Map<string, string[]>; perSink: Map<string, number>; held: Map<string, number>; cancel: () => void } | undefined;
+  private win: { end: number; total: number; critical: number; heldCritical: Map<string, { vi: string; en: string }[]>; perSink: Map<string, number>; held: Map<string, number>; cancel: () => void } | undefined;
 
   constructor(private readonly d: AlertsDeps) {}
 
@@ -108,7 +108,7 @@ export class Alerts {
       if (id === undefined) return;
       const alert: Alert = { level: a.level, key: a.key, titleVi: a.titleVi, detailVi: a.detailVi.slice(0, MAX_DETAIL), titleEn: a.titleEn, detailEn: a.detailEn.slice(0, MAX_DETAIL), at };
       const wanted = this.d.sinks.filter((s) => a.level === "critical" || (a.level === "warn" && s.minLevel === "warn"));
-      const sinks = this.admit(wanted, a.level, a.titleVi);
+      const sinks = this.admit(wanted, a.level, { vi: a.titleVi, en: a.titleEn });
       if (sinks.length === 0) return;
       this.track(this.deliver(id, alert, sinks));
     } catch (err) {
@@ -122,14 +122,14 @@ export class Alerts {
   }
 
   /** Applies the per-minute caps. Returns the sinks that may send now; the rest count as held for the window's summary. */
-  private admit(wanted: AlertSink[], level: AlertLevel, title: string): AlertSink[] {
+  private admit(wanted: AlertSink[], level: AlertLevel, title: { vi: string; en: string }): AlertSink[] {
     if (wanted.length === 0) return [];
     const limits = this.d.limits?.() ?? DEFAULT_LIMITS;
     const nowMs = this.d.clock.now().getTime();
     if (this.win && nowMs >= this.win.end) this.closeWindow();
     if (!this.win) {
       const end = (Math.floor(nowMs / WINDOW_MS) + 1) * WINDOW_MS;
-      const w = { end, total: 0, critical: 0, heldCritical: new Map<string, string[]>(), perSink: new Map<string, number>(), held: new Map<string, number>(), cancel: () => {} };
+      const w = { end, total: 0, critical: 0, heldCritical: new Map<string, { vi: string; en: string }[]>(), perSink: new Map<string, number>(), held: new Map<string, number>(), cancel: () => {} };
       w.cancel = this.d.clock.setTimer(new Date(end), () => { if (this.win === w) this.closeWindow(); });
       this.win = w;
     }
@@ -174,8 +174,8 @@ export class Alerts {
       if (!sink || n === 0) continue;
       const summary: Alert = {
         level: "warn", key: "alerts-held", titleVi: "Cảnh báo bị giữ lại", titleEn: "Alerts held back",
-        detailVi: `Đã có thêm ${n} cảnh báo bị giữ lại — xem Bảng điều khiển, mục Bảo trì, phần “Lỗi và cảnh báo gần đây”.${criticalNote(w.heldCritical.get(name), "Cảnh báo nghiêm trọng bị giữ lại")}`,
-        detailEn: `${n} more alerts were held back — see the dashboard, Maintenance, “Recent errors and alerts”.${criticalNote(w.heldCritical.get(name), "Critical alerts held back")}`,
+        detailVi: `Đã có thêm ${n} cảnh báo bị giữ lại — xem Bảng điều khiển, mục Bảo trì, phần “Lỗi và cảnh báo gần đây”.${criticalNote(w.heldCritical.get(name)?.map((x) => x.vi), "Cảnh báo nghiêm trọng bị giữ lại")}`,
+        detailEn: `${n} more alerts were held back — see the dashboard, Maintenance, “Recent errors and alerts”.${criticalNote(w.heldCritical.get(name)?.map((x) => x.en), "Critical alerts held back")}`,
         at: this.d.clock.now(),
       };
       this.track(

@@ -14,7 +14,7 @@ import { registerPipelineSettings } from "../pipeline/settings.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import { registerUpdateSettings } from "../settings/update-settings.js";
 import type { Clock } from "../time/clock.js";
-import { describeDriftVi, measureClockDrift, MAX_CLOCK_DRIFT_MS } from "./clock-drift.js";
+import { describeDriftEn, describeDriftVi, measureClockDrift, MAX_CLOCK_DRIFT_MS } from "./clock-drift.js";
 
 export const CORE_MAINTENANCE_ID = "core-maintenance";
 const DAY_MS = 86_400_000;
@@ -60,7 +60,7 @@ export type MaintenanceDeps = {
   aiProbe?: () => Promise<{ ok: boolean; detail: string }>;
   fetchImpl: typeof fetch;
   /** The dispatcher's clock-sanity hold (`null` releases it). */
-  holdFamily: (reason: string | null) => void;
+  holdFamily: (reason: string | null, reasonEn?: string) => void;
   version?: string;
   hostName?: string;
 };
@@ -106,15 +106,14 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
     }
     const max = deps.settings().maxClockDriftMinutes * 60_000;
     if (Math.abs(r.driftMs) > max) {
-      const reason = `đồng hồ máy ${describeDriftVi(r.driftMs)}`;
-      deps.holdFamily(reason);
+      deps.holdFamily(`đồng hồ máy ${describeDriftVi(r.driftMs)}`, `the computer's clock is ${describeDriftEn(r.driftMs)}`);
       deps.alerts.raise({
         level: "warn",
         key: "clock.drift",
         titleVi: "Đồng hồ máy tính bị lệch",
         detailVi: `Đồng hồ máy ${describeDriftVi(r.driftMs)} so với giờ chuẩn. Bot tạm giữ tin gửi phụ huynh và học sinh cho tới khi giờ đúng lại. Hãy chỉnh giờ Windows (Cài đặt → Thời gian → Đồng bộ ngay).`,
         titleEn: "The computer's clock is wrong",
-        detailEn: `The computer's clock is ${Math.round(Math.abs(r.driftMs) / 60_000)} minutes ${r.driftMs > 0 ? "fast" : "slow"}. The bot holds messages to parents and students until the time is right again. Fix the Windows time (Settings → Time → Sync now).`,
+        detailEn: `The computer's clock is ${describeDriftEn(r.driftMs)}. The bot holds messages to parents and students until the time is right again. Fix the Windows time (Settings → Time → Sync now).`,
       });
     } else {
       deps.holdFamily(null);

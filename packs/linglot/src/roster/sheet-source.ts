@@ -11,7 +11,7 @@ export interface RosterSource {
 
 /** The source cannot be used yet (no key, no link for the class). Not a failure: the import reports it and does nothing. */
 export class RosterNotConfigured extends Error {
-  constructor(readonly messageVi: string) {
+  constructor(readonly messageVi: string, readonly messageEn: string) {
     super(messageVi);
     this.name = "RosterNotConfigured";
   }
@@ -57,7 +57,7 @@ export class CsvRoster implements RosterSource {
 
   read(classId: string): Promise<RosterEntry[]> {
     const csv = this.files[classId];
-    if (csv === undefined) return Promise.reject(new RosterNotConfigured(`Lớp ${classId} chưa có danh sách.`));
+    if (csv === undefined) return Promise.reject(new RosterNotConfigured(`Lớp ${classId} chưa có danh sách.`, `Class ${classId} has no list yet.`));
     return Promise.resolve(parseDanhSach(parseCsv(csv)));
   }
 }
@@ -95,14 +95,14 @@ export class GoogleSheetRoster implements RosterSource {
 
   private async account(): Promise<ServiceAccount> {
     const raw = await this.o.serviceAccountJson();
-    if (raw === undefined || raw.trim() === "") throw new RosterNotConfigured("Chưa cấu hình khóa Google (GOOGLE_SA_JSON), nên chưa nhập được danh sách lớp.");
+    if (raw === undefined || raw.trim() === "") throw new RosterNotConfigured("Chưa cấu hình khóa Google (GOOGLE_SA_JSON), nên chưa nhập được danh sách lớp.", "No Google key (GOOGLE_SA_JSON) is set up yet, so class lists cannot be imported.");
     try {
       const sa = JSON.parse(raw) as Partial<ServiceAccount>;
       if (typeof sa.client_email === "string" && typeof sa.private_key === "string") return sa as ServiceAccount;
     } catch {
       // falls through to the message below
     }
-    throw new RosterNotConfigured("Khóa Google (GOOGLE_SA_JSON) không đọc được; cần dán lại tệp khóa tài khoản dịch vụ.");
+    throw new RosterNotConfigured("Khóa Google (GOOGLE_SA_JSON) không đọc được; cần dán lại tệp khóa tài khoản dịch vụ.", "The Google key (GOOGLE_SA_JSON) cannot be read; paste the service-account key file again.");
   }
 
   private async accessToken(sa: ServiceAccount): Promise<string> {
@@ -134,7 +134,7 @@ export class GoogleSheetRoster implements RosterSource {
   async read(classId: string): Promise<RosterEntry[]> {
     const sa = await this.account();
     const id = this.o.sheets()[classId];
-    if (id === undefined || id === "") throw new RosterNotConfigured(`Lớp ${classId} chưa có liên kết bảng tính (cài đặt group-registry.sheets).`);
+    if (id === undefined || id === "") throw new RosterNotConfigured(`Lớp ${classId} chưa có liên kết bảng tính (cài đặt group-registry.sheets).`, `Class ${classId} has no spreadsheet link yet (setting group-registry.sheets).`);
     const token = await this.accessToken(sa);
     const base = `${SHEETS}/${encodeURIComponent(id)}`;
     const meta = await this.get<{ sheets?: { properties?: { title?: string } }[] }>(`${base}?fields=sheets.properties.title`, token);

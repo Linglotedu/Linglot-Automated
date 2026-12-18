@@ -13,7 +13,7 @@ class FakeRoster implements RosterSource {
   lists: Record<string, RosterEntry[]> = {};
   read(classId: string): Promise<RosterEntry[]> {
     const l = this.lists[classId];
-    return l ? Promise.resolve(l) : Promise.reject(new RosterNotConfigured(`Lớp ${classId} chưa có liên kết bảng tính.`));
+    return l ? Promise.resolve(l) : Promise.reject(new RosterNotConfigured(`Lớp ${classId} chưa có liên kết bảng tính.`, `Class ${classId} has no spreadsheet link.`));
   }
 }
 const rows = (...names: string[]): RosterEntry[] => names.map((name, i) => ({ name, row: i + 2 }));

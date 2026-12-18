@@ -179,8 +179,12 @@ export class AutoUpdater {
     } finally {
       this.auto = false;
     }
-    if (r.state === "done") await this.notify(`[Thông tin] Linglot đã tự cập nhật lên bản ${r.to ?? "mới"}${r.from ? ` (từ bản ${r.from})` : ""}.`);
-    else if (r.state === "rolled_back" || r.state === "failed") await this.notify(`[Chú ý] Tự cập nhật không thành công: ${r.messageVi}`);
+    if (r.state === "done") {
+      await this.notify(
+        `[Thông tin] Linglot đã tự cập nhật lên bản ${r.to ?? "mới"}${r.from ? ` (từ bản ${r.from})` : ""}.\n\n[Information] Linglot updated itself to version ${r.to ?? "new"}${r.from ? ` (from version ${r.from})` : ""}.`,
+      );
+    }
+    else if (r.state === "rolled_back" || r.state === "failed") await this.notify(`[Chú ý] Tự cập nhật không thành công: ${r.messageVi}\n\n[Attention] The automatic update did not succeed: ${r.messageEn ?? r.messageVi}`);
   }
 
   /**
@@ -189,7 +193,9 @@ export class AutoUpdater {
    */
   async onLauncherRestart(s: UpdateStatus): Promise<void> {
     if (!this.auto) return;
-    await this.notify(`[Thông tin] Tự cập nhật: đang thay trình khởi chạy để cài bản ${s.to ?? "mới"}; việc cập nhật tự tiếp tục sau khi khởi động lại.`);
+    await this.notify(
+      `[Thông tin] Tự cập nhật: đang thay trình khởi chạy để cài bản ${s.to ?? "mới"}; việc cập nhật tự tiếp tục sau khi khởi động lại.\n\n[Information] Automatic update: replacing the launcher to install version ${s.to ?? "new"}; the update carries on by itself after the restart.`,
+    );
   }
 
   private async notify(text: string): Promise<void> {

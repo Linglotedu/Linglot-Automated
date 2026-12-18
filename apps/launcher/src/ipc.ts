@@ -15,6 +15,8 @@ export type UpdateState = "idle" | "checking" | "downloading" | "verifying" | "t
 export type UpdateStatus = {
   state: UpdateState;
   messageVi: string;
+  /** The same in English (a status file from an older launcher has none). */
+  messageEn?: string;
   at: string;
   from?: string;
   to?: string;
@@ -46,6 +48,7 @@ export type RequestHandler = (m: BotRequest) => UpdateStatus | Promise<UpdateSta
 export const idleHandler = (now: () => Date): RequestHandler => () => ({
   state: "idle",
   messageVi: "Chưa có thông tin cập nhật",
+  messageEn: "No update information yet",
   at: now().toISOString(),
 });
 

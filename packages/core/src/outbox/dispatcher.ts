@@ -66,6 +66,7 @@ export class Dispatcher {
   private stopped = new Promise<void>((resolve) => { this.stopSignal = resolve; });
   private unsubscribe: (() => void) | undefined;
   private familyHold: string | undefined;
+  private familyHoldEn: string | undefined;
   private failureStreak = 0;
   private pausedUntil: Date | undefined;
   /** Messages the channel accepted but whose row could not be written yet: id to SentRef. */
@@ -123,8 +124,9 @@ export class Dispatcher {
    * Clock-sanity hold: while a reason is set, family sends stay queued (quiet hours cannot be trusted when the
    * machine's clock is wrong). Control and staff sends go on. `null` releases the hold.
    */
-  holdFamily(reason: string | null): void {
+  holdFamily(reason: string | null, reasonEn?: string): void {
     const next = reason ?? undefined;
+    this.familyHoldEn = next === undefined ? undefined : (reasonEn ?? next);
     if (next === this.familyHold) return;
     this.familyHold = next;
     if (next === undefined) {
@@ -136,6 +138,11 @@ export class Dispatcher {
   /** The current clock-sanity hold reason, if any. */
   familyHoldReason(): string | undefined {
     return this.familyHold;
+  }
+
+  /** The same reason in English. */
+  familyHoldReasonEn(): string | undefined {
+    return this.familyHoldEn;
   }
 
   /** Looks at the queue once and sends at most one item (after the random pause). */

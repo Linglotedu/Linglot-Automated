@@ -63,7 +63,7 @@ function fixtures(): Fixture[] {
 class WeekRoster implements RosterSource {
   read(classId: string): Promise<RosterEntry[]> {
     const names = ROSTERS[classId];
-    if (!names) return Promise.reject(new RosterNotConfigured(`Lớp ${classId} chưa có liên kết bảng tính.`));
+    if (!names) return Promise.reject(new RosterNotConfigured(`Lớp ${classId} chưa có liên kết bảng tính.`, `Class ${classId} has no spreadsheet link.`));
     return Promise.resolve(names.map((name, i) => ({ name, row: i + 2 })));
   }
 }

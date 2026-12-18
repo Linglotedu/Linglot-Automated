@@ -27,7 +27,8 @@ import { FEATURE_ID, type FeatureCtx, type FeatureDef, type JobDef, type PackDef
 import { guardDb } from "./guarded-db.js";
 import { loadTemplates, renderTemplate, TemplateError, type LoadedTemplate } from "./templates.js";
 
-export type LoadReport = { loaded: string[]; failed: { id: string; reasonVi: string }[] };
+/** `reasonVi`/`reasonEn`: why a feature did not load, for people (the admin page, the alert, the control room). */
+export type LoadReport = { loaded: string[]; failed: { id: string; reasonVi: string; reasonEn: string }[] };
 export type HostReport = LoadReport & {
   jobs: { feature: string; job: JobDef }[];
   workflows: { feature: string; workflow: WorkflowDef }[];
@@ -58,7 +59,7 @@ const MAX_REDIRECTS = 5;
 
 export class PluginHost {
   private readonly loaded: string[] = [];
-  private readonly failed: { id: string; reasonVi: string }[] = [];
+  private readonly failed: { id: string; reasonVi: string; reasonEn: string }[] = [];
   private readonly jobs: { feature: string; job: JobDef }[] = [];
   private readonly workflows: { feature: string; workflow: WorkflowDef }[] = [];
   private readonly ctxs = new Map<string, FeatureCtx>();
@@ -103,8 +104,8 @@ export class PluginHost {
     for (const id of enabled) if (!ids.includes(id)) p.log.warn({ feature: id, pack: pack.id }, "enabled feature is not in the pack; ignored");
     const candidates = pack.features.filter((f) => enabled.includes(f.id));
 
-    const failAll = (reasonVi: string, err: string): LoadReport => {
-      for (const f of candidates) this.fail(f.id, reasonVi, err);
+    const failAll = (reasonVi: string, reasonEn: string, err: string): LoadReport => {
+      for (const f of candidates) this.fail(f.id, reasonVi, reasonEn, err);
       return this.summary();
     };
 
@@ -112,7 +113,7 @@ export class PluginHost {
     const ownerOrder = ["core", "ai", packOwner, ...candidates.map((f) => f.id)];
     const packMigrations = pack.migrations.map((m) => ({ ...m, owner: packOwner }));
     const packLint = packMigrations.flatMap((m) => lintAdditive(m.sql));
-    if (packLint.length > 0) return failAll("Cập nhật cơ sở dữ liệu của gói không hợp lệ.", packLint.join("; "));
+    if (packLint.length > 0) return failAll("Cập nhật cơ sở dữ liệu của gói không hợp lệ.", "The pack's database update is not valid.", packLint.join("; "));
     const coreAi = [
       ...(this.opts.coreMigrations ?? []).map((m) => ({ ...m, owner: "core" })),
       ...(this.opts.aiMigrations ?? []).map((m) => ({ ...m, owner: "ai" })),
@@ -122,7 +123,7 @@ export class PluginHost {
     const broken = base.failures.find((f) => f.owner === "core" || f.owner === "ai");
     if (broken) throw new MigrationError(broken.owner, broken.id, broken.error);
     const packFailure = base.failures.find((f) => f.owner === packOwner);
-    if (packFailure) return failAll("Cập nhật cơ sở dữ liệu của gói thất bại.", packFailure.error.message);
+    if (packFailure) return failAll("Cập nhật cơ sở dữ liệu của gói thất bại.", "The pack's database update failed.", packFailure.error.message);
 
     // The pack names its defaults file; in a release bundle the file is `assets/config/<pack id>.yaml`.
     const bundled = join(p.assetsRoot, "config", `${pack.id}.yaml`);
@@ -132,7 +133,7 @@ export class PluginHost {
       try {
         yaml = loadDefaultsYaml(yamlPath);
       } catch (e) {
-        return failAll("Không đọc được tệp cài đặt mặc định của gói.", msgOf(e));
+        return failAll("Không đọc được tệp cài đặt mặc định của gói.", "The pack's default settings file could not be read.", msgOf(e));
       }
     }
 
@@ -140,7 +141,7 @@ export class PluginHost {
     try {
       services = pack.services(this.scoped(candidates));
     } catch (e) {
-      return failAll("Không khởi tạo được các dịch vụ chung của gói.", msgOf(e));
+      return failAll("Không khởi tạo được các dịch vụ chung của gói.", "The pack's shared services could not be set up.", msgOf(e));
     }
 
     // Validate every feature (no side effects), then migrate the valid ones together.
@@ -151,7 +152,7 @@ export class PluginHost {
     for (const def of candidates) {
       const checked = this.validate(def, yaml?.values[def.id], ids, seenIds, claimedActions, packEvents);
       seenIds.add(def.id);
-      if ("reasonVi" in checked) this.fail(def.id, checked.reasonVi, checked.reasonVi);
+      if ("reasonVi" in checked) this.fail(def.id, checked.reasonVi, checked.reasonEn, checked.reasonEn);
       else {
         for (const a of def.actions ?? []) claimedActions.add(a.id);
         prepared.push({ def, ...checked });
@@ -165,14 +166,14 @@ export class PluginHost {
     for (const x of prepared) {
       const err = migrationFailed.get(x.def.id);
       if (err !== undefined) {
-        this.fail(x.def.id, "Cập nhật cơ sở dữ liệu của tính năng thất bại.", err);
+        this.fail(x.def.id, "Cập nhật cơ sở dữ liệu của tính năng thất bại.", "The feature's database update failed.", err);
         continue;
       }
       try {
         this.register(x, pack, services);
         this.loaded.push(x.def.id);
       } catch (e) {
-        this.fail(x.def.id, `Không đăng ký được tính năng: ${msgOf(e)}`, msgOf(e));
+        this.fail(x.def.id, `Không đăng ký được tính năng: ${msgOf(e)}`, `The feature could not be registered: ${msgOf(e)}`, msgOf(e));
       }
     }
     return this.summary();
@@ -235,8 +236,8 @@ export class PluginHost {
     };
   }
 
-  private fail(id: string, reasonVi: string, detail: string): void {
-    this.failed.push({ id, reasonVi });
+  private fail(id: string, reasonVi: string, reasonEn: string, detail: string): void {
+    this.failed.push({ id, reasonVi, reasonEn });
     this.platform.log.error({ feature: id, reason: detail }, "feature failed to load");
   }
 
@@ -248,54 +249,57 @@ export class PluginHost {
     seenIds: Set<string>,
     claimedActions: Set<string>,
     packEvents: Set<string>,
-  ): { reasonVi: string } | Omit<Prepared, "def"> {
-    const reject = (reasonVi: string): { reasonVi: string } => ({ reasonVi });
+  ): { reasonVi: string; reasonEn: string } | Omit<Prepared, "def"> {
+    const reject = (reasonVi: string, reasonEn: string): { reasonVi: string; reasonEn: string } => ({ reasonVi, reasonEn });
     const p = this.platform;
-    if (!FEATURE_ID.test(def.id)) return reject(`Mã tính năng "${def.id}" không hợp lệ (chỉ dùng chữ thường, số và dấu gạch ngang).`);
-    if (seenIds.has(def.id)) return reject(`Mã tính năng "${def.id}" bị trùng.`);
+    if (!FEATURE_ID.test(def.id)) return reject(`Mã tính năng "${def.id}" không hợp lệ (chỉ dùng chữ thường, số và dấu gạch ngang).`, `The feature id "${def.id}" is not valid (lower-case letters, digits and hyphens only).`);
+    if (seenIds.has(def.id)) return reject(`Mã tính năng "${def.id}" bị trùng.`, `The feature id "${def.id}" is used twice.`);
     const longer = allIds.find((o) => o.startsWith(`${def.id}-`));
-    if (longer) return reject(`Mã tính năng "${def.id}" là phần đầu của mã "${longer}", nên hai tính năng có thể dùng chung tên bảng.`);
-    if (def.defaultMode !== "shadow") return reject(`Tính năng phải khởi động ở chế độ shadow, không phải "${def.defaultMode}".`);
-    if (def.maxMode !== undefined && rank(def.maxMode) < rank(def.defaultMode)) return reject(`Chế độ tối đa "${def.maxMode}" thấp hơn chế độ mặc định.`);
+    if (longer) return reject(`Mã tính năng "${def.id}" là phần đầu của mã "${longer}", nên hai tính năng có thể dùng chung tên bảng.`, `The feature id "${def.id}" is the start of "${longer}", so the two features could share table names.`);
+    if (def.defaultMode !== "shadow") return reject(`Tính năng phải khởi động ở chế độ shadow, không phải "${def.defaultMode}".`, `A feature must start in shadow mode, not "${def.defaultMode}".`);
+    if (def.maxMode !== undefined && rank(def.maxMode) < rank(def.defaultMode)) return reject(`Chế độ tối đa "${def.maxMode}" thấp hơn chế độ mặc định.`, `The highest mode "${def.maxMode}" is below the default mode.`);
 
     const actionIds = new Set<string>();
     for (const a of def.actions ?? []) {
-      if (a.feature !== def.id) return reject(`Thao tác "${a.id}" thuộc tính năng "${a.feature}", không phải "${def.id}".`);
-      if (actionIds.has(a.id) || claimedActions.has(a.id) || p.commands.has(a.id)) return reject(`Thao tác "${a.id}" bị trùng.`);
+      if (a.feature !== def.id) return reject(`Thao tác "${a.id}" thuộc tính năng "${a.feature}", không phải "${def.id}".`, `Action "${a.id}" belongs to feature "${a.feature}", not "${def.id}".`);
+      if (actionIds.has(a.id) || claimedActions.has(a.id) || p.commands.has(a.id)) return reject(`Thao tác "${a.id}" bị trùng.`, `Action "${a.id}" is used twice.`);
       actionIds.add(a.id);
     }
     const observerIds = new Set<string>();
     for (const o of def.observers ?? []) {
-      if (observerIds.has(o.id)) return reject(`Bộ quan sát "${o.id}" bị trùng.`);
+      if (observerIds.has(o.id)) return reject(`Bộ quan sát "${o.id}" bị trùng.`, `Observer "${o.id}" is used twice.`);
       observerIds.add(o.id);
-      if (!(CORE_EVENT_NAMES as readonly string[]).includes(o.on) && !packEvents.has(o.on)) return reject(`Bộ quan sát "${o.id}" theo dõi sự kiện không có: "${o.on}".`);
+      if (!(CORE_EVENT_NAMES as readonly string[]).includes(o.on) && !packEvents.has(o.on)) return reject(`Bộ quan sát "${o.id}" theo dõi sự kiện không có: "${o.on}".`, `Observer "${o.id}" listens to an event that does not exist: "${o.on}".`);
     }
     const jobIds = new Set<string>();
     for (const j of def.jobs ?? []) {
-      if (jobIds.has(j.id)) return reject(`Công việc định kỳ "${j.id}" bị trùng.`);
+      if (jobIds.has(j.id)) return reject(`Công việc định kỳ "${j.id}" bị trùng.`, `Scheduled job "${j.id}" is used twice.`);
       jobIds.add(j.id);
     }
 
     const migrations: Migration[] = [];
     const migrationIds = new Set<string>();
     for (const m of def.migrations ?? []) {
-      if (migrationIds.has(m.id)) return reject(`Bản cập nhật cơ sở dữ liệu "${m.id}" bị trùng.`);
+      if (migrationIds.has(m.id)) return reject(`Bản cập nhật cơ sở dữ liệu "${m.id}" bị trùng.`, `Database update "${m.id}" is used twice.`);
       migrationIds.add(m.id);
       const problems = [...lintAdditive(m.sql), ...lintFeatureTables(m.sql, def.id, allIds)];
-      if (problems.length > 0) return reject(`Bản cập nhật cơ sở dữ liệu "${m.id}" không hợp lệ: ${problems.join("; ")}.`);
+      if (problems.length > 0) return reject(`Bản cập nhật cơ sở dữ liệu "${m.id}" không hợp lệ: ${problems.join("; ")}.`, `Database update "${m.id}" is not valid: ${problems.join("; ")}.`);
       migrations.push({ ...m, owner: def.id });
     }
 
     const defaults = deepMerge(def.settings.defaults, yamlValues);
     const parsed = def.settings.schema.safeParse(defaults);
-    if (!parsed.success) return reject(`Cài đặt mặc định không hợp lệ: ${parsed.error.issues.map((i) => `${i.path.join(".") || "(chung)"}: ${i.message}`).join("; ")}.`);
+    if (!parsed.success) {
+      const issues = (whole: string): string => parsed.error.issues.map((i) => `${i.path.join(".") || whole}: ${i.message}`).join("; ");
+      return reject(`Cài đặt mặc định không hợp lệ: ${issues("(chung)")}.`, `The default settings are not valid: ${issues("(whole)")}.`);
+    }
 
     let templates: LoadedTemplate[] = [];
     if (def.templatesDir !== undefined) {
       try {
         templates = loadTemplates(isAbsolute(def.templatesDir) ? def.templatesDir : join(p.assetsRoot, def.templatesDir));
       } catch (e) {
-        return reject(`Mẫu tin nhắn lỗi: ${msgOf(e)}`);
+        return reject(`Mẫu tin nhắn lỗi: ${msgOf(e)}`, `A message template is broken: ${msgOf(e)}`);
       }
     }
     const owned = new Set(migrations.flatMap((m) => createdTables(m.sql)));

@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
-import { compose, createLauncherLink, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureVi } from "@linglot/runtime";
+import { compose, createLauncherLink, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_EN, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureEn, startFailureVi } from "@linglot/runtime";
 import { createQrHolder, startAdminForBot, startMovedAdmin } from "./admin.js";
 import { fileLog, loadOptions, type Command } from "./common.js";
 
@@ -18,7 +18,7 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   if (isMoved(liveDir)) {
     env.err(MOVED_MESSAGE_VI);
     if (dryRun) return 2;
-    writeFailedHeartbeat(join(liveDir, "health.json"), { at: env.clock.now(), reasonVi: MOVED_MESSAGE_VI, version: env.version });
+    writeFailedHeartbeat(join(liveDir, "health.json"), { at: env.clock.now(), reasonVi: MOVED_MESSAGE_VI, reasonEn: MOVED_MESSAGE_EN, version: env.version });
     // No bot runs here any more, but the page stays up so the move file can still be downloaded (exit 2 afterwards).
     let machine: MachineConfig | undefined;
     try {
@@ -71,7 +71,7 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   } catch (err) {
     const reasonVi = startFailureVi(err);
     log.error({ err: err instanceof Error ? err.message : String(err) }, "machine config could not be read");
-    writeFailedHeartbeat(join(dataDir, "health.json"), { at: env.clock.now(), reasonVi, version: env.version });
+    writeFailedHeartbeat(join(dataDir, "health.json"), { at: env.clock.now(), reasonVi, reasonEn: startFailureEn(err), version: env.version });
     env.err(reasonVi);
     await cleanup();
     return 1;

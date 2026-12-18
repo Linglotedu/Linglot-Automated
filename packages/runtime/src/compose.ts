@@ -60,8 +60,10 @@ export type BotStatus = {
   queue: { queued: number; drafts: number };
   features: LoadReport;
   familyHold?: string;
-  /** Why the bot is not working normally (`needs-attention`, `failed`). */
+  familyHoldEn?: string;
+  /** Why the bot is not working normally (`needs-attention`, `failed`), in Vietnamese and English. */
   reasonVi?: string;
+  reasonEn?: string;
   /** The daily automatic update (setting scope `updates`), for the launcher. */
   updates?: { auto: boolean; at: string };
   /** A broadcast is going out (one in state `running`). */
@@ -102,17 +104,17 @@ export type Bot = {
   services: BotServices;
 };
 
-/** compose refused to build a bot (moved data folder, another bot running). `messageVi` is for people. */
+/** compose refused to build a bot (moved data folder, another bot running). `messageVi`/`messageEn` are for people. */
 export class BotRefusedError extends Error {
-  constructor(readonly reason: "moved" | "locked", readonly messageVi: string) {
+  constructor(readonly reason: "moved" | "locked", readonly messageVi: string, readonly messageEn: string) {
     super(`Bot refused to start: ${reason}`);
     this.name = "BotRefusedError";
   }
 }
 
-/** The bot could not start. `reasonVi` is what `health.json`, the launcher and the admin page show. */
+/** The bot could not start. `reasonVi`/`reasonEn` are what `health.json`, the launcher and the admin page show. */
 export class BotStartError extends Error {
-  constructor(readonly kind: "config" | "database" | "migration" | "other", readonly reasonVi: string, options?: { cause?: unknown }) {
+  constructor(readonly kind: "config" | "database" | "migration" | "other", readonly reasonVi: string, readonly reasonEn: string, options?: { cause?: unknown }) {
     super(`Bot could not start (${kind}): ${reasonVi}`, options);
     this.name = "BotStartError";
   }
@@ -129,6 +131,14 @@ export function startFailureVi(err: unknown): string {
   return `Bot không khởi động được: ${msgOf(err)}`;
 }
 
+/** The English reason for a start-up failure (beside `startFailureVi`). */
+export function startFailureEn(err: unknown): string {
+  if (err instanceof BotRefusedError) return err.messageEn;
+  if (err instanceof BotStartError) return err.reasonEn;
+  if (err instanceof MigrationError) return `A database update failed (${err.owner}/${err.id}): ${msgOf(err.cause)}. Tell Tri; the backup taken before the update is still there.`;
+  return `The bot could not start: ${msgOf(err)}`;
+}
+
 /** Process exit code for a start-up failure: 2 moved (the launcher idles), 3 locked (it retries after back-off), 1 anything else. */
 export function startExitCode(err: unknown): number {
   if (err instanceof BotRefusedError) return err.reason === "moved" ? 2 : 3;
@@ -140,7 +150,7 @@ export function loadMachineConfigVi(dataDir: string): MachineConfig {
   try {
     return loadMachineConfig(dataDir);
   } catch (err) {
-    throw new BotStartError("config", `Không đọc được tệp cấu hình máy (machine.yaml): ${msgOf(err)}`, { cause: err });
+    throw new BotStartError("config", `Không đọc được tệp cấu hình máy (machine.yaml): ${msgOf(err)}`, `The machine's configuration file (machine.yaml) could not be read: ${msgOf(err)}`, { cause: err });
   }
 }
 
@@ -158,6 +168,7 @@ function writePendingAlert(dataDir: string, now: Date, a: { key: string; titleVi
 }
 
 export const MOVED_MESSAGE_VI = "Dữ liệu trên máy này đã được chuyển sang máy khác (có tệp MOVED.txt). Bot không chạy ở đây nữa. Xóa MOVED.txt nếu thật sự muốn chạy lại trên máy này.";
+export const MOVED_MESSAGE_EN = "The data on this computer has moved to another computer (there is a MOVED.txt file). The bot no longer runs here. Delete MOVED.txt only if it really should run on this computer again.";
 
 /** Sends nothing to Zalo; the outbox still records the message as sent (dry run). */
 function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Channel {
@@ -221,7 +232,7 @@ export async function compose(o: ComposeOptions): Promise<Bot> {
     // A refused lock belongs to the bot that holds it: its health.json is not ours to overwrite.
     if (!(err instanceof BotRefusedError && err.reason === "locked")) {
       try {
-        writeFailedHeartbeat(join(o.dataDir, "health.json"), { at: o.clock.now(), reasonVi: startFailureVi(err), version: o.version ?? DEV_VERSION });
+        writeFailedHeartbeat(join(o.dataDir, "health.json"), { at: o.clock.now(), reasonVi: startFailureVi(err), reasonEn: startFailureEn(err), version: o.version ?? DEV_VERSION });
       } catch {
         // the folder may not be writable; the error is still thrown
       }
@@ -234,18 +245,22 @@ const DEV_VERSION = "0.0.0-dev";
 
 async function composeBot(o: ComposeOptions): Promise<Bot> {
   const { dataDir, clock } = o;
-  if (isMoved(dataDir)) throw new BotRefusedError("moved", MOVED_MESSAGE_VI);
+  if (isMoved(dataDir)) throw new BotRefusedError("moved", MOVED_MESSAGE_VI, MOVED_MESSAGE_EN);
   let lock: BotLock;
   try {
     lock = acquireBotLock(dataDir, { startedAt: clock.now().toISOString() });
   } catch (err) {
-    if (err instanceof Error && "messageVi" in err) throw new BotRefusedError("locked", (err as Error & { messageVi: string }).messageVi);
+    if (err instanceof Error && "messageVi" in err) {
+      const locked = err as Error & { messageVi: string; messageEn?: string };
+      throw new BotRefusedError("locked", locked.messageVi, locked.messageEn ?? locked.messageVi);
+    }
     throw err;
   }
 
   const version = o.version ?? DEV_VERSION;
   let phase: BotPhase = "starting";
   let reasonVi: string | undefined;
+  let reasonEn: string | undefined;
   let features: LoadReport = { loaded: [], failed: [] };
   let dispatcherRef: Dispatcher | undefined;
   let dbRef: Db | undefined;
@@ -256,11 +271,12 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const channel = o.channel.status();
     const live: BotPhase = phase === "running" && channel.needsQr ? "needs-qr" : phase;
     const hold = dispatcherRef?.familyHoldReason();
+    const holdEn = dispatcherRef?.familyHoldReasonEn();
     return {
       phase: live, version, pid: process.pid, dryRun: o.dryRun, channel,
       queue: { queued: count("queued"), drafts: count("draft") }, features,
-      ...(hold !== undefined ? { familyHold: hold } : {}),
-      ...(reasonVi !== undefined ? { reasonVi } : {}),
+      ...(hold !== undefined ? { familyHold: hold, familyHoldEn: holdEn ?? hold } : {}),
+      ...(reasonVi !== undefined ? { reasonVi, reasonEn: reasonEn ?? reasonVi } : {}),
       ...(updatesRef && dbRef ? { updates: ((u) => ({ auto: u.auto, at: u.autoAt }))(updatesRef()), broadcasting: broadcasting() } : {}),
     };
   };
@@ -307,7 +323,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         logger.warn({ err: msgOf(err) }, "integrity alert could not be sent");
       }
       writePendingAlert(dataDir, clock.now(), alert);
-      throw new BotStartError("database", DB_BROKEN_VI);
+      throw new BotStartError("database", DB_BROKEN_VI, DB_BROKEN_EN);
     }
     if (!db) throw new Error("database not open");
     await sweepStaging(dataDir, clock);
@@ -451,7 +467,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       getSecret, hasAiKey,
       ...(aiProbe ? { aiProbe } : {}),
       fetchImpl: o.fetchImpl ?? fetch,
-      holdFamily: (reason) => dispatcher.holdFamily(reason),
+      holdFamily: (reason, reasonEn) => dispatcher.holdFamily(reason, reasonEn),
       version, hostName: machine.host,
     });
 
@@ -472,7 +488,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     heartbeat.beat();
     for (const w of plugins.report().workflows) workflows.register(w.workflow);
     for (const f of features.failed) {
-      alerts.raise({ level: "warn", key: `feature-failed:${f.id}`, titleVi: `Tính năng ${f.id} không nạp được`, detailVi: f.reasonVi, titleEn: `Feature ${f.id} did not load`, detailEn: f.reasonVi });
+      alerts.raise({ level: "warn", key: `feature-failed:${f.id}`, titleVi: `Tính năng ${f.id} không nạp được`, detailVi: f.reasonVi, titleEn: `Feature ${f.id} did not load`, detailEn: f.reasonEn });
     }
 
     const pipeline = new Pipeline({
@@ -570,6 +586,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
           if (phase === "running") {
             phase = "needs-attention";
             reasonVi = `Kênh Zalo không khởi động được: ${msgOf(err)}`;
+            reasonEn = `The Zalo channel did not start: ${msgOf(err)}`;
             heartbeat.beat();
           }
           alerts.raise({ level: "critical", key: "channel.start", titleVi: "Không kết nối được Zalo", detailVi: `Kênh Zalo không khởi động được: ${msgOf(err)}`, titleEn: "Could not connect to Zalo", detailEn: `The Zalo channel did not start: ${msgOf(err)}` });

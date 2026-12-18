@@ -314,10 +314,11 @@ export class Supervisor {
   private noGoodVersion(): void {
     const now = this.timers.now();
     const reasonVi = "Không có bản Linglot nào chạy được trên máy này (bản lỗi hoặc thiếu tệp). Bot chưa chạy; báo Tri ngay.";
+    const reasonEn = "No Linglot version on this computer can run (faulty or missing files). The bot is not running; tell Tri now.";
     try {
       mkdirSync(this.dataDir, { recursive: true });
       const body = `${JSON.stringify({
-        at: new Date(now).toISOString(), version: "", pid: process.pid, phase: "failed", state: "no-good-version", reasonVi,
+        at: new Date(now).toISOString(), version: "", pid: process.pid, phase: "failed", state: "no-good-version", reasonVi, reasonEn,
         channel: { connected: false }, queue: { queued: 0, drafts: 0 }, features: { loaded: [], failed: [] },
       }, null, 2)}\n`;
       writeFileSync(join(this.dataDir, "health.json.tmp"), body);
@@ -329,7 +330,7 @@ export class Supervisor {
     // Until it is known to have gone out, the next try is in 5 minutes; a sent line holds for an hour.
     this.noVersionNotifiedAt = now - HOUR + 5 * MINUTE;
     this.log("no good version to run; telling Telegram directly");
-    void Promise.resolve(this.o.notify?.(`[Nghiêm trọng] Bot Linglot không chạy được\n${reasonVi}`))
+    void Promise.resolve(this.o.notify?.(`[Nghiêm trọng] Bot Linglot không chạy được\n${reasonVi}\n\n[Critical] The Linglot bot cannot run\n${reasonEn}`))
       .then((sent) => {
         if (sent !== false) this.noVersionNotifiedAt = now;
       })

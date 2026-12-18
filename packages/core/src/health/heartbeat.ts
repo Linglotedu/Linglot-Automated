@@ -21,8 +21,10 @@ export type HealthStatus = {
   features: LoadReport;
   /** Set while family sends are held because the machine's clock is not trusted. */
   familyHold?: string;
-  /** Why the bot is not working normally (phase `failed` or `needs-attention`), for people. */
+  familyHoldEn?: string;
+  /** Why the bot is not working normally (phase `failed` or `needs-attention`), for people; `reasonEn` in English. */
   reasonVi?: string;
+  reasonEn?: string;
   /** The daily automatic update as set on this machine (setting scope `updates`); the launcher schedules by it. */
   updates?: { auto: boolean; at: string };
   /** True while a broadcast is going out: the launcher's automatic update waits for the next day. */
@@ -30,9 +32,9 @@ export type HealthStatus = {
 };
 
 /** Writes a `failed` heartbeat: the bot could not start and `reasonVi` says why (launcher, admin page, doctor read it). */
-export function writeFailedHeartbeat(file: string, o: { at: Date; reasonVi: string; version?: string; pid?: number }): void {
+export function writeFailedHeartbeat(file: string, o: { at: Date; reasonVi: string; reasonEn: string; version?: string; pid?: number }): void {
   writeHeartbeat(file, {
-    at: o.at.toISOString(), version: o.version ?? "", pid: o.pid ?? process.pid, phase: "failed", reasonVi: o.reasonVi,
+    at: o.at.toISOString(), version: o.version ?? "", pid: o.pid ?? process.pid, phase: "failed", reasonVi: o.reasonVi, reasonEn: o.reasonEn,
     channel: { connected: false }, queue: { queued: 0, drafts: 0 }, features: { loaded: [], failed: [] },
   });
 }

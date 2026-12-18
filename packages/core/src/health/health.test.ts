@@ -172,7 +172,7 @@ describe("doctor", () => {
     const lines = await runDoctor({
       dataDir: dir, clock, fetchImpl: dateFetch(new Date(T0.getTime() + 10 * 60_000).toUTCString()), backupCopyDir: "E:\\sao lưu",
       secrets: secrets({ GITHUB_READ_TOKEN: "g" }, { GITHUB_READ_TOKEN: { setAt: T0.toISOString(), expiresAt: "2027-01-05" } }),
-      settingsProblems: () => Promise.resolve([{ scope: "outbox", path: "x", classId: "", problem: "invalid", messageVi: "Cài đặt \"outbox.x\" sai." }]),
+      settingsProblems: () => Promise.resolve([{ scope: "outbox", path: "x", classId: "", problem: "invalid", messageVi: "Cài đặt \"outbox.x\" sai.", messageEn: "Setting \"outbox.x\" is wrong." }]),
     });
     const text = formatDoctor(lines);
     expect(text).toContain("✗ Nhịp tim cuối cách đây 10 phút");

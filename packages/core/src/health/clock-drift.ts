@@ -27,6 +27,13 @@ export async function measureClockDrift(o: { fetchImpl: typeof fetch; clock: Pic
 }
 
 /** "5 phút", "40 giây": for Vietnamese messages. */
+/** "5 minutes fast" / "30 seconds slow". */
+export function describeDriftEn(driftMs: number): string {
+  const abs = Math.abs(driftMs);
+  const amount = abs >= 60_000 ? `${Math.round(abs / 60_000)} minutes` : `${Math.round(abs / 1000)} seconds`;
+  return `${amount} ${driftMs >= 0 ? "fast" : "slow"}`;
+}
+
 export function describeDriftVi(driftMs: number): string {
   const abs = Math.abs(driftMs);
   const amount = abs >= 60_000 ? `${Math.round(abs / 60_000)} phút` : `${Math.round(abs / 1000)} giây`;

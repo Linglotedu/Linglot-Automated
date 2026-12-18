@@ -7,10 +7,12 @@ export const LOCK_FILE = "bot.lock";
 /** Thrown when another live bot already holds `data/bot.lock`. */
 export class BotLockedError extends Error {
   readonly messageVi: string;
+  readonly messageEn: string;
   constructor(readonly pid: number, readonly startedAt: string) {
     super(`Another bot (pid ${pid}, started ${startedAt}) is running on this data folder`);
     this.name = "BotLockedError";
     this.messageVi = `Đã có một bot khác đang chạy trên thư mục dữ liệu này (tiến trình ${pid}, bắt đầu ${startedAt}). Chỉ được chạy một bot cho mỗi tài khoản.`;
+    this.messageEn = `Another bot is already running on this data folder (process ${pid}, started ${startedAt}). Only one bot may run per account.`;
   }
 }
 

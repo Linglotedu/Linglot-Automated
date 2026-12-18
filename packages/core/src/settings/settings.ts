@@ -8,7 +8,7 @@ export const zTime = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/, "HH:mm");
 /** ISO weekday: 1 = Monday ... 7 = Sunday. */
 export const zWeekday = z.number().int().min(1).max(7);
 
-/** A setting was rejected. `messageVi` is meant for the staff, `messageEn` for the log. */
+/** A setting was rejected. `messageVi` and `messageEn` are for people (the admin page shows the reader's language) and the log. */
 export class SettingsError extends Error {
   constructor(
     readonly scope: string,
@@ -40,6 +40,7 @@ export type OverrideProblem = {
   classId: string;
   problem: "unknown-scope" | "invalid" | "unreadable";
   messageVi: string;
+  messageEn: string;
 };
 
 /** How a setting is edited: a plain value of one of these kinds, or JSON for lists and objects. */
@@ -267,24 +268,24 @@ export class SettingsRegistry {
       const name = `${r.scope}.${r.path}${r.class_id ? ` (lớp ${r.class_id})` : ""}`;
       const s = this.scopes.get(r.scope);
       if (!s) {
-        out.push({ ...where, problem: "unknown-scope", messageVi: `Cài đặt "${name}" thuộc nhóm không còn tồn tại; bị bỏ qua.` });
+        out.push({ ...where, problem: "unknown-scope", messageVi: `Cài đặt "${name}" thuộc nhóm không còn tồn tại; bị bỏ qua.`, messageEn: `Setting "${name}" belongs to a group that no longer exists; it is ignored.` });
         continue;
       }
       let value: unknown;
       try {
         value = JSON.parse(r.value_json) as unknown;
       } catch {
-        out.push({ ...where, problem: "unreadable", messageVi: `Cài đặt "${name}" có giá trị không đọc được.` });
+        out.push({ ...where, problem: "unreadable", messageVi: `Cài đặt "${name}" có giá trị không đọc được.`, messageEn: `Setting "${name}" has a value that cannot be read.` });
         continue;
       }
       if (!safePath(r.path)) {
-        out.push({ ...where, problem: "invalid", messageVi: `Tên cài đặt "${name}" không hợp lệ.` });
+        out.push({ ...where, problem: "invalid", messageVi: `Tên cài đặt "${name}" không hợp lệ.`, messageEn: `The setting name "${name}" is not valid.` });
         continue;
       }
       const base = r.class_id === "" ? s.defaults : this.effective<Obj>(r.scope);
       const attempt = this.apply(s.schema, base, r.path, value);
       if (!attempt.ok) {
-        out.push({ ...where, problem: "invalid", messageVi: `Giá trị ${show(value)} của cài đặt "${name}" không còn hợp lệ${attempt.vi ? ` (${attempt.vi})` : ""}.` });
+        out.push({ ...where, problem: "invalid", messageVi: `Giá trị ${show(value)} của cài đặt "${name}" không còn hợp lệ${attempt.vi ? ` (${attempt.vi})` : ""}.`, messageEn: `The value ${show(value)} of setting "${name}" is no longer valid${attempt.en ? ` (${attempt.en})` : ""}.` });
       }
     }
     return out;

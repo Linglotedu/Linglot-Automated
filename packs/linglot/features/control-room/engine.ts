@@ -80,10 +80,10 @@ const FEATURE_NAMES: Record<string, Bi> = {
   "core-pipeline": { vi: "trả lời lệnh", en: "command replies" },
   "core-ask": { vi: "xin duyệt", en: "approval requests" },
   "control-room": { vi: "phòng điều khiển", en: "control room" },
-  "group-registry": { vi: "sổ nhóm", en: "group register" },
+  "group-registry": { vi: "sổ nhóm Zalo", en: "group registry" },
 };
 const featureName = (id: string): Bi => FEATURE_NAMES[id] ?? same(id);
-/** "sổ nhóm: 30 tin" / "group register: 30 messages". */
+/** "sổ nhóm Zalo: 30 tin" / "group registry: 30 messages". */
 const countLine = (name: Bi, n: number): Bi => ({ vi: `${name.vi}: ${n} tin`, en: `${name.en}: ${n} message${n === 1 ? "" : "s"}` });
 
 // --- where a command may be given, and how it is answered -------------------------------------------------------------
@@ -135,9 +135,8 @@ function healthLine(ctx: Ctx): { state: Bi; zalo: Bi; version: string; queued: n
     version: h.version,
     queued: h.queue.queued,
     drafts: h.queue.drafts,
-    // The health reasons are written in Vietnamese only; English readers see them as they are.
-    hold: same(h.familyHold ?? ""),
-    reason: same(h.reasonVi ?? ""),
+    hold: { vi: h.familyHold ?? "", en: h.familyHoldEn ?? h.familyHold ?? "" },
+    reason: { vi: h.reasonVi ?? "", en: h.reasonEn ?? h.reasonVi ?? "" },
   };
 }
 

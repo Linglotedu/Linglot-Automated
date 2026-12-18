@@ -266,7 +266,7 @@ describe("daily automatic update", () => {
       expect(readPointer(root)).toBe(v(2).version);
       expect(calls()).toEqual([`${v(1).version} start`, `${v(2).version} self-test`, `${v(2).version} migrate --dry-run`, `${v(1).version} backup`, `${v(2).version} migrate`, `${v(2).version} start`]);
       expect(statusFile()).toMatchObject({ state: "done", to: v(2).version });
-      expect(sent).toEqual([`[Thông tin] Linglot đã tự cập nhật lên bản ${v(2).version} (từ bản ${v(1).version}).`]);
+      expect(sent).toEqual([`[Thông tin] Linglot đã tự cập nhật lên bản ${v(2).version} (từ bản ${v(1).version}).\n\n[Information] Linglot updated itself to version ${v(2).version} (from version ${v(1).version}).`]);
       expect(new Date(auto.nextAt ?? 0).toISOString()).toBe("2026-12-19T20:00:00.000Z");
     } finally {
       auto.stop();
@@ -306,8 +306,9 @@ describe("runUpdate", () => {
     expect(status.notesVi).toEqual([
       `Bản ${v(4).version}: Sửa lỗi nhắc bài`,
       `Bản ${v(5).version}: Thêm nhắc học phí`,
-      "Thay đổi mặc định đang bị ghi đè trên máy này: outbox.perMinute",
+      "Thay đổi mặc định đang bị ghi đè trên máy này: outbox.perMinute\n\nChanged defaults that this computer overrides: outbox.perMinute",
     ]);
+    expect(status.messageEn).toBe(`Updated to version ${v(5).version}.`);
     expect(readPointer(root)).toBe(v(5).version);
     const zip = published.find((p) => p.bundle.version === v(5).version)!.zip;
     expect(readFileSync(join(root, "versions", v(5).version, "VERIFIED"), "utf8").trim()).toBe(createHash("sha256").update(zip).digest("hex"));
@@ -524,13 +525,13 @@ describe("fix round 1: failures that must leave the old bot safe", () => {
     d.close();
     expect(checkSqliteCopy(ok)).toBeUndefined();
     writeFileSync(join(root, "empty.sqlite"), "");
-    expect(checkSqliteCopy(join(root, "empty.sqlite"))).toBe("tệp rỗng");
+    expect(checkSqliteCopy(join(root, "empty.sqlite"))).toEqual({ vi: "tệp rỗng", en: "empty file" });
     writeFileSync(join(root, "text.sqlite"), "hello, not a database at all");
-    expect(checkSqliteCopy(join(root, "text.sqlite"))).toBe("không phải tệp SQLite");
+    expect(checkSqliteCopy(join(root, "text.sqlite"))?.vi).toBe("không phải tệp SQLite");
     const cut = readFileSync(ok).subarray(0, 100);
     writeFileSync(join(root, "cut.sqlite"), cut);
     expect(checkSqliteCopy(join(root, "cut.sqlite"))).toBeDefined();
-    expect(checkSqliteCopy(join(root, "missing.sqlite"))).toBe("không đọc được tệp");
+    expect(checkSqliteCopy(join(root, "missing.sqlite"))?.en).toBe("the file cannot be read");
   });
 
   it("keeps the old bot running when the pre-update backup fails", async () => {

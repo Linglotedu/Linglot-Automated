@@ -380,7 +380,7 @@ describe("control-room: the morning message", () => {
     expect(digests).toHaveLength(1);
     const text = digests[0] as string;
     expect(text).toContain("Tin nháp hôm qua: 30");
-    expect(text).toContain("sổ nhóm: 30 tin");
+    expect(text).toContain("sổ nhóm Zalo: 30 tin");
     expect(text).toContain("Đã đồng bộ lại danh sách nhóm");
     expect(text).toContain("Đồng hồ máy bị lệch");
     expect(text).not.toContain("Cơ sở dữ liệu lỗi");

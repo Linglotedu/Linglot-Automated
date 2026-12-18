@@ -172,11 +172,11 @@ describe("daily automatic update", () => {
     auto.start();
     timers.advanceTo("2026-12-18T20:00:00Z");
     await auto.idle();
-    expect(sent).toEqual(["[Thông tin] Linglot đã tự cập nhật lên bản 2026.12.19-2 (từ bản 2026.12.18-1)."]);
-    updater.result = { state: "rolled_back", messageVi: "Bản 2026.12.20-3 chạy không ổn (bot không còn báo nhịp); đã quay lại bản 2026.12.19-2. Dữ liệu được giữ nguyên.", at: "", from: "2026.12.19-2", to: "2026.12.20-3" };
+    expect(sent).toEqual(["[Thông tin] Linglot đã tự cập nhật lên bản 2026.12.19-2 (từ bản 2026.12.18-1).\n\n[Information] Linglot updated itself to version 2026.12.19-2 (from version 2026.12.18-1)."]);
+    updater.result = { state: "rolled_back", messageVi: "Bản 2026.12.20-3 chạy không ổn (bot không còn báo nhịp); đã quay lại bản 2026.12.19-2. Dữ liệu được giữ nguyên.", messageEn: "Version 2026.12.20-3 did not run well (the bot stopped sending its heartbeat); back on version 2026.12.19-2. The data is kept.", at: "", from: "2026.12.19-2", to: "2026.12.20-3" };
     timers.advanceTo("2026-12-19T20:00:00Z");
     await auto.idle();
-    expect(sent[1]).toBe("[Chú ý] Tự cập nhật không thành công: Bản 2026.12.20-3 chạy không ổn (bot không còn báo nhịp); đã quay lại bản 2026.12.19-2. Dữ liệu được giữ nguyên.");
+    expect(sent[1]).toBe("[Chú ý] Tự cập nhật không thành công: Bản 2026.12.20-3 chạy không ổn (bot không còn báo nhịp); đã quay lại bản 2026.12.19-2. Dữ liệu được giữ nguyên.\n\n[Attention] The automatic update did not succeed: Version 2026.12.20-3 did not run well (the bot stopped sending its heartbeat); back on version 2026.12.19-2. The data is kept.");
     expect(sent).toHaveLength(2);
   });
 
@@ -201,7 +201,7 @@ describe("daily automatic update", () => {
     auto.start();
     timers.advanceTo("2026-12-18T20:00:00Z");
     await auto.idle();
-    expect(sent).toEqual(["[Thông tin] Tự cập nhật: đang thay trình khởi chạy để cài bản 2026.12.19-2; việc cập nhật tự tiếp tục sau khi khởi động lại."]);
+    expect(sent).toEqual(["[Thông tin] Tự cập nhật: đang thay trình khởi chạy để cài bản 2026.12.19-2; việc cập nhật tự tiếp tục sau khi khởi động lại.\n\n[Information] Automatic update: replacing the launcher to install version 2026.12.19-2; the update carries on by itself after the restart."]);
   });
 
   it("stop() leaves no timer behind", () => {

@@ -517,10 +517,9 @@ export async function importRoster(ctx: Ctx, classId: string): Promise<RosterRun
     rows = await ctx.pack.roster.read(classId);
   } catch (err) {
     if (err instanceof RosterNotConfigured) {
-      // The sheet source explains in Vietnamese only; English readers see that explanation as it is.
-      setRosterStatus(ctx, { vi: `chưa cấu hình: ${err.messageVi}`, en: `not set up: ${err.messageVi}` });
-      ctx.pack.alert({ level: "info", key: "registry-roster-not-configured", titleVi: "Chưa nhập được danh sách lớp", detailVi: err.messageVi, titleEn: "A class list could not be imported", detailEn: err.messageVi });
-      return { status: "not-configured", message: { vi: `Chưa cấu hình: ${err.messageVi}`, en: `Not set up: ${err.messageVi}` } };
+      setRosterStatus(ctx, { vi: `chưa cấu hình: ${err.messageVi}`, en: `not set up: ${err.messageEn}` });
+      ctx.pack.alert({ level: "info", key: "registry-roster-not-configured", titleVi: "Chưa nhập được danh sách lớp", detailVi: err.messageVi, titleEn: "A class list could not be imported", detailEn: err.messageEn });
+      return { status: "not-configured", message: { vi: `Chưa cấu hình: ${err.messageVi}`, en: `Not set up: ${err.messageEn}` } };
     }
     throw err;
   }
