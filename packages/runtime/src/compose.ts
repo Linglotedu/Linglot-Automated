@@ -476,7 +476,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     }
 
     const pipeline = new Pipeline({
-      archive, directory, events, asks, commands, resolver: intents, probe: intents, outbox, settings, pinned, clock, log: logger,
+      archive, directory, events, asks, commands, resolver: intents, probe: intents.exact(), outbox, settings, pinned, clock, log: logger,
       meId: () => o.channel.status().account?.id,
       // The help template lives in the bundle's assets (not beside the code, which is one file in a release).
       help: (ids) => renderHelp(ids, join(o.assetsRoot, "templates")),

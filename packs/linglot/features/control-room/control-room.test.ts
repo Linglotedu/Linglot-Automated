@@ -792,18 +792,18 @@ describe("control-room: English commands and forgiving typing", () => {
     expect(textsTo(t, TEST)).toContain(BODY);
   });
 
-  it("runs a read-only command typed with Telex or VNI residue, missing accents or an English typo", async () => {
+  it("runs a read-only command addressed with Telex or VNI residue, missing accents, an English typo or swapped words", async () => {
     const t = await start();
-    for (const typed of ["trangj thais", "tra5ng tha1i", "trang thai", "staus", "thái trạng"]) await t.say(CONTROL, BQL, typed);
+    for (const typed of ["trangj thais", "tra5ng tha1i", "trang thai", "staus", "thái trạng"]) await t.say(CONTROL, BQL, `Linglot ${typed}`);
     await t.flush();
     expect(statusReplies(t)).toHaveLength(5);
   });
 
   it("asks 'Did you mean…?' when unsure, runs the command on 'đúng', and forgets the question after 10 minutes", async () => {
     const t = await start();
-    await t.say(CONTROL, BQL, "tình hình");
+    await t.say(CONTROL, BQL, "Linglot tình hình");
     await t.flush();
-    expect(latest(t)).toBe("Ý cô là “Trạng thái”? Trả lời 'đúng'.\n\nDid you mean “Status”? Reply 'yes'.");
+    expect(latest(t)).toBe("Ý cô là “Trạng thái”? Trả lời 'đúng'.\n\nDid you mean “Status”? Reply 'correct'.");
     expect(statusReplies(t)).toHaveLength(0);
     await t.say(CONTROL, BQL, "đúng");
     await t.flush();
@@ -813,35 +813,63 @@ describe("control-room: English commands and forgiving typing", () => {
     await t.flush();
     expect(statusReplies(t)).toHaveLength(1);
 
-    await t.say(CONTROL, BQL, "tình hình");
+    await t.say(CONTROL, BQL, "Linglot tình hình");
     await t.run(11 * 60_000);
-    await t.say(CONTROL, BQL, "yes");
+    await t.say(CONTROL, BQL, "correct");
     await t.flush();
     expect(statusReplies(t)).toHaveLength(1);
   });
 
-  it("keeps a question to the person who was asked: someone else's 'yes' does not run it", async () => {
+  it.each(["dạ đúng ạ", "đúng rồi nhé", "Correct.", "vâng, đúng rồi"])("takes the polite answer %j as yes", async (answer) => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.say(CONTROL, BQL, answer);
+    await t.flush();
+    expect(statusReplies(t)).toHaveLength(1);
+  });
+
+  it("never lets a new guess replace an open question when the answer has a yes-word in it", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.say(CONTROL, BQL, "Linglot đúng hướng dẫn");
+    await t.say(CONTROL, BQL, "đúng");
+    await t.flush();
+    expect(statusReplies(t)).toHaveLength(1);
+    expect(textsTo(t, CONTROL).filter((x) => x.includes("Ý cô là"))).toHaveLength(1);
+  });
+
+  it("keeps a question to the person who was asked: someone else's 'correct' does not run it", async () => {
     const t = await start();
     t.bot.services.directory.grantRole("bql-hoa", "bql");
-    await t.say(CONTROL, BQL, "tình hình");
-    await t.say(CONTROL, "bql-hoa", "yes");
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.say(CONTROL, "bql-hoa", "correct");
     await t.flush();
     expect(statusReplies(t)).toHaveLength(0);
+  });
+
+  it("asks no 'Did you mean…?' while an approval waits for that person in that thread: it shows the exact command", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, `gửi các nhóm thử nghiệm: ${BODY}`);
+    await t.flush();
+    await t.say(CONTROL, BQL, "Linglot tình hình");
+    await t.flush();
+    expect(latest(t)).toContain("Ý cô là “Trạng thái”? Lệnh này cần gõ đúng mẫu, ví dụ:\ntrạng thái");
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Trả lời 'đúng'"))).toBe(false);
   });
 
   it("never runs a command with side effects on a guess: it shows the exact command, and changes nothing", async () => {
     const t = await start();
     db().prepare("INSERT INTO f_control_room_held (nonce, payload, release_at, created_at) VALUES ('h1', '{}', ?, ?)").run(new Date(t.clock.now().getTime() + 86_400_000).toISOString(), t.clock.now().toISOString());
-    await t.say(CONTROL, BQL, "huy tin giuu");
+    await t.say(CONTROL, BQL, "Linglot huy tin giuu");
     await t.flush();
     expect(latest(t)).toContain("Ý cô là “Hủy tin giữ”? Lệnh này cần gõ đúng mẫu, ví dụ:\nhủy tin giữ");
     expect(countRows("SELECT COUNT(*) AS n FROM f_control_room_held")).toBe(1);
-    // "yes" to that has nothing to run.
-    await t.say(CONTROL, BQL, "yes");
+    // "đúng" to that has nothing to run.
+    await t.say(CONTROL, BQL, "đúng");
     await t.flush();
     expect(countRows("SELECT COUNT(*) AS n FROM f_control_room_held")).toBe(1);
 
-    await t.say(CONTROL, BQL, `guwir cacs nhoms thuwr nghieemj: ${BODY}`);
+    await t.say(CONTROL, BQL, `Linglot guwir cacs nhoms thuwr nghieemj: ${BODY}`);
     await t.flush();
     expect(latest(t)).toContain("Ý cô là “Gửi thông báo tới các nhóm”?");
     expect(latest(t)).toContain("send to groups B1.7, B2.2: <message>");
@@ -852,7 +880,7 @@ describe("control-room: English commands and forgiving typing", () => {
 
   it("offers both commands on a tie, and the closest commands to an addressed message it does not understand", async () => {
     const t = await start();
-    await t.say(CONTROL, BQL, "send group");
+    await t.say(CONTROL, BQL, "Linglot send group");
     await t.flush();
     expect(latest(t)).toMatch(/^Mình chưa chắc cô muốn lệnh nào:\n- /u);
     expect(latest(t)).toContain("Gửi thông báo tới các nhóm");
@@ -861,13 +889,14 @@ describe("control-room: English commands and forgiving typing", () => {
     expect(latest(t)).toMatch(/^Mình chưa hiểu tin này\. Có phải cô muốn:\n(- .+: .+\n){3}\nI did not understand/u);
   });
 
-  it("stays silent on chatter: unaddressed, from someone without a role, or like no command", async () => {
+  it("stays silent on unaddressed chatter, even from the management and even when it looks like a command", async () => {
     const t = await start();
     const before = textsTo(t, CONTROL).length;
     await t.say(CONTROL, OUTSIDER, "trangj thais");
     await t.say(CONTROL, OUTSIDER, "tình hình");
-    await t.say(CONTROL, BQL, "hôm nay trời đẹp quá");
-    await t.say(CONTROL, BQL, "đúng rồi");
+    for (const chat of ["tình hình", "trangj thais", "vào nhóm chưa", "đường dẫn", "trang trại", "hello", "giữ", "đã gửi chưa", "huy tin giuu", "hôm nay trời đẹp quá", "đúng rồi"]) {
+      await t.say(CONTROL, BQL, chat);
+    }
     await t.flush();
     expect(textsTo(t, CONTROL).slice(before)).toEqual([]);
   });

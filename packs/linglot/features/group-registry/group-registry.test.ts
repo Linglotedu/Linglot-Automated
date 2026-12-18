@@ -424,13 +424,13 @@ describe("group-registry: control-room commands", () => {
     expect(text).toContain("- Nhóm bạn bè");
   });
 
-  it("takes 'unmatched groups' and 'sync groups' in English, runs a mistyped list, and only suggests a mistyped sync", async () => {
+  it("takes 'unmatched groups' and 'sync groups' in English, runs a mistyped list addressed to it, and only suggests a mistyped sync", async () => {
     const t = await start();
     await seed(t);
     await t.say(CONTROL, BQL, "unmatched groups");
     await t.flush();
     expect(sentTexts(t).at(-1)).toContain(`\n\nGroups waiting for confirmation (`);
-    await t.say(CONTROL, BQL, "nhom chuaa khopp");
+    await t.say(CONTROL, BQL, "Linglot nhom chuaa khopp");
     await t.flush();
     expect(sentTexts(t).at(-1)).toContain("Nhóm đang chờ xác nhận (");
     const syncs = (): number => (db().prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'registry.sync' AND status = 'done'").get() as { n: number }).n;
@@ -439,7 +439,7 @@ describe("group-registry: control-room commands", () => {
     await t.flush();
     expect(syncs()).toBe(before + 1);
     expect(sentTexts(t).at(-1)).toContain("Synced ");
-    await t.say(CONTROL, BQL, "dong boo nhomm");
+    await t.say(CONTROL, BQL, "Linglot dong boo nhomm");
     await t.flush();
     expect(syncs()).toBe(before + 1);
     expect(sentTexts(t).at(-1)).toContain("Ý cô là “Đồng bộ nhóm”? Lệnh này cần gõ đúng mẫu, ví dụ:\nđồng bộ nhóm");

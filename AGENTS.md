@@ -124,12 +124,16 @@ Rules the code enforces, and what to do about them:
 - **Forgiving commands.** Give every command its Vietnamese and English phrasings, a `label` and an `example`
   in both languages, and `triggers` (folded phrases). When no pattern matches, the resolver strips Telex/VNI
   residue, collapses repeated letters, allows swapped words and one-letter typos, and compares with the
-  triggers (thresholds `commands.fuzzyConfident` 0.8 and `commands.fuzzySuggest` 0.6). A confident guess runs
-  only a read-only `noConfirm` command that has `guess`; an unsure one asks "Ý cô là “X”? Trả lời 'đúng'"
-  (valid 10 minutes, `commands.suggestionMinutes`, for that person in that thread). A command with side
+  triggers (thresholds `commands.fuzzyConfident` 0.8 and `commands.fuzzySuggest` 0.6). Guessing happens only
+  for a message addressed to the bot; unaddressed messages act on an exact pattern only (`intents.exact()`),
+  whoever writes them. A guess runs only a read-only `noConfirm` command that has `guess`, and only when the
+  text is the whole command (every trigger word, one typo at most in a word of five letters or more, nothing
+  else). A value such a command reads must be a named group (`(?<cls>…)`): it is taken again from the typed
+  words, never from the cleaned text. An unsure match asks "Ý cô là “X”? Trả lời 'đúng'" / "Reply
+  'correct'" (valid 10 minutes, `commands.suggestionMinutes`, for that person in that thread; the answer
+  words never overlap the approval words, and an open approval for that person wins). A command with side
   effects never runs on a guess: the person gets the exact command to type, and its payload is never
-  altered (M21). Approval words stay strict (M25). Suggestions follow the addressedOnly rule: only for a
-  message addressed to the bot or from someone with a role; unaddressed chatter gets nothing.
+  altered (M21). Approval words stay strict (M25).
 - **`noConfirm`** only on read-only actions, or on the first step of a command whose later step asks
   for approval (so the person is asked once). Never on an action that changes something by itself.
 - **Sends** go through `ctx.send` only (the outbox applies limits, quiet hours, shadow drafts and

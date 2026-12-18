@@ -25,7 +25,11 @@ export type PipelineDeps = {
   directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf">;
   events: Pick<EventBus<CoreEvents>, "emit">;
   /** Answers an open ask before observers and intents see the message. */
-  asks: { tryConsume(e: IncomingEvent): boolean };
+  asks: {
+    tryConsume(e: IncomingEvent): boolean;
+    /** True when an approval or question in this thread waits for an answer this person may give (it then wins). */
+    openFor?(threadId: string, senderId: string): boolean;
+  };
   commands: Pick<CommandBus, "run" | "summaries">;
   resolver: IntentResolver;
   /** Rules-only resolver for messages nobody addressed in the control and test groups. It must never call an AI. */
@@ -67,13 +71,24 @@ export function renderCore(name: string, data: Record<string, unknown>, template
 
 const TIMED_OUT = Symbol("timed out");
 
-/** The answers that say yes to "Did you mean…?" (folded, punctuation dropped). Not "ok": that word belongs to approvals. */
-const YES_WORDS = new Set(["dung", "dung roi", "dung vay", "phai", "phai roi", "yes", "yep", "correct", "right"]);
+/**
+ * The answers that say yes to "Did you mean…?" (folded, punctuation and politeness words dropped). None of them is an
+ * approval or rejection word ("ok", "yes", "no" belong to approvals), so an answer can never approve something else.
+ */
+const YES_WORDS = new Set(["dung", "dung vay", "phai", "correct", "right"]);
+/** Politeness particles and vocatives around a short answer ("dạ đúng ạ", "đúng rồi nhé", "Linglot ơi, đúng"). */
+const PARTICLES = new Set(["da", "vang", "a", "oi", "nhe", "nha", "do", "u", "roi", "ha", "em", "co"]);
 /** Two commands this close are a tie: both are offered, nothing is asked. */
 const TIE = 0.06;
 const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
 
 type PendingSuggestion = { action: string; args: unknown; until: number };
+
+/** The folded words of a short answer without punctuation, politeness particles and the bot's names. */
+function answerWords(text: string, names: string[]): string[] {
+  const skip = new Set([...PARTICLES, ...names.map((n) => foldVi(n))]);
+  return foldVi(text).replace(/[^\p{L}\p{N}\s]/gu, " ").split(/\s+/u).filter((w) => w !== "" && !skip.has(w));
+}
 
 /** Every incoming event enters the bot here. */
 export class Pipeline {
@@ -207,7 +222,7 @@ export class Pipeline {
 
     // "đúng" / "yes" to this person's open "Did you mean…?" in this thread runs the command it named (through the bus,
     // which checks the permission again).
-    const confirmed = this.takeSuggestion(e, text);
+    const confirmed = this.takeSuggestion(e, text, me.names);
     if (confirmed === "none") return;
     if (confirmed) {
       const outcome = await this.d.commands.run({ action: confirmed.action, args: confirmed.args, requester, reason: `suggestion confirmed by message ${e.msgId}` });
@@ -219,7 +234,7 @@ export class Pipeline {
     const intent = await resolver.resolve({ text, requester, threadKind: cls === "dm" ? "dm" : cls, allowed });
 
     if (!intent) {
-      this.answerUnknown(e, text, allowed, { known, help: level === "addressed" && (explicit || cls === "dm") });
+      this.answerUnknown(e, text, allowed, { addressed: level === "addressed", help: level === "addressed" && (explicit || cls === "dm"), names: me.names });
       return;
     }
     const outcome = await this.d.commands.run({ action: intent.action, args: intent.args, requester, reason: `message ${e.msgId}` });
@@ -234,8 +249,8 @@ export class Pipeline {
    * The open suggestion this "yes" answers, removed. "none" when the text is a yes with nothing (unexpired) to confirm:
    * it is an answer, never a command to guess at. undefined when the text is no yes.
    */
-  private takeSuggestion(e: IncomingEvent, text: string): PendingSuggestion | "none" | undefined {
-    if (!YES_WORDS.has(foldVi(text).replace(/[.,!?;:"'()]/gu, "").replace(/\s+/gu, " ").trim())) return undefined;
+  private takeSuggestion(e: IncomingEvent, text: string, names: string[]): PendingSuggestion | "none" | undefined {
+    if (!YES_WORDS.has(answerWords(text, names).join(" "))) return undefined;
     const key = `${e.threadId}\u0000${e.senderId}`;
     const open = this.suggestions.get(key);
     this.suggestions.delete(key);
@@ -243,21 +258,27 @@ export class Pipeline {
   }
 
   /**
-   * No command matched. Someone addressing the bot, or someone with a role, gets "Did you mean…?" when one command is
-   * likely (a "yes" then runs a command that may run on a guess; any other only gets the exact command to type), or the
-   * close candidates on a tie. A message addressed to the bot that is like nothing gets the 2–3 closest commands with
-   * examples. Nobody else gets anything (unaddressed chatter stays unanswered).
+   * No command matched. Only a message addressed to the bot gets an answer: "Did you mean…?" when one command is likely
+   * ("đúng" / "correct" then runs a command that may run on a guess; any other only gets the exact command to type), the
+   * close candidates on a tie, or, when it is like nothing, the 2–3 closest commands with examples. Unaddressed messages
+   * get nothing, whoever writes them (as before Task 32c). While an approval or question waits for this person in this
+   * thread, no "Did you mean…?" is asked (their next short answer belongs to it); and a message with a yes-word never
+   * replaces an open "Did you mean…?".
    */
-  private answerUnknown(e: IncomingEvent, text: string, allowed: ActionSummary[], o: { known: boolean; help: boolean }): void {
+  private answerUnknown(e: IncomingEvent, text: string, allowed: ActionSummary[], o: { addressed: boolean; help: boolean; names: string[] }): void {
+    if (!o.addressed) return;
+    const key = `${e.threadId}\u0000${e.senderId}`;
+    if (this.suggestions.has(key) && answerWords(text, o.names).some((w) => YES_WORDS.has(w))) return;
     const ranked = this.d.suggest?.({ text, allowed }) ?? [];
     const th = this.fuzzy();
     const top = ranked[0];
-    if (top && top.score >= th.suggest && o.known) {
+    if (top && top.score >= th.suggest) {
       const tied = ranked.filter((s) => s.score >= th.suggest && top.score - s.score < TIE);
+      const askOpen = this.d.asks.openFor?.(e.threadId, e.senderId) === true;
       if (tied.length > 1) {
         this.reply(e, this.core("suggest-closest", { unsure: true, unknown: false, items: tied.slice(0, 3) }), "suggest");
-      } else if (top.runnable) {
-        this.suggestions.set(`${e.threadId}\u0000${e.senderId}`, { action: top.action, args: top.args, until: this.d.clock.now().getTime() + th.minutes * 60_000 });
+      } else if (top.runnable && !askOpen) {
+        this.suggestions.set(key, { action: top.action, args: top.args, until: this.d.clock.now().getTime() + th.minutes * 60_000 });
         this.reply(e, this.core("suggest-run", { label: top.label }), "suggest");
       } else {
         this.reply(e, this.core("suggest-type", { label: top.label, example: top.example }), "suggest");

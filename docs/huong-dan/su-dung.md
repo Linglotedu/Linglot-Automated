@@ -111,19 +111,19 @@ Nhóm điều hành là nhóm Zalo đã chọn ở trang Cài đặt (ô "Nhóm 
 
 ### Gõ sai một chút cũng được
 
-Bot hiểu lệnh khi cô gõ thiếu dấu, sai một chữ, đảo hai từ, hay khi bàn phím còn để Telex/VNI (ví dụ `trangj thais` hoặc `tra5ng tha1i` vẫn là "Trạng thái"):
+Lệnh gõ đúng thì bot luôn làm, dù cô có gọi bot hay không. Khi cô **gọi bot** (bắt đầu bằng "Linglot …" hoặc "Bot …", gắn thẻ, hoặc nhắn riêng), bot còn hiểu lệnh gõ thiếu dấu, sai một chữ trong từ dài, đảo hai từ, hay khi bàn phím còn để Telex/VNI (ví dụ `Linglot trangj thais` hoặc `Linglot tra5ng tha1i` vẫn là "Trạng thái"):
 
-- Lệnh chỉ để **xem** (trạng thái, đã gửi gì, hướng dẫn, nhóm chưa khớp): nếu bot chắc chắn thì làm luôn.
-- Nếu bot chưa chắc, bot hỏi lại, ví dụ cô gõ `tình hình`:
+- Lệnh chỉ để **xem** (trạng thái, đã gửi gì, hướng dẫn, nhóm chưa khớp): nếu cô gõ đủ cả lệnh và bot chắc chắn thì làm luôn.
+- Nếu bot chưa chắc, bot hỏi lại, ví dụ cô gõ `Linglot tình hình`:
 
   ```
   Ý cô là “Trạng thái”? Trả lời 'đúng'.
 
-  Did you mean “Status”? Reply 'yes'.
+  Did you mean “Status”? Reply 'correct'.
   ```
 
-  Cô trả lời `đúng` (hoặc `yes`) trong vòng 10 phút thì bot làm. Chỉ người đã gõ lệnh mới trả lời được câu hỏi đó.
-- Lệnh **gửi tin, hủy tin, hay đổi gì đó** thì bot không bao giờ tự làm khi phải đoán. Bot chỉ nhắc cách gõ đúng, ví dụ cô gõ `huy tin giuu`:
+  Cô trả lời `đúng` (hay `dạ đúng`, `đúng rồi`; tiếng Anh: `correct`) trong vòng 10 phút thì bot làm. Chỉ người đã gõ lệnh mới trả lời được câu hỏi đó. Đừng trả lời "ok" hay "yes": hai chữ đó dành cho việc duyệt (#A). Khi đang có một việc chờ cô duyệt trong nhóm, bot không hỏi lại mà chỉ nhắc cách gõ đúng.
+- Lệnh **gửi tin, hủy tin, hay đổi gì đó** thì bot không bao giờ tự làm khi phải đoán. Bot chỉ nhắc cách gõ đúng, ví dụ cô gõ `Linglot huy tin giuu`:
 
   ```
   Ý cô là “Hủy tin giữ”? Lệnh này cần gõ đúng mẫu, ví dụ:
@@ -135,7 +135,7 @@ Bot hiểu lệnh khi cô gõ thiếu dấu, sai một chữ, đảo hai từ, h
 
 - Nếu cô gọi bot ("Linglot …") mà bot không hiểu, bot gợi ý 2–3 lệnh gần nhất kèm ví dụ.
 
-Tin không gọi bot và không giống lệnh nào (chuyện trò trong nhóm) thì bot im lặng.
+Tin không gọi bot mà không phải đúng một lệnh (chuyện trò trong nhóm, kể cả câu gần giống lệnh như "tình hình") thì bot im lặng.
 
 ### Hỏi tình hình bot
 

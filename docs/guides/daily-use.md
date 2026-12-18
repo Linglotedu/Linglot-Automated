@@ -111,19 +111,19 @@ In any other group the bot does not answer commands.
 
 ### Small typos are fine
 
-The bot understands a command typed without accents, with one wrong letter, with two words swapped, or with Telex/VNI leftovers when the Vietnamese keyboard was off (`trangj thais` or `tra5ng tha1i` still mean "Trạng thái"):
+A correctly typed command always works, whether or not you address the bot. When you **address the bot** (start with "Linglot …" or "Bot …", tag it, or write to it directly), it also understands a command typed without accents, with one wrong letter in a long word, with two words swapped, or with Telex/VNI leftovers when the Vietnamese keyboard was off (`Linglot trangj thais` or `Linglot tra5ng tha1i` still mean "Trạng thái"):
 
-- A command that only **shows** something (status, what was sent, help, unmatched groups) runs at once when the bot is sure.
-- When the bot is not sure, it asks. For example, if you type `tình hình`:
+- A command that only **shows** something (status, what was sent, help, unmatched groups) runs at once when you typed the whole command and the bot is sure.
+- When the bot is not sure, it asks. For example, if you type `Linglot tình hình`:
 
   ```
   Ý cô là “Trạng thái”? Trả lời 'đúng'.
 
-  Did you mean “Status”? Reply 'yes'.
+  Did you mean “Status”? Reply 'correct'.
   ```
 
-  Reply `yes` (or `đúng`) within 10 minutes and the bot does it. Only the person who typed the command can answer that question.
-- A command that **sends, cancels or changes** something never runs on a guess. The bot only shows how to type it. For example, `huy tin giuu` gets:
+  Reply `correct` (or `đúng`, `dạ đúng`, `đúng rồi`) within 10 minutes and the bot does it. Only the person who typed the command can answer that question. Do not answer "ok" or "yes": those words are for approvals (#A). While an approval is waiting for you in the group, the bot does not ask; it only shows how to type the command.
+- A command that **sends, cancels or changes** something never runs on a guess. The bot only shows how to type it. For example, `Linglot huy tin giuu` gets:
 
   ```
   Ý cô là “Hủy tin giữ”? Lệnh này cần gõ đúng mẫu, ví dụ:
@@ -135,7 +135,7 @@ The bot understands a command typed without accents, with one wrong letter, with
 
 - If you address the bot ("Linglot …") and it does not understand, it suggests the 2–3 closest commands with examples.
 
-Messages that do not address the bot and look like no command (ordinary chat in the group) get no answer.
+Messages that do not address the bot and are not exactly a command (ordinary chat in the group, even something close to a command such as "tình hình") get no answer.
 
 ### Asking how the bot is doing
 

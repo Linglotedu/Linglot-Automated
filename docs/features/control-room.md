@@ -41,7 +41,7 @@ Không phân biệt hoa thường, dấu:
 
 ## Hai thứ tiếng và lệnh gõ sai
 
-Mọi lệnh có cách gõ tiếng Anh: "Status"/"Bot status", "What was sent today" (thêm "class B1.7"), "Send to groups B1.7, B2.2: <nội dung>" (đích: mã lớp, "all main groups", "test group"), "Cancel held", "Help". Tin trả lời theo cài đặt `language.control` (mặc định tiếng Việt, một dòng trống, rồi tiếng Anh); mẫu tin nằm ở `templates/control-room/vi/` và `templates/control-room/en/`. Gõ sai một chút (thiếu dấu, sót Telex/VNI, sai một chữ, đảo hai từ): "Trạng thái", "Đã gửi gì", "Hướng dẫn" chạy luôn khi bot chắc, hỏi "Ý cô là “…”? Trả lời 'đúng'" khi chưa chắc; "Gửi các nhóm" và "Hủy tin giữ" không bao giờ chạy khi đoán, bot chỉ nhắc cách gõ đúng. Nội dung thông báo luôn được gửi đúng như người gõ.
+Mọi lệnh có cách gõ tiếng Anh: "Status"/"Bot status", "What was sent today" (thêm "class B1.7"), "Send to groups B1.7, B2.2: <nội dung>" (đích: mã lớp, "all main groups", "test group"), "Cancel held", "Help". Tin trả lời theo cài đặt `language.control` (mặc định tiếng Việt, một dòng trống, rồi tiếng Anh); mẫu tin nằm ở `templates/control-room/vi/` và `templates/control-room/en/`. Gõ sai một chút (thiếu dấu, sót Telex/VNI, sai một chữ, đảo hai từ) chỉ được hiểu khi tin gọi bot; tin không gọi bot phải đúng lệnh. Khi gọi bot: "Trạng thái", "Đã gửi gì", "Hướng dẫn" chạy luôn khi bot chắc, hỏi "Ý cô là “…”? Trả lời 'đúng'" (tiếng Anh: "Reply 'correct'") khi chưa chắc; "Gửi các nhóm" và "Hủy tin giữ" không bao giờ chạy khi đoán, bot chỉ nhắc cách gõ đúng. Nội dung thông báo luôn được gửi đúng như người gõ.
 
 ## Tin nhắn mẫu
 

@@ -183,6 +183,13 @@ export class Asks implements AskPort {
     return { outcome: r.state, ...(r.answer_text !== null ? { text: r.answer_text } : {}), ...(r.resolved_by !== null ? { by: r.resolved_by } : {}) };
   }
 
+  /** True when an open ask was sent into `threadId` and `senderId` may answer it there. */
+  openFor(threadId: string, senderId: string): boolean {
+    return (this.d.db
+      .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?)")
+      .all(threadId) as Row[]).some((a) => this.isAllowed(a, senderId, threadId));
+  }
+
   /** The asks still waiting for an answer (for the admin page and tests). */
   openAsks(): { id: string; code: string; kind: AskKind }[] {
     return (this.d.db.prepare("SELECT id, code, kind FROM asks WHERE state = 'open' ORDER BY created_at").all() as { id: string; code: string; kind: AskKind }[]);

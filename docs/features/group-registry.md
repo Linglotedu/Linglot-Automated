@@ -32,7 +32,7 @@ Lệnh (không phân biệt hoa thường, dấu): "đồng bộ nhóm", "nhóm 
 
 ## Hai thứ tiếng và lệnh gõ sai
 
-Lệnh tiếng Anh: "Sync groups", "Unmatched groups", "Import list B2.2". Trả lời mã #G cũng nhận tiếng Anh: "#G7 correct", "#G7 wrong", "#G7 is <tên>", "#G7 not a private group", "#G10 keep", "#G10 close" (so khớp nguyên văn sau khi bỏ dấu, không đoán). Tin gửi vào nhóm điều hành theo cài đặt `language.control` (mặc định tiếng Việt rồi tiếng Anh); mẫu tin ở `templates/group-registry/vi/` và `en/`. "Nhóm chưa khớp" chỉ để xem (không cần duyệt) nên gõ sai một chút vẫn chạy; "Đồng bộ nhóm" và "Nhập danh sách" gõ sai thì bot chỉ nhắc cách gõ đúng.
+Lệnh tiếng Anh: "Sync groups", "Unmatched groups", "Import list B2.2". Trả lời mã #G cũng nhận tiếng Anh: "#G7 correct", "#G7 wrong", "#G7 is <tên>", "#G7 not a private group", "#G10 keep", "#G10 close" (so khớp nguyên văn sau khi bỏ dấu, không đoán). Tin gửi vào nhóm điều hành theo cài đặt `language.control` (mặc định tiếng Việt rồi tiếng Anh); mẫu tin ở `templates/group-registry/vi/` và `en/`. "Nhóm chưa khớp" chỉ để xem (không cần duyệt) nên gõ sai một chút khi gọi bot vẫn chạy; "Đồng bộ nhóm" và "Nhập danh sách" gõ sai thì bot chỉ nhắc cách gõ đúng.
 
 ## Tin nhắn mẫu
 

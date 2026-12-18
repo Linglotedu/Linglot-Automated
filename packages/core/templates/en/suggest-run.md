@@ -1,1 +1,1 @@
-Did you mean “{{label}}”? Reply 'yes'.
+Did you mean “{{label}}”? Reply 'correct'.
