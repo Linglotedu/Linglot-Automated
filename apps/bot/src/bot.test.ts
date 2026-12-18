@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import {
   defineAction, defineFeature, definePack, writeHeartbeat, loadMachineConfig, migrateDatabase, openDatabase, readHeartbeat, vnDate,
@@ -192,6 +192,22 @@ describe("compose", () => {
     const err = await makeBot({ host }).catch((e: unknown) => e);
     expect(startFailureVi(err)).toMatch(/^Không đọc được tệp cấu hình máy \(machine\.yaml\): /);
     expect(readHeartbeat(join(dir, "health.json"))).toMatchObject({ phase: "failed" });
+  });
+
+  it("wires the launcher link: overrides with their defaults, pending alert files read on a nudge", async () => {
+    const link = new FakeLauncherLink();
+    const bot = await makeBot({ launcher: link });
+    await bot.start();
+    bot.services.settings.setOverride("alerts", "maxPerMinute", 7, "tri", "test");
+    expect(link.overridesProvider()).toEqual([{ scope: "alerts", path: "maxPerMinute", classId: "", default: bot.services.settings.overrideDefaults()[0]!.default }]);
+    expect(link.overridesProvider()[0]!.default).not.toBeUndefined();
+    mkdirSync(join(dir, "alerts", "pending"), { recursive: true });
+    writeFileSync(join(dir, "alerts", "pending", "x.json"), JSON.stringify({ level: "warn", key: "update-watch:57", titleVi: "Lỗi sau khi cập nhật", detailVi: "Công việc lỗi", at: clock.now().toISOString() }));
+    link.emitAlertsPending();
+    await vi.waitFor(() => {
+      const rows = bot.services.db.prepare("SELECT key FROM alerts WHERE key = 'update-watch:57'").all();
+      expect(rows).toHaveLength(1);
+    });
   });
 
   it("holds family sends at start when the clock is off", async () => {

@@ -120,6 +120,30 @@ describe("launcher link", () => {
     expect(stops).toBe(2);
   });
 
+  it("reports job errors, answers the launcher's overrides request and passes on an alerts nudge", () => {
+    const { proc, sent, deliver } = fakeProc();
+    const link = createLauncherLink(proc);
+    expect(link.reportJobError("hw:daily", new Date("2026-12-18T01:00:00Z"))).toBe(true);
+    deliver({ type: "overrides-request" });
+    link.setOverridesProvider(() => [{ scope: "hw", path: "postAt", classId: "", default: "20:00" }]);
+    deliver({ type: "overrides-request" });
+    let nudges = 0;
+    link.onAlertsPending(() => void nudges++);
+    deliver({ type: "alerts-pending" });
+    expect(nudges).toBe(1);
+    expect(sent).toEqual([
+      { type: "job-error", job: "hw:daily", at: "2026-12-18T01:00:00.000Z" },
+      { type: "overrides", items: [] },
+      { type: "overrides", items: [{ scope: "hw", path: "postAt", classId: "", default: "20:00" }] },
+    ]);
+    const fake = new FakeLauncherLink();
+    fake.reportJobError("x:y", new Date("2026-12-18T01:00:00Z"));
+    fake.onAlertsPending(() => void nudges++);
+    fake.emitAlertsPending();
+    expect(nudges).toBe(2);
+    expect(fake.sent).toEqual([{ type: "job-error", job: "x:y", at: "2026-12-18T01:00:00.000Z" }]);
+  });
+
   it("does nothing when the bot was not started by the launcher", () => {
     const link = createLauncherLink({ on: () => undefined, off: () => undefined });
     expect(link.connected).toBe(false);
