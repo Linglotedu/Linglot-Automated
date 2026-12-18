@@ -15,6 +15,7 @@ const SECRET_LABEL: Record<string, string> = {
   SMTP_URL: "E-mail báo động (địa chỉ SMTP)",
   GOOGLE_SA_JSON: "Tài khoản dịch vụ Google (JSON)",
   GITHUB_READ_TOKEN: "Token GitHub chỉ đọc (để tự cập nhật)",
+  BACKUP_PASSPHRASE: "Mật khẩu cho bản sao lưu ngoài máy",
 };
 const WITH_EXPIRY = new Set(["GITHUB_READ_TOKEN"]);
 const MULTILINE = new Set(["GOOGLE_SA_JSON"]);

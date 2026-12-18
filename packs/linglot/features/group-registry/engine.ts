@@ -43,7 +43,7 @@ function warnNoControlRoom(ctx: Ctx, what: string): void {
     level: "warn",
     key: NO_CONTROL_ROOM_KEY,
     titleVi: "Chưa chọn nhóm điều hành",
-    detailVi: `Chưa chọn nhóm điều hành trên trang quản trị nên Linglot giữ lại việc này: ${what}. Hãy chọn nhóm điều hành ở mục Zalo.`,
+    detailVi: `Chưa chọn nhóm điều hành nên Linglot giữ lại việc này: ${what}. Hãy chọn nhóm này ở Bảng điều khiển, mục Cài đặt, ô “Nhóm điều khiển”, rồi bấm “Lưu hai nhóm”.`,
   });
 }
 
@@ -86,7 +86,7 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
     store.close(group.zaloId, "closed", at);
     if (!(group.kind === pin && group.confirmed)) {
       ctx.directory.classifyGroup(group.zaloId, {
-        kind: pin, confidence: 1, evidence: { source: "person", detail: `nhóm ${pin === "control" ? "điều hành" : "thử nghiệm"} được chọn trên trang quản trị`, at },
+        kind: pin, confidence: 1, evidence: { source: "person", detail: `nhóm ${pin === "control" ? "điều hành" : "thử nghiệm"} được chọn trên Bảng điều khiển`, at },
       });
     }
     return done("pinned");
@@ -263,14 +263,14 @@ function checkPinned(ctx: Ctx, ids: Set<string>, names: string[]): void {
       level: "warn",
       key: NO_CONTROL_ROOM_KEY,
       titleVi: "Chưa chọn nhóm điều hành",
-      detailVi: `Chưa chọn nhóm điều hành trên trang quản trị, nên các câu hỏi xác nhận nhóm đang được giữ lại.${hint ? ` Có thể là nhóm "${hint}".` : ""}`,
+      detailVi: `Chưa chọn nhóm điều hành (Bảng điều khiển, mục Cài đặt, ô “Nhóm điều khiển”), nên các câu hỏi xác nhận nhóm đang được giữ lại.${hint ? ` Có thể là nhóm "${hint}".` : ""}`,
     });
   } else if (!ids.has(pinned.controlGroupId)) {
     ctx.pack.alert({
       level: "warn",
       key: "registry-control-room-missing",
       titleVi: "Không thấy nhóm điều hành",
-      detailVi: "Nhóm điều hành đã chọn không còn trong danh sách nhóm của tài khoản Zalo. Hãy kiểm tra lại ở trang quản trị.",
+      detailVi: "Nhóm điều hành đã chọn không còn trong danh sách nhóm của tài khoản Zalo. Hãy chọn lại ở Bảng điều khiển, mục Cài đặt, ô “Nhóm điều khiển”.",
     });
   }
 }

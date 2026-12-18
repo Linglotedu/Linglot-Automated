@@ -175,7 +175,7 @@ export function resolveTargets(ctx: Ctx, folded: string): Resolved {
     } else if (/^(nhom )?thu nghiem$/u.test(token)) {
       const id = ctx.pack.pinned().testGroupId;
       const g = id === undefined ? null : ctx.directory.group(id);
-      if (!g || !g.active) return { ok: false, reasonVi: "Chưa chọn nhóm thử nghiệm trên trang quản trị nên mình chưa gửi được." };
+      if (!g || !g.active) return { ok: false, reasonVi: "Chưa chọn nhóm thử nghiệm (Bảng điều khiển, mục Cài đặt, ô “Nhóm thử nghiệm”) nên mình chưa gửi được." };
       add(g);
     } else if (CLASS_ID_PATTERN.test(token.toUpperCase())) {
       const classId = token.toUpperCase();
@@ -354,7 +354,7 @@ export function reportProgress(ctx: Ctx): void {
         ctx.log.warn({ broadcastId: row.broadcast_id }, "broadcast progress closed after repeated failures");
         ctx.pack.alert({
           level: "warn", key: `control-room-progress:${row.broadcast_id}`, titleVi: "Không theo dõi được một đợt gửi tin",
-          detailVi: "Linglot không đọc được tiến độ của một đợt gửi tin sau nhiều lần thử nên thôi báo tiến độ cho đợt đó. Tin vẫn gửi như bình thường; xem trang quản trị nếu cần.",
+          detailVi: "Linglot không đọc được tiến độ của một đợt gửi tin sau nhiều lần thử nên thôi báo tiến độ cho đợt đó. Tin vẫn gửi như bình thường; xem Bảng điều khiển, mục Bảo trì, nếu cần.",
         });
       } else {
         ctx.db.prepare("UPDATE f_control_room_broadcasts SET failures = failures + 1 WHERE broadcast_id = ?").run(row.broadcast_id);
@@ -439,7 +439,7 @@ export function sendDigest(ctx: Ctx): "sent" | "held" | "draft" {
     ctx.log.warn({}, "control room is not pinned; the morning message is held");
     ctx.pack.alert({
       level: "warn", key: NO_CONTROL_ROOM_KEY, titleVi: "Chưa chọn nhóm điều hành",
-      detailVi: "Chưa chọn nhóm điều hành trên trang quản trị nên Linglot giữ lại tin buổi sáng. Hãy chọn nhóm điều hành ở mục Zalo.",
+      detailVi: "Chưa chọn nhóm điều hành nên Linglot giữ lại tin buổi sáng. Hãy chọn nhóm này ở Bảng điều khiển, mục Cài đặt, ô “Nhóm điều khiển”, rồi bấm “Lưu hai nhóm”.",
     });
     return "held";
   }

@@ -109,7 +109,7 @@ export class BotStartError extends Error {
   }
 }
 
-export const DB_BROKEN_VI = "Cơ sở dữ liệu bị lỗi — dùng Khôi phục trong Bảng điều khiển";
+export const DB_BROKEN_VI = "Cơ sở dữ liệu bị lỗi, bot không chạy được nên Bảng điều khiển cũng không mở được — báo Tri để khôi phục từ bản sao lưu";
 
 /** The Vietnamese reason for a start-up failure. */
 export function startFailureVi(err: unknown): string {

@@ -18,7 +18,8 @@ const plenty = () => Promise.resolve({ bavail: 10 ** 9, bsize: 4096 });
 describe("createHost", () => {
   it("lists the known secret names", () => {
     expect(KNOWN_SECRET_NAMES).toContain("GITHUB_READ_TOKEN");
-    expect(KNOWN_SECRET_NAMES).toHaveLength(10);
+    expect(KNOWN_SECRET_NAMES).toContain("BACKUP_PASSPHRASE");
+    expect(KNOWN_SECRET_NAMES).toHaveLength(11);
   });
 
   it("windows: paths and DPAPI-backed secrets via the injected launcher", async () => {

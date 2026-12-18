@@ -90,7 +90,7 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorLine[]> {
     await guard("Cài đặt", async () => {
       const problems = await d.settingsProblems!();
       const bad = problems.filter((p) => p.problem !== "unknown-scope");
-      for (const p of bad) add("fail", p.messageVi, "Mở Bảng điều khiển → Cài đặt, bấm \"đặt lại\" ở cài đặt đó.");
+      for (const p of bad) add("fail", p.messageVi, "Mở Bảng điều khiển, mục Cài đặt, phần “Cài đặt đã chỉnh riêng”: sửa lại giá trị hoặc bấm “Đặt lại” ở cài đặt đó.");
       for (const p of problems.filter((x) => x.problem === "unknown-scope")) add("warn", p.messageVi);
       if (bad.length === 0) add("ok", "Các cài đặt riêng đều hợp lệ.");
     });
@@ -101,18 +101,18 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorLine[]> {
     await guard("Khoá bí mật", async () => {
       const all = [...AI_KEYS, "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "SMTP_URL", "GITHUB_READ_TOKEN", "BACKUP_PASSPHRASE"];
       for (const name of all) {
-        if ((await s.meta(name))?.unreadable) add("fail", `Không đọc được khoá ${name}.`, "Nhập lại khoá này trong Bảng điều khiển → Cài đặt.");
+        if ((await s.meta(name))?.unreadable) add("fail", `Không đọc được khoá ${name}.`, "Nhập lại khoá này ở Bảng điều khiển, mục Cài đặt, phần “Khoá và mật khẩu”.");
       }
       const ai = (await Promise.all(AI_KEYS.map((n) => has(s, n)))).some(Boolean);
       if (ai) add("ok", "Có ít nhất một khoá AI.");
-      else add("warn", "Chưa có khoá AI nào: các việc cần AI sẽ chờ.", "Nhập một khoá AI trong Bảng điều khiển → Cài đặt.");
+      else add("warn", "Chưa có khoá AI nào: các việc cần AI sẽ chờ.", "Nhập một khoá AI ở Bảng điều khiển, mục Cài đặt, phần “Khoá và mật khẩu”.");
       if ((await has(s, "TELEGRAM_BOT_TOKEN")) && (await has(s, "TELEGRAM_CHAT_ID"))) add("ok", "Kênh báo động Telegram đã cài.");
       else add("warn", "Chưa cài kênh báo động Telegram: Tri sẽ không nhận được báo động khi bot gặp sự cố.", "Nhập TELEGRAM_BOT_TOKEN và TELEGRAM_CHAT_ID.");
       if (await has(s, "SMTP_URL")) add("ok", "Kênh báo động e-mail đã cài.");
       else add("warn", "Chưa cài e-mail báo động (SMTP_URL).");
       if (d.backupCopyDir) {
         if (await has(s, "BACKUP_PASSPHRASE")) add("ok", "Có mật khẩu cho bản sao lưu ngoài máy.");
-        else add("fail", "Đã chọn thư mục sao lưu ngoài máy nhưng thiếu mật khẩu BACKUP_PASSPHRASE.", "Nhập BACKUP_PASSPHRASE trong Bảng điều khiển → Cài đặt.");
+        else add("fail", "Đã chọn thư mục sao lưu ngoài máy nhưng thiếu mật khẩu BACKUP_PASSPHRASE.", "Nhập “Mật khẩu cho bản sao lưu ngoài máy” ở Bảng điều khiển, mục Cài đặt, phần “Khoá và mật khẩu”.");
       }
       const gh = await s.meta("GITHUB_READ_TOKEN");
       if (!gh || !(await has(s, "GITHUB_READ_TOKEN"))) {

@@ -175,7 +175,7 @@ describe("storm control", () => {
     advanceTo(new Date(now.getTime() + 60_000));
     await alerts.flush();
     expect(tg.sent).toHaveLength(21);
-    expect(tg.sent[20]).toMatchObject({ detailVi: "Đã có thêm 80 cảnh báo bị giữ lại — xem Bảng điều khiển." });
+    expect(tg.sent[20]).toMatchObject({ detailVi: "Đã có thêm 80 cảnh báo bị giữ lại — xem Bảng điều khiển, mục Bảo trì, phần “Lỗi và cảnh báo gần đây”." });
     alerts.raise(input("warn", "next-window"));
     await alerts.flush();
     expect(tg.sent).toHaveLength(22);
@@ -200,7 +200,7 @@ describe("storm control", () => {
     advanceTo(new Date(now.getTime() + 60_000));
     await alerts.flush();
     expect(tg.sent).toHaveLength(11);
-    expect(tg.sent[10]!.detailVi).toBe("Đã có thêm 2 cảnh báo bị giữ lại — xem Bảng điều khiển.\nCảnh báo nghiêm trọng bị giữ lại: Sự cố 10; Sự cố 11");
+    expect(tg.sent[10]!.detailVi).toBe("Đã có thêm 2 cảnh báo bị giữ lại — xem Bảng điều khiển, mục Bảo trì, phần “Lỗi và cảnh báo gần đây”.\nCảnh báo nghiêm trọng bị giữ lại: Sự cố 10; Sự cố 11");
   });
 
   it("applies the global cap across alerts", async () => {

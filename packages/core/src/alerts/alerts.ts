@@ -165,7 +165,7 @@ export class Alerts {
       if (!sink || n === 0) continue;
       const summary: Alert = {
         level: "warn", key: "alerts-held", titleVi: "Cảnh báo bị giữ lại",
-        detailVi: `Đã có thêm ${n} cảnh báo bị giữ lại — xem Bảng điều khiển.${criticalNote(w.heldCritical.get(name))}`, at: this.d.clock.now(),
+        detailVi: `Đã có thêm ${n} cảnh báo bị giữ lại — xem Bảng điều khiển, mục Bảo trì, phần “Lỗi và cảnh báo gần đây”.${criticalNote(w.heldCritical.get(name))}`, at: this.d.clock.now(),
       };
       this.track(
         sink.send(summary).then(

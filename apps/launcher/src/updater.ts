@@ -281,7 +281,7 @@ export class Updater {
     this.log(`job ${job} failed at ${at}, within 24 h of the update to ${last.version}`);
     writePendingAlert(this.dataDir, {
       level: "warn", key, titleVi: "Có lỗi sau lần cập nhật gần đây",
-      detailVi: `Công việc "${job}" bị lỗi trong 24 giờ đầu sau khi cập nhật lên bản ${last.version}. Nếu bot chạy không ổn, bấm “Quay lại bản trước” ở trang Bảo trì.`,
+      detailVi: `Công việc "${job}" bị lỗi trong 24 giờ đầu sau khi cập nhật lên bản ${last.version}. Nếu bot chạy không ổn, bấm “Quay lại bản trước” ở Bảng điều khiển, mục Bảo trì.`,
     }, this.now());
     this.o.supervisor.nudgeAlerts();
   }

@@ -109,7 +109,7 @@ describe("unreadable secrets", () => {
     expect(await store.meta("SMTP_URL")).toMatchObject({ unreadable: true, setAt: "2026-12-18T00:00:00.000Z" });
     const err = problems[0] as SecretUnreadableError;
     expect(err).toBeInstanceOf(SecretUnreadableError);
-    expect(err.messageVi).toBe("Không đọc được khoá SMTP_URL (có thể đã chuyển máy hoặc tệp hỏng). Hãy nhập lại trong Bảng điều khiển.");
+    expect(err.messageVi).toBe("Không đọc được khoá SMTP_URL (có thể đã chuyển máy hoặc tệp hỏng). Hãy nhập lại ở Bảng điều khiển, mục Cài đặt.");
     expect(await store.list()).toEqual(["SMTP_URL"]);
   });
 

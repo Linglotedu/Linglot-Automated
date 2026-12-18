@@ -13,7 +13,7 @@ group-registry:
     test: ["Linglot – Thử nghiệm", "Testing ground"]
     staff: ["GV LINGLOT ONLINE"]
   _source:
-    names: "Tên nhóm hiện có trên tài khoản; chỉ gợi ý, nhóm điều hành và nhóm thử nghiệm được chọn bằng mã nhóm trên trang quản trị"
+    names: "Tên nhóm hiện có trên tài khoản; chỉ gợi ý, nhóm điều hành và nhóm thử nghiệm được chọn bằng mã nhóm trên Bảng điều khiển (mục Cài đặt)"
     maxConfirmPerDay: "Một tin xác nhận mỗi ngày, tối đa 10 mục"
 
 control-room:
