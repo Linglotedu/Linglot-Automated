@@ -7,7 +7,7 @@ Related: `2026-12-18-feature-architecture.md` (pack features), the org `linglote
 
 Tri posts attendance ("sĩ số") in the staff group **GV LINGLOT ONLINE** by hand today. He copies from what `zoom-class-auto` already tells him on Telegram. The bot should do this for him:
 
-- **First report:** a few minutes after each class starts (default: 5 minutes after the scheduled start). One short line per class, in the tone staff already use:
+- **First report:** a few minutes after each class starts (default: 7 minutes after the scheduled start, see §6). One short line per class, in the tone staff already use:
   - `B2.11 vắng <tên> ạ`, or `B2.11 vắng <tên 1>, <tên 2> ạ`.
   - When everyone is there: `B2.11 đủ ạ` (setting: send it, or stay silent).
 - **Follow-up:** when a missing student joins later: `<tên> vào rồi ạ`.
@@ -86,7 +86,7 @@ Rules:
 
 ## 4. What the Zalo bot does with it
 
-- **First report:** at `scheduledStart` + 5 minutes (setting `zoom-attendance.reportAfterMinutes`), if the class is `live`.
+- **First report:** at `scheduledStart` + 7 minutes (setting `zoom-attendance.reportAfterMinutes`; see §6 for why not 5), if the class is `live`.
   - It sends one line per class, as in section 1. It is sent once per `sessionId` (idempotency key `zoom-attendance:first:<sessionId>`).
   - If the class is not `live` yet at that time, it waits, up to `scheduledStart` + 20 minutes. Then it sends one line to the control room only ("B2.11 chưa thấy mở lớp trên Zoom"), never to the staff group.
 - **Joined later:** for each student absent in the first report who appears in `present`, it sends `<tên> vào rồi ạ` once (key `zoom-attendance:joined:<sessionId>:<studentKey>`).
@@ -101,12 +101,33 @@ Rules:
 |---|---|---|
 | `dir` | `C:\ProgramData\Linglot\zoom-attendance` | read-only (Tri) |
 | `targetGroupId` | none (feature does nothing until set) | read-only (Tri) |
-| `reportAfterMinutes` | 5 | editable |
+| `reportAfterMinutes` | 7 (after zoom-class-auto switches to roster ticks at +5) | editable |
 | `sayFullClass` | true (`B2.11 đủ ạ`) | editable |
 | `stillMissingAfterMinutes` | 0 (off) | editable |
 
-## 6. Open questions (for later)
+## 6. As built on the zoom-class-auto side (18/12/2026)
+
+`zoom-class-auto` writes the file live, in the format above with no changes. Its side is documented in `docs/LINGLOT.md` in that repo. What the Zalo feature must take into account:
+
+- **Where it comes from.** zoom-class-auto runs in Google Apps Script (cloud). The script `tools/attendance-sync.ps1`, run as the Windows task "Linglot zoom attendance sync" on the same PC as the Zalo bot, fetches the day's file every minute and writes it to `C:\ProgramData\Linglot\zoom-attendance\YYYY-MM-DD.json`.
+  - That task runs only while Tri is signed in to Windows. If he is not, the file goes stale, and the stale-data alert must fire. Moving the sync to a service is a follow-up.
+- **Access.** The folder is readable by SYSTEM, Administrators and Tri's account. The bot service (LocalSystem) can read it.
+- **Temporary files.** The writer uses random temp names, `YYYY-MM-DD.json.<random>.tmp`, then renames. The reader opens only `YYYY-MM-DD.json` and ignores every `*.tmp`.
+- **Freshness.** The file is rewritten every minute from 70 minutes before each class until 40 minutes after it. Outside those windows it is rewritten every 30 minutes at most. So the "older than 10 minutes" stale rule applies only inside class windows. Outside them, allow 45 minutes.
+- **Timing of the first report.** Before start + 5 minutes, `present` comes from automatic name matching and can contain guesses. At start + 5 minutes it switches to the roster ticks, which include Tri's Telegram corrections. The default `reportAfterMinutes` therefore becomes **7**, so the bot reads after that switch. The bot must also accept one change of `present` around that time without sending a correction.
+- **`classId`.** These are the names on zoom-class-auto's Classes tab (today B2.11, B2.2, B1.9, B2.10, B1.5). Before going live, check that they match the class codes in the Zalo bot's directory. An unknown `classId` is reported to the control room, never guessed.
+- **`studentKey`.** A hash of class plus roster name. It is stable across days and restarts. The same child in two classes has two keys, and a renamed child gets a new key. The bot keys only within one `sessionId`, so this is fine.
+- **`status`.**
+  - `live` comes from Zoom's meeting start, or from the first join.
+  - `ended` comes from the Zoom meeting end, or 30 minutes after the scheduled end.
+  - `cancelled` means nobody came, or another class took the slot.
+  - Two classes booked in the same slot both stay `scheduled` until start + 5 minutes.
+- **`inMeeting`.** It can be wrong when a student renames themselves in Zoom, because Zoom sends no event for it. The feature reports joins and absences, not leaving, so this is acceptable.
+- **`unmatched`.** Leaves out names Tri marked "ignore" and video-only learners.
+
+## 7. Open questions (for later)
 
 - Does the staff group want one combined message for all classes that start at the same time, or one per class?
 - Should a student who leaves early be reported?
-- Where exactly does `zoom-class-auto` run today (same PC or not)? This decides between the file and HTTP.
+- ~~Where does `zoom-class-auto` run?~~ Answered in §6: Apps Script in the cloud, synced to a file on the bot PC.
+- Hosting (Tri, 18/12/2026: "later all these should be hosted online"). If the Zalo bot moves to a host, it should read the same `linglot.zoom-attendance/1` JSON straight from the Apps Script web endpoint over HTTPS, with a shared secret, and the PC sync task goes away. The content of the contract stays the same; only the transport changes.
