@@ -432,10 +432,12 @@ export const MAINT = {
   updateNow: t("Cập nhật bây giờ", "Update now"),
   rollback: t("Quay lại bản trước", "Go back to the previous version"),
   autoHeading: t("Tự cập nhật", "Automatic update"),
+  /** "đang bật" / "on" goes in bold at `VALUE` (`sayWith`), so the time is never near a bold marker. */
+  autoOnWord: t("đang bật", "on"),
   autoOn: (at: string): T =>
     t(
-      `Tự cập nhật: *đang bật*. Mỗi ngày lúc ${at} (giờ Việt Nam) máy tự kiểm tra và cài bản mới, như khi bấm “Cập nhật bây giờ”. Hôm nào bot đang gửi tin hàng loạt thì để sang hôm sau.`,
-      `Automatic update: *on*. Every day at ${at} (Vietnam time) the computer checks for and installs a new version, as if “Update now” were pressed. On a day the bot is sending a broadcast, it waits until the next day.`,
+      `Tự cập nhật: ${VALUE}. Mỗi ngày lúc ${at} (giờ Việt Nam) máy tự kiểm tra và cài bản mới, như khi bấm “Cập nhật bây giờ”. Hôm nào bot đang gửi tin hàng loạt thì để sang hôm sau.`,
+      `Automatic update: ${VALUE}. Every day at ${at} (Vietnam time) the computer checks for and installs a new version, as if “Update now” were pressed. On a day the bot is sending a broadcast, it waits until the next day.`,
     ),
   autoPause: t("Tạm dừng tự cập nhật", "Pause automatic updates"),
   autoOff: t("Tự cập nhật: *đang tạm dừng*. Máy chỉ cập nhật khi có người bấm “Cập nhật bây giờ”.", "Automatic update: *paused*. The computer updates only when someone presses “Update now”."),

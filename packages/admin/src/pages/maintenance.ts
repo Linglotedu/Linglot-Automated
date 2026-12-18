@@ -58,7 +58,7 @@ function autoUpdateBlock(ctx: PageCtx): Safe {
   const u = ctx.deps.bot.services.settings.effective<UpdateSettings>(UPDATES_SCOPE);
   return html`<h3>${t(M.autoHeading)}</h3>
 ${u.auto
-    ? html`<p>${ctx.tb(M.autoOn(u.autoAt))}</p>
+    ? html`<p>${ctx.tw(M.autoOn(u.autoAt), M.autoOnWord)}</p>
 ${post(ctx, "/bao-tri/tu-cap-nhat", M.autoPause, html`<input type="hidden" name="auto" value="off">`, "secondary")}`
     : html`<p>${ctx.tb(M.autoOff)}</p>
 ${post(ctx, "/bao-tri/tu-cap-nhat", M.autoResume, html`<input type="hidden" name="auto" value="on">`)}`}
