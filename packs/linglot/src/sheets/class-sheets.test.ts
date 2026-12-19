@@ -56,6 +56,22 @@ function diff(before: Record<string, string[][]>, after: Record<string, string[]
   return out;
 }
 
+describe("ClassSheets.readTab", () => {
+  it("reads a tab by its folded title prefix and writes nothing; no sheet or no tab gives undefined", async () => {
+    const tab = await sheets.readTab("B2.2", "danh sach");
+    expect(tab?.title).toBe("DANH SÁCH B2.2");
+    expect(tab?.rows[1]?.[1]).toBe("Phạm Minh Hiền");
+    expect(await sheets.readTab("B2.2", "khong co")).toBeUndefined();
+    expect(await sheets.readTab("B1.7", "danh sach")).toBeUndefined();
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("throws when Google cannot be reached", async () => {
+    fake.failing = new Error("no key");
+    await expect(sheets.readTab("B2.2", "gv chinh")).rejects.toThrow("no key");
+  });
+});
+
 describe("ClassSheets.writeBlock", () => {
   it("appends a new block below the last used row and changes no other cell", async () => {
     const before = fake.snapshot(SHEET);

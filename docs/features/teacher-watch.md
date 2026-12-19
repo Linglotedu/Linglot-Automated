@@ -6,13 +6,14 @@ Bot xem giáo viên (GV) đã làm các bước của mình quanh mỗi buổi h
 (BQL) khi đã sát giờ, và ghi lại việc làm muộn để BQL xem (chỉ ghi sự việc, không ghi số tiền; BQL quyết định).
 
 Phần đã có: **link Zoom** (Quy trình giáo viên, bước 1), **báo cáo buổi học** (bước 3) và **Workbook** gửi kèm báo cáo
-(bước 4). Phần sau (kiểm tra bảng tính lớp, bước 7) sẽ thêm vào tính năng này.
+(bước 4), và **bảng tính lớp** (bước 7): sáng hôm sau bot xem GV đã ghi khối báo cáo và điểm danh chưa, và hỏi GV có muốn
+bot điền giúp từ báo cáo không.
 
 ## Ai dùng
 
 - GV của lớp: nhận tin nhắn riêng khi gần giờ học mà chưa có link Zoom trong nhóm chính, khi 2 giờ sau buổi học chưa có
   báo cáo buổi học (kèm mẫu báo cáo điền sẵn), và một tin khi báo cáo còn thiếu link record, Workbook hay có dòng bot
-  chưa đọc được.
+  chưa đọc được; sáng hôm sau, một tin hỏi có điền giúp bảng tính lớp từ báo cáo không khi bảng còn thiếu.
 - BQL và quản trị viên: nhận cảnh báo (Telegram, e-mail, tin buổi sáng) khi 5 phút trước giờ học vẫn chưa có link, và
   xem các việc làm muộn.
 - Không ai phải gõ lệnh: tính năng tự chạy.
@@ -59,6 +60,19 @@ Phần đã có: **link Zoom** (Quy trình giáo viên, bước 1), **báo cáo 
   - **3 giờ sau khi buổi học kết thúc** (cài đặt `reportLateAfterMin`): vẫn chưa có báo cáo → bot ghi một sự việc cho GV
     "Điều 22: Gửi báo cáo buổi học muộn; Điều 19 b". Báo cáo đến sau đó thì giờ nhận được ghi thêm vào sự việc đó. Báo
     cáo đến đúng 2 giờ 59 phút sau buổi học vẫn là đúng hạn.
+- **Mỗi sáng lúc `sheetCheckAt`** (mặc định 08:00; bot tắt lúc đó thì còn làm bù tới 4 giờ sau), với mỗi buổi học của
+  ngày hôm trước đã có báo cáo (Quy trình giáo viên, bước 7, chỉ xem rồi hỏi, không tự ghi):
+  - Bảng tính của lớp cần có (a) trong tab GV CHÍNH một khối báo cáo mà cột A có ngày của buổi (dd/mm), và (b) trong
+    tab DANH SÁCH cột ngày của buổi có ít nhất một ô đã điền. Đủ cả hai thì bot không làm gì.
+  - Thiếu một trong hai: bot nhắn riêng GV một lần, kể rõ còn thiếu gì và sẽ ghi đúng những gì (khối `BÁO CÁO BUỔI <số> –
+    <dd/mm/yyyy>` ở cuối GV CHÍNH; "ok" cho học viên có mặt và "no" cho học viên vắng trong cột ngày của DANH SÁCH, chỉ
+    ô còn trống). GV trả lời "ok" thì bot mới ghi, rồi nhắn lại GV những gì đã ghi. Không bao giờ tạo cột mới hay khối thứ
+    hai; ô người đã điền được giữ nguyên.
+  - DANH SÁCH chưa có cột ngày của buổi: bot không tạo cột, tin nhắn nói rõ thiếu cột và nhờ GV tự thêm (không cần trả
+    lời "ok" nếu không có gì để ghi).
+  - Tên vắng trong báo cáo không khớp chắc chắn học sinh nào của lớp: nêu tên trong tin cho GV và không ghi.
+  - Lớp chưa có liên kết bảng tính, hoặc bot không đọc được (không có khóa `GOOGLE_SA_JSON`, bảng không chia sẻ): không
+    nhắn GV, chỉ một dòng trong tin buổi sáng cho BQL.
 - **Link gửi sau mốc 5 phút trước giờ học**: bot ghi một sự việc cho GV của lớp "Điều 22: Gửi link Zoom muộn; Quy trình
   giáo viên 1", kèm giờ gửi và người gửi. Ghi một lần cho mỗi buổi.
 
@@ -146,9 +160,29 @@ Mẫu nằm trong `packs/linglot/templates/teacher-watch/vi/` và `.../en/`. Ví
   link đó vào nhóm." / "Linglot posted the class's fixed link to the main group. If the GV uses another link, ask the
   GV to post it in the group.", và bot ghi sự việc cho GV với ghi chú "bot đã làm thay".
 
+### Hỏi điền bảng tính (`watch-sheet-offer`) / Sheet fill offer
+
+```
+Bảng tính lớp B2.2 chưa đủ phần của buổi học 7 (21/12):
+- Khối báo cáo buổi 21/12 trong tab GV CHÍNH
+- Điểm danh buổi 21/12 trong tab DANH SÁCH B2.2
+Linglot điền giúp từ báo cáo trên Zalo nhé? Linglot sẽ ghi đúng những phần sau, không tạo cột hay khối nào khác:
+- Thêm khối mới ở cuối tab GV CHÍNH: ...
+- Cột 21/12 của tab DANH SÁCH B2.2 (điểm danh, chỉ ô còn trống): ...
+Thầy/cô trả lời "ok" để Linglot ghi, hoặc tự điền vào bảng tính.
+```
+```
+The sheet of class B2.2 is missing parts of lesson 7 (21/12):
+...
+Reply "ok" and Linglot writes it, or fill in the sheet yourself.
+```
+
+Sau khi ghi, tin `watch-sheet-filled` / `watch-sheet-filled` liệt kê đã ghi gì, giữ nguyên gì và tên vắng không khớp.
+
 ## Duyệt
 
-Không có. Tin nhắn riêng và cảnh báo là việc theo dõi; tin vào nhóm chính chỉ có khi Tri bật `postFixedLinkAtT5`.
+Việc ghi bảng tính (`watch.fillSheet`) cần GV của lớp trả lời "ok" cho tin hỏi, ở mọi chế độ; không ai khác duyệt thay và
+không có lệnh gõ tay. Ngoài ra không có. Tin nhắn riêng và cảnh báo là việc theo dõi; tin vào nhóm chính chỉ có khi Tri bật `postFixedLinkAtT5`.
 
 ## Chế độ
 
@@ -156,6 +190,7 @@ Không có. Tin nhắn riêng và cảnh báo là việc theo dõi; tin vào nh�
   cảnh báo BQL (cảnh báo đi tới Telegram và e-mail). Bot vẫn ghi "đã có link", báo cáo buổi học, bài Workbook và các sự
   việc làm muộn, đánh dấu "(nháp)", để so với thực tế trong tuần chạy thử.
 - **Cần duyệt (confirm) và Tự động (auto):** như nhau: nhắn GV, cảnh báo BQL, ghi sự việc (không đánh dấu nháp).
+  Bảng tính: chỉ là bản nháp câu hỏi, không ai được hỏi và bảng tính không bị ghi.
 - **Tắt:** không làm gì.
 
 ## Có thể sai ở đâu
@@ -174,6 +209,9 @@ Không có. Tin nhắn riêng và cảnh báo là việc theo dõi; tin vào nh�
   nên buổi trước đó chưa có báo cáo vẫn được nhắc và vẫn ghi sự việc nếu muộn.
 - **Lớp học hằng ngày, báo cáo hôm trước gửi sau khi buổi hôm nay đã bắt đầu:** báo cáo có ngày trong tiêu đề thì gắn
   đúng buổi hôm trước. Không có ngày hay số buổi thì bot gắn vào buổi hôm nay, vì không có gì để phân biệt.
+- **GV tự điền bảng tính sau khi bot đã hỏi:** trước khi ghi, bot đọc lại; khối đã có thì không thêm lần hai, ô đã có
+  chữ thì giữ nguyên.
+- **Google chưa trả lời lúc ghi:** bot nói với GV là chưa ghi được và tự thử lại sau.
 - **Buổi học ngay sau nửa đêm:** mốc 15 phút trước rơi vào hôm trước nên chưa được nhắc.
 
 ## Tắt
@@ -191,6 +229,6 @@ Phạm vi `teacher-watch` (mặc định trong `packs/linglot/config/defaults.ya
   tới khi cô Hà trả lời F-8.
 - `reportNudgeAfterMin` 120: số phút sau khi buổi học kết thúc nhắn riêng GV khi chưa có báo cáo.
 - `reportLateAfterMin` 180: số phút sau khi buổi học kết thúc thì báo cáo tính là muộn.
-- `sheetCheckAt` "08:00": giờ kiểm tra bảng tính lớp (phần sau của tính năng).
+- `sheetCheckAt` "08:00": giờ kiểm tra bảng tính lớp mỗi sáng (cho buổi học hôm trước).
 
 Các giá trị có nhãn hiện ở Bảng điều khiển, mục Cài đặt, "Sửa cài đặt".

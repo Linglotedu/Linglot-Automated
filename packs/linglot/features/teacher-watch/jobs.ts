@@ -1,6 +1,9 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
 import { tick, type Ctx } from "./engine.js";
 import { reportTick } from "./report.js";
+import { sheetCheck } from "./sheet-check.js";
+import type { WatchSettings } from "./settings.js";
+import { cronAt } from "../../src/domain/text.js";
 
 const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
 
@@ -16,6 +19,16 @@ export const teacherWatchJobs: JobDef[] = [
       tick(asCtx(c));
       reportTick(asCtx(c));
       return Promise.resolve();
+    },
+  },
+  {
+    // Each morning (setting sheetCheckAt): the lessons of the day before that have a report, checked against the class
+    // sheet (GV-7). Late by up to 4 hours after a restart it still runs; the offer is idempotent per lesson.
+    id: "sheet-check",
+    schedule: (settings) => ({ cron: cronAt((settings as WatchSettings).sheetCheckAt) }),
+    catchUpMinutes: 240,
+    run(c, info) {
+      return sheetCheck(asCtx(c), info.scheduledFor);
     },
   },
 ];

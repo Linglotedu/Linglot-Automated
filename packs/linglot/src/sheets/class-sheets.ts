@@ -129,6 +129,18 @@ export class ClassSheets {
     return i < 0 ? undefined : { row: i + 1, rows: blockAt(rows, i) };
   }
 
+  /**
+   * Every row of the class's tab found by its folded title prefix (read only), with the tab's real title; undefined when the
+   * class has no spreadsheet or the sheet has no such tab. A failure to reach Google (no key, no access) is thrown.
+   */
+  async readTab(classId: string, tab: string): Promise<{ title: string; rows: string[][] } | undefined> {
+    const sheetId = this.o.classes.get(classId)?.sheetId;
+    if (sheetId === undefined || sheetId === "") return undefined;
+    const title = await this.tabTitle(sheetId, tab);
+    if (title === undefined) return undefined;
+    return { title, rows: await this.o.port.read(sheetId, title) };
+  }
+
   writeBlock(classId: string, block: SheetBlock, o: { feature: string; mode: Mode }): Promise<WriteOutcome> {
     return this.submit(classId, block.tab, block.header, { kind: "block", block }, o);
   }

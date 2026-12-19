@@ -3,6 +3,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { defineFeature } from "@linglot/core";
 import { FEATURE_ID } from "./engine.js";
+import { teacherWatchActions } from "./actions.js";
+import { teacherWatchIntents } from "./intents.js";
 import { teacherWatchJobs } from "./jobs.js";
 import { teacherWatchMigrations } from "./migrations.js";
 import { teacherWatchObservers } from "./observers.js";
@@ -14,17 +16,23 @@ export { WATCH_DEFAULTS, watchSettingsSchema, type WatchSettings } from "./setti
 const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "watch-link-nudge.md")));
 
-/** Watches the GV's steps around each lesson: the Zoom link (T−15 DM, T−5 alert) and the lesson report with the Workbook (end + 2 h DM, end + 3 h fact), with facts for BQL. */
+/**
+ * Watches the GV's steps around each lesson: the Zoom link (T−15 DM, T−5 alert), the lesson report with the Workbook
+ * (end + 2 h DM, end + 3 h fact), with facts for BQL, and the next morning the class sheet (GV-7: offer to fill on "ok").
+ */
 export const teacherWatch = defineFeature({
   id: FEATURE_ID,
   version: "1.0.0",
   title: { vi: "Theo dõi việc của giáo viên", en: "Teacher checks" },
   description: {
-    vi: "Xem GV đã gửi link Zoom vào nhóm chính trước giờ học chưa (15 phút trước chưa có thì nhắn riêng GV, 5 phút trước vẫn chưa có thì báo ban quản lý) và đã gửi báo cáo buổi học kèm Workbook chưa (2 giờ sau buổi học chưa có thì nhắn riêng GV; thiếu link record, Workbook hay dòng chưa đọc được thì nhắn GV một tin). Việc làm muộn được ghi lại để ban quản lý xem.",
-    en: "Checks that the GV posted the Zoom link in the main group before the lesson (none 15 minutes before: a direct message to the GV; still none 5 minutes before: the management is alerted) and the lesson report with the Workbook after it (none 2 hours after the lesson: a direct message to the GV; a missing recording link, Workbook or unreadable line: one message to the GV). Late steps are noted for the management.",
+    vi: "Xem GV đã gửi link Zoom vào nhóm chính trước giờ học chưa (15 phút trước chưa có thì nhắn riêng GV, 5 phút trước vẫn chưa có thì báo ban quản lý) và đã gửi báo cáo buổi học kèm Workbook chưa (2 giờ sau buổi học chưa có thì nhắn riêng GV; thiếu link record, Workbook hay dòng chưa đọc được thì nhắn GV một tin). Sáng hôm sau, bảng tính lớp thiếu khối báo cáo hay điểm danh của buổi học thì Linglot hỏi GV có muốn điền giúp từ báo cáo không, và chỉ ghi khi GV trả lời \"ok\". Việc làm muộn được ghi lại để ban quản lý xem.",
+    en: "Checks that the GV posted the Zoom link in the main group before the lesson (none 15 minutes before: a direct message to the GV; still none 5 minutes before: the management is alerted) and the lesson report with the Workbook after it (none 2 hours after the lesson: a direct message to the GV; a missing recording link, Workbook or unreadable line: one message to the GV). The next morning, when the class sheet lacks the lesson's report block or attendance, Linglot offers the GV to fill it from the report and writes only on the GV's \"ok\". Late steps are noted for the management.",
   },
-  source: ["Quy trình giáo viên 1", "Quy trình giáo viên 3", "Quy trình giáo viên 4", "Điều 22", "Điều 19"],
+  source: ["Quy trình giáo viên 1", "Quy trình giáo viên 3", "Quy trình giáo viên 4", "Quy trình giáo viên 7", "Điều 22", "Điều 19"],
   defaultMode: "shadow",
+  // The morning sheet check reads the class sheets, and writes them after the GV's "ok" (GV-7).
+  secrets: ["GOOGLE_SA_JSON"],
+  hosts: ["oauth2.googleapis.com", "sheets.googleapis.com"],
   settings: {
     schema: watchSettingsSchema,
     defaults: WATCH_DEFAULTS,
@@ -38,10 +46,10 @@ export const teacherWatch = defineFeature({
       sheetCheckAt: { labelVi: "Giờ kiểm tra bảng tính lớp mỗi sáng", labelEn: "Time the class sheets are checked each morning", edit: "page" },
     },
   },
-  actions: [],
+  actions: teacherWatchActions,
   observers: teacherWatchObservers,
   jobs: teacherWatchJobs,
-  intents: [],
+  intents: teacherWatchIntents,
   templatesDir: devTemplates ?? `templates/${FEATURE_ID}`,
   migrations: teacherWatchMigrations,
 });
