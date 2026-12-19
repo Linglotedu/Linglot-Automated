@@ -149,7 +149,11 @@ export class CommandBus {
 
   private async execute(cmd: CommandInput, correlationId: string): Promise<CommandOutcome> {
     const def = this.actions.get(cmd.action);
-    if (!def) return this.failBeforeRun(cmd, correlationId, "invalid", { vi: `Tôi chưa có thao tác "${cmd.action}".`, en: `There is no action "${cmd.action}".` });
+    if (!def) {
+      // The action's feature may load again (next start, a fixed update): an approval already given stays open
+      // until its deadline, so the approved command can still run once it is back.
+      return this.finish(cmd, correlationId, "invalid", say({ vi: `Tôi chưa có thao tác "${cmd.action}".`, en: `There is no action "${cmd.action}".` }));
+    }
 
     const parsed = def.args.safeParse(cmd.args);
     if (!parsed.success) {
