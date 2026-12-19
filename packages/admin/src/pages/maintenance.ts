@@ -8,7 +8,7 @@ import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { MOVE_RE, newestFile, sizeVi, SUPPORT_RE } from "../files.js";
 import { auditSettingChange } from "../settings-audit.js";
 import { backupFiles } from "../status-model.js";
-import { BUSY, COMMON, FINISH, LAYOUT, LEVEL, MAINT as M, ROLLBACK, SAFE, SETTINGS, TWIN } from "../strings.js";
+import { BUSY, COMMON, CONTAINER, FINISH, LAYOUT, LEVEL, MAINT as M, ROLLBACK, SAFE, SETTINGS, TWIN } from "../strings.js";
 import { buildSupportZip } from "../support.js";
 
 type AlertRowDb = { at: string; level: string; key: string; title_vi: string; detail_vi: string; title_en: string; detail_en: string; repeat_count: number };
@@ -56,8 +56,21 @@ function checkedLine(ctx: PageCtx, st: LauncherUpdateStatus, version: string): T
   return perLang((l) => joinT(M.lastCheck(formatVn(st.at, l), ago(new Date(st.at), now, l)), M.noNewerAt(version || ctx.deps.version)));
 }
 
+/** In a container the version is the image: the page says how to update it, and offers no button. */
+function containerUpdateSection(ctx: PageCtx): Safe {
+  const { t } = ctx;
+  return html`<section class="panel" id="cap-nhat"><h2>${t(M.updateHeading)}</h2>
+<p class="state"><span class="label">${t(M.runningVersion)}</span> <strong>${ctx.deps.version}</strong></p>
+<div class="light off"><span class="mark">–</span><div><strong>${t(CONTAINER.title)}</strong>${t(CONTAINER.detail)}</div></div>
+<pre><code>git pull
+docker compose build
+docker compose up -d</code></pre>
+<p class="note">${t(CONTAINER.rollback)}</p></section>`;
+}
+
 function updateSection(ctx: PageCtx): Safe {
   const { t } = ctx;
+  if (ctx.deps.container) return containerUpdateSection(ctx);
   const link = ctx.deps.bot.services.launcher;
   if (link.connected) link.requestStatus();
   const st = link.lastStatus();
@@ -218,6 +231,10 @@ ${updateSection(ctx)}${backupSection(ctx)}${supportSection(ctx)}${pausedJobsSect
 const requestUpdate: Page = {
   title: M.heading,
   post(ctx) {
+    if (ctx.deps.container) {
+      ctx.flash(CONTAINER.refused, true);
+      return { redirect: "/bao-tri" };
+    }
     const { t } = ctx;
     const link = ctx.deps.bot.services.launcher;
     if (ctx.form.get("confirm") !== "yes") {
@@ -250,6 +267,10 @@ ${(() => {
 const requestRollback: Page = {
   title: M.heading,
   post(ctx) {
+    if (ctx.deps.container) {
+      ctx.flash(CONTAINER.refused, true);
+      return { redirect: "/bao-tri" };
+    }
     const { t } = ctx;
     const link = ctx.deps.bot.services.launcher;
     const st = link.lastStatus();
@@ -289,6 +310,10 @@ ${to ? html`<p>${t(ROLLBACK.fromTo(from, to))}</p>` : ""}
 const autoUpdateToggle: Page = {
   title: M.heading,
   post(ctx) {
+    if (ctx.deps.container) {
+      ctx.flash(CONTAINER.refused, true);
+      return { redirect: "/bao-tri" };
+    }
     const want = ctx.form.get("auto");
     if (want !== "on" && want !== "off") {
       ctx.flash(COMMON.badRequest, true);

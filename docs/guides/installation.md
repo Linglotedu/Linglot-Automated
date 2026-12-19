@@ -6,6 +6,36 @@ This guide walks you through installing the Linglot bot on a Windows computer, o
 
 The whole installation takes about 15 to 30 minutes. If it stops part-way, just run it again from the start: the installer can be run many times and keeps the existing data.
 
+## Quick setup
+
+### On a Windows computer
+
+1. Run the installer (steps 1 to 4 below). Press Enter to skip any key you do not have yet.
+2. The dashboard opens by itself on the **First-time setup** page, four steps in order:
+   1. **Sign in to Zalo**: scan the QR code shown right on the page with the Linglot account's Zalo.
+   2. **Choose the control group** (required) and the test group (optional), press “Save the groups”. The first choice needs no CHANGE typed. Then tick who is management and press **Save the management**.
+   3. **Alerts on Telegram** (optional): paste the two keys Tri sends and press **Save and send a test**; or press **Skip this step**.
+   4. **Finish**: set a dashboard password if you want to open it from another computer (optional), then press **Open the Status page**.
+3. Done. To see the steps again, go to **Settings** and press **Open “First-time setup” again**.
+
+Password: once one is set, open the dashboard in any browser that can reach the computer and sign in with it (it lasts 30 days). The desktop icon still opens the dashboard without a password, but only on that computer. Forgot the password: on the bot's own computer, press **Forgot the password?** on the sign-in page (that page does not open from elsewhere); Tri runs the admin reset-password command there for a one-time code, good for 15 minutes. On a server, see below.
+
+### On a server (Docker)
+
+This part is for Tri or whoever runs the server. On a Linux server with Docker, in the source folder:
+
+```
+cp docker-compose.yml /srv/linglot/ && cd /srv/linglot
+LINGLOT_ADMIN_PASSWORD='a-long-password' docker compose up -d --build
+```
+
+- All data (database, configuration, keys, Zalo session, logs, backups) lives in the container's `/data` volume.
+- The dashboard opens to the network only once a password is set; without one it listens inside the machine only and raises an alert. The `LINGLOT_ADMIN_PASSWORD` variable is used only for the first start (remove it afterwards); or set one with `docker compose exec -it linglot node /app/bot.mjs admin set-password` (typed twice, not shown; or two lines on stdin, never on the command line). Forgot the password on a server: run that command again.
+- By default port 47800 is open to the server itself only (127.0.0.1). For access from elsewhere, put a reverse proxy with HTTPS (Caddy, nginx) in front, put the domain in `LINGLOT_ADMIN_HOSTS` and the proxy's address in `LINGLOT_TRUSTED_PROXIES`.
+- Secrets are encrypted with the key in `/data/config/secrets.key` (made by itself), or with the `LINGLOT_SECRETS_KEY` variable so the key is not in the data volume (losing that variable loses the stored keys).
+- Updating: get the new code (`git pull`), then `docker compose build` and `docker compose up -d`. The update buttons on the Maintenance page are not used in Docker.
+- Then open the dashboard, sign in and go through the **First-time setup** page as on Windows.
+
 ## What you need
 
 - A computer with Windows 10 (version 2004 or later) or Windows 11, an Internet connection, and at least 5 GB of free disk space.

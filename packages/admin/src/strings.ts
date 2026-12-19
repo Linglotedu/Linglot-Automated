@@ -748,3 +748,120 @@ export const TWIN = {
     "This backup comes from another computer, so its Zalo session was not brought over: two computers must not run one account. Switch the bot off on the old computer, then scan the QR code on the Zalo page.",
   ),
 } as const;
+
+/** Signing in to the dashboard with its password (and the one-time code printed on the machine). */
+export const LOGIN = {
+  title: t("Đăng nhập", "Sign in"),
+  heading: t("Đăng nhập Bảng điều khiển", "Sign in to the dashboard"),
+  password: t("Mật khẩu", "Password"),
+  submit: t("Đăng nhập", "Sign in"),
+  wrong: t("Mật khẩu chưa đúng. Thử lại, hoặc bấm “Quên mật khẩu?” bên dưới.", "The password is not right. Try again, or press “Forgot the password?” below."),
+  wait: (hhmm: string): T =>
+    t(`Đã sai nhiều lần nên tạm khoá đăng nhập đến ${hhmm}. Chờ rồi thử lại, hoặc dùng “Quên mật khẩu?”.`, `Too many wrong tries, so signing in is paused until ${hhmm}. Wait and try again, or use “Forgot the password?”.`),
+  busy: t("Đang có quá nhiều lần thử đăng nhập. Thử lại sau ít phút, hoặc dùng “Quên mật khẩu?” với mã một lần lấy trên máy.", "There are too many sign-in attempts right now. Try again shortly, or use “Forgot the password?” with a one-time code from the computer."),
+  noPassword: t(
+    "Bảng điều khiển chưa có mật khẩu. Trên máy chạy bot, mở Bảng điều khiển bằng biểu tượng trên màn hình nền rồi đặt mật khẩu ở mục Cài đặt, phần “Mật khẩu Bảng điều khiển”. Trên máy chủ: chạy lệnh admin set-password (xem hướng dẫn cài đặt).",
+    "The dashboard has no password yet. On the bot's computer, open the dashboard with the icon on the desktop and set one under Settings, “Dashboard password”. On a server: run the admin set-password command (see the installation guide).",
+  ),
+  forgotLink: t("Quên mật khẩu?", "Forgot the password?"),
+  forgotTitle: t("Đặt lại mật khẩu", "Reset the password"),
+  forgotIntro: t(
+    "Trang này chỉ dùng được trên chính máy chạy bot. Trên máy đó, mở cửa sổ lệnh trong thư mục bot và chạy: node bot.mjs admin reset-password, rồi nhập mã nó in ra và mật khẩu mới ở đây. Mã có hiệu lực 15 phút, dùng một lần.",
+    "This page works only on the bot's own computer. There, open a command window in the bot's folder and run: node bot.mjs admin reset-password, then enter the code it prints and a new password here. The code works for 15 minutes, once.",
+  ),
+  onlyHere: t(
+    "Quên mật khẩu chỉ đặt lại được trên chính máy hoặc máy chủ chạy bot. Trên máy tính: mở Bảng điều khiển ở chính máy đó, bấm “Quên mật khẩu?” và làm theo. Trên máy chủ: người có quyền vào máy chủ chạy docker compose exec -it linglot node /app/bot.mjs admin set-password để đặt mật khẩu mới.",
+    "A forgotten password can be reset only on the computer or server that runs the bot. On a computer: open the dashboard on that computer itself, press “Forgot the password?” and follow it. On a server: someone with access to the server runs docker compose exec -it linglot node /app/bot.mjs admin set-password to set a new password.",
+  ),
+  code: t("Mã một lần", "One-time code"),
+  newPassword: t("Mật khẩu mới (ít nhất 8 ký tự)", "New password (at least 8 characters)"),
+  again: t("Nhập lại mật khẩu mới", "The new password again"),
+  current: t("Mật khẩu hiện tại", "Current password"),
+  resetSubmit: t("Đặt mật khẩu mới", "Set the new password"),
+  badCode: t("Mã chưa đúng hoặc đã hết hạn. Chạy lại lệnh trên máy để lấy mã mới.", "The code is wrong or has expired. Run the command on the computer again for a new one."),
+  short: t("Mật khẩu cần ít nhất 8 ký tự.", "The password needs at least 8 characters."),
+  long: t("Mật khẩu quá dài (tối đa 200 ký tự).", "The password is too long (200 characters at most)."),
+  mismatch: t("Hai lần nhập mật khẩu mới không giống nhau.", "The two new passwords are not the same."),
+  saved: t("Đã lưu mật khẩu mới. Mọi trình duyệt khác đã bị đăng xuất.", "The new password is saved. Every other browser has been signed out."),
+  backToLogin: t("Quay lại đăng nhập", "Back to sign in"),
+  logout: t("Đăng xuất", "Sign out"),
+  loggedOut: t("Đã đăng xuất.", "Signed out."),
+  sectionHeading: t("Mật khẩu Bảng điều khiển", "Dashboard password"),
+  sectionIntroSet: t(
+    "Có mật khẩu rồi: mở Bảng điều khiển từ bất kỳ trình duyệt nào đến được máy này và đăng nhập. Đổi mật khẩu sẽ đăng xuất mọi trình duyệt khác.",
+    "A password is set: open the dashboard from any browser that can reach this computer and sign in. Changing it signs every other browser out.",
+  ),
+  sectionIntroNone: t(
+    "Chưa có mật khẩu: chỉ mở được Bảng điều khiển bằng biểu tượng trên chính máy này. Đặt mật khẩu để mở từ máy khác hoặc khi bot chạy trên máy chủ.",
+    "No password yet: the dashboard opens only with the icon on this computer. Set a password to open it from elsewhere, or when the bot runs on a server.",
+  ),
+  change: t("Đổi mật khẩu", "Change the password"),
+  setFirst: t("Đặt mật khẩu", "Set the password"),
+  wrongCurrent: t("Mật khẩu hiện tại chưa đúng, nên chưa đổi.", "The current password is not right, so nothing changed."),
+} as const;
+
+/** The first-run setup page (`/thiet-lap`): four steps, each in plain words. */
+export const SETUP = {
+  title: t("Thiết lập", "Setup"),
+  heading: t("Thiết lập ban đầu", "First-time setup"),
+  intro: t(
+    "Bốn bước để bot bắt đầu làm việc. Bước nào xong sẽ hiện dấu ✔; bước không bắt buộc có thể bỏ qua và làm sau ở mục Cài đặt.",
+    "Four steps to get the bot working. A finished step shows ✔; optional steps can be skipped and done later under Settings.",
+  ),
+  done: t("Xong", "Done"),
+  todo: t("Cần làm", "To do"),
+  skipped: t("Đã bỏ qua", "Skipped"),
+  optional: t("không bắt buộc", "optional"),
+  skip: t("Bỏ qua bước này", "Skip this step"),
+  stepZalo: t("Bước 1. Đăng nhập Zalo", "Step 1. Sign in to Zalo"),
+  zaloDone: (name: string | undefined): T => t(`Bot đã nối với Zalo${name ? ` (tài khoản ${name})` : ""}.`, `The bot is connected to Zalo${name ? ` (account ${name})` : ""}.`),
+  zaloWaiting: t("Đang chờ mã QR từ Zalo. Trang tự tải lại sau vài giây.", "Waiting for the QR code from Zalo. The page reloads in a few seconds."),
+  zaloMore: t("Gặp khó? Mở trang Zalo để xem lý do và các cách đăng nhập khác.", "Stuck? Open the Zalo page for the reason and the other ways to sign in."),
+  openZalo: t("Mở trang Zalo", "Open the Zalo page"),
+  stepGroups: t("Bước 2. Chọn nhóm điều khiển và ban quản lý", "Step 2. Choose the control group and the management"),
+  groupsFirst: t("Làm bước 1 trước: bot cần nối Zalo mới đọc được danh sách nhóm.", "Do step 1 first: the bot needs Zalo to read the list of groups."),
+  groupsIntro: t(
+    "Nhóm điều khiển là nhóm Zalo của ban quản lý, nơi bot báo cáo và nhận lệnh. Nhóm thử nghiệm (không bắt buộc) là nơi bot gửi thử trước khi gửi thật. Danh sách không có nhóm lớp, nhóm riêng hay nhóm 1-1.",
+    "The control group is the management's Zalo group, where the bot reports and takes commands. The test group (optional) is where the bot tries things before sending for real. The list holds no class, private or 1-1 groups.",
+  ),
+  saveGroups: t("Lưu nhóm", "Save the groups"),
+  groupsChosen: (name: string): T => t(`Nhóm điều khiển: “${name}”.`, `Control group: “${name}”.`),
+  changeLater: t("Đổi nhóm sau này ở mục Cài đặt, phần “Nhóm và người”.", "Change the groups later under Settings, “Groups and people”."),
+  peopleIntro: t(
+    "Ai là ban quản lý? Đánh dấu những người được ra lệnh cho bot (thường là chủ trung tâm và người điều hành). Ít nhất một người.",
+    "Who is management? Tick the people who may give the bot commands (usually the owner and the coordinator). At least one person.",
+  ),
+  noManagementYet: t("Chưa ai là ban quản lý: bot chưa nhận lệnh của ai.", "Nobody is management yet: the bot takes nobody's commands."),
+  managementCount: (n: number): T => t(`${n} người là ban quản lý.`, `${n} ${n === 1 ? "person is" : "people are"} management.`),
+  saveRoles: t("Lưu ban quản lý", "Save the management"),
+  stepAlerts: t("Bước 3. Báo động qua Telegram", "Step 3. Alerts on Telegram"),
+  alertsIntro: t(
+    "Khi bot gặp sự cố (mất Zalo, máy đầy ổ đĩa…), bot nhắn ngay qua Telegram cho Tri. Cần mã bot Telegram và mã cuộc trò chuyện; Tri đưa hai mã này.",
+    "When the bot runs into trouble (Zalo lost, a full disk…), it messages Tri on Telegram at once. It needs the Telegram bot token and the chat id; Tri gives both.",
+  ),
+  alertsDone: t("Đã có mã Telegram.", "The Telegram keys are set."),
+  saveAlerts: t("Lưu và gửi thử", "Save and send a test"),
+  stepFinish: t("Bước 4. Hoàn tất", "Step 4. Finish"),
+  passwordIntro: t(
+    "Đặt mật khẩu để mở Bảng điều khiển từ máy khác (hoặc khi bot chạy trên máy chủ). Trên máy này, biểu tượng trên màn hình nền vẫn mở được không cần mật khẩu.",
+    "Set a password to open the dashboard from another computer (or when the bot runs on a server). On this computer, the desktop icon still opens it without one.",
+  ),
+  passwordDone: t("Đã có mật khẩu Bảng điều khiển.", "The dashboard password is set."),
+  finishNotYet: t("Còn bước 1 hoặc 2 chưa xong. Bot chỉ bắt đầu làm việc khi đã có nhóm điều khiển.", "Step 1 or 2 is not finished. The bot starts working only once the control group is chosen."),
+  finishReady: t("Xong! Bot đã sẵn sàng. Các tính năng gửi cho phụ huynh vẫn ở chế độ nháp cho tới khi cô bật ở mục Tính năng.", "Done! The bot is ready. Features that send to families stay in draft mode until you switch them on under Features."),
+  goStatus: t("Mở trang Trạng thái", "Open the Status page"),
+  reopen: t("Mở lại “Thiết lập ban đầu”", "Open “First-time setup” again"),
+  reopenNote: t("Trang này đi lần lượt qua Zalo, nhóm, ban quản lý, báo động và mật khẩu.", "That page walks through Zalo, the groups, the management, alerts and the password."),
+  firstChoice: t("Nhóm đã chọn rồi: đổi ở mục Cài đặt (cần gõ THAY DOI).", "The groups are already chosen: change them under Settings (it needs CHANGE typed)."),
+} as const;
+
+/** The bot in a container (a server): the image is the version, so the page does not update it. */
+export const CONTAINER = {
+  title: t("Bot chạy trong Docker: cập nhật bằng bản image mới", "The bot runs in Docker: update it with a new image"),
+  detail: t(
+    "Trên máy chủ, Tri (hoặc người quản trị máy chủ) chạy ba lệnh dưới đây trong thư mục có tệp docker-compose.yml. Dữ liệu nằm trong ổ /data nên được giữ nguyên; bot tự cập nhật cơ sở dữ liệu khi khởi động.",
+    "On the server, Tri (or whoever runs the server) runs the three commands below in the folder with docker-compose.yml. The data lives in the /data volume and is kept; the bot updates its database by itself when it starts.",
+  ),
+  rollback: t("Quay lại bản trước: đặt LINGLOT_VERSION về số phiên bản cũ rồi chạy docker compose up -d.", "Back to the previous version: set LINGLOT_VERSION back to the old version and run docker compose up -d."),
+  refused: t("Bot chạy trong Docker nên không cập nhật từ trang này. Xem hướng dẫn ở mục Bảo trì.", "The bot runs in Docker, so it is not updated from this page. See the instructions on the Maintenance page."),
+} as const;

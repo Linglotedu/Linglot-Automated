@@ -1,18 +1,23 @@
 import { createReadStream, statSync } from "node:fs";
+import { dirname } from "node:path";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { isMoved, SignInLimit, signInLimitFile, type Clock } from "@linglot/core";
 import { apiCheck, apiLauncher, apiStatus, type ApiReply } from "./api.js";
-import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, ensureToken, hostAllowed, parseCookies, safeEqual, whoamiProof } from "./auth.js";
+import { createHmac } from "node:crypto";
+import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, PRE_CSRF_COOKIE, ensureToken, hostAllowed, parseCookies, safeEqual, whoamiProof } from "./auth.js";
 import type { Page, PageCtx, PageResult } from "./ctx.js";
 import type { AdminDeps, AdminLog } from "./deps.js";
 import { html } from "./html.js";
 import { LANG_COOKIE, LANG_PATH, plain, say, sayRich, sayWith, uiLangOf, UI_LANGS, type T, type UiLang } from "./i18n.js";
-import { APP_JS, CSS, menuPathOf, renderPage } from "./layout.js";
-import { BUSY, SERVER } from "./strings.js";
+import { APP_JS, CSS, formatVn, menuPathOf, renderPage } from "./layout.js";
+import { BUSY, LOGIN, SERVER } from "./strings.js";
+import { forgotBody, FORGOT_PATH, LOGIN_PATH, loginBody, LOGOUT_PATH, onlyHereBody, PASSWORD_PROBLEM, safeNext } from "./pages/login.js";
+import { LoginLimit, makeSession, passwordProblem, PasswordStore, SESSION_COOKIE, SESSION_MS, sessionKey, sessionValid } from "./password.js";
 import { featuresRoutes } from "./pages/features.js";
 import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.js";
 import { settingsRoutes } from "./pages/settings.js";
+import { needsSetup, SETUP_PATH, setupRoutes } from "./pages/setup.js";
 import { statusRoutes } from "./pages/status.js";
 import { zaloRoutes } from "./pages/zalo.js";
 import { MAX_UPLOAD_BYTES, receiveMoveUpload } from "./upload.js";
@@ -21,8 +26,15 @@ import { resetOverride } from "./settings-audit.js";
 export type StartAdminOptions = {
   /** 0 picks a free port (tests). */
   port: number;
-  /** Always loopback; anything else is refused. */
-  host?: "127.0.0.1";
+  /**
+   * The address to listen on: 127.0.0.1 by default. Any other address (a server, a container) needs a dashboard
+   * password first: without one `startAdmin` throws `AdminBindRefusedError` and listens nowhere.
+   */
+  host?: string;
+  /** Proxy addresses whose `X-Forwarded-For` is believed (a reverse proxy in front of a server); none by default. */
+  trustedProxies?: readonly string[];
+  /** On a non-loopback address: the host names the page answers to (`bot.example.org`); empty answers to any name. */
+  publicHosts?: readonly string[];
   tokenFile: string;
   deps: AdminDeps;
   clock: Clock;
@@ -33,6 +45,30 @@ export type StartAdminOptions = {
   freeBytes?: (dir: string) => Promise<number>;
 };
 
+/** Thrown when the page would listen beyond this machine without a password. */
+export class AdminBindRefusedError extends Error {
+  constructor(readonly host: string) {
+    super(`The admin page does not listen on ${host} without a dashboard password (run "bot admin set-password" or set LINGLOT_ADMIN_PASSWORD)`);
+    this.name = "AdminBindRefusedError";
+  }
+}
+
+export const isLoopbackHost = (h: string): boolean => h === "127.0.0.1" || h === "localhost" || h === "::1";
+const isLoopbackAddress = (a: string | undefined): boolean => a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
+
+/** Where the page may listen: loopback always, anything else only once a password is stored. */
+export function adminBindAllowed(host: string, hasPassword: boolean): boolean {
+  return isLoopbackHost(host) || hasPassword;
+}
+
+/** A host name the page answers to on a server (the port, if any, is ignored; no list answers to any name). */
+export function publicHostAllowed(host: string | undefined, allowed: readonly string[]): boolean {
+  if (host === undefined || host === "") return false;
+  if (allowed.length === 0) return true;
+  const name = host.replace(/:\d+$/, "").toLowerCase();
+  return allowed.some((a) => a.toLowerCase() === name);
+}
+
 export type AdminServer = {
   /** Includes `?t=<token>`: the first load signs the browser in and strips it. */
   url: string;
@@ -40,7 +76,7 @@ export type AdminServer = {
   close(): Promise<void>;
 };
 
-const ROUTES: Record<string, Page> = { ...statusRoutes, ...zaloRoutes, ...featuresRoutes, ...settingsRoutes, ...maintenanceRoutes };
+const ROUTES: Record<string, Page> = { ...statusRoutes, ...zaloRoutes, ...featuresRoutes, ...settingsRoutes, ...maintenanceRoutes, ...setupRoutes };
 const MAX_BODY = 64 * 1024;
 /** The machine-move file upload: the raw file as the body, the CSRF value in a header (admin.js sends it). */
 export const UPLOAD_PATH = "/bao-tri/tai-len";
@@ -69,18 +105,61 @@ async function readForm(req: IncomingMessage): Promise<URLSearchParams | undefin
 }
 
 export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
-  if (o.host !== undefined && o.host !== "127.0.0.1") throw new Error("The admin page only listens on 127.0.0.1");
+  const bindHost = o.host ?? "127.0.0.1";
+  const passwords = new PasswordStore(dirname(o.tokenFile));
+  if (!adminBindAllowed(bindHost, passwords.isSet())) throw new AdminBindRefusedError(bindHost);
+  const loopbackOnly = isLoopbackHost(bindHost);
+  // Password attempts and one-time codes are limited separately (see LoginLimit for the chosen trade-off).
+  const limit = new LoginLimit({ perMinute: 30, burst: 10 });
+  const codeLimit = new LoginLimit();
+  let floodAlertAt = 0;
+  /** The shared bucket ran dry: one alert an hour says a flood of sign-in attempts is on. */
+  const onFlood = (): void => {
+    const now = clock.now().getTime();
+    if (now - floodAlertAt < 3600_000) return;
+    floodAlertAt = now;
+    log.warn({}, "dashboard sign-in attempts are being throttled");
+    try {
+      deps.bot.services.alerts.raise({
+        level: "warn", key: "admin.sign-in-flood",
+        titleVi: "Rất nhiều lần thử đăng nhập Bảng điều khiển", detailVi: "Đang có rất nhiều lần thử đăng nhập nên bot tạm làm chậm việc đăng nhập bằng mật khẩu. Nếu cần vào ngay, dùng mã một lần (“Quên mật khẩu?”). Nếu không phải người của trung tâm, báo Tri.",
+        titleEn: "Very many dashboard sign-in attempts", detailEn: "There are very many sign-in attempts, so the bot is slowing password sign-ins. To get in now, use a one-time code (“Forgot the password?”). If it was not someone from the centre, tell Tri.",
+      });
+    } catch {
+      // the log line above still says it
+    }
+  };
   const token = ensureToken(o.tokenFile);
-  const csrf = csrfFor(token);
-  const csrfCookie = `${CSRF_COOKIE}=${csrf}; SameSite=Strict; Path=/`;
+  /** The CSRF value of a browser signed in with the token (link or cookie, this machine only): bound to the token. */
+  const tokenCsrf = csrfFor(token);
+  /** The CSRF value of a browser signed in with the password: bound to its own session, so no other browser has it. */
+  const sessionCsrf = (sessionValue: string): string => createHmac("sha256", token).update(`csrf|${sessionValue}`).digest("hex");
+  /** The sign-in and reset forms' value: before any session, and refused by every signed-in route. */
+  const preCsrf = createHmac("sha256", token).update("csrf|pre-session").digest("hex");
+  const csrfCookieOf = (value: string): string => `${CSRF_COOKIE}=${value}; SameSite=Strict; Path=/`;
+  const preCookie = `${PRE_CSRF_COOKIE}=${preCsrf}; SameSite=Strict; Path=/`;
   let port = o.port;
   const flashes: { text: T; error?: boolean }[] = [];
   const { deps, clock, log } = o;
   const signIn = new SignInLimit({ file: signInLimitFile(deps.dataDir), clock });
 
-  const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: T, reissueCsrf: boolean, lang: UiLang): void => {
+  /** The session cookie keyed to the password stored now (a changed password makes every older one invalid). */
+  const currentKey = (): Buffer | undefined => {
+    const fp = passwords.fingerprint();
+    return fp === undefined ? undefined : sessionKey(token, fp);
+  };
+  /** A new session for this browser: its cookie and the CSRF cookie bound to it. */
+  const newSessionCookies = (req: IncomingMessage): string[] => {
+    const key = currentKey();
+    if (key === undefined) return [`${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`];
+    const value = makeSession(key, clock.now());
+    return [`${SESSION_COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${secureOf(req)}`, csrfCookieOf(sessionCsrf(value))];
+  };
+
+  const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: T, csrf: string, reissueCsrf: boolean, lang: UiLang, logoutCsrf?: string): void => {
+    const cookies = [...(r.cookies ?? []), ...(reissueCsrf && !r.redirect ? [csrfCookieOf(csrf)] : [])];
     if (r.redirect) {
-      res.writeHead(303, { location: r.redirect });
+      res.writeHead(303, { location: r.redirect, ...(cookies.length ? { "set-cookie": cookies } : {}) });
       res.end();
       return;
     }
@@ -92,8 +171,14 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       body: r.body ?? html``,
       flash: flashes.splice(0),
       ...(r.refresh ? { refresh: true } : {}),
+      ...(logoutCsrf ? { logoutCsrf } : {}),
     });
-    text(res, r.status ?? 200, page, "text/html; charset=utf-8", reissueCsrf ? { "set-cookie": csrfCookie } : {});
+    text(res, r.status ?? 200, page, "text/html; charset=utf-8", cookies.length ? { "set-cookie": cookies } : {});
+  };
+
+  /** A sign-in page (no menu): the login form or the reset form, with the CSRF cookie it needs. */
+  const sendBare = (res: ServerResponse, status: number, title: T, body: ReturnType<typeof loginBody>, lang: UiLang): void => {
+    text(res, status, renderPage({ title, lang, path: LOGIN_PATH, body, bare: true }), "text/html; charset=utf-8", { "set-cookie": preCookie });
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -112,7 +197,18 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     res.setHeader("cache-control", "no-store");
     res.setHeader("x-content-type-options", "nosniff");
 
-    if (!hostAllowed(req.headers.host, port)) return text(res, 403, say1(SERVER.badHost));
+    const loopbackHost = hostAllowed(req.headers.host, port);
+    if (!loopbackHost && (loopbackOnly || !publicHostAllowed(req.headers.host, o.publicHosts ?? []))) return text(res, 403, say1(SERVER.badHost));
+    // The token (link, cookie or Bearer) works only from this machine itself; anyone else signs in with the password.
+    const local = loopbackHost && isLoopbackAddress(req.socket.remoteAddress);
+
+    // For a container's health check: no sign-in, says only whether the bot runs.
+    if (url.pathname === "/healthz" && method === "GET") {
+      const phase = deps.bot.status().phase;
+      return text(res, phase === "running" ? 200 : 503, `${phase}\n`);
+    }
+    if (method === "GET" && url.pathname === "/static/admin.css") return text(res, 200, CSS, "text/css; charset=utf-8");
+    if (method === "GET" && url.pathname === "/static/admin.js") return text(res, 200, APP_JS, "text/javascript; charset=utf-8");
 
     // No token needed: proves this server holds the admin token without revealing it. The installer checks it before it
     // opens a browser at a URL that carries the token (another program could be listening on the port).
@@ -126,20 +222,80 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     const bearer = bearerOf(req.headers.authorization);
     const cookies = parseCookies(req.headers.cookie);
     // A Bearer token is for the API (command line, launcher); pages need the browser cookie.
-    const viaBearer = isApi && bearer !== undefined && safeEqual(bearer, token);
-    const viaCookie = !isApi && safeEqual(cookies[COOKIE_NAME], token);
+    const viaBearer = local && isApi && bearer !== undefined && safeEqual(bearer, token);
+    const viaCookie = local && !isApi && safeEqual(cookies[COOKIE_NAME], token);
+    const sessionKeyNow = currentKey();
+    const viaSession = !isApi && sessionKeyNow !== undefined && sessionValid(sessionKeyNow, cookies[SESSION_COOKIE], clock.now());
     const queryToken = url.searchParams.get("t");
+    const address = clientAddress(req, o.trustedProxies ?? []);
+
+    // Signing in with the password, and the one-time code printed on the machine.
+    if (!isApi && (url.pathname === LOGIN_PATH || url.pathname === FORGOT_PATH)) {
+      const forgot = url.pathname === FORGOT_PATH;
+      const title = forgot ? LOGIN.forgotTitle : LOGIN.title;
+      // The reset page answers only a browser on this machine itself, judged by the socket, never by a header (a request
+      // that a proxy forwarded is refused even when the proxy sits on this machine). The code is printed here too.
+      const onThisMachine = isLoopbackAddress(req.socket.remoteAddress) && req.headers["x-forwarded-for"] === undefined && req.headers.forwarded === undefined;
+      if (forgot && !onThisMachine) return sendBare(res, 404, title, onlyHereBody({ lang }), lang);
+      const show = (status: number, error?: T, next = "/"): void =>
+        sendBare(res, status, title, forgot ? forgotBody({ lang, csrf: preCsrf, ...(error ? { error } : {}) }) : loginBody({ lang, csrf: preCsrf, next, hasPassword: passwords.isSet(), ...(error ? { error } : {}) }), lang);
+      if (method === "GET") return show(200, undefined, safeNext(url.searchParams.get("next")));
+      if (method !== "POST") return text(res, 405, say1(SERVER.notSupported), "text/plain; charset=utf-8", { allow: "GET, POST" });
+      const form = await readForm(req);
+      if (!form) return text(res, 413, say1(SERVER.tooLarge));
+      if (!safeEqual(form.get("_csrf") ?? undefined, preCsrf) || !safeEqual(cookies[PRE_CSRF_COOKIE], preCsrf)) return text(res, 403, say1(SERVER.noCsrf));
+      const next = safeNext(form.get("next"));
+      const waitText = (d: Date): T => LOGIN.wait(formatVn(d, "vi").slice(0, 5));
+      if (forgot) {
+        const pw = form.get("password") ?? "";
+        const problem = passwordProblem(pw, form.get("again") ?? "");
+        if (problem) return show(400, PASSWORD_PROBLEM[problem]);
+        // Only this machine reaches this page (checked above), so no one far away can guess; wrong codes still back off.
+        const blocked = codeLimit.blockedUntil(address, clock.now());
+        if (blocked) return show(429, waitText(blocked));
+        if (passwords.useResetCode(form.get("code") ?? "", clock.now()) !== "ok") {
+          codeLimit.failed(address, clock.now());
+          log.warn({ address }, "dashboard reset code refused");
+          return show(401, LOGIN.badCode);
+        }
+        passwords.set(pw, clock.now());
+        codeLimit.succeeded(address);
+        log.info({ address }, "dashboard password set with a one-time code");
+        flashes.push({ text: LOGIN.saved });
+        return void (res.writeHead(303, { location: "/", "set-cookie": newSessionCookies(req) }), res.end());
+      }
+      const blocked = limit.blockedUntil(address, clock.now());
+      if (blocked) return show(429, waitText(blocked), next);
+      if (!limit.take(clock.now())) {
+        onFlood();
+        return show(429, LOGIN.busy, next);
+      }
+      if (!passwords.isSet() || !passwords.verify(form.get("password") ?? "")) {
+        limit.failed(address, clock.now());
+        log.warn({ address }, "dashboard sign-in refused");
+        return show(401, passwords.isSet() ? LOGIN.wrong : undefined, next);
+      }
+      limit.succeeded(address);
+      log.info({ address }, "dashboard sign-in");
+      return void (res.writeHead(303, { location: next, "set-cookie": newSessionCookies(req) }), res.end());
+    }
 
     // First load: ?t=<token> on a GET signs the browser in, then the token is stripped from the address.
-    if (!isApi && method === "GET" && queryToken !== null && safeEqual(queryToken, token)) {
+    if (local && !isApi && method === "GET" && queryToken !== null && safeEqual(queryToken, token)) {
       url.searchParams.delete("t");
       const cleaned = `/${url.pathname.replace(/^\/+/, "")}${url.search}`;
       return void (res.writeHead(303, {
         location: cleaned,
-        "set-cookie": [`${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/`, csrfCookie],
+        "set-cookie": [`${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/`, csrfCookieOf(tokenCsrf)],
       }), res.end());
     }
-    if (!viaBearer && !viaCookie) return text(res, 401, say1(SERVER.needToken));
+    if (!viaBearer && !viaCookie && !viaSession) {
+      // A person opening a page gets the sign-in form; anything else (API, a form post) the plain refusal.
+      if (!isApi && method === "GET") return sendBare(res, 401, LOGIN.title, loginBody({ lang, csrf: preCsrf, next: safeNext(url.pathname), hasPassword: passwords.isSet() }), lang);
+      return text(res, 401, say1(SERVER.needToken));
+    }
+    // This browser's CSRF value: bound to its session when it signed in with the password, else to the token.
+    const csrf = viaSession ? sessionCsrf(cookies[SESSION_COOKIE] ?? "") : tokenCsrf;
 
     // After a machine move the bot has stopped: the page only hands out the move file and can stop the service.
     const moved = isMoved(deps.dataDir);
@@ -160,8 +316,15 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       return void (res.writeHead(303, { location: back, "set-cookie": `${LANG_COOKIE}=${want}; SameSite=Strict; Path=/; Max-Age=31536000` }), res.end());
     }
 
-    if (method === "GET" && url.pathname === "/static/admin.css") return text(res, 200, CSS, "text/css; charset=utf-8");
-    if (method === "GET" && url.pathname === "/static/admin.js") return text(res, 200, APP_JS, "text/javascript; charset=utf-8");
+    if (method === "POST" && url.pathname === LOGOUT_PATH) {
+      const body = await readForm(req);
+      if (!body || !safeEqual(body.get("_csrf") ?? undefined, csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, say1(SERVER.noCsrf));
+      flashes.push({ text: LOGIN.loggedOut });
+      return void (res.writeHead(303, {
+        location: LOGIN_PATH,
+        "set-cookie": [`${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`, `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`],
+      }), res.end());
+    }
 
     if (method === "POST" && url.pathname === UPLOAD_PATH && !moved) {
       if (!safeEqual(firstHeader(req.headers["x-csrf"]), csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, say1(SERVER.noCsrf));
@@ -179,6 +342,8 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     const phase = deps.bot.status().phase;
     if (!moved && (phase === "stopped" || phase === "stopping")) return text(res, 503, say1(BUSY.restarting));
 
+    // A fresh install (no control group yet) opens on the setup page instead of the status page.
+    if (!moved && method === "GET" && url.pathname === "/" && needsSetup({ deps })) return void (res.writeHead(303, { location: SETUP_PATH }), res.end());
     let page = moved ? movedRoutes[url.pathname] : ROUTES[url.pathname];
     if (moved && !page) {
       if (method === "POST") return text(res, 409, say1(SERVER.moved));
@@ -204,8 +369,9 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       tw: (x, v) => sayWith(lang, x, v),
       p: (x) => plain(lang, x),
       flash: (msg, error) => void flashes.push({ text: msg, ...(error ? { error } : {}) }),
+      auth: { passwords, limit, address, sessionCookies: () => newSessionCookies(req) },
     };
-    sendPage(res, await handler(ctx), url.pathname, page.title, method === "GET", lang);
+    sendPage(res, await handler(ctx), url.pathname, page.title, csrf, method === "GET", lang, viaSession ? csrf : undefined);
   };
 
   const server: Server = createServer((req, res) => {
@@ -217,7 +383,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
-    server.listen(o.port, "127.0.0.1", () => {
+    server.listen(o.port, bindHost, () => {
       server.off("error", reject);
       resolve();
     });
@@ -236,6 +402,25 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
 }
 
 const firstHeader = (h: string | string[] | undefined): string | undefined => (Array.isArray(h) ? h[0] : h);
+
+/**
+ * Who is asking: the socket's address, or, when that is a trusted proxy, the last address in `X-Forwarded-For` that is
+ * not itself a trusted proxy. With no trusted proxy the header is ignored (anyone can write it).
+ */
+export function clientAddress(req: Pick<IncomingMessage, "socket" | "headers">, trusted: readonly string[]): string {
+  const strip = (a: string): string => a.trim().replace(/^::ffff:(?=\d)/, "");
+  const peer = strip(req.socket.remoteAddress ?? "?");
+  if (!trusted.includes(peer)) return peer;
+  const chain = (firstHeader(req.headers["x-forwarded-for"]) ?? "").split(",").map(strip).filter((x) => x !== "");
+  for (let i = chain.length - 1; i >= 0; i--) if (!trusted.includes(chain[i] ?? "")) return chain[i] ?? peer;
+  return peer;
+}
+
+/** `; Secure` when the browser reached the page over https (directly, or through a proxy that says so). */
+function secureOf(req: IncomingMessage): string {
+  const tls = (req.socket as { encrypted?: boolean }).encrypted === true;
+  return tls || firstHeader(req.headers["x-forwarded-proto"])?.split(",")[0]?.trim() === "https" ? "; Secure" : "";
+}
 
 /** A download: the name is ours (a file we listed), ASCII, so it goes into the header as it is. */
 function sendFile(res: ServerResponse, f: NonNullable<PageResult["file"]>): void {

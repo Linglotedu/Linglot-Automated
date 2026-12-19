@@ -13,12 +13,12 @@ const hhmm = (d: Date): string => formatVn(d, "vi").slice(0, 5);
  * The person's own way to a QR code, whatever the saved session does: offered whenever Zalo is not connected and no
  * QR code is showing. Counted by the QR sign-in limit (the channel waits when over it).
  */
-function scanQrForm(ctx: PageCtx): Safe {
+export function scanQrForm(ctx: PageCtx, back?: "/thiet-lap"): Safe {
   const ch = ctx.deps.channel;
   if (!ch.startQrSignIn || !ch.qrSignInState) return html``;
   // Hidden while connected, while a code shows, and while a login runs (one Zalo login at a time).
   if (ch.qrSignInState() !== "allowed") return html``;
-  return html`<form method="post" action="/zalo/quet-qr">${hiddenCsrf(ctx.csrf)}
+  return html`<form method="post" action="/zalo/quet-qr">${hiddenCsrf(ctx.csrf)}${back ? html`<input type="hidden" name="back" value="${back}">` : ""}
 <div class="row"><button type="submit" class="secondary">${ctx.t(ZALO.scanQr)}</button></div>
 <p class="muted">${ctx.t(ZALO.scanQrNote)}</p></form>`;
 }
@@ -135,9 +135,11 @@ const scanQr: Page = {
   title: ZALO.heading,
   async post(ctx) {
     const { channel } = ctx.deps;
+    // The setup page offers the same button and wants the person back on it; nothing else may be a target.
+    const back = ctx.form.get("back") === "/thiet-lap" ? "/thiet-lap" : "/zalo";
     if (!channel.startQrSignIn) {
       ctx.flash(ZALO.cannotQr, true);
-      return { redirect: "/zalo" };
+      return { redirect: back };
     }
     try {
       await channel.startQrSignIn();
@@ -151,7 +153,7 @@ const scanQr: Page = {
         ctx.flash(ZALO.qrFailed, true);
       }
     }
-    return { redirect: "/zalo" };
+    return { redirect: back };
   },
 };
 

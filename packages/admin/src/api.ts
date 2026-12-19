@@ -40,6 +40,8 @@ export async function apiCheck(deps: AdminDeps): Promise<ApiReply> {
 }
 
 export function apiLauncher(deps: AdminDeps, what: "update" | "rollback"): ApiReply {
+  // In a container the image is the version: a new one comes from `docker compose pull`, never from the bot.
+  if (deps.container) return { status: 409, body: { ok: false, error: "container: update the image instead" } };
   const link = deps.bot.services.launcher;
   const ok = what === "update" ? link.requestUpdate() : link.requestRollback();
   return ok ? { status: 202, body: { ok: true } } : { status: 503, body: { ok: false, error: "no launcher" } };

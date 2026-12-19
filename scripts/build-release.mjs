@@ -1,4 +1,5 @@
-// Builds a release bundle: `node scripts/build-release.mjs [--out <dir>] [--build <n>] [--commit <sha>] [--skip-tsc]`.
+// Builds a release bundle: `node scripts/build-release.mjs [--out <dir>] [--build <n>] [--commit <sha>] [--skip-tsc] [--no-zip]`.
+// `--no-zip` stops after the stage folder (the Docker image copies it; no zip tool is needed).
 // Writes <out>/stage/ (what the updater extracts into versions/<v>/), <out>/linglot-<v>-win-x64.zip, its .sha256 and
 // manifest.json. A plain .mjs on purpose: it runs with the repo's Node and esbuild, with no compile step of its own.
 import { build } from "esbuild";
@@ -237,6 +238,7 @@ export async function buildRelease(o = {}) {
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
   writeFileSync(join(stage, "manifest.json"), manifestText);
 
+  if (o.noZip) return { version, build: buildNumber, stage, zipFile: undefined, sha256: undefined, manifest };
   const zipName = `linglot-${version}-win-x64.zip`;
   const zipFile = join(outDir, zipName);
   zip(stage, zipFile);
@@ -255,7 +257,8 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     ...(flag("commit") !== undefined ? { commit: flag("commit") } : {}),
     ...(flag("previous-manifest") !== undefined ? { previousManifest: flag("previous-manifest") } : {}),
     skipTsc: args.includes("--skip-tsc"),
+    noZip: args.includes("--no-zip"),
   });
   console.log(`version=${result.version}`);
-  console.log(`zip=${result.zipFile}`);
+  console.log(result.zipFile ? `zip=${result.zipFile}` : `stage=${result.stage}`);
 }
