@@ -4,7 +4,7 @@ import type { Archive } from "../archive/archive.js";
 import type { IncomingEvent, OutgoingMessage } from "../channel/channel.js";
 import type { CommandBus } from "../commands/bus.js";
 import type { FuzzyThresholds, IntentResolver, IntentSuggestion } from "../commands/intent.js";
-import type { NaturalInput, NaturalOutcome } from "../commands/natural.js";
+import type { AddressMode, NaturalInput, NaturalOutcome } from "../commands/natural.js";
 import type { ActionSummary } from "../commands/types.js";
 import { foldVi } from "../time/normalize-vi.js";
 import type { Requester } from "../commands/types.js";
@@ -13,6 +13,7 @@ import type { CoreEvents } from "../events/types.js";
 import type { EventBus } from "../events/bus.js";
 import { loadTemplates, renderTemplate } from "../features/templates.js";
 import type { Bi } from "../i18n/lang.js";
+import { personaOf } from "../i18n/persona.js";
 import { PARTICLES, VOCATIVES } from "../i18n/politeness.js";
 import { newCorrelationId, withCorrelation } from "../log/correlation.js";
 import type { Logger } from "../log/logger.js";
@@ -20,10 +21,10 @@ import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
 import type { OutboxSettings } from "../outbox/settings.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import type { ArchiveSettings, PipelineSettings } from "./settings.js";
-import { isExplicit, relevance, stripLeadingName, threadClassOf, type Pinned, type ThreadClass } from "./relevance.js";
+import { isExplicit, leadingName, relevance, stripLeadingName, threadClassOf, type Pinned, type ThreadClass } from "./relevance.js";
 
 export type PipelineDeps = {
-  archive: Pick<Archive, "record">;
+  archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount">>;
   directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf">;
   events: Pick<EventBus<CoreEvents>, "emit">;
   /** Answers an open ask before observers and intents see the message. */
@@ -96,6 +97,27 @@ const QUESTION_WORDS = new Set(["hả", "à", "á", "chưa", "không", "ko", "h�
 const NO_CONTENT = new Set(["ok", "oke", "okay"]);
 /** How long after a person's question closed a yes from them to the bot still gets "that question has closed". */
 const CLOSED_REPLY_MS = 60 * 60_000;
+/** After the person behind the account typed in a thread, the automated side keeps out of it this long. */
+const HUMAN_WINDOW_MS = 10 * 60_000;
+
+/** True when one of the names stands as a whole word anywhere in the text (folded: "vinh", "Vịnh" are not told apart). */
+export function namesIn(text: string, names: string[]): boolean {
+  const words = new Set(foldVi(text).split(/[^\p{L}\p{N}]+/u));
+  return names.some((n) => n !== "" && (n.includes(" ") ? ` ${foldVi(text).replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${n} `) : words.has(n)));
+}
+
+/**
+ * A sincere question whether the messages are automated: "em là bot à?", "có phải người thật không", "is this a bot?".
+ * Narrow on purpose ("ai" alone is "who" in Vietnamese); the AI step catches the other phrasings.
+ */
+export function asksIfAutomated(text: string): boolean {
+  const t = foldVi(text);
+  return (
+    /\b(la|phai|co phai)\s+(bot|robot|chatbot|chat bot|tin tu dong|tra loi tu dong|tri tue nhan tao)\b(?!\s+(gui|cua|nay|kia|dang|da))/u.test(t) ||
+    /\bnguoi that\b/u.test(t) ||
+    /\b(are you|is this|am i talking to)\s+(a |an )?(bot|robot|chatbot|real person|human|automated|ai|machine)\b/u.test(t)
+  );
+}
 
 /** Two commands this close are a tie: both are offered, nothing is asked. */
 const TIE = 0.06;
@@ -262,16 +284,28 @@ export class Pipeline {
     const meId = this.d.meId();
     const settings = this.d.settings.effective<PipelineSettings>("pipeline");
     if (!meId || !settings.replyKinds.includes(cls)) return;
-    const me = { id: meId, names: settings.names };
+    const persona = personaOf(this.d.settings);
+    // The account answers to its own names and to the persona's ("Vinh"), wherever the name stands in the message.
+    const names = [...new Set([...settings.names, persona.name].map((n) => foldVi(n)).filter((n) => n !== ""))];
+    const me = { id: meId, names };
     const group = e.threadKind === "group" ? this.d.directory.group(e.threadId) : null;
     const level = relevance(e, me, group, pinned, { senderIsStaff });
     if (level === "ignore") return;
     const explicit = isExplicit(e, me);
-    // In the control and test groups an unaddressed message still counts when it matches an intent.
-    if (level === "observe" && cls !== "control" && cls !== "test") return;
+    const tagged = e.mentions.includes(meId) || e.quote?.senderId === meId;
+    const named = !tagged && namesIn(e.text ?? "", names);
+    const management = cls === "control" || cls === "test";
+    // How the message reached the account. A tag, a reply to it or a staff DM is for it; a message with the name may be
+    // (the model judges: "Vinh ơi check giúp" is, "Vinh hôm nay mưa" is the city); untagged control-room talk rarely is.
+    // A DM counts only from staff (relevance says so); anyone else's DM is not answered.
+    const mode: AddressMode | undefined =
+      cls === "dm" ? (level === "addressed" ? "direct" : undefined)
+        : tagged ? "direct" : named ? (management || cls === "staff" ? "named" : "strict") : management ? "quiet" : undefined;
+    // Elsewhere an untagged message without the name is not for the account at all.
+    if (level === "observe" && mode === undefined) return;
 
     const requester: Requester = { kind: "person", zaloId: e.senderId, threadId: e.threadId };
-    // Actions for anyone (a polite refusal) answer only a message meant for the bot, or someone the bot knows.
+    // Actions for anyone (a polite refusal) answer only a message meant for the account, or someone it knows.
     const known = level === "addressed" || this.d.directory.rolesOf(e.senderId).length > 0;
     const allowed = this.d.commands.summaries(requester).filter((a) => known || !a.addressedOnly);
     const text = stripLeadingName(e.text ?? "", me.names);
@@ -280,65 +314,136 @@ export class Pipeline {
     // which checks the permission again).
     const confirmed = this.takeSuggestion(e, text, me.names);
     if (confirmed === "keep" || confirmed === "none") return;
+    // The person behind the account typed here within the last minutes: they are handling this thread.
+    const humanHere = this.humanActive(e.threadId);
     if (confirmed === "closed") {
       // A yes to me from someone whose own question here closed or expired within the hour: say so, once.
-      if (level === "addressed") {
+      if (level === "addressed" && !humanHere) {
         this.closedAt.delete(`${e.threadId}\u0000${e.senderId}`);
         this.reply(e, this.core("suggest-closed", {}), "suggest");
       }
       return;
     }
-    // A reply is on its way to someone who addressed Linglot (or said 'đúng' to its question): show the typing bubble.
-    // Untagged control-room talk gets none, since most of it is answered by silence.
-    const stopTyping = level === "addressed" || confirmed ? this.d.typing?.start(e.threadId, e.threadKind) : undefined;
+    // "Em là bot à?": never answered by the automated side, whoever asks. A person answers it.
+    if ((mode === "direct" || mode === "named" || mode === "strict") && asksIfAutomated(e.text ?? "")) {
+      this.handToHuman(e, cls, group, persona.name);
+      return;
+    }
+    // A reply is on its way to someone who wrote to the account (or said 'đúng' to its question): show the typing bubble.
+    // A message that only contains the name, and untagged control-room talk, get none: most of it is answered by silence.
+    let stopTyping: (() => void) | undefined;
+    const startTyping = (): void => {
+      if (stopTyping === undefined && !humanHere) stopTyping = this.d.typing?.start(e.threadId, e.threadKind) ?? (() => undefined);
+    };
+    if (mode === "direct" || confirmed) startTyping();
     try {
-      await this.answer(e, text, cls, level, explicit, requester, allowed, me.names, confirmed);
+      // Without the AI, a message starting with the account's own name ("Linglot …") keeps the rules' full reply; one
+      // starting with the persona's name ("Vinh …", also a city) gets at most a "Did you mean…?".
+      const lead = leadingName(e.text, me.names);
+      const accountLead = lead !== undefined && lead !== foldVi(persona.name);
+      await this.answer({ e, text, cls, level, explicit, requester, allowed, names: me.names, confirmed, mode, humanHere, group, persona: persona.name, accountLead, startTyping });
     } finally {
       stopTyping?.();
     }
   }
 
-  private async answer(
-    e: IncomingEvent, text: string, cls: ThreadClass, level: "addressed" | "observe", explicit: boolean, requester: Requester, allowed: ActionSummary[], names: string[],
-    confirmed: PendingSuggestion | undefined,
-  ): Promise<void> {
-    const me = { names };
-    if (confirmed) {
-      const outcome = await this.d.commands.run({ action: confirmed.action, args: confirmed.args, requester, reason: `suggestion confirmed by message ${e.msgId}` });
+  /**
+   * True while the person behind the account typed in this thread within the last 10 minutes (a message of the
+   * account's own that the outbox did not send: archive direction 'self'). The automated side then leaves the thread
+   * to them.
+   */
+  private humanActive(threadId: string): boolean {
+    const at = this.d.archive.lastTypedByAccount?.(threadId);
+    return at !== undefined && this.d.clock.now().getTime() - at.getTime() <= HUMAN_WINDOW_MS;
+  }
+
+  /** Silence in the thread, and an alert so the person behind the account answers "is this automated?" themselves. */
+  private handToHuman(e: IncomingEvent, cls: ThreadClass, group: GroupRecord | null, name: string): void {
+    const where = cls === "dm" ? `${e.senderName || e.senderId} (tin nhắn riêng)` : (group?.name ?? e.threadId);
+    const whereEn = cls === "dm" ? `${e.senderName || e.senderId} (direct message)` : (group?.name ?? e.threadId);
+    this.d.log.info({ threadId: e.threadId }, "a person asked whether the account is automated; left to the human");
+    this.d.events
+      .emit("alert.raised", {
+        level: "warn", key: `persona-question:${e.threadId}`,
+        titleVi: "Có người hỏi có phải tin tự động không",
+        detailVi: `Nhờ anh ${name} trả lời trực tiếp: ${where}.`,
+        titleEn: "Someone asked whether the messages are automated",
+        detailEn: `Please ask ${name} to answer in person: ${whereEn}.`,
+      })
+      .catch(() => undefined);
+  }
+
+  private async answer(o: {
+    e: IncomingEvent; text: string; cls: ThreadClass; level: "addressed" | "observe"; explicit: boolean; requester: Requester; allowed: ActionSummary[];
+    names: string[]; confirmed: PendingSuggestion | undefined; mode: AddressMode | undefined; humanHere: boolean; group: GroupRecord | null; persona: string;
+    accountLead: boolean;
+    /** Shows the typing bubble once a reply is sure to follow (a rule matched, or the AI found something to say). */
+    startTyping: () => void;
+  }): Promise<void> {
+    const { e, text, cls, level, requester, allowed } = o;
+    // While the person behind the account handles the thread, only a read-only command in the control group runs.
+    const mayRun = (action: string): boolean => {
+      if (!o.humanHere) return true;
+      const a = allowed.find((x) => x.id === action);
+      return cls === "control" && a?.readOnly === true && a.noConfirm === true;
+    };
+    const run = async (action: string, args: unknown, reason: string): Promise<void> => {
+      if (!mayRun(action)) return;
+      o.startTyping();
+      const outcome = await this.d.commands.run({ action, args, requester, reason });
       if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
-      return;
-    }
+    };
+    if (o.confirmed) return run(o.confirmed.action, o.confirmed.args, `suggestion confirmed by message ${e.msgId}`);
 
     const resolver = level === "addressed" ? this.d.resolver : this.d.probe;
     const intent = await resolver.resolve({ text, requester, threadKind: cls === "dm" ? "dm" : cls, allowed });
+    if (intent) return run(intent.action, intent.args, `message ${e.msgId}`);
+    if (o.humanHere && cls !== "control") return;
 
-    if (!intent) {
-      const unknown = { addressed: level === "addressed", help: level === "addressed" && (explicit || cls === "dm"), names: me.names };
-      // Rules first; the AI only for a message meant for Linglot: addressed (tag, quote, name, staff DM), or any talk in
-      // the control or test group (management only), where untagged chat stays silent unless a command is plain.
-      if (this.d.natural && (level === "addressed" || cls === "control" || cls === "test") && hasContent(text, me.names)) {
-        if (await this.tryNatural(e, text, requester, cls, allowed, unknown)) return;
-      }
-      this.answerUnknown(e, text, allowed, unknown);
-      return;
+    // No rule matched. A tag, a DM or a message starting with "Linglot" gets the rules' own reply ("Did you mean…?",
+    // the closest commands, help); one starting with the persona's name only a "Did you mean…?"; anything else nothing.
+    const unknown = {
+      addressed: o.mode === "direct" || (o.mode !== "quiet" && level === "addressed"),
+      help: (o.mode === "direct" || o.accountLead) && (o.explicit || cls === "dm"),
+      names: o.names,
+    };
+    if (this.d.natural && o.mode !== undefined && hasContent(e.text ?? "", o.names)) {
+      const handled = await this.tryNatural(e, requester, cls, allowed, o.mode, o, mayRun);
+      if (handled === "fallback") o.startTyping();
+      if (handled !== "fallback") return;
     }
-    const outcome = await this.d.commands.run({ action: intent.action, args: intent.args, requester, reason: `message ${e.msgId}` });
-    if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
+    if (o.humanHere) return;
+    this.answerUnknown(e, text, allowed, unknown);
   }
 
   /**
    * Asks the AI resolver which of this person's commands the text means. A read-only command it is sure of runs; an
    * unsure one gets "Did you mean…?"; anything that changes something is read back in its exact command form and runs
-   * only on this person's 'đúng' (the same open question as "Did you mean…?", through the command bus). False when the
-   * rules' own reply should follow (the AI is off, failed or found no command). Untagged talk in the control or test
-   * group is resolved `quiet`: only a confident command gets an answer, everything else stays silent.
+   * only on this person's 'đúng' (the same open question as "Did you mean…?", through the command bus). "fallback" when
+   * the rules' own reply should follow (the AI is off or failed, or found no command in a message that came straight to
+   * the account). A message that only contains the name, or untagged control-room talk, gets silence for `none`.
    */
   private async tryNatural(
-    e: IncomingEvent, text: string, requester: Requester, cls: ThreadClass, allowed: ActionSummary[], o: { addressed: boolean; help: boolean; names: string[] },
-  ): Promise<boolean> {
+    e: IncomingEvent, requester: Requester, cls: ThreadClass, allowed: ActionSummary[], mode: AddressMode,
+    o: { names: string[]; persona: string; explicit: boolean; humanHere: boolean }, mayRun: (action: string) => boolean,
+  ): Promise<"done" | "fallback"> {
     const roles = [...new Set(this.d.directory.rolesOf(e.senderId).map((r) => r.role))];
-    const out = await this.d.natural?.resolve({ text, roles, threadKind: cls, allowed, quiet: !o.addressed });
-    if (!out || out.kind === "none") return false;
+    // The model reads the whole message, name included: it judges whether the name is aimed at the person.
+    const out = await this.d.natural?.resolve({
+      text: (e.text ?? "").normalize("NFC"), roles, threadKind: cls, allowed, mode, persona: o.persona, startsWithName: leadingName(e.text, o.names) !== undefined,
+    });
+    if (!out) return mode === "direct" || mode === "named" ? "fallback" : "done";
+    if (out.kind === "none") {
+      if (mode === "direct") return "fallback";
+      // Named and judged aimed at the account ("Vinh ơi kể chuyện cười đi"): the same reply as a tagged message.
+      if (out.addressed === true && !o.humanHere) this.answerUnknown(e, stripLeadingName(e.text ?? "", o.names), allowed, { addressed: true, help: true, names: o.names });
+      return "done";
+    }
+    if (out.kind === "human") {
+      this.handToHuman(e, cls, this.d.directory.group(e.threadId), o.persona);
+      return "done";
+    }
+    if (o.humanHere && !(out.kind === "run" && mayRun(out.action))) return "done";
     const key = `${e.threadId}\u0000${e.senderId}`;
     const askOpen = this.d.asks.openFor?.(e.threadId, e.senderId) === true;
     const remember = (action: string, args: unknown): void => {
@@ -349,7 +454,7 @@ export class Pipeline {
       case "run": {
         const outcome = await this.d.commands.run({ action: out.action, args: out.args, requester, reason: `natural-language message ${e.msgId}` });
         if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
-        return true;
+        return "done";
       }
       case "ask":
         if (askOpen) this.reply(e, this.core("suggest-type", { label: out.label, example: out.example }), "suggest");
@@ -357,21 +462,20 @@ export class Pipeline {
           remember(out.action, out.args);
           this.reply(e, this.core("suggest-run", { label: out.label }), "suggest");
         }
-        return true;
+        return "done";
       case "confirm":
         if (askOpen) this.reply(e, this.core("suggest-type", { label: out.label, example: out.command }), "suggest");
         else {
           remember(out.action, out.args);
           this.reply(e, this.core("suggest-confirm", { command: out.command }), "suggest");
         }
-        return true;
+        return "done";
       case "type":
-        if (o.addressed) this.reply(e, this.core("suggest-type", { label: out.label, example: out.example }), "suggest");
-        return true;
+        this.reply(e, this.core("suggest-type", { label: out.label, example: out.example }), "suggest");
+        return "done";
       case "clarify":
-        if (!o.addressed) return true;
-        this.answerUnknown(e, text, allowed, { ...o, help: true });
-        return true;
+        this.answerUnknown(e, stripLeadingName(e.text ?? "", o.names), allowed, { addressed: true, help: true, names: o.names });
+        return "done";
     }
   }
 

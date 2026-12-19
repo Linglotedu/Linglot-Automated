@@ -1,0 +1,41 @@
+import { describe, expect, it } from "vitest";
+import { renderTemplate, templateVariables } from "../features/templates.js";
+import { fillPersona, PERSONA_DEFAULTS } from "../i18n/persona.js";
+import { asksIfAutomated, namesIn } from "./pipeline.js";
+
+describe("namesIn (a message that may be meant for the account)", () => {
+  const names = ["vinh", "linglot"];
+  it("finds Vinh or Linglot anywhere, as a whole word, with or without accents", () => {
+    for (const t of ["Vinh ơi check giúp cô", "cô nhờ Vinh check cái này", "check giúp cô nhé Vinh", "hôm nay vinh gửi mấy tin", "@Linglot giúp", "LINGLOT, tạm dừng"]) {
+      expect(namesIn(t, names), t).toBe(true);
+    }
+  });
+  it("leaves other words alone", () => {
+    for (const t of ["Vinhomes mới mở", "linglots", "hôm nay trời đẹp", "bot ơi tình hình sao"]) expect(namesIn(t, names), t).toBe(false);
+  });
+});
+
+describe("asksIfAutomated (never answered by the automated side)", () => {
+  it("catches the plain ways of asking", () => {
+    for (const t of ["Vinh ơi em là bot à?", "có phải bot không vậy", "em có phải người thật không", "is this a bot?", "Are you a real person", "đây là tin tự động hả"]) {
+      expect(asksIfAutomated(t), t).toBe(true);
+    }
+  });
+  it("does not take commands or “who are you” for it", () => {
+    for (const t of ["Bot đã gửi gì hôm nay", "em là ai vậy", "ai đấy", "dừng bot gửi đi", "lỗi là bot gửi nhầm", "who are you?"]) expect(asksIfAutomated(t), t).toBe(false);
+  });
+});
+
+describe("the persona tokens", () => {
+  it("fill in the pronoun, its capitalised form and the name; English says I", () => {
+    expect(fillPersona("{{Me}} đã gửi. Nhắn {{me}} hoặc gọi {{myName}}.", PERSONA_DEFAULTS, "vi")).toBe("Em đã gửi. Nhắn em hoặc gọi Vinh.");
+    expect(fillPersona("{{Me}} sent it, ask {{myName}}.", PERSONA_DEFAULTS, "en")).toBe("I sent it, ask Vinh.");
+    expect(fillPersona("{{Me}} là {{myName}}", { name: "Nam", selfPronoun: "mình" }, "vi")).toBe("Mình là Nam");
+    expect(fillPersona("{{other}} stays", PERSONA_DEFAULTS, "vi")).toBe("{{other}} stays");
+  });
+
+  it("pass through a template untouched and need no data", () => {
+    expect(renderTemplate("{{Me}} thấy {{n}} nhóm.", { n: 2 }, "vi")).toBe("{{Me}} thấy 2 nhóm.");
+    expect(templateVariables("{{Me}} thấy {{n}} nhóm, {{myName}}.")).toEqual(["n"]);
+  });
+});

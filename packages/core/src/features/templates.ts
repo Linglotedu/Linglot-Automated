@@ -1,6 +1,10 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { isBi, type Bi, type Lang } from "../i18n/lang.js";
+import { PERSONA_TOKENS } from "../i18n/persona.js";
+
+/** Names that need no data: the outbox fills them in (the persona tokens). */
+const RESERVED: ReadonlySet<string> = new Set(PERSONA_TOKENS);
 
 /** A template could not be rendered. `variable` names the missing or unusable variable when that is the cause. */
 export class TemplateError extends Error {
@@ -81,6 +85,11 @@ function run(nodes: Node[], scope: Scope, lang: Lang): string {
   for (const n of nodes) {
     if (n.t === "text") out += n.text;
     else if (n.t === "var") {
+      // The persona tokens stay as they are: the outbox fills them in (see i18n/persona.ts).
+      if (RESERVED.has(n.name) && lookup(n.name, scope) === undefined) {
+        out += `{{${n.name}}}`;
+        continue;
+      }
       const found = need(n.name, scope);
       // A value given in both languages renders in the template's own language.
       const v = isBi(found) ? found[lang] : found;
@@ -120,7 +129,7 @@ export function templateVariables(source: string): string[] {
   const walk = (nodes: Node[]): void => {
     for (const n of nodes) {
       if (n.t === "var") {
-        if (n.name !== "this") names.add(n.name.split(".")[0]!);
+        if (n.name !== "this" && !RESERVED.has(n.name)) names.add(n.name.split(".")[0]!);
       } else if (n.t === "if") {
         names.add(n.name.split(".")[0]!);
         walk(n.body);

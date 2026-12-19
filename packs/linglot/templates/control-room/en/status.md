@@ -1,4 +1,4 @@
-Linglot {{state}} (version {{version}}).
+System {{state}} (version {{version}}).
 Zalo: {{zalo}}.
 Queue: {{queued}} message(s) waiting, {{drafts}} draft(s).
 Sent today: {{sentToday}} message(s).

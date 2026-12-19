@@ -340,7 +340,8 @@ schedules. The prototype's gateway and its tests are ported, not rewritten.
    flagged for the roster.
 4. **Relevance**:
    - *Addressed*: @mention of the bot, a reply to the bot's message, a message starting with
-     "Linglot"/"bot", any DM, anything in the control room.
+     "Linglot"/"bot", any DM, anything in the control room. *(As built: "Vinh" or "Linglot" anywhere in the message,
+     judged by the AI step; "bot" is no longer an address word. See step 6.)*
    - *Observed silently*: submissions (media in PG), Zoom links, lesson reports, PH questions
      (for response time), meeting excuses.
    - *Ignored*: everything else, which is most group chat.
@@ -350,6 +351,27 @@ schedules. The prototype's gateway and its tests are ported, not rewritten.
    kind, a little recent context and the list of actions this sender may use. It returns
    `{ kind: action | answer | clarify | escalate, action?, args?, confidence, reason }`,
    validated by schema. Low confidence (< 0.7) → clarify once, then escalate.
+
+   > **As built (19/12/2026, `packages/core/src/commands/natural.ts`):** rules first (exact patterns, then the
+   > typo-tolerant guess), the fast AI tier only when no rule matched. The account answers for a staff member (setting
+   > scope `persona`, default Vinh, self-pronoun "em"); nobody calls it "bot". The AI step gets a message that is
+   > *direct* (an @mention or quote of the account, a staff DM), *named* ("Vinh"/"Linglot" anywhere in it, in a
+   > management or staff thread; `strict` in a class or family group) or *quiet* (untagged control/test talk); ordinary
+   > class-group chat never goes to it, and `pipeline.replyKinds` still keeps class and family groups out in Phase 0.
+   > It sees only the message, the role names, the thread kind, the time, the persona's name and the allowed actions
+   > (id, description, args JSON schema without the nonce, examples). It answers
+   > `{ kind: action | clarify | none | human, addressed, action?, args?, confidence, reason }`; the code decides:
+   > a read-only `noConfirm` action runs from 0.85 (`commands.naturalRun`) and is asked about from 0.6
+   > (`commands.naturalAsk`); any other action is read back in its exact command form and runs only on the same
+   > person's 'đúng', through the bus (approvals, trial mode, permissions unchanged); `verbatim` args must be cut out
+   > of the message exactly or the command to type is shown. Named and quiet messages need `addressed: true` (Vinh is
+   > also the city); quiet ones only a sure command. `human` (a sincere "is this automated?") gets silence and an
+   > alert for the person. For 10 minutes after the person typed on the account in a thread (archive direction
+   > `self`), the automated side stays out of it except read-only commands in the control group. No key, budget,
+   > breaker, a 10 s timeout (`commands.naturalTimeoutMs`) or an error fall back to the rules. Each resolution is a row
+   > of `intent_log` (action, confidence, outcome, correlation id; never text). A new feature's actions are callable by
+   > declaring them: set `description`, `readOnly` (read-only only) and `verbatim`, give the nonce a schema default,
+   > and optionally an intent `command` for the read-back. Eval set: `apps/bot/test/eval/intent-cases.json`, run by hand.
 7. **Command bus** executes proposals (§6.4). Answers go through the writer tier and the
    outbox like any other send.
 
@@ -618,6 +640,11 @@ hand, the next sync reports the difference instead of overwriting it.
   US dollars a month; the cost ledger will give the real figure after the first weeks.
 - Cost control: answer keys reused; cheap checks before AI; daily caps; caching of repeated
   questions; batching on Sunday.
+- *As built (natural-language commands):* one fast-tier call per message that no rule understood and that reached the
+  account (tagged, named, a staff DM, or untagged control-group talk from someone with a role). The prompt is about
+  2–3k tokens (rules plus the allowed actions), the answer under 100, so a few hundred calls a day stay well under a
+  dollar a month on a flash-lite-class model. The calls count against `ai.dailyUsd` / `ai.monthlyUsd` like any other
+  and stop, falling back to the rules, when a cap is reached. `commands.naturalLanguage` switches the step off.
 
 ### 9.4 Privacy
 Students are mostly minors. Their names, work and scores go only to AI providers whose API

@@ -89,7 +89,7 @@ describe("control-room: who may ask, and where", () => {
     await t.say(CONTROL, BQL, "tình hình bot");
     await t.flush();
     const english = textsTo(t, CONTROL).filter((x) => x.includes("Queue:")).at(-1) ?? "";
-    expect(english).toMatch(/^Linglot is running normally \(version /);
+    expect(english).toMatch(/^System is running normally \(version /);
     expect(english).not.toContain("Hàng đợi");
   });
 
@@ -146,7 +146,7 @@ describe("control-room: what was sent today", () => {
     await t.say(CONTROL, BQL, "đã gửi gì hôm nay lớp B1.2");
     await t.flush();
     const replies = textsTo(t, CONTROL);
-    expect(replies.some((x) => /Hôm nay \(21\/12\) Linglot đã gửi \d+ tin:/.test(x))).toBe(true);
+    expect(replies.some((x) => /Hôm nay \(21\/12\) em đã gửi \d+ tin:/.test(x))).toBe(true);
     expect(replies.some((x) => x.includes("các nhóm lớp B1.1 nhận 1 tin") && x.includes("B1.1 NHÓM CHÍNH: 1 tin"))).toBe(true);
     expect(replies.some((x) => x.includes("chưa có tin nào gửi tới các nhóm lớp B1.2"))).toBe(true);
   });
@@ -401,7 +401,7 @@ describe("control-room: the morning message", () => {
     expect(text).toContain("Nghiêm trọng: Cơ sở dữ liệu lỗi");
     expect(text.indexOf("Nghiêm trọng: Cơ sở dữ liệu lỗi")).toBeLessThan(text.indexOf("Đã đồng bộ lại danh sách nhóm"));
     expect(text).toContain("Hôm qua đã gửi");
-    expect(text).toContain("Linglot chạy bình thường");
+    expect(text).toContain("Máy chạy bình thường");
     expect(text).not.toMatch(/GitHub/i);
     // every alert is reported once
     expect(t.bot.services.alerts.digestItems(new Date(0))).toEqual([]);
@@ -477,11 +477,11 @@ describe("control-room: fix round 1", () => {
     const t = await start();
     await t.say(CONTROL, BQL, "linglot, bạn làm được gì");
     await t.flush();
-    const reply = textsTo(t, CONTROL).find((x) => x.includes("Mình chưa hiểu tin này")) ?? "";
+    const reply = textsTo(t, CONTROL).find((x) => x.includes("Em chưa hiểu tin này")) ?? "";
     const [vi, en] = reply.split("\n\n");
     expect(vi?.split("\n").filter((l) => l.startsWith("- "))).toHaveLength(3);
     expect(en).toMatch(/^I did not understand this message\. Did you mean:\n- /u);
-    expect(reply).not.toMatch(/broadcastSend|refuse|Mình là trợ lý/u);
+    expect(reply).not.toMatch(/broadcastSend|refuse|Em là Vinh/u);
   });
 
   it("tells a direct message a broadcast's progress and refusal as a direct message", async () => {
@@ -573,7 +573,7 @@ describe("control-room: fix round 1", () => {
     await t.flush();
     const replies = textsTo(t, CONTROL);
     expect(replies).toHaveLength(1);
-    expect(replies[0]).toContain("Mình là trợ lý Linglot");
+    expect(replies[0]).toContain("Em là Vinh ở Linglot");
   });
 
   it("keeps the morning message to one short message with many joiners and long alert titles", async () => {
@@ -731,7 +731,7 @@ describe("control-room: fix round 2", () => {
     await t.run(2 * 60_000);
     expect(heldCount()).toBe(0);
     expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Mình không gửi tin đang giữ") && x.includes("quá hạn"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Em không gửi tin đang giữ") && x.includes("quá hạn"))).toBe(true);
   });
 
   it("drops a held broadcast when the setting went back to the trial phase", async () => {
@@ -807,7 +807,7 @@ describe("control-room: English commands and forgiving typing", () => {
     await t.flush();
     const sent = textsTo(t, CONTROL);
     expect(sent.some((x) => x.includes("Queue:"))).toBe(true);
-    expect(sent.some((x) => /Today \(\d\d\/\d\d\) Linglot/u.test(x))).toBe(true);
+    expect(sent.some((x) => /Today \(\d\d\/\d\d\) I /u.test(x))).toBe(true);
     expect(sent.some((x) => x.includes("The control room can do the following"))).toBe(true);
     expect(sent.some((x) => x.includes("No message is being held."))).toBe(true);
   });
@@ -1040,11 +1040,11 @@ describe("control-room: English commands and forgiving typing", () => {
     const t = await start();
     await t.say(CONTROL, BQL, "Linglot send group");
     await t.flush();
-    expect(latest(t)).toMatch(/^Mình chưa chắc cô muốn lệnh nào:\n- /u);
+    expect(latest(t)).toMatch(/^Em chưa chắc cô muốn lệnh nào:\n- /u);
     expect(latest(t)).toContain("Gửi thông báo tới các nhóm");
     await t.say(CONTROL, BQL, "linglot ơi, cho mình xin số điện thoại");
     await t.flush();
-    expect(latest(t)).toMatch(/^Mình chưa hiểu tin này\. Có phải cô muốn:\n(- .+: .+\n){3}\nI did not understand/u);
+    expect(latest(t)).toMatch(/^Em chưa hiểu tin này\. Có phải cô muốn:\n(- .+: .+\n){3}\nI did not understand/u);
   });
 
   it("stays silent on unaddressed chatter, even from the management and even when it looks like a command", async () => {
@@ -1126,7 +1126,7 @@ describe("control-room: stop and resume sending", () => {
     await t.say(CONTROL, BQL, `${code} ok`);
     await t.run(10 * 60_000);
     expect(t.bot.services.dispatcher.sendHoldReason()).toBeUndefined();
-    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Linglot gửi tin trở lại"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Em gửi tin trở lại"))).toBe(true);
   });
 
   it("refuses a new broadcast while sending is stopped, and says how to resume", async () => {

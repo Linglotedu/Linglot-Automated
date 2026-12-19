@@ -40,11 +40,22 @@ export type NaturalInput = {
   threadKind: string;
   allowed: ActionSummary[];
   /**
-   * Untagged talk in the control or test group: only a command the AI is sure of (`run` confidence or more) is
-   * answered, as a run or a read-back; anything less is `none`, so ordinary staff chat gets no reply.
+   * How the message reached Linglot, which decides what may be answered:
+   * - `direct` (default): a tag (@Linglot), a reply to one of its messages, or a direct message: every outcome.
+   * - `named`: it contains the persona's or the account's name ("Vinh", "Linglot") in a management thread. The model
+   *   judges whether it is aimed at that person (`addressed`); when not ("Vinh hôm nay mưa", the city), `none`.
+   * - `strict`: the same in a class or family group: only an addressed, sure command (`run` confidence) or a clarify.
+   * - `quiet`: untagged talk in the control or test group: only an addressed, sure command; anything less is `none`,
+   *   so ordinary staff chat gets no reply.
    */
-  quiet?: boolean;
+  mode?: AddressMode;
+  /** The persona's name (who the account speaks as), so the model can tell "Vinh" the person from the city. */
+  persona?: string;
+  /** True when the message starts with that name or the account's ("Vinh ơi …"): a hint for the model, not a gate. */
+  startsWithName?: boolean;
 };
+
+export type AddressMode = "direct" | "named" | "strict" | "quiet";
 
 export type NaturalOutcome =
   /** Read-only, sure: run it now. */
@@ -57,12 +68,19 @@ export type NaturalOutcome =
   | { kind: "type"; action: string; confidence: number; label: Bi; example: Bi }
   /** Unsure which command: the closest commands with examples. */
   | { kind: "clarify" }
-  /** Not a command (chat, out of scope, invalid answer). */
-  | { kind: "none" };
+  /** A sincere question whether this is automated ("em là bot à?"): the account stays silent and a person answers. */
+  | { kind: "human" }
+  /**
+   * Not a command (chat, out of scope, not aimed at the account, invalid answer). `addressed` when the model judged a
+   * message that only named the account to be aimed at it (it then gets the same reply as a tagged one).
+   */
+  | { kind: "none"; addressed?: boolean };
 
 /** What the model must answer. Anything else is not understood. */
 export const intentReplySchema = z.object({
-  kind: z.enum(["action", "clarify", "none"]),
+  kind: z.enum(["action", "clarify", "none", "human"]),
+  /** Is the message aimed at the account's person (Vinh) at all, or only mentioning the name (the city, another Vinh)? */
+  addressed: z.boolean().nullish(),
   action: z.string().nullish(),
   args: z.record(z.string(), z.unknown()).nullish(),
   confidence: z.number().min(0).max(1),
@@ -98,6 +116,28 @@ export type NaturalDeps = {
   record?: (r: IntentLogRow) => void;
 };
 
+const ADDRESSING: Record<AddressMode, string> = {
+  direct: "tagged, a reply to the account, or a direct message (it is for the account)",
+  named: "not tagged; it contains the name, which may or may not be aimed at the person",
+  strict: "not tagged, in a class or family group; it contains the name, which may or may not be aimed at the person",
+  quiet: "untagged talk in the management's control group (usually people talking to each other)",
+};
+
+/**
+ * What a message that did not come straight to the account may get: nothing unless the model judged it aimed at the
+ * account's person; then everything (named), or only a sure command or a clarify (strict), or only a sure command
+ * (quiet). A sincere "is this automated?" passes whenever the message was aimed at the account.
+ */
+export function gate(outcome: NaturalOutcome, reply: Pick<IntentReply, "addressed">, mode: AddressMode, run: number): NaturalOutcome {
+  if (mode === "direct") return outcome;
+  if (reply.addressed !== true) return { kind: "none" };
+  if (outcome.kind === "none") return mode === "named" ? { kind: "none", addressed: true } : outcome;
+  if (outcome.kind === "human" || mode === "named") return outcome;
+  const sure = (outcome.kind === "run" || outcome.kind === "confirm") && outcome.confidence >= run;
+  if (sure || (mode === "strict" && outcome.kind === "clarify")) return outcome;
+  return { kind: "none" };
+}
+
 /** Arguments the model never fills: a fresh idempotency nonce comes from the action's own schema default. */
 const NEVER_FROM_AI = new Set(["nonce"]);
 
@@ -113,7 +153,7 @@ class IntentTimeoutError extends Error {
 export function argsSchemaFor(schema: z.ZodType): Record<string, unknown> {
   let json: Record<string, unknown>;
   try {
-    json = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+    json = z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
   } catch {
     return { type: "object" };
   }
@@ -169,7 +209,7 @@ export class NaturalResolver {
   }
 
   /** The context the model gets besides the message: the time, the role, the thread kind and the allowed actions. */
-  static context(input: Pick<NaturalInput, "roles" | "threadKind">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
+  static context(input: Pick<NaturalInput, "roles" | "threadKind" | "mode" | "persona" | "startsWithName">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
     const list = actions.map((a) => {
       const desc = a.info.description ?? a.label;
       return {
@@ -183,8 +223,10 @@ export class NaturalResolver {
     });
     return [
       `Now: ${vnNow(now)}`,
+      `Account speaks as: ${input.persona ?? "Vinh"} (a staff member of the centre; the Zalo account is named Linglot)`,
       `Requester role: ${input.roles.length > 0 ? input.roles.join(", ") : "none"}`,
       `Thread: ${input.threadKind}`,
+      `Addressing: ${ADDRESSING[input.mode ?? "direct"]}${input.startsWithName ? "; the message starts with the name" : ""}`,
       `Actions (choose only from these): ${JSON.stringify(list)}`,
     ].join("\n");
   }
@@ -208,8 +250,7 @@ export class NaturalResolver {
       return null;
     }
 
-    let outcome = this.decide(input.text, reply, actions, s);
-    if (input.quiet && !((outcome.kind === "run" || outcome.kind === "confirm") && outcome.confidence >= s.run)) outcome = { kind: "none" };
+    const outcome = gate(this.decide(input.text, reply, actions, s), reply, input.mode ?? "direct", s.run);
     const action = "action" in outcome ? outcome.action : (reply.action ?? undefined);
     this.d.record?.({ kind: reply.kind, ...(action ? { action } : {}), confidence: reply.confidence, outcome: outcome.kind });
     this.d.log.info({ kind: reply.kind, action, confidence: reply.confidence, outcome: outcome.kind }, "natural-language command resolved");
@@ -234,6 +275,7 @@ export class NaturalResolver {
   /** What to do with the model's answer. Only an allowed action with arguments its own schema accepts gets past here. */
   decide(text: string, reply: IntentReply, actions: { info: ActionInfo; label: Bi; example?: Bi; intent?: IntentInfo }[], s: Pick<NaturalSettings, "run" | "ask">): NaturalOutcome {
     if (reply.kind === "none") return { kind: "none" };
+    if (reply.kind === "human") return { kind: "human" };
     if (reply.kind === "clarify" || reply.confidence < s.ask) return { kind: "clarify" };
     const hit = actions.find((a) => a.info.id === reply.action);
     if (!hit) return { kind: "none" };

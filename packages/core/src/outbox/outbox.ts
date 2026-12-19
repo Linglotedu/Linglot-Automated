@@ -5,6 +5,7 @@ import type { MessageRef, OutgoingMessage, SentRef, ThreadKind } from "../channe
 import type { SettingsRegistry } from "../settings/settings.js";
 import type { OutboxSettings } from "./settings.js";
 import { composeParts, langOf, type LangAudience } from "../i18n/lang.js";
+import { fillPersona, personaOf } from "../i18n/persona.js";
 
 /** 0 deadline-bound, 1 reply, 2 nudge, 3 digest/broadcast. */
 export type Priority = 0 | 1 | 2 | 3;
@@ -119,7 +120,14 @@ export class Outbox {
    * The idempotency check comes before the mode step. A feature in "shadow" mode gets a `draft` row that is never sent
    * (and never blocks a real send with the same key); in "off" mode nothing is stored.
    */
-  enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult {
+  enqueue(raw: OutgoingMessage, o: EnqueueOptions): EnqueueResult {
+    // The account speaks as the persona (`{{me}}`, `{{Me}}`, `{{myName}}`): filled in once, here, for every message.
+    const p = personaOf(this.deps.settings);
+    const m: OutgoingMessage = {
+      ...raw,
+      ...(raw.text !== undefined ? { text: fillPersona(raw.text, p, "vi") } : {}),
+      ...(raw.textEn !== undefined ? { textEn: fillPersona(raw.textEn, p, "en") } : {}),
+    };
     const purpose = o.purpose ?? "message";
     if (purpose === "reaction" && !o.reaction) throw new Error("A reaction needs o.reaction");
     const existing = this.db

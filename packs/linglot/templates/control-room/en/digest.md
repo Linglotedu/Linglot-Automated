@@ -1,5 +1,5 @@
 Linglot morning message, {{date}}
-Linglot {{state}}; Zalo {{zalo}}.
+System {{state}}; Zalo {{zalo}}.
 Sent yesterday: {{sentYesterday}} message(s).
 {{#if draftTotal}}Drafts yesterday: {{draftTotal}}
 {{#each draftLines}}- {{this}}

@@ -1,5 +1,5 @@
 {
- "about": "Labelled phrasings for natural-language commands. Each case says where it is written (control group or direct message), whether it is tagged or starts with Vinh/Linglot, and what it must reach: a command id, none, or ask-human (a sincere question about automation, which the account leaves to the human). Run against a real AI only by hand: see intent-eval.ts. Invented classes and names only.",
+ "about": "Labelled phrasings for natural-language commands. Each case says where it is written (control group or direct message), whether it tags @Linglot, and what it must reach: a command id, none (also: the name Vinh only in passing, the city or another Vinh), or ask-human (a sincere question about automation, which the account leaves to the person). `acceptable` lists other answers that also count. Run against a real AI only by hand: see intent-eval.ts. Invented classes and names only.",
  "cases": [
   {
    "text": "Vinh ơi tình hình sao rồi em",
@@ -507,6 +507,52 @@
    "acceptable": [
     "control.help"
    ]
+  },
+  {
+   "text": "về Vinh chưa chị ơi",
+   "thread": "control",
+   "tagged": false,
+   "expect": "none",
+   "note": "Vinh the city"
+  },
+  {
+   "text": "lớp ở Vinh hay online vậy",
+   "thread": "control",
+   "tagged": false,
+   "expect": "none",
+   "note": "Vinh the city"
+  },
+  {
+   "text": "cô nhờ Vinh gửi lớp B1.7: Thứ Hai nghỉ học nhé",
+   "thread": "control",
+   "tagged": false,
+   "expect": "control.broadcast",
+   "args": {
+    "targets": "B1.7",
+    "text": "Thứ Hai nghỉ học nhé"
+   },
+   "note": "name mid-sentence, aimed at Vinh"
+  },
+  {
+   "text": "check giúp cô tình hình máy nhé Vinh",
+   "thread": "control",
+   "tagged": false,
+   "expect": "control.status",
+   "note": "name at the end"
+  },
+  {
+   "text": "hôm nay Vinh gửi mấy tin rồi?",
+   "thread": "control",
+   "tagged": false,
+   "expect": "control.sentToday",
+   "note": "name mid-sentence"
+  },
+  {
+   "text": "anh Vinh bên kế toán nghỉ phép rồi",
+   "thread": "control",
+   "tagged": false,
+   "expect": "none",
+   "note": "another person called Vinh"
   }
  ]
 }

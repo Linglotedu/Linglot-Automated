@@ -1,5 +1,5 @@
 Tin buổi sáng của Linglot, {{date}}
-Linglot {{state}}; Zalo {{zalo}}.
+Máy {{state}}; Zalo {{zalo}}.
 Hôm qua đã gửi {{sentYesterday}} tin.
 {{#if draftTotal}}Tin nháp hôm qua: {{draftTotal}}
 {{#each draftLines}}- {{this}}

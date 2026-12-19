@@ -176,7 +176,7 @@ describe("review fixes: leavers and the bot's own matches", () => {
     roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Trần Bảo An");
     await t.say(CONTROL, BQL, "nhập danh sách B2.2");
     await t.flush();
-    const ask = sentTexts(t).find((x) => x.includes("khác với danh sách Linglot đang có")) as string;
+    const ask = sentTexts(t).find((x) => x.includes("khác với danh sách em đang có")) as string;
     expect(ask).toContain("+ Thêm: Trần Bảo An");
     expect(ask).toContain("- Bỏ khỏi lớp: Lê Bảo An");
     expect(ask).not.toContain("Đổi tên");

@@ -129,7 +129,7 @@ export const broadcastAction = defineAction({
     });
     if (out.status === "awaiting_confirmation") {
       const code = out.askCode ?? "#A";
-      return { ...biMessage({ vi: `Mình đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (${code}).`, en: `I have put the preview in the control group, waiting for approval (${code}).` }), data: { askCode: out.askCode } };
+      return { ...biMessage({ vi: `{{Me}} đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (${code}).`, en: `I have put the preview in the control group, waiting for approval (${code}).` }), data: { askCode: out.askCode } };
     }
     if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
     return biMessage({ vi: "Chưa gửi được tin này.", en: "This message could not be sent." });
@@ -224,13 +224,13 @@ export const resumeSendingAction = defineAction({
   async run(actx, a) {
     const ctx = needCtx(actx);
     if (!placeAllowed(ctx, actx.requester)) return answer(actx, WRONG_PLACE);
-    if (!ctx.pack.sendingStopped() && !ctx.pack.accountHeld()) return answer(actx, { vi: "Linglot không dừng gửi nên không có gì để tiếp tục.", en: "Sending is not stopped, so there is nothing to resume." });
+    if (!ctx.pack.sendingStopped() && !ctx.pack.accountHeld()) return answer(actx, { vi: "{{Me}} không dừng gửi nên không có gì để tiếp tục.", en: "Sending is not stopped, so there is nothing to resume." });
     // A trial feature asks no approval, so sending again cannot be approved from here: say how to do it instead.
     if (actx.mode === "shadow") return biMessage(RESUME_IN_SHADOW);
     const out = await ctx.pack.run({ action: "control.resumeSend", args: { nonce: a.nonce }, requester: actx.requester, reason: actx.reason });
     if (out.status === "awaiting_confirmation") {
       const code = out.askCode ?? "#A";
-      return biMessage({ vi: `Mình đã xin ban quản lý duyệt việc gửi lại (${code}).`, en: `I have asked the management to approve sending again (${code}).` });
+      return biMessage({ vi: `{{Me}} đã xin ban quản lý duyệt việc gửi lại (${code}).`, en: `I have asked the management to approve sending again (${code}).` });
     }
     if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
     return biMessage({ vi: "Chưa tiếp tục gửi được.", en: "Sending could not be resumed." });
@@ -246,14 +246,14 @@ export const resumeSendAction = defineAction({
   internal: true,
   idempotencyKey: (a) => a.nonce,
   requiresApproval: { role: "bql" },
-  describeVi: () => "Cho Linglot gửi tin trở lại? (Linglot đang dừng gửi, vì lệnh “dừng gửi” hoặc vì Zalo đã từ chối gửi tin; tin đang chờ sẽ được gửi đi.)",
-  describeEn: () => "Let Linglot send again? (Sending is stopped, by “stop sending” or because Zalo refused Linglot's messages; the messages waiting will go out.)",
+  describeVi: () => "Cho {{me}} gửi tin trở lại? ({{Me}} đang dừng gửi, vì lệnh “dừng gửi” hoặc vì Zalo đã từ chối gửi tin; tin đang chờ sẽ được gửi đi.)",
+  describeEn: () => "Let me send again? (Sending is stopped, by “stop sending” or because Zalo refused my messages; the messages waiting will go out.)",
   run(actx) {
     const ctx = needCtx(actx);
     if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: "(Chế độ thử) Chưa thay đổi gì.", en: "(Trial mode) Nothing changed." }));
     ctx.pack.resumeSending();
     const control = ctx.pack.pinned().controlGroupId;
-    const text: Bi = { vi: "Linglot gửi tin trở lại như thường.", en: "Linglot is sending again as usual." };
+    const text: Bi = { vi: "{{Me}} gửi tin trở lại như thường.", en: "I am sending again as usual." };
     if (control !== undefined) actx.send({ threadId: control, threadKind: "group", ...biText(text) });
     return Promise.resolve(biMessage(text));
   },

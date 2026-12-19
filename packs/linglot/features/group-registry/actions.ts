@@ -72,7 +72,7 @@ export const importRosterAction = defineAction({
       // A later import changes students: it goes to the control room for approval, never to anywhere else.
       if (controlRoom(ctx, { vi: `duyệt thay đổi danh sách lớp ${a.classId}`, en: `approving the changed list of class ${a.classId}` }) === undefined) {
         return {
-          vi: `Danh sách lớp ${a.classId} có thay đổi nhưng chưa chọn nhóm điều hành nên mình chưa hỏi duyệt được.`,
+          vi: `Danh sách lớp ${a.classId} có thay đổi nhưng chưa chọn nhóm điều hành nên {{me}} chưa hỏi duyệt được.`,
           en: `The list of class ${a.classId} has changed, but no control group is chosen, so I could not ask for approval.`,
         };
       }

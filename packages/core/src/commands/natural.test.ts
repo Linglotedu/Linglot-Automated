@@ -9,7 +9,7 @@ import { migrate } from "../db/migrate.js";
 import { coreMigrations } from "../settings/core-migrations.js";
 import { withCorrelation } from "../log/correlation.js";
 import type { IntentInfo } from "./intent.js";
-import { argsSchemaFor, IntentLog, isVerbatim, NATURAL_DEFAULTS, NaturalResolver, type IntentLogRow, type NaturalSettings } from "./natural.js";
+import { argsSchemaFor, IntentLog, isVerbatim, NATURAL_DEFAULTS, NaturalResolver, type AddressMode, type IntentLogRow, type NaturalSettings } from "./natural.js";
 import type { ActionInfo, ActionSummary } from "./types.js";
 
 const nonce = z.string().min(1).default(() => "fresh-nonce");
@@ -87,8 +87,8 @@ function setup(reply: unknown, settings: Partial<NaturalSettings> = {}) {
     log: { info: (_o: unknown, m?: string) => void logs.push(`info ${m ?? ""}`), warn: (_o: unknown, m?: string) => void logs.push(`warn ${m ?? ""}`) },
     record: (row) => void rows.push(row),
   });
-  const resolve = (text: string, allowed: ActionSummary[] = ALL, quiet = false) => r.resolve({ text, roles: ["bql"], threadKind: "control", allowed, quiet });
-  return { ai, clock, rows, logs, resolve };
+  const resolve = (text: string, allowed: ActionSummary[] = ALL, mode: AddressMode = "direct") => r.resolve({ text, roles: ["bql"], threadKind: "control", allowed, mode, persona: "Vinh" });
+  return { ai, clock, rows, logs, resolve, r };
 }
 
 const act = (action: string, confidence: number, args: Record<string, unknown> = {}) => ({ kind: "action", action, args, confidence, reason: "test" });
@@ -165,14 +165,45 @@ describe("NaturalResolver: thresholds and side effects", () => {
     expect(out).toMatchObject({ kind: "ask", args: { classId: "B1.7", nonce: "fresh-nonce" } });
   });
 
-  it("answers untagged control-group talk only when the command is plain", async () => {
-    const quiet = (reply: unknown) => setup(reply).resolve("x", ALL, true);
+  it("answers untagged control-group talk only when it is aimed at the account and the command is plain", async () => {
+    const quiet = (reply: Record<string, unknown>, addressed: boolean | null = true) => setup({ ...reply, addressed }).resolve("x", ALL, "quiet");
     expect(await quiet(act("c.status", 0.9))).toMatchObject({ kind: "run" });
     expect(await quiet(act("c.stop", 0.9))).toMatchObject({ kind: "confirm" });
+    expect(await quiet(act("c.status", 0.9), false)).toEqual({ kind: "none" });
+    expect(await quiet(act("c.status", 0.9), null)).toEqual({ kind: "none" });
     expect(await quiet(act("c.status", 0.7))).toEqual({ kind: "none" });
     expect(await quiet(act("c.stop", 0.7))).toEqual({ kind: "none" });
     expect(await quiet({ kind: "clarify", confidence: 0.4 })).toEqual({ kind: "none" });
     expect(await quiet(act("c.broadcast", 0.95, { targets: "B1.7", text: "rewritten" }))).toEqual({ kind: "none" });
+  });
+
+  it("answers a message naming Vinh only when the model judged it aimed at him, not at the city", async () => {
+    const named = (reply: Record<string, unknown>, addressed?: boolean, mode: AddressMode = "named") => setup({ ...reply, ...(addressed === undefined ? {} : { addressed }) }).resolve("Vinh hôm nay mưa to", ALL, mode);
+    expect(await named(act("c.status", 0.95), false)).toEqual({ kind: "none" });
+    expect(await named(act("c.status", 0.95))).toEqual({ kind: "none" });
+    expect(await named(act("c.status", 0.7), true)).toMatchObject({ kind: "ask" });
+    expect(await named({ kind: "clarify", confidence: 0.3 }, true)).toEqual({ kind: "clarify" });
+    // In a class or family group: a sure command or a clarify only.
+    expect(await named(act("c.status", 0.7), true, "strict")).toEqual({ kind: "none" });
+    expect(await named(act("c.status", 0.9), true, "strict")).toMatchObject({ kind: "run" });
+    expect(await named({ kind: "clarify", confidence: 0.3 }, true, "strict")).toEqual({ kind: "clarify" });
+    // A tag or a direct message needs no judgement.
+    expect(await named(act("c.status", 0.9), false, "direct")).toMatchObject({ kind: "run" });
+  });
+
+  it("hands a sincere 'is this automated?' to a person when it was aimed at the account", async () => {
+    expect(await setup({ kind: "human", confidence: 0.9 }).resolve("em là bot à?")).toEqual({ kind: "human" });
+    expect(await setup({ kind: "human", confidence: 0.9, addressed: true }).resolve("Vinh là người thật hả", ALL, "named")).toEqual({ kind: "human" });
+    expect(await setup({ kind: "human", confidence: 0.9, addressed: false }).resolve("con bot này hay ghê", ALL, "quiet")).toEqual({ kind: "none" });
+  });
+
+  it("tells the model who the account speaks as and how the message reached it", async () => {
+    const t = setup({ kind: "none", confidence: 0.9 });
+    await t.r.resolve({ text: "Vinh ơi check giúp cô", roles: ["bql"], threadKind: "control", allowed: ALL, mode: "named", persona: "Vinh", startsWithName: true });
+    const system = t.ai.calls[0]!.input.system ?? "";
+    expect(system).toContain("Account speaks as: Vinh");
+    expect(system).toContain("Addressing: not tagged; it contains the name");
+    expect(system).toContain("the message starts with the name");
   });
 
   it("passes clarify and none through", async () => {

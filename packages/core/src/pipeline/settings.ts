@@ -10,7 +10,7 @@ export const pipelineSettingsSchema = z.object({
   stageTimeoutMs: z.number().int().min(1),
 });
 export type PipelineSettings = z.infer<typeof pipelineSettingsSchema>;
-export const PIPELINE_SETTINGS_DEFAULTS: PipelineSettings = { replyKinds: ["control", "test", "dm"], names: ["linglot"], stageTimeoutMs: 30_000 };
+export const PIPELINE_SETTINGS_DEFAULTS: PipelineSettings = { replyKinds: ["control", "test", "dm"], names: ["vinh", "linglot"], stageTimeoutMs: 30_000 };
 
 export const archiveSettingsSchema = z.object({
   /** Store the text of family threads (main, private, one-to-one, unknown groups, DMs from non-staff). Off until the consent notice has gone out. */
@@ -23,7 +23,7 @@ export function registerPipelineSettings(registry: SettingsRegistry): void {
   registry.register("pipeline", pipelineSettingsSchema, PIPELINE_SETTINGS_DEFAULTS, {
     fields: {
       replyKinds: { labelVi: "Loại nhóm bot được trả lời", labelEn: "Kinds of group the bot answers in", edit: "readonly" },
-      names: { labelVi: "Tên gọi bot ở đầu tin", labelEn: "Names that address the bot at the start of a message", edit: "readonly" },
+      names: { labelVi: "Tên gọi tài khoản (một tin có tên này thì được xem là có thể gọi tài khoản)", labelEn: "Names the account answers to (a message containing one may be meant for it)", edit: "readonly" },
       stageTimeoutMs: { labelVi: "Thời gian tối đa cho mỗi bước xử lý tin (mili giây)", labelEn: "Longest time for each step of handling a message (milliseconds)", edit: "readonly" },
     },
   });
