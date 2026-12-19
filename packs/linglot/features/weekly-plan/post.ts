@@ -3,7 +3,7 @@ import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import type { SheetBlock } from "../../src/sheets/class-sheets.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
-import { ddmmOf, renderPlan } from "./draft.js";
+import { ddmmOf, renderPlan, withoutSupplementary } from "./draft.js";
 import { atLeast, atTime, comingWeek, dayTimeText, deadlineOf, FEATURE_ID, hasLessons, ledgerOf, modeOf, msgOf, POST_WITHOUT_SUPPLEMENTARY_ACTION, roundOf, runSteps, whenOf, type Ctx, type Step } from "./engine.js";
 import type { WeeklyPlanSettings } from "./settings.js";
 
@@ -85,7 +85,9 @@ export async function postWeek(ctx: Ctx, cls: ClassRecord, week: string, mode: M
   const key = postKey(cls.id, week);
   if (ledger.claim(key, { dueAt, until: atLeast(until, dueAt), now }) !== "run") return;
   let plan: { vi: string; en: string } = { vi: row.planText ?? "", en: row.planText ?? "" };
-  const round = roundOf(ctx, cls.id, week);
+  const found = roundOf(ctx, cls.id, week);
+  // Approved without supplementary work (BQL's decision): the plan must not announce or schedule any.
+  const round = found && row.supplementary.length === 0 ? { ...found, args: { ...found.args, plan: withoutSupplementary(found.args.plan) } } : found;
   if (round) plan = { vi: renderPlan(round.args.plan, "vi"), en: renderPlan(round.args.plan, "en") };
   try {
     const main = ctx.pack.classes.mainGroupOf(cls.id);

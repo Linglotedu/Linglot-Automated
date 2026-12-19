@@ -114,7 +114,9 @@ describe("weekly-plan: the Sunday post", () => {
   }, 240_000);
 
   it("the GV never answers, BQL approves at 09:45: the plan text is posted without the supplementary work, never with it", async () => {
-    const t = await start();
+    const t = await start({ sheet: true });
+    const fake = fakeSheets(t);
+    const before = fake.snapshot(SHEET);
     await withPhotos(t);
     await until(t, 27, 9, 31);
     const [code] = bqlCodes(t);
@@ -126,6 +128,12 @@ describe("weekly-plan: the Sunday post", () => {
     expect(out).toHaveLength(1);
     expect(out[0]?.text).toContain("KẾ HOẠCH TUẦN LỚP B2.2");
     expect(out[0]?.images).toBeUndefined();
+    expect(out[0]?.text).not.toContain("bổ trợ");
+    expect(week(t)?.plan_text ?? "").not.toContain("bổ trợ");
+    expect(db(t).prepare("SELECT COUNT(*) AS n FROM p_linglot_assignments WHERE iso_week = ? AND kind = 'supplementary'").get(WEEK)).toEqual({ n: 0 });
+    const sheetRows = (fake.snapshot(SHEET)["KẾ HOẠCH"] ?? []).slice((before["KẾ HOẠCH"] ?? []).length);
+    expect(sheetRows.some((r) => r.some((c) => c !== ""))).toBe(true);
+    expect(sheetRows.flat().some((c) => c.includes("bổ trợ"))).toBe(false);
     expect(JSON.parse(week(t)?.supplementary_json ?? "x")).toEqual([]);
     expect(week(t)?.status).toBe("posted");
     expect(week(t)?.plan_approved_by).toContain(BQL);

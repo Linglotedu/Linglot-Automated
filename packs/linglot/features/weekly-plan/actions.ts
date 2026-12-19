@@ -3,7 +3,7 @@ import { biMessage, biText, defineAction, type ActionCtx, type ActionResult, typ
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { planPostArgs, type PlanPostArgs } from "./args.js";
-import { ddmmOf, renderPlan } from "./draft.js";
+import { ddmmOf, renderPlan, withoutSupplementary } from "./draft.js";
 import { dayTimeText, deadlineOf, FEATURE_ID, modeOf, POST_ACTION, POST_WITHOUT_SUPPLEMENTARY_ACTION, supplementaryOf, type Ctx } from "./engine.js";
 import { postWeek } from "./post.js";
 import type { WeeklyPlanSettings } from "./settings.js";
@@ -183,7 +183,7 @@ export const planPostWithoutSupplementaryAction = defineAction({
     const week = ctx.pack.weeks.get(a.classId, a.isoWeek);
     const round = ctx.db.prepare("SELECT args_json FROM f_weekly_plan_rounds WHERE class_id = ? AND iso_week = ?").get(a.classId, a.isoWeek) as { args_json: string } | undefined;
     if (!round || !week || week.status !== "drafting") return biMessage(BQL_KEPT);
-    const plan = planPostArgs.parse(JSON.parse(round.args_json)).plan;
+    const plan = withoutSupplementary(planPostArgs.parse(JSON.parse(round.args_json)).plan);
     const by = actx.approvedBy ?? "bql";
     ctx.pack.weeks.upsert(a.classId, a.isoWeek, { planText: renderPlan(plan, "vi"), supplementary: [], planApprovedBy: by, status: "approved" }, FEATURE_ID);
     ctx.pack.emit("week.plan.approved", { classId: a.classId, isoWeek: a.isoWeek, by });

@@ -125,3 +125,17 @@ export function renderPlan(p: { header: string; days: PlanDay[] }, lang: "vi" | 
   const lines = p.days.filter((d) => d.tasks.length > 0).map((d) => `${d.label[lang]}: ${d.tasks.join("; ")}`);
   return [p.header, "", ...lines].join("\n");
 }
+
+/**
+ * The plan without any mention of supplementary work: the header line about it, the Saturday "Nộp bài bổ trợ" task and the
+ * `supplementary` assignment. Used when the plan goes out alone (BQL's decision, Điều 15), so students are told of no work
+ * that is never posted.
+ */
+export function withoutSupplementary<T extends { header: string; days: PlanDay[]; assignments: { kind: string }[] }>(p: T): T {
+  return {
+    ...p,
+    header: p.header.split("\n").filter((l) => !l.includes("bổ trợ")).join("\n"),
+    days: p.days.map((d) => ({ ...d, tasks: d.tasks.filter((t) => !t.includes("bổ trợ")) })),
+    assignments: p.assignments.filter((a) => a.kind !== "supplementary"),
+  };
+}
