@@ -246,10 +246,13 @@ describe("class-insight: the morning message", () => {
     const wb = s.weeks.assignments("B1.7", WEEK)[0]?.id as string;
     s.notices.add({ kind: "excuse", threadId: "g-pg-b1-7-long", studentId: b17[2] as string, classId: "B1.7", text: "Em nộp muộn vì hôm qua mất mạng ạ", at: vnDate(2026, 12, 27, 8, 55) });
     s.subs.record({ studentId: b17[2] as string, classId: "B1.7", isoWeek: WEEK, assignmentId: wb, mediaIds: ["late-1"], receivedAt: vnDate(2026, 12, 27, 9, 0), sourceMsgId: "late-1", classifiedBy: "rule", confidence: 0.9 });
+    // Said after the work was handed in: not the reason for it.
+    s.notices.add({ kind: "absence", threadId: "g-pg-b1-7-thao", studentId: b17[0] as string, classId: "B1.7", text: "Mai em nghỉ học ạ", at: vnDate(2026, 12, 27, 10, 0) });
     await until(t, 28, 7, 40);
     const digest = textsTo(t, CONTROL).find((x) => x.includes("Tin buổi sáng")) ?? "";
-    // The work handed in when the test started (Sunday 08:00) is late too, with no reason given.
+    // The work handed in when the test started (Sunday 08:00) is late too, with no reason given (the later notice is not one).
     expect(digest).toContain("Bài nộp muộn hôm qua:\n- B1.7: Ngô Thảo nộp muộn Workbook (08:00 27/12); chưa có lý do");
+    expect(digest).not.toContain("Mai em nghỉ học ạ");
     expect(digest).toContain("- B1.7: Đinh Long nộp muộn Workbook (09:00 27/12); lý do gia đình báo: “Em nộp muộn vì hôm qua mất mạng ạ”");
   }, 240_000);
 });

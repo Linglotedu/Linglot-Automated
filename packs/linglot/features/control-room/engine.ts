@@ -671,7 +671,7 @@ const KIND_LABELS: Record<string, Bi> = {
 };
 /** What a family said before late work counts as its reason: an excuse, an absence, a request for more time, a dispute. */
 const REASON_KINDS = new Set(["excuse", "absence", "extension", "dispute"]);
-/** A reason is looked for this far before the work arrived. */
+/** A reason is looked for this far before the work arrived (and never after it). */
 const REASON_LOOKBACK_MS = 3 * 86_400_000;
 const REASON_CHARS = 120;
 
@@ -687,7 +687,8 @@ function lateWorkLines(ctx: Ctx, from: Date, to: Date): Bi[] {
     const what = a === undefined ? { vi: "bài", en: "homework" } : (KIND_LABELS[a.kind] ?? same(a.kind));
     const reason = ctx.pack.notices
       .since(new Date(s.receivedAt.getTime() - REASON_LOOKBACK_MS), { studentId: s.studentId })
-      .filter((n) => REASON_KINDS.has(n.kind) && n.at.getTime() < to.getTime())
+      // Only what was said before the work arrived can be its reason; a notice has no assignment to match it against.
+      .filter((n) => REASON_KINDS.has(n.kind) && n.at.getTime() <= s.receivedAt.getTime() && n.at.getTime() < to.getTime())
       .at(-1);
     const why: Bi = reason ? { vi: `lý do gia đình báo: “${cutText(reason.text, REASON_CHARS)}”`, en: `reason the family gave: “${cutText(reason.text, REASON_CHARS)}”` } : { vi: "chưa có lý do", en: "no reason given" };
     const at = `${hhmm(s.receivedAt)} ${ddmm(s.receivedAt)}`;
