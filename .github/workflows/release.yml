@@ -90,8 +90,8 @@ jobs:
           echo "Previous release: $prev"
           TAR="${SYSTEMROOT:-C:/Windows}/System32/tar.exe"   # Git's GNU tar cannot read zip files
           mkdir -p "$RUNNER_TEMP/prev" "$RUNNER_TEMP/compat"
-          gh release download "$prev" --pattern '*.zip' --dir "$RUNNER_TEMP/prev"
-          "$TAR" -xf "$(cygpath -w "$RUNNER_TEMP"/prev/*.zip)" -C "$(cygpath -w "$RUNNER_TEMP/prev")"
+          gh release download "$prev" --pattern 'linglot-*-win-x64.zip' --dir "$RUNNER_TEMP/prev"
+          "$TAR" -xf "$(cygpath -w "$RUNNER_TEMP"/prev/linglot-*-win-x64.zip)" -C "$(cygpath -w "$RUNNER_TEMP/prev")"
           cp -r test/fixtures/sample-data/. "$RUNNER_TEMP/compat/"
           node "$RUNNER_TEMP/prev/bot.mjs" migrate --data "$RUNNER_TEMP/compat"
           node scripts/seed-compat-db.mjs "$RUNNER_TEMP/prev" "$RUNNER_TEMP/compat"
