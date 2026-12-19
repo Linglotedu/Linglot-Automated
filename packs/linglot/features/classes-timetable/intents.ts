@@ -99,9 +99,9 @@ const commands: RuleIntent[] = [
   ),
   change(
     "zoom",
-    [new RegExp(String.raw`^\s*(?:lop\s+|class\s+)?${CLS}(?:'s)?\s+(?:link\s+)?zoom\b`)],
-    { vi: "Đặt link Zoom của lớp", en: "Set a class's Zoom link" },
-    ["link zoom", "zoom link"],
+    [new RegExp(String.raw`^\s*(?:lop\s+|class\s+)?${CLS}(?:'s)?\s+(?:(?:link\s+)?(?:phong hoc|zoom|(?:google\s+)?meet)|(?:lesson|class)\s+link)\b`)],
+    { vi: "Đặt link phòng học của lớp", en: "Set a class's lesson link (Zoom or Meet)" },
+    ["link phong hoc", "link zoom", "link meet", "zoom link", "meet link", "lesson link"],
   ),
   change(
     "sheet",

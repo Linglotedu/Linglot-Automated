@@ -21,8 +21,15 @@ describe("zoomUrlIn", () => {
     expect(zoomUrlIn("Link: zoom.us/j/111222333")).toBe("zoom.us/j/111222333");
   });
 
+  it("finds a Google Meet room too: classes run on Zoom and on Meet", () => {
+    expect(zoomUrlIn("Link phòng học: https://meet.google.com/abc-defg-hij.")).toBe("https://meet.google.com/abc-defg-hij");
+    expect(zoomUrlIn("meet.google.com/abc-defg-hij nhé")).toBe("meet.google.com/abc-defg-hij");
+  });
+
   it("ignores other links and look-alike hosts", () => {
-    expect(zoomUrlIn("https://meet.google.com/abc-defg-hij")).toBeUndefined();
+    expect(zoomUrlIn("https://drive.google.com/file/d/abc")).toBeUndefined();
+    expect(zoomUrlIn("https://meet.google.com.example.com/abc-defg-hij")).toBeUndefined();
+    expect(zoomUrlIn("https://evilmeet.google.com/abc-defg-hij")).toBeUndefined();
     expect(zoomUrlIn("https://notzoom.us.example.com/j/1")).toBeUndefined();
     expect(zoomUrlIn("tối nay học zoom nhé")).toBeUndefined();
   });

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { zTime } from "@linglot/core";
+import { DEFAULT_CYCLE_LENGTH } from "../../src/domain/calendar.js";
 
 export const timetableSettingsSchema = z.object({
   /** When the sessions of the coming days are generated every day (Vietnam time). */
@@ -8,7 +9,7 @@ export const timetableSettingsSchema = z.object({
   horizonDays: z.number().int().min(1).max(60),
   /** Length of a lesson when a timetable command names none, in minutes. */
   defaultDurationMin: z.number().int().min(15).max(300),
-  /** Sessions in a cycle (Điều 8: a test every 26 sessions), for a class created by a command. */
+  /** Sessions in a cycle, for a class created by a command; each class may set its own ("khóa 20 buổi"). */
   cycleLength: z.number().int().min(1).max(200),
 });
 
@@ -18,5 +19,5 @@ export const TIMETABLE_DEFAULTS: TimetableSettings = {
   generateAt: "00:05",
   horizonDays: 14,
   defaultDurationMin: 105,
-  cycleLength: 26,
+  cycleLength: DEFAULT_CYCLE_LENGTH,
 };

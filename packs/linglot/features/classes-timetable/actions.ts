@@ -92,10 +92,14 @@ export const addBreakAction = changeAction({
 
 export const setStartDateAction = changeAction({
   id: "class.setStartDate",
-  args: z.object({ classId: zClassId, startDate: zDate, cycleOffset: z.number().int().min(0).max(199).optional(), nonce }),
+  args: z.object({ classId: zClassId, startDate: zDate, cycleOffset: z.number().int().min(0).max(199).optional(), cycleLength: z.number().int().min(1).max(200).optional(), nonce }),
   apply(ctx, actx, a) {
     ensureClass(ctx, a.classId, byOf(actx.requester));
-    ctx.pack.classes.upsert(a.classId, { startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}) }, byOf(actx.requester));
+    ctx.pack.classes.upsert(
+      a.classId,
+      { startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}), ...(a.cycleLength !== undefined ? { cycleLength: a.cycleLength } : {}) },
+      byOf(actx.requester),
+    );
     return [sessionsLine(regenerate(ctx, a.classId))];
   },
 });
@@ -122,7 +126,7 @@ export const setTaAction = changeAction({
 
 export const setZoomLinkAction = changeAction({
   id: "class.setZoomLink",
-  args: z.object({ classId: zClassId, url: z.string().min(1).max(500).refine((u) => zoomUrlIn(u) === u, "not a Zoom link"), nonce }),
+  args: z.object({ classId: zClassId, url: z.string().min(1).max(500).refine((u) => zoomUrlIn(u) === u, "not a Zoom or Google Meet link"), nonce }),
   permission: [...PERMISSION, "role:gv(own-class)"],
   apply(ctx, actx, a) {
     ensureClass(ctx, a.classId, byOf(actx.requester));

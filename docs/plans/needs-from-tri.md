@@ -76,4 +76,4 @@ Each has a default from the design (docs/design/2026-12-18-feature-architecture.
 | Q-5 | When the GV does not answer the Thursday question about supplementary homework, may the plan go without it? | Yes: the plan is drafted on Saturday without supplementary work, marked as such, and still needs the GV's "ok" |
 | Q-6 | Should the bot post the class's fixed Zoom link at T−5 when the GV has not (F-8, per class)? | No: BQL gets an alert at T−5 |
 | Q-7 | Should the bot cover only the English classes at first, or the Toán, Văn, Lý and Hóa classes too? | English classes first |
-| Q-8 | How many sessions does a course have? cô Hà's answers say 20 per course; the design assumed 26 | 26, kept per class so it can change |
+| Q-8 | How many sessions does a course have? cô Hà's answers say 20 per course; the design assumed 26 | 26 by default; each class can now set its own ("khóa 20 buổi" with the start date) |

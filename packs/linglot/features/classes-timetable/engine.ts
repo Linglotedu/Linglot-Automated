@@ -62,10 +62,10 @@ export const EXAMPLES = {
   slots: { vi: "B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau", en: "B1.7 moves to Tue, Thu at 19:30 from next week" },
   cancel: { vi: "B1.7 nghỉ thứ 5 tuần này", en: "B1.7 no class this Thursday" },
   break: { vi: "lớp B2.2 nghỉ từ 24/12 đến 31/12", en: "B2.2 break from 24/12 to 31/12" },
-  start: { vi: "lớp B2.2 bắt đầu từ 4/1", en: "B2.2 starts on 4/1" },
+  start: { vi: "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi", en: "B2.2 starts on 4/1, 20-session course" },
   gv: { vi: "lớp B2.2 GV là cô Lan", en: "B2.2 teacher is Ms Lan" },
   ta: { vi: "lớp B2.2 TA là bot", en: "B2.2 TA is bot" },
-  zoom: { vi: "lớp B2.2 link Zoom https://zoom.us/j/…", en: "B2.2 Zoom link https://zoom.us/j/…" },
+  zoom: { vi: "lớp B2.2 link phòng học https://zoom.us/j/…", en: "B2.2 lesson link https://zoom.us/j/…" },
   sheet: { vi: "lớp B2.2 bảng tính <link bảng tính>", en: "B2.2 sheet <spreadsheet link>" },
   show: { vi: "lịch lớp B2.2", en: "timetable B2.2" },
 } as const satisfies Record<string, Bi>;
@@ -97,8 +97,8 @@ export const REFUSAL: Bi = {
 };
 
 export const zoomRefusal = (classId: string): Bi => ({
-  vi: `Bạn chỉ đổi được link Zoom của lớp mình dạy. Link của lớp ${classId} do GV lớp đó hoặc ban quản lý đổi; bạn nhờ ban quản lý giúp nhé.`,
-  en: `You can only change the Zoom link of a class you teach. The link of class ${classId} is changed by its GV or the management; please ask the management.`,
+  vi: `Bạn chỉ đổi được link phòng học của lớp mình dạy. Link của lớp ${classId} do GV lớp đó hoặc ban quản lý đổi; bạn nhờ ban quản lý giúp nhé.`,
+  en: `You can only change the lesson link of a class you teach. The link of class ${classId} is changed by its GV or the management; please ask the management.`,
 });
 
 // --- reading a request -------------------------------------------------------------------------------------------------
@@ -108,7 +108,7 @@ export type Request =
   | { op: "slots"; classId: string; slots: Slot[]; fromDate: string }
   | { op: "cancel"; classId: string; date: string; reason: string }
   | { op: "break"; classId: string; from: string; to: string; reason: string }
-  | { op: "start"; classId: string; startDate: string; cycleOffset?: number }
+  | { op: "start"; classId: string; startDate: string; cycleOffset?: number; cycleLength?: number }
   | { op: "gv"; classId: string; name: string }
   | { op: "ta"; classId: string; name: string }
   | { op: "zoom"; classId: string; url: string }
@@ -298,7 +298,11 @@ export function readRule(op: Op, classId: string, original: string, today: strin
       const startDate = dayOf(Number(m[1]), Number(m[2]), m[3] === undefined ? undefined : Number(m[3]), today);
       if (startDate === undefined) return undefined;
       const n = /\b(?:buoi|session|lesson)\s+(\d{1,3})\b/.exec(tail);
-      return { op, classId, startDate, ...(n ? { cycleOffset: Math.max(0, Number(n[1]) - 1) } : {}) };
+      // "khóa 20 buổi" / "20-session course": the class's own cycle length.
+      const len = /\b(?:khoa|dot)\s+(?:hoc\s+)?(\d{1,3})\s*buoi\b|\b(\d{1,3})[\s-]*(?:session|lesson)s?\s+course\b|\bcourse\s+of\s+(\d{1,3})\s+(?:session|lesson)s\b/.exec(tail);
+      const cycleLength = len ? Number(len[1] ?? len[2] ?? len[3]) : undefined;
+      if (cycleLength !== undefined && (cycleLength < 1 || cycleLength > 200)) return undefined;
+      return { op, classId, startDate, ...(n ? { cycleOffset: Math.max(0, Number(n[1]) - 1) } : {}), ...(cycleLength !== undefined ? { cycleLength } : {}) };
     }
     case "gv":
     case "ta": {
@@ -340,6 +344,7 @@ export const aiRequestSchema = z.object({
   to: zDate.optional(),
   startDate: zDate.optional(),
   cycleOffset: z.number().int().min(0).max(199).optional(),
+  cycleLength: z.number().int().min(1).max(200).optional(),
   reason: z.string().max(200).optional(),
   name: z.string().max(100).optional(),
   url: z.string().max(500).optional(),
@@ -361,7 +366,9 @@ export function requestFromAi(a: AiRequest, today: string, defaultDurationMin: n
     case "addBreak":
       return a.from && a.to ? { op: "break", classId, from: a.from, to: a.to, reason: a.reason ?? "" } : undefined;
     case "setStartDate":
-      return a.startDate ? { op: "start", classId, startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}) } : undefined;
+      return a.startDate
+        ? { op: "start", classId, startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}), ...(a.cycleLength !== undefined ? { cycleLength: a.cycleLength } : {}) }
+        : undefined;
     case "setGv":
       return a.name ? { op: "gv", classId, name: a.name.replace(HONORIFIC, "").trim() } : undefined;
     case "setTa":
@@ -431,7 +438,11 @@ export async function prepare(ctx: Ctx, req: Request): Promise<Prepared> {
       return { ok: true, action: "class.addBreak", args: { classId: c.id, from: req.from, to: req.to, reason: req.reason } };
     }
     case "start":
-      return { ok: true, action: "class.setStartDate", args: { classId: req.classId, startDate: req.startDate, ...(req.cycleOffset !== undefined ? { cycleOffset: req.cycleOffset } : {}) } };
+      return {
+        ok: true,
+        action: "class.setStartDate",
+        args: { classId: req.classId, startDate: req.startDate, ...(req.cycleOffset !== undefined ? { cycleOffset: req.cycleOffset } : {}), ...(req.cycleLength !== undefined ? { cycleLength: req.cycleLength } : {}) },
+      };
     case "gv":
     case "ta": {
       if (req.op === "ta" && foldVi(req.name) === "bot") return { ok: true, action: "class.setTa", args: { classId: req.classId, ta: "bot" } };
@@ -515,9 +526,13 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
     case "class.setStartDate": {
       const d = dateText(String(a.startDate));
       const offset = typeof a.cycleOffset === "number" ? a.cycleOffset : undefined;
+      const length = typeof a.cycleLength === "number" ? a.cycleLength : undefined;
       return {
         title: { vi: `Ngày bắt đầu lớp ${cls}: ${d.vi}`, en: `Start date of class ${cls}: ${d.en}` },
-        lines: offset !== undefined ? [{ vi: `Đếm buổi bắt đầu từ buổi ${offset + 1} của đợt.`, en: `Sessions are counted from session ${offset + 1} of the cycle.` }] : [],
+        lines: [
+          ...(length !== undefined ? [{ vi: `Mỗi khóa (đợt) ${length} buổi.`, en: `${length} sessions per course (cycle).` }] : []),
+          ...(offset !== undefined ? [{ vi: `Đếm buổi bắt đầu từ buổi ${offset + 1} của đợt.`, en: `Sessions are counted from session ${offset + 1} of the cycle.` }] : []),
+        ],
       };
     }
     case "class.setGv":
@@ -527,7 +542,7 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
         ? { title: { vi: `TA lớp ${cls}: bot`, en: `TA of class ${cls}: the bot` }, lines: [] }
         : { title: { vi: `TA lớp ${cls}: ${String(a.name ?? a.ta)}`, en: `TA of class ${cls}: ${String(a.name ?? a.ta)}` }, lines: [whoLine({ ...a, zaloId: a.ta })] };
     case "class.setZoomLink":
-      return { title: { vi: `Link Zoom lớp ${cls}: ${String(a.url)}`, en: `Zoom link of class ${cls}: ${String(a.url)}` }, lines: [] };
+      return { title: { vi: `Link phòng học lớp ${cls}: ${String(a.url)}`, en: `Lesson link of class ${cls}: ${String(a.url)}` }, lines: [] };
     case "class.setSheet":
       return { title: { vi: `Bảng tính lớp ${cls}: ${String(a.sheetId)}`, en: `Spreadsheet of class ${cls}: ${String(a.sheetId)}` }, lines: [] };
   }
@@ -701,9 +716,10 @@ export function showText(ctx: Ctx, classId?: string): Bi {
     const slots = slotsText(currentSlots(ctx, c.id, today));
     lines.push({ vi: `Lịch: ${slots.vi}`, en: `Timetable: ${slots.en}` });
     if (c.startDate !== undefined) lines.push({ vi: `Bắt đầu: ${dateText(c.startDate).vi}`, en: `Started: ${dateText(c.startDate).en}` });
+    lines.push({ vi: `Mỗi khóa: ${c.cycleLength} buổi`, en: `Course length: ${c.cycleLength} sessions` });
     lines.push(c.gvId !== undefined ? { vi: "GV: đã có", en: "Teacher: set" } : { vi: "GV: chưa có", en: "Teacher: not set" });
     lines.push(c.ta === "bot" ? { vi: "TA: bot", en: "TA: the bot" } : { vi: "TA: người", en: "TA: a person" });
-    lines.push(c.zoomLink !== undefined ? { vi: `Link Zoom: ${c.zoomLink}`, en: `Zoom link: ${c.zoomLink}` } : { vi: "Link Zoom: chưa có", en: "Zoom link: not set" });
+    lines.push(c.zoomLink !== undefined ? { vi: `Link phòng học: ${c.zoomLink}`, en: `Lesson link: ${c.zoomLink}` } : { vi: "Link phòng học: chưa có", en: "Lesson link: not set" });
     for (const b of ctx.pack.classes.breaksOf(c.id).filter((x) => x.to >= today)) {
       lines.push({ vi: `Nghỉ: ${dateText(b.from).vi} – ${dateText(b.to).vi}${b.reason ? ` (${b.reason})` : ""}`, en: `Break: ${dateText(b.from).en} – ${dateText(b.to).en}${b.reason ? ` (${b.reason})` : ""}` });
     }

@@ -1,17 +1,20 @@
 # Theo dõi việc của giáo viên / Teacher checks (teacher-watch)
 
+> Lớp học trên Zoom hoặc Google Meet: "link phòng học" là link zoom.us (kể cả tên miền con) hoặc meet.google.com; cả hai
+> đều được nhận như nhau.
+
 ## Mục đích
 
 Bot xem giáo viên (GV) đã làm các bước của mình quanh mỗi buổi học chưa, nhắc riêng GV khi còn kịp, báo ban quản lý
 (BQL) khi đã sát giờ, và ghi lại việc làm muộn để BQL xem (chỉ ghi sự việc, không ghi số tiền; BQL quyết định).
 
-Phần đã có: **link Zoom** (Quy trình giáo viên, bước 1), **báo cáo buổi học** (bước 3) và **Workbook** gửi kèm báo cáo
+Phần đã có: **link phòng học** (Quy trình giáo viên, bước 1), **báo cáo buổi học** (bước 3) và **Workbook** gửi kèm báo cáo
 (bước 4), và **bảng tính lớp** (bước 7): sáng hôm sau bot xem GV đã ghi khối báo cáo và điểm danh chưa, và hỏi GV có muốn
 bot điền giúp từ báo cáo không.
 
 ## Ai dùng
 
-- GV của lớp: nhận tin nhắn riêng khi gần giờ học mà chưa có link Zoom trong nhóm chính, khi 2 giờ sau buổi học chưa có
+- GV của lớp: nhận tin nhắn riêng khi gần giờ học mà chưa có link phòng học trong nhóm chính, khi 2 giờ sau buổi học chưa có
   báo cáo buổi học (kèm mẫu báo cáo điền sẵn), và một tin khi báo cáo còn thiếu link record, Workbook hay có dòng bot
   chưa đọc được; sáng hôm sau, một tin hỏi có điền giúp bảng tính lớp từ báo cáo không khi bảng còn thiếu.
 - BQL và quản trị viên: nhận cảnh báo (Telegram, e-mail, tin buổi sáng) khi 5 phút trước giờ học vẫn chưa có link, và
@@ -20,7 +23,7 @@ bot điền giúp từ báo cáo không.
 
 ## Khi nào chạy
 
-- **Mỗi khi có tin nhắn trong nhóm chính của một lớp** (nhóm 1-1 với lớp 1-1): nếu tin có link Zoom (zoom.us), người gửi
+- **Mỗi khi có tin nhắn trong nhóm chính của một lớp** (nhóm 1-1 với lớp 1-1): nếu tin có link phòng học (zoom.us), người gửi
   là nhân viên của lớp (GV, TA của lớp, hoặc BQL, quản trị, nhân viên, chuyên môn) và hôm đó lớp có buổi học chưa kết
   thúc, bot ghi "đã có link" cho buổi đầu tiên trong ngày chưa có link. Link do phụ huynh hay học sinh gửi không tính.
 - **Mỗi phút**, với mỗi buổi học hôm nay (buổi đã hủy hoặc đã đổi giờ không còn trong danh sách):
@@ -97,16 +100,16 @@ Mẫu nằm trong `packs/linglot/templates/teacher-watch/vi/` và `.../en/`. Ví
 - Nhắn riêng GV lúc 15 phút trước giờ học (`watch-link-nudge`), theo cài đặt `language.staff` (mặc định tiếng Việt, một
   dòng trống, rồi tiếng Anh):
   ```
-  Lớp B2.2 học lúc 18:00 hôm nay (21/12) mà Linglot chưa thấy link Zoom trong nhóm chính của lớp. Thầy/cô gửi link Zoom vào nhóm giúp Linglot nhé.
+  Lớp B2.2 học lúc 18:00 hôm nay (21/12) mà Linglot chưa thấy link phòng học trong nhóm chính của lớp. Thầy/cô gửi link phòng học vào nhóm giúp Linglot nhé.
   ```
   ```
-  Class B2.2 has its lesson at 18:00 today (21/12) and Linglot has not seen a Zoom link in the class's main group yet. Please post the Zoom link in the group.
+  Class B2.2 has its lesson at 18:00 today (21/12) and Linglot has not seen a lesson link in the class's main group yet. Please post the lesson link in the group.
   ```
 - Cảnh báo BQL lúc 5 phút trước giờ học (khóa `link-missing:<mã buổi>`):
-  - Tiêu đề: "Lớp B2.2 chưa có link Zoom (18:00)" / "Class B2.2 has no Zoom link (18:00)".
-  - Nội dung: "Buổi học 18:00 hôm nay (21/12) của lớp B2.2 còn 5 phút nữa bắt đầu mà Linglot chưa thấy link Zoom nào
+  - Tiêu đề: "Lớp B2.2 chưa có link phòng học (18:00)" / "Class B2.2 has no lesson link (18:00)".
+  - Nội dung: "Buổi học 18:00 hôm nay (21/12) của lớp B2.2 còn 5 phút nữa bắt đầu mà Linglot chưa thấy link phòng học nào
     trong nhóm chính của lớp. Hãy nhắc GV gửi link ngay, hoặc tự gửi link vào nhóm chính của lớp." / "Class B2.2's
-    lesson at 18:00 today (21/12) starts in 5 minutes and Linglot has not seen a Zoom link in the class's main group.
+    lesson at 18:00 today (21/12) starts in 5 minutes and Linglot has not seen a lesson link in the class's main group.
     Ask the GV to post the link now, or post it in the class's main group yourself."
   - Lớp không có nhóm chính, hoặc có hai nhóm chính: cảnh báo thêm lý do và cách sửa (ví dụ "Lớp B2.2 có 2 nhóm chính
     (…), nên bot không gửi gì vào nhóm của lớp này. Hãy xác nhận nhóm nào là nhóm chính trên bảng điều khiển; …").
@@ -148,13 +151,13 @@ Mẫu nằm trong `packs/linglot/templates/teacher-watch/vi/` và `.../en/`. Ví
   - A line Linglot could not read: “abc xyz”
   Please add them in the class's main group.
   ```
-- Link cố định của lớp vào nhóm chính (`watch-link-fixed`, chỉ khi `postFixedLinkAtT5` bật và lớp có link Zoom), theo
+- Link cố định của lớp vào nhóm chính (`watch-link-fixed`, chỉ khi `postFixedLinkAtT5` bật và lớp có link phòng học), theo
   `language.family` (tiếng Việt):
   ```
-  Link Zoom buổi học lớp B2.2 lúc 18:00 hôm nay: https://zoom.us/j/1112223334
+  Link phòng học buổi học lớp B2.2 lúc 18:00 hôm nay: https://zoom.us/j/1112223334
   ```
   ```
-  Zoom link for class B2.2's lesson at 18:00 today: https://zoom.us/j/1112223334
+  lesson link for class B2.2's lesson at 18:00 today: https://zoom.us/j/1112223334
   ```
   Khi đó cảnh báo BQL nói "Linglot đã gửi link cố định của lớp vào nhóm chính. Nếu GV dùng link khác, hãy nhắc GV gửi
   link đó vào nhóm." / "Linglot posted the class's fixed link to the main group. If the GV uses another link, ask the
@@ -225,7 +228,7 @@ Phạm vi `teacher-watch` (mặc định trong `packs/linglot/config/defaults.ya
 
 - `linkNudgeBeforeMin` 15: số phút trước giờ học nhắn riêng GV.
 - `linkAlertBeforeMin` 5: số phút trước giờ học cảnh báo BQL; link gửi sau mốc này là muộn.
-- `postFixedLinkAtT5` tắt: gửi link Zoom cố định của lớp vào nhóm chính lúc cảnh báo. Chỉ xem (chỉ Tri đổi được) cho
+- `postFixedLinkAtT5` tắt: gửi link phòng học cố định của lớp vào nhóm chính lúc cảnh báo. Chỉ xem (chỉ Tri đổi được) cho
   tới khi cô Hà trả lời F-8.
 - `reportNudgeAfterMin` 120: số phút sau khi buổi học kết thúc nhắn riêng GV khi chưa có báo cáo.
 - `reportLateAfterMin` 180: số phút sau khi buổi học kết thúc thì báo cáo tính là muộn.

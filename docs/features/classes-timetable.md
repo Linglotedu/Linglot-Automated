@@ -2,15 +2,15 @@
 
 ## Mục đích
 
-Bot giữ lịch học của từng lớp: giờ học trong tuần, ngày bắt đầu, buổi nghỉ, đợt nghỉ, GV, TA, link Zoom và bảng
+Bot giữ lịch học của từng lớp: giờ học trong tuần, ngày bắt đầu, buổi nghỉ, đợt nghỉ, GV, TA, link phòng học và bảng
 tính của lớp. Từ lịch đó, mỗi đêm bot lập sẵn các buổi học của 14 ngày tới (đánh số buổi trong đợt 26 buổi, không tính
-buổi bị hủy). Các tính năng khác của Giai đoạn 1 (nhắc link Zoom, báo cáo buổi học, kế hoạch tuần, nhắc thứ Bảy) đọc
+buổi bị hủy). Các tính năng khác của Giai đoạn 1 (nhắc link phòng học, báo cáo buổi học, kế hoạch tuần, nhắc thứ Bảy) đọc
 các buổi này, nên một buổi đã hủy hay đã đổi giờ không bao giờ bị nhắc theo giờ cũ.
 
 ## Ai dùng
 
 - Ban quản lý (BQL) và quản trị viên gõ lệnh đổi lịch trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho bot.
-- GV của một lớp được đổi link Zoom của chính lớp mình (vẫn cần BQL duyệt).
+- GV của một lớp được đổi link phòng học của chính lớp mình (vẫn cần BQL duyệt).
 - Người khác gõ các lệnh này nhận một câu từ chối lịch sự, nói ai làm được.
 - Mọi thay đổi đều cần BQL duyệt (mã #A) trong nhóm điều hành, ở chế độ "cần duyệt" và "tự động".
 
@@ -41,7 +41,7 @@ Không phân biệt hoa thường, có dấu hay không dấu. Ngày giờ theo 
 | Ngày bắt đầu | "lớp B2.2 bắt đầu từ 4/1" (thêm "buổi 5" nếu lớp đang ở buổi 5 của đợt) | "B2.2 starts on 4/1" | BQL, admin |
 | GV của lớp | "lớp B2.2 GV là cô Lan" | "B2.2 teacher is Ms Lan" | BQL, admin |
 | TA của lớp | "lớp B2.2 TA là bot" hoặc "TA là <tên>" | "B2.2 TA is bot" | BQL, admin |
-| Link Zoom | "lớp B2.2 link Zoom https://zoom.us/j/…" | "B2.2 Zoom link https://zoom.us/j/…" | BQL, admin, GV của lớp |
+| Link phòng học | "lớp B2.2 link phòng học https://zoom.us/j/…" | "B2.2 lesson link https://zoom.us/j/…" | BQL, admin, GV của lớp |
 | Bảng tính | "lớp B2.2 bảng tính <link bảng tính>" | "B2.2 sheet <spreadsheet link>" | BQL, admin |
 | Xem lịch | "lịch lớp B2.2" hoặc "lịch lớp" (mọi lớp) | "timetable B2.2" | BQL, admin |
 
@@ -55,6 +55,10 @@ Không phân biệt hoa thường, có dấu hay không dấu. Ngày giờ theo 
   hoặc mở đầu bằng tên bot ("Linglot, …"); nhắc tên (@) hay trả lời trích tin của bot chưa được tính, nên những câu đó
   không được trả lời. Câu tự do chỉ được xét khi mở đầu bằng mã lớp và nói tới ngày, giờ hay lịch học, nghỉ.
   Trên máy phát triển (không phải bản phát hành) bot không tìm thấy mẫu câu hỏi AI, nên luôn gửi các mẫu lệnh.
+- **Link phòng học** là link Zoom (zoom.us) hoặc Google Meet (meet.google.com); gõ "link phòng học", "link Zoom" hay
+  "link Meet" đều được.
+- **Số buổi mỗi khóa** là của từng lớp: "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi". Lớp không ghi thì dùng cài đặt
+  `cycleLength` (mặc định 26, Điều 8; trung tâm cho biết khóa học 20 buổi, câu hỏi Q-8 còn chờ cô Hà).
 - **Nói tự nhiên với Vinh.** "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé" (việc `class.request`, chỉ BQL, admin, và GV
   cho link phòng học của lớp mình): Vinh đọc lại "B2.2 nghỉ thứ 4 nhé", người hỏi trả lời "đúng", rồi bản xem trước
   chờ BQL duyệt như lệnh gõ. "lớp B1.7 học mấy giờ" (`class.show`, chỉ đọc) được trả lời ngay. Câu hỏi (có "?", "mấy
@@ -86,12 +90,12 @@ Mẫu nằm trong `packs/linglot/templates/classes-timetable/vi/` và `.../en/`.
 - Sau khi duyệt (`timetable-applied`), vào nhóm điều hành: "Đã áp dụng: Đổi lịch học lớp B1.7 từ Thứ 2 28/12/2026" /
   "Applied: New timetable for class B1.7 from Mon 28/12/2026", kèm số buổi đã thêm, đã thay.
 - Xem lịch (`timetable-show`): "Lịch lớp B2.2:" / "Timetable of class B2.2:", rồi lịch trong tuần, ngày bắt đầu, GV,
-  TA, link Zoom, đợt nghỉ sắp tới và 6 buổi sắp tới (số buổi trong đợt, buổi nghỉ có lý do).
+  TA, link phòng học, đợt nghỉ sắp tới và 6 buổi sắp tới (số buổi trong đợt, buổi nghỉ có lý do).
 - Ở chế độ thử: cùng bản xem trước, mở đầu "(Chế độ thử)" / "(Trial mode)" và cuối "Chưa thay đổi gì: tính năng lịch
   học đang ở chế độ thử." / "Nothing changed: the class timetables feature is in trial mode."
 - Từ chối: "Việc đổi lịch học, GV hay TA của lớp chỉ ban quản lý làm được. …" / "Only the management can change a
-  class's timetable, teacher or TA. …"; GV đổi link Zoom lớp khác: "Bạn chỉ đổi được link Zoom của lớp mình dạy. …" /
-  "You can only change the Zoom link of a class you teach. …".
+  class's timetable, teacher or TA. …"; GV đổi link phòng học lớp khác: "Bạn chỉ đổi được link phòng học của lớp mình dạy. …" /
+  "You can only change the lesson link of a class you teach. …".
 
 ## Duyệt
 

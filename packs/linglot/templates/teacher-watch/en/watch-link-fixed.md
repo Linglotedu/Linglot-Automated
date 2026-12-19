@@ -1,1 +1,1 @@
-Zoom link for class {{classId}}'s lesson at {{time}} today: {{link}}
+Lesson link for class {{classId}}'s lesson at {{time}} today: {{link}}

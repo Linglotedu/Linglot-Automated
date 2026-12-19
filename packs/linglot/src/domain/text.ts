@@ -15,14 +15,20 @@ export function cronAt(hhmm: string): string {
   return `${m} ${h} * * *`;
 }
 
-/** zoom.us or a subdomain of it, then a path. Look-alike hosts (notzoom.us, zoom.us.example.com) do not match. */
-const ZOOM_URL = /(?<![\w.-])(?:https?:\/\/)?(?:[a-z0-9-]+\.)*zoom\.us\/[^\s<>"'()]+/iu;
+/**
+ * A lesson room link ("link phòng học"): zoom.us or a subdomain of it, or meet.google.com, then a path. Classes run on
+ * both Zoom and Google Meet. Look-alike hosts (notzoom.us, zoom.us.example.com, meet.google.com.example.com) do not match.
+ */
+const ROOM_URL = /(?<![\w.-])(?:https?:\/\/)?(?:(?:[a-z0-9-]+\.)*zoom\.us|meet\.google\.com)\/[^\s<>"'()]+/iu;
 
-/** The first Zoom meeting or recording link in a message, without punctuation that ends the sentence. */
-export function zoomUrlIn(text: string): string | undefined {
-  const found = ZOOM_URL.exec(text.normalize("NFC"))?.[0];
+/** The first lesson room link (a Zoom meeting or recording, or a Google Meet room) in a message, without punctuation that ends the sentence. */
+export function roomUrlIn(text: string): string | undefined {
+  const found = ROOM_URL.exec(text.normalize("NFC"))?.[0];
   return found?.replace(/[.,;:!?…]+$/u, "");
 }
+
+/** The old name of `roomUrlIn`, from when every class was on Zoom. */
+export const zoomUrlIn = roomUrlIn;
 
 /**
  * The five sections of the GV CHÍNH lesson report, matched on folded text (no diacritics, lower case) in Vietnamese

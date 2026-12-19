@@ -304,9 +304,9 @@ describe("classes-timetable: who may ask", () => {
     const t = await start();
     await t.say(CONTROL, GV_B17, "B2.2 link zoom https://zoom.us/j/1234567890");
     await t.flush();
-    const reply = textsTo(t, CONTROL).find((x) => x.includes("Bạn chỉ đổi được link Zoom của lớp mình dạy"));
+    const reply = textsTo(t, CONTROL).find((x) => x.includes("Bạn chỉ đổi được link phòng học của lớp mình dạy"));
     expect(reply).toBeDefined();
-    expect(reply).toContain("You can only change the Zoom link of a class you teach");
+    expect(reply).toContain("You can only change the lesson link of a class you teach");
     expect(openAsks()).toBe(0);
     expect(classes(t).get("B2.2")?.zoomLink).toBeUndefined();
   });
@@ -605,5 +605,28 @@ describe("classes-timetable: the teacher's name never resolves to a parent", () 
     await t.say(CONTROL, BQL, "lớp B2.2 TA là Đỗ Thu Hoa");
     await t.flush();
     expect(textsTo(t, CONTROL).some((x) => x.includes("…7777") && x.includes("B2.2 NHÓM CHÍNH"))).toBe(true);
+  });
+});
+
+describe("classes-timetable: a class's own course length and its lesson link", () => {
+  it("reads “khóa 20 buổi” with the start date and keeps it for that class only", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi");
+    await t.flush();
+    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x)) ?? "";
+    expect(preview).toContain("Mỗi khóa (đợt) 20 buổi.");
+    const code = /#A\d+/.exec(preview)?.[0] ?? "";
+    await t.say(CONTROL, BQL, `${code} ok`);
+    await t.flush();
+    expect(classes(t).get("B2.2")?.cycleLength).toBe(20);
+    expect(classes(t).get("B1.7")?.cycleLength).toBe(TIMETABLE_DEFAULTS.cycleLength);
+  });
+
+  it("takes a Google Meet room as the class's lesson link", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "lớp B2.2 link phòng học https://meet.google.com/abc-defg-hij");
+    await t.flush();
+    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x)) ?? "";
+    expect(preview).toContain("Link phòng học lớp B2.2: https://meet.google.com/abc-defg-hij");
   });
 });

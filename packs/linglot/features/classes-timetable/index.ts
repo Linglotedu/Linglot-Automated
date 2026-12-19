@@ -21,8 +21,8 @@ export const classesTimetable = defineFeature({
   version: "1.0.0",
   title: { vi: "Lịch học các lớp", en: "Class timetables" },
   description: {
-    vi: "Giữ lịch học của từng lớp (giờ học, buổi nghỉ, đợt nghỉ, GV, TA, link Zoom) theo lệnh trong nhóm điều hành, chỉ đổi sau khi ban quản lý duyệt, và lập sẵn các buổi học 14 ngày tới.",
-    en: "Keeps each class's timetable (lesson times, cancelled lessons, breaks, GV, TA, Zoom link) from commands in the control group, changes it only after the management approves, and lays out the sessions of the next 14 days.",
+    vi: "Giữ lịch học của từng lớp (giờ học, buổi nghỉ, đợt nghỉ, GV, TA, link phòng học) theo lệnh trong nhóm điều hành, chỉ đổi sau khi ban quản lý duyệt, và lập sẵn các buổi học 14 ngày tới.",
+    en: "Keeps each class's timetable (lesson times, cancelled lessons, breaks, GV, TA, lesson link) from commands in the control group, changes it only after the management approves, and lays out the sessions of the next 14 days.",
   },
   source: ["Điều 10.1", "Điều 8"],
   defaultMode: "shadow",

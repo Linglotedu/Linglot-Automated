@@ -412,9 +412,9 @@ Giai đoạn 1 thêm sáu tính năng cho nhịp một tuần của mỗi lớp.
 
 | Tính năng (tên trên trang Tính năng) | Làm gì |
 |---|---|
-| **Lịch học các lớp** | Giữ lịch học của từng lớp: giờ học, ngày bắt đầu, buổi nghỉ, GV, TA, link Zoom, bảng tính. Mỗi đêm lập sẵn các buổi học 14 ngày tới. Chỉ giữ dữ liệu, không gửi gì ra ngoài. |
+| **Lịch học các lớp** | Giữ lịch học của từng lớp: giờ học, ngày bắt đầu, buổi nghỉ, GV, TA, link phòng học, bảng tính. Mỗi đêm lập sẵn các buổi học 14 ngày tới. Chỉ giữ dữ liệu, không gửi gì ra ngoài. |
 | **Nhân viên và chuyên môn** | Giữ ai là chuyên môn của trình độ nào, ai là nhân viên, giờ làm của từng người; mỗi sáng 08:00 ghi ai chưa nhận được tin nhắn riêng của bot. Chỉ giữ dữ liệu. |
-| **Theo dõi việc của giáo viên** | Gần giờ học mà chưa có link Zoom trong nhóm chính thì nhắn riêng GV (15 phút trước) và báo ban quản lý (5 phút trước); sau buổi học nhắn GV nếu chưa có báo cáo buổi học, hoặc báo cáo còn thiếu; sáng hôm sau hỏi GV có muốn bot điền giúp bảng tính lớp không. |
+| **Theo dõi việc của giáo viên** | Gần giờ học mà chưa có link phòng học trong nhóm chính thì nhắn riêng GV (15 phút trước) và báo ban quản lý (5 phút trước); sau buổi học nhắn GV nếu chưa có báo cáo buổi học, hoặc báo cáo còn thiếu; sáng hôm sau hỏi GV có muốn bot điền giúp bảng tính lớp không. |
 | **Kế hoạch tuần** | Thứ 5 hỏi GV bài bổ trợ, thứ 7 soạn kế hoạch tuần và xin GV duyệt, sáng Chủ nhật đăng vào nhóm chính (trước 10:00). |
 | **Nhắc hạn nộp bài và buổi học** | Chiều thứ 7 nhắc hạn nộp bài trong nhóm chính; với lớp mới (4 tuần đầu) nhắc lịch học tối hôm trước và 1 tiếng trước giờ học. |
 | **Họp chuyên môn thứ 3** | Ban quản lý gõ một câu để triệu tập họp 21h30 tối thứ 3; bot đăng thông báo, nhắc hai lần, ghi lời xin phép và ghi ai vắng, ai muộn (chỉ ghi sự việc, không có số tiền). |
@@ -431,7 +431,7 @@ Lệnh nào cũng gõ được có dấu hay không dấu, tiếng Việt hay ti
 2. Ngày bắt đầu: `lớp B2.2 bắt đầu từ 4/1`
 3. Giáo viên: `lớp B2.2 GV là cô Lan`
 4. Trợ giảng: `lớp B2.2 TA là bot`
-5. Link Zoom: `lớp B2.2 link Zoom https://zoom.us/j/…`
+5. Link phòng học: `lớp B2.2 link phòng học https://zoom.us/j/…`
 6. Bảng tính của lớp: `lớp B2.2 bảng tính <link bảng tính>`
 
 Các lệnh khác về lịch:

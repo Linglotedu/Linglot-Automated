@@ -402,9 +402,9 @@ Phase 1 adds six features for each class's week. All six start at **drafts**, an
 
 | Feature (name on the Features page) | What it does |
 |---|---|
-| **Class timetables** | Keeps each class's timetable: lesson times, start date, breaks, GV, TA, Zoom link, spreadsheet. Every night it prepares the lessons of the next 14 days. It only keeps data and sends nothing out. |
+| **Class timetables** | Keeps each class's timetable: lesson times, start date, breaks, GV, TA, lesson link, spreadsheet. Every night it prepares the lessons of the next 14 days. It only keeps data and sends nothing out. |
 | **Staff and heads of level** | Keeps who heads which level, who is staff and each person's working hours; every morning at 08:00 it notes who has not received the bot's private messages. It only keeps data. |
-| **Teacher checks** | When a lesson is near and the main group has no Zoom link, it messages the GV privately (15 minutes before) and alerts the management (5 minutes before); after a lesson it messages the GV if there is no lesson report, or if the report is incomplete; the next morning it asks the GV whether the bot should fill in the class spreadsheet. |
+| **Teacher checks** | When a lesson is near and the main group has no lesson link, it messages the GV privately (15 minutes before) and alerts the management (5 minutes before); after a lesson it messages the GV if there is no lesson report, or if the report is incomplete; the next morning it asks the GV whether the bot should fill in the class spreadsheet. |
 | **Weekly plan** | On Thursday it asks the GV about supplementary work, on Saturday it drafts the weekly plan and asks the GV to approve it, and on Sunday morning it posts it in the main group (before 10:00). |
 | **Homework and lesson reminders** | On Saturday afternoon it reminds the main group of the homework deadline; for a new class (first 4 weeks) it reminds of the lesson the evening before and 1 hour before. |
 | **Tuesday staff meeting** | The management types one sentence to call the 21:30 meeting on Tuesday evening; the bot posts the notice, reminds twice, records excuses and who was absent or late (facts only, no amounts). |
@@ -421,7 +421,7 @@ Every command can be typed with or without accents, in Vietnamese or English, an
 2. Start date: `B2.2 starts on 4/1`
 3. Teacher: `B2.2 teacher is Ms Lan`
 4. TA: `B2.2 TA is bot`
-5. Zoom link: `B2.2 Zoom link https://zoom.us/j/…`
+5. lesson link: `B2.2 lesson link https://zoom.us/j/…`
 6. The class spreadsheet: `B2.2 sheet <spreadsheet link>`
 
 More timetable commands:

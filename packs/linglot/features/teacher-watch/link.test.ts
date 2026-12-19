@@ -60,7 +60,7 @@ async function start(o: Options = {}): Promise<TestBot> {
 
 const db = (t: TestBot) => t.bot.services.db;
 const sentTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
-const nudges = (t: TestBot): string[] => sentTo(t, GV).filter((x) => x.includes("link Zoom"));
+const nudges = (t: TestBot): string[] => sentTo(t, GV).filter((x) => x.includes("link phòng học"));
 const alertCount = (t: TestBot, sessionId = SESSION): number =>
   (db(t).prepare("SELECT COALESCE(SUM(repeat_count), 0) AS n FROM alerts WHERE key = ?").get(`link-missing:${sessionId}`) as { n: number }).n;
 const alertDetail = (t: TestBot, sessionId = SESSION): string =>
@@ -90,6 +90,16 @@ describe("teacher-watch: the Zoom link (GV-1)", () => {
     expect(calendar(t).get(SESSION)?.zoomLinkAt).toEqual(vnDate(2026, 12, 21, 17, 40));
     expect(db(t).prepare('SELECT session_id, "by" FROM f_teacher_watch_links').all()).toEqual([{ session_id: SESSION, by: GV }]);
     expect(seen).toEqual([{ sessionId: SESSION, classId: "B2.2", by: GV, at: vnDate(2026, 12, 21, 17, 40), groupId: MAIN }]);
+  });
+
+  it("a Google Meet room counts like a Zoom link: no DM, no alert", async () => {
+    const t = await start();
+    await until(t, 17, 40);
+    await t.say(MAIN, GV, "Link phòng học tối nay: https://meet.google.com/abc-defg-hij");
+    await until(t, 18, 40);
+    expect(nudges(t)).toEqual([]);
+    expect(alertCount(t)).toBe(0);
+    expect(calendar(t).get(SESSION)?.zoomLinkAt).toEqual(vnDate(2026, 12, 21, 17, 40));
   });
 
   it("a link from the class's human TA at T−10 counts: the T−15 DM went out, no alert at T−5", async () => {
@@ -174,7 +184,7 @@ describe("teacher-watch: the Zoom link (GV-1)", () => {
     expect(nudges(t)).toEqual([]);
     const drafts = db(t).prepare("SELECT thread_id, message_json FROM outbox WHERE state = 'draft' AND feature = ?").all(FEATURE) as { thread_id: string; message_json: string }[];
     expect(drafts.map((d) => d.thread_id)).toEqual([GV]);
-    expect(drafts[0]?.message_json).toContain("link Zoom");
+    expect(drafts[0]?.message_json).toContain("link phòng học");
     expect(alertCount(t)).toBe(0);
     expect(lapses(t)).toEqual([{ person_id: GV, rule: RULE, subject_key: SESSION, covered_by_bot: 0, shadow: 1, evidence: expect.stringContaining("17:57") as string }]);
   });

@@ -1312,8 +1312,8 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     await t.run(45 * 60_000);
     await t.flush();
     const [vi, en] = (digestsOf(t)[0] as string).split("\n\n") as [string, string];
-    expect(vi).toContain("- B2.2: nhắc GV gửi link Zoom, đáng lẽ lúc 19:30 20/12");
-    expect(en).toContain("- B2.2: nudge to the GV for the Zoom link, due at 19:30 on 20/12");
+    expect(vi).toContain("- B2.2: nhắc GV gửi link phòng học, đáng lẽ lúc 19:30 20/12");
+    expect(en).toContain("- B2.2: nudge to the GV for the lesson link, due at 19:30 on 20/12");
   });
 
   it("tells a skipped step once, even when the bot was off for more than a day, and not in a shadow draft", async () => {

@@ -3,6 +3,12 @@ import type { ClassStore, Slot } from "./classes.js";
 import type { LinglotEmit } from "./events.js";
 import { parseHm } from "./text.js";
 
+/**
+ * Sessions in a class's cycle when nothing else is set (Điều 8: a test every 26 sessions). Each class keeps its own
+ * length (`cycleLength`, set with its start date: "khóa 20 buổi"); the centre says courses are 20 sessions (open question Q-8).
+ */
+export const DEFAULT_CYCLE_LENGTH = 26;
+
 const DAY_MS = 86_400_000;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -301,7 +307,7 @@ export class SessionCalendar {
   /** Numbers the planned and held sessions from the start date, after the cycle offset, wrapping at the cycle length. */
   private renumber(classId: string): void {
     const c = this.classes.get(classId);
-    const length = Math.max(1, c?.cycleLength ?? 26);
+    const length = Math.max(1, c?.cycleLength ?? DEFAULT_CYCLE_LENGTH);
     let k = c?.cycleOffset ?? 0;
     const rows = this.db.prepare("SELECT id, date, status FROM p_linglot_sessions WHERE class_id = ? ORDER BY start_at, id").all(classId) as { id: string; date: string; status: string }[];
     const set = this.db.prepare("UPDATE p_linglot_sessions SET n = ?, cycle = ? WHERE id = ?");

@@ -108,7 +108,7 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
       classId: cls.id,
       rule: LINK_RULE,
       subjectKey: session.id,
-      evidence: `Link Zoom gửi lúc ${hhmm(at)} ${ddmm(at)} (buổi học ${hhmm(session.startAt)}), người gửi ${e.senderId} / Zoom link posted at ${hhmm(at)} on ${ddmm(at)} (lesson at ${hhmm(session.startAt)}) by ${e.senderId}`,
+      evidence: `Link phòng học gửi lúc ${hhmm(at)} ${ddmm(at)} (buổi học ${hhmm(session.startAt)}), người gửi ${e.senderId} / Lesson link posted at ${hhmm(at)} on ${ddmm(at)} (lesson at ${hhmm(session.startAt)}) by ${e.senderId}`,
       coveredByBot: false,
       shadow: mode === "shadow",
     });
@@ -198,7 +198,7 @@ function linkAlert(ctx: Ctx, s: SessionRecord, set: WatchSettings, now: Date, mo
           classId: s.classId,
           rule: LINK_RULE,
           subjectKey: s.id,
-          evidence: `Chưa có link Zoom lúc ${hhmm(dueAt)} ${ddmm(dueAt)}, Linglot gửi link cố định của lớp / No Zoom link at ${hhmm(dueAt)} on ${ddmm(dueAt)}, Linglot posted the class's fixed link`,
+          evidence: `Chưa có link phòng học lúc ${hhmm(dueAt)} ${ddmm(dueAt)}, Linglot gửi link cố định của lớp / No lesson link at ${hhmm(dueAt)} on ${ddmm(dueAt)}, Linglot posted the class's fixed link`,
           coveredByBot: true,
           shadow: mode === "shadow",
         });
@@ -221,8 +221,8 @@ function linkAlert(ctx: Ctx, s: SessionRecord, set: WatchSettings, now: Date, mo
 function alertText(s: SessionRecord, set: WatchSettings, o: { posted: boolean; fixed: boolean; main: ReturnType<LinglotServices["classes"]["mainGroupOf"]> }): { title: Bi; detail: Bi } {
   const time = hhmm(s.startAt);
   const date = ddmm(s.startAt);
-  const vi = [`Buổi học ${time} hôm nay (${date}) của lớp ${s.classId} còn ${set.linkAlertBeforeMin} phút nữa bắt đầu mà Linglot chưa thấy link Zoom nào trong nhóm chính của lớp.`];
-  const en = [`Class ${s.classId}'s lesson at ${time} today (${date}) starts in ${set.linkAlertBeforeMin} minutes and Linglot has not seen a Zoom link in the class's main group.`];
+  const vi = [`Buổi học ${time} hôm nay (${date}) của lớp ${s.classId} còn ${set.linkAlertBeforeMin} phút nữa bắt đầu mà Linglot chưa thấy link phòng học nào trong nhóm chính của lớp.`];
+  const en = [`Class ${s.classId}'s lesson at ${time} today (${date}) starts in ${set.linkAlertBeforeMin} minutes and Linglot has not seen a lesson link in the class's main group.`];
   if (o.posted) {
     vi.push("Linglot đã gửi link cố định của lớp vào nhóm chính. Nếu GV dùng link khác, hãy nhắc GV gửi link đó vào nhóm.");
     en.push("Linglot posted the class's fixed link to the main group. If the GV uses another link, ask the GV to post it in the group.");
@@ -235,7 +235,7 @@ function alertText(s: SessionRecord, set: WatchSettings, o: { posted: boolean; f
     en.push("Ask the GV to post the link now, or post it in the class's main group yourself.");
   }
   return {
-    title: { vi: `Lớp ${s.classId} chưa có link Zoom (${time})`, en: `Class ${s.classId} has no Zoom link (${time})` },
+    title: { vi: `Lớp ${s.classId} chưa có link phòng học (${time})`, en: `Class ${s.classId} has no lesson link (${time})` },
     detail: { vi: vi.join(" "), en: en.join(" ") },
   };
 }

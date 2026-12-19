@@ -1,1 +1,1 @@
-Link Zoom buổi học lớp {{classId}} lúc {{time}} hôm nay: {{link}}
+Link phòng học buổi học lớp {{classId}} lúc {{time}} hôm nay: {{link}}

@@ -631,8 +631,8 @@ const withClass = (classId: string | undefined, text: Bi): Bi => (classId === un
 
 /** What each step of a feature's ledger is called to people (the key of an unknown step is shown as it is). */
 const STEP_LABELS: Record<string, Bi> = {
-  "link-nudge": { vi: "nhắc GV gửi link Zoom", en: "nudge to the GV for the Zoom link" },
-  "link-alert": { vi: "báo ban quản lý chưa có link Zoom", en: "alert to the management about the missing Zoom link" },
+  "link-nudge": { vi: "nhắc GV gửi link phòng học", en: "nudge to the GV for the lesson link" },
+  "link-alert": { vi: "báo ban quản lý chưa có link phòng học", en: "alert to the management about the missing lesson link" },
   "report-nudge": { vi: "nhắc GV gửi báo cáo buổi học", en: "nudge to the GV for the lesson report" },
   "report-late": { vi: "báo ban quản lý chưa có báo cáo buổi học", en: "alert to the management about the missing lesson report" },
   ask: { vi: "hỏi GV bài bổ sung của tuần", en: "asking the GV for the week's supplementary work" },

@@ -82,7 +82,7 @@ Từ Giai đoạn 1 tin còn thêm các mục sau, mục nào trống thì khôn
 
 - **Hôm nay**: các buổi học hôm nay, giờ học và tên GV ("B2.2: 20:00 (GV Cô Lan)").
 - **Kế hoạch chờ duyệt**: kế hoạch tuần đã soạn mà GV chưa duyệt.
-- **Hôm qua có việc làm muộn**: các việc làm muộn của hôm qua (link Zoom, báo cáo buổi học, kế hoạch tuần) chỉ nêu sự việc, kèm điều khoản, không có số tiền. Việc ghi nhận khi tính năng còn ở chế độ thử có thêm "(nháp)".
+- **Hôm qua có việc làm muộn**: các việc làm muộn của hôm qua (link phòng học, báo cáo buổi học, kế hoạch tuần) chỉ nêu sự việc, kèm điều khoản, không có số tiền. Việc ghi nhận khi tính năng còn ở chế độ thử có thêm "(nháp)".
 - **Việc bị bỏ qua khi máy tắt**: các bước đã quá giờ lúc bot đang tắt nên bot không làm muộn (ví dụ nhắc hạn nộp bài thứ Bảy). Tìm lại tới 3 ngày và mỗi bước chỉ báo một lần.
 - **Bảng tính**: bản nháp ghi bảng tính của hôm qua và các lần ghi chờ hơn 1 giờ chưa được.
 - **Chưa nhắn riêng được**: nhân viên mà bot chưa nhắn riêng được (xem tính năng `staff`).
