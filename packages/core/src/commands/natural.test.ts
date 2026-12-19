@@ -335,3 +335,33 @@ describe("IntentLog", () => {
     db.close();
   });
 });
+
+describe("NaturalResolver: conversation (chat)", () => {
+  const chat = (confidence: number, extra: Record<string, unknown> = {}) => ({ kind: "chat", addressed: true, confidence, reason: "test", ...extra });
+  const ask = (t: ReturnType<typeof setup>, text: string, mode: AddressMode, chatOn = true, allowed: ActionSummary[] = ALL) =>
+    t.r.resolve({ text, roles: ["staff"], threadKind: "control", allowed, mode, persona: "Vinh", chat: chatOn });
+
+  it("routes small talk about Vinh to chat, and a question that needs facts to chat with facts", async () => {
+    const t = setup(chat(0.92));
+    expect(await ask(t, "Vinh đang làm gì đấy", "named")).toEqual({ kind: "chat", facts: false, confidence: 0.92 });
+    expect(t.ai.calls[0]!.input.system).toContain("Conversation (kind \"chat\") possible here: yes");
+    const f = setup(chat(0.9, { facts: true }));
+    expect(await ask(f, "Vinh ơi mai lớp có học không", "direct")).toEqual({ kind: "chat", facts: true, confidence: 0.9 });
+    expect(f.rows.at(-1)).toMatchObject({ kind: "chat", outcome: "chat-check" });
+  });
+
+  it("is none where chat is off, when not addressed, and for unsure untagged control-room talk", async () => {
+    expect(await ask(setup(chat(0.95)), "cảm ơn em", "direct", false)).toEqual({ kind: "none" });
+    expect(await ask(setup({ ...chat(0.95), addressed: false }), "Vinh hôm nay mưa", "named")).toEqual({ kind: "none" });
+    expect(await ask(setup(chat(0.7)), "hay quá", "quiet")).toEqual({ kind: "none" });
+    expect(await ask(setup(chat(0.9)), "cảm ơn em nhé", "quiet")).toMatchObject({ kind: "chat" });
+  });
+
+  it("still asks the model with no allowed action when chat is possible (a parent), and not otherwise", async () => {
+    const t = setup(chat(0.9));
+    expect(await ask(t, "chào em", "direct", true, [])).toMatchObject({ kind: "chat" });
+    const off = setup(chat(0.9));
+    expect(await ask(off, "chào em", "direct", false, [])).toBeNull();
+    expect(off.ai.calls).toEqual([]);
+  });
+});

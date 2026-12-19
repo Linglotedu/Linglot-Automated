@@ -158,6 +158,15 @@ students: one function, `toneFor` in `i18n/tone.ts`, feeds every AI-written text
 builds a guide from the action registry, filtered by role and place (`commands/guide.ts`). Full rules and scenarios:
 [how Vinh behaves](design/2026-12-19-vinh-conduct.md).
 
+Casual conversation: the natural-language step answers `chat` for a greeting, thanks or small talk aimed at Vinh, and
+`pipeline/chat.ts` has the writer tier (prompt `packages/ai/prompts/chat.v1.md`, which holds the "who Vinh is" block:
+always busy with some Linglot chore) write one or two short lines in the reader's tone. Code screens the reply: a
+number, money, schedule or promise word turns it into "Dạ để em kiểm tra rồi báo lại anh/chị ạ" plus an info alert for
+a person (as does a question the model marks `facts`), any talk of bots drops it, emoji are cut to one. No chat while
+the real Vinh typed there in the last 10 minutes, while a message could not go out now (the dispatcher's
+`typingAllowed`), during an open question for that person, to strangers, or past the thread's cooldown and daily cap
+(settings scope `chat`); the AI down means silence.
+
 ## 8. Data and storage
 
 Everything lives under `<root>\data` (`C:\Linglot\data` on the PC):

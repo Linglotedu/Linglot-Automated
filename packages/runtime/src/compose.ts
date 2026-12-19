@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, migrate, MigrationError, ModeRegistry, Limiter,
-  openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, NaturalResolver, IntentLog, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
+  openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, NaturalResolver, IntentLog, ChatWriter, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
@@ -560,6 +560,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       archive, directory, events, asks, commands, resolver: intents, probe: intents.exact(), natural, outbox, settings, pinned, clock, log: logger,
       // A dry run reaches no Zalo, so it shows no typing either (its channel has no `typing`).
       typing: new TypingIndicator({ channel, allowed: (t, k) => dispatcher.typingAllowed(t, k), clock, log: logger }),
+      // Casual conversation (vinh-conduct §5): the writer tier, said only when a message could go out now.
+      chat: new ChatWriter({ ai, clock, log: logger, timeoutMs: () => commandSettings().naturalTimeoutMs }),
+      speakable: (t, k) => dispatcher.typingAllowed(t, k),
       meId: () => o.channel.status().account?.id,
       // The help template lives in the bundle's assets (not beside the code, which is one file in a release).
       help: (ids) => renderHelp(ids, join(o.assetsRoot, "templates")),

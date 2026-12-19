@@ -319,6 +319,22 @@ Chi tiết: [cách Vinh cư xử](../design/2026-12-19-vinh-conduct.md) (tiếng
 - **Giọng nói**: với nhân viên thân thiện, dễ chịu; với phụ huynh lịch sự, chuyên nghiệp; với học viên nghiêm nhưng
   thỉnh thoảng trêu nhẹ, không bao giờ chê điểm hay điểm yếu trước người khác.
 
+### Trò chuyện với Vinh
+
+Gọi tên Vinh, gắn thẻ @Linglot hay nhắn riêng để chào, cảm ơn, hỏi thăm ("cảm ơn Vinh nhé", "Vinh đang làm gì đấy?"):
+Vinh đáp lại một hai câu ngắn, tự nhiên, như một nhân viên bận rộn (lúc nào cũng đang dở việc của trung tâm, "ăn tính
+sau"). Nhân viên nói chuyện với nhau trong nhóm điều hành mà không gọi Vinh thì Vinh không xen vào.
+
+- Hỏi việc cần thông tin (lịch học, học phí, điểm, bài tập, ngày nghỉ) mà không có lệnh nào trả lời: Vinh chỉ nói "Dạ
+  để em kiểm tra rồi báo lại anh/chị ạ" và báo trong nhóm điều hành để một người trả lời. Vinh không bao giờ tự bịa
+  thông tin hay hứa hẹn (hoàn tiền, đổi lịch, cho nghỉ).
+- Vinh không trò chuyện khi: người thật đã nhắn trong cuộc trò chuyện đó trong 10 phút qua, đang "dừng gửi", giờ im
+  lặng với phụ huynh, hay AI không dùng được. Mỗi nhóm nhiều nhất một câu mỗi 2 phút và 20 câu mỗi ngày.
+- Hiện Vinh chỉ trò chuyện trong nhóm điều hành, nhóm thử và tin nhắn riêng của nhân viên; nhóm lớp và nhóm phụ huynh
+  sẽ bật cùng các tính năng cho phụ huynh.
+- Tắt hay chỉnh: **Cài đặt**, phần **chat** ("Vinh trò chuyện xã giao", thời gian giữa hai câu, số câu mỗi ngày, độ
+  dài tối đa).
+
 ## Trả lời mã #A (duyệt)
 
 Mỗi việc cần duyệt có một mã như **#A1**, **#A2**. Trong nhóm, cô duyệt bằng một trong ba cách:

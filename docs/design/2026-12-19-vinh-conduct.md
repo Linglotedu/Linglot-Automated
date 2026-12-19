@@ -2,7 +2,8 @@
 
 Date: 19/12/2026. Asked by Tri for cô Thu Hà. Code: `packages/core/src/commands/access.ts` (the table),
 `commands/guide.ts` (the guide), `i18n/tone.ts` and `i18n/persona.ts` (tone and forms of address),
-`pipeline/pipeline.ts` (where they apply), `pipeline/conduct.ts` (messages a person must answer).
+`pipeline/pipeline.ts` (where they apply), `pipeline/conduct.ts` (messages a person must answer), `pipeline/chat.ts` and
+`packages/ai/prompts/chat.v1.md` (casual conversation).
 Vietnamese summary for cô Hà: [dùng hằng ngày, "Vinh cư xử thế nào"](../huong-dan/su-dung.md).
 
 The shared Zalo account "Linglot" speaks as a real staff member, Vinh (setting `persona`). Families must never see a
@@ -85,12 +86,44 @@ Built now:
 | Quiet hours | Outbox keeps family sends out of 23:30–06:00 (was 21:30–07:00 when this was written) |
 | Busy groups | Only messages addressed to Vinh are considered; no help text or "Did you mean…?" in family groups |
 | "What can you do?", "how do I…?" | The guide, filtered by role and place |
+| Thanks, greetings, "how are you", "what are you up to?" aimed at Vinh | One or two short lines in the audience's tone (§5) |
+| A question needing facts no command gives (schedule, fee, grade, date, an exception) | "Dạ để em kiểm tra rồi báo lại anh/chị ạ" + info alert; never an invented answer |
+| Two staff chatting in the control group without calling Vinh | Nothing |
 
 Later:
 
 - A read-only answer about a family group's own class given in place, briefly (today it goes by DM).
 - If a DM to a manager fails (not Zalo friends), ask in the control group instead.
-- Parents' and students' questions answered by the writer tier with `toneFor`, and the playful line for students.
+- Chat in class and family groups: built and tested (parent and student tone), switched on with the parent-facing
+  features through `pipeline.replyKinds`.
 - A per-person title picked on the "People and roles" page instead of the read-only `titles` setting.
 - Reading the existing "Cô muốn: …" read-back through `{{You}}` (today it says "Cô").
 - Smarter heat detection (the AI judges, not a word list).
+
+## 5. Casual conversation (chat)
+
+The natural-language step has an outcome `chat`: a message aimed at Vinh (tag, reply, DM, his name with the model's
+`addressed` judgement; untagged control-group talk only at `run` confidence) that is conversation, not a command. The
+writer tier writes the reply from `packages/ai/prompts/chat.v1.md`, which holds a short "who Vinh is" block (always busy
+with some Linglot chore, eats later, fun after work; a list of chores to vary) and the rules; the context is
+`toneFor(audience)`, the reply language (English only to English) and at most three earlier lines of that conversation
+(messages to Vinh and his replies, text only, kept in memory; no names or ids). Nothing of the text is logged;
+`intent_log` records `chat` or `chat-check`.
+
+Rules, in the prompt and in code (`screenChatReply`, `Pipeline.chat`):
+
+- **No facts, no promises.** The model marks a question that needs facts (`facts: true`); Vinh then says only
+  "Dạ để em kiểm tra rồi báo lại anh/chị ạ" / "Let me check and get back to you" and raises an info alert
+  `chat-check:<thread>:<msg>`. A writer reply with a number, money, schedule, grade or promise words, or "CHECK", gets
+  the same treatment.
+- **Never "I am a bot", never a denial**: a reply that mentions bots, AI, automation or "real person" is dropped. The
+  "are you a bot?" path (`human`) and the family-group conduct rules (money, complaints, heat: `needsHuman`) win over chat.
+- **Short**: two sentences at most, `chat.maxChars`, one emoji at most (none for parents).
+- **When silent**: `chat.enabled` off; a thread the account does not speak in (`pipeline.replyKinds`, so family groups
+  wait for the parent-facing features); the real Vinh typed there in the last 10 minutes; the message could not go out
+  now (`dispatcher.typingAllowed`: "dừng gửi", account hold, test allow-list, quiet hours toward families); a sender the
+  account does not know outside family groups (other bots, strangers); an approval or question waiting for that person's
+answer in that thread; the thread's cooldown (`chat.cooldownSeconds`,
+  120) or daily cap (`chat.dailyPerThread`, 20); the AI down, slow or over budget (a plain greeting or thanks then gets
+  silence, not the help text).
+
