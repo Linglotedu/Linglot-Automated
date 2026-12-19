@@ -200,6 +200,27 @@ describe("reminders: a restart or a power cut on a boundary (RF-1)", () => {
     expect(skipped.map((r) => r.key)).toEqual(["deadline:B1.7:2026-W52", "deadline:B1.9:2026-W52", DEADLINE_B22]);
   }, 240_000);
 
+  it("a one-hour post held by quiet hours past the lesson's start is dropped, never sent late; the step is skipped", async () => {
+    const t = await start({ start: vnDate(2026, 12, 23, 16, 0) });
+    // Quiet hours over the lesson (18:00): the post due at 17:00 waits in the queue until after the lesson started.
+    t.bot.services.settings.setOverride("outbox", "quietStart", "16:30", "test", "test");
+    t.bot.services.settings.setOverride("outbox", "quietEnd", "18:30", "test", "test");
+    await until(t, 23, 19, 0);
+    expect(posts(t, G.fresh).filter((x) => x.includes("còn khoảng"))).toEqual([]);
+    expect(step(t, `soon:${WED}`)).toBe("skipped");
+    expect(db(t).prepare("SELECT COUNT(*) AS n FROM outbox WHERE feature = 'reminders' AND state = 'queued'").get()).toEqual({ n: 0 });
+  }, 240_000);
+
+  it("sending stopped over the Saturday window and resumed after it: the deadline post is dropped, never sent late", async () => {
+    const t = await start({ start: vnDate(2026, 12, 26, 16, 45) });
+    t.bot.services.settings.setOverride("outbox", "paused", true, "test", "test");
+    await until(t, 26, 20, 5);
+    t.bot.services.settings.setOverride("outbox", "paused", false, "test", "test");
+    await until(t, 26, 21, 0);
+    expect([G.old, G.plain, G.fresh].map((g) => posts(t, g).length)).toEqual([0, 0, 0]);
+    expect(step(t, DEADLINE_B22)).toBe("skipped");
+  }, 240_000);
+
   it("down over the evening-before window: the day-before post is skipped, the one-hour post still goes out", async () => {
     const t = await start({ start: vnDate(2026, 12, 22, 19, 0) });
     await t.bot.stop();

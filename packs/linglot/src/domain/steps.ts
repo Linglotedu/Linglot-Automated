@@ -79,6 +79,15 @@ export class StepLedger {
       .run(key, outcome, note ?? null, this.clock.now().toISOString());
   }
 
+  /**
+   * A step that ran but whose message missed its window in the queue (quiet hours, "dừng gửi", an outage): its send was
+   * cancelled, so it is recorded `skipped` and the digest names it like a step the bot was off for.
+   */
+  markSkipped(key: string, note: string): void {
+    this.mine.delete(key);
+    this.db.prepare(`UPDATE ${this.table} SET state = 'skipped', note = ?, at = ? WHERE "key" = ?`).run(note, this.clock.now().toISOString(), key);
+  }
+
   /** A person did the step (before the bot, or after its window closed): who and when; the bot then never runs it. */
   markByPerson(key: string, by: string, at: Date): void {
     this.mine.delete(key);

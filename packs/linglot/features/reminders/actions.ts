@@ -67,8 +67,12 @@ const SENT: Bi = { vi: "Đã đăng nhắc vào nhóm chính của lớp.", en: 
 /** A person already posted this reminder (the observer noted it after the step was started, for instance while BQL's approval waited). */
 const doneByPerson = (ctx: Ctx, key: string): boolean => ctx.db.prepare("SELECT 1 FROM f_reminders_by_person WHERE \"key\" = ?").get(key) !== undefined;
 
-function send(actx: ActionCtx, groupId: string, b: Bi, key: string): ActionResult {
-  actx.send({ threadId: groupId, threadKind: "group", ...biText(b) }, { priority: 0, idempotencyKey: `${FEATURE_ID}:${key}` });
+/**
+ * The post, due before `until` (the end of its window): a reminder still queued after it (quiet hours, "dừng gửi", an outage)
+ * is dropped by the `send.late` observer, never sent with a time that has passed.
+ */
+function send(actx: ActionCtx, groupId: string, b: Bi, key: string, until: Date): ActionResult {
+  actx.send({ threadId: groupId, threadKind: "group", ...biText(b) }, { priority: 0, idempotencyKey: `${FEATURE_ID}:${key}`, deadline: until });
   return biMessage(SENT);
 }
 
@@ -91,7 +95,7 @@ export async function deadlineRun(actx: ActionCtx, a: DeadlineArgs): Promise<Act
   const week = ctx.pack.weeks.get(a.classId, a.isoWeek);
   const items = week?.status === "posted" ? ctx.pack.weeks.assignments(a.classId, a.isoWeek).map((x) => ({ title: x.title, due: `${ddmm(x.dueAt)} ${hhmm(x.dueAt)}` })) : [];
   const b = ctx.templates.both("reminder-deadline", { classId: a.classId, items });
-  return Promise.resolve(send(actx, main.groupId, b, key));
+  return Promise.resolve(send(actx, main.groupId, b, key, deadlineWindow(set, a.isoWeek).until));
 }
 
 /** What both session reminders check before they post: the session is still planned, the class still new, the window open, no person did it. */
@@ -116,7 +120,7 @@ export function tomorrowRun(actx: ActionCtx, a: SessionArgs): Promise<ActionResu
   const g = sessionGate(ctx, a.sessionId, key, (set, date) => tomorrowWindow(set, date));
   if (!g.ok) return Promise.resolve(g.answer);
   const b = ctx.templates.both("reminder-session-tomorrow", { classId: g.classId, time: hhmm(g.startAt), date: ddmmOfDate(g.date) });
-  return Promise.resolve(send(actx, g.groupId, b, key));
+  return Promise.resolve(send(actx, g.groupId, b, key, tomorrowWindow(ctx.settings.get<RemindersSettings>(g.classId), g.date).until));
 }
 
 /** `reminder.sessionSoon`: shortly before a lesson of a new class starts (GV-5). */
@@ -128,7 +132,7 @@ export function soonRun(actx: ActionCtx, a: SessionArgs): Promise<ActionResult> 
   if (!g.ok) return Promise.resolve(g.answer);
   const set = ctx.settings.get<RemindersSettings>(g.classId);
   const b = ctx.templates.both("reminder-session-soon", { classId: g.classId, time: hhmm(g.startAt), minutes: set.soonBeforeMin });
-  return Promise.resolve(send(actx, g.groupId, b, key));
+  return Promise.resolve(send(actx, g.groupId, b, key, soonWindow(set, g).until));
 }
 
 /**

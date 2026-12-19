@@ -418,6 +418,18 @@ describe("meetings: a restart on a step boundary", () => {
     expect(step(t, "reminder-2:2026-12-22")).toBe("skipped");
     expect(step(t, "excuses:2026-12-22")).toBe("skipped");
   }, 240_000);
+
+  it("a reminder held by 'dừng gửi' until after the meeting started is dropped, never posted late", async () => {
+    const t = await start();
+    await callAndApprove(t);
+    await until(t, 22, 21, 10);
+    t.bot.services.settings.setOverride("outbox", "paused", true, "test", "test");
+    await until(t, 22, 21, 35);
+    t.bot.services.settings.setOverride("outbox", "paused", false, "test", "test");
+    await until(t, 22, 22, 0);
+    expect(posts(t, STAFF).filter((x) => x.startsWith("Nhắc: còn khoảng"))).toHaveLength(1); // the 20:30 one only
+    expect(step(t, "reminder-2:2026-12-22")).toBe("skipped");
+  }, 240_000);
 });
 
 describe("meetings: shape", () => {

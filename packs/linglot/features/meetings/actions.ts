@@ -373,7 +373,7 @@ const TOO_LATE: Bi = {
   vi: "Buổi họp đã bắt đầu nên Linglot không nhắc nữa (nhắc muộn không còn ích gì).",
   en: "The meeting has already started, so Linglot is not reminding any more (a late reminder helps nobody).",
 };
-const NOT_NEEDED: Bi = { vi: "Buổi họp không còn được triệu tập nên Linglot không nhắc.", en: "The meeting is no longer called, so Linglot is not reminding." };
+const NOT_NEEDED: Bi = { vi: "Buổi họp không còn được triệu tập nên {{me}} không nhắc.", en: "The meeting is no longer called, so I am not reminding." };
 
 const reminderText = (templates: { both(name: string, data: Record<string, unknown>): Bi }, set: MeetingsSettings, a: RemindArgs): Bi => {
   const win = windowOf(set, a.date, set.reminders[a.n - 1] as string);
@@ -392,8 +392,8 @@ export const remindAction = defineAction({
   permission: ["scheduler"],
   internal: true,
   idempotencyKey: (a) => `${a.date}:${a.n}`,
-  describeVi: (a, view) => `Linglot sắp đăng nhắc họp vào nhóm giáo viên: ${reminderText(view.templates, settingsOfView(view), a).vi} Trả lời "ok" để đăng.`,
-  describeEn: (a, view) => `Linglot is about to post a meeting reminder in the staff group: ${reminderText(view.templates, settingsOfView(view), a).en} Reply "ok" to post it.`,
+  describeVi: (a, view) => `{{Me}} sắp đăng nhắc họp vào nhóm giáo viên: ${reminderText(view.templates, settingsOfView(view), a).vi} Trả lời "ok" để đăng.`,
+  describeEn: (a, view) => `{{Me}} am about to post a meeting reminder in the staff group: ${reminderText(view.templates, settingsOfView(view), a).en} Reply "ok" to post it.`,
   run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const set = settingsOf(ctx);
@@ -401,7 +401,7 @@ export const remindAction = defineAction({
     if (ctx.clock.now().getTime() >= startOf(set, a.date).getTime()) return Promise.resolve(biMessage(TOO_LATE));
     const group = staffGroup(ctx);
     if (!group.ok) return Promise.resolve(biMessage(group.reason));
-    actx.send({ threadId: group.groupId, threadKind: "group", ...biText(reminderText(ctx.templates, set, a)) }, { priority: 0, idempotencyKey: `${FEATURE_ID}:remind-${a.n}:${a.date}` });
+    actx.send({ threadId: group.groupId, threadKind: "group", ...biText(reminderText(ctx.templates, set, a)) }, { priority: 0, idempotencyKey: `${FEATURE_ID}:remind-${a.n}:${a.date}`, deadline: startOf(set, a.date) });
     return Promise.resolve(biMessage({ vi: "Đã đăng nhắc họp vào nhóm giáo viên.", en: "The meeting reminder was posted in the staff group." }));
   },
 });

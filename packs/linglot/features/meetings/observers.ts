@@ -1,7 +1,7 @@
 import { foldVi, type IncomingEvent, type Observer } from "@linglot/core";
 import { biText } from "@linglot/core";
 import { vnDay } from "../../src/domain/calendar.js";
-import { ddmmOfDate, FEATURE_ID, isLive, meetingOf, modeOf, settingsOf, staffGroup, staffNames, startOf, type Ctx } from "./engine.js";
+import { ddmmOfDate, FEATURE_ID, isLive, ledgerOf, stepKey, meetingOf, modeOf, settingsOf, staffGroup, staffNames, startOf, type Ctx } from "./engine.js";
 
 const ABSENT_WORD = /\b(?:vang|nghi|absent)\b/u;
 const LATE_WORD = /\b(?:muon|late)\b/u;
@@ -52,7 +52,24 @@ export async function onDirectMessage(ctx: Ctx, e: IncomingEvent): Promise<void>
   ctx.send({ threadId: e.senderId, threadKind: "user", ...biText(b) }, { priority: 1, idempotencyKey: `${FEATURE_ID}:ack:${date}:${e.senderId}` });
 }
 
+/** A meeting reminder still queued when the meeting starts is cancelled before it is sent, and its step recorded as skipped. */
+export function onSendLate(ctx: Ctx, e: { outboxId: string }): void {
+  const row = ctx.db.prepare("SELECT feature, idempotency_key AS key, state FROM outbox WHERE id = ?").get(e.outboxId) as { feature: string; key: string; state: string } | undefined;
+  const m = row?.feature === FEATURE_ID && row.state === "queued" ? /^meetings:remind-([12]):(\d{4}-\d{2}-\d{2})/u.exec(row.key) : null;
+  if (!m) return;
+  if (!ctx.pack.cancelQueued(e.outboxId, FEATURE_ID, "the meeting had started: not posted")) return;
+  ledgerOf(ctx).markSkipped(stepKey(m[1] === "1" ? "reminder-1" : "reminder-2", m[2] as string), "still queued when the meeting started: not posted");
+}
+
 export const meetingsObservers: Observer[] = [
+  {
+    id: "reminder-late",
+    on: "send.late",
+    handle(c, e: { outboxId: string }) {
+      onSendLate(c as Ctx, e);
+      return Promise.resolve();
+    },
+  },
   {
     id: "excuse",
     on: "message.received",
