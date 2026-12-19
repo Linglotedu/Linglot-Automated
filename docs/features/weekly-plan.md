@@ -82,7 +82,7 @@ Hạn của Shadowing, Tóm tắt, Vở ghi và bài bổ trợ là giờ hạn 
 
 - Điều 13.1: bài bổ trợ và kế hoạch tuần đưa lên nhóm chính sáng Chủ nhật, muộn nhất 10:00.
 - Điều 15: GV kiểm tra và duyệt bài bổ trợ trước khi đăng; GV chịu trách nhiệm kiểm tra cuối cùng.
-- Quy trình trợ giảng, bước 2, và thiết kế tính năng §3.3, §2.2 (`docs/design/2026-12-18-feature-architecture.md`).
+- Quy trình trợ giảng, bước 2, và thiết kế tính năng §3.3, §2.2 (`docs/archive/2026-12-18-feature-architecture.md`).
 - Điều 19 b: GV quên công việc bắt buộc; kế hoạch không được đăng trước 10:00 vì GV không duyệt là một sự việc cho BQL (chỉ
   ghi sự việc, không có số tiền, thiết kế §1.7).
 - Câu hỏi mở F-1 (hạn nộp bài lớp học thứ 5 đến Chủ nhật) và F-11 (ai soạn bài bổ trợ): mặc định như thiết kế, đổi được

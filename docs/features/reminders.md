@@ -40,7 +40,7 @@ Mỗi phút bot xem các việc đến giờ. Mỗi việc chạy một lần ch
 
 - Điều 14.2 và Quy trình trợ giảng 5: thứ 7 TA nhắc học sinh hạn cuối nộp bài.
 - Quy trình giáo viên 5: nhắc lịch học với các lớp mới khoảng 4 tuần đầu.
-- Thiết kế tính năng §3.4 (`docs/design/2026-12-18-feature-architecture.md`).
+- Thiết kế tính năng §3.4 (`docs/archive/2026-12-18-feature-architecture.md`).
 
 ## Lệnh
 

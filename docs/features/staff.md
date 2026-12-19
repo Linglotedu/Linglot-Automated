@@ -31,7 +31,7 @@ GV và TA của từng lớp được đặt bằng lệnh của tính năng "L�
 
 ## Theo quy định nào
 
-- Thiết kế tính năng §3.2 (`docs/design/2026-12-18-feature-architecture.md`): vai trò và chuyên môn theo lớp hoặc
+- Thiết kế tính năng §3.2 (`docs/archive/2026-12-18-feature-architecture.md`): vai trò và chuyên môn theo lớp hoặc
   trình độ, giờ làm mặc định 08:00–21:30, kiểm tra tin nhắn riêng mỗi ngày lúc 08:00, bảng chọn người nhận.
 - Chuyên môn theo trình độ hay theo lớp còn chờ cô Hà trả lời (F-3); trong lúc chờ, câu hỏi về giảng dạy của một lớp
   chưa có chuyên môn đi tới BQL.

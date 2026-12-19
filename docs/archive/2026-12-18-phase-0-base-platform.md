@@ -8,7 +8,7 @@
 
 **Tech Stack:** Node.js 24.24.0 (private, pinned), TypeScript 6.0.3 (strict, ESM), better-sqlite3 13.2, zod 4.6, pino 10.4 + pino-roll 4, croner 11.2, yaml 2.9, zca-js 2.4.0 (exact), @googleapis/sheets, nodemailer, vitest 5.1, eslint 10 + typescript-eslint 8.76, esbuild 0.28, WinSW 2.12.0.
 
-**Spec:** [`docs/design/2026-12-18-base-platform-design.md`](../design/2026-12-18-base-platform-design.md) (platform) and [`docs/design/2026-12-18-linglot-assistant-design.md`](../design/2026-12-18-linglot-assistant-design.md) (business). Read both before starting; section numbers below (§) refer to the base design unless marked "parent".
+**Spec:** [`docs/design/2026-12-18-base-platform-design.md`](2026-12-18-base-platform-design.md) (platform) and [`docs/design/2026-12-18-linglot-assistant-design.md`](2026-12-18-linglot-assistant-design.md) (business). Read both before starting; section numbers below (§) refer to the base design unless marked "parent".
 
 ## Global Constraints
 

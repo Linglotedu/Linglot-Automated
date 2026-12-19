@@ -8,7 +8,7 @@
 
 **Tech Stack:** As Phase 0 (Node 24.24.0, TypeScript 6.0.3 strict ESM, better-sqlite3, zod 4.6, croner, vitest 5.1). Google Sheets through the REST API with plain `fetch` (as `GoogleSheetRoster` does). No new dependency.
 
-**Spec:** [`docs/design/2026-12-18-feature-architecture.md`](../design/2026-12-18-feature-architecture.md) §1, §2, §3, §8–§11 (the Phase 1 spec; "§" below means this document unless marked). Also read [`2026-12-18-linglot-assistant-design.md`](../design/2026-12-18-linglot-assistant-design.md) §5 (process map, cited as "parent §5"), §6.6 and §6.12; [`2026-12-18-base-platform-design.md`](../design/2026-12-18-base-platform-design.md) §1 (foolproof), §4, §6; [`docs/reference/quy-che-chuyen-mon-linglot.md`](../reference/quy-che-chuyen-mon-linglot.md); `AGENTS.md` ("Adding a feature" is the layout every feature task follows).
+**Spec:** [`docs/design/2026-12-18-feature-architecture.md`](2026-12-18-feature-architecture.md) §1, §2, §3, §8–§11 (the Phase 1 spec; "§" below means this document unless marked). Also read [`2026-12-18-linglot-assistant-design.md`](2026-12-18-linglot-assistant-design.md) §5 (process map, cited as "parent §5"), §6.6 and §6.12; [`2026-12-18-base-platform-design.md`](2026-12-18-base-platform-design.md) §1 (foolproof), §4, §6; [`docs/reference/quy-che-chuyen-mon-linglot.md`](../reference/quy-che-chuyen-mon-linglot.md); `AGENTS.md` ("Adding a feature" is the layout every feature task follows).
 
 ## Global Constraints
 
