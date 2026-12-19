@@ -1,4 +1,4 @@
-import { collectTick, openClasses, runSteps, type Ctx } from "./engine.js";
+import { askIfNeverAsked, collectTick, openClasses, runSteps, type Ctx } from "./engine.js";
 import { corrections } from "./corrections.js";
 import { sundaySteps } from "./post.js";
 
@@ -11,6 +11,7 @@ export async function tick(ctx: Ctx): Promise<void> {
   await collectTick(ctx);
   for (const { cls, step } of openClasses(ctx)) {
     await runSteps(ctx, cls, step.week, [
+      ["late-ask", () => askIfNeverAsked(ctx, cls, step)],
       ["corrections", () => corrections(ctx, cls, step)],
       ["sunday", () => sundaySteps(ctx, cls, step)],
     ]);

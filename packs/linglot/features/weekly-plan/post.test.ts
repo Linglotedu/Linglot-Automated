@@ -504,3 +504,47 @@ describe("weekly-plan: what was approved is what is posted", () => {
     expect(posted(t)[0]?.text).toContain("(hạn 20:00)");
   }, 240_000);
 });
+
+describe("weekly-plan: switched on in the middle of the week", () => {
+  const lapsesOf = (t: TestBot) => db(t).prepare("SELECT person_id, rule FROM p_linglot_lapses").all() as { person_id: string; rule: string }[];
+
+  it("drafted in shadow, switched to confirm on Saturday night: the GV is asked for real, and only a fair ask can bring a fact", async () => {
+    const t = await start({ mode: "shadow" });
+    await until(t, 26, 18, 5);
+    expect(approvals(t)).toEqual([]); // shadow: the GV was never asked
+    t.bot.services.modes.set("weekly-plan", "confirm", { kind: "admin-page" }, "test");
+    await until(t, 26, 18, 10);
+    expect(approvals(t)).toHaveLength(1);
+    const [code] = codes(t, GV);
+    expect(code).toBeDefined();
+    await t.say(GV, GV, `${code ?? ""} ok`, { threadKind: "user" });
+    await until(t, 27, 8, 5);
+    expect(posted(t)).toHaveLength(1);
+    expect(lapsesOf(t)).toEqual([]);
+  }, 240_000);
+
+  it("drafted in shadow, switched on after the 10:00 deadline passed: no reminder, no BQL ask, no fact, BQL told to post by hand", async () => {
+    const t = await start({ mode: "shadow" });
+    await until(t, 26, 18, 5);
+    await until(t, 27, 10, 0);
+    t.bot.services.modes.set("weekly-plan", "confirm", { kind: "admin-page" }, "test");
+    await until(t, 27, 10, 30);
+    expect(toGv(t, "nhắc")).toEqual([]);
+    expect(bqlCodes(t)).toEqual([]);
+    expect(lapsesOf(t)).toEqual([]);
+    expect(posted(t)).toEqual([]);
+  }, 240_000);
+
+  it("drafted in shadow, switched on at 09:35 Sunday: the GV is asked, not reminded, BQL not asked, and no fact when nobody answers", async () => {
+    const t = await start({ mode: "shadow" });
+    await until(t, 26, 18, 5);
+    await until(t, 27, 9, 35);
+    t.bot.services.modes.set("weekly-plan", "confirm", { kind: "admin-page" }, "test");
+    await until(t, 27, 10, 30);
+    expect(approvals(t)).toHaveLength(1);
+    expect(toGv(t, "nhắc:")).toEqual([]);
+    expect(bqlCodes(t)).toEqual([]);
+    expect(lapsesOf(t)).toEqual([]);
+    expect(alerts(t, `plan-not-posted:B2.2:${WEEK}`)).toHaveLength(1);
+  }, 240_000);
+});

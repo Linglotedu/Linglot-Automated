@@ -77,6 +77,9 @@ CREATE TABLE f_weekly_plan_corrections (
 -- exact plan that was approved, and the Sunday post renders that, never a later edit. Corrections change only a drafting round.
 ALTER TABLE f_weekly_plan_rounds ADD COLUMN status TEXT NOT NULL DEFAULT 'drafting';
 ALTER TABLE f_weekly_plan_rounds ADD COLUMN approved_json TEXT;
+-- When the GV was first really asked about the round (NULL: drafted in shadow, or the ask did not start). A GV who was never
+-- asked is never reminded, never escalated to BQL and never gets a fact.
+ALTER TABLE f_weekly_plan_rounds ADD COLUMN asked_at TEXT;
 `,
   },
 ];

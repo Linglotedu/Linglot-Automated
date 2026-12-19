@@ -4,7 +4,7 @@ import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { planPostArgs, type PlanPostArgs } from "./args.js";
 import { ddmmOf } from "./draft.js";
-import { comingWeek, deadlineOf, FEATURE_ID, isAnswerToAsk, modeOf, msgOf, NONE, POST_ACTION, roundOf, type Ctx, type Round, type Step } from "./engine.js";
+import { comingWeek, deadlineOf, FEATURE_ID, isAnswerToAsk, markAsked, modeOf, msgOf, NONE, POST_ACTION, roundOf, type Ctx, type Round, type Step } from "./engine.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import type { WeeklyPlanSettings } from "./settings.js";
 
@@ -300,7 +300,10 @@ export async function corrections(ctx: Ctx, cls: ClassRecord, s: Step): Promise<
   }
   mark("applied");
   const out = await ctx.pack.run({ action: POST_ACTION, args, requester: { kind: "scheduler" }, reason: `weekly plan ${cls.id} ${s.week} corrected (${next})` });
-  if (out.askId !== undefined) ctx.db.prepare("UPDATE f_weekly_plan_rounds SET ask_id = ? WHERE class_id = ? AND iso_week = ? AND round = ?").run(out.askId, cls.id, s.week, next);
+  if (out.askId !== undefined) {
+    ctx.db.prepare("UPDATE f_weekly_plan_rounds SET ask_id = ? WHERE class_id = ? AND iso_week = ? AND round = ?").run(out.askId, cls.id, s.week, next);
+    markAsked(ctx, cls.id, s.week, s.now);
+  }
   if (out.status !== "awaiting_confirmation" && out.status !== "done" && out.status !== "duplicate") {
     ctx.log.warn({ classId: cls.id, week: s.week, status: out.status, message: out.messageEn }, "weekly plan: the corrected approval did not start");
   }

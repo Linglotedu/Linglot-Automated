@@ -36,6 +36,7 @@ export function ledgerOf(ctx: Ctx): StepLedger {
 export const askKey = (classId: string, week: string): string => `ask:${classId}:${week}`;
 export const reminderKey = (classId: string, week: string): string => `ask-reminder:${classId}:${week}`;
 export const draftKey = (classId: string, week: string): string => `draft:${classId}:${week}`;
+export const lateAskKey = (classId: string, week: string): string => `late-ask:${classId}:${week}`;
 
 // --- time ----------------------------------------------------------------------------------------------------------------
 
@@ -327,7 +328,10 @@ async function draft(ctx: Ctx, cls: ClassRecord, s: Step): Promise<void> {
       .prepare("INSERT INTO f_weekly_plan_rounds (class_id, iso_week, round, nonce, ask_id, args_json, at) VALUES (?, ?, 1, '1', NULL, ?, ?) ON CONFLICT DO NOTHING")
       .run(cls.id, s.week, JSON.stringify(args), s.now.toISOString());
     const out = await ctx.pack.run({ action: POST_ACTION, args, requester: { kind: "scheduler" }, reason: `weekly plan ${cls.id} ${s.week}` });
-    if (out.askId !== undefined) ctx.db.prepare("UPDATE f_weekly_plan_rounds SET ask_id = ? WHERE class_id = ? AND iso_week = ? AND round = 1").run(out.askId, cls.id, s.week);
+    if (out.askId !== undefined) {
+      ctx.db.prepare("UPDATE f_weekly_plan_rounds SET ask_id = ? WHERE class_id = ? AND iso_week = ? AND round = 1").run(out.askId, cls.id, s.week);
+      markAsked(ctx, cls.id, s.week, s.now);
+    }
     if (out.status === "awaiting_confirmation" || out.status === "done" || out.status === "duplicate") {
       ledger.finish(key, "done", out.status);
     } else {
@@ -340,15 +344,69 @@ async function draft(ctx: Ctx, cls: ClassRecord, s: Step): Promise<void> {
   }
 }
 
-/** The draft the GV is asked about: the current round of the class's week. */
-export type Round = { round: number; nonce: string; askId?: string; args: PlanPostArgs };
+/**
+ * A round drafted while the feature was in shadow (or whose ask never started), now that the feature is live: the GV was
+ * never asked. Before the deadline the plan is drafted again and the GV is really asked; the Sunday steps then treat it as
+ * any other round. After the deadline nothing is asked (the 10:00 step tells BQL to post by hand).
+ */
+export async function askIfNeverAsked(ctx: Ctx, cls: ClassRecord, s: Step): Promise<void> {
+  if (s.mode === "off" || s.mode === "shadow") return;
+  const round = roundOf(ctx, cls.id, s.week);
+  if (!round || round.askedAt !== undefined || ctx.pack.weeks.get(cls.id, s.week)?.status !== "drafting") return;
+  const dueAt = whenOf(s.monday, s.set.draftAt);
+  const until = deadlineOf(s.set, s.week);
+  if (s.now.getTime() < dueAt.getTime() || s.now.getTime() >= until.getTime()) return;
+  const ledger = ledgerOf(ctx);
+  const key = lateAskKey(cls.id, s.week);
+  if (ledger.claim(key, { dueAt, until: atLeast(until, dueAt), now: s.now }) !== "run") return;
+  const gv = ctx.pack.people.gvOf(cls.id);
+  if (gv === undefined) {
+    ledger.finish(key, "failed", "the class has no GV");
+    return;
+  }
+  try {
+    const { plan, supplementary } = planFor(ctx, cls, s.week, s.monday, s.set);
+    const next = round.round + 1;
+    const args = planArgs(cls.id, s.week, gv, plan, supplementary, String(next));
+    const moved = ctx.db
+      .prepare("UPDATE f_weekly_plan_rounds SET round = ?, nonce = ?, ask_id = NULL, args_json = ?, at = ? WHERE class_id = ? AND iso_week = ? AND round = ? AND status = 'drafting'")
+      .run(next, String(next), JSON.stringify(args), s.now.toISOString(), cls.id, s.week, round.round).changes;
+    if (moved === 0) {
+      ledger.finish(key, "done", "the round changed meanwhile");
+      return;
+    }
+    const out = await ctx.pack.run({ action: POST_ACTION, args, requester: { kind: "scheduler" }, reason: `weekly plan ${cls.id} ${s.week}: drafted in shadow, asked for real` });
+    if (out.askId !== undefined) {
+      ctx.db.prepare("UPDATE f_weekly_plan_rounds SET ask_id = ? WHERE class_id = ? AND iso_week = ? AND round = ?").run(out.askId, cls.id, s.week, next);
+      markAsked(ctx, cls.id, s.week, s.now);
+    }
+    ledger.finish(key, out.askId !== undefined ? "done" : "failed", out.status);
+  } catch (err) {
+    ledger.finish(key, "failed", msgOf(err));
+    throw err;
+  }
+}
+
+/** Records the first time the GV was really asked about the class's week (kept across corrections). */
+export function markAsked(ctx: Pick<Ctx, "db">, classId: string, week: string, at: Date): void {
+  ctx.db.prepare("UPDATE f_weekly_plan_rounds SET asked_at = COALESCE(asked_at, ?) WHERE class_id = ? AND iso_week = ?").run(at.toISOString(), classId, week);
+}
+
+/** The draft the GV is asked about: the current round of the class's week. `askedAt`: when the GV was first really asked. */
+export type Round = { round: number; nonce: string; askId?: string; askedAt?: Date; args: PlanPostArgs };
 
 export function roundOf(ctx: Pick<Ctx, "db">, classId: string, week: string): Round | undefined {
-  const r = ctx.db.prepare("SELECT round, nonce, ask_id, args_json FROM f_weekly_plan_rounds WHERE class_id = ? AND iso_week = ?").get(classId, week) as
-    | { round: number; nonce: string; ask_id: string | null; args_json: string }
+  const r = ctx.db.prepare("SELECT round, nonce, ask_id, asked_at, args_json FROM f_weekly_plan_rounds WHERE class_id = ? AND iso_week = ?").get(classId, week) as
+    | { round: number; nonce: string; ask_id: string | null; asked_at: string | null; args_json: string }
     | undefined;
   if (!r) return undefined;
-  return { round: r.round, nonce: r.nonce, ...(r.ask_id === null ? {} : { askId: r.ask_id }), args: planPostArgs.parse(JSON.parse(r.args_json)) };
+  return {
+    round: r.round,
+    nonce: r.nonce,
+    ...(r.ask_id === null ? {} : { askId: r.ask_id }),
+    ...(r.asked_at === null ? {} : { askedAt: new Date(r.asked_at) }),
+    args: planPostArgs.parse(JSON.parse(r.args_json)),
+  };
 }
 
 /** The plan as it was approved (GV or BQL), when the round holds one. */

@@ -141,8 +141,10 @@ function gvReminder(ctx: Ctx, cls: ClassRecord, s: Step): void {
   const until = deadlineOf(s.set, s.week);
   if (s.now.getTime() >= until.getTime()) return;
   if (ledger.claim(key, { dueAt, until: atLeast(until, dueAt), now: s.now }) !== "run") return;
-  if (!roundOf(ctx, cls.id, s.week) || ctx.pack.weeks.get(cls.id, s.week)?.status !== "drafting") {
-    ledger.finish(key, "done", "no reminder needed: the plan was approved, posted or never sent");
+  // A GV first asked after the reminder time (the feature was switched on late) has the fresh ask itself: no reminder too.
+  const askedAt = roundOf(ctx, cls.id, s.week)?.askedAt;
+  if (askedAt === undefined || askedAt.getTime() >= dueAt.getTime() || ctx.pack.weeks.get(cls.id, s.week)?.status !== "drafting") {
+    ledger.finish(key, "done", "no reminder needed: the plan was approved, posted, or the GV was never asked");
     return;
   }
   const gv = ctx.pack.people.gvOf(cls.id);
@@ -174,8 +176,8 @@ async function bqlDecision(ctx: Ctx, cls: ClassRecord, s: Step): Promise<void> {
   if (s.now.getTime() >= until.getTime()) return;
   if (ledger.claim(key, { dueAt, until: atLeast(until, dueAt), now: s.now }) !== "run") return;
   const round = roundOf(ctx, cls.id, s.week);
-  if (!round || ctx.pack.weeks.get(cls.id, s.week)?.status !== "drafting") {
-    ledger.finish(key, "done", "no decision needed: the plan was approved, posted or never sent");
+  if (!round || round.askedAt === undefined || round.askedAt.getTime() >= dueAt.getTime() || ctx.pack.weeks.get(cls.id, s.week)?.status !== "drafting") {
+    ledger.finish(key, "done", "no decision needed: the plan was approved, posted, or the GV was never asked");
     return;
   }
   try {
@@ -208,7 +210,12 @@ function deadlineStep(ctx: Ctx, cls: ClassRecord, s: Step): void {
     return;
   }
   const approved = week?.status === "approved";
-  const asked = roundOf(ctx, cls.id, s.week) !== undefined;
+  const round = roundOf(ctx, cls.id, s.week);
+  // Drafted while the feature was in shadow and never really asked: nobody is at fault, BQL is told to post by hand.
+  const neverAsked = round !== undefined && round.askedAt === undefined;
+  // A GV asked only on Sunday morning (the feature was switched on late) had no fair chance: no fact.
+  const askedInTime = round?.askedAt !== undefined && round.askedAt.getTime() <= whenOf(s.monday, s.set.postAt).getTime();
+  const asked = round !== undefined && !neverAsked;
   // The post step already told BQL why it could not post (no main group): the same alert is not raised twice.
   const told = (ctx.db.prepare("SELECT state FROM f_weekly_plan_steps WHERE \"key\" = ?").get(postKey(cls.id, s.week)) as { state: string } | undefined)?.state === "failed";
   ctx.pack.weeks.upsert(cls.id, s.week, { status: "skipped" }, FEATURE_ID);
@@ -216,10 +223,19 @@ function deadlineStep(ctx: Ctx, cls: ClassRecord, s: Step): void {
     // nothing more to say
   } else if (approved) {
     alertNotPosted(ctx, cls, s.week, { vi: "Giáo viên đã duyệt nhưng Linglot không đăng được trước 10:00.", en: "The GV approved it but Linglot could not post it before 10:00." });
+  } else if (neverAsked) {
+    ctx.pack.alert({
+      level: "info",
+      key: `plan-not-posted:${cls.id}:${s.week}`,
+      titleVi: `Kế hoạch tuần ${ddmmOf(s.monday)} của lớp ${cls.id} chưa được đăng`,
+      detailVi: `Kế hoạch tuần này được soạn khi tính năng còn ở chế độ thử, nên giáo viên chưa được hỏi duyệt và không có lỗi gì. Nhờ trợ giảng hoặc ban quản lý đăng kế hoạch lên nhóm chính của lớp ${cls.id} bằng tay.`,
+      titleEn: `The plan for the week of ${ddmmOf(s.monday)} of class ${cls.id} was not posted`,
+      detailEn: `This week's plan was drafted while the feature was in trial mode, so the GV was never asked to approve it and is not at fault. Ask the TA or the management to post the plan in the main group of class ${cls.id} by hand.`,
+    });
   } else if (asked) {
     alertNotPosted(ctx, cls, s.week, { vi: "Giáo viên chưa duyệt và ban quản lý chưa quyết định, nên Linglot không đăng.", en: "The GV did not approve it and the management did not decide, so Linglot did not post it." });
     const gv = cls.gvId ?? ctx.pack.people.gvOf(cls.id);
-    if (gv !== undefined) {
+    if (gv !== undefined && askedInTime) {
       ctx.pack.lapses.observe({
         personId: gv,
         classId: cls.id,
@@ -233,7 +249,7 @@ function deadlineStep(ctx: Ctx, cls: ClassRecord, s: Step): void {
   } else {
     alertNotPosted(ctx, cls, s.week, { vi: "Linglot chưa soạn được kế hoạch tuần này (bot không chạy lúc soạn, hoặc lớp chưa có giáo viên).", en: "Linglot could not draft this week's plan (the bot was not running at the drafting time, or the class has no GV)." });
   }
-  ledger.finish(key, "done", approved ? "approved but not posted" : asked ? "not approved" : "never drafted");
+  ledger.finish(key, "done", approved ? "approved but not posted" : neverAsked ? "drafted in shadow, never asked" : asked ? "not approved" : "never drafted");
 }
 
 /** The steps of the week from Sunday morning on: the post, the GV's reminder, BQL's decision and the 10:00 check. */

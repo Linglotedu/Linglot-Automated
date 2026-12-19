@@ -154,6 +154,11 @@ Có hai việc cần duyệt:
 phòng điều khiển). GV do bot tự điền từ danh sách lớp, không ai chọn được người duyệt. Lời duyệt đến sau Chủ nhật 10:00
 (`deadline`) không còn tác dụng: bot không ghi "đã duyệt" và báo lại GV.
 
+**Bật tính năng giữa tuần.** Kế hoạch soạn lúc tính năng còn ở chế độ thử thì giáo viên chưa được hỏi. Bật lên trước
+10:00 Chủ nhật: Vinh soạn lại và hỏi giáo viên thật; giáo viên được hỏi sau giờ nhắc (09:00) thì không bị nhắc, ban quản
+lý không bị hỏi sau 09:30, và chỉ giáo viên được hỏi trước 08:00 Chủ nhật mới có thể bị ghi sự việc Điều 19 b. Bật sau
+10:00: không hỏi ai, không ghi sự việc, ban quản lý được báo để đăng bằng tay.
+
 **Đăng đúng bản đã duyệt.** Lời duyệt (của GV hay của BQL) giữ nguyên bản kế hoạch người duyệt đã thấy; sáng Chủ nhật
 Vinh đăng đúng bản đó, không bao giờ đăng một bản sửa sau. Bản đã duyệt thì không sửa nữa: GV nhắn sửa sau khi duyệt
 được báo là đã giữ bản đã duyệt, cần đổi thì nhờ ban quản lý. GV sửa sau khi BQL đã được hỏi lúc 09:30 thì "ok" của BQL
