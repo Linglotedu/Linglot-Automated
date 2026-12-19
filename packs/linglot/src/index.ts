@@ -31,6 +31,21 @@ export { WeekStore, dueDatesFor, mondayOfIsoWeek, type Assignment, type Suppleme
 export { DEFAULT_HOURS, People, type RouteTopic, type Unreachable, type WorkingHours } from "./domain/people.js";
 export { DigestReads, type SkippedStep } from "./domain/digest-reads.js";
 export { LapseLog, type LapseFact } from "./domain/lapses.js";
+export { Families, type Pause } from "./domain/families.js";
+export {
+  DEFAULT_WEEK_TIMES,
+  SubmissionStore,
+  nextIsoWeek,
+  openWeekAt,
+  saturdayDeadlineOf,
+  weekClosesAt,
+  type ClassifiedBy,
+  type NewSubmission,
+  type Submission,
+  type WeekTimes,
+} from "./domain/submissions.js";
+export { K12_LEVELS, ScoreStore, k12Level, type K12Level, type Score, type ScoreSource } from "./domain/scores.js";
+export { NoticeStore, type NewNotice, type Notice, type NoticeKind } from "./domain/notices.js";
 export { ClassSheets, type PersonChange, type SheetBlock, type SheetWriteRow, type WriteOutcome } from "./sheets/class-sheets.js";
 export { GoogleSheetsClient, NUMBER_FORMAT, type SheetCell, type SheetsPort } from "./sheets/client.js";
 export { GoogleAuth, SHEETS_READONLY_SCOPE, SHEETS_SCOPE } from "./sheets/google-auth.js";
