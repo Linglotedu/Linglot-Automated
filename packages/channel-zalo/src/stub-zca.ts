@@ -7,7 +7,7 @@ export const STUB_OWN_ID = "9000000";
 
 /** A stand-in for zca-js's `Zalo` class and `api`. Nothing here touches the network. */
 export class StubZca {
-  readonly calls = { login: 0, loginQR: 0, sendMessage: [] as unknown[][], addReaction: [] as unknown[][], getGroupInfo: [] as unknown[], listenerStart: 0, listenerStartOpts: [] as unknown[], listenerStop: 0 };
+  readonly calls = { login: 0, loginQR: 0, sendMessage: [] as unknown[][], addReaction: [] as unknown[][], typing: [] as unknown[][], getGroupInfo: [] as unknown[], listenerStart: 0, listenerStartOpts: [] as unknown[], listenerStop: 0 };
   readonly listeners = new Map<string, Listener[]>();
   nextMsgId = 70001000;
   /** True: every send is echoed back as the account's own message (selfListen), before sendMessage resolves. */
@@ -23,6 +23,7 @@ export class StubZca {
   memberProfiles: Record<string, { displayName?: string; zaloName?: string }> = {};
   sendImpl: ((content: unknown, threadId: string, type: number) => Promise<{ message: { msgId: number } | null }>) | undefined;
   reactImpl: (() => Promise<unknown>) | undefined;
+  typingImpl: (() => Promise<unknown>) | undefined;
   /** What loginQR's callback does: emits these events in order, then resolves. */
   qrScript: (cb: (e: unknown) => unknown) => Promise<void> = async () => {};
   groupInfo = fixture<{ gridInfoMap: Record<string, ZcaGroupInfo> }>("group-info");
@@ -54,6 +55,10 @@ export class StubZca {
       const res = this.sendImpl ? await this.sendImpl(content, threadId, type ?? 0) : { message: { msgId: this.nextMsgId++ } };
       if (this.echo && res.message) this.emit("message", this.echoOf(content, threadId, type ?? 0, res.message.msgId));
       return res;
+    },
+    sendTypingEvent: (threadId, type, destType) => {
+      this.calls.typing.push([threadId, type, destType]);
+      return this.typingImpl ? this.typingImpl() : Promise.resolve({ status: 0 });
     },
     addReaction: async (icon, dest) => {
       this.calls.addReaction.push([icon, dest]);

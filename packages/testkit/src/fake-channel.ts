@@ -69,6 +69,17 @@ export class FakeChannel implements Channel {
     return Promise.resolve({ msgId, cliMsgId: `cli-${msgId}`, at: this.opts.clock?.now() ?? new Date(0) });
   }
 
+  /** Typing bubbles shown, in order. */
+  typings: { threadId: string; threadKind: "user" | "group"; at: Date }[] = [];
+  /** When set, `typing` rejects with it (the indicator must swallow it). */
+  typingError: Error | undefined;
+
+  typing(threadId: string, threadKind: "user" | "group"): Promise<void> {
+    if (this.typingError) return Promise.reject(this.typingError);
+    this.typings.push({ threadId, threadKind, at: this.opts.clock?.now() ?? new Date(0) });
+    return Promise.resolve();
+  }
+
   react(ref: MessageRef, emoji: string): Promise<void> {
     this.reactions.push({ ref, emoji });
     return Promise.resolve();

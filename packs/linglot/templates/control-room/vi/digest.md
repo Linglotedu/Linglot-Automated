@@ -1,6 +1,6 @@
 Tin buổi sáng của Linglot, {{date}}
-Bot: {{state}}; Zalo {{zalo}}.
-Hôm qua bot đã gửi {{sentYesterday}} tin.
+Máy {{state}}; Zalo {{zalo}}.
+Hôm qua đã gửi {{sentYesterday}} tin.
 {{#if draftTotal}}Tin nháp hôm qua: {{draftTotal}}
 {{#each draftLines}}- {{this}}
 {{/each}}{{/if}}{{#if noDrafts}}Hôm qua không có tin nháp.
@@ -15,7 +15,7 @@ Hôm qua bot đã gửi {{sentYesterday}} tin.
 {{#each planLines}}- {{this}}
 {{/each}}{{/if}}{{#if lateLines}}Hôm qua có việc làm muộn:
 {{#each lateLines}}- {{this}}
-{{/each}}{{/if}}{{#if skippedLines}}Việc bị bỏ qua khi bot tắt:
+{{/each}}{{/if}}{{#if skippedLines}}Việc bị bỏ qua khi máy tắt:
 {{#each skippedLines}}- {{this}}
 {{/each}}{{/if}}{{#if sheetLines}}Bảng tính:
 {{#each sheetLines}}- {{this}}

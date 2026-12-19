@@ -342,8 +342,10 @@ export class SettingsRegistry {
     for (const it of items) merged = withPath(merged, it.path, it.value);
     const result = schema.safeParse(merged);
     if (!result.success) {
-      const msg = result.error.issues.map((i) => i.message).join("; ");
-      return { ok: false, vi: msg, en: msg };
+      // A rule may give its message in both languages as `params: { vi, en }` (see persona.name).
+      const said = (lang: "vi" | "en"): string =>
+        result.error.issues.map((i) => (i as { params?: { vi?: string; en?: string } }).params?.[lang] ?? i.message).join("; ");
+      return { ok: false, vi: said("vi"), en: said("en") };
     }
     // zod strips keys it does not know, so a path missing from the parsed result is not in the schema.
     for (const it of items) {

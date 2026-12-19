@@ -111,7 +111,8 @@ afterAll(async () => {
 
 /** Vietnamese the English page may show: data (names from the test bot, the bot's own Vietnamese reasons) and the switch. */
 function leftoverVietnamese(text: string): string[] {
-  const allowed = ["Tiếng Việt", "Song ngữ", "Lỗi 3 lần liên tiếp"];
+  // Setting values are data too: the persona's Vietnamese forms of address ("anh/chị").
+  const allowed = ["Tiếng Việt", "Song ngữ", "Lỗi 3 lần liên tiếp", "anh/chị"];
   const groups = tb.bot.services.directory.activeGroups().map((g) => g.name);
   let rest = text;
   for (const a of [...allowed, ...groups]) rest = rest.split(a).join(" ");

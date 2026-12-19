@@ -22,7 +22,7 @@ describe("renderHelp", () => {
   it("falls back to the package's own templates", () => {
     const help = renderHelp(["a.b"]);
     expect(help.vi.length).toBeGreaterThan(0);
-    expect(help.en).toContain("Linglot assistant");
+    expect(help.en).toContain("I am {{myName}} at Linglot"); // the outbox fills in the persona's name
   });
 });
 

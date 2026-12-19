@@ -30,7 +30,8 @@ export const groupRegistry = defineFeature({
     en: "Recognises the Zalo groups (class groups, private groups, internal groups) and asks for confirmation in the control group when unsure.",
   },
   source: [],
-  defaultMode: "shadow",
+  defaultMode: "auto",
+  managementOnly: true,
   secrets: ["GOOGLE_SA_JSON"],
   hosts: ["oauth2.googleapis.com", "sheets.googleapis.com"],
   settings: {

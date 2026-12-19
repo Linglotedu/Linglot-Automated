@@ -1,4 +1,4 @@
-The list of class {{classId}} in the spreadsheet differs from the one the bot has:
+The list of class {{classId}} in the spreadsheet differs from the one I have:
 {{#each added}}+ Add: {{this}}
 {{/each}}{{#each renamed}}~ Rename: {{this}}
 {{/each}}{{#each removed}}- Remove from the class: {{this}}

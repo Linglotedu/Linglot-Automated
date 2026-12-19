@@ -1,7 +1,7 @@
 import type { Archive } from "../archive/archive.js";
 import { ChannelSendError, type Channel, type OutgoingMessage, type SentRef } from "../channel/channel.js";
 import type { Clock } from "../time/clock.js";
-import { vnParts } from "../time/vn-time.js";
+import { inQuietHours, vnParts } from "../time/vn-time.js";
 import type { Directory } from "../directory/directory.js";
 import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
@@ -47,7 +47,7 @@ export const ACCOUNT_PROBE_FIRST_MS = 30 * 60_000;
 const ACCOUNT_PROBE_MAX_MS = 4 * 3_600_000;
 const ACCOUNT_HOLD_VI = "Zalo đang từ chối gửi tin từ tài khoản Linglot, nên bot đã ngừng gửi mọi tin để tài khoản không bị khoá. Sau 30 phút bot thử gửi một tin vào nhóm điều khiển; nếu được, bot tự gửi lại như thường.";
 const ACCOUNT_HOLD_EN = "Zalo is refusing sends from the Linglot account, so the bot has stopped sending anything to keep the account from being locked. After 30 minutes the bot tries one message to the control group; if it goes through, the bot sends again as usual.";
-const PROBE_TEXT = "Bot thử gửi lại sau khi Zalo từ chối gửi tin. / The bot is testing sending again after Zalo refused its messages.";
+const PROBE_TEXT = "Tin thử: kiểm tra gửi lại sau khi Zalo từ chối gửi tin. / Test message: checking that sending works again after Zalo refused messages.";
 /**
  * After a disconnect, a reply or a deadline-bound message that became due while the channel was down is dropped once it
  * is this late (past its deadline, or past the time it became due): an answer two hours later only confuses. Other
@@ -162,6 +162,22 @@ export class Dispatcher {
     return this.accountHeld ? { vi: ACCOUNT_HOLD_VI, en: ACCOUNT_HOLD_EN } : undefined;
   }
 
+  /**
+   * May the account show "typing…" in this thread now? Only where a reply could go out at once: never while the account
+   * is held or sending is stopped ("dừng gửi"), never to a thread the test allow-list or the group rules would skip, and
+   * never toward families during quiet hours or the clock-sanity hold. A typing event is not a send: no limit counts it.
+   */
+  typingAllowed(threadId: string, threadKind: "user" | "group"): boolean {
+    if (this.accountHeld || this.settings().paused) return false;
+    const seen = this.inspect({ threadId, threadKind });
+    if ("skip" in seen) return false;
+    if (seen.audience === "family") {
+      const s = this.settings();
+      if (this.familyHold !== undefined || inQuietHours(this.d.clock.now(), s.quietStart, s.quietEnd)) return false;
+    }
+    return true;
+  }
+
   /** Lifts the account hold ("tiếp tục gửi" after its approval). False when nothing was held. */
   liftSendHold(): boolean {
     if (!this.accountHeld) return false;
@@ -234,7 +250,7 @@ export class Dispatcher {
     return this.d.settings.effective<OutboxSettings>("outbox");
   }
 
-  private inspect(item: OutboxItem): Inspection {
+  private inspect(item: Pick<OutboxItem, "threadId" | "threadKind">): Inspection {
     const allowed = this.d.allowedThreads?.();
     if (allowed && !allowed.has(item.threadId)) return { skip: "thread not on the test allow-list" };
     if (item.threadKind === "group") {
@@ -390,7 +406,9 @@ export class Dispatcher {
     this.probeAt = new Date(now.getTime() + this.probeWaitMs);
     if (control === undefined) return;
     try {
-      await this.d.channel.send({ threadId: control, threadKind: "group", text: PROBE_TEXT });
+      const ref = await this.d.channel.send({ threadId: control, threadKind: "group", text: PROBE_TEXT });
+      // Recorded as the account's automated send, so its echo never reads as the person behind the account typing.
+      await this.persist(() => this.d.archive.recordSent({ threadId: control, threadKind: "group", text: PROBE_TEXT, attachmentCount: 0, sentRef: ref, outboxId: "account-probe" }, { storeText: true }));
     } catch (err) {
       this.d.logger?.warn({ err: err instanceof Error ? err.name : "error" }, "the probe to the control group failed; sends stay held");
       return;

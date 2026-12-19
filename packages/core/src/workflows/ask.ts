@@ -46,7 +46,8 @@ export type AsksDeps = {
   clock: Pick<Clock, "now">;
   schedule: SchedulePort;
   outbox: { enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult };
-  directory: Pick<Directory, "hasRole">;
+  /** `group` (optional) lets the asks keep approvals and their codes out of family groups. */
+  directory: Pick<Directory, "hasRole"> & Partial<Pick<Directory, "group">>;
   events: Pick<EventBus<CoreEvents>, "on" | "emit">;
   /** The command bus, read lazily (the bus itself needs the Asks as its AskPort). */
   commands: () => AskCommands;
@@ -200,7 +201,10 @@ export class Asks implements AskPort {
   openApproval(o: Parameters<AskPort["openApproval"]>[0]): { id: string; code: string } {
     const { approver, continuation } = o;
     const fallback = this.d.defaultThreadId?.();
-    const to = approver.zaloIds?.length ? { zaloIds: approver.zaloIds } : approver.threadId ? { threadId: approver.threadId } : fallback ? { threadId: fallback } : undefined;
+    // An approval (and its #A code) is never posted where families read: such a thread falls back to the control room.
+    const place = approver.threadId !== undefined && !this.familyThread(approver.threadId) ? approver.threadId : undefined;
+    if (approver.threadId !== undefined && place === undefined) this.d.log.warn({ action: continuation.action }, "approval aimed at a family group; sent to the control room instead");
+    const to = approver.zaloIds?.length ? { zaloIds: approver.zaloIds } : place ? { threadId: place } : fallback ? { threadId: fallback } : undefined;
     if (!to) throw new Error("No place to send the approval: the approver names no person or thread and there is no control room");
     const h = this.ask({
       to, approver, textVi: o.textVi, ...(o.textEn !== undefined ? { textEn: o.textEn } : {}), kind: "approval",
@@ -572,9 +576,20 @@ export class Asks implements AskPort {
     });
   }
 
+  /** A class main group, a family's private group or a 1-1 group: never a place for an ask and its code. */
+  private familyThread(threadId: string): boolean {
+    const kind = this.d.directory.group?.(threadId)?.kind;
+    return kind === "main" || kind === "private" || kind === "one_to_one";
+  }
+
   private send(ask: Row, targets: { threadId: string; threadKind: ThreadKind }[], text: Bi, round: number, key?: string, suffix = ""): void {
     const tail = (lang: "vi" | "en"): string => (ask.kind === "question" ? `\n${ask.code}\n${QUESTION_HINT[lang]}` : `\n${ask.code}`);
     for (const t of targets) {
+      // The last guard: an approval or question code never goes into a group families read.
+      if (t.threadKind === "group" && this.familyThread(t.threadId)) {
+        this.d.log.warn({ askId: ask.id }, "ask not posted: the target is a family group");
+        continue;
+      }
       const r = this.d.outbox.enqueue(
         { threadId: t.threadId, threadKind: t.threadKind, text: `${text.vi}${tail("vi")}`, textEn: `${text.en}${tail("en")}` },
         { priority: 1, idempotencyKey: `${key ?? `ask:${ask.id}${suffix}:${t.threadId}`}`, feature: "core-ask", correlationId: `ask:${ask.id}` },

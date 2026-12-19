@@ -54,7 +54,7 @@ Each feature has its own box: its name ("Group registry", "Control room", "Autom
 - **needs approval**: writes the message, then asks the management to approve before sending.
 - **automatic**: does the work and sends by itself, without asking.
 
-The button in use says "(in use)". Go up one step at a time: drafts, then needs approval, then automatic.
+The button in use says "(in use)". Features that only write to the management (the control group, the test group, messages to the management, Telegram alerts) start at **automatic**. Features that write to families or staff start at **drafts**: move those up one step at a time, drafts, then needs approval, then automatic.
 
 To change a level:
 
@@ -66,7 +66,7 @@ To change a level:
 
 ![The Features page](../images/dashboard-features.png)
 
-Right after installation every feature is at **drafts**: when you type a command in Zalo, the bot **does not answer in the group**; the answer is in the "Control room" drafts. After the first check, you (or Tri) switch "Control room" to **automatic** so the bot answers commands at once. Sending announcements to groups always needs the management's approval anyway.
+Right after installation, "Control room", "Group registry" and "Automatic maintenance" are at **automatic**, because they only write to the management: type "status" in the control group and the bot answers at once. Sending an announcement still needs the management's approval (#A), goes to the test group only during the trial, and waits for the end of quiet hours. A feature that writes to families or staff starts at **drafts**.
 
 ## The Settings page: changing a setting
 
@@ -95,7 +95,9 @@ The folded line **Language** has three rows, one per audience:
 
 Each row offers **Vietnamese**, **English** or **Bilingual (Vietnamese first, then English)**. Press **Save** on that row; messages sent after that use the new language. Your own words (for example the text of an announcement) are always sent exactly as you typed them, never translated.
 
-## Giving the bot commands in the control group
+## Giving Vinh commands in the control group
+
+The Zalo account "Linglot" is shared with Vinh, a staff member: its automated side answers on his behalf and speaks as Vinh (parents and students do not read this guide). In this guide, "the account" means that automated side.
 
 The control group is the Zalo group chosen on the Settings page ("Control group"). Commands also work in the test group, or in a direct message to the Linglot account. Only people in the **management** can use them. Accents and capitals do not matter, and every command can be typed in English too (see the table).
 
@@ -115,7 +117,7 @@ In any other group the bot does not answer commands.
 
 ### Small typos are fine
 
-A correctly typed command always works, whether or not you address the bot. When you **address the bot** (start with "Linglot …" or "Bot …", tag it, or write to it directly), it also understands a command typed without accents, with one wrong letter in a long word, with two words swapped, or with Telex/VNI leftovers when the Vietnamese keyboard was off (`Linglot trangj thais` or `Linglot tra5ng tha1i` still mean "Trạng thái"):
+A correctly typed command always works, whether or not you call Vinh. When you **call Vinh** (start with "Vinh …" or "Linglot …", tag @Linglot, or write to it directly), the account also understands a command typed without accents, with one wrong letter in a long word, with two words swapped, or with Telex/VNI leftovers when the Vietnamese keyboard was off (`Linglot trangj thais` or `Linglot tra5ng tha1i` still mean "Trạng thái"):
 
 - A command that only **shows** something (status, what was sent, help, unmatched groups) runs at once when you typed the whole command and the bot is sure.
 - When the bot is not sure, it asks. For example, if you type `Linglot tình hình`:
@@ -139,7 +141,44 @@ A correctly typed command always works, whether or not you address the bot. When
 
 - If you address the bot ("Linglot …") and it does not understand, it suggests the 2–3 closest commands with examples.
 
-Messages that do not address the bot and are not exactly a command (ordinary chat in the group, even something close to a command such as "tình hình") get no answer.
+Messages that do not call Vinh and are not exactly a command (ordinary chat in the group, even something close to a command such as "tình hình") get no typo help; the AI part below answers them only when they are plainly a command.
+
+### Writing naturally works too
+
+If you do not remember a command, just write as you would to Vinh, with or without accents, in Vietnamese or English. The account uses AI (the fast, cheap tier) to work out which command you mean, then does exactly what that command does. For example:
+
+| You write | Understood as |
+|---|---|
+| `Vinh ơi hôm nay gửi mấy tin rồi` | What was sent today |
+| `vinh oi may chay on k` | Status |
+| `cô nhờ Vinh check giúp tình hình nhé` | Status |
+| `@Linglot nhắn lớp B1.7 với B2.2 là Mai cả lớp nghỉ học nhé` | Send to groups B1.7, B2.2: Mai cả lớp nghỉ học nhé |
+| `Vinh tạm dừng hết đi` | Stop sending |
+| `how's everything running?` (direct message) | Status |
+
+A command typed exactly still runs at once, without AI. The AI is asked only when a message matches no command.
+
+**Commands that only show something** (status, what was sent, help, unmatched groups): when the AI is sure (0.85 or more) they run at once; when it is fairly sure (0.6 to 0.85) the account asks "Did you mean “Status”? Reply 'correct'."
+
+**Commands that send, cancel, stop or change something never run on their own.** The account reads back the exact command it understood and waits:
+
+```
+You want:
+send to groups B1.7, B2.2: Mai cả lớp nghỉ học nhé
+Reply 'correct' to do it.
+```
+
+It runs only when the same person replies `correct` (or `đúng`, `dạ đúng`, `đúng rồi`; "phải", "chính xác" or "right" do not count) within 10 minutes, and then exactly like a typed command: an announcement still needs its #A approval, and the trial phase still sends to the test group only. Someone else's "correct" does nothing. The words to send are always taken verbatim from what you wrote, never corrected or translated; if the AI cannot cut them out exactly, the account only shows how to type the command.
+
+**What counts as talking to Vinh.** A message that tags @Linglot, replies to one of Vinh's messages, a direct message, or a message with "Vinh" or "Linglot" anywhere in it. Vinh is also a city, so the AI judges whether the message speaks to Vinh: "Vinh hôm nay mưa to quá" or "lớp ở Vinh hay online" get silence. In the control group an untagged message that is plainly a read-only command (for example "hôm nay gửi mấy tin rồi em") is answered too; to send, cancel or stop, tag or name Vinh; ordinary chat gets silence. The name follows the persona setting: after a rename the old name no longer calls the account. "Bot" is no longer a way to call it.
+
+**When it does not understand.** If you tag it or write to it directly and it does not understand, it suggests the 2–3 closest commands (it asks once, never in a loop). Without the AI (no key, AI budget used up, AI failing or slower than 10 seconds) everything works as before: exact or nearly exact commands only. To switch this AI part off: **Settings**, "Understand commands written naturally (uses AI)".
+
+**When Vinh writes himself.** The real Vinh uses this account on his phone too. For 10 minutes after Vinh types a message in a group or chat himself, the automated side does not answer there (he is handling it); read-only commands in the control group are still answered.
+
+**"Are you a bot?"** If someone sincerely asks whether they are talking to a machine or a person, the automated side does not answer. It stays silent and raises an alert (Telegram, the morning message): "Someone asked whether the messages are automated. Please ask Vinh to answer in person: <group name>." so Vinh answers himself. "Who are you?" is still answered as Vinh.
+
+**How the account speaks.** It speaks as Vinh: it says "em" (Vietnamese) or "I" and signs as Vinh, and never calls itself a bot. Change the name or the forms of address under **Settings**, scope "persona": the name ("Name of the staff member the Zalo account answers for") and the forms of address per reader: staff ("Pronoun used with staff and the management", default "em"; "How staff are addressed", default "anh/chị"), parents ("em" / "anh/chị") and students ("anh" / "em"). A staff member's own title (for example "cô") is set by Tri. While the account prepares an answer to someone who called it, Zalo shows "typing…".
 
 ### Asking how the bot is doing
 
@@ -152,13 +191,13 @@ Status
 The bot answers (for example):
 
 ```
-Linglot chạy bình thường (phiên bản 2026.12.20-57).
+Máy chạy bình thường (phiên bản 2026.12.20-57).
 Zalo: đã kết nối (Linglot).
 Hàng đợi: 0 tin chờ gửi, 3 tin nháp.
 Hôm nay đã gửi 5 tin.
 Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm.
 
-Linglot is running normally (version 2026.12.20-57).
+System is running normally (version 2026.12.20-57).
 Zalo: connected (Linglot).
 Queue: 0 message(s) waiting, 3 draft(s).
 Sent today: 5 message(s).
@@ -174,11 +213,11 @@ When something is waiting, the bot adds a line for each, for example "Waiting fo
 Type `What was sent today`. The bot answers:
 
 ```
-Hôm nay (21/12) bot đã gửi 14 tin:
+Hôm nay (21/12) em đã gửi 14 tin:
 - trả lời lệnh: 9 tin
 - xin duyệt: 5 tin
 
-Today (21/12) the bot sent 14 messages:
+Today (21/12) I sent 14 messages:
 - command replies: 9 messages
 - approval requests: 5 messages
 ```
@@ -233,25 +272,51 @@ A previewed message cannot be edited. To change the wording, answer "no" to canc
 
 ### Seeing what the bot can do
 
-Type `Help` (or "Hướng dẫn", "Giúp"). The bot lists its commands, Vietnamese first:
+Type `Help` (or "Hướng dẫn", "Giúp"), or ask in plain words: "Vinh ơi em làm được gì?", "what can you do?". Vinh
+lists what **the person asking** can do there (up to 6 tasks, one line each with an example), Vietnamese first:
 
 ```
-Phòng điều khiển làm được các việc sau (dành cho ban quản lý):
+Em giúp cô được những việc này:
 …
 
-The control room can do the following (for the management):
-- "Status": see how the bot is running.
-- "What was sent today" or "What was sent today class B1.7": see how many messages went out.
-- "Send to groups B1.7, B2.2: message" or "Send to groups all main groups: message": I show a preview, and it is sent only after the management replies "ok" with the #A code.
-- Every morning at 07:30 I post a summary in this group.
-- "Cancel held": drop approved messages that are being held until the morning.
-- "Stop sending": stop at once every message the bot is sending (a running broadcast included), except messages to this group. No approval needed.
-- "Resume sending": let the bot send again after a stop; the management must approve.
+Here is what I can do for you:
+- Status: “status”
+- What was sent today: “what was sent today”
+- Send to groups: “send to groups B1.7: message”
+…
+Ask “help Status” for the details of one. Plain words work too.
 ```
+
+Ask about one task (`help stop sending`, "how do I send a notice to a class?") and Vinh says what it does, the exact
+wording, a natural example, what happens next (read-back waiting for "correct", an #A code the management approves)
+and where it works. Teachers, assistants and other staff can ask too; each sees only what they may use. Features added
+later appear in the guide by themselves.
 
 ### People outside the management
 
-If someone without the right gives a command (and addresses the bot), the bot answers with one sentence (in both languages): "Only the management can do this. Please ask someone in the management team." To give that person the right, open **Settings**, **People and roles**. That part also lists people who still hold the management role but have left the control group (marked "no longer in the control group"): untick and press **Save roles** to take the role away. Leaving the Zalo group does not remove the role by itself.
+If someone without the right gives a command in the control group (and addresses Vinh), Vinh answers with one sentence
+(in both languages): "I can only do this when the management asks. Please check with someone in the management." In
+class and family groups Vinh does not answer anyone without the right. Rights follow the Zalo account, never the display
+name: someone who renames themselves "Thu Hà" gets nothing. To give that person the right, open **Settings**, **People
+and roles**. That part also lists people who still hold the management role but have left the control group (marked "no
+longer in the control group"): untick and press **Save roles** to take the role away. Leaving the Zalo group does not
+remove the role by itself.
+
+### How Vinh behaves
+
+Details: [how Vinh behaves](../design/2026-12-19-vinh-conduct.md).
+
+- **The management may give commands anywhere**: the control group, a direct message, even a class or family group.
+  In a group with parents Vinh still does it, but never reads the command back, shows an #A code or says anything
+  internal in front of them: the details (the result, or the read-back waiting for "correct") come by direct message.
+  Where Vinh may speak in that group, he says one line: "Dạ vâng ạ, em nhắn cô chi tiết nhé."
+- **Teachers, assistants, staff**: give commands in the control group (or the staff group for their own class's work).
+  Questions that only read are fine by direct message. Something that changes or sends, asked by direct message or in a
+  class group, gets a gentle "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
+- **Parents and students**: their messages are not commands. A message about fees, refunds, complaints, or heated words
+  in a family group gets no answer from Vinh; an alert asks a person to reply. #A/#G codes never appear in family groups.
+- **Tone**: easy-going with staff; polite and professional with parents; firm with students, with a light tease now and
+  then, never about grades or weaknesses in front of others.
 
 ## Answering #A codes (approvals)
 
@@ -298,7 +363,7 @@ The bot never writes to a family through a private group that nobody has confirm
 
 To see the groups still waiting, type `Unmatched groups`. To make the bot re-read the Zalo group list now, type `Sync groups`; it answers for example "Synced 40 groups: 1 new, 0 renamed, 0 the bot is no longer in." (under the Vietnamese).
 
-While "Group registry" is at the drafts level, #G answers have no effect.
+If "Group registry" is moved down to the drafts level, #G answers have no effect.
 
 ## Reading the morning message
 
@@ -309,8 +374,8 @@ Tin buổi sáng của Linglot, 21/12
 …
 
 Linglot morning message, 21/12
-Bot is running normally; Zalo connected.
-Yesterday the bot sent 12 message(s).
+System is running normally; Zalo connected.
+Sent yesterday: 12 message(s).
 Drafts yesterday: 30
 - group registry: 30 messages
 3 group(s) still need someone to confirm them.
@@ -322,14 +387,14 @@ New members in the control room (no rights given yet):
 
 How to read it:
 
-- **Bot / Zalo**: whether the bot runs normally and Zalo is connected.
-- **Yesterday the bot sent**: the real messages sent.
+- **System / Zalo**: whether the system runs normally and Zalo is connected.
+- **Sent yesterday**: the real messages sent.
 - **Drafts yesterday**: what the bot wrote but did not send, per feature. See the details on the **Features** page.
 - **Groups still to confirm**: answer the #G codes at 18:00.
 - **Alerts since last time**: what happened since the previous morning (the bot stopped, a scheduled job was skipped…). A line starting with "Serious:" ("Nghiêm trọng:" in Vietnamese) is a major problem already sent to Tri on Telegram; if Tri has not been in touch, tell Tri. See the details under **Maintenance**, "Recent errors and alerts".
 - **New members in the control room**: people who joined the control group and have no rights yet. If they are management, give them the right under **Settings**.
 
-However much happens, there is only one morning message. While "Control room" is at the drafts level, the morning message is only a draft too.
+However much happens, there is only one morning message. If "Control room" is moved down to the drafts level, the morning message is only a draft too.
 
 ## Phase 1: the weekly rhythm
 
@@ -407,7 +472,7 @@ If a person from the class team (GV, TA, management) already posted "KẾ HOẠC
 
 - **Drafts**: only prepares; sends nothing and writes nothing to a spreadsheet. Drafts show on the Features page. The timetable and staff commands only show a preview while at drafts; they save nothing.
 - **Needs approval**: the bot asks the person with the right (the management in the control room, or the GV in a private message for the weekly plan) before sending or writing.
-- **Automatic**: the bot does it on time. A step whose closing time passed (for example the bot was off from 16:59 to 17:03 on Saturday for the deadline reminder) is **skipped, never done late**; skipped steps are named in the next morning message ("Steps skipped while the bot was off:").
+- **Automatic**: the bot does it on time. A step whose closing time passed (for example the bot was off from 16:59 to 17:03 on Saturday for the deadline reminder) is **skipped, never done late**; skipped steps are named in the next morning message ("Steps skipped while the machine was off:").
 
 ### Switching a feature off
 

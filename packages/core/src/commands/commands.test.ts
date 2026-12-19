@@ -129,7 +129,7 @@ describe("CommandBus", () => {
   it("keeps internal actions out of the list, marks hidden ones, and lets 'everyone' pass for any person only", async () => {
     bus.register(greet({ id: "x/step", internal: true }));
     bus.register(greet({ id: "x/open", permission: ["everyone"], noConfirm: true, hiddenFromHelp: true }));
-    expect(bus.summaries(person("stranger"))).toEqual([{ id: "x/open", feature: "x", hidden: true, noConfirm: true }]);
+    expect(bus.summaries(person("stranger"))).toEqual([{ id: "x/open", feature: "x", hidden: true, noConfirm: true, reach: "multi" }]);
     expect(bus.summaries({ kind: "scheduler" }).map((s) => s.id)).not.toContain("x/step");
     expect(bus.summaries({ kind: "scheduler" }).map((s) => s.id)).not.toContain("x/open");
     expect((await bus.run({ ...cmd({ name: "o" }, person("stranger")), action: "x/open" })).status).toBe("done");

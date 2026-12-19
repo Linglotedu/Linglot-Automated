@@ -32,7 +32,8 @@ const mainGroups = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `g-
 const ROOMS = [{ id: CONTROL, name: "Điều hành thử", memberCount: 3 }, { id: TEST, name: "Nhóm thử", memberCount: 2 }];
 
 type StartOptions = {
-  mode?: Mode;
+  /** "default": set no mode, as on a new install. */
+  mode?: Mode | "default";
   groups?: number;
   start?: Date;
   machine?: Partial<MachineConfig>;
@@ -46,7 +47,7 @@ async function start(o: StartOptions = {}): Promise<TestBot> {
   tb = await createTestBot({
     pack: createLinglotPack(),
     start: o.start ?? MORNING,
-    modes: { [FEATURE]: o.mode ?? "auto" },
+    modes: o.mode === "default" ? {} : { [FEATURE]: o.mode ?? "auto" },
     machine: { admins: [ADMIN], ...o.machine },
     ...(o.settings ? { settings: o.settings } : {}),
   });
@@ -88,7 +89,7 @@ describe("control-room: who may ask, and where", () => {
     await t.say(CONTROL, BQL, "tình hình bot");
     await t.flush();
     const english = textsTo(t, CONTROL).filter((x) => x.includes("Queue:")).at(-1) ?? "";
-    expect(english).toMatch(/^Linglot is running normally \(version /);
+    expect(english).toMatch(/^System is running normally \(version /);
     expect(english).not.toContain("Hàng đợi");
   });
 
@@ -101,7 +102,7 @@ describe("control-room: who may ask, and where", () => {
     const replies = textsTo(t, CONTROL);
     expect(replies).toHaveLength(2);
     for (const r of replies) {
-      expect(r).toContain("ban quản lý");
+      expect(r).toContain("anh chị quản lý");
       expect(r.toLowerCase()).not.toContain("trạng thái");
       expect(r).not.toContain("Họp");
       expect(r).not.toContain("B1.1");
@@ -145,7 +146,7 @@ describe("control-room: what was sent today", () => {
     await t.say(CONTROL, BQL, "đã gửi gì hôm nay lớp B1.2");
     await t.flush();
     const replies = textsTo(t, CONTROL);
-    expect(replies.some((x) => /Hôm nay \(21\/12\) bot đã gửi \d+ tin:/.test(x))).toBe(true);
+    expect(replies.some((x) => /Hôm nay \(21\/12\) em đã gửi \d+ tin:/.test(x))).toBe(true);
     expect(replies.some((x) => x.includes("các nhóm lớp B1.1 nhận 1 tin") && x.includes("B1.1 NHÓM CHÍNH: 1 tin"))).toBe(true);
     expect(replies.some((x) => x.includes("chưa có tin nào gửi tới các nhóm lớp B1.2"))).toBe(true);
   });
@@ -208,6 +209,23 @@ describe("control-room: broadcast", () => {
     expect(db().prepare("SELECT state FROM broadcasts").all()).toEqual([{ state: "running" }]);
     await t.run(60 * 60_000);
     expect(sentBroadcastItems()).toHaveLength(15);
+  });
+
+  it("starts in auto on a new install: answers at once, yet a broadcast still waits for #A and keeps to the test group", async () => {
+    const t = await start({ mode: "default" });
+    const modes = t.bot.services.modes;
+    expect([modes.get(FEATURE), modes.get("group-registry"), modes.get("core-maintenance")]).toEqual(["auto", "auto", "auto"]);
+    await t.say(CONTROL, BQL, "trạng thái");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Hàng đợi:"))).toBe(true);
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1: ${BODY}`);
+    await t.flush();
+    expect(textsTo(t, CONTROL).find((x) => x.includes("Xem trước"))).toMatch(/#A\d+/);
+    expect(countRows("SELECT COUNT(*) AS n FROM outbox WHERE thread_id LIKE 'g-b1-%'")).toBe(0);
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(60 * 60_000);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm"))).toBe(true);
+    expect(t.channel.sent.some((m) => m.threadId.startsWith("g-b1-"))).toBe(false);
   });
 
   it("in the trial phase (default) shows the preview but refuses at approval: only the test group", async () => {
@@ -382,8 +400,8 @@ describe("control-room: the morning message", () => {
     // The critical one is there too, first and marked serious: cô Hà reads Zalo, not Tri's Telegram.
     expect(text).toContain("Nghiêm trọng: Cơ sở dữ liệu lỗi");
     expect(text.indexOf("Nghiêm trọng: Cơ sở dữ liệu lỗi")).toBeLessThan(text.indexOf("Đã đồng bộ lại danh sách nhóm"));
-    expect(text).toContain("Hôm qua bot đã gửi");
-    expect(text).toContain("Bot: chạy bình thường");
+    expect(text).toContain("Hôm qua đã gửi");
+    expect(text).toContain("Máy chạy bình thường");
     expect(text).not.toMatch(/GitHub/i);
     // every alert is reported once
     expect(t.bot.services.alerts.digestItems(new Date(0))).toEqual([]);
@@ -459,11 +477,11 @@ describe("control-room: fix round 1", () => {
     const t = await start();
     await t.say(CONTROL, BQL, "linglot, bạn làm được gì");
     await t.flush();
-    const reply = textsTo(t, CONTROL).find((x) => x.includes("Mình chưa hiểu tin này")) ?? "";
+    const reply = textsTo(t, CONTROL).find((x) => x.includes("Em chưa hiểu tin này")) ?? "";
     const [vi, en] = reply.split("\n\n");
     expect(vi?.split("\n").filter((l) => l.startsWith("- "))).toHaveLength(3);
     expect(en).toMatch(/^I did not understand this message\. Did you mean:\n- /u);
-    expect(reply).not.toMatch(/broadcastSend|refuse|Mình là trợ lý/u);
+    expect(reply).not.toMatch(/broadcastSend|refuse|Em là Vinh/u);
   });
 
   it("tells a direct message a broadcast's progress and refusal as a direct message", async () => {
@@ -545,7 +563,7 @@ describe("control-room: fix round 1", () => {
     await t.flush();
     const replies = t.channel.sent.filter((m) => m.threadId === CONTROL);
     expect(replies).toHaveLength(1);
-    expect(replies[0]?.text).toContain("ban quản lý");
+    expect(replies[0]?.text).toContain("anh chị quản lý");
     expect(replies[0]?.quote).toBeUndefined();
   });
 
@@ -555,7 +573,7 @@ describe("control-room: fix round 1", () => {
     await t.flush();
     const replies = textsTo(t, CONTROL);
     expect(replies).toHaveLength(1);
-    expect(replies[0]).toContain("Mình là trợ lý Linglot");
+    expect(replies[0]).toContain("Em là Vinh ở Linglot");
   });
 
   it("keeps the morning message to one short message with many joiners and long alert titles", async () => {
@@ -602,7 +620,7 @@ describe("control-room: fix round 1", () => {
     await t.flush();
     const replies = textsTo(t, CONTROL);
     expect(replies.some((x) => x.includes("phiên bản"))).toBe(true);
-    expect(replies.some((x) => x.includes("Phòng điều khiển làm được"))).toBe(true);
+    expect(replies.some((x) => x.includes("Em giúp anh/chị được những việc này"))).toBe(true);
     expect(countRows("SELECT COUNT(*) AS n FROM asks")).toBe(1);
     await t.say(CONTROL, BQL, "#A1 ok");
     await t.run(5 * 60_000);
@@ -713,7 +731,7 @@ describe("control-room: fix round 2", () => {
     await t.run(2 * 60_000);
     expect(heldCount()).toBe(0);
     expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Mình không gửi tin đang giữ") && x.includes("quá hạn"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Em không gửi tin đang giữ") && x.includes("quá hạn"))).toBe(true);
   });
 
   it("drops a held broadcast when the setting went back to the trial phase", async () => {
@@ -769,7 +787,7 @@ describe("control-room: fix round 2", () => {
     await t.say(CONTROL, OUTSIDER, "trạng thái");
     await t.flush();
     expect(t.channel.sent).toHaveLength(0);
-    await t.say(CONTROL, OUTSIDER, "bot trạng thái");
+    await t.say(CONTROL, OUTSIDER, "Linglot trạng thái");
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);
   });
@@ -789,8 +807,8 @@ describe("control-room: English commands and forgiving typing", () => {
     await t.flush();
     const sent = textsTo(t, CONTROL);
     expect(sent.some((x) => x.includes("Queue:"))).toBe(true);
-    expect(sent.some((x) => /Today \(\d\d\/\d\d\) the bot/u.test(x))).toBe(true);
-    expect(sent.some((x) => x.includes("The control room can do the following"))).toBe(true);
+    expect(sent.some((x) => /Today \(\d\d\/\d\d\) I /u.test(x))).toBe(true);
+    expect(sent.some((x) => x.includes("Here is what I can do for you"))).toBe(true);
     expect(sent.some((x) => x.includes("No message is being held."))).toBe(true);
   });
 
@@ -1022,11 +1040,11 @@ describe("control-room: English commands and forgiving typing", () => {
     const t = await start();
     await t.say(CONTROL, BQL, "Linglot send group");
     await t.flush();
-    expect(latest(t)).toMatch(/^Mình chưa chắc cô muốn lệnh nào:\n- /u);
+    expect(latest(t)).toMatch(/^Em chưa chắc cô muốn lệnh nào:\n- /u);
     expect(latest(t)).toContain("Gửi thông báo tới các nhóm");
     await t.say(CONTROL, BQL, "linglot ơi, cho mình xin số điện thoại");
     await t.flush();
-    expect(latest(t)).toMatch(/^Mình chưa hiểu tin này\. Có phải cô muốn:\n(- .+: .+\n){3}\nI did not understand/u);
+    expect(latest(t)).toMatch(/^Em chưa hiểu tin này\. Có phải cô muốn:\n(- .+: .+\n){3}\nI did not understand/u);
   });
 
   it("stays silent on unaddressed chatter, even from the management and even when it looks like a command", async () => {
@@ -1108,7 +1126,7 @@ describe("control-room: stop and resume sending", () => {
     await t.say(CONTROL, BQL, `${code} ok`);
     await t.run(10 * 60_000);
     expect(t.bot.services.dispatcher.sendHoldReason()).toBeUndefined();
-    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Bot gửi tin trở lại"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Em gửi tin trở lại"))).toBe(true);
   });
 
   it("refuses a new broadcast while sending is stopped, and says how to resume", async () => {
@@ -1275,11 +1293,11 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     expect(vi).toContain("Kế hoạch chờ duyệt:\n- B2.2: tuần 21/12, chờ GV Cô Lan duyệt");
     expect(vi).toContain("Hôm qua có việc làm muộn:");
     expect(vi).toContain("B2.2: Chưa có báo cáo buổi học lúc 02:00 21/12 (Điều 22: Gửi báo cáo buổi học muộn)");
-    expect(vi).toContain("Việc bị bỏ qua khi bot tắt:\n- B1.7: nhắc hạn nộp bài thứ Bảy, đáng lẽ lúc 17:00 19/12");
+    expect(vi).toContain("Việc bị bỏ qua khi máy tắt:\n- B1.7: nhắc hạn nộp bài thứ Bảy, đáng lẽ lúc 17:00 19/12");
     expect(en).toContain("Today:\n- B1.7: 19:00\n- B2.2: 20:00 (GV Cô Lan)");
     expect(en).toContain("Plans waiting for approval:\n- B2.2: week of 21/12, waiting for GV Cô Lan");
     expect(en).toContain("B2.2: No lesson report by 02:00 on 21/12 (Điều 22: Gửi báo cáo buổi học muộn)");
-    expect(en).toContain("Steps skipped while the bot was off:\n- B1.7: Saturday homework deadline reminder, due at 17:00 on 19/12");
+    expect(en).toContain("Steps skipped while the machine was off:\n- B1.7: Saturday homework deadline reminder, due at 17:00 on 19/12");
     expect(en).not.toMatch(/Chưa có báo cáo|Kế hoạch chờ duyệt/);
     expect(vi).not.toContain("Bảng tính");
     expect(vi).not.toContain("Chưa nhắn riêng được");
@@ -1359,7 +1377,7 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     const t = await start({ start: EARLY, classify: false });
     await t.run(40 * 60_000);
     const text = digestsOf(t)[0] as string;
-    expect(text).toContain("Hôm qua bot đã gửi 0 tin.");
+    expect(text).toContain("Hôm qua đã gửi 0 tin.");
     for (const heading of ["Hôm nay:", "Kế hoạch chờ duyệt", "Hôm qua có việc", "Việc bị bỏ qua", "Bảng tính", "Chưa nhắn riêng", "Họp hôm qua", "Today:", "Plans waiting", "Steps skipped", "Spreadsheets:", "Not reachable"]) {
       expect(text).not.toContain(heading);
     }
@@ -1378,20 +1396,13 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     expect(t.bot.services.alerts.digestItems(new Date(0)).map((a) => a.key)).toEqual(["k-second"]);
   });
 
-  it("(backlog) help, the held-broadcast notice and the preview give the real morning and quiet-hour times", async () => {
+  it("(backlog) the held-broadcast notice and the preview give the real morning and quiet-hour times", async () => {
     const t = await start({ groups: 15, start: vnDate(2026, 12, 21, 20, 0), classify: false, settings: { "control-room.broadcastTargets": "main-groups" } });
     t.channel.groups = [...ROOMS, ...mainGroups(15)];
     t.bot.services.settings.setOverride("control-room", "digestAt", "07:15", "test", "test");
     t.bot.services.settings.setOverride("outbox", "quietStart", "22:00", "test", "test");
     t.bot.services.settings.setOverride("outbox", "quietEnd", "06:30", "test", "test");
     await t.run(10 * 60_000);
-    await t.say(CONTROL, BQL, "hướng dẫn");
-    await t.flush();
-    // The help is long, so the outbox sends it as one message per language.
-    const help = textsTo(t, CONTROL).filter((x) => x.includes("Phòng điều khiển làm được") || x.includes("The control room can do")).join("\n");
-    expect(help).toContain("Mỗi sáng 07:15");
-    expect(help).toContain("Every morning at 07:15");
-    expect(help).not.toContain("07:30");
     await t.run(100 * 60_000); // 21:50: a message to 15 groups cannot finish before 22:00
     await t.say(CONTROL, BQL, "gửi các nhóm tất cả nhóm chính: Mai cả lớp nghỉ học.");
     await t.flush();

@@ -42,7 +42,8 @@ examples ("B1.7", "Cô Lan", "Phạm Minh Hiền").
 5. **Stay in the lane.** Content = config defaults and templates only. Code = only inside
    `packs/linglot/` unless the core truly lacks something; then stop and tell Tri.
 6. **Test.** Tests for the new behaviour, including a simulated week. `npm run check` must pass.
-7. **Ship safely.** A new feature starts in `shadow` mode. Never change a running feature's mode in a
+7. **Ship safely.** A new feature starts in `shadow` mode (one that writes only to the management may
+   start in `auto`, see "Adding a feature"). Never change a running feature's mode in a
    commit; modes are runtime settings.
 8. **Record.** Add a change note (below), commit with a clear English message, push to `main`, then
    check that CI went green and the release appeared (`gh run list`). If CI is red, fix it before
@@ -107,7 +108,12 @@ changes/YYYY-MM-DD-<slug>.md                      kind: feature
 Rules the code enforces, and what to do about them:
 
 - **Register it** in `packs/linglot/src/index.ts` (`features: [...]`). Load order is the array order.
-- **`defaultMode: "shadow"`.** Add `maxMode` when the feature must never run above a mode.
+- **`defaultMode: "shadow"`.** Add `maxMode` when the feature must never run above a mode. The one exception:
+  a feature that writes only to the management (the control group, the test group, DMs to the management,
+  alerts; anything that could reach families or staff waits for an approval) sets `managementOnly: true` and
+  `defaultMode: "auto"`, as control-room, group-registry and core-maintenance do. Drafts that only the
+  management would read protect nobody and make a new install look broken. The plugin host refuses `auto` on
+  any other feature.
 - **Declare what it reaches.** `secrets: [...]` lists the secret names its services may read and
   `hosts: [...]` the hosts its `fetch` may call; anything else is refused (group-registry declares
   `GOOGLE_SA_JSON` and the two Google hosts).
@@ -144,6 +150,14 @@ Rules the code enforces, and what to do about them:
   words never overlap the approval words, and an open approval for that person wins). A command with side
   effects never runs on a guess: the person gets the exact command to type, and its payload is never
   altered (M21). Approval words stay strict (M25).
+- **Natural language.** A message no rule understood goes to the fast AI tier, which picks among the person's allowed
+  actions (`packages/core/src/commands/natural.ts`); an action becomes callable just by being declared. Give it a
+  `description: { vi, en }` (what the model reads), `readOnly: true` only when it changes and sends nothing (only those
+  may run on an AI guess, from 0.85; everything else is read back and waits for the person's 'đúng'), `verbatim:
+  ["text"]` for arguments that are the person's own words, and a nonce with a schema default (the model never fills
+  it). An intent's `command(args)` gives the read-back its exact command form. The account speaks as the persona
+  (setting `persona`, default Vinh, "em"): write `{{Me}}`/`{{me}}`/`{{myName}}` in Vietnamese text instead of
+  "mình", "bot" or "Linglot"; the outbox fills them in (English text says "I").
 - **`noConfirm`** only on read-only actions, or on the first step of a command whose later step asks
   for approval (so the person is asked once). Never on an action that changes something by itself.
 - **Domain services and the step ledger (Phase 1).** A feature that works on classes, sessions, weeks or staff does not

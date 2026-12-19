@@ -7,7 +7,8 @@ import type { AnyActionDef } from "../commands/action.js";
 import type { AskPort, CommandBus } from "../commands/bus.js";
 import type { RuleIntent, RuleIntentResolver } from "../commands/intent.js";
 import type { ModeRegistry } from "../commands/modes.js";
-import type { Mode } from "../commands/types.js";
+import type { Mode, Requester } from "../commands/types.js";
+import type { Bi } from "../i18n/lang.js";
 import type { Db } from "../db/database.js";
 import type { Migration } from "../db/migrate.js";
 import type { Directory } from "../directory/directory.js";
@@ -114,6 +115,11 @@ export type FeatureCtx<S = unknown> = {
   templates: TemplatesPort;
   /** The pack's shared services (built once). */
   pack: S;
+  /**
+   * The guide to the account for this person here (commands/guide.ts): what they may ask for, or the details of one
+   * task (`topic`: a feature or an action in their words). `self`: the asking action, left out of the list.
+   */
+  guide(requester: Requester, o?: { topic?: string; self?: string }): Bi;
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -170,8 +176,17 @@ export type FeatureDef = {
   secrets?: string[];
   /** Hosts the pack's services may call with `fetch`. Any other host is refused. */
   hosts?: string[];
-  /** Must be "shadow": a feature starts by only drafting. */
+  /**
+   * "shadow" (a feature starts by only drafting), or "auto" for a feature marked `managementOnly`: drafts of messages
+   * that only the management reads would hide its replies without protecting anyone.
+   */
   defaultMode: Mode;
+  /**
+   * The feature writes only to the management: the control group, the test group, direct messages to the management
+   * or alerts. Anything it may send to families or staff groups waits for an approval first. Only such a feature may
+   * start in "auto".
+   */
+  managementOnly?: boolean;
   /** The highest mode this feature may ever run in. */
   maxMode?: Mode;
   actions?: AnyActionDef[];

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { Db } from "../db/database.js";
 import { SettingsRegistry, zTime, type FieldMeta } from "../settings/settings.js";
 
 export const outboxSettingsSchema = z.object({
@@ -85,6 +86,23 @@ export const SMALL_OUTBOX_LIMITS: Partial<OutboxSettings> = {
   jitterMinSeconds: 2, jitterMaxSeconds: 8, reactionsPerMinute: 30, reactionsPerDay: 1500, returnsPerDay: 350,
 };
 
+/** Who and why `applyOutboxLimits` records on its overrides; `dropTestLimitOverrides` removes exactly these rows. */
+const TEST_LIMITS_BY = "test";
+const TEST_LIMITS_REASON = "test limits";
+
+/** Stores `limits` as outbox overrides. For tests on their own database only: never call it on a machine's database. */
 export function applyOutboxLimits(registry: SettingsRegistry, limits: Partial<OutboxSettings>): void {
-  for (const [k, v] of Object.entries(limits)) registry.setOverride("outbox", k, v, "test", "test limits");
+  for (const [k, v] of Object.entries(limits)) registry.setOverride("outbox", k, v, TEST_LIMITS_BY, TEST_LIMITS_REASON);
+}
+
+/**
+ * Removes the outbox overrides that `applyOutboxLimits` left on a real database. Until this fix, self-test and migrate
+ * stored the small test limits on the machine's database, so the bot ran at 6 messages a minute. A value a person set
+ * afterwards carries their name, not "test", and stays. A data repair rather than a migration: migrations may not
+ * DELETE. Safe to run on every start. Returns how many rows it removed.
+ */
+export function dropTestLimitOverrides(db: Db): number {
+  return Number(
+    db.prepare("DELETE FROM settings_override WHERE scope = 'outbox' AND set_by = ? AND reason = ?").run(TEST_LIMITS_BY, TEST_LIMITS_REASON).changes,
+  );
 }

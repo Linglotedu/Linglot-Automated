@@ -56,7 +56,7 @@ Mỗi tính năng là một khung: tên ("Sổ nhóm Zalo", "Phòng điều khi�
 - **cần duyệt**: soạn xong, hỏi ban quản lý duyệt rồi mới gửi.
 - **tự động**: tự làm và tự gửi, không hỏi lại.
 
-Nút đang dùng có chữ "(đang dùng)". Nên đi lần lượt: nháp, rồi cần duyệt, rồi tự động.
+Nút đang dùng có chữ "(đang dùng)". Tính năng chỉ gửi cho ban quản lý (nhóm điều hành, nhóm thử nghiệm, tin nhắn cho ban quản lý, báo động Telegram) bắt đầu ở mức **tự động**. Tính năng gửi cho phụ huynh, học viên hay nhân viên bắt đầu ở mức **nháp**: những tính năng này nên đi lần lượt, nháp, rồi cần duyệt, rồi tự động.
 
 Để đổi mức:
 
@@ -68,7 +68,7 @@ Nút đang dùng có chữ "(đang dùng)". Nên đi lần lượt: nháp, rồi
 
 <!-- ảnh: trang Tính năng (thêm khi cài trên máy thật, Task 33) -->
 
-Mới cài, mọi tính năng ở mức **nháp**: cô gõ lệnh trong Zalo thì bot **không trả lời trong nhóm**, câu trả lời nằm ở bản nháp của "Phòng điều khiển". Sau lần kiểm tra đầu tiên, cô (hoặc Tri) chuyển "Phòng điều khiển" sang **tự động** để bot trả lời lệnh ngay. Việc gửi thông báo tới các nhóm vẫn luôn cần ban quản lý duyệt.
+Mới cài, "Phòng điều khiển", "Sổ nhóm Zalo" và "Bảo trì tự động" ở mức **tự động**, vì chúng chỉ gửi cho ban quản lý: cô gõ "trạng thái" trong nhóm điều hành thì bot trả lời ngay. Gửi thông báo vẫn cần ban quản lý duyệt (#A), trong giai đoạn thử chỉ gửi vào nhóm thử nghiệm, và chờ hết giờ im lặng. Tính năng gửi cho phụ huynh, học viên hay nhân viên thì bắt đầu ở mức **nháp**.
 
 ![Trang Tính năng](../images/dashboard-features.png)
 
@@ -99,7 +99,9 @@ Dòng gập **Ngôn ngữ** có ba dòng, mỗi dòng cho một nhóm người �
 
 Mỗi dòng chọn được **Tiếng Việt**, **Tiếng Anh** hoặc **Song ngữ (tiếng Việt trước, tiếng Anh sau)**. Bấm **Lưu** ở dòng đó; tin gửi sau đó theo ngôn ngữ mới. Lời của chính cô (ví dụ nội dung một thông báo) luôn được gửi đúng như cô gõ, không dịch.
 
-## Ra lệnh cho bot trong nhóm điều hành
+## Ra lệnh cho Vinh trong nhóm điều hành
+
+Tài khoản Zalo "Linglot" dùng chung với anh Vinh: phần tự động trả lời thay Vinh, xưng "em" như Vinh (phụ huynh và học sinh không đọc hướng dẫn này). Trong hướng dẫn, "tài khoản" là phần tự động đó.
 
 Nhóm điều hành là nhóm Zalo đã chọn ở trang Cài đặt (ô "Nhóm điều khiển"). Lệnh cũng dùng được trong nhóm thử nghiệm, hoặc nhắn riêng cho tài khoản Linglot. Chỉ người là **ban quản lý** mới dùng được. Gõ có dấu hay không dấu, chữ hoa hay thường đều được, và mỗi lệnh có cả cách gõ tiếng Anh (bảng bên dưới).
 
@@ -119,7 +121,7 @@ Nhóm điều hành là nhóm Zalo đã chọn ở trang Cài đặt (ô "Nhóm 
 
 ### Gõ sai một chút cũng được
 
-Lệnh gõ đúng thì bot luôn làm, dù cô có gọi bot hay không. Khi cô **gọi bot** (bắt đầu bằng "Linglot …" hoặc "Bot …", gắn thẻ, hoặc nhắn riêng), bot còn hiểu lệnh gõ thiếu dấu, sai một chữ trong từ dài, đảo hai từ, hay khi bàn phím còn để Telex/VNI (ví dụ `Linglot trangj thais` hoặc `Linglot tra5ng tha1i` vẫn là "Trạng thái"):
+Lệnh gõ đúng thì tài khoản luôn làm, dù cô có gọi Vinh hay không. Khi cô **gọi Vinh** (bắt đầu bằng "Vinh …" hoặc "Linglot …", gắn thẻ @Linglot, hoặc nhắn riêng), tài khoản còn hiểu lệnh gõ thiếu dấu, sai một chữ trong từ dài, đảo hai từ, hay khi bàn phím còn để Telex/VNI (ví dụ `Linglot trangj thais` hoặc `Linglot tra5ng tha1i` vẫn là "Trạng thái"):
 
 - Lệnh chỉ để **xem** (trạng thái, đã gửi gì, hướng dẫn, nhóm chưa khớp): nếu cô gõ đủ cả lệnh và bot chắc chắn thì làm luôn.
 - Nếu bot chưa chắc, bot hỏi lại, ví dụ cô gõ `Linglot tình hình`:
@@ -143,7 +145,44 @@ Lệnh gõ đúng thì bot luôn làm, dù cô có gọi bot hay không. Khi cô
 
 - Nếu cô gọi bot ("Linglot …") mà bot không hiểu, bot gợi ý 2–3 lệnh gần nhất kèm ví dụ.
 
-Tin không gọi bot mà không phải đúng một lệnh (chuyện trò trong nhóm, kể cả câu gần giống lệnh như "tình hình") thì bot im lặng.
+Tin không gọi Vinh mà không phải đúng một lệnh (chuyện trò trong nhóm, kể cả câu gần giống lệnh như "tình hình") thì không có trả lời gõ sai; phần AI bên dưới chỉ trả lời khi đó rõ ràng là một lệnh.
+
+### Viết tự nhiên cũng được
+
+Không nhớ lệnh thì cô cứ viết như nói với Vinh, có dấu hay không dấu, tiếng Việt hay tiếng Anh. Tài khoản dùng AI (loại nhanh, rẻ) để hiểu cô muốn lệnh nào, rồi làm đúng như khi cô gõ lệnh đó. Ví dụ:
+
+| Cô viết | Được hiểu là |
+|---|---|
+| `Vinh ơi hôm nay gửi mấy tin rồi` | Đã gửi gì hôm nay |
+| `vinh oi may chay on k` | Trạng thái |
+| `cô nhờ Vinh check giúp tình hình nhé` | Trạng thái |
+| `@Linglot nhắn lớp B1.7 với B2.2 là Mai cả lớp nghỉ học nhé` | Gửi các nhóm B1.7, B2.2: Mai cả lớp nghỉ học nhé |
+| `Vinh tạm dừng hết đi` | Dừng gửi |
+| `how's everything running?` (nhắn riêng) | Status |
+
+Lệnh gõ đúng mẫu vẫn chạy ngay, không cần AI. AI chỉ được hỏi khi tin không khớp lệnh nào.
+
+**Lệnh chỉ để xem** (trạng thái, đã gửi gì, hướng dẫn, nhóm chưa khớp): nếu AI chắc chắn (từ 0,85) thì làm luôn; chắc vừa vừa (0,6 đến 0,85) thì hỏi lại "Ý cô là “Trạng thái”? Trả lời 'đúng'."
+
+**Lệnh gửi tin, hủy, dừng, đổi gì đó thì không bao giờ tự làm.** Tài khoản đọc lại đúng lệnh nó hiểu rồi chờ cô xác nhận:
+
+```
+Cô muốn:
+gửi các nhóm B1.7, B2.2: Mai cả lớp nghỉ học nhé
+Trả lời 'đúng' để làm.
+```
+
+Chỉ khi chính người đã viết trả lời `đúng` (hoặc `dạ đúng`, `đúng rồi`, `correct`; còn "phải", "chính xác" thì không tính) trong 10 phút thì lệnh mới chạy, và chạy y như lệnh gõ tay: gửi thông báo vẫn cần duyệt mã #A, giai đoạn thử vẫn chỉ gửi vào nhóm thử nghiệm. Người khác trả lời "đúng" thì không có gì xảy ra. Nội dung cần gửi luôn được lấy nguyên văn từ chữ cô viết, không sửa, không dịch; nếu AI không cắt được đúng nguyên văn, tài khoản chỉ nhắc cách gõ lệnh.
+
+**Ai được gọi là gọi Vinh.** Tin gắn thẻ @Linglot, tin trả lời tin của Vinh, tin nhắn riêng, hoặc tin có tên "Vinh" hay "Linglot" ở bất kỳ chỗ nào. Vì Vinh cũng là tên thành phố, AI xét xem tin có đang nói với Vinh không: "Vinh hôm nay mưa to quá" hay "lớp ở Vinh hay online" thì tài khoản im lặng. Trong nhóm điều hành, tin không gọi ai mà rõ ràng là một lệnh chỉ để xem (ví dụ "hôm nay gửi mấy tin rồi em") cũng được trả lời; lệnh gửi, hủy, dừng thì phải gắn thẻ hoặc gọi tên Vinh; chuyện trò bình thường thì im lặng. Tên gọi theo cài đặt persona: đổi tên thì tên cũ không còn là cách gọi. Chữ "bot" không còn là cách gọi.
+
+**Không hiểu thì sao.** Nếu cô gắn thẻ hay nhắn riêng mà tài khoản không hiểu, nó gợi ý 2–3 lệnh gần nhất (chỉ hỏi lại một lần). Khi không có AI (chưa có khoá, hết ngân sách AI, AI lỗi hay chậm quá 10 giây), mọi thứ vẫn chạy như trước: chỉ lệnh gõ đúng hoặc gần đúng. Muốn tắt hẳn phần AI này: **Cài đặt**, "Hiểu lệnh viết tự nhiên (dùng AI)".
+
+**Khi Vinh tự nhắn.** Vinh thật cũng dùng tài khoản này trên điện thoại. Trong 10 phút sau khi Vinh tự gõ một tin trong một nhóm hay cuộc trò chuyện, phần tự động không trả lời ở đó (Vinh đang lo); riêng lệnh chỉ để xem trong nhóm điều hành vẫn được trả lời.
+
+**"Em là bot à?"** Nếu có người hỏi thật lòng mình đang nói chuyện với máy hay người, phần tự động không trả lời. Nó im lặng và gửi cảnh báo (Telegram, tin buổi sáng): "Có người hỏi có phải tin tự động không. Nhờ anh Vinh trả lời trực tiếp: <tên nhóm>." để Vinh tự trả lời. Hỏi "em là ai" thì vẫn được trả lời như Vinh.
+
+**Cách tài khoản xưng hô.** Tài khoản nói như Vinh: xưng "em" và ký tên Vinh, không bao giờ tự gọi là "bot". Đổi tên hay cách xưng ở **Cài đặt**, mục "persona": tên ("Tên người mà tài khoản Zalo trả lời thay") và cách xưng hô theo người đọc: với nhân viên ("Tự xưng với nhân viên và ban quản lý", mặc định "em"; "Gọi nhân viên là", mặc định "anh/chị"), với phụ huynh ("em" / "anh/chị") và với học viên ("anh" / "em"). Cách gọi riêng từng nhân viên (ví dụ "cô") do Tri đặt. Trong lúc tài khoản chuẩn bị trả lời người vừa gọi, Zalo hiện "đang soạn tin…".
 
 ### Hỏi tình hình bot
 
@@ -156,13 +195,13 @@ Trạng thái
 Bot trả lời (ví dụ):
 
 ```
-Linglot chạy bình thường (phiên bản 2026.12.20-57).
+Máy chạy bình thường (phiên bản 2026.12.20-57).
 Zalo: đã kết nối (Linglot).
 Hàng đợi: 0 tin chờ gửi, 3 tin nháp.
 Hôm nay đã gửi 5 tin.
 Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm.
 
-Linglot is running normally (version 2026.12.20-57).
+System is running normally (version 2026.12.20-57).
 Zalo: connected (Linglot).
 Queue: 0 message(s) waiting, 3 draft(s).
 Sent today: 5 message(s).
@@ -175,14 +214,14 @@ Khi có việc đang chờ, bot thêm từng dòng, ví dụ "Đang chờ duyệ
 
 ### Hỏi bot đã gửi gì hôm nay
 
-Cô gõ `Bot đã gửi gì hôm nay`. Bot trả lời:
+Cô gõ `Đã gửi gì hôm nay`. Tài khoản trả lời:
 
 ```
-Hôm nay (21/12) bot đã gửi 14 tin:
+Hôm nay (21/12) em đã gửi 14 tin:
 - trả lời lệnh: 9 tin
 - xin duyệt: 5 tin
 
-Today (21/12) the bot sent 14 messages:
+Today (21/12) I sent 14 messages:
 - command replies: 9 messages
 - approval requests: 5 messages
 ```
@@ -199,7 +238,7 @@ Gửi các nhóm B1.7, B2.2: Mai cả lớp nghỉ học.
 
 Cũng có thể ghi "tất cả nhóm chính" (hoặc "all main groups") hay "thử nghiệm" (hoặc "test group") thay cho tên lớp. Nội dung được gửi đúng như cô gõ, không dịch.
 
-1. Bot trả lời "Mình đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (#A1)." (kèm câu tiếng Anh bên dưới).
+1. Tài khoản trả lời "Em đã đưa bản xem trước vào nhóm điều hành, chờ duyệt (#A1)." (kèm câu tiếng Anh bên dưới).
 2. Trong nhóm điều hành, bot gửi bản xem trước:
 
    ```
@@ -229,34 +268,56 @@ Cũng có thể ghi "tất cả nhóm chính" (hoặc "all main groups") hay "th
 
 **Giai đoạn thử.** Hiện nay bot chỉ được gửi vào nhóm thử nghiệm. Gửi tới nhóm lớp thì bản xem trước vẫn hiện đủ, nhưng khi duyệt bot trả lời "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi." Muốn thử thật, cô gõ `Gửi các nhóm thử nghiệm: Chiều nay bot thử gửi tin.`
 
-**Gần tối.** Từ 21:30 đến 07:00 bot không gửi vào nhóm có phụ huynh và học sinh. Nếu duyệt muộn, bot báo "Bây giờ không kịp gửi xong trước 21:30 nên mình giữ tin đã duyệt, sẽ bắt đầu gửi lúc 07:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa." Muốn bỏ, cô gõ `Hủy tin giữ`; bot trả lời "Đã hủy 1 tin đang giữ."
+**Gần tối.** Từ 21:30 đến 07:00 bot không gửi vào nhóm có phụ huynh và học sinh. Nếu duyệt muộn, bot báo "Bây giờ không kịp gửi xong trước 21:30 nên em giữ tin đã duyệt, sẽ bắt đầu gửi lúc 07:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa." Muốn bỏ, cô gõ `Hủy tin giữ`; bot trả lời "Đã hủy 1 tin đang giữ."
 
 Nội dung đã xem trước thì không sửa được. Muốn đổi chữ, cô trả lời "không" để hủy rồi gõ lệnh mới.
 
-**Dừng khẩn cấp.** Lỡ duyệt nhầm, hoặc thấy bot gửi gì không đúng, cô gõ `Dừng gửi` (không cần duyệt). Bot dừng ngay đợt gửi hàng loạt đang chạy và giữ lại mọi tin khác, chỉ còn gửi vào nhóm điều hành và nhắn riêng cho ban quản lý. Bot trả lời, ví dụ, "Đã dừng gửi: bot không gửi tin nào nữa, trừ vào nhóm điều hành. - Đợt gửi hàng loạt đã dừng: 3/10 nhóm đã nhận tin." Đợt đã dừng thì không chạy lại; muốn gửi tiếp cho các nhóm còn lại, cô gõ lệnh mới. Khi đang dừng, "Trạng thái" có dòng "Đang dừng gửi (từ 14:05 21/12)…" và lệnh "Gửi các nhóm" bị từ chối. Muốn bot gửi lại, cô gõ `Tiếp tục gửi`; bot xin duyệt bằng mã #A, và chỉ gửi lại sau khi ban quản lý duyệt. Những tin đã giữ trong lúc dừng sẽ được gửi đi khi đó.
+**Dừng khẩn cấp.** Lỡ duyệt nhầm, hoặc thấy bot gửi gì không đúng, cô gõ `Dừng gửi` (không cần duyệt). Bot dừng ngay đợt gửi hàng loạt đang chạy và giữ lại mọi tin khác, chỉ còn gửi vào nhóm điều hành và nhắn riêng cho ban quản lý. Bot trả lời, ví dụ, "Đã dừng gửi: em không gửi tin nào nữa, trừ vào nhóm điều hành. - Đợt gửi hàng loạt đã dừng: 3/10 nhóm đã nhận tin." Đợt đã dừng thì không chạy lại; muốn gửi tiếp cho các nhóm còn lại, cô gõ lệnh mới. Khi đang dừng, "Trạng thái" có dòng "Đang dừng gửi (từ 14:05 21/12)…" và lệnh "Gửi các nhóm" bị từ chối. Muốn bot gửi lại, cô gõ `Tiếp tục gửi`; bot xin duyệt bằng mã #A, và chỉ gửi lại sau khi ban quản lý duyệt. Những tin đã giữ trong lúc dừng sẽ được gửi đi khi đó.
 
 ### Xem bot làm được gì
 
-Cô gõ `Hướng dẫn` (hoặc "Giúp", "Help"). Bot trả lời danh sách các lệnh, tiếng Việt trước:
+Cô gõ `Hướng dẫn` (hoặc "Giúp", "Help"), hay hỏi tự nhiên "Vinh ơi em làm được gì?". Vinh liệt kê những việc **chính
+người hỏi** làm được ở chỗ đó (tối đa 6 việc, mỗi việc một dòng kèm ví dụ), ví dụ:
 
 ```
-Phòng điều khiển làm được các việc sau (dành cho ban quản lý):
-- "Trạng thái": xem bot đang chạy thế nào.
-- "Bot đã gửi gì hôm nay" hoặc "Đã gửi gì hôm nay lớp B1.7": xem số tin đã gửi.
-- "Gửi các nhóm B1.7, B2.2: nội dung" hoặc "Gửi các nhóm tất cả nhóm chính: nội dung": mình đưa bản xem trước, ban quản lý trả lời "ok" kèm mã #A thì mới gửi.
-- Mỗi sáng 07:30 mình gửi một tin tóm tắt vào nhóm này.
-- "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng.
-- "Dừng gửi": dừng ngay mọi tin bot đang gửi (kể cả đợt gửi hàng loạt đang chạy), trừ tin vào nhóm này. Không cần duyệt.
-- "Tiếp tục gửi": cho bot gửi trở lại sau khi đã dừng; cần ban quản lý duyệt.
-
-The control room can do the following (for the management):
-- "Status": see how the bot is running.
+Em giúp cô được những việc này:
+- Trạng thái: “trạng thái”
+- Đã gửi gì hôm nay: “đã gửi gì hôm nay”
+- Gửi các nhóm: “gửi các nhóm B1.7: nội dung”
 …
+Cô hỏi “hướng dẫn Trạng thái” để em chỉ chi tiết nhé. Viết tự nhiên cũng được ạ.
 ```
+
+Hỏi về một việc (`hướng dẫn dừng gửi`, "làm sao để gửi thông báo cho cả lớp?"), Vinh trả lời việc đó làm gì, cách gõ
+đúng, một ví dụ viết tự nhiên, sau đó thế nào (đọc lại chờ "đúng", mã #A cần ban quản lý duyệt) và dùng được ở đâu.
+Giáo viên, trợ giảng và nhân viên khác cũng hỏi được; mỗi người chỉ thấy việc mình làm được. Tính năng mới thêm sau
+tự hiện trong hướng dẫn.
 
 ### Người không phải ban quản lý
 
-Nếu một người không có quyền gõ lệnh (và gọi bot), bot trả lời đúng một câu (kèm tiếng Anh): "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé." Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**. Phần này cũng liệt kê người còn quyền ban quản lý mà đã rời nhóm điều khiển (ghi "không còn trong nhóm điều khiển"): bỏ dấu rồi bấm **Lưu vai trò** để lấy lại quyền. Rời nhóm Zalo không tự mất quyền.
+Nếu một người không có quyền gõ lệnh trong nhóm điều hành (và gọi Vinh), Vinh trả lời đúng một câu (kèm tiếng Anh):
+"Dạ việc này em cần anh chị quản lý giao mới làm được ạ. Anh/chị nhắn anh chị quản lý giúp em nhé." Trong nhóm lớp và
+nhóm phụ huynh, Vinh không trả lời ai không có quyền. Quyền xét theo tài khoản Zalo, không theo tên hiển thị: ai đổi
+tên thành "Thu Hà" cũng không có quyền gì. Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**.
+Phần này cũng liệt kê người còn quyền ban quản lý mà đã rời nhóm điều khiển (ghi "không còn trong nhóm điều khiển"):
+bỏ dấu rồi bấm **Lưu vai trò** để lấy lại quyền. Rời nhóm Zalo không tự mất quyền.
+
+### Vinh cư xử thế nào
+
+Chi tiết: [cách Vinh cư xử](../design/2026-12-19-vinh-conduct.md) (tiếng Anh).
+
+- **Ban quản lý ra lệnh ở đâu cũng được**: nhóm điều hành, nhắn riêng, kể cả nhóm lớp hay nhóm phụ huynh. Trong nhóm
+  có phụ huynh, Vinh vẫn làm, nhưng không đọc lại lệnh, không đưa mã #A và không nói chuyện nội bộ trước mặt phụ
+  huynh: chi tiết (kết quả, hay câu đọc lại chờ "đúng") Vinh nhắn riêng cho cô. Khi Vinh được phép nói trong nhóm đó,
+  Vinh chỉ nói một câu "Dạ vâng ạ, em nhắn cô chi tiết nhé."
+- **Giáo viên, trợ giảng, nhân viên**: ra lệnh trong nhóm điều hành (hoặc nhóm nhân viên cho việc của lớp mình). Hỏi
+  xem thông tin thì nhắn riêng cũng được. Việc thay đổi hay gửi đi mà nhắn riêng hoặc gõ trong nhóm lớp thì Vinh nhắc
+  nhẹ: "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
+- **Phụ huynh và học viên**: tin của họ không phải lệnh. Tin về học phí, hoàn tiền, khiếu nại hay lời lẽ nặng trong
+  nhóm phụ huynh: Vinh không trả lời và báo để một người trả lời trực tiếp. Mã #A/#G không bao giờ hiện trong nhóm
+  phụ huynh.
+- **Giọng nói**: với nhân viên thân thiện, dễ chịu; với phụ huynh lịch sự, chuyên nghiệp; với học viên nghiêm nhưng
+  thỉnh thoảng trêu nhẹ, không bao giờ chê điểm hay điểm yếu trước người khác.
 
 ## Trả lời mã #A (duyệt)
 
@@ -304,7 +365,7 @@ Bot không gửi gì cho gia đình qua một nhóm riêng khi chưa có ngườ
 
 Muốn xem lại các nhóm đang chờ, cô gõ `Nhóm chưa khớp`. Muốn bot đọc lại danh sách nhóm Zalo ngay, gõ `Đồng bộ nhóm`; bot trả lời ví dụ "Đã đồng bộ 40 nhóm: 1 nhóm mới, 0 nhóm đổi tên, 0 nhóm bot không còn trong." (kèm câu tiếng Anh).
 
-Khi "Sổ nhóm Zalo" còn ở mức nháp, các câu trả lời #G chưa có tác dụng.
+Nếu "Sổ nhóm Zalo" bị chuyển xuống mức nháp, các câu trả lời #G chưa có tác dụng.
 
 ## Đọc tin buổi sáng
 
@@ -312,8 +373,8 @@ Mỗi sáng 07:30 bot gửi một tin vào nhóm điều hành, ví dụ:
 
 ```
 Tin buổi sáng của Linglot, 21/12
-Bot: chạy bình thường; Zalo đã kết nối.
-Hôm qua bot đã gửi 12 tin.
+Máy chạy bình thường; Zalo đã kết nối.
+Hôm qua đã gửi 12 tin.
 Tin nháp hôm qua: 30
 - sổ nhóm Zalo: 30 tin
 Có 3 nhóm chưa có người xác nhận.
@@ -323,8 +384,8 @@ Thành viên mới trong phòng điều khiển (chưa được cấp quyền):
 - Cô Lan
 
 Linglot morning message, 21/12
-Bot is running normally; Zalo connected.
-Yesterday the bot sent 12 message(s).
+System is running normally; Zalo connected.
+Sent yesterday: 12 message(s).
 Drafts yesterday: 30
 - group registry: 30 messages
 3 group(s) still need someone to confirm them.
@@ -336,14 +397,14 @@ New members in the control room (no rights given yet):
 
 Cách đọc:
 
-- **Bot / Zalo**: bot có chạy bình thường không, Zalo có kết nối không.
-- **Hôm qua bot đã gửi**: tổng số tin thật đã gửi.
+- **Máy / Zalo**: máy có chạy bình thường không, Zalo có kết nối không.
+- **Hôm qua đã gửi**: tổng số tin thật đã gửi.
 - **Tin nháp hôm qua**: những gì bot đã soạn nhưng chưa gửi, theo từng tính năng. Xem chi tiết ở trang **Tính năng**.
 - **Nhóm chưa có người xác nhận**: trả lời các mã #G lúc 18:00.
 - **Cảnh báo từ lần trước**: việc đã xảy ra từ tin sáng hôm trước (bot dừng, một việc định kỳ bị bỏ qua…). Dòng bắt đầu bằng "Nghiêm trọng:" là sự cố lớn đã báo Tri qua Telegram; nếu Tri chưa nhắn gì, cô báo Tri. Xem chi tiết ở **Bảo trì**, phần "Lỗi và cảnh báo gần đây".
 - **Thành viên mới trong phòng điều khiển**: người mới vào nhóm điều hành, chưa có quyền. Nếu họ là ban quản lý, cô cấp quyền ở **Cài đặt**.
 
-Dù nhiều việc đến đâu cũng chỉ có một tin buổi sáng. Khi "Phòng điều khiển" còn ở mức nháp, tin buổi sáng cũng chỉ là bản nháp.
+Dù nhiều việc đến đâu cũng chỉ có một tin buổi sáng. Nếu "Phòng điều khiển" bị chuyển xuống mức nháp, tin buổi sáng cũng chỉ là bản nháp.
 
 ## Giai đoạn 1: nhịp tuần
 
@@ -421,7 +482,7 @@ Nếu một người trong ban của lớp (GV, TA, ban quản lý) đã tự đ
 
 - **Nháp**: chỉ soạn, không gửi gì, không ghi gì vào bảng tính. Bản nháp hiện ở trang Tính năng. Riêng lệnh nhập lịch và nhân viên khi còn nháp chỉ cho xem trước, không ghi.
 - **Cần duyệt**: bot hỏi người có quyền (ban quản lý ở phòng điều khiển, hoặc GV nhắn riêng với kế hoạch tuần) rồi mới gửi hay ghi.
-- **Tự động**: bot tự làm đúng giờ. Việc đã quá giờ đóng (ví dụ bot tắt từ 16:59 đến 17:03 chiều thứ 7 cho nhắc hạn nộp bài) thì **bỏ, không làm muộn**; việc bị bỏ được nêu tên trong tin buổi sáng hôm sau ("Việc bị bỏ qua khi bot tắt:").
+- **Tự động**: bot tự làm đúng giờ. Việc đã quá giờ đóng (ví dụ bot tắt từ 16:59 đến 17:03 chiều thứ 7 cho nhắc hạn nộp bài) thì **bỏ, không làm muộn**; việc bị bỏ được nêu tên trong tin buổi sáng hôm sau ("Việc bị bỏ qua khi máy tắt:").
 
 ### Tắt một tính năng
 

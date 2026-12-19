@@ -41,7 +41,7 @@ describe("channelContractChecks", () => {
     const { channel } = okChannel();
     const results = await channelContractChecks(channel, { canSend: false });
     expect(results.every((r) => r.ok)).toBe(true);
-    expect(results.filter((r) => r.skipped).map((r) => r.id)).toEqual(["event-shape", "send-shape", "react"]);
+    expect(results.filter((r) => r.skipped).map((r) => r.id)).toEqual(["event-shape", "send-shape", "react", "typing"]);
   });
 
   it("runs every check when allowed to send and given a way to deliver", async () => {
@@ -53,7 +53,24 @@ describe("channelContractChecks", () => {
       ["event-shape", true, false],
       ["send-shape", true, false],
       ["react", true, false],
+      ["typing", true, true], // this channel has no typing bubble
     ]);
+  });
+
+  it("shows the typing bubble in the test thread when the channel has one and may send", async () => {
+    const typed: string[] = [];
+    const { channel, deliver } = okChannel({
+      typing: (threadId: string) => {
+        typed.push(threadId);
+        return Promise.resolve();
+      },
+    });
+    const results = await channelContractChecks(channel, { canSend: true, testThreadId: "t", deliver });
+    expect(byId(results, "typing")).toMatchObject({ ok: true });
+    expect(byId(results, "typing")?.skipped).toBeUndefined();
+    expect(typed).toEqual(["t"]);
+    const refused = await channelContractChecks(okChannel({ typing: () => Promise.reject(new Error("refused")) }).channel, { canSend: true, testThreadId: "t", deliver });
+    expect(byId(refused, "typing")).toMatchObject({ ok: false });
   });
 
   it("fails the send and react checks when told it may send but given no test thread, without sending", async () => {

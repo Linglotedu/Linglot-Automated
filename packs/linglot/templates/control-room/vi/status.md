@@ -1,4 +1,4 @@
-Linglot {{state}} (phiên bản {{version}}).
+Máy {{state}} (phiên bản {{version}}).
 Zalo: {{zalo}}.
 Hàng đợi: {{queued}} tin chờ gửi, {{drafts}} tin nháp.
 Hôm nay đã gửi {{sentToday}} tin.

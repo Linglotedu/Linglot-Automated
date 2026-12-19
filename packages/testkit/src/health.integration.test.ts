@@ -5,8 +5,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  Archive, coreMigrations, createCoreMaintenance, defineFeature, definePack, migrate, migrateDatabase, openDatabase, runSelfTest,
-  type AlertInput, type Db, type FeatureDef,
+  applyOutboxLimits, Archive, coreMigrations, createCoreMaintenance, defineFeature, definePack, dropTestLimitOverrides, migrate, migrateDatabase,
+  offlinePlatform, openDatabase, runSelfTest, SMALL_OUTBOX_LIMITS, type AlertInput, type Db, type FeatureDef,
 } from "@linglot/core";
 import { FakeAi } from "./fake-ai.js";
 import { FakeClock } from "./fake-clock.js";
@@ -81,6 +81,47 @@ describe("runSelfTest", () => {
     expect(run.ok).toBe(false);
     expect(run.linesVi[0]).toContain("✓ Tính năng core-maintenance");
     expect(run.linesVi.join("\n")).toContain("✗ Tính năng demo: không nạp được.");
+  });
+});
+
+const overrides = (db: Db): { scope: string; path: string; set_by: string }[] =>
+  db.prepare("SELECT scope, path, set_by FROM settings_override ORDER BY scope, path").all() as { scope: string; path: string; set_by: string }[];
+
+describe("the machine's database keeps no test limits", () => {
+  it("offlinePlatform stores no override", () => {
+    const db = openDatabase(":memory:");
+    migrate(db, coreMigrations({ assetsRoot: coreRoot }), { clock, ownerOrder: ["core"] });
+    offlinePlatform(db, opts([]));
+    expect(overrides(db)).toEqual([]);
+    db.close();
+  });
+
+  it("migrate and self-test leave settings_override of the live database empty", async () => {
+    const db = makeDataDir([demo()]);
+    expect(overrides(db)).toEqual([]);
+    db.close();
+    expect((await runSelfTest({ ...opts([demo()]), dataDir: dir })).ok).toBe(true);
+    const live = openDatabase(join(dir, "db", "linglot.sqlite"));
+    migrateDatabase(live, opts([demo()]));
+    expect(overrides(live)).toEqual([]);
+    live.close();
+  });
+
+  it("migrate removes the test limits an earlier version left, and keeps what a person set", () => {
+    const db = makeDataDir([]);
+    const run = migrateDatabase(db, opts([]));
+    applyOutboxLimits(run.settings, SMALL_OUTBOX_LIMITS);
+    run.settings.setOverride("outbox", "globalPerMinute", 10, "admin-page", "faster");
+    run.settings.setOverride("core-maintenance", "archiveDays", 400, "tri", "test limits");
+    expect(overrides(db).filter((r) => r.set_by === "test").length).toBe(Object.keys(SMALL_OUTBOX_LIMITS).length - 1);
+
+    migrateDatabase(db, opts([]));
+    expect(overrides(db)).toEqual([
+      { scope: "core-maintenance", path: "archiveDays", set_by: "tri" },
+      { scope: "outbox", path: "globalPerMinute", set_by: "admin-page" },
+    ]);
+    expect(dropTestLimitOverrides(db)).toBe(0);
+    db.close();
   });
 });
 

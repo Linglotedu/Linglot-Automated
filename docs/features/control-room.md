@@ -35,7 +35,7 @@ Không phân biệt hoa thường, dấu:
 - "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng; bot nói đã hủy bao nhiêu tin.
 - "Dừng gửi" ("Stop sending"): dừng khẩn cấp, không cần duyệt. Bot hủy mọi đợt gửi hàng loạt đang chạy (báo mỗi đợt đã tới bao nhiêu nhóm) và giữ mọi tin khác trong hàng đợi; chỉ tin vào nhóm điều hành và tin nhắn riêng cho nhân viên vẫn đi (cài đặt `outbox.paused`). Tin gửi hàng loạt đang giữ tới sáng bị bỏ và được liệt kê trong câu trả lời, nên "Tiếp tục gửi" không bao giờ gửi lại chúng. Lệnh "Gửi các nhóm" bị từ chối. "Trạng thái" có dòng "Đang dừng gửi". Lệnh có tác dụng ở mọi chế độ trừ "tắt" (kể cả chế độ thử, vì tính năng khác có thể đang gửi) và luôn trả lời thành tiếng.
 - "Tiếp tục gửi" ("Resume sending"): xin ban quản lý duyệt (#A), duyệt xong thì bot gửi lại và các tin đang giữ đi tiếp. Khi bot không dừng gửi, bot nói vậy và không xin duyệt. Khi Phòng điều khiển ở chế độ thử, bot không xin duyệt được nên hướng dẫn chuyển sang "Tự động" trên Bảng điều khiển rồi gõ lại.
-- "Hướng dẫn", "Giúp", "Help".
+- "Hướng dẫn", "Giúp", "Help", hoặc "hướng dẫn <việc>" / "help <task>" (từ 19/12/2026): hướng dẫn dựng từ danh sách thao tác (lõi `guide.ts`), chỉ gồm việc người hỏi làm được ở chỗ đó; mọi nhân viên hỏi được. Hỏi tự nhiên ("Vinh ơi em làm được gì?", "làm sao để gửi thông báo cho cả lớp?") thì AI chọn lệnh này kèm chủ đề. Nơi ra lệnh và cách cư xử theo bảng quyền: [cách Vinh cư xử](../design/2026-12-19-vinh-conduct.md).
 
 **Người không có quyền.** Gõ một trong các lệnh ở nhóm điều hành hoặc nhóm thử nghiệm sẽ nhận đúng một câu từ chối lịch sự (không nhắc lại điều đã gõ, không trích dẫn tin). "Giúp" hay "Linglot, bạn làm được gì" từ người bình thường nhận phần hướng dẫn chung của bot.
 
@@ -45,19 +45,21 @@ Không phân biệt hoa thường, dấu:
 
 Mọi lệnh có cách gõ tiếng Anh: "Status"/"Bot status", "What was sent today" (thêm "class B1.7"), "Send to groups B1.7, B2.2: <nội dung>" (đích: mã lớp, "all main groups", "test group"), "Cancel held", "Help". Tin trả lời theo cài đặt `language.control` (mặc định tiếng Việt, một dòng trống, rồi tiếng Anh); mẫu tin nằm ở `templates/control-room/vi/` và `templates/control-room/en/`. Gõ sai một chút (thiếu dấu, sót Telex/VNI, sai một chữ, đảo hai từ) chỉ được hiểu khi tin gọi bot; tin không gọi bot phải đúng lệnh. Khi gọi bot: "Trạng thái", "Đã gửi gì", "Hướng dẫn" chạy luôn khi bot chắc, hỏi "Ý cô là “…”? Trả lời 'đúng'" (tiếng Anh: "Reply 'correct'") khi chưa chắc; "Gửi các nhóm" và "Hủy tin giữ" không bao giờ chạy khi đoán, bot chỉ nhắc cách gõ đúng. Nội dung thông báo luôn được gửi đúng như người gõ.
 
+Viết tự nhiên (từ 19/12/2026, lõi `natural.ts`): tin gọi Vinh ("Vinh ơi…", @Linglot, nhắn riêng) hoặc tin trong nhóm điều hành mà không khớp lệnh nào được AI loại nhanh chọn một trong các lệnh trên (mô tả cho AI nằm ở `description` của từng thao tác). "Trạng thái", "Đã gửi gì", "Hướng dẫn" (`readOnly`) chạy khi AI chắc từ 0,85; "Gửi các nhóm", "Hủy tin giữ", "Dừng gửi", "Tiếp tục gửi" luôn được đọc lại ("Cô muốn: …") và chỉ chạy khi chính người đó trả lời "đúng"; nội dung thông báo (`verbatim: ["text"]`) phải là nguyên văn. Xem hướng dẫn dùng hằng ngày, mục "Viết tự nhiên cũng được". Tài khoản xưng "em" thay Vinh (cài đặt `persona`).
+
 ## Tin nhắn mẫu
 
 Mẫu nằm trong `packs/linglot/templates/control-room/vi/`. Ví dụ (tên lớp, tên người là tên bịa):
 
 - Trả lời "Trạng thái":
   ```
-  Linglot chạy bình thường (phiên bản 2026.12.20-57).
+  Máy chạy bình thường (phiên bản 2026.12.20-57).
   Zalo: đã kết nối (Linglot).
   Hàng đợi: 0 tin chờ gửi, 3 tin nháp.
   Hôm nay đã gửi 5 tin.
   Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm.
   ```
-- Trả lời "Bot đã gửi gì hôm nay": "Hôm nay (21/12) bot đã gửi 14 tin:" rồi từng dòng "- trả lời lệnh: 9 tin", "- xin duyệt: 5 tin".
+- Trả lời "Đã gửi gì hôm nay": "Hôm nay (21/12) em đã gửi 14 tin:" rồi từng dòng "- trả lời lệnh: 9 tin", "- xin duyệt: 5 tin".
 - Bản xem trước khi gửi thông báo:
   ```
   Xem trước tin gửi tới 2 nhóm:
@@ -71,7 +73,7 @@ Mẫu nằm trong `packs/linglot/templates/control-room/vi/`. Ví dụ (tên l�
   #A1
   ```
 - Tiến độ: "Đã xử lý 2/4 nhóm, đang gửi tiếp." và "Gửi xong: 3/4 nhóm đã nhận tin. 1 nhóm chưa nhận (bị bỏ qua hoặc lỗi)."
-- Giữ tới sáng: "Bây giờ không kịp gửi xong trước 21:30 nên mình giữ tin đã duyệt, sẽ bắt đầu gửi lúc 07:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa."
+- Giữ tới sáng: "Bây giờ không kịp gửi xong trước 21:30 nên em giữ tin đã duyệt, sẽ bắt đầu gửi lúc 07:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa."
 - Từ chối người không có quyền: "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé."
 
 **Tin buổi sáng** (07:30, một tin vào nhóm điều hành): tình trạng bot, số tin hôm qua đã gửi, số tin nháp theo tính năng, số nhóm chưa có người xác nhận, các cảnh báo mức thông tin và lưu ý từ lần trước (cảnh báo nghiêm trọng trong một ngày qua đứng đầu, ghi "Nghiêm trọng:"), thành viên mới trong phòng điều khiển. Dù có 30 tin nháp vẫn chỉ một tin.
@@ -81,7 +83,7 @@ Từ Giai đoạn 1 tin còn thêm các mục sau, mục nào trống thì khôn
 - **Hôm nay**: các buổi học hôm nay, giờ học và tên GV ("B2.2: 20:00 (GV Cô Lan)").
 - **Kế hoạch chờ duyệt**: kế hoạch tuần đã soạn mà GV chưa duyệt.
 - **Hôm qua có việc làm muộn**: các việc làm muộn của hôm qua (link Zoom, báo cáo buổi học, kế hoạch tuần) chỉ nêu sự việc, kèm điều khoản, không có số tiền. Việc ghi nhận khi tính năng còn ở chế độ thử có thêm "(nháp)".
-- **Việc bị bỏ qua khi bot tắt**: các bước đã quá giờ lúc bot đang tắt nên bot không làm muộn (ví dụ nhắc hạn nộp bài thứ Bảy). Tìm lại tới 3 ngày và mỗi bước chỉ báo một lần.
+- **Việc bị bỏ qua khi máy tắt**: các bước đã quá giờ lúc bot đang tắt nên bot không làm muộn (ví dụ nhắc hạn nộp bài thứ Bảy). Tìm lại tới 3 ngày và mỗi bước chỉ báo một lần.
 - **Bảng tính**: bản nháp ghi bảng tính của hôm qua và các lần ghi chờ hơn 1 giờ chưa được.
 - **Chưa nhắn riêng được**: nhân viên mà bot chưa nhắn riêng được (xem tính năng `staff`).
 - **Họp hôm qua chưa có điểm danh**: buổi họp hôm qua đã mời mà chưa có ai nhập điểm danh.
@@ -100,7 +102,7 @@ Giờ trong các tin của phòng điều khiển lấy từ cài đặt của m
 
 ## Chế độ
 
-Bắt đầu ở shadow ("nháp"): mọi câu trả lời chỉ là bản nháp (xem trên trang quản trị), bot chưa nói gì và chưa xin duyệt gì. Việc cấp vai trò BQL lần đầu và quản trị viên từ tệp cấu hình vẫn được làm ở shadow (nếu không thì không ai dùng được để kiểm tra). Chuyển sang `auto` trên trang quản trị sau lần kiểm tra đầu tiên; tính năng chỉ viết vào nhóm điều hành, nhóm thử nghiệm và (khi được duyệt, sau giai đoạn thử) các nhóm chính. Ở chế độ `confirm`, "Trạng thái", "Đã gửi gì", "Hướng dẫn" vẫn trả lời ngay; gửi thông báo chỉ cần đúng một lần duyệt (bản xem trước). Bước gửi thật luôn cần ban quản lý duyệt, kể cả ở `auto`.
+Bắt đầu ở `auto` ("tự động", `managementOnly`): tính năng chỉ viết vào nhóm điều hành, nhóm thử nghiệm, tin nhắn riêng với ban quản lý và (chỉ khi được duyệt #A, sau giai đoạn thử) các nhóm chính, nên bản nháp không bảo vệ ai mà chỉ làm bot như không trả lời. Gửi thông báo vẫn cần duyệt #A, giai đoạn thử vẫn chỉ gửi vào nhóm thử nghiệm, giờ im lặng vẫn áp dụng. Nếu chuyển xuống shadow ("nháp") trên trang quản trị: mọi câu trả lời chỉ là bản nháp, bot chưa nói gì và chưa xin duyệt gì; việc cấp vai trò BQL lần đầu và quản trị viên từ tệp cấu hình vẫn được làm. Ở chế độ `confirm`, "Trạng thái", "Đã gửi gì", "Hướng dẫn" vẫn trả lời ngay; gửi thông báo chỉ cần đúng một lần duyệt (bản xem trước). Bước gửi thật luôn cần ban quản lý duyệt, kể cả ở `auto`.
 
 ## Có thể sai ở đâu
 

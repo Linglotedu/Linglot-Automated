@@ -51,7 +51,7 @@ Mẫu nằm trong `packs/linglot/templates/group-registry/vi/`.
 
 ## Chế độ
 
-Bắt đầu ở "nháp" (shadow): bot vẫn đồng bộ và phân loại nhóm, nhưng tin xác nhận và các câu trả lời chỉ là bản nháp (xem ở mục Tính năng của trang quản trị), các câu trả lời #G không có tác dụng, danh sách lớp chỉ được mô tả chứ không cập nhật.
+Bắt đầu ở "tự động" (`auto`, `managementOnly`): tính năng chỉ viết vào nhóm điều hành và nhóm thử nghiệm. Nếu chuyển xuống "nháp" (shadow): bot vẫn đồng bộ và phân loại nhóm, nhưng tin xác nhận và các câu trả lời chỉ là bản nháp (xem ở mục Tính năng của trang quản trị), các câu trả lời #G không có tác dụng, danh sách lớp chỉ được mô tả chứ không cập nhật.
 
 **Vai trò trong nhóm riêng.** Đoán học sinh (hs) hay phụ huynh (ph) từ tên hiển thị và cách xưng hô; chỉ đọc tin nhắn khi trung tâm đã bật lưu nội dung tin nhắn gia đình cho lớp đó. Dưới 0,7 là "chưa rõ". Chỉ là thông tin tham khảo ở giai đoạn 0.
 

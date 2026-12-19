@@ -1,0 +1,4 @@
+{ "label": { "vi": "Dừng gửi", "en": "Stop sending" }, "description": { "vi": "Dừng ngay mọi tin đang gửi.", "en": "Stops every message being sent." },
+  "example": { "vi": "dừng gửi", "en": "stop sending" }, "natural": { "vi": "Vinh tạm dừng hết đi", "en": "pause everything" },
+  "next": { "vi": "Gõ đúng câu lệnh thì {{me}} làm ngay.", "en": "Typed exactly, I do it at once." },
+  "where": { "vi": "nhắn riêng, nhóm điều hành", "en": "direct message, control group" } }

@@ -26,6 +26,7 @@ async function exclusive<T>(ctx: Ctx, name: string, busy: Bi, fn: () => Promise<
 export const syncAction = defineAction({
   id: "registry.sync",
   feature: FEATURE_ID,
+  description: { vi: "Đồng bộ danh sách nhóm Zalo của Linglot với bảng lớp (tìm nhóm mới, nhóm đổi tên).", en: "Syncs Linglot's list of Zalo groups with the class sheet (finds new and renamed groups)." },
   args: z.object({ nonce }),
   permission: ["scheduler", "role:bql", "role:staff"],
   idempotencyKey: (a) => a.nonce,
@@ -43,6 +44,8 @@ export const syncAction = defineAction({
 export const listUnmatchedAction = defineAction({
   id: "registry.listUnmatched",
   feature: FEATURE_ID,
+  description: { vi: "Liệt kê các nhóm Zalo chưa khớp với lớp nào.", en: "Lists the Zalo groups not matched to any class yet." },
+  readOnly: true,
   args: z.object({ nonce }),
   permission: ["role:bql", "role:staff"],
   // Read-only: no approval in confirm mode, and it may run on a confident guess of a mistyped "nhóm chưa khớp".
@@ -54,6 +57,8 @@ export const listUnmatchedAction = defineAction({
 export const importRosterAction = defineAction({
   id: "registry.importRoster",
   feature: FEATURE_ID,
+  grounded: ["classId"],
+  description: { vi: "Nhập danh sách học sinh của một lớp từ bảng tính. classId: mã lớp, ví dụ B2.2.", en: "Imports a class's student list from the spreadsheet. classId: the class code, e.g. B2.2." },
   args: z.object({ classId: zClassId, nonce }),
   permission: ["scheduler", "role:bql"],
   scope: (a) => a.classId,
@@ -68,7 +73,7 @@ export const importRosterAction = defineAction({
       // A later import changes students: it goes to the control room for approval, never to anywhere else.
       if (controlRoom(ctx, { vi: `duyệt thay đổi danh sách lớp ${a.classId}`, en: `approving the changed list of class ${a.classId}` }) === undefined) {
         return {
-          vi: `Danh sách lớp ${a.classId} có thay đổi nhưng chưa chọn nhóm điều hành nên mình chưa hỏi duyệt được.`,
+          vi: `Danh sách lớp ${a.classId} có thay đổi nhưng chưa chọn nhóm điều hành nên {{me}} chưa hỏi duyệt được.`,
           en: `The list of class ${a.classId} has changed, but no control group is chosen, so I could not ask for approval.`,
         };
       }
@@ -84,6 +89,8 @@ export const importRosterAction = defineAction({
 export const applyRosterAction = defineAction({
   id: "registry.applyRoster",
   feature: FEATURE_ID,
+  // A step of "nhập danh sách" (its rows come from the import), never a command of its own.
+  internal: true,
   args: z.object({ classId: zClassId, gen: z.number().int().min(0), rows: z.array(z.object({ name: z.string().min(1), row: z.number().int().min(1) })).min(1), summary: zBi }),
   permission: ["scheduler", "role:bql"],
   scope: (a) => a.classId,

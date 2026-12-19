@@ -180,7 +180,7 @@ describe("pipeline", () => {
     say({ msgId: "m2", text: "bottle of water" });
     await settle();
     expect(channel.sent).toHaveLength(1);
-    expect(texts()[0]).toContain("Mình là trợ lý Linglot");
+    expect(texts()[0]).toContain("Em là Vinh ở Linglot");
     expect(texts()[0]).toContain("x/status");
   });
 

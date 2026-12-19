@@ -549,7 +549,7 @@ export async function importRoster(ctx: Ctx, classId: string): Promise<RosterRun
   if (rows.length === 0) {
     return {
       status: "empty",
-      message: { vi: `Không thấy học sinh nào trong tab DANH SÁCH của lớp ${classId}. Mình giữ nguyên danh sách cũ.`, en: `No students found in the DANH SÁCH tab of class ${classId}. I am keeping the old list.` },
+      message: { vi: `Không thấy học sinh nào trong tab DANH SÁCH của lớp ${classId}. {{Me}} giữ nguyên danh sách cũ.`, en: `No students found in the DANH SÁCH tab of class ${classId}. I am keeping the old list.` },
     };
   }
   const existing = ctx.pack.students.list(classId);

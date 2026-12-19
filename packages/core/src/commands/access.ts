@@ -1,0 +1,133 @@
+import type { GroupRecord } from "../directory/directory.js";
+import type { Pinned, ThreadClass } from "../pipeline/relevance.js";
+import type { PermissionRule } from "./types.js";
+
+/**
+ * The access layers: who may ask the account (Vinh) for which kind of action, and where. ONE table, here; the same
+ * table is in docs/design/2026-12-19-vinh-conduct.md. The pipeline asks `placeVerdict` before it runs anything a
+ * person asked for; the command bus still checks each action's own `permission` (this table never lets anyone do
+ * more than their roles allow, it only decides where and how a permitted action is handled).
+ *
+ * Identity is always the Zalo id and the role table (`dir_roles`, plus a person's role in a family group), never the
+ * display name: someone who renames themselves "Thu Hà" is still "unknown".
+ */
+
+/** How far an action reaches. Declared on an action (`ActionDef.reach`), else derived by `reachOf`. */
+export type Reach = "read" | "thread" | "class" | "multi" | "system";
+export const REACH_ORDER: readonly Reach[] = ["read", "thread", "class", "multi", "system"];
+
+/** A person's rank, highest first. Only the highest role a person holds counts. */
+export type Rank = "admin" | "bql" | "chuyen_mon" | "gv" | "ta" | "staff" | "parent" | "student" | "unknown";
+export const RANK_ORDER: readonly Rank[] = ["admin", "bql", "chuyen_mon", "gv", "ta", "staff", "parent", "student", "unknown"];
+
+/** Where a message was written: the pipeline's thread class. */
+export type Place = ThreadClass;
+export const PLACES: readonly Place[] = ["dm", "control", "test", "staff", "main", "private", "one_to_one", "unknown"];
+
+/**
+ * - `run`: handle it here as usual (read-backs, approvals and trial mode apply as always).
+ * - `private`: carried out, but nothing internal is shown in front of the families: one short, natural line here
+ *   ("Dạ vâng ạ, em nhắn cô chi tiết nhé.") and the rest by direct message: the answer, the result, or the read-back
+ *   that waits for 'đúng' when the command was written in free words. Approval codes go to the control room as always.
+ * - `redirect`: ask the person, as a colleague would, to bring it to the shared group (control group, or the staff
+ *   group for staff-level actions) so the higher-ups see what is asked.
+ * - `refuse`: one polite sentence (internal places only).
+ * - `silent`: nothing (parents' and students' messages are not commands).
+ */
+export type Verdict = "run" | "private" | "redirect" | "refuse" | "silent";
+
+/** The highest reach each rank may ask for at all. Above it: `refuse` in internal places, `silent` elsewhere. */
+export const RANK_CEILING: Record<Rank, Reach | undefined> = {
+  admin: "system",
+  bql: "system",
+  chuyen_mon: "multi",
+  gv: "class",
+  ta: "class",
+  staff: "read",
+  parent: undefined,
+  student: undefined,
+  unknown: undefined,
+};
+
+/** Places where families read along: the account never handles a command in front of them. */
+export const FAMILY_PLACES: readonly Place[] = ["main", "private", "one_to_one", "unknown"];
+export const isFamilyPlace = (p: Place): boolean => FAMILY_PLACES.includes(p);
+
+/** The places where commands belong ("commandable"): the control and test groups. */
+const COMMAND_PLACES: readonly Place[] = ["control", "test"];
+
+const atMost = (reach: Reach, ceiling: Reach): boolean => REACH_ORDER.indexOf(reach) <= REACH_ORDER.indexOf(ceiling);
+const small = (reach: Reach): boolean => atMost(reach, "class");
+
+const MANAGEMENT: readonly Rank[] = ["admin", "bql"];
+const STAFF: readonly Rank[] = ["chuyen_mon", "gv", "ta", "staff"];
+
+/**
+ * The table. Read it as: rank (management / staff / everyone else) × place × reach → verdict.
+ *
+ * | who \ where            | DM                 | control, test | staff group                  | class main, family private, 1-1, unknown |
+ * |------------------------|--------------------|---------------|------------------------------|------------------------------------------|
+ * | admin, BQL             | run                | run           | run                          | private (carried out; details by DM)     |
+ * | chuyên môn, GV, TA,    | read → run;        | run           | run; multi/system → redirect | read → private; others → redirect        |
+ * | other staff            | others → redirect  |               |                              | (discreet)                               |
+ * | parent, student,       | silent             | refuse        | refuse                       | silent                                   |
+ * | unknown                |                    |               |                              |                                          |
+ *
+ * Management may command anywhere: the place never stops them, it only decides what is said where.
+ * Staff are further capped by `RANK_CEILING` (chuyên môn up to multi-group, GV and TA up to their class, other staff
+ * read-only): above it `refuse` in internal places, `silent` in family places.
+ */
+export function placeVerdict(rank: Rank, place: Place, reach: Reach): Verdict {
+  const family = isFamilyPlace(place);
+  const ceiling = RANK_CEILING[rank];
+  if (ceiling === undefined || !atMost(reach, ceiling)) {
+    if (family || (place === "dm" && ceiling === undefined)) return "silent";
+    return "refuse";
+  }
+  if (MANAGEMENT.includes(rank)) {
+    return family ? "private" : "run";
+  }
+  if (STAFF.includes(rank)) {
+    if (COMMAND_PLACES.includes(place)) return "run";
+    if (place === "staff") return small(reach) ? "run" : "redirect";
+    if (place === "dm") return reach === "read" ? "run" : "redirect";
+    return reach === "read" ? "private" : "redirect";
+  }
+  return family || place === "dm" ? "silent" : "refuse";
+}
+
+/** Role names (as stored in `dir_roles` and group membership) → rank. */
+const ROLE_RANK: Record<string, Rank> = {
+  admin: "admin", bql: "bql", chuyen_mon: "chuyen_mon", gv: "gv", ta: "ta", staff: "staff", ph: "parent", hs: "student",
+};
+
+/** The highest rank among a person's roles; "unknown" without any. */
+export function rankOf(roles: Iterable<string>): Rank {
+  let best = RANK_ORDER.length - 1;
+  for (const r of roles) {
+    const rank = ROLE_RANK[r];
+    if (rank !== undefined) best = Math.min(best, RANK_ORDER.indexOf(rank));
+  }
+  return RANK_ORDER[best] as Rank;
+}
+
+/**
+ * An action's reach: its own `reach`, else from its flags. Read-only → "read"; a command limited to the person's own
+ * class (`role:x(own-class)` rules) → "class"; anything else → "multi" (the safe side: never handled in front of
+ * families, and above the ceiling of GV and TA).
+ */
+export function reachOf(a: { reach?: Reach; readOnly?: boolean; permission: PermissionRule[] }): Reach {
+  if (a.reach) return a.reach;
+  if (a.readOnly) return "read";
+  if (a.permission.length > 0 && a.permission.every((p) => p === "scheduler" || p.endsWith("(own-class)"))) return "class";
+  return "multi";
+}
+
+/** The place of a requester's thread: a direct message (thread = the person, not a group), a pinned group, or the group's kind. */
+export function placeOf(threadId: string, zaloId: string, group: GroupRecord | null, pinned: Pinned): Place {
+  if (threadId === pinned.controlGroupId) return "control";
+  if (threadId === pinned.testGroupId) return "test";
+  if (threadId === zaloId && group === null) return "dm";
+  if (!group || group.kind === "control" || group.kind === "test") return "unknown";
+  return group.kind;
+}

@@ -1,0 +1,4 @@
+{ "missed": "", "none": false, "more": 0, "sample": { "vi": "Trạng thái", "en": "Status" }, "items": [
+  { "label": { "vi": "Trạng thái", "en": "Status" }, "example": { "vi": "trạng thái", "en": "status" } },
+  { "label": { "vi": "Gửi các nhóm", "en": "Send to groups" }, "example": { "vi": "gửi các nhóm B1.7: Mai lớp nghỉ", "en": "send to groups B1.7: no class tomorrow" } }
+] }

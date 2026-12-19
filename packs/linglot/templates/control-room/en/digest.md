@@ -1,6 +1,6 @@
 Linglot morning message, {{date}}
-Bot {{state}}; Zalo {{zalo}}.
-Yesterday the bot sent {{sentYesterday}} message(s).
+System {{state}}; Zalo {{zalo}}.
+Sent yesterday: {{sentYesterday}} message(s).
 {{#if draftTotal}}Drafts yesterday: {{draftTotal}}
 {{#each draftLines}}- {{this}}
 {{/each}}{{/if}}{{#if noDrafts}}No drafts yesterday.
@@ -15,7 +15,7 @@ Yesterday the bot sent {{sentYesterday}} message(s).
 {{#each planLines}}- {{this}}
 {{/each}}{{/if}}{{#if lateLines}}Yesterday, late steps:
 {{#each lateLines}}- {{this}}
-{{/each}}{{/if}}{{#if skippedLines}}Steps skipped while the bot was off:
+{{/each}}{{/if}}{{#if skippedLines}}Steps skipped while the machine was off:
 {{#each skippedLines}}- {{this}}
 {{/each}}{{/if}}{{#if sheetLines}}Spreadsheets:
 {{#each sheetLines}}- {{this}}

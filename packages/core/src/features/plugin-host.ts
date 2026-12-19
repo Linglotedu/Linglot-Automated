@@ -7,6 +7,8 @@ import { ModeRegistry } from "../commands/modes.js";
 import { RuleIntentResolver } from "../commands/intent.js";
 import { registerCommandSettings } from "../commands/settings.js";
 import { MODE_ORDER } from "../commands/types.js";
+import { placeOf, rankOf } from "../commands/access.js";
+import { buildGuide } from "../commands/guide.js";
 import { openDatabase, type Db } from "../db/database.js";
 import { createdTables, lintAdditive, lintFeatureTables } from "../db/additive-lint.js";
 import { migrate, MigrationError, type Migration } from "../db/migrate.js";
@@ -18,7 +20,7 @@ import { currentCorrelationId, newCorrelationId } from "../log/correlation.js";
 import { Broadcasts } from "../outbox/broadcast.js";
 import { Drafts } from "../outbox/drafts.js";
 import { Outbox } from "../outbox/outbox.js";
-import { applyOutboxLimits, registerOutboxSettings, SMALL_OUTBOX_LIMITS } from "../outbox/settings.js";
+import { registerOutboxSettings } from "../outbox/settings.js";
 import { coreMigrations } from "../settings/core-migrations.js";
 import { loadDefaultsYaml, SettingsRegistry } from "../settings/settings.js";
 import type { AiClient } from "../ai/types.js";
@@ -273,7 +275,13 @@ export class PluginHost {
     if (seenIds.has(def.id)) return reject(`Mã tính năng "${def.id}" bị trùng.`, `The feature id "${def.id}" is used twice.`);
     const longer = allIds.find((o) => o.startsWith(`${def.id}-`));
     if (longer) return reject(`Mã tính năng "${def.id}" là phần đầu của mã "${longer}", nên hai tính năng có thể dùng chung tên bảng.`, `The feature id "${def.id}" is the start of "${longer}", so the two features could share table names.`);
-    if (def.defaultMode !== "shadow") return reject(`Tính năng phải khởi động ở chế độ shadow, không phải "${def.defaultMode}".`, `A feature must start in shadow mode, not "${def.defaultMode}".`);
+    const startsAuto = def.defaultMode === "auto" && def.managementOnly === true;
+    if (def.defaultMode !== "shadow" && !startsAuto) {
+      return reject(
+        `Tính năng phải khởi động ở chế độ shadow (hoặc auto nếu chỉ gửi cho ban quản lý), không phải "${def.defaultMode}".`,
+        `A feature must start in shadow mode (or auto when it writes only to the management), not "${def.defaultMode}".`,
+      );
+    }
     if (def.maxMode !== undefined && rank(def.maxMode) < rank(def.defaultMode)) return reject(`Chế độ tối đa "${def.maxMode}" thấp hơn chế độ mặc định.`, `The highest mode "${def.maxMode}" is below the default mode.`);
 
     const actionIds = new Set<string>();
@@ -427,6 +435,15 @@ export class PluginHost {
       ai: p.ai,
       ask: this.modalAsk(id),
       directory: p.directory,
+      guide: (r, o) => {
+        const person = r.kind === "person";
+        return buildGuide({
+          allowed: p.commands.summaries(r), info: (x) => p.commands.info(x), intent: (x) => p.intents.info(x),
+          rank: person ? rankOf(p.directory.rolesOf(r.zaloId).map((x) => x.role)) : "admin",
+          place: person ? placeOf(r.threadId, r.zaloId, p.directory.group(r.threadId), p.pinned()) : "control",
+          ...(o?.topic ? { topic: o.topic } : {}), ...(o?.self ? { self: o.self } : {}), templatesDir: join(p.assetsRoot, "templates"),
+        });
+      },
       schedule,
       settings: { get: <T,>(classId?: string) => p.settings.effective<T>(id, classId) },
       log,
@@ -492,14 +509,14 @@ export type OfflinePlatformOptions = {
 
 /**
  * A platform on `db` that can load features but sends and schedules nothing (self-test, migrate, listing). The
- * caller has migrated the core schema. Registers the outbox and command settings with small outbox limits.
+ * caller has migrated the core schema. Registers the outbox and command settings and stores nothing: it often runs on a
+ * machine's real database (migrate, self-test), so it must never leave an override behind.
  */
 export function offlinePlatform(db: Db, o: OfflinePlatformOptions): Platform {
   const clock = o.clock;
   const settings = new SettingsRegistry(db, { now: () => clock.now(), logger: o.log });
   registerOutboxSettings(settings);
   registerCommandSettings(settings);
-  applyOutboxLimits(settings, SMALL_OUTBOX_LIMITS);
   const directory = new Directory(db, clock);
   const modes = new ModeRegistry(db, { clock, directory });
   const outbox = new Outbox(db, { clock, settings, modeOf: (f) => modes.get(f) });

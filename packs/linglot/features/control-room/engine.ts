@@ -29,11 +29,11 @@ export const settingsOf = (ctx: Ctx): ControlRoomSettings => ctx.settings.get<Co
 
 /** Said to anyone without the BQL or admin role. It never repeats what they asked for. */
 export const REFUSAL: Bi = {
-  vi: "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé.",
-  en: "Only the management can do this. Please ask someone in the management team.",
+  vi: "Dạ việc này {{me}} cần anh chị quản lý giao mới làm được ạ. {{You}} nhắn anh chị quản lý giúp {{me}} nhé.",
+  en: "I can only do this when the management asks. Please check with someone in the management.",
 };
 export const WRONG_PLACE: Bi = {
-  vi: "Lệnh này chỉ dùng trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho mình nhé.",
+  vi: "Lệnh này chỉ dùng trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho {{me}} nhé.",
   en: "This command works only in the control group, the test group or a direct message to me.",
 };
 export const TRIAL_NOTE: Bi = { vi: "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm", en: "Trial phase: messages go to the test group only" };
@@ -43,11 +43,11 @@ export const TRIAL_REFUSAL: Bi = {
 };
 /** Said while sending is stopped ("dừng gửi"), to anything that would send outside the control room. */
 export const STOPPED_REFUSAL: Bi = {
-  vi: "Bot đang dừng gửi nên chưa gửi tin này. Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt), rồi gõ lại lệnh.",
+  vi: "{{Me}} đang dừng gửi nên chưa gửi tin này. Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt), rồi gõ lại lệnh.",
   en: "Sending is stopped, so this message was not sent. To send again, type “resume sending” (the management must approve), then type the command again.",
 };
 const BAD_TARGET: Bi = {
-  vi: 'Mình chưa hiểu bạn muốn gửi vào nhóm nào. Bạn ghi mã lớp (ví dụ B1.7, B2.2), "tất cả nhóm chính" hoặc "nhóm thử nghiệm" nhé.',
+  vi: '{{Me}} chưa hiểu bạn muốn gửi vào nhóm nào. Bạn ghi mã lớp (ví dụ B1.7, B2.2), "tất cả nhóm chính" hoặc "nhóm thử nghiệm" nhé.',
   en: 'I could not tell which groups to send to. Write class codes (for example B1.7, B2.2), "all main groups" or "test group".',
 };
 
@@ -161,8 +161,8 @@ function stoppedLine(ctx: Ctx): Bi {
   if (!s) return same("");
   const at = timeDay(s.at);
   return {
-    vi: `Đang dừng gửi (từ ${at}): bot chỉ gửi vào nhóm điều hành. Gõ “tiếp tục gửi” để gửi lại.`,
-    en: `Sending is stopped (since ${at}): the bot writes only to the control group. Type “resume sending” to send again.`,
+    vi: `Đang dừng gửi (từ ${at}): {{me}} chỉ gửi vào nhóm điều hành. Gõ “tiếp tục gửi” để gửi lại.`,
+    en: `Sending is stopped (since ${at}): I write only to the control group. Type “resume sending” to send again.`,
   };
 }
 
@@ -235,8 +235,8 @@ export function stopSendingText(results: { sent: number; total: number }[], held
     ? { vi: "Muốn gửi lại: chuyển “Phòng điều khiển” sang “Tự động” (Bảng điều khiển, mục Tính năng) rồi gõ “tiếp tục gửi” (cần ban quản lý duyệt).", en: "To send again: switch “Control room” to “Auto” (dashboard, Features), then type “resume sending” (the management must approve)." }
     : { vi: "Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt).", en: "To send again, type “resume sending” (the management must approve)." };
   return {
-    vi: ["Đã dừng gửi: bot không gửi tin nào nữa, trừ vào nhóm điều hành.", ...lines.map((l) => l.vi), resume.vi].join("\n"),
-    en: ["Sending stopped: the bot sends nothing more, except to the control group.", ...lines.map((l) => l.en), resume.en].join("\n"),
+    vi: ["Đã dừng gửi: {{me}} không gửi tin nào nữa, trừ vào nhóm điều hành.", ...lines.map((l) => l.vi), resume.vi].join("\n"),
+    en: ["Sending stopped: I send nothing more, except to the control group.", ...lines.map((l) => l.en), resume.en].join("\n"),
   };
 }
 
@@ -278,8 +278,8 @@ export function sentTodayText(ctx: Ctx, classId: string | undefined): Bi {
   const day = dayMonth(now);
   return render(ctx, "sent-today", {
     head: total === 0
-      ? { vi: `Hôm nay (${day}) bot chưa gửi tin nào.`, en: `Today (${day}) the bot has not sent anything yet.` }
-      : { vi: `Hôm nay (${day}) bot đã gửi ${total} tin:`, en: `Today (${day}) the bot sent ${total} message${total === 1 ? "" : "s"}:` },
+      ? { vi: `Hôm nay (${day}) {{me}} chưa gửi tin nào.`, en: `Today (${day}) I have not sent anything yet.` }
+      : { vi: `Hôm nay (${day}) {{me}} đã gửi ${total} tin:`, en: `Today (${day}) I sent ${total} message${total === 1 ? "" : "s"}:` },
     lines,
   });
 }
@@ -316,7 +316,7 @@ export function resolveTargets(ctx: Ctx, folded: string): Resolved {
         return {
           ok: false,
           reason: {
-            vi: "Chưa chọn nhóm thử nghiệm (Bảng điều khiển, mục Cài đặt, ô “Nhóm thử nghiệm”) nên mình chưa gửi được.",
+            vi: "Chưa chọn nhóm thử nghiệm (Bảng điều khiển, mục Cài đặt, ô “Nhóm thử nghiệm”) nên {{me}} chưa gửi được.",
             en: "No test group is chosen yet (dashboard, Settings, “Test group”), so I could not send.",
           },
         };
@@ -335,7 +335,7 @@ export function resolveTargets(ctx: Ctx, folded: string): Resolved {
     return {
       ok: false,
       reason: {
-        vi: `Mình chưa thấy ${missing.map((m) => m.vi).join(", ")} nên chưa gửi gì. Bạn kiểm tra lại giúp mình nhé.`,
+        vi: `{{Me}} chưa thấy ${missing.map((m) => m.vi).join(", ")} nên chưa gửi gì. Bạn kiểm tra lại giúp {{me}} nhé.`,
         en: `I cannot find ${missing.map((m) => m.en).join(", ")}, so nothing was sent. Please check.`,
       },
     };
@@ -435,8 +435,8 @@ function heldRefusal(ctx: Ctx, j: BroadcastJob): Bi | undefined {
 export function dropDueHeldAfterRestore(ctx: Ctx, now: Date): number {
   const rows = ctx.db.prepare("SELECT nonce, payload FROM f_control_room_held WHERE release_at <= ?").all(now.toISOString()) as { nonce: string; payload: string }[];
   const reason: Bi = {
-    vi: "bot vừa được khôi phục từ bản sao lưu và tin này đã tới giờ gửi, nên có thể đã được gửi rồi; xem trong nhóm, nếu chưa có thì gửi lại bằng lệnh",
-    en: "the bot was just restored from a backup and this message was already due, so it may have gone out; check the groups, and send it again with the command if it has not",
+    vi: "máy vừa được khôi phục từ bản sao lưu và tin này đã tới giờ gửi, nên có thể đã được gửi rồi; xem trong nhóm, nếu chưa có thì gửi lại bằng lệnh",
+    en: "the machine was just restored from a backup and this message was already due, so it may have gone out; check the groups, and send it again with the command if it has not",
   };
   for (const r of rows) {
     ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(r.nonce);
@@ -484,7 +484,7 @@ export function releaseHeld(ctx: Ctx): void {
         startBroadcast(ctx, j);
       })();
       for (const w of j.where) {
-        ctx.send({ ...w, text: "Đã tới giờ gửi: mình bắt đầu gửi tin đã duyệt trước đó.", textEn: "It is time: I am starting to send the message approved earlier." }, { idempotencyKey: `control-release:${r.nonce}:${w.threadId}` });
+        ctx.send({ ...w, text: "Đã tới giờ gửi: {{me}} bắt đầu gửi tin đã duyệt trước đó.", textEn: "It is time: I am starting to send the message approved earlier." }, { idempotencyKey: `control-release:${r.nonce}:${w.threadId}` });
       }
     } catch (err) {
       ctx.log.warn({ err: msgOf(err), tries: r.tries + 1 }, "held broadcast could not be started");
@@ -495,7 +495,7 @@ export function releaseHeld(ctx: Ctx): void {
           titleEn: "A held message could not be sent",
           detailEn: "Linglot tried several times to start sending an approved, held message and could not, so it dropped it. Type the command again if it still needs to go out.",
         });
-        drop({ vi: "mình đã thử nhiều lần mà không bắt đầu gửi được", en: "I tried several times and could not start sending it" });
+        drop({ vi: "đã thử nhiều lần mà không bắt đầu gửi được", en: "tried several times and could not start sending it" });
       } else {
         ctx.db.prepare("UPDATE f_control_room_held SET tries = tries + 1 WHERE nonce = ?").run(r.nonce);
       }

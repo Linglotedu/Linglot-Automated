@@ -93,7 +93,7 @@ Following AGENTS.md, the assistant works through these steps:
 7. **Publishes it on GitHub** (the website where Tri keeps the source code and the bot's releases) and checks that the new version was built. If the automatic checks fail, the assistant must fix that before anything else.
 8. **Explains to you** what changed and what you will see.
 
-A new feature always starts at the **drafts** level: during the first week the bot only writes drafts and sends nothing to anyone.
+A new feature that writes to families or staff always starts at the **drafts** level: during the first week the bot only writes drafts and sends nothing to anyone. A feature that only writes to the management (the control group, the test group, messages to the management, alerts) starts at **automatic**.
 
 ## How you approve
 

@@ -3,15 +3,15 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
+  Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, migrate, MigrationError, ModeRegistry, Limiter,
-  openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
+  openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, NaturalResolver, IntentLog, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
 } from "@linglot/core";
-import { aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
+import { AI_PROMPTS_DIR, aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
 import { KNOWN_SECRET_NAMES, type Host } from "@linglot/host";
 import { createLauncherLink, type LauncherLink } from "./launcher-link.js";
 import { acquireBotLock, type BotLock } from "./lock.js";
@@ -386,6 +386,8 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     });
     const broken = base.failures[0];
     if (broken) throw new MigrationError(broken.owner, broken.id, broken.error);
+    const testLimits = dropTestLimitOverrides(db);
+    if (testLimits > 0) logger.warn({ rows: testLimits }, "removed outbox test limits left on this database");
     if (!existsSync(join(dataDir, DB_MARKER))) writeFileSync(join(dataDir, DB_MARKER), `${clock.now().toISOString()}\n`);
     heartbeat.beat(); // migrations can be long: show we are still starting
 
@@ -451,7 +453,8 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     } else {
       const gateway = createAiGateway({
         db, clock, settings, getSecret, log: logger, events,
-        promptsRoot: join(o.assetsRoot, "prompts"),
+        // A bundle carries the prompts in its assets; a development checkout reads the AI package's own folder.
+        promptsRoot: existsSync(join(o.assetsRoot, "prompts")) ? join(o.assetsRoot, "prompts") : AI_PROMPTS_DIR,
         mediaRoot: join(dataDir, "media"),
         ...(o.fetchImpl ? { fetchImpl: o.fetchImpl } : {}),
       });
@@ -483,9 +486,26 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       view: () => ({ directory, pinned, settings, now: () => clock.now() }),
       approvalHours: () => settings.effective<{ approvalHours: number }>("commands").approvalHours,
     });
-    const commandSettings = (): { fuzzyConfident: number; fuzzySuggest: number; suggestionMinutes: number } =>
-      settings.effective<{ fuzzyConfident: number; fuzzySuggest: number; suggestionMinutes: number }>("commands");
+    const commandSettings = (): CommandSettings => settings.effective<CommandSettings>("commands");
     const intents = new RuleIntentResolver([], () => ({ confident: commandSettings().fuzzyConfident, suggest: commandSettings().fuzzySuggest }));
+    // Natural-language commands: the fast AI tier picks among the person's own commands when no rule matched (§6.3 step 6).
+    const intentLog = new IntentLog(db, clock);
+    const natural = new NaturalResolver({
+      ai, clock, log: logger,
+      action: (id) => commands.info(id),
+      intent: (id) => intents.info(id),
+      settings: () => {
+        const c = commandSettings();
+        return { enabled: c.naturalLanguage, run: c.naturalRun, ask: c.naturalAsk, timeoutMs: c.naturalTimeoutMs };
+      },
+      record: (r) => {
+        try {
+          intentLog.record(r);
+        } catch (err) {
+          logger.warn({ err: msgOf(err) }, "intent log row could not be written");
+        }
+      },
+    });
     const workflows = new WorkflowEngine({ db, clock, schedule: scheduler, asks, events, log: logger });
 
     const hasAiKey = async (): Promise<boolean> => {
@@ -537,7 +557,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     }
 
     const pipeline = new Pipeline({
-      archive, directory, events, asks, commands, resolver: intents, probe: intents.exact(), outbox, settings, pinned, clock, log: logger,
+      archive, directory, events, asks, commands, resolver: intents, probe: intents.exact(), natural, outbox, settings, pinned, clock, log: logger,
+      // A dry run reaches no Zalo, so it shows no typing either (its channel has no `typing`).
+      typing: new TypingIndicator({ channel, allowed: (t, k) => dispatcher.typingAllowed(t, k), clock, log: logger }),
       meId: () => o.channel.status().account?.id,
       // The help template lives in the bundle's assets (not beside the code, which is one file in a release).
       help: (ids) => renderHelp(ids, join(o.assetsRoot, "templates")),

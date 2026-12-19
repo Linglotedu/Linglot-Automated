@@ -112,6 +112,18 @@ export class Archive {
     return row.at ? new Date(row.at) : undefined;
   }
 
+  /**
+   * When the person behind the account last typed in this thread: the newest of the account's own messages that the
+   * outbox did not send (direction 'self', kind 'message': its own reactions do not count; a send of the outbox is
+   * upgraded to 'out' when it is recorded).
+   */
+  lastTypedByAccount(threadId: string): Date | undefined {
+    const row = this.db
+      .prepare("SELECT MAX(at) AS at FROM messages WHERE thread_id = ? AND direction = 'self' AND kind = 'message' AND outbox_id IS NULL")
+      .get(threadId) as { at: string | null };
+    return row.at ? new Date(row.at) : undefined;
+  }
+
   /** Deletes rows older than `days` days. Returns how many. */
   purgeOlderThan(days: number): number {
     const cutoff = new Date(this.clock.now().getTime() - days * DAY_MS).toISOString();

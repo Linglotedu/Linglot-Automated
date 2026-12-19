@@ -1,6 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { AiPromptError } from "./errors.js";
+
+/** This package's own `prompts/` folder (development); a release bundle carries them in `assets/prompts`. */
+export const AI_PROMPTS_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "prompts");
 
 export type Prompt = { id: string; version: number; text: string };
 
