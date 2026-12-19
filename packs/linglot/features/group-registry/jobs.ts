@@ -1,5 +1,5 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
-import { modeOf, sendConfirmBatch, setRosterStatus, syncDue, syncGroups, vnDay, type Ctx } from "./engine.js";
+import { modeOf, refreshChangedMembers, sendConfirmBatch, setRosterStatus, syncDue, syncGroups, vnDay, type Ctx } from "./engine.js";
 import type { RegistrySettings } from "./settings.js";
 
 const cronAt = (hhmm: string): string => {
@@ -19,12 +19,17 @@ export const registryJobs: JobDef[] = [
     catchUpMinutes: 30,
     async run(c) {
       const ctx = asCtx(c);
-      if (modeOf(ctx) === "off" || !syncDue(ctx) || ctx.pack.busy.has("sync")) return;
+      if (modeOf(ctx) === "off" || ctx.pack.busy.has("sync")) return;
       ctx.pack.busy.add("sync");
       try {
-        const out = await syncGroups(ctx);
-        if ("skipped" in out) ctx.log.info({ why: out.skipped.en }, "group sync postponed");
-        else ctx.log.info({ total: out.total, created: out.created, renamed: out.renamed, deactivated: out.deactivated }, "group sync done");
+        if (syncDue(ctx)) {
+          const out = await syncGroups(ctx);
+          if ("skipped" in out) ctx.log.info({ why: out.skipped.en }, "group sync postponed");
+          else ctx.log.info({ total: out.total, created: out.created, renamed: out.renamed, deactivated: out.deactivated }, "group sync done");
+        } else {
+          // Members of private groups are read a few at a time, so the first sync after an install is no burst.
+          await refreshChangedMembers(ctx);
+        }
       } finally {
         ctx.pack.busy.delete("sync");
       }

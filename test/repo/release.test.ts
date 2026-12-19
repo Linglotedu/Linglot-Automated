@@ -45,8 +45,18 @@ describe("release bundle", () => {
 
   it("has a complete manifest inside the zip, identical to the manifest asset", () => {
     const inside = JSON.parse(readFileSync(join(extracted, "manifest.json"), "utf8")) as Record<string, unknown>;
-    expect(inside).toEqual({ version, build: BUILD, commit: "abc1234", node: "24.24.0", minLauncher: "0.0.0", createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown });
+    const launcherSha256 = createHash("sha256").update(readFileSync(join(extracted, "launcher.mjs"))).digest("hex");
+    // No previous release given: the launcher follows this release, so an installed older launcher is swapped.
+    expect(inside).toEqual({ version, build: BUILD, commit: "abc1234", node: "24.24.0", minLauncher: version, launcherSha256, createdAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT/) as unknown });
     expect(readFileSync(join(out, "manifest.json"), "utf8")).toBe(readFileSync(join(extracted, "manifest.json"), "utf8"));
+  });
+
+  it("asks for a new launcher exactly when the launcher changed since the previous release", async () => {
+    const { minLauncherFor } = (await import(pathToFileURL(join(repo, "scripts", "build-release.mjs")).href)) as { minLauncherFor: (v: string, h: string, p?: Record<string, unknown>) => string };
+    expect(minLauncherFor("2026.12.20-9", "aaa", { minLauncher: "2026.12.1-3", launcherSha256: "aaa" })).toBe("2026.12.1-3");
+    expect(minLauncherFor("2026.12.20-9", "bbb", { minLauncher: "2026.12.1-3", launcherSha256: "aaa" })).toBe("2026.12.20-9");
+    expect(minLauncherFor("2026.12.20-9", "aaa", { minLauncher: "0.0.0" })).toBe("2026.12.20-9"); // a release from before the hash
+    expect(minLauncherFor("2026.12.20-9", "aaa", undefined)).toBe("2026.12.20-9");
   });
 
   it("writes the zip's SHA-256 as hex followed by the file name", () => {

@@ -12,7 +12,7 @@ import {
   type Channel, type FeatureDef, type PackDef,
 } from "@linglot/core";
 import { createHost } from "@linglot/host";
-import { acquireBotLock, BotRefusedError, BotStartError, compose, DB_BROKEN_VI, FakeLauncherLink, startFailureVi, type Bot } from "@linglot/runtime";
+import { acquireBotLock, BotLockedError, BotRefusedError, BotStartError, compose, DB_BROKEN_VI, FakeLauncherLink, startFailureVi, type Bot } from "@linglot/runtime";
 import { FakeAi, FakeChannel, FakeClock } from "@linglot/testkit";
 import { FakeAdminClient, type AdminClient } from "./cli/admin-client.js";
 import { devCoreFolder, type CliEnv } from "./cli/env.js";
@@ -184,6 +184,13 @@ describe("compose", () => {
     expect(bot.status().phase).toBe("stopped");
     expect(readHeartbeat(join(dir, "health.json"))?.phase).toBe("stopping");
     expect(existsSync(join(dir, "bot.lock"))).toBe(false);
+  });
+
+  it("starts with only a warning when the first heartbeat cannot be written (health.json blocked)", async () => {
+    mkdirSync(join(dir, "health.json", "chặn"), { recursive: true }); // neither the rename nor a direct write can succeed
+    const bot = await makeBot();
+    await bot.start();
+    expect(bot.status().phase).toBe("running");
   });
 
   it("refuses a second bot on the same data folder", async () => {
@@ -968,6 +975,16 @@ describe("command line", () => {
     });
     expect(await runCli(["start", "--dry-run"], env())).toBe(3);
     expect(err).toEqual([DRY_RUN_REFUSED_VI, DRY_RUN_REFUSED_VI]);
+  });
+
+  it("a dry run with the real channel holds the live lock while it runs, so the real bot cannot sign in beside it", async () => {
+    const run = runCli(["start", "--dry-run"], env({ createChannel: (): Channel => new FakeChannel({ clock }) }));
+    for (let i = 0; i < 100 && !out.some((l) => l.includes("đang chạy")); i++) await new Promise((r) => setTimeout(r, 20));
+    expect(out.join("\n")).toContain("(chạy thử: không gửi gì)");
+    expect(() => acquireBotLock(dir, { startedAt: new Date(clock.now().getTime() + 30 * 60_000).toISOString(), pid: 424_242 })).toThrow(BotLockedError);
+    shutdown();
+    expect(await run).toBe(0);
+    expect(existsSync(join(dir, "bot.lock"))).toBe(false);
   });
 
   it("check says a running bot rejected the token instead of offering to sign in", async () => {

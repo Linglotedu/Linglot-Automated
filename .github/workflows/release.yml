@@ -68,9 +68,16 @@ jobs:
       - name: Install
         run: npm ci
 
+      # The previous release's manifest decides whether the launcher changed (scripts/build-release.mjs minLauncherFor).
+      # Without it the new release simply asks for a launcher swap, which is harmless.
       - name: Build the bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          node scripts/build-release.mjs --build "$BUILD" --commit "$SHA"
+          prev=$(gh release list --limit 200 --json tagName --jq '.[].tagName' | grep -E '^v.*-[0-9]+$' | sort -t- -k2 -n | tail -1 || true)
+          mkdir -p "$RUNNER_TEMP/prev-manifest"
+          if [ -n "$prev" ]; then gh release download "$prev" --pattern manifest.json --dir "$RUNNER_TEMP/prev-manifest" || echo "::warning::No manifest.json on $prev; the launcher will be swapped."; fi
+          node scripts/build-release.mjs --build "$BUILD" --commit "$SHA" --previous-manifest "$RUNNER_TEMP/prev-manifest/manifest.json"
           echo "VERSION=$(node -p "require('./release/manifest.json').version")" >> "$GITHUB_ENV"
 
       - name: Self-test the bundle

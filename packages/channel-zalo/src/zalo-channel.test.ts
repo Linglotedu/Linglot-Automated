@@ -9,7 +9,7 @@ import { fixture } from "./fixtures.js";
 import { NotSupportedError } from "./errors.js";
 import { STUB_OWN_ID, StubZca } from "./stub-zca.js";
 import { LOGIN_STUCK_MS, LoginGate } from "./login-gate.js";
-import { classifyLoginError, classifySendError, LoginTimeoutError, QR_SILENCE_MS, SESSION_LOGIN_TIMEOUT_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
+import { classifyLoginError, classifySendError, isLoginHttpStatusError, LoginTimeoutError, QR_SILENCE_MS, SESSION_LOGIN_TIMEOUT_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
 
 let dir: string;
 let sessionFile: string;
@@ -416,6 +416,15 @@ describe("classifySendError", () => {
     expect(refused).toMatchObject({ maybeSent: false, refused: true });
     expect(classifySendError(new ZaloApiError("Missing threadId"))).toMatchObject({ maybeSent: false, refused: false });
     expect(classifySendError(new TypeError("fetch failed"))).toMatchObject({ maybeSent: true, refused: false });
+    // Never connected (DNS, refused, connect timeout): nothing left, so it may be retried.
+    for (const code of ["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]) {
+      expect(classifySendError(Object.assign(new TypeError("fetch failed"), { cause: { code } }))).toMatchObject({ maybeSent: false, refused: false });
+    }
+    expect(classifySendError(Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("x"), { cause: { code: "ENOTFOUND" } }) }))).toMatchObject({ maybeSent: false });
+    // Lost after connecting: it may have reached Zalo, so never sent twice.
+    for (const code of ["ECONNRESET", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "ETIMEDOUT"]) {
+      expect(classifySendError(Object.assign(new TypeError("fetch failed"), { cause: { code } }))).toMatchObject({ maybeSent: true });
+    }
   });
 });
 
@@ -428,6 +437,11 @@ describe("no network is not a refused session", () => {
     expect(classifyLoginError(new ZaloApiError("Khởi tạo ngữ cảnh thất bại."))).toBe("refused");
     expect(classifyLoginError(new ZaloApiError("Missing required params"))).toBe("refused");
     expect(classifyLoginError(new ZaloApiError("Failed to fetch login info: Bad Gateway"))).toBe("offline");
+    expect(isLoginHttpStatusError(new ZaloApiError("Failed to fetch login info: Bad Gateway"))).toBe(true);
+    expect(isLoginHttpStatusError(new ZaloApiError("Failed to fetch server info: "))).toBe(true);
+    // An OK answer without data carries Zalo's own message: that may be a refusal, so the probe still decides.
+    expect(isLoginHttpStatusError(new ZaloApiError("Failed to fetch server info: Phiên đăng nhập không hợp lệ"))).toBe(false);
+    expect(isLoginHttpStatusError(offline())).toBe(false);
     expect(classifyLoginError(offline())).toBe("offline");
     expect(classifyLoginError(new LoginTimeoutError())).toBe("offline");
     expect(classifyLoginError("weird")).toBe("offline");
@@ -515,6 +529,26 @@ describe("no network is not a refused session", () => {
     await c.start(() => {});
     await vi.waitFor(() => expect(c.status().connected).toBe(true));
     expect(stub.calls.loginQR).toBe(1);
+  });
+
+  it("a 5xx from Zalo's login servers is offline even when the probe host answers: the session is kept and retried, no QR", async () => {
+    saveSession();
+    zaloReachable = true;
+    stub.loginError = new ZaloApiError("Failed to fetch login info: Bad Gateway");
+    const c = make();
+    await c.start(() => {});
+    expect(c.status().reason).toBe("waiting for the network");
+    expect(stub.calls.loginQR).toBe(0);
+    stub.loginError = new ZaloApiError("Failed to fetch server info: Service Unavailable");
+    const logins = stub.calls.login;
+    await clock.advance(SLOW_RETRY_MS);
+    await flush();
+    expect(stub.calls.login).toBe(logins + 1);
+    expect(c.status().reason).toBe("waiting for the network");
+    stub.loginError = undefined; // the outage is over: the next slow retry signs in with the same session
+    await clock.advance(SLOW_RETRY_MS);
+    await vi.waitFor(() => expect(c.status().connected).toBe(true));
+    expect(stub.calls.loginQR).toBe(0);
   });
 
   it("“Quét mã QR mới” starts a QR at once while offline, and is refused while connected or a code is live", async () => {

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { DatabaseSync } from "node:sqlite";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -684,6 +684,43 @@ describe("fix round 1: failures that must leave the old bot safe", () => {
     expect(refused).toEqual(["EPERM", "EBUSY", "EPERM", "EBUSY", "EPERM"]);
     expect(status.state).toBe("done");
     expect(readPointer(root)).toBe(v(2).version);
+  }, SLOW);
+
+  it("retries the rename of the new version's folder while antivirus holds its files, and the update goes through", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    const refused: string[] = [];
+    const status = await makeUpdater(sup, {
+      pointerRetryDelaysMs: [5, 5, 5, 5, 5, 5, 5, 5, 5, 5],
+      rename: (from, to) => {
+        if (from.endsWith(".partial") && refused.length < 4) {
+          const code = ["EPERM", "EBUSY", "EACCES", "EPERM"][refused.length]!;
+          refused.push(code);
+          throw Object.assign(new Error(`${code}: operation not permitted, rename '${from}'`), { code });
+        }
+        renameSync(from, to);
+      },
+    }).runUpdate();
+    expect(refused).toEqual(["EPERM", "EBUSY", "EACCES", "EPERM"]);
+    expect(status.state).toBe("done");
+    expect(readPointer(root)).toBe(v(2).version);
+  }, SLOW);
+
+  it("says in both languages that antivirus is the likely cause when the folder rename stays refused", async () => {
+    const sup = await startWith(v(1));
+    publish(v(2));
+    const status = await makeUpdater(sup, {
+      pointerRetryDelaysMs: [5, 5],
+      rename: (from, to) => {
+        if (from.endsWith(".partial")) throw Object.assign(new Error("EPERM: operation not permitted, rename"), { code: "EPERM" });
+        renameSync(from, to);
+      },
+    }).runUpdate();
+    expect(status.state).toBe("failed");
+    expect(status.messageVi).toContain("diệt virus");
+    expect(status.messageEn).toContain("antivirus");
+    expect(readPointer(root)).toBe(v(1).version);
+    expect(existsSync(join(root, "versions", `${v(2).version}.partial`))).toBe(false);
   }, SLOW);
 
   it("gives up on a pointer write refused for the whole retry time", async () => {

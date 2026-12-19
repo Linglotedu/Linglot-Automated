@@ -1,7 +1,7 @@
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { HEARTBEAT_STALE_MS, heartbeatAgeMs, isMoved, TelegramSink, writeFailedHeartbeat, type Channel, type MachineConfig } from "@linglot/core";
-import { CONFIG_LOST_EN, CONFIG_LOST_VI, compose, createLauncherLink, installedTree, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_EN, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureEn, startFailureVi } from "@linglot/runtime";
+import { acquireBotLock, BotLockedError, CONFIG_LOST_EN, CONFIG_LOST_VI, compose, type BotLock, createLauncherLink, installedTree, loadMachineConfigVi, lockHolder, MOVED_MESSAGE_EN, MOVED_MESSAGE_VI, prepareDryRunDataDir, startExitCode, startFailureEn, startFailureVi } from "@linglot/runtime";
 import { createQrHolder, startAdminForBot, startMovedAdmin } from "./admin.js";
 import { startAdminWithRetry } from "./admin-retry.js";
 import { fileLog, loadOptions, type Command } from "./common.js";
@@ -12,7 +12,8 @@ export const DRY_RUN_REFUSED_VI = "Bot thật đang chạy — dừng bot trư�
  * `start [--dry-run] [--fake-channel] [--i-stopped-production]`: runs the bot until it is told to stop.
  * Exit codes: 2 the data folder was moved (the launcher idles), 3 another bot holds the lock (the launcher retries
  * after its back-off), 1 any other start-up failure (`health.json` says why, in Vietnamese).
- * `--dry-run` always runs on a throwaway copy of the data folder: the live folder is never written.
+ * `--dry-run` always runs on a throwaway copy of the data folder: the live folder is never written, except that a dry
+ * run on the real channel holds the live `bot.lock` until it ends, so the real bot cannot sign in beside it.
  */
 export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   const dryRun = flags["dry-run"] === true;
@@ -46,11 +47,21 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
     }
     return 2;
   }
+  let liveLock: BotLock | undefined;
   if (dryRun && !flags["fake-channel"]) {
-    // A dry run with the real channel signs in with a copy of the live session: never beside the real bot.
+    // A dry run with the real channel signs in with a copy of the live session: never beside the real bot. It holds
+    // the live lock for its whole run, so a real bot started meanwhile (by the launcher after a back-off, or a
+    // repaired service) is refused with exit 3 instead of signing in to the same account.
     const now = env.clock.now();
     const age = heartbeatAgeMs(join(liveDir, "health.json"), now);
     if (lockHolder(liveDir, { now }) || (age !== undefined && age < HEARTBEAT_STALE_MS)) {
+      env.err(DRY_RUN_REFUSED_VI);
+      return 3;
+    }
+    try {
+      liveLock = acquireBotLock(liveDir, { startedAt: now.toISOString() });
+    } catch (err) {
+      if (!(err instanceof BotLockedError)) throw err;
       env.err(DRY_RUN_REFUSED_VI);
       return 3;
     }
@@ -60,6 +71,7 @@ export const start: Command = async (env, { flags, dataDir: liveDir }) => {
   const cleanup = async (): Promise<void> => {
     await log.close();
     if (dryRun) await rm(dataDir, { recursive: true, force: true });
+    liveLock?.release();
   };
   if (dryRun) {
     env.out(`Chạy thử trên bản sao dữ liệu: ${dataDir} (thư mục dữ liệu thật không bị ghi; bản sao bị xóa khi dừng).`);

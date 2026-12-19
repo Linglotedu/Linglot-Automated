@@ -32,8 +32,8 @@ let ran: { text: string }[];
 let alerts: { level: string; key: string }[];
 let outbox: Outbox;
 
-/** Wires every service on the shared database. Calling it again simulates a restart. */
-function build(): void {
+/** Wires every service on the shared database. Calling it again simulates a restart; `without` leaves actions unregistered (a feature that failed to load). */
+function build(without: string[] = []): void {
   channel = new FakeChannel({ clock });
   const settings = new SettingsRegistry(db, { now: () => clock.now(), logger: { warn: () => {} } });
   registerOutboxSettings(settings);
@@ -58,6 +58,8 @@ function build(): void {
   modes.declare("x", { defaultMode: "auto" });
   asks = new Asks({ db, clock, schedule: scheduler, outbox, directory, events, commands: () => bus, defaultThreadId: () => GROUP, log: noop });
   bus = new CommandBus({ db, clock, directory, modes, outbox, events, ask: asks, log: noop });
+  const register = bus.register.bind(bus);
+  bus.register = (a) => { if (!without.includes(a.id)) register(a); };
   bus.register(
     defineAction({
       id: "x/broadcast", feature: "x", args: z.object({ text: z.string() }), permission: ["role:bql"],
@@ -306,7 +308,27 @@ describe("approvals", () => {
     expect(asks.result(a.id).outcome).toBe("approved");
   });
 
-  it("keeps a continuation pending when the command is not valid yet, and marks it failed on an error", async () => {
+  it("keeps an approved continuation pending while its action is not loaded, and runs it once when it is back", async () => {
+    const a = await openBroadcast();
+    await shutdown();
+    build(["x/broadcast"]); // the feature failed to load after the restart
+    reply({ text: `${a.code} ok` });
+    await asks.idle();
+    const state = (id: string): string | null => (db.prepare("SELECT continuation FROM asks WHERE id = ?").get(id) as { continuation: string | null }).continuation;
+    expect(state(a.id)).toBe("pending");
+    expect(alerts).toContainEqual({ level: "warn", key: `ask-continuation-pending:${a.id}` });
+    await shutdown();
+    build(); // fixed: the action is registered again
+    await asks.idle();
+    expect(state(a.id)).toBe("done");
+    expect(ran).toEqual([{ text: "Mai nghỉ học" }]);
+    await shutdown();
+    build();
+    await asks.idle();
+    expect(ran).toHaveLength(1);
+  });
+
+  it("marks an approval failed, with an alert, when the approved command can never run", async () => {
     const a = asks.ask({
       to: { threadId: GROUP }, approver: { role: "bql" }, textVi: "Duyệt?", kind: "approval", onResolved: { action: "x/missing", args: {} },
     });
@@ -314,8 +336,8 @@ describe("approvals", () => {
     reply({ text: `${a.code} ok` });
     await asks.idle();
     const state = (id: string): string | null => (db.prepare("SELECT continuation FROM asks WHERE id = ?").get(id) as { continuation: string | null }).continuation;
-    expect(state(a.id)).toBe("pending");
-    expect(alerts).toContainEqual({ level: "warn", key: `ask-continuation-pending:${a.id}` });
+    expect(state(a.id)).toBe("failed");
+    expect(alerts).toContainEqual({ level: "critical", key: `ask-continuation-failed:${a.id}` });
     const out = await bus.run({ action: "x/boom", args: {}, requester: person("bql1"), reason: "t" });
     await flush();
     reply({ text: `${out.askCode as string} ok` });

@@ -198,12 +198,45 @@ export const statusText = (ctx: Ctx): Bi => {
   });
 };
 
+/** A broadcast held for the morning that "dừng gửi" dropped. */
+export type DroppedHeld = { groups: number; releaseAt: Date };
+
+/** "Dừng gửi" drops every broadcast held for the morning: a later "tiếp tục gửi" must never start one of them. */
+export function dropAllHeld(ctx: Ctx): DroppedHeld[] {
+  return ctx.db.transaction((): DroppedHeld[] => {
+    const rows = ctx.db.prepare("SELECT payload, release_at FROM f_control_room_held ORDER BY release_at").all() as { payload: string; release_at: string }[];
+    ctx.db.prepare("DELETE FROM f_control_room_held").run();
+    return rows.map((r) => {
+      let groups = 0;
+      try {
+        groups = (JSON.parse(r.payload) as Partial<BroadcastJob>).threadIds?.length ?? 0;
+      } catch {
+        // unreadable: still dropped
+      }
+      return { groups, releaseAt: new Date(r.release_at) };
+    });
+  })();
+}
+
+/** "Tiếp tục gửi" while the control room is in trial mode: a trial feature asks no approval, so it cannot resume here. */
+export const RESUME_IN_SHADOW: Bi = {
+  vi: "Phòng điều khiển đang ở chế độ thử nên việc gửi lại không xin duyệt được ở đây. Để gửi lại: mở Bảng điều khiển, mục Tính năng, chuyển “Phòng điều khiển” sang “Tự động”, rồi gõ lại “tiếp tục gửi”.",
+  en: "The control room is in trial mode, so sending again cannot be approved from here. To send again: open the dashboard, Features, switch “Control room” to “Auto”, then type “resume sending” again.",
+};
+
 /** "Dừng gửi": what was stopped, in both languages. */
-export function stopSendingText(results: { sent: number; total: number }[]): Bi {
+export function stopSendingText(results: { sent: number; total: number }[], held: DroppedHeld[] = [], trial = false): Bi {
   const lines = results.map((r) => ({ vi: `- Đợt gửi hàng loạt đã dừng: ${r.sent}/${r.total} nhóm đã nhận tin.`, en: `- Broadcast stopped: ${r.sent}/${r.total} group(s) had received it.` }));
+  for (const h of held) {
+    const at = timeDay(h.releaseAt);
+    lines.push({ vi: `- Đã bỏ tin gửi hàng loạt đang giữ tới ${at} (${h.groups} nhóm): tin này sẽ không được gửi nữa.`, en: `- Dropped the broadcast held until ${at} (${h.groups} group(s)): it will not be sent.` });
+  }
+  const resume: Bi = trial
+    ? { vi: "Muốn gửi lại: chuyển “Phòng điều khiển” sang “Tự động” (Bảng điều khiển, mục Tính năng) rồi gõ “tiếp tục gửi” (cần ban quản lý duyệt).", en: "To send again: switch “Control room” to “Auto” (dashboard, Features), then type “resume sending” (the management must approve)." }
+    : { vi: "Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt).", en: "To send again, type “resume sending” (the management must approve)." };
   return {
-    vi: ["Đã dừng gửi: bot không gửi tin nào nữa, trừ vào nhóm điều hành.", ...lines.map((l) => l.vi), "Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt)."].join("\n"),
-    en: ["Sending stopped: the bot sends nothing more, except to the control group.", ...lines.map((l) => l.en), "To send again, type “resume sending” (the management must approve)."].join("\n"),
+    vi: ["Đã dừng gửi: bot không gửi tin nào nữa, trừ vào nhóm điều hành.", ...lines.map((l) => l.vi), resume.vi].join("\n"),
+    en: ["Sending stopped: the bot sends nothing more, except to the control group.", ...lines.map((l) => l.en), resume.en].join("\n"),
   };
 }
 

@@ -179,6 +179,26 @@ function zip(stage, zipFile) {
   }
 }
 
+/**
+ * The launcher version a release requires. An installed launcher is swapped only when this is above its own version,
+ * so it follows the launcher's content by itself: the same launcher as the previous release keeps the previous
+ * `minLauncher` (no needless swap); a changed launcher, or a previous release that is unknown or carries no hash,
+ * takes this release's version, so a launcher fix always reaches the installed machine. Nobody bumps it by hand.
+ */
+export function minLauncherFor(version, launcherSha256, previous) {
+  const same = previous !== undefined && previous.launcherSha256 === launcherSha256 && typeof previous.minLauncher === "string" && /^\d+(?:[.-]\d+)*$/.test(previous.minLauncher);
+  return same ? previous.minLauncher : version;
+}
+
+function readPrevious(file) {
+  if (file === undefined || !existsSync(file)) return undefined;
+  try {
+    return json(file);
+  } catch {
+    return undefined; // unreadable: treated as unknown, so the launcher is swapped (the safe direction)
+  }
+}
+
 export async function buildRelease(o = {}) {
   const outDir = resolve(o.outDir ?? join(repo, "release"));
   const buildNumber = o.build ?? Number(process.env.GITHUB_RUN_NUMBER ?? 0);
@@ -204,12 +224,14 @@ export async function buildRelease(o = {}) {
   const assets = copyAssets(stage);
   await writeDefaults(assets, join(repo, "release", `.defaults-${process.pid}`)); // inside the repo so better-sqlite3 resolves
 
+  const launcherSha256 = createHash("sha256").update(readFileSync(join(stage, "launcher.mjs"))).digest("hex");
   const manifest = {
     version,
     build: buildNumber,
     commit: o.commit ?? process.env.GITHUB_SHA ?? gitCommit(),
     node: NODE_VERSION,
-    minLauncher: json(join(repo, "apps", "launcher", "package.json")).version,
+    minLauncher: minLauncherFor(version, launcherSha256, readPrevious(o.previousManifest)),
+    launcherSha256,
     createdAt: now.toISOString(),
   };
   const manifestText = `${JSON.stringify(manifest, null, 2)}\n`;
@@ -231,6 +253,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     ...(flag("out") !== undefined ? { outDir: flag("out") } : {}),
     ...(flag("build") !== undefined ? { build: Number(flag("build")) } : {}),
     ...(flag("commit") !== undefined ? { commit: flag("commit") } : {}),
+    ...(flag("previous-manifest") !== undefined ? { previousManifest: flag("previous-manifest") } : {}),
     skipTsc: args.includes("--skip-tsc"),
   });
   console.log(`version=${result.version}`);

@@ -461,8 +461,19 @@ export class Asks implements AskPort {
         const args = { ...(typeof on.args === "object" && on.args !== null ? on.args : {}), askOutcome: this.result(askId) };
         out = await this.d.commands().run({ action: on.action, args, requester: responder, reason: `answer to ${ask.code}`, confirmedBy: { askId } });
       }
+      const stillOpen = ask.kind !== "approval"
+        || this.d.db.prepare("SELECT 1 FROM idempotency WHERE kind = 'pending' AND ask_id = ?").get(askId) !== undefined;
+      if (out.status === "invalid" && !stillOpen) {
+        // The approved command itself is no longer valid (its details changed shape): a retry cannot help.
+        this.d.db.prepare("UPDATE asks SET continuation = 'failed' WHERE id = ?").run(askId);
+        await this.alert("critical", `ask-continuation-failed:${askId}`, ask.code, {
+          vi: "đã được duyệt nhưng không thực hiện được vì lệnh không còn hợp lệ; chưa có gì được gửi, cần gõ lại lệnh",
+          en: "was approved but could not be carried out because the command is no longer valid; nothing was sent, type the command again",
+        });
+        return;
+      }
       if (out.status === "invalid") {
-        // Stays pending: after the feature loads again, resume() retries it.
+        // Stays pending: the action is not loaded yet and the approval is still held, so resume() retries it.
         await this.alert("warn", `ask-continuation-pending:${askId}`, ask.code, {
           vi: "chưa chạy được vì lệnh chưa hợp lệ (có thể tính năng chưa tải); bot sẽ thử lại",
           en: "could not run yet because the command is not valid (perhaps its feature has not loaded); the bot will try again",

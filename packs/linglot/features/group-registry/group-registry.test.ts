@@ -380,6 +380,26 @@ describe("group-registry: roster import", () => {
   });
 });
 
+describe("group-registry: reading members without a burst of calls to Zalo", () => {
+  it("reads the members of a few private groups per look, never all of them at once after an install", async () => {
+    const t = await start();
+    const NAMES = ["Minh Hiền", "Mi An", "Bảo Châu", "Gia Huy", "Khánh Linh", "Đức Anh", "Thu Trang", "Quốc Bảo"];
+    roster.lists["B2.2"] = rows(...NAMES.map((n) => `Phạm ${n}`));
+    t.channel.groups = [...NAMES.map((n, i) => ({ id: `g-p${i}`, name: `B2.2. ${n}`, memberCount: 3 })), { id: CONTROL, name: "Điều hành thử", memberCount: 4 }];
+    const reads: string[] = [];
+    const real = t.channel.groupMembers.bind(t.channel);
+    t.channel.groupMembers = (id: string) => (reads.push(id), real(id));
+    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect(reads).toHaveLength(2);
+    await t.run(10 * 60_000);
+    expect(reads).toHaveLength(4);
+    await t.run(30 * 60_000);
+    expect(new Set(reads).size).toBe(8);
+    expect(reads).toHaveLength(8); // each group once
+  });
+});
+
 describe("group-registry: roles in private groups", () => {
   const setup = async (familyText: boolean): Promise<TestBot> => {
     const t = await start();

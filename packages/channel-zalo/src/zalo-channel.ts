@@ -137,6 +137,20 @@ export const defaultZaloReachable = async (): Promise<boolean> => {
   }
 };
 
+/**
+ * zca-js's own words for an HTTP error status from Zalo's login servers (wpa.chat.zalo.me): "Failed to fetch login
+ * info: <status text>" comes only from a non-OK status; "Failed to fetch server info: <status text>" also from an OK
+ * answer without data, so only a server-side or busy status text (or none, as over HTTP/2) counts there. Such an error
+ * is Zalo's servers having trouble, not a refused session, and must never be turned into "refused" by the probe
+ * (which asks a different host).
+ */
+const LOGIN_HTTP_STATUS = /^Failed to fetch (login info: |server info: (|Internal Server Error|Not Implemented|Bad Gateway|Service Unavailable|Gateway Timeout|Too Many Requests|Request Timeout)$)/u;
+
+/** True when the login failed on an HTTP error status of Zalo's servers: offline, retry later, never a QR. */
+export function isLoginHttpStatusError(err: unknown): boolean {
+  return err instanceof ZaloApiError && typeof err.code !== "number" && LOGIN_HTTP_STATUS.test(err.message);
+}
+
 /** How long attach() waits for the account name before going on without it. */
 export const ACCOUNT_INFO_TIMEOUT_MS = 30_000;
 
@@ -153,10 +167,30 @@ export const QR_EXPIRED_REASON = CHANNEL_REASONS.qrExpired;
 
 const PRE_REQUEST_ERROR = /^(Missing|Invalid|Failed to encrypt|Exceed|Thread type|File .* size exceed|This kind of)/u;
 
+/**
+ * Network failures that happen before a connection exists (no DNS answer, refused, unreachable, connect timeout):
+ * the request never left this computer. A reset or a timeout after connecting is not here: that request may have
+ * reached Zalo.
+ */
+const NOT_CONNECTED_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN", "UND_ERR_CONNECT_TIMEOUT"]);
+
+/** True when `err` or one of its causes (undici nests the real error) is a failure to connect at all. */
+function neverConnected(err: unknown): boolean {
+  let e: unknown = err;
+  for (let depth = 0; depth < 5 && typeof e === "object" && e !== null; depth++) {
+    const code = (e as { code?: unknown }).code;
+    if (typeof code === "string" && NOT_CONNECTED_CODES.has(code)) return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
 /** Maps a zca-js failure to the outbox's retry rule: only errors raised before anything left may be retried. */
 export function classifySendError(err: unknown): ChannelSendError {
   if (err instanceof ChannelSendError) return err;
   const message = err instanceof Error ? err.message : String(err);
+  // Nothing left this computer: the outbox may try again (no duplicate is possible).
+  if (neverConnected(err)) return new ChannelSendError(message, false, { cause: err });
   if (err instanceof ZaloApiError && (typeof err.code === "number" || PRE_REQUEST_ERROR.test(message))) {
     // A numeric code is Zalo's own answer: nothing was sent, and it may be a refusal of the account itself.
     return new ChannelSendError(message, false, { cause: err, refused: typeof err.code === "number" });
@@ -334,8 +368,9 @@ export class ZaloChannel implements Channel {
       if (epoch !== this.epoch) return "stale";
       let kind = classifyLoginError(err);
       // Zalo answers but the session fails: it is dead, and only a QR helps. A timeout is never that: the login is
-      // still running and its result unknown, so it stays "offline" (session kept, slow retry) without a probe.
-      if (kind === "offline" && !(err instanceof LoginTimeoutError) && (await this.reachable())) kind = "refused";
+      // still running and its result unknown, so it stays "offline" (session kept, slow retry) without a probe. Nor is
+      // an HTTP error status of Zalo's login servers (a 502 during an outage): the probe asks another host that may answer.
+      if (kind === "offline" && !(err instanceof LoginTimeoutError) && !isLoginHttpStatusError(err) && (await this.reachable())) kind = "refused";
       if (epoch !== this.epoch) return "stale";
       this.lastSessionError = kind;
       this.o.log.warn({ errName: errName(err), kind }, "Saved Zalo session did not sign in");
