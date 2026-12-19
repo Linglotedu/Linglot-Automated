@@ -184,7 +184,7 @@ Load order in `createLinglotPack().features`: `groupRegistry, classesTimetable, 
 - Modify: `packs/linglot/src/index.ts`, `defaults.yaml`
 
 **Interfaces:**
-- Consumes: Task 2 `People`, Task 1 `ClassStore`, core events `send.skipped`, `send.done`, `Directory.grantRole/revokeRole`.
+- Consumes: Task 2 `People`, Task 1 `ClassStore`, core event `send.skipped`, the core alert key `send-failed:<thread>`, core table `outbox` (read-only, in place of `send.done` and a `send.failed` event; see Core gaps), `Directory.grantRole/revokeRole`.
 - Produces:
   - Settings `staff`: `{ reachabilityAt: "08:00", defaultHours: { from: "08:00", to: "21:30" } }`.
   - Actions (`role:bql`, `role:admin`, `requiresApproval: { role: "bql" }`, preview `staff-preview`): `staff.assign({ zaloId, role: "chuyen_mon"|"staff", classId?, level? })`, `staff.unassign({ … })`, `staff.setHours({ zaloId, from, to })`; read-only `staff.list({ classId?, nonce })` (`guess`). (GV and TA per class are `class.setGv`/`class.setTa`, Task 4.)
@@ -410,7 +410,7 @@ The spec leaves these open; each is the default until Tri or cô Hà says otherw
 14. **GV corrections** are read from the answered approval (core table `asks`, read-only), applied by the fast tier and shown again as a new approval; three rounds at most, then BQL is told.
 15. **Supplementary material is collected from the GV's DMs** between the Thursday ask and Saturday 18:00; silence means a plan without supplementary, marked as such (F-11 default).
 16. **KẾ HOẠCH header week number** ("TUẦN n") counts weeks since the class's start date.
-17. **Staff DM reachability uses failed DMs as the signal** (no friend-status call in the core channel); see Core gaps.
+17. **Staff DM reachability uses failed DMs as the signal** (no friend-status call in the core channel, no `send.failed` event, and the pack reads the core outbox table read-only); see Core gaps.
 18. **Meeting attendance is entered by command** ("họp: vắng …; muộn …"); the next morning's digest asks for it when missing. Excuses are recognised only in DMs from staff on the meeting day.
 19. **Phase simulation lives in `apps/bot/src/simulation/phase1-month.ts`** like the Phase 0 week, runs in CI as a test, and from the CLI as `simulate --phase 1`.
 20. **Fast-tier prompts live in `packs/linglot/prompts/<id>.v1.md`** (the release build copies them); every AI call has a rule-based or ask-the-person fallback.
@@ -423,6 +423,9 @@ The spec leaves these open; each is the default until Tri or cô Hà says otherw
 ### Core gaps (not built; the features degrade as noted)
 
 - No friend-status call for staff DMs → decision 17.
+- A send that fails for good raises no event of its own (no `send.failed`; Task 5) → `staff` watches for the `send-failed:<thread>` alert key and then reads that thread's latest `failed` outbox row; `send.skipped` is consumed as an event. Skips by the test allow-list and "uncertain delivery" failures are not counted. See decision 17.
+- `staff` reads the core `outbox` table directly (Task 5; read-only: `thread_id`, `thread_kind`, `state`, `reason`, `sent_at`, `updated_at`, `seq`) instead of consuming `send.done`: a later good DM to the same thread clears the person from the unreachable list. A change to the outbox schema breaks this read; the staff tests guard it. See decision 17.
+- The core never runs a guess on a typo in a word shorter than five letters (Task 5) → "danh sach nhan vein" gets "Ý cô là “Danh sách nhân viên”?" and the staff list runs after "đúng"; Telex residue ("danh sachs nhaan vieen") still runs at once. Change commands never run on a guess either way.
 - An approval answered after its deadline is announced as approved before the expiry timer runs (closeout backlog, `ask.ts:270`) → fixed in core as Task 2 step 6; weekly-plan still guards its own post (decision 13).
 - Role-only approvals for a class go to the control room (closeout backlog) → Phase 1 approvals for a GV name the GV's Zalo id.
 - An action is not told whether its message was addressed to the bot (Task 4) → `class.freeform` reads the archived text of its own message (core table `messages`, read-only) and counts a DM or a text that starts with one of `pipeline.names`. An @mention or a quote of the bot is not stored in the archive, so such a request counts as not addressed: no AI call and no reply (the person can write "Linglot, …" or type the exact command).
