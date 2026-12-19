@@ -306,6 +306,8 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       ...(updatesRef && dbRef ? { updates: ((u) => ({ auto: u.auto, at: u.autoAt }))(updatesRef()), broadcasting: broadcasting() } : {}),
     };
   };
+  // Declared before the heartbeat: its onError reads it, and the first beat runs at once (a failed first write must log, not throw).
+  let log: ClosableLogger | undefined;
   const heartbeat = new Heartbeat({
     file: join(dataDir, "health.json"),
     clock,
@@ -319,7 +321,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
   heartbeat.beat();
 
   const ownsLog = o.log === undefined;
-  let log: ClosableLogger | undefined;
   let db: Db | undefined;
   let alertsRef: Alerts | undefined;
   try {

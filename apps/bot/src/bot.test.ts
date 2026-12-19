@@ -186,6 +186,13 @@ describe("compose", () => {
     expect(existsSync(join(dir, "bot.lock"))).toBe(false);
   });
 
+  it("starts with only a warning when the first heartbeat cannot be written (health.json blocked)", async () => {
+    mkdirSync(join(dir, "health.json", "chặn"), { recursive: true }); // neither the rename nor a direct write can succeed
+    const bot = await makeBot();
+    await bot.start();
+    expect(bot.status().phase).toBe("running");
+  });
+
   it("refuses a second bot on the same data folder", async () => {
     await makeBot();
     const err = await makeBot().catch((e: unknown) => e);
