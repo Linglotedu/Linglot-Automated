@@ -1,1 +1,1 @@
-Does class {{classId}} have supplementary work next week ({{from}} to {{to}})? Please send Linglot the text, photos or files before {{draftAt}}, or reply "none". If you teach two classes, write the class before the content, for example "{{classId}}: …".
+Does class {{classId}} have supplementary work next week ({{from}} to {{to}})? Please send {{me}} the text, photos or files before {{draftAt}}, or reply "none". If you teach two classes, write the class before the content, for example "{{classId}}: …".

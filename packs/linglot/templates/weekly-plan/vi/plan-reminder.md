@@ -1,1 +1,1 @@
-Linglot nhắc: kế hoạch tuần {{from}}–{{to}} của lớp {{classId}} thầy/cô chưa duyệt. Thầy/cô trả lời "ok" trước {{deadline}} ({{deadlineDate}}) để Linglot đăng vào nhóm chính; sau giờ đó Linglot không đăng nữa.
+{{Me}} nhắc: kế hoạch tuần {{from}}–{{to}} của lớp {{classId}} {{you}} chưa duyệt. {{You}} trả lời "ok" trước {{deadline}} ({{deadlineDate}}) để {{me}} đăng vào nhóm chính; sau giờ đó {{me}} không đăng nữa.

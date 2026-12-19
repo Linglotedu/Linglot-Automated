@@ -53,6 +53,10 @@ Không phân biệt hoa thường, có dấu hay không dấu. Ngày giờ theo 
   hoặc mở đầu bằng tên bot ("Linglot, …"); nhắc tên (@) hay trả lời trích tin của bot chưa được tính, nên những câu đó
   không được trả lời. Câu tự do chỉ được xét khi mở đầu bằng mã lớp và nói tới ngày, giờ hay lịch học, nghỉ.
   Trên máy phát triển (không phải bản phát hành) bot không tìm thấy mẫu câu hỏi AI, nên luôn gửi các mẫu lệnh.
+- **Nói tự nhiên với Vinh.** "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé" (việc `class.request`, chỉ BQL, admin, và GV
+  cho link phòng học của lớp mình): Vinh đọc lại "B2.2 nghỉ thứ 4 nhé", người hỏi trả lời "đúng", rồi bản xem trước
+  chờ BQL duyệt như lệnh gõ. "lớp B1.7 học mấy giờ" (`class.show`, chỉ đọc) được trả lời ngay. Câu hỏi (có "?", "mấy
+  giờ", "khi nào", "when"…) không bao giờ được hiểu là yêu cầu đổi lịch.
 - **Gõ sai.** "Xem lịch" chạy luôn khi bot đoán chắc (chỉ để xem). Các lệnh đổi lịch không bao giờ chạy khi đoán: bot
   chỉ nhắc cách gõ đúng.
 - Ngày đã qua, ngày lớp không học, lớp chưa có lịch: bot nói rõ và chỉ cách làm tiếp, không xin duyệt.

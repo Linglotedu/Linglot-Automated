@@ -40,6 +40,10 @@ GV và TA của từng lớp được đặt bằng lệnh của tính năng "L�
 
 ## Lệnh
 
+Nói tự nhiên cũng được (việc `staff.request`, chỉ BQL và admin): "Vinh ơi cho cô Hạnh làm chuyên môn B2 nhé" được đọc
+lại thành lệnh đúng ("chuyên môn B2 là cô Hạnh"), người hỏi trả lời "đúng", rồi vẫn chờ BQL duyệt. "lớp B2.2 có những
+ai dạy" (`staff.list`) được trả lời ngay.
+
 Không phân biệt hoa thường, có dấu hay không dấu. Trình độ: A2, B1, B2, C1, IELTS; mã lớp như B2.2, IE9. Giờ gõ được
 "8h", "21h30", "8:00", "9am", "6pm".
 

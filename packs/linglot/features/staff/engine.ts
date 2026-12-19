@@ -176,7 +176,7 @@ export function findPerson(names: Map<string, string>, typed: string, where: Bi)
     return {
       ok: false,
       reply: {
-        vi: `Mình chưa chắc “${typed}” là ai. Có thể là: ${list}. Bạn gõ lại lệnh với đúng tên trong nhóm nhé.`,
+        vi: `{{Me}} chưa chắc “${typed}” là ai. Có thể là: ${list}. Bạn gõ lại lệnh với đúng tên trong nhóm nhé.`,
         en: `I am not sure who “${typed}” is. It may be: ${list}. Please type the command again with the exact name shown in the group.`,
       },
     };
@@ -184,7 +184,7 @@ export function findPerson(names: Map<string, string>, typed: string, where: Bi)
   return {
     ok: false,
     reply: {
-      vi: `Mình không tìm thấy “${typed}” trong ${where.vi}. Người đó cần ở trong một nhóm đó; bạn gõ lại với đúng tên trong nhóm nhé.`,
+      vi: `{{Me}} không tìm thấy “${typed}” trong ${where.vi}. Người đó cần ở trong một nhóm đó; bạn gõ lại với đúng tên trong nhóm nhé.`,
       en: `I could not find “${typed}” in ${where.en}. The person must be in one of those groups; please type the command again with the exact name shown in the group.`,
     },
   };
@@ -226,7 +226,7 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
     const from = readTime(foldVi(c.from ?? ""));
     const to = readTime(foldVi(c.to ?? ""));
     if (from === undefined || to === undefined) {
-      return { ok: false, reply: typeThis(EXAMPLES.hours, { vi: "Mình chưa đọc được giờ bắt đầu và giờ kết thúc.", en: "I could not read the start and end times." }) };
+      return { ok: false, reply: typeThis(EXAMPLES.hours, { vi: "{{Me}} chưa đọc được giờ bắt đầu và giờ kết thúc.", en: "I could not read the start and end times." }) };
     }
     if (to <= from) {
       return {
@@ -337,12 +337,12 @@ export async function submit(ctx: Ctx, actx: ActionCtx, p: { action: string; arg
   if (out.status === "awaiting_confirmation") {
     const code = out.askCode ?? "#A";
     return {
-      ...biMessage({ vi: `Mình đã đưa bản xem trước vào nhóm điều hành, chờ ban quản lý duyệt (${code}).`, en: `I have put the preview in the control group, waiting for the management's approval (${code}).` }),
+      ...biMessage({ vi: `{{Me}} đã đưa bản xem trước vào nhóm điều hành, chờ ban quản lý duyệt (${code}).`, en: `I have put the preview in the control group, waiting for the management's approval (${code}).` }),
       data: { askCode: out.askCode },
     };
   }
   if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
-  return biMessage({ vi: "Mình chưa làm được việc này; đã ghi lại để kiểm tra.", en: "I could not do this; it has been logged for checking." });
+  return biMessage({ vi: "{{Me}} chưa làm được việc này; đã ghi lại để kiểm tra.", en: "I could not do this; it has been logged for checking." });
 }
 
 // --- the staff list --------------------------------------------------------------------------------------------------------

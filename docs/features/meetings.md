@@ -38,6 +38,9 @@ ai vắng, ai muộn thì Linglot ghi thành sự việc theo Điều 22 để B
 
 ## Lệnh
 
+Nói tự nhiên cũng được (việc `meeting.request`, chỉ BQL và admin): "Vinh ơi triệu tập họp chuyên môn thứ 3 nhé" được
+đọc lại thành lệnh đúng, người hỏi trả lời "đúng", rồi vẫn chờ BQL duyệt như lệnh gõ.
+
 Không phân biệt hoa thường, có dấu hay không dấu. Cả ba chỉ BQL và quản trị viên dùng được. Không lệnh nào chạy khi bot chỉ đoán:
 gõ sai thì bot đưa mẫu gõ đúng.
 

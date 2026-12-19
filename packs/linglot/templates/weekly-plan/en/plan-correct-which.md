@@ -1,1 +1,1 @@
-You have weekly plans waiting for approval for classes {{classes}} and Linglot cannot tell which class this change is for, so it changed nothing. Please send it again with the class before the change, for example "{{example}}: Thu: K12 homework due (23:59)".
+You have weekly plans waiting for approval for classes {{classes}} and {{me}} cannot tell which class this change is for, so it changed nothing. Please send it again with the class before the change, for example "{{example}}: Thu: K12 homework due (23:59)".

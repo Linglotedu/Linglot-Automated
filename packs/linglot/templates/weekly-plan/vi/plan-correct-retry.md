@@ -1,1 +1,1 @@
-Linglot chưa hiểu chỗ cần sửa trong kế hoạch tuần {{from}}–{{to}} của lớp {{classId}} nên chưa sửa gì. Thầy/cô gửi nguyên dòng đã sửa của ngày đó, ví dụ "Thứ 5: Nộp bài K12 buổi 12 (hạn 23:59)", hoặc trả lời "ok" để duyệt bản hiện tại.
+{{Me}} chưa hiểu chỗ cần sửa trong kế hoạch tuần {{from}}–{{to}} của lớp {{classId}} nên chưa sửa gì. {{You}} gửi nguyên dòng đã sửa của ngày đó, ví dụ "Thứ 5: Nộp bài K12 buổi 12 (hạn 23:59)", hoặc trả lời "ok" để duyệt bản hiện tại.

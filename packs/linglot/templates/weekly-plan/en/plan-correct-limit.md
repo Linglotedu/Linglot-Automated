@@ -1,1 +1,1 @@
-Linglot has corrected the plan for the week {{from}}–{{to}} of class {{classId}} three times and does not correct it again; the management has been told. You can reply "ok" to approve the latest version, or ask the management for help.
+{{Me}} have corrected the plan for the week {{from}}–{{to}} of class {{classId}} three times and will not correct it again; the management has been told. You can reply "ok" to approve the latest version, or ask the management for help.

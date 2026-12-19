@@ -1,4 +1,4 @@
-Lớp {{classId}} chưa có báo cáo buổi học {{n}} ({{date}}, {{time}}) trong nhóm chính của lớp. Thầy/cô gửi báo cáo kèm bài Workbook giúp Linglot nhé; mẫu đã điền sẵn:
+Lớp {{classId}} chưa có báo cáo buổi học {{n}} ({{date}}, {{time}}) trong nhóm chính của lớp. {{You}} gửi báo cáo kèm bài Workbook giúp {{me}} nhé; mẫu đã điền sẵn:
 
 BÁO CÁO BUỔI HỌC {{n}} – LỚP {{classId}} – {{date}}
 1. Sĩ số: …/… (vắng: …)

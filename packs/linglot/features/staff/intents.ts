@@ -16,6 +16,18 @@ const END = String.raw`[\s.!]*$`;
  * They only recognise which change is asked; `staff.command` finds the person, checks the data and asks for approval. A
  * change never runs on a guess: its triggers only lead to "type this".
  */
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** The exact command for a request written in free words, read back for the person's 'đúng'. */
+export function commandOf(a: Record<string, unknown>): Bi {
+  const name = str(a.name);
+  const scope = str(a.scope);
+  if (a.op === "hours") return { vi: `giờ làm ${name} ${str(a.from)}-${str(a.to)}`, en: `working hours of ${name} ${str(a.from)}-${str(a.to)}` };
+  const add = a.op === "assign";
+  if (a.role === "staff") return add ? { vi: `thêm nhân viên ${name}`, en: `add staff ${name}` } : { vi: `bỏ nhân viên ${name}`, en: `remove staff ${name}` };
+  return add ? { vi: `chuyên môn ${scope} là ${name}`, en: `head of ${scope} is ${name}` } : { vi: `bỏ chuyên môn ${scope} ${name}`, en: `remove head of ${scope} ${name}` };
+}
+
 function change(op: Op, role: StaffRole | undefined, patterns: RegExp[], groups: { scope?: number; name: number; from?: number; to?: number }, label: Bi, example: Bi, triggers: string[]): RuleIntent {
   return {
     action: "staff.command",
@@ -33,6 +45,7 @@ function change(op: Op, role: StaffRole | undefined, patterns: RegExp[], groups:
     label,
     example,
     triggers,
+    command: commandOf,
   };
 }
 
@@ -40,6 +53,17 @@ const PLACE = String.raw`(?:(?:cua\s+)?(?:lop|trinh do)\s+)?`;
 const PLACE_EN = String.raw`(?:class\s+|level\s+)?`;
 
 export const staffIntents: RuleIntent[] = [
+  // The command's name in the guide and for the AI: one entry for every change, before the per-change rules.
+  {
+    action: "staff.request",
+    feature: FEATURE_ID,
+    patterns: [],
+    args: () => ({}),
+    label: { vi: "Vai trò và giờ làm của nhân viên", en: "Staff roles and working hours" },
+    example: EXAMPLES.assign,
+    triggers: [],
+    command: commandOf,
+  },
   {
     action: "staff.list",
     feature: FEATURE_ID,

@@ -97,6 +97,18 @@ export const setHoursAction = changeAction({
 export const commandAction = defineAction({
   id: "staff.command",
   feature: FEATURE_ID,
+  description: {
+    vi: "Vai trò và giờ làm của nhân viên (ban quản lý duyệt trước khi đổi): giao hoặc bỏ chuyên môn một trình độ hay lớp (op assign/unassign, role chuyen_mon, scope như B2 hoặc B2.2), thêm hoặc bỏ nhân viên (role staff), giờ làm (op hours, from, to như 8h, 21h). name: tên người, nguyên văn như trong câu.",
+    en: "Staff roles and working hours (the management approves before anything changes): give or remove the head of a level or class (op assign/unassign, role chuyen_mon, scope such as B2 or B2.2), add or remove a staff member (role staff), working hours (op hours, from, to such as 8h, 21h). name: the person's name, word for word as written.",
+  },
+  examples: [
+    { vi: "Vinh ơi cho cô Hạnh làm chuyên môn B2 nhé", en: "make Ms Hanh head of B2" },
+    { vi: "thêm cô Lan vào nhân viên giúp chị", en: "add Ms Lan as staff" },
+    { vi: "cô Lan làm từ 8h đến 21h", en: "Ms Lan works 8:00 to 21:00" },
+  ],
+  verbatim: ["name"],
+  grounded: ["scope"],
+  reach: "system",
   args: z.object({
     op: z.enum(OPS as [Op, ...Op[]]),
     role: zRole.optional(),
@@ -121,10 +133,27 @@ export const commandAction = defineAction({
   },
 });
 
+/**
+ * The same step for a request written in free words and for the guide: offered only to the management, so nobody else is
+ * shown or offered it. The typed command keeps `staff.command`, which answers everyone else politely.
+ */
+export const requestAction = defineAction({ ...commandAction, id: "staff.request", permission: [...PERMISSION], hiddenFromHelp: false });
+
 /** "danh sách nhân viên (lớp B2.2)" / "staff list (class B2.2)": read-only, so it may run on a guess. */
 export const listAction = defineAction({
   id: "staff.list",
   feature: FEATURE_ID,
+  description: {
+    vi: "Danh sách nhân viên với vai trò và giờ làm, của mọi lớp hoặc một lớp. Chỉ đọc. classId: mã lớp như B2.2 (bỏ trống để xem tất cả).",
+    en: "Lists the staff with their roles and working hours, for every class or one class. Read-only. classId: a class code such as B2.2 (empty for everyone).",
+  },
+  examples: [
+    { vi: "lớp B2.2 có những ai dạy", en: "who works on B2.2?" },
+    { vi: "cho xem danh sách nhân viên", en: "show me the staff list" },
+  ],
+  readOnly: true,
+  grounded: ["classId"],
+  reach: "read",
   args: z.object({ classId: zClassId.optional(), nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
@@ -134,4 +163,4 @@ export const listAction = defineAction({
   },
 });
 
-export const staffActions = [commandAction, listAction, assignAction, unassignAction, setHoursAction];
+export const staffActions = [commandAction, requestAction, listAction, assignAction, unassignAction, setHoursAction];

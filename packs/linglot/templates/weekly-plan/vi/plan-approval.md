@@ -1,4 +1,4 @@
-Linglot soạn kế hoạch tuần {{from}}–{{to}} của lớp {{classId}}, thầy/cô xem giúp:
+{{Me}} soạn kế hoạch tuần {{from}}–{{to}} của lớp {{classId}}, {{you}} xem giúp:
 
 {{plan}}
 
@@ -6,4 +6,4 @@ Linglot soạn kế hoạch tuần {{from}}–{{to}} của lớp {{classId}}, th
 {{#each texts}}- {{this}}
 {{/each}}{{#if media}}+ {{media}}
 {{/if}}{{/if}}
-Thầy/cô trả lời "ok" để duyệt. Nếu cần sửa, thầy/cô ghi chỗ cần sửa. Kế hoạch được đăng vào nhóm chính lúc {{postAt}}; thầy/cô duyệt trước {{deadline}} ({{deadlineDate}}), sau giờ đó Linglot không đăng nữa.
+{{You}} trả lời "ok" để duyệt. Nếu cần sửa, {{you}} ghi chỗ cần sửa. Kế hoạch được đăng vào nhóm chính lúc {{postAt}}; {{you}} duyệt trước {{deadline}} ({{deadlineDate}}), sau giờ đó {{me}} không đăng nữa.

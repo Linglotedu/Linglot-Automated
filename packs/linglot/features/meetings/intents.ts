@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { cutOriginal, type Bi, type RuleIntent } from "@linglot/core";
-import { COMMAND_ACTION, EXAMPLES, FEATURE_ID } from "./engine.js";
+import { COMMAND_ACTION, EXAMPLES, REQUEST_ACTION, FEATURE_ID } from "./engine.js";
 
 const END = String.raw`[\s.!]*$`;
 const DAY = String.raw`(thu\s+\S+|chu\s+nhat)`;
@@ -9,6 +9,16 @@ const DAY = String.raw`(thu\s+\S+|chu\s+nhat)`;
  * Patterns run on folded text (no diacritics, lower case). They only recognise which command is asked; `meeting.command` finds the
  * date and the people, and the approved action changes the data. A command never runs on a guess: its triggers only lead to "type this".
  */
+const str = (v: unknown): string => (typeof v === "string" ? v : "");
+
+/** The exact command for a request written in free words, read back for the person's 'đúng'. */
+export function commandOf(a: Record<string, unknown>): Bi {
+  if (a.op === "cancel") return EXAMPLES.cancel;
+  if (a.op === "attendance") return { vi: `họp: ${str(a.text)}`, en: `meeting: ${str(a.text)}` };
+  const day = str(a.day);
+  return day === "" ? { vi: "triệu tập họp", en: "call the meeting" } : { vi: `triệu tập họp ${day}`, en: `call the meeting ${day}` };
+}
+
 function command(op: "call" | "cancel" | "attendance", patterns: RegExp[], args: (m: RegExpMatchArray, original: string) => Record<string, unknown>, label: Bi, example: Bi, triggers: string[]): RuleIntent {
   return {
     action: COMMAND_ACTION,
@@ -18,10 +28,22 @@ function command(op: "call" | "cancel" | "attendance", patterns: RegExp[], args:
     label,
     example,
     triggers,
+    command: commandOf,
   };
 }
 
 export const meetingsIntents: RuleIntent[] = [
+  // The command's name in the guide and for the AI: one entry for every meeting command, before the per-command rules.
+  {
+    action: REQUEST_ACTION,
+    feature: FEATURE_ID,
+    patterns: [],
+    args: () => ({}),
+    label: { vi: "Họp chuyên môn: triệu tập, hủy, ghi vắng và muộn", en: "Staff meeting: call, cancel, record absences and lateness" },
+    example: EXAMPLES.call,
+    triggers: [],
+    command: commandOf,
+  },
   command(
     "call",
     [

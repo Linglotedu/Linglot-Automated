@@ -398,7 +398,7 @@ export async function prepare(ctx: Ctx, req: Request): Promise<Prepared> {
   const today = todayOf(ctx);
   const c = ctx.pack.classes.get(req.classId);
   if (!c && !KNOWN_LEVEL.test(req.classId)) {
-    return { ok: false, reply: { vi: `Mình không biết trình độ của lớp ${req.classId}. Mã lớp có dạng A2.1, B1.7, B2.2, C1.3 hoặc IE9.`, en: `I do not know the level of class ${req.classId}. Class codes look like A2.1, B1.7, B2.2, C1.3 or IE9.` } };
+    return { ok: false, reply: { vi: `{{Me}} không biết trình độ của lớp ${req.classId}. Mã lớp có dạng A2.1, B1.7, B2.2, C1.3 hoặc IE9.`, en: `I do not know the level of class ${req.classId}. Class codes look like A2.1, B1.7, B2.2, C1.3 or IE9.` } };
   }
   const noClass: Bi = {
     vi: `Chưa có lớp ${req.classId} trong lịch. Nhập lịch học của lớp trước, ví dụ “${EXAMPLES.slots.vi.replace("B1.7", req.classId)}”.`,
@@ -449,7 +449,7 @@ export async function prepare(ctx: Ctx, req: Request): Promise<Prepared> {
 }
 
 const pastDay = (date: string): Bi => ({
-  vi: `Ngày ${dateText(date).vi} đã qua, nên mình không đổi được. Bạn kiểm tra lại ngày nhé.`,
+  vi: `Ngày ${dateText(date).vi} đã qua, nên {{me}} không đổi được. Bạn kiểm tra lại ngày nhé.`,
   en: `${dateText(date).en} is already past, so I cannot change it. Please check the date.`,
 });
 
@@ -486,7 +486,7 @@ async function findStaff(ctx: Ctx, classId: string, name: string): Promise<{ ok:
     return {
       ok: false,
       reply: {
-        vi: `Mình chưa chắc “${name}” là ai. Có thể là: ${list}. Bạn gõ lại lệnh với đúng tên trong nhóm nhé.`,
+        vi: `{{Me}} chưa chắc “${name}” là ai. Có thể là: ${list}. Bạn gõ lại lệnh với đúng tên trong nhóm nhé.`,
         en: `I am not sure who “${name}” is. It may be: ${list}. Please type the command again with the exact name shown in the group.`,
       },
     };
@@ -494,7 +494,7 @@ async function findStaff(ctx: Ctx, classId: string, name: string): Promise<{ ok:
   return {
     ok: false,
     reply: {
-      vi: `Mình không tìm thấy “${name}” trong nhóm chính của lớp ${classId} hay nhóm giáo viên. Người đó cần ở trong một trong hai nhóm; bạn gõ lại với đúng tên trong nhóm nhé.`,
+      vi: `{{Me}} không tìm thấy “${name}” trong nhóm chính của lớp ${classId} hay nhóm giáo viên. Người đó cần ở trong một trong hai nhóm; bạn gõ lại với đúng tên trong nhóm nhé.`,
       en: `I could not find “${name}” in the main group of class ${classId} or the staff group. The person must be in one of them; please type the command again with the exact name shown in the group.`,
     },
   };
@@ -590,12 +590,12 @@ export async function submit(ctx: Ctx, actx: ActionCtx, p: { action: string; arg
   if (out.status === "awaiting_confirmation") {
     const code = out.askCode ?? "#A";
     return {
-      ...biMessage({ vi: `Mình đã đưa bản xem trước vào nhóm điều hành, chờ ban quản lý duyệt (${code}).`, en: `I have put the preview in the control group, waiting for the management's approval (${code}).` }),
+      ...biMessage({ vi: `{{Me}} đã đưa bản xem trước vào nhóm điều hành, chờ ban quản lý duyệt (${code}).`, en: `I have put the preview in the control group, waiting for the management's approval (${code}).` }),
       data: { askCode: out.askCode },
     };
   }
   if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
-  return biMessage({ vi: "Mình chưa làm được việc này; đã ghi lại để kiểm tra.", en: "I could not do this; it has been logged for checking." });
+  return biMessage({ vi: "{{Me}} chưa làm được việc này; đã ghi lại để kiểm tra.", en: "I could not do this; it has been logged for checking." });
 }
 
 // --- the free-form path --------------------------------------------------------------------------------------------------
@@ -634,10 +634,10 @@ export async function readWithAi(ctx: Ctx, text: string): Promise<{ ok: true; re
     }, { tier: "fast", feature: FEATURE_ID, prompt: PROMPT_ID });
   } catch (err) {
     ctx.log.warn({ err: err instanceof Error ? err.message : String(err) }, "timetable request not read by the AI");
-    return { ok: false, reply: typeOneOf({ vi: "Mình chưa đọc được yêu cầu này (phần đọc câu tự do đang không trả lời).", en: "I could not read this request (the free-text reader is not answering)." }) };
+    return { ok: false, reply: typeOneOf({ vi: "{{Me}} chưa đọc được yêu cầu này (phần đọc câu tự do đang không trả lời).", en: "I could not read this request (the free-text reader is not answering)." }) };
   }
   const req = requestFromAi(answer, today, s.defaultDurationMin);
-  if (!req) return { ok: false, reply: typeOneOf({ vi: "Mình chưa hiểu yêu cầu này.", en: "I did not understand this request." }) };
+  if (!req) return { ok: false, reply: typeOneOf({ vi: "{{Me}} chưa hiểu yêu cầu này.", en: "I did not understand this request." }) };
   return { ok: true, req };
 }
 

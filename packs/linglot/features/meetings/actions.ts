@@ -6,6 +6,7 @@ import {
   CALL_ACTION,
   CANCEL_ACTION,
   COMMAND_ACTION,
+  REQUEST_ACTION,
   dayName,
   ddmmOfDate,
   EXAMPLES,
@@ -66,12 +67,12 @@ function upcoming(ctx: Ctx, now: Date): Meeting | undefined {
 function callCommand(ctx: Ctx, actx: ActionCtx, a: CommandArgs): Promise<ActionResult> {
   const set = settingsOf(ctx);
   const asked = weekdayFromWords(a.day === undefined ? undefined : foldVi(a.day).replace(/\s+/gu, " "));
-  if (a.day !== undefined && a.day.trim() !== "" && asked === undefined) return Promise.resolve(biMessage(typeThis(EXAMPLES.call, { vi: "Mình chưa hiểu họp vào thứ mấy.", en: "I did not understand which day the meeting is on." })));
+  if (a.day !== undefined && a.day.trim() !== "" && asked === undefined) return Promise.resolve(biMessage(typeThis(EXAMPLES.call, { vi: "{{Me}} chưa hiểu họp vào thứ mấy.", en: "I did not understand which day the meeting is on." })));
   if (asked !== undefined && asked !== set.weekday) {
     const d = dayName(set.weekday);
     return Promise.resolve(
       biMessage({
-        vi: `Họp chuyên môn theo quy chế vào ${d.vi} (Điều 5), nên mình chỉ triệu tập họp ${d.vi}. Muốn đổi ngày họp thì đổi cài đặt meetings.weekday ở Bảng điều khiển, mục Cài đặt.`,
+        vi: `Họp chuyên môn theo quy chế vào ${d.vi} (Điều 5), nên {{me}} chỉ triệu tập họp ${d.vi}. Muốn đổi ngày họp thì đổi cài đặt meetings.weekday ở Bảng điều khiển, mục Cài đặt.`,
         en: `The staff meeting is on ${d.en} by the rules (Article 5), so I only call a ${d.en} meeting. To change the day, change the setting meetings.weekday in the control panel, section Settings.`,
       }),
     );
@@ -83,7 +84,7 @@ function callCommand(ctx: Ctx, actx: ActionCtx, a: CommandArgs): Promise<ActionR
   if (isLive(existing, modeOf(ctx))) {
     return Promise.resolve(
       biMessage({
-        vi: `Buổi họp ngày ${ddmmOfDate(date)} đã được triệu tập rồi; mình không đăng thông báo lần nữa.`,
+        vi: `Buổi họp ngày ${ddmmOfDate(date)} đã được triệu tập rồi; {{me}} không đăng thông báo lần nữa.`,
         en: `The meeting on ${ddmmOfDate(date)} is already called; I am not posting the notice again.`,
       }),
     );
@@ -115,12 +116,12 @@ async function attendanceCommand(ctx: Ctx, actx: ActionCtx, a: CommandArgs): Pro
   }
   if (started.state === "held") {
     return biMessage({
-      vi: `Điểm danh buổi họp ngày ${ddmmOfDate(started.id)} đã được ghi rồi; mình không ghi thêm. Cần sửa thì nhờ Tri.`,
+      vi: `Điểm danh buổi họp ngày ${ddmmOfDate(started.id)} đã được ghi rồi; {{me}} không ghi thêm. Cần sửa thì nhờ Tri.`,
       en: `The attendance of the meeting on ${ddmmOfDate(started.id)} is already recorded; I am not adding to it. Ask Tri if it needs a correction.`,
     });
   }
   const parsed = parseAttendance(a.text ?? "");
-  if (!parsed) return biMessage(typeThis(EXAMPLES.attendance, { vi: "Mình chưa đọc được ai vắng, ai muộn.", en: "I could not read who was absent or late." }));
+  if (!parsed) return biMessage(typeThis(EXAMPLES.attendance, { vi: "{{Me}} chưa đọc được ai vắng, ai muộn.", en: "I could not read who was absent or late." }));
   const group = staffGroup(ctx);
   if (!group.ok) return biMessage(group.reason);
   const names = await staffNames(ctx, group.groupId);
@@ -156,6 +157,18 @@ async function attendanceCommand(ctx: Ctx, actx: ActionCtx, a: CommandArgs): Pro
 export const commandAction = defineAction({
   id: COMMAND_ACTION,
   feature: FEATURE_ID,
+  description: {
+    vi: "Họp chuyên môn: triệu tập họp (op call, day như \"thứ 3\"), hủy họp (op cancel), ghi ai vắng, ai muộn sau họp (op attendance, text: phần \"vắng …; muộn …\" nguyên văn). Ban quản lý duyệt trước khi đăng hay ghi.",
+    en: "The staff meeting: call it (op call, day such as \"thứ 3\"), cancel it (op cancel), record who was absent or late afterwards (op attendance, text: the \"absent …; late …\" part, word for word). The management approves before anything is posted or recorded.",
+  },
+  examples: [
+    { vi: "Vinh ơi triệu tập họp chuyên môn thứ 3 tuần này nhé", en: "call the staff meeting on Tuesday" },
+    { vi: "thôi hủy buổi họp đi em", en: "cancel the meeting" },
+    { vi: "hôm nay họp vắng Lan, Minh; muộn Hạnh", en: "meeting: absent Lan, Minh; late Hanh" },
+  ],
+  verbatim: ["text"],
+  grounded: ["day"],
+  reach: "multi",
   args: z.object({ op: z.enum(["call", "cancel", "attendance"]), day: z.string().max(40).optional(), text: z.string().max(1000).optional(), nonce }),
   permission: ["everyone"],
   addressedOnly: true,
@@ -176,6 +189,12 @@ export const commandAction = defineAction({
   },
 });
 
+/**
+ * The same step for a request written in free words and for the guide: offered only to the management, so nobody else is
+ * shown or offered it. The typed command keeps `meeting.command`, which answers everyone else politely.
+ */
+export const requestAction = defineAction({ ...commandAction, id: REQUEST_ACTION, permission: [...PERMISSION], hiddenFromHelp: false });
+
 // --- meeting.call -------------------------------------------------------------------------------------------------------------
 
 const callArgs = z.object({ date: DATE.optional(), nonce });
@@ -185,8 +204,8 @@ const callPreview = (view: ActionView, date: string | undefined): Bi => {
   const d = date ?? nextMeetingDate(set, view.now());
   const notice = noticeOf(view.templates, set, d);
   return {
-    vi: `Linglot sắp đăng thông báo họp này vào nhóm giáo viên:\n${notice.vi}\nTrả lời "ok" để đăng.`,
-    en: `Linglot is about to post this meeting notice in the staff group:\n${notice.en}\nReply "ok" to post it.`,
+    vi: `{{Me}} sắp đăng thông báo họp này vào nhóm giáo viên:\n${notice.vi}\nTrả lời "ok" để đăng.`,
+    en: `{{Me}} am about to post this meeting notice in the staff group:\n${notice.en}\nReply "ok" to post it.`,
   };
 };
 
@@ -213,7 +232,7 @@ export const callAction = defineAction({
     const mode = modeOf(ctx);
     const existing = meetingOf(ctx, date);
     if (isLive(existing, mode)) {
-      return Promise.resolve(biMessage({ vi: `Buổi họp ngày ${ddmmOfDate(date)} đã được triệu tập rồi; mình không đăng lại.`, en: `The meeting on ${ddmmOfDate(date)} is already called; I am not posting it again.` }));
+      return Promise.resolve(biMessage({ vi: `Buổi họp ngày ${ddmmOfDate(date)} đã được triệu tập rồi; {{me}} không đăng lại.`, en: `The meeting on ${ddmmOfDate(date)} is already called; I am not posting it again.` }));
     }
     const state = actx.mode === "shadow" ? "draft" : "called";
     const now = ctx.clock.now().toISOString();
@@ -387,4 +406,4 @@ export const remindAction = defineAction({
   },
 });
 
-export const meetingsActions: AnyActionDef[] = [commandAction, callAction, cancelAction, attendanceAction, remindAction];
+export const meetingsActions: AnyActionDef[] = [commandAction, requestAction, callAction, cancelAction, attendanceAction, remindAction];

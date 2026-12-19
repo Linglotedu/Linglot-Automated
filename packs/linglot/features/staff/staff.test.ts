@@ -171,7 +171,7 @@ describe("staff: chuyên môn by approved command", () => {
     await t.say(CONTROL, BQL, "chuyên môn B2 là cô Hoa");
     await t.say(CONTROL, BQL, "chuyên môn C2 là cô Hạnh");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Mình không tìm thấy “cô Hoa”") && x.includes("I could not find “cô Hoa”"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Em không tìm thấy “cô Hoa”") && x.includes("I could not find “cô Hoa”"))).toBe(true);
     expect(textsTo(t, CONTROL).some((x) => x.includes("“C2” không phải trình độ hay mã lớp"))).toBe(true);
     expect(openAsks()).toBe(0);
   });
@@ -181,7 +181,8 @@ describe("staff: chuyên môn by approved command", () => {
     await t.say(CONTROL, GV_B22, "chuyên môn B2 là cô Hạnh");
     await t.say(CONTROL, GV_B22, "giờ làm cô Lan 8h-21h");
     await t.flush();
-    const refusals = textsTo(t, CONTROL).filter((x) => x.includes("chỉ ban quản lý làm được") && x.includes("Only the management"));
+    // A GV's rank does not reach roles: the access table answers with its polite refusal (commands/access.ts).
+    const refusals = textsTo(t, CONTROL).filter((x) => x.includes("quản lý giao mới làm được") && x.includes("only do this when the management asks"));
     expect(refusals).toHaveLength(2);
     expect(openAsks()).toBe(0);
   });

@@ -553,6 +553,41 @@
    "tagged": false,
    "expect": "none",
    "note": "another person called Vinh"
+  },
+  {
+   "text": "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé",
+   "thread": "control",
+   "tagged": false,
+   "expect": "class.request",
+   "args": {
+    "text": "tuần này lớp B2.2 nghỉ thứ 4 nhé"
+   },
+   "note": "timetable change, read back"
+  },
+  {
+   "text": "lớp B1.7 học mấy giờ vậy em",
+   "thread": "control",
+   "tagged": true,
+   "expect": "class.show",
+   "note": "read-only question"
+  },
+  {
+   "text": "Vinh ơi cho cô Hạnh làm chuyên môn B2 nhé",
+   "thread": "control",
+   "tagged": false,
+   "expect": "staff.request"
+  },
+  {
+   "text": "triệu tập họp chuyên môn thứ 3 tuần này giúp chị",
+   "thread": "dm",
+   "tagged": false,
+   "expect": "meeting.request"
+  },
+  {
+   "text": "lớp B2.2 có những ai dạy",
+   "thread": "dm",
+   "tagged": false,
+   "expect": "staff.list"
   }
  ]
 }

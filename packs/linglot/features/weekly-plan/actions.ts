@@ -38,16 +38,16 @@ export const approvalOf = (templates: TemplatesPort, a: PlanPostArgs, set: Weekl
 const viewSettings = (view: ActionView, classId: string): WeeklyPlanSettings => view.settings.effective<WeeklyPlanSettings>(FEATURE_ID, classId);
 
 const LATE: Bi = {
-  vi: "Kế hoạch tuần này đã quá hạn duyệt nên Linglot không đăng. Nhờ trợ giảng hoặc ban quản lý đăng kế hoạch lên nhóm chính bằng tay.",
-  en: "The deadline to approve this week's plan has passed, so Linglot is not posting it. Ask the TA or the management to post the plan in the main group by hand.",
+  vi: "Kế hoạch tuần này đã quá hạn duyệt nên {{me}} không đăng. Nhờ trợ giảng hoặc ban quản lý đăng kế hoạch lên nhóm chính bằng tay.",
+  en: "The deadline to approve this week's plan has passed, so {{me}} am not posting it. Ask the TA or the management to post the plan in the main group by hand.",
 };
 const DONE: Bi = {
-  vi: "Đã duyệt kế hoạch tuần. Linglot sẽ đăng vào nhóm chính của lớp đúng giờ.",
-  en: "The weekly plan is approved. Linglot will post it in the class's main group on time.",
+  vi: "Đã duyệt kế hoạch tuần. {{Me}} sẽ đăng vào nhóm chính của lớp đúng giờ.",
+  en: "The weekly plan is approved. {{Me}} will post it in the class's main group on time.",
 };
 const KEPT: Bi = {
-  vi: "Kế hoạch tuần này đã được đăng hoặc đã đóng, nên Linglot không thay đổi gì.",
-  en: "This week's plan has already been posted or closed, so Linglot changed nothing.",
+  vi: "Kế hoạch tuần này đã được đăng hoặc đã đóng, nên {{me}} không thay đổi gì.",
+  en: "This week's plan has already been posted or closed, so {{me}} changed nothing.",
 };
 const SUPERSEDED: Bi = {
   vi: "Bản kế hoạch này đã được thay bằng bản sửa mới hơn nên lời duyệt này không có tác dụng. Thầy/cô duyệt bản mới nhất (ghi mã #A… của bản đó).",
@@ -147,16 +147,16 @@ const bqlDecisionOf = (templates: TemplatesPort, a: WithoutArgs, set: WeeklyPlan
 };
 
 const BQL_LATE: Bi = {
-  vi: "Đã quá hạn đăng kế hoạch tuần (Chủ nhật 10:00) nên Linglot không đăng. Nhờ trợ giảng hoặc ban quản lý đăng bằng tay.",
-  en: "The deadline to post the weekly plan (Sunday 10:00) has passed, so Linglot is not posting it. Ask the TA or the management to post it by hand.",
+  vi: "Đã quá hạn đăng kế hoạch tuần (Chủ nhật 10:00) nên {{me}} không đăng. Nhờ trợ giảng hoặc ban quản lý đăng bằng tay.",
+  en: "The deadline to post the weekly plan (Sunday 10:00) has passed, so {{me}} am not posting it. Ask the TA or the management to post it by hand.",
 };
 const BQL_KEPT: Bi = {
-  vi: "Kế hoạch tuần này đã được giáo viên duyệt, đăng hoặc đã đóng, nên Linglot không thay đổi gì.",
-  en: "This week's plan was already approved by the GV, posted or closed, so Linglot changed nothing.",
+  vi: "Kế hoạch tuần này đã được giáo viên duyệt, đăng hoặc đã đóng, nên {{me}} không thay đổi gì.",
+  en: "This week's plan was already approved by the GV, posted or closed, so {{me}} changed nothing.",
 };
 const BQL_DONE: Bi = {
-  vi: "Đã duyệt. Linglot đăng bản kế hoạch tuần vào nhóm chính của lớp, không kèm bài bổ trợ.",
-  en: "Approved. Linglot posts the weekly plan in the class's main group, without the supplementary work.",
+  vi: "Đã duyệt. {{Me}} sẽ đăng bản kế hoạch tuần vào nhóm chính của lớp, không kèm bài bổ trợ.",
+  en: "Approved. {{Me}} will post the weekly plan in the class's main group, without the supplementary work.",
 };
 
 /**

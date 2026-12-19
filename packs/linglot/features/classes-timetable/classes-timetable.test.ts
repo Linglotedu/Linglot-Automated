@@ -1,7 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { biMessage, defineAction, defineFeature, foldVi, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type FeatureDef, type Mode } from "@linglot/core";
+import { biMessage, defineAction, defineFeature, foldVi, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AiInput, type FeatureDef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, RosterNotConfigured, SessionCalendar, type RosterEntry, type RosterSource, type SessionRecord, type Slot } from "../../src/index.js";
 import { timetableMigrations } from "./migrations.js";
@@ -347,7 +347,7 @@ describe("classes-timetable: the teacher by name", () => {
     const t = await start();
     await t.say(CONTROL, BQL, "lớp B2.2 GV là cô Ngọc Anh");
     await t.flush();
-    const reply = textsTo(t, CONTROL).find((x) => x.includes("Mình chưa chắc"));
+    const reply = textsTo(t, CONTROL).find((x) => x.includes("Em chưa chắc"));
     expect(reply).toContain("Phạm Ngọc Ánh");
     expect(reply).toContain("Vũ Ngọc Anh");
     expect(openAsks()).toBe(0);
@@ -437,7 +437,7 @@ describe("classes-timetable: free-form requests", () => {
     t.ai.failWith(new Error("no key"));
     await t.say(CONTROL, BQL, `linglot ${FREE}`);
     await t.flush();
-    const reply = textsTo(t, CONTROL).find((x) => x.includes("Mình chưa đọc được yêu cầu này"));
+    const reply = textsTo(t, CONTROL).find((x) => x.includes("Em chưa đọc được yêu cầu này"));
     expect(reply).toContain("B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau");
     expect(reply).toContain("B1.7 moves to Tue, Thu at 19:30 from next week");
     expect(openAsks()).toBe(0);
@@ -534,5 +534,51 @@ describe("classes-timetable: definition", () => {
       expect(lintAdditive(m.sql)).toEqual([]);
       expect(lintFeatureTables(m.sql, FEATURE)).toEqual([]);
     }
+  });
+});
+
+describe("classes-timetable: written in free words, to Vinh", () => {
+  const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").toLowerCase();
+  const says = (re: RegExp) => (input: AiInput): boolean => re.test(fold(input.text ?? ""));
+  const pick = (id: string, args: Record<string, unknown>) => ({ kind: "action", addressed: true, action: id, args, confidence: 0.95, reason: "test" });
+
+  it("reads a cancellation back, asks BQL for approval only after 'đúng', and changes nothing before", async () => {
+    const t = await start();
+    t.ai.reply(says(/tuan nay lop b2\.2 nghi/), pick("class.request", { op: "cancel", classId: "B2.2", text: "tuần này lớp B2.2 nghỉ thứ 4 nhé" }));
+    await t.say(CONTROL, BQL, "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé");
+    await t.flush();
+    const readBack = textsTo(t, CONTROL).at(-1) ?? "";
+    expect(readBack).toContain("B2.2 nghỉ thứ 4 nhé");
+    expect(readBack).toContain("Trả lời 'đúng'");
+    expect(openAsks()).toBe(0);
+
+    await t.say(CONTROL, BQL, "đúng");
+    await t.flush();
+    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x) && x.includes("23/12")) ?? "";
+    expect(preview).not.toBe("");
+    expect(openAsks()).toBe(1);
+    const cancelled = db().prepare("SELECT COUNT(*) AS n FROM p_linglot_sessions WHERE class_id = 'B2.2' AND status = 'cancelled'").get() as { n: number };
+    expect(cancelled.n).toBe(0);
+  });
+
+  it("answers “lớp B1.7 học mấy giờ” with the timetable at once: read-only, nothing asked", async () => {
+    const t = await start();
+    t.ai.reply(says(/b1\.7 hoc may gio/), pick("class.show", { classId: "B1.7" }));
+    await t.say(CONTROL, BQL, "Vinh ơi lớp B1.7 học mấy giờ");
+    await t.flush();
+    const reply = textsTo(t, CONTROL).at(-1) ?? "";
+    expect(reply).toContain("B1.7");
+    expect(reply).toContain("20:00");
+    expect(openAsks()).toBe(0);
+  });
+
+  it("never offers a class change to someone who may not make it", async () => {
+    const t = await start();
+    t.ai.reply(says(/nghi thu 4/), pick("class.request", { op: "cancel", classId: "B2.2", text: "lớp B2.2 nghỉ thứ 4 nhé" }));
+    t.bot.services.directory.grantRole("nv-hoa", "staff");
+    await t.say(CONTROL, "nv-hoa", "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Trả lời 'đúng'"))).toBe(false);
+    expect(openAsks()).toBe(0);
   });
 });

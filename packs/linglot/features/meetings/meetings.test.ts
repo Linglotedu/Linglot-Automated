@@ -146,7 +146,7 @@ describe("meetings: calling the Tuesday meeting", () => {
     t.bot.services.directory.grantRole(LAN, "staff");
     await dm(t, LAN, "triệu tập họp thứ 3");
     await t.flush();
-    expect(posts(t, LAN).some((x) => x.includes("ban quản lý") && x.includes("management"))).toBe(true);
+    expect(posts(t, LAN).some((x) => x.includes("quản lý") && x.includes("management"))).toBe(true);
     expect(posts(t, STAFF)).toEqual([]);
     expect(openCodes(t)).toEqual([]);
     expect(meetingRows(t)).toEqual([]);

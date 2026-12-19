@@ -51,16 +51,16 @@ const soonWhat = (id: string): Bi => {
 };
 
 const TOO_LATE: Bi = {
-  vi: "Đã quá giờ nhắc nên Linglot không đăng nữa (nhắc muộn không còn ích gì).",
-  en: "The time for this reminder has passed, so Linglot is not posting it (a late reminder helps nobody).",
+  vi: "Đã quá giờ nhắc nên {{me}} không đăng nữa (nhắc muộn không còn ích gì).",
+  en: "The time for this reminder has passed, so {{me}} am not posting it (a late reminder helps nobody).",
 };
 const BY_PERSON: Bi = {
-  vi: "Một người trong ban của lớp đã tự nhắc trong nhóm chính nên Linglot không đăng nữa.",
-  en: "A staff member of the class already posted this reminder in the main group, so Linglot is not posting it.",
+  vi: "Một người trong ban của lớp đã tự nhắc trong nhóm chính nên {{me}} không đăng nữa.",
+  en: "A staff member of the class already posted this reminder in the main group, so {{me}} am not posting it.",
 };
 const NOT_NEEDED: Bi = {
-  vi: "Buổi học không còn trong lịch (đã hủy hoặc đổi giờ) hoặc lớp không còn cần nhắc, nên Linglot không đăng.",
-  en: "The lesson is no longer on the calendar (cancelled or moved) or the class no longer needs the reminder, so Linglot is not posting it.",
+  vi: "Buổi học không còn trong lịch (đã hủy hoặc đổi giờ) hoặc lớp không còn cần nhắc, nên {{me}} không đăng.",
+  en: "The lesson is no longer on the calendar (cancelled or moved) or the class no longer needs the reminder, so {{me}} am not posting it.",
 };
 const SENT: Bi = { vi: "Đã đăng nhắc vào nhóm chính của lớp.", en: "The reminder was posted in the class's main group." };
 

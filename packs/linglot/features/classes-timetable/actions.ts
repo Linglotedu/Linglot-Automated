@@ -149,6 +149,19 @@ export const setSheetAction = changeAction({
 export const commandAction = defineAction({
   id: "class.command",
   feature: FEATURE_ID,
+  description: {
+    vi: "Thay đổi một lớp (ban quản lý duyệt trước khi ghi): đổi lịch học (op slots), hủy một buổi (cancel), đợt nghỉ (break), ngày bắt đầu (start), GV (gv), TA (ta), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). classId: mã lớp như B1.7; text: câu của người hỏi, nguyên văn, có mã lớp.",
+    en: "Changes a class (the management approves before anything is written): new timetable (op slots), cancel one lesson (cancel), a break (break), start date (start), teacher (gv), TA (ta), class room link on Zoom or Google Meet (zoom), spreadsheet (sheet). classId: a class code such as B1.7; text: the person's own sentence, word for word, with the class code.",
+  },
+  examples: [
+    { vi: "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé", en: "B2.2 has no class this Wednesday" },
+    { vi: "lớp B1.7 từ tuần sau học thứ 3, 5 lúc 19h30", en: "B1.7 moves to Tue and Thu at 19:30 from next week" },
+    { vi: "lớp B2.2 nghỉ Tết từ 24/1 đến 2/2", en: "B2.2 has a break from 24/1 to 2/2" },
+    { vi: "cô Lan dạy lớp B2.2 nhé, lớp B2.2 GV là cô Lan", en: "B2.2 teacher is Ms Lan" },
+  ],
+  verbatim: ["text"],
+  grounded: ["classId"],
+  reach: "class",
   args: z.object({ op: z.enum(OPS as [Op, ...Op[]]), classId: zClassId, text: z.string().min(1).max(1000), nonce }),
   permission: ["everyone"],
   addressedOnly: true,
@@ -163,7 +176,7 @@ export const commandAction = defineAction({
     let req = readRule(a.op, a.classId, a.text, todayOf(ctx), s.defaultDurationMin);
     if (!req) {
       // The rules could not read it: the AI may, for an addressed message from the management only.
-      if (a.op === "zoom" || !wasAddressed(ctx, actx)) return biMessage(typeThis(a.op, { vi: "Mình chưa đọc được yêu cầu này.", en: "I could not read this request." }));
+      if (a.op === "zoom" || !wasAddressed(ctx, actx)) return biMessage(typeThis(a.op, { vi: "{{Me}} chưa đọc được yêu cầu này.", en: "I could not read this request." }));
       const read = await readWithAi(ctx, a.text);
       if (!read.ok) return biMessage(read.reply);
       req = read.req;
@@ -175,6 +188,13 @@ export const commandAction = defineAction({
     return submit(ctx, actx, p, a.nonce);
   },
 });
+
+/**
+ * The same step for a request written in free words and for the guide: offered only to the people who may change a class
+ * (a GV only for the class room link of their own class, which `mayAsk` checks), so nobody else is shown or offered it.
+ * The typed command keeps `class.command`, which answers everyone else politely.
+ */
+export const requestAction = defineAction({ ...commandAction, id: "class.request", permission: [...PERMISSION, "role:gv(own-class)"], scope: (a) => a.classId, hiddenFromHelp: false });
 
 /**
  * A timetable request the rules do not know ("B2.2 từ tháng 1 học tối thứ 4 8h"), from BQL or admin. Only a message
@@ -205,6 +225,17 @@ export const freeformAction = defineAction({
 export const showAction = defineAction({
   id: "class.show",
   feature: FEATURE_ID,
+  description: {
+    vi: "Xem lịch học của một lớp (ngày, giờ, GV, TA, link phòng học) hoặc của mọi lớp. Chỉ đọc. classId: mã lớp như B1.7 (bỏ trống để xem mọi lớp).",
+    en: "Shows a class's timetable (days, times, teacher, TA, class room link) or every class's. Read-only. classId: a class code such as B1.7 (empty for every class).",
+  },
+  examples: [
+    { vi: "lớp B1.7 học mấy giờ", en: "when does B1.7 have class?" },
+    { vi: "cho xem lịch lớp B2.2", en: "show me the B2.2 timetable" },
+  ],
+  readOnly: true,
+  grounded: ["classId"],
+  reach: "read",
   args: z.object({ classId: zClassId.optional(), nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
@@ -215,6 +246,6 @@ export const showAction = defineAction({
 });
 
 export const timetableActions = [
-  commandAction, freeformAction, showAction, setSlotsAction, cancelSessionAction, addBreakAction, setStartDateAction, setGvAction, setTaAction, setZoomLinkAction,
+  commandAction, requestAction, freeformAction, showAction, setSlotsAction, cancelSessionAction, addBreakAction, setStartDateAction, setGvAction, setTaAction, setZoomLinkAction,
   setSheetAction,
 ];

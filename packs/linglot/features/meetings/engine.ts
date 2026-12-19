@@ -10,6 +10,7 @@ export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "meetings";
 export const COMMAND_ACTION = "meeting.command";
+export const REQUEST_ACTION = "meeting.request";
 export const CALL_ACTION = "meeting.call";
 export const CANCEL_ACTION = "meeting.cancel";
 export const ATTENDANCE_ACTION = "meeting.attendance";
@@ -191,7 +192,7 @@ export function findPerson(names: Map<string, string>, typed: string): Found {
     return {
       ok: false,
       reply: {
-        vi: `Mình chưa chắc “${typed}” là ai. Có thể là: ${list}. Bạn gõ lại lệnh với đúng tên trong nhóm giáo viên nhé.`,
+        vi: `{{Me}} chưa chắc “${typed}” là ai. Có thể là: ${list}. Bạn gõ lại lệnh với đúng tên trong nhóm giáo viên nhé.`,
         en: `I am not sure who “${typed}” is. It may be: ${list}. Please type the command again with the exact name shown in the staff group.`,
       },
     };
@@ -199,7 +200,7 @@ export function findPerson(names: Map<string, string>, typed: string): Found {
   return {
     ok: false,
     reply: {
-      vi: `Mình không tìm thấy “${typed}” trong nhóm giáo viên. Người đó cần ở trong nhóm; bạn gõ lại với đúng tên trong nhóm nhé.`,
+      vi: `{{Me}} không tìm thấy “${typed}” trong nhóm giáo viên. Người đó cần ở trong nhóm; bạn gõ lại với đúng tên trong nhóm nhé.`,
       en: `I could not find “${typed}” in the staff group. The person must be in the group; please type the command again with the exact name shown in the group.`,
     },
   };
@@ -277,12 +278,12 @@ export async function submit(ctx: Ctx, actx: ActionCtx, action: string, args: Re
   if (out.status === "awaiting_confirmation") {
     const code = out.askCode ?? "#A";
     return {
-      ...biMessage({ vi: `Mình đã đưa bản xem trước vào nhóm điều hành, chờ ban quản lý duyệt (${code}).`, en: `I have put the preview in the control group, waiting for the management's approval (${code}).` }),
+      ...biMessage({ vi: `{{Me}} đã đưa bản xem trước vào nhóm điều hành, chờ ban quản lý duyệt (${code}).`, en: `I have put the preview in the control group, waiting for the management's approval (${code}).` }),
       data: { askCode: out.askCode },
     };
   }
   if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
-  return biMessage({ vi: "Mình chưa làm được việc này; đã ghi lại để kiểm tra.", en: "I could not do this; it has been logged for checking." });
+  return biMessage({ vi: "{{Me}} chưa làm được việc này; đã ghi lại để kiểm tra.", en: "I could not do this; it has been logged for checking." });
 }
 
 // --- the tick -----------------------------------------------------------------------------------------------------------------

@@ -168,7 +168,7 @@ describe("teacher-watch: the next-morning sheet check (GV-7, Watch, not Do)", ()
       await answer(t, "ok");
       await t.flush();
       expect(diff(before, fake.snapshot(SHEET))).toEqual([`${DANH_SACH}!E2:  → ok`, `${DANH_SACH}!E3:  → no`, `${DANH_SACH}!E4:  → ok`, `${DANH_SACH}!E5:  → no`]);
-      const reply = sentTo(t, GV).filter((x) => x.includes("Linglot đã ghi"));
+      const reply = sentTo(t, GV).filter((x) => x.includes("Em đã ghi"));
       expect(reply).toHaveLength(1);
       expect(reply[0]).toContain("Trần Minh Khoa");
 
@@ -183,7 +183,7 @@ describe("teacher-watch: the next-morning sheet check (GV-7, Watch, not Do)", ()
       await until(t, 22, 9, 5);
       expect(fake.writes.length).toBe(writes);
       expect(offers(t)).toHaveLength(1);
-      expect(sentTo(t, GV).filter((x) => x.includes("Linglot đã ghi"))).toHaveLength(1);
+      expect(sentTo(t, GV).filter((x) => x.includes("Em đã ghi"))).toHaveLength(1);
       expect(t.channel.sent.length - sent).toBeLessThanOrEqual(1);
     }, 60_000);
   }

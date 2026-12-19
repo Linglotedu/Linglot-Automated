@@ -1,1 +1,1 @@
-Linglot could not understand what to change in the plan for the week {{from}}–{{to}} of class {{classId}}, so it changed nothing. Please send the whole corrected line of that day, for example "Thu: K12 homework due (23:59)", or reply "ok" to approve the current version.
+{{Me}} could not understand what to change in the plan for the week {{from}}–{{to}} of class {{classId}}, so nothing was changed. Please send the whole corrected line of that day, for example "Thu: K12 homework due (23:59)", or reply "ok" to approve the current version.
