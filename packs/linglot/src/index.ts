@@ -19,6 +19,7 @@ import { submissions } from "../features/submissions/index.js";
 import { teacherWatch } from "../features/teacher-watch/index.js";
 import { weeklyPlan } from "../features/weekly-plan/index.js";
 import { LINGLOT_EVENTS } from "./domain/events.js";
+import { levelOf } from "./domain/classes.js";
 import { recognizeGroup } from "./recognition.js";
 import { packMigrations } from "./migrations.js";
 import { buildServices, type LinglotPackOptions, type LinglotServices } from "./services.js";
@@ -77,6 +78,11 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     // the core takes the first rule that matches in this order. A new feature goes before it.
     features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, handoff, familyQa, classInsight, classesTimetable],
     events: [...LINGLOT_EVENTS],
+    // A chuyên môn granted a level ("B2") acts on its classes ("B2.2") under a plain role:chuyen_mon rule.
+    classScopes: (classId) => {
+      const level = levelOf(classId);
+      return level !== undefined ? [level] : [];
+    },
     ...(defaultsYaml ? { defaultsYaml } : {}),
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;

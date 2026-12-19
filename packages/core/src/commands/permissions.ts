@@ -2,28 +2,45 @@ import type { Directory } from "../directory/directory.js";
 import type { PermissionRule, Requester } from "./types.js";
 
 /**
- * True when any rule lets `who` act. `classId` is the action's scope for `(own-class)` rules; without one such a rule never matches.
- * A plain `role:x` rule matches the role held anywhere: globally or for any class (a GV's role always names a class).
- * The admin page and anyone with the global role `admin` pass every role rule (own-class ones included).
+ * The role-grant scopes wider than one class that still cover it (the pack's levels: "B2" covers B2.2). A grant for
+ * exactly the class, or a global grant, always covers it; this adds the rest. Default: none.
+ */
+export type ClassScopes = (classId: string) => readonly string[];
+
+const RULE = /^role:([^()]+?)(\((?:own-class|any-class)\))?$/;
+
+/**
+ * True when any rule lets `who` act. `classId` is the action's scope (`def.scope`).
+ * - `role:x`: the role held globally, or for the action's class (or a wider grant covering it, such as a level, through
+ *   `scopes`). A class-scoped grant never passes an action without a class, nor one for another class.
+ * - `role:x(own-class)`: the role held for exactly the action's class (or globally); without a class it never matches.
+ * - `role:x(any-class)`: the role held anywhere, globally or for any class. Only for actions that are harmless to anyone
+ *   holding the role somewhere (the guide, reads whose handler filters to the person's own classes).
+ * The admin page and anyone with the global role `admin` pass every role rule.
  */
 export function isPermitted(
   rules: PermissionRule[],
   who: Requester,
   classId: string | undefined,
   directory: Pick<Directory, "hasRole" | "rolesOf">,
+  scopes?: ClassScopes,
 ): boolean {
   return rules.some((rule) => {
     if (rule === "scheduler") return who.kind === "scheduler";
     if (rule === "everyone") return who.kind === "person";
-    const m = /^role:([^()]+?)(\(own-class\))?$/.exec(rule);
+    const m = RULE.exec(rule);
     if (!m) return false;
     const role = m[1] as string;
-    const ownClass = m[2] !== undefined;
+    const form = m[2];
     if (who.kind === "admin-page") return true;
     if (who.kind !== "person") return false;
     if (directory.hasRole(who.zaloId, "admin")) return true;
-    if (!ownClass) return directory.rolesOf(who.zaloId).some((r) => r.role === role);
-    return classId !== undefined && directory.hasRole(who.zaloId, role, classId);
+    if (form === "(any-class)") return directory.rolesOf(who.zaloId).some((r) => r.role === role);
+    if (form === "(own-class)") return classId !== undefined && directory.hasRole(who.zaloId, role, classId);
+    if (directory.hasRole(who.zaloId, role)) return true; // a global grant
+    if (classId === undefined) return false;
+    const covering = new Set([classId, ...(scopes?.(classId) ?? [])]);
+    return directory.rolesOf(who.zaloId).some((r) => r.role === role && r.classId !== undefined && covering.has(r.classId));
   });
 }
 
@@ -32,7 +49,7 @@ export function mayAttempt(rules: PermissionRule[], who: Requester, directory: P
   return rules.some((rule) => {
     if (rule === "scheduler") return who.kind === "scheduler";
     if (rule === "everyone") return who.kind === "person";
-    const m = /^role:([^()]+?)(\(own-class\))?$/.exec(rule);
+    const m = RULE.exec(rule);
     if (!m) return false;
     if (who.kind === "admin-page") return true;
     if (who.kind !== "person") return false;

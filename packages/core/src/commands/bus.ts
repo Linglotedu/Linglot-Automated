@@ -11,7 +11,7 @@ import type { ActionCtx, ActionView, AnyActionDef } from "./action.js";
 import { AuditLog } from "./audit.js";
 import type { Bi } from "../i18n/lang.js";
 import type { ModeRegistry } from "./modes.js";
-import { isPermitted, mayAttempt } from "./permissions.js";
+import { isPermitted, mayAttempt, type ClassScopes } from "./permissions.js";
 import { reachOf } from "./access.js";
 import { actorOf, type ActionInfo, type ActionResult, type ActionSummary, type ApproverSpec, type Requester } from "./types.js";
 
@@ -56,6 +56,8 @@ export type BusDeps = {
   db: Db;
   clock: Pick<Clock, "now">;
   directory: Pick<Directory, "hasRole" | "rolesOf">;
+  /** Grant scopes wider than a class that cover it (the pack's levels), for plain `role:x` rules. */
+  classScopes?: ClassScopes;
   modes: Pick<ModeRegistry, "get">;
   outbox: { enqueue(m: OutgoingMessage, o: { priority: Priority; idempotencyKey: string; feature: string; correlationId: string; forceDraft?: boolean }): EnqueueResult };
   events: { emit(key: "action.done", e: CoreEvents["action.done"]): Promise<void> };
@@ -186,7 +188,7 @@ export class CommandBus {
     const args: unknown = parsed.data;
 
     const classId = def.scope?.(args);
-    if (!isPermitted(def.permission, cmd.requester, classId, this.deps.directory)) {
+    if (!isPermitted(def.permission, cmd.requester, classId, this.deps.directory, this.deps.classScopes)) {
       return this.failBeforeRun(cmd, correlationId, "denied", { vi: "Dạ việc này {{me}} chưa làm theo lời {{you}} được ạ. {{You}} nhờ anh chị quản lý giúp {{me}} nhé.", en: "Sorry, I cannot do this one for you. Please ask someone in the management." });
     }
 

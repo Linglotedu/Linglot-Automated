@@ -35,7 +35,7 @@ const CLASS_READERS = ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own
  * ceiling of a GV or TA, so in a family's group they get silence. GV and TA are listed so a question elsewhere gets a polite
  * answer instead of "Did you mean…?": the access table lets a read-only reply through, and `run` says it is not theirs.
  */
-const ALL_CLASS_READERS = ["role:bql", "role:admin", "role:chuyen_mon", "role:gv", "role:ta"] as const;
+const ALL_CLASS_READERS = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
 const OVERSEERS = new Set(["admin", "bql", "chuyen_mon"]);
 
 function needCtx(actx: ActionCtx): Ctx {

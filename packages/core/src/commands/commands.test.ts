@@ -124,11 +124,35 @@ describe("CommandBus", () => {
     expect((await bus.run(cmd({ name: "e" }, person("bqlPerson")))).status).toBe("done");
   });
 
-  it("lets a GV, whose role always names a class, pass a plain role:gv rule", async () => {
-    bus.register(greet({ id: "x/anyGv", permission: ["role:gv"] }));
+  it("passes a plain role:x rule only for a global grant or a grant for the action's class (or a level covering it)", async () => {
+    bus.register(greet({ id: "x/plainGv", permission: ["role:gv"] }));
+    const run = (name: string, who: string, classId?: string) =>
+      bus.run({ ...cmd({ name, ...(classId !== undefined ? { classId } : {}) }, person(who)), action: "x/plainGv" });
+    expect((await run("a", "gvB17", "B1.7")).status).toBe("done");
+    // A GV of class A never passes a plain rule for class B, nor one without a class.
+    expect((await run("b", "gvB17", "B2.2")).status).toBe("denied");
+    expect((await run("c", "gvB17")).status).toBe("denied");
+    directory.grantRole("gvAll", "gv");
+    expect((await run("d", "gvAll", "B2.2")).status).toBe("done");
+    expect((await run("e", "stranger", "B1.7")).status).toBe("denied");
+  });
+
+  it("lets a level's grant act on its classes through the pack's class scopes, and no other level's", async () => {
+    const scoped = new CommandBus({ db, clock, directory, modes, outbox: { enqueue: () => ({ id: "o", duplicate: false, dropped: false }) }, events, log: logger, classScopes: (c) => [c.split(".")[0] ?? c] });
+    directory.registerRoles(["chuyen_mon"]);
+    directory.grantRole("cmB2", "chuyen_mon", { classId: "B2" });
+    scoped.register(greet({ id: "x/cm", permission: ["role:chuyen_mon"] }));
+    const run = (name: string, classId: string) => scoped.run({ action: "x/cm", args: { name, classId }, requester: person("cmB2"), reason: "test" });
+    expect((await run("a", "B2.2")).status).toBe("done");
+    expect((await run("b", "B1.7")).status).toBe("denied");
+  });
+
+  it("lets the role held anywhere pass a role:x(any-class) rule", async () => {
+    bus.register(greet({ id: "x/anyGv", permission: ["role:gv(any-class)"] }));
     expect((await bus.run({ ...cmd({ name: "a" }, person("gvB17")), action: "x/anyGv" })).status).toBe("done");
-    expect((await bus.run({ ...cmd({ name: "b" }, person("stranger")), action: "x/anyGv" })).status).toBe("denied");
-    expect((await bus.run({ ...cmd({ name: "c" }, person("bqlPerson")), action: "x/anyGv" })).status).toBe("denied");
+    expect((await bus.run({ ...cmd({ name: "b", classId: "B2.2" }, person("gvB17")), action: "x/anyGv" })).status).toBe("done");
+    expect((await bus.run({ ...cmd({ name: "c" }, person("stranger")), action: "x/anyGv" })).status).toBe("denied");
+    expect((await bus.run({ ...cmd({ name: "d" }, person("bqlPerson")), action: "x/anyGv" })).status).toBe("denied");
   });
 
   it("lets the admin page and an admin person pass every role rule, but not the scheduler rule", async () => {

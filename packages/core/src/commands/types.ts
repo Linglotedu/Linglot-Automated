@@ -26,7 +26,7 @@ export type ApproverSpec = {
  * `"everyone"` lets any person try the action. Use it only for a reply with no side effects (a polite refusal); the bus refuses
  * to register an "everyone" action that requires approval or lacks `noConfirm`.
  */
-export type PermissionRule = "scheduler" | "everyone" | `role:${string}` | `role:${string}(own-class)`;
+export type PermissionRule = "scheduler" | "everyone" | `role:${string}` | `role:${string}(own-class)` | `role:${string}(any-class)`;
 
 /** `messageVi` is the reply; `messageEn` the same reply in English (the outbox picks the reader's language). */
 export type ActionResult = { messageVi?: string; messageEn?: string; data?: unknown };

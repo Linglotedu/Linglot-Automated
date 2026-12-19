@@ -237,6 +237,11 @@ export type PackDef<S = unknown> = {
    * admin page can refuse a family group the directory does not know yet.
    */
   recognizeGroupKind?: (name: string, settings: Pick<SettingsRegistry, "effective">) => string;
+  /**
+   * Role-grant scopes wider than one class that cover a class (for example its level: "B2" for "B2.2"), so a plain
+   * `role:x` rule lets a level's grant act on the level's classes.
+   */
+  classScopes?: (classId: string) => readonly string[];
 };
 
 export function definePack<S>(p: PackDef<S>): PackDef<S> {

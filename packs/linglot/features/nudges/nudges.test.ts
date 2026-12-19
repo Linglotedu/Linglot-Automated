@@ -191,6 +191,18 @@ describe("nudges: a teacher's requests", () => {
     expect(back.result?.messageVi).toContain("Đã bỏ tạm dừng");
     expect(fam.pausedUntil(ids.hien)).toBeUndefined();
   }, 240_000);
+
+  it("lets a chuyên môn act only on the classes of their own level, and a GV only on their own class", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const d = t.bot.services.directory;
+    d.grantRole("cm-b1", "chuyen_mon", { classId: "B1" });
+    d.grantRole("cm-b2", "chuyen_mon", { classId: "B2" });
+    d.grantRole("gv-b17", "gv", { classId: "B1.7" });
+    expect((await run(t, "homework.remindClass", "cm-b1", SG, { classId: CLASS })).status).toBe("denied");
+    expect((await run(t, "homework.remindClass", "gv-b17", SG, { classId: CLASS })).status).toBe("denied");
+    expect((await run(t, "student.pause", "gv-b17", SG, { classId: CLASS, student: "Phạm Minh Hiền" })).status).toBe("denied");
+    expect((await run(t, "homework.remindClass", "cm-b2", SG, { classId: CLASS })).status).not.toBe("denied");
+  }, 240_000);
 });
 
 describe("nudges: pieces", () => {

@@ -240,7 +240,7 @@ for anything on a timetable, `reminders/`. What makes an action callable, by com
 
 | `ActionDef` field | Why |
 |---|---|
-| `permission` | Who may run it (`role:bql`, `role:gv(own-class)`…); the bus checks it on every run |
+| `permission` | Who may run it; the bus checks it on every run. `role:x`: the role held for every class, or for the action's class (a level's grant covers its classes); `role:x(own-class)`: for exactly the action's class; `role:x(any-class)`: held anywhere (only for the guide and reads whose handler filters) |
 | `idempotencyKey` | From a nonce with a schema default, so a retry never runs twice (the model never fills it) |
 | `description: { vi, en }` | What the AI reads to pick the action |
 | `readOnly`, `noConfirm` | Only read-only `noConfirm` actions run on a guess; leave unset when in doubt |

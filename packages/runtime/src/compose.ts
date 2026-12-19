@@ -483,6 +483,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     });
     const commands: CommandBus = new CommandBus({
       db, clock, directory, modes, outbox, events, ask: asks, log: logger,
+      ...(o.pack.classScopes ? { classScopes: o.pack.classScopes } : {}),
       view: () => ({ directory, pinned, settings, now: () => clock.now() }),
       approvalHours: () => settings.effective<{ approvalHours: number }>("commands").approvalHours,
     });
