@@ -2,7 +2,7 @@ import { z } from "zod";
 import { biMessage, biText, foldVi, vnParts, type ActionCtx, type ActionResult, type Bi, type TemplatesPort } from "@linglot/core";
 import type { SessionRecord, SessionReport } from "../../src/domain/calendar.js";
 import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
-import type { WriteOutcome } from "../../src/sheets/class-sheets.js";
+import { ROW_MARK, type WriteOutcome } from "../../src/sheets/class-sheets.js";
 import { ddmm, FEATURE_ID, modeOf, msgOf, type Ctx } from "./engine.js";
 
 /**
@@ -29,7 +29,7 @@ const planSchema = z.object({
   /** The GV CHÍNH block to append (absent when the block is there, or the tab is missing). */
   block: z.object({ header: z.string(), rows: z.array(z.array(z.string())) }).optional(),
   /** The attendance to write into the existing date column of DANH SÁCH (absent when it cannot be written). */
-  column: z.object({ header: z.string(), tab: z.string(), values: z.array(z.object({ name: z.string(), value: z.enum(["ok", "no"]) })) }).optional(),
+  column: z.object({ header: z.string(), tab: z.string(), values: z.array(z.object({ name: z.string(), value: z.enum(["ok", "no"]), row: z.number().int().positive().optional() })) }).optional(),
   /** Why something is not offered (no column, no class list, no tab), in both languages. */
   notes: z.array(z.object({ vi: z.string(), en: z.string() })),
   /** Absentees named in the report that match no student of the class: named to the GV, never written. */
@@ -82,9 +82,17 @@ export function blockFromReport(s: SessionRecord, r: SessionReport): { header: s
   return { header, rows };
 }
 
-/** The class's students with "ok", and "no" for each one an absentee of the report surely names; the rest are unmatched. */
-function attendance(ctx: Ctx, classId: string, absentees: string[]): { values: { name: string; value: "ok" | "no" }[]; unmatched: string[] } {
-  const roster = ctx.pack.students.list(classId).map((x) => ({ id: x.id, name: x.name }));
+type Attendance = { values: { name: string; value: "ok" | "no"; row?: number }[]; unmatched: string[]; refused?: Bi };
+
+/**
+ * The class's students with "ok", and "no" for each one an absentee of the report surely names. A whole column is written
+ * only when every absentee was matched and the report's headcount agrees: an "ok" for a child who was absent is worse
+ * than an empty cell. Two students whose names read the same are never told apart by name, so the column is refused then.
+ * Each value carries the student's sheet row, so it lands on that row and not on whoever else has the name.
+ */
+function attendance(ctx: Ctx, classId: string, absentees: string[], headcount: { present: number; total: number } | undefined): Attendance {
+  const students = ctx.pack.students.list(classId);
+  const roster = students.map((x) => ({ id: x.id, name: x.name }));
   const absent = new Set<string>();
   const unmatched: string[] = [];
   for (const name of absentees) {
@@ -93,7 +101,27 @@ function attendance(ctx: Ctx, classId: string, absentees: string[]): { values: {
     if (m.id !== undefined && m.score >= DEFAULT_THRESHOLDS.apply) absent.add(m.id);
     else unmatched.push(name);
   }
-  return { values: roster.map((x) => ({ name: x.name, value: absent.has(x.id) ? "no" : "ok" })), unmatched };
+  const values = students.map((x) => ({ name: x.name, value: absent.has(x.id) ? ("no" as const) : ("ok" as const), ...(x.row !== null ? { row: x.row } : {}) }));
+  const folded = students.map((x) => foldVi(x.name).replace(/\s+/gu, " ").trim());
+  const twins = [...new Set(folded.filter((n, i) => folded.indexOf(n) !== i))];
+  if (twins.length > 0) {
+    const names = students.filter((_, i) => twins.includes(folded[i] as string)).map((x) => x.name).join(", ");
+    return { values, unmatched, refused: { vi: `Lớp có học sinh trùng tên (${names}), nên {{me}} không điền cột điểm danh; {{you}} điền tay giúp nhé.`, en: `The class has students with the same name (${names}), so I am not filling in the attendance column; please fill it in by hand.` } };
+  }
+  if (unmatched.length > 0) {
+    return { values, unmatched, refused: { vi: `Có tên vắng {{me}} chưa nhận ra, nên {{me}} không điền cột điểm danh (để không ghi “có mặt” cho bạn vắng); {{you}} điền tay giúp nhé.`, en: `Some absentees could not be matched, so I am not filling in the attendance column (so no absent child is marked present); please fill it in by hand.` } };
+  }
+  if (headcount !== undefined && (headcount.present !== students.length - absent.size || headcount.total !== students.length)) {
+    return {
+      values,
+      unmatched,
+      refused: {
+        vi: `Sĩ số trong báo cáo (${headcount.present}/${headcount.total}) không khớp danh sách lớp (${students.length - absent.size}/${students.length}), nên {{me}} không điền cột điểm danh; {{you}} điền tay giúp nhé.`,
+        en: `The report's headcount (${headcount.present}/${headcount.total}) does not match the class list (${students.length - absent.size}/${students.length}), so I am not filling in the attendance column; please fill it in by hand.`,
+      },
+    };
+  }
+  return { values, unmatched };
 }
 
 /** Reads the two tabs and works out what is missing and what the bot can offer; "complete" when nothing is missing. */
@@ -123,9 +151,12 @@ export async function planFor(ctx: Ctx, s: SessionRecord, r: SessionReport): Pro
         en: `The ${tab} tab has no column ${date} yet. Linglot never creates a column: please add the column ${date} and fill in the attendance.`,
       });
     } else {
-      const a = attendance(ctx, s.classId, r.absentees);
+      const a = attendance(ctx, s.classId, r.absentees, (r.fields as { headcount?: { present: number; total: number } }).headcount);
       if (a.values.length === 0) {
         plan.notes.push({ vi: `Linglot chưa có danh sách học sinh của lớp ${s.classId}, nên chưa điền được điểm danh.`, en: `Linglot has no student list for class ${s.classId} yet, so it cannot fill in the attendance.` });
+      } else if (a.refused) {
+        plan.notes.push(a.refused);
+        plan.unmatched = a.unmatched;
       } else {
         plan.column = { header: col.header, tab: listTab.title, values: a.values };
         plan.unmatched = a.unmatched;
@@ -288,7 +319,8 @@ export async function fillSheet(actx: ActionCtx, a: FillSheetArgs): Promise<Acti
   }
   if (a.plan.column) {
     const what = { vi: `điểm danh vào cột ${a.plan.column.header} của tab ${a.plan.column.tab}`, en: `the attendance into column ${a.plan.column.header} of the ${a.plan.column.tab} tab` };
-    const values = Object.fromEntries(a.plan.column.values.map((v) => [v.name, v.value]));
+    // Keyed by the student's sheet row when known (the sheet checks the name is on that row), else by name.
+    const values = Object.fromEntries(a.plan.column.values.map((v) => [v.row === undefined ? v.name : `${v.name}${ROW_MARK}${v.row}`, v.value]));
     lines.push(...outcomeLine(what, await ctx.pack.sheets.fillColumn(a.classId, LIST_TAB, a.plan.column.header, values, write)));
   }
   for (const n of a.plan.notes) lines.push(n);

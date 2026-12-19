@@ -40,7 +40,7 @@ function classSheet(o: { block: boolean; column: Column }): Record<string, strin
 const classes = (t: TestBot) => new ClassStore({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
 const calendar = (t: TestBot) => new SessionCalendar({ db: t.bot.services.db, clock: t.clock, classes: classes(t), emit: () => {} });
 
-type Setup = { mode?: Mode; block?: boolean; column?: Column; report?: boolean; sheetId?: string | null; roster?: boolean };
+type Setup = { mode?: Mode; block?: boolean; column?: Column; report?: boolean; sheetId?: string | null; roster?: boolean; names?: string[]; absentees?: string[]; present?: number };
 
 async function start(o: Setup = {}): Promise<{ t: TestBot; fake: FakeSheets }> {
   const fake = new FakeSheets({ [SHEET]: classSheet({ block: o.block ?? true, column: o.column ?? "filled" }) });
@@ -51,12 +51,12 @@ async function start(o: Setup = {}): Promise<{ t: TestBot; fake: FakeSheets }> {
   c.upsert("B2.2", { gvId: GV, startDate: "2026-12-01", ...(o.sheetId === null ? {} : { sheetId: o.sheetId ?? SHEET }) }, "test");
   c.setSlots("B2.2", [{ weekday: 1, start: "18:00", durationMin: 90 }, { weekday: 3, start: "18:00", durationMin: 90 }], "2026-11-02", "test");
   calendar(t).generate("B2.2", "2026-12-21", 14);
-  if (o.roster !== false) new StudentStore(t.bot.services.db, t.clock).addMany("B2.2", NAMES.map((name, i) => ({ name, row: i + 2 })));
+  if (o.roster !== false) new StudentStore(t.bot.services.db, t.clock).addMany("B2.2", (o.names ?? NAMES).map((name, i) => ({ name, row: i + 2 })));
   if (o.report !== false) {
     calendar(t).recordReport(SESSION, {
       receivedAt: vnDate(2026, 12, 21, 19, 45),
       fields: {
-        headcount: { present: 1, total: 4 },
+        headcount: { present: o.present ?? 2, total: 4 },
         content: "Unit 5 – Reading",
         homework: "Workbook trang 40–41",
         recordingUrl: "https://us02web.zoom.us/rec/share/AbC123xyz",
@@ -66,7 +66,7 @@ async function start(o: Setup = {}): Promise<{ t: TestBot; fake: FakeSheets }> {
         attachments: 0,
       },
       ratings: [{ name: "Phạm Minh Hiền", stars: 5, comment: "Phát biểu tích cực" }],
-      absentees: ["Na Uy", "Gia Huy", "Trần Minh Khoa"],
+      absentees: o.absentees ?? ["Na Uy", "Gia Huy"],
       unparsed: [],
       recordingUrl: "https://us02web.zoom.us/rec/share/AbC123xyz",
     });
@@ -160,8 +160,6 @@ describe("teacher-watch: the next-morning sheet check (GV-7, Watch, not Do)", ()
       expect(offer).toMatch(/Na Uy: no/u);
       expect(offer).toMatch(/Lê Gia Huy: no/u);
       expect(offer).toMatch(/Phạm Minh Hiền: ok/u);
-      // An absentee that matches no student of the class is named and not written.
-      expect(offer).toContain("Trần Minh Khoa");
       expect(fake.writes).toEqual([]);
 
       const before = fake.snapshot(SHEET);
@@ -170,7 +168,6 @@ describe("teacher-watch: the next-morning sheet check (GV-7, Watch, not Do)", ()
       expect(diff(before, fake.snapshot(SHEET))).toEqual([`${DANH_SACH}!E2:  → ok`, `${DANH_SACH}!E3:  → no`, `${DANH_SACH}!E4:  → ok`, `${DANH_SACH}!E5:  → no`]);
       const reply = sentTo(t, GV).filter((x) => x.includes("Em đã ghi"));
       expect(reply).toHaveLength(1);
-      expect(reply[0]).toContain("Trần Minh Khoa");
 
       const writes = fake.writes.length;
       const sent = t.channel.sent.length;
@@ -187,6 +184,43 @@ describe("teacher-watch: the next-morning sheet check (GV-7, Watch, not Do)", ()
       expect(t.channel.sent.length - sent).toBeLessThanOrEqual(1);
     }, 60_000);
   }
+
+  it("an absentee it cannot match (a nickname): no attendance written, the GV is asked to fill it by hand", async () => {
+    const { t, fake } = await start({ column: "empty", absentees: ["Na Uy", "Bin"] });
+    await until(t, 22, 8, 5);
+    expect(offers(t)).toHaveLength(1);
+    expect(offers(t)[0]).toContain("không điền cột điểm danh");
+    expect(offers(t)[0]).toContain("Bin");
+    expect(offers(t)[0]).not.toMatch(/: ok/u);
+    expect(asks(t)).toBe(0);
+    await answer(t, "ok");
+    await t.flush();
+    expect(fake.writes).toEqual([]);
+  }, 60_000);
+
+  it("a headcount that disagrees with the class list, or two students with the same name: no attendance written", async () => {
+    const { t, fake } = await start({ column: "empty", absentees: ["Na Uy"], present: 2 });
+    await until(t, 22, 8, 5);
+    expect(offers(t)[0]).toContain("Sĩ số trong báo cáo (2/4) không khớp danh sách lớp (3/4)");
+    expect(asks(t)).toBe(0);
+    await t.close();
+    tb = undefined;
+    const twins = await start({ column: "empty", names: ["Phạm Minh Hiền", "Na Uy", "Na Uy", "Lê Gia Huy"], absentees: ["Lê Gia Huy"], present: 3 });
+    await until(twins.t, 22, 8, 5);
+    expect(offers(twins.t)[0]).toContain("trùng tên");
+    expect(asks(twins.t)).toBe(0);
+    expect(fake.writes).toEqual([]);
+    expect(twins.fake.writes).toEqual([]);
+  }, 120_000);
+
+  it("writes each value on the student's own row", async () => {
+    const { t, fake } = await start({ column: "empty", absentees: ["Lê Gia Huy"], present: 3 });
+    await until(t, 22, 8, 5);
+    const before = fake.snapshot(SHEET);
+    await answer(t, "ok");
+    await t.flush();
+    expect(diff(before, fake.snapshot(SHEET))).toEqual([`${DANH_SACH}!E2:  → ok`, `${DANH_SACH}!E3:  → ok`, `${DANH_SACH}!E4:  → ok`, `${DANH_SACH}!E5:  → no`]);
+  }, 60_000);
 
   it("GV CHÍNH block missing: one offer; on \"ok\" the block is appended once from the report, and never twice", async () => {
     const { t, fake } = await start({ block: false, column: "filled" });
@@ -205,8 +239,8 @@ describe("teacher-watch: the next-morning sheet check (GV-7, Watch, not Do)", ()
     expect(tab.filter((r) => r[0] === header)).toHaveLength(1);
     const at = tab.findIndex((r) => r[0] === header);
     expect(tab.slice(at + 1, at + 8)).toEqual([
-      ["Sĩ số", "1/4"],
-      ["Vắng", "Na Uy, Gia Huy, Trần Minh Khoa"],
+      ["Sĩ số", "2/4"],
+      ["Vắng", "Na Uy, Gia Huy"],
       ["Nội dung", "Unit 5 – Reading"],
       ["Bài tập", "Workbook trang 40–41"],
       ["Link record", "https://us02web.zoom.us/rec/share/AbC123xyz Passcode: Xy7#k2"],
@@ -250,7 +284,7 @@ describe("teacher-watch: the next-morning sheet check (GV-7, Watch, not Do)", ()
     expect(asks(t)).toBe(0);
     const d = drafts(t).filter((x) => x.includes("Bảng tính lớp B2.2"));
     expect(d).toHaveLength(1);
-    expect(d[0]).toContain("Trần Minh Khoa");
+    expect(d[0]).toContain("Na Uy: no");
     await answer(t, "ok");
     await t.flush();
     expect(fake.writes).toEqual([]);

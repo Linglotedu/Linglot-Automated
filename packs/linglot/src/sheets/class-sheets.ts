@@ -41,6 +41,9 @@ export type SheetWriteRow = {
   updatedAt: Date;
 };
 
+/** In a `fillColumn` label, separates the name from the 1-based sheet row it belongs on ("Nguyễn An\u001f7"). */
+export const ROW_MARK = "\u001f";
+
 type Payload = { kind: "block"; block: SheetBlock } | { kind: "column"; tab: string; columnHeader: string; values: Record<string, string> };
 
 type Row = {
@@ -324,9 +327,13 @@ export class ClassSheets {
     const toWrite: SheetCell[] = [];
     const personChanged: PersonChange[] = [];
     const missingRows: string[] = [];
-    for (const [label, value] of Object.entries(p.values)) {
+    for (const [raw, value] of Object.entries(p.values)) {
+      const [label, at] = raw.split(ROW_MARK) as [string, string | undefined];
       const key = foldVi(label);
-      const r = rows.findIndex((row, i) => i > headRow && row.slice(0, col).some((cell) => foldVi(cell) === key));
+      const named = (row: string[] | undefined): boolean => (row ?? []).slice(0, col).some((cell) => foldVi(cell) === key);
+      // The student's own row when it still holds their name; otherwise the first row with the name.
+      const want = at === undefined ? -1 : Number(at) - 1;
+      const r = want > headRow && named(rows[want]) ? want : rows.findIndex((row, i) => i > headRow && named(row));
       if (r < 0) {
         missingRows.push(label);
         continue;
