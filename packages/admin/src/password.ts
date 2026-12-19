@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ADMIN_PASSWORD_FILE as PASSWORD_FILE, ADMIN_RESET_CODE_FILE as RESET_CODE_FILE } from "@linglot/core";
@@ -91,33 +91,46 @@ export class PasswordStore {
     return this.record()?.hash;
   }
 
-  /** Writes a one-time reset code (hashed) and returns it for the console to print: `ABCD-EFGH`. */
+  /**
+   * Writes a one-time reset code and returns it for the console to print: 10 base32 characters (50 random bits),
+   * shown `XXXXX-XXXXX`. Only its SHA-256 is stored, so a check is cheap (no scrypt); the code works once, for 15
+   * minutes, and is destroyed after 5 wrong attempts in total from anyone (then it must be printed again).
+   */
   createResetCode(now: Date): string {
-    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-    let code = "";
-    for (let i = 0; i < 8; i++) code += alphabet[randomInt(alphabet.length)];
-    const shown = `${code.slice(0, 4)}-${code.slice(4)}`;
-    writePrivate(join(this.configDir, RESET_CODE_FILE), { ...makeHash(code, now), expiresAt: new Date(now.getTime() + RESET_CODE_MS).toISOString() });
-    return shown;
+    const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    const code = [...randomBytes(10)].map((b) => alphabet[b & 31]).join("");
+    writePrivate(join(this.configDir, RESET_CODE_FILE), { sha256: sha256(code), expiresAt: new Date(now.getTime() + RESET_CODE_MS).toISOString(), wrong: 0 });
+    return `${code.slice(0, 5)}-${code.slice(5)}`;
   }
 
-  /** True once for a good, unexpired code; the code is deleted when it is used or found expired. */
-  useResetCode(given: string, now: Date): boolean {
+  /**
+   * `ok` once for the stored, unexpired code (then it is gone); `wrong` for anything else while a code is stored (the
+   * fifth wrong attempt destroys it); `none` when no live code is stored.
+   */
+  useResetCode(given: string, now: Date): "ok" | "wrong" | "none" {
     const file = join(this.configDir, RESET_CODE_FILE);
-    const raw = readJson<Partial<Hashed> & { expiresAt?: string }>(file);
-    const expiresAt = raw?.expiresAt;
-    const h = raw;
-    if (!isHashed(h) || typeof expiresAt !== "string") return false;
-    if (new Date(expiresAt).getTime() <= now.getTime()) {
+    const r = readJson<{ sha256?: unknown; expiresAt?: unknown; wrong?: unknown }>(file);
+    if (typeof r?.sha256 !== "string" || typeof r.expiresAt !== "string") return "none";
+    if (new Date(r.expiresAt).getTime() <= now.getTime()) {
       rmSync(file, { force: true });
-      return false;
+      return "none";
     }
-    const code = given.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (code.length !== 8 || !matches(h, code)) return false;
-    rmSync(file, { force: true });
-    return true;
+    const want = Buffer.from(r.sha256, "hex");
+    const got = Buffer.from(sha256(given.toUpperCase().replace(/[^A-Z0-9]/g, "")), "hex");
+    if (want.length === got.length && timingSafeEqual(want, got)) {
+      rmSync(file, { force: true });
+      return "ok";
+    }
+    const wrong = (typeof r.wrong === "number" ? r.wrong : 0) + 1;
+    if (wrong >= RESET_CODE_TRIES) rmSync(file, { force: true });
+    else writePrivate(file, { ...r, wrong });
+    return "wrong";
   }
 }
+
+/** Wrong attempts a printed code survives in total; the next one destroys it. */
+export const RESET_CODE_TRIES = 5;
+const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");
 
 /** A signed session value: `<expiry ms>.<nonce>.<hmac>`; the key is bound to the admin token and the password hash. */
 export function sessionKey(token: string, fingerprint: string): Buffer {

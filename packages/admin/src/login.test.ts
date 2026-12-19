@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { request } from "node:http";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -211,15 +211,15 @@ describe("signing in with the dashboard password", () => {
     expect((await postForm("/quen-mat-khau", { code, password: "new password 1", again: "new password 1" }, { headers: { "x-forwarded-for": "198.51.100.200" } })).status).toBe(303);
   });
 
-  it("a valid code signs in during a full password flood even with the code's own bucket empty and its address blocked", async () => {
+  it("a valid code signs in during a full password flood, even while its address's code backoff runs", async () => {
     passwords.set("correct horse", tb.clock.now());
     await begin({ trustedProxies: ["127.0.0.1"] });
     const from = (n: number): { headers: Record<string, string> } => ({ headers: { "x-forwarded-for": `198.51.100.${n}` } });
     for (let i = 0; i < 15; i++) await postForm("/dang-nhap", { password: "wrong" }, from(i));
     expect((await postForm("/dang-nhap", { password: "correct horse" }, from(99))).status).toBe(429);
     let bad: Res | undefined;
-    for (let i = 0; i < 8; i++) bad = await postForm("/quen-mat-khau", { code: "AAAA-AAAA", password: "new password 2", again: "new password 2" }, from(50));
-    expect(bad?.status).toBe(429);
+    for (let i = 0; i < 5; i++) bad = await postForm("/quen-mat-khau", { code: "AAAAA-AAAAA", password: "new password 2", again: "new password 2" }, from(50));
+    expect(bad?.status).toBe(429); // this address is now in its code backoff
     const code = passwords.createResetCode(tb.clock.now());
     const ok = await postForm("/quen-mat-khau", { code, password: "new password 1", again: "new password 1" }, from(50));
     expect(ok.status).toBe(303);
@@ -276,7 +276,8 @@ describe("signing in with the dashboard password", () => {
     passwords.set("correct horse", tb.clock.now());
     await begin();
     const code = passwords.createResetCode(tb.clock.now());
-    expect(code).toMatch(/^[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+    expect(code).toMatch(/^[A-Z2-7]{5}-[A-Z2-7]{5}$/);
+    expect(readFileSync(join(tb.dir, "config", "admin-reset-code"), "utf8")).not.toContain(code.replace("-", ""));
     expect((await postForm("/quen-mat-khau", { code, password: "short", again: "short" })).status).toBe(400);
     const ok = await postForm("/quen-mat-khau", { code: code.toLowerCase(), password: "new password 1", again: "new password 1" });
     expect(ok.status).toBe(303);
@@ -284,7 +285,20 @@ describe("signing in with the dashboard password", () => {
     expect(passwords.verify("new password 1")).toBe(true);
     const again = await postForm("/quen-mat-khau", { code, password: "other password", again: "other password" });
     expect(again.status).toBe(401);
-    expect(again.body).toContain("The code is wrong or has expired");
+    expect(again.body).toContain("The code is wrong, has expired, or was destroyed");
+  });
+
+  it("a code dies after 5 wrong attempts in total, from any address", async () => {
+    passwords.set("correct horse", tb.clock.now());
+    await begin({ trustedProxies: ["127.0.0.1"] });
+    const code = passwords.createResetCode(tb.clock.now());
+    for (let i = 0; i < 5; i++) {
+      const r = await postForm("/quen-mat-khau", { code: "BBBBB-BBBBB", password: "new password 2", again: "new password 2" }, { headers: { "x-forwarded-for": `203.0.113.${i}` } });
+      expect(r.status).toBe(401);
+    }
+    expect(existsSync(join(tb.dir, "config", "admin-reset-code"))).toBe(false);
+    expect((await postForm("/quen-mat-khau", { code, password: "new password 1", again: "new password 1" }, { headers: { "x-forwarded-for": "203.0.113.99" } })).status).toBe(401);
+    expect(passwords.verify("correct horse")).toBe(true);
   });
 
   it("an expired code is refused", async () => {

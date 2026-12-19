@@ -111,7 +111,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   const loopbackOnly = isLoopbackHost(bindHost);
   // Password attempts and one-time codes are limited separately (see LoginLimit for the chosen trade-off).
   const limit = new LoginLimit({ perMinute: 30, burst: 10 });
-  const codeLimit = new LoginLimit({ perMinute: 10, burst: 5 });
+  const codeLimit = new LoginLimit({ perMinute: 10, burst: 10 });
   let floodAlertAt = 0;
   /** The shared bucket ran dry: one alert an hour says a flood of sign-in attempts is on. */
   const onFlood = (): void => {
@@ -246,18 +246,19 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
         const pw = form.get("password") ?? "";
         const problem = passwordProblem(pw, form.get("again") ?? "");
         if (problem) return show(400, PASSWORD_PROBLEM[problem]);
-        // A correct, unexpired, unused code always succeeds, whatever the throttles say (it is a secret printed on the
-        // machine, good once for 15 minutes). Only a wrong code meets the code's own limits; never the password's.
-        if (!passwords.useResetCode(form.get("code") ?? "", clock.now())) {
-          const blocked = codeLimit.blockedUntil(address, clock.now());
-          if (blocked) return show(429, waitText(blocked));
-          if (!codeLimit.take(clock.now())) {
-            onFlood();
-            return show(429, LOGIN.busy);
-          }
+        // A cheap admission check first (the code's own bucket, shared by all code attempts), then the code itself. A
+        // correct code succeeds even while this address's backoff runs: the code is 50 random bits, lives 15 minutes and
+        // dies after 5 wrong attempts from anyone, so checking it first gives a guesser nothing. A wrong code counts
+        // against this address. Password attempts never touch any of this.
+        if (!codeLimit.take(clock.now())) {
+          onFlood();
+          return show(429, LOGIN.busy);
+        }
+        if (passwords.useResetCode(form.get("code") ?? "", clock.now()) !== "ok") {
           codeLimit.failed(address, clock.now());
           log.warn({ address }, "dashboard reset code refused");
-          return show(401, LOGIN.badCode);
+          const blocked = codeLimit.blockedUntil(address, clock.now());
+          return blocked ? show(429, waitText(blocked)) : show(401, LOGIN.badCode);
         }
         passwords.set(pw, clock.now());
         codeLimit.succeeded(address);
