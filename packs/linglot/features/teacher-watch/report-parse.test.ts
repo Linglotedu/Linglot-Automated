@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseReport } from "./report-parse.js";
+import { parseReport, reportHeadingOf } from "./report-parse.js";
 
 /** Invented reports in the GV CHÍNH format (names, links and passcodes are made up). */
 const FULL = [
@@ -109,5 +109,47 @@ describe("parseReport", () => {
     expect(r.ratings).toEqual([]);
     expect(r.absentees).toEqual([]);
     expect(r.workbookNamed).toBe(false);
+  });
+
+  it("reads comments without stars under 'Nhận xét' as per-student comments, not unread lines", () => {
+    const r = parseReport(
+      [
+        "BÁO CÁO BUỔI HỌC – LỚP B2.2",
+        "Sĩ số: 10/10",
+        "Nội dung: Unit 5",
+        "Bài tập: Workbook trang 40",
+        "Record: https://zoom.us/rec/share/Pp1",
+        "Buổi sau: Unit 6",
+        "Nhận xét:",
+        "- An: tiến bộ, phát biểu tốt",
+        "- Bình: cần chú ý hơn",
+        "- Chi – 4 sao, đọc tốt",
+        "Cả lớp hôm nay rất chăm",
+        "Cảm ơn các em!",
+      ].join("\n"),
+    );
+    expect(r.ratings).toEqual([
+      { name: "An", comment: "tiến bộ, phát biểu tốt" },
+      { name: "Bình", comment: "cần chú ý hơn" },
+      { name: "Chi", stars: 4, comment: "đọc tốt" },
+      { name: "", comment: "Cả lớp hôm nay rất chăm" },
+    ]);
+    expect(r.unparsed).toEqual([]);
+    expect(r.nextLesson).toBe("Unit 6");
+  });
+
+  it("a comment on the label line itself, and the section ends at the next label", () => {
+    const r = parseReport(["Comments: Minh: great speaking", "Next lesson: Unit 7", "abc xyz"].join("\n"));
+    expect(r.ratings).toEqual([{ name: "Minh", comment: "great speaking" }]);
+    expect(r.nextLesson).toBe("Unit 7");
+    expect(r.unparsed).toEqual(["abc xyz"]);
+  });
+
+  it("reads the date and the lesson number a heading names", () => {
+    expect(reportHeadingOf("BÁO CÁO BUỔI HỌC 5 – LỚP B2.2 – 21/12/2026\nSĩ số: 8/10")).toEqual({ day: 21, month: 12, n: 5 });
+    expect(reportHeadingOf("Báo cáo buổi dạy lớp IE9 ngày 23/12".normalize("NFD"))).toEqual({ day: 23, month: 12 });
+    expect(reportHeadingOf("LESSON REPORT 6 – CLASS B2.2")).toEqual({ n: 6 });
+    expect(reportHeadingOf("BÁO CÁO BUỔI HỌC – LỚP B2.2\nSĩ số: 8/10")).toEqual({});
+    expect(reportHeadingOf("Sĩ số: 8/10\nNội dung: Unit 1")).toEqual({});
   });
 });

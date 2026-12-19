@@ -30,13 +30,20 @@ Phần đã có: **link Zoom** (Quy trình giáo viên, bước 1), **báo cáo 
 - Mỗi bước chỉ chạy một lần, kể cả khi bot khởi động lại giữa chừng. Buổi bị hủy trước giờ nhắc thì không có tin nào;
   buổi đổi sang giờ khác thì bot theo dõi giờ mới, giờ cũ không còn nhắc hay cảnh báo nữa.
 - **Mỗi khi có tin nhắn trong nhóm chính của một lớp** do nhân viên của lớp gửi: nếu tin là báo cáo buổi học, bot ghi
-  báo cáo cho buổi học gần nhất của lớp đã bắt đầu trước tin đó (trong vòng 24 giờ), chưa bị hủy và chưa có báo cáo.
+  báo cáo cho buổi học mà tin đó nói tới, trong các buổi của lớp đã bắt đầu trước tin và chưa bị hủy:
+  - tiêu đề có ngày ("21/12"): buổi của ngày đó trong vòng 48 giờ; ngày đó không có buổi nào thì không gắn vào buổi nào
+    (ghi nhật ký). Có cả số buổi ("buổi học 5") thì số buổi chọn trong các buổi của ngày đó;
+  - không có ngày mà có số buổi: buổi mang số đó trong vòng 48 giờ;
+  - không có cả hai: buổi gần nhất đã bắt đầu trong vòng 24 giờ.
+  Buổi đó đã có báo cáo thì tin mới là gửi lại hoặc sửa: bot giữ báo cáo đầu tiên, ghi nhật ký, và không gắn tin vào
+  buổi nào khác.
   - Bot nhận ra báo cáo khi tin có tiêu đề "BÁO CÁO BUỔI HỌC" (hoặc "Báo cáo buổi dạy", "Lesson report"), hoặc có ít
     nhất 4 trong 5 mục của mẫu GV CHÍNH: sĩ số, nội dung, bài tập / dặn dò, record, buổi sau (tiếng Việt có dấu, không
     dấu hay tiếng Anh). Tin chỉ có 2 hoặc 3 mục thì bot hỏi phần đọc câu tự do (bậc nhanh) và chỉ tính là báo cáo khi
     phần đó chắc từ 70% trở lên; phần đó không trả lời thì không tính, và bot ghi vào nhật ký.
   - Bot đọc từ báo cáo: sĩ số (có mặt / tổng), học viên vắng, nội dung, bài tập, link record và passcode, buổi sau, và
-    nhận xét có sao (⭐, ★, "4 sao") cho từng học viên. Dòng không đọc được thì bot hỏi phần đọc câu tự do một lần cho
+    nhận xét cho từng học viên, có sao (⭐, ★, "4 sao") hay không. Dưới nhãn "Nhận xét" (hoặc "Comments"), mỗi dòng
+    là một nhận xét: "- An: tiến bộ" là nhận xét cho An, dòng không nêu tên là nhận xét chung. Dòng không đọc được thì bot hỏi phần đọc câu tự do một lần cho
     các mục còn thiếu; dòng phần đó cũng không đọc được thì giữ lại để hỏi GV.
   - Buổi học được đánh dấu "đã học", giờ nhận báo cáo và link record được lưu.
   - **Workbook (bước 4):** báo cáo có nhắc Workbook ("workbook", "WB", "sách bài tập") hoặc có ảnh hay tệp đính kèm thì
@@ -155,16 +162,18 @@ Không có. Tin nhắn riêng và cảnh báo là việc theo dõi; tin vào nh�
 
 - **GV gửi link vào nhóm khác** (nhóm riêng, nhóm GV): không tính; bot chỉ đọc nhóm chính của lớp.
 - **Lớp có hai nhóm chính:** link gửi ở nhóm nào cũng tính; bot không gửi gì vào nhóm nào và cảnh báo nói rõ lý do.
-- **Lớp chưa có GV:** không nhắn ai lúc 15 phút trước giờ học; cảnh báo BQL vẫn có.
+- **Lớp chưa có GV:** không nhắn ai lúc 15 phút trước giờ học, cảnh báo BQL vẫn có; với báo cáo, không nhắc ai và không
+  ghi sự việc báo cáo muộn.
 - **Cùng lớp có hai buổi trong một ngày:** link tính cho buổi chưa kết thúc sớm nhất chưa có link.
 - **Bot tắt qua mốc nhắc:** bước đó bị bỏ, không nhắn muộn.
 - **Báo cáo không theo mẫu:** bot đọc được tiêu đề và các mục có nhãn (có hoặc không có số thứ tự, có hoặc không có
   dấu hai chấm). Dòng không có nhãn thì hỏi phần đọc câu tự do; ngoài bản phát hành (máy phát triển) phần đó không có
   câu lệnh mẫu nên luôn bị bỏ qua, và dòng đó được hỏi GV.
 - **Ảnh Workbook gửi thành tin riêng** sau báo cáo: chưa tính; chỉ ảnh hay tệp đi cùng tin báo cáo mới tính là Workbook.
-- **Hai báo cáo cho một buổi:** chỉ báo cáo đầu tiên được ghi; tin sau gắn vào buổi trước đó chưa có báo cáo trong
-  vòng 24 giờ, nếu có.
-- **Lớp chưa có GV:** không nhắn ai và không ghi sự việc báo cáo muộn.
+- **Hai báo cáo cho một buổi** (gửi lại hoặc sửa): chỉ báo cáo đầu tiên được ghi; tin sau không gắn vào buổi nào khác,
+  nên buổi trước đó chưa có báo cáo vẫn được nhắc và vẫn ghi sự việc nếu muộn.
+- **Lớp học hằng ngày, báo cáo hôm trước gửi sau khi buổi hôm nay đã bắt đầu:** báo cáo có ngày trong tiêu đề thì gắn
+  đúng buổi hôm trước. Không có ngày hay số buổi thì bot gắn vào buổi hôm nay, vì không có gì để phân biệt.
 - **Buổi học ngay sau nửa đêm:** mốc 15 phút trước rơi vào hôm trước nên chưa được nhắc.
 
 ## Tắt

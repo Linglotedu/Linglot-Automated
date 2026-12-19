@@ -261,4 +261,67 @@ describe("teacher-watch: the lesson report (GV-3, GV-4)", () => {
     expect(nudges(t)[0]).toContain("23/12");
     expect(lapses(t).map((l) => l.subject_key)).toEqual([WED]);
   }, 120_000);
+
+  it("a complete report with comments written without stars: stored with them, no AI call and no DM", async () => {
+    const t = await start();
+    await until(t, 21, 17, 50);
+    await link(t);
+    await until(t, 21, 20, 0);
+    await t.say(MAIN, GV, `${FULL}\nNhận xét:\n- An: tiến bộ, phát biểu tốt\n- Bình: cần chú ý hơn`);
+    await until(t, 21, 22, 40);
+    expect(missingDms(t)).toEqual([]);
+    expect(t.ai.calls).toEqual([]);
+    const r = calendar(t).reportOf(SESSION);
+    expect(r?.unparsed).toEqual([]);
+    expect(r?.ratings).toEqual([
+      { name: "Phạm Minh Hiền", stars: 5, comment: "Phát biểu tích cực" },
+      { name: "An", comment: "tiến bộ, phát biểu tốt" },
+      { name: "Bình", comment: "cần chú ý hơn" },
+    ]);
+  }, 60_000);
+
+  it("a reposted report goes to no other lesson: an earlier unreported lesson the same day keeps its nudge and fact", async () => {
+    const t = await start({ slots: [{ weekday: 1, start: "18:00", durationMin: 60 }, { weekday: 1, start: "20:00", durationMin: 60 }] });
+    const seen: unknown[] = [];
+    (t.bot.services.events as unknown as { on(n: string, f: (e: unknown) => void): void }).on("report.received", (e) => void seen.push(e));
+    const late = "B2.2-2026-12-21-2000";
+    await until(t, 21, 17, 50);
+    await link(t);
+    await until(t, 21, 19, 50);
+    await link(t);
+    await until(t, 21, 21, 10);
+    await t.say(MAIN, GV, BARE);
+    await until(t, 21, 21, 20);
+    await t.say(MAIN, GV, `${BARE}\n4. Record: https://zoom.us/rec/share/Pp1`);
+    await until(t, 21, 22, 10);
+    expect(reports(t).map((r) => r.session_id)).toEqual([late]);
+    expect(calendar(t).reportOf(late)?.receivedAt).toEqual(vnDate(2026, 12, 21, 21, 10));
+    expect(calendar(t).get(SESSION)?.status).toBe("planned");
+    expect(seen).toHaveLength(1);
+    expect(lapses(t).filter((l) => l.rule === RULE).map((l) => l.subject_key)).toEqual([SESSION]);
+    expect(nudges(t).filter((x) => x.includes("18:00"))).toHaveLength(1);
+  }, 60_000);
+
+  it("a daily class: a late report naming its date goes to that lesson, not to the one that has started since", async () => {
+    const daily = ([1, 2, 3, 4, 5, 6, 7] as const).map((weekday) => ({ weekday, start: "18:00", durationMin: 90 }));
+    const t = await start({ slots: daily });
+    const tue = "B2.2-2026-12-22-1800";
+    await until(t, 21, 17, 50);
+    await link(t);
+    await until(t, 22, 17, 50);
+    await link(t);
+    expect(lapses(t).filter((l) => l.rule === RULE).map((l) => l.subject_key)).toEqual([SESSION]);
+    // Monday's report, after Tuesday's lesson has started; then Tuesday's own report.
+    await until(t, 22, 18, 30);
+    await t.say(MAIN, GV, FULL);
+    await until(t, 22, 20, 0);
+    await t.say(MAIN, GV, FULL.replace("21/12", "22/12"));
+    await until(t, 22, 22, 40);
+    expect(calendar(t).reportOf(SESSION)?.receivedAt).toEqual(vnDate(2026, 12, 22, 18, 30));
+    expect(calendar(t).reportOf(tue)?.receivedAt).toEqual(vnDate(2026, 12, 22, 20, 0));
+    const facts = lapses(t).filter((l) => l.rule === RULE);
+    expect(facts.map((l) => l.subject_key)).toEqual([SESSION]);
+    expect(facts[0]?.evidence).toContain("18:30");
+    expect(nudges(t).filter((x) => x.includes("22/12"))).toEqual([]);
+  }, 60_000);
 });

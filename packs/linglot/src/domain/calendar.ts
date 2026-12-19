@@ -125,7 +125,8 @@ export type SessionReport = {
   msgId?: string;
   receivedAt: Date;
   fields: Record<string, unknown>;
-  ratings: { name: string; stars: number; comment?: string }[];
+  /** Star ratings and per-student comments; stars are absent on a comment written without them. */
+  ratings: { name: string; stars?: number; comment?: string }[];
   absentees: string[];
   unparsed: string[];
   recordingUrl?: string;

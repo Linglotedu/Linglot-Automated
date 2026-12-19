@@ -4,7 +4,7 @@ import { weekdayOf, type SessionRecord } from "../../src/domain/calendar.js";
 import { looksLikeReport } from "../../src/domain/text.js";
 import { dueDatesFor } from "../../src/domain/weeks.js";
 import { ddmm, FEATURE_ID, hhmm, ledgerOf, modeOf, msgOf, staffClassOf, surelyReport, type Ctx } from "./engine.js";
-import { parseReport, type ParsedReport } from "./report-parse.js";
+import { parseReport, reportHeadingOf, type ParsedReport } from "./report-parse.js";
 import type { WatchSettings } from "./settings.js";
 
 /** The fact BQL reads for a lesson report sent more than 3 hours after the lesson (Quy trình giáo viên 3; Điều 22). */
@@ -14,8 +14,10 @@ export const EXTRACT_PROMPT = "report-extract";
 
 /** The AI's answer on a borderline message counts only from this confidence. */
 const MIN_CONFIDENCE = 0.7;
-/** A report belongs to a lesson that started at most this long before it. */
+/** A report that names neither date nor lesson number belongs to the latest lesson that started at most this long before it. */
 const MATCH_WITHIN_MS = 24 * 3_600_000;
+/** A report that names its lesson's date or number may come this long after the lesson started (the late window is end + 24 h). */
+const NAMED_WITHIN_MS = 48 * 3_600_000;
 /** The late-report fact can still be recorded until this long after the lesson ends; past it the step is skipped. */
 const LATE_CLOSES_AFTER_MIN = 24 * 60;
 const MIN = 60_000;
@@ -64,10 +66,33 @@ async function isReport(ctx: Ctx, text: string): Promise<boolean> {
   }
 }
 
-/** The latest lesson of the class that started before `at` (within 24 hours), is not cancelled and has no report. */
-function sessionFor(ctx: Ctx, classId: string, at: Date): SessionRecord | undefined {
-  const list = ctx.pack.calendar.list(classId, new Date(at.getTime() - MATCH_WITHIN_MS), new Date(at.getTime() + 1), { status: ["planned", "held"] });
-  return list.filter((s) => s.startAt.getTime() <= at.getTime() && ctx.pack.calendar.reportOf(s.id) === undefined).at(-1);
+type Match = { session: SessionRecord; duplicate: boolean };
+
+/**
+ * The lesson a report is for, among the class's lessons that started before `at` and are not cancelled:
+ * - the heading names a date ("21/12"): the lessons of that date within 48 hours, and none when there is no such lesson;
+ * - else it names a lesson number that a lesson within 48 hours has: those lessons;
+ * - else the lessons that started within 24 hours.
+ * A lesson number then picks among lessons of the named date. Of what is left, the latest. When that lesson already has
+ * a report the message is a repost or a correction (`duplicate`): it never goes to an earlier lesson.
+ */
+function sessionFor(ctx: Ctx, classId: string, text: string, at: Date): Match | undefined {
+  const t = at.getTime();
+  const recent = ctx.pack.calendar.list(classId, new Date(t - NAMED_WITHIN_MS), new Date(t + 1), { status: ["planned", "held"] }).filter((s) => s.startAt.getTime() <= t);
+  const h = reportHeadingOf(text);
+  let pool: SessionRecord[];
+  if (h.day !== undefined && h.month !== undefined) {
+    pool = recent.filter((s) => Number(s.date.slice(8, 10)) === h.day && Number(s.date.slice(5, 7)) === h.month);
+    const byN = pool.filter((s) => h.n !== undefined && s.n === h.n);
+    if (byN.length > 0) pool = byN;
+  } else if (h.n !== undefined && recent.some((s) => s.n === h.n)) {
+    pool = recent.filter((s) => s.n === h.n);
+  } else {
+    pool = recent.filter((s) => t - s.startAt.getTime() <= MATCH_WITHIN_MS);
+  }
+  const session = pool.at(-1);
+  if (!session) return undefined;
+  return { session, duplicate: ctx.pack.calendar.reportOf(session.id) !== undefined };
 }
 
 /**
@@ -99,7 +124,7 @@ async function fillWithAi(ctx: Ctx, text: string, parsed: ParsedReport): Promise
 }
 
 /**
- * A lesson report from a staff member of the class in its main group: stored for the latest lesson without one,
+ * A lesson report from a staff member of the class in its main group: stored for the lesson it names (or the latest one),
  * the session marked held, the Workbook (named, or pages attached) made an assignment, and one DM to the GV listing
  * whatever is missing. A report after the late mark is a fact for BQL (or adds its time to the fact already there).
  * Recorded in every mode but off; in shadow the DM is a draft and the fact is marked shadow.
@@ -112,11 +137,17 @@ export async function onReportMessage(ctx: Ctx, e: IncomingEvent): Promise<void>
   const cls = staffClassOf(ctx, e);
   if (!cls) return;
   const at = e.at;
-  const session = sessionFor(ctx, cls.id, at);
-  if (!session) {
-    if (surelyReport(e.text)) ctx.log.info({ classId: cls.id, msgId: e.msgId }, "lesson report matched no lesson of the class (none in the last 24 hours without a report)");
+  const match = sessionFor(ctx, cls.id, e.text, at);
+  if (!match) {
+    if (surelyReport(e.text)) ctx.log.info({ classId: cls.id, msgId: e.msgId }, "lesson report matched no lesson of the class (none of the date it names, or none in the last 24 hours)");
     return;
   }
+  if (match.duplicate) {
+    // A repost or a correction: the first report stays; nothing is stored for another lesson.
+    if (surelyReport(e.text)) ctx.log.info({ classId: cls.id, sessionId: match.session.id, msgId: e.msgId }, "lesson report for a lesson that already has one; the first is kept");
+    return;
+  }
+  const session = match.session;
   if (!(await isReport(ctx, e.text))) return;
 
   const parsed = await fillWithAi(ctx, e.text, parseReport(e.text));

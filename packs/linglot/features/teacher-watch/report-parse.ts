@@ -9,7 +9,11 @@ export type ParsedReport = {
   recordingUrl?: string;
   passcode?: string;
   nextLesson?: string;
-  ratings: { name: string; stars: number; comment?: string }[];
+  /**
+   * Star ratings and per-student comments. Under a "Nhận xét" / "Comments" label the stars are optional: "- An: tiến bộ"
+   * is `{ name: "An", comment: "tiến bộ" }`, and a remark that names nobody ("Cả lớp chăm") has the name "".
+   */
+  ratings: { name: string; stars?: number; comment?: string }[];
   /** The text names the Workbook ("workbook", "WB", "sách bài tập"). */
   workbookNamed: boolean;
   /** Lines the rules could not place, as written (NFC). */
@@ -90,6 +94,35 @@ function ratingOf(line: string): { name: string; stars: number; comment?: string
   return undefined;
 }
 
+/** A comment without stars: "Tên: nhận xét" or "Tên – nhận xét" names the student; any other line names nobody (""). */
+function commentOf(line: string): { name: string; comment: string } {
+  const text = line.trim();
+  const m = /^([^:：–\-\d]{1,40}?)\s*(?:[:：]|\s[–-])\s+(.+)$/u.exec(text);
+  if (m && /\p{L}/u.test(m[1] as string) && (m[1] as string).trim().split(/\s+/u).length <= 5 && !URL.test(m[1] as string)) {
+    return { name: (m[1] as string).trim(), comment: (m[2] as string).trim() };
+  }
+  return { name: "", comment: text };
+}
+
+/** What the heading of a report names: the day and month ("21/12"), and the lesson number ("buổi học 5"). */
+export type ReportHeading = { day?: number; month?: number; n?: number };
+
+/** Reads the first heading line of a report; empty when there is none or it names neither date nor number. Pure. */
+export function reportHeadingOf(text: string): ReportHeading {
+  const line = text.normalize("NFC").split(/\r?\n/u).map((l) => fold(l.trim())).find((l) => HEADING.test(l));
+  if (line === undefined) return {};
+  const out: ReportHeading = {};
+  const d = /(?<![\p{N}./])(\d{1,2})\s*\/\s*(\d{1,2})(?:\s*\/\s*\d{2,4})?(?![\p{N}])/u.exec(line);
+  if (d) {
+    const day = Number(d[1]);
+    const month = Number(d[2]);
+    if (day >= 1 && day <= 31 && month >= 1 && month <= 12) Object.assign(out, { day, month });
+  }
+  const n = /(?:bao cao buoi (?:hoc|day)|lesson report|buoi(?: hoc)?|lesson|session)\s*(?:so\s*|#\s*)?(\d{1,3})(?![\p{N}./])/u.exec(line);
+  if (n) out.n = Number(n[1]);
+  return out;
+}
+
 /** The first URL of a value, a Zoom link first. */
 const urlIn = (s: string): string | undefined => zoomUrlIn(s) ?? URL.exec(s)?.[0]?.replace(/[.,;:!?…]+$/u, "");
 
@@ -108,7 +141,7 @@ function passcodeIn(value: string): string | undefined {
  */
 export function parseReport(text: string): ParsedReport {
   const out: ParsedReport = { absentees: [], ratings: [], workbookNamed: false, unparsed: [] };
-  let last: "content" | "homework" | "nextLesson" | undefined;
+  let last: "content" | "homework" | "nextLesson" | "ratings" | undefined;
   const set = (key: "content" | "homework" | "nextLesson", value: string): void => {
     if (value === "") return;
     out[key] = out[key] === undefined ? value : `${out[key]}\n${value}`;
@@ -124,7 +157,7 @@ export function parseReport(text: string): ParsedReport {
     const rating = ratingOf(line);
     if (rating) {
       out.ratings.push(rating);
-      last = undefined;
+      if (last !== "ratings") last = undefined;
       continue;
     }
     if (HEADING.test(folded)) {
@@ -170,6 +203,9 @@ export function parseReport(text: string): ParsedReport {
           break;
         }
         case "ratings":
+          last = "ratings";
+          if (value !== "") out.ratings.push(commentOf(value));
+          break;
         case "heading":
           break;
       }
@@ -180,11 +216,16 @@ export function parseReport(text: string): ParsedReport {
       out.recordingUrl ??= zoom;
       continue;
     }
+    if (THANKS.test(folded)) continue;
+    if (last === "ratings") {
+      // Under "Nhận xét": every line is a comment on a student (or on the class), with or without stars.
+      out.ratings.push(commentOf(line.slice(lead)));
+      continue;
+    }
     if (last !== undefined && BULLET.test(line)) {
       out[last] = `${out[last] ?? ""}\n${line}`;
       continue;
     }
-    if (THANKS.test(folded)) continue;
     out.unparsed.push(line);
   }
   return out;
