@@ -1,0 +1,1 @@
+{{name}} ơi, em còn thiếu {{missing}} nhé. Làm xong em chụp bài gửi vào nhóm này nha.

@@ -104,6 +104,20 @@ scores-capture:
   _source:
     visionPages: "Thiết kế §4.2: điểm K12, Shadowing đọc từ ảnh kết quả; Thiết kế §9: ít ảnh để giữ chi phí"
 
+nudges:
+  rounds:
+    - { weekday: 2, at: "19:00", until: "21:00" }
+    - { weekday: 4, at: "19:00", until: "21:00" }
+    - { weekday: 6, at: "17:00", until: "20:00" }
+  withinDays: 3
+  repeatHours: 48
+  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, supplementary: true, test: false }
+  _source:
+    rounds: "Quy trình trợ giảng 3, Điều 11.2: đốc thúc HS làm bài trong tuần; Thiết kế §4.3: tối thứ 3, thứ 5 19:00 và thứ 7 17:00 (Quy trình trợ giảng 5); đóng trước giờ im lặng"
+    withinDays: "Thiết kế §4.3: bài đến hạn trong 3 ngày"
+    repeatHours: "Thiết kế §4.3: không nhắc hai lần trong 48 giờ cho cùng một bài"
+    kinds: "Thiết kế §4.4: chỉ nhắc các loại bài bot nhận được; bài kiểm tra làm trên lớp nên không nhắc"
+
 handoff:
   watchAfterMinutes: 120
   escalateAfterMinutes: 120

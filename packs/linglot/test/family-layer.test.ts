@@ -230,8 +230,9 @@ describe("a teacher's thread request", () => {
   it("runs at once with no read-back in their own class's private group, and is sent to the shared group elsewhere", async () => {
     const t = await start();
     t.ai.reply(says(/nhac ban/), action("gv.remindStudent"));
-    await t.say(PG, GV, "@Linglot nhắc bạn nộp bài nhé", TAG);
-    await t.say(PG_OTHER, GV, "@Linglot nhắc bạn nộp bài nhé", TAG);
+    // Not the typed "nhắc bạn nộp bài" of the nudges feature: this exercises the access table with the stub above.
+    await t.say(PG, GV, "@Linglot nhờ nhắc bạn làm bài với", TAG);
+    await t.say(PG_OTHER, GV, "@Linglot nhờ nhắc bạn làm bài với", TAG);
     await t.flush();
     expect(textsTo(t, PG)).toEqual(["Minh ơi, em còn thiếu K12 tuần này nhé."]);
     expect(textsTo(t, PG_OTHER).join("\n")).toContain("nhóm chung");
