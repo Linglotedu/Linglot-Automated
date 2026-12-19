@@ -30,14 +30,14 @@ Nếu trình duyệt báo "Cần mã truy cập. Mở Bảng điều khiển b�
 - "Mọi thứ chạy, có 1 điều cần chú ý."
 - "Có 1 việc cần xử lý."
 
-Bên dưới là các ô, mỗi ô một việc, có dấu ở đầu:
+Bên dưới, phần **Cần xử lý** chỉ hiện khi có việc: mỗi việc một khung lớn, việc đỏ lên trước. Phần **Đang chạy tốt** là danh sách gọn, mỗi việc một dòng. Mỗi khung hay dòng có dấu ở đầu:
 
-- ✔ (viền xanh lá): tốt.
-- ⚠ (viền vàng): cần chú ý.
-- ✖ (viền đỏ): lỗi, cần xử lý.
-- – (viền xám): chỉ để biết.
+- ✔ (xanh lá): tốt.
+- ⚠ (vàng): cần chú ý.
+- ✖ (đỏ): lỗi, cần xử lý.
+- – (xám): chỉ để biết.
 
-Các ô gồm: Zalo (đã kết nối chưa), AI (đã có khóa chưa), Google (chưa dùng ở giai đoạn này), Hàng đợi (bao nhiêu tin chờ gửi, bao nhiêu bản nháp), Tin gửi gần nhất, Sao lưu, Phiên bản. Ô vàng hoặc đỏ luôn có dòng **"Việc cần làm: …"** và thường có chữ **Mở** để đi thẳng tới trang cần sửa.
+Các mục gồm: Zalo (đã kết nối chưa), AI (đã có khóa chưa), Báo động Telegram, Google (chưa dùng ở giai đoạn này), Hàng đợi (bao nhiêu tin chờ gửi, bao nhiêu bản nháp), Tin gửi gần nhất, Sao lưu, Phiên bản. Mỗi khung trong **Cần xử lý** có dòng **"Việc cần làm: …"** và thường có nút ghi tên trang cần mở (ví dụ "Mở Cài đặt", "Mở Bảo trì") để đi thẳng tới đó.
 
 Phần **Đang chờ** cho biết bot đang chờ hay sắp làm gì: các mã #A chưa ai duyệt, các đợt gửi hàng loạt đang chạy (đã tới bao nhiêu nhóm), và dòng "Đang dừng gửi" nếu ai đó đã gõ "dừng gửi"; không có gì thì ghi "Không có việc gì đang chờ…". Tin giữ tới sáng thì xem bằng lệnh "Trạng thái" trong nhóm điều hành.
 
@@ -70,7 +70,7 @@ Mới cài, mọi tính năng ở mức **nháp**: cô gõ lệnh trong Zalo th�
 
 ## Trang Cài đặt: sửa một cài đặt
 
-Phần **Sửa cài đặt** liệt kê các cài đặt cô được xem, mỗi nhóm một dòng gập (ví dụ "Phòng điều khiển", "Hàng đợi gửi tin", "Tự cập nhật", "Ngôn ngữ"). Mỗi dòng trong bảng có: tên cài đặt (ví dụ "Giờ gửi tin buổi sáng vào nhóm điều hành"), ô giá trị và nút **Lưu**, và giá trị mặc định.
+Phần **Nâng cao** (cuối trang Cài đặt), dòng gập **Sửa cài đặt** liệt kê các cài đặt cô được xem, mỗi nhóm một dòng gập (ví dụ "Phòng điều khiển", "Hàng đợi gửi tin", "Tự cập nhật", "Ngôn ngữ"). Mỗi dòng trong bảng có: tên cài đặt (ví dụ "Giờ gửi tin buổi sáng vào nhóm điều hành"), ô giá trị và nút **Lưu**, và giá trị mặc định.
 
 Có ba loại dòng:
 

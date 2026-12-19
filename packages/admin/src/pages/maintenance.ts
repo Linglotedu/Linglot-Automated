@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { foldVi, splitReleaseBody, UPDATES_SCOPE, type UpdateSettings } from "@linglot/core";
+import type { LauncherUpdateStatus } from "@linglot/runtime";
 import { msgOf, type Page, type PageCtx, type PageResult } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { join as joinT, perLang, same, type T } from "../i18n.js";
@@ -39,38 +40,64 @@ function post(ctx: PageCtx, action: string, label: T, extra: Safe | string = "",
 /** The launcher is in the middle of an update or a rollback. */
 const UPDATE_RUNNING = new Set(["checking", "downloading", "verifying", "testing", "switching", "watching"]);
 
+/**
+ * The launcher's "Already on the newest version" is only true at the moment it checked (it checks at most every
+ * 10 minutes, and only when asked): the page never repeats it as a fact. It says when the check was and what it found.
+ */
+export function upToDateAtCheck(st: LauncherUpdateStatus | undefined): string | undefined {
+  if (!st || st.state !== "idle" || st.to) return undefined;
+  const said = (st.messageEn ?? "").startsWith("Already on the newest version") || st.messageVi.startsWith("Đang dùng bản mới nhất");
+  return said ? st.from ?? "" : undefined;
+}
+
+/** "Lần kiểm tra gần nhất: 14:05 19/12/2026 (25 phút trước). Lúc đó chưa có bản mới hơn bản X." */
+function checkedLine(ctx: PageCtx, st: LauncherUpdateStatus, version: string): T {
+  const now = ctx.clock.now();
+  return perLang((l) => joinT(M.lastCheck(formatVn(st.at, l), ago(new Date(st.at), now, l)), M.noNewerAt(version || ctx.deps.version)));
+}
+
 function updateSection(ctx: PageCtx): Safe {
   const { t } = ctx;
   const link = ctx.deps.bot.services.launcher;
   if (link.connected) link.requestStatus();
   const st = link.lastStatus();
+  const now = ctx.clock.now();
   // Once a rollback finished after the alert, the banner's advice is done: it goes.
   const rolledBackAfter = (at: string): boolean => st?.state === "rolled_back" && new Date(st.at).getTime() > new Date(at).getTime();
-  const recent = recentAlerts(ctx).filter((a) => a.key.startsWith("update-watch") && ctx.clock.now().getTime() - new Date(a.at).getTime() < DAY && !rolledBackAfter(a.at));
+  const recent = recentAlerts(ctx).filter((a) => a.key.startsWith("update-watch") && now.getTime() - new Date(a.at).getTime() < DAY && !rolledBackAfter(a.at));
   const first = recent[0];
   const noRollback = st?.rollbackTo === "";
-  return html`<h2>${t(M.updateHeading)}</h2>
+  const upToDate = upToDateAtCheck(st);
+  const stateLine = !st
+    ? html`<p>${t(M.noUpdateInfo)}</p>`
+    : upToDate !== undefined
+      ? html`<p>${t(checkedLine(ctx, st, upToDate))}</p>`
+      : html`<p>${ctx.tw(
+          perLang((l) => M.updateStateLine(` (${formatVn(st.at, l)}, ${ago(new Date(st.at), now, l)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})`)),
+          { vi: st.messageVi, en: st.messageEn ?? st.messageVi },
+        )}</p>`;
+  return html`<section class="panel" id="cap-nhat"><h2>${t(M.updateHeading)}</h2>
 ${first ? html`<div class="light bad"><span class="mark">✖</span><div><strong>${t(M.updateErrors)}</strong>${t(alertText(first).detail)}<div class="fix">${t(joinT(COMMON.todo, M.updateErrorsFix))}</div></div></div>` : ""}
 ${link.connected ? "" : html`<div class="light off"><span class="mark">–</span><div>${t(M.noLauncher)}</div></div>`}
-${st ? html`<p>${ctx.tw(
-    perLang((l) => M.updateStateLine(` (${formatVn(st.at, l)}${st.from && st.to ? `, ${st.from} → ${st.to}` : ""})`)),
-    { vi: st.messageVi, en: st.messageEn ?? st.messageVi },
-  )}</p>` : html`<p>${t(M.noUpdateInfo)}</p>`}
+<p class="state"><span class="label">${t(M.runningVersion)}</span> <strong>${ctx.deps.version}</strong></p>
+${stateLine}
 <div class="row">${post(ctx, "/bao-tri/cap-nhat", M.updateNow)}${post(ctx, "/bao-tri/quay-lai", M.rollback, "", "secondary", noRollback)}</div>
-${noRollback ? html`<p class="muted">${t(ROLLBACK.none)}</p>` : ""}
-${autoUpdateBlock(ctx)}`;
+${noRollback ? html`<p class="note">${t(ROLLBACK.none)}</p>` : ""}
+${autoUpdateBlock(ctx)}</section>`;
 }
 
 function autoUpdateBlock(ctx: PageCtx): Safe {
   const { t } = ctx;
   const u = ctx.deps.bot.services.settings.effective<UpdateSettings>(UPDATES_SCOPE);
+  // The state is one whole text of its own (never a word slotted into a sentence), so no reader can lose it.
   return html`<h3>${t(M.autoHeading)}</h3>
+<p class="state"><span class="pill ${u.auto ? "ok" : "warn"}">${t(u.auto ? M.autoStateOn : M.autoStatePaused)}</span></p>
 ${u.auto
-    ? html`<p>${ctx.tw(M.autoOn(u.autoAt), M.autoOnWord)}</p>
+    ? html`<p>${t(M.autoOnDetail(u.autoAt))}</p>
 ${post(ctx, "/bao-tri/tu-cap-nhat", M.autoPause, html`<input type="hidden" name="auto" value="off">`, "secondary")}`
-    : html`<p>${ctx.tb(M.autoOff)}</p>
+    : html`<p>${t(M.autoOffDetail)}</p>
 ${post(ctx, "/bao-tri/tu-cap-nhat", M.autoResume, html`<input type="hidden" name="auto" value="on">`)}`}
-<p class="muted">${t(M.autoAtNote)}</p>`;
+<p class="note">${t(M.autoAtNote)}</p>`;
 }
 
 /** The copy a restore keeps of the data it replaces (apps/bot restore): offered last and never preselected. */
@@ -82,17 +109,17 @@ function backupSection(ctx: PageCtx): Safe {
   const now = ctx.clock.now();
   // A failed restore leaves its kept copy as the newest file: a quick retry must not restore the current data instead.
   const choices = [...files.filter((f) => !KEPT_BEFORE_RESTORE.test(f.name)), ...files.filter((f) => KEPT_BEFORE_RESTORE.test(f.name))];
-  return html`<h2>${t(M.backupHeading)}</h2>
+  return html`<section class="panel" id="sao-luu"><h2>${t(M.backupHeading)}</h2>
 <div class="row">${post(ctx, "/bao-tri/sao-luu", M.backupNow)}</div>
-${files.length === 0 ? html`<p>${t(M.noBackups)}</p>` : html`<table><tr><th>${t(M.colFile)}</th><th>${t(M.colAt)}</th><th>${t(M.colSize)}</th></tr>
-${files.slice(0, 10).map((f) => html`<tr><td>${f.name}</td><td>${formatVn(f.at, ctx.lang)} (${ago(f.at, now, ctx.lang)})</td><td>${size(f.bytes)}</td></tr>`)}</table>`}
-<h3>${t(M.receiveHeading)}</h3>
+${files.length === 0 ? html`<p class="muted">${t(M.noBackups)}</p>` : html`<div class="scroll"><table><tr><th>${t(M.colFile)}</th><th>${t(M.colAt)}</th><th>${t(M.colSize)}</th></tr>
+${files.slice(0, 10).map((f) => html`<tr><td>${f.name}</td><td>${formatVn(f.at, ctx.lang)} (${ago(f.at, now, ctx.lang)})</td><td>${size(f.bytes)}</td></tr>`)}</table></div>`}
+<details><summary>${t(M.receiveHeading)}</summary>
 <form method="post" action="/bao-tri/tai-len" data-upload data-no-file="${p(LAYOUT.noFile)}" data-uploading="${p(LAYOUT.uploading)}" data-failed="${p(LAYOUT.uploadFailed)}">${hiddenCsrf(ctx.csrf)}
 <p>${t(M.receiveIntro)}</p>
 <label for="moveUpload">${t(M.moveFile)}</label><input id="moveUpload" type="file" name="file" accept=".lglbk">
 <div class="row"><button type="submit">${t(M.upload)}</button></div>
 <p class="muted" data-status role="status"></p>
-<noscript><p class="fix">${t(M.needsJs)}</p></noscript></form>
+<noscript><p class="fix">${t(M.needsJs)}</p></noscript></form></details>
 <details id="khoi-phuc"><summary>${t(M.restoreFold)}</summary>
 ${ctx.deps.restore ? html`<form method="post" action="/bao-tri/khoi-phuc" data-once data-working="${ctx.p(BUSY.working)}">${hiddenCsrf(ctx.csrf)}
 <p class="fix">${t(M.restoreWarn)}</p>
@@ -102,12 +129,12 @@ ${ctx.deps.restore ? html`<form method="post" action="/bao-tri/khoi-phuc" data-o
 <label for="restoreTyped">${t(M.restoreWord)}</label><input id="restoreTyped" type="text" name="typed" autocomplete="off">
 <div class="row"><button type="submit" class="danger"${files.length === 0 ? " disabled" : ""}>${t(M.restore)}</button></div></form>`
     : html`<p>${t(M.restoreUnavailable)}</p>`}
-</details>`;
+</details></section>`;
 }
 
 function moveSection(ctx: PageCtx): Safe {
   const { t } = ctx;
-  return html`<h2>${t(M.moveHeading)}</h2>
+  return html`<section class="panel"><h2>${t(M.moveHeading)}</h2>
 <details><summary>${t(M.moveFold)}</summary>
 ${ctx.deps.move ? html`<form method="post" action="/bao-tri/chuyen-may" data-once data-working="${ctx.p(BUSY.working)}">${hiddenCsrf(ctx.csrf)}
 <p class="fix">${t(M.moveWarn)}</p>
@@ -116,19 +143,19 @@ ${ctx.deps.move ? html`<form method="post" action="/bao-tri/chuyen-may" data-onc
 <label for="mvTyped">${t(M.moveWord)}</label><input id="mvTyped" type="text" name="typed" autocomplete="off">
 <div class="row"><button type="submit" class="danger">${t(M.move)}</button></div></form>`
     : html`<p>${t(M.moveUnavailable)}</p>`}
-</details>`;
+</details></section>`;
 }
 
 function errorsSection(ctx: PageCtx): Safe {
   const { t } = ctx;
   const rows = recentAlerts(ctx);
-  return html`<h2>${t(M.errorsHeading)}</h2>
-${rows.length === 0 ? html`<p>${t(M.noAlerts)}</p>` : html`<table><tr><th>${t(M.colAt)}</th><th>${t(M.colLevel)}</th><th>${t(M.colText)}</th></tr>
+  return html`<section class="panel"><h2>${t(M.errorsHeading)}</h2>
+${rows.length === 0 ? html`<p class="muted">${t(M.noAlerts)}</p>` : html`<div class="scroll"><table><tr><th>${t(M.colAt)}</th><th>${t(M.colLevel)}</th><th>${t(M.colText)}</th></tr>
 ${rows.map((r) => {
     const a = alertText(r);
     const n = r.repeat_count > 1 ? ` (×${r.repeat_count})` : "";
     return html`<tr><td>${formatVn(r.at, ctx.lang)}</td><td>${t(LEVEL[r.level] ?? same(r.level))}</td><td><strong>${t({ vi: a.title.vi + n, en: a.title.en + n })}</strong><br>${t(a.detail)}</td></tr>`;
-  })}</table>`}`;
+  })}</table></div>`}</section>`;
 }
 
 /**
@@ -153,32 +180,38 @@ const pausedReason = (reason: string | null): T => M.pausedReason(/(\d+)/u.exec(
 function pausedJobsSection(ctx: PageCtx): Safe {
   const { t } = ctx;
   const paused = ctx.deps.bot.services.scheduler.list().filter((j) => j.pausedReason !== null && j.active);
-  return html`<h2 id="tam-dung">${t(M.pausedHeading)}</h2>
-${paused.length === 0 ? html`<p>${t(M.noPaused)}</p>` : html`<p>${t(M.pausedIntro)}</p>
-<table><tr><th>${t(M.colJob)}</th><th>${t(M.colReason)}</th><th></th></tr>
+  return html`<section class="panel"><h2 id="tam-dung">${t(M.pausedHeading)}</h2>
+${paused.length === 0 ? html`<p class="muted">${t(M.noPaused)}</p>` : html`<p>${t(M.pausedIntro)}</p>
+<div class="scroll"><table><tr><th>${t(M.colJob)}</th><th>${t(M.colReason)}</th><th></th></tr>
 ${paused.map((j) => {
     const title = ctx.deps.featureInfo?.(j.feature)?.title ?? same(j.feature);
     const cls = j.classId ? M.ofClass(j.classId) : same("");
     return html`<tr><td>${t({ vi: `${title.vi}: ${j.jobId}${cls.vi}`, en: `${title.en}: ${j.jobId}${cls.en}` })}</td><td>${t(pausedReason(j.pausedReason))}</td>
 <td>${post(ctx, "/bao-tri/chay-lai", M.runAgain, html`<input type="hidden" name="key" value="${j.key}">`, "secondary")}</td></tr>`;
-  })}</table>`}`;
+  })}</table></div>`}</section>`;
 }
 
 function supportSection(ctx: PageCtx): Safe {
   const { t } = ctx;
   const newest = newestFile(supportDir(ctx), SUPPORT_RE);
-  return html`<h2 id="bao-loi">${t(M.supportHeading)}</h2>
+  return html`<section class="panel"><h2 id="bao-loi">${t(M.supportHeading)}</h2>
 <p>${t(M.supportIntro)}</p>
 ${post(ctx, "/bao-tri/bao-loi", M.support)}
-${newest ? html`<div class="card"><p>${ctx.tw(perLang((l) => M.latestBundle(size(newest.bytes), formatVn(newest.at, l))), same(newest.name))}</p>
+${newest ? html`<div><p>${ctx.tw(perLang((l) => M.latestBundle(size(newest.bytes), formatVn(newest.at, l))), same(newest.name))}</p>
 <p><a class="button" href="/bao-tri/bao-loi/tai-ve" download>${t(M.downloadBundle)}</a></p>
-<p>${t(M.bundleHow)}</p></div>` : html`<p class="muted">${t(M.noBundle)}</p>`}`;
+<p>${t(M.bundleHow)}</p></div>` : html`<p class="muted">${t(M.noBundle)}</p>`}</section>`;
 }
 
 const main: Page = {
   title: M.heading,
   get(ctx) {
-    return { body: html`<h2>${ctx.t(M.heading)}</h2>${updateSection(ctx)}${backupSection(ctx)}${moveSection(ctx)}${pausedJobsSection(ctx)}${errorsSection(ctx)}${supportSection(ctx)}` };
+    const { t } = ctx;
+    const parts: [string, T][] = [["cap-nhat", M.updateHeading], ["sao-luu", M.backupHeading], ["bao-loi", M.supportHeading]];
+    return {
+      body: html`<h2>${t(M.heading)}</h2>
+<nav class="subnav" aria-label="${ctx.p(M.partsLabel)}">${parts.map(([id, label]) => html`<a href="#${id}">${t(label)}</a>`)}</nav>
+${updateSection(ctx)}${backupSection(ctx)}${supportSection(ctx)}${pausedJobsSection(ctx)}${errorsSection(ctx)}${moveSection(ctx)}`,
+    };
   },
 };
 
@@ -195,11 +228,16 @@ const requestUpdate: Page = {
         body: html`<h2>${t(M.confirmUpdateHeading)}</h2>
 <div class="light warn"><span class="mark">⚠</span><div><strong>${t(M.confirmUpdateWarn)}</strong>${t(M.confirmDowntime)}</div></div>
 <h3>${t(M.notesHeading)}</h3>
-${st?.notesVi && st.notesVi.length > 0 ? html`<ul>${st.notesVi.map((n) => html`<li>${t(noteText(n))}</li>`)}</ul>` : html`<p>${t(perLang((l) => {
-          const tail = st?.from && st.to ? ` (${st.from} → ${st.to})` : "";
-          const state = st ? (l === "en" ? st.messageEn ?? st.messageVi : st.messageVi) : M.noNewVersion[l];
-          return { vi: `${M.noNotes.vi} ${state}${tail}`, en: `${M.noNotes.en} ${state}${tail}` };
-        }))}</p>`}
+${st?.notesVi && st.notesVi.length > 0 ? html`<ul>${st.notesVi.map((n) => html`<li>${t(noteText(n))}</li>`)}</ul>` : html`<p>${t(M.noNotes)}</p>`}
+${(() => {
+          if (!st) return html`<p>${t(M.noNewVersion)}</p>`;
+          const v = upToDateAtCheck(st);
+          if (v !== undefined) return html`<p>${t(checkedLine(ctx, st, v))}</p>`;
+          const now = ctx.clock.now();
+          const tail = st.from && st.to ? ` (${st.from} → ${st.to})` : "";
+          return html`<p>${ctx.tw(perLang((l) => M.updaterSaid(formatVn(st.at, l), ago(new Date(st.at), now, l))), { vi: st.messageVi + tail, en: (st.messageEn ?? st.messageVi) + tail })}</p>`;
+        })()}
+<p class="note">${t(M.recheckNote)}</p>
 <form method="post" action="/bao-tri/cap-nhat">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="confirm" value="yes">
 <div class="row"><button type="submit">${t(M.confirmUpdateYes)}</button> <a class="button secondary" href="/bao-tri">${t(COMMON.noGoBack)}</a></div></form>`,
       };

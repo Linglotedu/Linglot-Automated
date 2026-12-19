@@ -122,16 +122,17 @@ Important:
 
 ## Step 6: Choose the groups and the people
 
-Once Zalo is signed in, press **Settings** in the menu. The page has five sections, from top to bottom:
+Once Zalo is signed in, press **Settings** in the menu. At the top, three buttons jump to its three parts: **Keys**, **Groups and people**, **Advanced**. From top to bottom:
 
-1. **Keys and passwords**: one box per key, saying "set (at …)" or "not set". To enter a missing key, paste it into the box and press **Save key** (or **Replace key** if one is already there). The box is always empty after saving; that is normal. The GitHub token sits in the folded line "Private repository (optional)": do not open it, leave it empty.
-2. **Settings changed on this computer**: right after installation it says "Nothing changed here: every setting follows its default."
-3. **Change settings**: all of the bot's settings, one folded line per area. Nothing to change here during installation; how to change things is in [Using Linglot every day](daily-use.md).
-4. **Control group and test group**:
-   1. In **Control group**, choose the Zalo group the management uses to give the bot commands (the bot's messages call it "nhóm điều hành"). Each group shows its number of members and the kind of group the bot takes it to be, for example "Testing ground (3 members, test group)". Main class groups, students' private groups and 1-1 groups are not in the list: groups with parents and students can never be chosen here.
-   2. In **Test group**, choose the group "Testing ground".
-   3. Type `CHANGE` (or `THAY DOI`) in the confirmation box, then press **Save both groups**. The page names the two groups and their members, for example "Saved: control group “Điều hành” (3 members), test group “Testing ground” (3 members). They apply at once." Check the names: if one is wrong, choose again and save again.
-5. **People and roles**: the members of the control group. Being in the group gives nobody any right: tick **is management** for the people who may give commands and approve messages, then press **Save roles**. While nobody is ticked, the page says "Nobody is management yet…". Someone who holds the role but is not in the control group (they left, or the group was changed) still shows at the end of the table, marked "no longer in the control group": untick and press **Save roles** to take the role away. When the control group changes, the page names such people.
+1. **Keys and passwords**: first the four keys every computer needs (the Gemini AI key, the two Telegram keys, the remote check URL). One line per key, saying "set" (with when) or "not set". To enter a missing key, paste it into the box and press **Save key** (or **Replace key** if one is already there). The box is always empty after saving; that is normal. The other keys (spare AI keys, e-mail, Google, GitHub, the off-site backup password) sit in the folded line "Other keys (optional)": do not open it; it is only for when Tri says so. If a key in there is unreadable, the fold opens by itself and says "a key is unreadable".
+2. **Groups and people**:
+   1. **Control group and test group**:
+      1. In **Control group**, choose the Zalo group the management uses to give the bot commands (the bot's messages call it "nhóm điều hành"). Each group shows its number of members and the kind of group the bot takes it to be, for example "Testing ground (3 members, test group)". Main class groups, students' private groups and 1-1 groups are not in the list: groups with parents and students can never be chosen here.
+      2. In **Test group**, choose the group "Testing ground".
+      3. Type `CHANGE` (or `THAY DOI`) in the confirmation box, then press **Save both groups**. The page names the two groups and their members, for example "Saved: control group “Điều hành” (3 members), test group “Testing ground” (3 members). They apply at once." Check the names: if one is wrong, choose again and save again.
+   2. **People and roles**: the members of the control group. Being in the group gives nobody any right: tick **is management** for the people who may give commands and approve messages, then press **Save roles**. While nobody is ticked, the page says "Nobody is management yet…". Someone who holds the role but is not in the control group (they left, or the group was changed) still shows at the end of the table, marked "no longer in the control group": untick and press **Save roles** to take the role away. When the control group changes, the page names such people.
+   3. **Administrators**: view only; each person's name with their Zalo ID small beside it ("name not known" when the bot has not seen them write yet).
+3. **Advanced**: the folded lines **Change settings** (all of the bot's settings, one folded line per area), **Settings changed on this computer** (0 right after installation) and the history of changes. Nothing to change here during installation; ask Tri before changing anything. How to change things is in [Using Linglot every day](daily-use.md).
 
 <!-- screenshot: the Settings page (added at the real install, Task 33) -->
 

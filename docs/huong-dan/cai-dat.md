@@ -120,16 +120,17 @@ Lưu ý quan trọng:
 
 ## Bước 6: Chọn nhóm và người
 
-Sau khi Zalo đã đăng nhập, cô bấm nút **Cài đặt** trên thanh menu. Trang này có năm phần, từ trên xuống:
+Sau khi Zalo đã đăng nhập, cô bấm nút **Cài đặt** trên thanh menu. Đầu trang có ba nút để nhảy tới ba phần: **Khoá**, **Nhóm và người**, **Nâng cao**. Từ trên xuống:
 
-1. **Khoá và mật khẩu**: mỗi khóa một ô, ghi "đã có (đặt lúc …)" hoặc "chưa có". Để nhập khóa còn thiếu: dán vào ô, bấm **Lưu khoá** (hoặc **Thay khoá** nếu đã có). Ô luôn để trống sau khi lưu, đó là bình thường. Token GitHub nằm trong dòng gập "Repo riêng tư (không bắt buộc)": cô không mở, để trống.
-2. **Cài đặt đã chỉnh riêng**: lúc mới cài ghi "Chưa chỉnh gì riêng: mọi cài đặt đang theo mặc định."
-3. **Sửa cài đặt**: mọi cài đặt của bot, mỗi nhóm một dòng gập. Lúc cài đặt cô không cần sửa gì ở đây; cách sửa ở [Sử dụng hằng ngày](su-dung.md).
-4. **Nhóm điều khiển và nhóm thử nghiệm**:
-   1. Ở ô **Nhóm điều khiển**, chọn nhóm Zalo ban quản lý dùng để ra lệnh cho bot (trong tin nhắn của bot gọi là "nhóm điều hành"). Mỗi nhóm hiện kèm số thành viên và loại nhóm bot nhận ra, ví dụ "Testing ground (3 thành viên, nhóm thử nghiệm)". Nhóm lớp chính, nhóm riêng của học viên và nhóm 1-1 không có trong danh sách: những nhóm có phụ huynh, học viên không bao giờ chọn được ở đây.
-   2. Ở ô **Nhóm thử nghiệm**, chọn nhóm "Testing ground".
-   3. Gõ chữ `THAY DOI` (hoặc `CHANGE`) vào ô xác nhận, rồi bấm **Lưu hai nhóm**. Trang báo tên hai nhóm đã chọn và số thành viên, ví dụ "Đã lưu: nhóm điều khiển “Điều hành” (3 thành viên), nhóm thử nghiệm “Testing ground” (3 thành viên). Có hiệu lực ngay." Cô xem lại tên: chọn nhầm thì chọn lại và lưu lần nữa.
-5. **Người và vai trò**: danh sách thành viên nhóm điều khiển. Ở trong nhóm không tự cho ai quyền gì: cô đánh dấu ô **là ban quản lý** cho những người được ra lệnh và duyệt tin, rồi bấm **Lưu vai trò**. Khi chưa ai được đánh dấu, trang ghi "Chưa ai là ban quản lý…". Người có quyền mà không ở nhóm điều khiển (đã rời nhóm, hay sau khi đổi nhóm) vẫn hiện ở cuối bảng, ghi "không còn trong nhóm điều khiển": bỏ dấu rồi bấm **Lưu vai trò** để lấy lại quyền. Đổi sang nhóm điều khiển khác thì trang nêu tên những người như vậy.
+1. **Khoá và mật khẩu**: trước hết là bốn khoá cần cho mọi máy (khoá AI Gemini, hai khoá Telegram, đường dẫn kiểm tra từ xa). Mỗi khoá một dòng, ghi "đã có" (kèm lúc đặt) hoặc "chưa có". Để nhập khóa còn thiếu: dán vào ô, bấm **Lưu khoá** (hoặc **Thay khoá** nếu đã có). Ô luôn để trống sau khi lưu, đó là bình thường. Các khoá còn lại (khoá AI dự phòng, e-mail, Google, GitHub, mật khẩu sao lưu ngoài máy) nằm trong dòng gập "Khoá khác (không bắt buộc)": cô không mở, chỉ dùng khi Tri bảo. Nếu một khoá trong đó không đọc được, dòng gập tự mở và ghi "có khoá không đọc được".
+2. **Nhóm và người**:
+   1. **Nhóm điều khiển và nhóm thử nghiệm**:
+      1. Ở ô **Nhóm điều khiển**, chọn nhóm Zalo ban quản lý dùng để ra lệnh cho bot (trong tin nhắn của bot gọi là "nhóm điều hành"). Mỗi nhóm hiện kèm số thành viên và loại nhóm bot nhận ra, ví dụ "Testing ground (3 thành viên, nhóm thử nghiệm)". Nhóm lớp chính, nhóm riêng của học viên và nhóm 1-1 không có trong danh sách: những nhóm có phụ huynh, học viên không bao giờ chọn được ở đây.
+      2. Ở ô **Nhóm thử nghiệm**, chọn nhóm "Testing ground".
+      3. Gõ chữ `THAY DOI` (hoặc `CHANGE`) vào ô xác nhận, rồi bấm **Lưu hai nhóm**. Trang báo tên hai nhóm đã chọn và số thành viên, ví dụ "Đã lưu: nhóm điều khiển “Điều hành” (3 thành viên), nhóm thử nghiệm “Testing ground” (3 thành viên). Có hiệu lực ngay." Cô xem lại tên: chọn nhầm thì chọn lại và lưu lần nữa.
+   2. **Người và vai trò**: danh sách thành viên nhóm điều khiển. Ở trong nhóm không tự cho ai quyền gì: cô đánh dấu ô **là ban quản lý** cho những người được ra lệnh và duyệt tin, rồi bấm **Lưu vai trò**. Khi chưa ai được đánh dấu, trang ghi "Chưa ai là ban quản lý…". Người có quyền mà không ở nhóm điều khiển (đã rời nhóm, hay sau khi đổi nhóm) vẫn hiện ở cuối bảng, ghi "không còn trong nhóm điều khiển": bỏ dấu rồi bấm **Lưu vai trò** để lấy lại quyền. Đổi sang nhóm điều khiển khác thì trang nêu tên những người như vậy.
+   3. **Quản trị viên**: chỉ xem, ghi tên từng người kèm mã Zalo nhỏ bên cạnh ("chưa biết tên" khi bot chưa thấy người đó nhắn tin).
+3. **Nâng cao**: các dòng gập **Sửa cài đặt** (mọi cài đặt của bot, mỗi nhóm một dòng gập), **Cài đặt đã chỉnh riêng** (lúc mới cài là 0) và lịch sử thay đổi. Lúc cài đặt cô không cần sửa gì ở đây; hỏi Tri trước khi đổi. Cách sửa ở [Sử dụng hằng ngày](su-dung.md).
 
 <!-- ảnh: trang Cài đặt (thêm khi cài trên máy thật, Task 33) -->
 

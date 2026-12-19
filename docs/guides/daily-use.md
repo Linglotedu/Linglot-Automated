@@ -30,14 +30,14 @@ This is the first page. The bold line at the top sums things up:
 - "Everything runs; 1 thing needs attention."
 - "1 thing needs dealing with."
 
-Below it is a list of boxes, one per topic, each starting with a mark:
+Below it, the **Needs someone** part shows only when something needs doing: one large box per item, red ones first. The **Working well** part is a compact list, one line per item. Each box or line starts with a mark:
 
-- ✔ (green border): fine.
-- ⚠ (yellow border): needs attention.
-- ✖ (red border): an error to deal with.
-- – (grey border): for information only.
+- ✔ (green): fine.
+- ⚠ (yellow): needs attention.
+- ✖ (red): an error to deal with.
+- – (grey): for information only.
 
-The boxes are: Zalo (connected or not), AI (key present or not), Google (not used in this phase), Queue (how many messages are waiting, how many drafts), Last message sent, Backup and Version. A yellow or red box always has a **"What to do: …"** line, and usually an **Open** link that takes you straight to the page to fix it.
+The items are: Zalo (connected or not), AI (key present or not), Telegram alerts, Google (not used in this phase), Queue (how many messages are waiting, how many drafts), Last message sent, Backup and Version. Every box under **Needs someone** has a **"What to do: …"** line, and usually a button named after the page to open (for example "Open Settings", "Open Maintenance") that takes you straight there.
 
 The **Waiting** part shows what the bot is waiting for or about to do: the #A codes nobody has approved yet, broadcasts in progress (how many groups they have reached), and a "Sending is stopped" line if someone typed "stop sending"; when there is none it says "Nothing is waiting…". Messages held for the morning are shown by the "Status" command in the control group.
 
@@ -70,7 +70,7 @@ Right after installation every feature is at **drafts**: when you type a command
 
 ## The Settings page: changing a setting
 
-The **Change settings** section lists the settings you can see, one folded line per area (for example "Control room", "Sending queue", "Automatic update", "Language"). Each row of a table has the setting's name (for example "Time of the morning message to the control group"), a value box with a **Save** button, and the default value.
+In the **Advanced** part (at the end of the Settings page), the folded line **Change settings** lists the settings you can see, one folded line per area (for example "Control room", "Sending queue", "Automatic update", "Language"). Each row of a table has the setting's name (for example "Time of the morning message to the control group"), a value box with a **Save** button, and the default value.
 
 There are three kinds of row:
 

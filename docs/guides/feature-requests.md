@@ -13,8 +13,8 @@ Some things you **can do yourself right away** on the dashboard, without asking 
 1. Switch a feature on or off, or move it from "drafts" to "automatic": the **Features** page.
 2. Make a new person part of the management: the **Settings** page, **People and roles**.
 3. Enter a new AI key, or choose another group as the control group: the **Settings** page.
-4. Change an existing time or number, for example post the morning message at 07:00 instead of 07:30: the **Settings** page, **Change settings**, the folded line **Control room**, the row "Time of the morning message to the control group", then press **Save** (see [Using Linglot every day](daily-use.md)). Some settings are view-only on the page, for example "Announcements may go to" (allowing the classes' main groups): ask Tri to change those.
-5. Choose the language of the bot's messages for each audience: the **Settings** page, **Change settings**, the folded line **Language**.
+4. Change an existing time or number, for example post the morning message at 07:00 instead of 07:30: the **Settings** page, **Advanced**, the folded line **Change settings**, the folded line **Control room**, the row "Time of the morning message to the control group", then press **Save** (see [Using Linglot every day](daily-use.md)). Some settings are view-only on the page, for example "Announcements may go to" (allowing the classes' main groups): ask Tri to change those.
+5. Choose the language of the bot's messages for each audience: the **Settings** page, **Advanced**, the folded line **Change settings**, the folded line **Language**.
 
 **Changing content: ask the assistant; a small job.** Changing the wording of a message, or a default for every computer, without changing how the bot works.
 

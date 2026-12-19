@@ -9,18 +9,18 @@ Khi Tri (hoặc một trợ lý lập trình) sửa bot, một **bản mới** �
 - Mỗi ngày lúc 03:00 (giờ Việt Nam), máy tự kiểm tra bản mới. Có bản mới thì máy cài theo đúng các bước như khi bấm **Cập nhật bây giờ** (xem bên dưới): sao lưu, thử, chuyển, theo dõi 5 phút, tự quay lại bản cũ nếu lỗi.
 - Hôm nào bot đang gửi tin hàng loạt, hoặc đang có một lần cập nhật khác, máy để sang đêm hôm sau.
 - Tri nhận một tin Telegram khi cập nhật xong, và một cảnh báo khi không thành công.
-- Ở trang **Bảo trì**, phần **Cập nhật**, mục **Tự cập nhật** ghi "Tự cập nhật: đang bật. Mỗi ngày lúc 03:00 …". Muốn tạm dừng (ví dụ trong tuần thi), bấm **Tạm dừng tự cập nhật**; trang ghi "đang tạm dừng". Bấm **Bật lại tự cập nhật** để bật lại.
-- Muốn đổi giờ: mở **Cài đặt**, phần **Sửa cài đặt**, dòng gập **Tự cập nhật**, sửa dòng "Giờ tự cập nhật (giờ Việt Nam)" (ví dụ 04:00) rồi bấm **Lưu**. Chỉ đổi khi Tri đồng ý.
+- Ở trang **Bảo trì**, phần **Cập nhật**, mục **Tự cập nhật** có nhãn xanh "Tự cập nhật: đang bật" và dòng "Mỗi ngày lúc 03:00 …". Muốn tạm dừng (ví dụ trong tuần thi), bấm **Tạm dừng tự cập nhật**; nhãn đổi thành "Tự cập nhật: đang tạm dừng". Bấm **Bật lại tự cập nhật** để bật lại.
+- Muốn đổi giờ: mở **Cài đặt**, phần **Nâng cao**, dòng gập **Sửa cài đặt** rồi dòng gập **Tự cập nhật**, sửa dòng "Giờ tự cập nhật (giờ Việt Nam)" (ví dụ 04:00) rồi bấm **Lưu**. Chỉ đổi khi Tri đồng ý.
 
 ## Cập nhật ngay bằng nút
 
 1. Bấm đúp biểu tượng **Cập nhật Linglot** trên màn hình nền. Trang **Bảo trì** mở ra.
-2. Ở phần **Cập nhật**, đọc dòng **Tình trạng**:
-   - "Có bản mới 2026.12.21-60.": có bản mới, làm tiếp bước 3.
-   - "Đang dùng bản mới nhất (2026.12.20-57).": không cần làm gì.
+2. Ở phần **Cập nhật**, đọc dòng dưới "Bản đang chạy":
+   - "Tình trạng: Có bản mới 2026.12.21-60.": có bản mới, làm tiếp bước 3.
+   - "Lần kiểm tra bản mới gần nhất: 14:05 21/12/2026 (25 phút trước). Lúc đó chưa có bản nào mới hơn bản 2026.12.20-57.": lúc kiểm tra thì chưa có bản mới. Thông tin này có thể đã cũ (máy chỉ hỏi GitHub tối đa 10 phút một lần): tải lại trang (bấm F5) sau vài phút, hoặc cứ bấm **Cập nhật bây giờ**, máy kiểm tra lại ngay và chỉ cài khi có bản mới hơn.
    - "Chưa có thông tin cập nhật.": bot đang hỏi GitHub. Đợi một phút rồi tải lại trang (bấm F5).
 3. Bấm **Cập nhật bây giờ**.
-4. Trang hỏi lại **"Cập nhật bây giờ?"**, có khung vàng "Bot sẽ dừng, cập nhật rồi khởi động lại." và phần **Ghi chú cập nhật**: mỗi dòng là một bản, ghi bot đã đổi gì bằng tiếng Việt, rồi tiếng Anh. Cô đọc qua.
+4. Trang hỏi lại **"Cập nhật bây giờ?"**, có khung vàng "Bot sẽ dừng, cập nhật rồi khởi động lại." và phần **Ghi chú cập nhật**: mỗi dòng là một bản, ghi bot đã đổi gì bằng tiếng Việt, rồi tiếng Anh. Dưới đó trang ghi lần kiểm tra gần nhất là lúc nào; trang không khẳng định "bản mới nhất" từ thông tin cũ. Cô đọc qua.
 5. Bấm **Đồng ý, cập nhật** (hoặc **Không, quay lại** nếu chưa muốn).
 6. Trang báo "Đã yêu cầu cập nhật. Xem tình trạng ở mục Cập nhật."
 
@@ -75,11 +75,13 @@ Dòng xám "Không nối được với trình cập nhật (bot đang chạy �
 
 Từ trên xuống:
 
-1. **Cập nhật**: Tình trạng, nút **Cập nhật bây giờ** và **Quay lại bản trước**, và mục **Tự cập nhật** (nút **Tạm dừng tự cập nhật** hoặc **Bật lại tự cập nhật**).
-2. **Sao lưu và khôi phục**: nút **Sao lưu ngay**, bảng các bản sao lưu (Tệp, Lúc, Cỡ), phần **Nhận dữ liệu từ máy cũ** (chỉ dùng khi chuyển máy) và phần gập "Khôi phục từ một bản sao lưu". Bot tự sao lưu mỗi đêm lúc 02:30 và giữ 30 bản gần nhất.
-3. **Chuyển máy**: phần gập "Chuyển bot sang máy tính khác" (xem [Chuyển máy](chuyen-may.md)).
+Đầu trang có ba nút nhảy nhanh tới **Cập nhật**, **Sao lưu và khôi phục** và **Báo lỗi cho Tri**. Từ trên xuống:
+
+1. **Cập nhật**: bản đang chạy, lần kiểm tra bản mới gần nhất (hoặc tình trạng cập nhật), nút **Cập nhật bây giờ** và **Quay lại bản trước**, và mục **Tự cập nhật** (nhãn "đang bật" hoặc "đang tạm dừng", nút **Tạm dừng tự cập nhật** hoặc **Bật lại tự cập nhật**).
+2. **Sao lưu và khôi phục**: nút **Sao lưu ngay**, bảng các bản sao lưu (Tệp, Lúc, Cỡ), dòng gập **Nhận dữ liệu từ máy cũ** (chỉ dùng khi chuyển máy) và dòng gập "Khôi phục từ một bản sao lưu". Bot tự sao lưu mỗi đêm lúc 02:30 và giữ 30 bản gần nhất.
+3. **Báo lỗi cho Tri**: nút tạo gói nhật ký 3 ngày gần nhất và tình trạng máy, rồi nút **Tải gói báo lỗi về** để gửi Tri qua Zalo. Gói không có tin nhắn, khóa hay mật khẩu.
 4. **Công việc bị tạm dừng**: việc định kỳ bot đã tạm dừng vì lỗi nhiều lần, kèm lý do và nút **Chạy lại** (xem [Khi có sự cố](su-co.md)). Bình thường ghi "Không có công việc nào bị tạm dừng."
-5. **Lỗi và cảnh báo gần đây**: 20 cảnh báo mới nhất (Lúc, Mức, Nội dung). Mức là "Nghiêm trọng", "Chú ý" hoặc "Thông tin".
-6. **Báo lỗi cho Tri**: nút tạo gói nhật ký 3 ngày gần nhất và tình trạng máy, rồi nút **Tải gói báo lỗi về** để gửi Tri qua Zalo. Gói không có tin nhắn, khóa hay mật khẩu.
+5. **Lỗi và cảnh báo gần đây**: 20 cảnh báo mới nhất (Lúc, Mức, Nội dung). Mức là "Nghiêm trọng", "Chú ý" hoặc "Thông tin". Mỗi lần bấm **Gửi thử báo động** thành công cũng ghi một dòng "Thông tin".
+6. **Chuyển máy**: phần gập "Chuyển bot sang máy tính khác" (xem [Chuyển máy](chuyen-may.md)).
 
 Khôi phục thay toàn bộ dữ liệu hiện tại bằng một bản cũ, dữ liệu sau thời điểm đó sẽ mất. Cô chỉ làm khi Tri bảo. Trước khi khôi phục, bot tự lưu dữ liệu hiện tại thành tệp `linglot-truoc-khoi-phuc-….tar.gz` trong bảng sao lưu; nếu chọn nhầm bản, cô khôi phục lại tệp đó theo cùng cách. Sau khi khôi phục, bot bỏ mọi tin chưa gửi và không chạy bù việc đã qua giờ, để không gửi trùng; một cảnh báo "Đã khôi phục từ bản sao lưu" cho biết đã bỏ bao nhiêu tin.

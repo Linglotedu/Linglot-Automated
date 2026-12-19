@@ -4,7 +4,7 @@ import { request } from "node:http";
 import { join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AuditLog, CHANNEL_REASONS, SignInLimit, signInLimitFile, type ChannelStatus } from "@linglot/core";
+import { Alerts, AuditLog, CHANNEL_REASONS, SignInLimit, signInLimitFile, type AlertSink, type ChannelStatus } from "@linglot/core";
 import type { SecretMeta, SecretStore } from "@linglot/host";
 import { FakeLauncherLink } from "@linglot/runtime";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
@@ -234,15 +234,21 @@ describe("pages", () => {
     expect(r.body).toContain("hết hạn 2027-03-01");
   });
 
-  it("folds the GitHub token away as optional until it is set", async () => {
-    const before = (await get("/cai-dat")).body;
-    expect(before).toMatch(/<details class="card"><summary>Repo riêng tư \(không bắt buộc\)<\/summary>[\s\S]*?value="GITHUB_READ_TOKEN"[\s\S]*?<\/details>/);
-    expect(before).not.toMatch(/<details[^>]*><summary>Repo riêng tư[^]*?value="AI_GEMINI_KEY"[^]*?<\/details>/);
+  it("puts the essential keys first and folds the optional ones (GitHub token included) under “Khoá khác”", async () => {
+    const page = (await get("/cai-dat")).body;
+    const other = /<details class="fold"><summary>Khoá khác \(không bắt buộc\)<\/summary>[\s\S]*?<\/details>/.exec(page)?.[0] ?? "";
+    // The rare keys wait in the closed fold; the essential ones (Gemini, Telegram, remote check) are outside it.
+    for (const name of ["GITHUB_READ_TOKEN", "AI_GROQ_KEY", "SMTP_URL", "GOOGLE_SA_JSON", "BACKUP_PASSPHRASE"]) expect(other).toContain(`value="${name}"`);
+    for (const name of ["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"]) {
+      expect(other).not.toContain(`value="${name}"`);
+      expect(page).toContain(`value="${name}"`);
+    }
+    expect(other).toContain("Kho hiện là công khai: để trống.");
+    // An unreadable key among them opens the fold, so the problem is not hidden.
+    secrets.metas.set("SMTP_URL", { setAt: "2026-12-18T03:00:00.000Z", unreadable: true });
+    expect((await get("/cai-dat")).body).toContain('<details class="fold" open><summary>Khoá khác (không bắt buộc) <span class="pill bad">có khoá không đọc được</span>');
     await secrets.set("GITHUB_READ_TOKEN", SECRET_VALUE);
-    const after = (await get("/cai-dat")).body;
-    expect(after).not.toContain("Repo riêng tư (không bắt buộc)");
-    expect(after).toContain("Token GitHub chỉ đọc (không bắt buộc, chỉ khi repo riêng tư)");
-    expect(after).not.toContain(SECRET_VALUE);
+    expect((await get("/cai-dat")).body).not.toContain(SECRET_VALUE);
   });
 
   it("saving a key stores it, and neither the redirect nor the page after it shows the value", async () => {
@@ -400,6 +406,32 @@ describe("pages", () => {
     const page = (await get("/cai-dat")).body;
     expect(page).toContain("Đã lưu: nhóm điều khiển “Điều hành” (3 thành viên), nhóm thử nghiệm “Testing ground” (2 thành viên). Có hiệu lực ngay.");
     expect(page).not.toContain("khởi động lại");
+  });
+
+  it("names the administrators (from the control group or the archive) with the Zalo ID small, never the bare ID alone", async () => {
+    tb.bot.services.machine.controlGroupId = "control";
+    tb.channel.members.set("control", [{ id: "u1", displayName: "Cô Lan", isSelf: false }]);
+    (tb.bot.services.machine as { admins: string[] }).admins = ["u1", "stranger-9"];
+    const page = (await get("/cai-dat")).body;
+    const admins = /<h3>Quản trị viên[\s\S]*?<\/ul>/.exec(page)?.[0] ?? "";
+    expect(admins).toContain('<span class="person">Cô Lan<small>u1</small></span>');
+    expect(admins).toContain('<span class="person">stranger-9 <small>(chưa biết tên)</small></span>');
+    expect(admins).not.toContain("<li>u1</li>");
+  });
+
+  it("the Telegram light still says “working” after a test alert and a restart", async () => {
+    const sink: AlertSink = { name: "telegram", minLevel: "warn", send: () => Promise.resolve("sent"), status: () => Promise.resolve("ok") };
+    const fresh = (): Alerts => new Alerts({ events: { on: () => () => {} }, clock: tb.clock, db: tb.bot.services.db, log: { info() {}, warn() {}, error() {} }, sinks: [sink] });
+    await secrets.set("TELEGRAM_BOT_TOKEN", "123456789:AAH-abcdefghijklmnopqrstuvwxyz012");
+    await secrets.set("TELEGRAM_CHAT_ID", "-100123");
+    Object.assign(tb.bot.services, { alerts: fresh() });
+    const light = async (): Promise<string> => (await get("/")).body.split("<li ").find((x) => x.includes("Báo động Telegram")) ?? "";
+    expect(await light()).toContain("chưa gửi lần nào");
+    await post("/cai-dat/thu-bao-dong", {});
+    expect(await light()).toMatch(/^class="light ok"[\s\S]*đang chạy/);
+    // A restart starts with an empty memory: the recorded test is read back from the database.
+    Object.assign(tb.bot.services, { alerts: fresh() });
+    expect(await light()).toMatch(/^class="light ok"[\s\S]*đang chạy/);
   });
 
   it("lists everyone with the management role, in the control group or not, and lets the owner take it away", async () => {
@@ -781,11 +813,14 @@ describe("automatic update switch", () => {
 
   it("shows the daily time and pauses and resumes the automatic update, with an audit row", async () => {
     const page = await get("/bao-tri");
-    expect(page.body).toContain("Tự cập nhật: <strong>đang bật</strong>. Mỗi ngày lúc 03:00");
+    // The state is one whole text, never a word slotted into a sentence: a reader that drops inline markup still sees it.
+    expect(page.body).toContain('<span class="pill ok">Tự cập nhật: đang bật</span>');
+    expect(page.body).toContain("Mỗi ngày lúc 03:00");
+    expect(page.body).not.toMatch(/Tự cập nhật: <|Tự cập nhật: \./u);
     expect((await post("/bao-tri/tu-cap-nhat", { auto: "off" })).status).toBe(303);
     const s = tb.bot.services.settings;
     expect(s.effective<{ auto: boolean }>("updates").auto).toBe(false);
-    expect((await get("/bao-tri")).body).toContain("Tự cập nhật: <strong>đang tạm dừng</strong>");
+    expect((await get("/bao-tri")).body).toContain('<span class="pill warn">Tự cập nhật: đang tạm dừng</span>');
     expect(new AuditLog(tb.bot.services.db).list({ action: "settings.change" }).map((r) => r.args)).toEqual([{ scope: "updates", path: "auto", old: true, new: false }]);
     await post("/bao-tri/tu-cap-nhat", { auto: "on" });
     expect(s.effective<{ auto: boolean }>("updates").auto).toBe(true);
@@ -1100,6 +1135,22 @@ describe("after a restart and other edge cases", () => {
     await post("/bao-tri/quay-lai", { confirm: "yes", from: "9.9.9-test", to: "9.9.7-test" });
     expect(rollbacks()).toHaveLength(1);
     expect((await get("/bao-tri")).body).toContain("Đang có một lần cập nhật hoặc quay lại");
+  });
+
+  it("never repeats an old “newest version” as a fact: it says when the last check was and that pressing checks again", async () => {
+    await login();
+    const link = new FakeLauncherLink(true);
+    deps.bot = { status: () => tb.bot.status(), services: { ...tb.bot.services, launcher: link } };
+    const checked = new Date(tb.clock.now().getTime() - 40 * 60_000);
+    link.emitStatus({ state: "idle", messageVi: "Đang dùng bản mới nhất (9.9.9-test).", messageEn: "Already on the newest version (9.9.9-test).", at: checked.toISOString(), from: "9.9.9-test" });
+    for (const body of [(await post("/bao-tri/cap-nhat", {})).body, (await get("/bao-tri")).body]) {
+      expect(body).not.toContain("Đang dùng bản mới nhất");
+      expect(body).toMatch(/Lần kiểm tra bản mới gần nhất: \d\d:\d\d \d\d\/\d\d\/\d{4} \(40 phút trước\)\. Lúc đó chưa có bản nào mới hơn bản 9\.9\.9-test\./u);
+    }
+    expect((await post("/bao-tri/cap-nhat", {})).body).toContain("máy kiểm tra lại ngay và chỉ cài khi có bản mới hơn");
+    // Any other state is the updater's own words, with when it said them.
+    link.emitStatus({ state: "idle", messageVi: "Có bản mới 9.9.10-test.", at: checked.toISOString(), from: "9.9.9-test", to: "9.9.10-test" });
+    expect((await post("/bao-tri/cap-nhat", {})).body).toMatch(/Trình cập nhật báo lúc [^:]+:\d\d \d\d\/\d\d\/\d{4} \(40 phút trước\): <strong>Có bản mới 9\.9\.10-test\. \(9\.9\.9-test → 9\.9\.10-test\)<\/strong>/u);
   });
 
   it("asks to confirm an update and shows the notes the launcher sent", async () => {

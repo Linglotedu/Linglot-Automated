@@ -107,6 +107,10 @@ export const signInWaitUntil = (hhmm: string): T =>
 
 export const STATUS = {
   heading: t("Trạng thái", "Status"),
+  asOf: (when: string): T => t(`Xem lúc ${when}. Tải lại trang để xem mới nhất.`, `As of ${when}. Reload the page to see the latest.`),
+  attentionHeading: t("Cần xử lý", "Needs someone"),
+  fineHeading: t("Đang chạy tốt", "Working well"),
+  openPage: (page: T): T => t(`Mở ${page.vi}`, `Open ${page.en}`),
   allGood: t("Mọi thứ đang chạy tốt.", "Everything is running well."),
   bad: (n: number): T => t(`Có ${n} việc cần xử lý.`, `${plural(n, "thing needs", "things need")} dealing with.`),
   warn: (n: number): T => t(`Mọi thứ chạy, có ${n} điều cần chú ý.`, `Everything runs; ${plural(n, "thing needs", "things need")} attention.`),
@@ -329,12 +333,29 @@ export const SCOPE: Record<string, T> = {
 };
 
 export const SETTINGS = {
+  partsLabel: t("Các phần của trang Cài đặt", "Parts of the Settings page"),
+  partKeys: t("Khoá", "Keys"),
+  partGroups: t("Nhóm và người", "Groups and people"),
+  advancedHeading: t("Nâng cao", "Advanced"),
+  advancedIntro: t(
+    "Phần này ít khi cần đổi và đã có sẵn giá trị đúng. Hỏi Tri trước khi đổi bất cứ điều gì ở đây.",
+    "These rarely need changing and already have the right values. Ask Tri before changing anything here.",
+  ),
   keysHeading: t("Khoá và mật khẩu", "Keys and passwords"),
+  otherKeys: t("Khoá khác (không bắt buộc)", "Other keys (optional)"),
+  otherKeysBad: t("có khoá không đọc được", "a key is unreadable"),
+  otherKeysIntro: t(
+    "Chỉ cần khi Tri bảo: khoá AI dự phòng, e-mail báo động, tài khoản Google, GitHub, mật khẩu sao lưu ngoài máy.",
+    "Only needed when Tri says so: spare AI keys, alert e-mail, the Google account, GitHub, the off-site backup password.",
+  ),
+  overridesCount: (n: number): T => t(`Cài đặt đã chỉnh riêng (${n})`, `Settings changed on this computer (${n})`),
+  unknownName: t("chưa biết tên", "name not known"),
   keysIntro: t("Chỉ ghi, không xem lại được: ô nhập luôn để trống, trang này không bao giờ hiện giá trị đã lưu.", "Write-only: the boxes are always empty, and this page never shows a saved value."),
   secretNone: t("chưa có", "not set"),
   secretBad: t("không đọc được — hãy nhập lại", "unreadable — please enter it again"),
-  secretSet: (when: string, expires: string | undefined): T =>
-    t(`đã có (đặt lúc ${when}${expires ? `, hết hạn ${expires}` : ""})`, `set (at ${when}${expires ? `, expires ${expires}` : ""})`),
+  secretSet: t("đã có", "set"),
+  secretSetAt: (when: string, expires: string | undefined): T =>
+    t(`đặt lúc ${when}${expires ? `, hết hạn ${expires}` : ""}`, `set at ${when}${expires ? `, expires ${expires}` : ""}`),
   newValue: t("Giá trị mới", "New value"),
   expiresAt: t("Ngày hết hạn", "Expiry date"),
   replaceKey: t("Thay khoá", "Replace key"),
@@ -382,7 +403,7 @@ export const SETTINGS = {
   peopleHeading: t("Người và vai trò", "People and roles"),
   admins: t("Quản trị viên (đặt trong tệp cấu hình máy, chỉ xem)", "Administrators (set in the machine's configuration file, view only)"),
   noneYet: t("Chưa có.", "None yet."),
-  noControl: t("Chưa chọn nhóm điều khiển, nên chưa có danh sách người. Chọn nhóm điều khiển ở phần bên dưới trước.", "No control group is chosen, so there is no list of people yet. Choose the control group below first."),
+  noControl: t("Chưa chọn nhóm điều khiển, nên chưa có danh sách người. Chọn nhóm điều khiển ở phần ngay trên trước.", "No control group is chosen, so there is no list of people yet. Choose the control group just above first."),
   peopleIntro: t(
     "Đây là các thành viên của nhóm điều khiển. Đánh dấu những người là ban quản lý: họ được duyệt tin và bật chế độ tự động. Không ai được tự cấp quyền.",
     "These are the members of the control group. Tick the people who are the management: they may approve messages and switch features to automatic. Nobody can give themselves rights.",
@@ -442,6 +463,7 @@ export const LEVEL: Record<string, T> = { critical: t("Nghiêm trọng", "Critic
 
 export const MAINT = {
   heading: t("Bảo trì", "Maintenance"),
+  partsLabel: t("Các phần của trang Bảo trì", "Parts of the Maintenance page"),
   updateHeading: t("Cập nhật", "Update"),
   updateErrors: t("Sau lần cập nhật gần đây có lỗi", "Errors after the recent update"),
   updateErrorsFix: t("Nếu bot chạy không ổn, bấm “Quay lại bản trước”, rồi báo Tri.", "If the bot is not working well, press “Go back to the previous version”, then tell Tri."),
@@ -453,18 +475,28 @@ export const MAINT = {
   /** "Tình trạng: <bold state> (time, from → to)". */
   updateStateLine: (tail: string): T => t(`Tình trạng: ${VALUE}${tail}`, `State: ${VALUE}${tail}`),
   noUpdateInfo: t("Chưa có thông tin cập nhật.", "No update information yet."),
+  runningVersion: t("Bản đang chạy:", "Running version:"),
+  lastCheck: (when: string, ago: string): T => t(`Lần kiểm tra bản mới gần nhất: ${when} (${ago}).`, `Last check for a new version: ${when} (${ago}).`),
+  noNewerAt: (version: string): T => t(`Lúc đó chưa có bản nào mới hơn bản ${version}.`, `At that time there was no version newer than ${version}.`),
+  /** The updater's own words go in bold at `VALUE`. */
+  updaterSaid: (when: string, ago: string): T => t(`Trình cập nhật báo lúc ${when} (${ago}): ${VALUE}`, `The updater said at ${when} (${ago}): ${VALUE}`),
+  recheckNote: t(
+    "Bấm “Đồng ý, cập nhật” thì máy kiểm tra lại ngay và chỉ cài khi có bản mới hơn; nếu chưa có, bot vẫn chạy như cũ.",
+    "Pressing “Yes, update” checks again at once and installs only if there is a newer version; if there is none, the bot keeps running as it is.",
+  ),
   updateNow: t("Cập nhật bây giờ", "Update now"),
   rollback: t("Quay lại bản trước", "Go back to the previous version"),
   autoHeading: t("Tự cập nhật", "Automatic update"),
-  /** "đang bật" / "on" goes in bold at `VALUE` (`sayWith`), so the time is never near a bold marker. */
-  autoOnWord: t("đang bật", "on"),
-  autoOn: (at: string): T =>
+  /** The state is a whole text of its own, never a word put into a sentence. */
+  autoStateOn: t("Tự cập nhật: đang bật", "Automatic update: on"),
+  autoStatePaused: t("Tự cập nhật: đang tạm dừng", "Automatic update: paused"),
+  autoOnDetail: (at: string): T =>
     t(
-      `Tự cập nhật: ${VALUE}. Mỗi ngày lúc ${at} (giờ Việt Nam) máy tự kiểm tra và cài bản mới, như khi bấm “Cập nhật bây giờ”. Hôm nào bot đang gửi tin hàng loạt thì để sang hôm sau.`,
-      `Automatic update: ${VALUE}. Every day at ${at} (Vietnam time) the computer checks for and installs a new version, as if “Update now” were pressed. On a day the bot is sending a broadcast, it waits until the next day.`,
+      `Mỗi ngày lúc ${at} (giờ Việt Nam) máy tự kiểm tra và cài bản mới, như khi bấm “Cập nhật bây giờ”. Hôm nào bot đang gửi tin hàng loạt thì để sang hôm sau.`,
+      `Every day at ${at} (Vietnam time) the computer checks for and installs a new version, as if “Update now” were pressed. On a day the bot is sending a broadcast, it waits until the next day.`,
     ),
   autoPause: t("Tạm dừng tự cập nhật", "Pause automatic updates"),
-  autoOff: t("Tự cập nhật: *đang tạm dừng*. Máy chỉ cập nhật khi có người bấm “Cập nhật bây giờ”.", "Automatic update: *paused*. The computer updates only when someone presses “Update now”."),
+  autoOffDetail: t("Máy chỉ cập nhật khi có người bấm “Cập nhật bây giờ”.", "The computer updates only when someone presses “Update now”."),
   autoResume: t("Bật lại tự cập nhật", "Turn automatic updates back on"),
   autoAtNote: t("Giờ tự cập nhật đổi được ở mục Cài đặt, phần “Sửa cài đặt” (Tự cập nhật, autoAt).", "The update time can be changed under Settings, “Change settings” (Automatic update, autoAt)."),
   backupHeading: t("Sao lưu và khôi phục", "Backup and restore"),

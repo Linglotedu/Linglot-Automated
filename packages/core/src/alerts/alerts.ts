@@ -169,7 +169,11 @@ export class Alerts {
     this.health.set(name, { ...this.health.get(name), lastError: { at: this.d.clock.now(), message: msgOf(err) } });
   }
 
-  /** Sends one test alert to every sink, or only to the one named `only` (the dashboard's “Gửi thử báo động”). Nothing is stored. */
+  /**
+   * Sends one test alert to every sink, or only to the one named `only` (the dashboard's “Gửi thử báo động”). A test
+   * that got through is recorded as an alert row already digested (so no digest repeats it), with the sinks that took
+   * it: the dashboard's “working” light reads it back after a restart instead of saying nothing was ever sent.
+   */
   async sendTest(only?: string): Promise<SinkTestResult[]> {
     const alert: Alert = { level: "info", ...TEST_ALERT, at: this.d.clock.now() };
     const out: SinkTestResult[] = [];
@@ -181,6 +185,18 @@ export class Alerts {
       } catch (err) {
         this.noteError(s.name, err);
         out.push({ name: s.name, result: "failed", error: msgOf(err) });
+      }
+    }
+    const took = out.filter((r) => r.result === "sent").map((r) => r.name);
+    if (took.length > 0) {
+      try {
+        const at = alert.at.toISOString();
+        this.d.db
+          .prepare("INSERT INTO alerts (at, level, key, title_vi, detail_vi, title_en, detail_en, sent_to, digested_at) VALUES (?, 'info', ?, ?, ?, ?, ?, ?, ?)")
+          .run(at, TEST_ALERT.key, TEST_ALERT.titleVi, TEST_ALERT.detailVi, TEST_ALERT.titleEn, TEST_ALERT.detailEn, took.join(","), at);
+      } catch (err) {
+        // The send itself worked; only the record for after a restart is missing.
+        this.d.log.warn({ err: msgOf(err) }, "test alert could not be recorded");
       }
     }
     return out;
