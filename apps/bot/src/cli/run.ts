@@ -27,6 +27,7 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   features                                                        danh sách tính năng và chế độ
   simulate [--days <N>]                                           mô phỏng tuần Phase 0 trên kênh giả (N từ 1 đến 7)
   simulate --phase 1 [--weeks 1|2]                                mô phỏng ngắn Giai đoạn 1 trên kênh giả
+  simulate --phase 2 [--weeks 1-4]                                mô phỏng tháng Giai đoạn 2 trên kênh giả (3 lớp)
   settings reset <phạm vi.đường dẫn> [--class <lớp>]              bỏ giá trị riêng của một cài đặt (cho Tri)
 Mọi lệnh nhận --data <thư mục> để chọn thư mục dữ liệu.`;
 

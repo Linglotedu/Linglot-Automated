@@ -1,15 +1,15 @@
 import type { Command } from "./common.js";
 
 export const SIMULATE_ONLY_DAYS_VI =
-  "Lệnh simulate chỉ nhận --days <số ngày>, hoặc --phase 1 [--weeks 1|2]. Mô phỏng luôn chạy trên kênh giả trong một thư mục tạm: không dùng thư mục dữ liệu thật, không kết nối Zalo.";
+  "Lệnh simulate chỉ nhận --days <số ngày>, hoặc --phase 1 [--weeks 1|2], hoặc --phase 2 [--weeks 1-4]. Mô phỏng luôn chạy trên kênh giả trong một thư mục tạm: không dùng thư mục dữ liệu thật, không kết nối Zalo.";
 export const SIMULATE_DAYS_VI = "--days phải là số ngày từ 1 đến 7 (mô phỏng tuần Phase 0).";
-export const SIMULATE_PHASE_VI = "--phase chỉ nhận 0 hoặc 1; --weeks (chỉ với --phase 1) là 1 hoặc 2.";
+export const SIMULATE_PHASE_VI = "--phase chỉ nhận 0, 1 hoặc 2; --weeks là 1 hoặc 2 với --phase 1, từ 1 đến 4 với --phase 2.";
 
 /**
  * `simulate [--days N]`: runs the Phase 0 week (or its first N days); `simulate --phase 1 [--weeks 1|2]` runs the short
- * Phase 1 weeks. Both on the fake channel and a fake clock, in a temporary folder that is deleted afterwards, and print a
- * Vietnamese summary. Exit 0 when every check held, 1 otherwise. Any flag that could point at real data or the Zalo
- * channel is refused before anything runs.
+ * Phase 1 weeks; `simulate --phase 2 [--weeks 1-4]` the Phase 2 month (four weeks by default). All on the fake channel and
+ * a fake clock, in a temporary folder that is deleted afterwards, and print a Vietnamese summary. Exit 0 when every check
+ * held, 1 otherwise. Any flag that could point at real data or the Zalo channel is refused before anything runs.
  */
 export const simulate: Command = async (env, { flags, positionals }) => {
   const extra = Object.keys(flags).filter((k) => k !== "days" && k !== "help" && k !== "phase" && k !== "weeks");
@@ -18,9 +18,21 @@ export const simulate: Command = async (env, { flags, positionals }) => {
     return 64;
   }
   const phase = flags.phase === undefined ? 0 : Number(flags.phase);
-  if (phase !== 0 && phase !== 1) {
+  if (phase !== 0 && phase !== 1 && phase !== 2) {
     env.err(SIMULATE_PHASE_VI);
     return 64;
+  }
+  if (phase === 2) {
+    const weeks = flags.weeks === undefined ? 4 : Number(flags.weeks);
+    if (!Number.isInteger(weeks) || weeks < 1 || weeks > 4 || flags.days !== undefined) {
+      env.err(SIMULATE_PHASE_VI);
+      return 64;
+    }
+    env.out(`Đang mô phỏng Giai đoạn 2, ${weeks} tuần, 3 lớp (kênh giả, thư mục tạm)…`);
+    const { runPhase2Month, summaryPhase2Vi } = await import("../simulation/phase2-month.js");
+    const report = await runPhase2Month({ weeks, assetsRoot: env.assetsRoot });
+    env.out(summaryPhase2Vi(report));
+    return report.ok ? 0 : 1;
   }
   if (phase === 1) {
     const weeks = flags.weeks === undefined ? 1 : Number(flags.weeks);

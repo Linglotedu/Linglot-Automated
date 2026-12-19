@@ -274,6 +274,22 @@ describe("the parent-response watch (§4.7)", () => {
     expect(parent.messageVi).toBeUndefined();
   });
 
+  it("does not hand off again a family notice Vinh already answered and passed to the GV", async () => {
+    const { t } = await start();
+    const dispute = "Cháu nộp bài rồi mà sao vẫn báo thiếu ạ?";
+    t.ai.reply((input) => (input.text ?? "") === dispute, { kind: "action", addressed: true, action: "family.notice", args: { kind: "dispute", text: dispute }, confidence: 0.95, reason: "test" });
+    await t.say(PG, PARENT, dispute);
+    await t.run(15 * MIN);
+    await t.flush();
+    expect(textsTo(t, PG)).toEqual(["Dạ em nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại anh/chị ạ."]);
+    const told = textsTo(t, GV).length;
+    expect(told).toBe(1);
+    await t.run(3 * HOUR);
+    await t.flush();
+    expect(textsTo(t, PG)).toHaveLength(1);
+    expect(textsTo(t, GV)).toHaveLength(told);
+  });
+
   it("keeps watching across a restart and hands a question off once", async () => {
     const { t } = await start();
     await t.say(PG, PARENT, QUESTION);

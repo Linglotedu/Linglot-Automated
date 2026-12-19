@@ -244,6 +244,14 @@ every student's private group").
   captured (§4.2) not a workbook submission; parent sends on behalf of the child → attributed to
   the student.
 
+> **As built (Phase 2, 20/12/2026):** rules first: a caption names the kind ("K12 ạ", "workbook", "vở ghi"), a
+> file name marks a phone screenshot; the vision tier sees a burst only when the rules leave more than one open
+> assignment. Photos sent within `burstMinutes` (2) are one submission, 👍 on its first message. A private group nobody
+> confirmed is tracked silently (no reaction, no text, M23); work posted in the main group counts for the sender's child
+> when the sender is in exactly one confirmed private group of the class. Late after the Saturday deadline; from Sunday
+> 21:00 it counts in the next week. GV/TA tools: `submission.mark` (received by hand, or on time), `submission.extend`,
+> `homework.missing`; the bot never marks work on time itself. See `docs/features/submissions.md`.
+
 ### 4.2 `scores-capture`
 - **K12:** from TAK12 result screenshots (vision tier → `{correct, assigned}` with schema) or a
   TAK12 export if one exists (open, parent Q7). Level by `k12Level`.
@@ -253,12 +261,25 @@ every student's private group").
   remarks (Rất tốt / Cẩu thả / Ghi chép sơ sài / Thiếu nội dung) only as **proposals** to the GV
   in the Monday approval (Điều 16.3 asks remarks only for special cases).
 
+> **As built (Phase 2):** the vision tier reads at most `visionPages` (2) screenshots per submission, once each (a
+> restart does not read again); an unreadable one goes to the GV in the Monday draft. The notebook "Đầy đủ" proposal comes
+> from a received notebook submission, not from vision; other remarks are never proposed. Typed scores (`scores.enter`,
+> "Shadowing B2.2: Minh 95, An 80") are matched to the roster and read back; an unknown name is asked, never guessed.
+> Families see a score only once that week's stats were posted. See `docs/features/scores-capture.md`.
+
 ### 4.3 `nudges` (TA-3)
 - Tuesday and Thursday 19:00 **(call)**: per student with open assignments due within 3 days and
   nothing received → one PG message naming exactly what is missing. Never twice in 48 h per topic;
   none in quiet hours; none to students marked `paused` (sick, travelling — a control-room
   command).
 - Saturday 17:00 adds the PG nudge for those still missing work (with §3.4).
+
+> **As built (Phase 2):** rounds Tuesday and Thursday 19:00–21:00 and Saturday 17:00–20:00 (setting `rounds`), each a
+> ledger step per class and week; `withinDays` 3, `repeatHours` 48. A family's absence or excuse (`family.notice`) pauses
+> the child's nudges for 48 hours; staff pause with `student.pause`. A student with photos not yet placed is not nudged.
+> `homework.remindClass` (GV/TA own class, CM, BQL) is read back, posts once per class per day without names in the main
+> group and nudges each missing student privately. `homework.remindStudent` runs only typed (the core cannot yet take the
+> class from the thread for the AI). See `docs/features/nudges.md`.
 
 ### 4.4 `friday-progress` (TA-4)
 - Friday 19:00: main-group table per class: name + ✅ / ❌ per assignment, **no scores**
@@ -268,6 +289,11 @@ every student's private group").
   everything done are listed first. The same filter applies to nudges (§4.3) and the Saturday
   reminder, which cites only the posted, approved plan.
 - Mode path shadow → confirm (GV) → auto.
+
+> **As built (Phase 2):** `maxMode: "confirm"` until F-13 and four clean weeks; the GV approves by direct message (#A,
+> "ok"). Columns are only kinds Vinh sees; "–" for a paused or extended student, "?" for photos not yet placed. A table a
+> class staff member posted in the main group from 12:00 Friday is the step done by person. A class without exactly one
+> main group gets one alert and no post. See `docs/features/friday-progress.md`.
 
 ### 4.5 `weekly-stats` (TA-7, TA-8, Điều 14.4, 16)
 - **Sunday 21:00** close the week (`week.closed`): any submission after this is next week's late work.
@@ -279,6 +305,14 @@ every student's private group").
   thành rất tốt, đúng đủ 20/20 câu." (template `stats.praise`, numbers from data).
 - **Sheets:** THỐNG KÊ block for the week; DANH SÁCH unchanged.
 - **Feeds** GV's pre-class brief (GV-2, §4.8).
+
+> **As built (Phase 2):** `maxMode: "confirm"`. A correction ("sửa K12 của An thành Hoàn thành", `stats.correct`)
+> makes a new round (three corrections at most) and the old round's approval counts for nothing. From 12:00 nothing is
+> posted, an approval arriving later included; a GV who was asked gets the Điều 19 b fact. Praise goes to each K12 "Rất
+> tốt" student's confirmed private group with numbers from data; the THỐNG KÊ block is written with scores as numbers.
+> A staff member's own stats table in the main group stops the bot's and alerts BQL. `stats.status` tells who approved
+> and what waits. See `docs/features/weekly-stats.md`. The Phase 2 month simulation (`simulate --phase 2`) has a GV who
+> never approves: no post, BQL asked each Monday at 11:45, one fact a week.
 
 ### 4.6 `escalation-routing` and `qa` (TA-x3, Điều 12.4)
 - **Relevance:** in PG/MG, the bot answers when addressed (base §6.3). An unaddressed parent
@@ -292,15 +326,40 @@ every student's private group").
 - **Hard limits:** never states fees, never comments on a child's ability, never discusses another
   student, never promises an outcome.
 
+> **As built (Phase 2):** two features, `handoff` (family notices, routed questions, relays, the watch of §4.7) and
+> `family-qa` (the family read tools), on a family layer in the core (vinh-scenarios §11). Changed from above: in a
+> confirmed private group an untagged question is answered after `qa.pgAnswerAfterMinutes` (10) unless staff answered
+> first; main groups keep "only when addressed", and a question about one child asked there is answered in the family's
+> private group. Nothing reaches families while `pipeline.familyReplies` is off. Replies are composed by the writer tier
+> from the tool's facts and checked: any number, date, name or link not in the facts drops the reply to the template.
+> Fees, policy, complaints and heated words never reach the AI: an alert, and one holding line in a private or 1-1 group
+> (for a complaint only when the account spoke there in the last 30 minutes); silence in the main group. `family.notice`
+> records an absence, excuse, extension request, dispute or question, tells the TA and GV, and hands the last three to a
+> person with an `#H` code; the person's answer is relayed word for word (`family.relay` for a staff member's own words).
+> See `docs/features/handoff.md` and `docs/features/family-qa.md`.
+
 ### 4.7 `parent-response-watch` (GV-x4, Điều 3.3, 9.3)
 - A parent message in a PG/MG unanswered by staff for 2 h within working hours → if `qa` can
   answer, it does; else holding reply + ping to GV (and TA if human). Daily count per GV in the
   digest (facts, not judgements).
 
+> **As built (Phase 2):** part of `handoff`: a family question nobody answered for `watchAfterMinutes` (120) of working
+> time goes to the TA and GV with a code and a holding line in the private group (none in the main group); another 120
+> working minutes without an answer and the management is asked once. Vinh's own reply counts as an answer, a reply to a
+> family notice included, so a message is never handed off twice (found by the Phase 2 month simulation). The morning
+> message counts unanswered questions per GV.
+
 ### 4.8 `pre-class-brief` (GV-2)
 - T−30 before each session, DM to the GV: last week's stats summary, who to praise, who is missing
   work, students whose homework results are far above their test/in-class level (question, not
   accusation), new students in their first 2 weeks.
+
+> **As built (Phase 2):** part of `class-insight`, with the staff read tools `progress.overview` ("behind" below
+> `progress.behindBelow` 70 % handed in, or no weekly plan, with the reasons from other features' facts), `class.week`,
+> `week.summary`, `brief.show` and `staff.remind` (BQL, read back). The brief goes `brief.minutesBefore` (30) before each
+> planned session, never for a cancelled one, and is skipped (named in the morning message) if the machine was off. The
+> morning message lists yesterday's late work with the reason the family gave, only a notice said before the work came.
+> See `docs/features/class-insight.md`.
 
 ---
 

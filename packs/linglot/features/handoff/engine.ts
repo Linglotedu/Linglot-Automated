@@ -76,9 +76,11 @@ type WaitingRow = { msg_id: string; thread_id: string; class_id: string; student
 
 /**
  * True when someone answered the message: a staff member or the person on the account typed in the thread after it, or
- * Vinh answered it (a send of any feature but this one, queued or sent, tied to the message or to a later message of the
- * same sender: the pipeline's reply and the family answer carry `msg:<id>`, a quote names the message). Reminders,
- * nudges, announcements and other sends to the thread answer nobody and do not count; a draft reaches nobody either.
+ * Vinh answered it (a send, queued or sent, tied to the message or to a later message of the same sender: the pipeline's
+ * reply and the family answer carry `msg:<id>`, a quote names the message). Vinh's reply to a family notice (an excuse, a
+ * dispute, a question already handed to a person) is such an answer, so the same message is never handed off twice; only
+ * the watch's own holding line is not. Reminders, nudges, announcements and other sends to the thread answer nobody and do
+ * not count; a draft reaches nobody either.
  */
 function replied(ctx: Ctx, r: WaitingRow): boolean {
   const typed = ctx.db
@@ -92,7 +94,7 @@ function replied(ctx: Ctx, r: WaitingRow): boolean {
     ctx.db
       .prepare(
         `SELECT 1 FROM outbox o
-         WHERE o.thread_id = ? AND o.purpose = 'message' AND o.state IN ('queued', 'sending', 'sent') AND o.feature <> ? AND o.created_at >= ?
+         WHERE o.thread_id = ? AND o.purpose = 'message' AND o.state IN ('queued', 'sending', 'sent') AND NOT (o.feature = ? AND o.idempotency_key LIKE 'handoff:holding:%') AND o.created_at >= ?
            AND (json_extract(o.message_json, '$.quote.msgId') = ?
              OR o.correlation_id IN (SELECT 'msg:' || m.msg_id FROM messages m WHERE m.thread_id = ? AND m.sender_id = ? AND m.direction = 'in' AND m.at >= ?))
          LIMIT 1`,

@@ -494,6 +494,68 @@ Nếu một người trong ban của lớp (GV, TA, ban quản lý) đã tự đ
 
 Vào trang **Tính năng**, bấm **tắt** trong khung của tính năng đó; có hiệu lực ngay. Tin đã gửi không thu hồi được, nhưng tin chưa gửi thì thôi. Muốn dừng gấp mọi tin bot đang gửi: gõ `dừng gửi` trong nhóm điều hành. Dữ liệu lớp, lịch và nhân viên vẫn được giữ khi tắt.
 
+## Giai đoạn 2: theo dõi bài và trò chuyện
+
+Giai đoạn 2 cho Vinh nhận bài nộp, nhắc bài, gửi bảng tiến độ thứ 6 và thống kê thứ 2, và trả lời phụ huynh, học viên, thầy cô bằng lời nói tự nhiên, từ dữ liệu có thật. Cả tám tính năng mới cài đều ở mức **nháp**; bot không bao giờ tự chuyển mức. Tên và lớp trong ví dụ là tên bịa.
+
+| Tính năng (tên trên trang Tính năng) | Làm gì |
+|---|---|
+| **Nhận bài nộp** | Ảnh bài học viên gửi vào nhóm riêng của gia đình thành bài đã nhận của đúng bài trong tuần; Vinh thả 👍 trên tin đầu tiên, không viết gì. Bài sau hạn tối thứ 7 được ghi là nộp muộn. |
+| **Ghi điểm bài tập** | Đọc ảnh kết quả K12, Shadowing để lấy điểm; thầy cô gõ điểm khác (`Shadowing B2.2: Minh 95, An 80`). Điểm chỉ dùng cho thống kê thứ 2, gia đình chỉ thấy sau khi thống kê được đăng. |
+| **Nhắc học viên nộp bài** | Tối thứ 3, thứ 5 (19:00) và chiều thứ 7 (17:00) nhắc riêng bạn còn thiếu bài sắp đến hạn, trong nhóm riêng của gia đình. Thầy cô nhờ "nhắc lớp B2.2 nộp bài" hay tạm dừng nhắc một bạn ốm. |
+| **Bảng tiến độ nộp bài thứ 6** | 19:00 thứ 6 soạn bảng ✅/❌ của lớp (không có điểm), GV duyệt qua tin nhắn riêng rồi đăng vào nhóm chính. |
+| **Thống kê bài tập tuần** | Đóng tuần 21:00 Chủ nhật; 08:00 thứ 2 gửi GV bản THỐNG KÊ để duyệt; duyệt xong đăng vào nhóm chính, nhắn khen riêng bạn K12 "Rất tốt", ghi số vào bảng tính lớp. Hạn đăng 12:00 thứ 2. |
+| **Chuyển tin gia đình cho thầy cô** | Gia đình báo con nghỉ, báo lý do nộp muộn, xin gia hạn, nói con đã nộp: Vinh ghi lại, báo TA, GV của lớp và trả lời gia đình một câu. Câu hỏi Vinh không có dữ liệu thì Vinh hỏi thầy cô và gửi lại câu trả lời, giữ nguyên lời. Tin phụ huynh hỏi mà 2 giờ làm việc chưa ai trả lời thì nhắc thầy cô. |
+| **Trả lời gia đình** | Trả lời phụ huynh, học viên những gì có dữ liệu: con còn thiếu bài gì, lịch học sắp tới, kế hoạch tuần, cách nộp bài, điểm trong thống kê đã đăng. |
+| **Tình hình lớp và ghi chú trước buổi học** | Thầy cô, chuyên môn, ban quản lý hỏi "lớp nào đang chậm?", "lớp mình tuần này thế nào?"; 30 phút trước mỗi buổi học GV nhận ghi chú về lớp qua tin nhắn riêng; tin buổi sáng thêm mục bài nộp muộn kèm lý do gia đình báo. |
+
+Mỗi tính năng có mô tả đầy đủ trong thư mục `docs/features/` (cho Tri và trợ lý).
+
+### Trước khi bật
+
+- **Xác nhận nhóm riêng của gia đình.** Vinh chỉ nhắn, thả cảm xúc và trả lời trong nhóm riêng mà một người đã xác nhận đúng lớp và đúng học viên (trả lời các mã #G lúc 18:00, xem "Trả lời mã #G"). Nhóm chưa xác nhận thì Vinh chỉ ghi bài để theo dõi, không nói gì.
+- **Công tắc trả lời gia đình.** Mục Cài đặt, "Sửa cài đặt": "Cho Vinh trả lời phụ huynh và học viên trong nhóm chính, nhóm riêng và nhóm 1-1". Còn tắt thì Vinh không nói gì với gia đình, kể cả khi các tính năng đã bật. Đổi cài đặt này phải gõ THAY DOI.
+- **Nhóm giáo viên.** Mặc định Vinh không trả lời trong nhóm giáo viên; thầy cô hỏi Vinh qua tin nhắn riêng. Muốn Vinh trả lời ngay trong nhóm giáo viên thì nhờ Tri (cài đặt của Tri).
+
+### Thứ tự bật các tính năng
+
+Đi từng bước, mỗi bước đọc **bản nháp** (trang Tính năng) vài ngày rồi mới sang bước sau:
+
+1. **Nhận bài nộp** và **Ghi điểm bài tập**: **nháp** một tuần (xem Vinh sẽ thả 👍 cho tin nào, xếp ảnh vào bài nào), rồi **tự động**. Hai tính năng này không viết gì cho gia đình, chỉ thả 👍 (và một câu khi ảnh mờ quá).
+2. **Tình hình lớp và ghi chú trước buổi học**: chỉ nói với thầy cô và ban quản lý, nên lên **tự động** sớm.
+3. **Chuyển tin gia đình cho thầy cô** rồi **Trả lời gia đình**: bật công tắc trả lời gia đình trước, để **nháp** vài ngày và đọc các câu Vinh định trả lời; đúng thì lên **tự động**.
+4. **Nhắc học viên nộp bài**: **nháp** một tuần, rồi **cần duyệt** (GV duyệt danh sách nhắc của mỗi đợt), rồi **tự động**.
+5. **Bảng tiến độ nộp bài thứ 6** và **Thống kê bài tập tuần**: **nháp** một tuần rồi **cần duyệt**. Đây là mức cao nhất của hai tính năng này: tin đăng vào nhóm chính luôn có GV duyệt.
+
+### Phụ huynh và học viên thấy gì
+
+- **Khi nộp bài**: một 👍 trên tin ảnh, không có chữ. Ảnh không đọc được: "Ảnh bài vừa gửi em chưa xem rõ được. Em chụp lại rõ hơn (đủ sáng, thẳng trang) rồi gửi vào đây giúp anh nhé." Gửi nhầm bài vào nhóm lớp: cũng chỉ có 👍.
+- **Tin nhắc riêng** (tối thứ 3, thứ 5, chiều thứ 7, trong nhóm riêng): "Hiền ơi, em còn thiếu K12 (hạn thứ 5, 24/12) nhé. Làm xong em chụp bài gửi vào nhóm này nha." Mỗi bài không nhắc lại trong 48 giờ; bạn đang tạm dừng nhắc hay gia đình vừa báo nghỉ, báo lý do (48 giờ) thì không nhắc.
+- **Thứ 6 19:00** (sau khi GV duyệt), trong nhóm chính: bảng "Tiến độ nộp bài lớp B2.2, tuần 21/12–27/12" với ✅ đã nộp, ❌ chưa nộp, – tạm nghỉ hoặc được gia hạn; không có điểm.
+- **Thứ 2** (sau khi GV duyệt, trước 12:00), trong nhóm chính: "THỐNG KÊ BÀI TẬP TUẦN …" với điểm và mức K12; bạn K12 "Rất tốt" nhận một tin khen riêng trong nhóm của gia đình, số liệu lấy từ dữ liệu.
+- **Khi hỏi** trong nhóm riêng: câu hỏi Vinh trả lời được (con còn thiếu bài gì, lịch học, kế hoạch tuần, cách nộp bài, điểm đã đăng) có câu trả lời sau 10 phút nếu chưa có thầy cô trả lời trước; gắn thẻ Vinh thì trả lời ngay. Hỏi về một bạn khác: Vinh không nói gì về bạn đó (thông tin của từng bạn chỉ gửi trong nhóm riêng của gia đình bạn ấy). Hỏi trong nhóm lớp về riêng con mình: câu trả lời đi vào nhóm riêng của gia đình.
+- **Khi báo** con ốm, lý do nộp muộn, xin gia hạn, nói con đã nộp: một câu "Dạ em đã ghi lại và báo thầy cô của lớp rồi ạ." (hay "em nhờ thầy cô kiểm tra lại ngay"). Vinh không bao giờ tự cho nghỉ, cho gia hạn hay tính bài đúng hạn: thầy cô quyết.
+- **Học phí, đổi lớp, phàn nàn, lời nặng lời**: Vinh không trả lời nội dung. Trong nhóm riêng có một câu "Dạ em đã báo cô phụ trách liên hệ anh chị ngay ạ." (với phàn nàn chỉ khi Vinh vừa nói chuyện trong nhóm đó), ban quản lý nhận cảnh báo; trong nhóm lớp Vinh im lặng.
+- **Ban đêm** (21:30–07:00) Vinh không tự nhắn gì; chỉ trả lời ngay một câu gia đình vừa hỏi.
+
+### Giáo viên duyệt bảng thứ 6 và thống kê thứ 2 thế nào
+
+Khi hai tính năng ở mức **cần duyệt**:
+
+1. **Thứ 6, 19:00**: Vinh nhắn riêng GV bảng tiến độ kèm mã #A. GV trả lời **"ok"** (kèm mã) thì bảng được đăng ngay vào nhóm chính, với bài nộp thêm trong lúc chờ đã là ✅. Nếu TA hay GV đã tự đăng bảng trong nhóm chính thì Vinh không đăng nữa.
+2. **Thứ 2, 08:00**: Vinh nhắn riêng GV bản THỐNG KÊ tuần trước (dấu * là đề xuất của Vinh cho vở ghi). GV trả lời **"ok"** thì đăng ngay. Muốn sửa: "sửa K12 của An thành Hoàn thành"; Vinh soạn lại và xin duyệt lần nữa (tối đa 3 lần sửa); mã duyệt của bản cũ không còn dùng được.
+3. **11:00** chưa duyệt thì Vinh nhắc GV; **11:45** Vinh hỏi ban quản lý trong nhóm điều hành có đăng bản đó không; **12:00** là hạn: sau đó không ai duyệt được nữa, Vinh không đăng, và ghi một sự việc cho GV (Điều 19 b). Thầy cô vẫn tự đăng được.
+
+Thầy cô hỏi Vinh bằng lời tự nhiên, qua tin nhắn riêng: "B2.2 ai chưa nộp workbook?", "Vinh nhắc lớp B2.2 nộp bài giúp chị", "Tuần này Minh ốm, đừng nhắc bạn", "Cho Minh nộp đến chủ nhật", "Phụ huynh nào đang chờ trả lời?". Việc nào gửi tin hay thay đổi dữ liệu thì Vinh đọc lại và chờ "đúng". Ban quản lý hỏi trong nhóm điều hành: "Lớp nào đang chậm?", "Tuần này ổn không Vinh?", "Cô Lan tuần này duyệt thống kê chưa?".
+
+### Mỗi mức làm gì với tính năng giai đoạn 2
+
+- **Nháp**: chỉ soạn, không gì tới Zalo: không 👍, không tin cho gia đình, không ghi bảng tính. Bản nháp hiện ở trang Tính năng.
+- **Cần duyệt**: tin vào nhóm chính chờ GV duyệt (bảng thứ 6, thống kê thứ 2, danh sách nhắc của mỗi đợt).
+- **Tự động**: Vinh tự làm đúng giờ. Việc quá giờ đóng khi máy tắt thì **bỏ, không làm muộn**, và được nêu trong tin buổi sáng.
+
+Muốn dừng ngay mọi tin cho gia đình: tắt công tắc trả lời gia đình (Cài đặt), hoặc gõ `dừng gửi` trong nhóm điều hành để dừng mọi tin bot đang gửi.
+
 ## Khi có gì lạ
 
 Xem [Khi có sự cố](su-co.md). Muốn bot làm thêm việc gì, xem [Nhờ sửa hoặc thêm tính năng cho bot](yeu-cau-tinh-nang.md).
