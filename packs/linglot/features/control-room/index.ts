@@ -26,7 +26,8 @@ export const controlRoom = defineFeature({
     en: "Takes commands in the control group (status, what was sent, announcements) and sends an announcement only after the management approves it.",
   },
   source: [],
-  defaultMode: "shadow",
+  defaultMode: "auto",
+  managementOnly: true,
   settings: {
     schema: controlRoomSettingsSchema, defaults: CONTROL_ROOM_DEFAULTS,
     fields: {

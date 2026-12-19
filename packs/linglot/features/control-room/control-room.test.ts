@@ -32,7 +32,8 @@ const mainGroups = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `g-
 const ROOMS = [{ id: CONTROL, name: "Điều hành thử", memberCount: 3 }, { id: TEST, name: "Nhóm thử", memberCount: 2 }];
 
 type StartOptions = {
-  mode?: Mode;
+  /** "default": set no mode, as on a new install. */
+  mode?: Mode | "default";
   groups?: number;
   start?: Date;
   machine?: Partial<MachineConfig>;
@@ -46,7 +47,7 @@ async function start(o: StartOptions = {}): Promise<TestBot> {
   tb = await createTestBot({
     pack: createLinglotPack(),
     start: o.start ?? MORNING,
-    modes: { [FEATURE]: o.mode ?? "auto" },
+    modes: o.mode === "default" ? {} : { [FEATURE]: o.mode ?? "auto" },
     machine: { admins: [ADMIN], ...o.machine },
     ...(o.settings ? { settings: o.settings } : {}),
   });
@@ -208,6 +209,23 @@ describe("control-room: broadcast", () => {
     expect(db().prepare("SELECT state FROM broadcasts").all()).toEqual([{ state: "running" }]);
     await t.run(60 * 60_000);
     expect(sentBroadcastItems()).toHaveLength(15);
+  });
+
+  it("starts in auto on a new install: answers at once, yet a broadcast still waits for #A and keeps to the test group", async () => {
+    const t = await start({ mode: "default" });
+    const modes = t.bot.services.modes;
+    expect([modes.get(FEATURE), modes.get("group-registry"), modes.get("core-maintenance")]).toEqual(["auto", "auto", "auto"]);
+    await t.say(CONTROL, BQL, "trạng thái");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Hàng đợi:"))).toBe(true);
+    await t.say(CONTROL, BQL, `gửi các nhóm B1.1: ${BODY}`);
+    await t.flush();
+    expect(textsTo(t, CONTROL).find((x) => x.includes("Xem trước"))).toMatch(/#A\d+/);
+    expect(countRows("SELECT COUNT(*) AS n FROM outbox WHERE thread_id LIKE 'g-b1-%'")).toBe(0);
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.run(60 * 60_000);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm"))).toBe(true);
+    expect(t.channel.sent.some((m) => m.threadId.startsWith("g-b1-"))).toBe(false);
   });
 
   it("in the trial phase (default) shows the preview but refuses at approval: only the test group", async () => {

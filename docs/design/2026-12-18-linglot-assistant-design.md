@@ -120,7 +120,8 @@ asks staff to confirm unsure matches (see the base design §6.3).
    permission check → autonomy check → execute → audit log. No other path sends anything.
 3. **Autonomy is per feature and changeable at runtime**: `off` → `shadow` (draft goes to
    the control room only) → `confirm` (a person approves each run) → `auto`. Every feature
-   starts in `shadow` in production.
+   starts in `shadow` in production, except a feature that writes only to the management
+   (`managementOnly`, as built 2026-12-19), which starts in `auto`.
 4. **Persist everything that must survive a restart**: schedules, workflows, pending
    escalations, the outbox, counters. A restart never loses or repeats a message.
 5. **Quiet by default.** In groups the bot speaks only when addressed or when a process step

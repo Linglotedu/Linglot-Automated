@@ -8,6 +8,7 @@ import { openDatabase, type Db } from "../db/database.js";
 import { migrate, MigrationError, type Migration } from "../db/migrate.js";
 import type { PackDef, PlatformLog } from "../features/feature.js";
 import { offlinePlatform, PluginHost, selfTest, type LoadReport, type SelfTestReport } from "../features/plugin-host.js";
+import { dropTestLimitOverrides } from "../outbox/settings.js";
 import { coreMigrations } from "../settings/core-migrations.js";
 import { loadMachineConfig } from "../settings/machine-config.js";
 import type { OverrideProblem, SettingsRegistry } from "../settings/settings.js";
@@ -97,9 +98,9 @@ export function enabledWithCore(pack: PackDef<unknown>, enabled?: string[]): str
 }
 
 /**
- * Brings `db` up to date: core and AI migrations, then the pack's and every enabled feature's (through the plugin
- * host, which lints them). Nothing is started and nothing is sent. Core or AI failures throw `MigrationError`; a
- * feature whose migration fails is reported in `failed` (M6). Returns what was applied.
+ * Brings `db` up to date: core and AI migrations, the data repair `dropTestLimitOverrides`, then the pack's and every
+ * enabled feature's (through the plugin host, which lints them). Nothing is started and nothing is sent. Core or AI
+ * failures throw `MigrationError`; a feature whose migration fails is reported in `failed` (M6). Returns what was applied.
  */
 export function migrateDatabase(db: Db, o: LoadPackOptions): MigrationRun {
   db.exec("CREATE TABLE IF NOT EXISTS _migrations (owner TEXT NOT NULL, id TEXT NOT NULL, applied_at TEXT NOT NULL, PRIMARY KEY (owner, id))");
@@ -108,6 +109,7 @@ export function migrateDatabase(db: Db, o: LoadPackOptions): MigrationRun {
   const base = migrate(db, [...coreMigrations({ assetsRoot: o.assetsRoot }), ...(o.extraMigrations ?? [])], { clock: o.clock, ownerOrder: ["core", "ai"] });
   const broken = base.failures[0];
   if (broken) throw new MigrationError(broken.owner, broken.id, broken.error);
+  dropTestLimitOverrides(db);
   const platform = offlinePlatform(db, o);
   registerCoreSettings(platform.settings);
   o.registerSettings?.(platform.settings);

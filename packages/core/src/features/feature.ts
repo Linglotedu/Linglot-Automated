@@ -170,8 +170,17 @@ export type FeatureDef = {
   secrets?: string[];
   /** Hosts the pack's services may call with `fetch`. Any other host is refused. */
   hosts?: string[];
-  /** Must be "shadow": a feature starts by only drafting. */
+  /**
+   * "shadow" (a feature starts by only drafting), or "auto" for a feature marked `managementOnly`: drafts of messages
+   * that only the management reads would hide its replies without protecting anyone.
+   */
   defaultMode: Mode;
+  /**
+   * The feature writes only to the management: the control group, the test group, direct messages to the management
+   * or alerts. Anything it may send to families or staff groups waits for an approval first. Only such a feature may
+   * start in "auto".
+   */
+  managementOnly?: boolean;
   /** The highest mode this feature may ever run in. */
   maxMode?: Mode;
   actions?: AnyActionDef[];

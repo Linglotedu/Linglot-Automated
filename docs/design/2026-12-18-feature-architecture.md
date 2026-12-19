@@ -33,7 +33,9 @@
    the TA and a step is late because a GV did not approve, the fact is recorded under Điều 19
    (b or j) for the GV with no amount, and BQL decides.
 8. **Every feature starts in `shadow`** and moves to `confirm`, then `auto`, on cô Hà's or Tri's
-   decision after its shadow week matches reality.
+   decision after its shadow week matches reality. Exception (as built, 2026-12-19): a feature that
+   writes only to the management (`managementOnly`: control group, test group, DMs to the management,
+   alerts) starts in `auto`, as control room, group registry and core maintenance do.
 9. **Times are settings with a `source:`** and per-class overrides; the defaults below come from
    the regulation and the class's own KẾ HOẠCH tab.
 10. **No feature talks to another directly.** They share the pack's domain layer (§2) and core

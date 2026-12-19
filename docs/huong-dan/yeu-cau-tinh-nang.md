@@ -80,7 +80,7 @@ Theo AGENTS.md, trợ lý làm lần lượt:
 7. **Đưa lên GitHub** (trang web nơi Tri cất mã nguồn và các bản của bot) và kiểm tra bản mới đã được tạo. Nếu kiểm tra tự động báo lỗi, trợ lý phải sửa xong mới làm tiếp.
 8. **Giải thích cho cô**: đã đổi gì, cô sẽ thấy gì.
 
-Tính năng mới luôn bắt đầu ở mức **nháp**: trong tuần đầu, bot chỉ soạn nháp, không gửi gì cho ai.
+Tính năng mới gửi cho phụ huynh, học viên hay nhân viên luôn bắt đầu ở mức **nháp**: trong tuần đầu, bot chỉ soạn nháp, không gửi gì cho ai. Tính năng chỉ gửi cho ban quản lý (nhóm điều hành, nhóm thử nghiệm, tin nhắn cho ban quản lý, báo động) bắt đầu ở mức **tự động**.
 
 ## Cô duyệt thế nào
 

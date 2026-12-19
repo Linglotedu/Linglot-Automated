@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
+  Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, migrate, MigrationError, ModeRegistry, Limiter,
   openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
@@ -386,6 +386,8 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     });
     const broken = base.failures[0];
     if (broken) throw new MigrationError(broken.owner, broken.id, broken.error);
+    const testLimits = dropTestLimitOverrides(db);
+    if (testLimits > 0) logger.warn({ rows: testLimits }, "removed outbox test limits left on this database");
     if (!existsSync(join(dataDir, DB_MARKER))) writeFileSync(join(dataDir, DB_MARKER), `${clock.now().toISOString()}\n`);
     heartbeat.beat(); // migrations can be long: show we are still starting
 

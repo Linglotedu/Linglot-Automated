@@ -195,7 +195,8 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
         logDays: { labelVi: "Giữ nhật ký (ngày)", labelEn: "Keep logs (days)", edit: "page" },
       },
     },
-    defaultMode: "shadow",
+    defaultMode: "auto",
+    managementOnly: true,
     jobs,
   };
   return { feature, checkClock };

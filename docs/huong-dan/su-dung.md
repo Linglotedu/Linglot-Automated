@@ -56,7 +56,7 @@ Mỗi tính năng là một khung: tên ("Sổ nhóm Zalo", "Phòng điều khi�
 - **cần duyệt**: soạn xong, hỏi ban quản lý duyệt rồi mới gửi.
 - **tự động**: tự làm và tự gửi, không hỏi lại.
 
-Nút đang dùng có chữ "(đang dùng)". Nên đi lần lượt: nháp, rồi cần duyệt, rồi tự động.
+Nút đang dùng có chữ "(đang dùng)". Tính năng chỉ gửi cho ban quản lý (nhóm điều hành, nhóm thử nghiệm, tin nhắn cho ban quản lý, báo động Telegram) bắt đầu ở mức **tự động**. Tính năng gửi cho phụ huynh, học viên hay nhân viên bắt đầu ở mức **nháp**: những tính năng này nên đi lần lượt, nháp, rồi cần duyệt, rồi tự động.
 
 Để đổi mức:
 
@@ -68,7 +68,7 @@ Nút đang dùng có chữ "(đang dùng)". Nên đi lần lượt: nháp, rồi
 
 <!-- ảnh: trang Tính năng (thêm khi cài trên máy thật, Task 33) -->
 
-Mới cài, mọi tính năng ở mức **nháp**: cô gõ lệnh trong Zalo thì bot **không trả lời trong nhóm**, câu trả lời nằm ở bản nháp của "Phòng điều khiển". Sau lần kiểm tra đầu tiên, cô (hoặc Tri) chuyển "Phòng điều khiển" sang **tự động** để bot trả lời lệnh ngay. Việc gửi thông báo tới các nhóm vẫn luôn cần ban quản lý duyệt.
+Mới cài, "Phòng điều khiển", "Sổ nhóm Zalo" và "Bảo trì tự động" ở mức **tự động**, vì chúng chỉ gửi cho ban quản lý: cô gõ "trạng thái" trong nhóm điều hành thì bot trả lời ngay. Gửi thông báo vẫn cần ban quản lý duyệt (#A), trong giai đoạn thử chỉ gửi vào nhóm thử nghiệm, và chờ hết giờ im lặng. Tính năng gửi cho phụ huynh, học viên hay nhân viên thì bắt đầu ở mức **nháp**.
 
 ![Trang Tính năng](../images/dashboard-features.png)
 
@@ -303,7 +303,7 @@ Bot không gửi gì cho gia đình qua một nhóm riêng khi chưa có ngườ
 
 Muốn xem lại các nhóm đang chờ, cô gõ `Nhóm chưa khớp`. Muốn bot đọc lại danh sách nhóm Zalo ngay, gõ `Đồng bộ nhóm`; bot trả lời ví dụ "Đã đồng bộ 40 nhóm: 1 nhóm mới, 0 nhóm đổi tên, 0 nhóm bot không còn trong." (kèm câu tiếng Anh).
 
-Khi "Sổ nhóm Zalo" còn ở mức nháp, các câu trả lời #G chưa có tác dụng.
+Nếu "Sổ nhóm Zalo" bị chuyển xuống mức nháp, các câu trả lời #G chưa có tác dụng.
 
 ## Đọc tin buổi sáng
 
@@ -342,7 +342,7 @@ Cách đọc:
 - **Cảnh báo từ lần trước**: việc đã xảy ra từ tin sáng hôm trước (bot dừng, một việc định kỳ bị bỏ qua…). Dòng bắt đầu bằng "Nghiêm trọng:" là sự cố lớn đã báo Tri qua Telegram; nếu Tri chưa nhắn gì, cô báo Tri. Xem chi tiết ở **Bảo trì**, phần "Lỗi và cảnh báo gần đây".
 - **Thành viên mới trong phòng điều khiển**: người mới vào nhóm điều hành, chưa có quyền. Nếu họ là ban quản lý, cô cấp quyền ở **Cài đặt**.
 
-Dù nhiều việc đến đâu cũng chỉ có một tin buổi sáng. Khi "Phòng điều khiển" còn ở mức nháp, tin buổi sáng cũng chỉ là bản nháp.
+Dù nhiều việc đến đâu cũng chỉ có một tin buổi sáng. Nếu "Phòng điều khiển" bị chuyển xuống mức nháp, tin buổi sáng cũng chỉ là bản nháp.
 
 ## Khi có gì lạ
 
