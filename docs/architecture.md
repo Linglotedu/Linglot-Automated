@@ -1,0 +1,285 @@
+# Linglot Assistant: architecture
+
+Start here. This page describes what the code does today (Phase 0 and Phase 1 shipped). The detail lives in:
+[how Vinh behaves](design/2026-12-19-vinh-conduct.md) (access table, tone, scenarios), the feature docs in
+[features/](features/), the centre's rules in [reference/](reference/quy-che-chuyen-mon-linglot.md), and the process
+for changing anything in [AGENTS.md](../AGENTS.md). Older design documents and phase plans are in
+[archive/](archive/README.md); they are history and may not match the code.
+
+## 1. What it is and who uses it
+
+Linglot is an online English centre that runs on Zoom and Zalo: one main group per class, one private group per
+student, a staff group, and a control group for the management. The assistant drives the shared Zalo account
+"Linglot" and speaks as a staff member, **Vinh** (setting `persona`). It keeps the weekly rhythm of each class going
+(timetables, lesson links, reports, the weekly plan, reminders, meetings), answers the management's commands, and
+asks a person whenever judgement is needed. Families must never see a bot at work.
+
+| Who | Role in the code | How they reach Vinh |
+|---|---|---|
+| cô Thu Hà (owner) | `bql` | control group, direct message, the admin page |
+| Tri (builder) | `admin` | everything above, plus logs, the repository and releases |
+| Teachers, assistants, curriculum staff | `gv`, `ta`, `chuyen_mon`, `staff` | staff group, control group, direct message |
+| Parents, students | `ph`, `hs` (from family groups) | never command anything; Vinh stays quiet in their groups |
+
+It runs on one Windows PC as a service, with a local admin page ("Bảng điều khiển") at `http://127.0.0.1:<port>`.
+
+## 2. The parts
+
+Each package has one job; arrows mean "may import". Boundary rules are enforced by `test/repo/boundaries.test.ts`.
+
+| Part | What it is | Boundary |
+|---|---|---|
+| `packages/core` | Pipeline, command bus, access table, outbox, asks and approvals, scheduler, settings, directory, archive, alerts, backups, maintenance, logging | Imports no pack; never reads the system clock directly (injected `Clock`); only the outbox calls `channel.send` |
+| `packages/channel-zalo` | The Zalo channel on `zca-js`: session, login gate, normalising events, reactions | The only place that imports `zca-js` |
+| `packages/ai` | AI gateway: providers per tier (`fast`, `writer`, `vision`), circuit breaker, cost ledger, prompts | core → ai is by interface only |
+| `packages/host` | Windows (and Linux/dev) host: DPAPI secrets store, service control, file ACL checks | No Zalo, no features |
+| `packages/runtime` | `compose`: wires core, channel, AI, host and pack into a running bot; the bot lock | Wiring only |
+| `packages/admin` | The admin page (127.0.0.1 only, token in `config/admin-token`), every string in `strings.ts` (vi + en) | Reads and writes through core services |
+| `packages/testkit` | `createTestBot`, the fake channel, fake clock | Tests only |
+| `apps/bot` | The bot's command line: `start`, `self-test`, `simulate`, `migrate`, `backup`, `doctor`… | Entry point of the bundle |
+| `apps/launcher` | Supervises the bot, updates it at night, rolls back | Node built-ins only (no dependencies) |
+| `packs/linglot` | The centre's pack: domain services (`classes`, `calendar`, `weeks`, `people`, `lapses`, `sheets`), group recognition, `config/defaults.yaml`, the features | A feature never imports another feature |
+| `installer/windows` | `Cai dat Linglot.cmd` + `install.ts`: secures `C:\Linglot`, asks the keys, installs the service and shortcuts; re-running repairs | Ships as `Linglot-CaiDat.zip` |
+
+The features, in load order (`packs/linglot/src/index.ts`), plus the core's own `core-maintenance`:
+
+| Feature | Does | Starts in |
+|---|---|---|
+| `group-registry` | Recognises groups by name, classifies them, imports rosters | auto (management only) |
+| `control-room` | Commands, broadcasts, "dừng gửi", the 07:30 morning summary, the guide | auto (management only) |
+| `staff` | Who teaches which class, working hours, reachability | shadow |
+| `teacher-watch` | Lesson link before class, the report after, the class sheet next morning | shadow |
+| `weekly-plan` | Asks GV, drafts and posts the weekly plan (never above `confirm`) | shadow |
+| `reminders` | Saturday homework deadline; lesson reminders for new classes | shadow |
+| `meetings` | Meeting invitations, reminders, attendance | shadow |
+| `classes-timetable` | Classes and timetables set up by command; sessions for 14 days | shadow |
+
+## 3. How a message flows
+
+```
+Zalo ─► channel-zalo ─► Pipeline (one event at a time, in arrival order)
+                          1 archive        (replay stops here; own messages stop here)
+                          2 bookkeeping    (group renamed, members joined/left)
+                          3 asks           (an answer to an open approval or question is consumed)
+                          4 observers      (features' event handlers)
+                        ─► intent step (outside the queue)
+                          5 address mode   (direct / named / strict / quiet, or not for Vinh)
+                          6 rules          (feature intents on folded text, then typo-tolerant match)
+                          7 natural lang.  (fast AI tier picks one allowed action, if no rule matched)
+                          8 access table   (rank × place × reach → run / private / redirect / refuse / silent)
+                        ─► CommandBus (permission, mode, approval, idempotency, audit)
+                        ─► Outbox (limits, quiet hours, drafts, language, persona) ─► Dispatcher ─► Zalo
+```
+
+**Archive.** Every event is recorded first; a failure there stops the event. Text is stored only for the control and
+test groups, confirmed staff groups and staff DMs; family text only when `archive.familyText` is on for that class
+(off until families have been told and agreed).
+
+**Address mode** (`pipeline.ts`). A tag, a reply to Vinh or a staff DM is `direct`. A message that only contains the
+name ("Vinh", "Linglot") is `named` in the control, test and staff groups (the model judges whether it is meant for
+Vinh: Vinh is also a city) and `strict` elsewhere. Untagged talk in the control or test group is `quiet`: only an exact
+rule match acts. Anything else is not for Vinh. DMs from people without a role are not answered. The account answers
+only in `pipeline.replyKinds` (default control, test, DM); in family groups it says at most the etiquette line.
+While the person behind the account has typed in a thread in the last 10 minutes, Vinh stays out of it.
+
+**Rules first.** Each feature's `intents` match Vietnamese and English on folded text (no diacritics, lower case);
+values are cut from the original text. With no exact match on a message surely for Vinh, the resolver tolerates
+Telex residue, typos and swapped words. A guess runs only a read-only command; anything else gets "Ý cô là “X”?
+Trả lời 'đúng'" or the exact command to type.
+
+**Natural language** (`commands/natural.ts`). When no rule matched, the fast AI tier picks among the person's allowed
+actions. The model sees only this message, the person's role, the thread kind and the action list, never names or
+ids. A read-only action runs from confidence 0.85; anything that changes or sends is read back in its exact command
+form and runs only on that person's "đúng" / "correct". `verbatim` arguments must be cut from the message exactly as
+typed; `grounded` arguments (classes, groups) must appear in it; otherwise the person is shown the command to type.
+
+**Access table** (section 6), then the **command bus**: it checks the action's own `permission`, applies the
+feature's mode, opens an approval when needed, runs the action once per idempotency key, and writes the audit log.
+
+**Things a person must answer.** "Em là bot à?", and money, complaints or heated words in a family group, are never
+answered by the automated side: silence in the thread and an alert to the management (`pipeline/conduct.ts`).
+
+## 4. How scheduled work runs
+
+- **Jobs** (`scheduler/scheduler.ts`): each feature's `jobs` have a cron in Vietnam time and a `catchUpMinutes`.
+  Next run times live in the database, so a restart loses nothing. A run missed while the bot was down runs once if
+  still within its catch-up window, otherwise it is skipped and an alert says so. Three failures in a row pause a job.
+  Per-class jobs exist for each class. One-off timers (an ask's reminder) are stored the same way.
+- **Step ledger** (`packs/linglot/src/domain/steps.ts`): anything relative to a lesson or a week (T−15 min, Saturday
+  17:00, Sunday 10:00) runs from a once-a-minute `tick` job. `ledger.claim(key, { dueAt, until, now })` answers `run`
+  at most once per key (`<feature>:<step>:<classId>:<sessionId|isoWeek>`, also the send's idempotency key), `done`,
+  `not-yet`, or `skipped` when the window closed while the bot was down (named in the morning summary, never run
+  late). A step still `running` when the bot stopped is never run again. The timetable is read again on every tick,
+  so a moved or cancelled lesson is never acted on at its old time.
+- **Deadlines**: a send may carry `deadline`; if it is still queued then, the outbox emits `send.late` and the
+  feature drops it.
+- **Core maintenance** (`health/maintenance.ts`): backup 02:30, retention purge 03:15, integrity check, hourly AI
+  probe, hourly clock check (a wrong clock holds family sends until it is right).
+
+## 5. Safety rails
+
+| Rail | What the code does |
+|---|---|
+| Modes | Each feature is `off`, `shadow` (**nháp**: drafts only, nothing sent), `confirm` (**cần duyệt**: a person approves first) or `auto` (**tự động**). New features start in `shadow`; one that writes only to the management (`managementOnly: true`: control-room, group-registry, core-maintenance) starts in `auto`. `maxMode` caps a feature (weekly-plan: `confirm`). Only BQL or admin may set `auto`. Modes are runtime settings, never changed in a commit. |
+| Approvals `#A` | In `confirm` mode, and always for `requiresApproval` actions, the bus opens an approval with a code (`#A3`); the approver (default BQL) answers "ok #A3" or "không". Open 24 h (`commands.approvalHours`). Codes are never posted in family groups: such an approval goes to the control group. Questions use `#E`. Approval words are strict. |
+| Trial phase | `control-room.broadcastTargets: test-only` (the default): broadcasts reach only the test group, and replies say so. `main-groups` only after cô Hà says yes. |
+| Test mode | `machine.yaml` `testMode` limits every send to an allow-list plus the pinned test group. |
+| Quiet hours | No sends to families 23:30–06:00 (`outbox.quietStart`/`quietEnd`). The audience (family, staff, control) is derived by the outbox from the directory, never passed by a feature. |
+| Stop sending | "dừng gửi" / "stop sending" in the control group sets `outbox.paused`: only the control group and staff DMs still get messages. "tiếp tục gửi" needs an approval. |
+| Idempotency | Every command and every send has a key; a second run or send with the same key does nothing. A send whose fate is unknown (the bot stopped mid-send) is marked `sent_unrecorded` and never resent: a loss beats a duplicate. |
+| Send limits | 20 a minute, 1500 a day, 5 s apart and at most 10 per 10 min in one thread, random jitter, 15–40 s between groups in a broadcast; a broadcast to more than 5 groups needs approval. Three failures in a row pause sending; Zalo refusing sends holds everything and probes after 30 minutes. |
+| AI guesses | Only read-only actions run on a guess; `verbatim` and `grounded` arguments are checked against the typed text; side effects wait for "đúng". |
+| Sheets | `ClassSheets` writes only blocks it recognises by their header cell, and inside them only cells it wrote whose value is still its own; a person's edit is kept and reported. New blocks go below the last used row; nothing is deleted, reordered or inserted. In `shadow` a write is a draft. |
+| Feature sandbox | A feature's database handle may write only its own `f_<id>_*` tables; it reads only the secrets in its `secrets` and fetches only its `hosts`. |
+
+## 6. The access table
+
+Source of truth: `placeVerdict` in `packages/core/src/commands/access.ts` (tested row by row in `access.test.ts`).
+Rank comes from the Zalo id and the role table, never the display name; the highest role wins (admin > BQL >
+chuyên môn > GV > TA > other staff > parent > student > unknown). Each action has a reach: `read`, `thread`,
+`class`, `multi`, `system` (declared, or derived: read-only → read, own-class rules only → class, else multi).
+
+| who \ where | DM | control, test group | staff group | class main, family private, 1-1, unknown group |
+|---|---|---|---|---|
+| admin, BQL | run | run | run | **private**: carried out; details by DM |
+| chuyên môn, GV, TA, other staff | read → run; others → **redirect** | run | run; multi/system → redirect | read → private; others → redirect (discreet) |
+| parent, student, unknown | silent | refuse | refuse | silent |
+
+Staff ceilings: chuyên môn up to `multi`, GV and TA up to `class`, other staff `read`. Above the ceiling: refuse in
+internal places, silent in family places. The table decides where and how; the action's `permission` still decides
+whether, and the table never grants more.
+
+## 7. Persona and conduct
+
+Vinh is helpful and easy-going with staff, professional with parents, firm (with an occasional kind tease) with
+students: one function, `toneFor` in `i18n/tone.ts`, feeds every AI-written text. Forms of address come from the
+`persona` settings (`em` / `anh/chị`, per audience, plus per-person titles); templates write `{{Me}}`, `{{me}}`,
+`{{You}}`, `{{you}}`, `{{myName}}` and the outbox fills them in per reader. "hướng dẫn" / "Vinh ơi em làm được gì?"
+builds a guide from the action registry, filtered by role and place (`commands/guide.ts`). Full rules and scenarios:
+[how Vinh behaves](design/2026-12-19-vinh-conduct.md).
+
+Casual conversation: the natural-language step answers `chat` for a greeting, thanks or small talk aimed at Vinh, and
+`pipeline/chat.ts` has the writer tier (prompt `packages/ai/prompts/chat.v1.md`, which holds the "who Vinh is" block:
+always busy with some Linglot chore) write one or two short lines in the reader's tone. Code screens the reply: a
+number, money, schedule or promise word turns it into "Dạ để em kiểm tra rồi báo lại anh/chị ạ" plus an info alert for
+a person (as does a question the model marks `facts`), any talk of bots drops it, emoji are cut to one. No chat while
+the real Vinh typed there in the last 10 minutes, while a message could not go out now (the dispatcher's
+`typingAllowed`), during an open question for that person, to strangers, or past the thread's cooldown and daily cap
+(settings scope `chat`); the AI down means silence.
+
+## 8. Data and storage
+
+Everything lives under `<root>\data` (`C:\Linglot\data` on the PC):
+
+- **SQLite** `db/linglot.sqlite`: directory (groups, roles), archive, outbox, commands and audit, asks, jobs and
+  timers, settings overrides, feature modes, AI ledger, pack tables `p_linglot_*`, feature tables `f_<id>_*`.
+  Migrations are additive only and a released one is never edited (CI compares with the last release).
+- **Settings**: per scope, code defaults ← `packs/linglot/config/defaults.yaml` ← global override ← class override.
+  Overrides are stored with who and why; the admin page edits only labelled fields (`page`, `confirm` with a typed
+  word, or `readonly`). Machine-bound values (host kind, admin port, pinned control and test group ids, admins, test mode, backup
+  copy folder) are in `config/machine.yaml`.
+- **Secrets**: on Windows `secrets.enc`, DPAPI (LocalMachine) and an ACL for SYSTEM and Administrators only; on Linux
+  `secrets.json` with AES-256-GCM, the key from `LINGLOT_SECRETS_KEY` or `config/secrets.key` (mode 0600; a key file in
+  the same volume only protects a secrets file copied alone, the env key keeps it out of the volume but must not be
+  lost). Keys: the AI key, Telegram token and chat id, an optional healthchecks URL, the Google service account.
+  Secrets, their key, the admin token and the dashboard password are never packed into a backup or restored over.
+- **Backups**: nightly at 02:30 without secrets, integrity-checked, optional encrypted copy to another folder,
+  newest 30 kept. "Chuyển máy" moves a whole install.
+- **Logs**: daily files under `logs/`, 90 days. Never message text, names or tokens: only listed event fields are
+  logged and a sanitiser redacts the rest. Archive kept 365 days, media 120.
+- **Alerts**: to Tri by Telegram and e-mail, and in the morning summary; critical ones also wait in `alerts/pending` when the database is
+  down. `health.json` carries the heartbeat the launcher watches.
+
+## 8a. Dashboard access and first-run setup
+
+The dashboard (`packages/admin`) listens on `127.0.0.1:47800` by default. A browser signs in with the dashboard
+password (scrypt, `config/admin-password`), getting a 30-day `HttpOnly; SameSite=Strict` session cookie (`Secure` over
+https) whose CSRF value is bound to that session; changing the password ends every session. The desktop icon's token
+link still works, but only from the machine itself (socket and Host both loopback), so an install is never locked out.
+Sign-in limits, the chosen trade-off: password attempts share one token bucket (30 a minute, a burst of 10) and each
+address (IPv6 by /64) has its own exponential backoff; during a flood the owner may have to reset instead. A forgotten
+password is reset with a one-time code printed by `bot.mjs admin reset-password`, entered on a page that answers only
+on the machine itself; on a server `admin set-password` sets one directly. While no control group is chosen, `/`
+opens `/thiet-lap`, one page with four steps (Zalo QR, control group and first management, optional Telegram alerts,
+optional password), reachable again from Cài đặt.
+
+## 8b. Running on a server
+
+The same bundle runs in Docker (`Dockerfile`, `docker-compose.yml`): `node:24-slim`, user `node`, one volume `/data`,
+`HEALTHCHECK` on `/healthz`. Environment variables override `machine.yaml` (`LINGLOT_HOST=linux-docker`,
+`LINGLOT_ADMIN_HOST`, `LINGLOT_ADMIN_PORT`, `LINGLOT_ADMIN_HOSTS`, `LINGLOT_TRUSTED_PROXIES`). The page binds beyond
+loopback only once a password is stored (else it stays on 127.0.0.1 and raises an alert); `LINGLOT_ADMIN_PASSWORD` sets
+the first one. Access from elsewhere goes through a reverse proxy with HTTPS. There is no launcher: the in-app updater is
+off and the Maintenance page says to build or pull a new image; migrations run at start. CI builds the image, runs
+`self-test` inside it and starts it once on a fresh volume.
+
+## 9. Update and release flow
+
+```
+push to main ─► CI (Linux): npm run check, change note, released migrations unchanged
+                  │ green
+                  ▼
+                Release (Windows): build the single-file bundle, self-test it, check it against the previous
+                release's database, publish v<yyyy.m.d>-<build> (zip, SHA-256, manifest, notes from changes/,
+                installer kit Linglot-CaiDat.zip)
+                  │
+                  ▼
+                Launcher on the PC, every night at 03:00 (`updates.autoAt`; paused by `updates.auto`, skipped
+                while a broadcast runs) or "Cập nhật bây giờ": download, verify, self-test, stop the bot, back up,
+                migrate, switch `current.txt`, start, watch 5 minutes, roll back by itself if it does not run.
+```
+
+Job errors in the 24 hours after an update suggest "Quay lại bản trước". A red CI publishes nothing; a bad commit is
+undone with `git revert`, which becomes a new release. The launcher restarts a crashed bot (5 s, 30 s, 2 min, then
+every 10 min) and tells Telegram one line per update result.
+
+## 10. How to add a feature
+
+The full recipe is in [AGENTS.md, "Adding a feature"](../AGENTS.md); copy `packs/linglot/features/control-room/` or,
+for anything on a timetable, `reminders/`. What makes an action callable, by command and by natural language:
+
+| `ActionDef` field | Why |
+|---|---|
+| `permission` | Who may run it (`role:bql`, `role:gv(own-class)`…); the bus checks it on every run |
+| `idempotencyKey` | From a nonce with a schema default, so a retry never runs twice (the model never fills it) |
+| `description: { vi, en }` | What the AI reads to pick the action |
+| `readOnly`, `noConfirm` | Only read-only `noConfirm` actions run on a guess; leave unset when in doubt |
+| `reach` | Where it may be asked for (section 6); unset derives it, on the safe side |
+| `verbatim`, `grounded` | The person's own words, and names that must appear in the message |
+| `examples` | Natural phrasings shown by the guide |
+| `requiresApproval`, `describeVi` + `describeEn` | An approval in every mode, and what the approver reads |
+
+Plus an intent (patterns in both languages, `label`, `example`, `triggers`), templates in `templates/<id>/vi/` and
+`en/` with one shared `.sample.json`, written with persona tokens instead of "mình" or "bot", sent through
+`ctx.send` only. Then `docs/features/<id>.md` from the template, the guides if people's behaviour changes, tests with
+`createTestBot` (shadow, a restart, a simulated week), and a change note in `changes/`. Register the feature in
+`packs/linglot/src/index.ts` before `classes-timetable`; it starts in `shadow`.
+
+## 11. Running it on a development clone
+
+A development clone never signs in to the production Zalo account. Use the fake channel:
+
+```
+npm ci
+npm run check                                     # type-check, lint with boundary rules, all tests (what CI runs)
+node apps/bot/dist/main.js simulate               # the Phase 0 week on the fake channel, temporary folder
+node apps/bot/dist/main.js simulate --phase 1     # the short weekly-rhythm run (--weeks 2 for two)
+node apps/bot/dist/main.js self-test              # load every feature, render every template sample
+node apps/bot/dist/main.js start --fake-channel   # the bot and its admin page, no Zalo
+```
+
+Where to read first in the code: `packages/core/src/pipeline/pipeline.ts` (a message's path),
+`commands/bus.ts` and `commands/access.ts` (who may do what, where), `outbox/outbox.ts` and `outbox/dispatcher.ts`
+(how anything reaches Zalo), `packages/runtime/src/compose.ts` (how it is wired), and
+`packs/linglot/features/reminders/` (the smallest complete feature).
+
+## 12. Roadmap
+
+- **Phase 0, base platform: done.** Channel, outbox, commands, approvals, control room, admin page, installer, updates.
+- **Phase 1, the weekly rhythm: done.** Timetables, staff, teacher checks, weekly plan, reminders, meetings, morning summary.
+- **Next: easy setup and server-ready.** Simpler first install, and a host that can run on a server.
+- **Phase 2, tracking:** Vinh in private groups, homework submission tracking, nudges, weekly statistics, sheet sync.
+- **Phase 3, grading:** answer keys, scoring and annotated returns, reviewed by the TA.
+- **Phases 4–5, oversight and extras:** risk flags, lapses ledger, weekly reports; onboarding, drafted homework, Zoom attendance ([contract](design/2026-12-18-zoom-attendance-integration.md)).
+
+Open questions and what the build still needs from Tri and cô Hà: [plans/needs-from-tri.md](plans/needs-from-tri.md).

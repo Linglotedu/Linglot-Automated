@@ -6,6 +6,36 @@ Hướng dẫn này giúp cô cài bot Linglot lên một máy tính Windows. C�
 
 Cả việc cài mất khoảng 15 đến 30 phút. Nếu bị dừng giữa chừng, cô cứ chạy lại từ đầu: trình cài đặt làm lại được nhiều lần, dữ liệu cũ vẫn giữ nguyên.
 
+## Cài đặt nhanh
+
+### Trên máy tính Windows
+
+1. Chạy trình cài đặt (bước 1 đến 4 bên dưới). Khoá nào chưa có thì bấm Enter bỏ qua.
+2. Bảng điều khiển tự mở ở trang **Thiết lập ban đầu**, bốn bước theo thứ tự:
+   1. **Đăng nhập Zalo**: quét mã QR hiện ngay trên trang bằng Zalo của tài khoản Linglot.
+   2. **Chọn nhóm điều khiển** (bắt buộc) và nhóm thử nghiệm (không bắt buộc), bấm “Lưu nhóm”. Lần chọn đầu không cần gõ THAY DOI. Rồi đánh dấu ai là ban quản lý, bấm **Lưu ban quản lý**.
+   3. **Báo động qua Telegram** (không bắt buộc): dán hai mã Tri gửi, bấm **Lưu và gửi thử**; hoặc bấm **Bỏ qua bước này**.
+   4. **Hoàn tất**: đặt mật khẩu Bảng điều khiển nếu muốn mở từ máy khác (không bắt buộc), rồi bấm **Mở trang Trạng thái**.
+3. Xong. Muốn xem lại các bước, vào **Cài đặt**, bấm **Mở lại “Thiết lập ban đầu”**.
+
+Mật khẩu: có mật khẩu rồi thì mở Bảng điều khiển ở trình duyệt bất kỳ đến được máy, gõ mật khẩu để đăng nhập (giữ 30 ngày). Biểu tượng trên màn hình nền vẫn mở được không cần mật khẩu, nhưng chỉ trên chính máy đó. Quên mật khẩu: trên chính máy chạy bot, bấm **Quên mật khẩu?** trên trang đăng nhập (trang này không mở được từ máy khác); Tri chạy lệnh admin reset-password trên máy đó để lấy mã một lần, dùng trong 15 phút. Trên máy chủ, xem phần dưới.
+
+### Trên máy chủ (Docker)
+
+Phần này cho Tri hoặc người quản trị máy chủ. Trên máy chủ Linux có Docker, trong thư mục mã nguồn:
+
+```
+cp docker-compose.yml /srv/linglot/ && cd /srv/linglot
+LINGLOT_ADMIN_PASSWORD='một-mật-khẩu-dài' docker compose up -d --build
+```
+
+- Mọi dữ liệu (cơ sở dữ liệu, cấu hình, khoá, phiên Zalo, nhật ký, sao lưu) nằm trong ổ `/data` của container.
+- Bảng điều khiển chỉ mở ra mạng khi đã có mật khẩu; chưa có thì chỉ mở trong máy và có báo động. Mật khẩu từ biến `LINGLOT_ADMIN_PASSWORD` chỉ dùng lần đầu (xoá biến đi sau đó), hoặc đặt bằng `docker compose exec -it linglot node /app/bot.mjs admin set-password` (gõ hai lần, không hiện chữ; hoặc đưa hai dòng qua stdin, không bao giờ để mật khẩu trên dòng lệnh). Quên mật khẩu trên máy chủ: chạy lại lệnh này.
+- Mặc định cổng 47800 chỉ mở cho chính máy chủ (127.0.0.1). Muốn vào từ xa, đặt một reverse proxy có HTTPS (Caddy, nginx) phía trước, ghi tên miền vào `LINGLOT_ADMIN_HOSTS` và địa chỉ proxy vào `LINGLOT_TRUSTED_PROXIES`.
+- Khoá bí mật được mã hoá bằng khoá trong `/data/config/secrets.key` (tự tạo), hoặc bằng biến `LINGLOT_SECRETS_KEY` để khoá không nằm trong ổ dữ liệu (mất biến này là mất các khoá đã lưu).
+- Cập nhật: lấy mã mới (`git pull`), rồi `docker compose build` và `docker compose up -d`. Nút cập nhật trên trang Bảo trì không dùng trong Docker.
+- Rồi mở Bảng điều khiển, đăng nhập và làm trang **Thiết lập ban đầu** như trên máy Windows.
+
 ## Cần chuẩn bị
 
 - Một máy tính chạy Windows 10 (bản 2004 trở lên) hoặc Windows 11, có Internet, ổ đĩa còn trống ít nhất 5 GB.

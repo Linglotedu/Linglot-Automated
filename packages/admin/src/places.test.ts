@@ -149,6 +149,9 @@ beforeAll(async () => {
 
   // Every page in the states that show the most: a paused job, a support bundle, a stopped Zalo channel, confirmations.
   tb.bot.services.settings.setOverride("updates", "autoAt", "04:00", "admin-page", "thử");
+  // The setup page before any control group is chosen (its group form).
+  delete tb.bot.services.machine.controlGroupId;
+  await fetchBoth("/thiet-lap");
   tb.bot.services.machine.controlGroupId = "control";
   tb.channel.members.set("control", [{ id: "u1", displayName: "Cô Lan", isSelf: false }]);
   const job = tb.bot.services.scheduler.list()[0]?.key;
@@ -157,7 +160,7 @@ beforeAll(async () => {
   writeFileSync(join(tb.dir, "support", "linglot-bao-loi-20261218T020000.zip"), "x");
   tb.channel.takeover();
   tb.channel.takeover();
-  for (const p of ["/", "/zalo", "/tinh-nang", "/cai-dat", "/bao-tri"]) await fetchBoth(p);
+  for (const p of ["/", "/zalo", "/tinh-nang", "/cai-dat", "/bao-tri", "/dang-nhap", "/quen-mat-khau", "/thiet-lap"]) await fetchBoth(p);
   await fetchPage("/bao-tri/tu-cap-nhat", cookie, "POST", form({ auto: "off" }));
   await fetchBoth("/bao-tri");
   await fetchBoth("/bao-tri/cap-nhat", "POST", form({}));

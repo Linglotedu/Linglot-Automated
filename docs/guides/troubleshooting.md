@@ -146,7 +146,7 @@ If you got **"The database has errors"**: do not restore anything yourself; mess
 - **The feature is at the "drafts" level**: the bot only writes drafts. See **Features**, the "… drafts" line.
 - **The feature is at "needs approval"**: the bot is waiting for someone in the management to answer the #A code in the control group. After 24 hours without an answer the bot says "#A… expired; nothing was sent."
 - **The trial phase**: for now the bot only sends to the test group. For class groups it answers "Trial phase: messages go to the test group only. This message was not sent."
-- **Quiet hours, 21:30 to 07:00**: the bot sends nothing to groups with parents and students. A message approved late is held until 07:00.
+- **Quiet hours, 23:30 to 06:00**: the bot sends nothing to groups with parents and students. A message approved late is held until 06:00.
 - **A command in the wrong place, or without the right**: the bot only listens for commands in the control group, the test group and direct messages, and only from the management.
 - **Zalo is disconnected**: messages wait in the queue and go out once it reconnects; command replies that have waited more than 2 hours are dropped (see section 2).
 - **The computer's clock is wrong**: the bot holds messages to parents and students and raises "The computer's clock is wrong".

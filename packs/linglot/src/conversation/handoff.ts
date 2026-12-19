@@ -261,7 +261,7 @@ export function escalateDue(ctx: HandoffCtx, afterMinutes: (classId: string) => 
 
 /** When a send Vinh starts may go to a family: now, or the end of quiet hours (`outbox.quietStart`–`quietEnd`). */
 export function familySendAt(ctx: HandoffCtx, now: Date): Date | undefined {
-  let s: Pick<OutboxSettings, "quietStart" | "quietEnd"> = { quietStart: "21:30", quietEnd: "07:00" };
+  let s: Pick<OutboxSettings, "quietStart" | "quietEnd"> = { quietStart: "23:30", quietEnd: "06:00" };
   try {
     s = ctx.pack.settings.effective<OutboxSettings>("outbox");
   } catch {

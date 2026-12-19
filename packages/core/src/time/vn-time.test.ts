@@ -40,11 +40,11 @@ describe("isoWeekVn", () => {
 });
 
 describe("inQuietHours", () => {
-  it("starts at 21:30 and ends at 07:00", () => {
-    expect(inQuietHours(vnDate(2026, 12, 18, 21, 30))).toBe(true);
-    expect(inQuietHours(vnDate(2026, 12, 18, 21, 29))).toBe(false);
-    expect(inQuietHours(vnDate(2026, 12, 18, 7, 0))).toBe(false);
-    expect(inQuietHours(vnDate(2026, 12, 18, 6, 59))).toBe(true);
+  it("starts at 23:30 and ends at 06:00", () => {
+    expect(inQuietHours(vnDate(2026, 12, 18, 23, 30))).toBe(true);
+    expect(inQuietHours(vnDate(2026, 12, 18, 23, 29))).toBe(false);
+    expect(inQuietHours(vnDate(2026, 12, 18, 6, 0))).toBe(false);
+    expect(inQuietHours(vnDate(2026, 12, 18, 5, 59))).toBe(true);
     expect(inQuietHours(vnDate(2026, 12, 18, 0, 0))).toBe(true);
     expect(inQuietHours(vnDate(2026, 12, 18, 12, 0))).toBe(false);
   });

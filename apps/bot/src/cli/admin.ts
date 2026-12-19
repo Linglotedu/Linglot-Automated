@@ -1,6 +1,7 @@
 import { join } from "node:path";
 import { createBackup, EmailSink, isMoved, isEncryptedBackup, prepareMove, restoreBackup, runDoctor, runSelfTest, type Channel, type Clock, type LoadPackOptions, type MachineConfig, type PackDef } from "@linglot/core";
-import { createQrHolder, startAdmin, type AdminDeps, type AdminLog, type AdminServer, type QrHolder } from "@linglot/admin";
+import { readFileSync } from "node:fs";
+import { AdminBindRefusedError, createQrHolder, passwordProblem, PasswordStore, startAdmin, type AdminDeps, type AdminLog, type AdminServer, type QrHolder } from "@linglot/admin";
 import type { Host } from "@linglot/host";
 import { acquireBotLock, type Bot } from "@linglot/runtime";
 import { moveHost, stamp } from "./common.js";
@@ -26,7 +27,30 @@ export type StartAdminForBotOptions = {
    * exit, so the launcher starts it again (after a move it idles on MOVED.txt).
    */
   requestRestart: () => void;
+  /** The process environment (`LINGLOT_ADMIN_PASSWORD`, `LINGLOT_ADMIN_PASSWORD_FILE`); default `process.env`. */
+  env?: Record<string, string | undefined>;
 };
+
+/**
+ * A first dashboard password from the environment (a server's compose file or a Docker secret), used only while no
+ * password is stored: once one is, the page and the console own it. Returns what happened, for the log.
+ */
+export function initialPassword(configDir: string, env: Record<string, string | undefined>, now: Date): "set" | "kept" | "none" | "too-short" {
+  const store = new PasswordStore(configDir);
+  if (store.isSet()) return "kept";
+  let pw = env.LINGLOT_ADMIN_PASSWORD;
+  if (!pw && env.LINGLOT_ADMIN_PASSWORD_FILE) {
+    try {
+      pw = readFileSync(env.LINGLOT_ADMIN_PASSWORD_FILE, "utf8").replace(/\r?\n$/, "");
+    } catch {
+      pw = undefined;
+    }
+  }
+  if (!pw) return "none";
+  if (passwordProblem(pw, pw) !== undefined) return "too-short";
+  store.set(pw, now);
+  return "set";
+}
 
 /**
  * Starts the admin page for a composed bot. The returned URL holds the access token: it is never logged or printed,
@@ -117,9 +141,33 @@ export async function startAdminForBot(o: StartAdminForBotOptions): Promise<Pick
         o.requestRestart();
       }
     },
+    ...(machine.host === "linux-docker" ? { container: true } : {}),
     sendSupport: (m) => email.sendFile({ subject: m.subjectVi, text: m.textVi, file: m.file, filename: m.file.split(/[\\/]/).pop() ?? "bao-loi.zip" }),
   };
-  const srv = await startAdmin({ port: o.port, host: "127.0.0.1", tokenFile: join(dataDir, "config", "admin-token"), deps, clock, log: s.log });
+  const env = o.env ?? process.env;
+  const first = initialPassword(join(dataDir, "config"), env, clock.now());
+  if (first === "set") s.log.info({}, "dashboard password set from the environment");
+  if (first === "too-short") s.log.warn({}, "LINGLOT_ADMIN_PASSWORD is shorter than 8 characters and was not used");
+  const common = { port: o.port, tokenFile: join(dataDir, "config", "admin-token"), deps, clock, log: s.log, publicHosts: machine.adminHosts ?? [], trustedProxies: machine.trustedProxies ?? [] };
+  const bindHost = machine.adminHost ?? "127.0.0.1";
+  let srv: AdminServer;
+  try {
+    srv = await startAdmin({ ...common, host: bindHost });
+  } catch (err) {
+    if (!(err instanceof AdminBindRefusedError)) throw err;
+    // Never open the page to the network without a password: it listens on this machine only and says why.
+    s.log.error({ host: bindHost }, "admin page refused to listen beyond this machine without a password; listening on 127.0.0.1");
+    try {
+      s.alerts.raise({
+        level: "critical", key: "admin.no-password",
+        titleVi: "Bảng điều khiển chưa mở ra ngoài: chưa có mật khẩu", detailVi: `Máy được đặt mở Bảng điều khiển ở ${bindHost} nhưng chưa có mật khẩu, nên trang chỉ mở trên chính máy. Đặt mật khẩu (docker compose exec -it linglot node bot.mjs admin set-password, hoặc biến LINGLOT_ADMIN_PASSWORD) rồi khởi động lại.`,
+        titleEn: "The dashboard is not open to the network: no password yet", detailEn: `The machine is set to open the dashboard on ${bindHost}, but there is no password, so the page listens on this machine only. Set a password (docker compose exec -it linglot node bot.mjs admin set-password, or the LINGLOT_ADMIN_PASSWORD variable), then restart.`,
+      });
+    } catch {
+      // the log line above still says it
+    }
+    srv = await startAdmin({ ...common, host: "127.0.0.1" });
+  }
   return { close: () => srv.close(), port: srv.port };
 }
 

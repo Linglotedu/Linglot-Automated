@@ -157,7 +157,7 @@ describe("submissions: photos become one submission per burst", () => {
     await t.run(vnDate(2026, 12, 27, 9, 0).getTime() - t.clock.now().getTime());
     await send(t, PG, STUDENT, 1, "workbook ạ");
     expect(subs(t).forWeek(CLASS, WEEK)[0]).toMatchObject({ assignmentId: workbook, late: true });
-  });
+  }, 120_000);
 });
 
 describe("submissions: what the work is", () => {

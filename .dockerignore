@@ -1,0 +1,13 @@
+node_modules
+**/node_modules
+**/dist
+*.tsbuildinfo
+.data
+release
+.tools
+.git
+.github
+.claude
+docs
+changes
+zalo-bot

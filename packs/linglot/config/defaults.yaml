@@ -35,8 +35,8 @@ classes-timetable:
 staff:
   reachabilityAt: "08:00"
   defaultHours:
-    from: "08:00"
-    to: "21:30"
+    from: "06:00"
+    to: "23:30"
   _source:
     reachabilityAt: "Thiết kế §3.2"
     defaultHours: "Thiết kế §3.2"

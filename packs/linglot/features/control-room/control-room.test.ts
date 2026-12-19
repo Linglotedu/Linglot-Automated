@@ -529,6 +529,8 @@ describe("control-room: fix round 1", () => {
 
   it("holds an approved broadcast that can no longer finish before quiet hours until 07:00, and says so", async () => {
     const t = await start({ groups: 15, start: vnDate(2026, 12, 21, 20, 0), classify: false, ...MAIN });
+    t.bot.services.settings.setOverride("outbox", "quietStart", "21:30", "test", "test");
+    t.bot.services.settings.setOverride("outbox", "quietEnd", "07:00", "test", "test");
     t.channel.groups = [...ROOMS, ...mainGroups(15)];
     await t.run(10 * 60_000);
     await t.say(CONTROL, BQL, `gửi các nhóm tất cả nhóm chính: ${BODY}`);
@@ -550,6 +552,8 @@ describe("control-room: fix round 1", () => {
 
   it("warns in the preview when the broadcast cannot finish before 21:30", async () => {
     const t = await start({ groups: 15, start: vnDate(2026, 12, 21, 21, 20), classify: false, ...MAIN });
+    t.bot.services.settings.setOverride("outbox", "quietStart", "21:30", "test", "test");
+    t.bot.services.settings.setOverride("outbox", "quietEnd", "07:00", "test", "test");
     t.channel.groups = [...ROOMS, ...mainGroups(15)];
     await t.run(10 * 60_000);
     await t.say(CONTROL, BQL, `gửi các nhóm tất cả nhóm chính: ${BODY}`);

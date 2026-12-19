@@ -57,7 +57,7 @@ không ghi sự việc; bản đang chờ duyệt mà được duyệt cũng kh�
   biệt).
 - Quy trình trợ giảng 8: cập nhật sheet Thống kê bài tập.
 - Điều 19 b: sự việc cho GV khi thống kê không được duyệt và đăng đúng hạn.
-- Thiết kế `docs/design/2026-12-18-feature-architecture.md` §2.3 (cột, điểm ghi dạng số), §4.5; kịch bản
+- Thiết kế `docs/archive/2026-12-18-feature-architecture.md` §2.3 (cột, điểm ghi dạng số), §4.5; kịch bản
   `docs/design/2026-12-20-vinh-scenarios.md` §3 ("ok" / "sửa K12 của An thành Hoàn thành"), §6 ("Cô Lan tuần này duyệt thống
   kê chưa?", "Duyệt thống kê B2.2 luôn").
 

@@ -31,8 +31,8 @@ GV và TA của từng lớp được đặt bằng lệnh của tính năng "L�
 
 ## Theo quy định nào
 
-- Thiết kế tính năng §3.2 (`docs/design/2026-12-18-feature-architecture.md`): vai trò và chuyên môn theo lớp hoặc
-  trình độ, giờ làm mặc định 08:00–21:30, kiểm tra tin nhắn riêng mỗi ngày lúc 08:00, bảng chọn người nhận.
+- Thiết kế tính năng §3.2 (`docs/archive/2026-12-18-feature-architecture.md`): vai trò và chuyên môn theo lớp hoặc
+  trình độ, giờ làm mặc định 06:00–23:30, kiểm tra tin nhắn riêng mỗi ngày lúc 08:00, bảng chọn người nhận.
 - Chuyên môn theo trình độ hay theo lớp còn chờ cô Hà trả lời (F-3); trong lúc chờ, câu hỏi về giảng dạy của một lớp
   chưa có chuyên môn đi tới BQL.
 - Không có cách hỏi Zalo ai đã kết bạn với tài khoản, nên bot dùng tin nhắn riêng không gửi được làm dấu hiệu (quyết
@@ -87,20 +87,20 @@ Mẫu nằm trong `packs/linglot/templates/staff/vi/` và `.../en/`. Tin vào nh
   - Questions about teaching and progress in level B2 go to the class's GV first, then to this person.
   Reply "ok" with the code below to apply it, or "no" to cancel.
   ```
-  Giờ làm: "Giờ làm của Cô Lan: 08:00–21:00 (trước: 08:00–21:30)" / "Working hours of Cô Lan: 08:00–21:00 (before:
-  08:00–21:30)". Bỏ chuyên môn: "Bỏ chuyên môn trình độ B2: Cô Hạnh" / "Remove head of level B2: Cô Hạnh". Vai trò nhân
+  Giờ làm: "Giờ làm của Cô Lan: 08:00–21:00 (trước: 06:00–23:30)" / "Working hours of Cô Lan: 08:00–21:00 (before:
+  06:00–23:30)". Bỏ chuyên môn: "Bỏ chuyên môn trình độ B2: Cô Hạnh" / "Remove head of level B2: Cô Hạnh". Vai trò nhân
   viên: "Nhân viên: Cô Lan" / "Staff: Cô Lan", "Bỏ vai trò nhân viên: Cô Lan" / "Remove the staff role: Cô Lan".
 - Sau khi duyệt, vào nhóm điều hành: "Đã áp dụng: Chuyên môn trình độ B2: Cô Hạnh" / "Applied: Head of level B2: Cô
   Hạnh".
 - Danh sách nhân viên (`staff-list`):
   ```
   Nhân viên lớp B2.2:
-  - Cô Hạnh: chuyên môn trình độ B2; giờ làm 08:00–21:30
+  - Cô Hạnh: chuyên môn trình độ B2; giờ làm 06:00–23:30
   - Cô Lan: GV B2.2; giờ làm 13:00–21:30; chưa nhận được tin nhắn riêng của Linglot từ 21/12
   ```
   ```
   Staff of class B2.2:
-  - Cô Hạnh: head of level B2; working hours 08:00–21:30
+  - Cô Hạnh: head of level B2; working hours 06:00–23:30
   - Cô Lan: teacher B2.2; working hours 13:00–21:30; has not received Linglot's direct messages since 21/12
   ```
   Không ghi lớp thì tiêu đề là "Nhân viên của Linglot:" / "Linglot staff:" và có mọi người giữ vai trò BQL, quản trị,
@@ -144,6 +144,6 @@ Phạm vi `staff` (mặc định trong `packs/linglot/config/defaults.yaml`):
 
 - `reachabilityAt` "08:00": giờ kiểm tra mỗi sáng. Sửa được ở Bảng điều khiển, mục Cài đặt, "Sửa cài đặt" ("Giờ kiểm
   tra nhân viên chưa nhận được tin nhắn riêng").
-- `defaultHours` 08:00–21:30: giờ làm của người chưa được đặt giờ riêng. Sửa được ở cùng chỗ ("Giờ bắt đầu làm mặc định
+- `defaultHours` 06:00–23:30: giờ làm của người chưa được đặt giờ riêng. Sửa được ở cùng chỗ ("Giờ bắt đầu làm mặc định
   của nhân viên", "Giờ kết thúc làm mặc định của nhân viên"). Giờ kết thúc không sau giờ bắt đầu thì bot dùng
-  08:00–21:30.
+  06:00–23:30.

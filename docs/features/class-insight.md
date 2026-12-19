@@ -64,7 +64,7 @@ phụ huynh đang chờ và câu hỏi đã chuyển chưa có trả lời. Ch�
 - Điều 7.1, Điều 12.2: theo dõi tiến bộ, phát hiện học sinh không làm bài để báo GV, chuyên môn, BQL.
 - Điều 12.3: kèm sát học sinh mới 2 tuần đầu.
 - Điều 16: các mức K12.
-- Thiết kế `docs/design/2026-12-18-feature-architecture.md` §4.8; kịch bản `docs/design/2026-12-20-vinh-scenarios.md` §3, §5,
+- Thiết kế `docs/archive/2026-12-18-feature-architecture.md` §4.8; kịch bản `docs/design/2026-12-20-vinh-scenarios.md` §3, §5,
   §6, §8.D.
 
 ## Lệnh

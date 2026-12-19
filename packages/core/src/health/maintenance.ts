@@ -12,6 +12,7 @@ import { registerPersonaSettings } from "../i18n/persona.js";
 import type { FeatureDef, JobDef, PackDef, PlatformLog } from "../features/feature.js";
 import { registerOutboxSettings } from "../outbox/settings.js";
 import { registerPipelineSettings } from "../pipeline/settings.js";
+import { registerChatSettings } from "../pipeline/chat.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import { registerUpdateSettings } from "../settings/update-settings.js";
 import type { Clock } from "../time/clock.js";
@@ -42,6 +43,7 @@ export function registerCoreSettings(settings: SettingsRegistry): void {
   registerUpdateSettings(settings);
   registerLanguageSettings(settings);
   registerPersonaSettings(settings);
+  registerChatSettings(settings);
 }
 
 export type MaintenanceDeps = {

@@ -275,7 +275,7 @@ GV, late submissions with reasons.
 (every example line of the scenario doc with the expected tool or none; run against the fake AI in CI and against
 the real fast tier by hand), `apps/bot/src/simulation/phase2-month.ts` + `simulate --phase 2` (3 classes, 4 weeks:
 late work with excuses, a dispute, an angry parent, a GV who never approves stats, a restart Saturday 16:59).
-Update `docs/design/2026-12-18-feature-architecture.md` §4 with "As built" notes and `AGENTS.md` "Where things are".
+Update `docs/archive/2026-12-18-feature-architecture.md` §4 with "As built" notes and `AGENTS.md` "Where things are".
 
 **Exit:** simulation green; eval set ≥ 95 % right tool (none counts) on the fake AI; reviewed; merged to `main`;
 release seen.

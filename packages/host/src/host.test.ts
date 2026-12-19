@@ -44,7 +44,7 @@ describe("createHost", () => {
   });
 
   it("linux: file mode 0600 where the OS has modes, disk check only, service throws", async () => {
-    const h = createHost(cfg("linux-docker"), dir, { statfs: plenty });
+    const h = createHost(cfg("linux-docker"), dir, { statfs: plenty, env: {}, warn: () => {} });
     await h.secrets.set("AI_GROQ_KEY", "k");
     if (process.platform !== "win32") expect(statSync(join(dir, "data", "config", "secrets.json")).mode & 0o777).toBe(0o600);
     expect((await h.checks()).map((c) => c.id)).toEqual(["disk"]);

@@ -1,6 +1,6 @@
 import { html, raw, Safe } from "./html.js";
 import { LANG_PATH, plain, say, type T, type UiLang } from "./i18n.js";
-import { LAYOUT, TIME } from "./strings.js";
+import { LAYOUT, LOGIN, TIME } from "./strings.js";
 
 export const NAV: { path: string; label: T }[] = [
   { path: "/", label: LAYOUT.nav.status },
@@ -22,6 +22,7 @@ export const CSS = `
 body { margin: 0; font: 17px/1.55 "Segoe UI", system-ui, Arial, sans-serif; color: var(--ink); background: var(--paper); }
 header { background: var(--brand); color: #fff; padding: 10px 20px 0; }
 header .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; max-width: 1000px; margin: 0 auto; }
+header form.logout button { min-height: 32px; padding: 4px 12px; font-size: 0.85rem; }
 header h1 { margin: 0; font-size: 1.05rem; font-weight: 600; letter-spacing: 0.01em; }
 header h1 .en { display: inline; margin-left: 8px; font-size: 0.85em; }
 nav { display: flex; flex-wrap: wrap; gap: 2px; }
@@ -148,7 +149,18 @@ section.part { scroll-margin-top: 12px; }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
 `;
 
-export type PageOptions = { title: T; path: string; body: Safe; flash?: { text: T; error?: boolean }[]; refresh?: boolean; lang: UiLang };
+export type PageOptions = {
+  title: T;
+  path: string;
+  body: Safe;
+  flash?: { text: T; error?: boolean }[];
+  refresh?: boolean;
+  lang: UiLang;
+  /** The sign-in pages: no menu and no language switch (both need a signed-in browser). */
+  bare?: boolean;
+  /** Shows "Đăng xuất" in the header (a browser signed in with the password); the form carries this CSRF value. */
+  logoutCsrf?: string;
+};
 
 /**
  * The menu page a path belongs to (the longest menu prefix: `/bao-tri/cap-nhat` → `/bao-tri`), else `/`. The language
@@ -181,7 +193,7 @@ export function renderPage(o: PageOptions): string {
 <link rel="stylesheet" href="/static/admin.css">
 </head>
 <body${o.refresh ? raw(' data-refresh="5"') : ""}>
-<header><div class="top"><h1>${t(LAYOUT.title)}</h1><nav class="lang" aria-label="${plain(o.lang, LAYOUT.language)}">${langs}</nav></div><nav aria-label="${plain(o.lang, LAYOUT.mainMenu)}">${nav}</nav></header>
+<header><div class="top"><h1>${t(LAYOUT.title)}</h1>${o.bare ? "" : html`<nav class="lang" aria-label="${plain(o.lang, LAYOUT.language)}">${langs}</nav>`}${o.logoutCsrf ? html`<form method="post" action="/dang-xuat" class="logout">${hiddenCsrf(o.logoutCsrf)}<button type="submit" class="secondary">${t(LOGIN.logout)}</button></form>` : ""}</div>${o.bare ? "" : html`<nav aria-label="${plain(o.lang, LAYOUT.mainMenu)}">${nav}</nav>`}</header>
 <main>
 ${flash}
 ${o.body}

@@ -34,7 +34,7 @@ ai vắng, ai muộn thì Linglot ghi thành sự việc theo Điều 22 để B
 
 - Điều 5 (5.1 họp 21h30 thứ Ba khi có triệu tập; 5.2 xin phép trước nếu không dự được hoặc đến muộn), Điều 12.5 (GV tham gia họp),
   Điều 22 (mức trừ cố định; Linglot chỉ ghi sự việc, mức trừ là quyết định của BQL, thiết kế §6.2).
-- Thiết kế tính năng §3.6 (`docs/design/2026-12-18-feature-architecture.md`).
+- Thiết kế tính năng §3.6 (`docs/archive/2026-12-18-feature-architecture.md`).
 
 ## Lệnh
 

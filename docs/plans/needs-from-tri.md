@@ -26,7 +26,7 @@ Vietnamese, sections 11–13 (the bot). A new item that only she can answer goes
 
 ## Questions for cô Hà (business rules)
 
-Each has a default from the design (docs/design/2026-12-18-feature-architecture.md §11).
+Each has a default from the design (docs/archive/2026-12-18-feature-architecture.md §11).
 
 | # | Question | Default until answered |
 |---|---|---|
@@ -57,7 +57,7 @@ Each has a default from the design (docs/design/2026-12-18-feature-architecture.
 
 (New items are appended here as each phase is planned and built.)
 
-### Phase 1 (from the plan `2026-12-19-phase-1-rhythm.md`)
+### Phase 1 (from the plan `docs/archive/2026-12-19-phase-1-rhythm.md`)
 
 | # | What | Needed for | Where it goes | Until then |
 |---|---|---|---|---|

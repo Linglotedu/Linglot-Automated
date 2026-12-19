@@ -65,6 +65,11 @@ export type AdminDeps = {
    * service for good once the person has it.
    */
   finishMove?(): Promise<void>;
+  /**
+   * The bot runs in a container (host `linux-docker`): it has no launcher, so the page's update, rollback and automatic
+   * update are off, and the page says to update the image instead.
+   */
+  container?: boolean;
   /** One GET to the remote check URL after it is saved. Default: the real request (`pingRemoteCheck`). */
   remotePing?(url: string): Promise<TestOutcome>;
   /** E-mails the support bundle through the e-mail alert sink. "skipped" when e-mail is not set up. */

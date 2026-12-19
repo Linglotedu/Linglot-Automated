@@ -28,6 +28,11 @@ export type CliEnv = {
   confirm(questionVi: string): Promise<boolean>;
   /** Reads a passphrase from the terminal. */
   askSecret(questionVi: string): Promise<string>;
+  /**
+   * Reads a password without showing it: typed at a terminal (no echo), or one line of piped stdin (so a server can
+   * script it). Never from the command line itself. Default: `askSecret`.
+   */
+  askHidden?(questionVi: string): Promise<string>;
   /** Resolves when the bot should stop (Ctrl+C, service stop). */
   waitForShutdown(): Promise<void>;
   /** Default: the AI gateway. Tests pass a fake. */

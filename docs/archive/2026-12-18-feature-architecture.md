@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | Draft v0.1, 18/12/2026 |
-| Builds on | [Base platform design](2026-12-18-base-platform-design.md) (contracts: §4), [Project description](2026-12-18-linglot-assistant-design.md) (process map: §5), [Phase 0 plan](../plans/2026-12-18-phase-0-base-platform.md) |
+| Builds on | [Base platform design](2026-12-18-base-platform-design.md) (contracts: §4), [Project description](2026-12-18-linglot-assistant-design.md) (process map: §5), [Phase 0 plan](2026-12-18-phase-0-base-platform.md) |
 | Source rules | [`docs/reference/quy-che-chuyen-mon-linglot.md`](../reference/quy-che-chuyen-mon-linglot.md) |
 | Purpose | Every feature after Phase 0, designed top-down against the base, so each phase only needs its detailed task plan written when it starts |
 
@@ -445,7 +445,7 @@ students meeting the output standard (definition pending, F-4), rotation complet
 | `homework-drafting` (TA-x1) | drafts supplementary exercises + answer key from the week's unit for the GV to edit | always through `weekly-plan` approval |
 | `voice-notes` | GV voice messages → text (report drafts, instructions) | speech-to-text provider via the gateway |
 | `zoom-check` | recording length ≥ 1h45 via Zoom API | needs the center's Zoom account access |
-| `zoom-attendance` | sĩ số in GV LINGLOT ONLINE: absent students a few minutes after start, then "<tên> vào rồi ạ" | reads the output of the separate `zoom-class-auto` bot, no shared code; design and handoff contract in [2026-12-18-zoom-attendance-integration.md](2026-12-18-zoom-attendance-integration.md); can come before Phase 5, since it needs no Phase 1–4 feature |
+| `zoom-attendance` | sĩ số in GV LINGLOT ONLINE: absent students a few minutes after start, then "<tên> vào rồi ạ" | reads the output of the separate `zoom-class-auto` bot, no shared code; design and handoff contract in [2026-12-18-zoom-attendance-integration.md](../design/2026-12-18-zoom-attendance-integration.md); can come before Phase 5, since it needs no Phase 1–4 feature |
 
 ---
 

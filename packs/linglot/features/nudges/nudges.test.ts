@@ -33,7 +33,8 @@ type World = { t: TestBot; ids: Ids };
  * and Workbook Friday 25/12. An handed in both, Minh the Workbook; Hiền and Hà nothing; Hà's nudges are paused.
  */
 async function start(o: { mode?: Mode; at: Date }): Promise<World> {
-  tb = await createTestBot({ pack: createLinglotPack(), start: o.at, modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
+  // Quiet hours as these scenarios were written: 21:30–07:00.
+  tb = await createTestBot({ pack: createLinglotPack(), start: o.at, modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000, settings: { "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00" } });
   const t = tb;
   const db = t.bot.services.db;
   const d = t.bot.services.directory;

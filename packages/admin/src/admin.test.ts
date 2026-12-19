@@ -780,7 +780,7 @@ describe("editing setting values", () => {
     expect((await get("/cai-dat")).body).toContain("chưa gõ đúng chữ xác nhận THAY DOI");
     await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "2500", typed: "THAY DOI" });
     await post("/cai-dat/sua", { scope: "outbox", path: "threadSpacingSeconds", value: "1", typed: "THAY DOI" });
-    await post("/cai-dat/sua", { scope: "outbox", path: "quietEnd", value: "21:30", typed: "THAY DOI" });
+    await post("/cai-dat/sua", { scope: "outbox", path: "quietEnd", value: "23:30", typed: "THAY DOI" });
     await post("/cai-dat/sua", { scope: "outbox", path: "jitterMinSeconds", value: "9", typed: "THAY DOI" });
     expect(tb.bot.services.settings.overrides()).toEqual([]);
     await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "1200", typed: "thay đổi" });

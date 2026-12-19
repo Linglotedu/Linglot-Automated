@@ -18,8 +18,9 @@ import { FakeAdminClient, type AdminClient } from "./cli/admin-client.js";
 import { devCoreFolder, type CliEnv } from "./cli/env.js";
 import { CHECK_REFUSAL_VI } from "./cli/check.js";
 import { DRY_RUN_REFUSED_VI } from "./cli/start.js";
-import { createQrHolder, startAdminForBot } from "./cli/admin.js";
+import { createQrHolder, initialPassword, startAdminForBot } from "./cli/admin.js";
 import { runCli } from "./cli/run.js";
+import { PasswordStore } from "@linglot/admin";
 
 const CONTROL = "g-dieu-hanh";
 const BQL = "bql-lan";
@@ -369,6 +370,45 @@ describe("admin page wiring", () => {
       pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0, requestRestart,
     });
   }
+
+  it("container mode: the page stays on this machine without a password, opens to the network with one, and offers no in-app update", async () => {
+    const bot = await makeBot();
+    await bot.start();
+    const machine = bot.services.machine;
+    machine.adminHost = "0.0.0.0";
+    machine.host = "linux-docker";
+    const raised: string[] = [];
+    const realRaise = bot.services.alerts.raise.bind(bot.services.alerts);
+    bot.services.alerts.raise = (a) => {
+      raised.push(a.key);
+      return realRaise(a);
+    };
+    const opts = { bot, channel, host: createHost({ ...machine, host: "dev" }, dir, { warn: () => {} }), machine, dataDir: dir, clock, version: "0.1.0-test", fetchImpl: fakeFetch, pack: fixturePack, qr: createQrHolder(clock), loadOptions: () => ({ pack: fixturePack, assetsRoot, clock, log: { info() {}, warn() {}, error() {} }, ai: new FakeAi() }), port: 0, requestRestart: () => {} };
+    const refused = await startAdminForBot({ ...opts, env: {} });
+    try {
+      expect(raised).toContain("admin.no-password");
+      const token = readFileSync(join(dir, "config", "admin-token"), "utf8").trim();
+      const update = await fetch(`http://127.0.0.1:${refused.port}/api/update`, { method: "POST", headers: { authorization: `Bearer ${token}` } });
+      expect(update.status).toBe(409);
+      const login = await fetch(`http://127.0.0.1:${refused.port}/?t=${token}`, { redirect: "manual" });
+      const cookie = login.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+      const page = await (await fetch(`http://127.0.0.1:${refused.port}/bao-tri`, { headers: { cookie: `${cookie}; lgl_lang=en` } })).text();
+      expect(page).toContain("The bot runs in Docker: update it with a new image");
+      expect(page).not.toContain('action="/bao-tri/cap-nhat"');
+    } finally {
+      await refused.close();
+    }
+    // A password from the environment opens it (only while none is stored).
+    expect(initialPassword(join(dir, "config"), { LINGLOT_ADMIN_PASSWORD: "short" }, clock.now())).toBe("too-short");
+    const open = await startAdminForBot({ ...opts, env: { LINGLOT_ADMIN_PASSWORD: "correct horse" } });
+    try {
+      expect(new PasswordStore(join(dir, "config")).verify("correct horse")).toBe(true);
+      expect(raised.filter((k) => k === "admin.no-password")).toHaveLength(1);
+      expect(initialPassword(join(dir, "config"), { LINGLOT_ADMIN_PASSWORD: "another one" }, clock.now())).toBe("kept");
+    } finally {
+      await open.close();
+    }
+  });
 
   it("serves /api/status with the access token, and refuses without it", async () => {
     const bot = await makeBot();
@@ -740,6 +780,18 @@ describe("command line", () => {
   beforeEach(() => {
     out = [];
     err = [];
+  });
+
+  it("admin set-password and reset-password work on the data folder from the console only", async () => {
+    const asked = ["correct horse", "correct horse"];
+    expect(await runCli(["admin", "set-password"], env({ askSecret: () => Promise.resolve(asked.shift() ?? "") }))).toBe(0);
+    const store = new PasswordStore(join(dir, "config"));
+    expect(store.verify("correct horse")).toBe(true);
+    expect(await runCli(["admin", "set-password"], env())).toBe(64);
+    expect(await runCli(["admin", "reset-password"], env())).toBe(0);
+    const code = /One-time code: ([A-Z2-7]{5}-[A-Z2-7]{5})/.exec(out.join("\n"))?.[1] ?? "";
+    expect(store.useResetCode(code, clock.now())).toBe("ok");
+    expect(await runCli(["admin", "nope"], env())).toBe(64);
   });
 
   it("settings reset removes an override Tri set: through the running bot's API, or directly under the lock when none runs", async () => {

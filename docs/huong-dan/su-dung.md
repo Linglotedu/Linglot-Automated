@@ -210,7 +210,7 @@ Trial phase: messages go to the test group only.
 
 "Tình hình bot", "Status" hay "Bot status" cũng được.
 
-Khi có việc đang chờ, bot thêm từng dòng, ví dụ "Đang chờ duyệt: #A3.", "Đang giữ 1 tin gửi hàng loạt tới sáng: 2 nhóm, gửi lúc 07:00 22/12.", "Đang gửi hàng loạt: 3/10 nhóm đã nhận." và "Đang dừng gửi (từ 14:05 21/12)…". Không có dòng nào nghĩa là không có gì đang chờ.
+Khi có việc đang chờ, bot thêm từng dòng, ví dụ "Đang chờ duyệt: #A3.", "Đang giữ 1 tin gửi hàng loạt tới sáng: 2 nhóm, gửi lúc 06:00 22/12.", "Đang gửi hàng loạt: 3/10 nhóm đã nhận." và "Đang dừng gửi (từ 14:05 21/12)…". Không có dòng nào nghĩa là không có gì đang chờ.
 
 ### Hỏi bot đã gửi gì hôm nay
 
@@ -268,7 +268,7 @@ Cũng có thể ghi "tất cả nhóm chính" (hoặc "all main groups") hay "th
 
 **Giai đoạn thử.** Hiện nay bot chỉ được gửi vào nhóm thử nghiệm. Gửi tới nhóm lớp thì bản xem trước vẫn hiện đủ, nhưng khi duyệt bot trả lời "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi." Muốn thử thật, cô gõ `Gửi các nhóm thử nghiệm: Chiều nay bot thử gửi tin.`
 
-**Gần tối.** Từ 21:30 đến 07:00 bot không gửi vào nhóm có phụ huynh và học sinh. Nếu duyệt muộn, bot báo "Bây giờ không kịp gửi xong trước 21:30 nên em giữ tin đã duyệt, sẽ bắt đầu gửi lúc 07:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa." Muốn bỏ, cô gõ `Hủy tin giữ`; bot trả lời "Đã hủy 1 tin đang giữ."
+**Gần tối.** Từ 23:30 đến 06:00 bot không gửi vào nhóm có phụ huynh và học sinh. Nếu duyệt muộn, bot báo "Bây giờ không kịp gửi xong trước 23:30 nên em giữ tin đã duyệt, sẽ bắt đầu gửi lúc 06:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa." Muốn bỏ, cô gõ `Hủy tin giữ`; bot trả lời "Đã hủy 1 tin đang giữ."
 
 Nội dung đã xem trước thì không sửa được. Muốn đổi chữ, cô trả lời "không" để hủy rồi gõ lệnh mới.
 
@@ -324,6 +324,22 @@ Chi tiết: [cách Vinh cư xử](../design/2026-12-19-vinh-conduct.md) (tiếng
   công tắc là Vinh im lặng lại ngay trong mọi nhóm phụ huynh.
 - **Giọng nói**: với nhân viên thân thiện, dễ chịu; với phụ huynh lịch sự, chuyên nghiệp; với học viên nghiêm nhưng
   thỉnh thoảng trêu nhẹ, không bao giờ chê điểm hay điểm yếu trước người khác.
+
+### Trò chuyện với Vinh
+
+Gọi tên Vinh, gắn thẻ @Linglot hay nhắn riêng để chào, cảm ơn, hỏi thăm ("cảm ơn Vinh nhé", "Vinh đang làm gì đấy?"):
+Vinh đáp lại một hai câu ngắn, tự nhiên, như một nhân viên bận rộn (lúc nào cũng đang dở việc của trung tâm, "ăn tính
+sau"). Nhân viên nói chuyện với nhau trong nhóm điều hành mà không gọi Vinh thì Vinh không xen vào.
+
+- Hỏi việc cần thông tin (lịch học, học phí, điểm, bài tập, ngày nghỉ) mà không có lệnh nào trả lời: Vinh chỉ nói "Dạ
+  để em kiểm tra rồi báo lại anh/chị ạ" và báo trong nhóm điều hành để một người trả lời. Vinh không bao giờ tự bịa
+  thông tin hay hứa hẹn (hoàn tiền, đổi lịch, cho nghỉ).
+- Vinh không trò chuyện khi: người thật đã nhắn trong cuộc trò chuyện đó trong 10 phút qua, đang "dừng gửi", giờ im
+  lặng với phụ huynh, hay AI không dùng được. Mỗi nhóm nhiều nhất một câu mỗi 2 phút và 20 câu mỗi ngày.
+- Hiện Vinh chỉ trò chuyện trong nhóm điều hành, nhóm thử và tin nhắn riêng của nhân viên; nhóm lớp và nhóm phụ huynh
+  sẽ bật cùng các tính năng cho phụ huynh.
+- Tắt hay chỉnh: **Cài đặt**, phần **chat** ("Vinh trò chuyện xã giao", thời gian giữa hai câu, số câu mỗi ngày, độ
+  dài tối đa).
 
 ## Trả lời mã #A (duyệt)
 

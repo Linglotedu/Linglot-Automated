@@ -6,7 +6,9 @@ import { join, perLang, same, type T } from "../i18n.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
 import { updateMachineYaml } from "../machine-yaml.js";
 import { auditSettingChange as audit, resetOverride as resetStored, SETTINGS_AUDIT_ACTION as AUDIT_ACTION } from "../settings-audit.js";
-import { COMMON, FEATURES, LAYOUT, PICK, SCOPE, SECRET_LABEL, SETTINGS as S, STATUS } from "../strings.js";
+import { COMMON, FEATURES, LAYOUT, LOGIN, SETUP, PICK, SCOPE, SECRET_LABEL, SETTINGS as S, STATUS } from "../strings.js";
+import { passwordProblem } from "../password.js";
+import { PASSWORD_PROBLEM } from "./login.js";
 
 const WITH_EXPIRY = new Set(["GITHUB_READ_TOKEN"]);
 const PRIVATE_REPO_ONLY = new Set(["GITHUB_READ_TOKEN"]);
@@ -253,7 +255,7 @@ function parseValue(f: SettingField, raw: string): { ok: true; value: unknown } 
 
 type Person = { id: string; name: string };
 
-async function controlMembers(ctx: PageCtx): Promise<{ people: Person[]; error?: T } | undefined> {
+export async function controlMembers(ctx: PageCtx): Promise<{ people: Person[]; error?: T } | undefined> {
   const id = ctx.deps.bot.services.machine.controlGroupId;
   if (!id) return undefined;
   try {
@@ -267,7 +269,7 @@ async function controlMembers(ctx: PageCtx): Promise<{ people: Person[]; error?:
 }
 
 /** Everyone who holds the management role (bql), whether or not they are in the control group. */
-function bqlHolders(ctx: PageCtx): string[] {
+export function bqlHolders(ctx: PageCtx): string[] {
   return (ctx.deps.bot.services.db.prepare("SELECT DISTINCT person_zalo_id AS id FROM dir_roles WHERE role = 'bql' ORDER BY person_zalo_id").all() as { id: string }[]).map((r) => r.id);
 }
 
@@ -327,22 +329,32 @@ const kindOf = (ctx: PageCtx, id: string, name?: string): { kind: string; label:
   return { kind, label: STATUS.kind[kind] ?? STATUS.kind.unknown ?? same(kind) };
 };
 
-async function groupsSection(ctx: PageCtx): Promise<Safe> {
-  const { t, p } = ctx;
-  const { machine } = ctx.deps.bot.services;
-  let groups: { id: string; name: string; label: string }[] = [];
-  let error: T | undefined;
+/** The groups that may be pinned (never a family group), each labelled with its members and kind; or why there are none. */
+export async function safeGroups(ctx: PageCtx): Promise<{ groups: { id: string; name: string; label: string }[]; error?: T }> {
   try {
-    groups = (await ctx.deps.channel.listGroups())
+    const groups = (await ctx.deps.channel.listGroups())
       .filter((g) => !FAMILY_KINDS.has(kindOf(ctx, g.id, g.name).kind))
-      .map((g) => ({ id: g.id, name: g.name, label: p(PICK.option(g.name, g.memberCount, kindOf(ctx, g.id, g.name).label)) }));
+      .map((g) => ({ id: g.id, name: g.name, label: ctx.p(PICK.option(g.name, g.memberCount, kindOf(ctx, g.id, g.name).label)) }));
+    return { groups };
   } catch (err) {
     ctx.log.warn({ err }, "group list unavailable");
-    error = S.groupsUnavailable;
+    return { groups: [], error: S.groupsUnavailable };
   }
-  const picker = (field: string, current: string | undefined): Safe => html`<select id="${field}" name="${field}"><option value="">${p(S.notChosen)}</option>
+}
+
+/** A `<select>` of those groups, with the current one kept even when Zalo no longer lists it. */
+export function groupPicker(ctx: PageCtx, groups: { id: string; label: string }[], field: string, current: string | undefined): Safe {
+  const { p } = ctx;
+  return html`<select id="${field}" name="${field}"><option value="">${p(S.notChosen)}</option>
 ${groups.map((g) => html`<option value="${g.id}"${g.id === current ? " selected" : ""}>${g.label}</option>`)}
 ${current && !groups.some((g) => g.id === current) ? html`<option value="${current}" selected>${p(S.currentGroup(current))}</option>` : ""}</select>`;
+}
+
+async function groupsSection(ctx: PageCtx): Promise<Safe> {
+  const { t } = ctx;
+  const { machine } = ctx.deps.bot.services;
+  const { groups, error } = await safeGroups(ctx);
+  const picker = (field: string, current: string | undefined): Safe => groupPicker(ctx, groups, field, current);
   const allow = machine.testAllowList;
   return html`<div class="panel"><h3>${t(S.groupsHeading)}</h3>
 <p>${t(S.groupsIntro)}</p>
@@ -359,16 +371,71 @@ ${error ? html`<p class="fix">${t(error)}</p>` : ""}
 ${allow.length === 0 ? html`<p class="muted">${t(S.noExtra)}</p>` : html`<ul>${allow.map((a) => html`<li>${a}</li>`)}</ul>`}</details>`;
 }
 
+/** The dashboard password: set the first one, or change it (the current one is asked for). */
+function passwordSection(ctx: PageCtx): Safe {
+  const { t } = ctx;
+  const isSet = ctx.auth.passwords.isSet();
+  return html`<section id="mat-khau" class="part"><h2>${t(LOGIN.sectionHeading)}</h2>
+<p class="note">${t(isSet ? LOGIN.sectionIntroSet : LOGIN.sectionIntroNone)}</p>
+<form method="post" action="/cai-dat/mat-khau">${hiddenCsrf(ctx.csrf)}
+${isSet ? html`<label for="pwNow">${t(LOGIN.current)}</label><input id="pwNow" type="password" name="current" autocomplete="current-password">` : ""}
+<label for="pwNew">${t(LOGIN.newPassword)}</label><input id="pwNew" type="password" name="password" autocomplete="new-password">
+<label for="pwAgain">${t(LOGIN.again)}</label><input id="pwAgain" type="password" name="again" autocomplete="new-password">
+<div class="row"><button type="submit">${t(isSet ? LOGIN.change : LOGIN.setFirst)}</button></div></form></section>`;
+}
+
+/**
+ * Sets or changes the dashboard password (`back` may send the person to the setup page instead of Cài đặt). A change
+ * needs the current password, counted by the same limit as signing in; this browser gets a new session at once.
+ */
+export function savePasswordFrom(ctx: PageCtx, back: string): { redirect: string; cookies?: string[] } {
+  const { passwords, limit, address } = ctx.auth;
+  const now = ctx.clock.now();
+  if (passwords.isSet()) {
+    const blocked = limit.blockedUntil(address, now);
+    if (blocked) {
+      ctx.flash(LOGIN.wait(formatVn(blocked, "vi").slice(0, 5)), true);
+      return { redirect: back };
+    }
+    if (!limit.take(now)) {
+      ctx.flash(LOGIN.busy, true);
+      return { redirect: back };
+    }
+    if (!passwords.verify(ctx.form.get("current") ?? "")) {
+      limit.failed(address, now);
+      ctx.flash(LOGIN.wrongCurrent, true);
+      return { redirect: back };
+    }
+  }
+  const pw = ctx.form.get("password") ?? "";
+  const problem = passwordProblem(pw, ctx.form.get("again") ?? "");
+  if (problem) {
+    ctx.flash(PASSWORD_PROBLEM[problem], true);
+    return { redirect: back };
+  }
+  passwords.set(pw, now);
+  ctx.log.info({}, "dashboard password set from the admin page");
+  ctx.flash(LOGIN.saved);
+  return { redirect: back, cookies: ctx.auth.sessionCookies() };
+}
+
+const savePassword: Page = {
+  title: LAYOUT.nav.settings,
+  post: (ctx) => savePasswordFrom(ctx, "/cai-dat#mat-khau"),
+};
+
 const settingsMain: Page = {
   title: LAYOUT.nav.settings,
   async get(ctx) {
     const { t } = ctx;
-    const parts: [string, T][] = [["khoa", S.partKeys], ["nhom", S.partGroups], ["nang-cao", S.advancedHeading]];
+    const parts: [string, T][] = [["khoa", S.partKeys], ["nhom", S.partGroups], ["mat-khau", LOGIN.sectionHeading], ["nang-cao", S.advancedHeading]];
     return {
       body: html`<h2>${t(LAYOUT.nav.settings)}</h2>
+<p class="note"><a href="/thiet-lap">${t(SETUP.reopen)}</a>. ${t(SETUP.reopenNote)}</p>
 <nav class="subnav" aria-label="${ctx.p(S.partsLabel)}">${parts.map(([id, label]) => html`<a href="#${id}">${t(label)}</a>`)}</nav>
 ${await keysSection(ctx)}
 <section id="nhom" class="part"><h2>${t(S.partGroups)}</h2>${await groupsSection(ctx)}${await peopleSection(ctx)}</section>
+${passwordSection(ctx)}
 ${advancedSection(ctx)}`,
     };
   },
@@ -423,7 +490,7 @@ const saveKey: Page = {
   },
 };
 
-async function flashTelegramTest(ctx: PageCtx): Promise<void> {
+export async function flashTelegramTest(ctx: PageCtx): Promise<void> {
   const [r] = await ctx.deps.bot.services.alerts.sendTest("telegram");
   if (r?.result === "sent") ctx.flash(S.testAlertSent);
   else if (r?.result === "failed") ctx.flash(S.testAlertFailed(r.error), true);
@@ -518,30 +585,36 @@ const editSetting: Page = {
 const savePeople: Page = {
   title: settingsMain.title,
   async post(ctx) {
-    const m = (await controlMembers(ctx)) ?? { people: [] };
-    const shown = new Set(ctx.form.getAll("member"));
-    const allowed = new Set(m.people.map((x) => x.id));
-    const ticked = new Set(ctx.form.getAll("bql"));
-    const { directory } = ctx.deps.bot.services;
-    let changed = 0;
-    for (const id of shown) {
-      if (!allowed.has(id)) continue;
-      const want = ticked.has(id);
-      if (want === directory.hasRole(id, "bql")) continue;
-      if (want) directory.grantRole(id, "bql");
-      else directory.revokeRole(id, "bql");
-      changed++;
-    }
-    // A holder outside the control group can only lose the role here.
-    for (const id of new Set(ctx.form.getAll("holder"))) {
-      if (allowed.has(id) || ticked.has(id) || !directory.hasRole(id, "bql")) continue;
-      directory.revokeRole(id, "bql");
-      changed++;
-    }
+    const changed = await saveRoles(ctx);
     ctx.flash(changed === 0 ? COMMON.nothingChanged : S.rolesSaved(changed));
     return { redirect: "/cai-dat" };
   },
 };
+
+/** Applies the management ticks of a people form (members of the control group, and holders outside it); returns how many changed. */
+export async function saveRoles(ctx: PageCtx): Promise<number> {
+  const m = (await controlMembers(ctx)) ?? { people: [] };
+  const shown = new Set(ctx.form.getAll("member"));
+  const allowed = new Set(m.people.map((x) => x.id));
+  const ticked = new Set(ctx.form.getAll("bql"));
+  const { directory } = ctx.deps.bot.services;
+  let changed = 0;
+  for (const id of shown) {
+    if (!allowed.has(id)) continue;
+    const want = ticked.has(id);
+    if (want === directory.hasRole(id, "bql")) continue;
+    if (want) directory.grantRole(id, "bql");
+    else directory.revokeRole(id, "bql");
+    changed++;
+  }
+  // A holder outside the control group can only lose the role here.
+  for (const id of new Set(ctx.form.getAll("holder"))) {
+    if (allowed.has(id) || ticked.has(id) || !directory.hasRole(id, "bql")) continue;
+    directory.revokeRole(id, "bql");
+    changed++;
+  }
+  return changed;
+}
 
 /** After the control pin moved: names the management holders who are not in the new group (only from a member list that was read). */
 async function flashStrays(ctx: PageCtx, control: string): Promise<void> {
@@ -560,64 +633,68 @@ async function flashStrays(ctx: PageCtx, control: string): Promise<void> {
 const saveGroups: Page = {
   title: settingsMain.title,
   async post(ctx) {
-    const control = ctx.form.get("controlGroupId") ?? "";
-    const test = ctx.form.get("testGroupId") ?? "";
-    if (control !== "" && control === test) {
-      ctx.flash(S.sameGroup, true);
-      return { redirect: "/cai-dat" };
-    }
-    const { machine } = ctx.deps.bot.services;
-    if (control === (machine.controlGroupId ?? "") && test === (machine.testGroupId ?? "")) {
-      ctx.flash(COMMON.nothingChanged);
-      return { redirect: "/cai-dat" };
-    }
-    let listed: Map<string, { name: string; memberCount: number }>;
-    try {
-      listed = new Map((await ctx.deps.channel.listGroups()).map((g) => [g.id, { name: g.name, memberCount: g.memberCount }]));
-    } catch {
-      ctx.flash(S.groupsNotRead, true);
-      return { redirect: "/cai-dat" };
-    }
-    for (const id of [control, test]) {
-      if (id !== "" && !listed.has(id) && id !== machine.controlGroupId && id !== machine.testGroupId) {
-        ctx.flash(S.groupNotListed, true);
-        return { redirect: "/cai-dat" };
-      }
-      // A group with parents or students is never pinned, whatever the form says.
-      const k = id === "" ? undefined : kindOf(ctx, id, listed.get(id)?.name);
-      if (k && FAMILY_KINDS.has(k.kind)) {
-        ctx.flash(PICK.refused(listed.get(id)?.name ?? ctx.deps.bot.services.directory.group(id)?.name ?? id, k.label), true);
-        return { redirect: "/cai-dat" };
-      }
-    }
-    if (!confirmed(ctx)) {
-      ctx.flash(PICK.needsWord, true);
-      return { redirect: "/cai-dat" };
-    }
-    const controlChanged = control !== "" && control !== machine.controlGroupId;
-    try {
-      updateMachineYaml(ctx.deps.dataDir, { controlGroupId: control || undefined, testGroupId: test || undefined });
-    } catch (err) {
-      ctx.log.error({ err }, "machine.yaml could not be written");
-      ctx.flash(S.machineYamlFailed, true);
-      return { redirect: "/cai-dat" };
-    }
-    // The bot reads these from the same object on every message, so both apply now. Only the test-mode allow-list is
-    // built at start-up, so with test mode on the test group joins it after a restart.
-    if (test) machine.testGroupId = test;
-    else delete machine.testGroupId;
-    if (control) machine.controlGroupId = control;
-    else delete machine.controlGroupId;
-    const chosen = (id: string): T => {
-      const g = listed.get(id);
-      return id === "" ? S.notChosen : g ? PICK.chosen(g.name, g.memberCount) : same(`“${ctx.deps.bot.services.directory.group(id)?.name ?? id}”`);
-    };
-    ctx.flash(PICK.saved(chosen(control), chosen(test)));
-    if (machine.testMode && test !== "") ctx.flash(PICK.testModeRestart);
-    if (controlChanged) await flashStrays(ctx, control);
+    await applyGroups(ctx, { requireWord: true });
     return { redirect: "/cai-dat" };
   },
 };
+
+/**
+ * Pins the control and test groups from the form (`controlGroupId`, `testGroupId`), with every check the page makes:
+ * never one group for both, only a group Zalo lists, never a family group, and the typed word when `requireWord`
+ * (the setup page's first choice has nothing to protect yet). Says what happened in a flash; true when saved.
+ */
+export async function applyGroups(ctx: PageCtx, o: { requireWord: boolean }): Promise<boolean> {
+  const control = ctx.form.get("controlGroupId") ?? "";
+  const test = ctx.form.get("testGroupId") ?? "";
+  const fail = (x: T): false => {
+    ctx.flash(x, true);
+    return false;
+  };
+  if (control !== "" && control === test) return fail(S.sameGroup);
+  const { machine } = ctx.deps.bot.services;
+  if (control === (machine.controlGroupId ?? "") && test === (machine.testGroupId ?? "")) {
+    ctx.flash(COMMON.nothingChanged);
+    return false;
+  }
+  let listed: Map<string, { name: string; memberCount: number }>;
+  try {
+    listed = new Map((await ctx.deps.channel.listGroups()).map((g) => [g.id, { name: g.name, memberCount: g.memberCount }]));
+  } catch {
+    return fail(S.groupsNotRead);
+  }
+  for (const id of [control, test]) {
+    if (id !== "" && !listed.has(id) && id !== machine.controlGroupId && id !== machine.testGroupId) {
+      return fail(S.groupNotListed);
+    }
+    // A group with parents or students is never pinned, whatever the form says.
+    const k = id === "" ? undefined : kindOf(ctx, id, listed.get(id)?.name);
+    if (k && FAMILY_KINDS.has(k.kind)) {
+      return fail(PICK.refused(listed.get(id)?.name ?? ctx.deps.bot.services.directory.group(id)?.name ?? id, k.label));
+    }
+  }
+  if (o.requireWord && !confirmed(ctx)) return fail(PICK.needsWord);
+  const controlChanged = control !== "" && control !== machine.controlGroupId;
+  try {
+    updateMachineYaml(ctx.deps.dataDir, { controlGroupId: control || undefined, testGroupId: test || undefined });
+  } catch (err) {
+    ctx.log.error({ err }, "machine.yaml could not be written");
+    return fail(S.machineYamlFailed);
+  }
+  // The bot reads these from the same object on every message, so both apply now. Only the test-mode allow-list is
+  // built at start-up, so with test mode on the test group joins it after a restart.
+  if (test) machine.testGroupId = test;
+  else delete machine.testGroupId;
+  if (control) machine.controlGroupId = control;
+  else delete machine.controlGroupId;
+  const chosen = (id: string): T => {
+    const g = listed.get(id);
+    return id === "" ? S.notChosen : g ? PICK.chosen(g.name, g.memberCount) : same(`“${ctx.deps.bot.services.directory.group(id)?.name ?? id}”`);
+  };
+  ctx.flash(PICK.saved(chosen(control), chosen(test)));
+  if (machine.testMode && test !== "") ctx.flash(PICK.testModeRestart);
+  if (controlChanged) await flashStrays(ctx, control);
+  return true;
+}
 
 export const settingsRoutes: Record<string, Page> = {
   "/cai-dat": settingsMain,
@@ -627,4 +704,5 @@ export const settingsRoutes: Record<string, Page> = {
   "/cai-dat/sua": editSetting,
   "/cai-dat/nguoi": savePeople,
   "/cai-dat/nhom": saveGroups,
+  "/cai-dat/mat-khau": savePassword,
 };

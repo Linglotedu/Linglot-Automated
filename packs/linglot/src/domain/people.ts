@@ -11,7 +11,7 @@ export type WorkingHours = { from: string; to: string };
 export type Unreachable = { personId: string; since: Date };
 
 /** Working hours of a person nobody set them for (feature architecture §3.2). */
-export const DEFAULT_HOURS: WorkingHours = { from: "08:00", to: "21:30" };
+export const DEFAULT_HOURS: WorkingHours = { from: "06:00", to: "23:30" };
 
 /** Roles that make a person staff of every class. */
 const STAFF_EVERYWHERE = new Set(["bql", "admin", "staff", "chuyen_mon"]);
@@ -33,7 +33,7 @@ export class People {
   private readonly classes: Pick<ClassStore, "get">;
   private readonly defaultHours: () => WorkingHours;
 
-  /** `defaultHours`: the hours of a person nobody set them for (the setting `staff.defaultHours`); 08:00–21:30 when absent. */
+  /** `defaultHours`: the hours of a person nobody set them for (the setting `staff.defaultHours`); 06:00–23:30 when absent. */
   constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "hasRole" | "rolesOf">; classes: Pick<ClassStore, "get">; defaultHours?: () => WorkingHours }) {
     this.db = o.db;
     this.clock = o.clock;
@@ -92,7 +92,7 @@ export class People {
     return this.holders("bql", "");
   }
 
-  /** The working hours of a person, HH:mm Vietnam time; the default hours (08:00–21:30) until someone sets them. */
+  /** The working hours of a person, HH:mm Vietnam time; the default hours (06:00–23:30) until someone sets them. */
   hours(zaloId: string): WorkingHours {
     const r = this.db.prepare("SELECT from_hm, to_hm FROM p_linglot_staff_hours WHERE person_id = ?").get(zaloId) as { from_hm: string; to_hm: string } | undefined;
     if (r) return { from: r.from_hm, to: r.to_hm };

@@ -23,7 +23,7 @@ lời của người đó cho gia đình, giữ nguyên từng chữ. Tin phụ 
   `watchAfterMinutes` (120) phút làm việc chưa có ai trả lời (nhân viên, người dùng tài khoản, hay Vinh) thì được chuyển cho
   TA, GV của lớp, kèm câu chờ trong nhóm riêng (nhóm lớp thì không nói gì). Câu hỏi đã chuyển mà thêm `escalateAfterMinutes`
   (120) phút làm việc chưa ai trả lời thì Vinh hỏi ban quản lý, một lần. Giờ làm việc là giờ của GV lớp (mặc định
-  08:00–21:30); ngoài giờ đó không có gì được chuyển.
+  06:00–23:30); ngoài giờ đó không có gì được chuyển.
 - Chỉ tin **hỏi** mới được theo dõi (có dấu hỏi, "không ạ", "khi nào", "cho em hỏi", "nhờ cô"…); "dạ em cảm ơn", "ok ạ",
   ảnh bài nộp thì không. Vinh chỉ ghi lúc tin đến và người gửi, không lưu nội dung tin; khi chuyển, nội dung lấy từ kho tin
   nếu quy định đồng ý cho lưu (`archive.familyText`), nếu không thì thầy cô xem trong nhóm.
@@ -34,7 +34,7 @@ lời của người đó cho gia đình, giữ nguyên từng chữ. Tin phụ 
 - Điều 3.3, Điều 9.3: trả lời tin nhắn phụ huynh kịp thời.
 - Điều 12.4: vấn đề vượt thẩm quyền chuyển GV/BQL.
 - Kịch bản `docs/design/2026-12-20-vinh-scenarios.md` §1 (dòng báo nghỉ, xin gia hạn, nói đã nộp, học phí, đổi lớp), §7
-  (người lạ), §8.A, §8.E; thiết kế `docs/design/2026-12-18-feature-architecture.md` §4.6–§4.7.
+  (người lạ), §8.A, §8.E; thiết kế `docs/archive/2026-12-18-feature-architecture.md` §4.6–§4.7.
 
 ## Lệnh
 
@@ -63,7 +63,7 @@ Cho gia đình (trong nhóm riêng):
 - `noticed-dispute`: "Dạ em nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại anh/chị ạ." / "I have asked the class's
   teacher to check again right away and will get back to you."
 - `relay`: "Dạ thầy cô lớp B2.2 nhắn anh/chị: “Có, thứ 6 20h.”" / "The teacher of B2.2 says: “Có, thứ 6 20h.”" (ban quản lý
-  trả lời thì "cô phụ trách" / "The person in charge"). Lời thầy cô giữ nguyên từng chữ. Sau 21:30 tin chờ đến 07:00.
+  trả lời thì "cô phụ trách" / "The person in charge"). Lời thầy cô giữ nguyên từng chữ. Trong giờ im lặng (mặc định 23:30–06:00) tin chờ đến hết giờ im lặng.
 
 Cho thầy cô (tin nhắn riêng):
 - `ask`: "Câu hỏi của gia đình trong nhóm riêng của Phạm Minh Hiền (lớp B2.2), lúc 19:40 22/12: “…” Các tin trước đó: … Anh/chị
@@ -72,7 +72,7 @@ Cho thầy cô (tin nhắn riêng):
 - `escalate` (cho ban quản lý): "Chưa có ai trả lời #H3 (2 người đã được hỏi), nên em hỏi anh/chị." rồi như `ask`.
 - `notice` (báo nghỉ, báo lý do): "Gia đình báo nghỉ học trong nhóm riêng của … lúc …: “…” Em tạm dừng nhắc bài cho bạn
   đến …".
-- `relayed`: "Dạ em đã gửi lời anh/chị vào nhóm riêng của … (sau giờ im lặng, tin đi lúc 07:00 23/12)."
+- `relayed`: "Dạ em đã gửi lời anh/chị vào nhóm riêng của … (sau giờ im lặng, tin đi lúc 06:00 23/12)."
 - `relay-voiceless`: "Em chưa được nhắn trong … (công tắc trả lời gia đình đang tắt), nên chưa gửi gì. Anh/chị nhắn trực
   tiếp cho gia đình giúp em nhé."
 - `unanswered`, `unanswered-none`: danh sách tin đang chờ / "Hiện không có tin nào của gia đình đang chờ trả lời."

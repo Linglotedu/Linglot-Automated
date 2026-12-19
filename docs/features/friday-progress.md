@@ -19,7 +19,7 @@ sáng thứ 2).
 Mỗi phút Vinh xem việc đến giờ (việc `tick`). Mỗi lớp mỗi tuần một bảng, kể cả khi máy khởi động lại; quá giờ đóng thì bỏ,
 không đăng muộn, và bản tin sáng ghi "bảng tiến độ nộp bài thứ 6" bị bỏ qua.
 
-- **Thứ 6, 19:00** (`postAt`), còn đăng được đến **21:00** (`until`, trước giờ im lặng 21:30).
+- **Thứ 6, 19:00** (`postAt`), còn đăng được đến **21:00** (`until`, trước giờ im lặng).
 - Chỉ lớp đang hoạt động có kế hoạch tuần **đã đăng** và có ít nhất một bài đến hạn trước hết thứ 7. Chưa đăng kế hoạch thì
   không có bảng (gia đình chưa được báo bài nào, nên không ghi ❌ cho bài đó).
 - **Cột**: các bài của kế hoạch tuần đến hạn trước hết thứ 7, chỉ các loại bài Vinh nhận được (cài đặt `kinds`, mặc định
@@ -37,7 +37,7 @@ không đăng muộn, và bản tin sáng ghi "bảng tiến độ nộp bài th
 
 - Quy trình trợ giảng 4; Điều 14.1: thứ Sáu TA gửi thống kê tạm thời tiến trình làm bài lên nhóm chính để HS biết bài còn
   thiếu và bổ sung kịp thời.
-- Thiết kế `docs/design/2026-12-18-feature-architecture.md` §4.4 (không có điểm; chỉ bài đến hạn trước hết thứ 7; chỉ loại
+- Thiết kế `docs/archive/2026-12-18-feature-architecture.md` §4.4 (không có điểm; chỉ bài đến hạn trước hết thứ 7; chỉ loại
   bài bot nhận được; bạn nộp đủ đứng đầu), §1.2 (lớp có TA người: không đăng trùng); kịch bản
   `docs/design/2026-12-20-vinh-scenarios.md` §3 (bạn tạm dừng ghi "–"), §4 ("Em đăng bảng thứ 6 rồi nhé").
 

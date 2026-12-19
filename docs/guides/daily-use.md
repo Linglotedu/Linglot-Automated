@@ -206,7 +206,7 @@ Trial phase: messages go to the test group only.
 
 "Bot status", "Trạng thái" or "Tình hình bot" work too.
 
-When something is waiting, the bot adds a line for each, for example "Waiting for approval: #A3.", "1 broadcast held for the morning: 2 group(s), sending at 07:00 22/12.", "Broadcast in progress: 3/10 group(s) have received it." and "Sending is stopped (since 14:05 21/12)…". No such line means nothing is waiting.
+When something is waiting, the bot adds a line for each, for example "Waiting for approval: #A3.", "1 broadcast held for the morning: 2 group(s), sending at 06:00 22/12.", "Broadcast in progress: 3/10 group(s) have received it." and "Sending is stopped (since 14:05 21/12)…". No such line means nothing is waiting.
 
 ### Asking what was sent today
 
@@ -264,7 +264,7 @@ Instead of class codes you can write "all main groups" (or "tất cả nhóm ch�
 
 **Trial phase.** For now the bot may only send to the test group. If you address class groups, the preview still shows everything, but on approval the bot answers "Trial phase: messages go to the test group only. This message was not sent." To try it for real, type `Send to groups test group: The bot is testing this afternoon.`
 
-**Late in the day.** Between 21:30 and 07:00 the bot sends nothing to groups with parents and students. If an approval comes too late, the bot says "There is not enough time to finish sending before 21:30, so I am holding the approved message and will start sending at 07:00. Type "cancel held" if it should not go out." To drop it, type `Cancel held`; the bot answers "Cancelled 1 held message(s)."
+**Late in the day.** Between 23:30 and 06:00 the bot sends nothing to groups with parents and students. If an approval comes too late, the bot says "There is not enough time to finish sending before 23:30, so I am holding the approved message and will start sending at 06:00. Type "cancel held" if it should not go out." To drop it, type `Cancel held`; the bot answers "Cancelled 1 held message(s)."
 
 A previewed message cannot be edited. To change the wording, answer "no" to cancel it and type a new command.
 
@@ -323,6 +323,23 @@ Details: [how Vinh behaves](../design/2026-12-19-vinh-conduct.md).
   it from there. Switching it off makes Vinh silent again in every family group at once.
 - **Tone**: easy-going with staff; polite and professional with parents; firm with students, with a light tease now and
   then, never about grades or weaknesses in front of others.
+
+### Chatting with Vinh
+
+Name Vinh, tag @Linglot or write to him directly to greet him, thank him or ask how he is ("cảm ơn Vinh nhé", "what are
+you up to, Vinh?"): Vinh answers with one or two short, natural sentences, as a busy staff member (always in the middle
+of some centre work, "I'll eat later"). Staff talking to each other in the control group without calling Vinh get no
+reply from him.
+
+- A question that needs information (a schedule, a fee, a grade, homework, a day off) that no command answers: Vinh only
+  says "Let me check and get back to you" and posts an alert in the control group so a person answers. Vinh never makes
+  up information or promises anything (refunds, schedule changes, days off).
+- Vinh does not chat when the real person typed in that conversation in the last 10 minutes, while sending is stopped,
+  in quiet hours towards parents, or when the AI is unavailable. Per chat: at most one line every 2 minutes and 20 a day.
+- For now Vinh chats only in the control group, the test group and staff direct messages; class and family groups follow
+  with the parent-facing features.
+- To switch it off or adjust it: **Settings**, scope **chat** ("Vinh makes small talk", time between two lines, lines per
+  day, longest reply).
 
 ## Answering #A codes (approvals)
 

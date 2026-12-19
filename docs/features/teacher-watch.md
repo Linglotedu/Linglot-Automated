@@ -88,7 +88,7 @@ bot điền giúp từ báo cáo không.
 - Quy trình giáo viên, bước 3: "Gửi báo cáo buổi học trong vòng 3h sau dạy"; bước 4: "Gửi kèm bài tập Workbook khi gửi
   báo cáo buổi dạy". Điều 22: "Gửi báo cáo buổi học muộn (quá 3 giờ sau buổi dạy)"; Điều 19 b. Điều 6.2: báo cáo kèm
   Record.
-- Thiết kế tính năng §3.5 và §1.7 (`docs/design/2026-12-18-feature-architecture.md`).
+- Thiết kế tính năng §3.5 và §1.7 (`docs/archive/2026-12-18-feature-architecture.md`).
 - Gửi link cố định của lớp thay GV: chờ cô Hà trả lời F-8; trong lúc chờ, cài đặt này tắt và chỉ Tri đổi được.
 
 ## Lệnh

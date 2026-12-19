@@ -42,7 +42,7 @@ kê thứ 2, nhắc nộp bài, đọc điểm K12) dùng các bài nộp này.
 
 - Điều 14: học sinh nạp bài muộn nhất tối thứ 7 hàng tuần.
 - Quy trình trợ giảng 3 (đốc thúc học sinh hoàn thành bài tập trong tuần) và 6 (chấm, trả bài: cần biết bài nào đã nhận).
-- Thiết kế tính năng §4.1 (`docs/design/2026-12-18-feature-architecture.md`) và kịch bản §2, §3, §8.B
+- Thiết kế tính năng §4.1 (`docs/archive/2026-12-18-feature-architecture.md`) và kịch bản §2, §3, §8.B
   (`docs/design/2026-12-20-vinh-scenarios.md`).
 
 ## Lệnh

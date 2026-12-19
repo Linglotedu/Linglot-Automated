@@ -36,7 +36,8 @@ async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unkn
     pack: createLinglotPack(),
     start: o.at ?? vnDate(2026, 12, 22, 10, 0),
     modes: { ...o.modes, [FEATURE]: o.mode ?? "auto" },
-    settings: { "pipeline.familyReplies": true, ...o.settings },
+    // The hours these scenarios were written for: quiet 21:30–07:00, staff working 08:00–21:30.
+    settings: { "pipeline.familyReplies": true, "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00", "staff.defaultHours": { from: "08:00", to: "21:30" }, ...o.settings },
     heartbeatMs: 3_600_000,
   });
   const t = tb;

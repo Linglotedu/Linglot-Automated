@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as tar from "tar";
 import type { AlertInput } from "../alerts/alerts.js";
 import { openDatabase, type Db } from "../db/database.js";
-import { createBackup, isMoved, prepareMove, restoreBackup, sweepStaging, type MoveHost } from "./backup.js";
+import { ADMIN_PASSWORD_FILE, ADMIN_RESET_CODE_FILE, createBackup, EXCLUDED_CONFIG, isMoved, prepareMove, restoreBackup, sweepStaging, type MoveHost } from "./backup.js";
 import { decryptFile, encryptFile, WrongPassphraseError } from "./crypto.js";
 import { createNightlyBackup } from "./nightly.js";
 import { loadMachineConfig } from "../settings/machine-config.js";
@@ -73,6 +73,27 @@ describe("backup and restore", () => {
     writeFileSync(join(dest, "config", "machine.yaml"), "host: windows-service\n");
     await restoreBackup({ clock: realClock, file: out, dataDir: dest, force: true });
     expect(loadMachineConfig(dest).adminPort).toBe(47800);
+  });
+
+  it("never packs or restores the machine's own files: dashboard password, reset code, secrets and their key", async () => {
+    for (const f of EXCLUDED_CONFIG) writeFileSync(join(src, "config", f), `SRC-${f}`);
+    expect([...EXCLUDED_CONFIG]).toEqual(expect.arrayContaining([ADMIN_PASSWORD_FILE, ADMIN_RESET_CODE_FILE, "secrets.json", "secrets.key"]));
+    const out = join(root, "b.tar.gz");
+    await createBackup({ dataDir: src, outFile: out, includeMedia: false, db, clock: testClock });
+    const names: string[] = [];
+    await tar.t({ file: out, onReadEntry: (e) => void names.push(e.path) });
+    for (const f of EXCLUDED_CONFIG) expect(names.some((n) => n.endsWith(`config/${f}`))).toBe(false);
+    // An archive that carries them anyway (made by hand) leaves this machine's own files alone.
+    const st = mkdtempSync(join(root, "st-"));
+    await tar.x({ file: out, cwd: st });
+    for (const f of EXCLUDED_CONFIG) writeFileSync(join(st, "config", f), "FROM-ARCHIVE");
+    const forged = join(root, "forged.tar.gz");
+    await tar.c({ gzip: true, file: forged, cwd: st }, readdirSync(st));
+    mkdirSync(join(dest, "config"), { recursive: true });
+    writeFileSync(join(dest, "config", ADMIN_PASSWORD_FILE), "MINE");
+    await restoreBackup({ clock: realClock, file: forged, dataDir: dest, force: true });
+    expect(readFileSync(join(dest, "config", ADMIN_PASSWORD_FILE), "utf8")).toBe("MINE");
+    for (const f of [ADMIN_RESET_CODE_FILE, "secrets.json", "secrets.key"]) expect(existsSync(join(dest, "config", f))).toBe(false);
   });
 
   it("round-trips db rows and config in a path with spaces and Vietnamese, without secrets", async () => {

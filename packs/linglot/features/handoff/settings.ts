@@ -2,7 +2,7 @@ import { z } from "zod";
 
 /**
  * Handing family messages to people (feature architecture §4.6–§4.7). Times are minutes of working time: only the hours
- * of the class's GV count (staff working hours, 08:00–21:30 by default).
+ * of the class's GV count (staff working hours, 06:00–23:30 by default).
  */
 export const handoffSettingsSchema = z.object({
   /** A family member's question in a family or class group with no reply from staff or Vinh for this long goes to a person. */

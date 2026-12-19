@@ -1,5 +1,6 @@
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { adminCommand } from "./admin-cmd.js";
 import { backup, restore } from "./backup.js";
 import { check } from "./check.js";
 import type { Command, Flags } from "./common.js";
@@ -13,7 +14,7 @@ import { simulate } from "./simulate.js";
 import { start } from "./start.js";
 
 const COMMANDS: Record<string, Command> = {
-  start, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings,
+  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings,
 };
 
 export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
@@ -29,6 +30,8 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   simulate --phase 1 [--weeks 1|2]                                mô phỏng ngắn Giai đoạn 1 trên kênh giả
   simulate --phase 2 [--weeks 1-4]                                mô phỏng tháng Giai đoạn 2 trên kênh giả (3 lớp)
   settings reset <phạm vi.đường dẫn> [--class <lớp>]              bỏ giá trị riêng của một cài đặt (cho Tri)
+  admin set-password                                              đặt mật khẩu Bảng điều khiển (gõ trên máy này)
+  admin reset-password                                            in mã một lần để đặt lại mật khẩu (quên mật khẩu)
 Mọi lệnh nhận --data <thư mục> để chọn thư mục dữ liệu.`;
 
 /** Parses the command line and runs the command. Returns the exit code; never calls process.exit. */

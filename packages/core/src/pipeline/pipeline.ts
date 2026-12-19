@@ -8,7 +8,8 @@ import type { AddressMode, NaturalInput, NaturalOutcome } from "../commands/natu
 import type { ActionSummary } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
 import { toneFor } from "../i18n/tone.js";
-import { humanTopic, type HumanTopic } from "./conduct.js";
+import { humanTopic, needsHuman, type HumanTopic } from "./conduct.js";
+import { ChatLimiter, ChatMemory, chatSettingsOf, isSmallTalk, looksEnglish, type ChatDraft, type ChatRequest } from "./chat.js";
 import { foldVi } from "../time/normalize-vi.js";
 import type { Requester } from "../commands/types.js";
 import type { Directory, GroupRecord } from "../directory/directory.js";
@@ -69,6 +70,13 @@ export type PipelineDeps = {
    * the indicator never throws. Without it nothing is shown.
    */
   typing?: { start(threadId: string, threadKind: "user" | "group"): () => void };
+  /** Casual conversation (pipeline/chat.ts): writes Vinh's short reply. Without it a conversational message gets no reply. */
+  chat?: { write(r: ChatRequest): Promise<ChatDraft> };
+  /**
+   * Could a message to this thread go out now (the dispatcher's `typingAllowed`: not held, not "dừng gửi", on the test
+   * allow-list, not quiet hours toward families)? Chat is said only then, never queued for later. Without it: yes.
+   */
+  speakable?: (threadId: string, threadKind: "user" | "group") => boolean;
   /** The similarity thresholds and how long a "Did you mean…?" waits (setting scope `commands`). */
   fuzzy?: () => FuzzyThresholds & { minutes: number };
   /** The core's templates folder (the bundle's `assets/templates`); default: this package's folder. */
@@ -190,6 +198,9 @@ export class Pipeline {
   private readonly suggestions = new Map<string, PendingSuggestion>();
   /** When each person's last question in a thread closed or expired: a later yes to the bot is told so, once. */
   private readonly closedAt = new Map<string, number>();
+  /** Chat replies per thread (cooldown, daily cap) and the last lines of each conversation with Vinh, in memory. */
+  private readonly chatLimit = new ChatLimiter();
+  private readonly chatMemory = new ChatMemory(3);
 
   /** Closes this person's open question (if any), remembering when, for one "it has closed" reply. */
   private closeSuggestion(key: string): void {
@@ -653,8 +664,13 @@ export class Pipeline {
       text: (e.text ?? "").normalize("NFC"), roles, threadKind: cls, allowed, mode, persona: o.persona, startsWithName: leadingName(e.text, o.names) !== undefined,
       tone: toneFor(audience, personaOf(this.d.settings), e.senderId),
       ...(ownClass !== undefined ? { ownClass } : {}),
+      // Chat only where the account speaks, outside family groups only with someone it knows (never a stranger or a bot),
+      // and never while an approval or question waits for this person here: their messages are answers to it.
+      chat: this.d.chat !== undefined && o.voiced && chatSettingsOf(this.d.settings).enabled && (family || o.rank !== "unknown")
+        && this.d.asks.openFor?.(e.threadId, e.senderId) !== true,
     });
-    if (!out) return !family && (mode === "direct" || mode === "named") ? "fallback" : "done";
+    // Without the AI a plain "cảm ơn Vinh" or "chào em" gets silence, never the list of commands.
+    if (!out) return !family && (mode === "direct" || mode === "named") && !isSmallTalk(e.text ?? "") ? "fallback" : "done";
     if (out.kind === "none") {
       if (family) return "done";
       if (mode === "direct") return "fallback";
@@ -667,6 +683,10 @@ export class Pipeline {
       return "done";
     }
     if (o.humanHere && !(out.kind === "run" && mayRun(out.action))) return "done";
+    if (out.kind === "chat") {
+      await this.chat(e, cls, o, out.facts, audience);
+      return "done";
+    }
     // The access table first: the same as for a typed command; in a family group nothing else is ever said.
     if (out.kind === "run" || out.kind === "ask" || out.kind === "confirm") {
       const command = out.kind === "confirm" ? out.command : out.kind === "ask" ? out.label : stripLeadingName(e.text ?? "", o.names);
@@ -717,6 +737,68 @@ export class Pipeline {
         this.answerUnknown(e, stripLeadingName(e.text ?? "", o.names), allowed, { addressed: true, help: true, names: o.names });
         return "done";
     }
+  }
+
+  /**
+   * Casual conversation with Vinh (vinh-conduct §5). Silent unless every guard holds: chat on, a thread the account
+   * speaks in, nobody behind the account typing here, a message that could go out now (not "dừng gửi", not quiet hours
+   * toward families, on the allow-list), nothing a person must answer (money, complaints, heat), a person the account
+   * knows outside family groups (never another bot or a stranger), and this thread's cooldown and daily cap. A question
+   * that needs facts or a decision gets "I'll check and get back to you" and an alert for a person; the writer's reply
+   * is screened in code (screenChatReply) before it is sent.
+   */
+  private async chat(
+    e: IncomingEvent, cls: ThreadClass, o: { voiced: boolean; humanHere: boolean; rank: Rank; persona: string; group: GroupRecord | null },
+    facts: boolean, audience: ToneAudience,
+  ): Promise<void> {
+    const s = chatSettingsOf(this.d.settings);
+    const text = (e.text ?? "").normalize("NFC");
+    const quiet = (why: string): void => this.d.log.info({ threadId: e.threadId, why }, "chat: no reply");
+    if (!this.d.chat || !s.enabled || !o.voiced || o.humanHere) return quiet("off or not here");
+    if (needsHuman(text)) return quiet("needs a person");
+    if (o.rank === "unknown" && !isFamilyPlace(cls)) return quiet("unknown sender");
+    if (this.d.speakable && !this.d.speakable(e.threadId, e.threadKind)) return quiet("cannot speak now");
+    const now = this.d.clock.now();
+    // One daily cap per place: `qa.chatPerDay` in a family group (per class), `chat.dailyPerThread` everywhere else.
+    const limits = isFamilyPlace(cls) ? { cooldownSeconds: s.cooldownSeconds, dailyPerThread: this.d.settings.effective<QaSettings>("qa", o.group?.classId).chatPerDay } : s;
+    if (!this.chatLimit.may(e.threadId, now, limits)) return quiet("cooldown or daily cap");
+    const lang = looksEnglish(text) ? "en" : "vi";
+    const persona = personaOf(this.d.settings);
+    let draft: ChatDraft = { kind: "check" };
+    if (!facts) {
+      draft = await this.d.chat.write({
+        text, audience, tone: toneFor(audience, persona, e.senderId), persona: persona.name, lang,
+        history: this.chatMemory.recent(e.threadId), maxChars: s.maxChars,
+      });
+    }
+    if (draft.kind === "silent") return quiet(draft.why);
+    // The person may have taken over, or a reply gone out, while the writer worked.
+    if (this.humanActive(e.threadId) || !this.chatLimit.may(e.threadId, this.d.clock.now(), limits)) return quiet("overtaken");
+    const reply = draft.kind === "reply" ? draft.text : this.core("chat-check", {})[lang];
+    this.chatLimit.note(e.threadId, this.d.clock.now());
+    this.chatMemory.add(e.threadId, { from: "person", text });
+    this.chatMemory.add(e.threadId, { from: "me", text: reply });
+    this.d.outbox.enqueue(
+      { threadId: e.threadId, threadKind: e.threadKind, text: reply },
+      { priority: 1, idempotencyKey: `chat:${e.msgId}`, feature: "core-pipeline", correlationId: `msg:${e.msgId}`, reader: { audience, zaloId: e.senderId } },
+    );
+    this.d.log.info({ threadId: e.threadId, outcome: draft.kind }, "chat: replied");
+    if (draft.kind === "check") this.handToCheck(e, cls, o.group, o.persona);
+  }
+
+  /** A question Vinh answered with "I'll check": an info alert so a person follows up. Never the message text. */
+  private handToCheck(e: IncomingEvent, cls: ThreadClass, group: GroupRecord | null, name: string): void {
+    const where = cls === "dm" ? `${e.senderName || e.senderId} (tin nhắn riêng)` : `${group?.name ?? e.threadId}, ${e.senderName || e.senderId}`;
+    const whereEn = cls === "dm" ? `${e.senderName || e.senderId} (direct message)` : `${group?.name ?? e.threadId}, ${e.senderName || e.senderId}`;
+    this.d.events
+      .emit("alert.raised", {
+        level: "info", key: `chat-check:${e.threadId}:${e.msgId}`,
+        titleVi: `${name} đã hẹn kiểm tra rồi báo lại`,
+        detailVi: `Có người hỏi một việc ${name} chưa có thông tin (lịch, học phí, điểm, ngày…): ${where}. Nhờ anh chị xem tin và trả lời giúp.`,
+        titleEn: `${name} promised to check and reply`,
+        detailEn: `Someone asked about something ${name} has no information on (a schedule, a fee, a grade, a date…): ${whereEn}. Please read the message and answer.`,
+      })
+      .catch(() => undefined);
   }
 
   private fuzzy(): FuzzyThresholds & { minutes: number } {

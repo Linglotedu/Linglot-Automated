@@ -29,7 +29,7 @@ An 80"). Ảnh không đọc chắc được thì Vinh không đoán: giáo viê
 - Điều 16: tiêu chí K12 (tỷ lệ câu đúng; làm thêm câu vẫn ghi kết quả thực tế), Shadowing (ghi đủ điểm trên app), vở ghi
   (chỉ nhận xét trường hợp đặc biệt: Vinh chỉ đề xuất "Đầy đủ", nhận xét khác do GV).
 - Quy trình trợ giảng 7 (thống kê thứ 2).
-- Thiết kế tính năng §4.2 (`docs/design/2026-12-18-feature-architecture.md`) và kịch bản §2, §3
+- Thiết kế tính năng §4.2 (`docs/archive/2026-12-18-feature-architecture.md`) và kịch bản §2, §3
   (`docs/design/2026-12-20-vinh-scenarios.md`).
 
 ## Lệnh

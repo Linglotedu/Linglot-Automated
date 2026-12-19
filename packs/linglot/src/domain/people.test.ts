@@ -83,18 +83,18 @@ describe("People.isStaffOf and gvOf", () => {
 });
 
 describe("People.hours", () => {
-  it("defaults to 08:00-21:30 and keeps what is set", () => {
-    expect(people.hours("gv-lan")).toEqual({ from: "08:00", to: "21:30" });
+  it("defaults to 06:00-23:30 and keeps what is set", () => {
+    expect(people.hours("gv-lan")).toEqual({ from: "06:00", to: "23:30" });
     people.setHours("gv-lan", "13:00", "22:00", "bql-ha");
     people.setHours("gv-lan", "14:00", "22:00", "bql-ha");
     expect(people.hours("gv-lan")).toEqual({ from: "14:00", to: "22:00" });
-    expect(people.hours("ta-minh")).toEqual({ from: "08:00", to: "21:30" });
+    expect(people.hours("ta-minh")).toEqual({ from: "06:00", to: "23:30" });
   });
 
   it("refuses a time that is not HH:mm and an end before the start", () => {
     expect(() => people.setHours("gv-lan", "8h", "21:30", "bql-ha")).toThrow();
     expect(() => people.setHours("gv-lan", "22:00", "08:00", "bql-ha")).toThrow(/before/);
-    expect(people.hours("gv-lan")).toEqual({ from: "08:00", to: "21:30" });
+    expect(people.hours("gv-lan")).toEqual({ from: "06:00", to: "23:30" });
   });
 });
 

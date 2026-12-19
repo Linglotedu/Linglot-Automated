@@ -10,8 +10,15 @@ import { writeRestoredMarker } from "./after-restore.js";
 import { decryptFile, encryptFile, isEncryptedBackup } from "./crypto.js";
 
 const DB_REL = join("db", "linglot.sqlite");
-/** Never packed: they are tied to this machine (DPAPI) or are regenerated. */
-const EXCLUDED_CONFIG = new Set(["secrets.enc", "admin-token"]);
+/** The dashboard password (scrypt hash) and its one-time reset code, in `config/`: the admin page writes them. */
+export const ADMIN_PASSWORD_FILE = "admin-password";
+export const ADMIN_RESET_CODE_FILE = "admin-reset-code";
+/**
+ * Never packed and never restored: they belong to this machine (secrets protected by DPAPI or a key of this machine,
+ * the admin token, the dashboard password and its reset code). Secrets travel only inside a move file (secrets.json at
+ * the top of the archive, through the host's export and import).
+ */
+export const EXCLUDED_CONFIG: ReadonlySet<string> = new Set(["secrets.enc", "secrets.json", "secrets.key", "admin-token", ADMIN_PASSWORD_FILE, ADMIN_RESET_CODE_FILE]);
 const SECRETS_ENTRY = "secrets.json";
 /**
  * Keys of machine.yaml that belong to the computer, not to the data: the admin page's port (A6, picked by this
@@ -19,7 +26,7 @@ const SECRETS_ENTRY = "secrets.json";
  * restore keeps this install's values (or their absence) and never takes the source computer's. The admin token and
  * the secrets store are per machine too, and are never packed.
  */
-const MACHINE_KEYS = ["adminPort", "host", "backupCopyDir"] as const;
+const MACHINE_KEYS = ["adminPort", "adminHost", "adminHosts", "trustedProxies", "host", "backupCopyDir"] as const;
 
 const yamlObject = (text: string): Record<string, unknown> => {
   const v: unknown = parse(text);
@@ -226,7 +233,7 @@ async function restoreBackupUnlocked(o: RestoreOptions): Promise<RestoreResult> 
       if (name === "config") {
         await mkdir(to, { recursive: true });
         await keepMachineKeys(join(from, "machine.yaml"), join(to, "machine.yaml"));
-        for (const f of await readdir(from)) await rename(join(from, f), join(to, f)).catch(async () => { await rm(join(to, f), { recursive: true, force: true }); await rename(join(from, f), join(to, f)); });
+        for (const f of await readdir(from)) if (!EXCLUDED_CONFIG.has(f)) await rename(join(from, f), join(to, f)).catch(async () => { await rm(join(to, f), { recursive: true, force: true }); await rename(join(from, f), join(to, f)); });
       } else {
         if (name === "db") await Promise.all(["", "-wal", "-shm"].map((s) => rm(dbTarget + s, { force: true })));
         await rm(to, { recursive: true, force: true });

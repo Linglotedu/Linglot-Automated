@@ -1,6 +1,7 @@
 # AGENTS.md: how any agent works in this repo
 
 This file is the single entry point for every agent. Read it fully before you change anything.
+For how the system is built, start with [docs/architecture.md](docs/architecture.md).
 
 Who asks you for things:
 - **Tri** (builder, technical).
@@ -245,7 +246,7 @@ page. Typed words take both languages: THAY DOI / CHANGE, KHOI PHUC / RESTORE, C
 
 ## Foolproof rules
 
-Design principle (full text: [base platform design §1](docs/design/2026-12-18-base-platform-design.md)):
+Design principle (full text: [base platform design §1](docs/archive/2026-12-18-base-platform-design.md)):
 a normal mistake by cô Hà or staff either cannot happen, does no harm, or is caught at once with a
 clear next step. Check every change against these before you call it done:
 
@@ -324,10 +325,14 @@ with `git revert`, which becomes a new release. The repo is public: the machine 
 
 ## Where things are
 
-- Design: `docs/design/` (three documents; "As built" notes mark where reality differs).
-- Phase 0 plan: `docs/plans/2026-12-18-phase-0-base-platform.md`.
-- Phase 1 plan (the weekly rhythm: timetables, staff, teacher checks, weekly plan, reminders, meetings): `docs/plans/2026-12-19-phase-1-rhythm.md`; its spec is `docs/design/2026-12-18-feature-architecture.md`. The guides' section "Giai đoạn 1: nhịp tuần" / "Phase 1: the weekly rhythm" tells cô Hà the order to switch the features on.
+- **Start with [docs/architecture.md](docs/architecture.md)**: what the system is, its parts, how a message and a
+  scheduled step flow, the safety rails, the access table, data, releases and how to add a feature.
+- How Vinh behaves (access table, tone, scenarios): [docs/design/2026-12-19-vinh-conduct.md](docs/design/2026-12-19-vinh-conduct.md).
+  Zoom attendance handoff contract (planned): [docs/design/2026-12-18-zoom-attendance-integration.md](docs/design/2026-12-18-zoom-attendance-integration.md).
 - Phase 2 plan (tracking and conversations): `docs/plans/2026-12-20-phase-2-tracking.md`; its top-down spec, what people say to Vinh and which tool answers, is `docs/design/2026-12-20-vinh-scenarios.md`. Every line people say there is labelled with its tool in `packs/linglot/test/conversation-evals.json`, checked on the fake AI in CI (`apps/bot/test/eval/conversation-evals.test.ts`, at least 95 % right, where a line the bot refuses or sends to the shared group counts as wrong) and run against the real fast tier by hand (`apps/bot/test/eval/conversation-eval.ts --live`). The month simulation is `apps/bot/src/simulation/phase2-month.ts`. The guides' section "Giai đoạn 2: theo dõi bài và trò chuyện" / "Phase 2: homework tracking and conversations" tells cô Hà what to check first, the order to switch the features on and what parents see.
+- Open questions and what the build needs: [docs/plans/needs-from-tri.md](docs/plans/needs-from-tri.md).
+- History (original designs, Phase 0 and Phase 1 plans and close-outs; may not match the code): [docs/archive/](docs/archive/README.md).
+  The guides' section "Giai đoạn 1: nhịp tuần" / "Phase 1: the weekly rhythm" tells cô Hà the order to switch the features on.
 - Feature docs: `docs/features/`. Rules of the centre: `docs/reference/`.
 - Guides for cô Hà (Vietnamese, primary): [cài đặt](docs/huong-dan/cai-dat.md), [dùng hằng ngày](docs/huong-dan/su-dung.md),
   [cập nhật](docs/huong-dan/cap-nhat.md), [sự cố](docs/huong-dan/su-co.md),
