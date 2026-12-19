@@ -31,6 +31,10 @@ export type StartAdminOptions = {
    * password first: without one `startAdmin` throws `AdminBindRefusedError` and listens nowhere.
    */
   host?: string;
+  /** Proxy addresses whose `X-Forwarded-For` is believed (a reverse proxy in front of a server); none by default. */
+  trustedProxies?: readonly string[];
+  /** The pause added to a failed sign-in while failures flood in (default 1.5 s; tests set less). */
+  floodDelayMs?: number;
   /** On a non-loopback address: the host names the page answers to (`bot.example.org`); empty answers to any name. */
   publicHosts?: readonly string[];
   tokenFile: string;
@@ -107,10 +111,29 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   const passwords = new PasswordStore(dirname(o.tokenFile));
   if (!adminBindAllowed(bindHost, passwords.isSet())) throw new AdminBindRefusedError(bindHost);
   const loopbackOnly = isLoopbackHost(bindHost);
-  // Password guesses: per address, with a ceiling across all addresses. The one-time code: per address only, so a
-  // flood of password guesses never takes away the owner's way back in.
+  // Password guesses and one-time codes are limited separately, per address; neither ever affects the other.
   const limit = new LoginLimit({ overall: 200 });
-  const codeLimit = new LoginLimit();
+  const codeLimit = new LoginLimit({ overall: 200 });
+  let floodAlertAt = 0;
+  /** Above the overall ceiling: every failed answer is slowed a little, and one alert an hour says a flood is on. */
+  const onFailure = async (r: { flood: boolean }): Promise<void> => {
+    if (!r.flood) return;
+    const now = clock.now().getTime();
+    if (now - floodAlertAt >= 3600_000) {
+      floodAlertAt = now;
+      log.warn({}, "many failed dashboard sign-ins");
+      try {
+        deps.bot.services.alerts.raise({
+          level: "warn", key: "admin.sign-in-flood",
+          titleVi: "Nhiều lần đăng nhập Bảng điều khiển sai", detailVi: "Trong 15 phút qua có rất nhiều lần nhập sai mật khẩu hoặc mã. Nếu không phải người của trung tâm, báo Tri.",
+          titleEn: "Many failed dashboard sign-ins", detailEn: "There were very many wrong passwords or codes in the last 15 minutes. If it was not someone from the centre, tell Tri.",
+        });
+      } catch {
+        // the log line above still says it
+      }
+    }
+    await new Promise<void>((resolve) => setTimeout(resolve, o.floodDelayMs ?? 1500));
+  };
   const token = ensureToken(o.tokenFile);
   /** The CSRF value of a browser signed in with the token (link or cookie, this machine only): bound to the token. */
   const tokenCsrf = csrfFor(token);
@@ -209,7 +232,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     const sessionKeyNow = currentKey();
     const viaSession = !isApi && sessionKeyNow !== undefined && sessionValid(sessionKeyNow, cookies[SESSION_COOKIE], clock.now());
     const queryToken = url.searchParams.get("t");
-    const address = req.socket.remoteAddress ?? "?";
+    const address = clientAddress(req, o.trustedProxies ?? []);
 
     // Signing in with the password, and the one-time code printed on the machine.
     if (!isApi && (url.pathname === LOGIN_PATH || url.pathname === FORGOT_PATH)) {
@@ -223,16 +246,17 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       if (!form) return text(res, 413, say1(SERVER.tooLarge));
       if (!safeEqual(form.get("_csrf") ?? undefined, preCsrf) || !safeEqual(cookies[PRE_CSRF_COOKIE], preCsrf)) return text(res, 403, say1(SERVER.noCsrf));
       const next = safeNext(form.get("next"));
-      // The one-time code has its own limit: it needs a secret printed on the machine, so a stranger's wrong
-      // passwords never keep the owner from using it.
-      const blocked = (forgot ? codeLimit : limit).blockedUntil(address, clock.now());
-      if (blocked) return show(429, LOGIN.wait(formatVn(blocked, "vi").slice(0, 5)), next);
+      const waitText = (d: Date): T => LOGIN.wait(formatVn(d, "vi").slice(0, 5));
       if (forgot) {
+        // The one-time code has its own limit, never touched by password failures. A valid code always works: it is
+        // a secret printed on the machine and good for 15 minutes, so the owner always has a way back in.
         const pw = form.get("password") ?? "";
         const problem = passwordProblem(pw, form.get("again") ?? "");
         if (problem) return show(400, PASSWORD_PROBLEM[problem]);
         if (!passwords.useResetCode(form.get("code") ?? "", clock.now())) {
-          codeLimit.failed(address, clock.now());
+          const blocked = codeLimit.blockedUntil(address, clock.now());
+          if (blocked) return show(429, waitText(blocked));
+          await onFailure(codeLimit.failed(address, clock.now()));
           log.warn({ address }, "dashboard reset code refused");
           return show(401, LOGIN.badCode);
         }
@@ -243,8 +267,10 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
         flashes.push({ text: LOGIN.saved });
         return void (res.writeHead(303, { location: "/", "set-cookie": newSessionCookies(req) }), res.end());
       }
+      const blocked = limit.blockedUntil(address, clock.now());
+      if (blocked) return show(429, waitText(blocked), next);
       if (!passwords.isSet() || !passwords.verify(form.get("password") ?? "")) {
-        limit.failed(address, clock.now());
+        await onFailure(limit.failed(address, clock.now()));
         log.warn({ address }, "dashboard sign-in refused");
         return show(401, passwords.isSet() ? LOGIN.wrong : undefined, next);
       }
@@ -375,6 +401,19 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
 }
 
 const firstHeader = (h: string | string[] | undefined): string | undefined => (Array.isArray(h) ? h[0] : h);
+
+/**
+ * Who is asking: the socket's address, or, when that is a trusted proxy, the last address in `X-Forwarded-For` that is
+ * not itself a trusted proxy. With no trusted proxy the header is ignored (anyone can write it).
+ */
+export function clientAddress(req: Pick<IncomingMessage, "socket" | "headers">, trusted: readonly string[]): string {
+  const strip = (a: string): string => a.trim().replace(/^::ffff:(?=\d)/, "");
+  const peer = strip(req.socket.remoteAddress ?? "?");
+  if (!trusted.includes(peer)) return peer;
+  const chain = (firstHeader(req.headers["x-forwarded-for"]) ?? "").split(",").map(strip).filter((x) => x !== "");
+  for (let i = chain.length - 1; i >= 0; i--) if (!trusted.includes(chain[i] ?? "")) return chain[i] ?? peer;
+  return peer;
+}
 
 /** `; Secure` when the browser reached the page over https (directly, or through a proxy that says so). */
 function secureOf(req: IncomingMessage): string {

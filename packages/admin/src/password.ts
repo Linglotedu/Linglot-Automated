@@ -154,12 +154,12 @@ export function addressKey(address: string): string {
 }
 
 /**
- * Failed sign-ins, per address (the socket's own address, IPv6 by /64; no forwarded header is trusted). After 5
- * failures the address waits 15 minutes, and each further failure doubles the wait (at most a day); a success, or a day
- * without failures, forgets it. Backstops against a guesser rotating addresses: a ceiling on failures across all
- * addresses (`overall` per 15 minutes; the one-time code has its own limit without it, so the owner always has a way
- * in), and a bounded table that only drops entries that have expired: when it is full of live entries, new addresses
- * are refused until some expire (fail closed). Kept in memory: a restart forgets it.
+ * Failed attempts, per address (the socket's own address, or the client named by a trusted proxy; IPv6 by /64). After
+ * 5 failures the address waits 15 minutes and each further failure doubles its wait (at most a day); a success, or a
+ * day without failures, forgets it. Only an address's own failures ever block it. Across all addresses, failures above
+ * `overall` per 15 minutes block nobody: `failed` answers `flood`, and the caller slows that failed answer and raises
+ * one alert. The table is bounded: when full it drops the least recently failed entry that is not blocked (if every
+ * entry is blocked, the one whose block ends soonest); it never refuses an address it has not seen. In memory only.
  */
 export class LoginLimit {
   private readonly fails = new Map<string, { n: number; last: number }>();
@@ -176,32 +176,46 @@ export class LoginLimit {
     return f.n < this.free ? f.last : f.last + Math.min(this.maxMs, this.baseMs * 2 ** (f.n - this.free));
   }
 
-  /** Drops entries a day old (never one still blocked: their wait is at most a day). */
-  private sweep(now: number): void {
-    for (const [k, f] of this.fails) if (now - f.last >= this.maxMs && this.untilOf(f) <= now) this.fails.delete(k);
-    this.recent = this.recent.filter((t) => t > now - this.windowMs);
-  }
-
   /** When this address may try again, or undefined when it may now. */
   blockedUntil(address: string, now: Date): Date | undefined {
-    const t = now.getTime();
-    this.sweep(t);
-    const overall = this.o.overall;
-    if (overall !== undefined && this.recent.length >= overall) return new Date((this.recent[this.recent.length - overall] ?? t) + this.windowMs);
-    const f = this.fails.get(addressKey(address));
-    if (!f) return this.fails.size >= this.maxEntries ? new Date(t + this.baseMs) : undefined;
-    const until = this.untilOf(f);
-    return until > t ? new Date(until) : undefined;
-  }
-
-  failed(address: string, now: Date): void {
-    const t = now.getTime();
-    this.sweep(t);
-    if (this.o.overall !== undefined) this.recent.push(t);
     const key = addressKey(address);
     const f = this.fails.get(key);
-    if (!f && this.fails.size >= this.maxEntries) return; // full of live entries: blockedUntil refuses new addresses
-    this.fails.set(key, { n: (f?.n ?? 0) + 1, last: t });
+    if (!f) return undefined;
+    if (now.getTime() - f.last >= this.maxMs) {
+      this.fails.delete(key);
+      return undefined;
+    }
+    const until = this.untilOf(f);
+    return until > now.getTime() ? new Date(until) : undefined;
+  }
+
+  /** Counts a failure; `flood` when failures across all addresses are above the ceiling (slow down, alert). */
+  failed(address: string, now: Date): { flood: boolean } {
+    const t = now.getTime();
+    const key = addressKey(address);
+    const f = this.fails.get(key);
+    const fresh = f === undefined || t - f.last >= this.maxMs;
+    if (f === undefined && this.fails.size >= this.maxEntries) this.makeRoom(t);
+    this.fails.delete(key); // re-inserted last: the map's order is least recently failed first
+    this.fails.set(key, { n: fresh ? 1 : f.n + 1, last: t });
+    this.recent = this.recent.filter((x) => x > t - this.windowMs);
+    this.recent.push(t);
+    return { flood: this.o.overall !== undefined && this.recent.length > this.o.overall };
+  }
+
+  private makeRoom(now: number): void {
+    for (const [k, f] of this.fails) {
+      if (this.untilOf(f) <= now) {
+        this.fails.delete(k);
+        return;
+      }
+    }
+    let soonest: [string, number] | undefined;
+    for (const [k, f] of this.fails) {
+      const u = this.untilOf(f);
+      if (soonest === undefined || u < soonest[1]) soonest = [k, u];
+    }
+    if (soonest) this.fails.delete(soonest[0]);
   }
 
   succeeded(address: string): void {
