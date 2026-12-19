@@ -662,7 +662,7 @@ ladder when its exit criteria are met.
 
 | Phase | Delivers | Exit criteria |
 |---|---|---|
-| **0. Foundation** | TypeScript project; Zalo adapter with outbox and limits; fake Zalo; DB and migrations; logging, audit, health; roster import; control room; command bus; autonomy; read-only live check; port the AI gateway + tests | Bot runs 7 days with zero unplanned restarts; simulation harness green; nothing sent outside the control room |
+| **0. Foundation** | TypeScript project; Zalo adapter with outbox and limits; fake Zalo; DB and migrations; logging, audit, health; roster import; control room; command bus; autonomy; read-only live check; port the AI gateway + tests | Installed and set up on the PC; the final review's fixes are in; simulation harness green; nothing sent outside the control room. No fixed trial week (Tri, 19/12/2026): problems found in use are fixed as they come |
 | **1. Rhythm** | Scheduler; TA-2 approval workflow; TA-5 Saturday reminder; GV-1 Zoom watch; GV-3/GV-4 report watch; GV-5 new-class reminders; MT-1/2 meetings; morning digest | One shadow week matches what humans did; then `confirm` for posts to MGs |
 | **2. Tracking** | Bot in PGs; TA-6a submission tracking; TA-3 nudges; TA-4 Friday table; TA-7 Monday stats + praise; TA-8/GV-7 Sheets sync; escalation; Q&A from data | Submission tracking matches the TA's list ≥ 98% for two weeks |
 | **3. Grading** | Answer keys; extraction; scoring; annotation; review batches; PDF; returns | Grading evals at the §6.9 gate; TA confirms time saved |
