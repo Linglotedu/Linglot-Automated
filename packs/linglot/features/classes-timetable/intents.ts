@@ -1,0 +1,117 @@
+import { randomUUID } from "node:crypto";
+import type { Bi, RuleIntent } from "@linglot/core";
+import { EXAMPLES, FEATURE_ID, type Op } from "./engine.js";
+
+/** A class code on folded text ("b1.7", "ie 9"), as a named group. */
+const CLS = String.raw`(?<cls>[abc][12]\.\d+|ie\s?\d+)`;
+const clsOf = (m: RegExpMatchArray): string | undefined => m.groups?.cls?.toUpperCase().replace(/\s+/g, "");
+
+/**
+ * Patterns run on folded text (no diacritics, lower case). They only recognise which change is asked and for which class;
+ * the whole text goes to `class.command`, which reads the days and times with the clock, checks the data and asks for the
+ * approval. A change never runs on a guess: the triggers only lead to "type this".
+ */
+function change(op: Op, patterns: RegExp[], label: Bi, triggers: string[]): RuleIntent {
+  return {
+    action: "class.command",
+    feature: FEATURE_ID,
+    patterns,
+    args: (m, original) => ({ op, classId: clsOf(m), text: original, nonce: randomUUID() }),
+    label,
+    example: EXAMPLES[op],
+    triggers,
+  };
+}
+
+const commands: RuleIntent[] = [
+  {
+    action: "class.show",
+    feature: FEATURE_ID,
+    patterns: [
+      new RegExp(String.raw`^\s*(?:xem\s+)?lich(?:\s+hoc)?(?:\s+(?:cua\s+)?lop)?(?:\s+${CLS})?[\s.?!]*$`),
+      new RegExp(String.raw`^\s*(?:show\s+)?(?:the\s+)?(?:timetable|schedule)(?:\s+(?:of|for))?(?:\s+class)?(?:\s+${CLS})?[\s.?!]*$`),
+    ],
+    args: (m) => {
+      const classId = clsOf(m);
+      return { ...(classId !== undefined ? { classId } : {}), nonce: randomUUID() };
+    },
+    label: { vi: "Xem lịch lớp", en: "Show a class timetable" },
+    example: EXAMPLES.show,
+    triggers: ["lich lop", "lich hoc", "xem lich", "timetable", "schedule"],
+    guess: () => ({ nonce: randomUUID() }),
+  },
+  change(
+    "break",
+    [
+      new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+nghi\b.*\btu\s+(?:ngay\s+)?\d{1,2}\/\d{1,2}.*\b(?:den|toi)\b`),
+      new RegExp(String.raw`^\s*(?:class\s+)?${CLS}\s+(?:has\s+)?(?:a\s+)?(?:break|holiday|is off|off)\b.*\bfrom\b.*\b(?:to|until)\b`),
+    ],
+    { vi: "Đợt nghỉ của lớp", en: "A class break" },
+    ["nghi tu den", "break from to", "holiday from to"],
+  ),
+  change(
+    "cancel",
+    [
+      new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+nghi\b`),
+      new RegExp(String.raw`^\s*(?:class\s+)?${CLS}\s+(?:has\s+)?(?:no class|no lesson|cancel(?:s|led)?)\b`),
+    ],
+    { vi: "Hủy một buổi học", en: "Cancel a lesson" },
+    ["nghi thu", "nghi tuan nay", "no class this", "cancel lesson"],
+  ),
+  change(
+    "gv",
+    [new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+(?:gv|giao vien)\b`), new RegExp(String.raw`^\s*(?:class\s+)?${CLS}(?:'s)?\s+teacher\b`)],
+    { vi: "Đặt GV của lớp", en: "Set a class's teacher" },
+    ["gv la", "giao vien la", "teacher is"],
+  ),
+  change(
+    "ta",
+    [new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+(?:ta|tro giang)\b`), new RegExp(String.raw`^\s*(?:class\s+)?${CLS}(?:'s)?\s+(?:ta|assistant)\b`)],
+    { vi: "Đặt TA của lớp", en: "Set a class's TA" },
+    ["ta la", "tro giang la", "ta is"],
+  ),
+  change(
+    "zoom",
+    [new RegExp(String.raw`^\s*(?:lop\s+|class\s+)?${CLS}(?:'s)?\s+(?:link\s+)?zoom\b`)],
+    { vi: "Đặt link Zoom của lớp", en: "Set a class's Zoom link" },
+    ["link zoom", "zoom link"],
+  ),
+  change(
+    "sheet",
+    [new RegExp(String.raw`^\s*(?:lop\s+|class\s+)?${CLS}(?:'s)?\s+(?:bang tinh|trang tinh|sheet|spreadsheet)\b`)],
+    { vi: "Đặt bảng tính của lớp", en: "Set a class's spreadsheet" },
+    ["bang tinh lop", "class sheet", "spreadsheet"],
+  ),
+  change(
+    "start",
+    [new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+(?:bat dau|khai giang)\b`), new RegExp(String.raw`^\s*(?:class\s+)?${CLS}\s+(?:starts?|started|begins?)\b`)],
+    { vi: "Ngày bắt đầu của lớp", en: "A class's start date" },
+    ["bat dau tu", "khai giang", "starts on"],
+  ),
+  change(
+    "slots",
+    [
+      new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+(?:chuyen|doi|hoc|lich hoc|lich moi)\b`),
+      new RegExp(String.raw`^\s*(?:class\s+)?${CLS}\s+(?:moves?|changes?|now|classes|lessons|is on|on)\b`),
+    ],
+    { vi: "Đổi lịch học", en: "Change a timetable" },
+    ["chuyen sang", "doi lich", "moves to", "new timetable"],
+  ),
+];
+
+/**
+ * Anything else that starts with a class code and talks about days, times or the class: read by the AI, for an addressed
+ * message from the management only (the action checks). It has no label, so it is never suggested.
+ */
+const freeform: RuleIntent = {
+  action: "class.freeform",
+  feature: FEATURE_ID,
+  patterns: [
+    new RegExp(
+      String.raw`^\s*(?:lop\s+|class\s+)?${CLS}\b.*\b(?:thu\s*[2-7]|chu nhat|t[2-7]|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}h\d{0,2}|\d{1,2}:\d{2}|lich|nghi|hoc|gio|toi|sang|chieu|tuan|thang|break|lesson|timetable|schedule|teacher|gv)\b`,
+    ),
+  ],
+  args: (_m, original) => ({ text: original, nonce: randomUUID() }),
+};
+
+export const timetableIntents: RuleIntent[] = [...commands, freeform];

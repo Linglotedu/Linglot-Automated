@@ -1,0 +1,13 @@
+{
+  "classes": [
+    {
+      "id": "B2.2",
+      "lines": [
+        { "vi": "Lịch: Thứ 2 20:00 (105 phút), Thứ 4 20:00 (105 phút)", "en": "Timetable: Mon 20:00 (105 min), Wed 20:00 (105 min)" },
+        { "vi": "GV: đã có", "en": "Teacher: set" },
+        { "vi": "Thứ 2 21/12/2026 20:00: buổi 5", "en": "Mon 21/12/2026 20:00: session 5" },
+        { "vi": "Thứ 4 23/12/2026 20:00: nghỉ (GV ốm)", "en": "Wed 23/12/2026 20:00: cancelled (GV ốm)" }
+      ]
+    }
+  ]
+}

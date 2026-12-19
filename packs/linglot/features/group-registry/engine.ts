@@ -238,6 +238,14 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
   const listed = new Set(groups.map((g) => g.id));
   const gone = known.filter((id) => !listed.has(id)).sort();
   const held = (store.getState("pending_deactivation") ?? "[]") !== "[]";
+  // A pinned control or test group missing from one list is kept: it is switched off only when two syncs in a row miss
+  // it (or Zalo says the bot left it, `self_removed`). One partial list must not silence the control room.
+  const pin = ctx.pack.pinned();
+  const pinnedIds = new Set([pin.controlGroupId, pin.testGroupId].filter((x): x is string => x !== undefined));
+  const missedBefore = JSON.parse(store.getState("pinned_missing") ?? "[]") as string[];
+  const pinnedGone = gone.filter((id) => pinnedIds.has(id));
+  const spared = new Set(pinnedGone.filter((id) => !missedBefore.includes(id)));
+  store.setState("pinned_missing", JSON.stringify(pinnedGone));
   let apply = true;
   if (gone.length >= MIN_MASS && gone.length / known.length > MASS_SHARE) {
     // Likely a partial list: wait until the next sync names the same groups.
@@ -256,6 +264,7 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
   }
   if (apply) {
     for (const id of gone) {
+      if (spared.has(id)) continue;
       ctx.directory.setGroupActive(id, false);
       store.close(id, "closed", at);
       report.deactivated++;

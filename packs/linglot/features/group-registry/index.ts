@@ -1,4 +1,4 @@
-import { defineFeature, type SettingsRegistry } from "@linglot/core";
+import { defineFeature } from "@linglot/core";
 import { fileURLToPath } from "node:url";
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,18 +8,11 @@ import { registryIntents } from "./intents.js";
 import { registryJobs } from "./jobs.js";
 import { registryMigrations } from "./migrations.js";
 import { registryObservers } from "./observers.js";
-import { REGISTRY_DEFAULTS, registrySettingsSchema, type RegistrySettings } from "./settings.js";
+import { REGISTRY_DEFAULTS, registrySettingsSchema } from "./settings.js";
 
 export { REGISTRY_DEFAULTS, registrySettingsSchema, type RegistrySettings } from "./settings.js";
 
-/** The class sheets as set now, or none when the feature is not loaded. */
-export function registrySheets(settings: Pick<SettingsRegistry, "effective">): Record<string, string> {
-  try {
-    return Object.fromEntries(settings.effective<RegistrySettings>(FEATURE_ID).sheets.map((x) => [x.classId, x.sheetId]));
-  } catch {
-    return {};
-  }
-}
+export { registrySheets } from "./sheets.js";
 
 /**
  * Templates sit in the pack's `templates/` folder. In the repository that is found beside the sources; a release bundle

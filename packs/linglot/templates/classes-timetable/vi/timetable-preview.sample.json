@@ -1,0 +1,9 @@
+{
+  "trial": false,
+  "ask": true,
+  "title": { "vi": "Đổi lịch học lớp B1.7 từ Thứ 2 28/12/2026", "en": "New timetable for class B1.7 from Mon 28/12/2026" },
+  "lines": [
+    { "vi": "Lịch cũ: Thứ 2 20:00 (105 phút), Thứ 4 20:00 (105 phút)", "en": "Old: Mon 20:00 (105 min), Wed 20:00 (105 min)" },
+    { "vi": "Lịch mới: Thứ 3 19:30 (105 phút), Thứ 5 19:30 (105 phút)", "en": "New: Tue 19:30 (105 min), Thu 19:30 (105 min)" }
+  ]
+}

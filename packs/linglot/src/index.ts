@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { definePack, type PackDef } from "@linglot/core";
+import { classesTimetable } from "../features/classes-timetable/index.js";
 import { controlRoom } from "../features/control-room/index.js";
 import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings } from "../features/group-registry/index.js";
 import { LINGLOT_EVENTS } from "./domain/events.js";
@@ -40,8 +41,8 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
   return definePack({
     id: "linglot",
     migrations: packMigrations,
-    services: (platform) => buildServices(platform, o, () => registrySheets(platform.settings)),
-    features: [groupRegistry, controlRoom],
+    services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
+    features: [groupRegistry, classesTimetable, controlRoom],
     events: [...LINGLOT_EVENTS],
     ...(defaultsYaml ? { defaultsYaml } : {}),
     recognizeGroupKind: (name, settings) => {

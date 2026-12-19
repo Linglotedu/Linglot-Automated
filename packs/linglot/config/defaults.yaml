@@ -22,3 +22,12 @@ control-room:
   _source:
     digestAt: "Một tin tóm tắt mỗi sáng 07:30 vào nhóm điều hành"
     broadcastTargets: "Giai đoạn 0: chỉ gửi vào nhóm thử nghiệm; đổi thành main-groups khi cô Hà đồng ý gửi vào nhóm chính"
+
+classes-timetable:
+  generateAt: "00:05"
+  horizonDays: 14
+  defaultDurationMin: 105
+  cycleLength: 26
+  _source:
+    generateAt: "Điều 10.1"
+    cycleLength: "Điều 8"

@@ -97,21 +97,22 @@ function syncMachineAdmins(platform: Platform): void {
   }
 }
 
-export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsOf: () => Record<string, string>): LinglotServices {
+/** `sheetsOf(classes)`: the spreadsheet of each class (the class table first, then the Phase 0 setting). */
+export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsOf: (classes: ClassStore) => Record<string, string>): LinglotServices {
   // Roles of the Linglot pack (M10); the core only knows admin, bql and staff.
   platform.directory.registerRoles(["gv", "ta", "hs", "ph", "chuyen_mon"]);
-  const roster =
-    o.roster ??
-    new GoogleSheetRoster({
-      serviceAccountJson: () => platform.secrets.get("GOOGLE_SA_JSON"),
-      sheets: sheetsOf,
-      fetch: platform.fetch,
-      now: () => platform.clock.now().getTime(),
-    });
   syncMachineAdmins(platform);
   const fire = (p: Promise<void>): void => void p.catch((err: unknown) => platform.log.error({ err: err instanceof Error ? err.message : String(err) }, "event handler failed"));
   const emit: LinglotEmit = (name, payload) => fire(platform.events.emit(name, payload));
   const classes = new ClassStore({ db: platform.db, clock: platform.clock, directory: platform.directory, emit });
+  const roster =
+    o.roster ??
+    new GoogleSheetRoster({
+      serviceAccountJson: () => platform.secrets.get("GOOGLE_SA_JSON"),
+      sheets: () => sheetsOf(classes),
+      fetch: platform.fetch,
+      now: () => platform.clock.now().getTime(),
+    });
   const sheetsAuth = new GoogleAuth({ serviceAccountJson: () => platform.secrets.get("GOOGLE_SA_JSON"), fetch: platform.fetch, now: () => platform.clock.now().getTime(), scope: SHEETS_SCOPE });
   const sheetsPort = o.sheets ?? new GoogleSheetsClient({ token: () => sheetsAuth.token(), fetch: platform.fetch });
   const alert = (e: AlertEvent): void => fire(platform.events.emit("alert.raised", e));
