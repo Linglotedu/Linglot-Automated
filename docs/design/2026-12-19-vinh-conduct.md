@@ -70,7 +70,7 @@ Verdicts:
   member's message is for the centre even untagged. The AI judges whether it asks the centre something (talk between
   family members is not) and only a sure family tool runs. Its reply is queued with `notBefore = now +
   qa.pgAnswerAfterMinutes` (default 10; per class) and withdrawn (queued, or a draft in trial mode) as soon as any staff
-  member writes in that thread. A tagged question is answered at once. In a main group only tagged questions count.
+  member, or the person on the shared account (typing by hand, not an echo of an outbox send), writes in that thread. A tagged question is answered at once. In a main group only tagged questions count.
 - **The holding line** (`qa.holdingLine`, default on): a message a person must answer (`conduct.ts`: fees, policy such
   as changing class or deferring, complaints, heat) in a confirmed private or 1-1 group gets one fixed line, "Dạ em đã
   báo cô phụ trách liên hệ anh/chị ngay ạ.", for fees and policy always, for complaints and heat only when the account

@@ -220,6 +220,16 @@ export class Outbox {
     return changed;
   }
 
+  /**
+   * True when a message of the account's own in this thread may be the echo of an outbox send: its id is one the outbox
+   * recorded as sent, or a message to the thread is being handed to the channel right now (its echo can arrive first).
+   */
+  mayBeOwnSend(threadId: string, msgId: string): boolean {
+    return this.db
+      .prepare("SELECT 1 FROM outbox WHERE thread_id = ? AND (state = 'sending' OR sent_msg_id = ?) LIMIT 1")
+      .get(threadId, msgId) !== undefined;
+  }
+
   get(id: string): OutboxItem | undefined {
     const row = this.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as Row | undefined;
     return row ? toItem(row) : undefined;

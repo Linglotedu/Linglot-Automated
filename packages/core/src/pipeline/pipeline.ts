@@ -42,8 +42,15 @@ export type PipelineDeps = {
   resolver: IntentResolver;
   /** Rules-only resolver for messages nobody addressed in the control and test groups. It must never call an AI. */
   probe: IntentResolver;
-  /** `cancelWaiting` (optional) withdraws a queued answer to a family when staff wrote in the thread first. */
-  outbox: { enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult; cancelWaiting?(threadId: string, keyPrefix: string, reason: string): number };
+  /**
+   * `cancelWaiting` (optional) withdraws a queued answer to a family when staff, or the person on the account, wrote in
+   * the thread first; `mayBeOwnSend` (optional) tells the echo of an outbox send from a message typed by hand.
+   */
+  outbox: {
+    enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult;
+    cancelWaiting?(threadId: string, keyPrefix: string, reason: string): number;
+    mayBeOwnSend?(threadId: string, msgId: string): boolean;
+  };
   settings: Pick<SettingsRegistry, "effective">;
   /** The bot's own Zalo id (the channel's account). */
   meId: () => string | undefined;
@@ -246,8 +253,15 @@ export class Pipeline {
     // 1. archive; a replay stops here (and so does a failure: nothing downstream may act on an unrecorded event)
     const fresh = await this.stage("archive", e, () => this.d.archive.record(e, { storeText: this.storeText(cls, group, senderIsStaff) }), true);
     if (!fresh) return undefined;
-    // The bot's own typing on its account goes no further (M17).
-    if (e.fromSelf) return undefined;
+    // The bot's own typing on its account goes no further (M17). A message the person on the account typed by hand in
+    // a family's thread is an answer, though: a queued answer to an untagged question there is withdrawn, as when staff
+    // write first (vinh-conduct: prefer losing a message to sending a duplicate). An echo of an outbox send is not.
+    if (e.fromSelf) {
+      if (e.kind === "message" && FAMILY_THREADS.includes(cls) && !this.d.outbox.mayBeOwnSend?.(e.threadId, e.msgId)) {
+        this.cancelQueuedAnswers(e, "the person on the account answered by hand first");
+      }
+      return undefined;
+    }
 
     // 2. group bookkeeping is core's job (M12); a failure here does not stop the rest
     if (e.kind === "group") await this.stage("bookkeeping", e, () => this.bookkeep(e), true);
@@ -260,7 +274,7 @@ export class Pipeline {
 
     // A staff member wrote in a family's thread: they are answering, so a queued answer to an untagged question there
     // is withdrawn (vinh-scenarios §11.2).
-    if (e.kind === "message" && senderIsStaff && FAMILY_THREADS.includes(cls)) this.cancelQueuedAnswers(e);
+    if (e.kind === "message" && senderIsStaff && FAMILY_THREADS.includes(cls)) this.cancelQueuedAnswers(e, "staff wrote in the thread first");
 
     // 5. intent
     if (e.kind !== "message" || !e.text) return undefined;
@@ -583,10 +597,10 @@ export class Pipeline {
     this.sendTo(e.threadId, e.threadKind, this.core("holding-line", {}), `holding:${e.threadId}:${p.y}-${p.m}-${p.d}`, { audience: member === "hs" ? "student" : "parent", zaloId: e.senderId });
   }
 
-  /** Withdraws the answers still waiting for this family thread (queued, or drafts in trial mode): staff answered first. */
-  private cancelQueuedAnswers(e: IncomingEvent): void {
-    const n = this.d.outbox.cancelWaiting?.(e.threadId, `${FAMILY_ANSWER}:`, `staff wrote in the thread first (message ${e.msgId})`) ?? 0;
-    if (n > 0) this.d.log.info({ threadId: e.threadId, cancelled: n }, "queued family answer withdrawn: staff answered first");
+  /** Withdraws the answers still waiting for this family thread (queued, or drafts in trial mode): a person answered first. */
+  private cancelQueuedAnswers(e: IncomingEvent, why: string): void {
+    const n = this.d.outbox.cancelWaiting?.(e.threadId, `${FAMILY_ANSWER}:`, `${why} (message ${e.msgId})`) ?? 0;
+    if (n > 0) this.d.log.info({ threadId: e.threadId, cancelled: n }, `queued family answer withdrawn: ${why}`);
   }
 
   /**

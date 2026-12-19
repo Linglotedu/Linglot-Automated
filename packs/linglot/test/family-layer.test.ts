@@ -103,6 +103,35 @@ describe("family tools in a family's private group", () => {
     expect(textsTo(t, PG)).toEqual([]);
   });
 
+  it("withdraw the queued answer when the person on the account answers by hand first", async () => {
+    const t = await start();
+    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    await t.say(PG, PARENT, "Con em tuần này còn thiếu bài gì không ạ?");
+    await t.run(3 * 60_000);
+    await t.say(PG, SELF, "Dạ để em kiểm tra rồi báo chị ạ.", { fromSelf: true });
+    await t.run(15 * 60_000);
+    await t.flush();
+    expect(textsTo(t, PG)).toEqual([]);
+    const queued = t.bot.services.db.prepare("SELECT state FROM outbox WHERE idempotency_key LIKE 'family-answer:%'").all();
+    expect(queued).toEqual([{ state: "cancelled" }]);
+  });
+
+  it("keep the queued answer when the account's own message is an echo of an outbox send", async () => {
+    const t = await start();
+    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    await t.say(PG, PARENT, "Con em tuần này còn thiếu bài gì không ạ?");
+    await t.run(60_000);
+    // Another message to this thread is being handed to the channel: the account's own message that arrives now is its echo.
+    const other = t.bot.services.outbox.enqueue(
+      { threadId: PG, threadKind: "group", text: "Tin nhắc của trung tâm." },
+      { priority: 2, idempotencyKey: "other:echo", notBefore: new Date(t.clock.now().getTime() + 3_600_000), feature: FEATURE, correlationId: "c-echo" },
+    );
+    t.bot.services.db.prepare("UPDATE outbox SET state = 'sending' WHERE id = ?").run(other.id);
+    await t.say(PG, SELF, "Tin nhắc của trung tâm.", { fromSelf: true });
+    const queued = t.bot.services.db.prepare("SELECT state FROM outbox WHERE idempotency_key LIKE 'family-answer:%'").all();
+    expect(queued).toEqual([{ state: "queued" }]);
+  });
+
   it("stay silent for an action that is not a family tool", async () => {
     const t = await start();
     t.ai.reply(says(/gi do/), action("x.anyone"));
