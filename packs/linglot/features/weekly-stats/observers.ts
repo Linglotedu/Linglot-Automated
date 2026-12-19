@@ -2,7 +2,7 @@ import { biText, cutOriginal, foldVi, type IncomingEvent, type Observer } from "
 import { correct } from "./actions.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { FEATURE_ID, markByPerson, modeOf, POST_KEY_PREFIX, statsDay, statsTimes, statsWeekAt, type Ctx, type StatKind } from "./engine.js";
+import { byPersonOf, FEATURE_ID, markByPerson, modeOf, POST_KEY_PREFIX, statsDay, statsTimes, statsWeekAt, type Ctx, type StatKind } from "./engine.js";
 import type { WeeklyStatsSettings } from "./settings.js";
 
 /** The active class whose main group (its 1-1 group for a 1-1 class) this text was posted in by a staff member of the class. */
@@ -17,21 +17,38 @@ function staffClassOf(ctx: Ctx, e: IncomingEvent): ClassRecord | undefined {
 
 const STATS_WORDS = /\bthong ke\b|\bweekly stats\b|\bhomework stats\b/u;
 
-/** The week's stats: the words "thống kê" (not the Friday "thống kê tạm thời"), "weekly stats" or "homework stats". */
-export function looksLikeStats(text: string): boolean {
-  const f = foldVi(text);
-  return STATS_WORDS.test(f) && !/\bthong ke tam thoi\b/u.test(f);
+/** A score or level a stats row carries: 9.5, 18/20, a level of the scales, or ✅ / ❌. */
+const SCORE = /\d+(?:[.,]\d+)?(?:\s*\/\s*\d+)?|\b(?:rat tot|hoan thanh|chua hoan thanh|chua nop|da nop|day du|so sai|cau tha|excellent|complete|missing)\b|✅|❌/u;
+/** "1. Lê An: …", "Lê An - …", "Lê An | …", "Lê An<tab>…": a name, then a separator, then the cells. */
+const ROW = /^\s*(?:\d+\s*[.)]\s*)?[^\d\s:|\t–-][^:|\t–]*?(?:\s[-–]\s|[:|\t])(?<cells>.*)$/u;
+
+/**
+ * The week's stats table: the words "thống kê" (not the Friday "thống kê tạm thời"), "weekly stats" or "homework stats", and
+ * at least `minRows` lines after them that read as a student's row (a name, a separator, a score or level). A line that only
+ * talks about the stats ("cô đang duyệt thống kê", "thống kê tuần này có gì sai không") is not the table.
+ */
+export function looksLikeStats(text: string, minRows = 2): boolean {
+  const lines = text.split(/\r?\n/u).map((l) => foldVi(l));
+  const head = lines.findIndex((l) => STATS_WORDS.test(l));
+  if (head < 0 || lines.some((l) => /\bthong ke tam thoi\b/u.test(l))) return false;
+  const rows = lines.slice(head + 1).filter((l) => {
+    const cells = ROW.exec(l)?.groups?.cells;
+    return cells !== undefined && SCORE.test(cells);
+  });
+  return rows.length >= Math.max(1, minRows);
 }
 
 /**
- * A staff member of the class (a human TA, the GV, the management) posted last week's stats in its main group on the Monday,
- * before 12:00: the bot then never posts its own (its waiting approval posts nothing), no reminder or BQL question goes out,
- * and no fact is recorded. Text may be in any Unicode form or without diacritics.
+ * A staff member of the class (a human TA, the GV, the management) posted last week's stats table in its main group on the
+ * Monday, before 12:00: the bot then never posts its own (its waiting approval posts nothing), no reminder or BQL question goes
+ * out, and no fact is recorded. BQL is told at once that the bot stood down and who posted, so a misread message never loses
+ * the week silently. Text may be in any Unicode form or without diacritics.
  */
 export function onGroupText(ctx: Ctx, e: IncomingEvent): void {
   if (modeOf(ctx) === "off") return;
   const cls = staffClassOf(ctx, e);
-  if (!cls || e.kind !== "message" || !e.text || !looksLikeStats(e.text)) return;
+  // A 1-1 class has one student, so one row is the whole table; a group class needs two.
+  if (!cls || e.kind !== "message" || !e.text || !looksLikeStats(e.text, cls.kind === "one_to_one" ? 1 : 2)) return;
   const week = statsWeekAt(e.at);
   const set = ctx.settings.get<WeeklyStatsSettings>(cls.id);
   const { deadline } = statsTimes(set, week);
@@ -39,7 +56,17 @@ export function onGroupText(ctx: Ctx, e: IncomingEvent): void {
   if (vnDay(e.at) !== statsDay(week) || e.at.getTime() >= deadline.getTime()) return;
   const row = ctx.db.prepare("SELECT status FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ?").get(cls.id, week) as { status: string } | undefined;
   if (row?.status === "posted") return;
+  if (byPersonOf(ctx, cls.id, week) !== undefined) return;
   markByPerson(ctx, cls.id, week, e.senderId, e.at);
+  const name = e.senderName.trim() === "" ? e.senderId : e.senderName.trim();
+  ctx.pack.alert({
+    level: "warn",
+    key: `stats-by-person:${cls.id}:${week}`,
+    titleVi: `Thống kê bài tập lớp ${cls.id} được coi là ${name} đã tự đăng`,
+    detailVi: `${name} đăng một bảng thống kê trong nhóm chính của lớp ${cls.id} sáng thứ 2, nên Linglot không đăng thống kê tuần này, không nhắc giáo viên và không hỏi ban quản lý. Nếu đó không phải bảng thống kê, nhờ trợ giảng hoặc ban quản lý đăng thống kê bằng tay.`,
+    titleEn: `The homework stats of class ${cls.id} are treated as posted by ${name}`,
+    detailEn: `${name} posted a stats table in the main group of class ${cls.id} on Monday morning, so Linglot does not post this week's stats, remind the GV or ask the management. If it was not the stats table, ask the TA or the management to post the stats by hand.`,
+  });
 }
 
 /** Stats still queued after 12:00 (the bot or Zalo was down) are cancelled before they are sent, and BQL is told. */

@@ -96,6 +96,7 @@ const codes = (t: TestBot, who: string): string[] =>
 const lapses = (t: TestBot) => db(t).prepare("SELECT person_id, rule, subject_key FROM p_linglot_lapses").all() as { person_id: string; rule: string; subject_key: string }[];
 const run = (t: TestBot, action: string, zaloId: string, threadId: string, args: Record<string, unknown>) =>
   t.bot.services.commands.run({ action, args, requester: { kind: "person", zaloId, threadId }, reason: "test" });
+const byPersonAlerts = (t: TestBot): string[] => t.bot.services.alerts.digestItems(new Date(0)).map((a) => a.key).filter((k) => k.startsWith("stats-by-person:"));
 const round = (t: TestBot) => db(t).prepare("SELECT round, status FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK);
 
 const TABLE = [
@@ -243,17 +244,33 @@ describe("weekly-stats: the Monday stats", () => {
     expect(lapses(t)).toEqual([]);
   }, 240_000);
 
-  it("a staff member's own stats in the main group on Monday morning: no approval runs, no reminder, no fact", async () => {
+  it("a staff member's own stats in the main group on Monday morning: no approval runs, no reminder, no fact, BQL told who posted", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 28, 7, 58) });
     await until(t, 28, 8, 2);
     const [code] = codes(t, GV);
-    await t.say(MG, GV, "Thống kê bài tập tuần này của lớp:\nAn 9.5 ...");
+    await t.say(MG, GV, "Thống kê bài tập tuần này của lớp:\n1. Lê An: Workbook 9.5 · K12 20/20\n2. Đỗ Đức Minh: K12 17/20");
+    await t.flush();
+    expect(byPersonAlerts(t)).toEqual([`stats-by-person:${CLASS}:${WEEK}`]);
     await until(t, 28, 12, 5);
     await dm(t, `${code ?? ""} ok`);
     await t.flush();
     expect(textsTo(t, MG)).toEqual([]);
     expect(textsTo(t, GV).some((x) => x.includes("vẫn đang chờ"))).toBe(false);
     expect(lapses(t)).toEqual([]);
+  }, 240_000);
+
+  it("staff talking about the stats in the main group is not the stats: the GV's 'ok' still posts them", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 28, 7, 58) });
+    await until(t, 28, 8, 2);
+    const [code] = codes(t, GV);
+    await t.say(MG, GV, "Cô đang duyệt thống kê, các con chờ chút nhé");
+    await t.say(MG, GV, "Thống kê tuần này có gì sai không các con?\nCô gửi lúc 10 giờ");
+    await t.flush();
+    expect(byPersonAlerts(t)).toEqual([]);
+    await dm(t, `${code ?? ""} ok`);
+    await t.flush();
+    expect(textsTo(t, MG)).toHaveLength(1);
+    expect(round(t)).toEqual({ round: 1, status: "posted" });
   }, 240_000);
 });
 
@@ -272,9 +289,18 @@ describe("weekly-stats: pieces", () => {
   });
 
   it("recognises a person's weekly stats, not Friday's interim table", () => {
-    expect(looksLikeStats("THỐNG KÊ BÀI TẬP TUẦN 16".normalize("NFD"))).toBe(true);
+    expect(looksLikeStats(`THỐNG KÊ BÀI TẬP TUẦN 16\n${TABLE}`.normalize("NFD"))).toBe(true);
     expect(looksLikeStats("Thống kê tạm thời tiến độ tuần này")).toBe(false);
     expect(looksLikeStats("Các con nhớ nộp bài nhé")).toBe(false);
+    // Talk about the stats is not the table.
+    expect(looksLikeStats("cô đang duyệt thống kê")).toBe(false);
+    expect(looksLikeStats("em chờ thống kê nhé")).toBe(false);
+    expect(looksLikeStats("Thống kê tuần này có gì sai không?\nCô gửi lúc 10 giờ")).toBe(false);
+    // The table: the header and two rows (one row is enough for a 1-1 class).
+    expect(looksLikeStats(`THỐNG KÊ BÀI TẬP TUẦN 21/12–27/12 LỚP B2.2\n${TABLE}`)).toBe(true);
+    expect(looksLikeStats("Thống kê tuần 16\nAn - WB 9 | K12 Rất tốt\nMinh - WB 8 | K12 Hoàn thành")).toBe(true);
+    expect(looksLikeStats("Thống kê tuần 16\nAn: K12 18/20", 2)).toBe(false);
+    expect(looksLikeStats("Thống kê tuần 16\nAn: K12 18/20", 1)).toBe(true);
   });
 
   it("the typed commands read the class, the column, and the name and value word for word", () => {

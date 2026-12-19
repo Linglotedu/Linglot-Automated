@@ -14,7 +14,8 @@ tính cho tuần sau.
 - **Học sinh và phụ huynh**: đọc bảng trong nhóm chính; bạn đạt K12 Rất tốt nhận một tin khen trong nhóm riêng của gia đình
   (chỉ nhóm riêng đã được người xác nhận).
 - **Ban quản lý**: 11:45 quyết định khi GV chưa duyệt; nhận cảnh báo khi thống kê không được đăng; hỏi `stats.status`.
-- **TA người, GV**: nếu tự đăng thống kê trong nhóm chính sáng thứ 2 thì Vinh không đăng nữa.
+- **TA người, GV**: nếu tự đăng bảng thống kê trong nhóm chính sáng thứ 2 thì Vinh không đăng nữa (chữ "thống kê" kèm ít
+  nhất hai dòng tên và điểm, một dòng với lớp 1-1; tin chỉ nhắc tới thống kê không tính), và ban quản lý nhận cảnh báo ai đã đăng.
 
 ## Khi nào chạy
 
@@ -125,6 +126,8 @@ bốn tuần liền.
 - Tin đăng còn nằm trong hàng đợi sau 12:00 (máy hoặc Zalo gián đoạn): huỷ, không gửi, ban quản lý được báo.
 - Gia đình chưa có nhóm riêng được xác nhận: bạn đó không nhận lời khen (bảng vẫn tuyên dương).
 - Một tuần có hai bài cùng loại: ô ghi điểm của bài sau cùng.
+- Một tin trong nhóm chính bị coi nhầm là bảng thống kê người đăng: Vinh dừng, nhưng ban quản lý nhận cảnh báo ngay kèm tên
+  người đăng, để đăng bằng tay nếu cần.
 - Bảng tính lớp chưa có liên kết hoặc không có tab THỐNG KÊ: không ghi, nhật ký ghi lý do; điểm ghi dạng số (định dạng
   "0.0#") nên Sheets không biến 9.5 thành ngày.
 - GV gõ lệnh sửa trong tin nhắn riêng mà không kèm mã: Vinh vẫn sửa, nhưng có thể trả lời thêm danh sách lệnh gần giống
