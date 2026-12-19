@@ -84,6 +84,8 @@ export function registerOutboxSettings(registry: SettingsRegistry): void {
 export const SMALL_OUTBOX_LIMITS: Partial<OutboxSettings> = {
   globalPerMinute: 6, globalPerDay: 400, threadSpacingSeconds: 20, threadPer10Minutes: 3,
   jitterMinSeconds: 2, jitterMaxSeconds: 8, reactionsPerMinute: 30, reactionsPerDay: 1500, returnsPerDay: 350,
+  // The first design's quiet hours: tests about quiet-hour behaviour are written around them.
+  quietStart: "21:30", quietEnd: "07:00",
 };
 
 /** Who and why `applyOutboxLimits` records on its overrides; `dropTestLimitOverrides` removes exactly these rows. */
