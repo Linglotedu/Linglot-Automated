@@ -172,6 +172,27 @@ describe("SessionCalendar", () => {
     expect(cal.get("B2.2-2026-12-21-2000")?.zoomLinkAt).toEqual(vnDate(2026, 12, 21, 19, 40));
   });
 
+  it("records a lesson report once: the report row, its time, the recording link and the session held", () => {
+    cal.generate("B2.2", "2026-12-21", 14);
+    const id = "B2.2-2026-12-21-2000";
+    const report = {
+      msgId: "m-1",
+      receivedAt: vnDate(2026, 12, 21, 22, 30),
+      fields: { content: "Unit 5" },
+      ratings: [{ name: "Phạm Minh Hiền", stars: 5 }],
+      absentees: ["Trần Minh Khoa"],
+      unparsed: ["abc"],
+      recordingUrl: "https://zoom.us/rec/share/AbC",
+    };
+    expect(cal.recordReport(id, report)).toBe(true);
+    expect(cal.recordReport(id, { ...report, msgId: "m-2" })).toBe(false);
+    expect(cal.recordReport("B2.2-2026-12-21-0000", report)).toBe(false);
+    const s = cal.get(id);
+    expect([s?.status, s?.reportAt, s?.recordingUrl]).toEqual(["held", vnDate(2026, 12, 21, 22, 30), "https://zoom.us/rec/share/AbC"]);
+    expect(cal.reportOf(id)).toEqual({ ...report, sessionId: id });
+    expect(cal.reportOf("B2.2-2026-12-28-2000")).toBeUndefined();
+  });
+
   it("lists by time window and status", () => {
     cal.generate("B2.2", "2026-12-21", 14);
     expect(cal.list("B2.2", vnDate(2026, 12, 22), vnDate(2027, 1, 1)).map((s) => s.id)).toEqual(["B2.2-2026-12-28-2000"]);

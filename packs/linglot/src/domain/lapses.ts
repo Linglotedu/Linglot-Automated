@@ -77,6 +77,15 @@ export class LapseLog {
     return true;
   }
 
+  /** Adds a sentence to the evidence of a recorded fact (a late step done after all); false when there is no such fact. */
+  addEvidence(f: { rule: string; personId: string; subjectKey: string }, more: string): boolean {
+    return (
+      this.db
+        .prepare("UPDATE p_linglot_lapses SET evidence = CASE WHEN evidence = '' THEN ? ELSE evidence || '. ' || ? END WHERE rule = ? AND person_id = ? AND subject_key = ?")
+        .run(more, more, f.rule, f.personId, f.subjectKey).changes > 0
+    );
+  }
+
   /** Facts observed at or after `d`, oldest first; shadow facts only with `includeShadow`. */
   since(d: Date, o: { includeShadow?: boolean } = {}): LapseFact[] {
     const rows = this.db

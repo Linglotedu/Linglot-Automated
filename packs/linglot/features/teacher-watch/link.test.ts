@@ -232,7 +232,8 @@ describe("teacher-watch: the Zoom link (GV-1)", () => {
     expect(nudges(t)).toHaveLength(1);
     expect(alertCount(t)).toBe(0);
     expect(alertCount(t, "B2.2-2026-12-23-1800")).toBe(1);
-    expect(lapses(t)).toEqual([]);
+    // No lesson report came either: those facts are report.test.ts's; no link fact.
+    expect(lapses(t).filter((l) => l.rule === RULE)).toEqual([]);
   }, 120_000);
 });
 

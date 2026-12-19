@@ -1,7 +1,8 @@
 import { biText, vnParts, type Bi, type FeatureCtx, type FeatureDb, type IncomingEvent, type Mode } from "@linglot/core";
 import type { SessionRecord } from "../../src/domain/calendar.js";
 import { StepLedger } from "../../src/domain/steps.js";
-import { zoomUrlIn } from "../../src/domain/text.js";
+import type { ClassRecord } from "../../src/domain/classes.js";
+import { looksLikeReport, zoomUrlIn } from "../../src/domain/text.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { WatchSettings } from "./settings.js";
 
@@ -33,15 +34,15 @@ export const nudgeKey = (sessionId: string): string => `link-nudge:${sessionId}`
 export const alertKey = (sessionId: string): string => `link-alert:${sessionId}`;
 
 const pad = (n: number): string => String(n).padStart(2, "0");
-const hhmm = (d: Date): string => {
+export const hhmm = (d: Date): string => {
   const p = vnParts(d);
   return `${pad(p.hh)}:${pad(p.mm)}`;
 };
-const ddmm = (d: Date): string => {
+export const ddmm = (d: Date): string => {
   const p = vnParts(d);
   return `${pad(p.d)}/${pad(p.m)}`;
 };
-const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 type LinkRow = { by: string; at: string };
 function linkOf(ctx: Ctx, sessionId: string): LinkRow | undefined {
@@ -55,17 +56,36 @@ function linkOf(ctx: Ctx, sessionId: string): LinkRow | undefined {
  * day: it counts for the first session of that day that has not ended and has no link yet. A link seen after T−5 is a
  * fact for BQL about the GV (in every mode but off, marked shadow while the feature runs in shadow).
  */
+/**
+ * The active class whose main group (its 1-1 group for a 1-1 class) this message was posted in by a staff member of
+ * the class; undefined for any other message.
+ */
+export function staffClassOf(ctx: Ctx, e: IncomingEvent): ClassRecord | undefined {
+  if (e.kind !== "message" || e.threadKind !== "group" || e.fromSelf === true || !e.text) return undefined;
+  const g = ctx.directory.group(e.threadId);
+  if (!g?.active || g.classId === undefined) return undefined;
+  const cls = ctx.pack.classes.get(g.classId);
+  if (!cls || cls.status !== "active") return undefined;
+  if (g.kind !== (cls.kind === "one_to_one" ? "one_to_one" : "main")) return undefined;
+  if (!ctx.pack.people.isStaffOf(e.senderId, cls.id)) return undefined;
+  return cls;
+}
+
+/** A lesson report the rules are sure of: the heading, or at least four of the five sections. */
+export function surelyReport(text: string): boolean {
+  const r = looksLikeReport(text);
+  return r.score >= 4 || r.sections[0] === "heading";
+}
+
 export function onMessage(ctx: Ctx, e: IncomingEvent): void {
   const mode = modeOf(ctx);
   if (mode === "off") return;
-  if (e.kind !== "message" || e.threadKind !== "group" || e.fromSelf === true || !e.text) return;
-  if (zoomUrlIn(e.text) === undefined) return;
-  const g = ctx.directory.group(e.threadId);
-  if (!g?.active || g.classId === undefined) return;
-  const cls = ctx.pack.classes.get(g.classId);
-  if (!cls || cls.status !== "active") return;
-  if (g.kind !== (cls.kind === "one_to_one" ? "one_to_one" : "main")) return;
-  if (!ctx.pack.people.isStaffOf(e.senderId, cls.id)) return;
+  if (!e.text) return;
+  const url = zoomUrlIn(e.text);
+  // A recording link (zoom.us/rec/…) or a lesson report is about a lesson that took place, never the next one's link.
+  if (url === undefined || /\/rec\//iu.test(url) || surelyReport(e.text)) return;
+  const cls = staffClassOf(ctx, e);
+  if (!cls) return;
 
   const at = e.at;
   const session = ctx.pack.calendar

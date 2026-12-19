@@ -46,6 +46,13 @@ describe("LapseLog", () => {
     expect(lapses.since(new Date("2026-12-22T00:00:00Z"), { includeShadow: true }).map((f) => f.subjectKey)).toEqual(["s2"]);
   });
 
+  it("adds to the evidence of a fact already recorded", () => {
+    lapses.observe(fact());
+    expect(lapses.addEvidence({ rule: fact().rule, personId: "gv-lan", subjectKey: fact().subjectKey }, "Báo cáo nhận lúc 23:10")).toBe(true);
+    expect(lapses.addEvidence({ rule: fact().rule, personId: "gv-anh", subjectKey: fact().subjectKey }, "x")).toBe(false);
+    expect(lapses.since(new Date(0), { includeShadow: true })[0]?.evidence).toBe("Link gửi lúc 19:58. Báo cáo nhận lúc 23:10");
+  });
+
   it("never stores an amount", () => {
     lapses.observe(fact());
     const cols = (t.db.prepare("SELECT name FROM pragma_table_info('p_linglot_lapses')").all() as { name: string }[]).map((c) => c.name);

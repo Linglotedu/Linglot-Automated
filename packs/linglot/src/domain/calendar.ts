@@ -119,6 +119,20 @@ function toSession(r: SessionRow): SessionRecord {
   return s;
 }
 
+/** A lesson report as stored: the parsed fields, the star ratings, the absentees and the lines nobody could read. */
+export type SessionReport = {
+  sessionId: string;
+  msgId?: string;
+  receivedAt: Date;
+  fields: Record<string, unknown>;
+  ratings: { name: string; stars: number; comment?: string }[];
+  absentees: string[];
+  unparsed: string[];
+  recordingUrl?: string;
+};
+
+type ReportRow = { session_id: string; msg_id: string | null; received_at: string; fields_json: string; ratings_json: string; absentees_json: string; unparsed_json: string };
+
 /**
  * The sessions of every class (`p_linglot_sessions`), generated from the timetable a number of days ahead. A session
  * of an old timetable becomes `superseded` and a session inside a new break `cancelled`; rows are never deleted, and a
@@ -244,6 +258,43 @@ export class SessionCalendar {
   /** The session took place (its report arrived). Only a planned session changes. */
   markHeld(id: string): void {
     this.db.prepare("UPDATE p_linglot_sessions SET status = 'held' WHERE id = ? AND status = 'planned'").run(id);
+  }
+
+  /**
+   * Stores the lesson report of a session (`p_linglot_session_reports`), its time and recording link on the session, and
+   * marks a planned session held. Once per session: false when the session is unknown or already has a report.
+   */
+  recordReport(id: string, r: Omit<SessionReport, "sessionId">): boolean {
+    return this.db.transaction((): boolean => {
+      if (!this.db.prepare("SELECT 1 FROM p_linglot_sessions WHERE id = ?").get(id)) return false;
+      const added = this.db
+        .prepare(
+          "INSERT INTO p_linglot_session_reports (session_id, msg_id, received_at, fields_json, ratings_json, absentees_json, unparsed_json) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+        )
+        .run(id, r.msgId ?? null, r.receivedAt.toISOString(), JSON.stringify(r.fields), JSON.stringify(r.ratings), JSON.stringify(r.absentees), JSON.stringify(r.unparsed)).changes;
+      if (added === 0) return false;
+      this.db
+        .prepare("UPDATE p_linglot_sessions SET report_at = ?, recording_url = COALESCE(?, recording_url), status = CASE WHEN status = 'planned' THEN 'held' ELSE status END WHERE id = ?")
+        .run(r.receivedAt.toISOString(), r.recordingUrl ?? null, id);
+      return true;
+    })();
+  }
+
+  /** The stored lesson report of a session, if any. */
+  reportOf(id: string): SessionReport | undefined {
+    const r = this.db.prepare("SELECT * FROM p_linglot_session_reports WHERE session_id = ?").get(id) as ReportRow | undefined;
+    if (!r) return undefined;
+    const recording = (this.db.prepare("SELECT recording_url FROM p_linglot_sessions WHERE id = ?").get(id) as { recording_url: string | null } | undefined)?.recording_url;
+    return {
+      sessionId: r.session_id,
+      ...(r.msg_id === null ? {} : { msgId: r.msg_id }),
+      receivedAt: new Date(r.received_at),
+      fields: JSON.parse(r.fields_json) as Record<string, unknown>,
+      ratings: JSON.parse(r.ratings_json) as SessionReport["ratings"],
+      absentees: JSON.parse(r.absentees_json) as string[],
+      unparsed: JSON.parse(r.unparsed_json) as string[],
+      ...(recording === null || recording === undefined ? {} : { recordingUrl: recording }),
+    };
   }
 
   /** Numbers the planned and held sessions from the start date, after the cycle offset, wrapping at the cycle length. */

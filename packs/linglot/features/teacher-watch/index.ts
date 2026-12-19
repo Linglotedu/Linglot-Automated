@@ -14,16 +14,16 @@ export { WATCH_DEFAULTS, watchSettingsSchema, type WatchSettings } from "./setti
 const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "watch-link-nudge.md")));
 
-/** Watches the GV's steps around each lesson: the Zoom link (T−15 DM to the GV, T−5 alert to BQL), with facts for BQL. */
+/** Watches the GV's steps around each lesson: the Zoom link (T−15 DM, T−5 alert) and the lesson report with the Workbook (end + 2 h DM, end + 3 h fact), with facts for BQL. */
 export const teacherWatch = defineFeature({
   id: FEATURE_ID,
   version: "1.0.0",
   title: { vi: "Theo dõi việc của giáo viên", en: "Teacher checks" },
   description: {
-    vi: "Xem GV đã gửi link Zoom vào nhóm chính trước giờ học chưa: 15 phút trước giờ học chưa có thì nhắn riêng GV, 5 phút trước vẫn chưa có thì báo ban quản lý; link gửi muộn được ghi lại để ban quản lý xem.",
-    en: "Checks that the GV posted the Zoom link in the main group before the lesson: none 15 minutes before, the GV gets a direct message; still none 5 minutes before, the management is alerted; a late link is noted for the management.",
+    vi: "Xem GV đã gửi link Zoom vào nhóm chính trước giờ học chưa (15 phút trước chưa có thì nhắn riêng GV, 5 phút trước vẫn chưa có thì báo ban quản lý) và đã gửi báo cáo buổi học kèm Workbook chưa (2 giờ sau buổi học chưa có thì nhắn riêng GV; thiếu link record, Workbook hay dòng chưa đọc được thì nhắn GV một tin). Việc làm muộn được ghi lại để ban quản lý xem.",
+    en: "Checks that the GV posted the Zoom link in the main group before the lesson (none 15 minutes before: a direct message to the GV; still none 5 minutes before: the management is alerted) and the lesson report with the Workbook after it (none 2 hours after the lesson: a direct message to the GV; a missing recording link, Workbook or unreadable line: one message to the GV). Late steps are noted for the management.",
   },
-  source: ["Quy trình giáo viên 1", "Điều 22"],
+  source: ["Quy trình giáo viên 1", "Quy trình giáo viên 3", "Quy trình giáo viên 4", "Điều 22", "Điều 19"],
   defaultMode: "shadow",
   settings: {
     schema: watchSettingsSchema,

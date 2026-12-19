@@ -21,7 +21,7 @@ export { CsvRoster, GoogleSheetRoster, RosterNotConfigured, parseCsv, type Roste
 export { StudentStore, diffRoster, type RosterDiff, type StudentRecord } from "./students.js";
 export type { LinglotServices, LinglotPackOptions } from "./services.js";
 export { ClassStore, type ClassBreak, type ClassLevel, type ClassRecord, type Slot } from "./domain/classes.js";
-export { SessionCalendar, sessionsBetween, sessionIdOf, type ComputedSession, type SessionRecord, type SessionStatus } from "./domain/calendar.js";
+export { SessionCalendar, sessionsBetween, sessionIdOf, type ComputedSession, type SessionRecord, type SessionReport, type SessionStatus } from "./domain/calendar.js";
 export { LINGLOT_EVENTS, type AssignmentKind, type LinglotEmit, type LinglotEventName, type LinglotEvents } from "./domain/events.js";
 export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
 export { WeekStore, dueDatesFor, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
