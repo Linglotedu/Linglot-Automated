@@ -1,0 +1,90 @@
+import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetsPort } from "../../src/sheets/client.js";
+
+/** One cell the fake was asked to change. `format` is set for numbers, as the real client formats them. */
+export type FakeWrite = { op: "write" | "append"; sheetId: string; tab: string; a1: string; value: string | number; format?: string };
+
+type Tabs = Record<string /* tab title */, string[][]>;
+
+/**
+ * An in-memory spreadsheet store behind the SheetsPort contract. Cells are stored as text (as a read returns them);
+ * the `writes` log keeps the raw value and the number format the real client would apply. Set `failing` to make every
+ * call throw, as an unreachable Google would.
+ */
+export class FakeSheets implements SheetsPort {
+  /** Spreadsheet id → tab title → rows of cells. */
+  readonly sheets: Record<string, Tabs>;
+  readonly writes: FakeWrite[] = [];
+  readonly calls: { op: "tabs" | "read" | "write" | "append"; sheetId: string; tab?: string }[] = [];
+  failing: Error | undefined;
+
+  constructor(sheets: Record<string, Tabs> = {}) {
+    this.sheets = sheets;
+  }
+
+  /** A deep copy of every tab of a spreadsheet, for before/after comparisons. */
+  snapshot(sheetId: string): Tabs {
+    return structuredClone(this.sheets[sheetId] ?? {});
+  }
+
+  private check(): void {
+    if (this.failing) throw this.failing;
+  }
+
+  private tab(sheetId: string, tab: string): string[][] {
+    const rows = this.sheets[sheetId]?.[tab];
+    if (rows === undefined) throw new Error(`Unable to parse range: ${tab}`);
+    return rows;
+  }
+
+  private set(rows: string[][], a1: string, value: string | number): void {
+    const { row, col } = parseA1(a1);
+    while (rows.length < row) rows.push([]);
+    const r = rows[row - 1] as string[];
+    while (r.length < col) r.push("");
+    r[col - 1] = String(value);
+  }
+
+  tabs(sheetId: string): Promise<string[]> {
+    this.calls.push({ op: "tabs", sheetId });
+    this.check();
+    const s = this.sheets[sheetId];
+    if (s === undefined) return Promise.reject(new Error("Requested entity was not found."));
+    return Promise.resolve(Object.keys(s));
+  }
+
+  read(sheetId: string, tab: string, range?: string): Promise<string[][]> {
+    this.calls.push({ op: "read", sheetId, tab });
+    this.check();
+    if (range !== undefined) throw new Error("The fake reads whole tabs only");
+    return Promise.resolve(structuredClone(this.tab(sheetId, tab)));
+  }
+
+  write(sheetId: string, tab: string, cells: SheetCell[]): Promise<void> {
+    this.calls.push({ op: "write", sheetId, tab });
+    this.check();
+    const rows = this.tab(sheetId, tab);
+    for (const c of cells) {
+      this.set(rows, c.a1, c.value);
+      this.writes.push({ op: "write", sheetId, tab, a1: c.a1, value: c.value, ...(typeof c.value === "number" ? { format: "0.0#" } : {}) });
+    }
+    return Promise.resolve();
+  }
+
+  append(sheetId: string, tab: string, rows: (string | number)[][]): Promise<{ firstRow: number }> {
+    this.calls.push({ op: "append", sheetId, tab });
+    this.check();
+    const t = this.tab(sheetId, tab);
+    const firstRow = lastUsedRow(t) + 1;
+    t.length = firstRow - 1;
+    rows.forEach((r, i) =>
+      r.forEach((value, j) => {
+        const a1 = a1Of(firstRow + i, j + 1);
+        this.set(t, a1, value);
+        this.writes.push({ op: "append", sheetId, tab, a1, value, ...(typeof value === "number" ? { format: "0.0#" } : {}) });
+      }),
+    );
+    // An empty row appended still takes its place.
+    while (t.length < firstRow - 1 + rows.length) t.push([]);
+    return Promise.resolve({ firstRow });
+  }
+}

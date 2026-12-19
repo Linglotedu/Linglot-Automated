@@ -1,5 +1,5 @@
-import { createSign } from "node:crypto";
 import { foldVi } from "@linglot/core";
+import { GoogleAuth, RosterNotConfigured, SHEETS_READONLY_SCOPE } from "../sheets/google-auth.js";
 import { parseDanhSach, type RosterEntry } from "./danh-sach.js";
 
 export type { RosterEntry };
@@ -9,13 +9,7 @@ export interface RosterSource {
   read(classId: string): Promise<RosterEntry[]>;
 }
 
-/** The source cannot be used yet (no key, no link for the class). Not a failure: the import reports it and does nothing. */
-export class RosterNotConfigured extends Error {
-  constructor(readonly messageVi: string, readonly messageEn: string) {
-    super(messageVi);
-    this.name = "RosterNotConfigured";
-  }
-}
+export { RosterNotConfigured };
 
 /** Splits CSV text into rows of cells (quotes, doubled quotes and line breaks inside quotes are handled). */
 export function parseCsv(text: string): string[][] {
@@ -62,14 +56,7 @@ export class CsvRoster implements RosterSource {
   }
 }
 
-const SCOPE = "https://www.googleapis.com/auth/spreadsheets.readonly";
-const DEFAULT_TOKEN_URI = "https://oauth2.googleapis.com/token";
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
-const REFRESH_MARGIN_MS = 60_000;
-
-type ServiceAccount = { client_email: string; private_key: string; token_uri?: string };
-
-const b64url = (b: Buffer | string): string => Buffer.from(b).toString("base64url");
 
 export type GoogleSheetRosterOptions = {
   /** The service-account JSON (secret `GOOGLE_SA_JSON`); undefined when it is not set. */
@@ -80,49 +67,12 @@ export type GoogleSheetRosterOptions = {
   now?: () => number;
 };
 
-/**
- * Reads a class's DANH SÁCH tab with the Sheets REST API (v4), using plain `fetch`. Auth is a service-account JWT signed
- * with RS256 and exchanged for an access token, which is kept until 60 s before it expires.
- */
+/** Reads a class's DANH SÁCH tab with the Sheets REST API (v4), using plain `fetch` and a read-only service-account token. */
 export class GoogleSheetRoster implements RosterSource {
-  private token: { value: string; expiresAt: number; email: string } | undefined;
+  private readonly auth: GoogleAuth;
 
-  constructor(private readonly o: GoogleSheetRosterOptions) {}
-
-  private now(): number {
-    return (this.o.now ?? Date.now)();
-  }
-
-  private async account(): Promise<ServiceAccount> {
-    const raw = await this.o.serviceAccountJson();
-    if (raw === undefined || raw.trim() === "") throw new RosterNotConfigured("Chưa cấu hình khóa Google (GOOGLE_SA_JSON), nên chưa nhập được danh sách lớp.", "No Google key (GOOGLE_SA_JSON) is set up yet, so class lists cannot be imported.");
-    try {
-      const sa = JSON.parse(raw) as Partial<ServiceAccount>;
-      if (typeof sa.client_email === "string" && typeof sa.private_key === "string") return sa as ServiceAccount;
-    } catch {
-      // falls through to the message below
-    }
-    throw new RosterNotConfigured("Khóa Google (GOOGLE_SA_JSON) không đọc được; cần dán lại tệp khóa tài khoản dịch vụ.", "The Google key (GOOGLE_SA_JSON) cannot be read; paste the service-account key file again.");
-  }
-
-  private async accessToken(sa: ServiceAccount): Promise<string> {
-    const now = this.now();
-    if (this.token && this.token.email === sa.client_email && this.token.expiresAt - REFRESH_MARGIN_MS > now) return this.token.value;
-    const aud = sa.token_uri ?? DEFAULT_TOKEN_URI;
-    const iat = Math.floor(now / 1000);
-    const head = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-    const claims = b64url(JSON.stringify({ iss: sa.client_email, scope: SCOPE, aud, iat, exp: iat + 3600 }));
-    const signature = createSign("RSA-SHA256").update(`${head}.${claims}`).sign(sa.private_key).toString("base64url");
-    const res = await this.o.fetch(aud, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer", assertion: `${head}.${claims}.${signature}` }).toString(),
-    });
-    if (!res.ok) throw new Error(`Google từ chối khóa tài khoản dịch vụ (mã ${res.status})`);
-    const body = (await res.json()) as { access_token?: string; expires_in?: number };
-    if (typeof body.access_token !== "string") throw new Error("Google không trả về mã truy cập");
-    this.token = { value: body.access_token, expiresAt: now + (body.expires_in ?? 3600) * 1000, email: sa.client_email };
-    return body.access_token;
+  constructor(private readonly o: GoogleSheetRosterOptions) {
+    this.auth = new GoogleAuth({ serviceAccountJson: o.serviceAccountJson, fetch: o.fetch, now: o.now ?? Date.now, scope: SHEETS_READONLY_SCOPE });
   }
 
   private async get<T>(url: string, token: string): Promise<T> {
@@ -132,10 +82,10 @@ export class GoogleSheetRoster implements RosterSource {
   }
 
   async read(classId: string): Promise<RosterEntry[]> {
-    const sa = await this.account();
+    await this.auth.check();
     const id = this.o.sheets()[classId];
     if (id === undefined || id === "") throw new RosterNotConfigured(`Lớp ${classId} chưa có liên kết bảng tính (cài đặt group-registry.sheets).`, `Class ${classId} has no spreadsheet link yet (setting group-registry.sheets).`);
-    const token = await this.accessToken(sa);
+    const token = await this.auth.token();
     const base = `${SHEETS}/${encodeURIComponent(id)}`;
     const meta = await this.get<{ sheets?: { properties?: { title?: string } }[] }>(`${base}?fields=sheets.properties.title`, token);
     const tab = (meta.sheets ?? []).map((s) => s.properties?.title).find((t): t is string => typeof t === "string" && foldVi(t).startsWith("danh sach"));

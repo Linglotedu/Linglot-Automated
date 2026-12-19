@@ -2,8 +2,15 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { definePack, type PackDef } from "@linglot/core";
+import { classesTimetable } from "../features/classes-timetable/index.js";
 import { controlRoom } from "../features/control-room/index.js";
 import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings } from "../features/group-registry/index.js";
+import { meetings } from "../features/meetings/index.js";
+import { reminders } from "../features/reminders/index.js";
+import { staff } from "../features/staff/index.js";
+import { teacherWatch } from "../features/teacher-watch/index.js";
+import { weeklyPlan } from "../features/weekly-plan/index.js";
+import { LINGLOT_EVENTS } from "./domain/events.js";
 import { recognizeGroup } from "./recognition.js";
 import { packMigrations } from "./migrations.js";
 import { buildServices, type LinglotPackOptions, type LinglotServices } from "./services.js";
@@ -16,6 +23,19 @@ export { parseDanhSach, type RosterEntry } from "./roster/danh-sach.js";
 export { CsvRoster, GoogleSheetRoster, RosterNotConfigured, parseCsv, type RosterSource } from "./roster/sheet-source.js";
 export { StudentStore, diffRoster, type RosterDiff, type StudentRecord } from "./students.js";
 export type { LinglotServices, LinglotPackOptions } from "./services.js";
+export { ClassStore, type ClassBreak, type ClassLevel, type ClassRecord, type Slot } from "./domain/classes.js";
+export { SessionCalendar, sessionsBetween, sessionIdOf, type ComputedSession, type SessionRecord, type SessionReport, type SessionStatus } from "./domain/calendar.js";
+export { LINGLOT_EVENTS, type AssignmentKind, type LinglotEmit, type LinglotEventName, type LinglotEvents } from "./domain/events.js";
+export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
+export { WeekStore, dueDatesFor, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
+export { DEFAULT_HOURS, People, type RouteTopic, type Unreachable, type WorkingHours } from "./domain/people.js";
+export { DigestReads, type SkippedStep } from "./domain/digest-reads.js";
+export { LapseLog, type LapseFact } from "./domain/lapses.js";
+export { ClassSheets, type PersonChange, type SheetBlock, type SheetWriteRow, type WriteOutcome } from "./sheets/class-sheets.js";
+export { GoogleSheetsClient, NUMBER_FORMAT, type SheetCell, type SheetsPort } from "./sheets/client.js";
+export { GoogleAuth, SHEETS_READONLY_SCOPE, SHEETS_SCOPE } from "./sheets/google-auth.js";
+export { scoreFromSheetCell } from "./sheets/score-cell.js";
+export { STEPS_TABLE_SQL, StepLedger, type ClaimResult, type StepOutcome } from "./domain/steps.js";
 
 /** `config/defaults.yaml` beside the sources (development). In a release bundle the pack names no file and the host reads the copy that scripts/build-release.mjs puts in `assets/config/linglot.yaml`. */
 const here = dirname(fileURLToPath(import.meta.url));
@@ -27,8 +47,11 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
   return definePack({
     id: "linglot",
     migrations: packMigrations,
-    services: (platform) => buildServices(platform, o, () => registrySheets(platform.settings)),
-    features: [groupRegistry, controlRoom],
+    services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
+    // classes-timetable stays last: its free-form catch-all (a class code and timetable words) is the pack's last rule, and
+    // the core takes the first rule that matches in this order. A new feature goes before it.
+    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, classesTimetable],
+    events: [...LINGLOT_EVENTS],
     ...(defaultsYaml ? { defaultsYaml } : {}),
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;

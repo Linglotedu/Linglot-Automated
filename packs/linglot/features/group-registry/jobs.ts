@@ -1,5 +1,6 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
 import { modeOf, refreshChangedMembers, sendConfirmBatch, setRosterStatus, syncDue, syncGroups, vnDay, type Ctx } from "./engine.js";
+import { registrySheets } from "./sheets.js";
 import type { RegistrySettings } from "./settings.js";
 
 const cronAt = (hhmm: string): string => {
@@ -8,7 +9,6 @@ const cronAt = (hhmm: string): string => {
 };
 
 const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
-const settingsOf = (ctx: Ctx): RegistrySettings => ctx.settings.get<RegistrySettings>();
 
 export const registryJobs: JobDef[] = [
   {
@@ -42,7 +42,7 @@ export const registryJobs: JobDef[] = [
     async run(c) {
       const ctx = asCtx(c);
       if (modeOf(ctx) === "off") return;
-      const classes = settingsOf(ctx).sheets.map((x) => x.classId).sort();
+      const classes = Object.keys(registrySheets(ctx.pack.settings, ctx.pack.classes)).sort();
       if (classes.length === 0) {
         setRosterStatus(ctx, { vi: "chưa cấu hình: chưa có liên kết bảng tính của lớp nào", en: "not set up: no class has a spreadsheet link yet" });
         ctx.log.info({}, "roster import: no class sheets configured");

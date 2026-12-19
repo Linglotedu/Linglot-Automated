@@ -1,0 +1,1 @@
+A reminder: you have not approved the plan for the week {{from}}–{{to}} of class {{classId}} yet. Reply "ok" before {{deadline}} ({{deadlineDate}}) and {{me}} will post it in the main group; after that time {{me}} will not post it.

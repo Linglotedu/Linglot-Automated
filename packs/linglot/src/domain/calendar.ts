@@ -1,0 +1,324 @@
+import { vnDate, vnParts, type Clock, type Db, type VnWeekday } from "@linglot/core";
+import type { ClassStore, Slot } from "./classes.js";
+import type { LinglotEmit } from "./events.js";
+import { parseHm } from "./text.js";
+
+/**
+ * Sessions in a class's cycle when nothing else is set (Điều 8: a test every 26 sessions). Each class keeps its own
+ * length (`cycleLength`, set with its start date: "khóa 20 buổi"); the centre says courses are 20 sessions (open question Q-8).
+ */
+export const DEFAULT_CYCLE_LENGTH = 26;
+
+const DAY_MS = 86_400_000;
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** Throws unless `date` is a real calendar day written yyyy-mm-dd. */
+export function assertDate(date: string): void {
+  const m = DATE.exec(date);
+  const t = m ? Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : NaN;
+  if (!m || Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== date) throw new Error(`Invalid date "${date}", expected yyyy-mm-dd`);
+}
+
+function utcDay(date: string): number {
+  assertDate(date);
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  return Date.UTC(y, m - 1, d);
+}
+
+/** The calendar day `n` days after `date` (yyyy-mm-dd; n may be negative). */
+export function addDays(date: string, n: number): string {
+  return new Date(utcDay(date) + n * DAY_MS).toISOString().slice(0, 10);
+}
+
+/** 1 = Monday … 7 = Sunday, for a calendar day. */
+export function weekdayOf(date: string): VnWeekday {
+  const dow = new Date(utcDay(date)).getUTCDay();
+  return (dow === 0 ? 7 : dow) as VnWeekday;
+}
+
+/** The Vietnam calendar day of an instant, yyyy-mm-dd. */
+export function vnDay(d: Date): string {
+  const p = vnParts(d);
+  return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+}
+
+/** `<classId>-<yyyy-mm-dd>-<hhmm>`, the same id the Zoom attendance handoff gives a session. */
+export function sessionIdOf(classId: string, date: string, start: string): string {
+  const { h, m } = parseHm(start);
+  return `${classId}-${date}-${String(h).padStart(2, "0")}${String(m).padStart(2, "0")}`;
+}
+
+export type ComputedSession = { id: string; date: string; startAt: Date; endAt: Date; inBreak: boolean };
+
+/**
+ * The sessions a timetable gives from `from` to `to` (both days included), on the Vietnam clock whatever the
+ * machine's time zone. `slots(date)` gives the slots in force on that date; only those on the date's weekday count.
+ * A session on a day inside a break (both ends included) is returned with `inBreak`.
+ */
+export function sessionsBetween(o: { classId: string; slots: (date: string) => Slot[]; breaks: { from: string; to: string }[]; from: string; to: string }): ComputedSession[] {
+  const out: ComputedSession[] = [];
+  for (let date = o.from; date <= o.to; date = addDays(date, 1)) {
+    const weekday = weekdayOf(date);
+    const inBreak = o.breaks.some((b) => b.from <= date && date <= b.to);
+    const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+    const slots = o.slots(date).filter((s) => s.weekday === weekday);
+    for (const s of [...slots].sort((a, b) => a.start.localeCompare(b.start))) {
+      const { h, m: min } = parseHm(s.start);
+      const startAt = vnDate(y, m, d, h, min);
+      out.push({ id: sessionIdOf(o.classId, date, s.start), date, startAt, endAt: new Date(startAt.getTime() + s.durationMin * 60_000), inBreak });
+    }
+  }
+  return out;
+}
+
+export type SessionStatus = "planned" | "held" | "cancelled" | "superseded";
+
+export type SessionRecord = {
+  id: string;
+  classId: string;
+  date: string;
+  startAt: Date;
+  endAt: Date;
+  /** 1…cycleLength within the cycle; absent for a cancelled or superseded session. */
+  n?: number;
+  cycle?: number;
+  status: SessionStatus;
+  cancelReason?: string;
+  zoomLinkAt?: Date;
+  reportAt?: Date;
+  recordingUrl?: string;
+  createdAt: Date;
+};
+
+type SessionRow = {
+  id: string;
+  class_id: string;
+  date: string;
+  start_at: string;
+  end_at: string;
+  n: number | null;
+  cycle: number | null;
+  status: string;
+  cancel_reason: string | null;
+  zoom_link_at: string | null;
+  report_at: string | null;
+  recording_url: string | null;
+  created_at: string;
+};
+
+function toSession(r: SessionRow): SessionRecord {
+  const s: SessionRecord = {
+    id: r.id,
+    classId: r.class_id,
+    date: r.date,
+    startAt: new Date(r.start_at),
+    endAt: new Date(r.end_at),
+    status: r.status as SessionStatus,
+    createdAt: new Date(r.created_at),
+  };
+  if (r.n !== null) s.n = r.n;
+  if (r.cycle !== null) s.cycle = r.cycle;
+  if (r.cancel_reason !== null) s.cancelReason = r.cancel_reason;
+  if (r.zoom_link_at !== null) s.zoomLinkAt = new Date(r.zoom_link_at);
+  if (r.report_at !== null) s.reportAt = new Date(r.report_at);
+  if (r.recording_url !== null) s.recordingUrl = r.recording_url;
+  return s;
+}
+
+/** A lesson report as stored: the parsed fields, the star ratings, the absentees and the lines nobody could read. */
+export type SessionReport = {
+  sessionId: string;
+  msgId?: string;
+  receivedAt: Date;
+  fields: Record<string, unknown>;
+  /** Star ratings and per-student comments; stars are absent on a comment written without them. */
+  ratings: { name: string; stars?: number; comment?: string }[];
+  absentees: string[];
+  unparsed: string[];
+  recordingUrl?: string;
+};
+
+type ReportRow = { session_id: string; msg_id: string | null; received_at: string; fields_json: string; ratings_json: string; absentees_json: string; unparsed_json: string };
+
+/**
+ * The sessions of every class (`p_linglot_sessions`), generated from the timetable a number of days ahead. A session
+ * of an old timetable becomes `superseded` and a session inside a new break `cancelled`; rows are never deleted, and a
+ * session that has already started is never rewritten. Sessions are numbered within the class's cycle, counting
+ * only planned and held sessions from the class's start date.
+ */
+export class SessionCalendar {
+  private readonly db: Db;
+  private readonly clock: Pick<Clock, "now">;
+  private readonly classes: ClassStore;
+  private readonly emit: LinglotEmit;
+
+  constructor(o: { db: Db; clock: Pick<Clock, "now">; classes: ClassStore; emit: LinglotEmit }) {
+    this.db = o.db;
+    this.clock = o.clock;
+    this.classes = o.classes;
+    this.emit = o.emit;
+  }
+
+  /**
+   * Brings the calendar of one class in line with its timetable for `days` days from `fromDate`. Safe to repeat: a
+   * second run with nothing changed adds and supersedes nothing. A class that is not active gets no new sessions.
+   */
+  generate(classId: string, fromDate: string, days: number): { added: number; superseded: number } {
+    const c = this.classes.get(classId);
+    if (!c) return { added: 0, superseded: 0 };
+    const to = addDays(fromDate, days - 1);
+    const from = c.startDate !== undefined && c.startDate > fromDate ? c.startDate : fromDate;
+    const breaks = this.classes.breaksOf(classId);
+    const computed = c.status === "active" ? sessionsBetween({ classId, slots: (d) => this.classes.slotsOn(classId, d), breaks, from, to }) : [];
+    const now = this.clock.now();
+    const planned: SessionRecord[] = [];
+    const cancelled: { sessionId: string; reason: string }[] = [];
+    let superseded = 0;
+
+    this.db.transaction(() => {
+      const existing = new Map(
+        (this.db.prepare("SELECT * FROM p_linglot_sessions WHERE class_id = ? AND date >= ? AND date <= ?").all(classId, fromDate, to) as SessionRow[]).map((r) => [r.id, r]),
+      );
+      const wanted = new Set<string>();
+      for (const s of computed) {
+        const row = existing.get(s.id);
+        const future = s.startAt.getTime() > now.getTime();
+        if (s.inBreak) {
+          if (row?.status === "planned" && future) {
+            const reason = breaks.find((b) => b.from <= s.date && s.date <= b.to)?.reason ?? "";
+            this.db.prepare("UPDATE p_linglot_sessions SET status = 'cancelled', cancel_reason = ? WHERE id = ?").run(reason, s.id);
+            cancelled.push({ sessionId: s.id, reason });
+          }
+          continue;
+        }
+        wanted.add(s.id);
+        if (!row) {
+          this.db
+            .prepare("INSERT INTO p_linglot_sessions (id, class_id, date, start_at, end_at, status, created_at) VALUES (?, ?, ?, ?, ?, 'planned', ?)")
+            .run(s.id, classId, s.date, s.startAt.toISOString(), s.endAt.toISOString(), now.toISOString());
+        } else if (row.status === "superseded" && future) {
+          // The timetable came back to this time: the session is planned again.
+          this.db.prepare("UPDATE p_linglot_sessions SET status = 'planned', end_at = ? WHERE id = ?").run(s.endAt.toISOString(), s.id);
+        } else {
+          // Same weekday and start, new duration: a future planned session follows the timetable's end time.
+          if (row.status === "planned" && future && row.end_at !== s.endAt.toISOString()) {
+            this.db.prepare("UPDATE p_linglot_sessions SET end_at = ? WHERE id = ?").run(s.endAt.toISOString(), s.id);
+          }
+          continue;
+        }
+        planned.push({ id: s.id, classId, date: s.date, startAt: s.startAt, endAt: s.endAt, status: "planned", createdAt: now });
+      }
+      for (const row of existing.values()) {
+        if (row.status !== "planned" || wanted.has(row.id) || new Date(row.start_at).getTime() <= now.getTime()) continue;
+        if (computed.some((s) => s.id === row.id && s.inBreak)) continue;
+        this.db.prepare("UPDATE p_linglot_sessions SET status = 'superseded' WHERE id = ?").run(row.id);
+        superseded++;
+      }
+      this.renumber(classId);
+    })();
+
+    for (const s of planned) this.emit("session.planned", { sessionId: s.id, classId, date: s.date, startAt: s.startAt });
+    for (const x of cancelled) this.emit("session.cancelled", { sessionId: x.sessionId, classId, reason: x.reason, by: "break" });
+    return { added: planned.length, superseded };
+  }
+
+  /** Cancels a planned session. False when it is unknown or no longer planned (a repeat changes nothing). */
+  cancel(sessionId: string, reason: string, by: string): boolean {
+    const row = this.db.prepare("SELECT class_id FROM p_linglot_sessions WHERE id = ?").get(sessionId) as { class_id: string } | undefined;
+    if (!row) return false;
+    const changed = this.db.transaction((): boolean => {
+      const r = this.db.prepare("UPDATE p_linglot_sessions SET status = 'cancelled', cancel_reason = ? WHERE id = ? AND status = 'planned'").run(reason, sessionId);
+      if (r.changes === 0) return false;
+      this.renumber(row.class_id);
+      return true;
+    })();
+    if (changed) this.emit("session.cancelled", { sessionId, classId: row.class_id, reason, by });
+    return changed;
+  }
+
+  /** Sessions of a class starting in [from, to), in time order. */
+  list(classId: string, from: Date, to: Date, o: { status?: SessionStatus[] } = {}): SessionRecord[] {
+    const rows = this.db
+      .prepare("SELECT * FROM p_linglot_sessions WHERE class_id = ? AND start_at >= ? AND start_at < ? ORDER BY start_at")
+      .all(classId, from.toISOString(), to.toISOString()) as SessionRow[];
+    return rows.map(toSession).filter((s) => o.status === undefined || o.status.includes(s.status));
+  }
+
+  get(id: string): SessionRecord | undefined {
+    const r = this.db.prepare("SELECT * FROM p_linglot_sessions WHERE id = ?").get(id) as SessionRow | undefined;
+    return r ? toSession(r) : undefined;
+  }
+
+  /** The planned and held sessions of every class on the Vietnam day of `now`, in time order. */
+  today(now: Date): SessionRecord[] {
+    const rows = this.db
+      .prepare("SELECT * FROM p_linglot_sessions WHERE date = ? AND status IN ('planned', 'held') ORDER BY start_at, class_id")
+      .all(vnDay(now)) as SessionRow[];
+    return rows.map(toSession);
+  }
+
+  /** When a Zoom link for the session was first seen. Kept on a repeat: false when the session is unknown or already has one. */
+  markZoomLink(id: string, at: Date): boolean {
+    return this.db.prepare("UPDATE p_linglot_sessions SET zoom_link_at = ? WHERE id = ? AND zoom_link_at IS NULL").run(at.toISOString(), id).changes > 0;
+  }
+
+  /** The session took place (its report arrived). Only a planned session changes. */
+  markHeld(id: string): void {
+    this.db.prepare("UPDATE p_linglot_sessions SET status = 'held' WHERE id = ? AND status = 'planned'").run(id);
+  }
+
+  /**
+   * Stores the lesson report of a session (`p_linglot_session_reports`), its time and recording link on the session, and
+   * marks a planned session held. Once per session: false when the session is unknown or already has a report.
+   */
+  recordReport(id: string, r: Omit<SessionReport, "sessionId">): boolean {
+    return this.db.transaction((): boolean => {
+      if (!this.db.prepare("SELECT 1 FROM p_linglot_sessions WHERE id = ?").get(id)) return false;
+      const added = this.db
+        .prepare(
+          "INSERT INTO p_linglot_session_reports (session_id, msg_id, received_at, fields_json, ratings_json, absentees_json, unparsed_json) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+        )
+        .run(id, r.msgId ?? null, r.receivedAt.toISOString(), JSON.stringify(r.fields), JSON.stringify(r.ratings), JSON.stringify(r.absentees), JSON.stringify(r.unparsed)).changes;
+      if (added === 0) return false;
+      this.db
+        .prepare("UPDATE p_linglot_sessions SET report_at = ?, recording_url = COALESCE(?, recording_url), status = CASE WHEN status = 'planned' THEN 'held' ELSE status END WHERE id = ?")
+        .run(r.receivedAt.toISOString(), r.recordingUrl ?? null, id);
+      return true;
+    })();
+  }
+
+  /** The stored lesson report of a session, if any. */
+  reportOf(id: string): SessionReport | undefined {
+    const r = this.db.prepare("SELECT * FROM p_linglot_session_reports WHERE session_id = ?").get(id) as ReportRow | undefined;
+    if (!r) return undefined;
+    const recording = (this.db.prepare("SELECT recording_url FROM p_linglot_sessions WHERE id = ?").get(id) as { recording_url: string | null } | undefined)?.recording_url;
+    return {
+      sessionId: r.session_id,
+      ...(r.msg_id === null ? {} : { msgId: r.msg_id }),
+      receivedAt: new Date(r.received_at),
+      fields: JSON.parse(r.fields_json) as Record<string, unknown>,
+      ratings: JSON.parse(r.ratings_json) as SessionReport["ratings"],
+      absentees: JSON.parse(r.absentees_json) as string[],
+      unparsed: JSON.parse(r.unparsed_json) as string[],
+      ...(recording === null || recording === undefined ? {} : { recordingUrl: recording }),
+    };
+  }
+
+  /** Numbers the planned and held sessions from the start date, after the cycle offset, wrapping at the cycle length. */
+  private renumber(classId: string): void {
+    const c = this.classes.get(classId);
+    const length = Math.max(1, c?.cycleLength ?? DEFAULT_CYCLE_LENGTH);
+    let k = c?.cycleOffset ?? 0;
+    const rows = this.db.prepare("SELECT id, date, status FROM p_linglot_sessions WHERE class_id = ? ORDER BY start_at, id").all(classId) as { id: string; date: string; status: string }[];
+    const set = this.db.prepare("UPDATE p_linglot_sessions SET n = ?, cycle = ? WHERE id = ?");
+    for (const r of rows) {
+      const counted = (r.status === "planned" || r.status === "held") && (c?.startDate === undefined || r.date >= c.startDate);
+      if (!counted) {
+        set.run(null, null, r.id);
+        continue;
+      }
+      set.run((k % length) + 1, Math.floor(k / length) + 1, r.id);
+      k++;
+    }
+  }
+}

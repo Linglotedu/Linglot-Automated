@@ -17,8 +17,11 @@ export type ActionCtx = {
   requester: Requester;
   correlationId: string;
   reason: string;
-  /** Queues a message through the outbox under this action's feature. The default idempotency key is derived from the action and its key. */
-  send(m: OutgoingMessage, o?: { priority?: Priority; idempotencyKey?: string }): EnqueueResult;
+  /**
+   * Queues a message through the outbox under this action's feature. The default idempotency key is derived from the action
+   * and its key. `deadline`: past it the outbox emits `send.late` for the still-queued message (the feature drops it).
+   */
+  send(m: OutgoingMessage, o?: { priority?: Priority; idempotencyKey?: string; deadline?: Date }): EnqueueResult;
   log: Pick<Logger, "info" | "warn" | "error">;
   /** When this run follows an approval: the Zalo id of the person who approved it. */
   approvedBy?: string;

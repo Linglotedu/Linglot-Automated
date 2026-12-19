@@ -1,12 +1,42 @@
 import type { AlertEvent, Broadcasts, CommandBus, Drafts, Mode, OutboxSettings, Platform } from "@linglot/core";
+import { SessionCalendar } from "./domain/calendar.js";
+import { ClassStore } from "./domain/classes.js";
+import { DigestReads, type SkippedStep } from "./domain/digest-reads.js";
+import type { LinglotEmit } from "./domain/events.js";
+import { LapseLog } from "./domain/lapses.js";
+import { DEFAULT_HOURS, People, type WorkingHours } from "./domain/people.js";
+import { WeekStore } from "./domain/weeks.js";
 import type { RosterSource } from "./roster/sheet-source.js";
 import { GoogleSheetRoster } from "./roster/sheet-source.js";
+import { ClassSheets } from "./sheets/class-sheets.js";
+import { GoogleSheetsClient, type SheetsPort } from "./sheets/client.js";
+import { GoogleAuth, SHEETS_SCOPE } from "./sheets/google-auth.js";
 import { StudentStore } from "./students.js";
 
 /** What the pack's features share. Built once per bot by the pack. */
 export type LinglotServices = {
   students: StudentStore;
   roster: RosterSource;
+  /** Classes, their timetables and breaks, and the class roles they mirror. */
+  classes: ClassStore;
+  /** The sessions of every class, generated from the timetables. */
+  calendar: SessionCalendar;
+  /** The weeks of each class (plan, supplementary material) and their homework. */
+  weeks: WeekStore;
+  /** Who is staff of a class, who hears of what first (routing), working hours, and staff not reachable by DM. */
+  people: People;
+  /** Facts for BQL about steps done late or not at all (never an amount). */
+  lapses: LapseLog;
+  /** The class spreadsheets: block-only writes, kept human edits, drafts in shadow, a retry queue (feature design §3.7). */
+  sheets: ClassSheets;
+  /** Steps of every feature's ledger that were skipped, for the morning message (read-only). */
+  steps: { skippedSince: (d: Date) => SkippedStep[] };
+  /** The weeks whose plan waits for the GV's approval (read-only). */
+  plansWaiting: () => { classId: string; isoWeek: string; startDate: string }[];
+  /** True when the meeting of that day (yyyy-mm-dd) was called and has no attendance yet; a draft counts only in shadow mode of `meetings`. */
+  meetingAwaitingAttendance: (date: string) => boolean;
+  /** Emits one of the pack's events (LINGLOT_EVENTS); handler failures are logged, never thrown. */
+  emit: LinglotEmit;
   channel: Platform["channel"];
   archive: Platform["archive"];
   pinned: Platform["pinned"];
@@ -41,11 +71,18 @@ export type LinglotServices = {
   resumeSending: () => void;
   /** The codes of the approvals still waiting for an answer (#A1, #A4), oldest first. */
   openApprovals: () => string[];
+  /**
+   * Cancels a message of `feature` that still waits in the outbox, so it is never sent (the outbox itself only flags a
+   * message past its deadline as late). False when the message is not that feature's, or is no longer waiting.
+   */
+  cancelQueued: (outboxId: string, feature: string, reason: string) => boolean;
 };
 
 export type LinglotPackOptions = {
   /** Replaces the Google Sheets roster (tests, manual import). */
   roster?: RosterSource;
+  /** Replaces Google Sheets for the class sheets service (tests use `FakeSheets`). */
+  sheets?: SheetsPort;
 };
 
 /**
@@ -72,22 +109,51 @@ function syncMachineAdmins(platform: Platform): void {
   }
 }
 
-export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsOf: () => Record<string, string>): LinglotServices {
+/** The setting `staff.defaultHours`; the built-in hours while the staff feature is not loaded. */
+function defaultHoursOf(platform: Platform): WorkingHours {
+  try {
+    return platform.settings.effective<{ defaultHours: WorkingHours }>("staff").defaultHours;
+  } catch {
+    return { ...DEFAULT_HOURS };
+  }
+}
+
+/** `sheetsOf(classes)`: the spreadsheet of each class (the class table first, then the Phase 0 setting). */
+export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsOf: (classes: ClassStore) => Record<string, string>): LinglotServices {
   // Roles of the Linglot pack (M10); the core only knows admin, bql and staff.
   platform.directory.registerRoles(["gv", "ta", "hs", "ph", "chuyen_mon"]);
+  syncMachineAdmins(platform);
+  const fire = (p: Promise<void>): void => void p.catch((err: unknown) => platform.log.error({ err: err instanceof Error ? err.message : String(err) }, "event handler failed"));
+  const emit: LinglotEmit = (name, payload) => fire(platform.events.emit(name, payload));
+  const classes = new ClassStore({ db: platform.db, clock: platform.clock, directory: platform.directory, emit });
   const roster =
     o.roster ??
     new GoogleSheetRoster({
       serviceAccountJson: () => platform.secrets.get("GOOGLE_SA_JSON"),
-      sheets: sheetsOf,
+      sheets: () => sheetsOf(classes),
       fetch: platform.fetch,
       now: () => platform.clock.now().getTime(),
     });
-  syncMachineAdmins(platform);
-  const fire = (p: Promise<void>): void => void p.catch((err: unknown) => platform.log.error({ err: err instanceof Error ? err.message : String(err) }, "event handler failed"));
+  const sheetsAuth = new GoogleAuth({ serviceAccountJson: () => platform.secrets.get("GOOGLE_SA_JSON"), fetch: platform.fetch, now: () => platform.clock.now().getTime(), scope: SHEETS_SCOPE });
+  const sheetsPort = o.sheets ?? new GoogleSheetsClient({ token: () => sheetsAuth.token(), fetch: platform.fetch });
+  const alert = (e: AlertEvent): void => fire(platform.events.emit("alert.raised", e));
+  const reads = new DigestReads({ db: platform.db });
   return {
     students: new StudentStore(platform.db, platform.clock),
     roster,
+    classes,
+    calendar: new SessionCalendar({ db: platform.db, clock: platform.clock, classes, emit }),
+    weeks: new WeekStore({ db: platform.db, clock: platform.clock, emit }),
+    people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) }),
+    lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
+    sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
+    steps: { skippedSince: (d) => reads.skippedSince(d) },
+    plansWaiting: () => reads.plansWaiting(),
+    meetingAwaitingAttendance: (date) => {
+      const mode = platform.modes.get("meetings");
+      return mode !== "off" && reads.meetingAwaitingAttendance(date, { drafts: mode === "shadow" });
+    },
+    emit,
     channel: platform.channel,
     archive: platform.archive,
     pinned: platform.pinned,
@@ -103,7 +169,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     drafts: platform.drafts,
     modeOf: (f) => platform.modes.get(f),
     run: (cmd) => platform.commands.run(cmd),
-    alert: (e) => fire(platform.events.emit("alert.raised", e)),
+    alert,
     groupClassified: (e) => fire(platform.events.emit("group.classified", e)),
     busy: new Set(),
     sendingStopped: () => {
@@ -127,5 +193,11 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     },
     openApprovals: () =>
       (platform.db.prepare("SELECT code FROM asks WHERE state = 'open' AND kind = 'approval' ORDER BY created_at").all() as { code: string }[]).map((r) => r.code),
+    cancelQueued: (outboxId, feature, reason) => {
+      const row = platform.db.prepare("SELECT feature, state FROM outbox WHERE id = ?").get(outboxId) as { feature: string; state: string } | undefined;
+      if (row?.feature !== feature || row.state !== "queued") return false;
+      platform.outbox.cancel(outboxId, reason);
+      return true;
+    },
   };
 }

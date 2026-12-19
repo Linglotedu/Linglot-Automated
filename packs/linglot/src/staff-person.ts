@@ -1,0 +1,111 @@
+import { compactVi, normalizeVi, type Bi, type FeatureCtx } from "@linglot/core";
+import { DEFAULT_THRESHOLDS, matchStudent } from "./matching.js";
+import type { LinglotServices } from "./services.js";
+
+/**
+ * The one way a command finds a staff member by name (role grants, a class's GV and TA, working hours). A display name
+ * proves nothing, so the search is narrow: everyone in the staff groups and the control group, plus, in the class's own
+ * groups, only people who already hold a staff-type role. A parent or a student who renames themselves after a teacher
+ * is never found there. When two people's names read the same, nobody is picked. The approval preview shows the masked
+ * Zalo id and the group the person was found in (`whoLine`), so the approver sees which account it is.
+ */
+
+type Ctx = FeatureCtx<LinglotServices>;
+
+/** Roles that make someone staff. */
+export const STAFF_TYPE_ROLES: readonly string[] = ["admin", "bql", "chuyen_mon", "gv", "ta", "staff"];
+
+export type StaffCandidate = { id: string; name: string; foundIn: string };
+export type StaffFound = ({ ok: true } & StaffCandidate) | { ok: false; reply: Bi };
+
+const HONORIFIC = /^(?:cô|co|thầy|thay|anh|chị|chi|bạn|ban|ms\.?|mr\.?|mrs\.?|miss|teacher)\s+/iu;
+/** A name without its honorific ("cô Lan" → "Lan"), NFC. */
+export const bareName = (name: string): string => normalizeVi(name).replace(HONORIFIC, "").trim();
+
+/** The last four characters of a Zalo id, for previews: enough to tell two accounts apart, not enough to reuse. */
+export const maskId = (id: string): string => `…${id.slice(-4)}`;
+
+const isStaff = (ctx: Ctx, id: string): boolean => ctx.directory.rolesOf(id).some((r) => STAFF_TYPE_ROLES.includes(r.role));
+
+/** Everyone a staff name may stand for, by Zalo id (first group found wins). `classId`: also that class's own groups, staff only. */
+export async function staffCandidates(ctx: Ctx, classId?: string): Promise<Map<string, StaffCandidate>> {
+  const control = ctx.pack.pinned().controlGroupId;
+  const open = ctx.directory.activeGroups().filter((g) => g.kind === "staff" || g.zaloId === control);
+  const guarded = classId !== undefined ? ctx.directory.groupsOfClass(classId).filter((g) => g.active && (g.kind === "main" || g.kind === "one_to_one")) : [];
+  const out = new Map<string, StaffCandidate>();
+  for (const [groups, staffOnly] of [[open, false], [guarded, true]] as const) {
+    for (const g of groups) {
+      try {
+        for (const m of await ctx.pack.channel.groupMembers(g.zaloId)) {
+          if (m.isSelf || m.displayName.trim() === "" || out.has(m.id)) continue;
+          if (staffOnly && !isStaff(ctx, m.id)) continue;
+          out.set(m.id, { id: m.id, name: m.displayName.trim(), foundIn: g.name });
+        }
+      } catch (err) {
+        ctx.log.warn({ err: err instanceof Error ? err.message : String(err), groupId: g.zaloId }, "members not readable");
+      }
+    }
+  }
+  return out;
+}
+
+const listOf = (people: StaffCandidate[]): string => people.map((p) => `“${p.name}” (${maskId(p.id)}, ${p.foundIn})`).join(", ");
+
+/**
+ * The person `typed` names among `candidates`. Honorifics are left out on both sides. Two people whose names read the
+ * same (without diacritics) are never told apart by guessing: the reply lists them and asks for the exact name. A sure
+ * fuzzy match is taken only when nobody else reads like it. `where` names the places searched, for the "not found" reply.
+ */
+export function pickStaff(candidates: Map<string, StaffCandidate>, typed: string, where: Bi): StaffFound {
+  const wanted = bareName(typed);
+  const all = [...candidates.values()];
+  const key = (n: string): string => compactVi(bareName(n) || n);
+  const same = all.filter((p) => key(p.name) === key(wanted));
+  const ambiguous = (people: StaffCandidate[]): StaffFound => ({
+    ok: false,
+    reply: {
+      vi: `Có ${people.length} người cùng tên “${typed}”: ${listOf(people)}. {{Me}} không chọn thay được; {{you}} đổi tên hiển thị cho khác nhau hoặc nhờ Tri ghi đúng người nhé.`,
+      en: `${people.length} people have the name “${typed}”: ${listOf(people)}. I will not pick one for you; please make their display names different, or ask Tri to record the right person.`,
+    },
+  });
+  if (same.length > 1) return ambiguous(same);
+  const only = same[0];
+  if (only) return { ok: true, ...only };
+
+  const match = matchStudent(wanted, all.map((p) => ({ id: p.id, name: bareName(p.name) || p.name })), DEFAULT_THRESHOLDS);
+  const hit = match.id !== undefined ? candidates.get(match.id) : undefined;
+  if (hit && match.score >= DEFAULT_THRESHOLDS.apply) {
+    const twins = all.filter((p) => key(p.name) === key(hit.name));
+    return twins.length > 1 ? ambiguous(twins) : { ok: true, ...hit };
+  }
+  const near = [...new Set([...(match.id !== undefined ? [match.id] : []), ...match.alternatives.map((a) => a.id)])]
+    .map((id) => candidates.get(id))
+    .filter((p): p is StaffCandidate => p !== undefined);
+  if (near.length > 0) {
+    return {
+      ok: false,
+      reply: {
+        vi: `{{Me}} chưa chắc “${typed}” là ai. Có thể là: ${listOf(near)}. {{You}} gõ lại lệnh với đúng tên trong nhóm nhé.`,
+        en: `I am not sure who “${typed}” is. It may be: ${listOf(near)}. Please type the command again with the exact name shown in the group.`,
+      },
+    };
+  }
+  return {
+    ok: false,
+    reply: {
+      vi: `{{Me}} không tìm thấy “${typed}” trong ${where.vi}. {{You}} gõ lại với đúng tên trong nhóm nhé.`,
+      en: `I could not find “${typed}” in ${where.en}. Please type the command again with the exact name shown in the group.`,
+    },
+  };
+}
+
+/** The approval line that says which account a name stands for. */
+export function whoLine(a: { name?: unknown; zaloId?: unknown; foundIn?: unknown }): Bi {
+  const name = typeof a.name === "string" ? a.name : "";
+  const id = typeof a.zaloId === "string" ? maskId(a.zaloId) : "";
+  const where = typeof a.foundIn === "string" && a.foundIn !== "" ? a.foundIn : undefined;
+  return {
+    vi: `Người: ${name}, Zalo ${id}${where ? `, tìm thấy trong nhóm “${where}”` : ""}`,
+    en: `Person: ${name}, Zalo ${id}${where ? `, found in the group “${where}”` : ""}`,
+  };
+}

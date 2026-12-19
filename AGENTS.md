@@ -64,6 +64,7 @@ Use Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 | `npm test` | All tests (`vitest run`). For one file: `npx vitest run <path>`. |
 | `node apps/bot/dist/main.js --help` | The bot's command line (text in Vietnamese). |
 | `node apps/bot/dist/main.js simulate` | The Phase 0 week on the fake channel in a temporary folder; `--days 3` for the first three days. Never touches real data or Zalo. Exit 0 = every check held. |
+| `node apps/bot/dist/main.js simulate --phase 1` | The short Phase 1 run (`--weeks 2` for two weeks): classes set up by command, lesson links, the meeting, the weekly plan, reminders. Same fake channel and temporary folder. |
 | `node apps/bot/dist/main.js self-test --data <folder>` | Loads every feature, renders every template sample, validates `machine.yaml`, and tries the migrations on a copy of the database. No network. Without `--data` it uses `.data/` of the clone. |
 | `node apps/bot/dist/main.js features` | Every feature with its version, mode and number of overrides. Read-only. |
 | `node apps/bot/dist/main.js start --fake-channel` | Runs the bot on the fake channel (no Zalo) with the admin page, for development. |
@@ -160,6 +161,19 @@ Rules the code enforces, and what to do about them:
   "mình", "bot" or "Linglot"; the outbox fills them in (English text says "I").
 - **`noConfirm`** only on read-only actions, or on the first step of a command whose later step asks
   for approval (so the person is asked once). Never on an action that changes something by itself.
+- **Domain services and the step ledger (Phase 1).** A feature that works on classes, sessions, weeks or staff does not
+  keep its own copy: it reads and writes through the pack services on `ctx.pack` (`packs/linglot/src/services.ts`,
+  code in `packs/linglot/src/domain/`, tables `p_linglot_*`): `classes`, `calendar`, `weeks`, `people`, `lapses`,
+  `sheets`, `emit`. `classes.mainGroupOf(classId)` is the only way to find the group to post to: with none or several
+  main groups it posts nothing and the feature raises one alert per class per day. Anything that happens at a time
+  relative to a lesson or a week (T−15 minutes, Saturday 17:00, Sunday 10:00) runs from a once-a-minute `tick` job
+  and a `StepLedger` (`domain/steps.ts`) over the feature's own `f_<id>_steps` table (its SQL from `STEPS_TABLE_SQL`,
+  pasted into `001_init`): `ledger.claim(key, { dueAt, until, now })` answers `run` at most once per key, `done`,
+  `skipped` (the closing time passed while the bot was down: it is recorded for the morning message and never run
+  late) or `not-yet`; after the step the feature calls `ledger.finish(key, outcome)` (or `markByPerson` when a person
+  already did it). The step key is `<feature>:<step>:<classId>:<sessionId|isoWeek>` and is
+  also the send's idempotency key. Read the current timetable on every tick, so a cancelled or moved session is never
+  acted on at its old time. Copy the shape of `packs/linglot/features/reminders/` (the smallest tick feature).
 - **Sends** go through `ctx.send` only (the outbox applies limits, quiet hours, shadow drafts and
   idempotency). A lint rule refuses any other send. `defineAction` has no `audience` or `priority`
   field: the options belong to each send. In an action, `actx.send(msg, { priority?, idempotencyKey? })`;
@@ -311,6 +325,7 @@ with `git revert`, which becomes a new release. The repo is public: the machine 
 
 - Design: `docs/design/` (three documents; "As built" notes mark where reality differs).
 - Phase 0 plan: `docs/plans/2026-12-18-phase-0-base-platform.md`.
+- Phase 1 plan (the weekly rhythm: timetables, staff, teacher checks, weekly plan, reminders, meetings): `docs/plans/2026-12-19-phase-1-rhythm.md`; its spec is `docs/design/2026-12-18-feature-architecture.md`. The guides' section "Giai đoạn 1: nhịp tuần" / "Phase 1: the weekly rhythm" tells cô Hà the order to switch the features on.
 - Feature docs: `docs/features/`. Rules of the centre: `docs/reference/`.
 - Guides for cô Hà (Vietnamese, primary): [cài đặt](docs/huong-dan/cai-dat.md), [dùng hằng ngày](docs/huong-dan/su-dung.md),
   [cập nhật](docs/huong-dan/cap-nhat.md), [sự cố](docs/huong-dan/su-co.md),

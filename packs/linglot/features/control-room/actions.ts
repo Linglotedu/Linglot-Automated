@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, biText, defineAction, type Bi } from "@linglot/core";
+import { biMessage, biText, defineAction, type Bi, type OutboxSettings } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import {
   alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
@@ -196,7 +196,8 @@ export const broadcastSendAction = defineAction({
     // The estimate is made now, at approval time, not when the preview was shown.
     const releaseAt = holdIfLate(ctx, job);
     if (releaseAt) {
-      tell(render(ctx, "broadcast-held", {}));
+      const quiet = ctx.pack.settings.effective<OutboxSettings>("outbox");
+      tell(render(ctx, "broadcast-held", { quietStart: quiet.quietStart, quietEnd: quiet.quietEnd }));
       return Promise.resolve({ ...biMessage({ vi: "Tin được giữ tới sáng mai.", en: "The message is held until tomorrow morning." }), data: { heldUntil: releaseAt.toISOString() } });
     }
     const id = startBroadcast(ctx, job);

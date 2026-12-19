@@ -16,6 +16,8 @@ export type Flags = {
   "allow-signin"?: boolean;
   force?: boolean;
   days?: string;
+  phase?: string;
+  weeks?: string;
   class?: string;
 };
 

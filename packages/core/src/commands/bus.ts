@@ -345,6 +345,7 @@ export class CommandBus {
         this.deps.outbox.enqueue(m, {
           priority: o?.priority ?? 1,
           idempotencyKey: o?.idempotencyKey ?? `${key}#${sends++}`,
+          ...(o?.deadline ? { deadline: o.deadline } : {}),
           feature: def.feature,
           correlationId,
           ...(mode === "shadow" ? { forceDraft: true } : {}),

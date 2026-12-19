@@ -1,1 +1,1 @@
-{ "count": 2, "targets": [{ "vi": "B1.7 NHÓM CHÍNH", "en": "B1.7 NHÓM CHÍNH" }, { "vi": "B2.2 NHÓM CHÍNH", "en": "B2.2 NHÓM CHÍNH" }], "text": "Mai cả lớp nghỉ học.", "late": false, "trial": true }
+{ "count": 2, "targets": [{ "vi": "B1.7 NHÓM CHÍNH", "en": "B1.7 NHÓM CHÍNH" }, { "vi": "B2.2 NHÓM CHÍNH", "en": "B2.2 NHÓM CHÍNH" }], "text": "Mai cả lớp nghỉ học.", "late": false, "quietStart": "21:30", "trial": true }

@@ -1,0 +1,137 @@
+# Lịch học các lớp / Class timetables (classes-timetable)
+
+## Mục đích
+
+Bot giữ lịch học của từng lớp: giờ học trong tuần, ngày bắt đầu, buổi nghỉ, đợt nghỉ, GV, TA, link phòng học và bảng
+tính của lớp. Từ lịch đó, mỗi đêm bot lập sẵn các buổi học của 14 ngày tới (đánh số buổi trong đợt 26 buổi, không tính
+buổi bị hủy). Các tính năng khác của Giai đoạn 1 (nhắc link phòng học, báo cáo buổi học, kế hoạch tuần, nhắc thứ Bảy) đọc
+các buổi này, nên một buổi đã hủy hay đã đổi giờ không bao giờ bị nhắc theo giờ cũ.
+
+## Ai dùng
+
+- Ban quản lý (BQL) và quản trị viên gõ lệnh đổi lịch trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho bot.
+- GV của một lớp được đổi link phòng học của chính lớp mình (vẫn cần BQL duyệt).
+- Người khác gõ các lệnh này nhận một câu từ chối lịch sự, nói ai làm được.
+- Mọi thay đổi đều cần BQL duyệt (mã #A) trong nhóm điều hành, ở chế độ "cần duyệt" và "tự động".
+
+## Khi nào chạy
+
+- Khi có người gõ một lệnh (xem "Lệnh").
+- Mỗi đêm lúc 00:05 (cài đặt `generateAt`): lập các buổi học 14 ngày tới cho mọi lớp đang học. Bot tắt lúc 00:05 thì
+  việc này chạy bù khi bot bật lại, trong vòng 12 giờ. Việc này chỉ ghi dữ liệu nội bộ nên chạy ở mọi chế độ trừ "tắt".
+- Lần chạy đêm đầu tiên còn chép một lần các liên kết bảng tính của lớp từ cài đặt cũ `group-registry.sheets` vào
+  bảng các lớp (chỉ cho lớp chưa có bảng tính). Cài đặt cũ giữ nguyên, chỉ để xem; sổ nhóm đọc bảng các lớp trước rồi
+  mới tới cài đặt cũ, nên quay về bản Giai đoạn 0 vẫn còn liên kết.
+
+## Theo quy định nào
+
+- Điều 10.1: thời khóa biểu từng lớp theo yêu cầu của cô Hà.
+- Điều 8: mỗi đợt 26 buổi (bot đếm buổi trong đợt, bỏ qua buổi bị hủy).
+
+## Lệnh
+
+Không phân biệt hoa thường, có dấu hay không dấu. Ngày giờ theo giờ Việt Nam; giờ học gõ được "19h30", "19:30",
+"7h30 tối"; ngày gõ "24/12" hoặc "24/12/2026".
+
+| Việc | Tiếng Việt | Tiếng Anh | Ai gõ |
+|---|---|---|---|
+| Đổi lịch học | "B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau" | "B1.7 moves to Tue, Thu at 19:30 from next week" | BQL, admin |
+| Hủy một buổi | "B1.7 nghỉ thứ 5 tuần này" (thêm "vì GV ốm") | "B1.7 no class this Thursday" | BQL, admin |
+| Đợt nghỉ | "lớp B2.2 nghỉ từ 24/12 đến 31/12" | "B2.2 break from 24/12 to 31/12" | BQL, admin |
+| Ngày bắt đầu | "lớp B2.2 bắt đầu từ 4/1" (thêm "buổi 5" nếu lớp đang ở buổi 5 của đợt) | "B2.2 starts on 4/1" | BQL, admin |
+| GV của lớp | "lớp B2.2 GV là cô Lan" | "B2.2 teacher is Ms Lan" | BQL, admin |
+| TA của lớp | "lớp B2.2 TA là bot" hoặc "TA là <tên>" | "B2.2 TA is bot" | BQL, admin |
+| Link phòng học | "lớp B2.2 link phòng học https://zoom.us/j/…" | "B2.2 lesson link https://zoom.us/j/…" | BQL, admin, GV của lớp |
+| Bảng tính | "lớp B2.2 bảng tính <link bảng tính>" | "B2.2 sheet <spreadsheet link>" | BQL, admin |
+| Xem lịch | "lịch lớp B2.2" hoặc "lịch lớp" (mọi lớp) | "timetable B2.2" | BQL, admin |
+
+- **Tên GV, TA.** Cùng cách tìm người với tính năng staff: nhóm giáo viên và nhóm điều hành, còn trong nhóm của lớp chỉ
+  người đã có vai trò nhân viên (phụ huynh trùng tên không bao giờ được chọn). Hai người tên đọc giống nhau thì không
+  chọn. Bản xem trước ghi 4 ký tự cuối mã Zalo và nhóm tìm thấy người đó. Chưa chắc thì Vinh liệt kê những tên gần giống
+  và nhờ gõ lại đúng tên trong nhóm.
+- **Câu tự do.** Một yêu cầu không đúng mẫu nhưng gọi bot ("Linglot, B2.2 từ tháng 1 học tối thứ 4 8h") từ BQL hoặc
+  admin được đọc bằng AI (loại nhanh) rồi đưa ra đúng bản xem trước như lệnh gõ đúng mẫu. AI không trả lời được thì bot
+  gửi các mẫu lệnh để gõ. Câu chat thường không gọi bot không bao giờ được gửi cho AI. "Gọi bot" ở đây là nhắn riêng
+  hoặc mở đầu bằng tên bot ("Linglot, …"); nhắc tên (@) hay trả lời trích tin của bot chưa được tính, nên những câu đó
+  không được trả lời. Câu tự do chỉ được xét khi mở đầu bằng mã lớp và nói tới ngày, giờ hay lịch học, nghỉ.
+  Trên máy phát triển (không phải bản phát hành) bot không tìm thấy mẫu câu hỏi AI, nên luôn gửi các mẫu lệnh.
+- **Link phòng học** là link Zoom (zoom.us) hoặc Google Meet (meet.google.com); gõ "link phòng học", "link Zoom" hay
+  "link Meet" đều được.
+- **Số buổi mỗi khóa** là của từng lớp: "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi". Lớp không ghi thì dùng cài đặt
+  `cycleLength` (mặc định 26, Điều 8; trung tâm cho biết khóa học 20 buổi, câu hỏi Q-8 còn chờ cô Hà).
+- **Nói tự nhiên với Vinh.** "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé" (việc `class.request`, chỉ BQL, admin, và GV
+  cho link phòng học của lớp mình): Vinh đọc lại "B2.2 nghỉ thứ 4 nhé", người hỏi trả lời "đúng", rồi bản xem trước
+  chờ BQL duyệt như lệnh gõ. "lớp B1.7 học mấy giờ" (`class.show`, chỉ đọc) được trả lời ngay. Câu hỏi (có "?", "mấy
+  giờ", "khi nào", "when"…) không bao giờ được hiểu là yêu cầu đổi lịch.
+- **Gõ sai.** "Xem lịch" chạy luôn khi bot đoán chắc (chỉ để xem). Các lệnh đổi lịch không bao giờ chạy khi đoán: bot
+  chỉ nhắc cách gõ đúng.
+- Ngày đã qua, ngày lớp không học, lớp chưa có lịch: bot nói rõ và chỉ cách làm tiếp, không xin duyệt.
+
+## Tin nhắn mẫu
+
+Mẫu nằm trong `packs/linglot/templates/classes-timetable/vi/` và `.../en/`. Tin vào nhóm điều hành theo cài đặt
+`language.control` (mặc định tiếng Việt, một dòng trống, rồi tiếng Anh). Ví dụ (tên lớp bịa):
+
+- Bản xem trước để duyệt (`timetable-preview`):
+  ```
+  Đổi lịch học lớp B1.7 từ Thứ 2 28/12/2026
+  - Lịch cũ: Thứ 2 20:00 (105 phút), Thứ 5 20:00 (105 phút)
+  - Lịch mới: Thứ 3 19:30 (105 phút), Thứ 5 19:30 (105 phút)
+  - Các buổi từ ngày đó theo lịch cũ được thay bằng buổi theo lịch mới; các buổi trước đó giữ nguyên.
+  Trả lời "ok" kèm mã dưới đây để áp dụng, hoặc "không" để hủy.
+  ```
+  ```
+  New timetable for class B1.7 from Mon 28/12/2026
+  - Old: Mon 20:00 (105 min), Thu 20:00 (105 min)
+  - New: Tue 19:30 (105 min), Thu 19:30 (105 min)
+  - Sessions from that day on follow the new timetable; earlier sessions stay as they are.
+  Reply "ok" with the code below to apply it, or "no" to cancel.
+  ```
+- Sau khi duyệt (`timetable-applied`), vào nhóm điều hành: "Đã áp dụng: Đổi lịch học lớp B1.7 từ Thứ 2 28/12/2026" /
+  "Applied: New timetable for class B1.7 from Mon 28/12/2026", kèm số buổi đã thêm, đã thay.
+- Xem lịch (`timetable-show`): "Lịch lớp B2.2:" / "Timetable of class B2.2:", rồi lịch trong tuần, ngày bắt đầu, GV,
+  TA, link phòng học, đợt nghỉ sắp tới và 6 buổi sắp tới (số buổi trong đợt, buổi nghỉ có lý do).
+- Ở chế độ thử: cùng bản xem trước, mở đầu "(Chế độ thử)" / "(Trial mode)" và cuối "Chưa thay đổi gì: tính năng lịch
+  học đang ở chế độ thử." / "Nothing changed: the class timetables feature is in trial mode."
+- Từ chối: "Việc đổi lịch học, GV hay TA của lớp chỉ ban quản lý làm được. …" / "Only the management can change a
+  class's timetable, teacher or TA. …"; GV đổi link phòng học lớp khác: "Bạn chỉ đổi được link phòng học của lớp mình dạy. …" /
+  "You can only change the lesson link of a class you teach. …".
+
+## Duyệt
+
+Mỗi thay đổi mở một mã #A trong nhóm điều hành; BQL trả lời "#A1 ok" để áp dụng hoặc "#A1 không" để hủy. Mã hết hạn
+theo cài đặt `commands.approvalHours` (mặc định 24 giờ). Trả lời "ok" hai lần chỉ áp dụng một lần.
+
+## Chế độ
+
+- **Nháp (shadow, mặc định):** trả lời bản xem trước với "(Chế độ thử)", không xin duyệt, không đổi gì. Việc lập buổi
+  học mỗi đêm vẫn chạy (chỉ là dữ liệu nội bộ).
+- **Cần duyệt (confirm) và Tự động (auto):** như nhau: mọi thay đổi chờ BQL duyệt rồi mới áp dụng.
+- Tính năng này không gửi gì ra ngoài nhóm điều hành, nên là tính năng nên bật đầu tiên của Giai đoạn 1: các lớp phải
+  có lịch trước khi các tính năng nhắc việc chạy được.
+
+## Có thể sai ở đâu
+
+- **Hủy hoặc đổi lịch sau khi các nhắc việc đã được hẹn:** buổi cũ chuyển sang "đã hủy" hoặc "đã thay" (không bị xóa);
+  các tính năng khác đọc lịch ngay lúc chạy nên không nhắc theo giờ cũ.
+- **Ngày không ghi năm:** bot lấy năm nay, hoặc năm sau nếu ngày đó đã qua hơn 60 ngày. Bản xem trước luôn ghi đủ
+  ngày, tháng, năm để người duyệt kiểm tra.
+- **Lớp mới:** lệnh đổi lịch, ngày bắt đầu, GV, TA, Zoom hay bảng tính cho một mã lớp chưa có sẽ tạo lớp đó khi được
+  duyệt (đợt 26 buổi). Hủy buổi và đợt nghỉ cần lớp đã có lịch.
+- **AI không trả lời** (chưa có khóa, hết lượt): bot gửi các mẫu lệnh để gõ.
+- **Không tìm thấy GV, TA theo tên:** người đó phải ở trong nhóm chính của lớp hoặc nhóm giáo viên.
+
+## Tắt
+
+Đặt chế độ của "classes-timetable" về "tắt" ở mục Tính năng của Bảng điều khiển. Khi tắt, bot không nhận lệnh đổi lịch
+và không lập thêm buổi mới; các buổi đã lập giữ nguyên, nên các tính năng nhắc việc chỉ còn chạy tới hết 14 ngày đã lập.
+
+## Cài đặt
+
+Phạm vi `classes-timetable` (mặc định trong `packs/linglot/config/defaults.yaml`):
+
+- `generateAt` "00:05": giờ lập các buổi học mỗi đêm. Sửa được ở Bảng điều khiển, mục Cài đặt, "Sửa cài đặt"
+  ("Giờ lập lịch các buổi học mỗi đêm").
+- `horizonDays` 14: số ngày lập trước.
+- `defaultDurationMin` 105: thời lượng một buổi khi lệnh không ghi.
+- `cycleLength` 26: số buổi một đợt cho lớp tạo bằng lệnh (Điều 8).

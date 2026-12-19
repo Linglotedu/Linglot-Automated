@@ -1,0 +1,1 @@
+A reminder: does class {{classId}} have supplementary work next week ({{from}} to {{to}})? Please send the text, photos or files before {{draftAt}}, or reply "none" and {{me}} will draft the weekly plan without supplementary work.

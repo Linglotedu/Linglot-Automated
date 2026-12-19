@@ -334,6 +334,7 @@ The bot answers "Đã duyệt #A1." / "#A1 approved." and starts.
 - Anything else, such as "#A1 ok but change the time", "#A1 ok à" or "#A1 yess", is **not** an approval: the word must be exactly one of the list above. The bot answers "#A1 is not approved yet. Type '#A1 ok' to approve or '#A1 no' to reject."
 - A bare "ok" in a group does not tell the bot which request you mean, so always add the code or quote the message.
 - After 24 hours without an answer, the bot says "#A1 expired; nothing was sent."
+- An approval that arrives after the deadline (even a few seconds late) does not count: the bot answers "#A1 expired at …, so this answer does not count; nothing was sent or changed." and says to type the command again if it is still needed.
 - Answer an #A code only in the group that got the preview (usually the control group) or in a direct message to the bot. A code typed in another group, a class group for example, does nothing and the bot does not answer there.
 
 ## Answering #G codes (confirming groups)
@@ -394,6 +395,88 @@ How to read it:
 - **New members in the control room**: people who joined the control group and have no rights yet. If they are management, give them the right under **Settings**.
 
 However much happens, there is only one morning message. If "Control room" is moved down to the drafts level, the morning message is only a draft too.
+
+## Phase 1: the weekly rhythm
+
+Phase 1 adds six features for each class's week. All six start at **drafts**, and the bot never changes a level by itself (you press the button on the **Features** page, as described above). Names and classes in the examples are made up.
+
+| Feature (name on the Features page) | What it does |
+|---|---|
+| **Class timetables** | Keeps each class's timetable: lesson times, start date, breaks, GV, TA, lesson link, spreadsheet. Every night it prepares the lessons of the next 14 days. It only keeps data and sends nothing out. |
+| **Staff and heads of level** | Keeps who heads which level, who is staff and each person's working hours; every morning at 08:00 it notes who has not received the bot's private messages. It only keeps data. |
+| **Teacher checks** | When a lesson is near and the main group has no lesson link, it messages the GV privately (15 minutes before) and alerts the management (5 minutes before); after a lesson it messages the GV if there is no lesson report, or if the report is incomplete; the next morning it asks the GV whether the bot should fill in the class spreadsheet. |
+| **Weekly plan** | On Thursday it asks the GV about supplementary work, on Saturday it drafts the weekly plan and asks the GV to approve it, and on Sunday morning it posts it in the main group (before 10:00). |
+| **Homework and lesson reminders** | On Saturday afternoon it reminds the main group of the homework deadline; for a new class (first 4 weeks) it reminds of the lesson the evening before and 1 hour before. |
+| **Tuesday staff meeting** | The management types one sentence to call the 21:30 meeting on Tuesday evening; the bot posts the notice, reminds twice, records excuses and who was absent or late (facts only, no amounts). |
+
+Each feature has a full description in the `docs/features/` folder (for Tri and the assistant). The levels work as in "The Features page and drafts": **off**, **drafts** (only prepares, for you to read), **needs approval** (asks the management or the teacher before sending), **automatic**. **Weekly plan** goes only up to **needs approval**: supplementary work teaches content, so the GV must always approve it.
+
+### Entering a class into the bot
+
+Do this in the control group, with commands. For each command the bot shows a preview and the management replies "ok" with the #A code before anything is saved (see "Answering #A codes"); while **Class timetables** is at drafts, the bot only shows the preview and **saves nothing**, so first switch **Class timetables** and **Staff and heads of level** to **needs approval**. These two only keep data and send nothing to Zalo, so it is safe to switch them on first.
+
+Every command can be typed with or without accents, in Vietnamese or English, and small typos are understood or asked about. A command that changes data never runs on a guess: if it is not clear enough, the bot gives the exact pattern to type again. For a new class, type in this order:
+
+1. Lesson times (this also creates the class): `B1.7 moves to Tue, Thu at 19:30 from next week`
+2. Start date: `B2.2 starts on 4/1`
+3. Teacher: `B2.2 teacher is Ms Lan`
+4. TA: `B2.2 TA is bot`
+5. lesson link: `B2.2 lesson link https://zoom.us/j/…`
+6. The class spreadsheet: `B2.2 sheet <spreadsheet link>`
+
+More timetable commands:
+
+- Show the timetable: `timetable B2.2`
+- One lesson off: `B1.7 no class this Thursday`
+- A break: `B2.2 break from 24/12 to 31/12`
+
+For staff:
+
+- Head of a level: `head of B2 is Ms Hanh`; remove: `remove head of B2 Ms Hanh`
+- Add or remove a staff member: `add staff Ms Lan`, `remove staff Ms Lan`
+- Working hours: `working hours of Ms Lan 8:00-21:00`
+- Show the list: `staff list class B2.2`
+
+For the Tuesday staff meeting (only the management types these):
+
+- Call it: `call the Tuesday meeting`
+- Cancel it: `cancel the meeting`
+- After the meeting, record who was absent or late: `meeting: absent Lan, Minh; late Hanh`
+
+Typing the same command again changes nothing more; if one was wrong, type the right one and the new one replaces it. A class with no GV gets no weekly plan: the bot tells the management instead.
+
+### The order to switch features on
+
+One step at a time; at each step read the **drafts** (Features page, under the feature's box) for a few days before the next step:
+
+1. **Class timetables** and **Staff and heads of level**: go to **needs approval** first, because they only keep data. Enter the classes as above and check with `timetable B2.2`.
+2. **Teacher checks**: leave at **drafts** for a week to see when the bot would message GVs and alert the management; when right, move to **needs approval**, then **automatic**.
+3. **Weekly plan**: move to **needs approval** (the highest level for this feature). The plan and supplementary work always go through the GV.
+4. **Homework and lesson reminders**: **drafts** for a week, then **needs approval** (the management approves each reminder), then **automatic**.
+5. **Tuesday staff meeting**: last, because the management types the call each week.
+
+With no class entered, the features above have nothing to do, so switching them on first sends nothing. Once on, the bot writes to a class's main group only when that class has **exactly one** main group; with none or several it posts nothing for that class and tells the management (once per class per day) which group needs fixing.
+
+### How the GV approves the weekly plan
+
+When **Weekly plan** is at **needs approval**:
+
+1. **Thursday 20:00**: the bot messages the GV privately and asks about supplementary work for next week. The GV sends the bot the text, photos or files, or replies "none". A GV with two classes writes the class first ("B2.2: …").
+2. **Saturday 18:00**: the bot drafts the weekly plan and messages the GV to ask for approval (with an #A code).
+3. The GV replies **"ok"** (with the #A code of that message) and the plan is approved. To change something, the GV writes what to change, for example "move the K12 deadline to Thursday"; the bot drafts again and asks once more (three corrections at most).
+4. **Sunday 08:00**: the approved plan is posted in the main group with the supplementary work the GV sent. **The deadline is 10:00**: an "ok" after 10:00 posts nothing (the GV or the management can still post by hand). If the GV has not approved, the bot reminds at 09:00 and at 09:30 asks the management whether to post the plan without supplementary work.
+
+If a person from the class team (GV, TA, management) already posted "KẾ HOẠCH TUẦN" or reminded the homework deadline in the main group, the bot does not post or remind that again.
+
+### What each level does for the Phase 1 features
+
+- **Drafts**: only prepares; sends nothing and writes nothing to a spreadsheet. Drafts show on the Features page. The timetable and staff commands only show a preview while at drafts; they save nothing.
+- **Needs approval**: the bot asks the person with the right (the management in the control room, or the GV in a private message for the weekly plan) before sending or writing.
+- **Automatic**: the bot does it on time. A step whose closing time passed (for example the bot was off from 16:59 to 17:03 on Saturday for the deadline reminder) is **skipped, never done late**; skipped steps are named in the next morning message ("Steps skipped while the machine was off:").
+
+### Switching a feature off
+
+On the **Features** page press **off** in the feature's box; it takes effect at once. Messages already sent cannot be taken back, but those not yet sent are dropped. To stop everything the bot is sending in a hurry, type `stop sending` in the control group. Class, timetable and staff data are kept while a feature is off.
 
 ## When something looks wrong
 

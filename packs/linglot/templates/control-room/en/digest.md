@@ -9,4 +9,18 @@ Sent yesterday: {{sentYesterday}} message(s).
 {{#each alertLines}}- {{this}}
 {{/each}}{{/if}}{{#if joiners}}New members in the control room (no rights given yet):
 {{#each joiners}}- {{this}}
+{{/each}}{{/if}}{{#if todayLines}}Today:
+{{#each todayLines}}- {{this}}
+{{/each}}{{/if}}{{#if planLines}}Plans waiting for approval:
+{{#each planLines}}- {{this}}
+{{/each}}{{/if}}{{#if lateLines}}Yesterday, late steps:
+{{#each lateLines}}- {{this}}
+{{/each}}{{/if}}{{#if skippedLines}}Steps skipped while the machine was off:
+{{#each skippedLines}}- {{this}}
+{{/each}}{{/if}}{{#if sheetLines}}Spreadsheets:
+{{#each sheetLines}}- {{this}}
+{{/each}}{{/if}}{{#if unreachableLines}}Not reachable by direct message:
+{{#each unreachableLines}}- {{this}}
+{{/each}}{{/if}}{{#if meetingLines}}Yesterday's meeting has no attendance yet:
+{{#each meetingLines}}- {{this}}
 {{/each}}{{/if}}

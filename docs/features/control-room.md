@@ -17,7 +17,7 @@ Ban quản lý (BQL) và quản trị viên (Tri). Người khác gõ các lện
 ## Khi nào chạy
 
 - Khi có người gõ một lệnh ở nơi dùng (xem trên).
-- Tin buổi sáng: 07:30 mỗi ngày, một tin vào nhóm điều hành.
+- Tin buổi sáng: 07:30 mỗi ngày (cài đặt `digestAt`), một tin vào nhóm điều hành.
 - Mỗi phút: theo dõi tiến độ các đợt gửi và nhả các tin đang giữ tới sáng.
 - Mỗi 10 phút: cấp vai trò BQL lần đầu (chỉ một lần, xem "Vai trò ban đầu").
 
@@ -77,6 +77,20 @@ Mẫu nằm trong `packs/linglot/templates/control-room/vi/`. Ví dụ (tên l�
 - Từ chối người không có quyền: "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé."
 
 **Tin buổi sáng** (07:30, một tin vào nhóm điều hành): tình trạng bot, số tin hôm qua đã gửi, số tin nháp theo tính năng, số nhóm chưa có người xác nhận, các cảnh báo mức thông tin và lưu ý từ lần trước (cảnh báo nghiêm trọng trong một ngày qua đứng đầu, ghi "Nghiêm trọng:"), thành viên mới trong phòng điều khiển. Dù có 30 tin nháp vẫn chỉ một tin.
+
+Từ Giai đoạn 1 tin còn thêm các mục sau, mục nào trống thì không hiện, mỗi mục gom theo lớp (tối đa 8 dòng, thừa thì ghi "… và N dòng khác"), tiếng Việt rồi tiếng Anh:
+
+- **Hôm nay**: các buổi học hôm nay, giờ học và tên GV ("B2.2: 20:00 (GV Cô Lan)").
+- **Kế hoạch chờ duyệt**: kế hoạch tuần đã soạn mà GV chưa duyệt.
+- **Hôm qua có việc làm muộn**: các việc làm muộn của hôm qua (link phòng học, báo cáo buổi học, kế hoạch tuần) chỉ nêu sự việc, kèm điều khoản, không có số tiền. Việc ghi nhận khi tính năng còn ở chế độ thử có thêm "(nháp)".
+- **Việc bị bỏ qua khi máy tắt**: các bước đã quá giờ lúc bot đang tắt nên bot không làm muộn (ví dụ nhắc hạn nộp bài thứ Bảy). Tìm lại tới 3 ngày và mỗi bước chỉ báo một lần.
+- **Bảng tính**: bản nháp ghi bảng tính của hôm qua và các lần ghi chờ hơn 1 giờ chưa được.
+- **Chưa nhắn riêng được**: nhân viên mà bot chưa nhắn riêng được (xem tính năng `staff`).
+- **Họp hôm qua chưa có điểm danh**: buổi họp hôm qua đã mời mà chưa có ai nhập điểm danh.
+
+Cảnh báo và thành viên mới chỉ được tính là "đã báo" khi tin buổi sáng thật sự được xếp để gửi. Nếu việc gửi tin chạy lại lần hai trong cùng ngày (ví dụ sau khi khởi động lại) thì tin trùng bị bỏ và những cảnh báo mới chưa báo vẫn để cho sáng hôm sau.
+
+Giờ trong các tin của phòng điều khiển lấy từ cài đặt của máy này: lời hướng dẫn ("Mỗi sáng 07:30…") theo `control-room.digestAt`, còn bản xem trước và thông báo "giữ tới sáng" ("trước 21:30", "lúc 07:00") theo giờ im lặng `outbox.quietStart` và `outbox.quietEnd`. Các giờ 07:30, 21:30 và 07:00 trong ví dụ ở trên là giá trị mặc định.
 
 ## Duyệt
 

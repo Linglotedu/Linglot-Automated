@@ -1,0 +1,208 @@
+import { randomUUID } from "node:crypto";
+import { vnDate, type Clock, type Db, type VnWeekday } from "@linglot/core";
+import { addDays, assertDate, weekdayOf } from "./calendar.js";
+import type { AssignmentKind, LinglotEmit } from "./events.js";
+import { parseHm } from "./text.js";
+
+export type { AssignmentKind } from "./events.js";
+
+const ASSIGNMENT_KINDS: readonly AssignmentKind[] = ["workbook", "k12", "shadowing", "summary", "notebook", "supplementary", "test"];
+const WEEK_STATUSES = ["drafting", "approved", "posted", "closed", "skipped"] as const;
+const ISO_WEEK = /^(\d{4})-W(\d{2})$/;
+
+/** The Vietnam instant of `date` (yyyy-mm-dd) at `hhmm`. */
+function at(date: string, hhmm: string): Date {
+  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+  const { h, m: min } = parseHm(hhmm);
+  return vnDate(y, m, d, h, min);
+}
+
+/**
+ * When the homework of a session is due (feature architecture §2.2, F-1 default). A Monday–Wednesday session: K12 on
+ * the Thursday and Workbook on the Friday of the same week, both at 23:59. A Thursday–Sunday session: both on the
+ * Saturday deadline of the following week. `saturday` is the Saturday deadline that closes the homework (the same week
+ * for Monday–Wednesday, the following week otherwise). Pure; Vietnam time.
+ */
+export function dueDatesFor(session: { date: string; weekday: VnWeekday }, saturdayDeadline: string): { k12: Date; workbook: Date; saturday: Date } {
+  assertDate(session.date);
+  parseHm(saturdayDeadline);
+  if (weekdayOf(session.date) !== session.weekday) throw new Error(`${session.date} is not on weekday ${session.weekday}`);
+  const monday = addDays(session.date, 1 - session.weekday);
+  if (session.weekday <= 3) {
+    return { k12: at(addDays(monday, 3), "23:59"), workbook: at(addDays(monday, 4), "23:59"), saturday: at(addDays(monday, 5), saturdayDeadline) };
+  }
+  const saturday = at(addDays(monday, 12), saturdayDeadline);
+  return { k12: saturday, workbook: saturday, saturday };
+}
+
+/** The Monday (yyyy-mm-dd) of an ISO week written "2026-W52". */
+export function mondayOfIsoWeek(isoWeek: string): string {
+  const m = ISO_WEEK.exec(isoWeek);
+  if (!m) throw new Error(`Invalid ISO week "${isoWeek}", expected yyyy-Www`);
+  const year = Number(m[1]);
+  const week = Number(m[2]);
+  // 4 January is always in week 1.
+  const jan4 = `${year}-01-04`;
+  const monday1 = addDays(jan4, 1 - weekdayOf(jan4));
+  return addDays(monday1, (week - 1) * 7);
+}
+
+export type SupplementaryItem = { kind: "text" | "photo" | "file"; text?: string; mediaRef?: string; at: string };
+
+export type WeekStatus = (typeof WEEK_STATUSES)[number];
+
+export type WeekRecord = {
+  classId: string;
+  isoWeek: string;
+  /** The week's Monday, yyyy-mm-dd. */
+  startDate: string;
+  planText?: string;
+  supplementary: SupplementaryItem[];
+  planApprovedBy?: string;
+  planPostedAt?: string;
+  /** A person posted the plan before the bot did. */
+  postedByPerson?: { by: string; at: string };
+  status: WeekStatus;
+};
+
+export type WeekPatch = Partial<Omit<WeekRecord, "classId" | "isoWeek">>;
+
+export type Assignment = {
+  id: string;
+  classId: string;
+  isoWeek: string;
+  kind: AssignmentKind;
+  title: string;
+  dueAt: Date;
+  sessionId?: string;
+  createdAt: Date;
+};
+
+type WeekRow = {
+  class_id: string;
+  iso_week: string;
+  start_date: string;
+  plan_text: string | null;
+  supplementary_json: string;
+  plan_approved_by: string | null;
+  plan_posted_at: string | null;
+  posted_by_person: string | null;
+  posted_by_person_at: string | null;
+  status: string;
+};
+
+type AssignmentRow = { id: string; class_id: string; iso_week: string; kind: string; title: string; due_at: string; session_id: string | null; created_at: string };
+
+function toWeek(r: WeekRow): WeekRecord {
+  const w: WeekRecord = {
+    classId: r.class_id,
+    isoWeek: r.iso_week,
+    startDate: r.start_date,
+    supplementary: JSON.parse(r.supplementary_json) as SupplementaryItem[],
+    status: r.status as WeekStatus,
+  };
+  if (r.plan_text !== null) w.planText = r.plan_text;
+  if (r.plan_approved_by !== null) w.planApprovedBy = r.plan_approved_by;
+  if (r.plan_posted_at !== null) w.planPostedAt = r.plan_posted_at;
+  if (r.posted_by_person !== null) w.postedByPerson = { by: r.posted_by_person, at: r.posted_by_person_at ?? "" };
+  return w;
+}
+
+function toAssignment(r: AssignmentRow): Assignment {
+  const a: Assignment = {
+    id: r.id,
+    classId: r.class_id,
+    isoWeek: r.iso_week,
+    kind: r.kind as AssignmentKind,
+    title: r.title,
+    dueAt: new Date(r.due_at),
+    createdAt: new Date(r.created_at),
+  };
+  if (r.session_id !== null) a.sessionId = r.session_id;
+  return a;
+}
+
+/**
+ * The weeks of each class (plan, supplementary material, how the plan was posted) and their homework (pack tables
+ * `p_linglot_weeks`, `p_linglot_assignments`). An assignment is kept once per class, week, kind and session (or title
+ * when it has no session), so a step that runs again adds nothing.
+ */
+export class WeekStore {
+  private readonly db: Db;
+  private readonly clock: Pick<Clock, "now">;
+  private readonly emit: LinglotEmit;
+
+  constructor(o: { db: Db; clock: Pick<Clock, "now">; emit: LinglotEmit }) {
+    this.db = o.db;
+    this.clock = o.clock;
+    this.emit = o.emit;
+  }
+
+  get(classId: string, isoWeek: string): WeekRecord | undefined {
+    const r = this.db.prepare("SELECT * FROM p_linglot_weeks WHERE class_id = ? AND iso_week = ?").get(classId, isoWeek) as WeekRow | undefined;
+    return r ? toWeek(r) : undefined;
+  }
+
+  /** Creates the week (status drafting, starting on its Monday) or changes the given fields; undefined is left as it is. */
+  upsert(classId: string, isoWeek: string, patch: WeekPatch, by: string): WeekRecord {
+    if (patch.status !== undefined && !WEEK_STATUSES.includes(patch.status)) throw new Error(`Unknown week status "${String(patch.status)}"`);
+    if (patch.startDate !== undefined) assertDate(patch.startDate);
+    const now = this.clock.now().toISOString();
+    const set: [string, unknown][] = [];
+    if (patch.startDate !== undefined) set.push(["start_date", patch.startDate]);
+    if (patch.planText !== undefined) set.push(["plan_text", patch.planText]);
+    if (patch.supplementary !== undefined) set.push(["supplementary_json", JSON.stringify(patch.supplementary)]);
+    if (patch.planApprovedBy !== undefined) set.push(["plan_approved_by", patch.planApprovedBy]);
+    if (patch.planPostedAt !== undefined) set.push(["plan_posted_at", patch.planPostedAt]);
+    if (patch.postedByPerson !== undefined) set.push(["posted_by_person", patch.postedByPerson.by], ["posted_by_person_at", patch.postedByPerson.at]);
+    if (patch.status !== undefined) set.push(["status", patch.status]);
+    this.db.transaction(() => {
+      this.db
+        .prepare("INSERT INTO p_linglot_weeks (class_id, iso_week, start_date, updated_at, updated_by) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING")
+        .run(classId, isoWeek, patch.startDate ?? mondayOfIsoWeek(isoWeek), now, by);
+      if (set.length === 0) return;
+      this.db
+        .prepare(`UPDATE p_linglot_weeks SET ${set.map(([c]) => `${c} = ?`).join(", ")}, updated_at = ?, updated_by = ? WHERE class_id = ? AND iso_week = ?`)
+        .run(...set.map(([, v]) => v), now, by, classId, isoWeek);
+    })();
+    return this.get(classId, isoWeek) as WeekRecord;
+  }
+
+  /**
+   * Adds the assignment and returns its id; the same class, week, kind and session (or title, without a session) gives
+   * back the id of the one already there, unchanged. Emits `assignment.created` for a new one only.
+   */
+  addAssignment(a: { classId: string; isoWeek: string; kind: AssignmentKind; title: string; dueAt: Date; sessionId?: string }): string {
+    if (!ASSIGNMENT_KINDS.includes(a.kind)) throw new Error(`Unknown assignment kind "${String(a.kind)}"`);
+    if (!ISO_WEEK.test(a.isoWeek)) throw new Error(`Invalid ISO week "${a.isoWeek}", expected yyyy-Www`);
+    if (Number.isNaN(a.dueAt.getTime())) throw new Error("Invalid due date");
+    const subjectKey = a.sessionId ?? a.title;
+    const id = randomUUID();
+    const added = this.db
+      .prepare(
+        "INSERT INTO p_linglot_assignments (id, class_id, iso_week, kind, title, due_at, session_id, subject_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING",
+      )
+      .run(id, a.classId, a.isoWeek, a.kind, a.title, a.dueAt.toISOString(), a.sessionId ?? null, subjectKey, this.clock.now().toISOString()).changes;
+    if (added === 0) {
+      const existing = this.db
+        .prepare("SELECT id FROM p_linglot_assignments WHERE class_id = ? AND iso_week = ? AND kind = ? AND subject_key = ?")
+        .get(a.classId, a.isoWeek, a.kind, subjectKey) as { id: string };
+      return existing.id;
+    }
+    this.emit("assignment.created", {
+      id,
+      classId: a.classId,
+      isoWeek: a.isoWeek,
+      kind: a.kind,
+      dueAt: a.dueAt,
+      ...(a.sessionId === undefined ? {} : { sessionId: a.sessionId }),
+    });
+    return id;
+  }
+
+  /** The week's assignments in the order they were added. */
+  assignments(classId: string, isoWeek: string): Assignment[] {
+    const rows = this.db.prepare("SELECT * FROM p_linglot_assignments WHERE class_id = ? AND iso_week = ? ORDER BY created_at, rowid").all(classId, isoWeek) as AssignmentRow[];
+    return rows.map(toAssignment);
+  }
+}

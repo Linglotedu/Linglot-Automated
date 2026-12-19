@@ -335,6 +335,7 @@ Bot trả lời "Đã duyệt #A1." (và "#A1 approved.") rồi bắt đầu là
 - Câu khác, ví dụ "#A1 ok nhưng đổi giờ", "#A1 ok à" hay "#A1 yess", **không** phải là duyệt: chữ duyệt phải đúng y như danh sách trên. Bot trả lời "Chưa duyệt #A1. Gõ '#A1 ok' để duyệt hoặc '#A1 không' để từ chối."
 - Chỉ gõ "ok" trống không trong nhóm thì bot không biết cô duyệt việc nào, nên phải kèm mã hoặc trích dẫn.
 - Sau 24 giờ không ai duyệt, bot báo "#A1 đã hết hạn, chưa có gì được gửi."
+- Duyệt sau khi đã hết hạn (kể cả trễ vài giây) thì không được tính: bot trả lời "#A1 đã hết hạn lúc … nên câu trả lời này không được tính; chưa có gì được gửi hay thay đổi." và nhắc gõ lại lệnh nếu vẫn cần.
 - Chỉ trả lời mã #A trong nhóm nhận bản xem trước (thường là nhóm điều hành) hoặc nhắn riêng cho bot. Gõ mã ở nhóm khác, ví dụ nhóm lớp, thì bot không làm gì và không trả lời ở đó.
 
 ## Trả lời mã #G (xác nhận nhóm)
@@ -404,6 +405,88 @@ Cách đọc:
 - **Thành viên mới trong phòng điều khiển**: người mới vào nhóm điều hành, chưa có quyền. Nếu họ là ban quản lý, cô cấp quyền ở **Cài đặt**.
 
 Dù nhiều việc đến đâu cũng chỉ có một tin buổi sáng. Nếu "Phòng điều khiển" bị chuyển xuống mức nháp, tin buổi sáng cũng chỉ là bản nháp.
+
+## Giai đoạn 1: nhịp tuần
+
+Giai đoạn 1 thêm sáu tính năng cho nhịp một tuần của mỗi lớp. Cả sáu mới cài đều ở mức **nháp**, và bot không bao giờ tự chuyển mức (cô bấm trên trang **Tính năng**, như phần trên). Tên và lớp trong ví dụ là tên bịa.
+
+| Tính năng (tên trên trang Tính năng) | Làm gì |
+|---|---|
+| **Lịch học các lớp** | Giữ lịch học của từng lớp: giờ học, ngày bắt đầu, buổi nghỉ, GV, TA, link phòng học, bảng tính. Mỗi đêm lập sẵn các buổi học 14 ngày tới. Chỉ giữ dữ liệu, không gửi gì ra ngoài. |
+| **Nhân viên và chuyên môn** | Giữ ai là chuyên môn của trình độ nào, ai là nhân viên, giờ làm của từng người; mỗi sáng 08:00 ghi ai chưa nhận được tin nhắn riêng của bot. Chỉ giữ dữ liệu. |
+| **Theo dõi việc của giáo viên** | Gần giờ học mà chưa có link phòng học trong nhóm chính thì nhắn riêng GV (15 phút trước) và báo ban quản lý (5 phút trước); sau buổi học nhắn GV nếu chưa có báo cáo buổi học, hoặc báo cáo còn thiếu; sáng hôm sau hỏi GV có muốn bot điền giúp bảng tính lớp không. |
+| **Kế hoạch tuần** | Thứ 5 hỏi GV bài bổ trợ, thứ 7 soạn kế hoạch tuần và xin GV duyệt, sáng Chủ nhật đăng vào nhóm chính (trước 10:00). |
+| **Nhắc hạn nộp bài và buổi học** | Chiều thứ 7 nhắc hạn nộp bài trong nhóm chính; với lớp mới (4 tuần đầu) nhắc lịch học tối hôm trước và 1 tiếng trước giờ học. |
+| **Họp chuyên môn thứ 3** | Ban quản lý gõ một câu để triệu tập họp 21h30 tối thứ 3; bot đăng thông báo, nhắc hai lần, ghi lời xin phép và ghi ai vắng, ai muộn (chỉ ghi sự việc, không có số tiền). |
+
+Mỗi tính năng có mô tả đầy đủ trong thư mục `docs/features/` (cho Tri và trợ lý). Các mức dùng như ở phần "Trang Tính năng và bản nháp": **tắt**, **nháp** (chỉ soạn để xem), **cần duyệt** (hỏi ban quản lý hay giáo viên rồi mới gửi), **tự động**. Riêng **Kế hoạch tuần** chỉ lên được tới **cần duyệt**: bài bổ trợ dạy kiến thức nên bao giờ cũng phải có GV duyệt.
+
+### Nhập một lớp vào bot
+
+Làm trong nhóm điều hành, bằng lệnh. Mỗi lệnh bot đưa một bản xem trước và ban quản lý trả lời "ok" kèm mã #A thì mới ghi (xem "Trả lời mã #A"); khi **Lịch học các lớp** còn ở mức nháp, bot chỉ cho xem trước và **không ghi gì**, nên trước hết phải chuyển hai tính năng **Lịch học các lớp** và **Nhân viên và chuyên môn** sang **cần duyệt**. Hai tính năng này chỉ giữ dữ liệu, không gửi gì ra Zalo, nên bật trước là an toàn.
+
+Lệnh nào cũng gõ được có dấu hay không dấu, tiếng Việt hay tiếng Anh, gõ sai một chút bot vẫn hiểu hoặc hỏi lại. Lệnh làm thay đổi dữ liệu không bao giờ chạy theo đoán: gõ chưa đủ rõ thì bot đưa đúng mẫu để cô gõ lại. Với một lớp mới, cô gõ lần lượt:
+
+1. Giờ học (lệnh này cũng tạo lớp): `B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau`
+2. Ngày bắt đầu: `lớp B2.2 bắt đầu từ 4/1`
+3. Giáo viên: `lớp B2.2 GV là cô Lan`
+4. Trợ giảng: `lớp B2.2 TA là bot`
+5. Link phòng học: `lớp B2.2 link phòng học https://zoom.us/j/…`
+6. Bảng tính của lớp: `lớp B2.2 bảng tính <link bảng tính>`
+
+Các lệnh khác về lịch:
+
+- Xem lịch: `lịch lớp B2.2`
+- Một buổi nghỉ: `B1.7 nghỉ thứ 5 tuần này`
+- Một đợt nghỉ: `lớp B2.2 nghỉ từ 24/12 đến 31/12`
+
+Về nhân viên:
+
+- Chuyên môn của một trình độ: `chuyên môn B2 là cô Hạnh`; bỏ: `bỏ chuyên môn B2 cô Hạnh`
+- Thêm hoặc bỏ nhân viên: `thêm nhân viên cô Lan`, `bỏ nhân viên cô Lan`
+- Giờ làm: `giờ làm cô Lan 8h-21h`
+- Xem danh sách: `danh sách nhân viên lớp B2.2`
+
+Về họp chuyên môn thứ 3 (chỉ ban quản lý gõ):
+
+- Triệu tập: `triệu tập họp thứ 3`
+- Hủy: `hủy họp`
+- Sau họp, ghi ai vắng, ai muộn: `họp: vắng Lan, Minh; muộn Hạnh`
+
+Gõ lại lệnh vừa gõ thì không có gì đổi thêm; sai thì gõ lệnh đúng, bản mới thay bản cũ. Một lớp chưa có GV thì bot không soạn kế hoạch tuần cho lớp đó mà báo ban quản lý.
+
+### Thứ tự bật các tính năng
+
+Đi từng bước, mỗi bước đọc **bản nháp** (trang Tính năng, dưới khung của tính năng) vài ngày rồi mới sang bước sau:
+
+1. **Lịch học các lớp** và **Nhân viên và chuyên môn**: lên **cần duyệt** trước, vì chúng chỉ giữ dữ liệu. Nhập các lớp như trên và dùng lệnh `lịch lớp B2.2` để kiểm tra.
+2. **Theo dõi việc của giáo viên**: để **nháp** cả tuần, xem bot sẽ nhắn GV và báo ban quản lý lúc nào; đúng thì lên **cần duyệt**, rồi **tự động**.
+3. **Kế hoạch tuần**: lên **cần duyệt** (mức cao nhất của tính năng này). Bài bổ trợ và kế hoạch luôn qua GV duyệt.
+4. **Nhắc hạn nộp bài và buổi học**: **nháp** một tuần, rồi **cần duyệt** (ban quản lý duyệt từng tin nhắc), rồi **tự động**.
+5. **Họp chuyên môn thứ 3**: cuối cùng, vì cần ban quản lý gõ lệnh triệu tập mỗi tuần.
+
+Chưa có lớp nào được nhập thì các tính năng ở trên chưa có gì để làm, nên bật chúng trước cũng không gửi gì. Trong lúc mới bật, bot chỉ nhắn vào nhóm chính của một lớp khi lớp đó có **đúng một** nhóm chính; thiếu hay thừa thì bot không đăng gì vào lớp đó, và báo ban quản lý (mỗi lớp một lần mỗi ngày) rằng cần xử lý nhóm nào.
+
+### Giáo viên duyệt kế hoạch tuần thế nào
+
+Khi **Kế hoạch tuần** ở mức **cần duyệt**:
+
+1. **Thứ 5, 20:00**: bot nhắn riêng GV hỏi tuần sau có bài bổ trợ không. GV gửi cho bot chữ, ảnh hoặc tệp bài bổ trợ, hoặc trả lời "không có". GV dạy hai lớp ghi tên lớp đầu tin ("B2.2: …").
+2. **Thứ 7, 18:00**: bot soạn kế hoạch tuần và nhắn riêng GV xin duyệt (kèm mã #A).
+3. GV trả lời **"ok"** (với mã #A của tin xin duyệt) thì kế hoạch được duyệt. Muốn sửa, GV nhắn chỗ cần sửa, ví dụ "đổi hạn K12 sang thứ 5"; bot soạn lại và xin duyệt một lần nữa (tối đa 3 lần sửa).
+4. **Sáng Chủ nhật 08:00**: kế hoạch đã duyệt được đăng vào nhóm chính, kèm bài bổ trợ GV đã gửi. **Hạn cuối là 10:00**: "ok" đến sau 10:00 thì bot không đăng nữa (GV hoặc ban quản lý vẫn tự đăng được). GV chưa duyệt thì 09:00 bot nhắc, 09:30 hỏi ban quản lý có đăng bản kế hoạch không kèm bài bổ trợ không.
+
+Nếu một người trong ban của lớp (GV, TA, ban quản lý) đã tự đăng "KẾ HOẠCH TUẦN" hay tự nhắc hạn nộp bài trong nhóm chính thì bot không đăng hay nhắc lại việc đó.
+
+### Mỗi mức làm gì với tính năng giai đoạn 1
+
+- **Nháp**: chỉ soạn, không gửi gì, không ghi gì vào bảng tính. Bản nháp hiện ở trang Tính năng. Riêng lệnh nhập lịch và nhân viên khi còn nháp chỉ cho xem trước, không ghi.
+- **Cần duyệt**: bot hỏi người có quyền (ban quản lý ở phòng điều khiển, hoặc GV nhắn riêng với kế hoạch tuần) rồi mới gửi hay ghi.
+- **Tự động**: bot tự làm đúng giờ. Việc đã quá giờ đóng (ví dụ bot tắt từ 16:59 đến 17:03 chiều thứ 7 cho nhắc hạn nộp bài) thì **bỏ, không làm muộn**; việc bị bỏ được nêu tên trong tin buổi sáng hôm sau ("Việc bị bỏ qua khi máy tắt:").
+
+### Tắt một tính năng
+
+Vào trang **Tính năng**, bấm **tắt** trong khung của tính năng đó; có hiệu lực ngay. Tin đã gửi không thu hồi được, nhưng tin chưa gửi thì thôi. Muốn dừng gấp mọi tin bot đang gửi: gõ `dừng gửi` trong nhóm điều hành. Dữ liệu lớp, lịch và nhân viên vẫn được giữ khi tắt.
 
 ## Khi có gì lạ
 

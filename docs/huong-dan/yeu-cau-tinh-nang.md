@@ -27,6 +27,19 @@ Có những việc cô **tự làm được ngay** trên Bảng điều khiển,
 2. Bot nhận ra một kiểu tên nhóm Zalo mới.
 3. Đổi cách bot giới hạn số tin gửi, cách duyệt: đây là phần "lõi", trợ lý sẽ dừng lại và hỏi Tri.
 
+## Bot đã làm được gì (Giai đoạn 1)
+
+Trước khi nhờ thêm, cô xem bot đã có việc đó chưa. Sáu tính năng của Giai đoạn 1 (cách bật ở [Dùng Linglot hằng ngày](su-dung.md), phần "Giai đoạn 1: nhịp tuần"):
+
+- **Lịch học các lớp**: giờ học, ngày bắt đầu, buổi nghỉ, GV, TA, link Zoom, bảng tính của lớp. Đổi bằng lệnh trong nhóm điều hành, không cần nhờ trợ lý.
+- **Nhân viên và chuyên môn**: ai là chuyên môn, ai là nhân viên, giờ làm. Đổi bằng lệnh.
+- **Theo dõi việc của giáo viên**: nhắc GV link Zoom và báo cáo buổi học, báo ban quản lý khi sát giờ.
+- **Kế hoạch tuần**: hỏi bài bổ trợ, soạn kế hoạch, GV duyệt, đăng sáng Chủ nhật.
+- **Nhắc hạn nộp bài và buổi học**: nhắc thứ 7 và nhắc lịch học cho lớp mới.
+- **Họp chuyên môn thứ 3**: triệu tập, nhắc, ghi xin phép và ai vắng, ai muộn.
+
+Muốn đổi giờ hay chữ của các việc này, hay thêm một việc mới, cô nhờ trợ lý như bên dưới.
+
 ## Chuẩn bị một lần (Tri làm)
 
 Tri cài chương trình trợ lý lập trình lên máy của cô, nối sẵn với mã nguồn của bot, và đặt một biểu tượng trên màn hình nền. Lần đầu, Tri ngồi cùng cô thử nhờ một việc nhỏ để cô quen màn hình. Sau đó cô tự làm được.

@@ -10,6 +10,7 @@ import type { CoreEvents } from "../events/types.js";
 import type { SchedulePort, PlatformLog } from "../features/feature.js";
 import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
 import { foldVi, normalizeVi } from "../time/normalize-vi.js";
+import { vnParts } from "../time/vn-time.js";
 import type { Bi } from "../i18n/lang.js";
 import { PARTICLES, VOCATIVES } from "../i18n/politeness.js";
 import { PIPELINE_SETTINGS_DEFAULTS } from "../pipeline/settings.js";
@@ -63,6 +64,17 @@ type Row = {
   deadline_at: string | null; window_ms: number; state: AskOutcome | "open"; answer_text: string | null; resolved_by: string | null;
   resolved_thread: string | null; continuation: "pending" | "done" | "failed" | null; notes_json: string; notified: number; created_at: string; resolved_at: string | null;
 };
+
+/** Told to a person whose answer came after the approval's deadline (in Vietnam time). */
+function lateText(ask: Row): Bi {
+  const p = vnParts(new Date(ask.deadline_at ?? 0));
+  const two = (n: number): string => String(n).padStart(2, "0");
+  const when = `${two(p.hh)}:${two(p.mm)} ${two(p.d)}/${two(p.m)}`;
+  return {
+    vi: `${ask.code} đã hết hạn lúc ${when} nên câu trả lời này không được tính; chưa có gì được gửi hay thay đổi. Nếu vẫn cần làm, hãy gõ lại lệnh để bot tạo yêu cầu duyệt mới.`,
+    en: `${ask.code} expired at ${when}, so this answer does not count; nothing was sent or changed. If it is still needed, type the command again and the bot will open a new approval.`,
+  };
+}
 
 const REMIND = "core-ask.remind";
 const DEADLINE = "core-ask.deadline";
@@ -378,7 +390,11 @@ export class Asks implements AskPort {
 
   // --- resolving ----------------------------------------------------------------------------------------------
 
-  private resolve(ask: Row, r: { outcome: AskOutcome; text?: string }, by?: IncomingEvent): void {
+  private resolve(ask: Row, given: { outcome: AskOutcome; text?: string }, answer?: IncomingEvent): void {
+    // An approval answered after its last deadline, before the expiry timer ran, has expired: nothing runs.
+    const late = answer !== undefined && ask.kind === "approval" && this.pastLastDeadline(ask);
+    const r: { outcome: AskOutcome; text?: string } = late ? { outcome: "expired" } : given;
+    const by = late ? undefined : answer;
     const now = this.d.clock.now().toISOString();
     const runs = r.outcome === "approved" ? ask.kind === "approval" : r.outcome === "answered" ? ask.kind === "question" : false;
     const hasContinuation = runs && ask.on_resolved_json !== null;
@@ -389,8 +405,15 @@ export class Asks implements AskPort {
       .run(r.outcome, r.text ?? null, by?.senderId ?? null, by?.threadId ?? null, hasContinuation ? "pending" : null, now, ask.id).changes;
     if (changed === 0) return;
     this.cancelTimers(ask);
-    this.d.log.info({ askId: ask.id, code: ask.code, outcome: r.outcome }, "ask resolved");
+    this.d.log.info({ askId: ask.id, code: ask.code, outcome: r.outcome, ...(late ? { lateAnswerBy: answer.senderId } : {}) }, "ask resolved");
+    if (late) this.reply(answer, lateText(ask), `ask-late:${ask.id}:${answer.msgId}`);
     this.track(this.finalize(ask.id, true));
+  }
+
+  /** The deadline has passed and no one is left to pass the ask on to: the deadline timer would expire it. */
+  private pastLastDeadline(ask: Row): boolean {
+    if (ask.deadline_at === null || this.d.clock.now().getTime() < new Date(ask.deadline_at).getTime()) return false;
+    return (JSON.parse(ask.escalate_json) as string[])[ask.escalate_idx] === undefined;
   }
 
   /** After a resolution: the continuation, the outcome message, the workflow event and the listeners. Safe to repeat. */

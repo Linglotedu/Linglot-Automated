@@ -11,15 +11,14 @@ const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
 
 export const controlRoomJobs: JobDef[] = [
   {
-    // One message at 07:30 (Vietnam), however many drafts there are.
+    // One message at `digestAt` (07:30 by default, Vietnam), however many drafts there are.
     id: "digest",
     schedule: (s) => ({ cron: cronAt((s as ControlRoomSettings).digestAt) }),
     catchUpMinutes: 240,
-    run(c) {
+    async run(c) {
       const ctx = asCtx(c);
-      if (modeOf(ctx) === "off") return Promise.resolve();
-      ctx.log.info({ out: sendDigest(ctx) }, "morning message");
-      return Promise.resolve();
+      if (modeOf(ctx) === "off") return;
+      ctx.log.info({ out: await sendDigest(ctx) }, "morning message");
     },
   },
   {

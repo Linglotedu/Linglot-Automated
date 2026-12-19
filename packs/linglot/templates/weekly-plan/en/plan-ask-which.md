@@ -1,0 +1,1 @@
+You teach classes {{classes}} and {{me}} cannot tell which class this message is for, so it was not saved. Please send it again with the class before the content, for example "{{example}}: the supplementary work".

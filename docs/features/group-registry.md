@@ -15,7 +15,7 @@ Cô Thu Hà, Tri và người có quyền BQL/nhân viên trong nhóm điều h�
 ## Khi nào chạy
 
 - Đồng bộ danh sách nhóm: ngay sau khi Zalo đăng nhập hoặc kết nối lại (nếu lần đồng bộ trước đã quá 10 phút), sau khi bot khởi động (trong khoảng 10 phút) và mỗi 6 giờ; khi có nhóm đổi tên, thành viên vào/ra, bot bị gỡ khỏi nhóm.
-- Nhập danh sách lớp từ bảng tính: mỗi ngày 06:00 và khi gõ "nhập danh sách <lớp>".
+- Nhập danh sách lớp từ bảng tính: mỗi ngày 06:00 và khi gõ "nhập danh sách <lớp>". Bảng tính của mỗi lớp lấy từ bảng các lớp (tính năng "Lịch học các lớp", lệnh "lớp B2.2 bảng tính <link>") trước, rồi mới tới cài đặt cũ `sheets` (giữ nguyên, chỉ để xem, để quay về bản Giai đoạn 0 vẫn có liên kết).
 - Tin xác nhận: mỗi ngày 18:00, một tin, tối đa 10 mục, gửi vào nhóm điều hành đã chọn trên trang quản trị.
 
 ## Theo quy định nào
@@ -57,7 +57,7 @@ Bắt đầu ở "tự động" (`auto`, `managementOnly`): tính năng chỉ vi
 
 ## Có thể sai ở đâu
 
-Tên trùng trong lớp; học sinh đổi tên; nhóm đổi tên sang lớp khác (bot xếp theo tên mới, trừ khi người đã xác nhận). Chưa chọn nhóm điều hành: bot giữ câu hỏi lại và báo trên trang quản trị, không gửi sang chỗ khác. Chưa có khóa Google hoặc liên kết bảng tính: bot báo "chưa cấu hình" và không làm gì.
+Tên trùng trong lớp; học sinh đổi tên; nhóm đổi tên sang lớp khác (bot xếp theo tên mới, trừ khi người đã xác nhận). Chưa chọn nhóm điều hành: bot giữ câu hỏi lại và báo trên trang quản trị, không gửi sang chỗ khác. Chưa có khóa Google hoặc liên kết bảng tính: bot báo "chưa cấu hình" và không làm gì. Nhóm điều hành hoặc nhóm thử nghiệm đã chọn mà vắng khỏi danh sách nhóm của Zalo một lần (danh sách thiếu) thì vẫn giữ; chỉ khi hai lần đồng bộ liền nhau đều vắng, hoặc Zalo báo bot đã bị mời ra khỏi nhóm, bot mới coi nhóm là ngừng hoạt động.
 
 ## Tắt
 
