@@ -39,6 +39,8 @@ Trước khi chuyển, bot tự sao lưu dữ liệu. Sau khi chuyển, bot tự
 
 Nếu bấm tay, nên cập nhật vào lúc ít việc (không phải giờ gửi thông báo), vì bot dừng vài phút.
 
+![Trang Bảo trì: Cập nhật, Sao lưu và khôi phục, Báo lỗi cho Tri](../images/dashboard-maintenance.png)
+
 ## Khi cập nhật không thành công
 
 Dòng Tình trạng sẽ nói rõ, ví dụ:

@@ -110,7 +110,7 @@ The installer does not sign in to Zalo; you do it on the dashboard. By default t
 5. Scan the code on the screen, then confirm the sign-in on the phone.
 6. Wait a few seconds. The page turns into a green **"Signed in"** box that says "No QR code needed."
 
-<!-- screenshot: the Zalo page (added at the real install, Task 33) -->
+![The Zalo page when the bot is signed in](../images/dashboard-zalo.png)
 
 The Zalo page shows one of three things:
 
@@ -138,7 +138,7 @@ Once Zalo is signed in, press **Settings** in the menu. At the top, three button
    3. **Administrators**: view only; each person's name with their Zalo ID small beside it ("name not known" when the bot has not seen them write yet).
 3. **Advanced**: the folded lines **Change settings** (all of the bot's settings, one folded line per area), **Settings changed on this computer** (0 right after installation) and the history of changes. Nothing to change here during installation; ask Tri before changing anything. How to change things is in [Using Linglot every day](daily-use.md).
 
-<!-- screenshot: the Settings page (added at the real install, Task 33) -->
+![The Settings page: Keys, Groups and people, Advanced](../images/dashboard-settings.png)
 
 The group list comes from Zalo, so Zalo must be signed in first. If the page says "The group list could not be read from Zalo (perhaps not signed in)…", do step 5 again.
 

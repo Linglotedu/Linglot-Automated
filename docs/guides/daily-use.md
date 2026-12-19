@@ -43,7 +43,7 @@ The **Waiting** part shows what the bot is waiting for or about to do: the #A co
 
 At the bottom is the **Groups to confirm** table: Zalo groups whose kind and class the bot guessed but nobody has confirmed yet.
 
-<!-- screenshot: the Status page (added at the real install, Task 33) -->
+![The Status page: what needs someone first, then what is working well](../images/dashboard-status.png)
 
 ## The Features page and drafts
 
@@ -64,7 +64,7 @@ To change a level:
 
 **Drafts.** Under each box is a line "… drafts (the 5 newest shown)". Click it to open a table: **When**, **Group**, **Draft text**. This is what the bot *would* send at the automatic level. Read the drafts every day during the first week, and only move up once they have been right for several days in a row.
 
-<!-- screenshot: the Features page (added at the real install, Task 33) -->
+![The Features page](../images/dashboard-features.png)
 
 Right after installation every feature is at **drafts**: when you type a command in Zalo, the bot **does not answer in the group**; the answer is in the "Control room" drafts. After the first check, you (or Tri) switch "Control room" to **automatic** so the bot answers commands at once. Sending announcements to groups always needs the management's approval anyway.
 

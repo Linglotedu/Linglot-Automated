@@ -45,6 +45,8 @@ Cuối trang là bảng **Nhóm cần xác nhận**: các nhóm Zalo bot đoán 
 
 <!-- ảnh: trang Trạng thái (thêm khi cài trên máy thật, Task 33) -->
 
+![Trang Trạng thái: việc cần xử lý ở trên, việc đang chạy tốt ở dưới](../images/dashboard-status.png)
+
 ## Trang Tính năng và bản nháp
 
 Mỗi tính năng là một khung: tên ("Sổ nhóm Zalo", "Phòng điều khiển", "Bảo trì tự động"), một dòng nói tính năng làm gì, mức hiện tại, và bốn nút:
@@ -67,6 +69,8 @@ Nút đang dùng có chữ "(đang dùng)". Nên đi lần lượt: nháp, rồi
 <!-- ảnh: trang Tính năng (thêm khi cài trên máy thật, Task 33) -->
 
 Mới cài, mọi tính năng ở mức **nháp**: cô gõ lệnh trong Zalo thì bot **không trả lời trong nhóm**, câu trả lời nằm ở bản nháp của "Phòng điều khiển". Sau lần kiểm tra đầu tiên, cô (hoặc Tri) chuyển "Phòng điều khiển" sang **tự động** để bot trả lời lệnh ngay. Việc gửi thông báo tới các nhóm vẫn luôn cần ban quản lý duyệt.
+
+![Trang Tính năng](../images/dashboard-features.png)
 
 ## Trang Cài đặt: sửa một cài đặt
 

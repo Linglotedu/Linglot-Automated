@@ -35,7 +35,7 @@ Over the next few minutes, press F5 and watch the State line change (the updater
 
 Before switching, the bot backs up the data. After switching it watches itself for 5 minutes: if the new version does not run, the bot **goes back to the old version by itself** and keeps the data as it was.
 
-<!-- screenshot: the Maintenance page (added at the real install, Task 33) -->
+![The Maintenance page: Update, Backup and restore, Report a problem](../images/dashboard-maintenance.png)
 
 When you update by hand, pick a quiet time (not when announcements are going out), because the bot stops for a few minutes.
 

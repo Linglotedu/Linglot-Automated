@@ -124,6 +124,8 @@ Lưu ý quan trọng:
 - Không đăng nhập tài khoản Linglot trên Zalo máy tính (Zalo PC) hay Zalo Web ở máy khác cùng lúc. Hai nơi giành nhau một tài khoản thì bot sẽ tự dừng để giữ an toàn cho tài khoản (xem [Sự cố](su-co.md), mục 2). Zalo trên điện thoại vẫn dùng bình thường.
 - Nếu trang ghi "Mã QR đã hết hạn nhiều lần mà chưa ai quét, nên bot ngừng tạo mã mới.", cô bấm nút **Đăng nhập lại** ngay dưới khung đó: trang hiện mã QR mới sau vài giây. Mỗi lần bot tạo mã QR mới (kể cả khi tự tạo lúc khởi động) đều được đếm: tối đa 1 lần mỗi 2 phút và 5 lần mỗi giờ, kể cả khi khởi động lại máy (để Zalo không chặn). Khi vừa tạo mã QR, dưới nút ghi "Nếu cần mã QR mới, bot vừa tạo mã gần đây nên phải chờ tới …"; nếu bot phải chờ, trang ghi "Bot vừa đăng nhập nhiều lần nên chờ tới … mới tạo mã QR mới". Vẫn không được thì nhắn Tri.
 
+![Trang Zalo khi bot đã đăng nhập](../images/dashboard-zalo.png)
+
 ## Bước 6: Chọn nhóm và người
 
 Sau khi Zalo đã đăng nhập, cô bấm nút **Cài đặt** trên thanh menu. Đầu trang có ba nút để nhảy tới ba phần: **Khoá**, **Nhóm và người**, **Nâng cao**. Từ trên xuống:
@@ -141,6 +143,8 @@ Sau khi Zalo đã đăng nhập, cô bấm nút **Cài đặt** trên thanh menu
 <!-- ảnh: trang Cài đặt (thêm khi cài trên máy thật, Task 33) -->
 
 Danh sách nhóm lấy từ Zalo, nên phải đăng nhập Zalo trước. Nếu trang ghi "Chưa lấy được danh sách nhóm từ Zalo (có thể chưa đăng nhập)…", cô làm lại bước 5.
+
+![Trang Cài đặt: Khoá, Nhóm và người, Nâng cao](../images/dashboard-settings.png)
 
 ## Bước 7: Kiểm tra lần cuối
 
