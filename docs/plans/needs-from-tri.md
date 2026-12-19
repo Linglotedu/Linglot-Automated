@@ -77,3 +77,37 @@ Each has a default from the design (docs/archive/2026-12-18-feature-architecture
 | Q-6 | Should the bot post the class's fixed Zoom link at T−5 when the GV has not (F-8, per class)? | No: BQL gets an alert at T−5 |
 | Q-7 | Should the bot cover only the English classes at first, or the Toán, Văn, Lý and Hóa classes too? | English classes first |
 | Q-8 | How many sessions does a course have? cô Hà's answers say 20 per course; the design assumed 26 | 26 by default; each class can now set its own ("khóa 20 buổi" with the start date) |
+
+### Phase 3 (from the plan `2026-12-20-phase-3-grading.md`)
+
+Numbers continue after the Phase 2 items (D-13, D-14, Q-9 to Q-14, T-5), listed on `build/phase-2` until it merges.
+
+| # | What | Needed for | Where it goes | Until then |
+|---|---|---|---|---|
+| D-15 | Which book (and edition) each level or class uses for the workbook, and whether the GV's report names the pages of each session | Finding the right answer key for a page | Dashboard, Settings, `answer-keys.books`; or each GV answers Vinh's question once | Vinh asks the class GV "Lớp B2.2 dùng sách nào ạ?" once, and reads the page number printed on the photo |
+| D-16 | For the eval set (D-5): per photo, the teacher's marks typed as a small file (page, each item right or wrong, the score) | The level gate that lets grading leave drafts | The same private folder on the PC (never the repo); the format is in `docs/features/grading.md` | That level stays graded in drafts only (nothing to GVs or families) |
+| D-17 | GVs send Vinh a photo of each teacher's-book page with the answers, the first time a page is graded | Answer keys | Zalo, a DM to the account | That page waits; Vinh asks the GV once a day for the pages missing |
+
+| # | Question for cô Hà | Default until answered |
+|---|---|---|
+| Q-15 | Classes with a human TA: does the TA keep grading by hand, or does Vinh grade and the TA review? | The TA grades; Vinh grades only classes whose TA is the bot |
+| Q-16 | When may graded work go back to students after the GV approves it? | 07:00–21:30, as soon as approved |
+| Q-17 | Grading rules: score out of 10 rounded to 0.25; spelling strict unless the key allows a variant; capital letters and final full stops ignored; an unreadable answer left for the GV, not marked wrong. Is that right? | As written |
+| Q-18 | Should the returned page show the correct answer beside each wrong item (as the grading criteria suggest)? | Yes, only on the student's own returned page |
+
+| # | Decision for Tri | Default until answered |
+|---|---|---|
+| T-6 | Grading's share of the monthly AI budget, and the change that `essential` no longer passes the month cap (core, Task 1) | US$20 of the US$30 month (F-9); alert at 80 % of each; grading is never `essential` |
+| T-7 | When a level reaches the §5.1 gate (items ≥ 97 %, score within ±0.25 on ≥ 95 %, over 4 weeks), may the GV review only unsure items plus one random submission per class per week? And the eval threshold that lets a level leave drafts | GV reviews every batch; a level leaves drafts at ≥ 95 % item agreement on ≥ 30 eval pages |
+
+### Phase 4 (from the plan `2026-12-20-phase-4-oversight.md`)
+
+| # | Question for cô Hà | Default until answered |
+|---|---|---|
+| Q-19 | When is a student "slipping" (Điều 12.2)? | The second missed session of the last four; the second week of the last four with work missing; three weeks of falling scores (1 point or one level in total) |
+| Q-20 | Does an absence the parent announced ("cháu ốm") count toward that? | Yes, counted, and the message says it was announced |
+| Q-21 | When a student's homework looks far better than their class and test results, may Vinh ask the GV privately whether the student did it alone? | Yes, to the GV only, as a question; never to the student or parents |
+| Q-22 | Does a reminder from Vinh count as a disciplinary "nhắc nhở" under Chương VI? | No; only BQL's own decision counts |
+| Q-23 | For a 20-session course, at which sessions are the midterm and the final? | Midterm at session 10, final at session 20; the GV is told two sessions before |
+| Q-24 | The monthly report: which day, and to the control group or to cô Hà alone? | The 1st at 08:00, in the control group |
+| Q-25 | May Vinh answer parents by himself from a note BQL saved ("ghi nhớ")? | Yes, for notes not about fees, refunds, staff or complaints; those stay staff-only |
