@@ -1,8 +1,8 @@
 import { AuditLog, foldVi, SettingsError, type SettingField } from "@linglot/core";
 import { KNOWN_SECRET_NAMES, pingRemoteCheck, secretShapeProblem } from "@linglot/host";
 import type { Page, PageCtx } from "../ctx.js";
-import { html, type Safe } from "../html.js";
-import { perLang, same, type T } from "../i18n.js";
+import { html, raw, type Safe } from "../html.js";
+import { join, perLang, same, type T } from "../i18n.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
 import { updateMachineYaml } from "../machine-yaml.js";
 import { auditSettingChange as audit, resetOverride as resetStored, SETTINGS_AUDIT_ACTION as AUDIT_ACTION } from "../settings-audit.js";
@@ -15,53 +15,77 @@ const MAX_SECRET_CHARS = 20_000;
 const SECRET_NAMES: readonly string[] = KNOWN_SECRET_NAMES;
 const secretLabel = (name: string): T => SECRET_LABEL[name] ?? same(name);
 
-async function secretStatus(ctx: PageCtx, name: string): Promise<{ text: T; level: "ok" | "off" | "bad" }> {
+async function secretStatus(ctx: PageCtx, name: string): Promise<{ text: T; when?: T; level: "ok" | "off" | "bad" }> {
   try {
     const m = await ctx.deps.secrets.meta(name);
     if (!m) return { text: S.secretNone, level: "off" };
     if (m.unreadable) return { text: S.secretBad, level: "bad" };
-    return { text: perLang((l) => S.secretSet(formatVn(m.setAt, l), m.expiresAt?.slice(0, 10))), level: "ok" };
+    return { text: S.secretSet, when: perLang((l) => S.secretSetAt(formatVn(m.setAt, l), m.expiresAt?.slice(0, 10))), level: "ok" };
   } catch {
     return { text: S.secretBad, level: "bad" };
   }
 }
 
-async function keysSection(ctx: PageCtx): Promise<Safe> {
+/** The keys most machines need, shown first; every other key waits under “Khoá khác” until Tri asks for it. */
+const ESSENTIAL_KEYS: readonly string[] = ["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "HEALTHCHECK_URL"];
+
+/** One key: its name and state on the left, the write-only box and the button on the right. */
+async function keyRow(ctx: PageCtx, name: string): Promise<{ row: Safe; level: "ok" | "off" | "bad" }> {
   const { t, p } = ctx;
-  const rows: Safe[] = [];
-  for (const name of KNOWN_SECRET_NAMES) {
-    const st = await secretStatus(ctx, name);
-    const field = MULTILINE.has(name)
-      ? html`<textarea name="value" rows="3" autocomplete="off" spellcheck="false" aria-label="${p(S.newValue)}"></textarea>`
-      : html`<input type="password" name="value" autocomplete="new-password" spellcheck="false" aria-label="${p(S.newValue)}">`;
-    const form = html`<form method="post" action="/cai-dat/khoa" class="card">
+  const st = await secretStatus(ctx, name);
+  const field = MULTILINE.has(name)
+    ? html`<textarea name="value" rows="3" autocomplete="off" spellcheck="false" aria-label="${p(join(secretLabel(name), S.newValue))}"></textarea>`
+    : html`<input type="password" name="value" autocomplete="new-password" spellcheck="false" aria-label="${p(join(secretLabel(name), S.newValue))}">`;
+  const row = html`<li class="key"><form method="post" action="/cai-dat/khoa">
 ${hiddenCsrf(ctx.csrf)}<input type="hidden" name="name" value="${name}">
-<strong>${t(secretLabel(name))}</strong> <code>${name}</code> — <span class="${st.level === "bad" ? "fix" : ""}">${t(st.text)}</span>
-<div class="row">${field}${WITH_EXPIRY.has(name) ? html`<label>${t(S.expiresAt)} <input type="date" name="expiresAt"></label>` : ""}<button type="submit">${t(st.level === "ok" ? S.replaceKey : S.saveKey)}</button></div>
-</form>`;
-    // The release repository is public: the token is only for a private one, so it stays folded away until it is needed.
-    rows.push(PRIVATE_REPO_ONLY.has(name) && st.level === "off"
-      ? html`<details class="card"><summary>${t(S.privateRepo)}</summary><p>${t(S.privateRepoNote)}</p>${form}</details>`
-      : form);
-  }
-  return html`<h2>${t(S.keysHeading)}</h2>
-<p class="muted">${t(S.keysIntro)}</p>${rows}
-<form method="post" action="/cai-dat/thu-bao-dong" class="card">${hiddenCsrf(ctx.csrf)}<p>${t(S.testAlertIntro)}</p><div class="row"><button type="submit">${t(S.testAlert)}</button></div></form>`;
+<div class="name"><strong>${t(secretLabel(name))}</strong><span class="pill ${st.level}">${t(st.text)}</span>${st.when ? html`<span class="meta">${t(st.when)}</span> ` : ""}<small><code>${name}</code></small>${PRIVATE_REPO_ONLY.has(name) ? html`<p class="note">${t(S.privateRepoNote)}</p>` : ""}</div>
+<div class="entry">${field}${WITH_EXPIRY.has(name) ? html`<label>${t(S.expiresAt)} <input type="date" name="expiresAt"></label>` : ""}<button type="submit"${st.level === "ok" ? raw(' class="secondary"') : ""}>${t(st.level === "ok" ? S.replaceKey : S.saveKey)}</button></div>
+</form></li>`;
+  return { row, level: st.level };
 }
 
-function overridesSection(ctx: PageCtx): Safe {
+async function keysSection(ctx: PageCtx): Promise<Safe> {
+  const { t } = ctx;
+  const essential: Safe[] = [];
+  const others: Safe[] = [];
+  let otherBad = false;
+  for (const name of KNOWN_SECRET_NAMES) {
+    const r = await keyRow(ctx, name);
+    if (ESSENTIAL_KEYS.includes(name)) essential.push(r.row);
+    else {
+      others.push(r.row);
+      if (r.level === "bad") otherBad = true;
+    }
+  }
+  // An unreadable key among the others is a problem: the fold opens so it is not hidden.
+  return html`<section id="khoa" class="part"><h2>${t(S.keysHeading)}</h2>
+<p class="note">${t(S.keysIntro)}</p>
+<ul class="keys">${essential}
+<li><form method="post" action="/cai-dat/thu-bao-dong">${hiddenCsrf(ctx.csrf)}<div class="row"><button type="submit" class="secondary">${t(S.testAlert)}</button><span class="note">${t(S.testAlertIntro)}</span></div></form></li></ul>
+<details class="fold"${otherBad ? raw(" open") : ""}><summary>${t(S.otherKeys)}${otherBad ? html` <span class="pill bad">${t(S.otherKeysBad)}</span>` : ""}</summary>
+<p class="note">${t(S.otherKeysIntro)}</p>
+<ul class="keys">${others}</ul></details></section>`;
+}
+
+/** Problems with stored settings and defaults that changed under an override: shown open, they need someone. */
+function overrideNotices(ctx: PageCtx): Safe {
   const { t } = ctx;
   const { settings } = ctx.deps.bot.services;
-  const list = settings.overrides();
   const hidden = settings.hiddenDefaults();
   const problems = settings.validateOverrides();
+  return html`${problems.map((x) => html`<div class="light bad"><span class="mark">✖</span><div>${t({ vi: x.messageVi, en: x.messageEn })}</div></div>`)}
+${hidden.map((h) => html`<div class="light warn"><span class="mark">⚠</span><div>${t(S.newDefault(nameOf(ctx, h.scope, h.path), h.classId || undefined, JSON.stringify(h.default), JSON.stringify(h.override)))}</div></div>`)}`;
+}
+
+/** Every setting this computer changed from its default, folded: who changed it, when, and the reset. */
+function overridesFold(ctx: PageCtx): Safe {
+  const { t } = ctx;
+  const list = ctx.deps.bot.services.settings.overrides();
   const named = (scope: string, path: string, classId: string): T => (classId ? S.ofClass(nameOf(ctx, scope, path), classId) : nameOf(ctx, scope, path));
-  return html`<h2>${t(S.overridesHeading)}</h2>
-${problems.map((x) => html`<div class="light bad"><span class="mark">✖</span><div>${t({ vi: x.messageVi, en: x.messageEn })}</div></div>`)}
-${hidden.map((h) => html`<div class="light warn"><span class="mark">⚠</span><div>${t(S.newDefault(nameOf(ctx, h.scope, h.path), h.classId || undefined, JSON.stringify(h.default), JSON.stringify(h.override)))}</div></div>`)}
-${list.length === 0 ? html`<p>${t(S.noOverrides)}</p>` : html`<table><tr><th>${t(S.colSetting)}</th><th>${t(S.colValue)}</th><th>${t(S.colWho)}</th><th></th></tr>
+  return html`<details class="fold"><summary>${t(S.overridesCount(list.length))}</summary>
+${list.length === 0 ? html`<p class="muted">${t(S.noOverrides)}</p>` : html`<div class="scroll"><table><tr><th>${t(S.colSetting)}</th><th>${t(S.colValue)}</th><th>${t(S.colWho)}</th><th></th></tr>
 ${list.map((o) => html`<tr><td>${t(named(o.scope, o.path, o.classId))}</td><td><code>${JSON.stringify(o.value)}</code></td><td>${o.setBy === "admin-page" ? t(S.byDashboard) : o.setBy}, ${formatVn(o.setAt, ctx.lang)}${o.reason ? html`<br>${t(knownReason(o.reason))}` : ""}</td>
-<td>${resetCell(ctx, o.scope, o.path, o.classId)}</td></tr>`)}</table>`}`;
+<td>${resetCell(ctx, o.scope, o.path, o.classId)}</td></tr>`)}</table></div>`}</details>`;
 }
 
 /** A reason the dashboard itself stored (in Vietnamese), shown in the reader's language; any other reason as it is. */
@@ -154,7 +178,8 @@ function fieldCell(ctx: PageCtx, scope: string, f: SettingField): Safe {
   return html`<form method="post" action="/cai-dat/sua">${hiddenCsrf(ctx.csrf)}<input type="hidden" name="scope" value="${scope}"><input type="hidden" name="path" value="${f.path}"><div class="row">${fieldInput(ctx, f)}<button type="submit" class="secondary">${t(S.save)}</button></div>${confirm}</form>`;
 }
 
-function editorSection(ctx: PageCtx): Safe {
+/** The labelled settings, one fold per part of the bot, and the last changes. */
+function editorFold(ctx: PageCtx): Safe {
   const { t } = ctx;
   const { settings } = ctx.deps.bot.services;
   const scopes = settings.scopeNames().flatMap((scope) => {
@@ -164,13 +189,19 @@ function editorSection(ctx: PageCtx): Safe {
 <td>${fieldCell(ctx, scope, f)}</td>
 <td>${t(valueOf(f, f.default))}</td></tr>`);
     return [html`<details><summary>${t(scopeTitle(ctx, scope))}</summary>
-<table><tr><th>${t(S.colSetting)}</th><th>${t(S.colValue)}</th><th>${t(S.colDefault)}</th></tr>${rows}</table></details>`];
+<div class="scroll"><table><tr><th>${t(S.colSetting)}</th><th>${t(S.colValue)}</th><th>${t(S.colDefault)}</th></tr>${rows}</table></div></details>`];
   });
+  return html`<details class="fold"><summary>${t(S.editorHeading)}</summary>
+<p class="note">${t(S.editorIntro)}</p>
+${scopes}</details>`;
+}
+
+function historyFold(ctx: PageCtx): Safe {
+  const { t } = ctx;
+  const { settings } = ctx.deps.bot.services;
   const audit = new AuditLog(ctx.deps.bot.services.db).list({ action: AUDIT_ACTION, limit: 10 });
-  return html`<h2>${t(S.editorHeading)}</h2>
-<p>${t(S.editorIntro)}</p>
-${scopes}
-${audit.length === 0 ? "" : html`<h3>${t(S.history)}</h3><table><tr><th>${t(S.colAt)}</th><th>${t(S.colSetting)}</th><th>${t(S.colChange)}</th><th>${t(S.colBy)}</th></tr>
+  if (audit.length === 0) return html``;
+  return html`<details class="fold"><summary>${t(S.history)}</summary><div class="scroll"><table><tr><th>${t(S.colAt)}</th><th>${t(S.colSetting)}</th><th>${t(S.colChange)}</th><th>${t(S.colBy)}</th></tr>
 ${audit.map((a) => {
     const x = a.args as { scope?: string; path?: string; old?: unknown; new?: unknown };
     const f = (() => {
@@ -182,7 +213,17 @@ ${audit.map((a) => {
     })();
     const val = (v: unknown): T => (f ? valueOf(f, v) : same(show(v)));
     return html`<tr><td>${formatVn(a.at, ctx.lang)}</td><td>${t(nameOf(ctx, x.scope ?? "", x.path ?? ""))}</td><td><code>${t(val(x.old))}</code> → <code>${t(x.new === null ? S.defaultValue : val(x.new))}</code></td><td>${a.actor === "admin-page" ? t(S.byDashboard) : a.actor}</td></tr>`;
-  })}</table>`}`;
+  })}</table></div></details>`;
+}
+
+function advancedSection(ctx: PageCtx): Safe {
+  const { t } = ctx;
+  return html`<section id="nang-cao" class="part"><h2>${t(S.advancedHeading)}</h2>
+<p class="note">${t(S.advancedIntro)}</p>
+${overrideNotices(ctx)}
+${editorFold(ctx)}
+${overridesFold(ctx)}
+${historyFold(ctx)}</section>`;
 }
 
 /** The form value as the setting's kind; the schema then decides whether it is allowed. */
@@ -220,7 +261,7 @@ async function controlMembers(ctx: PageCtx): Promise<{ people: Person[]; error?:
     return { people: m.filter((x) => !x.isSelf).map((x) => ({ id: x.id, name: x.displayName || personName(ctx, x.id) })) };
   } catch (err) {
     ctx.log.warn({ err }, "control group members unavailable");
-    const known = ctx.deps.bot.services.directory.membersOf(id).map((x) => ({ id: x.personZaloId, name: x.personZaloId }));
+    const known = ctx.deps.bot.services.directory.membersOf(id).map((x) => ({ id: x.personZaloId, name: personName(ctx, x.personZaloId) }));
     return { people: known, error: S.membersFallback };
   }
 }
@@ -236,30 +277,41 @@ function personName(ctx: PageCtx, id: string): string {
   return r?.n ?? id;
 }
 
+/**
+ * A person as the page shows them: their name (from the control group's member list, else the name they last wrote
+ * under) with the Zalo ID small beside it, or the ID with "chưa biết tên" when the bot has never seen a name.
+ */
+function personCell(ctx: PageCtx, id: string, known: ReadonlyMap<string, string>): Safe {
+  const name = known.get(id) || personName(ctx, id);
+  if (name === id) return html`<span class="person">${id} <small>(${ctx.t(S.unknownName)})</small></span>`;
+  return html`<span class="person">${name}<small>${id}</small></span>`;
+}
+
 async function peopleSection(ctx: PageCtx): Promise<Safe> {
   const { t } = ctx;
   const { machine, directory } = ctx.deps.bot.services;
   const m = await controlMembers(ctx);
   const admins = machine.admins;
-  const adminBlock = html`<h3>${t(S.admins)}</h3>${admins.length === 0 ? html`<p>${t(S.noneYet)}</p>` : html`<ul>${admins.map((a) => html`<li>${a}</li>`)}</ul>`}`;
+  const names = new Map((m?.people ?? []).map((x) => [x.id, x.name] as const));
+  const adminBlock = html`<div class="panel"><h3>${t(S.admins)}</h3>${admins.length === 0 ? html`<p class="muted">${t(S.noneYet)}</p>` : html`<ul>${admins.map((a) => html`<li>${personCell(ctx, a, names)}</li>`)}</ul>`}</div>`;
   const holders = bqlHolders(ctx);
   const inGroup = new Set((m?.people ?? []).map((x) => x.id));
   // Holders outside the control group stay visible so their role can be taken away (a person who left, a wrong pin).
   const strays = holders.filter((id) => !inGroup.has(id));
   const strayRows = strays.map((id) => html`<tr><td>${personName(ctx, id)} <small>(${t(PICK.notInGroup)})</small><input type="hidden" name="holder" value="${id}"></td><td><label><input type="checkbox" name="bql" value="${id}" checked> ${t(S.isManagement)}</label></td></tr>`);
   if (!m) {
-    return html`<h2>${t(S.peopleHeading)}</h2><p>${t(S.noControl)}</p>${strays.length === 0 ? "" : html`<p>${t(PICK.holdersIntro)}</p>
-<form method="post" action="/cai-dat/nguoi">${hiddenCsrf(ctx.csrf)}<table><tr><th>${t(S.colName)}</th><th>${t(S.colManagement)}</th></tr>${strayRows}</table><button type="submit">${t(S.saveRoles)}</button></form>`}${adminBlock}`;
+    return html`<div class="panel"><h3>${t(S.peopleHeading)}</h3><p>${t(S.noControl)}</p>${strays.length === 0 ? "" : html`<p>${t(PICK.holdersIntro)}</p>
+<form method="post" action="/cai-dat/nguoi">${hiddenCsrf(ctx.csrf)}<table><tr><th>${t(S.colName)}</th><th>${t(S.colManagement)}</th></tr>${strayRows}</table><button type="submit">${t(S.saveRoles)}</button></form>`}</div>${adminBlock}`;
   }
-  return html`<h2>${t(S.peopleHeading)}</h2>
-<p>${t(S.peopleIntro)}</p>
+  return html`<div class="panel"><h3>${t(S.peopleHeading)}</h3>
+<p class="note">${t(S.peopleIntro)}</p>
 ${holders.length === 0 ? html`<p class="fix">${t(PICK.noManagement)}</p>` : ""}
 ${m.error ? html`<p class="fix">${t(m.error)}</p>` : ""}
 <form method="post" action="/cai-dat/nguoi">${hiddenCsrf(ctx.csrf)}
 <table><tr><th>${t(S.colName)}</th><th>${t(S.colManagement)}</th></tr>
 ${m.people.map((x) => html`<tr><td>${x.name}<input type="hidden" name="member" value="${x.id}"></td><td><label><input type="checkbox" name="bql" value="${x.id}"${directory.hasRole(x.id, "bql") ? " checked" : ""}> ${t(S.isManagement)}</label></td></tr>`)}
 ${strays.length === 0 ? "" : html`<tr><td colspan="2"><small>${t(PICK.holdersIntro)}</small></td></tr>${strayRows}`}
-</table><button type="submit">${t(S.saveRoles)}</button></form>
+</table><button type="submit">${t(S.saveRoles)}</button></form></div>
 ${adminBlock}`;
 }
 
@@ -292,24 +344,33 @@ async function groupsSection(ctx: PageCtx): Promise<Safe> {
 ${groups.map((g) => html`<option value="${g.id}"${g.id === current ? " selected" : ""}>${g.label}</option>`)}
 ${current && !groups.some((g) => g.id === current) ? html`<option value="${current}" selected>${p(S.currentGroup(current))}</option>` : ""}</select>`;
   const allow = machine.testAllowList;
-  return html`<h2>${t(S.groupsHeading)}</h2>
+  return html`<div class="panel"><h3>${t(S.groupsHeading)}</h3>
 <p>${t(S.groupsIntro)}</p>
-<p>${t(PICK.onlySafe)}</p>
+<p class="note">${t(PICK.onlySafe)}</p>
 ${error ? html`<p class="fix">${t(error)}</p>` : ""}
 <form method="post" action="/cai-dat/nhom">${hiddenCsrf(ctx.csrf)}
 <label for="controlGroupId">${t(S.controlGroup)}</label>${picker("controlGroupId", machine.controlGroupId)}
 <label for="testGroupId">${t(S.testGroup)}</label>${picker("testGroupId", machine.testGroupId)}
 <label>${t(S.confirmWord)} <input type="text" name="typed" autocomplete="off"></label>
 <div class="row"><button type="submit"${groups.length === 0 ? " disabled" : ""}>${t(S.saveGroups)}</button></div></form>
-<h3>${t(S.allowHeading)}</h3>
+</div>
+<details class="fold"><summary>${t(S.allowHeading)}</summary>
 <p>${ctx.tb(machine.testMode ? S.testModeOn : S.testModeOff)}</p>
-${allow.length === 0 ? html`<p>${t(S.noExtra)}</p>` : html`<ul>${allow.map((a) => html`<li>${a}</li>`)}</ul>`}`;
+${allow.length === 0 ? html`<p class="muted">${t(S.noExtra)}</p>` : html`<ul>${allow.map((a) => html`<li>${a}</li>`)}</ul>`}</details>`;
 }
 
 const settingsMain: Page = {
   title: LAYOUT.nav.settings,
   async get(ctx) {
-    return { body: html`${await keysSection(ctx)}${overridesSection(ctx)}${editorSection(ctx)}${await groupsSection(ctx)}${await peopleSection(ctx)}` };
+    const { t } = ctx;
+    const parts: [string, T][] = [["khoa", S.partKeys], ["nhom", S.partGroups], ["nang-cao", S.advancedHeading]];
+    return {
+      body: html`<h2>${t(LAYOUT.nav.settings)}</h2>
+<nav class="subnav" aria-label="${ctx.p(S.partsLabel)}">${parts.map(([id, label]) => html`<a href="#${id}">${t(label)}</a>`)}</nav>
+${await keysSection(ctx)}
+<section id="nhom" class="part"><h2>${t(S.partGroups)}</h2>${await groupsSection(ctx)}${await peopleSection(ctx)}</section>
+${advancedSection(ctx)}`,
+    };
   },
 };
 

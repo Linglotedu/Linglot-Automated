@@ -478,7 +478,7 @@ describe("alert channel health and retries", () => {
     expect(new Alerts({ events, clock, db, log, sinks: [tg] }).sinkHealth()[0]!.lastOkAt).toEqual(later);
   });
 
-  it("sendTest sends one test alert to every sink, stores nothing, and reports each result", async () => {
+  it("sendTest sends one test alert to every sink, puts nothing in a digest, and reports each result", async () => {
     const tg = flakySink("telegram", "warn");
     const mail = fakeSink("email", "critical");
     const off: AlertSink = { name: "off", minLevel: "critical", status: async () => "not configured", send: async () => "skipped" };
@@ -491,5 +491,20 @@ describe("alert channel health and retries", () => {
     expect(mail.sent[0]).toMatchObject({ key: "alerts.test" });
     expect(alerts.digestItems(new Date(0))).toEqual([]);
     expect(alerts.sinkHealth()[0]!.lastError?.message).toBe("Telegram answered HTTP 401");
+  });
+
+  it("a test alert that got through is still known after a restart; one that failed records nothing", async () => {
+    const tg = flakySink("telegram", "warn");
+    const alerts = new Alerts({ events, clock, db, log, sinks: [tg] });
+    await alerts.sendTest("telegram");
+    expect(new Alerts({ events, clock, db, log, sinks: [tg] }).sinkHealth()[0]!.lastOkAt).toBeUndefined();
+    tg.down = false;
+    const later = new Date(now.getTime() + 60_000);
+    now = later;
+    expect(await alerts.sendTest("telegram")).toEqual([{ name: "telegram", result: "sent" }]);
+    // The restarted bot reads it back from the stored row (already digested, so no digest repeats it).
+    const restarted = new Alerts({ events, clock, db, log, sinks: [tg] });
+    expect(restarted.sinkHealth()[0]).toMatchObject({ lastOkAt: later, lastError: undefined });
+    expect(restarted.digestItems(new Date(0))).toEqual([]);
   });
 });

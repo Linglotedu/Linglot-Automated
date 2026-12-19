@@ -220,8 +220,8 @@ describe("round 1 fixes on the page", () => {
     const en = pages.get("en")?.get("/cai-dat") ?? "";
     expect(en).toContain("Dashboard, ");
     expect(en).toContain("Changed from the dashboard");
-    expect(pages.get("vi")?.get("/bao-tri")).toContain("Tự cập nhật: <strong>đang bật</strong>.");
-    expect(pages.get("en")?.get("/bao-tri")).toContain("Automatic update: <strong>on</strong>.");
+    expect(pages.get("vi")?.get("/bao-tri")).toContain(">Tự cập nhật: đang bật<");
+    expect(pages.get("en")?.get("/bao-tri")).toContain(">Automatic update: on<");
     expect(pages.get("both")?.get("/")).toMatch(/<div class="fix">Việc cần làm: [^<]+<span class="en" lang="en">What to do: /u);
     expect(pages.get("vi")?.get("/bao-tri")).toMatch(/<strong>Đồng hồ máy tính bị lệch<\/strong><br>Chỉnh giờ\./u);
   });

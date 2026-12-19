@@ -49,7 +49,7 @@ async function hasSecret(ctx: PageCtx, name: string): Promise<boolean> {
 
 /** The Telegram alert light: missing keys, failing (the last send failed), working, or never tried. */
 async function alertsLight(ctx: PageCtx, now: Date): Promise<Light> {
-  const fixPath = "/cai-dat";
+  const fixPath = "/cai-dat#khoa";
   if (!(await hasSecret(ctx, "TELEGRAM_BOT_TOKEN")) || !(await hasSecret(ctx, "TELEGRAM_CHAT_ID"))) {
     return { id: "alerts", level: "warn", title: LIGHTS.alertsMissing, detail: LIGHTS.alertsMissingDetail, fix: LIGHTS.alertsMissingFix, fixPath };
   }
@@ -91,7 +91,7 @@ export async function statusLights(ctx: PageCtx): Promise<Light[]> {
   }
 
   if (await hasAiKey(ctx)) lights.push({ id: "ai", level: "ok", title: LIGHTS.aiOk, detail: LIGHTS.aiOkDetail });
-  else lights.push({ id: "ai", level: "warn", title: LIGHTS.aiMissing, detail: LIGHTS.aiMissingDetail, fix: LIGHTS.aiMissingFix, fixPath: "/cai-dat" });
+  else lights.push({ id: "ai", level: "warn", title: LIGHTS.aiMissing, detail: LIGHTS.aiMissingDetail, fix: LIGHTS.aiMissingFix, fixPath: "/cai-dat#khoa" });
 
   lights.push(await alertsLight(ctx, now));
 

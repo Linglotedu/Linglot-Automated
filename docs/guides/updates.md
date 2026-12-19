@@ -9,18 +9,18 @@ When Tri (or a programming assistant) changes the bot, a **new version** is publ
 - Every day at 03:00 (Vietnam time) the computer checks for a new version. If there is one, it installs it with exactly the same steps as **Update now** (see below): back up, test, switch, watch for 5 minutes, and go back to the old version by itself if something is wrong.
 - On a day the bot is sending a broadcast, or another update is running, it waits until the next night.
 - Tri gets a Telegram message when an update finishes, and an alert when it fails.
-- On the **Maintenance** page, section **Update**, the **Automatic update** part says "Automatic update: on. Every day at 03:00 …". To pause it (for example during an exam week), press **Pause automatic updates**; the page then says "paused". Press **Turn automatic updates back on** to restart it.
-- To change the time: open **Settings**, **Change settings**, the folded line **Automatic update**, change "Time of the automatic update (Vietnam time)" (for example to 04:00) and press **Save**. Only do this when Tri agrees.
+- On the **Maintenance** page, section **Update**, the **Automatic update** part has a green label "Automatic update: on" and the line "Every day at 03:00 …". To pause it (for example during an exam week), press **Pause automatic updates**; the label becomes "Automatic update: paused". Press **Turn automatic updates back on** to restart it.
+- To change the time: open **Settings**, the **Advanced** part, the folded line **Change settings**, then the folded line **Automatic update**, change "Time of the automatic update (Vietnam time)" (for example to 04:00) and press **Save**. Only do this when Tri agrees.
 
 ## Updating now with the button
 
 1. Double-click the **Cập nhật Linglot** (Update Linglot) icon on the desktop. The **Maintenance** page opens.
-2. Under **Update**, read the **State** line. The updater writes it in Vietnamese:
-   - "Có bản mới 2026.12.21-60.": a new version is available; go on to step 3.
-   - "Đang dùng bản mới nhất (2026.12.20-57).": already on the newest version; nothing to do.
+2. Under **Update**, read the line under "Running version":
+   - "State: Có bản mới 2026.12.21-60." (the updater's own words, in Vietnamese): a new version is available; go on to step 3.
+   - "Last check for a new version: 14:05 21/12/2026 (25 minutes ago). At that time there was no version newer than 2026.12.20-57.": there was nothing new when it checked. This can be out of date (the computer asks GitHub at most every 10 minutes): reload the page (press F5) after a few minutes, or simply press **Update now**, which checks again at once and installs only if there is a newer version.
    - "No update information yet.": the bot is asking GitHub. Wait a minute, then reload the page (press F5).
 3. Press **Update now**.
-4. The page asks **"Update now?"**, with a yellow box "The bot will stop, update and start again." and an **Update notes** section: one line per version saying what changed, in Vietnamese and then English. Read them through.
+4. The page asks **"Update now?"**, with a yellow box "The bot will stop, update and start again." and an **Update notes** section: one line per version saying what changed, in Vietnamese and then English. Under them the page says when the last check was; it never claims "the newest version" from old information. Read them through.
 5. Press **Yes, update** (or **No, go back** if you would rather not yet).
 6. The page says "The update was requested. See its state under Update."
 
@@ -73,13 +73,13 @@ The grey line "Cannot reach the updater (the bot runs in development mode, not t
 
 ## What is on the Maintenance page
 
-From top to bottom:
+Three buttons at the top jump to **Update**, **Backup and restore** and **Report a problem to Tri**. From top to bottom:
 
-1. **Update**: the State line, the **Update now** and **Go back to the previous version** buttons, and **Automatic update** (**Pause automatic updates** or **Turn automatic updates back on**).
-2. **Backup and restore**: the **Back up now** button, the table of backups (File, When, Size), **Receive the data from the old computer** (only when moving computers) and the folded "Restore from a backup". The bot backs up every night at 02:30 and keeps the latest 30.
-3. **Move to another computer**: the folded "Move the bot to another computer" (see [Moving the bot to another computer](moving-computers.md)).
+1. **Update**: the running version, the last check for a new version (or the update state), the **Update now** and **Go back to the previous version** buttons, and **Automatic update** (the label "on" or "paused", **Pause automatic updates** or **Turn automatic updates back on**).
+2. **Backup and restore**: the **Back up now** button, the table of backups (File, When, Size), the folded **Receive the data from the old computer** (only when moving computers) and the folded "Restore from a backup". The bot backs up every night at 02:30 and keeps the latest 30.
+3. **Report a problem to Tri**: a button that makes a bundle of the last 3 days of logs and the computer's state, then **Download the problem report** to send it to Tri over Zalo. It contains no messages, keys or passwords.
 4. **Paused jobs**: scheduled jobs the bot paused after repeated errors, with the reason and a **Run again** button (see [When something goes wrong](troubleshooting.md)). Normally it says "No job is paused."
-5. **Recent errors and alerts**: the 20 newest alerts (When, Level, Details). The level is "Critical", "Warning" or "Information".
-6. **Report a problem to Tri**: a button that makes a bundle of the last 3 days of logs and the computer's state, then **Download the problem report** to send it to Tri over Zalo. It contains no messages, keys or passwords.
+5. **Recent errors and alerts**: the 20 newest alerts (When, Level, Details). The level is "Critical", "Warning" or "Information". Each successful **Send a test alert** also adds an "Information" line.
+6. **Move to another computer**: the folded "Move the bot to another computer" (see [Moving the bot to another computer](moving-computers.md)).
 
 Restoring replaces all current data with an older copy; anything after that time is lost. Only do it when Tri says so. Before restoring, the bot keeps the current data as a file `linglot-truoc-khoi-phuc-….tar.gz` in the backup table; if you chose the wrong copy, restore that file the same way. After a restore the bot drops every unsent message and does not catch up on jobs that are past due, so nothing is sent twice; an alert "Restored from a backup" says how many were dropped.
