@@ -18,9 +18,12 @@ export const NODE_VERSION = "24.24.0";
  * - zca-js: the Zalo client; kept separate so the Zalo library can be patched or inspected without touching our code
  *   and so a Zalo-only break is visible in `npm ls`.
  * - nodemailer: loads its own optional modules by path at run time.
+ * - @napi-rs/canvas: the image library for grading pages (Skia, a native addon; npm picks the prebuilt package for the
+ *   platform, win32-x64-msvc or linux-x64-gnu, from the lock's optional dependencies).
+ * - pdfjs-dist: renders PDF pages onto that canvas; it loads its worker, fonts and decoders by path at run time.
  * Everything else (pino, croner, zod, yaml, tar) bundles cleanly and is proven by the self-test run on the staged bundle.
  */
-export const EXTERNALS = ["better-sqlite3", "zca-js", "nodemailer"];
+export const EXTERNALS = ["better-sqlite3", "zca-js", "nodemailer", "@napi-rs/canvas", "pdfjs-dist"];
 
 const MARKER = ".linglot-release-out";
 const BANNER = 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
@@ -106,6 +109,11 @@ function installExternals(stage) {
   // The native addon's compile sources and caches are not needed at run time.
   rmSync(join(stage, "node_modules", "better-sqlite3", "deps"), { recursive: true, force: true });
   rmSync(join(stage, "node_modules", "better-sqlite3", "src"), { recursive: true, force: true });
+  // pdfjs-dist: only the legacy build (the one for Node) and its data folders run; the browser viewer, the modern
+  // build, the type files and the source maps are not needed.
+  const pdfjs = join(stage, "node_modules", "pdfjs-dist");
+  for (const dir of ["web", "build", "types", "image_decoders"]) rmSync(join(pdfjs, dir), { recursive: true, force: true });
+  for (const file of readdirSync(join(pdfjs, "legacy", "build"))) if (file.endsWith(".map")) rmSync(join(pdfjs, "legacy", "build", file));
   rmSync(join(stage, "node_modules", ".package-lock.json"), { force: true });
 }
 

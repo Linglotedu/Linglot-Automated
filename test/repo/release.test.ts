@@ -144,6 +144,20 @@ describe("release bundle", () => {
     expect(run("self-test")).toContain("Cập nhật cơ sở dữ liệu chạy được");
   }, 120_000);
 
+  it("draws grading pages with the image and PDF libraries it ships, from a copy outside the repository", async () => {
+    // Until the grading feature runs pagesSelfTest in self-test, a probe bundled like bot.mjs proves the shipped natives.
+    const copy = join(work, "elsewhere-pages", "bundle");
+    cpSync(extracted, copy, { recursive: true });
+    const { build } = await import("esbuild");
+    const { EXTERNALS } = (await import(pathToFileURL(join(repo, "scripts", "build-release.mjs")).href)) as { EXTERNALS: string[] };
+    await build({
+      stdin: { contents: 'import { pagesSelfTest } from "./packs/linglot/src/media/pages.ts"; await pagesSelfTest(); console.log("pages ok");', resolveDir: repo, loader: "js" },
+      bundle: true, platform: "node", format: "esm", target: "node24", outfile: join(copy, "pages-probe.mjs"), external: EXTERNALS,
+      banner: { js: 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);' }, logLevel: "warning",
+    });
+    expect(execFileSync(process.execPath, [join(copy, "pages-probe.mjs")], { encoding: "utf8", cwd: join(work, "elsewhere-pages") })).toContain("pages ok");
+  }, 120_000);
+
   it("stays compatible: a database with a stored row, created and seeded by one bundle, migrates and checks with another", () => {
     const prev = join(work, "prev-bundle");
     cpSync(extracted, prev, { recursive: true }); // stands in for the previous release

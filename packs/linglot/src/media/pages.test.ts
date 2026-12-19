@@ -1,0 +1,176 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { isPage, pagesOf, pagesSelfTest, samePage, samplePdf, skewAngle, type Page, type PageError } from "./pages.js";
+import * as canvasLib from "@napi-rs/canvas";
+
+let dir: string;
+beforeAll(async () => {
+  dir = await mkdtemp(join(tmpdir(), "pages-test-"));
+});
+afterAll(async () => {
+  await rm(dir, { recursive: true, force: true });
+});
+
+/** A drawn workbook page: ruled answer lines and blocks of "words" placed from a seed, a black mark top-left. */
+function workbookPage(seed: number, w = 1200, h = 1600): Canvas {
+  const c = createCanvas(w, h);
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, w, h);
+  g.fillStyle = "#000000";
+  g.fillRect(40, 40, 120, 120);
+  let r = seed;
+  const rand = (): number => ((r = (r * 1103515245 + 12345) % 2147483648) / 2147483648);
+  for (let y = 240; y < h - 80; y += 70) {
+    for (let x = 80; x < w - 160; ) {
+      const word = 40 + Math.floor(rand() * 160);
+      if (rand() > 0.3) g.fillRect(x, y, word, 22);
+      x += word + 30;
+    }
+  }
+  return c;
+}
+
+/** The canvas turned a quarter clockwise in its pixels (how a phone stores a portrait shot taken sideways). */
+function turnedClockwise(src: Canvas): Canvas {
+  const c = createCanvas(src.height, src.width);
+  const g = c.getContext("2d");
+  g.translate(src.height, 0);
+  g.rotate(Math.PI / 2);
+  g.drawImage(src, 0, 0);
+  return c;
+}
+
+/** An APP1 EXIF segment holding only the orientation tag. */
+function exifOrientation(o: number): Buffer {
+  const tiff = Buffer.alloc(26);
+  tiff.write("MM", 0, "latin1");
+  tiff.writeUInt16BE(42, 2);
+  tiff.writeUInt32BE(8, 4);
+  tiff.writeUInt16BE(1, 8);
+  tiff.writeUInt16BE(0x0112, 10);
+  tiff.writeUInt16BE(3, 12);
+  tiff.writeUInt32BE(1, 14);
+  tiff.writeUInt16BE(o, 18);
+  const body = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+  const head = Buffer.alloc(4);
+  head.writeUInt16BE(0xffe1, 0);
+  head.writeUInt16BE(body.length + 2, 2);
+  return Buffer.concat([head, body]);
+}
+
+async function save(name: string, bytes: Buffer): Promise<string> {
+  const path = join(dir, name);
+  await writeFile(path, bytes);
+  return path;
+}
+
+const darkAt = async (path: string, x: number, y: number): Promise<boolean> => {
+  const img = await loadImage(path);
+  const c = createCanvas(img.width, img.height);
+  const g = c.getContext("2d");
+  g.drawImage(img, 0, 0);
+  const d = g.getImageData(x, y, 1, 1).data;
+  return d[0]! < 100;
+};
+
+describe("pagesOf: photos", () => {
+  it("turns a sideways photo upright from its EXIF orientation", async () => {
+    const stored = turnedClockwise(workbookPage(1)); // landscape pixels, mark now at the top right
+    const jpg = await stored.encode("jpeg", 90);
+    // Orientation 8: the viewer turns it a quarter anticlockwise to show it, so the mark comes back to the top left.
+    const path = await save("sideways.jpg", Buffer.concat([jpg.subarray(0, 2), exifOrientation(8), jpg.subarray(2)]));
+    const [page] = await pagesOf([{ path, mime: "image/jpeg" }], { outDir: join(dir, "out") });
+    expect(page && isPage(page)).toBe(true);
+    const p = page as Page;
+    expect(p.height).toBeGreaterThan(p.width);
+    expect(p.path.endsWith(".jpg")).toBe(true);
+    expect(await darkAt(p.path, Math.round(p.width * 0.08), Math.round(p.height * 0.06))).toBe(true);
+    expect(await darkAt(p.path, Math.round(p.width * 0.92), Math.round(p.height * 0.06))).toBe(false);
+  });
+
+  it("keeps the long side at 2000 px or less", async () => {
+    const path = await save("big.jpg", await workbookPage(2, 3000, 4000).encode("jpeg", 85));
+    const [page] = await pagesOf([{ path, mime: "image/jpeg" }], { outDir: join(dir, "out") });
+    expect(page && isPage(page) && [page.width, page.height]).toEqual([1500, 2000]);
+  });
+
+  it("recognises the same photo sent twice, even re-encoded smaller, and tells two pages apart", async () => {
+    const a = await save("a.jpg", await workbookPage(3).encode("jpeg", 92));
+    const smaller = createCanvas(900, 1200);
+    smaller.getContext("2d").drawImage(workbookPage(3), 0, 0, 900, 1200);
+    const again = await save("a-again.jpg", await smaller.encode("jpeg", 60));
+    const b = await save("b.jpg", await workbookPage(4).encode("jpeg", 92));
+    const pages = (await pagesOf([a, again, b].map((path) => ({ path, mime: "image/jpeg" })), { outDir: join(dir, "out") })).filter(isPage);
+    expect(pages).toHaveLength(3);
+    const [pa, pa2, pb] = pages as [Page, Page, Page];
+    expect(samePage(pa, pa2)).toBe(true);
+    expect(samePage(pa, pb)).toBe(false);
+    expect(samePage(pa2, pb)).toBe(false);
+  });
+
+  it("straightens a page photographed at a slant", () => {
+    const page = workbookPage(5);
+    const slanted = createCanvas(page.width, page.height);
+    const g = slanted.getContext("2d");
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, page.width, page.height);
+    g.translate(page.width / 2, page.height / 2);
+    g.rotate((3 * Math.PI) / 180);
+    g.drawImage(page, -page.width / 2, -page.height / 2);
+    const lean = skewAngle(canvasLib, slanted);
+    expect(Math.abs(Math.abs(lean) - 3)).toBeLessThanOrEqual(0.5);
+    expect(skewAngle(canvasLib, page)).toBe(0);
+  });
+
+  it("names a corrupt, a too small and an unsupported file instead of a page", async () => {
+    const corrupt = await save("corrupt.jpg", Buffer.from("not a photo at all"));
+    const tiny = await save("tiny.jpg", await workbookPage(6, 300, 400).encode("jpeg", 90));
+    const doc = await save("notes.docx", Buffer.from("PK\u0003\u0004"));
+    const missing = join(dir, "gone.jpg");
+    const got = await pagesOf(
+      [{ path: corrupt, mime: "image/jpeg" }, { path: tiny, mime: "image/jpeg" }, { path: doc, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }, { path: missing, mime: "image/jpeg" }],
+      { outDir: join(dir, "out") },
+    );
+    expect(got.map((r) => (isPage(r) ? "page" : `${r.error.code}#${r.error.index}`))).toEqual(["unreadable#1", "too-small#2", "unsupported#3", "unreadable#4"]);
+    for (const r of got as PageError[]) expect(r.error.vi.length > 0 && r.error.en.length > 0).toBe(true);
+  });
+});
+
+describe("pagesOf: PDFs", () => {
+  it("gives one PNG page per page of a 3-page PDF, in order", async () => {
+    const path = await save("three.pdf", samplePdf(3));
+    const got = await pagesOf([{ path, mime: "application/pdf" }], { outDir: join(dir, "out") });
+    expect(got.every(isPage)).toBe(true);
+    const pages = got as Page[];
+    expect(pages.map((p) => p.from)).toEqual([1, 2, 3].map((pdfPage) => ({ mediaPath: path, pdfPage })));
+    for (const p of pages) {
+      expect(p.path.endsWith(".png")).toBe(true);
+      expect(Math.max(p.width, p.height)).toBe(2000);
+    }
+    expect(samePage(pages[0]!, pages[1]!)).toBe(false);
+  });
+
+  it("stops an 11-page PDF at 10 pages and says so", async () => {
+    const path = await save("eleven.pdf", samplePdf(11));
+    const got = await pagesOf([{ path: join(dir, "missing.jpg"), mime: "image/jpeg" }, { path, mime: "application/octet-stream" }], { outDir: join(dir, "out") });
+    expect(got.filter(isPage)).toHaveLength(10);
+    const last = got.at(-1) as PageError;
+    expect(last.error).toMatchObject({ code: "pdf-too-long", index: 2, pages: 11, limit: 10 });
+    expect(last.error.vi).toContain("11 trang");
+  });
+
+  it("names a corrupt PDF", async () => {
+    const path = await save("broken.pdf", Buffer.from("%PDF-1.4\nnothing here"));
+    const got = await pagesOf([{ path, mime: "application/pdf" }], { outDir: join(dir, "out") });
+    expect(got).toHaveLength(1);
+    expect(isPage(got[0]!) ? "page" : got[0]!.error.code).toBe("unreadable");
+  });
+});
+
+it("self-test draws a sample photo and PDF and reads them", async () => {
+  await expect(pagesSelfTest()).resolves.toBeUndefined();
+});
