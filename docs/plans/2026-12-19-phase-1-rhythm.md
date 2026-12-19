@@ -125,6 +125,7 @@ Load order in `createLinglotPack().features`: `groupRegistry, classesTimetable, 
 - [ ] **Step 3: Implement** the four modules; add `weeks`, `people`, `lapses` to `LinglotServices`. `StepLedger` takes the feature's guarded db so it can only write that feature's table.
 - [ ] **Step 4: Run** tests and `npm run check` — PASS.
 - [ ] **Step 5: Commit** `git commit -m "Add weeks, due dates, routing, lapse facts and the step ledger to the pack domain"`
+- [ ] **Step 6 (core fix, closeout backlog `ask.ts:270`):** in `packages/core/src/workflows/ask.ts`, an approval word that arrives after the ask's `deadline_at` but before the expiry timer fires resolves the ask as `expired` (and says so, vi then en, with what to do next) instead of announcing "Đã duyệt". Test: open an ask, advance the clock past its deadline without running the timer, send "#A1 ok" → state `expired`, no "Đã duyệt" text, the bus never runs the action. Commit `git commit -m "Treat an approval that arrives after its deadline as expired"`.
 
 ### Task 3: Sheets service with block discipline and shadow drafts
 
@@ -422,7 +423,7 @@ The spec leaves these open; each is the default until Tri or cô Hà says otherw
 ### Core gaps (not built; the features degrade as noted)
 
 - No friend-status call for staff DMs → decision 17.
-- An approval answered after its deadline is announced as approved before the expiry timer runs (closeout backlog, `ask.ts:270`) → weekly-plan guards its own post (decision 13); the GV may still read "đã duyệt". Logged as T-4 in the needs list.
+- An approval answered after its deadline is announced as approved before the expiry timer runs (closeout backlog, `ask.ts:270`) → fixed in core as Task 2 step 6; weekly-plan still guards its own post (decision 13).
 - Role-only approvals for a class go to the control room (closeout backlog) → Phase 1 approvals for a GV name the GV's Zalo id.
 
 ### Backlog items folded into tasks

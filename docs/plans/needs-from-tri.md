@@ -69,7 +69,3 @@ Each has a default from the design (docs/design/2026-12-18-feature-architecture.
 | Q-4 | In the KẾ HOẠCH tab, is "TUẦN n" counted from the class start or from the start of each 26-session cycle? | From the class start date |
 | Q-5 | When the GV does not answer the Thursday question about supplementary homework, may the plan go without it? | Yes: the plan is drafted on Saturday without supplementary work, marked as such, and still needs the GV's "ok" |
 | Q-6 | Should the bot post the class's fixed Zoom link at T−5 when the GV has not (F-8, per class)? | No: BQL gets an alert at T−5 |
-
-| # | Decision for Tri | Default until answered |
-|---|---|---|
-| T-4 | Core fixes Phase 1 would like: an approval answered after its deadline is announced as approved (`ask.ts`); no way to read whether a staff member is a Zalo friend; role-only approvals for a class land in the control room | Worked around in the pack (weekly-plan checks its own deadline; failed DMs mark a person unreachable; GV approvals name the GV) |
