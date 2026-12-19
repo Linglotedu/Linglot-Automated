@@ -75,22 +75,29 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
 type WaitingRow = { msg_id: string; thread_id: string; class_id: string; student_id: string | null; sender_id: string; at: string; state: string; case_n: number | null };
 
 /**
- * True when someone replied in the thread after the message: a staff member, the person on the account, or Vinh (a send
- * of any feature but this one's holding line, queued or sent; a draft reaches nobody and does not count).
+ * True when someone answered the message: a staff member or the person on the account typed in the thread after it, or
+ * Vinh answered it (a send of any feature but this one, queued or sent, tied to the message or to a later message of the
+ * same sender: the pipeline's reply and the family answer carry `msg:<id>`, a quote names the message). Reminders,
+ * nudges, announcements and other sends to the thread answer nobody and do not count; a draft reaches nobody either.
  */
 function replied(ctx: Ctx, r: WaitingRow): boolean {
-  const later = ctx.db
+  const typed = ctx.db
     .prepare(
-      `SELECT m.direction, m.sender_id FROM messages m LEFT JOIN outbox o ON o.id = m.outbox_id
-       WHERE m.thread_id = ? AND m.kind = 'message' AND m.at > ? AND m.msg_id <> ?
-         AND (o.id IS NULL OR (o.purpose = 'message' AND o.feature <> ?))`,
+      `SELECT direction, sender_id FROM messages
+       WHERE thread_id = ? AND kind = 'message' AND at > ? AND msg_id <> ? AND direction IN ('in', 'self')`,
     )
-    .all(r.thread_id, r.at, r.msg_id, FEATURE_ID) as { direction: string; sender_id: string }[];
-  if (later.some((m) => m.direction !== "in" || isStaff(ctx, m.sender_id, r.class_id))) return true;
+    .all(r.thread_id, r.at, r.msg_id) as { direction: string; sender_id: string }[];
+  if (typed.some((m) => m.direction === "self" || isStaff(ctx, m.sender_id, r.class_id))) return true;
   return (
     ctx.db
-      .prepare("SELECT 1 FROM outbox WHERE thread_id = ? AND purpose = 'message' AND state IN ('queued', 'sending', 'sent') AND feature <> ? AND created_at > ? LIMIT 1")
-      .get(r.thread_id, FEATURE_ID, r.at) !== undefined
+      .prepare(
+        `SELECT 1 FROM outbox o
+         WHERE o.thread_id = ? AND o.purpose = 'message' AND o.state IN ('queued', 'sending', 'sent') AND o.feature <> ? AND o.created_at >= ?
+           AND (json_extract(o.message_json, '$.quote.msgId') = ?
+             OR o.correlation_id IN (SELECT 'msg:' || m.msg_id FROM messages m WHERE m.thread_id = ? AND m.sender_id = ? AND m.direction = 'in' AND m.at >= ?))
+         LIMIT 1`,
+      )
+      .get(r.thread_id, FEATURE_ID, r.at, r.msg_id, r.thread_id, r.sender_id, r.at) !== undefined
   );
 }
 

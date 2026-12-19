@@ -31,11 +31,11 @@ afterEach(async () => {
 type World = { t: TestBot; hien: string };
 
 /** Tuesday 22/12/2026 (default 10:00). B2.2 with its GV, one BQL, Hiền's confirmed private group and the class group. */
-async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unknown> } = {}): Promise<World> {
+async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unknown>; modes?: Record<string, Mode> } = {}): Promise<World> {
   tb = await createTestBot({
     pack: createLinglotPack(),
     start: o.at ?? vnDate(2026, 12, 22, 10, 0),
-    modes: { [FEATURE]: o.mode ?? "auto" },
+    modes: { ...o.modes, [FEATURE]: o.mode ?? "auto" },
     settings: { "pipeline.familyReplies": true, ...o.settings },
     heartbeatMs: 3_600_000,
   });
@@ -164,6 +164,43 @@ describe("family.notice", () => {
     expect(families.pausedUntil(hien)).toBeUndefined();
   });
 
+  /** B1.1 with no GV and no TA, and one family's confirmed private group. */
+  function classWithoutTeachers(t: TestBot): string {
+    const db = t.bot.services.db;
+    const d = t.bot.services.directory;
+    new ClassStore({ db, clock: t.clock, directory: d, emit: () => {} }).upsert("B1.1", { startDate: "2026-09-07" }, "test");
+    const [kid] = new StudentStore(db, t.clock).addMany("B1.1", [{ name: "Trần Bảo An", row: 1 }]).map((s) => s.id) as [string];
+    const person = { source: "person" as const, detail: "test", at: t.clock.now() };
+    d.upsertGroup({ zaloId: "g-pg-b1-1-an", name: "g-pg-b1-1-an", memberCount: 3 });
+    d.classifyGroup("g-pg-b1-1-an", { kind: "private", classId: "B1.1", subjectId: kid, confidence: 1, evidence: person });
+    d.setMemberRole("g-pg-b1-1-an", PARENT, { role: "ph", confidence: 1, evidence: person });
+    return "g-pg-b1-1-an";
+  }
+
+  it("tells the management and raises an alert when the class has no GV or TA, and says so to the family", async () => {
+    const { t } = await start();
+    const alerts: string[] = [];
+    t.bot.services.events.on("alert.raised", (e) => void alerts.push(e.key));
+    const pg = classWithoutTeachers(t);
+    const out = await run(t, "family.notice", PARENT, pg, { kind: "absence", text: "Tối nay cháu ốm, xin nghỉ buổi học ạ." });
+    expect(out.messageVi).toBe("Dạ {{me}} đã ghi lại và báo ban quản lý trung tâm rồi ạ.");
+    await t.flush();
+    expect(textsTo(t, BQL).join("\n")).toContain("“Tối nay cháu ốm, xin nghỉ buổi học ạ.”");
+    expect(alerts).toContain("handoff:nobody:B1.1");
+  });
+
+  it("never claims anyone was told when there is nobody at all to tell", async () => {
+    const { t } = await start();
+    t.bot.services.directory.revokeRole(BQL, "bql");
+    const alerts: string[] = [];
+    t.bot.services.events.on("alert.raised", (e) => void alerts.push(e.key));
+    const pg = classWithoutTeachers(t);
+    const out = await run(t, "family.notice", PARENT, pg, { kind: "excuse", text: "Hôm qua nhà mất mạng nên cháu nộp muộn ạ." });
+    expect(out.messageVi).toBe("Dạ {{me}} đã ghi lại rồi ạ.");
+    expect(out.messageEn).toBe("I have noted it.");
+    expect(alerts).toContain("handoff:nobody:B1.1");
+  });
+
   it("says nothing and records nothing outside the family's own group", async () => {
     const { t } = await start();
     const out = await run(t, "family.notice", PARENT, MG, { kind: "absence", text: "Cháu nghỉ ạ" });
@@ -182,6 +219,34 @@ describe("the parent-response watch (§4.7)", () => {
     await t.flush();
     expect(textsTo(t, GV)).toEqual([]);
     expect(textsTo(t, PG)).toEqual([]);
+  });
+
+  it("does not take a reminder or an announcement in the same group for an answer", async () => {
+    const { t } = await start({ modes: { reminders: "auto", submissions: "auto" } });
+    await t.say(PG, PARENT, QUESTION);
+    await t.run(30 * MIN);
+    // Another feature's sends to the thread that answer nobody: a reminder and a homework nudge.
+    t.bot.services.outbox.enqueue({ threadId: PG, threadKind: "group", text: "Nhắc lịch học tối nay 19h30" }, { priority: 2, idempotencyKey: "rem-1", feature: "reminders", correlationId: "job:rem-1" });
+    t.bot.services.outbox.enqueue({ threadId: PG, threadKind: "group", text: "Con nhớ nộp bài tuần này nhé" }, { priority: 2, idempotencyKey: "nudge-1", feature: "submissions", correlationId: "job:nudge-1" });
+    await t.flush();
+    expect(textsTo(t, PG)).toHaveLength(2);
+    await t.run(HOUR + 35 * MIN);
+    await t.flush();
+    expect(textsTo(t, GV)).toHaveLength(1);
+    expect(textsTo(t, GV)[0]).toContain("#H1");
+  });
+
+  it("takes Vinh's own answer to the question for an answer", async () => {
+    const { t } = await start({ modes: { "family-qa": "auto" } });
+    await t.say(PG, PARENT, QUESTION);
+    await t.run(30 * MIN);
+    const msgId = (t.bot.services.db.prepare("SELECT msg_id FROM messages WHERE thread_id = ? AND direction = 'in' ORDER BY at DESC LIMIT 1").get(PG) as { msg_id: string }).msg_id;
+    t.bot.services.outbox.enqueue({ threadId: PG, threadKind: "group", text: "Dạ thứ 6 lớp học bù lúc 20h ạ." }, { priority: 1, idempotencyKey: `family-answer:${msgId}`, feature: "family-qa", correlationId: `msg:${msgId}` });
+    await t.flush();
+    expect(textsTo(t, PG)).toHaveLength(1);
+    await t.run(2 * HOUR);
+    await t.flush();
+    expect(textsTo(t, GV)).toEqual([]);
   });
 
   it("hands an unanswered question to the GV after 2 working hours, with the holding line, and counts it for the morning message", async () => {

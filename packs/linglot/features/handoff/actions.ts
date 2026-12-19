@@ -73,10 +73,24 @@ function familyNotice(actx: ActionCtx, a: NoticeArgs): ActionResult {
       paused: until !== undefined,
       until: until === undefined ? "" : whenOf(until),
     });
-    for (const person of ctx.pack.people.route("homework", child.classId)) {
+    const routed = ctx.pack.people.route("homework", child.classId);
+    // No GV or TA for the class: the management hears of it, as handOff does; the reply never names anyone not told.
+    const recipients = routed.length > 0 ? routed : ctx.pack.people.route("other", child.classId);
+    if (routed.length === 0) {
+      ctx.pack.alert({
+        level: "warn",
+        key: `handoff:nobody:${child.classId}`,
+        titleVi: `Lớp ${child.classId} chưa có GV hay TA để nhận tin báo của gia đình`,
+        detailVi: `Một gia đình lớp ${child.classId} gửi tin (${WHAT[a.kind].vi}), nhưng lớp chưa có GV hay TA trong danh sách vai trò${recipients.length > 0 ? ", nên Vinh đã báo ban quản lý" : " và cũng chưa có ban quản lý, nên chưa ai được báo"}. Nhờ thêm người ở mục Cài đặt, "Người và vai trò".`,
+        titleEn: `Class ${child.classId} has no GV or TA to receive a family's notice`,
+        detailEn: `A family in ${child.classId} sent a notice (${WHAT[a.kind].en}), but the class has no GV or TA in the role list${recipients.length > 0 ? ", so Vinh told the management" : " and there is no management either, so nobody has been told"}. Please add people under Settings, "People and roles".`,
+      });
+    }
+    for (const person of recipients) {
       actx.send({ threadId: person, threadKind: "user", ...biText(told) }, { idempotencyKey: `handoff:notice:${child.classId}:${notice.id}:${person}`, priority: 1 });
     }
-    return biMessage(ctx.templates.both(REPLY[a.kind], {}));
+    if (recipients.length === 0) return biMessage(ctx.templates.both("noticed-recorded", {}));
+    return biMessage(ctx.templates.both(routed.length > 0 ? REPLY[a.kind] : "noticed-centre", {}));
   }
   const h = handOff(ctx, {
     threadId: r.threadId,
@@ -89,7 +103,8 @@ function familyNotice(actx: ActionCtx, a: NoticeArgs): ActionResult {
     sourceKey: `notice:${notice.id}`,
   });
   if (a.kind === "question") return h.holding ? biMessage(h.holding) : {};
-  return biMessage(ctx.templates.both(REPLY[a.kind], {}));
+  // Nobody at all to pass it to (no GV, TA or management): handOff raised the alert; the reply claims no one was told.
+  return biMessage(ctx.templates.both(h.asked.length > 0 ? REPLY[a.kind] : "noticed-recorded", {}));
 }
 
 export const familyNoticeAction = defineAction({
