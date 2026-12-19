@@ -49,10 +49,10 @@ describe("Limiter", () => {
     expect(v.ok ? undefined : v.retryAt).toEqual(vnDate(2026, 12, 19));
   });
 
-  it("holds family sends in quiet hours until 06:00, unless the family wrote in the last 10 minutes", () => {
+  it("holds family sends in quiet hours until 07:00 (the fixture pins 21:30-07:00), unless the family wrote in the last 10 minutes", () => {
     const v = limiter.canSend("fam", "family", at(23, 40));
     expect(v).toMatchObject({ ok: false, reason: "quiet hours" });
-    expect(v.ok ? undefined : v.retryAt).toEqual(vnDate(2026, 12, 19, 6, 0));
+    expect(v.ok ? undefined : v.retryAt).toEqual(vnDate(2026, 12, 19, 7, 0));
     incoming = at(23, 35);
     expect(limiter.canSend("fam", "family", at(23, 40), "message", 1)).toEqual({ ok: true });
     expect(limiter.canSend("fam", "family", at(23, 40), "message", 0)).toEqual({ ok: true });
@@ -63,9 +63,9 @@ describe("Limiter", () => {
     expect(limiter.canSend("ctl", "control", at(23, 50))).toEqual({ ok: true });
   });
 
-  it("holds early-morning family sends until 06:00 the same day", () => {
+  it("holds early-morning family sends until 07:00 the same day", () => {
     const v = limiter.canSend("fam", "family", at(5, 0));
-    expect(v.ok ? undefined : v.retryAt).toEqual(at(6, 0));
+    expect(v.ok ? undefined : v.retryAt).toEqual(at(7, 0));
   });
 
   it("gives reactions their own budget: 30 a minute and 1500 a day", () => {
