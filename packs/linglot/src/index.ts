@@ -5,6 +5,7 @@ import { definePack, type PackDef } from "@linglot/core";
 import { classesTimetable } from "../features/classes-timetable/index.js";
 import { controlRoom } from "../features/control-room/index.js";
 import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings } from "../features/group-registry/index.js";
+import { staff } from "../features/staff/index.js";
 import { LINGLOT_EVENTS } from "./domain/events.js";
 import { recognizeGroup } from "./recognition.js";
 import { packMigrations } from "./migrations.js";
@@ -23,7 +24,7 @@ export { SessionCalendar, sessionsBetween, sessionIdOf, type ComputedSession, ty
 export { LINGLOT_EVENTS, type AssignmentKind, type LinglotEmit, type LinglotEventName, type LinglotEvents } from "./domain/events.js";
 export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
 export { WeekStore, dueDatesFor, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
-export { DEFAULT_HOURS, People, type RouteTopic, type WorkingHours } from "./domain/people.js";
+export { DEFAULT_HOURS, People, type RouteTopic, type Unreachable, type WorkingHours } from "./domain/people.js";
 export { LapseLog, type LapseFact } from "./domain/lapses.js";
 export { ClassSheets, type PersonChange, type SheetBlock, type SheetWriteRow, type WriteOutcome } from "./sheets/class-sheets.js";
 export { GoogleSheetsClient, NUMBER_FORMAT, type SheetCell, type SheetsPort } from "./sheets/client.js";
@@ -44,7 +45,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
     // classes-timetable stays last: its free-form catch-all (a class code and timetable words) is the pack's last rule, and
     // the core takes the first rule that matches in this order. A new feature goes before it.
-    features: [groupRegistry, controlRoom, classesTimetable],
+    features: [groupRegistry, controlRoom, staff, classesTimetable],
     events: [...LINGLOT_EVENTS],
     ...(defaultsYaml ? { defaultsYaml } : {}),
     recognizeGroupKind: (name, settings) => {

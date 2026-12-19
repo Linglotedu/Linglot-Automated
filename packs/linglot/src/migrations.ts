@@ -194,4 +194,17 @@ CREATE TABLE p_linglot_sheet_cells (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "004_staff_reach",
+    sql: `
+-- Staff the bot could not reach by direct message: a DM failed in the last 7 days and none went through since.
+-- Rewritten as a whole by the staff feature's daily check; the morning digest reads it.
+CREATE TABLE p_linglot_staff_reach (
+  person_id         TEXT PRIMARY KEY,
+  unreachable_since TEXT NOT NULL,
+  checked_at        TEXT NOT NULL
+);
+`,
+  },
 ];

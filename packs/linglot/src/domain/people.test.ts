@@ -97,3 +97,47 @@ describe("People.hours", () => {
     expect(people.hours("gv-lan")).toEqual({ from: "08:00", to: "21:30" });
   });
 });
+
+describe("People.route with a chuyên môn per level or for every class", () => {
+  it("takes a chuyên môn of the class's level when the class has none of its own", () => {
+    t.directory.grantRole("cm-hanh", "chuyen_mon", { classId: "B2" });
+    expect(people.route("teaching", "B2.2")).toEqual(["gv-lan", "cm-hanh"]);
+    // A class of another level does not reach the B2 chuyên môn.
+    classes.upsert("B1.7", { gvId: "gv-anh" }, "bql-1");
+    expect(people.route("teaching", "B1.7")).toEqual(["gv-anh", "bql-ha", "bql-thu"]);
+  });
+
+  it("prefers the class's own chuyên môn to the level's, and the level's to one for every class", () => {
+    t.directory.grantRole("cm-all", "chuyen_mon");
+    expect(people.route("progress", "B2.2")).toEqual(["gv-lan", "cm-all"]);
+    t.directory.grantRole("cm-hanh", "chuyen_mon", { classId: "B2" });
+    expect(people.route("progress", "B2.2")).toEqual(["gv-lan", "cm-hanh"]);
+    t.directory.grantRole("cm-son", "chuyen_mon", { classId: "B2.2" });
+    expect(people.route("progress", "B2.2")).toEqual(["gv-lan", "cm-son"]);
+  });
+
+  it("reads the level from the class code when the class is not in the class table", () => {
+    t.directory.grantRole("cm-ie", "chuyen_mon", { classId: "IELTS" });
+    expect(people.route("teaching", "IE9")).toEqual(["cm-ie"]);
+  });
+});
+
+describe("People default hours and DM reachability", () => {
+  it("takes the default hours from the given source", () => {
+    const p = new People({ db: t.db, clock: t.clock, directory: t.directory, classes, defaultHours: () => ({ from: "07:00", to: "22:00" }) });
+    expect(p.hours("gv-lan")).toEqual({ from: "07:00", to: "22:00" });
+    p.setHours("gv-lan", "13:00", "21:00", "bql-ha");
+    expect(p.hours("gv-lan")).toEqual({ from: "13:00", to: "21:00" });
+  });
+
+  it("keeps the list of staff the bot cannot reach by DM, replaced as a whole on each check", () => {
+    expect(people.unreachable()).toEqual([]);
+    const since = new Date("2026-12-20T02:00:00Z");
+    people.setUnreachable([{ personId: "gv-lan", since }, { personId: "ta-minh", since }]);
+    expect(people.unreachable()).toEqual([{ personId: "gv-lan", since }, { personId: "ta-minh", since }]);
+    people.setUnreachable([{ personId: "ta-minh", since }]);
+    expect(people.unreachable()).toEqual([{ personId: "ta-minh", since }]);
+    people.setUnreachable([]);
+    expect(people.unreachable()).toEqual([]);
+  });
+});

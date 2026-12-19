@@ -3,7 +3,7 @@ import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
 import type { LinglotEmit } from "./domain/events.js";
 import { LapseLog } from "./domain/lapses.js";
-import { People } from "./domain/people.js";
+import { DEFAULT_HOURS, People, type WorkingHours } from "./domain/people.js";
 import { WeekStore } from "./domain/weeks.js";
 import type { RosterSource } from "./roster/sheet-source.js";
 import { GoogleSheetRoster } from "./roster/sheet-source.js";
@@ -22,7 +22,7 @@ export type LinglotServices = {
   calendar: SessionCalendar;
   /** The weeks of each class (plan, supplementary material) and their homework. */
   weeks: WeekStore;
-  /** Who is staff of a class, who hears of what first (routing), and working hours. */
+  /** Who is staff of a class, who hears of what first (routing), working hours, and staff not reachable by DM. */
   people: People;
   /** Facts for BQL about steps done late or not at all (never an amount). */
   lapses: LapseLog;
@@ -97,6 +97,15 @@ function syncMachineAdmins(platform: Platform): void {
   }
 }
 
+/** The setting `staff.defaultHours`; the built-in hours while the staff feature is not loaded. */
+function defaultHoursOf(platform: Platform): WorkingHours {
+  try {
+    return platform.settings.effective<{ defaultHours: WorkingHours }>("staff").defaultHours;
+  } catch {
+    return { ...DEFAULT_HOURS };
+  }
+}
+
 /** `sheetsOf(classes)`: the spreadsheet of each class (the class table first, then the Phase 0 setting). */
 export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsOf: (classes: ClassStore) => Record<string, string>): LinglotServices {
   // Roles of the Linglot pack (M10); the core only knows admin, bql and staff.
@@ -122,7 +131,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     classes,
     calendar: new SessionCalendar({ db: platform.db, clock: platform.clock, classes, emit }),
     weeks: new WeekStore({ db: platform.db, clock: platform.clock, emit }),
-    people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes }),
+    people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) }),
     lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
     emit,

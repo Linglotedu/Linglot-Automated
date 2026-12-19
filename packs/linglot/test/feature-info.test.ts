@@ -3,7 +3,7 @@ import { pack } from "../src/index.js";
 
 describe("feature titles and descriptions for the admin page", () => {
   it("gives every pack feature a one-line Vietnamese description", () => {
-    expect(pack.features.map((f) => f.id)).toEqual(["group-registry", "control-room", "classes-timetable"]);
+    expect(pack.features.map((f) => f.id)).toEqual(["group-registry", "control-room", "staff", "classes-timetable"]);
     for (const f of pack.features) {
       const d = f.description?.vi ?? "";
       expect(d.length, f.id).toBeGreaterThan(20);

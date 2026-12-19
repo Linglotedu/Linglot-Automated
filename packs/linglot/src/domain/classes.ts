@@ -42,7 +42,7 @@ type ClassRow = {
   cycle_offset: number;
 };
 
-const LEVELS: readonly ClassLevel[] = ["A2", "B1", "B2", "C1", "IELTS"];
+export const LEVELS: readonly ClassLevel[] = ["A2", "B1", "B2", "C1", "IELTS"];
 
 function toClass(r: ClassRow): ClassRecord {
   const c: ClassRecord = {
@@ -63,7 +63,7 @@ function toClass(r: ClassRow): ClassRecord {
 }
 
 /** The level a class code names: "B2.2" → B2, "IE4" → IELTS. */
-function levelOf(id: string): ClassLevel | undefined {
+export function levelOf(id: string): ClassLevel | undefined {
   if (/^IE\d+$/.test(id)) return "IELTS";
   const l = /^([ABC][12])\./.exec(id)?.[1];
   return LEVELS.find((x) => x === l);
