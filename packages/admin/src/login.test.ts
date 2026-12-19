@@ -136,13 +136,15 @@ describe("signing in with the dashboard password", () => {
 
   it("a reset code still works while password sign-in is paused, and wrong codes never pause password sign-in", async () => {
     passwords.set("correct horse", tb.clock.now());
-    await begin();
-    for (let i = 0; i < 5; i++) await login(`wrong ${i}`);
-    expect((await login("correct horse")).status).toBe(429);
+    await begin({ trustedProxies: ["127.0.0.1"] });
+    const a = { headers: { "x-forwarded-for": "198.51.100.1" } };
+    const b = { headers: { "x-forwarded-for": "198.51.100.2" } };
+    for (let i = 0; i < 5; i++) await postForm("/dang-nhap", { password: `wrong ${i}`, next: "/" }, a);
+    expect((await postForm("/dang-nhap", { password: "correct horse" }, a)).status).toBe(429);
     const code = passwords.createResetCode(tb.clock.now());
-    expect((await postForm("/quen-mat-khau", { code, password: "new password 1", again: "new password 1" })).status).toBe(303);
-    for (let i = 0; i < 6; i++) await postForm("/quen-mat-khau", { code: "AAAA-AAAA", password: "new password 2", again: "new password 2" });
-    expect((await login("new password 1")).status).toBe(303);
+    expect((await postForm("/quen-mat-khau", { code, password: "new password 1", again: "new password 1" }, a)).status).toBe(303);
+    for (let i = 0; i < 6; i++) await postForm("/quen-mat-khau", { code: "AAAA-AAAA", password: "new password 2", again: "new password 2" }, b);
+    expect((await postForm("/dang-nhap", { password: "new password 1" }, b)).status).toBe(303);
   });
 
   it("each failure past five doubles the wait for that address only; a success forgets it", () => {
@@ -207,6 +209,21 @@ describe("signing in with the dashboard password", () => {
     // The one-time code has its own limit: it still works.
     const code = passwords.createResetCode(tb.clock.now());
     expect((await postForm("/quen-mat-khau", { code, password: "new password 1", again: "new password 1" }, { headers: { "x-forwarded-for": "198.51.100.200" } })).status).toBe(303);
+  });
+
+  it("a valid code signs in during a full password flood even with the code's own bucket empty and its address blocked", async () => {
+    passwords.set("correct horse", tb.clock.now());
+    await begin({ trustedProxies: ["127.0.0.1"] });
+    const from = (n: number): { headers: Record<string, string> } => ({ headers: { "x-forwarded-for": `198.51.100.${n}` } });
+    for (let i = 0; i < 15; i++) await postForm("/dang-nhap", { password: "wrong" }, from(i));
+    expect((await postForm("/dang-nhap", { password: "correct horse" }, from(99))).status).toBe(429);
+    let bad: Res | undefined;
+    for (let i = 0; i < 8; i++) bad = await postForm("/quen-mat-khau", { code: "AAAA-AAAA", password: "new password 2", again: "new password 2" }, from(50));
+    expect(bad?.status).toBe(429);
+    const code = passwords.createResetCode(tb.clock.now());
+    const ok = await postForm("/quen-mat-khau", { code, password: "new password 1", again: "new password 1" }, from(50));
+    expect(ok.status).toBe(303);
+    expect(cookiesOf(ok).some((c) => c.startsWith("lgl_session="))).toBe(true);
   });
 
   it("believes X-Forwarded-For only from a trusted proxy", () => {

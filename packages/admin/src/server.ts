@@ -243,24 +243,24 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       const next = safeNext(form.get("next"));
       const waitText = (d: Date): T => LOGIN.wait(formatVn(d, "vi").slice(0, 5));
       if (forgot) {
-        // The one-time code has its own limit, never touched by password attempts: the owner's way back in.
         const pw = form.get("password") ?? "";
         const problem = passwordProblem(pw, form.get("again") ?? "");
         if (problem) return show(400, PASSWORD_PROBLEM[problem]);
-        const blocked = codeLimit.blockedUntil(address, clock.now());
-        if (blocked) return show(429, waitText(blocked));
-        if (!codeLimit.take(clock.now())) {
-          onFlood();
-          return show(429, LOGIN.busy);
-        }
+        // A correct, unexpired, unused code always succeeds, whatever the throttles say (it is a secret printed on the
+        // machine, good once for 15 minutes). Only a wrong code meets the code's own limits; never the password's.
         if (!passwords.useResetCode(form.get("code") ?? "", clock.now())) {
+          const blocked = codeLimit.blockedUntil(address, clock.now());
+          if (blocked) return show(429, waitText(blocked));
+          if (!codeLimit.take(clock.now())) {
+            onFlood();
+            return show(429, LOGIN.busy);
+          }
           codeLimit.failed(address, clock.now());
           log.warn({ address }, "dashboard reset code refused");
           return show(401, LOGIN.badCode);
         }
         passwords.set(pw, clock.now());
         codeLimit.succeeded(address);
-        limit.succeeded(address);
         log.info({ address }, "dashboard password set with a one-time code");
         flashes.push({ text: LOGIN.saved });
         return void (res.writeHead(303, { location: "/", "set-cookie": newSessionCookies(req) }), res.end());
