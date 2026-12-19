@@ -77,3 +77,24 @@ Each has a default from the design (docs/design/2026-12-18-feature-architecture.
 | Q-6 | Should the bot post the class's fixed Zoom link at T−5 when the GV has not (F-8, per class)? | No: BQL gets an alert at T−5 |
 | Q-7 | Should the bot cover only the English classes at first, or the Toán, Văn, Lý and Hóa classes too? | English classes first |
 | Q-8 | How many sessions does a course have? cô Hà's answers say 20 per course; the design assumed 26 | 26 by default; each class can now set its own ("khóa 20 buổi" with the start date) |
+
+### Phase 2 (from the scenarios `2026-12-20-vinh-scenarios.md` and the plan `2026-12-20-phase-2-tracking.md`)
+
+| # | What | Needed for | Where it goes | Until then |
+|---|---|---|---|---|
+| D-13 | Per level: the "how to submit homework" text and the link to the book files | `howto` answers to parents and students | Dashboard, Settings, `family-qa.howto` | Those questions are passed to the GV/TA |
+| D-14 | Three or four TAK12 result screenshots and shadowing-app score screenshots, names blurred | Recognising score screenshots | Shared privately with Tri, never the repo | Screenshots are sent to the vision step every time (slower, costs more) |
+
+| # | Question for cô Hà | Default until answered |
+|---|---|---|
+| Q-9 | In a family's private group, may Vinh answer a parent's question nobody tagged him in, if no teacher has answered within 10 minutes? | Yes, after 10 minutes, and only questions he can answer from data (homework, schedule, plan, how to submit) |
+| Q-10 | When a parent asks about fees, a policy or is upset in their private group, should Vinh say one line ("em chuyển cô phụ trách trả lời ngay ạ") or stay silent? | One line in the private group, silence in the main group; BQL is alerted either way |
+| Q-11 | May Vinh explain a word or a grammar point when a student asks in their private group? | No: he passes the question to the GV |
+| Q-12 | When a stranger messages the account (a new customer asking about courses), should Vinh greet them with one line and pass them to someone? Who? | Off until answered; when on: one line in working hours, BQL alerted |
+| Q-13 | Grading comments (Phase 3): written as the teacher ("Cô/em") as the grading criteria say, or as Vinh? | "Cô/em" |
+| Q-14 | When a parent says the child is sick or away, may Vinh stop homework reminders to that child for two days on his own? | Yes, 48 hours; the GV is told and decides anything longer |
+
+| # | Decision for Tri | Default until answered |
+|---|---|---|
+| T-4 | Review the two core tasks of Phase 2 (family layer in the access table; media download and drafted reactions) before they merge | The pack features ship, families stay silent and screenshots are not read until they merge |
+| T-5 | Add the family places (private, 1-1, main) to `pipeline.replyKinds` when `family-qa` leaves shadow (a read-only setting) | Not added: family answers stay drafts |
