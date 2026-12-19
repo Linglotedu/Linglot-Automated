@@ -971,6 +971,14 @@ describe("groups", () => {
     expect(logged.some((l) => l.level === "warn" && l.msg.includes("only part of this group"))).toBe(true);
   });
 
+  it("fills members' names from a second lookup, keeping IDs whose name Zalo does not give", async () => {
+    const c = make();
+    stub.memberProfiles = { "9002002": { displayName: "Cô Hà" }, "9003003": { zaloName: "Tri" } };
+    await c.start(() => {});
+    await flush();
+    expect((await c.groupMembers("5500100")).map((m) => m.displayName)).toEqual(["Cô Hà", "", "Tri"]);
+  });
+
   it("downloadMedia is not supported yet", async () => {
     const c = make();
     await expect(c.downloadMedia({ kind: "photo", refId: "1" })).rejects.toBeInstanceOf(NotSupportedError);

@@ -217,7 +217,7 @@ async function controlMembers(ctx: PageCtx): Promise<{ people: Person[]; error?:
   if (!id) return undefined;
   try {
     const m = await ctx.deps.channel.groupMembers(id);
-    return { people: m.filter((x) => !x.isSelf).map((x) => ({ id: x.id, name: x.displayName })) };
+    return { people: m.filter((x) => !x.isSelf).map((x) => ({ id: x.id, name: x.displayName || personName(ctx, x.id) })) };
   } catch (err) {
     ctx.log.warn({ err }, "control group members unavailable");
     const known = ctx.deps.bot.services.directory.membersOf(id).map((x) => ({ id: x.personZaloId, name: x.personZaloId }));

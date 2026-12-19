@@ -37,6 +37,7 @@ export type ZcaApiLike = {
   addReaction(icon: Reactions, dest: { data: { msgId: string; cliMsgId: string }; threadId: string; type: ThreadType }): Promise<unknown>;
   getAllGroups(): Promise<{ gridVerMap: Record<string, string> }>;
   getGroupInfo(ids: string | string[]): Promise<{ gridInfoMap: Record<string, ZcaGroupInfo> }>;
+  getGroupMembersInfo(ids: string | string[]): Promise<{ profiles: Record<string, { id?: string; displayName?: string; zaloName?: string }> }>;
   getOwnId(): string;
   fetchAccountInfo(): Promise<{ profile: { displayName?: string; zaloName?: string } }>;
   getCookie(): { toJSON(): { cookies: unknown[] } | undefined | null };
@@ -593,7 +594,23 @@ export class ZaloChannel implements Channel {
     const info = (await this.requireApi().getGroupInfo(groupId)).gridInfoMap[groupId];
     if (info === undefined) return [];
     if (info.hasMoreMember) this.o.log.warn({ groupId }, "Zalo returned only part of this group's member list (paging comes later)");
-    return memberList(info, this.ownId);
+    const members = memberList(info, this.ownId);
+    // Live groups list only member IDs (currentMems is empty), so the names come from a second lookup.
+    const nameless = members.filter((m) => m.displayName === "").map((m) => m.id);
+    if (nameless.length > 0) {
+      try {
+        const { profiles } = await this.requireApi().getGroupMembersInfo(nameless);
+        const names = new Map<string, string>();
+        for (const [key, p] of Object.entries(profiles ?? {})) {
+          const name = p.displayName || p.zaloName || "";
+          if (name !== "") names.set(p.id ?? key.replace(/_\d+$/u, ""), name);
+        }
+        for (const m of members) if (m.displayName === "") m.displayName = names.get(m.id) ?? "";
+      } catch (err) {
+        this.o.log.warn({ groupId, errName: errName(err) }, "Could not look up the names of this group's members");
+      }
+    }
+    return members;
   }
 
   downloadMedia(att: AttachmentRef): Promise<LocalFile> {

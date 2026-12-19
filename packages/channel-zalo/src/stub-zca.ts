@@ -19,6 +19,8 @@ export class StubZca {
   connectOnStart = true;
   private retryOnClose = false;
   ownId = STUB_OWN_ID;
+  /** Names `getGroupMembersInfo` returns, by member ID. */
+  memberProfiles: Record<string, { displayName?: string; zaloName?: string }> = {};
   sendImpl: ((content: unknown, threadId: string, type: number) => Promise<{ message: { msgId: number } | null }>) | undefined;
   reactImpl: (() => Promise<unknown>) | undefined;
   /** What loginQR's callback does: emits these events in order, then resolves. */
@@ -62,6 +64,10 @@ export class StubZca {
       this.calls.getGroupInfo.push(ids);
       const wanted = Array.isArray(ids) ? ids : [ids];
       return Promise.resolve({ gridInfoMap: Object.fromEntries(wanted.filter((id) => id in this.groupInfo.gridInfoMap).map((id) => [id, this.groupInfo.gridInfoMap[id] as ZcaGroupInfo])) });
+    },
+    getGroupMembersInfo: (ids) => {
+      const wanted = Array.isArray(ids) ? ids : [ids];
+      return Promise.resolve({ profiles: Object.fromEntries(wanted.filter((id) => id in this.memberProfiles).map((id) => [`${id}_0`, { id, ...this.memberProfiles[id] }])) });
     },
     getOwnId: () => this.ownId,
     fetchAccountInfo: () => Promise.resolve({ profile: { displayName: "Linglot Bot" } }),
