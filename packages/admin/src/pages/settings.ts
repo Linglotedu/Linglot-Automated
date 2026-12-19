@@ -397,6 +397,10 @@ export function savePasswordFrom(ctx: PageCtx, back: string): { redirect: string
       ctx.flash(LOGIN.wait(formatVn(blocked, "vi").slice(0, 5)), true);
       return { redirect: back };
     }
+    if (!limit.take(now)) {
+      ctx.flash(LOGIN.busy, true);
+      return { redirect: back };
+    }
     if (!passwords.verify(ctx.form.get("current") ?? "")) {
       limit.failed(address, now);
       ctx.flash(LOGIN.wrongCurrent, true);

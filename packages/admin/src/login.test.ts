@@ -61,13 +61,13 @@ async function postForm(path: string, fields: Record<string, string>, o: { cooki
 
 const login = (password: string, headers: Record<string, string> = {}): Promise<Res> => postForm("/dang-nhap", { password, next: "/cai-dat" }, { headers });
 
-async function begin(o: { host?: string; publicHosts?: string[] } = {}): Promise<void> {
+async function begin(o: { host?: string; publicHosts?: string[]; trustedProxies?: string[] } = {}): Promise<void> {
   const deps: AdminDeps = {
     bot: tb.bot, channel: tb.channel, secrets: new NoSecrets(), qr: createQrHolder(tb.clock), dataDir: tb.dir, version: "9.9.9-test",
     doctor: () => Promise.resolve([]),
     backupNow: () => Promise.resolve({ file: "x", bytes: 1 }),
   };
-  srv = await startAdmin({ port: 0, floodDelayMs: 1, host: o.host ?? "127.0.0.1", ...(o.publicHosts ? { publicHosts: o.publicHosts } : {}), tokenFile: join(tb.dir, "config", "admin-token"), deps, clock: tb.clock, log: quiet });
+  srv = await startAdmin({ port: 0, ...(o.trustedProxies ? { trustedProxies: o.trustedProxies } : {}), host: o.host ?? "127.0.0.1", ...(o.publicHosts ? { publicHosts: o.publicHosts } : {}), tokenFile: join(tb.dir, "config", "admin-token"), deps, clock: tb.clock, log: quiet });
 }
 
 beforeEach(async () => {
@@ -155,37 +155,58 @@ describe("signing in with the dashboard password", () => {
     expect(limit.blockedUntil("1.2.3.4", t0)?.getTime()).toBe(t0.getTime() + 24 * 3600_000);
     limit.succeeded("1.2.3.4");
     expect(limit.blockedUntil("1.2.3.4", t0)).toBeUndefined();
-  });
-
-  it("blocks only an address's own failures: IPv6 by /64, a flood slows answers but blocks nobody, a full table never refuses a newcomer", () => {
-    const t0 = new Date("2026-12-21T00:00:00Z");
     expect(addressKey("2001:db8:1:2:aaaa::1")).toBe(addressKey("2001:db8:1:2:bbbb:cccc:dddd:eeee"));
     expect(addressKey("::ffff:10.0.0.7")).toBe("10.0.0.7");
-    const v6 = new LoginLimit();
-    for (let i = 0; i < 5; i++) v6.failed(`2001:db8:1:2::${i + 1}`, t0);
-    expect(v6.blockedUntil("2001:db8:1:2::99", t0)).toBeDefined();
-    expect(v6.blockedUntil("2001:db8:1:3::1", t0)).toBeUndefined();
+    for (let i = 0; i < 5; i++) limit.failed(`2001:db8:1:2::${i + 1}`, t0);
+    expect(limit.blockedUntil("2001:db8:1:2::99", t0)).toBeDefined();
+  });
 
-    const ceiling = new LoginLimit({ overall: 10 });
-    let flood = false;
-    for (let i = 0; i < 11; i++) flood = ceiling.failed(`10.1.0.${i}`, t0).flood;
-    expect(flood).toBe(true);
-    expect(ceiling.blockedUntil("10.9.9.9", t0)).toBeUndefined();
-    expect(ceiling.blockedUntil("10.1.0.1", t0)).toBeUndefined();
+  it("shares one bucket across addresses: a burst of 10, then 30 a minute", () => {
+    const limit = new LoginLimit({ perMinute: 30, burst: 10 });
+    const t0 = new Date("2026-12-21T00:00:00Z");
+    for (let i = 0; i < 10; i++) expect(limit.take(t0)).toBe(true);
+    expect(limit.take(t0)).toBe(false);
+    expect(limit.take(new Date(t0.getTime() + 1000))).toBe(false);
+    expect(limit.take(new Date(t0.getTime() + 2000))).toBe(true);
+  });
 
-    const small = new LoginLimit({ maxEntries: 3 });
-    for (let i = 0; i < 5; i++) small.failed("10.0.0.1", t0); // blocked
+  it("a full table never drops a blocked entry: new addresses share one overflow entry with its own backoff", () => {
+    const t0 = new Date("2026-12-21T00:00:00Z");
+    const small = new LoginLimit({ maxEntries: 2 });
+    for (let i = 0; i < 5; i++) small.failed("10.0.0.1", t0);
     small.failed("10.0.0.2", t0);
-    small.failed("10.0.0.3", t0);
-    small.failed("10.0.0.4", t0); // full: the least recently failed entry that is not blocked (10.0.0.2) makes room
+    for (let i = 0; i < 5; i++) small.failed(`10.0.1.${i}`, t0); // five newcomers, one shared entry
     expect(small.blockedUntil("10.0.0.1", t0)).toBeDefined();
-    expect(small.blockedUntil("10.0.0.5", t0)).toBeUndefined();
-    const allBlocked = new LoginLimit({ maxEntries: 2 });
-    for (let i = 0; i < 6; i++) allBlocked.failed("10.0.0.1", t0); // 30 minutes
-    for (let i = 0; i < 5; i++) allBlocked.failed("10.0.0.2", t0); // 15 minutes: ends soonest
-    allBlocked.failed("10.0.0.3", t0);
-    expect(allBlocked.blockedUntil("10.0.0.1", t0)).toBeDefined();
-    expect(allBlocked.blockedUntil("10.0.0.2", t0)).toBeUndefined();
+    expect(small.blockedUntil("10.0.0.2", t0)).toBeUndefined();
+    expect(small.blockedUntil("10.0.9.9", t0)).toBeDefined(); // the overflow group is throttled together
+    expect(small.blockedUntil("10.0.9.9", new Date(t0.getTime() + 16 * 60_000))).toBeUndefined(); // never refused outright
+  });
+
+  it("an empty password bucket says 'try again shortly', raises one alert, and leaves the one-time code working", async () => {
+    passwords.set("correct horse", tb.clock.now());
+    await begin({ trustedProxies: ["127.0.0.1"] });
+    const raised: string[] = [];
+    const alerts = tb.bot.services.alerts;
+    const real = alerts.raise.bind(alerts);
+    alerts.raise = (a) => {
+      raised.push(a.key);
+      return real(a);
+    };
+    // Twelve addresses (named by a trusted proxy): none is blocked on its own, the shared bucket runs dry.
+    const statuses: number[] = [];
+    let last = "";
+    for (let i = 0; i < 13; i++) {
+      const r = await postForm("/dang-nhap", { password: "wrong" }, { headers: { "x-forwarded-for": `198.51.100.${i}` } });
+      statuses.push(r.status);
+      last = r.body;
+    }
+    expect(statuses.slice(0, 10).every((x) => x === 401)).toBe(true);
+    expect(statuses.slice(10)).toEqual([429, 429, 429]);
+    expect(last).toContain("too many sign-in attempts");
+    expect(raised.filter((k) => k === "admin.sign-in-flood")).toHaveLength(1);
+    // The one-time code has its own limit: it still works.
+    const code = passwords.createResetCode(tb.clock.now());
+    expect((await postForm("/quen-mat-khau", { code, password: "new password 1", again: "new password 1" }, { headers: { "x-forwarded-for": "198.51.100.200" } })).status).toBe(303);
   });
 
   it("believes X-Forwarded-For only from a trusted proxy", () => {

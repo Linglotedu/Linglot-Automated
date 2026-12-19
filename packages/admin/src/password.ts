@@ -153,69 +153,92 @@ export function addressKey(address: string): string {
   return `${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
+/** A shared token bucket: `burst` attempts at once, refilled at `perMinute`. Empty means everyone waits a moment. */
+export class TokenBucket {
+  private tokens: number;
+  private at: number | undefined;
+  constructor(private readonly perMinute: number, private readonly burst: number) {
+    this.tokens = burst;
+  }
+
+  /** Takes one attempt; false when the bucket is empty. */
+  take(now: Date): boolean {
+    const t = now.getTime();
+    if (this.at !== undefined) this.tokens = Math.min(this.burst, this.tokens + ((t - this.at) * this.perMinute) / 60_000);
+    this.at = t;
+    if (this.tokens < 1) return false;
+    this.tokens -= 1;
+    return true;
+  }
+}
+
+/** The key all new addresses share once the table is full: they are throttled together, never refused outright. */
+export const OVERFLOW_KEY = "overflow";
+
 /**
- * Failed attempts, per address (the socket's own address, or the client named by a trusted proxy; IPv6 by /64). After
- * 5 failures the address waits 15 minutes and each further failure doubles its wait (at most a day); a success, or a
- * day without failures, forgets it. Only an address's own failures ever block it. Across all addresses, failures above
- * `overall` per 15 minutes block nobody: `failed` answers `flood`, and the caller slows that failed answer and raises
- * one alert. The table is bounded: when full it drops the least recently failed entry that is not blocked (if every
- * entry is blocked, the one whose block ends soonest); it never refuses an address it has not seen. In memory only.
+ * The limits on sign-in attempts. This is the chosen trade-off, kept as it is on purpose:
+ *
+ * 1. Every attempt first takes a token from one bucket shared by all addresses (passwords: 30 a minute, a burst of
+ *    10). When it is empty the attempt is refused with "try again shortly". During a flood of password guesses the
+ *    owner may therefore be unable to sign in with the password, and uses the one-time code instead.
+ * 2. Then each address has its own exponential backoff (IPv6 grouped by /64): after 5 failures it waits 15 minutes,
+ *    and each further failure doubles the wait, at most a day; a success, or a day without failures, forgets it. A
+ *    blocked entry is never dropped. When the table is full, new addresses share one overflow entry with its own
+ *    backoff, so they are throttled as a group and never refused outright.
+ * 3. The one-time reset code has its own `LoginLimit` (its own small bucket and table), never touched by password
+ *    attempts. The code is printed only on the machine (`bot.mjs admin reset-password`), works once, for 15 minutes.
+ * 4. An empty bucket raises one alert an hour (the server does that), so a flood is visible.
+ *
+ * The address is the socket's own, or the client a trusted proxy names. Kept in memory: a restart forgets it.
  */
 export class LoginLimit {
   private readonly fails = new Map<string, { n: number; last: number }>();
-  private recent: number[] = [];
-  constructor(private readonly o: { free?: number; baseMs?: number; maxMs?: number; overall?: number; windowMs?: number; maxEntries?: number } = {}) {}
+  private readonly bucket: TokenBucket;
+  constructor(private readonly o: { perMinute?: number; burst?: number; free?: number; baseMs?: number; maxMs?: number; maxEntries?: number } = {}) {
+    this.bucket = new TokenBucket(o.perMinute ?? 30, o.burst ?? 10);
+  }
 
   private get free(): number { return this.o.free ?? 5; }
   private get baseMs(): number { return this.o.baseMs ?? 15 * 60_000; }
   private get maxMs(): number { return this.o.maxMs ?? 24 * 3600_000; }
-  private get windowMs(): number { return this.o.windowMs ?? 15 * 60_000; }
   private get maxEntries(): number { return this.o.maxEntries ?? 10_000; }
 
   private untilOf(f: { n: number; last: number }): number {
     return f.n < this.free ? f.last : f.last + Math.min(this.maxMs, this.baseMs * 2 ** (f.n - this.free));
   }
 
+  /** Forgets entries a day old that are not blocked (a block lasts at most a day, so none is dropped early). */
+  private sweep(now: number): void {
+    for (const [k, f] of this.fails) if (now - f.last >= this.maxMs && this.untilOf(f) <= now) this.fails.delete(k);
+  }
+
+  /** The entry an address counts under: its own, or the shared overflow entry when the table is full. */
+  private keyOf(address: string, now: number): string {
+    const key = addressKey(address);
+    if (this.fails.has(key)) return key;
+    if (this.fails.size >= this.maxEntries) this.sweep(now);
+    return this.fails.size >= this.maxEntries ? OVERFLOW_KEY : key;
+  }
+
   /** When this address may try again, or undefined when it may now. */
   blockedUntil(address: string, now: Date): Date | undefined {
-    const key = addressKey(address);
-    const f = this.fails.get(key);
+    const f = this.fails.get(this.keyOf(address, now.getTime()));
     if (!f) return undefined;
-    if (now.getTime() - f.last >= this.maxMs) {
-      this.fails.delete(key);
-      return undefined;
-    }
     const until = this.untilOf(f);
     return until > now.getTime() ? new Date(until) : undefined;
   }
 
-  /** Counts a failure; `flood` when failures across all addresses are above the ceiling (slow down, alert). */
-  failed(address: string, now: Date): { flood: boolean } {
-    const t = now.getTime();
-    const key = addressKey(address);
-    const f = this.fails.get(key);
-    const fresh = f === undefined || t - f.last >= this.maxMs;
-    if (f === undefined && this.fails.size >= this.maxEntries) this.makeRoom(t);
-    this.fails.delete(key); // re-inserted last: the map's order is least recently failed first
-    this.fails.set(key, { n: fresh ? 1 : f.n + 1, last: t });
-    this.recent = this.recent.filter((x) => x > t - this.windowMs);
-    this.recent.push(t);
-    return { flood: this.o.overall !== undefined && this.recent.length > this.o.overall };
+  /** Takes an attempt from the shared bucket; false means "try again shortly" for everyone. */
+  take(now: Date): boolean {
+    return this.bucket.take(now);
   }
 
-  private makeRoom(now: number): void {
-    for (const [k, f] of this.fails) {
-      if (this.untilOf(f) <= now) {
-        this.fails.delete(k);
-        return;
-      }
-    }
-    let soonest: [string, number] | undefined;
-    for (const [k, f] of this.fails) {
-      const u = this.untilOf(f);
-      if (soonest === undefined || u < soonest[1]) soonest = [k, u];
-    }
-    if (soonest) this.fails.delete(soonest[0]);
+  failed(address: string, now: Date): void {
+    const t = now.getTime();
+    const key = this.keyOf(address, t);
+    const f = this.fails.get(key);
+    const fresh = f === undefined || t - f.last >= this.maxMs;
+    this.fails.set(key, { n: fresh ? 1 : f.n + 1, last: t });
   }
 
   succeeded(address: string): void {

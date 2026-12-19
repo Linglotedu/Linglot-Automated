@@ -758,6 +758,7 @@ export const LOGIN = {
   wrong: t("Mật khẩu chưa đúng. Thử lại, hoặc bấm “Quên mật khẩu?” bên dưới.", "The password is not right. Try again, or press “Forgot the password?” below."),
   wait: (hhmm: string): T =>
     t(`Đã sai nhiều lần nên tạm khoá đăng nhập đến ${hhmm}. Chờ rồi thử lại, hoặc dùng “Quên mật khẩu?”.`, `Too many wrong tries, so signing in is paused until ${hhmm}. Wait and try again, or use “Forgot the password?”.`),
+  busy: t("Đang có quá nhiều lần thử đăng nhập. Thử lại sau ít phút, hoặc dùng “Quên mật khẩu?” với mã một lần lấy trên máy.", "There are too many sign-in attempts right now. Try again shortly, or use “Forgot the password?” with a one-time code from the computer."),
   noPassword: t(
     "Bảng điều khiển chưa có mật khẩu. Trên máy chạy bot, mở Bảng điều khiển bằng biểu tượng trên màn hình nền rồi đặt mật khẩu ở mục Cài đặt, phần “Mật khẩu Bảng điều khiển”; hoặc lấy mã một lần như ở “Quên mật khẩu?”.",
     "The dashboard has no password yet. On the bot's computer, open the dashboard with the icon on the desktop and set one under Settings, “Dashboard password”; or get a one-time code as under “Forgot the password?”.",
@@ -848,4 +849,15 @@ export const SETUP = {
   reopen: t("Mở lại “Thiết lập ban đầu”", "Open “First-time setup” again"),
   reopenNote: t("Trang này đi lần lượt qua Zalo, nhóm, ban quản lý, báo động và mật khẩu.", "That page walks through Zalo, the groups, the management, alerts and the password."),
   firstChoice: t("Nhóm đã chọn rồi: đổi ở mục Cài đặt (cần gõ THAY DOI).", "The groups are already chosen: change them under Settings (it needs CHANGE typed)."),
+} as const;
+
+/** The bot in a container (a server): the image is the version, so the page does not update it. */
+export const CONTAINER = {
+  title: t("Bot chạy trong Docker: cập nhật bằng bản image mới", "The bot runs in Docker: update it with a new image"),
+  detail: t(
+    "Trên máy chủ, Tri (hoặc người quản trị máy chủ) chạy hai lệnh dưới đây trong thư mục có tệp docker-compose.yml. Dữ liệu nằm trong ổ /data nên được giữ nguyên; bot tự cập nhật cơ sở dữ liệu khi khởi động.",
+    "On the server, Tri (or whoever runs the server) runs the two commands below in the folder with docker-compose.yml. The data lives in the /data volume and is kept; the bot updates its database by itself when it starts.",
+  ),
+  rollback: t("Quay lại bản trước: đặt lại số phiên bản cũ của image trong docker-compose.yml rồi chạy lại hai lệnh.", "Back to the previous version: put the old image tag back in docker-compose.yml and run the two commands again."),
+  refused: t("Bot chạy trong Docker nên không cập nhật từ trang này. Xem hướng dẫn ở mục Bảo trì.", "The bot runs in Docker, so it is not updated from this page. See the instructions on the Maintenance page."),
 } as const;

@@ -33,8 +33,6 @@ export type StartAdminOptions = {
   host?: string;
   /** Proxy addresses whose `X-Forwarded-For` is believed (a reverse proxy in front of a server); none by default. */
   trustedProxies?: readonly string[];
-  /** The pause added to a failed sign-in while failures flood in (default 1.5 s; tests set less). */
-  floodDelayMs?: number;
   /** On a non-loopback address: the host names the page answers to (`bot.example.org`); empty answers to any name. */
   publicHosts?: readonly string[];
   tokenFile: string;
@@ -111,28 +109,25 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   const passwords = new PasswordStore(dirname(o.tokenFile));
   if (!adminBindAllowed(bindHost, passwords.isSet())) throw new AdminBindRefusedError(bindHost);
   const loopbackOnly = isLoopbackHost(bindHost);
-  // Password guesses and one-time codes are limited separately, per address; neither ever affects the other.
-  const limit = new LoginLimit({ overall: 200 });
-  const codeLimit = new LoginLimit({ overall: 200 });
+  // Password attempts and one-time codes are limited separately (see LoginLimit for the chosen trade-off).
+  const limit = new LoginLimit({ perMinute: 30, burst: 10 });
+  const codeLimit = new LoginLimit({ perMinute: 10, burst: 5 });
   let floodAlertAt = 0;
-  /** Above the overall ceiling: every failed answer is slowed a little, and one alert an hour says a flood is on. */
-  const onFailure = async (r: { flood: boolean }): Promise<void> => {
-    if (!r.flood) return;
+  /** The shared bucket ran dry: one alert an hour says a flood of sign-in attempts is on. */
+  const onFlood = (): void => {
     const now = clock.now().getTime();
-    if (now - floodAlertAt >= 3600_000) {
-      floodAlertAt = now;
-      log.warn({}, "many failed dashboard sign-ins");
-      try {
-        deps.bot.services.alerts.raise({
-          level: "warn", key: "admin.sign-in-flood",
-          titleVi: "Nhiều lần đăng nhập Bảng điều khiển sai", detailVi: "Trong 15 phút qua có rất nhiều lần nhập sai mật khẩu hoặc mã. Nếu không phải người của trung tâm, báo Tri.",
-          titleEn: "Many failed dashboard sign-ins", detailEn: "There were very many wrong passwords or codes in the last 15 minutes. If it was not someone from the centre, tell Tri.",
-        });
-      } catch {
-        // the log line above still says it
-      }
+    if (now - floodAlertAt < 3600_000) return;
+    floodAlertAt = now;
+    log.warn({}, "dashboard sign-in attempts are being throttled");
+    try {
+      deps.bot.services.alerts.raise({
+        level: "warn", key: "admin.sign-in-flood",
+        titleVi: "Rất nhiều lần thử đăng nhập Bảng điều khiển", detailVi: "Đang có rất nhiều lần thử đăng nhập nên bot tạm làm chậm việc đăng nhập bằng mật khẩu. Nếu cần vào ngay, dùng mã một lần (“Quên mật khẩu?”). Nếu không phải người của trung tâm, báo Tri.",
+        titleEn: "Very many dashboard sign-in attempts", detailEn: "There are very many sign-in attempts, so the bot is slowing password sign-ins. To get in now, use a one-time code (“Forgot the password?”). If it was not someone from the centre, tell Tri.",
+      });
+    } catch {
+      // the log line above still says it
     }
-    await new Promise<void>((resolve) => setTimeout(resolve, o.floodDelayMs ?? 1500));
   };
   const token = ensureToken(o.tokenFile);
   /** The CSRF value of a browser signed in with the token (link or cookie, this machine only): bound to the token. */
@@ -248,15 +243,18 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       const next = safeNext(form.get("next"));
       const waitText = (d: Date): T => LOGIN.wait(formatVn(d, "vi").slice(0, 5));
       if (forgot) {
-        // The one-time code has its own limit, never touched by password failures. A valid code always works: it is
-        // a secret printed on the machine and good for 15 minutes, so the owner always has a way back in.
+        // The one-time code has its own limit, never touched by password attempts: the owner's way back in.
         const pw = form.get("password") ?? "";
         const problem = passwordProblem(pw, form.get("again") ?? "");
         if (problem) return show(400, PASSWORD_PROBLEM[problem]);
+        const blocked = codeLimit.blockedUntil(address, clock.now());
+        if (blocked) return show(429, waitText(blocked));
+        if (!codeLimit.take(clock.now())) {
+          onFlood();
+          return show(429, LOGIN.busy);
+        }
         if (!passwords.useResetCode(form.get("code") ?? "", clock.now())) {
-          const blocked = codeLimit.blockedUntil(address, clock.now());
-          if (blocked) return show(429, waitText(blocked));
-          await onFailure(codeLimit.failed(address, clock.now()));
+          codeLimit.failed(address, clock.now());
           log.warn({ address }, "dashboard reset code refused");
           return show(401, LOGIN.badCode);
         }
@@ -269,8 +267,12 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       }
       const blocked = limit.blockedUntil(address, clock.now());
       if (blocked) return show(429, waitText(blocked), next);
+      if (!limit.take(clock.now())) {
+        onFlood();
+        return show(429, LOGIN.busy, next);
+      }
       if (!passwords.isSet() || !passwords.verify(form.get("password") ?? "")) {
-        await onFailure(limit.failed(address, clock.now()));
+        limit.failed(address, clock.now());
         log.warn({ address }, "dashboard sign-in refused");
         return show(401, passwords.isSet() ? LOGIN.wrong : undefined, next);
       }
