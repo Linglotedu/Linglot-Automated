@@ -326,6 +326,7 @@ with `git revert`, which becomes a new release. The repo is public: the machine 
 - Design: `docs/design/` (three documents; "As built" notes mark where reality differs).
 - Phase 0 plan: `docs/plans/2026-12-18-phase-0-base-platform.md`.
 - Phase 1 plan (the weekly rhythm: timetables, staff, teacher checks, weekly plan, reminders, meetings): `docs/plans/2026-12-19-phase-1-rhythm.md`; its spec is `docs/design/2026-12-18-feature-architecture.md`. The guides' section "Giai đoạn 1: nhịp tuần" / "Phase 1: the weekly rhythm" tells cô Hà the order to switch the features on.
+- Phase 2 plan (tracking and conversations): `docs/plans/2026-12-20-phase-2-tracking.md`; its top-down spec, what people say to Vinh and which tool answers, is `docs/design/2026-12-20-vinh-scenarios.md`.
 - Feature docs: `docs/features/`. Rules of the centre: `docs/reference/`.
 - Guides for cô Hà (Vietnamese, primary): [cài đặt](docs/huong-dan/cai-dat.md), [dùng hằng ngày](docs/huong-dan/su-dung.md),
   [cập nhật](docs/huong-dan/cap-nhat.md), [sự cố](docs/huong-dan/su-co.md),
