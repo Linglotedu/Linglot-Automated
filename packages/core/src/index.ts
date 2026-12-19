@@ -55,6 +55,7 @@ export * from "./workflows/engine.js";
 export * from "./pipeline/settings.js";
 export * from "./pipeline/relevance.js";
 export * from "./pipeline/pipeline.js";
+export * from "./pipeline/chat.js";
 export * from "./alerts/sinks.js";
 export * from "./alerts/alerts.js";
 export * from "./alerts/alert-template.js";

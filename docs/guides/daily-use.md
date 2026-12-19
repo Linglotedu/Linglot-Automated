@@ -318,6 +318,23 @@ Details: [how Vinh behaves](../design/2026-12-19-vinh-conduct.md).
 - **Tone**: easy-going with staff; polite and professional with parents; firm with students, with a light tease now and
   then, never about grades or weaknesses in front of others.
 
+### Chatting with Vinh
+
+Name Vinh, tag @Linglot or write to him directly to greet him, thank him or ask how he is ("cảm ơn Vinh nhé", "what are
+you up to, Vinh?"): Vinh answers with one or two short, natural sentences, as a busy staff member (always in the middle
+of some centre work, "I'll eat later"). Staff talking to each other in the control group without calling Vinh get no
+reply from him.
+
+- A question that needs information (a schedule, a fee, a grade, homework, a day off) that no command answers: Vinh only
+  says "Let me check and get back to you" and posts an alert in the control group so a person answers. Vinh never makes
+  up information or promises anything (refunds, schedule changes, days off).
+- Vinh does not chat when the real person typed in that conversation in the last 10 minutes, while sending is stopped,
+  in quiet hours towards parents, or when the AI is unavailable. Per chat: at most one line every 2 minutes and 20 a day.
+- For now Vinh chats only in the control group, the test group and staff direct messages; class and family groups follow
+  with the parent-facing features.
+- To switch it off or adjust it: **Settings**, scope **chat** ("Vinh makes small talk", time between two lines, lines per
+  day, longest reply).
+
 ## Answering #A codes (approvals)
 
 Everything that needs approval gets a code such as **#A1** or **#A2**. In the group you approve in one of three ways:

@@ -56,6 +56,11 @@ export type NaturalInput = {
   startsWithName?: boolean;
   /** How to sound to this reader (`toneFor` in i18n/tone.ts), for any text the model writes. */
   tone?: string;
+  /**
+   * Casual conversation is possible here (setting `chat.enabled` and a thread the account speaks in): the model may answer
+   * `chat`, and an empty action list does not stop the call. Without it a `chat` answer counts as `none`.
+   */
+  chat?: boolean;
 };
 
 export type AddressMode = "direct" | "named" | "strict" | "quiet";
@@ -74,6 +79,12 @@ export type NaturalOutcome =
   /** A sincere question whether this is automated ("em là bot à?"): the account stays silent and a person answers. */
   | { kind: "human" }
   /**
+   * Conversation aimed at the account's person (a greeting, thanks, small talk about himself). `facts`: it asks for
+   * information or a decision no command gives (a schedule, a fee, a grade, homework, a date, an exception): the account
+   * answers only "I'll check and get back to you" and a person is alerted; never a made-up answer.
+   */
+  | { kind: "chat"; facts: boolean; confidence: number }
+  /**
    * Not a command (chat, out of scope, not aimed at the account, invalid answer). `addressed` when the model judged a
    * message that only named the account to be aimed at it (it then gets the same reply as a tagged one).
    */
@@ -81,9 +92,11 @@ export type NaturalOutcome =
 
 /** What the model must answer. Anything else is not understood. */
 export const intentReplySchema = z.object({
-  kind: z.enum(["action", "clarify", "none", "human"]),
+  kind: z.enum(["action", "clarify", "none", "human", "chat"]),
   /** Is the message aimed at the account's person (Vinh) at all, or only mentioning the name (the city, another Vinh)? */
   addressed: z.boolean().nullish(),
+  /** For `chat`: the message asks for information or a decision the account does not have (schedule, fee, grade, date, an exception). */
+  facts: z.boolean().nullish(),
   action: z.string().nullish(),
   args: z.record(z.string(), z.unknown()).nullish(),
   confidence: z.number().min(0).max(1),
@@ -136,6 +149,8 @@ export function gate(outcome: NaturalOutcome, reply: Pick<IntentReply, "addresse
   if (reply.addressed !== true) return { kind: "none" };
   if (outcome.kind === "none") return mode === "named" ? { kind: "none", addressed: true } : outcome;
   if (outcome.kind === "human" || mode === "named") return outcome;
+  // Conversation in untagged control-room talk only when the model is sure it is aimed at the person.
+  if (outcome.kind === "chat") return mode === "strict" || outcome.confidence >= run ? outcome : { kind: "none" };
   // Untagged control-room talk may only get a read-only answer: a side effect said to a colleague ("hủy hết đi em") is
   // never read back for a 'đúng' that may be meant for someone else. The person tags or names Vinh for that.
   const sure = (outcome.kind === "run" || (outcome.kind === "confirm" && mode === "strict")) && outcome.confidence >= run;
@@ -237,7 +252,7 @@ export class NaturalResolver {
   }
 
   /** The context the model gets besides the message: the time, the role, the thread kind and the allowed actions. */
-  static context(input: Pick<NaturalInput, "roles" | "threadKind" | "mode" | "persona" | "startsWithName" | "tone">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
+  static context(input: Pick<NaturalInput, "roles" | "threadKind" | "mode" | "persona" | "startsWithName" | "tone" | "chat">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
     const list = actions.map((a) => {
       const desc = a.info.description ?? a.label;
       return {
@@ -256,6 +271,7 @@ export class NaturalResolver {
       `Thread: ${input.threadKind}`,
       `Addressing: ${ADDRESSING[input.mode ?? "direct"]}${input.startsWithName ? "; the message starts with the name" : ""}`,
       ...(input.tone ? [`Tone: ${input.tone}`] : []),
+      `Conversation (kind "chat") possible here: ${input.chat === true ? "yes" : "no (answer none for conversation)"}`,
       `Actions (choose only from these): ${JSON.stringify(list)}`,
     ].join("\n");
   }
@@ -265,7 +281,7 @@ export class NaturalResolver {
     const s = this.d.settings();
     if (!s.enabled) return null;
     const actions = this.catalogue(input.allowed);
-    if (actions.length === 0 || input.text.trim() === "") return null;
+    if ((actions.length === 0 && input.chat !== true) || input.text.trim() === "") return null;
 
     let reply: IntentReply;
     try {
@@ -279,10 +295,13 @@ export class NaturalResolver {
       return null;
     }
 
-    const outcome = gate(this.decide(input.text, reply, actions, s), reply, input.mode ?? "direct", s.run);
+    const decided = this.decide(input.text, reply, actions, s);
+    const outcome = gate(decided.kind === "chat" && input.chat !== true ? { kind: "none" } : decided, reply, input.mode ?? "direct", s.run);
     const action = "action" in outcome ? outcome.action : (reply.action ?? undefined);
-    this.d.record?.({ kind: reply.kind, ...(action ? { action } : {}), confidence: reply.confidence, outcome: outcome.kind });
-    this.d.log.info({ kind: reply.kind, action, confidence: reply.confidence, outcome: outcome.kind }, "natural-language command resolved");
+    // A conversation that asks for facts is recorded apart: it is answered "I'll check" and handed to a person.
+    const result = outcome.kind === "chat" && outcome.facts ? "chat-check" : outcome.kind;
+    this.d.record?.({ kind: reply.kind, ...(action ? { action } : {}), confidence: reply.confidence, outcome: result });
+    this.d.log.info({ kind: reply.kind, action, confidence: reply.confidence, outcome: result }, "natural-language command resolved");
     return outcome;
   }
 
@@ -305,6 +324,7 @@ export class NaturalResolver {
   decide(text: string, reply: IntentReply, actions: { info: ActionInfo; label: Bi; example?: Bi; intent?: IntentInfo }[], s: Pick<NaturalSettings, "run" | "ask">): NaturalOutcome {
     if (reply.kind === "none") return { kind: "none" };
     if (reply.kind === "human") return { kind: "human" };
+    if (reply.kind === "chat") return { kind: "chat", facts: reply.facts === true, confidence: reply.confidence };
     if (reply.kind === "clarify" || reply.confidence < s.ask) return { kind: "clarify" };
     const hit = actions.find((a) => a.info.id === reply.action);
     if (!hit) return { kind: "none" };
