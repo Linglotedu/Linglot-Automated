@@ -45,9 +45,20 @@ export class Ledger {
     };
   }
 
-  spentSince(since: string): number {
-    const row = this.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM ai_calls WHERE at >= ?").get(since) as { total: number };
+  /** What was spent since `since` (ISO time), by every feature or by one. */
+  spentSince(since: string, feature?: string): number {
+    const row = (
+      feature === undefined
+        ? this.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM ai_calls WHERE at >= ?").get(since)
+        : this.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS total FROM ai_calls WHERE at >= ? AND feature = ?").get(since, feature)
+    ) as { total: number };
     return row.total;
+  }
+
+  /** What each feature spent since `since`; features without a call are absent. */
+  spentByFeatureSince(since: string): Record<string, number> {
+    const rows = this.db.prepare("SELECT feature, SUM(cost_usd) AS total FROM ai_calls WHERE at >= ? GROUP BY feature ORDER BY feature").all(since) as { feature: string; total: number }[];
+    return Object.fromEntries(rows.map((r) => [r.feature, r.total]));
   }
 
   alertRaised(period: string): boolean {

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { biMessage, biText, defineAction, type Bi, type OutboxSettings } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import {
-  alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
+  aiSpendText, alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
   stopSendingText, targetsAllowed, threadKindOf, TRIAL_REFUSAL, viewOf, WRONG_PLACE, type Ctx, type ReplyTo,
 } from "./engine.js";
 
@@ -47,6 +47,24 @@ export const sentTodayAction = defineAction({
     const ctx = needCtx(actx);
     if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
     return Promise.resolve(answer(actx, sentTodayText(ctx, a.classId)));
+  },
+});
+
+/** "Chi phí AI tháng này?": a read of the AI gateway's ledger, never a call to a provider. */
+export const aiSpendAction = defineAction({
+  id: "ai.spend",
+  examples: [{ vi: "chi phí AI tháng này bao nhiêu rồi em?", en: "how much has AI cost this month?" }],
+  feature: FEATURE_ID,
+  description: { vi: "Cho biết chi phí AI tháng này so với giới hạn tháng, hôm nay, và của từng tính năng.", en: "Shows this month's AI spending against the monthly limit, today's, and each feature's." },
+  readOnly: true,
+  args: z.object({ nonce }),
+  permission: [...PERMISSION],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run(actx) {
+    const ctx = needCtx(actx);
+    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
+    return Promise.resolve(answer(actx, aiSpendText(ctx)));
   },
 });
 
@@ -281,6 +299,6 @@ export const resumeSendAction = defineAction({
 });
 
 export const controlRoomActions = [
-  statusAction, sentTodayAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, cancelHeldAction, stopSendingAction, resumeSendingAction,
+  statusAction, sentTodayAction, aiSpendAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, cancelHeldAction, stopSendingAction, resumeSendingAction,
   resumeSendAction,
 ];

@@ -35,6 +35,19 @@ const commands: RuleIntent[] = [
     guess: () => ({ nonce: randomUUID() }),
   },
   {
+    action: "ai.spend",
+    feature: FEATURE_ID,
+    patterns: [
+      /^\s*(chi phi|tien) ai( thang nay)?( (la )?bao nhieu( roi)?)?( (em|vinh) oi| a| em| nhi)?[\s.?!]*$/,
+      /^\s*(how much (has|did) (the )?ai cost( this month)?|ai (spending|spend|cost)( this month)?)[\s.?!]*$/,
+    ],
+    args: () => ({ nonce: randomUUID() }),
+    label: { vi: "Chi phí AI tháng này", en: "AI spending this month" },
+    example: { vi: "chi phí AI tháng này", en: "AI spending this month" },
+    triggers: ["chi phi ai thang nay", "chi phi ai", "ai spending", "ai cost this month"],
+    guess: () => ({ nonce: randomUUID() }),
+  },
+  {
     action: "control.broadcast",
     feature: FEATURE_ID,
     patterns: [/^\s*gui (cac )?nhom (.+?):\s*([\s\S]+)$/, /^\s*send to (the )?groups? (.+?):\s*([\s\S]+)$/],

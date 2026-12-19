@@ -102,6 +102,10 @@ export type FeatureCtx<S = unknown> = {
   };
   /** Reads anywhere; writes only to `f_<id>_` tables. */
   db: FeatureDb;
+  /**
+   * The AI gateway. `ai.spend()` reads this month's spending (total, per feature, today) against the cap; a feature with
+   * a share in `ai.featureMonthlyUsd` is refused (`AiBudgetError`, period "feature") once its share is used up.
+   */
   ai: AiClient;
   ask: AskPort;
   directory: Directory;

@@ -1,5 +1,5 @@
 import type { z } from "zod";
-import type { AiCallOpts, AiClient, AiInput, Tier } from "@linglot/core";
+import type { AiCallOpts, AiClient, AiInput, AiSpend, Tier } from "@linglot/core";
 
 type Matcher = RegExp | ((input: AiInput) => boolean);
 type Rule = { match: Matcher; out: unknown };
@@ -20,6 +20,7 @@ export class FakeAi implements AiClient {
   calls: FakeAiCall[] = [];
   private rules: Rule[] = [];
   private failure: Error | undefined;
+  private spent: AiSpend = { monthUsd: 0, capUsd: 30, byFeature: {}, dayUsd: 0 };
 
   reply(match: Matcher, out: unknown): this {
     this.rules.push({ match, out });
@@ -36,6 +37,16 @@ export class FakeAi implements AiClient {
   recover(): this {
     this.failure = undefined;
     return this;
+  }
+
+  /** What `spend()` reports from now on (nothing spent, a US$30 cap, until set). */
+  setSpend(s: Partial<AiSpend>): this {
+    this.spent = { ...this.spent, ...s };
+    return this;
+  }
+
+  spend(): AiSpend {
+    return { ...this.spent, byFeature: { ...this.spent.byFeature } };
   }
 
   /** The health check the bot runs every hour, like the AI gateway's (not recorded in `calls`). */

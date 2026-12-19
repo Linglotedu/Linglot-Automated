@@ -111,6 +111,7 @@ Nhóm điều hành là nhóm Zalo đã chọn ở trang Cài đặt (ô "Nhóm 
 |---|---|---|
 | Xem tình hình bot | `Trạng thái` hoặc `Tình hình bot` | `Status` hoặc `Bot status` |
 | Xem bot đã gửi gì | `Đã gửi gì hôm nay` (thêm `lớp B1.7` nếu muốn) | `What was sent today` (thêm `class B1.7`) |
+| Xem chi phí AI tháng này | `Chi phí AI tháng này` | `AI spending this month` |
 | Gửi thông báo | `Gửi các nhóm B1.7, B2.2: nội dung` | `Send to groups B1.7, B2.2: message` |
 | Bỏ tin đang giữ | `Hủy tin giữ` | `Cancel held` |
 | Dừng ngay mọi tin bot đang gửi | `Dừng gửi` | `Stop sending` |

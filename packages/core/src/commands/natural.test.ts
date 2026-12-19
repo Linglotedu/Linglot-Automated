@@ -55,6 +55,9 @@ class StubAi implements AiClient {
   classify<K extends string>(): Promise<{ choice: K; confidence: number }> {
     return Promise.reject(new Error("not used"));
   }
+  spend() {
+    return { monthUsd: 0, capUsd: 30, byFeature: {}, dayUsd: 0 };
+  }
 }
 
 /** A clock whose timers fire only when `fire()` is called. */

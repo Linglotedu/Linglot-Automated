@@ -90,6 +90,7 @@ const FEATURE_NAMES: Record<string, Bi> = {
   "core-ask": { vi: "xin duyệt", en: "approval requests" },
   "control-room": { vi: "phòng điều khiển", en: "control room" },
   "group-registry": { vi: "sổ nhóm Zalo", en: "group registry" },
+  grading: { vi: "chấm bài", en: "grading" },
 };
 const featureName = (id: string): Bi => FEATURE_NAMES[id] ?? same(id);
 /** "sổ nhóm Zalo: 30 tin" / "group registry: 30 messages". */
@@ -282,6 +283,23 @@ export function sentTodayText(ctx: Ctx, classId: string | undefined): Bi {
       : { vi: `Hôm nay (${day}) {{me}} đã gửi ${total} tin:`, en: `Today (${day}) I sent ${total} message${total === 1 ? "" : "s"}:` },
     lines,
   });
+}
+
+// --- AI spending ---------------------------------------------------------------------------------------------------------
+
+const usd = (n: number): string => n.toFixed(2);
+
+/** "Chi phí AI tháng này?": this month's AI spending against the cap, today's, and each feature's (largest first). */
+export function aiSpendText(ctx: Ctx): Bi {
+  const s = ctx.ai.spend();
+  const p = vnParts(ctx.clock.now());
+  const month = `${String(p.m).padStart(2, "0")}/${p.y}`;
+  const percent = s.capUsd > 0 ? Math.round((100 * s.monthUsd) / s.capUsd) : 0;
+  const lines = Object.entries(s.byFeature)
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([f, v]) => { const name = featureName(f); return { vi: `${name.vi}: ${usd(v)} USD`, en: `${name.en}: ${usd(v)} USD` }; });
+  return render(ctx, "ai-spend", { month, spent: usd(s.monthUsd), cap: usd(s.capUsd), percent, day: usd(s.dayUsd), lines });
 }
 
 // --- broadcast targets ---------------------------------------------------------------------------------------------------

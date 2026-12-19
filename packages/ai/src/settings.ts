@@ -38,6 +38,8 @@ export const aiSettingsSchema = z.object({
   maxImageBytes: z.number().int().min(1),
   dailyUsd: z.number().positive(),
   monthlyUsd: z.number().positive(),
+  /** A feature's own most per Vietnam month (USD), inside `monthlyUsd`; a feature not named has no share of its own. */
+  featureMonthlyUsd: z.record(z.string().min(1), z.number().positive()),
   timeoutMs: z.number().int().min(1),
   maxTokens: z.number().int().min(1),
   temperature: z.number().min(0).max(2),
@@ -83,6 +85,8 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   maxImageBytes: 10_000_000,
   dailyUsd: 1,
   monthlyUsd: 30,
+  // Grading reads photos with the vision tier; its share keeps US$10 a month for everything else (F-9).
+  featureMonthlyUsd: { grading: 20 },
   timeoutMs: 30000,
   maxTokens: 1024,
   temperature: 0.7,
@@ -94,6 +98,7 @@ export function registerAiSettings(registry: SettingsRegistry): void {
       providers: { labelVi: "Nhà cung cấp AI (địa chỉ, mẫu, tên khoá)", labelEn: "AI providers (address, model, key name)", edit: "readonly" },
       dailyUsd: { labelVi: "Chi phí AI tối đa mỗi ngày (USD)", labelEn: "Most AI spending per day (USD)", edit: "readonly" },
       monthlyUsd: { labelVi: "Chi phí AI tối đa mỗi tháng (USD)", labelEn: "Most AI spending per month (USD)", edit: "readonly" },
+      featureMonthlyUsd: { labelVi: "Chi phí AI tối đa mỗi tháng của từng tính năng (USD)", labelEn: "Most AI spending per month for each feature (USD)", edit: "readonly" },
     },
   });
 }

@@ -107,6 +107,7 @@ In any other group the bot does not answer commands.
 |---|---|---|
 | See how the bot is doing | `Trạng thái` or `Tình hình bot` | `Status` or `Bot status` |
 | See what was sent | `Đã gửi gì hôm nay` (add `lớp B1.7` if you like) | `What was sent today` (add `class B1.7`) |
+| See this month's AI spending | `Chi phí AI tháng này` | `AI spending this month` |
 | Send an announcement | `Gửi các nhóm B1.7, B2.2: nội dung` | `Send to groups B1.7, B2.2: message` |
 | Drop a held message | `Hủy tin giữ` | `Cancel held` |
 | Stop at once everything the bot is sending | `Dừng gửi` | `Stop sending` |

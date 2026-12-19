@@ -152,6 +152,32 @@ describe("control-room: what was sent today", () => {
   });
 });
 
+describe("control-room: AI spending", () => {
+  it("answers 'chi phí AI tháng này?' with the month against the cap, today and each feature, largest first", async () => {
+    const t = await start();
+    t.ai.setSpend({ monthUsd: 7.4, capUsd: 30, dayUsd: 0.62, byFeature: { "core-chat": 2.3, grading: 5.1 } });
+    await t.say(CONTROL, BQL, "chi phí AI tháng này?");
+    await t.say(BQL, BQL, "AI spending this month", { threadKind: "user" });
+    await t.flush();
+    const reply = textsTo(t, CONTROL).at(-1) ?? "";
+    expect(reply).toContain("Chi phí AI tháng 12/2026: 7.40 trong 30.00 USD (25%). Hôm nay: 0.62 USD.");
+    expect(reply.indexOf("chấm bài: 5.10 USD")).toBeLessThan(reply.indexOf("core-chat: 2.30 USD"));
+    expect(reply).toContain("AI spending in 12/2026: 7.40 of 30.00 USD (25%).");
+    expect(textsTo(t, BQL).at(-1)).toContain("Chi phí AI tháng 12/2026");
+    expect(t.ai.calls).toHaveLength(0);
+  });
+
+  it("refuses someone who is not BQL", async () => {
+    const t = await start();
+    dir().grantRole(OUTSIDER, "staff");
+    await t.say(CONTROL, OUTSIDER, "chi phí AI tháng này");
+    await t.flush();
+    const replies = textsTo(t, CONTROL);
+    expect(replies).toHaveLength(1);
+    expect(replies[0]).not.toContain("USD");
+  });
+});
+
 describe("control-room: broadcast", () => {
   const BODY = "Mai cả lớp nghỉ học, thứ Tư học bù nhé.";
 

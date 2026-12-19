@@ -91,39 +91,55 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     }
   }
 
-  function assertBudget(s: AiSettings, essential: boolean | undefined): void {
-    if (essential === true) return;
+  /** The calling feature's share of the month, when `ai.featureMonthlyUsd` gives it one. */
+  const shareOf = (s: AiSettings, feature: string): number | undefined => (Object.hasOwn(s.featureMonthlyUsd, feature) ? s.featureMonthlyUsd[feature] : undefined);
+
+  /** The month cap and a feature's share hold for every call; an essential call passes only the day cap. */
+  function assertBudget(s: AiSettings, o: AiCallOpts): void {
     const { day, month } = ledger.periods();
-    const daySpent = ledger.spentSince(day.since);
-    if (daySpent >= s.dailyUsd) throw new AiBudgetError("day", daySpent, s.dailyUsd);
     const monthSpent = ledger.spentSince(month.since);
     if (monthSpent >= s.monthlyUsd) throw new AiBudgetError("month", monthSpent, s.monthlyUsd);
+    const share = shareOf(s, o.feature);
+    if (share !== undefined) {
+      const featureSpent = ledger.spentSince(month.since, o.feature);
+      if (featureSpent >= share) throw new AiBudgetError("feature", featureSpent, share, o.feature);
+    }
+    if (o.essential === true) return;
+    const daySpent = ledger.spentSince(day.since);
+    if (daySpent >= s.dailyUsd) throw new AiBudgetError("day", daySpent, s.dailyUsd);
   }
 
-  async function warnAt80(s: AiSettings): Promise<void> {
+  async function warnAt80(s: AiSettings, feature: string): Promise<void> {
     const { day, month } = ledger.periods();
     const checks = [
-      { period: day, spent: ledger.spentSince(day.since), cap: s.dailyUsd, vi: "hôm nay", en: "today" },
-      { period: month, spent: ledger.spentSince(month.since), cap: s.monthlyUsd, vi: "tháng này", en: "this month" },
+      { period: day.key, alertKey: "ai-budget-80", spent: ledger.spentSince(day.since), cap: s.dailyUsd, vi: "Chi phí AI hôm nay", en: "AI spending today" },
+      { period: month.key, alertKey: "ai-budget-80", spent: ledger.spentSince(month.since), cap: s.monthlyUsd, vi: "Chi phí AI tháng này", en: "AI spending this month" },
     ];
+    const share = shareOf(s, feature);
+    if (share !== undefined) {
+      checks.push({
+        period: `feature:${feature}:${month.key}`, alertKey: `ai-budget-80:${feature}`, spent: ledger.spentSince(month.since, feature), cap: share,
+        vi: `Chi phí AI tháng này của tính năng “${feature}”`, en: `AI spending this month by the feature “${feature}”`,
+      });
+    }
     for (const c of checks) {
-      if (c.spent < 0.8 * c.cap || ledger.alertRaised(c.period.key)) continue;
+      if (c.spent < 0.8 * c.cap || ledger.alertRaised(c.period)) continue;
       await deps.events.emit("alert.raised", {
         level: "warn",
-        key: "ai-budget-80",
+        key: c.alertKey,
         titleVi: "Chi phí AI sắp chạm giới hạn",
-        detailVi: `Chi phí AI ${c.vi} đã dùng ${c.spent.toFixed(2)} trong ${c.cap.toFixed(2)} USD (từ 80%).`,
+        detailVi: `${c.vi} đã dùng ${c.spent.toFixed(2)} trong ${c.cap.toFixed(2)} USD (từ 80%).`,
         titleEn: "AI spending is close to its limit",
-        detailEn: `AI spending ${c.en} is ${c.spent.toFixed(2)} of ${c.cap.toFixed(2)} USD (80% or more).`,
+        detailEn: `${c.en} is ${c.spent.toFixed(2)} of ${c.cap.toFixed(2)} USD (80% or more).`,
       });
-      ledger.markAlertRaised(c.period.key);
+      ledger.markAlertRaised(c.period);
     }
   }
 
   /** A failing alert must never cost the caller a paid answer. */
-  async function warnSafely(s: AiSettings): Promise<void> {
+  async function warnSafely(s: AiSettings, feature: string): Promise<void> {
     try {
-      await warnAt80(s);
+      await warnAt80(s, feature);
     } catch (e) {
       deps.log.warn({ err: e }, "Could not raise the AI budget warning");
     }
@@ -137,7 +153,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
   async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }): Promise<string> {
     const s = cfg();
-    assertBudget(s, o.essential);
+    assertBudget(s, o);
     const candidates = providersForTier(s.providers, tier);
     const errors: string[] = [];
     let tried = 0;
@@ -169,7 +185,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         }
         breaker.recordSuccess(p.name);
         ledger.record({ ...row, inputTokens, outputTokens, costUsd, ok: true, ...(correlationId ? { correlationId } : {}) });
-        await warnSafely(s);
+        await warnSafely(s, o.feature);
         return text;
       } catch (e) {
         const msg = describe(e);
@@ -248,6 +264,11 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const schema = z.object({ choice: z.enum(options as [K, ...K[]]), confidence: z.number().min(0).max(1) });
       const hint = `Choose exactly one of: ${options.map((x) => JSON.stringify(x)).join(", ")}. Reply with JSON only: {"choice": <one option>, "confidence": <number from 0 to 1>}.`;
       return structured(schema, input, o, hint);
+    },
+
+    spend() {
+      const { day, month } = ledger.periods();
+      return { monthUsd: ledger.spentSince(month.since), capUsd: cfg().monthlyUsd, byFeature: ledger.spentByFeatureSince(month.since), dayUsd: ledger.spentSince(day.since) };
     },
 
     async status() {
