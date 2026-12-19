@@ -1,0 +1,294 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { biMessage, biText, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef } from "@linglot/core";
+import { zClassId } from "../../src/class-id.js";
+import { answerCase, codeOf, handOff, lastMessagesOf, relay, whenOf, whereOf } from "../../src/conversation/handoff.js";
+import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
+import { FEATURE_ID, WHAT, unansweredLines, type Ctx } from "./engine.js";
+import type { HandoffSettings } from "./settings.js";
+
+const nonce = z.string().min(1).default(() => randomUUID());
+const HOUR = 3_600_000;
+
+function needCtx(actx: ActionCtx): Ctx {
+  const ctx = actx.feature as Ctx | undefined;
+  if (!ctx) throw new Error("handoff actions need their feature context");
+  return ctx;
+}
+
+const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
+const MANAGEMENT_ROLES = new Set(["admin", "bql", "chuyen_mon"]);
+
+// --- family.notice ---------------------------------------------------------------------------------------------------------
+
+const NOTICE_KINDS = ["absence", "excuse", "extension", "dispute", "question"] as const;
+type NoticeKindArg = (typeof NOTICE_KINDS)[number];
+const TOPICS = ["homework", "grades", "teaching", "progress", "other"] as const;
+
+const noticeArgs = z.object({
+  kind: z.enum(NOTICE_KINDS),
+  /** The family member's own words, unchanged. */
+  text: z.string().min(1).max(1000),
+  /** For a question: what it is about, so the right person is asked (default: teaching, the class's GV). */
+  topic: z.enum(TOPICS).optional(),
+  nonce,
+});
+type NoticeArgs = z.infer<typeof noticeArgs>;
+
+/** The reply to the family for each kind; a question gets the holding line (handoff's `holding`). */
+const REPLY: Record<Exclude<NoticeKindArg, "question">, string> = {
+  absence: "noticed-absence",
+  excuse: "noticed-excuse",
+  extension: "noticed-extension",
+  dispute: "noticed-dispute",
+};
+
+/**
+ * What a family tells Vinh in its own group: recorded, the class's TA and GV told by direct message. An absence or excuse
+ * pauses the child's nudges for `pauseHours` (not in trial mode: a draft never changes what another feature does). An
+ * extension request, a dispute or a question is handed to a person with a code, and their answer is relayed. Nothing is
+ * granted or decided here.
+ */
+function familyNotice(actx: ActionCtx, a: NoticeArgs): ActionResult {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  if (r.kind !== "person") return {};
+  const child = ctx.pack.families.childOf(r.threadId);
+  // Only in the family's own confirmed group: the child comes from the group, never from the words.
+  if (!child) return {};
+  const now = ctx.clock.now();
+  const s = ctx.settings.get<HandoffSettings>(child.classId);
+  const notice = ctx.pack.notices.add({ kind: a.kind, threadId: r.threadId, studentId: child.studentId, classId: child.classId, senderId: r.zaloId, text: a.text, at: now });
+  if (a.kind === "absence" || a.kind === "excuse") {
+    let until: Date | undefined;
+    if (s.pauseHours > 0 && actx.mode !== "shadow") {
+      until = new Date(now.getTime() + s.pauseHours * HOUR);
+      ctx.pack.families.pause(child.studentId, until, "handoff", a.kind);
+    }
+    const told = ctx.templates.both("notice", {
+      what: WHAT[a.kind],
+      where: whereOf(ctx, r.threadId, child.classId, child.studentId),
+      at: whenOf(now),
+      text: a.text,
+      paused: until !== undefined,
+      until: until === undefined ? "" : whenOf(until),
+    });
+    for (const person of ctx.pack.people.route("homework", child.classId)) {
+      actx.send({ threadId: person, threadKind: "user", ...biText(told) }, { idempotencyKey: `handoff:notice:${child.classId}:${notice.id}:${person}`, priority: 1 });
+    }
+    return biMessage(ctx.templates.both(REPLY[a.kind], {}));
+  }
+  const h = handOff(ctx, {
+    threadId: r.threadId,
+    topic: a.kind === "question" ? (a.topic ?? "teaching") : "homework",
+    classId: child.classId,
+    text: a.text,
+    lastMessages: lastMessagesOf(ctx, r.threadId, s.contextMessages, now),
+    studentId: child.studentId,
+    what: WHAT[a.kind],
+    sourceKey: `notice:${notice.id}`,
+  });
+  if (a.kind === "question") return h.holding ? biMessage(h.holding) : {};
+  return biMessage(ctx.templates.both(REPLY[a.kind], {}));
+}
+
+export const familyNoticeAction = defineAction({
+  id: "family.notice",
+  feature: FEATURE_ID,
+  family: "notice",
+  noConfirm: true,
+  reach: "thread",
+  permission: ["everyone"],
+  description: {
+    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin gia hạn nộp bài), dispute (nói con đã nộp mà vẫn bị ghi thiếu), question (câu hỏi mà công cụ khác không trả lời được: dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại, báo GV/TA và trả lời một câu; không bao giờ tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
+    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks for more time), dispute (says the work was handed in but is marked missing), question (anything no other tool answers: a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. topic (question only): homework, grades, teaching, progress or other. Vinh records it, tells the GV/TA and replies one line; never grants, extends or promises anything. Not for fees or complaints.",
+  },
+  examples: [
+    { vi: "Tối nay cháu ốm, xin nghỉ buổi học ạ.", en: "My child is ill tonight and will miss the lesson." },
+    { vi: "Cháu đi thi nên tuần này nộp muộn được không ạ?", en: "She has exams; can she hand in late this week?" },
+    { vi: "Cháu nộp bài rồi mà sao vẫn báo thiếu?", en: "He did hand it in, why is it still missing?" },
+    { vi: "Thứ 6 này cô có dạy bù buổi nghỉ không ạ?", en: "Will the teacher make up the missed lesson this Friday?" },
+  ],
+  verbatim: ["text"],
+  args: noticeArgs,
+  idempotencyKey: (a: NoticeArgs) => a.nonce,
+  run: (actx: ActionCtx, a: NoticeArgs) => Promise.resolve(familyNotice(actx, a)),
+});
+
+// --- handoff.answer --------------------------------------------------------------------------------------------------------
+
+const answerArgs = z.object({
+  /** The number of the case (#H3 → 3). */
+  code: z.coerce.number().int().min(1),
+  /** The answer, word for word: it goes to the family unchanged. */
+  text: z.string().min(1).max(1500),
+  nonce,
+});
+type AnswerArgs = z.infer<typeof answerArgs>;
+
+function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  if (r.kind !== "person") return Promise.resolve({});
+  const code = codeOf(a.code);
+  const out = answerCase(ctx, a.code, r.zaloId, a.text);
+  switch (out.kind) {
+    case "unknown":
+      return Promise.resolve(biMessage({ vi: `{{Me}} không thấy câu hỏi ${code}. {{You}} xem lại mã trong tin {{me}} gửi nhé.`, en: `I cannot find question ${code}. Please check the code in my message.` }));
+    case "not-asked":
+      return Promise.resolve(biMessage({ vi: `Câu hỏi ${code} {{me}} gửi cho người khác; chỉ người được hỏi hoặc ban quản lý trả lời được.`, en: `Question ${code} was sent to someone else; only the people asked or the management can answer it.` }));
+    case "already":
+      return Promise.resolve(
+        biMessage({
+          vi: `${code} đã được trả lời lúc ${whenOf(out.at)}. Muốn nhắn thêm cho gia đình, {{you}} gõ “nhắn gia đình <tên học viên> lớp <lớp>: <lời nhắn>”.`,
+          en: `${code} was already answered at ${whenOf(out.at)}. To tell the family more, type “tell the family of <student> in <class>: <message>”.`,
+        }),
+      );
+    case "voiceless":
+      return Promise.resolve(biMessage(ctx.templates.both("relay-voiceless", { where: out.where })));
+    case "relayed":
+      return Promise.resolve(biMessage(ctx.templates.both("relayed", { where: out.where, later: out.at !== undefined, at: out.at === undefined ? "" : whenOf(out.at) })));
+  }
+}
+
+export const handoffAnswerAction = defineAction({
+  id: "handoff.answer",
+  feature: FEATURE_ID,
+  // The answer goes only to the thread of a question Vinh routed to this very person, and the run refuses anyone who was
+  // not asked (or the management). So it is answered where the question arrived, the person's direct messages, like the
+  // answer to an ask: the typed code is the person's confirmation. Free words are still read back (not read-only), and a
+  // GV's role is held per class while the code names no class, so the permission is checked in the run.
+  reach: "read",
+  permission: ["everyone"],
+  noConfirm: true,
+  addressedOnly: true,
+  // Typed with its code only (the question says how): never offered to anyone in the guide or to the AI.
+  hiddenFromHelp: true,
+  description: {
+    vi: "Trả lời câu hỏi của gia đình mà {{me}} đã chuyển (mã #H…): lời trả lời được gửi nguyên văn vào nhóm của gia đình. code: số của mã (#H3 → 3); text: câu trả lời, nguyên văn.",
+    en: "Answer a family's question I passed on (code #H…): the answer goes to the family's group word for word. code: the number of the code (#H3 → 3); text: the answer, word for word.",
+  },
+  examples: [{ vi: "#H3 Có, thứ 6 lớp học bù lúc 20h", en: "#H3 Yes, the make-up lesson is on Friday at 20:00" }],
+  verbatim: ["text"],
+  args: answerArgs,
+  idempotencyKey: (a: AnswerArgs) => `${a.code}:${a.nonce}`,
+  run: (actx: ActionCtx, a: AnswerArgs) => answer(actx, a),
+});
+
+// --- family.relay ----------------------------------------------------------------------------------------------------------
+
+const relayArgs = z.object({ classId: zClassId, student: z.string().min(1).max(100), text: z.string().min(1).max(1500), nonce });
+type RelayArgs = z.infer<typeof relayArgs>;
+
+function familyRelay(actx: ActionCtx, a: RelayArgs): Promise<ActionResult> {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  if (r.kind !== "person") return Promise.resolve({});
+  if (!ctx.pack.classes.get(a.classId)) {
+    return Promise.resolve(biMessage({ vi: `{{Me}} không thấy lớp ${a.classId}. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé.`, en: `I cannot find class ${a.classId}. Please check the class code.` }));
+  }
+  const roster = ctx.pack.students.list(a.classId);
+  const m = matchStudent(a.student, roster.map((s) => ({ id: s.id, name: s.name })));
+  const student = m.id !== undefined && m.score >= DEFAULT_THRESHOLDS.apply ? roster.find((s) => s.id === m.id) : undefined;
+  if (!student) {
+    const close = [m.id, ...m.alternatives.map((x) => x.id)].flatMap((id) => roster.filter((s) => s.id === id).map((s) => s.name));
+    return Promise.resolve(
+      biMessage(
+        close.length > 0
+          ? { vi: `“${a.student}” trong lớp ${a.classId} có thể là: ${close.join(", ")}. {{You}} ghi rõ họ tên rồi gõ lại nhé; chưa có gì được gửi.`, en: `“${a.student}” in ${a.classId} could be: ${close.join(", ")}. Please type it again with the full name; nothing was sent.` }
+          : { vi: `{{Me}} không thấy bạn nào tên “${a.student}” trong danh sách lớp ${a.classId}; chưa có gì được gửi.`, en: `I cannot find anyone called “${a.student}” on the class list of ${a.classId}; nothing was sent.` },
+      ),
+    );
+  }
+  const family = ctx.pack.families.familyOf(student.id);
+  if (!family) {
+    return Promise.resolve(
+      biMessage({
+        vi: `${student.name} chưa có nhóm riêng nào được xác nhận (hoặc có nhiều hơn một), nên {{me}} chưa gửi gì. Nhờ ban quản lý xác nhận nhóm của gia đình ở sổ nhóm Zalo, hoặc {{you}} nhắn trực tiếp giúp {{me}}.`,
+        en: `${student.name} has no confirmed private group (or more than one), so I sent nothing. Ask the management to confirm the family's group in the group registry, or message the family directly.`,
+      }),
+    );
+  }
+  const where = whereOf(ctx, family.threadId, a.classId, student.id);
+  const sent = relay(ctx, { threadId: family.threadId, classId: a.classId, by: r.zaloId, text: a.text, key: `${FEATURE_ID}:relay:${a.classId}:${isoWeekVn(ctx.clock.now())}:${student.id}:${a.nonce}` });
+  if (!sent.ok) return Promise.resolve(biMessage(ctx.templates.both("relay-voiceless", { where })));
+  return Promise.resolve(biMessage(ctx.templates.both("relayed", { where, later: sent.at !== undefined, at: sent.at === undefined ? "" : whenOf(sent.at) })));
+}
+
+export const familyRelayAction = defineAction({
+  id: "family.relay",
+  feature: FEATURE_ID,
+  reach: "class",
+  permission: ["role:bql", "role:admin", "role:gv(own-class)", "role:ta(own-class)"],
+  description: {
+    vi: "Nhắn lời của thầy cô (nguyên văn) vào nhóm riêng đã được xác nhận của gia đình một học viên; Vinh chỉ thêm câu mở đầu. classId: mã lớp như B2.2; student: tên học viên, nguyên văn; text: lời nhắn, nguyên văn.",
+    en: "Send a teacher's words (word for word) to the confirmed private group of one student's family; Vinh only adds the opening. classId: a class code such as B2.2; student: the student's name, word for word; text: the message, word for word.",
+  },
+  examples: [
+    { vi: "nhắn gia đình Minh lớp B2.2: tuần này con làm bài tốt lắm", en: "tell the family of Minh in B2.2: great work this week" },
+  ],
+  verbatim: ["student", "text"],
+  grounded: ["classId"],
+  args: relayArgs,
+  scope: (a: RelayArgs) => a.classId,
+  idempotencyKey: (a: RelayArgs) => `${a.classId}:${a.nonce}`,
+  describeVi: (a: RelayArgs) => `Nhắn gia đình ${a.student} (lớp ${a.classId}): “${a.text}”`,
+  describeEn: (a: RelayArgs) => `Message the family of ${a.student} (${a.classId}): “${a.text}”`,
+  run: (actx: ActionCtx, a: RelayArgs) => familyRelay(actx, a),
+});
+
+// --- watch.unanswered ------------------------------------------------------------------------------------------------------
+
+const unansweredArgs = z.object({ classId: zClassId.optional(), nonce });
+type UnansweredArgs = z.infer<typeof unansweredArgs>;
+
+function unanswered(actx: ActionCtx, a: UnansweredArgs): Promise<ActionResult> {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  if (r.kind !== "person") return Promise.resolve({});
+  const roles = ctx.directory.rolesOf(r.zaloId);
+  if (!roles.some((x) => STAFF_ROLES.has(x.role))) return Promise.resolve({});
+  const everyClass = roles.some((x) => MANAGEMENT_ROLES.has(x.role));
+  const mine = new Set(ctx.pack.classes.list().map((c) => c.id).filter((id) => everyClass || ctx.pack.people.isStaffOf(r.zaloId, id)));
+  const classes = a.classId === undefined ? (everyClass ? undefined : mine) : new Set(mine.has(a.classId) ? [a.classId] : []);
+  const lines = unansweredLines(ctx, classes);
+  if (lines.length === 0) return Promise.resolve(biMessage(ctx.templates.both("unanswered-none", {})));
+  return Promise.resolve(biMessage(ctx.templates.both("unanswered", { count: lines.length, lines: lines.slice(0, 20) })));
+}
+
+const UNANSWERED = {
+  feature: FEATURE_ID,
+  readOnly: true,
+  noConfirm: true,
+  reach: "read" as const,
+  description: {
+    vi: "Những tin của phụ huynh, học viên chưa có ai trả lời và câu hỏi đã chuyển cho thầy cô mà chưa có câu trả lời. Chỉ đọc. classId (không bắt buộc): mã lớp như B2.2.",
+    en: "Families' messages nobody has answered yet, and questions passed to the teachers still without an answer. Read-only. classId (optional): a class code such as B2.2.",
+  },
+  examples: [
+    { vi: "tin phụ huynh nào chưa được trả lời?", en: "which parent messages are unanswered?" },
+    { vi: "B2.2 có tin nào chưa trả lời không", en: "unanswered messages B2.2" },
+  ],
+  grounded: ["classId"],
+  args: unansweredArgs,
+  idempotencyKey: (a: UnansweredArgs) => a.nonce,
+  run: (actx: ActionCtx, a: UnansweredArgs) => unanswered(actx, a),
+};
+
+/** For the guide and free words: the management for every class, a GV or TA for their own class (named). */
+export const watchUnansweredAction = defineAction({
+  ...UNANSWERED,
+  id: "watch.unanswered",
+  permission: ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)", "role:ta(own-class)"],
+  scope: (a: UnansweredArgs) => a.classId,
+});
+
+/**
+ * The typed command ("tin phụ huynh nào chưa được trả lời"): a GV's or TA's role is held per class and the command may name
+ * none, so the run itself lets only staff read, and only their own classes; anyone else gets nothing.
+ */
+export const watchUnansweredTypedAction = defineAction({ ...UNANSWERED, id: "watch.unanswered.typed", permission: ["everyone"], hiddenFromHelp: true });
+
+export const handoffActions: AnyActionDef[] = [familyNoticeAction, handoffAnswerAction, familyRelayAction, watchUnansweredAction, watchUnansweredTypedAction];
+
+

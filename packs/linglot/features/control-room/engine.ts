@@ -668,7 +668,7 @@ async function digestNames(ctx: Ctx, classIds: string[]): Promise<Map<string, st
   return names;
 }
 
-type Phase1Lines = { todayLines: Bi[]; planLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; meetingLines: Bi[] };
+type Phase1Lines = { todayLines: Bi[]; planLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; meetingLines: Bi[]; unansweredLines: Bi[] };
 
 /** The sections, and the keys of the skipped steps they name (they are marked as told once the message is really sent). */
 type Phase1 = { lines: Phase1Lines; skippedKeys: string[] };
@@ -680,7 +680,8 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
   const sessions = ctx.pack.calendar.today(now);
   const waiting = ctx.pack.plansWaiting();
   const unreachable = ctx.pack.people.unreachable();
-  const names = await digestNames(ctx, [...new Set([...sessions.map((s) => s.classId), ...waiting.map((w) => w.classId)])]);
+  const unanswered = ctx.pack.unansweredBetween(yesterday, today);
+  const names = await digestNames(ctx, [...new Set([...sessions.map((s) => s.classId), ...waiting.map((w) => w.classId), ...unanswered.map((u) => u.classId)])]);
   const nameOf = (id: string | undefined): string | undefined => (id === undefined ? undefined : (names.get(id) ?? id));
 
   const todayLines = byClass(sessions).map((s): Bi => {
@@ -722,6 +723,12 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
     const who = nameOf(u.personId) ?? u.personId;
     return { vi: `${who} (từ ${ddmm(u.since)})`, en: `${who} (since ${ddmm(u.since)})` };
   });
+  // Facts per GV: how many parent messages waited for a person too long yesterday (feature architecture §4.7).
+  const unansweredLines = byClass(unanswered).map((u): Bi => {
+    const gv = nameOf(u.gvId);
+    const who = gv === undefined ? "" : ` (GV ${gv})`;
+    return withClass(u.classId, { vi: `${u.count} tin phụ huynh chưa được trả lời kịp${who}`, en: `${u.count} parent message${u.count === 1 ? "" : "s"} not answered in time${who}` });
+  });
   const day = vnDay(yesterday);
   const meetingLines: Bi[] = ctx.pack.meetingAwaitingAttendance(day)
     ? [{ vi: `Họp ngày ${ddmmOfDay(day)}: gõ “họp: vắng …; muộn …” để ghi điểm danh`, en: `Meeting of ${ddmmOfDay(day)}: type “meeting: absent …; late …” to enter the attendance` }]
@@ -735,6 +742,7 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
       sheetLines: capLines(sheetLines),
       unreachableLines: capLines(unreachableLines),
       meetingLines,
+      unansweredLines: capLines(unansweredLines),
     },
     skippedKeys: skipped.map((s) => `${s.feature}:${s.key}`),
   };

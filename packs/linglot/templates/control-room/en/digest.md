@@ -23,4 +23,6 @@ Sent yesterday: {{sentYesterday}} message(s).
 {{#each unreachableLines}}- {{this}}
 {{/each}}{{/if}}{{#if meetingLines}}Yesterday's meeting has no attendance yet:
 {{#each meetingLines}}- {{this}}
+{{/each}}{{/if}}{{#if unansweredLines}}Parent messages that waited too long yesterday:
+{{#each unansweredLines}}- {{this}}
 {{/each}}{{/if}}

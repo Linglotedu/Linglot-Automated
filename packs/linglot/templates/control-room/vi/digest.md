@@ -23,4 +23,6 @@ Hôm qua đã gửi {{sentYesterday}} tin.
 {{#each unreachableLines}}- {{this}}
 {{/each}}{{/if}}{{#if meetingLines}}Họp hôm qua chưa có điểm danh:
 {{#each meetingLines}}- {{this}}
+{{/each}}{{/if}}{{#if unansweredLines}}Tin phụ huynh chờ quá lâu hôm qua:
+{{#each unansweredLines}}- {{this}}
 {{/each}}{{/if}}

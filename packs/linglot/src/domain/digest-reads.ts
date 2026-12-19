@@ -100,4 +100,23 @@ export class DigestReads {
       return [];
     }
   }
+
+  /**
+   * Family messages the parent-response watch handed to a person between `from` and `to` (nobody replied in time), counted
+   * per class with the class's GV at that moment: facts for the morning message, never a judgement.
+   */
+  unansweredBetween(from: Date, to: Date): { classId: string; gvId?: string; count: number }[] {
+    try {
+      return (
+        this.db
+          .prepare(
+            `SELECT class_id, gv_id, COUNT(*) AS n FROM f_handoff_waiting WHERE state = 'handed' AND closed_at >= ? AND closed_at < ?
+             GROUP BY class_id, gv_id ORDER BY class_id, gv_id`,
+          )
+          .all(from.toISOString(), to.toISOString()) as { class_id: string; gv_id: string | null; n: number }[]
+      ).map((r) => ({ classId: r.class_id, ...(r.gv_id === null ? {} : { gvId: r.gv_id }), count: r.n }));
+    } catch {
+      return [];
+    }
+  }
 }

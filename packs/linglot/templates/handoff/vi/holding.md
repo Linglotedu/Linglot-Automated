@@ -1,0 +1,1 @@
+Dạ {{me}} đã hỏi thầy cô phụ trách, có câu trả lời {{me}} báo lại {{you}} ngay ạ.

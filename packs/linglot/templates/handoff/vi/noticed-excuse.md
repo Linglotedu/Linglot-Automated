@@ -1,0 +1,1 @@
+Dạ {{me}} đã ghi lại và báo thầy cô của lớp rồi ạ.

@@ -48,6 +48,8 @@ export type LinglotServices = {
   steps: { skippedSince: (d: Date) => SkippedStep[] };
   /** Result screenshots of a class's week that scores-capture could not read: lines for the GV in the Monday draft (read-only). */
   unreadScreenshots: (classId: string, isoWeek: string) => UnreadScreenshot[];
+  /** Family messages the parent-response watch handed to a person in [from, to), per class and GV (read-only). */
+  unansweredBetween: (from: Date, to: Date) => { classId: string; gvId?: string; count: number }[];
   /** The weeks whose plan waits for the GV's approval (read-only). */
   plansWaiting: () => { classId: string; isoWeek: string; startDate: string }[];
   /** True when the meeting of that day (yyyy-mm-dd) was called and has no attendance yet; a draft counts only in shadow mode of `meetings`. */
@@ -187,6 +189,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
     plansWaiting: () => reads.plansWaiting(),
+    unansweredBetween: (from, to) => reads.unansweredBetween(from, to),
     unreadScreenshots: (classId, isoWeek) => reads.unreadScreenshots(classId, isoWeek),
     meetingAwaitingAttendance: (date) => {
       const mode = platform.modes.get("meetings");
