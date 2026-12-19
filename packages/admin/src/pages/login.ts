@@ -38,5 +38,13 @@ export function forgotBody(o: { lang: UiLang; csrf: string; error?: T }): Safe {
 <p><a href="${LOGIN_PATH}">${t(LOGIN.backToLogin)}</a></p></section>`;
 }
 
+/** The reset page seen from anywhere but the bot's own machine. */
+export function onlyHereBody(o: { lang: UiLang }): Safe {
+  const t = (x: T): Safe => say(o.lang, x);
+  return html`<section class="panel"><h2>${t(LOGIN.forgotTitle)}</h2>
+<div class="light warn"><span class="mark">⚠</span><div>${t(LOGIN.onlyHere)}</div></div>
+<p><a href="${LOGIN_PATH}">${t(LOGIN.backToLogin)}</a></p></section>`;
+}
+
 /** The problem with a new password, as words for the page. */
 export const PASSWORD_PROBLEM: Record<"short" | "long" | "mismatch", T> = { short: LOGIN.short, long: LOGIN.long, mismatch: LOGIN.mismatch };

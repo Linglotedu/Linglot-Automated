@@ -94,22 +94,22 @@ export class PasswordStore {
   /**
    * Writes a one-time reset code and returns it for the console to print: 10 base32 characters (50 random bits),
    * shown `XXXXX-XXXXX`. Only its SHA-256 is stored, so a check is cheap (no scrypt); the code works once, for 15
-   * minutes, and is destroyed after 5 wrong attempts in total from anyone (then it must be printed again).
+   * minutes. The page that takes it answers only on this machine itself (see the server).
    */
   createResetCode(now: Date): string {
     const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
     const code = [...randomBytes(10)].map((b) => alphabet[b & 31]).join("");
-    writePrivate(join(this.configDir, RESET_CODE_FILE), { sha256: sha256(code), expiresAt: new Date(now.getTime() + RESET_CODE_MS).toISOString(), wrong: 0 });
+    writePrivate(join(this.configDir, RESET_CODE_FILE), { sha256: sha256(code), expiresAt: new Date(now.getTime() + RESET_CODE_MS).toISOString() });
     return `${code.slice(0, 5)}-${code.slice(5)}`;
   }
 
   /**
-   * `ok` once for the stored, unexpired code (then it is gone); `wrong` for anything else while a code is stored (the
-   * fifth wrong attempt destroys it); `none` when no live code is stored.
+   * `ok` once for the stored, unexpired code (then it is gone); `wrong` for anything else while a code is stored;
+   * `none` when no live code is stored.
    */
   useResetCode(given: string, now: Date): "ok" | "wrong" | "none" {
     const file = join(this.configDir, RESET_CODE_FILE);
-    const r = readJson<{ sha256?: unknown; expiresAt?: unknown; wrong?: unknown }>(file);
+    const r = readJson<{ sha256?: unknown; expiresAt?: unknown }>(file);
     if (typeof r?.sha256 !== "string" || typeof r.expiresAt !== "string") return "none";
     if (new Date(r.expiresAt).getTime() <= now.getTime()) {
       rmSync(file, { force: true });
@@ -121,15 +121,10 @@ export class PasswordStore {
       rmSync(file, { force: true });
       return "ok";
     }
-    const wrong = (typeof r.wrong === "number" ? r.wrong : 0) + 1;
-    if (wrong >= RESET_CODE_TRIES) rmSync(file, { force: true });
-    else writePrivate(file, { ...r, wrong });
     return "wrong";
   }
 }
 
-/** Wrong attempts a printed code survives in total; the next one destroys it. */
-export const RESET_CODE_TRIES = 5;
 const sha256 = (s: string): string => createHash("sha256").update(s).digest("hex");
 
 /** A signed session value: `<expiry ms>.<nonce>.<hmac>`; the key is bound to the admin token and the password hash. */

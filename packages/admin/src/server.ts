@@ -12,7 +12,7 @@ import { html } from "./html.js";
 import { LANG_COOKIE, LANG_PATH, plain, say, sayRich, sayWith, uiLangOf, UI_LANGS, type T, type UiLang } from "./i18n.js";
 import { APP_JS, CSS, formatVn, menuPathOf, renderPage } from "./layout.js";
 import { BUSY, LOGIN, SERVER } from "./strings.js";
-import { forgotBody, FORGOT_PATH, LOGIN_PATH, loginBody, LOGOUT_PATH, PASSWORD_PROBLEM, safeNext } from "./pages/login.js";
+import { forgotBody, FORGOT_PATH, LOGIN_PATH, loginBody, LOGOUT_PATH, onlyHereBody, PASSWORD_PROBLEM, safeNext } from "./pages/login.js";
 import { LoginLimit, makeSession, passwordProblem, PasswordStore, SESSION_COOKIE, SESSION_MS, sessionKey, sessionValid } from "./password.js";
 import { featuresRoutes } from "./pages/features.js";
 import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.js";
@@ -111,7 +111,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   const loopbackOnly = isLoopbackHost(bindHost);
   // Password attempts and one-time codes are limited separately (see LoginLimit for the chosen trade-off).
   const limit = new LoginLimit({ perMinute: 30, burst: 10 });
-  const codeLimit = new LoginLimit({ perMinute: 10, burst: 10 });
+  const codeLimit = new LoginLimit();
   let floodAlertAt = 0;
   /** The shared bucket ran dry: one alert an hour says a flood of sign-in attempts is on. */
   const onFlood = (): void => {
@@ -233,6 +233,10 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     if (!isApi && (url.pathname === LOGIN_PATH || url.pathname === FORGOT_PATH)) {
       const forgot = url.pathname === FORGOT_PATH;
       const title = forgot ? LOGIN.forgotTitle : LOGIN.title;
+      // The reset page answers only a browser on this machine itself, judged by the socket, never by a header (a request
+      // that a proxy forwarded is refused even when the proxy sits on this machine). The code is printed here too.
+      const onThisMachine = isLoopbackAddress(req.socket.remoteAddress) && req.headers["x-forwarded-for"] === undefined && req.headers.forwarded === undefined;
+      if (forgot && !onThisMachine) return sendBare(res, 404, title, onlyHereBody({ lang }), lang);
       const show = (status: number, error?: T, next = "/"): void =>
         sendBare(res, status, title, forgot ? forgotBody({ lang, csrf: preCsrf, ...(error ? { error } : {}) }) : loginBody({ lang, csrf: preCsrf, next, hasPassword: passwords.isSet(), ...(error ? { error } : {}) }), lang);
       if (method === "GET") return show(200, undefined, safeNext(url.searchParams.get("next")));
@@ -246,19 +250,13 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
         const pw = form.get("password") ?? "";
         const problem = passwordProblem(pw, form.get("again") ?? "");
         if (problem) return show(400, PASSWORD_PROBLEM[problem]);
-        // A cheap admission check first (the code's own bucket, shared by all code attempts), then the code itself. A
-        // correct code succeeds even while this address's backoff runs: the code is 50 random bits, lives 15 minutes and
-        // dies after 5 wrong attempts from anyone, so checking it first gives a guesser nothing. A wrong code counts
-        // against this address. Password attempts never touch any of this.
-        if (!codeLimit.take(clock.now())) {
-          onFlood();
-          return show(429, LOGIN.busy);
-        }
+        // Only this machine reaches this page (checked above), so no one far away can guess; wrong codes still back off.
+        const blocked = codeLimit.blockedUntil(address, clock.now());
+        if (blocked) return show(429, waitText(blocked));
         if (passwords.useResetCode(form.get("code") ?? "", clock.now()) !== "ok") {
           codeLimit.failed(address, clock.now());
           log.warn({ address }, "dashboard reset code refused");
-          const blocked = codeLimit.blockedUntil(address, clock.now());
-          return blocked ? show(429, waitText(blocked)) : show(401, LOGIN.badCode);
+          return show(401, LOGIN.badCode);
         }
         passwords.set(pw, clock.now());
         codeLimit.succeeded(address);

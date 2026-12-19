@@ -21,10 +21,11 @@ export const adminCommand: Command = async (env, { positionals, dataDir }) => {
     return 0;
   }
   if (sub === "set-password") {
-    const pw = await env.askSecret("Mật khẩu mới / New password: ");
-    const again = await env.askSecret("Nhập lại / Again: ");
+    const ask = (q: string): Promise<string> => (env.askHidden ? env.askHidden(q) : env.askSecret(q));
+    const pw = await ask("Mật khẩu mới / New password: ");
+    const again = await ask("Nhập lại / Again: ");
     if (pw === "" && again === "") {
-      env.err("Cần chạy trong cửa sổ lệnh để gõ mật khẩu (docker compose exec -it ...). / Run it in a terminal to type the password.");
+      env.err("Cần gõ mật khẩu trong cửa sổ lệnh, hoặc đưa vào qua stdin hai dòng giống nhau. / Type the password in a terminal, or pipe it on stdin as two identical lines.");
       return 64;
     }
     const problem = passwordProblem(pw, again);
