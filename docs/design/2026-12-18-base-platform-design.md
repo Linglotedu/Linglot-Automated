@@ -361,7 +361,7 @@ C:\Linglot\
 - The launcher and updater live in `bin\`, outside the versions they manage, so an update
   never moves the code that is doing the update.
 - `data\` is readable only by the service account and administrators.
-- Agents and Tri develop in a separate clone (e.g. `D:\Linglot-Automated`), never under
+- Agents and Tri develop in a separate clone (e.g. `D:\Linglot\Linglot-Automated`), never under
   `C:\Linglot\`.
 
 ### 7.2 Release bundles
@@ -653,7 +653,7 @@ What this means for the build:
   later moves to cô Hà's. Everything machine-specific sits behind the host layer
   (`packages/host`: Windows service, dev, Linux) and `machine.yaml`, so changing machines is an
   install + restore, not a code change. Production install at `C:\Linglot\`, development clone at
-  `D:\Linglot-Automated`; §7.6's `check` rule keeps the two from signing in twice.
+  `D:\Linglot\Linglot-Automated`; §7.6's `check` rule keeps the two from signing in twice.
 - **Q-B11 Class spreadsheets:** one link per class; Tri provides them.
 - **Q-B12 Control room:** the existing Zalo group **"XÂY ZALO LÀM VIỆC"**.
 - **Q-B13 Releases from the private repo** (my call): the PC keeps a fine-grained, read-only
