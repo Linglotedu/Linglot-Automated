@@ -6,6 +6,7 @@ setlocal
 chcp 65001 >nul
 if not exist "%~dp0node\node.exe" (
   echo Hay giai nen ^(Extract All^) toan bo tep Linglot-CaiDat.zip roi bam dup lai "Cai dat Linglot.cmd".
+  echo Please extract ^(Extract All^) the whole Linglot-CaiDat.zip first, then double-click "Cai dat Linglot.cmd" again.
   pause
   exit /b 1
 )

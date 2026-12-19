@@ -49,7 +49,7 @@ If the page says **"The bot on this computer is still running"**: do not restart
 
 Follow the [installation guide](installation.md), steps 1 to 4, with two differences:
 
-1. At step "[3/9] Khoá bí mật…" (secret keys), **press Enter to skip all three keys**: they come over from the old computer.
+1. At step "[3/9] Khoa bi mat... / Secret keys...", **press Enter to skip all three keys**: they come over from the old computer.
 2. **Do not scan a Zalo QR code** on the new computer. The Zalo session comes over too.
 
 ## Step 4: Bring the data into the new computer

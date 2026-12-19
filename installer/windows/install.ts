@@ -7,12 +7,14 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { MachineConfig } from "@linglot/core";
 import { createDirWithSddl, createFileWithSddl, createHost, PS_ARGS, psInput, DATA_SDDL, MARKER_SDDL, rootGate, grantInstallReader, pingRemoteCheck, readOwnerAccessSddl, resetInstallChild, ROOT_SDDL, runCommand, secretShapeProblem, sendTelegramText, setDirSddl, untrustedReason, winswXml, type Host, type RunCommand, type SecretName, type ServiceInstall, type TestOutcome } from "@linglot/host";
 import { githubReleaseSource, readManifest, readPointer, readReleaseRepo, sha256File, tarExtract, VERIFIED_FILE, writePointer, type Extract, type ReleaseSource } from "@linglot/launcher";
+import { bilingual, consoleText } from "./console-text.js";
 import { INSTALL_KEYS, parseEnvKeys, promptHidden, promptLine } from "./keys.js";
 import { userDesktop, writeShortcuts } from "./shortcuts.js";
 
 /**
  * The Windows installer (`install.mjs`, started elevated by `Cai dat Linglot.cmd` with the kit's own Node). Every step is
- * printed in Vietnamese and logged to `<root>\data\logs\install.log` (never a key). The install tree is secured before
+ * printed in Vietnamese without tone marks and in English (a legacy console cannot draw the accents; see console-text.ts,
+ * which every printed line and prompt goes through), and logged with the accents to `<root>\data\logs\install.log` (never a key). The install tree is secured before
  * anything under it is read or written. Running it again repairs: files under `bin\` are refreshed with the service
  * stopped, `data\` is left as it is, the service is installed only when missing. Every Windows effect goes through `run`
  * (tests inject a fake).
@@ -65,8 +67,12 @@ const SHA = /^[0-9a-f]{64}$/;
 export const ROOT_MARKER = ".linglot-root";
 const SERVICE: Pick<ServiceInstall, "name" | "display"> = { name: "LinglotAssistant", display: "Linglot Assistant" };
 
-/** A failure the user can act on: the message is Vietnamese. */
-class InstallError extends Error {}
+/** A failure the user can act on, in Vietnamese and in English. */
+class InstallError extends Error {
+  constructor(readonly vi: string, readonly en: string) {
+    super(`${vi} / ${en}`);
+  }
+}
 
 type Options = { userSid?: string; importKeys?: string; cwd?: string; githubToken: boolean; elevationRefused: boolean; resetUntrustedRoot: boolean };
 
@@ -76,7 +82,7 @@ function parseArgs(args: string[]): Options {
     const a = args[i] as string;
     const value = (): string => {
       const v = args[++i];
-      if (v === undefined || v.startsWith("--")) throw new InstallError(`Thiếu giá trị sau ${a}.`);
+      if (v === undefined || v.startsWith("--")) throw new InstallError(`Thiếu giá trị sau ${a}.`, `Missing value after ${a}.`);
       return v;
     };
     if (a === "--elevated") continue; // set by the .cmd after it elevated itself
@@ -86,7 +92,7 @@ function parseArgs(args: string[]): Options {
     else if (a === "--github-token") o.githubToken = true;
     else if (a === "--elevation-refused") o.elevationRefused = true;
     else if (a === "--reset-untrusted-root") o.resetUntrustedRoot = true;
-    else throw new InstallError(`Không hiểu tuỳ chọn "${a}". Dùng: --import-keys <tệp .env>, --github-token, --reset-untrusted-root.`);
+    else throw new InstallError(`Không hiểu tuỳ chọn "${a}". Dùng: --import-keys <tệp .env>, --github-token, --reset-untrusted-root.`, `Unknown option "${a}". Use: --import-keys <.env file>, --github-token, --reset-untrusted-root.`);
   }
   return o;
 }
@@ -206,17 +212,17 @@ async function rootUntrusted(run: RunCommand, root: string, dataDir: string): Pr
   // The gate first: one handle gives attributes, owner and rules. Once the root is owned by SYSTEM or Administrators with
   // a protected DACL, no ordinary user can change, swap or rename anything inside it, so the path checks below are stable.
   const gate = await rootGate(run, root);
-  if (gate !== undefined) return gate.startsWith("reparse") ? "thư mục gốc là một liên kết (junction)" : `thư mục gốc: ${gate}`;
+  if (gate !== undefined) return gate.startsWith("reparse") ? "thư mục gốc là một liên kết (junction) / the root folder is a link (junction)" : `thư mục gốc / the root folder: ${gate}`;
   const marker = join(root, ROOT_MARKER);
-  if (!existsSync(marker) || isLink(marker) || !lstatSync(marker).isFile()) return "không có dấu của trình cài đặt (có thể lần cài trước bị dừng giữa chừng)";
+  if (!existsSync(marker) || isLink(marker) || !lstatSync(marker).isFile()) return "không có dấu của trình cài đặt (có thể lần cài trước bị dừng giữa chừng) / the installer marker is missing (an earlier install may have stopped halfway)";
   // One link only: a hard link to some other administrator-owned file would otherwise pass for the marker.
-  if (lstatSync(marker).nlink !== 1) return "dấu của trình cài đặt có nhiều liên kết cứng";
-  if (untrustedReason(await readOwnerAccessSddl(run, marker), "owner-only") !== undefined) return "dấu của trình cài đặt không do quyền quản trị ghi";
-  if (!existsSync(dataDir) || isLink(dataDir) || !lstatSync(dataDir).isDirectory()) return "thư mục data bị thiếu hoặc là một liên kết";
+  if (lstatSync(marker).nlink !== 1) return "dấu của trình cài đặt có nhiều liên kết cứng / the installer marker has several hard links";
+  if (untrustedReason(await readOwnerAccessSddl(run, marker), "owner-only") !== undefined) return "dấu của trình cài đặt không do quyền quản trị ghi / the installer marker was not written by an administrator";
+  if (!existsSync(dataDir) || isLink(dataDir) || !lstatSync(dataDir).isDirectory()) return "thư mục data bị thiếu hoặc là một liên kết / the data folder is missing or is a link";
   const dataWhy = untrustedReason(await readOwnerAccessSddl(run, dataDir), "data");
-  if (dataWhy !== undefined) return `quyền của thư mục data: ${dataWhy}`;
+  if (dataWhy !== undefined) return `quyền của thư mục data / data folder permissions: ${dataWhy}`;
   const link = findLink(root);
-  if (link !== undefined) return `có liên kết (junction) tại ${link}`;
+  if (link !== undefined) return `có liên kết (junction) tại / a link (junction) at ${link}`;
   return undefined;
 }
 
@@ -248,8 +254,8 @@ function installedRelease(root: string, version: string | null): Release | undef
 /** Download → SHA-256 → extract into `versions\<v>.partial` → manifest → `VERIFIED` → one rename (the updater's order). Staging files are removed on failure. */
 async function downloadRelease(source: ReleaseSource, root: string, extract: Extract, nodeVersion: string, log: InstallLog): Promise<Release> {
   const rel = await source.release(0);
-  if (rel === null) throw new InstallError("Chưa có bản phát hành nào của Linglot trên GitHub. Báo Tri.");
-  if (!VERSION.test(rel.version)) throw new InstallError(`Tên bản "${rel.version}" không hợp lệ. Báo Tri.`);
+  if (rel === null) throw new InstallError("Chưa có bản phát hành nào của Linglot trên GitHub. Báo Tri.", "There is no Linglot release on GitHub yet. Tell Tri.");
+  if (!VERSION.test(rel.version)) throw new InstallError(`Tên bản "${rel.version}" không hợp lệ. Báo Tri.`, `The release name "${rel.version}" is not valid. Tell Tri.`);
   const already = installedRelease(root, rel.version);
   if (already && already.node === nodeVersion) {
     log.line(`version ${rel.version} is already on disk and verified; not downloading it again`);
@@ -267,14 +273,14 @@ async function downloadRelease(source: ReleaseSource, root: string, extract: Ext
     log.line(`downloading ${rel.version} (build ${rel.build})`);
     await source.download(rel.assetUrl, part);
     const expected = /\b[a-f0-9]{64}\b/i.exec(await source.fetchText(rel.shaUrl))?.[0]?.toLowerCase();
-    if (!expected) throw new InstallError("Không đọc được mã kiểm tra SHA-256 của bản tải về.");
-    if ((await sha256File(part)) !== expected) throw new InstallError("Mã kiểm tra SHA-256 không khớp: bản tải về bị hỏng hoặc bị thay đổi. Chạy lại trình cài đặt.");
+    if (!expected) throw new InstallError("Không đọc được mã kiểm tra SHA-256 của bản tải về.", "Could not read the SHA-256 checksum of the download.");
+    if ((await sha256File(part)) !== expected) throw new InstallError("Mã kiểm tra SHA-256 không khớp: bản tải về bị hỏng hoặc bị thay đổi. Chạy lại trình cài đặt.", "The SHA-256 checksum does not match: the download is damaged or was changed. Run the installer again.");
     await extract(part, partial);
     rmSync(part, { force: true });
     const m = readManifest(partial);
-    if (m.version !== rel.version || m.build !== rel.build) throw new InstallError(`Bản tải về ghi ${m.version} (build ${m.build}), không phải ${rel.version}. Báo Tri.`);
-    if (m.node !== nodeVersion) throw new InstallError(`Bản ${rel.version} cần Node ${m.node} nhưng bộ cài này có Node ${nodeVersion}: hãy tải bộ cài Linglot-CaiDat.zip mới nhất.`);
-    for (const f of ["bot.mjs", "boot.mjs", "launcher.mjs"]) if (!existsSync(join(partial, f))) throw new InstallError(`Bản tải về thiếu tệp ${f}. Báo Tri.`);
+    if (m.version !== rel.version || m.build !== rel.build) throw new InstallError(`Bản tải về ghi ${m.version} (build ${m.build}), không phải ${rel.version}. Báo Tri.`, `The download says ${m.version} (build ${m.build}), not ${rel.version}. Tell Tri.`);
+    if (m.node !== nodeVersion) throw new InstallError(`Bản ${rel.version} cần Node ${m.node} nhưng bộ cài này có Node ${nodeVersion}: hãy tải bộ cài Linglot-CaiDat.zip mới nhất.`, `Version ${rel.version} needs Node ${m.node} but this kit has Node ${nodeVersion}: download the newest Linglot-CaiDat.zip.`);
+    for (const f of ["bot.mjs", "boot.mjs", "launcher.mjs"]) if (!existsSync(join(partial, f))) throw new InstallError(`Bản tải về thiếu tệp ${f}. Báo Tri.`, `The download is missing the file ${f}. Tell Tri.`);
     writeFileSync(join(partial, VERIFIED_FILE), `${expected}\n`, "utf8");
     const dir = join(versions, rel.version);
     rmSync(dir, { recursive: true, force: true }); // an unverified or incomplete leftover
@@ -295,19 +301,23 @@ async function stopService(host: Host, running: boolean, sleep: (ms: number) => 
     if (s === "stopped" || s === "missing") return;
     await sleep(2_000);
   }
-  throw new InstallError("Không dừng được dịch vụ Linglot để làm mới tệp. Khởi động lại máy rồi chạy lại trình cài đặt.");
+  throw new InstallError("Không dừng được dịch vụ Linglot để làm mới tệp. Khởi động lại máy rồi chạy lại trình cài đặt.", "Could not stop the Linglot service to refresh the files. Restart the computer and run the installer again.");
 }
 
 /** HMAC-SHA256(token, nonce) hex: what packages/admin `whoamiProof` answers on `/api/whoami`. */
 export const whoamiExpected = (token: string, nonce: string): string => createHmac("sha256", token).update(nonce).digest("hex");
 
-const NEXT_STEPS_VI = [
+const NEXT_STEPS = [
   "",
-  "Việc tiếp theo: đăng nhập Zalo cho bot (trình cài đặt không làm việc này).",
+  "Việc tiếp theo: đăng nhập Zalo cho bot (trình cài đặt không làm việc này). / Next: sign the bot in to Zalo (the installer does not do this).",
   "  1. Mở “Bảng điều khiển Linglot” trên màn hình nền (trang có thể đã tự mở).",
+  "     Open “Bảng điều khiển Linglot” (the Linglot dashboard) on the desktop (the page may have opened by itself).",
   "  2. Chọn mục “Zalo”. Khi bot chưa đăng nhập, trang hiện mã QR và tự tải lại mỗi 5 giây.",
+  "     Choose the “Zalo” section. While the bot is not signed in, the page shows a QR code and reloads every 5 seconds.",
   "  3. Mở Zalo trên điện thoại của tài khoản Linglot, quét mã QR và bấm xác nhận đăng nhập.",
+  "     Open Zalo on the phone of the Linglot account, scan the QR code and confirm the sign-in.",
   "Khoá chưa nhập lúc cài có thể nhập sau ở mục “Cài đặt” của Bảng điều khiển.",
+  "Keys not entered during the install can be entered later in the dashboard, section “Cài đặt” (Settings).",
 ];
 
 /**
@@ -326,24 +336,24 @@ async function secureRoot(deps: InstallDeps, o: Options, dataDir: string, log: I
     // Created with its rules in one call; prove nothing slipped in between the existence check and the creation.
     const fresh = async (path: string, kind: "root" | "data"): Promise<string | undefined> => {
       try {
-        if (isLink(path) || !lstatSync(path).isDirectory()) return "là một liên kết (junction)";
+        if (isLink(path) || !lstatSync(path).isDirectory()) return "là một liên kết (junction) / is a link (junction)";
       } catch {
-        return "không đọc được thư mục";
+        return "không đọc được thư mục / cannot read the folder";
       }
       return untrustedReason(await readOwnerAccessSddl(deps.run, path), kind);
     };
     const empty = (): string | undefined => {
       try {
-        return readdirSync(root).length > 0 ? "không trống" : undefined;
+        return readdirSync(root).length > 0 ? "không trống / not empty" : undefined;
       } catch {
-        return "không đọc được thư mục";
+        return "không đọc được thư mục / cannot read the folder";
       }
     };
     const rootWhy = (await fresh(root, "root")) ?? empty();
-    if (rootWhy !== undefined) throw new InstallError(`Thư mục ${root} vừa tạo không an toàn (${rootWhy}). Chưa cài gì. Hãy báo Tri.`);
-    if ((await createDirWithSddl(deps.run, dataDir, DATA_SDDL)) !== "created") throw new InstallError(`Thư mục ${dataDir} đã có sẵn trong thư mục vừa tạo. Chưa cài gì. Hãy báo Tri.`);
+    if (rootWhy !== undefined) throw new InstallError(`Thư mục ${root} vừa tạo không an toàn (${rootWhy}). Chưa cài gì. Hãy báo Tri.`, `The folder ${root} just created is not safe (${rootWhy}). Nothing was installed. Tell Tri.`);
+    if ((await createDirWithSddl(deps.run, dataDir, DATA_SDDL)) !== "created") throw new InstallError(`Thư mục ${dataDir} đã có sẵn trong thư mục vừa tạo. Chưa cài gì. Hãy báo Tri.`, `The folder ${dataDir} already exists inside the folder just created. Nothing was installed. Tell Tri.`);
     const dataWhy = await fresh(dataDir, "data");
-    if (dataWhy !== undefined) throw new InstallError(`Thư mục ${dataDir} vừa tạo không an toàn (${dataWhy}). Chưa cài gì. Hãy báo Tri.`);
+    if (dataWhy !== undefined) throw new InstallError(`Thư mục ${dataDir} vừa tạo không an toàn (${dataWhy}). Chưa cài gì. Hãy báo Tri.`, `The folder ${dataDir} just created is not safe (${dataWhy}). Nothing was installed. Tell Tri.`);
     // Last: a fresh root whose run stopped before this point never counts as trusted later.
     await createFileWithSddl(deps.run, join(root, ROOT_MARKER), MARKER_SDDL, `${deps.nowIso()}\n`);
     log.line("new install root created and locked");
@@ -353,18 +363,18 @@ async function secureRoot(deps: InstallDeps, o: Options, dataDir: string, log: I
   if (why !== undefined) {
     log.line(`existing root refused: ${why}`);
     if (!o.resetUntrustedRoot) {
-      throw new InstallError(`Thư mục ${root} có sẵn nhưng không an toàn để dùng (${why}). Không thay đổi gì. Hãy báo Tri.`);
+      throw new InstallError(`Thư mục ${root} có sẵn nhưng không an toàn để dùng (${why}). Không thay đổi gì. Hãy báo Tri.`, `The folder ${root} exists but is not safe to use (${why}). Nothing was changed. Tell Tri.`);
     }
     const aside = `${root}.untrusted-${deps.nowIso().replace(/[^0-9]/g, "").slice(0, 14)}`;
-    const typed = await deps.io.ask(`Đổi tên thư mục ${root} thành ${aside} rồi cài mới? Gõ DOI TEN để đồng ý`);
-    if (typed.trim().toUpperCase() !== "DOI TEN") throw new InstallError("Không đổi tên thư mục. Chưa cài gì.");
+    const typed = await deps.io.ask(`${bilingual(`Đổi tên thư mục ${root} thành ${aside} rồi cài mới? Gõ DOI TEN để đồng ý`, `Rename the folder ${root} to ${aside} and install fresh? Type DOI TEN to agree`).join("\n")}`);
+    if (typed.trim().toUpperCase() !== "DOI TEN") throw new InstallError("Không đổi tên thư mục. Chưa cài gì.", "The folder was not renamed. Nothing was installed.");
     try {
       renameSync(root, aside);
     } catch {
-      throw new InstallError(`Không đổi tên được ${root} (có thể đang được dùng). Khởi động lại máy rồi chạy lại.`);
+      throw new InstallError(`Không đổi tên được ${root} (có thể đang được dùng). Khởi động lại máy rồi chạy lại.`, `Could not rename ${root} (it may be in use). Restart the computer and run again.`);
     }
     log.line(`untrusted root renamed to ${aside}`);
-    deps.io.print(`  Đã đổi tên thư mục cũ thành ${aside} (không xoá gì).`);
+    for (const l of bilingual(`  Đã đổi tên thư mục cũ thành ${aside} (không xoá gì).`, `The old folder was renamed to ${aside} (nothing deleted).`)) deps.io.print(l);
     return secureRoot(deps, { ...o, resetUntrustedRoot: false }, dataDir, log);
   }
   await setDirSddl(deps.run, root, ROOT_SDDL);
@@ -373,7 +383,7 @@ async function secureRoot(deps: InstallDeps, o: Options, dataDir: string, log: I
   // Case-insensitive: Windows paths are, so a folder named DATA is data\ and keeps its own lock.
   for (const name of readdirSync(root)) if (name.toLowerCase() !== "data") await resetInstallChild(deps.run, join(root, name));
   const link = findLink(root);
-  if (link !== undefined) throw new InstallError(`Có liên kết (junction) lạ tại ${link}. Dừng cài đặt. Báo Tri.`);
+  if (link !== undefined) throw new InstallError(`Có liên kết (junction) lạ tại ${link}. Dừng cài đặt. Báo Tri.`, `There is an unexpected link (junction) at ${link}. The install stopped. Tell Tri.`);
   log.line("existing install root checked and locked again");
 }
 
@@ -382,15 +392,30 @@ async function assertStillTrusted(deps: InstallDeps, dataDir: string, log: Insta
   const why = await rootUntrusted(deps.run, deps.root, dataDir);
   if (why === undefined) return;
   log.line(`root no longer trusted before ${beforeWhat}: ${why}`);
-  throw new InstallError(`Thư mục ${deps.root} đã bị thay đổi trong lúc cài (${why}). Dừng lại. Hãy báo Tri.`);
+  throw new InstallError(`Thư mục ${deps.root} đã bị thay đổi trong lúc cài (${why}). Dừng lại. Hãy báo Tri.`, `The folder ${deps.root} was changed during the install (${why}). Stopped. Tell Tri.`);
 }
 
 /** Runs the installer; resolves with the process exit code (0 done, 1 stopped with a Vietnamese reason). */
-export async function runInstall(args: string[], deps: InstallDeps): Promise<number> {
+export async function runInstall(args: string[], realDeps: InstallDeps): Promise<number> {
+  // The one choke point: every line and every prompt reaches the console through consoleText (no tone marks).
+  const deps: InstallDeps = {
+    ...realDeps,
+    io: {
+      print: (line) => realDeps.io.print(consoleText(line)),
+      promptHidden: (label) => realDeps.io.promptHidden(consoleText(label)),
+      ask: (label) => realDeps.io.ask(consoleText(label)),
+    },
+  };
   const log = new InstallLog(deps.nowIso);
-  const say = (vi: string): void => {
-    deps.io.print(vi);
-    log.line(vi);
+  /** Prints a Vietnamese line with its English twin (one line when short, else two) and logs it once, with the accents. */
+  const say = (vi: string, en?: string): void => {
+    if (en === undefined) {
+      deps.io.print(vi);
+      log.line(vi);
+      return;
+    }
+    for (const l of bilingual(vi, en)) deps.io.print(l);
+    log.line(`${vi.trim()} / ${en.trim()}`);
   };
   const dataDir = join(deps.root, "data");
   let host: Host | undefined;
@@ -400,14 +425,13 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
   try {
     const o = parseArgs(args);
     if (o.elevationRefused) {
-      deps.io.print("Cần quyền quản trị (Administrator) để cài đặt Linglot. Hãy bấm đúp lại tệp “Cai dat Linglot.cmd” và chọn “Có” (Yes) khi Windows hỏi.");
+      say("Cần quyền quản trị (Administrator) để cài đặt Linglot. Hãy bấm đúp lại tệp “Cai dat Linglot.cmd” và chọn “Có” (Yes) khi Windows hỏi.", "Linglot needs administrator rights to install. Double-click “Cai dat Linglot.cmd” again and choose “Yes” when Windows asks.");
       return 1;
     }
     if (deps.singleInstance) {
       const release = await deps.singleInstance();
       if (release === undefined) {
-        deps.io.print("Trình cài đặt đang chạy ở một cửa sổ khác; hãy dùng cửa sổ đó. Cửa sổ này không thay đổi gì.");
-        deps.io.print("The installer is already running in another window; use that one. This window changed nothing.");
+        say("Trình cài đặt đang chạy ở một cửa sổ khác; hãy dùng cửa sổ đó. Cửa sổ này không thay đổi gì.", "The installer is already running in another window; use that one. This window changed nothing.");
         return 0;
       }
       releaseLock = release;
@@ -415,29 +439,29 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     log.line(`installer started (node ${deps.nodeVersion}, args: ${args.filter((a) => a.startsWith("--")).join(" ")})`);
 
     // 1. Checks, before anything is changed.
-    say("[1/9] Kiểm tra máy…");
+    say("[1/9] Kiểm tra máy…", "Checking the computer...");
     const who = await identity(deps.run);
-    if (!who.admin) throw new InstallError("Trình cài đặt cần chạy với quyền quản trị (Administrator). Hãy bấm đúp tệp “Cai dat Linglot.cmd”.");
+    if (!who.admin) throw new InstallError("Trình cài đặt cần chạy với quyền quản trị (Administrator). Hãy bấm đúp tệp “Cai dat Linglot.cmd”.", "The installer must run with administrator rights. Double-click “Cai dat Linglot.cmd”.");
     const build = windowsBuild(deps.osRelease());
-    if (build < MIN_BUILD) throw new InstallError(`Cần Windows 10 bản 2004 (build ${MIN_BUILD}) trở lên; máy này là build ${build}. Hãy cập nhật Windows trước.`);
+    if (build < MIN_BUILD) throw new InstallError(`Cần Windows 10 bản 2004 (build ${MIN_BUILD}) trở lên; máy này là build ${build}. Hãy cập nhật Windows trước.`, `Windows 10 version 2004 (build ${MIN_BUILD}) or newer is needed; this computer is build ${build}. Update Windows first.`);
     const free = await deps.freeBytes(deps.root);
-    if (free < MIN_FREE) throw new InstallError(`Ổ đĩa chỉ còn ${(free / 1024 ** 3).toFixed(1)} GB trống; cần ít nhất 5 GB.`);
+    if (free < MIN_FREE) throw new InstallError(`Ổ đĩa chỉ còn ${(free / 1024 ** 3).toFixed(1)} GB trống; cần ít nhất 5 GB.`, `The disk has only ${(free / 1024 ** 3).toFixed(1)} GB free; at least 5 GB is needed.`);
     let envKeys = new Map<SecretName, string>();
     if (o.importKeys !== undefined) {
       const file = resolve(o.cwd ?? deps.cwd, o.importKeys);
       try {
         envKeys = parseEnvKeys(readFileSync(file, "utf8"));
       } catch {
-        throw new InstallError(`Không đọc được tệp khoá ${file}.`);
+        throw new InstallError(`Không đọc được tệp khoá ${file}.`, `Could not read the key file ${file}.`);
       }
       o.importKeys = file;
       for (const v of envKeys.values()) log.hide(v);
     }
     const online = await deps.online();
-    if (!online && !existsSync(deps.root)) throw new InstallError("Máy chưa vào được Internet (không mở được GitHub). Kiểm tra mạng rồi chạy lại.");
+    if (!online && !existsSync(deps.root)) throw new InstallError("Máy chưa vào được Internet (không mở được GitHub). Kiểm tra mạng rồi chạy lại.", "The computer cannot reach the Internet (GitHub does not open). Check the network and run again.");
 
     // 2. Secure the install tree first (owner Administrators, data\ for SYSTEM and Administrators only), then folders.
-    say("[2/9] Tạo thư mục và khoá quyền truy cập…");
+    say("[2/9] Tạo thư mục và khoá quyền truy cập…", "Creating folders and locking access...");
     const tokenFile = join(dataDir, "config", "admin-token");
     await secureRoot(deps, o, dataDir, log);
     for (const d of [join(deps.root, "bin"), join(deps.root, "versions"), join(dataDir, "config"), join(dataDir, "logs")]) mkdirSync(d, { recursive: true });
@@ -447,12 +471,13 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     // Only now is anything under the root read.
     const current = installedRelease(deps.root, readPointer(deps.root));
     const repair = current !== undefined || existsSync(join(deps.root, "bin", "launcher", "boot.mjs"));
-    if (!online && current === undefined) throw new InstallError("Máy chưa vào được Internet (không mở được GitHub) và cần tải bản Linglot. Kiểm tra mạng rồi chạy lại.");
-    say(repair ? "  Đã có Linglot trên máy: chạy ở chế độ sửa chữa, dữ liệu giữ nguyên." : "  Máy đạt yêu cầu.");
-    if (!online) say("  Chưa vào được Internet; vẫn sửa chữa được vì không cần tải gì.");
+    if (!online && current === undefined) throw new InstallError("Máy chưa vào được Internet (không mở được GitHub) và cần tải bản Linglot. Kiểm tra mạng rồi chạy lại.", "The computer cannot reach the Internet (GitHub does not open) and Linglot must be downloaded. Check the network and run again.");
+    if (repair) say("  Đã có Linglot trên máy: chạy ở chế độ sửa chữa, dữ liệu giữ nguyên.", "Linglot is already here: repair mode, your data is kept.");
+    else say("  Máy đạt yêu cầu.", "The computer meets the requirements.");
+    if (!online) say("  Chưa vào được Internet; vẫn sửa chữa được vì không cần tải gì.", "No Internet; repair still works because nothing needs downloading.");
 
     // 3. Keys, stored with DPAPI by the host's secret store (values go to PowerShell on stdin only).
-    say("[3/9] Khoá bí mật…");
+    say("[3/9] Khoá bí mật…", "Secret keys...");
     await assertStillTrusted(deps, dataDir, log, "storing keys");
     const cfg: MachineConfig = { host: "windows-service", adminPort: adminPort(dataDir), testMode: false, testAllowList: [], releaseRepo: readReleaseRepo(dataDir), admins: [], dataDir };
     const h = createHost(cfg, deps.root, { run: deps.run, nowIso: deps.nowIso, warn: (m) => log.line(`secret store: ${m}`) });
@@ -462,66 +487,64 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
       if (bad !== undefined) {
         envKeys.delete(name);
         log.line(`${name} in the .env file has the wrong shape; not imported`);
-        say(`  ${name}: ${bad.vi}`);
-        deps.io.print(`  ${name}: ${bad.en}`);
+        say(`  ${name}: ${bad.vi}`, bad.en);
         continue;
       }
       await h.secrets.set(name, value);
     }
     if (o.importKeys !== undefined) {
       log.line(`imported from a .env file: ${[...envKeys.keys()].join(", ") || "(none)"}`);
-      say(`  Đã lưu ${envKeys.size} khoá từ tệp ${o.importKeys}.`);
-      say(`  QUAN TRỌNG: tệp đó chứa khoá ở dạng chữ thường. Hãy xoá tệp ${o.importKeys} ngay sau khi cài xong (và dọn cả Thùng rác).`);
+      say(`  Đã lưu ${envKeys.size} khoá từ tệp ${o.importKeys}.`, `Saved ${envKeys.size} keys from the file ${o.importKeys}.`);
+      say(`  QUAN TRỌNG: tệp đó chứa khoá ở dạng chữ thường. Hãy xoá tệp ${o.importKeys} ngay sau khi cài xong (và dọn cả Thùng rác).`, `IMPORTANT: that file holds the keys as plain text. Delete ${o.importKeys} as soon as the install is done (and empty the Recycle Bin).`);
     }
     const stored = new Set(await h.secrets.list());
     let githubToken: string | undefined;
-    const ask = async (name: SecretName, labelVi: string): Promise<string | undefined> => {
-      const keep = stored.has(name) ? "đã có, Enter để giữ nguyên" : "Enter để bỏ qua";
+    const ask = async (name: SecretName, labelVi: string, labelEn: string): Promise<string | undefined> => {
+      const keep = stored.has(name) ? "đã có, Enter để giữ nguyên / already set, Enter keeps it" : "Enter để bỏ qua / Enter to skip";
       for (;;) {
-        const value = await deps.io.promptHidden(`  ${labelVi} (${keep})`);
+        const value = await deps.io.promptHidden(`  ${labelVi} / ${labelEn}\n  (${keep}; chữ không hiện khi gõ / nothing shows as you type)`);
         if (value === "") {
           log.line(`${name}: ${stored.has(name) ? "kept" : "skipped"}`);
-          deps.io.print(stored.has(name) ? "  Giữ nguyên khoá đã có. / Kept the stored key." : "  Bỏ qua: chưa lưu khoá này. / Skipped: this key was not saved.");
+          if (stored.has(name)) say("  Giữ nguyên khoá đã có.", "Kept the stored key.");
+          else say("  Bỏ qua: chưa lưu khoá này.", "Skipped: this key was not saved.");
           return undefined;
         }
         // A key pasted into the wrong prompt is refused here, before it is stored.
         const bad = secretShapeProblem(name, value);
         if (bad !== undefined) {
           log.line(`${name}: refused, wrong shape`);
-          deps.io.print(`  ${bad.vi}`);
-          deps.io.print(`  ${bad.en}`);
+          say(`  ${bad.vi}`, bad.en);
           continue;
         }
         log.hide(value);
         await h.secrets.set(name, value);
         log.line(`stored ${name}`);
-        deps.io.print("  Đã lưu. / Saved.");
+        say("  Đã lưu.", "Saved.");
         return value;
       }
     };
-    for (const k of INSTALL_KEYS) if (!envKeys.has(k.name)) await ask(k.name, k.labelVi);
-    if (o.githubToken) githubToken = await ask("GITHUB_READ_TOKEN", "Token GitHub chỉ đọc");
+    for (const k of INSTALL_KEYS) if (!envKeys.has(k.name)) await ask(k.name, k.labelVi, k.labelEn);
+    if (o.githubToken) githubToken = await ask("GITHUB_READ_TOKEN", "Token GitHub chỉ đọc", "Read-only GitHub token");
 
     // 4. The bot itself: keep a verified installed version (updates go through “Cập nhật Linglot”), else download the newest.
-    say("[4/9] Tải bản Linglot mới nhất…");
+    say("[4/9] Tải bản Linglot mới nhất…", "Downloading the newest Linglot...");
     let rel: Release;
     if (current !== undefined) {
       rel = current;
-      say(`  Giữ bản đang có ${current.version}; cập nhật bằng “Cập nhật Linglot”.`);
+      say(`  Giữ bản đang có ${current.version}; cập nhật bằng “Cập nhật Linglot”.`, `Keeping the installed version ${current.version}; update with “Cập nhật Linglot” (Update Linglot).`);
     } else {
       const getToken = async (): Promise<string | undefined> => githubToken ?? (await h.secrets.get("GITHUB_READ_TOKEN"));
       rel = await downloadRelease(deps.releaseSource(getToken, cfg.releaseRepo), deps.root, deps.extract, deps.nodeVersion, log);
       writePointer(deps.root, rel.version);
-      say(`  Đã tải và kiểm tra bản ${rel.version}.`);
+      say(`  Đã tải và kiểm tra bản ${rel.version}.`, `Downloaded and verified version ${rel.version}.`);
     }
 
     // 5. Files under bin\ (the service is stopped first so nothing is in use).
-    say("[5/9] Chép chương trình…");
+    say("[5/9] Chép chương trình…", "Copying the program...");
     const status = await h.service.status();
-    if (status === "unknown") throw new InstallError("Không đọc được trạng thái dịch vụ Linglot. Khởi động lại máy rồi chạy lại trình cài đặt.");
+    if (status === "unknown") throw new InstallError("Không đọc được trạng thái dịch vụ Linglot. Khởi động lại máy rồi chạy lại trình cài đặt.", "Could not read the state of the Linglot service. Restart the computer and run the installer again.");
     if (status === "running" || status === "stopping") {
-      say("  Bot tạm dừng trong lúc chép tệp. ĐỪNG ĐÓNG CỬA SỔ NÀY cho tới khi cài xong.");
-      say("  The bot pauses while files are copied. DO NOT CLOSE THIS WINDOW until the install has finished.");
+      say("  Bot tạm dừng trong lúc chép tệp. ĐỪNG ĐÓNG CỬA SỔ NÀY cho tới khi cài xong.", "The bot pauses while files are copied. DO NOT CLOSE THIS WINDOW until the install has finished.");
       // If the run dies anyway (window closed, power to the console lost), Windows starts the service again by itself.
       await scheduleRestart(deps.run, log);
       unregisterInterrupt = deps.onInterrupt?.(async () => {
@@ -535,7 +558,7 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     const bin = join(deps.root, "bin");
     const versionDir = join(deps.root, "versions", rel.version);
     if (rel.node === deps.nodeVersion || !existsSync(join(bin, "node", "node.exe"))) atomicCopy(join(deps.kitDir, "node", "node.exe"), join(bin, "node", "node.exe"));
-    else say(`  Giữ Node đang có (bản ${rel.version} cần Node ${rel.node}, bộ cài có Node ${deps.nodeVersion}).`);
+    else say(`  Giữ Node đang có (bản ${rel.version} cần Node ${rel.node}, bộ cài có Node ${deps.nodeVersion}).`, `Keeping the installed Node (version ${rel.version} needs Node ${rel.node}, the kit has Node ${deps.nodeVersion}).`);
     atomicCopy(join(versionDir, "boot.mjs"), join(bin, "launcher", "boot.mjs"));
     const launcherPointer = join(bin, "launcher", "current.txt");
     const launcherNow = readPointer(join(bin, "launcher"), launcherPointer);
@@ -547,7 +570,7 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     log.line(`files under bin refreshed (version ${rel.version})`);
 
     // 6. Machine settings and the admin token (kept when valid: the tree was made and locked by this installer).
-    say("[6/9] Cấu hình máy…");
+    say("[6/9] Cấu hình máy…", "Configuring the computer...");
     const machineYaml = join(dataDir, "config", "machine.yaml");
     // A missing or emptied file (a power cut during a save), or one without the service host line, is repaired; the
     // bot refuses to start on an installed computer without it.
@@ -568,11 +591,11 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
           break;
         }
       }
-      if (next === undefined) throw new InstallError(`Cổng ${port} và 20 cổng sau nó đều đang bị chương trình khác giữ, nên Bảng điều khiển không mở được. Khởi động lại máy rồi chạy lại trình cài đặt; nếu vẫn vậy, báo Tri. / Port ${port} and the 20 after it are all held by other programs, so the dashboard cannot open. Restart the computer and run the installer again; if it still happens, tell Tri.`);
+      if (next === undefined) throw new InstallError(`Cổng ${port} và 20 cổng sau nó đều đang bị chương trình khác giữ, nên Bảng điều khiển không mở được. Khởi động lại máy rồi chạy lại trình cài đặt; nếu vẫn vậy, báo Tri.`, `Port ${port} and the 20 after it are all held by other programs, so the dashboard cannot open. Restart the computer and run the installer again; if it still happens, tell Tri.`);
       const text = readFileSync(machineYaml, "utf8").split(/\r?\n/).filter((l) => !/^adminPort\s*:/.test(l)).join("\n").trim();
       atomicWrite(machineYaml, `${text}\nadminPort: ${next}\n`);
       log.line(`port ${port} is held by another program; admin page moved to ${next}`);
-      say(`  Cổng ${port} đang do chương trình khác giữ; Bảng điều khiển dùng cổng ${next}. / Port ${port} is held by another program; the dashboard uses port ${next}.`);
+      say(`  Cổng ${port} đang do chương trình khác giữ; Bảng điều khiển dùng cổng ${next}.`, `Port ${port} is held by another program; the dashboard uses port ${next}.`);
       port = next;
     }
     await assertStillTrusted(deps, dataDir, log, "writing the admin token");
@@ -585,12 +608,12 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     log.hide(token);
 
     // 7. The user who installed may read the admin token and the logs (M27).
-    say("[7/9] Cấp quyền đọc cho tài khoản cài đặt…");
+    say("[7/9] Cấp quyền đọc cho tài khoản cài đặt…", "Giving the installing account read access...");
     const userSid = o.userSid ?? who.sid;
     if (userSid !== undefined) await grantInstallReader(deps.run, dataDir, userSid);
 
     // 8. The service: bin\node\node.exe bin\launcher\boot.mjs, installed only when missing; and no sleep on AC power.
-    say("[8/9] Cài và chạy dịch vụ Linglot…");
+    say("[8/9] Cài và chạy dịch vụ Linglot…", "Installing and starting the Linglot service...");
     await assertStillTrusted(deps, dataDir, log, "installing and starting the service");
     const service: ServiceInstall = { ...SERVICE, exe: join(bin, "node", "node.exe"), args: [join(bin, "launcher", "boot.mjs")] };
     if (status === "missing") {
@@ -607,12 +630,12 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     await removeScheduledRestart(deps.run, log);
     log.line("service started");
     const power = await deps.run("powercfg", ["/change", "standby-timeout-ac", "0"], { timeoutMs: 30_000 });
-    if (power.code !== 0) say("  Chưa tắt được chế độ ngủ khi cắm điện; hãy chỉnh trong Cài đặt > Nguồn > Không bao giờ.");
+    if (power.code !== 0) say("  Chưa tắt được chế độ ngủ khi cắm điện; hãy chỉnh trong Cài đặt > Nguồn > Không bao giờ.", "Could not turn off sleep on AC power; set it in Settings > Power > Never.");
 
     // 9. Wait for the bot, then the shortcuts on the signed-in user's desktop, and the dashboard once the page proves
     // it holds our token. A start-up failure the bot wrote to health.json is shown here, where someone is watching.
-    say("[9/9] Chờ bot khởi động và tạo biểu tượng trên màn hình nền…");
-    say("  Đang chờ bot khởi động (có thể mất vài phút)… / Waiting for the bot to start (this can take a few minutes)…");
+    say("[9/9] Chờ bot khởi động và tạo biểu tượng trên màn hình nền…", "Waiting for the bot to start and making the desktop icons...");
+    say("  Đang chờ bot khởi động (có thể mất vài phút)…", "Waiting for the bot to start (this can take a few minutes)...");
     const nonce = randomBytes(16).toString("hex");
     let answer: string | undefined;
     let failed: { vi: string; en: string } | undefined;
@@ -625,23 +648,21 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     }
     if (failed !== undefined) {
       log.line(`the bot could not start: ${failed.en}`);
-      say("  Bot không khởi động được. Lý do:");
+      say("  Bot không khởi động được. Lý do:", "The bot could not start. Reason:");
       say(`  ${failed.vi}`);
-      say("  The bot could not start. Reason:");
       say(`  ${failed.en}`);
-      throw new InstallError("bot không khởi động được (lý do ở trên). Chụp màn hình cửa sổ này gửi Tri. / the bot could not start (reason above). Send Tri a screenshot of this window.");
+      throw new InstallError("bot không khởi động được (lý do ở trên). Chụp màn hình cửa sổ này gửi Tri.", "the bot could not start (reason above). Send Tri a screenshot of this window.");
     }
     const ours = answer !== undefined && answer.trim() === whoamiExpected(token, nonce);
     if (answer !== undefined && !ours) {
       // Another program answers on our port: no shortcut may carry the token to it.
       log.line(`port ${port} answered but not with this machine's admin token; no shortcuts written, browser not opened`);
-      say(`  CẢNH BÁO: cổng ${port} đang do một chương trình khác giữ, không phải Linglot. Chưa tạo biểu tượng và chưa mở trang. Báo Tri.`);
-      say(`  WARNING: port ${port} is held by another program, not Linglot. No icons were made and the page was not opened. Tell Tri.`);
+      say(`  CẢNH BÁO: cổng ${port} đang do một chương trình khác giữ, không phải Linglot. Chưa tạo biểu tượng và chưa mở trang. Báo Tri.`, `WARNING: port ${port} is held by another program, not Linglot. No icons were made and the page was not opened. Tell Tri.`);
     } else {
       const fallback = join(homedir(), "Desktop");
       const desktop = (userSid !== undefined ? await userDesktop(deps.run, userSid) : undefined) ?? (existsSync(fallback) ? fallback : undefined);
       if (desktop === undefined) {
-        say("  Không tìm thấy màn hình nền nên chưa tạo được biểu tượng. Báo Tri.");
+        say("  Không tìm thấy màn hình nền nên chưa tạo được biểu tượng. Báo Tri.", "The desktop folder was not found, so no icons were made. Tell Tri.");
       } else {
         const [dashboard] = writeShortcuts(desktop, port, token);
         log.line("shortcuts written");
@@ -652,13 +673,12 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     await checkAlertKeys(h, deps, say);
     if (!ours) {
       // Files and service are in place, but the bot has not proved it runs: never an unqualified "done".
-      say("Đã cài tệp và dịch vụ, nhưng bot chưa trả lời. Vài phút nữa hãy bấm đúp “Bảng điều khiển Linglot” trên màn hình nền; nếu trang vẫn không mở, chụp màn hình cửa sổ này gửi Tri.");
-      say("Files and service are installed, but the bot has not answered yet. In a few minutes double-click “Bảng điều khiển Linglot” on the desktop; if the page still does not open, send Tri a screenshot of this window.");
+      say("Đã cài tệp và dịch vụ, nhưng bot chưa trả lời. Vài phút nữa hãy bấm đúp “Bảng điều khiển Linglot” trên màn hình nền; nếu trang vẫn không mở, chụp màn hình cửa sổ này gửi Tri.", "Files and service are installed, but the bot has not answered yet. In a few minutes double-click “Bảng điều khiển Linglot” on the desktop; if the page still does not open, send Tri a screenshot of this window.");
       log.line("install finished; the bot has not answered yet");
       return 0;
     }
-    say("Cài đặt xong.");
-    for (const l of NEXT_STEPS_VI) deps.io.print(l);
+    say("Cài đặt xong.", "The install is finished.");
+    for (const l of NEXT_STEPS) deps.io.print(l);
     log.line("install finished");
     return 0;
   } catch (err) {
@@ -666,20 +686,27 @@ export async function runInstall(args: string[], deps: InstallDeps): Promise<num
     const msg = err instanceof Error ? err.message : String(err);
     log.line(`install stopped: ${known ? msg : `${err instanceof Error ? err.name : "error"}: ${msg}`}`);
     deps.io.print("");
-    deps.io.print(`Cài đặt chưa xong: ${known ? msg : `lỗi không mong đợi (${msg})`}`);
+    deps.io.print("Cài đặt chưa xong. / The install did not finish.");
+    if (err instanceof InstallError) {
+      deps.io.print(`  ${err.vi}`);
+      deps.io.print(`  ${err.en}`);
+    } else {
+      deps.io.print(`  Lỗi không mong đợi / Unexpected error: ${msg}`);
+    }
     if (stoppedService && host !== undefined) {
       // A repair stopped the bot: bring it back on whatever is on disk rather than leave it down.
       try {
         await host.service.start();
         await removeScheduledRestart(deps.run, log);
         log.line("service started again after the failure");
-        deps.io.print("Đã chạy lại dịch vụ Linglot như trước.");
+        say("Đã chạy lại dịch vụ Linglot như trước.", "The Linglot service was started again as before.");
       } catch {
         log.line("service could not be started again after the failure");
-        deps.io.print("Chưa chạy lại được dịch vụ Linglot; khởi động lại máy sẽ chạy lại dịch vụ.");
+        say("Chưa chạy lại được dịch vụ Linglot; khởi động lại máy sẽ chạy lại dịch vụ.", "The Linglot service could not be started again; restarting the computer will start it.");
       }
     }
-    deps.io.print(log.attached ? `Có thể chạy lại tệp cài đặt bất cứ lúc nào. Nếu vẫn lỗi, gửi Tri tệp ${join(dataDir, "logs", "install.log")}.` : "Có thể chạy lại tệp cài đặt bất cứ lúc nào.");
+    if (log.attached) say(`Có thể chạy lại tệp cài đặt bất cứ lúc nào. Nếu vẫn lỗi, gửi Tri tệp ${join(dataDir, "logs", "install.log")}.`, `You can run the installer again at any time. If it still fails, send Tri the file ${join(dataDir, "logs", "install.log")}.`);
+    else say("Có thể chạy lại tệp cài đặt bất cứ lúc nào.", "You can run the installer again at any time.");
     return 1;
   } finally {
     unregisterInterrupt?.();
@@ -745,7 +772,7 @@ function portFree(port: number): Promise<boolean> {
 const TEST_TEXT = "Linglot: tin thử sau khi cài đặt. Nhận được tin này là kênh báo động đã chạy.\nLinglot: test message after the install. If it arrived, the alert channel works.";
 
 /** Sends one real Telegram message and one remote check ping with the stored keys, says how each went, and lists the keys still missing. */
-async function checkAlertKeys(h: Host, deps: InstallDeps, say: (line: string) => void): Promise<void> {
+async function checkAlertKeys(h: Host, deps: InstallDeps, say: (vi: string, en?: string) => void): Promise<void> {
   const get = async (n: SecretName): Promise<string | undefined> => {
     try {
       return (await h.secrets.get(n))?.trim() || undefined;
@@ -758,23 +785,21 @@ async function checkAlertKeys(h: Host, deps: InstallDeps, say: (line: string) =>
   if (token !== undefined && chatId !== undefined) {
     const r = await deps.telegramTest(token, chatId, TEST_TEXT);
     if (r.ok) {
-      say("  Đã gửi một tin thử tới Telegram. Tri sẽ nhận được tin đó; nếu không nhận được, mã bot hoặc mã cuộc trò chuyện bị sai.");
-      say("  A test message was sent to Telegram. Tri should receive it; if not, the bot token or the chat ID is wrong.");
+      say("  Đã gửi một tin thử tới Telegram. Tri sẽ nhận được tin đó; nếu không nhận được, mã bot hoặc mã cuộc trò chuyện bị sai.", "A test message was sent to Telegram. Tri should receive it; if not, the bot token or the chat ID is wrong.");
     } else {
-      say(`  CHƯA gửi được tin thử tới Telegram (${r.detail}): mã bot hoặc mã cuộc trò chuyện sai, hoặc máy chưa vào mạng. Báo động sẽ không tới Tri. Hãy nhập lại hai khoá ở Bảng điều khiển, mục Cài đặt, rồi bấm “Gửi thử báo động”.`);
-      say(`  The test message to Telegram FAILED (${r.detail}): the bot token or the chat ID is wrong, or the computer is offline. Alerts will not reach Tri. Enter both keys again on the dashboard, Settings, then press “Send a test alert”.`);
+      say(`  CHƯA gửi được tin thử tới Telegram (${r.detail}): mã bot hoặc mã cuộc trò chuyện sai, hoặc máy chưa vào mạng. Báo động sẽ không tới Tri. Hãy nhập lại hai khoá ở Bảng điều khiển, mục Cài đặt, rồi bấm “Gửi thử báo động”.`, `The test message to Telegram FAILED (${r.detail}): the bot token or the chat ID is wrong, or the computer is offline. Alerts will not reach Tri. Enter both keys again on the dashboard, Settings, then press “Send a test alert”.`);
     }
   }
   const url = await get("HEALTHCHECK_URL");
   if (url !== undefined) {
     const r = await deps.remotePing(url);
-    if (r.ok) say("  Đã báo cho dịch vụ kiểm tra từ xa. / The remote check service was pinged.");
-    else say(`  CHƯA báo được cho dịch vụ kiểm tra từ xa (${r.detail}): đường dẫn có thể sai. / The remote check ping FAILED (${r.detail}): the URL may be wrong.`);
+    if (r.ok) say("  Đã báo cho dịch vụ kiểm tra từ xa.", "The remote check service was pinged.");
+    else say(`  CHƯA báo được cho dịch vụ kiểm tra từ xa (${r.detail}): đường dẫn có thể sai.`, `The remote check ping FAILED (${r.detail}): the URL may be wrong.`);
   }
   const missing: string[] = [];
   for (const k of INSTALL_KEYS) if ((await get(k.name)) === undefined) missing.push(`  - ${k.missingVi} / ${k.missingEn}`);
   if (missing.length > 0) {
-    say("  Còn thiếu các khoá sau (thêm ở Bảng điều khiển, mục Cài đặt): / These keys are still missing (add them on the dashboard, Settings):");
+    say("  Còn thiếu các khoá sau (thêm ở Bảng điều khiển, mục Cài đặt):", "These keys are still missing (add them on the dashboard, Settings):");
     for (const m of missing) say(m);
   }
 }
@@ -845,7 +870,7 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.a
     kitDir: dirname(fileURLToPath(import.meta.url)),
     cwd: startedIn,
     run: (cmd, args, o) => runCommand(systemTool(cmd, systemRoot), args, o),
-    io: { print: (l) => console.log(l), promptHidden: (label) => promptHidden(label, process.stdin, process.stdout), ask: (label) => promptLine(label, process.stdin, process.stdout) },
+    io: { print: (l) => console.log(consoleText(l)), promptHidden: (label) => promptHidden(consoleText(label), process.stdin, process.stdout), ask: (label) => promptLine(consoleText(label), process.stdin, process.stdout) },
     releaseSource: (getToken, repo) => githubReleaseSource({ repo, getToken }),
     extract: tarExtract,
     osRelease: release,
