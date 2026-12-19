@@ -7,6 +7,9 @@ import { People } from "./domain/people.js";
 import { WeekStore } from "./domain/weeks.js";
 import type { RosterSource } from "./roster/sheet-source.js";
 import { GoogleSheetRoster } from "./roster/sheet-source.js";
+import { ClassSheets } from "./sheets/class-sheets.js";
+import { GoogleSheetsClient, type SheetsPort } from "./sheets/client.js";
+import { GoogleAuth, SHEETS_SCOPE } from "./sheets/google-auth.js";
 import { StudentStore } from "./students.js";
 
 /** What the pack's features share. Built once per bot by the pack. */
@@ -23,6 +26,8 @@ export type LinglotServices = {
   people: People;
   /** Facts for BQL about steps done late or not at all (never an amount). */
   lapses: LapseLog;
+  /** The class spreadsheets: block-only writes, kept human edits, drafts in shadow, a retry queue (feature design §3.7). */
+  sheets: ClassSheets;
   /** Emits one of the pack's events (LINGLOT_EVENTS); handler failures are logged, never thrown. */
   emit: LinglotEmit;
   channel: Platform["channel"];
@@ -64,6 +69,8 @@ export type LinglotServices = {
 export type LinglotPackOptions = {
   /** Replaces the Google Sheets roster (tests, manual import). */
   roster?: RosterSource;
+  /** Replaces Google Sheets for the class sheets service (tests use `FakeSheets`). */
+  sheets?: SheetsPort;
 };
 
 /**
@@ -105,6 +112,9 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const fire = (p: Promise<void>): void => void p.catch((err: unknown) => platform.log.error({ err: err instanceof Error ? err.message : String(err) }, "event handler failed"));
   const emit: LinglotEmit = (name, payload) => fire(platform.events.emit(name, payload));
   const classes = new ClassStore({ db: platform.db, clock: platform.clock, directory: platform.directory, emit });
+  const sheetsAuth = new GoogleAuth({ serviceAccountJson: () => platform.secrets.get("GOOGLE_SA_JSON"), fetch: platform.fetch, now: () => platform.clock.now().getTime(), scope: SHEETS_SCOPE });
+  const sheetsPort = o.sheets ?? new GoogleSheetsClient({ token: () => sheetsAuth.token(), fetch: platform.fetch });
+  const alert = (e: AlertEvent): void => fire(platform.events.emit("alert.raised", e));
   return {
     students: new StudentStore(platform.db, platform.clock),
     roster,
@@ -113,6 +123,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     weeks: new WeekStore({ db: platform.db, clock: platform.clock, emit }),
     people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes }),
     lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
+    sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert }),
     emit,
     channel: platform.channel,
     archive: platform.archive,
@@ -129,7 +140,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     drafts: platform.drafts,
     modeOf: (f) => platform.modes.get(f),
     run: (cmd) => platform.commands.run(cmd),
-    alert: (e) => fire(platform.events.emit("alert.raised", e)),
+    alert,
     groupClassified: (e) => fire(platform.events.emit("group.classified", e)),
     busy: new Set(),
     sendingStopped: () => {
