@@ -138,38 +138,73 @@ export function sessionValid(key: Buffer, value: string | undefined, now: Date):
 }
 
 /**
- * Failed sign-ins, per address (the socket's own address: no forwarded header is trusted). After 5 failures the address
- * waits 15 minutes, and each further failure doubles the wait (at most a day); a success, or a day without failures,
- * forgets it. There is no limit across addresses, so a stranger can slow only themselves, never lock the owner out.
- * Kept in memory: a restart forgets it, which costs a guesser a restart of the bot each time, not a way in.
+ * The key a failure is counted under: an IPv4 address as it is (also when written as `::ffff:a.b.c.d`), an IPv6
+ * address by its /64 network, since one machine usually holds a whole /64 and could rotate through it.
+ */
+export function addressKey(address: string): string {
+  const a = address.toLowerCase().replace(/%.*$/, "");
+  const v4 = /^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/.exec(a);
+  if (v4) return v4[1] ?? a;
+  if (!a.includes(":")) return a;
+  const [head = "", tail = ""] = a.split("::");
+  const left = head === "" ? [] : head.split(":");
+  const right = a.includes("::") ? (tail === "" ? [] : tail.split(":")) : [];
+  const full = a.includes("::") ? [...left, ...Array<string>(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right] : left;
+  return `${full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, "")).join(":")}::/64`;
+}
+
+/**
+ * Failed sign-ins, per address (the socket's own address, IPv6 by /64; no forwarded header is trusted). After 5
+ * failures the address waits 15 minutes, and each further failure doubles the wait (at most a day); a success, or a day
+ * without failures, forgets it. Backstops against a guesser rotating addresses: a ceiling on failures across all
+ * addresses (`overall` per 15 minutes; the one-time code has its own limit without it, so the owner always has a way
+ * in), and a bounded table that only drops entries that have expired: when it is full of live entries, new addresses
+ * are refused until some expire (fail closed). Kept in memory: a restart forgets it.
  */
 export class LoginLimit {
   private readonly fails = new Map<string, { n: number; last: number }>();
-  constructor(private readonly free = 5, private readonly baseMs = 15 * 60_000, private readonly maxMs = 24 * 3600_000) {}
+  private recent: number[] = [];
+  constructor(private readonly o: { free?: number; baseMs?: number; maxMs?: number; overall?: number; windowMs?: number; maxEntries?: number } = {}) {}
+
+  private get free(): number { return this.o.free ?? 5; }
+  private get baseMs(): number { return this.o.baseMs ?? 15 * 60_000; }
+  private get maxMs(): number { return this.o.maxMs ?? 24 * 3600_000; }
+  private get windowMs(): number { return this.o.windowMs ?? 15 * 60_000; }
+  private get maxEntries(): number { return this.o.maxEntries ?? 10_000; }
+
+  private untilOf(f: { n: number; last: number }): number {
+    return f.n < this.free ? f.last : f.last + Math.min(this.maxMs, this.baseMs * 2 ** (f.n - this.free));
+  }
+
+  /** Drops entries a day old (never one still blocked: their wait is at most a day). */
+  private sweep(now: number): void {
+    for (const [k, f] of this.fails) if (now - f.last >= this.maxMs && this.untilOf(f) <= now) this.fails.delete(k);
+    this.recent = this.recent.filter((t) => t > now - this.windowMs);
+  }
 
   /** When this address may try again, or undefined when it may now. */
   blockedUntil(address: string, now: Date): Date | undefined {
-    const f = this.fails.get(address);
-    if (!f) return undefined;
-    if (now.getTime() - f.last >= this.maxMs) {
-      this.fails.delete(address);
-      return undefined;
-    }
-    if (f.n < this.free) return undefined;
-    const wait = Math.min(this.maxMs, this.baseMs * 2 ** (f.n - this.free));
-    const until = f.last + wait;
-    return until > now.getTime() ? new Date(until) : undefined;
+    const t = now.getTime();
+    this.sweep(t);
+    const overall = this.o.overall;
+    if (overall !== undefined && this.recent.length >= overall) return new Date((this.recent[this.recent.length - overall] ?? t) + this.windowMs);
+    const f = this.fails.get(addressKey(address));
+    if (!f) return this.fails.size >= this.maxEntries ? new Date(t + this.baseMs) : undefined;
+    const until = this.untilOf(f);
+    return until > t ? new Date(until) : undefined;
   }
 
   failed(address: string, now: Date): void {
-    const f = this.fails.get(address);
-    const fresh = f === undefined || now.getTime() - f.last >= this.maxMs;
-    this.fails.set(address, { n: fresh ? 1 : f.n + 1, last: now.getTime() });
-    // Bounded memory: the oldest entries go first once there are very many addresses.
-    if (this.fails.size > 10_000) this.fails.delete(this.fails.keys().next().value as string);
+    const t = now.getTime();
+    this.sweep(t);
+    if (this.o.overall !== undefined) this.recent.push(t);
+    const key = addressKey(address);
+    const f = this.fails.get(key);
+    if (!f && this.fails.size >= this.maxEntries) return; // full of live entries: blockedUntil refuses new addresses
+    this.fails.set(key, { n: (f?.n ?? 0) + 1, last: t });
   }
 
   succeeded(address: string): void {
-    this.fails.delete(address);
+    this.fails.delete(addressKey(address));
   }
 }

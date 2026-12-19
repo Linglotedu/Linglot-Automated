@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SecretMeta, SecretStore } from "@linglot/host";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { AdminBindRefusedError, createQrHolder, PasswordStore, startAdmin, type AdminDeps, type AdminServer } from "./index.js";
-import { LoginLimit, makeSession, sessionKey, sessionValid } from "./password.js";
+import { addressKey, LoginLimit, makeSession, sessionKey, sessionValid } from "./password.js";
 
 class NoSecrets implements SecretStore {
   get(): Promise<string | undefined> {
@@ -155,6 +155,30 @@ describe("signing in with the dashboard password", () => {
     expect(limit.blockedUntil("1.2.3.4", t0)?.getTime()).toBe(t0.getTime() + 24 * 3600_000);
     limit.succeeded("1.2.3.4");
     expect(limit.blockedUntil("1.2.3.4", t0)).toBeUndefined();
+  });
+
+  it("cannot be dodged by rotating addresses: IPv6 counts by /64, a full table refuses newcomers, and an overall ceiling holds", () => {
+    const t0 = new Date("2026-12-21T00:00:00Z");
+    expect(addressKey("2001:db8:1:2:aaaa::1")).toBe(addressKey("2001:db8:1:2:bbbb:cccc:dddd:eeee"));
+    expect(addressKey("::ffff:10.0.0.7")).toBe("10.0.0.7");
+    const v6 = new LoginLimit();
+    for (let i = 0; i < 5; i++) v6.failed(`2001:db8:1:2::${i + 1}`, t0);
+    expect(v6.blockedUntil("2001:db8:1:2::99", t0)).toBeDefined();
+
+    const small = new LoginLimit({ maxEntries: 3 });
+    for (let i = 0; i < 5; i++) small.failed("10.0.0.1", t0); // blocked
+    small.failed("10.0.0.2", t0);
+    small.failed("10.0.0.3", t0);
+    small.failed("10.0.0.4", t0); // the table is full of live entries: not added, and nobody was evicted
+    expect(small.blockedUntil("10.0.0.1", t0)).toBeDefined();
+    expect(small.blockedUntil("10.0.0.4", t0)).toBeDefined(); // fail closed
+    // A day later the old entries have expired and make room again.
+    expect(small.blockedUntil("10.0.0.4", new Date(t0.getTime() + 25 * 3600_000))).toBeUndefined();
+
+    const ceiling = new LoginLimit({ overall: 10 });
+    for (let i = 0; i < 10; i++) ceiling.failed(`10.1.0.${i}`, t0);
+    expect(ceiling.blockedUntil("10.9.9.9", t0)).toBeDefined();
+    expect(new LoginLimit().blockedUntil("10.9.9.9", t0)).toBeUndefined(); // the code's limit has no ceiling
   });
 
   it("binds the CSRF value to the session: the sign-in page's value and another browser's are refused", async () => {
