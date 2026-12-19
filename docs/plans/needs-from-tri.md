@@ -96,5 +96,4 @@ Each has a default from the design (docs/design/2026-12-18-feature-architecture.
 
 | # | Decision for Tri | Default until answered |
 |---|---|---|
-| T-4 | Review the two core tasks of Phase 2 (family layer in the access table; media download and drafted reactions) before they merge | The pack features ship, families stay silent and screenshots are not read until they merge |
-| T-5 | Add the family places (private, 1-1, main) to `pipeline.replyKinds` when `family-qa` leaves shadow (a read-only setting) | Not added: family answers stay drafts |
+| T-5 | Switch Vinh on in parents' and students' groups (one switch on the dashboard, added in Phase 2) once the family answers look right in drafts | Off: family answers stay drafts |
