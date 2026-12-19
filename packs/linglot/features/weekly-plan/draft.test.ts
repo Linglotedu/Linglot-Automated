@@ -180,6 +180,18 @@ describe("weekly-plan: the draft for the GV's approval", () => {
     expect(toGv(t, "Đã duyệt kế hoạch tuần")).toHaveLength(1);
   }, 120_000);
 
+  it("the approval shows the GV's text items word for word and the photo count, so a stray DM cannot slip into the post unseen", async () => {
+    const t = await start({ start: SATURDAY });
+    await dm(t, GV, "Gửi sớm");
+    await dm(t, GV, "Lớp nào đang trễ bài vậy?");
+    await dm(t, GV, "", [photo(1), photo(2)]);
+    await until(t, 26, 18, 5);
+    const text = approvals(t)[0] ?? "";
+    expect(text).toContain("- Gửi sớm");
+    expect(text).toContain("- Lớp nào đang trễ bài vậy?");
+    expect(text).toContain("2 ảnh");
+  }, 120_000);
+
   it("\"không có\" means no supplementary work in the plan, even when the GV sent items afterwards", async () => {
     const t = await start({ start: SATURDAY });
     await dm(t, GV, "không có");

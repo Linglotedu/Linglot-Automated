@@ -302,7 +302,7 @@ async function draft(ctx: Ctx, cls: ClassRecord, s: Step): Promise<void> {
   try {
     const out = await ctx.pack.run({
       action: POST_ACTION,
-      args: planArgs(cls.id, s.week, gv, plan, supplementary.length, "1"),
+      args: planArgs(cls.id, s.week, gv, plan, supplementary, "1"),
       requester: { kind: "scheduler" },
       reason: `weekly plan ${cls.id} ${s.week}`,
     });
@@ -318,7 +318,8 @@ async function draft(ctx: Ctx, cls: ClassRecord, s: Step): Promise<void> {
   }
 }
 
-export function planArgs(classId: string, isoWeek: string, gvId: string, plan: Plan, supplementaryCount: number, nonce: string) {
+export function planArgs(classId: string, isoWeek: string, gvId: string, plan: Plan, supplementary: SupplementaryItem[], nonce: string) {
+  const supplementaryCount = supplementary.length;
   return {
     classId,
     isoWeek,
@@ -326,6 +327,9 @@ export function planArgs(classId: string, isoWeek: string, gvId: string, plan: P
     withSupplementary: supplementaryCount > 0,
     nonce,
     supplementaryCount,
+    supplementaryTexts: supplementary.filter((i) => i.kind === "text").map((i) => i.text ?? ""),
+    supplementaryPhotos: supplementary.filter((i) => i.kind === "photo").length,
+    supplementaryFiles: supplementary.filter((i) => i.kind === "file").length,
     plan: { header: plan.header, days: plan.days, assignments: plan.assignments.map((a) => ({ ...a, dueAt: a.dueAt.toISOString() })) },
   };
 }

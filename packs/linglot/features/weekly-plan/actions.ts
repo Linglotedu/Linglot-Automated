@@ -32,6 +32,10 @@ export const planPostArgs = z.object({
   nonce: z.string().min(1),
   /** How many supplementary items the GV is shown (the items themselves are read when the plan is approved). */
   supplementaryCount: z.number().int().min(0),
+  /** The text items the GV is shown, word for word, and how many photos and files come with them. */
+  supplementaryTexts: z.array(z.string()).default([]),
+  supplementaryPhotos: z.number().int().min(0).default(0),
+  supplementaryFiles: z.number().int().min(0).default(0),
   plan: planSchema,
 });
 export type PlanPostArgs = z.infer<typeof planPostArgs>;
@@ -50,6 +54,11 @@ function approvalData(a: PlanPostArgs, set: WeeklyPlanSettings): Record<string, 
     to: ddmmOf(addDays(monday, 6)),
     plan: { vi: renderPlan(a.plan, "vi"), en: renderPlan(a.plan, "en") },
     count: a.withSupplementary ? a.supplementaryCount : 0,
+    texts: a.withSupplementary ? a.supplementaryTexts : [],
+    media: {
+      vi: [a.supplementaryPhotos > 0 ? `${a.supplementaryPhotos} ảnh` : "", a.supplementaryFiles > 0 ? `${a.supplementaryFiles} tệp` : ""].filter(Boolean).join(", "),
+      en: [a.supplementaryPhotos > 0 ? `${a.supplementaryPhotos} photo(s)` : "", a.supplementaryFiles > 0 ? `${a.supplementaryFiles} file(s)` : ""].filter(Boolean).join(", "),
+    },
     postAt: dayTimeText(set.postAt),
     deadline: dayTimeText(set.deadline),
     deadlineDate: ddmmOf(vnDay(deadline)),
