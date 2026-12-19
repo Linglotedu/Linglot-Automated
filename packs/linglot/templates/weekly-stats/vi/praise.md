@@ -1,0 +1,1 @@
+Chúc mừng {{name}}! Tuần {{from}}–{{to}} em đã hoàn thành rất tốt bài K12{{#if counts}}, đúng {{correct}}/{{assigned}} câu{{/if}}. Em cố gắng giữ vững phong độ nhé!

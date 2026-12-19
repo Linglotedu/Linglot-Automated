@@ -1,0 +1,198 @@
+import { biText, cutOriginal, foldVi, type IncomingEvent, type Observer } from "@linglot/core";
+import { correct } from "./actions.js";
+import { vnDay } from "../../src/domain/calendar.js";
+import type { ClassRecord } from "../../src/domain/classes.js";
+import { FEATURE_ID, markByPerson, modeOf, POST_KEY_PREFIX, statsDay, statsTimes, statsWeekAt, type Ctx, type StatKind } from "./engine.js";
+import type { WeeklyStatsSettings } from "./settings.js";
+
+/** The active class whose main group (its 1-1 group for a 1-1 class) this text was posted in by a staff member of the class. */
+function staffClassOf(ctx: Ctx, e: IncomingEvent): ClassRecord | undefined {
+  if (e.kind !== "message" || e.threadKind !== "group" || e.fromSelf === true || !e.text) return undefined;
+  const g = ctx.directory.group(e.threadId);
+  if (!g?.active || g.classId === undefined) return undefined;
+  const cls = ctx.pack.classes.get(g.classId);
+  if (!cls || cls.status !== "active" || g.kind !== (cls.kind === "one_to_one" ? "one_to_one" : "main")) return undefined;
+  return ctx.pack.people.isStaffOf(e.senderId, cls.id) ? cls : undefined;
+}
+
+const STATS_WORDS = /\bthong ke\b|\bweekly stats\b|\bhomework stats\b/u;
+
+/** The week's stats: the words "thống kê" (not the Friday "thống kê tạm thời"), "weekly stats" or "homework stats". */
+export function looksLikeStats(text: string): boolean {
+  const f = foldVi(text);
+  return STATS_WORDS.test(f) && !/\bthong ke tam thoi\b/u.test(f);
+}
+
+/**
+ * A staff member of the class (a human TA, the GV, the management) posted last week's stats in its main group on the Monday,
+ * before 12:00: the bot then never posts its own (its waiting approval posts nothing), no reminder or BQL question goes out,
+ * and no fact is recorded. Text may be in any Unicode form or without diacritics.
+ */
+export function onGroupText(ctx: Ctx, e: IncomingEvent): void {
+  if (modeOf(ctx) === "off") return;
+  const cls = staffClassOf(ctx, e);
+  if (!cls || e.kind !== "message" || !e.text || !looksLikeStats(e.text)) return;
+  const week = statsWeekAt(e.at);
+  const set = ctx.settings.get<WeeklyStatsSettings>(cls.id);
+  const { deadline } = statsTimes(set, week);
+  // Only on the Monday the stats are due, before the deadline.
+  if (vnDay(e.at) !== statsDay(week) || e.at.getTime() >= deadline.getTime()) return;
+  const row = ctx.db.prepare("SELECT status FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ?").get(cls.id, week) as { status: string } | undefined;
+  if (row?.status === "posted") return;
+  markByPerson(ctx, cls.id, week, e.senderId, e.at);
+}
+
+/** Stats still queued after 12:00 (the bot or Zalo was down) are cancelled before they are sent, and BQL is told. */
+export function onSendLate(ctx: Ctx, e: { outboxId: string }): void {
+  const row = ctx.db.prepare("SELECT feature, idempotency_key AS key, state FROM outbox WHERE id = ?").get(e.outboxId) as { feature: string; key: string; state: string } | undefined;
+  if (row?.feature !== FEATURE_ID || row.state !== "queued" || !row.key.startsWith(POST_KEY_PREFIX)) return;
+  if (!ctx.pack.cancelQueued(e.outboxId, FEATURE_ID, "past the Monday deadline: not posted")) return;
+  const [classId, week] = row.key.slice(POST_KEY_PREFIX.length).replace(/#\d+$/u, "").split(":") as [string, string];
+  ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'skipped' WHERE class_id = ? AND iso_week = ?").run(classId, week);
+  ctx.pack.alert({
+    level: "warn",
+    key: `stats-late:${classId}:${week}`,
+    titleVi: `Thống kê bài tập lớp ${classId} quá hạn đăng nên bị huỷ`,
+    detailVi: `Tin đăng thống kê bài tập của lớp ${classId} còn nằm trong hàng đợi sau 12:00 thứ 2 (bot hoặc kết nối Zalo bị gián đoạn), nên Linglot không gửi nữa. Nhờ trợ giảng hoặc ban quản lý đăng bằng tay nếu cần.`,
+    titleEn: `The homework stats of class ${classId} missed their deadline and were dropped`,
+    detailEn: `The homework stats post of class ${classId} was still queued after 12:00 on Monday (the bot or the Zalo connection was down), so Linglot did not send it. Ask the TA or the management to post it by hand if needed.`,
+  });
+}
+
+// --- the GV's correction in a direct message ------------------------------------------------------------------------------
+
+const CLS = String.raw`[abc][12]\.\d+|ie\s?\d+`;
+/**
+ * The correction the approval text asks for, in the direct message where the approval is, as a reply to it or with its
+ * code ("#A4 sửa K12 của An thành Hoàn thành", which the approval keeps as a note) or alone; "B2.2: sửa …" for a GV with two
+ * classes waiting. Folded text. The form that names "lớp <class>" is the `stats.correct`
+ * command (for the staff group and the control room); a direct message with it gets the usual answer for class commands.
+ */
+const DM_CORRECTION = new RegExp(
+  String.raw`^\s*(?:#a\d+\s*[:：-]?\s*)?(?:(?<cls>${CLS})\s*[:：]\s*)?sua\s+(?:diem\s+|cot\s+)?(?<kind>workbook|wb|(?:ta\s?)?k\s?12|shadowing|shadow|tom tat|summary|vo ghi|vo|notebook)\s+(?:cua\s+)?(?:ban\s+|em\s+)?(?<student>.+?)\s+(?:thanh|la|=)\s+(?<value>.+?)(?:\s*#a\d+)?[\s.!]*$`,
+  "d",
+);
+
+function kindOf(k: string): StatKind {
+  if (/k\s?12/u.test(k)) return "k12";
+  if (k.startsWith("shadow")) return "shadowing";
+  if (k === "tom tat" || k === "summary") return "summary";
+  if (k === "vo ghi" || k === "vo" || k === "notebook") return "notebook";
+  return "workbook";
+}
+
+/** The group's text cut out of the original words (diacritics kept). */
+function cut(m: RegExpExecArray, original: string, name: string): string {
+  const idx = m.indices;
+  const span = idx?.groups?.[name];
+  if (!idx || !span) return "";
+  const i = idx.findIndex((x, k) => k > 0 && x !== undefined && x[0] === span[0] && x[1] === span[1]);
+  return i > 0 ? cutOriginal(m, original, i) : "";
+}
+
+/** The classes whose stats wait for this GV's approval now. */
+function waitingFor(ctx: Ctx, gv: string, now: Date): string[] {
+  const rows = ctx.db.prepare("SELECT class_id, iso_week, args_json FROM f_weekly_stats_rounds WHERE status = 'drafting' AND asked_at IS NOT NULL").all() as { class_id: string; iso_week: string; args_json: string }[];
+  return rows
+    .filter((r) => (JSON.parse(r.args_json) as { gvId?: string }).gvId === gv && now.getTime() < statsTimes(ctx.settings.get<WeeklyStatsSettings>(r.class_id), r.iso_week).deadline.getTime())
+    .map((r) => r.class_id);
+}
+
+/**
+ * Applies a GV's correction written in their direct message (`text`, the original words) to the stats waiting for them, and
+ * answers there (`key` makes the answer once). False when the text is not a correction or nothing waits for this person.
+ */
+async function applyDmCorrection(ctx: Ctx, by: string, text: string, key: string, at: Date): Promise<boolean> {
+  const folded = foldVi(text);
+  if (/\blop\s+(?:[abc][12]\.\d+|ie\s?\d+)\b/u.test(folded)) return false;
+  const m = DM_CORRECTION.exec(folded);
+  if (!m?.groups) return false;
+  const open = waitingFor(ctx, by, at);
+  if (open.length === 0) return false;
+  const named = m.groups.cls === undefined ? undefined : m.groups.cls.toUpperCase().replace(/\s+/gu, "");
+  const classId = named !== undefined ? open.find((c) => c === named) : open.length === 1 ? open[0] : undefined;
+  const reply = (b: { vi: string; en: string }): void => {
+    ctx.send({ threadId: by, threadKind: "user", ...biText(b) }, { priority: 1, idempotencyKey: `${FEATURE_ID}:correct-dm:${by}:${key}` });
+  };
+  if (classId === undefined) {
+    reply({
+      vi: `{{You}} đang có thống kê của ${open.join(", ")} chờ duyệt. {{You}} ghi mã lớp ở đầu tin, ví dụ “${open[0] ?? ""}: sửa K12 của An thành Hoàn thành”; {{me}} chưa sửa gì.`,
+      en: `You have stats of ${open.join(", ")} waiting. Put the class first, e.g. “${open[0] ?? ""}: sửa K12 của An thành Hoàn thành”; nothing was changed.`,
+    });
+    return true;
+  }
+  const student = cut(m, text, "student");
+  const value = cut(m, text, "value");
+  if (student === "" || value === "") return false;
+  reply(await correct(ctx, { classId, student, kind: kindOf(m.groups.kind ?? ""), value }, false));
+  return true;
+}
+
+/** A GV's correction written alone in the direct message (no code, no reply to the approval): applied at once. */
+export async function onCorrectionMessage(ctx: Ctx, e: IncomingEvent): Promise<void> {
+  const mode = modeOf(ctx);
+  if (mode === "off" || mode === "shadow") return;
+  if (e.kind !== "message" || e.threadKind !== "user" || e.fromSelf === true || !e.text) return;
+  await applyDmCorrection(ctx, e.senderId, e.text, `msg:${e.msgId}`, e.at);
+}
+
+/**
+ * Once a minute: what the GV wrote to the waiting approval with its code or as a reply to it ("#A4 sửa K12 của An thành
+ * Hoàn thành"): the approval keeps such text as a note (it is not a yes or no); each new note that is a correction is applied.
+ */
+export async function readNotes(ctx: Ctx): Promise<void> {
+  const mode = modeOf(ctx);
+  if (mode === "off" || mode === "shadow") return;
+  const rounds = ctx.db.prepare("SELECT class_id, iso_week, nonce, ask_id, notes_read FROM f_weekly_stats_rounds WHERE status = 'drafting' AND ask_id IS NOT NULL").all() as {
+    class_id: string;
+    iso_week: string;
+    nonce: string;
+    ask_id: string;
+    notes_read: number;
+  }[];
+  for (const r of rounds) {
+    const ask = ctx.db.prepare("SELECT notes_json FROM asks WHERE id = ?").get(r.ask_id) as { notes_json: string } | undefined;
+    const notes = ask ? (JSON.parse(ask.notes_json) as { at: string; by: string; text: string }[]) : [];
+    if (notes.length <= r.notes_read) continue;
+    // Read once: marked before they are applied, so a failing note is never applied twice.
+    ctx.db.prepare("UPDATE f_weekly_stats_rounds SET notes_read = ? WHERE class_id = ? AND iso_week = ? AND nonce = ?").run(notes.length, r.class_id, r.iso_week, r.nonce);
+    for (let i = r.notes_read; i < notes.length; i++) {
+      const n = notes[i];
+      if (!n || typeof n.text !== "string") continue;
+      try {
+        await applyDmCorrection(ctx, n.by, n.text, `note:${r.ask_id}:${i}`, ctx.clock.now());
+      } catch (err) {
+        ctx.log.warn({ classId: r.class_id, week: r.iso_week, err: err instanceof Error ? err.message : String(err) }, "a correction note was not applied");
+      }
+    }
+  }
+}
+
+export const weeklyStatsObservers: Observer[] = [
+  {
+    id: "stats-late",
+    on: "send.late",
+    handle(c, e: { outboxId: string }) {
+      onSendLate(c as Ctx, e);
+      return Promise.resolve();
+    },
+  },
+  {
+    // The GV's correction of the waiting stats, in the direct message where the approval is.
+    id: "stats-correction",
+    on: "message.received",
+    filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "user" && typeof e.text === "string",
+    handle(c, e: IncomingEvent) {
+      return onCorrectionMessage(c as Ctx, e);
+    },
+  },
+  {
+    id: "stats-by-person",
+    on: "message.received",
+    filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "group" && typeof e.text === "string",
+    handle(c, e: IncomingEvent) {
+      onGroupText(c as Ctx, e);
+      return Promise.resolve();
+    },
+  },
+];

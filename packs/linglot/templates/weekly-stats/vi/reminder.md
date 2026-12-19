@@ -1,0 +1,1 @@
+Thống kê bài tập tuần {{from}}–{{to}} lớp {{classId}} vẫn đang chờ {{you}} duyệt ({{code}}). {{You}} trả lời “{{code}} ok” để {{me}} đăng, hoặc gõ chỗ cần sửa. {{bqlAt}} {{me}} sẽ hỏi ban quản lý; sau {{deadline}} thì {{me}} không đăng nữa.

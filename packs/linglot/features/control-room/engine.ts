@@ -650,6 +650,12 @@ const STEP_LABELS: Record<string, Bi> = {
   excuses: { vi: "danh sách xin phép của buổi họp", en: "the meeting's list of excuses" },
   nudges: { vi: "nhắc riêng học viên còn thiếu bài", en: "nudges to students with homework missing" },
   "friday-table": { vi: "bảng tiến độ nộp bài thứ 6", en: "Friday homework progress table" },
+  "week-close": { vi: "khoá tuần tối Chủ nhật", en: "the Sunday week close" },
+  "stats-draft": { vi: "bản thống kê bài tập gửi giáo viên duyệt", en: "the homework stats draft for the GV" },
+  "stats-late-ask": { vi: "hỏi giáo viên duyệt thống kê", en: "asking the GV to approve the stats" },
+  "stats-reminder": { vi: "nhắc giáo viên duyệt thống kê", en: "the reminder to approve the stats" },
+  "stats-bql": { vi: "hỏi ban quản lý về thống kê chưa duyệt", en: "asking the management about stats not approved" },
+  "stats-deadline": { vi: "kiểm tra hạn đăng thống kê 12:00", en: "the 12:00 stats deadline check" },
 };
 
 /** Display names of the people the lines name: the class groups, the staff groups and the control room. A group that cannot be read is left out. */
