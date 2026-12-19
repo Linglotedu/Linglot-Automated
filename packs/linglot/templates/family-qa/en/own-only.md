@@ -1,0 +1,1 @@
+I share a student's own information only in their family's private group.

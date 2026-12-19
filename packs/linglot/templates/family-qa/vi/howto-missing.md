@@ -1,0 +1,1 @@
+Dạ {{me}} đã nhờ cô phụ trách gửi hướng dẫn cho {{you}} ạ.

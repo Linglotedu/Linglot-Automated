@@ -1,4 +1,5 @@
-import type { AlertEvent, Broadcasts, CommandBus, Drafts, Mode, OutboxSettings, Platform } from "@linglot/core";
+import { PERSONA_SCOPE, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type PersonaSettings, type Platform } from "@linglot/core";
+import { Composer } from "./conversation/compose.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
 import { DigestReads, type SkippedStep, type UnreadScreenshot } from "./domain/digest-reads.js";
@@ -39,6 +40,8 @@ export type LinglotServices = {
   scores: ScoreStore;
   /** What families told Vinh (absence, excuse, extension, dispute, question) and leads. */
   notices: NoticeStore;
+  /** Replies to families written from a tool's facts and checked against them (the template when the writer invents). */
+  conversation: Composer;
   /** The class spreadsheets: block-only writes, kept human edits, drafts in shadow, a retry queue (feature design §3.7). */
   sheets: ClassSheets;
   /** Steps of every feature's ledger that were skipped, for the morning message (read-only). */
@@ -180,6 +183,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     submissions: new SubmissionStore({ db: platform.db, clock: platform.clock, emit, times: (classId) => weekTimesOf(platform, classId) }),
     scores: new ScoreStore({ db: platform.db, clock: platform.clock, emit }),
     notices: new NoticeStore({ db: platform.db, emit }),
+    conversation: new Composer({ ai: platform.ai, persona: () => platform.settings.effective<PersonaSettings>(PERSONA_SCOPE), log: platform.log }),
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
     plansWaiting: () => reads.plansWaiting(),

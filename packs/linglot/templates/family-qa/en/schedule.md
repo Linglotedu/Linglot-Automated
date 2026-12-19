@@ -1,0 +1,1 @@
+{{#if hasNext}}Class {{classId}} has lessons on {{lessons}}.{{/if}}{{#if noNext}}I cannot see any coming lesson of class {{classId}} on the timetable.{{/if}}{{#if hasCancelled}} No lesson on {{cancelled}}.{{/if}}{{#if hasBreak}} The class has a break {{breaks}}.{{/if}}{{#if linkPosted}} The teacher posted today's lesson link in the class group at {{linkAt}}.{{/if}}

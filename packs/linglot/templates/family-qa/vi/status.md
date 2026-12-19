@@ -1,0 +1,1 @@
+{{#if none}}Dạ tuần này lớp {{classId}} chưa có bài tập nào được ghi trong hệ thống ạ.{{/if}}{{#if some}}Dạ tuần {{week}}, {{name}}{{#if hasDone}} đã nộp {{done}}{{/if}}{{#if both}};{{/if}}{{#if hasMissing}} còn thiếu {{missing}}{{/if}} ạ.{{/if}}{{#if unplaced}} {{Me}} cũng đã nhận ảnh {{name}} gửi mà chưa rõ là bài nào ạ.{{/if}}
