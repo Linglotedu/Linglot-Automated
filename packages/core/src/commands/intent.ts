@@ -32,7 +32,15 @@ export type RuleIntent = {
    * command with side effects (a broadcast, a cancel, a setting, an approval) never runs on a guess.
    */
   guess?: () => unknown;
+  /**
+   * The exact command for these args, in both languages ("gửi các nhóm B1.7: Mai nghỉ"), shown when a natural-language
+   * request is read back for the person's 'đúng'. Without it the label is shown with the values.
+   */
+  command?: (args: Record<string, unknown>) => Bi;
 };
+
+/** What the rules know about an action, for the natural-language resolver: the first intent with a label wins. */
+export type IntentInfo = { label: Bi; example: Bi; triggers: string[]; command?: (args: Record<string, unknown>) => Bi };
 
 /**
  * A command the typed text may have meant (`score` 0 to 1). `full` when the text is the whole command (every word of a
@@ -101,6 +109,13 @@ export class RuleIntentResolver implements IntentResolver {
 
   resolve(input: { text: string; allowed: ActionSummary[] }): Promise<Intent | null> {
     return Promise.resolve(this.match(input));
+  }
+
+  /** The label, example, triggers and command form of `action`, from its first intent with a label. */
+  info(action: string): IntentInfo | undefined {
+    const hit = this.rules.find((r) => r.intent.action === action && r.intent.label !== undefined)?.intent;
+    if (!hit?.label) return undefined;
+    return { label: hit.label, example: hit.example ?? hit.label, triggers: [...(hit.triggers ?? [])], ...(hit.command ? { command: hit.command } : {}) };
   }
 
   /**

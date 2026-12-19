@@ -7,6 +7,7 @@ import type { Pinned } from "../pipeline/relevance.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import type { Logger } from "../log/logger.js";
 import type { TemplatesPort } from "../features/templates.js";
+import type { Bi } from "../i18n/lang.js";
 import type { ActionResult, ApproverSpec, Mode, PermissionRule, Requester } from "./types.js";
 
 export type ActionCtx = {
@@ -56,6 +57,22 @@ export type ActionDef<A> = {
   addressedOnly?: boolean;
   /** Offered to the intent resolver but left out of the help text. */
   hiddenFromHelp?: boolean;
+  /**
+   * What the action does, in both languages, for the natural-language resolver (the AI reads it to pick an action).
+   * Without it the resolver uses the command's label from its intent, else the id.
+   */
+  description?: Bi;
+  /**
+   * The action only reads and replies: it changes nothing, sends nothing outside the reply and opens no approval. Only a
+   * read-only `noConfirm` action may run on a natural-language guess; any other waits for the person's 'đúng' first.
+   * Leave it unset when in doubt: unset is the safe side.
+   */
+  readOnly?: boolean;
+  /**
+   * Argument names whose value must be the person's own words (a message to send). A natural-language guess must cut
+   * such a value out of the message exactly as typed; when it cannot, the person is shown the exact command instead.
+   */
+  verbatim?: string[];
   /**
    * In `confirm` mode this action does not ask for approval by itself. Only for read-only actions, or for a step of a command
    * whose later step asks (so the person is asked once, not twice). Never for an action that changes something by itself.

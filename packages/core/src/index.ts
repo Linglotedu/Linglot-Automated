@@ -38,6 +38,7 @@ export * from "./commands/modes.js";
 export * from "./commands/audit.js";
 export * from "./commands/bus.js";
 export * from "./commands/intent.js";
+export * from "./commands/natural.js";
 export * from "./commands/settings.js";
 export * from "./features/templates.js";
 export * from "./features/guarded-db.js";

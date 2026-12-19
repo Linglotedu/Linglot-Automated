@@ -12,7 +12,7 @@ import { AuditLog } from "./audit.js";
 import type { Bi } from "../i18n/lang.js";
 import type { ModeRegistry } from "./modes.js";
 import { isPermitted, mayAttempt } from "./permissions.js";
-import { actorOf, type ActionResult, type ApproverSpec, type Requester } from "./types.js";
+import { actorOf, type ActionInfo, type ActionResult, type ActionSummary, type ApproverSpec, type Requester } from "./types.js";
 
 /** What the workflow engine (Task 16) provides: opens an approval and later vouches that it was approved. */
 export interface AskPort {
@@ -103,12 +103,23 @@ export class CommandBus {
   }
 
   /** Actions this requester might be allowed to run (for the intent resolver's `allowed` list). Own-class rules are judged without a class; `run` decides for real. */
-  summaries(requester: Requester): { id: string; feature: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean }[] {
+  summaries(requester: Requester): ActionSummary[] {
     return [...this.actions.values()]
       .filter((a) => a.internal !== true && mayAttempt(a.permission, requester, this.deps.directory))
       .map((a) => ({
         id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}), ...(a.noConfirm ? { noConfirm: true } : {}),
+        ...(a.readOnly ? { readOnly: true } : {}),
       }));
+  }
+
+  /** What the natural-language resolver may read about an action: its argument schema and how it describes itself. Never for an internal step. */
+  info(id: string): ActionInfo | undefined {
+    const a = this.actions.get(id);
+    if (!a || a.internal === true) return undefined;
+    return {
+      id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
+      ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
+    };
   }
 
   /** Drops the open approval `askId` (rejected or expired) so the same command can be asked again. */

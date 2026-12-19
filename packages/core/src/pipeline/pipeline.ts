@@ -4,6 +4,7 @@ import type { Archive } from "../archive/archive.js";
 import type { IncomingEvent, OutgoingMessage } from "../channel/channel.js";
 import type { CommandBus } from "../commands/bus.js";
 import type { FuzzyThresholds, IntentResolver, IntentSuggestion } from "../commands/intent.js";
+import type { NaturalInput, NaturalOutcome } from "../commands/natural.js";
 import type { ActionSummary } from "../commands/types.js";
 import { foldVi } from "../time/normalize-vi.js";
 import type { Requester } from "../commands/types.js";
@@ -44,6 +45,11 @@ export type PipelineDeps = {
   help?: (actionIds: string[]) => Bi;
   /** The commands a text may have meant (the rule resolver's `suggest`). Without it there are no suggestions. */
   suggest?: (input: { text: string; allowed: ActionSummary[] }) => IntentSuggestion[];
+  /**
+   * Natural-language commands: the AI resolver, asked only when no rule matched a message addressed to the bot (or a
+   * control or test group message that names the bot). Without it the bot keeps the rules only.
+   */
+  natural?: { resolve(input: NaturalInput): Promise<NaturalOutcome | null> };
   /** The similarity thresholds and how long a "Did you mean…?" waits (setting scope `commands`). */
   fuzzy?: () => FuzzyThresholds & { minutes: number };
   /** The core's templates folder (the bundle's `assets/templates`); default: this package's folder. */
@@ -121,6 +127,15 @@ export function isYesAnswer(text: string, names: string[]): boolean {
  */
 function hasContent(text: string, names: string[]): boolean {
   return rawWords(text, names).some((w) => !PARTICLES.has(w) && !VOCATIVES.has(w) && !NO_CONTENT.has(w));
+}
+
+/**
+ * True when one of the bot's names stands as a word in the text ("hôm nay bot gửi mấy tin rồi", "how's the bot doing").
+ * Compared with diacritics, so "bột" is not "bot".
+ */
+export function namesBot(text: string, names: string[]): boolean {
+  const own = new Set(names.map((n) => n.normalize("NFC").toLowerCase()));
+  return text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => own.has(w));
 }
 
 /** Every incoming event enters the bot here. */
@@ -287,11 +302,65 @@ export class Pipeline {
     const intent = await resolver.resolve({ text, requester, threadKind: cls === "dm" ? "dm" : cls, allowed });
 
     if (!intent) {
-      this.answerUnknown(e, text, allowed, { addressed: level === "addressed", help: level === "addressed" && (explicit || cls === "dm"), names: me.names });
+      const unknown = { addressed: level === "addressed", help: level === "addressed" && (explicit || cls === "dm"), names: me.names };
+      // Rules first; the AI only for a message meant for the bot: addressed, or naming it in the control or test group.
+      if (this.d.natural && (level === "addressed" || namesBot(text, me.names))) {
+        if (await this.tryNatural(e, text, requester, cls, allowed, unknown)) return;
+      }
+      this.answerUnknown(e, text, allowed, unknown);
       return;
     }
     const outcome = await this.d.commands.run({ action: intent.action, args: intent.args, requester, reason: `message ${e.msgId}` });
     if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
+  }
+
+  /**
+   * Asks the AI resolver which of this person's commands the text means. A read-only command it is sure of runs; an
+   * unsure one gets "Did you mean…?"; anything that changes something is read back in its exact command form and runs
+   * only on this person's 'đúng' (the same open question as "Did you mean…?", through the command bus). False when the
+   * rules' own reply should follow (the AI is off, failed or found no command). A message that only named the bot gets
+   * an answer only when a command was found.
+   */
+  private async tryNatural(
+    e: IncomingEvent, text: string, requester: Requester, cls: ThreadClass, allowed: ActionSummary[], o: { addressed: boolean; help: boolean; names: string[] },
+  ): Promise<boolean> {
+    const roles = [...new Set(this.d.directory.rolesOf(e.senderId).map((r) => r.role))];
+    const out = await this.d.natural?.resolve({ text, roles, threadKind: cls, allowed });
+    if (!out || out.kind === "none") return false;
+    const key = `${e.threadId}\u0000${e.senderId}`;
+    const askOpen = this.d.asks.openFor?.(e.threadId, e.senderId) === true;
+    const remember = (action: string, args: unknown): void => {
+      this.closedAt.delete(key);
+      this.suggestions.set(key, { action, args, until: this.d.clock.now().getTime() + this.fuzzy().minutes * 60_000 });
+    };
+    switch (out.kind) {
+      case "run": {
+        const outcome = await this.d.commands.run({ action: out.action, args: out.args, requester, reason: `natural-language message ${e.msgId}` });
+        if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
+        return true;
+      }
+      case "ask":
+        if (askOpen) this.reply(e, this.core("suggest-type", { label: out.label, example: out.example }), "suggest");
+        else {
+          remember(out.action, out.args);
+          this.reply(e, this.core("suggest-run", { label: out.label }), "suggest");
+        }
+        return true;
+      case "confirm":
+        if (askOpen) this.reply(e, this.core("suggest-type", { label: out.label, example: out.command }), "suggest");
+        else {
+          remember(out.action, out.args);
+          this.reply(e, this.core("suggest-confirm", { command: out.command }), "suggest");
+        }
+        return true;
+      case "type":
+        if (o.addressed) this.reply(e, this.core("suggest-type", { label: out.label, example: out.example }), "suggest");
+        return true;
+      case "clarify":
+        if (!o.addressed) return true;
+        this.answerUnknown(e, text, allowed, { ...o, help: true });
+        return true;
+    }
   }
 
   private fuzzy(): FuzzyThresholds & { minutes: number } {

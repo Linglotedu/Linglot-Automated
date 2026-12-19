@@ -18,6 +18,8 @@ const needCtx = (c: { feature?: unknown }): Ctx => {
 export const statusAction = defineAction({
   id: "control.status",
   feature: FEATURE_ID,
+  description: { vi: "Cho biết tình hình của bot: kết nối Zalo, tin đang chờ, tin đã gửi, có đang dừng gửi không.", en: "Shows how the bot is doing: Zalo connection, messages waiting, messages sent, whether sending is stopped." },
+  readOnly: true,
   args: z.object({ nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
@@ -32,6 +34,8 @@ export const statusAction = defineAction({
 export const sentTodayAction = defineAction({
   id: "control.sentToday",
   feature: FEATURE_ID,
+  description: { vi: "Liệt kê những tin bot đã gửi hôm nay (bao nhiêu tin, gửi đi đâu), cho tất cả hoặc cho một lớp.", en: "Lists what the bot sent today (how many messages, where), for all classes or one class." },
+  readOnly: true,
   args: z.object({ classId: zClassId.optional(), nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
@@ -46,6 +50,8 @@ export const sentTodayAction = defineAction({
 export const helpAction = defineAction({
   id: "control.help",
   feature: FEATURE_ID,
+  description: { vi: "Hướng dẫn: các lệnh bot hiểu và cách gõ.", en: "Help: the commands the bot understands and how to type them." },
+  readOnly: true,
   args: z.object({ nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
@@ -61,6 +67,7 @@ export const helpAction = defineAction({
 export const refuseAction = defineAction({
   id: "control.refuse",
   feature: FEATURE_ID,
+  readOnly: true,
   args: z.object({ nonce }),
   permission: ["everyone"],
   hiddenFromHelp: true,
@@ -73,6 +80,7 @@ export const refuseAction = defineAction({
 export const cancelHeldAction = defineAction({
   id: "control.cancelHeld",
   feature: FEATURE_ID,
+  description: { vi: "Hủy mọi tin đang được giữ lại (chờ giờ yên lặng qua hoặc chờ gửi sau), để chúng không bao giờ được gửi.", en: "Cancels every message being held back (waiting for quiet hours to end or for later), so they are never sent." },
   args: z.object({ nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
@@ -96,6 +104,11 @@ export const cancelHeldAction = defineAction({
 export const broadcastAction = defineAction({
   id: "control.broadcast",
   feature: FEATURE_ID,
+  description: {
+    vi: "Gửi một thông báo của người quản lý tới một hoặc nhiều nhóm lớp (bản xem trước vào nhóm điều hành chờ duyệt trước khi gửi). targets: các lớp/nhóm, cách nhau bằng dấu phẩy; text: đúng nguyên văn lời cần gửi.",
+    en: "Sends a manager's announcement to one or more class groups (a preview goes to the control group for approval first). targets: the classes or groups, comma-separated; text: the exact words to send.",
+  },
+  verbatim: ["text"],
   args: z.object({ targets: z.string().min(1).max(300), text: z.string().min(1).max(4000), nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
@@ -184,6 +197,7 @@ export const broadcastSendAction = defineAction({
 export const stopSendingAction = defineAction({
   id: "control.stopSending",
   feature: FEATURE_ID,
+  description: { vi: "Dừng ngay mọi việc gửi tin của bot (dừng khẩn cấp), hủy các đợt gửi đang chạy.", en: "Stops all of the bot's sending at once (emergency stop) and cancels running broadcasts." },
   args: z.object({ nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
@@ -202,6 +216,7 @@ export const stopSendingAction = defineAction({
 export const resumeSendingAction = defineAction({
   id: "control.resumeSending",
   feature: FEATURE_ID,
+  description: { vi: "Cho bot gửi tin trở lại sau khi đã dừng gửi (cần ban quản lý duyệt).", en: "Lets the bot send again after sending was stopped (needs the management's approval)." },
   args: z.object({ nonce }),
   permission: [...PERMISSION],
   noConfirm: true,

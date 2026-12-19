@@ -1,3 +1,6 @@
+import type { ZodType } from "zod";
+import type { Bi } from "../i18n/lang.js";
+
 export type Mode = "off" | "shadow" | "confirm" | "auto";
 export const MODE_ORDER: readonly Mode[] = ["off", "shadow", "confirm", "auto"];
 
@@ -27,8 +30,18 @@ export type PermissionRule = "scheduler" | "everyone" | `role:${string}` | `role
 /** `messageVi` is the reply; `messageEn` the same reply in English (the outbox picks the reader's language). */
 export type ActionResult = { messageVi?: string; messageEn?: string; data?: unknown };
 
-export type ActionSummary = { id: string; feature: string; descriptionVi?: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean };
+export type ActionSummary = { id: string; feature: string; descriptionVi?: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean; readOnly?: boolean };
 
 export function actorOf(r: Requester): string {
   return r.kind === "person" ? `person:${r.zaloId}` : r.kind;
 }
+
+/** An action as the natural-language resolver sees it (CommandBus.info). */
+export type ActionInfo = {
+  id: string;
+  args: ZodType;
+  description?: Bi;
+  readOnly?: boolean;
+  noConfirm?: boolean;
+  verbatim?: string[];
+};
