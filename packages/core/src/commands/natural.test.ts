@@ -287,6 +287,23 @@ describe("NaturalResolver: classes and groups the person named", () => {
     expect(await setup(act("c.sent", 0.95, { classId: "B1.7" })).resolve("lop b1.7 hom nay co gi")).toMatchObject({ kind: "run" });
   });
 
+  it("takes a GV's only class for a request that names none, and tells the model which it is", async () => {
+    const s = setup(act("c.sent", 0.95, {}));
+    const ask = (text: string) => s.r.resolve({ text, roles: ["gv"], threadKind: "dm", allowed: ALL, mode: "direct", persona: "Vinh", ownClass: "B2.2" });
+    expect(await ask("lớp mình hôm nay gửi gì")).toMatchObject({ kind: "run", action: "c.sent", args: { classId: "B2.2" } });
+    expect(s.ai.calls[0]?.input.system).toContain("Requester's class: B2.2");
+    // The model may fill that class itself: it counts as said. Another class still has to be in the message.
+    s.ai.reply = act("c.sent", 0.95, { classId: "B2.2" });
+    expect(await ask("lớp mình hôm nay gửi gì")).toMatchObject({ kind: "run", args: { classId: "B2.2" } });
+    s.ai.reply = act("c.sent", 0.95, { classId: "B1.7" });
+    expect(await ask("lớp mình hôm nay gửi gì")).toMatchObject({ kind: "type" });
+    // An action without a class is left as it is; without an own class nothing is filled.
+    s.ai.reply = act("c.status", 0.95, {});
+    expect(await ask("tình hình sao rồi")).toMatchObject({ kind: "run", args: { nonce: "fresh-nonce" } });
+    expect(await setup(act("c.sent", 0.95, {})).resolve("hôm nay gửi gì")).toMatchObject({ kind: "run", args: {} });
+    expect(await setup(act("c.sent", 0.95, {})).resolve("hôm nay gửi gì")).not.toMatchObject({ args: { classId: "B2.2" } });
+  });
+
   it("accepts every main group or the test group in either language when the message says so", () => {
     expect(isGrounded("tất cả nhóm chính", "báo hết các nhóm chính là mai nghỉ")).toBe(true);
     expect(isGrounded("all main groups", "thông báo tất cả các lớp: mai nghỉ")).toBe(true);

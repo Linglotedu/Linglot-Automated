@@ -4,8 +4,9 @@ import { loadConversationCases, runConversationEval, score } from "./conversatio
 
 /**
  * The scenario lines (packs/linglot/test/conversation-evals.json) on the whole bot with the fake AI answering each as
- * labelled: at least 95 % must end at the labelled tool, none or a person (Phase 2 exit). A miss means the person cannot
- * reach that tool in that place, its arguments do not pass, or a rule takes the line elsewhere.
+ * labelled: at least 95 % must end at the labelled tool, none or a person, and the person must get it there (Phase 2 exit).
+ * A miss means the person cannot reach that tool in that place (redirected or refused), its arguments do not pass, or a
+ * rule takes the line elsewhere.
  */
 describe("conversation eval (fake AI)", () => {
   const cases = loadConversationCases();
@@ -31,6 +32,9 @@ describe("conversation eval (fake AI)", () => {
       const results = await runConversationEval({ cases });
       const misses = results.filter((r) => !r.ok).map((r) => `[${r.c.who}/${r.c.where}] ${r.c.text}: got ${r.got} (${r.how}), expected ${r.c.expect}`);
       expect(score(results), misses.join("\n")).toBeGreaterThanOrEqual(0.95);
+      // The teachers' own lines by direct message (scenarios §3) are the ones the access table used to turn away.
+      const teachers = results.filter((r) => r.c.who === "gv" && r.c.where === "dm" && r.c.expect !== "none");
+      expect(teachers.filter((r) => !r.ok).map((r) => `${r.c.text}: ${r.got} (${r.how})`)).toEqual([]);
     },
     240_000,
   );

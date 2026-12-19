@@ -6,7 +6,7 @@ import type { CommandBus } from "../commands/bus.js";
 import type { FuzzyThresholds, IntentResolver, IntentSuggestion } from "../commands/intent.js";
 import type { AddressMode, NaturalInput, NaturalOutcome } from "../commands/natural.js";
 import type { ActionSummary } from "../commands/types.js";
-import { isFamilyPlace, isFamilyRank, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
+import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
 import { toneFor } from "../i18n/tone.js";
 import { humanTopic, type HumanTopic } from "./conduct.js";
 import { foldVi } from "../time/normalize-vi.js";
@@ -647,9 +647,12 @@ export class Pipeline {
     const roles = [...new Set([...this.d.directory.rolesOf(e.senderId).map((r) => r.role), ...(member ? [member] : [])])];
     // The model reads the whole message, name included: it judges whether the name is aimed at the person.
     const audience: ToneAudience = o.rank === "parent" ? "parent" : o.rank === "student" ? "student" : isFamilyPlace(cls) && o.rank === "unknown" ? "parent" : "staff";
+    // Outside a class's own groups, a GV's or TA's request that names no class is about their only class.
+    const ownClass = o.group?.classId === undefined ? ownClassOf(this.d.directory.rolesOf(e.senderId)) : undefined;
     const out = await this.d.natural?.resolve({
       text: (e.text ?? "").normalize("NFC"), roles, threadKind: cls, allowed, mode, persona: o.persona, startsWithName: leadingName(e.text, o.names) !== undefined,
       tone: toneFor(audience, personaOf(this.d.settings), e.senderId),
+      ...(ownClass !== undefined ? { ownClass } : {}),
     });
     if (!out) return !family && (mode === "direct" || mode === "named") ? "fallback" : "done";
     if (out.kind === "none") {

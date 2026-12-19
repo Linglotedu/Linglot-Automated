@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineAction, vnDate, type AiInput } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { createLinglotPack } from "../src/index.js";
+import { ClassStore, createLinglotPack } from "../src/index.js";
 
 /**
  * The access layers and place etiquette on the whole bot (docs/design/2026-12-19-vinh-conduct.md): management commands
@@ -72,7 +72,7 @@ describe("management in a class group", () => {
 });
 
 describe("staff and others", () => {
-  it("sends a teacher's change asked by DM to the shared group, as a colleague would", async () => {
+  it("reads back a teacher's change to one class asked by DM (scenarios §3), and waits for 'đúng'", async () => {
     const t = await start();
     t.bot.services.commands.register(defineAction({
       id: "x.remindClass", feature: "control-room", args: z.object({}), permission: ["role:gv"], reach: "class",
@@ -82,6 +82,22 @@ describe("staff and others", () => {
     await t.say(GV, GV, "Vinh nhắc lớp B1.1 làm bài nhé", DM);
     await t.flush();
     const said = textsTo(t, GV);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain("Nhắc lớp");
+    expect(said[0]).not.toContain("nhóm chung");
+  });
+
+  it("sends a staff change wider than one class asked by DM to the shared group, as a colleague would", async () => {
+    const t = await start();
+    t.bot.services.directory.grantRole("cm-b", "chuyen_mon");
+    t.bot.services.commands.register(defineAction({
+      id: "x.remindAll", feature: "control-room", args: z.object({}), permission: ["role:chuyen_mon"], reach: "multi",
+      description: { vi: "Nhắc mọi lớp", en: "Remind every class" }, idempotencyKey: () => "r", run: () => Promise.resolve({ messageVi: "Đã nhắc." }),
+    }));
+    t.ai.reply(says(/nhac moi lop/), action("x.remindAll", 0.95));
+    await t.say("cm-b", "cm-b", "Vinh nhắc mọi lớp làm bài nhé", DM);
+    await t.flush();
+    const said = textsTo(t, "cm-b");
     expect(said).toHaveLength(1);
     expect(said[0]).toContain("Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ.");
   });
@@ -129,5 +145,60 @@ describe("the guide", () => {
     const text = textsTo(t, GV).at(-1) ?? "";
     expect(text).not.toContain("Dừng gửi");
     expect(text).not.toContain("Gửi các nhóm");
+  });
+});
+
+describe("a GV by direct message, with a role in one class only (scenarios §3)", () => {
+  const LAN = "gv-lan";
+  async function gvStart(): Promise<TestBot> {
+    tb = await createTestBot({
+      pack: createLinglotPack(),
+      start: vnDate(2026, 12, 22, 10, 0),
+      modes: { "control-room": "auto", handoff: "auto", "class-insight": "auto" },
+      settings: {},
+    });
+    const s = tb.bot.services;
+    new ClassStore({ db: s.db, clock: tb.clock, directory: s.directory, emit: () => {} }).upsert("B2.2", { gvId: LAN, startDate: "2026-09-07" }, "test");
+    s.directory.grantRole(LAN, "gv", { classId: "B2.2" });
+    await tb.run(10 * 60_000);
+    return tb;
+  }
+  const refused = (texts: string[]): boolean => texts.some((x) => x.startsWith("Dạ việc này") || x.includes("nhóm chung"));
+
+  it("answers “Hướng dẫn” with the guide, not a refusal", async () => {
+    const t = await gvStart();
+    await t.say(LAN, LAN, "Hướng dẫn", DM);
+    await t.flush();
+    const said = textsTo(t, LAN);
+    expect(said.length).toBeGreaterThan(0);
+    expect(refused(said), said.join("\n")).toBe(false);
+  });
+
+  it("answers “Phụ huynh nào đang chờ trả lời?” for her class, named nowhere", async () => {
+    const t = await gvStart();
+    t.ai.reply(says(/phu huynh nao/), action("watch.unanswered", 0.95));
+    await t.say(LAN, LAN, "Phụ huynh nào đang chờ trả lời?", DM);
+    await t.flush();
+    const said = textsTo(t, LAN);
+    expect(said.join("\n")).toContain("Hiện không có tin nào của gia đình đang chờ trả lời.");
+  });
+
+  it("answers “Lớp mình tuần này thế nào?” about her class, and reads back a change to it", async () => {
+    const t = await gvStart();
+    t.ai.reply(says(/lop minh/), action("class.week", 0.95));
+    await t.say(LAN, LAN, "Lớp mình tuần này thế nào?", DM);
+    await t.flush();
+    let said = textsTo(t, LAN);
+    expect(said.length).toBeGreaterThan(0);
+    expect(refused(said), said.join("\n")).toBe(false);
+    expect(said.join("\n")).toContain("B2.2");
+    const before = said.length;
+    t.ai.reply(says(/nhac lop/), action("homework.remindClass", 0.95));
+    await t.say(LAN, LAN, "Vinh nhắc lớp nộp bài giúp chị", DM);
+    await t.flush();
+    said = textsTo(t, LAN).slice(before);
+    expect(said).toHaveLength(1);
+    expect(refused(said), said.join("\n")).toBe(false);
+    expect(said[0]).toContain("B2.2");
   });
 });

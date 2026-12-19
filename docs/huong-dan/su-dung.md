@@ -507,7 +507,7 @@ Giai đoạn 2 cho Vinh nhận bài nộp, nhắc bài, gửi bảng tiến đ�
 | **Thống kê bài tập tuần** | Đóng tuần 21:00 Chủ nhật; 08:00 thứ 2 gửi GV bản THỐNG KÊ để duyệt; duyệt xong đăng vào nhóm chính, nhắn khen riêng bạn K12 "Rất tốt", ghi số vào bảng tính lớp. Hạn đăng 12:00 thứ 2. |
 | **Chuyển tin gia đình cho thầy cô** | Gia đình báo con nghỉ, báo lý do nộp muộn, xin gia hạn, nói con đã nộp: Vinh ghi lại, báo TA, GV của lớp và trả lời gia đình một câu. Câu hỏi Vinh không có dữ liệu thì Vinh hỏi thầy cô và gửi lại câu trả lời, giữ nguyên lời. Tin phụ huynh hỏi mà 2 giờ làm việc chưa ai trả lời thì nhắc thầy cô. |
 | **Trả lời gia đình** | Trả lời phụ huynh, học viên những gì có dữ liệu: con còn thiếu bài gì, lịch học sắp tới, kế hoạch tuần, cách nộp bài, điểm trong thống kê đã đăng. |
-| **Tình hình lớp và ghi chú trước buổi học** | Thầy cô, chuyên môn, ban quản lý hỏi "lớp nào đang chậm?", "lớp mình tuần này thế nào?"; 30 phút trước mỗi buổi học GV nhận ghi chú về lớp qua tin nhắn riêng; tin buổi sáng thêm mục bài nộp muộn kèm lý do gia đình báo. |
+| **Tình hình lớp và ghi chú trước buổi học** | Thầy cô hỏi "lớp mình tuần này thế nào?" về lớp của mình; chuyên môn và ban quản lý hỏi thêm "lớp nào đang chậm?" (xem mọi lớp cùng lúc chỉ dành cho chuyên môn và ban quản lý); 30 phút trước mỗi buổi học GV nhận ghi chú về lớp qua tin nhắn riêng; tin buổi sáng thêm mục bài nộp muộn kèm lý do gia đình báo. |
 
 Mỗi tính năng có mô tả đầy đủ trong thư mục `docs/features/` (cho Tri và trợ lý).
 
@@ -546,7 +546,7 @@ Khi hai tính năng ở mức **cần duyệt**:
 2. **Thứ 2, 08:00**: Vinh nhắn riêng GV bản THỐNG KÊ tuần trước (dấu * là đề xuất của Vinh cho vở ghi). GV trả lời **"ok"** thì đăng ngay. Muốn sửa: "sửa K12 của An thành Hoàn thành"; Vinh soạn lại và xin duyệt lần nữa (tối đa 3 lần sửa); mã duyệt của bản cũ không còn dùng được.
 3. **11:00** chưa duyệt thì Vinh nhắc GV; **11:45** Vinh hỏi ban quản lý trong nhóm điều hành có đăng bản đó không; **12:00** là hạn: sau đó không ai duyệt được nữa, Vinh không đăng, và ghi một sự việc cho GV (Điều 19 b). Thầy cô vẫn tự đăng được.
 
-Thầy cô hỏi Vinh bằng lời tự nhiên, qua tin nhắn riêng: "B2.2 ai chưa nộp workbook?", "Vinh nhắc lớp B2.2 nộp bài giúp chị", "Tuần này Minh ốm, đừng nhắc bạn", "Cho Minh nộp đến chủ nhật", "Phụ huynh nào đang chờ trả lời?". Việc nào gửi tin hay thay đổi dữ liệu thì Vinh đọc lại và chờ "đúng". Ban quản lý hỏi trong nhóm điều hành: "Lớp nào đang chậm?", "Tuần này ổn không Vinh?", "Cô Lan tuần này duyệt thống kê chưa?".
+Thầy cô hỏi Vinh bằng lời tự nhiên, qua tin nhắn riêng: "B2.2 ai chưa nộp workbook?", "Vinh nhắc lớp B2.2 nộp bài giúp chị", "Tuần này Minh ốm, đừng nhắc bạn", "Cho Minh nộp đến chủ nhật", "Phụ huynh nào đang chờ trả lời?", "Lớp mình tuần này thế nào?", "Hướng dẫn". Thầy cô dạy một lớp thì không cần nói tên lớp; dạy nhiều lớp thì nói rõ lớp ("Lớp B2.2 tuần này thế nào?"). Việc nào gửi tin hay thay đổi dữ liệu thì Vinh đọc lại và chờ "đúng". Chuyên môn hỏi qua tin nhắn riêng hoặc trong nhóm giáo viên: "Các lớp B2 tuần này nộp bài thế nào?". Ban quản lý hỏi trong nhóm điều hành: "Lớp nào đang chậm?", "Tuần này ổn không Vinh?", "Cô Lan tuần này duyệt thống kê chưa?".
 
 ### Mỗi mức làm gì với tính năng giai đoạn 2
 

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -74,6 +74,20 @@ describe("MediaStore", () => {
     expect(readdirSync(join(dir, "media"))).toEqual([]);
     await s.get(photo("m1"));
     expect(downloads).toHaveLength(2);
+  });
+
+  it("judges a leftover file's age by the bot's clock, not the machine's", async () => {
+    const s = store();
+    await s.get(photo("m1"));
+    const media = join(dir, "media");
+    const tmp = join(media, "leftover.jpg.1.tmp");
+    writeFileSync(tmp, "half");
+    // Far from the machine's time on purpose: only the bot's clock can tell that this file has sat for two hours.
+    now = new Date("2031-06-01T03:00:00Z");
+    const twoHoursAgo = new Date(now.getTime() - 2 * 3_600_000);
+    utimesSync(tmp, twoHoursAgo, twoHoursAgo);
+    await s.sweep();
+    expect(existsSync(tmp)).toBe(false);
   });
 
   it(`keeps what is younger than ${MEDIA_KEEP_DAYS} days`, async () => {

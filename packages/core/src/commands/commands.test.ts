@@ -124,6 +124,13 @@ describe("CommandBus", () => {
     expect((await bus.run(cmd({ name: "e" }, person("bqlPerson")))).status).toBe("done");
   });
 
+  it("lets a GV, whose role always names a class, pass a plain role:gv rule", async () => {
+    bus.register(greet({ id: "x/anyGv", permission: ["role:gv"] }));
+    expect((await bus.run({ ...cmd({ name: "a" }, person("gvB17")), action: "x/anyGv" })).status).toBe("done");
+    expect((await bus.run({ ...cmd({ name: "b" }, person("stranger")), action: "x/anyGv" })).status).toBe("denied");
+    expect((await bus.run({ ...cmd({ name: "c" }, person("bqlPerson")), action: "x/anyGv" })).status).toBe("denied");
+  });
+
   it("lets the admin page and an admin person pass every role rule, but not the scheduler rule", async () => {
     directory.grantRole("adm", "admin");
     expect((await bus.run(cmd({ name: "a" }, { kind: "admin-page" }))).status).toBe("done");

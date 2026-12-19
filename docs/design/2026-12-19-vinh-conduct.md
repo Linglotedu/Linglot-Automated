@@ -7,7 +7,8 @@ Vietnamese summary for cô Hà: [dùng hằng ngày, "Vinh cư xử thế nào"]
 
 The shared Zalo account "Linglot" speaks as a real staff member, Vinh (setting `persona`). Families must never see a
 bot at work: no read-backs, no approval codes, no internal information in front of them. Management must never be
-blocked by the account. Staff commands should be visible to the higher-ups.
+blocked by the account. Staff commands wider than their own class should be visible to the higher-ups (a
+teacher's change to their own class may be asked by DM, read back first, as scenarios §3 has it; the audit log keeps it).
 
 ## 1. The access table (source of truth: `placeVerdict` in `access.ts`)
 
@@ -23,7 +24,7 @@ side). New actions fall into the table with no extra wiring.
 | who \ where | DM | control, test group | staff group | class main, family private, 1-1, unknown group |
 |---|---|---|---|---|
 | admin, BQL | run | run | run | **private**: carried out; details by DM |
-| chuyên môn, GV, TA, other staff | read → run; others → **redirect** | run | run; multi/system → redirect | read → private; others → redirect (discreet) |
+| chuyên môn, GV, TA, other staff | read-only (any reach) or up to class → run; others → **redirect** | run | run; a multi/system change → redirect | read → private; others → redirect (discreet) |
 | parent, student, unknown | silent | refuse | refuse | silent; **family tools** run (below) |
 
 **The family layer** (Phase 2, scenarios §11.1, §11.4). Only in a group whose kind and class a person confirmed (M23):

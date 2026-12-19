@@ -3,13 +3,14 @@ import type { PermissionRule, Requester } from "./types.js";
 
 /**
  * True when any rule lets `who` act. `classId` is the action's scope for `(own-class)` rules; without one such a rule never matches.
+ * A plain `role:x` rule matches the role held anywhere: globally or for any class (a GV's role always names a class).
  * The admin page and anyone with the global role `admin` pass every role rule (own-class ones included).
  */
 export function isPermitted(
   rules: PermissionRule[],
   who: Requester,
   classId: string | undefined,
-  directory: Pick<Directory, "hasRole">,
+  directory: Pick<Directory, "hasRole" | "rolesOf">,
 ): boolean {
   return rules.some((rule) => {
     if (rule === "scheduler") return who.kind === "scheduler";
@@ -21,7 +22,7 @@ export function isPermitted(
     if (who.kind === "admin-page") return true;
     if (who.kind !== "person") return false;
     if (directory.hasRole(who.zaloId, "admin")) return true;
-    if (!ownClass) return directory.hasRole(who.zaloId, role);
+    if (!ownClass) return directory.rolesOf(who.zaloId).some((r) => r.role === role);
     return classId !== undefined && directory.hasRole(who.zaloId, role, classId);
   });
 }

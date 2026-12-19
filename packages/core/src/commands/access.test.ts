@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeVerdict, rankOf, reachOf, type Place, type Rank, type Reach, type Verdict } from "./access.js";
+import { ownClassOf, placeVerdict, rankOf, reachOf, type Place, type Rank, type Reach, type Verdict } from "./access.js";
 
 /** rank × place × reach → verdict: the access table of docs/design/2026-12-19-vinh-conduct.md, row by row. */
 const ROWS: [Rank, Place, Reach, Verdict][] = [
@@ -18,7 +18,10 @@ const ROWS: [Rank, Place, Reach, Verdict][] = [
   ["gv", "staff", "class", "run"],
   ["chuyen_mon", "staff", "multi", "redirect"],
   ["gv", "dm", "read", "run"],
-  ["gv", "dm", "class", "redirect"],
+  // a change to one class by DM runs with its read-back (scenarios §3); wider ones go to the shared group
+  ["gv", "dm", "class", "run"],
+  ["ta", "dm", "thread", "run"],
+  ["chuyen_mon", "dm", "multi", "redirect"],
   ["ta", "main", "thread", "redirect"],
   ["gv", "main", "read", "private"],
   ["chuyen_mon", "control", "multi", "run"],
@@ -40,6 +43,24 @@ const ROWS: [Rank, Place, Reach, Verdict][] = [
 describe("the access table", () => {
   it.each(ROWS)("%s in %s asking for %s → %s", (rank, place, reach, verdict) => {
     expect(placeVerdict(rank, place, reach)).toBe(verdict);
+  });
+
+  it("knows a GV's or TA's only class, and none for several classes or a role over every class", () => {
+    expect(ownClassOf([{ role: "gv", classId: "B2.2" }])).toBe("B2.2");
+    expect(ownClassOf([{ role: "gv", classId: "B2.2" }, { role: "ta", classId: "B2.2" }])).toBe("B2.2");
+    expect(ownClassOf([{ role: "gv", classId: "B2.2" }, { role: "gv", classId: "B1.7" }])).toBeUndefined();
+    expect(ownClassOf([{ role: "gv", classId: "B2.2" }, { role: "bql" }])).toBeUndefined();
+    expect(ownClassOf([{ role: "chuyen_mon", classId: "B2" }])).toBeUndefined();
+    expect(ownClassOf([])).toBeUndefined();
+  });
+
+  it("runs a chuyên môn's read of several classes in a DM and the staff group (scenarios §5), not in front of families", () => {
+    const read = { readOnly: true };
+    expect(placeVerdict("chuyen_mon", "dm", "multi", read)).toBe("run");
+    expect(placeVerdict("chuyen_mon", "staff", "multi", read)).toBe("run");
+    expect(placeVerdict("chuyen_mon", "main", "multi", read)).toBe("redirect");
+    // above a GV's ceiling, read-only or not
+    expect(placeVerdict("gv", "dm", "multi", read)).toBe("refuse");
   });
 
   it("lets parents, students and unknown members use family tools in their own confirmed threads only", () => {

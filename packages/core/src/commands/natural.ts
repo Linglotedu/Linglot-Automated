@@ -59,6 +59,11 @@ export type NaturalInput = {
   startsWithName?: boolean;
   /** How to sound to this reader (`toneFor` in i18n/tone.ts), for any text the model writes. */
   tone?: string;
+  /**
+   * The one class a GV or TA works in, when they work in exactly one and write outside a class's groups (`ownClassOf` in
+   * access.ts): a request that names no class ("Lớp mình tuần này thế nào?", "Phụ huynh nào đang chờ trả lời?") is about it.
+   */
+  ownClass?: string;
 };
 
 export type AddressMode = "direct" | "named" | "strict" | "quiet" | "family";
@@ -243,7 +248,7 @@ export class NaturalResolver {
   }
 
   /** The context the model gets besides the message: the time, the role, the thread kind and the allowed actions. */
-  static context(input: Pick<NaturalInput, "roles" | "threadKind" | "mode" | "persona" | "startsWithName" | "tone">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
+  static context(input: Pick<NaturalInput, "roles" | "threadKind" | "mode" | "persona" | "startsWithName" | "tone" | "ownClass">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
     const list = actions.map((a) => {
       const desc = a.info.description ?? a.label;
       return {
@@ -259,6 +264,7 @@ export class NaturalResolver {
       `Now: ${vnNow(now)}`,
       `Account speaks as: ${input.persona ?? "Vinh"} (a staff member of the centre; the Zalo account is named Linglot)`,
       `Requester role: ${input.roles.length > 0 ? input.roles.join(", ") : "none"}`,
+      ...(input.ownClass !== undefined ? [`Requester's class: ${input.ownClass} (their only class; a request that names no class is about it)`] : []),
       `Thread: ${input.threadKind}`,
       `Addressing: ${ADDRESSING[input.mode ?? "direct"]}${input.startsWithName ? "; the message starts with the name" : ""}`,
       ...(input.tone ? [`Tone: ${input.tone}`] : []),
@@ -285,7 +291,7 @@ export class NaturalResolver {
       return null;
     }
 
-    const outcome = gate(this.decide(input.text, reply, actions, s), reply, input.mode ?? "direct", s.run);
+    const outcome = gate(this.decide(input.text, reply, actions, s, input.ownClass), reply, input.mode ?? "direct", s.run);
     const action = "action" in outcome ? outcome.action : (reply.action ?? undefined);
     this.d.record?.({ kind: reply.kind, ...(action ? { action } : {}), confidence: reply.confidence, outcome: outcome.kind });
     this.d.log.info({ kind: reply.kind, action, confidence: reply.confidence, outcome: outcome.kind }, "natural-language command resolved");
@@ -307,8 +313,12 @@ export class NaturalResolver {
     }
   }
 
-  /** What to do with the model's answer. Only an allowed action with arguments its own schema accepts gets past here. */
-  decide(text: string, reply: IntentReply, actions: { info: ActionInfo; label: Bi; example?: Bi; intent?: IntentInfo }[], s: Pick<NaturalSettings, "run" | "ask">): NaturalOutcome {
+  /**
+   * What to do with the model's answer. Only an allowed action with arguments its own schema accepts gets past here.
+   * With `ownClass` (the requester's only class), an action that takes a `classId` gets that class when the message names
+   * none, and that class counts as said.
+   */
+  decide(text: string, reply: IntentReply, actions: { info: ActionInfo; label: Bi; example?: Bi; intent?: IntentInfo }[], s: Pick<NaturalSettings, "run" | "ask">, ownClass?: string): NaturalOutcome {
     if (reply.kind === "none") return { kind: "none" };
     if (reply.kind === "human") return { kind: "human" };
     if (reply.kind === "clarify" || reply.confidence < s.ask) return { kind: "clarify" };
@@ -316,7 +326,8 @@ export class NaturalResolver {
     if (!hit) return { kind: "none" };
     const raw: Record<string, unknown> = { ...(reply.args ?? {}) };
     for (const k of NEVER_FROM_AI) delete raw[k];
-    const parsed = hit.info.args.safeParse(raw);
+    const withClass = ownClass !== undefined && (raw.classId === undefined || raw.classId === null) ? hit.info.args.safeParse({ ...raw, classId: ownClass }) : undefined;
+    const parsed = withClass?.success === true ? withClass : hit.info.args.safeParse(raw);
     if (!parsed.success || parsed.data === null || typeof parsed.data !== "object") return { kind: "none" };
     const args = parsed.data as Record<string, unknown>;
     const confidence = reply.confidence;
@@ -332,7 +343,7 @@ export class NaturalResolver {
 
     for (const field of hit.info.grounded ?? []) {
       const v = args[field];
-      if (v === undefined) continue;
+      if (v === undefined || (field === "classId" && ownClass !== undefined && v === ownClass)) continue;
       if (typeof v !== "string" || !isGrounded(v, text)) {
         return { kind: "type", action: hit.info.id, confidence, label: hit.label, example: hit.example ?? hit.label };
       }

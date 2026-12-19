@@ -70,8 +70,8 @@ export class MediaStore implements MediaPort {
       else gone.push(name);
     }
     // A file with no note may be one a download is writing right now (its note comes next): only files that have sat
-    // unused for an hour (by the disk's own time) go.
-    const settled = Date.now() - HOUR_MS;
+    // unused for an hour (disk time against the bot's clock, as the backup's staging sweep does) go.
+    const settled = this.deps.clock.now().getTime() - HOUR_MS;
     for (const name of names) {
       if (name.endsWith(".json") || keep.has(name)) continue;
       const s = await stat(join(dir, name)).catch(() => undefined);

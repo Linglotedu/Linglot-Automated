@@ -3,9 +3,13 @@
  * through the real pipeline of a test bot (Linglot pack, fake Zalo), said by that kind of person in that kind of place,
  * and the tool the bot ends up with is compared with the label.
  *
+ * A line counts as right only when the bot ends at the labelled answer AND the person actually gets it there: a tool the
+ * access table redirects ("bring it to the shared group") or the bus refuses ("Dạ việc này…") is a miss, whatever tool
+ * was picked (`reached` is false, and `how` ends in "+redirected" or "+refused").
+ *
  * In CI (conversation-evals.test.ts) the AI is the fake, answering each line as labelled: what is measured is that the
- * person may reach the labelled tool there (the access table offers it), that its arguments pass, and that no rule takes
- * the line elsewhere. By hand, against the real fast tier (it costs money):
+ * person may reach the labelled tool there (the access table and the tool's permission let it run), that its arguments
+ * pass, and that no rule takes the line elsewhere. By hand, against the real fast tier (it costs money):
  *
  *   npm run typecheck
  *   AI_GEMINI_KEY=... node apps/bot/test/dist/eval/conversation-eval.js --live [--only <text part>]
@@ -35,7 +39,8 @@ export type ConversationCase = {
   acceptable?: string[];
   note?: string;
 };
-export type CaseResult = { c: ConversationCase; got: string; ok: boolean; how: string };
+/** `reached`: the person got the tool's answer there (not redirected, not refused). `ok`: the labelled answer, reached. */
+export type CaseResult = { c: ConversationCase; got: string; ok: boolean; reached: boolean; how: string };
 
 export function loadConversationCases(): ConversationCase[] {
   const here = dirname(fileURLToPath(import.meta.url));
@@ -173,11 +178,13 @@ export async function runConversationEval(o: { cases: ConversationCase[]; live?:
         how = "silent";
         got = "none";
       }
-      // The tool is right or wrong whatever the place; where the access table sent it elsewhere, the result says so.
+      // A tool the access table sent elsewhere, or the bus refused, is not reached: the line is a miss even when the tool
+      // is the labelled one.
       const said = tb.channel.sent.slice(sentBefore).map((m) => m.text ?? "");
       if (said.some((t) => REDIRECTED.test(t))) how += "+redirected";
       else if (said.some((t) => REFUSED.test(t))) how += "+refused";
-      const r = { c, got, ok: got === c.expect || (c.acceptable ?? []).includes(got), how };
+      const reached = !how.endsWith("+redirected") && !how.endsWith("+refused");
+      const r = { c, got, reached, ok: reached && (got === c.expect || (c.acceptable ?? []).includes(got)), how };
       results.push(r);
       o.log?.(r);
     }
@@ -187,7 +194,7 @@ export async function runConversationEval(o: { cases: ConversationCase[]; live?:
   return results;
 }
 
-/** The share of lines that reached the labelled answer. */
+/** The share of lines that reached the labelled answer (redirected and refused lines count as misses). */
 export const score = (results: CaseResult[]): number => results.filter((r) => r.ok).length / Math.max(1, results.length);
 
 async function main(): Promise<number> {
@@ -211,7 +218,7 @@ async function main(): Promise<number> {
     log: (r) => console.log(`${r.ok ? "ok  " : "FAIL"} ${r.got.padEnd(24)} ${r.how.padEnd(12)} [${r.c.who}/${r.c.where}] ${r.c.text}${r.ok ? "" : `  (expected ${r.c.expect})`}`),
   });
   const passed = results.filter((r) => r.ok).length;
-  console.log(`\n${passed}/${results.length} right tool (${(100 * score(results)).toFixed(1)}%)`);
+  console.log(`\n${passed}/${results.length} right tool, reached (${(100 * score(results)).toFixed(1)}%); ${results.filter((r) => !r.reached).length} redirected or refused`);
   return score(results) >= 0.95 ? 0 : 1;
 }
 
