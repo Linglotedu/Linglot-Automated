@@ -50,3 +50,26 @@ Each has a default from the design (docs/design/2026-12-18-feature-architecture.
 ## Added during the build
 
 (New items are appended here as each phase is planned and built.)
+
+### Phase 1 (from the plan `2026-12-19-phase-1-rhythm.md`)
+
+| # | What | Needed for | Where it goes | Until then |
+|---|---|---|---|---|
+| D-7 | Each class's timetable: weekdays, start time, length, the class start date and the current session number in its 26-session cycle | classes-timetable and everything timed from it | Typed once per class in the control room ("B2.2 học thứ 2 lúc 20h từ 21/12"), approved there | No sessions, so no link, report or reminder steps for that class |
+| D-8 | Switching `classes-timetable` and `staff` from "nháp" to "tự động" before entering D-7 and D-3 (they only keep data; in "nháp" a command only shows what it would change) | Entering classes and staff | Dashboard, Features | Commands answer with a preview and change nothing |
+| D-9 | Which Zalo group is the staff group ("GV LINGLOT ONLINE" is proposed by name) | meetings | Dashboard, the group picker | Meeting commands are refused with a note on where to set it |
+| D-10 | Staff (GV, TA) add the Linglot account as a Zalo friend, so private messages reach them | teacher-watch, weekly-plan, meetings | Zalo, on each person's phone | DMs may land in "strangers"; the morning message lists who could not be reached |
+| D-11 | A copy of one class spreadsheet with names replaced by made-up ones (tab names, a KẾ HOẠCH block, a GV CHÍNH block, the DANH SÁCH date columns) | Checking the sheet formats the bot reads and writes | Shared privately with Tri, never the repo | The bot uses the formats guessed from the B2.2 example; sheet writes stay drafts in "nháp" |
+| D-12 | Two or three real lesson reports with names removed (the GV CHÍNH format as GVs post it on Zalo) | teacher-watch report recognition | Shared privately with Tri, never the repo | Recognition uses the heading and the five sections as designed |
+
+| # | Question for cô Hà | Default until answered |
+|---|---|---|
+| Q-2 | What time exactly is the Saturday deadline ("tối thứ 7")? | 23:59 Saturday |
+| Q-3 | After a Tuesday meeting, who tells the bot who was absent or late? | BQL types "họp: vắng …; muộn …" in the control room; the next morning's message reminds if nobody did |
+| Q-4 | In the KẾ HOẠCH tab, is "TUẦN n" counted from the class start or from the start of each 26-session cycle? | From the class start date |
+| Q-5 | When the GV does not answer the Thursday question about supplementary homework, may the plan go without it? | Yes: the plan is drafted on Saturday without supplementary work, marked as such, and still needs the GV's "ok" |
+| Q-6 | Should the bot post the class's fixed Zoom link at T−5 when the GV has not (F-8, per class)? | No: BQL gets an alert at T−5 |
+
+| # | Decision for Tri | Default until answered |
+|---|---|---|
+| T-4 | Core fixes Phase 1 would like: an approval answered after its deadline is announced as approved (`ask.ts`); no way to read whether a staff member is a Zalo friend; role-only approvals for a class land in the control room | Worked around in the pack (weekly-plan checks its own deadline; failed DMs mark a person unreachable; GV approvals name the GV) |
