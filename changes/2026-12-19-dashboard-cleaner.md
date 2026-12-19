@@ -1,5 +1,5 @@
 ---
-kind: feature
+kind: core
 ---
 Bảng điều khiển gọn và dễ đọc hơn, không bớt chức năng hay bước an toàn nào. Trang Trạng thái có một dòng tổng kết lớn; việc cần xử lý hiện trước, mỗi việc một khung với nút đi thẳng tới trang cần mở ("Mở Cài đặt"); việc đang tốt gom thành danh sách gọn, mỗi việc một dòng. Trang Cài đặt chia ba phần có nút nhảy nhanh: Khoá (bốn khoá cần cho mọi máy để trước, các khoá ít dùng nằm trong dòng gập "Khoá khác"), Nhóm và người, Nâng cao (sửa cài đặt, cài đặt đã chỉnh riêng và lịch sử, đều gập lại, kèm lời nhắc hỏi Tri trước). Trang Bảo trì chia khung theo từng việc. Sửa thêm: danh sách quản trị viên hiện tên người thay vì mã Zalo; "Tự cập nhật" luôn hiện rõ "đang bật" hay "đang tạm dừng"; trang cập nhật không còn khẳng định "đang dùng bản mới nhất" từ thông tin cũ mà ghi lần kiểm tra gần nhất là lúc nào và bấm cập nhật sẽ kiểm tra lại; tin "Gửi thử báo động" thành công được ghi lại, nên sau khi bot khởi động lại trang Trạng thái vẫn biết báo động Telegram đang chạy.
 <!-- en -->
