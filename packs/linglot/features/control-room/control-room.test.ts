@@ -1387,7 +1387,8 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     await t.run(10 * 60_000);
     await t.say(CONTROL, BQL, "hướng dẫn");
     await t.flush();
-    const help = textsTo(t, CONTROL).find((x) => x.includes("Phòng điều khiển làm được")) ?? "";
+    // The help is long, so the outbox sends it as one message per language.
+    const help = textsTo(t, CONTROL).filter((x) => x.includes("Phòng điều khiển làm được") || x.includes("The control room can do")).join("\n");
     expect(help).toContain("Mỗi sáng 07:15");
     expect(help).toContain("Every morning at 07:15");
     expect(help).not.toContain("07:30");

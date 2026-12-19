@@ -6,3 +6,20 @@ The control room can do the following (for the management):
 - "Cancel held": drop approved messages that are being held until the morning.
 - "Stop sending": stop at once every message the bot is sending (a running broadcast included), except messages to this group. No approval needed.
 - "Resume sending": let the bot send again after a stop; the management must approve.
+- Classes and timetables (only the management types these; I show a preview, and it is saved only after you reply "ok" with the #A code):
+  - "timetable B2.2": show the class timetable.
+  - "B1.7 moves to Tue, Thu at 19:30 from next week": change lesson times (this also creates a new class).
+  - "B1.7 no class this Thursday": cancel one lesson.
+  - "B2.2 break from 24/12 to 31/12": a break.
+  - "B2.2 starts on 4/1": the start date.
+  - "B2.2 teacher is Ms Lan" and "B2.2 TA is bot": the class's GV and TA.
+  - "B2.2 Zoom link https://zoom.us/j/…" and "B2.2 sheet <spreadsheet link>": the class's Zoom link and spreadsheet.
+- Staff (also approved by the management):
+  - "staff list class B2.2": show the list.
+  - "head of B2 is Ms Hanh" and "remove head of B2 Ms Hanh".
+  - "add staff Ms Lan" and "remove staff Ms Lan".
+  - "working hours of Ms Lan 8:00-21:00".
+- Tuesday staff meeting:
+  - "call the Tuesday meeting": I post the notice, remind twice and report who sent excuses.
+  - "cancel the meeting": cancel the meeting that was called.
+  - "meeting: absent Lan, Minh; late Hanh": record who was absent or late after the meeting.

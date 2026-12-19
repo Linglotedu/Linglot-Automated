@@ -6,3 +6,20 @@ Phòng điều khiển làm được các việc sau (dành cho ban quản lý):
 - "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng.
 - "Dừng gửi": dừng ngay mọi tin bot đang gửi (kể cả đợt gửi hàng loạt đang chạy), trừ tin vào nhóm này. Không cần duyệt.
 - "Tiếp tục gửi": cho bot gửi trở lại sau khi đã dừng; cần ban quản lý duyệt.
+- Lớp và lịch học (chỉ ban quản lý gõ; mình đưa bản xem trước, trả lời "ok" kèm mã #A thì mới ghi):
+  - "lịch lớp B2.2": xem lịch của lớp.
+  - "B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau": đổi giờ học (cũng tạo lớp mới).
+  - "B1.7 nghỉ thứ 5 tuần này": hủy một buổi.
+  - "lớp B2.2 nghỉ từ 24/12 đến 31/12": đợt nghỉ.
+  - "lớp B2.2 bắt đầu từ 4/1": ngày bắt đầu.
+  - "lớp B2.2 GV là cô Lan" và "lớp B2.2 TA là bot": GV và TA của lớp.
+  - "lớp B2.2 link Zoom https://zoom.us/j/…" và "lớp B2.2 bảng tính <link bảng tính>": link Zoom và bảng tính của lớp.
+- Nhân viên (cũng cần ban quản lý duyệt):
+  - "danh sách nhân viên lớp B2.2": xem danh sách.
+  - "chuyên môn B2 là cô Hạnh" và "bỏ chuyên môn B2 cô Hạnh".
+  - "thêm nhân viên cô Lan" và "bỏ nhân viên cô Lan".
+  - "giờ làm cô Lan 8h-21h".
+- Họp chuyên môn thứ 3:
+  - "triệu tập họp thứ 3": mình đăng thông báo, nhắc hai lần và báo ai đã xin phép.
+  - "hủy họp": hủy buổi họp đã triệu tập.
+  - "họp: vắng Lan, Minh; muộn Hạnh": ghi ai vắng, ai muộn sau họp.
