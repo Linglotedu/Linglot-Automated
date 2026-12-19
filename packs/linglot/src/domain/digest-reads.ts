@@ -1,5 +1,12 @@
 import type { Db } from "@linglot/core";
 
+/**
+ * A TAK12 or shadowing result screenshot scores-capture could not read (blurred, the download or the AI failed, the bot
+ * stopped while reading): no score was recorded, so the GV checks it. `reason` is the read's outcome ("unreadable",
+ * "ai-failed", "download-failed", "no-images", "interrupted").
+ */
+export type UnreadScreenshot = { submissionId: string; studentId: string; kind: "k12" | "shadowing"; receivedAt: Date; reason: string };
+
 /** A step whose window closed before the bot ran it, from one feature's step ledger. */
 export type SkippedStep = { feature: string; step: string; classId?: string; key: string; dueAt: Date };
 
@@ -69,6 +76,28 @@ export class DigestReads {
       return this.db.prepare(`SELECT 1 FROM f_meetings_meetings WHERE id = ? AND state IN (${states.map(() => "?").join(",")})`).get(date, ...states) !== undefined;
     } catch {
       return false;
+    }
+  }
+
+  /**
+   * The result screenshots of a class's week (the week the work was for) that scores-capture could not read, for the GV's
+   * lines in the Monday draft. One is left out once a score of that kind exists for the student (a later screenshot was
+   * read, or a person entered it).
+   */
+  unreadScreenshots(classId: string, isoWeek: string): UnreadScreenshot[] {
+    try {
+      return (
+        this.db
+          .prepare(
+            `SELECT r.submission_id, r.student_id, r.kind, r.received_at, r.outcome FROM f_scores_capture_reads r
+             WHERE r.class_id = ? AND r.for_week = ? AND r.state = 'done' AND r.outcome NOT IN ('read', 'gone')
+               AND NOT EXISTS (SELECT 1 FROM p_linglot_scores s WHERE s.class_id = r.class_id AND s.iso_week = r.for_week AND s.student_id = r.student_id AND s.kind = r.kind)
+             ORDER BY r.received_at, r.submission_id`,
+          )
+          .all(classId, isoWeek) as { submission_id: string; student_id: string; kind: "k12" | "shadowing"; received_at: string; outcome: string }[]
+      ).map((r) => ({ submissionId: r.submission_id, studentId: r.student_id, kind: r.kind, receivedAt: new Date(r.received_at), reason: r.outcome }));
+    } catch {
+      return [];
     }
   }
 }

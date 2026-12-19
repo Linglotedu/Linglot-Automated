@@ -99,6 +99,11 @@ submissions:
     minConfidence: "Thiết kế §4.1: dưới 0.7 thì nhờ AI xem ảnh"
     visionPages: "Thiết kế §9: AI chỉ xem ảnh khi chưa chắc, ít ảnh để giữ chi phí"
 
+scores-capture:
+  visionPages: 2
+  _source:
+    visionPages: "Thiết kế §4.2: điểm K12, Shadowing đọc từ ảnh kết quả; Thiết kế §9: ít ảnh để giữ chi phí"
+
 meetings:
   weekday: 2
   at: "21:30"

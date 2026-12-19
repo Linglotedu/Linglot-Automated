@@ -1,7 +1,7 @@
 import type { AlertEvent, Broadcasts, CommandBus, Drafts, Mode, OutboxSettings, Platform } from "@linglot/core";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
-import { DigestReads, type SkippedStep } from "./domain/digest-reads.js";
+import { DigestReads, type SkippedStep, type UnreadScreenshot } from "./domain/digest-reads.js";
 import type { LinglotEmit } from "./domain/events.js";
 import { Families } from "./domain/families.js";
 import { LapseLog } from "./domain/lapses.js";
@@ -43,6 +43,8 @@ export type LinglotServices = {
   sheets: ClassSheets;
   /** Steps of every feature's ledger that were skipped, for the morning message (read-only). */
   steps: { skippedSince: (d: Date) => SkippedStep[] };
+  /** Result screenshots of a class's week that scores-capture could not read: lines for the GV in the Monday draft (read-only). */
+  unreadScreenshots: (classId: string, isoWeek: string) => UnreadScreenshot[];
   /** The weeks whose plan waits for the GV's approval (read-only). */
   plansWaiting: () => { classId: string; isoWeek: string; startDate: string }[];
   /** True when the meeting of that day (yyyy-mm-dd) was called and has no attendance yet; a draft counts only in shadow mode of `meetings`. */
@@ -181,6 +183,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
     plansWaiting: () => reads.plansWaiting(),
+    unreadScreenshots: (classId, isoWeek) => reads.unreadScreenshots(classId, isoWeek),
     meetingAwaitingAttendance: (date) => {
       const mode = platform.modes.get("meetings");
       return mode !== "off" && reads.meetingAwaitingAttendance(date, { drafts: mode === "shadow" });
