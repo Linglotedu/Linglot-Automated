@@ -10,6 +10,8 @@ describe("secretShapeProblem", () => {
     expect(secretShapeProblem("TELEGRAM_CHAT_ID", "-1001234567890")).toBeUndefined();
     expect(secretShapeProblem("TELEGRAM_CHAT_ID", "987654321")).toBeUndefined();
     expect(secretShapeProblem("AI_GEMINI_KEY", GEMINI)).toBeUndefined();
+    expect(secretShapeProblem("AI_GEMINI_KEY", "AQ.Ab8RN6abcdefghij-klmnopqrstuvwxyz_0123456789.ABCD")).toBeUndefined(); // newer AI Studio form
+    expect(secretShapeProblem("AI_GEMINI_KEY", "AQ.short")).toBeDefined();
     expect(secretShapeProblem("HEALTHCHECK_URL", "https://hc-ping.com/0f3a2b1c-1111-2222-3333-444455556666")).toBeUndefined();
     expect(secretShapeProblem("SMTP_URL", "anything")).toBeUndefined(); // no known shape
   });

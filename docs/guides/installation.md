@@ -13,7 +13,7 @@ The whole installation takes about 15 to 30 minutes. If it stops part-way, just 
 - A Windows account with administrator rights. When Windows asks "Do you want to allow this app to make changes to your device?", press **Yes**.
 - A phone signed in to the Linglot account's Zalo (to scan the QR code at the end).
 - Three "keys" Tri sends you over Zalo, each in its own message. A key is like a private password that lets the bot use a service. Telegram is a messaging app like Zalo; the bot uses it to tell Tri when something goes wrong.
-  1. **Gemini AI key** (Khoá AI Gemini): lets the bot use Google's artificial intelligence (AI). It looks like a run of about 40 letters and digits, usually starting with `AIza`.
+  1. **Gemini AI key** (Khoá AI Gemini): lets the bot use Google's artificial intelligence (AI). It looks like a run of about 40 to 55 letters and digits that starts with `AIza` or `AQ.`.
   2. **Telegram bot token** (Mã bot Telegram): lets the bot send alerts through Telegram. It looks like digits, a colon, then a long run of letters and digits, for example `1234567890:AAE…`.
   3. **Telegram chat ID** (Mã cuộc trò chuyện Telegram): says who gets the alerts (usually Tri). Just a number, for example `123456789`.
 

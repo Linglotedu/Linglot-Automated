@@ -13,7 +13,7 @@ Cả việc cài mất khoảng 15 đến 30 phút. Nếu bị dừng giữa ch�
 - Tài khoản Windows của cô có quyền quản trị. Khi Windows hỏi "Có cho phép ứng dụng này thay đổi thiết bị không?", cô bấm **Có** là được.
 - Điện thoại đang đăng nhập Zalo của tài khoản Linglot (để quét mã QR ở cuối).
 - Ba "khóa" Tri gửi cho cô qua Zalo, mỗi khóa một tin nhắn riêng. Khóa giống như một mật khẩu riêng để bot dùng một dịch vụ. Telegram là một ứng dụng nhắn tin giống Zalo; bot dùng nó để báo Tri khi có sự cố.
-  1. **Khóa AI Gemini**: để bot dùng trí tuệ nhân tạo (AI) của Google. Trông như một dãy khoảng 40 chữ và số liền nhau, thường bắt đầu bằng `AIza`.
+  1. **Khóa AI Gemini**: để bot dùng trí tuệ nhân tạo (AI) của Google. Trông như một dãy khoảng 40 đến 55 chữ và số liền nhau, bắt đầu bằng `AIza` hoặc `AQ.`.
   2. **Mã bot Telegram**: để bot gửi tin báo động qua Telegram. Trông như một dãy số, dấu hai chấm, rồi một dãy chữ và số dài, ví dụ `1234567890:AAE…`.
   3. **Mã cuộc trò chuyện Telegram**: cho biết tin báo động gửi tới ai (thường là Tri). Chỉ là một dãy số, ví dụ `123456789`.
 

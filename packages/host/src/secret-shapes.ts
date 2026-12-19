@@ -6,7 +6,8 @@ export type ShapeProblem = { vi: string; en: string };
 const SHAPES: Partial<Record<SecretName, { re: RegExp; vi: string; en: string }>> = {
   TELEGRAM_BOT_TOKEN: { re: /^\d+:[\w-]{30,}$/, vi: "mã bot Telegram", en: "the Telegram bot token" },
   TELEGRAM_CHAT_ID: { re: /^-?\d+$/, vi: "mã cuộc trò chuyện Telegram", en: "the Telegram chat ID" },
-  AI_GEMINI_KEY: { re: /^AIza[\w-]{20,}$/, vi: "khoá AI Gemini", en: "the Gemini AI key" },
+  // Google issues two forms: the older "AIza…" and the newer "AQ.…" (with dots) from AI Studio.
+  AI_GEMINI_KEY: { re: /^(AIza[\w-]{20,}|AQ\.[\w.-]{20,})$/, vi: "khoá AI Gemini", en: "the Gemini AI key" },
   HEALTHCHECK_URL: { re: /^https:\/\/[^\s/?#]+\.[^\s/?#]+(\/\S*)?$/i, vi: "đường dẫn kiểm tra từ xa", en: "the remote check URL" },
 };
 
