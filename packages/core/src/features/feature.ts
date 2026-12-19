@@ -228,6 +228,11 @@ export type PackDef<S = unknown> = {
    * admin page can refuse a family group the directory does not know yet.
    */
   recognizeGroupKind?: (name: string, settings: Pick<SettingsRegistry, "effective">) => string;
+  /**
+   * The pack's own check in `self-test`, beside each feature's: for what the whole pack needs on this machine (native
+   * libraries such as the image and PDF ones), so a release or image where they do not load fails its self-test.
+   */
+  selfTest?: () => Promise<void>;
 };
 
 export function definePack<S>(p: PackDef<S>): PackDef<S> {

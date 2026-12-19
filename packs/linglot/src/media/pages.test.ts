@@ -174,3 +174,8 @@ describe("pagesOf: PDFs", () => {
 it("self-test draws a sample photo and PDF and reads them", async () => {
   await expect(pagesSelfTest()).resolves.toBeUndefined();
 });
+
+it("the Linglot pack's self-test is the pages self-test, so `self-test` (release and Docker) loads both native libraries", async () => {
+  const { createLinglotPack } = await import("../index.js");
+  expect(createLinglotPack().selfTest).toBe(pagesSelfTest);
+});

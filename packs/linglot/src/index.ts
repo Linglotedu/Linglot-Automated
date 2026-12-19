@@ -11,6 +11,7 @@ import { staff } from "../features/staff/index.js";
 import { teacherWatch } from "../features/teacher-watch/index.js";
 import { weeklyPlan } from "../features/weekly-plan/index.js";
 import { LINGLOT_EVENTS } from "./domain/events.js";
+import { pagesSelfTest } from "./media/pages.js";
 import { recognizeGroup } from "./recognition.js";
 import { packMigrations } from "./migrations.js";
 import { buildServices, type LinglotPackOptions, type LinglotServices } from "./services.js";
@@ -53,6 +54,9 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, classesTimetable],
     events: [...LINGLOT_EVENTS],
     ...(defaultsYaml ? { defaultsYaml } : {}),
+    // Draws a sample photo and PDF and makes pages of them, so `self-test` (release bundle, Docker image) fails when
+    // the image or PDF library does not load on this machine.
+    selfTest: pagesSelfTest,
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;
       try {

@@ -84,4 +84,20 @@ describe("selfTest", () => {
     expect(byId["broken"]!.reasonVi).toMatch(/Cài đặt mặc định/);
     expect(byId["fine"]).toMatchObject({ loaded: true, selfTest: "none" });
   });
+
+  it("runs the pack's own self-test (native libraries the whole pack needs) and fails the run when it throws", async () => {
+    let ran = false;
+    const good = await selfTest(definePack({ id: "demo", migrations: [], services: () => ({}), features: [feat("fine")], selfTest: () => { ran = true; return Promise.resolve(); } }), opts());
+    expect(ran).toBe(true);
+    expect(good.ok).toBe(true);
+    expect(good.pack).toEqual({ selfTest: "passed" });
+
+    const bad = await selfTest(definePack({ id: "demo", migrations: [], services: () => ({}), features: [feat("fine")], selfTest: () => Promise.reject(new Error("no canvas")) }), opts());
+    expect(bad.ok).toBe(false);
+    expect(bad.pack.selfTest).toBe("failed");
+    expect(bad.pack.errorVi).toContain("no canvas");
+
+    const none = await selfTest(definePack({ id: "demo", migrations: [], services: () => ({}), features: [feat("fine")] }), opts());
+    expect(none.pack).toEqual({ selfTest: "none" });
+  });
 });
