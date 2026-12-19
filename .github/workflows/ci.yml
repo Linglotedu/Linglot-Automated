@@ -28,3 +28,30 @@ jobs:
         run: node dist/scripts/scripts/repo-checks/changes-cli.js
       - name: Released migrations unchanged
         run: node dist/scripts/scripts/repo-checks/released-migrations-cli.js
+
+  # The server image: built (never pushed), self-tested inside, and started once on a fresh volume.
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Build the image (no push)
+        run: docker build --build-arg BUILD=${{ github.run_number }} --build-arg COMMIT=${{ github.sha }} -t linglot:ci .
+      - name: Self-test inside the image
+        run: |
+          cp -r test/fixtures/sample-data "$RUNNER_TEMP/fixture"
+          chmod -R a+rwX "$RUNNER_TEMP/fixture"
+          docker run --rm -v "$RUNNER_TEMP/fixture:/fixture" linglot:ci self-test --data /fixture
+      - name: Start on a fresh volume (fake channel) and pass the health check
+        run: |
+          docker run -d --name linglot-ci -e LINGLOT_ADMIN_PASSWORD=ci-password-123 linglot:ci start --fake-channel
+          ok=0
+          for i in $(seq 1 45); do
+            if docker exec linglot-ci node -e "fetch('http://127.0.0.1:47800/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"; then ok=1; break; fi
+            sleep 2
+          done
+          docker logs linglot-ci 2>&1 | tail -30
+          docker exec linglot-ci sh -c 'ls -l /data/config && stat -c "%a %U" /data/config/admin-password'
+          docker rm -f linglot-ci
+          [ "$ok" = 1 ]

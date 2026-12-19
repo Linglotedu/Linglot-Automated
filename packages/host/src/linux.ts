@@ -2,6 +2,7 @@ import { join } from "node:path";
 import type { MachineConfig } from "@linglot/core";
 import { diskCheck, defaultStatfs } from "./checks.js";
 import { FileSecretStore } from "./files.js";
+import { aesCodec, loadSecretsKey, SECRETS_KEY_FILE } from "./linux-secrets.js";
 import { hostPaths, NotSupportedError, type Host, type HostDeps, type ServiceControl } from "./types.js";
 
 const unsupported = (what: string): (() => Promise<never>) => () => Promise.reject(new NotSupportedError(`${what} (Docker restarts the container)`));
@@ -19,9 +20,21 @@ export const linuxService: ServiceControl = {
   status: () => Promise.resolve("running"),
 };
 
-/** Linux in Docker: secrets in a file readable by the owner only (mode 0600), protected by the volume. */
+/**
+ * Linux in Docker: secrets encrypted with AES-256-GCM in a file readable by the owner only (mode 0600). The key comes
+ * from `LINGLOT_SECRETS_KEY` or `config/secrets.key` (see `loadSecretsKey` for the trade-off).
+ */
 export function createLinuxHost(cfg: MachineConfig, root: string, deps: HostDeps): Host {
-  const plain = { encode: (s: string): Promise<string> => Promise.resolve(s), decode: (s: string): Promise<string> => Promise.resolve(s) };
+  const warn = deps.warn ?? ((m: string): void => process.emitWarning(m));
+  let key: Promise<Buffer> | undefined;
+  const getKey = (): Promise<Buffer> => {
+    key ??= loadSecretsKey({ keyFile: join(cfg.dataDir, "config", SECRETS_KEY_FILE), env: deps.env ?? process.env, warn }).catch((e: unknown) => {
+      key = undefined;
+      throw e;
+    });
+    return key;
+  };
+  const plain = aesCodec(getKey);
   const nowIso = deps.nowIso ?? ((): string => new Date().toISOString());
   const statfs = deps.statfs ?? defaultStatfs;
   return {

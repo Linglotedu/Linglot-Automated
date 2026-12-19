@@ -774,7 +774,7 @@ export const LOGIN = {
   again: t("Nhập lại mật khẩu mới", "The new password again"),
   current: t("Mật khẩu hiện tại", "Current password"),
   resetSubmit: t("Đặt mật khẩu mới", "Set the new password"),
-  badCode: t("Mã chưa đúng hoặc đã hết hạn. Chạy lại lệnh trên máy để lấy mã mới.", "The code is wrong or has expired. Run the command on the computer again for a new one."),
+  badCode: t("Mã chưa đúng, đã hết hạn hoặc đã bị huỷ (sau 5 lần nhập sai). Chạy lại lệnh trên máy để lấy mã mới.", "The code is wrong, has expired, or was destroyed (after 5 wrong tries). Run the command on the computer again for a new one."),
   short: t("Mật khẩu cần ít nhất 8 ký tự.", "The password needs at least 8 characters."),
   long: t("Mật khẩu quá dài (tối đa 200 ký tự).", "The password is too long (200 characters at most)."),
   mismatch: t("Hai lần nhập mật khẩu mới không giống nhau.", "The two new passwords are not the same."),
@@ -855,9 +855,9 @@ export const SETUP = {
 export const CONTAINER = {
   title: t("Bot chạy trong Docker: cập nhật bằng bản image mới", "The bot runs in Docker: update it with a new image"),
   detail: t(
-    "Trên máy chủ, Tri (hoặc người quản trị máy chủ) chạy hai lệnh dưới đây trong thư mục có tệp docker-compose.yml. Dữ liệu nằm trong ổ /data nên được giữ nguyên; bot tự cập nhật cơ sở dữ liệu khi khởi động.",
-    "On the server, Tri (or whoever runs the server) runs the two commands below in the folder with docker-compose.yml. The data lives in the /data volume and is kept; the bot updates its database by itself when it starts.",
+    "Trên máy chủ, Tri (hoặc người quản trị máy chủ) chạy ba lệnh dưới đây trong thư mục có tệp docker-compose.yml. Dữ liệu nằm trong ổ /data nên được giữ nguyên; bot tự cập nhật cơ sở dữ liệu khi khởi động.",
+    "On the server, Tri (or whoever runs the server) runs the three commands below in the folder with docker-compose.yml. The data lives in the /data volume and is kept; the bot updates its database by itself when it starts.",
   ),
-  rollback: t("Quay lại bản trước: đặt lại số phiên bản cũ của image trong docker-compose.yml rồi chạy lại hai lệnh.", "Back to the previous version: put the old image tag back in docker-compose.yml and run the two commands again."),
+  rollback: t("Quay lại bản trước: đặt LINGLOT_VERSION về số phiên bản cũ rồi chạy docker compose up -d.", "Back to the previous version: set LINGLOT_VERSION back to the old version and run docker compose up -d."),
   refused: t("Bot chạy trong Docker nên không cập nhật từ trang này. Xem hướng dẫn ở mục Bảo trì.", "The bot runs in Docker, so it is not updated from this page. See the instructions on the Maintenance page."),
 } as const;

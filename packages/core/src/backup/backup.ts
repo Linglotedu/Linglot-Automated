@@ -26,7 +26,7 @@ const SECRETS_ENTRY = "secrets.json";
  * restore keeps this install's values (or their absence) and never takes the source computer's. The admin token and
  * the secrets store are per machine too, and are never packed.
  */
-const MACHINE_KEYS = ["adminPort", "host", "backupCopyDir"] as const;
+const MACHINE_KEYS = ["adminPort", "adminHost", "adminHosts", "trustedProxies", "host", "backupCopyDir"] as const;
 
 const yamlObject = (text: string): Record<string, unknown> => {
   const v: unknown = parse(text);

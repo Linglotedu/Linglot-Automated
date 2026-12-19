@@ -73,6 +73,8 @@ export type HostDeps = {
   warn?: (message: string) => void;
   statfs?: (path: string) => Promise<{ bavail: number; bsize: number }>;
   nowIso?: () => string;
+  /** The environment (`LINGLOT_SECRETS_KEY` on Linux); default `process.env`. */
+  env?: Record<string, string | undefined>;
 };
 
 export function hostPaths(cfg: MachineConfig, root: string): Host["paths"] {
