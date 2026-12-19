@@ -7,6 +7,44 @@ default the bot uses until the real answer arrives. When an answer comes in, it 
 The repository is public: answers that hold real names, links or IDs go on the dashboard or in the
 PC's settings, never into this file.
 
+## Message to send cô Hà
+
+Ready to forward on Zalo. It asks for every link and answer that only she has; the item numbers
+in brackets point to the tables below. Her answers come back to Tri privately and are entered on
+the dashboard, never in this file.
+
+> Cô ơi, con đang làm bot Linglot. Để bot chạy được với các lớp thật, cô gửi giúp con mấy thứ này nhé (cô gửi riêng cho con qua Zalo, cái nào chưa có thì cô cứ bỏ qua):
+>
+> **Các đường link**
+> 1. Link bảng tính (Google Sheet) danh sách của từng lớp, mỗi lớp một link. Cô ghi kèm tên lớp nhé, ví dụ "B2.2: link…". [D-1]
+> 2. Nếu có bảng lịch học chung của các lớp (thứ mấy, mấy giờ, học bao lâu, ngày bắt đầu) thì cô gửi con link. Nếu không có bảng thì cô ghi cho con lịch từng lớp cũng được. [D-7]
+> 3. Lớp nào có link Zoom cố định thì cô gửi con link Zoom của lớp đó. [F-8, Q-6]
+> 4. Link mẫu báo cáo buổi học (GV CHÍNH), và 2–3 báo cáo thật GV đã gửi (con sẽ xoá tên học sinh). [D-12]
+> 5. Nếu có thư mục bài tập / bài chấm mẫu (Drive) hay tài khoản K12 của lớp thì cô gửi con link thư mục. [D-5, F-7]
+>
+> **Người và nhóm**
+> 6. Mỗi lớp GV chính là ai, TA là ai (nếu trong bảng tính chưa ghi). [D-3]
+> 7. Nhóm Zalo nào là nhóm của GV (có phải nhóm "GV LINGLOT ONLINE" không)? [D-9]
+> 8. Cô nhắn các GV, TA kết bạn Zalo với tài khoản Linglot giúp con, để bot nhắn riêng được. [D-10]
+> 9. Cô Thu Hiền có cần quyền quản lý như cô không, hay chỉ là nhân viên? [T-3]
+>
+> **Mấy câu hỏi nhanh** (cô trả lời ngắn là được)
+> 10. Hạn nộp bài "tối thứ 7" là mấy giờ? (con đang để 23:59) [Q-2]
+> 11. Bài nộp sau hạn thứ 7 có vẫn chấm và tính điểm không? (con đang để: vẫn chấm, ghi là nộp muộn) [F-2]
+> 12. Lớp học từ thứ 5 đến chủ nhật thì hạn nộp bài tính thế nào? [F-1]
+> 13. Khi bot làm thay một việc (kế hoạch tuần, nhắc lịch, gửi link Zoom…), người đang làm việc đó có dừng luôn không, hay cả hai cùng làm một thời gian? (con đang để: cùng làm, bot chỉ soạn nháp cho đến khi cô bật) [Q-1]
+> 14. Sau buổi họp thứ 3, ai báo cho bot ai vắng, ai đi muộn? [Q-3]
+> 15. Trong tab KẾ HOẠCH, "TUẦN n" tính từ ngày lớp bắt đầu, hay từ đầu mỗi khoá 26 buổi? [Q-4]
+> 16. GV không trả lời về bài tập bổ sung thì kế hoạch tuần có được gửi mà không có phần đó không? [Q-5]
+> 17. Lớp chưa có link Zoom 5 phút trước giờ học thì bot tự gửi link cố định của lớp, hay chỉ báo cho cô? [Q-6]
+> 18. Ai phụ trách chuyên môn cho từng trình độ? [F-3]
+> 19. "Đạt đầu ra" (Điều 17) tính thế nào? [F-4]
+> 20. Bot nhắn tin xưng là "Trợ lý Linglot" hay xưng "cô"? [F-5]
+> 21. Lớp 1-1 làm giống lớp thường hay nhẹ hơn? [F-10]
+> 22. Thống kê thứ 2: GV vẫn duyệt trước khi gửi, hay bot gửi thẳng? [F-13]
+>
+> Con cảm ơn cô ạ.
+
 ## Data and access
 
 | # | What | Needed for | Where it goes | Until then |
@@ -49,7 +87,8 @@ Each has a default from the design (docs/design/2026-12-18-feature-architecture.
 
 ## Added during the build
 
-(New items are appended here as each phase is planned and built.)
+(New items are appended here as each phase is planned and built. A new item that only cô Hà can
+answer is also added to the message at the top.)
 
 ### Phase 1 (from the plan `2026-12-19-phase-1-rhythm.md`)
 
