@@ -69,7 +69,8 @@ describe("submissions: photos become one submission per burst", () => {
   it("records five photos sent within two minutes as one submission with one 👍, placed by the rules", async () => {
     const { t, hien, workbook } = await start();
     for (let i = 1; i <= 5; i++) {
-      await send(t, PG, STUDENT, i);
+      // The caption on the first photo says pages: with the K12 still open, an uncaptioned burst would go to the vision tier.
+      await send(t, PG, STUDENT, i, i === 1 ? "workbook ạ" : "");
       await t.run(25_000);
     }
     await minutes(t, 3);
@@ -188,6 +189,30 @@ describe("submissions: what the work is", () => {
     expect(got.map((e) => e.kind)).toEqual(["k12"]);
   });
 
+  it("sends an uncaptioned photo to the vision tier while a K12 is open, so a K12 screenshot is not filed as a page", async () => {
+    const { t, k12 } = await start();
+    const got = screenshots(t);
+    t.channel.addMedia("p1", "ảnh kết quả", "image/jpeg");
+    t.ai.reply(isVision, { choice: "a1", confidence: 0.9 });
+    await send(t, PG, STUDENT, 1);
+    expect(subs(t).forWeek(CLASS, WEEK)[0]?.confidence).toBeLessThan(0.7);
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(got).toHaveLength(1));
+    expect(t.ai.calls.map((c) => c.tier)).toEqual(["vision"]);
+    expect(subs(t).forWeek(CLASS, WEEK)[0]).toMatchObject({ assignmentId: k12, classifiedBy: "ai" });
+    expect(got.map((e) => e.kind)).toEqual(["k12"]);
+  });
+
+  it("places an uncaptioned photo by the rules once the student's K12 is in", async () => {
+    const { t, hien, k12, workbook } = await start();
+    subs(t).mark({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: k12, by: GV });
+    await send(t, PG, STUDENT, 1);
+    await minutes(t, 3);
+    await t.flush();
+    expect(subs(t).forWeek(CLASS, WEEK).find((s) => s.sourceMsgId === "m1")).toMatchObject({ assignmentId: workbook, classifiedBy: "rule" });
+    expect(t.ai.calls).toEqual([]);
+  });
+
   it("asks once for clearer pages when the vision tier cannot read them", async () => {
     const { t } = await start();
     t.channel.addMedia("p1", "ảnh mờ", "image/jpeg");
@@ -258,6 +283,27 @@ describe("submissions: the staff tools", () => {
     expect(subs(t).forWeek(CLASS, WEEK)).toMatchObject([{ studentId: an, assignmentId: k12, classifiedBy: "person" }]);
     const nobody = await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student: "Bình", kind: "k12" }, requester: asGv, reason: "test" });
     expect(nobody.result?.messageVi).toContain("không thấy bạn nào tên “Bình”");
+  });
+
+  it("asks which assignment when a mark names no kind and the week has several, recording nothing", async () => {
+    const { t } = await start();
+    const out = await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student: "Lê An" }, requester: asGv, reason: "test" });
+    expect(out.status).toBe("done");
+    expect(out.result?.messageVi).toContain("có nhiều bài");
+    expect(out.result?.messageVi).toContain("chưa ghi gì");
+    expect(subs(t).forWeek(CLASS, WEEK)).toEqual([]);
+  });
+
+  it("files a mark with no kind under the week's only assignment, so the student leaves the missing list", async () => {
+    const { t, an } = await start();
+    const last = "2026-W51";
+    const only = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: last, kind: "workbook", title: "Workbook buổi 11 (14/12)", dueAt: vnDate(2026, 12, 18, 23, 59) });
+    const out = await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student: "Lê An", week: "last" }, requester: asGv, reason: "test" });
+    expect(out.result?.messageVi).toContain("Đã ghi");
+    // Handed in after its due date, it counts in the week it came in (this week), still under last week's assignment.
+    expect([...subs(t).forWeek(CLASS, last), ...subs(t).forWeek(CLASS, WEEK)]).toMatchObject([{ studentId: an, assignmentId: only }]);
+    const missing = await t.bot.services.commands.run({ action: "homework.missing", args: { classId: CLASS, week: "last" }, requester: asGv, reason: "test" });
+    expect(missing.result?.messageVi).toContain("thiếu 2/3: Phạm Minh Hiền, Trần Hà");
   });
 
   it("refuses a GV of another class", async () => {

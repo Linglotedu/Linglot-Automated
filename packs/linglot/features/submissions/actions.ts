@@ -115,14 +115,24 @@ export function markRun(actx: ActionCtx, a: MarkArgs): Promise<ActionResult> {
   if (!st.ok) return Promise.resolve(biMessage(st.reply));
   const isoWeek = weekOf(ctx, a.week);
   const list = assignmentsOf(ctx, a.classId, isoWeek, a.kind);
-  if (a.kind !== undefined && list.length === 0) return Promise.resolve(biMessage(NO_WORK(a.classId, isoWeek, a.kind)));
+  if (list.length === 0) return Promise.resolve(biMessage(NO_WORK(a.classId, isoWeek, a.kind)));
+  // Without a kind, a week with several assignments is not guessed: a mark with no assignment would still show the student
+  // as missing in homework.missing, so the bot asks which one instead.
+  if (a.kind === undefined && list.length > 1) {
+    const which = listOf(list);
+    return Promise.resolve(
+      biMessage({
+        vi: `${weekText(isoWeek).vi[0]?.toUpperCase() ?? ""}${weekText(isoWeek).vi.slice(1)} lớp ${a.classId} có nhiều bài: ${which.vi}. Thầy cô cho {{me}} biết ${st.student.name} đã nộp bài nào nhé; {{me}} chưa ghi gì.`,
+        en: `${a.classId} has several assignments for ${weekText(isoWeek).en}: ${which.en}. Tell me which one ${st.student.name} handed in; I have not recorded anything.`,
+      }),
+    );
+  }
   const shadow = actx.mode === "shadow";
   if (!shadow) {
     const by = byOf(actx.requester);
-    if (a.kind === undefined) ctx.pack.submissions.mark({ studentId: st.student.id, classId: a.classId, isoWeek, ...(a.onTime ? { onTime: true } : {}), by });
-    else for (const x of list) ctx.pack.submissions.mark({ studentId: st.student.id, classId: a.classId, isoWeek, assignmentId: x.id, ...(a.onTime ? { onTime: true } : {}), by });
+    for (const x of list) ctx.pack.submissions.mark({ studentId: st.student.id, classId: a.classId, isoWeek, assignmentId: x.id, ...(a.onTime ? { onTime: true } : {}), by });
   }
-  const what = a.kind === undefined ? { vi: "bài", en: "the homework" } : listOf(list);
+  const what = listOf(list);
   const w = weekText(isoWeek);
   return Promise.resolve(
     biMessage(
@@ -139,8 +149,8 @@ export const markAction = defineAction({
   id: "submission.mark",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi nhận bài của một học viên mà {{me}} không thấy (cô nhận qua tin riêng), hoặc tính một bài nộp muộn là đúng hạn. classId: mã lớp như B2.2; student: tên học viên, nguyên văn như trong câu; kind: workbook, k12, shadowing, summary, notebook, supplementary hoặc test (bỏ trống nếu không nói); week: this (tuần này, mặc định) hoặc last (tuần trước); onTime: true khi người hỏi muốn tính đúng hạn.",
-    en: "Records a student's homework the bot did not see (the teacher got it privately), or counts late work as on time. classId: a class code such as B2.2; student: the student's name, word for word as written; kind: workbook, k12, shadowing, summary, notebook, supplementary or test (empty when not said); week: this (default) or last; onTime: true when the person wants it counted on time.",
+    vi: "Ghi nhận bài của một học viên mà {{me}} không thấy (cô nhận qua tin riêng), hoặc tính một bài nộp muộn là đúng hạn. classId: mã lớp như B2.2; student: tên học viên, nguyên văn như trong câu; kind: workbook, k12, shadowing, summary, notebook, supplementary hoặc test (bỏ trống nếu không nói; tuần có nhiều bài thì {{me}} hỏi lại); week: this (tuần này, mặc định) hoặc last (tuần trước); onTime: true khi người hỏi muốn tính đúng hạn.",
+    en: "Records a student's homework the bot did not see (the teacher got it privately), or counts late work as on time. classId: a class code such as B2.2; student: the student's name, word for word as written; kind: workbook, k12, shadowing, summary, notebook, supplementary or test (empty when not said; when the week has several the bot asks which); week: this (default) or last; onTime: true when the person wants it counted on time.",
   },
   examples: [
     { vi: "Bài workbook của An lớp B2.2 cô nhận qua tin riêng rồi", en: "I got An's workbook for B2.2 privately" },

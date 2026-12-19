@@ -114,13 +114,19 @@ function nearest(list: Assignment[], at: Date): Assignment[] {
   return [...list].sort((a, b) => Math.abs(a.dueAt.getTime() - t) - Math.abs(b.dueAt.getTime() - t) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
 }
 
-export type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Assignment; confidence: number; options: Assignment[] };
+/**
+ * `mayBeScreen`: no caption and no screenshot-style file name, while a TAK12 or shadowing result is still open for the
+ * student. The photo could be that screenshot as easily as a page, so the vision tier decides whatever the confidence.
+ */
+export type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Assignment; confidence: number; options: Assignment[]; mayBeScreen?: boolean };
 
 /**
  * The rules' reading (feature design §4.1, cheapest first): a caption naming the kind (a TAK12 or shadowing result, "vở",
  * "workbook") picks the nearest assignment of that kind; a screenshot without a caption is left to the vision tier; pages
- * go to the nearest page assignment by due date and kind order. Assignments the student already handed something in for
- * are passed over while another is open. `options` are what the vision tier may choose from.
+ * go to the nearest page assignment by due date and kind order, but while a TAK12 or shadowing result is still open the
+ * page reading stays below `minConfidence` and the vision tier decides (an uncaptioned screenshot is not a workbook page).
+ * Assignments the student already handed something in for are passed over while another is open. `options` are what the
+ * vision tier may choose from.
  */
 export function guess(ctx: Ctx, src: Source, text: string | undefined, atts: AttachmentRef[], at: Date): Guess {
   const all = openAssignments(ctx, src.classId, at);
@@ -144,8 +150,10 @@ export function guess(ctx: Ctx, src: Source, text: string | undefined, atts: Att
   const pages = nearest(open(all.filter((a) => PAGE_KINDS.includes(a.kind))), at);
   const top = pages[0];
   if (!top) return { kindNamed: false, confidence: SURE.nothing, options: all };
-  const confidence = pages.length === 1 ? SURE.onlyOne : pages.filter((a) => a.kind === top.kind).length === 1 ? SURE.nearestOfItsKind : SURE.unsure;
-  return { kind: top.kind, kindNamed: false, assignment: top, confidence, options: all };
+  const byPages = pages.length === 1 ? SURE.onlyOne : pages.filter((a) => a.kind === top.kind).length === 1 ? SURE.nearestOfItsKind : SURE.unsure;
+  const screenOpen = all.some((a) => SCREEN_KINDS.includes(a.kind) && !done.has(a.id));
+  if (screenOpen) return { kind: top.kind, kindNamed: false, assignment: top, confidence: Math.min(byPages, SURE.unsure), options: all, mayBeScreen: true };
+  return { kind: top.kind, kindNamed: false, assignment: top, confidence: byPages, options: all };
 }
 
 // --- the observer ----------------------------------------------------------------------------------------------------------
@@ -213,7 +221,7 @@ export function onMedia(ctx: Ctx, e: IncomingEvent): void {
     classifiedBy: "rule",
     confidence: g.confidence,
   });
-  const needsVision = g.confidence < set.minConfidence && g.options.length > 0;
+  const needsVision = (g.confidence < set.minConfidence || g.mayBeScreen === true) && g.options.length > 0;
   ctx.db
     .prepare(
       "INSERT INTO f_submissions_bursts (submission_id, student_id, class_id, thread_id, first_msg_id, kind, kind_named, needs_vision, may_write, last_at, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
