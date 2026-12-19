@@ -44,4 +44,5 @@ export type ActionInfo = {
   readOnly?: boolean;
   noConfirm?: boolean;
   verbatim?: string[];
+  grounded?: string[];
 };

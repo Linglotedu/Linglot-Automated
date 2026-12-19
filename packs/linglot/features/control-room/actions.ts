@@ -34,6 +34,7 @@ export const statusAction = defineAction({
 export const sentTodayAction = defineAction({
   id: "control.sentToday",
   feature: FEATURE_ID,
+  grounded: ["classId"],
   description: { vi: "Liệt kê những tin Linglot đã gửi hôm nay (bao nhiêu tin, gửi đi đâu), cho tất cả hoặc cho một lớp.", en: "Lists what Linglot sent today (how many messages, where), for all classes or one class." },
   readOnly: true,
   args: z.object({ classId: zClassId.optional(), nonce }),
@@ -109,6 +110,7 @@ export const broadcastAction = defineAction({
     en: "Sends a manager's announcement to one or more class groups (a preview goes to the control group for approval first). targets: the classes or groups, comma-separated; text: the exact words to send.",
   },
   verbatim: ["text"],
+  grounded: ["targets"],
   args: z.object({ targets: z.string().min(1).max(300), text: z.string().min(1).max(4000), nonce }),
   permission: [...PERMISSION],
   noConfirm: true,

@@ -12,8 +12,27 @@ import type { SettingsRegistry } from "../settings/settings.js";
  * The outbox fills them in when a message is queued, so drafts, approvals and replies all read the same. In English
  * text `{{me}}` and `{{Me}}` become "I".
  */
+/** Words that address or answer someone: a persona name like these would make ordinary talk look like it calls the account. */
+const NOT_A_NAME = new Set([
+  "co", "chi", "anh", "em", "ban", "minh", "oi", "a", "da", "vang", "thay", "con", "chau", "ong", "ba", "bac", "chu", "di", "cau",
+  "toi", "tao", "may", "no", "ho", "nha", "nhe", "ha", "u", "ok", "bot", "ad", "admin",
+]);
+const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/giu, "d").toLowerCase().trim();
+
 export const personaSchema = z.object({
-  name: z.string().min(1).max(40),
+  name: z.string().max(40).superRefine((v, ctx) => {
+    const letters = (v.match(/\p{L}/gu) ?? []).length;
+    if (letters < 2 || NOT_A_NAME.has(fold(v))) {
+      ctx.addIssue({
+        code: "custom",
+        message: "persona.name must be a real name of at least 2 letters, not a form of address",
+        params: {
+          vi: `"${v}" không dùng làm tên được: cần một tên thật, ít nhất 2 chữ cái, không phải từ xưng hô hay từ đệm (cô, chị, anh, em, bạn, mình, ơi, ạ, dạ…).`,
+          en: `"${v}" cannot be the name: use a real name of at least 2 letters, not a Vietnamese form of address or particle (the words for “you”, “I”, “hey”, “yes”…).`,
+        },
+      });
+    }
+  }),
   selfPronoun: z.string().min(1).max(20),
 });
 export type PersonaSettings = z.infer<typeof personaSchema>;

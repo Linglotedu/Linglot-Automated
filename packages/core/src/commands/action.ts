@@ -74,6 +74,11 @@ export type ActionDef<A> = {
    */
   verbatim?: string[];
   /**
+   * Argument names that name things the person must have written (classes, groups): a natural-language guess whose
+   * value does not appear in the message (folded) is not trusted; the person is shown the command to type instead.
+   */
+  grounded?: string[];
+  /**
    * In `confirm` mode this action does not ask for approval by itself. Only for read-only actions, or for a step of a command
    * whose later step asks (so the person is asked once, not twice). Never for an action that changes something by itself.
    */

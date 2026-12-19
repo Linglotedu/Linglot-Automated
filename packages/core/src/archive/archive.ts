@@ -114,11 +114,12 @@ export class Archive {
 
   /**
    * When the person behind the account last typed in this thread: the newest of the account's own messages that the
-   * outbox did not send (direction 'self'; a send of the outbox is upgraded to 'out' when it is recorded).
+   * outbox did not send (direction 'self', kind 'message': its own reactions do not count; a send of the outbox is
+   * upgraded to 'out' when it is recorded).
    */
   lastTypedByAccount(threadId: string): Date | undefined {
     const row = this.db
-      .prepare("SELECT MAX(at) AS at FROM messages WHERE thread_id = ? AND direction = 'self' AND outbox_id IS NULL")
+      .prepare("SELECT MAX(at) AS at FROM messages WHERE thread_id = ? AND direction = 'self' AND kind = 'message' AND outbox_id IS NULL")
       .get(threadId) as { at: string | null };
     return row.at ? new Date(row.at) : undefined;
   }

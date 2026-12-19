@@ -90,6 +90,11 @@ const TIMED_OUT = Symbol("timed out");
  * approvals), so an answer can never approve something else.
  */
 const YES_ANSWERS = new Set(["đúng", "đúng vậy", "phải", "chính xác", "correct", "right"]);
+/**
+ * The only answers that confirm a read-back of something with side effects ("Cô muốn: … Trả lời 'đúng' để làm."): a
+ * conversational "phải rồi em" or "right" said to someone else must never run a cancel or a send.
+ */
+const STRICT_YES_ANSWERS = new Set(["đúng", "correct"]);
 /** A word that turns the answer into a question or a no ("đúng hả", "phải không", "đúng chưa"). */
 const QUESTION_WORDS = new Set(["hả", "à", "á", "chưa", "không", "ko", "hông", "sao"]);
 
@@ -123,7 +128,8 @@ export function asksIfAutomated(text: string): boolean {
 const TIE = 0.06;
 const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
 
-type PendingSuggestion = { action: string; args: unknown; until: number };
+/** `strict`: a read-back of an action with side effects, answered only by "đúng" / "correct". */
+type PendingSuggestion = { action: string; args: unknown; until: number; strict?: boolean };
 
 /** The words of an answer, lower case with their diacritics, without punctuation and the bot's names. */
 function rawWords(text: string, names: string[]): string[] {
@@ -136,7 +142,7 @@ function rawWords(text: string, names: string[]): string[] {
  * `right`, `chính xác`), around it only politeness particles, forms of address and the bot's name. A question
  * mark or a question word anywhere ("đúng hả?", "phải không") makes it no yes.
  */
-export function isYesAnswer(text: string, names: string[]): boolean {
+export function isYesAnswer(text: string, names: string[], strict = false): boolean {
   if (text.includes("?")) return false;
   const words = rawWords(text, names);
   if (words.some((w) => QUESTION_WORDS.has(w))) return false;
@@ -145,7 +151,7 @@ export function isYesAnswer(text: string, names: string[]): boolean {
   let j = words.length;
   while (i < j && around(words[i]!)) i++;
   while (j > i && around(words[j - 1]!)) j--;
-  return YES_ANSWERS.has(words.slice(i, j).filter((w) => !PARTICLES.has(w)).join(" "));
+  return (strict ? STRICT_YES_ANSWERS : YES_ANSWERS).has(words.slice(i, j).filter((w) => !PARTICLES.has(w)).join(" "));
 }
 
 /**
@@ -324,8 +330,10 @@ export class Pipeline {
       }
       return;
     }
-    // "Em là bot à?": never answered by the automated side, whoever asks. A person answers it.
-    if ((mode === "direct" || mode === "named" || mode === "strict") && asksIfAutomated(e.text ?? "")) {
+    // "Em là bot à?" said straight to the account: never answered by the automated side; a person answers it. A message
+    // that only contains the name ("tin kia là tin tự động à Vinh?") is left to the model's judgement (`human`).
+    // Checked before the typing bubble, so "typing…" never precedes this silence.
+    if (mode === "direct" && asksIfAutomated(e.text ?? "")) {
       this.handToHuman(e, cls, group, persona.name);
       return;
     }
@@ -395,15 +403,19 @@ export class Pipeline {
     };
     if (o.confirmed) return run(o.confirmed.action, o.confirmed.args, `suggestion confirmed by message ${e.msgId}`);
 
-    const resolver = level === "addressed" ? this.d.resolver : this.d.probe;
+    // Typo-tolerant guessing only for a message that surely is for the account: a tag, a quote, a DM or "Linglot …".
+    // "Vinh …" may be the city, so only an exact command runs before the model judges it.
+    const sureAddressed = level === "addressed" && (o.mode === "direct" || o.accountLead);
+    const resolver = sureAddressed ? this.d.resolver : this.d.probe;
     const intent = await resolver.resolve({ text, requester, threadKind: cls === "dm" ? "dm" : cls, allowed });
     if (intent) return run(intent.action, intent.args, `message ${e.msgId}`);
     if (o.humanHere && cls !== "control") return;
 
     // No rule matched. A tag, a DM or a message starting with "Linglot" gets the rules' own reply ("Did you mean…?",
-    // the closest commands, help); one starting with the persona's name only a "Did you mean…?"; anything else nothing.
+    // the closest commands, help); a message that only has the persona's name is left to the model (with the AI down
+    // it gets nothing: "Vinh hôm nay mưa" is the city); anything else nothing.
     const unknown = {
-      addressed: o.mode === "direct" || (o.mode !== "quiet" && level === "addressed"),
+      addressed: sureAddressed,
       help: (o.mode === "direct" || o.accountLead) && (o.explicit || cls === "dm"),
       names: o.names,
     };
@@ -446,9 +458,9 @@ export class Pipeline {
     if (o.humanHere && !(out.kind === "run" && mayRun(out.action))) return "done";
     const key = `${e.threadId}\u0000${e.senderId}`;
     const askOpen = this.d.asks.openFor?.(e.threadId, e.senderId) === true;
-    const remember = (action: string, args: unknown): void => {
+    const remember = (action: string, args: unknown, strict = false): void => {
       this.closedAt.delete(key);
-      this.suggestions.set(key, { action, args, until: this.d.clock.now().getTime() + this.fuzzy().minutes * 60_000 });
+      this.suggestions.set(key, { action, args, until: this.d.clock.now().getTime() + this.fuzzy().minutes * 60_000, ...(strict ? { strict } : {}) });
     };
     switch (out.kind) {
       case "run": {
@@ -466,7 +478,7 @@ export class Pipeline {
       case "confirm":
         if (askOpen) this.reply(e, this.core("suggest-type", { label: out.label, example: out.command }), "suggest");
         else {
-          remember(out.action, out.args);
+          remember(out.action, out.args, true);
           this.reply(e, this.core("suggest-confirm", { command: out.command }), "suggest");
         }
         return "done";
@@ -491,8 +503,9 @@ export class Pipeline {
    */
   private takeSuggestion(e: IncomingEvent, text: string, names: string[]): PendingSuggestion | "closed" | "none" | "keep" | undefined {
     const key = `${e.threadId}\u0000${e.senderId}`;
-    if (!isYesAnswer(text, names)) {
-      const open = this.suggestions.get(key);
+    const pending = this.suggestions.get(key);
+    if (!isYesAnswer(text, names, pending?.strict === true && pending.until > this.d.clock.now().getTime())) {
+      const open = pending;
       if (open && open.until > this.d.clock.now().getTime() && !hasContent(text, names)) return "keep";
       // Anything else this person writes here (a no, a question, other talk, addressed or not) closes their question.
       this.closeSuggestion(key);

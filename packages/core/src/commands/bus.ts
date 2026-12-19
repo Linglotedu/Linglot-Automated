@@ -119,6 +119,7 @@ export class CommandBus {
     return {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
       ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
+      ...(a.grounded ? { grounded: [...a.grounded] } : {}),
     };
   }
 

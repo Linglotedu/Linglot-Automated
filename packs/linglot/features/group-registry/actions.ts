@@ -57,6 +57,7 @@ export const listUnmatchedAction = defineAction({
 export const importRosterAction = defineAction({
   id: "registry.importRoster",
   feature: FEATURE_ID,
+  grounded: ["classId"],
   description: { vi: "Nhập danh sách học sinh của một lớp từ bảng tính. classId: mã lớp, ví dụ B2.2.", en: "Imports a class's student list from the spreadsheet. classId: the class code, e.g. B2.2." },
   args: z.object({ classId: zClassId, nonce }),
   permission: ["scheduler", "role:bql"],

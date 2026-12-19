@@ -5,6 +5,7 @@ import type { Bi } from "../i18n/lang.js";
 import { currentCorrelationId } from "../log/correlation.js";
 import type { Logger } from "../log/logger.js";
 import type { Clock } from "../time/clock.js";
+import { foldVi } from "../time/normalize-vi.js";
 import { vnParts } from "../time/vn-time.js";
 import type { IntentInfo } from "./intent.js";
 import type { ActionInfo, ActionSummary } from "./types.js";
@@ -45,8 +46,8 @@ export type NaturalInput = {
    * - `named`: it contains the persona's or the account's name ("Vinh", "Linglot") in a management thread. The model
    *   judges whether it is aimed at that person (`addressed`); when not ("Vinh hôm nay mưa", the city), `none`.
    * - `strict`: the same in a class or family group: only an addressed, sure command (`run` confidence) or a clarify.
-   * - `quiet`: untagged talk in the control or test group: only an addressed, sure command; anything less is `none`,
-   *   so ordinary staff chat gets no reply.
+   * - `quiet`: untagged talk in the control or test group: only an addressed, sure read-only command; anything that
+   *   changes something, or anything less sure, is `none`, so ordinary staff chat gets no reply.
    */
   mode?: AddressMode;
   /** The persona's name (who the account speaks as), so the model can tell "Vinh" the person from the city. */
@@ -133,7 +134,9 @@ export function gate(outcome: NaturalOutcome, reply: Pick<IntentReply, "addresse
   if (reply.addressed !== true) return { kind: "none" };
   if (outcome.kind === "none") return mode === "named" ? { kind: "none", addressed: true } : outcome;
   if (outcome.kind === "human" || mode === "named") return outcome;
-  const sure = (outcome.kind === "run" || outcome.kind === "confirm") && outcome.confidence >= run;
+  // Untagged control-room talk may only get a read-only answer: a side effect said to a colleague ("hủy hết đi em") is
+  // never read back for a 'đúng' that may be meant for someone else. The person tags or names Vinh for that.
+  const sure = (outcome.kind === "run" || (outcome.kind === "confirm" && mode === "strict")) && outcome.confidence >= run;
   if (sure || (mode === "strict" && outcome.kind === "clarify")) return outcome;
   return { kind: "none" };
 }
@@ -173,6 +176,29 @@ function unquote(s: string): string {
 export function isVerbatim(value: string, text: string): boolean {
   const v = unquote(value);
   return v !== "" && text.normalize("NFC").includes(v);
+}
+
+/** Words for "every main group" and "the test group": the model may write either language for either. */
+const GROUP_WORDS: { token: RegExp; cues: RegExp }[] = [
+  { token: /^(tat ca (cac )?nhom chinh|all (the )?main groups?)$/u, cues: /\b(tat ca|het|all|every)\b/u },
+  { token: /^((nhom )?thu nghiem|(the )?test( group)?)$/u, cues: /\b(thu nghiem|test)\b/u },
+];
+
+/**
+ * True when every name in `value` (classes or groups, separated by commas, "và", "với", "and") was written in the
+ * message: compared folded ("B1.7" and "b1.7" are the same), without a leading "lớp", "class", "nhóm" or "group".
+ * A hallucinated class is not grounded.
+ */
+export function isGrounded(value: string, text: string): boolean {
+  const msg = ` ${foldVi(text).replace(/[^\p{L}\p{N}.]+/gu, " ")} `;
+  const tokens = foldVi(value).split(/\s*(?:,|;|\bva\b|\bvoi\b|\band\b)\s*/u).map((t) => t.trim()).filter((t) => t !== "");
+  if (tokens.length === 0) return false;
+  return tokens.every((raw) => {
+    const group = GROUP_WORDS.find((g) => g.token.test(raw));
+    if (group) return group.cues.test(msg);
+    const t = raw.replace(/^(cac |the )?(lop|class|nhom|groups?)\s+/u, "").replace(/[.\s]+$/u, "");
+    return t !== "" && msg.includes(` ${t} `);
+  });
 }
 
 /** The command form of `args` when the intent has no `command`: the example for a command without values, else the label with them. */
@@ -293,6 +319,14 @@ export class NaturalResolver {
         return { kind: "type", action: hit.info.id, confidence, label: hit.label, example: hit.example ?? hit.label };
       }
       args[field] = unquote(v);
+    }
+
+    for (const field of hit.info.grounded ?? []) {
+      const v = args[field];
+      if (v === undefined) continue;
+      if (typeof v !== "string" || !isGrounded(v, text)) {
+        return { kind: "type", action: hit.info.id, confidence, label: hit.label, example: hit.example ?? hit.label };
+      }
     }
 
     const safe = hit.info.readOnly === true && hit.info.noConfirm === true;

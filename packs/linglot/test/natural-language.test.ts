@@ -320,7 +320,8 @@ describe("Vinh: the person the account answers for", () => {
 
   it("never answers “are you a bot?”: silence in the thread and an alert for the person to answer", async () => {
     const t = await start();
-    t.ai.reply(says(/may tra loi/), { kind: "human", addressed: true, confidence: 0.9 });
+    // A message with only the name goes to the model, which judges it a sincere question.
+    t.ai.reply(says(/em la bot/), { kind: "human", addressed: true, confidence: 0.9 });
     await t.say(CONTROL, BQL, "Vinh ơi em là bot à?");
     await t.say(BQL, BQL, "is this an automated account? máy trả lời hả", { threadKind: "user" });
     await t.flush();
@@ -351,5 +352,79 @@ describe("Vinh: the person the account answers for", () => {
     await t.say(BQL, BQL, "trạng thái", { threadKind: "user" });
     await t.flush();
     expect(textsTo(t, BQL).at(-1)).toContain("phiên bản");
+  });
+});
+
+describe("review fixes", () => {
+  it("never reads back a side effect from untagged talk, and a conversational yes never runs one", async () => {
+    const t = await start();
+    t.ai.reply(says(/tin hen gio/), action("control.cancelHeld", 0.95)).reply(says(/tam dung/), action("control.stopSending", 0.95));
+    await t.say(CONTROL, BQL, "mấy tin hẹn giờ tối nay hủy hết đi em");
+    await t.say(CONTROL, BQL, "tạm dừng hết đi em");
+    await t.say(CONTROL, BQL, "phải rồi em");
+    await t.flush();
+    expect(t.ai.calls).toHaveLength(2);
+    expect(t.channel.sent).toEqual([]);
+    expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM audit WHERE action IN ('control.cancelHeld', 'control.stopSending')").get()).toEqual({ n: 0 });
+  });
+
+  it("runs a read-back of a side effect only on 'đúng' / 'correct', not on 'phải rồi'", async () => {
+    const t = await start();
+    t.ai.reply(says(/tam dung/), action("control.stopSending", 0.95));
+    await t.say(CONTROL, BQL, "Vinh tạm dừng hết đi");
+    await t.say(CONTROL, BQL, "phải rồi em");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Đã dừng gửi"))).toBe(false);
+    await t.say(CONTROL, BQL, "Vinh tạm dừng hết đi");
+    await t.say(CONTROL, BQL, "dạ đúng ạ");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Đã dừng gửi"))).toBe(true);
+  });
+
+  it("does not stand back after the account's own reaction", async () => {
+    const t = await start();
+    await t.say(BQL, SELF, "", { threadKind: "user", fromSelf: true, kind: "reaction", reaction: { emoji: "👍", targetMsgId: "x1" } });
+    await t.say(BQL, BQL, "trạng thái", { threadKind: "user" });
+    await t.flush();
+    expect(textsTo(t, BQL).at(-1)).toContain("phiên bản");
+  });
+
+  it("leaves a message that only names Vinh to the model: no regex verdict, no typing before silence", async () => {
+    const t = await start();
+    t.ai.reply(says(/tin tu dong/), { kind: "none", addressed: false, confidence: 0.9 });
+    t.channel.typings = [];
+    await t.say(CONTROL, BQL, "Vinh ơi tin kia là tin tự động à");
+    await t.say(CONTROL, BQL, "@Linglot em là bot à?", TAG);
+    await t.flush();
+    expect(t.ai.calls).toHaveLength(1);
+    const keys = (t.bot.services.db.prepare("SELECT key FROM alerts WHERE key LIKE 'persona-question:%'").all() as { key: string }[]).map((r) => r.key);
+    expect(keys).toEqual([`persona-question:${CONTROL}`]);
+    expect(t.channel.typings).toEqual([]);
+    expect(t.channel.sent).toEqual([]);
+  });
+
+  it("with the AI down, a message starting with “Vinh” gets no typo guess and no “Did you mean…?”; exact commands still run", async () => {
+    const t = await start();
+    t.ai.failWith(new Error("AI off"));
+    await t.say(CONTROL, BQL, "Vinh trangj thais");
+    await t.say(CONTROL, BQL, "Vinh hôm nay mưa to quá");
+    await t.flush();
+    expect(t.channel.sent).toEqual([]);
+    await t.say(CONTROL, BQL, "Vinh trạng thái");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("phiên bản");
+  });
+
+  it("forgets the old name when the persona's name changes", async () => {
+    const t = await start();
+    t.ai.failWith(new Error("AI off"));
+    t.bot.services.settings.setOverride("persona", "name", "Nam", "admin-page", "test");
+    await t.say(CONTROL, BQL, "Vinh trạng thái");
+    await t.flush();
+    expect(t.channel.sent).toEqual([]);
+    await t.say(CONTROL, BQL, "Nam trạng thái");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("phiên bản");
   });
 });

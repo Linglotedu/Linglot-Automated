@@ -9,14 +9,14 @@ import { migrate } from "../db/migrate.js";
 import { coreMigrations } from "../settings/core-migrations.js";
 import { withCorrelation } from "../log/correlation.js";
 import type { IntentInfo } from "./intent.js";
-import { argsSchemaFor, IntentLog, isVerbatim, NATURAL_DEFAULTS, NaturalResolver, type AddressMode, type IntentLogRow, type NaturalSettings } from "./natural.js";
+import { argsSchemaFor, IntentLog, isGrounded, isVerbatim, NATURAL_DEFAULTS, NaturalResolver, type AddressMode, type IntentLogRow, type NaturalSettings } from "./natural.js";
 import type { ActionInfo, ActionSummary } from "./types.js";
 
 const nonce = z.string().min(1).default(() => "fresh-nonce");
 const ACTIONS: Record<string, ActionInfo> = {
   "c.status": { id: "c.status", args: z.object({ nonce }), readOnly: true, noConfirm: true, description: { vi: "Tình hình bot", en: "Bot status" } },
-  "c.sent": { id: "c.sent", args: z.object({ classId: z.string().regex(/^[A-Z]\d\.\d+$/).optional(), nonce }), readOnly: true, noConfirm: true },
-  "c.broadcast": { id: "c.broadcast", args: z.object({ targets: z.string().min(1), text: z.string().min(1), nonce }), noConfirm: true, verbatim: ["text"] },
+  "c.sent": { id: "c.sent", args: z.object({ classId: z.string().regex(/^[A-Z]\d\.\d+$/).optional(), nonce }), readOnly: true, noConfirm: true, grounded: ["classId"] },
+  "c.broadcast": { id: "c.broadcast", args: z.object({ targets: z.string().min(1), text: z.string().min(1), nonce }), noConfirm: true, verbatim: ["text"], grounded: ["targets"] },
   "c.stop": { id: "c.stop", args: z.object({ nonce }), noConfirm: true },
   "c.ping": { id: "c.ping", args: z.object({}), readOnly: true },
   "c.refuse": { id: "c.refuse", args: z.object({ nonce }), readOnly: true, noConfirm: true },
@@ -168,7 +168,8 @@ describe("NaturalResolver: thresholds and side effects", () => {
   it("answers untagged control-group talk only when it is aimed at the account and the command is plain", async () => {
     const quiet = (reply: Record<string, unknown>, addressed: boolean | null = true) => setup({ ...reply, addressed }).resolve("x", ALL, "quiet");
     expect(await quiet(act("c.status", 0.9))).toMatchObject({ kind: "run" });
-    expect(await quiet(act("c.stop", 0.9))).toMatchObject({ kind: "confirm" });
+    // Review fix: a side effect said to a colleague is never read back from untagged talk, however sure.
+    expect(await quiet(act("c.stop", 0.99))).toEqual({ kind: "none" });
     expect(await quiet(act("c.status", 0.9), false)).toEqual({ kind: "none" });
     expect(await quiet(act("c.status", 0.9), null)).toEqual({ kind: "none" });
     expect(await quiet(act("c.status", 0.7))).toEqual({ kind: "none" });
@@ -255,6 +256,25 @@ describe("NaturalResolver: the person's own words", () => {
     expect(isVerbatim("nghỉ học".normalize("NFD"), "mai nghỉ học nhé")).toBe(true);
     expect(isVerbatim("nghi hoc", "mai nghỉ học nhé")).toBe(false);
     expect(isVerbatim("  ", "mai")).toBe(false);
+  });
+});
+
+describe("NaturalResolver: classes and groups the person named", () => {
+  it("shows the command to type when the model names a class the message never mentions", async () => {
+    const text = "nhắn lớp B1.7 là Mai nghỉ nhé";
+    expect(await setup(act("c.broadcast", 0.95, { targets: "B1.7, B9.9", text: "Mai nghỉ nhé" })).resolve(text)).toMatchObject({ kind: "type", action: "c.broadcast" });
+    expect(await setup(act("c.broadcast", 0.95, { targets: "lớp B1.7", text: "Mai nghỉ nhé" })).resolve(text)).toMatchObject({ kind: "confirm" });
+    expect(await setup(act("c.sent", 0.95, { classId: "B2.2" })).resolve("lớp B1.7 hôm nay có gì")).toMatchObject({ kind: "type" });
+    expect(await setup(act("c.sent", 0.95, { classId: "B1.7" })).resolve("lop b1.7 hom nay co gi")).toMatchObject({ kind: "run" });
+  });
+
+  it("accepts every main group or the test group in either language when the message says so", () => {
+    expect(isGrounded("tất cả nhóm chính", "báo hết các nhóm chính là mai nghỉ")).toBe(true);
+    expect(isGrounded("all main groups", "thông báo tất cả các lớp: mai nghỉ")).toBe(true);
+    expect(isGrounded("test group", "gửi thử vào nhóm thử nghiệm nhé")).toBe(true);
+    expect(isGrounded("all main groups", "nhắn lớp B1.7: mai nghỉ")).toBe(false);
+    expect(isGrounded("B1.7 và B2.2", "nhắn B1.7 với B2.2 nha")).toBe(true);
+    expect(isGrounded("B1.1", "nhắn B1.17 nha")).toBe(false);
   });
 });
 
