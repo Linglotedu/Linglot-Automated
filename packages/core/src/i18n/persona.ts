@@ -72,13 +72,13 @@ export function registerPersonaSettings(registry: SettingsRegistry): void {
   registry.register(PERSONA_SCOPE, personaSchema, PERSONA_DEFAULTS, {
     fields: {
       name: { labelVi: "Tên người mà tài khoản Zalo trả lời thay (ví dụ Vinh)", labelEn: "Name of the staff member the Zalo account answers for (e.g. Vinh)", edit: "page" },
-      selfPronoun: { labelVi: "Tự xưng với nhân viên và ban quản lý (ví dụ em)", labelEn: "Pronoun used with staff and the management (e.g. em)", edit: "page" },
-      staffAddress: { labelVi: "Gọi nhân viên là (ví dụ anh/chị)", labelEn: "How staff are addressed (e.g. anh/chị)", edit: "page" },
-      parentSelf: { labelVi: "Tự xưng với phụ huynh (ví dụ em)", labelEn: "Pronoun used with parents (e.g. em)", edit: "page" },
-      parentAddress: { labelVi: "Gọi phụ huynh là (ví dụ anh/chị)", labelEn: "How parents are addressed (e.g. anh/chị)", edit: "page" },
-      studentSelf: { labelVi: "Tự xưng với học viên (ví dụ anh)", labelEn: "Pronoun used with students (e.g. anh)", edit: "page" },
-      studentAddress: { labelVi: "Gọi học viên là (ví dụ em)", labelEn: "How students are addressed (e.g. em)", edit: "page" },
-      titles: { labelVi: "Danh xưng riêng của từng nhân viên (cô, anh, chị), theo Zalo", labelEn: "Each staff member's own title (cô, anh, chị), by Zalo id", edit: "readonly" },
+      selfPronoun: { labelVi: "Tự xưng với nhân viên và ban quản lý (ví dụ em)", labelEn: "How the account refers to itself with staff and the management (Vietnamese pronoun)", edit: "page" },
+      staffAddress: { labelVi: "Gọi nhân viên là (ví dụ anh/chị)", labelEn: "How staff are addressed (Vietnamese form of address)", edit: "page" },
+      parentSelf: { labelVi: "Tự xưng với phụ huynh (ví dụ em)", labelEn: "How the account refers to itself with parents (Vietnamese pronoun)", edit: "page" },
+      parentAddress: { labelVi: "Gọi phụ huynh là (ví dụ anh/chị)", labelEn: "How parents are addressed (Vietnamese form of address)", edit: "page" },
+      studentSelf: { labelVi: "Tự xưng với học viên (ví dụ anh)", labelEn: "How the account refers to itself with students (Vietnamese pronoun)", edit: "page" },
+      studentAddress: { labelVi: "Gọi học viên là (ví dụ em)", labelEn: "How students are addressed (Vietnamese form of address)", edit: "page" },
+      titles: { labelVi: "Danh xưng riêng của từng nhân viên (cô, anh, chị), theo Zalo", labelEn: "Each staff member's own Vietnamese title, by Zalo id", edit: "readonly" },
     },
   });
 }
