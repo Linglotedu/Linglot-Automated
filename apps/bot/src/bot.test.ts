@@ -902,7 +902,7 @@ describe("command line", () => {
   }, 60_000);
 
   it("simulate refuses anything that could reach real data or Zalo, and a day count outside 1 to 7", async () => {
-    for (const args of [["--data", dir], ["--i-stopped-production"], ["--allow-signin"], ["--dry-run"], ["--fake-channel"], ["--days", "8"], ["--days", "hai"], ["thêm"]]) {
+    for (const args of [["--data", dir], ["--i-stopped-production"], ["--allow-signin"], ["--dry-run"], ["--fake-channel"], ["--days", "8"], ["--days", "hai"], ["thêm"], ["--phase", "2"], ["--phase", "1", "--weeks", "3"], ["--phase", "1", "--days", "2"], ["--weeks", "1"]]) {
       err = [];
       expect(await runCli(["simulate", ...args], env())).toBe(64);
       expect(err.join("\n")).not.toBe("");

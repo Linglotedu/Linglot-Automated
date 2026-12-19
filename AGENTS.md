@@ -64,6 +64,7 @@ Use Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 | `npm test` | All tests (`vitest run`). For one file: `npx vitest run <path>`. |
 | `node apps/bot/dist/main.js --help` | The bot's command line (text in Vietnamese). |
 | `node apps/bot/dist/main.js simulate` | The Phase 0 week on the fake channel in a temporary folder; `--days 3` for the first three days. Never touches real data or Zalo. Exit 0 = every check held. |
+| `node apps/bot/dist/main.js simulate --phase 1` | The short Phase 1 run (`--weeks 2` for two weeks): classes set up by command, lesson links, the meeting, the weekly plan, reminders. Same fake channel and temporary folder. |
 | `node apps/bot/dist/main.js self-test --data <folder>` | Loads every feature, renders every template sample, validates `machine.yaml`, and tries the migrations on a copy of the database. No network. Without `--data` it uses `.data/` of the clone. |
 | `node apps/bot/dist/main.js features` | Every feature with its version, mode and number of overrides. Read-only. |
 | `node apps/bot/dist/main.js start --fake-channel` | Runs the bot on the fake channel (no Zalo) with the admin page, for development. |

@@ -26,6 +26,7 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   restore <tệp> [--force]                                         khôi phục từ bản sao lưu
   features                                                        danh sách tính năng và chế độ
   simulate [--days <N>]                                           mô phỏng tuần Phase 0 trên kênh giả (N từ 1 đến 7)
+  simulate --phase 1 [--weeks 1|2]                                mô phỏng ngắn Giai đoạn 1 trên kênh giả
   settings reset <phạm vi.đường dẫn> [--class <lớp>]              bỏ giá trị riêng của một cài đặt (cho Tri)
 Mọi lệnh nhận --data <thư mục> để chọn thư mục dữ liệu.`;
 
@@ -47,6 +48,8 @@ export async function runCli(argv: string[], env: CliEnv): Promise<number> {
         "allow-signin": { type: "boolean" },
         force: { type: "boolean" },
         days: { type: "string" },
+        phase: { type: "string" },
+        weeks: { type: "string" },
         class: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
