@@ -215,6 +215,10 @@ async function restoreBackupUnlocked(o: RestoreOptions): Promise<RestoreResult> 
     const here = machineIdOf(o.dataDir);
     const sessionDropped = manifest.forMove !== true && (manifest.machine === undefined || manifest.machine !== here) && existsSync(join(out, "zalo"));
     if (sessionDropped) await rm(join(out, "zalo"), { recursive: true, force: true });
+    // The next start skips what may already have been sent after this backup was made (prefer loss over a duplicate).
+    // Written before the first folder is swapped: a restore that fails halfway (a file held by antivirus) may already
+    // have put the backup's database in place, and that database must never send its old queue again.
+    writeRestoredMarker(o.dataDir, { restoredAt: o.clock.now().toISOString(), ...(manifest.createdAt ? { backupCreatedAt: manifest.createdAt } : {}) });
     for (const name of await readdir(out)) {
       if (name === "manifest.json") continue;
       const from = join(out, name);
@@ -229,8 +233,6 @@ async function restoreBackupUnlocked(o: RestoreOptions): Promise<RestoreResult> 
         await rename(from, to);
       }
     }
-    // The next start skips what may already have been sent after this backup was made (prefer loss over a duplicate).
-    writeRestoredMarker(o.dataDir, { restoredAt: o.clock.now().toISOString(), ...(manifest.createdAt ? { backupCreatedAt: manifest.createdAt } : {}) });
     return { sessionDropped };
   } finally {
     await rm(work, { recursive: true, force: true });
