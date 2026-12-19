@@ -23,10 +23,10 @@ afterEach(async () => {
 type World = { t: TestBot; hien: string; an: string; minh1: string; minh2: string; k12: string; notebook: string };
 
 /** Tuesday 22/12/2026 10:00. B2.2 with four students, two of them called Minh; this week has a K12, a Shadowing and a notebook. */
-async function start(mode: Mode = "auto"): Promise<World> {
+async function start(mode: Mode = "auto", startAt = vnDate(2026, 12, 22, 10, 0)): Promise<World> {
   tb = await createTestBot({
     pack: createLinglotPack(),
-    start: vnDate(2026, 12, 22, 10, 0),
+    start: startAt,
     enabled: ["submissions", FEATURE],
     modes: { submissions: "auto", [FEATURE]: mode },
     heartbeatMs: 3_600_000,
@@ -172,6 +172,33 @@ describe("scores-capture: scores the GV types", () => {
     expect(scores(t).map((s) => [s.studentId, s.kind, s.value, s.source])).toEqual(
       [[hien, "shadowing", 95, "gv"], [an, "shadowing", 80, "gv"]].sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     );
+  });
+
+  it("files Monday's typed scores under last week's assignment and replaces that week's screenshot reading", async () => {
+    // Monday 28/12: the K12 being scored is last week's; this week has none yet.
+    const { t, hien, k12 } = await start("auto", vnDate(2026, 12, 28, 9, 0));
+    const store = new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    store.record({ classId: CLASS, isoWeek: WEEK, studentId: hien, kind: "k12", assignmentId: k12, correct: 10, assigned: 20, source: "screenshot" });
+    await enter(t, { kind: "k12", scores: "Hiền 19/20" });
+    await t.flush();
+    expect(textsTo(t, GV).join("\n")).toContain("Ghi điểm K12 lớp B2.2 (tuần 21/12–27/12): Phạm Minh Hiền 19/20?");
+    await t.say(GV, GV, "ok", { threadKind: "user" });
+    await t.flush();
+    expect(scores(t)).toMatchObject([{ studentId: hien, assignmentId: k12, correct: 19, source: "gv" }]);
+    expect(scores(t)).toHaveLength(1);
+  });
+
+  it("replaces a screenshot reading when the week has two assignments of the kind", async () => {
+    const { t, hien, k12 } = await start();
+    new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "K12 buổi 13 (23/12)", dueAt: vnDate(2026, 12, 26, 23, 59) });
+    const store = new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    store.record({ classId: CLASS, isoWeek: WEEK, studentId: hien, kind: "k12", assignmentId: k12, correct: 10, assigned: 20, source: "screenshot" });
+    await enter(t, { kind: "k12", scores: "Hiền 19/20" });
+    await t.flush();
+    await t.say(GV, GV, "ok", { threadKind: "user" });
+    await t.flush();
+    expect(scores(t)).toMatchObject([{ studentId: hien, correct: 19, source: "gv" }]);
+    expect(scores(t)).toHaveLength(1);
   });
 
   it("takes the exact typed form “K12 B2.2: …” in the control group, with the read-back by direct message", async () => {

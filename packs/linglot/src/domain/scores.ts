@@ -88,13 +88,24 @@ export class ScoreStore {
 
   /**
    * Stores the score and emits `score.recorded`. A K12 score with `correct`/`assigned` and no level gets its Điều 16
-   * level. A score the bot read (bot, screenshot) never replaces one a person gave; the same score twice changes nothing.
+   * level. A score the bot read (bot, screenshot) never replaces one a person gave, and a person's replaces the bot's for
+   * the same work (the same assignment, or either score without one); the same score twice changes nothing.
    */
   record(s: Score): void {
     const level = s.level ?? (s.kind === "k12" && s.correct !== undefined && s.assigned !== undefined ? k12Level(s.correct, s.assigned) : undefined);
     const key = [s.classId, s.isoWeek, s.studentId, s.kind, s.assignmentId ?? ""] as const;
     const prev = this.db.prepare("SELECT * FROM p_linglot_scores WHERE class_id = ? AND iso_week = ? AND student_id = ? AND kind = ? AND assignment_id = ?").get(...key) as ScoreRow | undefined;
-    if (prev && BY_BOT.has(s.source) && !BY_BOT.has(prev.source as ScoreSource)) return;
+    // Rows "for the same work": the same assignment, or either side without one (a typed score in a week with no single
+    // assignment of the kind, against a screenshot's row that has one, is still the same homework).
+    const sameWork = "class_id = ? AND iso_week = ? AND student_id = ? AND kind = ? AND (assignment_id = ? OR assignment_id = '' OR ? = '')";
+    const sameWorkArgs = [...key, key[4]] as const;
+    if (BY_BOT.has(s.source)) {
+      const person = this.db.prepare(`SELECT 1 FROM p_linglot_scores WHERE ${sameWork} AND source NOT IN ('bot', 'screenshot') LIMIT 1`).get(...sameWorkArgs);
+      if (person !== undefined) return;
+    } else {
+      // A person's score replaces the bot's reading of the same work, whichever row the reading sits in.
+      this.db.prepare(`DELETE FROM p_linglot_scores WHERE ${sameWork} AND source IN ('bot', 'screenshot') AND assignment_id <> ?`).run(...sameWorkArgs, key[4]);
+    }
     const row = [s.value ?? null, level ?? null, s.correct ?? null, s.assigned ?? null, s.remark ?? null, s.source, s.reviewedBy ?? null, s.returnedAt?.toISOString() ?? null] as const;
     if (prev && JSON.stringify([prev.value, prev.level, prev.correct, prev.assigned, prev.remark, prev.source, prev.reviewed_by, prev.returned_at]) === JSON.stringify(row)) return;
     this.db

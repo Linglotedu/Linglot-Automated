@@ -47,6 +47,24 @@ describe("ScoreStore", () => {
     expect(t.emitted).toEqual([{ name: "score.recorded", payload: { classId: "B2.2", isoWeek: "2026-W52", studentId: "st-minh", kind: "k12", source: "screenshot", level: "Rất tốt" } }]);
   });
 
+  it("lets a person's score without an assignment replace the screenshot's reading of the same week and kind", () => {
+    scores.record(k12({ assignmentId: "as-k12-a" }));
+    scores.record(k12({ correct: 15, source: "gv", reviewedBy: "gv-lan" }));
+    expect(scores.forWeek("B2.2", "2026-W52")).toMatchObject([{ correct: 15, source: "gv" }]);
+    expect(scores.forWeek("B2.2", "2026-W52")).toHaveLength(1);
+    // A later reading of either row's work leaves the person's score alone.
+    scores.record(k12({ assignmentId: "as-k12-a", correct: 2 }));
+    scores.record(k12({ correct: 2 }));
+    expect(scores.forWeek("B2.2", "2026-W52")).toMatchObject([{ correct: 15, source: "gv" }]);
+    expect(scores.forWeek("B2.2", "2026-W52")).toHaveLength(1);
+  });
+
+  it("keeps a person's score and a reading apart when they are for two different assignments", () => {
+    scores.record(k12({ assignmentId: "as-k12-a", source: "gv" }));
+    scores.record(k12({ assignmentId: "as-k12-b", correct: 12 }));
+    expect(scores.forWeek("B2.2", "2026-W52").map((x) => [x.assignmentId, x.source])).toEqual([["as-k12-a", "gv"], ["as-k12-b", "screenshot"]]);
+  });
+
   it("replaces the bot's score with a newer one, never a person's with the bot's, and ignores a repeat", () => {
     scores.record(k12());
     scores.record(k12());

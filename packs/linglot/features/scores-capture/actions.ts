@@ -75,7 +75,8 @@ type SaveArgs = z.infer<typeof saveArgs>;
 
 /**
  * Step two, reached only through `scores.enter`: the read-back (the names found on the class list) goes to the person who
- * typed the scores; their "ok" saves them. A person's score replaces the bot's reading of a screenshot.
+ * typed the scores; their "ok" saves them. A person's score replaces the bot's reading of a screenshot of the same work
+ * (the store matches a score without an assignment to the reading's row of the same week).
  */
 export const saveAction = defineAction({
   id: SAVE_ACTION,
@@ -144,13 +145,25 @@ async function entriesOf(ctx: Ctx, text: string): Promise<{ ok: true; entries: E
   return { ok: false, bad: ruled.bad.length > 0 ? ruled.bad : [text] };
 }
 
+/**
+ * The week typed scores are for. Without "this" or "last", the week whose assignment of the kind they score: this week's
+ * when it has one, else last week's (scores typed on Monday for the week just closed). The read-back names the week.
+ */
+function weekFor(ctx: Ctx, classId: string, kind: EnterKind, which: "this" | "last" | undefined): string {
+  const now = isoWeekVn(ctx.clock.now());
+  const last = previousIsoWeek(now);
+  if (which === "this") return now;
+  if (which === "last") return last;
+  const has = (w: string): boolean => ctx.pack.weeks.assignments(classId, w).some((x) => x.kind === kind);
+  return !has(now) && has(last) ? last : now;
+}
+
 export async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   if (ctx.pack.classes.get(a.classId)?.status !== "active") {
     return biMessage({ vi: `{{Me}} không thấy lớp ${a.classId} đang học. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé.`, en: `I cannot find an active class ${a.classId}. Please check the class code.` });
   }
-  const now = isoWeekVn(ctx.clock.now());
-  const isoWeek = a.week === "last" ? previousIsoWeek(now) : now;
+  const isoWeek = weekFor(ctx, a.classId, a.kind, a.week);
   const parsed = await entriesOf(ctx, a.scores);
   if (!parsed.ok) {
     return biMessage({
@@ -212,8 +225,8 @@ export const enterAction = defineAction({
   id: "scores.enter",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi điểm của nhiều học viên một lớp do giáo viên, trợ giảng gõ (Workbook, K12, Shadowing, Tóm tắt). {{Me}} tìm từng tên trong danh sách lớp, đọc lại họ tên đầy đủ kèm điểm qua tin nhắn riêng, chờ “ok” rồi mới ghi; tên không rõ thì hỏi lại. classId: mã lớp như B2.2; kind: workbook, k12, shadowing hoặc summary; scores: danh sách tên và điểm, nguyên văn như người gõ; week: this (tuần này, mặc định) hoặc last (tuần trước).",
-    en: "Records scores a teacher or TA types for several students of a class (Workbook, K12, Shadowing, Summary). The bot finds each name on the class list, reads the full names and scores back by direct message, and records them after “ok”; an unclear name is asked. classId: a class code such as B2.2; kind: workbook, k12, shadowing or summary; scores: the names and scores, word for word as typed; week: this (default) or last.",
+    vi: "Ghi điểm của nhiều học viên một lớp do giáo viên, trợ giảng gõ (Workbook, K12, Shadowing, Tóm tắt). {{Me}} tìm từng tên trong danh sách lớp, đọc lại họ tên đầy đủ kèm điểm qua tin nhắn riêng, chờ “ok” rồi mới ghi; tên không rõ thì hỏi lại. classId: mã lớp như B2.2; kind: workbook, k12, shadowing hoặc summary; scores: danh sách tên và điểm, nguyên văn như người gõ; week: this (tuần này) hoặc last (tuần trước); bỏ trống thì {{me}} lấy tuần có bài loại đó (tuần này, chưa có thì tuần trước).",
+    en: "Records scores a teacher or TA types for several students of a class (Workbook, K12, Shadowing, Summary). The bot finds each name on the class list, reads the full names and scores back by direct message, and records them after “ok”; an unclear name is asked. classId: a class code such as B2.2; kind: workbook, k12, shadowing or summary; scores: the names and scores, word for word as typed; week: this or last; when empty, the week that has an assignment of the kind (this week, else last week).",
   },
   examples: [
     { vi: "Shadowing B2.2: Minh 95, An 80", en: "Shadowing B2.2: Minh 95, An 80" },

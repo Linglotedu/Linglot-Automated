@@ -44,6 +44,8 @@ An 80"). Ảnh không đọc chắc được thì Vinh không đoán: giáo viê
   hoặc không có trong danh sách thì Vinh hỏi lại và **không ghi gì cả danh sách**.
 - Khi mọi tên đều rõ, Vinh gửi bản đọc lại qua tin nhắn riêng cho chính người gõ (mã #A), ví dụ "Ghi điểm Shadowing lớp
   B2.2 (tuần 21/12–27/12): Lê Văn Minh 95, Lê An 80?"; trả lời "ok" thì ghi. Gửi lại dòng của một bạn để sửa (ghi đè).
+- Tuần: "tuần này" hoặc "tuần trước" nếu người gõ nói rõ. Không nói thì Vinh lấy tuần có bài loại đó: tuần này nếu tuần
+  này đã có bài, chưa có thì tuần trước (gõ điểm sáng thứ 2 cho tuần vừa xong). Bản đọc lại luôn ghi rõ tuần.
 - Cách gõ Vinh không tách được (không có dấu phẩy, viết bằng chữ) thì AI nhanh thử đọc; tên và số AI trả lại phải có
   trong câu đã gõ, nếu không Vinh nhờ gõ lại.
 
@@ -76,7 +78,8 @@ Ghi điểm do người gõ: người gõ tự trả lời "ok" bản đọc l�
 - **AI tắt, hết ngân sách, lỗi; ảnh mờ, không thấy số; không tải được ảnh; bot dừng giữa lúc đọc**: không ghi điểm, không
   đoán; ảnh vào danh sách "chưa đọc được" (`unreadScreenshots`) cho dòng của GV trong bản thống kê thứ 2. Dòng đó tự mất
   khi đã có điểm của bạn đó (ảnh sau đọc được, hoặc GV gõ).
-- **Điểm GV, TA đã gõ** không bao giờ bị điểm đọc từ ảnh thay thế.
+- **Điểm GV, TA đã gõ** không bao giờ bị điểm đọc từ ảnh thay thế, và thay điểm đọc từ ảnh của cùng bài, cùng tuần (cả
+  khi điểm gõ không gắn vào bài cụ thể nào, ví dụ tuần có hai bài cùng loại).
 - **Ảnh xếp nhầm loại** (ảnh vở bị coi là K12): AI trả "không đọc được", thành một dòng cho GV.
 - **Tuần có hai bài cùng loại**: điểm gõ tay không gắn vào bài cụ thể nào.
 
