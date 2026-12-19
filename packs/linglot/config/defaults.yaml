@@ -55,3 +55,22 @@ teacher-watch:
     reportNudgeAfterMin: "Quy trình giáo viên 3; Thiết kế §3.5"
     reportLateAfterMin: "Quy trình giáo viên 3; Thiết kế §3.5"
     sheetCheckAt: "Quy trình giáo viên 7; Thiết kế §3.5"
+
+weekly-plan:
+  askAt: { weekday: 4, at: "20:00" }
+  askReminderAt: { weekday: 5, at: "20:00" }
+  draftAt: { weekday: 6, at: "18:00" }
+  postAt: { weekday: 7, at: "08:00" }
+  gvReminderAt: { weekday: 7, at: "09:00" }
+  bqlDecisionAt: { weekday: 7, at: "09:30" }
+  deadline: { weekday: 7, at: "10:00" }
+  saturdayDeadline: "23:59"
+  _source:
+    askAt: "Điều 15 (GV kiểm tra bài bổ trợ); Thiết kế §3.3"
+    askReminderAt: "Thiết kế §3.3"
+    draftAt: "Quy trình trợ giảng 2; Thiết kế §3.3"
+    postAt: "Điều 13.1 (sáng Chủ nhật, muộn nhất 10h00)"
+    gvReminderAt: "Thiết kế §3.3"
+    bqlDecisionAt: "Thiết kế §3.3"
+    deadline: "Điều 13.1 (muộn nhất 10h00 sáng Chủ nhật)"
+    saturdayDeadline: "Thiết kế §2.2 (hạn tối thứ 7, câu hỏi F-1)"
