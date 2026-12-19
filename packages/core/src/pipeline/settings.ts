@@ -10,7 +10,7 @@ export const pipelineSettingsSchema = z.object({
   stageTimeoutMs: z.number().int().min(1),
 });
 export type PipelineSettings = z.infer<typeof pipelineSettingsSchema>;
-export const PIPELINE_SETTINGS_DEFAULTS: PipelineSettings = { replyKinds: ["control", "test", "dm"], names: ["linglot", "bot"], stageTimeoutMs: 30_000 };
+export const PIPELINE_SETTINGS_DEFAULTS: PipelineSettings = { replyKinds: ["control", "test", "dm"], names: ["linglot"], stageTimeoutMs: 30_000 };
 
 export const archiveSettingsSchema = z.object({
   /** Store the text of family threads (main, private, one-to-one, unknown groups, DMs from non-staff). Off until the consent notice has gone out. */

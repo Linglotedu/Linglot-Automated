@@ -1,6 +1,6 @@
 Linglot morning message, {{date}}
-Bot {{state}}; Zalo {{zalo}}.
-Yesterday the bot sent {{sentYesterday}} message(s).
+Linglot {{state}}; Zalo {{zalo}}.
+Sent yesterday: {{sentYesterday}} message(s).
 {{#if draftTotal}}Drafts yesterday: {{draftTotal}}
 {{#each draftLines}}- {{this}}
 {{/each}}{{/if}}{{#if noDrafts}}No drafts yesterday.

@@ -13,7 +13,7 @@ export type ChannelContractOptions = {
   timeoutMs?: number;
 };
 
-export const CONTRACT_CHECK_IDS = ["start-status", "list-groups", "event-shape", "send-shape", "react"] as const;
+export const CONTRACT_CHECK_IDS = ["start-status", "list-groups", "event-shape", "send-shape", "react", "typing"] as const;
 
 const DEFAULT_TIMEOUT_MS = 5000;
 
@@ -141,6 +141,19 @@ export async function channelContractChecks(channel: Channel, opts: ChannelContr
     await run("react", async () => {
       await withTimeout(channel.react(ref, "👍"), timeoutMs, "react");
       return "Thả cảm xúc thành công.";
+    });
+  }
+
+  if (channel.typing === undefined) {
+    skip("typing", "Bỏ qua: kênh này không hiện “đang soạn tin”.");
+  } else if (!opts.canSend || opts.testThreadId === undefined) {
+    skip("typing", "Bỏ qua: kênh này không được phép gửi thử.");
+  } else {
+    const typing = channel.typing.bind(channel);
+    const threadId = opts.testThreadId;
+    await run("typing", async () => {
+      await withTimeout(typing(threadId, opts.testThreadKind ?? "group"), timeoutMs, "typing");
+      return "Hiện “đang soạn tin” thành công.";
     });
   }
 

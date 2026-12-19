@@ -43,7 +43,7 @@ export const TRIAL_REFUSAL: Bi = {
 };
 /** Said while sending is stopped ("dừng gửi"), to anything that would send outside the control room. */
 export const STOPPED_REFUSAL: Bi = {
-  vi: "Bot đang dừng gửi nên chưa gửi tin này. Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt), rồi gõ lại lệnh.",
+  vi: "Linglot đang dừng gửi nên chưa gửi tin này. Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt), rồi gõ lại lệnh.",
   en: "Sending is stopped, so this message was not sent. To send again, type “resume sending” (the management must approve), then type the command again.",
 };
 const BAD_TARGET: Bi = {
@@ -161,8 +161,8 @@ function stoppedLine(ctx: Ctx): Bi {
   if (!s) return same("");
   const at = timeDay(s.at);
   return {
-    vi: `Đang dừng gửi (từ ${at}): bot chỉ gửi vào nhóm điều hành. Gõ “tiếp tục gửi” để gửi lại.`,
-    en: `Sending is stopped (since ${at}): the bot writes only to the control group. Type “resume sending” to send again.`,
+    vi: `Đang dừng gửi (từ ${at}): Linglot chỉ gửi vào nhóm điều hành. Gõ “tiếp tục gửi” để gửi lại.`,
+    en: `Sending is stopped (since ${at}): Linglot writes only to the control group. Type “resume sending” to send again.`,
   };
 }
 
@@ -235,8 +235,8 @@ export function stopSendingText(results: { sent: number; total: number }[], held
     ? { vi: "Muốn gửi lại: chuyển “Phòng điều khiển” sang “Tự động” (Bảng điều khiển, mục Tính năng) rồi gõ “tiếp tục gửi” (cần ban quản lý duyệt).", en: "To send again: switch “Control room” to “Auto” (dashboard, Features), then type “resume sending” (the management must approve)." }
     : { vi: "Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt).", en: "To send again, type “resume sending” (the management must approve)." };
   return {
-    vi: ["Đã dừng gửi: bot không gửi tin nào nữa, trừ vào nhóm điều hành.", ...lines.map((l) => l.vi), resume.vi].join("\n"),
-    en: ["Sending stopped: the bot sends nothing more, except to the control group.", ...lines.map((l) => l.en), resume.en].join("\n"),
+    vi: ["Đã dừng gửi: Linglot không gửi tin nào nữa, trừ vào nhóm điều hành.", ...lines.map((l) => l.vi), resume.vi].join("\n"),
+    en: ["Sending stopped: Linglot sends nothing more, except to the control group.", ...lines.map((l) => l.en), resume.en].join("\n"),
   };
 }
 
@@ -278,8 +278,8 @@ export function sentTodayText(ctx: Ctx, classId: string | undefined): Bi {
   const day = dayMonth(now);
   return render(ctx, "sent-today", {
     head: total === 0
-      ? { vi: `Hôm nay (${day}) bot chưa gửi tin nào.`, en: `Today (${day}) the bot has not sent anything yet.` }
-      : { vi: `Hôm nay (${day}) bot đã gửi ${total} tin:`, en: `Today (${day}) the bot sent ${total} message${total === 1 ? "" : "s"}:` },
+      ? { vi: `Hôm nay (${day}) Linglot chưa gửi tin nào.`, en: `Today (${day}) Linglot has not sent anything yet.` }
+      : { vi: `Hôm nay (${day}) Linglot đã gửi ${total} tin:`, en: `Today (${day}) Linglot sent ${total} message${total === 1 ? "" : "s"}:` },
     lines,
   });
 }
@@ -434,8 +434,8 @@ function heldRefusal(ctx: Ctx, j: BroadcastJob): Bi | undefined {
 export function dropDueHeldAfterRestore(ctx: Ctx, now: Date): number {
   const rows = ctx.db.prepare("SELECT nonce, payload FROM f_control_room_held WHERE release_at <= ?").all(now.toISOString()) as { nonce: string; payload: string }[];
   const reason: Bi = {
-    vi: "bot vừa được khôi phục từ bản sao lưu và tin này đã tới giờ gửi, nên có thể đã được gửi rồi; xem trong nhóm, nếu chưa có thì gửi lại bằng lệnh",
-    en: "the bot was just restored from a backup and this message was already due, so it may have gone out; check the groups, and send it again with the command if it has not",
+    vi: "Linglot vừa được khôi phục từ bản sao lưu và tin này đã tới giờ gửi, nên có thể đã được gửi rồi; xem trong nhóm, nếu chưa có thì gửi lại bằng lệnh",
+    en: "Linglot was just restored from a backup and this message was already due, so it may have gone out; check the groups, and send it again with the command if it has not",
   };
   for (const r of rows) {
     ctx.db.prepare("DELETE FROM f_control_room_held WHERE nonce = ?").run(r.nonce);

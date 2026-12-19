@@ -13,6 +13,9 @@ const MAIN = "g-b1-1";
 const BQL = "bql-lan";
 const BQL2 = "bql-hoa";
 const BODY = "Mai cả lớp nghỉ học nhé";
+/** The account itself: a tag (@Linglot) is a mention of this id. */
+const SELF = "fake-account";
+const TAG = { mentions: [SELF] };
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -49,8 +52,8 @@ describe("natural language: read-only commands", () => {
   it("answers Vietnamese with and without accents, and English, like the typed command", async () => {
     const t = await start();
     t.ai.reply(says(/gui may tin/), action("control.sentToday", 0.93)).reply(says(/how'?s the bot/), action("control.status", 0.95));
-    await t.say(CONTROL, BQL, "bot ơi hôm nay gửi mấy tin rồi");
-    await t.say(CONTROL, BQL, "bot oi hom nay gui may tin roi");
+    await t.say(CONTROL, BQL, "@Linglot hôm nay gửi mấy tin rồi", TAG);
+    await t.say(CONTROL, BQL, "linglot oi hom nay gui may tin roi");
     await t.say(BQL, BQL, "how's the bot doing", { threadKind: "user" });
     await t.flush();
     expect(textsTo(t, CONTROL).filter((x) => x.startsWith("Hôm nay"))).toHaveLength(2);
@@ -60,8 +63,8 @@ describe("natural language: read-only commands", () => {
 
   it("never asks the AI when a rule already understood the message", async () => {
     const t = await start();
-    await t.say(CONTROL, BQL, "bot trạng thái");
-    await t.say(CONTROL, BQL, "bot trangj thais");
+    await t.say(CONTROL, BQL, "Linglot trạng thái");
+    await t.say(CONTROL, BQL, "@Linglot trangj thais", TAG);
     await t.flush();
     expect(textsTo(t, CONTROL).filter((x) => x.includes("phiên bản"))).toHaveLength(2);
     expect(t.ai.calls).toEqual([]);
@@ -69,8 +72,8 @@ describe("natural language: read-only commands", () => {
 
   it("asks “Did you mean…?” when the AI is only fairly sure, and runs it on that person's 'đúng'", async () => {
     const t = await start();
-    t.ai.reply(says(/may con bot on khong/), action("control.status", 0.7));
-    await t.say(CONTROL, BQL, "bot ơi mấy con bot ổn không");
+    t.ai.reply(says(/may tinh on khong/), action("control.status", 0.7));
+    await t.say(CONTROL, BQL, "@Linglot máy tính ổn không em", TAG);
     await t.flush();
     expect(textsTo(t, CONTROL).at(-1)).toContain("Ý cô là “Trạng thái”? Trả lời 'đúng'.");
     await t.say(CONTROL, BQL, "đúng");
@@ -83,7 +86,7 @@ describe("natural language: commands that change something", () => {
   it("reads a broadcast back word for word, and runs it only after the same person's 'đúng', still behind its #A approval", async () => {
     const t = await start();
     t.ai.reply(says(/nhan lop/), action("control.broadcast", 0.96, { targets: "B1.1, B1.2", text: BODY }));
-    await t.say(CONTROL, BQL, `bot ơi nhắn lớp B1.1 với B1.2 là ${BODY}`);
+    await t.say(CONTROL, BQL, `@Linglot nhắn lớp B1.1 với B1.2 là ${BODY}`, TAG);
     await t.flush();
     const readBack = textsTo(t, CONTROL).at(-1) ?? "";
     expect(readBack).toContain(`Cô muốn:\ngửi các nhóm B1.1, B1.2: ${BODY}\nTrả lời 'đúng' để làm.`);
@@ -112,7 +115,7 @@ describe("natural language: commands that change something", () => {
   it("stops sending only after 'đúng', and the AI's certainty does not change that", async () => {
     const t = await start();
     t.ai.reply(says(/tam dung het/), action("control.stopSending", 1));
-    await t.say(CONTROL, BQL, "bot tạm dừng hết đi");
+    await t.say(CONTROL, BQL, "Linglot tạm dừng hết đi");
     await t.flush();
     expect(textsTo(t, CONTROL).at(-1)).toContain("Cô muốn:\ndừng gửi\nTrả lời 'đúng' để làm.");
     expect(textsTo(t, CONTROL).some((x) => x.startsWith("Đã dừng gửi"))).toBe(false);
@@ -124,7 +127,7 @@ describe("natural language: commands that change something", () => {
   it("keeps the trial mode: a confirmed broadcast in shadow only shows a draft", async () => {
     const t = await start({ mode: "shadow" });
     t.ai.reply(says(/nhan lop/), action("control.broadcast", 0.96, { targets: "B1.1", text: BODY }));
-    await t.say(CONTROL, BQL, `bot nhắn lớp B1.1 là ${BODY}`);
+    await t.say(CONTROL, BQL, `Linglot nhắn lớp B1.1 là ${BODY}`);
     await t.say(CONTROL, BQL, "đúng");
     await t.flush();
     const drafts = t.bot.services.db.prepare("SELECT message_json FROM outbox WHERE state = 'draft' AND feature = 'control-room'").all() as { message_json: string }[];
@@ -137,7 +140,7 @@ describe("natural language: commands that change something", () => {
   it("shows the exact command to type when the AI rewrote the words to send", async () => {
     const t = await start();
     t.ai.reply(says(/nhan lop/), action("control.broadcast", 0.96, { targets: "B1.1", text: "Tomorrow the class is off." }));
-    await t.say(CONTROL, BQL, `bot nhắn lớp B1.1 là ${BODY}`);
+    await t.say(CONTROL, BQL, `Linglot nhắn lớp B1.1 là ${BODY}`);
     await t.flush();
     expect(textsTo(t, CONTROL).at(-1)).toContain("Ý cô là “Gửi thông báo tới các nhóm”? Lệnh này cần gõ đúng mẫu");
     await t.say(CONTROL, BQL, "đúng");
@@ -148,7 +151,7 @@ describe("natural language: commands that change something", () => {
   it("never offers a command the person may not use", async () => {
     const t = await start();
     t.bot.services.directory.grantRole("tro-giang", "staff");
-    await t.say("tro-giang", "tro-giang", "bot ơi tạm dừng hết đi", { threadKind: "user" });
+    await t.say("tro-giang", "tro-giang", "tạm dừng hết đi em", { threadKind: "user" });
     await t.flush();
     const offered = t.ai.calls.map((c) => c.input.system ?? "").join("\n");
     expect(offered).toContain("registry.sync");
@@ -158,32 +161,51 @@ describe("natural language: commands that change something", () => {
 });
 
 describe("natural language: when the AI is not asked or not there", () => {
-  it("never sends ordinary group chat to the AI", async () => {
+  it("never sends chat outside the control and test groups to the AI, nor a stranger's message", async () => {
     const t = await start();
-    await t.say(CONTROL, BQL, "hôm nay trời đẹp quá");
-    await t.say(MAIN, "phu-huynh", "bot ơi cho hỏi mai lớp có học không");
-    await t.say(BQL, "nguoi-la", "bot ơi tình hình sao", { threadKind: "user" });
+    await t.say(MAIN, "phu-huynh", "Linglot ơi cho hỏi mai lớp có học không");
+    await t.say(BQL, "nguoi-la", "Linglot ơi tình hình sao", { threadKind: "user" });
+    await t.say(CONTROL, "nguoi-la", "tình hình sao rồi mọi người");
     await t.flush();
     expect(t.ai.calls).toEqual([]);
     expect(t.channel.sent).toEqual([]);
   });
 
-  it("asks the AI about control-room talk that names the bot, and stays quiet when it finds no command", async () => {
+  it("reads untagged control-group talk, answers only a plain command and stays quiet otherwise", async () => {
     const t = await start();
-    t.ai.reply(says(/hom nay bot gui/), action("control.sentToday", 0.9)).reply(says(/con bot nay/), { kind: "none", confidence: 0.9 });
-    await t.say(CONTROL, BQL, "hôm nay bot gửi mấy tin rồi");
-    await t.say(CONTROL, BQL, "con bot này dễ thương ghê");
+    t.ai
+      .reply(says(/hom nay gui may tin/), action("control.sentToday", 0.9))
+      .reply(says(/troi dep/), { kind: "none", confidence: 0.95 })
+      .reply(says(/on khong/), action("control.status", 0.7))
+      .reply(says(/dung gui chac/), action("control.stopSending", 0.7))
+      .reply(says(/lam cai do/), { kind: "clarify", confidence: 0.3 });
+    await t.say(CONTROL, BQL, "hôm nay gửi mấy tin rồi em");
+    await t.say(CONTROL, BQL, "hôm nay trời đẹp quá");
+    await t.say(CONTROL, BQL, "máy chạy ổn không");
+    await t.say(CONTROL, BQL, "dừng gửi chắc không cần đâu");
+    await t.say(CONTROL, BQL, "làm cái đó đi");
     await t.flush();
-    expect(t.ai.calls).toHaveLength(2);
+    expect(t.ai.calls).toHaveLength(5);
     expect(textsTo(t, CONTROL)).toHaveLength(1);
     expect(textsTo(t, CONTROL)[0]).toMatch(/^Hôm nay/);
+  });
+
+  it("no longer takes “bot …” as an address: only Linglot's name, a tag, a reply or a DM", async () => {
+    const t = await start();
+    t.ai.reply(says(/tinh hinh sao/), { kind: "clarify", confidence: 0.3 });
+    await t.say(CONTROL, BQL, "bot ơi tình hình sao");
+    await t.flush();
+    expect(t.channel.sent).toEqual([]);
+    await t.say(CONTROL, BQL, "Linglot ơi tình hình sao");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
   });
 
   it("keeps the rules' behaviour when the AI fails, with no error shown", async () => {
     const t = await start();
     t.ai.failWith(new Error("503 from the provider"));
-    await t.say(CONTROL, BQL, "bot trạng thái");
-    await t.say(CONTROL, BQL, "bot ơi kể chuyện cười đi");
+    await t.say(CONTROL, BQL, "Linglot trạng thái");
+    await t.say(CONTROL, BQL, "@Linglot kể chuyện cười đi", TAG);
     await t.flush();
     const replies = textsTo(t, CONTROL);
     expect(replies).toHaveLength(2);
@@ -195,7 +217,7 @@ describe("natural language: when the AI is not asked or not there", () => {
 
   it("does not call the AI when natural language is switched off", async () => {
     const t = await start({ settings: { "commands.naturalLanguage": false } });
-    await t.say(CONTROL, BQL, "bot ơi hôm nay gửi mấy tin rồi");
+    await t.say(CONTROL, BQL, "@Linglot hôm nay gửi mấy tin rồi", TAG);
     await t.flush();
     expect(t.ai.calls).toEqual([]);
   });
@@ -203,10 +225,53 @@ describe("natural language: when the AI is not asked or not there", () => {
   it("answers an out-of-scope request the way it answers any message it does not understand", async () => {
     const t = await start();
     t.ai.reply(says(/tra sua/), { kind: "none", confidence: 0.97 });
-    await t.say(CONTROL, BQL, "bot ơi đặt giùm cô ly trà sữa");
+    await t.say(CONTROL, BQL, "@Linglot đặt giùm cô ly trà sữa", TAG);
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);
     expect(count(t, "SELECT COUNT(*) AS n FROM asks")).toBe(0);
     expect(t.bot.services.db.prepare("SELECT kind, action, outcome FROM intent_log").all()).toEqual([{ kind: "none", action: null, outcome: "none" }]);
+  });
+});
+
+describe("the typing bubble", () => {
+  it("shows while Linglot answers someone who addressed it, and not for untagged talk or scheduled posts", async () => {
+    const t = await start();
+    t.ai.reply(says(/hom nay gui may tin/), action("control.sentToday", 0.9)).reply(says(/troi dep/), { kind: "none", confidence: 0.95 });
+    t.channel.typings = [];
+    await t.say(CONTROL, BQL, "@Linglot hôm nay gửi mấy tin rồi", TAG);
+    await t.say(BQL, BQL, "trạng thái", { threadKind: "user" });
+    expect(t.channel.typings.map((x) => [x.threadId, x.threadKind])).toEqual([[CONTROL, "group"], [BQL, "user"]]);
+    await t.say(CONTROL, BQL2, "hôm nay trời đẹp quá");
+    await t.run(24 * 3_600_000); // the morning message at 07:30 is a scheduled post
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Tin buổi sáng"))).toBe(true);
+    expect(t.channel.typings).toHaveLength(2);
+  });
+
+  it("is never shown while sending is stopped, and its failure never stops the reply", async () => {
+    const t = await start();
+    t.channel.typingError = new Error("Zalo refused the typing event");
+    await t.say(CONTROL, BQL, "Linglot trạng thái");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("phiên bản"))).toBe(true);
+    t.channel.typingError = undefined;
+    await t.say(CONTROL, BQL, "dừng gửi");
+    await t.flush();
+    t.channel.typings = [];
+    await t.run(10_000);
+    await t.say(CONTROL, BQL, "Linglot trạng thái");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("phiên bản");
+    expect(t.channel.typings).toEqual([]);
+  });
+
+  it("is not counted as a send", async () => {
+    const t = await start();
+    const before = count(t, "SELECT COUNT(*) AS n FROM outbox");
+    t.channel.typings = [];
+    await t.say(CONTROL, BQL, "Linglot trạng thái");
+    await t.flush();
+    expect(t.channel.typings).toHaveLength(1);
+    expect(count(t, "SELECT COUNT(*) AS n FROM outbox") - before).toBe(1); // the reply only
   });
 });

@@ -26,7 +26,7 @@ async function exclusive<T>(ctx: Ctx, name: string, busy: Bi, fn: () => Promise<
 export const syncAction = defineAction({
   id: "registry.sync",
   feature: FEATURE_ID,
-  description: { vi: "Đồng bộ danh sách nhóm Zalo của bot với bảng lớp (tìm nhóm mới, nhóm đổi tên).", en: "Syncs the bot's list of Zalo groups with the class sheet (finds new and renamed groups)." },
+  description: { vi: "Đồng bộ danh sách nhóm Zalo của Linglot với bảng lớp (tìm nhóm mới, nhóm đổi tên).", en: "Syncs Linglot's list of Zalo groups with the class sheet (finds new and renamed groups)." },
   args: z.object({ nonce }),
   permission: ["scheduler", "role:bql", "role:staff"],
   idempotencyKey: (a) => a.nonce,

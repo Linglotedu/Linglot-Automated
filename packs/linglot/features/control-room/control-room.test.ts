@@ -146,7 +146,7 @@ describe("control-room: what was sent today", () => {
     await t.say(CONTROL, BQL, "đã gửi gì hôm nay lớp B1.2");
     await t.flush();
     const replies = textsTo(t, CONTROL);
-    expect(replies.some((x) => /Hôm nay \(21\/12\) bot đã gửi \d+ tin:/.test(x))).toBe(true);
+    expect(replies.some((x) => /Hôm nay \(21\/12\) Linglot đã gửi \d+ tin:/.test(x))).toBe(true);
     expect(replies.some((x) => x.includes("các nhóm lớp B1.1 nhận 1 tin") && x.includes("B1.1 NHÓM CHÍNH: 1 tin"))).toBe(true);
     expect(replies.some((x) => x.includes("chưa có tin nào gửi tới các nhóm lớp B1.2"))).toBe(true);
   });
@@ -400,8 +400,8 @@ describe("control-room: the morning message", () => {
     // The critical one is there too, first and marked serious: cô Hà reads Zalo, not Tri's Telegram.
     expect(text).toContain("Nghiêm trọng: Cơ sở dữ liệu lỗi");
     expect(text.indexOf("Nghiêm trọng: Cơ sở dữ liệu lỗi")).toBeLessThan(text.indexOf("Đã đồng bộ lại danh sách nhóm"));
-    expect(text).toContain("Hôm qua bot đã gửi");
-    expect(text).toContain("Bot: chạy bình thường");
+    expect(text).toContain("Hôm qua đã gửi");
+    expect(text).toContain("Linglot chạy bình thường");
     expect(text).not.toMatch(/GitHub/i);
     // every alert is reported once
     expect(t.bot.services.alerts.digestItems(new Date(0))).toEqual([]);
@@ -787,7 +787,7 @@ describe("control-room: fix round 2", () => {
     await t.say(CONTROL, OUTSIDER, "trạng thái");
     await t.flush();
     expect(t.channel.sent).toHaveLength(0);
-    await t.say(CONTROL, OUTSIDER, "bot trạng thái");
+    await t.say(CONTROL, OUTSIDER, "Linglot trạng thái");
     await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(1);
   });
@@ -807,7 +807,7 @@ describe("control-room: English commands and forgiving typing", () => {
     await t.flush();
     const sent = textsTo(t, CONTROL);
     expect(sent.some((x) => x.includes("Queue:"))).toBe(true);
-    expect(sent.some((x) => /Today \(\d\d\/\d\d\) the bot/u.test(x))).toBe(true);
+    expect(sent.some((x) => /Today \(\d\d\/\d\d\) Linglot/u.test(x))).toBe(true);
     expect(sent.some((x) => x.includes("The control room can do the following"))).toBe(true);
     expect(sent.some((x) => x.includes("No message is being held."))).toBe(true);
   });
@@ -1126,7 +1126,7 @@ describe("control-room: stop and resume sending", () => {
     await t.say(CONTROL, BQL, `${code} ok`);
     await t.run(10 * 60_000);
     expect(t.bot.services.dispatcher.sendHoldReason()).toBeUndefined();
-    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Bot gửi tin trở lại"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Linglot gửi tin trở lại"))).toBe(true);
   });
 
   it("refuses a new broadcast while sending is stopped, and says how to resume", async () => {

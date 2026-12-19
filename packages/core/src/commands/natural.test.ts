@@ -87,7 +87,7 @@ function setup(reply: unknown, settings: Partial<NaturalSettings> = {}) {
     log: { info: (_o: unknown, m?: string) => void logs.push(`info ${m ?? ""}`), warn: (_o: unknown, m?: string) => void logs.push(`warn ${m ?? ""}`) },
     record: (row) => void rows.push(row),
   });
-  const resolve = (text: string, allowed: ActionSummary[] = ALL) => r.resolve({ text, roles: ["bql"], threadKind: "control", allowed });
+  const resolve = (text: string, allowed: ActionSummary[] = ALL, quiet = false) => r.resolve({ text, roles: ["bql"], threadKind: "control", allowed, quiet });
   return { ai, clock, rows, logs, resolve };
 }
 
@@ -163,6 +163,16 @@ describe("NaturalResolver: thresholds and side effects", () => {
   it("reads back the values when the intent has no command form", async () => {
     const out = await setup(act("c.sent", 0.7, { classId: "B1.7" })).resolve("lớp B1.7 hôm nay có gì");
     expect(out).toMatchObject({ kind: "ask", args: { classId: "B1.7", nonce: "fresh-nonce" } });
+  });
+
+  it("answers untagged control-group talk only when the command is plain", async () => {
+    const quiet = (reply: unknown) => setup(reply).resolve("x", ALL, true);
+    expect(await quiet(act("c.status", 0.9))).toMatchObject({ kind: "run" });
+    expect(await quiet(act("c.stop", 0.9))).toMatchObject({ kind: "confirm" });
+    expect(await quiet(act("c.status", 0.7))).toEqual({ kind: "none" });
+    expect(await quiet(act("c.stop", 0.7))).toEqual({ kind: "none" });
+    expect(await quiet({ kind: "clarify", confidence: 0.4 })).toEqual({ kind: "none" });
+    expect(await quiet(act("c.broadcast", 0.95, { targets: "B1.7", text: "rewritten" }))).toEqual({ kind: "none" });
   });
 
   it("passes clarify and none through", async () => {

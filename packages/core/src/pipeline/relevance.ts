@@ -19,7 +19,7 @@ export function threadClassOf(e: IncomingEvent, group: GroupRecord | null | unde
   return group.kind;
 }
 
-/** The name the message starts with ("linglot", "bot"), if any. A name inside a longer word ("bottle") does not count. */
+/** The name the message starts with ("linglot"), if any. A name inside a longer word ("linglots") does not count. */
 export function leadingName(text: string | undefined, names: string[]): string | undefined {
   if (!text) return undefined;
   const folded = foldVi(text).replace(/^@/u, "");

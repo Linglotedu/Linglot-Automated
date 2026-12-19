@@ -39,6 +39,11 @@ export type NaturalInput = {
   roles: string[];
   threadKind: string;
   allowed: ActionSummary[];
+  /**
+   * Untagged talk in the control or test group: only a command the AI is sure of (`run` confidence or more) is
+   * answered, as a run or a read-back; anything less is `none`, so ordinary staff chat gets no reply.
+   */
+  quiet?: boolean;
 };
 
 export type NaturalOutcome =
@@ -164,7 +169,7 @@ export class NaturalResolver {
   }
 
   /** The context the model gets besides the message: the time, the role, the thread kind and the allowed actions. */
-  static context(input: Omit<NaturalInput, "text" | "allowed">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
+  static context(input: Pick<NaturalInput, "roles" | "threadKind">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
     const list = actions.map((a) => {
       const desc = a.info.description ?? a.label;
       return {
@@ -203,7 +208,8 @@ export class NaturalResolver {
       return null;
     }
 
-    const outcome = this.decide(input.text, reply, actions, s);
+    let outcome = this.decide(input.text, reply, actions, s);
+    if (input.quiet && !((outcome.kind === "run" || outcome.kind === "confirm") && outcome.confidence >= s.run)) outcome = { kind: "none" };
     const action = "action" in outcome ? outcome.action : (reply.action ?? undefined);
     this.d.record?.({ kind: reply.kind, ...(action ? { action } : {}), confidence: reply.confidence, outcome: outcome.kind });
     this.d.log.info({ kind: reply.kind, action, confidence: reply.confidence, outcome: outcome.kind }, "natural-language command resolved");

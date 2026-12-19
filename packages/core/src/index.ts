@@ -30,6 +30,7 @@ export * from "./outbox/limiter.js";
 export * from "./outbox/dispatcher.js";
 export * from "./outbox/testmode.js";
 export * from "./outbox/drafts.js";
+export * from "./outbox/typing.js";
 export * from "./outbox/broadcast.js";
 export * from "./commands/types.js";
 export * from "./commands/action.js";

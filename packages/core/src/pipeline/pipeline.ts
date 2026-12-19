@@ -46,10 +46,15 @@ export type PipelineDeps = {
   /** The commands a text may have meant (the rule resolver's `suggest`). Without it there are no suggestions. */
   suggest?: (input: { text: string; allowed: ActionSummary[] }) => IntentSuggestion[];
   /**
-   * Natural-language commands: the AI resolver, asked only when no rule matched a message addressed to the bot (or a
-   * control or test group message that names the bot). Without it the bot keeps the rules only.
+   * Natural-language commands: the AI resolver, asked only when no rule matched a message addressed to Linglot, or any
+   * message in the control or test group. Without it only the rules apply.
    */
   natural?: { resolve(input: NaturalInput): Promise<NaturalOutcome | null> };
+  /**
+   * Zalo's typing bubble while a reply to someone who addressed Linglot is prepared (the AI wait above all). Best effort:
+   * the indicator never throws. Without it nothing is shown.
+   */
+  typing?: { start(threadId: string, threadKind: "user" | "group"): () => void };
   /** The similarity thresholds and how long a "Did you mean…?" waits (setting scope `commands`). */
   fuzzy?: () => FuzzyThresholds & { minutes: number };
   /** The core's templates folder (the bundle's `assets/templates`); default: this package's folder. */
@@ -127,15 +132,6 @@ export function isYesAnswer(text: string, names: string[]): boolean {
  */
 function hasContent(text: string, names: string[]): boolean {
   return rawWords(text, names).some((w) => !PARTICLES.has(w) && !VOCATIVES.has(w) && !NO_CONTENT.has(w));
-}
-
-/**
- * True when one of the bot's names stands as a word in the text ("hôm nay bot gửi mấy tin rồi", "how's the bot doing").
- * Compared with diacritics, so "bột" is not "bot".
- */
-export function namesBot(text: string, names: string[]): boolean {
-  const own = new Set(names.map((n) => n.normalize("NFC").toLowerCase()));
-  return text.normalize("NFC").toLowerCase().split(/[^\p{L}\p{N}]+/u).some((w) => own.has(w));
 }
 
 /** Every incoming event enters the bot here. */
@@ -292,6 +288,21 @@ export class Pipeline {
       }
       return;
     }
+    // A reply is on its way to someone who addressed Linglot (or said 'đúng' to its question): show the typing bubble.
+    // Untagged control-room talk gets none, since most of it is answered by silence.
+    const stopTyping = level === "addressed" || confirmed ? this.d.typing?.start(e.threadId, e.threadKind) : undefined;
+    try {
+      await this.answer(e, text, cls, level, explicit, requester, allowed, me.names, confirmed);
+    } finally {
+      stopTyping?.();
+    }
+  }
+
+  private async answer(
+    e: IncomingEvent, text: string, cls: ThreadClass, level: "addressed" | "observe", explicit: boolean, requester: Requester, allowed: ActionSummary[], names: string[],
+    confirmed: PendingSuggestion | undefined,
+  ): Promise<void> {
+    const me = { names };
     if (confirmed) {
       const outcome = await this.d.commands.run({ action: confirmed.action, args: confirmed.args, requester, reason: `suggestion confirmed by message ${e.msgId}` });
       if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
@@ -303,8 +314,9 @@ export class Pipeline {
 
     if (!intent) {
       const unknown = { addressed: level === "addressed", help: level === "addressed" && (explicit || cls === "dm"), names: me.names };
-      // Rules first; the AI only for a message meant for the bot: addressed, or naming it in the control or test group.
-      if (this.d.natural && (level === "addressed" || namesBot(text, me.names))) {
+      // Rules first; the AI only for a message meant for Linglot: addressed (tag, quote, name, staff DM), or any talk in
+      // the control or test group (management only), where untagged chat stays silent unless a command is plain.
+      if (this.d.natural && (level === "addressed" || cls === "control" || cls === "test") && hasContent(text, me.names)) {
         if (await this.tryNatural(e, text, requester, cls, allowed, unknown)) return;
       }
       this.answerUnknown(e, text, allowed, unknown);
@@ -318,14 +330,14 @@ export class Pipeline {
    * Asks the AI resolver which of this person's commands the text means. A read-only command it is sure of runs; an
    * unsure one gets "Did you mean…?"; anything that changes something is read back in its exact command form and runs
    * only on this person's 'đúng' (the same open question as "Did you mean…?", through the command bus). False when the
-   * rules' own reply should follow (the AI is off, failed or found no command). A message that only named the bot gets
-   * an answer only when a command was found.
+   * rules' own reply should follow (the AI is off, failed or found no command). Untagged talk in the control or test
+   * group is resolved `quiet`: only a confident command gets an answer, everything else stays silent.
    */
   private async tryNatural(
     e: IncomingEvent, text: string, requester: Requester, cls: ThreadClass, allowed: ActionSummary[], o: { addressed: boolean; help: boolean; names: string[] },
   ): Promise<boolean> {
     const roles = [...new Set(this.d.directory.rolesOf(e.senderId).map((r) => r.role))];
-    const out = await this.d.natural?.resolve({ text, roles, threadKind: cls, allowed });
+    const out = await this.d.natural?.resolve({ text, roles, threadKind: cls, allowed, quiet: !o.addressed });
     if (!out || out.kind === "none") return false;
     const key = `${e.threadId}\u0000${e.senderId}`;
     const askOpen = this.d.asks.openFor?.(e.threadId, e.senderId) === true;
