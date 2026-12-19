@@ -1,4 +1,5 @@
 import { closeSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { uptime } from "node:os";
 import { dirname, join } from "node:path";
 import { HEARTBEAT_STALE_MS, readHeartbeat } from "@linglot/core";
 
@@ -22,6 +23,12 @@ type LockBody = { pid: number; startedAt: string };
 
 /** How long a `starting` heartbeat keeps the lock without beating again. */
 export const STARTING_GRACE_MS = 15 * 60_000;
+
+/** How far before the last boot a lock must have been taken to count as left over from before it (clock adjustments at boot). */
+export const BOOT_SLACK_MS = 5 * 60_000;
+
+/** When this computer last started, on the wall clock. */
+export const lastBootAt = (): number => Date.now() - uptime() * 1000;
 
 /** Lock files this process holds: a second bot in the same process is refused too. */
 const heldHere = new Set<string>();
@@ -48,14 +55,23 @@ function readLock(file: string): LockBody | undefined {
 
 const same = (a: LockBody | undefined, b: LockBody | undefined): boolean => a?.pid === b?.pid && a?.startedAt === b?.startedAt;
 
+export type LockCheck = { alive?: (pid: number) => boolean; bootedAt?: number };
+
 /**
  * True while the holder still counts as a running bot: its PID is alive and, if `health.json` carries the same PID,
  * its heartbeat is less than 3 minutes old (15 minutes while its phase is `starting`). Windows reuses PIDs, so an old lock may name an unrelated live process;
- * a heartbeat from that PID that stopped long ago gives it away.
+ * a heartbeat from that PID that stopped long ago gives it away. A holder that never beats (a `migrate`, `restore` or
+ * `settings reset` killed or cut off by a power failure) is given away by the clock instead: a lock taken before
+ * this computer last started cannot belong to a process that is still running.
  */
-function holderLive(dataDir: string, held: LockBody, now: Date, alive: (pid: number) => boolean): boolean {
-  if (!alive(held.pid)) return false;
+function holderLive(dataDir: string, held: LockBody, now: Date, o: LockCheck): boolean {
+  if (!(o.alive ?? processAlive)(held.pid)) return false;
   const hb = readHeartbeat(join(dataDir, "health.json"));
+  if (!hb || hb.pid !== held.pid) {
+    const taken = Date.parse(held.startedAt);
+    const bootedAt = o.bootedAt ?? lastBootAt();
+    if (!Number.isNaN(taken) && now.getTime() >= bootedAt && taken < bootedAt - BOOT_SLACK_MS) return false;
+  }
   if (hb && hb.pid === held.pid) {
     const at = new Date(hb.at).getTime();
     if (Number.isNaN(at)) return true;
@@ -68,9 +84,9 @@ function holderLive(dataDir: string, held: LockBody, now: Date, alive: (pid: num
 }
 
 /** Who holds the lock of `dataDir`, if a live bot does. */
-export function lockHolder(dataDir: string, o: { now?: Date; alive?: (pid: number) => boolean } = {}): LockBody | undefined {
+export function lockHolder(dataDir: string, o: { now?: Date } & LockCheck = {}): LockBody | undefined {
   const body = readLock(join(dataDir, LOCK_FILE));
-  return body && holderLive(dataDir, body, o.now ?? new Date(), o.alive ?? processAlive) ? body : undefined;
+  return body && holderLive(dataDir, body, o.now ?? new Date(), o) ? body : undefined;
 }
 
 /**
@@ -79,10 +95,9 @@ export function lockHolder(dataDir: string, o: { now?: Date; alive?: (pid: numbe
  * is written to a temporary file and renamed over the old one only if the old one is still the one we judged stale.
  * Throws `BotLockedError` when a live bot holds it. `startedAt` (ISO) is also the "now" for the staleness check.
  */
-export function acquireBotLock(dataDir: string, o: { pid?: number; startedAt: string; alive?: (pid: number) => boolean }): BotLock {
+export function acquireBotLock(dataDir: string, o: { pid?: number; startedAt: string } & LockCheck): BotLock {
   const file = join(dataDir, LOCK_FILE);
   const pid = o.pid ?? process.pid;
-  const alive = o.alive ?? processAlive;
   const now = new Date(o.startedAt);
   mkdirSync(dirname(file), { recursive: true });
   const mine: LockBody = { pid, startedAt: o.startedAt };
@@ -111,7 +126,7 @@ export function acquireBotLock(dataDir: string, o: { pid?: number; startedAt: st
     }
     const held = readLock(file);
     if (heldHere.has(file)) throw new BotLockedError(held?.pid ?? pid, held?.startedAt ?? "?");
-    if (held && held.pid !== pid && holderLive(dataDir, held, now, alive)) throw new BotLockedError(held.pid, held.startedAt);
+    if (held && held.pid !== pid && holderLive(dataDir, held, now, o)) throw new BotLockedError(held.pid, held.startedAt);
     // Stale: replace it in one rename, after checking nobody replaced it meanwhile.
     const temp = `${file}.${pid}.tmp`;
     writeFileSync(temp, body);

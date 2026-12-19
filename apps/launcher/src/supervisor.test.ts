@@ -211,6 +211,25 @@ describe("exit handling", () => {
     expect(existsSync(data("alerts"))).toBe(false);
   });
 
+  it("tells Telegram once when the start has been refused for half an hour (a lock left behind), and again only after 6 hours", () => {
+    make().start();
+    const refuse = (): void => {
+      last().exit(3);
+      timers.advance(600_000);
+    };
+    for (let i = 0; i < 3; i++) refuse(); // 30 s, 2 min, 10 min: about 12 minutes
+    expect(notified).toEqual([]);
+    for (let i = 0; i < 3; i++) refuse();
+    expect(notified).toHaveLength(1);
+    expect(notified[0]).toContain("bot.lock");
+    expect(notified[0]).toContain("khởi động lại máy tính");
+    expect(notified[0]).toContain("restart the computer");
+    for (let i = 0; i < 6; i++) refuse();
+    expect(notified).toHaveLength(1);
+    for (let i = 0; i < 36; i++) refuse();
+    expect(notified).toHaveLength(2);
+  });
+
   it("never starts a version marked BAD: falls back to the newest good one, repairs the pointer and raises a critical alert", () => {
     for (const [v, build] of [["1.0.0", 1], ["1.1.0", 2], ["1.2.0", 3]] as const) {
       mkdirSync(join(root, "versions", v), { recursive: true });

@@ -16,6 +16,9 @@ const HOUR = 60 * MINUTE;
 export const CRASH_BACKOFF_MS = [5 * SECOND, 30 * SECOND, 2 * MINUTE, 10 * MINUTE];
 /** After exit code 3 (another bot holds the lock, or a start refusal). */
 export const LOCKED_BACKOFF_MS = [30 * SECOND, 2 * MINUTE, 10 * MINUTE];
+/** Refused the lock for this long without a break: tell Telegram (the bot is down, so it cannot raise alerts itself). */
+export const LOCKED_ALERT_AFTER_MS = 30 * MINUTE;
+export const LOCKED_ALERT_EVERY_MS = 6 * HOUR;
 export const STABLE_AFTER_MS = 60 * MINUTE;
 export const MOVED_CHECK_MS = MINUTE;
 export const HEARTBEAT_CHECK_MS = 30 * SECOND;
@@ -87,6 +90,8 @@ export class Supervisor {
   private killTimer: unknown;
   private crashFailures = 0;
   private lockedFailures = 0;
+  private lockedSince: number | undefined;
+  private lockedNotifiedAt: number | undefined;
   private crashTimes: number[] = [];
   private quickZeroExits: number[] = [];
   private lastAlertAt: number | undefined;
@@ -371,8 +376,11 @@ export class Supervisor {
     if (code === 3) {
       const delay = LOCKED_BACKOFF_MS[Math.min(this.lockedFailures++, LOCKED_BACKOFF_MS.length - 1)]!;
       this.log(`start refused (exit code 3); trying again in ${Math.round(delay / SECOND)} s`);
+      this.lockedSince ??= now;
+      if (now - this.lockedSince >= LOCKED_ALERT_AFTER_MS) this.raiseLocked(now);
       return this.later(delay);
     }
+    this.lockedSince = undefined;
     if (code === 0) {
       this.quickZeroExits = this.quickZeroExits.filter((t) => now - t < 30 * SECOND);
       this.quickZeroExits.push(now);
@@ -411,6 +419,19 @@ export class Supervisor {
     if (!writePendingAlert(this.dataDir, { level: "critical", key: "launcher.crash-loop", titleVi, detailVi, titleEn, detailEn }, now)) this.log("could not write the crash-loop alert file");
     this.log(`crash loop: ${count} crashes in 30 min; alert written`);
     void this.o.notify?.(`${titleVi}\n${detailVi}\n\n${titleEn}\n${detailEn}`);
+  }
+
+  /** The bot has been refused its lock for half an hour: a lock left behind would keep it down for good, silently. */
+  private raiseLocked(now: number): void {
+    if (this.lockedNotifiedAt !== undefined && now - this.lockedNotifiedAt < LOCKED_ALERT_EVERY_MS) return;
+    this.lockedNotifiedAt = now;
+    const minutes = Math.round((now - (this.lockedSince ?? now)) / MINUTE);
+    const titleVi = "Bot Linglot không khởi động được: tệp khóa báo đang có bot khác chạy";
+    const detailVi = `Đã ${minutes} phút bot bị từ chối vì tệp data\\bot.lock báo một bot khác đang chạy trên máy này. Nếu cô/anh đang chạy thử bot, hãy dừng bản chạy thử. Nếu không, khởi động lại máy tính (tệp khóa cũ sẽ tự hết hiệu lực), hoặc xóa tệp data\\bot.lock; bộ khởi chạy tự thử lại mỗi 10 phút. Vẫn không được thì báo Tri.`;
+    const titleEn = "The Linglot bot cannot start: the lock file says another bot is running";
+    const detailEn = `For ${minutes} minutes the bot has been refused because data\\bot.lock says another bot is running on this computer. If a trial run of the bot is open, stop it. Otherwise restart the computer (the old lock then no longer counts), or delete data\\bot.lock; the launcher tries again every 10 minutes. If that does not help, tell Tri.`;
+    this.log(`start refused for ${minutes} min; telling Telegram directly`);
+    void Promise.resolve(this.o.notify?.(`[Nghiêm trọng] ${titleVi}\n${detailVi}\n\n[Critical] ${titleEn}\n${detailEn}`)).catch(() => undefined);
   }
 
   private later(ms: number): void {

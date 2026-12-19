@@ -67,6 +67,19 @@ describe("bot lock and reused PIDs", () => {
     expect(() => acquireBotLock(dir, { startedAt: T1, alive: () => false })).not.toThrow();
   });
 
+  it("takes over a lock taken before this computer last started, by a command that never beats (killed migrate, power cut)", () => {
+    writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 999_999, startedAt: "2026-12-18T02:00:00.000Z" }));
+    hb(123, "2026-12-17T20:00:00.000Z"); // the old bot's heartbeat: another PID
+    const bootedAt = Date.parse("2026-12-18T02:30:00.000Z");
+    expect(lockHolder(dir, { now: new Date(T1), alive: () => true, bootedAt })).toBeUndefined();
+    const lock = acquireBotLock(dir, { startedAt: T1, alive: () => true, bootedAt });
+    expect(JSON.parse(readFileSync(lock.file, "utf8"))).toEqual({ pid: process.pid, startedAt: T1 });
+    lock.release();
+    // Taken after the boot: still a live holder.
+    writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 999_999, startedAt: "2026-12-18T02:40:00.000Z" }));
+    expect(() => acquireBotLock(dir, { startedAt: T1, alive: () => true, bootedAt })).toThrow(BotLockedError);
+  });
+
   it("still refuses when that PID's heartbeat is fresh, or the heartbeat belongs to another PID", () => {
     writeFileSync(join(dir, LOCK_FILE), JSON.stringify({ pid: 999_999, startedAt: "hôm qua" }));
     hb(999_999, "2026-12-18T02:58:30.000Z");
