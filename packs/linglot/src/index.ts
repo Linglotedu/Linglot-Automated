@@ -29,6 +29,7 @@ export { LINGLOT_EVENTS, type AssignmentKind, type LinglotEmit, type LinglotEven
 export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
 export { WeekStore, dueDatesFor, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
 export { DEFAULT_HOURS, People, type RouteTopic, type Unreachable, type WorkingHours } from "./domain/people.js";
+export { DigestReads, type SkippedStep } from "./domain/digest-reads.js";
 export { LapseLog, type LapseFact } from "./domain/lapses.js";
 export { ClassSheets, type PersonChange, type SheetBlock, type SheetWriteRow, type WriteOutcome } from "./sheets/class-sheets.js";
 export { GoogleSheetsClient, NUMBER_FORMAT, type SheetCell, type SheetsPort } from "./sheets/client.js";

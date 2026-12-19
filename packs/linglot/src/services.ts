@@ -1,6 +1,7 @@
 import type { AlertEvent, Broadcasts, CommandBus, Drafts, Mode, OutboxSettings, Platform } from "@linglot/core";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
+import { DigestReads, type SkippedStep } from "./domain/digest-reads.js";
 import type { LinglotEmit } from "./domain/events.js";
 import { LapseLog } from "./domain/lapses.js";
 import { DEFAULT_HOURS, People, type WorkingHours } from "./domain/people.js";
@@ -28,6 +29,12 @@ export type LinglotServices = {
   lapses: LapseLog;
   /** The class spreadsheets: block-only writes, kept human edits, drafts in shadow, a retry queue (feature design §3.7). */
   sheets: ClassSheets;
+  /** Steps of every feature's ledger that were skipped, for the morning message (read-only). */
+  steps: { skippedSince: (d: Date) => SkippedStep[] };
+  /** The weeks whose plan waits for the GV's approval (read-only). */
+  plansWaiting: () => { classId: string; isoWeek: string; startDate: string }[];
+  /** True when the meeting of that day (yyyy-mm-dd) was called and has no attendance yet; a draft counts only in shadow mode of `meetings`. */
+  meetingAwaitingAttendance: (date: string) => boolean;
   /** Emits one of the pack's events (LINGLOT_EVENTS); handler failures are logged, never thrown. */
   emit: LinglotEmit;
   channel: Platform["channel"];
@@ -130,6 +137,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const sheetsAuth = new GoogleAuth({ serviceAccountJson: () => platform.secrets.get("GOOGLE_SA_JSON"), fetch: platform.fetch, now: () => platform.clock.now().getTime(), scope: SHEETS_SCOPE });
   const sheetsPort = o.sheets ?? new GoogleSheetsClient({ token: () => sheetsAuth.token(), fetch: platform.fetch });
   const alert = (e: AlertEvent): void => fire(platform.events.emit("alert.raised", e));
+  const reads = new DigestReads({ db: platform.db });
   return {
     students: new StudentStore(platform.db, platform.clock),
     roster,
@@ -139,6 +147,12 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) }),
     lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
+    steps: { skippedSince: (d) => reads.skippedSince(d) },
+    plansWaiting: () => reads.plansWaiting(),
+    meetingAwaitingAttendance: (date) => {
+      const mode = platform.modes.get("meetings");
+      return mode !== "off" && reads.meetingAwaitingAttendance(date, { drafts: mode === "shadow" });
+    },
     emit,
     channel: platform.channel,
     archive: platform.archive,

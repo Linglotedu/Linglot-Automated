@@ -9,4 +9,18 @@ Hôm qua bot đã gửi {{sentYesterday}} tin.
 {{#each alertLines}}- {{this}}
 {{/each}}{{/if}}{{#if joiners}}Thành viên mới trong phòng điều khiển (chưa được cấp quyền):
 {{#each joiners}}- {{this}}
+{{/each}}{{/if}}{{#if todayLines}}Hôm nay:
+{{#each todayLines}}- {{this}}
+{{/each}}{{/if}}{{#if planLines}}Kế hoạch chờ duyệt:
+{{#each planLines}}- {{this}}
+{{/each}}{{/if}}{{#if lateLines}}Hôm qua có việc làm muộn:
+{{#each lateLines}}- {{this}}
+{{/each}}{{/if}}{{#if skippedLines}}Việc bị bỏ qua khi bot tắt:
+{{#each skippedLines}}- {{this}}
+{{/each}}{{/if}}{{#if sheetLines}}Bảng tính:
+{{#each sheetLines}}- {{this}}
+{{/each}}{{/if}}{{#if unreachableLines}}Chưa nhắn riêng được:
+{{#each unreachableLines}}- {{this}}
+{{/each}}{{/if}}{{#if meetingLines}}Họp hôm qua chưa có điểm danh:
+{{#each meetingLines}}- {{this}}
 {{/each}}{{/if}}

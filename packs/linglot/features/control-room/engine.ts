@@ -352,6 +352,7 @@ export function preview(view: ActionView, threadIds: string[], text: string): Bi
     targets: threadIds.map((id) => groupName(view, id)),
     text,
     late: !canFinishBeforeQuiet(threadIds.length, view.now(), view.settings.effective<OutboxSettings>("outbox")),
+    quietStart: view.settings.effective<OutboxSettings>("outbox").quietStart,
     trial: s.broadcastTargets === "test-only" && threadIds.some((id) => id !== test),
   });
   return { vi: b.vi.trim(), en: b.en.trim() };
@@ -393,7 +394,7 @@ export function startBroadcast(ctx: Ctx, j: BroadcastJob): string {
 export const alreadyStarted = (ctx: Ctx, nonce: string): boolean =>
   ctx.db.prepare("SELECT 1 FROM f_control_room_broadcasts WHERE nonce = ? UNION SELECT 1 FROM f_control_room_held WHERE nonce = ?").get(nonce, nonce) !== undefined;
 
-/** The next time quiet hours end (07:00): today's if it is still to come, otherwise tomorrow's. */
+/** The next time quiet hours end (`outbox.quietEnd`): today's if it is still to come, otherwise tomorrow's. */
 function nextQuietEnd(ctx: Ctx): Date {
   const [h, m] = ctx.pack.settings.effective<OutboxSettings>("outbox").quietEnd.split(":").map(Number) as [number, number];
   const now = ctx.clock.now();
@@ -592,10 +593,157 @@ export async function noteJoiners(ctx: Ctx, ids: string[]): Promise<void> {
   ctx.log.info({ count: fresh.length }, "new member(s) in the control room; no role granted");
 }
 
+// --- the Phase 1 lines of the morning message ------------------------------------------------------------------------------------
+
+const DIGEST_SECTION_LINES = 8;
+const DIGEST_LINE_CHARS = 220;
+const SHEET_QUEUE_MS = 3_600_000;
+/** A skipped step is looked for this many days back, and told once: the bot may have been off for more than a day. */
+const SKIPPED_LOOKBACK_DAYS = 3;
+const MAX_REPORTED_STEPS = 200;
+const SKIPPED_STATE = "skipped_reported";
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+const hhmm = (d: Date): string => {
+  const p = vnParts(d);
+  return `${pad2(p.hh)}:${pad2(p.mm)}`;
+};
+const ddmm = (d: Date): string => dayMonth(d);
+/** "2026-12-21" as "21/12". */
+const ddmmOfDay = (day: string): string => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+const cutText = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
+
+/** At most `DIGEST_SECTION_LINES` lines, then one line saying how many more there are. */
+function capLines(lines: Bi[]): Bi[] {
+  if (lines.length <= DIGEST_SECTION_LINES) return lines;
+  const more = lines.length - DIGEST_SECTION_LINES;
+  return [...lines.slice(0, DIGEST_SECTION_LINES), { vi: `… và ${more} dòng khác`, en: `… and ${more} more` }];
+}
+
+/** Keeps the lines of one class together (sorted by class id; the order inside a class stays as given). */
+function byClass<T extends { classId?: string | undefined }>(rows: T[]): T[] {
+  return rows
+    .map((r, i) => ({ r, i }))
+    .sort((a, b) => (a.r.classId ?? "~").localeCompare(b.r.classId ?? "~") || a.i - b.i)
+    .map((x) => x.r);
+}
+
+const withClass = (classId: string | undefined, text: Bi): Bi => (classId === undefined ? text : { vi: `${classId}: ${text.vi}`, en: `${classId}: ${text.en}` });
+
+/** What each step of a feature's ledger is called to people (the key of an unknown step is shown as it is). */
+const STEP_LABELS: Record<string, Bi> = {
+  "link-nudge": { vi: "nhắc GV gửi link Zoom", en: "nudge to the GV for the Zoom link" },
+  "link-alert": { vi: "báo ban quản lý chưa có link Zoom", en: "alert to the management about the missing Zoom link" },
+  "report-nudge": { vi: "nhắc GV gửi báo cáo buổi học", en: "nudge to the GV for the lesson report" },
+  "report-late": { vi: "báo ban quản lý chưa có báo cáo buổi học", en: "alert to the management about the missing lesson report" },
+  ask: { vi: "hỏi GV bài bổ sung của tuần", en: "asking the GV for the week's supplementary work" },
+  "ask-reminder": { vi: "nhắc GV về bài bổ sung", en: "reminder to the GV about the supplementary work" },
+  draft: { vi: "soạn kế hoạch tuần để GV duyệt", en: "drafting the weekly plan for the GV's approval" },
+  "post-draft": { vi: "đăng kế hoạch tuần (bản nháp)", en: "posting the weekly plan (draft)" },
+  post: { vi: "đăng kế hoạch tuần", en: "posting the weekly plan" },
+  "gv-reminder": { vi: "nhắc GV duyệt kế hoạch tuần", en: "reminder to the GV to approve the weekly plan" },
+  "bql-decision": { vi: "báo ban quản lý quyết định về kế hoạch tuần", en: "asking the management to decide on the weekly plan" },
+  deadline: { vi: "nhắc hạn nộp bài thứ Bảy", en: "Saturday homework deadline reminder" },
+  tomorrow: { vi: "nhắc buổi học ngày mai", en: "reminder of tomorrow's session" },
+  soon: { vi: "nhắc buổi học sắp bắt đầu", en: "reminder that the session starts soon" },
+  "reminder-1": { vi: "nhắc họp lần 1", en: "first meeting reminder" },
+  "reminder-2": { vi: "nhắc họp lần 2", en: "second meeting reminder" },
+  excuses: { vi: "danh sách xin phép của buổi họp", en: "the meeting's list of excuses" },
+};
+
+/** Display names of the people the lines name: the class groups, the staff groups and the control room. A group that cannot be read is left out. */
+async function digestNames(ctx: Ctx, classIds: string[]): Promise<Map<string, string>> {
+  const control = ctx.pack.pinned().controlGroupId;
+  const groups = [
+    ...ctx.directory.activeGroups().filter((g) => g.kind === "staff" || g.zaloId === control),
+    ...classIds.flatMap((c) => ctx.directory.groupsOfClass(c).filter((g) => g.active && (g.kind === "main" || g.kind === "one_to_one"))),
+  ];
+  const names = new Map<string, string>();
+  for (const g of groups) {
+    try {
+      for (const m of await ctx.pack.channel.groupMembers(g.zaloId)) if (!m.isSelf && m.displayName.trim() !== "" && !names.has(m.id)) names.set(m.id, m.displayName.trim());
+    } catch (err) {
+      ctx.log.warn({ err: msgOf(err), groupId: g.zaloId }, "members not readable for the morning message");
+    }
+  }
+  return names;
+}
+
+type Phase1Lines = { todayLines: Bi[]; planLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; meetingLines: Bi[] };
+
+/** The sections, and the keys of the skipped steps they name (they are marked as told once the message is really sent). */
+type Phase1 = { lines: Phase1Lines; skippedKeys: string[] };
+
+/** The sections added in Phase 1, each empty (and then left out of the message) when there is nothing to say. */
+async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
+  const today = dayStart(now);
+  const yesterday = addDays(today, -1);
+  const sessions = ctx.pack.calendar.today(now);
+  const waiting = ctx.pack.plansWaiting();
+  const unreachable = ctx.pack.people.unreachable();
+  const names = await digestNames(ctx, [...new Set([...sessions.map((s) => s.classId), ...waiting.map((w) => w.classId)])]);
+  const nameOf = (id: string | undefined): string | undefined => (id === undefined ? undefined : (names.get(id) ?? id));
+
+  const todayLines = byClass(sessions).map((s): Bi => {
+    const gv = nameOf(ctx.pack.people.gvOf(s.classId));
+    const t = `${hhmm(s.startAt)}${gv === undefined ? "" : ` (GV ${gv})`}`;
+    return withClass(s.classId, { vi: t, en: t });
+  });
+  const planLines = byClass(waiting).map((w): Bi => {
+    const gv = nameOf(ctx.pack.people.gvOf(w.classId));
+    return withClass(w.classId, {
+      vi: `tuần ${ddmmOfDay(w.startDate)}, chờ ${gv === undefined ? "GV" : `GV ${gv}`} duyệt`,
+      en: `week of ${ddmmOfDay(w.startDate)}, waiting for ${gv === undefined ? "the GV" : `GV ${gv}`}`,
+    });
+  });
+  // Facts of yesterday only: a fact seen since midnight belongs to tomorrow's message, so no fact is told twice.
+  const lateLines = byClass(ctx.pack.lapses.since(yesterday, { includeShadow: true }).filter((f) => f.observedAt.getTime() < today.getTime())).map((f): Bi => {
+    // The evidence is "Vietnamese / English" (or Vietnamese only).
+    const cut = f.evidence.indexOf(" / ");
+    const vi = cut < 0 ? f.evidence : f.evidence.slice(0, cut);
+    const en = cut < 0 ? f.evidence : f.evidence.slice(cut + 3);
+    const line = (text: string, draft: string): string => `${cutText(text, DIGEST_LINE_CHARS)} (${f.rule})${f.shadow ? ` (${draft})` : ""}`;
+    return withClass(f.classId, { vi: line(vi, "nháp"), en: line(en, "draft") });
+  });
+  const told = new Set(JSON.parse(getState(ctx, SKIPPED_STATE) ?? "[]") as string[]);
+  const skipped = byClass(ctx.pack.steps.skippedSince(addDays(today, -SKIPPED_LOOKBACK_DAYS)).filter((s) => s.dueAt.getTime() < today.getTime() && !told.has(`${s.feature}:${s.key}`))).slice(0, DIGEST_SECTION_LINES);
+  const skippedLines = skipped.map((s): Bi => {
+    const label = STEP_LABELS[s.step] ?? same(s.step);
+    const at = { vi: `${hhmm(s.dueAt)} ${ddmm(s.dueAt)}`, en: `${hhmm(s.dueAt)} on ${ddmm(s.dueAt)}` };
+    return withClass(s.classId, { vi: `${label.vi}, đáng lẽ lúc ${at.vi}`, en: `${label.en}, due at ${at.en}` });
+  });
+  const sheetLines = [
+    ...ctx.pack.sheets.draftsForDay(yesterday).map((d): Bi => withClass(d.classId, { vi: `bản nháp ghi vào tab “${d.tab}” (${d.header})`, en: `draft for tab “${d.tab}” (${d.header})` })),
+    ...ctx.pack.sheets
+      .pending()
+      .filter((w) => now.getTime() - w.createdAt.getTime() > SHEET_QUEUE_MS)
+      .map((w): Bi => withClass(w.classId, { vi: `tab “${w.tab}” (${w.header}) chưa ghi được từ ${hhmm(w.createdAt)} ${ddmm(w.createdAt)}`, en: `tab “${w.tab}” (${w.header}) could not be written since ${hhmm(w.createdAt)} on ${ddmm(w.createdAt)}` })),
+  ];
+  const unreachableLines = unreachable.map((u): Bi => {
+    const who = nameOf(u.personId) ?? u.personId;
+    return { vi: `${who} (từ ${ddmm(u.since)})`, en: `${who} (since ${ddmm(u.since)})` };
+  });
+  const day = vnDay(yesterday);
+  const meetingLines: Bi[] = ctx.pack.meetingAwaitingAttendance(day)
+    ? [{ vi: `Họp ngày ${ddmmOfDay(day)}: gõ “họp: vắng …; muộn …” để ghi điểm danh`, en: `Meeting of ${ddmmOfDay(day)}: type “meeting: absent …; late …” to enter the attendance` }]
+    : [];
+  return {
+    lines: {
+      todayLines: capLines(todayLines),
+      planLines: capLines(planLines),
+      lateLines: capLines(lateLines),
+      skippedLines,
+      sheetLines: capLines(sheetLines),
+      unreachableLines: capLines(unreachableLines),
+      meetingLines,
+    },
+    skippedKeys: skipped.map((s) => `${s.feature}:${s.key}`),
+  };
+}
+
 // --- the morning message --------------------------------------------------------------------------------------------------------
 
 /** One message to the control room. Returns what happened, for the log. */
-export function sendDigest(ctx: Ctx): "sent" | "held" | "draft" {
+export async function sendDigest(ctx: Ctx): Promise<"sent" | "held" | "draft" | "repeat"> {
   const control = ctx.pack.pinned().controlGroupId;
   if (control === undefined) {
     ctx.log.warn({}, "control room is not pinned; the morning message is held");
@@ -635,7 +783,9 @@ export function sendDigest(ctx: Ctx): "sent" | "held" | "draft" {
   const moreJoiners = joiners.length - joinerLines.length;
   if (moreJoiners > 0) joinerLines.push({ vi: `… và ${moreJoiners} người khác`, en: `… and ${moreJoiners} more` });
   const h = healthLine(ctx);
+  const phase1 = await phase1Lines(ctx, now);
   const text = render(ctx, "digest", {
+    ...phase1.lines,
     date: dayMonth(now),
     state: h.state,
     zalo: h.zalo,
@@ -647,10 +797,16 @@ export function sendDigest(ctx: Ctx): "sent" | "held" | "draft" {
     alertLines,
     joiners: joinerLines,
   });
-  ctx.send({ threadId: control, threadKind: "group", ...biText(text) }, { idempotencyKey: `control-digest:${vnDay(now)}` });
+  const queued = ctx.send({ threadId: control, threadKind: "group", ...biText(text) }, { idempotencyKey: `control-digest:${vnDay(now)}` });
   if (modeOf(ctx) === "shadow") return "draft";
+  // A second run the same day sends nothing new: the alerts it would mark were not in the message that went out.
+  if (queued.duplicate || queued.dropped) return "repeat";
   // What the message reported is done with; in shadow it was only a draft, so it stays for the real one.
   ctx.pack.alerts.markDigested(alertRows.map((a) => a.id));
   if (joiners.length > 0) setState(ctx, "new_members", "[]");
+  if (phase1.skippedKeys.length > 0) {
+    const told = JSON.parse(getState(ctx, SKIPPED_STATE) ?? "[]") as string[];
+    setState(ctx, SKIPPED_STATE, JSON.stringify([...told, ...phase1.skippedKeys].slice(-MAX_REPORTED_STEPS)));
+  }
   return "sent";
 }

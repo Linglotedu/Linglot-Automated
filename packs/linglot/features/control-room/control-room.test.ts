@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChannelSendError, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { createLinglotPack } from "../../src/index.js";
+import { ClassStore, createLinglotPack, LapseLog, SessionCalendar, WeekStore } from "../../src/index.js";
 import { packMigrations } from "../../src/migrations.js";
 import { controlRoomMigrations } from "./migrations.js";
 import { CONTROL_ROOM_DEFAULTS } from "./settings.js";
@@ -1216,4 +1216,183 @@ describe("control-room: status shows what is waiting", () => {
     expect(s).not.toContain("Đang giữ");
     expect(s).not.toContain("Đang gửi hàng loạt");
   });
+});
+
+describe("control-room: the Phase 1 lines of the morning message", () => {
+  const LAN = "gv-lan";
+  const MAIN_B22 = "g-chinh-b2-2";
+  const MAIN_B17 = "g-chinh-b1-7";
+
+  const classes = (t: TestBot) => new ClassStore({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
+  const calendar = (t: TestBot) => new SessionCalendar({ db: t.bot.services.db, clock: t.clock, classes: classes(t), emit: () => {} });
+  const weeks = (t: TestBot) => new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+  const digestsOf = (t: TestBot): string[] => textsTo(t, CONTROL).filter((x) => x.includes("Tin buổi sáng"));
+
+  function main(t: TestBot, zaloId: string, name: string, classId: string): void {
+    const d = t.bot.services.directory;
+    d.upsertGroup({ zaloId, name, memberCount: 20 });
+    d.classifyGroup(zaloId, { kind: "main", classId, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+  }
+
+  /** Monday 21/12/2026 06:50: B2.2 at 20:00 (GV Cô Lan) and B1.7 at 19:00 (no GV yet) have a lesson today. */
+  async function startWithClasses(o: StartOptions = {}): Promise<TestBot> {
+    const t = await start({ start: vnDate(2026, 12, 21, 6, 50), classify: false, ...o });
+    const c = classes(t);
+    c.upsert("B2.2", { gvId: LAN, startDate: "2026-09-07" }, "test");
+    c.setSlots("B2.2", [{ weekday: 1, start: "20:00", durationMin: 105 }], "2026-09-01", "test");
+    c.upsert("B1.7", { startDate: "2026-09-08" }, "test");
+    c.setSlots("B1.7", [{ weekday: 1, start: "19:00", durationMin: 90 }], "2026-09-01", "test");
+    for (const id of ["B2.2", "B1.7"]) calendar(t).generate(id, "2026-12-14", 14);
+    main(t, MAIN_B22, "Lớp B2.2 - Cô Lan", "B2.2");
+    main(t, MAIN_B17, "Lớp B1.7 - Cô Mai", "B1.7");
+    t.channel.members.set(MAIN_B22, [{ id: LAN, displayName: "Cô Lan", isSelf: false }]);
+    // the registry's sync keeps a group only while the account still sees it
+    t.channel.groups = [...ROOMS, { id: MAIN_B22, name: "Lớp B2.2 - Cô Lan", memberCount: 20 }, { id: MAIN_B17, name: "Lớp B1.7 - Cô Mai", memberCount: 20 }, { id: "g-gv", name: "GIÁO VIÊN LINGLOT", memberCount: 4 }];
+    return t;
+  }
+
+  it("adds Hôm nay, the plan waiting, yesterday's late report and a skipped reminder, in Vietnamese then English, one message", async () => {
+    const t = await startWithClasses();
+    // a plan for B2.2 waits for the GV's approval
+    weeks(t).upsert("B2.2", "2026-W52", { startDate: "2026-12-21" }, "test");
+    db().prepare("INSERT INTO asks (id, code, kind, text_vi, to_json, created_at) VALUES ('ask-1', '#A9', 'approval', 'x', '[]', ?)").run(MORNING.toISOString());
+    db().prepare("INSERT INTO f_weekly_plan_rounds (class_id, iso_week, round, nonce, ask_id, args_json, at) VALUES ('B2.2', '2026-W52', 1, '1', 'ask-1', '{}', ?)").run(MORNING.toISOString());
+    // a late lesson report of yesterday, and a Saturday reminder the bot was off for
+    new LapseLog({ db: db(), clock: t.clock, emit: () => {} }).observe({
+      personId: LAN, classId: "B2.2", rule: "Điều 22: Gửi báo cáo buổi học muộn", subjectKey: "B2.2-2026-12-20-2000",
+      evidence: "Chưa có báo cáo buổi học lúc 02:00 21/12 / No lesson report by 02:00 on 21/12", coveredByBot: false, shadow: false,
+    });
+    db().prepare("UPDATE p_linglot_lapses SET observed_at = ?").run(vnDate(2026, 12, 20, 23, 0).toISOString());
+    db().prepare('INSERT INTO f_reminders_steps ("key", due_at, until_at, state, at) VALUES (?, ?, ?, \'skipped\', ?)').run(
+      "deadline:B1.7:2026-W51", vnDate(2026, 12, 19, 17, 0).toISOString(), vnDate(2026, 12, 19, 20, 0).toISOString(), vnDate(2026, 12, 20, 9, 0).toISOString(),
+    );
+    await t.run(45 * 60_000);
+    await t.flush();
+    const all = digestsOf(t);
+    expect(all).toHaveLength(1);
+    const [vi, en] = (all[0] as string).split("\n\n") as [string, string];
+    expect(vi).toContain("Hôm nay:\n- B1.7: 19:00\n- B2.2: 20:00 (GV Cô Lan)");
+    expect(vi).toContain("Kế hoạch chờ duyệt:\n- B2.2: tuần 21/12, chờ GV Cô Lan duyệt");
+    expect(vi).toContain("Hôm qua có việc làm muộn:");
+    expect(vi).toContain("B2.2: Chưa có báo cáo buổi học lúc 02:00 21/12 (Điều 22: Gửi báo cáo buổi học muộn)");
+    expect(vi).toContain("Việc bị bỏ qua khi bot tắt:\n- B1.7: nhắc hạn nộp bài thứ Bảy, đáng lẽ lúc 17:00 19/12");
+    expect(en).toContain("Today:\n- B1.7: 19:00\n- B2.2: 20:00 (GV Cô Lan)");
+    expect(en).toContain("Plans waiting for approval:\n- B2.2: week of 21/12, waiting for GV Cô Lan");
+    expect(en).toContain("B2.2: No lesson report by 02:00 on 21/12 (Điều 22: Gửi báo cáo buổi học muộn)");
+    expect(en).toContain("Steps skipped while the bot was off:\n- B1.7: Saturday homework deadline reminder, due at 17:00 on 19/12");
+    expect(en).not.toMatch(/Chưa có báo cáo|Kế hoạch chờ duyệt/);
+    expect(vi).not.toContain("Bảng tính");
+    expect(vi).not.toContain("Chưa nhắn riêng được");
+    expect(vi).not.toContain("Họp hôm qua");
+  });
+
+  it("tells a skipped step once, even when the bot was off for more than a day, and not in a shadow draft", async () => {
+    const t = await startWithClasses({ mode: "shadow" });
+    db().prepare('INSERT INTO f_reminders_steps ("key", due_at, until_at, state, at) VALUES (?, ?, ?, \'skipped\', ?)').run(
+      "deadline:B1.7:2026-W51", vnDate(2026, 12, 19, 17, 0).toISOString(), vnDate(2026, 12, 19, 20, 0).toISOString(), vnDate(2026, 12, 21, 6, 0).toISOString(),
+    );
+    await t.run(45 * 60_000);
+    // a draft: nothing is told yet
+    expect(countRows("SELECT COUNT(*) AS n FROM f_control_room_state WHERE key = 'skipped_reported'")).toBe(0);
+    t.bot.services.modes.set(FEATURE, "auto", { kind: "admin-page" }, "test");
+    await t.run(24 * 3_600_000);
+    await t.flush();
+    const sent = digestsOf(t);
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toContain("B1.7: nhắc hạn nộp bài thứ Bảy, đáng lẽ lúc 17:00 19/12");
+    await t.run(24 * 3_600_000);
+    await t.flush();
+    expect(digestsOf(t)).toHaveLength(2);
+    expect(digestsOf(t)[1]).not.toContain("nhắc hạn nộp bài");
+  }, 120_000);
+
+  it("marks a fact seen in shadow as a draft", async () => {
+    const t = await startWithClasses();
+    new LapseLog({ db: db(), clock: t.clock, emit: () => {} }).observe({
+      personId: LAN, classId: "B2.2", rule: "Điều 22: Gửi link Zoom muộn", subjectKey: "s1", evidence: "Link Zoom gửi muộn / Zoom link posted late", coveredByBot: false, shadow: true,
+    });
+    db().prepare("UPDATE p_linglot_lapses SET observed_at = ?").run(vnDate(2026, 12, 20, 20, 0).toISOString());
+    await t.run(45 * 60_000);
+    const [vi, en] = (digestsOf(t)[0] as string).split("\n\n") as [string, string];
+    expect(vi).toContain("B2.2: Link Zoom gửi muộn (Điều 22: Gửi link Zoom muộn) (nháp)");
+    expect(en).toContain("B2.2: Zoom link posted late (Điều 22: Gửi link Zoom muộn) (draft)");
+  });
+
+  it("adds spreadsheet drafts and old queued writes, staff not reachable and yesterday's meeting without attendance", async () => {
+    const t = await startWithClasses();
+    const now = vnDate(2026, 12, 21, 6, 50).toISOString();
+    const write = (id: string, state: string, createdAt: string, updatedAt: string): void =>
+      void db().prepare("INSERT INTO p_linglot_sheet_writes (id, class_id, sheet_id, tab, header, feature, kind, state, attempts, payload_json, created_at, updated_at) VALUES (?, 'B2.2', 'sheet-b2-2', 'GV CHÍNH', 'Buổi 12', 'teacher-watch', 'block', ?, 0, '{}', ?, ?)").run(id, state, createdAt, updatedAt);
+    write("w1", "draft", vnDate(2026, 12, 20, 22, 0).toISOString(), vnDate(2026, 12, 20, 22, 0).toISOString());
+    write("w2", "queued", vnDate(2026, 12, 21, 5, 0).toISOString(), now);
+    write("w3", "queued", vnDate(2026, 12, 21, 6, 30).toISOString(), now); // 20 minutes: not yet a concern
+    t.bot.services.directory.upsertGroup({ zaloId: "g-gv", name: "GIÁO VIÊN LINGLOT", memberCount: 4 });
+    t.bot.services.directory.classifyGroup("g-gv", { kind: "staff", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.channel.members.set("g-gv", [{ id: "ta-vy", displayName: "Chị Vy", isSelf: false }]);
+    db().prepare("INSERT INTO p_linglot_staff_reach (person_id, unreachable_since, checked_at) VALUES ('ta-vy', ?, ?)").run(vnDate(2026, 12, 18, 9, 0).toISOString(), now);
+    db().prepare("INSERT INTO f_meetings_meetings (id, called_by, notice_at, state) VALUES ('2026-12-20', ?, ?, 'called')").run(BQL, now);
+    await t.run(45 * 60_000);
+    const [vi, en] = (digestsOf(t)[0] as string).split("\n\n") as [string, string];
+    expect(vi).toContain("Bảng tính:\n- B2.2: bản nháp ghi vào tab “GV CHÍNH” (Buổi 12)\n- B2.2: tab “GV CHÍNH” (Buổi 12) chưa ghi được từ 05:00 21/12");
+    expect(vi).not.toContain("06:30 21/12");
+    expect(vi).toContain("Chưa nhắn riêng được:\n- Chị Vy (từ 18/12)");
+    expect(vi).toContain("Họp hôm qua chưa có điểm danh:");
+    expect(vi).toContain("Họp ngày 20/12");
+    expect(en).toContain("Spreadsheets:\n- B2.2: draft for tab “GV CHÍNH” (Buổi 12)\n- B2.2: tab “GV CHÍNH” (Buổi 12) could not be written since 05:00 on 21/12");
+    expect(en).toContain("Not reachable by direct message:\n- Chị Vy (since 18/12)");
+    expect(en).toContain("Yesterday's meeting has no attendance yet:");
+  });
+
+  it("is the Phase 0 message when there is nothing to add", async () => {
+    const t = await start({ start: EARLY, classify: false });
+    await t.run(40 * 60_000);
+    const text = digestsOf(t)[0] as string;
+    expect(text).toContain("Hôm qua bot đã gửi 0 tin.");
+    for (const heading of ["Hôm nay:", "Kế hoạch chờ duyệt", "Hôm qua có việc", "Việc bị bỏ qua", "Bảng tính", "Chưa nhắn riêng", "Họp hôm qua", "Today:", "Plans waiting", "Steps skipped", "Spreadsheets:", "Not reachable"]) {
+      expect(text).not.toContain(heading);
+    }
+  });
+
+  it("(backlog) a second run of the morning message the same day does not mark the alerts it did not carry as reported", async () => {
+    const t = await start({ start: EARLY, classify: false });
+    t.bot.services.alerts.raise({ level: "warn", key: "k-first", titleVi: "Cảnh báo thứ nhất", detailVi: "x", titleEn: "First", detailEn: "x" });
+    await t.run(40 * 60_000);
+    expect(digestsOf(t)).toHaveLength(1);
+    t.bot.services.alerts.raise({ level: "warn", key: "k-second", titleVi: "Cảnh báo thứ hai", detailVi: "x", titleEn: "Second", detailEn: "x" });
+    // the job runs again the same day (a catch-up after a restart): the send is a duplicate
+    db().prepare("UPDATE jobs SET next_run_at = ? WHERE job_id = 'digest'").run(new Date(t.clock.now().getTime() - 60_000).toISOString());
+    await t.run(2 * 60_000);
+    expect(digestsOf(t)).toHaveLength(1);
+    expect(t.bot.services.alerts.digestItems(new Date(0)).map((a) => a.key)).toEqual(["k-second"]);
+  });
+
+  it("(backlog) help, the held-broadcast notice and the preview give the real morning and quiet-hour times", async () => {
+    const t = await start({ groups: 15, start: vnDate(2026, 12, 21, 20, 0), classify: false, settings: { "control-room.broadcastTargets": "main-groups" } });
+    t.channel.groups = [...ROOMS, ...mainGroups(15)];
+    t.bot.services.settings.setOverride("control-room", "digestAt", "07:15", "test", "test");
+    t.bot.services.settings.setOverride("outbox", "quietStart", "22:00", "test", "test");
+    t.bot.services.settings.setOverride("outbox", "quietEnd", "06:30", "test", "test");
+    await t.run(10 * 60_000);
+    await t.say(CONTROL, BQL, "hướng dẫn");
+    await t.flush();
+    const help = textsTo(t, CONTROL).find((x) => x.includes("Phòng điều khiển làm được")) ?? "";
+    expect(help).toContain("Mỗi sáng 07:15");
+    expect(help).toContain("Every morning at 07:15");
+    expect(help).not.toContain("07:30");
+    await t.run(100 * 60_000); // 21:50: a message to 15 groups cannot finish before 22:00
+    await t.say(CONTROL, BQL, "gửi các nhóm tất cả nhóm chính: Mai cả lớp nghỉ học.");
+    await t.flush();
+    const preview = textsTo(t, CONTROL).find((x) => x.includes("Xem trước")) ?? "";
+    expect(preview).toContain("không gửi xong trước 22:00");
+    expect(preview).toContain("finish before 22:00");
+    expect(preview).not.toContain("21:30");
+    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.flush();
+    const held = textsTo(t, CONTROL).find((x) => x.includes("giữ tin đã duyệt")) ?? "";
+    expect(held).toContain("trước 22:00");
+    expect(held).toContain("lúc 06:30");
+    expect(held).toContain("before 22:00");
+    expect(held).toContain("at 06:30");
+    expect(held).not.toMatch(/21:30|07:00/);
+  }, 60_000);
 });
