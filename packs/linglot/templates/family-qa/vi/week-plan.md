@@ -1,0 +1,2 @@
+{{#if posted}}Dạ kế hoạch tuần {{week}} của lớp {{classId}} ạ:
+{{plan}}{{/if}}{{#if byPerson}}Dạ kế hoạch tuần {{week}} cô đã gửi trong nhóm lớp {{classId}} ạ.{{/if}}{{#if notPosted}}Dạ kế hoạch tuần {{week}} của lớp {{classId}} cô sẽ gửi lên nhóm lớp sớm ạ.{{/if}}

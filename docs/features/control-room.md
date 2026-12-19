@@ -87,6 +87,8 @@ Từ Giai đoạn 1 tin còn thêm các mục sau, mục nào trống thì khôn
 - **Bảng tính**: bản nháp ghi bảng tính của hôm qua và các lần ghi chờ hơn 1 giờ chưa được.
 - **Chưa nhắn riêng được**: nhân viên mà bot chưa nhắn riêng được (xem tính năng `staff`).
 - **Họp hôm qua chưa có điểm danh**: buổi họp hôm qua đã mời mà chưa có ai nhập điểm danh.
+- **Tin phụ huynh chờ quá lâu hôm qua**: theo lớp và GV, số tin hỏi của gia đình mà hôm qua không ai trả lời kịp nên Vinh đã chuyển cho thầy cô (xem tính năng `handoff`). Chỉ là số, không nhận xét.
+- **Bài nộp muộn hôm qua**: theo lớp, mỗi bài nộp muộn nhận được hôm qua (tên học viên, loại bài, giờ nhận) kèm lý do gia đình đã báo trong 3 ngày trước đó (lời của gia đình, cắt ngắn), hoặc "chưa có lý do". Để GV quyết định có tính đúng hạn không (`submission.mark`); Vinh không tự quyết (xem tính năng `class-insight`). English: "Late homework received yesterday".
 
 Cảnh báo và thành viên mới chỉ được tính là "đã báo" khi tin buổi sáng thật sự được xếp để gửi. Nếu việc gửi tin chạy lại lần hai trong cùng ngày (ví dụ sau khi khởi động lại) thì tin trùng bị bỏ và những cảnh báo mới chưa báo vẫn để cho sáng hôm sau.
 

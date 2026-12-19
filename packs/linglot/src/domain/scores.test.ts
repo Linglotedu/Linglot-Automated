@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
+import { k12Level, ScoreStore, type Score } from "./scores.js";
+
+describe("k12Level (Điều 16.1)", () => {
+  it("cuts at 90 %, 70 % and 50 %", () => {
+    expect(k12Level(18, 20)).toBe("Rất tốt");
+    expect(k12Level(17, 20)).toBe("Hoàn thành");
+    expect(k12Level(14, 20)).toBe("Hoàn thành");
+    expect(k12Level(13, 20)).toBe("Đạt");
+    expect(k12Level(10, 20)).toBe("Đạt");
+    expect(k12Level(9, 20)).toBe("Chưa đạt");
+    expect(k12Level(0, 20)).toBe("Chưa đạt");
+  });
+
+  it("is exact where floating point is not (63/90 is 70 %)", () => {
+    expect(k12Level(63, 90)).toBe("Hoàn thành");
+    expect(k12Level(81, 90)).toBe("Rất tốt");
+    expect(k12Level(45, 90)).toBe("Đạt");
+  });
+
+  it("caps extra questions at the number assigned", () => {
+    expect(k12Level(25, 20)).toBe("Rất tốt");
+  });
+
+  it("refuses a result that cannot be", () => {
+    expect(() => k12Level(5, 0)).toThrow(RangeError);
+    expect(() => k12Level(-1, 20)).toThrow(RangeError);
+    expect(() => k12Level(1.5, 20)).toThrow(RangeError);
+  });
+});
+
+describe("ScoreStore", () => {
+  let t: DomainDb;
+  let scores: ScoreStore;
+  beforeEach(() => {
+    t = domainDb();
+    scores = new ScoreStore({ db: t.db, clock: t.clock, emit: t.emit });
+  });
+  afterEach(() => t.close());
+
+  const k12 = (o: Partial<Score> = {}): Score => ({ classId: "B2.2", isoWeek: "2026-W52", studentId: "st-minh", kind: "k12", correct: 22, assigned: 20, source: "screenshot", ...o });
+
+  it("gives a K12 score its level and keeps the real numbers", () => {
+    scores.record(k12());
+    expect(scores.forWeek("B2.2", "2026-W52")).toEqual([{ classId: "B2.2", isoWeek: "2026-W52", studentId: "st-minh", kind: "k12", correct: 22, assigned: 20, level: "Rất tốt", source: "screenshot" }]);
+    expect(t.emitted).toEqual([{ name: "score.recorded", payload: { classId: "B2.2", isoWeek: "2026-W52", studentId: "st-minh", kind: "k12", source: "screenshot", level: "Rất tốt" } }]);
+  });
+
+  it("lets a person's score without an assignment replace the screenshot's reading of the same week and kind", () => {
+    scores.record(k12({ assignmentId: "as-k12-a" }));
+    scores.record(k12({ correct: 15, source: "gv", reviewedBy: "gv-lan" }));
+    expect(scores.forWeek("B2.2", "2026-W52")).toMatchObject([{ correct: 15, source: "gv" }]);
+    expect(scores.forWeek("B2.2", "2026-W52")).toHaveLength(1);
+    // A later reading of either row's work leaves the person's score alone.
+    scores.record(k12({ assignmentId: "as-k12-a", correct: 2 }));
+    scores.record(k12({ correct: 2 }));
+    expect(scores.forWeek("B2.2", "2026-W52")).toMatchObject([{ correct: 15, source: "gv" }]);
+    expect(scores.forWeek("B2.2", "2026-W52")).toHaveLength(1);
+  });
+
+  it("keeps a person's score and a reading apart when they are for two different assignments", () => {
+    scores.record(k12({ assignmentId: "as-k12-a", source: "gv" }));
+    scores.record(k12({ assignmentId: "as-k12-b", correct: 12 }));
+    expect(scores.forWeek("B2.2", "2026-W52").map((x) => [x.assignmentId, x.source])).toEqual([["as-k12-a", "gv"], ["as-k12-b", "screenshot"]]);
+  });
+
+  it("replaces the bot's score with a newer one, never a person's with the bot's, and ignores a repeat", () => {
+    scores.record(k12());
+    scores.record(k12());
+    expect(t.emitted).toHaveLength(1);
+    scores.record(k12({ correct: 12 }));
+    expect(scores.forWeek("B2.2", "2026-W52")[0]?.level).toBe("Đạt");
+    scores.record(k12({ level: "Hoàn thành", source: "gv", reviewedBy: "gv-lan" }));
+    scores.record(k12({ correct: 20, source: "screenshot" }));
+    expect(scores.forWeek("B2.2", "2026-W52")[0]).toMatchObject({ level: "Hoàn thành", source: "gv", reviewedBy: "gv-lan" });
+    expect(t.emitted).toHaveLength(3);
+  });
+
+  it("keeps numbers as numbers and one row per kind", () => {
+    scores.record({ classId: "B2.2", isoWeek: "2026-W52", studentId: "st-minh", kind: "workbook", value: 9.5, source: "gv", assignmentId: "a-wb" });
+    scores.record(k12());
+    const all = scores.forWeek("B2.2", "2026-W52");
+    expect(all.map((s) => s.kind)).toEqual(["k12", "workbook"]);
+    expect(all[1]).toMatchObject({ value: 9.5, assignmentId: "a-wb" });
+    expect(typeof all[1]?.value).toBe("number");
+    expect(scores.forWeek("B2.2", "2026-W53")).toEqual([]);
+  });
+});

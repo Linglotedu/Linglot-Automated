@@ -1,0 +1,1 @@
+The homework stats for the week {{from}}–{{to}} of class {{classId}} are still waiting for your approval ({{code}}). Reply “{{code}} ok” and I will post them, or type what to correct. At {{bqlAt}} I will ask the management; after {{deadline}} I will not post them.

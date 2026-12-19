@@ -1,0 +1,1 @@
+Dạ {{me}} chuyển thầy cô của lớp, thầy cô sẽ trả lời {{you}} ạ.

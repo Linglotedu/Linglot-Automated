@@ -1,0 +1,1 @@
+Dạ {{me}} đã gửi lời {{you}} vào {{where}}{{#if later}} (sau giờ im lặng, tin đi lúc {{at}}){{/if}}.

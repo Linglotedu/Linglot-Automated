@@ -8,7 +8,8 @@ Vietnamese summary for cô Hà: [dùng hằng ngày, "Vinh cư xử thế nào"]
 
 The shared Zalo account "Linglot" speaks as a real staff member, Vinh (setting `persona`). Families must never see a
 bot at work: no read-backs, no approval codes, no internal information in front of them. Management must never be
-blocked by the account. Staff commands should be visible to the higher-ups.
+blocked by the account. Staff commands wider than their own class should be visible to the higher-ups (a
+teacher's change to their own class may be asked by DM, read back first, as scenarios §3 has it; the audit log keeps it).
 
 ## 1. The access table (source of truth: `placeVerdict` in `access.ts`)
 
@@ -24,8 +25,24 @@ side). New actions fall into the table with no extra wiring.
 | who \ where | DM | control, test group | staff group | class main, family private, 1-1, unknown group |
 |---|---|---|---|---|
 | admin, BQL | run | run | run | **private**: carried out; details by DM |
-| chuyên môn, GV, TA, other staff | read → run; others → **redirect** | run | run; multi/system → redirect | read → private; others → redirect (discreet) |
-| parent, student, unknown | silent | refuse | refuse | silent |
+| chuyên môn, GV, TA, other staff | read-only (any reach) or up to class → run; others → **redirect** | run | run; a multi/system change → redirect | read → private; others → redirect (discreet) |
+| parent, student, unknown | silent | refuse | refuse | silent; **family tools** run (below) |
+
+**The family layer** (Phase 2, scenarios §11.1, §11.4). Only in a group whose kind and class a person confirmed (M23):
+
+| who | action | family private, 1-1 | class main group | DM, control, test, staff group, unconfirmed group |
+|---|---|---|---|---|
+| parent, student, unknown member | `family: "read"` | run | run only if `classWide` (class facts only), else silent | as above (silent / refuse) |
+| parent, student, unknown member | `family: "notice"` | run | silent | as above |
+| parent, student, unknown member | any other action | silent | silent | as above |
+| GV, TA, chuyên môn, other staff (ceiling applies) | `quietInThread` (reach `thread`), own class | run, quietly, no read-back | run, quietly | as above |
+| same | `quietInThread`, another class | redirect | redirect | as above |
+
+A family tool is declared on the action: `family: "read"` must be `readOnly`; `"notice"` only records and tells staff.
+Both must be `noConfirm`, open no approval and reach no further than `thread` (the command bus refuses any other), so no
+read-back, "Did you mean…?" or approval code ever appears in a family place. A notice may run on a sure
+natural-language guess (0.85), like a read-only action; anything less sure is silence. Families are offered only the
+tools that run for them where they write. Staff keep their own row for family tools (a read in a family group goes by DM).
 
 Ceilings for staff (the most they may ask for at all): chuyên môn up to multi, GV and TA up to class, other staff
 read only. Above it: refuse in internal places, silent in family places. The action's own `permission` is still
@@ -42,7 +59,29 @@ Verdicts:
   nhé, để mọi người cùng nắm ạ." In a family group it is said as a colleague would (or by DM while the bot is silent
   there); it never mentions commands, permissions or bots.
 - **refuse**: one person-like sentence ("Dạ việc này em cần anh chị quản lý giao mới làm được ạ…").
-- **silent**: nothing. Parents' and students' messages are not commands.
+- **silent**: nothing. Parents' and students' messages are not commands, except a family tool in their own threads.
+
+### Family places: when and where Vinh answers
+
+- **The go-live switch** (`pipeline.familyReplies`, Settings page, "Cho Vinh trả lời phụ huynh và học viên trong nhóm
+  chính, nhóm riêng và nhóm 1-1", typed word THAY DOI / CHANGE). Off by default. On, the main, private and 1-1 groups
+  join `pipeline.replyKinds`; off, nothing below is said in a family place. Turn it on once the family answers look
+  right as drafts (each family tool's feature in `shadow` drafts its replies; the reply goes out under that feature's
+  mode). Turning it off again stops every family reply at once.
+- **Untagged questions** (AddressMode `family`): in a confirmed private or 1-1 group, a parent's, student's or unknown
+  member's message is for the centre even untagged. The AI judges whether it asks the centre something (talk between
+  family members is not) and only a sure family tool runs. Its reply is queued with `notBefore = now +
+  qa.pgAnswerAfterMinutes` (default 10; per class) and withdrawn (queued, or a draft in trial mode) as soon as any staff
+  member, or the person on the shared account (typing by hand, not an echo of an outbox send), writes in that thread. A tagged question is answered at once. In a main group only tagged questions count.
+- **The holding line** (`qa.holdingLine`, default on): a message a person must answer (`conduct.ts`: fees, policy such
+  as changing class or deferring, complaints, heat) in a confirmed private or 1-1 group gets one fixed line, "Dạ em đã
+  báo cô phụ trách liên hệ anh/chị ngay ạ.", for fees and policy always, for complaints and heat only when the account
+  spoke in that thread in the last 30 minutes (silence after an answer reads as broken). At most once per thread a day,
+  never while someone types on the account there. Main groups stay silent. The alert is unchanged, and nothing else in
+  that message is handled.
+- **Small talk** in a family group needs a tag, a reply to the account or the name (an untagged family message is never
+  chatted with), and is capped at `qa.chatPerDay` replies per group a day (default 3, per class) in place of
+  `chat.dailyPerThread`. Like every family reply it waits for the family switch (`pipeline.familyReplies`).
 
 ## 2. Tone and forms of address
 
@@ -86,13 +125,22 @@ Built now:
 | Quiet hours | Outbox keeps family sends out of 23:30–06:00 (was 21:30–07:00 when this was written) |
 | Busy groups | Only messages addressed to Vinh are considered; no help text or "Did you mean…?" in family groups |
 | "What can you do?", "how do I…?" | The guide, filtered by role and place |
+| Parent asks about their child in their private group, tagged | A family read answers at once, in the group (Phase 2) |
+| Parent asks the same untagged | Answered after 10 minutes, unless a staff member wrote in the group first |
+| Parent asks a family read about one child in the main group | Silent; only `classWide` reads (class facts) answer there, when tagged |
+| Parent asks in the control group, or for a non-family action | Refused in the control group; silent in family groups |
+| Heated words right after Vinh answered in a private group | One holding line, the alert; then silence on it |
+| Heated words with no recent answer | Silence and the alert |
+| Fees or policy in a private or 1-1 group | One holding line, the alert |
+| GV: "Vinh nhắc bạn nộp bài nhé" in their own class's private group | Runs at once, no read-back (`quietInThread`) |
+| The same in another class's private group | "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé…" |
 | Thanks, greetings, "how are you", "what are you up to?" aimed at Vinh | One or two short lines in the audience's tone (§5) |
 | A question needing facts no command gives (schedule, fee, grade, date, an exception) | "Dạ để em kiểm tra rồi báo lại anh/chị ạ" + info alert; never an invented answer |
 | Two staff chatting in the control group without calling Vinh | Nothing |
 
 Later:
 
-- A read-only answer about a family group's own class given in place, briefly (today it goes by DM).
+- A staff member's read-only answer about a family group's own class given in place, briefly (today it goes by DM).
 - If a DM to a manager fails (not Zalo friends), ask in the control group instead.
 - Chat in class and family groups: built and tested (parent and student tone), switched on with the parent-facing
   features through `pipeline.replyKinds`.
@@ -124,6 +172,6 @@ Rules, in the prompt and in code (`screenChatReply`, `Pipeline.chat`):
   now (`dispatcher.typingAllowed`: "dừng gửi", account hold, test allow-list, quiet hours toward families); a sender the
   account does not know outside family groups (other bots, strangers); an approval or question waiting for that person's
 answer in that thread; the thread's cooldown (`chat.cooldownSeconds`,
-  120) or daily cap (`chat.dailyPerThread`, 20); the AI down, slow or over budget (a plain greeting or thanks then gets
+  120) or daily cap (`chat.dailyPerThread`, 20; in a family group `qa.chatPerDay`, 3); the AI down, slow or over budget (a plain greeting or thanks then gets
   silence, not the help text).
 

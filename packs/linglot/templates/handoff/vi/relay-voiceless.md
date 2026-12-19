@@ -1,0 +1,1 @@
+{{Me}} chưa được nhắn trong {{where}} (công tắc trả lời gia đình đang tắt), nên chưa gửi gì. {{You}} nhắn trực tiếp cho gia đình giúp {{me}} nhé.

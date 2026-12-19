@@ -66,6 +66,7 @@ Use Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 | `node apps/bot/dist/main.js --help` | The bot's command line (text in Vietnamese). |
 | `node apps/bot/dist/main.js simulate` | The Phase 0 week on the fake channel in a temporary folder; `--days 3` for the first three days. Never touches real data or Zalo. Exit 0 = every check held. |
 | `node apps/bot/dist/main.js simulate --phase 1` | The short Phase 1 run (`--weeks 2` for two weeks): classes set up by command, lesson links, the meeting, the weekly plan, reminders. Same fake channel and temporary folder. |
+| `node apps/bot/dist/main.js simulate --phase 2` | The Phase 2 month (`--weeks 1` to `4`, default 4): three classes, homework by photo, nudges, the Friday table and the Monday stats (one GV never approves), late work with an excuse, a dispute, an angry parent, a restart on Saturday at 16:59. Same fake channel and temporary folder; about eight minutes. |
 | `node apps/bot/dist/main.js self-test --data <folder>` | Loads every feature, renders every template sample, validates `machine.yaml`, and tries the migrations on a copy of the database. No network. Without `--data` it uses `.data/` of the clone. |
 | `node apps/bot/dist/main.js features` | Every feature with its version, mode and number of overrides. Read-only. |
 | `node apps/bot/dist/main.js start --fake-channel` | Runs the bot on the fake channel (no Zalo) with the admin page, for development. |
@@ -328,6 +329,7 @@ with `git revert`, which becomes a new release. The repo is public: the machine 
   scheduled step flow, the safety rails, the access table, data, releases and how to add a feature.
 - How Vinh behaves (access table, tone, scenarios): [docs/design/2026-12-19-vinh-conduct.md](docs/design/2026-12-19-vinh-conduct.md).
   Zoom attendance handoff contract (planned): [docs/design/2026-12-18-zoom-attendance-integration.md](docs/design/2026-12-18-zoom-attendance-integration.md).
+- Phase 2 plan (tracking and conversations): `docs/plans/2026-12-20-phase-2-tracking.md`; its top-down spec, what people say to Vinh and which tool answers, is `docs/design/2026-12-20-vinh-scenarios.md`. Every line people say there is labelled with its tool in `packs/linglot/test/conversation-evals.json`, checked on the fake AI in CI (`apps/bot/test/eval/conversation-evals.test.ts`, at least 95 % right, where a line the bot refuses or sends to the shared group counts as wrong) and run against the real fast tier by hand (`apps/bot/test/eval/conversation-eval.ts --live`). The month simulation is `apps/bot/src/simulation/phase2-month.ts`. The guides' section "Giai đoạn 2: theo dõi bài và trò chuyện" / "Phase 2: homework tracking and conversations" tells cô Hà what to check first, the order to switch the features on and what parents see.
 - Open questions and what the build needs: [docs/plans/needs-from-tri.md](docs/plans/needs-from-tri.md).
 - History (original designs, Phase 0 and Phase 1 plans and close-outs; may not match the code): [docs/archive/](docs/archive/README.md).
   The guides' section "Giai đoạn 1: nhịp tuần" / "Phase 1: the weekly rhythm" tells cô Hà the order to switch the features on.

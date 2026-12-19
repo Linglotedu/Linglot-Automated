@@ -1,7 +1,7 @@
 import type { Bi } from "../i18n/lang.js";
 import { renderCore } from "../pipeline/pipeline.js";
 import { foldVi } from "../time/normalize-vi.js";
-import { PLACES, placeVerdict, type Place, type Rank, type Reach } from "./access.js";
+import { PLACES, placeVerdict, type Place, type PlaceFacts, type Rank, type Reach } from "./access.js";
 import type { IntentInfo } from "./intent.js";
 import type { ActionInfo, ActionSummary } from "./types.js";
 
@@ -18,6 +18,8 @@ export type GuideInput = {
   intent: (id: string) => IntentInfo | undefined;
   rank: Rank;
   place: Place;
+  /** What is known about the thread (a confirmed group, the person's own class); unset: nothing. */
+  facts?: PlaceFacts;
   /** A feature or an action the person asks about, in their words. */
   topic?: string;
   /** The guide's own action, left out of the list. */
@@ -57,7 +59,7 @@ function entries(i: GuideInput): Entry[] {
     if (summary.hidden || summary.id === i.self) continue;
     const info = i.info(summary.id);
     if (!info) continue;
-    const verdict = placeVerdict(i.rank, i.place, summary.reach ?? "multi");
+    const verdict = placeVerdict(i.rank, i.place, summary.reach ?? "multi", summary, i.facts);
     if (verdict === "silent" || verdict === "refuse") continue;
     const intent = i.intent(summary.id);
     const label = intent?.label ?? info.description ?? { vi: summary.id, en: summary.id };
@@ -111,9 +113,15 @@ function next(e: Entry): Bi {
 
 function where(e: Entry, i: GuideInput): Bi {
   const reach: Reach = e.summary.reach ?? "multi";
-  const here = PLACES.filter((p) => placeVerdict(i.rank, p, reach) === "run").map((p) => PLACE_NAMES[p]);
-  const quietly = PLACES.some((p) => placeVerdict(i.rank, p, reach) === "private");
-  const extra: Bi[] = quietly ? [{ vi: "nhóm lớp và nhóm phụ huynh (chi tiết {{me}} nhắn riêng)", en: "class and family groups (details by direct message)" }] : [];
+  const flags = e.summary;
+  const here = PLACES.filter((p) => placeVerdict(i.rank, p, reach, flags) === "run").map((p) => PLACE_NAMES[p]);
+  const quietly = PLACES.some((p) => placeVerdict(i.rank, p, reach, flags) === "private");
+  // A thread request (quietInThread) also runs in the groups of the person's own class, at once.
+  const ownClass = PLACES.some((p) => placeVerdict(i.rank, p, reach, flags) !== "run" && placeVerdict(i.rank, p, reach, flags, { mapped: true, ownClass: true }) === "run");
+  const extra: Bi[] = [
+    ...(quietly ? [{ vi: "nhóm lớp và nhóm phụ huynh (chi tiết {{me}} nhắn riêng)", en: "class and family groups (details by direct message)" }] : []),
+    ...(ownClass ? [{ vi: "nhóm của lớp {{you}} phụ trách ({{me}} làm ngay trong nhóm đó)", en: "your own class's groups (done right there)" }] : []),
+  ];
   const all = [...here, ...extra];
   return { vi: all.map((b) => b.vi).join(", "), en: all.map((b) => b.en).join(", ") };
 }

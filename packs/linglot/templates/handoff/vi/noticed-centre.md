@@ -1,0 +1,1 @@
+Dạ {{me}} đã ghi lại và báo ban quản lý trung tâm rồi ạ.

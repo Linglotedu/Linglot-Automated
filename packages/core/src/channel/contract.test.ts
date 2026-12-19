@@ -13,7 +13,7 @@ function okChannel(overrides: Partial<Channel> = {}): { channel: Channel; delive
     react: () => Promise.resolve(),
     listGroups: () => Promise.resolve([]),
     groupMembers: () => Promise.resolve([]),
-    downloadMedia: () => Promise.resolve({ path: "x", mime: "x", bytes: 0, sha256: "0" }),
+    downloadMedia: () => Promise.resolve({ bytes: new Uint8Array(0), mime: "x" }),
     status: () => ({ connected: true }),
     ...overrides,
   };

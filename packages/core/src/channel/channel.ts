@@ -16,6 +16,30 @@ export type AttachmentRef = {
 
 export type LocalFile = { path: string; mime: string; bytes: number; sha256: string };
 
+/** A photo or file as the channel downloaded it, before anything is written to disk. */
+export type DownloadedMedia = { bytes: Uint8Array; mime: string };
+
+/** The largest photo or file the bot downloads (15 MB). Anything bigger is refused with `MediaError` "too-large". */
+export const MAX_MEDIA_BYTES = 15 * 1024 * 1024;
+
+/**
+ * Why a photo or file could not be had: "too-large" (over `MAX_MEDIA_BYTES`), "no-link" (the message carried no
+ * address to fetch it from), "unsupported" (a kind the bot does not download, such as a link), "not-found" (the
+ * service no longer has it), "offline" (no channel to fetch it with), "failed" (anything else: network, disk).
+ */
+export type MediaErrorReason = "too-large" | "no-link" | "unsupported" | "not-found" | "offline" | "failed";
+
+/**
+ * The only error a media download or `FeatureCtx.media.get` ends with. A caller catches it and asks the person to send
+ * the photo or file again (or to send it another way); it never means the bot is broken.
+ */
+export class MediaError extends Error {
+  constructor(readonly reason: MediaErrorReason, message: string, options?: { cause?: unknown }) {
+    super(message, options?.cause !== undefined ? { cause: options.cause } : undefined);
+    this.name = "MediaError";
+  }
+}
+
 export type GroupEventType = "renamed" | "member_joined" | "member_left" | "self_removed" | "created";
 
 export type IncomingEvent = {
@@ -81,7 +105,11 @@ export interface Channel {
   typing?(threadId: string, threadKind: ThreadKind): Promise<void>;
   listGroups(): Promise<GroupInfo[]>;
   groupMembers(groupId: string): Promise<MemberInfo[]>;
-  downloadMedia(att: AttachmentRef): Promise<LocalFile>;
+  /**
+   * Fetches a photo or file a message carried. Read-only (no send, no outbox). At most `MAX_MEDIA_BYTES`; any failure
+   * rejects with `MediaError`. Features never call it: they use `FeatureCtx.media.get`, which caches the file on disk.
+   */
+  downloadMedia(att: AttachmentRef): Promise<DownloadedMedia>;
   status(): ChannelStatus;
   /** Calls `fn` on every status change; returns a function that stops listening. The bot uses it to raise the takeover alert. */
   onStatus?(fn: (s: ChannelStatus) => void): () => void;

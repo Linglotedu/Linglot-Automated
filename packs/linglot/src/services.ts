@@ -1,10 +1,15 @@
-import type { AlertEvent, Broadcasts, CommandBus, Drafts, Mode, OutboxSettings, Platform } from "@linglot/core";
+import { PERSONA_SCOPE, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type PersonaSettings, type Platform } from "@linglot/core";
+import { Composer } from "./conversation/compose.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
-import { DigestReads, type SkippedStep } from "./domain/digest-reads.js";
+import { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
 import type { LinglotEmit } from "./domain/events.js";
+import { Families } from "./domain/families.js";
 import { LapseLog } from "./domain/lapses.js";
+import { NoticeStore } from "./domain/notices.js";
 import { DEFAULT_HOURS, People, type WorkingHours } from "./domain/people.js";
+import { ScoreStore } from "./domain/scores.js";
+import { DEFAULT_WEEK_TIMES, SubmissionStore, type WeekTimes } from "./domain/submissions.js";
 import { WeekStore } from "./domain/weeks.js";
 import type { RosterSource } from "./roster/sheet-source.js";
 import { GoogleSheetRoster } from "./roster/sheet-source.js";
@@ -27,10 +32,28 @@ export type LinglotServices = {
   people: People;
   /** Facts for BQL about steps done late or not at all (never an amount). */
   lapses: LapseLog;
+  /** Which child a family thread is about (confirmed mappings only, M23) and paused nudges. */
+  families: Families;
+  /** Homework received: late flag, the week it counts in, marks and extensions by the GV or TA. */
+  submissions: SubmissionStore;
+  /** Scores of each week, and the Điều 16 levels (`k12Level`). */
+  scores: ScoreStore;
+  /** What families told Vinh (absence, excuse, extension, dispute, question) and leads. */
+  notices: NoticeStore;
+  /** Replies to families written from a tool's facts and checked against them (the template when the writer invents). */
+  conversation: Composer;
   /** The class spreadsheets: block-only writes, kept human edits, drafts in shadow, a retry queue (feature design §3.7). */
   sheets: ClassSheets;
   /** Steps of every feature's ledger that were skipped, for the morning message (read-only). */
   steps: { skippedSince: (d: Date) => SkippedStep[] };
+  /** Result screenshots of a class's week that scores-capture could not read: lines for the GV in the Monday draft (read-only). */
+  unreadScreenshots: (classId: string, isoWeek: string) => UnreadScreenshot[];
+  /** Family messages the parent-response watch handed to a person in [from, to), per class and GV (read-only). */
+  unansweredBetween: (from: Date, to: Date) => { classId: string; gvId?: string; count: number }[];
+  /** Where a class's weekly stats about `isoWeek` stand (weekly-stats), undefined when none were made (read-only). */
+  statsState: (classId: string, isoWeek: string) => StatsState | undefined;
+  /** Per class, family messages still waiting for a person and passed-on questions not answered (handoff; read-only). */
+  familiesWaiting: () => FamiliesWaiting[];
   /** The weeks whose plan waits for the GV's approval (read-only). */
   plansWaiting: () => { classId: string; isoWeek: string; startDate: string }[];
   /** True when the meeting of that day (yyyy-mm-dd) was called and has no attendance yet; a draft counts only in shadow mode of `meetings`. */
@@ -118,6 +141,22 @@ function defaultHoursOf(platform: Platform): WorkingHours {
   }
 }
 
+/**
+ * The times that close a class's week: the Saturday deadline from `weekly-plan.saturdayDeadline` (per class), the
+ * Sunday close from `weekly-stats.weekClosesAt` once that feature exists; the built-in times otherwise.
+ */
+function weekTimesOf(platform: Platform, classId: string): WeekTimes {
+  const read = <K extends keyof WeekTimes>(scope: string, key: K): string => {
+    try {
+      const v = platform.settings.effective<Partial<WeekTimes>>(scope, classId)[key];
+      return typeof v === "string" ? v : DEFAULT_WEEK_TIMES[key];
+    } catch {
+      return DEFAULT_WEEK_TIMES[key];
+    }
+  };
+  return { saturdayDeadline: read("weekly-plan", "saturdayDeadline"), weekClosesAt: read("weekly-stats", "weekClosesAt") };
+}
+
 /** `sheetsOf(classes)`: the spreadsheet of each class (the class table first, then the Phase 0 setting). */
 export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsOf: (classes: ClassStore) => Record<string, string>): LinglotServices {
   // Roles of the Linglot pack (M10); the core only knows admin, bql and staff.
@@ -146,9 +185,18 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     weeks: new WeekStore({ db: platform.db, clock: platform.clock, emit }),
     people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) }),
     lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
+    families: new Families({ db: platform.db, clock: platform.clock, directory: platform.directory }),
+    submissions: new SubmissionStore({ db: platform.db, clock: platform.clock, emit, times: (classId) => weekTimesOf(platform, classId) }),
+    scores: new ScoreStore({ db: platform.db, clock: platform.clock, emit }),
+    notices: new NoticeStore({ db: platform.db, emit }),
+    conversation: new Composer({ ai: platform.ai, persona: () => platform.settings.effective<PersonaSettings>(PERSONA_SCOPE), log: platform.log }),
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
     plansWaiting: () => reads.plansWaiting(),
+    statsState: (classId, isoWeek) => reads.statsStateOf(classId, isoWeek),
+    familiesWaiting: () => reads.familiesWaiting(),
+    unansweredBetween: (from, to) => reads.unansweredBetween(from, to),
+    unreadScreenshots: (classId, isoWeek) => reads.unreadScreenshots(classId, isoWeek),
     meetingAwaitingAttendance: (date) => {
       const mode = platform.modes.get("meetings");
       return mode !== "off" && reads.meetingAwaitingAttendance(date, { drafts: mode === "shadow" });

@@ -124,6 +124,14 @@ export class Archive {
     return row.at ? new Date(row.at) : undefined;
   }
 
+  /** When the outbox last sent a message in this thread (direction 'out': the account spoke there). */
+  lastSentByAccount(threadId: string): Date | undefined {
+    const row = this.db
+      .prepare("SELECT MAX(at) AS at FROM messages WHERE thread_id = ? AND direction = 'out' AND kind = 'message'")
+      .get(threadId) as { at: string | null };
+    return row.at ? new Date(row.at) : undefined;
+  }
+
   /** Deletes rows older than `days` days. Returns how many. */
   purgeOlderThan(days: number): number {
     const cutoff = new Date(this.clock.now().getTime() - days * DAY_MS).toISOString();

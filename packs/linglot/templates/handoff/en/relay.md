@@ -1,0 +1,1 @@
+{{from}} says: “{{text}}”

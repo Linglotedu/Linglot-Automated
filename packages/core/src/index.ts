@@ -11,6 +11,7 @@ export * from "./settings/settings.js";
 export * from "./settings/machine-config.js";
 export * from "./settings/core-migrations.js";
 export * from "./channel/channel.js";
+export * from "./media/store.js";
 export * from "./channel/takeover.js";
 export * from "./channel/reasons.js";
 export * from "./channel/sign-in-limit.js";

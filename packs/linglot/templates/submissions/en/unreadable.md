@@ -1,0 +1,1 @@
+I could not read the homework photos just sent. Please take them again (good light, the page straight) and send them here.

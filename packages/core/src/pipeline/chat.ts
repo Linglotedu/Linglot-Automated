@@ -34,7 +34,7 @@ export function registerChatSettings(registry: SettingsRegistry): void {
     fields: {
       enabled: { labelVi: "Vinh trò chuyện xã giao (chào hỏi, cảm ơn, hỏi thăm)", labelEn: "Vinh makes small talk (greetings, thanks, how are you)", edit: "page" },
       cooldownSeconds: { labelVi: "Mỗi nhóm, hai câu trò chuyện cách nhau ít nhất (giây)", labelEn: "In one chat, at least this long between two small-talk replies (seconds)", edit: "page" },
-      dailyPerThread: { labelVi: "Mỗi nhóm, số câu trò chuyện tối đa trong một ngày", labelEn: "In one chat, most small-talk replies per day", edit: "page" },
+      dailyPerThread: { labelVi: "Mỗi nhóm nhân viên hoặc tin riêng, số câu trò chuyện tối đa trong một ngày (nhóm phụ huynh: mục Trả lời phụ huynh)", labelEn: "In one staff chat or DM, most small-talk replies per day (family groups: see Answers to families)", edit: "page" },
       maxChars: { labelVi: "Độ dài tối đa của một câu trò chuyện (ký tự)", labelEn: "Longest small-talk reply (characters)", edit: "page" },
     },
   });

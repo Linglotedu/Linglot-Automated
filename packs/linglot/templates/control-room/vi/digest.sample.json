@@ -7,4 +7,6 @@
   "skippedLines": [{ "vi": "B1.7: nhắc hạn nộp bài thứ Bảy, đáng lẽ lúc 17:00 19/12", "en": "B1.7: Saturday homework deadline reminder, due at 17:00 on 19/12" }],
   "sheetLines": [{ "vi": "B2.2: bản nháp ghi vào tab “GV CHÍNH” (Buổi 12)", "en": "B2.2: draft for tab “GV CHÍNH” (Buổi 12)" }],
   "unreachableLines": [{ "vi": "Chị Vy (từ 18/12)", "en": "Chị Vy (since 18/12)" }],
-  "meetingLines": [{ "vi": "Họp ngày 20/12", "en": "Meeting of 20/12" }] }
+  "meetingLines": [{ "vi": "Họp ngày 20/12", "en": "Meeting of 20/12" }],
+  "unansweredLines": [{ "vi": "B2.2: 2 tin phụ huynh chưa được trả lời kịp (GV Cô Lan)", "en": "B2.2: 2 parent messages not answered in time (GV Cô Lan)" }],
+  "lateWorkLines": [{ "vi": "B2.2: Phạm Minh Hiền nộp muộn Workbook (09:00 20/12); lý do gia đình báo: “Em nộp muộn vì hôm qua mất mạng ạ”", "en": "B2.2: Phạm Minh Hiền handed in Workbook late (09:00 20/12); reason the family gave: “Em nộp muộn vì hôm qua mất mạng ạ”" }] }
