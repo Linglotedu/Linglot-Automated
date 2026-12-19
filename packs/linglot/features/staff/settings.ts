@@ -12,5 +12,5 @@ export type StaffSettings = z.infer<typeof staffSettingsSchema>;
 
 export const STAFF_DEFAULTS: StaffSettings = {
   reachabilityAt: "08:00",
-  defaultHours: { from: "08:00", to: "21:30" },
+  defaultHours: { from: "06:00", to: "23:30" },
 };

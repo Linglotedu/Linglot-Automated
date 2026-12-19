@@ -65,7 +65,7 @@ export function nextVnTime(from: Date, weekday: VnWeekday, hm: string): Date {
 }
 
 /** True from `start` (inclusive) to `end` (exclusive) on the Vietnam clock; the range may cross midnight. */
-export function inQuietHours(d: Date, start = "21:30", end = "07:00"): boolean {
+export function inQuietHours(d: Date, start = "23:30", end = "06:00"): boolean {
   const s = parseHm(start);
   const e = parseHm(end);
   const p = vnParts(d);

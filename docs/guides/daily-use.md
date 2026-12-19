@@ -206,7 +206,7 @@ Trial phase: messages go to the test group only.
 
 "Bot status", "Trạng thái" or "Tình hình bot" work too.
 
-When something is waiting, the bot adds a line for each, for example "Waiting for approval: #A3.", "1 broadcast held for the morning: 2 group(s), sending at 07:00 22/12.", "Broadcast in progress: 3/10 group(s) have received it." and "Sending is stopped (since 14:05 21/12)…". No such line means nothing is waiting.
+When something is waiting, the bot adds a line for each, for example "Waiting for approval: #A3.", "1 broadcast held for the morning: 2 group(s), sending at 06:00 22/12.", "Broadcast in progress: 3/10 group(s) have received it." and "Sending is stopped (since 14:05 21/12)…". No such line means nothing is waiting.
 
 ### Asking what was sent today
 
@@ -264,7 +264,7 @@ Instead of class codes you can write "all main groups" (or "tất cả nhóm ch�
 
 **Trial phase.** For now the bot may only send to the test group. If you address class groups, the preview still shows everything, but on approval the bot answers "Trial phase: messages go to the test group only. This message was not sent." To try it for real, type `Send to groups test group: The bot is testing this afternoon.`
 
-**Late in the day.** Between 21:30 and 07:00 the bot sends nothing to groups with parents and students. If an approval comes too late, the bot says "There is not enough time to finish sending before 21:30, so I am holding the approved message and will start sending at 07:00. Type "cancel held" if it should not go out." To drop it, type `Cancel held`; the bot answers "Cancelled 1 held message(s)."
+**Late in the day.** Between 23:30 and 06:00 the bot sends nothing to groups with parents and students. If an approval comes too late, the bot says "There is not enough time to finish sending before 23:30, so I am holding the approved message and will start sending at 06:00. Type "cancel held" if it should not go out." To drop it, type `Cancel held`; the bot answers "Cancelled 1 held message(s)."
 
 A previewed message cannot be edited. To change the wording, answer "no" to cancel it and type a new command.
 

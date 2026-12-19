@@ -146,7 +146,7 @@ Nếu có tin **"Cơ sở dữ liệu có lỗi"**: không tự khôi phục, nh
 - **Tính năng đang ở mức "nháp"**: bot chỉ soạn nháp. Xem ở **Tính năng**, dòng "… bản nháp".
 - **Tính năng đang ở mức "cần duyệt"**: bot đang chờ ban quản lý trả lời mã #A trong nhóm điều hành. Sau 24 giờ không ai duyệt thì bot báo "#A… đã hết hạn, chưa có gì được gửi."
 - **Giai đoạn thử**: hiện bot chỉ gửi vào nhóm thử nghiệm. Gửi tới nhóm lớp thì bot trả lời "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi."
-- **Giờ yên lặng 21:30 đến 07:00**: bot không gửi vào nhóm có phụ huynh, học sinh. Tin đã duyệt muộn được giữ tới 07:00.
+- **Giờ yên lặng 23:30 đến 06:00**: bot không gửi vào nhóm có phụ huynh, học sinh. Tin đã duyệt muộn được giữ tới 06:00.
 - **Gõ lệnh sai chỗ hoặc thiếu quyền**: bot chỉ nghe lệnh ở nhóm điều hành, nhóm thử nghiệm và tin nhắn riêng, và chỉ từ ban quản lý.
 - **Zalo đang mất kết nối**: tin nằm chờ trong hàng đợi và được gửi khi nối lại; câu trả lời lệnh đã chờ quá 2 giờ thì bị bỏ (xem mục 2).
 - **Đồng hồ máy tính sai giờ**: bot tạm giữ tin gửi phụ huynh, học sinh, có cảnh báo "Đồng hồ máy tính bị lệch".

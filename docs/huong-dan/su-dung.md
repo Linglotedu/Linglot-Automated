@@ -210,7 +210,7 @@ Trial phase: messages go to the test group only.
 
 "Tình hình bot", "Status" hay "Bot status" cũng được.
 
-Khi có việc đang chờ, bot thêm từng dòng, ví dụ "Đang chờ duyệt: #A3.", "Đang giữ 1 tin gửi hàng loạt tới sáng: 2 nhóm, gửi lúc 07:00 22/12.", "Đang gửi hàng loạt: 3/10 nhóm đã nhận." và "Đang dừng gửi (từ 14:05 21/12)…". Không có dòng nào nghĩa là không có gì đang chờ.
+Khi có việc đang chờ, bot thêm từng dòng, ví dụ "Đang chờ duyệt: #A3.", "Đang giữ 1 tin gửi hàng loạt tới sáng: 2 nhóm, gửi lúc 06:00 22/12.", "Đang gửi hàng loạt: 3/10 nhóm đã nhận." và "Đang dừng gửi (từ 14:05 21/12)…". Không có dòng nào nghĩa là không có gì đang chờ.
 
 ### Hỏi bot đã gửi gì hôm nay
 
@@ -268,7 +268,7 @@ Cũng có thể ghi "tất cả nhóm chính" (hoặc "all main groups") hay "th
 
 **Giai đoạn thử.** Hiện nay bot chỉ được gửi vào nhóm thử nghiệm. Gửi tới nhóm lớp thì bản xem trước vẫn hiện đủ, nhưng khi duyệt bot trả lời "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi." Muốn thử thật, cô gõ `Gửi các nhóm thử nghiệm: Chiều nay bot thử gửi tin.`
 
-**Gần tối.** Từ 21:30 đến 07:00 bot không gửi vào nhóm có phụ huynh và học sinh. Nếu duyệt muộn, bot báo "Bây giờ không kịp gửi xong trước 21:30 nên em giữ tin đã duyệt, sẽ bắt đầu gửi lúc 07:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa." Muốn bỏ, cô gõ `Hủy tin giữ`; bot trả lời "Đã hủy 1 tin đang giữ."
+**Gần tối.** Từ 23:30 đến 06:00 bot không gửi vào nhóm có phụ huynh và học sinh. Nếu duyệt muộn, bot báo "Bây giờ không kịp gửi xong trước 23:30 nên em giữ tin đã duyệt, sẽ bắt đầu gửi lúc 06:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa." Muốn bỏ, cô gõ `Hủy tin giữ`; bot trả lời "Đã hủy 1 tin đang giữ."
 
 Nội dung đã xem trước thì không sửa được. Muốn đổi chữ, cô trả lời "không" để hủy rồi gõ lệnh mới.
 

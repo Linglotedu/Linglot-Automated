@@ -130,7 +130,7 @@ describe("release bundle", () => {
     expect(existsSync(join(extracted, "assets", "prompts"))).toBe(true);
     expect(existsSync(join(extracted, "assets", "templates"))).toBe(true);
     const defaults = JSON.parse(readFileSync(join(extracted, "assets", "defaults.json"), "utf8")) as Record<string, Record<string, unknown>>;
-    expect(defaults.outbox?.quietStart).toBe("21:30");
+    expect(defaults.outbox?.quietStart).toBe("23:30");
   });
 
   it("runs self-test from a copy outside the repository", () => {
