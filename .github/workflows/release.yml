@@ -101,25 +101,32 @@ jobs:
       - name: Release notes
         run: node dist/scripts/scripts/release-notes.js release/notes.md
 
+      # The installer kit (Linglot-CaiDat.zip: Cai dat Linglot.cmd, install.mjs, Node, WinSW) for a new machine or a repair.
+      # Releases are immutable once published, so the kit is built first and goes up in the same create call. A failed kit
+      # build never holds back the bot update: the release goes out without it and the last step fails the run. A SHA-256
+      # pin that is still empty (WinSW until Tri sets it) is a known pending state: a warning, no kit, no failure.
+      # Downloads are public: no token on the build.
+      - name: Build the installer
+        id: kit
+        continue-on-error: true
+        run: node dist/scripts/scripts/build-installer.js --out release/installer --skip-if-unpinned
+
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
+          KIT: ${{ steps.kit.outcome }}
         run: |
+          kit=()
+          if [ "$KIT" = success ] && [ -f release/installer/Linglot-CaiDat.zip ]; then kit=(release/installer/Linglot-CaiDat.zip); fi
           gh release create "v$VERSION" \
             "release/linglot-$VERSION-win-x64.zip" \
             "release/linglot-$VERSION-win-x64.zip.sha256" \
             release/manifest.json \
+            "${kit[@]}" \
             --target "$SHA" --title "Linglot $VERSION" --notes-file release/notes.md
 
-      # The installer kit (Linglot-CaiDat.zip: Cai dat Linglot.cmd, install.mjs, Node, WinSW) for a new machine or a repair,
-      # attached to the same release after Publish, so it never holds back the bot update. A SHA-256 pin that is still empty
-      # (WinSW until Tri sets it) is a known pending state: a warning, no kit. Any other failure fails the run.
-      # The "Installer" workflow attaches a kit to an existing release later. Downloads are public: no token on the build.
-      - name: Build the installer
-        run: node dist/scripts/scripts/build-installer.js --out release/installer --skip-if-unpinned
-
-      - name: Attach the installer
-        if: hashFiles('release/installer/Linglot-CaiDat.zip') != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "v$VERSION" release/installer/Linglot-CaiDat.zip
+      - name: Installer kit failed
+        if: steps.kit.outcome == 'failure'
+        run: |
+          echo "::error::The installer kit did not build; v$VERSION went out without Linglot-CaiDat.zip. The next release carries it once fixed."
+          exit 1
