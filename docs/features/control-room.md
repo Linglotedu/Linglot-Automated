@@ -35,7 +35,7 @@ Không phân biệt hoa thường, dấu:
 - "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng; bot nói đã hủy bao nhiêu tin.
 - "Dừng gửi" ("Stop sending"): dừng khẩn cấp, không cần duyệt. Bot hủy mọi đợt gửi hàng loạt đang chạy (báo mỗi đợt đã tới bao nhiêu nhóm) và giữ mọi tin khác trong hàng đợi; chỉ tin vào nhóm điều hành và tin nhắn riêng cho nhân viên vẫn đi (cài đặt `outbox.paused`). Tin gửi hàng loạt đang giữ tới sáng bị bỏ và được liệt kê trong câu trả lời, nên "Tiếp tục gửi" không bao giờ gửi lại chúng. Lệnh "Gửi các nhóm" bị từ chối. "Trạng thái" có dòng "Đang dừng gửi". Lệnh có tác dụng ở mọi chế độ trừ "tắt" (kể cả chế độ thử, vì tính năng khác có thể đang gửi) và luôn trả lời thành tiếng.
 - "Tiếp tục gửi" ("Resume sending"): xin ban quản lý duyệt (#A), duyệt xong thì bot gửi lại và các tin đang giữ đi tiếp. Khi bot không dừng gửi, bot nói vậy và không xin duyệt. Khi Phòng điều khiển ở chế độ thử, bot không xin duyệt được nên hướng dẫn chuyển sang "Tự động" trên Bảng điều khiển rồi gõ lại.
-- "Hướng dẫn", "Giúp", "Help".
+- "Hướng dẫn", "Giúp", "Help", hoặc "hướng dẫn <việc>" / "help <task>" (từ 19/12/2026): hướng dẫn dựng từ danh sách thao tác (lõi `guide.ts`), chỉ gồm việc người hỏi làm được ở chỗ đó; mọi nhân viên hỏi được. Hỏi tự nhiên ("Vinh ơi em làm được gì?", "làm sao để gửi thông báo cho cả lớp?") thì AI chọn lệnh này kèm chủ đề. Nơi ra lệnh và cách cư xử theo bảng quyền: [cách Vinh cư xử](../design/2026-12-19-vinh-conduct.md).
 
 **Người không có quyền.** Gõ một trong các lệnh ở nhóm điều hành hoặc nhóm thử nghiệm sẽ nhận đúng một câu từ chối lịch sự (không nhắc lại điều đã gõ, không trích dẫn tin). "Giúp" hay "Linglot, bạn làm được gì" từ người bình thường nhận phần hướng dẫn chung của bot.
 

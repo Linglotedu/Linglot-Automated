@@ -5,7 +5,7 @@ import type { MessageRef, OutgoingMessage, SentRef, ThreadKind } from "../channe
 import type { SettingsRegistry } from "../settings/settings.js";
 import type { OutboxSettings } from "./settings.js";
 import { composeParts, langOf, type LangAudience } from "../i18n/lang.js";
-import { fillPersona, personaOf } from "../i18n/persona.js";
+import { fillPersona, personaOf, type ToneAudience } from "../i18n/persona.js";
 
 /** 0 deadline-bound, 1 reply, 2 nudge, 3 digest/broadcast. */
 export type Priority = 0 | 1 | 2 | 3;
@@ -29,6 +29,11 @@ export type EnqueueOptions = {
   reaction?: { ref: MessageRef; emoji: string };
   /** Store the message as a draft whatever the feature's mode says (the command bus sets it for shadow runs). A feature that is "off" still drops it. */
   forceDraft?: boolean;
+  /**
+   * Who reads it, for the forms of address (`{{me}}`, `{{you}}`). Default: a family thread is read by a parent, any other
+   * by staff; in a direct message the reader is the thread's person (their own title, if set, is used).
+   */
+  reader?: { audience?: ToneAudience; zaloId?: string };
 };
 
 /** `partIds`: every part of a message split for length (M13), in order, when this call stored them; `id` is the first. */
@@ -123,10 +128,12 @@ export class Outbox {
   enqueue(raw: OutgoingMessage, o: EnqueueOptions): EnqueueResult {
     // The account speaks as the persona (`{{me}}`, `{{Me}}`, `{{myName}}`): filled in once, here, for every message.
     const p = personaOf(this.deps.settings);
+    const audience = o.reader?.audience ?? (this.deps.audienceOf?.(raw.threadId, raw.threadKind) === "family" ? "parent" : "staff");
+    const reader = o.reader?.zaloId ?? (raw.threadKind === "user" ? raw.threadId : undefined);
     const m: OutgoingMessage = {
       ...raw,
-      ...(raw.text !== undefined ? { text: fillPersona(raw.text, p, "vi") } : {}),
-      ...(raw.textEn !== undefined ? { textEn: fillPersona(raw.textEn, p, "en") } : {}),
+      ...(raw.text !== undefined ? { text: fillPersona(raw.text, p, "vi", audience, reader) } : {}),
+      ...(raw.textEn !== undefined ? { textEn: fillPersona(raw.textEn, p, "en", audience, reader) } : {}),
     };
     const purpose = o.purpose ?? "message";
     if (purpose === "reaction" && !o.reaction) throw new Error("A reaction needs o.reaction");

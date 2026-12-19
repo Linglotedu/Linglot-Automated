@@ -54,6 +54,8 @@ export type NaturalInput = {
   persona?: string;
   /** True when the message starts with that name or the account's ("Vinh ơi …"): a hint for the model, not a gate. */
   startsWithName?: boolean;
+  /** How to sound to this reader (`toneFor` in i18n/tone.ts), for any text the model writes. */
+  tone?: string;
 };
 
 export type AddressMode = "direct" | "named" | "strict" | "quiet";
@@ -235,7 +237,7 @@ export class NaturalResolver {
   }
 
   /** The context the model gets besides the message: the time, the role, the thread kind and the allowed actions. */
-  static context(input: Pick<NaturalInput, "roles" | "threadKind" | "mode" | "persona" | "startsWithName">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
+  static context(input: Pick<NaturalInput, "roles" | "threadKind" | "mode" | "persona" | "startsWithName" | "tone">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
     const list = actions.map((a) => {
       const desc = a.info.description ?? a.label;
       return {
@@ -253,6 +255,7 @@ export class NaturalResolver {
       `Requester role: ${input.roles.length > 0 ? input.roles.join(", ") : "none"}`,
       `Thread: ${input.threadKind}`,
       `Addressing: ${ADDRESSING[input.mode ?? "direct"]}${input.startsWithName ? "; the message starts with the name" : ""}`,
+      ...(input.tone ? [`Tone: ${input.tone}`] : []),
       `Actions (choose only from these): ${JSON.stringify(list)}`,
     ].join("\n");
   }

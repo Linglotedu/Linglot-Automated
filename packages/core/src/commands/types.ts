@@ -1,5 +1,6 @@
 import type { ZodType } from "zod";
 import type { Bi } from "../i18n/lang.js";
+import type { Reach } from "./access.js";
 
 export type Mode = "off" | "shadow" | "confirm" | "auto";
 export const MODE_ORDER: readonly Mode[] = ["off", "shadow", "confirm", "auto"];
@@ -30,7 +31,11 @@ export type PermissionRule = "scheduler" | "everyone" | `role:${string}` | `role
 /** `messageVi` is the reply; `messageEn` the same reply in English (the outbox picks the reader's language). */
 export type ActionResult = { messageVi?: string; messageEn?: string; data?: unknown };
 
-export type ActionSummary = { id: string; feature: string; descriptionVi?: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean; readOnly?: boolean };
+/** `reach`: how far the action reaches (see `commands/access.ts`); the bus always fills it in. */
+export type ActionSummary = {
+  id: string; feature: string; descriptionVi?: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean; readOnly?: boolean;
+  reach?: Reach;
+};
 
 export function actorOf(r: Requester): string {
   return r.kind === "person" ? `person:${r.zaloId}` : r.kind;
@@ -45,4 +50,8 @@ export type ActionInfo = {
   noConfirm?: boolean;
   verbatim?: string[];
   grounded?: string[];
+  /** Natural phrasings (ActionDef.examples). */
+  examples?: Bi[];
+  /** An approval (#A) is asked before it runs, in every mode. */
+  needsApproval?: boolean;
 };

@@ -6,6 +6,9 @@ import type { CommandBus } from "../commands/bus.js";
 import type { FuzzyThresholds, IntentResolver, IntentSuggestion } from "../commands/intent.js";
 import type { AddressMode, NaturalInput, NaturalOutcome } from "../commands/natural.js";
 import type { ActionSummary } from "../commands/types.js";
+import { isFamilyPlace, placeVerdict, rankOf, type Rank, type Reach } from "../commands/access.js";
+import { toneFor } from "../i18n/tone.js";
+import { needsHuman } from "./conduct.js";
 import { foldVi } from "../time/normalize-vi.js";
 import type { Requester } from "../commands/types.js";
 import type { Directory, GroupRecord } from "../directory/directory.js";
@@ -13,7 +16,7 @@ import type { CoreEvents } from "../events/types.js";
 import type { EventBus } from "../events/bus.js";
 import { loadTemplates, renderTemplate } from "../features/templates.js";
 import type { Bi } from "../i18n/lang.js";
-import { personaOf } from "../i18n/persona.js";
+import { personaOf, type ToneAudience } from "../i18n/persona.js";
 import { PARTICLES, VOCATIVES } from "../i18n/politeness.js";
 import { newCorrelationId, withCorrelation } from "../log/correlation.js";
 import type { Logger } from "../log/logger.js";
@@ -25,7 +28,8 @@ import { isExplicit, leadingName, relevance, stripLeadingName, threadClassOf, ty
 
 export type PipelineDeps = {
   archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount">>;
-  directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf">;
+  /** `memberRole` (optional): a person's role in a family group (parent, student), for the access table. */
+  directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf"> & Partial<Pick<Directory, "memberRole">>;
   events: Pick<EventBus<CoreEvents>, "emit">;
   /** Answers an open ask before observers and intents see the message. */
   asks: {
@@ -248,6 +252,8 @@ export class Pipeline {
 
     // 5. intent
     if (e.kind !== "message" || !e.text) return undefined;
+    // Money, complaints and heat in a family group are for a person: the account keeps out and alerts (vinh-conduct).
+    if (isFamilyPlace(cls) && !senderIsStaff) this.conduct(e, cls, group);
     return () => this.respond(e, cls, senderIsStaff, pinned);
   }
 
@@ -289,7 +295,11 @@ export class Pipeline {
   private async respond(e: IncomingEvent, cls: ThreadClass, senderIsStaff: boolean, pinned: Pinned): Promise<void> {
     const meId = this.d.meId();
     const settings = this.d.settings.effective<PipelineSettings>("pipeline");
-    if (!meId || !settings.replyKinds.includes(cls)) return;
+    if (!meId) return;
+    // Where the account may speak. In a family group it does not (Phase 0), yet a staff member who calls Vinh there
+    // still gets the etiquette: the rest goes by direct message, nothing is said in front of the families.
+    const voiced = settings.replyKinds.includes(cls);
+    if (!voiced && !(isFamilyPlace(cls) && senderIsStaff)) return;
     const persona = personaOf(this.d.settings);
     // The account answers to its own names and to the persona's ("Vinh"), wherever the name stands in the message.
     const names = [...new Set([...settings.names, persona.name].map((n) => foldVi(n)).filter((n) => n !== ""))];
@@ -311,6 +321,9 @@ export class Pipeline {
     if (level === "observe" && mode === undefined) return;
 
     const requester: Requester = { kind: "person", zaloId: e.senderId, threadId: e.threadId };
+    // The access layer: the person's rank from their Zalo id (roles, and their role in this group), never their name.
+    const member = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, e.senderId)?.role : undefined;
+    const rank = rankOf([...this.d.directory.rolesOf(e.senderId).map((r) => r.role), ...(member ? [member] : [])]);
     // Actions for anyone (a polite refusal) answer only a message meant for the account, or someone it knows.
     const known = level === "addressed" || this.d.directory.rolesOf(e.senderId).length > 0;
     const allowed = this.d.commands.summaries(requester).filter((a) => known || !a.addressedOnly);
@@ -349,7 +362,7 @@ export class Pipeline {
       // starting with the persona's name ("Vinh …", also a city) gets at most a "Did you mean…?".
       const lead = leadingName(e.text, me.names);
       const accountLead = lead !== undefined && lead !== foldVi(persona.name);
-      await this.answer({ e, text, cls, level, explicit, requester, allowed, names: me.names, confirmed, mode, humanHere, group, persona: persona.name, accountLead, startTyping });
+      await this.answer({ e, text, cls, level, explicit, requester, allowed, names: me.names, confirmed, mode, humanHere, group, persona: persona.name, accountLead, startTyping, rank, voiced });
     } finally {
       stopTyping?.();
     }
@@ -387,6 +400,9 @@ export class Pipeline {
     accountLead: boolean;
     /** Shows the typing bubble once a reply is sure to follow (a rule matched, or the AI found something to say). */
     startTyping: () => void;
+    rank: Rank;
+    /** The account may speak in this thread (`pipeline.replyKinds`). */
+    voiced: boolean;
   }): Promise<void> {
     const { e, text, cls, level, requester, allowed } = o;
     // While the person behind the account handles the thread, only a read-only command in the control group runs.
@@ -408,7 +424,10 @@ export class Pipeline {
     const sureAddressed = level === "addressed" && (o.mode === "direct" || o.accountLead);
     const resolver = sureAddressed ? this.d.resolver : this.d.probe;
     const intent = await resolver.resolve({ text, requester, threadKind: cls === "dm" ? "dm" : cls, allowed });
-    if (intent) return run(intent.action, intent.args, `message ${e.msgId}`);
+    if (intent) {
+      if (this.etiquette(o, intent.action, intent.args, { command: text })) return;
+      return run(intent.action, intent.args, `message ${e.msgId}`);
+    }
     if (o.humanHere && cls !== "control") return;
 
     // No rule matched. A tag, a DM or a message starting with "Linglot" gets the rules' own reply ("Did you mean…?",
@@ -424,8 +443,94 @@ export class Pipeline {
       if (handled === "fallback") o.startTyping();
       if (handled !== "fallback") return;
     }
-    if (o.humanHere) return;
+    if (o.humanHere || isFamilyPlace(cls)) return; // no help text or "Did you mean…?" in front of families
     this.answerUnknown(e, text, allowed, unknown);
+  }
+
+  /**
+   * The access table (commands/access.ts) for an action this person asked for here. True when it was handled (said
+   * privately, sent to the shared group, refused or left in silence); false when it runs here as usual.
+   */
+  private etiquette(
+    o: { e: IncomingEvent; cls: ThreadClass; allowed: ActionSummary[]; rank: Rank; voiced: boolean; group: GroupRecord | null },
+    action: string, args: unknown, how: { command: string | Bi; readBack?: "strict" | "ask" },
+  ): boolean {
+    const a = o.allowed.find((x) => x.id === action);
+    const reach: Reach = a?.reach ?? "multi";
+    const verdict = placeVerdict(o.rank, o.cls, reach);
+    if (verdict !== "run") this.d.log.info({ action, rank: o.rank, place: o.cls, reach, verdict }, "access: not handled here");
+    switch (verdict) {
+      case "run":
+        return false;
+      case "silent":
+        return true;
+      case "refuse":
+        // A read-only reply meant for anyone (the polite refusal itself) still answers.
+        if (a?.readOnly === true && a.noConfirm === true) return false;
+        this.reply(o.e, this.core("access-refuse", {}), "refuse");
+        return true;
+      case "redirect":
+        this.speak(o, this.core("access-shared", {}));
+        return true;
+      case "private":
+        void this.goPrivate(o, action, args, a, how);
+        return true;
+    }
+  }
+
+  /**
+   * Management asked for something in a family or class group: it is carried out, but nothing internal is said there.
+   * One natural line in the group (when the account may speak in it); the result, or the read-back of a command written
+   * in free words (which waits for their 'đúng' there), goes by direct message. The command runs as if typed in the
+   * direct message, so its replies and any approval stay out of the group.
+   */
+  private async goPrivate(
+    o: { e: IncomingEvent; cls: ThreadClass; voiced: boolean; group: GroupRecord | null },
+    action: string, args: unknown, a: ActionSummary | undefined, how: { command: string | Bi; readBack?: "strict" | "ask" },
+  ): Promise<void> {
+    const { e } = o;
+    const me = e.senderId;
+    const reader = { audience: "staff" as ToneAudience, zaloId: me };
+    const toMe = (text: Bi, kind: string): void => this.sendTo(me, "user", text, `${kind}:${e.msgId}`, reader);
+    // The short line is for the group; where the account does not speak, the direct message alone says it all.
+    if (o.voiced) this.speak(o, this.core("access-private", {}));
+    if (how.readBack === undefined) {
+      const outcome = await this.d.commands.run({ action, args, requester: { kind: "person", zaloId: me, threadId: me }, reason: `asked in ${o.cls} by message ${e.msgId}; handled privately` });
+      if (outcome.messageVi) toMe({ vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "private-reply");
+      return;
+    }
+    const key = `${me}\u0000${me}`;
+    this.closedAt.delete(key);
+    this.suggestions.set(key, { action, args, until: this.d.clock.now().getTime() + this.fuzzy().minutes * 60_000, ...(how.readBack === "strict" && a?.readOnly !== true ? { strict: true } : {}) });
+    toMe(this.core("access-private-confirm", { group: o.group?.name ?? e.threadId, command: how.command }), "private-confirm");
+  }
+
+  /** One etiquette line to the person: in the thread when the account may speak there, else by direct message. */
+  private speak(o: { e: IncomingEvent; voiced: boolean }, text: Bi): void {
+    const reader = { audience: "staff" as ToneAudience, zaloId: o.e.senderId };
+    if (o.voiced) this.sendTo(o.e.threadId, o.e.threadKind, text, `etiquette:${o.e.msgId}`, reader);
+    else this.sendTo(o.e.senderId, "user", text, `etiquette:${o.e.msgId}`, reader);
+  }
+
+  /** Raises an alert for a family-group message a person must answer (money, a complaint, heat). Silent in the group. */
+  private conduct(e: IncomingEvent, cls: ThreadClass, group: GroupRecord | null): void {
+    const text = e.text ?? "";
+    const where = group?.name ?? e.threadId;
+    if (asksIfAutomated(text) && (e.mentions.length > 0 || e.quote !== undefined)) {
+      this.handToHuman(e, cls, group, personaOf(this.d.settings).name);
+      return;
+    }
+    if (!needsHuman(text)) return;
+    this.d.log.info({ threadId: e.threadId }, "family message left to a person (money, complaint or heat)");
+    this.d.events
+      .emit("alert.raised", {
+        level: "warn", key: `needs-person:${e.threadId}`,
+        titleVi: "Có tin trong nhóm phụ huynh cần người trả lời",
+        detailVi: `Nhóm ${where}: tin về học phí, hoàn tiền, khiếu nại hoặc lời lẽ nặng. Tài khoản không trả lời; nhờ anh chị xem và trả lời trực tiếp.`,
+        titleEn: "A message in a family group needs a person",
+        detailEn: `Group ${where}: a message about fees, a refund, a complaint or heated words. The account did not answer; please read it and reply in person.`,
+      })
+      .catch(() => undefined);
   }
 
   /**
@@ -437,15 +542,20 @@ export class Pipeline {
    */
   private async tryNatural(
     e: IncomingEvent, requester: Requester, cls: ThreadClass, allowed: ActionSummary[], mode: AddressMode,
-    o: { names: string[]; persona: string; explicit: boolean; humanHere: boolean }, mayRun: (action: string) => boolean,
+    o: { e: IncomingEvent; cls: ThreadClass; names: string[]; persona: string; explicit: boolean; humanHere: boolean; rank: Rank; voiced: boolean; group: GroupRecord | null },
+    mayRun: (action: string) => boolean,
   ): Promise<"done" | "fallback"> {
+    const family = isFamilyPlace(cls);
     const roles = [...new Set(this.d.directory.rolesOf(e.senderId).map((r) => r.role))];
     // The model reads the whole message, name included: it judges whether the name is aimed at the person.
+    const audience: ToneAudience = o.rank === "parent" ? "parent" : o.rank === "student" ? "student" : isFamilyPlace(cls) && o.rank === "unknown" ? "parent" : "staff";
     const out = await this.d.natural?.resolve({
       text: (e.text ?? "").normalize("NFC"), roles, threadKind: cls, allowed, mode, persona: o.persona, startsWithName: leadingName(e.text, o.names) !== undefined,
+      tone: toneFor(audience, personaOf(this.d.settings), e.senderId),
     });
-    if (!out) return mode === "direct" || mode === "named" ? "fallback" : "done";
+    if (!out) return !family && (mode === "direct" || mode === "named") ? "fallback" : "done";
     if (out.kind === "none") {
+      if (family) return "done";
       if (mode === "direct") return "fallback";
       // Named and judged aimed at the account ("Vinh ơi kể chuyện cười đi"): the same reply as a tagged message.
       if (out.addressed === true && !o.humanHere) this.answerUnknown(e, stripLeadingName(e.text ?? "", o.names), allowed, { addressed: true, help: true, names: o.names });
@@ -456,6 +566,13 @@ export class Pipeline {
       return "done";
     }
     if (o.humanHere && !(out.kind === "run" && mayRun(out.action))) return "done";
+    // The access table first: the same as for a typed command; in a family group nothing else is ever said.
+    if (out.kind === "run" || out.kind === "ask" || out.kind === "confirm") {
+      const command = out.kind === "confirm" ? out.command : out.kind === "ask" ? out.label : stripLeadingName(e.text ?? "", o.names);
+      const readBack = out.kind === "confirm" ? ("strict" as const) : out.kind === "ask" ? ("ask" as const) : undefined;
+      if (this.etiquette({ ...o, allowed }, out.action, out.args, { command, ...(readBack ? { readBack } : {}) })) return "done";
+    }
+    if (family) return "done";
     const key = `${e.threadId}\u0000${e.senderId}`;
     const askOpen = this.d.asks.openFor?.(e.threadId, e.senderId) === true;
     const remember = (action: string, args: unknown, strict = false): void => {
@@ -562,10 +679,17 @@ export class Pipeline {
     return renderCore(name, data, this.d.templatesDir);
   }
 
+  /** A reply in the thread of `e`. Never in a group families read: there only the etiquette lines (`speak`) are said. */
   private reply(e: IncomingEvent, text: Bi, kind: string): void {
+    const group = e.threadKind === "group" ? this.d.directory.group(e.threadId) : null;
+    if (isFamilyPlace(threadClassOf(e, group, this.d.pinned()))) return;
+    this.sendTo(e.threadId, e.threadKind, text, kind === "reply" ? `reply:${e.msgId}` : `${kind}:${e.msgId}`);
+  }
+
+  private sendTo(threadId: string, threadKind: "user" | "group", text: Bi, key: string, reader?: { audience: ToneAudience; zaloId: string }): void {
     this.d.outbox.enqueue(
-      { threadId: e.threadId, threadKind: e.threadKind, text: text.vi, textEn: text.en },
-      { priority: 1, idempotencyKey: kind === "reply" ? `reply:${e.msgId}` : `${kind}:${e.msgId}`, feature: "core-pipeline", correlationId: `msg:${e.msgId}` },
+      { threadId, threadKind, text: text.vi, textEn: text.en },
+      { priority: 1, idempotencyKey: key, feature: "core-pipeline", correlationId: `msg:${key.slice(key.indexOf(":") + 1)}`, ...(reader ? { reader } : {}) },
     );
   }
 

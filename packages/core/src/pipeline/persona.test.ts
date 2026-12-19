@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { renderTemplate, templateVariables } from "../features/templates.js";
 import { fillPersona, PERSONA_DEFAULTS, personaSchema } from "../i18n/persona.js";
+import { toneFor } from "../i18n/tone.js";
 import { SettingsRegistry } from "../settings/settings.js";
 import { openDatabase } from "../db/database.js";
 import { migrate } from "../db/migrate.js";
@@ -41,9 +42,9 @@ describe("the persona's name", () => {
   });
 
   it("refuses a form of address or a one-letter name, in both languages", () => {
-    for (const bad of ["em", "Cô", "chị", "ơi", "dạ", "a", "bạn", "  "]) expect(personaSchema.safeParse({ name: bad, selfPronoun: "em" }).success, bad).toBe(false);
-    for (const good of ["Vinh", "Nam", "Thu Hà"]) expect(personaSchema.safeParse({ name: good, selfPronoun: "em" }).success, good).toBe(true);
-    const issue = personaSchema.safeParse({ name: "em", selfPronoun: "em" }).error?.issues[0] as { params?: { vi?: string; en?: string } } | undefined;
+    for (const bad of ["em", "Cô", "chị", "ơi", "dạ", "a", "bạn", "  "]) expect(personaSchema.safeParse({ ...PERSONA_DEFAULTS, name: bad }).success, bad).toBe(false);
+    for (const good of ["Vinh", "Nam", "Thu Hà"]) expect(personaSchema.safeParse({ ...PERSONA_DEFAULTS, name: good }).success, good).toBe(true);
+    const issue = personaSchema.safeParse({ ...PERSONA_DEFAULTS, name: "em" }).error?.issues[0] as { params?: { vi?: string; en?: string } } | undefined;
     expect(issue?.params?.vi).toContain("không dùng làm tên được");
     expect(issue?.params?.en).toContain("cannot be the name");
   });
@@ -78,12 +79,37 @@ describe("the persona tokens", () => {
   it("fill in the pronoun, its capitalised form and the name; English says I", () => {
     expect(fillPersona("{{Me}} đã gửi. Nhắn {{me}} hoặc gọi {{myName}}.", PERSONA_DEFAULTS, "vi")).toBe("Em đã gửi. Nhắn em hoặc gọi Vinh.");
     expect(fillPersona("{{Me}} sent it, ask {{myName}}.", PERSONA_DEFAULTS, "en")).toBe("I sent it, ask Vinh.");
-    expect(fillPersona("{{Me}} là {{myName}}", { name: "Nam", selfPronoun: "mình" }, "vi")).toBe("Mình là Nam");
+    expect(fillPersona("{{Me}} là {{myName}}", { ...PERSONA_DEFAULTS, name: "Nam", selfPronoun: "mình" }, "vi")).toBe("Mình là Nam");
     expect(fillPersona("{{other}} stays", PERSONA_DEFAULTS, "vi")).toBe("{{other}} stays");
   });
 
   it("pass through a template untouched and need no data", () => {
     expect(renderTemplate("{{Me}} thấy {{n}} nhóm.", { n: 2 }, "vi")).toBe("{{Me}} thấy 2 nhóm.");
     expect(templateVariables("{{Me}} thấy {{n}} nhóm, {{myName}}.")).toEqual(["n"]);
+  });
+});
+
+describe("forms of address by audience (settings persona.*)", () => {
+  it("default: em/anh-chị to staff and parents, anh/em to students; a staff member's own title wins in a DM", () => {
+    const t = "{{Me}} nhắn {{you}}. {{You}} xem giúp {{me}}.";
+    expect(fillPersona(t, PERSONA_DEFAULTS, "vi", "staff")).toBe("Em nhắn anh/chị. Anh/chị xem giúp em.");
+    expect(fillPersona(t, PERSONA_DEFAULTS, "vi", "parent")).toBe("Em nhắn anh/chị. Anh/chị xem giúp em.");
+    expect(fillPersona(t, PERSONA_DEFAULTS, "vi", "student")).toBe("Anh nhắn em. Em xem giúp anh.");
+    const p = { ...PERSONA_DEFAULTS, titles: { "u-lan": "cô" } };
+    expect(fillPersona(t, p, "vi", "staff", "u-lan")).toBe("Em nhắn cô. Cô xem giúp em.");
+    expect(fillPersona(t, p, "en", "student")).toBe("I nhắn you. You xem giúp I.");
+  });
+
+  it("refuses an address that is not a word", () => {
+    expect(personaSchema.safeParse({ ...PERSONA_DEFAULTS, studentSelf: "anh!" }).success).toBe(false);
+    expect(personaSchema.safeParse({ ...PERSONA_DEFAULTS, staffAddress: "" }).success).toBe(false);
+    expect(personaSchema.safeParse({ ...PERSONA_DEFAULTS, parentAddress: "anh/chị" }).success).toBe(true);
+  });
+
+  it("gives the AI one tone per audience, with the forms of address", () => {
+    expect(toneFor("student")).toContain('call yourself "anh" and the reader "em"');
+    expect(toneFor("student")).toContain("never mean");
+    expect(toneFor("parent")).toContain("professional");
+    expect(toneFor("staff", { ...PERSONA_DEFAULTS, titles: { x: "cô" } }, "x")).toContain('the reader "cô"');
   });
 });

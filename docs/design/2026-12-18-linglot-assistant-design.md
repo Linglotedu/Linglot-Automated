@@ -387,6 +387,10 @@ Every effect is a command:
    `permissions.ts`; e.g. a PH may ask "what is missing" only for their own child; only BQL
    may change a timetable; only the class's GV may approve its homework.) Denied → polite
    refusal or escalation.
+   *As built (19/12/2026):* each action's `permission` rules, plus the access table (who × where ×
+   reach: read, thread, class, multi, system) in `commands/access.ts`, which decides where a permitted
+   action is handled: run, carried out with the details by DM (management in family groups), sent to
+   the shared group (staff), refused, or silence. See [Vinh's conduct](2026-12-19-vinh-conduct.md).
 2. **Autonomy**: `off` → drop + log. `shadow` → render the result and post it to the
    control room as "would have sent". `confirm` → open an approval (§6.5). `auto` → run.
 3. **Idempotency**: the key is stored; a second run with the same key does nothing. This is

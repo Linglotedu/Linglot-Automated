@@ -9,6 +9,7 @@ import type { Logger } from "../log/logger.js";
 import type { TemplatesPort } from "../features/templates.js";
 import type { Bi } from "../i18n/lang.js";
 import type { ActionResult, ApproverSpec, Mode, PermissionRule, Requester } from "./types.js";
+import type { Reach } from "./access.js";
 
 export type ActionCtx = {
   /** "shadow" means: do not change anything real; `send` then stores drafts. */
@@ -68,6 +69,18 @@ export type ActionDef<A> = {
    * Leave it unset when in doubt: unset is the safe side.
    */
   readOnly?: boolean;
+  /**
+   * How far the action reaches, for the access table (`commands/access.ts`): "read" (changes and sends nothing),
+   * "thread" (only the thread it is asked in), "class" (one class's groups), "multi" (several groups or classes),
+   * "system" (sending as a whole, settings, roles). Unset: read-only → "read", own-class rules only → "class", else
+   * "multi". It decides where the action may be asked for and who may ask (see the table), on top of `permission`.
+   */
+  reach?: Reach;
+  /**
+   * Natural ways a person might ask for it, in both languages ("nhắn cả lớp B1.7 mai nghỉ"). The guide ("hướng dẫn …")
+   * shows one beside the exact command; the AI reads them too.
+   */
+  examples?: Bi[];
   /**
    * Argument names whose value must be the person's own words (a message to send). A natural-language guess must cut
    * such a value out of the message exactly as typed; when it cannot, the person is shown the exact command instead.

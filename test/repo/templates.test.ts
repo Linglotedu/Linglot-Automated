@@ -40,7 +40,7 @@ function templateRoots(): string[] {
  */
 function topLevelNames(source: string): string[] {
   const names = new Set<string>();
-  const reserved = new Set(["me", "Me", "myName"]); // the persona tokens: the outbox fills them in, they need no data
+  const reserved = new Set(["me", "Me", "myName", "you", "You"]); // the persona tokens: the outbox fills them in, they need no data
   const stack: ("each" | "if")[] = [];
   for (const m of source.matchAll(/\{\{\s*([^{}]*?)\s*\}\}/g)) {
     const tag = m[1]!;
@@ -70,7 +70,7 @@ function allNames(source: string): string[] {
       names.add(`${scope()}#${open[1]} ${open[2]}`);
       stack.push({ kind: open[1] as "each" | "if", name: open[2]! });
     } else if (/^\/(each|if)$/.test(tag)) stack.pop();
-    else if (!["me", "Me", "myName"].includes(tag)) names.add(`${scope()}${tag}`);
+    else if (!["me", "Me", "myName", "you", "You"].includes(tag)) names.add(`${scope()}${tag}`);
   }
   return [...names].sort();
 }
