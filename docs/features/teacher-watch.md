@@ -73,7 +73,9 @@ bot điền giúp từ báo cáo không.
     hai; ô người đã điền được giữ nguyên.
   - DANH SÁCH chưa có cột ngày của buổi: bot không tạo cột, tin nhắn nói rõ thiếu cột và nhờ GV tự thêm (không cần trả
     lời "ok" nếu không có gì để ghi).
-  - Tên vắng trong báo cáo không khớp chắc chắn học sinh nào của lớp: nêu tên trong tin cho GV và không ghi.
+  - Tên vắng trong báo cáo không khớp chắc chắn học sinh nào của lớp, sĩ số trong báo cáo lệch với danh sách lớp, hoặc
+    lớp có hai học sinh trùng tên: không điền cột điểm danh (nêu lý do, nhờ GV điền tay), để không ghi "có mặt" cho bạn
+    vắng. Mỗi ô ghi đúng hàng của học sinh đó trong bảng tính.
   - Lớp chưa có liên kết bảng tính, hoặc bot không đọc được (không có khóa `GOOGLE_SA_JSON`, bảng không chia sẻ): không
     nhắn GV, chỉ một dòng trong tin buổi sáng cho BQL.
 - **Link gửi sau mốc 5 phút trước giờ học**: bot ghi một sự việc cho GV của lớp "Điều 22: Gửi link Zoom muộn; Quy trình
