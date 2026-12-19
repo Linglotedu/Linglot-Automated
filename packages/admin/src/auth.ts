@@ -4,6 +4,8 @@ import { dirname } from "node:path";
 
 export const COOKIE_NAME = "lgl_admin";
 export const CSRF_COOKIE = "lgl_csrf";
+/** The sign-in and reset forms' CSRF cookie: a value no signed-in route accepts. */
+export const PRE_CSRF_COOKIE = "lgl_csrf_pre";
 const TOKEN_RE = /^[0-9a-f]{64}$/;
 
 /** Reads `data/config/admin-token`, creating it (32 random bytes, hex) when it is missing or damaged. */

@@ -1,13 +1,13 @@
 import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { ADMIN_PASSWORD_FILE as PASSWORD_FILE, ADMIN_RESET_CODE_FILE as RESET_CODE_FILE } from "@linglot/core";
 
 /**
  * The dashboard password and its one-time reset code, both in the config folder next to the admin token, both hashed
  * with scrypt and written with mode 0600. Neither is ever packed into a backup (see core backup EXCLUDED_CONFIG).
  */
-export const PASSWORD_FILE = "admin-password";
-export const RESET_CODE_FILE = "admin-reset-code";
+export { ADMIN_PASSWORD_FILE as PASSWORD_FILE, ADMIN_RESET_CODE_FILE as RESET_CODE_FILE } from "@linglot/core";
 export const SESSION_COOKIE = "lgl_session";
 export const MIN_PASSWORD = 8;
 export const MAX_PASSWORD = 200;
@@ -138,37 +138,35 @@ export function sessionValid(key: Buffer, value: string | undefined, now: Date):
 }
 
 /**
- * Failed sign-ins: 5 per address per 15 minutes, 50 in all (a spread-out guesser), then the address (or everyone)
- * waits until the oldest failure is 15 minutes old. Kept in memory: a restart forgets it, which costs a guesser a
- * restart of the bot each time, not a way in.
+ * Failed sign-ins, per address (the socket's own address: no forwarded header is trusted). After 5 failures the address
+ * waits 15 minutes, and each further failure doubles the wait (at most a day); a success, or a day without failures,
+ * forgets it. There is no limit across addresses, so a stranger can slow only themselves, never lock the owner out.
+ * Kept in memory: a restart forgets it, which costs a guesser a restart of the bot each time, not a way in.
  */
 export class LoginLimit {
-  private readonly fails = new Map<string, number[]>();
-  private all: number[] = [];
-  constructor(private readonly perAddress = 5, private readonly overall = 50, private readonly windowMs = 15 * 60_000) {}
-
-  private prune(now: number): void {
-    const since = now - this.windowMs;
-    this.all = this.all.filter((t) => t > since);
-    for (const [k, v] of this.fails) {
-      const kept = v.filter((t) => t > since);
-      if (kept.length === 0) this.fails.delete(k);
-      else this.fails.set(k, kept);
-    }
-  }
+  private readonly fails = new Map<string, { n: number; last: number }>();
+  constructor(private readonly free = 5, private readonly baseMs = 15 * 60_000, private readonly maxMs = 24 * 3600_000) {}
 
   /** When this address may try again, or undefined when it may now. */
   blockedUntil(address: string, now: Date): Date | undefined {
-    this.prune(now.getTime());
-    const mine = this.fails.get(address) ?? [];
-    const first = mine.length >= this.perAddress ? mine[mine.length - this.perAddress] : this.all.length >= this.overall ? this.all[this.all.length - this.overall] : undefined;
-    return first === undefined ? undefined : new Date(first + this.windowMs);
+    const f = this.fails.get(address);
+    if (!f) return undefined;
+    if (now.getTime() - f.last >= this.maxMs) {
+      this.fails.delete(address);
+      return undefined;
+    }
+    if (f.n < this.free) return undefined;
+    const wait = Math.min(this.maxMs, this.baseMs * 2 ** (f.n - this.free));
+    const until = f.last + wait;
+    return until > now.getTime() ? new Date(until) : undefined;
   }
 
   failed(address: string, now: Date): void {
-    const t = now.getTime();
-    this.fails.set(address, [...(this.fails.get(address) ?? []), t]);
-    this.all.push(t);
+    const f = this.fails.get(address);
+    const fresh = f === undefined || now.getTime() - f.last >= this.maxMs;
+    this.fails.set(address, { n: fresh ? 1 : f.n + 1, last: now.getTime() });
+    // Bounded memory: the oldest entries go first once there are very many addresses.
+    if (this.fails.size > 10_000) this.fails.delete(this.fails.keys().next().value as string);
   }
 
   succeeded(address: string): void {

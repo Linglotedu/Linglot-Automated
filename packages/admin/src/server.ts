@@ -4,7 +4,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { isMoved, SignInLimit, signInLimitFile, type Clock } from "@linglot/core";
 import { apiCheck, apiLauncher, apiStatus, type ApiReply } from "./api.js";
-import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, ensureToken, hostAllowed, parseCookies, safeEqual, whoamiProof } from "./auth.js";
+import { createHmac } from "node:crypto";
+import { bearerOf, COOKIE_NAME, CSRF_COOKIE, csrfFor, PRE_CSRF_COOKIE, ensureToken, hostAllowed, parseCookies, safeEqual, whoamiProof } from "./auth.js";
 import type { Page, PageCtx, PageResult } from "./ctx.js";
 import type { AdminDeps, AdminLog } from "./deps.js";
 import { html } from "./html.js";
@@ -106,9 +107,16 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   if (!adminBindAllowed(bindHost, passwords.isSet())) throw new AdminBindRefusedError(bindHost);
   const loopbackOnly = isLoopbackHost(bindHost);
   const limit = new LoginLimit();
+  const codeLimit = new LoginLimit();
   const token = ensureToken(o.tokenFile);
-  const csrf = csrfFor(token);
-  const csrfCookie = `${CSRF_COOKIE}=${csrf}; SameSite=Strict; Path=/`;
+  /** The CSRF value of a browser signed in with the token (link or cookie, this machine only): bound to the token. */
+  const tokenCsrf = csrfFor(token);
+  /** The CSRF value of a browser signed in with the password: bound to its own session, so no other browser has it. */
+  const sessionCsrf = (sessionValue: string): string => createHmac("sha256", token).update(`csrf|${sessionValue}`).digest("hex");
+  /** The sign-in and reset forms' value: before any session, and refused by every signed-in route. */
+  const preCsrf = createHmac("sha256", token).update("csrf|pre-session").digest("hex");
+  const csrfCookieOf = (value: string): string => `${CSRF_COOKIE}=${value}; SameSite=Strict; Path=/`;
+  const preCookie = `${PRE_CSRF_COOKIE}=${preCsrf}; SameSite=Strict; Path=/`;
   let port = o.port;
   const flashes: { text: T; error?: boolean }[] = [];
   const { deps, clock, log } = o;
@@ -119,14 +127,16 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     const fp = passwords.fingerprint();
     return fp === undefined ? undefined : sessionKey(token, fp);
   };
-  const sessionCookieFor = (req: IncomingMessage): string => {
+  /** A new session for this browser: its cookie and the CSRF cookie bound to it. */
+  const newSessionCookies = (req: IncomingMessage): string[] => {
     const key = currentKey();
-    if (key === undefined) return `${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`;
-    return `${SESSION_COOKIE}=${makeSession(key, clock.now())}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${secureOf(req)}`;
+    if (key === undefined) return [`${SESSION_COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0`];
+    const value = makeSession(key, clock.now());
+    return [`${SESSION_COOKIE}=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_MS / 1000}${secureOf(req)}`, csrfCookieOf(sessionCsrf(value))];
   };
 
-  const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: T, reissueCsrf: boolean, lang: UiLang, logoutCsrf?: string): void => {
-    const cookies = [...(r.cookies ?? []), ...(reissueCsrf && !r.redirect ? [csrfCookie] : [])];
+  const sendPage = (res: ServerResponse, r: PageResult, path: string, fallbackTitle: T, csrf: string, reissueCsrf: boolean, lang: UiLang, logoutCsrf?: string): void => {
+    const cookies = [...(r.cookies ?? []), ...(reissueCsrf && !r.redirect ? [csrfCookieOf(csrf)] : [])];
     if (r.redirect) {
       res.writeHead(303, { location: r.redirect, ...(cookies.length ? { "set-cookie": cookies } : {}) });
       res.end();
@@ -147,7 +157,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
 
   /** A sign-in page (no menu): the login form or the reset form, with the CSRF cookie it needs. */
   const sendBare = (res: ServerResponse, status: number, title: T, body: ReturnType<typeof loginBody>, lang: UiLang): void => {
-    text(res, status, renderPage({ title, lang, path: LOGIN_PATH, body, bare: true }), "text/html; charset=utf-8", { "set-cookie": csrfCookie });
+    text(res, status, renderPage({ title, lang, path: LOGIN_PATH, body, bare: true }), "text/html; charset=utf-8", { "set-cookie": preCookie });
   };
 
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -203,29 +213,32 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       const forgot = url.pathname === FORGOT_PATH;
       const title = forgot ? LOGIN.forgotTitle : LOGIN.title;
       const show = (status: number, error?: T, next = "/"): void =>
-        sendBare(res, status, title, forgot ? forgotBody({ lang, csrf, ...(error ? { error } : {}) }) : loginBody({ lang, csrf, next, hasPassword: passwords.isSet(), ...(error ? { error } : {}) }), lang);
+        sendBare(res, status, title, forgot ? forgotBody({ lang, csrf: preCsrf, ...(error ? { error } : {}) }) : loginBody({ lang, csrf: preCsrf, next, hasPassword: passwords.isSet(), ...(error ? { error } : {}) }), lang);
       if (method === "GET") return show(200, undefined, safeNext(url.searchParams.get("next")));
       if (method !== "POST") return text(res, 405, say1(SERVER.notSupported), "text/plain; charset=utf-8", { allow: "GET, POST" });
       const form = await readForm(req);
       if (!form) return text(res, 413, say1(SERVER.tooLarge));
-      if (!safeEqual(form.get("_csrf") ?? undefined, csrf) || !safeEqual(cookies[CSRF_COOKIE], csrf)) return text(res, 403, say1(SERVER.noCsrf));
+      if (!safeEqual(form.get("_csrf") ?? undefined, preCsrf) || !safeEqual(cookies[PRE_CSRF_COOKIE], preCsrf)) return text(res, 403, say1(SERVER.noCsrf));
       const next = safeNext(form.get("next"));
-      const blocked = limit.blockedUntil(address, clock.now());
+      // The one-time code has its own limit: it needs a secret printed on the machine, so a stranger's wrong
+      // passwords never keep the owner from using it.
+      const blocked = (forgot ? codeLimit : limit).blockedUntil(address, clock.now());
       if (blocked) return show(429, LOGIN.wait(formatVn(blocked, "vi").slice(0, 5)), next);
       if (forgot) {
         const pw = form.get("password") ?? "";
         const problem = passwordProblem(pw, form.get("again") ?? "");
         if (problem) return show(400, PASSWORD_PROBLEM[problem]);
         if (!passwords.useResetCode(form.get("code") ?? "", clock.now())) {
-          limit.failed(address, clock.now());
+          codeLimit.failed(address, clock.now());
           log.warn({ address }, "dashboard reset code refused");
           return show(401, LOGIN.badCode);
         }
         passwords.set(pw, clock.now());
+        codeLimit.succeeded(address);
         limit.succeeded(address);
         log.info({ address }, "dashboard password set with a one-time code");
         flashes.push({ text: LOGIN.saved });
-        return void (res.writeHead(303, { location: "/", "set-cookie": [sessionCookieFor(req), csrfCookie] }), res.end());
+        return void (res.writeHead(303, { location: "/", "set-cookie": newSessionCookies(req) }), res.end());
       }
       if (!passwords.isSet() || !passwords.verify(form.get("password") ?? "")) {
         limit.failed(address, clock.now());
@@ -234,7 +247,7 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       }
       limit.succeeded(address);
       log.info({ address }, "dashboard sign-in");
-      return void (res.writeHead(303, { location: next, "set-cookie": [sessionCookieFor(req), csrfCookie] }), res.end());
+      return void (res.writeHead(303, { location: next, "set-cookie": newSessionCookies(req) }), res.end());
     }
 
     // First load: ?t=<token> on a GET signs the browser in, then the token is stripped from the address.
@@ -243,14 +256,16 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       const cleaned = `/${url.pathname.replace(/^\/+/, "")}${url.search}`;
       return void (res.writeHead(303, {
         location: cleaned,
-        "set-cookie": [`${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/`, csrfCookie],
+        "set-cookie": [`${COOKIE_NAME}=${token}; HttpOnly; SameSite=Strict; Path=/`, csrfCookieOf(tokenCsrf)],
       }), res.end());
     }
     if (!viaBearer && !viaCookie && !viaSession) {
       // A person opening a page gets the sign-in form; anything else (API, a form post) the plain refusal.
-      if (!isApi && method === "GET") return sendBare(res, 401, LOGIN.title, loginBody({ lang, csrf, next: safeNext(url.pathname), hasPassword: passwords.isSet() }), lang);
+      if (!isApi && method === "GET") return sendBare(res, 401, LOGIN.title, loginBody({ lang, csrf: preCsrf, next: safeNext(url.pathname), hasPassword: passwords.isSet() }), lang);
       return text(res, 401, say1(SERVER.needToken));
     }
+    // This browser's CSRF value: bound to its session when it signed in with the password, else to the token.
+    const csrf = viaSession ? sessionCsrf(cookies[SESSION_COOKIE] ?? "") : tokenCsrf;
 
     // After a machine move the bot has stopped: the page only hands out the move file and can stop the service.
     const moved = isMoved(deps.dataDir);
@@ -322,9 +337,9 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
       tw: (x, v) => sayWith(lang, x, v),
       p: (x) => plain(lang, x),
       flash: (msg, error) => void flashes.push({ text: msg, ...(error ? { error } : {}) }),
-      auth: { passwords, limit, address, sessionCookie: () => sessionCookieFor(req) },
+      auth: { passwords, limit, address, sessionCookies: () => newSessionCookies(req) },
     };
-    sendPage(res, await handler(ctx), url.pathname, page.title, method === "GET", lang, viaSession ? csrf : undefined);
+    sendPage(res, await handler(ctx), url.pathname, page.title, csrf, method === "GET", lang, viaSession ? csrf : undefined);
   };
 
   const server: Server = createServer((req, res) => {

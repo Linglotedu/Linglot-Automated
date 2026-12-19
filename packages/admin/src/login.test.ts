@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SecretMeta, SecretStore } from "@linglot/host";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { AdminBindRefusedError, createQrHolder, PasswordStore, startAdmin, type AdminDeps, type AdminServer } from "./index.js";
-import { makeSession, sessionKey, sessionValid } from "./password.js";
+import { LoginLimit, makeSession, sessionKey, sessionValid } from "./password.js";
 
 class NoSecrets implements SecretStore {
   get(): Promise<string | undefined> {
@@ -47,12 +47,12 @@ const pair = (c: string): string => c.split(";")[0] ?? "";
 /** The CSRF cookie the sign-in page hands out (the form must echo it). */
 async function csrfFromLoginPage(host?: string): Promise<string> {
   const r = await send({ path: "/dang-nhap", ...(host ? { host } : {}) });
-  return pair(cookiesOf(r).find((c) => c.startsWith("lgl_csrf=")) ?? "").slice("lgl_csrf=".length);
+  return pair(cookiesOf(r).find((c) => c.startsWith("lgl_csrf_pre=")) ?? "").slice("lgl_csrf_pre=".length);
 }
 
 async function postForm(path: string, fields: Record<string, string>, o: { cookie?: string; headers?: Record<string, string>; host?: string } = {}): Promise<Res> {
   const csrf = await csrfFromLoginPage(o.host);
-  const cookie = [`lgl_csrf=${csrf}`, "lgl_lang=en", ...(o.cookie ? [o.cookie] : [])].join("; ");
+  const cookie = [`lgl_csrf_pre=${csrf}`, "lgl_lang=en", ...(o.cookie ? [o.cookie] : [])].join("; ");
   return send({
     method: "POST", path, body: new URLSearchParams({ _csrf: csrf, ...fields }).toString(), ...(o.host ? { host: o.host } : {}),
     headers: { cookie, "content-type": "application/x-www-form-urlencoded", ...o.headers },
@@ -87,7 +87,7 @@ describe("signing in with the dashboard password", () => {
     expect(r.status).toBe(401);
     expect(r.body).toContain("The dashboard has no password yet");
     expect(r.body).not.toContain('<nav aria-label="Main menu">');
-    expect(cookiesOf(r).some((c) => c.startsWith("lgl_csrf="))).toBe(true);
+    expect(cookiesOf(r).some((c) => c.startsWith("lgl_csrf_pre="))).toBe(true);
     expect((await login("whatever-password")).status).toBe(401);
   });
 
@@ -132,6 +132,50 @@ describe("signing in with the dashboard password", () => {
     expect(paused.body).toContain("signing in is paused until");
     await tb.clock.advance(15 * 60_000 + 1000);
     expect((await login("correct horse")).status).toBe(303);
+  });
+
+  it("a reset code still works while password sign-in is paused, and wrong codes never pause password sign-in", async () => {
+    passwords.set("correct horse", tb.clock.now());
+    await begin();
+    for (let i = 0; i < 5; i++) await login(`wrong ${i}`);
+    expect((await login("correct horse")).status).toBe(429);
+    const code = passwords.createResetCode(tb.clock.now());
+    expect((await postForm("/quen-mat-khau", { code, password: "new password 1", again: "new password 1" })).status).toBe(303);
+    for (let i = 0; i < 6; i++) await postForm("/quen-mat-khau", { code: "AAAA-AAAA", password: "new password 2", again: "new password 2" });
+    expect((await login("new password 1")).status).toBe(303);
+  });
+
+  it("each failure past five doubles the wait for that address only; a success forgets it", () => {
+    const limit = new LoginLimit();
+    const t0 = new Date("2026-12-21T00:00:00Z");
+    for (let i = 0; i < 6; i++) limit.failed("1.2.3.4", t0);
+    expect(limit.blockedUntil("1.2.3.4", t0)?.getTime()).toBe(t0.getTime() + 30 * 60_000);
+    expect(limit.blockedUntil("5.6.7.8", t0)).toBeUndefined();
+    for (let i = 0; i < 20; i++) limit.failed("1.2.3.4", t0);
+    expect(limit.blockedUntil("1.2.3.4", t0)?.getTime()).toBe(t0.getTime() + 24 * 3600_000);
+    limit.succeeded("1.2.3.4");
+    expect(limit.blockedUntil("1.2.3.4", t0)).toBeUndefined();
+  });
+
+  it("binds the CSRF value to the session: the sign-in page's value and another browser's are refused", async () => {
+    passwords.set("correct horse", tb.clock.now());
+    await begin();
+    const signIn = async (): Promise<{ cookie: string; csrf: string }> => {
+      const set = cookiesOf(await login("correct horse")).map(pair);
+      return { cookie: set.join("; "), csrf: (set.find((c) => c.startsWith("lgl_csrf=")) ?? "").slice("lgl_csrf=".length) };
+    };
+    const a = await signIn();
+    const b = await signIn();
+    expect(a.csrf).not.toBe(b.csrf);
+    const pre = await csrfFromLoginPage();
+    const change = (cookie: string, csrf: string): Promise<Res> =>
+      send({ method: "POST", path: "/cai-dat/sua", headers: { cookie, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: csrf, scope: "outbox", path: "globalPerMinute", value: "7", typed: "THAY DOI" }).toString() });
+    expect((await change(`${a.cookie}; lgl_csrf=${pre}`, pre)).status).toBe(403);
+    expect((await change(`${a.cookie.replace(a.csrf, b.csrf)}`, b.csrf)).status).toBe(403);
+    expect((await change(a.cookie, a.csrf)).status).toBe(303);
+    // The sign-in form refuses a signed-in page's value too.
+    const r = await send({ method: "POST", path: "/dang-nhap", headers: { cookie: `lgl_csrf_pre=${a.csrf}`, "content-type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ _csrf: a.csrf, password: "correct horse" }).toString() });
+    expect(r.status).toBe(403);
   });
 
   it("a new password signs every other browser out", async () => {

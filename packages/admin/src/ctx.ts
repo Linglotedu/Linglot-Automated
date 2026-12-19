@@ -25,8 +25,8 @@ export type PageAuth = {
   limit: LoginLimit;
   /** The address the request came from (the sign-in limit counts per address). */
   address: string;
-  /** A fresh session cookie for this browser, keyed to the password stored now. */
-  sessionCookie(): string;
+  /** A fresh session for this browser (its cookie and its CSRF cookie), keyed to the password stored now. */
+  sessionCookies(): string[];
 };
 
 export type PageCtx = {
