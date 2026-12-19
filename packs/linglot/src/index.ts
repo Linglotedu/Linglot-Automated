@@ -21,6 +21,10 @@ export { ClassStore, type ClassBreak, type ClassLevel, type ClassRecord, type Sl
 export { SessionCalendar, sessionsBetween, sessionIdOf, type ComputedSession, type SessionRecord, type SessionStatus } from "./domain/calendar.js";
 export { LINGLOT_EVENTS, type AssignmentKind, type LinglotEmit, type LinglotEventName, type LinglotEvents } from "./domain/events.js";
 export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
+export { WeekStore, dueDatesFor, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
+export { DEFAULT_HOURS, People, type RouteTopic, type WorkingHours } from "./domain/people.js";
+export { LapseLog, type LapseFact } from "./domain/lapses.js";
+export { STEPS_TABLE_SQL, StepLedger, type ClaimResult, type StepOutcome } from "./domain/steps.js";
 
 /** `config/defaults.yaml` beside the sources (development). In a release bundle the pack names no file and the host reads the copy that scripts/build-release.mjs puts in `assets/config/linglot.yaml`. */
 const here = dirname(fileURLToPath(import.meta.url));

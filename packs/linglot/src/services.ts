@@ -2,6 +2,9 @@ import type { AlertEvent, Broadcasts, CommandBus, Drafts, Mode, OutboxSettings, 
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
 import type { LinglotEmit } from "./domain/events.js";
+import { LapseLog } from "./domain/lapses.js";
+import { People } from "./domain/people.js";
+import { WeekStore } from "./domain/weeks.js";
 import type { RosterSource } from "./roster/sheet-source.js";
 import { GoogleSheetRoster } from "./roster/sheet-source.js";
 import { StudentStore } from "./students.js";
@@ -14,6 +17,12 @@ export type LinglotServices = {
   classes: ClassStore;
   /** The sessions of every class, generated from the timetables. */
   calendar: SessionCalendar;
+  /** The weeks of each class (plan, supplementary material) and their homework. */
+  weeks: WeekStore;
+  /** Who is staff of a class, who hears of what first (routing), and working hours. */
+  people: People;
+  /** Facts for BQL about steps done late or not at all (never an amount). */
+  lapses: LapseLog;
   /** Emits one of the pack's events (LINGLOT_EVENTS); handler failures are logged, never thrown. */
   emit: LinglotEmit;
   channel: Platform["channel"];
@@ -101,6 +110,9 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     roster,
     classes,
     calendar: new SessionCalendar({ db: platform.db, clock: platform.clock, classes, emit }),
+    weeks: new WeekStore({ db: platform.db, clock: platform.clock, emit }),
+    people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes }),
+    lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
     emit,
     channel: platform.channel,
     archive: platform.archive,
