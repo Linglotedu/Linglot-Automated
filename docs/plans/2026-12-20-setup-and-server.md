@@ -60,7 +60,7 @@ future live on a server". Today a fresh install needs a Windows installer, a das
 ### 5. Docs
 
 - Guides: "Cài đặt nhanh / Quick setup" in `huong-dan/cai-dat.md` and `guides/installation.md` (Windows and server).
-- Architecture: one paragraph each for login, setup page, container mode in `docs/design/2026-12-18-base-platform-design.md`.
+- Architecture: one paragraph each for login, setup page, container mode in `docs/architecture.md`.
 - Change notes: `kind: core` (login, setup page, server).
 
 ## Tests (lean)
