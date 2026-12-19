@@ -178,7 +178,13 @@ export class SessionCalendar {
         } else if (row.status === "superseded" && future) {
           // The timetable came back to this time: the session is planned again.
           this.db.prepare("UPDATE p_linglot_sessions SET status = 'planned', end_at = ? WHERE id = ?").run(s.endAt.toISOString(), s.id);
-        } else continue;
+        } else {
+          // Same weekday and start, new duration: a future planned session follows the timetable's end time.
+          if (row.status === "planned" && future && row.end_at !== s.endAt.toISOString()) {
+            this.db.prepare("UPDATE p_linglot_sessions SET end_at = ? WHERE id = ?").run(s.endAt.toISOString(), s.id);
+          }
+          continue;
+        }
         planned.push({ id: s.id, classId, date: s.date, startAt: s.startAt, endAt: s.endAt, status: "planned", createdAt: now });
       }
       for (const row of existing.values()) {

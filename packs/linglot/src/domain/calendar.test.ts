@@ -103,6 +103,15 @@ describe("SessionCalendar", () => {
     expect(cal.get("B2.2-2026-12-28-2000")?.status).toBe("superseded");
   });
 
+  it("moves the end of a future planned session when only the duration changes, but not of a started one", () => {
+    cal.generate("B2.2", "2026-12-21", 14);
+    t.clock.set(vnDate(2026, 12, 21, 20, 30));
+    classes.setSlots("B2.2", [{ weekday: 1, start: "20:00", durationMin: 90 }], "2026-12-21", "bql-1");
+    expect(cal.generate("B2.2", "2026-12-21", 14)).toEqual({ added: 0, superseded: 0 });
+    expect(cal.get("B2.2-2026-12-21-2000")?.endAt).toEqual(vnDate(2026, 12, 21, 21, 45));
+    expect(cal.get("B2.2-2026-12-28-2000")).toMatchObject({ status: "planned", endAt: vnDate(2026, 12, 28, 21, 30) });
+  });
+
   it("numbers sessions without the cancelled ones", () => {
     cal.generate("B2.2", "2026-12-21", 28);
     expect(all().map((s) => s.n)).toEqual([1, 2, 3, 4]);
