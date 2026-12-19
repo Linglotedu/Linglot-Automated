@@ -171,6 +171,36 @@ export class SubmissionStore {
     return { ...s, mediaIds: media };
   }
 
+  /** The times that close the class's weeks (its Saturday deadline and Sunday close). */
+  weekTimes(classId: string): WeekTimes {
+    return this.times(classId);
+  }
+
+  /**
+   * Sets which assignment a recorded submission is for, once it is known better (the vision tier read the pages). The
+   * late flag and the week it counts in are worked out again from the time it was received, as `record` does; work a GV
+   * or TA counted on time stays on time. Emits nothing (`submission.recorded` was emitted when it arrived).
+   */
+  reclassify(id: string, c: { assignmentId?: string; isoWeek: string; classifiedBy: ClassifiedBy; confidence: number }): Submission {
+    const s = this.get(id);
+    if (!s) throw new Error(`Unknown submission ${id}`);
+    const { isoWeek, late } = this.place({
+      studentId: s.studentId,
+      classId: s.classId,
+      isoWeek: c.isoWeek,
+      ...(c.assignmentId === undefined ? {} : { assignmentId: c.assignmentId }),
+      mediaIds: s.mediaIds,
+      receivedAt: s.receivedAt,
+      sourceMsgId: s.sourceMsgId,
+      classifiedBy: c.classifiedBy,
+      confidence: c.confidence,
+    });
+    this.db
+      .prepare("UPDATE p_linglot_submissions SET assignment_id = ?, for_week = ?, iso_week = ?, late = ?, classified_by = ?, confidence = ? WHERE id = ?")
+      .run(c.assignmentId ?? null, c.isoWeek, isoWeek, late && s.onTimeBy === undefined ? 1 : 0, c.classifiedBy, c.confidence, id);
+    return this.get(id) as Submission;
+  }
+
   get(id: string): Submission | undefined {
     const r = this.db.prepare("SELECT * FROM p_linglot_submissions WHERE id = ?").get(id) as SubmissionRow | undefined;
     return r ? toSubmission(r) : undefined;

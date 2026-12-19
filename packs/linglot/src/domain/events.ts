@@ -1,3 +1,5 @@
+import type { AttachmentRef } from "@linglot/core";
+
 /** Events the Linglot pack emits on the platform's bus; its features' observers may subscribe to them. */
 export const LINGLOT_EVENTS = [
   "class.changed",
@@ -10,6 +12,7 @@ export const LINGLOT_EVENTS = [
   "assignment.created",
   "lapse.observed",
   "submission.recorded",
+  "screenshot.received",
   "score.recorded",
   "notice.added",
   "week.closed",
@@ -39,6 +42,21 @@ export type LinglotEvents = {
   "lapse.observed": { personId: string; classId?: string; rule: string; subjectKey: string; coveredByBot: boolean; shadow: boolean };
   /** Homework from a student was recorded (not repeated for more pages of the same submission). `isoWeek` is the week it counts in. */
   "submission.recorded": { id: string; studentId: string; classId: string; isoWeek: string; assignmentId?: string; late: boolean; classifiedBy: "rule" | "ai" | "person" };
+  /**
+   * A student's TAK12 or shadowing result screenshot was received (the submissions feature, after the burst of photos
+   * ended): the score is read from `attachments` by scores-capture. `submissionId` is the submission it was recorded as.
+   */
+  "screenshot.received": {
+    submissionId: string;
+    studentId: string;
+    classId: string;
+    isoWeek: string;
+    kind: "k12" | "shadowing";
+    assignmentId?: string;
+    threadId: string;
+    attachments: AttachmentRef[];
+    at: Date;
+  };
   /** A score was stored or changed (a person's score is never replaced by the bot's). */
   "score.recorded": { classId: string; isoWeek: string; studentId: string; kind: AssignmentKind; source: string; level?: string; value?: number };
   /** A family member (or a stranger, kind "lead") told Vinh something a person must know. */

@@ -90,6 +90,15 @@ reminders:
     dayBeforeUntil: "Quy trình giáo viên 5; Thiết kế §3.4"
     soonBeforeMin: "Quy trình giáo viên 5"
 
+submissions:
+  burstMinutes: 2
+  minConfidence: 0.7
+  visionPages: 3
+  _source:
+    burstMinutes: "Quy trình trợ giảng 6; Thiết kế §4.1: ảnh gửi liền nhau trong 2 phút là một bài nộp"
+    minConfidence: "Thiết kế §4.1: dưới 0.7 thì nhờ AI xem ảnh"
+    visionPages: "Thiết kế §9: AI chỉ xem ảnh khi chưa chắc, ít ảnh để giữ chi phí"
+
 meetings:
   weekday: 2
   at: "21:30"

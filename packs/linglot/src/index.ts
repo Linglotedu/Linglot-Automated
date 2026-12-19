@@ -8,6 +8,7 @@ import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings
 import { meetings } from "../features/meetings/index.js";
 import { reminders } from "../features/reminders/index.js";
 import { staff } from "../features/staff/index.js";
+import { submissions } from "../features/submissions/index.js";
 import { teacherWatch } from "../features/teacher-watch/index.js";
 import { weeklyPlan } from "../features/weekly-plan/index.js";
 import { LINGLOT_EVENTS } from "./domain/events.js";
@@ -65,7 +66,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
     // classes-timetable stays last: its free-form catch-all (a class code and timetable words) is the pack's last rule, and
     // the core takes the first rule that matches in this order. A new feature goes before it.
-    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, classesTimetable],
+    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, submissions, classesTimetable],
     events: [...LINGLOT_EVENTS],
     ...(defaultsYaml ? { defaultsYaml } : {}),
     recognizeGroupKind: (name, settings) => {

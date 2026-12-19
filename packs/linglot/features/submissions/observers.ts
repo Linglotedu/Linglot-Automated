@@ -1,0 +1,14 @@
+import type { IncomingEvent, Observer } from "@linglot/core";
+import { filesOf, onMedia, type Ctx } from "./engine.js";
+
+export const submissionsObservers: Observer[] = [
+  {
+    id: "media",
+    on: "message.received",
+    filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "group" && e.fromSelf !== true && filesOf(e).length > 0,
+    handle(c, e: IncomingEvent) {
+      onMedia(c as Ctx, e);
+      return Promise.resolve();
+    },
+  },
+];

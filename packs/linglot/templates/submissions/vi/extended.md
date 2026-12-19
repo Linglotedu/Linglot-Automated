@@ -1,0 +1,1 @@
+{{name}} ơi, thầy cô cho em nộp {{what}} đến hết ngày {{until}} nhé.
