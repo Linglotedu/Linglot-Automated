@@ -236,6 +236,18 @@ describe("scores-capture: reading typed scores", () => {
       bad: [],
     });
     expect(parseEntries("An tám điểm").bad).toEqual(["An tám điểm"]);
+    expect(parseEntries("Minh 9 đ; Hà 18 / 20 điểm.").entries).toEqual([{ name: "Minh", value: 9 }, { name: "Hà", correct: 18, assigned: 20 }]);
+    expect(parseEntries("95; - 8; Minh 12345").bad).toEqual(["95", "- 8", "Minh 12345"]);
+  });
+
+  it("refuses a piece over 120 characters, and a 10,000-character line takes under 50 ms whatever its shape", () => {
+    expect(parseEntries(`${"a".repeat(121)} 9`).entries).toEqual([]);
+    for (const line of ["a".repeat(10_000), `Minh ${" ".repeat(10_000)}x`, "a1".repeat(5_000), `${"9".repeat(10_000)}/`, `${"a ".repeat(5_000)}9`, "đ".repeat(10_000)]) {
+      const t0 = performance.now();
+      const out = parseEntries(line);
+      expect(performance.now() - t0, line.slice(0, 12)).toBeLessThan(50);
+      expect(out.entries).toEqual([]);
+    }
   });
 
   it("checks each score against its kind's scale without converting", () => {

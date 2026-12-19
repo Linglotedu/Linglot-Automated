@@ -24,7 +24,26 @@ export const typedScoresSchema = z.object({
     .max(60),
 });
 
-const ENTRY = /^(?<name>.*?\p{L}.*?)\s*[:=–-]?\s*(?<num>\d+(?:[.,]\d+)?)(?:\s*\/\s*(?<of>\d+))?\s*(?:điểm|đ)?\s*\.?$/u;
+/** A piece longer than this is no "name score" pair: it is refused before any matching (no slow regex on long input). */
+export const MAX_ENTRY_CHARS = 120;
+
+/** The score at the end of a piece: "95", "9,5", "18/20", "18 / 20", followed by "điểm" or "đ" or a dot at most. */
+const SCORE_TAIL = /(?<![\d.,])(?<num>\d{1,4}(?:[.,]\d{1,3})?)(?:\s{0,3}\/\s{0,3}(?<of>\d{1,4}))?$/u;
+const UNIT_TAIL = /\s{0,3}(?:điểm|đ)?\s{0,3}\.?$/u;
+const HAS_LETTER = /\p{L}/u;
+
+/** One "name score" piece, or undefined when it is not one (too long, no score at the end, or a name with no letter). */
+function parseEntry(piece: string): Entry | undefined {
+  if (piece.length > MAX_ENTRY_CHARS) return undefined;
+  const body = piece.replace(UNIT_TAIL, "");
+  const m = SCORE_TAIL.exec(body);
+  if (!m?.groups) return undefined;
+  const name = body.slice(0, m.index).trim().replace(/[:=–-]$/u, "").trim();
+  if (!HAS_LETTER.test(name)) return undefined;
+  const num = Number((m.groups.num as string).replace(",", "."));
+  if (m.groups.of === undefined) return { name, value: num };
+  return Number.isInteger(num) ? { name, correct: num, assigned: Number(m.groups.of) } : undefined;
+}
 
 /**
  * Splits "Minh 95, An 80" (or one per line, or with ";") into entries. A decimal comma ("9,5") is kept: only a comma
@@ -33,23 +52,12 @@ const ENTRY = /^(?<name>.*?\p{L}.*?)\s*[:=–-]?\s*(?<num>\d+(?:[.,]\d+)?)(?:\s*
 export function parseEntries(text: string): { entries: Entry[]; bad: string[] } {
   const entries: Entry[] = [];
   const bad: string[] = [];
-  for (const raw of text.split(/\s*[;\n]\s*|,\s*(?=\p{L})/u)) {
+  for (const raw of text.split(/[;\n]|,(?=\s*\p{L})/u)) {
     const piece = raw.trim().replace(/[,.]$/u, "").trim();
     if (piece === "") continue;
-    const m = ENTRY.exec(piece);
-    const name = m?.groups?.name?.trim().replace(/[:=–-]$/u, "").trim();
-    if (!m?.groups || !name) {
-      bad.push(piece);
-      continue;
-    }
-    const num = Number((m.groups.num as string).replace(",", "."));
-    if (m.groups.of !== undefined) {
-      if (!Number.isInteger(num)) {
-        bad.push(piece);
-        continue;
-      }
-      entries.push({ name, correct: num, assigned: Number(m.groups.of) });
-    } else entries.push({ name, value: num });
+    const e = parseEntry(piece);
+    if (e) entries.push(e);
+    else bad.push(piece.length > MAX_ENTRY_CHARS ? `${piece.slice(0, MAX_ENTRY_CHARS)}…` : piece);
   }
   return { entries, bad };
 }
