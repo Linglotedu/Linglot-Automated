@@ -1,4 +1,3 @@
-/* eslint-disable @typescript-eslint/require-await -- stubs implement async interfaces */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
