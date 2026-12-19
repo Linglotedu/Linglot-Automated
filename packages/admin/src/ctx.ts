@@ -3,6 +3,7 @@ import type { AdminDeps, AdminLog } from "./deps.js";
 import type { Safe } from "./html.js";
 import type { SignInLimit } from "@linglot/core";
 import type { T, UiLang } from "./i18n.js";
+import type { LoginLimit, PasswordStore } from "./password.js";
 
 export type PageResult = {
   status?: number;
@@ -14,6 +15,18 @@ export type PageResult = {
   /** Sends this file as a download (`Content-Disposition: attachment`) instead of a page. */
   /** `onEnd(true)` once every byte was handed to the browser; `onEnd(false)` when the download was cut. */
   file?: { path: string; name: string; type: string; onEnd?: (complete: boolean) => void };
+  /** `Set-Cookie` values to send with the answer (a new session after a password change). */
+  cookies?: string[];
+};
+
+/** The dashboard password as the pages see it. */
+export type PageAuth = {
+  passwords: PasswordStore;
+  limit: LoginLimit;
+  /** The address the request came from (the sign-in limit counts per address). */
+  address: string;
+  /** A fresh session cookie for this browser, keyed to the password stored now. */
+  sessionCookie(): string;
 };
 
 export type PageCtx = {
@@ -35,6 +48,7 @@ export type PageCtx = {
   tw: (text: T, value: T) => Safe;
   /** A catalogue text as plain text (attributes, options), in the page's language. */
   p: (text: T) => string;
+  auth: PageAuth;
   /** Queues a message shown on the next page that is rendered. */
   flash(text: T, error?: boolean): void;
 };

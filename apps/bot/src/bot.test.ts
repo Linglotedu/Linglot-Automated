@@ -20,6 +20,7 @@ import { CHECK_REFUSAL_VI } from "./cli/check.js";
 import { DRY_RUN_REFUSED_VI } from "./cli/start.js";
 import { createQrHolder, startAdminForBot } from "./cli/admin.js";
 import { runCli } from "./cli/run.js";
+import { PasswordStore } from "@linglot/admin";
 
 const CONTROL = "g-dieu-hanh";
 const BQL = "bql-lan";
@@ -740,6 +741,18 @@ describe("command line", () => {
   beforeEach(() => {
     out = [];
     err = [];
+  });
+
+  it("admin set-password and reset-password work on the data folder from the console only", async () => {
+    const asked = ["correct horse", "correct horse"];
+    expect(await runCli(["admin", "set-password"], env({ askSecret: () => Promise.resolve(asked.shift() ?? "") }))).toBe(0);
+    const store = new PasswordStore(join(dir, "config"));
+    expect(store.verify("correct horse")).toBe(true);
+    expect(await runCli(["admin", "set-password"], env())).toBe(64);
+    expect(await runCli(["admin", "reset-password"], env())).toBe(0);
+    const code = /One-time code: ([A-Z2-9]{4}-[A-Z2-9]{4})/.exec(out.join("\n"))?.[1] ?? "";
+    expect(store.useResetCode(code, clock.now())).toBe(true);
+    expect(await runCli(["admin", "nope"], env())).toBe(64);
   });
 
   it("settings reset removes an override Tri set: through the running bot's API, or directly under the lock when none runs", async () => {

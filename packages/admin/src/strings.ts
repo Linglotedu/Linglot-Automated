@@ -748,3 +748,49 @@ export const TWIN = {
     "This backup comes from another computer, so its Zalo session was not brought over: two computers must not run one account. Switch the bot off on the old computer, then scan the QR code on the Zalo page.",
   ),
 } as const;
+
+/** Signing in to the dashboard with its password (and the one-time code printed on the machine). */
+export const LOGIN = {
+  title: t("Đăng nhập", "Sign in"),
+  heading: t("Đăng nhập Bảng điều khiển", "Sign in to the dashboard"),
+  password: t("Mật khẩu", "Password"),
+  submit: t("Đăng nhập", "Sign in"),
+  wrong: t("Mật khẩu chưa đúng. Thử lại, hoặc bấm “Quên mật khẩu?” bên dưới.", "The password is not right. Try again, or press “Forgot the password?” below."),
+  wait: (hhmm: string): T =>
+    t(`Đã sai nhiều lần nên tạm khoá đăng nhập đến ${hhmm}. Chờ rồi thử lại, hoặc dùng “Quên mật khẩu?”.`, `Too many wrong tries, so signing in is paused until ${hhmm}. Wait and try again, or use “Forgot the password?”.`),
+  noPassword: t(
+    "Bảng điều khiển chưa có mật khẩu. Trên máy chạy bot, mở Bảng điều khiển bằng biểu tượng trên màn hình nền rồi đặt mật khẩu ở mục Cài đặt, phần “Mật khẩu Bảng điều khiển”; hoặc lấy mã một lần như ở “Quên mật khẩu?”.",
+    "The dashboard has no password yet. On the bot's computer, open the dashboard with the icon on the desktop and set one under Settings, “Dashboard password”; or get a one-time code as under “Forgot the password?”.",
+  ),
+  forgotLink: t("Quên mật khẩu?", "Forgot the password?"),
+  forgotTitle: t("Đặt lại mật khẩu", "Reset the password"),
+  forgotIntro: t(
+    "Mã một lần chỉ lấy được trên chính máy chạy bot (để người ở xa không tự đặt mật khẩu được). Trên máy đó, mở cửa sổ lệnh trong thư mục bot và chạy: node bot.mjs admin reset-password (máy chủ Docker: docker compose exec linglot node bot.mjs admin reset-password). Mã có hiệu lực 15 phút, dùng một lần.",
+    "The one-time code can only be had on the bot's own computer (so nobody far away can set a password). There, open a command window in the bot's folder and run: node bot.mjs admin reset-password (Docker server: docker compose exec linglot node bot.mjs admin reset-password). The code works for 15 minutes, once.",
+  ),
+  code: t("Mã một lần", "One-time code"),
+  newPassword: t("Mật khẩu mới (ít nhất 8 ký tự)", "New password (at least 8 characters)"),
+  again: t("Nhập lại mật khẩu mới", "The new password again"),
+  current: t("Mật khẩu hiện tại", "Current password"),
+  resetSubmit: t("Đặt mật khẩu mới", "Set the new password"),
+  badCode: t("Mã chưa đúng hoặc đã hết hạn. Chạy lại lệnh trên máy để lấy mã mới.", "The code is wrong or has expired. Run the command on the computer again for a new one."),
+  short: t("Mật khẩu cần ít nhất 8 ký tự.", "The password needs at least 8 characters."),
+  long: t("Mật khẩu quá dài (tối đa 200 ký tự).", "The password is too long (200 characters at most)."),
+  mismatch: t("Hai lần nhập mật khẩu mới không giống nhau.", "The two new passwords are not the same."),
+  saved: t("Đã lưu mật khẩu mới. Mọi trình duyệt khác đã bị đăng xuất.", "The new password is saved. Every other browser has been signed out."),
+  backToLogin: t("Quay lại đăng nhập", "Back to sign in"),
+  logout: t("Đăng xuất", "Sign out"),
+  loggedOut: t("Đã đăng xuất.", "Signed out."),
+  sectionHeading: t("Mật khẩu Bảng điều khiển", "Dashboard password"),
+  sectionIntroSet: t(
+    "Có mật khẩu rồi: mở Bảng điều khiển từ bất kỳ trình duyệt nào đến được máy này và đăng nhập. Đổi mật khẩu sẽ đăng xuất mọi trình duyệt khác.",
+    "A password is set: open the dashboard from any browser that can reach this computer and sign in. Changing it signs every other browser out.",
+  ),
+  sectionIntroNone: t(
+    "Chưa có mật khẩu: chỉ mở được Bảng điều khiển bằng biểu tượng trên chính máy này. Đặt mật khẩu để mở từ máy khác hoặc khi bot chạy trên máy chủ.",
+    "No password yet: the dashboard opens only with the icon on this computer. Set a password to open it from elsewhere, or when the bot runs on a server.",
+  ),
+  change: t("Đổi mật khẩu", "Change the password"),
+  setFirst: t("Đặt mật khẩu", "Set the password"),
+  wrongCurrent: t("Mật khẩu hiện tại chưa đúng, nên chưa đổi.", "The current password is not right, so nothing changed."),
+} as const;

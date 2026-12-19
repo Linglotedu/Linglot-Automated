@@ -92,7 +92,7 @@ beforeAll(async () => {
   for (const lang of ["vi", "en", "both"]) {
     const got = new Map<string, string>();
     const c = cookieFor(lang);
-    for (const p of ["/", "/zalo", "/tinh-nang", "/cai-dat", "/bao-tri"]) got.set(p, (await fetchPage(p, c)).body);
+    for (const p of ["/", "/zalo", "/tinh-nang", "/cai-dat", "/bao-tri", "/dang-nhap", "/quen-mat-khau"]) got.set(p, (await fetchPage(p, c)).body);
     got.set("confirm update", (await fetchPage("/bao-tri/cap-nhat", c, "POST", form({}))).body);
     got.set("confirm rollback", (await fetchPage("/bao-tri/quay-lai", c, "POST", form({}))).body);
     got.set("confirm auto", (await fetchPage("/tinh-nang/doi-che-do", c, "POST", form({ feature: tb.bot.services.modes.list()[0]?.feature ?? "", mode: "auto" }))).body);

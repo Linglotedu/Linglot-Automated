@@ -6,7 +6,9 @@ import { join, perLang, same, type T } from "../i18n.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
 import { updateMachineYaml } from "../machine-yaml.js";
 import { auditSettingChange as audit, resetOverride as resetStored, SETTINGS_AUDIT_ACTION as AUDIT_ACTION } from "../settings-audit.js";
-import { COMMON, FEATURES, LAYOUT, PICK, SCOPE, SECRET_LABEL, SETTINGS as S, STATUS } from "../strings.js";
+import { COMMON, FEATURES, LAYOUT, LOGIN, PICK, SCOPE, SECRET_LABEL, SETTINGS as S, STATUS } from "../strings.js";
+import { passwordProblem } from "../password.js";
+import { PASSWORD_PROBLEM } from "./login.js";
 
 const WITH_EXPIRY = new Set(["GITHUB_READ_TOKEN"]);
 const PRIVATE_REPO_ONLY = new Set(["GITHUB_READ_TOKEN"]);
@@ -359,16 +361,66 @@ ${error ? html`<p class="fix">${t(error)}</p>` : ""}
 ${allow.length === 0 ? html`<p class="muted">${t(S.noExtra)}</p>` : html`<ul>${allow.map((a) => html`<li>${a}</li>`)}</ul>`}</details>`;
 }
 
+/** The dashboard password: set the first one, or change it (the current one is asked for). */
+function passwordSection(ctx: PageCtx): Safe {
+  const { t } = ctx;
+  const isSet = ctx.auth.passwords.isSet();
+  return html`<section id="mat-khau" class="part"><h2>${t(LOGIN.sectionHeading)}</h2>
+<p class="note">${t(isSet ? LOGIN.sectionIntroSet : LOGIN.sectionIntroNone)}</p>
+<form method="post" action="/cai-dat/mat-khau">${hiddenCsrf(ctx.csrf)}
+${isSet ? html`<label for="pwNow">${t(LOGIN.current)}</label><input id="pwNow" type="password" name="current" autocomplete="current-password">` : ""}
+<label for="pwNew">${t(LOGIN.newPassword)}</label><input id="pwNew" type="password" name="password" autocomplete="new-password">
+<label for="pwAgain">${t(LOGIN.again)}</label><input id="pwAgain" type="password" name="again" autocomplete="new-password">
+<div class="row"><button type="submit">${t(isSet ? LOGIN.change : LOGIN.setFirst)}</button></div></form></section>`;
+}
+
+/**
+ * Sets or changes the dashboard password (`back` may send the person to the setup page instead of Cài đặt). A change
+ * needs the current password, counted by the same limit as signing in; this browser gets a new session at once.
+ */
+export function savePasswordFrom(ctx: PageCtx, back: string): { redirect: string; cookies?: string[] } {
+  const { passwords, limit, address } = ctx.auth;
+  const now = ctx.clock.now();
+  if (passwords.isSet()) {
+    const blocked = limit.blockedUntil(address, now);
+    if (blocked) {
+      ctx.flash(LOGIN.wait(formatVn(blocked, "vi").slice(0, 5)), true);
+      return { redirect: back };
+    }
+    if (!passwords.verify(ctx.form.get("current") ?? "")) {
+      limit.failed(address, now);
+      ctx.flash(LOGIN.wrongCurrent, true);
+      return { redirect: back };
+    }
+  }
+  const pw = ctx.form.get("password") ?? "";
+  const problem = passwordProblem(pw, ctx.form.get("again") ?? "");
+  if (problem) {
+    ctx.flash(PASSWORD_PROBLEM[problem], true);
+    return { redirect: back };
+  }
+  passwords.set(pw, now);
+  ctx.log.info({}, "dashboard password set from the admin page");
+  ctx.flash(LOGIN.saved);
+  return { redirect: back, cookies: [ctx.auth.sessionCookie()] };
+}
+
+const savePassword: Page = {
+  title: LAYOUT.nav.settings,
+  post: (ctx) => savePasswordFrom(ctx, "/cai-dat#mat-khau"),
+};
+
 const settingsMain: Page = {
   title: LAYOUT.nav.settings,
   async get(ctx) {
     const { t } = ctx;
-    const parts: [string, T][] = [["khoa", S.partKeys], ["nhom", S.partGroups], ["nang-cao", S.advancedHeading]];
+    const parts: [string, T][] = [["khoa", S.partKeys], ["nhom", S.partGroups], ["mat-khau", LOGIN.sectionHeading], ["nang-cao", S.advancedHeading]];
     return {
       body: html`<h2>${t(LAYOUT.nav.settings)}</h2>
 <nav class="subnav" aria-label="${ctx.p(S.partsLabel)}">${parts.map(([id, label]) => html`<a href="#${id}">${t(label)}</a>`)}</nav>
 ${await keysSection(ctx)}
 <section id="nhom" class="part"><h2>${t(S.partGroups)}</h2>${await groupsSection(ctx)}${await peopleSection(ctx)}</section>
+${passwordSection(ctx)}
 ${advancedSection(ctx)}`,
     };
   },
@@ -627,4 +679,5 @@ export const settingsRoutes: Record<string, Page> = {
   "/cai-dat/sua": editSetting,
   "/cai-dat/nguoi": savePeople,
   "/cai-dat/nhom": saveGroups,
+  "/cai-dat/mat-khau": savePassword,
 };

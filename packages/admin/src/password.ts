@@ -1,0 +1,177 @@
+import { createHmac, randomBytes, randomInt, scryptSync, timingSafeEqual } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
+import { dirname, join } from "node:path";
+
+/**
+ * The dashboard password and its one-time reset code, both in the config folder next to the admin token, both hashed
+ * with scrypt and written with mode 0600. Neither is ever packed into a backup (see core backup EXCLUDED_CONFIG).
+ */
+export const PASSWORD_FILE = "admin-password";
+export const RESET_CODE_FILE = "admin-reset-code";
+export const SESSION_COOKIE = "lgl_session";
+export const MIN_PASSWORD = 8;
+export const MAX_PASSWORD = 200;
+/** A session lasts 30 days; changing the password ends every session at once. */
+export const SESSION_MS = 30 * 24 * 3600_000;
+/** A reset code printed on the machine is good for 15 minutes, once. */
+export const RESET_CODE_MS = 15 * 60_000;
+
+const SCRYPT = { N: 1 << 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 } as const;
+type Hashed = { v: 1; salt: string; hash: string; N: number; r: number; p: number; setAt: string };
+
+const hashWith = (secret: string, salt: Buffer, N: number, r: number, p: number): Buffer =>
+  scryptSync(secret.normalize("NFC"), salt, 32, { N, r, p, maxmem: SCRYPT.maxmem });
+
+function makeHash(secret: string, now: Date): Hashed {
+  const salt = randomBytes(16);
+  return { v: 1, salt: salt.toString("base64"), hash: hashWith(secret, salt, SCRYPT.N, SCRYPT.r, SCRYPT.p).toString("base64"), N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p, setAt: now.toISOString() };
+}
+
+function matches(h: Hashed, secret: string): boolean {
+  const want = Buffer.from(h.hash, "base64");
+  const got = hashWith(secret, Buffer.from(h.salt, "base64"), h.N, h.r, h.p);
+  return want.length === got.length && timingSafeEqual(want, got);
+}
+
+function readJson<X>(file: string): X | undefined {
+  try {
+    const v = JSON.parse(readFileSync(file, "utf8")) as X;
+    return typeof v === "object" && v !== null ? v : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function writePrivate(file: string, value: unknown): void {
+  mkdirSync(dirname(file), { recursive: true });
+  const tmp = `${file}.${randomBytes(4).toString("hex")}.tmp`;
+  writeFileSync(tmp, `${JSON.stringify(value)}\n`, { mode: 0o600 });
+  renameSync(tmp, file);
+}
+
+const isHashed = (h: Partial<Hashed> | undefined): h is Hashed =>
+  h !== undefined && h.v === 1 && typeof h.salt === "string" && typeof h.hash === "string" && Number.isInteger(h.N) && Number.isInteger(h.r) && Number.isInteger(h.p);
+
+/** Why a new password is refused, or undefined when it is fine. */
+export function passwordProblem(pw: string, again: string): "short" | "long" | "mismatch" | undefined {
+  if (pw.length < MIN_PASSWORD) return "short";
+  if (pw.length > MAX_PASSWORD) return "long";
+  if (pw !== again) return "mismatch";
+  return undefined;
+}
+
+/** The stored password of one config folder (`data/config`). */
+export class PasswordStore {
+  constructor(private readonly configDir: string) {}
+
+  private get file(): string {
+    return join(this.configDir, PASSWORD_FILE);
+  }
+
+  private record(): Hashed | undefined {
+    const h = readJson<Partial<Hashed>>(this.file);
+    return isHashed(h) ? h : undefined;
+  }
+
+  isSet(): boolean {
+    return this.record() !== undefined;
+  }
+
+  set(pw: string, now: Date): void {
+    writePrivate(this.file, makeHash(pw, now));
+  }
+
+  verify(pw: string): boolean {
+    const h = this.record();
+    return h !== undefined && pw.length <= MAX_PASSWORD && matches(h, pw);
+  }
+
+  /** Changes whenever the password does: part of the session key, so a new password ends every old session. */
+  fingerprint(): string | undefined {
+    return this.record()?.hash;
+  }
+
+  /** Writes a one-time reset code (hashed) and returns it for the console to print: `ABCD-EFGH`. */
+  createResetCode(now: Date): string {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    let code = "";
+    for (let i = 0; i < 8; i++) code += alphabet[randomInt(alphabet.length)];
+    const shown = `${code.slice(0, 4)}-${code.slice(4)}`;
+    writePrivate(join(this.configDir, RESET_CODE_FILE), { ...makeHash(code, now), expiresAt: new Date(now.getTime() + RESET_CODE_MS).toISOString() });
+    return shown;
+  }
+
+  /** True once for a good, unexpired code; the code is deleted when it is used or found expired. */
+  useResetCode(given: string, now: Date): boolean {
+    const file = join(this.configDir, RESET_CODE_FILE);
+    const raw = readJson<Partial<Hashed> & { expiresAt?: string }>(file);
+    const expiresAt = raw?.expiresAt;
+    const h = raw;
+    if (!isHashed(h) || typeof expiresAt !== "string") return false;
+    if (new Date(expiresAt).getTime() <= now.getTime()) {
+      rmSync(file, { force: true });
+      return false;
+    }
+    const code = given.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (code.length !== 8 || !matches(h, code)) return false;
+    rmSync(file, { force: true });
+    return true;
+  }
+}
+
+/** A signed session value: `<expiry ms>.<nonce>.<hmac>`; the key is bound to the admin token and the password hash. */
+export function sessionKey(token: string, fingerprint: string): Buffer {
+  return createHmac("sha256", token).update(`session|${fingerprint}`).digest();
+}
+
+export function makeSession(key: Buffer, now: Date): string {
+  const body = `${now.getTime() + SESSION_MS}.${randomBytes(16).toString("hex")}`;
+  return `${body}.${createHmac("sha256", key).update(body).digest("hex")}`;
+}
+
+export function sessionValid(key: Buffer, value: string | undefined, now: Date): boolean {
+  const m = /^(\d{1,16})\.([0-9a-f]{32})\.([0-9a-f]{64})$/.exec(value ?? "");
+  if (!m) return false;
+  const want = createHmac("sha256", key).update(`${m[1]}.${m[2]}`).digest();
+  const got = Buffer.from(m[3] ?? "", "hex");
+  return got.length === want.length && timingSafeEqual(got, want) && Number(m[1]) > now.getTime();
+}
+
+/**
+ * Failed sign-ins: 5 per address per 15 minutes, 50 in all (a spread-out guesser), then the address (or everyone)
+ * waits until the oldest failure is 15 minutes old. Kept in memory: a restart forgets it, which costs a guesser a
+ * restart of the bot each time, not a way in.
+ */
+export class LoginLimit {
+  private readonly fails = new Map<string, number[]>();
+  private all: number[] = [];
+  constructor(private readonly perAddress = 5, private readonly overall = 50, private readonly windowMs = 15 * 60_000) {}
+
+  private prune(now: number): void {
+    const since = now - this.windowMs;
+    this.all = this.all.filter((t) => t > since);
+    for (const [k, v] of this.fails) {
+      const kept = v.filter((t) => t > since);
+      if (kept.length === 0) this.fails.delete(k);
+      else this.fails.set(k, kept);
+    }
+  }
+
+  /** When this address may try again, or undefined when it may now. */
+  blockedUntil(address: string, now: Date): Date | undefined {
+    this.prune(now.getTime());
+    const mine = this.fails.get(address) ?? [];
+    const first = mine.length >= this.perAddress ? mine[mine.length - this.perAddress] : this.all.length >= this.overall ? this.all[this.all.length - this.overall] : undefined;
+    return first === undefined ? undefined : new Date(first + this.windowMs);
+  }
+
+  failed(address: string, now: Date): void {
+    const t = now.getTime();
+    this.fails.set(address, [...(this.fails.get(address) ?? []), t]);
+    this.all.push(t);
+  }
+
+  succeeded(address: string): void {
+    this.fails.delete(address);
+  }
+}
