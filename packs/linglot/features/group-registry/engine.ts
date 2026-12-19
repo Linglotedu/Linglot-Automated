@@ -170,21 +170,35 @@ export async function refreshMembers(ctx: Ctx, group: GroupRecord, studentName: 
   return set;
 }
 
-/** Re-reads the members of a private group when its size changed since the last look. */
-async function refreshMembersIfChanged(ctx: Ctx, groupId: string): Promise<void> {
-  const group = ctx.directory.group(groupId);
-  if (!group || group.kind !== "private" || !group.classId) return;
-  const key = `members:${groupId}`;
+/**
+ * Private groups whose members are read per look (each read is two calls to Zalo's unofficial API). After an install
+ * every private group needs one: about 100 groups would be some 200 calls in a few seconds on the production account,
+ * which risks it being flagged. A few per look (every 10 minutes) spreads them over hours.
+ */
+export const MEMBER_REFRESHES_PER_LOOK = 2;
+
+/** Re-reads the members of at most `limit` private groups whose size changed since the last look; the rest wait for the next look. */
+export async function refreshChangedMembers(ctx: Ctx, limit = MEMBER_REFRESHES_PER_LOOK): Promise<number> {
+  if (!ctx.pack.channel.status().connected) return 0;
   const store = storeOf(ctx);
-  if (store.getState(key) === String(group.memberCount)) return;
-  const studentName = (group.subjectId ? ctx.pack.students.get(group.subjectId)?.name : undefined) ?? recognizeGroup(group.name, settingsOf(ctx).names).studentName;
-  if (studentName === undefined) return;
-  try {
-    await refreshMembers(ctx, group, studentName);
+  let done = 0;
+  for (const group of ctx.directory.activeGroups()) {
+    if (done >= limit) break;
+    if (group.kind !== "private" || !group.classId) continue;
+    const key = `members:${group.zaloId}`;
+    if (store.getState(key) === String(group.memberCount)) continue;
+    const studentName = (group.subjectId ? ctx.pack.students.get(group.subjectId)?.name : undefined) ?? recognizeGroup(group.name, settingsOf(ctx).names).studentName;
+    if (studentName === undefined) continue;
+    done++;
+    try {
+      await refreshMembers(ctx, group, studentName);
+    } catch (err) {
+      ctx.log.warn({ groupId: group.zaloId, err: msgOf(err) }, "members could not be read");
+    }
+    // Recorded even after a failure, so one broken group never blocks the others; its next size change tries again.
     store.setState(key, String(group.memberCount));
-  } catch (err) {
-    ctx.log.warn({ groupId, err: msgOf(err) }, "members could not be read");
   }
+  return done;
 }
 
 // --- sync ---------------------------------------------------------------------------------------------------------
@@ -218,8 +232,8 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
     classifyOne(ctx, ctx.directory.group(g.id) as GroupRecord);
     const kind = ctx.directory.group(g.id)?.kind ?? "unknown";
     report.byKind[kind] = (report.byKind[kind] ?? 0) + 1;
-    await refreshMembersIfChanged(ctx, g.id);
   }
+  await refreshChangedMembers(ctx);
 
   const listed = new Set(groups.map((g) => g.id));
   const gone = known.filter((id) => !listed.has(id)).sort();
