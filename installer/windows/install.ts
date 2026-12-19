@@ -319,7 +319,9 @@ const NEXT_STEPS_VI = [
  */
 async function secureRoot(deps: InstallDeps, o: Options, dataDir: string, log: InstallLog): Promise<void> {
   const root = deps.root;
-  mkdirSync(dirname(root), { recursive: true }); // C:\ on a real machine; never the root itself
+  // C:\ on a real machine, never the root itself. Node on Windows refuses mkdir on a drive root even with recursive
+  // (EPERM), so only a missing parent is created.
+  if (!existsSync(dirname(root))) mkdirSync(dirname(root), { recursive: true });
   if ((await createDirWithSddl(deps.run, root, ROOT_SDDL)) === "created") {
     // Created with its rules in one call; prove nothing slipped in between the existence check and the creation.
     const fresh = async (path: string, kind: "root" | "data"): Promise<string | undefined> => {

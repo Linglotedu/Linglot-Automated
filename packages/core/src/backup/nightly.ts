@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Db } from "../db/database.js";
@@ -60,7 +61,8 @@ export function createNightlyBackup(d: NightlyDeps): { run(): Promise<{ file: st
           }
         } else {
           warnedNoPassphrase = false;
-          await mkdir(copyDir, { recursive: true });
+          // A drive root (E:\) always exists, and Node on Windows refuses mkdir on one even with recursive.
+          if (!existsSync(copyDir)) await mkdir(copyDir, { recursive: true });
           await encryptFile(file, join(copyDir, `${name}.lglbk`), pass);
           await prune(copyDir, OFFSITE_NAME, keep);
         }
