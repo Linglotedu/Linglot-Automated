@@ -102,7 +102,7 @@ describe("control-room: who may ask, and where", () => {
     const replies = textsTo(t, CONTROL);
     expect(replies).toHaveLength(2);
     for (const r of replies) {
-      expect(r).toContain("ban quản lý");
+      expect(r).toContain("anh chị quản lý");
       expect(r.toLowerCase()).not.toContain("trạng thái");
       expect(r).not.toContain("Họp");
       expect(r).not.toContain("B1.1");
@@ -563,7 +563,7 @@ describe("control-room: fix round 1", () => {
     await t.flush();
     const replies = t.channel.sent.filter((m) => m.threadId === CONTROL);
     expect(replies).toHaveLength(1);
-    expect(replies[0]?.text).toContain("ban quản lý");
+    expect(replies[0]?.text).toContain("anh chị quản lý");
     expect(replies[0]?.quote).toBeUndefined();
   });
 
@@ -620,7 +620,7 @@ describe("control-room: fix round 1", () => {
     await t.flush();
     const replies = textsTo(t, CONTROL);
     expect(replies.some((x) => x.includes("phiên bản"))).toBe(true);
-    expect(replies.some((x) => x.includes("Phòng điều khiển làm được"))).toBe(true);
+    expect(replies.some((x) => x.includes("Em giúp anh/chị được những việc này"))).toBe(true);
     expect(countRows("SELECT COUNT(*) AS n FROM asks")).toBe(1);
     await t.say(CONTROL, BQL, "#A1 ok");
     await t.run(5 * 60_000);
@@ -808,7 +808,7 @@ describe("control-room: English commands and forgiving typing", () => {
     const sent = textsTo(t, CONTROL);
     expect(sent.some((x) => x.includes("Queue:"))).toBe(true);
     expect(sent.some((x) => /Today \(\d\d\/\d\d\) I /u.test(x))).toBe(true);
-    expect(sent.some((x) => x.includes("The control room can do the following"))).toBe(true);
+    expect(sent.some((x) => x.includes("Here is what I can do for you"))).toBe(true);
     expect(sent.some((x) => x.includes("No message is being held."))).toBe(true);
   });
 

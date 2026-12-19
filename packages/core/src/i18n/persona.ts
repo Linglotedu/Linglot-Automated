@@ -19,6 +19,21 @@ const NOT_A_NAME = new Set([
 ]);
 const fold = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/giu, "d").toLowerCase().trim();
 
+/** A form of address ("em", "anh/chị", "cô"): letters, with a space or "/" between words. */
+const address = (what: { vi: string; en: string }) =>
+  z.string().max(20).superRefine((v, ctx) => {
+    if (!/^\p{L}+(?:[ /]\p{L}+)*$/u.test(v.normalize("NFC").trim())) {
+      ctx.addIssue({
+        code: "custom",
+        message: `persona: ${what.en} must be a form of address such as "em" or "anh/chị"`,
+        params: {
+          vi: `"${v}" không dùng được cho ${what.vi}: cần một cách xưng hô như “em”, “anh”, “anh/chị” (chỉ chữ cái, dấu cách hoặc “/”).`,
+          en: `"${v}" cannot be used for ${what.en}: use a form of address such as “em”, “anh” or “anh/chị” (letters, spaces or “/” only).`,
+        },
+      });
+    }
+  });
+
 export const personaSchema = z.object({
   name: z.string().max(40).superRefine((v, ctx) => {
     const letters = (v.match(/\p{L}/gu) ?? []).length;
@@ -33,20 +48,37 @@ export const personaSchema = z.object({
       });
     }
   }),
-  selfPronoun: z.string().min(1).max(20),
+  /** How the account calls itself to staff and the management. */
+  selfPronoun: address({ vi: "cách tự xưng với nhân viên", en: "the pronoun used with staff" }),
+  /** How it calls staff and the management, unless `titles` names the person's own title. */
+  staffAddress: address({ vi: "cách gọi nhân viên", en: "how staff are addressed" }),
+  parentSelf: address({ vi: "cách tự xưng với phụ huynh", en: "the pronoun used with parents" }),
+  parentAddress: address({ vi: "cách gọi phụ huynh", en: "how parents are addressed" }),
+  studentSelf: address({ vi: "cách tự xưng với học viên", en: "the pronoun used with students" }),
+  studentAddress: address({ vi: "cách gọi học viên", en: "how students are addressed" }),
+  /** A staff member's own title by Zalo id ("cô", "anh", "chị"); read-only on the page because it holds ids. */
+  titles: z.record(z.string().min(1), address({ vi: "danh xưng", en: "a title" })),
 });
 export type PersonaSettings = z.infer<typeof personaSchema>;
-export const PERSONA_DEFAULTS: PersonaSettings = { name: "Vinh", selfPronoun: "em" };
+export const PERSONA_DEFAULTS: PersonaSettings = {
+  name: "Vinh", selfPronoun: "em", staffAddress: "anh/chị", parentSelf: "em", parentAddress: "anh/chị", studentSelf: "anh", studentAddress: "em", titles: {},
+};
 export const PERSONA_SCOPE = "persona";
 
 /** The template names filled in by the outbox, not by the template's data. */
-export const PERSONA_TOKENS = ["me", "Me", "myName"] as const;
+export const PERSONA_TOKENS = ["me", "Me", "myName", "you", "You"] as const;
 
 export function registerPersonaSettings(registry: SettingsRegistry): void {
   registry.register(PERSONA_SCOPE, personaSchema, PERSONA_DEFAULTS, {
     fields: {
       name: { labelVi: "Tên người mà tài khoản Zalo trả lời thay (ví dụ Vinh)", labelEn: "Name of the staff member the Zalo account answers for (e.g. Vinh)", edit: "page" },
-      selfPronoun: { labelVi: "Tài khoản tự xưng là (ví dụ em, mình)", labelEn: "How the account refers to itself in Vietnamese (the pronoun Vinh would use)", edit: "page" },
+      selfPronoun: { labelVi: "Tự xưng với nhân viên và ban quản lý (ví dụ em)", labelEn: "Pronoun used with staff and the management (e.g. em)", edit: "page" },
+      staffAddress: { labelVi: "Gọi nhân viên là (ví dụ anh/chị)", labelEn: "How staff are addressed (e.g. anh/chị)", edit: "page" },
+      parentSelf: { labelVi: "Tự xưng với phụ huynh (ví dụ em)", labelEn: "Pronoun used with parents (e.g. em)", edit: "page" },
+      parentAddress: { labelVi: "Gọi phụ huynh là (ví dụ anh/chị)", labelEn: "How parents are addressed (e.g. anh/chị)", edit: "page" },
+      studentSelf: { labelVi: "Tự xưng với học viên (ví dụ anh)", labelEn: "Pronoun used with students (e.g. anh)", edit: "page" },
+      studentAddress: { labelVi: "Gọi học viên là (ví dụ em)", labelEn: "How students are addressed (e.g. em)", edit: "page" },
+      titles: { labelVi: "Danh xưng riêng của từng nhân viên (cô, anh, chị), theo Zalo", labelEn: "Each staff member's own title (cô, anh, chị), by Zalo id", edit: "readonly" },
     },
   });
 }
@@ -62,10 +94,34 @@ export function personaOf(settings: Pick<SettingsRegistry, "effective">): Person
 
 const cap = (s: string): string => s.charAt(0).toLocaleUpperCase("vi") + s.slice(1);
 
-/** Fills the persona tokens of a text the account says. Only the three exact tokens change; nothing else is touched. */
-export function fillPersona(text: string, p: PersonaSettings, lang: "vi" | "en"): string {
+/** Who reads a message, for the forms of address: staff and the management, a parent, or a student. */
+export type ToneAudience = "staff" | "parent" | "student";
+
+/**
+ * How the account calls itself and the reader. `zaloId`: the reader, when known (a direct message): a staff member's
+ * own title (`titles`) wins over the default.
+ */
+export function addressFor(p: PersonaSettings, audience: ToneAudience, zaloId?: string): { self: string; other: string } {
+  switch (audience) {
+    case "parent":
+      return { self: p.parentSelf, other: p.parentAddress };
+    case "student":
+      return { self: p.studentSelf, other: p.studentAddress };
+    default:
+      return { self: p.selfPronoun, other: (zaloId !== undefined ? p.titles[zaloId] : undefined) ?? p.staffAddress };
+  }
+}
+
+/**
+ * Fills the persona tokens of a text the account says: `{{me}}`/`{{Me}}` (self), `{{you}}`/`{{You}}` (the reader) per
+ * audience (default staff), and `{{myName}}`. Only these exact tokens change. English says "I" and "you".
+ */
+export function fillPersona(text: string, p: PersonaSettings, lang: "vi" | "en", audience: ToneAudience = "staff", zaloId?: string): string {
   if (!text.includes("{{")) return text;
-  const me = lang === "en" ? "I" : p.selfPronoun;
-  const Me = lang === "en" ? "I" : cap(p.selfPronoun);
-  return text.replaceAll("{{me}}", me).replaceAll("{{Me}}", Me).replaceAll("{{myName}}", p.name);
+  const a = addressFor({ ...PERSONA_DEFAULTS, ...p }, audience, zaloId);
+  const me = lang === "en" ? "I" : a.self;
+  const Me = lang === "en" ? "I" : cap(a.self);
+  const you = lang === "en" ? "you" : a.other;
+  const You = lang === "en" ? "You" : cap(a.other);
+  return text.replaceAll("{{me}}", me).replaceAll("{{Me}}", Me).replaceAll("{{you}}", you).replaceAll("{{You}}", You).replaceAll("{{myName}}", p.name);
 }

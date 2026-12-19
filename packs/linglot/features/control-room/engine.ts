@@ -29,8 +29,8 @@ export const settingsOf = (ctx: Ctx): ControlRoomSettings => ctx.settings.get<Co
 
 /** Said to anyone without the BQL or admin role. It never repeats what they asked for. */
 export const REFUSAL: Bi = {
-  vi: "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé.",
-  en: "Only the management can do this. Please ask someone in the management team.",
+  vi: "Dạ việc này {{me}} cần anh chị quản lý giao mới làm được ạ. {{You}} nhắn anh chị quản lý giúp {{me}} nhé.",
+  en: "I can only do this when the management asks. Please check with someone in the management.",
 };
 export const WRONG_PLACE: Bi = {
   vi: "Lệnh này chỉ dùng trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho {{me}} nhé.",

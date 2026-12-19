@@ -178,7 +178,7 @@ It runs only when the same person replies `correct` (or `đúng`, `dạ đúng`,
 
 **"Are you a bot?"** If someone sincerely asks whether they are talking to a machine or a person, the automated side does not answer. It stays silent and raises an alert (Telegram, the morning message): "Someone asked whether the messages are automated. Please ask Vinh to answer in person: <group name>." so Vinh answers himself. "Who are you?" is still answered as Vinh.
 
-**How the account speaks.** It speaks as Vinh: it says "em" (Vietnamese) or "I" and signs as Vinh, and never calls itself a bot. Change the name or the form of address under **Settings**, scope "persona" ("Name of the staff member the Zalo account answers for", "How the account refers to itself in Vietnamese (the pronoun Vinh would use)"). While the account prepares an answer to someone who called it, Zalo shows "typing…".
+**How the account speaks.** It speaks as Vinh: it says "em" (Vietnamese) or "I" and signs as Vinh, and never calls itself a bot. Change the name or the forms of address under **Settings**, scope "persona": the name ("Name of the staff member the Zalo account answers for") and the forms of address per reader: staff ("Pronoun used with staff and the management", default "em"; "How staff are addressed", default "anh/chị"), parents ("em" / "anh/chị") and students ("anh" / "em"). A staff member's own title (for example "cô") is set by Tri. While the account prepares an answer to someone who called it, Zalo shows "typing…".
 
 ### Asking how the bot is doing
 
@@ -272,25 +272,51 @@ A previewed message cannot be edited. To change the wording, answer "no" to canc
 
 ### Seeing what the bot can do
 
-Type `Help` (or "Hướng dẫn", "Giúp"). The bot lists its commands, Vietnamese first:
+Type `Help` (or "Hướng dẫn", "Giúp"), or ask in plain words: "Vinh ơi em làm được gì?", "what can you do?". Vinh
+lists what **the person asking** can do there (up to 6 tasks, one line each with an example), Vietnamese first:
 
 ```
-Phòng điều khiển làm được các việc sau (dành cho ban quản lý):
+Em giúp cô được những việc này:
 …
 
-The control room can do the following (for the management):
-- "Status": see how I am running.
-- "What was sent today" or "What was sent today class B1.7": see how many messages went out.
-- "Send to groups B1.7, B2.2: message" or "Send to groups all main groups: message": I show a preview, and it is sent only after the management replies "ok" with the #A code.
-- Every morning at 07:30 I post a summary in this group.
-- "Cancel held": drop approved messages that are being held until the morning.
-- "Stop sending": stop at once every message I am sending (a running broadcast included), except messages to this group. No approval needed.
-- "Resume sending": let me send again after a stop; the management must approve.
+Here is what I can do for you:
+- Status: “status”
+- What was sent today: “what was sent today”
+- Send to groups: “send to groups B1.7: message”
+…
+Ask “help Status” for the details of one. Plain words work too.
 ```
+
+Ask about one task (`help stop sending`, "how do I send a notice to a class?") and Vinh says what it does, the exact
+wording, a natural example, what happens next (read-back waiting for "correct", an #A code the management approves)
+and where it works. Teachers, assistants and other staff can ask too; each sees only what they may use. Features added
+later appear in the guide by themselves.
 
 ### People outside the management
 
-If someone without the right gives a command (and addresses the bot), the bot answers with one sentence (in both languages): "Only the management can do this. Please ask someone in the management team." To give that person the right, open **Settings**, **People and roles**. That part also lists people who still hold the management role but have left the control group (marked "no longer in the control group"): untick and press **Save roles** to take the role away. Leaving the Zalo group does not remove the role by itself.
+If someone without the right gives a command in the control group (and addresses Vinh), Vinh answers with one sentence
+(in both languages): "I can only do this when the management asks. Please check with someone in the management." In
+class and family groups Vinh does not answer anyone without the right. Rights follow the Zalo account, never the display
+name: someone who renames themselves "Thu Hà" gets nothing. To give that person the right, open **Settings**, **People
+and roles**. That part also lists people who still hold the management role but have left the control group (marked "no
+longer in the control group"): untick and press **Save roles** to take the role away. Leaving the Zalo group does not
+remove the role by itself.
+
+### How Vinh behaves
+
+Details: [how Vinh behaves](../design/2026-12-19-vinh-conduct.md).
+
+- **The management may give commands anywhere**: the control group, a direct message, even a class or family group.
+  In a group with parents Vinh still does it, but never reads the command back, shows an #A code or says anything
+  internal in front of them: the details (the result, or the read-back waiting for "correct") come by direct message.
+  Where Vinh may speak in that group, he says one line: "Dạ vâng ạ, em nhắn cô chi tiết nhé."
+- **Teachers, assistants, staff**: give commands in the control group (or the staff group for their own class's work).
+  Questions that only read are fine by direct message. Something that changes or sends, asked by direct message or in a
+  class group, gets a gentle "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
+- **Parents and students**: their messages are not commands. A message about fees, refunds, complaints, or heated words
+  in a family group gets no answer from Vinh; an alert asks a person to reply. #A/#G codes never appear in family groups.
+- **Tone**: easy-going with staff; polite and professional with parents; firm with students, with a light tease now and
+  then, never about grades or weaknesses in front of others.
 
 ## Answering #A codes (approvals)
 

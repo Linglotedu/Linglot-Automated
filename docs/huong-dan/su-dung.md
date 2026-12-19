@@ -182,7 +182,7 @@ Chỉ khi chính người đã viết trả lời `đúng` (hoặc `dạ đúng`
 
 **"Em là bot à?"** Nếu có người hỏi thật lòng mình đang nói chuyện với máy hay người, phần tự động không trả lời. Nó im lặng và gửi cảnh báo (Telegram, tin buổi sáng): "Có người hỏi có phải tin tự động không. Nhờ anh Vinh trả lời trực tiếp: <tên nhóm>." để Vinh tự trả lời. Hỏi "em là ai" thì vẫn được trả lời như Vinh.
 
-**Cách tài khoản xưng hô.** Tài khoản nói như Vinh: xưng "em" và ký tên Vinh, không bao giờ tự gọi là "bot". Đổi tên hay cách xưng ở **Cài đặt**, mục "persona" ("Tên người mà tài khoản Zalo trả lời thay", "Tài khoản tự xưng là"). Trong lúc tài khoản chuẩn bị trả lời người vừa gọi, Zalo hiện "đang soạn tin…".
+**Cách tài khoản xưng hô.** Tài khoản nói như Vinh: xưng "em" và ký tên Vinh, không bao giờ tự gọi là "bot". Đổi tên hay cách xưng ở **Cài đặt**, mục "persona": tên ("Tên người mà tài khoản Zalo trả lời thay") và cách xưng hô theo người đọc: với nhân viên ("Tự xưng với nhân viên và ban quản lý", mặc định "em"; "Gọi nhân viên là", mặc định "anh/chị"), với phụ huynh ("em" / "anh/chị") và với học viên ("anh" / "em"). Cách gọi riêng từng nhân viên (ví dụ "cô") do Tri đặt. Trong lúc tài khoản chuẩn bị trả lời người vừa gọi, Zalo hiện "đang soạn tin…".
 
 ### Hỏi tình hình bot
 
@@ -276,26 +276,48 @@ Nội dung đã xem trước thì không sửa được. Muốn đổi chữ, c�
 
 ### Xem bot làm được gì
 
-Cô gõ `Hướng dẫn` (hoặc "Giúp", "Help"). Bot trả lời danh sách các lệnh, tiếng Việt trước:
+Cô gõ `Hướng dẫn` (hoặc "Giúp", "Help"), hay hỏi tự nhiên "Vinh ơi em làm được gì?". Vinh liệt kê những việc **chính
+người hỏi** làm được ở chỗ đó (tối đa 6 việc, mỗi việc một dòng kèm ví dụ), ví dụ:
 
 ```
-Phòng điều khiển làm được các việc sau (dành cho ban quản lý):
-- "Trạng thái": xem em đang chạy thế nào.
-- "Đã gửi gì hôm nay" hoặc "Đã gửi gì hôm nay lớp B1.7": xem số tin đã gửi.
-- "Gửi các nhóm B1.7, B2.2: nội dung" hoặc "Gửi các nhóm tất cả nhóm chính: nội dung": em đưa bản xem trước, ban quản lý trả lời "ok" kèm mã #A thì mới gửi.
-- Mỗi sáng 07:30 em gửi một tin tóm tắt vào nhóm này.
-- "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng.
-- "Dừng gửi": dừng ngay mọi tin em đang gửi (kể cả đợt gửi hàng loạt đang chạy), trừ tin vào nhóm này. Không cần duyệt.
-- "Tiếp tục gửi": cho em gửi trở lại sau khi đã dừng; cần ban quản lý duyệt.
-
-The control room can do the following (for the management):
-- "Status": see how I am running.
+Em giúp cô được những việc này:
+- Trạng thái: “trạng thái”
+- Đã gửi gì hôm nay: “đã gửi gì hôm nay”
+- Gửi các nhóm: “gửi các nhóm B1.7: nội dung”
 …
+Cô hỏi “hướng dẫn Trạng thái” để em chỉ chi tiết nhé. Viết tự nhiên cũng được ạ.
 ```
+
+Hỏi về một việc (`hướng dẫn dừng gửi`, "làm sao để gửi thông báo cho cả lớp?"), Vinh trả lời việc đó làm gì, cách gõ
+đúng, một ví dụ viết tự nhiên, sau đó thế nào (đọc lại chờ "đúng", mã #A cần ban quản lý duyệt) và dùng được ở đâu.
+Giáo viên, trợ giảng và nhân viên khác cũng hỏi được; mỗi người chỉ thấy việc mình làm được. Tính năng mới thêm sau
+tự hiện trong hướng dẫn.
 
 ### Người không phải ban quản lý
 
-Nếu một người không có quyền gõ lệnh (và gọi bot), bot trả lời đúng một câu (kèm tiếng Anh): "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé." Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**. Phần này cũng liệt kê người còn quyền ban quản lý mà đã rời nhóm điều khiển (ghi "không còn trong nhóm điều khiển"): bỏ dấu rồi bấm **Lưu vai trò** để lấy lại quyền. Rời nhóm Zalo không tự mất quyền.
+Nếu một người không có quyền gõ lệnh trong nhóm điều hành (và gọi Vinh), Vinh trả lời đúng một câu (kèm tiếng Anh):
+"Dạ việc này em cần anh chị quản lý giao mới làm được ạ. Anh/chị nhắn anh chị quản lý giúp em nhé." Trong nhóm lớp và
+nhóm phụ huynh, Vinh không trả lời ai không có quyền. Quyền xét theo tài khoản Zalo, không theo tên hiển thị: ai đổi
+tên thành "Thu Hà" cũng không có quyền gì. Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**.
+Phần này cũng liệt kê người còn quyền ban quản lý mà đã rời nhóm điều khiển (ghi "không còn trong nhóm điều khiển"):
+bỏ dấu rồi bấm **Lưu vai trò** để lấy lại quyền. Rời nhóm Zalo không tự mất quyền.
+
+### Vinh cư xử thế nào
+
+Chi tiết: [cách Vinh cư xử](../design/2026-12-19-vinh-conduct.md) (tiếng Anh).
+
+- **Ban quản lý ra lệnh ở đâu cũng được**: nhóm điều hành, nhắn riêng, kể cả nhóm lớp hay nhóm phụ huynh. Trong nhóm
+  có phụ huynh, Vinh vẫn làm, nhưng không đọc lại lệnh, không đưa mã #A và không nói chuyện nội bộ trước mặt phụ
+  huynh: chi tiết (kết quả, hay câu đọc lại chờ "đúng") Vinh nhắn riêng cho cô. Khi Vinh được phép nói trong nhóm đó,
+  Vinh chỉ nói một câu "Dạ vâng ạ, em nhắn cô chi tiết nhé."
+- **Giáo viên, trợ giảng, nhân viên**: ra lệnh trong nhóm điều hành (hoặc nhóm nhân viên cho việc của lớp mình). Hỏi
+  xem thông tin thì nhắn riêng cũng được. Việc thay đổi hay gửi đi mà nhắn riêng hoặc gõ trong nhóm lớp thì Vinh nhắc
+  nhẹ: "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
+- **Phụ huynh và học viên**: tin của họ không phải lệnh. Tin về học phí, hoàn tiền, khiếu nại hay lời lẽ nặng trong
+  nhóm phụ huynh: Vinh không trả lời và báo để một người trả lời trực tiếp. Mã #A/#G không bao giờ hiện trong nhóm
+  phụ huynh.
+- **Giọng nói**: với nhân viên thân thiện, dễ chịu; với phụ huynh lịch sự, chuyên nghiệp; với học viên nghiêm nhưng
+  thỉnh thoảng trêu nhẹ, không bao giờ chê điểm hay điểm yếu trước người khác.
 
 ## Trả lời mã #A (duyệt)
 

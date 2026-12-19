@@ -17,6 +17,7 @@ const needCtx = (c: { feature?: unknown }): Ctx => {
 
 export const statusAction = defineAction({
   id: "control.status",
+  examples: [{ vi: "Vinh ơi mọi thứ ổn không em", en: "how is everything running?" }],
   feature: FEATURE_ID,
   description: { vi: "Cho biết tình hình của Linglot: kết nối Zalo, tin đang chờ, tin đã gửi, có đang dừng gửi không.", en: "Shows how Linglot is doing: Zalo connection, messages waiting, messages sent, whether sending is stopped." },
   readOnly: true,
@@ -33,6 +34,7 @@ export const statusAction = defineAction({
 
 export const sentTodayAction = defineAction({
   id: "control.sentToday",
+  examples: [{ vi: "hôm nay gửi mấy tin rồi em", en: "how many messages went out today?" }],
   feature: FEATURE_ID,
   grounded: ["classId"],
   description: { vi: "Liệt kê những tin Linglot đã gửi hôm nay (bao nhiêu tin, gửi đi đâu), cho tất cả hoặc cho một lớp.", en: "Lists what Linglot sent today (how many messages, where), for all classes or one class." },
@@ -48,19 +50,27 @@ export const sentTodayAction = defineAction({
   },
 });
 
+/**
+ * The guide ("hướng dẫn", "Vinh ơi em làm được gì?", "làm sao để gửi thông báo cho cả lớp?"): built from the action
+ * registry for this person here (core `guide`), so every feature's commands appear as soon as they are declared. Open to
+ * every staff role; each sees only what they may use.
+ */
 export const helpAction = defineAction({
   id: "control.help",
   feature: FEATURE_ID,
-  description: { vi: "Hướng dẫn: các lệnh Linglot hiểu và cách gõ.", en: "Help: the commands Linglot understands and how to type them." },
+  description: {
+    vi: "Hướng dẫn: những việc người hỏi làm được, hoặc chi tiết một việc (cách gõ, ví dụ, ai duyệt, dùng ở đâu). topic: việc hay tính năng người hỏi muốn biết, bằng lời của họ (bỏ trống để xem tổng quát).",
+    en: "How to use the account: what the asker can do, or the details of one task (how to type it, an example, who approves, where it works). topic: the task or feature they ask about, in their words (empty for the overview).",
+  },
+  examples: [{ vi: "Vinh ơi em làm được gì?", en: "what can you do?" }, { vi: "làm sao để gửi thông báo cho cả lớp?", en: "how do I send a notice to a class?" }],
   readOnly: true,
-  args: z.object({ nonce }),
-  permission: [...PERMISSION],
+  args: z.object({ topic: z.string().max(200).optional(), nonce }),
+  permission: ["role:bql", "role:admin", "role:chuyen_mon", "role:gv", "role:ta", "role:staff"],
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run(actx) {
+  run(actx, a) {
     const ctx = needCtx(actx);
-    if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
-    return Promise.resolve(answer(actx, render(ctx, "help", {})));
+    return Promise.resolve(answer(actx, ctx.guide(actx.requester, { ...(a.topic ? { topic: a.topic } : {}), self: "control.help" })));
   },
 });
 
@@ -80,6 +90,8 @@ export const refuseAction = defineAction({
 
 export const cancelHeldAction = defineAction({
   id: "control.cancelHeld",
+  reach: "system",
+  examples: [{ vi: "bỏ hết mấy tin đang giữ đi em", en: "drop the held messages" }],
   feature: FEATURE_ID,
   description: { vi: "Hủy mọi tin đang được giữ lại (chờ giờ yên lặng qua hoặc chờ gửi sau), để chúng không bao giờ được gửi.", en: "Cancels every message being held back (waiting for quiet hours to end or for later), so they are never sent." },
   args: z.object({ nonce }),
@@ -104,6 +116,8 @@ export const cancelHeldAction = defineAction({
  */
 export const broadcastAction = defineAction({
   id: "control.broadcast",
+  reach: "multi",
+  examples: [{ vi: "nhắn lớp B1.7 là mai cả lớp nghỉ học nhé", en: "tell class B1.7 there is no class tomorrow" }],
   feature: FEATURE_ID,
   description: {
     vi: "Gửi một thông báo của người quản lý tới một hoặc nhiều nhóm lớp (bản xem trước vào nhóm điều hành chờ duyệt trước khi gửi). targets: các lớp/nhóm, cách nhau bằng dấu phẩy; text: đúng nguyên văn lời cần gửi.",
@@ -198,6 +212,8 @@ export const broadcastSendAction = defineAction({
  */
 export const stopSendingAction = defineAction({
   id: "control.stopSending",
+  reach: "system",
+  examples: [{ vi: "Vinh tạm dừng hết đi", en: "pause everything" }],
   feature: FEATURE_ID,
   description: { vi: "Dừng ngay mọi việc gửi tin của Linglot (dừng khẩn cấp), hủy các đợt gửi đang chạy.", en: "Stops all of Linglot's sending at once (emergency stop) and cancels running broadcasts." },
   args: z.object({ nonce }),
@@ -217,6 +233,8 @@ export const stopSendingAction = defineAction({
 /** "Tiếp tục gửi" / "resume sending", step one: says when nothing is stopped; otherwise asks for the approval of step two. */
 export const resumeSendingAction = defineAction({
   id: "control.resumeSending",
+  reach: "system",
+  examples: [{ vi: "cho gửi lại đi em", en: "start sending again" }],
   feature: FEATURE_ID,
   description: { vi: "Cho Linglot gửi tin trở lại sau khi đã dừng gửi (cần ban quản lý duyệt).", en: "Lets Linglot send again after sending was stopped (needs the management's approval)." },
   args: z.object({ nonce }),

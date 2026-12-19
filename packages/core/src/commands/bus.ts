@@ -12,6 +12,7 @@ import { AuditLog } from "./audit.js";
 import type { Bi } from "../i18n/lang.js";
 import type { ModeRegistry } from "./modes.js";
 import { isPermitted, mayAttempt } from "./permissions.js";
+import { reachOf } from "./access.js";
 import { actorOf, type ActionInfo, type ActionResult, type ActionSummary, type ApproverSpec, type Requester } from "./types.js";
 
 /** What the workflow engine (Task 16) provides: opens an approval and later vouches that it was approved. */
@@ -108,7 +109,7 @@ export class CommandBus {
       .filter((a) => a.internal !== true && mayAttempt(a.permission, requester, this.deps.directory))
       .map((a) => ({
         id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}), ...(a.noConfirm ? { noConfirm: true } : {}),
-        ...(a.readOnly ? { readOnly: true } : {}),
+        ...(a.readOnly ? { readOnly: true } : {}), reach: reachOf(a),
       }));
   }
 
@@ -119,7 +120,8 @@ export class CommandBus {
     return {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
       ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
-      ...(a.grounded ? { grounded: [...a.grounded] } : {}),
+      ...(a.grounded ? { grounded: [...a.grounded] } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
+      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}),
     };
   }
 
@@ -176,7 +178,7 @@ export class CommandBus {
 
     const classId = def.scope?.(args);
     if (!isPermitted(def.permission, cmd.requester, classId, this.deps.directory)) {
-      return this.failBeforeRun(cmd, correlationId, "denied", { vi: "Bạn chưa có quyền thực hiện việc này.", en: "You do not have permission to do this." });
+      return this.failBeforeRun(cmd, correlationId, "denied", { vi: "Dạ việc này {{me}} chưa làm theo lời {{you}} được ạ. {{You}} nhờ anh chị quản lý giúp {{me}} nhé.", en: "Sorry, I cannot do this one for you. Please ask someone in the management." });
     }
 
     const key = `${def.id}:${def.idempotencyKey(args)}`;

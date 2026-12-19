@@ -74,8 +74,8 @@ const commands: RuleIntent[] = [
   {
     action: "control.help",
     feature: FEATURE_ID,
-    patterns: [/^\s*(huong dan|giup|help)[\s.?!]*$/],
-    args: () => ({ nonce: randomUUID() }),
+    patterns: [/^\s*(huong dan|giup|help)[\s.?!]*$/, /^\s*(?:huong dan|help)\s+(?<topic>.+?)[\s.?!]*$/],
+    args: (m, text) => ({ ...(m.groups?.topic ? { topic: cutOriginal(m, text, 1) } : {}), nonce: randomUUID() }),
     label: { vi: "Hướng dẫn", en: "Help" },
     example: { vi: "hướng dẫn", en: "help" },
     triggers: ["huong dan", "giup", "help"],

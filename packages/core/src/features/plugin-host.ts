@@ -7,6 +7,8 @@ import { ModeRegistry } from "../commands/modes.js";
 import { RuleIntentResolver } from "../commands/intent.js";
 import { registerCommandSettings } from "../commands/settings.js";
 import { MODE_ORDER } from "../commands/types.js";
+import { placeOf, rankOf } from "../commands/access.js";
+import { buildGuide } from "../commands/guide.js";
 import { openDatabase, type Db } from "../db/database.js";
 import { createdTables, lintAdditive, lintFeatureTables } from "../db/additive-lint.js";
 import { migrate, MigrationError, type Migration } from "../db/migrate.js";
@@ -433,6 +435,15 @@ export class PluginHost {
       ai: p.ai,
       ask: this.modalAsk(id),
       directory: p.directory,
+      guide: (r, o) => {
+        const person = r.kind === "person";
+        return buildGuide({
+          allowed: p.commands.summaries(r), info: (x) => p.commands.info(x), intent: (x) => p.intents.info(x),
+          rank: person ? rankOf(p.directory.rolesOf(r.zaloId).map((x) => x.role)) : "admin",
+          place: person ? placeOf(r.threadId, r.zaloId, p.directory.group(r.threadId), p.pinned()) : "control",
+          ...(o?.topic ? { topic: o.topic } : {}), ...(o?.self ? { self: o.self } : {}), templatesDir: join(p.assetsRoot, "templates"),
+        });
+      },
       schedule,
       settings: { get: <T,>(classId?: string) => p.settings.effective<T>(id, classId) },
       log,
