@@ -4,6 +4,7 @@ import { vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { byPersonOf, FEATURE_ID, markByPerson, modeOf, POST_KEY_PREFIX, statsDay, statsTimes, statsWeekAt, type Ctx, type StatKind } from "./engine.js";
 import type { WeeklyStatsSettings } from "./settings.js";
+import { DEFAULT_THRESHOLDS, matchStudent, type RosterName } from "../../src/matching.js";
 
 /** The active class whose main group (its 1-1 group for a 1-1 class) this text was posted in by a staff member of the class. */
 function staffClassOf(ctx: Ctx, e: IncomingEvent): ClassRecord | undefined {
@@ -20,22 +21,48 @@ const STATS_WORDS = /\bthong ke\b|\bweekly stats\b|\bhomework stats\b/u;
 /** A score or level a stats row carries: 9.5, 18/20, a level of the scales, or ✅ / ❌. */
 const SCORE = /\d+(?:[.,]\d+)?(?:\s*\/\s*\d+)?|\b(?:rat tot|hoan thanh|chua hoan thanh|chua nop|da nop|day du|so sai|cau tha|excellent|complete|missing)\b|✅|❌/u;
 /** "1. Lê An: …", "Lê An - …", "Lê An | …", "Lê An<tab>…": a name, then a separator, then the cells. */
-const ROW = /^\s*(?:\d+\s*[.)]\s*)?[^\d\s:|\t–-][^:|\t–]*?(?:\s[-–]\s|[:|\t])(?<cells>.*)$/u;
+const ROW = /^\s*(?:\d+\s*[.)]\s*)?(?<name>[^\d\s:|\t–-][^:|\t–]*?)(?:\s[-–]\s|[:|\t])(?<cells>.*)$/u;
+/** A longer line is no student's row (and is never matched). */
+const MAX_ROW_CHARS = 400;
+
+const tokens = (s: string): string[] => foldVi(s).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== "");
+
+/** The student of the roster a row's name is: a close match of the full name, or the end of exactly one student's name ("An", "Đức Minh"). */
+function rosterStudent(name: string, roster: RosterName[]): string | undefined {
+  const m = matchStudent(name, roster);
+  if (m.id !== undefined && m.score >= DEFAULT_THRESHOLDS.apply) return m.id;
+  const typed = tokens(name);
+  if (typed.length === 0) return undefined;
+  const tails = roster.filter((r) => {
+    const full = tokens(r.name);
+    return typed.length <= full.length && typed.every((t, i) => full[full.length - typed.length + i] === t);
+  });
+  return tails.length === 1 ? tails[0]?.id : undefined;
+}
 
 /**
  * The week's stats table: the words "thống kê" (not the Friday "thống kê tạm thời"), "weekly stats" or "homework stats", and
- * at least `minRows` lines after them that read as a student's row (a name, a separator, a score or level). A line that only
- * talks about the stats ("cô đang duyệt thống kê", "thống kê tuần này có gì sai không") is not the table.
+ * at least `minRows` lines after them that read as a student's row (a name, a separator, a score or level). With `roster`,
+ * each row must name a different student of the class: the evidence that a person really posted the table. A line that only
+ * talks about the stats ("cô đang duyệt thống kê", "đã gửi thống kê rồi") is not the table.
  */
-export function looksLikeStats(text: string, minRows = 2): boolean {
+export function looksLikeStats(text: string, minRows = 2, roster?: RosterName[]): boolean {
   const lines = text.split(/\r?\n/u).map((l) => foldVi(l));
   const head = lines.findIndex((l) => STATS_WORDS.test(l));
   if (head < 0 || lines.some((l) => /\bthong ke tam thoi\b/u.test(l))) return false;
-  const rows = lines.slice(head + 1).filter((l) => {
-    const cells = ROW.exec(l)?.groups?.cells;
-    return cells !== undefined && SCORE.test(cells);
-  });
-  return rows.length >= Math.max(1, minRows);
+  const students = new Set<string>();
+  let rows = 0;
+  for (const l of lines.slice(head + 1)) {
+    if (l.length > MAX_ROW_CHARS) continue;
+    const g = ROW.exec(l)?.groups;
+    if (g?.cells === undefined || !SCORE.test(g.cells)) continue;
+    rows++;
+    if (roster) {
+      const id = rosterStudent(g.name ?? "", roster);
+      if (id !== undefined) students.add(id);
+    }
+  }
+  return (roster ? students.size : rows) >= Math.max(1, minRows);
 }
 
 /**
@@ -48,7 +75,10 @@ export function onGroupText(ctx: Ctx, e: IncomingEvent): void {
   if (modeOf(ctx) === "off") return;
   const cls = staffClassOf(ctx, e);
   // A 1-1 class has one student, so one row is the whole table; a group class needs two.
-  if (!cls || e.kind !== "message" || !e.text || !looksLikeStats(e.text, cls.kind === "one_to_one" ? 1 : 2)) return;
+  if (!cls || e.kind !== "message" || !e.text) return;
+  // Evidence, not words: the header and rows naming students of this class (one row for a 1-1 class, two for a group).
+  const roster = ctx.pack.students.list(cls.id).map((s) => ({ id: s.id, name: s.name }));
+  if (!looksLikeStats(e.text, cls.kind === "one_to_one" ? 1 : 2, roster)) return;
   const week = statsWeekAt(e.at);
   const set = ctx.settings.get<WeeklyStatsSettings>(cls.id);
   const { deadline } = statsTimes(set, week);

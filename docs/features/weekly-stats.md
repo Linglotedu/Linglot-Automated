@@ -15,7 +15,8 @@ tính cho tuần sau.
   (chỉ nhóm riêng đã được người xác nhận).
 - **Ban quản lý**: 11:45 quyết định khi GV chưa duyệt; nhận cảnh báo khi thống kê không được đăng; hỏi `stats.status`.
 - **TA người, GV**: nếu tự đăng bảng thống kê trong nhóm chính sáng thứ 2 thì Vinh không đăng nữa (chữ "thống kê" kèm ít
-  nhất hai dòng tên và điểm, một dòng với lớp 1-1; tin chỉ nhắc tới thống kê không tính), và ban quản lý nhận cảnh báo ai đã đăng.
+  nhất hai dòng điểm của hai học viên có trong danh sách lớp, một dòng với lớp 1-1; tin chỉ nhắc tới thống kê như "đã gửi
+  thống kê rồi", hay bảng có tên không thuộc lớp, không tính). Vinh ghi lại ai đã đăng, và ban quản lý nhận cảnh báo một lần.
 
 ## Khi nào chạy
 

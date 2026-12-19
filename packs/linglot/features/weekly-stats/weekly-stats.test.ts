@@ -251,6 +251,11 @@ describe("weekly-stats: the Monday stats", () => {
     await t.say(MG, GV, "Thống kê bài tập tuần này của lớp:\n1. Lê An: Workbook 9.5 · K12 20/20\n2. Đỗ Đức Minh: K12 17/20");
     await t.flush();
     expect(byPersonAlerts(t)).toEqual([`stats-by-person:${CLASS}:${WEEK}`]);
+    // Who posted is recorded; a second table the same morning tells BQL nothing more.
+    expect(t.bot.services.db.prepare('SELECT "by" FROM f_weekly_stats_by_person').all()).toEqual([{ by: GV }]);
+    await t.say(MG, GV, "Thống kê bài tập tuần này (sửa):\n1. Lê An: Workbook 9.5\n2. Đỗ Đức Minh: K12 17/20");
+    await t.flush();
+    expect(t.bot.services.alerts.digestItems(new Date(0)).filter((a) => a.key.startsWith("stats-by-person:"))).toHaveLength(1);
     await until(t, 28, 12, 5);
     await dm(t, `${code ?? ""} ok`);
     await t.flush();
@@ -265,6 +270,9 @@ describe("weekly-stats: the Monday stats", () => {
     const [code] = codes(t, GV);
     await t.say(MG, GV, "Cô đang duyệt thống kê, các con chờ chút nhé");
     await t.say(MG, GV, "Thống kê tuần này có gì sai không các con?\nCô gửi lúc 10 giờ");
+    await t.say(MG, GV, "Cô đã gửi thống kê rồi nhé");
+    // A table whose rows name nobody of the class is no evidence either.
+    await t.say(MG, GV, "Thống kê tuần này:\n1. Nguyễn Văn Tèo: Workbook 9\n2. Bùi Thị Na: K12 18/20");
     await t.flush();
     expect(byPersonAlerts(t)).toEqual([]);
     await dm(t, `${code ?? ""} ok`);
@@ -301,6 +309,13 @@ describe("weekly-stats: pieces", () => {
     expect(looksLikeStats("Thống kê tuần 16\nAn - WB 9 | K12 Rất tốt\nMinh - WB 8 | K12 Hoàn thành")).toBe(true);
     expect(looksLikeStats("Thống kê tuần 16\nAn: K12 18/20", 2)).toBe(false);
     expect(looksLikeStats("Thống kê tuần 16\nAn: K12 18/20", 1)).toBe(true);
+    // With the roster, each row must name a different student of the class.
+    const roster = [{ id: "s1", name: "Lê An" }, { id: "s2", name: "Đỗ Đức Minh" }, { id: "s3", name: "Trần Thu Hà" }];
+    expect(looksLikeStats(`THỐNG KÊ BÀI TẬP TUẦN 16\n${TABLE}`, 2, roster)).toBe(true);
+    expect(looksLikeStats("Thống kê tuần 16\nAn - WB 9 | K12 Rất tốt\nĐức Minh - WB 8", 2, roster)).toBe(true);
+    expect(looksLikeStats("Thống kê tuần 16\nAn - WB 9\nAn - K12 Rất tốt", 2, roster)).toBe(false);
+    expect(looksLikeStats("Thống kê tuần 16\nTèo - WB 9\nNa - WB 8", 2, roster)).toBe(false);
+    expect(looksLikeStats("đã gửi thống kê rồi", 1, roster)).toBe(false);
   });
 
   it("the typed commands read the class, the column, and the name and value word for word", () => {
