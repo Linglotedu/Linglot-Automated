@@ -41,6 +41,20 @@ export function lastUsedRow(rows: string[][]): number {
   return 0;
 }
 
+/**
+ * The first row of an append, from the `updatedRange` of the response ("'TAB'!A7:B8" or "TAB!A7"). Throws when the
+ * range is missing, unreadable or does not span exactly `count` rows: the caller must not write by a guessed row.
+ */
+export function appendedFirstRow(updatedRange: string | undefined, count: number): number {
+  const m = /^\$?[A-Z]+\$?(\d+)(?::\$?[A-Z]+\$?(\d+))?$/.exec(updatedRange?.slice(updatedRange.lastIndexOf("!") + 1) ?? "");
+  const first = Number(m?.[1]);
+  const last = m?.[2] === undefined ? first : Number(m[2]);
+  if (!m || last - first + 1 !== count) {
+    throw new Error(`Google Sheets không báo đúng chỗ đã thêm dòng (${updatedRange ?? "không có"}) / Google Sheets did not report where the append put the rows (${updatedRange ?? "none"})`);
+  }
+  return first;
+}
+
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 
 /** A tab name quoted for an A1 range: 'KẾ HOẠCH', with a quote doubled. */
@@ -117,11 +131,12 @@ export class GoogleSheetsClient implements SheetsPort {
   async append(sheetId: string, tab: string, rows: (string | number)[][]): Promise<{ firstRow: number }> {
     // The range starts below every used row, so the rows Sheets inserts can never land between existing rows.
     const start = lastUsedRow(await this.read(sheetId, tab)) + 1;
-    await this.call(
+    const res = await this.call<{ updates?: { updatedRange?: string } }>(
       `${SHEETS}/${encodeURIComponent(sheetId)}/values/${encodeURIComponent(`${quoted(tab)}!A${start}`)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`,
       { majorDimension: "ROWS", values: rows.map((r) => r.map((v) => (typeof v === "number" ? "" : v))) },
     );
-    const firstRow = start;
+    // Where Sheets actually put the rows: lower than `start` if the tab changed since the read. Never guess.
+    const firstRow = appendedFirstRow(res.updates?.updatedRange, rows.length);
     // Numbers go in afterwards with their format: an inserted row takes the format of the row above it.
     const numbers: SheetCell[] = [];
     rows.forEach((r, i) => r.forEach((v, j) => typeof v === "number" && numbers.push({ a1: a1Of(firstRow + i, j + 1), value: v })));

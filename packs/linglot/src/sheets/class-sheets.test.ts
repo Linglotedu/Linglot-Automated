@@ -1,4 +1,4 @@
-import type { AlertEvent } from "@linglot/core";
+import type { AlertEvent, Mode } from "@linglot/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
@@ -11,6 +11,7 @@ let t: DomainDb;
 let fake: FakeSheets;
 let alerts: AlertEvent[];
 let sheets: ClassSheets;
+let modes: Record<string, Mode>;
 
 beforeEach(() => {
   t = domainDb();
@@ -19,7 +20,8 @@ beforeEach(() => {
   classes.upsert("B1.7", {}, "bql-1");
   fake = new FakeSheets({ [SHEET]: sandboxSheet("B2.2") });
   alerts = [];
-  sheets = new ClassSheets({ port: fake, db: t.db, clock: t.clock, classes, alert: (e) => alerts.push(e) });
+  modes = {};
+  sheets = new ClassSheets({ port: fake, db: t.db, clock: t.clock, classes, alert: (e) => alerts.push(e), modeOf: (f) => modes[f] ?? "auto" });
 });
 afterEach(() => t.close());
 
@@ -184,5 +186,46 @@ describe("ClassSheets queue", () => {
     await sheets.retry();
     expect(fake.writes.length).toBe(writes);
     expect(alerts).toHaveLength(1);
+  });
+
+  it("does not retry a queued write once its feature is off, and keeps it as a draft once it is shadow", async () => {
+    fake.failing = new Error("The service is currently unavailable.");
+    expect(await sheets.writeBlock("B2.2", week12(), auto)).toEqual({ state: "queued" });
+    expect(await sheets.fillColumn("B2.2", "gv chinh", "21/12", { "Na Uy": "x" }, { feature: "teacher-watch", mode: "confirm" })).toEqual({ state: "queued" });
+    fake.failing = undefined;
+    fake.calls.length = 0;
+    modes["weekly-plan"] = "off";
+    modes["teacher-watch"] = "shadow";
+    await sheets.retry();
+    expect(fake.calls).toEqual([]);
+    expect(sheets.pending()).toEqual([]);
+    const states = t.db.prepare("SELECT feature, state, last_error FROM p_linglot_sheet_writes ORDER BY feature").all() as { feature: string; state: string; last_error: string | null }[];
+    expect(states.map((r) => [r.feature, r.state])).toEqual([
+      ["teacher-watch", "draft"],
+      ["weekly-plan", "skipped"],
+    ]);
+    expect(states[1]?.last_error).toContain("off");
+    expect(sheets.draftsForDay(t.clock.now())).toEqual([{ classId: "B2.2", tab: "gv chinh", header: "21/12" }]);
+  });
+});
+
+describe("ClassSheets concurrency", () => {
+  it("two writes of the same new block at once leave exactly one block", async () => {
+    const [a, b] = await Promise.all([sheets.writeBlock("B2.2", week12(), auto), sheets.writeBlock("B2.2", week12(), auto)]);
+    expect(a).toEqual({ state: "done" });
+    expect(b).toEqual({ state: "done" });
+    const tab = fake.sheets[SHEET]?.["KẾ HOẠCH"] ?? [];
+    expect(tab.filter((r) => r[0] === "KẾ HOẠCH TUẦN 12 LỚP B2.2 (21/12–27/12)")).toHaveLength(1);
+    expect(fake.calls.filter((c) => c.op === "append")).toHaveLength(1);
+  });
+
+  it("a retry and a new write of the same block at once leave exactly one block", async () => {
+    fake.failing = new Error("The service is currently unavailable.");
+    await sheets.writeBlock("B2.2", week12(), auto);
+    fake.failing = undefined;
+    await Promise.all([sheets.retry(), sheets.writeBlock("B2.2", week12(), auto)]);
+    const tab = fake.sheets[SHEET]?.["KẾ HOẠCH"] ?? [];
+    expect(tab.filter((r) => r[0] === "KẾ HOẠCH TUẦN 12 LỚP B2.2 (21/12–27/12)")).toHaveLength(1);
+    expect(sheets.pending()).toEqual([]);
   });
 });

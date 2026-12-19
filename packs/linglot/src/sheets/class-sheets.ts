@@ -102,8 +102,20 @@ function blockAt(rows: string[][], i: number): string[][] {
 export class ClassSheets {
   private readonly alerted = new Set<string>();
   private retrying = false;
+  /** Per spreadsheet, the tail of the writes running on it: read, decide and write never interleave on one sheet. */
+  private readonly locks = new Map<string, Promise<unknown>>();
 
-  constructor(private readonly o: { port: SheetsPort; db: Db; clock: Pick<Clock, "now">; classes: Pick<ClassStore, "get">; alert: (e: AlertEvent) => void }) {}
+  constructor(
+    private readonly o: {
+      port: SheetsPort;
+      db: Db;
+      clock: Pick<Clock, "now">;
+      classes: Pick<ClassStore, "get">;
+      alert: (e: AlertEvent) => void;
+      /** The feature's mode now; a queued write is retried only while its feature is still confirm or auto. */
+      modeOf: (feature: string) => Mode;
+    },
+  ) {}
 
   /** The block whose header starts with `headerPrefix` (folded), with its 1-based row; undefined when there is none. */
   async findBlock(classId: string, tab: string, headerPrefix: string): Promise<{ row: number; rows: string[][] } | undefined> {
@@ -149,7 +161,16 @@ export class ClassSheets {
     try {
       for (const w of this.pending()) {
         const row = this.o.db.prepare("SELECT payload_json FROM p_linglot_sheet_writes WHERE id = ?").get(w.id) as { payload_json: string };
-        await this.attempt(w.classId, w.sheetId, JSON.parse(row.payload_json) as Payload, w.feature, w.tab, w.header);
+        const payload = JSON.parse(row.payload_json) as Payload;
+        // The mode switch is how an operator stops the bot touching sheets: it holds for writes already queued too.
+        const mode = this.o.modeOf(w.feature);
+        if (mode === "off") {
+          this.store(w.classId, w.sheetId, w.tab, w.header, payload, w.feature, "skipped", { attempted: false, error: `The feature ${w.feature} was switched off, so the queued write was dropped.` });
+        } else if (mode === "shadow") {
+          this.store(w.classId, w.sheetId, w.tab, w.header, payload, w.feature, "draft", { attempted: false });
+        } else {
+          await this.attempt(w.classId, w.sheetId, payload, w.feature, w.tab, w.header);
+        }
       }
       this.alertIfBehind();
     } finally {
@@ -168,7 +189,18 @@ export class ClassSheets {
     return this.attempt(classId, sheetId, payload, o.feature, tab, header);
   }
 
-  private async attempt(classId: string, sheetId: string, payload: Payload, feature: string, tab: string, header: string): Promise<WriteOutcome> {
+  /** Runs `attempt` after every earlier write on the same spreadsheet has finished, so two writes never both append one block. */
+  private attempt(classId: string, sheetId: string, payload: Payload, feature: string, tab: string, header: string): Promise<WriteOutcome> {
+    const run = (this.locks.get(sheetId) ?? Promise.resolve()).then(() => this.attemptNow(classId, sheetId, payload, feature, tab, header));
+    const tail = run.catch(() => undefined);
+    this.locks.set(sheetId, tail);
+    void tail.then(() => {
+      if (this.locks.get(sheetId) === tail) this.locks.delete(sheetId);
+    });
+    return run;
+  }
+
+  private async attemptNow(classId: string, sheetId: string, payload: Payload, feature: string, tab: string, header: string): Promise<WriteOutcome> {
     let out: WriteOutcome;
     try {
       out = payload.kind === "block" ? await this.applyBlock(classId, sheetId, payload.block) : await this.applyColumn(classId, sheetId, payload);

@@ -123,7 +123,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     weeks: new WeekStore({ db: platform.db, clock: platform.clock, emit }),
     people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes }),
     lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
-    sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert }),
+    sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
     emit,
     channel: platform.channel,
     archive: platform.archive,
