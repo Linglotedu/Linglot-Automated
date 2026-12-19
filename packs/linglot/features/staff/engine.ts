@@ -1,9 +1,9 @@
-import { biMessage, biText, compactVi, foldVi, normalizeVi, vnParts, type ActionCtx, type ActionResult, type AlertEvent, type Bi, type FeatureCtx, type Mode, type Requester } from "@linglot/core";
+import { biMessage, biText, foldVi, vnParts, type ActionCtx, type ActionResult, type AlertEvent, type Bi, type FeatureCtx, type Mode, type Requester } from "@linglot/core";
 import { CLASS_ID_PATTERN } from "../../src/class-id.js";
 import { LEVELS, levelOf, type ClassLevel } from "../../src/domain/classes.js";
 import type { Unreachable, WorkingHours } from "../../src/domain/people.js";
-import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
 import type { LinglotServices } from "../../src/services.js";
+import { pickStaff, staffCandidates, whoLine, type StaffFound } from "../../src/staff-person.js";
 import type { StaffSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -130,9 +130,6 @@ export function readTime(folded: string): string | undefined {
 
 // --- finding a person by name --------------------------------------------------------------------------------------------
 
-const HONORIFIC = /^(?:cô|co|thầy|thay|anh|chị|chi|bạn|ban|ms\.?|mr\.?|mrs\.?|miss|teacher)\s+/iu;
-const bare = (name: string): string => normalizeVi(name).replace(HONORIFIC, "").trim();
-
 /**
  * Display names of the people in the staff groups, the control group and, for a class, its main group, by Zalo id. A
  * group whose members cannot be read is left out (and logged).
@@ -154,45 +151,16 @@ export async function memberNames(ctx: Ctx, classId?: string): Promise<Map<strin
   return names;
 }
 
-type Found = { ok: true; id: string; name: string } | { ok: false; reply: Bi };
+type Found = StaffFound;
 
-/**
- * A person by name among `names`. Honorifics ("cô", "thầy", "Ms") are left out on both sides. A sure match is taken; so is
- * the only person whose name reads the same without diacritics ("Son" for "Thầy Sơn"), since the preview shows the full
- * name to the approver. Otherwise the reply lists the candidates, or says the name was not found, and asks for the exact
- * name.
- */
-export function findPerson(names: Map<string, string>, typed: string, where: Bi): Found {
-  const wanted = bare(typed);
-  const roster = [...names].map(([id, n]) => ({ id, name: bare(n) || n }));
-  const match = matchStudent(wanted, roster, DEFAULT_THRESHOLDS);
-  if (match.id !== undefined && match.score >= DEFAULT_THRESHOLDS.apply) return { ok: true, id: match.id, name: names.get(match.id) ?? typed };
-  const same = roster.filter((r) => compactVi(r.name) === compactVi(wanted));
-  const only = same[0];
-  if (same.length === 1 && only) return { ok: true, id: only.id, name: names.get(only.id) ?? typed };
-  const candidates = [...new Set([...same.map((r) => r.id), ...(match.id !== undefined ? [match.id] : []), ...match.alternatives.map((a) => a.id)])].map((id) => names.get(id) ?? id);
-  if (candidates.length > 0) {
-    const list = candidates.map((n) => `“${n}”`).join(", ");
-    return {
-      ok: false,
-      reply: {
-        vi: `{{Me}} chưa chắc “${typed}” là ai. Có thể là: ${list}. Bạn gõ lại lệnh với đúng tên trong nhóm nhé.`,
-        en: `I am not sure who “${typed}” is. It may be: ${list}. Please type the command again with the exact name shown in the group.`,
-      },
-    };
-  }
-  return {
-    ok: false,
-    reply: {
-      vi: `{{Me}} không tìm thấy “${typed}” trong ${where.vi}. Người đó cần ở trong một nhóm đó; bạn gõ lại với đúng tên trong nhóm nhé.`,
-      en: `I could not find “${typed}” in ${where.en}. The person must be in one of those groups; please type the command again with the exact name shown in the group.`,
-    },
-  };
+/** A person by name: the pack's one resolver (staff and control groups, and staff-role holders in the class's groups). */
+async function findPerson(ctx: Ctx, typed: string, classId?: string): Promise<Found> {
+  return pickStaff(await staffCandidates(ctx, classId), typed, groupsText(classId));
 }
 
 const groupsText = (classId?: string): Bi =>
   classId !== undefined
-    ? { vi: `nhóm giáo viên, nhóm điều hành hay nhóm chính của lớp ${classId}`, en: `the staff group, the control group or the main group of class ${classId}` }
+    ? { vi: `nhóm giáo viên, nhóm điều hành, hay những người đã có vai trò nhân viên trong nhóm của lớp ${classId}`, en: `the staff group, the control group, or people with a staff role in the groups of class ${classId}` }
     : { vi: "nhóm giáo viên hay nhóm điều hành", en: "the staff group or the control group" };
 
 /** True when the person holds the role with exactly this scope (a grant for every class does not count for a level). */
@@ -237,11 +205,10 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
         }),
       };
     }
-    const names = await memberNames(ctx);
-    const who = findPerson(names, c.name ?? "", groupsText());
+    const who = await findPerson(ctx, c.name ?? "");
     if (!who.ok) return who;
     const before = ctx.pack.people.hours(who.id);
-    return { ok: true, action: "staff.setHours", args: { zaloId: who.id, from, to, name: who.name, before } };
+    return { ok: true, action: "staff.setHours", args: { zaloId: who.id, from, to, name: who.name, foundIn: who.foundIn, before } };
   }
 
   const scope = role === "staff" ? ({ kind: "all" } as const) : readScope(c.scope);
@@ -263,10 +230,10 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
     // "bỏ chuyên môn B2" without a name: the one person who holds it.
     const holders = c.op === "unassign" ? holdersOf(ctx, role, scope) : [];
     const only = holders[0];
-    if (holders.length === 1 && only) who = { ok: true, id: only, name: names.get(only) ?? only };
+    if (holders.length === 1 && only) who = { ok: true, id: only, name: names.get(only) ?? only, foundIn: "" };
     else if (holders.length === 0 && c.op === "unassign") return { ok: false, reply: { vi: `Chưa có ai là ${r.vi}; không có gì thay đổi.`, en: `Nobody is ${r.en}; nothing changed.` } };
     else return { ok: false, reply: typeThis(exampleOf(c.op, role), { vi: "Bạn ghi rõ tên người nhé.", en: "Please name the person." }) };
-  } else who = findPerson(names, c.name ?? "", groupsText(classId));
+  } else who = await findPerson(ctx, c.name ?? "", classId);
   if (!who.ok) return who;
 
   const held = holdsExactly(ctx, who.id, role, scope);
@@ -280,7 +247,7 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
       },
     };
   }
-  return { ok: true, action: c.op === "assign" ? "staff.assign" : "staff.unassign", args: { zaloId: who.id, role, ...scopeArgs(scope), name: who.name } };
+  return { ok: true, action: c.op === "assign" ? "staff.assign" : "staff.unassign", args: { zaloId: who.id, role, ...scopeArgs(scope), name: who.name, ...(who.foundIn !== "" ? { foundIn: who.foundIn } : {}) } };
 }
 
 // --- previews and replies -------------------------------------------------------------------------------------------------
@@ -293,7 +260,7 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
   if (action === "staff.setHours") {
     const before = a.before as WorkingHours | undefined;
     const was: Bi = before ? { vi: ` (trước: ${before.from}–${before.to})`, en: ` (before: ${before.from}–${before.to})` } : { vi: "", en: "" };
-    return { title: { vi: `Giờ làm của ${name}: ${String(a.from)}–${String(a.to)}${was.vi}`, en: `Working hours of ${name}: ${String(a.from)}–${String(a.to)}${was.en}` }, lines: [] };
+    return { title: { vi: `Giờ làm của ${name}: ${String(a.from)}–${String(a.to)}${was.vi}`, en: `Working hours of ${name}: ${String(a.from)}–${String(a.to)}${was.en}` }, lines: [whoLine(a)] };
   }
   const scope = scopeFromArgs(a);
   const r = roleText(String(a.role), scope);
@@ -301,15 +268,17 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
   if (action === "staff.unassign") {
     return {
       title: a.role === "staff" ? { vi: `Bỏ vai trò nhân viên: ${name}`, en: `Remove the staff role: ${name}` } : { vi: `Bỏ ${r.vi}: ${name}`, en: `Remove ${r.en}: ${name}` },
-      lines: a.role === "chuyen_mon" ? [{ vi: `Câu hỏi về giảng dạy của ${where.vi} sẽ tới GV rồi tới BQL nếu không còn chuyên môn nào.`, en: `Teaching questions about ${where.en} go to the GV, then to the management when no head is left.` }] : [],
+      lines: [whoLine(a), ...(a.role === "chuyen_mon" ? [{ vi: `Câu hỏi về giảng dạy của ${where.vi} sẽ tới GV rồi tới BQL nếu không còn chuyên môn nào.`, en: `Teaching questions about ${where.en} go to the GV, then to the management when no head is left.` }] : [])],
     };
   }
   return {
     title: { vi: `${capital(r.vi)}: ${name}`, en: `${capital(r.en)}: ${name}` },
-    lines:
-      a.role === "chuyen_mon"
+    lines: [
+      whoLine(a),
+      ...(a.role === "chuyen_mon"
         ? [{ vi: `Câu hỏi về giảng dạy và tiến độ của ${where.vi} tới GV của lớp trước, rồi tới người này.`, en: `Questions about teaching and progress in ${where.en} go to the class's GV first, then to this person.` }]
-        : [{ vi: "Người này được tính là nhân viên của Linglot (tin nhắn riêng theo quy định cho nhân viên).", en: "This person counts as Linglot staff (direct messages follow the rules for staff)." }],
+        : [{ vi: "Người này được tính là nhân viên của Linglot (tin nhắn riêng theo quy định cho nhân viên).", en: "This person counts as Linglot staff (direct messages follow the rules for staff)." }]),
+    ],
   };
 }
 

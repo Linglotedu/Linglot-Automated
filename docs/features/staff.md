@@ -57,10 +57,12 @@ Không phân biệt hoa thường, có dấu hay không dấu. Trình độ: A2,
 | Giờ làm | "giờ làm cô Lan 8h-21h" | "working hours of Ms Lan 8:00-21:00" | BQL, admin |
 | Danh sách nhân viên | "danh sách nhân viên" hoặc "danh sách nhân viên lớp B2.2" | "staff list" hoặc "staff list class B2.2" | BQL, admin |
 
-- **Tên người.** Bot tìm tên trong thành viên nhóm giáo viên và nhóm điều hành (với chuyên môn một lớp, cả nhóm chính
-  của lớp đó). Chữ "cô", "thầy", "anh", "chị", "Ms", "Mr" ở đầu tên không tính. Chỉ khi chắc chắn bot mới đưa ra bản xem
-  trước, có ghi đúng tên trong nhóm để người duyệt kiểm tra; tên gõ không dấu ("Son") được nhận khi chỉ có đúng một
-  người có tên đó. Chưa chắc thì bot liệt kê những tên gần giống và nhờ gõ lại đúng tên trong nhóm.
+- **Tên người.** Vinh tìm tên trong thành viên nhóm giáo viên và nhóm điều hành; trong nhóm của một lớp chỉ tính người
+  đã có vai trò nhân viên (GV, TA, chuyên môn, nhân viên, BQL). Phụ huynh hay học viên đổi tên giống giáo viên không bao
+  giờ được chọn. Chữ "cô", "thầy", "anh", "chị", "Ms", "Mr" ở đầu tên không tính. Hai người có tên đọc giống nhau (bỏ
+  dấu): Vinh không chọn, liệt kê cả hai. Bản xem trước ghi tên, 4 ký tự cuối mã Zalo và nhóm tìm thấy người đó, để người
+  duyệt biết đúng tài khoản. Chưa chắc thì Vinh liệt kê những tên gần giống và nhờ gõ lại đúng tên trong nhóm. Cách tìm
+  này dùng chung với GV, TA của lớp (classes-timetable).
 - **Chuyên môn của một lớp** được chọn theo thứ tự: chuyên môn riêng của lớp, rồi chuyên môn của trình độ lớp đó, rồi
   chuyên môn chung (mọi lớp); không có ai thì BQL.
 - **Gõ sai.** "Danh sách nhân viên" chạy luôn khi bot đoán chắc (chỉ để xem, ví dụ "danh sachs nhaan vieen" gõ khi tắt

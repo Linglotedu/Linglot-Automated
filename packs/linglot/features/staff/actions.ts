@@ -46,6 +46,7 @@ const roleArgs = z
     classId: zClassId.optional(),
     level: zLevel.optional(),
     name: z.string().max(100).optional(),
+    foundIn: z.string().max(200).optional(),
     nonce,
   })
   .refine((a) => a.classId === undefined || a.level === undefined, "a class or a level, not both");
@@ -80,6 +81,7 @@ export const setHoursAction = changeAction({
       from: zTime,
       to: zTime,
       name: z.string().max(100).optional(),
+      foundIn: z.string().max(200).optional(),
       before: z.object({ from: zTime, to: zTime }).optional(),
       nonce,
     })

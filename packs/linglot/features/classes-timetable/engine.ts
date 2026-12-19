@@ -3,7 +3,7 @@ import { z } from "zod";
 import { addDays, assertDate, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { ClassRecord, Slot } from "../../src/domain/classes.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
-import { matchStudent, DEFAULT_THRESHOLDS } from "../../src/matching.js";
+import { pickStaff, staffCandidates, whoLine, type StaffFound } from "../../src/staff-person.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { TimetableSettings } from "./settings.js";
 
@@ -438,8 +438,8 @@ export async function prepare(ctx: Ctx, req: Request): Promise<Prepared> {
       const who = await findStaff(ctx, req.classId, req.name);
       if (!who.ok) return { ok: false, reply: who.reply };
       return req.op === "gv"
-        ? { ok: true, action: "class.setGv", args: { classId: req.classId, zaloId: who.id, name: who.name } }
-        : { ok: true, action: "class.setTa", args: { classId: req.classId, ta: who.id, name: who.name } };
+        ? { ok: true, action: "class.setGv", args: { classId: req.classId, zaloId: who.id, name: who.name, foundIn: who.foundIn } }
+        : { ok: true, action: "class.setTa", args: { classId: req.classId, ta: who.id, name: who.name, foundIn: who.foundIn } };
     }
     case "zoom":
       return { ok: true, action: "class.setZoomLink", args: { classId: req.classId, url: req.url } };
@@ -460,44 +460,12 @@ export function currentSlots(ctx: Ctx, classId: string, date: string): Slot[] {
   return out.sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
 }
 
-/**
- * A staff member by name among the members of the class's main group and the staff groups. Only a sure match is taken;
- * otherwise the reply lists the candidates and asks for the exact name.
- */
-async function findStaff(ctx: Ctx, classId: string, name: string): Promise<{ ok: true; id: string; name: string } | { ok: false; reply: Bi }> {
-  const groups = [
-    ...ctx.directory.groupsOfClass(classId).filter((g) => g.active && (g.kind === "main" || g.kind === "one_to_one")),
-    ...ctx.directory.activeGroups().filter((g) => g.kind === "staff"),
-  ];
-  const people = new Map<string, string>();
-  for (const g of groups) {
-    try {
-      for (const m of await ctx.pack.channel.groupMembers(g.zaloId)) if (!m.isSelf && m.displayName.trim() !== "") people.set(m.id, m.displayName);
-    } catch (err) {
-      ctx.log.warn({ err: err instanceof Error ? err.message : String(err), groupId: g.zaloId }, "members not readable");
-    }
-  }
-  const roster = [...people].map(([id, n]) => ({ id, name: n }));
-  const match = matchStudent(name, roster, DEFAULT_THRESHOLDS);
-  if (match.id !== undefined && match.score >= DEFAULT_THRESHOLDS.apply) return { ok: true, id: match.id, name: people.get(match.id) ?? name };
-  const candidates = [match.id, ...match.alternatives.map((a) => a.id)].filter((x): x is string => x !== undefined).map((id) => people.get(id) ?? id);
-  if (candidates.length > 0) {
-    const list = candidates.map((n) => `“${n}”`).join(", ");
-    return {
-      ok: false,
-      reply: {
-        vi: `{{Me}} chưa chắc “${name}” là ai. Có thể là: ${list}. Bạn gõ lại lệnh với đúng tên trong nhóm nhé.`,
-        en: `I am not sure who “${name}” is. It may be: ${list}. Please type the command again with the exact name shown in the group.`,
-      },
-    };
-  }
-  return {
-    ok: false,
-    reply: {
-      vi: `{{Me}} không tìm thấy “${name}” trong nhóm chính của lớp ${classId} hay nhóm giáo viên. Người đó cần ở trong một trong hai nhóm; bạn gõ lại với đúng tên trong nhóm nhé.`,
-      en: `I could not find “${name}” in the main group of class ${classId} or the staff group. The person must be in one of them; please type the command again with the exact name shown in the group.`,
-    },
-  };
+/** A staff member by name: the pack's one resolver (staff and control groups, and staff-role holders in the class's groups). */
+async function findStaff(ctx: Ctx, classId: string, name: string): Promise<StaffFound> {
+  return pickStaff(await staffCandidates(ctx, classId), name, {
+    vi: `nhóm giáo viên, nhóm điều hành, hay những người đã có vai trò nhân viên trong nhóm của lớp ${classId}`,
+    en: `the staff group, the control group, or people with a staff role in the groups of class ${classId}`,
+  });
 }
 
 // --- previews and replies -------------------------------------------------------------------------------------------------
@@ -553,11 +521,11 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
       };
     }
     case "class.setGv":
-      return { title: { vi: `GV lớp ${cls}: ${String(a.name ?? a.zaloId)}`, en: `Teacher of class ${cls}: ${String(a.name ?? a.zaloId)}` }, lines: [] };
+      return { title: { vi: `GV lớp ${cls}: ${String(a.name ?? a.zaloId)}`, en: `Teacher of class ${cls}: ${String(a.name ?? a.zaloId)}` }, lines: [whoLine(a)] };
     case "class.setTa":
       return a.ta === "bot"
         ? { title: { vi: `TA lớp ${cls}: bot`, en: `TA of class ${cls}: the bot` }, lines: [] }
-        : { title: { vi: `TA lớp ${cls}: ${String(a.name ?? a.ta)}`, en: `TA of class ${cls}: ${String(a.name ?? a.ta)}` }, lines: [] };
+        : { title: { vi: `TA lớp ${cls}: ${String(a.name ?? a.ta)}`, en: `TA of class ${cls}: ${String(a.name ?? a.ta)}` }, lines: [whoLine({ ...a, zaloId: a.ta })] };
     case "class.setZoomLink":
       return { title: { vi: `Link Zoom lớp ${cls}: ${String(a.url)}`, en: `Zoom link of class ${cls}: ${String(a.url)}` }, lines: [] };
     case "class.setSheet":

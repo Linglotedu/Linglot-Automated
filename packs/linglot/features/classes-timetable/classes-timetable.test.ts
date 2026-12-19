@@ -582,3 +582,28 @@ describe("classes-timetable: written in free words, to Vinh", () => {
     expect(openAsks()).toBe(0);
   });
 });
+
+describe("classes-timetable: the teacher's name never resolves to a parent", () => {
+  it("skips a parent in the class's main group with the teacher's name and takes the teacher from the staff group", async () => {
+    const t = await start();
+    t.channel.members.set("g-chinh-b2-2", [{ id: "ph-son-4242", displayName: "Lê Văn Sơn", isSelf: false }]);
+    await t.say(CONTROL, BQL, "lớp B2.2 GV là thầy Lê Văn Sơn");
+    await t.flush();
+    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x)) ?? "";
+    expect(preview).toContain(`…${GV_B22.slice(-4)}`);
+    expect(preview).toContain("GV LINGLOT ONLINE");
+    expect(preview).not.toContain("4242");
+  });
+
+  it("takes someone from a class group only when they already hold a staff role", async () => {
+    const t = await start();
+    t.channel.members.set("g-chinh-b2-2", [{ id: "ta-hoa-7777", displayName: "Đỗ Thu Hoa", isSelf: false }]);
+    await t.say(CONTROL, BQL, "lớp B2.2 TA là Đỗ Thu Hoa");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("không tìm thấy “Đỗ Thu Hoa”"))).toBe(true);
+    t.bot.services.directory.grantRole("ta-hoa-7777", "ta", { classId: "B1.7" });
+    await t.say(CONTROL, BQL, "lớp B2.2 TA là Đỗ Thu Hoa");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("…7777") && x.includes("B2.2 NHÓM CHÍNH"))).toBe(true);
+  });
+});

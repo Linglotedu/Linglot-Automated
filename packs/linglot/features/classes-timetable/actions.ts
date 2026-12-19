@@ -102,7 +102,7 @@ export const setStartDateAction = changeAction({
 
 export const setGvAction = changeAction({
   id: "class.setGv",
-  args: z.object({ classId: zClassId, zaloId: z.string().min(1).max(100), name: z.string().max(100).optional(), nonce }),
+  args: z.object({ classId: zClassId, zaloId: z.string().min(1).max(100), name: z.string().max(100).optional(), foundIn: z.string().max(200).optional(), nonce }),
   apply(ctx, actx, a) {
     ensureClass(ctx, a.classId, byOf(actx.requester));
     ctx.pack.classes.upsert(a.classId, { gvId: a.zaloId }, byOf(actx.requester));
@@ -112,7 +112,7 @@ export const setGvAction = changeAction({
 
 export const setTaAction = changeAction({
   id: "class.setTa",
-  args: z.object({ classId: zClassId, ta: z.string().min(1).max(100), name: z.string().max(100).optional(), nonce }),
+  args: z.object({ classId: zClassId, ta: z.string().min(1).max(100), name: z.string().max(100).optional(), foundIn: z.string().max(200).optional(), nonce }),
   apply(ctx, actx, a) {
     ensureClass(ctx, a.classId, byOf(actx.requester));
     ctx.pack.classes.upsert(a.classId, { ta: a.ta }, byOf(actx.requester));

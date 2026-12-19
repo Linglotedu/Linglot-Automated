@@ -352,3 +352,37 @@ describe("staff: definition", () => {
     }
   });
 });
+
+describe("staff: finding the person (one resolver for the pack)", () => {
+  it("never picks a parent in a class main group who has a staff member's name, and shows the account in the preview", async () => {
+    const t = await start();
+    t.channel.members.set("g-chinh-b2-2", [{ id: "ph-impostor-9999", displayName: "Cô Hạnh", isSelf: false }]);
+    await t.say(CONTROL, BQL, "chuyên môn B2.2 là cô Hạnh");
+    await t.flush();
+    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x)) ?? "";
+    expect(preview).toContain(`…${CM.slice(-4)}`);
+    expect(preview).toContain("GV LINGLOT ONLINE");
+    expect(preview).not.toContain("9999");
+  });
+
+  it("finds nobody when only a parent in the main group carries the name", async () => {
+    const t = await start();
+    t.channel.members.set("g-chinh-b2-2", [{ id: "ph-minh-1234", displayName: "Thầy Minh", isSelf: false }]);
+    await t.say(CONTROL, BQL, "chuyên môn B2.2 là thầy Minh");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("không tìm thấy “thầy Minh”"))).toBe(true);
+    expect(openAsks()).toBe(0);
+  });
+
+  it("refuses to choose between two staff members whose names read the same", async () => {
+    const t = await start();
+    t.channel.members.set("g-gv", [
+      { id: GV_B22, displayName: "Cô Lan", isSelf: false },
+      { id: "gv-lan-2", displayName: "Cô Lân", isSelf: false },
+    ]);
+    await t.say(CONTROL, BQL, "thêm nhân viên cô Lan");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Có 2 người cùng tên"))).toBe(true);
+    expect(openAsks()).toBe(0);
+  });
+});

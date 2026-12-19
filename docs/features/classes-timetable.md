@@ -45,8 +45,10 @@ Không phân biệt hoa thường, có dấu hay không dấu. Ngày giờ theo 
 | Bảng tính | "lớp B2.2 bảng tính <link bảng tính>" | "B2.2 sheet <spreadsheet link>" | BQL, admin |
 | Xem lịch | "lịch lớp B2.2" hoặc "lịch lớp" (mọi lớp) | "timetable B2.2" | BQL, admin |
 
-- **Tên GV, TA.** Bot tìm tên trong thành viên nhóm chính của lớp và nhóm giáo viên. Chỉ khi chắc chắn bot mới đưa ra
-  bản xem trước; chưa chắc thì bot liệt kê những tên gần giống và nhờ gõ lại đúng tên trong nhóm.
+- **Tên GV, TA.** Cùng cách tìm người với tính năng staff: nhóm giáo viên và nhóm điều hành, còn trong nhóm của lớp chỉ
+  người đã có vai trò nhân viên (phụ huynh trùng tên không bao giờ được chọn). Hai người tên đọc giống nhau thì không
+  chọn. Bản xem trước ghi 4 ký tự cuối mã Zalo và nhóm tìm thấy người đó. Chưa chắc thì Vinh liệt kê những tên gần giống
+  và nhờ gõ lại đúng tên trong nhóm.
 - **Câu tự do.** Một yêu cầu không đúng mẫu nhưng gọi bot ("Linglot, B2.2 từ tháng 1 học tối thứ 4 8h") từ BQL hoặc
   admin được đọc bằng AI (loại nhanh) rồi đưa ra đúng bản xem trước như lệnh gõ đúng mẫu. AI không trả lời được thì bot
   gửi các mẫu lệnh để gõ. Câu chat thường không gọi bot không bao giờ được gửi cho AI. "Gọi bot" ở đây là nhắn riêng
