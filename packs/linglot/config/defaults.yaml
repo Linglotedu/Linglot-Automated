@@ -74,3 +74,18 @@ weekly-plan:
     bqlDecisionAt: "Thiết kế §3.3"
     deadline: "Điều 13.1 (muộn nhất 10h00 sáng Chủ nhật)"
     saturdayDeadline: "Thiết kế §2.2 (hạn tối thứ 7, câu hỏi F-1)"
+
+reminders:
+  deadlineAt: { weekday: 6, at: "17:00" }
+  deadlineUntil: "20:00"
+  newClassWeeks: 4
+  dayBeforeAt: "20:00"
+  dayBeforeUntil: "21:00"
+  soonBeforeMin: 60
+  _source:
+    deadlineAt: "Điều 14.2; Quy trình trợ giảng 5"
+    deadlineUntil: "Quy trình trợ giảng 5; Thiết kế §3.4"
+    newClassWeeks: "Quy trình giáo viên 5"
+    dayBeforeAt: "Quy trình giáo viên 5"
+    dayBeforeUntil: "Quy trình giáo viên 5; Thiết kế §3.4"
+    soonBeforeMin: "Quy trình giáo viên 5"
