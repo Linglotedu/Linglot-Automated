@@ -25,4 +25,6 @@ Hôm qua đã gửi {{sentYesterday}} tin.
 {{#each meetingLines}}- {{this}}
 {{/each}}{{/if}}{{#if unansweredLines}}Tin phụ huynh chờ quá lâu hôm qua:
 {{#each unansweredLines}}- {{this}}
+{{/each}}{{/if}}{{#if lateWorkLines}}Bài nộp muộn hôm qua:
+{{#each lateWorkLines}}- {{this}}
 {{/each}}{{/if}}

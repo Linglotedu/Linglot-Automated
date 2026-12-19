@@ -656,7 +656,45 @@ const STEP_LABELS: Record<string, Bi> = {
   "stats-reminder": { vi: "nhắc giáo viên duyệt thống kê", en: "the reminder to approve the stats" },
   "stats-bql": { vi: "hỏi ban quản lý về thống kê chưa duyệt", en: "asking the management about stats not approved" },
   "stats-deadline": { vi: "kiểm tra hạn đăng thống kê 12:00", en: "the 12:00 stats deadline check" },
+  brief: { vi: "ghi chú trước buổi học gửi giáo viên", en: "the pre-class brief to the GV" },
 };
+
+/** How each kind of homework is named in the morning message. */
+const KIND_LABELS: Record<string, Bi> = {
+  workbook: { vi: "Workbook", en: "Workbook" },
+  k12: { vi: "K12", en: "K12" },
+  shadowing: { vi: "Shadowing", en: "Shadowing" },
+  summary: { vi: "Tóm tắt", en: "Summary" },
+  notebook: { vi: "Vở ghi", en: "Notebook" },
+  supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
+  test: { vi: "bài kiểm tra", en: "test" },
+};
+/** What a family said before late work counts as its reason: an excuse, an absence, a request for more time, a dispute. */
+const REASON_KINDS = new Set(["excuse", "absence", "extension", "dispute"]);
+/** A reason is looked for this far before the work arrived. */
+const REASON_LOOKBACK_MS = 3 * 86_400_000;
+const REASON_CHARS = 120;
+
+/**
+ * Late work received yesterday, with the reason the family gave (their words, cut short), for the GV's decision whether to
+ * count it on time (scenarios §8.B). Facts only; a student without a reason is said to have none.
+ */
+function lateWorkLines(ctx: Ctx, from: Date, to: Date): Bi[] {
+  const lines: { classId: string; text: Bi }[] = [];
+  for (const s of ctx.pack.submissions.lateBetween(from, to)) {
+    const name = ctx.pack.students.get(s.studentId)?.name ?? s.studentId;
+    const a = s.assignmentId === undefined ? undefined : ctx.pack.weeks.assignments(s.classId, s.forWeek).find((x) => x.id === s.assignmentId);
+    const what = a === undefined ? { vi: "bài", en: "homework" } : (KIND_LABELS[a.kind] ?? same(a.kind));
+    const reason = ctx.pack.notices
+      .since(new Date(s.receivedAt.getTime() - REASON_LOOKBACK_MS), { studentId: s.studentId })
+      .filter((n) => REASON_KINDS.has(n.kind) && n.at.getTime() < to.getTime())
+      .at(-1);
+    const why: Bi = reason ? { vi: `lý do gia đình báo: “${cutText(reason.text, REASON_CHARS)}”`, en: `reason the family gave: “${cutText(reason.text, REASON_CHARS)}”` } : { vi: "chưa có lý do", en: "no reason given" };
+    const at = `${hhmm(s.receivedAt)} ${ddmm(s.receivedAt)}`;
+    lines.push({ classId: s.classId, text: { vi: `${name} nộp muộn ${what.vi} (${at}); ${why.vi}`, en: `${name} handed in ${what.en} late (${at}); ${why.en}` } });
+  }
+  return byClass(lines).map((l) => withClass(l.classId, l.text));
+}
 
 /** Display names of the people the lines name: the class groups, the staff groups and the control room. A group that cannot be read is left out. */
 async function digestNames(ctx: Ctx, classIds: string[]): Promise<Map<string, string>> {
@@ -676,7 +714,7 @@ async function digestNames(ctx: Ctx, classIds: string[]): Promise<Map<string, st
   return names;
 }
 
-type Phase1Lines = { todayLines: Bi[]; planLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; meetingLines: Bi[]; unansweredLines: Bi[] };
+type Phase1Lines = { todayLines: Bi[]; planLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; meetingLines: Bi[]; unansweredLines: Bi[]; lateWorkLines: Bi[] };
 
 /** The sections, and the keys of the skipped steps they name (they are marked as told once the message is really sent). */
 type Phase1 = { lines: Phase1Lines; skippedKeys: string[] };
@@ -751,6 +789,7 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
       unreachableLines: capLines(unreachableLines),
       meetingLines,
       unansweredLines: capLines(unansweredLines),
+      lateWorkLines: capLines(lateWorkLines(ctx, yesterday, today)),
     },
     skippedKeys: skipped.map((s) => `${s.feature}:${s.key}`),
   };

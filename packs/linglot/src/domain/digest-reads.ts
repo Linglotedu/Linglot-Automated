@@ -7,6 +7,15 @@ import type { Db } from "@linglot/core";
  */
 export type UnreadScreenshot = { submissionId: string; studentId: string; kind: "k12" | "shadowing"; receivedAt: Date; reason: string };
 
+/**
+ * Where a class's weekly stats of a week stand (weekly-stats): posted by the bot, posted by a staff member themselves,
+ * waiting for an approval, a trial-mode draft nobody was asked about, or skipped (not approved by the deadline).
+ */
+export type StatsState = "posted" | "by-person" | "waiting" | "draft" | "skipped";
+
+/** Family messages of a class still waiting for a person: asked and not answered yet, and questions passed on (#H) without an answer. */
+export type FamiliesWaiting = { classId: string; waiting: number; openCases: number };
+
 /** A step whose window closed before the bot ran it, from one feature's step ledger. */
 export type SkippedStep = { feature: string; step: string; classId?: string; key: string; dueAt: Date };
 
@@ -99,6 +108,41 @@ export class DigestReads {
     } catch {
       return [];
     }
+  }
+
+  /** The state of a class's weekly stats for `isoWeek` (the week the stats are about); undefined when none were made. */
+  statsStateOf(classId: string, isoWeek: string): StatsState | undefined {
+    try {
+      if (this.db.prepare("SELECT 1 FROM f_weekly_stats_by_person WHERE class_id = ? AND iso_week = ?").get(classId, isoWeek) !== undefined) return "by-person";
+      const r = this.db.prepare("SELECT status, asked_at FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ?").get(classId, isoWeek) as
+        | { status: string; asked_at: string | null }
+        | undefined;
+      if (!r) return undefined;
+      if (r.status === "posted") return "posted";
+      if (r.status === "skipped") return "skipped";
+      return r.asked_at === null ? "draft" : "waiting";
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Per class, the family messages still waiting for a reply and the passed-on questions not answered yet (handoff). */
+  familiesWaiting(): FamiliesWaiting[] {
+    const counts = new Map<string, FamiliesWaiting>();
+    const add = (sql: string, key: "waiting" | "openCases"): void => {
+      try {
+        for (const r of this.db.prepare(sql).all() as { class_id: string; n: number }[]) {
+          const c = counts.get(r.class_id) ?? { classId: r.class_id, waiting: 0, openCases: 0 };
+          c[key] = r.n;
+          counts.set(r.class_id, c);
+        }
+      } catch {
+        // The handoff feature is not loaded: nothing waits that it knows of.
+      }
+    };
+    add("SELECT class_id, COUNT(*) AS n FROM f_handoff_waiting WHERE state = 'waiting' GROUP BY class_id", "waiting");
+    add("SELECT class_id, COUNT(*) AS n FROM f_handoff_cases WHERE state = 'open' GROUP BY class_id", "openCases");
+    return [...counts.values()].sort((a, b) => a.classId.localeCompare(b.classId));
   }
 
   /**

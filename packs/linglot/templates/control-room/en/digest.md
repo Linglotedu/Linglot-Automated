@@ -25,4 +25,6 @@ Sent yesterday: {{sentYesterday}} message(s).
 {{#each meetingLines}}- {{this}}
 {{/each}}{{/if}}{{#if unansweredLines}}Parent messages that waited too long yesterday:
 {{#each unansweredLines}}- {{this}}
+{{/each}}{{/if}}{{#if lateWorkLines}}Late homework received yesterday:
+{{#each lateWorkLines}}- {{this}}
 {{/each}}{{/if}}

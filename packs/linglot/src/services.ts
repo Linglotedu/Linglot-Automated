@@ -2,7 +2,7 @@ import { PERSONA_SCOPE, type AlertEvent, type Broadcasts, type CommandBus, type 
 import { Composer } from "./conversation/compose.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
-import { DigestReads, type SkippedStep, type UnreadScreenshot } from "./domain/digest-reads.js";
+import { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
 import type { LinglotEmit } from "./domain/events.js";
 import { Families } from "./domain/families.js";
 import { LapseLog } from "./domain/lapses.js";
@@ -50,6 +50,10 @@ export type LinglotServices = {
   unreadScreenshots: (classId: string, isoWeek: string) => UnreadScreenshot[];
   /** Family messages the parent-response watch handed to a person in [from, to), per class and GV (read-only). */
   unansweredBetween: (from: Date, to: Date) => { classId: string; gvId?: string; count: number }[];
+  /** Where a class's weekly stats about `isoWeek` stand (weekly-stats), undefined when none were made (read-only). */
+  statsState: (classId: string, isoWeek: string) => StatsState | undefined;
+  /** Per class, family messages still waiting for a person and passed-on questions not answered (handoff; read-only). */
+  familiesWaiting: () => FamiliesWaiting[];
   /** The weeks whose plan waits for the GV's approval (read-only). */
   plansWaiting: () => { classId: string; isoWeek: string; startDate: string }[];
   /** True when the meeting of that day (yyyy-mm-dd) was called and has no attendance yet; a draft counts only in shadow mode of `meetings`. */
@@ -189,6 +193,8 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
     plansWaiting: () => reads.plansWaiting(),
+    statsState: (classId, isoWeek) => reads.statsStateOf(classId, isoWeek),
+    familiesWaiting: () => reads.familiesWaiting(),
     unansweredBetween: (from, to) => reads.unansweredBetween(from, to),
     unreadScreenshots: (classId, isoWeek) => reads.unreadScreenshots(classId, isoWeek),
     meetingAwaitingAttendance: (date) => {

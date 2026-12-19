@@ -169,6 +169,13 @@ family-qa:
   _source:
     howto: "Điều 10.2: gửi file sách, tài liệu, hướng dẫn làm bài và nộp bài; nội dung do ban quản lý soạn (kịch bản §1)"
 
+class-insight:
+  progress: { behindBelow: 0.7, horizonDays: 3 }
+  brief: { minutesBefore: 30, newStudentWeeks: 2, aboveGap: 0.4, testWeeks: 4 }
+  _source:
+    progress: "Điều 7.1, Điều 12.2: phát hiện lớp, HS không làm bài để báo GV, BQL; kịch bản §6: lớp dưới 70 % bài đã nộp là đang chậm; 3 ngày như cửa sổ nhắc bài (Thiết kế §4.3)"
+    brief: "Quy trình giáo viên 2: đầu buổi điểm qua thống kê bài tập để khen, nhắc, phát hiện HS có điểm bài tập chênh lệch so với năng lực; Điều 12.3: HS mới 2 tuần đầu; Thiết kế §4.8: 30 phút trước buổi học"
+
 meetings:
   weekday: 2
   at: "21:30"

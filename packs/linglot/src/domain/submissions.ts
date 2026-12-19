@@ -225,6 +225,14 @@ export class SubmissionStore {
     return rows.map(toSubmission);
   }
 
+  /** Late work received in [from, to), every class, oldest first (for the morning message). */
+  lateBetween(from: Date, to: Date): Submission[] {
+    const rows = this.db
+      .prepare("SELECT * FROM p_linglot_submissions WHERE late = 1 AND received_at >= ? AND received_at < ? ORDER BY received_at, rowid")
+      .all(from.toISOString(), to.toISOString()) as SubmissionRow[];
+    return rows.map(toSubmission);
+  }
+
   /**
    * A GV or TA says the student did this work ("nhận qua tin riêng rồi", "tính đúng hạn cho bạn"). When nothing of the
    * student for that week (and assignment, when named) is recorded, one submission is added as `person`; with `onTime`,
