@@ -41,7 +41,7 @@ lời của người đó cho gia đình, giữ nguyên từng chữ. Tin phụ 
 | Công cụ | Ví dụ | Ai, ở đâu |
 |---|---|---|
 | `family.notice` | "Tối nay cháu ốm, xin nghỉ buổi học ạ." / "Cháu đi thi nên tuần này nộp muộn được không ạ?" / "Thứ 6 này cô có dạy bù không ạ?" | Gia đình, trong nhóm riêng hoặc 1-1 đã xác nhận (câu nói tự nhiên, không có lệnh gõ) |
-| `handoff.answer` | "`#H3 Có, thứ 6 lớp học bù lúc 20h`" / "`answer #H3 Yes, Friday 20:00`" | Người được hỏi (và ban quản lý), trong tin nhắn riêng với Vinh. Gõ đúng mã thì gửi ngay; viết tự do thì Vinh đọc lại và chờ "đúng" |
+| `handoff.answer` | "`#H3 Có, thứ 6 lớp học bù lúc 20h`" / "`answer #H3 Yes, Friday 20:00`" | Người được hỏi khi vẫn còn là GV, TA hay nhân viên của lớp, và ban quản lý của trung tâm, trong tin nhắn riêng với Vinh. Gõ đúng mã thì gửi ngay; viết tự do thì Vinh đọc lại và chờ "đúng". Lớp đổi GV hay TA thì các câu hỏi còn mở của lớp được hỏi lại người mới (người cũ không trả lời được nữa) |
 | `family.relay` | "nhắn gia đình Phạm Minh Hiền lớp B2.2: tuần này con làm bài rất tốt" / "tell the family of Phạm Minh Hiền in B2.2: great work this week" | GV, TA của lớp, BQL; ở nhóm nhân viên hoặc phòng điều khiển (tin riêng thì Vinh mời mang ra nhóm chung). Tên phải khớp danh sách lớp; không chắc thì Vinh hỏi lại, không gửi |
 | `watch.unanswered` | "tin phụ huynh nào chưa được trả lời" / "B2.2 có tin nào chưa trả lời" / "unanswered messages" | Nhân viên; GV, TA chỉ thấy lớp của mình. Chỉ để xem, được đoán khi gõ sai |
 

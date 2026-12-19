@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
-import { ClassStore, createLinglotPack, DigestReads, Families, StudentStore } from "../../src/index.js";
+import { ClassStore, createLinglotPack, DigestReads, Families, StudentStore, type LinglotEvents } from "../../src/index.js";
 import { needsAnswer } from "./engine.js";
 import { handoffMigrations } from "./migrations.js";
 
@@ -88,6 +88,30 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(1);
     expect(textsTo(t, GV).at(-1)).toContain("đã được trả lời");
+  });
+
+  it("refuses an answer from a GV who no longer teaches the class, and asks the new GV instead", async () => {
+    const { t } = await start();
+    await run(t, "family.notice", PARENT, PG, { kind: "question", text: QUESTION });
+    await t.flush();
+    expect(textsTo(t, GV).join("\n")).toContain("#H1");
+    // The GV leaves the class: the class record and the role go, and the class's open case goes to the new GV.
+    const s = t.bot.services;
+    const classes = new ClassStore({ db: s.db, clock: t.clock, directory: s.directory, emit: () => {} });
+    classes.upsert(CLASS, { gvId: "gv-new" }, "test");
+    s.directory.grantRole(GV, "gv", { classId: "B1.7" }); // still a GV, of another class
+    // Checked again at the answer, before any re-routing: the former GV's answer is refused.
+    await dm(t, GV, "#H1 Không có đâu");
+    await t.flush();
+    expect(textsTo(t, PG)).toEqual([]);
+    expect(textsTo(t, GV).at(-1)).toContain("gửi cho người khác");
+    const bus = s.events as unknown as { emit(name: "class.changed", e: LinglotEvents["class.changed"]): Promise<void> };
+    await bus.emit("class.changed", { classId: CLASS, fields: ["gvId"], by: "test" });
+    await t.flush();
+    expect(textsTo(t, "gv-new").join("\n")).toContain("#H1");
+    await dm(t, "gv-new", "#H1 Có nhé, thứ 6 lúc 20h");
+    await t.flush();
+    expect(textsTo(t, PG)).toHaveLength(1);
   });
 
   it("refuses an answer from someone who was not asked", async () => {

@@ -257,6 +257,29 @@ export function escalateDue(ctx: HandoffCtx, afterMinutes: (classId: string) => 
   return passed;
 }
 
+/**
+ * The class's GV or TA changed: every open case of the class is asked again of the people routed today. Those who no
+ * longer work for the class drop out of the list (they could not answer anyway); the new ones get the question with its
+ * code. Nobody left: the management is asked at once. Returns how many cases changed.
+ */
+export function rerouteOpenCases(ctx: HandoffCtx, classId: string): number {
+  const open = ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE state = 'open' AND class_id = ? ORDER BY n").all(classId) as CaseRow[];
+  let changed = 0;
+  for (const r of open) {
+    const before = JSON.parse(r.asked_json) as string[];
+    const keep = before.filter((p) => mayAnswerFor(ctx, p, classId));
+    const routed = ctx.pack.people.route(r.topic as RouteTopic, classId).filter((p) => !keep.includes(p));
+    let after = [...keep, ...routed];
+    if (after.length === 0) after = managementOf(ctx, classId);
+    const added = after.filter((p) => !before.includes(p));
+    if (added.length === 0 && after.length === before.length) continue;
+    ctx.db.prepare("UPDATE f_handoff_cases SET asked_json = ? WHERE n = ? AND state = 'open'").run(JSON.stringify(after), r.n);
+    sendAsk(ctx, r, added, "ask");
+    changed++;
+  }
+  return changed;
+}
+
 // --- the answer ---------------------------------------------------------------------------------------------------------------
 
 /** When a send Vinh starts may go to a family: now, or the end of quiet hours (`outbox.quietStart`–`quietEnd`). */
@@ -301,16 +324,26 @@ export type AnswerOutcome =
   | { kind: "voiceless"; where: Bi }
   | { kind: "relayed"; where: Bi; at?: Date };
 
+/** The management of the whole centre: a BQL or admin role for every class (a class-scoped one does not count). */
+const isCentreManagement = (ctx: HandoffCtx, zaloId: string): boolean =>
+  ctx.directory.rolesOf(zaloId).some((x) => (x.role === "bql" || x.role === "admin") && x.classId === undefined);
+
+/** Whether this person may still speak for the class to its families: its staff today, or the centre's management. */
+export function mayAnswerFor(ctx: HandoffCtx, zaloId: string, classId: string): boolean {
+  return isCentreManagement(ctx, zaloId) || ctx.pack.people.isStaffOf(zaloId, classId);
+}
+
 /**
  * The answer of a person asked about case `n`: their words go to the family's thread unchanged, in Vinh's frame. Only the
- * people asked, those it was passed on to, and the management may answer; a case is answered once.
+ * people asked or those it was passed on to, while they are still the class's staff, and the centre's management may
+ * answer; a case is answered once.
  */
 export function answerCase(ctx: HandoffCtx, n: number, by: string, text: string): AnswerOutcome {
   const r = caseRow(ctx, n);
   if (!r) return { kind: "unknown" };
   const asked = [...(JSON.parse(r.asked_json) as string[]), ...(JSON.parse(r.escalated_json ?? "[]") as string[])];
-  const management = ctx.directory.rolesOf(by).some((x) => x.role === "bql" || x.role === "admin");
-  if (!asked.includes(by) && !management) return { kind: "not-asked" };
+  // Checked again now: a GV or TA asked last week may no longer teach the class.
+  if (!isCentreManagement(ctx, by) && !(asked.includes(by) && ctx.pack.people.isStaffOf(by, r.class_id))) return { kind: "not-asked" };
   if (r.state === "answered") return { kind: "already", at: new Date(r.answered_at ?? r.asked_at) };
   const where = whereOf(ctx, r.thread_id, r.class_id, r.student_id ?? undefined);
   const sent = relay(ctx, { threadId: r.thread_id, classId: r.class_id, by, text, key: `handoff:relay:${r.class_id}:${r.n}` });
