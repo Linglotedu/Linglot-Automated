@@ -649,6 +649,7 @@ const STEP_LABELS: Record<string, Bi> = {
   "reminder-2": { vi: "nhắc họp lần 2", en: "second meeting reminder" },
   excuses: { vi: "danh sách xin phép của buổi họp", en: "the meeting's list of excuses" },
   nudges: { vi: "nhắc riêng học viên còn thiếu bài", en: "nudges to students with homework missing" },
+  "friday-table": { vi: "bảng tiến độ nộp bài thứ 6", en: "Friday homework progress table" },
 };
 
 /** Display names of the people the lines name: the class groups, the staff groups and the control room. A group that cannot be read is left out. */
