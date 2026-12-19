@@ -172,14 +172,22 @@ const PRE_REQUEST_ERROR = /^(Missing|Invalid|Failed to encrypt|Exceed|Thread typ
  * the request never left this computer. A reset or a timeout after connecting is not here: that request may have
  * reached Zalo.
  */
-const NOT_CONNECTED_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN", "UND_ERR_CONNECT_TIMEOUT"]);
+/** Errors that can only happen before a connection exists: nothing can have reached Zalo. */
+const NOT_CONNECTED_CODES = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "UND_ERR_CONNECT_TIMEOUT"]);
+/**
+ * Route errors that also surface on an open socket after the request was written (a read or write timing out on an
+ * unreachable route). They prove nothing was sent only when the failing call was the connect or the name lookup.
+ */
+const ROUTE_CODES = new Set(["ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN"]);
+const CONNECT_SYSCALLS = new Set(["connect", "getaddrinfo"]);
 
 /** True when `err` or one of its causes (undici nests the real error) is a failure to connect at all. */
 function neverConnected(err: unknown): boolean {
   let e: unknown = err;
   for (let depth = 0; depth < 5 && typeof e === "object" && e !== null; depth++) {
-    const code = (e as { code?: unknown }).code;
+    const { code, syscall } = e as { code?: unknown; syscall?: unknown };
     if (typeof code === "string" && NOT_CONNECTED_CODES.has(code)) return true;
+    if (typeof code === "string" && ROUTE_CODES.has(code) && typeof syscall === "string" && CONNECT_SYSCALLS.has(syscall)) return true;
     e = (e as { cause?: unknown }).cause;
   }
   return false;

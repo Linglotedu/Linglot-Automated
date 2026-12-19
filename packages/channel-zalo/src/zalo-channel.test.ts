@@ -421,6 +421,12 @@ describe("classifySendError", () => {
       expect(classifySendError(Object.assign(new TypeError("fetch failed"), { cause: { code } }))).toMatchObject({ maybeSent: false, refused: false });
     }
     expect(classifySendError(Object.assign(new TypeError("fetch failed"), { cause: Object.assign(new Error("x"), { cause: { code: "ENOTFOUND" } }) }))).toMatchObject({ maybeSent: false });
+    // A route error is "never sent" only on the connect itself; on an open socket the request may already be with Zalo.
+    for (const code of ["ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "EHOSTDOWN"]) {
+      expect(classifySendError(Object.assign(new TypeError("fetch failed"), { cause: { code, syscall: "connect" } }))).toMatchObject({ maybeSent: false });
+      expect(classifySendError(Object.assign(new TypeError("fetch failed"), { cause: { code, syscall: "read" } }))).toMatchObject({ maybeSent: true });
+      expect(classifySendError(Object.assign(new TypeError("fetch failed"), { cause: { code } }))).toMatchObject({ maybeSent: true });
+    }
     // Lost after connecting: it may have reached Zalo, so never sent twice.
     for (const code of ["ECONNRESET", "UND_ERR_SOCKET", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_BODY_TIMEOUT", "ETIMEDOUT"]) {
       expect(classifySendError(Object.assign(new TypeError("fetch failed"), { cause: { code } }))).toMatchObject({ maybeSent: true });
