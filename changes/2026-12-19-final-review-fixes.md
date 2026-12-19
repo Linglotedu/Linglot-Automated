@@ -1,5 +1,5 @@
 ---
-kind: fix
+kind: core
 ---
 Sửa các lỗi tìm thấy ở lần rà soát cuối của giai đoạn 0:
 
