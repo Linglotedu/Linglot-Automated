@@ -794,3 +794,58 @@ export const LOGIN = {
   setFirst: t("Đặt mật khẩu", "Set the password"),
   wrongCurrent: t("Mật khẩu hiện tại chưa đúng, nên chưa đổi.", "The current password is not right, so nothing changed."),
 } as const;
+
+/** The first-run setup page (`/thiet-lap`): four steps, each in plain words. */
+export const SETUP = {
+  title: t("Thiết lập", "Setup"),
+  heading: t("Thiết lập ban đầu", "First-time setup"),
+  intro: t(
+    "Bốn bước để bot bắt đầu làm việc. Bước nào xong sẽ hiện dấu ✔; bước không bắt buộc có thể bỏ qua và làm sau ở mục Cài đặt.",
+    "Four steps to get the bot working. A finished step shows ✔; optional steps can be skipped and done later under Settings.",
+  ),
+  done: t("Xong", "Done"),
+  todo: t("Cần làm", "To do"),
+  skipped: t("Đã bỏ qua", "Skipped"),
+  optional: t("không bắt buộc", "optional"),
+  skip: t("Bỏ qua bước này", "Skip this step"),
+  stepZalo: t("Bước 1. Đăng nhập Zalo", "Step 1. Sign in to Zalo"),
+  zaloDone: (name: string | undefined): T => t(`Bot đã nối với Zalo${name ? ` (tài khoản ${name})` : ""}.`, `The bot is connected to Zalo${name ? ` (account ${name})` : ""}.`),
+  zaloWaiting: t("Đang chờ mã QR từ Zalo. Trang tự tải lại sau vài giây.", "Waiting for the QR code from Zalo. The page reloads in a few seconds."),
+  zaloMore: t("Gặp khó? Mở trang Zalo để xem lý do và các cách đăng nhập khác.", "Stuck? Open the Zalo page for the reason and the other ways to sign in."),
+  openZalo: t("Mở trang Zalo", "Open the Zalo page"),
+  stepGroups: t("Bước 2. Chọn nhóm điều khiển và ban quản lý", "Step 2. Choose the control group and the management"),
+  groupsFirst: t("Làm bước 1 trước: bot cần nối Zalo mới đọc được danh sách nhóm.", "Do step 1 first: the bot needs Zalo to read the list of groups."),
+  groupsIntro: t(
+    "Nhóm điều khiển là nhóm Zalo của ban quản lý, nơi bot báo cáo và nhận lệnh. Nhóm thử nghiệm (không bắt buộc) là nơi bot gửi thử trước khi gửi thật. Danh sách không có nhóm lớp, nhóm riêng hay nhóm 1-1.",
+    "The control group is the management's Zalo group, where the bot reports and takes commands. The test group (optional) is where the bot tries things before sending for real. The list holds no class, private or 1-1 groups.",
+  ),
+  saveGroups: t("Lưu nhóm", "Save the groups"),
+  groupsChosen: (name: string): T => t(`Nhóm điều khiển: “${name}”.`, `Control group: “${name}”.`),
+  changeLater: t("Đổi nhóm sau này ở mục Cài đặt, phần “Nhóm và người”.", "Change the groups later under Settings, “Groups and people”."),
+  peopleIntro: t(
+    "Ai là ban quản lý? Đánh dấu những người được ra lệnh cho bot (thường là chủ trung tâm và người điều hành). Ít nhất một người.",
+    "Who is management? Tick the people who may give the bot commands (usually the owner and the coordinator). At least one person.",
+  ),
+  noManagementYet: t("Chưa ai là ban quản lý: bot chưa nhận lệnh của ai.", "Nobody is management yet: the bot takes nobody's commands."),
+  managementCount: (n: number): T => t(`${n} người là ban quản lý.`, `${n} ${n === 1 ? "person is" : "people are"} management.`),
+  saveRoles: t("Lưu ban quản lý", "Save the management"),
+  stepAlerts: t("Bước 3. Báo động qua Telegram", "Step 3. Alerts on Telegram"),
+  alertsIntro: t(
+    "Khi bot gặp sự cố (mất Zalo, máy đầy ổ đĩa…), bot nhắn ngay qua Telegram cho Tri. Cần mã bot Telegram và mã cuộc trò chuyện; Tri đưa hai mã này.",
+    "When the bot runs into trouble (Zalo lost, a full disk…), it messages Tri on Telegram at once. It needs the Telegram bot token and the chat id; Tri gives both.",
+  ),
+  alertsDone: t("Đã có mã Telegram.", "The Telegram keys are set."),
+  saveAlerts: t("Lưu và gửi thử", "Save and send a test"),
+  stepFinish: t("Bước 4. Hoàn tất", "Step 4. Finish"),
+  passwordIntro: t(
+    "Đặt mật khẩu để mở Bảng điều khiển từ máy khác (hoặc khi bot chạy trên máy chủ). Trên máy này, biểu tượng trên màn hình nền vẫn mở được không cần mật khẩu.",
+    "Set a password to open the dashboard from another computer (or when the bot runs on a server). On this computer, the desktop icon still opens it without one.",
+  ),
+  passwordDone: t("Đã có mật khẩu Bảng điều khiển.", "The dashboard password is set."),
+  finishNotYet: t("Còn bước 1 hoặc 2 chưa xong. Bot chỉ bắt đầu làm việc khi đã có nhóm điều khiển.", "Step 1 or 2 is not finished. The bot starts working only once the control group is chosen."),
+  finishReady: t("Xong! Bot đã sẵn sàng. Các tính năng gửi cho phụ huynh vẫn ở chế độ nháp cho tới khi cô bật ở mục Tính năng.", "Done! The bot is ready. Features that send to families stay in draft mode until you switch them on under Features."),
+  goStatus: t("Mở trang Trạng thái", "Open the Status page"),
+  reopen: t("Mở lại “Thiết lập ban đầu”", "Open “First-time setup” again"),
+  reopenNote: t("Trang này đi lần lượt qua Zalo, nhóm, ban quản lý, báo động và mật khẩu.", "That page walks through Zalo, the groups, the management, alerts and the password."),
+  firstChoice: t("Nhóm đã chọn rồi: đổi ở mục Cài đặt (cần gõ THAY DOI).", "The groups are already chosen: change them under Settings (it needs CHANGE typed)."),
+} as const;

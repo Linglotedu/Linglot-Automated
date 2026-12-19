@@ -6,7 +6,7 @@ import { join, perLang, same, type T } from "../i18n.js";
 import { formatVn, hiddenCsrf } from "../layout.js";
 import { updateMachineYaml } from "../machine-yaml.js";
 import { auditSettingChange as audit, resetOverride as resetStored, SETTINGS_AUDIT_ACTION as AUDIT_ACTION } from "../settings-audit.js";
-import { COMMON, FEATURES, LAYOUT, LOGIN, PICK, SCOPE, SECRET_LABEL, SETTINGS as S, STATUS } from "../strings.js";
+import { COMMON, FEATURES, LAYOUT, LOGIN, SETUP, PICK, SCOPE, SECRET_LABEL, SETTINGS as S, STATUS } from "../strings.js";
 import { passwordProblem } from "../password.js";
 import { PASSWORD_PROBLEM } from "./login.js";
 
@@ -427,6 +427,7 @@ const settingsMain: Page = {
     const parts: [string, T][] = [["khoa", S.partKeys], ["nhom", S.partGroups], ["mat-khau", LOGIN.sectionHeading], ["nang-cao", S.advancedHeading]];
     return {
       body: html`<h2>${t(LAYOUT.nav.settings)}</h2>
+<p class="note"><a href="/thiet-lap">${t(SETUP.reopen)}</a>. ${t(SETUP.reopenNote)}</p>
 <nav class="subnav" aria-label="${ctx.p(S.partsLabel)}">${parts.map(([id, label]) => html`<a href="#${id}">${t(label)}</a>`)}</nav>
 ${await keysSection(ctx)}
 <section id="nhom" class="part"><h2>${t(S.partGroups)}</h2>${await groupsSection(ctx)}${await peopleSection(ctx)}</section>

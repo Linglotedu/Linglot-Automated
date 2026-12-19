@@ -17,6 +17,7 @@ import { LoginLimit, makeSession, passwordProblem, PasswordStore, SESSION_COOKIE
 import { featuresRoutes } from "./pages/features.js";
 import { maintenanceRoutes, movedPage, movedRoutes } from "./pages/maintenance.js";
 import { settingsRoutes } from "./pages/settings.js";
+import { needsSetup, SETUP_PATH, setupRoutes } from "./pages/setup.js";
 import { statusRoutes } from "./pages/status.js";
 import { zaloRoutes } from "./pages/zalo.js";
 import { MAX_UPLOAD_BYTES, receiveMoveUpload } from "./upload.js";
@@ -73,7 +74,7 @@ export type AdminServer = {
   close(): Promise<void>;
 };
 
-const ROUTES: Record<string, Page> = { ...statusRoutes, ...zaloRoutes, ...featuresRoutes, ...settingsRoutes, ...maintenanceRoutes };
+const ROUTES: Record<string, Page> = { ...statusRoutes, ...zaloRoutes, ...featuresRoutes, ...settingsRoutes, ...maintenanceRoutes, ...setupRoutes };
 const MAX_BODY = 64 * 1024;
 /** The machine-move file upload: the raw file as the body, the CSRF value in a header (admin.js sends it). */
 export const UPLOAD_PATH = "/bao-tri/tai-len";
@@ -106,7 +107,9 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
   const passwords = new PasswordStore(dirname(o.tokenFile));
   if (!adminBindAllowed(bindHost, passwords.isSet())) throw new AdminBindRefusedError(bindHost);
   const loopbackOnly = isLoopbackHost(bindHost);
-  const limit = new LoginLimit();
+  // Password guesses: per address, with a ceiling across all addresses. The one-time code: per address only, so a
+  // flood of password guesses never takes away the owner's way back in.
+  const limit = new LoginLimit({ overall: 200 });
   const codeLimit = new LoginLimit();
   const token = ensureToken(o.tokenFile);
   /** The CSRF value of a browser signed in with the token (link or cookie, this machine only): bound to the token. */
@@ -312,6 +315,8 @@ export async function startAdmin(o: StartAdminOptions): Promise<AdminServer> {
     const phase = deps.bot.status().phase;
     if (!moved && (phase === "stopped" || phase === "stopping")) return text(res, 503, say1(BUSY.restarting));
 
+    // A fresh install (no control group yet) opens on the setup page instead of the status page.
+    if (!moved && method === "GET" && url.pathname === "/" && needsSetup({ deps })) return void (res.writeHead(303, { location: SETUP_PATH }), res.end());
     let page = moved ? movedRoutes[url.pathname] : ROUTES[url.pathname];
     if (moved && !page) {
       if (method === "POST") return text(res, 409, say1(SERVER.moved));
