@@ -1,0 +1,1 @@
+Reminder from Linglot: you have not approved the plan for the week {{from}}–{{to}} of class {{classId}} yet. Reply "ok" before {{deadline}} ({{deadlineDate}}) and Linglot posts it in the main group; after that time Linglot does not post it.

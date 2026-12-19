@@ -1,6 +1,8 @@
 import { vnDate, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, SessionCalendar, type Slot } from "../../src/index.js";
+import { FakeSheets } from "./fake-sheets.js";
+import { sandboxSheet } from "./sandbox-sheet.js";
 
 export const FEATURE = "weekly-plan";
 export const GV = "gv-thay-son";
@@ -19,23 +21,34 @@ export function group(t: TestBot, zaloId: string, name: string, classId: string)
   d.classifyGroup(zaloId, { kind: "main", classId, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
 }
 
-export type Options = { mode?: Mode; start?: Date; noGv?: boolean; sunday?: boolean; twoClassesOfGv?: boolean; noMain?: boolean };
+export type Options = { mode?: Mode; start?: Date; noGv?: boolean; sunday?: boolean; twoClassesOfGv?: boolean; noMain?: boolean; sheet?: boolean };
+
+/** The made-up class spreadsheet of B2.2 (with `sheet: true`). */
+export const SHEET = "sheet-b2-2";
+const sheets = new WeakMap<TestBot, FakeSheets>();
+export const fakeSheets = (t: TestBot): FakeSheets => {
+  const f = sheets.get(t);
+  if (!f) throw new Error("start the bot with sheet: true");
+  return f;
+};
 
 /**
  * B2.2 on Monday 20:00 for 105 minutes (GV "thầy Sơn"); with `sunday`, B1.7 on Sunday 19:00 for 90 minutes (GV "cô Lan",
  * or the same GV as B2.2 with `twoClassesOfGv`). The clock starts on Thursday 24/12/2026 at 19:00.
  */
 export async function startWeeklyPlan(o: Options = {}): Promise<TestBot> {
+  const fake = o.sheet ? new FakeSheets({ [SHEET]: sandboxSheet("B2.2") }) : undefined;
   const t = await createTestBot({
-    pack: createLinglotPack(),
+    pack: createLinglotPack(fake ? { sheets: fake } : {}),
     start: o.start ?? vnDate(2026, 12, 24, 19, 0),
     enabled: [FEATURE],
     modes: { [FEATURE]: o.mode ?? "confirm" },
     heartbeatMs: 3_600_000,
   });
+  if (fake) sheets.set(t, fake);
   const c = classes(t);
   const slots: Slot[] = [{ weekday: 1, start: "20:00", durationMin: 105 }];
-  c.upsert("B2.2", { ...(o.noGv ? {} : { gvId: GV }), startDate: "2026-12-01" }, "test");
+  c.upsert("B2.2", { ...(o.noGv ? {} : { gvId: GV }), ...(o.sheet ? { sheetId: SHEET } : {}), startDate: "2026-12-01" }, "test");
   c.setSlots("B2.2", slots, "2026-11-02", "test");
   calendar(t).generate("B2.2", "2026-12-21", 14);
   if (!o.noMain) group(t, MAIN, "Lớp B2.2 - Thầy Sơn", "B2.2");

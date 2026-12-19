@@ -238,14 +238,15 @@ describe("weekly-plan: the draft for the GV's approval", () => {
     expect(a[0]?.title_en).toContain("B2.2");
   }, 120_000);
 
-  it("an answer after the Sunday deadline stores nothing: the GV is told, the week stays drafting", async () => {
+  it("an answer after the Sunday deadline stores nothing: the GV is told, the week was skipped at 10:00", async () => {
     const t = await start({ start: SATURDAY });
     await until(t, 26, 18, 5);
     expect(approvals(t)).toHaveLength(1);
     await until(t, 27, 10, 30);
     await dm(t, GV, "ok");
     await t.flush();
-    expect(weekOf(t)?.status).toBe("drafting");
+    expect(weekOf(t)?.status).toBe("skipped");
+    expect(weekOf(t)?.plan_approved_by).toBeNull();
     expect(toGv(t, "quá hạn duyệt")).toHaveLength(1);
   }, 120_000);
 

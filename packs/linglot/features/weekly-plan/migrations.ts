@@ -39,4 +39,34 @@ CREATE TABLE f_weekly_plan_collect (
 );
 `,
   },
+  {
+    owner: "weekly-plan",
+    id: "002_rounds",
+    sql: `
+-- The draft the GV is asked about, one row per class and week: the current round (1 = the first draft, then one more for
+-- each correction), its approval, and the whole plan, so a correction edits it and the Sunday post renders it.
+CREATE TABLE f_weekly_plan_rounds (
+  class_id  TEXT NOT NULL,
+  iso_week  TEXT NOT NULL,
+  round     INTEGER NOT NULL,
+  nonce     TEXT NOT NULL,
+  ask_id    TEXT,
+  args_json TEXT NOT NULL,
+  at        TEXT NOT NULL,
+  PRIMARY KEY (class_id, iso_week)
+);
+-- What the GV wrote to change the draft of a round: state new (not read yet), applied, asked (the GV was asked to send the
+-- whole line) or refused (more than three corrections). "key" names where the text came from, so it is read once.
+CREATE TABLE f_weekly_plan_corrections (
+  class_id TEXT NOT NULL,
+  iso_week TEXT NOT NULL,
+  round    INTEGER NOT NULL,
+  "key"    TEXT NOT NULL,
+  text     TEXT NOT NULL,
+  state    TEXT NOT NULL,
+  at       TEXT NOT NULL,
+  PRIMARY KEY (class_id, iso_week, round, "key")
+);
+`,
+  },
 ];

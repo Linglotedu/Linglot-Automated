@@ -3,8 +3,9 @@ import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
-import type { SupplementaryItem } from "../../src/domain/weeks.js";
+import { mondayOfIsoWeek, type SupplementaryItem } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
+import { planPostArgs, type PlanPostArgs } from "./args.js";
 import { buildPlan, ddmmOf, type Plan } from "./draft.js";
 import type { WeeklyPlanSettings } from "./settings.js";
 
@@ -12,6 +13,7 @@ export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "weekly-plan";
 export const POST_ACTION = "plan.post";
+export const POST_WITHOUT_SUPPLEMENTARY_ACTION = "plan.postWithoutSupplementary";
 
 const MIN = 60_000;
 /** The reminder stays possible this long after it is due. */
@@ -58,7 +60,12 @@ export function whenOf(monday: string, dt: { weekday: number; at: string }): Dat
   return atTime(addDays(monday, dt.weekday - 8), dt.at);
 }
 
-const atLeast = (until: Date, dueAt: Date): Date => (until.getTime() > dueAt.getTime() ? until : new Date(dueAt.getTime() + MIN));
+/** The Sunday deadline of the week's approval (setting `deadline`): nothing is posted after it. */
+export function deadlineOf(set: WeeklyPlanSettings, isoWeek: string): Date {
+  return whenOf(mondayOfIsoWeek(isoWeek), set.deadline);
+}
+
+export const atLeast = (until: Date, dueAt: Date): Date => (until.getTime() > dueAt.getTime() ? until : new Date(dueAt.getTime() + MIN));
 
 const VI_DAY: Record<number, string> = { 1: "thứ 2", 2: "thứ 3", 3: "thứ 4", 4: "thứ 5", 5: "thứ 6", 6: "thứ 7", 7: "Chủ nhật" };
 const EN_DAY: Record<number, string> = { 1: "Monday", 2: "Tuesday", 3: "Wednesday", 4: "Thursday", 5: "Friday", 6: "Saturday", 7: "Sunday" };
@@ -88,10 +95,10 @@ export const supplementaryOf = (ctx: Pick<Ctx, "db">, classId: string, week: str
 // --- the observer: material from the GV ---------------------------------------------------------------------------------
 
 /** "không có", "none" and the like, as the whole message. */
-const NONE = /^(?:da )?(?:khong co(?: bai bo tro| gi them| gi)?|none|no supplementary(?: work)?)(?: a| nhe)?$/u;
+export const NONE = /^(?:da )?(?:khong co(?: bai bo tro| gi them| gi)?|none|no supplementary(?: work)?)(?: a| nhe)?$/u;
 
 /** The words of an approval answer, and a request code: not material. */
-function isAnswerToAsk(text: string): boolean {
+export function isAnswerToAsk(text: string): boolean {
   const folded = foldVi(text).replace(/[.,!;:?"'()]/gu, "").replace(/\s+/gu, " ").trim();
   return /#[ae]\d+/u.test(folded) || APPROVE_WORDS.has(folded) || REJECT_WORDS.has(folded);
 }
@@ -113,7 +120,7 @@ function openWindows(ctx: Ctx, gv: string, now: Date): Window[] {
 }
 
 /** The class has a lesson in the week that starts on `monday`. */
-function hasLessons(ctx: Ctx, classId: string, monday: string): boolean {
+export function hasLessons(ctx: Ctx, classId: string, monday: string): boolean {
   const from = atTime(monday, "00:00");
   const to = new Date(atTime(addDays(monday, 6), "00:00").getTime() + 86_400_000 - 1);
   return ctx.pack.calendar.list(classId, from, to, { status: ["planned", "held"] }).length > 0;
@@ -183,33 +190,47 @@ function store(ctx: Ctx, w: Window, e: IncomingEvent, body: string, attachments:
 
 // --- the tick: ask, reminder, draft ---------------------------------------------------------------------------------------
 
+/** An active class with a lesson in the coming week whose Thursday ask is due: what the steps of this minute need to know. */
+export type OpenClass = { cls: ClassRecord; step: Step };
+
+export type Step = { week: string; monday: string; set: WeeklyPlanSettings; now: Date; mode: Mode };
+
 /**
- * Once a minute: for each active class with a lesson in the coming week, the Thursday ask, the Friday reminder (only when
- * nothing came) and the Saturday draft that goes to the GV for approval. The list comes from the calendar each time, so a
- * class with no lesson that week is never asked.
+ * The classes the week's steps work on now. The list comes from the calendar each time, so a class with no lesson that
+ * week is never asked; nothing is due before the ask, so most of the week the tick does no database work for a class.
  */
-export async function tick(ctx: Ctx): Promise<void> {
+export function openClasses(ctx: Ctx): OpenClass[] {
   const mode = modeOf(ctx);
-  if (mode === "off") return;
+  if (mode === "off") return [];
   const now = ctx.clock.now();
   const { week, monday } = comingWeek(now);
+  const out: OpenClass[] = [];
   for (const cls of ctx.pack.classes.list({ status: "active" })) {
     const set = ctx.settings.get<WeeklyPlanSettings>(cls.id);
-    // Nothing is due before the ask: most of the week the tick does no database work for the class.
     if (now.getTime() < whenOf(monday, set.askAt).getTime()) continue;
     if (!hasLessons(ctx, cls.id, monday)) continue;
-    const step: Step = { week, monday, set, now, mode };
-    for (const [name, run] of [["ask", () => ask(ctx, cls, step)], ["reminder", () => reminder(ctx, cls, step)], ["draft", () => draft(ctx, cls, step)]] as const) {
-      try {
-        await run();
-      } catch (err) {
-        ctx.log.error({ classId: cls.id, week, step: name, err: msgOf(err) }, "weekly-plan step failed");
-      }
+    out.push({ cls, step: { week, monday, set, now, mode } });
+  }
+  return out;
+}
+
+/** Runs each step of a class; one that fails is logged and the others still run. */
+export async function runSteps(ctx: Ctx, cls: ClassRecord, week: string, steps: readonly (readonly [string, () => unknown])[]): Promise<void> {
+  for (const [name, run] of steps) {
+    try {
+      await run();
+    } catch (err) {
+      ctx.log.error({ classId: cls.id, week, step: name, err: msgOf(err) }, "weekly-plan step failed");
     }
   }
 }
 
-type Step = { week: string; monday: string; set: WeeklyPlanSettings; now: Date; mode: Mode };
+/** Once a minute, the first steps: the Thursday ask, the Friday reminder (only when nothing came) and the Saturday draft. */
+export async function collectTick(ctx: Ctx): Promise<void> {
+  for (const { cls, step } of openClasses(ctx)) {
+    await runSteps(ctx, cls, step.week, [["ask", () => ask(ctx, cls, step)], ["reminder", () => reminder(ctx, cls, step)], ["draft", () => draft(ctx, cls, step)]]);
+  }
+}
 
 function ask(ctx: Ctx, cls: ClassRecord, s: Step): void {
   const ledger = ledgerOf(ctx);
@@ -300,12 +321,13 @@ async function draft(ctx: Ctx, cls: ClassRecord, s: Step): Promise<void> {
   ctx.pack.weeks.upsert(cls.id, s.week, { startDate: s.monday }, FEATURE_ID);
   const { plan, supplementary } = planFor(ctx, cls, s.week, s.monday, s.set);
   try {
-    const out = await ctx.pack.run({
-      action: POST_ACTION,
-      args: planArgs(cls.id, s.week, gv, plan, supplementary, "1"),
-      requester: { kind: "scheduler" },
-      reason: `weekly plan ${cls.id} ${s.week}`,
-    });
+    const args = planArgs(cls.id, s.week, gv, plan, supplementary, "1");
+    // The draft is kept, so a correction edits it and the Sunday post (and its sheet block) renders it.
+    ctx.db
+      .prepare("INSERT INTO f_weekly_plan_rounds (class_id, iso_week, round, nonce, ask_id, args_json, at) VALUES (?, ?, 1, '1', NULL, ?, ?) ON CONFLICT DO NOTHING")
+      .run(cls.id, s.week, JSON.stringify(args), s.now.toISOString());
+    const out = await ctx.pack.run({ action: POST_ACTION, args, requester: { kind: "scheduler" }, reason: `weekly plan ${cls.id} ${s.week}` });
+    if (out.askId !== undefined) ctx.db.prepare("UPDATE f_weekly_plan_rounds SET ask_id = ? WHERE class_id = ? AND iso_week = ? AND round = 1").run(out.askId, cls.id, s.week);
     if (out.status === "awaiting_confirmation" || out.status === "done" || out.status === "duplicate") {
       ledger.finish(key, "done", out.status);
     } else {
@@ -318,7 +340,18 @@ async function draft(ctx: Ctx, cls: ClassRecord, s: Step): Promise<void> {
   }
 }
 
-export function planArgs(classId: string, isoWeek: string, gvId: string, plan: Plan, supplementary: SupplementaryItem[], nonce: string) {
+/** The draft the GV is asked about: the current round of the class's week. */
+export type Round = { round: number; nonce: string; askId?: string; args: PlanPostArgs };
+
+export function roundOf(ctx: Pick<Ctx, "db">, classId: string, week: string): Round | undefined {
+  const r = ctx.db.prepare("SELECT round, nonce, ask_id, args_json FROM f_weekly_plan_rounds WHERE class_id = ? AND iso_week = ?").get(classId, week) as
+    | { round: number; nonce: string; ask_id: string | null; args_json: string }
+    | undefined;
+  if (!r) return undefined;
+  return { round: r.round, nonce: r.nonce, ...(r.ask_id === null ? {} : { askId: r.ask_id }), args: planPostArgs.parse(JSON.parse(r.args_json)) };
+}
+
+export function planArgs(classId: string, isoWeek: string, gvId: string, plan: Plan, supplementary: SupplementaryItem[], nonce: string): PlanPostArgs {
   const supplementaryCount = supplementary.length;
   return {
     classId,

@@ -6,15 +6,16 @@ Mỗi tuần bot hỏi giáo viên (GV) tuần sau có bài bổ trợ không, s
 GV duyệt. Bài bổ trợ dạy kiến thức trong nhóm chính nên không bao giờ được đăng khi GV chưa duyệt (Điều 15), ở mọi chế
 độ.
 
-Phần đã có: **hỏi bài bổ trợ, soạn kế hoạch và xin GV duyệt**. Việc đăng kế hoạch vào nhóm chính sáng Chủ nhật, sửa theo
-lời GV, báo BQL khi GV không trả lời và ghi vào tab KẾ HOẠCH là phần tiếp theo (Task 10 của kế hoạch Giai đoạn 1); phần
-này chỉ ghi kế hoạch là "đã duyệt" và chưa gửi gì vào nhóm chính.
+Tính năng làm trọn một vòng: **hỏi bài bổ trợ, soạn kế hoạch, xin GV duyệt, sửa theo lời GV, đăng vào nhóm chính sáng Chủ
+nhật (kèm bài bổ trợ), hỏi BQL khi GV không trả lời, báo khi quá 10:00 mà chưa đăng, và ghi vào tab KẾ HOẠCH của bảng
+tính lớp**.
 
 ## Ai dùng
 
-- GV của lớp: nhận tin nhắn riêng hỏi bài bổ trợ, gửi bài (chữ, ảnh, tệp) cho Linglot bằng tin nhắn riêng, và duyệt
-  kế hoạch bằng cách trả lời "ok".
-- Trợ giảng (TA) và BQL: không phải làm gì; BQL không bị hỏi duyệt kế hoạch (Điều 15 giao việc kiểm tra cho GV).
+- GV của lớp: nhận tin nhắn riêng hỏi bài bổ trợ, gửi bài (chữ, ảnh, tệp) cho Linglot bằng tin nhắn riêng, duyệt
+  kế hoạch bằng cách trả lời "ok" hoặc ghi chỗ cần sửa.
+- Trợ giảng (TA): không phải làm gì; nếu TA (hoặc GV, BQL) tự đăng kế hoạch vào nhóm chính thì Linglot không đăng nữa.
+- BQL: chỉ được hỏi vào 09:30 Chủ nhật khi GV chưa duyệt (xem bên dưới). Bài bổ trợ chỉ GV duyệt được (Điều 15).
 - Không ai phải gõ lệnh: tính năng tự chạy.
 
 ## Khi nào chạy
@@ -34,6 +35,32 @@ lại giữa chừng; bước đã quá giờ đóng thì bỏ, không làm mu�
   tới 12 giờ sau; quá nữa thì bỏ.
 - **Thứ 7, 18:00** (`draftAt`): bot soạn kế hoạch tuần và gửi riêng GV một lần xin duyệt. Còn làm bù tới Chủ nhật 09:00;
   quá nữa thì bỏ và không soạn muộn.
+- **Sửa kế hoạch (từ lúc soạn đến khi GV duyệt):** GV nhắn riêng chỗ cần sửa (hoặc gõ "#A… chỗ cần sửa"). Bot đọc: nếu
+  GV gửi nguyên dòng của một ngày ("Thứ 5: Nộp bài K12 buổi 12 (hạn 23:59)", các việc cách nhau bằng dấu ;) thì thay đúng
+  ngày đó; còn lại bot nhờ AI mức nhanh tách thành các sửa (chuyển, thêm, bỏ, đổi việc), ví dụ "đổi hạn K12 sang thứ 5".
+  Bot soạn lại và xin duyệt một lần nữa, kèm mục "Chỗ đã đổi"; bản cũ hết tác dụng (GV trả lời "ok" cho bản cũ thì được
+  báo là đã có bản mới hơn). Hạn nộp K12/Workbook đã chuyển ngày thì bài tập lưu cũng chuyển theo. Nếu AI lỗi hoặc không
+  hiểu, bot nhắn GV gửi nguyên dòng đã sửa hoặc trả lời "ok". Tối đa 3 lần sửa; lần thứ 4 bot không sửa nữa, báo BQL
+  (một cảnh báo ghi tên lớp) và báo GV. GV có hai lớp cùng chờ duyệt phải ghi tên lớp đầu tin ("B2.2: …"). Sau khi GV đã
+  duyệt thì không sửa bằng cách này nữa.
+- **Chủ nhật 08:00** (`postAt`): nếu GV đã duyệt, bot đăng vào nhóm chính của lớp (tin của kế hoạch trước, rồi từng bài
+  bổ trợ theo thứ tự GV đã gửi: chữ, ảnh, tệp), ghi tuần là "đã đăng", lưu danh sách bài tập của tuần, rồi ghi khối
+  "KẾ HOẠCH TUẦN <n> LỚP <lớp> (<dd/mm>–<dd/mm>)" vào tab KẾ HOẠCH (n tính từ tuần của ngày bắt đầu lớp là tuần 1). Mỗi
+  tin có hạn Chủ nhật 10:00. GV duyệt trong khoảng 08:00–10:00 thì bot đăng ngay. Mỗi tuần chỉ đăng một lần, kể cả khi
+  bot khởi động lại.
+- **Chủ nhật 09:00** (`gvReminderAt`): GV chưa duyệt thì nhắn riêng nhắc một lần.
+- **Chủ nhật 09:30** (`bqlDecisionAt`): GV vẫn chưa duyệt thì bot hỏi BQL ở phòng điều khiển: "đăng bản kế hoạch (không
+  kèm bài bổ trợ) hay chờ?". BQL trả lời "ok" thì bot đăng bản kế hoạch, không bao giờ kèm bài bổ trợ. GV vẫn duyệt được
+  sau đó (đến 10:00); duyệt thì bài bổ trợ được đăng cùng, trừ khi kế hoạch đã đăng rồi.
+- **Chủ nhật 10:00** (`deadline`): kế hoạch chưa đăng thì tuần chuyển sang "bỏ qua", bot báo BQL một cảnh báo ghi tên
+  lớp, và nếu GV đã được hỏi duyệt mà không duyệt thì ghi một sự việc cho BQL theo Điều 19 b (không có số tiền). Lời
+  duyệt đến sau 10:00 (GV hay BQL) không đăng gì. Nếu GV đã duyệt mà bot không đăng được (lớp không có đúng một nhóm
+  chính) thì chỉ có cảnh báo, không ghi sự việc vì lỗi không phải của GV.
+- **Người đã đăng trước:** từ thứ 7 18:00, một người trong ban của lớp (GV, TA, BQL…) viết "KẾ HOẠCH TUẦN" (có dấu hay
+  không dấu, kiểu Unicode nào cũng được) vào nhóm chính thì bot ghi "người đăng", không đăng, không nhắc, không hỏi BQL và
+  không ghi sự việc.
+- **Bot hoặc Zalo ngừng qua 10:00:** tin đăng kế hoạch còn nằm trong hàng đợi sau 10:00 bị hủy trước khi gửi, tuần chuyển
+  sang "bỏ qua" và BQL nhận một cảnh báo. Nếu Zalo trở lại trước 10:00 thì tin vẫn đi.
 
 Lớp chưa có GV: bot không soạn kế hoạch và báo BQL một cảnh báo ghi rõ lớp nào.
 
@@ -56,6 +83,8 @@ Hạn của Shadowing, Tóm tắt, Vở ghi và bài bổ trợ là giờ hạn 
 - Điều 13.1: bài bổ trợ và kế hoạch tuần đưa lên nhóm chính sáng Chủ nhật, muộn nhất 10:00.
 - Điều 15: GV kiểm tra và duyệt bài bổ trợ trước khi đăng; GV chịu trách nhiệm kiểm tra cuối cùng.
 - Quy trình trợ giảng, bước 2, và thiết kế tính năng §3.3, §2.2 (`docs/design/2026-12-18-feature-architecture.md`).
+- Điều 19 b: GV quên công việc bắt buộc; kế hoạch không được đăng trước 10:00 vì GV không duyệt là một sự việc cho BQL (chỉ
+  ghi sự việc, không có số tiền, thiết kế §1.7).
 - Câu hỏi mở F-1 (hạn nộp bài lớp học thứ 5 đến Chủ nhật) và F-11 (ai soạn bài bổ trợ): mặc định như thiết kế, đổi được
   theo từng lớp.
 
@@ -64,6 +93,19 @@ Hạn của Shadowing, Tóm tắt, Vở ghi và bài bổ trợ là giờ hạn 
 Không có. Bài bổ trợ gửi bằng tin nhắn riêng cho Linglot; duyệt bằng "ok".
 
 ## Tin nhắn mẫu
+
+Thêm ở phần đăng và sửa (mẫu `plan-reminder`, `plan-bql-decision`, `plan-corrected`, `plan-correct-which`,
+`plan-correct-retry`, `plan-correct-limit`; mỗi mẫu có đủ vi và en):
+
+- Nhắc GV 09:00: "Linglot nhắc: kế hoạch tuần 28/12–03/01 của lớp B2.2 thầy/cô chưa duyệt. Thầy/cô trả lời "ok" trước Chủ
+  nhật 10:00 (27/12) để Linglot đăng vào nhóm chính; sau giờ đó Linglot không đăng nữa." / "Reminder from Linglot: you have
+  not approved the plan for the week 28/12–03/01 of class B2.2 yet. Reply "ok" before Sunday 10:00 (27/12) …".
+- Hỏi BQL 09:30: "Kế hoạch tuần 28/12–03/01 của lớp B2.2 chưa được giáo viên duyệt, mà hạn đăng là Chủ nhật 10:00
+  (27/12). Linglot đăng bản kế hoạch (không kèm bài bổ trợ) hay chờ?" + kế hoạch / "… Should Linglot post the plan
+  (without the supplementary work) or wait?".
+- Bản đã sửa: "Linglot đã sửa kế hoạch tuần 28/12–03/01 của lớp B2.2 theo lời thầy/cô. Chỗ đã đổi: …" + kế hoạch đầy đủ /
+  "Linglot corrected the plan for the week … as you asked. What changed: …".
+- Chưa hiểu chỗ sửa: nhờ GV gửi nguyên dòng đã sửa của ngày đó hoặc trả lời "ok"; quá 3 lần: báo GV và BQL.
 
 Mẫu nằm trong `packs/linglot/templates/weekly-plan/vi/` và `.../en/`. Tin nhắn riêng cho GV theo `language.staff`
 (tiếng Việt, một dòng trống, tiếng Anh). Ví dụ (tên lớp bịa):
@@ -102,20 +144,28 @@ Mẫu nằm trong `packs/linglot/templates/weekly-plan/vi/` và `.../en/`. Tin n
 
 ## Duyệt
 
+Có hai việc cần duyệt:
+
+- `plan.post` (GV duyệt kế hoạch và bài bổ trợ) như dưới đây.
+- `plan.postWithoutSupplementary` (BQL, 09:30 Chủ nhật, ở phòng điều khiển): chỉ do bot tự mở; "ok" của BQL đăng bản
+  kế hoạch không kèm bài bổ trợ. Hết hạn 10:00 thì không còn tác dụng; GV đã duyệt hoặc kế hoạch đã đăng thì không đổi gì.
+
 `plan.post` cần GV của lớp trả lời "ok" ở mọi chế độ trừ nháp; một lần duy nhất, chỉ hỏi GV (không hỏi BQL, không hỏi ở
 phòng điều khiển). GV do bot tự điền từ danh sách lớp, không ai chọn được người duyệt. Lời duyệt đến sau Chủ nhật 10:00
 (`deadline`) không còn tác dụng: bot không ghi "đã duyệt" và báo lại GV.
 
 Lưu ý: yêu cầu duyệt còn hiệu lực theo cài đặt chung `commands.approvalHours` (24 giờ), không đóng đúng 10:00 Chủ nhật
-(lõi chưa có hạn riêng cho từng yêu cầu). Phần hạn 10:00 do chính tính năng kiểm tra khi GV trả lời, và việc đăng (phần
-tiếp theo) kiểm tra lại đồng hồ trước khi gửi.
+(lõi chưa có hạn riêng cho từng yêu cầu). Phần hạn 10:00 do chính tính năng kiểm tra khi GV (hoặc BQL) trả lời, và việc
+đăng kiểm tra lại đồng hồ trước khi gửi.
 
 ## Chế độ
 
 - **Nháp (shadow, mặc định):** GV không bị hỏi duyệt; bot chỉ lưu bản nháp tin xin duyệt (gửi GV), bản nháp kế hoạch và
-  các bài bổ trợ (gửi nhóm chính, mỗi ảnh hay tệp là một dòng "[Ảnh bổ trợ 1]"). Tuần ở trạng thái "đang soạn". Bot vẫn
-  lưu bài GV gửi để so với thực tế.
-- **Cần duyệt (confirm):** GV được hỏi duyệt; "ok" thì tuần ở trạng thái "đã duyệt", kế hoạch và bài bổ trợ được lưu.
+  các bài bổ trợ (gửi nhóm chính, mỗi ảnh hay tệp là một dòng "[Ảnh bổ trợ 1]"), và lúc 08:00 Chủ nhật khối KẾ HOẠCH chỉ
+  được lưu thành bản nháp (bảng tính không bị chạm vào). Không nhắc GV, không hỏi BQL, không cảnh báo, không ghi sự việc,
+  không sửa theo lời GV. Tuần ở trạng thái "đang soạn". Bot vẫn lưu bài GV gửi để so với thực tế.
+- **Cần duyệt (confirm):** mọi việc ở trên chạy thật: GV được hỏi duyệt; "ok" thì tuần "đã duyệt" rồi "đã đăng" lúc
+  08:00 (hoặc ngay nếu duyệt sau 08:00).
 - **Tự động (auto): không có.** `maxMode` là "cần duyệt" (Điều 15): tính năng này không bao giờ chạy cao hơn.
 - **Tắt:** không làm gì.
 
@@ -129,8 +179,16 @@ tiếp theo) kiểm tra lại đồng hồ trước khi gửi.
 - **Tin nhắn riêng của GV không phải bài bổ trợ** (một câu hỏi, một lệnh) trong khoảng thời gian nhận bài vẫn bị lưu như
   chữ của bài; GV thấy số mục trong tin xin duyệt. Lõi còn trả lời tin riêng không khớp lệnh nào bằng lời giới thiệu của
   Linglot (không sửa được trong phạm vi tính năng).
-- **Ảnh và tệp** chỉ lưu mã tham chiếu của Zalo; việc gửi lại vào nhóm chính làm ở phần đăng.
-- **Lớp có hai nhóm chính hoặc không có nhóm chính:** bản nháp ở chế độ nháp không gửi vào nhóm nào.
+- **Ảnh và tệp** chỉ lưu mã tham chiếu của Zalo. Khi đăng, bot đưa mã đó vào tin gửi nhóm chính (`images` / `files`),
+  nhưng kênh Zalo hiện chưa gửi được ảnh hay tệp (lõi báo "chưa hỗ trợ"), nên ngoài máy thật phần ảnh và tệp của bài bổ
+  trợ sẽ báo gửi lỗi trong khi kế hoạch và các đoạn chữ vẫn đi. Cho đến khi lõi hỗ trợ, nhờ trợ giảng gửi ảnh và tệp bằng
+  tay. (Việc này nằm ngoài `packs/linglot`; ghi ở mục lỗ hổng của lõi trong kế hoạch Giai đoạn 1.)
+- **Lớp có hai nhóm chính hoặc không có nhóm chính:** không đăng gì vào nhóm nào của lớp đó (cả bản nháp ở chế độ
+  nháp); một cảnh báo ghi tên lớp và cách xử lý.
+- **Hai yêu cầu duyệt cùng lúc sau khi sửa:** yêu cầu cũ chưa đóng nên một chữ "ok" trơn có thể bị lõi hỏi "ghi mã yêu
+  cầu"; GV ghi mã (#A…) của tin mới nhất. Lõi chưa có cách rút yêu cầu cũ.
+- **Hàng đợi gửi của lõi chỉ đánh dấu "muộn", không bỏ tin quá hạn:** nên tính năng tự hủy tin đăng kế hoạch còn nằm
+  hàng đợi sau 10:00 (xem trên).
 
 ## Tắt
 
@@ -145,8 +203,8 @@ Mỗi mốc là `{ weekday, at }` (1 = thứ 2 … 7 = Chủ nhật; giờ Việ
 - `askAt` thứ 5 20:00: hỏi GV về bài bổ trợ.
 - `askReminderAt` thứ 6 20:00: nhắc lại.
 - `draftAt` thứ 7 18:00: soạn kế hoạch gửi GV duyệt; cũng là lúc ngừng nhận bài.
-- `postAt` Chủ nhật 08:00, `gvReminderAt` Chủ nhật 09:00, `bqlDecisionAt` Chủ nhật 09:30: dùng ở phần đăng (chưa chạy);
-  `gvReminderAt` cũng là mốc đóng việc soạn kế hoạch.
+- `postAt` Chủ nhật 08:00: đăng kế hoạch đã duyệt vào nhóm chính. `gvReminderAt` Chủ nhật 09:00: nhắc GV; cũng là mốc đóng
+  việc soạn kế hoạch. `bqlDecisionAt` Chủ nhật 09:30: hỏi BQL.
 - `deadline` Chủ nhật 10:00: sau giờ này không đăng và lời duyệt không còn tác dụng.
 - `saturdayDeadline` "23:59": giờ hạn tối thứ 7.
 - `dueOverrides` (không bắt buộc): `{ k12: <thứ>, workbook: <thứ> }` cho lớp nộp bài vào ngày khác.

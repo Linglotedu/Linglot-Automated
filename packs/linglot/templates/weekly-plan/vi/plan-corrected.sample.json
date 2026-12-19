@@ -1,0 +1,16 @@
+{
+  "classId": "B2.2",
+  "from": "28/12",
+  "to": "03/01",
+  "changes": { "vi": "Thứ 5: Nộp bài K12 buổi 12 (hạn 23:59)", "en": "Thu: Nộp bài K12 buổi 12 (hạn 23:59)" },
+  "plan": {
+    "vi": "KẾ HOẠCH TUẦN LỚP B2.2 (28/12–03/01)\nGiờ học: Thứ 2 20:00–21:45\nTuần này không có bài bổ trợ\n\nThứ 2: Buổi học 12 (20:00–21:45): học bài, nhận Workbook\nThứ 5: Nộp bài K12 buổi 12 (hạn 23:59)",
+    "en": "KẾ HOẠCH TUẦN LỚP B2.2 (28/12–03/01)\nGiờ học: Thứ 2 20:00–21:45\nTuần này không có bài bổ trợ\n\nMon: Buổi học 12 (20:00–21:45): học bài, nhận Workbook\nThu: Nộp bài K12 buổi 12 (hạn 23:59)"
+  },
+  "count": 3,
+  "texts": ["Bài tập trang 5"],
+  "media": { "vi": "2 ảnh", "en": "2 photo(s)" },
+  "postAt": { "vi": "Chủ nhật 08:00", "en": "Sunday 08:00" },
+  "deadline": { "vi": "Chủ nhật 10:00", "en": "Sunday 10:00" },
+  "deadlineDate": "27/12"
+}

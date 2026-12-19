@@ -1,0 +1,1 @@
+Linglot đã sửa kế hoạch tuần {{from}}–{{to}} của lớp {{classId}} ba lần nên không sửa thêm nữa; Linglot đã báo ban quản lý. Thầy/cô có thể trả lời "ok" để duyệt bản mới nhất, hoặc nhờ ban quản lý hỗ trợ.

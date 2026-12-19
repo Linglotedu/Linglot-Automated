@@ -64,6 +64,11 @@ export type LinglotServices = {
   resumeSending: () => void;
   /** The codes of the approvals still waiting for an answer (#A1, #A4), oldest first. */
   openApprovals: () => string[];
+  /**
+   * Cancels a message of `feature` that still waits in the outbox, so it is never sent (the outbox itself only flags a
+   * message past its deadline as late). False when the message is not that feature's, or is no longer waiting.
+   */
+  cancelQueued: (outboxId: string, feature: string, reason: string) => boolean;
 };
 
 export type LinglotPackOptions = {
@@ -174,5 +179,11 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     },
     openApprovals: () =>
       (platform.db.prepare("SELECT code FROM asks WHERE state = 'open' AND kind = 'approval' ORDER BY created_at").all() as { code: string }[]).map((r) => r.code),
+    cancelQueued: (outboxId, feature, reason) => {
+      const row = platform.db.prepare("SELECT feature, state FROM outbox WHERE id = ?").get(outboxId) as { feature: string; state: string } | undefined;
+      if (row?.feature !== feature || row.state !== "queued") return false;
+      platform.outbox.cancel(outboxId, reason);
+      return true;
+    },
   };
 }
