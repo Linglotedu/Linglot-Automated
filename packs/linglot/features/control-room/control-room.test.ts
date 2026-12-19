@@ -1286,6 +1286,18 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     expect(vi).not.toContain("Họp hôm qua");
   });
 
+  it("names the class of a skipped step keyed by a session id", async () => {
+    const t = await startWithClasses();
+    db().prepare('INSERT INTO f_teacher_watch_steps ("key", due_at, until_at, state, at) VALUES (?, ?, ?, \'skipped\', ?)').run(
+      "link-nudge:B2.2-2026-12-20-2000", vnDate(2026, 12, 20, 19, 30).toISOString(), vnDate(2026, 12, 20, 20, 0).toISOString(), vnDate(2026, 12, 21, 6, 0).toISOString(),
+    );
+    await t.run(45 * 60_000);
+    await t.flush();
+    const [vi, en] = (digestsOf(t)[0] as string).split("\n\n") as [string, string];
+    expect(vi).toContain("- B2.2: nhắc GV gửi link Zoom, đáng lẽ lúc 19:30 20/12");
+    expect(en).toContain("- B2.2: nudge to the GV for the Zoom link, due at 19:30 on 20/12");
+  });
+
   it("tells a skipped step once, even when the bot was off for more than a day, and not in a shadow draft", async () => {
     const t = await startWithClasses({ mode: "shadow" });
     db().prepare('INSERT INTO f_reminders_steps ("key", due_at, until_at, state, at) VALUES (?, ?, ?, \'skipped\', ?)').run(

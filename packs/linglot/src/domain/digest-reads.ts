@@ -5,6 +5,15 @@ export type SkippedStep = { feature: string; step: string; classId?: string; key
 
 const STEP_TABLE = /^f_([a-z0-9_]+)_steps$/;
 const CLASS_KEY = /^(?:[ABC][12]\.\d+|IE\d+)$/;
+/** A session id, `<classId>-<date>-<hhmm>`: the key of the steps that belong to one lesson. */
+const SESSION_KEY = /^((?:[ABC][12]\.\d+|IE\d+))-\d{4}-\d{2}-\d{2}-\d{4}$/;
+
+/** The class a step key names: its second part is a class id (`deadline:B1.7:2026-W51`) or a session id (`link-nudge:B2.2-2026-12-20-2000`). */
+function classOfKey(second: string | undefined): string | undefined {
+  if (second === undefined) return undefined;
+  if (CLASS_KEY.test(second)) return second;
+  return SESSION_KEY.exec(second)?.[1];
+}
 
 /**
  * What the morning message reads from other features' tables, read-only (SELECT only). A table that does not exist
@@ -28,8 +37,8 @@ export class DigestReads {
       const rows = this.db.prepare(`SELECT "key", due_at FROM ${table} WHERE state = 'skipped' AND due_at >= ?`).all(d.toISOString()) as { key: string; due_at: string }[];
       for (const r of rows) {
         const parts = r.key.split(":");
-        const second = parts[1];
-        out.push({ feature, step: parts[0] as string, ...(second !== undefined && CLASS_KEY.test(second) ? { classId: second } : {}), key: r.key, dueAt: new Date(r.due_at) });
+        const classId = classOfKey(parts[1]);
+        out.push({ feature, step: parts[0] as string, ...(classId !== undefined ? { classId } : {}), key: r.key, dueAt: new Date(r.due_at) });
       }
     }
     return out.sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime() || a.key.localeCompare(b.key));
