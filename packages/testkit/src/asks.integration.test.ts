@@ -230,6 +230,59 @@ describe("approvals", () => {
     expect(texts().filter((t) => t.startsWith("#A2 đã hết hạn, chưa có gì được gửi."))).toHaveLength(1);
   });
 
+  it("treats an approval that arrives after its deadline, before the expiry timer ran, as expired and runs nothing", async () => {
+    const a = await openBroadcast();
+    // The deadline passes while the timer has not run yet (the scheduler is busy or stopped).
+    await scheduler.stop();
+    await clock.advance(25 * HOUR);
+    expect(asks.result(a.id).outcome).toBe("open");
+    const queued: { text: string; textEn?: string }[] = [];
+    const enqueue = outbox.enqueue.bind(outbox);
+    outbox.enqueue = (m, o) => {
+      queued.push({ text: m.text ?? "", ...(m.textEn === undefined ? {} : { textEn: m.textEn }) });
+      return enqueue(m, o);
+    };
+    reply({ text: `${a.code} ok` });
+    await asks.idle();
+    expect(consumed).toEqual([true]);
+    expect(asks.result(a.id)).toEqual({ outcome: "expired" });
+    expect(asks.isApproved(a.id)).toBe(false);
+    expect(ran).toEqual([]);
+    expect(finished.some((f) => f.id === a.id && f.outcome === "expired")).toBe(true);
+    await flush();
+    expect(texts().some((t) => t.includes("Đã duyệt"))).toBe(false);
+    const late = texts().find((t) => t.startsWith("#A1 đã hết hạn lúc 10:00 19/12"));
+    expect(late).toBeDefined();
+    expect(late).toContain("gõ lại lệnh");
+    const lateEn = queued.find((m) => m.text.startsWith("#A1 đã hết hạn lúc"))?.textEn;
+    expect(lateEn).toMatch(/^#A1 expired at 10:00 19\/12, so this answer does not count; nothing was sent or changed\. If it is still needed, type the command again/);
+    expect(texts().filter((t) => t.startsWith("#A1 đã hết hạn, chưa có gì được gửi."))).toHaveLength(1);
+    // The action stays free: the same command opens a new approval.
+    const again = await bus.run({ action: "x/broadcast", args: { text: "Mai nghỉ học" }, requester: person("bql1"), reason: "test" });
+    expect(again.status).toBe("awaiting_confirmation");
+  });
+
+  it("treats a thumbs-up after the deadline as expired too", async () => {
+    directory.grantRole("bql2", "bql");
+    const a = await openBroadcast();
+    await scheduler.stop();
+    await clock.advance(24 * HOUR);
+    reply({ senderId: "bql2", kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
+    await asks.idle();
+    expect(asks.result(a.id).outcome).toBe("expired");
+    expect(ran).toEqual([]);
+  });
+
+  it("still takes a late answer while the approval would pass on to the next person instead of expiring", async () => {
+    const a = asks.ask({ to: { zaloIds: ["p1"] }, approver: { zaloIds: ["p1"] }, textVi: "Duyệt?", kind: "approval", deadline: new Date(clock.now().getTime() + HOUR), escalateTo: ["boss1"] });
+    await flush();
+    await scheduler.stop();
+    await clock.advance(2 * HOUR);
+    channel.deliver({ threadId: "p1", threadKind: "user", senderId: "p1", text: `${a.code} ok` });
+    await asks.idle();
+    expect(asks.result(a.id).outcome).toBe("approved");
+  });
+
   it("ignores a thumbs-up on a message that is not an ask, a self-event, and a thread-only approver answering elsewhere", async () => {
     const a = asks.ask({ to: { threadId: "g-other" }, approver: { threadId: "g-other" }, textVi: "Duyệt?", kind: "approval" });
     await flush();

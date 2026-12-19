@@ -269,6 +269,7 @@ The bot answers "Đã duyệt #A1." / "#A1 approved." and starts.
 - Anything else, such as "#A1 ok but change the time", "#A1 ok à" or "#A1 yess", is **not** an approval: the word must be exactly one of the list above. The bot answers "#A1 is not approved yet. Type '#A1 ok' to approve or '#A1 no' to reject."
 - A bare "ok" in a group does not tell the bot which request you mean, so always add the code or quote the message.
 - After 24 hours without an answer, the bot says "#A1 expired; nothing was sent."
+- An approval that arrives after the deadline (even a few seconds late) does not count: the bot answers "#A1 expired at …, so this answer does not count; nothing was sent or changed." and says to type the command again if it is still needed.
 - Answer an #A code only in the group that got the preview (usually the control group) or in a direct message to the bot. A code typed in another group, a class group for example, does nothing and the bot does not answer there.
 
 ## Answering #G codes (confirming groups)
