@@ -89,3 +89,14 @@ reminders:
     dayBeforeAt: "Quy trình giáo viên 5"
     dayBeforeUntil: "Quy trình giáo viên 5; Thiết kế §3.4"
     soonBeforeMin: "Quy trình giáo viên 5"
+
+meetings:
+  weekday: 2
+  at: "21:30"
+  reminders: ["20:30", "21:20"]
+  excusesAt: "21:25"
+  _source:
+    weekday: "Điều 5"
+    at: "Điều 5; Điều 12.5"
+    reminders: "Điều 5"
+    excusesAt: "Điều 5.2"
