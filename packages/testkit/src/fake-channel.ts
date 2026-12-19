@@ -12,7 +12,8 @@ import {
   type Clock,
   type GroupInfo,
   type IncomingEvent,
-  type LocalFile,
+  type DownloadedMedia,
+  MediaError,
   type MemberInfo,
   type MessageRef,
   type OutgoingMessage,
@@ -32,6 +33,10 @@ export class FakeChannel implements Channel {
   reactions: FakeReaction[] = [];
   groups: GroupInfo[] = [];
   members = new Map<string, MemberInfo[]>();
+  /** Photos and files `downloadMedia` can return, by `refId` (see `addMedia`). Any other ref is "not-found". */
+  media = new Map<string, DownloadedMedia>();
+  /** Every download asked for, in order (a cached `media.get` asks nothing). */
+  downloads: AttachmentRef[] = [];
 
   private onEvent: ((e: IncomingEvent) => void) | undefined;
   private readonly statusListeners = new Set<(s: ChannelStatus) => void>();
@@ -93,8 +98,15 @@ export class FakeChannel implements Channel {
     return Promise.resolve([...(this.members.get(groupId) ?? [])]);
   }
 
-  downloadMedia(att: AttachmentRef): Promise<LocalFile> {
-    return Promise.resolve({ path: `fake://${att.refId}`, mime: "application/octet-stream", bytes: 0, sha256: "0".repeat(64) });
+  /** Makes `refId` downloadable. */
+  addMedia(refId: string, bytes: Uint8Array | string, mime = "image/jpeg"): void {
+    this.media.set(refId, { bytes: typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes, mime });
+  }
+
+  downloadMedia(att: AttachmentRef): Promise<DownloadedMedia> {
+    this.downloads.push(att);
+    const m = this.media.get(att.refId);
+    return m ? Promise.resolve(m) : Promise.reject(new MediaError("not-found", `Fake channel has no media ${att.refId}`));
   }
 
   status(): ChannelStatus {

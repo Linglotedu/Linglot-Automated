@@ -93,6 +93,17 @@ describe("control-room: who may ask, and where", () => {
     expect(english).not.toContain("Hàng đợi");
   });
 
+  it("gives the guide to every staff member whatever class or level their role names, and never to a stranger", async () => {
+    const t = await start();
+    dir().grantRole("gv-b17", "gv", { classId: "B1.7" });
+    dir().grantRole("ta-b22", "ta", { classId: "B2.2" });
+    dir().grantRole("cm-b2", "chuyen_mon", { classId: "B2" });
+    dir().grantRole("staff-b11", "staff", { classId: "B1.1" });
+    const help = (zaloId: string) => t.bot.services.commands.run({ action: "control.help", args: {}, requester: { kind: "person", zaloId, threadId: zaloId }, reason: "test" });
+    for (const who of ["gv-b17", "ta-b22", "cm-b2", "staff-b11"]) expect((await help(who)).status, who).toBe("done");
+    expect((await help(OUTSIDER)).status).toBe("denied");
+  });
+
   it("refuses politely someone who is not BQL, without repeating what they asked", async () => {
     const t = await start();
     dir().grantRole(OUTSIDER, "staff");

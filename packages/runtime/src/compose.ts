@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
-  EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, migrate, MigrationError, ModeRegistry, Limiter,
+  EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter,
   openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, NaturalResolver, IntentLog, ChatWriter, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
@@ -483,6 +483,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     });
     const commands: CommandBus = new CommandBus({
       db, clock, directory, modes, outbox, events, ask: asks, log: logger,
+      ...(o.pack.classScopes ? { classScopes: o.pack.classScopes } : {}),
       view: () => ({ directory, pinned, settings, now: () => clock.now() }),
       approvalHours: () => settings.effective<{ approvalHours: number }>("commands").approvalHours,
     });
@@ -540,6 +541,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       schedule: scheduler, assetsRoot: o.assetsRoot,
       archive,
       channel: { listGroups: () => channel.listGroups(), groupMembers: (id) => channel.groupMembers(id), status: () => channel.status() },
+      media: new MediaStore({ dir: join(dataDir, "media"), download: (a) => channel.downloadMedia(a), clock }),
       pinned,
       admins: () => machine.admins,
       sendHold: { reason: () => dispatcher.sendHoldReason(), lift: () => dispatcher.liftSendHold() },

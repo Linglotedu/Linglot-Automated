@@ -2,16 +2,25 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { definePack, type PackDef } from "@linglot/core";
+import { classInsight } from "../features/class-insight/index.js";
 import { classesTimetable } from "../features/classes-timetable/index.js";
 import { controlRoom } from "../features/control-room/index.js";
+import { familyQa } from "../features/family-qa/index.js";
+import { fridayProgress } from "../features/friday-progress/index.js";
+import { weeklyStats } from "../features/weekly-stats/index.js";
+import { handoff } from "../features/handoff/index.js";
 import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings } from "../features/group-registry/index.js";
 import { meetings } from "../features/meetings/index.js";
 import { reminders } from "../features/reminders/index.js";
 import { staff } from "../features/staff/index.js";
+import { scoresCapture } from "../features/scores-capture/index.js";
+import { nudges } from "../features/nudges/index.js";
+import { submissions } from "../features/submissions/index.js";
 import { teacherWatch } from "../features/teacher-watch/index.js";
 import { weeklyPlan } from "../features/weekly-plan/index.js";
 import { LINGLOT_EVENTS } from "./domain/events.js";
 import { pagesSelfTest } from "./media/pages.js";
+import { levelOf } from "./domain/classes.js";
 import { recognizeGroup } from "./recognition.js";
 import { packMigrations } from "./migrations.js";
 import { buildServices, type LinglotPackOptions, type LinglotServices } from "./services.js";
@@ -30,8 +39,25 @@ export { LINGLOT_EVENTS, type AssignmentKind, type LinglotEmit, type LinglotEven
 export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
 export { WeekStore, dueDatesFor, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
 export { DEFAULT_HOURS, People, type RouteTopic, type Unreachable, type WorkingHours } from "./domain/people.js";
-export { DigestReads, type SkippedStep } from "./domain/digest-reads.js";
+export { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
 export { LapseLog, type LapseFact } from "./domain/lapses.js";
+export { Families, type Pause } from "./domain/families.js";
+export { answerCase, codeOf, escalateDue, handOff, inWorkingHours, relay, workingMinutesBetween, type Handoff, type HandoffInput } from "./conversation/handoff.js";
+export { Composer, ungrounded, type ComposeInput, type ComposerDeps } from "./conversation/compose.js";
+export {
+  DEFAULT_WEEK_TIMES,
+  SubmissionStore,
+  nextIsoWeek,
+  openWeekAt,
+  saturdayDeadlineOf,
+  weekClosesAt,
+  type ClassifiedBy,
+  type NewSubmission,
+  type Submission,
+  type WeekTimes,
+} from "./domain/submissions.js";
+export { K12_LEVELS, ScoreStore, k12Level, type K12Level, type Score, type ScoreSource } from "./domain/scores.js";
+export { NoticeStore, type NewNotice, type Notice, type NoticeKind } from "./domain/notices.js";
 export { ClassSheets, type PersonChange, type SheetBlock, type SheetWriteRow, type WriteOutcome } from "./sheets/class-sheets.js";
 export { GoogleSheetsClient, NUMBER_FORMAT, type SheetCell, type SheetsPort } from "./sheets/client.js";
 export { GoogleAuth, SHEETS_READONLY_SCOPE, SHEETS_SCOPE } from "./sheets/google-auth.js";
@@ -51,8 +77,13 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
     // classes-timetable stays last: its free-form catch-all (a class code and timetable words) is the pack's last rule, and
     // the core takes the first rule that matches in this order. A new feature goes before it.
-    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, classesTimetable],
+    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, handoff, familyQa, classInsight, classesTimetable],
     events: [...LINGLOT_EVENTS],
+    // A chuyên môn granted a level ("B2") acts on its classes ("B2.2") under a plain role:chuyen_mon rule.
+    classScopes: (classId) => {
+      const level = levelOf(classId);
+      return level !== undefined ? [level] : [];
+    },
     ...(defaultsYaml ? { defaultsYaml } : {}),
     // Draws a sample photo and PDF and makes pages of them, so `self-test` (release bundle, Docker image) fails when
     // the image or PDF library does not load on this machine.

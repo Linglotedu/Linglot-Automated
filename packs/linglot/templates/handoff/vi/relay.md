@@ -1,0 +1,1 @@
+Dạ {{from}} nhắn {{you}}: “{{text}}”

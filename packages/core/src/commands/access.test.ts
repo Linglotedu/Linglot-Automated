@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { placeVerdict, rankOf, reachOf, type Place, type Rank, type Reach, type Verdict } from "./access.js";
+import { ownClassOf, placeVerdict, rankOf, reachOf, type Place, type Rank, type Reach, type Verdict } from "./access.js";
 
 /** rank × place × reach → verdict: the access table of docs/design/2026-12-19-vinh-conduct.md, row by row. */
 const ROWS: [Rank, Place, Reach, Verdict][] = [
@@ -18,7 +18,10 @@ const ROWS: [Rank, Place, Reach, Verdict][] = [
   ["gv", "staff", "class", "run"],
   ["chuyen_mon", "staff", "multi", "redirect"],
   ["gv", "dm", "read", "run"],
-  ["gv", "dm", "class", "redirect"],
+  // a change to one class by DM runs with its read-back (scenarios §3); wider ones go to the shared group
+  ["gv", "dm", "class", "run"],
+  ["ta", "dm", "thread", "run"],
+  ["chuyen_mon", "dm", "multi", "redirect"],
   ["ta", "main", "thread", "redirect"],
   ["gv", "main", "read", "private"],
   ["chuyen_mon", "control", "multi", "run"],
@@ -40,6 +43,64 @@ const ROWS: [Rank, Place, Reach, Verdict][] = [
 describe("the access table", () => {
   it.each(ROWS)("%s in %s asking for %s → %s", (rank, place, reach, verdict) => {
     expect(placeVerdict(rank, place, reach)).toBe(verdict);
+  });
+
+  it("knows a GV's or TA's only class, and none for several classes or a role over every class", () => {
+    expect(ownClassOf([{ role: "gv", classId: "B2.2" }])).toBe("B2.2");
+    expect(ownClassOf([{ role: "gv", classId: "B2.2" }, { role: "ta", classId: "B2.2" }])).toBe("B2.2");
+    expect(ownClassOf([{ role: "gv", classId: "B2.2" }, { role: "gv", classId: "B1.7" }])).toBeUndefined();
+    expect(ownClassOf([{ role: "gv", classId: "B2.2" }, { role: "bql" }])).toBeUndefined();
+    expect(ownClassOf([{ role: "chuyen_mon", classId: "B2" }])).toBeUndefined();
+    expect(ownClassOf([])).toBeUndefined();
+  });
+
+  it("runs a chuyên môn's read of several classes in a DM and the staff group (scenarios §5), not in front of families", () => {
+    const read = { readOnly: true };
+    expect(placeVerdict("chuyen_mon", "dm", "multi", read)).toBe("run");
+    expect(placeVerdict("chuyen_mon", "staff", "multi", read)).toBe("run");
+    expect(placeVerdict("chuyen_mon", "main", "multi", read)).toBe("redirect");
+    // above a GV's ceiling, read-only or not
+    expect(placeVerdict("gv", "dm", "multi", read)).toBe("refuse");
+  });
+
+  it("lets parents, students and unknown members use family tools in their own confirmed threads only", () => {
+    const mapped = { mapped: true };
+    const read = { family: "read" as const };
+    const wide = { family: "read" as const, classWide: true };
+    const notice = { family: "notice" as const };
+    for (const rank of ["parent", "student", "unknown"] as Rank[]) {
+      expect(placeVerdict(rank, "private", "read", read, mapped)).toBe("run");
+      expect(placeVerdict(rank, "one_to_one", "thread", notice, mapped)).toBe("run");
+      // a class main group: class facts only
+      expect(placeVerdict(rank, "main", "read", wide, mapped)).toBe("run");
+      expect(placeVerdict(rank, "main", "read", read, mapped)).toBe("silent");
+      expect(placeVerdict(rank, "main", "thread", notice, mapped)).toBe("silent");
+      // an unconfirmed group, a DM and the internal groups: as without the layer
+      expect(placeVerdict(rank, "private", "read", read)).toBe("silent");
+      expect(placeVerdict(rank, "unknown", "read", read, mapped)).toBe("silent");
+      expect(placeVerdict(rank, "dm", "read", read, mapped)).toBe("silent");
+      expect(placeVerdict(rank, "control", "read", read, mapped)).toBe("refuse");
+      // a tool that is not for families stays silent
+      expect(placeVerdict(rank, "private", "read", {}, mapped)).toBe("silent");
+    }
+    // staff keep their own row for family tools (a read in a family group goes by DM)
+    expect(placeVerdict("gv", "private", "read", read, mapped)).toBe("private");
+  });
+
+  it("runs a staff thread request quietly in their own class's threads, and redirects it elsewhere", () => {
+    const quiet = { quietInThread: true };
+    const own = { mapped: true, ownClass: true };
+    for (const place of ["private", "one_to_one", "main"] as Place[]) {
+      expect(placeVerdict("gv", place, "thread", quiet, own)).toBe("run");
+      expect(placeVerdict("ta", place, "thread", quiet, own)).toBe("run");
+      expect(placeVerdict("gv", place, "thread", quiet, { mapped: true, ownClass: false })).toBe("redirect");
+      expect(placeVerdict("gv", place, "thread", quiet, { ownClass: true })).toBe("redirect");
+      expect(placeVerdict("gv", place, "class", quiet, own)).toBe("redirect");
+      expect(placeVerdict("gv", place, "thread", {}, own)).toBe("redirect");
+    }
+    expect(placeVerdict("staff", "private", "thread", quiet, own)).toBe("silent"); // above the read-only ceiling
+    expect(placeVerdict("parent", "private", "thread", quiet, own)).toBe("silent");
+    expect(placeVerdict("bql", "private", "thread", quiet, own)).toBe("private");
   });
 
   it("never refuses or redirects management, wherever they write", () => {

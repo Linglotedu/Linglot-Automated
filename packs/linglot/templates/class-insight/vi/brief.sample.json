@@ -1,0 +1,7 @@
+{ "classId": "B2.2", "time": "20:00 22/12",
+  "statsLine": { "vi": "K12 3 Rất tốt, 10 Hoàn thành, 2 Chưa đạt (thống kê đã đăng)", "en": "K12 3 Excellent, 10 Complete, 2 Not yet (stats posted)" },
+  "praise": { "vi": "Lê An, Đỗ Đức Minh", "en": "Lê An, Đỗ Đức Minh" },
+  "missingLines": [{ "vi": "Phạm Minh Hiền: Workbook (hạn 18/12)", "en": "Phạm Minh Hiền: Workbook (due 18/12)" }],
+  "aboveLines": [{ "vi": "Trần Thu Hà: K12 tuần trước 19/20, bài kiểm tra gần nhất 5/10. Thầy cô có muốn hỏi thêm em ấy làm bài ở nhà thế nào không?", "en": "Trần Thu Hà: K12 last week 19/20, latest test 5/10. Would you like to ask how they work at home?" }],
+  "newLines": [{ "vi": "Vũ Bảo Ngọc (từ 14/12)", "en": "Vũ Bảo Ngọc (since 14/12)" }],
+  "nothing": false }

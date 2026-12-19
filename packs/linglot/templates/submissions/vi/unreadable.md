@@ -1,0 +1,1 @@
+Ảnh bài vừa gửi {{me}} chưa xem rõ được. {{You}} chụp lại rõ hơn (đủ sáng, thẳng trang) rồi gửi vào đây giúp {{me}} nhé.

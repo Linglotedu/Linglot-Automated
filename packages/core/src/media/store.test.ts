@@ -1,0 +1,100 @@
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { MAX_MEDIA_BYTES, MediaError, type AttachmentRef, type DownloadedMedia } from "../channel/channel.js";
+import { MEDIA_KEEP_DAYS, MediaStore } from "./store.js";
+
+const DAY = 86_400_000;
+let dir: string;
+let now: Date;
+let downloads: AttachmentRef[];
+let serve: (ref: AttachmentRef) => Promise<DownloadedMedia>;
+
+const store = () =>
+  new MediaStore({
+    dir: join(dir, "media"),
+    clock: { now: () => now },
+    download: (ref) => {
+      downloads.push(ref);
+      return serve(ref);
+    },
+  });
+const photo = (refId: string): AttachmentRef => ({ kind: "photo", refId, url: "https://photo.example.test/x.jpg" });
+const bytes = (s: string) => new TextEncoder().encode(s);
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "linglot-media-"));
+  now = new Date("2026-12-21T03:00:00Z");
+  downloads = [];
+  serve = () => Promise.resolve({ bytes: bytes("ảnh bài tập"), mime: "image/jpeg; charset=binary" });
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+describe("MediaStore", () => {
+  it("downloads once, stores the file under its SHA-256 and serves the second get from disk", async () => {
+    const s = store();
+    const first = await s.get(photo("m1"));
+    const sha = createHash("sha256").update(bytes("ảnh bài tập")).digest("hex");
+    expect(first).toMatchObject({ sha256: sha, mime: "image/jpeg", bytes: bytes("ảnh bài tập").byteLength });
+    expect(first.path).toBe(join(dir, "media", `${sha}.jpg`));
+    expect(readFileSync(first.path, "utf8")).toBe("ảnh bài tập");
+    expect(await store().get(photo("m1"))).toEqual(first);
+    expect(downloads).toHaveLength(1);
+  });
+
+  it("downloads the same attachment once when asked twice at the same time", async () => {
+    const s = store();
+    const [a, b] = await Promise.all([s.get(photo("m1")), s.get(photo("m1"))]);
+    expect(a).toEqual(b);
+    expect(downloads).toHaveLength(1);
+  });
+
+  it("turns any failure into a MediaError and keeps the channel's reason", async () => {
+    serve = () => Promise.reject(new Error("socket hang up"));
+    await expect(store().get(photo("m1"))).rejects.toMatchObject({ name: "MediaError", reason: "failed" });
+    serve = () => Promise.reject(new MediaError("not-found", "gone"));
+    await expect(store().get(photo("m2"))).rejects.toMatchObject({ reason: "not-found" });
+    serve = () => Promise.resolve({ bytes: new Uint8Array(MAX_MEDIA_BYTES + 1), mime: "image/png" });
+    await expect(store().get(photo("m3"))).rejects.toMatchObject({ reason: "too-large" });
+    await expect(store().get({ ...photo("m4"), size: MAX_MEDIA_BYTES + 1 })).rejects.toBeInstanceOf(MediaError);
+    expect(downloads.map((d) => d.refId)).toEqual(["m1", "m2", "m3"]);
+  });
+
+  it(`forgets what was stored more than ${MEDIA_KEEP_DAYS} days ago and downloads it again`, async () => {
+    const s = store();
+    const old = await s.get(photo("m1"));
+    // The disk's own clock says the file has sat for a while (the sweep leaves files from the last hour alone).
+    const past = new Date(Date.now() - 2 * DAY);
+    utimesSync(old.path, past, past);
+    now = new Date(now.getTime() + (MEDIA_KEEP_DAYS + 1) * DAY);
+    expect(await s.sweep()).toBe(2);
+    expect(existsSync(old.path)).toBe(false);
+    expect(readdirSync(join(dir, "media"))).toEqual([]);
+    await s.get(photo("m1"));
+    expect(downloads).toHaveLength(2);
+  });
+
+  it("judges a leftover file's age by the bot's clock, not the machine's", async () => {
+    const s = store();
+    await s.get(photo("m1"));
+    const media = join(dir, "media");
+    const tmp = join(media, "leftover.jpg.1.tmp");
+    writeFileSync(tmp, "half");
+    // Far from the machine's time on purpose: only the bot's clock can tell that this file has sat for two hours.
+    now = new Date("2031-06-01T03:00:00Z");
+    const twoHoursAgo = new Date(now.getTime() - 2 * 3_600_000);
+    utimesSync(tmp, twoHoursAgo, twoHoursAgo);
+    await s.sweep();
+    expect(existsSync(tmp)).toBe(false);
+  });
+
+  it(`keeps what is younger than ${MEDIA_KEEP_DAYS} days`, async () => {
+    const s = store();
+    const kept = await s.get(photo("m1"));
+    now = new Date(now.getTime() + (MEDIA_KEEP_DAYS - 1) * DAY);
+    expect(await s.sweep()).toBe(0);
+    expect(existsSync(kept.path)).toBe(true);
+  });
+});

@@ -1,0 +1,1 @@
+Dạ {{me}} nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại {{you}} ạ.

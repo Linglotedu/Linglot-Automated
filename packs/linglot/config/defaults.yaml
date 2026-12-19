@@ -90,6 +90,92 @@ reminders:
     dayBeforeUntil: "Quy trình giáo viên 5; Thiết kế §3.4"
     soonBeforeMin: "Quy trình giáo viên 5"
 
+submissions:
+  burstMinutes: 2
+  minConfidence: 0.7
+  visionPages: 3
+  _source:
+    burstMinutes: "Quy trình trợ giảng 6; Thiết kế §4.1: ảnh gửi liền nhau trong 2 phút là một bài nộp"
+    minConfidence: "Thiết kế §4.1: dưới 0.7 thì nhờ AI xem ảnh"
+    visionPages: "Thiết kế §9: AI chỉ xem ảnh khi chưa chắc, ít ảnh để giữ chi phí"
+
+scores-capture:
+  visionPages: 2
+  _source:
+    visionPages: "Thiết kế §4.2: điểm K12, Shadowing đọc từ ảnh kết quả; Thiết kế §9: ít ảnh để giữ chi phí"
+
+nudges:
+  rounds:
+    - { weekday: 2, at: "19:00", until: "21:00" }
+    - { weekday: 4, at: "19:00", until: "21:00" }
+    - { weekday: 6, at: "17:00", until: "20:00" }
+  withinDays: 3
+  repeatHours: 48
+  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, supplementary: true, test: false }
+  _source:
+    rounds: "Quy trình trợ giảng 3, Điều 11.2: đốc thúc HS làm bài trong tuần; Thiết kế §4.3: tối thứ 3, thứ 5 19:00 và thứ 7 17:00 (Quy trình trợ giảng 5); đóng trước giờ im lặng"
+    withinDays: "Thiết kế §4.3: bài đến hạn trong 3 ngày"
+    repeatHours: "Thiết kế §4.3: không nhắc hai lần trong 48 giờ cho cùng một bài"
+    kinds: "Thiết kế §4.4: chỉ nhắc các loại bài bot nhận được; bài kiểm tra làm trên lớp nên không nhắc"
+
+friday-progress:
+  postAt: { weekday: 5, at: "19:00" }
+  until: "21:00"
+  byPersonFrom: "12:00"
+  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, supplementary: true, test: false }
+  _source:
+    postAt: "Quy trình trợ giảng 4, Điều 14.1: thứ 6 gửi thống kê tạm thời tiến trình làm bài lên nhóm chính; Thiết kế §4.4: 19:00"
+    until: "Thiết kế §4.4: đóng trước giờ im lặng (21:30); quá giờ thì bỏ, không đăng muộn"
+    byPersonFrom: "Thiết kế §1.2: lớp có trợ giảng người thì bot không đăng trùng; bảng đăng từ 12:00 thứ 6 tính là đã làm"
+    kinds: "Thiết kế §4.4: chỉ các loại bài bot nhận được mới có cột; bài kiểm tra làm trên lớp nên không có cột"
+
+weekly-stats:
+  weekClosesAt: "21:00"
+  draftAt: "08:00"
+  reminderAt: "11:00"
+  bqlAt: "11:45"
+  deadline: "12:00"
+  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true }
+  praise: true
+  _source:
+    weekClosesAt: "Thiết kế §4.5: tối Chủ nhật 21:00 khoá tuần, bài nộp sau đó tính cho tuần sau"
+    draftAt: "Thiết kế §4.5: 08:00 thứ 2 gửi GV bản thống kê để duyệt"
+    reminderAt: "Thiết kế §4.5: 11:00 chưa duyệt thì nhắc GV"
+    bqlAt: "Thiết kế §4.5: 11:45 ban quản lý quyết định"
+    deadline: "Điều 14.4, Quy trình trợ giảng 7: thứ 2 muộn nhất 12h00 gửi thống kê bài tập lên nhóm chính"
+    kinds: "Thiết kế §2.3: cột Workbook, K12, Shadowing, Tóm tắt, Vở ghi của THỐNG KÊ BÀI TẬP"
+    praise: "Điều 16.1: HS đạt Rất tốt được nhắn riêng cho HS và PH để ghi nhận, động viên"
+
+handoff:
+  watchAfterMinutes: 120
+  escalateAfterMinutes: 120
+  pauseHours: 48
+  contextMessages: 10
+  leads: false
+  _source:
+    watchAfterMinutes: "Điều 3.3, Điều 9.3: trả lời tin nhắn PH kịp thời; Thiết kế §4.7: 2 giờ trong giờ làm việc"
+    escalateAfterMinutes: "Điều 12.4: vấn đề vượt thẩm quyền chuyển GV/BQL; kịch bản §8.E: 2 giờ làm việc không ai trả lời thì hỏi BQL"
+    pauseHours: "Kịch bản §1: báo nghỉ, báo lý do thì tạm dừng nhắc bài 48 giờ (Q-14)"
+    contextMessages: "Kịch bản §8.A: chuyển kèm 10 tin gần nhất"
+    leads: "Kịch bản §7: khách mới nhắn riêng; tắt cho đến khi chốt Q-12"
+
+family-qa:
+  howto:
+    A2: ""
+    B1: ""
+    B2: ""
+    C1: ""
+    IELTS: ""
+  _source:
+    howto: "Điều 10.2: gửi file sách, tài liệu, hướng dẫn làm bài và nộp bài; nội dung do ban quản lý soạn (kịch bản §1)"
+
+class-insight:
+  progress: { behindBelow: 0.7, horizonDays: 3 }
+  brief: { minutesBefore: 30, newStudentWeeks: 2, aboveGap: 0.4, testWeeks: 4 }
+  _source:
+    progress: "Điều 7.1, Điều 12.2: phát hiện lớp, HS không làm bài để báo GV, BQL; kịch bản §6: lớp dưới 70 % bài đã nộp là đang chậm; 3 ngày như cửa sổ nhắc bài (Thiết kế §4.3)"
+    brief: "Quy trình giáo viên 2: đầu buổi điểm qua thống kê bài tập để khen, nhắc, phát hiện HS có điểm bài tập chênh lệch so với năng lực; Điều 12.3: HS mới 2 tuần đầu; Thiết kế §4.8: 30 phút trước buổi học"
+
 meetings:
   weekday: 2
   at: "21:30"

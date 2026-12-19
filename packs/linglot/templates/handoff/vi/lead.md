@@ -1,0 +1,1 @@
+Dạ {{me}} chào {{you}}, {{me}} chuyển cô tư vấn liên hệ {{you}} sớm ạ.

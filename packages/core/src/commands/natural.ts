@@ -48,6 +48,9 @@ export type NaturalInput = {
    * - `strict`: the same in a class or family group: only an addressed, sure command (`run` confidence) or a clarify.
    * - `quiet`: untagged talk in the control or test group: only an addressed, sure read-only command; anything that
    *   changes something, or anything less sure, is `none`, so ordinary staff chat gets no reply.
+   * - `family`: an untagged message from a parent, student or unknown member in a family's private or 1-1 group. Such a
+   *   question is for the centre even untagged; the model judges whether it is (`addressed`), and only a sure command
+   *   (`run` confidence, a family tool) or "is this automated?" passes. Talk between family members is `none`.
    */
   mode?: AddressMode;
   /** The persona's name (who the account speaks as), so the model can tell "Vinh" the person from the city. */
@@ -57,13 +60,18 @@ export type NaturalInput = {
   /** How to sound to this reader (`toneFor` in i18n/tone.ts), for any text the model writes. */
   tone?: string;
   /**
+   * The one class a GV or TA works in, when they work in exactly one and write outside a class's groups (`ownClassOf` in
+   * access.ts): a request that names no class ("Lớp mình tuần này thế nào?", "Phụ huynh nào đang chờ trả lời?") is about it.
+   */
+  ownClass?: string;
+  /**
    * Casual conversation is possible here (setting `chat.enabled` and a thread the account speaks in): the model may answer
    * `chat`, and an empty action list does not stop the call. Without it a `chat` answer counts as `none`.
    */
   chat?: boolean;
 };
 
-export type AddressMode = "direct" | "named" | "strict" | "quiet";
+export type AddressMode = "direct" | "named" | "strict" | "quiet" | "family";
 
 export type NaturalOutcome =
   /** Read-only, sure: run it now. */
@@ -137,18 +145,22 @@ const ADDRESSING: Record<AddressMode, string> = {
   named: "not tagged; it contains the name, which may or may not be aimed at the person",
   strict: "not tagged, in a class or family group; it contains the name, which may or may not be aimed at the person",
   quiet: "untagged talk in the management's control group (usually people talking to each other)",
+  family: "not tagged, in a family's private or 1-1 group, from a parent, student or other family member: a question for the centre even without the name, unless family members are talking to each other",
 };
 
 /**
  * What a message that did not come straight to the account may get: nothing unless the model judged it aimed at the
  * account's person; then everything (named), or only a sure command or a clarify (strict), or only a sure command
- * (quiet). A sincere "is this automated?" passes whenever the message was aimed at the account.
+ * (quiet), or only a sure command that runs without a read-back (family: nothing else is ever said there). A sincere
+ * "is this automated?" passes whenever the message was aimed at the account.
  */
 export function gate(outcome: NaturalOutcome, reply: Pick<IntentReply, "addressed">, mode: AddressMode, run: number): NaturalOutcome {
   if (mode === "direct") return outcome;
   if (reply.addressed !== true) return { kind: "none" };
   if (outcome.kind === "none") return mode === "named" ? { kind: "none", addressed: true } : outcome;
   if (outcome.kind === "human" || mode === "named") return outcome;
+  // An untagged family message is never chatted with: family members talk to each other and to their teacher there.
+  if (mode === "family") return outcome.kind === "run" && outcome.confidence >= run ? outcome : { kind: "none" };
   // Conversation in untagged control-room talk only when the model is sure it is aimed at the person.
   if (outcome.kind === "chat") return mode === "strict" || outcome.confidence >= run ? outcome : { kind: "none" };
   // Untagged control-room talk may only get a read-only answer: a side effect said to a colleague ("hủy hết đi em") is
@@ -252,7 +264,7 @@ export class NaturalResolver {
   }
 
   /** The context the model gets besides the message: the time, the role, the thread kind and the allowed actions. */
-  static context(input: Pick<NaturalInput, "roles" | "threadKind" | "mode" | "persona" | "startsWithName" | "tone" | "chat">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
+  static context(input: Pick<NaturalInput, "roles" | "threadKind" | "mode" | "persona" | "startsWithName" | "tone" | "ownClass" | "chat">, now: Date, actions: { info: ActionInfo; label: Bi; example?: Bi }[]): string {
     const list = actions.map((a) => {
       const desc = a.info.description ?? a.label;
       return {
@@ -268,6 +280,7 @@ export class NaturalResolver {
       `Now: ${vnNow(now)}`,
       `Account speaks as: ${input.persona ?? "Vinh"} (a staff member of the centre; the Zalo account is named Linglot)`,
       `Requester role: ${input.roles.length > 0 ? input.roles.join(", ") : "none"}`,
+      ...(input.ownClass !== undefined ? [`Requester's class: ${input.ownClass} (their only class; a request that names no class is about it)`] : []),
       `Thread: ${input.threadKind}`,
       `Addressing: ${ADDRESSING[input.mode ?? "direct"]}${input.startsWithName ? "; the message starts with the name" : ""}`,
       ...(input.tone ? [`Tone: ${input.tone}`] : []),
@@ -295,7 +308,7 @@ export class NaturalResolver {
       return null;
     }
 
-    const decided = this.decide(input.text, reply, actions, s);
+    const decided = this.decide(input.text, reply, actions, s, input.ownClass);
     const outcome = gate(decided.kind === "chat" && input.chat !== true ? { kind: "none" } : decided, reply, input.mode ?? "direct", s.run);
     const action = "action" in outcome ? outcome.action : (reply.action ?? undefined);
     // A conversation that asks for facts is recorded apart: it is answered "I'll check" and handed to a person.
@@ -320,8 +333,12 @@ export class NaturalResolver {
     }
   }
 
-  /** What to do with the model's answer. Only an allowed action with arguments its own schema accepts gets past here. */
-  decide(text: string, reply: IntentReply, actions: { info: ActionInfo; label: Bi; example?: Bi; intent?: IntentInfo }[], s: Pick<NaturalSettings, "run" | "ask">): NaturalOutcome {
+  /**
+   * What to do with the model's answer. Only an allowed action with arguments its own schema accepts gets past here.
+   * With `ownClass` (the requester's only class), an action that takes a `classId` gets that class when the message names
+   * none, and that class counts as said.
+   */
+  decide(text: string, reply: IntentReply, actions: { info: ActionInfo; label: Bi; example?: Bi; intent?: IntentInfo }[], s: Pick<NaturalSettings, "run" | "ask">, ownClass?: string): NaturalOutcome {
     if (reply.kind === "none") return { kind: "none" };
     if (reply.kind === "human") return { kind: "human" };
     if (reply.kind === "chat") return { kind: "chat", facts: reply.facts === true, confidence: reply.confidence };
@@ -330,7 +347,8 @@ export class NaturalResolver {
     if (!hit) return { kind: "none" };
     const raw: Record<string, unknown> = { ...(reply.args ?? {}) };
     for (const k of NEVER_FROM_AI) delete raw[k];
-    const parsed = hit.info.args.safeParse(raw);
+    const withClass = ownClass !== undefined && (raw.classId === undefined || raw.classId === null) ? hit.info.args.safeParse({ ...raw, classId: ownClass }) : undefined;
+    const parsed = withClass?.success === true ? withClass : hit.info.args.safeParse(raw);
     if (!parsed.success || parsed.data === null || typeof parsed.data !== "object") return { kind: "none" };
     const args = parsed.data as Record<string, unknown>;
     const confidence = reply.confidence;
@@ -346,13 +364,14 @@ export class NaturalResolver {
 
     for (const field of hit.info.grounded ?? []) {
       const v = args[field];
-      if (v === undefined) continue;
+      if (v === undefined || (field === "classId" && ownClass !== undefined && v === ownClass)) continue;
       if (typeof v !== "string" || !isGrounded(v, text)) {
         return { kind: "type", action: hit.info.id, confidence, label: hit.label, example: hit.example ?? hit.label };
       }
     }
 
-    const safe = hit.info.readOnly === true && hit.info.noConfirm === true;
+    // A family notice (it only records and tells staff, fixed and harmless) runs on a guess like a read-only action.
+    const safe = (hit.info.readOnly === true || hit.info.family === "notice") && hit.info.noConfirm === true;
     if (safe) {
       return confidence >= s.run ? { kind: "run", action: hit.info.id, args, confidence } : { kind: "ask", action: hit.info.id, args, confidence, label: hit.label, example: hit.example ?? hit.label };
     }

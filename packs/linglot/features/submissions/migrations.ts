@@ -1,0 +1,41 @@
+import type { Migration } from "@linglot/core";
+
+/** The feature's tables (prefix f_submissions_). Kept in code so the single-file release bundle carries them. */
+export const submissionsMigrations: Migration[] = [
+  {
+    owner: "submissions",
+    id: "001_init",
+    sql: `
+-- One row per burst of photos or files from a student (one submission). The rules' reading is kept here until the burst
+-- has been quiet for burstMinutes; then the tick finishes it (vision tier when unsure, the hand-off of a score screenshot)
+-- and marks it done. A restart in the middle of a burst finds the row and adds the next photos to the same submission.
+CREATE TABLE f_submissions_bursts (
+  submission_id TEXT PRIMARY KEY,
+  student_id    TEXT NOT NULL,
+  class_id      TEXT NOT NULL,
+  thread_id     TEXT NOT NULL,
+  first_msg_id  TEXT NOT NULL,
+  -- The assignment kind the rules read from the caption or the assignment chosen (k12, shadowing, workbook...); null when unknown.
+  kind          TEXT,
+  -- 1 when the caption named the kind: a later photo whose caption names another kind starts a new submission.
+  kind_named    INTEGER NOT NULL DEFAULT 0,
+  needs_vision  INTEGER NOT NULL DEFAULT 0,
+  -- 1 in a family group a person confirmed: the bot may write one line there (an unreadable page).
+  may_write     INTEGER NOT NULL DEFAULT 0,
+  last_at       TEXT NOT NULL,
+  state         TEXT NOT NULL,
+  outcome       TEXT
+);
+CREATE INDEX f_submissions_bursts_student ON f_submissions_bursts (student_id, thread_id, last_at);
+CREATE INDEX f_submissions_bursts_state ON f_submissions_bursts (state, last_at);
+-- Every message that carried a photo or file of a submission, with its attachments (to download them later).
+CREATE TABLE f_submissions_media (
+  msg_id           TEXT PRIMARY KEY,
+  submission_id    TEXT NOT NULL,
+  attachments_json TEXT NOT NULL,
+  at               TEXT NOT NULL
+);
+CREATE INDEX f_submissions_media_submission ON f_submissions_media (submission_id, at);
+`,
+  },
+];

@@ -2,7 +2,7 @@ import type { z } from "zod";
 import type { AiClient } from "../ai/types.js";
 import type { Alerts } from "../alerts/alerts.js";
 import type { Archive } from "../archive/archive.js";
-import type { Channel, ChannelStatus, OutgoingMessage } from "../channel/channel.js";
+import type { Channel, ChannelStatus, MessageRef, OutgoingMessage } from "../channel/channel.js";
 import type { AnyActionDef } from "../commands/action.js";
 import type { AskPort, CommandBus } from "../commands/bus.js";
 import type { RuleIntent, RuleIntentResolver } from "../commands/intent.js";
@@ -12,6 +12,7 @@ import type { Bi } from "../i18n/lang.js";
 import type { Db } from "../db/database.js";
 import type { Migration } from "../db/migrate.js";
 import type { Directory } from "../directory/directory.js";
+import type { MediaPort } from "../media/store.js";
 import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
 import type { Broadcasts, BroadcastMessage } from "../outbox/broadcast.js";
@@ -70,6 +71,8 @@ export type Platform = {
   schedule: SchedulePort;
   /** Read-only view of the channel for packs: the groups the account is in, their members and whether it is connected. */
   channel: Pick<Channel, "listGroups" | "groupMembers" | "status">;
+  /** Photos and files of messages, downloaded once and kept in `data/media` for 30 days. Rejects only with `MediaError`. */
+  media: MediaPort;
   /** What the archive holds about a person's messages (text only where the consent rules stored it). */
   archive: Pick<Archive, "memberActivity">;
   /** The control and test group ids pinned on this machine (by the admin page); empty until the admin picks them. */
@@ -97,6 +100,16 @@ export type FeatureCtx<S = unknown> = {
   feature: string;
   /** Queues a message through the outbox under this feature (shadow mode stores a draft). */
   send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date }): EnqueueResult;
+  /**
+   * Queues a reaction (an emoji on a message) through the outbox under this feature, like `send`: in shadow it is a draft
+   * that never reaches Zalo, off drops it, and the same key reacts once.
+   */
+  react(ref: MessageRef, emoji: string, o: { idempotencyKey: string; priority?: Priority }): EnqueueResult;
+  /**
+   * The photo or file of a message, on disk (`data/media`, kept 30 days; the same attachment is downloaded once). Fails
+   * only with `MediaError`: catch it and ask the person to send it again, never let it end the handler.
+   */
+  media: MediaPort;
   broadcast: {
     create(b: { threadIds: string[]; message: BroadcastMessage; requestedBy: string }): ReturnType<Broadcasts["create"]>;
   };
@@ -233,6 +246,11 @@ export type PackDef<S = unknown> = {
    * libraries such as the image and PDF ones), so a release or image where they do not load fails its self-test.
    */
   selfTest?: () => Promise<void>;
+  /**
+   * Role-grant scopes wider than one class that cover a class (for example its level: "B2" for "B2.2"), so a plain
+   * `role:x` rule lets a level's grant act on the level's classes.
+   */
+  classScopes?: (classId: string) => readonly string[];
 };
 
 export function definePack<S>(p: PackDef<S>): PackDef<S> {

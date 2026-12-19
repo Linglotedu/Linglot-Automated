@@ -83,7 +83,8 @@ export const helpAction = defineAction({
   examples: [{ vi: "Vinh ơi em làm được gì?", en: "what can you do?" }, { vi: "làm sao để gửi thông báo cho cả lớp?", en: "how do I send a notice to a class?" }],
   readOnly: true,
   args: z.object({ topic: z.string().max(200).optional(), nonce }),
-  permission: ["role:bql", "role:admin", "role:chuyen_mon", "role:gv", "role:ta", "role:staff"],
+  // The guide is for every staff member, whatever class or level their role names.
+  permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)", "role:staff(any-class)"],
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run(actx, a) {

@@ -1,3 +1,5 @@
+import type { AttachmentRef } from "@linglot/core";
+
 /** Events the Linglot pack emits on the platform's bus; its features' observers may subscribe to them. */
 export const LINGLOT_EVENTS = [
   "class.changed",
@@ -9,11 +11,19 @@ export const LINGLOT_EVENTS = [
   "week.posted",
   "assignment.created",
   "lapse.observed",
+  "submission.recorded",
+  "screenshot.received",
+  "score.recorded",
+  "notice.added",
+  "week.closed",
+  "stats.posted",
 ] as const satisfies readonly (keyof LinglotEvents)[];
 
 export type LinglotEventName = (typeof LINGLOT_EVENTS)[number];
 
 export type AssignmentKind = "workbook" | "k12" | "shadowing" | "summary" | "notebook" | "supplementary" | "test";
+
+export type NoticeKind = "absence" | "excuse" | "extension" | "dispute" | "question" | "lead";
 
 export type LinglotEvents = {
   /** A class, its timetable or its breaks changed. `fields` names what changed ("created", "gvId", "slots", "breaks"…). */
@@ -30,6 +40,31 @@ export type LinglotEvents = {
   "assignment.created": { id: string; classId: string; isoWeek: string; kind: AssignmentKind; dueAt: Date; sessionId?: string };
   /** A fact for BQL (never an amount). `shadow` while the feature that saw it runs in shadow mode. */
   "lapse.observed": { personId: string; classId?: string; rule: string; subjectKey: string; coveredByBot: boolean; shadow: boolean };
+  /** Homework from a student was recorded (not repeated for more pages of the same submission). `isoWeek` is the week it counts in. */
+  "submission.recorded": { id: string; studentId: string; classId: string; isoWeek: string; assignmentId?: string; late: boolean; classifiedBy: "rule" | "ai" | "person" };
+  /**
+   * A student's TAK12 or shadowing result screenshot was received (the submissions feature, after the burst of photos
+   * ended): the score is read from `attachments` by scores-capture. `submissionId` is the submission it was recorded as.
+   */
+  "screenshot.received": {
+    submissionId: string;
+    studentId: string;
+    classId: string;
+    isoWeek: string;
+    kind: "k12" | "shadowing";
+    assignmentId?: string;
+    threadId: string;
+    attachments: AttachmentRef[];
+    at: Date;
+  };
+  /** A score was stored or changed (a person's score is never replaced by the bot's). */
+  "score.recorded": { classId: string; isoWeek: string; studentId: string; kind: AssignmentKind; source: string; level?: string; value?: number };
+  /** A family member (or a stranger, kind "lead") told Vinh something a person must know. */
+  "notice.added": { id: string; kind: NoticeKind; threadId: string; studentId?: string; classId?: string };
+  /** The week of a class closed (Sunday 21:00): later work counts in a later week. */
+  "week.closed": { classId: string; isoWeek: string; at: Date };
+  /** The week's stats reached the main group; `by` approved them. */
+  "stats.posted": { classId: string; isoWeek: string; by: string; at: Date };
 };
 
 // Fails to compile when an event has a payload type but is not in the list above.

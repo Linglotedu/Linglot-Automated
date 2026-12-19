@@ -20,6 +20,7 @@ import { currentCorrelationId, newCorrelationId } from "../log/correlation.js";
 import { Broadcasts } from "../outbox/broadcast.js";
 import { Drafts } from "../outbox/drafts.js";
 import { Outbox } from "../outbox/outbox.js";
+import { MediaError } from "../channel/channel.js";
 import { registerOutboxSettings } from "../outbox/settings.js";
 import { coreMigrations } from "../settings/core-migrations.js";
 import { loadDefaultsYaml, SettingsRegistry } from "../settings/settings.js";
@@ -430,6 +431,19 @@ export class PluginHost {
           feature: id,
           correlationId: currentCorrelationId() ?? newCorrelationId(),
         }),
+      react: (ref, emoji, o) =>
+        p.outbox.enqueue(
+          { threadId: ref.threadId, threadKind: ref.threadKind },
+          {
+            priority: o.priority ?? 1,
+            idempotencyKey: o.idempotencyKey,
+            feature: id,
+            correlationId: currentCorrelationId() ?? newCorrelationId(),
+            purpose: "reaction",
+            reaction: { ref, emoji },
+          },
+        ),
+      media: p.media,
       broadcast: { create: (b) => p.broadcasts.create({ ...b, feature: id }) },
       db: guardDb(p.db, { owned, packPrefix: `p_${pack.id.replace(/-/g, "_")}_`.toLowerCase() }),
       ai: p.ai,
@@ -535,6 +549,7 @@ export function offlinePlatform(db: Db, o: OfflinePlatformOptions): Platform {
     archive: new Archive(db, clock),
     // Offline: no groups, no secrets, no network.
     channel: { listGroups: () => Promise.resolve([]), groupMembers: () => Promise.resolve([]), status: () => ({ connected: false }) },
+    media: { get: () => Promise.reject(new MediaError("offline", "No channel here: nothing is downloaded")) },
     pinned: () => ({}),
     admins: () => [],
     sendHold: { reason: () => undefined, lift: () => false },

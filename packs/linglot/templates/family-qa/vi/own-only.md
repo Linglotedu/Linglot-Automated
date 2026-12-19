@@ -1,0 +1,1 @@
+Dạ thông tin của từng bạn {{me}} chỉ gửi riêng trong nhóm riêng của gia đình ạ.

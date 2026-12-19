@@ -61,6 +61,19 @@ const small = (reach: Reach): boolean => atMost(reach, "class");
 
 const MANAGEMENT: readonly Rank[] = ["admin", "bql"];
 const STAFF: readonly Rank[] = ["chuyen_mon", "gv", "ta", "staff"];
+/** The ranks family actions are for: parents, students, and anyone else in a family's thread. */
+export const FAMILY_RANKS: readonly Rank[] = ["parent", "student", "unknown"];
+export const isFamilyRank = (r: Rank): boolean => FAMILY_RANKS.includes(r);
+/** A class's own threads, where a staff member's thread request may run quietly. */
+const THREAD_PLACES: readonly Place[] = ["main", "private", "one_to_one"];
+
+/** An action's flags the table reads besides its reach (`ActionDef.readOnly`, `family`, `classWide`, `quietInThread`). */
+export type AccessFlags = { readOnly?: boolean; family?: "read" | "notice"; classWide?: boolean; quietInThread?: boolean };
+/**
+ * Facts about the thread: `mapped` when a person confirmed the group's kind and class (M23; an unconfirmed family group
+ * gets nothing from the family layer); `ownClass` when the requester holds a role in that class.
+ */
+export type PlaceFacts = { mapped?: boolean; ownClass?: boolean };
 
 /**
  * The table. Read it as: rank (management / staff / everyone else) × place × reach → verdict.
@@ -68,17 +81,32 @@ const STAFF: readonly Rank[] = ["chuyen_mon", "gv", "ta", "staff"];
  * | who \ where            | DM                 | control, test | staff group                  | class main, family private, 1-1, unknown |
  * |------------------------|--------------------|---------------|------------------------------|------------------------------------------|
  * | admin, BQL             | run                | run           | run                          | private (carried out; details by DM)     |
- * | chuyên môn, GV, TA,    | read → run;        | run           | run; multi/system → redirect | read → private; others → redirect        |
- * | other staff            | others → redirect  |               |                              | (discreet)                               |
+ * | chuyên môn, GV, TA,    | read-only or up to | run           | run; a multi/system change   | read → private; others → redirect        |
+ * | other staff            | class → run;       |               | → redirect                   | (discreet)                               |
+ * |                        | others → redirect  |               |                              |                                          |
  * | parent, student,       | silent             | refuse        | refuse                       | silent                                   |
  * | unknown                |                    |               |                              |                                          |
  *
  * Management may command anywhere: the place never stops them, it only decides what is said where.
+ * A read-only action (`readOnly`) runs for staff in a DM and the staff group whatever its reach (a chuyên môn's look at
+ * every B2 class); a staff member's change to one class (a GV's "Cho Minh nộp đến chủ nhật") runs in a DM with its
+ * read-back, as the scenarios (§3, §5) have it. Only changes wider than a class go to the shared group.
  * Staff are further capped by `RANK_CEILING` (chuyên môn up to multi-group, GV and TA up to their class, other staff
  * read-only): above it `refuse` in internal places, `silent` in family places.
+ *
+ * Two layers on top, both only in a group whose mapping a person confirmed (`at.mapped`):
+ * - **Family actions** (`family: "read" | "notice"`) for parents, students and unknown members: run in a family private
+ *   group or a 1-1 group; in a class main group only a `classWide` read runs (class facts only), anything else is
+ *   silent. In a DM and the internal groups they stay as above.
+ * - **Thread requests in one's own class** (`quietInThread`, reach "thread"): staff in a main, private or 1-1 group of
+ *   a class they hold a role in (`at.ownClass`) run them there, quietly. In another class's group: redirect, as above.
  */
-export function placeVerdict(rank: Rank, place: Place, reach: Reach): Verdict {
+export function placeVerdict(rank: Rank, place: Place, reach: Reach, flags: AccessFlags = {}, at: PlaceFacts = {}): Verdict {
   const family = isFamilyPlace(place);
+  if (FAMILY_RANKS.includes(rank) && flags.family !== undefined && at.mapped === true) {
+    if (place === "private" || place === "one_to_one") return "run";
+    if (place === "main") return flags.family === "read" && flags.classWide === true ? "run" : "silent";
+  }
   const ceiling = RANK_CEILING[rank];
   if (ceiling === undefined || !atMost(reach, ceiling)) {
     if (family || (place === "dm" && ceiling === undefined)) return "silent";
@@ -89,11 +117,21 @@ export function placeVerdict(rank: Rank, place: Place, reach: Reach): Verdict {
   }
   if (STAFF.includes(rank)) {
     if (COMMAND_PLACES.includes(place)) return "run";
-    if (place === "staff") return small(reach) ? "run" : "redirect";
-    if (place === "dm") return reach === "read" ? "run" : "redirect";
+    if (place === "staff" || place === "dm") return small(reach) || flags.readOnly === true ? "run" : "redirect";
+    if (flags.quietInThread === true && reach === "thread" && at.mapped === true && at.ownClass === true && THREAD_PLACES.includes(place)) return "run";
     return reach === "read" ? "private" : "redirect";
   }
   return family || place === "dm" ? "silent" : "refuse";
+}
+
+/**
+ * The one class a person works in as GV or TA, when it is exactly one and they hold no role over every class (management,
+ * chuyên môn): what a request of theirs that names no class is about. Undefined otherwise (several classes: they name it).
+ */
+export function ownClassOf(roles: { role: string; classId?: string }[]): string | undefined {
+  if (roles.some((r) => r.classId === undefined || r.role === "chuyen_mon")) return undefined;
+  const classes = new Set(roles.filter((r) => r.role === "gv" || r.role === "ta").map((r) => r.classId));
+  return classes.size === 1 ? [...classes][0] : undefined;
 }
 
 /** Role names (as stored in `dir_roles` and group membership) → rank. */

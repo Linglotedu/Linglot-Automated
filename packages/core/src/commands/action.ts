@@ -80,6 +80,21 @@ export type ActionDef<A> = {
    */
   reach?: Reach;
   /**
+   * A family tool: parents, students and unknown members of a confirmed family thread may use it there (the access
+   * table's family layer). "read" answers from facts and must be `readOnly`; "notice" only records and tells staff (a
+   * fixed, harmless notice, so it may run on a natural-language guess). Both must be `noConfirm`, open no approval and
+   * reach no further than "thread": no read-back, suggestion or approval text ever appears in a family place. The
+   * action's permission must still let the person attempt it (usually "everyone").
+   */
+  family?: "read" | "notice";
+  /** A family "read" that may also answer in a class main group: it gives class facts only, never one child's. */
+  classWide?: boolean;
+  /**
+   * A staff request that touches only the thread it is asked in (reach "thread"): in a main, private or 1-1 group of
+   * the staff member's own class it runs at once, quietly, with no read-back. Elsewhere the table applies as usual.
+   */
+  quietInThread?: boolean;
+  /**
    * Natural ways a person might ask for it, in both languages ("nhắn cả lớp B1.7 mai nghỉ"). The guide ("hướng dẫn …")
    * shows one beside the exact command; the AI reads them too.
    */

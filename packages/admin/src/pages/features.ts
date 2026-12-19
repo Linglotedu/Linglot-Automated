@@ -23,7 +23,7 @@ function draftsOf(ctx: PageCtx, feature: string): Safe {
 <table><tr><th>${t(FEATURES.colAt)}</th><th>${t(FEATURES.colGroup)}</th><th>${t(FEATURES.colDraft)}</th></tr>
 ${latest.map((d) => {
     const text = d.message.text;
-    const shown = text === undefined ? t(FEATURES.mediaOnly) : text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}…` : text;
+    const shown = d.reaction ? t(FEATURES.reactionDraft(d.reaction.emoji)) : text === undefined ? t(FEATURES.mediaOnly) : text.length > PREVIEW_CHARS ? `${text.slice(0, PREVIEW_CHARS)}…` : text;
     return html`<tr><td>${formatVn(d.createdAt, ctx.lang)}</td><td>${directory.group(d.threadId)?.name ?? d.threadId}</td><td>${shown}</td></tr>`;
   })}
 </table></details>`;

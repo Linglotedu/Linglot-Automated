@@ -11,7 +11,7 @@ import type { ActionCtx, ActionView, AnyActionDef } from "./action.js";
 import { AuditLog } from "./audit.js";
 import type { Bi } from "../i18n/lang.js";
 import type { ModeRegistry } from "./modes.js";
-import { isPermitted, mayAttempt } from "./permissions.js";
+import { isPermitted, mayAttempt, type ClassScopes } from "./permissions.js";
 import { reachOf } from "./access.js";
 import { actorOf, type ActionInfo, type ActionResult, type ActionSummary, type ApproverSpec, type Requester } from "./types.js";
 
@@ -56,6 +56,8 @@ export type BusDeps = {
   db: Db;
   clock: Pick<Clock, "now">;
   directory: Pick<Directory, "hasRole" | "rolesOf">;
+  /** Grant scopes wider than a class that cover it (the pack's levels), for plain `role:x` rules. */
+  classScopes?: ClassScopes;
   modes: Pick<ModeRegistry, "get">;
   outbox: { enqueue(m: OutgoingMessage, o: { priority: Priority; idempotencyKey: string; feature: string; correlationId: string; forceDraft?: boolean }): EnqueueResult };
   events: { emit(key: "action.done", e: CoreEvents["action.done"]): Promise<void> };
@@ -99,6 +101,14 @@ export class CommandBus {
     if ((a.describeVi === undefined) !== (a.describeEn === undefined)) {
       throw new Error(`Action "${a.id}" must give describeVi and describeEn together`);
     }
+    // Family tools never show a read-back, a suggestion or an approval in front of families (vinh-conduct §1).
+    if (a.family !== undefined) {
+      if (a.noConfirm !== true || a.requiresApproval !== undefined) throw new Error(`Family action "${a.id}" must set noConfirm and may not require approval`);
+      if (a.family === "read" && a.readOnly !== true) throw new Error(`Family read "${a.id}" must be readOnly`);
+      if (!["read", "thread"].includes(reachOf(a))) throw new Error(`Family action "${a.id}" may reach no further than its thread`);
+    }
+    if (a.classWide === true && a.family !== "read") throw new Error(`Action "${a.id}": classWide is for family reads only`);
+    if (a.quietInThread === true && reachOf(a) !== "thread") throw new Error(`Action "${a.id}": quietInThread needs reach "thread"`);
     if (this.actions.has(a.id)) throw new Error(`Action "${a.id}" is already registered`);
     this.actions.set(a.id, a);
   }
@@ -110,6 +120,7 @@ export class CommandBus {
       .map((a) => ({
         id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}), ...(a.noConfirm ? { noConfirm: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), reach: reachOf(a),
+        ...(a.family ? { family: a.family } : {}), ...(a.classWide ? { classWide: true } : {}), ...(a.quietInThread ? { quietInThread: true } : {}),
       }));
   }
 
@@ -121,7 +132,7 @@ export class CommandBus {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
       ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
       ...(a.grounded ? { grounded: [...a.grounded] } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
-      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}),
+      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}),
     };
   }
 
@@ -177,7 +188,7 @@ export class CommandBus {
     const args: unknown = parsed.data;
 
     const classId = def.scope?.(args);
-    if (!isPermitted(def.permission, cmd.requester, classId, this.deps.directory)) {
+    if (!isPermitted(def.permission, cmd.requester, classId, this.deps.directory, this.deps.classScopes)) {
       return this.failBeforeRun(cmd, correlationId, "denied", { vi: "Dạ việc này {{me}} chưa làm theo lời {{you}} được ạ. {{You}} nhờ anh chị quản lý giúp {{me}} nhé.", en: "Sorry, I cannot do this one for you. Please ask someone in the management." });
     }
 

@@ -92,6 +92,20 @@ export class StudentStore {
     return (this.db.prepare("SELECT DISTINCT class_id FROM p_linglot_students WHERE active = 1 ORDER BY class_id").all() as { class_id: string }[]).map((r) => r.class_id);
   }
 
+  /**
+   * Active students who joined the class at or after `since`: added after the class's first import (the first import is
+   * the class itself, not new students). Oldest first.
+   */
+  joinedSince(classId: string, since: Date): (StudentRecord & { joinedAt: Date })[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM p_linglot_students WHERE class_id = ? AND active = 1 AND created_at >= ?
+           AND created_at > (SELECT MIN(created_at) FROM p_linglot_students WHERE class_id = ?) ORDER BY created_at, sheet_row, name`,
+      )
+      .all(classId, since.toISOString(), classId) as (Row & { created_at: string })[];
+    return rows.map((r) => ({ ...toStudent(r), joinedAt: new Date(r.created_at) }));
+  }
+
   /** The first import of a class: every name becomes a student. */
   addMany(classId: string, rows: RosterEntry[]): StudentRecord[] {
     const at = this.clock.now().toISOString();

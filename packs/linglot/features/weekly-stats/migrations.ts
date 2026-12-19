@@ -1,0 +1,49 @@
+import type { Migration } from "@linglot/core";
+
+/** The feature's tables (prefix f_weekly_stats_). Kept in code so the single-file release bundle carries them. */
+export const weeklyStatsMigrations: Migration[] = [
+  {
+    owner: "weekly-stats",
+    id: "001_init",
+    sql: `
+-- The step ledger (StepLedger): the Sunday close, the Monday draft, reminder, BQL decision and 12:00 check, once each.
+CREATE TABLE f_weekly_stats_steps (
+  "key"    TEXT PRIMARY KEY,
+  due_at   TEXT,
+  until_at TEXT,
+  state    TEXT NOT NULL,
+  "by"     TEXT,
+  note     TEXT,
+  at       TEXT NOT NULL
+);
+-- The stats the GV is asked about, one row per class and week: the current round (1 = the first draft, one more for each
+-- correction), its approval, and the whole table. status: drafting (waiting), posted, or skipped (12:00 passed).
+-- notes_read: how many notes of the round's approval (the GV's words written with its code) were read as corrections.
+CREATE TABLE f_weekly_stats_rounds (
+  class_id    TEXT NOT NULL,
+  iso_week    TEXT NOT NULL,
+  round       INTEGER NOT NULL,
+  nonce       TEXT NOT NULL,
+  ask_id      TEXT,
+  ask_code    TEXT,
+  asked_at    TEXT,
+  args_json   TEXT NOT NULL,
+  status      TEXT NOT NULL DEFAULT 'drafting',
+  approved_by TEXT,
+  posted_at   TEXT,
+  notes_read  INTEGER NOT NULL DEFAULT 0,
+  at          TEXT NOT NULL,
+  PRIMARY KEY (class_id, iso_week)
+);
+-- A staff member of the class posted the week's stats in the main group themselves on the Monday: who and when. The bot
+-- then posts nothing (an approval still waiting included), reminds nobody and records no fact.
+CREATE TABLE f_weekly_stats_by_person (
+  class_id TEXT NOT NULL,
+  iso_week TEXT NOT NULL,
+  "by"     TEXT NOT NULL,
+  at       TEXT NOT NULL,
+  PRIMARY KEY (class_id, iso_week)
+);
+`,
+  },
+];

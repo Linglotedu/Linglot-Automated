@@ -1,0 +1,1 @@
+{{#if none}}Class {{classId}} has no homework on record this week yet.{{/if}}{{#if some}}For the week {{week}}, {{name}}{{#if hasDone}} has handed in {{done}}{{/if}}{{#if both}};{{/if}}{{#if hasMissing}} still has to hand in {{missing}}{{/if}}.{{/if}}{{#if unplaced}} I have also received photos from {{name}} that are not matched to an assignment yet.{{/if}}

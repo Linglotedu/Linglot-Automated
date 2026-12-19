@@ -20,6 +20,7 @@ const ACTIONS: Record<string, ActionInfo> = {
   "c.stop": { id: "c.stop", args: z.object({ nonce }), noConfirm: true },
   "c.ping": { id: "c.ping", args: z.object({}), readOnly: true },
   "c.refuse": { id: "c.refuse", args: z.object({ nonce }), readOnly: true, noConfirm: true },
+  "f.absence": { id: "f.absence", args: z.object({ nonce }), noConfirm: true, family: "notice" },
 };
 const INTENTS: Record<string, IntentInfo> = {
   "c.status": { label: { vi: "Trạng thái", en: "Status" }, example: { vi: "trạng thái", en: "status" }, triggers: [] },
@@ -37,6 +38,7 @@ const ALL: ActionSummary[] = [
   { id: "c.stop", feature: "c", noConfirm: true },
   { id: "c.ping", feature: "c", readOnly: true },
   { id: "c.refuse", feature: "c", hidden: true, noConfirm: true, readOnly: true },
+  { id: "f.absence", feature: "f", noConfirm: true, family: "notice" },
 ];
 
 /** A scripted AI client: answers every extract with `reply` (or throws it), and keeps what it was given. */
@@ -195,6 +197,23 @@ describe("NaturalResolver: thresholds and side effects", () => {
     expect(await named(act("c.status", 0.9), false, "direct")).toMatchObject({ kind: "run" });
   });
 
+  it("answers an untagged family question only with a sure tool that runs without a read-back", async () => {
+    const family = (reply: Record<string, unknown>, addressed: boolean | null = true) => setup({ ...reply, addressed }).resolve("con em còn thiếu bài gì ạ", ALL, "family");
+    expect(await family(act("c.status", 0.9))).toMatchObject({ kind: "run", action: "c.status" });
+    expect(await family(act("f.absence", 0.9))).toMatchObject({ kind: "run", action: "f.absence" });
+    // Family members talking to each other, an unsure guess, a read-back or a clarify: nothing.
+    expect(await family(act("c.status", 0.9), false)).toEqual({ kind: "none" });
+    expect(await family(act("c.status", 0.7))).toEqual({ kind: "none" });
+    expect(await family(act("f.absence", 0.7))).toEqual({ kind: "none" });
+    expect(await family(act("c.stop", 0.99))).toEqual({ kind: "none" });
+    expect(await family({ kind: "clarify", confidence: 0.3 })).toEqual({ kind: "none" });
+    expect(await family({ kind: "human", confidence: 0.9 })).toEqual({ kind: "human" });
+  });
+
+  it("runs a family notice on a sure guess, like a read-only command", async () => {
+    expect(await setup(act("f.absence", 0.9)).resolve("tối nay cháu ốm xin nghỉ ạ")).toMatchObject({ kind: "run", action: "f.absence" });
+  });
+
   it("hands a sincere 'is this automated?' to a person when it was aimed at the account", async () => {
     expect(await setup({ kind: "human", confidence: 0.9 }).resolve("em là bot à?")).toEqual({ kind: "human" });
     expect(await setup({ kind: "human", confidence: 0.9, addressed: true }).resolve("Vinh là người thật hả", ALL, "named")).toEqual({ kind: "human" });
@@ -269,6 +288,23 @@ describe("NaturalResolver: classes and groups the person named", () => {
     expect(await setup(act("c.broadcast", 0.95, { targets: "lớp B1.7", text: "Mai nghỉ nhé" })).resolve(text)).toMatchObject({ kind: "confirm" });
     expect(await setup(act("c.sent", 0.95, { classId: "B2.2" })).resolve("lớp B1.7 hôm nay có gì")).toMatchObject({ kind: "type" });
     expect(await setup(act("c.sent", 0.95, { classId: "B1.7" })).resolve("lop b1.7 hom nay co gi")).toMatchObject({ kind: "run" });
+  });
+
+  it("takes a GV's only class for a request that names none, and tells the model which it is", async () => {
+    const s = setup(act("c.sent", 0.95, {}));
+    const ask = (text: string) => s.r.resolve({ text, roles: ["gv"], threadKind: "dm", allowed: ALL, mode: "direct", persona: "Vinh", ownClass: "B2.2" });
+    expect(await ask("lớp mình hôm nay gửi gì")).toMatchObject({ kind: "run", action: "c.sent", args: { classId: "B2.2" } });
+    expect(s.ai.calls[0]?.input.system).toContain("Requester's class: B2.2");
+    // The model may fill that class itself: it counts as said. Another class still has to be in the message.
+    s.ai.reply = act("c.sent", 0.95, { classId: "B2.2" });
+    expect(await ask("lớp mình hôm nay gửi gì")).toMatchObject({ kind: "run", args: { classId: "B2.2" } });
+    s.ai.reply = act("c.sent", 0.95, { classId: "B1.7" });
+    expect(await ask("lớp mình hôm nay gửi gì")).toMatchObject({ kind: "type" });
+    // An action without a class is left as it is; without an own class nothing is filled.
+    s.ai.reply = act("c.status", 0.95, {});
+    expect(await ask("tình hình sao rồi")).toMatchObject({ kind: "run", args: { nonce: "fresh-nonce" } });
+    expect(await setup(act("c.sent", 0.95, {})).resolve("hôm nay gửi gì")).toMatchObject({ kind: "run", args: {} });
+    expect(await setup(act("c.sent", 0.95, {})).resolve("hôm nay gửi gì")).not.toMatchObject({ args: { classId: "B2.2" } });
   });
 
   it("accepts every main group or the test group in either language when the message says so", () => {

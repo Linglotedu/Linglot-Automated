@@ -90,4 +90,35 @@ describe("chatting with Vinh", () => {
     const keys = (t.bot.services.db.prepare("SELECT key FROM alerts WHERE key LIKE 'chat-check:%'").all() as { key: string }[]).map((r) => r.key);
     expect(keys).toHaveLength(1);
   });
+
+  it("chats with a parent in their own group only when the family switch is on and they tag Vinh, up to qa.chatPerDay a day", async () => {
+    const PG = "g-pg-b2-2-hien";
+    const PARENT = "me-hien";
+    const family = async (on: boolean): Promise<TestBot> => {
+      const t = await start({ "pipeline.familyReplies": on, "chat.cooldownSeconds": 0, "qa.chatPerDay": 2 });
+      const d = t.bot.services.directory;
+      const evidence = { source: "person" as const, detail: "test", at: t.clock.now() };
+      d.upsertGroup({ zaloId: PG, name: PG, memberCount: 4 });
+      d.classifyGroup(PG, { kind: "private", classId: "B2.2", confidence: 1, evidence });
+      d.setMemberRole(PG, PARENT, { role: "ph", confidence: 1, evidence });
+      t.ai.reply(intentFor(/chao|cam on/), chat()).reply(writer, "Dạ em chào chị ạ");
+      return t;
+    };
+    const off = await family(false);
+    await off.say(PG, PARENT, "@Linglot chào em", TAG);
+    await off.flush();
+    expect(textsTo(off, PG)).toEqual([]);
+    await off.close();
+    tb = undefined;
+
+    const t = await family(true);
+    await t.say(PG, PARENT, "cảm ơn ạ"); // untagged: talk in the family's group is never chatted with
+    await t.flush();
+    expect(textsTo(t, PG)).toEqual([]);
+    for (const n of [1, 2, 3]) {
+      await t.say(PG, PARENT, `@Linglot chào em ${n}`, TAG);
+      await t.flush();
+    }
+    expect(textsTo(t, PG)).toEqual(["Dạ em chào chị ạ", "Dạ em chào chị ạ"]); // qa.chatPerDay
+  });
 });

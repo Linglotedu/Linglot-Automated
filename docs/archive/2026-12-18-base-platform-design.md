@@ -142,7 +142,7 @@ interface Channel {
   react(ref: MessageRef, emoji: string): Promise<void>;
   listGroups(): Promise<GroupInfo[]>;                       // id, name, members
   groupMembers(groupId: string): Promise<MemberInfo[]>;
-  downloadMedia(att: AttachmentRef): Promise<LocalFile>;
+  downloadMedia(att: AttachmentRef): Promise<{ bytes: Uint8Array; mime: string }>; // ≤ 15 MB, fails with MediaError
   status(): ChannelStatus;                                  // connected, since, account
 }
 ```
@@ -201,6 +201,8 @@ The command bus is the only way to run an action: permission → feature mode
 | Service | What it gives | Guarantees |
 |---|---|---|
 | `ctx.send` | queue a message (text, images, file) to a thread | outbox only: rate limits, quiet hours, shadow mode |
+| `ctx.react` | an emoji on a message | outbox only, like `ctx.send`: a draft in shadow, one reaction per key |
+| `ctx.media.get` | a photo or file of a message, on disk | downloaded once, kept in `data/media` 30 days; fails only with `MediaError` (ask the person again) |
 | `ctx.broadcast` | one message to many threads | staged one thread after another (§6.4) |
 | `ctx.db` | the feature's own tables + read access to core tables | prefixed tables; versioned migrations (§6.1) |
 | `ctx.ai` | `extract(schema, input)`, `write(template, data)`, `classify(options, input)` | schema-validated, cost recorded, fallback, circuit breaker |

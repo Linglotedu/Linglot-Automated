@@ -316,6 +316,12 @@ Details: [how Vinh behaves](../design/2026-12-19-vinh-conduct.md).
   class group, gets a gentle "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
 - **Parents and students**: their messages are not commands. A message about fees, refunds, complaints, or heated words
   in a family group gets no answer from Vinh; an alert asks a person to reply. #A/#G codes never appear in family groups.
+- **The switch that lets Vinh answer parents** (Phase 2): Settings, "Let Vinh answer parents and students in main,
+  private and 1-1 groups", off by default, type CHANGE to switch it. Turn it on only once the draft answers look right.
+  When on: in a confirmed private group, a parent's untagged question is answered after 10 minutes if no teacher has
+  answered (scope "qa", the minutes can be changed); a message about fees, policy (changing class, deferring) or heated
+  words just after Vinh answered gets one line, "Dạ em đã báo cô phụ trách liên hệ anh/chị ngay ạ.", and a person takes
+  it from there. Switching it off makes Vinh silent again in every family group at once.
 - **Tone**: easy-going with staff; polite and professional with parents; firm with students, with a light tease now and
   then, never about grades or weaknesses in front of others.
 
@@ -495,6 +501,68 @@ If a person from the class team (GV, TA, management) already posted "KẾ HOẠC
 ### Switching a feature off
 
 On the **Features** page press **off** in the feature's box; it takes effect at once. Messages already sent cannot be taken back, but those not yet sent are dropped. To stop everything the bot is sending in a hurry, type `stop sending` in the control group. Class, timetable and staff data are kept while a feature is off.
+
+## Phase 2: homework tracking and conversations
+
+Phase 2 lets Vinh receive homework, nudge, post the Friday progress table and the Monday stats, and answer parents, students and teachers in natural language, from real data. All eight new features start at **drafts**; the bot never changes a level by itself. Names and classes in the examples are made up.
+
+| Feature (name on the Features page) | What it does |
+|---|---|
+| **Homework received** | Photos a student sends to the family's private group become received work for the right assignment of the week; Vinh puts 👍 on the first message and writes nothing. Work after the Saturday-night deadline is recorded as late. |
+| **Homework scores** | Reads K12 and Shadowing result screenshots for the score; teachers type other scores (`Shadowing B2.2: Minh 95, An 80`). Scores are used only for the Monday stats; families see them only once the stats are posted. |
+| **Homework nudges** | On Tuesday and Thursday evening (19:00) and Saturday afternoon (17:00) it privately nudges students who still miss work due soon, in the family's private group. Teachers ask "remind B2.2 to hand in" or pause nudges for a sick student. |
+| **Friday progress table** | At 19:00 on Friday it prepares the class's ✅/❌ table (no scores); the GV approves it by private message and it is posted in the main group. |
+| **Weekly homework stats** | Closes the week at 21:00 on Sunday; at 08:00 on Monday it sends the GV the THỐNG KÊ draft to approve; once approved it is posted in the main group, each K12 "Rất tốt" student gets private praise, and the numbers go to the class spreadsheet. The posting deadline is 12:00 on Monday. |
+| **Family messages to the teachers** | A family says a child is ill, gives a reason for late work, asks for more time or says the child did hand in: Vinh records it, tells the class's TA and GV, and answers the family in one line. A question Vinh has no data for goes to a teacher and the answer is passed back word for word. A parent's question nobody answered within 2 working hours is flagged to the teachers. |
+| **Answers to families** | Answers parents and students from data: what the child still has to hand in, the coming lessons, the weekly plan, how to hand in, scores in posted stats. |
+| **Class insight and pre-class brief** | Teachers ask "how is my class this week?" about their own class; heads of level and the management also ask "which classes are behind?" (every class at once is theirs only); 30 minutes before each lesson the GV gets a note about the class by private message; the morning message adds late work with the reason the family gave. |
+
+Each feature has a full description in the `docs/features/` folder (for Tri and the assistant).
+
+### Before switching on
+
+- **Confirm the families' private groups.** Vinh writes, reacts and answers only in a private group that a person confirmed for the right class and student (answer the #G codes at 18:00, see "Answering #G codes"). In a group nobody confirmed, Vinh only records work for tracking and says nothing.
+- **The family switch.** Settings, "Edit a setting": "Let Vinh answer parents and students in main, private and 1-1 groups". While it is off, Vinh says nothing to families, even with the features on. Changing it needs the typed word CHANGE.
+- **The teachers' group.** By default Vinh does not answer in the teachers' group; teachers ask Vinh by private message. To have Vinh answer in the teachers' group, ask Tri (it is Tri's setting).
+
+### The order to switch features on
+
+One step at a time; at each step read the **drafts** (Features page) for a few days before the next step:
+
+1. **Homework received** and **Homework scores**: **drafts** for a week (see which messages Vinh would put 👍 on and which assignment each photo goes to), then **automatic**. These two write nothing to families, only 👍 (and one line when a photo is too blurry).
+2. **Class insight and pre-class brief**: it only talks to teachers and the management, so it can go to **automatic** early.
+3. **Family messages to the teachers**, then **Answers to families**: switch the family switch on first, leave them at **drafts** for a few days and read the replies Vinh would give; when right, move to **automatic**.
+4. **Homework nudges**: **drafts** for a week, then **needs approval** (the GV approves each round's list), then **automatic**.
+5. **Friday progress table** and **Weekly homework stats**: **drafts** for a week, then **needs approval**. That is the highest level for these two: what is posted in the main group always has the GV's approval.
+
+### What parents and students see
+
+- **When handing in**: a 👍 on the photo message, no text. A photo Vinh cannot read: "Ảnh bài vừa gửi em chưa xem rõ được. Em chụp lại rõ hơn (đủ sáng, thẳng trang) rồi gửi vào đây giúp anh nhé." ("I could not read the homework photos just sent. Please take them again (good light, the page straight) and send them here."). Work sent to the class group by mistake: also just 👍.
+- **Private nudges** (Tuesday and Thursday evening, Saturday afternoon, in the private group): "Hiền ơi, em còn thiếu K12 (hạn thứ 5, 24/12) nhé. Làm xong em chụp bài gửi vào nhóm này nha." ("Hiền, you still have to hand in K12 (due Thursday 24/12)…"). No assignment is nudged again within 48 hours; a student whose nudges are paused, or whose family just reported an absence or a reason (48 hours), is not nudged.
+- **Friday 19:00** (after the GV approves), in the main group: the table "Tiến độ nộp bài lớp B2.2, tuần 21/12–27/12" with ✅ handed in, ❌ not yet, – on leave or given more time; no scores.
+- **Monday** (after the GV approves, before 12:00), in the main group: "THỐNG KÊ BÀI TẬP TUẦN …" with scores and K12 levels; each K12 "Rất tốt" student gets one private praise message in the family's group, with numbers from the data.
+- **When asking** in the private group: a question Vinh can answer (what is missing, lessons, the weekly plan, how to hand in, posted scores) is answered after 10 minutes unless a teacher answered first; tagging Vinh gets an answer at once. A question about another student: Vinh says nothing about that student (each student's information goes only to their own family's private group). A question about one's own child in the class group is answered in the family's private group.
+- **When telling** Vinh the child is ill, a reason for late work, a request for more time, or that the child did hand in: one line, "Dạ em đã ghi lại và báo thầy cô của lớp rồi ạ." ("I have noted it and let the class's teachers know.") or "em nhờ thầy cô kiểm tra lại ngay" ("I have asked the class's teacher to check again right away"). Vinh never grants leave or more time and never counts work as on time: the teacher decides.
+- **Fees, changing class, complaints, rude words**: Vinh does not answer the content. In the private group there is one line, "Dạ em đã báo cô phụ trách liên hệ anh chị ngay ạ." ("I have asked the person in charge to get back to you right away.") (for a complaint only when Vinh was just talking in that group), and the management gets an alert; in the class group Vinh stays silent.
+- **At night** (21:30–07:00) Vinh starts nothing; he only answers a question a family has just asked.
+
+### How the GV approves the Friday table and the Monday stats
+
+When the two features are at **needs approval**:
+
+1. **Friday, 19:00**: Vinh privately sends the GV the progress table with an #A code. The GV replies **"ok"** (with the code) and the table is posted at once in the main group, with work received while waiting already ✅. If the TA or GV already posted a table in the main group, Vinh does not post one.
+2. **Monday, 08:00**: Vinh privately sends the GV last week's THỐNG KÊ draft (an * marks Vinh's own proposal for the notebook). The GV replies **"ok"** and it is posted at once. To change something: "sửa K12 của An thành Hoàn thành" ("change An's K12 to Hoàn thành"); Vinh drafts again and asks once more (three corrections at most); the old draft's code no longer works.
+3. At **11:00** without an approval Vinh reminds the GV; at **11:45** Vinh asks the management in the control group whether to post that draft; **12:00** is the deadline: after it nobody can approve, Vinh posts nothing, and a fact is recorded for the GV (Điều 19 b). Teachers can still post by hand.
+
+Teachers ask Vinh in natural language, by private message: "B2.2 ai chưa nộp workbook?" ("who in B2.2 has not handed in the workbook?"), "Vinh nhắc lớp B2.2 nộp bài giúp chị" ("Vinh, remind B2.2 to hand in"), "Tuần này Minh ốm, đừng nhắc bạn" ("Minh is ill this week, don't nudge him"), "Cho Minh nộp đến chủ nhật" ("let Minh hand in by Sunday"), "Phụ huynh nào đang chờ trả lời?" ("which parents are waiting for an answer?"), "Lớp mình tuần này thế nào?" ("how is my class this week?"), "Hướng dẫn" ("help"). A teacher with one class need not name it; a teacher with several classes names the class ("Lớp B2.2 tuần này thế nào?"). Anything that sends or changes data is read back and waits for "đúng" ("correct"). Heads of level ask by private message or in the teachers' group: "Các lớp B2 tuần này nộp bài thế nào?" ("how are the B2 classes doing with homework?"). The management asks in the control group: "Lớp nào đang chậm?" ("which classes are behind?"), "Tuần này ổn không Vinh?" ("how is the week?"), "Cô Lan tuần này duyệt thống kê chưa?" ("has Ms Lan approved the stats this week?").
+
+### What each level does for the Phase 2 features
+
+- **Drafts**: only prepares; nothing reaches Zalo: no 👍, no message to families, no spreadsheet write. Drafts show on the Features page.
+- **Needs approval**: what goes to the main group waits for the GV's approval (the Friday table, the Monday stats, each nudge round's list).
+- **Automatic**: Vinh does it on time. A step whose closing time passed while the machine was off is **skipped, never done late**, and named in the morning message.
+
+To stop every message to families at once: switch the family switch off (Settings), or type `stop sending` in the control group to stop everything the bot is sending.
 
 ## When something looks wrong
 

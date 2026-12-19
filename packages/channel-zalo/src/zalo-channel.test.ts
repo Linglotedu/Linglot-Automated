@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChannelSendError, SignInLimit, signInLimitFile, SignInRefusedError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
+import { ChannelSendError, MAX_MEDIA_BYTES, MediaError, SignInLimit, signInLimitFile, SignInRefusedError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
 import { FakeClock } from "@linglot/testkit";
 import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
@@ -1029,9 +1029,77 @@ describe("groups", () => {
     expect((await c.groupMembers("5500100")).map((m) => m.displayName)).toEqual(["Cô Hà", "", "Tri"]);
   });
 
-  it("downloadMedia is not supported yet", async () => {
-    const c = make();
-    await expect(c.downloadMedia({ kind: "photo", refId: "1" })).rejects.toBeInstanceOf(NotSupportedError);
+  describe("downloadMedia", () => {
+    const photo = { kind: "photo" as const, refId: "1", url: "https://f21-zpc.zdn.vn/p/1.jpg" };
+    /** A public address for every Zalo name; the one private name used below resolves to a private address. */
+    const lookupImpl = (host: string) => Promise.resolve([{ address: host.startsWith("inside.") ? "10.0.0.7" : "203.113.0.10", family: 4 }]);
+    const fetchOf = (res: (u: URL) => Response) => {
+      const calls: string[] = [];
+      const fetchImpl = ((u: URL) => {
+        calls.push(String(u));
+        return Promise.resolve(res(u));
+      }) as unknown as typeof fetch;
+      return { calls, fetchImpl, lookupImpl };
+    };
+
+    it("returns the bytes and type Zalo serves", async () => {
+      const { calls, fetchImpl, lookupImpl } = fetchOf(() => new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } }));
+      const got = await make({ fetchImpl, lookupImpl }).downloadMedia(photo);
+      expect([...got.bytes]).toEqual([1, 2, 3]);
+      expect(got.mime).toBe("image/jpeg");
+      expect(calls).toEqual([photo.url]);
+    });
+
+    it("refuses a link, a missing or non-HTTPS address and a declared size over 15 MB without fetching", async () => {
+      const { calls, fetchImpl, lookupImpl } = fetchOf(() => new Response("x"));
+      const c = make({ fetchImpl, lookupImpl });
+      await expect(c.downloadMedia({ kind: "link", refId: "1", url: photo.url })).rejects.toMatchObject({ name: "MediaError", reason: "unsupported" });
+      await expect(c.downloadMedia({ kind: "photo", refId: "1" })).rejects.toMatchObject({ reason: "no-link" });
+      await expect(c.downloadMedia({ ...photo, url: "http://f21-zpc.zdn.vn/p/1.jpg" })).rejects.toMatchObject({ reason: "no-link" });
+      await expect(c.downloadMedia({ ...photo, kind: "file", size: MAX_MEDIA_BYTES + 1 })).rejects.toMatchObject({ reason: "too-large" });
+      expect(calls).toEqual([]);
+    });
+
+    it("stops reading a body that grows past 15 MB", async () => {
+      const big = new Uint8Array(MAX_MEDIA_BYTES + 10);
+      const { fetchImpl, lookupImpl } = fetchOf(() => new Response(new Blob([big]).stream()));
+      await expect(make({ fetchImpl, lookupImpl }).downloadMedia(photo)).rejects.toMatchObject({ reason: "too-large" });
+    });
+
+    it("turns HTTP and network failures into MediaError", async () => {
+      const answering = (status: number) => make({ fetchImpl: fetchOf(() => new Response("x", { status })).fetchImpl, lookupImpl });
+      await expect(answering(404).downloadMedia(photo)).rejects.toBeInstanceOf(MediaError);
+      await expect(answering(404).downloadMedia(photo)).rejects.toMatchObject({ reason: "not-found" });
+      await expect(answering(503).downloadMedia(photo)).rejects.toMatchObject({ reason: "failed" });
+      const down = (() => Promise.reject(new TypeError("fetch failed"))) as unknown as typeof fetch;
+      await expect(make({ fetchImpl: down, lookupImpl }).downloadMedia(photo)).rejects.toMatchObject({ reason: "failed" });
+    });
+    it("fetches only from Zalo media hosts that resolve to public addresses, never from a crafted address", async () => {
+      const { calls, fetchImpl, lookupImpl } = fetchOf(() => new Response("x"));
+      const c = make({ fetchImpl, lookupImpl });
+      for (const url of [
+        "https://evil.example.com/p.jpg", "https://zdn.vn.evil.example.com/p.jpg", "https://127.0.0.1/p.jpg", "https://[::1]/p.jpg",
+        "https://169.254.169.254/latest/meta-data", "https://inside.zdn.vn/p.jpg", "https://user:pw@f21-zpc.zdn.vn/p.jpg",
+      ]) {
+        await expect(c.downloadMedia({ ...photo, url }), url).rejects.toMatchObject({ reason: "no-link" });
+      }
+      expect(calls).toEqual([]);
+    });
+
+    it("follows a redirect by hand only to another allowed public host, and at most five times", async () => {
+      const hop = (to: string) => new Response(null, { status: 302, headers: { location: to } });
+      const ok = fetchOf((u) => (u.hostname === "f21-zpc.zdn.vn" ? hop("https://s120.zadn.vn/q.jpg") : new Response(new Uint8Array([9]), { headers: { "content-type": "image/jpeg" } })));
+      expect([...(await make({ fetchImpl: ok.fetchImpl, lookupImpl }).downloadMedia(photo)).bytes]).toEqual([9]);
+      expect(ok.calls).toEqual([photo.url, "https://s120.zadn.vn/q.jpg"]);
+      for (const to of ["https://169.254.169.254/latest/meta-data", "https://evil.example.com/x", "http://f21-zpc.zdn.vn/p.jpg", "https://inside.zdn.vn/x"]) {
+        const bad = fetchOf((u) => (u.hostname === "f21-zpc.zdn.vn" ? hop(to) : new Response("secret")));
+        await expect(make({ fetchImpl: bad.fetchImpl, lookupImpl }).downloadMedia(photo), to).rejects.toMatchObject({ reason: "no-link" });
+        expect(bad.calls).toEqual([photo.url]);
+      }
+      const loop = fetchOf(() => hop("https://f21-zpc.zdn.vn/p/1.jpg"));
+      await expect(make({ fetchImpl: loop.fetchImpl, lookupImpl }).downloadMedia(photo)).rejects.toMatchObject({ reason: "failed" });
+      expect(loop.calls).toHaveLength(6);
+    });
   });
 });
 

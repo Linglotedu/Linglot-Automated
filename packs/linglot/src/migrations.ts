@@ -207,4 +207,83 @@ CREATE TABLE p_linglot_staff_reach (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "005_tracking",
+    sql: `
+-- Homework received from a student (Phase 2). for_week is the week the work was for; iso_week the week it counts in
+-- (work received after that week closed, Sunday 21:00, counts in a later week). One row per source message.
+CREATE TABLE p_linglot_submissions (
+  id              TEXT PRIMARY KEY,
+  student_id      TEXT NOT NULL,
+  class_id        TEXT NOT NULL,
+  for_week        TEXT NOT NULL,
+  iso_week        TEXT NOT NULL,
+  assignment_id   TEXT,
+  media_json      TEXT NOT NULL DEFAULT '[]',
+  received_at     TEXT NOT NULL,
+  source_msg_id   TEXT NOT NULL UNIQUE,
+  classified_by   TEXT NOT NULL,
+  confidence      REAL NOT NULL,
+  late            INTEGER NOT NULL DEFAULT 0,
+  on_time_by      TEXT,
+  created_at      TEXT NOT NULL
+);
+CREATE INDEX p_linglot_submissions_week ON p_linglot_submissions (class_id, iso_week);
+CREATE INDEX p_linglot_submissions_student ON p_linglot_submissions (student_id, received_at);
+
+-- A later due time a GV or TA gave one student for one assignment. The latest one counts.
+CREATE TABLE p_linglot_extensions (
+  student_id    TEXT NOT NULL,
+  assignment_id TEXT NOT NULL,
+  due_at        TEXT NOT NULL,
+  given_by      TEXT NOT NULL,
+  given_at      TEXT NOT NULL,
+  PRIMARY KEY (student_id, assignment_id)
+);
+
+-- Scores of a week, one per student, kind and assignment ('' when none). correct/assigned keep the real numbers.
+CREATE TABLE p_linglot_scores (
+  class_id      TEXT NOT NULL,
+  iso_week      TEXT NOT NULL,
+  student_id    TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  assignment_id TEXT NOT NULL DEFAULT '',
+  value         REAL,
+  level         TEXT,
+  correct       INTEGER,
+  assigned      INTEGER,
+  remark        TEXT,
+  source        TEXT NOT NULL,
+  reviewed_by   TEXT,
+  returned_at   TEXT,
+  recorded_at   TEXT NOT NULL,
+  PRIMARY KEY (class_id, iso_week, student_id, kind, assignment_id)
+);
+
+-- Nudges for a student are paused until this time (sick, travelling, an excuse).
+CREATE TABLE p_linglot_pauses (
+  student_id TEXT PRIMARY KEY,
+  until      TEXT NOT NULL,
+  paused_by  TEXT NOT NULL,
+  reason     TEXT NOT NULL DEFAULT '',
+  paused_at  TEXT NOT NULL
+);
+
+-- What families told Vinh (absence, excuse, extension request, dispute, question) and leads from strangers.
+CREATE TABLE p_linglot_notices (
+  id            TEXT PRIMARY KEY,
+  kind          TEXT NOT NULL,
+  thread_id     TEXT NOT NULL,
+  student_id    TEXT,
+  class_id      TEXT,
+  sender_id     TEXT,
+  text          TEXT NOT NULL,
+  at            TEXT NOT NULL,
+  source_msg_id TEXT UNIQUE
+);
+CREATE INDEX p_linglot_notices_at ON p_linglot_notices (at);
+CREATE INDEX p_linglot_notices_student ON p_linglot_notices (student_id, at);
+`,
+  },
 ];
