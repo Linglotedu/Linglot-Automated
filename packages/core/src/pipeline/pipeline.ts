@@ -361,6 +361,10 @@ export class Pipeline {
     let allowed = this.d.commands.summaries(requester).filter((a) => known || !a.addressedOnly);
     // A family member in a family place is offered only what runs for them here (family tools); the rest is silence.
     if (isFamilyPlace(cls) && isFamilyRank(rank)) allowed = allowed.filter((a) => placeVerdict(rank, cls, a.reach ?? "multi", a, facts) === "run");
+    // Anywhere else family tools are never theirs (the table refuses them there): unless the message is addressed to the
+    // account (it then hears the refusal), they are not offered, so a stranger's untagged talk in the control group is not
+    // sent to the AI just because a family tool exists.
+    else if (isFamilyRank(rank) && level !== "addressed") allowed = allowed.filter((a) => a.family === undefined);
     const text = stripLeadingName(e.text ?? "", me.names);
 
     // "đúng" / "correct" to this person's open "Did you mean…?" in this thread runs the command it named (through the bus,
