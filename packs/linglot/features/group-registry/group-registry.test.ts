@@ -32,6 +32,8 @@ afterEach(async () => {
 /** Late afternoon of Monday 21 December 2026 (Vietnam), so the 18:00 jobs are close. */
 const AFTERNOON = new Date(vnDate(2026, 12, 21).getTime() + 17.5 * 3_600_000);
 
+const HEARTBEAT_MS = 3_600_000;
+
 async function start(o: { mode?: "shadow" | "confirm" | "auto"; machine?: Partial<MachineConfig>; sheets?: boolean; afternoon?: boolean } = {}): Promise<TestBot> {
   roster = new FakeRoster();
   alerts = [];
@@ -41,6 +43,8 @@ async function start(o: { mode?: "shadow" | "confirm" | "auto"; machine?: Partia
     modes: { [FEATURE]: o.mode ?? "auto" },
     ...(o.machine ? { machine: o.machine } : {}),
     ...(o.sheets === false ? {} : { settings: { "group-registry.sheets": [{ classId: "B2.2", sheetId: "sheet-1" }] } }),
+    // The default heartbeat file every 30 s makes simulated hours slow; hourly is enough here.
+    heartbeatMs: HEARTBEAT_MS,
   });
   tb.bot.services.directory.grantRole(BQL, "bql");
   tb.bot.services.events.on("alert.raised", (e) => void alerts.push(e));
@@ -361,7 +365,7 @@ describe("group-registry: roster import", () => {
   });
 
   it("says 'chưa cấu hình' and does nothing without a Google key or sheets", async () => {
-    tb = await createTestBot({ pack: createLinglotPack(), modes: { [FEATURE]: "auto" } });
+    tb = await createTestBot({ pack: createLinglotPack(), modes: { [FEATURE]: "auto" }, heartbeatMs: HEARTBEAT_MS });
     tb.bot.services.directory.grantRole(BQL, "bql");
     await tb.say(CONTROL, BQL, "nhập danh sách B2.2");
     await tb.flush();

@@ -42,7 +42,9 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     id: "linglot",
     migrations: packMigrations,
     services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
-    features: [groupRegistry, classesTimetable, controlRoom],
+    // classes-timetable stays last: its free-form catch-all (a class code and timetable words) is the pack's last rule, and
+    // the core takes the first rule that matches in this order. A new feature goes before it.
+    features: [groupRegistry, controlRoom, classesTimetable],
     events: [...LINGLOT_EVENTS],
     ...(defaultsYaml ? { defaultsYaml } : {}),
     recognizeGroupKind: (name, settings) => {

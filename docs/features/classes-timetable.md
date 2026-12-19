@@ -49,7 +49,10 @@ Không phân biệt hoa thường, có dấu hay không dấu. Ngày giờ theo 
   bản xem trước; chưa chắc thì bot liệt kê những tên gần giống và nhờ gõ lại đúng tên trong nhóm.
 - **Câu tự do.** Một yêu cầu không đúng mẫu nhưng gọi bot ("Linglot, B2.2 từ tháng 1 học tối thứ 4 8h") từ BQL hoặc
   admin được đọc bằng AI (loại nhanh) rồi đưa ra đúng bản xem trước như lệnh gõ đúng mẫu. AI không trả lời được thì bot
-  gửi các mẫu lệnh để gõ. Câu chat thường không gọi bot không bao giờ được gửi cho AI.
+  gửi các mẫu lệnh để gõ. Câu chat thường không gọi bot không bao giờ được gửi cho AI. "Gọi bot" ở đây là nhắn riêng
+  hoặc mở đầu bằng tên bot ("Linglot, …"); nhắc tên (@) hay trả lời trích tin của bot chưa được tính, nên những câu đó
+  không được trả lời. Câu tự do chỉ được xét khi mở đầu bằng mã lớp và nói tới ngày, giờ hay lịch học, nghỉ.
+  Trên máy phát triển (không phải bản phát hành) bot không tìm thấy mẫu câu hỏi AI, nên luôn gửi các mẫu lệnh.
 - **Gõ sai.** "Xem lịch" chạy luôn khi bot đoán chắc (chỉ để xem). Các lệnh đổi lịch không bao giờ chạy khi đoán: bot
   chỉ nhắc cách gõ đúng.
 - Ngày đã qua, ngày lớp không học, lớp chưa có lịch: bot nói rõ và chỉ cách làm tiếp, không xin duyệt.

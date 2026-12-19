@@ -100,17 +100,18 @@ const commands: RuleIntent[] = [
 ];
 
 /**
- * Anything else that starts with a class code and talks about days, times or the class: read by the AI, for an addressed
- * message from the management only (the action checks). It has no label, so it is never suggested.
+ * Anything else that starts with a class code and names a day, a time or a timetable word: read by the AI, for an addressed
+ * message from the management only (the action checks). It has no label, so it is never suggested. The words are kept to
+ * the timetable's own ("học phí", "học viên", "bài học", "môn" and a bare "thu", which folds like "thư"/"thử", do not count)
+ * so a later feature's command that starts with a class code is not taken here; the pack also registers this feature last.
  */
+const DAY = String.raw`thu\s*[2-7]|chu nhat|cn|t[2-7]|tues?|wed|fri|thurs|monday|tuesday|wednesday|thursday|friday|saturday|sunday`;
+const TIME = String.raw`\d{1,2}\s*(?:h|g|gio)\d{0,2}|\d{1,2}:\d{2}|\d{1,2}\s*(?:am|pm)`;
+const WORD = String.raw`lich(?:\s+hoc)?|nghi|(?<!bai\s)hoc(?!\s+(?:phi|vien|sinh|lieu|bai))|break|lessons?|timetable|schedule`;
 const freeform: RuleIntent = {
   action: "class.freeform",
   feature: FEATURE_ID,
-  patterns: [
-    new RegExp(
-      String.raw`^\s*(?:lop\s+|class\s+)?${CLS}\b.*\b(?:thu\s*[2-7]|chu nhat|t[2-7]|mon|tue|wed|thu|fri|sat|sun|monday|tuesday|wednesday|thursday|friday|saturday|sunday|\d{1,2}h\d{0,2}|\d{1,2}:\d{2}|lich|nghi|hoc|gio|toi|sang|chieu|tuan|thang|break|lesson|timetable|schedule|teacher|gv)\b`,
-    ),
-  ],
+  patterns: [new RegExp(String.raw`^\s*(?:lop\s+|class\s+)?${CLS}\b.*\b(?:${DAY}|${TIME}|${WORD})\b`)],
   args: (_m, original) => ({ text: original, nonce: randomUUID() }),
 };
 

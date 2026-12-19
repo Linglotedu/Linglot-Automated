@@ -1,9 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type Mode } from "@linglot/core";
+import { z } from "zod";
+import { biMessage, defineAction, defineFeature, foldVi, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type FeatureDef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, RosterNotConfigured, SessionCalendar, type RosterEntry, type RosterSource, type SessionRecord, type Slot } from "../../src/index.js";
 import { timetableMigrations } from "./migrations.js";
+import { timetableIntents } from "./intents.js";
 import { TIMETABLE_DEFAULTS } from "./settings.js";
 import { readDay, readTimes, readWeekdays } from "./engine.js";
 
@@ -41,14 +43,17 @@ const GROUPS = [
   { id: "g-gv", name: "GV LINGLOT ONLINE", memberCount: 6 },
 ];
 
-type Options = { mode?: Mode; registry?: Mode; settings?: Record<string, unknown>; start?: Date; enabled?: string[] };
+type Options = { mode?: Mode; registry?: Mode; settings?: Record<string, unknown>; start?: Date; enabled?: string[]; later?: FeatureDef };
 
 async function start(o: Options = {}): Promise<TestBot> {
   roster = new FakeRoster();
+  const pack = createLinglotPack({ roster });
+  // A later feature goes where the pack's own comment says: before classes-timetable, which stays last.
+  if (o.later) pack.features.splice(pack.features.length - 1, 0, o.later);
   tb = await createTestBot({
-    pack: createLinglotPack({ roster }),
+    pack,
     start: o.start ?? MORNING,
-    modes: { [FEATURE]: o.mode ?? "auto", [REGISTRY]: o.registry ?? "auto" },
+    modes: { [FEATURE]: o.mode ?? "auto", [REGISTRY]: o.registry ?? "auto", ...(o.later ? { [o.later.id]: "auto" } : {}) },
     ...(o.settings ? { settings: o.settings } : {}),
     ...(o.enabled ? { enabled: o.enabled } : {}),
     // A simulated day writes a heartbeat file every 30 s by default: hourly is enough here.
@@ -111,6 +116,29 @@ describe("classes-timetable: reading days and times", () => {
     expect(readTimes("thu 3 luc 9h tu tuan toi")).toEqual(["09:00"]);
     expect(readTimes("luc 8h toi")).toEqual(["20:00"]);
     expect(readTimes("thu 2 gv moi")).toEqual([]);
+  });
+
+  it("reads the English 'Thu' before a time as Thursday, not as 'thứ N'", () => {
+    const both = readWeekdays("moves to mon, thu 20:00 from next week");
+    expect(both.days).toEqual([1, 4]);
+    expect(readTimes(both.rest)).toEqual(["20:00"]);
+    const one = readWeekdays("on thu 21:00");
+    expect(one.days).toEqual([4]);
+    expect(readTimes(one.rest)).toEqual(["21:00"]);
+    const pm = readWeekdays("tue, thu 7pm");
+    expect(pm.days).toEqual([2, 4]);
+    expect(readTimes(pm.rest)).toEqual(["19:00"]);
+    const spaced = readWeekdays("thu 7 pm");
+    expect(spaced.days).toEqual([4]);
+    expect(readTimes(spaced.rest)).toEqual(["19:00"]);
+    const hour = readWeekdays("thu 7h30");
+    expect(hour.days).toEqual([4]);
+    expect(readTimes(hour.rest)).toEqual(["07:30"]);
+    // The Vietnamese forms still read as before.
+    expect(readWeekdays("thu 7 19h").days).toEqual([6]);
+    expect(readWeekdays("thu 3, 5 20:00").days).toEqual([2, 4]);
+    expect(readWeekdays("thu 7 hoac cn").days).toEqual([6, 7]);
+    expect(readDay("no class thu 20:00", "2026-12-21")).toBe("2026-12-24");
   });
 
   it("reads 'this Thursday' and 'next week' from Monday 21/12", () => {
@@ -355,6 +383,55 @@ describe("classes-timetable: free-form requests", () => {
     expect(t.channel.sent.length).toBe(before);
   });
 
+  it("leaves a later feature's command that starts with a class code to that feature", async () => {
+    const ran: string[] = [];
+    const later = defineFeature({
+      id: "later-plan",
+      version: "1.0.0",
+      title: { vi: "Thử", en: "Test" },
+      source: [],
+      defaultMode: "shadow",
+      settings: { schema: z.object({}), defaults: {} },
+      actions: [
+        defineAction({
+          id: "later.plan",
+          feature: "later-plan",
+          args: z.object({ text: z.string(), nonce: z.string() }),
+          permission: ["role:bql", "role:admin"],
+          noConfirm: true,
+          idempotencyKey: (a) => a.nonce,
+          run(_actx, a) {
+            ran.push(a.text);
+            return Promise.resolve(biMessage({ vi: "Kế hoạch tuần.", en: "The week's plan." }));
+          },
+        }),
+      ],
+      intents: [{ action: "later.plan", feature: "later-plan", patterns: [/^\s*(?:linglot\s+)?[abc][12]\.\d+\s+ke hoach tuan\b/], args: (_m, original) => ({ text: original, nonce: original }) }],
+    });
+    const t = await start({ later });
+    t.ai.reply(/kế hoạch/, { action: "setSlots", classId: "B2.2", slots: [{ weekday: 1, start: "19:00" }], fromDate: "2027-01-04" });
+    await t.say(CONTROL, BQL, "linglot B2.2 kế hoạch tuần thứ 2 lúc 19h");
+    await t.flush();
+    expect(ran).toHaveLength(1);
+    expect(t.ai.calls).toHaveLength(0);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Kế hoạch tuần."))).toBe(true);
+  });
+
+  it("keeps the catch-all for timetable words only, as the last rule of the pack", () => {
+    const pack = createLinglotPack();
+    expect(pack.features.at(-1)?.id).toBe(FEATURE);
+    expect(timetableIntents.at(-1)?.action).toBe("class.freeform");
+    const freeform = (text: string): boolean => (timetableIntents.at(-1)?.patterns ?? []).some((p) => p.test(foldVi(text)));
+    expect(freeform("B2.2 từ tháng 1 học tối thứ 4 8h")).toBe(true);
+    expect(freeform("B2.2 lịch mới từ 4/1")).toBe(true);
+    expect(freeform("B2.2 bài tập tuần này")).toBe(false);
+    expect(freeform("B2.2 kế hoạch tuần")).toBe(false);
+    expect(freeform("B2.2 học phí tháng này")).toBe(false);
+    expect(freeform("B2.2 học viên mới")).toBe(false);
+    expect(freeform("B2.2 gửi thư cho phụ huynh")).toBe(false);
+    expect(freeform("B2.2 môn nói")).toBe(false);
+  });
+
   it("replies with the exact commands to type when the AI fails", async () => {
     const t = await start();
     t.ai.failWith(new Error("no key"));
@@ -380,13 +457,18 @@ describe("classes-timetable: the timetable view", () => {
 });
 
 describe("classes-timetable: the nightly sessions and the registry's class sheets", () => {
-  it("generates sessions 14 days ahead every night for a week", async () => {
-    // Only this feature and the registry: a week of every-minute jobs of the other features is slow.
+  it("generates sessions 14 days ahead every night, the window moving one day each night", async () => {
+    // Only this feature and the registry, and three nights: every simulated minute costs, and the full suite runs in parallel.
     const t = await start({ enabled: [REGISTRY, FEATURE] });
-    for (let day = 0; day < 7; day++) await t.run(86_400_000);
-    const last = db().prepare("SELECT MAX(date) AS d FROM p_linglot_sessions WHERE class_id = 'B2.2' AND status = 'planned'").get() as { d: string };
-    // Monday 28/12 + 13 days = Sunday 10/1; B2.2's last lesson in that window is Wednesday 6/1.
-    expect(last.d).toBe("2027-01-06");
+    const lastPlanned = (): string => (db().prepare("SELECT MAX(date) AS d FROM p_linglot_sessions WHERE class_id = 'B2.2' AND status = 'planned'").get() as { d: string }).d;
+    // Seeded on Monday 21/12 up to Sunday 3/1: B2.2's last lesson is Wednesday 30/12.
+    expect(lastPlanned()).toBe("2026-12-30");
+    await t.run(86_400_000);
+    // Tuesday 22/12 + 13 days = Monday 4/1.
+    expect(lastPlanned()).toBe("2027-01-04");
+    await t.run(2 * 86_400_000);
+    // Thursday 24/12 + 13 days = Wednesday 6/1.
+    expect(lastPlanned()).toBe("2027-01-06");
     expect(db().prepare("SELECT COUNT(*) AS n FROM p_linglot_sessions WHERE class_id = 'B2.2'").get()).toEqual({ n: 6 });
   }, 180_000);
 

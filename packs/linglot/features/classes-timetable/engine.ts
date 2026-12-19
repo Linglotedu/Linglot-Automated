@@ -115,10 +115,21 @@ export type Request =
   | { op: "sheet"; classId: string; sheetId: string };
 
 const VI_DAY_WORDS: Record<string, VnWeekday> = { hai: 1, ba: 2, tu: 3, nam: 4, sau: 5, bay: 6 };
-const EN_DAY = /\b(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b(?!\s*[2-7]\b)/g;
+/**
+ * After a digit: not the start of a time ("20:00", "7pm", "7 pm", "7h30", "7g"), so the English "Thu 20:00" is not read as
+ * "thứ 2" followed by "0:00".
+ */
+const NOT_TIME = String.raw`(?!\d|\s*(?::|(?:h|g|gio|am|pm)(?![a-z])))`;
+const EN_DAY = new RegExp(
+  String.raw`\b(mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:rs?(?:day)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)\b(?!\s*[2-7]\b${NOT_TIME})`,
+  "g",
+);
 const EN_INDEX: Record<string, VnWeekday> = { mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6, sun: 7 };
 /** "thứ 3, 5", "thứ 3 và thứ 5", "t3/t5", "thứ năm". */
-const VI_DAY = /\b(?:thu\s*([2-7])((?:\s*(?:,|va|and|&|\/|-)\s*(?:thu\s*|t)?[2-7]\b)*)|t([2-7])\b|thu (hai|ba|tu|nam|sau|bay)\b|chu nhat\b|cn\b)/g;
+const VI_DAY = new RegExp(
+  String.raw`\b(?:thu\s*([2-7])${NOT_TIME}((?:\s*(?:,|va|and|&|\/|-)\s*(?:thu\s*|t)?[2-7]\b${NOT_TIME})*)|t([2-7])\b|thu (hai|ba|tu|nam|sau|bay)\b|chu nhat\b|cn\b)`,
+  "g",
+);
 
 /** The weekdays a text names, and the text with them blanked out (so "thứ tư" is not read as "từ"). */
 export function readWeekdays(folded: string): { days: VnWeekday[]; rest: string } {

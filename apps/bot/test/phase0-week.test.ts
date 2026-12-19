@@ -16,6 +16,7 @@ describe("the Phase 0 week", () => {
       expect(report.ok).toBe(true);
       expect(summaryVi(report)).toMatch(/Kết quả: ĐẠT/);
     },
-    120_000,
+    // About a minute alone; under the whole suite's parallel load on Windows it went past 120 s once the pack grew.
+    300_000,
   );
 });

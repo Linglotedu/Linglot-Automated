@@ -162,7 +162,7 @@ Load order in `createLinglotPack().features`: `groupRegistry, classesTimetable, 
 - Modify: `packs/linglot/src/index.ts`, `packs/linglot/config/defaults.yaml`, `packs/linglot/features/group-registry/{index,engine}.ts` (sheets from `ClassStore`; backlog fix below)
 
 **Interfaces:**
-- Consumes: Tasks 1–2 (`ClassStore`, `SessionCalendar`, `emit`), `ctx.ai.extract`, `registrySheets()`.
+- Consumes: Tasks 1–2 (`ClassStore`, `SessionCalendar`, `emit`), `ctx.ai.extract`, `registrySheets()`, core table `messages` (read-only: `text` of the command's own message, by `msg_id` and `thread_id`, to tell an addressed free-form request from chat; see Core gaps).
 - Produces:
   - Settings scope `classes-timetable`: `{ generateAt: "00:05", horizonDays: 14, defaultDurationMin: 105, cycleLength: 26 }` (labelled: `generateAt` page).
   - Actions (permission `role:bql`, `role:admin`; `class.setZoomLink` also `role:gv(own-class)`; each `requiresApproval: { role: "bql" }` so the preview `#A` goes to the control room in confirm and auto; `describeVi/En` render `timetable-preview` from the args): `class.setSlots({ classId, slots: Slot[], fromDate })`, `class.cancelSession({ classId, date, reason })`, `class.addBreak({ classId, from, to, reason })`, `class.setStartDate({ classId, startDate, cycleOffset? })`, `class.setGv({ classId, zaloId })`, `class.setTa({ classId, ta: "bot" | zaloId })`, `class.setZoomLink({ classId, url })`, `class.setSheet({ classId, sheetId })`; read-only `class.show({ classId?, nonce })` (`noConfirm`, `guess`); `class.freeform({ text, nonce })` (`noConfirm`, `addressedOnly`, internal step that runs `ctx.ai.extract` with `timetable-parse` and then the matching action through `ctx.pack.run`, so the person still gets the preview approval). In shadow every change action replies "(Chế độ thử) …" with the preview and changes nothing.
@@ -425,6 +425,9 @@ The spec leaves these open; each is the default until Tri or cô Hà says otherw
 - No friend-status call for staff DMs → decision 17.
 - An approval answered after its deadline is announced as approved before the expiry timer runs (closeout backlog, `ask.ts:270`) → fixed in core as Task 2 step 6; weekly-plan still guards its own post (decision 13).
 - Role-only approvals for a class go to the control room (closeout backlog) → Phase 1 approvals for a GV name the GV's Zalo id.
+- An action is not told whether its message was addressed to the bot (Task 4) → `class.freeform` reads the archived text of its own message (core table `messages`, read-only) and counts a DM or a text that starts with one of `pipeline.names`. An @mention or a quote of the bot is not stored in the archive, so such a request counts as not addressed: no AI call and no reply (the person can write "Linglot, …" or type the exact command).
+- The AI gateway reads prompts from `<assetsRoot>/prompts`, and a development run's `assetsRoot` (`packages/core`) has none (Task 4) → outside a release bundle (which copies `packs/linglot/prompts`) the free-form path always takes the AI-failure reply with the exact commands to type; the typed commands work everywhere.
+- Rule intents have no priority: the core takes the first pattern that matches, in feature registration order (Task 4) → `classes-timetable` is registered last in `packs/linglot/src/index.ts` and its free-form catch-all is the pack's last rule, kept to timetable words; a new feature goes before it (a test guards both).
 
 ### Backlog items folded into tasks
 
