@@ -69,4 +69,14 @@ CREATE TABLE f_weekly_plan_corrections (
 );
 `,
   },
+  {
+    owner: "weekly-plan",
+    id: "003_round_approval",
+    sql: `
+-- A round is drafting until the GV (or BQL, without the supplementary work) approves it; then approved_json holds the
+-- exact plan that was approved, and the Sunday post renders that, never a later edit. Corrections change only a drafting round.
+ALTER TABLE f_weekly_plan_rounds ADD COLUMN status TEXT NOT NULL DEFAULT 'drafting';
+ALTER TABLE f_weekly_plan_rounds ADD COLUMN approved_json TEXT;
+`,
+  },
 ];

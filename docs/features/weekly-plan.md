@@ -154,6 +154,11 @@ Có hai việc cần duyệt:
 phòng điều khiển). GV do bot tự điền từ danh sách lớp, không ai chọn được người duyệt. Lời duyệt đến sau Chủ nhật 10:00
 (`deadline`) không còn tác dụng: bot không ghi "đã duyệt" và báo lại GV.
 
+**Đăng đúng bản đã duyệt.** Lời duyệt (của GV hay của BQL) giữ nguyên bản kế hoạch người duyệt đã thấy; sáng Chủ nhật
+Vinh đăng đúng bản đó, không bao giờ đăng một bản sửa sau. Bản đã duyệt thì không sửa nữa: GV nhắn sửa sau khi duyệt
+được báo là đã giữ bản đã duyệt, cần đổi thì nhờ ban quản lý. GV sửa sau khi BQL đã được hỏi lúc 09:30 thì "ok" của BQL
+cho bản cũ không đăng gì, và Vinh hỏi BQL lại về bản mới.
+
 Lưu ý: yêu cầu duyệt còn hiệu lực theo cài đặt chung `commands.approvalHours` (24 giờ), không đóng đúng 10:00 Chủ nhật
 (lõi chưa có hạn riêng cho từng yêu cầu). Phần hạn 10:00 do chính tính năng kiểm tra khi GV (hoặc BQL) trả lời, và việc
 đăng kiểm tra lại đồng hồ trước khi gửi.

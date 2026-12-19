@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { biText, foldVi, vnDate, vnParts, type IncomingEvent } from "@linglot/core";
+import { biText, foldVi, vnDate, vnParts, type Bi, type IncomingEvent } from "@linglot/core";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { planPostArgs, type PlanPostArgs } from "./args.js";
@@ -285,8 +285,19 @@ export async function corrections(ctx: Ctx, cls: ClassRecord, s: Step): Promise<
 
   const next = round.round + 1;
   const args: PlanPostArgs = planPostArgs.parse({ ...edited.args, nonce: String(next), changes: edited.changes });
-  const moved = ctx.db.prepare("UPDATE f_weekly_plan_rounds SET round = ?, nonce = ?, ask_id = NULL, args_json = ?, at = ? WHERE class_id = ? AND iso_week = ? AND round = ?").run(next, String(next), JSON.stringify(args), s.now.toISOString(), cls.id, s.week, round.round).changes;
-  if (moved === 0) return;
+  // Only a draft still waiting changes: an approval that landed while the correction was read keeps the approved plan.
+  const moved = ctx.db
+    .prepare("UPDATE f_weekly_plan_rounds SET round = ?, nonce = ?, ask_id = NULL, args_json = ?, at = ? WHERE class_id = ? AND iso_week = ? AND round = ? AND status = 'drafting'")
+    .run(next, String(next), JSON.stringify(args), s.now.toISOString(), cls.id, s.week, round.round).changes;
+  if (moved === 0) {
+    mark("refused");
+    const b: Bi = {
+      vi: `Kế hoạch tuần của lớp ${cls.id} đã được duyệt trước khi {{me}} kịp sửa, nên {{me}} giữ bản đã duyệt. Cần đổi gì thêm thì {{you}} nhờ ban quản lý nhé.`,
+      en: `The weekly plan of class ${cls.id} was approved before I could make the correction, so I am keeping the approved version. For any further change, please ask the management.`,
+    };
+    ctx.send({ threadId: gv, threadKind: "user", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:correct-late:${cls.id}:${s.week}:${round.round}`, priority: 1 });
+    return;
+  }
   mark("applied");
   const out = await ctx.pack.run({ action: POST_ACTION, args, requester: { kind: "scheduler" }, reason: `weekly plan ${cls.id} ${s.week} corrected (${next})` });
   if (out.askId !== undefined) ctx.db.prepare("UPDATE f_weekly_plan_rounds SET ask_id = ? WHERE class_id = ? AND iso_week = ? AND round = ?").run(out.askId, cls.id, s.week, next);

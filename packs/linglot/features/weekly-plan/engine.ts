@@ -351,6 +351,12 @@ export function roundOf(ctx: Pick<Ctx, "db">, classId: string, week: string): Ro
   return { round: r.round, nonce: r.nonce, ...(r.ask_id === null ? {} : { askId: r.ask_id }), args: planPostArgs.parse(JSON.parse(r.args_json)) };
 }
 
+/** The plan as it was approved (GV or BQL), when the round holds one. */
+export function approvedOf(ctx: Pick<Ctx, "db">, classId: string, week: string): PlanPostArgs | undefined {
+  const r = ctx.db.prepare("SELECT approved_json FROM f_weekly_plan_rounds WHERE class_id = ? AND iso_week = ? AND status = 'approved'").get(classId, week) as { approved_json: string | null } | undefined;
+  return r?.approved_json ? planPostArgs.parse(JSON.parse(r.approved_json)) : undefined;
+}
+
 export function planArgs(classId: string, isoWeek: string, gvId: string, plan: Plan, supplementary: SupplementaryItem[], nonce: string): PlanPostArgs {
   const supplementaryCount = supplementary.length;
   return {

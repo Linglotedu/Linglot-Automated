@@ -50,7 +50,7 @@ const KEPT: Bi = {
   en: "This week's plan has already been posted or closed, so {{me}} changed nothing.",
 };
 const SUPERSEDED: Bi = {
-  vi: "Bản kế hoạch này đã được thay bằng bản sửa mới hơn nên lời duyệt này không có tác dụng. Thầy/cô duyệt bản mới nhất (ghi mã #A… của bản đó).",
+  vi: "Bản kế hoạch này đã được thay bằng bản sửa mới hơn nên lời duyệt này không có tác dụng. {{You}} duyệt bản mới nhất (ghi mã #A… của bản đó).",
   en: "This plan was replaced by a newer corrected one, so this approval has no effect. Please approve the latest version (write its #A… code).",
 };
 
@@ -99,6 +99,14 @@ export async function planPost(actx: ActionCtx, a: PlanPostArgs): Promise<Action
   if (week && (week.status === "posted" || week.status === "closed" || week.status === "skipped")) return reply("kept", KEPT);
   const current = currentNonce(ctx, a.classId, a.isoWeek);
   if (current !== undefined && current !== a.nonce) return reply("superseded", SUPERSEDED);
+  // The approval holds the exact plan the GV saw: it is stored with the round, in the same statement that checks the round
+  // is still this one and still drafting, so a correction that lands meanwhile can never be posted unapproved.
+  if (current !== undefined) {
+    const claimed = ctx.db
+      .prepare("UPDATE f_weekly_plan_rounds SET status = 'approved', approved_json = ? WHERE class_id = ? AND iso_week = ? AND nonce = ? AND status = 'drafting'")
+      .run(JSON.stringify(a), a.classId, a.isoWeek, a.nonce).changes;
+    if (claimed === 0) return reply(currentNonce(ctx, a.classId, a.isoWeek) === a.nonce ? "kept" : "superseded", currentNonce(ctx, a.classId, a.isoWeek) === a.nonce ? KEPT : SUPERSEDED);
+  }
   const by = actx.approvedBy ?? a.gvId;
   ctx.pack.weeks.upsert(a.classId, a.isoWeek, { planText: renderPlan(a.plan, "vi"), supplementary: items, planApprovedBy: by, status: "approved" }, FEATURE_ID);
   ctx.pack.emit("week.plan.approved", { classId: a.classId, isoWeek: a.isoWeek, by });
@@ -129,8 +137,10 @@ export const planPostAction = defineAction({
 export const planPostWithoutSupplementaryArgs = z.object({
   classId: z.string().min(1),
   isoWeek: z.string().regex(/^\d{4}-W\d{2}$/u),
-  /** The plan BQL is shown (put here by the tick); the post itself is rendered from the stored draft. */
+  /** The plan BQL is shown (put here by the tick); the post renders the round it was rendered from, never a later edit. */
   plan: z.object({ vi: z.string(), en: z.string() }).default({ vi: "", en: "" }),
+  /** The round BQL was shown. When the GV corrected the plan since, BQL is asked again about the new one. */
+  nonce: z.string().max(40).optional(),
 });
 type WithoutArgs = z.infer<typeof planPostWithoutSupplementaryArgs>;
 
@@ -154,6 +164,10 @@ const BQL_KEPT: Bi = {
   vi: "Kế hoạch tuần này đã được giáo viên duyệt, đăng hoặc đã đóng, nên {{me}} không thay đổi gì.",
   en: "This week's plan was already approved by the GV, posted or closed, so {{me}} changed nothing.",
 };
+const BQL_CHANGED: Bi = {
+  vi: "Giáo viên đã sửa kế hoạch sau khi {{me}} hỏi, nên lời duyệt này không dùng cho bản mới. {{Me}} gửi bản mới để ban quản lý duyệt lại.",
+  en: "The GV corrected the plan after I asked, so this approval does not cover the new version. I am sending the new version for the management to approve again.",
+};
 const BQL_DONE: Bi = {
   vi: "Đã duyệt. {{Me}} sẽ đăng bản kế hoạch tuần vào nhóm chính của lớp, không kèm bài bổ trợ.",
   en: "Approved. {{Me}} will post the weekly plan in the class's main group, without the supplementary work.",
@@ -170,7 +184,7 @@ export const planPostWithoutSupplementaryAction = defineAction({
   args: planPostWithoutSupplementaryArgs,
   permission: ["scheduler"],
   internal: true,
-  idempotencyKey: (a) => `${a.classId}:${a.isoWeek}`,
+  idempotencyKey: (a) => `${a.classId}:${a.isoWeek}${a.nonce === undefined ? "" : `:${a.nonce}`}`,
   requiresApproval: { role: "bql" },
   describeVi: (a, view) => bqlDecisionOf(view.templates, a, viewSettings(view, a.classId)).vi,
   describeEn: (a, view) => bqlDecisionOf(view.templates, a, viewSettings(view, a.classId)).en,
@@ -181,9 +195,26 @@ export const planPostWithoutSupplementaryAction = defineAction({
     const set = ctx.settings.get<WeeklyPlanSettings>(a.classId);
     if (ctx.clock.now().getTime() >= deadlineOf(set, a.isoWeek).getTime()) return biMessage(BQL_LATE);
     const week = ctx.pack.weeks.get(a.classId, a.isoWeek);
-    const round = ctx.db.prepare("SELECT args_json FROM f_weekly_plan_rounds WHERE class_id = ? AND iso_week = ?").get(a.classId, a.isoWeek) as { args_json: string } | undefined;
-    if (!round || !week || week.status !== "drafting") return biMessage(BQL_KEPT);
-    const plan = withoutSupplementary(planPostArgs.parse(JSON.parse(round.args_json)).plan);
+    const round = ctx.db.prepare("SELECT nonce, status, args_json FROM f_weekly_plan_rounds WHERE class_id = ? AND iso_week = ?").get(a.classId, a.isoWeek) as
+      | { nonce: string; status: string; args_json: string }
+      | undefined;
+    if (!round || !week || week.status !== "drafting" || round.status !== "drafting") return biMessage(BQL_KEPT);
+    const args = planPostArgs.parse(JSON.parse(round.args_json));
+    if (a.nonce !== undefined && a.nonce !== round.nonce) {
+      // What BQL approved is not what would be posted: ask again about the current version.
+      await ctx.pack.run({
+        action: POST_WITHOUT_SUPPLEMENTARY_ACTION,
+        args: { classId: a.classId, isoWeek: a.isoWeek, nonce: round.nonce, plan: { vi: renderPlan(args.plan, "vi"), en: renderPlan(args.plan, "en") } },
+        requester: { kind: "scheduler" },
+        reason: `weekly plan ${a.classId} ${a.isoWeek}: corrected after BQL was asked`,
+      });
+      return biMessage(BQL_CHANGED);
+    }
+    const plan = withoutSupplementary(args.plan);
+    const claimed = ctx.db
+      .prepare("UPDATE f_weekly_plan_rounds SET status = 'approved', approved_json = ? WHERE class_id = ? AND iso_week = ? AND nonce = ? AND status = 'drafting'")
+      .run(JSON.stringify({ ...args, plan }), a.classId, a.isoWeek, round.nonce).changes;
+    if (claimed === 0) return biMessage(BQL_KEPT);
     const by = actx.approvedBy ?? "bql";
     ctx.pack.weeks.upsert(a.classId, a.isoWeek, { planText: renderPlan(plan, "vi"), supplementary: [], planApprovedBy: by, status: "approved" }, FEATURE_ID);
     ctx.pack.emit("week.plan.approved", { classId: a.classId, isoWeek: a.isoWeek, by });

@@ -462,3 +462,45 @@ describe("weekly-plan: applying a correction", () => {
     expect(added?.args.plan.days[5]?.tasks[0]).toBe("Nộp Shadowing (hạn 20:00)");
   });
 });
+
+describe("weekly-plan: what was approved is what is posted", () => {
+  it("the GV approves, then sends a correction: the approved plan is posted, never the corrected one", async () => {
+    const t = await start();
+    await until(t, 26, 18, 5);
+    const [code] = codes(t, GV);
+    expect(code).toBeDefined();
+    await t.say(GV, GV, `${code} ok`, { threadKind: "user" });
+    await t.flush();
+    expect(week(t)?.status).toBe("approved");
+    const approvedText = week(t)?.plan_text ?? "";
+    await dm(t, GV, "Thứ 5: Nộp bài K12 buổi 12 (hạn 20:00)");
+    await until(t, 26, 18, 11);
+    expect(toGv(t, "đã sửa kế hoạch")).toEqual([]);
+    await until(t, 27, 8, 5);
+    const out = posted(t);
+    expect(out).toHaveLength(1);
+    expect(out[0]?.text).not.toContain("(hạn 20:00)");
+    expect(out[0]?.text).toContain(approvedText.split("\n")[0] ?? "");
+  }, 240_000);
+
+  it("BQL approves a version the GV corrected since: nothing is posted, BQL is asked again about the new one", async () => {
+    const t = await start();
+    await until(t, 27, 9, 31);
+    const [first] = bqlCodes(t);
+    expect(first).toBeDefined();
+    await dm(t, GV, "Thứ 5: Nộp bài K12 buổi 12 (hạn 20:00)");
+    await until(t, 27, 9, 36);
+    expect(toGv(t, "đã sửa kế hoạch")).toHaveLength(1);
+    await t.say(CONTROL, BQL, `${first} ok`);
+    await t.flush();
+    expect(posted(t)).toEqual([]);
+    expect(week(t)?.status).toBe("drafting");
+    const again = bqlCodes(t);
+    expect(again).toHaveLength(1);
+    expect(again[0]).not.toBe(first);
+    await t.say(CONTROL, BQL, `${again[0] ?? ""} ok`);
+    await t.flush();
+    expect(posted(t)).toHaveLength(1);
+    expect(posted(t)[0]?.text).toContain("(hạn 20:00)");
+  }, 240_000);
+});
