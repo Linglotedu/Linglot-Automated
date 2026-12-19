@@ -962,6 +962,16 @@ describe("send", () => {
     await expect(c.send({ threadId: "t", threadKind: "group", text: "x" })).rejects.toMatchObject({ maybeSent: true });
   });
 
+  it("shows the typing bubble in a group and in a direct chat, and reports a refusal to its caller", async () => {
+    const c = await ready();
+    await c.typing("5500100", "group");
+    await c.typing("4400100", "user");
+    expect(stub.calls.typing).toEqual([["5500100", 1, undefined], ["4400100", 0, 3]]);
+    stub.typingImpl = () => Promise.reject(new ZaloApiError("Too many requests"));
+    await expect(c.typing("5500100", "group")).rejects.toBeInstanceOf(Error);
+    expect(stub.calls.sendMessage).toEqual([]);
+  });
+
   it("passes unknown emoji through to addReaction and maps hearts", async () => {
     const c = await ready();
     await c.react(ref("70000001"), "❤");

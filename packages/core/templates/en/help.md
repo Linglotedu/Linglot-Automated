@@ -1,4 +1,4 @@
-I am the Linglot assistant. You can reach me by tagging me, writing "Linglot ..." or replying to one of my messages.
+I am {{myName}} at Linglot. Tag @Linglot, write "{{myName}} …", message me directly or reply to one of my messages.
 {{#if actions}}
 I can do these things:
 {{#each actions}}- {{this}}

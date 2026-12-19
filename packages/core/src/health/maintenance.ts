@@ -8,6 +8,7 @@ import { createNightlyBackup } from "../backup/nightly.js";
 import { registerCommandSettings } from "../commands/settings.js";
 import { integrityCheck, type Db } from "../db/database.js";
 import { registerLanguageSettings } from "../i18n/lang.js";
+import { registerPersonaSettings } from "../i18n/persona.js";
 import type { FeatureDef, JobDef, PackDef, PlatformLog } from "../features/feature.js";
 import { registerOutboxSettings } from "../outbox/settings.js";
 import { registerPipelineSettings } from "../pipeline/settings.js";
@@ -40,6 +41,7 @@ export function registerCoreSettings(settings: SettingsRegistry): void {
   registerAlertSettings(settings);
   registerUpdateSettings(settings);
   registerLanguageSettings(settings);
+  registerPersonaSettings(settings);
 }
 
 export type MaintenanceDeps = {

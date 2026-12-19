@@ -150,6 +150,14 @@ Rules the code enforces, and what to do about them:
   words never overlap the approval words, and an open approval for that person wins). A command with side
   effects never runs on a guess: the person gets the exact command to type, and its payload is never
   altered (M21). Approval words stay strict (M25).
+- **Natural language.** A message no rule understood goes to the fast AI tier, which picks among the person's allowed
+  actions (`packages/core/src/commands/natural.ts`); an action becomes callable just by being declared. Give it a
+  `description: { vi, en }` (what the model reads), `readOnly: true` only when it changes and sends nothing (only those
+  may run on an AI guess, from 0.85; everything else is read back and waits for the person's 'đúng'), `verbatim:
+  ["text"]` for arguments that are the person's own words, and a nonce with a schema default (the model never fills
+  it). An intent's `command(args)` gives the read-back its exact command form. The account speaks as the persona
+  (setting `persona`, default Vinh, "em"): write `{{Me}}`/`{{me}}`/`{{myName}}` in Vietnamese text instead of
+  "mình", "bot" or "Linglot"; the outbox fills them in (English text says "I").
 - **`noConfirm`** only on read-only actions, or on the first step of a command whose later step asks
   for approval (so the person is asked once). Never on an action that changes something by itself.
 - **Sends** go through `ctx.send` only (the outbox applies limits, quiet hours, shadow drafts and

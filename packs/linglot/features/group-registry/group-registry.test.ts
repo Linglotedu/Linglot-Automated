@@ -319,7 +319,7 @@ describe("group-registry: roster import", () => {
     await t.say(CONTROL, BQL, "nhập danh sách B2.2");
     await t.flush();
     expect(students("B2.2").map((s) => s.name)).toContain("Phạm Minh Hiền");
-    const ask = sentTexts(t).find((x) => x.includes("khác với danh sách bot đang có")) as string;
+    const ask = sentTexts(t).find((x) => x.includes("khác với danh sách em đang có")) as string;
     expect(ask).toContain("+ Thêm: Trần Gia Bảo (dòng 4)");
     expect(ask).toContain("~ Đổi tên: Phạm Minh Hiền → phạm minh Hiền");
     expect(ask).toContain("- Bỏ khỏi lớp: Lê Bảo An");

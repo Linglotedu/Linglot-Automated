@@ -45,19 +45,21 @@ Không phân biệt hoa thường, dấu:
 
 Mọi lệnh có cách gõ tiếng Anh: "Status"/"Bot status", "What was sent today" (thêm "class B1.7"), "Send to groups B1.7, B2.2: <nội dung>" (đích: mã lớp, "all main groups", "test group"), "Cancel held", "Help". Tin trả lời theo cài đặt `language.control` (mặc định tiếng Việt, một dòng trống, rồi tiếng Anh); mẫu tin nằm ở `templates/control-room/vi/` và `templates/control-room/en/`. Gõ sai một chút (thiếu dấu, sót Telex/VNI, sai một chữ, đảo hai từ) chỉ được hiểu khi tin gọi bot; tin không gọi bot phải đúng lệnh. Khi gọi bot: "Trạng thái", "Đã gửi gì", "Hướng dẫn" chạy luôn khi bot chắc, hỏi "Ý cô là “…”? Trả lời 'đúng'" (tiếng Anh: "Reply 'correct'") khi chưa chắc; "Gửi các nhóm" và "Hủy tin giữ" không bao giờ chạy khi đoán, bot chỉ nhắc cách gõ đúng. Nội dung thông báo luôn được gửi đúng như người gõ.
 
+Viết tự nhiên (từ 19/12/2026, lõi `natural.ts`): tin gọi Vinh ("Vinh ơi…", @Linglot, nhắn riêng) hoặc tin trong nhóm điều hành mà không khớp lệnh nào được AI loại nhanh chọn một trong các lệnh trên (mô tả cho AI nằm ở `description` của từng thao tác). "Trạng thái", "Đã gửi gì", "Hướng dẫn" (`readOnly`) chạy khi AI chắc từ 0,85; "Gửi các nhóm", "Hủy tin giữ", "Dừng gửi", "Tiếp tục gửi" luôn được đọc lại ("Cô muốn: …") và chỉ chạy khi chính người đó trả lời "đúng"; nội dung thông báo (`verbatim: ["text"]`) phải là nguyên văn. Xem hướng dẫn dùng hằng ngày, mục "Viết tự nhiên cũng được". Tài khoản xưng "em" thay Vinh (cài đặt `persona`).
+
 ## Tin nhắn mẫu
 
 Mẫu nằm trong `packs/linglot/templates/control-room/vi/`. Ví dụ (tên lớp, tên người là tên bịa):
 
 - Trả lời "Trạng thái":
   ```
-  Linglot chạy bình thường (phiên bản 2026.12.20-57).
+  Máy chạy bình thường (phiên bản 2026.12.20-57).
   Zalo: đã kết nối (Linglot).
   Hàng đợi: 0 tin chờ gửi, 3 tin nháp.
   Hôm nay đã gửi 5 tin.
   Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm.
   ```
-- Trả lời "Bot đã gửi gì hôm nay": "Hôm nay (21/12) bot đã gửi 14 tin:" rồi từng dòng "- trả lời lệnh: 9 tin", "- xin duyệt: 5 tin".
+- Trả lời "Đã gửi gì hôm nay": "Hôm nay (21/12) em đã gửi 14 tin:" rồi từng dòng "- trả lời lệnh: 9 tin", "- xin duyệt: 5 tin".
 - Bản xem trước khi gửi thông báo:
   ```
   Xem trước tin gửi tới 2 nhóm:
@@ -71,7 +73,7 @@ Mẫu nằm trong `packs/linglot/templates/control-room/vi/`. Ví dụ (tên l�
   #A1
   ```
 - Tiến độ: "Đã xử lý 2/4 nhóm, đang gửi tiếp." và "Gửi xong: 3/4 nhóm đã nhận tin. 1 nhóm chưa nhận (bị bỏ qua hoặc lỗi)."
-- Giữ tới sáng: "Bây giờ không kịp gửi xong trước 21:30 nên mình giữ tin đã duyệt, sẽ bắt đầu gửi lúc 07:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa."
+- Giữ tới sáng: "Bây giờ không kịp gửi xong trước 21:30 nên em giữ tin đã duyệt, sẽ bắt đầu gửi lúc 07:00. Gõ "hủy tin giữ" nếu không muốn gửi nữa."
 - Từ chối người không có quyền: "Việc này chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé."
 
 **Tin buổi sáng** (07:30, một tin vào nhóm điều hành): tình trạng bot, số tin hôm qua đã gửi, số tin nháp theo tính năng, số nhóm chưa có người xác nhận, các cảnh báo mức thông tin và lưu ý từ lần trước (cảnh báo nghiêm trọng trong một ngày qua đứng đầu, ghi "Nghiêm trọng:"), thành viên mới trong phòng điều khiển. Dù có 30 tin nháp vẫn chỉ một tin.

@@ -40,5 +40,6 @@ export const registryIntents: RuleIntent[] = [
     label: { vi: "Nhập danh sách lớp", en: "Import a class list" },
     example: { vi: "nhập danh sách B2.2", en: "import list B2.2" },
     triggers: ["nhap danh sach", "import list"],
+    command: (a) => ({ vi: `nhập danh sách ${String(a.classId)}`, en: `import list ${String(a.classId)}` }),
   },
 ];

@@ -1,5 +1,5 @@
-Mình là trợ lý Linglot. Bạn có thể nhắn mình bằng cách gắn thẻ, nhắn "Linglot ..." hoặc trả lời tin của mình.
+{{Me}} là {{myName}} ở Linglot. Cứ gắn thẻ @Linglot, gọi "{{myName}} ơi …", nhắn riêng hoặc trả lời tin của {{me}} là được.
 {{#if actions}}
-Mình làm được các việc sau:
+{{Me}} làm được các việc sau:
 {{#each actions}}- {{this}}
 {{/each}}{{/if}}

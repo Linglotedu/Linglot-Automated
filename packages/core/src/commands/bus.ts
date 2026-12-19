@@ -12,7 +12,7 @@ import { AuditLog } from "./audit.js";
 import type { Bi } from "../i18n/lang.js";
 import type { ModeRegistry } from "./modes.js";
 import { isPermitted, mayAttempt } from "./permissions.js";
-import { actorOf, type ActionResult, type ApproverSpec, type Requester } from "./types.js";
+import { actorOf, type ActionInfo, type ActionResult, type ActionSummary, type ApproverSpec, type Requester } from "./types.js";
 
 /** What the workflow engine (Task 16) provides: opens an approval and later vouches that it was approved. */
 export interface AskPort {
@@ -67,7 +67,7 @@ export type BusDeps = {
 };
 
 /** A reply in both languages, as a command outcome carries it. */
-const CANNOT_ASK: Bi = { vi: "Mình chưa thể xin duyệt lúc này.", en: "I cannot ask for approval right now." };
+const CANNOT_ASK: Bi = { vi: "{{Me}} chưa thể xin duyệt lúc này.", en: "I cannot ask for approval right now." };
 const say = (b: Bi): { messageVi: string; messageEn: string } => ({ messageVi: b.vi, messageEn: b.en });
 
 type IdemRow = { kind: "real" | "shadow" | "pending"; outcome_json: string | null; ask_id: string | null };
@@ -103,12 +103,24 @@ export class CommandBus {
   }
 
   /** Actions this requester might be allowed to run (for the intent resolver's `allowed` list). Own-class rules are judged without a class; `run` decides for real. */
-  summaries(requester: Requester): { id: string; feature: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean }[] {
+  summaries(requester: Requester): ActionSummary[] {
     return [...this.actions.values()]
       .filter((a) => a.internal !== true && mayAttempt(a.permission, requester, this.deps.directory))
       .map((a) => ({
         id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}), ...(a.noConfirm ? { noConfirm: true } : {}),
+        ...(a.readOnly ? { readOnly: true } : {}),
       }));
+  }
+
+  /** What the natural-language resolver may read about an action: its argument schema and how it describes itself. Never for an internal step. */
+  info(id: string): ActionInfo | undefined {
+    const a = this.actions.get(id);
+    if (!a || a.internal === true) return undefined;
+    return {
+      id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
+      ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
+      ...(a.grounded ? { grounded: [...a.grounded] } : {}),
+    };
   }
 
   /** Drops the open approval `askId` (rejected or expired) so the same command can be asked again. */
@@ -158,7 +170,7 @@ export class CommandBus {
     const parsed = def.args.safeParse(cmd.args);
     if (!parsed.success) {
       const where = parsed.error.issues.map((i) => i.path.join(".") || "(chung)").join(", ");
-      return this.failBeforeRun(cmd, correlationId, "invalid", { vi: `Thông tin chưa hợp lệ (${where}). Bạn kiểm tra lại giúp mình nhé.`, en: `Some details are not valid (${where}). Please check them.` });
+      return this.failBeforeRun(cmd, correlationId, "invalid", { vi: `Thông tin chưa hợp lệ (${where}). Bạn kiểm tra lại giúp {{me}} nhé.`, en: `Some details are not valid (${where}). Please check them.` });
     }
     const args: unknown = parsed.data;
 
@@ -245,7 +257,7 @@ export class CommandBus {
       const spec = this.approvalFor(def, args, mode === "confirm", classId);
       if (spec === "unresolvable") {
         this.deps.log.error({ action: def.id }, "approver needs a class but the action has no scope");
-        return this.finish(cmd, correlationId, "error", say({ vi: "Mình chưa xác định được người duyệt.", en: "I could not work out who should approve this." }));
+        return this.finish(cmd, correlationId, "error", say({ vi: "{{Me}} chưa xác định được người duyệt.", en: "I could not work out who should approve this." }));
       }
       if (spec) return this.openApproval(cmd, def, args, key, spec, correlationId);
     }
@@ -350,7 +362,7 @@ export class CommandBus {
     } catch (err) {
       this.deps.log.error({ err, action: def.id }, "action failed");
       this.deleteRow(key, "pending");
-      return this.finish(cmd, correlationId, "error", say({ vi: "Có lỗi khi thực hiện, mình đã ghi lại để kiểm tra.", en: "Something went wrong; I have logged it for checking." }));
+      return this.finish(cmd, correlationId, "error", say({ vi: "Có lỗi khi thực hiện, {{me}} đã ghi lại để kiểm tra.", en: "Something went wrong; I have logged it for checking." }));
     }
   }
 }

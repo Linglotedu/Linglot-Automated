@@ -18,7 +18,7 @@ import {
   TakeoverGuard,
   TAKEOVER_REASON,
 } from "@linglot/core";
-import { LoginQRCallbackEventType, ThreadType, Zalo, ZaloApiError, type API, type LoginQRCallbackEvent, type MessageContent, type Reactions, type SendMessageQuote } from "zca-js";
+import { DestType, LoginQRCallbackEventType, ThreadType, Zalo, ZaloApiError, type API, type LoginQRCallbackEvent, type MessageContent, type Reactions, type SendMessageQuote } from "zca-js";
 import { NotSupportedError } from "./errors.js";
 import { LoginGate } from "./login-gate.js";
 import { normalizeZca } from "./normalize.js";
@@ -34,6 +34,7 @@ export type ZcaApiLike = {
     stop(): void;
   };
   sendMessage(content: MessageContent, threadId: string, type?: ThreadType): Promise<{ message: { msgId: number | string } | null }>;
+  sendTypingEvent(threadId: string, type?: ThreadType, destType?: DestType): Promise<unknown>;
   addReaction(icon: Reactions, dest: { data: { msgId: string; cliMsgId: string }; threadId: string; type: ThreadType }): Promise<unknown>;
   getAllGroups(): Promise<{ gridVerMap: Record<string, string> }>;
   getGroupInfo(ids: string | string[]): Promise<{ gridInfoMap: Record<string, ZcaGroupInfo> }>;
@@ -600,6 +601,18 @@ export class ZaloChannel implements Channel {
     const msgId = String(res.message.msgId);
     const cliMsgId = await this.learnCliMsgId(msgId);
     return { msgId, ...(cliMsgId !== undefined ? { cliMsgId } : {}), at: this.o.clock.now() };
+  }
+
+  /** Zalo's typing bubble. Fire and forget for the caller; never retried. Throws when not connected or when Zalo refuses. */
+  async typing(threadId: string, threadKind: "user" | "group"): Promise<void> {
+    const api = this.api;
+    if (api === undefined || !this.state.connected) throw new ChannelSendError("Zalo is not connected", false);
+    try {
+      if (threadKind === "group") await api.sendTypingEvent(threadId, ThreadType.Group);
+      else await api.sendTypingEvent(threadId, ThreadType.User, DestType.User);
+    } catch (err) {
+      throw classifySendError(err);
+    }
   }
 
   async react(ref: MessageRef, emoji: string): Promise<void> {

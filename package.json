@@ -14,7 +14,8 @@
     "typecheck": "tsc -b",
     "lint": "eslint .",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run lint && npm test"
+    "check": "npm run typecheck && npm run lint && npm test",
+    "eval:intent": "node apps/bot/test/dist/eval/intent-eval.js --live"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

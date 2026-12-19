@@ -31,6 +31,7 @@ const commands: RuleIntent[] = [
     label: { vi: "Đã gửi gì hôm nay", en: "What was sent today" },
     example: { vi: "đã gửi gì hôm nay lớp B1.7", en: "what was sent today class B1.7" },
     triggers: ["da gui gi hom nay", "bot da gui gi", "what was sent today", "sent today"],
+    command: (a) => (typeof a.classId === "string" ? { vi: `đã gửi gì hôm nay lớp ${a.classId}`, en: `what was sent today class ${a.classId}` } : { vi: "đã gửi gì hôm nay", en: "what was sent today" }),
     guess: () => ({ nonce: randomUUID() }),
   },
   {
@@ -41,6 +42,7 @@ const commands: RuleIntent[] = [
     label: { vi: "Gửi thông báo tới các nhóm", en: "Send to groups" },
     example: { vi: "gửi các nhóm B1.7, B2.2: <nội dung>", en: "send to groups B1.7, B2.2: <message>" },
     triggers: ["gui cac nhom", "send to groups"],
+    command: (a) => ({ vi: `gửi các nhóm ${String(a.targets)}: ${String(a.text)}`, en: `send to groups ${String(a.targets)}: ${String(a.text)}` }),
   },
   {
     action: "control.cancelHeld",
