@@ -1,4 +1,7 @@
 import type { AlertEvent, Broadcasts, CommandBus, Drafts, Mode, OutboxSettings, Platform } from "@linglot/core";
+import { SessionCalendar } from "./domain/calendar.js";
+import { ClassStore } from "./domain/classes.js";
+import type { LinglotEmit } from "./domain/events.js";
 import type { RosterSource } from "./roster/sheet-source.js";
 import { GoogleSheetRoster } from "./roster/sheet-source.js";
 import { StudentStore } from "./students.js";
@@ -7,6 +10,12 @@ import { StudentStore } from "./students.js";
 export type LinglotServices = {
   students: StudentStore;
   roster: RosterSource;
+  /** Classes, their timetables and breaks, and the class roles they mirror. */
+  classes: ClassStore;
+  /** The sessions of every class, generated from the timetables. */
+  calendar: SessionCalendar;
+  /** Emits one of the pack's events (LINGLOT_EVENTS); handler failures are logged, never thrown. */
+  emit: LinglotEmit;
   channel: Platform["channel"];
   archive: Platform["archive"];
   pinned: Platform["pinned"];
@@ -85,9 +94,14 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     });
   syncMachineAdmins(platform);
   const fire = (p: Promise<void>): void => void p.catch((err: unknown) => platform.log.error({ err: err instanceof Error ? err.message : String(err) }, "event handler failed"));
+  const emit: LinglotEmit = (name, payload) => fire(platform.events.emit(name, payload));
+  const classes = new ClassStore({ db: platform.db, clock: platform.clock, directory: platform.directory, emit });
   return {
     students: new StudentStore(platform.db, platform.clock),
     roster,
+    classes,
+    calendar: new SessionCalendar({ db: platform.db, clock: platform.clock, classes, emit }),
+    emit,
     channel: platform.channel,
     archive: platform.archive,
     pinned: platform.pinned,

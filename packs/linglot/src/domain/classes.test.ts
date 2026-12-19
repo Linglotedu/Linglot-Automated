@@ -1,0 +1,142 @@
+import { lintAdditive } from "@linglot/core";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
+import { packMigrations } from "../migrations.js";
+import { ClassStore } from "./classes.js";
+
+let t: DomainDb;
+let classes: ClassStore;
+
+beforeEach(() => {
+  t = domainDb();
+  classes = new ClassStore({ db: t.db, clock: t.clock, directory: t.directory, emit: t.emit });
+});
+afterEach(() => t.close());
+
+const ev = () => ({ source: "person" as const, detail: "test", at: t.clock.now() });
+
+function mainGroup(zaloId: string, classId: string, kind: "main" | "one_to_one" = "main", name = `Lớp ${classId} - Cô Lan`): void {
+  t.directory.upsertGroup({ zaloId, name, memberCount: 12 });
+  t.directory.classifyGroup(zaloId, { kind, classId, confidence: 1, evidence: ev() });
+}
+
+describe("pack migrations", () => {
+  it("are additive", () => {
+    for (const m of packMigrations) expect(lintAdditive(m.sql)).toEqual([]);
+  });
+});
+
+describe("ClassStore", () => {
+  it("creates a class with its defaults and the level read from the id", () => {
+    const c = classes.upsert("B2.2", {}, "bql-1");
+    expect(c).toEqual({ id: "B2.2", level: "B2", kind: "group", ta: "bot", status: "active", cycleLength: 26, cycleOffset: 0 });
+    expect(classes.get("B2.2")).toEqual(c);
+    expect(classes.get("B9.9")).toBeUndefined();
+    expect(classes.upsert("IE4", {}, "bql-1").level).toBe("IELTS");
+  });
+
+  it("lists classes, filtered by status", () => {
+    classes.upsert("B2.2", {}, "bql-1");
+    classes.upsert("B1.7", { status: "paused" }, "bql-1");
+    expect(classes.list().map((c) => c.id)).toEqual(["B1.7", "B2.2"]);
+    expect(classes.list({ status: "active" }).map((c) => c.id)).toEqual(["B2.2"]);
+  });
+
+  it("mirrors the GV as the class-scoped gv role and revokes it from the previous GV", () => {
+    classes.upsert("B2.2", { gvId: "gv-lan" }, "bql-1");
+    expect(t.directory.hasRole("gv-lan", "gv", "B2.2")).toBe(true);
+    expect(t.directory.hasRole("gv-lan", "gv", "B1.7")).toBe(false);
+    classes.upsert("B2.2", { gvId: "gv-anh" }, "bql-1");
+    expect(t.directory.hasRole("gv-anh", "gv", "B2.2")).toBe(true);
+    expect(t.directory.hasRole("gv-lan", "gv", "B2.2")).toBe(false);
+    expect(classes.get("B2.2")?.gvId).toBe("gv-anh");
+  });
+
+  it("mirrors a human TA as the ta role, and the bot as TA holds no role", () => {
+    classes.upsert("B2.2", { ta: "ta-minh" }, "bql-1");
+    expect(t.directory.hasRole("ta-minh", "ta", "B2.2")).toBe(true);
+    classes.upsert("B2.2", { ta: "bot" }, "bql-1");
+    expect(t.directory.hasRole("ta-minh", "ta", "B2.2")).toBe(false);
+    expect(t.directory.rolesOf("bot")).toEqual([]);
+  });
+
+  it("emits class.changed for every change and nothing for a repeat", () => {
+    classes.upsert("B2.2", { gvId: "gv-lan" }, "bql-1");
+    classes.upsert("B2.2", { gvId: "gv-lan" }, "bql-1");
+    classes.setSlots("B2.2", [{ weekday: 1, start: "20:00", durationMin: 105 }], "2026-12-21", "bql-1");
+    classes.addBreak("B2.2", "2026-12-24", "2026-12-31", "Nghỉ Tết", "bql-1");
+    classes.addBreak("B2.2", "2026-12-24", "2026-12-31", "Nghỉ Tết", "bql-1");
+    expect(t.emitted.filter((e) => e.name === "class.changed").map((e) => e.payload)).toEqual([
+      { classId: "B2.2", fields: ["created", "gvId"], by: "bql-1" },
+      { classId: "B2.2", fields: ["slots"], by: "bql-1" },
+      { classId: "B2.2", fields: ["breaks"], by: "bql-1" },
+    ]);
+    expect(classes.breaksOf("B2.2")).toEqual([{ from: "2026-12-24", to: "2026-12-31", reason: "Nghỉ Tết" }]);
+  });
+
+  it("gives the slots in force on a date, and a new timetable from its first day", () => {
+    classes.upsert("B2.2", {}, "bql-1");
+    classes.setSlots("B2.2", [{ weekday: 1, start: "20:00", durationMin: 105 }, { weekday: 4, start: "20:00", durationMin: 105 }], "2026-12-01", "bql-1");
+    classes.setSlots("B2.2", [{ weekday: 4, start: "19:30", durationMin: 90 }], "2026-12-31", "bql-1");
+    expect(classes.slotsOn("B2.2", "2026-12-21")).toEqual([{ weekday: 1, start: "20:00", durationMin: 105 }]);
+    expect(classes.slotsOn("B2.2", "2026-12-24")).toEqual([{ weekday: 4, start: "20:00", durationMin: 105 }]);
+    expect(classes.slotsOn("B2.2", "2026-12-31")).toEqual([{ weekday: 4, start: "19:30", durationMin: 90 }]);
+    expect(classes.slotsOn("B2.2", "2027-01-04")).toEqual([]);
+  });
+
+  it("refuses a slot with an impossible time", () => {
+    classes.upsert("B2.2", {}, "bql-1");
+    expect(() => classes.setSlots("B2.2", [{ weekday: 1, start: "25:00", durationMin: 105 }], "2026-12-21", "bql-1")).toThrow();
+  });
+});
+
+describe("mainGroupOf", () => {
+  beforeEach(() => {
+    classes.upsert("B2.2", {}, "bql-1");
+  });
+
+  it("is ok for one active main group", () => {
+    mainGroup("g-chinh-b2-2", "B2.2");
+    t.directory.upsertGroup({ zaloId: "g-rieng-b2-2", name: "B2.2 riêng", memberCount: 3 });
+    t.directory.classifyGroup("g-rieng-b2-2", { kind: "private", classId: "B2.2", confidence: 1, evidence: ev() });
+    expect(classes.mainGroupOf("B2.2")).toEqual({ ok: true, groupId: "g-chinh-b2-2" });
+  });
+
+  it("refuses, in Vietnamese and English, when the class has no main group", () => {
+    const r = classes.mainGroupOf("B2.2");
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason.vi).toContain("B2.2");
+    expect(r.reason.vi).toContain("chưa có nhóm chính");
+    expect(r.reason.en).toContain("no active main group");
+  });
+
+  it("refuses when the class has two main groups, and names them", () => {
+    mainGroup("g-chinh-b2-2", "B2.2", "main", "Lớp B2.2 - Cô Lan");
+    mainGroup("g-chinh-b2-2-cu", "B2.2", "main", "Lớp B2.2 (cũ)");
+    const r = classes.mainGroupOf("B2.2");
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason.vi).toContain("2 nhóm chính");
+    expect(r.reason.vi).toContain("Lớp B2.2 (cũ)");
+    expect(r.reason.en).toContain("2 main groups");
+  });
+
+  it("refuses when the only main group is inactive", () => {
+    mainGroup("g-chinh-b2-2", "B2.2");
+    t.directory.setGroupActive("g-chinh-b2-2", false);
+    const r = classes.mainGroupOf("B2.2");
+    expect(r.ok).toBe(false);
+    if (r.ok) return;
+    expect(r.reason.vi).toContain("chưa có nhóm chính");
+    expect(r.reason.en).toContain("no active main group");
+  });
+
+  it("takes the 1-1 group of a one_to_one class as its main group", () => {
+    classes.upsert("B1.9", { kind: "one_to_one" }, "bql-1");
+    mainGroup("g-11-b1-9", "B1.9", "one_to_one");
+    expect(classes.mainGroupOf("B1.9")).toEqual({ ok: true, groupId: "g-11-b1-9" });
+    mainGroup("g-chinh-b1-9", "B1.9", "main");
+    expect(classes.mainGroupOf("B1.9")).toEqual({ ok: true, groupId: "g-11-b1-9" });
+  });
+});

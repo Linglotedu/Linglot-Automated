@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { definePack, type PackDef } from "@linglot/core";
 import { controlRoom } from "../features/control-room/index.js";
 import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings } from "../features/group-registry/index.js";
+import { LINGLOT_EVENTS } from "./domain/events.js";
 import { recognizeGroup } from "./recognition.js";
 import { packMigrations } from "./migrations.js";
 import { buildServices, type LinglotPackOptions, type LinglotServices } from "./services.js";
@@ -16,6 +17,10 @@ export { parseDanhSach, type RosterEntry } from "./roster/danh-sach.js";
 export { CsvRoster, GoogleSheetRoster, RosterNotConfigured, parseCsv, type RosterSource } from "./roster/sheet-source.js";
 export { StudentStore, diffRoster, type RosterDiff, type StudentRecord } from "./students.js";
 export type { LinglotServices, LinglotPackOptions } from "./services.js";
+export { ClassStore, type ClassBreak, type ClassLevel, type ClassRecord, type Slot } from "./domain/classes.js";
+export { SessionCalendar, sessionsBetween, sessionIdOf, type ComputedSession, type SessionRecord, type SessionStatus } from "./domain/calendar.js";
+export { LINGLOT_EVENTS, type AssignmentKind, type LinglotEmit, type LinglotEventName, type LinglotEvents } from "./domain/events.js";
+export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
 
 /** `config/defaults.yaml` beside the sources (development). In a release bundle the pack names no file and the host reads the copy that scripts/build-release.mjs puts in `assets/config/linglot.yaml`. */
 const here = dirname(fileURLToPath(import.meta.url));
@@ -29,6 +34,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     migrations: packMigrations,
     services: (platform) => buildServices(platform, o, () => registrySheets(platform.settings)),
     features: [groupRegistry, controlRoom],
+    events: [...LINGLOT_EVENTS],
     ...(defaultsYaml ? { defaultsYaml } : {}),
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;

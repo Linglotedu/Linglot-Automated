@@ -1,0 +1,248 @@
+import type { Bi, Clock, Db, Directory, VnWeekday } from "@linglot/core";
+import { addDays, assertDate, weekdayOf } from "./calendar.js";
+import type { LinglotEmit } from "./events.js";
+import { parseHm } from "./text.js";
+
+/** One weekly lesson time of a class. */
+export type Slot = { weekday: VnWeekday; start: string /* "20:00" */; durationMin: number };
+
+export type ClassLevel = "A2" | "B1" | "B2" | "C1" | "IELTS";
+
+export type ClassRecord = {
+  id: string;
+  level: ClassLevel;
+  kind: "group" | "one_to_one";
+  gvId?: string;
+  /** "bot" while the bot is the class's TA, else the human TA's Zalo id. */
+  ta: string;
+  chuyenMonId?: string;
+  sheetId?: string;
+  /** yyyy-mm-dd: sessions are counted from this day. */
+  startDate?: string;
+  status: "active" | "paused" | "ended";
+  zoomLink?: string;
+  cycleLength: number;
+  cycleOffset: number;
+};
+
+export type ClassBreak = { from: string; to: string; reason: string };
+
+type ClassRow = {
+  id: string;
+  level: string;
+  kind: string;
+  gv_id: string | null;
+  ta: string;
+  chuyen_mon_id: string | null;
+  sheet_id: string | null;
+  start_date: string | null;
+  status: string;
+  zoom_link: string | null;
+  cycle_length: number;
+  cycle_offset: number;
+};
+
+const LEVELS: readonly ClassLevel[] = ["A2", "B1", "B2", "C1", "IELTS"];
+
+function toClass(r: ClassRow): ClassRecord {
+  const c: ClassRecord = {
+    id: r.id,
+    level: r.level as ClassLevel,
+    kind: r.kind as ClassRecord["kind"],
+    ta: r.ta,
+    status: r.status as ClassRecord["status"],
+    cycleLength: r.cycle_length,
+    cycleOffset: r.cycle_offset,
+  };
+  if (r.gv_id !== null) c.gvId = r.gv_id;
+  if (r.chuyen_mon_id !== null) c.chuyenMonId = r.chuyen_mon_id;
+  if (r.sheet_id !== null) c.sheetId = r.sheet_id;
+  if (r.start_date !== null) c.startDate = r.start_date;
+  if (r.zoom_link !== null) c.zoomLink = r.zoom_link;
+  return c;
+}
+
+/** The level a class code names: "B2.2" → B2, "IE4" → IELTS. */
+function levelOf(id: string): ClassLevel | undefined {
+  if (/^IE\d+$/.test(id)) return "IELTS";
+  const l = /^([ABC][12])\./.exec(id)?.[1];
+  return LEVELS.find((x) => x === l);
+}
+
+/** Field of ClassRecord → column of p_linglot_classes. */
+const COLUMNS = {
+  level: "level",
+  kind: "kind",
+  gvId: "gv_id",
+  ta: "ta",
+  chuyenMonId: "chuyen_mon_id",
+  sheetId: "sheet_id",
+  startDate: "start_date",
+  status: "status",
+  zoomLink: "zoom_link",
+  cycleLength: "cycle_length",
+  cycleOffset: "cycle_offset",
+} as const satisfies Record<Exclude<keyof ClassRecord, "id">, string>;
+
+type Field = keyof typeof COLUMNS;
+
+/**
+ * Classes, their weekly timetable and their breaks (pack tables `p_linglot_classes`, `p_linglot_class_slots`,
+ * `p_linglot_class_breaks`). The class GV and a human TA are mirrored as the class-scoped directory roles `gv` and
+ * `ta`, so permissions follow the class record. Every change emits `class.changed`; a repeat changes nothing.
+ */
+export class ClassStore {
+  private readonly db: Db;
+  private readonly clock: Pick<Clock, "now">;
+  private readonly directory: Pick<Directory, "groupsOfClass" | "grantRole" | "revokeRole">;
+  private readonly emit: LinglotEmit;
+
+  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "groupsOfClass" | "grantRole" | "revokeRole">; emit: LinglotEmit }) {
+    this.db = o.db;
+    this.clock = o.clock;
+    this.directory = o.directory;
+    this.emit = o.emit;
+  }
+
+  get(id: string): ClassRecord | undefined {
+    const r = this.db.prepare("SELECT * FROM p_linglot_classes WHERE id = ?").get(id) as ClassRow | undefined;
+    return r ? toClass(r) : undefined;
+  }
+
+  list(o: { status?: ClassRecord["status"] } = {}): ClassRecord[] {
+    const rows = (
+      o.status === undefined
+        ? this.db.prepare("SELECT * FROM p_linglot_classes ORDER BY id").all()
+        : this.db.prepare("SELECT * FROM p_linglot_classes WHERE status = ? ORDER BY id").all(o.status)
+    ) as ClassRow[];
+    return rows.map(toClass);
+  }
+
+  /**
+   * Creates the class or changes the given fields (an undefined field is left as it is). A new class takes its level
+   * from its code unless the patch names one.
+   */
+  upsert(id: string, patch: Partial<Omit<ClassRecord, "id">>, by: string): ClassRecord {
+    // The event goes out after the commit: a handler runs at once and must see the change.
+    const fields = this.db.transaction((): string[] => {
+      if (patch.level !== undefined && !LEVELS.includes(patch.level)) throw new Error(`Unknown level "${String(patch.level)}"`);
+      const before = this.get(id);
+      const fields: string[] = [];
+      if (!before) {
+        const level = patch.level ?? levelOf(id);
+        if (level === undefined) throw new Error(`The level of class "${id}" is not known; give it with the class`);
+        this.db
+          .prepare("INSERT INTO p_linglot_classes (id, level, updated_at) VALUES (?, ?, ?)")
+          .run(id, level, this.clock.now().toISOString());
+        fields.push("created");
+      }
+      const current = this.get(id) as ClassRecord;
+      for (const field of Object.keys(COLUMNS) as Field[]) {
+        const value = patch[field];
+        if (value === undefined || value === current[field]) continue;
+        if (field === "startDate") assertDate(value as string);
+        this.db.prepare(`UPDATE p_linglot_classes SET ${COLUMNS[field]} = ?, updated_at = ? WHERE id = ?`).run(value, this.clock.now().toISOString(), id);
+        fields.push(field);
+      }
+      this.mirrorRole(id, "gv", current.gvId, patch.gvId);
+      this.mirrorRole(id, "ta", current.ta === "bot" ? undefined : current.ta, patch.ta === "bot" ? null : patch.ta);
+      return fields;
+    })();
+    if (fields.length > 0) this.emit("class.changed", { classId: id, fields, by });
+    return this.get(id) as ClassRecord;
+  }
+
+  /** `next` undefined: unchanged; null: nobody holds the role any more. */
+  private mirrorRole(classId: string, role: "gv" | "ta", previous: string | undefined, next: string | null | undefined): void {
+    if (next === undefined || next === previous) return;
+    if (previous !== undefined) this.directory.revokeRole(previous, role, { classId });
+    if (next !== null) this.directory.grantRole(next, role, { classId });
+  }
+
+  /** The slots in force on a date (yyyy-mm-dd) that fall on that date's weekday. */
+  slotsOn(id: string, date: string): Slot[] {
+    assertDate(date);
+    const rows = this.db
+      .prepare(
+        "SELECT weekday, start, duration_min FROM p_linglot_class_slots WHERE class_id = ? AND weekday = ? AND from_date <= ? AND (to_date IS NULL OR to_date >= ?) ORDER BY start",
+      )
+      .all(id, weekdayOf(date), date, date) as { weekday: number; start: string; duration_min: number }[];
+    return rows.map((r) => ({ weekday: r.weekday as VnWeekday, start: r.start, durationMin: r.duration_min }));
+  }
+
+  /** Replaces the timetable from `fromDate` on; the slots before it stay as they were (history is kept). */
+  setSlots(id: string, slots: Slot[], fromDate: string, by: string): void {
+    this.require(id);
+    assertDate(fromDate);
+    for (const s of slots) {
+      parseHm(s.start);
+      if (!Number.isInteger(s.weekday) || s.weekday < 1 || s.weekday > 7) throw new Error(`Invalid weekday ${String(s.weekday)}`);
+      if (!Number.isInteger(s.durationMin) || s.durationMin <= 0) throw new Error(`Invalid duration ${String(s.durationMin)}`);
+    }
+    this.db.transaction(() => {
+      // A slot that started on or after fromDate ends before it begins: it is never in force again.
+      this.db.prepare("UPDATE p_linglot_class_slots SET to_date = ? WHERE class_id = ? AND (to_date IS NULL OR to_date >= ?)").run(addDays(fromDate, -1), id, fromDate);
+      const insert = this.db.prepare("INSERT INTO p_linglot_class_slots (class_id, weekday, start, duration_min, from_date) VALUES (?, ?, ?, ?, ?)");
+      for (const s of slots) insert.run(id, s.weekday, s.start, s.durationMin, fromDate);
+      this.touch(id);
+    })();
+    this.emit("class.changed", { classId: id, fields: ["slots"], by });
+  }
+
+  /** A holiday or pause from `from` to `to` (both days included). The same break twice is kept once. */
+  addBreak(id: string, from: string, to: string, reason: string, by: string): void {
+    this.require(id);
+    assertDate(from);
+    assertDate(to);
+    if (to < from) throw new Error(`A break cannot end (${to}) before it starts (${from})`);
+    const exists = this.db.prepare("SELECT 1 FROM p_linglot_class_breaks WHERE class_id = ? AND from_date = ? AND to_date = ?").get(id, from, to);
+    if (exists) return;
+    this.db.transaction(() => {
+      this.db.prepare("INSERT INTO p_linglot_class_breaks (class_id, from_date, to_date, reason) VALUES (?, ?, ?, ?)").run(id, from, to, reason);
+      this.touch(id);
+    })();
+    this.emit("class.changed", { classId: id, fields: ["breaks"], by });
+  }
+
+  breaksOf(id: string): ClassBreak[] {
+    return (this.db.prepare("SELECT from_date, to_date, reason FROM p_linglot_class_breaks WHERE class_id = ? ORDER BY from_date, to_date").all(id) as { from_date: string; to_date: string; reason: string }[]).map(
+      (r) => ({ from: r.from_date, to: r.to_date, reason: r.reason }),
+    );
+  }
+
+  /**
+   * The one active main group of the class (its 1-1 group for a one_to_one class). Anything else (none, two, or only
+   * an inactive one) is refused with the reason in Vietnamese and English, so nothing is posted to a guessed group.
+   */
+  mainGroupOf(id: string): { ok: true; groupId: string } | { ok: false; reason: Bi } {
+    const kind = this.get(id)?.kind === "one_to_one" ? "one_to_one" : "main";
+    const groups = this.directory.groupsOfClass(id).filter((g) => g.active && g.kind === kind);
+    const only = groups[0];
+    if (groups.length === 1 && only) return { ok: true, groupId: only.zaloId };
+    if (groups.length === 0) {
+      return {
+        ok: false,
+        reason: {
+          vi: `Lớp ${id} chưa có nhóm chính nào mà bot đang ở trong (hoặc nhóm đã ngừng hoạt động), nên bot không gửi gì vào nhóm của lớp này. Hãy kiểm tra nhóm chính của lớp trên bảng điều khiển: tên nhóm, và bot còn trong nhóm không.`,
+          en: `Class ${id} has no active main group that the bot is in (or the group was deactivated), so the bot posts nothing to this class's groups. Check the class's main group on the admin page: its name, and whether the bot is still in it.`,
+        },
+      };
+    }
+    const names = groups.map((g) => `“${g.name}”`).join(", ");
+    return {
+      ok: false,
+      reason: {
+        vi: `Lớp ${id} có ${groups.length} nhóm chính (${names}), nên bot không gửi gì vào nhóm của lớp này. Hãy xác nhận nhóm nào là nhóm chính trên bảng điều khiển; nhóm còn lại đổi loại hoặc đổi tên.`,
+        en: `Class ${id} has ${groups.length} main groups (${names}), so the bot posts nothing to this class's groups. Confirm which one is the main group on the admin page, and change the kind or the name of the other.`,
+      },
+    };
+  }
+
+  private require(id: string): void {
+    if (!this.get(id)) throw new Error(`Unknown class "${id}"`);
+  }
+
+  private touch(id: string): void {
+    this.db.prepare("UPDATE p_linglot_classes SET updated_at = ? WHERE id = ?").run(this.clock.now().toISOString(), id);
+  }
+}
