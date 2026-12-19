@@ -172,6 +172,13 @@ The **plugin host** loads enabled features, validates their config, runs their m
 registers actions, observers and jobs, and refuses to start a broken feature (not the bot),
 reporting why in Vietnamese.
 
+> **As built (2026-12-19):** one exception to "never start in auto": a feature marked
+> `managementOnly: true` (it writes only to the control group, the test group, direct messages
+> to the management or alerts, and anything that could reach families or staff waits for an
+> approval) may declare `defaultMode: "auto"`. Drafts of messages only the management reads
+> protect nobody and made a new install look broken. Control room, group registry and core
+> maintenance start in `auto`; the plugin host refuses `auto` on any other feature.
+
 ### 4.3 Action
 ```ts
 defineAction({
@@ -532,7 +539,7 @@ The file at the repo root, with this mandatory process for any request from a pe
    `packs/linglot/` unless the core truly lacks something; then stop and tell Tri.
 6. **Test.** Tests for the new behaviour, including a simulated week. `npm run check`
    (everything CI runs on Linux) passes locally before pushing.
-7. **Ship safely.** New features start in `shadow`; never change a running feature's mode.
+7. **Ship safely.** New features start in `shadow` (a `managementOnly` feature may start in `auto`, §4.2); never change a running feature's mode.
 8. **Record.** CHANGELOG entry in plain Vietnamese (what changed, for whom, why); commit with a clear message; push to `main`; check that CI went green and the release appeared. If CI is red, fix it before doing anything else.
 9. **Explain.** Tell the requester what changed, that the update will appear in "Cập nhật
    Linglot", what they will see in shadow mode, and how to turn it on after a week.

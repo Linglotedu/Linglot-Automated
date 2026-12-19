@@ -150,7 +150,7 @@ The group list comes from Zalo, so Zalo must be signed in first. If the page say
 
 Right after installation, "Backup: none yet" with a ⚠ is normal: the bot backs up by itself at 02:30 tonight. To have one now, go to **Maintenance** and press **Back up now**.
 
-Newly installed features are all at the **drafts** level: the bot only writes drafts and says nothing in Zalo yet. How to read the drafts and move up step by step is in [Using Linglot every day](daily-use.md).
+Features that only write to the management ("Control room", "Group registry", "Automatic maintenance") start at the **automatic** level, so the bot answers commands in the control group straight away. A feature that writes to families or staff starts at **drafts**: the bot only writes drafts and sends nothing to them yet. How to read the drafts and move up step by step is in [Using Linglot every day](daily-use.md).
 
 ## Other guides
 

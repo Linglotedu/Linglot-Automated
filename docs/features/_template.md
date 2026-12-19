@@ -40,7 +40,7 @@ không (`guess`). Không có thì ghi "Không có.">
 
 ## Chế độ
 
-<Bắt đầu ở "nháp" (shadow). Ở nháp, cần duyệt (confirm), tự động (auto) tính năng làm gì và không làm gì.
+<Bắt đầu ở "nháp" (shadow); tính năng chỉ viết cho ban quản lý (`managementOnly`) bắt đầu ở "tự động" (auto). Ở nháp, cần duyệt (confirm), tự động (auto) tính năng làm gì và không làm gì.
 Mức cao nhất cho phép (maxMode) nếu có.>
 
 ## Có thể sai ở đâu

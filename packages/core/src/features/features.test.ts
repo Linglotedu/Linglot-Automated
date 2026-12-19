@@ -249,6 +249,20 @@ describe("PluginHost", () => {
     expect(report.failed.map((f) => f.id)).toEqual(["Bad_ID", "loud", "capped"]);
   });
 
+  it("lets only a management-only feature start in auto", () => {
+    const report = new PluginHost(platform).load(
+      pack([
+        feat("inside", { defaultMode: "auto", managementOnly: true }),
+        feat("unmarked", { defaultMode: "auto", managementOnly: false }),
+        feat("half", { defaultMode: "confirm", managementOnly: true }),
+      ]),
+      ["inside", "unmarked", "half"],
+    );
+    expect(report.loaded).toEqual(["inside"]);
+    expect(report.failed.map((f) => f.id)).toEqual(["unmarked", "half"]);
+    expect(platform.modes.get("inside")).toBe("auto");
+  });
+
   it("caps the mode at maxMode", () => {
     new PluginHost(platform).load(pack([feat("capped", { maxMode: "confirm" })]), ["capped"]);
     expect(() => platform.modes.set("capped", "auto", { kind: "admin-page" }, "t")).toThrow();

@@ -86,7 +86,7 @@ Mẫu nằm trong `packs/linglot/templates/control-room/vi/`. Ví dụ (tên l�
 
 ## Chế độ
 
-Bắt đầu ở shadow ("nháp"): mọi câu trả lời chỉ là bản nháp (xem trên trang quản trị), bot chưa nói gì và chưa xin duyệt gì. Việc cấp vai trò BQL lần đầu và quản trị viên từ tệp cấu hình vẫn được làm ở shadow (nếu không thì không ai dùng được để kiểm tra). Chuyển sang `auto` trên trang quản trị sau lần kiểm tra đầu tiên; tính năng chỉ viết vào nhóm điều hành, nhóm thử nghiệm và (khi được duyệt, sau giai đoạn thử) các nhóm chính. Ở chế độ `confirm`, "Trạng thái", "Đã gửi gì", "Hướng dẫn" vẫn trả lời ngay; gửi thông báo chỉ cần đúng một lần duyệt (bản xem trước). Bước gửi thật luôn cần ban quản lý duyệt, kể cả ở `auto`.
+Bắt đầu ở `auto` ("tự động", `managementOnly`): tính năng chỉ viết vào nhóm điều hành, nhóm thử nghiệm, tin nhắn riêng với ban quản lý và (chỉ khi được duyệt #A, sau giai đoạn thử) các nhóm chính, nên bản nháp không bảo vệ ai mà chỉ làm bot như không trả lời. Gửi thông báo vẫn cần duyệt #A, giai đoạn thử vẫn chỉ gửi vào nhóm thử nghiệm, giờ im lặng vẫn áp dụng. Nếu chuyển xuống shadow ("nháp") trên trang quản trị: mọi câu trả lời chỉ là bản nháp, bot chưa nói gì và chưa xin duyệt gì; việc cấp vai trò BQL lần đầu và quản trị viên từ tệp cấu hình vẫn được làm. Ở chế độ `confirm`, "Trạng thái", "Đã gửi gì", "Hướng dẫn" vẫn trả lời ngay; gửi thông báo chỉ cần đúng một lần duyệt (bản xem trước). Bước gửi thật luôn cần ban quản lý duyệt, kể cả ở `auto`.
 
 ## Có thể sai ở đâu
 

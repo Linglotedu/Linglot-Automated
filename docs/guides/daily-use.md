@@ -54,7 +54,7 @@ Each feature has its own box: its name ("Group registry", "Control room", "Autom
 - **needs approval**: writes the message, then asks the management to approve before sending.
 - **automatic**: does the work and sends by itself, without asking.
 
-The button in use says "(in use)". Go up one step at a time: drafts, then needs approval, then automatic.
+The button in use says "(in use)". Features that only write to the management (the control group, the test group, messages to the management, Telegram alerts) start at **automatic**. Features that write to families or staff start at **drafts**: move those up one step at a time, drafts, then needs approval, then automatic.
 
 To change a level:
 
@@ -66,7 +66,7 @@ To change a level:
 
 ![The Features page](../images/dashboard-features.png)
 
-Right after installation every feature is at **drafts**: when you type a command in Zalo, the bot **does not answer in the group**; the answer is in the "Control room" drafts. After the first check, you (or Tri) switch "Control room" to **automatic** so the bot answers commands at once. Sending announcements to groups always needs the management's approval anyway.
+Right after installation, "Control room", "Group registry" and "Automatic maintenance" are at **automatic**, because they only write to the management: type "status" in the control group and the bot answers at once. Sending an announcement still needs the management's approval (#A), goes to the test group only during the trial, and waits for the end of quiet hours. A feature that writes to families or staff starts at **drafts**.
 
 ## The Settings page: changing a setting
 
@@ -297,7 +297,7 @@ The bot never writes to a family through a private group that nobody has confirm
 
 To see the groups still waiting, type `Unmatched groups`. To make the bot re-read the Zalo group list now, type `Sync groups`; it answers for example "Synced 40 groups: 1 new, 0 renamed, 0 the bot is no longer in." (under the Vietnamese).
 
-While "Group registry" is at the drafts level, #G answers have no effect.
+If "Group registry" is moved down to the drafts level, #G answers have no effect.
 
 ## Reading the morning message
 
@@ -328,7 +328,7 @@ How to read it:
 - **Alerts since last time**: what happened since the previous morning (the bot stopped, a scheduled job was skipped…). A line starting with "Serious:" ("Nghiêm trọng:" in Vietnamese) is a major problem already sent to Tri on Telegram; if Tri has not been in touch, tell Tri. See the details under **Maintenance**, "Recent errors and alerts".
 - **New members in the control room**: people who joined the control group and have no rights yet. If they are management, give them the right under **Settings**.
 
-However much happens, there is only one morning message. While "Control room" is at the drafts level, the morning message is only a draft too.
+However much happens, there is only one morning message. If "Control room" is moved down to the drafts level, the morning message is only a draft too.
 
 ## When something looks wrong
 

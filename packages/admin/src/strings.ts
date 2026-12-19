@@ -212,8 +212,8 @@ export const MODE_HELP: Record<Mode, T> = {
 export const FEATURES = {
   heading: t("Tính năng", "Features"),
   intro: t(
-    "Mỗi tính năng có bốn mức: tắt (không làm gì), nháp (chỉ soạn nháp, không gửi), cần duyệt (hỏi ban quản lý trước khi gửi) và tự động (tự gửi). Nên đi lần lượt từ nháp lên.",
-    "Each feature has four levels: off (does nothing), drafts (only writes drafts, sends nothing), needs approval (asks the management before sending) and automatic (sends by itself). Go up one step at a time, starting from drafts.",
+    "Mỗi tính năng có bốn mức: tắt (không làm gì), nháp (chỉ soạn nháp, không gửi), cần duyệt (hỏi ban quản lý trước khi gửi) và tự động (tự gửi). Tính năng chỉ gửi cho ban quản lý (nhóm điều hành, nhóm thử nghiệm, tin nhắn cho ban quản lý, báo động) bắt đầu ở mức tự động; tính năng gửi cho phụ huynh, học viên hay nhân viên bắt đầu ở mức nháp và nên đi lần lượt từ nháp lên.",
+    "Each feature has four levels: off (does nothing), drafts (only writes drafts, sends nothing), needs approval (asks the management before sending) and automatic (sends by itself). Features that only write to the management (the control group, the test group, messages to the management, alerts) start at automatic; features that write to families or staff start at drafts and go up one step at a time.",
   ),
   known: {
     "group-registry": { title: t("Sổ nhóm Zalo", "Group registry"), description: t("Nhận biết các nhóm Zalo (lớp, phụ huynh, nội bộ) và nhờ người xác nhận khi chưa chắc.", "Recognises the Zalo groups (classes, parents, internal) and asks someone to confirm when unsure.") },
