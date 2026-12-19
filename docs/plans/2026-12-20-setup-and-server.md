@@ -30,11 +30,13 @@ future live on a server". Today a fresh install needs a Windows installer, a das
 - Session cookie `lgl_session` = `<expiry>.<nonce>.<hmac>`, HMAC keyed by the admin token and the password hash, so
   changing the password signs every browser out, and a restart keeps people signed in. 30 days. `HttpOnly;
   SameSite=Strict; Path=/`, plus `Secure` when the request came over TLS or `X-Forwarded-Proto: https`.
-- Unsigned page requests get the login page (status 401). Login is limited: 5 failures per address per 15 minutes,
-  50 overall, then a wait that the page names.
-- Forgot password: `bot.mjs admin reset-password` (on the machine only) writes a one-time code (hashed, 15 minutes)
-  and prints it; "Quên mật khẩu?" on the login page takes the code and a new password. `bot.mjs admin set-password`
-  sets one from the console. Both work without the bot running.
+- Unsigned page requests get the login page (status 401). Limits (final): one token bucket for password attempts
+  (30 a minute, burst 10) and per-address exponential backoff (IPv6 by /64; a full table puts newcomers on one shared
+  overflow entry); one alert an hour while the bucket is dry. CSRF is bound to the session; the sign-in forms use a
+  separate pre-session value.
+- Forgot password: `bot.mjs admin reset-password` writes a one-time code (10 base32 characters, SHA-256 only, 15
+  minutes, single use) and prints it; "Quên mật khẩu?" takes it on a page that answers only on the machine itself.
+  `bot.mjs admin set-password` (no echo, or stdin) sets one directly, for servers. Both work without the bot running.
 - The token link keeps working, but only from the machine itself (loopback socket and loopback Host), so today's
   install is never locked out. Bearer API (command line, launcher) unchanged. CSRF unchanged.
 
