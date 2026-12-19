@@ -3,7 +3,7 @@ import { z } from "zod";
 import { biMessage, biText, defineAction, type Bi } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import {
-  alreadyStarted, answer, cancelHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
+  alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
   stopSendingText, targetsAllowed, threadKindOf, TRIAL_REFUSAL, viewOf, WRONG_PLACE, type Ctx, type ReplyTo,
 } from "./engine.js";
 
@@ -177,7 +177,9 @@ export const broadcastSendAction = defineAction({
 
 /**
  * "Dừng gửi" / "stop sending": the emergency stop. No approval: stopping is the safe direction. Every send except to the
- * control group and staff DMs waits, and every running broadcast is cancelled. In shadow nothing changes.
+ * control group and staff DMs waits, every running broadcast is cancelled and every broadcast held for the morning is
+ * dropped (a resume must never start what someone meant to stop). It works in every mode but off, shadow included
+ * (another feature may be live and sending), and its reply is always said aloud.
  */
 export const stopSendingAction = defineAction({
   id: "control.stopSending",
@@ -189,12 +191,10 @@ export const stopSendingAction = defineAction({
   run(actx) {
     const ctx = needCtx(actx);
     if (!placeAllowed(ctx, actx.requester)) return Promise.resolve(answer(actx, WRONG_PLACE));
-    if (actx.mode === "shadow") {
-      return Promise.resolve(answer(actx, { vi: "(Chế độ thử) Chưa dừng gì; bot vẫn gửi như thường.", en: "(Trial mode) Nothing stopped; the bot sends as usual." }));
-    }
     const r = actx.requester;
     const results = ctx.pack.stopSending(r.kind === "person" ? r.zaloId : r.kind);
-    return Promise.resolve(answer(actx, stopSendingText(results)));
+    const held = dropAllHeld(ctx);
+    return Promise.resolve(biMessage(stopSendingText(results, held, actx.mode === "shadow")));
   },
 });
 
@@ -209,8 +209,9 @@ export const resumeSendingAction = defineAction({
   async run(actx, a) {
     const ctx = needCtx(actx);
     if (!placeAllowed(ctx, actx.requester)) return answer(actx, WRONG_PLACE);
-    if (actx.mode === "shadow") return answer(actx, { vi: "(Chế độ thử) Chưa thay đổi gì.", en: "(Trial mode) Nothing changed." });
     if (!ctx.pack.sendingStopped() && !ctx.pack.accountHeld()) return answer(actx, { vi: "Bot không dừng gửi nên không có gì để tiếp tục.", en: "Sending is not stopped, so there is nothing to resume." });
+    // A trial feature asks no approval, so sending again cannot be approved from here: say how to do it instead.
+    if (actx.mode === "shadow") return biMessage(RESUME_IN_SHADOW);
     const out = await ctx.pack.run({ action: "control.resumeSend", args: { nonce: a.nonce }, requester: actx.requester, reason: actx.reason });
     if (out.status === "awaiting_confirmation") {
       const code = out.askCode ?? "#A";

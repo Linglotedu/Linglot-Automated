@@ -1128,13 +1128,50 @@ describe("control-room: stop and resume sending", () => {
     expect(countRows("SELECT COUNT(*) AS n FROM asks")).toBe(0);
   });
 
-  it("changes nothing in shadow mode or for someone without the role", async () => {
-    const t = await start({ ...MAIN, mode: "shadow" });
+  it("changes nothing for someone without the role", async () => {
+    const t = await start(MAIN);
     dir().grantRole(OUTSIDER, "staff");
     await t.say(CONTROL, OUTSIDER, "dừng gửi");
-    await t.say(CONTROL, BQL, "dừng gửi");
     await t.flush();
     expect(t.bot.services.settings.effective<{ paused: boolean }>("outbox").paused).toBe(false);
+  });
+
+  it("stops for real, and says so aloud, while the control room itself is in trial mode (another feature may be sending)", async () => {
+    const t = await start({ ...MAIN, mode: "shadow" });
+    await t.say(CONTROL, BQL, "dừng gửi");
+    await t.flush();
+    expect(t.bot.services.settings.effective<{ paused: boolean }>("outbox").paused).toBe(true);
+    const reply = textsTo(t, CONTROL).find((x) => x.startsWith("Đã dừng gửi")) ?? "";
+    expect(reply).toContain("Tự động");
+    familyQueued(t, "family-shadow");
+    await t.run(15 * 60_000);
+    expect(t.channel.sent.some((m) => m.threadId === "g-b1-4")).toBe(false);
+    // Sending again needs an approval, which a trial feature cannot ask: it says how instead, and changes nothing.
+    await t.say(CONTROL, BQL, "tiếp tục gửi");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("chuyển “Phòng điều khiển” sang “Tự động”");
+    expect(t.bot.services.settings.effective<{ paused: boolean }>("outbox").paused).toBe(true);
+  });
+
+  it("'dừng gửi' drops a broadcast held for the morning and names it, so 'tiếp tục gửi' never starts it", async () => {
+    const t = await start(MAIN);
+    const job = { threadIds: ["g-b1-1", "g-b1-2"], text: BODY, nonce: "held-stop", by: BQL, approver: BQL, where: [{ threadId: CONTROL, threadKind: "group" }] };
+    db().prepare("INSERT INTO f_control_room_held (nonce, payload, release_at, created_at) VALUES (?, ?, ?, ?)")
+      .run("held-stop", JSON.stringify(job), new Date(t.clock.now().getTime() + 30 * 60_000).toISOString(), t.clock.now().toISOString());
+    await t.say(CONTROL, BQL, "dừng gửi");
+    await t.flush();
+    const reply = textsTo(t, CONTROL).find((x) => x.startsWith("Đã dừng gửi")) ?? "";
+    expect(reply).toContain("Đã bỏ tin gửi hàng loạt đang giữ");
+    expect(reply).toContain("2 nhóm");
+    expect(countRows("SELECT COUNT(*) AS n FROM f_control_room_held")).toBe(0);
+    await t.run(60 * 60_000); // the release time passes while sending is stopped
+    await t.say(CONTROL, BQL, "tiếp tục gửi");
+    await t.flush();
+    const code = (db().prepare("SELECT code FROM asks WHERE state = 'open' AND kind = 'approval'").get() as { code: string }).code;
+    await t.say(CONTROL, BQL, `${code} ok`);
+    await t.run(30 * 60_000);
+    expect(countRows("SELECT COUNT(*) AS n FROM broadcasts")).toBe(0);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("bắt đầu gửi tin đã duyệt trước đó"))).toBe(false);
   });
 });
 
