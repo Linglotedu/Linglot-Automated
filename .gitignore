@@ -9,3 +9,6 @@ release/
 zalo-bot/credentials.json
 zalo-bot/keys.env
 zalo-bot/qr.png
+
+# Agent worktrees made by the coding tool
+.claude/worktrees/
