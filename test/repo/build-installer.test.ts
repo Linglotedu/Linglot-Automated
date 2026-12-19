@@ -63,7 +63,7 @@ describe("installer kit", () => {
   it("bundles the installer so it runs on its own (no node_modules beside it)", () => {
     const r = spawnSync(process.execPath, [join(extracted, "install.mjs"), "--elevation-refused"], { encoding: "utf8", cwd: extracted });
     expect(r.status).toBe(1);
-    expect(r.stdout).toContain("quyền quản trị");
+    expect(r.stdout).toContain("quyen quan tri");
     expect(r.stderr).toBe("");
   });
 });

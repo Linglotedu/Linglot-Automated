@@ -30,36 +30,42 @@ GitHub là trang web nơi Tri cất mã nguồn và các bản Linglot. Cô khô
 3. Mở thư mục **Downloads** (Tải xuống), bấm chuột phải vào **Linglot-CaiDat.zip**, chọn **Properties** (Thuộc tính). Nếu ở dưới cùng có ô **Unblock** (Bỏ chặn), cô đánh dấu vào ô đó rồi bấm **OK**. Không có ô này thì bỏ qua.
 4. Bấm chuột phải vào **Linglot-CaiDat.zip**, chọn **Extract All…** (Giải nén tất cả…), rồi bấm **Extract** (Giải nén).
 
-Phải giải nén cả thư mục. Nếu bấm thẳng vào tệp bên trong tệp zip, trình cài đặt sẽ báo: "Hay giai nen (Extract All) toan bo tep Linglot-CaiDat.zip roi bam dup lai…". Khi đó cô làm lại bước 4.
+Phải giải nén cả thư mục. Nếu bấm thẳng vào tệp bên trong tệp zip, trình cài đặt sẽ báo: "Hay giai nen (Extract All) toan bo tep Linglot-CaiDat.zip roi bam dup lai…" (kèm một dòng tiếng Anh). Khi đó cô làm lại bước 4.
 
 ## Bước 2: Chạy trình cài đặt
 
 1. Mở thư mục vừa giải nén. Bấm đúp vào tệp **Cai dat Linglot.cmd**.
 2. Windows có thể hiện khung màu xanh **"Windows protected your PC"** (bản tiếng Việt: **"Windows đã bảo vệ PC của bạn"**). Đây là cảnh báo chung cho chương trình mới tải về, không phải virus. Cô bấm dòng chữ **More info** (Thông tin thêm), rồi bấm nút **Run anyway** (Vẫn chạy).
 3. Windows hỏi có cho phép thay đổi thiết bị không: bấm **Có** (Yes).
-4. Một cửa sổ nền đen hiện ra và chạy lần lượt 9 bước, từ "[1/9] Kiểm tra máy…" đến "[9/9] Chờ bot khởi động và tạo biểu tượng trên màn hình nền…". Cô để yên cho nó chạy. Khi cài lại trên máy đã có Linglot, cửa sổ ghi "ĐỪNG ĐÓNG CỬA SỔ NÀY": bot tạm dừng trong lúc chép tệp, cô đợi tới khi cửa sổ báo xong. Lỡ đóng thì bot vẫn tự chạy lại sau vài phút.
+4. Một cửa sổ nền đen hiện ra và chạy lần lượt 9 bước, từ "[1/9] Kiem tra may..." đến "[9/9] Cho bot khoi dong va tao bieu tuong tren man hinh nen...". Chữ trong cửa sổ đen viết tiếng Việt không dấu (cửa sổ đen cũ của Windows không vẽ được dấu), kèm tiếng Anh. Cô để yên cho nó chạy. Khi cài lại trên máy đã có Linglot, cửa sổ ghi "DUNG DONG CUA SO NAY": bot tạm dừng trong lúc chép tệp, cô đợi tới khi cửa sổ báo xong. Lỡ đóng thì bot vẫn tự chạy lại sau vài phút.
 
-Nếu cửa sổ thứ hai hiện ra và ghi "Trình cài đặt đang chạy ở một cửa sổ khác", cô đóng cửa sổ thứ hai đó và dùng cửa sổ đầu.
+Nếu cửa sổ thứ hai hiện ra và ghi "Trinh cai dat dang chay o mot cua so khac", cô đóng cửa sổ thứ hai đó và dùng cửa sổ đầu.
 
-Nếu lỡ bấm **Không** ở câu hỏi quyền, cửa sổ sẽ báo "Cần quyền quản trị (Administrator) để cài đặt Linglot…". Cô bấm đúp lại tệp và chọn **Có**.
+Nếu lỡ bấm **Không** ở câu hỏi quyền, cửa sổ sẽ báo "Can quyen quan tri (Administrator) de cai dat Linglot...". Cô bấm đúp lại tệp và chọn **Có**.
 
 ## Bước 3: Nhập ba khóa
 
-Ở bước "[3/9] Khoá bí mật…", cửa sổ hỏi lần lượt:
+Ở bước "[3/9] Khoa bi mat...", cửa sổ hỏi lần lượt:
 
 ```
-  Khoá AI Gemini (Enter để bỏ qua):
-  Mã bot Telegram (để báo động khi bot ngừng) (Enter để bỏ qua):
-  Mã cuộc trò chuyện Telegram nhận báo động (Enter để bỏ qua):
-  Đường dẫn kiểm tra từ xa (healthchecks.io) / Remote check URL (không bắt buộc / optional) (Enter để bỏ qua):
+  Khoa AI Gemini / Gemini AI key
+  (Enter de bo qua / Enter to skip; chu khong hien khi go / nothing shows as you type):
+  Ma bot Telegram (de bao dong khi bot ngung) / Telegram bot token (for alerts when the bot stops)
+  (Enter de bo qua / Enter to skip; chu khong hien khi go / nothing shows as you type):
+  Ma cuoc tro chuyen Telegram nhan bao dong / Telegram chat ID that receives the alerts
+  (Enter de bo qua / Enter to skip; chu khong hien khi go / nothing shows as you type):
+  Duong dan kiem tra tu xa (healthchecks.io), khong bat buoc / Remote check URL (healthchecks.io), optional
+  (Enter de bo qua / Enter to skip; chu khong hien khi go / nothing shows as you type):
 ```
+
+"Enter để bỏ qua" = bấm Enter để bỏ trống; "chữ không hiện khi gõ" = khi dán khóa, màn hình không hiện gì.
 
 1. Chép khóa (bôi đen rồi bấm Ctrl+C) từ tin nhắn Tri gửi.
 2. Bấm chuột phải vào cửa sổ đen để dán (hoặc bấm Ctrl+V). **Chữ sẽ không hiện ra**: đó là để giữ bí mật, không phải lỗi.
-3. Bấm Enter. Cửa sổ báo "Đã lưu. / Saved."
-4. Làm tương tự với hai khóa còn lại. Khóa nào chưa có thì bấm Enter để bỏ qua: cửa sổ ghi "Bỏ qua: chưa lưu khoá này."
+3. Bấm Enter. Cửa sổ báo "Da luu. / Saved."
+4. Làm tương tự với hai khóa còn lại. Khóa nào chưa có thì bấm Enter để bỏ qua: cửa sổ ghi "Bo qua: chua luu khoa nay. / Skipped: this key was not saved."
 
-Nếu dán nhầm khóa vào ô khác (ví dụ mã bot Telegram vào ô khóa Gemini), cửa sổ báo "Giá trị này giống mã bot Telegram, không phải khoá AI Gemini. Chưa lưu." rồi hỏi lại ô đó. Cô dán đúng khóa là được; khóa sai không bị lưu.
+Nếu dán nhầm khóa vào ô khác (ví dụ mã bot Telegram vào ô khóa Gemini), cửa sổ báo "Gia tri nay giong ma bot Telegram, khong phai khoa AI Gemini. Chua luu." (kèm một dòng tiếng Anh) rồi hỏi lại ô đó. Cô dán đúng khóa là được; khóa sai không bị lưu.
 
 Ô thứ tư, **đường dẫn kiểm tra từ xa**, không bắt buộc: chỉ nhập nếu Tri gửi cho cô một đường dẫn bắt đầu bằng `https://hc-ping.com/`. Không có thì bấm Enter.
 
@@ -69,7 +75,7 @@ Khóa được cất mã hóa trên máy, không ai đọc lại được, kể 
 
 Khi máy tính tắt, ngủ, mất mạng hay dịch vụ Linglot bị tắt, chính bot không thể báo ai được. Kiểm tra từ xa lo việc đó: cứ 5 phút, khi bot chạy bình thường, máy gửi một tín hiệu "còn sống" tới dịch vụ healthchecks.io. Nếu tín hiệu ngừng (máy tắt, bot dừng, hoặc Zalo mất kết nối quá 20 phút), chính healthchecks.io báo cho Tri. Tri tự đặt việc báo này (qua e-mail hay Telegram) trên trang healthchecks.io; cô không cần làm gì thêm. Đường dẫn là bí mật như các khóa khác: nhập ở bước này hoặc ở Bảng điều khiển, mục **Cài đặt**, dòng "Đường dẫn kiểm tra từ xa (healthchecks.io)". Khi lưu, bot gửi thử một tín hiệu và báo kết quả.
 
-Nếu cài lại trên máy đã có Linglot, cửa sổ ghi "đã có, Enter để giữ nguyên": bấm Enter là giữ khóa cũ.
+Nếu cài lại trên máy đã có Linglot, cửa sổ ghi "da co, Enter de giu nguyen": bấm Enter là giữ khóa cũ.
 
 ## Bước 4: Chờ cài xong
 
@@ -81,15 +87,15 @@ Trình cài đặt tự tải bản Linglot mới nhất, kiểm tra, chép vào
 
 Ngay trước dòng cuối, trình cài đặt gửi một tin thử tới Telegram của Tri bằng hai khóa Telegram và ghi kết quả: "Đã gửi một tin thử tới Telegram…" là ổn. Nếu thấy "CHƯA gửi được tin thử tới Telegram…", khóa Telegram bị sai: báo Tri, rồi nhập lại hai khóa ở Bảng điều khiển, mục **Cài đặt**, và bấm **Gửi thử báo động**. Cửa sổ cũng liệt kê các khóa còn thiếu và việc gì sẽ không chạy khi thiếu chúng.
 
-Ở bước 9, cửa sổ ghi "Đang chờ bot khởi động…" và đợi tới vài phút. Nếu bot không chạy được, cửa sổ ghi "Bot không khởi động được. Lý do:" kèm lý do, rồi "Cài đặt chưa xong". Cô chụp màn hình gửi Tri. Nếu cửa sổ ghi "Đã cài tệp và dịch vụ, nhưng bot chưa trả lời", cô đợi vài phút rồi bấm đúp "Bảng điều khiển Linglot"; trang vẫn không mở thì chụp màn hình gửi Tri.
+Ở bước 9, cửa sổ ghi "Dang cho bot khoi dong..." và đợi tới vài phút. Nếu bot không chạy được, cửa sổ ghi "Bot khong khoi dong duoc. Ly do:" kèm lý do, rồi "Cai dat chua xong." Cô chụp màn hình gửi Tri. Nếu cửa sổ ghi "Da cai tep va dich vu, nhung bot chua tra loi", cô đợi vài phút rồi bấm đúp "Bảng điều khiển Linglot"; trang vẫn không mở thì chụp màn hình gửi Tri.
 
-Khi thấy dòng **"Cài đặt xong."**, cửa sổ ghi tiếp "Việc tiếp theo: đăng nhập Zalo cho bot…". Bảng điều khiển thường tự mở trong trình duyệt. Cô bấm một phím bất kỳ để đóng cửa sổ đen.
+Khi thấy dòng **"Cai dat xong."**, cửa sổ ghi tiếp "Viec tiep theo: dang nhap Zalo cho bot...". Bảng điều khiển thường tự mở trong trình duyệt. Cô bấm một phím bất kỳ để đóng cửa sổ đen.
 
-Nếu cửa sổ ghi **"Cài đặt chưa xong: …"**, cô đọc lý do ngay sau đó. Thường gặp:
+Nếu cửa sổ ghi **"Cai dat chua xong."**, cô đọc lý do ở hai dòng ngay sau đó (tiếng Việt, rồi tiếng Anh). Thường gặp:
 
-- "Máy chưa vào được Internet…": kiểm tra mạng rồi chạy lại.
-- "Ổ đĩa chỉ còn … GB trống; cần ít nhất 5 GB.": dọn bớt tệp rồi chạy lại.
-- "Cần Windows 10 bản 2004…": cập nhật Windows trước.
+- "May chua vao duoc Internet...": kiểm tra mạng rồi chạy lại.
+- "O dia chi con ... GB trong; can it nhat 5 GB.": dọn bớt tệp rồi chạy lại.
+- "Can Windows 10 ban 2004...": cập nhật Windows trước.
 
 Cô có thể chạy lại tệp cài đặt bất cứ lúc nào. Nếu vẫn lỗi, chụp màn hình cửa sổ đen gửi Tri.
 

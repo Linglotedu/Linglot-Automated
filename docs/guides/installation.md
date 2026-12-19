@@ -2,7 +2,7 @@
 
 *Tiếng Việt: [Cài đặt Linglot trên máy tính](../huong-dan/cai-dat.md) (the Vietnamese guide is the main one)*
 
-This guide walks you through installing the Linglot bot on a Windows computer, one step at a time. Each step names the buttons exactly as they appear on screen. The installer itself speaks Vietnamese; this guide gives the English meaning next to each message.
+This guide walks you through installing the Linglot bot on a Windows computer, one step at a time. Each step names the buttons exactly as they appear on screen. The black installer window shows every message twice, first in Vietnamese without accents (an old Windows console cannot draw them) and then in English, on one line or on two lines. This guide quotes the English half.
 
 The whole installation takes about 15 to 30 minutes. If it stops part-way, just run it again from the start: the installer can be run many times and keeps the existing data.
 
@@ -30,36 +30,40 @@ GitHub is the website where Tri keeps the source code and the Linglot releases. 
 3. Open the **Downloads** folder, right-click **Linglot-CaiDat.zip** and choose **Properties**. If there is an **Unblock** box at the bottom, tick it and press **OK**. If there is no such box, skip this.
 4. Right-click **Linglot-CaiDat.zip**, choose **Extract All…**, then press **Extract**.
 
-You must extract the whole folder. If you open a file inside the zip directly, the installer says "Hay giai nen (Extract All) toan bo tep Linglot-CaiDat.zip roi bam dup lai…" (extract the whole zip first, then double-click again). In that case, do step 4 again.
+You must extract the whole folder. If you open a file inside the zip directly, the installer says "Please extract (Extract All) the whole Linglot-CaiDat.zip first, then double-click \"Cai dat Linglot.cmd\" again." (it shows the same sentence in Vietnamese above it). In that case, do step 4 again.
 
 ## Step 2: Run the installer
 
 1. Open the extracted folder and double-click **Cai dat Linglot.cmd**.
 2. Windows may show a blue box **"Windows protected your PC"**. This is a general warning for newly downloaded programs, not a virus. Click **More info**, then press **Run anyway**.
 3. Windows asks whether to allow changes to the device: press **Yes**.
-4. A black window opens and works through 9 steps, from "[1/9] Kiểm tra máy…" (checking the computer) to "[9/9] Chờ bot khởi động và tạo biểu tượng trên màn hình nền…" (waiting for the bot to start and creating the desktop icons). Leave it running. When you reinstall on a computer that already has Linglot, the window says "DO NOT CLOSE THIS WINDOW": the bot pauses while files are copied; wait until the window says it has finished. If you close it by mistake, the bot still starts again by itself after a few minutes.
+4. A black window opens and works through 9 steps, from "[1/9] Kiem tra may... / Checking the computer..." to "[9/9] Cho bot khoi dong va tao bieu tuong tren man hinh nen... / Waiting for the bot to start and making the desktop icons...". Leave it running. When you reinstall on a computer that already has Linglot, the window says "DO NOT CLOSE THIS WINDOW": the bot pauses while files are copied; wait until the window says it has finished. If you close it by mistake, the bot still starts again by itself after a few minutes.
 
-If a second window opens and says "The installer is already running in another window", close that second window and use the first one.
+If a second window opens and says "Trinh cai dat dang chay o mot cua so khac... / The installer is already running in another window", close that second window and use the first one.
 
-If you pressed **No** at the permission question, the window says "Cần quyền quản trị (Administrator) để cài đặt Linglot…" (administrator rights are needed). Double-click the file again and choose **Yes**.
+If you pressed **No** at the permission question, the window says "... / Linglot needs administrator rights to install. Double-click \"Cai dat Linglot.cmd\" again and choose \"Yes\" when Windows asks." Double-click the file again and choose **Yes**.
 
 ## Step 3: Enter the three keys
 
-At step "[3/9] Khoá bí mật…" (secret keys), the window asks in turn:
+At step "[3/9] Khoa bi mat... / Secret keys...", the window asks in turn:
 
 ```
-  Khoá AI Gemini (Enter để bỏ qua):
-  Mã bot Telegram (để báo động khi bot ngừng) (Enter để bỏ qua):
-  Mã cuộc trò chuyện Telegram nhận báo động (Enter để bỏ qua):
-  Đường dẫn kiểm tra từ xa (healthchecks.io) / Remote check URL (không bắt buộc / optional) (Enter để bỏ qua):
+  Khoa AI Gemini / Gemini AI key
+  (Enter de bo qua / Enter to skip; chu khong hien khi go / nothing shows as you type):
+  Ma bot Telegram (de bao dong khi bot ngung) / Telegram bot token (for alerts when the bot stops)
+  (Enter de bo qua / Enter to skip; chu khong hien khi go / nothing shows as you type):
+  Ma cuoc tro chuyen Telegram nhan bao dong / Telegram chat ID that receives the alerts
+  (Enter de bo qua / Enter to skip; chu khong hien khi go / nothing shows as you type):
+  Duong dan kiem tra tu xa (healthchecks.io), khong bat buoc / Remote check URL (healthchecks.io), optional
+  (Enter de bo qua / Enter to skip; chu khong hien khi go / nothing shows as you type):
 ```
 
-That is: the Gemini AI key, the Telegram bot token (for alerts when the bot stops), and the Telegram chat that receives the alerts; "Enter để bỏ qua" means "Enter to skip".
+That is: the Gemini AI key, the Telegram bot token (for alerts when the bot stops), the Telegram chat that receives the alerts, and the optional remote check URL. "Enter to skip" means you may press Enter to leave a key empty.
 
 1. Copy the key (select it, then Ctrl+C) from Tri's message.
 2. Right-click in the black window to paste (or press Ctrl+V). **Nothing appears on screen**: that keeps the key secret, it is not an error.
-3. Press Enter. The window says "Đã lưu. / Saved."
-4. Do the same for the other two keys. Press Enter to skip any key you do not have yet: the window says "Bỏ qua: chưa lưu khoá này." (skipped: this key was not saved).
+3. Press Enter. The window says "Da luu. / Saved."
+4. Do the same for the other two keys. Press Enter to skip any key you do not have yet: the window says "Bo qua: chua luu khoa nay. / Skipped: this key was not saved."
 
 If you paste a key into the wrong prompt (for example the Telegram bot token into the Gemini one), the window says "This looks like the Telegram bot token, not the Gemini AI key. Not saved." and asks that prompt again. Paste the right key; the wrong one is not stored.
 
@@ -71,7 +75,7 @@ The keys are stored encrypted on the computer; nobody can read them back, not ev
 
 When the computer is off, asleep or offline, or the Linglot service is stopped, the bot itself cannot tell anyone. The remote check covers that: every 5 minutes, while the bot runs normally, the computer sends an "alive" signal to the healthchecks.io service. When the signals stop (the computer is off, the bot stopped, or Zalo has been disconnected for more than 20 minutes), healthchecks.io itself tells Tri. Tri sets up that alert (by e-mail or Telegram) on the healthchecks.io site; you do not need to do anything else. The URL is a secret like the other keys: enter it at this step or on the dashboard, **Settings** (Cài đặt), row "Remote check URL (healthchecks.io)". When it is saved, the bot sends one test signal and shows the result.
 
-If you reinstall on a computer that already has Linglot, the window says "đã có, Enter để giữ nguyên" (already set, Enter keeps it): press Enter to keep the old key.
+If you reinstall on a computer that already has Linglot, the window says "da co, Enter de giu nguyen / already set, Enter keeps it": press Enter to keep the old key.
 
 ## Step 4: Wait for the installation to finish
 
@@ -83,15 +87,15 @@ The installer downloads the newest Linglot release, checks it, copies it to `C:\
 
 Just before the last line, the installer sends one test message to Tri's Telegram with the two Telegram keys and says how it went: "A test message was sent to Telegram…" means it worked. If you see "The test message to Telegram FAILED…", a Telegram key is wrong: tell Tri, then enter both keys again on the dashboard, **Settings** (Cài đặt), and press **Send a test alert** (Gửi thử báo động). The window also lists the keys still missing and what does not work without them.
 
-At step 9 the window says "Waiting for the bot to start…" and waits up to a few minutes. If the bot cannot run, the window says "The bot could not start. Reason:" with the reason, then "Cài đặt chưa xong" (not finished). Send Tri a screenshot. If it says "Files and service are installed, but the bot has not answered yet", wait a few minutes and double-click "Bảng điều khiển Linglot"; if the page still does not open, send Tri a screenshot.
+At step 9 the window says "Dang cho bot khoi dong... / Waiting for the bot to start..." and waits up to a few minutes. If the bot cannot run, the window says "Bot khong khoi dong duoc. Ly do: / The bot could not start. Reason:" with the reason, then "Cai dat chua xong. / The install did not finish." Send Tri a screenshot. If it says "Files and service are installed, but the bot has not answered yet", wait a few minutes and double-click "Bang dieu khien Linglot" (the dashboard icon); if the page still does not open, send Tri a screenshot.
 
-When you see **"Cài đặt xong."** (installation finished), the window continues with "Việc tiếp theo: đăng nhập Zalo cho bot…" (next: sign the bot in to Zalo). The dashboard usually opens in the browser by itself. Press any key to close the black window.
+When you see **"Cai dat xong. / The install is finished."**, the window continues with "Viec tiep theo: dang nhap Zalo cho bot... / Next: sign the bot in to Zalo". The dashboard usually opens in the browser by itself. Press any key to close the black window.
 
-If the window says **"Cài đặt chưa xong: …"** (installation not finished), read the reason right after it. The usual ones:
+If the window says **"Cai dat chua xong. / The install did not finish."**, read the reason in the two lines right after it (Vietnamese, then English). The usual ones:
 
-- "Máy chưa vào được Internet…": no Internet; check the network and run it again.
-- "Ổ đĩa chỉ còn … GB trống; cần ít nhất 5 GB.": not enough disk space; free some and run it again.
-- "Cần Windows 10 bản 2004…": Windows is too old; update it first.
+- "The computer cannot reach the Internet...": no Internet; check the network and run it again.
+- "The disk has only ... GB free; at least 5 GB is needed.": not enough disk space; free some and run it again.
+- "Windows 10 version 2004 ... or newer is needed": Windows is too old; update it first.
 
 You can run the installer again at any time. If it still fails, send Tri a screenshot of the black window.
 

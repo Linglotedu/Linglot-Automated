@@ -49,7 +49,7 @@ Nếu trang ghi **"Bot trên máy này vẫn đang chạy"**: đừng khởi đ�
 
 Làm theo [Cài đặt](cai-dat.md), bước 1 đến bước 4, với hai khác biệt:
 
-1. Ở bước "[3/9] Khoá bí mật…", cô **bấm Enter để bỏ qua cả ba khóa**: khóa sẽ được chuyển từ máy cũ.
+1. Ở bước "[3/9] Khoa bi mat...", cô **bấm Enter để bỏ qua cả ba khóa**: khóa sẽ được chuyển từ máy cũ.
 2. **Không quét mã QR Zalo** trên máy mới. Phiên đăng nhập Zalo cũng được chuyển sang.
 
 ## Bước 4: Đưa dữ liệu vào máy mới (cô làm)

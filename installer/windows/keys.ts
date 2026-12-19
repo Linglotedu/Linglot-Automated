@@ -3,12 +3,12 @@ import type { Readable, Writable } from "node:stream";
 import type { SecretName } from "@linglot/host";
 
 /** The keys asked for at install, under the names the bot and launcher read (packages/host KNOWN_SECRET_NAMES). */
-export const INSTALL_KEYS: { name: SecretName; labelVi: string; missingVi: string; missingEn: string }[] = [
-  { name: "AI_GEMINI_KEY", labelVi: "Khoá AI Gemini", missingVi: "khoá AI Gemini: bot chỉ hiểu lệnh gõ đúng, không hiểu câu tự do", missingEn: "Gemini AI key: the bot understands exact commands only, not free sentences" },
-  { name: "TELEGRAM_BOT_TOKEN", labelVi: "Mã bot Telegram (để báo động khi bot ngừng)", missingVi: "mã bot Telegram: không ai được báo khi bot ngừng", missingEn: "Telegram bot token: nobody is told when the bot stops" },
-  { name: "TELEGRAM_CHAT_ID", labelVi: "Mã cuộc trò chuyện Telegram nhận báo động", missingVi: "mã cuộc trò chuyện Telegram: không ai được báo khi bot ngừng", missingEn: "Telegram chat ID: nobody is told when the bot stops" },
+export const INSTALL_KEYS: { name: SecretName; labelVi: string; labelEn: string; missingVi: string; missingEn: string }[] = [
+  { name: "AI_GEMINI_KEY", labelVi: "Khoá AI Gemini", labelEn: "Gemini AI key", missingVi: "khoá AI Gemini: bot chỉ hiểu lệnh gõ đúng, không hiểu câu tự do", missingEn: "Gemini AI key: the bot understands exact commands only, not free sentences" },
+  { name: "TELEGRAM_BOT_TOKEN", labelVi: "Mã bot Telegram (để báo động khi bot ngừng)", labelEn: "Telegram bot token (for alerts when the bot stops)", missingVi: "mã bot Telegram: không ai được báo khi bot ngừng", missingEn: "Telegram bot token: nobody is told when the bot stops" },
+  { name: "TELEGRAM_CHAT_ID", labelVi: "Mã cuộc trò chuyện Telegram nhận báo động", labelEn: "Telegram chat ID that receives the alerts", missingVi: "mã cuộc trò chuyện Telegram: không ai được báo khi bot ngừng", missingEn: "Telegram chat ID: nobody is told when the bot stops" },
   {
-    name: "HEALTHCHECK_URL", labelVi: "Đường dẫn kiểm tra từ xa (healthchecks.io) / Remote check URL (không bắt buộc / optional)",
+    name: "HEALTHCHECK_URL", labelVi: "Đường dẫn kiểm tra từ xa (healthchecks.io), không bắt buộc", labelEn: "Remote check URL (healthchecks.io), optional",
     missingVi: "đường dẫn kiểm tra từ xa (không bắt buộc): không ai được báo khi máy tắt hoặc mất mạng", missingEn: "remote check URL (optional): nobody is told when the computer is off or offline",
   },
 ];
@@ -69,7 +69,7 @@ export function promptHidden(labelVi: string, input: TtyIn, output: Writable): P
           if (!raw && rest !== "") input.unshift(Buffer.from(rest, "utf8"));
           return;
         }
-        if (ch === "\u0003") return finish(new Error("Đã huỷ (Ctrl+C)."));
+        if (ch === "\u0003") return finish(new Error("Đã huỷ / Cancelled (Ctrl+C)."));
         if (ch === "\b" || ch === "\u007f") value = [...value].slice(0, -1).join("");
         else if (ch >= " ") value += ch;
       }

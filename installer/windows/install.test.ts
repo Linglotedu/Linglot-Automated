@@ -6,6 +6,7 @@ import { ensureToken } from "@linglot/admin";
 import type { CommandOptions, CommandResult } from "@linglot/host";
 import type { Extract, LatestRelease, ReleaseSource } from "@linglot/launcher";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { consoleText as vn } from "./console-text.js";
 import { InstallLog, pipeLock, readAtMost, runInstall, systemTool, whoamiExpected, type InstallDeps } from "./install.js";
 
 const SID = "S-1-5-21-1111-2222-3333-1001";
@@ -318,7 +319,7 @@ describe("one installer at a time", () => {
     const second = deps({ singleInstance: lock });
     expect(await runInstall(["--user-sid", SID], second.d)).toBe(0);
     expect(second.win.calls).toEqual([]);
-    expect(second.printed.join("\n")).toContain("Trình cài đặt đang chạy ở một cửa sổ khác");
+    expect(second.printed.join("\n")).toContain(vn("Trình cài đặt đang chạy ở một cửa sổ khác"));
     expect(second.printed.join("\n")).toContain("The installer is already running in another window");
     release();
     expect(await running).toBe(0);
@@ -384,8 +385,8 @@ describe("secrets", () => {
     expect(Object.keys(store).sort()).toEqual(["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]);
     expect(existsSync(env)).toBe(true); // the installer never deletes it
     const screen = printed.join("\n");
-    expect(screen).toContain("xoá");
-    expect(screen).toContain(env);
+    expect(screen).toContain(vn("xoá"));
+    expect(screen).toContain(vn(env));
     for (const value of [GEMINI, TG_TOKEN, TG_CHAT, "do-not-take"]) {
       expect(screen).not.toContain(value);
       expect(log()).not.toContain(value);
@@ -398,9 +399,9 @@ describe("secrets", () => {
     expect(await runInstall(["--user-sid", SID], d)).toBe(0);
     expect(prompts).toHaveLength(5);
     const screen = printed.join("\n");
-    expect(screen).toContain("Giá trị này giống mã bot Telegram, không phải khoá AI Gemini. Chưa lưu.");
+    expect(screen).toContain(vn("Giá trị này giống mã bot Telegram, không phải khoá AI Gemini. Chưa lưu."));
     expect(screen).toContain("This looks like the Telegram bot token, not the Gemini AI key. Not saved.");
-    expect(screen).toContain("Bỏ qua: chưa lưu khoá này. / Skipped: this key was not saved.");
+    expect(screen).toContain(vn("Bỏ qua: chưa lưu khoá này. / Skipped: this key was not saved."));
     const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, unknown>;
     expect(Object.keys(store).sort()).toEqual(["AI_GEMINI_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]);
     expect(screen).not.toContain(TG_TOKEN);
@@ -413,7 +414,7 @@ describe("secrets", () => {
     expect(await runInstall(["--user-sid", SID, "--import-keys", env], d)).toBe(0);
     const store = JSON.parse(readFileSync(join(data(), "config", "secrets.enc"), "utf8")) as Record<string, unknown>;
     expect(Object.keys(store)).toEqual(["TELEGRAM_CHAT_ID"]);
-    expect(printed.join("\n")).toContain("AI_GEMINI_KEY: Giá trị này giống mã bot Telegram");
+    expect(printed.join("\n")).toContain(vn("AI_GEMINI_KEY: Giá trị này giống mã bot Telegram"));
   });
 
   it("sends one real Telegram test message at the end and says it arrived; lists the keys still missing", async () => {
@@ -422,17 +423,17 @@ describe("secrets", () => {
     expect(tests.telegram).toEqual([{ token: TG_TOKEN, chatId: TG_CHAT }]);
     expect(tests.pings).toEqual([]);
     const screen = printed.join("\n");
-    expect(screen).toContain("Đã gửi một tin thử tới Telegram");
+    expect(screen).toContain(vn("Đã gửi một tin thử tới Telegram"));
     expect(screen).toContain("A test message was sent to Telegram");
-    expect(screen).toMatch(/Còn thiếu các khoá sau[^\n]*\n\s+- khoá AI Gemini[^\n]*\n\s+- đường dẫn kiểm tra từ xa/);
-    expect(screen.indexOf("Đã gửi một tin thử")).toBeLessThan(screen.indexOf("Cài đặt xong."));
+    expect(screen).toMatch(/Con thieu cac khoa sau[^\n]*\n\s*These keys[^\n]*\n\s+- khoa AI Gemini[^\n]*\n\s+- duong dan kiem tra tu xa/);
+    expect(screen.indexOf(vn("Đã gửi một tin thử"))).toBeLessThan(screen.indexOf(vn("Cài đặt xong.")));
   });
 
   it("says plainly when the Telegram test fails, so a wrong key is caught at install", async () => {
     const { d, printed } = deps({ answers: ["", TG_TOKEN, TG_CHAT, ""], telegramTest: () => Promise.resolve({ ok: false, detail: "HTTP 401" }) });
     expect(await runInstall(["--user-sid", SID], d)).toBe(0);
     const screen = printed.join("\n");
-    expect(screen).toContain("CHƯA gửi được tin thử tới Telegram (HTTP 401)");
+    expect(screen).toContain(vn("CHƯA gửi được tin thử tới Telegram (HTTP 401)"));
     expect(screen).toContain("The test message to Telegram FAILED (HTTP 401)");
   });
 
@@ -441,7 +442,7 @@ describe("secrets", () => {
     expect(await runInstall(["--user-sid", SID], d)).toBe(0);
     expect(prompts[3]).toContain("Remote check URL");
     expect(tests.pings).toEqual([HC_URL]);
-    expect(printed.join("\n")).toContain("Đã báo cho dịch vụ kiểm tra từ xa.");
+    expect(printed.join("\n")).toContain(vn("Đã báo cho dịch vụ kiểm tra từ xa."));
     expect(printed.join("\n")).not.toContain(HC_URL);
     expect(log()).not.toContain(HC_URL);
   });
@@ -472,6 +473,36 @@ describe("secrets", () => {
   });
 });
 
+describe("a legacy console", () => {
+  const ascii = /^[\x00-\x7F]*$/;
+
+  it("receives only ASCII from a full install, prompts included, and the key prompts say nothing shows while typing", async () => {
+    const { d, printed, prompts } = deps({ answers: [GEMINI, TG_TOKEN, TG_CHAT, HC_URL] });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(0);
+    expect(printed.length).toBeGreaterThan(20);
+    for (const line of [...printed, ...prompts]) expect(line, line).toMatch(ascii);
+    expect(prompts).toHaveLength(4);
+    for (const p of prompts) expect(p).toContain("chu khong hien khi go / nothing shows as you type");
+    const screen = printed.join("\n");
+    expect(screen).toContain("Cai dat xong. / The install is finished.");
+    expect(screen).toContain("[1/9] Kiem tra may... / Checking the computer...");
+  });
+
+  it("receives only ASCII from a refusal, and the log keeps the accents", async () => {
+    const { d, printed } = deps({ osRelease: () => "10.0.18363" });
+    expect(await runInstall(["--user-sid", SID], d)).toBe(1);
+    for (const line of printed) expect(line, line).toMatch(ascii);
+    expect(printed.join("\n")).toMatch(/Can Windows 10[^\n]*\n?[^\n]*Windows 10 version 2004/);
+  });
+
+  it("receives only ASCII when the installer is already running elsewhere and when elevation was refused", async () => {
+    const { d, printed } = deps();
+    expect(await runInstall(["--elevation-refused"], d)).toBe(1);
+    for (const line of printed) expect(line, line).toMatch(ascii);
+    expect(printed.join("\n")).toContain("administrator");
+  });
+});
+
 describe("refusals", () => {
   it.each([
     ["an old Windows", { osRelease: () => "10.0.18363" }, "Windows"],
@@ -481,7 +512,7 @@ describe("refusals", () => {
     const { d, printed } = deps(over);
     expect(await runInstall(["--user-sid", SID], d)).toBe(1);
     expect(existsSync(root)).toBe(false);
-    expect(printed.join("\n")).toContain(word);
+    expect(printed.join("\n")).toContain(vn(word));
   });
 
   it("stops when not elevated", async () => {
@@ -494,7 +525,7 @@ describe("refusals", () => {
   it("explains a refused elevation", async () => {
     const { d, printed } = deps();
     expect(await runInstall(["--elevation-refused"], d)).toBe(1);
-    expect(printed.join("\n")).toContain("quyền quản trị");
+    expect(printed.join("\n")).toContain(vn("quyền quản trị"));
   });
 
   it("removes a download whose SHA-256 does not match and points at nothing", async () => {
@@ -573,8 +604,8 @@ describe("security fixes", () => {
     expect(await runInstall(["--user-sid", SID], d)).toBe(1);
     expect(win.calls.some((c) => c.cmd === "icacls" || c.input?.includes(".SetAccessControl(") === true)).toBe(false);
     expect(existsSync(join(root, ".linglot-root")) || _n.includes("no marker")).toBe(true); // nothing removed
-    expect(printed.join("\n")).toContain("không an toàn");
-    expect(printed.join("\n")).toContain("báo Tri");
+    expect(printed.join("\n")).toContain(vn("không an toàn"));
+    expect(printed.join("\n")).toContain(vn("báo Tri"));
   });
 
   it("refuses a root that is itself a junction", async () => {
@@ -595,7 +626,7 @@ describe("security fixes", () => {
     }, "junction"],
     ["a folder with planted files", (p: string): void => {
       mkdirSync(join(p, "versions"), { recursive: true });
-    }, "không trống"],
+    }, "không trống / not empty"],
   ] as const)("refuses a fresh root that turns out to be %s after creation, and writes no marker", async (_n, slip, word) => {
     const win = fakeWindows({
       hijackCreate: (p) => {
@@ -606,7 +637,7 @@ describe("security fixes", () => {
     });
     const { d, printed } = deps({ win });
     expect(await runInstall(["--user-sid", SID], d)).toBe(1);
-    expect(printed.join("\n")).toContain(word);
+    expect(printed.join("\n")).toContain(vn(word));
     expect(existsSync(join(root, ".linglot-root"))).toBe(false);
     expect(win.calls.some((c) => creates(c, join(root, "data")))).toBe(false);
   });
@@ -621,7 +652,7 @@ describe("security fixes", () => {
     expect(existsSync(join(root, ".linglot-root"))).toBe(false);
     const second = deps();
     expect(await runInstall(["--user-sid", SID], second.d)).toBe(1);
-    expect(second.printed.join("\n")).toContain("không có dấu");
+    expect(second.printed.join("\n")).toContain(vn("không có dấu"));
   });
 
   it.each([
@@ -641,7 +672,7 @@ describe("security fixes", () => {
     const { d, printed } = deps({ win, answers: [GEMINI] });
     expect(await runInstall(["--user-sid", SID], d)).toBe(1);
     expect(planted).toBe(true);
-    expect(printed.join("\n")).toContain("đã bị thay đổi");
+    expect(printed.join("\n")).toContain(vn("đã bị thay đổi"));
     expect(untouched()).toBe(true);
     expect(win.state.installed).toBe(0);
   });
@@ -650,12 +681,12 @@ describe("security fixes", () => {
     mkdirSync(join(root, "planted"), { recursive: true }); // someone else made it first: not ours
     const first = deps();
     expect(await runInstall(["--user-sid", SID], first.d)).toBe(1);
-    expect(first.printed.join("\n")).toContain("không an toàn");
+    expect(first.printed.join("\n")).toContain(vn("không an toàn"));
     expect(existsSync(join(root, "data"))).toBe(false);
 
     const second = deps();
     expect(await runInstall(["--user-sid", SID], second.d)).toBe(1);
-    expect(second.printed.join("\n")).toContain("không an toàn");
+    expect(second.printed.join("\n")).toContain(vn("không an toàn"));
 
     const declined = deps({ typed: ["khong"] });
     expect(await runInstall(["--user-sid", SID, "--reset-untrusted-root"], declined.d)).toBe(1);
@@ -711,7 +742,7 @@ describe("security fixes", () => {
     const squatted = deps({ whoami: () => Promise.resolve("0".repeat(64)) });
     expect(await runInstall(["--user-sid", SID], squatted.d)).toBe(0);
     expect(squatted.win.calls.some((c) => c.cmd === "explorer.exe")).toBe(false);
-    expect(squatted.printed.join("\n")).toContain("CẢNH BÁO");
+    expect(squatted.printed.join("\n")).toContain(vn("CẢNH BÁO"));
     const silent = deps({ whoami: () => Promise.resolve(undefined) });
     expect(await runInstall(["--user-sid", SID], silent.d)).toBe(0);
     expect(silent.win.calls.some((c) => c.cmd === "explorer.exe")).toBe(false);
@@ -722,7 +753,7 @@ describe("security fixes", () => {
     expect(await runInstall(["--user-sid", SID], squatted.d)).toBe(0);
     expect(readdirSync(desktop)).toEqual([]);
     expect(squatted.printed.join("\n")).toContain("No icons were made");
-    expect(squatted.printed.join("\n")).not.toContain("Cài đặt xong.");
+    expect(squatted.printed.join("\n")).not.toContain(vn("Cài đặt xong."));
   });
 
   it("moves the admin page to the next free port when another program holds 47800, before the service starts", async () => {
@@ -733,7 +764,7 @@ describe("security fixes", () => {
     expect(readFileSync(join(data(), "config", "machine.yaml"), "utf8")).toMatch(/^adminPort: 47802$/m);
     expect(askedPort).toBe(47802);
     expect(readFileSync(join(desktop, "Bảng điều khiển Linglot.url"), "utf8")).toContain("http://127.0.0.1:47802/");
-    expect(printed.join("\n")).toContain("Bảng điều khiển dùng cổng 47802");
+    expect(printed.join("\n")).toContain(vn("Bảng điều khiển dùng cổng 47802"));
   });
 
   it("shows the reason the bot wrote to health.json and does not say done, when the bot cannot start", async () => {
@@ -744,11 +775,11 @@ describe("security fixes", () => {
     };
     expect(await runInstall(["--user-sid", SID], d)).toBe(1);
     const screen = printed.join("\n");
-    expect(screen).toContain("Đang chờ bot khởi động");
-    expect(screen).toContain("Cơ sở dữ liệu bị lỗi");
+    expect(screen).toContain(vn("Đang chờ bot khởi động"));
+    expect(screen).toContain(vn("Cơ sở dữ liệu bị lỗi"));
     expect(screen).toContain("The database is damaged");
-    expect(screen).toContain("Cài đặt chưa xong: bot không khởi động được");
-    expect(screen).not.toContain("Cài đặt xong.");
+    expect(screen).toContain(vn("bot không khởi động được (lý do ở trên)"));
+    expect(screen).not.toContain(vn("Cài đặt xong."));
   });
 
   it("ignores a failed health.json older than this run's start, and never says plain done when nothing answered", async () => {
@@ -759,9 +790,9 @@ describe("security fixes", () => {
     };
     expect(await runInstall(["--user-sid", SID], d)).toBe(0);
     const screen = printed.join("\n");
-    expect(screen).not.toContain("lỗi cũ");
-    expect(screen).toContain("bot chưa trả lời");
-    expect(screen).not.toContain("Cài đặt xong.");
+    expect(screen).not.toContain(vn("lỗi cũ"));
+    expect(screen).toContain(vn("bot chưa trả lời"));
+    expect(screen).not.toContain(vn("Cài đặt xong."));
   });
 
   it("a repair says not to close the window, schedules a restart before stopping, and removes it once the service runs", async () => {
@@ -782,9 +813,9 @@ describe("security fixes", () => {
     expect(order).toEqual(["task", "stop", "start", "untask"]);
     expect(scripts().find((x) => x.includes("Register-ScheduledTask"))).toMatch(/-UserId 'SYSTEM'[\s\S]*LinglotRestartAfterInstall/);
     const screen = again.printed.join("\n");
-    expect(screen).toContain("ĐỪNG ĐÓNG CỬA SỔ NÀY");
+    expect(screen).toContain(vn("ĐỪNG ĐÓNG CỬA SỔ NÀY"));
     expect(screen).toContain("DO NOT CLOSE THIS WINDOW");
-    expect(screen.indexOf("ĐỪNG ĐÓNG")).toBeLessThan(screen.indexOf("[6/9]"));
+    expect(screen.indexOf(vn("ĐỪNG ĐÓNG"))).toBeLessThan(screen.indexOf(vn("[6/9]")));
     // The interrupt handler was there while the service was down, and it starts the service.
     expect(handlers).toHaveLength(1);
     expect(unregistered).toBe(1);
@@ -870,6 +901,6 @@ describe("root gate", () => {
     const gateAt = win.calls.findIndex(isGate);
     expect(gateAt).toBeGreaterThan(-1);
     expect(win.calls).toHaveLength(gateAt + 1); // nothing read or changed after the gate
-    expect(printed.join("\n")).toContain("không an toàn");
+    expect(printed.join("\n")).toContain(vn("không an toàn"));
   });
 });
