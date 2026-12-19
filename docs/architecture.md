@@ -178,14 +178,40 @@ Everything lives under `<root>\data` (`C:\Linglot\data` on the PC):
   Overrides are stored with who and why; the admin page edits only labelled fields (`page`, `confirm` with a typed
   word, or `readonly`). Machine-bound values (host kind, admin port, pinned control and test group ids, admins, test mode, backup
   copy folder) are in `config/machine.yaml`.
-- **Secrets**: `secrets.enc`, DPAPI (LocalMachine) and an ACL for SYSTEM and Administrators only. Keys: the AI key,
-  Telegram token and chat id, an optional healthchecks URL, the Google service account.
+- **Secrets**: on Windows `secrets.enc`, DPAPI (LocalMachine) and an ACL for SYSTEM and Administrators only; on Linux
+  `secrets.json` with AES-256-GCM, the key from `LINGLOT_SECRETS_KEY` or `config/secrets.key` (mode 0600; a key file in
+  the same volume only protects a secrets file copied alone, the env key keeps it out of the volume but must not be
+  lost). Keys: the AI key, Telegram token and chat id, an optional healthchecks URL, the Google service account.
+  Secrets, their key, the admin token and the dashboard password are never packed into a backup or restored over.
 - **Backups**: nightly at 02:30 without secrets, integrity-checked, optional encrypted copy to another folder,
   newest 30 kept. "Chuyển máy" moves a whole install.
 - **Logs**: daily files under `logs/`, 90 days. Never message text, names or tokens: only listed event fields are
   logged and a sanitiser redacts the rest. Archive kept 365 days, media 120.
 - **Alerts**: to Tri by Telegram and e-mail, and in the morning summary; critical ones also wait in `alerts/pending` when the database is
   down. `health.json` carries the heartbeat the launcher watches.
+
+## 8a. Dashboard access and first-run setup
+
+The dashboard (`packages/admin`) listens on `127.0.0.1:47800` by default. A browser signs in with the dashboard
+password (scrypt, `config/admin-password`), getting a 30-day `HttpOnly; SameSite=Strict` session cookie (`Secure` over
+https) whose CSRF value is bound to that session; changing the password ends every session. The desktop icon's token
+link still works, but only from the machine itself (socket and Host both loopback), so an install is never locked out.
+Sign-in limits, the chosen trade-off: password attempts share one token bucket (30 a minute, a burst of 10) and each
+address (IPv6 by /64) has its own exponential backoff; during a flood the owner may have to reset instead. A forgotten
+password is reset with a one-time code printed by `bot.mjs admin reset-password`, entered on a page that answers only
+on the machine itself; on a server `admin set-password` sets one directly. While no control group is chosen, `/`
+opens `/thiet-lap`, one page with four steps (Zalo QR, control group and first management, optional Telegram alerts,
+optional password), reachable again from Cài đặt.
+
+## 8b. Running on a server
+
+The same bundle runs in Docker (`Dockerfile`, `docker-compose.yml`): `node:24-slim`, user `node`, one volume `/data`,
+`HEALTHCHECK` on `/healthz`. Environment variables override `machine.yaml` (`LINGLOT_HOST=linux-docker`,
+`LINGLOT_ADMIN_HOST`, `LINGLOT_ADMIN_PORT`, `LINGLOT_ADMIN_HOSTS`, `LINGLOT_TRUSTED_PROXIES`). The page binds beyond
+loopback only once a password is stored (else it stays on 127.0.0.1 and raises an alert); `LINGLOT_ADMIN_PASSWORD` sets
+the first one. Access from elsewhere goes through a reverse proxy with HTTPS. There is no launcher: the in-app updater is
+off and the Maintenance page says to build or pull a new image; migrations run at start. CI builds the image, runs
+`self-test` inside it and starts it once on a fresh volume.
 
 ## 9. Update and release flow
 
