@@ -315,6 +315,12 @@ Details: [how Vinh behaves](../design/2026-12-19-vinh-conduct.md).
   class group, gets a gentle "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
 - **Parents and students**: their messages are not commands. A message about fees, refunds, complaints, or heated words
   in a family group gets no answer from Vinh; an alert asks a person to reply. #A/#G codes never appear in family groups.
+- **The switch that lets Vinh answer parents** (Phase 2): Settings, "Let Vinh answer parents and students in main,
+  private and 1-1 groups", off by default, type CHANGE to switch it. Turn it on only once the draft answers look right.
+  When on: in a confirmed private group, a parent's untagged question is answered after 10 minutes if no teacher has
+  answered (scope "qa", the minutes can be changed); a message about fees, policy (changing class, deferring) or heated
+  words just after Vinh answered gets one line, "Dạ em đã báo cô phụ trách liên hệ anh/chị ngay ạ.", and a person takes
+  it from there. Switching it off makes Vinh silent again in every family group at once.
 - **Tone**: easy-going with staff; polite and professional with parents; firm with students, with a light tease now and
   then, never about grades or weaknesses in front of others.
 

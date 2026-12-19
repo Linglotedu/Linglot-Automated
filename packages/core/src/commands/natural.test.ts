@@ -20,6 +20,7 @@ const ACTIONS: Record<string, ActionInfo> = {
   "c.stop": { id: "c.stop", args: z.object({ nonce }), noConfirm: true },
   "c.ping": { id: "c.ping", args: z.object({}), readOnly: true },
   "c.refuse": { id: "c.refuse", args: z.object({ nonce }), readOnly: true, noConfirm: true },
+  "f.absence": { id: "f.absence", args: z.object({ nonce }), noConfirm: true, family: "notice" },
 };
 const INTENTS: Record<string, IntentInfo> = {
   "c.status": { label: { vi: "Trạng thái", en: "Status" }, example: { vi: "trạng thái", en: "status" }, triggers: [] },
@@ -37,6 +38,7 @@ const ALL: ActionSummary[] = [
   { id: "c.stop", feature: "c", noConfirm: true },
   { id: "c.ping", feature: "c", readOnly: true },
   { id: "c.refuse", feature: "c", hidden: true, noConfirm: true, readOnly: true },
+  { id: "f.absence", feature: "f", noConfirm: true, family: "notice" },
 ];
 
 /** A scripted AI client: answers every extract with `reply` (or throws it), and keeps what it was given. */
@@ -190,6 +192,23 @@ describe("NaturalResolver: thresholds and side effects", () => {
     expect(await named({ kind: "clarify", confidence: 0.3 }, true, "strict")).toEqual({ kind: "clarify" });
     // A tag or a direct message needs no judgement.
     expect(await named(act("c.status", 0.9), false, "direct")).toMatchObject({ kind: "run" });
+  });
+
+  it("answers an untagged family question only with a sure tool that runs without a read-back", async () => {
+    const family = (reply: Record<string, unknown>, addressed: boolean | null = true) => setup({ ...reply, addressed }).resolve("con em còn thiếu bài gì ạ", ALL, "family");
+    expect(await family(act("c.status", 0.9))).toMatchObject({ kind: "run", action: "c.status" });
+    expect(await family(act("f.absence", 0.9))).toMatchObject({ kind: "run", action: "f.absence" });
+    // Family members talking to each other, an unsure guess, a read-back or a clarify: nothing.
+    expect(await family(act("c.status", 0.9), false)).toEqual({ kind: "none" });
+    expect(await family(act("c.status", 0.7))).toEqual({ kind: "none" });
+    expect(await family(act("f.absence", 0.7))).toEqual({ kind: "none" });
+    expect(await family(act("c.stop", 0.99))).toEqual({ kind: "none" });
+    expect(await family({ kind: "clarify", confidence: 0.3 })).toEqual({ kind: "none" });
+    expect(await family({ kind: "human", confidence: 0.9 })).toEqual({ kind: "human" });
+  });
+
+  it("runs a family notice on a sure guess, like a read-only command", async () => {
+    expect(await setup(act("f.absence", 0.9)).resolve("tối nay cháu ốm xin nghỉ ạ")).toMatchObject({ kind: "run", action: "f.absence" });
   });
 
   it("hands a sincere 'is this automated?' to a person when it was aimed at the account", async () => {

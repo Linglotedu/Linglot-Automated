@@ -42,6 +42,46 @@ describe("the access table", () => {
     expect(placeVerdict(rank, place, reach)).toBe(verdict);
   });
 
+  it("lets parents, students and unknown members use family tools in their own confirmed threads only", () => {
+    const mapped = { mapped: true };
+    const read = { family: "read" as const };
+    const wide = { family: "read" as const, classWide: true };
+    const notice = { family: "notice" as const };
+    for (const rank of ["parent", "student", "unknown"] as Rank[]) {
+      expect(placeVerdict(rank, "private", "read", read, mapped)).toBe("run");
+      expect(placeVerdict(rank, "one_to_one", "thread", notice, mapped)).toBe("run");
+      // a class main group: class facts only
+      expect(placeVerdict(rank, "main", "read", wide, mapped)).toBe("run");
+      expect(placeVerdict(rank, "main", "read", read, mapped)).toBe("silent");
+      expect(placeVerdict(rank, "main", "thread", notice, mapped)).toBe("silent");
+      // an unconfirmed group, a DM and the internal groups: as without the layer
+      expect(placeVerdict(rank, "private", "read", read)).toBe("silent");
+      expect(placeVerdict(rank, "unknown", "read", read, mapped)).toBe("silent");
+      expect(placeVerdict(rank, "dm", "read", read, mapped)).toBe("silent");
+      expect(placeVerdict(rank, "control", "read", read, mapped)).toBe("refuse");
+      // a tool that is not for families stays silent
+      expect(placeVerdict(rank, "private", "read", {}, mapped)).toBe("silent");
+    }
+    // staff keep their own row for family tools (a read in a family group goes by DM)
+    expect(placeVerdict("gv", "private", "read", read, mapped)).toBe("private");
+  });
+
+  it("runs a staff thread request quietly in their own class's threads, and redirects it elsewhere", () => {
+    const quiet = { quietInThread: true };
+    const own = { mapped: true, ownClass: true };
+    for (const place of ["private", "one_to_one", "main"] as Place[]) {
+      expect(placeVerdict("gv", place, "thread", quiet, own)).toBe("run");
+      expect(placeVerdict("ta", place, "thread", quiet, own)).toBe("run");
+      expect(placeVerdict("gv", place, "thread", quiet, { mapped: true, ownClass: false })).toBe("redirect");
+      expect(placeVerdict("gv", place, "thread", quiet, { ownClass: true })).toBe("redirect");
+      expect(placeVerdict("gv", place, "class", quiet, own)).toBe("redirect");
+      expect(placeVerdict("gv", place, "thread", {}, own)).toBe("redirect");
+    }
+    expect(placeVerdict("staff", "private", "thread", quiet, own)).toBe("silent"); // above the read-only ceiling
+    expect(placeVerdict("parent", "private", "thread", quiet, own)).toBe("silent");
+    expect(placeVerdict("bql", "private", "thread", quiet, own)).toBe("private");
+  });
+
   it("never refuses or redirects management, wherever they write", () => {
     for (const place of ["dm", "control", "test", "staff", "main", "private", "one_to_one", "unknown"] as Place[]) {
       for (const reach of ["read", "thread", "class", "multi", "system"] as Reach[]) {

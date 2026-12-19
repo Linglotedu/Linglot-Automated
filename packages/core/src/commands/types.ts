@@ -35,6 +35,10 @@ export type ActionResult = { messageVi?: string; messageEn?: string; data?: unkn
 export type ActionSummary = {
   id: string; feature: string; descriptionVi?: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean; readOnly?: boolean;
   reach?: Reach;
+  /** The access table's flags (ActionDef.family, classWide, quietInThread). */
+  family?: "read" | "notice";
+  classWide?: boolean;
+  quietInThread?: boolean;
 };
 
 export function actorOf(r: Requester): string {
@@ -54,4 +58,6 @@ export type ActionInfo = {
   examples?: Bi[];
   /** An approval (#A) is asked before it runs, in every mode. */
   needsApproval?: boolean;
+  /** A family tool (ActionDef.family): a "notice" runs on a sure guess like a read-only action. */
+  family?: "read" | "notice";
 };

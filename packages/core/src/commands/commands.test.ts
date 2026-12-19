@@ -93,6 +93,20 @@ const cmd = (args: unknown, requester: Requester = { kind: "scheduler" }) => ({ 
 describe("CommandBus", () => {
   beforeEach(() => { runs = 0; bus.register(greet()); });
 
+  it("refuses a family tool that could show a read-back or an approval, or reach past its thread", () => {
+    const base = { feature: "f", args: z.object({}), permission: ["everyone" as const], idempotencyKey: () => "k", run: () => Promise.resolve({}) };
+    expect(() => bus.register(defineAction({ ...base, id: "f.a", family: "notice" }))).toThrow(/noConfirm/);
+    expect(() => bus.register(defineAction({ ...base, id: "f.b", family: "notice", noConfirm: true, requiresApproval: { role: "bql" } }))).toThrow(/noConfirm/);
+    expect(() => bus.register(defineAction({ ...base, id: "f.c", family: "read", noConfirm: true }))).toThrow(/readOnly/);
+    expect(() => bus.register(defineAction({ ...base, id: "f.d", family: "notice", noConfirm: true, reach: "class" }))).toThrow(/thread/);
+    expect(() => bus.register(defineAction({ ...base, id: "f.e", family: "notice", noConfirm: true, reach: "thread", classWide: true }))).toThrow(/classWide/);
+    expect(() => bus.register(defineAction({ ...base, id: "f.f", noConfirm: true, quietInThread: true }))).toThrow(/quietInThread/);
+    bus.register(defineAction({ ...base, id: "f.ok", family: "notice", noConfirm: true, reach: "thread" }));
+    bus.register(defineAction({ ...base, id: "f.wide", family: "read", classWide: true, readOnly: true, noConfirm: true }));
+    expect(bus.summaries(person("stranger")).find((a) => a.id === "f.wide")).toMatchObject({ family: "read", classWide: true, reach: "read" });
+    expect(bus.info("f.ok")).toMatchObject({ family: "notice" });
+  });
+
   it("rejects invalid args with a Vietnamese message", async () => {
     const o = await bus.run(cmd({ name: "" }));
     expect(o.status).toBe("invalid");

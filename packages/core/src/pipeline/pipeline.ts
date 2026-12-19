@@ -6,9 +6,9 @@ import type { CommandBus } from "../commands/bus.js";
 import type { FuzzyThresholds, IntentResolver, IntentSuggestion } from "../commands/intent.js";
 import type { AddressMode, NaturalInput, NaturalOutcome } from "../commands/natural.js";
 import type { ActionSummary } from "../commands/types.js";
-import { isFamilyPlace, placeVerdict, rankOf, type Rank, type Reach } from "../commands/access.js";
+import { isFamilyPlace, isFamilyRank, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
 import { toneFor } from "../i18n/tone.js";
-import { needsHuman } from "./conduct.js";
+import { humanTopic, type HumanTopic } from "./conduct.js";
 import { foldVi } from "../time/normalize-vi.js";
 import type { Requester } from "../commands/types.js";
 import type { Directory, GroupRecord } from "../directory/directory.js";
@@ -23,11 +23,12 @@ import type { Logger } from "../log/logger.js";
 import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
 import type { OutboxSettings } from "../outbox/settings.js";
 import type { SettingsRegistry } from "../settings/settings.js";
-import type { ArchiveSettings, PipelineSettings } from "./settings.js";
+import { vnParts } from "../time/vn-time.js";
+import { FAMILY_REPLY_KINDS, replyKindsOf, type ArchiveSettings, type PipelineSettings, type QaSettings } from "./settings.js";
 import { isExplicit, leadingName, relevance, stripLeadingName, threadClassOf, type Pinned, type ThreadClass } from "./relevance.js";
 
 export type PipelineDeps = {
-  archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount">>;
+  archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount" | "lastSentByAccount">>;
   /** `memberRole` (optional): a person's role in a family group (parent, student), for the access table. */
   directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf"> & Partial<Pick<Directory, "memberRole">>;
   events: Pick<EventBus<CoreEvents>, "emit">;
@@ -41,7 +42,8 @@ export type PipelineDeps = {
   resolver: IntentResolver;
   /** Rules-only resolver for messages nobody addressed in the control and test groups. It must never call an AI. */
   probe: IntentResolver;
-  outbox: { enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult };
+  /** `cancelWaiting` (optional) withdraws a queued answer to a family when staff wrote in the thread first. */
+  outbox: { enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult; cancelWaiting?(threadId: string, keyPrefix: string, reason: string): number };
   settings: Pick<SettingsRegistry, "effective">;
   /** The bot's own Zalo id (the channel's account). */
   meId: () => string | undefined;
@@ -108,6 +110,12 @@ const NO_CONTENT = new Set(["ok", "oke", "okay"]);
 const CLOSED_REPLY_MS = 60 * 60_000;
 /** After the person behind the account typed in a thread, the automated side keeps out of it this long. */
 const HUMAN_WINDOW_MS = 10 * 60_000;
+/** The account spoke in a thread this recently: it is in the exchange, so heat there gets the holding line. */
+const IN_EXCHANGE_MS = 30 * 60_000;
+/** Idempotency key prefix of an answer to an untagged family question, queued and withdrawn when staff answer first. */
+const FAMILY_ANSWER = "family-answer";
+/** The thread classes of a family's own threads, where untagged questions are for the centre. */
+const FAMILY_THREADS: readonly ThreadClass[] = ["private", "one_to_one"];
 
 /** True when one of the names stands as a whole word anywhere in the text (folded: "vinh", "Vịnh" are not told apart). */
 export function namesIn(text: string, names: string[]): boolean {
@@ -250,10 +258,15 @@ export class Pipeline {
     // 4. observers (the bus isolates each handler)
     await this.stage("observers", e, () => this.d.events.emit(e.kind === "group" ? "group.changed" : "message.received", e), true);
 
+    // A staff member wrote in a family's thread: they are answering, so a queued answer to an untagged question there
+    // is withdrawn (vinh-scenarios §11.2).
+    if (e.kind === "message" && senderIsStaff && FAMILY_THREADS.includes(cls)) this.cancelQueuedAnswers(e);
+
     // 5. intent
     if (e.kind !== "message" || !e.text) return undefined;
-    // Money, complaints and heat in a family group are for a person: the account keeps out and alerts (vinh-conduct).
-    if (isFamilyPlace(cls) && !senderIsStaff) this.conduct(e, cls, group);
+    // Money, policy, complaints and heat in a family group are for a person: the account alerts, says at most one holding
+    // line, and handles nothing else in the message (vinh-conduct).
+    if (isFamilyPlace(cls) && !senderIsStaff && this.conduct(e, cls, group)) return undefined;
     return () => this.respond(e, cls, senderIsStaff, pinned);
   }
 
@@ -298,7 +311,7 @@ export class Pipeline {
     if (!meId) return;
     // Where the account may speak. In a family group it does not (Phase 0), yet a staff member who calls Vinh there
     // still gets the etiquette: the rest goes by direct message, nothing is said in front of the families.
-    const voiced = settings.replyKinds.includes(cls);
+    const voiced = replyKindsOf(settings).includes(cls);
     if (!voiced && !(isFamilyPlace(cls) && senderIsStaff)) return;
     const persona = personaOf(this.d.settings);
     // The account answers to its own names and to the persona's ("Vinh"), wherever the name stands in the message.
@@ -311,22 +324,29 @@ export class Pipeline {
     const tagged = e.mentions.includes(meId) || e.quote?.senderId === meId;
     const named = !tagged && namesIn(e.text ?? "", names);
     const management = cls === "control" || cls === "test";
+    // The access layer: the person's rank from their Zalo id (roles, and their role in this group), never their name.
+    const member = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, e.senderId)?.role : undefined;
+    const rank = rankOf([...this.d.directory.rolesOf(e.senderId).map((r) => r.role), ...(member ? [member] : [])]);
+    // The family layer works only in a group whose kind and class a person confirmed (M23).
+    const mapped = group?.confirmed === true && group.classId !== undefined;
+    const facts: PlaceFacts = { mapped, ownClass: mapped && this.d.directory.rolesOf(e.senderId).some((r) => r.classId === group?.classId) };
     // How the message reached the account. A tag, a reply to it or a staff DM is for it; a message with the name may be
     // (the model judges: "Vinh ơi check giúp" is, "Vinh hôm nay mưa" is the city); untagged control-room talk rarely is.
-    // A DM counts only from staff (relevance says so); anyone else's DM is not answered.
+    // A DM counts only from staff (relevance says so); anyone else's DM is not answered. In a family's own private or
+    // 1-1 group, a family member's untagged question is for the centre (answered later unless staff answer first).
+    const familyAsk = voiced && mapped && FAMILY_THREADS.includes(cls) && !senderIsStaff && isFamilyRank(rank);
     const mode: AddressMode | undefined =
       cls === "dm" ? (level === "addressed" ? "direct" : undefined)
-        : tagged ? "direct" : named ? (management || cls === "staff" ? "named" : "strict") : management ? "quiet" : undefined;
+        : tagged ? "direct" : named ? (management || cls === "staff" ? "named" : "strict") : management ? "quiet" : familyAsk ? "family" : undefined;
     // Elsewhere an untagged message without the name is not for the account at all.
     if (level === "observe" && mode === undefined) return;
 
     const requester: Requester = { kind: "person", zaloId: e.senderId, threadId: e.threadId };
-    // The access layer: the person's rank from their Zalo id (roles, and their role in this group), never their name.
-    const member = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, e.senderId)?.role : undefined;
-    const rank = rankOf([...this.d.directory.rolesOf(e.senderId).map((r) => r.role), ...(member ? [member] : [])]);
     // Actions for anyone (a polite refusal) answer only a message meant for the account, or someone it knows.
     const known = level === "addressed" || this.d.directory.rolesOf(e.senderId).length > 0;
-    const allowed = this.d.commands.summaries(requester).filter((a) => known || !a.addressedOnly);
+    let allowed = this.d.commands.summaries(requester).filter((a) => known || !a.addressedOnly);
+    // A family member in a family place is offered only what runs for them here (family tools); the rest is silence.
+    if (isFamilyPlace(cls) && isFamilyRank(rank)) allowed = allowed.filter((a) => placeVerdict(rank, cls, a.reach ?? "multi", a, facts) === "run");
     const text = stripLeadingName(e.text ?? "", me.names);
 
     // "đúng" / "correct" to this person's open "Did you mean…?" in this thread runs the command it named (through the bus,
@@ -354,7 +374,8 @@ export class Pipeline {
     // A message that only contains the name, and untagged control-room talk, get none: most of it is answered by silence.
     let stopTyping: (() => void) | undefined;
     const startTyping = (): void => {
-      if (stopTyping === undefined && !humanHere) stopTyping = this.d.typing?.start(e.threadId, e.threadKind) ?? (() => undefined);
+      // An untagged family question is answered minutes later, if at all: no bubble now.
+      if (stopTyping === undefined && !humanHere && mode !== "family") stopTyping = this.d.typing?.start(e.threadId, e.threadKind) ?? (() => undefined);
     };
     if (mode === "direct" || confirmed) startTyping();
     try {
@@ -362,7 +383,7 @@ export class Pipeline {
       // starting with the persona's name ("Vinh …", also a city) gets at most a "Did you mean…?".
       const lead = leadingName(e.text, me.names);
       const accountLead = lead !== undefined && lead !== foldVi(persona.name);
-      await this.answer({ e, text, cls, level, explicit, requester, allowed, names: me.names, confirmed, mode, humanHere, group, persona: persona.name, accountLead, startTyping, rank, voiced });
+      await this.answer({ e, text, cls, level, explicit, requester, allowed, names: me.names, confirmed, mode, humanHere, group, persona: persona.name, accountLead, startTyping, rank, voiced, facts });
     } finally {
       stopTyping?.();
     }
@@ -401,8 +422,9 @@ export class Pipeline {
     /** Shows the typing bubble once a reply is sure to follow (a rule matched, or the AI found something to say). */
     startTyping: () => void;
     rank: Rank;
-    /** The account may speak in this thread (`pipeline.replyKinds`). */
+    /** The account may speak in this thread (`pipeline.replyKinds`, with the family switch). */
     voiced: boolean;
+    facts: PlaceFacts;
   }): Promise<void> {
     const { e, text, cls, level, requester, allowed } = o;
     // While the person behind the account handles the thread, only a read-only command in the control group runs.
@@ -415,7 +437,10 @@ export class Pipeline {
       if (!mayRun(action)) return;
       o.startTyping();
       const outcome = await this.d.commands.run({ action, args, requester, reason });
-      if (outcome.messageVi) this.reply(e, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi }, "reply");
+      if (!outcome.messageVi) return;
+      const said = { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi };
+      if (isFamilyPlace(cls)) this.familyReply(o, allowed.find((x) => x.id === action), said);
+      else this.reply(e, said, "reply");
     };
     if (o.confirmed) return run(o.confirmed.action, o.confirmed.args, `suggestion confirmed by message ${e.msgId}`);
 
@@ -452,12 +477,12 @@ export class Pipeline {
    * privately, sent to the shared group, refused or left in silence); false when it runs here as usual.
    */
   private etiquette(
-    o: { e: IncomingEvent; cls: ThreadClass; allowed: ActionSummary[]; rank: Rank; voiced: boolean; group: GroupRecord | null },
+    o: { e: IncomingEvent; cls: ThreadClass; allowed: ActionSummary[]; rank: Rank; voiced: boolean; group: GroupRecord | null; facts: PlaceFacts },
     action: string, args: unknown, how: { command: string | Bi; readBack?: "strict" | "ask" },
   ): boolean {
     const a = o.allowed.find((x) => x.id === action);
     const reach: Reach = a?.reach ?? "multi";
-    const verdict = placeVerdict(o.rank, o.cls, reach);
+    const verdict = placeVerdict(o.rank, o.cls, reach, a ?? {}, o.facts);
     if (verdict !== "run") this.d.log.info({ action, rank: o.rank, place: o.cls, reach, verdict }, "access: not handled here");
     switch (verdict) {
       case "run":
@@ -465,8 +490,8 @@ export class Pipeline {
       case "silent":
         return true;
       case "refuse":
-        // A read-only reply meant for anyone (the polite refusal itself) still answers.
-        if (a?.readOnly === true && a.noConfirm === true) return false;
+        // A read-only reply meant for anyone (the polite refusal itself) still answers; a family tool outside its places does not.
+        if (a?.readOnly === true && a.noConfirm === true && a.family === undefined) return false;
         this.reply(o.e, this.core("access-refuse", {}), "refuse");
         return true;
       case "redirect":
@@ -512,15 +537,20 @@ export class Pipeline {
     else this.sendTo(o.e.senderId, "user", text, `etiquette:${o.e.msgId}`, reader);
   }
 
-  /** Raises an alert for a family-group message a person must answer (money, a complaint, heat). Silent in the group. */
-  private conduct(e: IncomingEvent, cls: ThreadClass, group: GroupRecord | null): void {
+  /**
+   * A family-group message a person must answer (money, policy, a complaint, heat): an alert, and at most the holding
+   * line. True when the message was handed to a person this way (nothing else then handles it).
+   */
+  private conduct(e: IncomingEvent, cls: ThreadClass, group: GroupRecord | null): boolean {
     const text = e.text ?? "";
     const where = group?.name ?? e.threadId;
     if (asksIfAutomated(text) && (e.mentions.length > 0 || e.quote !== undefined)) {
       this.handToHuman(e, cls, group, personaOf(this.d.settings).name);
-      return;
+      return true;
     }
-    if (!needsHuman(text)) return;
+    const topic = humanTopic(text);
+    if (topic === undefined) return false;
+    this.holdingLine(e, cls, group, topic);
     this.d.log.info({ threadId: e.threadId }, "family message left to a person (money, complaint or heat)");
     this.d.events
       .emit("alert.raised", {
@@ -531,6 +561,54 @@ export class Pipeline {
         detailEn: `Group ${where}: a message about fees, a refund, a complaint or heated words. The account did not answer; please read it and reply in person.`,
       })
       .catch(() => undefined);
+    return true;
+  }
+
+  /**
+   * The holding line (setting `qa.holdingLine`): one fixed line in a family's private or 1-1 group, so silence does not
+   * read as broken, for fees and policy always, and for complaints and heat only when the account spoke in the thread in
+   * the last 30 minutes. Main groups stay silent. Only where the account may speak, in a confirmed group, while nobody
+   * types on the account there, and once per thread a day.
+   */
+  private holdingLine(e: IncomingEvent, cls: ThreadClass, group: GroupRecord | null, topic: HumanTopic): void {
+    if (!FAMILY_THREADS.includes(cls) || group?.confirmed !== true || group.classId === undefined) return;
+    if (!replyKindsOf(this.d.settings.effective<PipelineSettings>("pipeline")).includes(cls)) return;
+    if (!this.d.settings.effective<QaSettings>("qa", group.classId).holdingLine || this.humanActive(e.threadId)) return;
+    const now = this.d.clock.now();
+    const spoke = this.d.archive.lastSentByAccount?.(e.threadId);
+    const inExchange = spoke !== undefined && now.getTime() - spoke.getTime() <= IN_EXCHANGE_MS;
+    if (topic !== "fees" && topic !== "policy" && !inExchange) return;
+    const p = vnParts(now);
+    const member = this.d.directory.memberRole?.(e.threadId, e.senderId)?.role;
+    this.sendTo(e.threadId, e.threadKind, this.core("holding-line", {}), `holding:${e.threadId}:${p.y}-${p.m}-${p.d}`, { audience: member === "hs" ? "student" : "parent", zaloId: e.senderId });
+  }
+
+  /** Withdraws the answers still waiting for this family thread (queued, or drafts in trial mode): staff answered first. */
+  private cancelQueuedAnswers(e: IncomingEvent): void {
+    const n = this.d.outbox.cancelWaiting?.(e.threadId, `${FAMILY_ANSWER}:`, `staff wrote in the thread first (message ${e.msgId})`) ?? 0;
+    if (n > 0) this.d.log.info({ threadId: e.threadId, cancelled: n }, "queued family answer withdrawn: staff answered first");
+  }
+
+  /**
+   * An action's reply in a family place: only where the account may speak there (`pipeline.replyKinds`, the family
+   * switch) and in a main, private or 1-1 group, under the action's own feature (its mode decides: a draft in trial
+   * mode). An untagged family question is answered after `qa.pgAnswerAfterMinutes`, withdrawn if staff write first.
+   */
+  private familyReply(o: { e: IncomingEvent; cls: ThreadClass; voiced: boolean; rank: Rank; mode: AddressMode | undefined; group: GroupRecord | null }, a: ActionSummary | undefined, text: Bi): void {
+    const { e } = o;
+    if (!o.voiced || !(FAMILY_REPLY_KINDS as readonly ThreadClass[]).includes(o.cls)) return;
+    const delayed = o.mode === "family";
+    const minutes = delayed ? this.d.settings.effective<QaSettings>("qa", o.group?.classId).pgAnswerAfterMinutes : 0;
+    const key = `${delayed ? FAMILY_ANSWER : "reply"}:${e.msgId}`;
+    // A family member reads their own answer; a staff member's quiet request is read by the family (the default).
+    const reader = isFamilyRank(o.rank) ? { reader: { audience: (o.rank === "student" ? "student" : "parent") as ToneAudience, zaloId: e.senderId } } : {};
+    this.d.outbox.enqueue(
+      { threadId: e.threadId, threadKind: e.threadKind, text: text.vi, textEn: text.en },
+      {
+        priority: 1, idempotencyKey: key, feature: a?.feature ?? "core-pipeline", correlationId: `msg:${e.msgId}`,
+        ...(minutes > 0 ? { notBefore: new Date(this.d.clock.now().getTime() + minutes * 60_000) } : {}), ...reader,
+      },
+    );
   }
 
   /**
@@ -542,11 +620,13 @@ export class Pipeline {
    */
   private async tryNatural(
     e: IncomingEvent, requester: Requester, cls: ThreadClass, allowed: ActionSummary[], mode: AddressMode,
-    o: { e: IncomingEvent; cls: ThreadClass; names: string[]; persona: string; explicit: boolean; humanHere: boolean; rank: Rank; voiced: boolean; group: GroupRecord | null },
+    o: { e: IncomingEvent; cls: ThreadClass; names: string[]; persona: string; explicit: boolean; humanHere: boolean; rank: Rank; voiced: boolean; group: GroupRecord | null; facts: PlaceFacts; mode: AddressMode | undefined },
     mayRun: (action: string) => boolean,
   ): Promise<"done" | "fallback"> {
     const family = isFamilyPlace(cls);
-    const roles = [...new Set(this.d.directory.rolesOf(e.senderId).map((r) => r.role))];
+    // Roles, and in a group the person's role there (a parent, a student): never a name or an id.
+    const member = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, e.senderId)?.role : undefined;
+    const roles = [...new Set([...this.d.directory.rolesOf(e.senderId).map((r) => r.role), ...(member ? [member] : [])])];
     // The model reads the whole message, name included: it judges whether the name is aimed at the person.
     const audience: ToneAudience = o.rank === "parent" ? "parent" : o.rank === "student" ? "student" : isFamilyPlace(cls) && o.rank === "unknown" ? "parent" : "staff";
     const out = await this.d.natural?.resolve({
@@ -572,7 +652,17 @@ export class Pipeline {
       const readBack = out.kind === "confirm" ? ("strict" as const) : out.kind === "ask" ? ("ask" as const) : undefined;
       if (this.etiquette({ ...o, allowed }, out.action, out.args, { command, ...(readBack ? { readBack } : {}) })) return "done";
     }
-    if (family) return "done";
+    if (family) {
+      // It runs here: a sure family tool, or a staff member's quiet request in their own class's thread (no read-back).
+      // Anything unsure is left alone: no "Did you mean…?" or read-back is ever said in front of families.
+      if (out.kind !== "run" && out.kind !== "confirm") return "done";
+      const a = allowed.find((x) => x.id === out.action);
+      if (out.kind === "confirm" && (a?.quietInThread !== true || isFamilyRank(o.rank))) return "done";
+      if (!mayRun(out.action)) return "done";
+      const outcome = await this.d.commands.run({ action: out.action, args: out.args, requester, reason: `natural-language message ${e.msgId} in a family place` });
+      if (outcome.messageVi) this.familyReply(o, a, { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi });
+      return "done";
+    }
     const key = `${e.threadId}\u0000${e.senderId}`;
     const askOpen = this.d.asks.openFor?.(e.threadId, e.senderId) === true;
     const remember = (action: string, args: unknown, strict = false): void => {

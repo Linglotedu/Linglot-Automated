@@ -202,6 +202,24 @@ export class Outbox {
     }
   }
 
+  /**
+   * Cancels every message of one thread whose idempotency key starts with `keyPrefix` and that has not gone out yet
+   * (queued, or a draft in shadow mode). Returns how many. A queued answer is withdrawn this way when a person answered first.
+   */
+  cancelWaiting(threadId: string, keyPrefix: string, reason: string): number {
+    const changed = this.db
+      .prepare(
+        `UPDATE outbox SET state = 'cancelled', reason = ?, updated_at = ?
+         WHERE thread_id = ? AND substr(idempotency_key, 1, length(?)) = ? AND state IN ('queued', 'draft')`,
+      )
+      .run(reason, this.deps.clock.now().toISOString(), threadId, keyPrefix, keyPrefix).changes;
+    if (changed > 0) {
+      this.notify();
+      this.notifyFinished();
+    }
+    return changed;
+  }
+
   get(id: string): OutboxItem | undefined {
     const row = this.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as Row | undefined;
     return row ? toItem(row) : undefined;

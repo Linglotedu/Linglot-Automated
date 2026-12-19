@@ -316,6 +316,12 @@ Chi tiết: [cách Vinh cư xử](../design/2026-12-19-vinh-conduct.md) (tiếng
 - **Phụ huynh và học viên**: tin của họ không phải lệnh. Tin về học phí, hoàn tiền, khiếu nại hay lời lẽ nặng trong
   nhóm phụ huynh: Vinh không trả lời và báo để một người trả lời trực tiếp. Mã #A/#G không bao giờ hiện trong nhóm
   phụ huynh.
+- **Công tắc cho Vinh trả lời phụ huynh** (giai đoạn 2): mục Cài đặt, "Cho Vinh trả lời phụ huynh và học viên trong
+  nhóm chính, nhóm riêng và nhóm 1-1", mặc định tắt, gõ THAY DOI để đổi. Chỉ bật khi các câu trả lời nháp đã ổn. Khi
+  bật: trong nhóm riêng đã xác nhận, câu hỏi phụ huynh không gắn thẻ Vinh trả lời sau 10 phút nếu chưa thầy cô nào
+  trả lời (mục "qa", đổi được số phút); tin về học phí, quy định (đổi lớp, bảo lưu) hay lời lẽ nặng ngay sau khi Vinh
+  vừa trả lời thì Vinh nói một câu "Dạ em đã báo cô phụ trách liên hệ anh/chị ngay ạ." rồi để người trả lời. Tắt
+  công tắc là Vinh im lặng lại ngay trong mọi nhóm phụ huynh.
 - **Giọng nói**: với nhân viên thân thiện, dễ chịu; với phụ huynh lịch sự, chuyên nghiệp; với học viên nghiêm nhưng
   thỉnh thoảng trêu nhẹ, không bao giờ chê điểm hay điểm yếu trước người khác.
 

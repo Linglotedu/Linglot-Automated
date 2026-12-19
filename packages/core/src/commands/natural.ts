@@ -48,6 +48,9 @@ export type NaturalInput = {
    * - `strict`: the same in a class or family group: only an addressed, sure command (`run` confidence) or a clarify.
    * - `quiet`: untagged talk in the control or test group: only an addressed, sure read-only command; anything that
    *   changes something, or anything less sure, is `none`, so ordinary staff chat gets no reply.
+   * - `family`: an untagged message from a parent, student or unknown member in a family's private or 1-1 group. Such a
+   *   question is for the centre even untagged; the model judges whether it is (`addressed`), and only a sure command
+   *   (`run` confidence, a family tool) or "is this automated?" passes. Talk between family members is `none`.
    */
   mode?: AddressMode;
   /** The persona's name (who the account speaks as), so the model can tell "Vinh" the person from the city. */
@@ -58,7 +61,7 @@ export type NaturalInput = {
   tone?: string;
 };
 
-export type AddressMode = "direct" | "named" | "strict" | "quiet";
+export type AddressMode = "direct" | "named" | "strict" | "quiet" | "family";
 
 export type NaturalOutcome =
   /** Read-only, sure: run it now. */
@@ -124,18 +127,21 @@ const ADDRESSING: Record<AddressMode, string> = {
   named: "not tagged; it contains the name, which may or may not be aimed at the person",
   strict: "not tagged, in a class or family group; it contains the name, which may or may not be aimed at the person",
   quiet: "untagged talk in the management's control group (usually people talking to each other)",
+  family: "not tagged, in a family's private or 1-1 group, from a parent, student or other family member: a question for the centre even without the name, unless family members are talking to each other",
 };
 
 /**
  * What a message that did not come straight to the account may get: nothing unless the model judged it aimed at the
  * account's person; then everything (named), or only a sure command or a clarify (strict), or only a sure command
- * (quiet). A sincere "is this automated?" passes whenever the message was aimed at the account.
+ * (quiet), or only a sure command that runs without a read-back (family: nothing else is ever said there). A sincere
+ * "is this automated?" passes whenever the message was aimed at the account.
  */
 export function gate(outcome: NaturalOutcome, reply: Pick<IntentReply, "addressed">, mode: AddressMode, run: number): NaturalOutcome {
   if (mode === "direct") return outcome;
   if (reply.addressed !== true) return { kind: "none" };
   if (outcome.kind === "none") return mode === "named" ? { kind: "none", addressed: true } : outcome;
   if (outcome.kind === "human" || mode === "named") return outcome;
+  if (mode === "family") return outcome.kind === "run" && outcome.confidence >= run ? outcome : { kind: "none" };
   // Untagged control-room talk may only get a read-only answer: a side effect said to a colleague ("hủy hết đi em") is
   // never read back for a 'đúng' that may be meant for someone else. The person tags or names Vinh for that.
   const sure = (outcome.kind === "run" || (outcome.kind === "confirm" && mode === "strict")) && outcome.confidence >= run;
@@ -332,7 +338,8 @@ export class NaturalResolver {
       }
     }
 
-    const safe = hit.info.readOnly === true && hit.info.noConfirm === true;
+    // A family notice (it only records and tells staff, fixed and harmless) runs on a guess like a read-only action.
+    const safe = (hit.info.readOnly === true || hit.info.family === "notice") && hit.info.noConfirm === true;
     if (safe) {
       return confidence >= s.run ? { kind: "run", action: hit.info.id, args, confidence } : { kind: "ask", action: hit.info.id, args, confidence, label: hit.label, example: hit.example ?? hit.label };
     }

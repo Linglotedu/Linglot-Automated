@@ -61,6 +61,19 @@ const small = (reach: Reach): boolean => atMost(reach, "class");
 
 const MANAGEMENT: readonly Rank[] = ["admin", "bql"];
 const STAFF: readonly Rank[] = ["chuyen_mon", "gv", "ta", "staff"];
+/** The ranks family actions are for: parents, students, and anyone else in a family's thread. */
+export const FAMILY_RANKS: readonly Rank[] = ["parent", "student", "unknown"];
+export const isFamilyRank = (r: Rank): boolean => FAMILY_RANKS.includes(r);
+/** A class's own threads, where a staff member's thread request may run quietly. */
+const THREAD_PLACES: readonly Place[] = ["main", "private", "one_to_one"];
+
+/** An action's flags the table reads besides its reach (`ActionDef.family`, `classWide`, `quietInThread`). */
+export type AccessFlags = { family?: "read" | "notice"; classWide?: boolean; quietInThread?: boolean };
+/**
+ * Facts about the thread: `mapped` when a person confirmed the group's kind and class (M23; an unconfirmed family group
+ * gets nothing from the family layer); `ownClass` when the requester holds a role in that class.
+ */
+export type PlaceFacts = { mapped?: boolean; ownClass?: boolean };
 
 /**
  * The table. Read it as: rank (management / staff / everyone else) × place × reach → verdict.
@@ -76,9 +89,20 @@ const STAFF: readonly Rank[] = ["chuyen_mon", "gv", "ta", "staff"];
  * Management may command anywhere: the place never stops them, it only decides what is said where.
  * Staff are further capped by `RANK_CEILING` (chuyên môn up to multi-group, GV and TA up to their class, other staff
  * read-only): above it `refuse` in internal places, `silent` in family places.
+ *
+ * Two layers on top, both only in a group whose mapping a person confirmed (`at.mapped`):
+ * - **Family actions** (`family: "read" | "notice"`) for parents, students and unknown members: run in a family private
+ *   group or a 1-1 group; in a class main group only a `classWide` read runs (class facts only), anything else is
+ *   silent. In a DM and the internal groups they stay as above.
+ * - **Thread requests in one's own class** (`quietInThread`, reach "thread"): staff in a main, private or 1-1 group of
+ *   a class they hold a role in (`at.ownClass`) run them there, quietly. In another class's group: redirect, as above.
  */
-export function placeVerdict(rank: Rank, place: Place, reach: Reach): Verdict {
+export function placeVerdict(rank: Rank, place: Place, reach: Reach, flags: AccessFlags = {}, at: PlaceFacts = {}): Verdict {
   const family = isFamilyPlace(place);
+  if (FAMILY_RANKS.includes(rank) && flags.family !== undefined && at.mapped === true) {
+    if (place === "private" || place === "one_to_one") return "run";
+    if (place === "main") return flags.family === "read" && flags.classWide === true ? "run" : "silent";
+  }
   const ceiling = RANK_CEILING[rank];
   if (ceiling === undefined || !atMost(reach, ceiling)) {
     if (family || (place === "dm" && ceiling === undefined)) return "silent";
@@ -91,6 +115,7 @@ export function placeVerdict(rank: Rank, place: Place, reach: Reach): Verdict {
     if (COMMAND_PLACES.includes(place)) return "run";
     if (place === "staff") return small(reach) ? "run" : "redirect";
     if (place === "dm") return reach === "read" ? "run" : "redirect";
+    if (flags.quietInThread === true && reach === "thread" && at.mapped === true && at.ownClass === true && THREAD_PLACES.includes(place)) return "run";
     return reach === "read" ? "private" : "redirect";
   }
   return family || place === "dm" ? "silent" : "refuse";

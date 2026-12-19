@@ -96,4 +96,4 @@ Each has a default from the design (docs/design/2026-12-18-feature-architecture.
 
 | # | Decision for Tri | Default until answered |
 |---|---|---|
-| T-5 | Switch Vinh on in parents' and students' groups (one switch on the dashboard, added in Phase 2) once the family answers look right in drafts | Off: family answers stay drafts |
+| T-5 | Switch Vinh on in parents' and students' groups (one switch on the dashboard: Settings, `pipeline.familyReplies`, "Cho Vinh trả lời phụ huynh và học viên…", typed word THAY DOI) once the family answers look right in drafts | Off: family answers stay drafts |

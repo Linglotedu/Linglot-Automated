@@ -99,6 +99,14 @@ export class CommandBus {
     if ((a.describeVi === undefined) !== (a.describeEn === undefined)) {
       throw new Error(`Action "${a.id}" must give describeVi and describeEn together`);
     }
+    // Family tools never show a read-back, a suggestion or an approval in front of families (vinh-conduct §1).
+    if (a.family !== undefined) {
+      if (a.noConfirm !== true || a.requiresApproval !== undefined) throw new Error(`Family action "${a.id}" must set noConfirm and may not require approval`);
+      if (a.family === "read" && a.readOnly !== true) throw new Error(`Family read "${a.id}" must be readOnly`);
+      if (!["read", "thread"].includes(reachOf(a))) throw new Error(`Family action "${a.id}" may reach no further than its thread`);
+    }
+    if (a.classWide === true && a.family !== "read") throw new Error(`Action "${a.id}": classWide is for family reads only`);
+    if (a.quietInThread === true && reachOf(a) !== "thread") throw new Error(`Action "${a.id}": quietInThread needs reach "thread"`);
     if (this.actions.has(a.id)) throw new Error(`Action "${a.id}" is already registered`);
     this.actions.set(a.id, a);
   }
@@ -110,6 +118,7 @@ export class CommandBus {
       .map((a) => ({
         id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}), ...(a.noConfirm ? { noConfirm: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), reach: reachOf(a),
+        ...(a.family ? { family: a.family } : {}), ...(a.classWide ? { classWide: true } : {}), ...(a.quietInThread ? { quietInThread: true } : {}),
       }));
   }
 
@@ -121,7 +130,7 @@ export class CommandBus {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
       ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
       ...(a.grounded ? { grounded: [...a.grounded] } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
-      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}),
+      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}),
     };
   }
 
