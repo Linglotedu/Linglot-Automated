@@ -236,6 +236,11 @@ export class SessionCalendar {
     return rows.map(toSession);
   }
 
+  /** When a Zoom link for the session was first seen. Kept on a repeat: false when the session is unknown or already has one. */
+  markZoomLink(id: string, at: Date): boolean {
+    return this.db.prepare("UPDATE p_linglot_sessions SET zoom_link_at = ? WHERE id = ? AND zoom_link_at IS NULL").run(at.toISOString(), id).changes > 0;
+  }
+
   /** The session took place (its report arrived). Only a planned session changes. */
   markHeld(id: string): void {
     this.db.prepare("UPDATE p_linglot_sessions SET status = 'held' WHERE id = ? AND status = 'planned'").run(id);

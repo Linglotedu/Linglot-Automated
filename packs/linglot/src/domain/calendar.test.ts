@@ -164,6 +164,14 @@ describe("SessionCalendar", () => {
     expect(cal.today(vnDate(2026, 12, 21, 23, 0)).map((s) => s.id)).toContain("B2.2-2026-12-21-2000");
   });
 
+  it("keeps the time a Zoom link was first seen", () => {
+    cal.generate("B2.2", "2026-12-21", 14);
+    expect(cal.markZoomLink("B2.2-2026-12-21-2000", vnDate(2026, 12, 21, 19, 40))).toBe(true);
+    expect(cal.markZoomLink("B2.2-2026-12-21-2000", vnDate(2026, 12, 21, 19, 50))).toBe(false);
+    expect(cal.markZoomLink("B2.2-2026-12-21-0000", vnDate(2026, 12, 21, 19, 50))).toBe(false);
+    expect(cal.get("B2.2-2026-12-21-2000")?.zoomLinkAt).toEqual(vnDate(2026, 12, 21, 19, 40));
+  });
+
   it("lists by time window and status", () => {
     cal.generate("B2.2", "2026-12-21", 14);
     expect(cal.list("B2.2", vnDate(2026, 12, 22), vnDate(2027, 1, 1)).map((s) => s.id)).toEqual(["B2.2-2026-12-28-2000"]);
