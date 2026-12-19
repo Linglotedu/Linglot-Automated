@@ -229,6 +229,7 @@ export const FEATURES = {
   colGroup: t("Nhóm", "Group"),
   colDraft: t("Nội dung nháp", "Draft text"),
   mediaOnly: t("(chỉ có ảnh hoặc tệp)", "(photos or files only)"),
+  reactionDraft: (emoji: string): T => t(`(thả cảm xúc ${emoji})`, `(reaction ${emoji})`),
   confirmAutoTitle: t("Xác nhận chuyển sang tự động", "Confirm switching to automatic"),
   confirmAutoHeading: (title: T): T => t(`Chuyển “${title.vi}” sang tự động?`, `Switch “${title.en}” to automatic?`),
   confirmAutoWarn: t("Ở mức tự động, bot tự gửi tin lên Zalo mà không hỏi lại.", "At the automatic level the bot sends messages to Zalo without asking again."),

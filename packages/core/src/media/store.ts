@@ -1,0 +1,150 @@
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { MAX_MEDIA_BYTES, MediaError, type AttachmentRef, type DownloadedMedia, type LocalFile } from "../channel/channel.js";
+import type { Clock } from "../time/clock.js";
+
+/** What a feature gets: a photo or file of a message, on disk. Rejects only with `MediaError`. */
+export type MediaPort = { get(ref: AttachmentRef): Promise<LocalFile> };
+
+/** How long a downloaded photo or file stays in `data/media`. */
+export const MEDIA_KEEP_DAYS = 30;
+const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+
+const EXT: Record<string, string> = {
+  "image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "image/gif": ".gif", "image/heic": ".heic",
+  "application/pdf": ".pdf", "video/mp4": ".mp4", "audio/mpeg": ".mp3", "audio/aac": ".aac", "audio/mp4": ".m4a",
+  "application/msword": ".doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
+  "application/vnd.ms-excel": ".xls", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
+  "text/plain": ".txt",
+};
+
+type Meta = { file: string; sha256: string; mime: string; bytes: number; at: string };
+
+const cleanMime = (m: string): string => m.split(";")[0]!.trim().toLowerCase() || "application/octet-stream";
+const hex = (b: Uint8Array | string): string => createHash("sha256").update(b).digest("hex");
+
+/**
+ * Photos and files of messages, downloaded once and kept under `dir` (the machine's `data/media`) for
+ * `MEDIA_KEEP_DAYS` days. A file is stored under its SHA-256 (the same photo sent twice is one file); a small
+ * `<key>.json` beside it remembers which attachment it was, so a second `get` of the same attachment reads the disk.
+ * Every failure, the channel's or the disk's, ends as a `MediaError`.
+ */
+export class MediaStore implements MediaPort {
+  private readonly inFlight = new Map<string, Promise<LocalFile>>();
+  private lastSweep = -Infinity;
+
+  constructor(
+    private readonly deps: {
+      dir: string;
+      download: (ref: AttachmentRef) => Promise<DownloadedMedia>;
+      clock: Pick<Clock, "now">;
+    },
+  ) {}
+
+  get(ref: AttachmentRef): Promise<LocalFile> {
+    const key = hex(`${ref.kind}:${ref.refId}:${ref.name ?? ""}`).slice(0, 32);
+    const running = this.inFlight.get(key);
+    if (running) return running;
+    const p = this.fetch(ref, key).finally(() => this.inFlight.delete(key));
+    this.inFlight.set(key, p);
+    return p;
+  }
+
+  /**
+   * Forgets every attachment stored more than `MEDIA_KEEP_DAYS` days ago (by the bot's clock) and deletes the files no
+   * remaining attachment uses, plus temp files a stop left behind. Returns how many files went.
+   */
+  async sweep(): Promise<number> {
+    const { dir } = this.deps;
+    if (!existsSync(dir)) return 0;
+    const cutoff = this.deps.clock.now().getTime() - MEDIA_KEEP_DAYS * DAY_MS;
+    const names = await readdir(dir);
+    const keep = new Set<string>();
+    const gone: string[] = [];
+    for (const name of names.filter((n) => n.endsWith(".json"))) {
+      const meta = await this.readMeta(join(dir, name));
+      if (meta && Date.parse(meta.at) >= cutoff) keep.add(meta.file);
+      else gone.push(name);
+    }
+    // A file with no note may be one a download is writing right now (its note comes next): only files that have sat
+    // unused for an hour (by the disk's own time) go.
+    const settled = Date.now() - HOUR_MS;
+    for (const name of names) {
+      if (name.endsWith(".json") || keep.has(name)) continue;
+      const s = await stat(join(dir, name)).catch(() => undefined);
+      if (s?.isFile() && s.mtimeMs < settled) gone.push(name);
+    }
+    let removed = 0;
+    for (const name of gone) {
+      try {
+        await rm(join(dir, name), { force: true });
+        removed++;
+      } catch {
+        // busy: the next sweep tries again
+      }
+    }
+    return removed;
+  }
+
+  private async fetch(ref: AttachmentRef, key: string): Promise<LocalFile> {
+    await this.sweepDaily();
+    const { dir } = this.deps;
+    const metaPath = join(dir, `${key}.json`);
+    try {
+      const cached = await this.cached(metaPath);
+      if (cached) return cached;
+      if (ref.size !== undefined && ref.size > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${ref.size} bytes`);
+      const got = await this.deps.download(ref);
+      if (got.bytes.byteLength > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${got.bytes.byteLength} bytes`);
+      const mime = cleanMime(got.mime);
+      const sha256 = hex(got.bytes);
+      const file = `${sha256}${EXT[mime] ?? ".bin"}`;
+      await mkdir(dir, { recursive: true });
+      const path = join(dir, file);
+      // Written beside the target and renamed: a stop half-way leaves a temp file, never a cut-off photo.
+      if (!existsSync(path)) await this.writeAtomic(path, got.bytes);
+      const meta: Meta = { file, sha256, mime, bytes: got.bytes.byteLength, at: this.deps.clock.now().toISOString() };
+      await this.writeAtomic(metaPath, JSON.stringify(meta));
+      return { path, sha256, mime, bytes: meta.bytes };
+    } catch (err) {
+      if (err instanceof MediaError) throw err;
+      throw new MediaError("failed", `Could not get the ${ref.kind}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    }
+  }
+
+  private async cached(metaPath: string): Promise<LocalFile | undefined> {
+    const meta = await this.readMeta(metaPath);
+    if (!meta) return undefined;
+    const path = join(this.deps.dir, meta.file);
+    return existsSync(path) ? { path, sha256: meta.sha256, mime: meta.mime, bytes: meta.bytes } : undefined;
+  }
+
+  /** The note of one attachment; undefined when it is missing or unreadable (then it is downloaded again). */
+  private async readMeta(path: string): Promise<Meta | undefined> {
+    if (!existsSync(path)) return undefined;
+    try {
+      const m = JSON.parse(await readFile(path, "utf8")) as Partial<Meta>;
+      return typeof m.file === "string" && typeof m.sha256 === "string" && typeof m.mime === "string" && typeof m.at === "string"
+        ? { file: m.file, sha256: m.sha256, mime: m.mime, bytes: m.bytes ?? 0, at: m.at }
+        : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async writeAtomic(path: string, data: Uint8Array | string): Promise<void> {
+    const tmp = `${path}.${process.pid}.tmp`;
+    await writeFile(tmp, data);
+    await rename(tmp, path);
+  }
+
+  private async sweepDaily(): Promise<void> {
+    const now = this.deps.clock.now().getTime();
+    if (now - this.lastSweep < DAY_MS) return;
+    this.lastSweep = now;
+    await this.sweep().catch(() => 0);
+  }
+}

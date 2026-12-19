@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChannelSendError, SignInLimit, signInLimitFile, SignInRefusedError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
+import { ChannelSendError, MAX_MEDIA_BYTES, MediaError, SignInLimit, signInLimitFile, SignInRefusedError, type ChannelStatus, type IncomingEvent } from "@linglot/core";
 import { FakeClock } from "@linglot/testkit";
 import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
@@ -1029,9 +1029,49 @@ describe("groups", () => {
     expect((await c.groupMembers("5500100")).map((m) => m.displayName)).toEqual(["Cô Hà", "", "Tri"]);
   });
 
-  it("downloadMedia is not supported yet", async () => {
-    const c = make();
-    await expect(c.downloadMedia({ kind: "photo", refId: "1" })).rejects.toBeInstanceOf(NotSupportedError);
+  describe("downloadMedia", () => {
+    const photo = { kind: "photo" as const, refId: "1", url: "https://photo.example.test/p/1.jpg" };
+    const fetchOf = (res: () => Response) => {
+      const calls: string[] = [];
+      const fetchImpl = ((u: URL) => {
+        calls.push(String(u));
+        return Promise.resolve(res());
+      }) as unknown as typeof fetch;
+      return { calls, fetchImpl };
+    };
+
+    it("returns the bytes and type Zalo serves", async () => {
+      const { calls, fetchImpl } = fetchOf(() => new Response(new Uint8Array([1, 2, 3]), { headers: { "content-type": "image/jpeg" } }));
+      const got = await make({ fetchImpl }).downloadMedia(photo);
+      expect([...got.bytes]).toEqual([1, 2, 3]);
+      expect(got.mime).toBe("image/jpeg");
+      expect(calls).toEqual([photo.url]);
+    });
+
+    it("refuses a link, a missing or non-HTTPS address and a declared size over 15 MB without fetching", async () => {
+      const { calls, fetchImpl } = fetchOf(() => new Response("x"));
+      const c = make({ fetchImpl });
+      await expect(c.downloadMedia({ kind: "link", refId: "1", url: photo.url })).rejects.toMatchObject({ name: "MediaError", reason: "unsupported" });
+      await expect(c.downloadMedia({ kind: "photo", refId: "1" })).rejects.toMatchObject({ reason: "no-link" });
+      await expect(c.downloadMedia({ ...photo, url: "http://photo.example.test/p/1.jpg" })).rejects.toMatchObject({ reason: "no-link" });
+      await expect(c.downloadMedia({ ...photo, kind: "file", size: MAX_MEDIA_BYTES + 1 })).rejects.toMatchObject({ reason: "too-large" });
+      expect(calls).toEqual([]);
+    });
+
+    it("stops reading a body that grows past 15 MB", async () => {
+      const big = new Uint8Array(MAX_MEDIA_BYTES + 10);
+      const { fetchImpl } = fetchOf(() => new Response(new Blob([big]).stream()));
+      await expect(make({ fetchImpl }).downloadMedia(photo)).rejects.toMatchObject({ reason: "too-large" });
+    });
+
+    it("turns HTTP and network failures into MediaError", async () => {
+      const answering = (status: number) => make({ fetchImpl: fetchOf(() => new Response("x", { status })).fetchImpl });
+      await expect(answering(404).downloadMedia(photo)).rejects.toBeInstanceOf(MediaError);
+      await expect(answering(404).downloadMedia(photo)).rejects.toMatchObject({ reason: "not-found" });
+      await expect(answering(503).downloadMedia(photo)).rejects.toMatchObject({ reason: "failed" });
+      const down = (() => Promise.reject(new TypeError("fetch failed"))) as unknown as typeof fetch;
+      await expect(make({ fetchImpl: down }).downloadMedia(photo)).rejects.toMatchObject({ reason: "failed" });
+    });
   });
 });
 

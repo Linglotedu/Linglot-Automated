@@ -6,7 +6,9 @@ import {
   type Clock,
   type GroupInfo,
   type IncomingEvent,
-  type LocalFile,
+  type DownloadedMedia,
+  MAX_MEDIA_BYTES,
+  MediaError,
   type MemberInfo,
   type MessageRef,
   type OutgoingMessage,
@@ -98,6 +100,10 @@ export type ZaloChannelOptions = {
   isZaloReachable?: () => Promise<boolean>;
   /** How often the session file is rewritten. Default 30 minutes. */
   sessionRefreshMs?: number;
+  /** The HTTP client for downloading photos and files (default: global fetch). */
+  fetchImpl?: typeof fetch;
+  /** How long one download may take. Default 60 seconds. */
+  downloadTimeoutMs?: number;
 };
 
 export const DEV_PRODUCTION_REASON = CHANNEL_REASONS.devProduction;
@@ -669,8 +675,62 @@ export class ZaloChannel implements Channel {
     return members;
   }
 
-  downloadMedia(att: AttachmentRef): Promise<LocalFile> {
-    return Promise.reject(new NotSupportedError(`Downloading ${att.kind} media`));
+  /**
+   * Downloads a photo, file, video or voice message from the address Zalo gave with it (HTTPS only, at most
+   * `MAX_MEDIA_BYTES`, read in pieces so a bigger one is cut off early). Read-only: it signs nothing in and sends nothing.
+   */
+  async downloadMedia(att: AttachmentRef): Promise<DownloadedMedia> {
+    if (att.kind === "link") throw new MediaError("unsupported", "A link is not downloaded");
+    if (att.url === undefined) throw new MediaError("no-link", `The ${att.kind} came without an address`);
+    let url: URL;
+    try {
+      url = new URL(att.url);
+    } catch (err) {
+      throw new MediaError("no-link", `The ${att.kind} address is not valid`, { cause: err });
+    }
+    if (url.protocol !== "https:") throw new MediaError("no-link", `The ${att.kind} address is not HTTPS`);
+    if (att.size !== undefined && att.size > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${att.kind} is ${att.size} bytes`);
+    let res: Response;
+    try {
+      res = await (this.o.fetchImpl ?? fetch)(url, { signal: AbortSignal.timeout(this.o.downloadTimeoutMs ?? 60_000) });
+    } catch (err) {
+      throw new MediaError("failed", `Download of the ${att.kind} failed: ${errName(err)}`, { cause: err });
+    }
+    if (res.status === 404 || res.status === 410) throw new MediaError("not-found", `Zalo no longer has the ${att.kind} (HTTP ${res.status})`);
+    if (!res.ok) throw new MediaError("failed", `Download of the ${att.kind} failed: HTTP ${res.status}`);
+    const declared = Number(res.headers.get("content-length") ?? NaN);
+    if (declared > MAX_MEDIA_BYTES) {
+      await res.body?.cancel().catch(() => {});
+      throw new MediaError("too-large", `The ${att.kind} is ${declared} bytes`);
+    }
+    const mime = res.headers.get("content-type") ?? "application/octet-stream";
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+      const reader = (res.body as ReadableStream<Uint8Array> | null)?.getReader();
+      if (reader) {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > MAX_MEDIA_BYTES) {
+            await reader.cancel().catch(() => {});
+            throw new MediaError("too-large", `The ${att.kind} is over ${MAX_MEDIA_BYTES} bytes`);
+          }
+          chunks.push(value);
+        }
+      }
+    } catch (err) {
+      if (err instanceof MediaError) throw err;
+      throw new MediaError("failed", `Download of the ${att.kind} broke off: ${errName(err)}`, { cause: err });
+    }
+    const bytes = new Uint8Array(total);
+    let at = 0;
+    for (const c of chunks) {
+      bytes.set(c, at);
+      at += c.byteLength;
+    }
+    return { bytes, mime };
   }
 
   private requireApi(): ZcaApiLike {
