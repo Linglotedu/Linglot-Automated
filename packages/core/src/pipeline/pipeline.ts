@@ -563,8 +563,10 @@ export class Pipeline {
     const out = await this.d.natural?.resolve({
       text: (e.text ?? "").normalize("NFC"), roles, threadKind: cls, allowed, mode, persona: o.persona, startsWithName: leadingName(e.text, o.names) !== undefined,
       tone: toneFor(audience, personaOf(this.d.settings), e.senderId),
-      // Chat only where the account speaks, and outside family groups only with someone it knows (never a stranger or a bot).
-      chat: this.d.chat !== undefined && o.voiced && chatSettingsOf(this.d.settings).enabled && (family || o.rank !== "unknown"),
+      // Chat only where the account speaks, outside family groups only with someone it knows (never a stranger or a bot),
+      // and never while an approval or question waits for this person here: their messages are answers to it.
+      chat: this.d.chat !== undefined && o.voiced && chatSettingsOf(this.d.settings).enabled && (family || o.rank !== "unknown")
+        && this.d.asks.openFor?.(e.threadId, e.senderId) !== true,
     });
     // Without the AI a plain "cảm ơn Vinh" or "chào em" gets silence, never the list of commands.
     if (!out) return !family && (mode === "direct" || mode === "named") && !isSmallTalk(e.text ?? "") ? "fallback" : "done";

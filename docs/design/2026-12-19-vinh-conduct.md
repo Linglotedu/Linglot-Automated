@@ -122,7 +122,8 @@ Rules, in the prompt and in code (`screenChatReply`, `Pipeline.chat`):
 - **When silent**: `chat.enabled` off; a thread the account does not speak in (`pipeline.replyKinds`, so family groups
   wait for the parent-facing features); the real Vinh typed there in the last 10 minutes; the message could not go out
   now (`dispatcher.typingAllowed`: "dừng gửi", account hold, test allow-list, quiet hours toward families); a sender the
-  account does not know outside family groups (other bots, strangers); the thread's cooldown (`chat.cooldownSeconds`,
+  account does not know outside family groups (other bots, strangers); an approval or question waiting for that person's
+answer in that thread; the thread's cooldown (`chat.cooldownSeconds`,
   120) or daily cap (`chat.dailyPerThread`, 20); the AI down, slow or over budget (a plain greeting or thanks then gets
   silence, not the help text).
 
