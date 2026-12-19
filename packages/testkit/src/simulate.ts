@@ -53,7 +53,7 @@ export type SendLimits = {
   perMinute: number;
   /** Least time between two sends to one thread. */
   threadSpacingMs: number;
-  /** Quiet hours ("21:30"–"07:00", Vietnam time) for family threads. */
+  /** Quiet hours ("23:30"–"06:00", Vietnam time) for family threads. */
   quietStart: string;
   quietEnd: string;
 };

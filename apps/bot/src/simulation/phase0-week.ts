@@ -89,7 +89,7 @@ const BODY_NIGHT = "Nhắc: sáng chủ nhật 27/12 các lớp học bù đúng
  * The limits the week checks against. They are fixed here, not read from settings: a changed default must not quietly
  * loosen the check (the week then fails on "Giới hạn gửi").
  */
-export const PINNED_LIMITS = { perMinute: 20, threadSpacingSeconds: 5, quietStart: "21:30", quietEnd: "07:00" } as const;
+export const PINNED_LIMITS = { perMinute: 20, threadSpacingSeconds: 5, quietStart: "23:30", quietEnd: "06:00" } as const;
 const SIX_CLASSES = ["B1.1", "B1.2", "B1.5", "B1.7", "B1.8", "B2.1"];
 const AI_KEY = { AI_GEMINI_KEY: "khoa-gia-lap-cho-mo-phong" };
 
@@ -332,28 +332,28 @@ export async function runPhase0Week(o: { days?: number; assetsRoot?: string } = 
       },
     },
     {
-      at: "Sat 21:25",
+      at: "Sat 23:25",
       do: async (t) => {
         const code = await startBroadcast(t, ["tất cả nhóm chính"], BODY_NIGHT);
         const mains = t.bot.services.directory.activeGroups().filter((g) => g.kind === "main").map((g) => g.zaloId);
         for (const id of mains) approved.push({ threadId: id, text: BODY_NIGHT });
         nightTargets = mains;
         await t.run(5 * 60_000);
-        const held = textsTo(t, CONTROL, t.clock.now().getTime() - 10 * 60_000).some((x) => x.includes("sẽ bắt đầu gửi lúc 07:00"));
+        const held = textsTo(t, CONTROL, t.clock.now().getTime() - 10 * 60_000).some((x) => x.includes("sẽ bắt đầu gửi lúc 06:00"));
         const early = t.channel.sentLog.filter((l) => l.message.text === BODY_NIGHT).length;
-        check(t, `Tin gửi ${mains.length} nhóm chính duyệt lúc 21:25 không kịp xong trước 21:30: được giữ tới 07:00`, code !== undefined && held && early === 0, `mã ${code ?? "không có"}, ${early} tin đã gửi`);
+        check(t, `Tin gửi ${mains.length} nhóm chính duyệt lúc 23:25 không kịp xong trước 23:30: được giữ tới 06:00`, code !== undefined && held && early === 0, `mã ${code ?? "không có"}, ${early} tin đã gửi`);
       },
     },
     {
       at: "Sun 07:45",
       do: (t) => {
         const night = t.channel.sentLog.filter((l) => l.message.text === BODY_NIGHT);
-        const seven = MONDAY.getTime() + 6 * DAY_MS + 7 * 3_600_000;
+        const six = MONDAY.getTime() + 6 * DAY_MS + 6 * 3_600_000;
         const threads = new Set(night.map((l) => l.message.threadId));
         check(
           t,
-          "Tin giữ qua đêm được gửi từ 07:00, mỗi nhóm đúng một lần",
-          nightTargets.length > 0 && night.length === nightTargets.length && threads.size === night.length && nightTargets.every((id) => threads.has(id)) && night.every((l) => l.at.getTime() >= seven),
+          "Tin giữ qua đêm được gửi từ 06:00, mỗi nhóm đúng một lần",
+          nightTargets.length > 0 && night.length === nightTargets.length && threads.size === night.length && nightTargets.every((id) => threads.has(id)) && night.every((l) => l.at.getTime() >= six),
           `${night.length}/${nightTargets.length} tin, tin đầu lúc ${night[0] ? hm(night[0].at) : "-"}`,
         );
         check(t, "Chủ nhật: tin buổi sáng gửi bình thường", textsTo(t, CONTROL, MONDAY.getTime() + 6 * DAY_MS).filter((x) => x.includes("Tin buổi sáng")).length === 1);

@@ -82,7 +82,7 @@ Built now:
 | Staff command in the wrong place | Redirect to the shared group, discreet in family groups |
 | Student commanding Vinh or asking for homework | Silent (not a command); tone: never does homework |
 | "Is this a bot?" | Silent; alert so Vinh answers in person (also when tagged in a family group) |
-| Quiet hours | Outbox keeps family sends out of 21:30–07:00 (unchanged) |
+| Quiet hours | Outbox keeps family sends out of 23:30–06:00 (was 21:30–07:00 when this was written) |
 | Busy groups | Only messages addressed to Vinh are considered; no help text or "Did you mean…?" in family groups |
 | "What can you do?", "how do I…?" | The guide, filtered by role and place |
 

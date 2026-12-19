@@ -193,8 +193,8 @@ describe("staff: working hours", () => {
     const t = await start();
     await t.say(CONTROL, BQL, "giờ làm cô Lan 8h–21h");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Giờ làm của Cô Lan: 08:00–21:00 (trước: 08:00–21:30)") && x.includes("#A1"))).toBe(true);
-    expect(people(t).hours(GV_B22)).toEqual({ from: "08:00", to: "21:30" });
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Giờ làm của Cô Lan: 08:00–21:00 (trước: 06:00–23:30)") && x.includes("#A1"))).toBe(true);
+    expect(people(t).hours(GV_B22)).toEqual({ from: "06:00", to: "23:30" });
     await t.say(CONTROL, BQL, "#A1 ok");
     await t.flush();
     expect(people(t).hours(GV_B22)).toEqual({ from: "08:00", to: "21:00" });
@@ -239,10 +239,10 @@ describe("staff: the staff list", () => {
     await t.say(CONTROL, BQL, "danh sách nhân viên");
     await t.flush();
     const reply = textsTo(t, CONTROL).find((x) => x.startsWith("Nhân viên của Linglot")) ?? "";
-    expect(reply).toContain("Cô Hạnh: chuyên môn trình độ B2; giờ làm 08:00–21:30");
-    expect(reply).toContain("Cô Lan: GV B2.2; giờ làm 08:00–21:30");
+    expect(reply).toContain("Cô Hạnh: chuyên môn trình độ B2; giờ làm 06:00–23:30");
+    expect(reply).toContain("Cô Lan: GV B2.2; giờ làm 06:00–23:30");
     expect(reply).toContain("Linglot staff");
-    expect(reply).toContain("Cô Hạnh: head of level B2; working hours 08:00–21:30");
+    expect(reply).toContain("Cô Hạnh: head of level B2; working hours 06:00–23:30");
   });
 
   it("lists the people of one class, and answers in English", async () => {
@@ -285,7 +285,7 @@ describe("staff: DM reachability", () => {
     // The staff list says so too.
     await t.say(CONTROL, BQL, "danh sách nhân viên");
     await t.flush();
-    expect(textsTo(t, CONTROL).find((x) => x.startsWith("Nhân viên của Linglot"))).toContain("Cô Lan: GV B2.2; giờ làm 08:00–21:30; chưa nhận được tin nhắn riêng của Linglot từ 21/12");
+    expect(textsTo(t, CONTROL).find((x) => x.startsWith("Nhân viên của Linglot"))).toContain("Cô Lan: GV B2.2; giờ làm 06:00–23:30; chưa nhận được tin nhắn riêng của Linglot từ 21/12");
 
     dm(t, GV_B22, "dm-2");
     await t.flush();
@@ -336,7 +336,7 @@ describe("staff: definition", () => {
   it("keeps its defaults in defaults.yaml with the rules they come from", () => {
     const yaml = loadDefaultsYaml(fileURLToPath(new URL("../../config/defaults.yaml", import.meta.url)));
     expect(yaml.values[FEATURE]).toEqual(STAFF_DEFAULTS);
-    expect(STAFF_DEFAULTS).toEqual({ reachabilityAt: "08:00", defaultHours: { from: "08:00", to: "21:30" } });
+    expect(STAFF_DEFAULTS).toEqual({ reachabilityAt: "08:00", defaultHours: { from: "06:00", to: "23:30" } });
   });
 
   it("is registered before classes-timetable, whose catch-all stays the pack's last rule", () => {
