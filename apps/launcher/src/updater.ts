@@ -76,7 +76,29 @@ export type UpdaterOptions = ReleaseSource & {
   pointerRetryDelaysMs?: readonly number[];
   /** Writes current.txt (tests inject failures); default `writePointer(root, v)`. */
   writePointer?: (version: string) => void;
+  /** Renames a version folder or database file (tests inject failures); default `renameSync`. Retried like the pointer write. */
+  rename?: (from: string, to: string) => void;
 };
+
+const WINDOWS_LOCK_CODES = new Set(["EPERM", "EBUSY", "EACCES"]);
+
+/**
+ * Runs `fn`, retrying it with growing waits while Windows refuses it for a moment because a scanner or indexer holds
+ * a file (EPERM, EBUSY, EACCES; about 20 s with the default waits). Any other error, or the last refusal, is thrown.
+ */
+export async function retryWindowsLock<T>(fn: () => T, delays: readonly number[], log?: (line: string) => void): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return fn();
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      const wait = code !== undefined && WINDOWS_LOCK_CODES.has(code) ? delays[attempt] : undefined;
+      if (wait === undefined) throw err;
+      log?.(`refused for a moment (${code}), attempt ${attempt + 1}; trying again in ${wait} ms`);
+      await new Promise((r) => setTimeout(r, wait));
+    }
+  }
+}
 
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 /** Words for people in Vietnamese and English (the launcher has no packages, so the type lives here). */
@@ -425,7 +447,7 @@ export class Updater {
     if (migrated !== 0) {
       // 2 moved, 3 locked, 4 its own copy failed, 5 the database is lost: migrate stopped before touching the database.
       const untouched = migrated === 2 || migrated === 3 || migrated === 4 || migrated === 5;
-      const restored = untouched ? UNTOUCHED : this.restoreDatabase(before);
+      const restored = untouched ? UNTOUCHED : await this.restoreDatabase(before);
       if (!untouched) this.markBad(version, `migrate exited with code ${migrated}`);
       this.o.supervisor.start(); // current.txt still names the old version
       if (migrated === 5) return this.set("failed", bi(`${DB_LOST_VI}. Chưa cập nhật lên bản ${version}; ${UNTOUCHED.vi}.`, `${DB_LOST_EN}. Version ${version} was not installed; ${UNTOUCHED.en}.`), to);
@@ -582,7 +604,14 @@ export class Updater {
       if (m.node !== this.nodeVersion) throw new UpdateError(this.nodeMessage(m.node));
       if (!existsSync(join(partial, "bot.mjs"))) throw new UpdateError(bi("Bản mới thiếu tệp bot.mjs.", "The new version is missing bot.mjs."));
       rmSync(dir, { recursive: true, force: true }); // a leftover that is not this build (never the running one: checked above)
-      renameSync(partial, dir);
+      try {
+        await this.renameRetrying(partial, dir);
+      } catch (err) {
+        throw new UpdateError(bi(
+          `Không đổi tên được thư mục của bản mới (${msgOf(err)}); thường do phần mềm diệt virus đang quét các tệp vừa giải nén. Bot vẫn chạy bản cũ; đêm sau sẽ thử lại, hoặc bấm "Cập nhật bây giờ" sau vài phút.`,
+          `The new version's folder could not be renamed (${msgOf(err)}); usually antivirus software is scanning the files just extracted. The bot keeps running the old version; it tries again next night, or press "Update now" in a few minutes.`,
+        ));
+      }
     } catch (err) {
       cleanup();
       throw err;
@@ -783,7 +812,7 @@ export class Updater {
    * Puts back the copy `migrate` made before it changed anything (with the bot stopped): copy to a temporary file,
    * remove `-wal`/`-shm`, rename over the database (core's restoreDatabaseFile). Returns what happened, for people.
    */
-  private restoreDatabase(before: Set<string>): Bi {
+  private async restoreDatabase(before: Set<string>): Promise<Bi> {
     const fresh = [...this.preMigrateCopies()].filter((n) => !before.has(n)).sort();
     const copy = fresh[fresh.length - 1];
     if (copy === undefined) return UNTOUCHED;
@@ -818,15 +847,15 @@ export class Updater {
       for (const f of live) {
         if (!existsSync(f)) continue;
         rmSync(aside(f), { force: true });
-        renameSync(f, aside(f));
+        await this.renameRetrying(f, aside(f));
         moved.push(f);
       }
-      renameSync(temp, db);
+      await this.renameRetrying(temp, db);
     } catch (err) {
       for (const f of moved.reverse()) {
         try {
           rmSync(f, { force: true });
-          renameSync(aside(f), f);
+          await this.renameRetrying(aside(f), f);
         } catch {
           // reported below
         }
@@ -859,6 +888,12 @@ export class Updater {
         await new Promise((r) => setTimeout(r, wait));
       }
     }
+  }
+
+  /** A rename Windows may refuse for a moment while antivirus scans the files (retried like the pointer write). */
+  private renameRetrying(from: string, to: string): Promise<void> {
+    const rename = this.o.rename ?? renameSync;
+    return retryWindowsLock(() => rename(from, to), this.o.pointerRetryDelaysMs ?? POINTER_RETRY_DELAYS_MS, (l) => this.log(`rename ${from}: ${l}`));
   }
 
   private isBad(version: string): boolean {
