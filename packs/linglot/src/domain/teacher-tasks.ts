@@ -7,7 +7,11 @@ export type TeacherTask = {
   classId: string;
   /** The teacher asked (and tagged); absent when the request was to the whole group. */
   personId?: string;
-  /** What is asked, short enough to repeat in a reminder. */
+  /**
+   * What is asked, as it is repeated. For the usual ladder a short phrase that starts with a verb and names the class ("gửi báo cáo
+   * buổi học ngày 22/12 lớp B1.9 lên nhóm chính"): the reminder and the note to the operations group put it in their own sentence.
+   * With `every`, the whole message, sent again as it stands.
+   */
   text: Bi;
   /** Repeat every this many minutes until done, instead of the usual ladder (the missing Monday table). */
   every?: number;
@@ -79,6 +83,20 @@ export class TeacherTasks {
   /** Records a message about the task (the request, a reminder), so a heart on it is understood. */
   sent(key: string, outboxId: string): void {
     this.o.db.prepare("INSERT INTO p_linglot_teacher_task_msgs (outbox_id, key) VALUES (?, ?) ON CONFLICT DO NOTHING").run(outboxId, key);
+  }
+
+  /**
+   * Whether the teacher can have read about the task: `waiting` while a message of it is still queued (nothing is followed up then),
+   * `sent` with the time the first one went out, `lost` when every one failed or was cancelled.
+   */
+  delivery(key: string): { state: "waiting" | "lost" } | { state: "sent"; at?: Date } {
+    const rows = this.o.db
+      .prepare("SELECT o.state AS state, o.sent_at AS at FROM p_linglot_teacher_task_msgs m JOIN outbox o ON o.id = m.outbox_id WHERE m.key = ? ORDER BY o.sent_at")
+      .all(key) as { state: string; at: string | null }[];
+    if (rows.some((r) => r.state === "queued" || r.state === "sending")) return { state: "waiting" };
+    const sent = rows.find((r) => r.state === "sent");
+    if (rows.length > 0 && sent === undefined) return { state: "lost" };
+    return { state: "sent", ...(sent?.at ? { at: new Date(sent.at) } : {}) };
   }
 
   /** The work is done: no follow-up any more. False when there is no such open task. */

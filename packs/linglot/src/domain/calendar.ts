@@ -309,6 +309,11 @@ export class SessionCalendar {
     return this.db.prepare("UPDATE p_linglot_sessions SET zoom_link_at = ? WHERE id = ? AND zoom_link_at IS NULL").run(at.toISOString(), id).changes > 0;
   }
 
+  /** The recording link of a session, sent apart from its report (before or after it). The first one is kept: false on a repeat. */
+  setRecording(id: string, url: string): boolean {
+    return this.db.prepare("UPDATE p_linglot_sessions SET recording_url = ? WHERE id = ? AND recording_url IS NULL").run(url, id).changes > 0;
+  }
+
   /** The session took place (its report arrived). Only a planned session changes. */
   markHeld(id: string): void {
     this.db.prepare("UPDATE p_linglot_sessions SET status = 'held' WHERE id = ? AND status = 'planned'").run(id);
