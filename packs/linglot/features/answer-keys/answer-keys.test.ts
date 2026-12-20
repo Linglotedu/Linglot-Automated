@@ -215,7 +215,7 @@ describe("answer-keys: adding a key", () => {
     t.ai.reply(isKeyRead, PAGE_24);
     await t.say(GV, GV, "Đáp án trang 25", { ...dm, msgId: "p9", attachments: [photo(1)] });
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Ảnh là trang 24 nhưng anh/chị ghi trang 25");
+    expect(textsTo(t, GV).join("\n")).toContain("Ảnh là trang 24 nhưng thầy cô ghi trang 25");
     expect(rows(t)).toEqual([]);
   });
 });

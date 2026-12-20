@@ -65,7 +65,7 @@ Verdicts:
   when the account may speak there ("Dạ vâng ạ, em nhắn cô chi tiết nhé."); the result, or the read-back of free
   words waiting for their yes, goes by DM. The command runs as if typed in the DM, so replies and approvals stay out of
   the group. While the bot does not speak in family groups (Phase 0, `pipeline.replyKinds`), only the DM is sent.
-- **redirect** (staff side effects outside the shared groups): "Dạ anh/chị nhắn việc này trong nhóm chung giúp em
+- **redirect** (staff side effects outside the shared groups): "Dạ thầy cô nhắn việc này trong nhóm chung giúp em
   nhé, để mọi người cùng nắm ạ." In a family group it is said as a colleague would (or by DM while the bot is silent
   there); it never mentions commands, permissions or bots.
 - **refuse**: one person-like sentence ("Dạ việc này em cần anh chị quản lý giao mới làm được ạ…").
@@ -92,11 +92,11 @@ Verdicts:
 
 In conversation the model works the form of address out: the stored title (`persona.titles`), the name on Zalo ("Gv - Lan",
 "Me Minh - Hoa"), how people call themselves and each other in the thread; unsure, he writes without a pronoun and never
-"anh/chị". He is a young man: "em" with staff and parents, "thầy" / "em" with students, also in grading comments
+"thầy cô". He is a young man: "em" with staff and parents, "thầy" / "em" with students, also in grading comments
 (`grading.commentVoice: persona`).
 
 Templates cannot infer, so they use the settings `persona` (Settings page): `selfPronoun` / `staffAddress` ("em" /
-"anh/chị"), `parentSelf` / `parentAddress` ("em" / "anh/chị"), `studentSelf` / `studentAddress` ("thầy" / "em"), and
+"thầy cô"), `parentSelf` / `parentAddress` ("em" / "gia đình"), `studentSelf` / `studentAddress` ("thầy" / "em"), and
 `titles` (by Zalo id; read-only on the page because it holds ids). Texts write `{{me}}`, `{{Me}}`, `{{you}}`, `{{You}}`,
 `{{myName}}`; the outbox fills them per reader.
 
@@ -140,7 +140,7 @@ Built now:
 | Heated words with no recent answer | Silence and the alert |
 | Fees or policy in a private or 1-1 group | One holding line, the alert |
 | GV: "Vinh nhắc bạn nộp bài nhé" in their own class's private group | Runs at once, no read-back (`quietInThread`) |
-| The same in another class's private group | "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé…" |
+| The same in another class's private group | "Dạ thầy cô nhắn việc này trong nhóm chung giúp em nhé…" |
 | Thanks, greetings, teasing | One or two short sentences; never an invented chore |
 | A vague request | He takes the likeliest meaning, says it in passing, and asks one short question only when a wrong guess would matter |
 | A photo with "chấm thử bài này" | He looks at it and says which items are wrong; it is a trial, no score is stored |
