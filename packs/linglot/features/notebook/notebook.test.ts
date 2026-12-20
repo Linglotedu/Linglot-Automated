@@ -201,6 +201,19 @@ describe("how to work", () => {
 });
 
 describe("memory", () => {
+  it("takes a given name only one child has, and asks when a nickname is another child's real name", async () => {
+    const t = await start();
+    const says = async (value: string, student: string): Promise<unknown> => (await run(t, GV, "notebook.remember", { facet: "other", value, student, classId: CLASS })).result?.data;
+    const about = (text: string): string | undefined => book.memories("person").find((m) => m.text.includes(text))?.studentId;
+    await says("hay quên tai nghe", "An");
+    await run(t, PARENT, "notebook.familyRemember", { facet: "nickname", value: "An" }, PRIVATE); // Gia Bảo's family
+    expect(await says("đi xe buýt về", "An")).toMatchObject({ ok: false });
+    await says("thích đọc truyện", "Hoài An");
+    expect(about("đi xe buýt")).toBeUndefined();
+    expect(about("đọc truyện")).toBeDefined();
+    expect(about("đọc truyện")).toBe(about("tai nghe"));
+  });
+
   it("a family's thread gets only its own child, its own summary and rules meant for families", async () => {
     const t = await start();
     await run(t, GV, "notebook.remember", { facet: "nickname", value: "Bin", student: "Gia Bảo", classId: CLASS });

@@ -1,4 +1,4 @@
-import { PERSONA_SCOPE, personaOf, vnParts, type Bi, type Requester } from "@linglot/core";
+import { foldVi, PERSONA_SCOPE, personaOf, vnParts, type Bi, type Requester } from "@linglot/core";
 import type { WorkingHours } from "../../src/domain/people.js";
 import { matchStudent } from "../../src/matching.js";
 import { ADJUSTABLE, PAUSE_STUDENT, type Change } from "./adjustable.js";
@@ -309,12 +309,18 @@ export class Notebook {
     return own.length === 1 ? own[0] : undefined;
   }
 
-  /** The student a name or a remembered nickname stands for in a class; never a guess between two. */
+  /**
+   * The student a name or a remembered nickname stands for in a class; never a guess between two: a given name
+   * only one child has is enough, but when a family's nickname ("Minh") is another child's real name, the full name is asked.
+   */
   private student(classId: string, typed: string): { id: string; name: string } | undefined {
     const roster = this.d.students.list(classId);
     const t = typed.normalize("NFC").trim().toLowerCase();
     const nick = this.memories("person").filter((m) => m.value?.facet === "nickname" && m.classId === classId && m.text.toLowerCase().endsWith(`: ${t}`));
-    if (nick.length === 1) return roster.find((s) => s.id === nick[0]?.studentId);
+    const named = roster.filter((r) => ` ${foldVi(r.name)}`.endsWith(` ${foldVi(t)}`));
+    const meant = new Set([...named.map((r) => r.id), ...nick.map((m) => m.studentId)]);
+    if (t !== "" && meant.size === 1) return roster.find((r) => meant.has(r.id));
+    if (meant.size > 1) return undefined;
     const x = matchStudent(typed, roster.map((s) => ({ id: s.id, name: s.name })));
     return x.id !== undefined && x.score >= 0.9 ? roster.find((s) => s.id === x.id) : undefined;
   }
