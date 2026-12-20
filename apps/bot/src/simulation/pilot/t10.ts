@@ -1,4 +1,4 @@
-import { vnDate } from "@linglot/core";
+import { vnDate, vnParts } from "@linglot/core";
 import { CLASS, CONTROL, COORDINATOR, MAIN, STUDENTS, TEACHERS, type PilotPart, type PilotWorld } from "./world.js";
 
 /** Day of December 2026 of each weekday of the pilot week. */
@@ -10,8 +10,8 @@ const PRIVATE = STUDENTS.map((s) => s.threadId);
 /**
  * The fixed times of cô Hà's week, each as: the day and Vietnam time it is due, the groups it goes to and words its message
  * holds. A time is kept when the first such message of that day goes in that minute or at most ten minutes later, and none goes
- * earlier that day. The slack is the simulation's, not the bot's: time passes in steps of five minutes, and a message with a
- * picture is queued a step or two after its job ran, while the picture is drawn.
+ * earlier that day. The slack is the simulation's, not the bot's: time passes in steps of five minutes, and what a message
+ * triggers (each child's list after the Friday table) goes in a later step.
  */
 const WEEK: { nameVi: string; day: Day; at: string; to: string[]; words: RegExp }[] = [
   { nameVi: "Thứ 2 5h30: nhắc cô Hiền lấy điểm web LINGLOT (nhóm vận hành)", day: "Mon", at: "05:30", to: [CONTROL], words: /đến giờ lấy kết quả web LINGLOT/u },
@@ -50,6 +50,18 @@ function checkWeek(w: PilotWorld): void {
 }
 
 /**
+ * Waits, in real time, until `feature` has queued its message for `thread` today, then sends what is queued. A table is a picture,
+ * drawn while the simulated clock runs on; without the wait it would go out some steps late, more on a slower machine.
+ */
+async function drawn(w: PilotWorld, feature: string, thread: string): Promise<void> {
+  const p = vnParts(w.t.clock.now());
+  const since = vnDate(p.y, p.m, p.d).toISOString();
+  const queued = (): boolean => w.t.bot.services.db.prepare("SELECT 1 FROM outbox WHERE feature = ? AND thread_id = ? AND created_at >= ? LIMIT 1").get(feature, thread, since) !== undefined;
+  for (let i = 0; i < 300 && !queued(); i++) await new Promise((r) => setTimeout(r, 100));
+  await w.t.flush();
+}
+
+/**
  * T10, the week as a whole: every fixed time of cô Hà's week, read from what Vinh sent over the seven days. The other parts check
  * what each message says; this one checks only when it went.
  */
@@ -59,6 +71,9 @@ export const t10: PilotPart = {
   steps: [
     // The class list is read before Monday 05:30, as in a class that ran last week.
     { at: "Mon 05:00", do: async (w) => { await w.t.say(CONTROL, COORDINATOR, `nhập danh sách ${CLASS}`); await w.t.flush(); } },
+    { at: "Mon 09:00", do: (w) => drawn(w, "weekly-stats", TEACHERS) },
+    { at: "Mon 11:00", do: (w) => drawn(w, "weekly-stats", MAIN) },
+    { at: "Fri 20:30", do: (w) => drawn(w, "friday-progress", MAIN) },
     { at: "Sun 23:55", do: checkWeek },
   ],
 };
