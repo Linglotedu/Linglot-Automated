@@ -3,7 +3,6 @@ import { isoWeekVn, MediaError, vnDate, type AttachmentRef, type FeatureCtx, typ
 import { addDays } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { Score } from "../../src/domain/scores.js";
-import { nextIsoWeek } from "../../src/domain/submissions.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { ScoresCaptureSettings } from "./settings.js";
@@ -12,9 +11,6 @@ export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "scores-capture";
 export const EXTRACT_PROMPT = "score-extract";
-
-/** The level proposed for notebook pages received (Điều 16.3): the GV decides in the Monday approval; never another remark. */
-export const NOTEBOOK_PROPOSAL = "Đầy đủ";
 
 export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
@@ -148,36 +144,7 @@ async function finish(ctx: Ctx, row: ReadRow): Promise<void> {
     .run(o.outcome, o.result === undefined ? null : JSON.stringify(o.result), ctx.clock.now().toISOString(), row.submission_id);
 }
 
-// --- notebook pages --------------------------------------------------------------------------------------------------------
-
-/**
- * Notebook pages received for this week's or last week's notebook assignment get the proposed level "Đầy đủ"
- * (`source: "bot"`, a proposal the GV confirms or changes in the Monday approval). Nothing else is ever proposed from
- * the pages, and a level a person gave stays.
- */
-export function proposeNotebook(ctx: Ctx): number {
-  const now = isoWeekVn(ctx.clock.now());
-  let n = 0;
-  for (const cls of ctx.pack.classes.list({ status: "active" })) {
-    for (const week of [previousIsoWeek(now), now]) {
-      const books = ctx.pack.weeks.assignments(cls.id, week).filter((a) => a.kind === "notebook");
-      if (books.length === 0) continue;
-      const subs = [...ctx.pack.submissions.forWeek(cls.id, week), ...ctx.pack.submissions.forWeek(cls.id, nextIsoWeek(week))];
-      const have = new Set(ctx.pack.scores.forWeek(cls.id, week).filter((s) => s.kind === "notebook").map((s) => `${s.studentId}:${s.assignmentId ?? ""}`));
-      for (const a of books) {
-        for (const s of subs) {
-          if (s.assignmentId !== a.id || have.has(`${s.studentId}:${a.id}`)) continue;
-          have.add(`${s.studentId}:${a.id}`);
-          ctx.pack.scores.record({ classId: cls.id, isoWeek: week, studentId: s.studentId, kind: "notebook", assignmentId: a.id, level: NOTEBOOK_PROPOSAL, source: "bot" });
-          n++;
-        }
-      }
-    }
-  }
-  return n;
-}
-
-/** Every minute: the screenshots waiting are read, oldest first; notebook work received gets its proposal. */
+/** Every minute: the screenshots waiting are read, oldest first. */
 export async function tick(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
   const now = ctx.clock.now();
@@ -192,5 +159,4 @@ export async function tick(ctx: Ctx): Promise<void> {
       ctx.log.error({ err: msgOf(err), submission: row.submission_id }, "score screenshot not read");
     }
   }
-  proposeNotebook(ctx);
 }

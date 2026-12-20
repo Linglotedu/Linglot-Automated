@@ -1,0 +1,144 @@
+import { mkdir, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { z } from "zod";
+import { foldVi, MediaError, type AttachmentRef, type FeatureCtx, type IncomingEvent } from "@linglot/core";
+import { addDays } from "./domain/calendar.js";
+import type { ClassRecord } from "./domain/classes.js";
+import { buildTable, isStatKind, STAT_NAMES, type FileWeek, type StatKind, type StatsTable } from "./domain/stats-table.js";
+import { mondayOfIsoWeek } from "./domain/weeks.js";
+import { resolveName } from "./matching.js";
+import { renderTable } from "./media/table-image.js";
+import type { LinglotServices } from "./services.js";
+import { statsTab, type StatsTabDeps } from "./sheets/stats-tab.js";
+
+/* What the Friday table and the Monday table share: the week's data, the picture, and seeing that a person posted a table. */
+
+type Ctx = FeatureCtx<LinglotServices>;
+
+export const ddmmOf = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+/** The dates of a week as both tables write them. */
+export const spanOf = (week: string): { from: string; to: string } => ({ from: ddmmOf(mondayOfIsoWeek(week)), to: ddmmOf(addDays(mondayOfIsoWeek(week), 6)) });
+const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+const depsOf = (ctx: Ctx, classId: string): StatsTabDeps => ({ sheets: ctx.pack.sheets, roster: ctx.pack.students.list(classId), now: ctx.clock.now() });
+
+/** The week's table of a class, with what people wrote in its file. A file that cannot be read now is left out, and the log says so. */
+export async function loadTable(ctx: Ctx, classId: string, week: string, o: { final: boolean; kinds: Partial<Record<StatKind, boolean>> }): Promise<StatsTable | undefined> {
+  const planned = ctx.pack.weeks.assignments(classId, week).map((a) => a.kind).filter(isStatKind);
+  let file: FileWeek | undefined;
+  try {
+    file = await statsTab.read(depsOf(ctx, classId), classId, week, planned);
+  } catch (err) {
+    ctx.log.warn({ classId, week, err: msgOf(err) }, "the class's statistics tab could not be read; the table is made without it");
+  }
+  if (file) keepMarks(ctx, classId, week, file);
+  return buildTable(ctx.pack, classId, week, ctx.clock.now(), { ...o, file });
+}
+
+/** Who a mark read from the file is recorded as. */
+const FROM_FILE = "file";
+
+/**
+ * Marks teachers typed into the file count as theirs everywhere (what families ask about, the risk flags). One entered in
+ * another way by a person is left alone: nobody can say which is newer, and the table shows the file's.
+ */
+function keepMarks(ctx: Ctx, classId: string, week: string, file: FileWeek): void {
+  const scores = ctx.pack.scores.forWeek(classId, week);
+  const set = ctx.pack.weeks.assignments(classId, week);
+  for (const [studentId, cells] of file.cells) {
+    for (const [kind, w] of Object.entries(cells) as [StatKind, NonNullable<(typeof cells)[StatKind]>][]) {
+      if (w.state !== "mark" && w.state !== "done") continue;
+      if (w.state === "done" && (w.value !== undefined || !["notebook", "workbook_fix", "writing_fix"].includes(kind))) continue;
+      const byPerson = scores.filter((s) => s.studentId === studentId && s.kind === kind && s.source !== "bot" && s.source !== "screenshot");
+      if (byPerson.some((s) => s.reviewedBy !== FROM_FILE)) continue;
+      const pieces = set.filter((a) => a.kind === kind);
+      const level = w.level ?? (w.state === "done" ? w.text : undefined);
+      ctx.pack.scores.record({
+        classId, isoWeek: week, studentId, kind, source: "gv", reviewedBy: FROM_FILE,
+        ...(pieces.length === 1 && pieces[0] ? { assignmentId: pieces[0].id } : {}),
+        ...(w.value === undefined ? {} : { value: w.value }), ...(level === undefined ? {} : { level }), ...(w.k12 ?? {}),
+        ...(w.lacks === undefined ? {} : { remark: `thiếu ${w.lacks} bài` }),
+      });
+    }
+  }
+}
+
+/** Writes the week's table into the class's file. Never throws: the file is a copy, and the next change writes it again. */
+export async function writeTable(ctx: Ctx, cls: ClassRecord, week: string, table: StatsTable, final: boolean): Promise<void> {
+  if ((cls.sheetId ?? "") === "") return;
+  try {
+    await statsTab.write(depsOf(ctx, cls.id), cls, week, table, { feature: ctx.feature, mode: ctx.pack.modeOf(ctx.feature), final });
+  } catch (err) {
+    ctx.log.warn({ classId: cls.id, week, err: msgOf(err) }, "the week's results were not written into the class's file");
+  }
+}
+
+// --- the picture -------------------------------------------------------------------------------------------------------------------
+
+const KEEP_MS = 30 * 86_400_000;
+
+/** Draws the table and keeps the picture until it is sent; drawings older than 30 days go. Returns its path. */
+export async function drawTable(ctx: Ctx, t: Pick<StatsTable, "columns" | "rows">, o: { classId: string; week: string; title: string; subtitle?: string; name: string }): Promise<string> {
+  const png = await renderTable({
+    title: o.title, ...(o.subtitle === undefined ? {} : { subtitle: o.subtitle }),
+    head: ["Họ và tên", ...t.columns.map((k) => STAT_NAMES[k].vi)],
+    rows: t.rows.map((r) => [r.name, ...r.cells.map((c) => c.text)]),
+  });
+  const dir = ctx.pack.drawnDir;
+  await mkdir(dir, { recursive: true });
+  const file = join(dir, `${o.name}-${o.classId}-${o.week}.png`.replace(/[^\w.-]+/gu, "_"));
+  await writeFile(file, png);
+  for (const name of await readdir(dir)) {
+    const s = await stat(join(dir, name)).catch(() => undefined);
+    if (s?.isFile() && Date.now() - s.mtimeMs > KEEP_MS) await rm(join(dir, name), { force: true });
+  }
+  return file;
+}
+
+// --- a table somebody posted ---------------------------------------------------------------------------------------------------------
+
+/** The active class whose main group (its 1-1 group for a 1-1 class) this was posted in by a staff member of the class. */
+export function staffPostOf(ctx: Ctx, e: IncomingEvent): ClassRecord | undefined {
+  if (e.kind !== "message" || e.threadKind !== "group" || e.fromSelf === true) return undefined;
+  const g = ctx.directory.group(e.threadId);
+  if (!g?.active || g.classId === undefined) return undefined;
+  const cls = ctx.pack.classes.get(g.classId);
+  if (!cls || cls.status !== "active" || g.kind !== (cls.kind === "one_to_one" ? "one_to_one" : "main")) return undefined;
+  return ctx.pack.people.isStaffOf(e.senderId, cls.id) ? cls : undefined;
+}
+
+export const PICTURE_PROMPT = "stats-picture";
+const MAX_IMAGES = 4;
+const pictureSchema = z.object({ isResults: z.boolean(), names: z.array(z.string().max(100)).max(40).nullish() });
+
+/**
+ * Whether the pictures show the class's table of homework results: the vision tier says it is one, and the names it reads are
+ * students of this class. Undefined when nothing could be read (no download, no AI).
+ */
+export async function showsResults(ctx: Ctx, classId: string, refs: AttachmentRef[]): Promise<boolean | undefined> {
+  const images: string[] = [];
+  for (const a of refs.slice(0, MAX_IMAGES)) {
+    try {
+      const f = await ctx.media.get(a);
+      if (f.mime.startsWith("image/")) images.push(f.path);
+    } catch (err) {
+      if (!(err instanceof MediaError)) throw err;
+    }
+  }
+  if (images.length === 0) return undefined;
+  try {
+    const got = await ctx.ai.extract(pictureSchema, { images, system: `Lớp / class: ${classId}` }, { tier: "vision", feature: ctx.feature, prompt: PICTURE_PROMPT });
+    const roster = ctx.pack.students.list(classId);
+    const known = new Set((got.names ?? []).flatMap((n) => {
+      const r = resolveName(n, roster);
+      return r.ok ? [r.student.id] : [];
+    }));
+    return got.isResults && known.size >= Math.min(2, roster.length);
+  } catch (err) {
+    ctx.log.warn({ classId, err: msgOf(err) }, "a picture in the main group could not be read");
+    return undefined;
+  }
+}
+
+/** The words of a person who posts or speaks of the week's results. */
+export const saysStats = (text: string): boolean => /\bthong ke\b|\btien do\b|\bket qua bai tap\b|\bweekly stats\b|\bhomework stats\b/u.test(foldVi(text));

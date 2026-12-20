@@ -126,7 +126,7 @@ describe("the other family reads", () => {
     await t.flush();
     // The writer is not set up in this test: the template is the reply.
     const after = await ask(t, "scores.mine", PARENT_HIEN, PG_HIEN);
-    expect(after.messageVi).toBe("Dạ điểm của Hiền: tuần 14/12–20/12: K12 Hoàn thành (15/20) ạ.");
+    expect(after.messageVi).toBe("Dạ điểm của Hiền: tuần 14/12–20/12: K12 Tốt (15/20) ạ.");
   });
 
   it("week.plan gives the plan only once it was posted", async () => {

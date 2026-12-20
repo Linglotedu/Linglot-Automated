@@ -2,21 +2,20 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
 import { k12Level, ScoreStore, type Score } from "./scores.js";
 
-describe("k12Level (Điều 16.1)", () => {
-  it("cuts at 90 %, 70 % and 50 %", () => {
-    expect(k12Level(18, 20)).toBe("Rất tốt");
-    expect(k12Level(17, 20)).toBe("Hoàn thành");
-    expect(k12Level(14, 20)).toBe("Hoàn thành");
-    expect(k12Level(13, 20)).toBe("Đạt");
-    expect(k12Level(10, 20)).toBe("Đạt");
-    expect(k12Level(9, 20)).toBe("Chưa đạt");
-    expect(k12Level(0, 20)).toBe("Chưa đạt");
+describe("k12Level (BS-1 §10)", () => {
+  it("every boundary of a paper of 20 questions", () => {
+    const of20 = (n: number): string => k12Level(n, 20);
+    expect([20, 18].map(of20)).toEqual(["Rất tốt", "Rất tốt"]);
+    expect([17, 15].map(of20)).toEqual(["Tốt", "Tốt"]);
+    expect([14, 10].map(of20)).toEqual(["Khá", "Khá"]);
+    expect([9, 7].map(of20)).toEqual(["Đạt", "Đạt"]);
+    expect([6, 0].map(of20)).toEqual(["Không đạt", "Không đạt"]);
   });
 
-  it("is exact where floating point is not (63/90 is 70 %)", () => {
-    expect(k12Level(63, 90)).toBe("Hoàn thành");
-    expect(k12Level(81, 90)).toBe("Rất tốt");
-    expect(k12Level(45, 90)).toBe("Đạt");
+  it("judges another length by the same shares, exactly", () => {
+    expect(k12Level(27, 36)).toBe("Tốt");
+    expect(k12Level(26, 36)).toBe("Khá");
+    expect(k12Level(7, 20)).toBe(k12Level(14, 40));
   });
 
   it("caps extra questions at the number assigned", () => {
@@ -70,7 +69,7 @@ describe("ScoreStore", () => {
     scores.record(k12());
     expect(t.emitted).toHaveLength(1);
     scores.record(k12({ correct: 12 }));
-    expect(scores.forWeek("B2.2", "2026-W52")[0]?.level).toBe("Đạt");
+    expect(scores.forWeek("B2.2", "2026-W52")[0]?.level).toBe("Khá");
     scores.record(k12({ level: "Hoàn thành", source: "gv", reviewedBy: "gv-lan" }));
     scores.record(k12({ correct: 20, source: "screenshot" }));
     expect(scores.forWeek("B2.2", "2026-W52")[0]).toMatchObject({ level: "Hoàn thành", source: "gv", reviewedBy: "gv-lan" });

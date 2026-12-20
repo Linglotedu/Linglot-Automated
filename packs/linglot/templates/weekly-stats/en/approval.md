@@ -1,9 +1,8 @@
-Homework stats for the week {{from}}–{{to}}, class {{classId}}{{#if corrected}} (corrected, round {{round}}){{/if}}: may I post the version below in the main group{{#if praiseCount}} and send a praise message to the {{praiseCount}} students with K12 “Rất tốt” in their family groups{{/if}}?
-{{#if corrected}}Corrected: {{changes}}
-{{/if}}
-{{post}}
+The table of class {{classId}} for the week {{from}} - {{to}} (picture above) is ready. One “duyệt” (approve) is enough, and at {{postAt}} I post it in the main group with these words:
+
+{{comment}}
 {{#if hasNotes}}
 Please check:
 {{notes}}
 {{/if}}
-To correct it, reply to this message (or add the #A… code at its end): sửa <homework> của <name> thành <score or level>, e.g. “sửa K12 của An thành Hoàn thành”. Approve by {{deadline}} on Monday ({{monday}}); after that I will not post it.
+If something is wrong, write “sửa Workbook của An thành 8,6” (or correct the file itself) and I will make the table again.

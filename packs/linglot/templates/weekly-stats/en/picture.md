@@ -1,0 +1,1 @@
+Here is the table of class {{classId}} for the week {{from}} - {{to}}.

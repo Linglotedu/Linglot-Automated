@@ -221,6 +221,12 @@ export class ClassSheets {
     return this.submit(classId, tab, o.label ?? cells[0]?.a1 ?? "", { kind: "cells", tab, cells }, o);
   }
 
+  /** True when the cell holds what Vinh wrote there himself; false for a person's cell, or one a person changed since. `title`: the tab's real title. */
+  isOwn(classId: string, title: string, a1: string, text: string): boolean {
+    const sheetId = this.o.classes.get(classId)?.sheetId;
+    return sheetId !== undefined && text !== "" && this.botValue(sheetId, title, a1) === text;
+  }
+
   writeBlock(classId: string, block: SheetBlock, o: { feature: string; mode: Mode }): Promise<WriteOutcome> {
     return this.submit(classId, block.tab, block.header, { kind: "block", block }, o);
   }

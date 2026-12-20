@@ -262,27 +262,6 @@ describe("grading returns: approved work back to the families", () => {
     // Sent on Monday, the work of last week is named by its dates.
     expect(sentTo(t, PG_AN)[0]?.text).toContain("gửi bài Workbook tuần 21/12–27/12 cô đã chấm nhé: 10/10.");
   });
-
-  it("the score lands in the Monday stats draft as a number", async () => {
-    const w = await start({ enabled: ["weekly-stats"], modes: { "weekly-stats": "confirm" } });
-    const { t } = w;
-    const d = t.bot.services.directory;
-    d.upsertGroup({ zaloId: "g-main-b2-2", name: "B2.2", memberCount: 30 });
-    d.classifyGroup("g-main-b2-2", { kind: "main", classId: B22, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
-    const weeks = new WeekStore({ db: db(t), clock: t.clock, emit: () => {} });
-    weeks.upsert(B22, WEEK, { startDate: "2026-12-21", status: "posted" }, "test");
-    weeks.addAssignment({ classId: B22, isoWeek: WEEK, kind: "workbook", title: "Workbook trang 24", dueAt: vnDate(2026, 12, 26, 23, 59) });
-    await until(t, 27, 8, 2);
-    await dm(t, `${askFor(t, "lớp B2.2")} ok hết`);
-    await quiet(t);
-    await minutes(t, 2);
-    expect(typeof scoresOf(t, w.minh)[0]?.value).toBe("number");
-    expect(scoresOf(t, w.minh)[0]?.value).toBe(5);
-    await until(t, 28, 8, 3);
-    const draft = textsTo(t, GV).find((x) => x.includes("Thống kê bài tập tuần 21/12–27/12 lớp B2.2")) ?? "";
-    expect(draft).toContain("Lê An: Workbook 10");
-    expect(draft).toContain("Đỗ Đức Minh: Workbook 5");
-  });
 });
 
 describe("grading returns: what families ask, disputes and corrections", () => {

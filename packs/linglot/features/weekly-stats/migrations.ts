@@ -54,4 +54,40 @@ CREATE TABLE f_weekly_stats_by_person (
 ALTER TABLE f_weekly_stats_rounds ADD COLUMN sent_at TEXT;
 `,
   },
+  {
+    owner: "weekly-stats",
+    id: "003_monday_table",
+    sql: `
+-- Pictures a staff member posted in the main group while the week's table is due: looked at once each, to see whether one is
+-- the table. state: new, table, other, unread, left (not looked at: enough were).
+CREATE TABLE f_weekly_stats_pictures (
+  msg_id           TEXT PRIMARY KEY,
+  class_id         TEXT NOT NULL,
+  iso_week         TEXT NOT NULL,
+  sender_id        TEXT NOT NULL,
+  sender_name      TEXT NOT NULL DEFAULT '',
+  caption          TEXT NOT NULL DEFAULT '',
+  attachments_json TEXT NOT NULL,
+  state            TEXT NOT NULL,
+  at               TEXT NOT NULL
+);
+CREATE INDEX f_weekly_stats_pictures_state ON f_weekly_stats_pictures (state, at);
+-- A class's week whose marks changed: the tick writes it into the class's file.
+CREATE TABLE f_weekly_stats_dirty (
+  class_id TEXT NOT NULL,
+  iso_week TEXT NOT NULL,
+  at       TEXT NOT NULL,
+  PRIMARY KEY (class_id, iso_week)
+);
+-- The notebook chosen for a week's post, so the same child is not chosen weeks running. student_id '' when there was none.
+CREATE TABLE f_weekly_stats_best (
+  class_id   TEXT NOT NULL,
+  iso_week   TEXT NOT NULL,
+  student_id TEXT NOT NULL,
+  kind       TEXT NOT NULL DEFAULT '',
+  path       TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (class_id, iso_week)
+);
+`,
+  },
 ];

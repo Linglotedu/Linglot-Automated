@@ -206,8 +206,8 @@ export function missingWorkRule(weeks: WeekWork[], o: { min: number }): Evidence
   }));
 }
 
-/** The Điều 16 levels as steps (Chưa đạt 0 … Rất tốt 3), so a K12 level can fall like a score. */
-export const LEVEL_STEPS: Record<string, number> = { "Chưa đạt": 0, "Đạt": 1, "Hoàn thành": 2, "Rất tốt": 3 };
+/** The TAK12 levels as steps (Không đạt 0 … Rất tốt 3), so a level can fall like a score; the older words keep their step. */
+export const LEVEL_STEPS: Record<string, number> = { "Không đạt": 0, "Chưa đạt": 0, "Đạt": 1, "Khá": 1.5, "Hoàn thành": 2, "Tốt": 2, "Rất tốt": 3 };
 
 /**
  * `falling` (Điều 12.2): the last `weeks` (3) closed weeks' results going down each week, by at least `minDrop` in total

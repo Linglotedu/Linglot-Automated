@@ -1,3 +1,4 @@
+import { dirname, join } from "node:path";
 import { type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform } from "@linglot/core";
 import { GradingAccuracy } from "./domain/accuracy.js";
 import { SessionCalendar } from "./domain/calendar.js";
@@ -103,6 +104,8 @@ export type LinglotServices = {
   familiesWaiting: () => FamiliesWaiting[];
   /** The weeks whose plan waits for the GV's approval (read-only). */
   plansWaiting: () => { classId: string; isoWeek: string; startDate: string }[];
+  /** Where pictures a feature draws (a statistics table) are kept until they are sent, beside the downloaded photos. */
+  drawnDir: string;
   /** Emits one of the pack's events (LINGLOT_EVENTS); handler failures are logged, never thrown. */
   emit: LinglotEmit;
   channel: Platform["channel"];
@@ -287,6 +290,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     familiesWaiting: () => reads.familiesWaiting(),
     unansweredBetween: (from, to) => reads.unansweredBetween(from, to),
     unreadScreenshots: (classId, isoWeek) => reads.unreadScreenshots(classId, isoWeek),
+    drawnDir: join(dirname(platform.db.name), "media", "drawn"),
     emit,
     channel: platform.channel,
     archive: platform.archive,
