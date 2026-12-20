@@ -12,7 +12,7 @@ import { t6 } from "./pilot/t6.js";
 import { t7 } from "./pilot/t7.js";
 import { t8 } from "./pilot/t8.js";
 import { t9 } from "./pilot/t9.js";
-import { CLASS, CONTROL, COORDINATOR, MAIN, MEMBERS, OWNER, STAFF_GROUP, STUDENTS, TEACHERS, type PilotPart, type PilotWorld } from "./pilot/world.js";
+import { CLASS, CONTROL, COORDINATOR, MAIN, MEMBERS, OWNER, STAFF_GROUP, STUDENTS, TEACHERS, fileSheets, type ClassFile, type PilotPart, type PilotWorld } from "./pilot/world.js";
 
 /*
  * One pilot week on cô Hà's rules: the whole bot, one invented class, Monday 21 to Sunday 27 December 2026, on a fake channel
@@ -42,8 +42,9 @@ const GROUPS: GroupInfo[] = [
 export async function runPilotWeek(o: { assetsRoot?: string; parts?: PilotPart[] } = {}): Promise<PilotReport> {
   const parts = o.parts ?? PILOT_PARTS;
   const checks: PilotReport["checks"] = [];
+  const file: ClassFile = Object.assign({}, ...parts.map((p) => structuredClone(p.file ?? {}))) as ClassFile;
   const tb = await createTestBot({
-    pack: createLinglotPack({ roster: new PilotRoster() }),
+    pack: createLinglotPack({ roster: new PilotRoster(), sheets: fileSheets(file) }),
     start: MONDAY,
     modes: Object.assign({}, ...parts.map((p) => p.modes)) as PilotPart["modes"],
     machine: { controlGroupId: CONTROL, admins: [] },
@@ -53,6 +54,7 @@ export async function runPilotWeek(o: { assetsRoot?: string; parts?: PilotPart[]
   });
   const world = (task: string): PilotWorld => ({
     t: tb,
+    file,
     check: (nameVi, ok, detailVi = "") => void checks.push({ task, nameVi, ok, detailVi }),
     sentTo: (threadId, since) => tb.channel.sentLog.filter((l) => l.message.threadId === threadId && (since === undefined || l.at.getTime() >= since.getTime())).map((l) => l.message.text ?? ""),
   });

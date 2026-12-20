@@ -71,6 +71,12 @@ export function sessionsBetween(o: { classId: string; slots: (date: string) => S
   return out;
 }
 
+/** A lesson as the plan in the class's file gives it: "20:00", with the session number it writes. */
+export type PlannedLesson = { start: string; n?: number };
+
+/** A lesson ends 1 h 45 after it starts (BS-1 §14) when no timetable says otherwise. */
+const DEFAULT_LESSON_MIN = 105;
+
 export type SessionStatus = "planned" | "held" | "cancelled" | "superseded";
 
 export type SessionRecord = {
@@ -169,7 +175,9 @@ export class SessionCalendar {
     const to = addDays(fromDate, days - 1);
     const from = c.startDate !== undefined && c.startDate > fromDate ? c.startDate : fromDate;
     const breaks = this.classes.breaksOf(classId);
-    const computed = c.status === "active" ? sessionsBetween({ classId, slots: (d) => this.classes.slotsOn(classId, d), breaks, from, to }) : [];
+    const plan = this.planDays(classId);
+    const slots = (d: string): Slot[] => plan.get(d)?.map((l) => ({ weekday: weekdayOf(d), start: l.start, durationMin: this.durationOn(classId, d) })) ?? this.classes.slotsOn(classId, d);
+    const computed = c.status === "active" ? sessionsBetween({ classId, slots, breaks, from, to }) : [];
     const now = this.clock.now();
     const planned: SessionRecord[] = [];
     const cancelled: { sessionId: string; reason: string }[] = [];
@@ -220,6 +228,45 @@ export class SessionCalendar {
     for (const s of planned) this.emit("session.planned", { sessionId: s.id, classId, date: s.date, startAt: s.startAt });
     for (const x of cancelled) this.emit("session.cancelled", { sessionId: x.sessionId, classId, reason: x.reason, by: "break" });
     return { added: planned.length, superseded };
+  }
+
+  /**
+   * The week as the plan in the class's file gives it: these lessons and no others, whatever the typed timetable says, with the
+   * session numbers the plan writes. Only days from today on change; a lesson a person called off stays off, and a break holds.
+   * `days`: every day of the week the plan speaks for (a day with no lesson has an empty list).
+   */
+  applyPlan(classId: string, week: { monday: string; days: { date: string; lessons: PlannedLesson[] }[] }): { added: number; superseded: number } {
+    assertDate(week.monday);
+    const today = vnDay(this.clock.now());
+    const sunday = addDays(week.monday, 6);
+    this.db.transaction(() => {
+      const st = this.db.prepare(
+        "INSERT INTO p_linglot_plan_days (class_id, date, lessons_json, set_at) VALUES (?, ?, ?, ?) ON CONFLICT (class_id, date) DO UPDATE SET lessons_json = excluded.lessons_json, set_at = excluded.set_at",
+      );
+      for (const d of week.days) {
+        assertDate(d.date);
+        if (d.date < week.monday || d.date > sunday) throw new Error(`${d.date} is not in the week of ${week.monday}`);
+        for (const l of d.lessons) parseHm(l.start);
+        st.run(classId, d.date, JSON.stringify(d.lessons), this.clock.now().toISOString());
+      }
+    })();
+    const from = today > week.monday ? today : week.monday;
+    if (from > sunday) return { added: 0, superseded: 0 };
+    return this.generate(classId, from, weekdayOf(sunday) - weekdayOf(from) + 1);
+  }
+
+  private planDays(classId: string): Map<string, PlannedLesson[]> {
+    const rows = this.db.prepare("SELECT date, lessons_json FROM p_linglot_plan_days WHERE class_id = ?").all(classId) as { date: string; lessons_json: string }[];
+    return new Map(rows.map((r) => [r.date, JSON.parse(r.lessons_json) as PlannedLesson[]]));
+  }
+
+  /** How long a lesson of the plan lasts: as the class's timetable says that day, else on any day of the week, else 105 minutes (BS-1 §14). */
+  private durationOn(classId: string, date: string): number {
+    for (let i = 0; i < 7; i++) {
+      const slot = this.classes.slotsOn(classId, addDays(date, i))[0];
+      if (slot) return slot.durationMin;
+    }
+    return DEFAULT_LESSON_MIN;
   }
 
   /** Cancels a planned session. False when it is unknown or no longer planned (a repeat changes nothing). */
@@ -309,11 +356,17 @@ export class SessionCalendar {
     };
   }
 
-  /** Numbers the planned and held sessions from the start date, after the cycle offset, wrapping at the cycle length. */
+  /**
+   * Numbers the planned and held sessions from the start date, after the cycle offset, wrapping at the cycle length. A number
+   * the class's plan writes counts over the one worked out here, and the later sessions go on from it; a "1" starts a new cycle.
+   */
   private renumber(classId: string): void {
     const c = this.classes.get(classId);
     const length = Math.max(1, c?.cycleLength ?? DEFAULT_CYCLE_LENGTH);
-    let k = c?.cycleOffset ?? 0;
+    const offset = c?.cycleOffset ?? 0;
+    let n = offset % length;
+    let cycle = Math.floor(offset / length) + 1;
+    const written = new Map([...this.planDays(classId)].flatMap(([date, lessons]) => lessons.flatMap((l) => (l.n === undefined ? [] : [[sessionIdOf(classId, date, l.start), l.n] as const]))));
     const rows = this.db.prepare("SELECT id, date, status FROM p_linglot_sessions WHERE class_id = ? ORDER BY start_at, id").all(classId) as { id: string; date: string; status: string }[];
     const set = this.db.prepare("UPDATE p_linglot_sessions SET n = ?, cycle = ? WHERE id = ?");
     for (const r of rows) {
@@ -322,8 +375,14 @@ export class SessionCalendar {
         set.run(null, null, r.id);
         continue;
       }
-      set.run((k % length) + 1, Math.floor(k / length) + 1, r.id);
-      k++;
+      const plan = written.get(r.id);
+      // A plan that writes one lesson more than the course has (25 of 24) means a longer course, not a new cycle.
+      if ((n >= length && plan !== n + 1) || (plan === 1 && n > 0)) {
+        n = 0;
+        cycle++;
+      }
+      n = plan ?? n + 1;
+      set.run(n, cycle, r.id);
     }
   }
 }

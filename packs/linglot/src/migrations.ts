@@ -613,4 +613,19 @@ CREATE TABLE p_linglot_sheet_problems (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "010_plan_days",
+    sql: `
+-- The lessons the plan in a class's file gives a day: lessons_json is [{"start":"20:00","n":16}], [] for a day without one.
+-- A day with a row follows the plan; any other day follows the class's timetable.
+CREATE TABLE p_linglot_plan_days (
+  class_id     TEXT NOT NULL,
+  date         TEXT NOT NULL,
+  lessons_json TEXT NOT NULL,
+  set_at       TEXT NOT NULL,
+  PRIMARY KEY (class_id, date)
+);
+`,
+  },
 ];
