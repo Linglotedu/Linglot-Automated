@@ -143,6 +143,7 @@ export async function pagesOf(media: MediaIn[], o: PagesOptions = {}): Promise<P
 async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: string, stem: string, o: Settled): Promise<PageResult> {
   // Width and height from the header, before anything is decoded: an unknown format is never decoded, and one with more
   // pixels than `maxPixels` (a decompression bomb, or a photo far beyond any phone's) is refused.
+  if (photoFormat(bytes) === undefined) return failure(otherPhotoFormat(bytes) ? "unsupported" : "unreadable", index, mediaPath);
   const size = imageSize(bytes);
   if (size === undefined || size.width === 0 || size.height === 0) return failure("unreadable", index, mediaPath);
   if (size.width * size.height > o.maxPixels) return failure("too-large", index, mediaPath);
@@ -185,7 +186,7 @@ const d = workerData;
 async function main() {
   const lib = await import(d.canvasUrl);
   const pdfjs = await import(d.pdfUrl);
-  const task = pdfjs.getDocument({ data: d.data, ...d.dataUrls, isEvalSupported: false, disableFontFace: true, verbosity: pdfjs.VerbosityLevel.ERRORS });
+  const task = pdfjs.getDocument({ data: d.data, ...d.dataUrls, ...d.open, verbosity: pdfjs.VerbosityLevel.ERRORS });
   try {
     let doc;
     try {
@@ -231,12 +232,21 @@ type WorkerNote =
 type Drawn = { ok: true; pages: WorkerNote[]; numPages: number } | { ok: false; code: "unreadable" | "too-heavy" };
 
 /** Runs the PDF worker under the time and heap limits; past either it is stopped and the file is abandoned. */
+/**
+ * What pdfjs opens a PDF with: no eval, no font loading, and native memory bounded too (the worker's resourceLimits cover
+ * only the JS heap): no embedded image over `maxPixels`, no canvas over `maxPixels` RGBA pixels.
+ */
+export function pdfOpenOptions(maxPixels: number): { isEvalSupported: false; disableFontFace: true; maxImageSize: number; canvasMaxAreaInBytes: number } {
+  return { isEvalSupported: false, disableFontFace: true, maxImageSize: maxPixels, canvasMaxAreaInBytes: maxPixels * 4 };
+}
+
 function drawPdf(bytes: Buffer, dir: string, stem: string, o: Settled): Promise<Drawn> {
   const req = createRequire(import.meta.url);
   const workerData = {
     canvasUrl: pathToFileURL(req.resolve("@napi-rs/canvas")).href,
     pdfUrl: pathToFileURL(req.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href,
     dataUrls: pdfDataUrls(),
+    open: pdfOpenOptions(o.maxPixels),
     data: new Uint8Array(bytes),
     maxPdfPages: o.maxPdfPages,
     maxSide: o.maxSide,
@@ -293,9 +303,23 @@ async function pdfPages(bytes: Buffer, mediaPath: string, index: number, dir: st
 }
 
 /**
- * Width and height of a JPEG, PNG, GIF, BMP or WebP from its header alone (nothing is decoded); undefined for any other
+ * Width and height of a JPEG, PNG or WebP from its header alone (nothing is decoded); undefined for any other
  * format or a header that does not hold together. EXIF orientation may swap the two, which leaves their product alone.
  */
+/** The accepted photo formats (phones send these); anything else (GIF, BMP, TIFF, HEIC, which Skia here cannot decode) is refused. */
+export function photoFormat(b: Buffer): "jpeg" | "png" | "webp" | undefined {
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "jpeg";
+  if (b.length >= 8 && b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
+  if (b.length >= 12 && b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP") return "webp";
+  return undefined;
+}
+
+/** A photo format that is recognised but not accepted: GIF, BMP, TIFF, HEIC/HEIF (refused, never decoded). */
+function otherPhotoFormat(b: Buffer): boolean {
+  const head = b.subarray(0, 4).toString("latin1");
+  return head.startsWith("GIF8") || head.startsWith("BM") || head === "II*\0" || head === "MM\0*" || b.subarray(4, 8).toString("latin1") === "ftyp";
+}
+
 export function imageSize(b: Buffer): { width: number; height: number } | undefined {
   if (b.length < 26) return undefined;
   if (b[0] === 0xff && b[1] === 0xd8) {
@@ -325,9 +349,6 @@ export function imageSize(b: Buffer): { width: number; height: number } | undefi
   if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) && b.subarray(12, 16).toString("latin1") === "IHDR") {
     return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
   }
-  const head = b.subarray(0, 6).toString("latin1");
-  if (head === "GIF87a" || head === "GIF89a") return { width: b.readUInt16LE(6), height: b.readUInt16LE(8) };
-  if (head.startsWith("BM")) return { width: Math.abs(b.readInt32LE(18)), height: Math.abs(b.readInt32LE(22)) };
   if (b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP" && b.length >= 30) {
     const chunk = b.subarray(12, 16).toString("latin1");
     if (chunk === "VP8 ") return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
