@@ -102,7 +102,7 @@ async function approvedPost(ctx: Ctx, actx: ActionCtx, a: StatsArgs, by: string)
  * `stats.post`: the Monday stats of one round. In shadow everything is a draft (the post, the praise, the sheet block). After
  * the GV's approval (BQL's when the class has no GV) the round is posted, unless 12:00 has passed ("ok" at 12:00:30 posts
  * nothing), a staff member posted the stats first, or a correction replaced this round (its approval counts for nothing).
- * The outcome goes to the approver by direct message: nobody reads an approval's reply.
+ * The outcome is the action's reply, which the core sends to the approver in the thread they approved in.
  */
 async function postRun(actx: ActionCtx, a: StatsArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
@@ -113,9 +113,6 @@ async function postRun(actx: ActionCtx, a: StatsArgs): Promise<ActionResult> {
   }
   const by = actx.approvedBy ?? a.gvId ?? "bql";
   const b = await approvedPost(ctx, actx, a, by);
-  if (actx.approvedBy !== undefined) {
-    ctx.send({ threadId: actx.approvedBy, threadKind: "user", ...biText(b) }, { priority: 1, idempotencyKey: `${FEATURE_ID}:approved:${a.classId}:${a.isoWeek}:${a.nonce}:${actx.approvedBy}` });
-  }
   return biMessage(b);
 }
 
