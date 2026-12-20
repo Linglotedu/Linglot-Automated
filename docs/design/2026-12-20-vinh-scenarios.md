@@ -77,7 +77,7 @@ are questions, excuses or chat.
 | *(5 photos of workbook pages)* | submission → `submissions` observer | 👍 on the message; one line only if a page is unreadable ("Ảnh 2 mờ quá, em chụp lại giúp anh nhé.") | Never grades in Phase 2 |
 | *(TAK12 result screenshot)* | K12 score → `scores-capture` | 👍; score kept for Monday | Unreadable → GV in the Monday draft |
 | "Anh ơi hạn nộp workbook khi nào?" — deadline | `homework.status` (own) | "Thứ 6 nhé em, muộn nhất tối thứ 7." | – |
-| "Em nộp bài rồi đó" (no photo seen) — I submitted | `homework.status` | "Anh chưa thấy ảnh nào, em gửi lại vào đây nhé." | – |
+| "Em nộp bài rồi đó" — I submitted | `homework.claim` | TAK12 and web work: noted, not asked again. Paper: "Thầy chưa thấy ảnh Workbook, em chụp gửi vào nhóm này giúp thầy nhé." | – |
 | "Em gửi cho cô qua tin riêng rồi" — sent to teacher privately | claim → `family.notice` (dispute) | "Ok em, anh nhờ cô xác nhận." | GV marks it (`submission.mark`) |
 | "Em nộp muộn vì mất mạng ạ" (Sunday) — late, excuse | late submission + excuse → `submissions` (late) + `family.notice` (excuse) | "Anh nhận rồi, bài này tính nộp muộn nhé; lý do anh báo cô." | GV may mark it on time; Vinh never does |
 | "Anh gia hạn cho em đến chủ nhật nha" — extend for me | extension → `family.notice` | "Cái này cô quyết em ạ, anh hỏi cô giúp em." | Never grants |

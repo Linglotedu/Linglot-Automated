@@ -1,0 +1,1 @@
+{{#if teachers}}Dạ {{me}} báo thầy cô của lớp rồi ạ. {{/if}}{{#if centre}}Dạ {{me}} báo ban quản lý trung tâm rồi ạ. {{/if}}{{name}} nghỉ ngơi cho nhanh khỏe nhé, bài tập để khi nào khỏe hẳn rồi làm tiếp.

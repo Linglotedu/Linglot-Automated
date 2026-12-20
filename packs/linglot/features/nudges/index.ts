@@ -7,6 +7,7 @@ import { FEATURE_ID } from "./engine.js";
 import { nudgesIntents } from "./intents.js";
 import { nudgesJobs } from "./jobs.js";
 import { nudgesMigrations } from "./migrations.js";
+import { nudgesObservers } from "./observers.js";
 import { NUDGES_DEFAULTS, nudgesSettingsSchema } from "./settings.js";
 
 export { NUDGES_DEFAULTS, nudgesSettingsSchema, type NudgesSettings } from "./settings.js";
@@ -15,43 +16,54 @@ export { NUDGES_DEFAULTS, nudgesSettingsSchema, type NudgesSettings } from "./se
 const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "nudge.md")));
 
-const KIND_FIELD = (vi: string, en: string) => ({ labelVi: `Nhắc bài ${vi} (Vinh nhận được loại bài này)`, labelEn: `Nudge about ${en} (Vinh can see this kind arrive)`, edit: "page" as const });
+const KIND_FIELD = (vi: string, en: string) => ({ labelVi: `Nhắc, hỏi bài ${vi}`, labelEn: `Ask about ${en}`, edit: "page" as const });
+const AT = (vi: string, en: string) => ({ labelVi: `${vi}: giờ bắt đầu nhắn`, labelEn: `${en}: when the messages start`, edit: "page" as const });
+const UNTIL = (vi: string, en: string) => ({ labelVi: `${vi}: quá giờ này thì thôi, không nhắn muộn`, labelEn: `${en}: dropped after this time, never sent late`, edit: "page" as const });
 
 /**
- * Nudges (TA-3, Quy trình trợ giảng 3, Điều 11.2; feature architecture §4.3; scenarios §3, §8.C). On Tuesday and Thursday
- * at 19:00 and Saturday at 17:00 each student with homework due within 3 days that nothing was received for gets one
- * message in the family's private group naming exactly what is missing. The same assignment is never named to a student
- * twice within 48 hours, a paused student is left alone, and only kinds Vinh can see arrive are named. Staff ask Vinh to
- * remind a whole class (the class group without names, plus the students' nudges, read back first), to nudge the student
- * of a family group they are in, and to pause or resume a student's nudges.
+ * Chasing homework in the private groups (BS-1 §6, §7): Monday to Friday 19:30 one message per child with what is due today
+ * or still missing and the question about TAK12 and web work; 21:30 once more about those; the list after the Friday table;
+ * one message for all on Saturday; what is missing on Sunday. A child who is sick is left alone until a teacher says they
+ * are back. Staff ask Vinh to remind a whole class or one child, and to pause or resume a child.
  */
 export const nudges = defineFeature({
   id: FEATURE_ID,
-  version: "1.0.0",
-  title: { vi: "Nhắc học viên nộp bài", en: "Homework nudges" },
+  version: "2.0.0",
+  title: { vi: "Nhắc học viên nộp bài", en: "Homework reminders" },
   description: {
-    vi: "Tối thứ 3 và thứ 5 (19:00) và chiều thứ 7 (17:00), bạn nào còn bài sắp đến hạn (trong 3 ngày) mà Vinh chưa nhận được gì thì nhận một tin trong nhóm riêng của gia đình, nêu đúng bài còn thiếu và hạn nộp. Một bài không nhắc một bạn hai lần trong 48 giờ; bạn đang tạm dừng nhắc (ốm, đi xa) thì không nhắc; chỉ nhắc các loại bài Vinh nhận được. Thầy cô nhờ “nhắc lớp B2.2 nộp bài” thì Vinh đọc lại số bạn và tên các bạn, chờ “đúng” rồi nhắn nhóm lớp (không nêu tên) và nhắc riêng từng bạn; mỗi lớp một lần một ngày, trong giờ im lặng (mặc định 23:30–06:00) thì chờ đến hết giờ im lặng. Trong nhóm riêng của một bạn, thầy cô nói “nhắc bạn nộp bài” thì Vinh nhắc ngay. Thầy cô tạm dừng hay bỏ tạm dừng nhắc cho một bạn được.",
-    en: "On Tuesday and Thursday evenings (19:00) and Saturday afternoon (17:00), each student with homework due soon (within 3 days) that Vinh has received nothing for gets one message in the family's private group naming exactly what is missing and when it is due. The same assignment is never named to a student twice within 48 hours; a student whose nudges are paused (ill, away) is left alone; only kinds Vinh can see arrive are named. When a teacher asks “remind B2.2 to hand in”, Vinh reads back how many students and who, waits for “ok”, then posts a reminder in the class group (no names) and nudges each student; once per class per day, and during quiet hours (23:30–06:00 by default) it waits until they end. In a student's family group, a teacher saying “remind him to hand in” gets the nudge sent at once. Teachers can pause and resume a student's nudges.",
+    vi: "Nhắc bài trong nhóm riêng của từng bạn đã được bật, mỗi lần một tin cho một bạn. Thứ 2 đến thứ 6 lúc 19:30: bài đến hạn hôm nay, bài còn thiếu của mấy hôm trước, và hỏi bạn đã làm xong TAK12, bài trên web chưa; thứ 2 đến thứ 5 lúc 21:30 hỏi lại nếu chưa thấy bạn báo. Tối thứ 6, ngay sau bảng tạm thời (không có bảng thì 21:00): các bài còn thiếu. 08:00 thứ 7: một tin chung. 08:00 chủ nhật: chỉ bạn còn thiếu. Lớp học tối thứ 7 được nhắc Workbook nộp trong chủ nhật. Bạn báo đã làm xong hoặc gửi bài thì Vinh thôi nhắc loại đó; bạn ốm thì thôi nhắc đến khi thầy cô báo bạn đi học lại. Thầy cô nhờ “nhắc lớp B2.2 nộp bài” thì Vinh đọc lại tên các bạn, chờ “đúng” rồi nhắn từng bạn.",
+    en: "Homework reminders in the private group of each student whose family is switched on, one message per student each time. Monday to Friday at 19:30: what is due today, what is still missing from the days before, and whether TAK12 and web work are done; Monday to Thursday at 21:30 asked once more if nobody reported. Friday evening right after the provisional table (21:00 without one): what is missing. Saturday 08:00: one message for all. Sunday 08:00: only those still missing something. A class taught on Saturday evening is told its Workbook is due on Sunday. Once a student reports the work or sends it, that kind is not asked about again; a sick student is left alone until a teacher says they are back. When a teacher asks “remind B2.2 to hand in”, Vinh reads back the names, waits for “ok”, then writes to each student.",
   },
-  source: ["Quy trình trợ giảng 3", "Điều 11.2", "Quy trình trợ giảng 5", "Điều 14.2"],
+  source: ["Quy trình trợ giảng 3", "Điều 11.2", "Quy trình trợ giảng 5", "Điều 14.2", "BS-1"],
   defaultMode: "shadow",
   settings: {
     schema: nudgesSettingsSchema,
     defaults: NUDGES_DEFAULTS,
     fields: {
-      withinDays: { labelVi: "Nhắc các bài đến hạn trong bao nhiêu ngày tới", labelEn: "Nudge about homework due within this many days", edit: "page" },
-      repeatHours: { labelVi: "Không nhắc lại cùng một bài cho một bạn trong bao nhiêu giờ", labelEn: "Hours before the same assignment may be named to a student again", edit: "page" },
+      "daily.at": AT("Nhắc bài trong ngày (thứ 2 đến thứ 6)", "The day's homework (Monday to Friday)"),
+      "daily.until": UNTIL("Nhắc bài trong ngày", "The day's homework"),
+      "again.at": AT("Hỏi lại TAK12, bài trên web (thứ 2 đến thứ 5)", "Asking again about TAK12 and web work (Monday to Thursday)"),
+      "again.until": UNTIL("Hỏi lại TAK12, bài trên web", "Asking again about TAK12 and web work"),
+      "friday.at": { labelVi: "Bài còn thiếu tối thứ 6: muộn nhất mấy giờ, khi chưa có bảng tạm thời", labelEn: "Friday's missing list: the latest time, when there is no provisional table yet", edit: "page" },
+      "friday.until": UNTIL("Bài còn thiếu tối thứ 6", "Friday's missing list"),
+      "saturday.at": AT("Tin chung thứ 7", "Saturday's message to all"),
+      "saturday.until": UNTIL("Tin chung thứ 7", "Saturday's message to all"),
+      "sunday.at": AT("Bài còn thiếu sáng chủ nhật", "Sunday's missing list"),
+      "sunday.until": UNTIL("Bài còn thiếu sáng chủ nhật", "Sunday's missing list"),
+      saturdayClassFrom: { labelVi: "Buổi học thứ 7 bắt đầu từ giờ này thì Workbook nộp trong chủ nhật", labelEn: "A Saturday lesson from this time on has its Workbook due on Sunday", edit: "page" },
       "kinds.workbook": KIND_FIELD("Workbook", "Workbook"),
-      "kinds.k12": KIND_FIELD("K12", "K12"),
+      "kinds.k12": KIND_FIELD("TAK12", "TAK12"),
       "kinds.shadowing": KIND_FIELD("Shadowing", "Shadowing"),
       "kinds.summary": KIND_FIELD("Tóm tắt", "Summary"),
       "kinds.notebook": KIND_FIELD("Vở ghi", "Notebook"),
+      "kinds.workbook_fix": KIND_FIELD("vở chữa Workbook", "Workbook corrections"),
+      "kinds.writing_fix": KIND_FIELD("vở chữa bài viết", "writing corrections"),
       "kinds.supplementary": KIND_FIELD("bổ trợ", "supplementary work"),
       "kinds.test": KIND_FIELD("kiểm tra", "tests"),
     },
   },
   actions: nudgesActions,
-  observers: [],
+  observers: nudgesObservers,
   jobs: nudgesJobs,
   intents: nudgesIntents,
   templatesDir: devTemplates ?? `templates/${FEATURE_ID}`,

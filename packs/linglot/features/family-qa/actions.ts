@@ -157,7 +157,6 @@ export const homeworkStatusAction = defineAction({
   examples: [
     { vi: "Con em tuần này còn thiếu bài gì không ạ?", en: "Is my child missing any homework this week?" },
     { vi: "Anh ơi hạn nộp workbook khi nào?", en: "When is the workbook due?" },
-    { vi: "Em nộp bài rồi đó", en: "I already handed it in" },
   ],
   args: familyArgs,
   idempotencyKey: (a) => a.nonce,

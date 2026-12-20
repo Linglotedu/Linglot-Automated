@@ -1,0 +1,1 @@
+Em hoàn thành toàn bộ bài tập trong tuần để giáo viên chấm và thống kê.

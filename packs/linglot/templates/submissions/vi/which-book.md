@@ -1,0 +1,1 @@
+{{name}} ơi, em vừa gửi {{books}} thế? Em nhắn {{me}} một câu để {{me}} ghi cho đúng nhé.
