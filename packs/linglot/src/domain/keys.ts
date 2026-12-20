@@ -169,6 +169,27 @@ export class AnswerKeyStore {
     return r ? toKey(r) : undefined;
   }
 
+  /**
+   * The key `by` dealt with last since `since`: a draft they made that is still a draft, or a version they approved
+   * (or fixed). "Bài 3 câu 2 chấp nhận cả …" with no page names this one.
+   */
+  recentBy(by: string, since: Date): AnswerKey | undefined {
+    const at = since.toISOString();
+    const r = this.db
+      .prepare(
+        `SELECT * FROM p_linglot_answer_keys
+         WHERE (state = 'draft' AND drafted_by = ? AND drafted_at >= ?) OR (state = 'approved' AND approved_by = ? AND approved_at >= ?)
+         ORDER BY COALESCE(approved_at, drafted_at) DESC, version DESC LIMIT 1`,
+      )
+      .get(by, at, by, at) as KeyRow | undefined;
+    return r ? toKey(r) : undefined;
+  }
+
+  /** The books that have a key (any state), for matching a book a person names. */
+  bookIds(): string[] {
+    return (this.db.prepare("SELECT DISTINCT book_id FROM p_linglot_answer_keys ORDER BY book_id").all() as { book_id: string }[]).map((r) => r.book_id);
+  }
+
   private mustGet(keyId: string): AnswerKey {
     const k = this.get(keyId);
     if (!k) throw new RangeError(`No answer key ${keyId}`);
@@ -219,6 +240,13 @@ export class ClassBooks {
     const level = levelOf(classId);
     const byLevel = level === undefined ? undefined : conf[level]?.trim();
     return byLevel === "" ? undefined : byLevel;
+  }
+
+  /** Every book id named anywhere: the setting's values and the books GVs named for their classes. */
+  known(): string[] {
+    const named = (this.db.prepare("SELECT DISTINCT book_id FROM p_linglot_class_books").all() as { book_id: string }[]).map((r) => r.book_id);
+    const conf = Object.values(this.configured()).map((b) => b.trim()).filter((b) => b !== "");
+    return [...new Set([...conf, ...named])].sort();
   }
 
   /** Stores the book a GV named for the class (the latest answer counts). */

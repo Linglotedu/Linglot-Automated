@@ -243,6 +243,15 @@ Feature design §5.1 "Answer keys"; conversations table rows 1–2.
   this feature asks the class GV once per book and page (one DM a day collecting all missing pages; ask `#E`).
 - Which book: `books.of(classId)`; unknown → the GV is asked once ("Lớp B2.2 dùng sách nào ạ?"), the answer stored.
 
+**As built:** `key.missing` is `{ classId, page?, bookId? }`: with no `bookId` it means the class's book is unknown, and
+the GV is asked "Lớp B2.2 dùng sách nào ạ?" in the same daily DM. Features have no question port (`#E`), so the daily DM
+is a plain message whose answers are the commands themselves: the key (`key.add`) and "lớp B2.2 dùng sách …" (`key.book`,
+read back, "ok"). `key.add` also takes "đáp án trang 24 sách B2" with no photo as a request to see the stored key (TAs may
+ask; only GV, chuyên môn, BQL add). One photo, one page per key. A named book must be one already in use (setting,
+`key.book`, or a stored key) or a class or level code: an unknown name never creates a book. An edit before "ok" applies at
+once only in the sender's DM (where the read-back is); elsewhere it is read back like a fix. "Bài 3 câu 2 …" with no page
+means the key the sender added or fixed in the last 24 hours (`keys.recentBy`).
+
 **Key tests:** a photo → draft list → "ok" → approved, reused by a second class on the same book; an edit before
 "ok" changes only that item; a missing key is asked once a day, never twice for the same page; a student's photo in a
 PG never creates a key; shadow → the read-back is a draft and nothing is stored as approved.

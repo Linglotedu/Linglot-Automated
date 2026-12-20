@@ -18,6 +18,7 @@ export const LINGLOT_EVENTS = [
   "week.closed",
   "stats.posted",
   "key.approved",
+  "key.missing",
   "grading.drafted",
   "batch.approved",
   "grading.returned",
@@ -72,6 +73,11 @@ export type LinglotEvents = {
   "stats.posted": { classId: string; isoWeek: string; by: string; at: Date };
   /** A book page's key was approved, or an approved key was fixed (a new version): drafts made with an older one may be re-scored. */
   "key.approved": { keyId: string; bookId: string; page: number; version: number; by: string };
+  /**
+   * Grading met a page with no approved key (`bookId` set), or a class whose book nobody named (`bookId` absent): the
+   * answer-keys feature asks the class's GV, once per book and page (or once per class for the book), in one DM a day.
+   */
+  "key.missing": { classId: string; page?: number; bookId?: string };
   /** The bot graded a submission; the grading waits in its class's batch for the GV. */
   "grading.drafted": { gradingId: string; submissionId: string; studentId: string; classId: string; isoWeek: string };
   /** The GV approved a class's batch: its gradings may now go back to the students. */

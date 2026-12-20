@@ -146,6 +146,15 @@ weekly-stats:
     kinds: "Thiết kế §2.3: cột Workbook, K12, Shadowing, Tóm tắt, Vở ghi của THỐNG KÊ BÀI TẬP"
     praise: "Điều 16.1: HS đạt Rất tốt được nhắn riêng cho HS và PH để ghi nhận, động viên"
 
+answer-keys:
+  books: {}
+  askAt: "08:00"
+  photoMinutes: 10
+  _source:
+    books: "Thiết kế §5.1: đáp án lưu theo sách và trang, dùng chung cho mọi lớp học cùng sách; trống cho đến khi BQL ghi sách của lớp"
+    askAt: "Thiết kế §5.1: thiếu đáp án thì hỏi GV của lớp mỗi ngày một tin, mỗi trang một lần"
+    photoMinutes: "Kế hoạch Giai đoạn 3, Task 4: ảnh trong tin hoặc tin ngay trước câu “đáp án trang …”"
+
 handoff:
   watchAfterMinutes: 120
   escalateAfterMinutes: 120
