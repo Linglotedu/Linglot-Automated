@@ -113,8 +113,8 @@ answered by the automated side: silence in the thread and an alert to the manage
   so a moved or cancelled lesson is never acted on at its old time.
 - **Deadlines**: a send may carry `deadline`; if it is still queued then, the outbox emits `send.late` and the
   feature drops it.
-- **Core maintenance** (`health/maintenance.ts`): backup 02:30, retention purge 03:15, integrity check, hourly AI
-  probe, hourly clock check (a wrong clock holds family sends until it is right).
+- **Core maintenance** (`health/maintenance.ts`): backup 02:30, retention purge 03:15, integrity check, daily AI
+  probe (07:20), hourly clock check (a wrong clock holds family sends until it is right).
 
 ## 5. Safety rails
 

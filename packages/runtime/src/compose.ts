@@ -22,7 +22,7 @@ export type ComposeOptions = {
   root: string;
   host: Host;
   channel: Channel;
-  /** Default: the AI gateway with this machine's keys. A client with a `probe()` gets the hourly AI check, as the gateway does. */
+  /** Default: the AI gateway with this machine's keys. A client with a `probe()` gets the daily AI check, as the gateway does. */
   ai?: AiClient & { probe?: () => Promise<{ ok: boolean; detail: string }> };
   clock: Clock;
   /** Everything runs, nothing reaches Zalo: sends are logged (without text) and recorded as sent. */

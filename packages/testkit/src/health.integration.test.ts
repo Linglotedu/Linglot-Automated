@@ -166,7 +166,7 @@ describe("core maintenance", () => {
     expect(createCoreMaintenance().feature.jobs).toEqual([]);
   });
 
-  it("warns once per AI outage, however many hourly checks fail, and again after the AI came back and failed anew", async () => {
+  it("warns once per AI outage, however many daily checks fail, and again after the AI came back and failed anew", async () => {
     let ok = false;
     const m = maintenance(() => clock.now().toUTCString(), () => (ok ? Promise.resolve({ ok: true, detail: "fine" }) : Promise.reject(new Error("503"))));
     const probe = m.feature.jobs!.find((j) => j.id === "ai-probe")!;

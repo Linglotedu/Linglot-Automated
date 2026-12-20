@@ -96,7 +96,7 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
 
 /**
  * The core's own maintenance, run as a feature so its jobs use the scheduler (catch-up, pause after failures):
- * nightly backup, retention purges, a daily integrity check, an hourly AI probe and an hourly clock check that
+ * nightly backup, retention purges, a daily integrity check, a daily AI probe and an hourly clock check that
  * drives the dispatcher's hold of family sends. Without `deps` (self-test, migrate) it has no jobs: only its
  * settings scope is registered.
  */
@@ -161,7 +161,8 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
       },
       {
         id: "ai-probe",
-        schedule: () => ({ cron: "20 * * * *" }),
+        // Once a day, not hourly: every probe is a paid call to the AI provider, and real calls raise their own errors.
+        schedule: () => ({ cron: "20 7 * * *" }),
         catchUpMinutes: 30,
         run: async () => {
           if (!d.aiProbe || !(await d.hasAiKey())) return;
@@ -172,7 +173,7 @@ export function createCoreMaintenance(deps?: MaintenanceDeps): { feature: Featur
             r = { ok: false, detail: msgOf(err) };
           }
           if (!r.ok && !aiDown) {
-            d.alerts.raise({ level: "warn", key: "ai.probe", titleVi: "Không gọi được AI", detailVi: `Kiểm tra AI hằng giờ thất bại: ${r.detail}. Các việc không cần AI vẫn chạy bình thường.`, titleEn: "AI cannot be reached", detailEn: `The hourly AI check failed: ${r.detail}. Work that needs no AI runs as usual.` });
+            d.alerts.raise({ level: "warn", key: "ai.probe", titleVi: "Không gọi được AI", detailVi: `Kiểm tra AI hằng ngày thất bại: ${r.detail}. Các việc không cần AI vẫn chạy bình thường.`, titleEn: "AI cannot be reached", detailEn: `The daily AI check failed: ${r.detail}. Work that needs no AI runs as usual.` });
           }
           aiDown = !r.ok;
         },
