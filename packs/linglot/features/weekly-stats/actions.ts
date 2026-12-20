@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, biText, foldVi, type ActionCtx, type ActionResult, type ActionView, type AnyActionDef, type Bi, defineAction } from "@linglot/core";
+import { biMessage, foldVi, type ActionCtx, type ActionResult, type ActionView, type AnyActionDef, type Bi, defineAction } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import { addDays } from "../../src/domain/calendar.js";
 import { k12Level } from "../../src/domain/scores.js";
