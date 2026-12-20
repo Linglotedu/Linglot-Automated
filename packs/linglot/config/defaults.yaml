@@ -61,23 +61,34 @@ teacher-watch:
     sheetCheckAt: "Quy trình giáo viên 7; Thiết kế §3.5"
 
 weekly-plan:
-  askAt: { weekday: 4, at: "20:00" }
-  askReminderAt: { weekday: 5, at: "20:00" }
-  draftAt: { weekday: 6, at: "18:00" }
-  postAt: { weekday: 7, at: "08:00" }
-  gvReminderAt: { weekday: 7, at: "09:00" }
-  bqlDecisionAt: { weekday: 7, at: "09:30" }
-  deadline: { weekday: 7, at: "10:00" }
+  copyAt: { weekday: 7, at: "08:00" }
+  postBefore: "13:30"
+  readEveryMinutes: 10
+  askFrom: "07:00"
+  askUntil: "22:30"
+  oddHours: 2
+  checkWeeksBack: 4
+  pictureReads: 3
   saturdayDeadline: "23:59"
+  holidays:
+    - { name: "Tết Dương lịch", from: "01/01", days: 1 }
+    - { name: "Tết Nguyên đán", from: "04/02/2027", days: 8 }
+    - { name: "Giỗ Tổ Hùng Vương", from: "16/04/2027", days: 1 }
+    - { name: "Tết Nguyên đán", from: "24/01/2028", days: 8 }
+    - { name: "Giỗ Tổ Hùng Vương", from: "04/04/2028", days: 1 }
+    - { name: "lễ 30/4 và 1/5", from: "30/04", days: 2 }
+    - { name: "Quốc khánh", from: "02/09", days: 1 }
   _source:
-    askAt: "Điều 15 (GV kiểm tra bài bổ trợ); Thiết kế §3.3"
-    askReminderAt: "Thiết kế §3.3"
-    draftAt: "Quy trình trợ giảng 2; Thiết kế §3.3"
-    postAt: "Điều 13.1 (sáng Chủ nhật, muộn nhất 10h00)"
-    gvReminderAt: "Thiết kế §3.3"
-    bqlDecisionAt: "Thiết kế §3.3"
-    deadline: "Điều 13.1 (muộn nhất 10h00 sáng Chủ nhật)"
-    saturdayDeadline: "Thiết kế §2.2 (hạn tối thứ 7, câu hỏi F-1)"
+    copyAt: "BS-1 (§11)"
+    postBefore: "BS-1 (§14)"
+    readEveryMinutes: "BS-1 (§11)"
+    askFrom: "BS-1 (§14)"
+    askUntil: "BS-1 (§14)"
+    oddHours: "BS-1 (§11)"
+    checkWeeksBack: "BS-1 (§11)"
+    pictureReads: "BS-1 (§14)"
+    saturdayDeadline: "BS-1 (§7)"
+    holidays: "BS-1 (§11)"
 
 reminders:
   deadlineAt: { weekday: 6, at: "17:00" }

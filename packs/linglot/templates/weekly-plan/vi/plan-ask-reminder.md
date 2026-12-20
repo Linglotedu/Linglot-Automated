@@ -1,1 +1,0 @@
-{{Me}} nhắc lại: tuần sau (từ {{from}} đến {{to}}) lớp {{classId}} có bài bổ trợ không ạ? {{You}} gửi chữ, ảnh hoặc tệp trước {{draftAt}}, hoặc trả lời "không có" để {{me}} soạn kế hoạch tuần không kèm bài bổ trợ.
