@@ -116,4 +116,34 @@ CREATE TABLE f_grading_quotes (
 CREATE INDEX f_grading_quotes_sender ON f_grading_quotes (sender_id, at);
 `,
   },
+  {
+    owner: "grading",
+    id: "003_returns",
+    sql: `
+-- Each approved grading's return to the student's family: sent (thread_id, the score sent), no-family (no confirmed family
+-- group: the score is recorded, nothing is sent) or failed (the pages could not be drawn after several tries; BQL told).
+-- attempts: tries so far while pages could not be drawn. One row per grading, so a return goes once.
+CREATE TABLE f_grading_returns (
+  grading_id TEXT PRIMARY KEY,
+  class_id   TEXT NOT NULL,
+  student_id TEXT NOT NULL,
+  state      TEXT NOT NULL,
+  thread_id  TEXT,
+  score      REAL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  at         TEXT NOT NULL
+);
+
+-- A family's dispute of returned work (a family.notice of kind dispute): the grading it is about and the item it names,
+-- when the text names one. The GV was sent that page.
+CREATE TABLE f_grading_disputes (
+  notice_id  TEXT PRIMARY KEY,
+  grading_id TEXT NOT NULL,
+  exercise   TEXT,
+  item       TEXT,
+  at         TEXT NOT NULL
+);
+CREATE INDEX f_grading_disputes_grading ON f_grading_disputes (grading_id);
+`,
+  },
 ];

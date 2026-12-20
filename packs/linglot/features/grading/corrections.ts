@@ -8,6 +8,7 @@ import { normalizeLabel, scoreOf, type Graded } from "../../src/domain/scoring.j
 import { resolveName } from "../../src/matching.js";
 import { FEATURE_ID, modeOf, msgOf, type Ctx } from "./engine.js";
 import { parseCorrections, type Change } from "./parse.js";
+import { reReturn, returnRowOf } from "./returns.js";
 import { approveNow, markNotesRead, nameOf, openRounds, roundsOf, scoreText, sendPages } from "./review.js";
 
 /**
@@ -286,6 +287,19 @@ const RERETURN: Bi = {
   vi: " (bài đã duyệt: {{me}} sẽ gửi lại bài đã sửa cho bạn)",
   en: " (already approved: I will send the corrected work to the student again)",
 };
+const SCORE_ONLY: Bi = {
+  vi: " (bài đã duyệt nhưng chưa có nhóm gia đình đã xác nhận: {{me}} chỉ ghi điểm mới, không gửi bài)",
+  en: " (already approved, but there is no confirmed family group: I only record the new score and send nothing)",
+};
+
+/** What happens to approved or returned work after the change: sent to the family again, or only the new score recorded. */
+function afterNote(ctx: Ctx, g: Grading, name: string): Bi {
+  if (!changed(g)) return { vi: "", en: "" };
+  const family = ctx.pack.families.familyOf(g.studentId) !== undefined;
+  if (g.state === "returned") return family ? { vi: `, và gửi lại bài cho ${name}`, en: `, and send the work to ${name} again` } : SCORE_ONLY;
+  const row = returnRowOf(ctx, g.id);
+  return row?.state === "no-family" || row?.state === "failed" || !family ? SCORE_ONLY : RERETURN;
+}
 
 /** The ops and the read-back of a GV's typed corrections; refused as a whole when any part is unclear (never half applied). */
 function proposeCorrections(ctx: Ctx, who: Who, text: string, namedClass: string | undefined): Proposal {
@@ -423,9 +437,10 @@ function proposeCorrections(ctx: Ctx, who: Who, text: string, namedClass: string
       const own = gops.some((op) => op.kind === "score");
       const score = (lang: "vi" | "en"): string =>
         `${lang === "vi" ? "điểm" : "score"} ${scoreText(g.score, lang)} → ${scoreText(after.score, lang)}${own ? (lang === "vi" ? " (điểm của {{you}})" : " (your score)") : ""}`;
+      const note = afterNote(ctx, g, name);
       lines.push({
-        vi: `${name}: ${[...parts("vi"), score("vi")].join(", ")}${changed(g) ? RERETURN.vi : ""}`,
-        en: `${name}: ${[...parts("en"), score("en")].join(", ")}${changed(g) ? RERETURN.en : ""}`,
+        vi: `${name}: ${[...parts("vi"), score("vi")].join(", ")}${note.vi}`,
+        en: `${name}: ${[...parts("en"), score("en")].join(", ")}${note.en}`,
       });
       ops.push(...gops);
     }
@@ -530,13 +545,14 @@ function proposeOne(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", o:
   }
   if (kind === "comment") {
     const text = (o.comment ?? "").trim();
+    const note = afterNote(ctx, g, name);
     return {
       ok: true,
       classId: cls.classId,
       ops: [{ kind: "comment", gradingId: g.id, comment: text }],
       readBack: {
-        vi: `Nhận xét trên bài của ${name}: “${text}”${changed(g) ? RERETURN.vi : ""}`,
-        en: `Comment on ${name}'s work: “${text}”${changed(g) ? RERETURN.en : ""}`,
+        vi: `Nhận xét trên bài của ${name}: “${text}”${note.vi}`,
+        en: `Comment on ${name}'s work: “${text}”${note.en}`,
       },
       offers: [],
     };
@@ -640,6 +656,8 @@ export async function applyOps(ctx: Ctx, a: ApplyArgs, by: string): Promise<Bi> 
   const done: string[] = [];
   const failed: Bi[] = [];
   const touched = new Set<string>();
+  /** Per grading changed: the items named (for "Cô đã chấm lại câu 5") and whether the comment changed. */
+  const what = new Map<string, { items: Bi[]; comment: boolean }>();
   for (const op of a.ops) {
     const g = ctx.pack.gradings.get(op.gradingId);
     const name = g ? nameOf(ctx, g.studentId) : "";
@@ -665,7 +683,13 @@ export async function applyOps(ctx: Ctx, a: ApplyArgs, by: string): Promise<Bi> 
         ctx.pack.gradings.discard(g.id);
         requeue(ctx, g.submissionId);
       }
-      if (op.kind === "item" || op.kind === "score" || op.kind === "comment") touched.add(g.id);
+      if (op.kind === "item" || op.kind === "score" || op.kind === "comment") {
+        touched.add(g.id);
+        const w = what.get(g.id) ?? { items: [], comment: false };
+        if (op.kind === "item") w.items.push({ vi: label(op, "vi"), en: label(op, "en") });
+        if (op.kind === "comment") w.comment = true;
+        what.set(g.id, w);
+      }
       done.push(g.id);
     } catch (err) {
       ctx.log.warn({ grading: op.gradingId, op: op.kind, err: msgOf(err) }, "a review change was not applied");
@@ -675,9 +699,14 @@ export async function applyOps(ctx: Ctx, a: ApplyArgs, by: string): Promise<Bi> 
       });
     }
   }
+  const again: Bi[] = [];
   for (const id of touched) {
     const g = ctx.pack.gradings.get(id);
-    if (g && g.state !== "superseded") await sendPages(ctx, g, by, `${FEATURE_ID}:redrawn:${g.id}:${a.nonce}`);
+    if (!g || g.state === "superseded") continue;
+    await sendPages(ctx, g, by, `${FEATURE_ID}:redrawn:${g.id}:${a.nonce}`);
+    // Approved or returned work: the family gets the corrected work again (once per correction), or the new score is recorded.
+    const note = await reReturn(ctx, g, what.get(id) ?? { items: [], comment: false }, a.nonce);
+    if (note) again.push(note);
   }
   const open = ctx.pack.gradings.openBatches(a.classId).flatMap((b) =>
     roundsOf(ctx, b.id)
@@ -705,9 +734,10 @@ export async function applyOps(ctx: Ctx, a: ApplyArgs, by: string): Promise<Bi> 
           vi: `Đã làm phần còn lại; chưa làm được: ${failed.map((f) => f.vi).join(", ")}. Phần đã làm:`,
           en: `Done except: ${failed.map((f) => f.en).join(", ")}. Done:`,
         };
+  const sentAgain = again.length > 0 ? { vi: `\n${again.map((x) => x.vi).join("\n")}`, en: `\n${again.map((x) => x.en).join("\n")}` } : { vi: "", en: "" };
   return {
-    vi: `${head.vi}\n${a.readBack.vi}${still.vi}${offer.vi}`,
-    en: `${head.en}\n${a.readBack.en}${still.en}${offer.en}`,
+    vi: `${head.vi}\n${a.readBack.vi}${sentAgain.vi}${still.vi}${offer.vi}`,
+    en: `${head.en}\n${a.readBack.en}${sentAgain.en}${still.en}${offer.en}`,
   };
 }
 

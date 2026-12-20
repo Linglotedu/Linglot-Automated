@@ -402,6 +402,24 @@ Minh, đúng không chị?") and re-returns with "Cô đã chấm lại câu 5 n
 lands in `scores.forWeek` as a number and the Monday stats draft shows it; `grading.mine` in PG A never reads PG B; a
 key item for an unreturned page is never shown; a re-return after a correction goes once.
 
+**As built:** `features/grading/{returns,family}.ts`, migration `003_returns` (`f_grading_returns`: one row per approved
+grading, `sent` / `no-family` / `failed` / `pending` while pages could not be drawn; `f_grading_disputes`). A `returns` job
+each minute sends every approved grading not yet returned; by the ledger ruling there is no `grading.returnWindow`: returns
+follow the outbox quiet hours (`familySendAt`), and the job itself waits until they end, so `returnedAt` is when the work went
+(the key test runs with quiet hours 21:30–07:00, so "22:00 waits for 07:00" holds there). The send key is
+`grading:return:<class>:<week>:<student>:<gradingId>` (a student may have two gradings in a week). The line names the GV by
+title only ("cô đã chấm"): there is no store of staff names. The score is recorded for the submission's `forWeek` and its
+assignment's kind (`workbook` unless supplementary), `reviewedBy` the approver; with no family group it is recorded with no
+`returnedAt`. The batch summary and the approval's reply name students with no confirmed family group. `grading.mine` is a
+family read without `classWide`, so the access table keeps it silent in a main group; it never shows a key for work not
+returned and only for a wrong item of returned work (decision 8); work queued or not yet returned is "being graded".
+Disputes: the grading feature observes `notice.added` (kind dispute; `NoticeStore.get` added), takes the student's work
+returned in the last 21 days and the item the text names, records it in `f_grading_disputes` and sends the GV the text and
+that page (`sendPages` takes the page indexes); `handoff` still hands the notice off, its wording widened to grading
+disputes. A correction of returned work is read back with ", và gửi lại bài cho <name>"; after "ok" the corrected pages go to
+the family once (key with the apply nonce) with `rereturn` ("Cô đã chấm lại bài 1 câu 5 nhé: 9/10.") and the score is
+recorded again; approved work not yet returned needs nothing (its return sends the corrected work).
+
 ## Task 9: Accuracy loop, the level gate, eval, guides and release
 
 Feature design §5.1 "Accuracy loop", §8 exit criteria, §10 (AI evals).

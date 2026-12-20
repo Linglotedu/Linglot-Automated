@@ -1,0 +1,7 @@
+{
+  "name": "Minh",
+  "kind": { "vi": "Workbook", "en": "Workbook" },
+  "when": { "vi": "tuần này", "en": "this week" },
+  "hasWhen": true,
+  "title": { "vi": "cô", "en": "your teacher" }
+}

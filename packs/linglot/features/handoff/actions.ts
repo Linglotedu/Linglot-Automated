@@ -115,13 +115,14 @@ export const familyNoticeAction = defineAction({
   reach: "thread",
   permission: ["everyone"],
   description: {
-    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin gia hạn nộp bài), dispute (nói con đã nộp mà vẫn bị ghi thiếu), question (câu hỏi mà công cụ khác không trả lời được: dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại, báo GV/TA và trả lời một câu; không bao giờ tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
-    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks for more time), dispute (says the work was handed in but is marked missing), question (anything no other tool answers: a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. topic (question only): homework, grades, teaching, progress or other. Vinh records it, tells the GV/TA and replies one line; never grants, extends or promises anything. Not for fees or complaints.",
+    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin gia hạn nộp bài), dispute (nói con đã nộp mà vẫn bị ghi thiếu, hoặc bài đã chấm gửi về có câu chấm sai: “cô chấm sai câu 5”), question (câu hỏi mà công cụ khác không trả lời được: dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại, báo GV/TA và trả lời một câu; không bao giờ tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
+    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks for more time), dispute (says the work was handed in but is marked missing, or that returned graded work has an item graded wrong: “cô chấm sai câu 5”), question (anything no other tool answers: a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. topic (question only): homework, grades, teaching, progress or other. Vinh records it, tells the GV/TA and replies one line; never grants, extends or promises anything. Not for fees or complaints.",
   },
   examples: [
     { vi: "Tối nay cháu ốm, xin nghỉ buổi học ạ.", en: "My child is ill tonight and will miss the lesson." },
     { vi: "Cháu đi thi nên tuần này nộp muộn được không ạ?", en: "She has exams; can she hand in late this week?" },
     { vi: "Cháu nộp bài rồi mà sao vẫn báo thiếu?", en: "He did hand it in, why is it still missing?" },
+    { vi: "Cô chấm nhầm câu 5 của cháu rồi ạ", en: "The teacher marked item 5 wrong by mistake" },
     { vi: "Thứ 6 này cô có dạy bù buổi nghỉ không ạ?", en: "Will the teacher make up the missed lesson this Friday?" },
   ],
   verbatim: ["text"],

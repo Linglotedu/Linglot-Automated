@@ -1,0 +1,1 @@
+Dạ {{me}} chưa thấy bài {{kind}} nào{{#if hasWhen}} {{when}}{{/if}} của {{name}} được chấm ạ.

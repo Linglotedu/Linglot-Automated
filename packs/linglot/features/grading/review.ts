@@ -7,6 +7,7 @@ import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { budgetWaitingLine, drawGrading, FEATURE_ID, modeOf, msgOf, waitingOf, type Ctx } from "./engine.js";
+import { noFamilyNames } from "./returns.js";
 import type { GradingSettings } from "./settings.js";
 
 /**
@@ -184,6 +185,7 @@ export function summaryOf(ctx: Ctx, batch: Pick<Batch, "classId" | "isoWeek">, s
     return { vi: `${i + 1}. ${l.vi}`, en: `${i + 1}. ${l.en}` };
   });
   const waiting = waitingLine(ctx, batch.classId);
+  const noFamily = noFamilyNames(ctx, shown).join(", ");
   return ctx.templates.both("batch", {
     late: kind === "late",
     onTime: kind === "week",
@@ -194,6 +196,11 @@ export function summaryOf(ctx: Ctx, batch: Pick<Batch, "classId" | "isoWeek">, s
     hasWaiting: waiting !== undefined,
     waiting: waiting ?? { vi: "", en: "" },
     hasUnsure: shown.some((g) => g.unsure > 0),
+    hasNoFamily: noFamily !== "",
+    noFamily: {
+      vi: `Chưa có nhóm gia đình đã xác nhận (duyệt xong {{me}} chỉ ghi điểm, không gửi bài): ${noFamily}.`,
+      en: `No confirmed family group (once approved I only record the score and send nothing): ${noFamily}.`,
+    },
   });
 }
 
@@ -202,9 +209,10 @@ export function summaryOf(ctx: Ctx, batch: Pick<Batch, "classId" | "isoWeek">, s
 /**
  * Sends a grading's marked pages (the GV's copy, with "?" beside unsure items) by direct message to `to`: one student per
  * message, at most `imagesPerMessage` images each, captioned with the name and score. Each message is recorded so a reply
- * to it binds the student. When the pages cannot be drawn, one line says so (never a partial set).
+ * to it binds the student. When the pages cannot be drawn, one line says so (never a partial set). `pages`: only these
+ * pages (indexes), when every page could be drawn.
  */
-export async function sendPages(ctx: Ctx, g: Grading, to: string, keyBase: string): Promise<void> {
+export async function sendPages(ctx: Ctx, g: Grading, to: string, keyBase: string, o: { pages?: number[] } = {}): Promise<void> {
   const per = settingsOf(ctx, g.classId).imagesPerMessage;
   const line = gradingLine(ctx, g);
   let files: string[];
@@ -213,6 +221,11 @@ export async function sendPages(ctx: Ctx, g: Grading, to: string, keyBase: strin
   } catch (err) {
     ctx.log.warn({ grading: g.id, err: msgOf(err) }, "review pages not drawn");
     files = [];
+  }
+  // Only some pages (the one a dispute names), when every page was drawn so the files line up with the pages.
+  if (o.pages !== undefined && files.length === g.pages.length) {
+    const only = files.filter((_, i) => o.pages?.includes(i) === true);
+    if (only.length > 0) files = only;
   }
   if (files.length === 0) {
     const name = nameOf(ctx, g.studentId);
@@ -346,9 +359,11 @@ export async function approveNow(ctx: Ctx, batchId: string, by: string, o: { acc
   const approved = r.batch.gradings.filter((g) => g.state === "approved");
   const held = r.batch.gradings.filter((g) => g.state === "held").map((g) => nameOf(ctx, g.studentId));
   const list = (lang: "vi" | "en"): string => approved.map((g) => `${nameOf(ctx, g.studentId)} ${scoreText(g.score, lang)}`).join(", ");
+  const none = noFamilyNames(ctx, approved);
+  const sent = approved.length > none.length;
   return {
-    vi: `Đã duyệt lượt bài lớp ${batch.classId} tuần ${span.from}–${span.to}: ${approved.length} bài (${list("vi")}).${held.length > 0 ? ` Bài {{you}} chấm tay: ${held.join(", ")}.` : ""}`,
-    en: `Approved the ${batch.classId} batch for ${span.from}–${span.to}: ${approved.length} pieces of work (${list("en")}).${held.length > 0 ? ` Graded by hand: ${held.join(", ")}.` : ""}`,
+    vi: `Đã duyệt lượt bài lớp ${batch.classId} tuần ${span.from}–${span.to}: ${approved.length} bài (${list("vi")}).${sent ? " {{Me}} gửi bài cho gia đình từng bạn ngay (ban đêm thì sáng mai)." : ""}${none.length > 0 ? ` Chưa có nhóm gia đình đã xác nhận nên chỉ ghi điểm, không gửi bài: ${none.join(", ")}.` : ""}${held.length > 0 ? ` Bài {{you}} chấm tay: ${held.join(", ")}.` : ""}`,
+    en: `Approved the ${batch.classId} batch for ${span.from}–${span.to}: ${approved.length} pieces of work (${list("en")}).${sent ? " I am sending each student's work to their family now (at night, in the morning)." : ""}${none.length > 0 ? ` No confirmed family group, so the score is recorded and nothing is sent: ${none.join(", ")}.` : ""}${held.length > 0 ? ` Graded by hand: ${held.join(", ")}.` : ""}`,
   };
 }
 

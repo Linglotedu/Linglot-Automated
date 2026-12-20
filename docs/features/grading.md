@@ -6,11 +6,15 @@ Vinh chấm bài workbook như một trợ giảng cẩn thận: đọc từng t
 duyệt (tính năng "Đáp án để chấm bài", `answer-keys`), rồi để bài chấm vào lượt chờ giáo viên duyệt của lớp. Điểm do máy
 tính, không bao giờ do AI cho. Câu đọc không chắc thì để giáo viên quyết, không bao giờ tính sai. Chưa có gì gửi cho học
 sinh cho đến khi giáo viên duyệt: sáng Chủ nhật giáo viên nhận lượt bài cả tuần qua tin nhắn riêng, sửa bằng lời nhắn
-bình thường và duyệt bằng "ok" (trả bài cho học sinh làm ở bước sau của Giai đoạn 3).
+bình thường và duyệt bằng "ok". Duyệt xong, Vinh gửi bài đã đánh dấu kèm điểm và nhận xét vào nhóm riêng của gia đình
+từng bạn, ghi điểm cho thống kê tuần, và trả lời học sinh, phụ huynh hỏi về bài của chính con.
 
 ## Ai dùng
 
-- Học sinh, phụ huynh: gửi bài như Giai đoạn 2 (ảnh hoặc PDF vào nhóm riêng). Chỉ nhận một câu nhắn khi có ảnh không đọc được.
+- Học sinh, phụ huynh: gửi bài như Giai đoạn 2 (ảnh hoặc PDF vào nhóm riêng). Nhận một câu nhắn khi có ảnh không đọc được,
+  và bài đã chấm (ảnh đánh dấu đỏ, điểm, nhận xét) sau khi giáo viên duyệt. Hỏi Vinh trong nhóm riêng về điểm hay một câu
+  ("Bài workbook tuần này em được mấy điểm?", "Sao câu 3 em sai ạ?"); nói chấm sai ("Cô chấm nhầm câu 5 của cháu rồi ạ") thì
+  giáo viên được báo kèm trang bài đó.
 - Giáo viên (GV) của lớp: nhận lượt bài chấm qua tin nhắn riêng, sửa và duyệt (xem "Lệnh"). Được báo tên các bạn đang chờ
   đáp án hay chờ ngân sách. Trợ giảng (người) của lớp sửa được như giáo viên.
 - Ban quản lý (BQL): được báo mỗi ngày một lần khi hết phần ngân sách AI tháng dành cho chấm bài; được báo 11:00 thứ 2 khi
@@ -52,6 +56,18 @@ bình thường và duyệt bằng "ok" (trả bài cho học sinh làm ở bư�
      (không gửi lại ảnh), tối đa một tuần sau giờ báo ban quản lý.
   Khởi động lại sau khi đã gửi thì không gửi lại. Ở chế độ nháp, tin tóm tắt và ảnh chỉ là bản nháp, không mở yêu cầu duyệt;
   bật "cần duyệt" sau đó thì 18:00 gửi thật.
+- **Trả bài** (việc `returns`, mỗi phút): bài của lượt đã duyệt được gửi vào nhóm riêng của gia đình (chỉ nhóm một người đã
+  xác nhận, `families.familyOf`): ảnh bản trả bài (không có dấu ?) kèm câu "Em gửi bài Workbook tuần này cô đã chấm nhé:
+  8,5/10." và nhận xét ("Nhận xét của cô: …"). Điểm được ghi vào điểm tuần (`scores.record`, nguồn "bot", người duyệt, giờ trả)
+  nên thống kê thứ 2 và câu hỏi điểm của gia đình đọc được. Mỗi bài trả một lần (khởi động lại không gửi lại). Giờ im lặng của
+  hộp thư đi (`outbox.quietStart`–`quietEnd`, hiện 23:30–06:00) thì chờ đến sáng. Bạn chưa có nhóm gia đình đã xác nhận: chỉ ghi
+  điểm, không gửi (tin lượt bài và tin duyệt xong nói rõ tên). Bài giáo viên chấm tay (`grading.hold`): không gửi gì. Không vẽ
+  được trang bài sau 5 lần thử thì ghi điểm và báo ban quản lý.
+- **Gia đình nói chấm sai** (`family.notice` loại dispute, tính năng "handoff"): bài đã trả trong 3 tuần gần nhất của bạn đó được
+  ghi kèm câu gia đình nêu (nếu có), và giáo viên của lớp nhận qua tin nhắn riêng lời gia đình cùng trang bài có câu đó; trả
+  lời vào ảnh ("câu 5 đúng") là sửa như thường.
+- **Sửa bài đã trả**: bản đọc lại nói "…, và gửi lại bài cho Minh"; sau "ok" gia đình nhận lại bài đã sửa kèm "Cô đã chấm lại
+  câu 5 nhé: 9/10." (mỗi lần sửa gửi một lần) và điểm mới được ghi. Bài đã duyệt mà chưa trả thì lần trả gửi bản đã sửa.
 - **Mỗi ngày 03:40** (việc `pages`): xóa các trang đã làm và các bản đã chấm (ảnh đánh dấu đỏ) sau 30 ngày, cùng lúc với
   ảnh gốc.
 
@@ -97,7 +113,8 @@ trang, để không gửi cho học sinh hay giáo viên một phần bài.
 - Điều 11.3 và Điều 14.3: chấm, chữa, trả bài đúng hạn.
 - Thiết kế tính năng §5.1 bước 1–5 (`docs/archive/2026-12-18-feature-architecture.md`); F-2 (bài muộn vẫn chấm, ghi muộn),
   F-9 (ngân sách AI), Q-15 (lớp có trợ giảng là người), Q-17 (chính tả); Q-13 (giọng nhận xét); kế hoạch Giai đoạn 3,
-  Task 5, 6 và 7 (`docs/plans/2026-12-20-phase-3-grading.md`).
+  Task 5, 6, 7 và 8 (`docs/plans/2026-12-20-phase-3-grading.md`); quyết định 8 (đáp án chỉ cho câu sai của bài đã trả).
+- Trả bài: thiết kế §5.1 "Returns"; giờ im lặng theo hộp thư đi (quyết định của người phát triển, ghi trong sổ của kế hoạch).
 - Duyệt: thiết kế §5.1 "Review"; Điều 19 b (giáo viên không duyệt đúng hạn: chỉ ghi nhận cho ban quản lý, không số tiền, §1.7).
 
 ## Lệnh
@@ -118,10 +135,21 @@ mã ("#A12 ok").
 | "Cho chị xem bài của Hà" | `grading.show` | Gửi riêng ảnh bài chấm gần nhất của bạn đó. Chỉ tìm trong lớp người hỏi được xem; lớp khác thì từ chối, không nêu tên bạn nào. |
 | "B2.2 chấm xong chưa?", "tuần này chấm bài đến đâu rồi?" | `grading.status` | Mỗi lớp: đã chấm, chờ duyệt (mã), đã duyệt, đã gửi lại, chấm tay, ai chờ đáp án hay ngân sách. Chỉ đọc; chuyên môn cũng hỏi được. |
 
+Học sinh, phụ huynh, trong nhóm riêng của gia đình (con lấy từ nhóm, không từ lời hỏi; nhóm lớp và nơi khác thì không trả lời):
+
+| Câu nhắn | Lệnh | Làm gì |
+|---|---|---|
+| "Bài workbook tuần này em được mấy điểm?", "điểm tuần trước?" | `grading.mine` | Bài đã trả gần nhất (hay của tuần được hỏi): điểm, các câu chưa đúng, nhận xét. Bài chưa trả thì "cô đang chấm, xong em gửi em nhé" (với phụ huynh: "… gửi anh/chị nhé"), không có điểm. |
+| "Sao câu 3 em sai ạ?" | `grading.mine` | Chữ con viết ở câu đó và, chỉ khi câu đó sai trong bài đã trả, đáp án đúng. Bài chưa trả thì không bao giờ có đáp án. |
+| "Cô chấm nhầm câu 5 của cháu rồi ạ" | `family.notice` (dispute) | Vinh trả lời một câu, giáo viên được báo kèm trang bài (xem "Khi nào chạy"). |
+
+Câu trả lời cho gia đình viết từ dữ liệu bài chấm (bộ soạn câu của Giai đoạn 2, kiểm tra không bịa; sai thì dùng câu mẫu).
+
 Sau "ok" cho phần sửa: điểm và câu được ghi, mỗi câu giáo viên quyết khác Vinh được ghi làm dữ liệu độ chính xác, ảnh bài được
 vẽ lại và gửi giáo viên, lượt bài vẫn chờ duyệt. Câu giáo viên chấm đúng mà đáp án chưa có cách viết đó thì Vinh đưa câu lệnh
-thêm vào đáp án để gõ ("trang 24 sách … bài 1 câu 3 chấp nhận cả has gone"). Sửa bài đã duyệt thì bản đọc lại nói sẽ gửi lại
-bài đã sửa cho bạn (gửi lại làm ở bước trả bài).
+thêm vào đáp án để gõ ("trang 24 sách … bài 1 câu 3 chấp nhận cả has gone"). Sửa bài đã trả thì bản đọc lại nói "…, và gửi
+lại bài cho Minh" và sau "ok" gia đình nhận lại bài đã sửa; bài đã duyệt chưa trả thì lần trả gửi bản đã sửa; bạn chưa có nhóm
+gia đình thì chỉ ghi điểm mới.
 
 ## Tin nhắn mẫu
 
@@ -184,6 +212,34 @@ Chưa chấm được vì hết ngân sách tháng: Đỗ Đức Minh, Lê An.
 Not graded yet because this month's budget is used up: Đỗ Đức Minh, Lê An.
 ```
 
+Tin lượt bài có thêm một dòng khi có bạn chưa có nhóm gia đình đã xác nhận: "Chưa có nhóm gia đình đã xác nhận (duyệt xong em
+chỉ ghi điểm, không gửi bài): Phạm Hà." / "No confirmed family group (once approved I only record the score and send
+nothing): Phạm Hà."
+
+Trả bài cho gia đình (`templates/grading/*/return.md`, kèm ảnh bản trả bài, ngôn ngữ theo `language.family`):
+
+```
+Em gửi bài Workbook tuần này cô đã chấm nhé: 8,5/10.
+Nhận xét của cô: Em làm tốt bài 1; câu 2 bài 2 em xem lại thì quá khứ của go là went nhé.
+```
+```
+Here is the Workbook work this week, graded by your teacher: 8.5/10.
+Comment from your teacher: Well done on exercise 1; in exercise 2 item 2, the past of go is went.
+```
+
+Bài gửi vào tuần sau (duyệt thứ 2) ghi "tuần 21/12–27/12" thay cho "tuần này". Với giọng `persona` (nhận xét của Vinh, không
+phải lời giáo viên đã sửa) thì không có "Nhận xét của cô:". Gửi lại sau khi sửa (`rereturn.md`): "Cô đã chấm lại câu 5 nhé:
+9/10." / "Your teacher has graded item 5 again: 9/10." (hay "đã chấm lại bài" khi đổi điểm, "đã sửa nhận xét" khi đổi nhận
+xét), rồi nhận xét.
+
+Trả lời gia đình (`mine-score`, `mine-item`, `mine-waiting`, `mine-noitem`, `mine-none`; bộ soạn câu viết lại cho tự nhiên):
+"Dạ bài Workbook tuần này của Minh được 5/10 ạ. Các câu chưa đúng: bài 1 câu 2. …"; "Dạ bài 1 câu 2: Minh ghi “goed”, đáp án
+là “went” ạ."; "Dạ bài Workbook tuần này của Minh cô đang chấm, xong em gửi em nhé."
+
+Giáo viên khi gia đình nói chấm sai (tin riêng, sau đó là trang bài): "Gia đình Đỗ Đức Minh (B2.2) không đồng ý với bài chấm
+đã gửi (bài 1 câu 3): “…”. Bài ở tin sau; cô sửa thì trả lời vào ảnh, ví dụ “bài 1 câu 3 đúng”, em đọc lại rồi gửi lại cho
+gia đình."
+
 Cảnh báo cho BQL (mỗi ngày một lần khi có bài chờ ngân sách): "Chấm bài tạm dừng: hết ngân sách AI tháng" / "Grading
 paused: the month's AI budget is used up", kèm số bài đang chờ và cách xử lý.
 
@@ -203,7 +259,8 @@ Bắt đầu ở "nháp" (shadow); cao nhất là "cần duyệt" (confirm): tro
 - **Tắt**: không ghi bài vào hàng chờ, không chấm.
 - **Nháp** và **cần duyệt**: chấm như trên (bài chấm là dữ liệu nội bộ). Ở nháp, câu nhắn học sinh gửi lại ảnh, tin lượt bài
   và ảnh bài cho giáo viên chỉ là bản nháp, không tới Zalo; không mở yêu cầu duyệt, không nhắc, không báo ban quản lý, lệnh
-  sửa chỉ nói sẽ sửa gì.
+  sửa chỉ nói sẽ sửa gì. Vì không lượt nào được duyệt nên không bài nào được trả, không điểm nào được ghi.
+- **Cần duyệt**: bài chỉ về gia đình sau khi giáo viên (hay ban quản lý) duyệt lượt bài; không có đường nào khác.
 
 ## Có thể sai ở đâu
 
@@ -224,6 +281,9 @@ Bắt đầu ở "nháp" (shadow); cao nhất là "cần duyệt" (confirm): tro
 - **Tên không rõ**: tên trùng hai bạn hay không có trong lớp thì Vinh hỏi lại cả tin, không sửa gì (không bao giờ sửa một
   nửa). Câu không có trong bài, hay có ở hai bài khác nhau, cũng hỏi lại.
 - **Giáo viên không duyệt**: nhắc 20:00 Chủ nhật, báo ban quản lý 11:00 thứ 2; yêu cầu hết hạn thì hỏi lại với mã mới.
+- **Nhóm gia đình chưa xác nhận hay có hai nhóm**: không gửi (không đoán nhóm), chỉ ghi điểm; tin lượt bài nói tên bạn đó.
+- **Gia đình hỏi trong nhóm lớp**: `grading.mine` không trả lời ở nhóm lớp (không nói bài của một bạn trước cả lớp).
+- **Gửi ảnh qua Zalo** (như trên): bài trả cho gia đình cũng là tin có ảnh, nên cũng chờ kênh gửi được ảnh.
 
 ## Tắt
 

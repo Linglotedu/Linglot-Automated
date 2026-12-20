@@ -2,6 +2,7 @@ import type { IncomingEvent, Observer, WorkflowResult } from "@linglot/core";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import { noteQuote } from "./corrections.js";
 import { modeOf, onKeyApproved, onRecorded, type Ctx } from "./engine.js";
+import { onDispute } from "./family.js";
 import { onAskExpired } from "./review.js";
 
 export const gradingObservers: Observer[] = [
@@ -33,6 +34,14 @@ export const gradingObservers: Observer[] = [
       const ctx = c as Ctx;
       if (modeOf(ctx) !== "off" && e.quote) noteQuote(ctx, { msgId: e.msgId, senderId: e.senderId, threadId: e.threadId, quotedMsgId: e.quote.msgId, at: e.at });
       return Promise.resolve();
+    },
+  },
+  {
+    // A family disputes returned work (family.notice, kind dispute): the GV gets that page, the item it names recorded.
+    id: "dispute",
+    on: "notice.added",
+    handle(c, e) {
+      return onDispute(c as Ctx, e as LinglotEvents["notice.added"]);
     },
   },
   {

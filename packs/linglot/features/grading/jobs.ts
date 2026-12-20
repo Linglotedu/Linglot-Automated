@@ -1,6 +1,7 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
 import { readNotes } from "./corrections.js";
 import { sweepPages, tick, type Ctx } from "./engine.js";
+import { returnTick } from "./returns.js";
 import { reviewTick } from "./review.js";
 
 export const gradingJobs: JobDef[] = [
@@ -24,6 +25,15 @@ export const gradingJobs: JobDef[] = [
       const ctx = c as Ctx;
       await reviewTick(ctx);
       await readNotes(ctx);
+    },
+  },
+  {
+    // Every minute: approved work goes back to each student's family (outside quiet hours), its score recorded.
+    id: "returns",
+    schedule: () => ({ cron: "* * * * *" }),
+    catchUpMinutes: 2,
+    run(c: FeatureCtx<unknown>) {
+      return returnTick(c as Ctx);
     },
   },
   {

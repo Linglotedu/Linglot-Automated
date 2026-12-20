@@ -6,6 +6,7 @@ import type { Grading } from "../../src/domain/gradings.js";
 import { resolveName } from "../../src/matching.js";
 import { APPLY_ACTION, applyArgs, applyOps, applyText, boundGrading, classesFor, correctRequest, mayAct, maySee, oneRequest, quietPlace, type ApplyArgs, type Who } from "./corrections.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
+import { audienceOf, mineAnswer } from "./family.js";
 import { approveNow, BATCH_ACTION, nameOf, roundsOf, sendPages, waitingLine, weekSpan } from "./review.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -384,4 +385,67 @@ export const statusAction = defineAction({
   run: statusRun,
 });
 
-export const gradingActions: AnyActionDef[] = [batchAction, applyAction, approveAction, correctAction, commentAction, holdAction, regradeAction, showAction, statusAction];
+// --- grading.mine ----------------------------------------------------------------------------------------------------------------
+
+const mineArgs = z.object({
+  /** The person's question, as context for the wording and to read an item or a week from (never a source of facts). */
+  question: z.string().max(500).optional(),
+  /** The item asked about ("5", "bài 2 câu 3"), when the person names one. */
+  item: z.string().max(20).optional(),
+  /** "this" or "last" week when the person names one; else the latest work. */
+  week: z.enum(["this", "last"]).optional(),
+  nonce,
+});
+type MineArgs = z.infer<typeof mineArgs>;
+
+const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
+
+/**
+ * `grading.mine`: a student or parent asks, in the family's own group, about the child's graded work. The child comes from
+ * the group a person confirmed (`families.childOf`), never from the words, so one family never reads another child's work.
+ * The reply is written from the grading's facts by the composer (checked against them; the template otherwise).
+ */
+async function mineRun(actx: ActionCtx, a: MineArgs): Promise<ActionResult> {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  if (r.kind !== "person") return {};
+  const child = ctx.pack.families.childOf(r.threadId);
+  if (!child) {
+    const staff = ctx.directory.rolesOf(r.zaloId).some((x) => STAFF_ROLES.has(x.role));
+    return staff ? biMessage({ vi: "Thầy cô xem bài đã chấm của một bạn bằng “cho xem bài của <tên>”; {{me}} gửi qua tin nhắn riêng.", en: "To see a student's graded work, send “cho xem bài của <name>”; I send it by direct message." }) : {};
+  }
+  const answer = mineAnswer(ctx, child, { ...(a.question !== undefined ? { question: a.question } : {}), ...(a.item !== undefined ? { item: a.item } : {}), ...(a.week !== undefined ? { week: a.week } : {}) });
+  const template = ctx.templates.both(answer.template, answer.data);
+  const b = await ctx.pack.conversation.compose({
+    facts: answer.facts,
+    audience: audienceOf(ctx, r.threadId, r.zaloId),
+    template,
+    feature: FEATURE_ID,
+    zaloId: r.zaloId,
+    ...(a.question !== undefined ? { question: a.question } : {}),
+  });
+  return biMessage(b);
+}
+
+export const mineAction = defineAction({
+  id: "grading.mine",
+  feature: FEATURE_ID,
+  family: "read",
+  readOnly: true,
+  noConfirm: true,
+  reach: "read",
+  permission: ["everyone"],
+  description: {
+    vi: "Bài workbook {{me}} đã chấm và gửi về của con: điểm, nhận xét, câu chưa đúng; hỏi một câu (“sao câu 3 em sai”) thì đáp án con ghi và, chỉ khi câu đó sai, đáp án đúng. Bài chưa gửi về thì nói cô đang chấm. Chỉ dùng khi học sinh hoặc phụ huynh hỏi trong nhóm riêng của gia đình; con được lấy từ nhóm, không từ câu hỏi. Không bao giờ cho đáp án bài chưa chấm xong. question: câu hỏi, nguyên văn (không bắt buộc); item: câu được hỏi như “5” hay “bài 2 câu 3” (không bắt buộc); week: this hoặc last khi người hỏi nói tuần này hay tuần trước (không bắt buộc).",
+    en: "The child's workbook I graded and sent back: score, comment, items not right yet; asked about one item (“why is item 3 wrong”), the child's answer and, only when that item is wrong, the right answer. Work not sent back yet: the teacher is still grading it. Only for a student or parent asking in the family's own group; the child comes from the group, never from the words. Never gives answers to work not returned. question: the question, word for word (optional); item: the item asked about such as “5” or “bài 2 câu 3” (optional); week: this or last when the person says this week or last week (optional).",
+  },
+  examples: [
+    { vi: "Bài workbook tuần này em được mấy điểm?", en: "What did I get for this week's workbook?" },
+    { vi: "Sao câu 3 em sai ạ?", en: "Why is item 3 wrong?" },
+  ],
+  args: mineArgs,
+  idempotencyKey: (a) => a.nonce,
+  run: mineRun,
+});
+
+export const gradingActions: AnyActionDef[] = [batchAction, applyAction, approveAction, correctAction, commentAction, holdAction, regradeAction, showAction, statusAction, mineAction];

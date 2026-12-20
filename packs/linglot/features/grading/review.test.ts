@@ -272,11 +272,12 @@ describe("grading review: the batch for the GV", () => {
     await dm(t, "Phạm Hà câu 2 sai");
     await quiet(t);
     const readBack = openAsks(t, GV).find((a) => a.text_vi.includes("sẽ sửa"));
-    expect(readBack?.text_vi).toContain("Phạm Hà: bài 1 câu 2 → sai, điểm 10 → 7,5 (bài đã duyệt:");
-    expect(readBack?.text_vi).toContain("gửi lại bài đã sửa");
+    // Phạm Hà has no confirmed family group (Task 8): the new score is recorded, nothing is sent.
+    expect(readBack?.text_vi).toContain("Phạm Hà: bài 1 câu 2 → sai, điểm 10 → 7,5 (bài đã duyệt nhưng chưa có nhóm gia đình đã xác nhận");
     await dm(t, `${readBack?.code ?? ""} ok`);
     await quiet(t);
     expect(gradingOf(t, w.ha)).toMatchObject({ state: "approved", score: 7.5 });
+    expect(ctxOf(t).pack.scores.forWeek(B17, WEEK).find((x) => x.studentId === w.ha)?.value).toBe(7.5);
   });
 
   it("reminds the GV Sunday 20:00, and on Monday 11:00 tells BQL once and notes one fact for the GV", async () => {
