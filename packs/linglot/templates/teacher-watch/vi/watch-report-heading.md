@@ -1,0 +1,1 @@
+{{teacher}} ơi, báo cáo lớp {{classId}} vừa gửi ghi {{wrote}}, mà theo lịch {{me}} có thì là {{found}}. {{Addr}} xem lại giúp {{me}} nhé.

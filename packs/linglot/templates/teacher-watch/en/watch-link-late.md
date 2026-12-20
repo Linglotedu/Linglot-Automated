@@ -1,0 +1,1 @@
+{{teacher}}, the lesson link of class {{classId}} came a little late today. Next time, could {{addr}} post it at least {{minutes}} minutes before the lesson?

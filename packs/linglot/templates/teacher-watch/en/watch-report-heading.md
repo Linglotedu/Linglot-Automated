@@ -1,0 +1,1 @@
+{{teacher}}, the report just posted for class {{classId}} says {{wrote}}, but the calendar {{me}} have says {{found}}. Could {{Addr}} check it, please?

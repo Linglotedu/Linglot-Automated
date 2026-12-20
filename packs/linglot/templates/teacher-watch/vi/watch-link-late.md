@@ -1,0 +1,1 @@
+{{teacher}} ơi, link phòng học lớp {{classId}} hôm nay gửi hơi sát giờ ạ. Lần sau {{addr}} gửi trước giờ học ít nhất {{minutes}} phút giúp {{me}} nhé.

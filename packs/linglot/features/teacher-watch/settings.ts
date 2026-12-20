@@ -1,29 +1,44 @@
 import { z } from "zod";
-import { zTime } from "@linglot/core";
+import { zTime, zWeekday } from "@linglot/core";
 
-/** Every value may be overridden per class. */
+/** When teachers are reminded (BS-1 §6, §12, §14). Every value may be overridden per class. */
 export const watchSettingsSchema = z.object({
-  /** Minutes before the lesson when the GV gets a DM if no Zoom link was posted (T−15). */
-  linkNudgeBeforeMin: z.number().int().min(1).max(180),
-  /** Minutes before the lesson when BQL is alerted if there is still no link (T−5). */
+  /** Minutes before the lesson when the teachers are told that no lesson link was posted; a link after it is late (T−5). */
   linkAlertBeforeMin: z.number().int().min(0).max(180),
-  /** At the alert, also post the class's fixed Zoom link to its main group (off until cô Hà answers F-8). */
-  postFixedLinkAtT5: z.boolean(),
-  /** Minutes after the lesson ends when the GV is asked for the lesson report (Task 7). */
+  /** Minutes after the lesson ends when the teachers are asked for the lesson report. */
   reportNudgeAfterMin: z.number().int().min(1).max(1440),
-  /** Minutes after the lesson ends when a missing report becomes a fact for BQL (Task 7). */
+  /** Minutes after the lesson ends when a missing report becomes a fact for the management (pay). */
   reportLateAfterMin: z.number().int().min(1).max(1440),
-  /** When the class sheet is checked for the previous day's GV CHÍNH block and attendance (Task 8, Vietnam time). */
+  /** Minutes after a report without a recording link before it is called missing: the link often follows in its own message. */
+  recordingWaitMin: z.number().int().min(1).max(120),
+  /** When the teachers are asked to finish marking the week's work. */
+  markingAt: z.object({ weekday: zWeekday, at: zTime }),
+  /** When the class file is checked for the previous day's report and attendance. */
   sheetCheckAt: zTime,
+  /** Minutes without a heart or a reply before "đã nhận được tin nhắn chưa ạ?". */
+  seenAfterMin: z.number().int().min(5).max(1440),
+  /** Minutes after the request when work still undone is asked for again. */
+  remindAfterMin: z.number().int().min(10).max(2880),
+  /** Minutes after that reminder when the operations group is told. */
+  escalateAfterMin: z.number().int().min(10).max(2880),
+  /** Nothing is repeated to teachers from here… */
+  quietFrom: zTime,
+  /** …until here. */
+  quietUntil: zTime,
 });
 
 export type WatchSettings = z.infer<typeof watchSettingsSchema>;
 
 export const WATCH_DEFAULTS: WatchSettings = {
-  linkNudgeBeforeMin: 15,
   linkAlertBeforeMin: 5,
-  postFixedLinkAtT5: false,
-  reportNudgeAfterMin: 120,
+  reportNudgeAfterMin: 60,
   reportLateAfterMin: 180,
+  recordingWaitMin: 5,
+  markingAt: { weekday: 6, at: "21:30" },
   sheetCheckAt: "08:00",
+  seenAfterMin: 60,
+  remindAfterMin: 480,
+  escalateAfterMin: 120,
+  quietFrom: "22:30",
+  quietUntil: "07:00",
 };
