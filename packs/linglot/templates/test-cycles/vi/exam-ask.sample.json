@@ -1,0 +1,25 @@
+{
+  "teacher": "Cô Lan",
+  "addr": {
+    "vi": "cô",
+    "en": "you"
+  },
+  "classId": "B1.9",
+  "kind": {
+    "vi": "giữa kỳ",
+    "en": "midterm"
+  },
+  "when": {
+    "vi": "tuần sau",
+    "en": "next week"
+  },
+  "n": 12,
+  "day": {
+    "vi": "thứ 3 ngày 29/12",
+    "en": "Tuesday 29/12"
+  },
+  "guess": true,
+  "sure": false,
+  "past": false,
+  "prepare": false
+}

@@ -1,0 +1,1 @@
+Dạ, vậy lớp {{classId}} dời thi {{kind}} sang {{day}}{{#if n}} (buổi {{n}}){{/if}} ạ. Trước đó một tuần {{me}} hỏi lại {{addr}} nhé.

@@ -116,7 +116,7 @@ export const listAction = defineAction({
     const set = ctx.settings.get<LapsesLedgerSettings>();
     const shown = entries.slice(0, set.maxItems).map((entry) => ({ entry }));
     const { lines, factIds } = groupedLines(shown, names);
-    if (actx.mode !== "shadow") recordList(ctx, { owner: byOf(actx), weekly: false, factIds, at: now });
+    if (actx.mode !== "shadow") recordList(ctx, { owner: byOf(actx), factIds, at: now });
     const left = entries.length - shown.length;
     const head: Bi = { vi: `${trial.vi}Việc chưa làm đúng quy chế${what.vi}${who.vi} trong ${range.label.vi}: ${total.vi}.`, en: `${trial.en}Lapses${what.en}${who.en} in ${range.label.en}: ${total.en}.` };
     const more: Bi = left > 0 ? { vi: `Còn ${left} việc nữa chưa hiện; hỏi theo người hoặc theo loại để xem.`, en: `${left} more not shown; ask by person or by type to see them.` } : { vi: "", en: "" };
@@ -143,7 +143,7 @@ const labelOf = (e: LapseEntry, name: string, n?: number): Pick<Item, "vi" | "en
 type Want = { decision: Decision; numbers: number[]; reason: string };
 
 /**
- * The facts BQL means: numbers of their latest list (their own, or the Monday one), or a person and a date. Nothing is decided
+ * The facts BQL means: numbers of the latest list they asked for, or a person and a date. Nothing is decided
  * here: a number not on the list, a person nobody knows, or a day with two facts is asked about, and nothing is changed.
  */
 async function plan(ctx: Ctx, by: string, wants: Want[], byName: { decision: Decision; person: string; date: string; reason: string } | undefined): Promise<Plan> {
@@ -159,7 +159,7 @@ async function plan(ctx: Ctx, by: string, wants: Want[], byName: { decision: Dec
   if (numbered.length > 0) {
     const list = lastList(ctx, by);
     if (list.size === 0) {
-      return { ok: false, reply: { vi: "{{Me}} chưa gửi {{you}} danh sách nào để theo số. {{You}} chờ danh sách sáng thứ 2, hoặc hỏi “tháng này GV nào trễ báo cáo” để {{me}} liệt kê, rồi trả lời theo số.", en: "I have not sent you a numbered list yet. Wait for Monday's list, or ask “which teacher was late with reports this month” and then reply by number." } };
+      return { ok: false, reply: { vi: "{{Me}} chưa gửi {{you}} danh sách nào để theo số. {{You}} hỏi “tháng này GV nào trễ báo cáo” để {{me}} liệt kê, rồi trả lời theo số.", en: "I have not sent you a numbered list yet. Ask “which teacher was late with reports this month” and then reply by number." } };
     }
     const missing = [...new Set(numbered.filter((n) => !list.has(n)))];
     if (missing.length > 0) {

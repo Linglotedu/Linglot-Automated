@@ -5,10 +5,10 @@ import { ClassStore, createLinglotPack, ScoreStore, SessionCalendar, StudentStor
 import { riskFlagsMigrations } from "./migrations.js";
 
 /**
- * Risk flags (Phase 4 plan, Task 2): two absences of the last four → one flag, told once to the GV and BQL; a paused week
- * is not missing work; a fall of three weeks is a flag and a flat week is not; the Điều 11.5 reminder goes once with no
- * flag words; a check-own-work question goes to the GV only; flags are never shown in a family's place; shadow stores
- * shadow flags and sends nothing. Invented names and ids.
+ * Risk flags (BS-1 §12): three absences of the last four → one flag, told once to the operations group and to nobody else; a paused
+ * week is not missing work; a fall of three weeks is a flag and a flat week is not; nothing handed in is no message to the family
+ * (the Monday note is the weekly table's); the own-work question goes to the teacher group only, with what was seen and no
+ * verdict; shadow stores shadow flags and sends nothing. Invented names and ids.
  */
 
 const FEATURE = "risk-flags";
@@ -20,6 +20,7 @@ const GV = "gv-co-lan";
 const BQL = "bql-co-ha";
 const PARENT = "ph-me-ha";
 const PG_HA = "g-pg-b2-2-ha";
+const TEACHERS = "g-gv-b2-2";
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -61,6 +62,8 @@ async function start(o: { mode?: Mode } = {}): Promise<World> {
   d.upsertGroup({ zaloId: PG_HA, name: PG_HA, memberCount: 3 });
   d.classifyGroup(PG_HA, { kind: "private", classId: CLASS, subjectId: ha, confidence: 1, evidence: person });
   d.setMemberRole(PG_HA, PARENT, { role: "ph", confidence: 1, evidence: person });
+  d.upsertGroup({ zaloId: TEACHERS, name: `GV ${CLASS}`, memberCount: 3 });
+  d.classifyGroup(TEACHERS, { kind: "teachers", classId: CLASS, confidence: 1, evidence: person });
   t.familiesOn();
   return { t, minh, an, ha };
 }
@@ -87,32 +90,30 @@ const closeWeek = async (t: TestBot, isoWeek: string): Promise<void> => {
 };
 
 describe("risk-flags: absences (Điều 12.2)", () => {
-  it("absent at the 2nd and 4th of the last four sessions: one flag, told once to the GV and BQL; the GV's 'đã nhắc' is read back", async () => {
+  it("absent from three of the last four sessions: one flag, told once to the operations group; the GV's 'đã nhắc' is read back", async () => {
     const { t, minh } = await start();
-    await report(t, "2026-11-24", []);
-    await report(t, "2026-12-01", ["Đức Minh"]);
-    await report(t, "2026-12-08", []);
+    await report(t, "2026-11-24", ["Đức Minh"]);
+    await report(t, "2026-12-01", []);
+    await report(t, "2026-12-08", ["Đức Minh"]);
     expect(flagsOf(t)).toEqual([]);
     await report(t, "2026-12-15", ["Đỗ Đức Minh"]);
     expect(flagsOf(t)).toEqual([{ student_id: minh, type: "absent", state: "open", shadow: 0 }]);
-    const toGv = textsTo(t, GV);
-    expect(toGv).toHaveLength(1);
-    expect(toGv[0]).toContain("Đỗ Đức Minh");
-    expect(toGv[0]).toContain("vắng 2/4 buổi gần nhất");
-    expect(toGv[0]).toContain("(Điều 12.2)");
-    expect(toGv[0]).not.toMatch(/kém|lười/u);
-    expect(textsTo(t, CONTROL).filter((x) => x.includes("Theo dõi học viên"))).toHaveLength(1);
+    const told = textsTo(t, CONTROL).filter((x) => x.includes("Đỗ Đức Minh"));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("vắng 3/4 buổi gần nhất");
+    expect(told[0]).not.toMatch(/kém|lười/u);
+    expect([...textsTo(t, GV), ...textsTo(t, TEACHERS)]).toEqual([]);
 
     // The same report again changes nothing.
     await bus(t).emit("report.received", { sessionId: `${CLASS}-2026-12-15-2000`, classId: CLASS, by: GV, at: t.clock.now() });
     await t.flush();
-    expect(textsTo(t, GV)).toHaveLength(1);
+    expect(textsTo(t, CONTROL).filter((x) => x.includes("Đỗ Đức Minh"))).toHaveLength(1);
     expect(flagsOf(t)).toHaveLength(1);
 
     await dm(t, GV, "đã nhắc Minh rồi");
     await t.flush();
     // The read-back names the student; the "waiting for approval" line follows it.
-    expect(textsTo(t, GV).slice(1).join("\n")).toContain("đã nhắc Đỗ Đức Minh");
+    expect(textsTo(t, GV).join("\n")).toContain("đã nhắc Đỗ Đức Minh");
     expect(flagsOf(t)[0]?.state).toBe("open");
     await dm(t, GV, "ok");
     await t.flush();
@@ -121,11 +122,12 @@ describe("risk-flags: absences (Điều 12.2)", () => {
 
   it("(shadow) the flag is stored as shadow and nothing reaches the GV or the control group", async () => {
     const { t, minh } = await start({ mode: "shadow" });
+    await report(t, "2026-11-24", ["Đỗ Đức Minh"]);
     await report(t, "2026-12-01", ["Đỗ Đức Minh"]);
     await report(t, "2026-12-15", ["Đỗ Đức Minh"]);
     expect(flagsOf(t)).toEqual([{ student_id: minh, type: "absent", state: "open", shadow: 1 }]);
     expect(textsTo(t, GV)).toEqual([]);
-    expect(textsTo(t, CONTROL).filter((x) => x.includes("Theo dõi"))).toEqual([]);
+    expect(textsTo(t, CONTROL).filter((x) => x.includes("Đỗ Đức Minh"))).toEqual([]);
   }, 120_000);
 });
 
@@ -144,7 +146,7 @@ describe("risk-flags: the weeks (Điều 7.1, 11.5)", () => {
     return w;
   }
 
-  it("two weeks missing is a flag, a paused week is not; nothing handed in gets one neutral reminder the next evening", async () => {
+  it("two weeks missing is a flag, a paused week is not; nothing handed in is told to the management, never to the family", async () => {
     const { t, minh, ha } = await twoWeeks();
     await closeWeek(t, "2026-W51");
     const flags = flagsOf(t);
@@ -152,18 +154,12 @@ describe("risk-flags: the weeks (Điều 7.1, 11.5)", () => {
     // Hà's first week was paused: one week missing is no flag; the week with nothing still gets the 11.5 step.
     expect(flags.filter((f) => f.student_id === ha).map((f) => f.type)).toEqual(["no-homework"]);
 
-    await until(t, 21, 18, 5);
-    const reminder = textsTo(t, PG_HA);
-    expect(reminder).toHaveLength(1);
-    expect(reminder[0]).toContain("Hà ơi");
-    expect(reminder[0]).not.toMatch(/theo dõi|cờ|flag|\bAI\b|Điều|cảnh báo|giáo viên/u);
-
-    await t.restart();
     await until(t, 21, 21, 0);
-    expect(textsTo(t, PG_HA)).toHaveLength(1);
+    expect(textsTo(t, PG_HA)).toEqual([]);
+    expect(textsTo(t, CONTROL).filter((x) => x.includes("Trần Thu Hà"))).toHaveLength(1);
   }, 240_000);
 
-  it("scores 9, 8, 6.5 are a fall, 9, 8.5, 8.5 are not; homework far above the test is a question to the GV only", async () => {
+  it("scores 9, 8, 6.5 are a fall, 9, 8.5, 8.5 are not; homework far above the test is a question to the teacher group only", async () => {
     const { t, minh, an, ha } = await start();
     const s = stores(t);
     const mark = (studentId: string, isoWeek: string, value: number, kind: "workbook" | "test" = "workbook") => s.scores.record({ classId: CLASS, isoWeek, studentId, kind, value, source: "gv" });
@@ -177,11 +173,15 @@ describe("risk-flags: the weeks (Điều 7.1, 11.5)", () => {
     expect(flags.filter((f) => f.student_id === minh)).toEqual([]);
     expect(flags.filter((f) => f.student_id === ha).map((f) => f.type)).toEqual(["check-own-work"]);
 
-    const toGv = textsTo(t, GV).join("\n");
-    expect(toGv).toContain("- Workbook tuần 30/11: 9\n- Workbook tuần 07/12: 8\n- Workbook tuần 14/12: 6.5");
-    expect(toGv).toContain("có tự làm không");
+    const asked = textsTo(t, TEACHERS);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("Workbook 9.5/10");
+    expect(asked[0]).toContain("có tự làm không");
+    expect(asked[0]).toContain("chưa kết luận gì");
+    expect(t.channel.sent.find((m) => m.threadId === TEACHERS)?.mentionIds).toEqual([GV]);
+    expect(textsTo(t, GV)).toEqual([]);
     const control = textsTo(t, CONTROL).join("\n");
-    expect(control).toContain("Lê An");
+    expect(control).toContain("Workbook tuần 30/11: 9; Workbook tuần 07/12: 8; Workbook tuần 14/12: 6.5");
     expect(control).not.toContain("Trần Thu Hà");
     expect(textsTo(t, PG_HA)).toEqual([]);
   }, 120_000);
@@ -190,6 +190,7 @@ describe("risk-flags: the weeks (Điều 7.1, 11.5)", () => {
 describe("risk-flags: who may see flags", () => {
   it("BQL asking in a family's group gets the list by direct message; nothing of it in the family's group", async () => {
     const { t } = await start();
+    await report(t, "2026-11-24", ["Đỗ Đức Minh"]);
     await report(t, "2026-12-01", ["Đỗ Đức Minh"]);
     await report(t, "2026-12-15", ["Đỗ Đức Minh"]);
     await t.say(PG_HA, BQL, "@Linglot bạn nào đang theo dõi lớp B2.2?", TAG);

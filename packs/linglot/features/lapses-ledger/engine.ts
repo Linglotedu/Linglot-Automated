@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { biText, isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
-import { addDays, vnDay } from "../../src/domain/calendar.js";
+import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx } from "@linglot/core";
+import { vnDay } from "../../src/domain/calendar.js";
 import type { LapseEntry } from "../../src/domain/lapse-decisions.js";
 import type { LapseKind } from "../../src/domain/lapses.js";
-import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
-import type { LapsesLedgerSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
 
@@ -15,25 +13,8 @@ export const FEATURE_ID = "lapses-ledger";
 
 const MIN = 60_000;
 const DAY = 86_400_000;
-/** A step missed in the last day and a half is still recorded as skipped (the morning message names it). */
-const SKIP_LOOKBACK_MS = 36 * 3_600_000;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
-/** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */
-const ledgers = new WeakMap<FeatureDb, StepLedger>();
-export function ledgerOf(ctx: Ctx): StepLedger {
-  let l = ledgers.get(ctx.db);
-  if (!l) {
-    l = new StepLedger(ctx.db, "f_lapses_ledger_steps", { clock: ctx.clock, log: ctx.log });
-    ledgers.set(ctx.db, l);
-  }
-  return l;
-}
-
-/** The ledger key (also the send's idempotency key, after the feature id): `lapses:week:<isoWeek>`. */
-export const weeklyKey = (week: string): string => `lapses:week:${week}`;
 
 export const ddmmOfDate = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
 const ddmmOf = (d: Date): string => ddmmOfDate(vnDay(d));
@@ -79,16 +60,16 @@ export async function peopleNames(ctx: Ctx): Promise<Map<string, string>> {
 
 // --- stored lists -------------------------------------------------------------------------------------------------------------
 
-/** Remembers a numbered list: number n is `factIds[n - 1]`. Weekly lists have owner "" (anyone of BQL may answer them). */
-export function recordList(ctx: Ctx, o: { owner: string; weekly: boolean; factIds: string[]; at: Date }): string {
+/** Remembers a numbered list: number n is `factIds[n - 1]`. (`weekly` and owner "" belong to the Monday lists of earlier versions.) */
+export function recordList(ctx: Ctx, o: { owner: string; factIds: string[]; at: Date }): string {
   const id = randomUUID();
-  ctx.db.prepare("INSERT INTO f_lapses_ledger_lists (id, owner, weekly, at) VALUES (?, ?, ?, ?)").run(id, o.owner, o.weekly ? 1 : 0, o.at.toISOString());
+  ctx.db.prepare("INSERT INTO f_lapses_ledger_lists (id, owner, weekly, at) VALUES (?, ?, 0, ?)").run(id, o.owner, o.at.toISOString());
   const ins = ctx.db.prepare("INSERT INTO f_lapses_ledger_items (list_id, n, fact_id) VALUES (?, ?, ?)");
   o.factIds.forEach((fid, i) => ins.run(id, i + 1, fid));
   return id;
 }
 
-/** The fact each number of the person's latest list means (their own list, or the weekly one if it is newer). */
+/** The fact each number of the person's latest list means (an old Monday list, owner "", counts for anyone). */
 export function lastList(ctx: Ctx, owner: string): Map<number, string> {
   const l = ctx.db.prepare("SELECT id FROM f_lapses_ledger_lists WHERE owner IN (?, '') ORDER BY at DESC, rowid DESC LIMIT 1").get(owner) as { id: string } | undefined;
   if (!l) return new Map();
@@ -98,7 +79,7 @@ export function lastList(ctx: Ctx, owner: string): Map<number, string> {
 
 // --- the lines of a list ------------------------------------------------------------------------------------------------------
 
-export type Shown = { entry: LapseEntry; stale?: boolean };
+export type Shown = { entry: LapseEntry };
 
 const stateText = (e: LapseEntry): Bi => {
   if (e.state === "confirmed") return { vi: " [đã xác nhận]", en: " [confirmed]" };
@@ -111,11 +92,10 @@ export function factLine(n: number, s: Shown): Bi {
   const e = s.entry;
   const kind = KIND_TEXT[e.kind];
   const covered: Bi = e.coveredByBot ? { vi: " ({{Me}} đã làm thay bước này)", en: " (I covered this step)" } : { vi: "", en: "" };
-  const stale: Bi = s.stale ? { vi: " (đã quá thời hạn chưa quyết định, nhắc lần cuối)", en: " (still undecided after the time limit, last reminder)" } : { vi: "", en: "" };
   const st = stateText(e);
   return {
-    vi: `  ${n}. ${kind.vi}, ${ddmmOf(e.observedAt)}: ${e.rule}. ${e.evidence}${covered.vi}${stale.vi}${st.vi}`,
-    en: `  ${n}. ${kind.en}, ${ddmmOf(e.observedAt)} (${articleOf(e.rule)}): ${e.evidence}${covered.en}${stale.en}${st.en}`,
+    vi: `  ${n}. ${kind.vi}, ${ddmmOf(e.observedAt)}: ${e.rule}. ${e.evidence}${covered.vi}${st.vi}`,
+    en: `  ${n}. ${kind.en}, ${ddmmOf(e.observedAt)} (${articleOf(e.rule)}): ${e.evidence}${covered.en}${st.en}`,
   };
 }
 
@@ -134,79 +114,6 @@ export function groupedLines(shown: Shown[], names: Map<string, string>): { line
     }
   }
   return { lines, factIds };
-}
-
-// --- the Monday list ---------------------------------------------------------------------------------------------------------
-
-/**
- * The facts for the weekly list at `now`: every pending real fact not yet in a weekly list, and a pending one listed exactly
- * once, at least `staleWeeks` weeks ago, which is listed once more (then left pending). Oldest first; at most `maxItems`.
- */
-export function weeklyFacts(ctx: Ctx, now: Date, set: LapsesLedgerSettings): Shown[] {
-  const pending = ctx.pack.lapseDecisions.list({ since: new Date(0), until: now, state: "pending" });
-  const info = ctx.db.prepare("SELECT COUNT(*) AS n, MIN(l.at) AS first FROM f_lapses_ledger_items i JOIN f_lapses_ledger_lists l ON l.id = i.list_id WHERE i.fact_id = ? AND l.weekly = 1");
-  const staleBefore = now.getTime() - set.staleWeeks * 7 * DAY;
-  const out: Shown[] = [];
-  for (const entry of pending) {
-    const r = info.get(entry.id) as { n: number; first: string | null };
-    if (r.n === 0) out.push({ entry });
-    else if (r.n === 1 && r.first !== null && new Date(r.first).getTime() <= staleBefore) out.push({ entry, stale: true });
-  }
-  return out.slice(0, set.maxItems);
-}
-
-/** The week's window: from `at` until `until` on the set weekday, at least a minute long. */
-function windowOf(week: string, set: LapsesLedgerSettings): { dueAt: Date; until: Date } {
-  const day = addDays(mondayOfIsoWeek(week), set.weekly.weekday - 1);
-  const dueAt = atTime(day, set.weekly.at);
-  const end = atTime(day, set.weekly.until);
-  return { dueAt, until: end.getTime() > dueAt.getTime() ? end : new Date(dueAt.getTime() + MIN) };
-}
-
-/**
- * Monday 09:00 (setting `weekly`): one numbered list for BQL in the control group, grouped by person; nothing on a week with no
- * facts. Stored (so "xác nhận 1, 3" means this list) only outside shadow; in shadow the message is a draft.
- */
-export async function weeklyStep(ctx: Ctx, now: Date, mode: Mode): Promise<void> {
-  const set = ctx.settings.get<LapsesLedgerSettings>();
-  const week = isoWeekVn(now);
-  const { dueAt, until } = windowOf(week, set);
-  if (now.getTime() < dueAt.getTime() || now.getTime() >= until.getTime() + SKIP_LOOKBACK_MS) return;
-  const control = ctx.pack.pinned().controlGroupId;
-  if (control === undefined) return;
-  const ledger = ledgerOf(ctx);
-  const key = weeklyKey(week);
-  if (ledger.claim(key, { dueAt, until, now }) !== "run") return;
-  try {
-    const shown = weeklyFacts(ctx, now, set);
-    if (shown.length === 0) {
-      ledger.finish(key, "done", "no facts this week");
-      return;
-    }
-    const { lines, factIds } = groupedLines(shown, await peopleNames(ctx));
-    if (mode !== "shadow") recordList(ctx, { owner: "", weekly: true, factIds, at: now });
-    const b = ctx.templates.both("weekly-list", {
-      week: ddmmOfDate(mondayOfIsoWeek(week)),
-      count: factIds.length,
-      lines,
-    });
-    ctx.send({ threadId: control, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:${key}`, priority: 3, deadline: until });
-    ledger.finish(key, "done");
-  } catch (err) {
-    ledger.finish(key, "failed", msgOf(err));
-    throw err;
-  }
-}
-
-/** Once a minute: the Monday list. */
-export async function tick(ctx: Ctx): Promise<void> {
-  const mode = modeOf(ctx);
-  if (mode === "off") return;
-  try {
-    await weeklyStep(ctx, ctx.clock.now(), mode);
-  } catch (err) {
-    ctx.log.error({ err: msgOf(err) }, "the weekly lapse list failed");
-  }
 }
 
 // --- asking: periods, kinds, people -------------------------------------------------------------------------------------------

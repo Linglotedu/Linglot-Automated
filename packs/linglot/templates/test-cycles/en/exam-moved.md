@@ -1,0 +1,1 @@
+Noted: the {{kind}} of {{classId}} moves to {{day}}{{#if n}} (session {{n}}){{/if}}. I will check with {{addr}} again a week before.

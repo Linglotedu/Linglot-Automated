@@ -1,0 +1,25 @@
+{
+  "teacher": "Cô Lan",
+  "addr": {
+    "vi": "cô",
+    "en": "you"
+  },
+  "Addr": {
+    "vi": "Cô",
+    "en": "you"
+  },
+  "classId": "B1.9",
+  "name": "Trần Gia Hân",
+  "given": "Hân",
+  "count": 1,
+  "lessons": [
+    {
+      "vi": "buổi 11 (22/12): Unit 5, câu điều kiện loại 1",
+      "en": "session 11 (22/12): Unit 5, câu điều kiện loại 1"
+    },
+    {
+      "vi": "buổi 12 (25/12): chưa thấy ghi nội dung",
+      "en": "session 12 (25/12): no content written down yet"
+    }
+  ]
+}

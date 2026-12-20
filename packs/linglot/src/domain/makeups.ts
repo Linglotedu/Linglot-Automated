@@ -92,6 +92,11 @@ export class MakeUpStore {
     this.o.db.prepare("UPDATE p_linglot_makeups SET reminded_at = ? WHERE id = ?").run(this.at(), id);
   }
 
+  /** Every make-up of a student, in any state, oldest first. */
+  ofStudent(studentId: string): MakeUp[] {
+    return (this.o.db.prepare("SELECT * FROM p_linglot_makeups WHERE student_id = ? ORDER BY asked_at, id").all(studentId) as Row[]).map(toMakeUp);
+  }
+
   /** Make-ups in this state, oldest first; of one class when given. */
   list(o: { state: MakeUp["state"]; classId?: string }): MakeUp[] {
     return (this.o.db.prepare("SELECT * FROM p_linglot_makeups WHERE state = ? AND (? IS NULL OR class_id = ?) ORDER BY asked_at, id").all(o.state, o.classId ?? null, o.classId ?? null) as Row[]).map(toMakeUp);

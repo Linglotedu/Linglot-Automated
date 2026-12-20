@@ -58,7 +58,7 @@ const edit = (label: string, text: string, monday = 1): void => {
   row[2] = text;
 };
 const said = (thread = TEACHERS): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
-const drafts = (): string[] => (t.bot.services.db.prepare("SELECT message_json FROM outbox WHERE state = 'draft' ORDER BY rowid").all() as { message_json: string }[]).map((r) => (JSON.parse(r.message_json) as { text: string }).text);
+const drafts = (): string[] => (t.bot.services.db.prepare("SELECT message_json FROM outbox WHERE state = 'draft' AND feature = 'weekly-plan' ORDER BY rowid").all() as { message_json: string }[]).map((r) => (JSON.parse(r.message_json) as { text: string }).text);
 const homework = (week = W52): string[] => weeks().assignments(CLASS, week).map((a) => `${a.title} ${new Date(a.dueAt.getTime() + 7 * 3_600_000).toISOString().slice(5, 16)}`).sort();
 const lessons = (): string[] =>
   calendar().list(CLASS, vnDate(2026, 12, 21), vnDate(2027, 1, 12), { status: ["planned", "held"] }).map((s) => `${s.id.slice(5)} ${s.n}`);

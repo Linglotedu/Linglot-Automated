@@ -1,6 +1,13 @@
 {
   "classId": "B2.2",
   "name": "Trần Thu Hà",
-  "given": "Hà",
-  "evidence": { "vi": "bài về nhà Workbook 9.5/10 (14/12); trên lớp Bài kiểm tra 5/10", "en": "homework Workbook 9.5/10 (14/12); in class Bài kiểm tra 5/10" }
+  "teacher": "Cô Lan",
+  "evidence": {
+    "vi": "bài về nhà Workbook 9.5/10 (14/12); trên lớp Bài kiểm tra 5/10",
+    "en": "homework Workbook 9.5/10 (14/12); in class Bài kiểm tra 5/10"
+  },
+  "Addr": {
+    "vi": "Cô",
+    "en": "you"
+  }
 }

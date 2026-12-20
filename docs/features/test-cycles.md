@@ -1,86 +1,100 @@
-# Bài kiểm tra giữa kỳ và cuối kỳ / Midterm and final tests (test-cycles)
+# Lịch thi và thu học phí / Exams and fees (test-cycles)
 
 ## Mục đích
 
-Mỗi khóa có một bài kiểm tra giữa kỳ và một bài cuối kỳ (Quy trình giáo viên 6, Điều 8, 18). Vinh biết bài nào rơi vào buổi
-nào từ lịch học, báo giáo viên trước để chuẩn bị, nhắc nhập điểm nếu còn thiếu, và cuối khóa ghi cho ban quản lý một dòng:
-đã kiểm tra mấy lần, điểm và nhận xét nhập đủ chưa. Đó là sự việc mà Điều 8.3 và 18 dựa vào; không bao giờ có số tiền.
+Theo từng khóa của mỗi lớp, Vinh giữ lịch thi giữa kỳ, cuối kỳ cùng giáo viên, nhắc làm đề, và nhắc nhóm vận hành thu học phí đợt
+tiếp theo. Giáo viên hay dời lịch thi, nên số buổi trong cài đặt chỉ là dự đoán ban đầu: kế hoạch trong file lớp ghi ngày nào, hoặc
+giáo viên nói buổi nào, thì mọi lời nhắc theo đúng ngày đó.
 
-Each course has a midterm and a final (Quy trình giáo viên 6, Điều 8, 18). Vinh finds which session each falls on from the
-timetable, tells the teacher ahead, reminds about missing scores, and at the end of the course gives the management one
-line: tests held, scores and comments entered or not. That is the fact Điều 8.3 and 18 rely on; never an amount.
+For each class's course Vinh keeps the dates of the midterm and the final with the teachers, reminds them about the paper, and reminds
+the operations group of the next fees. Teachers move exams, so the session numbers in the settings are only a first guess: the date in
+the class's plan, or the session a teacher names, decides every reminder.
 
 ## Ai dùng
 
-Giáo viên (GV) của lớp nhận tin riêng; ban quản lý (BQL) nhận dòng cuối khóa trong nhóm điều hành; trợ giảng, chuyên môn và
-BQL hỏi được. Gia đình không nhận gì.
+- Giáo viên của lớp: được hỏi và nhắc trong nhóm giáo viên, có gắn thẻ giáo viên chính.
+- Ban quản lý: được nhắc thu học phí trong nhóm vận hành. Học phí không bao giờ được nhắc ở nhóm giáo viên, nhóm chính hay nhóm riêng.
+- Học sinh, gia đình: không nhận gì.
 
 ## Khi nào chạy
 
-Độ dài khóa lấy từ `cycleLength` của lớp (thường 20 hoặc 26 buổi). Giữa kỳ ở buổi `midtermAt` (mặc định 0 = giữa khóa, làm
-tròn lên: buổi 13 của 26, buổi 10 của 20); cuối kỳ ở buổi cuối. Buổi nghỉ làm số buổi dịch đi như lịch học vẫn đếm.
+Mọi việc lúc 08:00 (`askAt`). Máy tắt sáng đó thì Vinh làm bù trong hai ngày sau, ban ngày; lâu hơn thì bỏ qua và tin buổi sáng nêu tên.
 
-- Trước bài kiểm tra 2 buổi (`tellBefore`), 60 phút trước giờ học buổi đó (`tellMinutesBefore`): tin riêng cho GV, ví dụ
-  “Buổi 8 lớp B2.2: còn 2 buổi nữa đến bài kiểm tra giữa kỳ”. Máy tắt qua giờ học đó thì bỏ qua, không gửi muộn.
-- 3 ngày sau bài kiểm tra (`remindAfterDays`), lúc 09:00 (`remindAt`): nếu còn học viên chưa có điểm kiểm tra, GV nhận một
-  lời nhắc kèm tên các bạn còn thiếu. Gửi một lần cho mỗi bài; đủ điểm thì không gửi.
-- 7 ngày sau bài cuối (`reportAfterDays`), lúc 09:00: một dòng cho BQL trong nhóm điều hành, và khóa được ghi lại một lần.
+1. **Thứ 2 của tuần trước tuần thi:** hỏi tuần sau thi luôn hay dời. Kế hoạch đã ghi ngày, hoặc giáo viên đã hẹn, thì hỏi lại cho chắc.
+2. **Giáo viên trả lời ngay trong nhóm, không cần gắn thẻ Vinh:**
+   - "thi luôn", "giữ lịch này": chốt ngày đó.
+   - "buổi 14", "dời sang tuần sau nữa", "ngày 5/1", "lùi 1 tuần": dời, và hỏi lại một tuần trước ngày mới.
+   - "chưa biết": thứ 2 tuần sau hỏi lại.
+   - "dời em ạ", hoặc "dời sang tuần sau" khi lịch đang là tuần sau: Vinh hỏi buổi nào, không đoán.
+   - Câu quá ngắn ("buổi 14", "xong rồi") chỉ tính khi trả lời đúng tin Vinh vừa nhắn hoặc trích dẫn tin đó. "Ok" chỉ tính khi Vinh hỏi
+     "giữ lịch này đúng không ạ?".
+   - Không ai trả lời: theo thang nhắc chung của giáo viên (1 giờ, 8 giờ, rồi báo nhóm vận hành), xem [teacher-watch](teacher-watch.md).
+3. **Thứ 2 của tuần thi:** nhắc chuẩn bị đề. Bài thi ở buổi cuối khóa, hoặc rơi vào thứ 2, thì nhắc sớm hơn một tuần, gộp vào câu hỏi ở
+   mục 1. Giáo viên đã thấy tin thì thôi nhắc lại trong ngày.
+4. **Một tuần sau lần nhắc đó, hoặc một ngày trước ngày thi nếu sớm hơn:** hỏi đề xong chưa, đến khi giáo viên báo "đề xong rồi". Thi vào
+   thứ 3 thì hai lần này trùng một sáng, chỉ có một tin hỏi đề xong chưa.
+5. **Từ buổi áp chót của khóa (23 của 24):** nhắc nhóm vận hành thu học phí đợt tiếp theo, 5 ngày một lần, các lớp đến hạn cùng ngày gộp một
+   tin, cho đến khi ban quản lý nhắn "B1.9 đã thu xong".
 
-Điểm kiểm tra là điểm loại “kiểm tra” (`test`) nhập trong tuần của bài hoặc tuần sau; nhận xét là lời ghi kèm điểm.
+Khóa mới thì mọi mốc tính lại từ đầu. Một tuần sau bài thi cuối, các bài kiểm tra của khóa được ghi lại một lần cho báo cáo tháng, không
+gửi tin nào.
 
 ## Theo quy định nào
 
-Điều 8.2, Quy trình giáo viên 6, Điều 18 (xem `_source` trong `defaults.yaml`).
+BS-1 (§12 các mốc theo số buổi; §14 thi đúng buổi cuối thì nhắc sớm một tuần), Điều 8.2, Quy trình giáo viên 6, Điều 18.
 
 ## Lệnh
 
 | Câu gõ (tiếng Việt / English) | Ai | Ghi chú |
 |---|---|---|
-| “B2.2 khi nào thi giữa kỳ”, “lịch thi cuối kỳ lớp B2.2” / “when is the midterm for B2.2” (`tests.status`, chỉ xem, đoán khi gõ sai) | GV, TA (lớp mình), chuyên môn, BQL | Buổi thứ mấy, ngày nào, đã có điểm của bao nhiêu bạn |
-| “lớp nào chưa nhập điểm thi” / “which classes have not entered test scores” (`tests.status`, `onlyMissing`) | như trên | Chỉ lớp còn thiếu, kèm tên |
+| "B1.9 khi nào thi giữa kỳ" / "when is the midterm for B1.9" (`tests.status`) | nhân viên, lớp mình | chỉ xem |
+| "lớp nào chưa nhập điểm thi" / "which classes have not entered test scores" (`tests.status`) | nhân viên, lớp mình | chỉ xem |
+| "B1.9 thi giữa kỳ buổi 14", "B1.9 thi cuối kỳ ngày 5/1" / "the B1.9 midterm is in session 14" (`exam.schedule`) | nhân viên, lớp mình | nói lại lúc nào cũng được, lời sau cùng được tính |
+| "B1.9 đã thu xong" / "the fees of B1.9 are in" (`fees.collected`) | ban quản lý | nói hai lần cũng không sao |
 
 ## Tin nhắn mẫu
 
-Tin riêng cho GV (`language.staff`), `before`: “Buổi 8 lớp B2.2: còn 2 buổi nữa đến bài kiểm tra giữa kỳ (buổi 10, ngày
-05/01). Anh/chị chuẩn bị đề và báo học viên giúp em nhé.” / “Session 8 of B2.2: 2 sessions to go until the midterm test
-(session 10, on 05/01). Please prepare the paper and tell the students.”
+Nhóm giáo viên (`exam-ask`, `exam-prepare`, `exam-ready`):
 
-Tin riêng cho GV, `scores-missing`: “Bài kiểm tra giữa kỳ lớp B2.2 (buổi 10, ngày 05/01) mới có điểm của 14/15 học viên.
-Còn thiếu: Phạm Minh Hiền. …” / “The midterm test of B2.2 (session 10, on 05/01) has scores for 14 of 15 students so far.
-Missing: …”.
+> Cô Lan ơi, tuần sau lớp B1.9 tới buổi 12 rồi, mình thi giữa kỳ luôn hay dời ạ?
+>
+> Cô Lan ơi, lịch đang là tuần sau lớp B1.9 thi giữa kỳ (thứ 3 ngày 12/01), mình giữ lịch này đúng không ạ?
+>
+> Cô Lan ơi, lớp B1.9 thi giữa kỳ thứ 6 ngày 25/12 rồi, cô chuẩn bị đề giúp em nhé.
+>
+> Cô Lan ơi, ngày mai (25/12) lớp B1.9 thi giữa kỳ, đề thi cô làm xong chưa ạ?
 
-Nhóm điều hành, `cycle-line`: “Hết khóa 1 lớp B2.2: đã kiểm tra 2/2 lần, 15 học viên, đủ điểm và nhận xét (Điều 8, 18): …” /
-“End of course 1 for B2.2: 2 of 2 tests held, 15 students, scores and comments complete …”.
+Nhóm vận hành (`fees`):
+
+> Cô Hà ơi, lớp B1.9 (tới buổi 23/24 rồi), cô thu học phí đợt tiếp theo giúp em nhé.
+> Thu xong cô nhắn "B1.9 đã thu xong" để em thôi nhắc ạ.
 
 ## Duyệt
 
-Không cần: mọi tin chỉ gửi nội bộ (GV hoặc nhóm điều hành). Các lệnh chỉ đọc.
+Không có: chỉ viết cho nhóm giáo viên và nhóm vận hành.
 
 ## Chế độ
 
-Bắt đầu ở “nháp” (shadow): các tin chỉ là bản nháp và khóa không được ghi lại. Ở “tự động” (auto): như trên.
+Bắt đầu ở "nháp" (shadow): mọi tin là bản nháp, câu trả lời của giáo viên chưa được ghi. Ở "tự động" (auto): như trên.
 
 ## Có thể sai ở đâu
 
-- Lớp chưa có GV: không báo được (ghi “failed” trong sổ bước); dòng cuối khóa vẫn gửi cho BQL.
-- Buổi kiểm tra chưa có trong lịch (lịch chưa tạo đến đó): không báo trước, câu hỏi “khi nào thi” trả lời “chưa có trong lịch”.
-- Chưa có nhóm điều hành được ghim: dòng cuối khóa không gửi được; khóa vẫn được ghi.
-- Học viên rời lớp không tính vào số điểm cần có.
-- Điểm nhập sau hơn một tuần: vẫn đúng khi hỏi, nhưng lời nhắc đã qua.
+- Lớp chưa có lịch học hoặc số buổi sai: ngày dự đoán sai theo. Kế hoạch trong file hoặc một câu của giáo viên sửa được ngay.
+- Lớp chưa có nhóm giáo viên đã xác nhận: Vinh nhắn riêng giáo viên chính; không có cả hai thì báo nhóm vận hành mỗi ngày một lần.
+- Giáo viên viết câu Vinh không hiểu mà không gắn thẻ: coi như đã thấy tin, 8 giờ sau nhắc lại. Gắn thẻ hoặc trích dẫn thì Vinh trả lời.
 
 ## Tắt
 
-Đặt chế độ của “test-cycles” về “tắt” ở mục Tính năng của Bảng điều khiển. Các khóa đã ghi vẫn còn.
+Đặt chế độ của "test-cycles" về "tắt" ở mục Tính năng của Bảng điều khiển.
 
 ## Cài đặt
 
-Phạm vi `test-cycles` (ghi đè được theo lớp):
+Phạm vi `test-cycles`, ghi đè được theo lớp. Số buổi của khóa là của từng lớp ("khóa 20 buổi"), các mốc để 0 thì theo số đó.
 
 | Khóa | Mặc định | Ý nghĩa |
 |---|---|---|
-| `midtermAt` | 0 | buổi giữa kỳ; 0 = giữa khóa, làm tròn lên |
-| `tellBefore` | 2 | báo GV trước bài kiểm tra mấy buổi |
-| `tellMinutesBefore` | 60 | báo trước giờ học đó bao nhiêu phút |
-| `remindAfterDays` | 3 | nhắc nhập điểm sau bài kiểm tra mấy ngày |
-| `remindAt` | 09:00 | giờ nhắc nhập điểm và gửi dòng cuối khóa |
-| `reportAfterDays` | 7 | dòng cuối khóa cho BQL sau bài cuối mấy ngày |
+| `midtermAt` | 0 | buổi thi giữa kỳ khi chưa ai nói; 0 = giữa khóa (12 của 24, 10 của 20) |
+| `finalAt` | 0 | buổi thi cuối kỳ khi chưa ai nói; 0 = buổi cuối |
+| `askAt` | 08:00 | giờ hỏi và nhắc |
+| `feesAt` | 0 | nhắc thu học phí từ buổi này; 0 = buổi áp chót (23 của 24) |
+| `feesEveryDays` | 5 | số ngày giữa hai lần nhắc |

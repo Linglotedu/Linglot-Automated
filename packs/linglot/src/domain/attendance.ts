@@ -9,6 +9,9 @@ export type Absence = { sessionId: string; date: string; n?: number; excused: bo
 
 const DAY = 86_400_000;
 
+/** `set_by` of an absence read from the class file; a person's own correction is never replaced by it. */
+const FROM_FILE = "file:danh-sach";
+
 /** The Vietnam midnight (UTC+7, no daylight saving) that starts `date` (yyyy-mm-dd). */
 const vnMidnight = (date: string): Date => new Date(`${date}T00:00:00+07:00`);
 
@@ -25,8 +28,9 @@ export function absenteeOf(name: string, roster: RosterName[]): string | undefin
 
 /**
  * Who was absent from which session, read from what Phases 1–2 record: the absentees of each lesson report (names as the GV
- * wrote them, matched to the class list: only a sure match counts, an unsure one is never an absence), a person's own
- * correction (`p_linglot_absences`), and the families' absence notices, which make an absence excused.
+ * wrote them, matched to the class list: only a sure match counts, an unsure one is never an absence), the attendance of the
+ * class file and a person's own correction (both in `p_linglot_absences`), and the families' absence notices, which make an
+ * absence excused.
  */
 export class Attendance {
   private readonly db: Db;
@@ -92,12 +96,7 @@ export class Attendance {
   absences(studentId: string, lastSessions: number, before?: Date): Absence[] {
     const st = this.students.get(studentId);
     if (!st) return [];
-    // A student added after the class's first list joined then: sessions before it are not theirs. Students of the first
-    // list count from the start.
-    const r = this.db
-      .prepare("SELECT created_at, (SELECT MIN(created_at) FROM p_linglot_students WHERE class_id = s.class_id) AS first FROM p_linglot_students s WHERE id = ?")
-      .get(studentId) as { created_at: string; first: string } | undefined;
-    const since = r && r.created_at > r.first ? new Date(r.created_at).getTime() : 0;
+    const since = this.joinedAt(studentId);
     const out: Absence[] = [];
     for (const s of this.lastHeld(st.classId, lastSessions, before)) {
       if (s.endAt.getTime() < since) continue;
@@ -105,6 +104,55 @@ export class Attendance {
       out.push({ sessionId: s.id, date: s.date, ...(s.n !== undefined ? { n: s.n } : {}), excused: this.excused(studentId, s.date) });
     }
     return out;
+  }
+
+  /** A student added after the class's first list joined then: sessions before it are not theirs. Those of the first list count from the start (0). */
+  private joinedAt(studentId: string): number {
+    const r = this.db
+      .prepare("SELECT created_at, (SELECT MIN(created_at) FROM p_linglot_students WHERE class_id = s.class_id) AS first FROM p_linglot_students s WHERE id = ?")
+      .get(studentId) as { created_at: string; first: string } | undefined;
+    return r && r.created_at > r.first ? new Date(r.created_at).getTime() : 0;
+  }
+
+  /**
+   * The lessons the student missed one after the other, as runs of two or more, among the class's last `lessons` lessons that
+   * are over: by the report, the class file, or, while no report says who was there, the family's own notice. A lesson nobody
+   * said anything about ends a run, so a gap in what is known is never counted as an absence.
+   */
+  missedInARow(studentId: string, lessons: number): SessionRecord[][] {
+    const st = this.students.get(studentId);
+    if (!st) return [];
+    const ids = this.db
+      .prepare("SELECT id FROM p_linglot_sessions WHERE class_id = ? AND status IN ('planned', 'held') AND end_at <= ? ORDER BY start_at DESC LIMIT ?")
+      .all(st.classId, this.clock.now().toISOString(), lessons) as { id: string }[];
+    const since = this.joinedAt(studentId);
+    const runs: SessionRecord[][] = [];
+    let run: SessionRecord[] = [];
+    for (const s of ids.reverse().map((r) => this.calendar.get(r.id)).filter((x): x is SessionRecord => x !== undefined && x.endAt.getTime() >= since)) {
+      if (this.wasAbsent(studentId, s.id) ?? this.excused(studentId, s.date)) {
+        run.push(s);
+        continue;
+      }
+      if (run.length > 1) runs.push(run);
+      run = [];
+    }
+    if (run.length > 1) runs.push(run);
+    return runs;
+  }
+
+  /**
+   * Who the class file says was absent from a lesson (tab DANH SÁCH). Read again, it replaces what the file said before: a mark a
+   * teacher corrected counts as corrected. What a person told Vinh about the same student stays.
+   */
+  fromFile(session: { id: string; classId: string }, absent: string[]): void {
+    const had = (this.db.prepare("SELECT student_id FROM p_linglot_absences WHERE session_id = ? AND set_by = ?").all(session.id, FROM_FILE) as { student_id: string }[]).map((r) => r.student_id);
+    if (had.length === absent.length && had.every((id) => absent.includes(id))) return;
+    const at = this.clock.now().toISOString();
+    this.db.transaction(() => {
+      this.db.prepare("DELETE FROM p_linglot_absences WHERE session_id = ? AND set_by = ?").run(session.id, FROM_FILE);
+      const add = this.db.prepare("INSERT INTO p_linglot_absences (session_id, student_id, class_id, present, excused, set_by, set_at) VALUES (?, ?, ?, 0, 0, ?, ?) ON CONFLICT DO NOTHING");
+      for (const id of absent) add.run(session.id, id, session.classId, FROM_FILE, at);
+    })();
   }
 
   /** A person's correction: the student was (or was not) at the session, excused or not. The latest one counts. */

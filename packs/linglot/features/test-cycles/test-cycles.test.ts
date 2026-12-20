@@ -1,21 +1,21 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, ScoreStore, SessionCalendar, StudentStore } from "../../src/index.js";
-import { statusText, type Ctx } from "./engine.js";
+import { ClassStore, createLinglotPack, ExamStore, SessionCalendar, StudentStore, TeacherTasks } from "../../src/index.js";
 import { testCyclesMigrations } from "./migrations.js";
 
 /**
- * Test cycles (Phase 4 plan, Task 4): in a course of 20 sessions the GV is told at sessions 8 and 18 (two before the midterm
- * at 10 and the final at 20), a cancelled session shifts the count as the calendar does, once even across a restart; 14 of 15
- * test scores entered gives one reminder; the cycle's line for BQL is written once; shadow sends and stores nothing.
- * Invented names and ids.
+ * The milestones of a course (BS-1 §12): the exam follows the plan and the teachers, 12 and 24 are only the first guess; a final in
+ * the last lesson is prepared a week earlier; the fees every five days until they are in; a new course starts afresh. Invented
+ * names and ids; only this feature's messages are counted.
  */
 
 const FEATURE = "test-cycles";
-const CLASS = "B2.2";
+const CLASS = "B1.9";
 const GV = "gv-co-lan";
+const BQL = "bql-co-huong";
 const CONTROL = "control";
+const TEACHERS = "g-gv-b1-9";
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -23,104 +23,146 @@ afterEach(async () => {
   tb = undefined;
 });
 
-const ctxOf = (t: TestBot): Ctx => t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx;
 const db = (t: TestBot) => t.bot.services.db;
 
-/** B2.2 (cô Lan): a course of 20 sessions on Tuesdays at 20:00 from 03/11 (session 8 is 22/12, 10 is 05/01/2027, 18 is 02/03, 20 is 16/03). */
-async function start(at: Date, o: { students?: number; mode?: Mode } = {}) {
-  tb = await createTestBot({ pack: createLinglotPack(), start: at, modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
+/** B1.9 (cô Lan), Tuesdays at 20:00; `n`: the session number of Tuesday 22/12/2026. */
+async function start(at: Date, o: { n: number; length?: number; mode?: Mode }) {
+  tb = await createTestBot({ pack: createLinglotPack(), start: at, enabled: [FEATURE], modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 6 * 3_600_000 });
   const t = tb;
-  const classes = new ClassStore({ db: db(t), clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
-  classes.upsert(CLASS, { gvId: GV, startDate: "2026-11-03", cycleLength: 20 }, "test");
-  t.bot.services.directory.grantRole(GV, "gv", { classId: CLASS });
-  classes.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 105 }], "2026-11-01", "test");
-  const calendar = new SessionCalendar({ db: db(t), clock: t.clock, classes, emit: () => {} });
-  calendar.generate(CLASS, "2026-11-01", 160);
-  const names = Array.from({ length: o.students ?? 15 }, (_, i) => (i === 14 ? "Phạm Minh Hiền" : `Học sinh ${String(i + 1).padStart(2, "0")}`));
-  const ids = new StudentStore(db(t), t.clock).addMany(CLASS, names.map((name, i) => ({ name, row: i + 1 }))).map((s) => s.id);
-  const scores = new ScoreStore({ db: db(t), clock: t.clock, emit: () => {} });
-  return { t, ids, calendar, scores, classes };
+  const d = t.bot.services.directory;
+  const past = { now: () => vnDate(2026, 12, 21) };
+  const classes = new ClassStore({ db: db(t), clock: past, directory: d, emit: () => {} });
+  classes.upsert(CLASS, { gvId: GV, startDate: "2026-12-22", cycleOffset: o.n - 1, cycleLength: o.length ?? 24 }, "test");
+  d.grantRole(GV, "gv", { classId: CLASS });
+  d.grantRole(BQL, "bql");
+  classes.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 105 }], "2026-12-21", "test");
+  new SessionCalendar({ db: db(t), clock: past, classes, emit: () => {} }).generate(CLASS, "2026-12-21", 60);
+  new StudentStore(db(t), t.clock).addMany(CLASS, [{ name: "Phạm Minh Khôi", row: 1 }]);
+  d.upsertGroup({ zaloId: TEACHERS, name: `GV ${CLASS}`, memberCount: 3 });
+  d.classifyGroup(TEACHERS, { kind: "teachers", classId: CLASS, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+  return { t, exams: new ExamStore({ db: db(t), clock: t.clock }), tasks: new TeacherTasks({ db: db(t), clock: t.clock }) };
 }
 
-const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
-async function until(t: TestBot, at: Date): Promise<void> {
-  await t.run(at.getTime() - t.clock.now().getTime());
+/** This feature's own messages to a thread. */
+const to = (t: TestBot, thread: string): string[] =>
+  (db(t).prepare("SELECT message_json FROM outbox WHERE thread_id = ? AND state = 'sent' AND feature = ? ORDER BY seq").all(thread, FEATURE) as { message_json: string }[]).map((r) => (JSON.parse(r.message_json) as { text?: string }).text ?? "");
+const drafts = (t: TestBot): number => (db(t).prepare("SELECT COUNT(*) AS n FROM outbox WHERE state = 'draft' AND feature = ?").get(FEATURE) as { n: number }).n;
+/** Jumps to a morning without living through the nights between (nothing here happens then). */
+async function at(t: TestBot, y: number, m: number, d: number, h = 8, min = 5): Promise<void> {
+  const target = vnDate(y, m, d, h, min).getTime();
+  if (target - t.clock.now().getTime() > 3_600_000) await t.clock.leap(target - 600_000 - t.clock.now().getTime());
+  await t.run(target - t.clock.now().getTime());
   await t.flush();
 }
-const cyclesWritten = (t: TestBot): number => (db(t).prepare("SELECT COUNT(*) AS n FROM p_linglot_test_cycles").get() as { n: number }).n;
+const gvSays = async (t: TestBot, text: string): Promise<string> => {
+  await t.say(TEACHERS, GV, text);
+  await t.flush();
+  return to(t, TEACHERS).at(-1) ?? "";
+};
 
-describe("test-cycles: told before a test", () => {
-  it("a cancelled session shifts the count; the GV is told once at session 8, even after a restart", async () => {
-    const { t, classes } = await start(vnDate(2026, 12, 29, 18, 50));
-    // Cancelled the week before (a calendar never changes a session that has started): 29/12 becomes session 8.
-    const weekBefore = { now: () => vnDate(2026, 12, 22, 18, 0) };
-    new SessionCalendar({ db: db(t), clock: weekBefore, classes, emit: () => {} }).cancel(`${CLASS}-2026-12-22-2000`, "GV ốm", "test");
-    await until(t, vnDate(2026, 12, 29, 19, 10));
+describe("test-cycles: the exam follows the teachers", () => {
+  it("asks the Monday of the week before, tagged; 'thi luôn' fixes the date; the paper is reminded about in the exam's week", async () => {
+    const { t, exams, tasks } = await start(vnDate(2026, 12, 21, 7, 50), { n: 11 });
+    await at(t, 2026, 12, 21);
+    expect(to(t, TEACHERS)).toEqual(["Cô (Thầy) ơi, tuần sau lớp B1.9 tới buổi 12 rồi, mình thi giữa kỳ luôn hay dời ạ?"]);
+    expect(t.channel.sentLog.find((l) => l.message.threadId === TEACHERS)?.message.mentionIds).toEqual([GV]);
+    expect(tasks.openTasks(CLASS)).toHaveLength(1);
+    // Talk about anything else is not an answer, and "ok" may only mean "seen".
+    await t.say(TEACHERS, GV, "tối nay cô dạy bình thường nhé");
+    await t.say(TEACHERS, GV, "ok em");
+    await t.flush();
+    expect(exams.of(CLASS, 1, "midterm")).toBeUndefined();
+    expect(await gvSays(t, "thi luôn em nhé")).toContain("thi giữa kỳ thứ 3 ngày 29/12 (buổi 12)");
+    expect(exams.of(CLASS, 1, "midterm")).toMatchObject({ date: "2026-12-29", n: 12, source: "teacher" });
+    expect(tasks.openTasks(CLASS)).toEqual([]);
+    const before = to(t, TEACHERS).length;
     await t.restart();
-    await until(t, vnDate(2026, 12, 29, 21, 30));
-    const msgs = textsTo(t, GV);
-    expect(msgs).toHaveLength(1);
-    expect(msgs[0]).toContain("Buổi 8");
-    expect(msgs[0]).toContain("giữa kỳ");
-    expect(msgs[0]).toContain("12/01");
-  }, 120_000);
+    // The exam is on Tuesday: Monday is both its week's Monday and the day before.
+    await at(t, 2026, 12, 28);
+    const then = to(t, TEACHERS).slice(before);
+    expect(then).toHaveLength(1);
+    expect(then[0]).toContain("ngày mai (29/12) lớp B1.9 thi giữa kỳ, đề thi thầy (cô) làm xong chưa");
+    expect(await gvSays(t, "xong rồi em")).toContain("ghi là đề thi giữa kỳ lớp B1.9 xong rồi");
+    expect(new TeacherTasks({ db: db(t), clock: t.clock }).openTasks(CLASS)).toEqual([]);
+  }, 240_000);
 
-  it("says nothing before the session that was cancelled", async () => {
-    const { t, calendar } = await start(vnDate(2026, 12, 22, 18, 50));
-    calendar.cancel(`${CLASS}-2026-12-22-2000`, "GV ốm", "test");
-    await until(t, vnDate(2026, 12, 22, 19, 10));
-    expect(textsTo(t, GV)).toEqual([]);
-  }, 120_000);
+  it("'dời sang buổi 14' moves it: nothing more until the Monday a week before the new date; 'chưa biết' asks again next Monday", async () => {
+    const { t, exams } = await start(vnDate(2026, 12, 21, 7, 50), { n: 11 });
+    await at(t, 2026, 12, 21);
+    expect(await gvSays(t, "chưa biết em ạ")).toContain("thứ 2 tuần sau em hỏi lại");
+    await at(t, 2026, 12, 28);
+    expect(to(t, TEACHERS).at(-1)).toContain("tuần này lớp B1.9 tới buổi 12 rồi, mình thi giữa kỳ luôn hay dời");
+    // "Dời" alone is asked back, never guessed.
+    expect(await gvSays(t, "dời em ạ")).toContain("thi giữa kỳ buổi nào, hoặc ngày nào");
+    expect(await gvSays(t, "buổi 15")).toContain("dời thi giữa kỳ sang thứ 3 ngày 19/01 (buổi 15)");
+    expect(exams.of(CLASS, 1, "midterm")).toMatchObject({ date: "2027-01-19", n: 15 });
+    const n = to(t, TEACHERS).length;
+    await at(t, 2027, 1, 4);
+    expect(to(t, TEACHERS)).toHaveLength(n);
+    await at(t, 2027, 1, 11);
+    expect(to(t, TEACHERS).slice(n)).toEqual(["Cô (Thầy) thử ơi, lịch đang là tuần sau lớp B1.9 thi giữa kỳ (thứ 3 ngày 19/01), mình giữ lịch này đúng không ạ?"]);
+    // Asked like that, "đúng rồi" is an answer.
+    expect(await gvSays(t, "đúng rồi em")).toContain("thi giữa kỳ thứ 3 ngày 19/01");
+  }, 300_000);
 
-  it("is told again at session 18 for the final (session 20)", async () => {
-    const { t } = await start(vnDate(2027, 3, 2, 18, 50));
-    await until(t, vnDate(2027, 3, 2, 19, 10));
-    const msgs = textsTo(t, GV);
-    expect(msgs).toHaveLength(1);
-    expect(msgs[0]).toContain("Buổi 18");
-    expect(msgs[0]).toContain("cuối kỳ");
-    expect(msgs[0]).toContain("16/03");
-  }, 120_000);
-});
-
-describe("test-cycles: scores missing after a test", () => {
-  it("14 of 15 scores entered three days after the midterm gives one reminder naming the one missing", async () => {
-    const { t, ids, scores } = await start(vnDate(2027, 1, 8, 8, 50));
-    ids.slice(0, 14).forEach((id, i) => scores.record({ classId: CLASS, isoWeek: "2027-W01", studentId: id, kind: "test", value: 6 + (i % 4), remark: "Làm bài ổn", source: "gv" }));
-    await until(t, vnDate(2027, 1, 8, 9, 10));
-    await t.restart();
-    await until(t, vnDate(2027, 1, 8, 12, 0));
-    const msgs = textsTo(t, GV);
-    expect(msgs).toHaveLength(1);
-    expect(msgs[0]).toContain("14/15");
-    expect(msgs[0]).toContain("Phạm Minh Hiền");
-    const status = statusText(ctxOf(t), [CLASS], true);
-    expect(status.vi).toContain("chưa có điểm: Phạm Minh Hiền");
-    expect(status.en).toContain("midterm");
+  it("the plan in the class file goes before the guess", async () => {
+    const { t, exams } = await start(vnDate(2026, 12, 21, 7, 50), { n: 11 });
+    exams.set({ classId: CLASS, cycle: 1, kind: "midterm", date: "2027-01-12", source: "plan", by: "weekly-plan" });
+    await at(t, 2026, 12, 28);
+    expect(to(t, TEACHERS)).toEqual([]);
+    await at(t, 2027, 1, 4);
+    expect(to(t, TEACHERS)).toHaveLength(1);
+    expect(to(t, TEACHERS)[0]).toContain("tuần sau lớp B1.9 thi giữa kỳ (thứ 3 ngày 12/01)");
   }, 240_000);
 });
 
 describe("test-cycles: the end of the course", () => {
-  it("one line for BQL a week after the final, written once even after a restart", async () => {
-    const { t, ids, scores } = await start(vnDate(2027, 3, 23, 8, 50), { students: 3 });
-    for (const week of ["2027-W01", "2027-W11"]) for (const id of ids) scores.record({ classId: CLASS, isoWeek: week, studentId: id, kind: "test", value: 7, remark: "Tiến bộ", source: "gv" });
-    await until(t, vnDate(2027, 3, 23, 9, 10));
-    await t.restart();
-    await until(t, vnDate(2027, 3, 23, 11, 0));
-    const lines = textsTo(t, CONTROL);
-    expect(lines).toHaveLength(1);
-    expect(lines[0]).toContain("Hết khóa 1");
-    expect(lines[0]).toContain("2/2");
-    expect(lines[0]).toContain("đủ điểm và nhận xét");
-    expect(textsTo(t, GV)).toEqual([]);
-    expect(cyclesWritten(t)).toBe(1);
-  }, 240_000);
+  it("a final in the last lesson is prepared a week earlier; fees from the last session but one, every five days, until they are in", async () => {
+    const { t } = await start(vnDate(2026, 12, 21, 7, 50), { n: 23 });
+    await at(t, 2026, 12, 21);
+    expect(to(t, TEACHERS)).toHaveLength(1);
+    expect(to(t, TEACHERS)[0]).toContain("tới buổi 24 rồi, mình thi cuối kỳ luôn hay dời ạ? Nếu đúng lịch thì thầy (cô) chuẩn bị đề giúp em từ tuần này nhé.");
+    expect(to(t, CONTROL)).toEqual([]);
+    await at(t, 2026, 12, 22);
+    expect(to(t, CONTROL)).toHaveLength(1);
+    expect(to(t, CONTROL)[0]).toContain("lớp B1.9 (tới buổi 23/24 rồi)");
+    await at(t, 2026, 12, 26);
+    expect(to(t, CONTROL)).toHaveLength(1);
+    await at(t, 2026, 12, 27);
+    expect(to(t, CONTROL)).toHaveLength(2);
+    // A week after the reminder, the day before the exam: is the paper ready?
+    await at(t, 2026, 12, 28);
+    expect(to(t, TEACHERS).at(-1)).toContain("ngày mai (29/12) lớp B1.9 thi cuối kỳ");
+    await t.say(CONTROL, GV, "B1.9 đã thu xong");
+    await t.flush();
+    await t.say(CONTROL, BQL, "B1.9 đã thu xong");
+    await t.flush();
+    expect(t.channel.sentLog.filter((l) => l.message.threadId === CONTROL).at(-1)?.message.text).toContain("lớp B1.9 thu xong rồi");
+    const n = to(t, CONTROL).filter((x) => x.includes("đợt tiếp theo")).length;
+    await at(t, 2027, 1, 12);
+    expect(to(t, CONTROL).filter((x) => x.includes("đợt tiếp theo"))).toHaveLength(n);
+    // Nothing about fees leaves the operations group.
+    expect(t.channel.sentLog.filter((l) => l.message.threadId !== CONTROL && /học phí|thu xong/u.test(l.message.text ?? ""))).toEqual([]);
+  }, 400_000);
 
-  it("(shadow) the line is a draft and the cycle is not stored", async () => {
-    const { t } = await start(vnDate(2027, 3, 23, 8, 50), { students: 3, mode: "shadow" });
-    await until(t, vnDate(2027, 3, 23, 9, 10));
-    expect(textsTo(t, CONTROL)).toEqual([]);
-    expect(cyclesWritten(t)).toBe(0);
+  it("a new course starts its milestones afresh, and a course of 20 lessons has its own", async () => {
+    const { t } = await start(vnDate(2027, 1, 4, 7, 50), { n: 20, length: 20 });
+    // 05/01 is session 2 of the new course of 20: nothing is due.
+    await at(t, 2027, 1, 5);
+    expect(to(t, TEACHERS)).toEqual([]);
+    expect(to(t, CONTROL)).toEqual([]);
+    await at(t, 2027, 2, 22);
+    expect(to(t, TEACHERS).filter((x) => x.includes("mình thi"))).toEqual(["Cô (Thầy) ơi, tuần sau lớp B1.9 tới buổi 10 rồi, mình thi giữa kỳ luôn hay dời ạ?"]);
+  }, 600_000);
+
+  it("(trial mode) everything is a draft and no answer is recorded", async () => {
+    const { t, exams } = await start(vnDate(2026, 12, 21, 7, 50), { n: 23, mode: "shadow" });
+    await at(t, 2026, 12, 22);
+    await t.say(TEACHERS, GV, "thi cuối kỳ luôn em");
+    await t.flush();
+    expect(drafts(t)).toBe(2);
+    expect([...to(t, TEACHERS), ...to(t, CONTROL)]).toEqual([]);
+    expect(exams.of(CLASS, 1, "final")).toBeUndefined();
   }, 120_000);
 });
 

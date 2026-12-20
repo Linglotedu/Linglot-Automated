@@ -1,5 +1,5 @@
-import { biText, isoWeekVn, vnDate, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
-import { familySendAt } from "../../src/conversation/handoff.js";
+import { isoWeekVn, vnDate, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
+import { teacherWords } from "../../src/addressing.js";
 import { absenteeOf } from "../../src/domain/attendance.js";
 import { addDays } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
@@ -19,11 +19,11 @@ import {
 } from "../../src/domain/flags.js";
 import type { GradedPage } from "../../src/domain/gradings.js";
 import { k12Level } from "../../src/domain/scores.js";
-import { StepLedger } from "../../src/domain/steps.js";
 import { nextIsoWeek, weekClosesAt } from "../../src/domain/submissions.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
+import { tellTeachers } from "../../src/teachers.js";
 import type { RiskFlagsSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -31,22 +31,9 @@ export type Ctx = FeatureCtx<LinglotServices>;
 export const FEATURE_ID = "risk-flags";
 
 const HOUR = 3_600_000;
-/** A reminder missed in the last day and a half is still recorded as skipped (the morning message names it). */
-const SKIP_LOOKBACK_MS = 36 * HOUR;
 
 export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-
-/** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */
-const ledgers = new WeakMap<FeatureDb, StepLedger>();
-export function ledgerOf(ctx: Ctx): StepLedger {
-  let l = ledgers.get(ctx.db);
-  if (!l) {
-    l = new StepLedger(ctx.db, "f_risk_flags_steps", { clock: ctx.clock, log: ctx.log });
-    ledgers.set(ctx.db, l);
-  }
-  return l;
-}
 
 /** The article each flag rests on. */
 export const RULES: Record<FlagType, string> = {
@@ -215,33 +202,25 @@ const fmt = (x: number): string => String(Math.round(x * 100) / 100);
 // --- raising and telling ---------------------------------------------------------------------------------------------------
 
 const nameOf = (ctx: Ctx, studentId: string): string => ctx.pack.students.get(studentId)?.name ?? studentId;
-export const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
 const joinEvidence = (ev: Evidence[]): Bi => ({ vi: ev.map((e) => e.vi).join("; "), en: ev.map((e) => e.en).join("; ") });
 
-/** Tells a new flag at once (Điều 12.2 "ngay"): a direct message to the class's GV, and one line for BQL in the control group. */
+/** One line for the management in the operations group; a draft in trial mode. `key` is said once, ever. */
+const tellOperations = (ctx: Ctx, classId: string, key: string, text: Bi): void => void ctx.pack.askOperations({ key: `${FEATURE_ID}:${key}`, feature: FEATURE_ID, classId, text });
+
+/**
+ * Tells a new flag at once: the operations group (BS-1 §12). Whether homework is the student's own is a question only the teacher
+ * can answer: it goes to the class's teacher group, with what Vinh saw and no verdict, and never to a family.
+ */
 export function tellNew(ctx: Ctx, f: Flag): void {
   const name = nameOf(ctx, f.studentId);
-  const gv = ctx.pack.people.gvOf(f.classId);
-  if (f.type === "check-own-work") {
-    // A question to the GV only, worded as a question; never to a family, never to the control group.
-    if (gv === undefined) {
-      ctx.log.warn({ classId: f.classId, flagId: f.id }, "check-own-work question held: the class has no GV");
-      return;
-    }
-    const b = ctx.templates.both("check-own-work", { classId: f.classId, name, given: givenName(name), evidence: joinEvidence(f.evidence) });
-    ctx.send({ threadId: gv, threadKind: "user", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:ask:${f.classId}:${f.id}`, priority: 1 });
+  const data = { classId: f.classId, name, evidence: joinEvidence(f.evidence) };
+  if (f.type !== "check-own-work") {
+    tellOperations(ctx, f.classId, `flag:${f.classId}:${f.id}`, ctx.templates.both("flag-bql", { ...data, what: TYPE_TEXT[f.type] }));
     return;
   }
-  const data = { classId: f.classId, name, given: givenName(name), what: TYPE_TEXT[f.type], rule: f.rule, evidence: f.evidence.map((e) => ({ vi: e.vi, en: e.en })) };
-  if (gv !== undefined) {
-    const b = ctx.templates.both("flag-gv", data);
-    ctx.send({ threadId: gv, threadKind: "user", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:flag:${f.classId}:${f.id}`, priority: 1 });
-  }
-  const control = ctx.pack.pinned().controlGroupId;
-  if (control !== undefined) {
-    const b = ctx.templates.both("flag-bql", { ...data, evidence: joinEvidence(f.evidence), noGv: gv === undefined });
-    ctx.send({ threadId: control, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:flag-bql:${f.classId}:${f.id}`, priority: 1 });
-  }
+  const text = ctx.templates.both("check-own-work", { ...data, ...teacherWords(ctx, ctx.pack.people.gvOf(f.classId)) });
+  const told = tellTeachers(ctx, { key: `${FEATURE_ID}:ask:${f.classId}:${f.id}`, classId: f.classId, text });
+  if (!told.ok) tellOperations(ctx, f.classId, `nobody:${f.classId}`, told.reason);
 }
 
 /** Raises a flag when the rule gave evidence, and tells it when it is new. */
@@ -360,15 +339,14 @@ function sameAnswersEvidence(ctx: Ctx, classId: string, studentId: string, week:
 
 // --- Điều 11.5: nothing handed in ------------------------------------------------------------------------------------------
 
-/** The week a no-homework flag is about (its reminder row). */
+/** The week a no-homework flag is about (`f_risk_flags_reminders`, named after the reminder that earlier versions sent). */
 function noHomeworkWeekOf(ctx: Ctx, flagId: string): string | undefined {
   return (ctx.db.prepare("SELECT iso_week FROM f_risk_flags_reminders WHERE flag_id = ?").get(flagId) as { iso_week: string } | undefined)?.iso_week;
 }
 
 /**
- * The week `week` closed: a student who handed in nothing (and was not paused or excused) gets a `no-homework` flag and a
- * neutral reminder the next evening, unless the GV says they reminded him; an open flag of an earlier week with still
- * nothing is escalated to the GV and BQL; anything handed in closes it.
+ * The week `week` closed: a student who handed in nothing (and was not paused or excused) gets a `no-homework` flag; an open flag
+ * of an earlier week with still nothing is told again to the management; anything handed in closes it.
  */
 export function checkNoHomework(ctx: Ctx, classId: string, studentId: string, week: string, shadow: boolean): void {
   const set = ctx.settings.get<RiskFlagsSettings>(classId);
@@ -400,24 +378,17 @@ export function checkNoHomework(ctx: Ctx, classId: string, studentId: string, we
   if (f) ctx.db.prepare("INSERT INTO f_risk_flags_reminders (flag_id, class_id, iso_week, student_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT DO NOTHING").run(f.id, classId, week, studentId, ctx.clock.now().toISOString());
 }
 
-/** Điều 11.5 step 2: still nothing the next week. The GV and BQL are told again. */
+/** Still nothing the next week (Điều 11.5): the management is told again. */
 function tellEscalated(ctx: Ctx, f: Flag, monday: string): void {
-  const name = nameOf(ctx, f.studentId);
-  const b = ctx.templates.both("flag-escalated", { classId: f.classId, name, week: ddmmOfDate(monday) });
-  const gv = ctx.pack.people.gvOf(f.classId);
-  if (gv !== undefined) ctx.send({ threadId: gv, threadKind: "user", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:escalate:${f.classId}:${f.id}`, priority: 1 });
-  const control = ctx.pack.pinned().controlGroupId;
-  if (control !== undefined) ctx.send({ threadId: control, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:escalate-bql:${f.classId}:${f.id}`, priority: 1 });
+  const b = ctx.templates.both("flag-escalated", { classId: f.classId, name: nameOf(ctx, f.studentId), week: ddmmOfDate(monday) });
+  tellOperations(ctx, f.classId, `escalate:${f.classId}:${f.id}`, b);
 }
 
-/** Closes a flag and tells the GV why (the flag closed by itself, or by a person in another place). */
+/** Closes a flag; one that closes by itself is told where it was raised. A question about own work simply ends. */
 export function closeWithNote(ctx: Ctx, f: Flag, by: string, why: Bi): void {
   const closed = ctx.pack.flags.close(f.id, by, why.vi);
-  if (closed.closedBy !== by || by !== "bot") return;
-  const gv = ctx.pack.people.gvOf(f.classId);
-  if (gv === undefined) return;
-  const b = ctx.templates.both("flag-closed", { classId: f.classId, name: nameOf(ctx, f.studentId), what: TYPE_TEXT[f.type], why });
-  ctx.send({ threadId: gv, threadKind: "user", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:closed:${f.classId}:${f.id}`, priority: 2 });
+  if (closed.closedBy !== by || by !== "bot" || f.type === "check-own-work") return;
+  tellOperations(ctx, f.classId, `closed:${f.classId}:${f.id}`, ctx.templates.both("flag-closed", { classId: f.classId, name: nameOf(ctx, f.studentId), what: TYPE_TEXT[f.type], why }));
 }
 
 // --- closing by itself -----------------------------------------------------------------------------------------------------
@@ -504,62 +475,6 @@ export function onWorkMarked(ctx: Ctx, e: { classId: string }): void {
   if (mode === "off" || !activeClass(ctx, e.classId)) return;
   const now = ctx.clock.now();
   each(ctx, e.classId, "own work", (id) => void checkOwnWork(ctx, e.classId, id, now, mode === "shadow"));
-}
-
-// --- the tick: the Điều 11.5 reminder ---------------------------------------------------------------------------------------
-
-/** The ledger key of a reminder: `remind:<classId>:<isoWeek>:<studentId>`. */
-export const remindKey = (classId: string, week: string, studentId: string): string => `remind:${classId}:${week}:${studentId}`;
-
-/**
- * Once a minute: the neutral reminder of Điều 11.5 in the student's private group, the Monday evening after a week with
- * nothing handed in (`noHomework.remindAt`, 18:00), unless the GV said they reminded the student, the flag closed, or the
- * student is paused. It never names a flag, a rule or AI. Claimed in the ledger first: once whatever the restarts, and
- * skipped (never late) when its window closed while the bot was off.
- */
-export function tick(ctx: Ctx): void {
-  const mode = modeOf(ctx);
-  if (mode === "off") return;
-  const now = ctx.clock.now();
-  const ledger = ledgerOf(ctx);
-  const rows = ctx.db.prepare("SELECT flag_id, class_id, iso_week, student_id FROM f_risk_flags_reminders ORDER BY created_at, rowid").all() as { flag_id: string; class_id: string; iso_week: string; student_id: string }[];
-  for (const r of rows) {
-    const set = ctx.settings.get<RiskFlagsSettings>(r.class_id);
-    const day = mondayOfIsoWeek(nextIsoWeek(r.iso_week));
-    const dueAt = atTime(day, set.noHomework.remindAt);
-    const end = atTime(day, set.noHomework.remindUntil);
-    const until = end.getTime() > dueAt.getTime() ? end : new Date(dueAt.getTime() + 60_000);
-    if (now.getTime() < dueAt.getTime() || now.getTime() >= until.getTime() + SKIP_LOOKBACK_MS) continue;
-    const key = remindKey(r.class_id, r.iso_week, r.student_id);
-    if (ledger.claim(key, { dueAt, until, now }) !== "run") continue;
-    try {
-      const f = ctx.pack.flags.get(r.flag_id);
-      if (!f || f.closedAt !== undefined) {
-        ledger.finish(key, "done", "the flag closed before the reminder");
-        continue;
-      }
-      if (f.state === "reminded") {
-        ledger.markByPerson(key, f.remindedBy ?? "", f.remindedAt ?? now);
-        continue;
-      }
-      if (ctx.pack.families.pausedUntil(r.student_id) !== undefined) {
-        ledger.finish(key, "done", "the student is paused");
-        continue;
-      }
-      const family = ctx.pack.families.familyOf(r.student_id);
-      if (!family) {
-        ledger.finish(key, "failed", "no confirmed family group");
-        continue;
-      }
-      const at = familySendAt(ctx, now);
-      const b = ctx.templates.both("homework-reminder", { name: givenName(nameOf(ctx, r.student_id)) });
-      ctx.send({ threadId: family.threadId, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:${key}`, priority: 2, ...(at ? { notBefore: at } : {}) });
-      ledger.finish(key, "done");
-    } catch (err) {
-      ledger.finish(key, "failed", msgOf(err));
-      ctx.log.error({ key, err: msgOf(err) }, "homework reminder failed");
-    }
-  }
 }
 
 // --- what staff ask --------------------------------------------------------------------------------------------------------

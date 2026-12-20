@@ -1,0 +1,1 @@
+Noted: {{classId}} sits its {{kind}} on {{day}}{{#if n}} (session {{n}}){{/if}}.{{#if paper}} Could {{Addr}} prepare the paper, please?{{/if}}

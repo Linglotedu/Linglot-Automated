@@ -1,0 +1,17 @@
+{
+  "classId": "B1.9",
+  "kind": {
+    "vi": "giữa kỳ",
+    "en": "midterm"
+  },
+  "day": {
+    "vi": "thứ 3 ngày 29/12",
+    "en": "Tuesday 29/12"
+  },
+  "n": 12,
+  "paper": true,
+  "Addr": {
+    "vi": "Cô",
+    "en": "you"
+  }
+}

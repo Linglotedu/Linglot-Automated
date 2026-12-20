@@ -2,15 +2,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack } from "../../src/index.js";
-import { recordList, weeklyFacts, type Ctx } from "./engine.js";
 import { lapsesLedgerMigrations } from "./migrations.js";
-import { LAPSES_LEDGER_DEFAULTS } from "./settings.js";
 
 /**
- * Lapses ledger (Phase 4 plan, Task 5): Monday 09:00 one numbered list for BQL in the control group, once even across a restart,
- * grouped by person, the bot-covered step marked, a shadow fact never listed, nothing on a week with none; a fact left pending is
- * listed once more after four weeks and then no more; BQL's "tháng này GV nào trễ báo cáo nhiều" ranks by report-late facts and a
- * GV asking gets none of it; "xác nhận 1, 3; bỏ 2 vì mất điện" makes three decisions after one read-back. Invented names and ids.
+ * Lapses ledger: no list goes out by itself; BQL's "tháng này GV nào trễ báo cáo nhiều" ranks by report-late facts and a GV asking
+ * gets none of it; "xác nhận 1, 3; bỏ 2 vì mất điện" makes three decisions after one read-back. Invented names and ids.
  */
 
 const FEATURE = "lapses-ledger";
@@ -18,7 +14,6 @@ const CONTROL = "control";
 const GV = "gv-co-lan";
 const GV2 = "gv-thay-nam";
 const BQL = "bql-co-ha";
-const LIST_HEAD = "Danh sách việc chưa làm đúng quy chế";
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -27,7 +22,6 @@ afterEach(async () => {
 });
 
 const db = (t: TestBot) => t.bot.services.db;
-const ctxOf = (t: TestBot): Ctx => t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx;
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
 const dm = (t: TestBot, from: string, text: string) => t.say(from, from, text, { threadKind: "user" });
 async function until(t: TestBot, d: number, h: number, m: number, s = 0): Promise<void> {
@@ -52,46 +46,15 @@ function fact(t: TestBot, id: string, o: { person: string; rule: string; subject
 const REPORT = "Điều 22: Gửi báo cáo buổi học muộn";
 const ZOOM = "Điều 22: Gửi link Zoom muộn";
 
-describe("lapses-ledger: the Monday list", () => {
-  it("one numbered list at 09:00, once after a restart; the covered step is marked and a shadow fact is never listed", async () => {
+describe("lapses-ledger: no list by itself", () => {
+  it("Monday morning passes without a message; the facts wait for the management to ask", async () => {
     const t = await start(vnDate(2026, 12, 21, 8, 58));
     fact(t, "f-report", { person: GV, rule: REPORT, subject: "s-1", at: vnDate(2026, 12, 17, 22, 0) });
-    fact(t, "f-zoom", { person: GV, rule: ZOOM, subject: "s-2", at: vnDate(2026, 12, 18, 19, 50), covered: true });
-    fact(t, "f-nam", { person: GV2, rule: REPORT, subject: "s-3", at: vnDate(2026, 12, 16, 22, 0) });
-    fact(t, "f-shadow", { person: GV, rule: REPORT, subject: "s-4", at: vnDate(2026, 12, 19, 22, 0), evidence: "SHADOW-EVIDENCE", shadow: true });
-    await until(t, 21, 9, 0, 30);
-    await t.restart();
-    await until(t, 21, 9, 30);
-    const lists = textsTo(t, CONTROL).filter((x) => x.includes(LIST_HEAD));
-    expect(lists).toHaveLength(1);
-    const text = lists[0] as string;
-    expect(text).toContain("3 việc");
-    expect(text).toMatch(/\n {2}1\. .*\n {2}2\. .*\n.*\(1 việc\):\n {2}3\. /u);
-    expect(text).not.toContain("  4. ");
-    expect(text).not.toContain("SHADOW-EVIDENCE");
-    expect(text).toContain("đã làm thay");
-    expect(text).toContain("link Zoom muộn");
-    expect(text).not.toMatch(/đồng|VND|tiền phạt/u);
-    expect((db(t).prepare("SELECT COUNT(*) AS n FROM f_lapses_ledger_items").get() as { n: number }).n).toBe(3);
-  }, 120_000);
-
-  it("nothing on a week with no facts; a pending fact is listed once more after four weeks, then left", async () => {
-    const t = await start(vnDate(2026, 12, 21, 8, 58));
-    await until(t, 21, 9, 30);
-    expect(textsTo(t, CONTROL).filter((x) => x.includes(LIST_HEAD))).toEqual([]);
-
-    const ctx = ctxOf(t);
-    const id = fact(t, "f-old", { person: GV, rule: REPORT, subject: "s-9", at: vnDate(2026, 11, 20, 22, 0) });
-    const at = (m: number, d: number) => vnDate(2026 + (m < 12 ? 1 : 0), m, d, 9, 0);
-    expect(weeklyFacts(ctx, at(12, 21), LAPSES_LEDGER_DEFAULTS).map((s) => s.entry.id)).toEqual([id]);
-    recordList(ctx, { owner: "", weekly: true, factIds: [id], at: at(12, 21) });
-    expect(weeklyFacts(ctx, at(12, 28), LAPSES_LEDGER_DEFAULTS)).toEqual([]);
-    expect(weeklyFacts(ctx, at(1, 11), LAPSES_LEDGER_DEFAULTS)).toEqual([]);
-    const again = weeklyFacts(ctx, at(1, 18), LAPSES_LEDGER_DEFAULTS);
-    expect(again.map((s) => [s.entry.id, s.stale])).toEqual([[id, true]]);
-    recordList(ctx, { owner: "", weekly: true, factIds: [id], at: at(1, 18) });
-    expect(weeklyFacts(ctx, at(1, 25), LAPSES_LEDGER_DEFAULTS)).toEqual([]);
-    expect(weeklyFacts(ctx, at(2, 22), LAPSES_LEDGER_DEFAULTS)).toEqual([]);
+    await until(t, 21, 13, 30);
+    expect(textsTo(t, CONTROL).filter((x) => x.includes("quy chế"))).toEqual([]);
+    await t.say(CONTROL, BQL, "danh sách lỗi tháng này");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("báo cáo muộn");
   }, 120_000);
 });
 
@@ -125,7 +88,8 @@ describe("lapses-ledger: deciding", () => {
     fact(t, "f-a", { person: GV, rule: REPORT, subject: "s-1", at: vnDate(2026, 12, 17, 22, 0) });
     fact(t, "f-b", { person: GV, rule: ZOOM, subject: "s-2", at: vnDate(2026, 12, 18, 19, 50) });
     fact(t, "f-c", { person: GV2, rule: REPORT, subject: "s-3", at: vnDate(2026, 12, 16, 22, 0) });
-    await until(t, 21, 9, 10);
+    await t.say(CONTROL, BQL, "danh sách lỗi tháng này");
+    await t.flush();
     const n = (factId: string): number => (db(t).prepare("SELECT n FROM f_lapses_ledger_items WHERE fact_id = ?").get(factId) as { n: number }).n;
     await t.say(CONTROL, BQL, `xác nhận ${n("f-a")}, ${n("f-c")}; bỏ ${n("f-b")} vì mất điện`);
     await t.flush();
