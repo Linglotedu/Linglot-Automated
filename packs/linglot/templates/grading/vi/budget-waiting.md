@@ -1,0 +1,1 @@
+Chưa chấm được vì hết ngân sách tháng: {{names}}.

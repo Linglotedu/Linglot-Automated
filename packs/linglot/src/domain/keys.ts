@@ -169,6 +169,11 @@ export class AnswerKeyStore {
     return r ? toKey(r) : undefined;
   }
 
+  /** The pages of a book that have an approved key, in order. */
+  approvedPages(bookId: string): number[] {
+    return (this.db.prepare("SELECT DISTINCT page FROM p_linglot_answer_keys WHERE book_id = ? AND state = 'approved' ORDER BY page").all(bookId) as { page: number }[]).map((r) => r.page);
+  }
+
   /**
    * The key `by` dealt with last since `since`: a draft they made that is still a draft, or a version they approved
    * (or fixed). "Bài 3 câu 2 chấp nhận cả …" with no page names this one.

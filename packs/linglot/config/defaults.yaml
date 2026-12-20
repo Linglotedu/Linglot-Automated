@@ -155,6 +155,15 @@ answer-keys:
     askAt: "Thiết kế §5.1: thiếu đáp án thì hỏi GV của lớp mỗi ngày một tin, mỗi trang một lần"
     photoMinutes: "Kế hoạch Giai đoạn 3, Task 4: ảnh trong tin hoặc tin ngay trước câu “đáp án trang …”"
 
+grading:
+  unsureBelow: 0.8
+  maxPdfPages: 10
+  strictSpelling: true
+  _source:
+    unsureBelow: "Thiết kế §5.1: chữ đọc không rõ là “chưa chắc”, không bao giờ là sai; dưới 0,8 thì giáo viên quyết"
+    maxPdfPages: "Kế hoạch Giai đoạn 3, Task 2: một tệp PDF chấm tối đa 10 trang, học sinh được báo phần còn lại"
+    strictSpelling: "Thiết kế §5.1: chấm đúng chính tả trừ khi đáp án cho phép cách viết khác (Q-17)"
+
 handoff:
   watchAfterMinutes: 120
   escalateAfterMinutes: 120

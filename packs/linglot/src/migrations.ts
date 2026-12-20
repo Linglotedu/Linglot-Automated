@@ -342,6 +342,7 @@ CREATE TABLE p_linglot_gradings (
   state             TEXT NOT NULL,
   pages_json        TEXT NOT NULL,
   key_versions_json TEXT NOT NULL,
+  late              INTEGER NOT NULL DEFAULT 0,
   bot_score         REAL,
   score             REAL,
   score_override    REAL,

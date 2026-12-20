@@ -1,0 +1,15 @@
+import { z } from "zod";
+
+/** Grading (feature design §5.1 steps 1–3). Per class: a class may keep its own threshold. */
+export const gradingSettingsSchema = z.object({
+  /** An answer read with a confidence below this is "unsure" (never wrong): the GV decides it. */
+  unsureBelow: z.number().min(0).max(1),
+  /** At most this many pages of one PDF are graded; the student is told about the rest. */
+  maxPdfPages: z.number().int().min(1).max(30),
+  /** Strict spelling (Q-17): only the key's own answers count; off, one wrong letter is allowed in a word of five or more. */
+  strictSpelling: z.boolean(),
+});
+
+export type GradingSettings = z.infer<typeof gradingSettingsSchema>;
+
+export const GRADING_DEFAULTS: GradingSettings = { unsureBelow: 0.8, maxPdfPages: 10, strictSpelling: true };

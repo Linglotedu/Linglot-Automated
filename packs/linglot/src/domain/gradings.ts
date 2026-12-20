@@ -23,6 +23,8 @@ export type Grading = {
   state: GradingState;
   pages: GradedPage[];
   keyVersions: string[];
+  /** The work came after its deadline (F-2: late work is graded too, and shown as late). */
+  late: boolean;
   /** The bot's first score; agreement is measured against it. Absent when the bot could grade no item. */
   botScore?: number;
   /**
@@ -52,6 +54,8 @@ export type NewGrading = {
   score: number | undefined;
   comment: Bi;
   keyVersions: string[];
+  /** The submission was late (F-2). */
+  late?: boolean;
 };
 
 /** The GV marks one item right or wrong, optionally with the answer to show beside it. `page` picks the book page when two pages share a label. */
@@ -117,6 +121,7 @@ type GradingRow = {
   state: string;
   pages_json: string;
   key_versions_json: string;
+  late: number;
   bot_score: number | null;
   score: number | null;
   score_override: number | null;
@@ -162,6 +167,7 @@ function toGrading(r: GradingRow): Grading {
     state: r.state as GradingState,
     pages,
     keyVersions: JSON.parse(r.key_versions_json) as string[],
+    late: r.late === 1,
     unsure: unsureOf(pages),
     comment: JSON.parse(r.comment_json) as Bi,
     createdAt: new Date(r.created_at),
@@ -254,10 +260,10 @@ export class GradingStore {
       this.db
         .prepare(
           `INSERT INTO p_linglot_gradings (id, submission_id, student_id, class_id, iso_week, level, batch_id, state, pages_json, key_versions_json,
-             bot_score, score, comment_json, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`,
+             late, bot_score, score, comment_json, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(id, n.submissionId, n.studentId, n.classId, n.isoWeek, levelOf(n.classId) ?? null, batch.id, JSON.stringify(n.pages), versions, computed ?? null, computed ?? null, JSON.stringify(n.comment), at, at);
+        .run(id, n.submissionId, n.studentId, n.classId, n.isoWeek, levelOf(n.classId) ?? null, batch.id, JSON.stringify(n.pages), versions, n.late === true ? 1 : 0, computed ?? null, computed ?? null, JSON.stringify(n.comment), at, at);
     })();
     const g = this.mustGet(id);
     this.emit("grading.drafted", { gradingId: id, submissionId: n.submissionId, studentId: n.studentId, classId: n.classId, isoWeek: n.isoWeek });

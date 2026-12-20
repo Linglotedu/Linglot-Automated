@@ -7,12 +7,20 @@
  * scales and encodes; `pdfjs-dist` (pure JS) draws PDF pages onto it. Both stay outside the single-file bundle
  * (scripts/build-release.mjs EXTERNALS) and are loaded only when a page is made, so a broken native piece stops
  * grading, never the bot. `pagesSelfTest` proves both in `self-test`.
+ *
+ * What a student sends is untrusted. A file over `maxBytes` is refused before it is read; a photo's width and height are
+ * read from its header and one over `maxPixels` is refused before it is decoded (a decompression bomb never reaches
+ * Skia); a format whose header is not known is never decoded. A PDF is drawn in a worker thread with pdfjs's eval and
+ * font loading off, a heap limit (`pdfMemoryMb`) and a time limit (`pdfTimeoutMs`): past either the worker is stopped
+ * and the file is abandoned.
  */
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, dirname, extname, join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
 import type { Canvas, Image } from "@napi-rs/canvas";
 
 export type MediaIn = { path: string; mime: string };
@@ -20,7 +28,7 @@ export type PageFrom = { mediaPath: string; pdfPage?: number };
 export type Page = { path: string; width: number; height: number; hash: string; from: PageFrom };
 
 /** Why a piece of media gave no page. `index` is the media's place in the input, from 1 ("Ảnh 2"). */
-export type PageErrorCode = "unreadable" | "unsupported" | "too-small" | "pdf-too-long";
+export type PageErrorCode = "unreadable" | "unsupported" | "too-small" | "too-large" | "too-heavy" | "pdf-too-long";
 export type PageError = {
   error: {
     code: PageErrorCode;
@@ -45,21 +53,34 @@ export type PagesOptions = {
   maxSide?: number;
   /** A photo whose short side is below this cannot be read reliably. */
   minSide?: number;
+  /** A file larger than this is refused before it is read (the media store downloads at most 15 MB). */
+  maxBytes?: number;
+  /** A photo with more pixels than this (read from its header) is refused before it is decoded. */
+  maxPixels?: number;
+  /** How long one PDF may take to draw, all its pages together; past it the file is abandoned. */
+  pdfTimeoutMs?: number;
+  /** The heap limit of the worker that draws a PDF; past it the file is abandoned. */
+  pdfMemoryMb?: number;
 };
 
-export const PAGE_DEFAULTS = { maxPdfPages: 10, maxSide: 2000, minSide: 480 } as const;
+export const PAGE_DEFAULTS = {
+  maxPdfPages: 10,
+  maxSide: 2000,
+  minSide: 480,
+  maxBytes: 15 * 1024 * 1024,
+  maxPixels: 40_000_000,
+  pdfTimeoutMs: 60_000,
+  pdfMemoryMb: 512,
+} as const;
 
 type Settled = Required<Omit<PagesOptions, "outDir">>;
 
 export const isPage = (r: PageResult): r is Page => !("error" in r);
 
 type CanvasLib = typeof import("@napi-rs/canvas");
-type PdfLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
 let canvasLib: Promise<CanvasLib> | undefined;
-let pdfLib: Promise<PdfLib> | undefined;
 const loadCanvas = (): Promise<CanvasLib> => (canvasLib ??= import("@napi-rs/canvas"));
-const loadPdf = (): Promise<PdfLib> => (pdfLib ??= import("pdfjs-dist/legacy/build/pdf.mjs"));
 
 /** The folders pdfjs reads fonts, colour profiles and decoders from (with the trailing slash it requires). */
 function pdfDataUrls(): { standardFontDataUrl: string; cMapUrl: string; wasmUrl: string; iccUrl: string } {
@@ -71,6 +92,8 @@ const REASONS: Record<Exclude<PageErrorCode, "pdf-too-long">, { vi: string; en: 
   unreadable: { vi: "tệp không mở được", en: "the file could not be opened" },
   unsupported: { vi: "loại tệp này không đọc được (chỉ đọc ảnh hoặc PDF)", en: "this kind of file cannot be read (only photos and PDFs)" },
   "too-small": { vi: "ảnh nhỏ quá, không đọc rõ chữ", en: "the photo is too small to read" },
+  "too-large": { vi: "tệp lớn quá, không mở được", en: "the file is too large to open" },
+  "too-heavy": { vi: "tệp nặng quá, mở lâu quá nên phải bỏ", en: "the file took too long or too much memory to open, so it was dropped" },
 };
 
 function failure(code: Exclude<PageErrorCode, "pdf-too-long">, index: number, mediaPath: string): PageError {
@@ -98,6 +121,11 @@ export async function pagesOf(media: MediaIn[], o: PagesOptions = {}): Promise<P
     const index = i + 1;
     let bytes: Buffer;
     try {
+      // Checked before reading: a file larger than the media store ever keeps is never loaded.
+      if ((await stat(m.path)).size > opts.maxBytes) {
+        out.push(failure("too-large", index, m.path));
+        continue;
+      }
       bytes = await readFile(m.path);
     } catch {
       out.push(failure("unreadable", index, m.path));
@@ -113,6 +141,11 @@ export async function pagesOf(media: MediaIn[], o: PagesOptions = {}): Promise<P
 }
 
 async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: string, stem: string, o: Settled): Promise<PageResult> {
+  // Width and height from the header, before anything is decoded: an unknown format is never decoded, and one with more
+  // pixels than `maxPixels` (a decompression bomb, or a photo far beyond any phone's) is refused.
+  const size = imageSize(bytes);
+  if (size === undefined || size.width === 0 || size.height === 0) return failure("unreadable", index, mediaPath);
+  if (size.width * size.height > o.maxPixels) return failure("too-large", index, mediaPath);
   const lib = await loadCanvas();
   let img: Image;
   try {
@@ -139,43 +172,172 @@ async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: s
   return { path, width, height, hash: inkHash(lib, canvas), from: { mediaPath } };
 }
 
-async function pdfPages(bytes: Buffer, mediaPath: string, index: number, dir: string, stem: string, o: Settled): Promise<PageResult[]> {
-  const [lib, pdfjs] = await Promise.all([loadCanvas(), loadPdf()]);
-  const task = pdfjs.getDocument({ data: new Uint8Array(bytes), ...pdfDataUrls(), verbosity: pdfjs.VerbosityLevel.ERRORS });
+/**
+ * The code of the worker that draws a PDF (plain JavaScript, run from a `data:` URL so the single-file bundle needs no
+ * second file). It loads the two libraries from the paths the bot resolved, opens the PDF with eval and font loading
+ * off, draws each page up to the limit to a PNG and reports each one; the bot keeps the time and memory limits.
+ */
+const PDF_WORKER = `
+import { parentPort, workerData } from "node:worker_threads";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+const d = workerData;
+async function main() {
+  const lib = await import(d.canvasUrl);
+  const pdfjs = await import(d.pdfUrl);
+  const task = pdfjs.getDocument({ data: d.data, ...d.dataUrls, isEvalSupported: false, disableFontFace: true, verbosity: pdfjs.VerbosityLevel.ERRORS });
   try {
     let doc;
     try {
       doc = await task.promise;
     } catch {
-      return [failure("unreadable", index, mediaPath)];
+      parentPort.postMessage({ type: "unreadable" });
+      return;
     }
-    const out: PageResult[] = [];
-    const count = Math.min(doc.numPages, o.maxPdfPages);
-    await mkdir(dir, { recursive: true });
+    const count = Math.min(doc.numPages, d.maxPdfPages);
     for (let n = 1; n <= count; n++) {
       try {
         const page = await doc.getPage(n);
         const base = page.getViewport({ scale: 1 });
-        const viewport = page.getViewport({ scale: o.maxSide / Math.max(base.width, base.height) });
+        const viewport = page.getViewport({ scale: d.maxSide / Math.max(base.width, base.height) });
         const canvas = lib.createCanvas(Math.round(viewport.width), Math.round(viewport.height));
         const g = canvas.getContext("2d");
         g.fillStyle = "#ffffff";
         g.fillRect(0, 0, canvas.width, canvas.height);
-        // pdfjs draws on any object with the browser canvas API; @napi-rs/canvas is the one it uses itself in Node.
         await page.render({ canvas, viewport }).promise;
         page.cleanup();
-        const path = join(dir, `${stem}-p${n}.png`);
+        const path = join(d.dir, d.stem + "-p" + n + ".png");
         await writeFile(path, await canvas.encode("png"));
-        out.push({ path, width: canvas.width, height: canvas.height, hash: inkHash(lib, canvas), from: { mediaPath, pdfPage: n } });
+        parentPort.postMessage({ type: "page", n, path, width: canvas.width, height: canvas.height });
       } catch {
-        out.push({ ...failure("unreadable", index, mediaPath), from: { mediaPath, pdfPage: n } });
+        parentPort.postMessage({ type: "page-error", n });
       }
     }
-    if (doc.numPages > o.maxPdfPages) out.push(tooLong(index, mediaPath, doc.numPages, o.maxPdfPages));
-    return out;
+    parentPort.postMessage({ type: "done", numPages: doc.numPages });
   } finally {
     await task.destroy();
   }
+}
+main().catch(() => parentPort.postMessage({ type: "unreadable" }));
+`;
+
+type WorkerNote =
+  | { type: "page"; n: number; path: string; width: number; height: number }
+  | { type: "page-error"; n: number }
+  | { type: "unreadable" }
+  | { type: "done"; numPages: number };
+
+/** What the worker drew, or why the PDF was abandoned. */
+type Drawn = { ok: true; pages: WorkerNote[]; numPages: number } | { ok: false; code: "unreadable" | "too-heavy" };
+
+/** Runs the PDF worker under the time and heap limits; past either it is stopped and the file is abandoned. */
+function drawPdf(bytes: Buffer, dir: string, stem: string, o: Settled): Promise<Drawn> {
+  const req = createRequire(import.meta.url);
+  const workerData = {
+    canvasUrl: pathToFileURL(req.resolve("@napi-rs/canvas")).href,
+    pdfUrl: pathToFileURL(req.resolve("pdfjs-dist/legacy/build/pdf.mjs")).href,
+    dataUrls: pdfDataUrls(),
+    data: new Uint8Array(bytes),
+    maxPdfPages: o.maxPdfPages,
+    maxSide: o.maxSide,
+    dir,
+    stem,
+  };
+  return new Promise((resolve) => {
+    const notes: WorkerNote[] = [];
+    let settled = false;
+    const worker = new Worker(new URL(`data:text/javascript,${encodeURIComponent(PDF_WORKER)}`), {
+      workerData,
+      resourceLimits: { maxOldGenerationSizeMb: o.pdfMemoryMb, maxYoungGenerationSizeMb: Math.max(16, Math.round(o.pdfMemoryMb / 8)) },
+    });
+    const end = (d: Drawn): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      void worker.terminate();
+      resolve(d);
+    };
+    const timer = setTimeout(() => end({ ok: false, code: "too-heavy" }), o.pdfTimeoutMs);
+    worker.on("message", (m: WorkerNote) => {
+      if (m.type === "unreadable") end({ ok: false, code: "unreadable" });
+      else if (m.type === "done") end({ ok: true, pages: notes, numPages: m.numPages });
+      else notes.push(m);
+    });
+    // Out of memory ends the worker with ERR_WORKER_OUT_OF_MEMORY; any other failure is a file that cannot be opened.
+    worker.on("error", (err: Error & { code?: string }) => end({ ok: false, code: err.code === "ERR_WORKER_OUT_OF_MEMORY" ? "too-heavy" : "unreadable" }));
+    worker.on("exit", () => end({ ok: false, code: "unreadable" }));
+  });
+}
+
+async function pdfPages(bytes: Buffer, mediaPath: string, index: number, dir: string, stem: string, o: Settled): Promise<PageResult[]> {
+  await mkdir(dir, { recursive: true });
+  const drawn = await drawPdf(bytes, dir, stem, o);
+  if (!drawn.ok) return [failure(drawn.code, index, mediaPath)];
+  const lib = await loadCanvas();
+  const out: PageResult[] = [];
+  for (const note of drawn.pages) {
+    if (note.type === "page") {
+      try {
+        // The page the worker wrote is at most maxSide on its long side, so it is safe to decode here for its hash.
+        const img = await lib.loadImage(note.path);
+        out.push({ path: note.path, width: note.width, height: note.height, hash: inkHash(lib, img), from: { mediaPath, pdfPage: note.n } });
+        continue;
+      } catch {
+        // fall through: the page is named as unreadable
+      }
+    }
+    if (note.type === "page" || note.type === "page-error") out.push({ ...failure("unreadable", index, mediaPath), from: { mediaPath, pdfPage: note.n } });
+  }
+  if (drawn.numPages > o.maxPdfPages) out.push(tooLong(index, mediaPath, drawn.numPages, o.maxPdfPages));
+  return out;
+}
+
+/**
+ * Width and height of a JPEG, PNG, GIF, BMP or WebP from its header alone (nothing is decoded); undefined for any other
+ * format or a header that does not hold together. EXIF orientation may swap the two, which leaves their product alone.
+ */
+export function imageSize(b: Buffer): { width: number; height: number } | undefined {
+  if (b.length < 26) return undefined;
+  if (b[0] === 0xff && b[1] === 0xd8) {
+    // JPEG: walk the segments to the first start-of-frame marker (C0–CF but C4 Huffman, C8 reserved, CC arithmetic).
+    let i = 2;
+    while (i + 9 < b.length) {
+      if (b[i] !== 0xff) return undefined;
+      const marker = b[i + 1]!;
+      if (marker === 0xff) {
+        i++;
+        continue;
+      }
+      if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+        i += 2;
+        continue;
+      }
+      if (marker === 0xd9 || marker === 0xda) return undefined; // image data or the end before any frame header
+      const len = b.readUInt16BE(i + 2);
+      if (len < 2) return undefined;
+      if (marker >= 0xc0 && marker <= 0xcf && marker !== 0xc4 && marker !== 0xc8 && marker !== 0xcc) {
+        return { height: b.readUInt16BE(i + 5), width: b.readUInt16BE(i + 7) };
+      }
+      i += 2 + len;
+    }
+    return undefined;
+  }
+  if (b.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) && b.subarray(12, 16).toString("latin1") === "IHDR") {
+    return { width: b.readUInt32BE(16), height: b.readUInt32BE(20) };
+  }
+  const head = b.subarray(0, 6).toString("latin1");
+  if (head === "GIF87a" || head === "GIF89a") return { width: b.readUInt16LE(6), height: b.readUInt16LE(8) };
+  if (head.startsWith("BM")) return { width: Math.abs(b.readInt32LE(18)), height: Math.abs(b.readInt32LE(22)) };
+  if (b.subarray(0, 4).toString("latin1") === "RIFF" && b.subarray(8, 12).toString("latin1") === "WEBP" && b.length >= 30) {
+    const chunk = b.subarray(12, 16).toString("latin1");
+    if (chunk === "VP8 ") return { width: b.readUInt16LE(26) & 0x3fff, height: b.readUInt16LE(28) & 0x3fff };
+    if (chunk === "VP8L") {
+      const [b0, b1, b2, b3] = [b[21]!, b[22]!, b[23]!, b[24]!];
+      return { width: 1 + (((b1 & 0x3f) << 8) | b0), height: 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6)) };
+    }
+    if (chunk === "VP8X") return { width: 1 + b.readUIntLE(24, 3), height: 1 + b.readUIntLE(27, 3) };
+  }
+  return undefined;
 }
 
 /** Grey levels (0 dark … 255 light) of an image drawn at `w` × `h`, rotated by `deg` around its centre on white. */
@@ -243,7 +405,7 @@ const HASH_GRID = 32;
  * paper). Re-encoding or resizing the same photo changes only a few borderline blocks; another page moves many.
  * 1024 bits as 256 hex digits.
  */
-function inkHash(lib: CanvasLib, src: Canvas): string {
+function inkHash(lib: CanvasLib, src: Image | Canvas): string {
   const px = grey(lib, src, HASH_GRID, HASH_GRID);
   const paper = [...px].sort((a, b) => a - b)[Math.floor(px.length * 0.9)]!;
   const bits = new Uint8Array(px.length / 8);

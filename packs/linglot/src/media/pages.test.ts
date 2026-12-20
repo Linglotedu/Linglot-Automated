@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { isPage, pagesOf, pagesSelfTest, samePage, samplePdf, skewAngle, type Page, type PageError } from "./pages.js";
+import { imageSize, isPage, pagesOf, pagesSelfTest, samePage, samplePdf, skewAngle, type Page, type PageError } from "./pages.js";
 import * as canvasLib from "@napi-rs/canvas";
 
 let dir: string;
@@ -137,6 +137,54 @@ describe("pagesOf: photos", () => {
     );
     expect(got.map((r) => (isPage(r) ? "page" : `${r.error.code}#${r.error.index}`))).toEqual(["unreadable#1", "too-small#2", "unsupported#3", "unreadable#4"]);
     for (const r of got as PageError[]) expect(r.error.vi.length > 0 && r.error.en.length > 0).toBe(true);
+  });
+});
+
+describe("pagesOf: untrusted files", () => {
+  /** A PNG that is only a header claiming `w` × `h` pixels (and no image data worth decoding). */
+  function pngHeader(w: number, h: number): Buffer {
+    const ihdr = Buffer.alloc(25);
+    ihdr.writeUInt32BE(13, 0);
+    ihdr.write("IHDR", 4, "latin1");
+    ihdr.writeUInt32BE(w, 8);
+    ihdr.writeUInt32BE(h, 12);
+    ihdr[16] = 8;
+    ihdr[17] = 6;
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), ihdr, Buffer.alloc(64)]);
+  }
+
+  it("reads width and height from the header of each photo format without decoding it", async () => {
+    const c = workbookPage(7, 640, 480);
+    expect(imageSize(await c.encode("jpeg", 80))).toEqual({ width: 640, height: 480 });
+    expect(imageSize(await c.encode("png"))).toEqual({ width: 640, height: 480 });
+    expect(imageSize(await c.encode("webp", 80))).toEqual({ width: 640, height: 480 });
+    expect(imageSize(pngHeader(50_000, 50_000))).toEqual({ width: 50_000, height: 50_000 });
+    expect(imageSize(Buffer.from("not a photo at all, just some words"))).toBeUndefined();
+  });
+
+  it("refuses a photo whose header claims more than 40 megapixels before decoding it", async () => {
+    // The file holds no image data: had it been decoded it would be "unreadable". "too-large" means the header alone
+    // decided, before any decoding.
+    const bomb = await save("bomb.png", pngHeader(50_000, 50_000));
+    const got = await pagesOf([{ path: bomb, mime: "image/png" }], { outDir: join(dir, "out") });
+    expect(got.map((r) => (isPage(r) ? "page" : r.error.code))).toEqual(["too-large"]);
+    const fine = await save("fine.png", pngHeader(6_000, 6_000));
+    const read = await pagesOf([{ path: fine, mime: "image/png" }], { outDir: join(dir, "out") });
+    expect(read.map((r) => (isPage(r) ? "page" : r.error.code))).toEqual(["unreadable"]);
+  });
+
+  it("refuses a file larger than the limit without reading it", async () => {
+    const path = await save("heavy.jpg", await workbookPage(8).encode("jpeg", 90));
+    const got = await pagesOf([{ path, mime: "image/jpeg" }], { outDir: join(dir, "out"), maxBytes: 1000 });
+    expect(got.map((r) => (isPage(r) ? "page" : r.error.code))).toEqual(["too-large"]);
+  });
+
+  it("abandons a PDF that takes longer than the time limit to draw, and stops its worker", async () => {
+    const path = await save("slow.pdf", samplePdf(10));
+    const started = Date.now();
+    const got = await pagesOf([{ path, mime: "application/pdf" }], { outDir: join(dir, "slow"), pdfTimeoutMs: 1 });
+    expect(got.map((r) => (isPage(r) ? "page" : r.error.code))).toEqual(["too-heavy"]);
+    expect(Date.now() - started).toBeLessThan(5_000);
   });
 });
 

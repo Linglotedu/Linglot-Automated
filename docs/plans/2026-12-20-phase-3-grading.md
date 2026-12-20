@@ -278,6 +278,25 @@ A restart in the middle grades each submission once (gradings keyed by `submissi
 resubmitted photo does not create a second grading; budget exhausted → no AI call, a waiting list and one alert;
 a class with a human TA is not graded; a late submission is graded and marked late.
 
+**As built:** `packs/linglot/features/grading/` (shadow, `maxMode: "confirm"`, `selfTest` = `pagesSelfTest()`). The
+observer only queues (`f_grading_queue`); a once-a-minute tick grades a submission once its burst is over (the
+submissions feature's `f_submissions_bursts`), so later photos of the burst and the vision placement count. The page
+options: the pages the assignment's title names ("Workbook trang 24-25"; assignments carry no page field), all with an
+approved key or the work waits (no AI call, `key.missing` per page, once per change); a title naming no page offers every
+page of the class's book that has a key (new `AnswerKeyStore.approvedPages`). Supplementary work is graded only when its
+title names keyed pages. Pages and their readings are stored per submission (`f_grading_pages`), so a restart, a budget
+wait or a key fix never pays for a page twice; `key.approved` re-scores untouched drafts of that page from the stored
+reading (drafts with any GV decision are left as they are). A page that is the same picture as one already made for the
+student is a duplicate (no second grading). Budget: `ctx.ai.spend()` against `ai.featureMonthlyUsd.grading` and the month
+cap before making pages and before each call; waiting work is looked at each tick at no cost; one BQL alert a day
+(`f_grading_budget_alerts`); `budgetWaitingLine(ctx, classId)` and `waitingOf` are for Task 7's batch message. `Grading`
+gains `late` (column in `006_grading`, not yet released). Page files go under `data/media/grading-pages`; the core media
+sweep does not enter sub-folders, so the feature's daily `pages` job deletes them after `MEDIA_KEEP_DAYS`. The untrusted
+file hardening (ledger) is in `pages.ts`: size checked before reading (15 MB), photo pixels from the header before
+decoding (40 MP; unknown formats never decoded), PDFs drawn in a worker thread from a `data:` URL with
+`isEvalSupported: false`, `disableFontFace: true`, a heap limit (512 MB) and a time limit (60 s). Grading runs in shadow
+too (the drafts are internal; the student's "send it again" line is a draft there). The comment is empty until Task 6.
+
 ## Task 6: Comments and annotation
 
 Feature design §5.1 steps 4–5; Q-13.
