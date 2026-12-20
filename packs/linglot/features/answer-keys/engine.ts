@@ -1,6 +1,5 @@
 import { z } from "zod";
-import { biText, compactVi, MediaError, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
-import type { LinglotEvents } from "../../src/domain/events.js";
+import { compactVi, MediaError, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
 import { levelOf } from "../../src/domain/classes.js";
 import { normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
 import type { LinglotServices } from "../../src/services.js";
@@ -18,33 +17,49 @@ export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 export const settingsOf = (ctx: Ctx): AnswerKeysSettings => ctx.settings.get<AnswerKeysSettings>();
 
-/** The roles that add and fix keys (feature design §5.1: the GV; also the chuyên môn and the management). */
-const KEY_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv"]);
+/** The roles that add and fix keys: the class's teachers (both read its teacher group), the chuyên môn and the management. */
+const KEY_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta"]);
 export const mayAddKeys = (ctx: Ctx, zaloId: string): boolean => ctx.directory.rolesOf(zaloId).some((r) => KEY_ROLES.has(r.role));
 
 // --- what the vision tier reads ---------------------------------------------------------------------------------------------
 
+const zExercises = z
+  .array(
+    z.object({
+      exercise: z.string().min(1).max(20),
+      items: z.array(z.object({ item: z.string().min(1).max(20), answers: z.array(z.string().max(200)).max(10), open: z.boolean().optional() })).max(80),
+    }),
+  )
+  .max(40)
+  .default([]);
+const zPageNo = z.number().int().min(1).max(2000).nullable().optional();
+const zUnit = z.string().max(20).nullable().optional();
+
 /**
- * The teacher's answer page as the vision tier reads it (`key-extract.v1.md`): the page number printed on it, and per
- * exercise the items with their accepted answers. An answer it cannot read is left out (the item then has none).
+ * The teacher's answer page as the vision tier reads it (`key-extract.v1.md`): the workbook page and unit printed on it, and per
+ * exercise the items with their accepted answers (`open`: only samples); `more`: further workbook pages on the same sheet. An
+ * answer it cannot read is left out (the item then has none).
  */
 export const keyPageSchema = z.object({
   unreadable: z.boolean().optional(),
-  page: z.number().int().min(1).max(2000).nullable().optional(),
-  exercises: z
-    .array(
-      z.object({
-        exercise: z.string().min(1).max(20),
-        items: z.array(z.object({ item: z.string().min(1).max(20), answers: z.array(z.string().max(200)).max(10) })).max(80),
-      }),
-    )
-    .max(40)
-    .default([]),
+  page: zPageNo,
+  unit: zUnit,
+  exercises: zExercises,
+  more: z.array(z.object({ page: zPageNo, unit: zUnit, exercises: zExercises })).max(12).optional(),
 });
 export type KeyPage = z.infer<typeof keyPageSchema>;
 
+/** The answers of one workbook page on a sheet. */
+export type KeySection = { page?: number; unit?: string; items: KeyItem[]; unread: string[] };
+
+/** The workbook pages a sheet gives answers for, in the order printed. */
+export const sectionsOf = (p: KeyPage): KeySection[] =>
+  [p, ...(p.more ?? [])]
+    .map((s): KeySection => ({ ...(s.page != null ? { page: s.page } : {}), ...(s.unit != null && s.unit.trim() !== "" ? { unit: s.unit.trim() } : {}), ...itemsOfPage(s) }))
+    .filter((s) => s.items.length > 0 || s.unread.length > 0);
+
 /** The items of a read page: labels trimmed, an item twice kept once, an item with no readable answer named in `unread`. */
-export function itemsOfPage(p: KeyPage): { items: KeyItem[]; unread: string[] } {
+export function itemsOfPage(p: Pick<KeyPage, "exercises">): { items: KeyItem[]; unread: string[] } {
   const items: KeyItem[] = [];
   const unread: string[] = [];
   const seen = new Set<string>();
@@ -58,18 +73,18 @@ export function itemsOfPage(p: KeyPage): { items: KeyItem[]; unread: string[] } 
       seen.add(label);
       const answers = [...new Set(it.answers.map((a) => a.normalize("NFC").trim()).filter((a) => a !== ""))];
       if (answers.length === 0) unread.push(`${exercise}/${item}`);
-      else items.push({ exercise, item, answers });
+      else items.push({ exercise, item, answers, ...(it.open === true ? { open: true } : {}) });
     }
   }
   return { items, unread };
 }
 
-// --- photos the staff sent, for "đáp án trang 24" right after a photo --------------------------------------------------------
+// --- photos and files the staff sent, for "đáp án trang 24" right after a photo --------------------------------------------------------
 
-/** Keeps the photos a person who may add keys sends (any thread they write in): `key.add` reads the latest one. */
+/** Keeps the photos and files a person who may add keys sends (any thread they write in): `key.add` reads the latest one. */
 export function onMessage(ctx: Ctx, e: IncomingEvent): void {
   if (modeOf(ctx) === "off" || e.kind !== "message" || e.fromSelf === true) return;
-  const photos = e.attachments.filter((a) => a.kind === "photo");
+  const photos = e.attachments.filter((a) => a.kind === "photo" || a.kind === "file");
   if (photos.length === 0 || !mayAddKeys(ctx, e.senderId)) return;
   ctx.db
     .prepare("INSERT OR IGNORE INTO f_answer_keys_photos (msg_id, thread_id, sender_id, attachments_json, at) VALUES (?, ?, ?, ?, ?)")
@@ -78,13 +93,18 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
 
 export type Photo = { msgId: string; attachments: AttachmentRef[] };
 
-/** The person's latest photo in this thread from the last `photoMinutes` that no key was made from yet. */
-export function latestPhoto(ctx: Ctx, by: string, threadId: string): Photo | undefined {
+/** Photos are kept two days. */
+export function sweepPhotos(ctx: Ctx): void {
+  ctx.db.prepare("DELETE FROM f_answer_keys_photos WHERE at < ?").run(new Date(ctx.clock.now().getTime() - 2 * 86_400_000).toISOString());
+}
+
+/** What the person sent in this thread in the last `photoMinutes` that no key was made from yet, newest first. */
+export function latestPhotos(ctx: Ctx, by: string, threadId: string): Photo[] {
   const since = new Date(ctx.clock.now().getTime() - settingsOf(ctx).photoMinutes * 60_000).toISOString();
-  const r = ctx.db
-    .prepare("SELECT msg_id, attachments_json FROM f_answer_keys_photos WHERE sender_id = ? AND thread_id = ? AND at >= ? AND used_at IS NULL ORDER BY at DESC, rowid DESC LIMIT 1")
-    .get(by, threadId, since) as { msg_id: string; attachments_json: string } | undefined;
-  return r ? { msgId: r.msg_id, attachments: JSON.parse(r.attachments_json) as AttachmentRef[] } : undefined;
+  const rows = ctx.db
+    .prepare("SELECT msg_id, attachments_json FROM f_answer_keys_photos WHERE sender_id = ? AND thread_id = ? AND at >= ? AND used_at IS NULL ORDER BY at DESC, rowid DESC")
+    .all(by, threadId, since) as { msg_id: string; attachments_json: string }[];
+  return rows.map((r) => ({ msgId: r.msg_id, attachments: JSON.parse(r.attachments_json) as AttachmentRef[] }));
 }
 
 export function markPhotoUsed(ctx: Ctx, msgId: string): void {
@@ -92,35 +112,49 @@ export function markPhotoUsed(ctx: Ctx, msgId: string): void {
 }
 
 export type PhotoRead =
-  | { ok: true; page: number | undefined; items: KeyItem[]; unread: string[]; hash: string }
-  | { ok: false; reason: "several" | "download" | "not-image" | "budget" | "ai" | "unreadable" };
+  | { ok: true; page: number | undefined; unit?: string; items: KeyItem[]; unread: string[]; hash: string }
+  | { ok: false; reason: "download" | "not-image" | "budget" | "ai" | "unreadable" };
 
-/** Reads the teacher's page with the vision tier. One page per key: a message with several photos is asked again. */
-export async function readPhoto(ctx: Ctx, photo: Photo, typedPage: number | undefined): Promise<PhotoRead> {
-  if (photo.attachments.length !== 1) return { ok: false, reason: "several" };
+/** One vision call on a sheet of answers. Throws what the AI client throws. */
+export const readSheet = (ctx: Ctx, path: string, hint = ""): Promise<KeyPage> =>
+  ctx.ai.extract(
+    keyPageSchema,
+    { images: [path], system: `Trang đáp án trong sách giáo viên / a page of the teacher's book with the answers.${hint}` },
+    { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT },
+  );
+
+/** Reads the photo of one page of answers with the vision tier. `typedPage`: the workbook page the person named. */
+export async function readPhoto(ctx: Ctx, photo: AttachmentRef, typedPage: number | undefined): Promise<PhotoRead> {
   let file;
   try {
-    file = await ctx.media.get(photo.attachments[0] as AttachmentRef);
+    file = await ctx.media.get(photo);
   } catch (err) {
     if (err instanceof MediaError) return { ok: false, reason: "download" };
     throw err;
   }
   if (!file.mime.startsWith("image/")) return { ok: false, reason: "not-image" };
-  const hint = typedPage === undefined ? "" : ` The teacher says this is page ${typedPage}.`;
   let read: KeyPage;
   try {
-    read = await ctx.ai.extract(
-      keyPageSchema,
-      { images: [file.path], system: `Trang đáp án trong sách giáo viên / a page of the teacher's book with the answers.${hint}` },
-      { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT },
-    );
+    read = await readSheet(ctx, file.path, typedPage === undefined ? "" : ` The teacher says this is page ${typedPage}.`);
   } catch (err) {
     ctx.log.warn({ err: msgOf(err) }, "answer key photo not read by the vision tier");
     return { ok: false, reason: err instanceof Error && err.name === "AiBudgetError" ? "budget" : "ai" };
   }
-  const { items, unread } = itemsOfPage(read);
-  if (read.unreadable === true || items.length === 0) return { ok: false, reason: "unreadable" };
-  return { ok: true, page: read.page ?? undefined, items, unread, hash: file.sha256 };
+  const all = sectionsOf(read);
+  const s = all.find((x) => typedPage !== undefined && x.page === typedPage) ?? all[0];
+  if (read.unreadable === true || s === undefined || s.items.length === 0) return { ok: false, reason: "unreadable" };
+  return { ok: true, page: s.page, ...(s.unit !== undefined ? { unit: s.unit } : {}), items: s.items, unread: s.unread, hash: file.sha256 };
+}
+
+// --- units -------------------------------------------------------------------------------------------------------------------
+
+/** The unit of a book page, when a key named it. */
+export const unitOf = (ctx: Ctx, bookId: string, page: number): string | undefined =>
+  (ctx.db.prepare("SELECT unit FROM f_answer_keys_units WHERE book_id = ? AND page = ?").get(bookId, page) as { unit: string } | undefined)?.unit;
+
+export function setUnit(ctx: Ctx, bookId: string, page: number, unit: string | undefined): void {
+  if (unit === undefined) return;
+  ctx.db.prepare("INSERT INTO f_answer_keys_units (book_id, page, unit) VALUES (?, ?, ?) ON CONFLICT (book_id, page) DO UPDATE SET unit = excluded.unit").run(bookId, page, unit);
 }
 
 // --- books --------------------------------------------------------------------------------------------------------------------
@@ -140,8 +174,8 @@ const GLOBAL_KEY_ROLES = new Set(["admin", "bql", "chuyen_mon"]);
 /**
  * True when the person may add or change the key of `bookId`. Keys are shared by book, so a change reaches every class
  * on it: the management and an unscoped chuyên môn may change any book; anyone else (a GV, a chuyên môn of a level or
- * class) only the book of an active class they teach or oversee (its GV or chuyên môn, or a key role granted for the
- * class or its level).
+ * class) only the book of an active class they teach or oversee (its GV, assistant or chuyên môn, or a key role granted for
+ * the class or its level).
  */
 export function mayKeyBook(ctx: Ctx, by: string, bookId: string): boolean {
   const roles = ctx.directory.rolesOf(by).filter((r) => KEY_ROLES.has(r.role));
@@ -150,7 +184,7 @@ export function mayKeyBook(ctx: Ctx, by: string, bookId: string): boolean {
   const scopes = new Set(roles.map((r) => r.classId).filter((c): c is string => c !== undefined));
   return ctx.pack.classes
     .list({ status: "active" })
-    .some((c) => (c.gvId === by || c.chuyenMonId === by || scopes.has(c.id) || scopes.has(levelOf(c.id) ?? "")) && ctx.pack.books.of(c.id) === bookId);
+    .some((c) => (c.gvId === by || c.ta === by || c.chuyenMonId === by || scopes.has(c.id) || scopes.has(levelOf(c.id) ?? "")) && ctx.pack.books.of(c.id) === bookId);
 }
 
 /** The reply when a person names a book that is not one of their classes'. */
@@ -173,7 +207,7 @@ export function pickBook(ctx: Ctx, named: string | undefined, by: string): BookP
     const want = compactVi(named);
     const hit = known.find((b) => compactVi(b) === want);
     if (hit) return { ok: true, bookId: hit };
-    const byCode = ctx.pack.books.of(named.trim().toUpperCase().replace(/\s+/gu, ""));
+    const byCode = ctx.pack.books.of(named.trim().replace(/^(?:lớp|lop|class)\s+/iu, "").toUpperCase().replace(/\s+/gu, ""));
     if (byCode) return { ok: true, bookId: byCode };
     return { ok: false, why: "unknown", named: named.trim(), known };
   }
@@ -200,12 +234,13 @@ export function bookProblem(p: Exclude<BookPick, { ok: true }>, example: Bi): Bi
 // --- how a key is shown -------------------------------------------------------------------------------------------------------
 
 /** An item as shown to people (a stored item, or one carried in an approval's arguments). */
-export type ShownItem = { exercise: string; item: string; answers: readonly string[]; excluded?: boolean | undefined };
+export type ShownItem = { exercise: string; item: string; answers: readonly string[]; excluded?: boolean | undefined; open?: boolean | undefined };
 
 /** The key as a numbered list per exercise, with the page and the book. */
-export function keyList(k: { bookId: string; page: number; items: readonly ShownItem[] }): Bi {
-  const vi: string[] = [`Đáp án trang ${k.page}, sách ${k.bookId}:`];
-  const en: string[] = [`Answer key, page ${k.page}, book ${k.bookId}:`];
+export function keyList(k: { bookId: string; page: number; items: readonly ShownItem[]; unit?: string | undefined }): Bi {
+  const unit = k.unit === undefined ? "" : ` (Unit ${k.unit})`;
+  const vi: string[] = [`Đáp án trang ${k.page}${unit}, sách ${k.bookId}:`];
+  const en: string[] = [`Answer key, page ${k.page}${unit}, book ${k.bookId}:`];
   let exercise: string | undefined;
   for (const i of k.items) {
     if (i.exercise !== exercise) {
@@ -214,8 +249,8 @@ export function keyList(k: { bookId: string; page: number; items: readonly Shown
       en.push(`Exercise ${i.exercise}`);
     }
     const answers = i.answers.join(" / ");
-    vi.push(`${i.item}. ${answers}${i.excluded === true ? " (không tính điểm)" : ""}`);
-    en.push(`${i.item}. ${answers}${i.excluded === true ? " (not scored)" : ""}`);
+    vi.push(`${i.item}. ${answers}${i.excluded === true ? " (không tính điểm)" : i.open === true ? " (câu mở, đáp án mẫu)" : ""}`);
+    en.push(`${i.item}. ${answers}${i.excluded === true ? " (not scored)" : i.open === true ? " (open question, sample answer)" : ""}`);
   }
   return { vi: vi.join("\n"), en: en.join("\n") };
 }
@@ -242,84 +277,16 @@ export function draftOf(ctx: Ctx, keyId: string): DraftRow | undefined {
 /** The key "bài 3 câu 2 …" with no page means: the one the person dealt with in the last 24 hours. */
 export const recentKeyOf = (ctx: Ctx, by: string): AnswerKey | undefined => ctx.pack.keys.recentBy(by, new Date(ctx.clock.now().getTime() - RECENT_MS));
 
-// --- asking the GV for what is missing ----------------------------------------------------------------------------------------
+// --- where a key is read back ---------------------------------------------------------------------------------------------------
 
-/** A page with no approved key (or a class with no book): kept until the daily question to the class's GV. */
-export function onMissing(ctx: Ctx, e: LinglotEvents["key.missing"]): void {
-  if (modeOf(ctx) === "off") return;
-  const at = ctx.clock.now().toISOString();
-  if (e.bookId === undefined) {
-    ctx.db.prepare("INSERT OR IGNORE INTO f_answer_keys_book_asks (class_id, first_at) VALUES (?, ?)").run(e.classId, at);
-    return;
-  }
-  if (e.page === undefined || !Number.isInteger(e.page) || e.page <= 0) return;
-  if (ctx.pack.keys.forPage(e.bookId, e.page)) return;
-  ctx.db.prepare("INSERT OR IGNORE INTO f_answer_keys_missing (book_id, page, class_id, first_at) VALUES (?, ?, ?, ?)").run(e.bookId, e.page, e.classId, at);
+/** The teacher group or operations group the person wrote in: the read-back goes there, where they are; else undefined (a direct message). */
+export function staffGroup(ctx: Ctx, threadId: string): string | undefined {
+  if (threadId === ctx.pack.pinned().controlGroupId) return threadId;
+  const g = ctx.directory.group(threadId);
+  return g?.kind === "teachers" && g.confirmed ? threadId : undefined;
 }
 
-type MissingRow = { book_id: string; page: number; class_id: string };
-
-const ymd = (d: Date): string => {
-  const p = vnParts(d);
-  return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
-};
-
-/**
- * Once a day: each GV gets one direct message naming every page still without a key in their classes' books, and every
- * class of theirs whose book nobody named. A page (and a class's book) is asked once, ever; in trial mode the message is a
- * draft and the question stays open, so it is asked for real once the feature runs. A page whose key came meanwhile, or
- * a class whose book is now known, is dropped. Returns how many messages were queued.
- */
-export function askMissing(ctx: Ctx): number {
-  const mode = modeOf(ctx);
-  if (mode === "off") return 0;
-  const now = ctx.clock.now();
-  ctx.db.prepare("DELETE FROM f_answer_keys_photos WHERE at < ?").run(new Date(now.getTime() - 2 * 86_400_000).toISOString());
-  const byGv = new Map<string, { pages: MissingRow[]; classes: string[] }>();
-  const slot = (gv: string): { pages: MissingRow[]; classes: string[] } => {
-    const s = byGv.get(gv) ?? { pages: [], classes: [] };
-    byGv.set(gv, s);
-    return s;
-  };
-  const gvOf = (classId: string): string | undefined => {
-    const c = ctx.pack.classes.get(classId);
-    return c?.status === "active" ? c.gvId : undefined;
-  };
-  for (const r of ctx.db.prepare("SELECT book_id, page, class_id FROM f_answer_keys_missing WHERE asked_at IS NULL ORDER BY book_id, page").all() as MissingRow[]) {
-    if (ctx.pack.keys.forPage(r.book_id, r.page)) {
-      ctx.db.prepare("UPDATE f_answer_keys_missing SET asked_at = ?, asked_to = 'key-came' WHERE book_id = ? AND page = ?").run(now.toISOString(), r.book_id, r.page);
-      continue;
-    }
-    const gv = gvOf(r.class_id);
-    if (gv === undefined) {
-      ctx.log.warn({ classId: r.class_id }, "a missing answer key has no GV to ask");
-      continue;
-    }
-    slot(gv).pages.push(r);
-  }
-  for (const r of ctx.db.prepare("SELECT class_id FROM f_answer_keys_book_asks WHERE asked_at IS NULL ORDER BY class_id").all() as { class_id: string }[]) {
-    if (ctx.pack.books.of(r.class_id) !== undefined) {
-      ctx.db.prepare("UPDATE f_answer_keys_book_asks SET asked_at = ?, asked_to = 'book-known' WHERE class_id = ?").run(now.toISOString(), r.class_id);
-      continue;
-    }
-    const gv = gvOf(r.class_id);
-    if (gv !== undefined) slot(gv).classes.push(r.class_id);
-  }
-  let sent = 0;
-  for (const [gv, s] of byGv) {
-    const first = s.pages[0];
-    const data = {
-      pages: s.pages.map((p) => ({ book: p.book_id, page: p.page, cls: p.class_id })),
-      books: s.classes,
-      example: first ? { vi: `đáp án trang ${first.page} sách ${first.book_id}`, en: `answer key page ${first.page} book ${first.book_id}` } : { vi: "", en: "" },
-      bookClass: s.classes[0] ?? "",
-    };
-    const b = ctx.templates.both("ask", data);
-    ctx.send({ threadId: gv, threadKind: "user", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:ask:${gv}:${ymd(now)}`, priority: 2 });
-    sent++;
-    if (mode === "shadow") continue;
-    for (const p of s.pages) ctx.db.prepare("UPDATE f_answer_keys_missing SET asked_at = ?, asked_to = ? WHERE book_id = ? AND page = ?").run(now.toISOString(), gv, p.book_id, p.page);
-    for (const c of s.classes) ctx.db.prepare("UPDATE f_answer_keys_book_asks SET asked_at = ?, asked_to = ? WHERE class_id = ?").run(now.toISOString(), gv, c);
-  }
-  return sent;
-}
+/** Only the sender's yes counts, in the group the key was sent in or in their direct message. */
+export const approverOf = (a: { by: string; group?: string | undefined }): { zaloIds: string[]; threadIds?: string[] } => ({ zaloIds: [a.by], ...(a.group !== undefined ? { threadIds: [a.group] } : {}) });
+/** In a group a bare "ok" may be meant for someone else, so the word there is "duyệt". */
+export const yesWord = (group: string | undefined): Bi => (group !== undefined ? { vi: "duyệt", en: "duyệt" } : { vi: "ok", en: "ok" });

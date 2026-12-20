@@ -43,4 +43,48 @@ CREATE TABLE f_answer_keys_book_asks (
 );
 `,
   },
+  {
+    owner: "answer-keys",
+    id: "002_files",
+    sql: `
+-- Keys sent as a file (a whole key book) or as several photos: collecting (more photos may come), reading, asked (put to the
+-- sender once), saved, dropped. asked 1: the sender told Vinh it is a key, so he answers even when he can read nothing.
+-- pages_json: the workbook pages they named.
+CREATE TABLE f_answer_keys_files (
+  id               TEXT PRIMARY KEY,
+  by               TEXT NOT NULL,
+  thread_id        TEXT NOT NULL,
+  class_id         TEXT,
+  book_id          TEXT,
+  asked            INTEGER NOT NULL DEFAULT 0,
+  pages_json       TEXT NOT NULL DEFAULT '[]',
+  msg_ids_json     TEXT NOT NULL,
+  attachments_json TEXT NOT NULL,
+  too_long         INTEGER NOT NULL DEFAULT 0,
+  state            TEXT NOT NULL,
+  last_at          TEXT NOT NULL,
+  created_at       TEXT NOT NULL
+);
+CREATE INDEX f_answer_keys_files_state ON f_answer_keys_files (state, last_at);
+
+-- The sheets of such a file, each read once by the vision tier (result_json); unread: it could not be.
+CREATE TABLE f_answer_keys_sheets (
+  file_id     TEXT NOT NULL,
+  idx         INTEGER NOT NULL,
+  path        TEXT,
+  state       TEXT NOT NULL,
+  attempts    INTEGER NOT NULL DEFAULT 0,
+  result_json TEXT,
+  PRIMARY KEY (file_id, idx)
+);
+
+-- The unit a book page belongs to, as a key named it.
+CREATE TABLE f_answer_keys_units (
+  book_id TEXT NOT NULL,
+  page    INTEGER NOT NULL,
+  unit    TEXT NOT NULL,
+  PRIMARY KEY (book_id, page)
+);
+`,
+  },
 ];

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatScore, matchesKey, normalizeAnswer, roundQuarter, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "./scoring.js";
+import { formatScore, matchesKey, normalizeAnswer, roundTenth, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "./scoring.js";
 
 const keyOf = (n: number, extra: KeyItem[] = []): { items: KeyItem[] } => ({
   items: [...Array.from({ length: n }, (_, i) => ({ exercise: "1", item: String(i + 1), answers: [`word${i + 1}`] })), ...extra],
@@ -7,20 +7,21 @@ const keyOf = (n: number, extra: KeyItem[] = []): { items: KeyItem[] } => ({
 const read = (item: number, answer: string, confidence = 0.95): ExtractedAnswer => ({ exercise: "1", item: String(item), answer, confidence });
 const strict = { strictSpelling: true };
 
-describe("roundQuarter and formatScore", () => {
-  it("rounds to the nearest quarter, halves up", () => {
-    expect(roundQuarter(8.5)).toBe(8.5);
-    expect(roundQuarter(70 / 9)).toBe(7.75);
-    expect(roundQuarter(180 / 19)).toBe(9.5);
-    expect(roundQuarter(8.125)).toBe(8.25);
-    expect(roundQuarter(8.12)).toBe(8);
-    expect(() => roundQuarter(Number.NaN)).toThrow(RangeError);
+describe("roundTenth and formatScore", () => {
+  it("rounds to 0.1, halves up", () => {
+    expect(roundTenth(8.64)).toBe(8.6);
+    expect(roundTenth(8.5)).toBe(8.5);
+    expect(roundTenth(70 / 9)).toBe(7.8);
+    expect(roundTenth(8.25)).toBe(8.3);
+    expect(roundTenth(8.05)).toBe(8.1);
+    expect(() => roundTenth(Number.NaN)).toThrow(RangeError);
+    expect(formatScore(8.64, "vi")).toBe("8,6");
   });
 
   it("writes a decimal comma in Vietnamese and a point in English, never a date-like form", () => {
     expect(formatScore(8.5, "vi")).toBe("8,5");
     expect(formatScore(8.5, "en")).toBe("8.5");
-    expect(formatScore(7.75, "vi")).toBe("7,75");
+    expect(formatScore(7.8, "vi")).toBe("7,8");
     expect(formatScore(9, "vi")).toBe("9");
     expect(formatScore(10, "en")).toBe("10");
   });
@@ -55,9 +56,9 @@ describe("scoreItems", () => {
     expect(r).toMatchObject({ score: 8.5, right: 17, graded: 20 });
   });
 
-  it("7 right of 9 is 7.75", () => {
+  it("7 right of 9 is 7.8", () => {
     const answers = Array.from({ length: 9 }, (_, i) => read(i + 1, i < 7 ? `Word${i + 1}.` : "x"));
-    expect(scoreItems(keyOf(9), answers, strict).score).toBe(7.75);
+    expect(scoreItems(keyOf(9), answers, strict).score).toBe(7.8);
   });
 
   it("never lets an unsure item lower the score", () => {
@@ -77,7 +78,24 @@ describe("scoreItems", () => {
     const r = scoreItems(key, [read(1, "word1"), read(2, "", 0.99), read(3, "word3"), read(4, "anything"), read(9, "extra")], strict);
     expect(r.items.map((i) => i.verdict)).toEqual(["right", "wrong", "right", "excluded"]);
     expect(r.items).toHaveLength(4);
-    expect(r.score).toBe(6.75);
+    expect(r.score).toBe(6.7);
+  });
+
+  it("takes an open item's verdict from the judge when the answer is none of the samples, and leaves it unsure without one", () => {
+    const key: { items: KeyItem[] } = { items: ["1", "2", "3", "4"].map((item) => ({ exercise: "5", item, answers: ["I like it."], open: true })) };
+    const ans = (item: string, answer: string): ExtractedAnswer => ({ exercise: "5", item, answer, confidence: 0.95 });
+    const r = scoreItems(key, [ans("1", "I like it"), ans("2", "I love this game."), ans("3", "I liking game"), ans("4", "Maybe so")], {
+      ...strict,
+      judge: (i) => (i.answer === "I love this game." ? "right" : i.answer === "I liking game" ? "wrong" : undefined),
+    });
+    expect(r.items.map((i) => i.verdict)).toEqual(["right", "right", "wrong", "unsure"]);
+    // The number is counted here: 2 of 3.
+    expect(r.score).toBe(6.7);
+  });
+
+  it("keeps the second reading of unclear writing, for the question to the student", () => {
+    const r = scoreItems(keyOf(1), [{ ...read(1, "1999", 0.5), other: "1995" }], strict);
+    expect(r.items[0]).toMatchObject({ verdict: "unsure", unclear: true, answer: "1999", other: "1995" });
   });
 
   it("matches labels written differently and keeps the box and the key's first answer", () => {

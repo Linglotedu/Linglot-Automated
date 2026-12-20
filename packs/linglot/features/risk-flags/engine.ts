@@ -498,8 +498,8 @@ export function onScore(ctx: Ctx, e: { classId: string; isoWeek: string; student
   }
 }
 
-/** The GV approved a week's gradings: answers the same as another student's are looked for. */
-export function onBatchApproved(ctx: Ctx, e: { classId: string }): void {
+/** Marked work went to the teachers: answers the same as another student's are looked for. */
+export function onWorkMarked(ctx: Ctx, e: { classId: string }): void {
   const mode = modeOf(ctx);
   if (mode === "off" || !activeClass(ctx, e.classId)) return;
   const now = ctx.clock.now();

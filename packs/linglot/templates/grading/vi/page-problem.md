@@ -1,3 +1,3 @@
-{{Me}} chưa đọc được một phần bài vừa gửi:
+{{name}} ơi, có chỗ trong bài em gửi {{self}} chưa xem được:
 {{#each lines}}- {{this}}
-{{/each}}{{You}} chụp lại phần đó cho rõ rồi gửi vào đây giúp {{me}} nhé.
+{{/each}}Em chụp lại chỗ đó cho rõ rồi gửi vào đây nhé.
