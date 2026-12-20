@@ -12,8 +12,6 @@ Sent yesterday: {{sentYesterday}} message(s).
 {{#each joiners}}- {{this}}
 {{/each}}{{/if}}{{#if todayLines}}Today:
 {{#each todayLines}}- {{this}}
-{{/each}}{{/if}}{{#if planLines}}Plans waiting for approval:
-{{#each planLines}}- {{this}}
 {{/each}}{{/if}}{{#if lateLines}}Yesterday, late steps:
 {{#each lateLines}}- {{this}}
 {{/each}}{{/if}}{{#if skippedLines}}Steps skipped while the machine was off:

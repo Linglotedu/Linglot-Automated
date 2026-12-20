@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChannelSendError, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AlertEvent, type MachineConfig, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, LapseLog, SessionCalendar, WeekStore } from "../../src/index.js";
+import { ClassStore, createLinglotPack, LapseLog, SessionCalendar } from "../../src/index.js";
 import { packMigrations } from "../../src/migrations.js";
 import { controlRoomMigrations } from "./migrations.js";
 import { CONTROL_ROOM_DEFAULTS } from "./settings.js";
@@ -1244,7 +1244,6 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
 
   const classes = (t: TestBot) => new ClassStore({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
   const calendar = (t: TestBot) => new SessionCalendar({ db: t.bot.services.db, clock: t.clock, classes: classes(t), emit: () => {} });
-  const weeks = (t: TestBot) => new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
   const digestsOf = (t: TestBot): string[] => textsTo(t, CONTROL).filter((x) => x.includes("Tin buổi sáng"));
 
   function main(t: TestBot, zaloId: string, name: string, classId: string): void {
@@ -1270,12 +1269,8 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     return t;
   }
 
-  it("adds Hôm nay, the plan waiting, yesterday's late report and a skipped reminder, in Vietnamese then English, one message", async () => {
+  it("adds Hôm nay, yesterday's late report and a skipped reminder, in Vietnamese then English, one message", async () => {
     const t = await startWithClasses();
-    // a plan for B2.2 waits for the GV's approval
-    weeks(t).upsert("B2.2", "2026-W52", { startDate: "2026-12-21" }, "test");
-    db().prepare("INSERT INTO asks (id, code, kind, text_vi, to_json, created_at) VALUES ('ask-1', '#A9', 'approval', 'x', '[]', ?)").run(MORNING.toISOString());
-    db().prepare("INSERT INTO f_weekly_plan_rounds (class_id, iso_week, round, nonce, ask_id, args_json, at) VALUES ('B2.2', '2026-W52', 1, '1', 'ask-1', '{}', ?)").run(MORNING.toISOString());
     // a late lesson report of yesterday, and a Saturday reminder the bot was off for
     new LapseLog({ db: db(), clock: t.clock, emit: () => {} }).observe({
       personId: LAN, classId: "B2.2", rule: "Điều 22: Gửi báo cáo buổi học muộn", subjectKey: "B2.2-2026-12-20-2000",
@@ -1291,15 +1286,14 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     expect(all).toHaveLength(1);
     const [vi, en] = (all[0] as string).split("\n\n") as [string, string];
     expect(vi).toContain("Hôm nay:\n- B1.7: 19:00\n- B2.2: 20:00 (GV Cô Lan)");
-    expect(vi).toContain("Kế hoạch chờ duyệt:\n- B2.2: tuần 21/12, chờ GV Cô Lan duyệt");
     expect(vi).toContain("Hôm qua có việc làm muộn:");
     expect(vi).toContain("B2.2: Chưa có báo cáo buổi học lúc 02:00 21/12 (Điều 22: Gửi báo cáo buổi học muộn)");
     expect(vi).toContain("Việc bị bỏ qua khi máy tắt:\n- B1.7: nhắc hạn nộp bài thứ Bảy, đáng lẽ lúc 17:00 19/12");
     expect(en).toContain("Today:\n- B1.7: 19:00\n- B2.2: 20:00 (GV Cô Lan)");
-    expect(en).toContain("Plans waiting for approval:\n- B2.2: week of 21/12, waiting for GV Cô Lan");
     expect(en).toContain("B2.2: No lesson report by 02:00 on 21/12 (Điều 22: Gửi báo cáo buổi học muộn)");
     expect(en).toContain("Steps skipped while the machine was off:\n- B1.7: Saturday homework deadline reminder, due at 17:00 on 19/12");
-    expect(en).not.toMatch(/Chưa có báo cáo|Kế hoạch chờ duyệt/);
+    expect(en).not.toMatch(/Chưa có báo cáo/);
+    expect(vi).not.toContain("Kế hoạch chờ duyệt");
     expect(vi).not.toContain("Bảng tính");
     expect(vi).not.toContain("Chưa nhắn riêng được");
     expect(vi).not.toContain("Họp hôm qua");
