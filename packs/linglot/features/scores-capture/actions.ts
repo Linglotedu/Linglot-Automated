@@ -21,6 +21,7 @@ export const KIND_NAMES: Record<EnterKind, Bi> = {
   k12: { vi: "K12", en: "K12" },
   shadowing: { vi: "Shadowing", en: "Shadowing" },
   summary: { vi: "Tóm tắt", en: "Summary" },
+  test: { vi: "Bài kiểm tra", en: "Test" },
 };
 /** How a score of each kind is written to people. */
 const HOW: Record<EnterKind, Bi> = {
@@ -28,6 +29,7 @@ const HOW: Record<EnterKind, Bi> = {
   k12: { vi: "số câu đúng trên số câu giao, ví dụ “An 18/20”", en: "right answers over questions set, e.g. “An 18/20”" },
   shadowing: { vi: "điểm trên 100, ví dụ “An 80”", en: "a score out of 100, e.g. “An 80”" },
   summary: { vi: "điểm trên 100, ví dụ “An 80”", en: "a score out of 100, e.g. “An 80”" },
+  test: { vi: "điểm trên 10, ví dụ “An 7,5”", en: "a mark out of 10, e.g. “An 7.5”" },
 };
 
 function needCtx(actx: ActionCtx): Ctx {
@@ -225,8 +227,8 @@ export const enterAction = defineAction({
   id: "scores.enter",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi điểm của nhiều học viên một lớp do giáo viên, trợ giảng gõ (Workbook, K12, Shadowing, Tóm tắt). {{Me}} tìm từng tên trong danh sách lớp, đọc lại họ tên đầy đủ kèm điểm qua tin nhắn riêng, chờ “ok” rồi mới ghi; tên không rõ thì hỏi lại. classId: mã lớp như B2.2; kind: workbook, k12, shadowing hoặc summary; scores: danh sách tên và điểm, nguyên văn như người gõ; week: this (tuần này) hoặc last (tuần trước); bỏ trống thì {{me}} lấy tuần có bài loại đó (tuần này, chưa có thì tuần trước).",
-    en: "Records scores a teacher or TA types for several students of a class (Workbook, K12, Shadowing, Summary). The bot finds each name on the class list, reads the full names and scores back by direct message, and records them after “ok”; an unclear name is asked. classId: a class code such as B2.2; kind: workbook, k12, shadowing or summary; scores: the names and scores, word for word as typed; week: this or last; when empty, the week that has an assignment of the kind (this week, else last week).",
+    vi: "Ghi điểm của nhiều học viên một lớp do giáo viên, trợ giảng gõ (Workbook, K12, Shadowing, Tóm tắt). {{Me}} tìm từng tên trong danh sách lớp, đọc lại họ tên đầy đủ kèm điểm qua tin nhắn riêng, chờ “ok” rồi mới ghi; tên không rõ thì hỏi lại. classId: mã lớp như B2.2; kind: workbook, k12, shadowing, summary hoặc test (bài kiểm tra giữa kỳ, cuối kỳ, điểm trên 10); scores: danh sách tên và điểm, nguyên văn như người gõ; week: this (tuần này) hoặc last (tuần trước); bỏ trống thì {{me}} lấy tuần có bài loại đó (tuần này, chưa có thì tuần trước).",
+    en: "Records scores a teacher or TA types for several students of a class (Workbook, K12, Shadowing, Summary). The bot finds each name on the class list, reads the full names and scores back by direct message, and records them after “ok”; an unclear name is asked. classId: a class code such as B2.2; kind: workbook, k12, shadowing, summary or test (a midterm or final test, out of 10); scores: the names and scores, word for word as typed; week: this or last; when empty, the week that has an assignment of the kind (this week, else last week).",
   },
   examples: [
     { vi: "Shadowing B2.2: Minh 95, An 80", en: "Shadowing B2.2: Minh 95, An 80" },

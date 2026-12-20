@@ -389,4 +389,92 @@ CREATE TABLE p_linglot_rotation (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "007_oversight",
+    sql: `
+-- Risk flags (Phase 4): facts about a student that staff should look at, with the article and dated evidence. Never a
+-- label. state: open, reminded (the GV said they reminded the student), escalated (told again to the GV and BQL),
+-- closed. One open flag per student, type and shadow at a time. A shadow flag is kept out of counts and reports.
+CREATE TABLE p_linglot_flags (
+  id            TEXT PRIMARY KEY,
+  student_id    TEXT NOT NULL,
+  class_id      TEXT NOT NULL,
+  type          TEXT NOT NULL,
+  rule          TEXT NOT NULL,
+  evidence_json TEXT NOT NULL DEFAULT '[]',
+  state         TEXT NOT NULL DEFAULT 'open',
+  shadow        INTEGER NOT NULL DEFAULT 0,
+  raised_at     TEXT NOT NULL,
+  reminded_by   TEXT,
+  reminded_at   TEXT,
+  escalated_at  TEXT,
+  closed_by     TEXT,
+  closed_at     TEXT,
+  close_reason  TEXT
+);
+CREATE UNIQUE INDEX p_linglot_flags_open ON p_linglot_flags (student_id, type, shadow) WHERE closed_at IS NULL;
+CREATE INDEX p_linglot_flags_class ON p_linglot_flags (class_id, closed_at);
+
+-- An absence a person recorded for a student and a session (the GV's correction of a report, or one the report did not
+-- name). Absences named in lesson reports are read from the reports themselves.
+CREATE TABLE p_linglot_absences (
+  session_id TEXT NOT NULL,
+  student_id TEXT NOT NULL,
+  class_id   TEXT NOT NULL,
+  present    INTEGER NOT NULL DEFAULT 0,
+  excused    INTEGER NOT NULL DEFAULT 0,
+  set_by     TEXT NOT NULL,
+  set_at     TEXT NOT NULL,
+  PRIMARY KEY (session_id, student_id)
+);
+
+-- The kind of a lapse fact ("report-late", "zoom-link-late"…); NULL for facts recorded before Phase 4, whose kind is read
+-- from the rule text.
+ALTER TABLE p_linglot_lapses ADD COLUMN kind TEXT;
+
+-- BQL's decision on a lapse fact: confirmed or dismissed, with the reason. A fact without a row is pending.
+CREATE TABLE p_linglot_lapse_decisions (
+  fact_id  TEXT PRIMARY KEY,
+  decision TEXT NOT NULL,
+  reason   TEXT NOT NULL DEFAULT '',
+  "by"     TEXT NOT NULL,
+  at       TEXT NOT NULL
+);
+
+-- What the management taught Vinh to answer ("ghi nhớ: …"): a scope (a class, a level, or every class when both are
+-- NULL), an audience (family or staff only) and an optional end. A forgotten note is kept, never used again.
+CREATE TABLE p_linglot_notes (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  text         TEXT NOT NULL,
+  class_id     TEXT,
+  level        TEXT,
+  audience     TEXT NOT NULL,
+  expires_at   TEXT,
+  "by"         TEXT NOT NULL,
+  created_at   TEXT NOT NULL,
+  forgotten_by TEXT,
+  forgotten_at TEXT
+);
+
+-- The GV's turn of grading one student by hand (Điều 7.4): who marked it done and when.
+ALTER TABLE p_linglot_rotation ADD COLUMN done_by TEXT;
+ALTER TABLE p_linglot_rotation ADD COLUMN done_at TEXT;
+
+-- A class's finished test cycle (Điều 8, 18): the midterm and final sessions and how many scores and comments were
+-- entered, written once when the cycle ends.
+CREATE TABLE p_linglot_test_cycles (
+  class_id           TEXT NOT NULL,
+  cycle              INTEGER NOT NULL,
+  midterm_session_id TEXT,
+  final_session_id   TEXT,
+  students           INTEGER NOT NULL,
+  midterm_scores     INTEGER NOT NULL DEFAULT 0,
+  final_scores       INTEGER NOT NULL DEFAULT 0,
+  comments           INTEGER NOT NULL DEFAULT 0,
+  closed_at          TEXT NOT NULL,
+  PRIMARY KEY (class_id, cycle)
+);
+`,
+  },
 ];

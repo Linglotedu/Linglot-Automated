@@ -14,6 +14,8 @@ import { handoff } from "../features/handoff/index.js";
 import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings } from "../features/group-registry/index.js";
 import { meetings } from "../features/meetings/index.js";
 import { reminders } from "../features/reminders/index.js";
+import { classWatch } from "../features/class-watch/index.js";
+import { riskFlags } from "../features/risk-flags/index.js";
 import { staff } from "../features/staff/index.js";
 import { scoresCapture } from "../features/scores-capture/index.js";
 import { nudges } from "../features/nudges/index.js";
@@ -42,7 +44,13 @@ export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
 export { WeekStore, dueDatesFor, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
 export { DEFAULT_HOURS, People, type RouteTopic, type Unreachable, type WorkingHours } from "./domain/people.js";
 export { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
-export { LapseLog, type LapseFact } from "./domain/lapses.js";
+export { LAPSE_KINDS, LapseLog, lapseKindOf, type LapseFact, type LapseKind } from "./domain/lapses.js";
+export { LapseDecisions, type LapseDecision, type LapseEntry, type LapseState } from "./domain/lapse-decisions.js";
+export { FLAG_TYPES, FlagStore, absentRule, fallingRule, missingWorkRule, sameAnswers, type Evidence, type Flag, type FlagState, type FlagType } from "./domain/flags.js";
+export { Attendance, absenteeOf, type Absence } from "./domain/attendance.js";
+export { NoteStore, audienceFor, type Note, type NoteAudience, type NoteScope } from "./domain/notes.js";
+export { RotationStore, type RotationTurn } from "./domain/rotation.js";
+export { TestCycles, midtermOf, type ClosedCycle, type CycleTests, type TestEntries } from "./domain/tests.js";
 export { Families, type Pause } from "./domain/families.js";
 export { answerCase, codeOf, escalateDue, handOff, inWorkingHours, relay, workingMinutesBetween, type Handoff, type HandoffInput } from "./conversation/handoff.js";
 export { Composer, ungrounded, type ComposeInput, type ComposerDeps } from "./conversation/compose.js";
@@ -79,7 +87,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
     // classes-timetable stays last: its free-form catch-all (a class code and timetable words) is the pack's last rule, and
     // the core takes the first rule that matches in this order. A new feature goes before it.
-    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, answerKeys, grading, handoff, familyQa, classInsight, classesTimetable],
+    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, answerKeys, grading, riskFlags, classWatch, handoff, familyQa, classInsight, classesTimetable],
     events: [...LINGLOT_EVENTS],
     // A chuyên môn granted a level ("B2") acts on its classes ("B2.2") under a plain role:chuyen_mon rule.
     classScopes: (classId) => {

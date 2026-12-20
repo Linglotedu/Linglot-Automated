@@ -7,7 +7,19 @@ import type { EnterKind } from "./parse.js";
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 /** The kind on folded text. */
-const FOLDED_KIND: Record<string, EnterKind> = { shadowing: "shadowing", k12: "k12", tak12: "k12", "ta k12": "k12", workbook: "workbook", wb: "workbook", "tom tat": "summary", summary: "summary" };
+const FOLDED_KIND: Record<string, EnterKind> = {
+  shadowing: "shadowing",
+  k12: "k12",
+  tak12: "k12",
+  "ta k12": "k12",
+  workbook: "workbook",
+  wb: "workbook",
+  "tom tat": "summary",
+  summary: "summary",
+  "kiem tra": "test",
+  "bai kiem tra": "test",
+  test: "test",
+};
 
 export const scoresCaptureIntents: RuleIntent[] = [
   {
@@ -16,7 +28,7 @@ export const scoresCaptureIntents: RuleIntent[] = [
     action: "scores.enter",
     feature: FEATURE_ID,
     patterns: [
-      /^\s*(?:diem\s+)?(shadowing|k12|tak12|ta k12|workbook|wb|tom tat|summary)\s+(?:lop\s+|class\s+)?([abc][12]\.\d+|ie\s?\d+)(\s+(?:tuan truoc|last week))?\s*:\s*(\S.*)$/u,
+      /^\s*(?:diem\s+)?(shadowing|k12|tak12|ta k12|workbook|wb|tom tat|summary|bai kiem tra|kiem tra|test)\s+(?:lop\s+|class\s+)?([abc][12]\.\d+|ie\s?\d+)(\s+(?:tuan truoc|last week))?\s*:\s*(\S.*)$/u,
     ],
     args: (m, original) => ({
       kind: FOLDED_KIND[m[1] as string],

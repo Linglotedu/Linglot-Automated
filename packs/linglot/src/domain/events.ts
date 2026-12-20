@@ -23,6 +23,12 @@ export const LINGLOT_EVENTS = [
   "batch.approved",
   "grading.returned",
   "grading.corrected",
+  "student.joined",
+  "student.left",
+  "flag.raised",
+  "flag.closed",
+  "lapse.decided",
+  "note.saved",
 ] as const satisfies readonly (keyof LinglotEvents)[];
 
 export type LinglotEventName = (typeof LINGLOT_EVENTS)[number];
@@ -86,6 +92,18 @@ export type LinglotEvents = {
   "grading.returned": { gradingId: string; classId: string; isoWeek: string; studentId: string; at: Date };
   /** A GV changed an item's verdict, gave a score of their own, or rewrote the comment. */
   "grading.corrected": { gradingId: string; classId: string; isoWeek: string; studentId: string; kind: "item" | "score" | "comment"; by: string };
+  /** A student was added to a class after its first roster import (the first import is the class itself, not new students). */
+  "student.joined": { studentId: string; classId: string; at: Date };
+  /** A student left the class's roster (kept, inactive). */
+  "student.left": { studentId: string; classId: string; at: Date };
+  /** A risk flag was raised for a student (Phase 4). `shadow` while the feature that raised it runs in shadow mode. */
+  "flag.raised": { flagId: string; studentId: string; classId: string; type: string; shadow: boolean };
+  /** A risk flag was closed, by a person or after clean weeks (`by` is "bot" then). */
+  "flag.closed": { flagId: string; studentId: string; classId: string; type: string; by: string; reason: string };
+  /** BQL confirmed or dismissed a lapse fact. */
+  "lapse.decided": { factId: string; decision: "confirmed" | "dismissed"; by: string };
+  /** A knowledge note was stored. */
+  "note.saved": { noteId: number; audience: "family" | "staff"; classId?: string; level?: string; by: string };
 };
 
 // Fails to compile when an event has a payload type but is not in the list above.

@@ -1,0 +1,1 @@
+{{You}} xem giúp {{me}} bài của {{name}} (lớp {{classId}}) tuần này có tự làm không ạ? {{Me}} thấy: {{evidence}}. {{Me}} chỉ hỏi để {{you}} xem, không kết luận gì và không báo gia đình. Xem rồi thấy ổn thì {{you}} nhắn “{{given}} ổn rồi, bỏ theo dõi”.
