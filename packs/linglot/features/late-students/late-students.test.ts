@@ -211,6 +211,39 @@ describe("late-students: a teacher's line becomes one message to that child", ()
   });
 });
 
+describe("late-students: who is trusted", () => {
+  it("a staff group nobody confirmed is not read", async () => {
+    const { t, group } = await start();
+    const d = t.bot.services.directory;
+    d.upsertGroup({ zaloId: "g-fake", name: "GV LINGLOT ONLINE", memberCount: 5 });
+    d.classifyGroup("g-fake", { kind: "staff", confidence: 0.9, evidence: { source: "rule", detail: "name", at: t.clock.now() } });
+    await minutes(t, 7);
+    await t.say("g-fake", GV, "B2.11 vắng An");
+    await t.flush();
+    expect(textsTo(t, group("Nguyễn Bảo An"))).toEqual([]);
+  });
+
+  it("a writer with no staff role gets no child written to: the teacher group is asked", async () => {
+    const { t, group } = await start();
+    await minutes(t, 7);
+    await t.say(STAFF, "u-stranger", "B2.11 vắng An");
+    await t.flush();
+    expect(textsTo(t, group("Nguyễn Bảo An"))).toEqual([]);
+    expect(textsTo(t, TEACHERS)).toHaveLength(1);
+    await t.say(TEACHERS, GV, "Bảo An");
+    await t.flush();
+    expect(textsTo(t, group("Nguyễn Bảo An"))).toHaveLength(1);
+  });
+
+  it("a teacher of another class may cover: any staff role is enough", async () => {
+    const { t, group } = await start();
+    await minutes(t, 7);
+    await t.say(STAFF, GV_OTHER, "B2.11 vắng An");
+    await t.flush();
+    expect(textsTo(t, group("Nguyễn Bảo An"))).toHaveLength(1);
+  });
+});
+
 describe("late-students: what follows the message", () => {
   it("'vào rồi' from a teacher stops the wait: no word to the teachers 10 minutes later", async () => {
     const { t, group } = await start();

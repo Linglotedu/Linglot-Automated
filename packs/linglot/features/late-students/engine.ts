@@ -162,6 +162,10 @@ function askWhich(ctx: Ctx, e: IncomingEvent, classId: string, typed: string, op
 }
 
 /** One line of attendance from a teacher, in GV LINGLOT ONLINE or in a class's teacher group (`hint`). */
+const STAFF_ROLES = new Set(["gv", "ta", "bql", "admin", "owner", "staff", "chuyen_mon"]);
+/** Teachers cover for each other, so any staff role (of any class) is enough; a writer with none yet is not trusted to message a child. */
+const holdsStaffRole = (ctx: Ctx, id: string): boolean => ctx.directory.rolesOf(id).some((r) => STAFF_ROLES.has(r.role));
+
 async function handleAttendance(ctx: Ctx, e: IncomingEvent, hint?: string): Promise<void> {
   const text = e.text ?? "";
   const entries = parseAttendance(text);
@@ -192,6 +196,12 @@ async function handleAttendance(ctx: Ctx, e: IncomingEvent, hint?: string): Prom
     for (const name of entry.names) {
       const r = resolveName(name, roster);
       if (r.ok) {
+        if (hint === undefined && !holdsStaffRole(ctx, e.senderId)) {
+          // Nobody confirmed this writer as staff: the teacher group decides, nothing is written to the child.
+          const text = ctx.templates.both("late-ask-writer", { classId: r.student.classId, name: r.student.name });
+          ask(ctx, `writer:${e.msgId}:${r.student.id}`, r.student.classId, "which", text, [r.student.id], at);
+          continue;
+        }
         await notifyChild(ctx, r.student, at);
         continue;
       }
@@ -249,8 +259,7 @@ function captureLink(ctx: Ctx, e: IncomingEvent, classId: string): void {
 export async function onMessage(ctx: Ctx, e: IncomingEvent): Promise<void> {
   if (modeOf(ctx) === "off" || e.kind !== "message" || e.threadKind !== "group" || e.fromSelf === true || !e.text) return;
   const g = ctx.directory.group(e.threadId);
-  // The centre staff group is known by its name alone (it is only read); every other group must be one a person confirmed.
-  if (!g?.active || (!g.confirmed && g.kind !== "staff")) return;
+  if (!g?.active || !g.confirmed) return;
   if (g.kind === "main" || g.kind === "one_to_one") {
     if (g.classId !== undefined) captureLink(ctx, e, g.classId);
   }

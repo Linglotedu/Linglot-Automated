@@ -23,7 +23,7 @@ lúc đó) bị bỏ qua, vì thà mất một tin còn hơn gửi muộn hay g�
    khác, hay tin nói về chính giáo viên thì không làm gì.
 2. **Em có phép thì không nhắn:** "vắng có phép", "nghỉ vì ốm", em mà gia đình đã báo nghỉ cho Vinh trong ngày, hoặc em đang tạm
    nghỉ dài ngày.
-3. **Chọn em.** Chỉ nhắn khi chắc đúng em đó. Hai em cùng tên (hai bạn tên Minh), tên gần giống, hoặc không thấy trong lớp: Linglot
+3. **Chọn em.** Chỉ nhắn khi chắc đúng em đó, và chỉ khi người báo có vai trò giáo viên/quản lý (của bất kỳ lớp nào); người chưa có vai trò thì Linglot hỏi nhóm giáo viên chứ không nhắn em. Chỉ đọc nhóm GV LINGLOT ONLINE và nhóm giáo viên đã được người xác nhận. Hai em cùng tên (hai bạn tên Minh), tên gần giống, hoặc không thấy trong lớp: Linglot
    hỏi nhóm giáo viên của lớp, chưa nhắn em nào; giáo viên trả lời họ tên đầy đủ trong nhóm đó (trong 30 phút) thì Linglot nhắn đúng em ấy.
 4. **Nhắn em một lần mỗi buổi**, vào nhóm riêng đã bật của em. Link là link giáo viên gửi hôm nay vào nhóm chính của lớp; chưa có
    thì dùng link cố định của lớp; chưa có cả hai thì hỏi nhóm giáo viên và không nhắn em.
