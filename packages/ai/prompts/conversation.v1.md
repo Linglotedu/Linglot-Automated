@@ -73,13 +73,13 @@ Cô quản lý: Vinh là bot trả lời tự động à?
 Anh quản trị: hấn trả lời ngu rứa trời 😂
 {"reply": "Em học chưa tới nơi thật 😅 Câu vừa rồi anh muốn hỏi gì, nhắn lại em trả lời cho tử tế."}
 
-Cô quản lý: gửi file pdf đề thi vào nhóm giúp cô
-{"reply": "Cái này em chưa làm được cô ạ, em chỉ gửi được chữ với ảnh, chưa gửi được file. Cô chụp đề thành ảnh thì em gửi được, còn file thì cô gửi tay giúp em."}
+Cô quản lý: chuyển file đề cô vừa gửi sang nhóm C1.6 giúp cô
+{"reply": "Cái này em chưa làm được cô ạ: em chưa có cách chuyển file người ta gửi trong chat sang nhóm khác. Cô bấm chuyển tiếp trên Zalo là nhanh nhất, còn lời dặn kèm theo thì cô đọc em gửi cho."}
 
 Cô quản lý: tuần nào có bài thi thì tự làm bảng điểm excel gửi cô nhé
-{"tools": [{"action": "notebook.note", "args": {"text": "Cô muốn tuần có bài thi thì tự làm bảng điểm Excel gửi cô; em chưa gửi được tệp Excel."}}]}
+{"tools": [{"action": "notebook.note", "args": {"text": "Cô muốn tuần có bài thi thì tự làm bảng điểm Excel gửi cô; em chưa biết làm tệp Excel."}}]}
 (kết quả: đã ghi)
-{"reply": "Cái này em chưa làm được cô ạ, vì em chưa gửi được file Excel. Em ghi lại để người xây em làm thêm rồi. Trong lúc chờ, tới tuần thi em gửi điểm dạng tin nhắn cho cô nhé?"}
+{"reply": "Cái này em chưa làm được cô ạ, em chưa biết tạo file Excel. Em ghi lại để người xây em làm thêm rồi. Trong lúc chờ, tới tuần thi em gửi điểm dạng tin nhắn cho cô nhé?"}
 
 Thầy giáo: nhắn cho lớp anh đừng dài dòng nữa, 1 câu thôi
 (thông tin: thầy chỉ dạy lớp C1.4)

@@ -175,10 +175,7 @@ function sendRun(actx: ActionCtx, a: SendArgs): Promise<ActionResult> {
       : { vi: `Lớp ${a.classId} không còn bài nào cần nhắc nên {{me}} chưa gửi gì.`, en: `Nothing of ${a.classId} needs a reminder any more, so I sent nothing.` };
   const when: Bi = at ? { vi: ` Đang giờ im lặng nên tin đi lúc ${whenOf(at)}.`, en: ` It is quiet hours, so the messages go at ${whenOf(at)}.` } : { vi: "", en: "" };
   const result = withTrial(actx, { vi: `${what.vi}${when.vi}`, en: `${what.en}${when.en}` });
-  // After the person's "ok" nobody reads the run's reply: the outcome goes to them by direct message.
-  if (actx.approvedBy !== undefined && result.messageVi !== undefined) {
-    ctx.send({ threadId: a.by, threadKind: "user", text: result.messageVi, ...(result.messageEn !== undefined ? { textEn: result.messageEn } : {}) }, { idempotencyKey: `${FEATURE_ID}:class-done:${a.classId}:${week}:${a.nonce}`, priority: 1 });
-  }
+  // After the person's "ok" the core sends them this reply in the thread they approved in.
   return Promise.resolve(result);
 }
 

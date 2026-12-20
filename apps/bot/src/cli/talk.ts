@@ -1,11 +1,11 @@
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join, resolve } from "node:path";
 import { AI_PROMPTS_DIR, createAiGateway } from "@linglot/ai";
 import { copyDatabase, DB_FILE, isMoved, loadMachineConfig, openDatabase, type AiInput, type AttachmentRef, type MachineConfig } from "@linglot/core";
 import { z } from "zod";
 import type { Command } from "./common.js";
 
-export const TALK_USAGE_VI = "Cách dùng: talk --file <kịch bản.json> [--live] [--data <thư mục dữ liệu>]. Không gửi gì ra Zalo.";
+export const TALK_USAGE_VI = "Cách dùng: talk --file <kịch bản.json> [--live | --print-prompt] [--data <thư mục dữ liệu>]. Không gửi gì ra Zalo.";
 /** With `--live`: at most this many calls to the AI provider, retries included. */
 export const TALK_MAX_AI_CALLS = 20;
 
@@ -40,11 +40,20 @@ const MIME: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpe
 const STAFF_GROUP = "talk-staff";
 const FAMILY_GROUP = "talk-family";
 
+/** The provider's request as readable text; a photo is only named. */
+function readable(body: string): string {
+  const b = JSON.parse(body) as { model?: string; system?: string; messages?: { role: string; content: unknown }[] };
+  const text = (c: unknown): string => (typeof c === "string" ? c : (c as { type?: string; text?: string }[]).map((x) => (x.type === "text" ? (x.text ?? "") : "[ảnh]")).join("\n"));
+  return [`MODEL: ${b.model ?? ""}`, ...(b.system ? [`--- system ---\n${b.system}`] : []), ...(b.messages ?? []).map((m) => `--- ${m.role} ---\n${text(m.content)}`)].join("\n");
+}
+
+
 /**
  * `talk --file <script.json> [--live]`: a scripted conversation with Vinh through the real pipeline, on the fake channel
  * and a temporary copy of the data (deleted afterwards). Prints each answer with its time and cost; nothing reaches Zalo
  * and the machine's own data does not change. `--live` asks the real AI with this machine's stored key, at most 20 calls;
- * without it the fake AI gives the answers the script lists.
+ * without it the fake AI gives the answers the script lists. `--print-prompt` calls nobody either, but writes what each
+ * call would have sent (instructions, context, message, word for word) to `<script>.prompt.txt`; its costs are estimates.
  */
 export const talk: Command = async (env, { flags, dataDir }) => {
   if (typeof flags.file !== "string") {
@@ -60,6 +69,13 @@ export const talk: Command = async (env, { flags, dataDir }) => {
     return 1;
   }
   const live = flags.live === true;
+  const printing = flags["print-prompt"] === true;
+  if (live && printing) {
+    env.err(TALK_USAGE_VI);
+    return 64;
+  }
+  const promptFile = `${file.replace(/\.json$/iu, "")}.prompt.txt`;
+  if (printing) writeFileSync(promptFile, "");
   const source = join(dataDir, DB_FILE);
   const real: MachineConfig | undefined = existsSync(join(dataDir, "config", "machine.yaml")) ? loadMachineConfig(dataDir) : undefined;
   if (live && (real === undefined || isMoved(dataDir))) {
@@ -92,12 +108,22 @@ export const talk: Command = async (env, { flags, dataDir }) => {
   try {
     const s = tb.bot.services;
     const d = s.directory;
-    if (live && real) {
-      const host = env.createHost(real);
+    const answer = (): unknown => answers.shift() ?? { reply: "(AI giả: kịch bản không ghi câu trả lời này)" };
+    /** Keeps the request instead of sending it, and answers as the script says. */
+    const keep = (init: RequestInit | undefined): Promise<Response> => {
+      calls++;
+      const body = typeof init?.body === "string" ? init.body : "{}";
+      appendFileSync(promptFile, `=== ${calls} ===\n${readable(body)}\n\n`);
+      const content = JSON.stringify(answer());
+      return Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content } }], content: [{ type: "text", text: content }] })));
+    };
+    if ((live && real) || printing) {
+      const host = live && real ? env.createHost(real) : undefined;
       const gateway = createAiGateway({
-        db: s.db, clock: tb.clock, settings: s.settings, getSecret: (n) => host.secrets.get(n), log: { warn: () => undefined }, events: s.events,
+        db: s.db, clock: tb.clock, settings: s.settings, getSecret: (n) => (host ? host.secrets.get(n) : Promise.resolve("print-prompt")), log: { warn: () => undefined }, events: s.events,
         promptsRoot: existsSync(join(env.assetsRoot, "prompts")) ? join(env.assetsRoot, "prompts") : AI_PROMPTS_DIR, mediaRoot: join(tb.dir, "media"),
         fetchImpl: (...a) => {
+          if (printing) return keep(a[1]);
           if (++calls > TALK_MAX_AI_CALLS) return Promise.reject(new Error("talk: the limit of AI calls is reached"));
           return env.fetchImpl(...a);
         },
@@ -108,7 +134,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
     } else {
       tb.ai.reply((i: AiInput) => i.text !== undefined, () => {
         calls++;
-        return answers.shift() ?? { reply: "(AI giả: kịch bản không ghi câu trả lời này)" };
+        return answer();
       });
     }
     const person = { source: "person" as const, detail: "talk", at: tb.clock.now() };
@@ -167,6 +193,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       await tb.flush();
     }
     env.out(`\nTổng: ${calls} lượt AI, ${(spent() - startCost).toFixed(4)} USD. Không gửi gì ra Zalo.`);
+    if (printing) env.out(`Nguyên văn lời nhắc của từng lượt: ${promptFile}`);
     return 0;
   } finally {
     await tb.close();

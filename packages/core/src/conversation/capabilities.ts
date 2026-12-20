@@ -10,9 +10,9 @@ export type CapabilityInput = {
   state?: string[];
 };
 
-/** What this version cannot do at all. Keep it in step with the code: the Zalo channel refuses files. */
+/** What this version cannot do at all. Keep it in step with the code: the channel sends files, but no tool of the conversation makes or forwards one. */
 const CANNOT = [
-  "gửi tệp PDF, Word, Excel qua Zalo (chỉ gửi được chữ và ảnh)",
+  "chuyển tệp hay ảnh người ta gửi trong chat sang nhóm khác, tự tạo tệp PDF, Word, Excel",
   "gọi điện, nghe tin thoại, xem video, mở tệp PDF người ta gửi lúc đang trò chuyện (ảnh thì xem được)",
   "tra cứu trên mạng, vào K12 hay web LINGLOT, làm việc gì ngoài những công cụ được liệt kê",
 ];

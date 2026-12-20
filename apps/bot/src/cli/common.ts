@@ -22,6 +22,7 @@ export type Flags = {
   folder?: string;
   file?: string;
   live?: boolean;
+  "print-prompt"?: boolean;
 };
 
 export type CommandArgs = { flags: Flags; positionals: string[]; dataDir: string };

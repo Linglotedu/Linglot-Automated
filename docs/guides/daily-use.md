@@ -329,7 +329,7 @@ Everything that needs approval gets a code such as **#A1** or **#A2**. In the gr
 2. Reply to (quote) the preview message and type `ok`.
 3. React to the preview itself with 👍. This way is only for someone else in the management: a 👍 from the person who gave the command does not count, and neither does a 👍 on another message (for example the "waiting for approval (#A1)" one). The bot then says once how to approve.
 
-The bot answers "Đã duyệt #A1." / "#A1 approved." and starts.
+The bot starts, and tells you in the thread where you approved what it did (the action's own reply, for example "Sent the schedule to 3 groups."). If the action has no reply of its own you get "Đã duyệt #A1." / "#A1 approved."; if it failed you get the reason. Nothing is added when the action already wrote to you itself, and never in a family group.
 
 - Words that approve: ok, oke, okay, yes, approve, đồng ý, duyệt, chuẩn, 👍.
 - Words that reject: không, no, reject, từ chối, hủy, cancel. For example `#A1 no`. The bot answers "#A1 was rejected."

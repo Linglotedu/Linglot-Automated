@@ -171,10 +171,10 @@ describe("a teaching assistant who asks and keeps his word", () => {
 
   it("drops a claim he cannot keep", async () => {
     const t = await start();
-    t.ai.reply(hears(/excel/), says("Em chưa gửi được file Excel cô ạ. Em đã ghi lại để sửa rồi."));
+    t.ai.reply(hears(/excel/), says("Em chưa biết tạo file Excel cô ạ. Em đã ghi lại để sửa rồi."));
     await t.say(CONTROL, BQL, "Vinh gửi file excel cho cô");
     await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual(["Em chưa gửi được file Excel cô ạ."]);
+    expect(textsTo(t, CONTROL)).toEqual(["Em chưa biết tạo file Excel cô ạ."]);
   });
 
   it("reads what he waits on and what he was told, and takes an untagged answer to his question", async () => {

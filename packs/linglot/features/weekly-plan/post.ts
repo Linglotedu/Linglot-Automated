@@ -102,7 +102,8 @@ export async function postWeek(ctx: Ctx, cls: ClassRecord, week: string, mode: M
     const b = ctx.templates.both("plan-post", { plan });
     ctx.send({ threadId: main.groupId, threadKind: "group", ...biText(b) }, { priority: 0, idempotencyKey: planSendKey(cls.id, week), deadline: until });
     row.supplementary.forEach((item, i) => {
-      const text = item.text === undefined || item.text === "" ? {} : { text: item.text };
+      // A file's stored text is its name, which Zalo shows on the file itself: no separate message for it.
+      const text = item.text === undefined || item.text === "" || item.kind === "file" ? {} : { text: item.text };
       const media = item.kind === "photo" ? { images: [item.mediaRef ?? ""] } : item.kind === "file" ? { files: [item.mediaRef ?? ""] } : {};
       ctx.send({ threadId: main.groupId, threadKind: "group", ...text, ...media }, { priority: 0, idempotencyKey: planSendKey(cls.id, week, i + 1), deadline: until });
     });

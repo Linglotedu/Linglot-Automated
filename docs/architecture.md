@@ -304,7 +304,7 @@ Where to read first in the code: `packages/core/src/pipeline/pipeline.ts` (a mes
 - **Phase 1, the weekly rhythm: done.** Timetables, staff, teacher checks, weekly plan, reminders, meetings, morning summary.
 - **Easy setup and server-ready: done.** First-run setup page, dashboard password, Docker and Linux (sections 8a, 8b).
 - **Phase 2, tracking: done.** Vinh in private groups, homework submission tracking, nudges, weekly statistics, sheet sync, natural-language answers.
-- **Phase 3, grading: built** ([plan](plans/2026-12-20-phase-3-grading.md)). Answer keys, scoring in code, comments and annotated returns, reviewed by the GV on every batch; accuracy per level, the level gate (`grading-eval` on the PC) and `simulate --phase 3`. The channel sends the marked pages as pictures. A level leaves drafts once its eval set passes.
+- **Phase 3, grading: built** ([plan](plans/2026-12-20-phase-3-grading.md)). Answer keys, scoring in code, comments and annotated returns, reviewed by the GV on every batch; accuracy per level, the level gate (`grading-eval` on the PC) and `simulate --phase 3`. The channel sends the marked pages as pictures, and files (PDF, Word, Excel, PowerPoint, text, zip, mp3/m4a) with a time limit on the upload. A level leaves drafts once its eval set passes.
 - **Phase 4, oversight: built** ([plan](plans/2026-12-20-phase-4-oversight.md)). Risk flags, the GV's hand-graded turn and new students, test cycles, the lapse list, remembered answers, the monthly report.
 - **Phase 5, extras: later.** Onboarding, drafted homework, Zoom attendance ([contract](design/2026-12-18-zoom-attendance-integration.md)).
 

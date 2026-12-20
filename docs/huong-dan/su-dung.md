@@ -329,7 +329,7 @@ Mỗi việc cần duyệt có một mã như **#A1**, **#A2**. Trong nhóm, cô
 2. Bấm trả lời (trích dẫn) đúng tin xem trước rồi gõ `ok`.
 3. Thả biểu tượng 👍 vào chính tin xem trước. Cách này chỉ dành cho một người khác trong ban quản lý: 👍 của người gõ lệnh không tính, và 👍 vào tin khác (ví dụ tin "chờ duyệt (#A1)") cũng không tính. Khi đó bot nhắc một lần cách duyệt đúng.
 
-Bot trả lời "Đã duyệt #A1." (và "#A1 approved.") rồi bắt đầu làm.
+Bot bắt đầu làm và báo lại ngay trong nhóm hay tin riêng nơi cô duyệt xem đã làm gì (lời của chính việc đó, ví dụ "Đã gửi lịch cho 3 nhóm."). Việc nào không có lời riêng thì bot trả lời "Đã duyệt #A1." (và "#A1 approved."); làm lỗi thì bot nói rõ lý do. Việc đã tự nhắn cho cô thì bot không nhắn thêm, và không bao giờ nhắn vào nhóm của phụ huynh.
 
 - Chữ dùng để duyệt: ok, oke, okay, yes, approve, đồng ý, duyệt, chuẩn, 👍.
 - Chữ dùng để từ chối: không, no, reject, từ chối, hủy, cancel. Ví dụ `#A1 không`. Bot trả lời "#A1 đã bị từ chối."

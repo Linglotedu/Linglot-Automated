@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -36,6 +36,13 @@ describe("talk", () => {
     expect(text).toContain("Vinh: Dạ không có gì cô.");
     expect(text).toContain("đi ăn thôi\n  (Vinh im lặng)");
     expect(text).toContain("Không gửi gì ra Zalo");
+    // The same run with the prompts kept: nothing is called, and each turn's full input is in the file.
+    expect(await runCli(["talk", "--file", file, "--print-prompt"], env)).toBe(0);
+    const prompts = readFileSync(join(dir, "k.prompt.txt"), "utf8");
+    expect(prompts).toContain("--- system ---\nEm là Vinh");
+    expect(prompts).toContain("CÔNG CỤ");
+    expect(prompts).toContain("TIN MỚI:\nVinh ơi hôm nay làm được gì rồi");
+    expect(out.join("\n").split("Vinh: Hôm nay em chưa gửi tin nào cô ạ.")).toHaveLength(3);
     expect(await runCli(["talk"], env)).toBe(64);
     expect(await runCli(["talk", "--file", file, "--live"], env)).toBe(1); // no key here: nothing is asked
   }, 60_000);

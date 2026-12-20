@@ -228,7 +228,8 @@ describe("grading review: the batch for the GV", () => {
     expect(batchState(t, B22)).toBe("open");
     expect(textsTo(t, GV).join("\n")).toContain("Còn 1 câu");
     await dm(t, `${askFor(t, "lớp B2.2")} ok hết`);
-    await t.run(60_000); // the note beside the code is read by the next minute's tick
+    // The note is read by the grading job once a minute, so the approval lands within the next minute.
+    await t.run(61_000);
     await quiet(t);
     expect(batchState(t, B22)).toBe("approved");
     expect(gradingOf(t, w.minh)).toMatchObject({ state: "approved", score: 5 });

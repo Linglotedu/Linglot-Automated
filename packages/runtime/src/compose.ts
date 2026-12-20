@@ -225,7 +225,7 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
 }
 
 /** Outbox senders that belong to the core, not to a feature (pipeline replies, asks). */
-const CORE_SENDERS = new Set(["core-pipeline", "core-ask"]);
+const CORE_SENDERS = new Set(["core-pipeline", "core-ask", "core-admin"]);
 const TAKEOVER_TITLE_VI = "Zalo của bot đã dừng: tài khoản đang được dùng ở nơi khác";
 const TAKEOVER_DETAIL_VI =
   "Tài khoản Zalo của bot bị một phiên khác (máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khoá. " +
