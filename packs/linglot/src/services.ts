@@ -106,7 +106,6 @@ export type LinglotServices = {
   /** Per class, family messages still waiting for a person and passed-on questions not answered (handoff; read-only). */
   familiesWaiting: () => FamiliesWaiting[];
   /** The weeks whose plan waits for the GV's approval (read-only). */
-  plansWaiting: () => { classId: string; isoWeek: string; startDate: string }[];
   /** Where pictures a feature draws (a statistics table) are kept until they are sent, beside the downloaded photos. */
   drawnDir: string;
   /** Emits one of the pack's events (LINGLOT_EVENTS); handler failures are logged, never thrown. */
@@ -294,7 +293,6 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     askOperations: (q) => operations.ask(q),
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f), policy: (classId) => sheetPolicyOf(platform, classId) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
-    plansWaiting: () => reads.plansWaiting(),
     statsState: (classId, isoWeek) => reads.statsStateOf(classId, isoWeek),
     familiesWaiting: () => reads.familiesWaiting(),
     unansweredBetween: (from, to) => reads.unansweredBetween(from, to),

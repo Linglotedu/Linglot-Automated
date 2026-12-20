@@ -87,8 +87,8 @@ function seenKinds(ctx: Ctx, classId: string): (k: AssignmentKind) => boolean {
 /** One assignment: who should hand it in (paused and extended students are not counted), who did, who has not. */
 export type Work = { assignment: Assignment; expected: number; received: number; missing: { id: string; name: string }[]; late: number };
 
-/** Where the week's plan stands: posted, waiting for the GV's approval, not made, or skipped on purpose (a break). */
-export type PlanState = "posted" | "waiting" | "missing" | "skipped" | "none";
+/** Where the week's plan stands: posted, not made, or skipped on purpose (a break). */
+export type PlanState = "posted" | "missing" | "skipped" | "none";
 
 export type ClassFacts = {
   classId: string;
@@ -152,7 +152,6 @@ function planOf(ctx: Ctx, classId: string, week: string): PlanState {
   const monday = mondayOfIsoWeek(week);
   const lessons = ctx.pack.calendar.list(classId, atTime(monday, "00:00"), atTime(addDays(monday, 7), "00:00"), { status: ["planned", "held"] });
   if (lessons.length === 0) return "none";
-  if (ctx.pack.plansWaiting().some((p) => p.classId === classId && p.isoWeek === week)) return "waiting";
   return "missing";
 }
 
@@ -189,15 +188,12 @@ export function classFacts(ctx: Ctx, cls: Pick<ClassRecord, "id">, now: Date): C
 /** Below the line of handed-in work, or no plan for a week with lessons. */
 export function isBehind(ctx: Ctx, f: ClassFacts): boolean {
   const line = ctx.settings.get<ClassInsightSettings>(f.classId).progress.behindBelow;
-  return (f.ratio !== undefined && f.ratio < line) || f.plan === "missing" || f.plan === "waiting";
+  return (f.ratio !== undefined && f.ratio < line) || f.plan === "missing";
 }
 
 const workName = (w: Work): Bi => ({ vi: `${KIND_NAMES[w.assignment.kind].vi} ${pct(w.received / w.expected)} (hạn ${ddmm(w.assignment.dueAt)})`, en: `${KIND_NAMES[w.assignment.kind].en} ${pct(w.received / w.expected)} (due ${ddmm(w.assignment.dueAt)})` });
 
-const PLAN_TEXT: Record<"waiting" | "missing", Bi> = {
-  waiting: { vi: "kế hoạch tuần đang chờ giáo viên duyệt", en: "the weekly plan is waiting for the GV's approval" },
-  missing: { vi: "chưa có kế hoạch tuần", en: "no weekly plan yet" },
-};
+const NO_PLAN: Bi = { vi: "chưa có kế hoạch tuần", en: "no weekly plan yet" };
 const STATS_TEXT: Partial<Record<StatsState, Bi>> = {
   waiting: { vi: "thống kê tuần trước đang chờ duyệt", en: "last week's stats are waiting for approval" },
   skipped: { vi: "thống kê tuần trước không được đăng (chưa duyệt kịp)", en: "last week's stats were not posted (not approved in time)" },
@@ -214,7 +210,7 @@ export function reasonsOf(ctx: Ctx, f: ClassFacts, o: { all: boolean }): Bi[] {
     const detailEn = shown.length > 0 ? ` (${joinBi(shown.map(workName), ", ").en})` : "";
     if (o.all || f.ratio < line) out.push({ vi: `${f.ratio < line ? "mới " : ""}${pct(f.ratio)} bài đã nộp${detail}`, en: `${f.ratio < line ? "only " : ""}${pct(f.ratio)} of the homework handed in${detailEn}` });
   } else if (o.all) out.push({ vi: "chưa có bài nào đến hạn", en: "no homework due yet" });
-  if (f.plan === "waiting" || f.plan === "missing") out.push(PLAN_TEXT[f.plan]);
+  if (f.plan === "missing") out.push(NO_PLAN);
   const stats = f.lastStats === undefined ? undefined : STATS_TEXT[f.lastStats];
   if (stats) out.push(stats);
   else if (o.all && (f.lastStats === "posted" || f.lastStats === "by-person")) out.push({ vi: "thống kê tuần trước đã đăng", en: "last week's stats were posted" });
@@ -232,7 +228,6 @@ export function classWeekText(ctx: Ctx, cls: Pick<ClassRecord, "id">, now: Date)
   const en = [`${f.classId}, ${w.en} (${f.students} students):`];
   const plan: Record<PlanState, Bi> = {
     posted: { vi: "đã đăng", en: "posted" },
-    waiting: { vi: "đang chờ giáo viên duyệt", en: "waiting for the GV's approval" },
     missing: { vi: "chưa có", en: "not made yet" },
     skipped: { vi: "tuần nghỉ, không có kế hoạch", en: "a week off, no plan" },
     none: { vi: "tuần này không có buổi học", en: "no lesson this week" },
@@ -276,14 +271,10 @@ export function classWeekText(ctx: Ctx, cls: Pick<ClassRecord, "id">, now: Date)
 /** One step a class's GV is waited on for, as the GV reads it. `key` names it in the reminder's once-a-day key. */
 export type WaitingStep = { key: string; what: Bi };
 
-/** What the class's GV is waited on for now: the week's plan, last week's stats, family messages, a lesson report done late. */
+/** What the class's GV is waited on for now: last week's stats, family messages, a lesson report done late. */
 export function waitingSteps(ctx: Ctx, classId: string, now: Date): WaitingStep[] {
   const f = classFacts(ctx, { id: classId }, now);
   const out: WaitingStep[] = [];
-  const nextWeek = nextIsoWeek(f.week);
-  for (const p of ctx.pack.plansWaiting().filter((x) => x.classId === classId && (x.isoWeek === f.week || x.isoWeek === nextWeek))) {
-    out.push({ key: `plan:${p.isoWeek}`, what: { vi: `duyệt kế hoạch tuần ${ddmmOfDate(p.startDate)}`, en: `approve the weekly plan for the week of ${ddmmOfDate(p.startDate)}` } });
-  }
   if (f.lastStats === "waiting") out.push({ key: `stats:${prevIsoWeek(f.week)}`, what: { vi: `duyệt thống kê bài tập ${weekText(prevIsoWeek(f.week)).vi}`, en: `approve the homework stats for ${weekText(prevIsoWeek(f.week)).en}` } });
   if (f.waiting + f.openCases > 0) {
     const n = f.waiting + f.openCases;

@@ -49,7 +49,7 @@ export { ClassStore, type ClassBreak, type ClassLevel, type ClassRecord, type Sl
 export { SessionCalendar, sessionsBetween, sessionIdOf, type ComputedSession, type SessionRecord, type SessionReport, type SessionStatus } from "./domain/calendar.js";
 export { LINGLOT_EVENTS, type AssignmentKind, type LinglotEmit, type LinglotEventName, type LinglotEvents } from "./domain/events.js";
 export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
-export { WeekStore, dueDatesFor, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
+export { WeekStore, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
 export { DEFAULT_HOURS, People, type RouteTopic, type Unreachable, type WorkingHours } from "./domain/people.js";
 export { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
 export { LAPSE_KINDS, LapseLog, lapseKindOf, type LapseFact, type LapseKind } from "./domain/lapses.js";

@@ -23,10 +23,15 @@ export const t1: PilotPart = {
         await t.flush();
         const on = STUDENTS.map((s) => dir.voiceOn(s.threadId));
         check("Cô Hà báo đã trao đổi với 3 nhà: chỉ 3 nhóm đó được bật", on.join() === "true,true,true,false", on.join());
+        await t.say(CONTROL, COORDINATOR, "thêm nhóm GV LINGLOT ONLINE");
+        await t.flush();
+        const online = dir.group(STAFF_GROUP);
+        check("“thêm nhóm GV LINGLOT ONLINE”: Vinh đọc nhóm đó, không lớp nào", online?.kind === "staff" && online.confirmed && sentTo(CONTROL).at(-1)?.includes("nhóm giáo viên chung") === true, sentTo(CONTROL).at(-1) ?? "");
       },
     },
     {
-      at: "Mon 09:00",
+      // Before the weekly table goes to the approvers at 09:00, so a bare "duyệt" here answers this one draft.
+      at: "Mon 08:50",
       async do({ t, check, sentTo }) {
         // Anything else for the class's main group waits for a yes.
         const r = t.bot.services.outbox.enqueue({ threadId: MAIN, threadKind: "group", text: "Tối nay lớp học bù lúc 20h nhé." }, { priority: 1, idempotencyKey: "pilot:main", feature: "control-room", correlationId: "pilot" });

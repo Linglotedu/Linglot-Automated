@@ -12,8 +12,6 @@ Hôm qua đã gửi {{sentYesterday}} tin.
 {{#each joiners}}- {{this}}
 {{/each}}{{/if}}{{#if todayLines}}Hôm nay:
 {{#each todayLines}}- {{this}}
-{{/each}}{{/if}}{{#if planLines}}Kế hoạch chờ duyệt:
-{{#each planLines}}- {{this}}
 {{/each}}{{/if}}{{#if lateLines}}Hôm qua có việc làm muộn:
 {{#each lateLines}}- {{this}}
 {{/each}}{{/if}}{{#if skippedLines}}Việc bị bỏ qua khi máy tắt:

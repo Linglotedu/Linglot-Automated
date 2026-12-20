@@ -17,10 +17,10 @@ import { describe, expect, it } from "vitest";
 const repo = resolve(import.meta.dirname, "..", "..");
 
 /** The guides people follow step by step: every command and every relative link in them is checked. */
-const GUIDES = ["cai-dat", "su-dung", "cap-nhat", "su-co", "yeu-cau-tinh-nang", "chuyen-may"].map((n) => `docs/huong-dan/${n}.md`);
+const GUIDES = ["cai-dat", "su-dung", "bat-dau-chay-that", "cap-nhat", "su-co", "yeu-cau-tinh-nang", "chuyen-may"].map((n) => `docs/huong-dan/${n}.md`);
 /** Each Vietnamese guide (primary) and its English twin in docs/guides/. */
 const TWINS: [string, string][] = [
-  ["cai-dat", "installation"], ["su-dung", "daily-use"], ["cap-nhat", "updates"], ["su-co", "troubleshooting"],
+  ["cai-dat", "installation"], ["su-dung", "daily-use"], ["bat-dau-chay-that", "going-live"], ["cap-nhat", "updates"], ["su-co", "troubleshooting"],
   ["yeu-cau-tinh-nang", "feature-requests"], ["chuyen-may", "moving-computers"],
 ].map(([vi, en]) => [`docs/huong-dan/${vi}.md`, `docs/guides/${en}.md`]);
 

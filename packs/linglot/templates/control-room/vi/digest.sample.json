@@ -3,7 +3,6 @@
   "alertLines": [{ "vi": "Đồng hồ máy tính bị lệch", "en": "The computer's clock is wrong" }], "notebook": { "vi": "Sổ tay: 2 câu em hỏi đang chờ trả lời, 1 việc mới ghi lại để sửa.", "en": "Notebook: 2 question(s) waiting for an answer, 1 new thing(s) written down to fix." },
   "joiners": [{ "vi": "Cô Lan", "en": "Cô Lan" }],
   "todayLines": [{ "vi": "B2.2: 20:00 (GV Cô Lan)", "en": "B2.2: 20:00 (GV Cô Lan)" }],
-  "planLines": [{ "vi": "B2.2: tuần 21/12, chờ GV Cô Lan duyệt", "en": "B2.2: week of 21/12, waiting for GV Cô Lan" }],
   "lateLines": [{ "vi": "B2.2: Chưa có báo cáo buổi học lúc 02:00 21/12 (Điều 22) (nháp)", "en": "B2.2: No lesson report by 02:00 on 21/12 (Điều 22) (draft)" }],
   "skippedLines": [{ "vi": "B1.7: nhắc hạn nộp bài thứ Bảy, đáng lẽ lúc 17:00 19/12", "en": "B1.7: Saturday homework deadline reminder, due at 17:00 on 19/12" }],
   "sheetLines": [{ "vi": "B2.2: bản nháp ghi vào tab “GV CHÍNH” (Buổi 12)", "en": "B2.2: draft for tab “GV CHÍNH” (Buổi 12)" }],

@@ -22,8 +22,7 @@ export const t5: PilotPart = {
       at: "Tue 19:45",
       do({ t, check, sentTo }) {
         // The class's timetable is T2's business; this part only needs lessons on Tuesday and Friday at 20:00 to exist.
-        // A person confirms the centre staff group before anything in it is read.
-        t.bot.services.directory.classifyGroup(STAFF_GROUP, { kind: "staff", confidence: 1, evidence: { source: "person", detail: "pilot", at: t.clock.now() } });
+        // T1 confirmed the centre staff group on Monday ("thêm nhóm GV LINGLOT ONLINE"); nothing in it is read before that.
         const db = t.bot.services.db;
         const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
         const calendar = new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} });

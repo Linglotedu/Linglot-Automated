@@ -1,39 +1,13 @@
 import { randomUUID } from "node:crypto";
-import { vnDate, type Clock, type Db, type VnWeekday } from "@linglot/core";
+import { type Clock, type Db } from "@linglot/core";
 import { addDays, assertDate, weekdayOf } from "./calendar.js";
 import type { AssignmentKind, LinglotEmit } from "./events.js";
-import { parseHm } from "./text.js";
 
 export type { AssignmentKind } from "./events.js";
 
 const ASSIGNMENT_KINDS: readonly AssignmentKind[] = ["workbook", "k12", "shadowing", "summary", "notebook", "workbook_fix", "writing_fix", "supplementary", "test"];
 const WEEK_STATUSES = ["drafting", "approved", "posted", "closed", "skipped"] as const;
 const ISO_WEEK = /^(\d{4})-W(\d{2})$/;
-
-/** The Vietnam instant of `date` (yyyy-mm-dd) at `hhmm`. */
-function at(date: string, hhmm: string): Date {
-  const [y, m, d] = date.split("-").map(Number) as [number, number, number];
-  const { h, m: min } = parseHm(hhmm);
-  return vnDate(y, m, d, h, min);
-}
-
-/**
- * When the homework of a session is due (feature architecture §2.2, F-1 default). A Monday–Wednesday session: K12 on
- * the Thursday and Workbook on the Friday of the same week, both at 23:59. A Thursday–Sunday session: both on the
- * Saturday deadline of the following week. `saturday` is the Saturday deadline that closes the homework (the same week
- * for Monday–Wednesday, the following week otherwise). Pure; Vietnam time.
- */
-export function dueDatesFor(session: { date: string; weekday: VnWeekday }, saturdayDeadline: string): { k12: Date; workbook: Date; saturday: Date } {
-  assertDate(session.date);
-  parseHm(saturdayDeadline);
-  if (weekdayOf(session.date) !== session.weekday) throw new Error(`${session.date} is not on weekday ${session.weekday}`);
-  const monday = addDays(session.date, 1 - session.weekday);
-  if (session.weekday <= 3) {
-    return { k12: at(addDays(monday, 3), "23:59"), workbook: at(addDays(monday, 4), "23:59"), saturday: at(addDays(monday, 5), saturdayDeadline) };
-  }
-  const saturday = at(addDays(monday, 12), saturdayDeadline);
-  return { k12: saturday, workbook: saturday, saturday };
-}
 
 /** The Monday (yyyy-mm-dd) of an ISO week written "2026-W52". */
 export function mondayOfIsoWeek(isoWeek: string): string {

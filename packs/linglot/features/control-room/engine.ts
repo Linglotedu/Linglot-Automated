@@ -627,8 +627,6 @@ const hhmm = (d: Date): string => {
   return `${pad2(p.hh)}:${pad2(p.mm)}`;
 };
 const ddmm = (d: Date): string => dayMonth(d);
-/** "2026-12-21" as "21/12". */
-const ddmmOfDay = (day: string): string => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
 const cutText = (t: string, n: number): string => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
 /** At most `DIGEST_SECTION_LINES` lines, then one line saying how many more there are. */
@@ -755,7 +753,7 @@ function gradingLines(ctx: Ctx): Bi[] {
   return [...levels].sort().map((l) => accuracyLine(l, acc.find((a) => a.level === l), ctx.pack.accuracy.evals.of(l), gate));
 }
 
-type Phase1Lines = { todayLines: Bi[]; planLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; teacherGroupLines: Bi[]; unansweredLines: Bi[]; lateWorkLines: Bi[]; gradingLines: Bi[] };
+type Phase1Lines = { todayLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; teacherGroupLines: Bi[]; unansweredLines: Bi[]; lateWorkLines: Bi[]; gradingLines: Bi[] };
 
 /** The sections, and the keys of the skipped steps they name (they are marked as told once the message is really sent). */
 type Phase1 = { lines: Phase1Lines; skippedKeys: string[] };
@@ -765,23 +763,15 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
   const today = dayStart(now);
   const yesterday = addDays(today, -1);
   const sessions = ctx.pack.calendar.today(now);
-  const waiting = ctx.pack.plansWaiting();
   const unreachable = ctx.pack.people.unreachable();
   const unanswered = ctx.pack.unansweredBetween(yesterday, today);
-  const names = await digestNames(ctx, [...new Set([...sessions.map((s) => s.classId), ...waiting.map((w) => w.classId), ...unanswered.map((u) => u.classId)])]);
+  const names = await digestNames(ctx, [...new Set([...sessions.map((s) => s.classId), ...unanswered.map((u) => u.classId)])]);
   const nameOf = (id: string | undefined): string | undefined => (id === undefined ? undefined : (names.get(id) ?? id));
 
   const todayLines = byClass(sessions).map((s): Bi => {
     const gv = nameOf(ctx.pack.people.gvOf(s.classId));
     const t = `${hhmm(s.startAt)}${gv === undefined ? "" : ` (GV ${gv})`}`;
     return withClass(s.classId, { vi: t, en: t });
-  });
-  const planLines = byClass(waiting).map((w): Bi => {
-    const gv = nameOf(ctx.pack.people.gvOf(w.classId));
-    return withClass(w.classId, {
-      vi: `tuần ${ddmmOfDay(w.startDate)}, chờ ${gv === undefined ? "GV" : `GV ${gv}`} duyệt`,
-      en: `week of ${ddmmOfDay(w.startDate)}, waiting for ${gv === undefined ? "the GV" : `GV ${gv}`}`,
-    });
   });
   // Facts of yesterday only: a fact seen since midnight belongs to tomorrow's message, so no fact is told twice.
   const lateLines = byClass(ctx.pack.lapses.since(yesterday, { includeShadow: true }).filter((f) => f.observedAt.getTime() < today.getTime())).map((f): Bi => {
@@ -821,7 +811,6 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
   return {
     lines: {
       todayLines: capLines(todayLines),
-      planLines: capLines(planLines),
       lateLines: capLines(lateLines),
       skippedLines,
       sheetLines: capLines(sheetLines),

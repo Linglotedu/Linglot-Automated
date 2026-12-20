@@ -1,37 +1,7 @@
 import { vnDate } from "@linglot/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
-import { dueDatesFor, mondayOfIsoWeek, WeekStore } from "./weeks.js";
-
-describe("dueDatesFor", () => {
-  it("gives K12 on Thursday and Workbook on Friday of the same week for a Monday session", () => {
-    expect(dueDatesFor({ date: "2026-12-21", weekday: 1 }, "23:59")).toEqual({
-      k12: vnDate(2026, 12, 24, 23, 59),
-      workbook: vnDate(2026, 12, 25, 23, 59),
-      saturday: vnDate(2026, 12, 26, 23, 59),
-    });
-  });
-
-  it("does the same for a Wednesday session", () => {
-    const d = dueDatesFor({ date: "2026-12-23", weekday: 3 }, "23:59");
-    expect(d.k12).toEqual(vnDate(2026, 12, 24, 23, 59));
-    expect(d.workbook).toEqual(vnDate(2026, 12, 25, 23, 59));
-  });
-
-  it("gives both on the Saturday deadline of the following week for a Sunday session", () => {
-    const sat = vnDate(2027, 1, 2, 23, 59);
-    expect(dueDatesFor({ date: "2026-12-27", weekday: 7 }, "23:59")).toEqual({ k12: sat, workbook: sat, saturday: sat });
-  });
-
-  it("gives the following week's Saturday for a Thursday session, at the Saturday deadline given", () => {
-    const sat = vnDate(2027, 1, 2, 21, 0);
-    expect(dueDatesFor({ date: "2026-12-24", weekday: 4 }, "21:00")).toEqual({ k12: sat, workbook: sat, saturday: sat });
-  });
-
-  it("refuses a weekday that is not the date's", () => {
-    expect(() => dueDatesFor({ date: "2026-12-21", weekday: 2 }, "23:59")).toThrow(/weekday/);
-  });
-});
+import { mondayOfIsoWeek, WeekStore } from "./weeks.js";
 
 describe("mondayOfIsoWeek", () => {
   it("gives the Monday of an ISO week, across a year end", () => {
