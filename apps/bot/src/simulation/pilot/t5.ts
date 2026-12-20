@@ -1,6 +1,6 @@
 import { vnDate } from "@linglot/core";
 import { ClassStore, SessionCalendar } from "@linglot/pack-linglot";
-import { CLASS, GV, MAIN, STAFF_GROUP, STUDENTS, TEACHERS, type PilotPart } from "./world.js";
+import { CLASS, GV, STAFF_GROUP, STUDENTS, TEACHERS, type PilotPart } from "./world.js";
 
 /**
  * T5, late students: on Tuesday the teacher's line in GV LINGLOT ONLINE reaches the one child whose family was told, with the link the
@@ -8,7 +8,8 @@ import { CLASS, GV, MAIN, STAFF_GROUP, STUDENTS, TEACHERS, type PilotPart } from
  * nothing, and one who says she is coming in ends the wait.
  */
 const [khoi, an, han, huy] = STUDENTS as [(typeof STUDENTS)[number], (typeof STUDENTS)[number], (typeof STUDENTS)[number], (typeof STUDENTS)[number]];
-const LINK = "https://zoom.us/j/5550001111";
+/** The room link the teacher posts on both evenings (T3: late on Tuesday, only once the lesson has begun). */
+const LINK = "https://zoom.us/j/81234567890";
 const given = (name: string): string => name.split(" ").at(-1) ?? name;
 
 export const t5: PilotPart = {
@@ -17,7 +18,7 @@ export const t5: PilotPart = {
   steps: [
     {
       at: "Tue 19:45",
-      async do({ t, check, sentTo }) {
+      do({ t, check, sentTo }) {
         // The class's timetable is T2's business; this part only needs lessons on Tuesday and Friday at 20:00 to exist.
         // A person confirms the centre staff group before anything in it is read.
         t.bot.services.directory.classifyGroup(STAFF_GROUP, { kind: "staff", confidence: 1, evidence: { source: "person", detail: "pilot", at: t.clock.now() } });
@@ -28,8 +29,6 @@ export const t5: PilotPart = {
           classes.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 90 }, { weekday: 5, start: "20:00", durationMin: 90 }], "2026-12-21", "pilot");
           calendar.generate(CLASS, "2026-12-21", 7);
         }
-        await t.say(MAIN, GV, `Link học tối nay cả lớp nhé: ${LINK}`);
-        await t.flush();
         check("Chưa ai báo vắng: không tin nào về học sinh vắng", sentTo(STAFF_GROUP).length === 0);
       },
     },
@@ -51,13 +50,6 @@ export const t5: PilotPart = {
       do({ check, sentTo }) {
         const told = sentTo(TEACHERS).filter((x) => x.includes(an.name));
         check("10 phút không ai trả lời: nhóm giáo viên được báo một lần, nhóm riêng không bị nhắn thêm", told.length === 1 && sentTo(an.threadId).length === 1, `${told.length} tin`);
-      },
-    },
-    {
-      at: "Fri 19:45",
-      async do({ t }) {
-        await t.say(MAIN, GV, `Link học tối nay: ${LINK}`);
-        await t.flush();
       },
     },
     {
