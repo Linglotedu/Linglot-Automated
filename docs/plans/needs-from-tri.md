@@ -1,6 +1,8 @@
 # What the build needs from Tri and cô Hà
 
-One list, kept current. Nothing here blocks the build: each item has a default until the real answer arrives. cô Hà's
+One list, kept current. Every task of cô Hà's operating requirements is built; nothing here blocks the code, and each item has a
+default until the real answer arrives. What stands between the build and a live pilot class is the
+[going-live page](../huong-dan/bat-dau-chay-that.md) (steps on the dashboard and in the operations group) plus the items below. cô Hà's
 operating requirements (15/12/2026) answered most of the earlier questions, and those are gone from here (numbers are
 never reused; the private plan says what was decided). What only cô Hà can answer is
 also kept in Tri's private question file, in Vietnamese.
@@ -13,8 +15,10 @@ The repository is public: answers with real names, links or ids go on the dashbo
 |---|---|---|---|
 | D-1, D-2 | The link of the pilot class's THEO DÕI HỌC TẬP file, and a Google service account with edit rights on it | Plan, chasing, statistics (T2, T7) | Timetable typed by command; no chasing from the plan |
 | D-11 | Done: four real class files were read (viewing only); their structure is in Tri's private notes, outside the repository | T2, T7 | – |
-| D-18 | The account "Linglot" in the pilot class's teacher group "GV <lớp>", then "thêm nhóm lớp <lớp>" in the operations group | Every teacher message (T1) | Vinh writes to the main teacher alone; the morning message lists such classes |
-| D-4 | The account in every private group of the pilot class | Chasing (T4) | Only the groups it is in |
+| D-18, D-4 | The account "Linglot" in the pilot class's teacher group, main group and every private group, then "thêm nhóm lớp <lớp>" and "thêm nhóm GV LINGLOT ONLINE" in the operations group (going-live steps 4, 5) | Every teacher and family message; late students | Vinh writes to the main teacher alone, and only in the groups it is in; GV LINGLOT ONLINE unread |
+| D-21 | The pilot class's group ids in `testAllowList` of `machine.yaml` (or test mode off) when cô Hà says go | Anything reaching the class | Only the test group receives messages |
+| D-22 | Vinh's Google service-account e-mail sent to cô Hà, so she shares the class file as editor (going-live step 3) | D-1, D-2 | The file is not read |
+| D-23 | cô Hiền's and cô Hà's Zalo ids in `results-import.coordinatorId` and `ownerId` (read-only on the page) | Tags on the K12 and web reminders | The reminders go to the operations group untagged |
 | D-5, D-16 | About 30 Workbook papers teachers have marked: the clean photos and the teacher's verdict per item (format in `docs/features/grading.md`) | The 98 % test (T6) | Marked pages stay drafts |
 | D-15, D-17 | The book of each class, and cô Hà's whole-book key files | Marking (T6) | Vinh asks for the key page by page |
 | D-14 | Screenshots of the K12 result list and the LINGLOT web marks page, one class each, names hidden; does each show the hand-in time? | T8, and the TAK12 scale | Marks typed by the teacher, or students' own screenshots |
@@ -50,5 +54,6 @@ reads all four layouts in use, and a class that switches needs no change in the 
 |---|---|---|
 | T-6, F-9 | AI budget: US$30 a month, US$20 of it for marking. More photos are now read (keys, tables, notebooks) | Unchanged; alert at 80 % |
 | T-2 | cô Hà in the GitHub organisation with Write access | Not added |
-| T-9 | On the dashboard, Settings, "People and roles": mark cô Hà as the owner ("quyết định cuối cùng"). Until then no answer outranks another | Nobody is the owner |
-| T-8 | On the dashboard: cô Hiền as management (`bql`), so that her "duyệt" counts (the document settles it) | She cannot approve |
+| T-9, T-8 | Settings, "People and roles": cô Hà management and owner, cô Hiền management (going-live step 1) | Nobody is the owner; cô Hiền cannot approve |
+| T-10 | Feature modes for the pilot: a week of drafts, then the order on the going-live page; `monthly-report` off | All class features in drafts; `monthly-report` in automatic |
+| T-11 | After the draft week: compare the drafts with what the teachers really did, before switching anything on | – |

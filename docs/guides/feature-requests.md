@@ -27,17 +27,11 @@ Some things you **can do yourself right away** on the dashboard, without asking 
 2. The bot recognises a new style of Zalo group name.
 3. Changing how the bot limits messages or how approvals work: this is the "core", and the assistant will stop and ask Tri.
 
-## What the bot already does (Phase 1)
+## What the bot already does
 
-Before asking for more, check whether the bot already does it. The five Phase 1 features (how to switch them on: [Using Linglot every day](daily-use.md), section "Phase 1: the weekly rhythm"):
+Before asking for more, check whether the bot already does it: [Using Linglot every day](daily-use.md) tells what Vinh does in each group, and its section "Vinh's week" lists every fixed time. Much is only a setting: reminder and table times are changed on the **Settings** page under "Change settings"; who teaches a class, which group belongs to which class and which families were told are told to Vinh in the operations group.
 
-- **Class timetables**: lesson times, start date, breaks, GV, TA, Zoom link, the class spreadsheet. Changed with commands in the control group, no assistant needed.
-- **Staff and heads of level**: who heads a level, who is staff, working hours. Changed with commands.
-- **Teacher checks**: reminds the GV about the Zoom link and the lesson report, alerts the management when it is close.
-- **Weekly plan**: asks about supplementary work, drafts the plan, the GV approves, posted on Sunday morning.
-- **Homework and lesson reminders**: Saturday reminder and lesson reminders for new classes.
-
-To change the times or wording of these, or to add a new task, ask the assistant as below.
+To change the words of a message, or to add a new task, ask the assistant as below.
 
 ## One-time preparation (Tri does this)
 
