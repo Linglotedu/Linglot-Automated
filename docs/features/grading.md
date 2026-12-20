@@ -339,9 +339,8 @@ Bắt đầu ở "nháp" (shadow); cao nhất là "cần duyệt" (confirm): tro
 - **Thiếu phông chữ** (bản phát hành hỏng): tự kiểm tra (`self-test`) vẽ thử dấu đỏ có dấu tiếng Việt và báo lỗi.
 - **Chưa biết lớp dùng sách nào**: bài chờ đáp án, giáo viên được hỏi "Lớp B2.2 dùng sách nào ạ?".
 - **Bài chưa xác định là workbook** (chưa xếp vào bài tập nào): không chấm.
-- **Gửi ảnh qua Zalo**: kênh Zalo hiện chưa gửi được ảnh; tin ảnh bài cho giáo viên sẽ báo lỗi gửi cho đến khi kênh hỗ trợ
-  (tin tóm tắt và yêu cầu duyệt vẫn đi). Vì vậy **không bật "cần duyệt" trên Zalo cho đến khi kênh gửi được ảnh** (một thay
-  đổi ở lõi, `ZaloChannel.send` với `images`, việc của Tri; chưa làm): nếu không, giáo viên sẽ duyệt bài mình chưa xem.
+- **Gửi ảnh qua Zalo**: mỗi ảnh là một tin riêng trên Zalo; một ảnh thì lời nhắn nằm ngay dưới ảnh. Nếu gửi nhiều ảnh mà lỗi giữa
+  chừng, Vinh không gửi lại (tránh gửi trùng) và báo để người xem lại.
 - **Tên không rõ**: tên trùng hai bạn hay không có trong lớp thì Vinh hỏi lại cả tin, không sửa gì (không bao giờ sửa một
   nửa). Câu không có trong bài, hay có ở hai bài khác nhau, cũng hỏi lại.
 - **Giáo viên không duyệt**: nhắc 20:00 Chủ nhật, báo ban quản lý 11:00 thứ 2; yêu cầu hết hạn thì hỏi lại với mã mới.
@@ -349,7 +348,6 @@ Bắt đầu ở "nháp" (shadow); cao nhất là "cần duyệt" (confirm): tro
 - **Trình độ chưa chạy bộ chấm thử**: ở "cần duyệt" các lớp của trình độ đó chấm im lặng, giáo viên không nhận gì;
   `grading.status` nói vì sao. Chạy `grading-eval` trên máy PC với bộ chấm thử của trình độ đó.
 - **Gia đình hỏi trong nhóm lớp**: `grading.mine` không trả lời ở nhóm lớp (không nói bài của một bạn trước cả lớp).
-- **Gửi ảnh qua Zalo** (như trên): bài trả cho gia đình cũng là tin có ảnh, nên cũng chờ kênh gửi được ảnh.
 
 ## Tắt
 

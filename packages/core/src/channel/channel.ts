@@ -77,7 +77,13 @@ export type OutgoingMessage = {
   mentionIds?: string[];
 };
 
-export type SentRef = { msgId: string; cliMsgId?: string; at: Date };
+export type SentRef = {
+  msgId: string;
+  cliMsgId?: string;
+  at: Date;
+  /** The other messages the same send became (several pictures): recorded as the account's own, never read as a person typing. */
+  also?: string[];
+};
 
 export type ChannelStatus = {
   connected: boolean;

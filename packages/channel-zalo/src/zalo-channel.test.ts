@@ -927,11 +927,51 @@ describe("send", () => {
     for (const m of sent.mentions) expect(sent.msg.slice(m.pos, m.pos + m.len)).toBe(m.uid === "9002002" ? "@Cô Lan Anh" : "@Bé Minh Khôi");
   });
 
-  it("throws NotSupportedError for images and files", async () => {
+  it("throws NotSupportedError for files", async () => {
     const c = await ready();
-    await expect(c.send({ threadId: "t", threadKind: "group", images: ["a.png"] })).rejects.toBeInstanceOf(NotSupportedError);
     await expect(c.send({ threadId: "t", threadKind: "group", text: "x", files: ["a.pdf"] })).rejects.toBeInstanceOf(NotSupportedError);
     expect(stub.calls.sendMessage).toHaveLength(0);
+  });
+
+  describe("pictures", () => {
+    /** A PNG header of 40 x 30: enough for the size, the stub never decodes it. */
+    const png = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), Buffer.from([0, 0, 0, 40, 0, 0, 0, 30])]);
+    let dir: string;
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "linglot-img-"));
+      for (const n of ["p1.png", "p2.png"]) writeFileSync(join(dir, n), png);
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+    it("sends one picture with its text as the caption, in one message", async () => {
+      const c = await ready();
+      stub.sendImpl = () => Promise.resolve({ message: null, attachment: [{ msgId: 71 }] });
+      const ref = await c.send({ threadId: "t", threadKind: "group", text: "Bài của con ạ", images: [join(dir, "p1.png")] });
+      expect(ref.msgId).toBe("71");
+      expect(ref.also).toBeUndefined();
+      const sent = stub.calls.sendMessage[0]?.[0] as { msg: string; attachments: { filename: string; metadata: object }[] };
+      expect(sent.msg).toBe("Bài của con ạ");
+      expect(sent.attachments).toMatchObject([{ filename: "p1.png", metadata: { totalSize: 24, width: 40, height: 30 } }]);
+    });
+
+    it("names every message several pictures became, and never asks for a retry when one of them failed", async () => {
+      const c = await ready();
+      const images = [join(dir, "p1.png"), join(dir, "p2.png")];
+      stub.sendImpl = () => Promise.resolve({ message: { msgId: 80 }, attachment: [{ msgId: 81 }, { msgId: 82 }] });
+      expect(await c.send({ threadId: "t", threadKind: "group", text: "x", images })).toMatchObject({ msgId: "80", also: ["81", "82"] });
+      stub.sendImpl = () => Promise.reject(Object.assign(new Error("connect"), { code: "ECONNREFUSED" }));
+      await expect(c.send({ threadId: "t", threadKind: "group", text: "x", images })).rejects.toMatchObject({ maybeSent: true });
+      await expect(c.send({ threadId: "t", threadKind: "group", text: "x", images: images.slice(0, 1) })).rejects.toMatchObject({ maybeSent: false });
+    });
+
+    it("sends nothing when a picture is missing or is not a picture", async () => {
+      const c = await ready();
+      writeFileSync(join(dir, "bad.png"), "not a picture");
+      for (const f of ["gone.png", "bad.png", "a.gif"]) {
+        await expect(c.send({ threadId: "t", threadKind: "group", text: "x", images: [join(dir, "p1.png"), join(dir, f)] }), f).rejects.toMatchObject({ maybeSent: false });
+      }
+      expect(stub.calls.sendMessage).toHaveLength(0);
+    });
   });
 
   it("classifies errors: not connected and validation are maybeSent false", async () => {

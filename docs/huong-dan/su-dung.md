@@ -584,7 +584,6 @@ Giai đoạn 3 cho Vinh chấm bài Workbook như một trợ giảng cẩn th�
 
 ### Trước khi bật
 
-- **Kênh Zalo phải gửi được ảnh.** Hiện kênh Zalo chưa gửi được ảnh, nên **chưa đưa "Chấm bài workbook" lên mức cần duyệt** trên máy thật: GV sẽ phải duyệt bài mình chưa thấy. Tri báo khi kênh đã gửi được ảnh.
 - **Chạy bộ chấm thử của từng trình độ** (trên máy PC, việc của Tri): khoảng 30 trang bài thầy cô đã tự chấm cho mỗi trình độ. Trình độ nào chưa đạt (khớp ít nhất 95 % số câu trên ít nhất 30 trang) thì ở mức cần duyệt Vinh vẫn chấm nhưng **chấm thử, im lặng**: GV và gia đình không nhận gì. Hỏi "B2.2 chấm xong chưa?" thì Vinh nói trình độ đó đang chấm thử và vì sao.
 - **Sách của từng lớp và đáp án.** Mỗi lớp cần biết dùng sách nào (Vinh tự hỏi GV) và có đáp án các trang được giao. Tên bài tập trong kế hoạch tuần nên ghi trang ("Workbook trang 24").
 - **Nhóm riêng của gia đình đã xác nhận**, như Giai đoạn 2: bạn chưa có nhóm đã xác nhận thì chỉ ghi điểm, không gửi bài.
@@ -616,6 +615,24 @@ Mỗi lần GV sửa khác Vinh được ghi lại để đo độ chính xác. 
 - **Tự động** (chỉ "Đáp án để chấm bài"): bản đọc lại đi thật, GV trả lời "ok" là lưu.
 
 Muốn dừng chấm bài: đưa "Chấm bài workbook" về **tắt** ở trang Tính năng. Bài đã chấm vẫn giữ.
+
+## Giai đoạn 4: theo dõi học viên và báo cáo
+
+Phần này dành cho ban quản lý và giáo viên. Phụ huynh và học viên không bao giờ thấy cờ theo dõi, danh sách việc chưa làm đúng
+quy chế hay báo cáo tháng. Vinh chỉ nêu sự việc kèm ngày và điều trong quy chế, không xếp loại ai và không tính tiền.
+
+| Việc | Vinh tự làm | Hỏi Vinh, ví dụ |
+|---|---|---|
+| **Học viên cần để ý** | Báo ngay GV và ban quản lý khi một bạn vắng 2 trong 4 buổi gần nhất, thiếu bài 2 tuần, hoặc điểm giảm 3 tuần liền | "Lớp chị có bạn nào đáng lo không?", "Minh dạo này thế nào?", "Chị nhắc Minh rồi" |
+| **Lượt chấm tay và học viên mới** | Sáng thứ 2 báo GV tuần này tự chấm bài bạn nào; hai tuần đầu báo tình hình bạn mới | "Tuần này chị chấm bài bạn nào?", "Lớp chị có bạn mới nào không?" |
+| **Thi giữa kỳ, cuối kỳ** | Báo GV trước 2 buổi; sau 3 ngày nhắc một lần nếu còn thiếu điểm | "B2.2 khi nào thi giữa kỳ?", "Lớp nào chưa nhập điểm thi?" |
+| **Việc chưa làm đúng quy chế** | 9:00 thứ 2 gửi một danh sách đánh số vào nhóm điều hành | "Tháng này GV nào trễ báo cáo nhiều?", "Xác nhận 1, 3; bỏ 2 vì mất điện" |
+| **Ghi nhớ** | Dùng câu trả lời đã ghi nhớ trước khi chuyển cho người khác | "Ghi nhớ: lớp B2.2 nghỉ Tết từ 10/2" |
+| **Báo cáo tháng** | 8:00 ngày mùng 1 gửi vào nhóm điều hành | "Báo cáo tháng 11" |
+
+Học viên cần để ý, lượt chấm tay và lịch thi bắt đầu ở mức "nháp". Danh sách việc chưa làm đúng quy chế, ghi nhớ và báo cáo
+tháng chỉ gửi cho ban quản lý nên chạy ngay. Điều học phí, hoàn tiền, nhân sự và khiếu nại đã ghi nhớ thì Vinh không bao giờ
+nói với phụ huynh.
 
 ## Khi có gì lạ
 

@@ -1,0 +1,1 @@
+I have dropped note no. {{id}}: “{{text}}”. I will no longer answer from it. To save it again, say “remember: <what>”.

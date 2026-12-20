@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { NoteStore } from "../../src/domain/notes.js";
 import { ClassStore, createLinglotPack, ScoreStore, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { familyQaMigrations } from "./migrations.js";
 
@@ -186,6 +187,25 @@ describe("the other family reads", () => {
       const out = await ask(t, "schedule.next", who, where);
       expect(out.messageVi).toBe("Dạ lớp B2.2 học thứ 5, 24/12 lúc 20:00 ạ.");
     }
+  });
+});
+
+describe("answers from the management's notes (Phase 4)", () => {
+  it("answers a class question from a note of the class's level only, never another level's or a fee note, and drops a reply that adds a date", async () => {
+    const { t } = await start();
+    const notes = new NoteStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    notes.add({ text: "Khối B1 nghỉ Tết từ 1/2 đến 8/2", scope: { level: "B1" }, audience: "family", by: "bql-co-ha" });
+    notes.add({ text: "Khối B2 nghỉ Tết từ 25/1 đến 5/2", scope: { level: "B2" }, audience: "family", by: "bql-co-ha" });
+    notes.add({ text: "Học phí kỳ sau đóng trước 10/1", scope: {}, audience: "family", by: "bql-co-ha" });
+    t.ai.reply((i) => (i.text ?? "").startsWith("NOTES:"), { choice: "1", confidence: 0.95 });
+    // The writer adds an end date the note does not hold: the template quoting the note is sent instead.
+    t.ai.reply(isCompose, { vi: "Dạ khối B2 nghỉ Tết từ 25/1 đến 6/2 ạ.", en: "B2 classes are off for Tết from 25/1 to 6/2." });
+    const out = await ask(t, "schedule.next", PARENT_HIEN, PG_HIEN, { question: "Tết các con nghỉ đến bao giờ ạ?" });
+    expect(out.messageVi).toBe("Dạ {{me}} gửi {{you}} thông tin của trung tâm: “Khối B2 nghỉ Tết từ 25/1 đến 5/2” ạ.");
+    const offered = t.ai.calls.find((c) => (c.input.text ?? "").startsWith("NOTES:"))?.input.text ?? "";
+    expect(offered).toContain("1. Khối B2 nghỉ Tết");
+    expect(offered).not.toContain("Khối B1");
+    expect(offered).not.toContain("Học phí");
   });
 });
 

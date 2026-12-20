@@ -1,0 +1,10 @@
+{
+  "head": { "vi": "Việc chưa làm đúng quy chế trong tháng 12/2026: 2 việc (đã xác nhận 0, chờ 2, đã bỏ 0).", "en": "Lapses in month 12/2026: 2 items (confirmed 0, pending 2, dismissed 0)." },
+  "lines": [
+    { "vi": "Cô Lan (2 việc):", "en": "Cô Lan (2 items):" },
+    { "vi": "  1. báo cáo muộn, 17/12: Điều 22: Gửi báo cáo buổi học muộn. Báo cáo nhận lúc 09:10 18/12", "en": "  1. report late, 17/12 (Điều 22): Report received at 09:10 on 18/12" },
+    { "vi": "  2. link Zoom muộn, 18/12: Điều 22: Gửi link Zoom muộn. Chưa có link lúc 19:45 18/12", "en": "  2. Zoom link late, 18/12 (Điều 22): No lesson link at 19:45 on 18/12" }
+  ],
+  "more": { "vi": "", "en": "" },
+  "hint": { "vi": "Trả lời “xác nhận 1, 3; bỏ 2 vì <lý do>” để ghi lại. {{Me}} chỉ ghi sự việc, không tính tiền.", "en": "Reply “confirm 1, 3; dismiss 2 because <reason>” to record. I only record what happened, never an amount." }
+}

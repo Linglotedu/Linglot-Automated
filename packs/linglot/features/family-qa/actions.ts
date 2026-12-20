@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, biText, defineAction, isoWeekVn, replyKindsOf, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type PermissionRule, type PipelineSettings, type ToneAudience } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
+import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
 import { levelOf } from "../../src/domain/classes.js";
 import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
 import type { StudentRecord } from "../../src/students.js";
@@ -105,6 +106,12 @@ async function aboutClass(actx: ActionCtx, a: FamilyArgs, build: (ctx: Ctx, clas
   const place: Place = placeOf(ctx, r);
   const classId = classOfPlace(place);
   if (classId === undefined || place.kind === "other") return isStaff(ctx, r.zaloId) ? biMessage(ASK_STAFF_FORM) : {};
+  // A note the management saved for this class, its level or the centre ("lớp B2 nghỉ Tết từ 25/1 đến 5/2") answers first:
+  // it is the centre's own word on the matter. Only family notes in scope and not expired; none matching: the tool's facts.
+  if (a.question !== undefined && a.question.trim() !== "") {
+    const fromNote = await familyAnswerFromNotes(ctx, { question: a.question, classId, audience: place.audience, zaloId: r.zaloId, feature: FEATURE_ID });
+    if (fromNote) return biMessage(fromNote.reply);
+  }
   const out = build(ctx, classId);
   if (!("template" in out)) return biMessage(out);
   return biMessage(await composed(ctx, out, place.audience, r.zaloId, a.question));
