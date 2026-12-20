@@ -1,6 +1,7 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
 import { readNotes } from "./corrections.js";
 import { sweepPages, tick, type Ctx } from "./engine.js";
+import { tellReviewGate } from "./gate.js";
 import { returnTick } from "./returns.js";
 import { reviewTick } from "./review.js";
 
@@ -34,6 +35,16 @@ export const gradingJobs: JobDef[] = [
     catchUpMinutes: 2,
     run(c: FeatureCtx<unknown>) {
       return returnTick(c as Ctx);
+    },
+  },
+  {
+    // Once a day: a level that first reached the §5.1 accuracy gate over four weeks is told to BQL (reported, never acted on).
+    id: "accuracy",
+    schedule: () => ({ cron: "30 7 * * *" }),
+    catchUpMinutes: 12 * 60,
+    run(c: FeatureCtx<unknown>) {
+      tellReviewGate(c as Ctx);
+      return Promise.resolve();
     },
   },
   {

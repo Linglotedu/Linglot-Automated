@@ -7,6 +7,8 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 // Pieces of the patterns, on folded text (no diacritics, lower case). Every pattern looks at a bounded message only.
 /** A class code, as a named group. */
 const CLS = String.raw`(?<cls>[abc][12]\.\d{1,3}|ie\s?\d{1,3})`;
+/** A level, as a named group. */
+const LEVEL = String.raw`(?<level>a2|b1|b2|c1|ielts)`;
 const classOf = (m: RegExpMatchArray): { classId?: string } => (m.groups?.cls === undefined ? {} : { classId: m.groups.cls.toUpperCase().replace(/\s+/gu, "") });
 /** Who is speaking, as people write it to Vinh. */
 const ME = String.raw`(?:em|chi|anh|co|thay|toi|minh)`;
@@ -147,5 +149,21 @@ export const gradingIntents: RuleIntent[] = [
     example: { vi: "<lớp> chấm xong chưa", en: "grading status <class>" },
     triggers: ["cham bai den dau", "grading status"],
     command: (a) => (a.classId === undefined ? { vi: "chấm bài đến đâu rồi", en: "grading status" } : { vi: `${str(a.classId)} chấm xong chưa`, en: `grading status ${str(a.classId)}` }),
+  },
+  {
+    // "Chấm bài có chính xác không?", "độ chính xác chấm bài B2", "grading accuracy".
+    action: "grading.accuracy",
+    feature: FEATURE_ID,
+    patterns: [
+      capped(80, String.raw`(?:vinh\s+)?cham\s+bai(?:\s+(?:co|da|tuan nay))?\s+chinh\s+xac\s+(?:khong|chua|den dau)(?:\s+(?:em|a|nhi|vay))*[\s?.!]*$`),
+      capped(80, String.raw`do\s+chinh\s+xac(?:\s+(?:cua\s+)?(?:cham\s+bai|bai\s+cham))?(?:\s+(?:trinh do\s+)?${LEVEL})?(?:\s+(?:the nao|ra sao))?(?:\s+(?:em|a|nhi|vay))*[\s?.!]*$`),
+      capped(80, String.raw`grading\s+accuracy(?:\s+(?:of\s+|for\s+)?${LEVEL})?[\s?.!]*$`),
+    ],
+    args: (m) => ({ ...(m.groups?.level === undefined ? {} : { level: m.groups.level === "ielts" ? "IELTS" : m.groups.level.toUpperCase() }), nonce: randomUUID() }),
+    guess: () => ({ nonce: randomUUID() }),
+    label: { vi: "Độ chính xác chấm bài", en: "Grading accuracy" },
+    example: { vi: "chấm bài có chính xác không", en: "grading accuracy" },
+    triggers: ["do chinh xac cham bai", "grading accuracy"],
+    command: (a) => (a.level === undefined ? { vi: "độ chính xác chấm bài", en: "grading accuracy" } : { vi: `độ chính xác chấm bài ${str(a.level)}`, en: `grading accuracy ${str(a.level)}` }),
   },
 ];

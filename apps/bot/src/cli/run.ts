@@ -7,6 +7,7 @@ import type { Command, Flags } from "./common.js";
 import { doctor } from "./doctor.js";
 import type { CliEnv } from "./env.js";
 import { features } from "./features.js";
+import { gradingEval } from "./grading-eval.js";
 import { migrateCommand } from "./migrate.js";
 import { selfTestCommand } from "./self-test.js";
 import { settings } from "./settings.js";
@@ -14,7 +15,7 @@ import { simulate } from "./simulate.js";
 import { start } from "./start.js";
 
 const COMMANDS: Record<string, Command> = {
-  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings,
+  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings, "grading-eval": gradingEval,
 };
 
 export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
@@ -29,6 +30,8 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   simulate [--days <N>]                                           mô phỏng tuần Phase 0 trên kênh giả (N từ 1 đến 7)
   simulate --phase 1 [--weeks 1|2]                                mô phỏng ngắn Giai đoạn 1 trên kênh giả
   simulate --phase 2 [--weeks 1-4]                                mô phỏng tháng Giai đoạn 2 trên kênh giả (3 lớp)
+  simulate --phase 3 [--weeks 1|2]                                mô phỏng chấm bài Giai đoạn 3 trên kênh giả (2 lớp)
+  grading-eval --folder <thư mục>                                 chạy bộ chấm thử, ghi kết quả từng trình độ (tốn phí AI)
   settings reset <phạm vi.đường dẫn> [--class <lớp>]              bỏ giá trị riêng của một cài đặt (cho Tri)
   admin set-password                                              đặt mật khẩu Bảng điều khiển (gõ trên máy này)
   admin reset-password                                            in mã một lần để đặt lại mật khẩu (quên mật khẩu)
@@ -55,6 +58,7 @@ export async function runCli(argv: string[], env: CliEnv): Promise<number> {
         phase: { type: "string" },
         weeks: { type: "string" },
         class: { type: "string" },
+        folder: { type: "string" },
         help: { type: "boolean", short: "h" },
       },
     });

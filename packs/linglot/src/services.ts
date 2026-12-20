@@ -1,5 +1,6 @@
 import { PERSONA_SCOPE, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type PersonaSettings, type Platform } from "@linglot/core";
 import { Composer } from "./conversation/compose.js";
+import { GradingAccuracy } from "./domain/accuracy.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
 import { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
@@ -50,6 +51,8 @@ export type LinglotServices = {
   gradings: GradingStore;
   /** The student the GV grades by hand each week (read only; Phase 4's gv-rotation fills it). */
   rotation: GvRotation;
+  /** How well the bot grades: per level, the GV's agreement over four weeks and the eval set's result (the level gate). */
+  accuracy: GradingAccuracy;
   /** Replies to families written from a tool's facts and checked against them (the template when the writer invents). */
   conversation: Composer;
   /** The class spreadsheets: block-only writes, kept human edits, drafts in shadow, a retry queue (feature design §3.7). */
@@ -198,6 +201,9 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const sheetsPort = o.sheets ?? new GoogleSheetsClient({ token: () => sheetsAuth.token(), fetch: platform.fetch });
   const alert = (e: AlertEvent): void => fire(platform.events.emit("alert.raised", e));
   const reads = new DigestReads({ db: platform.db });
+  const scores = new ScoreStore({ db: platform.db, clock: platform.clock, emit });
+  const gradings = new GradingStore({ db: platform.db, clock: platform.clock, emit });
+  const rotation = new GvRotation(platform.db);
   return {
     students: new StudentStore(platform.db, platform.clock),
     roster,
@@ -208,12 +214,13 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
     families: new Families({ db: platform.db, clock: platform.clock, directory: platform.directory }),
     submissions: new SubmissionStore({ db: platform.db, clock: platform.clock, emit, times: (classId) => weekTimesOf(platform, classId) }),
-    scores: new ScoreStore({ db: platform.db, clock: platform.clock, emit }),
+    scores,
     notices: new NoticeStore({ db: platform.db, emit }),
     keys: new AnswerKeyStore({ db: platform.db, clock: platform.clock, emit }),
     books: new ClassBooks({ db: platform.db, clock: platform.clock, configured: () => configuredBooks(platform) }),
-    gradings: new GradingStore({ db: platform.db, clock: platform.clock, emit }),
-    rotation: new GvRotation(platform.db),
+    gradings,
+    rotation,
+    accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings, scores, rotation }),
     conversation: new Composer({ ai: platform.ai, persona: () => platform.settings.effective<PersonaSettings>(PERSONA_SCOPE), log: platform.log }),
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },

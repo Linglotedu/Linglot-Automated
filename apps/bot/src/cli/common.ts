@@ -19,6 +19,7 @@ export type Flags = {
   phase?: string;
   weeks?: string;
   class?: string;
+  folder?: string;
 };
 
 export type CommandArgs = { flags: Flags; positionals: string[]; dataDir: string };

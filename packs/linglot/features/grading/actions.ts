@@ -2,11 +2,13 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, biText, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
+import { LEVELS, levelOf } from "../../src/domain/classes.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import { resolveName } from "../../src/matching.js";
 import { APPLY_ACTION, applyArgs, applyOps, applyText, boundGrading, classesFor, correctRequest, mayAct, maySee, oneRequest, quietPlace, type ApplyArgs, type Who } from "./corrections.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
 import { audienceOf, mineAnswer, tellGvUnsent } from "./family.js";
+import { accuracyLines, draftingReason, isSilent } from "./gate.js";
 import { approveNow, BATCH_ACTION, nameOf, roundsOf, sendPages, waitingLine, weekSpan } from "./review.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -325,7 +327,8 @@ function statusLine(ctx: Ctx, classId: string, week: string): Bi {
   const span = weekSpan(week);
   const waiting = waitingLine(ctx, classId);
   const review = drafts.filter((g) => sent.has(g.id)).length;
-  const notSent = drafts.length - review;
+  const silent = drafts.filter((g) => !sent.has(g.id) && isSilent(ctx, g.batchId)).length;
+  const notSent = drafts.length - review - silent;
   const vi = [`${classId} (tuần ${span.from}–${span.to}): ${all.length} bài đã chấm`];
   const en = [`${classId} (${span.from}–${span.to}): ${all.length} graded`];
   if (review > 0) {
@@ -335,6 +338,10 @@ function statusLine(ctx: Ctx, classId: string, week: string): Bi {
   if (notSent > 0) {
     vi.push(`${notSent} chưa gửi giáo viên (gửi lúc chấm xong lượt)`);
     en.push(`${notSent} not sent to the GV yet`);
+  }
+  if (silent > 0) {
+    vi.push(`${silent} chấm thử lúc trình độ chưa đạt bộ chấm thử, không gửi giáo viên`);
+    en.push(`${silent} graded silently while the level was drafting, not sent to the GV`);
   }
   vi.push(`${n("approved")} đã duyệt`, `${n("returned")} đã gửi lại học sinh`);
   en.push(`${n("approved")} approved`, `${n("returned")} returned`);
@@ -358,7 +365,8 @@ function statusRun(actx: ActionCtx, a: StatusArgs): Promise<ActionResult> {
   const thisWeek = isoWeekVn(now);
   const lines = classes.flatMap((c) => {
     const weeks = [...new Set([...ctx.pack.gradings.openBatches(c).map((b) => b.isoWeek), thisWeek])].sort();
-    return weeks.map((w) => statusLine(ctx, c, w));
+    const why = draftingReason(ctx, c);
+    return [...weeks.map((w) => statusLine(ctx, c, w)), ...(why === undefined ? [] : [why])];
   });
   return Promise.resolve(biMessage({ vi: ["Chấm bài workbook:", ...lines.map((l) => `- ${l.vi}`)].join("\n"), en: ["Workbook grading:", ...lines.map((l) => `- ${l.en}`)].join("\n") }));
 }
@@ -383,6 +391,58 @@ export const statusAction = defineAction({
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run: statusRun,
+});
+
+// --- grading.accuracy -------------------------------------------------------------------------------------------------------------
+
+const accuracyArgs = z.object({ level: z.enum(["A2", "B1", "B2", "C1", "IELTS"]).optional(), nonce });
+type AccuracyArgs = z.infer<typeof accuracyArgs>;
+
+/**
+ * The levels a person may read the accuracy of: every level for the admin page, BQL, admin or an unscoped chuyên môn; for a
+ * chuyên môn scoped to a level or a class, that level only.
+ */
+function accuracyLevels(ctx: Ctx, r: Requester): Set<string> | undefined | "none" {
+  if (r.kind === "admin-page") return undefined;
+  if (r.kind !== "person") return "none";
+  const roles = ctx.directory.rolesOf(r.zaloId).filter((x) => ["admin", "bql", "chuyen_mon"].includes(x.role));
+  if (roles.some((x) => x.classId === undefined)) return undefined;
+  const levels = new Set(roles.map((x) => (x.classId === undefined ? undefined : (levelOf(x.classId) ?? (LEVELS as readonly string[]).find((l) => l === x.classId)))).filter((l): l is string => l !== undefined));
+  return levels.size === 0 ? "none" : levels;
+}
+
+function accuracyRun(actx: ActionCtx, a: AccuracyArgs): Promise<ActionResult> {
+  const ctx = needCtx(actx);
+  const may = accuracyLevels(ctx, actx.requester);
+  if (may === "none" || (a.level !== undefined && may !== undefined && !may.has(a.level))) {
+    return Promise.resolve(biMessage({ vi: "{{Me}} chỉ báo độ chính xác chấm bài của trình độ {{you}} phụ trách.", en: "I only report grading accuracy for the levels you look after." }));
+  }
+  const only = a.level !== undefined ? new Set([a.level]) : may;
+  const lines = accuracyLines(ctx, only);
+  if (lines.length === 0) return Promise.resolve(biMessage({ vi: "Chưa có trình độ nào {{me}} chấm bài.", en: "I grade no level yet." }));
+  return Promise.resolve(
+    biMessage({ vi: ["Độ chính xác chấm bài (giáo viên vẫn duyệt mọi lượt):", ...lines.map((l) => `- ${l.vi}`)].join("\n"), en: ["Grading accuracy (the GV still approves every batch):", ...lines.map((l) => `- ${l.en}`)].join("\n") }),
+  );
+}
+
+export const accuracyAction = defineAction({
+  id: "grading.accuracy",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Chấm bài có chính xác không: theo từng trình độ, 4 tuần qua giáo viên giữ nguyên bao nhiêu phần trăm số câu {{me}} chấm và bao nhiêu phần trăm số bài điểm lệch không quá 0,25; bộ chấm thử đã đạt chưa (chưa đạt thì trình độ đó chỉ chấm thử, không gửi giáo viên); đã đạt ngưỡng §5.1 chưa. Chỉ đọc; ban quản lý và chuyên môn. level (không bắt buộc): A2, B1, B2, C1 hoặc IELTS.",
+    en: "Is grading accurate: per level, the share of my item verdicts the GV kept in the last four weeks and the share of scores within 0.25; whether the eval set passed (until it does the level is graded silently, nothing to the GV); whether the §5.1 gate is reached. Read-only; the management and chuyên môn. level (optional): A2, B1, B2, C1 or IELTS.",
+  },
+  examples: [
+    { vi: "Chấm bài có chính xác không?", en: "Is the grading accurate?" },
+    { vi: "độ chính xác chấm bài B2", en: "grading accuracy B2" },
+  ],
+  readOnly: true,
+  reach: "read",
+  args: accuracyArgs,
+  permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)"],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run: accuracyRun,
 });
 
 // --- grading.mine ----------------------------------------------------------------------------------------------------------------
@@ -449,4 +509,4 @@ export const mineAction = defineAction({
   run: mineRun,
 });
 
-export const gradingActions: AnyActionDef[] = [batchAction, applyAction, approveAction, correctAction, commentAction, holdAction, regradeAction, showAction, statusAction, mineAction];
+export const gradingActions: AnyActionDef[] = [batchAction, applyAction, approveAction, correctAction, commentAction, holdAction, regradeAction, showAction, statusAction, accuracyAction, mineAction];

@@ -573,6 +573,50 @@ Thầy cô hỏi Vinh bằng lời tự nhiên, qua tin nhắn riêng: "B2.2 ai 
 
 Muốn dừng ngay mọi tin cho gia đình: tắt công tắc trả lời gia đình (Cài đặt), hoặc gõ `dừng gửi` trong nhóm điều hành để dừng mọi tin bot đang gửi.
 
+## Giai đoạn 3: chấm bài
+
+Giai đoạn 3 cho Vinh chấm bài Workbook như một trợ giảng cẩn thận, ở các lớp có trợ giảng là Vinh: giữ đáp án của từng trang sách (giáo viên gửi một lần), đọc ảnh bài học viên, chấm bằng máy theo đáp án, viết một nhận xét ngắn, đánh dấu đỏ trên ảnh, rồi đưa cả lượt bài cho GV của lớp duyệt. **Không bài nào về học viên khi GV chưa duyệt**, trong suốt giai đoạn này. Hai tính năng mới cài đều ở mức **nháp**. Tên và lớp trong ví dụ là tên bịa.
+
+| Tính năng (tên trên trang Tính năng) | Làm gì |
+|---|---|
+| **Đáp án để chấm bài** | GV gửi ảnh trang đáp án trong sách giáo viên ("Đáp án trang 24 sách B2 nhé") hoặc gõ đáp án; Vinh đọc lại thành danh sách đánh số, GV trả lời "ok" thì lưu. Mọi lớp học cùng sách dùng chung. Trang còn thiếu đáp án thì Vinh hỏi GV mỗi ngày một tin. |
+| **Chấm bài workbook** | Chấm bài Workbook học viên gửi; 08:00 Chủ nhật gửi GV cả lượt bài của tuần (một tin tóm tắt rồi ảnh bài đã đánh dấu); GV sửa và duyệt; duyệt xong Vinh gửi bài kèm điểm và nhận xét vào nhóm riêng của gia đình và ghi điểm cho thống kê thứ 2. |
+
+### Trước khi bật
+
+- **Kênh Zalo phải gửi được ảnh.** Hiện kênh Zalo chưa gửi được ảnh, nên **chưa đưa "Chấm bài workbook" lên mức cần duyệt** trên máy thật: GV sẽ phải duyệt bài mình chưa thấy. Tri báo khi kênh đã gửi được ảnh.
+- **Chạy bộ chấm thử của từng trình độ** (trên máy PC, việc của Tri): khoảng 30 trang bài thầy cô đã tự chấm cho mỗi trình độ. Trình độ nào chưa đạt (khớp ít nhất 95 % số câu trên ít nhất 30 trang) thì ở mức cần duyệt Vinh vẫn chấm nhưng **chấm thử, im lặng**: GV và gia đình không nhận gì. Hỏi "B2.2 chấm xong chưa?" thì Vinh nói trình độ đó đang chấm thử và vì sao.
+- **Sách của từng lớp và đáp án.** Mỗi lớp cần biết dùng sách nào (Vinh tự hỏi GV) và có đáp án các trang được giao. Tên bài tập trong kế hoạch tuần nên ghi trang ("Workbook trang 24").
+- **Nhóm riêng của gia đình đã xác nhận**, như Giai đoạn 2: bạn chưa có nhóm đã xác nhận thì chỉ ghi điểm, không gửi bài.
+
+### GV thêm đáp án thế nào
+
+Nhắn riêng cho Vinh ảnh trang đáp án và câu "Đáp án trang 24 sách B2 nhé" (hoặc gõ: "đáp án trang 24 bài 1: 1 went, 2 saw/seen"). Vinh gửi lại danh sách đánh số: đúng thì trả lời **"ok"**; sai một câu thì nhắn "bài 1 câu 3 là has gone" rồi "ok". Đáp án đã lưu sửa được: "Bài 3 câu 2 chấp nhận cả 'has gone'", "bỏ câu 4, không tính"; Vinh đọc lại trước khi sửa, và bài đang chờ duyệt của trang đó được chấm lại.
+
+### GV duyệt và sửa bài chấm thế nào
+
+1. **Chủ nhật 08:00**: Vinh nhắn riêng GV một tin tóm tắt lượt bài của lớp (mã #A): từng bạn, điểm, số câu Vinh đọc chưa chắc, bài nộp muộn, bạn nào còn chờ đáp án. Sau đó là ảnh bài của từng bạn, đánh dấu đỏ, câu chưa chắc có dấu **?**.
+2. Đúng hết thì trả lời **"ok"** (kèm mã nếu có hai lớp đang chờ). Câu chưa chắc phải được quyết, hoặc trả lời **"ok hết"** để tính theo cách Vinh đọc. Câu chưa chắc không bao giờ bị tính sai.
+3. Muốn sửa, nhắn bình thường: "Minh câu 3 đúng, câu 5 sai; An 8,5", "An câu 5 sai, đáp án là went", "Nhận xét của Minh: chữ đẹp hơn rồi, cố lên", "Bài Minh để chị chấm tay", "chấm lại bài của Hà", "cho chị xem bài của Hà". Trả lời thẳng vào ảnh bài của bạn nào thì không cần ghi tên. Vinh đọc lại với điểm mới, trả lời "ok" mới sửa.
+4. Bài nộp muộn chấm xong thì 18:00 gửi thêm một lượt. 20:00 Chủ nhật chưa duyệt thì Vinh nhắc; 11:00 thứ 2 vẫn chưa thì ban quản lý được báo và duyệt thay được ("duyệt bài chấm lớp B2.2").
+
+Mỗi lần GV sửa khác Vinh được ghi lại để đo độ chính xác. Ban quản lý, chuyên môn hỏi "Chấm bài có chính xác không?" thì Vinh trả lời theo từng trình độ: 4 tuần qua GV giữ nguyên bao nhiêu phần trăm số câu, bao nhiêu phần trăm số bài điểm lệch không quá 0,25, bộ chấm thử đạt chưa. Sáng thứ 2, tin buổi sáng có mục "Chấm bài" với các số này. Trong giai đoạn này GV vẫn duyệt mọi lượt, kể cả khi đã rất chính xác.
+
+### Phụ huynh và học viên thấy gì với bài chấm
+
+- **Khi nộp bài**: như Giai đoạn 2 (một 👍). Ảnh mờ, tối quá thì một câu nhờ chụp lại.
+- **Sau khi GV duyệt** (ban đêm thì sáng hôm sau), trong nhóm riêng của gia đình: ảnh bài đánh dấu đỏ kèm "Em gửi bài Workbook tuần này cô đã chấm nhé: 8,5/10." và nhận xét của cô.
+- **Khi hỏi** trong nhóm riêng: "Bài workbook tuần này em được mấy điểm?" thì Vinh nói điểm và nhận xét nếu bài đã gửi về; chưa thì "cô đang chấm, xong em gửi em nhé". "Sao câu 3 em sai ạ?" thì Vinh nói em đã viết gì và, chỉ khi câu đó sai trong bài đã gửi về, đáp án đúng. Bài chưa gửi về thì không bao giờ có đáp án; hỏi về bạn khác thì Vinh không nói.
+- **Khi nói chấm sai** ("Cô chấm nhầm câu 5 của cháu rồi ạ"): Vinh trả lời một câu và GV nhận trang bài đó; GV sửa thì gia đình nhận lại bài đã sửa.
+
+### Mỗi mức làm gì với tính năng giai đoạn 3
+
+- **Nháp**: chấm như thật nhưng chỉ là dữ liệu nội bộ; tin lượt bài cho GV, ảnh bài, câu cho gia đình chỉ là bản nháp ở trang Tính năng. Không lượt nào được duyệt nên không bài nào được gửi về. Đáp án: bản đọc lại chỉ là nháp, không lưu.
+- **Cần duyệt**: mức cao nhất của "Chấm bài workbook" trong giai đoạn này: bài chỉ về gia đình sau khi GV (hay ban quản lý) duyệt lượt bài. Trình độ chưa đạt bộ chấm thử thì chấm im lặng.
+- **Tự động** (chỉ "Đáp án để chấm bài"): bản đọc lại đi thật, GV trả lời "ok" là lưu.
+
+Muốn dừng chấm bài: đưa "Chấm bài workbook" về **tắt** ở trang Tính năng. Bài đã chấm vẫn giữ.
+
 ## Khi có gì lạ
 
 Xem [Khi có sự cố](su-co.md). Muốn bot làm thêm việc gì, xem [Nhờ sửa hoặc thêm tính năng cho bot](yeu-cau-tinh-nang.md).

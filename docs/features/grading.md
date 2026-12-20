@@ -18,7 +18,8 @@ từng bạn, ghi điểm cho thống kê tuần, và trả lời học sinh, ph
 - Giáo viên (GV) của lớp: nhận lượt bài chấm qua tin nhắn riêng, sửa và duyệt (xem "Lệnh"). Được báo tên các bạn đang chờ
   đáp án hay chờ ngân sách. Trợ giảng (người) của lớp sửa được như giáo viên.
 - Ban quản lý (BQL): được báo mỗi ngày một lần khi hết phần ngân sách AI tháng dành cho chấm bài; được báo 11:00 thứ 2 khi
-  lượt bài của lớp chưa được duyệt, và duyệt thay được. Chuyên môn xem được tình hình chấm bài.
+  lượt bài của lớp chưa được duyệt, và duyệt thay được. Chuyên môn xem được tình hình chấm bài. Ban quản lý và chuyên môn hỏi
+  được độ chính xác chấm bài theo trình độ (`grading.accuracy`); sáng thứ 2 tin buổi sáng có một dòng cho mỗi trình độ.
 - Chỉ chấm lớp có trợ giảng là Vinh (`ta: "bot"`). Lớp có trợ giảng là người thì trợ giảng chấm (Q-15).
 
 ## Khi nào chạy
@@ -137,7 +138,8 @@ mã ("#A12 ok").
 | "Bài Minh để chị chấm tay" | `grading.hold` | Bỏ bài khỏi lượt duyệt, không gửi bài Vinh chấm; điểm giáo viên nhập sau ("Workbook B2.2: Minh 8"). |
 | "Chấm lại bài của Hà" | `grading.regrade` | Bỏ bài chấm nháp, đọc lại ảnh từ đầu (tốn thêm chi phí AI). |
 | "Cho chị xem bài của Hà" | `grading.show` | Gửi riêng ảnh bài chấm gần nhất của bạn đó. Chỉ tìm trong lớp người hỏi được xem; lớp khác thì từ chối, không nêu tên bạn nào. |
-| "B2.2 chấm xong chưa?", "tuần này chấm bài đến đâu rồi?" | `grading.status` | Mỗi lớp: đã chấm, chờ duyệt (mã), đã duyệt, đã gửi lại, chấm tay, ai chờ đáp án hay ngân sách. Chỉ đọc; chuyên môn cũng hỏi được. |
+| "B2.2 chấm xong chưa?", "tuần này chấm bài đến đâu rồi?" | `grading.status` | Mỗi lớp: đã chấm, chờ duyệt (mã), đã duyệt, đã gửi lại, chấm tay, ai chờ đáp án hay ngân sách; trình độ đang chấm thử thì nói vì sao (xem "Độ chính xác"). Chỉ đọc; chuyên môn cũng hỏi được. |
+| "Chấm bài có chính xác không?", "độ chính xác chấm bài B2", "grading accuracy" | `grading.accuracy` | Mỗi trình độ: 4 tuần qua giáo viên giữ nguyên bao nhiêu phần trăm số câu Vinh chấm, bao nhiêu phần trăm số bài điểm lệch không quá 0,25; bộ chấm thử đạt chưa; đã đạt ngưỡng §5.1 chưa. Chỉ đọc; ban quản lý, admin, chuyên môn (chuyên môn của một trình độ chỉ thấy trình độ đó). |
 
 Học sinh, phụ huynh, trong nhóm riêng của gia đình (con lấy từ nhóm, không từ lời hỏi; nhóm lớp và nơi khác thì không trả lời):
 
@@ -256,6 +258,63 @@ viên chưa thấy: Vinh gửi lại cả lượt. Câu chưa chắc phải đư
 của giáo viên. Một "ok" chưa duyệt được vì vậy đã đóng yêu cầu cũ, nên Vinh mở lại lượt ngay với mã mới (không gửi lại ảnh) và
 nói mã đó cùng cách nhắn "duyệt bài chấm lớp B2.2"; lời nhắc 20:00 và báo cáo thứ 2 luôn ghi mã đang mở. Sau 11:00 thứ 2 ban quản lý duyệt thay được. Mọi phần sửa đều đọc lại trước, duyệt bởi chính người sửa.
 
+## Độ chính xác, chấm thử theo trình độ
+
+Thiết kế §5.1 "Accuracy loop", kế hoạch Giai đoạn 3 Task 9.
+
+- **Độ khớp với giáo viên** (`grading.accuracy`, dòng thứ 2 trong tin buổi sáng): theo từng trình độ (A2, B1, B2, C1, IELTS),
+  trên các bài được duyệt trong 4 tuần gần nhất. *Câu*: số câu Vinh tự chấm đúng/sai mà giáo viên để nguyên, chia cho số câu
+  Vinh tự chấm đúng/sai (câu "chưa chắc" và câu bỏ không phải là chấm của Vinh, không tính). *Điểm*: phần trăm số bài có điểm
+  được duyệt lệch không quá ±0,25 so với điểm đầu tiên Vinh cho. Mọi lần giáo viên sửa khác Vinh được ghi
+  (`p_linglot_disagreements`); sửa về như cũ thì xóa. Khi Giai đoạn 4 điền bạn giáo viên tự chấm trong tuần
+  (`rotation.studentOf`, Điều 7.4), bài của bạn đó không có trong lượt duyệt (giữ lại, không bao giờ gửi về) và điểm Vinh được
+  so với điểm giáo viên nhập (`scores.enter`).
+- **Chấm thử theo trình độ (cổng trình độ)**: một trình độ ở trạng thái **chấm thử** cho đến khi bộ chấm thử (D-5) của trình độ
+  đó khớp ít nhất `gate.evalItems` (95 %) số câu trên ít nhất `gate.evalPages` (30) trang. Trong lúc chấm thử, ở chế độ "cần
+  duyệt" các lớp của trình độ đó vẫn được chấm nhưng **không gửi gì cho giáo viên và gia đình**: không có lượt bài, không nhắc,
+  không báo ban quản lý, không trả bài. Lượt bài làm trong lúc chấm thử giữ im lặng mãi (bảng `f_grading_silent`), kể cả khi
+  trình độ đạt sau đó: bài đã cũ, giáo viên đã tự chấm. `grading.status` nói trình độ đang chấm thử và vì sao (chưa chạy bộ
+  chấm thử, hay chạy rồi được bao nhiêu trang, khớp bao nhiêu). Ở chế độ nháp lượt bài vẫn làm bản nháp như thường để Tri xem.
+- **Ngưỡng §5.1** (câu ≥ 97 %, điểm trong ±0,25 ở ≥ 95 % số bài, đủ 4 tuần kể từ lần duyệt đầu tiên của trình độ): khi đạt lần
+  đầu, ban quản lý được báo một lần (cảnh báo mức thông tin, 07:30 hằng ngày kiểm tra). Chỉ là báo tin: trong Giai đoạn 3 giáo
+  viên vẫn duyệt mọi lượt; bớt duyệt là việc quyết sau (T-7).
+
+### Lệnh chạy bộ chấm thử (trên máy PC)
+
+```
+node apps/bot/dist/main.js grading-eval --folder <thư mục bộ chấm thử> [--data <thư mục dữ liệu>]
+```
+
+Trên máy đã cài, chạy bằng tệp `bot.mjs` của bản đang dùng với cùng tham số. Bot có thể đang chạy. Lệnh đọc từng trang,
+chấm bằng AI tầng nhìn ảnh thật của máy (tính vào phần ngân sách chấm bài; hết thì dừng và nói), so với điểm giáo viên, in kết
+quả từng trình độ rồi ghi vào cơ sở dữ liệu (`p_linglot_grading_eval`, mỗi trình độ một dòng, lần chạy sau thay lần trước); bot
+dùng ngay. Chỉ in số: không in, ghi nhật ký hay giữ ảnh, tên hay chữ học sinh viết (trang đã làm nằm trong thư mục tạm, xóa khi
+xong). Bộ chấm thử là dữ liệu thật nên **không bao giờ đưa vào kho mã**.
+
+Mỗi trang một thư mục (tên tùy ý, lồng nhau được), trong đó một ảnh (`.jpg`, `.png`, `.webp`, `.heic`) hoặc một PDF (chỉ trang
+đầu) và tệp `truth.json` là cách giáo viên đã chấm trang đó:
+
+```json
+{
+  "level": "B2",
+  "page": 24,
+  "items": [
+    { "exercise": "1", "item": "1", "answers": ["went"], "verdict": "right" },
+    { "exercise": "1", "item": "2", "answers": ["have gone", "has gone"], "verdict": "wrong" },
+    { "exercise": "1", "item": "3", "answers": ["saw"], "verdict": "excluded" }
+  ],
+  "score": 5
+}
+```
+
+`level`: A2, B1, B2, C1 hoặc IELTS. `page`: trang sách. `items`: mỗi câu với các đáp án được chấp nhận (đáp án của trang) và
+giáo viên chấm `right` (đúng), `wrong` (sai) hay `excluded` (không tính). `score` (không bắt buộc): điểm giáo viên cho; không có
+thì tính từ các câu. Một trang hỏng (thiếu ảnh, `truth.json` sai mẫu, AI không đọc được) được báo theo số thứ tự và không tính.
+
+Kết quả in ra, ví dụ: `B2: 32 trang / pages; câu khớp / items agreed 310/320 (96.9 %); điểm lệch ≤ 0,25 / scores within 0.25
+29/32 (90.6 %); ĐẠT / PASSED`. Câu khớp: số câu Vinh chấm đúng/sai giống giáo viên, chia cho số câu Vinh chấm đúng/sai (câu Vinh
+đọc chưa chắc không tính, giống lúc chấm thật).
+
 ## Chế độ
 
 Bắt đầu ở "nháp" (shadow); cao nhất là "cần duyệt" (confirm): trong Giai đoạn 3 giáo viên duyệt mọi lượt bài.
@@ -264,7 +323,8 @@ Bắt đầu ở "nháp" (shadow); cao nhất là "cần duyệt" (confirm): tro
 - **Nháp** và **cần duyệt**: chấm như trên (bài chấm là dữ liệu nội bộ). Ở nháp, câu nhắn học sinh gửi lại ảnh, tin lượt bài
   và ảnh bài cho giáo viên chỉ là bản nháp, không tới Zalo; không mở yêu cầu duyệt, không nhắc, không báo ban quản lý, lệnh
   sửa chỉ nói sẽ sửa gì. Vì không lượt nào được duyệt nên không bài nào được trả, không điểm nào được ghi.
-- **Cần duyệt**: bài chỉ về gia đình sau khi giáo viên (hay ban quản lý) duyệt lượt bài; không có đường nào khác.
+- **Cần duyệt**: bài chỉ về gia đình sau khi giáo viên (hay ban quản lý) duyệt lượt bài; không có đường nào khác. Trình độ
+  chưa đạt bộ chấm thử thì chấm im lặng (xem "Độ chính xác").
 
 ## Có thể sai ở đâu
 
@@ -280,12 +340,14 @@ Bắt đầu ở "nháp" (shadow); cao nhất là "cần duyệt" (confirm): tro
 - **Chưa biết lớp dùng sách nào**: bài chờ đáp án, giáo viên được hỏi "Lớp B2.2 dùng sách nào ạ?".
 - **Bài chưa xác định là workbook** (chưa xếp vào bài tập nào): không chấm.
 - **Gửi ảnh qua Zalo**: kênh Zalo hiện chưa gửi được ảnh; tin ảnh bài cho giáo viên sẽ báo lỗi gửi cho đến khi kênh hỗ trợ
-  (tin tóm tắt và yêu cầu duyệt vẫn đi). Vì vậy tính năng chưa được bật "cần duyệt" trên Zalo cho đến khi kênh gửi được ảnh
-  (việc của Task 9 trong kế hoạch Giai đoạn 3): nếu không, giáo viên sẽ duyệt bài mình chưa xem.
+  (tin tóm tắt và yêu cầu duyệt vẫn đi). Vì vậy **không bật "cần duyệt" trên Zalo cho đến khi kênh gửi được ảnh** (một thay
+  đổi ở lõi, `ZaloChannel.send` với `images`, việc của Tri; chưa làm): nếu không, giáo viên sẽ duyệt bài mình chưa xem.
 - **Tên không rõ**: tên trùng hai bạn hay không có trong lớp thì Vinh hỏi lại cả tin, không sửa gì (không bao giờ sửa một
   nửa). Câu không có trong bài, hay có ở hai bài khác nhau, cũng hỏi lại.
 - **Giáo viên không duyệt**: nhắc 20:00 Chủ nhật, báo ban quản lý 11:00 thứ 2; yêu cầu hết hạn thì hỏi lại với mã mới.
 - **Nhóm gia đình chưa xác nhận hay có hai nhóm**: không gửi (không đoán nhóm), chỉ ghi điểm; tin lượt bài nói tên bạn đó.
+- **Trình độ chưa chạy bộ chấm thử**: ở "cần duyệt" các lớp của trình độ đó chấm im lặng, giáo viên không nhận gì;
+  `grading.status` nói vì sao. Chạy `grading-eval` trên máy PC với bộ chấm thử của trình độ đó.
 - **Gia đình hỏi trong nhóm lớp**: `grading.mine` không trả lời ở nhóm lớp (không nói bài của một bạn trước cả lớp).
 - **Gửi ảnh qua Zalo** (như trên): bài trả cho gia đình cũng là tin có ảnh, nên cũng chờ kênh gửi được ảnh.
 
@@ -308,6 +370,8 @@ Phạm vi `grading` (mặc định trong packs/linglot/config/defaults.yaml), th
 | `bqlAt` | 11:00 | Giờ báo ban quản lý khi lượt bài tuần trước chưa duyệt (thứ 2). |
 | `lateBatchAt` | 18:00 | Giờ gửi lượt bài muộn mỗi ngày (nếu có). |
 | `imagesPerMessage` | 8 | Số ảnh bài chấm tối đa trong một tin gửi giáo viên. |
+| `gate.evalItems` | 0.95 | Cổng trình độ: phần câu khớp tối thiểu của bộ chấm thử (không theo lớp). |
+| `gate.evalPages` | 30 | Cổng trình độ: số trang tối thiểu của bộ chấm thử. |
 | `commentVoice` | teacher | Giọng nhận xét: `teacher` (giáo viên lớp nói với em, "cô/em"; Vinh chuyển lời) hay `persona` (giọng của Vinh). Giáo viên duyệt đúng từng chữ (Q-13). |
 
 Phần ngân sách AI của chấm bài là cài đặt `ai.featureMonthlyUsd` (chỉ Tri sửa).

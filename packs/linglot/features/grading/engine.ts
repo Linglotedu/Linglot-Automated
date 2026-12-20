@@ -107,10 +107,16 @@ export function pagesFromTitle(title: string): number[] {
 }
 
 /** "bài 1: câu 1, 2, 3; bài 2: câu 1, 2" — the exercises and items of a key, for the vision tier's options. */
-function exercisesLine(key: AnswerKey): string {
+function exercisesLine(key: Pick<AnswerKey, "items">): string {
   const by = new Map<string, string[]>();
   for (const it of key.items) by.set(it.exercise, [...(by.get(it.exercise) ?? []), it.item]);
   return [...by].map(([ex, items]) => `bài / exercise ${ex}: câu / items ${items.join(", ")}`).join("; ");
+}
+
+/** The vision tier's instructions for one workbook page: the book pages it may be, each with its key's exercises and items. */
+export function extractSystem(options: readonly { page: number; key: Pick<AnswerKey, "items"> | undefined }[]): string {
+  const lines = options.map((o) => `- trang / page ${o.page}: ${o.key ? exercisesLine(o.key) : ""}`);
+  return ["Bài làm của học sinh trong sách bài tập / a student's workbook page.", "Các trang có thể là / the pages it may be:", ...lines].join("\n");
 }
 
 // --- the queue --------------------------------------------------------------------------------------------------------------
@@ -352,11 +358,7 @@ async function makePages(ctx: Ctx, sub: Submission, set: GradingSettings): Promi
 /** The page's reading by the vision tier, or why there is none. Never `essential`: grading waits for the budget instead. */
 async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[]): Promise<"ok" | "budget" | "failed"> {
   if (!budgetLeft(ctx)) return "budget";
-  const lines = options.map((p) => {
-    const key = ctx.pack.keys.forPage(bookId, p);
-    return `- trang / page ${p}: ${key ? exercisesLine(key) : ""}`;
-  });
-  const system = ["Bài làm của học sinh trong sách bài tập / a student's workbook page.", "Các trang có thể là / the pages it may be:", ...lines].join("\n");
+  const system = extractSystem(options.map((p) => ({ page: p, key: ctx.pack.keys.forPage(bookId, p) })));
   let read: AnswersPage;
   try {
     read = await ctx.ai.extract(answersPageSchema, { images: [row.path ?? ""], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });

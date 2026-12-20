@@ -165,6 +165,7 @@ grading:
   bqlAt: "11:00"
   lateBatchAt: "18:00"
   imagesPerMessage: 8
+  gate: { evalItems: 0.95, evalPages: 30 }
   _source:
     unsureBelow: "Thiết kế §5.1: chữ đọc không rõ là “chưa chắc”, không bao giờ là sai; dưới 0,8 thì giáo viên quyết"
     maxPdfPages: "Kế hoạch Giai đoạn 3, Task 2: một tệp PDF chấm tối đa 10 trang, học sinh được báo phần còn lại"
@@ -175,6 +176,7 @@ grading:
     bqlAt: "Điều 19 b; Thiết kế §1.7: 11:00 thứ 2 lượt bài vẫn chưa duyệt thì báo ban quản lý (ghi nhận, không phạt tiền)"
     lateBatchAt: "Thiết kế §5.1, F-2: bài nộp muộn vẫn được chấm; 18:00 mỗi ngày gửi giáo viên lượt bài muộn nếu có"
     imagesPerMessage: "Kế hoạch Giai đoạn 3, Task 7: tối đa 8 ảnh một tin để giáo viên đỡ phải đọc nhiều tin"
+    gate: "Thiết kế §5.1 (Độ chính xác), Kế hoạch Giai đoạn 3, Task 9: một trình độ chỉ chấm thử (không gửi giáo viên, không gửi gia đình) cho đến khi bộ chấm thử (D-5) khớp ít nhất 95 % số câu trên ít nhất 30 trang"
 
 handoff:
   watchAfterMinutes: 120
