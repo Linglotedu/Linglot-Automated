@@ -1,0 +1,1 @@
+{{teacher}}, {{classId}} sits its {{kind}} {{when}}. Could {{addr}} prepare the paper, please?

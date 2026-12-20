@@ -1,0 +1,1 @@
+Dạ {{why}}{{who}} cho {{me}} biết lớp {{classId}} thi {{kind}} buổi nào, hoặc ngày nào ạ?

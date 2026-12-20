@@ -1,0 +1,1 @@
+{{teacher}} ơi, lớp {{classId}} có {{children}} {{me}} đang tạm thôi nhắc bài ạ. Bạn đi học lại chưa {{addr}}? Bạn đi học rồi thì nhắn {{me}} “{{given}} đi học lại rồi” để {{me}} nhắc bài tiếp nhé.

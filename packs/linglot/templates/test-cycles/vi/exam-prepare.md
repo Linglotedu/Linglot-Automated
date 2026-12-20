@@ -1,0 +1,1 @@
+{{teacher}} ơi, lớp {{classId}} thi {{kind}} {{when}} rồi, {{addr}} chuẩn bị đề giúp {{me}} nhé.

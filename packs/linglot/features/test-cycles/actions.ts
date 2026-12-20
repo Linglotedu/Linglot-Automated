@@ -4,6 +4,9 @@ import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyAct
 import { zClassId } from "../../src/class-id.js";
 import { visibleClasses } from "../../src/visible-classes.js";
 import { FEATURE_ID, statusText, type Ctx } from "./engine.js";
+import { hearExam, teacherClassOf } from "./exams.js";
+import { feesCollected, feesOpen } from "./fees.js";
+import type { ExamSays } from "./parse.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 /** Asked without a class: every staff role may ask; `run` keeps a GV or TA to their own classes. Never a family tool. */
@@ -58,4 +61,117 @@ export const statusAction = defineAction({
   },
 });
 
-export const testCyclesActions: AnyActionDef[] = [statusAction];
+// --- exam.schedule: what a teacher says about an exam ----------------------------------------------------------------------------
+
+const TRIAL: Bi = { vi: "(Chế độ thử: {{me}} chưa ghi gì.) ", en: "(Trial mode: nothing was recorded.) " };
+
+const scheduleArgs = z.object({
+  classId: zClassId.optional(),
+  kind: z.enum(["midterm", "final"]).optional(),
+  when: z.enum(["as-asked", "session", "date", "this-week", "next-week", "week-after-next", "weeks-later", "unknown", "paper-ready"]),
+  session: z.number().int().min(1).max(200).optional(),
+  day: z.number().int().min(1).max(31).optional(),
+  month: z.number().int().min(1).max(12).optional(),
+  weeks: z.number().int().min(1).max(12).optional(),
+  nonce,
+});
+type ScheduleArgs = z.infer<typeof scheduleArgs>;
+
+function saysOf(a: ScheduleArgs): ExamSays {
+  switch (a.when) {
+    case "as-asked":
+      return { what: "keep" };
+    case "session":
+      return a.session === undefined ? { what: "move" } : { what: "session", n: a.session };
+    case "date":
+      return a.day === undefined || a.month === undefined ? { what: "move" } : { what: "date", d: a.day, m: a.month };
+    case "this-week":
+      return { what: "week", ahead: 0, moved: false };
+    case "next-week":
+      return { what: "week", ahead: 1, moved: false };
+    case "week-after-next":
+      return { what: "week", ahead: 2, moved: false };
+    case "weeks-later":
+      return a.weeks === undefined ? { what: "move" } : { what: "later", weeks: a.weeks };
+    case "unknown":
+      return { what: "unknown" };
+    case "paper-ready":
+      return { what: "paper" };
+  }
+}
+
+const threadOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.threadId : "");
+
+export const scheduleAction = defineAction({
+  id: "exam.schedule",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Giáo viên nói lớp thi giữa kỳ, cuối kỳ khi nào, hoặc đề thi đã xong: trả lời câu hỏi của Vinh hay tự báo. Ghi lại và nhắc theo lịch mới. when: as-asked = giữ đúng lịch Vinh vừa hỏi (“thi luôn”, “đúng rồi”); session = buổi thứ mấy (session); date = ngày (day, month); this-week, next-week, week-after-next = tuần này, tuần sau, tuần sau nữa, tính từ hôm nay; weeks-later = lùi thêm mấy tuần (weeks); unknown = chưa biết, thứ 2 sau hỏi lại; paper-ready = làm đề xong. Không rõ là khi nào thì hỏi lại, không đoán. kind: midterm hoặc final nếu người nói nêu; classId: mã lớp nếu nêu, trong nhóm giáo viên thì bỏ trống.",
+    en: "A teacher says when the class sits its midterm or final, or that the paper is ready: an answer to Vinh's question, or unasked. It is noted and the reminders follow it. when: as-asked = the date Vinh just asked about (“as planned”); session = a session number (session); date = a date (day, month); this-week, next-week, week-after-next, counted from today; weeks-later = so many weeks later (weeks); unknown = not known yet, asked again next Monday; paper-ready = the paper is done. When it is not clear which, ask; never guess. kind: midterm or final when named; classId: the class code when named, empty in a teacher group.",
+  },
+  examples: [
+    { vi: "B1.9 thi giữa kỳ buổi 14", en: "the B1.9 midterm is in session 14" },
+    { vi: "Đề thi cuối kỳ B1.9 xong rồi", en: "the final paper of B1.9 is ready" },
+  ],
+  grounded: ["classId"],
+  reach: "class",
+  args: scheduleArgs,
+  permission: [...ANY_READERS],
+  scope: (a) => a.classId,
+  // A note of what a teacher said, changed by saying it again: no read-back.
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  run(actx, a: ScheduleArgs): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const c = classesFor(ctx, actx, a.classId ?? teacherClassOf(ctx, threadOf(actx)));
+    if (!c.ok) return Promise.resolve(biMessage(c.reply));
+    const classId = c.classes[0] as string;
+    if (c.classes.length > 1) return Promise.resolve(biMessage({ vi: "{{You}} nói lớp nào giúp {{me}} với ạ?", en: "Which class is it, please?" }));
+    if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: `${TRIAL.vi}Lớp ${classId}.`, en: `${TRIAL.en}Class ${classId}.` }));
+    const by = actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind;
+    const r = hearExam(ctx, { classId, says: saysOf(a), by, ...(a.kind !== undefined ? { kind: a.kind } : {}) });
+    return Promise.resolve(biMessage(r?.text ?? { vi: `Lớp ${classId} sắp tới chưa có bài thi nào, {{you}} nói giúp {{me}} là giữa kỳ hay cuối kỳ ạ?`, en: `${classId} has no exam coming up. Do you mean the midterm or the final?` }));
+  },
+});
+
+// --- fees.collected: the management says the next fees are in ---------------------------------------------------------------------
+
+const feesArgs = z.object({ classId: zClassId.optional(), nonce });
+type FeesArgs = z.infer<typeof feesArgs>;
+
+export const feesAction = defineAction({
+  id: "fees.collected",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Ban quản lý báo đã thu xong học phí đợt tiếp theo của một lớp: Vinh thôi nhắc. Chỉ dùng khi họ nói đã thu xong cả lớp, không dùng cho một gia đình. classId: mã lớp nếu nêu.",
+    en: "The management says the next fees of a class are all in: Vinh stops reminding. Only when they say the whole class is done, never for one family. classId: the class code when named.",
+  },
+  examples: [{ vi: "B1.9 đã thu xong", en: "the fees of B1.9 are in" }],
+  grounded: ["classId"],
+  reach: "class",
+  args: feesArgs,
+  permission: ["role:bql"],
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  run(actx, a: FeesArgs): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const open = feesOpen(ctx);
+    const classId = a.classId ?? (open.length === 1 ? open[0] : undefined);
+    if (classId === undefined) {
+      return Promise.resolve(
+        biMessage(
+          open.length === 0
+            ? { vi: "Dạ hiện {{me}} không còn nhắc thu học phí lớp nào ạ.", en: "I am not reminding about any class's fees now." }
+            : { vi: `Dạ lớp nào thu xong rồi ạ: ${open.join(", ")}?`, en: `Which class is it: ${open.join(", ")}?` },
+        ),
+      );
+    }
+    if (ctx.pack.classes.get(classId)?.status !== "active") return Promise.resolve(biMessage({ vi: `{{Me}} không thấy lớp ${classId} đang học. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé.`, en: `I cannot find an active class ${classId}. Please check the class code.` }));
+    if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: `${TRIAL.vi}Lớp ${classId}.`, en: `${TRIAL.en}Class ${classId}.` }));
+    return Promise.resolve(biMessage(feesCollected(ctx, classId, actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind)));
+  },
+});
+
+export const testCyclesActions: AnyActionDef[] = [statusAction, scheduleAction, feesAction];

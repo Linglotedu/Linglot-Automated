@@ -1,0 +1,1 @@
+{{teacher}} ơi, {{when}} lớp {{classId}} thi {{kind}}, đề thi {{addr}} làm xong chưa ạ?

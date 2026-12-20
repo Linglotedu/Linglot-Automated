@@ -1,0 +1,1 @@
+{{teacher}}, in {{classId}} I have stopped reminding {{children}} about homework. Are they back? If so, could {{addr}} write “{{given}} đi học lại rồi” so that I start again?

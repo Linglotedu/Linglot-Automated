@@ -1,0 +1,13 @@
+{
+  "teacher": "Cô Lan",
+  "addr": {
+    "vi": "cô",
+    "en": "you"
+  },
+  "classId": "B1.9",
+  "children": {
+    "vi": "Trần Gia Hân (nghỉ từ 14/12)",
+    "en": "Trần Gia Hân (since 14/12)"
+  },
+  "given": "Hân"
+}

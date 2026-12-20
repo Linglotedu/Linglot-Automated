@@ -1,0 +1,1 @@
+All right. I will ask about the {{kind}} of {{classId}} again next Monday.

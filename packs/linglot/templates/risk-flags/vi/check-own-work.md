@@ -1,1 +1,1 @@
-{{teacher}} ơi, bài tuần này của {{name}} (lớp {{classId}}) {{me}} thấy thế này ạ: {{evidence}}. Nhờ {{teacher}} xem giúp bạn có tự làm không nhé. {{Me}} chỉ nêu để mình xem, không kết luận gì và không nói với bạn hay gia đình. Thấy ổn thì nhắn {{me}} “{{given}} ổn rồi, bỏ theo dõi” ạ.
+{{teacher}} ơi, {{me}} thấy bài tuần này của bạn {{name}} (lớp {{classId}}) hơi khác mọi khi ạ: {{evidence}}. {{Addr}} xem giúp bạn có tự làm không nhé. {{Me}} chỉ nêu điều {{me}} thấy thôi, chưa kết luận gì và không nói với bạn hay gia đình ạ.

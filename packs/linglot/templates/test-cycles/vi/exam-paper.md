@@ -1,0 +1,1 @@
+Dạ {{me}} cảm ơn {{addr}}, {{me}} ghi là đề thi {{kind}} lớp {{classId}} xong rồi ạ.

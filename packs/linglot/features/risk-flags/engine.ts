@@ -1,4 +1,5 @@
 import { isoWeekVn, vnDate, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
+import { teacherWords } from "../../src/addressing.js";
 import { absenteeOf } from "../../src/domain/attendance.js";
 import { addDays } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
@@ -201,7 +202,6 @@ const fmt = (x: number): string => String(Math.round(x * 100) / 100);
 // --- raising and telling ---------------------------------------------------------------------------------------------------
 
 const nameOf = (ctx: Ctx, studentId: string): string => ctx.pack.students.get(studentId)?.name ?? studentId;
-export const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
 const joinEvidence = (ev: Evidence[]): Bi => ({ vi: ev.map((e) => e.vi).join("; "), en: ev.map((e) => e.en).join("; ") });
 
 /** One line for the management in the operations group; a draft in trial mode. `key` is said once, ever. */
@@ -213,12 +213,12 @@ const tellOperations = (ctx: Ctx, classId: string, key: string, text: Bi): void 
  */
 export function tellNew(ctx: Ctx, f: Flag): void {
   const name = nameOf(ctx, f.studentId);
-  const data = { classId: f.classId, name, given: givenName(name), evidence: joinEvidence(f.evidence) };
+  const data = { classId: f.classId, name, evidence: joinEvidence(f.evidence) };
   if (f.type !== "check-own-work") {
     tellOperations(ctx, f.classId, `flag:${f.classId}:${f.id}`, ctx.templates.both("flag-bql", { ...data, what: TYPE_TEXT[f.type] }));
     return;
   }
-  const text = ctx.templates.both("check-own-work", { ...data, teacher: ctx.pack.people.callOf(ctx.pack.people.gvOf(f.classId) ?? "") });
+  const text = ctx.templates.both("check-own-work", { ...data, ...teacherWords(ctx, ctx.pack.people.gvOf(f.classId)) });
   const told = tellTeachers(ctx, { key: `${FEATURE_ID}:ask:${f.classId}:${f.id}`, classId: f.classId, text });
   if (!told.ok) tellOperations(ctx, f.classId, `nobody:${f.classId}`, told.reason);
 }

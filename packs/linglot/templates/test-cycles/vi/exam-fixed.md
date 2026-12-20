@@ -1,0 +1,1 @@
+Dạ, vậy lớp {{classId}} thi {{kind}} {{day}}{{#if n}} (buổi {{n}}){{/if}} ạ.{{#if paper}} {{Addr}} chuẩn bị đề giúp {{me}} nhé.{{/if}}
