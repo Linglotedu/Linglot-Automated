@@ -1,0 +1,1 @@
+{{name}}'s work is changed: {{changed}}. Please pass the new picture on to {{short}}'s private group.{{#if hasOffer}} To count that answer as right for the others too, reply to this message with {{offer}}.{{/if}}

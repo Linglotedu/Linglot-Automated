@@ -22,7 +22,7 @@ a label. Families never see a flag.
 - Khi có báo cáo buổi học: đếm buổi vắng của từng học viên trong 4 buổi gần nhất. (Nghỉ 2 buổi liền là việc của [make-up](make-up.md).)
 - Khi tuần khóa (Chủ nhật 20:00): thiếu bài, điểm đi xuống, cả tuần không nộp bài, bài cần xem có tự làm không; cờ đủ 3 tuần liền ổn
   thì tự đóng.
-- Khi có điểm của một tuần đã khóa: xét lại học viên đó.
+- Khi có điểm của một tuần đã khóa, hoặc bài Workbook đã chấm vào nhóm giáo viên: xét lại học viên đó.
 
 ## Theo quy định nào
 

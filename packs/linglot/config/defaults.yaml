@@ -182,35 +182,31 @@ results-import:
 
 answer-keys:
   books: {}
-  askAt: "08:00"
   photoMinutes: 10
+  maxFilePages: 200
   _source:
     books: "Thiết kế §5.1: đáp án lưu theo sách và trang, dùng chung cho mọi lớp học cùng sách; trống cho đến khi BQL ghi sách của lớp"
-    askAt: "Thiết kế §5.1: thiếu đáp án thì hỏi GV của lớp mỗi ngày một tin, mỗi trang một lần"
     photoMinutes: "Kế hoạch Giai đoạn 3, Task 4: ảnh trong tin hoặc tin ngay trước câu “đáp án trang …”"
+    maxFilePages: "BS-1: cả quyển đáp án gửi một lần; đọc tối đa 200 trang mỗi tệp"
 
 grading:
   unsureBelow: 0.8
   maxPdfPages: 10
   strictSpelling: true
   commentVoice: persona
-  batchAt: "08:00"
-  reminderAt: "20:00"
-  bqlAt: "11:00"
-  lateBatchAt: "18:00"
-  imagesPerMessage: 8
-  gate: { evalItems: 0.95, evalPages: 30 }
+  sendAfterMin: 30
+  returnReminderAfterMin: 120
+  childAnswerHours: 12
+  gate: { evalItems: 0.98, evalPages: 30 }
   _source:
     unsureBelow: "Thiết kế §5.1: chữ đọc không rõ là “chưa chắc”, không bao giờ là sai; dưới 0,8 thì giáo viên quyết"
     maxPdfPages: "Kế hoạch Giai đoạn 3, Task 2: một tệp PDF chấm tối đa 10 trang, học sinh được báo phần còn lại"
     strictSpelling: "Thiết kế §5.1: chấm đúng chính tả trừ khi đáp án cho phép cách viết khác (Q-17)"
     commentVoice: "Mô tả vận hành Vinh 15/12/2026, mục 8 và 5: Vinh nhận xét và gọi học sinh là em; Vinh là nam nên xưng thầy"
-    batchAt: "Thiết kế §5.1 (Duyệt): 08:00 Chủ nhật bài cả tuần gửi giáo viên của lớp duyệt một lượt"
-    reminderAt: "Kế hoạch Giai đoạn 3, Task 7: 20:00 Chủ nhật lượt bài chưa duyệt thì nhắc giáo viên"
-    bqlAt: "Điều 19 b; Thiết kế §1.7: 11:00 thứ 2 lượt bài vẫn chưa duyệt thì báo ban quản lý (ghi nhận, không phạt tiền)"
-    lateBatchAt: "Thiết kế §5.1, F-2: bài nộp muộn vẫn được chấm; 18:00 mỗi ngày gửi giáo viên lượt bài muộn nếu có"
-    imagesPerMessage: "Kế hoạch Giai đoạn 3, Task 7: tối đa 8 ảnh một tin để giáo viên đỡ phải đọc nhiều tin"
-    gate: "Thiết kế §5.1 (Độ chính xác), Kế hoạch Giai đoạn 3, Task 9: một trình độ chỉ chấm thử (không gửi giáo viên, không gửi gia đình) cho đến khi bộ chấm thử (D-5) khớp ít nhất 95 % số câu trên ít nhất 30 trang"
+    sendAfterMin: "BS-1: bài đã chấm vào nhóm giáo viên 30 phút sau ảnh cuối, câu trả lời của em hoặc đáp án"
+    returnReminderAfterMin: "BS-1: sau 2 giờ chưa thấy ảnh trong nhóm riêng của em thì nhắc nhóm giáo viên, nêu tên"
+    childAnswerHours: "Chỗ chữ không rõ thì hỏi em; 12 giờ chưa trả lời thì để dấu ? cho thầy cô"
+    gate: "BS-1: chỉ dùng thật khi bộ chấm thử (khoảng 30 bài thầy cô đã chấm) khớp từ 98 % số câu; chưa đạt thì chỉ là bản nháp"
 
 handoff:
   watchAfterMinutes: 120
@@ -290,6 +286,23 @@ knowledge-notes:
   _source:
     offerAfterRelay: "Điều 9.3, Điều 12.4: trả lời PH kịp thời; Kế hoạch Giai đoạn 4, quyết định 6: sau khi người trả lời qua Vinh, Vinh hỏi có lưu không, 'ok' mới lưu"
     keepDays: "Kế hoạch Giai đoạn 4, Task 6: câu trả lời lưu cho lớp đó, cho gia đình, dùng 90 ngày"
+
+notebook:
+  batchMinutes: 2
+  followUpAfterMinutes: 180
+  nextDayAt: "09:00"
+  escalateAfterMinutes: 180
+  nightFrom: "22:30"
+  nightTo: "07:00"
+  summaries: true
+  _source:
+    batchMinutes: "Gộp các câu hỏi cho cùng một người thành một tin"
+    followUpAfterMinutes: "Điều 9.3: vài giờ trong giờ làm việc chưa trả lời thì nhắc lại"
+    nextDayAt: "Hôm sau nhắc thêm một lần"
+    escalateAfterMinutes: "Điều 12.4: vẫn không ai trả lời thì báo nhóm vận hành một lần"
+    nightFrom: "Không hỏi lại giáo viên từ 22h30 đến 7h"
+    nightTo: "Không hỏi lại giáo viên từ 22h30 đến 7h"
+    summaries: "Một lần gọi AI loại rẻ cho mỗi nhóm đang hoạt động, nhiều nhất mỗi ngày một lần"
 
 monthly-report:
   day: 1

@@ -1,0 +1,1 @@
+Bài Workbook {{name}} lớp {{classId}} vừa gửi {{me}} không đọc được chữ trong ảnh. Thầy cô xem giúp {{me}}, hoặc nhờ em chụp lại nhé.

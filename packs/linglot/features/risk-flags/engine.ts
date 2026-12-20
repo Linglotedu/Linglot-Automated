@@ -469,6 +469,14 @@ export function onScore(ctx: Ctx, e: { classId: string; isoWeek: string; student
   }
 }
 
+/** Marked work went to the teachers: answers the same as another student's are looked for. */
+export function onWorkMarked(ctx: Ctx, e: { classId: string }): void {
+  const mode = modeOf(ctx);
+  if (mode === "off" || !activeClass(ctx, e.classId)) return;
+  const now = ctx.clock.now();
+  each(ctx, e.classId, "own work", (id) => void checkOwnWork(ctx, e.classId, id, now, mode === "shadow"));
+}
+
 // --- what staff ask --------------------------------------------------------------------------------------------------------
 
 /** One flag as a line for staff: the student, what, the article and the evidence. */

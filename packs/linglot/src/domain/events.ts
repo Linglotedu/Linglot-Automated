@@ -20,7 +20,7 @@ export const LINGLOT_EVENTS = [
   "key.approved",
   "key.missing",
   "grading.drafted",
-  "batch.approved",
+  "grading.sent",
   "grading.returned",
   "grading.corrected",
   "student.joined",
@@ -31,6 +31,7 @@ export const LINGLOT_EVENTS = [
   "note.saved",
   "stats.friday",
   "child.back",
+  "notebook.answered",
 ] as const satisfies readonly (keyof LinglotEvents)[];
 
 export type LinglotEventName = (typeof LINGLOT_EVENTS)[number];
@@ -84,14 +85,14 @@ export type LinglotEvents = {
   "key.approved": { keyId: string; bookId: string; page: number; version: number; by: string };
   /**
    * Grading met a page with no approved key (`bookId` set), or a class whose book nobody named (`bookId` absent): the
-   * answer-keys feature asks the class's GV, once per book and page (or once per class for the book), in one DM a day.
+   * answer-keys feature asks in the class's teacher group at once, once per book and page (or once per class for the book).
    */
   "key.missing": { classId: string; page?: number; bookId?: string };
-  /** The bot graded a submission; the grading waits in its class's batch for the GV. */
+  /** The bot marked a submission; the marked pages go to the class's teachers 30 minutes after its last photo, answer or key. */
   "grading.drafted": { gradingId: string; submissionId: string; studentId: string; classId: string; isoWeek: string };
-  /** The GV approved a class's batch: its gradings may now go back to the students. */
-  "batch.approved": { batchId: string; classId: string; isoWeek: string; by: string };
-  /** An approved grading reached the student. */
+  /** The marked pages are in the class's teacher group and the mark is recorded (again after a correction). The family knows nothing yet. */
+  "grading.sent": { gradingId: string; submissionId: string; classId: string; isoWeek: string; studentId: string; at: Date };
+  /** A teacher passed the marked pages on to the student: from now on the family may hear the mark. */
   "grading.returned": { gradingId: string; classId: string; isoWeek: string; studentId: string; at: Date };
   /** A GV changed an item's verdict, gave a score of their own, or rewrote the comment. */
   "grading.corrected": { gradingId: string; classId: string; isoWeek: string; studentId: string; kind: "item" | "score" | "comment"; by: string };
@@ -111,6 +112,8 @@ export type LinglotEvents = {
   "child.back": { studentId: string; classId: string; by: string; at: Date };
   /** A knowledge note was stored. */
   "note.saved": { noteId: number; audience: "family" | "staff"; classId?: string; level?: string; by: string };
+  /** Someone answered a question a feature asked through `pack.notebook.ask` (`key` is the asker's). */
+  "notebook.answered": { questionId: number; key: string; answer: string; by: string; classId?: string };
 };
 
 // Fails to compile when an event has a payload type but is not in the list above.

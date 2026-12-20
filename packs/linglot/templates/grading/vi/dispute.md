@@ -1,0 +1,1 @@
+Nhà {{name}} lớp {{classId}} nhắn về bài {{kind}} đã chấm{{#if hasItem}} ({{item}}){{/if}}: “{{text}}”. Thầy cô xem lại giúp {{me}} nhé; cần sửa thì trả lời vào ảnh này, ví dụ “{{example}}”.

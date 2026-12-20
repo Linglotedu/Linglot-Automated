@@ -1,0 +1,103 @@
+import { isoWeekVn, type Bi, type IncomingEvent } from "@linglot/core";
+import { addDays } from "../../src/domain/calendar.js";
+import type { Grading } from "../../src/domain/gradings.js";
+import type { Submission } from "../../src/domain/submissions.js";
+import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
+import { namesWorkbook, workbookSetIn, type SetPage } from "../../src/grading/work-set.js";
+import type { Ctx } from "./engine.js";
+
+/** What a piece of work is: its assignment, the pages and exercises that were set, the week and kind it counts for, its mark. */
+
+const DAY = 86_400_000;
+/** Homework is set for about a week. */
+const SET_DAYS = 8;
+
+export function assignmentOf(ctx: Ctx, sub: Pick<Submission, "assignmentId" | "forWeek" | "isoWeek" | "classId">): Assignment | undefined {
+  if (sub.assignmentId === undefined) return undefined;
+  const weeks = [...new Set([sub.forWeek, sub.isoWeek])];
+  return weeks.flatMap((w) => ctx.pack.weeks.assignments(sub.classId, w)).find((a) => a.id === sub.assignmentId);
+}
+
+/** The pages and exercises set; `sure` when they were set for this very work (its line in the plan, or its lesson's report). */
+export type WorkSet = { pages: SetPage[]; sure: boolean };
+
+/**
+ * What was set for the work: what the plan's line names, else the homework line of its lesson's report. When neither names a page,
+ * what the teachers set in the main group in the week before (the latest words about a page count): a guide to the exercises, not a
+ * limit on the pages, since the work may be older.
+ */
+export function setFor(ctx: Ctx, sub: Pick<Submission, "classId" | "receivedAt">, assignment: Assignment | undefined): WorkSet {
+  const named = assignment ? workbookSetIn(assignment.title) : [];
+  if (named.length > 0 || (assignment !== undefined && assignment.kind !== "workbook")) return { pages: named, sure: true };
+  const homework = assignment?.sessionId === undefined ? undefined : ctx.pack.calendar.reportOf(assignment.sessionId)?.fields.homework;
+  const reported = typeof homework === "string" && namesWorkbook(homework) ? workbookSetIn(homework) : [];
+  if (reported.length > 0) return { pages: reported, sure: true };
+  const rows = ctx.db
+    .prepare("SELECT page, exercises_json FROM f_grading_set WHERE class_id = ? AND at >= ? AND at <= ? ORDER BY page")
+    .all(sub.classId, new Date(sub.receivedAt.getTime() - SET_DAYS * DAY).toISOString(), sub.receivedAt.toISOString()) as { page: number; exercises_json: string | null }[];
+  return { pages: rows.map((r) => ({ page: r.page, ...(r.exercises_json !== null ? { exercises: JSON.parse(r.exercises_json) as string[] } : {}) })), sure: false };
+}
+
+/** A teacher names Workbook pages in the class's main group (a lesson report too): kept as a guide to what was set. */
+export function noteSet(ctx: Ctx, e: IncomingEvent): void {
+  if (e.text === undefined || !namesWorkbook(e.text)) return;
+  const g = ctx.directory.group(e.threadId);
+  if (g?.kind !== "main" || !g.active || g.classId === undefined || !ctx.pack.people.isStaffOf(e.senderId, g.classId)) return;
+  const put = ctx.db.prepare("INSERT INTO f_grading_set (class_id, page, exercises_json, at) VALUES (?, ?, ?, ?) ON CONFLICT (class_id, page) DO UPDATE SET exercises_json = excluded.exercises_json, at = excluded.at");
+  for (const p of workbookSetIn(e.text)) put.run(g.classId, p.page, p.exercises ? JSON.stringify(p.exercises) : null, e.at.toISOString());
+}
+
+const KIND: Record<"workbook" | "supplementary", Bi> = {
+  workbook: { vi: "Workbook", en: "Workbook" },
+  supplementary: { vi: "bổ trợ", en: "supplementary" },
+};
+export const kindName = (k: "workbook" | "supplementary"): Bi => KIND[k];
+
+/** The kind of homework a grading is (workbook unless its assignment is supplementary work), its assignment and the week it was for. */
+export function workOf(ctx: Ctx, g: Grading): { kind: "workbook" | "supplementary"; assignmentId?: string; week: string } {
+  const sub = ctx.pack.submissions.get(g.submissionId);
+  const assignment = sub ? assignmentOf(ctx, sub) : undefined;
+  return { kind: assignment?.kind === "supplementary" ? "supplementary" : "workbook", ...(assignment ? { assignmentId: assignment.id } : {}), week: sub?.forWeek ?? g.isoWeek };
+}
+
+const ddmm = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+
+/** "tuần này" / "this week" for the current week, else "tuần 21/12–27/12" / "for 21/12–27/12". */
+export function weekWords(ctx: Ctx, isoWeek: string): Bi {
+  if (isoWeek === isoWeekVn(ctx.clock.now())) return { vi: "tuần này", en: "this week" };
+  const m = mondayOfIsoWeek(isoWeek);
+  const span = `${ddmm(m)}–${ddmm(addDays(m, 6))}`;
+  return { vi: `tuần ${span}`, en: `for ${span}` };
+}
+
+/** The mark as the week's score of that kind (source bot); a person's score of the same work stays. `returnedAt`: passed on to the student. */
+export function recordScore(ctx: Ctx, g: Grading): void {
+  if (g.score === undefined) return;
+  const w = workOf(ctx, g);
+  ctx.pack.scores.record({
+    classId: g.classId,
+    isoWeek: w.week,
+    studentId: g.studentId,
+    kind: w.kind,
+    ...(w.assignmentId !== undefined ? { assignmentId: w.assignmentId } : {}),
+    value: g.score,
+    source: "bot",
+    ...(g.returnedAt !== undefined ? { returnedAt: g.returnedAt } : {}),
+  });
+}
+
+export const nameOf = (ctx: Ctx, studentId: string): string => ctx.pack.students.get(studentId)?.name ?? studentId;
+export const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
+
+/** "bài 2 câu 9" / "exercise 2 item 9". */
+export const labelOf = (x: { exercise: string; item: string }): Bi =>
+  x.exercise === "" ? { vi: `câu ${x.item}`, en: `item ${x.item}` } : { vi: `bài ${x.exercise} câu ${x.item}`, en: `exercise ${x.exercise} item ${x.item}` };
+
+/** "bài 1 câu 2, 5; bài 3 câu 1", at most `max` items, then how many more. */
+export function itemsLine(items: readonly { exercise: string; item: string }[], max = 8): Bi {
+  const by = new Map<string, string[]>();
+  for (const i of items.slice(0, max)) by.set(i.exercise, [...(by.get(i.exercise) ?? []), i.item]);
+  const more = items.length - max;
+  const join = (lang: "vi" | "en"): string => [...by].map(([exercise, list]) => labelOf({ exercise, item: list.join(", ") })[lang]).join("; ");
+  return { vi: `${join("vi")}${more > 0 ? ` và ${more} câu nữa` : ""}`, en: `${join("en")}${more > 0 ? ` and ${more} more` : ""}` };
+}

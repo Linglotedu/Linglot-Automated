@@ -58,6 +58,7 @@ The features, in load order (`packs/linglot/src/index.ts`), plus the core's own 
 | `weekly-stats` | The Monday THỐNG KÊ, approved by the GV, posted; praise; the class sheet (never above `confirm`) | shadow |
 | `answer-keys` | Book page keys from a GV's photo or typed list, read back and stored on "ok", shared by every class on the book | shadow |
 | `grading` | Workbook pages read by the vision tier, scored in code, commented and marked in red; the Sunday batch to the GV; returns after approval; accuracy per level and the level gate (drafts until the eval set passes); never above `confirm` | shadow |
+| `notebook` | Asks staff and follows up, takes instructions (an allow-list of settings, or standing rules), remembers people and corrections, writes down what it cannot do; `pack.notebook`, page "Sổ tay" | shadow |
 | `handoff` | Family notices (absence, excuse, extension, dispute, question) to the class's teachers, answers relayed | shadow |
 | `family-qa` | Answers families from data (what is missing, schedule, plan, posted scores) | shadow |
 | `class-insight` | Class progress for teachers and the management | shadow |

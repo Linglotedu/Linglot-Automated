@@ -1,8 +1,8 @@
 import type { Observer } from "@linglot/core";
 import type { LinglotEvents } from "../../src/domain/events.js";
-import { onReport, onScore, onWeekClosed, type Ctx } from "./engine.js";
+import { onReport, onScore, onWeekClosed, onWorkMarked, type Ctx } from "./engine.js";
 
-/** The rules run on the facts as they arrive: a lesson report (absences), a week closing, a score. */
+/** The rules run on the facts as they arrive: a lesson report (absences), a week closing, a score, marked work. */
 export const riskFlagsObservers: Observer[] = [
   {
     id: "flags-report",
@@ -25,6 +25,14 @@ export const riskFlagsObservers: Observer[] = [
     on: "score.recorded",
     handle(c, e) {
       onScore(c as Ctx, e as LinglotEvents["score.recorded"]);
+      return Promise.resolve();
+    },
+  },
+  {
+    id: "flags-gradings",
+    on: "grading.sent",
+    handle(c, e) {
+      onWorkMarked(c as Ctx, e as LinglotEvents["grading.sent"]);
       return Promise.resolve();
     },
   },

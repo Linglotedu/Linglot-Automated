@@ -40,24 +40,27 @@ const ANSWERS = capped(MAX_COMMAND, new RegExp(`${PRE}${ITEM}\\s*(?:(?:la|is|sho
 const EXCLUDE_FIRST = capped(MAX_COMMAND, new RegExp(`^${PAGE}(?:bo|khong tinh|drop|exclude|skip)\\s+${ITEM}${TAIL}`, "u"));
 const EXCLUDE_AFTER = capped(MAX_COMMAND, new RegExp(`${PRE}${ITEM}\\s*,?\\s*(?:khong tinh(?: diem)?|not scored|exclude|bo di)${TAIL}`, "u"));
 
+const OPEN = capped(MAX_COMMAND, new RegExp(`${PRE}${ITEM}\\s*(?:(?:la|is)\\s+)?(?:cau (?:hoi )?mo|an open question|open)${TAIL}`, "u"));
+
 const fixCommand = (a: Record<string, unknown>): Bi => {
   const where = {
     vi: `${a.page === undefined ? "" : `trang ${pageOf(a.page)} `}${a.book === undefined ? "" : `sách ${str(a.book)} `}${a.exercise === undefined ? "" : `bài ${str(a.exercise)} `}câu ${str(a.item)}`,
     en: `${a.page === undefined ? "" : `page ${pageOf(a.page)} `}${a.book === undefined ? "" : `book ${str(a.book)} `}${a.exercise === undefined ? "" : `exercise ${str(a.exercise)} `}item ${str(a.item)}`,
   };
   if (a.change === "exclude") return { vi: `${where.vi} không tính`, en: `${where.en} not scored` };
+  if (a.change === "open") return { vi: `${where.vi} là câu mở`, en: `${where.en} is an open question` };
   if (a.change === "variant") return { vi: `${where.vi} chấp nhận cả ${str(a.answer)}`, en: `${where.en} also accept ${str(a.answer)}` };
   return { vi: `${where.vi} là ${str(a.answer)}`, en: `${where.en} is ${str(a.answer)}` };
 };
 
 /** The args of a fix from a match whose groups are (page) (book) (exercise) (item) [(answer)]. */
-const fixArgs = (change: "answers" | "variant" | "exclude") => (m: RegExpMatchArray, original: string) => ({
+const fixArgs = (change: "answers" | "variant" | "exclude" | "open") => (m: RegExpMatchArray, original: string) => ({
   ...(m[1] !== undefined ? { page: num(m[1]) } : {}),
   ...bookOf(m, original, 2),
   ...(m[3] !== undefined ? { exercise: m[3] } : {}),
   item: m[4] as string,
   change,
-  ...(change === "exclude" ? {} : { answer: cutOriginal(m, original, 5) }),
+  ...(change === "exclude" || change === "open" ? {} : { answer: cutOriginal(m, original, 5) }),
   nonce: randomUUID(),
 });
 
@@ -83,11 +86,11 @@ export const answerKeysIntents: RuleIntent[] = [
     }),
   },
   {
-    // "Đáp án trang 24 sách B2 nhé" with (or right after) a photo of the teacher's page. Without a photo it shows the
+    // "Đáp án trang 24 sách B2 nhé" with (or right after) a photo of the teacher's page; "đáp án cả sách B2" with a file. Without a photo it shows the
     // stored key of that page.
     action: "key.add",
     feature: FEATURE_ID,
-    patterns: [capped(MAX_COMMAND, /^(?:dap an|answer key)(?:\s+(?:trang|page)\s*(\d{1,4}))?(?:\s*,?\s*(?:sach|book)\s+([^:?]+?))?(?:\s+(?:nhe|nha|nhen|a|ha|em nhe|nha em|please))*\s*[.!]*$/u)],
+    patterns: [capped(MAX_COMMAND, /^(?:dap an|answer key)(?:\s+(?:ca|toan bo|day du|cua))?(?:\s+(?:trang|page)\s*(\d{1,4}))?(?:\s*,?\s*(?:sach|book)\s+([^:?]+?))?(?:\s+(?:nhe|nha|nhen|a|ha|em nhe|nha em|please))*\s*[.!]*$/u)],
     args: (m, original) => ({ ...(m[1] !== undefined ? { page: num(m[1]) } : {}), ...bookOf(m, original, 2), nonce: randomUUID() }),
     label: { vi: "Thêm đáp án từ ảnh", en: "Add an answer key from a photo" },
     example: { vi: "đáp án trang 24 sách B2 (kèm ảnh)", en: "answer key page 24 book B2 (with a photo)" },
@@ -116,6 +119,17 @@ export const answerKeysIntents: RuleIntent[] = [
     args: fixArgs("exclude"),
     label: { vi: "Bỏ một câu không tính điểm", en: "Leave an item out of the score" },
     example: { vi: "bỏ câu 4, không tính", en: "drop item 4, not scored" },
+    triggers: [],
+    command: fixCommand,
+  },
+  {
+    // "bài 3 câu 2 là câu mở": its answers are only samples.
+    action: "key.fix",
+    feature: FEATURE_ID,
+    patterns: [OPEN],
+    args: fixArgs("open"),
+    label: { vi: "Ghi một câu là câu mở", en: "Mark an item as an open question" },
+    example: { vi: "bài 3 câu 2 là câu mở", en: "exercise 3 item 2 is an open question" },
     triggers: [],
     command: fixCommand,
   },

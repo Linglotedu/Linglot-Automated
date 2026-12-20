@@ -9,7 +9,7 @@ import { annotate, annotateSelfTest, fontMeasure, MARK_FONT, MARK_RED, markFontP
 
 /**
  * The red marks on a graded page (Phase 3 plan, Task 6): golden images of a page with right, wrong and unsure marks and of a
- * perfect page; the review and return copies differ only in "?"; Vietnamese diacritics draw from the embedded font.
+ * perfect page; Vietnamese diacritics draw from the embedded font.
  * `UPDATE_GOLDEN=1` rewrites the golden images (look at them before committing).
  */
 
@@ -94,12 +94,12 @@ function redIn(p: { width: number; data: Uint8ClampedArray }, x0: number, y0: nu
 const COMMENT = "Bài 1 câu 3 em viết “goed”, đáp án là “went”. Em ôn lại động từ bất quy tắc nhé.";
 
 describe("annotate: golden images", () => {
-  it("draws ✓, the key, ? (review copy), the score top-right and the comment at the bottom", async () => {
+  it("draws ✓, the struck answer with the key, ?, the name, the score top-right and the comment at the bottom", async () => {
     const page = await drawnPage("mixed");
-    const out = join(tmp, "mixed-review.png");
-    const got = await annotate({ page, items: MIXED, score: "7,5", comment: COMMENT, copy: "review", out });
+    const out = join(tmp, "mixed.png");
+    const got = await annotate({ page, items: MIXED, score: "7,5", comment: COMMENT, name: "Đỗ Đức Minh", out });
     expect(got).toMatchObject({ path: out, width: 900 });
-    await expectGolden(out, "mixed-review.png");
+    await expectGolden(out, "mixed.png");
     const p = await pixels(out);
     expect(redIn(p, 700, 0, 900, 140)).toBeGreaterThan(200); // the score
     expect(redIn(p, 260, 395, 500, 435)).toBeGreaterThan(50); // "went" beside item 3
@@ -109,32 +109,35 @@ describe("annotate: golden images", () => {
 
   it("draws a perfect page: ✓ everywhere, the score and the praise", async () => {
     const page = await drawnPage("perfect");
-    const out = join(tmp, "perfect-return.png");
-    await annotate({ page, items: PERFECT, score: "10", comment: "Điểm: 10. Em làm đúng hết cả bài rồi, cô khen em nhé!", copy: "return", out });
-    await expectGolden(out, "perfect-return.png");
+    const out = join(tmp, "perfect.png");
+    await annotate({ page, items: PERFECT, score: "10", comment: "Điểm: 10. Em làm đúng hết cả bài rồi, cô khen em nhé!", name: "Lê An", out });
+    await expectGolden(out, "perfect.png");
   });
 });
 
-describe("annotate: the two copies", () => {
-  it("differ only in the ? marks", async () => {
-    const measure = await fontMeasure();
-    const input = { width: 900, height: 1200, items: MIXED, score: "7,5", comment: COMMENT };
-    const review = overlaySvg({ ...input, copy: "review" }, measure).svg;
-    const ret = overlaySvg({ ...input, copy: "return" }, measure).svg;
-    expect(review).not.toBe(ret);
-    expect(review.replace(/<text [^>]*>\?<\/text>/gu, "")).toBe(ret);
-    expect(ret).not.toContain(">?<");
+describe("annotate: the marks", () => {
+  it("strikes a wrong answer, circles a blank one, puts the name at the top left and a large score at the top right", async () => {
+    const items = [item(1, "right"), item(2, "wrong", { answer: "goed", key: "went" }), item(3, "wrong", { answer: "", key: "saw" })];
+    const svg = overlaySvg({ width: 900, height: 1200, items, score: "3,3", name: "Đỗ Đức Minh" }, await fontMeasure()).svg;
+    expect(svg.match(/<line /gu)).toHaveLength(1);
+    expect(svg.match(/<ellipse /gu)).toHaveLength(1);
+    expect(svg).toContain(">went<");
+    expect(svg).toContain(">Đỗ Đức Minh<");
+    expect(Number(/font-size="([\d.]+)">3,3</u.exec(svg)?.[1])).toBeGreaterThanOrEqual(90);
+    // A very long name is made smaller, so it never runs under the score.
+    const long = overlaySvg({ width: 900, height: 1200, items, score: "10", name: "Nguyễn Hoàng Phương Trần Thị Minh Khánh Linh Đan" }, await fontMeasure()).svg;
+    expect(Number(/font-size="([\d.]+)">Nguyễn/u.exec(long)?.[1])).toBeLessThan(36);
   });
 
   it("lists a wrong item with no place above the comment, with its key", async () => {
-    const svg = overlaySvg({ width: 900, height: 1200, items: MIXED, comment: "x", copy: "return" }, await fontMeasure()).svg;
+    const svg = overlaySvg({ width: 900, height: 1200, items: MIXED, comment: "x" }, await fontMeasure()).svg;
     expect(svg).toContain("Bài 2, câu 4: has gone");
     expect(svg).toContain(`fill="${MARK_RED}"`);
   });
 
   it("draws the comment first and every unplaced wrong item with its key, growing the strip", async () => {
     const many: Graded[] = Array.from({ length: 25 }, (_, i) => ({ exercise: "2", item: String(i + 1), answer: "x", verdict: "wrong", key: `key${i + 1}` }));
-    const o = overlaySvg({ width: 900, height: 1200, items: many, comment: "Nhận xét của cô.", copy: "return" }, await fontMeasure());
+    const o = overlaySvg({ width: 900, height: 1200, items: many, comment: "Nhận xét của cô." }, await fontMeasure());
     expect(o.svg).toContain("Nhận xét của cô.");
     expect(o.svg.indexOf("Nhận xét của cô.")).toBeLessThan(o.svg.indexOf("Bài 2, câu 1:"));
     for (let i = 1; i <= 25; i++) expect(o.svg).toContain(`Bài 2, câu ${i}: key${i}<`);
@@ -143,7 +146,7 @@ describe("annotate: the two copies", () => {
 
   it("says how many unplaced wrong items are not shown when there are very many", async () => {
     const many: Graded[] = Array.from({ length: 100 }, (_, i) => ({ exercise: "2", item: String(i + 1), answer: "x", verdict: "wrong", key: "k" }));
-    const svg = overlaySvg({ width: 900, height: 1200, items: many, comment: "Nhận xét của cô.", copy: "return" }, await fontMeasure()).svg;
+    const svg = overlaySvg({ width: 900, height: 1200, items: many, comment: "Nhận xét của cô." }, await fontMeasure()).svg;
     expect(svg).toContain("Nhận xét của cô.");
     expect(svg).toContain("Bài 2, câu 30: k<");
     expect(svg).not.toContain("Bài 2, câu 31:");
@@ -152,20 +155,20 @@ describe("annotate: the two copies", () => {
 
   it("puts the comment on a strip below the page when answers fill its bottom", async () => {
     const low: Graded[] = [{ ...item(1, "right"), box: { x: 0.1, y: 0.93, w: 0.2, h: 0.04 } }];
-    const o = overlaySvg({ width: 900, height: 1200, items: low, comment: "Tốt lắm.", copy: "return" }, await fontMeasure());
+    const o = overlaySvg({ width: 900, height: 1200, items: low, comment: "Tốt lắm." }, await fontMeasure());
     expect(o.height).toBeGreaterThan(1200);
-    const free = overlaySvg({ width: 900, height: 1200, items: [item(1, "right")], comment: "Tốt lắm.", copy: "return" }, await fontMeasure());
+    const free = overlaySvg({ width: 900, height: 1200, items: [item(1, "right")], comment: "Tốt lắm." }, await fontMeasure());
     expect(free.height).toBe(1200);
   });
 
   it("escapes the text it draws", async () => {
-    const svg = overlaySvg({ width: 900, height: 1200, items: [item(1, "wrong", { key: "<b>&" })], copy: "return" }, await fontMeasure()).svg;
+    const svg = overlaySvg({ width: 900, height: 1200, items: [item(1, "wrong", { key: "<b>&" })] }, await fontMeasure()).svg;
     expect(svg).toContain("&lt;b&gt;&amp;");
     expect(svg).not.toContain("<b>");
   });
 
   it("drops characters XML cannot carry, so the overlay still loads", async () => {
-    const svg = overlaySvg({ width: 900, height: 1200, items: [item(1, "wrong", { key: "we\u0001n\uD800t\u001F" })], comment: "Tốt\u0007.", copy: "return" }, await fontMeasure()).svg;
+    const svg = overlaySvg({ width: 900, height: 1200, items: [item(1, "wrong", { key: "we\u0001n\uD800t\u001F" })], comment: "Tốt\u0007." }, await fontMeasure()).svg;
     expect(svg).toContain(">went<");
     expect(svg).toContain(">Tốt.<");
     await expect(loadImage(Buffer.from(svg, "utf8"))).resolves.toBeDefined();

@@ -7,7 +7,8 @@ Sent yesterday: {{sentYesterday}} message(s).
 {{/if}}{{#if unconfirmed}}{{unconfirmed}} group(s) still need someone to confirm them.
 {{/if}}{{#if alertLines}}Alerts since last time:
 {{#each alertLines}}- {{this}}
-{{/each}}{{/if}}{{#if joiners}}New members in the control room (no rights given yet):
+{{/each}}{{/if}}{{#if notebook}}{{notebook}}
+{{/if}}{{#if joiners}}New members in the control room (no rights given yet):
 {{#each joiners}}- {{this}}
 {{/each}}{{/if}}{{#if todayLines}}Today:
 {{#each todayLines}}- {{this}}

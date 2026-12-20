@@ -52,7 +52,7 @@ nào nhờ giáo viên cũng được theo dõi theo một cách chung: đã th�
 - Sĩ số, nội dung, bài tập, học sinh vắng và nhận xét trong báo cáo được lưu cho các tính năng khác. Báo cáo không tạo bài tập:
   bài tập lấy từ kế hoạch tuần.
 
-**Bài chưa chấm** là: tuần này có bài viết tóm tắt mà còn học sinh chưa có điểm; hoặc Vinh không chấm Workbook và có Workbook đã nộp
+**Bài chưa chấm** là: tuần này có bài viết tóm tắt mà còn học sinh chưa có điểm; hoặc Vinh không chấm Workbook của lớp (tính năng chấm chưa bật, hoặc trình độ chưa đạt bộ chấm thử) và có Workbook đã nộp
 mà chưa có điểm. Không có bài như vậy thì không nhắc.
 
 **Ghi lại cho ban quản lý:** link gửi sau mốc 5 phút trước giờ học; báo cáo quá **3 giờ** sau buổi học (`reportLateAfterMin`).

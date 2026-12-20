@@ -891,6 +891,7 @@ export async function sendDigest(ctx: Ctx): Promise<"sent" | "held" | "draft" | 
     unconfirmed: ctx.directory.unconfirmed().length,
     alertLines,
     joiners: joinerLines,
+    notebook: ctx.pack.notebook.digestLine() ?? same(""),
   });
   const queued = ctx.send({ threadId: control, threadKind: "group", ...biText(text) }, { idempotencyKey: `control-digest:${vnDay(now)}` });
   if (modeOf(ctx) === "shadow") return "draft";
