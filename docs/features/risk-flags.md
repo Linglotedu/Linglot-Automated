@@ -54,19 +54,19 @@ hai bạn trùng thì không tính.
 
 Gửi giáo viên của lớp (tin riêng, `language.staff`), `flag-gv`:
 
-> Vinh báo anh/chị: lớp B2.2, bạn Đỗ Đức Minh: vắng nhiều buổi gần đây (Điều 12.2).
+> Vinh báo thầy cô: lớp B2.2, bạn Đỗ Đức Minh: vắng nhiều buổi gần đây (Điều 12.2).
 > - vắng 2/4 buổi gần nhất
 > - vắng buổi 6 (08/12)
 > - vắng buổi 8 (22/12) (gia đình đã báo)
-> Anh/chị xem giúp Vinh nhé. Nhắc bạn rồi thì anh/chị nhắn “đã nhắc Minh rồi”; bạn ổn rồi thì nhắn “Minh ổn rồi, bỏ theo dõi”.
+> Thầy cô xem giúp Vinh nhé. Nhắc bạn rồi thì thầy cô nhắn “đã nhắc Minh rồi”; bạn ổn rồi thì nhắn “Minh ổn rồi, bỏ theo dõi”.
 >
 > For your attention: B2.2, Đỗ Đức Minh: missed several recent sessions (Điều 12.2). … Once you have reminded them, say “I reminded Minh”; once they are fine, say “stop watching Minh”.
 
 Nhóm điều hành (`language.control`), `flag-bql`: “Theo dõi học viên: lớp B2.2, Đỗ Đức Minh: vắng nhiều buổi gần đây
 (Điều 12.2): vắng 2/4 buổi gần nhất; …” / “Student to watch: B2.2, Đỗ Đức Minh: missed several recent sessions …”.
 
-Câu hỏi riêng cho giáo viên, `check-own-work` (không gửi nhóm điều hành, không gửi gia đình): “Anh/chị xem giúp Vinh
-bài của Trần Thu Hà (lớp B2.2) tuần này có tự làm không ạ? Vinh thấy: … Vinh chỉ hỏi để anh/chị xem, không kết luận gì
+Câu hỏi riêng cho giáo viên, `check-own-work` (không gửi nhóm điều hành, không gửi gia đình): “Thầy cô xem giúp Vinh
+bài của Trần Thu Hà (lớp B2.2) tuần này có tự làm không ạ? Vinh thấy: … Vinh chỉ hỏi để thầy cô xem, không kết luận gì
 và không báo gia đình.” / “Could you check whether Trần Thu Hà (B2.2) did this week's work on their own? …”.
 
 Tuần sau vẫn không nộp (giáo viên và nhóm điều hành), `flag-escalated`: “Theo dõi học viên (Điều 11.5): lớp B1.7, Ngô

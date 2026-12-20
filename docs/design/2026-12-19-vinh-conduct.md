@@ -92,7 +92,7 @@ Verdicts:
 
 In conversation the model works the form of address out: the stored title (`persona.titles`), the name on Zalo ("Gv - Lan",
 "Me Minh - Hoa"), how people call themselves and each other in the thread; unsure, he writes without a pronoun and never
-"thầy cô". He is a young man: "em" with staff and parents, "thầy" / "em" with students, also in grading comments
+"anh/chị". He is a young man: "em" with staff and parents, "thầy" / "em" with students, also in grading comments
 (`grading.commentVoice: persona`).
 
 Templates cannot infer, so they use the settings `persona` (Settings page): `selfPronoun` / `staffAddress` ("em" /
