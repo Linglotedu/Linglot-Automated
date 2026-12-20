@@ -1,58 +1,35 @@
 import type { Clock, Db } from "@linglot/core";
 import type { Disagreement, Grading, GradingStore } from "./gradings.js";
-import type { ScoreStore } from "./scores.js";
 
 /**
- * How well the bot grades (feature design §5.1 "Accuracy loop"; Phase 3 plan, Task 9): per level, how often the GV left the
- * bot's verdicts and scores as they were, and the eval set's result that decides whether a level's grading may reach the
- * GV at all (the level gate). Everything here is read from the gradings, the GV's disagreements, the GV's own scores of
- * the eval results; nothing is sent.
+ * How well the bot marks: per level, how often the teachers left the bot's verdicts as they were, and the eval set's result
+ * that decides whether a level's marked pages may reach the teachers at all (the level gate). Everything here is read from
+ * the gradings, the teachers' corrections and the eval results; nothing is sent.
  */
 
 /** A level's agreement window: the last four weeks. */
 export const AGREEMENT_DAYS = 28;
-/** The §5.1 gate: items the GV left ≥ 97 %, scores within ±0.25 on ≥ 95 %, over four weeks. Reported only (T-7). */
-export const REVIEW_GATE = { items: 0.97, scores: 0.95 } as const;
-/** A score agrees when it is within this of the bot's first score. */
-export const SCORE_TOLERANCE = 0.25;
 const EPS = 1e-9;
 const DAY_MS = 86_400_000;
 
-/** One grading as the agreement counts it: the bot's first score, the score that was approved, and its items the bot graded. */
-export type AgreementGrading = {
-  id: string;
-  level?: string;
-  /** The bot's first score; absent when the bot graded no item. */
-  botScore?: number;
-  /** The score approved; absent when there is none to compare. */
-  finalScore?: number;
-  /** Items the bot itself marked right or wrong (unsure and excluded items are not the bot's verdicts). */
-  itemsGraded: number;
-};
+/** One grading as the agreement counts it: the items the bot itself marked right or wrong (not unsure or excluded ones). */
+export type AgreementGrading = { id: string; level?: string; itemsGraded: number };
 
 export type LevelAgreement = {
   level: string;
   gradings: number;
-  /** Items the bot graded, and those the GV left as graded. */
+  /** Items the bot graded, and those the teachers left as graded. */
   items: number;
   itemsKept: number;
   /** itemsKept ÷ items; undefined when no item was graded. */
   itemAgreement?: number;
-  /** Gradings with a bot score and an approved score, and those within ±0.25. */
-  scored: number;
-  scoresAgreed: number;
-  /** scoresAgreed ÷ scored; undefined when none could be compared. */
-  scoreAgreement?: number;
-  /** Both §5.1 thresholds met (whether the window is full is decided by the caller). */
-  meetsReviewGate: boolean;
 };
 
 const ratio = (a: number, b: number): number | undefined => (b === 0 ? undefined : a / b);
 
 /**
  * Agreement per level from fixed lists (pure). Item agreement: items the bot graded right or wrong, less those the GV
- * changed (an item disagreement whose bot verdict was right or wrong), over items the bot graded. Score agreement: the
- * share of gradings whose approved score is within ±0.25 of the bot's first score. A disagreement of a grading that is not
+ * changed (an item disagreement whose bot verdict was right or wrong), over items the bot graded. A disagreement of a grading that is not
  * in the list is ignored; levels in name order, a grading with no level under "?".
  */
 export function agreementOf(gradings: readonly AgreementGrading[], disagreements: readonly Disagreement[]): LevelAgreement[] {
@@ -71,26 +48,12 @@ export function agreementOf(gradings: readonly AgreementGrading[], disagreements
     .map(([level, gs]) => {
       const items = gs.reduce((n, g) => n + g.itemsGraded, 0);
       const itemsKept = gs.reduce((n, g) => n + Math.max(0, g.itemsGraded - (changed.get(g.id) ?? 0)), 0);
-      const compared = gs.filter((g) => g.botScore !== undefined && g.finalScore !== undefined);
-      const scoresAgreed = compared.filter((g) => Math.abs((g.finalScore as number) - (g.botScore as number)) <= SCORE_TOLERANCE + EPS).length;
       const itemAgreement = ratio(itemsKept, items);
-      const scoreAgreement = ratio(scoresAgreed, compared.length);
-      const a: LevelAgreement = {
-        level,
-        gradings: gs.length,
-        items,
-        itemsKept,
-        scored: compared.length,
-        scoresAgreed,
-        meetsReviewGate: itemAgreement !== undefined && scoreAgreement !== undefined && itemAgreement >= REVIEW_GATE.items - EPS && scoreAgreement >= REVIEW_GATE.scores - EPS,
-      };
-      if (itemAgreement !== undefined) a.itemAgreement = itemAgreement;
-      if (scoreAgreement !== undefined) a.scoreAgreement = scoreAgreement;
-      return a;
+      return { level, gradings: gs.length, items, itemsKept, ...(itemAgreement !== undefined ? { itemAgreement } : {}) };
     });
 }
 
-/** Items of a grading the bot itself marked right or wrong (its first verdict, before any GV decision or "ok hết"). */
+/** Items of a grading the bot itself marked right or wrong (its first verdict, before any decision of a teacher). */
 export function botGradedItems(g: Pick<Grading, "pages">): number {
   return g.pages.reduce((n, p) => n + p.items.filter((i) => (i.bot ?? i.verdict) === "right" || (i.bot ?? i.verdict) === "wrong").length, 0);
 }
@@ -105,9 +68,6 @@ export type EvalResult = {
   /** Items the bot graded right or wrong, and those that matched the GV's marks. */
   items: number;
   itemsAgreed: number;
-  /** Pages with a bot score and the GV's score, and those within ±0.25. */
-  scored: number;
-  scoresAgreed: number;
   runAt: Date;
 };
 
@@ -120,7 +80,7 @@ export function evalPasses(r: EvalResult | undefined, g: EvalGate): boolean {
   return r.itemsAgreed / r.items >= g.evalItems - EPS;
 }
 
-type EvalRow = { level: string; pages: number; items: number; items_agreed: number; scored: number; scores_agreed: number; run_at: string };
+type EvalRow = { level: string; pages: number; items: number; items_agreed: number; run_at: string };
 
 /** The latest eval result of each level (pack table `p_linglot_grading_eval`); `grading-eval` replaces a level's row. */
 export class EvalResults {
@@ -137,64 +97,41 @@ export class EvalResults {
 
   /** Writes each level's result, replacing that level's earlier one (other levels are kept). */
   record(results: readonly EvalResult[]): void {
+    // The two score columns are no longer measured; the released table keeps them.
     const put = this.db.prepare(
-      `INSERT INTO p_linglot_grading_eval (level, pages, items, items_agreed, scored, scores_agreed, run_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO p_linglot_grading_eval (level, pages, items, items_agreed, scored, scores_agreed, run_at) VALUES (?, ?, ?, ?, 0, 0, ?)
        ON CONFLICT (level) DO UPDATE SET pages = excluded.pages, items = excluded.items, items_agreed = excluded.items_agreed,
          scored = excluded.scored, scores_agreed = excluded.scores_agreed, run_at = excluded.run_at`,
     );
     this.db.transaction(() => {
-      for (const r of results) put.run(r.level, r.pages, r.items, r.itemsAgreed, r.scored, r.scoresAgreed, r.runAt.toISOString());
+      for (const r of results) put.run(r.level, r.pages, r.items, r.itemsAgreed, r.runAt.toISOString());
     })();
   }
 }
 
-const toEval = (r: EvalRow): EvalResult => ({ level: r.level, pages: r.pages, items: r.items, itemsAgreed: r.items_agreed, scored: r.scored, scoresAgreed: r.scores_agreed, runAt: new Date(r.run_at) });
+const toEval = (r: EvalRow): EvalResult => ({ level: r.level, pages: r.pages, items: r.items, itemsAgreed: r.items_agreed, runAt: new Date(r.run_at) });
 
 // --- the agreement of real gradings ----------------------------------------------------------------------------------------
 
-/** A level's agreement over the last four weeks, and whether the window is full (the level's first approval is that old). */
-export type LevelAccuracy = LevelAgreement & { windowFull: boolean; reviewGateReached: boolean };
-
-/**
- * The agreement of the gradings approved in the last four weeks (and of earlier work held for the GV,
- * against the GV's own score through `scores.enter`), per level.
- */
+/** The agreement of the work sent to the teachers in the last four weeks, per level. */
 export class GradingAccuracy {
   readonly evals: EvalResults;
 
-  constructor(private readonly o: { db: Db; clock: Pick<Clock, "now">; gradings: GradingStore; scores: ScoreStore }) {
+  constructor(private readonly o: { db: Db; clock: Pick<Clock, "now">; gradings: GradingStore }) {
     this.evals = new EvalResults(o.db);
   }
 
   /** Per level, over the `AGREEMENT_DAYS` before now. */
-  levels(now: Date = this.o.clock.now()): LevelAccuracy[] {
+  levels(now: Date = this.o.clock.now()): LevelAgreement[] {
     const since = new Date(now.getTime() - AGREEMENT_DAYS * DAY_MS);
     const rows = this.o.db
-      .prepare(
-        `SELECT id FROM p_linglot_gradings WHERE (state IN ('approved', 'returned') AND approved_at >= ? AND approved_at <= ?)
-           OR (state = 'held' AND created_at >= ? AND created_at <= ?) ORDER BY created_at, rowid`,
-      )
-      .all(since.toISOString(), now.toISOString(), since.toISOString(), now.toISOString()) as { id: string }[];
-    const list: AgreementGrading[] = [];
-    for (const { id } of rows) {
+      .prepare("SELECT id FROM p_linglot_gradings WHERE state IN ('sent', 'approved', 'returned') AND approved_at >= ? AND approved_at <= ? ORDER BY created_at, rowid")
+      .all(since.toISOString(), now.toISOString()) as { id: string }[];
+    const list = rows.flatMap(({ id }): AgreementGrading[] => {
       const g = this.o.gradings.get(id);
-      if (g === undefined) continue;
-      const a = this.asAgreement(g);
-      if (a !== undefined) list.push(a);
-    }
-    const firsts = this.o.db.prepare("SELECT level, MIN(approved_at) AS first FROM p_linglot_gradings WHERE approved_at IS NOT NULL GROUP BY level").all() as { level: string | null; first: string }[];
-    const firstOf = new Map(firsts.map((f) => [f.level ?? "?", new Date(f.first)]));
-    return agreementOf(list, this.o.gradings.disagreements({ since: new Date(since.getTime() - AGREEMENT_DAYS * DAY_MS) })).map((a) => {
-      const windowFull = (firstOf.get(a.level)?.getTime() ?? Infinity) <= since.getTime();
-      return { ...a, windowFull, reviewGateReached: windowFull && a.meetsReviewGate };
+      return g === undefined ? [] : [{ id, ...(g.level !== undefined ? { level: g.level } : {}), itemsGraded: botGradedItems(g) }];
     });
-  }
-
-  /** A grading as the agreement counts it; undefined for work held back from the batch. */
-  private asAgreement(g: Grading): AgreementGrading | undefined {
-    const base = { id: g.id, ...(g.level !== undefined ? { level: g.level } : {}), ...(g.botScore !== undefined ? { botScore: g.botScore } : {}) };
-    if (g.state === "held") return undefined;
-    return { ...base, itemsGraded: botGradedItems(g), ...(g.score !== undefined ? { finalScore: g.score } : {}) };
+    return agreementOf(list, this.o.gradings.disagreements({ since: new Date(since.getTime() - AGREEMENT_DAYS * DAY_MS) }));
   }
 }
 
@@ -219,31 +156,24 @@ export function evalText(r: EvalResult | undefined, g: EvalGate): { vi: string; 
 }
 
 /**
- * One level's line: the GV's agreement over four weeks (items left as graded, scores within ±0.25), the eval set's state
- * (drafting until it passes) and whether the §5.1 gate is reached. Numbers only, never a name.
+ * One level's line: how many item verdicts the teachers kept over four weeks, and the eval set's state (drafting until it
+ * passes). Numbers only, never a name.
  */
-export function accuracyLine(level: string, a: LevelAccuracy | undefined, r: EvalResult | undefined, g: EvalGate): { vi: string; en: string } {
+export function accuracyLine(level: string, a: LevelAgreement | undefined, r: EvalResult | undefined, g: EvalGate): { vi: string; en: string } {
   const vi: string[] = [];
   const en: string[] = [];
   if (a === undefined || a.gradings === 0) {
-    vi.push("4 tuần qua chưa có bài nào được duyệt");
-    en.push("no approved work in the last four weeks");
+    vi.push("4 tuần qua chưa có bài nào gửi thầy cô");
+    en.push("no marked work sent to the teachers in the last four weeks");
+  } else if (a.itemAgreement === undefined) {
+    vi.push("4 tuần qua chưa có câu nào được chấm");
+    en.push("no item graded in the last four weeks");
   } else {
-    vi.push(
-      a.itemAgreement === undefined ? "4 tuần qua chưa có câu nào được chấm" : `4 tuần qua giáo viên giữ nguyên ${pct(a.itemAgreement, "vi")} số câu đã chấm (${a.items} câu)`,
-      a.scoreAgreement === undefined ? "chưa so được điểm" : `${pct(a.scoreAgreement, "vi")} số bài điểm lệch không quá 0,25 (${a.scored} bài)`,
-    );
-    en.push(
-      a.itemAgreement === undefined ? "no item graded in the last four weeks" : `the GV kept ${pct(a.itemAgreement, "en")} of the item verdicts in the last four weeks (${a.items} items)`,
-      a.scoreAgreement === undefined ? "no score to compare" : `${pct(a.scoreAgreement, "en")} of scores within 0.25 (${a.scored} pieces of work)`,
-    );
+    vi.push(`4 tuần qua thầy cô giữ nguyên ${pct(a.itemAgreement, "vi")} số câu đã chấm (${a.items} câu)`);
+    en.push(`the teachers kept ${pct(a.itemAgreement, "en")} of the item verdicts in the last four weeks (${a.items} items)`);
   }
   const ev = evalText(r, g);
-  vi.push(evalPasses(r, g) ? ev.vi : `đang chấm thử, chưa gửi giáo viên và gia đình: ${ev.vi}`);
-  en.push(evalPasses(r, g) ? ev.en : `drafting, nothing goes to the GV or families: ${ev.en}`);
-  if (a?.reviewGateReached === true) {
-    vi.push("đã đạt ngưỡng §5.1 (≥ 97 % số câu, ≥ 95 % số điểm, đủ 4 tuần); giáo viên vẫn duyệt mọi lượt bài cho đến khi ban quản lý quyết khác");
-    en.push("the §5.1 gate is reached (≥ 97 % of items, ≥ 95 % of scores, four full weeks); the GV still approves every batch until the management decides otherwise");
-  }
+  vi.push(evalPasses(r, g) ? ev.vi : `đang chấm thử, chưa gửi thầy cô: ${ev.vi}`);
+  en.push(evalPasses(r, g) ? ev.en : `drafting, nothing goes to the teachers: ${ev.en}`);
   return { vi: `${level}: ${vi.join("; ")}.`, en: `${level}: ${en.join("; ")}.` };
 }

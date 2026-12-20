@@ -56,7 +56,7 @@ describe("grading-eval", () => {
   it("prints the agreement per level on two drawn pages and writes the result the gate reads", async () => {
     tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 20, 10, 0), heartbeatMs: 3_600_000 });
     folder = mkdtempSync(join(tmpdir(), "bo-cham-thu-"));
-    // Page 24: the GV marked 1, 3, 4 right and 2 wrong (7.5); the bot reads item 4 as "eat": 3 of 4 items agree, 5 ≠ 7.5.
+    // Page 24: the teacher marked 1, 3, 4 right and 2 wrong; the bot reads item 4 as "eat": 3 of 4 items agree.
     page(join(folder, "b2", "trang-24"), {
       level: "B2",
       page: 24,
@@ -66,15 +66,15 @@ describe("grading-eval", () => {
         { exercise: "1", item: "3", answers: ["saw"], verdict: "right" },
         { exercise: "1", item: "4", answers: ["ate"], verdict: "right" },
       ],
-      score: 7.5,
     });
-    // Page 25: both right (10); the bot is unsure of item 2 (never counted wrong): 1 of 1 agrees, 10 = 10.
+    // Page 25: both right; the bot is unsure of item 2 (never counted wrong), and item 3 is an open question read for meaning: 2 of 2.
     page(join(folder, "b2", "trang-25"), {
       level: "B2",
       page: 25,
       items: [
         { exercise: "1", item: "1", answers: ["is"], verdict: "right" },
         { exercise: "1", item: "2", answers: ["are"], verdict: "right" },
+        { exercise: "1", item: "3", answers: ["I like tea."], verdict: "right", open: true },
       ],
     });
     // A folder whose truth is not in the format is named by its number and not counted.
@@ -82,7 +82,8 @@ describe("grading-eval", () => {
     writeFileSync(join(folder, "z-hong", "truth.json"), JSON.stringify({ level: "B2" }));
     const sys = (input: AiInput): string => input.system ?? "";
     tb.ai.reply((i) => sys(i).includes("page 24"), read([["1", "went", 0.95], ["2", "goed", 0.95], ["3", "saw", 0.95], ["4", "eat", 0.95]]));
-    tb.ai.reply((i) => sys(i).includes("page 25"), read([["1", "is", 0.95], ["2", "are", 0.4]]));
+    tb.ai.reply((i) => sys(i).includes("page 25"), read([["1", "is", 0.95], ["2", "are", 0.4], ["3", "I love tea.", 0.95]]));
+    tb.ai.reply((i) => (i.text ?? "").startsWith("OPEN ANSWERS:"), { items: [{ id: 1, verdict: "right" }] });
 
     const out: string[] = [];
     const err: string[] = [];
@@ -101,13 +102,13 @@ describe("grading-eval", () => {
     expect(await runCli(["grading-eval", "--folder", folder, "--data", t.dir], env)).toBe(0);
     const text = [...out, ...err].join("\n");
     expect(out).toContain(
-      "B2: 2 trang / pages; câu khớp / items agreed 4/5 (80.0 %); điểm lệch ≤ 0,25 / scores within 0.25 1/2 (50.0 %); CHƯA ĐẠT / NOT PASSED (cần ≥ 95 % câu trên ≥ 30 trang / needs ≥ 95 % of items on ≥ 30 pages)",
+      "B2: 2 trang / pages; câu khớp / items agreed 5/6 (83.3 %); CHƯA ĐẠT / NOT PASSED (cần ≥ 98 % câu trên ≥ 30 trang / needs ≥ 98 % of items on ≥ 30 pages)",
     );
     expect(err.some((l) => l.startsWith("Trang thứ 3 không tính"))).toBe(true);
     // Numbers only: no answer the student wrote, no folder name.
     for (const word of ["goed", "eat", "trang-24", "z-hong", "went"]) expect(text).not.toContain(word);
     const pack = t.bot.services.plugins.ctxOf("grading")?.pack as LinglotServices;
-    expect(pack.accuracy.evals.of("B2")).toMatchObject({ level: "B2", pages: 2, items: 5, itemsAgreed: 4, scored: 2, scoresAgreed: 1 });
+    expect(pack.accuracy.evals.of("B2")).toMatchObject({ level: "B2", pages: 2, items: 6, itemsAgreed: 5 });
     expect(t.ai.calls.filter((c) => c.tier === "vision")).toHaveLength(2);
   }, 60_000);
 

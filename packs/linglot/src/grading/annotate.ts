@@ -1,10 +1,10 @@
 /**
  * The red marks on a graded page (feature design §5.1 step 5): an SVG overlay drawn on the normalised page and saved as
- * PNG. ✓ beside a right item, the key beside a wrong one ("✗" when there is no key to show), "?" beside an unsure one
- * (review copy only), the score top-right and the comment at the bottom: inside the page where no answer sits there,
- * else on a white strip added below it. A wrong item the vision tier gave no place for is listed under the comment instead,
- * with its key; the strip grows to hold them (past 30 such items a last line says how many more there are).
- * The review copy (for the GV) and the return copy (for the student) differ only in the "?" marks.
+ * PNG. ✓ beside a right item; a wrong answer struck through (a blank one circled) with the key beside it ("✗" when there is
+ * no key to show); "?" beside an unsure one; the student's name at the top left, so that the teacher passes it on to the right
+ * group; the score large at the top right and the comment at the bottom: inside the page where no answer sits there, else on a
+ * white strip added below it. A wrong item the vision tier gave no place for is listed under the comment instead, with its key;
+ * the strip grows to hold them (past 30 such items a last line says how many more there are).
  *
  * The font is embedded (`packs/linglot/assets/fonts`, DejaVu Sans Bold cut to Latin and Vietnamese, with its licence),
  * so diacritics draw the same on every machine; the release copies it to `assets/fonts`. `@napi-rs/canvas` is loaded
@@ -22,8 +22,6 @@ export const MARK_RED = "#E00000";
 export const MARK_FONT = "LinglotMarks";
 const FONT_FILE = "DejaVuSans-Bold.ttf";
 
-export type AnnotationCopy = "review" | "return";
-
 export type OverlayInput = {
   /** The normalised page's size in pixels. */
   width: number;
@@ -33,7 +31,8 @@ export type OverlayInput = {
   score?: string | undefined;
   /** The comment drawn at the bottom; none when empty. */
   comment?: string | undefined;
-  copy: AnnotationCopy;
+  /** The student's name, at the top of every page. */
+  name?: string | undefined;
 };
 
 /** The overlay and the size of the picture it belongs on (taller than the page when the comment needed a strip below). */
@@ -53,15 +52,14 @@ const r1 = (x: number): number => Math.round(x * 10) / 10;
 /** At most this many unplaced wrong items are listed; a last line says how many more there are. */
 const MAX_UNPLACED = 30;
 
-/** The mark beside an item, or none (excluded items, and unsure ones on the return copy). */
-function markOf(it: Graded, copy: AnnotationCopy): string | undefined {
+/** The mark beside an item, or none for an item left out of the score. */
+function markOf(it: Graded): string | undefined {
   if (it.verdict === "right") return "✓";
   if (it.verdict === "wrong") {
     const key = xmlSafe(it.key ?? "").trim();
     return key !== "" ? key : "✗";
   }
-  if (it.verdict === "unsure" && copy === "review") return "?";
-  return undefined;
+  return it.verdict === "unsure" ? "?" : undefined;
 }
 
 /** "Bài 2, câu 9: went" for an item with no place on the page. */
@@ -96,7 +94,7 @@ const overlaps = (b: Box, H: number, y0: number, y1: number): boolean => b.y * H
 
 /**
  * The SVG of the marks for one page. Pure: `measure` gives text widths (the drawing uses the font's own; tests may too).
- * Sizes follow the page: marks from the answer's height (2.5–6% of the width), the score 7% and the comment 3% of it.
+ * Sizes follow the page: marks from the answer's height (2.5–6% of the width), the score 10%, the name 4% and the comment 3% of it.
  */
 export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
   const W = o.width;
@@ -106,19 +104,27 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
   const unplaced: string[] = [];
   const placed: Box[] = [];
 
-  // Every answer's place counts as taken, marked or not, so both copies lay out the same.
+  // Every answer's place counts as taken, marked or not.
   for (const it of o.items) if (it.box !== undefined) placed.push(it.box);
   for (const it of o.items) {
-    const mark = markOf(it, o.copy);
+    const mark = markOf(it);
     if (mark === undefined) continue;
     if (it.box === undefined) {
-      // A wrong item with no place is listed above the comment; an unsure one only in the GV's batch text, so the two
-      // copies differ in nothing but the "?" marks.
+      // A wrong item with no place is listed under the comment; an unsure one is named in the line to the teachers.
       if (it.verdict === "wrong") unplaced.push(unplacedLabel(it, mark));
       continue;
     }
     const b = it.box;
     const px = clamp(b.h * H * 1.1, W * 0.025, W * 0.06);
+    if (it.verdict === "wrong") {
+      const [x0, y0, bw, bh] = [b.x * W, b.y * H, b.w * W, b.h * H];
+      const line = `stroke="${MARK_RED}" stroke-width="${r1(Math.max(2, W * 0.004))}"`;
+      parts.push(
+        it.answer.trim() === ""
+          ? `<ellipse cx="${r1(x0 + bw / 2)}" cy="${r1(y0 + bh / 2)}" rx="${r1(bw / 2 + W * 0.006)}" ry="${r1(bh / 2 + W * 0.004)}" fill="none" ${line}/>`
+          : `<line x1="${r1(x0)}" y1="${r1(y0 + bh * 0.6)}" x2="${r1(x0 + bw)}" y2="${r1(y0 + bh * 0.45)}" ${line}/>`,
+      );
+    }
     const w = measure(mark, px);
     const pad = W * 0.01;
     let x = (b.x + b.w) * W + pad;
@@ -128,14 +134,29 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     parts.push(`<text x="${r1(x)}" y="${r1(y)}" font-size="${r1(px)}">${esc(mark)}</text>`);
   }
 
+  let scoreLeft = W - margin;
   if (o.score !== undefined && o.score !== "") {
-    const px = Math.max(28, W * 0.07);
+    const px = Math.max(32, W * 0.1);
     const w = measure(o.score, px);
     const x = W - margin - w;
     const y = margin + px;
+    scoreLeft = x - px * 0.25;
     parts.push(
       `<rect x="${r1(x - px * 0.25)}" y="${r1(margin - px * 0.1)}" width="${r1(w + px * 0.5)}" height="${r1(px * 1.35)}" rx="${r1(px * 0.2)}" fill="#FFFFFF" fill-opacity="0.85" stroke="${MARK_RED}" stroke-width="${r1(Math.max(2, px * 0.06))}"/>`,
       `<text x="${r1(x)}" y="${r1(y)}" font-size="${r1(px)}">${esc(o.score)}</text>`,
+    );
+  }
+
+  const name = xmlSafe(o.name ?? "").trim();
+  if (name !== "") {
+    // Made smaller when the name is long, so it never runs under the score.
+    const room = scoreLeft - 2 * margin;
+    const full = Math.max(20, W * 0.04);
+    const px = Math.max(10, Math.min(full, (full * room) / Math.max(1, measure(name, full))));
+    const w = measure(name, px);
+    parts.push(
+      `<rect x="${r1(margin - px * 0.25)}" y="${r1(margin - px * 0.1)}" width="${r1(w + px * 0.5)}" height="${r1(px * 1.35)}" fill="#FFFFFF" fill-opacity="0.85"/>`,
+      `<text x="${margin}" y="${r1(margin + px)}" font-size="${r1(px)}">${esc(name)}</text>`,
     );
   }
 
@@ -211,7 +232,7 @@ export type AnnotateInput = Omit<OverlayInput, "width" | "height"> & {
 /** Draws the marks on the page and saves it as PNG at `out`. */
 export async function annotate(i: AnnotateInput): Promise<{ path: string; width: number; height: number }> {
   const lib = await loadMarks();
-  const overlay = overlaySvg({ width: i.page.width, height: i.page.height, items: i.items, score: i.score, comment: i.comment, copy: i.copy }, await fontMeasure());
+  const overlay = overlaySvg({ width: i.page.width, height: i.page.height, items: i.items, score: i.score, comment: i.comment, name: i.name }, await fontMeasure());
   const page = await lib.loadImage(i.page.path);
   const marks = await lib.loadImage(Buffer.from(overlay.svg, "utf8"));
   const c = lib.createCanvas(overlay.width, overlay.height);
@@ -230,6 +251,6 @@ export async function annotateSelfTest(): Promise<void> {
   const lib = await loadMarks();
   const measure = await fontMeasure();
   if (!(measure("Nhận xét ✓", 20) > 0)) throw new Error("the marking font does not measure text");
-  const svg = overlaySvg({ width: 200, height: 200, items: [], score: "9,5", comment: "Ệ", copy: "review" }, measure).svg;
+  const svg = overlaySvg({ width: 200, height: 200, items: [], score: "9,5", comment: "Ệ", name: "Minh" }, measure).svg;
   await lib.loadImage(Buffer.from(svg, "utf8"));
 }

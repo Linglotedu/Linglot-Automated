@@ -9,7 +9,9 @@
 export type ItemChange = { kind: "item"; exercise?: string; item: string; verdict: "right" | "wrong"; key?: string };
 /** The GV's own score for the work (0–10). */
 export type ScoreChange = { kind: "score"; score: number };
-export type Change = ItemChange | ScoreChange;
+/** A whole exercise: it was set (what was left blank is wrong), or it was not (nothing of it counts). */
+export type ExerciseChange = { kind: "exercise"; exercise: string; set: boolean };
+export type Change = ItemChange | ScoreChange | ExerciseChange;
 /** The changes for one student, as typed: `name` is absent when the text names nobody (a reply to a page). */
 export type CorrectionEntry = { name?: string; changes: Change[] };
 export type ParsedCorrections = { ok: true; classId?: string; entries: CorrectionEntry[] } | { ok: false; bad: string[] };
@@ -23,6 +25,9 @@ const VERDICTS: Record<string, "right" | "wrong"> = { dung: "right", right: "rig
 /** "[cho] [name] [bài 2] câu 3 đúng [rồi] [đáp án là went]". */
 const ITEM =
   /^(?:(?:cho|give)\s+)?(?:(?<name>[^\d]{1,60}?)\s+)?(?:(?:bai|exercise|ex)\.?\s*(?<ex>\d{1,3}[a-z]?)\s*)?(?:cau|item|q)\.?\s*(?<item>\d{1,3}[a-h]?)\s+(?<verdict>dung|sai|right|wrong|correct|incorrect)(?:\s+(?:roi|nhe|nha|a|nhe em|em))*(?:\s+(?:dap an|answer|key)(?:\s+(?:dung\s+)?(?:la|is))?\s*:?\s*(?<key>\S.{0,59}))?$/u;
+/** "[name] bài 3 có giao" / "bài 3 không giao". */
+const EXERCISE =
+  /^(?:(?<name>[^\d]{1,60}?)\s+)?(?:bai|exercise|ex)\.?\s*(?<ex>\d{1,3}[a-z]?)\s+(?:thi\s+)?(?<set>co giao|duoc giao|was set|khong giao|chua giao|khong tinh|not set)(?:\s+(?:roi|nhe|nha|a|em|dau|ma))*$/u;
 /** "đáp án là went" after an item: the answer shown beside it. */
 const KEY_ONLY = /^(?:dap an|answer|key)(?:\s+(?:dung\s+)?(?:la|is))?\s*:?\s*(?<key>\S.{0,59})$/u;
 /** "[cho] [name] 8,5 [điểm]". */
@@ -85,11 +90,11 @@ export function parseCorrections(raw: string): ParsedCorrections {
   if (text.length === 0 || text.length > MAX_CORRECTION) return { ok: false, bad: [text.slice(0, 80)] };
   let body = text;
   let classId: string | undefined;
-  const whole = foldKeep(text);
-  const prefix = CLASS_PREFIX.exec(whole.folded);
+  const line = foldKeep(text);
+  const prefix = CLASS_PREFIX.exec(line.folded);
   if (prefix) {
     classId = (prefix[1] ?? "").toUpperCase().replace(/\s+/gu, "");
-    body = text.slice(whole.at[prefix[0].length] ?? 0);
+    body = text.slice(line.at[prefix[0].length] ?? 0);
   }
   const entries: CorrectionEntry[] = [];
   const bad: string[] = [];
@@ -117,6 +122,13 @@ export function parseCorrections(raw: string): ParsedCorrections {
       const key = cut(clean, fk, item, "key");
       if (key !== undefined && key !== "") change.key = key;
       entry.changes.push(change);
+      continue;
+    }
+    const whole = new RegExp(EXERCISE.source, "du").exec(f);
+    if (whole?.groups?.ex !== undefined) {
+      const name = cut(clean, fk, whole, "name");
+      const entry = name !== undefined && name !== "" ? (entries.push({ name, changes: [] }), entries.at(-1) as CorrectionEntry) : current();
+      entry.changes.push({ kind: "exercise", exercise: whole.groups.ex, set: /^(?:co|duoc|was)/u.test(whole.groups.set ?? "") });
       continue;
     }
     const key = new RegExp(KEY_ONLY.source, "du").exec(f);

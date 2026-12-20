@@ -1,5 +1,7 @@
 import { isoWeekVn } from "@linglot/core";
+import { evalPasses, type EvalGate } from "../../src/domain/accuracy.js";
 import { addDays } from "../../src/domain/calendar.js";
+import { levelOf } from "../../src/domain/classes.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { addressOf, ledgerOf, MIN, modeOf, msgOf, ownKey, tell, type Ctx } from "./engine.js";
@@ -12,6 +14,14 @@ const atVn = (day: string, hm: string): Date => {
   const { h, m } = parseHm(hm);
   return new Date(Date.parse(`${day}T00:00:00+07:00`) + (h * 60 + m) * MIN);
 };
+
+/** Vinh marks this class's Workbooks: the marking runs for real and the class's level has passed its trial set. */
+function vinhMarks(ctx: Ctx, classId: string): boolean {
+  const mode = ctx.pack.modeOf("grading");
+  const level = levelOf(classId);
+  if ((mode !== "auto" && mode !== "confirm") || level === undefined) return false;
+  return evalPasses(ctx.pack.accuracy.evals.of(level), ctx.pack.settings.effective<{ gate: EvalGate }>("grading").gate);
+}
 
 /**
  * Whether work of this week still waits for a teacher's mark, as far as Vinh can tell: the written summary is marked on the web page,
@@ -26,8 +36,7 @@ function unmarkedWork(ctx: Ctx, classId: string, isoWeek: string): boolean {
     const students = ctx.pack.students.list(classId);
     if (students.length === 0 || students.some((s) => !marked(s.id, "summary"))) return true;
   }
-  const grading = ctx.pack.modeOf("grading");
-  if (grading === "auto" || grading === "confirm") return false;
+  if (vinhMarks(ctx, classId)) return false;
   const workbooks = new Set(set.filter((a) => a.kind === "workbook").map((a) => a.id));
   return ctx.pack.submissions.forWeek(classId, isoWeek).some((s) => s.assignmentId !== undefined && workbooks.has(s.assignmentId) && !marked(s.studentId, "workbook"));
 }

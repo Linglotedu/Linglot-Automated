@@ -4,9 +4,10 @@ import { StepLedger } from "../../src/domain/steps.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
 import { looksLikeReport, parseHm, zoomUrlIn } from "../../src/domain/text.js";
 import type { LinglotServices } from "../../src/services.js";
-import { tellTeachers, type TellTeachers } from "../../src/teachers.js";
+import { addressOf, tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import type { WatchSettings } from "./settings.js";
 
+export { addressOf };
 export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "teacher-watch";
@@ -62,16 +63,6 @@ export function dayWord(d: Date, now: Date): Bi {
   if (vnDay(d) === vnDay(now)) return { vi: "hôm nay", en: "today" };
   if (vnDay(d) === vnDay(new Date(now.getTime() - DAY_MS))) return { vi: "hôm qua", en: "yesterday" };
   return { vi: `ngày ${ddmm(d)}`, en: `on ${ddmm(d)}` };
-}
-
-/**
- * How a teacher is addressed: "Cô Lan" first and then "cô"; "Cô (Thầy) Lan" and then "thầy (cô)" while nobody said which.
- * `addr` in the middle of a sentence, `Addr` at its start.
- */
-export function addressOf(ctx: Ctx, personId: string | undefined): { teacher: string; addr: Bi; Addr: Bi } {
-  const teacher = ctx.pack.people.callOf(personId ?? "");
-  const vi = teacher.startsWith("Cô (Thầy)") ? "thầy (cô)" : (teacher.split(" ")[0] ?? "").toLocaleLowerCase("vi");
-  return { teacher, addr: { vi, en: "you" }, Addr: { vi: vi.charAt(0).toLocaleUpperCase("vi") + vi.slice(1), en: "you" } };
 }
 
 // --- the night --------------------------------------------------------------------------------------------------------------

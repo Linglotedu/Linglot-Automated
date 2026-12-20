@@ -1,4 +1,5 @@
-import type { Bi, EnqueueResult, FeatureCtx, OutgoingMessage } from "@linglot/core";
+import { vnParts, type Bi, type EnqueueResult, type FeatureCtx, type OutgoingMessage } from "@linglot/core";
+import { parseHm } from "./domain/text.js";
 import type { LinglotServices } from "./services.js";
 
 type Ctx = FeatureCtx<LinglotServices>;
@@ -52,4 +53,29 @@ export function tellTeachers(ctx: Ctx, o: TellTeachers): ToldTeachers {
     });
   }
   return { ok: true, direct, send };
+}
+
+/**
+ * How a teacher is addressed: "Cô Lan" first and then "cô"; "Cô (Thầy) Lan" and then "thầy (cô)" while nobody said which.
+ * `addr` in the middle of a sentence, `Addr` at its start.
+ */
+export function addressOf(ctx: Ctx, personId: string | undefined): { teacher: string; addr: Bi; Addr: Bi } {
+  const teacher = ctx.pack.people.callOf(personId ?? "");
+  const vi = teacher.startsWith("Cô (Thầy)") ? "thầy (cô)" : (teacher.split(" ")[0] ?? "").toLocaleLowerCase("vi");
+  return { teacher, addr: { vi, en: "you" }, Addr: { vi: vi.charAt(0).toLocaleUpperCase("vi") + vi.slice(1), en: "you" } };
+}
+
+/** Inside the hours when teachers are not reminded (settings `teacher-watch.quietFrom` and `quietUntil`, 22:30 to 07:00). */
+export function teachersQuiet(ctx: Ctx, classId: string): boolean {
+  let set = { quietFrom: "22:30", quietUntil: "07:00" };
+  try {
+    set = ctx.pack.settings.effective<typeof set>("teacher-watch", classId);
+  } catch {
+    // The teacher-watch feature is not loaded: the built-in hours stand in.
+  }
+  const minutes = (hm: string): number => parseHm(hm).h * 60 + parseHm(hm).m;
+  const p = vnParts(ctx.clock.now());
+  const at = p.hh * 60 + p.mm;
+  const [from, until] = [minutes(set.quietFrom), minutes(set.quietUntil)];
+  return from <= until ? at >= from && at < until : at >= from || at < until;
 }

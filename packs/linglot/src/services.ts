@@ -59,7 +59,7 @@ export type LinglotServices = {
   keys: AnswerKeyStore;
   /** The book each class works from (setting `answer-keys.books`, or the GV's answer). */
   books: ClassBooks;
-  /** The bot's gradings, the GV's batches and where the GV disagreed with the bot. */
+  /** The bot's gradings (sent to the teachers, returned by them) and where a teacher disagreed with the bot. */
   gradings: GradingStore;
   /** Risk flags about students (Phase 4): facts with dated evidence and an article, never a label. */
   flags: FlagStore;
@@ -281,7 +281,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     keys: new AnswerKeyStore({ db: platform.db, clock: platform.clock, emit }),
     books: new ClassBooks({ db: platform.db, clock: platform.clock, configured: () => configuredBooks(platform) }),
     gradings,
-    accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings, scores }),
+    accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings }),
     teacherTasks: new TeacherTasks({ db: platform.db, clock: platform.clock }),
     claims: new ClaimStore({ db: platform.db, clock: platform.clock }),
     imports: new ImportStore({ db: platform.db, clock: platform.clock }),
