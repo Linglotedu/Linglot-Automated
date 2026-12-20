@@ -44,7 +44,7 @@ async function start(o: { mode?: Mode; at?: Date; mainGroup?: boolean; work?: bo
     const wb = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook 12", dueAt: vnDate(2026, 12, 24, 23, 59) });
     w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "TAK12", dueAt: vnDate(2026, 12, 25, 23, 59) });
     w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "notebook", title: "Vở ghi", dueAt: vnDate(2026, 12, 26, 23, 59) });
-    new ScoreStore({ db, clock: t.clock, emit: () => {} }).record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "workbook", assignmentId: wb, value: 8.6, source: "bot" });
+    new ScoreStore({ db, clock: t.clock, emit: () => {} }).record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "workbook", assignmentId: wb, value: 8.6, source: "bot", returnedAt: vnDate(2026, 12, 24, 21, 0) });
     new SubmissionStore({ db, clock: t.clock, emit: () => {} }).record({ studentId: minh, classId: CLASS, isoWeek: WEEK, assignmentId: wb, mediaIds: ["m"], receivedAt: vnDate(2026, 12, 24, 20, 0), sourceMsgId: "x", classifiedBy: "rule", confidence: 0.9 });
   }
   const done: World["done"] = [];

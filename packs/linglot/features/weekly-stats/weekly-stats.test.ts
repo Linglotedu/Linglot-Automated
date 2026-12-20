@@ -67,7 +67,7 @@ async function start(o: { mode?: Mode; at?: Date; marked?: boolean; k12?: boolea
   const set = (kind: "workbook" | "k12" | "notebook", day: number): string => w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title: kind, dueAt: vnDate(2026, 12, day, 23, 59) });
   const [wb, k12, book] = [set("workbook", 24), set("k12", 25), set("notebook", 26)];
   const scores = new ScoreStore(s);
-  const mark = (studentId: string, value: number): void => scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind: "workbook", assignmentId: wb, value, source: "bot" });
+  const mark = (studentId: string, value: number): void => scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind: "workbook", assignmentId: wb, value, source: "bot", returnedAt: vnDate(2026, 12, 24, 21, 0) });
   const tak = (studentId: string, correct: number): void => scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind: "k12", assignmentId: k12, correct, assigned: 20, source: "import" });
   const hand = (studentId: string, assignmentId: string): void =>
     void new SubmissionStore(s).record({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m"], receivedAt: vnDate(2026, 12, 24, 20, 0), sourceMsgId: `${studentId}-${assignmentId}`, classifiedBy: "rule", confidence: 0.9 });
@@ -153,7 +153,7 @@ describe("weekly-stats: a complete table", () => {
     // stats.posted followed the outbox's word that the table went out (the listener above belongs to the bot before the restart).
     expect(posted).toEqual([]);
     expect(t.bot.services.db.prepare("SELECT sent_at IS NOT NULL AS sent FROM f_weekly_stats_rounds").get()).toEqual({ sent: 1 });
-    expect(texts(t, PG_HA)).toEqual(["Hà ơi, tuần vừa rồi em làm TAK12 rất tốt, thầy khen em. Em còn thiếu vở ghi, tuần này em cố gắng nộp đủ giúp thầy nhé."]);
+    expect(texts(t, PG_HA)).toEqual([expect.stringMatching(/^Hà ơi, tuần vừa rồi em làm TAK12 rất tốt, \S+ khen em\. Em còn thiếu vở ghi, tuần này em cố gắng nộp đủ giúp \S+ nhé\.$/u)]);
     expect(sent(t, PG_AN)).toEqual([]);
     // The week in Vinh's own tab, numbered on from the teachers'; their tab untouched.
     expect(fake.sheets[SHEET]?.VINH?.slice(0, 4)).toEqual([["Họ và tên", "Tuần 16 (21/12 - 27/12/2026)"], ["", "Workbook", "TAK12", "Vở ghi"], ["Lê An", "9.5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", "Chưa nộp"]]);

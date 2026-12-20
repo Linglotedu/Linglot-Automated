@@ -23,7 +23,7 @@ const msgOf = (err: unknown): string => (err instanceof Error ? err.message : St
 const depsOf = (ctx: Ctx, classId: string): StatsTabDeps => ({ sheets: ctx.pack.sheets, roster: ctx.pack.students.list(classId), now: ctx.clock.now() });
 
 /** The week's table of a class, with what people wrote in its file. A file that cannot be read now is left out, and the log says so. */
-export async function loadTable(ctx: Ctx, classId: string, week: string, o: { final: boolean; kinds: Partial<Record<StatKind, boolean>> }): Promise<StatsTable | undefined> {
+export async function loadTable(ctx: Ctx, classId: string, week: string, o: { final: boolean; kinds: Partial<Record<StatKind, boolean>>; staffOnly?: boolean }): Promise<StatsTable | undefined> {
   const planned = ctx.pack.weeks.assignments(classId, week).map((a) => a.kind).filter(isStatKind);
   let file: FileWeek | undefined;
   try {

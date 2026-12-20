@@ -55,7 +55,9 @@ async function settle(t: TestBot): Promise<void> {
 const ITEMS = ["went", "saw", "ate", "ran"];
 const isKey = (i: AiInput): boolean => (i.images?.length ?? 0) > 0 && (i.system ?? "").includes("teacher's book");
 const isWork = (i: AiInput): boolean => (i.images?.length ?? 0) > 0 && (i.system ?? "").includes("student's workbook page");
-const pictures = (t: TestBot, thread: string) => t.channel.sentLog.filter((l) => l.message.threadId === thread && (l.message.images?.length ?? 0) > 0);
+/** Marked pages Vinh sent to a thread; the statistics tables (T7) go to the same groups and are not counted. */
+const pictures = (t: TestBot, thread: string) =>
+  t.channel.sentLog.filter((l) => l.message.threadId === thread && (l.message.images?.length ?? 0) > 0 && !/thống kê/iu.test(l.message.text ?? ""));
 
 /**
  * T6, marking: the Workbook is set on Wednesday with no key, the teacher sends it in the teacher group; on Thursday evening two

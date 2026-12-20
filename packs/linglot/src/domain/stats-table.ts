@@ -222,7 +222,13 @@ function markOf(kind: StatKind, scores: Score[], lost: number | undefined): Cell
  * "not done yet" gives way to a result that came since. `final` (Monday): the whole week counts; otherwise (Friday) only what
  * was due by now. A student who joined later has no cell for what was due before. Undefined when there is nothing to show.
  */
-export function buildTable(p: Stores, classId: string, week: string, now: Date, o: { final: boolean; kinds: Partial<Record<StatKind, boolean>>; file?: FileWeek | undefined }): StatsTable | undefined {
+export function buildTable(
+  p: Stores,
+  classId: string,
+  week: string,
+  now: Date,
+  o: { final: boolean; kinds: Partial<Record<StatKind, boolean>>; file?: FileWeek | undefined; /** Only for the teachers (the file): marks not passed on yet count. */ staffOnly?: boolean },
+): StatsTable | undefined {
   const shown = (k: StatKind): boolean => o.kinds[k] !== false;
   const set = p.weeks.assignments(classId, week).filter((a) => isStatKind(a.kind) && shown(a.kind));
   const scores = p.scores.forWeek(classId, week).filter((s) => isStatKind(s.kind));
@@ -251,7 +257,10 @@ export function buildTable(p: Stores, classId: string, week: string, now: Date, 
     const asked = set.filter((a) => a.kind === kind && (since === undefined || vnDay(a.dueAt) >= since));
     const lost = (missing.get(st.id) ?? []).filter((i) => asked.some((a) => a.id === i.assignment.id));
     // Work that came after the week closed has no mark in this table, unless a person gave one.
-    const mine = scores.filter((s) => s.studentId === st.id && s.kind === kind && !(BY_BOT.has(s.source) && lost.some((i) => i.assignment.id === s.assignmentId)));
+    const counted = scores.filter((s) => s.studentId === st.id && s.kind === kind && !(BY_BOT.has(s.source) && lost.some((i) => i.assignment.id === s.assignmentId)));
+    // A page Vinh marked counts for families only once a teacher passed it on to the child.
+    const unseen = o.staffOnly === true ? [] : counted.filter((s) => s.source === "bot" && s.returnedAt === undefined);
+    const mine = counted.filter((s) => !unseen.includes(s));
     /** On a site nothing is seen to arrive: only the whole result list says that something was not done. */
     const known = !SITE_KINDS.includes(kind) || p.imports.isComplete(classId, week, sourceOf(kind));
     const file = o.file?.cells.get(st.id)?.[kind];
@@ -264,6 +273,11 @@ export function buildTable(p: Stores, classId: string, week: string, now: Date, 
     if (found) {
       if (file && file.state !== "handed") notes.push({ vi: `${name.vi} của ${st.name}: trong file ghi “${file.raw}”, {{me}} thì có kết quả ${found.text}.`, en: `${st.name}'s ${name.en}: the file says “${file.raw}”, I have the result ${found.text}.` });
       return found;
+    }
+    if (unseen.length > 0) {
+      const marks = unseen.map((s) => (s.value === undefined ? "" : markText(s.value))).filter((x) => x !== "").join(", ");
+      notes.push({ vi: `${name.vi} của ${st.name}: {{me}} chấm ${marks} nhưng thầy cô chưa chuyển bài cho em nên bảng ghi “Đã nộp”.`, en: `${st.name}'s ${name.en}: I marked it ${marks}, but the page has not been passed on to the child yet, so the table says “Đã nộp”.` });
+      return { state: "handed", text: "Đã nộp" };
     }
     if (since !== undefined && since > sunday) return { state: "none", text: "" };
     if (guessed) return { state: "waiting", text: "", owner: "teacher" };

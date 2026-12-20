@@ -86,7 +86,7 @@ function world() {
   };
   const [an, ha, minh] = p.students.addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Trần Thu Hà", row: 2 }, { name: "Đỗ Đức Minh", row: 3 }]).map((s) => s.id) as [string, string, string];
   const set = (kind: AssignmentKind, day: number): string => p.weeks.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title: `${kind} ${day}`, dueAt: vnDate(2026, 12, day, 23, 59) });
-  const mark = (studentId: string, kind: AssignmentKind, s: Partial<Score>): void => p.scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind, source: "bot", ...s });
+  const mark = (studentId: string, kind: AssignmentKind, s: Partial<Score>): void => p.scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind, source: "bot", returnedAt: vnDate(2026, 12, 17, 21, 0), ...s });
   const hand = (studentId: string, assignmentId: string, at = vnDate(2026, 12, 17, 20, 0)): void =>
     void p.submissions.record({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m"], receivedAt: at, sourceMsgId: `${studentId}-${assignmentId}-${at.getTime()}`, classifiedBy: "rule", confidence: 0.9 });
   const table = (o2: { final?: boolean; now?: Date; file?: FileWeek } = {}): StatsTable => buildTable(p, CLASS, WEEK, o2.now ?? MONDAY, { final: o2.final ?? true, kinds: ALL, file: o2.file }) as StatsTable;
@@ -138,6 +138,21 @@ describe("the week's table", () => {
     expect(w.row(t, w.an)).toEqual(["Tốt, thiếu 1 bài"]);
     expect(w.row(t, w.ha)).toEqual(["Tốt"]);
     expect(w.row(t, w.minh)).toEqual(["Chưa làm"]);
+  });
+
+  it("a mark Vinh gave counts for families only once a teacher passed the page on; the teachers see it in a note", () => {
+    const w = world();
+    const wb = w.set("workbook", 17);
+    w.p.scores.record({ classId: CLASS, isoWeek: WEEK, studentId: w.an, kind: "workbook", assignmentId: wb, value: 8.5, source: "bot" });
+    w.hand(w.an, wb);
+    const t = w.table();
+    expect(w.row(t, w.an)).toEqual(["Đã nộp"]);
+    expect(blanksOf(t).teacher).toEqual([]);
+    expect(t.notes.map((n) => n.vi)).toEqual([expect.stringContaining("chấm 8,5 nhưng thầy cô chưa chuyển bài")]);
+    // The class's file is the teachers': there the mark stands at once.
+    expect(w.row(buildTable(w.p, CLASS, WEEK, MONDAY, { final: true, kinds: ALL, staffOnly: true }) as StatsTable, w.an)).toEqual(["8,5"]);
+    w.p.scores.record({ classId: CLASS, isoWeek: WEEK, studentId: w.an, kind: "workbook", assignmentId: wb, value: 8.5, source: "bot", returnedAt: vnDate(2026, 12, 20, 9, 0) });
+    expect(w.row(w.table(), w.an)).toEqual(["8,5"]);
   });
 
   it("on Friday only what was due by then is missing; Saturday's work is blank", () => {

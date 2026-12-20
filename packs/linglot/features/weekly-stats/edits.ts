@@ -24,7 +24,7 @@ export function cutNamed(m: RegExpMatchArray | RegExpExecArray, original: string
   const span = idx?.groups?.[name];
   if (!idx || !span) return "";
   const i = idx.findIndex((x, k) => k > 0 && x !== undefined && x[0] === span[0] && x[1] === span[1]);
-  return i > 0 ? cutOriginal(m as RegExpMatchArray, original, i) : "";
+  return i > 0 ? cutOriginal(m, original, i) : "";
 }
 
 export type Edit = { what: "cell"; kind: StatKind; student: string; value: string } | { what: "book" } | { what: "praise"; student: string };

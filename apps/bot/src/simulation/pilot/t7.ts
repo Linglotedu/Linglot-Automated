@@ -41,8 +41,10 @@ export const t7: PilotPart = {
         const subs = new SubmissionStore(o);
         const results: [PilotStudent, number, number][] = [[GOOD, 9.5, 19], [NO_BOOK, 8, 16], [LOW, 5, 8], [OFF, 7, 12]];
         for (const [s, mark, right] of results) {
-          scores.record({ classId: CLASS, isoWeek: LAST, studentId: id(s), kind: "workbook", assignmentId: wb, value: mark, source: "bot" });
+          scores.record({ classId: CLASS, isoWeek: LAST, studentId: id(s), kind: "workbook", assignmentId: wb, value: mark, source: "gv" });
           scores.record({ classId: CLASS, isoWeek: LAST, studentId: id(s), kind: "k12", assignmentId: k12, correct: right, assigned: 20, source: "import" });
+          // Last week's pages came in on time: nothing of last week is still open for this week's pages to be taken for.
+          subs.record({ studentId: id(s), classId: CLASS, isoWeek: LAST, assignmentId: wb, mediaIds: [], receivedAt: vnDate(2026, 12, 17, 20, 0), sourceMsgId: `t7-wb-${given(s)}`, classifiedBy: "rule", confidence: 0.9 });
           if (s !== NO_BOOK) subs.record({ studentId: id(s), classId: CLASS, isoWeek: LAST, assignmentId: book, mediaIds: [], receivedAt: vnDate(2026, 12, 19, 20, 0), sourceMsgId: `t7-vo-${given(s)}`, classifiedBy: "rule", confidence: 0.9 });
         }
         new ImportStore(o).record({ classId: CLASS, isoWeek: LAST, source: "k12", by: "pilot", rows: 4, unplaced: [], late: 0, complete: true, at: vnDate(2026, 12, 20, 20, 10) });

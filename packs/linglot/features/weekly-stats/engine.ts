@@ -81,7 +81,6 @@ export const closesAt = (set: WeeklyStatsSettings, week: string): Date => atTime
 
 // --- versions of a table ---------------------------------------------------------------------------------------------------
 
-const zBi = z.object({ vi: z.string(), en: z.string() });
 /** One version of a class's table as it is put to the approvers: what they see is what is posted. */
 export const statsArgs = z.object({
   classId: zClassId,
@@ -570,7 +569,7 @@ async function writeMarks(ctx: Ctx): Promise<void> {
     ctx.db.prepare("DELETE FROM f_weekly_stats_dirty WHERE class_id = ? AND iso_week = ?").run(r.class_id, r.iso_week);
     const cls = ctx.pack.classes.get(r.class_id);
     if (cls?.status !== "active" || (cls.sheetId ?? "") === "" || r.iso_week < statsWeekAt(now)) continue;
-    const table = await loadTable(ctx, cls.id, r.iso_week, { final: false, kinds: settingsOf(ctx, cls.id).kinds });
+    const table = await loadTable(ctx, cls.id, r.iso_week, { final: false, kinds: settingsOf(ctx, cls.id).kinds, staffOnly: true });
     if (table) await writeTable(ctx, cls, r.iso_week, table, false);
   }
 }
