@@ -116,6 +116,9 @@ class TurnTimeoutError extends Error {
   }
 }
 
+/** A tool that ran but changed nothing (`data.ok` false), unless it wrote that down (`data.noted`). */
+const refused = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { ok?: unknown }).ok === false && (d as { noted?: unknown }).noted !== true;
+
 type Result = { action: string; status: string; text: string; data?: unknown };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -236,7 +239,7 @@ export class Conversation {
   /** A claim to have asked, noted or told someone that no tool of this turn did ("để em hỏi cô …" must be true). */
   private unkept(text: string, i: TurnInput, results: readonly Result[]): string | undefined {
     if (i.note !== undefined) return undefined; // a person was told before the turn began
-    const done = results.filter((r) => r.status === "done").map((r) => ({ action: r.action, records: i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true }));
+    const done = results.filter((r) => r.status === "done").map((r) => ({ action: r.action, records: i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true && !refused(r.data) }));
     return unkeptClaim(text, done);
   }
 
@@ -319,7 +322,8 @@ export class Conversation {
       // A family's notice carries their own words: what the model shortened or rephrased is replaced by the message itself.
       if ((tool.info.family === "notice" || tool.info.bookkeeping === true) && !isVerbatim(v, heard)) args[field] = i.text.normalize("NFC").trim();
     }
-    if (!runsAtOnce(tool)) {
+    // His bookkeeping runs without a read-back, so a class nobody mentioned is caught here too.
+    if (!runsAtOnce(tool) || tool.info.bookkeeping === true) {
       const seen = this.corpus(i, results).seen;
       for (const field of tool.info.grounded ?? []) {
         const v = args[field];

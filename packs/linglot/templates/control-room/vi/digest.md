@@ -7,7 +7,8 @@ Hôm qua đã gửi {{sentYesterday}} tin.
 {{/if}}{{#if unconfirmed}}Có {{unconfirmed}} nhóm chưa có người xác nhận.
 {{/if}}{{#if alertLines}}Cảnh báo từ lần trước:
 {{#each alertLines}}- {{this}}
-{{/each}}{{/if}}{{#if joiners}}Thành viên mới trong phòng điều khiển (chưa được cấp quyền):
+{{/each}}{{/if}}{{#if notebook}}{{notebook}}
+{{/if}}{{#if joiners}}Thành viên mới trong phòng điều khiển (chưa được cấp quyền):
 {{#each joiners}}- {{this}}
 {{/each}}{{/if}}{{#if todayLines}}Hôm nay:
 {{#each todayLines}}- {{this}}

@@ -143,7 +143,7 @@ describe("the conversation loop", () => {
 });
 
 describe("a teaching assistant who asks and keeps his word", () => {
-  /** The notebook's tools as another feature will declare them, and what it remembers. */
+  /** A stand-in for the notebook: what it remembers, and an ask that only answers. */
   async function withNotebook(open: string[] = [], notes: string[] = []): Promise<TestBot> {
     const base = createLinglotPack();
     tb = await createTestBot({
@@ -152,6 +152,7 @@ describe("a teaching assistant who asks and keeps his word", () => {
     });
     tb.bot.services.directory.grantRole(BQL, "bql");
     tb.bot.services.directory.grantRole(BQL2, "bql");
+    tb.bot.services.commands.unregister("notebook.ask");
     tb.bot.services.commands.register(defineAction({
       id: "notebook.ask", feature: "control-room", args: z.object({ text: z.string() }), permission: ["role:bql"], noConfirm: true, bookkeeping: true,
       description: { vi: "Hỏi một người trong trung tâm", en: "Ask a colleague" }, idempotencyKey: (a) => a.text, run: () => Promise.resolve({ messageVi: "Đã gửi câu hỏi cho cô Mai." }),
@@ -168,6 +169,41 @@ describe("a teaching assistant who asks and keeps his word", () => {
     expect(t.ai.calls).toHaveLength(3); // the empty claim, the tool, the true answer
     expect(count(t, "SELECT COUNT(*) AS n FROM audit WHERE action = 'notebook.ask'")).toBe(1);
     expect(textsTo(t, CONTROL)).toEqual([ASKED]);
+  });
+
+  it("takes a manager's untagged answer to his real question once, thanks them and tells whoever wanted to know", async () => {
+    tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 21, 10, 0), modes: { "control-room": "auto", notebook: "auto" } });
+    const t = tb;
+    const GV = "gv-mai";
+    t.bot.services.directory.grantRole(BQL, "bql");
+    t.bot.services.directory.grantRole(GV, "gv", { classId: "B1.1" });
+    await t.bot.services.commands.run({ action: "notebook.ask", args: { who: "ban quản lý", text: "Một khóa có bao nhiêu buổi?" }, requester: { kind: "person", zaloId: GV, threadId: GV }, reason: "test" });
+    await t.run(5 * 60_000);
+    expect(textsTo(t, CONTROL).filter((x) => x.includes("bao nhiêu buổi"))).toHaveLength(1);
+
+    const thanks = "Vâng, 24 buổi một khóa, em nhớ rồi. Cảm ơn cô.";
+    const body = "một khóa 24 buổi em nhé";
+    t.ai.reply(hears(/24 buoi/), calls("notebook.answer", { questionId: 1, answer: body }, thanks));
+    await t.say(CONTROL, BQL, body);
+    await t.run(5 * 60_000);
+    expect(t.ai.calls[0]!.input.text).toMatch(/EM ĐANG CHỜ NGƯỜI NÀY TRẢ LỜI:\n- Câu số 1, .*bao nhiêu buổi/u);
+    expect(t.ai.calls.filter((c) => c.method === "classify")).toEqual([]);
+    expect(t.bot.services.db.prepare("SELECT state, answer, answered_by FROM f_notebook_questions").all()).toEqual([{ state: "answered", answer: body, answered_by: BQL }]);
+    expect(count(t, "SELECT COUNT(*) AS n FROM audit WHERE action = 'notebook.answer'")).toBe(1);
+    expect(textsTo(t, CONTROL).filter((x) => x.includes("ảm ơn"))).toEqual([thanks]);
+    expect(textsTo(t, GV).join()).toContain(body);
+  });
+
+  it("answers a teacher who tags him in their class's confirmed teacher group", async () => {
+    const t = await start();
+    const d = t.bot.services.directory;
+    d.grantRole("gv-mai", "gv", { classId: "B1.1" });
+    d.upsertGroup({ zaloId: "g-teachers", name: "GV B1.1", memberCount: 3 });
+    d.classifyGroup("g-teachers", { kind: "teachers", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.ai.reply(hears(/lam duoc gi/), says("Em nhắc bài và nhắc lịch học cho lớp mình cô ạ."));
+    await t.say("g-teachers", "gv-mai", "em làm được gì cho lớp mình?", TAG);
+    await t.flush();
+    expect(textsTo(t, "g-teachers")).toEqual(["Em nhắc bài và nhắc lịch học cho lớp mình cô ạ."]);
   });
 
   it("drops a claim he cannot keep", async () => {

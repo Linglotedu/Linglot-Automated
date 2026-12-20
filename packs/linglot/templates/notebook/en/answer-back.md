@@ -1,0 +1,1 @@
+{{who}} answered. {{question}} → {{answer}}

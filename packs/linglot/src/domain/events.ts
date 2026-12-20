@@ -31,6 +31,7 @@ export const LINGLOT_EVENTS = [
   "note.saved",
   "stats.friday",
   "child.back",
+  "notebook.answered",
 ] as const satisfies readonly (keyof LinglotEvents)[];
 
 export type LinglotEventName = (typeof LINGLOT_EVENTS)[number];
@@ -111,6 +112,8 @@ export type LinglotEvents = {
   "child.back": { studentId: string; classId: string; by: string; at: Date };
   /** A knowledge note was stored. */
   "note.saved": { noteId: number; audience: "family" | "staff"; classId?: string; level?: string; by: string };
+  /** Someone answered a question a feature asked through `pack.notebook.ask` (`key` is the asker's). */
+  "notebook.answered": { questionId: number; key: string; answer: string; by: string; classId?: string };
 };
 
 // Fails to compile when an event has a payload type but is not in the list above.
