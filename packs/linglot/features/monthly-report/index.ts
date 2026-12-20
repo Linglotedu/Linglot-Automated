@@ -26,7 +26,7 @@ export const monthlyReport = defineFeature({
   title: { vi: "Báo cáo tháng", en: "Monthly report" },
   description: {
     vi: "Ngày mùng 1 lúc 08:00, nhóm điều hành nhận báo cáo tháng trước (Điều 17, 18): mỗi giáo viên có bao nhiêu buổi dạy và hủy, việc trễ (đã xác nhận và chờ xác nhận), duyệt bài, lượt chấm tay, đợt kiểm tra, học viên được theo dõi, tin phụ huynh còn chờ; rồi tổng của trung tâm và phần trăm giới hạn AI đã dùng. Chỉ có số liệu đã ghi nhận, không có số tiền. “Đạt đầu ra” chưa tính. Ban quản lý cũng hỏi được: “báo cáo tháng 11”.",
-    en: "On the 1st at 08:00 the control group gets last month's report (Điều 17, 18): per GV the lessons held and cancelled, late items (confirmed and pending), grading approved, hand-graded turns, test cycles, students followed, parent messages still waiting; then the centre's totals and the percentage of the AI limit used. Only recorded facts, never an amount of money. “Đạt đầu ra” is not counted yet. The management can also ask: “monthly report for November”.",
+    en: "On the 1st at 08:00 the control group gets last month's report (Điều 17, 18): per GV the lessons held and cancelled, late items (confirmed and pending), grading approved, test cycles, students followed, parent messages still waiting; then the centre's totals and the percentage of the AI limit used. Only recorded facts, never an amount of money. “Đạt đầu ra” is not counted yet. The management can also ask: “monthly report for November”.",
   },
   source: ["Điều 17", "Điều 18"],
   defaultMode: "auto",

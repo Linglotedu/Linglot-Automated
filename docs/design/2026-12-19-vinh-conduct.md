@@ -73,11 +73,7 @@ Verdicts:
 
 ### Family places: when and where Vinh answers
 
-- **The go-live switch** (`pipeline.familyReplies`, Settings page, "Cho Vinh trả lời phụ huynh và học viên trong nhóm
-  chính, nhóm riêng và nhóm 1-1", typed word THAY DOI / CHANGE). Off by default. On, the main, private and 1-1 groups
-  join `pipeline.replyKinds`; off, nothing below is said in a family place. Turn it on once the family answers look
-  right as drafts (each family tool's feature in `shadow` drafts its replies; the reply goes out under that feature's
-  mode). Turning it off again stops every family reply at once.
+- **The family switch** is per family since 21/12/2026: Vinh speaks in a private group once cô Hà or cô Hiền said the family was told ("đã trao đổi với nhà Minh lớp B1.9"), and in no main group at all.
 - **Untagged questions** (AddressMode `family`): in a confirmed private or 1-1 group, a parent's, student's or unknown
   member's message is for the centre even untagged. The model judges whether it asks the centre something (talk between
   family members is not). The answer is queued with `notBefore = now + qa.pgAnswerAfterMinutes` (default 5, as cô Hà

@@ -42,7 +42,7 @@ afterEach(async () => {
  */
 async function start(o: { mode?: Mode; at: Date }): Promise<{ t: TestBot; fake: FakeSheets }> {
   const fake = new FakeSheets({ [SHEET]: sandboxSheet(CLASS) });
-  tb = await createTestBot({ pack: createLinglotPack({ sheets: fake }), start: o.at, enabled: [FEATURE], modes: { [FEATURE]: o.mode ?? "confirm" }, heartbeatMs: 3_600_000 });
+  tb = await createTestBot({ pack: createLinglotPack({ sheets: fake }), start: o.at, enabled: [FEATURE, "classes-timetable"], modes: { [FEATURE]: o.mode ?? "confirm" }, heartbeatMs: 3_600_000 });
   const t = tb;
   const db = t.bot.services.db;
   const d = t.bot.services.directory;
@@ -79,6 +79,8 @@ async function start(o: { mode?: Mode; at: Date }): Promise<{ t: TestBot; fake: 
     studentId: minh, classId: CLASS, isoWeek: WEEK, assignmentId: workbook, mediaIds: ["m-1"], receivedAt: vnDate(2026, 12, 25, 20, 0), sourceMsgId: "msg-1", classifiedBy: "rule", confidence: 0.9,
   });
   new Families({ db, clock: t.clock, directory: d }).pause(ha, vnDate(2027, 1, 4, 0, 0), GV, "test");
+  t.familiesOn();
+  t.bot.services.settings.setOverride("classes-timetable", "writePeopleTabs", true, "test", "test");
   return { t, fake };
 }
 

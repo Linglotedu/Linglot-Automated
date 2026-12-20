@@ -250,23 +250,12 @@ export async function sendPages(ctx: Ctx, g: Grading, to: string, keyBase: strin
 // --- a round ------------------------------------------------------------------------------------------------------------
 
 /**
- * The rotation student's work (`rotation.studentOf`, Điều 7.4; filled in Phase 4) is never in the GV's batch: the GV grades
- * it by hand and enters the score (`scores.enter`), which the accuracy loop compares with the bot's. Once live the draft is
- * held (so it is never approved or returned); in trial mode it is only left out.
- */
-function rotationHeld(ctx: Ctx, g: Grading): boolean {
-  if (ctx.pack.rotation.studentOf(g.classId, g.isoWeek) !== g.studentId) return false;
-  if (modeOf(ctx) !== "shadow" && g.state === "draft") ctx.pack.gradings.hold(g.id);
-  return true;
-}
-
-/**
  * Sends the batch's draft gradings to the class's GV as a new round: the summary is the approval (`grading.batch`, the
  * GV approves; BQL when the class has no GV), then the pages of the gradings not shown before. In trial mode the summary
  * and the pages are drafts and no approval opens. Undefined when the batch has no draft.
  */
 export async function sendRound(ctx: Ctx, batch: Batch, kind: "week" | "late"): Promise<Round | undefined> {
-  const drafts = batch.gradings.filter((g) => g.state === "draft" && !rotationHeld(ctx, g));
+  const drafts = batch.gradings.filter((g) => g.state === "draft");
   if (drafts.length === 0) return undefined;
   const before = roundsOf(ctx, batch.id);
   const seen = shownIn(ctx, batch.id);

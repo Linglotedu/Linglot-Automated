@@ -54,7 +54,7 @@ const CLASS = "B2.2";
 const OTHER = "B1.7";
 const GV = "gv-co-lan";
 const MG = "g-mg-b2-2";
-const SG = "g-sg-giao-vien";
+const SG = "g-gv-b2-2";
 const CONTROL = "control";
 const SELF = "fake-account";
 const WEEK = "2026-W52";
@@ -74,9 +74,6 @@ async function world(): Promise<World> {
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 22, 10, 0),
     modes: { submissions: "auto", "scores-capture": "auto", nudges: "auto", handoff: "auto", "family-qa": "auto", "class-insight": "auto", "friday-progress": "confirm", "weekly-stats": "confirm" },
-    // Vinh answers in the staff group as the scenarios have it (`pipeline.replyKinds` is Tri's setting; the default leaves
-    // the staff group out), and in family groups (the family switch).
-    settings: { "pipeline.familyReplies": true, "pipeline.replyKinds": ["control", "test", "dm", "staff"] },
     heartbeatMs: 3_600_000,
   });
   const s = tb.bot.services;
@@ -90,8 +87,8 @@ async function world(): Promise<World> {
   const person = { source: "person" as const, detail: "eval", at: tb.clock.now() };
   d.upsertGroup({ zaloId: MG, name: "B2.2 NHÓM CHÍNH", memberCount: 20 });
   d.classifyGroup(MG, { kind: "main", classId: CLASS, confidence: 1, evidence: person });
-  d.upsertGroup({ zaloId: SG, name: "GV LINGLOT ONLINE", memberCount: 10 });
-  d.classifyGroup(SG, { kind: "staff", confidence: 1, evidence: person });
+  d.upsertGroup({ zaloId: SG, name: "GV B2.2", memberCount: 4 });
+  d.classifyGroup(SG, { kind: "teachers", classId: CLASS, confidence: 1, evidence: person });
   const w = new WeekStore({ db: s.db, clock: tb.clock, emit: () => {} });
   w.upsert(CLASS, WEEK, { startDate: "2026-12-21", status: "posted", planText: "Unit 5, K12, Workbook.", planPostedAt: tb.clock.now().toISOString() }, "eval");
   w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "K12", dueAt: vnDate(2026, 12, 24, 23, 59) });
@@ -138,14 +135,9 @@ export async function runConversationEval(o: { cases: ConversationCase[]; live?:
         const subject = c.where === "pg-an" ? an : c.where === "pg-unconfirmed" ? ha : minh;
         d.upsertGroup({ zaloId: thread, name: thread, memberCount: 4 });
         d.classifyGroup(thread, { kind: "private", classId: CLASS, subjectId: subject, confidence: 1, evidence: c.where === "pg-unconfirmed" ? { ...person, source: "sheet" } : person });
+        if (c.where !== "pg-unconfirmed") d.setVoice(thread, true, "eval");
       } else thread = c.where === "mg" ? MG : c.where === "sg" ? SG : c.where === "cg" ? CONTROL : who;
       if (c.who === "parent") d.setMemberRole(thread, who, { role: "ph", confidence: 1, evidence: person });
-      if (c.who === "parent" && c.where === "mg") {
-        // A parent in the class group has the family's own group too, where an answer about the child goes.
-        d.upsertGroup({ zaloId: `g-pg-eval-${i}`, name: `g-pg-eval-${i}`, memberCount: 4 });
-        d.classifyGroup(`g-pg-eval-${i}`, { kind: "private", classId: CLASS, subjectId: minh, confidence: 1, evidence: person });
-        d.setMemberRole(`g-pg-eval-${i}`, who, { role: "ph", confidence: 1, evidence: person });
-      }
       if (c.who === "student") d.setMemberRole(thread, who, { role: "hs", confidence: 1, evidence: person });
 
       const lastLog = (s.db.prepare("SELECT COALESCE(MAX(id), 0) AS n FROM intent_log").get() as { n: number }).n;

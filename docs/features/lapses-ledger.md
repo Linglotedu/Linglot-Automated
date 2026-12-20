@@ -3,7 +3,7 @@
 ## Mục đích
 
 Các tính năng khác ghi lại những việc giáo viên, trợ giảng chưa làm đúng quy chế (Chương VI): báo cáo buổi học muộn, link
-Zoom muộn, kế hoạch tuần muộn, thống kê muộn, duyệt bài chấm muộn, chưa chấm tay theo lượt, vắng họp. Tính năng này gom
+Zoom muộn, kế hoạch tuần muộn, thống kê muộn, duyệt bài chấm muộn, chưa chấm tay theo lượt, vắng họp (hai loại cuối chỉ còn ở các ghi nhận cũ). Tính năng này gom
 những việc đó mỗi tuần thành một danh sách đánh số cho ban quản lý (BQL) xác nhận hoặc bỏ, và trả lời khi BQL hỏi “tháng này GV
 nào trễ báo cáo nhiều”. Vinh chỉ ghi sự việc (ngày, điều quy chế, bằng chứng), không bao giờ tính số tiền và không gọi ai là
 “lười”, “kém”.

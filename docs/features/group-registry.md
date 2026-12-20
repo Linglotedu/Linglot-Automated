@@ -4,6 +4,8 @@
 
 Biết mỗi nhóm Zalo của trung tâm là gì: nhóm chính của lớp nào, nhóm riêng của học sinh nào, nhóm 1-1, nhóm giáo viên. Các tính năng sau dựa vào đây để không gửi nhầm nhóm.
 
+Vinh chỉ viết vào một nhóm khi **có người xác nhận** nhóm đó là gì (BS-1 §2). Nhóm riêng còn cần thêm một bước: cô báo đã trao đổi với gia đình (BS-1 §14).
+
 ## Ai dùng
 
 Cô Thu Hà, Tri và người có quyền BQL/nhân viên trong nhóm điều hành.
@@ -20,13 +22,25 @@ Cô Thu Hà, Tri và người có quyền BQL/nhân viên trong nhóm điều h�
 
 ## Theo quy định nào
 
-Chưa dựa vào điều khoản nào trong quy chế (`source: []`). Đây là nền cho các tính năng sau: không gửi gì cho gia đình khi chưa có người xác nhận nhóm riêng là của học sinh nào.
+BS-1 (§2 các nhóm, §3 nhận dạng người, §14 thêm bỏ nhóm và bật nhóm riêng). Đây là nền cho các tính năng sau: không gửi gì cho gia đình khi chưa có người xác nhận nhóm riêng là của học sinh nào.
 
 ## Lệnh
 
 Lệnh (không phân biệt hoa thường, dấu): "đồng bộ nhóm", "nhóm chưa khớp", "nhập danh sách B2.2".
 
-**Cách đọc tên nhóm** (không phân biệt hoa thường, dấu): `<lớp> NHÓM CHÍNH` là nhóm chính; `<lớp>. <tên học sinh>` là nhóm riêng; tên có `1-1` là nhóm 1-1. Tên nhóm điều hành, thử nghiệm, giáo viên chỉ là gợi ý: nhóm thật được chọn bằng mã nhóm trên trang quản trị.
+**Cô Hà, cô Hiền nhắn trong nhóm điều hành** (làm ngay, trả lời lại bằng một hai câu, không mã):
+
+| Câu nhắn | Vinh làm gì |
+|---|---|
+| "thêm nhóm lớp B1.9" | Xác nhận nhóm chính, nhóm "GV B1.9" và các nhóm riêng khớp chắc với danh sách lớp; nhóm nào chưa chắc thì hỏi tên |
+| "thêm nhóm B1.9 Nguyễn An" / "bỏ nhóm B1.9 Nguyễn An" | Một nhóm. Bỏ nhóm thì tin đang chờ gửi vào đó cũng bị hủy; thêm lại được |
+| "nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9" | Nhóm có tên không theo mẫu |
+| "đã trao đổi với nhà Minh, An lớp B1.9", "đã trao đổi với cả lớp B1.9" | Bật Vinh trong nhóm riêng của các nhà đó: "Dạ vâng ạ, từ giờ em nhắn trong nhóm riêng của nhà … lớp B1.9." |
+| "ngừng nhắn nhà Minh lớp B1.9" | Tắt lại |
+
+Nhóm riêng chưa bật thì không tin nào vào được, từ bất cứ tính năng nào (`directory.voiceOn`, chặn ở hàng đợi gửi tin). Nhóm chuyển sang học sinh khác thì tự tắt.
+
+**Cách đọc tên nhóm** (không phân biệt hoa thường, dấu): `<lớp> NHÓM CHÍNH` là nhóm chính; `GV <lớp>` ("GV B2.11") là nhóm giáo viên của lớp; "GV LINGLOT ONLINE" là nhóm chung cả trung tâm, Vinh chỉ đọc; `<lớp>. <tên học sinh>` là nhóm riêng; tên có `1-1` là nhóm 1-1. Tên nhóm điều hành, thử nghiệm, giáo viên chỉ là gợi ý: nhóm thật được chọn bằng mã nhóm trên trang quản trị.
 
 **Đối chiếu học sinh.** Tên chỉ khác nhau ở dấu (Thu / Thư) luôn bị hỏi. Từ 90% trở lên: tự áp dụng, rồi vào tin xác nhận hằng ngày như một câu "#Gn đúng" để người xác nhận (chưa xác nhận thì chưa gửi gì cho gia đình). Từ 60% đến dưới 90%, hoặc hai bạn cùng điểm: hỏi. Dưới 60%: hỏi "là <tên>". Điều người đã xác nhận thì lần đồng bộ sau không đổi.
 
@@ -53,7 +67,7 @@ Mẫu nằm trong `packs/linglot/templates/group-registry/vi/`.
 
 Bắt đầu ở "tự động" (`auto`, `managementOnly`): tính năng chỉ viết vào nhóm điều hành và nhóm thử nghiệm. Nếu chuyển xuống "nháp" (shadow): bot vẫn đồng bộ và phân loại nhóm, nhưng tin xác nhận và các câu trả lời chỉ là bản nháp (xem ở mục Tính năng của trang quản trị), các câu trả lời #G không có tác dụng, danh sách lớp chỉ được mô tả chứ không cập nhật.
 
-**Vai trò trong nhóm riêng.** Đoán học sinh (hs) hay phụ huynh (ph) từ tên hiển thị và cách xưng hô; chỉ đọc tin nhắn khi trung tâm đã bật lưu nội dung tin nhắn gia đình cho lớp đó. Dưới 0,7 là "chưa rõ". Chỉ là thông tin tham khảo ở giai đoạn 0.
+**Vai trò trong nhóm riêng.** Đoán học sinh (hs) hay phụ huynh (ph) từ tên hiển thị và cách xưng hô; chỉ đọc tin nhắn khi trung tâm đã bật lưu nội dung tin nhắn gia đình cho lớp đó. Dưới 0,7 là "chưa rõ". Tên dạng "Me + tên học sinh - tên mẹ" là phụ huynh; "Gv - Tên" không bao giờ được coi là gia đình, cũng không tự có vai trò giáo viên (cô Hiền phân công: "Lớp B1.9: GV chính cô Lan, trợ giảng cô Mai"). Chỉ đoán được hai vai trò học sinh và phụ huynh, chỉ trong nhóm riêng đã xác nhận; người sửa lại thì theo người. Ai chưa rõ mà nhắn trong nhóm riêng đã bật: Vinh không nói gì về học sinh và hỏi nhóm điều hành một lần ("#G15 phụ huynh", "học sinh", "người lạ").
 
 ## Có thể sai ở đâu
 

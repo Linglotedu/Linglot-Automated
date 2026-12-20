@@ -499,12 +499,3 @@ export class GradingStore {
   }
 }
 
-/** The student whose work the GV grades by hand in a class's week (Điều 7.4). Read only here; Phase 4's gv-rotation fills it. */
-export class GvRotation {
-  constructor(private readonly db: Db) {}
-
-  studentOf(classId: string, isoWeek: string): string | undefined {
-    const r = this.db.prepare("SELECT student_id FROM p_linglot_rotation WHERE class_id = ? AND iso_week = ?").get(classId, isoWeek) as { student_id: string } | undefined;
-    return r?.student_id;
-  }
-}

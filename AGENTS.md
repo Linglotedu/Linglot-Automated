@@ -64,10 +64,8 @@ Use Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 | `npm run lint` | ESLint, including the package boundary rules. |
 | `npm test` | All tests (`vitest run`). For one file: `npx vitest run <path>`. |
 | `node apps/bot/dist/main.js --help` | The bot's command line (text in Vietnamese). |
-| `node apps/bot/dist/main.js simulate` | The Phase 0 week on the fake channel in a temporary folder; `--days 3` for the first three days. Never touches real data or Zalo. Exit 0 = every check held. |
-| `node apps/bot/dist/main.js simulate --phase 1` | The short Phase 1 run (`--weeks 2` for two weeks): classes set up by command, lesson links, the meeting, the weekly plan, reminders. Same fake channel and temporary folder. |
-| `node apps/bot/dist/main.js simulate --phase 2` | The Phase 2 month (`--weeks 1` to `4`, default 4): three classes, homework by photo, nudges, the Friday table and the Monday stats (one GV never approves), late work with an excuse, a dispute, an angry parent, a restart on Saturday at 16:59. Same fake channel and temporary folder; about eight minutes. |
-| `node apps/bot/dist/main.js simulate --phase 3` | The Phase 3 grading weeks (`--weeks 1` or `2`, default 2): two classes on one book, a key by photo, an unsure page, a correction, a restart at Sunday 08:01, a late batch, a dispute, the grading budget running out. Same fake channel and temporary folder; about three minutes. |
+| `node apps/bot/dist/main.js simulate` | One day of the whole bot on the fake channel in a temporary folder: 47 groups, an announcement over a restart, the send limits. Never touches real data or Zalo. Exit 0 = every check held. |
+| `node apps/bot/dist/main.js simulate --pilot` | The pilot week of one class, checked against cô Hà's requirements. Each task adds its steps and checks in `apps/bot/src/simulation/pilot/<task>.ts`. Same fake channel and temporary folder; time passes in steps of five minutes. |
 | `node apps/bot/dist/main.js grading-eval --folder <path>` | Grades the eval set (photos with a `truth.json` each, see `docs/features/grading.md`) with the machine's real vision tier and writes each level's result for the level gate. Costs money; on the PC only, never with data in the repository. |
 | `node apps/bot/dist/main.js talk --file <script.json> [--live \| --print-prompt]` | A scripted conversation with Vinh through the real pipeline, on the fake channel and a temporary copy of the data; prints each answer with its time and cost and sends nothing. `--live` uses this machine's AI key, at most 20 calls; `--print-prompt` calls nobody and writes each turn's full input to `<script>.prompt.txt`. Script format: `apps/bot/src/cli/talk.ts`. |
 | `node apps/bot/dist/main.js self-test --data <folder>` | Loads every feature, renders every template sample, validates `machine.yaml`, and tries the migrations on a copy of the database. No network. Without `--data` it uses `.data/` of the clone. |
@@ -174,8 +172,11 @@ Rules the code enforces, and what to do about them:
 - **Domain services and the step ledger (Phase 1).** A feature that works on classes, sessions, weeks or staff does not
   keep its own copy: it reads and writes through the pack services on `ctx.pack` (`packs/linglot/src/services.ts`,
   code in `packs/linglot/src/domain/`, tables `p_linglot_*`): `classes`, `calendar`, `weeks`, `people`, `lapses`,
-  `sheets`, `emit`. `classes.mainGroupOf(classId)` is the only way to find the group to post to: with none or several
-  main groups it posts nothing and the feature raises one alert per class per day. Anything that happens at a time
+  `sheets`, `emit`. `classes.mainGroupOf(classId)` is the only way to find the class group to post to: with none, several or an
+  unconfirmed one it posts nothing and the feature raises one alert per class per day. A main-group message needs
+  `cleared` (the three posts the centre allows) or goes to the operations group for "duyệt" first. Teachers are written to
+  with `tellTeachers` (`packs/linglot/src/teachers.ts`), the management with `ctx.pack.askOperations`; a family's group only
+  while `ctx.pack.families.isOn(studentId)`. Anything that happens at a time
   relative to a lesson or a week (T−15 minutes, Saturday 17:00, Sunday 10:00) runs from a once-a-minute `tick` job
   and a `StepLedger` (`domain/steps.ts`) over the feature's own `f_<id>_steps` table (its SQL from `STEPS_TABLE_SQL`,
   pasted into `001_init`): `ledger.claim(key, { dueAt, until, now })` answers `run` at most once per key, `done`,
@@ -272,9 +273,9 @@ clear next step. Check every change against these before you call it done:
 
 ## Safety list
 
-- **No family sends in Phase 0.** Broadcasts go to the test group only (`broadcastTargets: test-only`);
-  the bot never writes to main, private or 1-1 groups. Do not change that default without cô Hà's
-  explicit yes.
+- **Where Vinh writes is checked in one place** (`packages/core/src/outbox/gate.ts`, see architecture §4a): never in a group nobody
+  confirmed, in a private group whose family was not told, in GV LINGLOT ONLINE, or in a main group without a clearance. Never go
+  around it. Broadcasts go to the test group only (`broadcastTargets: test-only`) until cô Hà's explicit yes.
 - **Prefer loss over a duplicate.** A message whose fate is unknown (the bot stopped while sending) is
   never re-sent; idempotency keys make every command and send run once. Keep it that way: never add
   a retry that could post twice.
@@ -337,8 +338,9 @@ with `git revert`, which becomes a new release. The repo is public: the machine 
   scheduled step flow, the safety rails, the access table, data, releases and how to add a feature.
 - How Vinh behaves (access table, tone, scenarios): [docs/design/2026-12-19-vinh-conduct.md](docs/design/2026-12-19-vinh-conduct.md).
   Zoom attendance handoff contract (planned): [docs/design/2026-12-18-zoom-attendance-integration.md](docs/design/2026-12-18-zoom-attendance-integration.md).
-- Phase 2 plan (tracking and conversations): `docs/plans/2026-12-20-phase-2-tracking.md`; its top-down spec, what people say to Vinh and which tool answers, is `docs/design/2026-12-20-vinh-scenarios.md`. Every line people say there is labelled with its tool in `packs/linglot/test/conversation-evals.json`, checked on the fake AI in CI (`apps/bot/test/eval/conversation-evals.test.ts`, at least 95 % right, where a line the bot refuses or sends to the shared group counts as wrong) and run against the real AI by hand (`apps/bot/test/eval/conversation-eval.ts --live`). The month simulation is `apps/bot/src/simulation/phase2-month.ts`. The guides' section "Giai đoạn 2: theo dõi bài và trò chuyện" / "Phase 2: homework tracking and conversations" tells cô Hà what to check first, the order to switch the features on and what parents see.
-- Phase 3 plan (grading): `docs/plans/2026-12-20-phase-3-grading.md`; feature docs `docs/features/answer-keys.md` and `docs/features/grading.md` (the accuracy loop, the level gate and the eval set's `truth.json` format). The grading simulation is `apps/bot/src/simulation/phase3-weeks.ts` (`simulate --phase 3`); the eval command is `apps/bot/src/cli/grading-eval.ts` (`grading-eval --folder <path>`, run on the PC only: it calls the real vision tier and the eval set never enters the repository); the accuracy maths and eval results are in `packs/linglot/src/domain/accuracy.ts`. The guides' section "Giai đoạn 3: chấm bài" / "Phase 3: grading" tells cô Hà and the GVs how keys, review and corrections work and what families see.
+- Phase 2 plan (tracking and conversations): `docs/plans/2026-12-20-phase-2-tracking.md`; its top-down spec, what people say to Vinh and which tool answers, is `docs/design/2026-12-20-vinh-scenarios.md`. Every line people say there is labelled with its tool in `packs/linglot/test/conversation-evals.json`, checked on the fake AI in CI (`apps/bot/test/eval/conversation-evals.test.ts`, at least 95 % right, where a line the bot refuses or sends to the shared group counts as wrong) and run against the real AI by hand (`apps/bot/test/eval/conversation-eval.ts --live`). The guides' section "Giai đoạn 2: theo dõi bài và trò chuyện" / "Phase 2: homework tracking and conversations" tells cô Hà what to check first, the order to switch the features on and what parents see.
+- Phase 3 plan (grading): `docs/plans/2026-12-20-phase-3-grading.md`; feature docs `docs/features/answer-keys.md` and `docs/features/grading.md` (the accuracy loop, the level gate and the eval set's `truth.json` format). the eval command is `apps/bot/src/cli/grading-eval.ts` (`grading-eval --folder <path>`, run on the PC only: it calls the real vision tier and the eval set never enters the repository); the accuracy maths and eval results are in `packs/linglot/src/domain/accuracy.ts`. The guides' section "Giai đoạn 3: chấm bài" / "Phase 3: grading" tells cô Hà and the GVs how keys, review and corrections work and what families see.
+- **Current plan:** cô Hà's operating requirements, what differs today, and the tasks. It is private and stays with Tri outside this public repository, like the class sheets: never copy either into code, tests or docs. It overrides the older designs, plans and defaults.
 - Open questions and what the build needs: [docs/plans/needs-from-tri.md](docs/plans/needs-from-tri.md).
 - History (original designs, Phase 0 and Phase 1 plans and close-outs; may not match the code): [docs/archive/](docs/archive/README.md).
   The guides' section "Giai đoạn 1: nhịp tuần" / "Phase 1: the weekly rhythm" tells cô Hà the order to switch the features on.

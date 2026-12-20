@@ -1,4 +1,4 @@
-import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type Requester, type ToneAudience } from "@linglot/core";
+import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type Requester } from "@linglot/core";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import { levelOf } from "../../src/domain/classes.js";
 import type { AssignmentKind, LinglotEvents } from "../../src/domain/events.js";
@@ -12,8 +12,6 @@ export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "family-qa";
 
-/** A family's own threads: the student's private group and a 1-1 class group. */
-const FAMILY_KINDS = new Set(["private", "one_to_one"]);
 const DAY = 86_400_000;
 
 /** How each kind of homework is named to families. */
@@ -23,6 +21,8 @@ export const KIND_NAMES: Record<AssignmentKind, Bi> = {
   shadowing: { vi: "Shadowing", en: "Shadowing" },
   summary: { vi: "Tóm tắt", en: "Summary" },
   notebook: { vi: "Vở ghi", en: "Notebook" },
+  workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
+  writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" },
   supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
   test: { vi: "bài kiểm tra", en: "test" },
 };
@@ -64,39 +64,16 @@ export const givenName = (full: string): string => full.trim().split(/\s+/u).at(
 export type Child = { studentId: string; classId: string; threadId: string };
 
 /**
- * Where a family member asks, and about which child. The child always comes from the thread a person confirmed (M23),
- * never from the words: in a family's private or 1-1 group, its child; in a class main group, the child of the one
- * confirmed family group of that class the sender belongs to (none or several: no child).
+ * Where a family member asks, and about which child. The child always comes from the thread a person confirmed (M23), never
+ * from the words: in a family's private or 1-1 group, its child. Nowhere else are families answered.
  */
-export type Place =
-  | { kind: "family"; child: Child; audience: ToneAudience }
-  | { kind: "main"; classId: string; child?: Child; audience: ToneAudience }
-  | { kind: "other" };
+export type Place = { kind: "family"; child: Child } | { kind: "other" };
 
 export function placeOf(ctx: Ctx, r: Requester): Place {
   if (r.kind !== "person") return { kind: "other" };
-  const g = ctx.directory.group(r.threadId);
-  if (!g?.active || g.classId === undefined) return { kind: "other" };
-  const audience: ToneAudience = ctx.directory.memberRole(r.threadId, r.zaloId)?.role === "hs" ? "student" : "parent";
-  if (FAMILY_KINDS.has(g.kind)) {
-    const c = ctx.pack.families.childOf(r.threadId);
-    return c ? { kind: "family", child: { ...c, threadId: r.threadId }, audience } : { kind: "other" };
-  }
-  if (g.kind !== "main" || !g.confirmed) return { kind: "other" };
-  const classId = g.classId;
-  const children = ctx.directory
-    .groupsOfClass(classId)
-    .filter((f) => f.active && FAMILY_KINDS.has(f.kind) && ctx.directory.memberRole(f.zaloId, r.zaloId) !== null)
-    .flatMap((f) => {
-      const c = ctx.pack.families.childOf(f.zaloId);
-      return c?.classId === classId ? [{ ...c, threadId: f.zaloId }] : [];
-    });
-  const unique = [...new Map(children.map((c) => [c.studentId, c])).values()];
-  return { kind: "main", classId, ...(unique.length === 1 ? { child: unique[0] as Child } : {}), audience };
+  const c = ctx.pack.families.childOf(r.threadId);
+  return c ? { kind: "family", child: { ...c, threadId: r.threadId } } : { kind: "other" };
 }
-
-/** The class a family member's question is about: the family thread's, or the main group's. */
-export const classOfPlace = (p: Place): string | undefined => (p.kind === "family" ? p.child.classId : p.kind === "main" ? p.classId : undefined);
 
 // --- facts and the template data of each tool ------------------------------------------------------------------------------
 

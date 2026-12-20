@@ -38,6 +38,7 @@ async function start(settings: Record<string, unknown> = {}): Promise<TestBot> {
   tb.bot.services.directory.grantRole(BQL, "bql");
   tb.bot.services.directory.grantRole(BQL2, "bql");
   await tb.run(10 * 60_000); // the registry's first sync classifies the groups
+  tb.confirmGroups();
   return tb;
 }
 
@@ -75,7 +76,7 @@ describe("the conversation loop", () => {
     expect(system).toContain("- control.sentToday:");
     expect(system).toContain("CHƯA CÓ DỮ LIỆU LỚP");
     expect(system).toMatch(/MỚI CHỈ SOẠN NHÁP[\s\S]*Chấm bài[\s\S]*KHÔNG LÀM ĐƯỢC:[\s\S]*tệp PDF/u);
-    expect(system).toContain("CHƯA bật trả lời phụ huynh");
+    expect(system).toContain("CHƯA nhà nào được báo về em");
   });
 
   it("looks at the photo sent with or just before the question, with the vision tier", async () => {
@@ -430,12 +431,13 @@ describe("families", () => {
   const PG = "g-pg-b2-2-hien";
   const PARENT = "me-hien";
   async function family(settings: Record<string, unknown> = {}): Promise<{ t: TestBot; alerts: string[] }> {
-    const t = await start({ "pipeline.familyReplies": true, ...settings });
+    const t = await start(settings);
     const d = t.bot.services.directory;
     const evidence = { source: "person" as const, detail: "test", at: t.clock.now() };
     d.upsertGroup({ zaloId: PG, name: "B2.2. Hiền", memberCount: 4 });
     d.classifyGroup(PG, { kind: "private", classId: "B2.2", confidence: 1, evidence });
     d.setMemberRole(PG, PARENT, { role: "ph", confidence: 1, evidence });
+    t.familiesOn();
     const alerts: string[] = [];
     t.bot.services.events.on("alert.raised", (a) => void alerts.push(a.key));
     return { t, alerts };

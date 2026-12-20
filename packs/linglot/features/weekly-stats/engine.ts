@@ -499,7 +499,7 @@ export async function postRound(ctx: Ctx, a: StatsArgs, by: string, deadline: Da
   const main = ctx.pack.classes.mainGroupOf(a.classId);
   if (!main.ok) return { ok: false, reason: main.reason };
   const shadow = mode === "shadow";
-  ctx.send({ threadId: main.groupId, threadKind: "group", ...biText(renderPost(ctx.templates, a)) }, { priority: 0, idempotencyKey: postSendKey(a.classId, a.isoWeek), deadline });
+  ctx.send({ threadId: main.groupId, threadKind: "group", ...biText(renderPost(ctx.templates, a)) }, { priority: 0, idempotencyKey: postSendKey(a.classId, a.isoWeek), deadline, cleared: "monday-table" });
   if (shadow) sendPraise(ctx, a);
   if (!shadow) {
     a.columns.forEach((k, j) => {

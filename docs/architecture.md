@@ -11,7 +11,7 @@ for changing anything in [AGENTS.md](../AGENTS.md). Older design documents and p
 Linglot is an online English centre that runs on Zoom and Zalo: one main group per class, one private group per
 student, a staff group, and a control group for the management. The assistant drives the shared Zalo account
 "Linglot" and speaks as **Vinh**, the centre's assistant (setting `persona`), who says he is automated when asked. It keeps the weekly rhythm of each class going
-(timetables, lesson links, reports, the weekly plan, reminders, meetings), answers the management's commands, and
+(timetables, lesson links, reports, the weekly plan, reminders), answers the management's commands, and
 asks a person whenever judgement is needed. Families never see commands, codes or internal matters.
 
 | Who | Role in the code | How they reach Vinh |
@@ -51,7 +51,6 @@ The features, in load order (`packs/linglot/src/index.ts`), plus the core's own 
 | `teacher-watch` | Lesson link before class, the report after, the class sheet next morning | shadow |
 | `weekly-plan` | Asks GV, drafts and posts the weekly plan (never above `confirm`) | shadow |
 | `reminders` | Saturday homework deadline; lesson reminders for new classes | shadow |
-| `meetings` | Meeting invitations, reminders, attendance | shadow |
 | `submissions` | Homework photos in a family's group become received work (👍), late work marked | shadow |
 | `scores-capture` | Scores read from result screenshots or typed by teachers, for the Monday stats | shadow |
 | `nudges` | Private reminders of work still missing, in the family's group | shadow |
@@ -61,7 +60,7 @@ The features, in load order (`packs/linglot/src/index.ts`), plus the core's own 
 | `grading` | Workbook pages read by the vision tier, scored in code, commented and marked in red; the Sunday batch to the GV; returns after approval; accuracy per level and the level gate (drafts until the eval set passes); never above `confirm` | shadow |
 | `handoff` | Family notices (absence, excuse, extension, dispute, question) to the class's teachers, answers relayed | shadow |
 | `family-qa` | Answers families from data (what is missing, schedule, plan, posted scores) | shadow |
-| `class-insight` | Class progress for teachers and the management; the pre-class brief | shadow |
+| `class-insight` | Class progress for teachers and the management | shadow |
 | `classes-timetable` | Classes and timetables set up by command; sessions for 14 days | shadow |
 
 ## 3. How a message flows
@@ -89,8 +88,10 @@ test groups, confirmed staff groups and staff DMs; family text only when `archiv
 name ("Vinh", "Linglot") is `named`: the model judges whether it is meant for him (Vinh is also a city). A message from
 the person he last answered, within 5 minutes, or while he is still answering them, is a `followup` and needs no tag. An
 untagged question in a family's private group is `family` (answered later, unless staff answer first). Anything else is
-not for him; in the control and test groups an exact command still runs. A DM from someone without a role is answered as an outsider's: no facts, only passing their words on.
-He answers only in `pipeline.replyKinds` (default control, test, DM). In a family's thread he stays out of it for 10
+not for him; in the control and test groups an exact command still runs. A DM from someone without a role is answered as an
+outsider's: no facts, only passing their words on.
+He answers only where `mayAnswerIn` allows: `pipeline.replyKinds` (default control, test, teacher groups, DM) and the private
+groups of families that were told; never in a main group. In a family's thread he stays out of it for 10
 minutes after a person typed on the account there; among colleagues he never stands back.
 
 **Rules first.** Each feature's `intents` match Vietnamese and English on folded text (no diacritics, lower case);
@@ -149,12 +150,30 @@ feature's mode, opens an approval when needed, runs the action once per idempote
 - **Core maintenance** (`health/maintenance.ts`): backup 02:30, retention purge 03:15, integrity check, daily AI
   probe (07:20), hourly clock check (a wrong clock holds family sends until it is right).
 
+## 4a. Groups: what Vinh may write where
+
+One check, `refusalOf` in `packages/core/src/outbox/gate.ts`, for every path (features, commands, the conversation, broadcasts), asked
+when a message is queued and again when it is sent. A group nobody confirmed, dropped or never saw gets nothing; a refused message stays
+in the outbox as skipped with its reason, and one alert says so.
+
+| Group (`GroupKind`) | Recognised by | Vinh writes |
+|---|---|---|
+| Operations (pinned) and test (pinned) | chosen on the dashboard | freely |
+| `teachers`, one per class | "GV B2.11", confirmed by a person | freely, through `tellTeachers` (tags the teacher asked). No such group: the main teacher alone |
+| `main` | "<lớp> NHÓM CHÍNH", confirmed | the 30-minute reminder, the Friday and the Monday table (`cleared`); any other message waits for "duyệt" in the operations group |
+| `private`, `one_to_one` | "<lớp>. <tên>", confirmed for one student | once cô Hà or cô Hiền said the family was told (`directory.voiceOn`, kept per group and student) |
+| `staff` | "GV LINGLOT ONLINE" | never: it is read |
+
+Who is who: a member's role in a private group is guessed as student or parent only (their name, "Me …"); staff roles come from the
+management ("Lớp B1.9: GV chính cô Lan, trợ giảng cô Mai"). Somebody unplaced hears nothing about a student, and the operations group is
+asked once. Role `owner`: the one person whose answer wins when two approvers disagree.
+
 ## 5. Safety rails
 
 | Rail | What the code does |
 |---|---|
 | Modes | Each feature is `off`, `shadow` (**nháp**: drafts only, nothing sent), `confirm` (**cần duyệt**: a person approves first) or `auto` (**tự động**). New features start in `shadow`; one that writes only to the management (`managementOnly: true`: control-room, group-registry, core-maintenance) starts in `auto`. `maxMode` caps a feature (weekly-plan: `confirm`). Only BQL or admin may set `auto`. Modes are runtime settings, never changed in a commit. |
-| Approvals `#A` | In `confirm` mode, and always for `requiresApproval` actions, the bus opens an approval with a code (`#A3`); the approver (default BQL) answers "ok #A3" or "không". Open 24 h (`commands.approvalHours`). Codes are never posted in family groups: such an approval goes to the control group. Questions use `#E`. Approval words are strict. |
+| Approvals `#A` | In `confirm` mode, and always for `requiresApproval` actions, the bus opens an approval with a code (`#A3`); the approver (default BQL) answers "ok #A3" or "không". In a staff group a bare "duyệt" or "không" answers the only open approval; "sửa: …" makes a new draft (`ActionDef.revise`); the owner's answer wins while the message still waits. Open 24 h (`commands.approvalHours`). Codes are never posted in family groups: such an approval goes to the control group. Questions use `#E`. Approval words are strict. |
 | Trial phase | `control-room.broadcastTargets: test-only` (the default): broadcasts reach only the test group, and replies say so. `main-groups` only after cô Hà says yes. |
 | Test mode | `machine.yaml` `testMode` limits every send to an allow-list plus the pinned test group. |
 | Quiet hours | No sends to families 23:30–06:00 (`outbox.quietStart`/`quietEnd`). The audience (family, staff, control) is derived by the outbox from the directory, never passed by a feature. |
@@ -172,7 +191,7 @@ Rank comes from the Zalo id and the role table, never the display name; the high
 chuyên môn > GV > TA > other staff > parent > student > unknown). Each action has a reach: `read`, `thread`,
 `class`, `multi`, `system` (declared, or derived: read-only → read, own-class rules only → class, else multi).
 
-| who \ where | DM | control, test group | staff group | class main, family private, 1-1, unknown group |
+| who \ where | DM | control, test group | teacher group, staff group | class main, family private, 1-1, unknown group |
 |---|---|---|---|---|
 | admin, BQL | run | run | run | **private**: carried out; details by DM |
 | chuyên môn, GV, TA, other staff | read → run; others → **redirect** | run | run; multi/system → redirect | read → private; others → redirect (discreet) |
@@ -287,8 +306,8 @@ A development clone never signs in to the production Zalo account. Use the fake 
 ```
 npm ci
 npm run check                                     # type-check, lint with boundary rules, all tests (what CI runs)
-node apps/bot/dist/main.js simulate               # the Phase 0 week on the fake channel, temporary folder
-node apps/bot/dist/main.js simulate --phase 1     # the short weekly-rhythm run (--weeks 2 for two)
+node apps/bot/dist/main.js simulate               # one day of the whole bot on the fake channel, temporary folder
+node apps/bot/dist/main.js simulate --pilot       # the pilot week of one class, checked against the requirements
 node apps/bot/dist/main.js self-test              # load every feature, render every template sample
 node apps/bot/dist/main.js start --fake-channel   # the bot and its admin page, no Zalo
 ```
@@ -301,11 +320,13 @@ Where to read first in the code: `packages/core/src/pipeline/pipeline.ts` (a mes
 ## 12. Roadmap
 
 - **Phase 0, base platform: done.** Channel, outbox, commands, approvals, control room, admin page, installer, updates.
-- **Phase 1, the weekly rhythm: done.** Timetables, staff, teacher checks, weekly plan, reminders, meetings, morning summary.
+- **Phase 1, the weekly rhythm: done.** Timetables, staff, teacher checks, weekly plan, reminders, morning summary.
 - **Easy setup and server-ready: done.** First-run setup page, dashboard password, Docker and Linux (sections 8a, 8b).
 - **Phase 2, tracking: done.** Vinh in private groups, homework submission tracking, nudges, weekly statistics, sheet sync, natural-language answers.
-- **Phase 3, grading: built** ([plan](plans/2026-12-20-phase-3-grading.md)). Answer keys, scoring in code, comments and annotated returns, reviewed by the GV on every batch; accuracy per level, the level gate (`grading-eval` on the PC) and `simulate --phase 3`. The channel sends the marked pages as pictures, and files (PDF, Word, Excel, PowerPoint, text, zip, mp3/m4a) with a time limit on the upload. A level leaves drafts once its eval set passes.
+- **Phase 3, grading: built** ([plan](plans/2026-12-20-phase-3-grading.md)). Answer keys, scoring in code, comments and annotated returns, reviewed by the GV on every batch; accuracy per level, the level gate (`grading-eval` on the PC). The channel sends the marked pages as pictures, and files (PDF, Word, Excel, PowerPoint, text, zip, mp3/m4a) with a time limit on the upload. A level leaves drafts once its eval set passes.
 - **Phase 4, oversight: built** ([plan](plans/2026-12-20-phase-4-oversight.md)). Risk flags, the GV's hand-graded turn and new students, test cycles, the lapse list, remembered answers, the monthly report.
+- **Next: cô Hà's operating requirements** (15/12/2026). They override much of the above; what differs and the tasks are in
+  a private plan Tri keeps outside this public repository. Until those tasks land, this page describes the older behaviour.
 - **Phase 5, extras: later.** Onboarding, drafted homework, Zoom attendance ([contract](design/2026-12-18-zoom-attendance-integration.md)).
 
 Open questions and what the build still needs from Tri and cô Hà: [plans/needs-from-tri.md](plans/needs-from-tri.md).

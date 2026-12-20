@@ -664,9 +664,6 @@ const STEP_LABELS: Record<string, Bi> = {
   deadline: { vi: "nhắc hạn nộp bài thứ Bảy", en: "Saturday homework deadline reminder" },
   tomorrow: { vi: "nhắc buổi học ngày mai", en: "reminder of tomorrow's session" },
   soon: { vi: "nhắc buổi học sắp bắt đầu", en: "reminder that the session starts soon" },
-  "reminder-1": { vi: "nhắc họp lần 1", en: "first meeting reminder" },
-  "reminder-2": { vi: "nhắc họp lần 2", en: "second meeting reminder" },
-  excuses: { vi: "danh sách xin phép của buổi họp", en: "the meeting's list of excuses" },
   nudges: { vi: "nhắc riêng học viên còn thiếu bài", en: "nudges to students with homework missing" },
   "friday-table": { vi: "bảng tiến độ nộp bài thứ 6", en: "Friday homework progress table" },
   "week-close": { vi: "khoá tuần tối Chủ nhật", en: "the Sunday week close" },
@@ -753,7 +750,7 @@ function gradingLines(ctx: Ctx): Bi[] {
   return [...levels].sort().map((l) => accuracyLine(l, acc.find((a) => a.level === l), ctx.pack.accuracy.evals.of(l), gate));
 }
 
-type Phase1Lines = { todayLines: Bi[]; planLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; meetingLines: Bi[]; unansweredLines: Bi[]; lateWorkLines: Bi[]; gradingLines: Bi[] };
+type Phase1Lines = { todayLines: Bi[]; planLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; teacherGroupLines: Bi[]; unansweredLines: Bi[]; lateWorkLines: Bi[]; gradingLines: Bi[] };
 
 /** The sections, and the keys of the skipped steps they name (they are marked as told once the message is really sent). */
 type Phase1 = { lines: Phase1Lines; skippedKeys: string[] };
@@ -814,10 +811,8 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
     const who = gv === undefined ? "" : ` (GV ${gv})`;
     return withClass(u.classId, { vi: `${u.count} tin phụ huynh chưa được trả lời kịp${who}`, en: `${u.count} parent message${u.count === 1 ? "" : "s"} not answered in time${who}` });
   });
-  const day = vnDay(yesterday);
-  const meetingLines: Bi[] = ctx.pack.meetingAwaitingAttendance(day)
-    ? [{ vi: `Họp ngày ${ddmmOfDay(day)}: gõ “họp: vắng …; muộn …” để ghi điểm danh`, en: `Meeting of ${ddmmOfDay(day)}: type “meeting: absent …; late …” to enter the attendance` }]
-    : [];
+  const alone = ctx.pack.classes.withoutTeacherGroup();
+  const teacherGroupLines: Bi[] = alone.length > 0 ? [same(alone.join(", "))] : [];
   return {
     lines: {
       todayLines: capLines(todayLines),
@@ -826,7 +821,7 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
       skippedLines,
       sheetLines: capLines(sheetLines),
       unreachableLines: capLines(unreachableLines),
-      meetingLines,
+      teacherGroupLines,
       unansweredLines: capLines(unansweredLines),
       lateWorkLines: capLines(lateWorkLines(ctx, yesterday, today)),
       gradingLines: vnParts(now).weekday === 1 ? capLines(gradingLines(ctx)) : [],

@@ -26,6 +26,7 @@ export * from "./i18n/notes.js";
 export * from "./i18n/persona.js";
 export * from "./outbox/split.js";
 export * from "./outbox/audience.js";
+export * from "./outbox/gate.js";
 export * from "./outbox/settings.js";
 export * from "./outbox/outbox.js";
 export * from "./outbox/limiter.js";

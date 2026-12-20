@@ -78,16 +78,6 @@ export class DigestReads {
     }
   }
 
-  /** The meeting of the day `date` (yyyy-mm-dd) when it was called and nobody has entered its attendance yet; `drafts` also counts one called in shadow. */
-  meetingAwaitingAttendance(date: string, o: { drafts: boolean }): boolean {
-    try {
-      const states = o.drafts ? ["called", "draft"] : ["called"];
-      return this.db.prepare(`SELECT 1 FROM f_meetings_meetings WHERE id = ? AND state IN (${states.map(() => "?").join(",")})`).get(date, ...states) !== undefined;
-    } catch {
-      return false;
-    }
-  }
-
   /**
    * The result screenshots of a class's week (the week the work was for) that scores-capture could not read, for the GV's
    * lines in the Monday draft. One is left out once a score of that kind exists for the student (a later screenshot was

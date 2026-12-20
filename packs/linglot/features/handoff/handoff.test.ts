@@ -16,6 +16,7 @@ const FEATURE = "handoff";
 const CLASS = "B2.2";
 const GV = "gv-co-lan";
 const BQL = "bql-co-ha";
+const CONTROL = "control";
 const PARENT = "ph-me-hien";
 const PG = "g-pg-b2-2-hien";
 const MG = "g-mg-b2-2";
@@ -37,7 +38,7 @@ async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unkn
     start: o.at ?? vnDate(2026, 12, 22, 10, 0),
     modes: { ...o.modes, [FEATURE]: o.mode ?? "auto" },
     // The hours these scenarios were written for: quiet 21:30–07:00, staff working 08:00–21:30.
-    settings: { "pipeline.familyReplies": true, "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00", "staff.defaultHours": { from: "08:00", to: "21:30" }, ...o.settings },
+    settings: { "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00", "staff.defaultHours": { from: "08:00", to: "21:30" }, ...o.settings },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -54,6 +55,7 @@ async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unkn
   d.classifyGroup(MG, { kind: "main", classId: CLASS, confidence: 1, evidence: person });
   d.setMemberRole(PG, PARENT, { role: "ph", confidence: 1, evidence: person });
   d.setMemberRole(MG, PARENT, { role: "ph", confidence: 1, evidence: person });
+  t.familiesOn();
   return { t, hien };
 }
 
@@ -170,14 +172,14 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.flush();
     await t.run(HOUR + 50 * MIN);
     await t.flush();
-    expect(textsTo(t, BQL)).toEqual([]);
+    expect(textsTo(t, CONTROL)).toEqual([]);
     await t.run(15 * MIN);
     await t.flush();
-    expect(textsTo(t, BQL)).toHaveLength(1);
-    expect(textsTo(t, BQL)[0]).toContain("Chưa có ai trả lời #H1");
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    expect(textsTo(t, CONTROL)[0]).toContain("Chưa có ai trả lời #H1");
     await t.run(5 * HOUR);
     await t.flush();
-    expect(textsTo(t, BQL)).toHaveLength(1);
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
     // The management may answer it too.
     await dm(t, BQL, "#H1 Dạ có ạ, thứ 6 lúc 20h.");
     await t.flush();
@@ -270,19 +272,20 @@ describe("family.notice", () => {
     const out = await run(t, "family.notice", PARENT, pg, { kind: "absence", text: "Tối nay cháu ốm, xin nghỉ buổi học ạ." });
     expect(out.messageVi).toBe("Dạ {{me}} đã ghi lại và báo ban quản lý trung tâm rồi ạ.");
     await t.flush();
-    expect(textsTo(t, BQL).join("\n")).toContain("“Tối nay cháu ốm, xin nghỉ buổi học ạ.”");
+    expect(textsTo(t, CONTROL).join("\n")).toContain("“Tối nay cháu ốm, xin nghỉ buổi học ạ.”");
     expect(alerts).toContain("handoff:nobody:B1.1");
   });
 
-  it("never claims anyone was told when there is nobody at all to tell", async () => {
+  it("tells the operations group when nobody holds a role yet", async () => {
     const { t } = await start();
     t.bot.services.directory.revokeRole(BQL, "bql");
     const alerts: string[] = [];
     t.bot.services.events.on("alert.raised", (e) => void alerts.push(e.key));
     const pg = classWithoutTeachers(t);
     const out = await run(t, "family.notice", PARENT, pg, { kind: "excuse", text: "Hôm qua nhà mất mạng nên cháu nộp muộn ạ." });
-    expect(out.messageVi).toBe("Dạ {{me}} đã ghi lại rồi ạ.");
-    expect(out.messageEn).toBe("I have noted it.");
+    expect(out.messageVi).toBe("Dạ {{me}} đã ghi lại và báo ban quản lý trung tâm rồi ạ.");
+    await t.flush();
+    expect(textsTo(t, CONTROL).join("\n")).toContain("nhà mất mạng");
     expect(alerts).toContain("handoff:nobody:B1.1");
   });
 

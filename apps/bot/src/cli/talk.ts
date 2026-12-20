@@ -140,14 +140,13 @@ export const talk: Command = async (env, { flags, dataDir }) => {
     const person = { source: "person" as const, detail: "talk", at: tb.clock.now() };
     if (script.messages.some((m) => m.where === "staff")) {
       d.upsertGroup({ zaloId: STAFF_GROUP, name: "Nhóm giáo viên (thử)", memberCount: 5 });
-      d.classifyGroup(STAFF_GROUP, { kind: "staff", confidence: 1, evidence: person });
-      s.settings.setOverride("pipeline", "replyKinds", ["control", "test", "dm", "staff"], "talk", "talk");
+      d.classifyGroup(STAFF_GROUP, { kind: "teachers", classId: script.messages.find((m) => m.where === "staff" && m.class !== undefined)?.class ?? "B1.1", confidence: 1, evidence: person });
     }
     const inFamily = script.messages.filter((m) => m.where === "family");
     if (inFamily.length > 0) {
       d.upsertGroup({ zaloId: FAMILY_GROUP, name: "Nhóm riêng (thử)", memberCount: 4 });
       d.classifyGroup(FAMILY_GROUP, { kind: "private", classId: inFamily.find((m) => m.class !== undefined)?.class ?? "B1.1", confidence: 1, evidence: person });
-      s.settings.setOverride("pipeline", "familyReplies", true, "talk", "talk");
+      d.setVoice(FAMILY_GROUP, true, "talk");
     }
 
     const spent = (): number => (s.db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS n FROM ai_calls").get() as { n: number }).n;

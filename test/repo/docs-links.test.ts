@@ -162,7 +162,7 @@ describe("the checker itself", () => {
     const o = { scripts, exists: inRepo, cli };
     expect(commandProblem("npm run check", o)).toBeUndefined();
     expect(commandProblem("npm run deploy", o)).toMatch(/deploy/u);
-    expect(commandProblem("node apps/bot/dist/main.js simulate --days 3", o)).toBeUndefined();
+    expect(commandProblem("node apps/bot/dist/main.js simulate --pilot", o)).toBeUndefined();
     expect(commandProblem("node apps/bot/dist/main.js fly", o)).toMatch(/fly/u);
     expect(commandProblem("node apps/bot/dist/main.js start --turbo", o)).toMatch(/--turbo/u);
     expect(commandProblem("node apps/bot/dist/nothing.js", o)).toMatch(/nothing/u);
@@ -177,7 +177,7 @@ describe("the checker itself", () => {
 
   it("reads the bot's real commands from its usage text", () => {
     for (const c of ["start", "self-test", "check", "doctor", "migrate", "backup", "restore", "features", "simulate"]) expect(cli.commands.has(c), c).toBe(true);
-    expect(cli.flags.has("--days")).toBe(true);
+    expect(cli.flags.has("--pilot")).toBe(true);
   });
 });
 

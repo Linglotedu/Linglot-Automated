@@ -69,6 +69,14 @@ function build(without: string[] = []): void {
   );
   bus.register(
     defineAction({
+      id: "x/post", feature: "x", args: z.object({ text: z.string(), rev: z.number(), at: z.string().optional() }), permission: ["role:bql"],
+      idempotencyKey: (a) => `post:${a.rev}`, requiresApproval: { role: "bql" }, describeVi: (a) => `Nguyên văn: ${a.text}`, describeEn: (a) => `Word for word: ${a.text}`,
+      revise: (a, edit) => ({ ...a, text: edit, rev: a.rev + 1 }),
+      run: (ctx, a) => { ctx.send({ threadId: "g-class", threadKind: "group", text: a.text }); return Promise.resolve({ messageVi: "Dạ em gửi rồi ạ." }); },
+    }),
+  );
+  bus.register(
+    defineAction({
       id: "x/said", feature: "x", args: z.object({}), permission: ["role:bql"], idempotencyKey: () => "said", requiresApproval: { role: "bql" },
       run: () => Promise.resolve({ messageVi: "Đã gửi lịch cho 3 nhóm.", messageEn: "Sent the schedule to 3 groups." }),
     }),
@@ -201,6 +209,90 @@ describe("approvals", () => {
       expect(asks.result(a.id).outcome).toBe(text.includes("không") ? "rejected" : "approved");
     },
   );
+
+  /** Past the small per-thread limits of these tests, so every reply is out. */
+  const LONG = 15 * 60_000;
+
+  it("takes a bare duyệt or không for the only open approval of a group, a bare ok never, and asks which when two are open", async () => {
+    const a = await openBroadcast();
+    reply({ text: "ok" });
+    expect(asks.result(a.id).outcome).toBe("open");
+    reply({ text: "Duyệt nhé em" });
+    await flush(LONG);
+    expect(asks.result(a.id)).toEqual({ outcome: "approved", by: "bql1" });
+    const b = await openBroadcast("Lớp B");
+    const c = await openBroadcast("Lớp C");
+    reply({ text: "duyệt" });
+    await flush(LONG);
+    expect([asks.result(b.id).outcome, asks.result(c.id).outcome]).toEqual(["open", "open"]);
+    expect(texts().at(-1)).toContain("ghi mã yêu cầu");
+    reply({ text: `${c.code} không` });
+    await flush(LONG);
+    reply({ text: "không" });
+    await flush(LONG);
+    expect([asks.result(b.id).outcome, asks.result(c.id).outcome]).toEqual(["rejected", "rejected"]);
+    expect(ran.map((r) => r.text)).toEqual(["Mai nghỉ học"]);
+  });
+
+  it('turns "sửa: …" into a new draft that needs its own yes, and sends only the approved words', async () => {
+    directory.upsertGroup({ zaloId: "g-class", name: "B1.9 NHÓM CHÍNH", memberCount: 3 });
+    await bus.run({ action: "x/post", args: { text: "Mai nghỉ", rev: 0 }, requester: person("bql1"), reason: "test" });
+    await flush(LONG);
+    reply({ text: "sửa: Ngày mai lớp mình nghỉ học nhé." });
+    await flush(LONG);
+    expect(texts().at(-1)).toContain("Nguyên văn: Ngày mai lớp mình nghỉ học nhé.");
+    expect(asks.openAsks()).toHaveLength(1);
+    reply({ text: "duyệt" });
+    await flush(LONG);
+    expect(channel.sent.filter((m) => m.threadId === "g-class").map((m) => m.text)).toEqual(["Ngày mai lớp mình nghỉ học nhé."]);
+    expect(texts().some((t) => t.includes("bị từ chối"))).toBe(false);
+  });
+
+  it("lets the owner's answer win while the message still waits, and says so when it has gone", async () => {
+    directory.upsertGroup({ zaloId: "g-class", name: "B1.9 NHÓM CHÍNH", memberCount: 3 });
+    directory.grantRole("owner", "bql");
+    directory.grantRole("owner", "owner");
+    const open = async (rev: number): Promise<{ id: string; code: string }> => {
+      const out = await bus.run({ action: "x/post", args: { text: `Tin ${rev}`, rev }, requester: person("bql1"), reason: "test" });
+      await flush(LONG);
+      return { id: out.askId as string, code: out.askCode as string };
+    };
+    const sent = (): (string | undefined)[] => channel.sent.filter((m) => m.threadId === "g-class").map((m) => m.text);
+    // Approved by the coordinator, refused by the owner before it left.
+    const a = await open(1);
+    await dispatcher.stop();
+    reply({ text: "duyệt" });
+    await asks.idle();
+    reply({ senderId: "owner", text: "không" });
+    await flush(LONG);
+    expect(sent()).toEqual([]);
+    expect(asks.result(a.id)).toMatchObject({ outcome: "rejected", by: "owner" });
+    expect(texts().some((t) => t.includes("tin chưa được gửi"))).toBe(true);
+    // Refused by the coordinator, approved by the owner.
+    await open(2);
+    reply({ text: "không" });
+    await flush(LONG);
+    reply({ senderId: "owner", text: "duyệt" });
+    await flush(LONG);
+    expect(sent()).toEqual(["Tin 2"]);
+    // Gone already: she is told, and a bare word in ordinary talk changes nothing.
+    const c = await open(3);
+    reply({ text: "duyệt" });
+    await flush(LONG);
+    const before = texts().length;
+    reply({ senderId: "owner", text: "không" });
+    await flush(LONG);
+    expect(texts()).toHaveLength(before);
+    reply({ senderId: "owner", text: `${c.code} không` });
+    await flush(LONG);
+    expect(sent()).toEqual(["Tin 2", "Tin 3"]);
+    expect(texts().at(-1)).toContain("không rút lại được");
+    // Another approver cannot overturn anything.
+    directory.grantRole("bql2", "bql");
+    reply({ senderId: "bql2", text: `${c.code} không` });
+    await flush(LONG);
+    expect(texts().at(-1)).toContain("đã được xử lý rồi");
+  });
 
   it("never falls through to another open ask when the reply names or quotes a closed one", async () => {
     const a = await openBroadcast("Một");

@@ -435,6 +435,7 @@ export class PluginHost {
           idempotencyKey: o.idempotencyKey,
           ...(o.notBefore ? { notBefore: o.notBefore } : {}),
           ...(o.deadline ? { deadline: o.deadline } : {}),
+          ...(o.cleared ? { cleared: o.cleared } : {}),
           feature: id,
           correlationId: currentCorrelationId() ?? newCorrelationId(),
         }),

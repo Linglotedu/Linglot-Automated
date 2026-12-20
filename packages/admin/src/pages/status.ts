@@ -2,8 +2,8 @@ import type { Page } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { join, same } from "../i18n.js";
 import { statusLights, type Light, type LightLevel } from "../status-model.js";
-import { formatVn, NAV } from "../layout.js";
-import { COMMON, STATUS, WAITING } from "../strings.js";
+import { formatVn, hiddenCsrf, NAV } from "../layout.js";
+import { COMMON, SETTINGS, STATUS, WAITING } from "../strings.js";
 import type { PageCtx } from "../ctx.js";
 import type { T } from "../i18n.js";
 
@@ -51,6 +51,37 @@ function healthyItem(ctx: PageCtx, l: Light): Safe {
   return html`<li class="light ${l.level}"><span class="mark" aria-label="${p(COMMON.levelWord[l.level])}">${MARK[l.level]}</span><div><strong>${t(l.title)}</strong><span class="detail">${t(l.detail)}</span></div></li>`;
 }
 
+/** The button that stops everything Vinh writes, or lets him write again ("dừng gửi" / "tiếp tục gửi" in the control group). */
+function stopPanel(ctx: PageCtx): Safe {
+  const { t } = ctx;
+  const stopped = ctx.deps.bot.services.settings.effective<{ paused: boolean }>("outbox").paused;
+  return html`<h3 id="dung">${t(WAITING.stopHeading)}</h3>
+<form class="panel" method="post" action="${stopped ? "/gui-lai" : "/dung-gui"}">${hiddenCsrf(ctx.csrf)}<p>${t(stopped ? WAITING.resumeIntro : WAITING.stopIntro)}</p>
+<button type="submit"${stopped ? "" : html` class="danger"`}>${t(stopped ? WAITING.resume : WAITING.stop)}</button></form>`;
+}
+
+const stop: Page = {
+  title: STATUS.heading,
+  post(ctx) {
+    const { db, settings, broadcasts } = ctx.deps.bot.services;
+    settings.setOverride("outbox", "paused", true, "admin-page", SETTINGS.byDashboard.vi);
+    for (const { id } of db.prepare("SELECT id FROM broadcasts WHERE state IN ('running', 'pending_confirmation')").all() as { id: string }[]) broadcasts.cancel(id, "admin-page");
+    ctx.log.info({}, "sending stopped from the admin page");
+    ctx.flash(WAITING.stopDone);
+    return { redirect: "/#dung" };
+  },
+};
+
+const resume: Page = {
+  title: STATUS.heading,
+  post(ctx) {
+    ctx.deps.bot.services.settings.clearOverride("outbox", "paused");
+    ctx.log.info({}, "sending resumed from the admin page");
+    ctx.flash(WAITING.resumeDone);
+    return { redirect: "/#dung" };
+  },
+};
+
 const status: Page = {
   title: STATUS.heading,
   async get(ctx) {
@@ -73,6 +104,7 @@ ${attention.length === 0 ? "" : html`<h3>${t(STATUS.attentionHeading)}</h3>
 <ul class="lights healthy">${fine.map((l) => healthyItem(ctx, l))}</ul>
 <h3>${t(WAITING.heading)}</h3>
 ${w.length === 0 ? html`<p class="muted">${t(WAITING.none)}</p>` : html`<ul class="panel waiting">${w.map((x) => html`<li>${t(x)}</li>`)}</ul>`}
+${stopPanel(ctx)}
 ${unconfirmed.length === 0 ? html`<h3>${t(STATUS.toConfirm)}</h3><p class="muted">${t(STATUS.noneToConfirm)}</p>` : html`<h3>${t(STATUS.toConfirmCount(unconfirmed.length))}</h3>
 <p>${t(STATUS.toConfirmIntro)}</p>
 <div class="scroll"><table><tr><th>${t(STATUS.colGroup)}</th><th>${t(STATUS.colGuess)}</th></tr>
@@ -90,4 +122,4 @@ ${unconfirmed.map((g) => {
 
 const rank = (l: LightLevel): number => ({ bad: 0, warn: 1, off: 2, ok: 3 })[l];
 
-export const statusRoutes: Record<string, Page> = { "/": status };
+export const statusRoutes: Record<string, Page> = { "/": status, "/dung-gui": stop, "/gui-lai": resume };

@@ -47,6 +47,7 @@ async function start(mode: Mode = "auto"): Promise<World> {
   const w = new WeekStore({ db, clock: t.clock, emit: () => {} });
   const k12 = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "K12 buổi 12 (21/12)", dueAt: vnDate(2026, 12, 24, 23, 59) });
   const workbook = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook buổi 12 (21/12)", dueAt: vnDate(2026, 12, 25, 23, 59) });
+  t.familiesOn();
   return { t, hien, an, ha, k12, workbook };
 }
 

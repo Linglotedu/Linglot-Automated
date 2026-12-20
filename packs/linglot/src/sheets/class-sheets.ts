@@ -13,6 +13,19 @@ export type SheetBlock = {
   rows: (string | number)[][];
 };
 
+/** What Vinh may write in a class's file (settings `classes-timetable.ownTab`, `classes-timetable.writePeopleTabs`). */
+export type SheetPolicy = {
+  /** The title of Vinh's own tab. */
+  ownTab: string;
+  /** True: he may also write in the people's tabs (statistics, KẾ HOẠCH…). Off by default: then his own tab only. */
+  writePeopleTabs: boolean;
+};
+
+export const DEFAULT_SHEET_POLICY: SheetPolicy = { ownTab: "VINH", writePeopleTabs: false };
+
+/** A tab the teachers keep for their own trials: never read as data, never written. */
+const NOT_OURS = /^thu nghiem tro giang/u;
+
 /** A cell the bot wanted to change but kept, because a person wrote it (or the bot never did). */
 export type PersonChange = { cell: string; bot: string; person: string };
 
@@ -99,7 +112,7 @@ function blockAt(rows: string[][], i: number): string[][] {
  * The class sheets, written with the discipline of feature design §3.7: the bot writes only blocks it recognises by
  * their header, and inside them only cells it wrote itself whose value is still its own (a person's edit is kept and
  * reported); a new block goes below the last used row; nothing is deleted, reordered or inserted between rows.
- * `fillColumn` writes into an existing column only. In shadow the write is stored as a draft and the sheet is not
+ * `fillColumn` writes into an existing column only. Which tabs it may write at all is the class's `policy`. In shadow the write is stored as a draft and the sheet is not
  * touched; a failed write is queued and `retry()` tries it again, with one alert per class after a day (base §6.8).
  */
 export class ClassSheets {
@@ -117,8 +130,33 @@ export class ClassSheets {
       alert: (e: AlertEvent) => void;
       /** The feature's mode now; a queued write is retried only while its feature is still confirm or auto. */
       modeOf: (feature: string) => Mode;
+      /** What Vinh may write in this class's file. Default: his own tab only. */
+      policy?: (classId: string) => SheetPolicy;
     },
   ) {}
+
+  private policyOf(classId: string): SheetPolicy {
+    return this.o.policy?.(classId) ?? DEFAULT_SHEET_POLICY;
+  }
+
+  /** True when Vinh may write in this tab of the class's file: his own always, the people's only while the class allows it. */
+  mayWrite(classId: string, tab: string): boolean {
+    const t = foldVi(tab);
+    if (NOT_OURS.test(t)) return false;
+    const p = this.policyOf(classId);
+    return p.writePeopleTabs || t === foldVi(p.ownTab);
+  }
+
+  /** The title of Vinh's own tab of the class's file, created when it is not there; undefined without a spreadsheet. A failure to reach Google is thrown. */
+  async ensureOwnTab(classId: string): Promise<string | undefined> {
+    const sheetId = this.o.classes.get(classId)?.sheetId;
+    if (sheetId === undefined || sheetId === "") return undefined;
+    const want = this.policyOf(classId).ownTab;
+    const found = (await this.o.port.tabs(sheetId)).find((t) => foldVi(t) === foldVi(want));
+    if (found !== undefined) return found;
+    await this.o.port.addTab(sheetId, want);
+    return want;
+  }
 
   /** The block whose header starts with `headerPrefix` (folded), with its 1-based row; undefined when there is none. */
   async findBlock(classId: string, tab: string, headerPrefix: string): Promise<{ row: number; rows: string[][] } | undefined> {
@@ -201,6 +239,7 @@ export class ClassSheets {
       this.store(classId, sheetId, tab, header, payload, o.feature, "draft", { attempted: false });
       return { state: "draft" };
     }
+    if (!this.mayWrite(classId, tab)) return this.notOurs(classId, tab);
     return this.attempt(classId, sheetId, payload, o.feature, tab, header);
   }
 
@@ -218,6 +257,13 @@ export class ClassSheets {
   private async attemptNow(classId: string, sheetId: string, payload: Payload, feature: string, tab: string, header: string): Promise<WriteOutcome> {
     let out: WriteOutcome;
     try {
+      // Asked again here: a write that waited in the queue meets the setting of now, not of then.
+      if (!this.mayWrite(classId, tab)) {
+        out = this.notOurs(classId, tab);
+        this.store(classId, sheetId, tab, header, payload, feature, "skipped", { attempted: false, error: out.reasonEn ?? "" });
+        return out;
+      }
+      if (foldVi(tab) === foldVi(this.policyOf(classId).ownTab)) await this.ensureOwnTab(classId);
       out = payload.kind === "block" ? await this.applyBlock(classId, sheetId, payload.block) : await this.applyColumn(classId, sheetId, payload);
     } catch (err) {
       this.store(classId, sheetId, tab, header, payload, feature, "queued", { attempted: true, error: err instanceof Error ? err.message : String(err) });
@@ -252,7 +298,14 @@ export class ClassSheets {
 
   private async tabTitle(sheetId: string, prefix: string): Promise<string | undefined> {
     const want = foldVi(prefix);
-    return (await this.o.port.tabs(sheetId)).find((t) => foldVi(t).startsWith(want));
+    return (await this.o.port.tabs(sheetId)).find((t) => foldVi(t).startsWith(want) && !NOT_OURS.test(foldVi(t)));
+  }
+
+  private notOurs(classId: string, tab: string): WriteOutcome {
+    return skipped(
+      `Lớp ${classId} chưa cho bot ghi vào tab "${tab}"; bot chỉ ghi vào tab “${this.policyOf(classId).ownTab}” của mình. Muốn cho ghi: Bảng điều khiển, mục Cài đặt, “Cho Vinh ghi vào các tab của giáo viên trong file lớp”.`,
+      `Class ${classId} does not let the bot write in the tab "${tab}"; it writes only in its own tab “${this.policyOf(classId).ownTab}”. To allow it: dashboard, Settings, “Let Vinh write in the teachers' tabs of the class's file”.`,
+    );
   }
 
   private noTab(classId: string, tab: string): WriteOutcome {

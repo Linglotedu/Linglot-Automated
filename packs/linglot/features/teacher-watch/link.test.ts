@@ -43,6 +43,7 @@ async function start(o: Options = {}): Promise<TestBot> {
     pack: createLinglotPack(),
     start: o.start ?? FIVE_PM,
     enabled: [FEATURE],
+    approveMainPosts: true,
     modes: { [FEATURE]: o.mode ?? "auto" },
     heartbeatMs: 3_600_000,
   });

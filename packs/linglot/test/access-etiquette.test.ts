@@ -38,6 +38,7 @@ async function start(settings: Record<string, unknown> = {}): Promise<TestBot> {
   tb.bot.services.directory.grantRole(BQL, "bql");
   tb.bot.services.directory.grantRole(GV, "gv");
   await tb.run(10 * 60_000);
+  tb.confirmGroups();
   return tb;
 }
 
@@ -52,12 +53,12 @@ describe("management in a class group", () => {
     expect(textsTo(t, BQL).some((x) => x.startsWith("Đã dừng gửi"))).toBe(true);
   });
 
-  it("where the account may speak: one natural line in the group (with the manager's own title), the read-back by DM, and #A only in the control group", async () => {
-    const t = await start({ "pipeline.replyKinds": ["control", "test", "dm", "main"], "persona.titles": { [BQL]: "cô" } });
+  it("in natural words: nothing is said in the class group, the read-back comes by DM (with the manager's own title), and #A only in the control group", async () => {
+    const t = await start({ "persona.titles": { [BQL]: "cô" } });
     t.ai.reply(hears(/nhan lop/), calls("control.broadcast", { targets: "B1.1", text: "Mai cả lớp nghỉ học nhé" }));
     await t.say(MAIN, BQL, "Vinh ơi nhắn lớp B1.1 là Mai cả lớp nghỉ học nhé");
     await t.flush();
-    expect(textsTo(t, MAIN)).toEqual(["Dạ vâng ạ, em nhắn cô chi tiết nhé."]);
+    expect(textsTo(t, MAIN)).toEqual([]);
     const readBack = textsTo(t, BQL).at(-1) ?? "";
     expect(readBack).toContain("Dạ cô vừa nhắn trong nhóm B1.1 NHÓM CHÍNH:");
     expect(readBack).toContain("Cô trả lời 'đúng' ở đây để em làm nhé.");
@@ -130,7 +131,7 @@ describe("the guide", () => {
     await t.flush();
     const [overview, topic] = textsTo(t, CONTROL).slice(-2);
     expect(overview).toContain("Em giúp anh/chị được những việc này:");
-    expect(overview).toContain("- Trạng thái: “trạng thái”");
+    expect(overview).toContain("- Thêm nhóm của một lớp: “thêm nhóm lớp B1.9”");
     expect(topic).toContain("Cách gõ: “dừng gửi”");
     expect(topic).toContain("Vinh tạm dừng hết đi");
     expect(topic).toContain("Dùng được ở: nhắn riêng, nhóm điều hành");

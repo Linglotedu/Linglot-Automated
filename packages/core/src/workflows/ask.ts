@@ -3,7 +3,7 @@ import type { Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
 import type { Directory } from "../directory/directory.js";
 import type { IncomingEvent, OutgoingMessage, ThreadKind } from "../channel/channel.js";
-import type { AskPort, CommandInput, CommandOutcome } from "../commands/bus.js";
+import type { AskPort, CommandBus, CommandInput, CommandOutcome } from "../commands/bus.js";
 import type { ApproverSpec, Requester } from "../commands/types.js";
 import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
@@ -20,7 +20,7 @@ export type AskOutcome = "approved" | "answered" | "rejected" | "expired";
 
 export type AskQuestion = {
   /** Who is asked: a group thread, and/or each person's DM. */
-  to: { zaloIds?: string[]; threadId?: string };
+  to: { zaloIds?: string[]; threadId?: string; threadIds?: string[] };
   /** Who may answer. Without it: the people in `to` (a thread: anyone writing in it). */
   approver?: ApproverSpec;
   textVi: string;
@@ -39,7 +39,9 @@ export type AskQuestion = {
 export type AskResult = { outcome: AskOutcome | "open"; text?: string; by?: string };
 export type AskHandle = { id: string; code: string; result(): Promise<AskResult> };
 
-export type AskCommands = { run(cmd: CommandInput): Promise<CommandOutcome>; releasePending(askId: string): void };
+export type AskCommands = { run(cmd: CommandInput): Promise<CommandOutcome>; releasePending(askId: string): void } & Partial<
+  Pick<CommandBus, "revised" | "revisable" | "reopenPending" | "takeBack">
+>;
 
 export type AsksDeps = {
   db: Db;
@@ -85,9 +87,22 @@ const MIN_WINDOW_MS = 3_600_000;
 /** Strict (M25): after the code and punctuation are removed, the whole reply must be one of these. Never fuzzy. */
 export const APPROVE_WORDS: ReadonlySet<string> = new Set(["ok", "oke", "okay", "yes", "approve", "dong y", "duyet", "chuan", "👍"]);
 export const REJECT_WORDS: ReadonlySet<string> = new Set(["khong", "no", "reject", "tu choi", "huy", "cancel"]);
+/** Bare words that answer the only open approval of a group. "ok" and 👍 are ordinary talk there and need a code or a quote. */
+const GROUP_WORDS: ReadonlySet<string> = new Set(["dong y", "duyet", "approve", "khong", "tu choi", "reject"]);
+/** "sửa: …", after the code and the politeness around it are gone: the words to use instead. */
+const REVISE = /^(?:(?:dạ|em|vinh|linglot)[\s,]+)*(?:sửa(?:\s+(?:lại|thành))?|edit)\s*[:：]\s*(\S.*)$/isu;
+/** How long after an approval was decided the owner's other answer still changes it. */
+const OVERTURN_MS = 24 * 3_600_000;
 const UNCLEAR = { vi: "Linglot chưa rõ bạn trả lời yêu cầu nào — vui lòng ghi mã yêu cầu.", en: "Linglot cannot tell which request you are answering — please write its code." };
 const QUESTION_HINT = { vi: "(Trả lời bằng cách trích dẫn tin này hoặc ghi mã #E…)", en: "(Reply by quoting this message or writing the code #E…)" };
 const CODE_RE = /#([ae])(\d+)\b/giu;
+
+/** What an approval runs, and for whom. */
+function continuationOf(r: Row): { action: string; args: unknown; requester?: Requester; reason?: string } | undefined {
+  if (r.on_resolved_json === null) return undefined;
+  const c = (JSON.parse(r.context_json) as { continuation?: { requester: Requester; reason: string } }).continuation;
+  return { ...(JSON.parse(r.on_resolved_json) as { action: string; args: unknown }), ...(c ?? {}) };
+}
 
 /** Who asked for what an approval would run (a person's Zalo id), if anyone. */
 function requesterOf(r: Row): string | undefined {
@@ -188,7 +203,7 @@ export class Asks implements AskPort {
     const code = create();
     const row = this.row(id) as Row;
     const targets: { threadId: string; threadKind: ThreadKind }[] = [];
-    if (q.to.threadId) targets.push({ threadId: q.to.threadId, threadKind: "group" });
+    for (const t of new Set([...(q.to.threadId ? [q.to.threadId] : []), ...(q.to.threadIds ?? [])])) targets.push({ threadId: t, threadKind: "group" });
     for (const z of q.to.zaloIds ?? []) targets.push({ threadId: z, threadKind: "user" });
     if (targets.length === 0) this.d.log.warn({ askId: id }, "ask has nobody to send to");
     this.send(row, targets, textOf(row), 0, targets.length === 1 ? `ask:${id}` : undefined);
@@ -207,7 +222,8 @@ export class Asks implements AskPort {
     // An approval (and its #A code) is never posted where families read: such a thread falls back to the control room.
     const place = approver.threadId !== undefined && !this.familyThread(approver.threadId) ? approver.threadId : undefined;
     if (approver.threadId !== undefined && place === undefined) this.d.log.warn({ action: continuation.action }, "approval aimed at a family group; sent to the control room instead");
-    const to = approver.zaloIds?.length ? { zaloIds: approver.zaloIds } : place ? { threadId: place } : fallback ? { threadId: fallback } : undefined;
+    const groups = (approver.threadIds ?? []).filter((t) => !this.familyThread(t));
+    const to = groups.length > 0 ? { threadIds: groups } : approver.zaloIds?.length ? { zaloIds: approver.zaloIds } : place ? { threadId: place } : fallback ? { threadId: fallback } : undefined;
     if (!to) throw new Error("No place to send the approval: the approver names no person or thread and there is no control room");
     const h = this.ask({
       to, approver, textVi: o.textVi, ...(o.textEn !== undefined ? { textEn: o.textEn } : {}), kind: "approval",
@@ -287,6 +303,8 @@ export class Asks implements AskPort {
       // Anywhere else (a class group, another group) the bot says nothing and the message flows on.
       if (!this.answersHere(ask, e)) return false;
       if (ask.state !== "open") {
+        const word = this.decision(text.replace(CODE_RE, " "));
+        if (word !== undefined && this.overturn(ask, word, e, true)) return true;
         this.reply(e, { vi: `Yêu cầu ${ask.code} đã được xử lý rồi.`, en: `Request ${ask.code} has already been dealt with.` }, `ask-closed:${ask.id}:${e.msgId}`);
         return true;
       }
@@ -299,16 +317,25 @@ export class Asks implements AskPort {
 
   /** A bare approve/reject word that names no code and quotes nothing. Everything else needs a code or a quote. */
   private answerUnnamed(text: string, e: IncomingEvent): boolean {
-    const word = decisionWord(stripPoliteness(text, this.d.names?.() ?? PIPELINE_SETTINGS_DEFAULTS.names));
+    const word = decisionWord(stripPoliteness(text, this.names()));
+    const edit = REVISE.exec(text.normalize("NFC").trim())?.[1];
     const approve = APPROVE_WORDS.has(word);
-    if (!approve && !REJECT_WORDS.has(word)) return false;
+    if (!approve && !REJECT_WORDS.has(word) && edit === undefined) return false;
     const open = (this.d.db
       .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND a.kind = 'approval' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?) ORDER BY a.created_at")
       .all(e.threadId) as Row[]).filter((a) => this.isAllowed(a, e.senderId, e.threadId));
-    if (open.length === 1 && e.threadKind === "user") {
-      this.resolve(open[0] as Row, { outcome: approve ? "approved" : "rejected" }, e);
+    const only = open.length === 1 ? (open[0] as Row) : undefined;
+    if (only && edit !== undefined) {
+      // Ordinary talk may start with "sửa: …" too: in a group it counts only for a text that can be changed.
+      if (!this.canRevise(only)) return false;
+      this.revise(only, edit, e);
       return true;
     }
+    if (only && (e.threadKind === "user" || GROUP_WORDS.has(word))) {
+      this.resolve(only, { outcome: approve ? "approved" : "rejected" }, e);
+      return true;
+    }
+    if (open.length === 0) return edit === undefined && (e.threadKind === "user" || GROUP_WORDS.has(word)) && this.overturnLatest(approve ? "approved" : "rejected", e);
     if (open.length >= 2) {
       this.reply(e, UNCLEAR, `ask-unclear:${e.threadId}:${e.senderId}:${open.map((a) => a.id).join(",")}`);
       return true;
@@ -321,7 +348,12 @@ export class Asks implements AskPort {
     const rest = normalizeVi(text.replace(own, " "));
     if (rest === "") return false;
     if (ask.kind === "approval") {
-      const word = decisionWord(stripPoliteness(rest, this.d.names?.() ?? PIPELINE_SETTINGS_DEFAULTS.names));
+      const edit = REVISE.exec(rest)?.[1];
+      if (edit !== undefined && this.canRevise(ask)) {
+        this.revise(ask, edit, e);
+        return true;
+      }
+      const word = decisionWord(stripPoliteness(rest, this.names()));
       if (APPROVE_WORDS.has(word)) this.resolve(ask, { outcome: "approved" }, e);
       else if (REJECT_WORDS.has(word)) this.resolve(ask, { outcome: "rejected" }, e);
       else {
@@ -334,6 +366,88 @@ export class Asks implements AskPort {
     }
     this.resolve(ask, { outcome: "answered", text: rest }, e);
     return true;
+  }
+
+  private names(): string[] {
+    return this.d.names?.() ?? PIPELINE_SETTINGS_DEFAULTS.names;
+  }
+
+  private decision(text: string): "approved" | "rejected" | undefined {
+    const word = decisionWord(stripPoliteness(text, this.names()));
+    return APPROVE_WORDS.has(word) ? "approved" : REJECT_WORDS.has(word) ? "rejected" : undefined;
+  }
+
+  // --- "sửa: …" -------------------------------------------------------------------------------------------------
+
+  private canRevise(ask: Row): boolean {
+    const on = continuationOf(ask);
+    return on !== undefined && this.d.commands().revisable?.(on.action) === true;
+  }
+
+  /** The draft is changed as the approver wrote: the old approval closes and the new draft is put to them, to be approved itself. */
+  private revise(ask: Row, edit: string, e: IncomingEvent): void {
+    const on = continuationOf(ask);
+    const args = on ? this.d.commands().revised?.(on, edit) : undefined;
+    if (!on || args === undefined) return;
+    const now = this.d.clock.now().toISOString();
+    const changed = this.d.db
+      .prepare("UPDATE asks SET state = 'rejected', answer_text = ?, resolved_by = ?, resolved_thread = ?, resolved_at = ? WHERE id = ? AND state = 'open'")
+      .run(`sửa: ${edit}`, e.senderId, e.threadId, now, ask.id).changes;
+    if (changed === 0) return;
+    this.cancelTimers(ask);
+    this.d.log.info({ askId: ask.id, code: ask.code }, "ask revised");
+    this.track(
+      (async () => {
+        await this.finalize(ask.id, true);
+        const out = await this.d.commands().run({ action: on.action, args, requester: on.requester ?? { kind: "scheduler" }, reason: `${on.reason ?? "approval"}; revised from ${ask.code}` });
+        if (out.status === "awaiting_confirmation") return;
+        this.reply(e, { vi: "{{Me}} chưa đổi được bản nháp này, {{you}} ghi lại giúp {{me}} nguyên văn tin muốn gửi nhé.", en: "I could not change this draft; please write the whole message you want sent." }, `ask-revise-failed:${ask.id}:${e.msgId}`);
+      })(),
+    );
+  }
+
+  // --- when two approvers disagree ----------------------------------------------------------------------------------
+
+  /**
+   * The owner answers an approval somebody else already decided, the other way. Refused before: it is carried out now.
+   * Approved before: what still waits to be sent is cancelled; what has gone cannot be taken back, and she is told so when
+   * she meant this very approval (`told`). True when the message was handled.
+   */
+  private overturn(ask: Row, want: "approved" | "rejected", e: IncomingEvent, told: boolean): boolean {
+    if (ask.kind !== "approval" || ask.state === want || (ask.state !== "approved" && ask.state !== "rejected")) return false;
+    if (ask.resolved_by === e.senderId || !this.d.directory.hasRole(e.senderId, "owner") || (ask.answer_text ?? "").startsWith("sửa:")) return false;
+    if (ask.resolved_at !== null && this.d.clock.now().getTime() - new Date(ask.resolved_at).getTime() > OVERTURN_MS) return false;
+    const on = continuationOf(ask);
+    if (!on) return false;
+    const context = JSON.stringify({ ...(JSON.parse(ask.context_json) as Record<string, unknown>), overturned: true });
+    const decide = (state: "approved" | "rejected", continuation: string | null): void =>
+      void this.d.db
+        .prepare("UPDATE asks SET state = ?, resolved_by = ?, resolved_thread = ?, resolved_at = ?, continuation = ?, context_json = ? WHERE id = ?")
+        .run(state, e.senderId, e.threadId, this.d.clock.now().toISOString(), continuation, context, ask.id);
+    if (want === "approved") {
+      this.d.commands().reopenPending?.(ask.id, { action: on.action, args: on.args, requester: on.requester ?? { kind: "person", zaloId: e.senderId, threadId: e.threadId } });
+      decide("approved", "pending");
+      this.track(this.finalize(ask.id, false));
+      return true;
+    }
+    const cancelled = this.d.commands().takeBack?.(ask.id) ?? 0;
+    if (cancelled > 0) {
+      decide("rejected", null);
+      this.reply(e, { vi: "Dạ {{me}} dừng lại rồi ạ, tin chưa được gửi.", en: "Stopped: the message has not gone out." }, `ask-taken-back:${ask.id}`);
+      return true;
+    }
+    if (!told) return false;
+    this.reply(e, { vi: `Dạ việc này đã được duyệt và làm xong trước khi {{you}} nhắn rồi ạ (${ask.code}), {{me}} không rút lại được.`, en: `This was approved and done before your message (${ask.code}); I cannot take it back.` }, `ask-too-late:${ask.id}:${e.msgId}`);
+    return true;
+  }
+
+  /** A bare word of the owner's with nothing open here: it is about the last approval decided in this thread, if she decides it the other way. */
+  private overturnLatest(want: "approved" | "rejected", e: IncomingEvent): boolean {
+    if (!this.d.directory.hasRole(e.senderId, "owner")) return false;
+    const last = this.d.db
+      .prepare("SELECT a.* FROM asks a WHERE a.kind = 'approval' AND a.state IN ('approved', 'rejected') AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?) ORDER BY a.resolved_at DESC LIMIT 1")
+      .get(e.threadId) as Row | undefined;
+    return last !== undefined && this.overturn(last, want, e, false);
   }
 
   /**
@@ -462,7 +576,9 @@ export class Asks implements AskPort {
    * the action already wrote to that thread itself, and never in a group families read.
    */
   private notifyOutcome(ask: Row, followup?: Followup): void {
-    if (ask.kind !== "approval") return;
+    // A revised draft says nothing more: the new one is already there to read.
+    if (ask.kind !== "approval" || (ask.answer_text ?? "").startsWith("sửa:")) return;
+    const overturned = (JSON.parse(ask.context_json) as { overturned?: boolean }).overturned === true ? ":owner" : "";
     const short: Bi | undefined = ask.state === "approved" ? { vi: `Đã duyệt ${ask.code}.`, en: `${ask.code} approved.` }
       : ask.state === "rejected" ? { vi: `${ask.code} đã bị từ chối.`, en: `${ask.code} was rejected.` }
       : ask.state === "expired" ? { vi: `${ask.code} đã hết hạn, chưa có gì được gửi.`, en: `${ask.code} expired; nothing was sent.` }
@@ -482,7 +598,7 @@ export class Asks implements AskPort {
       }
       this.d.outbox.enqueue(
         { threadId: t, threadKind: kind, text: text.vi, textEn: text.en },
-        { priority: 1, idempotencyKey: threads.length === 1 ? `ask-outcome:${ask.id}` : `ask-outcome:${ask.id}:${t}`, feature: "core-ask", correlationId: `ask:${ask.id}` },
+        { priority: 1, idempotencyKey: `${threads.length === 1 ? `ask-outcome:${ask.id}` : `ask-outcome:${ask.id}:${t}`}${overturned}`, feature: "core-ask", correlationId: `ask:${ask.id}` },
       );
     }
   }
@@ -599,7 +715,7 @@ export class Asks implements AskPort {
       .all(ask.id, ask.escalate_idx) as { threadId: string; to_json: string }[];
     const to = JSON.parse(ask.to_json) as AskQuestion["to"];
     return rows.map((r) => {
-      const threadKind: ThreadKind = r.threadId === to.threadId ? "group" : "user";
+      const threadKind: ThreadKind = r.threadId === to.threadId || (to.threadIds ?? []).includes(r.threadId) ? "group" : "user";
       return { threadId: r.threadId, threadKind };
     });
   }

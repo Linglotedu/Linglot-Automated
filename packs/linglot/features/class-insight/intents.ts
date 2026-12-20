@@ -73,20 +73,6 @@ export const classInsightIntents: RuleIntent[] = [
     command: () => ({ vi: "tóm tắt tuần này", en: "summary of this week" }),
   },
   {
-    action: "brief.show",
-    feature: FEATURE_ID,
-    patterns: [
-      new RegExp(String.raw`^\s*(?:cho\s+(?:anh|chi|em|co|thay|minh)\s+(?:xin\s+)?)?(?:brief|ghi chu truoc buoi(?:\s+hoc)?)\s+(?:lop\s+)?${CLS}(?:\s+(?:toi nay|hom nay|buoi toi))?${END}`),
-      new RegExp(String.raw`^\s*(?:the\s+)?(?:pre-?class\s+)?brief\s+(?:for\s+)?(?:class\s+)?${CLS}(?:\s+(?:tonight|today))?${END}`),
-    ],
-    args: (m) => ({ classId: classOf(m), nonce: randomUUID() }),
-    label: { vi: "Ghi chú trước buổi học", en: "Pre-class brief" },
-    example: { vi: "brief lớp B2.2", en: "brief for B2.2" },
-    triggers: ["brief lop", "pre-class brief"],
-    guess: () => ({ nonce: randomUUID() }),
-    command: (a) => ({ vi: `brief lớp ${str(a.classId)}`, en: `brief for ${str(a.classId)}` }),
-  },
-  {
     // "Nhắc cô lớp C1.2": reads back what waits before anything reaches the GV.
     action: "staff.remind",
     feature: FEATURE_ID,

@@ -7,6 +7,7 @@ import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import { audienceOf } from "./audience.js";
+import { REFUSAL_TEXT, type Refusal } from "./gate.js";
 import { isConversation, type Audience, type Limiter } from "./limiter.js";
 import type { Outbox, OutboxItem } from "./outbox.js";
 import { REPLY_GAP_MS, type OutboxSettings } from "./settings.js";
@@ -16,6 +17,8 @@ export type DispatcherDeps = {
   limiter: Limiter;
   channel: Channel;
   directory: Pick<Directory, "group" | "rolesOf">;
+  /** The rules on where the account may write (`refusalOf`), asked again before each send. Without it only an unconfirmed private group is refused. */
+  refusalOf?: (m: { threadId: string; threadKind: "user" | "group" }) => Refusal | undefined;
   archive: Pick<Archive, "recordSent">;
   bus: Pick<EventBus<CoreEvents>, "emit">;
   settings: SettingsRegistry;
@@ -268,7 +271,9 @@ export class Dispatcher {
       const group = this.d.directory.group(item.threadId);
       if (!group) return { skip: "group unknown" };
       if (!group.active) return { skip: "group inactive" };
-      if (group.kind === "private" && !group.confirmed) return { skip: "group not confirmed" };
+      if (group.kind === "private" && !group.confirmed) return { skip: REFUSAL_TEXT["not-confirmed"].reason };
+      const refused = this.d.refusalOf?.(item);
+      if (refused !== undefined) return { skip: REFUSAL_TEXT[refused].reason };
     }
     const audience = audienceOf(item.threadId, item.threadKind, {
       directory: this.d.directory, staffRoles: () => this.settings().staffRoles, ...(this.d.pinned ? { pinned: this.d.pinned } : {}),

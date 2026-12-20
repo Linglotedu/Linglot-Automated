@@ -50,12 +50,14 @@ async function start(o: StartOptions = {}): Promise<TestBot> {
     start: o.start ?? MORNING,
     modes: o.mode === "default" ? {} : { [FEATURE]: o.mode ?? "auto" },
     machine: { admins: [ADMIN], ...o.machine },
+    heartbeatMs: 3_600_000,
     ...(o.settings ? { settings: o.settings } : {}),
   });
   tb.channel.groups = [...ROOMS, ...mainGroups(o.groups ?? 2)];
   if (o.roles !== false) tb.bot.services.directory.grantRole(BQL, "bql");
   // The registry's own sync classifies the groups (it runs by itself soon after start).
   if (o.classify !== false) await tb.run(10 * 60_000);
+  tb.confirmGroups();
   return tb;
 }
 
@@ -567,6 +569,7 @@ describe("control-room: fix round 1", () => {
     t.bot.services.settings.setOverride("outbox", "quietEnd", "07:00", "test", "test");
     t.channel.groups = [...ROOMS, ...mainGroups(15)];
     await t.run(10 * 60_000);
+    t.confirmGroups();
     await t.say(CONTROL, BQL, `gửi các nhóm tất cả nhóm chính: ${BODY}`);
     await t.flush();
     expect(textsTo(t, CONTROL).find((x) => x.includes("Xem trước"))).not.toContain("không gửi xong trước 21:30");
@@ -590,6 +593,7 @@ describe("control-room: fix round 1", () => {
     t.bot.services.settings.setOverride("outbox", "quietEnd", "07:00", "test", "test");
     t.channel.groups = [...ROOMS, ...mainGroups(15)];
     await t.run(10 * 60_000);
+    t.confirmGroups();
     await t.say(CONTROL, BQL, `gửi các nhóm tất cả nhóm chính: ${BODY}`);
     await t.flush();
     expect(textsTo(t, CONTROL).find((x) => x.includes("Xem trước"))).toContain("không gửi xong trước 21:30");
@@ -1061,7 +1065,7 @@ describe("control-room: stop and resume sending", () => {
   const BODY = "Mai cả lớp nghỉ học, thứ Tư học bù nhé.";
   const MAIN = { groups: 4, settings: { "control-room.broadcastTargets": "main-groups" } };
   const familyQueued = (t: TestBot, key: string) =>
-    t.bot.services.outbox.enqueue({ threadId: "g-b1-4", threadKind: "group", text: "Nhắc lịch học" }, { priority: 2, idempotencyKey: key, feature: "core-ask", correlationId: key });
+    t.bot.services.outbox.enqueue({ threadId: "g-b1-4", threadKind: "group", text: "Nhắc lịch học" }, { priority: 2, idempotencyKey: key, feature: "core-ask", correlationId: key, cleared: "lesson-reminder" });
 
   it("'dừng gửi' stops a running broadcast at once, holds every send except the control room, and needs no approval", async () => {
     const t = await start(MAIN);
@@ -1111,7 +1115,7 @@ describe("control-room: stop and resume sending", () => {
     const realSend = t.channel.send.bind(t.channel);
     t.channel.send = () => Promise.reject(new ChannelSendError("Zalo refused (code 221)", false, { refused: true }));
     for (const g of ["g-b1-1", "g-b1-2", "g-b1-3"]) {
-      t.bot.services.outbox.enqueue({ threadId: g, threadKind: "group", text: "Nhắc lịch học" }, { priority: 2, idempotencyKey: `held-${g}`, feature: "core-ask", correlationId: g });
+      t.bot.services.outbox.enqueue({ threadId: g, threadKind: "group", text: "Nhắc lịch học" }, { priority: 2, idempotencyKey: `held-${g}`, feature: "core-ask", correlationId: g, cleared: "lesson-reminder" });
     }
     await t.run(3 * 60_000);
     expect(t.bot.services.dispatcher.sendHoldReason()).toBeDefined();
@@ -1345,7 +1349,7 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     expect(en).toContain("B2.2: Zoom link posted late (Điều 22: Gửi link Zoom muộn) (draft)");
   });
 
-  it("adds spreadsheet drafts and old queued writes, staff not reachable and yesterday's meeting without attendance", async () => {
+  it("adds spreadsheet drafts and old queued writes, staff not reachable", async () => {
     const t = await startWithClasses();
     const now = vnDate(2026, 12, 21, 6, 50).toISOString();
     const write = (id: string, state: string, createdAt: string, updatedAt: string): void =>
@@ -1357,17 +1361,13 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     t.bot.services.directory.classifyGroup("g-gv", { kind: "staff", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
     t.channel.members.set("g-gv", [{ id: "ta-vy", displayName: "Chị Vy", isSelf: false }]);
     db().prepare("INSERT INTO p_linglot_staff_reach (person_id, unreachable_since, checked_at) VALUES ('ta-vy', ?, ?)").run(vnDate(2026, 12, 18, 9, 0).toISOString(), now);
-    db().prepare("INSERT INTO f_meetings_meetings (id, called_by, notice_at, state) VALUES ('2026-12-20', ?, ?, 'called')").run(BQL, now);
     await t.run(45 * 60_000);
     const [vi, en] = (digestsOf(t)[0] as string).split("\n\n") as [string, string];
     expect(vi).toContain("Bảng tính:\n- B2.2: bản nháp ghi vào tab “GV CHÍNH” (Buổi 12)\n- B2.2: tab “GV CHÍNH” (Buổi 12) chưa ghi được từ 05:00 21/12");
     expect(vi).not.toContain("06:30 21/12");
     expect(vi).toContain("Chưa nhắn riêng được:\n- Chị Vy (từ 18/12)");
-    expect(vi).toContain("Họp hôm qua chưa có điểm danh:");
-    expect(vi).toContain("Họp ngày 20/12");
     expect(en).toContain("Spreadsheets:\n- B2.2: draft for tab “GV CHÍNH” (Buổi 12)\n- B2.2: tab “GV CHÍNH” (Buổi 12) could not be written since 05:00 on 21/12");
     expect(en).toContain("Not reachable by direct message:\n- Chị Vy (since 18/12)");
-    expect(en).toContain("Yesterday's meeting has no attendance yet:");
   });
 
   it("is the Phase 0 message when there is nothing to add", async () => {
@@ -1375,7 +1375,7 @@ describe("control-room: the Phase 1 lines of the morning message", () => {
     await t.run(40 * 60_000);
     const text = digestsOf(t)[0] as string;
     expect(text).toContain("Hôm qua đã gửi 0 tin.");
-    for (const heading of ["Hôm nay:", "Kế hoạch chờ duyệt", "Hôm qua có việc", "Việc bị bỏ qua", "Bảng tính", "Chưa nhắn riêng", "Họp hôm qua", "Today:", "Plans waiting", "Steps skipped", "Spreadsheets:", "Not reachable"]) {
+    for (const heading of ["Hôm nay:", "Kế hoạch chờ duyệt", "Hôm qua có việc", "Việc bị bỏ qua", "Bảng tính", "Chưa nhắn riêng", "Today:", "Plans waiting", "Steps skipped", "Spreadsheets:", "Not reachable"]) {
       expect(text).not.toContain(heading);
     }
   });

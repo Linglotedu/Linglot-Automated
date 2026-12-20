@@ -300,11 +300,10 @@ Details: [how Vinh behaves](../design/2026-12-19-vinh-conduct.md).
   class group, gets a gentle "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
 - **Parents and students**: their messages are not commands. A message about fees, refunds, complaints, or heated words
   in a family group goes to a person through an alert. #A/#G codes never appear in family groups.
-- **The switch that lets Vinh answer parents** (Phase 2): Settings, "Let Vinh answer parents and students in main,
-  private and 1-1 groups", off by default, type CHANGE to switch it. Turn it on only once the draft answers look right.
-  When on: in a confirmed private group, a parent's untagged question is answered after 5 minutes if no teacher has
-  answered (scope "Answers to families", the minutes can be changed); a message about fees, policy (changing class, deferring) or heated
-  words gets one line that the person in charge was told and will answer, and a person takes it from there. Switching it off makes Vinh silent again in every family group at once.
+- **Vinh writes in a private group only after you say that family was told**, family by family (see "Groups and families").
+  There, a parent's untagged question is answered after 5 minutes if no teacher has answered; a message about fees, policy
+  (changing class, deferring) or heated words gets one line that the person in charge was told, the question goes to the
+  control group, and the answer comes back to the family. In a class's main group Vinh answers nobody.
 - **Tone**: easy-going with staff; polite and professional with parents; firm with students, with a light tease now and
   then, never about grades or weaknesses in front of others.
 
@@ -322,6 +321,27 @@ group and only what is in the data; every number, date and homework status is ch
 student asking for help gets hints, never the answer. What he is not sure of he leaves unsaid and tells a person. At most 30
 answers an hour in one group.
 
+## Groups and families
+
+Cô Hà or cô Hiền writes in the control group; Vinh does it at once and answers in a sentence:
+
+| You write | Vinh does |
+|---|---|
+| `add the groups of B1.9` | Takes the class's main group, teacher group (named "GV B1.9") and private groups; asks about any he cannot place |
+| `B1.9 teacher is Ms Lan, assistant is Ms Mai` | Records who teaches the class and reads it back. Say it again to change it |
+| `the family of Minh, An in B1.9 has been told` (or `all the families of B1.9 have been told`) | Starts writing in those private groups. A family nobody named hears nothing from him |
+| `stop writing to the family of Minh in B1.9` | Stops there |
+| `remove the group B1.9 Nguyễn An` | Does nothing in that group any more (the student left); `add the group …` brings it back |
+
+Where Vinh writes:
+
+- **A class's teacher group**: reminders and questions for teachers (tagging the one asked). A class without one: he writes to the main teacher alone, and the morning message names the class.
+- **The main group**: three posts by himself: the lesson reminder 30 minutes before, the Friday table, the Monday table. Any other message goes to the control group first, with the receiving group and the exact text; answer "duyệt" (approve), "sửa: …" (edit) or "không" (no).
+- **Private groups**: only the families that were told.
+- **GV LINGLOT ONLINE**: he reads it and never writes there.
+
+To stop everything: the **Stop sending** button on the Status page, or type `stop sending` in the control group.
+
 ## Answering #A codes (approvals)
 
 Everything that needs approval gets a code such as **#A1** or **#A2**. In the group you approve in one of three ways:
@@ -336,7 +356,9 @@ The bot starts, and tells you in the thread where you approved what it did (the 
 - Words that reject: không, no, reject, từ chối, hủy, cancel. For example `#A1 no`. The bot answers "#A1 was rejected."
 - The bot's name, an @Linglot mention and polite words around the approval word are fine: `@Linglot #A1 ok ạ`, `dạ #A1 đồng ý`, `#A1 ok nhé cô` all approve.
 - Anything else, such as "#A1 ok but change the time", "#A1 ok à" or "#A1 yess", is **not** an approval: the word must be exactly one of the list above. The bot answers "#A1 is not approved yet. Type '#A1 ok' to approve or '#A1 no' to reject."
-- A bare "ok" in a group does not tell the bot which request you mean, so always add the code or quote the message.
+- When only **one** request is waiting in the group, typing "duyệt" (or "approve") or "không" (or "reject") is enough, with no code. A bare "ok" does not count. With two or more waiting, write the code or quote the message.
+- To change the words of a message waiting for approval: "sửa: <the new message>" (or "edit: …"). Vinh puts the new draft up, to be approved itself.
+- When two people answer differently, the owner's answer counts (marked under Settings, "People and roles"): a message that has not gone is stopped; one that has gone cannot be taken back, and Vinh says so.
 - After 24 hours without an answer, the bot says "#A1 expired; nothing was sent."
 - An approval that arrives after the deadline (even a few seconds late) does not count: the bot answers "#A1 expired at …, so this answer does not count; nothing was sent or changed." and says to type the command again if it is still needed.
 - Answer an #A code only in the group that got the preview (usually the control group) or in a direct message to the bot. A code typed in another group, a class group for example, does nothing and the bot does not answer there.
@@ -411,7 +433,6 @@ Phase 1 adds six features for each class's week. All six start at **drafts**, an
 | **Teacher checks** | When a lesson is near and the main group has no lesson link, it messages the GV privately (15 minutes before) and alerts the management (5 minutes before); after a lesson it messages the GV if there is no lesson report, or if the report is incomplete; the next morning it asks the GV whether the bot should fill in the class spreadsheet. |
 | **Weekly plan** | On Thursday it asks the GV about supplementary work, on Saturday it drafts the weekly plan and asks the GV to approve it, and on Sunday morning it posts it in the main group (before 10:00). |
 | **Homework and lesson reminders** | On Saturday afternoon it reminds the main group of the homework deadline; for a new class (first 4 weeks) it reminds of the lesson the evening before and 1 hour before. |
-| **Tuesday staff meeting** | The management types one sentence to call the 21:30 meeting on Tuesday evening; the bot posts the notice, reminds twice, records excuses and who was absent or late (facts only, no amounts). |
 
 Each feature has a full description in the `docs/features/` folder (for Tri and the assistant). The levels work as in "The Features page and drafts": **off**, **drafts** (only prepares, for you to read), **needs approval** (asks the management or the teacher before sending), **automatic**. **Weekly plan** goes only up to **needs approval**: supplementary work teaches content, so the GV must always approve it.
 
@@ -441,12 +462,6 @@ For staff:
 - Working hours: `working hours of Ms Lan 8:00-21:00`
 - Show the list: `staff list class B2.2`
 
-For the Tuesday staff meeting (only the management types these):
-
-- Call it: `call the Tuesday meeting`
-- Cancel it: `cancel the meeting`
-- After the meeting, record who was absent or late: `meeting: absent Lan, Minh; late Hanh`
-
 Typing the same command again changes nothing more; if one was wrong, type the right one and the new one replaces it. A class with no GV gets no weekly plan: the bot tells the management instead.
 
 ### The order to switch features on
@@ -457,7 +472,6 @@ One step at a time; at each step read the **drafts** (Features page, under the f
 2. **Teacher checks**: leave at **drafts** for a week to see when the bot would message GVs and alert the management; when right, move to **needs approval**, then **automatic**.
 3. **Weekly plan**: move to **needs approval** (the highest level for this feature). The plan and supplementary work always go through the GV.
 4. **Homework and lesson reminders**: **drafts** for a week, then **needs approval** (the management approves each reminder), then **automatic**.
-5. **Tuesday staff meeting**: last, because the management types the call each week.
 
 With no class entered, the features above have nothing to do, so switching them on first sends nothing. Once on, the bot writes to a class's main group only when that class has **exactly one** main group; with none or several it posts nothing for that class and tells the management (once per class per day) which group needs fixing.
 
@@ -492,25 +506,25 @@ Phase 2 lets Vinh receive homework, nudge, post the Friday progress table and th
 | **Homework scores** | Reads K12 and Shadowing result screenshots for the score; teachers type other scores (`Shadowing B2.2: Minh 95, An 80`). Scores are used only for the Monday stats; families see them only once the stats are posted. |
 | **Homework nudges** | On Tuesday and Thursday evening (19:00) and Saturday afternoon (17:00) it privately nudges students who still miss work due soon, in the family's private group. Teachers ask "remind B2.2 to hand in" or pause nudges for a sick student. |
 | **Friday progress table** | At 19:00 on Friday it prepares the class's ✅/❌ table (no scores); the GV approves it by private message and it is posted in the main group. |
-| **Weekly homework stats** | Closes the week at 21:00 on Sunday; at 08:00 on Monday it sends the GV the THỐNG KÊ draft to approve; once approved it is posted in the main group, each K12 "Rất tốt" student gets private praise, and the numbers go to the class spreadsheet. The posting deadline is 12:00 on Monday. |
+| **Weekly homework stats** | Closes the week at 20:00 on Sunday; at 08:00 on Monday it sends the GV the THỐNG KÊ draft to approve; once approved it is posted in the main group, each K12 "Rất tốt" student gets private praise, and the numbers go to the class spreadsheet. The posting deadline is 12:00 on Monday. |
 | **Family messages to the teachers** | A family says a child is ill, gives a reason for late work, asks for more time or says the child did hand in: Vinh records it, tells the class's TA and GV, and answers the family in one line. A question Vinh has no data for goes to a teacher and the answer is passed back word for word. A parent's question nobody answered within 2 working hours is flagged to the teachers. |
 | **Answers to families** | Answers parents and students from data: what the child still has to hand in, the coming lessons, the weekly plan, how to hand in, scores in posted stats. |
-| **Class insight and pre-class brief** | Teachers ask "how is my class this week?" about their own class; heads of level and the management also ask "which classes are behind?" (every class at once is theirs only); 30 minutes before each lesson the GV gets a note about the class by private message; the morning message adds late work with the reason the family gave. |
+| **Class insight** | Teachers ask "how is my class this week?" about their own class; heads of level and the management also ask "which classes are behind?" (every class at once is theirs only); the morning message adds late work with the reason the family gave. |
 
 Each feature has a full description in the `docs/features/` folder (for Tri and the assistant).
 
 ### Before switching on
 
 - **Confirm the families' private groups.** Vinh writes, reacts and answers only in a private group that a person confirmed for the right class and student (answer the #G codes at 18:00, see "Answering #G codes"). In a group nobody confirmed, Vinh only records work for tracking and says nothing.
-- **The family switch.** Settings, "Edit a setting": "Let Vinh answer parents and students in main, private and 1-1 groups". While it is off, Vinh says nothing to families, even with the features on. Changing it needs the typed word CHANGE.
-- **The teachers' group.** By default Vinh does not answer in the teachers' group; teachers ask Vinh by private message. To have Vinh answer in the teachers' group, ask Tri (it is Tri's setting).
+- **Tell him family by family.** Vinh writes only in the private group of a family you named: "the family of Minh in B1.9 has been told" (see "Groups and families").
+- **The class's teacher group** (named "GV B1.9"): add the Linglot account to it, then type "add the groups of B1.9". Teachers ask Vinh right there.
 
 ### The order to switch features on
 
 One step at a time; at each step read the **drafts** (Features page) for a few days before the next step:
 
 1. **Homework received** and **Homework scores**: **drafts** for a week (see which messages Vinh would put 👍 on and which assignment each photo goes to), then **automatic**. These two write nothing to families, only 👍 (and one line when a photo is too blurry).
-2. **Class insight and pre-class brief**: it only talks to teachers and the management, so it can go to **automatic** early.
+2. **Class insight**: it only talks to teachers and the management, so it can go to **automatic** early.
 3. **Family messages to the teachers**, then **Answers to families**: switch the family switch on first, leave them at **drafts** for a few days and read the replies Vinh would give; when right, move to **automatic**.
 4. **Homework nudges**: **drafts** for a week, then **needs approval** (the GV approves each round's list), then **automatic**.
 5. **Friday progress table** and **Weekly homework stats**: **drafts** for a week, then **needs approval**. That is the highest level for these two: what is posted in the main group always has the GV's approval.
@@ -595,13 +609,12 @@ Vinh only states what happened, with dates and the article of the regulation; he
 | What | What Vinh does himself | Ask Vinh, for example |
 |---|---|---|
 | **Students to watch** | Tells the GV and the management at once when a student missed 2 of the last 4 sessions, has 2 weeks of missing work, or falls 3 weeks in a row | "any students I should worry about?", "how is Minh doing?", "I reminded Minh" |
-| **Hand-graded turn and new students** | On Monday morning tells the GV whose work to grade by hand; reports on a new student for two weeks | "whose work do I grade this week?", "any new students in my class?" |
 | **Midterm and final** | Tells the GV two sessions ahead; reminds once after 3 days when scores are missing | "when is the midterm for B2.2?", "which classes have not entered test scores?" |
 | **Lapses** | Monday 9:00, one numbered list in the control group | "which teacher was late with reports most this month?", "confirm 1, 3; dismiss 2 because of a power cut" |
 | **Remembered answers** | Uses a remembered answer before passing a question on | "remember: B2.2 is off for Tet from 10/2" |
 | **Monthly report** | On the 1st at 8:00, in the control group | "monthly report for November" |
 
-Students to watch, the hand-graded turn and tests start at drafts. The lapse list, remembered answers and the monthly report
+Students to watch and tests start at drafts. The lapse list, remembered answers and the monthly report
 write only to the management, so they run at once. Vinh never tells a parent a note about fees, refunds, staff or complaints.
 
 ## When something looks wrong

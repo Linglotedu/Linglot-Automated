@@ -42,6 +42,15 @@ export class FakeClock implements Clock {
     await this.moveTo(this.current + ms);
   }
 
+  /**
+   * Moves straight to the new time, then runs each timer that fell due once, at that time: what a computer does when it wakes
+   * from sleep. A simulation uses it to pass quiet stretches without running every minute job of every minute.
+   */
+  async leap(ms: number): Promise<void> {
+    this.current += ms;
+    await this.moveTo(this.current);
+  }
+
   /** Sets the time. Moving forward fires due timers; moving back only changes the reading. */
   async set(d: Date): Promise<void> {
     if (d.getTime() >= this.current) await this.moveTo(d.getTime());

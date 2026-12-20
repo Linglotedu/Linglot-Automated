@@ -4,10 +4,10 @@ import type { LinglotEmit } from "./events.js";
 import { parseHm } from "./text.js";
 
 /**
- * Sessions in a class's cycle when nothing else is set (Điều 8: a test every 26 sessions). Each class keeps its own
- * length (`cycleLength`, set with its start date: "khóa 20 buổi"); the centre says courses are 20 sessions (open question Q-8).
+ * Sessions in a course when nothing else is set: 24 (BS-1; the class files are ruled for 24, the final is in session 24).
+ * Each class keeps its own length (`cycleLength`, set with its start date: "khóa 20 buổi").
  */
-export const DEFAULT_CYCLE_LENGTH = 26;
+export const DEFAULT_CYCLE_LENGTH = 24;
 
 const DAY_MS = 86_400_000;
 const DATE = /^(\d{4})-(\d{2})-(\d{2})$/;

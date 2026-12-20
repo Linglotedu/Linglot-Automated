@@ -1,2 +1,5 @@
-{ "count": 1, "items": [{ "code": "#G7", "groupName": "B2.2. Minh Hiền", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "newClassId": "", "proposed": true, "unmatched": false, "auto": false, "leaver": false, "moved": false }],
-  "unknownCount": 1, "unknownMore": false, "unknown": ["Nhóm bạn bè"], "rosterStatus": { "vi": "đã đọc lớp B2.2", "en": "class B2.2 read" } }
+{"count": 3, "unknownCount": 1, "unknownMore": false, "unknown": ["Nhóm bạn bè"], "rosterStatus": {"vi": "đã đọc lớp B2.2", "en": "class B2.2 read"}, "items": [
+  {"code": "#G7", "groupName": "B2.2. Minh Hiền", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "newClassId": "", "proposed": true, "unmatched": false, "auto": false, "leaver": false, "moved": false, "main": false, "teachers": false},
+  {"code": "#G12", "groupName": "B2.2 NHÓM CHÍNH", "studentName": "", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": false, "auto": false, "leaver": false, "moved": false, "main": true, "teachers": false},
+  {"code": "#G13", "groupName": "GV B2.2", "studentName": "", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": false, "auto": false, "leaver": false, "moved": false, "main": false, "teachers": true}
+] }

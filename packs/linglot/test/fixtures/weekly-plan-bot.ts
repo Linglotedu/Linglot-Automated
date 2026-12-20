@@ -40,12 +40,14 @@ export async function startWeeklyPlan(o: Options = {}): Promise<TestBot> {
   const fake = o.sheet ? new FakeSheets({ [SHEET]: sandboxSheet("B2.2") }) : undefined;
   const t = await createTestBot({
     bilingual: true,
+    approveMainPosts: true,
     pack: createLinglotPack(fake ? { sheets: fake } : {}),
     start: o.start ?? vnDate(2026, 12, 24, 19, 0),
-    enabled: [FEATURE],
+    enabled: [FEATURE, "classes-timetable"],
     modes: { [FEATURE]: o.mode ?? "confirm" },
     heartbeatMs: 3_600_000,
   });
+  t.bot.services.settings.setOverride("classes-timetable", "writePeopleTabs", true, "test", "test");
   if (fake) sheets.set(t, fake);
   const c = classes(t);
   const slots: Slot[] = [{ weekday: 1, start: "20:00", durationMin: 105 }];

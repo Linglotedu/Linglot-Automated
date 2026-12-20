@@ -89,9 +89,9 @@ export async function runDoctor(d: DoctorDeps): Promise<DoctorLine[]> {
   if (d.settingsProblems) {
     await guard("Cài đặt", async () => {
       const problems = await d.settingsProblems!();
-      const bad = problems.filter((p) => p.problem !== "unknown-scope");
+      const bad = problems.filter((p) => p.problem !== "unknown-scope" && p.problem !== "unknown-path");
       for (const p of bad) add("fail", p.messageVi, "Mở Bảng điều khiển, mục Cài đặt, phần “Cài đặt đã chỉnh riêng”: sửa lại giá trị hoặc bấm “Đặt lại” ở cài đặt đó.");
-      for (const p of problems.filter((x) => x.problem === "unknown-scope")) add("warn", p.messageVi);
+      for (const p of problems.filter((x) => x.problem === "unknown-scope" || x.problem === "unknown-path")) add("warn", p.messageVi);
       if (bad.length === 0) add("ok", "Các cài đặt riêng đều hợp lệ.");
     });
   }

@@ -123,7 +123,7 @@ async function start(o: { mode?: Mode; at?: Date; enabled?: string[]; modes?: Re
     start: o.at ?? vnDate(2026, 12, 27, 7, 55),
     enabled: [FEATURE, ...(o.enabled ?? [])],
     modes: { ...o.modes, [FEATURE]: o.mode ?? "confirm" },
-    settings: { "pipeline.familyReplies": true, "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00" },
+    settings: { "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00" },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -149,6 +149,7 @@ async function start(o: { mode?: Mode; at?: Date; enabled?: string[]; modes?: Re
   grade(t, { studentId: an, items: PERFECT });
   grade(t, { studentId: minh, items: MINH_ITEMS });
   grade(t, { studentId: ha, items: PERFECT });
+  t.familiesOn();
   return { t, an, minh, ha };
 }
 

@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, biText, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef } from "@linglot/core";
+import { biMessage, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
-import { answerCase, codeOf, handOff, lastMessagesOf, relay, whenOf, whereOf } from "../../src/conversation/handoff.js";
+import { answerCase, codeOf, handOff, lastMessagesOf, relay, tellPeople, whenOf, whereOf } from "../../src/conversation/handoff.js";
 import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
 import { levelOf } from "../../src/domain/classes.js";
 import { audienceFor } from "../../src/domain/notes.js";
@@ -79,20 +79,19 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
     const routed = ctx.pack.people.route("homework", child.classId);
     // No GV or TA for the class: the management hears of it, as handOff does; the reply never names anyone not told.
     const recipients = routed.length > 0 ? routed : ctx.pack.people.route("other", child.classId);
+    const reached = recipients.length > 0 || ctx.pack.pinned().controlGroupId !== undefined;
     if (routed.length === 0) {
       ctx.pack.alert({
         level: "warn",
         key: `handoff:nobody:${child.classId}`,
         titleVi: `Lớp ${child.classId} chưa có GV hay TA để nhận tin báo của gia đình`,
-        detailVi: `Một gia đình lớp ${child.classId} gửi tin (${WHAT[a.kind].vi}), nhưng lớp chưa có GV hay TA trong danh sách vai trò${recipients.length > 0 ? ", nên Vinh đã báo ban quản lý" : " và cũng chưa có ban quản lý, nên chưa ai được báo"}. Nhờ thêm người ở mục Cài đặt, "Người và vai trò".`,
+        detailVi: `Một gia đình lớp ${child.classId} gửi tin (${WHAT[a.kind].vi}), nhưng lớp chưa có GV hay TA trong danh sách vai trò${reached ? ", nên Vinh đã báo ban quản lý" : " và cũng chưa có ban quản lý, nên chưa ai được báo"}. Nhờ thêm người ở mục Cài đặt, "Người và vai trò".`,
         titleEn: `Class ${child.classId} has no GV or TA to receive a family's notice`,
-        detailEn: `A family in ${child.classId} sent a notice (${WHAT[a.kind].en}), but the class has no GV or TA in the role list${recipients.length > 0 ? ", so Vinh told the management" : " and there is no management either, so nobody has been told"}. Please add people under Settings, "People and roles".`,
+        detailEn: `A family in ${child.classId} sent a notice (${WHAT[a.kind].en}), but the class has no GV or TA in the role list${reached ? ", so Vinh told the management" : " and there is no management either, so nobody has been told"}. Please add people under Settings, "People and roles".`,
       });
     }
-    for (const person of recipients) {
-      actx.send({ threadId: person, threadKind: "user", ...biText(told) }, { idempotencyKey: `handoff:notice:${child.classId}:${notice.id}:${person}`, priority: 1 });
-    }
-    if (recipients.length === 0) return biMessage(ctx.templates.both("noticed-recorded", {}));
+    if (reached) tellPeople(ctx, { key: `handoff:notice:${child.classId}:${notice.id}`, classId: child.classId, to: recipients, text: told, place: routed.length > 0 ? "teachers" : "operations" });
+    if (!reached) return biMessage(ctx.templates.both("noticed-recorded", {}));
     return biMessage(ctx.templates.both(routed.length > 0 ? REPLY[a.kind] : "noticed-centre", {}));
   }
   if (a.kind === "question") {
@@ -230,8 +229,6 @@ export const handoffAnswerAction = defineAction({
   permission: ["everyone"],
   noConfirm: true,
   addressedOnly: true,
-  // Typed with its code only (the question says how): never offered to anyone in the guide or to the AI.
-  hiddenFromHelp: true,
   description: {
     vi: "Trả lời câu hỏi của gia đình mà {{me}} đã chuyển (mã #H…): lời trả lời được gửi nguyên văn vào nhóm của gia đình. code: số của mã (#H3 → 3); text: câu trả lời, nguyên văn.",
     en: "Answer a family's question I passed on (code #H…): the answer goes to the family's group word for word. code: the number of the code (#H3 → 3); text: the answer, word for word.",

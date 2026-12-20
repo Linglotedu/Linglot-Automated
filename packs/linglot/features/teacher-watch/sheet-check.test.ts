@@ -45,7 +45,7 @@ type Setup = { mode?: Mode; block?: boolean; column?: Column; report?: boolean; 
 async function start(o: Setup = {}): Promise<{ t: TestBot; fake: FakeSheets }> {
   const fake = new FakeSheets({ [SHEET]: classSheet({ block: o.block ?? true, column: o.column ?? "filled" }) });
   // After the lesson: its Zoom-link steps have closed, so only the sheet check speaks to the GV.
-  tb = await createTestBot({ pack: createLinglotPack({ sheets: fake }), start: vnDate(2026, 12, 21, 20, 0), enabled: [FEATURE], modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
+  tb = await createTestBot({ pack: createLinglotPack({ sheets: fake }), start: vnDate(2026, 12, 21, 20, 0), enabled: [FEATURE, "classes-timetable"], modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000 });
   const t = tb;
   const c = classes(t);
   c.upsert("B2.2", { gvId: GV, startDate: "2026-12-01", ...(o.sheetId === null ? {} : { sheetId: o.sheetId ?? SHEET }) }, "test");
@@ -71,6 +71,7 @@ async function start(o: Setup = {}): Promise<{ t: TestBot; fake: FakeSheets }> {
       recordingUrl: "https://us02web.zoom.us/rec/share/AbC123xyz",
     });
   }
+  t.bot.services.settings.setOverride("classes-timetable", "writePeopleTabs", true, "test", "test");
   return { t, fake };
 }
 

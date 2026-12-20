@@ -1,11 +1,12 @@
-import { compactVi, normalizeVi, type Bi, type FeatureCtx } from "@linglot/core";
+import { compactVi, type Bi, type FeatureCtx } from "@linglot/core";
 import { DEFAULT_THRESHOLDS, matchStudent } from "./matching.js";
+import { staffNameOf } from "./member-roles.js";
 import type { LinglotServices } from "./services.js";
 
 /**
  * The one way a command finds a staff member by name (role grants, a class's GV and TA, working hours). A display name
- * proves nothing, so the search is narrow: everyone in the staff groups and the control group, plus, in the class's own
- * groups, only people who already hold a staff-type role. A parent or a student who renames themselves after a teacher
+ * proves nothing, so the search is narrow: everyone in the staff group, the control group and the class's confirmed
+ * teacher group, plus, in the class's other groups, only people who already hold a staff-type role. A parent or a student who renames themselves after a teacher
  * is never found there. When two people's names read the same, nobody is picked. The approval preview shows the masked
  * Zalo id and the group the person was found in (`whoLine`), so the approver sees which account it is.
  */
@@ -19,8 +20,8 @@ export type StaffCandidate = { id: string; name: string; foundIn: string };
 export type StaffFound = ({ ok: true } & StaffCandidate) | { ok: false; reply: Bi };
 
 const HONORIFIC = /^(?:cô|co|thầy|thay|anh|chị|chi|bạn|ban|ms\.?|mr\.?|mrs\.?|miss|teacher)\s+/iu;
-/** A name without its honorific ("cô Lan" → "Lan"), NFC. */
-export const bareName = (name: string): string => normalizeVi(name).replace(HONORIFIC, "").trim();
+/** A name without its honorific and the "Gv - " teachers put before it on Zalo ("cô Lan", "Gv - Lan" → "Lan"), NFC. */
+export const bareName = (name: string): string => staffNameOf(name).replace(HONORIFIC, "").trim();
 
 /** The last four characters of a Zalo id, for previews: enough to tell two accounts apart, not enough to reuse. */
 export const maskId = (id: string): string => `…${id.slice(-4)}`;
@@ -30,7 +31,11 @@ const isStaff = (ctx: Ctx, id: string): boolean => ctx.directory.rolesOf(id).som
 /** Everyone a staff name may stand for, by Zalo id (first group found wins). `classId`: also that class's own groups, staff only. */
 export async function staffCandidates(ctx: Ctx, classId?: string): Promise<Map<string, StaffCandidate>> {
   const control = ctx.pack.pinned().controlGroupId;
-  const open = ctx.directory.activeGroups().filter((g) => g.kind === "staff" || g.zaloId === control);
+  // The class's teacher group first: its members are the ones meant. Unconfirmed, it may be any group with that name.
+  const open = [
+    ...(classId !== undefined ? ctx.directory.groupsOfClass(classId).filter((g) => g.active && g.kind === "teachers" && g.confirmed) : []),
+    ...ctx.directory.activeGroups().filter((g) => g.kind === "staff" || g.zaloId === control),
+  ];
   const guarded = classId !== undefined ? ctx.directory.groupsOfClass(classId).filter((g) => g.active && (g.kind === "main" || g.kind === "one_to_one")) : [];
   const out = new Map<string, StaffCandidate>();
   for (const [groups, staffOnly] of [[open, false], [guarded, true]] as const) {

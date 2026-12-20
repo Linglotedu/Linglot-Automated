@@ -49,7 +49,7 @@ export function tableRun(actx: ActionCtx, a: TableArgs): Promise<ActionResult> {
   if (rows.length === 0) return Promise.resolve(biMessage(NOT_NEEDED));
   const b = renderTable(ctx.templates, a.classId, a.isoWeek, { columns: a.columns, rows });
   // Due before the window closes: a post still queued after it (quiet hours, "dừng gửi", an outage) is dropped by `send.late`.
-  actx.send({ threadId: main.groupId, threadKind: "group", ...biText(b) }, { priority: 0, idempotencyKey: `${FEATURE_ID}:${key}`, deadline: until });
+  actx.send({ threadId: main.groupId, threadKind: "group", ...biText(b) }, { priority: 0, idempotencyKey: `${FEATURE_ID}:${key}`, deadline: until, cleared: "friday-table" });
   return Promise.resolve(biMessage(SENT));
 }
 

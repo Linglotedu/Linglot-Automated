@@ -1,1 +1,0 @@
-Meeting notice: the staff meeting is on {{day}} {{date}} at {{time}}. Teachers and TAs please attend (Article 5). If you cannot attend or will be late, ask permission before {{time}} by messaging {{me}} or the management.

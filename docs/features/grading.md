@@ -262,13 +262,6 @@ nói mã đó cùng cách nhắn "duyệt bài chấm lớp B2.2"; lời nhắc 
 
 Thiết kế §5.1 "Accuracy loop", kế hoạch Giai đoạn 3 Task 9.
 
-- **Độ khớp với giáo viên** (`grading.accuracy`, dòng thứ 2 trong tin buổi sáng): theo từng trình độ (A2, B1, B2, C1, IELTS),
-  trên các bài được duyệt trong 4 tuần gần nhất. *Câu*: số câu Vinh tự chấm đúng/sai mà giáo viên để nguyên, chia cho số câu
-  Vinh tự chấm đúng/sai (câu "chưa chắc" và câu bỏ không phải là chấm của Vinh, không tính). *Điểm*: phần trăm số bài có điểm
-  được duyệt lệch không quá ±0,25 so với điểm đầu tiên Vinh cho. Mọi lần giáo viên sửa khác Vinh được ghi
-  (`p_linglot_disagreements`); sửa về như cũ thì xóa. Khi Giai đoạn 4 điền bạn giáo viên tự chấm trong tuần
-  (`rotation.studentOf`, Điều 7.4), bài của bạn đó không có trong lượt duyệt (giữ lại, không bao giờ gửi về) và điểm Vinh được
-  so với điểm giáo viên nhập (`scores.enter`).
 - **Chấm thử theo trình độ (cổng trình độ)**: một trình độ ở trạng thái **chấm thử** cho đến khi bộ chấm thử (D-5) của trình độ
   đó khớp ít nhất `gate.evalItems` (95 %) số câu trên ít nhất `gate.evalPages` (30) trang. Trong lúc chấm thử, ở chế độ "cần
   duyệt" các lớp của trình độ đó vẫn được chấm nhưng **không gửi gì cho giáo viên và gia đình**: không có lượt bài, không nhắc,

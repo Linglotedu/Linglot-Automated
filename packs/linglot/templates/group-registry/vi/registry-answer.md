@@ -10,4 +10,6 @@
 {{/if}}{{#if closed}}{{code}} đã được xử lý rồi.
 {{/if}}{{#if unknown}}{{Me}} không thấy mã {{code}}.
 {{/if}}{{#if unclear}}{{code}}: bạn trả lời giúp {{me}} theo mẫu trong tin hỏi nhé.
+{{/if}}{{#if classGroup}}Đã ghi nhận {{code}}: "{{groupName}}" là nhóm của lớp {{classId}}.
+{{/if}}{{#if notClassGroup}}Đã ghi nhận {{code}}: "{{groupName}}" không phải nhóm của lớp {{classId}}, {{me}} sẽ không gửi gì vào đó.
 {{/if}}{{/each}}

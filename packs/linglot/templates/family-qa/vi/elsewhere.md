@@ -1,1 +1,0 @@
-Dạ {{me}} trả lời {{you}} trong nhóm riêng của gia đình ạ.

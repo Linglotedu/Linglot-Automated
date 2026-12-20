@@ -10,7 +10,7 @@ const d = (gradingId: string, o: Partial<Disagreement>): Disagreement => ({ grad
 const GRADINGS: AgreementGrading[] = [
   { id: "g1", level: "B2", itemsGraded: 10, botScore: 8, finalScore: 8 },
   { id: "g2", level: "B2", itemsGraded: 10, botScore: 6, finalScore: 7 },
-  { id: "g3", level: "B2", itemsGraded: 0, botScore: 9, finalScore: 9.25, rotation: true },
+  { id: "g3", level: "B2", itemsGraded: 0, botScore: 9, finalScore: 9.25 },
   { id: "g4", level: "B1", itemsGraded: 4, botScore: 5, finalScore: 5.25 },
   { id: "g5", level: "B1", itemsGraded: 0 },
 ];
@@ -22,8 +22,6 @@ const DISAGREEMENTS: Disagreement[] = [
   d("g2", { item: "4", botVerdict: "wrong", gvVerdict: "right" }),
   // A score of the GV's own is not an item.
   d("g2", { kind: "score", exercise: "", item: "", scoreDelta: 1 }),
-  // The rotation student's work is compared by score only.
-  d("g3", { item: "1", botVerdict: "right", gvVerdict: "wrong" }),
   // A grading outside the window is ignored.
   d("gx", { item: "1", botVerdict: "right", gvVerdict: "wrong" }),
 ];

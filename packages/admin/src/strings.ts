@@ -127,7 +127,8 @@ export const STATUS = {
     main: t("nhóm lớp chính", "main class group"),
     private: t("nhóm riêng của học viên", "a student's private group"),
     control: t("nhóm điều khiển", "control group"),
-    staff: t("nhóm nhân viên", "staff group"),
+    staff: t("nhóm nhân viên cả trung tâm (chỉ đọc)", "centre-wide staff group (read only)"),
+    teachers: t("nhóm giáo viên của lớp", "a class's teacher group"),
     one_to_one: t("tin nhắn riêng", "one-to-one chat"),
     test: t("nhóm thử nghiệm", "test group"),
     unknown: t("chưa rõ loại", "kind not known"),
@@ -409,13 +410,15 @@ export const SETTINGS = {
   noneYet: t("Chưa có.", "None yet."),
   noControl: t("Chưa chọn nhóm điều khiển, nên chưa có danh sách người. Chọn nhóm điều khiển ở phần ngay trên trước.", "No control group is chosen, so there is no list of people yet. Choose the control group just above first."),
   peopleIntro: t(
-    "Đây là các thành viên của nhóm điều khiển. Đánh dấu những người là ban quản lý: họ được duyệt tin và bật chế độ tự động. Không ai được tự cấp quyền.",
-    "These are the members of the control group. Tick the people who are the management: they may approve messages and switch features to automatic. Nobody can give themselves rights.",
+    "Đây là các thành viên của nhóm điều khiển. Đánh dấu những người là ban quản lý: họ được duyệt tin và bật chế độ tự động. Chọn thêm một người trong đó là chủ trung tâm: khi hai người trả lời khác nhau thì theo người này. Không ai được tự cấp quyền.",
+    "These are the members of the control group. Tick the people who are the management: they may approve messages and switch features to automatic. Also choose one of them as the owner: when two people answer differently, the owner's answer counts. Nobody can give themselves rights.",
   ),
   membersFallback: t("Chưa lấy được danh sách thành viên từ Zalo; đang hiện những người bot đã biết.", "The member list could not be read from Zalo; showing the people the bot already knows."),
   colName: t("Tên", "Name"),
   colManagement: t("Ban quản lý", "Management"),
   isManagement: t("là ban quản lý", "is management"),
+  colOwner: t("Chủ trung tâm", "Owner"),
+  isOwner: t("quyết định cuối cùng", "has the last word"),
   saveRoles: t("Lưu vai trò", "Save roles"),
   groupsHeading: t("Nhóm điều khiển và nhóm thử nghiệm", "Control group and test group"),
   groupsIntro: t(
@@ -645,9 +648,19 @@ export const WAITING = {
   approvals: (codes: string): T => t(`Đang chờ duyệt: ${codes}. Trả lời trong nhóm điều hành, ví dụ “#A1 ok” hoặc “#A1 không”.`, `Waiting for approval: ${codes}. Answer in the control group, for example “#A1 ok” or “#A1 no”.`),
   broadcast: (sent: number, total: number): T => t(`Đang gửi hàng loạt: ${sent}/${total} nhóm đã nhận.`, `Broadcast in progress: ${sent}/${total} group(s) have received it.`),
   stopped: (at: string): T => t(
-    `Đang dừng gửi (từ ${at}): bot chỉ gửi vào nhóm điều hành. Gõ “tiếp tục gửi” trong nhóm điều hành để gửi lại.`,
-    `Sending is stopped (since ${at}): the bot writes only to the control group. Type “resume sending” in the control group to send again.`,
+    `Đang dừng gửi (từ ${at}): bot chỉ gửi vào nhóm điều hành. Bấm “Cho Vinh gửi lại” bên dưới, hoặc gõ “tiếp tục gửi” trong nhóm điều hành.`,
+    `Sending is stopped (since ${at}): the bot writes only to the control group. Press “Let Vinh send again” below, or type “resume sending” in the control group.`,
   ),
+  stopHeading: t("Dừng toàn bộ Vinh", "Stop Vinh"),
+  stopIntro: t(
+    "Vinh ngừng gửi ngay vào mọi nhóm, trừ nhóm điều hành. Tin đang chờ được giữ lại; đợt gửi hàng loạt đang chạy bị hủy.",
+    "Vinh stops writing to every group at once, except the control group. Waiting messages are kept; a running broadcast is cancelled.",
+  ),
+  stop: t("Dừng gửi", "Stop sending"),
+  resumeIntro: t("Vinh gửi lại như thường, kể cả các tin đang chờ còn hạn.", "Vinh sends as usual again, including waiting messages still in time."),
+  resume: t("Cho Vinh gửi lại", "Let Vinh send again"),
+  stopDone: t("Đã dừng gửi.", "Sending is stopped."),
+  resumeDone: t("Vinh đã gửi lại như thường.", "Vinh sends as usual again."),
 } as const;
 
 /** Choosing the control and test groups, and who holds the management role (Cài đặt). */
@@ -655,8 +668,8 @@ export const PICK = {
   /** An option of the group pickers: name, size and what the bot takes the group to be. */
   option: (name: string, members: number, kind: T): T => t(`${name} (${members} thành viên, ${kind.vi})`, `${name} (${plural(members, "member", "members")}, ${kind.en})`),
   onlySafe: t(
-    "Danh sách không có nhóm lớp chính, nhóm riêng của học viên hay nhóm 1-1: những nhóm có phụ huynh và học viên không bao giờ được chọn ở đây. Đổi nhóm cần gõ chữ xác nhận.",
-    "The lists leave out main class groups, students' private groups and 1-1 groups: groups with parents and students can never be chosen here. Changing a group needs the confirmation word.",
+    "Danh sách không có nhóm lớp chính, nhóm giáo viên của lớp, nhóm riêng của học viên hay nhóm 1-1: những nhóm có phụ huynh và học viên không bao giờ được chọn ở đây. Đổi nhóm cần gõ chữ xác nhận.",
+    "The lists leave out main class groups, class teacher groups, students' private groups and 1-1 groups: groups with parents and students can never be chosen here. Changing a group needs the confirmation word.",
   ),
   refused: (name: string, kind: T): T => t(
     `“${name}” là ${kind.vi} nên không chọn làm nhóm điều khiển hay nhóm thử nghiệm được. Chưa lưu gì; chọn một nhóm khác.`,

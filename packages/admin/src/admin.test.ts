@@ -213,6 +213,7 @@ describe("pages", () => {
     s.asks.ask({ to: { threadId: "control" }, approver: { role: "bql" }, textVi: "Duyệt?", kind: "approval" });
     s.directory.upsertGroup({ zaloId: "g1", name: "Nhóm 1", memberCount: 3 });
     s.directory.upsertGroup({ zaloId: "g2", name: "Nhóm 2", memberCount: 3 });
+    for (const g of ["g1", "g2"]) s.directory.classifyGroup(g, { kind: "main", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: tb.clock.now() } });
     s.broadcasts.create({ threadIds: ["g1", "g2"], message: { text: "Thử" }, requestedBy: "bql1", feature: "core-ask" });
     s.settings.setOverride("outbox", "paused", true, "bql1", "dừng gửi");
     const body = (await get("/")).body;
@@ -460,6 +461,27 @@ describe("pages", () => {
     await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "", typed: "THAY DOI" });
     const page = (await get("/cai-dat")).body;
     expect(page).toContain("1 người có quyền ban quản lý nhưng không ở nhóm điều khiển mới: p-old.");
+  });
+
+  it("marks one ticked person as the owner, and takes the mark away with the management role", async () => {
+    tb.channel.members.set("control", [{ id: "u1", displayName: "Cô Lan", isSelf: false }, { id: "u2", displayName: "Thầy Nam", isSelf: false }]);
+    const dir = tb.bot.services.directory;
+    await post("/cai-dat/nguoi", { member: ["u1", "u2"], bql: ["u1", "u2"], owner: "u1" });
+    expect([dir.hasRole("u1", "owner"), dir.hasRole("u2", "owner")]).toEqual([true, false]);
+    await post("/cai-dat/nguoi", { member: ["u1", "u2"], bql: ["u1", "u2"], owner: "u2" });
+    expect([dir.hasRole("u1", "owner"), dir.hasRole("u2", "owner")]).toEqual([false, true]);
+    await post("/cai-dat/nguoi", { member: ["u1", "u2"], bql: ["u1"], owner: "u2" });
+    expect([dir.hasRole("u2", "bql"), dir.hasRole("u2", "owner")]).toEqual([false, false]);
+  });
+
+  it("stops everything Vinh writes with one button, and lets him write again", async () => {
+    const paused = () => tb.bot.services.settings.effective<{ paused: boolean }>("outbox").paused;
+    expect((await get("/")).body).toContain("/dung-gui");
+    await post("/dung-gui", {});
+    expect(paused()).toBe(true);
+    expect((await get("/")).body).toContain("/gui-lai");
+    await post("/gui-lai", {});
+    expect(paused()).toBe(false);
   });
 
   it("ticks bql only for members of the control group and never touches anyone else", async () => {

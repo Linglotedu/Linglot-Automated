@@ -119,6 +119,9 @@ export function migrateDatabase(db: Db, o: LoadPackOptions): MigrationRun {
   return { ...load, applied, settings: platform.settings };
 }
 
+/** An override of a feature or setting this version no longer has: ignored, and no reason to refuse an update. */
+const OVER_AND_DONE: ReadonlySet<string> = new Set(["unknown-scope", "unknown-path"]);
+
 export type SelfTestRunOptions = LoadPackOptions & {
   /** The data folder whose machine config, overrides and database are checked. Without it only the pack is checked. */
   dataDir?: string;
@@ -198,10 +201,10 @@ export async function runSelfTest(o: SelfTestRunOptions): Promise<SelfTestRun> {
         await rm(work, { recursive: true, force: true });
       }
       for (const p of overrides) {
-        if (p.problem === "unknown-scope") lines.push(`! ${p.messageVi}`);
+        if (OVER_AND_DONE.has(p.problem)) lines.push(`! ${p.messageVi}`);
         else fail(p.messageVi);
       }
-      if (!overrides.some((p) => p.problem !== "unknown-scope")) lines.push("✓ Các cài đặt riêng của máy này hợp lệ với bản này.");
+      if (!overrides.some((p) => !OVER_AND_DONE.has(p.problem))) lines.push("✓ Các cài đặt riêng của máy này hợp lệ với bản này.");
     }
   }
 

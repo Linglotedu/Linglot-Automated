@@ -8,7 +8,7 @@ export const planSchema = z.object({
   days: z.array(z.object({ label: bi, tasks: z.array(z.string()) })),
   assignments: z.array(
     z.object({
-      kind: z.enum(["workbook", "k12", "shadowing", "summary", "notebook", "supplementary", "test"]),
+      kind: z.enum(["workbook", "k12", "shadowing", "summary", "notebook", "workbook_fix", "writing_fix", "supplementary", "test"]),
       title: z.string(),
       dueAt: z.string(),
       sessionId: z.string().optional(),

@@ -1,11 +1,13 @@
-import { biText, inQuietHours, replyKindsOf, vnDate, vnParts, type Bi, type FeatureCtx, type OutboxSettings, type PipelineSettings, type QaSettings } from "@linglot/core";
+import { biText, inQuietHours, vnDate, vnParts, type Bi, type FeatureCtx, type OutboxSettings, type QaSettings } from "@linglot/core";
 import { DEFAULT_HOURS, type RouteTopic, type WorkingHours } from "../domain/people.js";
 import { parseHm } from "../domain/text.js";
 import type { LinglotServices } from "../services.js";
+import { tellTeachers } from "../teachers.js";
 
 /**
  * Handing a family's message to a person (scenarios §0.6, §8.A, §8.E; feature architecture §4.6–§4.7): one holding line
- * where Vinh may speak, a question to the right person (`People.route`) by direct message with the context and a code
+ * where Vinh may speak, a question to the class's teacher group, or to the operations group for anything that is not
+ * teaching (fees, complaints, private matters), with the context and a code
  * (#H3), the answer relayed into the family's thread in that person's own words, and the management asked once when
  * nobody answered within the working time. The cases live in the `handoff` feature's tables (`f_handoff_cases`); only
  * that feature calls this library, with its own context, so every send follows its mode (drafts in shadow).
@@ -68,6 +70,9 @@ type CaseRow = {
   answered_at: string | null;
 };
 
+/** Stands for the operations group in a case's list of people asked, when nobody holds the management role yet. */
+const OPERATIONS = "operations";
+
 export const codeOf = (n: number): string => `#H${n}`;
 
 const two = (n: number): string => String(n).padStart(2, "0");
@@ -118,11 +123,11 @@ export function classHours(ctx: HandoffCtx, classId: string): WorkingHours {
 
 // --- places ----------------------------------------------------------------------------------------------------------------
 
-/** True when the account may speak in the thread (`pipeline.replyKinds`, with the family switch). */
+/** True when an answer may go into the thread: a family's group once the family was told, a class's confirmed main group (with an approval). */
 export function voicedIn(ctx: HandoffCtx, threadId: string): boolean {
-  const kind = ctx.directory.group(threadId)?.kind;
-  const kinds = replyKindsOf(ctx.pack.settings.effective<PipelineSettings>("pipeline")) as readonly string[];
-  return kind !== undefined && kinds.includes(kind);
+  const g = ctx.directory.group(threadId);
+  if (!g?.active) return false;
+  return FAMILY_KINDS.has(g.kind) ? ctx.directory.voiceOn(threadId) : g.kind === "main" && g.confirmed;
 }
 
 /** A confirmed family thread (private or 1-1) where Vinh may speak and the holding line is on (`qa.holdingLine`). */
@@ -187,11 +192,34 @@ function askData(ctx: HandoffCtx, r: CaseRow): Record<string, unknown> {
   };
 }
 
+/** Topics the class's teachers answer; everything else is for the management. */
+const TEACHER_TOPICS: ReadonlySet<string> = new Set(["homework", "grades", "teaching", "progress"] satisfies RouteTopic[]);
+
+/**
+ * Tells the people of `to`: the class's teacher group (tagging the first of them) for a teaching matter, else the operations
+ * group. Only where that group does not exist are they written to one by one.
+ */
+export function tellPeople(ctx: HandoffCtx, o: { key: string; classId: string; to: string[]; text: Bi; place: "teachers" | "operations" }): void {
+  if (o.place === "teachers") {
+    const to = ctx.pack.classes.teacherGroupOf(o.classId);
+    if (to.ok && to.threadKind === "group") {
+      tellTeachers(ctx, { key: o.key, classId: o.classId, text: o.text, tag: o.to[0] ?? "gv" });
+      return;
+    }
+  } else if (ctx.pack.pinned().controlGroupId !== undefined) {
+    ctx.pack.askOperations({ key: o.key, classId: o.classId, text: o.text, feature: ctx.feature });
+    return;
+  }
+  for (const person of o.to) ctx.send({ threadId: person, threadKind: "user", ...biText(o.text) }, { idempotencyKey: `${o.key}:${person}`, priority: 1 });
+}
+
+/** A question for the management, or one whose teachers are unknown. */
+const placeOf = (ctx: HandoffCtx, r: Pick<CaseRow, "topic" | "class_id">): "teachers" | "operations" =>
+  TEACHER_TOPICS.has(r.topic) && ctx.pack.people.route(r.topic as RouteTopic, r.class_id).length > 0 ? "teachers" : "operations";
+
 function sendAsk(ctx: HandoffCtx, r: CaseRow, to: string[], template: "ask" | "escalate", extra: Record<string, unknown> = {}): void {
   const b = ctx.templates.both(template, { ...askData(ctx, r), ...extra });
-  for (const person of to) {
-    ctx.send({ threadId: person, threadKind: "user", ...biText(b) }, { idempotencyKey: `handoff:${template}:${r.class_id}:${r.n}:${person}`, priority: 1 });
-  }
+  tellPeople(ctx, { key: `handoff:${template}:${r.class_id}:${r.n}`, classId: r.class_id, to, text: b, place: template === "escalate" ? "operations" : placeOf(ctx, r) });
 }
 
 /**
@@ -205,9 +233,10 @@ export function handOff(ctx: HandoffCtx, input: HandoffInput): Handoff {
   const now = ctx.clock.now();
   const routed = ctx.pack.people.route(input.topic, input.classId);
   const management = managementOf(ctx, input.classId);
-  // Nobody to ask for this topic: the management hears of it at once, and there is nobody further to pass it to.
-  const asked = routed.length > 0 ? routed : management;
-  const escalated = routed.length > 0 ? null : JSON.stringify(management);
+  const forTeachers = TEACHER_TOPICS.has(input.topic) && routed.length > 0;
+  // Not a teaching matter, or no teacher to ask: the management hears of it at once, and there is nobody further to pass it to.
+  const asked = forTeachers ? routed : management.length > 0 || ctx.pack.pinned().controlGroupId === undefined ? management : [OPERATIONS];
+  const escalated = forTeachers ? null : JSON.stringify(management);
   const info = ctx.db
     .prepare(
       `INSERT INTO f_handoff_cases (source_key, thread_id, class_id, student_id, topic, what_json, text, context_json, msg_at, asked_json, asked_at, escalated_json, escalated_at, state)
@@ -287,7 +316,7 @@ export function escalateDue(ctx: HandoffCtx, afterMinutes: (classId: string) => 
     const to = managementOf(ctx, r.class_id).filter((p) => !asked.includes(p));
     // Marked first: a failure while sending never asks the management a second time (loss over a duplicate).
     const changed = ctx.db.prepare("UPDATE f_handoff_cases SET escalated_json = ?, escalated_at = ? WHERE n = ? AND escalated_at IS NULL").run(JSON.stringify(to), now.toISOString(), r.n).changes;
-    if (changed === 0 || to.length === 0) continue;
+    if (changed === 0 || (to.length === 0 && ctx.pack.pinned().controlGroupId === undefined)) continue;
     sendAsk(ctx, r, to, "escalate", { askedCount: asked.length });
     passed++;
   }
@@ -350,7 +379,9 @@ export function relay(ctx: HandoffCtx, o: { threadId: string; classId: string; b
   const now = ctx.clock.now();
   const at = familySendAt(ctx, now);
   const b = ctx.templates.both("relay", { from: speakerOf(ctx, o.by, o.classId), text: o.text });
-  ctx.send({ threadId: o.threadId, threadKind: "group", ...biText(b) }, { idempotencyKey: o.key, priority: 1, ...(at ? { notBefore: at } : {}) });
+  // Into a class's main group only the management's own words go at once; a teacher's wait for their approval there.
+  const main = ctx.directory.group(o.threadId)?.kind === "main" && isCentreManagement(ctx, o.by);
+  ctx.send({ threadId: o.threadId, threadKind: "group", ...biText(b) }, { idempotencyKey: o.key, priority: 1, ...(at ? { notBefore: at } : {}), ...(main ? { cleared: `ask:${o.key}` as const } : {}) });
   return { ok: true, ...(at ? { at } : {}) };
 }
 
@@ -382,7 +413,9 @@ export function answerCase(ctx: HandoffCtx, n: number, by: string, text: string)
   if (!r) return { kind: "unknown" };
   const asked = [...(JSON.parse(r.asked_json) as string[]), ...(JSON.parse(r.escalated_json ?? "[]") as string[])];
   // Checked again now: a GV or TA asked last week may no longer teach the class.
-  if (!isCentreManagement(ctx, by) && !(asked.includes(by) && ctx.pack.people.isStaffOf(by, r.class_id))) return { kind: "not-asked" };
+  // In the class's teacher group everybody read the question, so its GV and its TA may both answer a teaching matter.
+  const teacher = TEACHER_TOPICS.has(r.topic) && (ctx.directory.hasRole(by, "gv", r.class_id) || ctx.directory.hasRole(by, "ta", r.class_id));
+  if (!isCentreManagement(ctx, by) && !teacher && !(asked.includes(by) && ctx.pack.people.isStaffOf(by, r.class_id))) return { kind: "not-asked" };
   const where = whereOf(ctx, r.thread_id, r.class_id, r.student_id ?? undefined);
   if (r.state === "answered") {
     const at = new Date(r.answered_at ?? r.asked_at);

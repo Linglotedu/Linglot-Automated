@@ -25,6 +25,11 @@ const ROWS: [Rank, Place, Reach, Verdict][] = [
   ["ta", "main", "thread", "redirect"],
   ["gv", "main", "read", "private"],
   ["chuyen_mon", "control", "multi", "run"],
+  // a class's teacher group is a staff place
+  ["bql", "teachers", "multi", "run"],
+  ["gv", "teachers", "class", "run"],
+  ["chuyen_mon", "teachers", "multi", "redirect"],
+  ["parent", "teachers", "read", "refuse"],
   // above a staff ceiling
   ["gv", "control", "multi", "refuse"],
   ["ta", "dm", "system", "refuse"],
@@ -69,10 +74,12 @@ describe("the access table", () => {
     const wide = { family: "read" as const, classWide: true };
     const notice = { family: "notice" as const };
     for (const rank of ["parent", "student", "unknown"] as Rank[]) {
-      expect(placeVerdict(rank, "private", "read", read, mapped)).toBe("run");
+      // someone nobody has placed yet hears class facts, never a student's, and may tell the centre something
+      expect(placeVerdict(rank, "private", "read", read, mapped)).toBe(rank === "unknown" ? "silent" : "run");
+      expect(placeVerdict(rank, "private", "read", wide, mapped)).toBe("run");
       expect(placeVerdict(rank, "one_to_one", "thread", notice, mapped)).toBe("run");
-      // a class main group: class facts only
-      expect(placeVerdict(rank, "main", "read", wide, mapped)).toBe("run");
+      // a class main group: nothing is answered there
+      expect(placeVerdict(rank, "main", "read", wide, mapped)).toBe("silent");
       expect(placeVerdict(rank, "main", "read", read, mapped)).toBe("silent");
       expect(placeVerdict(rank, "main", "thread", notice, mapped)).toBe("silent");
       // an unconfirmed group, a DM and the internal groups: as without the layer
@@ -90,7 +97,7 @@ describe("the access table", () => {
   it("runs a staff thread request quietly in their own class's threads, and redirects it elsewhere", () => {
     const quiet = { quietInThread: true };
     const own = { mapped: true, ownClass: true };
-    for (const place of ["private", "one_to_one", "main"] as Place[]) {
+    for (const place of ["private", "one_to_one"] as Place[]) {
       expect(placeVerdict("gv", place, "thread", quiet, own)).toBe("run");
       expect(placeVerdict("ta", place, "thread", quiet, own)).toBe("run");
       expect(placeVerdict("gv", place, "thread", quiet, { mapped: true, ownClass: false })).toBe("redirect");
@@ -98,13 +105,14 @@ describe("the access table", () => {
       expect(placeVerdict("gv", place, "class", quiet, own)).toBe("redirect");
       expect(placeVerdict("gv", place, "thread", {}, own)).toBe("redirect");
     }
+    expect(placeVerdict("gv", "main", "thread", quiet, own)).toBe("redirect");
     expect(placeVerdict("staff", "private", "thread", quiet, own)).toBe("silent"); // above the read-only ceiling
     expect(placeVerdict("parent", "private", "thread", quiet, own)).toBe("silent");
     expect(placeVerdict("bql", "private", "thread", quiet, own)).toBe("private");
   });
 
   it("never refuses or redirects management, wherever they write", () => {
-    for (const place of ["dm", "control", "test", "staff", "main", "private", "one_to_one", "unknown"] as Place[]) {
+    for (const place of ["dm", "control", "test", "staff", "teachers", "main", "private", "one_to_one", "unknown"] as Place[]) {
       for (const reach of ["read", "thread", "class", "multi", "system"] as Reach[]) {
         expect(["run", "private"]).toContain(placeVerdict("bql", place, reach));
       }
@@ -114,6 +122,7 @@ describe("the access table", () => {
   it("takes the highest role, from roles only (never a display name)", () => {
     expect(rankOf(["ta", "gv"])).toBe("gv");
     expect(rankOf(["ph", "bql"])).toBe("bql");
+    expect(rankOf(["owner"])).toBe("bql");
     expect(rankOf(["hs"])).toBe("student");
     expect(rankOf([])).toBe("unknown");
     expect(rankOf(["Thu Hà"])).toBe("unknown");

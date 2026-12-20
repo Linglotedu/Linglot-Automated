@@ -1,12 +1,12 @@
 import type { Clock, Db } from "@linglot/core";
-import type { Disagreement, Grading, GradingStore, GvRotation } from "./gradings.js";
+import type { Disagreement, Grading, GradingStore } from "./gradings.js";
 import type { ScoreStore } from "./scores.js";
 
 /**
  * How well the bot grades (feature design §5.1 "Accuracy loop"; Phase 3 plan, Task 9): per level, how often the GV left the
  * bot's verdicts and scores as they were, and the eval set's result that decides whether a level's grading may reach the
  * GV at all (the level gate). Everything here is read from the gradings, the GV's disagreements, the GV's own scores of
- * the rotation student and the eval results; nothing is sent.
+ * the eval results; nothing is sent.
  */
 
 /** A level's agreement window: the last four weeks. */
@@ -24,12 +24,10 @@ export type AgreementGrading = {
   level?: string;
   /** The bot's first score; absent when the bot graded no item. */
   botScore?: number;
-  /** The score approved (or the GV's own score of the rotation student); absent when there is none to compare. */
+  /** The score approved; absent when there is none to compare. */
   finalScore?: number;
   /** Items the bot itself marked right or wrong (unsure and excluded items are not the bot's verdicts). */
   itemsGraded: number;
-  /** True for the rotation student's work: compared by score only (the GV graded it by hand, item by item unseen). */
-  rotation?: boolean;
 };
 
 export type LevelAgreement = {
@@ -62,7 +60,7 @@ export function agreementOf(gradings: readonly AgreementGrading[], disagreements
   const changed = new Map<string, number>();
   for (const d of disagreements) {
     const g = byId.get(d.gradingId);
-    if (g === undefined || g.rotation === true || d.kind !== "item") continue;
+    if (g === undefined || d.kind !== "item") continue;
     if (d.botVerdict !== "right" && d.botVerdict !== "wrong") continue;
     changed.set(g.id, (changed.get(g.id) ?? 0) + 1);
   }
@@ -71,9 +69,8 @@ export function agreementOf(gradings: readonly AgreementGrading[], disagreements
   return [...levels]
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([level, gs]) => {
-      const byItems = gs.filter((g) => g.rotation !== true);
-      const items = byItems.reduce((n, g) => n + g.itemsGraded, 0);
-      const itemsKept = byItems.reduce((n, g) => n + Math.max(0, g.itemsGraded - (changed.get(g.id) ?? 0)), 0);
+      const items = gs.reduce((n, g) => n + g.itemsGraded, 0);
+      const itemsKept = gs.reduce((n, g) => n + Math.max(0, g.itemsGraded - (changed.get(g.id) ?? 0)), 0);
       const compared = gs.filter((g) => g.botScore !== undefined && g.finalScore !== undefined);
       const scoresAgreed = compared.filter((g) => Math.abs((g.finalScore as number) - (g.botScore as number)) <= SCORE_TOLERANCE + EPS).length;
       const itemAgreement = ratio(itemsKept, items);
@@ -159,13 +156,13 @@ const toEval = (r: EvalRow): EvalResult => ({ level: r.level, pages: r.pages, it
 export type LevelAccuracy = LevelAgreement & { windowFull: boolean; reviewGateReached: boolean };
 
 /**
- * The agreement of the gradings approved in the last four weeks (and of the rotation student's work, held for the GV,
+ * The agreement of the gradings approved in the last four weeks (and of earlier work held for the GV,
  * against the GV's own score through `scores.enter`), per level.
  */
 export class GradingAccuracy {
   readonly evals: EvalResults;
 
-  constructor(private readonly o: { db: Db; clock: Pick<Clock, "now">; gradings: GradingStore; scores: ScoreStore; rotation: GvRotation }) {
+  constructor(private readonly o: { db: Db; clock: Pick<Clock, "now">; gradings: GradingStore; scores: ScoreStore }) {
     this.evals = new EvalResults(o.db);
   }
 
@@ -193,15 +190,11 @@ export class GradingAccuracy {
     });
   }
 
-  /** A grading as the agreement counts it; undefined for work held by hand that is not the rotation student's. */
+  /** A grading as the agreement counts it; undefined for work held back from the batch. */
   private asAgreement(g: Grading): AgreementGrading | undefined {
     const base = { id: g.id, ...(g.level !== undefined ? { level: g.level } : {}), ...(g.botScore !== undefined ? { botScore: g.botScore } : {}) };
-    if (g.state !== "held") return { ...base, itemsGraded: botGradedItems(g), ...(g.score !== undefined ? { finalScore: g.score } : {}) };
-    if (this.o.rotation.studentOf(g.classId, g.isoWeek) !== g.studentId) return undefined;
-    const own = this.o.scores
-      .forWeek(g.classId, g.isoWeek)
-      .find((s) => s.studentId === g.studentId && s.kind === "workbook" && s.source !== "bot" && s.source !== "screenshot" && s.value !== undefined);
-    return { ...base, itemsGraded: 0, rotation: true, ...(own?.value !== undefined ? { finalScore: own.value } : {}) };
+    if (g.state === "held") return undefined;
+    return { ...base, itemsGraded: botGradedItems(g), ...(g.score !== undefined ? { finalScore: g.score } : {}) };
   }
 }
 

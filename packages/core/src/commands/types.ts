@@ -20,6 +20,11 @@ export type ApproverSpec = {
   /** Filled in by the bus from `scope(args)` when `ownClass` is set. */
   classId?: string;
   threadId?: string;
+  /**
+   * Staff groups the approval is posted in, instead of one thread or a direct message (a class's teacher group and the
+   * operations group for the Monday table): one answer in any of them decides. Who may answer: `zaloIds` and `role`.
+   */
+  threadIds?: string[];
 };
 
 /**

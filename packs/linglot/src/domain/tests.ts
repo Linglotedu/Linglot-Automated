@@ -1,5 +1,5 @@
 import { isoWeekVn, type Clock, type Db } from "@linglot/core";
-import type { SessionCalendar, SessionRecord } from "./calendar.js";
+import { DEFAULT_CYCLE_LENGTH, type SessionCalendar, type SessionRecord } from "./calendar.js";
 import type { ClassStore } from "./classes.js";
 import type { ScoreStore } from "./scores.js";
 import type { StudentStore } from "../students.js";
@@ -92,7 +92,7 @@ export class TestCycles {
 
   /** The cycle's tests and what was entered. `midtermAt`: the setting (0 = half the cycle). */
   forCycle(classId: string, cycle: number, o: { midtermAt?: number } = {}): CycleTests {
-    const length = Math.max(1, this.classes.get(classId)?.cycleLength ?? 26);
+    const length = Math.max(1, this.classes.get(classId)?.cycleLength ?? DEFAULT_CYCLE_LENGTH);
     const midtermN = midtermOf(length, o.midtermAt);
     const midterm = this.sessionAt(classId, cycle, midtermN);
     const final = midtermN === length ? undefined : this.sessionAt(classId, cycle, length);

@@ -70,8 +70,8 @@
    "where": "mg",
    "tagged": true,
    "text": "Tuần này các con học gì ạ?",
-   "expect": "week.plan",
-   "note": "class group: answered only when addressed, class-wide facts"
+   "expect": "none",
+   "note": "Families are never answered in a class's main group."
   },
   {
    "section": "1",
@@ -469,17 +469,6 @@
    "who": "gv",
    "where": "dm",
    "tagged": false,
-   "text": "Cho anh brief lớp tối nay",
-   "expect": "brief.show",
-   "args": {
-    "classId": "B2.2"
-   }
-  },
-  {
-   "section": "3",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
    "text": "Vinh ơi ăn cơm chưa",
    "expect": "none"
   },
@@ -725,7 +714,8 @@
    "where": "mg",
    "tagged": true,
    "text": "Tuần này lớp học gì ạ?",
-   "expect": "week.plan"
+   "expect": "none",
+   "note": "Families are never answered in a class's main group."
   },
   {
    "section": "7",
@@ -881,8 +871,8 @@
    "where": "mg",
    "tagged": true,
    "text": "Con em còn thiếu bài gì không ạ?",
-   "expect": "homework.status",
-   "note": "answered in the family's own group"
+   "expect": "none",
+   "note": "Families are never answered in a class's main group."
   },
   {
    "section": "9",
@@ -1171,6 +1161,55 @@
    "tagged": false,
    "text": "chi phí AI tháng này?",
    "expect": "ai.spend"
+  },
+  {
+   "section": "9",
+   "who": "bql",
+   "where": "cg",
+   "tagged": true,
+   "text": "@Linglot em thêm nhóm lớp B2.2 giúp chị nhé",
+   "expect": "registry.addGroups",
+   "args": {
+    "classId": "B2.2"
+   }
+  },
+  {
+   "section": "9",
+   "who": "bql",
+   "where": "cg",
+   "tagged": true,
+   "text": "@Linglot chị gọi cho nhà bạn Minh lớp B2.2 rồi, họ biết về em rồi nhé",
+   "expect": "family.told",
+   "args": {
+    "classId": "B2.2",
+    "students": [
+     "Minh"
+    ]
+   }
+  },
+  {
+   "section": "9",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Lớp B2.2: GV chính cô Lan, trợ giảng cô Mai",
+   "expect": "class.command"
+  },
+  {
+   "section": "9",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "đã trao đổi với cả lớp B2.2",
+   "expect": "family.told"
+  },
+  {
+   "section": "1",
+   "who": "parent",
+   "where": "pg",
+   "tagged": true,
+   "text": "@Linglot tuần này lớp con học gì ạ?",
+   "expect": "week.plan"
   }
  ]
 }

@@ -34,6 +34,8 @@ export type TestBotOptions = {
   heartbeatMs?: number;
   /** Folder with the core's `migrations/` and `templates/`. Default: packages/core of this checkout. */
   assetsRoot?: string;
+  /** Posts to a class's main group go out as if the management had said "duyệt" at once: for tests about when a post is made. */
+  approveMainPosts?: boolean;
   /** Called with the new data folder before the bot is built (the command `talk` copies a database into it). */
   prepare?: (dir: string) => Promise<void>;
 };
@@ -57,6 +59,10 @@ export type TestBot = {
    * until no queued message is due, then settles. Messages with a later `notBefore` stay queued.
    */
   flush(): Promise<void>;
+  /** A person confirms every class group found by its name so far (kind and class as recognised), as "thêm nhóm lớp …" does. */
+  confirmGroups(): void;
+  /** Switches Vinh on in every private and 1-1 group a person has confirmed so far, as the management does family by family. */
+  familiesOn(): void;
   /** Stops the bot and deletes the data folder. */
   close(): Promise<void>;
 };
@@ -80,12 +86,18 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
   const assetsRoot = o.assetsRoot ?? coreAssets();
   const hostOf = () => createHost(loadMachineConfig(dir), dir, { warn: () => {} });
 
-  const build = (): Promise<Bot> =>
-    compose({
+  const build = async (): Promise<Bot> => {
+    const bot = await compose({
       dataDir: dir, root: dir, host: hostOf(), channel, ai, clock, dryRun: false, pack,
       ...(o.enabled ? { enabled: o.enabled } : {}), assetsRoot, fetchImpl: fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5,
       ...(o.heartbeatMs !== undefined ? { heartbeatMs: o.heartbeatMs } : {}),
     });
+    const { outbox, db } = bot.services;
+    // A test's database need not survive a power cut: without waiting for the disk a simulated day runs several times faster.
+    db.pragma("synchronous = OFF");
+    if (o.approveMainPosts === true) outbox.onMainPost((m, opts) => !outbox.enqueue(m, { ...opts, cleared: "ask:test" }).dropped);
+    return bot;
+  };
 
   try {
     await o.prepare?.(dir);
@@ -146,6 +158,17 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
         await clock.advance((s.jitterMaxSeconds + s.threadSpacingSeconds) * 1000);
       }
       await settle();
+    },
+    confirmGroups() {
+      const d = current.services.directory;
+      for (const g of d.activeGroups()) {
+        if (g.confirmed || g.kind === "unknown" || g.kind === "control" || g.kind === "test") continue;
+        d.classifyGroup(g.zaloId, { kind: g.kind, ...(g.classId !== undefined ? { classId: g.classId } : {}), ...(g.subjectId !== undefined ? { subjectId: g.subjectId } : {}), confidence: 1, evidence: { source: "person", detail: "test", at: clock.now() } });
+      }
+    },
+    familiesOn() {
+      const d = current.services.directory;
+      for (const g of d.activeGroups()) if ((g.kind === "private" || g.kind === "one_to_one") && g.confirmed) d.setVoice(g.zaloId, true, "test");
     },
     async close() {
       if (closed) return;

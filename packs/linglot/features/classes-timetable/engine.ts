@@ -3,7 +3,7 @@ import { z } from "zod";
 import { addDays, assertDate, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { ClassRecord, Slot } from "../../src/domain/classes.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
-import { pickStaff, staffCandidates, whoLine, type StaffFound } from "../../src/staff-person.js";
+import { pickStaff, staffCandidates, type StaffFound } from "../../src/staff-person.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { TimetableSettings } from "./settings.js";
 
@@ -63,8 +63,8 @@ export const EXAMPLES = {
   cancel: { vi: "B1.7 nghỉ thứ 5 tuần này", en: "B1.7 no class this Thursday" },
   break: { vi: "lớp B2.2 nghỉ từ 24/12 đến 31/12", en: "B2.2 break from 24/12 to 31/12" },
   start: { vi: "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi", en: "B2.2 starts on 4/1, 20-session course" },
-  gv: { vi: "lớp B2.2 GV là cô Lan", en: "B2.2 teacher is Ms Lan" },
-  ta: { vi: "lớp B2.2 TA là bot", en: "B2.2 TA is bot" },
+  gv: { vi: "Lớp B1.7: GV chính cô Lan, trợ giảng cô Mai", en: "B1.7 teacher is Ms Lan, assistant is Ms Mai" },
+  ta: { vi: "lớp B2.2 trợ giảng là Vinh", en: "B2.2 assistant is Vinh" },
   zoom: { vi: "lớp B2.2 link phòng học https://zoom.us/j/…", en: "B2.2 lesson link https://zoom.us/j/…" },
   sheet: { vi: "lớp B2.2 bảng tính <link bảng tính>", en: "B2.2 sheet <spreadsheet link>" },
   show: { vi: "lịch lớp B2.2", en: "timetable B2.2" },
@@ -109,8 +109,8 @@ export type Request =
   | { op: "cancel"; classId: string; date: string; reason: string }
   | { op: "break"; classId: string; from: string; to: string; reason: string }
   | { op: "start"; classId: string; startDate: string; cycleOffset?: number; cycleLength?: number }
-  | { op: "gv"; classId: string; name: string }
-  | { op: "ta"; classId: string; name: string }
+  /** Who teaches the class: the main teacher, the assistant, or both in one sentence. */
+  | { op: "gv" | "ta"; classId: string; gv?: string; ta?: string }
   | { op: "zoom"; classId: string; url: string }
   | { op: "sheet"; classId: string; sheetId: string };
 
@@ -245,8 +245,6 @@ export function cutFolded(original: string, start: number, end: number): string 
   return text.slice(offsets[start] ?? text.length, offsets[end] ?? text.length).trim();
 }
 
-const HONORIFIC = /^(?:cô|co|thầy|thay|anh|chị|chi|bạn|ban|ms\.?|mr\.?|mrs\.?|miss|teacher)\s+/iu;
-
 /**
  * Reads a rule-matched command (the text after the class code) into a request. `undefined` when the rules cannot read it
  * (the caller may then ask the AI or show the exact command).
@@ -306,10 +304,8 @@ export function readRule(op: Op, classId: string, original: string, today: strin
     }
     case "gv":
     case "ta": {
-      const m = /^(?:gv|giao vien|teacher|ta|tro giang)\s*(?:moi\s+)?(?:la|is|:|=)?\s*/.exec(tail);
-      if (!m) return undefined;
-      const name = after(m).replace(HONORIFIC, "").trim();
-      return name === "" ? undefined : { op, classId, name };
+      const said = readTeachers(cutFolded(original, at, folded.length));
+      return said === undefined ? undefined : { op, classId, ...said };
     }
     case "zoom": {
       const url = zoomUrlIn(original);
@@ -321,6 +317,29 @@ export function readRule(op: Op, classId: string, original: string, today: strin
       return id === undefined ? undefined : { op, classId, sheetId: id };
     }
   }
+}
+
+const GV_WORD = String.raw`(?:gv|giao vien|teacher)(?:\s+chinh)?|main teacher`;
+const TA_WORD = String.raw`ta|tro giang|assistant`;
+const ROLE = new RegExp(String.raw`(?:^|[\s,;.:])(?:(?<gv>${GV_WORD})|(?<ta>${TA_WORD}))\s*(?:moi\s+)?(?:la|is|:|=)?\s+`, "g");
+
+/**
+ * "GV chính cô Lan, trợ giảng cô Mai" (either part alone too): the names as typed, with their "cô" or "thầy". Undefined when
+ * no name follows a role.
+ */
+export function readTeachers(text: string): { gv?: string; ta?: string } | undefined {
+  const folded = foldVi(text);
+  const found = [...folded.matchAll(ROLE)];
+  const out: { gv?: string; ta?: string } = {};
+  found.forEach((m, i) => {
+    const name = cutFolded(text, m.index + m[0].length, found[i + 1]?.index ?? folded.length)
+      .replace(/^[\s,;.:]+|[\s,;.:!]+$/gu, "")
+      .replace(/\s+(?:và|and)$/iu, "")
+      .replace(/\s+(?:nhé|ạ|em nhé|nha)$/iu, "")
+      .trim();
+    if (name !== "") out[m.groups?.gv !== undefined ? "gv" : "ta"] ??= name;
+  });
+  return out.gv === undefined && out.ta === undefined ? undefined : out;
 }
 
 /** A Google spreadsheet id from a link or the id itself. */
@@ -370,9 +389,9 @@ export function requestFromAi(a: AiRequest, today: string, defaultDurationMin: n
         ? { op: "start", classId, startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}), ...(a.cycleLength !== undefined ? { cycleLength: a.cycleLength } : {}) }
         : undefined;
     case "setGv":
-      return a.name ? { op: "gv", classId, name: a.name.replace(HONORIFIC, "").trim() } : undefined;
+      return a.name ? { op: "gv", classId, gv: a.name.trim() } : undefined;
     case "setTa":
-      return a.name ? { op: "ta", classId, name: a.name.replace(HONORIFIC, "").trim() } : undefined;
+      return a.name ? { op: "ta", classId, ta: a.name.trim() } : undefined;
     case "setZoomLink": {
       const url = a.url ? zoomUrlIn(a.url) : undefined;
       return url ? { op: "zoom", classId, url } : undefined;
@@ -401,7 +420,7 @@ export function mayAsk(ctx: Ctx, r: Requester, req: Pick<Request, "op" | "classI
 }
 
 /** Turns a request into the action and arguments to run, or the reason it cannot be (what to do instead). */
-export async function prepare(ctx: Ctx, req: Request): Promise<Prepared> {
+export function prepare(ctx: Ctx, req: Request): Prepared {
   const today = todayOf(ctx);
   const c = ctx.pack.classes.get(req.classId);
   if (!c && !KNOWN_LEVEL.test(req.classId)) {
@@ -445,12 +464,7 @@ export async function prepare(ctx: Ctx, req: Request): Promise<Prepared> {
       };
     case "gv":
     case "ta": {
-      if (req.op === "ta" && foldVi(req.name) === "bot") return { ok: true, action: "class.setTa", args: { classId: req.classId, ta: "bot" } };
-      const who = await findStaff(ctx, req.classId, req.name);
-      if (!who.ok) return { ok: false, reply: who.reply };
-      return req.op === "gv"
-        ? { ok: true, action: "class.setGv", args: { classId: req.classId, zaloId: who.id, name: who.name, foundIn: who.foundIn } }
-        : { ok: true, action: "class.setTa", args: { classId: req.classId, ta: who.id, name: who.name, foundIn: who.foundIn } };
+      return { ok: true, action: "class.assign", args: { classId: req.classId, ...(req.gv !== undefined ? { gv: req.gv } : {}), ...(req.ta !== undefined ? { ta: req.ta } : {}) } };
     }
     case "zoom":
       return { ok: true, action: "class.setZoomLink", args: { classId: req.classId, url: req.url } };
@@ -471,17 +485,17 @@ export function currentSlots(ctx: Ctx, classId: string, date: string): Slot[] {
   return out.sort((a, b) => a.weekday - b.weekday || a.start.localeCompare(b.start));
 }
 
-/** A staff member by name: the pack's one resolver (staff and control groups, and staff-role holders in the class's groups). */
-async function findStaff(ctx: Ctx, classId: string, name: string): Promise<StaffFound> {
+/** A staff member by name: the pack's one resolver (the staff, control and class teacher groups, and staff-role holders in the class's groups). */
+export async function findStaff(ctx: Ctx, classId: string, name: string): Promise<StaffFound> {
   return pickStaff(await staffCandidates(ctx, classId), name, {
-    vi: `nhóm giáo viên, nhóm điều hành, hay những người đã có vai trò nhân viên trong nhóm của lớp ${classId}`,
-    en: `the staff group, the control group, or people with a staff role in the groups of class ${classId}`,
+    vi: `nhóm GV ${classId}, nhóm giáo viên chung và nhóm điều hành`,
+    en: `the group GV ${classId}, the centre-wide staff group and the control group`,
   });
 }
 
 // --- previews and replies -------------------------------------------------------------------------------------------------
 
-export type ChangeAction = "class.setSlots" | "class.cancelSession" | "class.addBreak" | "class.setStartDate" | "class.setGv" | "class.setTa" | "class.setZoomLink" | "class.setSheet";
+export type ChangeAction = "class.setSlots" | "class.cancelSession" | "class.addBreak" | "class.setStartDate" | "class.setZoomLink" | "class.setSheet";
 
 /** The title and the lines of a change, from the action's own arguments (so the approval shows what will run). */
 export function describeChange(action: ChangeAction, a: Record<string, unknown>): { title: Bi; lines: Bi[] } {
@@ -535,12 +549,6 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
         ],
       };
     }
-    case "class.setGv":
-      return { title: { vi: `GV lớp ${cls}: ${String(a.name ?? a.zaloId)}`, en: `Teacher of class ${cls}: ${String(a.name ?? a.zaloId)}` }, lines: [whoLine(a)] };
-    case "class.setTa":
-      return a.ta === "bot"
-        ? { title: { vi: `TA lớp ${cls}: bot`, en: `TA of class ${cls}: the bot` }, lines: [] }
-        : { title: { vi: `TA lớp ${cls}: ${String(a.name ?? a.ta)}`, en: `TA of class ${cls}: ${String(a.name ?? a.ta)}` }, lines: [whoLine({ ...a, zaloId: a.ta })] };
     case "class.setZoomLink":
       return { title: { vi: `Link phòng học lớp ${cls}: ${String(a.url)}`, en: `Lesson link of class ${cls}: ${String(a.url)}` }, lines: [] };
     case "class.setSheet":

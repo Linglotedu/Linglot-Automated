@@ -71,8 +71,9 @@ const doneByPerson = (ctx: Ctx, key: string): boolean => ctx.db.prepare("SELECT 
  * The post, due before `until` (the end of its window): a reminder still queued after it (quiet hours, "dừng gửi", an outage)
  * is dropped by the `send.late` observer, never sent with a time that has passed.
  */
-function send(actx: ActionCtx, groupId: string, b: Bi, key: string, until: Date): ActionResult {
-  actx.send({ threadId: groupId, threadKind: "group", ...biText(b) }, { priority: 0, idempotencyKey: `${FEATURE_ID}:${key}`, deadline: until });
+/** `lesson`: the reminder shortly before a lesson, which the centre lets out without asking; the other posts wait for "duyệt". */
+function send(actx: ActionCtx, groupId: string, b: Bi, key: string, until: Date, lesson = false): ActionResult {
+  actx.send({ threadId: groupId, threadKind: "group", ...biText(b) }, { priority: 0, idempotencyKey: `${FEATURE_ID}:${key}`, deadline: until, ...(lesson ? { cleared: "lesson-reminder" as const } : {}) });
   return biMessage(SENT);
 }
 
@@ -132,7 +133,7 @@ export function soonRun(actx: ActionCtx, a: SessionArgs): Promise<ActionResult> 
   if (!g.ok) return Promise.resolve(g.answer);
   const set = ctx.settings.get<RemindersSettings>(g.classId);
   const b = ctx.templates.both("reminder-session-soon", { classId: g.classId, time: hhmm(g.startAt), minutes: set.soonBeforeMin });
-  return Promise.resolve(send(actx, g.groupId, b, key, soonWindow(set, g).until));
+  return Promise.resolve(send(actx, g.groupId, b, key, soonWindow(set, g).until, true));
 }
 
 /**

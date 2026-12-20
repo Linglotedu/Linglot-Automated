@@ -96,7 +96,7 @@ describe("monthly-report: the numbers", () => {
     const lan = people.find((p) => p.name === "Cô Lan");
     expect(lan).toMatchObject({
       classes: CLASS, held: 3, cancelled: 1, reportC: 1, reportP: 1, linkC: 0, linkP: 1, planC: 0, planP: 0, otherC: 0, otherP: 0,
-      batches: 1, avgHours: "24", turns: 2, turnsDone: 1, cycles: 1, raised: 2, closed: 1,
+      batches: 1, avgHours: "24", cycles: 1, raised: 2, closed: 1,
     });
     expect(people.find((p) => p.classes === CLASS2)).toMatchObject({ held: 0, planP: 1, planC: 0, reportP: 0, batches: 0, avgHours: "-" });
   }, 120_000);

@@ -72,6 +72,8 @@ export const KIND_NAMES: Record<AssignmentKind, Bi> = {
   shadowing: { vi: "Shadowing", en: "Shadowing" },
   summary: { vi: "Tóm tắt", en: "Summary" },
   notebook: { vi: "Vở ghi", en: "Notebook" },
+  workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
+  writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" },
   supplementary: { vi: "Bài bổ trợ", en: "Supplementary" },
   test: { vi: "Bài kiểm tra", en: "Test" },
 };

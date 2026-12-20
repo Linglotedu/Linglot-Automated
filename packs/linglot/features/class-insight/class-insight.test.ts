@@ -22,7 +22,6 @@ const GV_C12 = "gv-co-hoa";
 const PARENT = "ph-me-hien";
 const PG = "g-pg-b2-2-hien";
 const WEEK = "2026-W52";
-const LAST = "2026-W51";
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -56,7 +55,6 @@ async function start(o: { at: Date; mode?: Mode; modes?: Record<string, Mode> })
     pack: createLinglotPack(),
     start: o.at,
     modes: { ...o.modes, [FEATURE]: o.mode ?? "auto" },
-    settings: { "pipeline.familyReplies": true },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -97,15 +95,12 @@ async function start(o: { at: Date; mode?: Mode; modes?: Record<string, Mode> })
   d.upsertGroup({ zaloId: PG, name: PG, memberCount: 4 });
   d.classifyGroup(PG, { kind: "private", classId: "B2.2", subjectId: b22[0] as string, confidence: 1, evidence: person });
   d.setMemberRole(PG, PARENT, { role: "ph", confidence: 1, evidence: person });
+  t.familiesOn();
   return { t, b22, b17 };
 }
 
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
 const dm = (t: TestBot, from: string, text: string) => t.say(from, from, text, { threadKind: "user" });
-const draftsTo = (t: TestBot, thread: string): string[] =>
-  (t.bot.services.db.prepare("SELECT message_json FROM outbox WHERE state = 'draft' AND thread_id = ? ORDER BY rowid").all(thread) as { message_json: string }[]).map(
-    (r) => (JSON.parse(r.message_json) as { text?: string }).text ?? "",
-  );
 async function until(t: TestBot, d: number, h: number, m: number): Promise<void> {
   await t.run(vnDate(2026, 12, d, h, m).getTime() - t.clock.now().getTime());
   await t.flush();
@@ -161,67 +156,6 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     expect(s).toContain("Tuần 21/12–27/12, 3 lớp đang học:");
     expect(s).toContain("- Bài đã nộp: 60 % (6/10 lượt bài đã hoặc sắp đến hạn)");
     expect(s).toContain("- Lớp đang chậm: B1.7, C1.2");
-  }, 120_000);
-});
-
-describe("class-insight: the pre-class brief (feature architecture §4.8)", () => {
-  /** Last week B2.2 had a Workbook (Hiền did not hand it in) and K12 results; An's test was 4/10. Nam joined this week. */
-  function lastWeek(t: TestBot, b22: string[]): void {
-    const s = stores(t);
-    s.weeks.upsert("B2.2", LAST, { startDate: "2026-12-14", status: "posted" }, "test");
-    const wb = s.weeks.addAssignment({ classId: "B2.2", isoWeek: LAST, kind: "workbook", title: "Workbook buổi 11", dueAt: vnDate(2026, 12, 18, 23, 59) });
-    b22.slice(1).forEach((id, i) => {
-      s.subs.record({ studentId: id, classId: "B2.2", isoWeek: LAST, assignmentId: wb, mediaIds: [`w-${i}`], receivedAt: vnDate(2026, 12, 17, 20, 0), sourceMsgId: `w-${i}`, classifiedBy: "rule", confidence: 0.9 });
-    });
-    const [, an, ha] = b22 as [string, string, string];
-    s.scores.record({ classId: "B2.2", isoWeek: LAST, studentId: an, kind: "k12", correct: 19, assigned: 20, source: "screenshot" });
-    s.scores.record({ classId: "B2.2", isoWeek: LAST, studentId: ha, kind: "k12", correct: 12, assigned: 20, source: "screenshot" });
-    s.scores.record({ classId: "B2.2", isoWeek: LAST, studentId: an, kind: "test", value: 4, source: "gv" });
-  }
-
-  it("reaches the GV 30 minutes before the lesson, and a cancelled lesson gets none", async () => {
-    const { t, b22 } = await start({ at: vnDate(2026, 12, 22, 17, 0) });
-    lastWeek(t, b22);
-    await t.run(60_000);
-    stores(t).students.addMany("B2.2", [{ name: "Vũ Bảo Ngọc", row: 6 }]);
-    // B1.7's lesson tonight (19:00) is cancelled: no brief at 18:30, nor at any time.
-    expect(stores(t).calendar.cancel("B1.7-2026-12-22-1900", "GV ốm", BQL)).toBe(true);
-    await until(t, 22, 19, 29);
-    expect(textsTo(t, GV)).toEqual([]);
-    await until(t, 22, 20, 5);
-    expect(textsTo(t, GV_B17)).toEqual([]);
-    const brief = textsTo(t, GV);
-    expect(brief).toHaveLength(1);
-    const b = brief[0] as string;
-    expect(b).toContain("Ghi chú trước buổi học lớp B2.2 (20:00 22/12):");
-    expect(b).toContain("Thống kê tuần trước: K12 1 Rất tốt, 1 Đạt");
-    expect(b).toContain("Cần khen (K12 Rất tốt): Lê An");
-    expect(b).toContain("- Phạm Minh Hiền: Workbook (hạn 18/12)");
-    expect(b).toContain("- Lê An: K12 tuần trước 19/20, bài kiểm tra gần nhất 4/10.");
-    expect(b).toContain("Học viên mới:\n- Vũ Bảo Ngọc (từ 22/12)");
-    expect(b).not.toContain("Vũ Bảo Ngọc: Workbook");
-    expect(t.bot.services.db.prepare('SELECT state FROM f_class_insight_steps WHERE "key" = ?').get("brief:B1.7-2026-12-22-1900")).toBeUndefined();
-
-    // A restart in the evening sends nothing more.
-    await t.restart();
-    await until(t, 22, 21, 0);
-    expect(textsTo(t, GV)).toHaveLength(1);
-  }, 240_000);
-
-  it("(shadow) the brief is a draft only", async () => {
-    await start({ at: vnDate(2026, 12, 22, 19, 25), mode: "shadow" });
-    const t = tb as TestBot;
-    await until(t, 22, 19, 35);
-    expect(textsTo(t, GV)).toEqual([]);
-    expect(draftsTo(t, GV)).toHaveLength(1);
-    expect(draftsTo(t, GV)[0]).toContain("Ghi chú trước buổi học lớp B2.2");
-  }, 120_000);
-
-  it("brief.show gives the same brief on request", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 22, 15, 0) });
-    await dm(t, GV, "brief lớp B2.2");
-    await t.flush();
-    expect(textsTo(t, GV).at(-1)).toContain("Ghi chú trước buổi học lớp B2.2 (20:00 22/12):");
   }, 120_000);
 });
 

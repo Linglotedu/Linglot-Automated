@@ -21,8 +21,8 @@ Sent yesterday: {{sentYesterday}} message(s).
 {{#each sheetLines}}- {{this}}
 {{/each}}{{/if}}{{#if unreachableLines}}Not reachable by direct message:
 {{#each unreachableLines}}- {{this}}
-{{/each}}{{/if}}{{#if meetingLines}}Yesterday's meeting has no attendance yet:
-{{#each meetingLines}}- {{this}}
+{{/each}}{{/if}}{{#if teacherGroupLines}}Classes without a confirmed teacher group (I write to the main teacher alone):
+{{#each teacherGroupLines}}- {{this}}
 {{/each}}{{/if}}{{#if unansweredLines}}Parent messages that waited too long yesterday:
 {{#each unansweredLines}}- {{this}}
 {{/each}}{{/if}}{{#if lateWorkLines}}Late homework received yesterday:

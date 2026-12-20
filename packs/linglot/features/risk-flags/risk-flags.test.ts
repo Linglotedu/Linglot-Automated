@@ -61,6 +61,7 @@ async function start(o: { mode?: Mode } = {}): Promise<World> {
   d.upsertGroup({ zaloId: PG_HA, name: PG_HA, memberCount: 3 });
   d.classifyGroup(PG_HA, { kind: "private", classId: CLASS, subjectId: ha, confidence: 1, evidence: person });
   d.setMemberRole(PG_HA, PARENT, { role: "ph", confidence: 1, evidence: person });
+  t.familiesOn();
   return { t, minh, an, ha };
 }
 

@@ -1,6 +1,7 @@
 import type { z } from "zod";
 import type { FeatureCtx } from "../features/feature.js";
 import type { OutgoingMessage } from "../channel/channel.js";
+import type { MainClearance } from "../outbox/gate.js";
 import type { EnqueueResult, Priority } from "../outbox/outbox.js";
 import type { Directory } from "../directory/directory.js";
 import type { Pinned } from "../pipeline/relevance.js";
@@ -19,9 +20,10 @@ export type ActionCtx = {
   reason: string;
   /**
    * Queues a message through the outbox under this action's feature. The default idempotency key is derived from the action
-   * and its key. `deadline`: past it the outbox emits `send.late` for the still-queued message (the feature drops it).
+   * and its key. `cleared`: why a post to a class's main group needs no approval (an approval by the management is added by
+   * the bus). `deadline`: past it the outbox emits `send.late` for the still-queued message (the feature drops it).
    */
-  send(m: OutgoingMessage, o?: { priority?: Priority; idempotencyKey?: string; deadline?: Date }): EnqueueResult;
+  send(m: OutgoingMessage, o?: { priority?: Priority; idempotencyKey?: string; deadline?: Date; cleared?: MainClearance }): EnqueueResult;
   log: Pick<Logger, "info" | "warn" | "error">;
   /** When this run follows an approval: the Zalo id of the person who approved it. */
   approvedBy?: string;
@@ -55,6 +57,11 @@ export type ActionDef<A> = {
   describeVi?: (a: A, view: ActionView) => string;
   /** The same in English (the outbox shows the approver's language). */
   describeEn?: (a: A, view: ActionView) => string;
+  /**
+   * What the approver's "sửa: …" makes of the arguments: the old approval closes and a new one opens for the result. Only
+   * for an action that sends a text the approver was shown; without it "sửa: …" is answered with how to approve or refuse.
+   */
+  revise?: (a: A, edit: string) => A;
   /** A step of a larger command: never offered to the intent resolver or the help text, reachable only through the command bus. */
   internal?: boolean;
   /** Offered to the intent resolver only when the message is addressed to the bot or comes from someone with a role. */

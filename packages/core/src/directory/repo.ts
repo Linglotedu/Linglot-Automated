@@ -66,6 +66,21 @@ export class DirectoryRepo {
       .all() as GroupRow[];
   }
 
+  voice(zaloId: string): { subject_id: string; voice: number; set_by: string; set_at: string } | undefined {
+    return this.db.prepare("SELECT subject_id, voice, set_by, set_at FROM dir_group_voice WHERE group_zalo_id = ?").get(zaloId) as
+      | { subject_id: string; voice: number; set_by: string; set_at: string }
+      | undefined;
+  }
+
+  writeVoice(zaloId: string, subjectId: string, on: boolean, by: string, at: string): void {
+    this.db
+      .prepare(
+        `INSERT INTO dir_group_voice (group_zalo_id, subject_id, voice, set_by, set_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(group_zalo_id) DO UPDATE SET subject_id = excluded.subject_id, voice = excluded.voice, set_by = excluded.set_by, set_at = excluded.set_at`,
+      )
+      .run(zaloId, subjectId, on ? 1 : 0, by, at);
+  }
+
   member(groupZaloId: string, personZaloId: string): MemberRow | undefined {
     return this.db
       .prepare("SELECT * FROM dir_members WHERE group_zalo_id = ? AND person_zalo_id = ?")

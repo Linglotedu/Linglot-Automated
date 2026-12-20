@@ -3,6 +3,7 @@ import type { Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
 import type { MessageRef, OutgoingMessage, SentRef, ThreadKind } from "../channel/channel.js";
 import type { SettingsRegistry } from "../settings/settings.js";
+import { REFUSAL_TEXT, type MainClearance, type Refusal } from "./gate.js";
 import type { OutboxSettings } from "./settings.js";
 import { composeParts, langOf, type LangAudience } from "../i18n/lang.js";
 import { fillPersona, personaOf, type ToneAudience } from "../i18n/persona.js";
@@ -34,10 +35,21 @@ export type EnqueueOptions = {
    * by staff; in a direct message the reader is the thread's person (their own title, if set, is used).
    */
   reader?: { audience?: ToneAudience; zaloId?: string };
+  /**
+   * Why this post to a class's main group needs no approval now. Without it the post is put to the management first and
+   * sent only once they approve (see `gate.ts`).
+   */
+  cleared?: MainClearance;
 };
 
 /** `partIds`: every part of a message split for length (M13), in order, when this call stored them; `id` is the first. */
-export type EnqueueResult = { id: string; duplicate: boolean; dropped: boolean; partIds?: string[] };
+export type EnqueueResult = {
+  id: string; duplicate: boolean; dropped: boolean; partIds?: string[];
+  /** Not taken, and why (`gate.ts`): kept in the outbox as skipped with the reason. The key is not used up, so it can be sent once the reason is gone. */
+  refused?: Refusal;
+  /** A main-group post now waiting for the management's approval; nothing is queued yet. */
+  held?: boolean;
+};
 
 export type OutboxItem = {
   id: string;
@@ -114,8 +126,22 @@ export class Outbox {
        * thread it does not know, the family's language applies.
        */
       audienceOf?: (threadId: string, threadKind: OutgoingMessage["threadKind"]) => LangAudience | undefined;
+      /** The rules on where the account may write (`refusalOf`). Without it every thread is open (a test wiring parts of the core). */
+      refusalOf?: (m: Pick<OutgoingMessage, "threadId" | "threadKind">, cleared: string | undefined) => Refusal | undefined;
+      /** Told about every refused message, so that nothing is refused in silence. */
+      onRefused?: (r: { threadId: string; feature: string; refused: Refusal }) => void;
     },
   ) {}
+
+  private holdMain: ((m: OutgoingMessage, o: EnqueueOptions) => boolean) | undefined;
+
+  /**
+   * Who asks the management about a main-group post without a clearance (the pack): true when it took the message (asked
+   * now or before), and it then sends the message itself, with the approval as its clearance.
+   */
+  onMainPost(fn: (m: OutgoingMessage, o: EnqueueOptions) => boolean): void {
+    this.holdMain = fn;
+  }
 
   /**
    * Queues a message. The same idempotency key twice gives one row (`duplicate: true`).
@@ -146,6 +172,24 @@ export class Outbox {
     const mode = o.forceDraft && configured !== "off" ? "shadow" : configured;
     if (mode === "off") return { id: "", duplicate: false, dropped: true };
     const state = mode === "shadow" ? "draft" : "queued";
+    // A draft goes nowhere, so the rules on where the account may write hold back real sends only.
+    const refused = state === "queued" ? this.deps.refusalOf?.(m, o.cleared) : undefined;
+    if (refused === "needs-approval" && purpose === "message" && this.holdMain?.(m, o) === true) return { id: "", duplicate: false, dropped: false, held: true };
+    // A reaction says nothing: in a main group it needs no approval.
+    if (refused !== undefined && !(refused === "needs-approval" && purpose === "reaction")) {
+      const at = this.deps.clock.now().toISOString();
+      this.db
+        .prepare(
+          `INSERT OR IGNORE INTO outbox (id, thread_id, thread_kind, purpose, message_json, reaction_json, priority, idempotency_key, part_group, part_index, feature, correlation_id, state, reason, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, 'skipped', ?, ?, ?)`,
+        )
+        .run(
+          randomUUID(), m.threadId, m.threadKind, purpose, JSON.stringify(m), o.reaction ? JSON.stringify(o.reaction) : null, o.priority, `refused:${refused}:${o.idempotencyKey}`, `refused:${o.idempotencyKey}`,
+          o.feature, o.correlationId, REFUSAL_TEXT[refused].reason, at, at,
+        );
+      this.deps.onRefused?.({ threadId: m.threadId, feature: o.feature, refused });
+      return { id: "", duplicate: false, dropped: true, refused };
+    }
     if (state === "draft") {
       const draft = this.db
         .prepare("SELECT id FROM outbox WHERE idempotency_key IN (?, ?) AND state = 'draft' ORDER BY seq LIMIT 1")
@@ -213,6 +257,18 @@ export class Outbox {
          WHERE thread_id = ? AND substr(idempotency_key, 1, length(?)) = ? AND state IN ('queued', 'draft')`,
       )
       .run(reason, this.deps.clock.now().toISOString(), threadId, keyPrefix, keyPrefix).changes;
+    if (changed > 0) {
+      this.notify();
+      this.notifyFinished();
+    }
+    return changed;
+  }
+
+  /** Cancels what one feature's sends of one correlation still have waiting (a command taken back). Returns how many messages. */
+  cancelCorrelation(correlationId: string, feature: string, reason: string): number {
+    const changed = this.db
+      .prepare("UPDATE outbox SET state = 'cancelled', reason = ?, updated_at = ? WHERE correlation_id = ? AND feature = ? AND state = 'queued'")
+      .run(reason, this.deps.clock.now().toISOString(), correlationId, feature).changes;
     if (changed > 0) {
       this.notify();
       this.notifyFinished();

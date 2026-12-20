@@ -14,6 +14,7 @@ import type { FamilyCheckInput } from "../conversation/turn.js";
 import type { Db } from "../db/database.js";
 import type { Migration } from "../db/migrate.js";
 import type { Directory } from "../directory/directory.js";
+import type { MainClearance } from "../outbox/gate.js";
 import type { MediaPort } from "../media/store.js";
 import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
@@ -100,8 +101,11 @@ export type Platform = {
 
 export type FeatureCtx<S = unknown> = {
   feature: string;
-  /** Queues a message through the outbox under this feature (shadow mode stores a draft). */
-  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date }): EnqueueResult;
+  /**
+   * Queues a message through the outbox under this feature (shadow mode stores a draft). To a class's main group it goes
+   * only with `cleared` (one of the posts the centre allows); without it the management is asked first.
+   */
+  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date; cleared?: MainClearance }): EnqueueResult;
   /**
    * Queues a reaction (an emoji on a message) through the outbox under this feature, like `send`: in shadow it is a draft
    * that never reaches Zalo, off drops it, and the same key reacts once.

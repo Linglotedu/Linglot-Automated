@@ -74,7 +74,8 @@ function overrideNotices(ctx: PageCtx): Safe {
   const { t } = ctx;
   const { settings } = ctx.deps.bot.services;
   const hidden = settings.hiddenDefaults();
-  const problems = settings.validateOverrides();
+  // A setting or feature this version no longer has is ignored by the bot and needs nobody.
+  const problems = settings.validateOverrides().filter((x) => x.problem !== "unknown-scope" && x.problem !== "unknown-path");
   return html`${problems.map((x) => html`<div class="light bad"><span class="mark">✖</span><div>${t({ vi: x.messageVi, en: x.messageEn })}</div></div>`)}
 ${hidden.map((h) => html`<div class="light warn"><span class="mark">⚠</span><div>${t(S.newDefault(nameOf(ctx, h.scope, h.path), h.classId || undefined, JSON.stringify(h.default), JSON.stringify(h.override)))}</div></div>`)}`;
 }
@@ -269,8 +270,10 @@ export async function controlMembers(ctx: PageCtx): Promise<{ people: Person[]; 
 }
 
 /** Everyone who holds the management role (bql), whether or not they are in the control group. */
-export function bqlHolders(ctx: PageCtx): string[] {
-  return (ctx.deps.bot.services.db.prepare("SELECT DISTINCT person_zalo_id AS id FROM dir_roles WHERE role = 'bql' ORDER BY person_zalo_id").all() as { id: string }[]).map((r) => r.id);
+export const bqlHolders = (ctx: PageCtx): string[] => holdersOf(ctx, "bql");
+
+function holdersOf(ctx: PageCtx, role: string): string[] {
+  return (ctx.deps.bot.services.db.prepare("SELECT DISTINCT person_zalo_id AS id FROM dir_roles WHERE role = ? ORDER BY person_zalo_id").all(role) as { id: string }[]).map((r) => r.id);
 }
 
 /** The name a person last wrote under, from the archive; their id when the bot never saw them write. */
@@ -310,15 +313,16 @@ async function peopleSection(ctx: PageCtx): Promise<Safe> {
 ${holders.length === 0 ? html`<p class="fix">${t(PICK.noManagement)}</p>` : ""}
 ${m.error ? html`<p class="fix">${t(m.error)}</p>` : ""}
 <form method="post" action="/cai-dat/nguoi">${hiddenCsrf(ctx.csrf)}
-<table><tr><th>${t(S.colName)}</th><th>${t(S.colManagement)}</th></tr>
-${m.people.map((x) => html`<tr><td>${x.name}<input type="hidden" name="member" value="${x.id}"></td><td><label><input type="checkbox" name="bql" value="${x.id}"${directory.hasRole(x.id, "bql") ? " checked" : ""}> ${t(S.isManagement)}</label></td></tr>`)}
-${strays.length === 0 ? "" : html`<tr><td colspan="2"><small>${t(PICK.holdersIntro)}</small></td></tr>${strayRows}`}
+<table><tr><th>${t(S.colName)}</th><th>${t(S.colManagement)}</th><th>${t(S.colOwner)}</th></tr>
+${m.people.map((x) => html`<tr><td>${x.name}<input type="hidden" name="member" value="${x.id}"></td><td><label><input type="checkbox" name="bql" value="${x.id}"${directory.hasRole(x.id, "bql") ? " checked" : ""}> ${t(S.isManagement)}</label></td>
+<td><label><input type="radio" name="owner" value="${x.id}"${directory.hasRole(x.id, "owner") ? " checked" : ""}> ${t(S.isOwner)}</label></td></tr>`)}
+${strays.length === 0 ? "" : html`<tr><td colspan="3"><small>${t(PICK.holdersIntro)}</small></td></tr>${strayRows}`}
 </table><button type="submit">${t(S.saveRoles)}</button></form></div>
 ${adminBlock}`;
 }
 
-/** Kinds of group with parents or students in them: never the control or the test group. */
-const FAMILY_KINDS = new Set(["main", "private", "one_to_one"]);
+/** Kinds of group that belong to a class (its families, its teachers): never the control or the test group. */
+const FAMILY_KINDS = new Set(["main", "private", "one_to_one", "teachers"]);
 /**
  * What the bot takes a group to be: the directory's kind, or, while the directory does not know the group yet (before
  * the first group sync), what the pack's name rules read its name as ("chưa rõ loại" when neither knows).
@@ -598,19 +602,30 @@ export async function saveRoles(ctx: PageCtx): Promise<number> {
   const allowed = new Set(m.people.map((x) => x.id));
   const ticked = new Set(ctx.form.getAll("bql"));
   const { directory } = ctx.deps.bot.services;
+  const dropManagement = (id: string): void => {
+    directory.revokeRole(id, "bql");
+    directory.revokeRole(id, "owner");
+  };
   let changed = 0;
   for (const id of shown) {
     if (!allowed.has(id)) continue;
     const want = ticked.has(id);
     if (want === directory.hasRole(id, "bql")) continue;
     if (want) directory.grantRole(id, "bql");
-    else directory.revokeRole(id, "bql");
+    else dropManagement(id);
     changed++;
   }
   // A holder outside the control group can only lose the role here.
   for (const id of new Set(ctx.form.getAll("holder"))) {
     if (allowed.has(id) || ticked.has(id) || !directory.hasRole(id, "bql")) continue;
-    directory.revokeRole(id, "bql");
+    dropManagement(id);
+    changed++;
+  }
+  // The owner (one person, also management): their answer counts when two people answer an approval differently.
+  const owner = ctx.form.get("owner");
+  if (owner !== null && allowed.has(owner) && ticked.has(owner) && !directory.hasRole(owner, "owner")) {
+    for (const id of holdersOf(ctx, "owner")) directory.revokeRole(id, "owner");
+    directory.grantRole(owner, "owner");
     changed++;
   }
   return changed;

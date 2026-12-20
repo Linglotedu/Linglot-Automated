@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, type Bi } from "@linglot/core";
+import { biMessage, defineAction, type Bi, type Requester } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
+import { addGroups, dropGroup, familiesTold, setGroup } from "./groups.js";
 import { applyRosterRows, controlRoom, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -116,4 +117,89 @@ export const applyRosterAction = defineAction({
   },
 });
 
-export const registryActions = [syncAction, listUnmatchedAction, importRosterAction, applyRosterAction];
+/** Only cô Hà, cô Hiền and Tri say which groups Vinh works in and which families were told. */
+const MANAGEMENT = ["role:bql", "role:admin"] as const;
+const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
+const IN_TRIAL: Bi = { vi: "Sổ nhóm đang ở chế độ thử nên {{me}} chưa ghi nhận được ạ.", en: "The group registry is in trial mode, so I could not record this." };
+
+export const addGroupsAction = defineAction({
+  id: "registry.addGroups",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Cho Vinh làm việc trong các nhóm của một lớp, hoặc trong một nhóm: xác nhận nhóm chính, nhóm giáo viên (GV B1.9) và các nhóm riêng đúng là của lớp đó. classId: mã lớp, để thêm mọi nhóm của lớp; name: tên một nhóm, nguyên văn (khi chỉ thêm một nhóm).",
+    en: "Lets Vinh work in a class's groups, or in one group: confirms that the main group, the teacher group (GV B1.9) and the private groups are that class's. classId: the class code, for all its groups; name: one group's name word for word (to add just that one).",
+  },
+  examples: [{ vi: "thêm nhóm lớp B1.9 giúp cô", en: "add the groups of B1.9" }, { vi: "thêm nhóm B1.9 Nguyễn An", en: "add the group B1.9 Nguyễn An" }],
+  grounded: ["classId"],
+  verbatim: ["name"],
+  reach: "multi",
+  args: z.object({ classId: zClassId.optional(), name: z.string().min(1).max(200).optional(), nonce }),
+  permission: [...MANAGEMENT],
+  // The person who may approve is the one who says it, and it is undone by one sentence ("bỏ nhóm …"): nobody else is asked.
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  async run(actx, a) {
+    if (actx.mode === "shadow") return biMessage(IN_TRIAL);
+    return biMessage(await addGroups(needCtx(actx), { ...(a.classId !== undefined ? { classId: a.classId } : {}), ...(a.name !== undefined ? { name: a.name } : {}) }, byOf(actx.requester)));
+  },
+});
+
+export const dropGroupAction = defineAction({
+  id: "registry.dropGroup",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Vinh thôi làm việc trong một nhóm Zalo (học sinh nghỉ, nhóm thừa). name: tên nhóm, nguyên văn.",
+    en: "Vinh stops working in one Zalo group (a student left, a spare group). name: the group's name, word for word.",
+  },
+  examples: [{ vi: "bỏ nhóm B1.9 Nguyễn An, em ấy nghỉ rồi", en: "remove the group B1.9 Nguyễn An" }],
+  verbatim: ["name"],
+  reach: "multi",
+  args: z.object({ name: z.string().min(1).max(200), nonce }),
+  permission: [...MANAGEMENT],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run: (actx, a) => Promise.resolve(biMessage(actx.mode === "shadow" ? IN_TRIAL : dropGroup(needCtx(actx), a.name, byOf(actx.requester)))),
+});
+
+export const setGroupAction = defineAction({
+  id: "registry.setGroup",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Nói một nhóm Zalo là nhóm chính hay nhóm giáo viên của lớp nào, khi tên nhóm không nói rõ. name: tên nhóm, nguyên văn; kind: main hoặc teachers; classId: mã lớp.",
+    en: "Says that a Zalo group is the main group or the teacher group of a class, when its name does not. name: the group's name, word for word; kind: main or teachers; classId: the class code.",
+  },
+  examples: [{ vi: "nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9", en: "the group Cô Lan và Vinh is the teacher group of B1.9" }],
+  grounded: ["classId"],
+  verbatim: ["name"],
+  reach: "multi",
+  args: z.object({ name: z.string().min(1).max(200), kind: z.enum(["main", "teachers"]), classId: zClassId, nonce }),
+  permission: [...MANAGEMENT],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run: (actx, a) => Promise.resolve(biMessage(actx.mode === "shadow" ? IN_TRIAL : setGroup(needCtx(actx), a, byOf(actx.requester)))),
+});
+
+export const familyToldAction = defineAction({
+  id: "family.told",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Cô báo đã trao đổi với gia đình về Vinh, nên Vinh bắt đầu nhắn trong nhóm riêng của gia đình đó (on true), hoặc bảo Vinh thôi nhắn (on false). classId: mã lớp; students: tên các học sinh, nguyên văn; bỏ trống students khi nói cả lớp.",
+    en: "The management says the family was told about Vinh, so he starts writing in that family's private group (on true), or tells him to stop (on false). classId: the class code; students: the students' names, word for word; leave students out for the whole class.",
+  },
+  examples: [
+    { vi: "đã trao đổi với nhà Minh lớp B1.9", en: "the family of Minh in B1.9 has been told" },
+    { vi: "chị nói chuyện với phụ huynh cả lớp B1.9 rồi nhé", en: "all the families of B1.9 have been told" },
+  ],
+  grounded: ["classId"],
+  reach: "multi",
+  args: z.object({ classId: zClassId, students: z.array(z.string().min(1).max(100)).max(40).optional(), on: z.boolean().default(true), nonce }),
+  permission: [...MANAGEMENT],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run: (actx, a) =>
+    Promise.resolve(
+      biMessage(actx.mode === "shadow" ? IN_TRIAL : familiesTold(needCtx(actx), { classId: a.classId, on: a.on, ...(a.students !== undefined && a.students.length > 0 ? { students: a.students } : {}) }, byOf(actx.requester))),
+    ),
+});
+
+export const registryActions = [syncAction, listUnmatchedAction, importRosterAction, applyRosterAction, addGroupsAction, dropGroupAction, setGroupAction, familyToldAction];

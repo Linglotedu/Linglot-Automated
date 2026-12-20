@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
-import { GradingStore, GvRotation, type GradedPage, type NewGrading } from "./gradings.js";
+import { GradingStore, type GradedPage, type NewGrading } from "./gradings.js";
 import { AnswerKeyStore, type KeyItem } from "./keys.js";
 import { scoreItems, type AnswerKey, type ExtractedAnswer } from "./scoring.js";
 
@@ -161,16 +161,3 @@ describe("GradingStore", () => {
   });
 });
 
-describe("GvRotation", () => {
-  it("reads the week's rotation student, filled by another feature", () => {
-    const t = domainDb();
-    try {
-      const rotation = new GvRotation(t.db);
-      expect(rotation.studentOf("B2.2", "2026-W52")).toBeUndefined();
-      t.db.prepare("INSERT INTO p_linglot_rotation (class_id, iso_week, student_id, set_by, set_at) VALUES ('B2.2', '2026-W52', 'st-an', 'bot', '2026-12-21T01:00:00Z')").run();
-      expect(rotation.studentOf("B2.2", "2026-W52")).toBe("st-an");
-    } finally {
-      t.close();
-    }
-  });
-});

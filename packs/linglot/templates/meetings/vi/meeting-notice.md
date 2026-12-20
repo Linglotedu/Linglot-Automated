@@ -1,1 +1,0 @@
-Thông báo họp chuyên môn {{day}} {{date}} lúc {{time}}. GV và TA cùng tham gia nhé (Điều 5). Ai không tham gia được hoặc đến muộn thì nhắn xin phép trước {{time}}, nhắn riêng cho {{me}} hoặc cho ban quản lý.

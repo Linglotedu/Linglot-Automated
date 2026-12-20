@@ -32,7 +32,7 @@ async function start(settings: Record<string, unknown> = {}, mode: "auto" | "sha
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 21, 10, 0),
     modes: { [FEATURE]: mode },
-    settings: { "pipeline.familyReplies": true, ...settings },
+    settings: settings,
   });
   const d = tb.bot.services.directory;
   const at = tb.clock.now();
@@ -68,6 +68,7 @@ async function start(settings: Record<string, unknown> = {}, mode: "auto" | "sha
     description: { vi: "Nhắc bạn trong nhóm này nộp bài", en: "Remind the student of this thread" }, idempotencyKey: () => `r:${Math.random()}`,
     run: () => Promise.resolve({ messageVi: "Minh ơi, em còn thiếu K12 tuần này nhé.", messageEn: "Minh, K12 is still missing this week." }),
   }));
+  tb.familiesOn();
   return tb;
 }
 
@@ -149,7 +150,8 @@ describe("family tools in a family's private group", () => {
   });
 
   it("stay quiet while the family switch is off", async () => {
-    const t = await start({ "pipeline.familyReplies": false });
+    const t = await start();
+    t.bot.services.directory.setVoice(PG, false, "test");
     t.ai.reply(hears(/thieu bai/), calls("fam.status"));
     await t.say(PG, PARENT, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
     await t.run(15 * 60_000);
@@ -176,7 +178,7 @@ describe("family tools in a family's private group", () => {
 });
 
 describe("family tools in a class main group", () => {
-  it("answer class facts (classWide) when tagged, and leave one child's facts in silence", async () => {
+  it("answer nothing: posts there are the management's to approve", async () => {
     const t = await start();
     t.ai.reply(hears(/hoc gi/), calls("fam.week"));
     t.ai.reply(hears(/thieu bai/), calls("fam.status"));
@@ -185,7 +187,7 @@ describe("family tools in a class main group", () => {
     await t.say(MG, PARENT, "tuần này các con học gì ạ");
     await t.run(15 * 60_000);
     await t.flush();
-    expect(textsTo(t, MG)).toEqual(["Dạ tuần này lớp học Unit 5 ạ."]);
+    expect(textsTo(t, MG)).toEqual([]);
   });
 });
 

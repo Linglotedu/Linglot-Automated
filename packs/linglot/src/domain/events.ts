@@ -29,11 +29,14 @@ export const LINGLOT_EVENTS = [
   "flag.closed",
   "lapse.decided",
   "note.saved",
+  "stats.friday",
+  "child.back",
 ] as const satisfies readonly (keyof LinglotEvents)[];
 
 export type LinglotEventName = (typeof LINGLOT_EVENTS)[number];
 
-export type AssignmentKind = "workbook" | "k12" | "shadowing" | "summary" | "notebook" | "supplementary" | "test";
+/** `workbook_fix`, `writing_fix`: the books a student copies the corrected Workbook and the corrected writing into. */
+export type AssignmentKind = "workbook" | "k12" | "shadowing" | "summary" | "notebook" | "workbook_fix" | "writing_fix" | "supplementary" | "test";
 
 export type NoticeKind = "absence" | "excuse" | "extension" | "dispute" | "question" | "lead";
 
@@ -73,7 +76,7 @@ export type LinglotEvents = {
   "score.recorded": { classId: string; isoWeek: string; studentId: string; kind: AssignmentKind; source: string; level?: string; value?: number };
   /** A family member (or a stranger, kind "lead") told Vinh something a person must know. */
   "notice.added": { id: string; kind: NoticeKind; threadId: string; studentId?: string; classId?: string };
-  /** The week of a class closed (Sunday 21:00): later work counts in a later week. */
+  /** The week of a class closed (Sunday 20:00): later work counts in a later week. */
   "week.closed": { classId: string; isoWeek: string; at: Date };
   /** The week's stats reached the main group; `by` approved them. */
   "stats.posted": { classId: string; isoWeek: string; by: string; at: Date };
@@ -102,6 +105,10 @@ export type LinglotEvents = {
   "flag.closed": { flagId: string; studentId: string; classId: string; type: string; by: string; reason: string };
   /** BQL confirmed or dismissed a lapse fact. */
   "lapse.decided": { factId: string; decision: "confirmed" | "dismissed"; by: string };
+  /** The Friday table of a class is done (posted, or there was none to post): each child's list of missing work may go out. */
+  "stats.friday": { classId: string; isoWeek: string; at: Date };
+  /** A teacher said a sick student is back in class: their homework is asked for again. */
+  "child.back": { studentId: string; classId: string; by: string; at: Date };
   /** A knowledge note was stored. */
   "note.saved": { noteId: number; audience: "family" | "staff"; classId?: string; level?: string; by: string };
 };

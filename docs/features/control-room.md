@@ -89,7 +89,7 @@ Từ Giai đoạn 1 tin còn thêm các mục sau, mục nào trống thì khôn
 - **Việc bị bỏ qua khi máy tắt**: các bước đã quá giờ lúc bot đang tắt nên bot không làm muộn (ví dụ nhắc hạn nộp bài thứ Bảy). Tìm lại tới 3 ngày và mỗi bước chỉ báo một lần.
 - **Bảng tính**: bản nháp ghi bảng tính của hôm qua và các lần ghi chờ hơn 1 giờ chưa được.
 - **Chưa nhắn riêng được**: nhân viên mà bot chưa nhắn riêng được (xem tính năng `staff`).
-- **Họp hôm qua chưa có điểm danh**: buổi họp hôm qua đã mời mà chưa có ai nhập điểm danh.
+- **Lớp chưa có nhóm giáo viên được xác nhận**: tin cho các lớp này đang đi riêng tới giáo viên chính.
 - **Tin phụ huynh chờ quá lâu hôm qua**: theo lớp và GV, số tin hỏi của gia đình mà hôm qua không ai trả lời kịp nên Vinh đã chuyển cho thầy cô (xem tính năng `handoff`). Chỉ là số, không nhận xét.
 - **Bài nộp muộn hôm qua**: theo lớp, mỗi bài nộp muộn nhận được hôm qua (tên học viên, loại bài, giờ nhận) kèm lý do gia đình đã báo trong 3 ngày trước đó (lời của gia đình, cắt ngắn), hoặc "chưa có lý do". Để GV quyết định có tính đúng hạn không (`submission.mark`); Vinh không tự quyết (xem tính năng `class-insight`). English: "Late homework received yesterday".
 
@@ -120,3 +120,15 @@ Chưa chọn nhóm điều hành hoặc nhóm thử nghiệm: bot không gửi t
 ## Cài đặt
 
 Phạm vi `control-room`: `digestAt` 07:30, `broadcastTargets` `test-only`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`. Trên một máy, sửa ở Bảng điều khiển, mục Cài đặt, phần “Sửa cài đặt” (dòng gập “Phòng điều khiển”: giờ gửi tin sửa được; nơi gửi thông báo chỉ xem, Tri đổi).
+
+## Tin vào nhóm chính phải được duyệt (BS-1 §4)
+
+Ba tin Vinh tự gửi vào nhóm chính: nhắc lịch học trước 30 phút, bảng thứ Sáu, bảng thứ Hai (đã duyệt). Mọi tin khác, từ tính năng nào cũng vậy, được giữ lại và đưa vào nhóm điều hành (thao tác `operations.post`): nêu nhóm nhận và **nguyên văn** tin. Cô Hà hoặc cô Hiền trả lời:
+
+- "duyệt": gửi đúng tin đó, một lần. Trong nhóm, một chữ "duyệt" hay "không" là đủ khi chỉ có một yêu cầu đang chờ; có từ hai yêu cầu thì ghi mã hoặc trích tin. "ok" một mình không tính.
+- "sửa: …": tin mới (hoặc "sửa: đổi X thành Y", "sửa: bỏ X"); Vinh đưa bản mới lên để duyệt lại.
+- "không": không gửi.
+
+Không ai trả lời trong 24 giờ: không gửi. Hai người trả lời khác nhau thì theo chủ trung tâm (đánh dấu ở Bảng điều khiển, "Người và vai trò"): tin còn chờ thì dừng lại, tin đã đi thì Vinh nói là không rút lại được.
+
+English: three posts go to a class's main group without asking (the 30-minute lesson reminder, the Friday table, the approved Monday table). Any other one is held and put to the control group with the receiving group and the exact text; "duyệt", "sửa: …" (a new draft to approve) or "không". The owner's answer wins while the message still waits.

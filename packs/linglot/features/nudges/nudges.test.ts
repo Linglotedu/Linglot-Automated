@@ -34,7 +34,7 @@ type World = { t: TestBot; ids: Ids };
  */
 async function start(o: { mode?: Mode; at: Date }): Promise<World> {
   // Quiet hours as these scenarios were written: 21:30–07:00.
-  tb = await createTestBot({ pack: createLinglotPack(), start: o.at, modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000, settings: { "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00" } });
+  tb = await createTestBot({ approveMainPosts: true, pack: createLinglotPack(), start: o.at, modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000, settings: { "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00" } });
   const t = tb;
   const db = t.bot.services.db;
   const d = t.bot.services.directory;
@@ -69,6 +69,7 @@ async function start(o: { mode?: Mode; at: Date }): Promise<World> {
   got(an, workbook, 2);
   got(minh, workbook, 3);
   new Families({ db, clock: t.clock, directory: d }).pause(ha, vnDate(2026, 12, 28, 0, 0), GV, "test");
+  t.familiesOn();
   return { t, ids };
 }
 

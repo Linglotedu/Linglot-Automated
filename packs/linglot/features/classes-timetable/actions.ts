@@ -1,10 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, type ActionCtx, type ActionDef, type ActionResult, type Bi } from "@linglot/core";
+import { biMessage, defineAction, foldVi, type ActionCtx, type ActionDef, type ActionResult, type Bi } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import {
-  byOf, dateText, ensureClass, FEATURE_ID, mayAsk, needCtx, OPS, prepare, previewOf, readRule, readWithAi, regenerate, sessionsBetweenDays, sessionsOn, settingsOf, showText, submit, tellApplied, todayOf,
+  byOf, dateText, ensureClass, FEATURE_ID, findStaff, mayAsk, needCtx, OPS, prepare, previewOf, readRule, readWithAi, regenerate, sessionsBetweenDays, sessionsOn, settingsOf, showText, submit, tellApplied, todayOf,
   typeThis, wasAddressed, zDate, zSlot, type ChangeAction, type Ctx, type Op,
 } from "./engine.js";
 
@@ -104,23 +104,59 @@ export const setStartDateAction = changeAction({
   },
 });
 
-export const setGvAction = changeAction({
-  id: "class.setGv",
-  args: z.object({ classId: zClassId, zaloId: z.string().min(1).max(100), name: z.string().max(100).optional(), foundIn: z.string().max(200).optional(), nonce }),
-  apply(ctx, actx, a) {
-    ensureClass(ctx, a.classId, byOf(actx.requester));
-    ctx.pack.classes.upsert(a.classId, { gvId: a.zaloId }, byOf(actx.requester));
-    return [];
-  },
-});
+/** "cô Lan" → the title and the name; "Lan" → no title. */
+const TITLE = /^(cô|thầy|anh|chị)\s+(.+)$/iu;
 
-export const setTaAction = changeAction({
-  id: "class.setTa",
-  args: z.object({ classId: zClassId, ta: z.string().min(1).max(100), name: z.string().max(100).optional(), foundIn: z.string().max(200).optional(), nonce }),
-  apply(ctx, actx, a) {
-    ensureClass(ctx, a.classId, byOf(actx.requester));
-    ctx.pack.classes.upsert(a.classId, { ta: a.ta }, byOf(actx.requester));
-    return [];
+/**
+ * "Lớp B1.7: GV chính cô A, trợ giảng cô B", from cô Hà or cô Hiền (requirements §3): carried out at once and read back, with
+ * the Zalo account each name was matched to, and it wins over any guess. Saying it again with other names changes it. A name
+ * that fits nobody, or two people, changes nothing for that role.
+ */
+export const assignAction = defineAction({
+  id: "class.assign",
+  feature: FEATURE_ID,
+  internal: true,
+  reach: "class",
+  args: z.object({ classId: zClassId, gv: z.string().min(1).max(100).optional(), ta: z.string().min(1).max(100).optional(), nonce }),
+  permission: [...PERMISSION],
+  scope: (a) => a.classId,
+  // The management's own word, undone by saying it again: nobody else is asked to approve it.
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  async run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    if (actx.mode === "shadow") {
+      return biMessage({ vi: `(Chế độ thử) {{Me}} chưa ghi phân công lớp ${a.classId}; bật tính năng “Lịch học các lớp” rồi {{you}} nhắn lại nhé.`, en: `(Trial mode) I did not record who teaches ${a.classId}; switch on “Class timetables”, then say it again.` });
+    }
+    const by = byOf(actx.requester);
+    const said: Bi[] = [];
+    const problems: Bi[] = [];
+    const before = ctx.pack.classes.get(a.classId);
+    for (const [role, typed] of [["gv", a.gv], ["ta", a.ta]] as const) {
+      if (typed === undefined) continue;
+      const label: Bi = role === "gv" ? { vi: "GV chính", en: "main teacher" } : { vi: "trợ giảng", en: "assistant" };
+      if (role === "ta" && ["bot", "vinh"].includes(foldVi(typed))) {
+        ensureClass(ctx, a.classId, by);
+        ctx.pack.classes.upsert(a.classId, { ta: "bot" }, by);
+        said.push({ vi: `${label.vi} là {{me}}`, en: `${label.en}: me` });
+        continue;
+      }
+      const t = TITLE.exec(typed.normalize("NFC"));
+      const who = await findStaff(ctx, a.classId, typed);
+      if (!who.ok) {
+        problems.push(who.reply);
+        continue;
+      }
+      ensureClass(ctx, a.classId, by);
+      ctx.pack.classes.upsert(a.classId, role === "gv" ? { gvId: who.id } : { ta: who.id }, by);
+      ctx.pack.people.setName(who.id, t?.[2] ?? typed, t?.[1]?.toLocaleLowerCase("vi"), by);
+      const was = role === "gv" ? before?.gvId : before?.ta;
+      const changed = was !== undefined && was !== "bot" && was !== who.id;
+      said.push({ vi: `${label.vi} là ${typed} (Zalo “${who.name}”)${changed ? ", thay người cũ" : ""}`, en: `${label.en}: ${typed} (Zalo “${who.name}”)${changed ? ", replacing the previous one" : ""}` });
+    }
+    const vi = [...(said.length > 0 ? [`Dạ {{me}} ghi lớp ${a.classId}: ${said.map((s) => s.vi).join("; ")} ạ.`] : []), ...problems.map((p) => p.vi)];
+    const en = [...(said.length > 0 ? [`Noted for ${a.classId}: ${said.map((s) => s.en).join("; ")}.`] : []), ...problems.map((p) => p.en)];
+    return biMessage({ vi: vi.join(" "), en: en.join(" ") });
   },
 });
 
@@ -154,14 +190,14 @@ export const commandAction = defineAction({
   id: "class.command",
   feature: FEATURE_ID,
   description: {
-    vi: "Thay đổi một lớp (ban quản lý duyệt trước khi ghi): đổi lịch học (op slots), hủy một buổi (cancel), đợt nghỉ (break), ngày bắt đầu (start), GV (gv), TA (ta), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). classId: mã lớp như B1.7; text: câu của người hỏi, nguyên văn, có mã lớp.",
-    en: "Changes a class (the management approves before anything is written): new timetable (op slots), cancel one lesson (cancel), a break (break), start date (start), teacher (gv), TA (ta), class room link on Zoom or Google Meet (zoom), spreadsheet (sheet). classId: a class code such as B1.7; text: the person's own sentence, word for word, with the class code.",
+    vi: "Thay đổi một lớp. Ai là giáo viên chính, ai là trợ giảng của lớp (op gv): ghi ngay và đọc lại. Các việc khác ban quản lý duyệt trước khi ghi: đổi lịch học (op slots), hủy một buổi (cancel), đợt nghỉ (break), ngày bắt đầu (start), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). classId: mã lớp như B1.7; text: câu của người hỏi, nguyên văn, có mã lớp.",
+    en: "Changes a class. Who is its main teacher and who its assistant (op gv): recorded at once and read back. The management approves the rest before it is written: new timetable (op slots), cancel one lesson (cancel), a break (break), start date (start), class room link on Zoom or Google Meet (zoom), spreadsheet (sheet). classId: a class code such as B1.7; text: the person's own sentence, word for word, with the class code.",
   },
   examples: [
     { vi: "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé", en: "B2.2 has no class this Wednesday" },
     { vi: "lớp B1.7 từ tuần sau học thứ 3, 5 lúc 19h30", en: "B1.7 moves to Tue and Thu at 19:30 from next week" },
     { vi: "lớp B2.2 nghỉ Tết từ 24/1 đến 2/2", en: "B2.2 has a break from 24/1 to 2/2" },
-    { vi: "cô Lan dạy lớp B2.2 nhé, lớp B2.2 GV là cô Lan", en: "B2.2 teacher is Ms Lan" },
+    { vi: "Lớp B1.7: GV chính cô Lan, trợ giảng cô Mai", en: "B1.7 teacher is Ms Lan, assistant is Ms Mai" },
   ],
   verbatim: ["text"],
   grounded: ["classId"],
@@ -187,7 +223,7 @@ export const commandAction = defineAction({
       const again = mayAsk(ctx, actx.requester, req);
       if (again) return biMessage(again);
     }
-    const p = await prepare(ctx, req);
+    const p = prepare(ctx, req);
     if (!p.ok) return biMessage(p.reply);
     return submit(ctx, actx, p, a.nonce);
   },
@@ -219,7 +255,7 @@ export const freeformAction = defineAction({
     if (!wasAddressed(ctx, actx)) return {};
     const read = await readWithAi(ctx, a.text);
     if (!read.ok) return biMessage(read.reply);
-    const p = await prepare(ctx, read.req);
+    const p = prepare(ctx, read.req);
     if (!p.ok) return biMessage(p.reply);
     return submit(ctx, actx, p, a.nonce);
   },
@@ -250,6 +286,6 @@ export const showAction = defineAction({
 });
 
 export const timetableActions = [
-  commandAction, requestAction, freeformAction, showAction, setSlotsAction, cancelSessionAction, addBreakAction, setStartDateAction, setGvAction, setTaAction, setZoomLinkAction,
+  commandAction, requestAction, freeformAction, showAction, setSlotsAction, cancelSessionAction, addBreakAction, setStartDateAction, assignAction, setZoomLinkAction,
   setSheetAction,
 ];

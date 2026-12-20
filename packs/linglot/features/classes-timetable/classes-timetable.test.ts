@@ -332,13 +332,12 @@ describe("classes-timetable: who may ask", () => {
 });
 
 describe("classes-timetable: the teacher by name", () => {
-  it("finds the GV among the staff group's members and asks for approval", async () => {
+  it("finds the GV among the staff group's members, writes it down at once and reads it back with the Zalo name", async () => {
     const t = await start();
     await t.say(CONTROL, BQL, "lớp B2.2 GV là cô Trần Thị Mai");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("GV lớp B2.2: Trần Thị Mai") && x.includes("#A1"))).toBe(true);
-    await t.say(CONTROL, BQL, "#A1 ok");
-    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("GV chính") && x.includes("Trần Thị Mai"))).toBe(true);
+    expect(openAsks()).toBe(0);
     expect(classes(t).get("B2.2")?.gvId).toBe(GV_B17);
     expect(t.bot.services.directory.hasRole(GV_B17, "gv", "B2.2")).toBe(true);
     expect(t.bot.services.directory.hasRole(GV_B22, "gv", "B2.2")).toBe(false);
@@ -527,7 +526,7 @@ describe("classes-timetable: definition", () => {
   it("keeps its defaults in defaults.yaml with the rules they come from", () => {
     const yaml = loadDefaultsYaml(fileURLToPath(new URL("../../config/defaults.yaml", import.meta.url)));
     expect(yaml.values[FEATURE]).toEqual(TIMETABLE_DEFAULTS);
-    expect(TIMETABLE_DEFAULTS).toEqual({ generateAt: "00:05", horizonDays: 14, defaultDurationMin: 105, cycleLength: 26 });
+    expect(TIMETABLE_DEFAULTS).toEqual({ generateAt: "00:05", horizonDays: 14, defaultDurationMin: 105, cycleLength: 24, ownTab: "VINH", writePeopleTabs: false });
   });
 
   it("has additive migrations whose tables carry the right prefix", () => {
@@ -587,10 +586,7 @@ describe("classes-timetable: the teacher's name never resolves to a parent", () 
     t.channel.members.set("g-chinh-b2-2", [{ id: "ph-son-4242", displayName: "Lê Văn Sơn", isSelf: false }]);
     await t.say(CONTROL, BQL, "lớp B2.2 GV là thầy Lê Văn Sơn");
     await t.flush();
-    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x)) ?? "";
-    expect(preview).toContain(`…${GV_B22.slice(-4)}`);
-    expect(preview).toContain("GV LINGLOT ONLINE");
-    expect(preview).not.toContain("4242");
+    expect(classes(t).get("B2.2")?.gvId).toBe(GV_B22);
   });
 
   it("takes someone from a class group only when they already hold a staff role", async () => {
@@ -602,7 +598,7 @@ describe("classes-timetable: the teacher's name never resolves to a parent", () 
     t.bot.services.directory.grantRole("ta-hoa-7777", "ta", { classId: "B1.7" });
     await t.say(CONTROL, BQL, "lớp B2.2 TA là Đỗ Thu Hoa");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("…7777") && x.includes("B2.2 NHÓM CHÍNH"))).toBe(true);
+    expect(classes(t).get("B2.2")?.ta).toBe("ta-hoa-7777");
   });
 });
 

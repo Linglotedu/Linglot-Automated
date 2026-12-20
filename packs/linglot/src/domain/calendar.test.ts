@@ -128,11 +128,11 @@ describe("SessionCalendar", () => {
   });
 
   it("starts the count at the cycle offset and wraps at the cycle length", () => {
-    classes.upsert("B2.2", { cycleOffset: 24 }, "bql-1");
+    classes.upsert("B2.2", { cycleOffset: 22 }, "bql-1");
     cal.generate("B2.2", "2026-12-21", 28);
     expect(all().map((s) => [s.n, s.cycle])).toEqual([
-      [25, 1],
-      [26, 1],
+      [23, 1],
+      [24, 1],
       [1, 2],
       [2, 2],
     ]);

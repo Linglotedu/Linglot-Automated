@@ -6,7 +6,7 @@ import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter,
   openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, RuleIntentResolver, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
-  TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
+  TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
@@ -431,6 +431,22 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       clock, settings, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)),
       // The language of a message follows who reads the thread, derived the way the dispatcher derives it.
       audienceOf: (threadId, threadKind) => audienceOf(threadId, threadKind, { directory, pinned, staffRoles: () => settings.effective<OutboxSettings>("outbox").staffRoles }),
+      refusalOf: (m, cleared) => refusalOf(m, cleared, { directory, pinned }),
+      onRefused: ({ threadId, feature, refused }) => {
+        logger.warn({ threadId, feature, refused }, "a message was refused by the rules on where the account may write");
+        const name = directory.group(threadId)?.name ?? threadId;
+        const why = REFUSAL_TEXT[refused];
+        // One alert per reason (the alerts merge repeats by key): the groups are in the outbox with their reason.
+        void events.emit("alert.raised", {
+          // A family not told yet is the ordinary state before the owner's call, not a fault.
+          level: refused === "family-off" ? "info" : "warn",
+          key: `send-refused:${refused}`,
+          titleVi: "Có tin Vinh không được gửi vào nhóm",
+          detailVi: `Nhóm “${name}”: ${why.vi}. Tin đó không gửi. Nhắn trong nhóm điều hành (ví dụ “thêm nhóm lớp B1.9”, “đã trao đổi với nhà Minh lớp B1.9”).`,
+          titleEn: "A message was not allowed into a group",
+          detailEn: `Group “${name}”: ${why.en}. The message was not sent. Type in the control group (for example “add the groups of B1.9”, “the family of Minh in B1.9 has been told”).`,
+        });
+      },
     });
     const limiter = new Limiter(db, { settings, lastIncomingAt: (t) => archive.lastIncomingAt(t) });
     const allowList = testModeAllowList({ testMode: machine.testMode, testAllowList: machine.testAllowList, ...(machine.testGroupId !== undefined ? { testGroupId: machine.testGroupId } : {}) });
@@ -439,6 +455,8 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const dispatcher = new Dispatcher({
       outbox, limiter, channel, directory, archive, bus: events, settings, clock, random, pinned, logger,
       allowedThreads: () => allowList,
+      // The approval of a main-group post was checked when it was queued.
+      refusalOf: (m) => refusalOf(m, "queued", { directory, pinned }),
     });
     dispatcherRef = dispatcher;
     const broadcasts = new Broadcasts(db, { outbox, clock, settings, random, logger });
@@ -560,13 +578,14 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const capabilities = (c: { state: boolean }): string => {
       const loaded = new Set(features.loaded);
       const box = settings.effective<OutboxSettings>("outbox");
-      const family = settings.effective<PipelineSettings>("pipeline").familyReplies;
+      const told = directory.activeGroups().filter((g) => directory.voiceOn(g.zaloId)).length;
       return capabilitySheet({
         features: o.pack.features.filter((f) => loaded.has(f.id)).map((f) => ({ title: f.title.vi, ...(f.description ? { description: f.description.vi } : {}), mode: modes.get(f.id) })),
         ...(c.state ? { state: [
           ...(box.paused ? ["Đang DỪNG GỬI theo lệnh của quản lý: em chỉ nhắn được trong nhóm điều hành và tin riêng với nhân viên."] : []),
           ...(machine.testMode ? ["Đang chạy thử: em chỉ gửi được vào nhóm thử nghiệm."] : []),
-          family ? "Đã bật trả lời phụ huynh và học viên trong nhóm của họ." : "CHƯA bật trả lời phụ huynh và học viên: trong nhóm của họ em im lặng.",
+          told > 0 ? `Em nhắn được trong ${told} nhóm riêng mà quản lý báo đã trao đổi với gia đình; các nhóm riêng khác em im lặng.` : "CHƯA nhà nào được báo về em: trong mọi nhóm riêng em im lặng, đến khi quản lý nhắn “đã trao đổi với nhà … lớp …”.",
+          "Nhóm chính của lớp: em chỉ tự nhắc lịch học trước 30 phút và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác phải được quản lý duyệt trong nhóm điều hành. Nhóm GV LINGLOT ONLINE: em chỉ đọc.",
           ...(o.pack.conversation?.state?.(plugins.packServices(), clock.now()) ?? []),
         ] } : {}),
       });

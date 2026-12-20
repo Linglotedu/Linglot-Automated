@@ -12,7 +12,7 @@ import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
 import type { Tool } from "../conversation/tools.js";
 import type { Conversation, TurnInput, TurnOutcome } from "../conversation/turn.js";
-import { asksIfAutomated, hasContent, isSmallTalk, isYesAnswer, looksEnglish } from "../conversation/words.js";
+import { hasContent, isSmallTalk, isYesAnswer, looksEnglish } from "../conversation/words.js";
 import { humanTopic, type HumanTopic } from "./conduct.js";
 import { foldVi } from "../time/normalize-vi.js";
 import type { Requester } from "../commands/types.js";
@@ -29,13 +29,13 @@ import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
 import type { OutboxSettings } from "../outbox/settings.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import { vnParts } from "../time/vn-time.js";
-import { FAMILY_REPLY_KINDS, replyKindsOf, type ArchiveSettings, type PipelineSettings, type QaSettings } from "./settings.js";
+import { FAMILY_REPLY_KINDS, mayAnswerIn, type ArchiveSettings, type PipelineSettings, type QaSettings } from "./settings.js";
 import { leadingName, relevance, stripLeadingName, threadClassOf, type Pinned, type ThreadClass } from "./relevance.js";
 
 export type PipelineDeps = {
   archive: Pick<Archive, "record"> & Partial<Pick<Archive, "lastTypedByAccount" | "lastSentByAccount" | "recent">>;
   /** `memberRole` (optional): a person's role in a family group (parent, student), for the access table. */
-  directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf"> & Partial<Pick<Directory, "memberRole">>;
+  directory: Pick<Directory, "group" | "upsertGroup" | "setGroupActive" | "rolesOf"> & Partial<Pick<Directory, "memberRole" | "voiceOn">>;
   events: Pick<EventBus<CoreEvents>, "emit">;
   /** Answers an open ask before observers and intents see the message. */
   asks: {
@@ -160,11 +160,11 @@ type Target = { id: string; kind: "user" | "group" };
 type Asked = {
   e: IncomingEvent; text: string; cls: ThreadClass; mode: AddressMode | undefined; requester: Requester; allowed: ActionSummary[];
   names: string[]; persona: PersonaSettings; group: GroupRecord | null; rank: Rank; facts: PlaceFacts;
-  /** The account may speak in this thread (`pipeline.replyKinds`, with the family switch). */
+  /** The account may speak in this thread (`mayAnswerIn`). */
   voiced: boolean;
   /**
    * Someone without any role: an `outsider` (a direct message, or a group nobody confirmed) hears nothing of the centre; a
-   * `guest` (a member of the control, test or a confirmed staff group) talks normally, without memories, figures or tools.
+   * `guest` (a member of the control, test or a confirmed staff or teacher group) talks normally, without memories, figures or tools.
    */
   stranger?: "outsider" | "guest";
   /** Surely for the account ("Vinh ơi …", a tag, a DM): a failure is said, never left in silence. */
@@ -177,7 +177,7 @@ const ROLE_VI: Record<Rank, string> = {
   admin: "người quản trị hệ thống", bql: "ban quản lý", chuyen_mon: "chuyên môn", gv: "giáo viên", ta: "trợ giảng", staff: "nhân viên", parent: "phụ huynh", student: "học viên", unknown: "chưa rõ là ai",
 };
 const PLACE_VI: Record<ThreadClass, string> = {
-  dm: "tin nhắn riêng", control: "nhóm điều hành của ban quản lý", test: "nhóm thử nghiệm (người trong trung tâm thử em ở đây)", staff: "nhóm giáo viên, nhân viên", main: "nhóm chính của lớp (cả lớp đọc được)",
+  dm: "tin nhắn riêng", control: "nhóm điều hành của ban quản lý", test: "nhóm thử nghiệm (người trong trung tâm thử em ở đây)", staff: "nhóm giáo viên cả trung tâm", teachers: "nhóm giáo viên của một lớp (giáo viên chính, trợ giảng)", main: "nhóm chính của lớp (cả lớp đọc được)",
   private: "nhóm riêng của một học viên và gia đình", one_to_one: "nhóm 1-1 của một học viên", unknown: "nhóm chưa rõ loại",
 };
 
@@ -323,7 +323,7 @@ export class Pipeline {
     const own = `${e.threadId}\u0000${e.senderId}`;
     for (const [k, p] of this.pending) if (k !== own && k.startsWith(`${e.threadId}\u0000`)) p.interrupted = true;
     // Only where the account speaks: nothing of other threads is kept, not even in memory.
-    if (replyKindsOf(this.d.settings.effective<PipelineSettings>("pipeline")).includes(cls)) this.memory.hear(e);
+    if (mayAnswerIn(cls, e.threadId, this.d.settings.effective<PipelineSettings>("pipeline"), this.d.directory)) this.memory.hear(e);
   }
 
   private async respond(e: IncomingEvent, cls: ThreadClass, senderIsStaff: boolean, pinned: Pinned): Promise<void> {
@@ -332,7 +332,7 @@ export class Pipeline {
     if (!meId) return;
     // Where the account may speak. In a family group it does not by default, yet a staff member who calls Vinh there is
     // still served, by direct message: nothing is said in front of the families.
-    const voiced = replyKindsOf(settings).includes(cls);
+    const voiced = mayAnswerIn(cls, e.threadId, settings, this.d.directory);
     if (!voiced && !(isFamilyPlace(cls) && senderIsStaff)) return;
     const persona = personaOf(this.d.settings);
     // The account answers to its own names and to the persona's ("Vinh"), wherever the name stands in the message.
@@ -343,7 +343,7 @@ export class Pipeline {
     if (level === "ignore") return;
     const tagged = e.mentions.includes(meId) || e.quote?.senderId === meId;
     const named = !tagged && namesIn(e.text ?? "", names);
-    const internal = cls === "control" || cls === "test" || cls === "staff";
+    const internal = cls === "control" || cls === "test" || cls === "teachers";
     // The access layer: the person's rank from their Zalo id (roles, and their role in this group), never their name.
     const member = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, e.senderId)?.role : undefined;
     const rank = rankOf([...this.d.directory.rolesOf(e.senderId).map((r) => r.role), ...(member ? [member] : [])]);
@@ -352,7 +352,7 @@ export class Pipeline {
     const facts: PlaceFacts = { mapped, ownClass: mapped && this.d.directory.rolesOf(e.senderId).some((r) => r.classId === group?.classId) };
     // In a family's own private or 1-1 group, a family member's untagged question is for the centre.
     const familyAsk = voiced && mapped && FAMILY_THREADS.includes(cls) && !senderIsStaff && isFamilyRank(rank);
-    const guest = cls === "control" || cls === "test" || (cls === "staff" && group?.confirmed === true);
+    const guest = cls === "control" || cls === "test" || ((cls === "staff" || cls === "teachers") && group?.confirmed === true);
     const stranger = rank !== "unknown" ? undefined : guest ? ("guest" as const) : isFamilyPlace(cls) && mapped ? undefined : ("outsider" as const);
     const outsiderDm = stranger === "outsider" && cls === "dm" && voiced && !(LINK.test(e.text ?? "") && !(e.text ?? "").includes("?"));
     const key = `${e.threadId}\u0000${e.senderId}`;
@@ -501,7 +501,7 @@ export class Pipeline {
   }
 
   private deliver(o: Asked & { mode: AddressMode }, out: TurnOutcome, to: Target, privately: boolean, isFamily: boolean): void {
-    const { e, cls } = o;
+    const { e } = o;
     switch (out.kind) {
       case "silent":
         return;
@@ -520,8 +520,6 @@ export class Pipeline {
           this.answerTo(o, to, out.text, "reply");
           return;
         }
-        // The main group belongs to the class: there he says only what a class tool returned, and whether he is a person.
-        if (cls === "main" && out.tools.length === 0 && !asksIfAutomated(e.text ?? "")) return;
         const features = out.tools.map((t) => o.allowed.find((x) => x.id === t)?.feature).filter((f): f is string => f !== undefined);
         // An answer made from a feature that only drafts is a draft too.
         this.familyReply(o, features.find((f) => this.d.modeOf?.(f) === "shadow") ?? features.at(-1), out.text);
@@ -763,6 +761,10 @@ export class Pipeline {
         detailEn: `Group ${where}: a message about fees, a refund, a complaint or heated words. Vinh did not answer it; please read it and reply in person.`,
       })
       .catch(() => undefined);
+    // The pack puts the question itself to the people who may answer it.
+    this.d.events
+      .emit("family.needs-person", { threadId: e.threadId, msgId: e.msgId, senderId: e.senderId, topic, text: e.text ?? "", at: e.at })
+      .catch(() => undefined);
     return topic;
   }
 
@@ -775,7 +777,7 @@ export class Pipeline {
   private async holdingLine(e: IncomingEvent, cls: ThreadClass, group: GroupRecord | null, topic: HumanTopic): Promise<void> {
     if (!FAMILY_THREADS.includes(cls) || group?.confirmed !== true || group.classId === undefined) return;
     const settings = this.d.settings.effective<PipelineSettings>("pipeline");
-    if (!replyKindsOf(settings).includes(cls)) return;
+    if (!mayAnswerIn(cls, e.threadId, settings, this.d.directory)) return;
     if (!this.d.settings.effective<QaSettings>("qa", group.classId).holdingLine || this.humanActive(e.threadId)) return;
     const now = this.d.clock.now();
     const spoke = this.d.archive.lastSentByAccount?.(e.threadId);
@@ -814,8 +816,7 @@ export class Pipeline {
   }
 
   /**
-   * An answer in a family place: only where the account may speak there (`pipeline.replyKinds`, the family switch) and in
-   * a main, private or 1-1 group, under the feature it comes from (its mode decides: a draft in trial mode). An untagged
+   * An answer in a family place: only in a private or 1-1 group whose family was told, under the feature it comes from (its mode decides: a draft in trial mode). An untagged
    * family question is answered after `qa.pgAnswerAfterMinutes`, withdrawn if staff write first; once they are talking
    * with him, at once.
    */
@@ -891,7 +892,7 @@ export class Pipeline {
    */
   private storeText(cls: ThreadClass, group: GroupRecord | null, senderIsStaff: boolean): boolean {
     if (cls === "control" || cls === "test") return true;
-    if (cls === "staff") return group?.confirmed === true;
+    if (cls === "staff" || cls === "teachers") return group?.confirmed === true;
     if (cls === "dm") return senderIsStaff;
     if ((cls === "main" || cls === "private" || cls === "one_to_one") && group?.classId) {
       return this.d.settings.effective<ArchiveSettings>("archive", group.classId).familyText;

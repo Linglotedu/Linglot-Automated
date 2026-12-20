@@ -1,4 +1,4 @@
-import { biText, foldVi, type Bi, type FeatureCtx, type IncomingEvent } from "@linglot/core";
+import { biText, foldVi, type Bi, type CoreEvents, type FeatureCtx, type IncomingEvent } from "@linglot/core";
 import {
   classHours,
   codeOf,
@@ -31,6 +31,9 @@ export const WHAT = {
     vi: "Gia đình không đồng ý với điều Vinh ghi nhận (nói đã nộp bài mà vẫn bị ghi thiếu, hoặc bài chấm có câu chấm sai)",
     en: "The family disagrees with what Vinh recorded (work handed in but marked missing, or an item they think was graded wrong)",
   },
+  fees: { vi: "Gia đình hỏi về học phí", en: "A family asks about fees" },
+  policy: { vi: "Gia đình hỏi việc đổi lớp, bảo lưu hoặc nghỉ", en: "A family asks about changing class, deferring or leaving" },
+  complaint: { vi: "Gia đình phàn nàn hoặc khiếu nại", en: "A family complains" },
   absence: { vi: "Gia đình báo nghỉ học", en: "The family reports an absence" },
   excuse: { vi: "Gia đình báo lý do (nộp muộn, vắng)", en: "The family gives a reason (late work, absence)" },
 } satisfies Record<string, Bi>;
@@ -131,6 +134,29 @@ function handWaiting(ctx: Ctx, r: WaitingRow, s: HandoffSettings): void {
     const notBefore = familySendAt(ctx, now);
     ctx.send({ threadId: r.thread_id, threadKind: "group", ...biText(h.holding) }, { idempotencyKey: `handoff:holding:${r.class_id}:${h.n}`, priority: 1, ...(notBefore ? { notBefore } : {}) });
   }
+}
+
+/**
+ * A message only a person may answer (the core's `family.needs-person`), in a confirmed group of a family or a class: put to
+ * the operations group at once, under the key of the watch, so the same message is never handed on twice. The core says the
+ * one line to the family.
+ */
+export function onNeedsPerson(ctx: Ctx, e: CoreEvents["family.needs-person"]): void {
+  const g = ctx.directory.group(e.threadId);
+  if (!g?.active || !g.confirmed || g.classId === undefined || !WATCHED_KINDS.has(g.kind) || isStaff(ctx, e.senderId, g.classId)) return;
+  const studentId = FAMILY_KINDS.has(g.kind) ? ctx.pack.families.childOf(e.threadId)?.studentId : undefined;
+  const h = handOff(ctx, {
+    threadId: e.threadId,
+    topic: e.topic === "fees" ? "fees" : e.topic === "policy" ? "policy" : "complaints",
+    classId: g.classId,
+    ...(e.text !== "" ? { text: e.text } : {}),
+    lastMessages: lastMessagesOf(ctx, e.threadId, settingsOf(ctx, g.classId).contextMessages, new Date(e.at.getTime() - 1)),
+    ...(studentId === undefined ? {} : { studentId }),
+    what: e.topic === "fees" ? WHAT.fees : e.topic === "policy" ? WHAT.policy : WHAT.complaint,
+    at: e.at,
+    sourceKey: `watch:${e.msgId}`,
+  });
+  ctx.db.prepare("UPDATE f_handoff_waiting SET state = 'handed', closed_at = ?, case_n = ? WHERE msg_id = ? AND state = 'waiting'").run(ctx.clock.now().toISOString(), h.n, e.msgId);
 }
 
 /**

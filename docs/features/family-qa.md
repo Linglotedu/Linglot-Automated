@@ -2,6 +2,10 @@
 
 ## Mục đích
 
+**Từ 21/12/2026 (BS-1 §4, §14):** Vinh chỉ trả lời gia đình trong nhóm riêng (hoặc nhóm 1-1) mà cô đã báo "đã trao đổi với nhà …"; không trả lời trong nhóm chính nữa, kể cả khi được gắn thẻ. Người chưa rõ là ai trong nhóm riêng không được nghe gì về học sinh.
+
+English: families are answered only in their own private group, once the management said they were told; never in a class's main group.
+
 Phụ huynh và học viên hỏi Vinh những điều trung tâm đã có sẵn dữ liệu: con đã nộp, còn thiếu bài gì; lịch học sắp tới;
 kế hoạch tuần; cách nộp bài, file sách; điểm trong thống kê tuần. Vinh trả lời từ dữ liệu, theo giọng của người đọc, và
 không bao giờ nói một điều không có trong dữ liệu: câu trả lời do AI viết được kiểm tra, có số, ngày, giờ, lớp, tên hay
@@ -22,7 +26,7 @@ không bao giờ nói một điều không có trong dữ liệu: câu trả l�
 
 Khi có người hỏi. Trong nhóm riêng, câu hỏi có gắn thẻ Vinh được trả lời ngay; câu không gắn thẻ được trả lời sau
 `qa.pgAnswerAfterMinutes` (10) phút nếu chưa có thầy cô nào trả lời trước (lớp gia đình của lõi, Task 1). Trong nhóm lớp
-Vinh chỉ trả lời khi được gắn thẻ. Mọi câu trả lời chỉ đi ra khi công tắc "trả lời gia đình" (`pipeline.familyReplies`)
+Vinh chỉ trả lời khi được gắn thẻ. Mọi câu trả lời chỉ đi ra khi công tắc "trả lời gia đình" (`directory.voiceOn`)
 đang bật.
 
 Khi thống kê tuần của một lớp được gửi lên nhóm chính (sự kiện `stats.posted`, tính năng thống kê thứ 2), Vinh ghi lại
@@ -121,4 +125,4 @@ Phạm vi `family-qa` (mặc định trong `packs/linglot/config/defaults.yaml`;
   sách, cho lớp ở trình độ đó; tối đa 1500 chữ, có thể chứa đường link. Trống thì Vinh nhờ người trả lời.
 
 Thời gian chờ trước khi trả lời câu không gắn thẻ (`qa.pgAnswerAfterMinutes`) và công tắc trả lời gia đình
-(`pipeline.familyReplies`) là cài đặt của lõi.
+(`directory.voiceOn`) là cài đặt của lõi.

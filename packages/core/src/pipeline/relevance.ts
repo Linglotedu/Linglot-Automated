@@ -7,7 +7,7 @@ export type Me = { id: string; names: string[] };
 export type Pinned = { controlGroupId?: string; testGroupId?: string };
 
 /** What kind of thread an event arrived in, as far as the bot's behaviour goes. The pinned ids decide `control` and `test`. */
-export type ThreadClass = "dm" | "control" | "test" | "staff" | "main" | "private" | "one_to_one" | "unknown";
+export type ThreadClass = "dm" | "control" | "test" | "staff" | "teachers" | "main" | "private" | "one_to_one" | "unknown";
 
 export function threadClassOf(e: IncomingEvent, group: GroupRecord | null | undefined, pinned: Pinned): ThreadClass {
   if (e.threadKind === "user") return "dm";
@@ -16,6 +16,8 @@ export function threadClassOf(e: IncomingEvent, group: GroupRecord | null | unde
   if (!group) return "unknown";
   // A group the name rules merely proposed as control or test is not one (M5): only the pinned ids count.
   if (group.kind === "control" || group.kind === "test") return "unknown";
+  // A group whose name only looks like a teacher group may have families in it: until a person confirms it, it is unknown.
+  if (group.kind === "teachers" && !group.confirmed) return "unknown";
   return group.kind;
 }
 
@@ -45,7 +47,7 @@ export function isExplicit(e: IncomingEvent, me: Me): boolean {
 
 /**
  * Whether the bot should act on an event.
- * - addressed: a DM from staff, or an explicit address (mention, name prefix, quote of the bot) in a control, test or staff group.
+ * - addressed: a DM from staff, or an explicit address (mention, name prefix, quote of the bot) in a control, test, staff or teacher group.
  * - observe: everything else that is a real event (archived, seen by observers, never answered).
  * - ignore: the bot's own messages.
  * An ordinary message in the control or test group is `observe` here; the pipeline still lets a message that
@@ -62,6 +64,6 @@ export function relevance(
   if (e.kind !== "message") return "observe";
   const cls = threadClassOf(e, group, pinned);
   if (cls === "dm") return opts.senderIsStaff ? "addressed" : "observe";
-  if (cls === "control" || cls === "test" || cls === "staff") return isExplicit(e, me) ? "addressed" : "observe";
+  if (cls === "control" || cls === "test" || cls === "staff" || cls === "teachers") return isExplicit(e, me) ? "addressed" : "observe";
   return "observe";
 }

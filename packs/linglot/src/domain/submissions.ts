@@ -31,8 +31,8 @@ export type Submission = {
 /** The times that close a week (Vietnam time): homework is late after `saturdayDeadline`, and counts in a later week from Sunday `weekClosesAt`. */
 export type WeekTimes = { saturdayDeadline: string; weekClosesAt: string };
 
-/** Feature architecture §2.2 and §4.5: hạn tối thứ 7 23:59; the week closes Sunday 21:00. */
-export const DEFAULT_WEEK_TIMES: WeekTimes = { saturdayDeadline: "23:59", weekClosesAt: "21:00" };
+/** Feature architecture §2.2 and §4.5: hạn tối thứ 7 23:59; the week closes Sunday 20:00 (BS-1). */
+export const DEFAULT_WEEK_TIMES: WeekTimes = { saturdayDeadline: "23:59", weekClosesAt: "20:00" };
 
 const MINUTE = 60_000;
 

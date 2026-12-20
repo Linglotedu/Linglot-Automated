@@ -1,7 +1,9 @@
-{ "count": 5, "items": [
-  { "code": "#G7", "groupName": "B2.2. Minh Hiền", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "newClassId": "", "proposed": true, "unmatched": false, "auto": false, "leaver": false, "moved": false },
-  { "code": "#G8", "groupName": "B2.2. Mi An", "studentName": "", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": true, "auto": false, "leaver": false, "moved": false },
-  { "code": "#G9", "groupName": "B2.2. Na Uy", "studentName": "Nguyễn Na Uy", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": false, "auto": true, "leaver": false, "moved": false },
-  { "code": "#G10", "groupName": "B2.2. Bảo An", "studentName": "Lê Bảo An", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": false, "auto": false, "leaver": true, "moved": false },
-  { "code": "#G11", "groupName": "B2.3. Gia Huy", "studentName": "Đỗ Gia Huy", "classId": "B2.2", "newClassId": "B2.3", "proposed": false, "unmatched": false, "auto": false, "leaver": false, "moved": true }
+{"count": 7, "items": [
+  {"code": "#G7", "groupName": "B2.2. Minh Hiền", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "newClassId": "", "proposed": true, "unmatched": false, "auto": false, "leaver": false, "moved": false, "main": false, "teachers": false},
+  {"code": "#G8", "groupName": "B2.2. Mi An", "studentName": "", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": true, "auto": false, "leaver": false, "moved": false, "main": false, "teachers": false},
+  {"code": "#G9", "groupName": "B2.2. Na Uy", "studentName": "Nguyễn Na Uy", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": false, "auto": true, "leaver": false, "moved": false, "main": false, "teachers": false},
+  {"code": "#G10", "groupName": "B2.2. Bảo An", "studentName": "Lê Bảo An", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": false, "auto": false, "leaver": true, "moved": false, "main": false, "teachers": false},
+  {"code": "#G11", "groupName": "B2.3. Gia Huy", "studentName": "Đỗ Gia Huy", "classId": "B2.2", "newClassId": "B2.3", "proposed": false, "unmatched": false, "auto": false, "leaver": false, "moved": true, "main": false, "teachers": false},
+  {"code": "#G12", "groupName": "B2.2 NHÓM CHÍNH", "studentName": "", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": false, "auto": false, "leaver": false, "moved": false, "main": true, "teachers": false},
+  {"code": "#G13", "groupName": "GV B2.2", "studentName": "", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": false, "auto": false, "leaver": false, "moved": false, "main": false, "teachers": true}
 ] }

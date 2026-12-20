@@ -12,12 +12,22 @@ export type MemberInfoInput = {
   homeworkPhotos?: number;
 };
 
+/** "Gv - Lan", "GV Lan": a name that says "teacher". It proves nothing, so it only keeps the person from being taken for family. */
+const STAFF_NAME = /^\s*gv\s*[-–—.:]?\s+\p{L}/iu;
+export const looksLikeStaffName = (name: string): boolean => STAFF_NAME.test(normalizeVi(name)) || /^\s*gv\s*[-–—.:]/iu.test(normalizeVi(name));
+/** "Gv - Lan" → "Lan". */
+export const staffNameOf = (name: string): string => normalizeVi(name).replace(/^\s*gv\s*[-–—.:]*\s*/iu, "").trim();
+
+/** "Me Minh - Lan", "Mẹ Minh - chị Lan", "Bố Minh - Hùng": the parent of the student named first. */
+const PARENT_NAME = /^\s*(?:mẹ|me|bố|bo|ba|phụ huynh|ph)\s+(?:của\s+|bạn\s+|em\s+)?(.+?)(?:\s*[-–—]\s*(.+))?$/iu;
+
 export type InferredRole = { role: MemberRole; confidence: number; evidence: string };
 
 /** Below this, the role stays unknown until staff confirm (M26). */
 export const ROLE_MIN_CONFIDENCE = 0.7;
 
 const DISPLAY_NAME_HS = 0.8;
+const DISPLAY_NAME_PH = 0.95;
 const PARENT_ONE_CUE = 0.75;
 const PARENT_MANY_CUES = 0.85;
 const CHILD_WEAK = 0.5;
@@ -32,10 +42,17 @@ const CHILD_CUE = /(?:^|[^\p{L}])con(?![\p{L}])/iu;
 const TEACHER_WORD = /(?:^|[^\p{L}])(?:cô|thầy)(?![\p{L}])/iu;
 
 /**
+ * The guess can never be a staff role, whatever the name or the words say: those come from the management only.
  * Guesses whether someone in a student's private group is the student (`hs`) or a parent (`ph`), from the display name,
  * the way they write and whether they send homework photos. Below 0.7 the answer is `unknown`. Rules only; no AI.
  */
 export function inferMemberRole(member: MemberInfoInput, studentName: string): InferredRole {
+  if (looksLikeStaffName(member.name)) return { role: "unknown", confidence: 0, evidence: "tên hiển thị dạng “Gv - Tên”: chờ ban quản lý xác nhận" };
+  const parentOf = PARENT_NAME.exec(normalizeVi(member.name))?.[1];
+  if (parentOf !== undefined) {
+    const same = matchStudent(parentOf, [{ id: "s", name: studentName }]).score >= 0.6;
+    if (same) return { role: "ph", confidence: DISPLAY_NAME_PH, evidence: "tên hiển thị dạng “Me + tên học sinh”" };
+  }
   const messages = member.messages.map((m) => normalizeVi(m));
   const parentMessages = messages.filter((m) => PARENT_CUES.some((re) => re.test(m))).length;
   const childMessages = messages.filter((m) => CHILD_CUE.test(m) && TEACHER_WORD.test(m)).length;

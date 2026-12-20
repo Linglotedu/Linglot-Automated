@@ -21,8 +21,8 @@ Hôm qua đã gửi {{sentYesterday}} tin.
 {{#each sheetLines}}- {{this}}
 {{/each}}{{/if}}{{#if unreachableLines}}Chưa nhắn riêng được:
 {{#each unreachableLines}}- {{this}}
-{{/each}}{{/if}}{{#if meetingLines}}Họp hôm qua chưa có điểm danh:
-{{#each meetingLines}}- {{this}}
+{{/each}}{{/if}}{{#if teacherGroupLines}}Lớp chưa có nhóm giáo viên được xác nhận ({{me}} đang nhắn riêng giáo viên chính):
+{{#each teacherGroupLines}}- {{this}}
 {{/each}}{{/if}}{{#if unansweredLines}}Tin phụ huynh chờ quá lâu hôm qua:
 {{#each unansweredLines}}- {{this}}
 {{/each}}{{/if}}{{#if lateWorkLines}}Bài nộp muộn hôm qua:

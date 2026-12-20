@@ -1,28 +1,31 @@
 import { z } from "zod";
+import type { Directory } from "../directory/directory.js";
 import type { SettingsRegistry } from "../settings/settings.js";
+import type { ThreadClass } from "./relevance.js";
 
 export const pipelineSettingsSchema = z.object({
   /** Thread classes the bot may answer in. Phase 0 answers only the control and test groups and direct messages from staff. */
-  replyKinds: z.array(z.enum(["control", "test", "dm", "staff", "main", "private", "one_to_one", "unknown"])),
+  replyKinds: z.array(z.enum(["control", "test", "dm", "staff", "teachers", "main", "private", "one_to_one", "unknown"])),
   /** Names a message may start with to address the bot. */
   names: z.array(z.string().min(1)),
   /** A queued stage (archive, bookkeeping, asks, observers) that takes longer than this is abandoned so later events still flow. */
   stageTimeoutMs: z.number().int().min(1),
-  /**
-   * The go-live switch for families: on, the account also answers in class main groups, family private groups and 1-1
-   * groups (added to `replyKinds`), so family tools, queued answers and the holding line reach them. Off by default.
-   */
-  familyReplies: z.boolean(),
 });
 export type PipelineSettings = z.infer<typeof pipelineSettingsSchema>;
-export const PIPELINE_SETTINGS_DEFAULTS: PipelineSettings = { replyKinds: ["control", "test", "dm"], names: ["linglot"], stageTimeoutMs: 30_000, familyReplies: false };
+export const PIPELINE_SETTINGS_DEFAULTS: PipelineSettings = { replyKinds: ["control", "test", "dm", "teachers"], names: ["linglot"], stageTimeoutMs: 30_000 };
 
-/** The thread classes where the account answers family members once the family switch is on. */
-export const FAMILY_REPLY_KINDS = ["main", "private", "one_to_one"] as const;
+/** The thread classes of one family: the account answers there once the family was told (`Directory.voiceOn`). */
+export const FAMILY_REPLY_KINDS = ["private", "one_to_one"] as const;
 
-/** Where the account may speak: `replyKinds`, plus the family places while `familyReplies` is on. */
-export function replyKindsOf(s: PipelineSettings): PipelineSettings["replyKinds"] {
-  return s.familyReplies ? [...new Set([...s.replyKinds, ...FAMILY_REPLY_KINDS])] : s.replyKinds;
+/**
+ * May the account answer in this thread? The control, test and teacher groups and direct messages by `replyKinds`; a family's
+ * own group only while its switch is on. Never in a class's main group or the centre-wide staff group, whatever the setting
+ * says: the first is posted to, not talked in, and the second is read.
+ */
+export function mayAnswerIn(cls: ThreadClass, threadId: string, s: Pick<PipelineSettings, "replyKinds">, directory: Partial<Pick<Directory, "voiceOn">>): boolean {
+  if (cls === "main" || cls === "staff") return false;
+  if ((FAMILY_REPLY_KINDS as readonly string[]).includes(cls)) return directory.voiceOn?.(threadId) === true;
+  return s.replyKinds.includes(cls);
 }
 
 /** Answers to families (setting scope `qa`); may differ per class. */
@@ -48,11 +51,6 @@ export function registerPipelineSettings(registry: SettingsRegistry): void {
       replyKinds: { labelVi: "Loại nhóm bot được trả lời", labelEn: "Kinds of group the bot answers in", edit: "readonly" },
       names: { labelVi: "Tên gọi tài khoản (một tin có tên này thì được xem là có thể gọi tài khoản)", labelEn: "Names the account answers to (a message containing one may be meant for it)", edit: "readonly" },
       stageTimeoutMs: { labelVi: "Thời gian tối đa cho mỗi bước xử lý tin (mili giây)", labelEn: "Longest time for each step of handling a message (milliseconds)", edit: "readonly" },
-      familyReplies: {
-        labelVi: "Cho Vinh trả lời phụ huynh và học viên trong nhóm chính, nhóm riêng và nhóm 1-1 (bật khi sẵn sàng)",
-        labelEn: "Let Vinh answer parents and students in main, private and 1-1 groups (switch on when ready)",
-        edit: "confirm",
-      },
     },
   });
   registry.register("qa", qaSettingsSchema, QA_SETTINGS_DEFAULTS, {

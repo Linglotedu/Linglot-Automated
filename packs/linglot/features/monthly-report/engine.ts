@@ -92,8 +92,6 @@ export type PersonRow = {
   batches: number;
   /** Mean hours from a batch opening to its approval, one decimal; "-" when there was none. */
   avgHours: string;
-  turns: number;
-  turnsDone: number;
   cycles: number;
   raised: number;
   closed: number;
@@ -111,7 +109,7 @@ type Acc = PersonRow & { hours: number };
 
 const blank = (name: string, classes: string): Acc => ({
   name, classes, held: 0, cancelled: 0, linkC: 0, linkP: 0, reportC: 0, reportP: 0, planC: 0, planP: 0, statsC: 0, statsP: 0, otherC: 0, otherP: 0,
-  batches: 0, avgHours: "-", turns: 0, turnsDone: 0, cycles: 0, raised: 0, closed: 0, waiting: 0, hours: 0,
+  batches: 0, avgHours: "-", cycles: 0, raised: 0, closed: 0, waiting: 0, hours: 0,
 });
 
 const inRange = (d: Date | undefined, p: Period): boolean => d !== undefined && d.getTime() >= p.from.getTime() && d.getTime() < p.to.getTime();
@@ -192,15 +190,6 @@ export function buildReport(ctx: Ctx, period: Period, names: Map<string, string>
     r.hours += Math.max(0, new Date(b.approved_at).getTime() - new Date(b.created_at).getTime()) / 3_600_000;
   }
 
-  const turns = ctx.db.prepare("SELECT class_id, done_at FROM p_linglot_rotation WHERE set_at >= ? AND set_at < ?").all(period.from.toISOString(), period.to.toISOString()) as { class_id: string; done_at: string | null }[];
-  for (const t of turns) {
-    const gv = classToGv.get(t.class_id);
-    if (gv === undefined) continue;
-    const r = rowOf(gv);
-    r.turns++;
-    if (t.done_at !== null) r.turnsDone++;
-  }
-
   for (const c of ctx.pack.tests.closedBetween(period.from, period.to)) {
     const gv = classToGv.get(c.classId);
     if (gv !== undefined) rowOf(gv).cycles++;
@@ -245,8 +234,6 @@ export function renderReport(ctx: Ctx, r: Report): Bi {
     totalLateC: sum((p) => p.linkC + p.reportC + p.planC + p.statsC + p.otherC),
     totalLateP: sum((p) => p.linkP + p.reportP + p.planP + p.statsP + p.otherP),
     totalBatches: sum((p) => p.batches),
-    totalTurns: sum((p) => p.turns),
-    totalTurnsDone: sum((p) => p.turnsDone),
     totalCycles: sum((p) => p.cycles),
     totalRaised: sum((p) => p.raised),
     totalClosed: sum((p) => p.closed),

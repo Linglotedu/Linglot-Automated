@@ -129,7 +129,7 @@ describe("groups", () => {
 
 describe("roles", () => {
   it("exposes the core roles and rejects unregistered ones until a pack registers them", () => {
-    expect(CORE_ROLES).toEqual(["admin", "bql", "staff"]);
+    expect(CORE_ROLES).toEqual(["admin", "bql", "owner", "staff"]);
     expect(() => d.grantRole("U1", "gv")).toThrow(/gv/);
     d.registerRoles(["gv", "ta"]);
     d.grantRole("U1", "gv", { classId: "C1" });

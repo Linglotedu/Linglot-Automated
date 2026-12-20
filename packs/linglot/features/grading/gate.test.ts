@@ -152,20 +152,6 @@ describe("grading: the level gate", () => {
     expect((db(t).prepare("SELECT COUNT(*) AS n FROM f_grading_rounds").get() as { n: number }).n).toBe(1);
   }, 60_000);
 
-  it("leaves the rotation student out of the batch (held for the GV) and compares the GV's own score", async () => {
-    const { t, minh } = await start();
-    passB2(t);
-    db(t).prepare("INSERT INTO p_linglot_rotation (class_id, iso_week, student_id, set_by, set_at) VALUES (?, ?, ?, 'test', ?)").run(B22, WEEK, minh, t.clock.now().toISOString());
-    await until(t, vnDate(2026, 12, 27, 8, 30));
-    const summary = (db(t).prepare("SELECT text_vi FROM asks WHERE approver_json LIKE ?").get(`%${GV}%`) as { text_vi: string }).text_vi;
-    expect(summary).toContain("Lê An");
-    expect(summary).not.toContain("Đỗ Đức Minh");
-    expect(ctxOf(t).pack.gradings.ofStudent(B22, minh)[0]?.state).toBe("held");
-    // The GV's own score of Minh's work (7.5 by the bot), through scores.enter.
-    ctxOf(t).pack.scores.record({ classId: B22, isoWeek: WEEK, studentId: minh, kind: "workbook", value: 8, source: "gv" });
-    const [b2] = ctxOf(t).pack.accuracy.levels();
-    expect(b2).toMatchObject({ level: "B2", gradings: 1, scored: 1, scoresAgreed: 0, items: 0 });
-  }, 60_000);
 });
 
 describe("grading: the accuracy loop", () => {

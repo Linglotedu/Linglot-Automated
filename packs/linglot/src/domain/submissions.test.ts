@@ -42,14 +42,14 @@ describe("week arithmetic", () => {
 });
 
 describe("SubmissionStore", () => {
-  it("is on time up to Saturday 23:59, late after it, and counts in the next week from Sunday 21:00", () => {
+  it("is on time up to Saturday 23:59, late after it, and counts in the next week from Sunday 20:00", () => {
     const onTime = subs.record(sub(new Date(vnDate(2026, 12, 26, 23, 59).getTime() + 59_000)));
     expect(onTime).toMatchObject({ isoWeek: WEEK, forWeek: WEEK, late: false });
     const lateSun = subs.record(sub(vnDate(2026, 12, 27, 0, 0)));
     expect(lateSun).toMatchObject({ isoWeek: WEEK, late: true });
-    const evening = subs.record(sub(vnDate(2026, 12, 27, 20, 59)));
+    const evening = subs.record(sub(vnDate(2026, 12, 27, 19, 59)));
     expect(evening).toMatchObject({ isoWeek: WEEK, late: true });
-    const afterClose = subs.record(sub(vnDate(2026, 12, 27, 21, 0)));
+    const afterClose = subs.record(sub(vnDate(2026, 12, 27, 20, 0)));
     expect(afterClose).toMatchObject({ isoWeek: "2026-W53", forWeek: WEEK, late: true });
     expect(subs.forWeek("B2.2", WEEK).map((s) => s.id)).toEqual([onTime.id, lateSun.id, evening.id]);
     expect(subs.forWeek("B2.2", "2026-W53").map((s) => s.id)).toEqual([afterClose.id]);

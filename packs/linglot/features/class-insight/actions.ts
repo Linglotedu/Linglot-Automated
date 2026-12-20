@@ -5,20 +5,17 @@ import { zClassId } from "../../src/class-id.js";
 import { LEVELS, levelOf, type ClassRecord } from "../../src/domain/classes.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import {
-  briefOf,
   classFacts,
   classWeekText,
   FEATURE_ID,
   hhmm,
   isBehind,
   joinBi,
-  nextSessionOf,
   pct,
   reasonsOf,
   recordReminder,
   remindedAt,
   reminderKey,
-  renderBrief,
   waitingSteps,
   weekText,
   type ClassFacts,
@@ -250,37 +247,6 @@ export const summaryAction = defineAction({
   },
 });
 
-// --- brief.show -----------------------------------------------------------------------------------------------------------
-
-/** "Cho anh brief lớp tối nay": the brief of the class's next lesson (the same one the GV gets 30 minutes before). */
-export const briefAction = defineAction({
-  id: "brief.show",
-  feature: FEATURE_ID,
-  description: {
-    vi: "Ghi chú trước buổi học của một lớp (cùng nội dung {{me}} gửi giáo viên 30 phút trước buổi học): thống kê tuần trước, bạn cần khen, bạn còn thiếu bài, bạn có bài về nhà cao hơn hẳn bài kiểm tra (để hỏi thêm), học viên mới. Chỉ đọc. classId: mã lớp như B2.2.",
-    en: "The pre-class brief of one class (the same one I send the GV 30 minutes before a lesson): last week's stats, who to praise, who is missing work, students whose homework is far above their latest test (to ask about), new students. Read-only. classId: a class code such as B2.2.",
-  },
-  examples: [
-    { vi: "Cho anh brief lớp B2.2 tối nay", en: "brief for B2.2 tonight" },
-    { vi: "brief lớp B1.7", en: "brief B1.7" },
-  ],
-  readOnly: true,
-  grounded: ["classId"],
-  reach: "read",
-  args: classArgs,
-  permission: [...CLASS_READERS],
-  scope: (a) => a.classId,
-  noConfirm: true,
-  idempotencyKey: (a) => a.nonce,
-  run(actx, a: ClassArgs): Promise<ActionResult> {
-    const ctx = needCtx(actx);
-    const cls = ctx.pack.classes.get(a.classId);
-    if (cls?.status !== "active") return Promise.resolve(biMessage(UNKNOWN_CLASS(a.classId)));
-    const now = ctx.clock.now();
-    return Promise.resolve(biMessage(renderBrief(ctx, briefOf(ctx, cls.id, now, nextSessionOf(ctx, cls.id, now)))));
-  },
-});
-
 // --- staff.remind (two steps) -----------------------------------------------------------------------------------------------
 
 const zBi = z.object({ vi: z.string().min(1).max(300), en: z.string().min(1).max(300) });
@@ -383,4 +349,4 @@ export const remindAction = defineAction({
   run: remindRun,
 });
 
-export const classInsightActions: AnyActionDef[] = [overviewAction, classWeekAction, summaryAction, briefAction, remindAction, remindSendAction];
+export const classInsightActions: AnyActionDef[] = [overviewAction, classWeekAction, summaryAction, remindAction, remindSendAction];

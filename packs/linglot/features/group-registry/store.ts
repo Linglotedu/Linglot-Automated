@@ -2,8 +2,8 @@ import type { FeatureDb } from "@linglot/core";
 
 export type PendingState = "open" | "confirmed" | "closed";
 
-/** student: who is this group's student? auto: the bot applied a match, a person should confirm it. leaver: the student left the class. moved: a confirmed group was renamed into another class. */
-export type PendingKind = "student" | "auto" | "leaver" | "moved";
+/** student: who is this group's student? auto: the bot applied a match, a person should confirm it. leaver: the student left the class. moved: a confirmed group was renamed into another class. main, teachers: is this the class's main or teacher group? person: who is this member of a family's group? */
+export type PendingKind = "student" | "auto" | "leaver" | "moved" | "main" | "teachers" | "person";
 
 export type Pending = {
   id: number;
@@ -89,7 +89,7 @@ export class RegistryStore {
   /** Open items: questions first, then the bot's own matches awaiting a tap; never-asked first, then the longest-ago asked. */
   openItems(): Pending[] {
     const rows = this.db
-      .prepare("SELECT * FROM f_group_registry_pending WHERE state = 'open' ORDER BY (kind = 'auto'), (last_asked_on IS NOT NULL), last_asked_on, id")
+      .prepare("SELECT * FROM f_group_registry_pending WHERE state = 'open' AND kind <> 'person' ORDER BY (kind = 'auto'), (last_asked_on IS NOT NULL), last_asked_on, id")
       .all() as Row[];
     return rows.map(toPending);
   }

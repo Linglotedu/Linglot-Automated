@@ -22,6 +22,8 @@ export const nudgesSettingsSchema = z.object({
     shadowing: z.boolean(),
     summary: z.boolean(),
     notebook: z.boolean(),
+    workbook_fix: z.boolean(),
+    writing_fix: z.boolean(),
     supplementary: z.boolean(),
     test: z.boolean(),
   }),
@@ -37,5 +39,5 @@ export const NUDGES_DEFAULTS: NudgesSettings = {
   ],
   withinDays: 3,
   repeatHours: 48,
-  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, supplementary: true, test: false },
+  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true, supplementary: true, test: false },
 };

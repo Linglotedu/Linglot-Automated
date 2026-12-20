@@ -37,7 +37,6 @@ async function start(mode: Mode = "auto"): Promise<World> {
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 22, 10, 0),
     modes: { [FEATURE]: mode },
-    settings: { "pipeline.familyReplies": true },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -64,6 +63,7 @@ async function start(mode: Mode = "auto"): Promise<World> {
   new SubmissionStore({ db, clock: t.clock, emit: () => {} }).record({
     studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: workbook, mediaIds: ["p1"], receivedAt: t.clock.now(), sourceMsgId: "m-wb", classifiedBy: "rule", confidence: 0.9,
   });
+  t.familiesOn();
   return { t, hien, an, k12, workbook };
 }
 
@@ -97,30 +97,13 @@ describe("homework.status: the child comes from the family's group", () => {
     expect(textsTo(t, PG_HIEN)).toEqual([reply]);
   });
 
-  it("answers a question about one child asked in the class group in that child's own group", async () => {
+  it("answers nobody in the class group, about a child or the class", async () => {
     const { t } = await start();
-    t.ai.reply(hears(/thieu bai/), calls("homework.status"));
-    await t.say(MG, PARENT_HIEN, "@Linglot con em còn thiếu bài gì không ạ", TAG);
-    await t.flush();
-    expect(textsTo(t, MG)).toEqual(["Dạ em trả lời anh/chị trong nhóm riêng của gia đình ạ."]);
-    expect(textsTo(t, PG_HIEN)).toEqual([HIEN_STATUS]);
-    expect(textsTo(t, PG_AN)).toEqual([]);
-  });
-
-  it("in trial mode drafts both the class-group line and the family's answer", async () => {
-    const { t } = await start("shadow");
     t.ai.reply(hears(/thieu bai/), calls("homework.status"));
     await t.say(MG, PARENT_HIEN, "@Linglot con em còn thiếu bài gì không ạ", TAG);
     await t.flush();
     expect(t.channel.sent).toEqual([]);
-    expect(t.bot.services.drafts.list({ feature: FEATURE }).map((x) => x.threadId).sort()).toEqual([MG, PG_HIEN].sort());
-  });
-
-  it("tells a member of the class group with no confirmed family group only that it is answered privately", async () => {
-    const { t } = await start();
-    const out = await ask(t, "homework.status", "ph-unknown", MG);
-    expect(out.messageVi).toBe("Dạ thông tin của từng bạn {{me}} chỉ gửi riêng trong nhóm riêng của gia đình ạ.");
-    expect(t.bot.services.drafts.list({ feature: FEATURE })).toEqual([]);
+    expect((await ask(t, "week.plan", PARENT_HIEN, MG)).messageVi).toBeUndefined();
   });
 
   it("gives staff the same facts by class and name, with the full name", async () => {
@@ -148,7 +131,7 @@ describe("the other family reads", () => {
 
   it("week.plan gives the plan only once it was posted", async () => {
     const { t } = await start();
-    const notYet = await ask(t, "week.plan", PARENT_HIEN, MG);
+    const notYet = await ask(t, "week.plan", PARENT_HIEN, PG_HIEN);
     expect(notYet.messageVi).toBe("Dạ kế hoạch tuần 21/12–27/12 của lớp B2.2 cô sẽ gửi lên nhóm lớp sớm ạ.");
     new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).upsert(CLASS, WEEK, { planText: "Thứ 2: Unit 5.", planPostedAt: t.clock.now().toISOString(), status: "posted" }, "test");
     const posted = await ask(t, "week.plan", PARENT_HIEN, PG_HIEN);
@@ -169,13 +152,13 @@ describe("the other family reads", () => {
     expect(t.ai.calls).toEqual([]);
   });
 
-  it("schedule.next lists the coming lessons of the family's class, from the class group too", async () => {
+  it("schedule.next lists the coming lessons of the family's class", async () => {
     const { t } = await start();
     const db = t.bot.services.db;
     const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
     classes.setSlots(CLASS, [{ weekday: 4, start: "20:00", durationMin: 90 }], "2026-12-21", "test");
     new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} }).generate(CLASS, "2026-12-21", 30);
-    for (const [who, where] of [[PARENT_HIEN, MG], [PARENT_AN, PG_AN]] as const) {
+    for (const [who, where] of [[PARENT_HIEN, PG_HIEN], [PARENT_AN, PG_AN]] as const) {
       const out = await ask(t, "schedule.next", who, where);
       expect(out.messageVi).toBe("Dạ lớp B2.2 học thứ 5, 24/12 lúc 20:00 ạ.");
     }

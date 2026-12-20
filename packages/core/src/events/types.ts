@@ -11,6 +11,8 @@ export type CoreEvents = {
   "group.changed": IncomingEvent;
   "group.classified": { groupId: string; kind: string; classId?: string };
   "action.done": AuditEntry;
+  /** A family wrote something only a person may answer (fees, a refund, changing class, a complaint, heated words). */
+  "family.needs-person": { threadId: string; msgId: string; senderId: string; topic: "fees" | "policy" | "complaint" | "heat"; text: string; at: Date };
   "workflow.finished": WorkflowResult;
   "channel.status": ChannelStatus;
   "send.done": { outboxId: string; sentRef: SentRef };
@@ -21,7 +23,7 @@ export type CoreEvents = {
 
 /** Every key of `CoreEvents`, at run time (the plugin host checks observers against it). */
 export const CORE_EVENT_NAMES = [
-  "message.received", "group.changed", "group.classified", "action.done", "workflow.finished",
+  "message.received", "group.changed", "group.classified", "action.done", "family.needs-person", "workflow.finished",
   "channel.status", "send.done", "send.skipped", "send.late", "alert.raised",
 ] as const satisfies readonly (keyof CoreEvents)[];
 

@@ -2,6 +2,10 @@
 
 ## Mục đích
 
+**Từ 21/12/2026 (BS-1 §2, §5): tin nội bộ đi vào nhóm, không nhắn riêng từng người.** Chuyện học (bài tập, điểm, việc dạy, tiến bộ) vào nhóm giáo viên của lớp "GV <lớp>", gắn thẻ người được hỏi; giáo viên chính và trợ giảng của lớp đều trả lời được. Học phí, đổi lớp, khiếu nại, chuyện riêng vào nhóm điều hành ngay, kèm câu hỏi của gia đình (sự kiện `family.needs-person` của lõi). Lớp chưa có nhóm giáo viên được xác nhận thì nhắn riêng như trước. Gia đình chỉ nhận lời trong nhóm riêng đã bật; câu trả lời của giáo viên cho một tin trong nhóm chính phải được duyệt ở nhóm điều hành. Chỗ nào bên dưới còn ghi "tin nhắn riêng" thì hiểu theo đoạn này.
+
+English: questions go to the class's teacher group (a tag for the person asked) or, for anything that is not teaching, to the control group at once; direct messages only where a class has no confirmed teacher group.
+
 Điều gì Vinh không có dữ liệu để trả lời thì Vinh không đoán: Vinh chuyển cho đúng người, kèm ngữ cảnh, và gửi lại câu trả
 lời của người đó cho gia đình, giữ nguyên từng chữ. Tin phụ huynh hỏi mà lâu không ai trả lời cũng được Vinh nhắc thầy cô,
 để không tin nào bị bỏ quên (trả lời tin nhắn phụ huynh kịp thời).
