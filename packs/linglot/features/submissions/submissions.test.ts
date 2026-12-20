@@ -162,6 +162,38 @@ describe("submissions: photos become one submission per burst", () => {
 });
 
 describe("submissions: what the work is", () => {
+  it("files a Workbook photo under this week's assignment when last week's is still open for the child", async () => {
+    const { t, workbook } = await start();
+    const w = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    w.addAssignment({ classId: CLASS, isoWeek: "2026-W51", kind: "workbook", title: "Workbook buổi 11 (14/12)", dueAt: vnDate(2026, 12, 19, 23, 59) });
+    await send(t, PG, STUDENT, 1, "workbook ạ");
+    expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: workbook, isoWeek: WEEK, late: false });
+    expect(subs(t).forWeek(CLASS, "2026-W51", { closed: true })).toEqual([]);
+  });
+
+  it("places an uncaptioned page by the rules in this week, not last week's open one", async () => {
+    const { t, hien, k12, workbook } = await start();
+    const w = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    w.addAssignment({ classId: CLASS, isoWeek: "2026-W51", kind: "workbook", title: "Workbook buổi 11 (14/12)", dueAt: vnDate(2026, 12, 19, 23, 59) });
+    subs(t).mark({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: k12, by: GV });
+    await send(t, PG, STUDENT, 1);
+    expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: workbook, isoWeek: WEEK });
+  });
+
+  it("lets the vision tier file a page of last week's book under last week: late, not done, and this week stays open", async () => {
+    const { t } = await start();
+    const w = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    const last = w.addAssignment({ classId: CLASS, isoWeek: "2026-W51", kind: "workbook", title: "Workbook buổi 11 (14/12)", dueAt: vnDate(2026, 12, 19, 23, 59) });
+    t.channel.addMedia("p1", "trang", "image/jpeg");
+    t.ai.reply(isVision, { choice: "a1", confidence: 0.95 });
+    await send(t, PG, STUDENT, 1, "", "Screenshot_1.png");
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(subs(t).bySource("m1")?.classifiedBy).toBe("ai"));
+    expect(t.ai.calls[0]?.input.system).toContain("Workbook buổi 11");
+    expect(subs(t).bySource("m1")).toMatchObject({ assignmentId: last, isoWeek: "2026-W51", late: true, closed: true });
+    expect(subs(t).forWeek(CLASS, "2026-W51")).toEqual([]);
+  });
+
   it("reads the kind from the caption and hands a K12 result to scores-capture", async () => {
     const { t, k12, hien } = await start();
     const got = screenshots(t);

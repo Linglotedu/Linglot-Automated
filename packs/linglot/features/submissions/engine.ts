@@ -15,7 +15,7 @@ import {
 } from "@linglot/core";
 import { addDays } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
-import { BOOK_KINDS, openWeekAt } from "../../src/domain/submissions.js";
+import { BOOK_KINDS } from "../../src/domain/submissions.js";
 import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { SubmissionsSettings } from "./settings.js";
@@ -125,10 +125,15 @@ function previousIsoWeek(isoWeek: string): string {
   return isoWeekVn(vnDate(y, m, d, 12));
 }
 
-/** The class's assignments that work received at `at` may be for: last week's, this week's and, from Sunday's close, next week's. */
-export function openAssignments(ctx: Ctx, classId: string, at: Date): Assignment[] {
+/**
+ * The class's assignments that work received at `at` is for: those of the week it is sent in (work after Sunday's close
+ * stays in that week and counts as not done, it does not move on). Work never goes to a closed week by guesswork.
+ * `earlier`: also last week's, for the vision tier alone, which may see that the pages are plainly that week's; such work
+ * counts as late and never makes that week done.
+ */
+export function openAssignments(ctx: Ctx, classId: string, at: Date, o: { earlier?: boolean } = {}): Assignment[] {
   const now = isoWeekVn(at);
-  const weeks = [...new Set([previousIsoWeek(now), now, openWeekAt(at, ctx.pack.submissions.weekTimes(classId))])];
+  const weeks = o.earlier === true ? [previousIsoWeek(now), now] : [now];
   return weeks.flatMap((w) => ctx.pack.weeks.assignments(classId, w));
 }
 
@@ -157,7 +162,6 @@ export function guess(ctx: Ctx, src: Source, text: string | undefined, atts: Att
   const done = new Set(
     ctx.pack.submissions
       .forWeek(src.classId, isoWeekVn(at))
-      .concat(ctx.pack.submissions.forWeek(src.classId, previousIsoWeek(isoWeekVn(at))))
       .filter((s) => s.studentId === src.studentId && s.assignmentId !== undefined)
       .map((s) => s.assignmentId as string),
   );
@@ -299,7 +303,7 @@ async function vision(ctx: Ctx, row: BurstRow, o: { place: boolean }): Promise<V
   const sub = ctx.pack.submissions.get(row.submission_id);
   if (!sub) return { outcome: "gone" };
   const set = settingsOf(ctx, row.class_id);
-  const options = openAssignments(ctx, row.class_id, sub.receivedAt);
+  const options = openAssignments(ctx, row.class_id, sub.receivedAt, { earlier: true });
   if (options.length === 0) return { outcome: "no-options" };
   const images: string[] = [];
   let failed = 0;
