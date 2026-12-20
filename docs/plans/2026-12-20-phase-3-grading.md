@@ -314,6 +314,24 @@ free space; rendered to PNG. The review copy and the return copy differ only in 
 **Key tests:** a reply naming an item that is not wrong falls back to the template; golden images for one page with
 right, wrong and unsure marks and for a perfect page; Vietnamese diacritics render (the font is embedded).
 
+**As built:** `features/grading/comment.ts` writes the comment when a grading is drafted (and when a key change re-grades a
+draft; a grading already made is never commented again). Facts: `{ score, perfect, wrong: [{ exercise, item, answer, key }],
+exercises, voice, title }`; `title` is the GV's from `persona.titles`, else "cô". `commentProblem` checks both languages:
+at most two sentences and 300 characters; an exercise named must be the work's, an item named ("câu 9", "bài 2 câu 9",
+"items 3 and 5") a wrong one; every number in the facts (or 10); a quoted word a wrong item's answer or key; capitalised
+words in the facts or a short list of plain words (so no name); no ability or comparison words. Templates `comment-plain`
+("Điểm: 8,5. Em xem lại các câu cô đánh dấu nhé.") and `comment-perfect` (praise). No call when nothing is graded or the
+budget is used up. Setting `grading.commentVoice` (`teacher` | `persona`, page-editable). `src/grading/annotate.ts`:
+`overlaySvg` (pure) and `annotate` (page + overlay → PNG via `@napi-rs/canvas`, which renders the SVG text with the
+registered font); marks sized from the answer's box; a wrong item with no box is listed above the comment ("Bài 2, câu 4:
+has gone"); an unsure one with no box is not drawn, so the two copies differ only in "?"; every answer's box counts as
+taken for the comment's place. Font: DejaVu Sans Bold cut to Latin, Vietnamese, ✓ and ✗ (78 KB, Bitstream Vera/DejaVu
+licence beside it) in `packs/linglot/assets/fonts`, copied by the release to `assets/fonts`. `drawGrading(ctx, g, copy,
+lang)` (for Task 7) writes `annotated/<gradingId>-<n>-<copy>.png` beside the pages, score and comment on the first page;
+the `pages` job deletes annotated files after `MEDIA_KEEP_DAYS`. Self-test also draws a mark with the font. Golden images
+in `packs/linglot/test/fixtures/annotate/` are compared with a 1% pixel tolerance (Windows and Linux antialiasing), plus
+checks for red at each mark's place; `UPDATE_GOLDEN=1` rewrites them.
+
 ## Task 7: Review by the GV, by conversation
 
 Feature design §5.1 "Review"; conversations rows 3–9.

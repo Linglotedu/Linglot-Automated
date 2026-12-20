@@ -1,0 +1,231 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { createCanvas, GlobalFonts, loadImage } from "@napi-rs/canvas";
+import { afterAll, describe, expect, it } from "vitest";
+import type { Graded } from "../domain/scoring.js";
+import { annotate, annotateSelfTest, fontMeasure, MARK_FONT, MARK_RED, markFontPath, overlaySvg, wrapText } from "./annotate.js";
+
+/**
+ * The red marks on a graded page (Phase 3 plan, Task 6): golden images of a page with right, wrong and unsure marks and of a
+ * perfect page; the review and return copies differ only in "?"; Vietnamese diacritics draw from the embedded font.
+ * `UPDATE_GOLDEN=1` rewrites the golden images (look at them before committing).
+ */
+
+const here = dirname(fileURLToPath(import.meta.url));
+const GOLDEN = join(here, "..", "..", "test", "fixtures", "annotate");
+const tmp = mkdtempSync(join(tmpdir(), "linglot-annotate-"));
+afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+
+/** A drawn workbook page (PNG, so no JPEG coder differs between machines): grey lines of "print" and black "answers". */
+async function drawnPage(name: string): Promise<{ path: string; width: number; height: number }> {
+  const c = createCanvas(900, 1200);
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, 900, 1200);
+  g.fillStyle = "#b0b0b0";
+  for (let y = 80; y < 1150; y += 50) g.fillRect(60, y, 780, 6);
+  g.fillStyle = "#000000";
+  for (let i = 0; i < 6; i++) g.fillRect(100, 100 + i * 100, 150, 30);
+  const path = join(tmp, `${name}.png`);
+  writeFileSync(path, await c.encode("png"));
+  return { path, width: 900, height: 1200 };
+}
+
+const box = (i: number) => ({ x: 100 / 900, y: (100 + i * 100) / 1200, w: 150 / 900, h: 30 / 1200 });
+const item = (n: number, verdict: Graded["verdict"], o: Partial<Graded> = {}): Graded => ({ exercise: "1", item: String(n), answer: `a${n}`, verdict, key: `k${n}`, box: box(n - 1), ...o });
+
+/** Right, right, wrong (key "went"), unsure, right, excluded; and a wrong item the reading gave no place for. */
+const MIXED: Graded[] = [
+  item(1, "right"),
+  item(2, "right"),
+  item(3, "wrong", { answer: "goed", key: "went" }),
+  item(4, "unsure", { guess: "right" }),
+  item(5, "right"),
+  item(6, "excluded"),
+  { exercise: "2", item: "4", answer: "has went", verdict: "wrong", key: "has gone" },
+];
+const PERFECT: Graded[] = [1, 2, 3, 4, 5, 6].map((n) => item(n, "right"));
+
+/** Pixels of a PNG file as RGBA. */
+async function pixels(path: string): Promise<{ width: number; height: number; data: Uint8ClampedArray }> {
+  const img = await loadImage(readFileSync(path));
+  const c = createCanvas(img.width, img.height);
+  const g = c.getContext("2d");
+  g.drawImage(img, 0, 0);
+  return { width: img.width, height: img.height, data: g.getImageData(0, 0, img.width, img.height).data };
+}
+
+/**
+ * The drawn file against its golden image: same size, and at most 1% of the pixels clearly different (antialiasing may
+ * differ a little between Windows and Linux; a missing or moved mark changes far more).
+ */
+async function expectGolden(file: string, name: string): Promise<void> {
+  const golden = join(GOLDEN, name);
+  if (process.env.UPDATE_GOLDEN === "1" || !existsSync(golden)) {
+    if (process.env.CI !== undefined && !existsSync(golden)) throw new Error(`golden image ${name} is missing`);
+    mkdirSync(GOLDEN, { recursive: true });
+    writeFileSync(golden, readFileSync(file));
+  }
+  const a = await pixels(file);
+  const b = await pixels(golden);
+  expect([a.width, a.height]).toEqual([b.width, b.height]);
+  let off = 0;
+  for (let i = 0; i < a.data.length; i += 4) {
+    const d = Math.max(Math.abs((a.data[i] ?? 0) - (b.data[i] ?? 0)), Math.abs((a.data[i + 1] ?? 0) - (b.data[i + 1] ?? 0)), Math.abs((a.data[i + 2] ?? 0) - (b.data[i + 2] ?? 0)));
+    if (d > 64) off++;
+  }
+  expect(off / (a.width * a.height)).toBeLessThan(0.01);
+}
+
+/** Pixels of the teacher's red (or close to it) in a region. */
+function redIn(p: { width: number; data: Uint8ClampedArray }, x0: number, y0: number, x1: number, y1: number): number {
+  let n = 0;
+  for (let y = y0; y < y1; y++) {
+    for (let x = x0; x < x1; x++) {
+      const i = (y * p.width + x) * 4;
+      if ((p.data[i] ?? 0) > 150 && (p.data[i + 1] ?? 255) < 90 && (p.data[i + 2] ?? 255) < 90) n++;
+    }
+  }
+  return n;
+}
+
+const COMMENT = "Bài 1 câu 3 em viết “goed”, đáp án là “went”. Em ôn lại động từ bất quy tắc nhé.";
+
+describe("annotate: golden images", () => {
+  it("draws ✓, the key, ? (review copy), the score top-right and the comment at the bottom", async () => {
+    const page = await drawnPage("mixed");
+    const out = join(tmp, "mixed-review.png");
+    const got = await annotate({ page, items: MIXED, score: "7,5", comment: COMMENT, copy: "review", out });
+    expect(got).toMatchObject({ path: out, width: 900 });
+    await expectGolden(out, "mixed-review.png");
+    const p = await pixels(out);
+    expect(redIn(p, 700, 0, 900, 140)).toBeGreaterThan(200); // the score
+    expect(redIn(p, 260, 395, 500, 435)).toBeGreaterThan(50); // "went" beside item 3
+    expect(redIn(p, 260, 495, 330, 535)).toBeGreaterThan(20); // "?" beside item 4
+    expect(redIn(p, 260, 595, 330, 635)).toBe(0); // nothing beside the excluded item 6
+  });
+
+  it("draws a perfect page: ✓ everywhere, the score and the praise", async () => {
+    const page = await drawnPage("perfect");
+    const out = join(tmp, "perfect-return.png");
+    await annotate({ page, items: PERFECT, score: "10", comment: "Điểm: 10. Em làm đúng hết cả bài rồi, cô khen em nhé!", copy: "return", out });
+    await expectGolden(out, "perfect-return.png");
+  });
+});
+
+describe("annotate: the two copies", () => {
+  it("differ only in the ? marks", async () => {
+    const measure = await fontMeasure();
+    const input = { width: 900, height: 1200, items: MIXED, score: "7,5", comment: COMMENT };
+    const review = overlaySvg({ ...input, copy: "review" }, measure).svg;
+    const ret = overlaySvg({ ...input, copy: "return" }, measure).svg;
+    expect(review).not.toBe(ret);
+    expect(review.replace(/<text [^>]*>\?<\/text>/gu, "")).toBe(ret);
+    expect(ret).not.toContain(">?<");
+  });
+
+  it("lists a wrong item with no place above the comment, with its key", async () => {
+    const svg = overlaySvg({ width: 900, height: 1200, items: MIXED, comment: "x", copy: "return" }, await fontMeasure()).svg;
+    expect(svg).toContain("Bài 2, câu 4: has gone");
+    expect(svg).toContain(`fill="${MARK_RED}"`);
+  });
+
+  it("puts the comment on a strip below the page when answers fill its bottom", async () => {
+    const low: Graded[] = [{ ...item(1, "right"), box: { x: 0.1, y: 0.93, w: 0.2, h: 0.04 } }];
+    const o = overlaySvg({ width: 900, height: 1200, items: low, comment: "Tốt lắm.", copy: "return" }, await fontMeasure());
+    expect(o.height).toBeGreaterThan(1200);
+    const free = overlaySvg({ width: 900, height: 1200, items: [item(1, "right")], comment: "Tốt lắm.", copy: "return" }, await fontMeasure());
+    expect(free.height).toBe(1200);
+  });
+
+  it("escapes the text it draws", async () => {
+    const svg = overlaySvg({ width: 900, height: 1200, items: [item(1, "wrong", { key: "<b>&" })], copy: "return" }, await fontMeasure()).svg;
+    expect(svg).toContain("&lt;b&gt;&amp;");
+    expect(svg).not.toContain("<b>");
+  });
+
+  it("wraps long text to the width", async () => {
+    const measure = await fontMeasure();
+    const lines = wrapText("Em xem lại các câu cô đánh dấu nhé, nhất là phần chia động từ ở thì quá khứ đơn.", 30, 300, measure);
+    expect(lines.length).toBeGreaterThan(1);
+    for (const l of lines) expect(measure(l, 30)).toBeLessThanOrEqual(300);
+  });
+});
+
+/** True when the font's cmap (format 4, Windows Unicode) maps `cp` to a glyph. */
+function cmapHas(font: Buffer, cp: number): boolean {
+  const tables = font.readUInt16BE(4);
+  let cmap = -1;
+  for (let i = 0; i < tables; i++) if (font.toString("latin1", 12 + i * 16, 16 + i * 16) === "cmap") cmap = font.readUInt32BE(12 + i * 16 + 8);
+  if (cmap < 0) return false;
+  const subtables = font.readUInt16BE(cmap + 2);
+  for (let i = 0; i < subtables; i++) {
+    const rec = cmap + 4 + i * 8;
+    const sub = cmap + font.readUInt32BE(rec + 4);
+    if (font.readUInt16BE(rec) !== 3 || font.readUInt16BE(rec + 2) !== 1 || font.readUInt16BE(sub) !== 4) continue;
+    const segX2 = font.readUInt16BE(sub + 6);
+    const ends = sub + 14;
+    const starts = ends + segX2 + 2;
+    const deltas = starts + segX2;
+    const ranges = deltas + segX2;
+    for (let s = 0; s < segX2 / 2; s++) {
+      const end = font.readUInt16BE(ends + s * 2);
+      if (cp > end) continue;
+      const start = font.readUInt16BE(starts + s * 2);
+      if (cp < start) return false;
+      const ro = font.readUInt16BE(ranges + s * 2);
+      if (ro === 0) return ((cp + font.readInt16BE(deltas + s * 2)) & 0xffff) !== 0;
+      const gi = font.readUInt16BE(ranges + s * 2 + ro + (cp - start) * 2);
+      return gi !== 0;
+    }
+  }
+  return false;
+}
+
+/** The rows with ink when `text` is drawn alone in the mark font. */
+function inkRows(text: string): { top: number; bottom: number } {
+  const c = createCanvas(120, 140);
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, 120, 140);
+  g.fillStyle = "#000";
+  g.font = `70px ${MARK_FONT}`;
+  g.fillText(text, 20, 100);
+  const d = g.getImageData(0, 0, 120, 140).data;
+  let top = 140;
+  let bottom = -1;
+  for (let y = 0; y < 140; y++) {
+    for (let x = 0; x < 120; x++) {
+      if ((d[(y * 120 + x) * 4] ?? 255) < 128) {
+        top = Math.min(top, y);
+        bottom = Math.max(bottom, y);
+      }
+    }
+  }
+  return { top, bottom };
+}
+
+describe("annotate: the embedded font", () => {
+  it("carries every Vietnamese letter and the marks", () => {
+    const font = readFileSync(markFontPath());
+    const letters = "ạảãầấậẩẫằắặẳẵẹẻẽềếệểễịỉĩọỏõồốộổỗờớợởỡụủũừứựửữỳỵỷỹđĐăâêôơưĂÂÊÔƠƯẠỆỰỲ✓✗?";
+    const missing = [...letters].filter((ch) => !cmapHas(font, ch.codePointAt(0) ?? 0));
+    expect(missing).toEqual([]);
+    expect(readFileSync(join(dirname(markFontPath()), "LICENSE-DejaVu.txt"), "utf8")).toContain("Bitstream");
+  });
+
+  it("draws the marks above and below a letter (ệ has a circumflex and a dot under it)", async () => {
+    await fontMeasure(); // registers the font
+    expect(GlobalFonts.has(MARK_FONT)).toBe(true);
+    const e = inkRows("e");
+    const dotted = inkRows("ệ");
+    expect(dotted.top).toBeLessThan(e.top - 5);
+    expect(dotted.bottom).toBeGreaterThan(e.bottom + 5);
+  });
+
+  it("passes its self-test", async () => {
+    await expect(annotateSelfTest()).resolves.toBeUndefined();
+  });
+});

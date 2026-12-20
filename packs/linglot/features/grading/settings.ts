@@ -8,8 +8,13 @@ export const gradingSettingsSchema = z.object({
   maxPdfPages: z.number().int().min(1).max(30),
   /** Strict spelling (Q-17): only the key's own answers count; off, one wrong letter is allowed in a word of five or more. */
   strictSpelling: z.boolean(),
+  /**
+   * Whose voice the comment is in (Q-13): `teacher` writes as the class's GV to the student ("cô/em", or the GV's own title
+   * from `persona.titles`), framed by Vinh when it is sent; `persona` writes in Vinh's own tone. The GV approves either.
+   */
+  commentVoice: z.enum(["teacher", "persona"]),
 });
 
 export type GradingSettings = z.infer<typeof gradingSettingsSchema>;
 
-export const GRADING_DEFAULTS: GradingSettings = { unsureBelow: 0.8, maxPdfPages: 10, strictSpelling: true };
+export const GRADING_DEFAULTS: GradingSettings = { unsureBelow: 0.8, maxPdfPages: 10, strictSpelling: true, commentVoice: "teacher" };

@@ -145,6 +145,8 @@ function copyAssets(stage) {
   for (const p of existsSync(join(repo, "packs")) ? readdirSync(join(repo, "packs")) : []) {
     copyNoOverwrite(join(repo, "packs", p, "templates"), join(assets, "templates"));
     copyIf(join(repo, "packs", p, "prompts"), join(assets, "prompts"));
+    // Fonts a pack draws with (the grading marks): `assets/fonts`, where the pack looks for them in a bundle.
+    copyIf(join(repo, "packs", p, "assets", "fonts"), join(assets, "fonts"));
     // The pack's defaults file: the host reads `assets/config/<pack id>.yaml` when the pack names no path.
     copyIf(join(repo, "packs", p, "config", "defaults.yaml"), join(assets, "config", `${p}.yaml`));
   }

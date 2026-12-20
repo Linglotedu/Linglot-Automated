@@ -1,14 +1,16 @@
-import { rm } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { readdir, rm, stat } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { z } from "zod";
-import { biText, foldVi, MEDIA_KEEP_DAYS, MediaError, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type Mode } from "@linglot/core";
+import { biText, foldVi, MEDIA_KEEP_DAYS, MediaError, PERSONA_SCOPE, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type Mode, type PersonaSettings } from "@linglot/core";
 import type { Assignment } from "../../src/domain/weeks.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
-import type { GradedPage } from "../../src/domain/gradings.js";
-import { scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
+import type { GradedPage, Grading } from "../../src/domain/gradings.js";
+import { annotate, type AnnotationCopy } from "../../src/grading/annotate.js";
+import { formatScore, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
 import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { LinglotServices } from "../../src/services.js";
+import { commentFactsOf, gvTitleOf, writeComment } from "./comment.js";
 import type { GradingSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -432,9 +434,30 @@ function tellProblems(ctx: Ctx, sub: Submission, problems: Bi[]): void {
   ctx.send({ threadId: burst.thread_id, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:pages:${sub.classId}:${sub.id}` });
 }
 
-/** Drafts the grading of the built pages (the store keeps one per submission and key versions, so a restart grades once). */
-function draft(ctx: Ctx, sub: Submission, built: { pages: GradedPage[]; versions: string[] }): string {
+/** The comment of graded pages (`comment.ts`): the writer tier's, checked against the facts, else the template's. */
+export async function commentOf(ctx: Ctx, classId: string, pages: readonly GradedPage[], score: number | undefined): Promise<Bi> {
+  let persona: PersonaSettings | undefined;
+  try {
+    persona = ctx.pack.settings.effective<PersonaSettings>(PERSONA_SCOPE);
+  } catch {
+    persona = undefined;
+  }
+  const title = gvTitleOf(persona, ctx.pack.classes.get(classId)?.gvId);
+  const facts = commentFactsOf(pages, score, settingsOf(ctx, classId).commentVoice, title);
+  return writeComment({ ai: ctx.ai, budgetLeft: () => budgetLeft(ctx), both: (n, d) => ctx.templates.both(n, d), feature: FEATURE_ID, log: ctx.log }, facts);
+}
+
+const sameVersions = (a: readonly string[], b: readonly string[]): boolean => JSON.stringify([...new Set(a)].sort()) === JSON.stringify([...new Set(b)].sort());
+
+/**
+ * Drafts the grading of the built pages with its comment (the store keeps one per submission and key versions, so a
+ * restart grades once; the comment is not written again for a grading already made).
+ */
+async function draft(ctx: Ctx, sub: Submission, built: { pages: GradedPage[]; versions: string[] }): Promise<string> {
+  const current = ctx.pack.gradings.forSubmission(sub.id);
+  if (current !== undefined && sameVersions(current.keyVersions, built.versions)) return current.id;
   const score = scoreOf(built.pages.flatMap((p) => p.items)).score;
+  const comment = await commentOf(ctx, sub.classId, built.pages, score);
   const g = ctx.pack.gradings.draft({
     submissionId: sub.id,
     studentId: sub.studentId,
@@ -442,11 +465,40 @@ function draft(ctx: Ctx, sub: Submission, built: { pages: GradedPage[]; versions
     isoWeek: sub.isoWeek,
     pages: built.pages,
     score,
-    comment: { vi: "", en: "" },
+    comment,
     keyVersions: built.versions,
     late: sub.late,
   });
   return g.id;
+}
+
+// --- the annotated pages ------------------------------------------------------------------------------------------------------
+
+/** Where the annotated copies of graded pages go: an `annotated` folder beside the pages (the `pages` job deletes them). */
+const ANNOTATED_DIR = "annotated";
+
+/**
+ * Draws a grading's pages with the red marks (`src/grading/annotate.ts`): the review copy for the GV (with "?" beside
+ * unsure items) or the return copy for the student. The score and the comment go on the first page; the comment in the
+ * language of `lang` (Vietnamese by default). Returns the PNG files, in page order; a page whose file is gone is skipped.
+ */
+export async function drawGrading(ctx: Ctx, g: Grading, copy: AnnotationCopy, lang: "vi" | "en" = "vi"): Promise<string[]> {
+  const out: string[] = [];
+  for (const [i, p] of g.pages.entries()) {
+    const row = ctx.db.prepare("SELECT width, height FROM f_grading_pages WHERE path = ? AND removed_at IS NULL LIMIT 1").get(p.path) as { width: number; height: number } | undefined;
+    if (row === undefined) continue;
+    const first = out.length === 0;
+    const file = join(dirname(p.path), ANNOTATED_DIR, `${g.id}-${i + 1}-${copy}.png`);
+    const comment = first ? g.comment[lang] : undefined;
+    const score = first && g.score !== undefined ? formatScore(g.score, lang) : undefined;
+    try {
+      await annotate({ page: { path: p.path, width: row.width, height: row.height }, items: p.items, copy, out: file, score, comment });
+      out.push(file);
+    } catch (err) {
+      ctx.log.warn({ err: msgOf(err), grading: g.id, page: i + 1 }, "graded page not drawn");
+    }
+  }
+  return out;
 }
 
 // --- one submission ---------------------------------------------------------------------------------------------------------
@@ -499,7 +551,7 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
     tellProblems(ctx, sub, problems);
     return dup ? setState(ctx, sub.id, "duplicate", { reason: "duplicate" }) : setState(ctx, sub.id, "skipped", { reason: "no-pages" });
   }
-  const gradingId = draft(ctx, sub, built);
+  const gradingId = await draft(ctx, sub, built);
   tellProblems(ctx, sub, problems);
   setState(ctx, sub.id, "graded", { gradingId });
 }
@@ -510,7 +562,7 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
  * Drafts of a book page whose key was approved or fixed are graded again from their stored readings (no AI call), unless
  * the GV already decided something on them (an item, a score or the comment): those keep what the GV saw.
  */
-function rescoreChanged(ctx: Ctx): void {
+async function rescoreChanged(ctx: Ctx): Promise<void> {
   const changes = ctx.db.prepare("SELECT key_id, book_id, page FROM f_grading_key_changes WHERE done_at IS NULL ORDER BY at").all() as { key_id: string; book_id: string; page: number }[];
   for (const c of changes) {
     const subs = ctx.db.prepare("SELECT DISTINCT submission_id FROM f_grading_pages WHERE read_page = ?").all(c.page) as { submission_id: string }[];
@@ -522,7 +574,7 @@ function rescoreChanged(ctx: Ctx): void {
       if (touched || !sub) continue;
       const built = build(ctx, pageRows(ctx, id), c.book_id, settingsOf(ctx, g.classId));
       if (built.pages.length === 0) continue;
-      const next = draft(ctx, sub, built);
+      const next = await draft(ctx, sub, built);
       ctx.db.prepare("UPDATE f_grading_queue SET grading_id = ?, updated_at = ? WHERE submission_id = ?").run(next, nowIso(ctx), id);
     }
     ctx.db.prepare("UPDATE f_grading_key_changes SET done_at = ? WHERE key_id = ?").run(nowIso(ctx), c.key_id);
@@ -541,7 +593,7 @@ export async function tick(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off" || ctx.pack.busy.has(TICK)) return;
   ctx.pack.busy.add(TICK);
   try {
-    rescoreChanged(ctx);
+    await rescoreChanged(ctx);
     const rows = ctx.db.prepare("SELECT * FROM f_grading_queue WHERE state IN ('pending', 'waiting') ORDER BY created_at, rowid").all() as QueueRow[];
     const now = ctx.clock.now().getTime();
     for (const row of rows) {
@@ -561,7 +613,10 @@ export async function tick(ctx: Ctx): Promise<void> {
   }
 }
 
-/** Once a day: page files made for grading are deleted when the media they came from is (after `MEDIA_KEEP_DAYS` days). */
+/**
+ * Once a day: page files made for grading are deleted when the media they came from is (after `MEDIA_KEEP_DAYS` days), and
+ * so are annotated copies older than that.
+ */
 export async function sweepPages(ctx: Ctx): Promise<number> {
   const cutoff = new Date(ctx.clock.now().getTime() - MEDIA_KEEP_DAYS * DAY_MS).toISOString();
   const old = ctx.db.prepare("SELECT submission_id, idx, path FROM f_grading_pages WHERE created_at < ? AND removed_at IS NULL AND path IS NOT NULL").all(cutoff) as {
@@ -570,6 +625,28 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
     path: string;
   }[];
   let removed = 0;
+  const folders = new Set(
+    (ctx.db.prepare("SELECT DISTINCT path FROM f_grading_pages WHERE path IS NOT NULL").all() as { path: string }[]).map((r) => join(dirname(r.path), ANNOTATED_DIR)),
+  );
+  for (const dir of folders) {
+    let names: string[];
+    try {
+      names = await readdir(dir);
+    } catch {
+      continue; // nothing drawn there yet
+    }
+    for (const name of names.filter((n) => n.endsWith(".png"))) {
+      const file = join(dir, basename(name));
+      try {
+        if ((await stat(file)).mtime.toISOString() < cutoff) {
+          await rm(file, { force: true });
+          removed++;
+        }
+      } catch (err) {
+        ctx.log.warn({ err: msgOf(err), path: file }, "annotated page not deleted; the next sweep tries again");
+      }
+    }
+  }
   for (const r of old) {
     try {
       await rm(r.path, { force: true });

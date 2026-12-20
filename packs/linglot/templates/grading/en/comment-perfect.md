@@ -1,0 +1,1 @@
+Score: {{score}}. Every answer is right, and {{title}} says well done!

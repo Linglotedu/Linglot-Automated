@@ -159,10 +159,12 @@ grading:
   unsureBelow: 0.8
   maxPdfPages: 10
   strictSpelling: true
+  commentVoice: teacher
   _source:
     unsureBelow: "Thiết kế §5.1: chữ đọc không rõ là “chưa chắc”, không bao giờ là sai; dưới 0,8 thì giáo viên quyết"
     maxPdfPages: "Kế hoạch Giai đoạn 3, Task 2: một tệp PDF chấm tối đa 10 trang, học sinh được báo phần còn lại"
     strictSpelling: "Thiết kế §5.1: chấm đúng chính tả trừ khi đáp án cho phép cách viết khác (Q-17)"
+    commentVoice: "Kế hoạch Giai đoạn 3 (Q-13): nhận xét viết bằng giọng giáo viên của lớp (cô/em), Vinh chỉ chuyển lời"
 
 handoff:
   watchAfterMinutes: 120

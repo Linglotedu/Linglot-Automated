@@ -129,6 +129,7 @@ describe("release bundle", () => {
     expect(readdirSync(join(extracted, "assets", "migrations", "ai")).some((f) => f.endsWith(".sql"))).toBe(true);
     expect(existsSync(join(extracted, "assets", "prompts"))).toBe(true);
     expect(existsSync(join(extracted, "assets", "templates"))).toBe(true);
+    expect(existsSync(join(extracted, "assets", "fonts", "DejaVuSans-Bold.ttf"))).toBe(true);
     const defaults = JSON.parse(readFileSync(join(extracted, "assets", "defaults.json"), "utf8")) as Record<string, Record<string, unknown>>;
     expect(defaults.outbox?.quietStart).toBe("23:30");
   });

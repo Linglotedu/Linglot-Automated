@@ -1,4 +1,5 @@
-import { createCanvas } from "@napi-rs/canvas";
+import { existsSync } from "node:fs";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiCallOpts, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
@@ -6,7 +7,7 @@ import { GradingStore } from "../../src/domain/gradings.js";
 import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { formatScore, type KeyItem } from "../../src/domain/scoring.js";
 import { ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
-import { budgetWaitingLine, pagesFromTitle, waitingOf, type Ctx } from "./engine.js";
+import { budgetWaitingLine, drawGrading, pagesFromTitle, waitingOf, type Ctx } from "./engine.js";
 import { gradingMigrations } from "./migrations.js";
 
 /**
@@ -399,5 +400,53 @@ describe("grading: waiting for a key or the budget", () => {
     expect(gradings(t).forSubmission(a)?.state).toBe("draft");
     expect(gradings(t).forSubmission(b)?.state).toBe("draft");
     expect(budgetWaitingLine(ctxOf(t), CLASS)).toBeUndefined();
+  });
+});
+
+describe("grading: the comment and the marks (Task 6)", () => {
+  const isComment = (input: AiInput): boolean => (input.images?.length ?? 0) === 0 && (input.text ?? "").startsWith("FACTS:");
+
+  it("stores the writer's comment when it names only the wrong item, its answer and key", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const comment = { vi: "Bài 2 câu 9 em viết “went”, đáp án là “b9”. Em xem lại câu đó nhé.", en: 'In exercise 2, item 9 the answer is "b9", not "went". Look at it again.' };
+    t.ai.reply(isComment, comment);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(id)?.comment).toEqual(comment);
+    const call = t.ai.calls.find((c) => isComment(c.input));
+    expect(call?.tier).toBe("writer");
+    // Only the grading facts: the score, the wrong item, the exercises; no name, no right item.
+    const facts = JSON.parse((call?.input.text ?? "").replace(/^FACTS:\n/u, "")) as Record<string, unknown>;
+    expect(facts).toEqual({ score: 9.5, perfect: false, wrong: [{ exercise: "2", item: "9", answer: "went", key: "b9" }], exercises: ["1", "2"], voice: "teacher", title: "cô" });
+    expect(call?.input.text).not.toContain("Minh");
+  });
+
+  it("falls back to the template comment when the reply names an item that is not wrong", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    t.ai.reply(isComment, { vi: "Em xem lại bài 1 câu 4 nhé.", en: "Look again at exercise 1, item 4." });
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(id)?.comment).toEqual({ vi: "Điểm: 9,5. Em xem lại các câu cô đánh dấu nhé.", en: "Score: 9.5. Please look again at the items your teacher marked." });
+  });
+
+  it("draws the review copy with ? and the return copy without, from the stored page", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    const g = gradings(t).forSubmission(id);
+    if (!g) throw new Error("no grading");
+    const [review] = await drawGrading(ctxOf(t), g, "review");
+    const [ret] = await drawGrading(ctxOf(t), g, "return");
+    expect(review !== undefined && existsSync(review)).toBe(true);
+    expect(ret !== undefined && existsSync(ret)).toBe(true);
+    expect(review).not.toBe(ret);
+    const img = await loadImage(review ?? "");
+    expect(img.width).toBeGreaterThan(0);
   });
 });
