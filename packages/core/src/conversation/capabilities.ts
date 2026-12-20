@@ -17,7 +17,13 @@ const CANNOT = [
   "tra cứu trên mạng, vào K12 hay web LINGLOT, làm việc gì ngoài những công cụ được liệt kê",
 ];
 
-const line = (f: CapabilityInput["features"][number]): string => `- ${f.title}${f.description ? `: ${f.description}` : ""}`;
+/** The first sentence of a description, short: every turn carries the whole list. */
+const brief = (s: string): string => {
+  const first = /^.*?[.!?](?=\s|$)/su.exec(s)?.[0] ?? s;
+  return first.length <= 160 ? first : `${first.slice(0, 160).replace(/[\s,;:(]+\S*$/u, "")}…`;
+};
+
+const line = (f: CapabilityInput["features"][number]): string => `- ${f.title}${f.description ? `: ${brief(f.description)}` : ""}`;
 
 export function capabilitySheet(i: CapabilityInput): string {
   const of = (...modes: Mode[]): string[] => i.features.filter((f) => modes.includes(f.mode)).map(line);

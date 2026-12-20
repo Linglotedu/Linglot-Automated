@@ -583,7 +583,8 @@ export class Pipeline {
     const mustAnswer = mode === "direct" || (mode === "followup" && o.called && !family && !othersSince);
     const tools: Tool[] = o.allowed.flatMap((summary) => {
       // What is made for outsiders is theirs only; anything else left out of the help is no tool either.
-      const offered = summary.outsider === true ? o.stranger === "outsider" : summary.hidden !== true;
+      // A family's tools take the child from the family's group, so they are no use to staff, who have their own forms.
+      const offered = summary.outsider === true ? o.stranger === "outsider" : summary.hidden !== true && (summary.family === undefined || isFamilyRank(rank));
       const info = !offered ? undefined : this.d.describe?.action(summary.id);
       if (!info) return [];
       const where = placeVerdict(rank, cls, summary.reach ?? "multi", summary, o.facts);

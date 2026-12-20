@@ -33,16 +33,27 @@ export function argsSchemaFor(schema: z.ZodType): Record<string, unknown> {
 /** Runs without a read-back: it only reads, only records a family's notice and tells the staff, or is his own bookkeeping. */
 export const runsAtOnce = (t: Tool): boolean => (t.info.readOnly === true || t.info.family === "notice" || t.info.bookkeeping === true) && t.info.noConfirm === true;
 
+/** The arguments in short ("classId (bắt buộc), week: this|last"): the long schema costs tokens on every call, and the action's own schema checks them anyway. */
+export function argsLine(schema: z.ZodType): string {
+  const json = argsSchemaFor(schema);
+  const props = Object.entries((json.properties ?? {}) as Record<string, { type?: string; enum?: unknown[]; items?: { type?: string; enum?: unknown[] } }>);
+  const required = new Set((json.required ?? []) as string[]);
+  const kind = (p: { type?: string; enum?: unknown[] }): string => (p.enum ? p.enum.join("|") : p.type === undefined || p.type === "string" ? "" : p.type);
+  return props.map(([k, p]) => {
+    const what = p.type === "array" ? `list ${p.items ? kind(p.items) : ""}`.trim() : kind(p);
+    return `${k}${what ? `: ${what}` : ""}${required.has(k) ? " (bắt buộc)" : ""}`;
+  }).join(", ");
+}
+
 /** One line per tool: what it does, its arguments, and whether it waits for the person's yes. */
 export function toolLines(tools: readonly Tool[]): string {
   return tools.map((t) => {
-    const args = argsSchemaFor(t.info.args);
-    const props = args.properties as Record<string, unknown> | undefined;
+    const args = argsLine(t.info.args);
     const example = t.info.examples?.[0]?.vi ?? t.intent?.example.vi;
     return [
       `- ${t.info.id}: ${t.info.description?.vi ?? t.intent?.label.vi ?? t.info.id}`,
       ...(example ? [`ví dụ “${example}”`] : []),
-      ...(props && Object.keys(props).length > 0 ? [`args ${JSON.stringify({ properties: props, required: args.required })}`] : ["args {}"]),
+      args === "" ? "args {}" : `args ${args}`,
       ...(runsAtOnce(t) ? [] : ["(CÓ THAY ĐỔI: phải hỏi lại trước)"]),
     ].join(" | ");
   }).join("\n");
