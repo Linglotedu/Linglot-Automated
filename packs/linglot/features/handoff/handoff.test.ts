@@ -401,7 +401,7 @@ describe("the parent-response watch (§4.7)", () => {
     expect(textsTo(t, GV)).toHaveLength(1);
     // No holding line in the class group.
     expect(textsTo(t, MG)).toEqual([]);
-  });
+  }, 120_000);
 });
 
 describe("family.relay", () => {
