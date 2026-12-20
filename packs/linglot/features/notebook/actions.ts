@@ -132,14 +132,14 @@ const adjustArgs = z.object({
   forFamilies: z.boolean().optional(),
   nonce,
 });
-const settingsList = (l: "vi" | "en"): string => Object.entries(ADJUSTABLE).map(([id, s]) => `${id} (${s.label[l]}; ${s.takes[l]})`).join("; ");
+const SETTINGS_LIST = Object.entries(ADJUSTABLE).map(([id, s]) => `${id} (${s.label.en}; ${s.takes})`).join("; ");
 
 export const adjustAction = defineAction({
   id: "notebook.adjust",
   feature: FEATURE_ID,
   description: {
-    vi: `Nhận lời dặn về cách làm việc và làm theo từ đó (“lớp B1.9 nhắc bài lúc 20h thôi nhé”, “buổi sau thầy Nam dạy thay”). text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; aboutMe: khi chỉ là cách làm với chính người nói; setting kèm value: chỉ khi lời dặn đúng là một trong: ${settingsList("vi")}; ${PAUSE_STUDENT} (tạm thôi nhắc bài một bạn, tên ở student); còn lại thì bỏ trống setting, {{me}} giữ làm lời dặn; until: ngày cuối (27/12), today, this-week hoặc next-lesson; replaces: số của lời dặn cũ được thay; forFamilies: chỉ khi được nói rõ là nói với phụ huynh được.`,
-    en: `Takes an instruction about how I work and follows it from then on. text: the instruction as one short sentence; classId: when it is about one class; aboutMe: only about how I deal with the speaker; setting with value: only when the instruction is exactly one of these: ${settingsList("en")}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out, it is kept as a rule I read. until: the last day (27/12), today, this-week or next-lesson; replaces: number of the older rule it changes; forFamilies: only when told that families may hear it.`,
+    vi: "Nhận lời dặn về cách làm việc và làm theo từ đó (“lớp B1.9 nhắc bài lúc 20h thôi nhé”, “buổi sau thầy Nam dạy thay”). text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; aboutMe: khi chỉ là cách làm với chính người nói; setting kèm value: chỉ khi lời dặn đúng là một cài đặt trong args: tên có -time thì value là giờ HH:mm; có -minutes, -days thì là số, hoặc +10, -10 so với hiện tại; remind-…, praise-messages thì on hoặc off; pause-student-reminders thì tên bạn ở student; còn lại thì bỏ trống setting, {{me}} giữ làm lời dặn; until: ngày cuối (27/12), today, this-week hoặc next-lesson; replaces: số của lời dặn cũ được thay; forFamilies: chỉ khi được nói rõ là nói với phụ huynh được.",
+    en: `Takes an instruction about how I work and follows it from then on. text: the instruction as one short sentence; classId: when it is about one class; aboutMe: only about how I deal with the speaker; setting with value: only when the instruction is exactly one of these: ${SETTINGS_LIST}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out, it is kept as a rule I read. until: the last day (27/12), today, this-week or next-lesson; replaces: number of the older rule it changes; forFamilies: only when told that families may hear it.`,
   },
   examples: [
     { vi: "lớp B1.9 nhắc bài lúc 20h thôi nhé", en: "for B1.9 send the homework reminders at 8 pm" },
@@ -214,8 +214,8 @@ export const learnAction = defineAction({
   id: "notebook.learn",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi lại khi nhân viên sửa {{me}} (“không phải, ý chị là…”, “đừng trả lời kiểu đó”). misunderstood: đã hiểu hoặc làm sai thế nào; meant: ý đúng, hay sẽ làm khác đi thế nào, một câu; scope: me (chỉ với người này, mặc định), class (cả lớp classId), centre (chỉ khi ban quản lý nói là áp dụng chung). Góp ý không tự sửa được thì dùng notebook.note. Phụ huynh, học viên góp ý thì luôn dùng notebook.note.",
-    en: "Records a staff member's correction of me (“no, I meant…”, “don't answer like that”). misunderstood: what I took it for or did; meant: what was meant, or what I do differently, one line; scope: me (only with this person, the default), class (everyone in classId), centre (only when the management says it holds everywhere). Criticism I cannot act on goes to notebook.note. From parents and students always notebook.note.",
+    vi: "Ghi lại khi nhân viên sửa {{me}} (“không phải, ý chị là…”, “đừng trả lời kiểu đó”). misunderstood: đã hiểu hoặc làm sai thế nào; meant: ý đúng, hay sẽ làm khác đi thế nào, một câu; scope: me (chỉ với người này, mặc định), class (cả lớp classId), centre (chỉ khi ban quản lý nói là áp dụng chung). Góp ý không tự sửa được thì dùng notebook.note.",
+    en: "Records a staff member's correction of me (“no, I meant…”, “don't answer like that”). misunderstood: what I took it for or did; meant: what was meant, or what I do differently, one line; scope: me (only with this person, the default), class (everyone in classId), centre (only when the management says it holds everywhere). Criticism I cannot act on goes to notebook.note.",
   },
   grounded: ["classId"],
   reach: "class",
