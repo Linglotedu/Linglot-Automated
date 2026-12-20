@@ -16,7 +16,7 @@ import type { GradingSettings } from "./settings.js";
  * the week goes to its GV by direct message: one summary that is the batch's approval (`grading.batch`, #A…), then the
  * marked pages, unsure first. Work graded after that goes as a late batch at `lateBatchAt` on any day. Sunday `reminderAt`:
  * a reminder; Monday `bqlAt`, still open: BQL is told (and may approve with `grading.approve`) and a fact is noted for the
- * GV under Điều 19 b, never an amount. Everything is a draft in trial mode.
+ * GV (Điều 19 b), never an amount. Everything is a draft in trial mode.
  */
 
 export const BATCH_ACTION = "grading.batch";
@@ -479,7 +479,7 @@ function reminderStep(ctx: Ctx, cls: ClassRecord, week: string, set: GradingSett
 
 /**
  * Monday `bqlAt`: a batch of the week still open is reported to BQL once (who may approve it with `grading.approve`), and a
- * fact is noted for the GV under Điều 19 b when they were asked before the reminder (no amount; BQL decides in Phase 4).
+ * fact is noted for the GV (Điều 19 b) when they were asked before the reminder (no amount; BQL decides in Phase 4).
  */
 function bqlStep(ctx: Ctx, cls: ClassRecord, week: string, set: GradingSettings, now: Date): void {
   const t = reviewTimes(set, week);
