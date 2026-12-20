@@ -255,21 +255,32 @@ describe("commands that change something", () => {
 });
 
 describe("when he speaks", () => {
-  it("answers a follow-up of the same person without a tag, and leaves other people's talk alone", async () => {
+  it("answers a follow-up of the same person without a tag, hears others join, and stays out of talk before he spoke", async () => {
     const t = await start();
-    t.ai.reply(hears(/mua to/), silent).reply(() => true, (i: object) => says(`Dạ: ${messageOf(i)}`));
+    t.ai.reply(hears(/mua to|di thoi/), silent).reply(() => true, (i: object) => says(`Dạ: ${messageOf(i)}`));
     await t.say(CONTROL, BQL, "trưa nay ăn gì mọi người");
     await t.say(CONTROL, BQL2, "Vinh hôm nay mưa to quá"); // the city
     expect(t.ai.calls).toHaveLength(1);
     await t.say(CONTROL, BQL, "Vinh ơi lớp B1.1 sao rồi");
-    await t.say(CONTROL, BQL2, "đi thôi chị ơi");
+    await t.say(CONTROL, BQL2, "đi thôi chị ơi"); // asked of the model, which leaves it alone
     await t.say(CONTROL, BQL, "không phải, lớp kia cơ");
+    await t.say(CONTROL, BQL2, "hấn trả lời sai rồi");
     await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual(["Dạ: Vinh ơi lớp B1.1 sao rồi", "Dạ: không phải, lớp kia cơ"]);
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ: Vinh ơi lớp B1.1 sao rồi", "Dạ: không phải, lớp kia cơ", "Dạ: hấn trả lời sai rồi"]);
     await t.run(6 * 60_000);
     await t.say(CONTROL, BQL, "chiều họp nhé mọi người");
     await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(3);
+  });
+
+  it("answers his name alone, and what follows it", async () => {
+    const t = await start();
+    t.ai.reply(() => true, says("Dạ em đây cô."));
+    await t.say(CONTROL, BQL, "vinh ơi");
+    await t.say(CONTROL, BQL, "hôm nay em làm gì rồi?");
+    await t.flush();
     expect(textsTo(t, CONTROL)).toHaveLength(2);
+    expect(t.ai.calls[0]!.input.text).toContain("vinh ơi");
   });
 
   it("answers every message in a row, with no cooldown and no standing back after someone typed on the account", async () => {

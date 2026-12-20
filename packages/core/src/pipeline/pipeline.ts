@@ -358,13 +358,17 @@ export class Pipeline {
     const key = `${e.threadId}\u0000${e.senderId}`;
     const last = this.lastAnswer.get(e.threadId);
     const now = this.d.clock.now().getTime();
-    const talking = last?.to === e.senderId && now - last.at <= FOLLOW_UP_MS;
+    const recent = last !== undefined && now - last.at <= FOLLOW_UP_MS;
+    const talking = recent && last.to === e.senderId;
+    // In the two small rooms where he works, others join the talk he is in ("hấn trả lời sai rồi"): the model judges
+    // whether it is for him, and may stay silent.
+    const joins = recent && (cls === "control" || cls === "test");
     // He just answered this person, or is about to: what they write next continues it, with no tag.
     // So does an answer to a question he asked them here, however long ago; the model judges whether it is one.
     const waiting = internal && (this.d.notebook?.openQuestionsFor(e.threadId, e.senderId).length ?? 0) > 0;
     const continues = (internal || familyAsk) && (this.turns.has(key) || talking);
     const mode: AddressMode | undefined =
-      cls === "dm" ? (level === "addressed" || outsiderDm ? "direct" : undefined) : tagged ? "direct" : named ? "named" : continues || waiting ? "followup" : familyAsk ? "family" : undefined;
+      cls === "dm" ? (level === "addressed" || outsiderDm ? "direct" : undefined) : tagged ? "direct" : named ? "named" : continues || waiting || joins ? "followup" : familyAsk ? "family" : undefined;
     // Elsewhere an untagged message without the name is not for the account at all; an exact command in the control or
     // test group still runs.
     if (mode === undefined && cls !== "control" && cls !== "test") return;
@@ -405,7 +409,7 @@ export class Pipeline {
           return await this.runCommand(asked, intent.action, intent.args, `message ${e.msgId}`);
         }
       }
-      if (mode !== undefined) await this.converse({ ...asked, mode }, (talking && last.asked) || waiting);
+      if (mode !== undefined) await this.converse({ ...asked, mode }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -448,7 +452,9 @@ export class Pipeline {
     if (!hasContent(e.text ?? "", o.names)) {
       const tag = mode === "direct" && cls !== "dm";
       const photo = photosOf(e).length > 0 && (this.turns.has(key) || (mode === "followup" && !isFamily));
-      if (!tag && !answering && !photo) return;
+      // "vinh ơi", "chào Vinh": his name alone is a call too.
+      const hail = mode !== "family" && namesIn(e.text ?? "", o.names);
+      if (!tag && !answering && !photo && !hail) return;
     }
     // An untagged photo in a family's thread is homework (the submissions feature's), and bare thanks ends the talk.
     if (isFamily && mode === "family" && (photosOf(e).length > 0 || isSmallTalk(e.text ?? ""))) return;
