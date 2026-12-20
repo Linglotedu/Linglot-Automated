@@ -1,1 +1,1 @@
-{{teacher}} ơi, lớp {{classId}} học lúc {{time}} hôm nay mà {{me}} chưa thấy link phòng học trên nhóm chính. {{Addr}} gửi link giúp {{me}} nhé.
+Lớp {{classId}} học lúc {{time}} hôm nay ({{date}}) mà {{me}} chưa thấy link phòng học trong nhóm chính của lớp. {{You}} gửi link phòng học vào nhóm giúp {{me}} nhé.

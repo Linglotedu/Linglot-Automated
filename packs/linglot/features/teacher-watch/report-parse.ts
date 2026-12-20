@@ -38,7 +38,7 @@ const LABELS: { field: Field; pattern: string }[] = ([
 ] satisfies { field: Field; pattern: string }[]).map((l) => ({ field: l.field, pattern: `^(?:${l.pattern})(?![\\p{L}\\p{N}])\\s*(?:[:：]|[-–](?=\\s)|(?=\\s)|$)\\s*` }));
 const LABEL_RES = LABELS.map((l) => ({ field: l.field, re: new RegExp(l.pattern, "u") }));
 
-const HEADING = /\b(?:bao cao buoi (?:hoc|day|\d{1,3})|lesson report)\b/u;
+const HEADING = /\b(?:bao cao buoi (?:hoc|day)|lesson report)\b/u;
 /** Numbering, bullets and a leading emoji before a section label: "1.", "2)", "3/", "-", "•", "📌". */
 const LEAD = /^\s*(?:(?:\d{1,2}|[a-e])\s*[.)/]\s+|\d{1,2}\s*[.)]|[-+•*–]\s*|\p{Extended_Pictographic}️?\s*)*/u;
 const BULLET = /^\s*[-+•*–]/u;
@@ -125,27 +125,6 @@ export function reportHeadingOf(text: string): ReportHeading {
 
 /** The first URL of a value, a Zoom link first. */
 const urlIn = (s: string): string | undefined => zoomUrlIn(s) ?? URL.exec(s)?.[0]?.replace(/[.,;:!?…]+$/u, "");
-
-/** Where recordings are kept when they are not on Zoom. */
-const STORAGE = /^https?:\/\/(?:[\w-]+\.)*(?:drive\.google\.com|youtu\.be|youtube\.com|1drv\.ms|sharepoint\.com|onedrive\.live\.com|dropbox\.com|fshare\.vn)\//iu;
-const RECORD_WORDS = /\b(?:record(?:ing)?|rec|ghi hinh|ghi lai|xem lai|video buoi)\b/u;
-/** What may stand beside a link that is sent with nothing to say about it. */
-const PASSCODE_PART = /\b(?:passcode|pass|mat khau|mk)\b\s*[:：-]?\s*\S+/u;
-
-/**
- * The recording link of a lesson in a message or a few lines of one: a Zoom recording, or a link to a storage or video site that
- * comes with words for a recording or with nothing else than a passcode. Any other link is not one.
- */
-export function recordingUrlIn(text: string): string | undefined {
-  const nfc = text.normalize("NFC");
-  const urls = [...nfc.matchAll(/https?:\/\/[^\s<>"'()]+/gu)].map((m) => m[0].replace(/[.,;:!?…]+$/u, ""));
-  const zoom = urls.find((u) => /zoom\.us\/rec\//iu.test(u));
-  if (zoom !== undefined) return zoom;
-  const stored = urls.find((u) => STORAGE.test(u));
-  if (stored === undefined) return undefined;
-  const rest = fold(urls.reduce((t, u) => t.replace(u, " "), nfc));
-  return RECORD_WORDS.test(rest) || !/\p{L}/u.test(rest.replace(PASSCODE_PART, "")) ? stored : undefined;
-}
 
 /** "Passcode: X" inside a value. */
 function passcodeIn(value: string): string | undefined {

@@ -1,1 +1,1 @@
-{{Me}} sắp nhắc buổi học {{time}} ngày {{date}} trong nhóm chính của lớp {{classId}}: “{{text}}” Trả lời "ok" để {{me}} đăng; không trả lời thì {{me}} không đăng.
+{{Me}} sắp đăng vào nhóm chính của lớp {{classId}}: {{what}}. Trả lời "ok" để {{me}} đăng; không trả lời thì không đăng.

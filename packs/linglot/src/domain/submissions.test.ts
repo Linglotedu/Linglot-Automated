@@ -1,7 +1,11 @@
 import { vnDate } from "@linglot/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
-import { nextIsoWeek, openWeekAt, SubmissionStore, type NewSubmission } from "./submissions.js";
+import { StudentStore } from "../students.js";
+import { ClaimStore } from "./claims.js";
+import { ImportStore } from "./imports.js";
+import { ScoreStore } from "./scores.js";
+import { missingFor, nextIsoWeek, openWeekAt, SubmissionStore, type NewSubmission } from "./submissions.js";
 import { WeekStore } from "./weeks.js";
 
 let t: DomainDb;
@@ -42,7 +46,7 @@ describe("week arithmetic", () => {
 });
 
 describe("SubmissionStore", () => {
-  it("is on time up to Saturday 23:59, late after it, and counts in the next week from Sunday 20:00", () => {
+  it("is on time up to Saturday 23:59, late after it, and counts as not done from Sunday 20:00", () => {
     const onTime = subs.record(sub(new Date(vnDate(2026, 12, 26, 23, 59).getTime() + 59_000)));
     expect(onTime).toMatchObject({ isoWeek: WEEK, forWeek: WEEK, late: false });
     const lateSun = subs.record(sub(vnDate(2026, 12, 27, 0, 0)));
@@ -50,9 +54,14 @@ describe("SubmissionStore", () => {
     const evening = subs.record(sub(vnDate(2026, 12, 27, 19, 59)));
     expect(evening).toMatchObject({ isoWeek: WEEK, late: true });
     const afterClose = subs.record(sub(vnDate(2026, 12, 27, 20, 0)));
-    expect(afterClose).toMatchObject({ isoWeek: "2026-W53", forWeek: WEEK, late: true });
+    expect(afterClose).toMatchObject({ isoWeek: WEEK, late: true, closed: true });
     expect(subs.forWeek("B2.2", WEEK).map((s) => s.id)).toEqual([onTime.id, lateSun.id, evening.id]);
-    expect(subs.forWeek("B2.2", "2026-W53").map((s) => s.id)).toEqual([afterClose.id]);
+    // It does not move to the next week either.
+    expect(subs.forWeek("B2.2", "2026-W53")).toEqual([]);
+    expect(subs.forWeek("B2.2", WEEK, { closed: true }).map((s) => s.id)).toContain(afterClose.id);
+    // A GV who says it counts is right.
+    subs.mark({ studentId: "st-minh", classId: "B2.2", isoWeek: WEEK, by: "gv-lan" });
+    expect(subs.get(afterClose.id)?.closed).toBe(false);
   });
 
   it("follows the class's own deadline", () => {
@@ -65,7 +74,7 @@ describe("SubmissionStore", () => {
     // A Thursday session's homework is due the following week's Saturday.
     const a = weeks.addAssignment({ classId: "B2.2", isoWeek: WEEK, kind: "workbook", title: "Workbook 12", dueAt: vnDate(2027, 1, 2, 23, 59) });
     const s = subs.record(sub(vnDate(2026, 12, 29, 10, 0), { assignmentId: a }));
-    expect(s).toMatchObject({ late: false, assignmentId: a, isoWeek: "2026-W53", forWeek: WEEK });
+    expect(s).toMatchObject({ late: false, closed: false, assignmentId: a, isoWeek: WEEK });
   });
 
   it("records a source message once and emits once", () => {
@@ -87,11 +96,11 @@ describe("SubmissionStore", () => {
 
   it("an extension covers later work, also work already recorded as late", () => {
     const late = subs.record(sub(vnDate(2026, 12, 27, 22, 0), { assignmentId: "a-k12" }));
-    expect(late).toMatchObject({ late: true, isoWeek: "2026-W53" });
+    expect(late).toMatchObject({ late: true, closed: true });
     subs.extend("st-minh", "a-k12", vnDate(2026, 12, 27, 23, 0), "gv-lan");
-    expect(subs.get(late.id)).toMatchObject({ late: false, isoWeek: WEEK });
+    expect(subs.get(late.id)).toMatchObject({ late: false, closed: false });
     expect(subs.record(sub(vnDate(2026, 12, 27, 22, 30), { assignmentId: "a-k12" }))).toMatchObject({ late: false, isoWeek: WEEK });
-    expect(subs.record(sub(vnDate(2026, 12, 27, 23, 5), { assignmentId: "a-k12" }))).toMatchObject({ late: true, isoWeek: "2026-W53" });
+    expect(subs.record(sub(vnDate(2026, 12, 27, 23, 5), { assignmentId: "a-k12" }))).toMatchObject({ late: true, closed: true });
     expect(subs.extensionOf("st-minh", "a-k12")).toEqual({ dueAt: vnDate(2026, 12, 27, 23, 0), by: "gv-lan" });
   });
 
@@ -105,5 +114,51 @@ describe("SubmissionStore", () => {
     const late = subs.record(sub(vnDate(2026, 12, 27, 10, 0)));
     const onTime = subs.mark({ studentId: "st-minh", classId: "B2.2", isoWeek: WEEK, onTime: true, by: "gv-lan" });
     expect(onTime).toEqual([{ ...late, late: false, onTimeBy: "gv-lan" }]);
+  });
+});
+
+describe("missingFor", () => {
+  const CLASS = "B2.2";
+  function world() {
+    const o = { db: t.db, clock: t.clock, emit: t.emit };
+    const weeks = new WeekStore(o);
+    const pack = { weeks, submissions: subs, students: new StudentStore(t.db, t.clock), scores: new ScoreStore(o), claims: new ClaimStore(o), imports: new ImportStore(o) };
+    const [an, hien] = pack.students.addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Phạm Minh Hiền", row: 2 }]).map((s) => s.id) as [string, string];
+    const add = (kind: "k12" | "workbook" | "notebook", day: number): string => weeks.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title: kind, dueAt: vnDate(2026, 12, day, 23, 59) });
+    const work = { notebook: add("notebook", 22), k12: add("k12", 25), workbook: add("workbook", 26) };
+    const kinds = (at: Date, studentId = an): { items: string[]; claimed: string[] } => {
+      const m = missingFor(pack, CLASS, WEEK, at, { studentId })[0];
+      return { items: m?.items.map((i) => i.assignment.kind) ?? [], claimed: m?.claimed.map((i) => i.assignment.kind) ?? [] };
+    };
+    return { pack, an, hien, work, kinds };
+  }
+
+  it("holds what is due by the day asked about, until work, a mark or the close settles it", () => {
+    const { pack, an, hien, work, kinds } = world();
+    expect(kinds(vnDate(2026, 12, 21, 20, 0)).items).toEqual([]);
+    // Saturday's Workbook is not missing on Friday.
+    expect(kinds(vnDate(2026, 12, 25, 21, 0)).items).toEqual(["notebook", "k12"]);
+    subs.record(sub(vnDate(2026, 12, 27, 19, 59), { studentId: an, assignmentId: work.notebook }));
+    subs.record(sub(vnDate(2026, 12, 27, 20, 0), { studentId: an, assignmentId: work.workbook }));
+    expect(kinds(vnDate(2026, 12, 28, 9, 0)).items).toEqual(["k12", "workbook"]);
+    // What Vinh marks of the late page changes nothing; a teacher's mark does.
+    pack.scores.record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "workbook", assignmentId: work.workbook, value: 9, source: "bot" });
+    expect(kinds(vnDate(2026, 12, 28, 9, 0)).items).toEqual(["k12", "workbook"]);
+    pack.scores.record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "workbook", assignmentId: work.workbook, value: 9, source: "gv" });
+    expect(kinds(vnDate(2026, 12, 28, 9, 0)).items).toEqual(["k12"]);
+    expect(kinds(vnDate(2026, 12, 28, 9, 0), hien).items).toEqual(["notebook", "k12", "workbook"]);
+  });
+
+  it("takes a child's word for site work until a whole list sent later does not show it", () => {
+    const { pack, an, kinds } = world();
+    const friday = vnDate(2026, 12, 25, 19, 40);
+    pack.claims.add({ studentId: an, classId: CLASS, isoWeek: WEEK, kind: "k12", day: "2026-12-25", sourceMsgId: "m", at: friday });
+    const late = vnDate(2026, 12, 25, 21, 0);
+    expect(kinds(late)).toEqual({ items: ["notebook"], claimed: ["k12"] });
+    const list = { classId: CLASS, isoWeek: WEEK, source: "k12" as const, by: "u", rows: 12, unplaced: [], late: 0, complete: true };
+    pack.imports.record({ ...list, at: vnDate(2026, 12, 25, 19, 30) });
+    expect(kinds(late).claimed).toEqual(["k12"]);
+    pack.imports.record({ ...list, at: vnDate(2026, 12, 25, 20, 10) });
+    expect(kinds(late)).toEqual({ items: ["notebook", "k12"], claimed: [] });
   });
 });

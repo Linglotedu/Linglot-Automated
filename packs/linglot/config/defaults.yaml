@@ -46,29 +46,19 @@ staff:
     defaultHours: "Thiết kế §3.2"
 
 teacher-watch:
+  linkNudgeBeforeMin: 15
   linkAlertBeforeMin: 5
-  reportNudgeAfterMin: 60
+  postFixedLinkAtT5: false
+  reportNudgeAfterMin: 120
   reportLateAfterMin: 180
-  recordingWaitMin: 5
-  markingAt: { weekday: 6, at: "21:30" }
   sheetCheckAt: "08:00"
-  seenAfterMin: 60
-  remindAfterMin: 480
-  escalateAfterMin: 120
-  quietFrom: "22:30"
-  quietUntil: "07:00"
   _source:
-    linkAlertBeforeMin: "BS-1 (§6, §12): trước giờ học 5 phút; Điều 22"
-    reportNudgeAfterMin: "BS-1 (§6, §12): 1 giờ sau khi học xong"
-    reportLateAfterMin: "Quy trình giáo viên 3; Điều 22: quá 3 giờ là muộn (chỉ ghi sự việc)"
-    recordingWaitMin: "BS-1 (§12): đọc các tin liền kề trước khi báo thiếu record"
-    markingAt: "BS-1 (§6, §12): 21h30 thứ 7"
-    sheetCheckAt: "BS-1 (§11, §12); Quy trình giáo viên 7"
-    seenAfterMin: "BS-1 (§12): sau 1 giờ chưa thả tim hoặc trả lời"
-    remindAfterMin: "BS-1 (§12): nhắc lần 2 sau 8 giờ"
-    escalateAfterMin: "BS-1 (§12, §14): sau 2 giờ nữa báo nhóm vận hành"
-    quietFrom: "BS-1 (§14): không hỏi lại giáo viên từ 22h30"
-    quietUntil: "BS-1 (§14): đến 7h"
+    linkNudgeBeforeMin: "Quy trình giáo viên 1; Thiết kế §3.5"
+    linkAlertBeforeMin: "Quy trình giáo viên 1 (gửi link zoom trước 5 phút); Điều 22"
+    postFixedLinkAtT5: "Tắt cho tới khi cô Hà trả lời F-8 (link Zoom cố định cho mỗi lớp)"
+    reportNudgeAfterMin: "Quy trình giáo viên 3; Thiết kế §3.5"
+    reportLateAfterMin: "Quy trình giáo viên 3; Thiết kế §3.5"
+    sheetCheckAt: "Quy trình giáo viên 7; Thiết kế §3.5"
 
 weekly-plan:
   askAt: { weekday: 4, at: "20:00" }
@@ -90,9 +80,19 @@ weekly-plan:
     saturdayDeadline: "Thiết kế §2.2 (hạn tối thứ 7, câu hỏi F-1)"
 
 reminders:
-  soonBeforeMin: 30
+  deadlineAt: { weekday: 6, at: "17:00" }
+  deadlineUntil: "20:00"
+  newClassWeeks: 4
+  dayBeforeAt: "20:00"
+  dayBeforeUntil: "21:00"
+  soonBeforeMin: 60
   _source:
-    soonBeforeMin: "BS-1 (§4, §6): trước giờ học 30 phút, nhóm chính"
+    deadlineAt: "Điều 14.2; Quy trình trợ giảng 5"
+    deadlineUntil: "Quy trình trợ giảng 5; Thiết kế §3.4"
+    newClassWeeks: "Quy trình giáo viên 5"
+    dayBeforeAt: "Quy trình giáo viên 5"
+    dayBeforeUntil: "Quy trình giáo viên 5; Thiết kế §3.4"
+    soonBeforeMin: "Quy trình giáo viên 5"
 
 late-students:
   _source: {}
@@ -101,7 +101,11 @@ submissions:
   burstMinutes: 2
   minConfidence: 0.7
   visionPages: 3
+  praiseNeat: true
+  neatConfidence: 0.8
   _source:
+    praiseNeat: "BS-1 (§9)"
+    neatConfidence: "BS-1 (§9): chỉ khen khi chắc"
     burstMinutes: "Quy trình trợ giảng 6; Thiết kế §4.1: ảnh gửi liền nhau trong 2 phút là một bài nộp"
     minConfidence: "Thiết kế §4.1: dưới 0.7 thì nhờ AI xem ảnh"
     visionPages: "Thiết kế §9: AI chỉ xem ảnh khi chưa chắc, ít ảnh để giữ chi phí"
@@ -112,18 +116,21 @@ scores-capture:
     visionPages: "Thiết kế §4.2: điểm K12, Shadowing đọc từ ảnh kết quả; Thiết kế §9: ít ảnh để giữ chi phí"
 
 nudges:
-  rounds:
-    - { weekday: 2, at: "19:00", until: "21:00" }
-    - { weekday: 4, at: "19:00", until: "21:00" }
-    - { weekday: 6, at: "17:00", until: "20:00" }
-  withinDays: 3
-  repeatHours: 48
+  daily: { weekdays: [1, 2, 3, 4, 5], at: "19:30", until: "21:00" }
+  again: { weekdays: [1, 2, 3, 4], at: "21:30", until: "22:30" }
+  friday: { at: "21:00", until: "23:00" }
+  saturday: { at: "08:00", until: "11:00" }
+  sunday: { at: "08:00", until: "12:00" }
+  saturdayClassFrom: "17:00"
   kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true, supplementary: true, test: false }
   _source:
-    rounds: "Quy trình trợ giảng 3, Điều 11.2: đốc thúc HS làm bài trong tuần; Thiết kế §4.3: tối thứ 3, thứ 5 19:00 và thứ 7 17:00 (Quy trình trợ giảng 5); đóng trước giờ im lặng"
-    withinDays: "Thiết kế §4.3: bài đến hạn trong 3 ngày"
-    repeatHours: "Thiết kế §4.3: không nhắc hai lần trong 48 giờ cho cùng một bài"
-    kinds: "Thiết kế §4.4: chỉ nhắc các loại bài bot nhận được; bài kiểm tra làm trên lớp nên không nhắc"
+    daily: "BS-1 (§6, §7)"
+    again: "BS-1 (§6, §7)"
+    friday: "BS-1 (§6, §7): ngay sau bảng tạm thời; không có bảng thì muộn nhất 21:00"
+    saturday: "BS-1 (§6, §13)"
+    sunday: "BS-1 (§6, §7)"
+    saturdayClassFrom: "BS-1 (§7): buổi học tối thứ 7"
+    kinds: "BS-1 (§7, §9); bài kiểm tra làm trên lớp nên không nhắc"
 
 friday-progress:
   postAt: { weekday: 5, at: "19:00" }
@@ -191,12 +198,10 @@ grading:
 handoff:
   watchAfterMinutes: 120
   escalateAfterMinutes: 120
-  pauseHours: 48
   contextMessages: 10
   _source:
     watchAfterMinutes: "Điều 3.3, Điều 9.3: trả lời tin nhắn PH kịp thời; Thiết kế §4.7: 2 giờ trong giờ làm việc"
     escalateAfterMinutes: "Điều 12.4: vấn đề vượt thẩm quyền chuyển GV/BQL; kịch bản §8.E: 2 giờ làm việc không ai trả lời thì hỏi BQL"
-    pauseHours: "Kịch bản §1: báo nghỉ, báo lý do thì tạm dừng nhắc bài 48 giờ (Q-14)"
     contextMessages: "Kịch bản §8.A: chuyển kèm 10 tin gần nhất"
 
 family-qa:

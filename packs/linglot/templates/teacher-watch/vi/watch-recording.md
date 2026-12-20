@@ -1,1 +1,0 @@
-{{teacher}} ơi, {{me}} chưa thấy link record trong báo cáo buổi học {{day}} của lớp {{classId}}. {{Addr}} bổ sung giúp để các em vắng xem lại nhé.

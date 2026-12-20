@@ -1,1 +1,0 @@
-{{teacher}}, some work is still unmarked. Could {{addr}} mark it now, so that the statistics are ready in time on Sunday evening?

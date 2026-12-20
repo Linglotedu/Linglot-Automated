@@ -1,10 +1,9 @@
-import { vnParts, type Bi, type FeatureCtx, type FeatureDb, type IncomingEvent, type Mode } from "@linglot/core";
-import { vnDay, type SessionRecord } from "../../src/domain/calendar.js";
+import { biText, vnParts, type Bi, type FeatureCtx, type FeatureDb, type IncomingEvent, type Mode } from "@linglot/core";
+import type { SessionRecord } from "../../src/domain/calendar.js";
 import { StepLedger } from "../../src/domain/steps.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { looksLikeReport, parseHm, zoomUrlIn } from "../../src/domain/text.js";
+import { looksLikeReport, zoomUrlIn } from "../../src/domain/text.js";
 import type { LinglotServices } from "../../src/services.js";
-import { tellTeachers, type TellTeachers } from "../../src/teachers.js";
 import type { WatchSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -14,12 +13,9 @@ export const FEATURE_ID = "teacher-watch";
 /** The fact BQL reads for a link sent after T−5 (Quy trình giáo viên 1; Điều 22 names the GV, so the fixed-amount row applies; BQL decides). */
 export const LINK_RULE = "Điều 22: Gửi link Zoom muộn; Quy trình giáo viên 1";
 
-/** The message about the link stays possible until this long after the lesson starts; past it the step is skipped, never run late. */
-const LINK_CLOSES_AFTER_MIN = 30;
-export const MIN = 60_000;
-export const DAY_MS = 86_400_000;
-/** A first message this much later than its time (the bot was off) waits for the morning when it is night; one on time goes out. */
-const LATE_FIRST_MS = 30 * MIN;
+/** The T−5 alert stays possible until this long after the lesson starts; past it the step is skipped, never run late. */
+const ALERT_CLOSES_AFTER_MIN = 30;
+const MIN = 60_000;
 
 export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 
@@ -34,17 +30,8 @@ export function ledgerOf(ctx: Ctx): StepLedger {
   return l;
 }
 
-const linkKey = (sessionId: string): string => `link-nudge:${sessionId}`;
-
-/** This feature's own tasks: `teacher-watch:<what>:<class>:<session or week>`. */
-export type OwnTask = "report" | "recording" | "heading" | "sheet" | "marking";
-export const ownKey = (what: OwnTask, classId: string, about: string): string => `${FEATURE_ID}:${what}:${classId}:${about}`;
-export function ownTask(key: string): { what: string; about: string } | undefined {
-  const [feature, what, , ...about] = key.split(":");
-  return feature === FEATURE_ID && what !== undefined ? { what, about: about.join(":") } : undefined;
-}
-
-// --- words ------------------------------------------------------------------------------------------------------------------
+export const nudgeKey = (sessionId: string): string => `link-nudge:${sessionId}`;
+export const alertKey = (sessionId: string): string => `link-alert:${sessionId}`;
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 export const hhmm = (d: Date): string => {
@@ -57,54 +44,24 @@ export const ddmm = (d: Date): string => {
 };
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** "hôm nay", "hôm qua" or "ngày 22/12", as a teacher reads it at `now`. */
-export function dayWord(d: Date, now: Date): Bi {
-  if (vnDay(d) === vnDay(now)) return { vi: "hôm nay", en: "today" };
-  if (vnDay(d) === vnDay(new Date(now.getTime() - DAY_MS))) return { vi: "hôm qua", en: "yesterday" };
-  return { vi: `ngày ${ddmm(d)}`, en: `on ${ddmm(d)}` };
+type LinkRow = { by: string; at: string };
+function linkOf(ctx: Ctx, sessionId: string): LinkRow | undefined {
+  return ctx.db.prepare('SELECT "by", at FROM f_teacher_watch_links WHERE session_id = ?').get(sessionId) as LinkRow | undefined;
 }
+
+// --- the observer: a Zoom link in a main group ---------------------------------------------------------------------------
 
 /**
- * How a teacher is addressed: "Cô Lan" first and then "cô"; "Cô (Thầy) Lan" and then "thầy (cô)" while nobody said which.
- * `addr` in the middle of a sentence, `Addr` at its start.
+ * A staff member of the class posted a Zoom link in the class's main group (its 1-1 group for a 1-1 class) on a lesson
+ * day: it counts for the first session of that day that has not ended and has no link yet. A link seen after T−5 is a
+ * fact for BQL about the GV (in every mode but off, marked shadow while the feature runs in shadow).
  */
-export function addressOf(ctx: Ctx, personId: string | undefined): { teacher: string; addr: Bi; Addr: Bi } {
-  const teacher = ctx.pack.people.callOf(personId ?? "");
-  const vi = teacher.startsWith("Cô (Thầy)") ? "thầy (cô)" : (teacher.split(" ")[0] ?? "").toLocaleLowerCase("vi");
-  return { teacher, addr: { vi, en: "you" }, Addr: { vi: vi.charAt(0).toLocaleUpperCase("vi") + vi.slice(1), en: "you" } };
-}
-
-// --- the night --------------------------------------------------------------------------------------------------------------
-
-/** Inside the hours when teachers are not asked again (22:30 to 07:00). */
-export function isQuiet(now: Date, set: Pick<WatchSettings, "quietFrom" | "quietUntil">): boolean {
-  const p = vnParts(now);
-  const at = p.hh * 60 + p.mm;
-  const minutes = (hm: string): number => parseHm(hm).h * 60 + parseHm(hm).m;
-  const [from, until] = [minutes(set.quietFrom), minutes(set.quietUntil)];
-  return from <= until ? at >= from && at < until : at >= from || at < until;
-}
-
-/** A first message goes out at its time even at 22:45; one that comes late (the bot was off) waits for the morning. */
-export const waitsForMorning = (now: Date, dueAt: Date, set: WatchSettings): boolean => isQuiet(now, set) && now.getTime() - dueAt.getTime() > LATE_FIRST_MS;
-
-// --- writing to the teachers ------------------------------------------------------------------------------------------------
-
-/** Writes to the class's teachers; with nobody to write to, the operations group is told so, once a day per class. */
-export function tell(ctx: Ctx, o: TellTeachers): ReturnType<typeof tellTeachers> {
-  const told = tellTeachers(ctx, o);
-  if (!told.ok) ctx.pack.askOperations({ key: `${FEATURE_ID}:nobody:${o.classId}:${vnDay(ctx.clock.now())}`, feature: FEATURE_ID, classId: o.classId, text: told.reason });
-  return told;
-}
-
-// --- the observer: a lesson link in a main group ----------------------------------------------------------------------------
-
 /**
  * The active class whose main group (its 1-1 group for a 1-1 class) this message was posted in by a staff member of
  * the class; undefined for any other message.
  */
 export function staffClassOf(ctx: Ctx, e: IncomingEvent): ClassRecord | undefined {
-  if (e.kind !== "message" || e.threadKind !== "group" || e.fromSelf === true) return undefined;
+  if (e.kind !== "message" || e.threadKind !== "group" || e.fromSelf === true || !e.text) return undefined;
   const g = ctx.directory.group(e.threadId);
   if (!g?.active || g.classId === undefined) return undefined;
   const cls = ctx.pack.classes.get(g.classId);
@@ -114,44 +71,38 @@ export function staffClassOf(ctx: Ctx, e: IncomingEvent): ClassRecord | undefine
   return cls;
 }
 
-/** The message's text with the address and title of a link sent as a card, which Zalo puts in an attachment. */
-export const textWithLinks = (e: IncomingEvent): string =>
-  [e.text ?? "", ...e.attachments.filter((a) => a.kind === "link").map((a) => `${a.name ?? ""} ${a.url ?? ""}`)].join("\n").trim();
-
 /** A lesson report the rules are sure of: the heading, or at least four of the five sections. */
 export function surelyReport(text: string): boolean {
   const r = looksLikeReport(text);
   return r.score >= 4 || r.sections[0] === "heading";
 }
 
-const hasLink = (ctx: Ctx, sessionId: string): boolean => ctx.db.prepare("SELECT 1 FROM f_teacher_watch_links WHERE session_id = ?").get(sessionId) !== undefined;
-
-/**
- * A staff member of the class posted a lesson link in the class's main group on a lesson day: it counts for the first
- * session of that day that has not ended and has no link yet. A link after T−5 is a fact for the management about the
- * main teacher (marked shadow while the feature runs in shadow); the teachers hear of it once: at T−5 when nothing was
- * there, else when the late link is seen.
- */
-export function onLink(ctx: Ctx, e: IncomingEvent): void {
+export function onMessage(ctx: Ctx, e: IncomingEvent): void {
   const mode = modeOf(ctx);
   if (mode === "off") return;
-  const url = zoomUrlIn(textWithLinks(e));
+  if (!e.text) return;
+  const url = zoomUrlIn(e.text);
   // A recording link (zoom.us/rec/…) or a lesson report is about a lesson that took place, never the next one's link.
-  if (url === undefined || /\/rec\//iu.test(url) || surelyReport(e.text ?? "")) return;
+  if (url === undefined || /\/rec\//iu.test(url) || surelyReport(e.text)) return;
   const cls = staffClassOf(ctx, e);
   if (!cls) return;
 
   const at = e.at;
-  const session = ctx.pack.calendar.today(at).find((s) => s.classId === cls.id && s.status === "planned" && s.endAt.getTime() > at.getTime() && !hasLink(ctx, s.id));
+  const session = ctx.pack.calendar
+    .today(at)
+    .find((s) => s.classId === cls.id && s.status === "planned" && s.endAt.getTime() > at.getTime() && linkOf(ctx, s.id) === undefined);
   if (!session) return;
   const added = ctx.db
     .prepare('INSERT INTO f_teacher_watch_links (session_id, "by", at, msg_id) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING')
     .run(session.id, e.senderId, at.toISOString(), e.msgId).changes;
   if (added === 0) return;
   ctx.pack.calendar.markZoomLink(session.id, at);
+  const ledger = ledgerOf(ctx);
+  ledger.markByPerson(nudgeKey(session.id), e.senderId, at);
+  ledger.markByPerson(alertKey(session.id), e.senderId, at);
 
-  const win = linkWindow(session, ctx.settings.get<WatchSettings>(cls.id));
-  if (at.getTime() > win.dueAt.getTime()) {
+  const set = ctx.settings.get<WatchSettings>(cls.id);
+  if (at.getTime() > session.startAt.getTime() - set.linkAlertBeforeMin * MIN) {
     ctx.pack.lapses.observe({
       personId: cls.gvId ?? e.senderId,
       classId: cls.id,
@@ -161,52 +112,130 @@ export function onLink(ctx: Ctx, e: IncomingEvent): void {
       coveredByBot: false,
       shadow: mode === "shadow",
     });
-    linkStep(ctx, session, win, "watch-link-late");
   }
-  ledgerOf(ctx).markByPerson(linkKey(session.id), e.senderId, at);
   ctx.pack.emit("zoom.link.seen", { sessionId: session.id, classId: cls.id, by: e.senderId, at, groupId: e.threadId });
 }
 
-// --- the tick: no link at T−5 -----------------------------------------------------------------------------------------------
-
-function linkWindow(s: SessionRecord, set: WatchSettings): { dueAt: Date; until: Date } {
-  return { dueAt: new Date(s.startAt.getTime() - set.linkAlertBeforeMin * MIN), until: new Date(s.startAt.getTime() + LINK_CLOSES_AFTER_MIN * MIN) };
-}
+// --- the tick: T−15 DM, T−5 alert ----------------------------------------------------------------------------------------
 
 /**
- * Once a minute: for every planned session today, the message to the class's teachers at T−5 while no link was seen. The list
- * comes from the calendar each time, so a cancelled or moved session is never acted on at its old time.
+ * Once a minute: for every planned session today, the T−15 DM to the GV and the T−5 alert to BQL while no link was seen.
+ * The list comes from the calendar each time, so a cancelled or moved session is never acted on at its old time.
  */
-export function linkTick(ctx: Ctx): void {
-  if (modeOf(ctx) === "off") return;
-  for (const s of ctx.pack.calendar.today(ctx.clock.now())) {
-    if (s.status !== "planned" || ctx.pack.classes.get(s.classId)?.status !== "active" || s.createdAt.getTime() >= s.startAt.getTime() || hasLink(ctx, s.id)) continue;
+export function tick(ctx: Ctx): void {
+  const mode = modeOf(ctx);
+  if (mode === "off") return;
+  const now = ctx.clock.now();
+  for (const s of ctx.pack.calendar.today(now)) {
+    if (s.status !== "planned") continue;
+    const cls = ctx.pack.classes.get(s.classId);
+    if (!cls || cls.status !== "active") continue;
+    const set = ctx.settings.get<WatchSettings>(s.classId);
     try {
-      linkStep(ctx, s, linkWindow(s, ctx.settings.get<WatchSettings>(s.classId)), "watch-link-nudge");
+      linkNudge(ctx, s, set, now);
+      linkAlert(ctx, s, set, now, mode);
     } catch (err) {
       ctx.log.error({ sessionId: s.id, err: msgOf(err) }, "teacher-watch link step failed");
     }
   }
 }
 
-/** One message per lesson about its link. No follow-up: a request for a link means nothing once the lesson is under way. */
-function linkStep(ctx: Ctx, s: SessionRecord, win: { dueAt: Date; until: Date }, template: "watch-link-nudge" | "watch-link-late"): void {
+function linkNudge(ctx: Ctx, s: SessionRecord, set: WatchSettings, now: Date): void {
   const ledger = ledgerOf(ctx);
-  const key = linkKey(s.id);
-  if (ledger.claim(key, { ...win, now: ctx.clock.now() }) !== "run") return;
-  const main = ctx.pack.classes.mainGroupOf(s.classId);
-  if (!main.ok) {
-    // Without one confirmed main group Vinh cannot see the link: he does not say it is missing.
-    ledger.finish(key, "failed", main.reason.en);
+  const key = nudgeKey(s.id);
+  const T = s.startAt.getTime();
+  const dueAt = T - set.linkNudgeBeforeMin * MIN;
+  // The DM is useful until the alert; a setting that puts the alert first still leaves the DM a minute.
+  const until = Math.max(T - set.linkAlertBeforeMin * MIN, dueAt + MIN);
+  if (ledger.claim(key, { dueAt: new Date(dueAt), until: new Date(until), now }) !== "run") return;
+  const link = linkOf(ctx, s.id);
+  if (link) {
+    ledger.markByPerson(key, link.by, new Date(link.at));
     return;
   }
-  const about = template === "watch-link-nudge" ? { time: hhmm(s.startAt) } : { minutes: ctx.settings.get<WatchSettings>(s.classId).linkAlertBeforeMin };
-  const text = ctx.templates.both(template, { ...addressOf(ctx, ctx.pack.people.gvOf(s.classId)), classId: s.classId, ...about });
-  tell(ctx, { key: `${FEATURE_ID}:link:${s.classId}:${s.id}`, classId: s.classId, text, deadline: win.until });
-  ledger.finish(key, "done");
+  const gv = ctx.pack.people.gvOf(s.classId);
+  if (gv === undefined) {
+    ledger.finish(key, "failed", "the class has no GV");
+    return;
+  }
+  try {
+    const b = ctx.templates.both("watch-link-nudge", { classId: s.classId, time: hhmm(s.startAt), date: ddmm(s.startAt) });
+    ctx.send({ threadId: gv, threadKind: "user", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:link-nudge:${s.classId}:${s.id}`, priority: 0, deadline: s.startAt });
+    ledger.finish(key, "done");
+  } catch (err) {
+    ledger.finish(key, "failed", msgOf(err));
+    throw err;
+  }
 }
 
-/** A message about a link still queued when it is no use any more ("dừng gửi", an outage) is dropped, not sent late. */
-export function onSendLate(ctx: Ctx, e: { outboxId: string }): void {
-  ctx.pack.cancelQueued(e.outboxId, FEATURE_ID, "past its window: not sent");
+function linkAlert(ctx: Ctx, s: SessionRecord, set: WatchSettings, now: Date, mode: Mode): void {
+  const ledger = ledgerOf(ctx);
+  const key = alertKey(s.id);
+  const T = s.startAt.getTime();
+  const dueAt = new Date(T - set.linkAlertBeforeMin * MIN);
+  const until = new Date(T + ALERT_CLOSES_AFTER_MIN * MIN);
+  if (ledger.claim(key, { dueAt, until, now }) !== "run") return;
+  const link = linkOf(ctx, s.id);
+  if (link) {
+    ledger.markByPerson(key, link.by, new Date(link.at));
+    return;
+  }
+  try {
+    const cls = ctx.pack.classes.get(s.classId);
+    const main = ctx.pack.classes.mainGroupOf(s.classId);
+    const fixed = set.postFixedLinkAtT5 ? cls?.zoomLink : undefined;
+    let posted = false;
+    if (fixed !== undefined && main.ok) {
+      const b = ctx.templates.both("watch-link-fixed", { classId: s.classId, time: hhmm(s.startAt), link: fixed });
+      ctx.send(
+        { threadId: main.groupId, threadKind: "group", ...biText(b) },
+        { idempotencyKey: `${FEATURE_ID}:link-fixed:${s.classId}:${s.id}`, priority: 0, deadline: until },
+      );
+      posted = true;
+      if (cls?.gvId !== undefined) {
+        ctx.pack.lapses.observe({
+          personId: cls.gvId,
+          classId: s.classId,
+          rule: LINK_RULE,
+          subjectKey: s.id,
+          evidence: `Chưa có link phòng học lúc ${hhmm(dueAt)} ${ddmm(dueAt)}, Linglot gửi link cố định của lớp / No lesson link at ${hhmm(dueAt)} on ${ddmm(dueAt)}, Linglot posted the class's fixed link`,
+          coveredByBot: true,
+          shadow: mode === "shadow",
+        });
+      }
+    }
+    if (mode === "shadow") {
+      // An alert reaches BQL by Telegram and e-mail: in shadow it is not raised, the drafts and facts show what would happen.
+      ledger.finish(key, "done", posted ? "shadow: fixed link drafted, no alert" : "shadow: no alert");
+      return;
+    }
+    const text = alertText(s, set, { posted, fixed: fixed !== undefined, main });
+    ctx.pack.alert({ level: "warn", key: `link-missing:${s.id}`, titleVi: text.title.vi, detailVi: text.detail.vi, titleEn: text.title.en, detailEn: text.detail.en });
+    ledger.finish(key, "done", posted ? "alert raised, fixed link posted" : "alert raised");
+  } catch (err) {
+    ledger.finish(key, "failed", msgOf(err));
+    throw err;
+  }
+}
+
+function alertText(s: SessionRecord, set: WatchSettings, o: { posted: boolean; fixed: boolean; main: ReturnType<LinglotServices["classes"]["mainGroupOf"]> }): { title: Bi; detail: Bi } {
+  const time = hhmm(s.startAt);
+  const date = ddmm(s.startAt);
+  const vi = [`Buổi học ${time} hôm nay (${date}) của lớp ${s.classId} còn ${set.linkAlertBeforeMin} phút nữa bắt đầu mà Linglot chưa thấy link phòng học nào trong nhóm chính của lớp.`];
+  const en = [`Class ${s.classId}'s lesson at ${time} today (${date}) starts in ${set.linkAlertBeforeMin} minutes and Linglot has not seen a lesson link in the class's main group.`];
+  if (o.posted) {
+    vi.push("Linglot đã gửi link cố định của lớp vào nhóm chính. Nếu GV dùng link khác, hãy nhắc GV gửi link đó vào nhóm.");
+    en.push("Linglot posted the class's fixed link to the main group. If the GV uses another link, ask the GV to post it in the group.");
+  } else {
+    if (!o.main.ok) {
+      vi.push(o.fixed ? `Linglot không gửi link cố định của lớp: ${o.main.reason.vi}` : o.main.reason.vi);
+      en.push(o.fixed ? `Linglot did not post the class's fixed link: ${o.main.reason.en}` : o.main.reason.en);
+    }
+    vi.push("Hãy nhắc GV gửi link ngay, hoặc tự gửi link vào nhóm chính của lớp.");
+    en.push("Ask the GV to post the link now, or post it in the class's main group yourself.");
+  }
+  return {
+    title: { vi: `Lớp ${s.classId} chưa có link phòng học (${time})`, en: `Class ${s.classId} has no lesson link (${time})` },
+    detail: { vi: vi.join(" "), en: en.join(" ") },
+  };
 }

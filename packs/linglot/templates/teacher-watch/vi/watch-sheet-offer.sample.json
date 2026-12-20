@@ -1,0 +1,18 @@
+{
+  "classId": "B2.2",
+  "n": "7",
+  "date": "21/12",
+  "missing": [
+    { "vi": "Khối báo cáo buổi 21/12 trong tab GV CHÍNH", "en": "The report block of 21/12 in the GV CHÍNH tab" },
+    { "vi": "Điểm danh buổi 21/12 trong tab DANH SÁCH B2.2", "en": "The attendance of 21/12 in the DANH SÁCH B2.2 tab" }
+  ],
+  "writes": [
+    { "vi": "Thêm khối mới ở cuối tab GV CHÍNH:\n   BÁO CÁO BUỔI 7 – 21/12/2026\n   Sĩ số | 3/4\n   Vắng | Na Uy", "en": "A new block at the end of the GV CHÍNH tab:\n   BÁO CÁO BUỔI 7 – 21/12/2026\n   Sĩ số | 3/4\n   Vắng | Na Uy" },
+    { "vi": "Cột 21/12 của tab DANH SÁCH B2.2 (điểm danh, chỉ ô còn trống): Phạm Minh Hiền: ok; Na Uy: no", "en": "Column 21/12 of the DANH SÁCH B2.2 tab (attendance, empty cells only): Phạm Minh Hiền: ok; Na Uy: no" }
+  ],
+  "notes": [
+    { "vi": "Tên vắng trong báo cáo không khớp học sinh nào của lớp, Linglot không ghi: Trần Minh Khoa", "en": "Absentees in the report that match no student of the class, not written: Trần Minh Khoa" }
+  ],
+  "ask": true,
+  "manual": false
+}

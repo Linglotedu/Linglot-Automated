@@ -1,1 +1,0 @@
-{{teacher}}, did {{addr}} get the message?

@@ -664,8 +664,6 @@ const STEP_LABELS: Record<string, Bi> = {
   deadline: { vi: "nhắc hạn nộp bài thứ Bảy", en: "Saturday homework deadline reminder" },
   tomorrow: { vi: "nhắc buổi học ngày mai", en: "reminder of tomorrow's session" },
   soon: { vi: "nhắc buổi học sắp bắt đầu", en: "reminder that the session starts soon" },
-  recording: { vi: "nhắc giáo viên bổ sung link record", en: "reminder to the teachers for the recording link" },
-  marking: { vi: "nhắc giáo viên chấm bài tối thứ 7", en: "Saturday marking reminder to the teachers" },
   nudges: { vi: "nhắc riêng học viên còn thiếu bài", en: "nudges to students with homework missing" },
   "friday-table": { vi: "bảng tiến độ nộp bài thứ 6", en: "Friday homework progress table" },
   "week-close": { vi: "khoá tuần tối Chủ nhật", en: "the Sunday week close" },
@@ -684,6 +682,8 @@ const KIND_LABELS: Record<string, Bi> = {
   shadowing: { vi: "Shadowing", en: "Shadowing" },
   summary: { vi: "Tóm tắt", en: "Summary" },
   notebook: { vi: "Vở ghi", en: "Notebook" },
+  workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
+  writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" },
   supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
   test: { vi: "bài kiểm tra", en: "test" },
 };

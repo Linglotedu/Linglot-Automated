@@ -12,6 +12,8 @@ const lastWeek = (a: Record<string, unknown>): Bi => (a.week === "last" ? { vi: 
 const CLS = String.raw`(?<cls>[abc][12]\.\d+|ie\s?\d+)`;
 /** What kind of homework, on folded text. */
 const KIND = String.raw`(?:\s+(?:bai\s+)?(?<kind>workbook|k12|shadowing|tom tat|vo ghi))?`;
+/** A kind in a child's own words, on folded text. */
+const CLAIM_KIND = String.raw`(?:(?:bai\s+)?(?:ta\s?)?k\s?12|(?:bai\s+)?shadowing|(?:bai\s+)?tom tat|(?:bai\s+)?workbook|vo ghi|vo chua workbook|vo chua bai viet)`;
 const FOLDED_KIND: Record<string, AssignmentKind> = { workbook: "workbook", k12: "k12", shadowing: "shadowing", "tom tat": "summary", "vo ghi": "notebook" };
 
 export const submissionsIntents: RuleIntent[] = [
@@ -67,5 +69,21 @@ export const submissionsIntents: RuleIntent[] = [
         en: `give ${str(a.student)} of ${str(a.classId)} until ${str(a.until)} for ${k?.en ?? "the homework"}${lastWeek(a).en}, then tell the family's private group`,
       };
     },
+  },
+  {
+    // In a family's group, the whole message: "em làm xong TAK12 rồi ạ", "con nộp bài rồi nhé thầy". Anything longer goes to the conversation.
+    action: "homework.claim",
+    feature: FEATURE_ID,
+    patterns: [
+      new RegExp(
+        String.raw`^\s*(?:(?:da|vang|thay oi|co oi|thay a|co a)[\s,]+)*(?:em|con|chau|be)\s+(?:da\s+)?(?:nop|lam|hoan thanh)(?:\s+xong)?(?:\s+(?:het\s+)?bai(?:\s+tap)?)?(?:\s+${CLAIM_KIND}(?:(?:\s*,\s*|\s+va\s+|\s+voi\s+)${CLAIM_KIND})*)?\s+(?:xong\s+)?roi(?:\s+(?:a|nhe|nha|do|thay|co))*[\s.!]*$`,
+      ),
+      /^\s*i(?:'ve| have)?\s+(?:already\s+)?(?:finished|done|handed\s+(?:it\s+)?in|submitted)(?:\s+(?:it|my homework|tak12|k12|shadowing|the summary))?(?:\s+already)?[\s.!]*$/,
+    ],
+    args: (_, original) => ({ text: original.trim(), nonce: randomUUID() }),
+    label: { vi: "Báo đã làm xong bài", en: "Say homework is done" },
+    example: { vi: "em làm xong TAK12 rồi ạ", en: "I have finished TAK12" },
+    triggers: [],
+    command: () => ({ vi: "báo đã làm xong bài", en: "say the homework is done" }),
   },
 ];

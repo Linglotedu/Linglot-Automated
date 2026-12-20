@@ -29,17 +29,25 @@ kê thứ 2, nhắc nộp bài, đọc điểm K12) dùng các bài nộp này.
   (2 phút) là cùng một bài; một ảnh có chú thích nói loại khác ("K12" sau khi đã gửi "workbook") thì thành bài mới. Bot
   khởi động lại giữa đợt ảnh vẫn ghép đúng vào một bài.
 - **Nhận ra là bài nào** (rẻ trước): (1) chú thích nói loại bài ("K12", "TAK12", "shadowing", "vở ghi", "workbook", "tóm
-  tắt"): bài loại đó gần hạn nhất; (2) không có chú thích: bài dạng trang (Workbook trước, rồi vở ghi, tóm tắt, bổ trợ,
+  tắt", "vở chữa Workbook", "vở chữa bài viết"): bài loại đó gần hạn nhất; (2) không có chú thích: bài dạng trang (Workbook trước, rồi vở ghi, tóm tắt, bổ trợ,
   kiểm tra) có hạn gần nhất mà học viên chưa nộp; (3) chưa chắc (dưới `minConfidence` 0.7, ví dụ ảnh chụp màn hình không
   chú thích, hoặc nhiều bài cùng loại đang mở): khi đợt ảnh đã yên 2 phút, AI (tầng nhìn ảnh) xem tối đa `visionPages` (3)
   ảnh và chỉ được chọn trong các bài đang mở của lớp, hoặc "không đọc được", hoặc "không phải bài nào".
 - **Mỗi phút** Vinh hoàn tất các đợt ảnh đã yên: hỏi AI khi cần, và chuyển ảnh kết quả K12 hoặc Shadowing cho tính năng
   đọc điểm (sự kiện `screenshot.received`).
+- **Ba quyển vở** (vở ghi, vở chữa Workbook, vở chữa bài viết): không rõ là quyển nào thì Vinh hỏi em một câu trong nhóm riêng;
+  em trả lời tên quyển (trong 24 giờ) thì Vinh xếp lại. Quyển nào đầy đủ, sạch đẹp thì em được khen một câu trong nhóm riêng, mỗi
+  quyển một tuần một lần, cả khi ảnh gửi ở nhóm chính.
+- **"Em nộp rồi"**: em hoặc phụ huynh báo đã làm xong TAK12, bài trên web (Shadowing, bài tóm tắt) trong nhóm riêng thì Vinh ghi lại
+  để thôi hỏi. Đó là lời em, không phải điểm, không tính là đã nộp: danh sách kết quả thật quyết định. Bài giấy thì lời nói chưa đủ,
+  Vinh nói còn chưa thấy ảnh nào.
 - **Nộp muộn**: bài nhận sau hạn tối thứ 7 (23:59, hoặc hạn riêng của bài nếu muộn hơn, hoặc ngày gia hạn) ghi là nộp
-  muộn; bài nhận sau 21:00 chủ nhật tính vào tuần sau. Vinh không bao giờ tự tính là đúng hạn hay tự gia hạn.
+  muộn; bài nhận sau 20:00 chủ nhật được giữ lại nhưng tính là không làm, không chuyển sang tuần sau, trừ khi thầy cô gia hạn
+  hoặc ghi nhận. Vinh không bao giờ tự tính là đúng hạn hay tự gia hạn.
 
 ## Theo quy định nào
 
+- BS-1 (§7, §9): chốt 20:00 chủ nhật, "em nộp rồi", ba quyển vở. Chỗ khác các điều dưới thì theo BS-1.
 - Điều 14: học sinh nạp bài muộn nhất tối thứ 7 hàng tuần.
 - Quy trình trợ giảng 3 (đốc thúc học sinh hoàn thành bài tập trong tuần) và 6 (chấm, trả bài: cần biết bài nào đã nhận).
 - Thiết kế tính năng §4.1 (`docs/archive/2026-12-18-feature-architecture.md`) và kịch bản §2, §3, §8.B
@@ -55,6 +63,7 @@ tiếng Anh. Việc ghi hay gia hạn được đọc lại và chỉ làm sau k
 | Ai chưa nộp (`homework.missing`) | "B2.2 ai chưa nộp workbook?" / "who hasn't submitted workbook B2.2" | GV, TA của lớp; chuyên môn; BQL | Chỉ xem; gõ đúng câu thì chạy ngay. Hỏi trong nhóm có gia đình thì trả lời qua tin riêng. |
 | Ghi nhận bài (`submission.mark`) | "Bài K12 của Lê An lớp B2.2 cô nhận qua tin riêng rồi"; "tính đúng hạn workbook cho Minh Hiền B2.2" / "I got An's K12 for B2.2 privately" | GV, TA của lớp; BQL | Không gửi gì cho gia đình. |
 | Gia hạn (`submission.extend`) | "Cho Minh Hiền lớp B2.2 nộp K12 đến chủ nhật" / "let Minh in B2.2 hand in K12 by Sunday" | GV, TA của lớp; BQL | Xong thì nhắn nhóm riêng của gia đình (mẫu `extended`). |
+| Báo đã làm xong (`homework.claim`) | "em làm xong TAK12 rồi ạ" / "I have finished TAK12" | Học viên, phụ huynh, trong nhóm riêng | Gõ đúng câu thì không cần AI. |
 
 Tên học viên phải khớp danh sách lớp; tên chỉ có tên gọi ("An") hoặc giống nhiều bạn thì Vinh hỏi lại họ tên, không đoán.
 Tuần mặc định là tuần này (thứ 2 đến chủ nhật); nói "tuần trước" để xem hoặc ghi tuần trước. Ngày gia hạn: "27/12",
@@ -80,6 +89,12 @@ cài đặt `persona` của nhóm gia đình.
   ```
   Hiền, your teacher has given you until the end of 27/12 for K12.
   ```
+- Không rõ quyển vở nào (`which-book`): "Hiền ơi, em vừa gửi vở ghi hay vở chữa Workbook thế? Em nhắn thầy một câu để thầy ghi cho
+  đúng nhé." / "Hiền, is what you just sent your notebook or your Workbook corrections? Tell me so it is recorded right."
+- Khen vở (`neat-good`, `neat-clear`, luân phiên theo tuần): "Rất tốt!" / "Very good!"; "Em ghi bài rõ ràng, sạch đẹp." / "Your notes
+  are clear and neat."
+- Em báo xong (`claimed`): "Thế là tốt rồi, thầy ghi nhận em đã xong TAK12 nhé." / "Well done, I have noted that TAK12 is done."; phụ
+  huynh báo: "Dạ em ghi nhận con đã xong TAK12 rồi ạ."; bài giấy: "Thầy chưa thấy ảnh Workbook, em chụp gửi vào nhóm này giúp thầy nhé."
 - Trả lời cho nhân viên (song ngữ theo `language.staff` / `language.control`), ví dụ "Ai chưa nộp":
   ```
   Lớp B2.2, tuần 21/12–27/12 (3 học viên):
@@ -127,3 +142,5 @@ Cài đặt, "Sửa cài đặt"):
 - `burstMinutes` (2): số phút giữa các ảnh vẫn tính là cùng một bài nộp.
 - `minConfidence` (0.7): độ chắc chắn tối thiểu để tự xếp bài theo quy tắc; thấp hơn thì nhờ AI xem ảnh.
 - `visionPages` (3): số ảnh tối đa AI xem cho mỗi bài nộp.
+- `praiseNeat` (bật): khen vở sạch đẹp trong nhóm riêng; mỗi ảnh vở cần một lượt AI xem.
+- `neatConfidence` (0.8): AI phải chắc từ mức này mới khen.

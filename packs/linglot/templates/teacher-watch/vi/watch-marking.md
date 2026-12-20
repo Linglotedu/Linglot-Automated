@@ -1,1 +1,0 @@
-{{teacher}} ơi, đang thiếu một số bài chưa chấm, {{addr}} chấm ngay để thống kê kịp thời vào tối chủ nhật.

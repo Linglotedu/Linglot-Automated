@@ -38,4 +38,19 @@ CREATE TABLE f_submissions_media (
 CREATE INDEX f_submissions_media_submission ON f_submissions_media (submission_id, at);
 `,
   },
+  {
+    owner: "submissions",
+    id: "002_book_questions",
+    sql: `
+-- "Which book is it?", asked in the child's private group about one submission: open until the family names one book.
+CREATE TABLE f_submissions_book_questions (
+  submission_id TEXT PRIMARY KEY,
+  thread_id     TEXT NOT NULL,
+  asked_at      TEXT NOT NULL,
+  state         TEXT NOT NULL,
+  answer        TEXT
+);
+CREATE INDEX f_submissions_book_questions_thread ON f_submissions_book_questions (thread_id, state, asked_at);
+`,
+  },
 ];

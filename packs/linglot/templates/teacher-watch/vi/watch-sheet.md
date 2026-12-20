@@ -1,1 +1,0 @@
-{{teacher}} ơi, trong file lớp {{classId}} {{me}} chưa thấy {{missing}} của buổi học {{day}}. {{Addr}} điền giúp {{me}} nhé.

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
+import { ClaimStore, ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
 import { parseUntil } from "./actions.js";
 import { captionKind } from "./engine.js";
 import { submissionsMigrations } from "./migrations.js";
@@ -255,6 +255,90 @@ describe("submissions: what the work is", () => {
     expect(captionKind("em gửi vở ghi ạ")).toBe("notebook");
     expect(captionKind("Shadowing tuần này")).toBe("shadowing");
     expect(captionKind("em vô nhóm nộp bài")).toBeUndefined();
+    expect(captionKind("vở chữa workbook ạ")).toBe("workbook_fix");
+    expect(captionKind("vo chua bai viet")).toBe("writing_fix");
+    expect(captionKind("em chưa làm xong workbook ạ")).toBe("workbook");
+    expect(captionKind("em gửi vở chữa bài")).toBeUndefined();
+  });
+});
+
+/** The notebook and the two corrections books, all due on Tuesday; TAK12 and the Workbook are in. */
+async function withBooks(): Promise<World & { books: Record<"notebook" | "workbook_fix" | "writing_fix", string> }> {
+  const w = await start();
+  const { t, hien, k12, workbook } = w;
+  const books = { notebook: "as-notebook", workbook_fix: "as-workbook-fix", writing_fix: "as-writing-fix" };
+  const add = t.bot.services.db.prepare("INSERT INTO p_linglot_assignments (id, class_id, iso_week, kind, title, due_at, subject_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
+  for (const [kind, id] of Object.entries(books)) add.run(id, CLASS, WEEK, kind, `${kind} buổi 12`, vnDate(2026, 12, 22, 23, 59).toISOString(), kind, t.clock.now().toISOString());
+  for (const id of [k12, workbook]) subs(t).mark({ studentId: hien, classId: CLASS, isoWeek: WEEK, assignmentId: id, by: GV });
+  return { ...w, books };
+}
+
+describe("submissions: the three books", () => {
+  it("asks the child which book it is, in private, and files it by the answer", async () => {
+    const { t, books } = await withBooks();
+    t.channel.addMedia("p1", "trang vở", "image/jpeg");
+    t.ai.reply(isVision, { choice: "which-book", confidence: 0.9, neat: true });
+    await send(t, MG, PARENT, 1);
+    await minutes(t, 3);
+    await vi.waitFor(() => expect(t.ai.calls).toHaveLength(1));
+    await minutes(t, 1);
+    await t.flush();
+    expect(textsTo(t, MG)).toEqual([]);
+    expect(textsTo(t, PG)).toEqual(["Hiền ơi, em vừa gửi vở ghi, vở chữa Workbook hay vở chữa bài viết thế? Em nhắn thầy một câu để thầy ghi cho đúng nhé."]);
+    await t.say(PG, STUDENT, "vở chữa workbook ạ");
+    expect(subs(t).bySource("m1")?.assignmentId).toBe(books.workbook_fix);
+  });
+
+  it("a neat one gets its one line in private, once a week, also when it came to the main group; an ordinary one none", async () => {
+    const { t, books } = await withBooks();
+    t.channel.addMedia("p1", "trang vở", "image/jpeg");
+    t.channel.addMedia("p2", "trang vở", "image/jpeg");
+    t.ai.reply(isVision, { choice: "a3", confidence: 0.95, neat: true });
+    for (const [n, calls] of [[1, 1], [2, 2]] as const) {
+      await send(t, MG, PARENT, n, "vở ghi của con ạ");
+      await minutes(t, 3);
+      await vi.waitFor(() => expect(t.ai.calls).toHaveLength(calls));
+      await minutes(t, 1);
+      await t.flush();
+    }
+    expect(subs(t).bySource("m1")?.assignmentId).toBe(books.notebook);
+    expect(textsTo(t, MG)).toEqual([]);
+    expect(textsTo(t, PG)).toEqual(["Em ghi bài rõ ràng, sạch đẹp."]);
+  });
+});
+
+describe("submissions: em nộp rồi", () => {
+  const claims = (t: TestBot) => new ClaimStore({ db: t.bot.services.db, clock: t.clock }).forWeek(CLASS, WEEK).map((c) => [c.studentId, c.kind, c.day]);
+
+  it("is noted for TAK12 without the AI, and never counts as handed in", async () => {
+    const { t, hien } = await start();
+    await t.say(PG, STUDENT, "Em làm xong TAK12 rồi ạ");
+    // Like every untagged word of a family, it is answered after the minutes left to the teacher.
+    await minutes(t, 6);
+    await t.flush();
+    expect(claims(t)).toEqual([[hien, "k12", "2026-12-24"]]);
+    expect(subs(t).forWeek(CLASS, WEEK)).toEqual([]);
+    expect(textsTo(t, PG)).toEqual(["Thế là tốt rồi, thầy ghi nhận em đã xong TAK12 nhé."]);
+    expect(t.ai.calls).toEqual([]);
+  });
+
+  it("does not settle paper work: he says which photo he has not seen", async () => {
+    const { t } = await start();
+    await t.say(PG, PARENT, "con nộp workbook rồi ạ");
+    // Like every untagged word of a family, it is answered after the minutes left to the teacher.
+    await minutes(t, 6);
+    await t.flush();
+    expect(claims(t)).toEqual([]);
+    expect(textsTo(t, PG)).toEqual(["Em chưa thấy ảnh Workbook, anh/chị nhắc con chụp gửi vào nhóm này giúp em nhé ạ."]);
+  });
+
+  it("is nobody's to say for a child in the class group, nor a teacher's", async () => {
+    const { t } = await start();
+    await t.say(MG, STUDENT, "Em làm xong TAK12 rồi ạ");
+    await t.say(PG, GV, "Em làm xong TAK12 rồi ạ");
+    await t.flush();
+    expect(claims(t)).toEqual([]);
+    expect(t.channel.sent).toEqual([]);
   });
 });
 
