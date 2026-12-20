@@ -77,7 +77,7 @@ Flags and lapses are staff and management matters: no family place ever shows th
 - **Never invent:** replies are written from the tool's facts through Phase 2's composer; a note answers a family
   only inside its scope and audience; fees, complaints and policy stay with people.
 - **Public repo:** invented names, made-up ids; no real names, links or ids.
-- Migrations additive, embedded: pack `007_oversight` in `packs/linglot/src/migrations.ts`; feature tables
+- Migrations additive, embedded: pack `008_oversight` in `packs/linglot/src/migrations.ts`; feature tables
   `f_<id>_*`, ids `001_init`; `lintAdditive` + `lintFeatureTables` in each feature test.
 - Each feature: `docs/features/<id>.md`, a `defaults.yaml` scope with `_source:`, a change note. Guides in
   `docs/huong-dan/` and `docs/guides/` updated in Task 8.
@@ -105,7 +105,7 @@ this phase starts, the consuming task adapts and the plan is updated in the same
 
 ```
 packs/linglot/src/
-  migrations.ts            + 007_oversight
+  migrations.ts            + 008_oversight
   services.ts              + flags, lapseDecisions, notes, rotation (write), tests, attendance
   domain/flags.ts          FlagStore, the rule functions
   domain/attendance.ts     absences per student from report absentees (matched to the roster) and notices
@@ -126,7 +126,7 @@ lapsesLedger, knowledgeNotes, monthlyReport` (`classes-timetable` stays last).
 
 ## Task 1: Pack domain: flags, attendance, lapse decisions, notes, rotation, tests
 
-Feature design §2.1 (`Flag`, `LapseCandidate`, `KnowledgeNote`), §6. Migration `007_oversight`.
+Feature design §2.1 (`Flag`, `LapseCandidate`, `KnowledgeNote`), §6. Migration `008_oversight`.
 
 **Files:** `packs/linglot/src/domain/{flags,attendance,lapse-decisions,notes,rotation,tests}.ts` (+ tests),
 `migrations.ts`, `services.ts`, `domain/events.ts`, `students.ts` (emit `student.joined` / `student.left`).

@@ -1,0 +1,1 @@
+This week ({{week}}) please grade {{name}}'s work in {{classId}} by hand (Điều 7.4, one student a week in turn). I keep their work out of your batch. When done, enter the score, e.g. “Workbook {{classId}}: {{given}} 8”, or say “I graded {{given}}”.

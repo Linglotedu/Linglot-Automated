@@ -3,7 +3,9 @@ import { z } from "zod";
 import { biMessage, biText, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import { answerCase, codeOf, handOff, lastMessagesOf, relay, whenOf, whereOf } from "../../src/conversation/handoff.js";
+import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
 import { levelOf } from "../../src/domain/classes.js";
+import { audienceFor } from "../../src/domain/notes.js";
 import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
 import { FEATURE_ID, WHAT, unansweredLines, type Ctx } from "./engine.js";
 import type { HandoffSettings } from "./settings.js";
@@ -50,7 +52,7 @@ const REPLY: Record<Exclude<NoticeKindArg, "question">, string> = {
  * extension request, a dispute or a question is handed to a person with a code, and their answer is relayed. Nothing is
  * granted or decided here.
  */
-function familyNotice(actx: ActionCtx, a: NoticeArgs): ActionResult {
+async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const r = actx.requester;
   if (r.kind !== "person") return {};
@@ -93,6 +95,12 @@ function familyNotice(actx: ActionCtx, a: NoticeArgs): ActionResult {
     if (recipients.length === 0) return biMessage(ctx.templates.both("noticed-recorded", {}));
     return biMessage(ctx.templates.both(routed.length > 0 ? REPLY[a.kind] : "noticed-centre", {}));
   }
+  if (a.kind === "question") {
+    // A note the management saved for this class, its level or the centre answers first; no note: a person, as before.
+    const audience = ctx.directory.memberRole(r.threadId, r.zaloId)?.role === "hs" ? "student" : "parent";
+    const fromNote = await familyAnswerFromNotes(ctx, { question: a.text, classId: child.classId, audience, zaloId: r.zaloId, feature: FEATURE_ID });
+    if (fromNote) return biMessage(fromNote.reply);
+  }
   const h = handOff(ctx, {
     threadId: r.threadId,
     topic: a.kind === "question" ? (a.topic ?? "teaching") : "homework",
@@ -129,7 +137,7 @@ export const familyNoticeAction = defineAction({
   verbatim: ["text"],
   args: noticeArgs,
   idempotencyKey: (a: NoticeArgs) => a.nonce,
-  run: (actx: ActionCtx, a: NoticeArgs) => Promise.resolve(familyNotice(actx, a)),
+  run: (actx: ActionCtx, a: NoticeArgs) => familyNotice(actx, a),
 });
 
 // --- handoff.answer --------------------------------------------------------------------------------------------------------
@@ -171,8 +179,45 @@ function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
     case "voiceless":
       return Promise.resolve(biMessage(ctx.templates.both("relay-voiceless", { where: out.where })));
     case "relayed":
-      return Promise.resolve(biMessage(ctx.templates.both("relayed", { where: out.where, later: out.at !== undefined, at: out.at === undefined ? "" : whenOf(out.at) })));
+      return offerToKeep(ctx, actx, a.code, a.text).then(() =>
+        biMessage(ctx.templates.both("relayed", { where: out.where, later: out.at !== undefined, at: out.at === undefined ? "" : whenOf(out.at) })),
+      );
   }
+}
+
+/** The knowledge-notes action that keeps a relayed answer as a note for the class, after the person's "ok". */
+const KEEP_ACTION = "knowledge.keep";
+
+/**
+ * After a person's answer to a family's question went out, Vinh asks that person once whether to keep it as a note for the
+ * class (knowledge-notes; Phase 4 plan, Task 6). Only for a question or a watched message whose words were kept, never in
+ * trial mode, never when the words are about fees, refunds, staff or complaints, and not while knowledge-notes is off or
+ * its setting `offerAfterRelay` is off. The offer is an approval to that person only; nothing is stored before their "ok".
+ */
+async function offerToKeep(ctx: Ctx, actx: ActionCtx, n: number, answerText: string): Promise<void> {
+  const who = actx.requester;
+  if (actx.mode === "shadow" || who.kind !== "person") return;
+  const row = ctx.db.prepare("SELECT class_id, text, what_json FROM f_handoff_cases WHERE n = ?").get(n) as { class_id: string; text: string | null; what_json: string } | undefined;
+  if (!row || row.text === null || row.text.trim() === "") return;
+  const what = (JSON.parse(row.what_json) as { vi?: string }).vi;
+  if (what !== WHAT.question.vi && what !== WHAT.watch.vi) return;
+  if (audienceFor(`${row.text} ${answerText}`) === "staff") return;
+  let days = 90;
+  try {
+    if (ctx.pack.modeOf("knowledge-notes") === "off") return;
+    const s = ctx.pack.settings.effective<{ offerAfterRelay: boolean; keepDays: number }>("knowledge-notes", row.class_id);
+    if (!s.offerAfterRelay) return;
+    days = s.keepDays;
+  } catch {
+    // knowledge-notes is not loaded: nothing to offer.
+    return;
+  }
+  await ctx.pack.run({
+    action: KEEP_ACTION,
+    args: { classId: row.class_id, question: row.text.trim().slice(0, 500), answer: answerText.trim().slice(0, 1500), code: codeOf(n), days, by: who.zaloId, nonce: `keep:${codeOf(n)}` },
+    requester: who,
+    reason: `knowledge.keep ${codeOf(n)}`,
+  });
 }
 
 export const handoffAnswerAction = defineAction({

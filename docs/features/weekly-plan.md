@@ -189,10 +189,8 @@ Lưu ý: yêu cầu duyệt còn hiệu lực theo cài đặt chung `commands.a
 - **Tin nhắn riêng của GV không phải bài bổ trợ** (một câu hỏi, một lệnh) trong khoảng thời gian nhận bài vẫn bị lưu như
   chữ của bài; GV thấy số mục trong tin xin duyệt. Lõi còn trả lời tin riêng không khớp lệnh nào bằng lời giới thiệu của
   Linglot (không sửa được trong phạm vi tính năng).
-- **Ảnh và tệp** chỉ lưu mã tham chiếu của Zalo. Khi đăng, bot đưa mã đó vào tin gửi nhóm chính (`images` / `files`),
-  nhưng kênh Zalo hiện chưa gửi được ảnh hay tệp (lõi báo "chưa hỗ trợ"), nên ngoài máy thật phần ảnh và tệp của bài bổ
-  trợ sẽ báo gửi lỗi trong khi kế hoạch và các đoạn chữ vẫn đi. Cho đến khi lõi hỗ trợ, nhờ trợ giảng gửi ảnh và tệp bằng
-  tay. (Việc này nằm ngoài `packs/linglot`; ghi ở mục lỗ hổng của lõi trong kế hoạch Giai đoạn 1.)
+- **Bài bổ trợ là ảnh hay tệp:** ảnh được lưu về máy ngay khi GV gửi và đăng kèm kế hoạch. Tệp (PDF, Word) thì kênh Zalo chưa gửi
+  được: GV tự gửi tệp vào nhóm chính.
 - **Lớp có hai nhóm chính hoặc không có nhóm chính:** không đăng gì vào nhóm nào của lớp đó (cả bản nháp ở chế độ
   nháp); một cảnh báo ghi tên lớp và cách xử lý.
 - **Hai yêu cầu duyệt cùng lúc sau khi sửa:** yêu cầu cũ chưa đóng nên một chữ "ok" trơn có thể bị lõi hỏi "ghi mã yêu

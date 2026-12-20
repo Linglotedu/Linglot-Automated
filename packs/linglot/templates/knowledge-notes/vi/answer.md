@@ -1,0 +1,1 @@
+Theo ghi nhớ số {{id}} ({{scope}}; {{audience}}): “{{text}}”

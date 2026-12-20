@@ -507,6 +507,10 @@ export class Dispatcher {
         },
         { storeText: audience !== "family" },
       );
+      // Each picture of one send is its own message on Zalo: without these rows their echoes look like a person typing.
+      for (const msgId of sentRef.also ?? []) {
+        this.d.archive.recordSent({ threadId: item.threadId, threadKind: item.threadKind, attachmentCount: 1, sentRef: { msgId, at: sentRef.at }, outboxId: item.id }, { storeText: false });
+      }
     } catch (err) {
       // The message is already out; never retry because the archive failed.
       this.d.logger?.warn({ outboxId: item.id, err: err instanceof Error ? err.message : String(err) }, "could not archive a sent message");

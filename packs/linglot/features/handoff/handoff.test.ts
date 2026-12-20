@@ -90,6 +90,28 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, GV).at(-1)).toContain("đã được trả lời");
   });
 
+  it("offers only the person who answered, once, to keep the answer for the class; their 'ok' stores a family note for 90 days", async () => {
+    const { t } = await start({ modes: { "knowledge-notes": "auto" } });
+    await run(t, "family.notice", PARENT, PG, { kind: "question", text: QUESTION });
+    await t.flush();
+    const words = "Có nhé, thứ 6 lớp học bù lúc 20h";
+    await dm(t, GV, `#H1 ${words}`);
+    await t.flush();
+    const offers = (who: string): string[] => textsTo(t, who).filter((x) => x.includes("lưu câu này"));
+    expect(offers(GV)).toHaveLength(1);
+    expect(offers(GV)[0]).toContain(`“${QUESTION}” → “${words}”`);
+    expect(offers(BQL)).toEqual([]);
+    expect(textsTo(t, PG).join("\n")).not.toContain("lưu câu này");
+    await dm(t, GV, "ok");
+    await t.flush();
+    const notes = t.bot.services.db.prepare("SELECT text, class_id, audience, expires_at FROM p_linglot_notes").all();
+    expect(notes).toEqual([{ text: `${QUESTION} → ${words}`, class_id: CLASS, audience: "family", expires_at: vnDate(2027, 3, 23, 0, 0).toISOString() }]);
+    // A second answer to the same code is not relayed, and nothing is offered again.
+    await dm(t, GV, "#H1 À quên, 20h30 nhé");
+    await t.flush();
+    expect(offers(GV)).toHaveLength(1);
+  });
+
   it("refuses an answer from a GV who no longer teaches the class, and asks the new GV instead", async () => {
     const { t } = await start();
     await run(t, "family.notice", PARENT, PG, { kind: "question", text: QUESTION });

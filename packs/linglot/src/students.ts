@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { compactVi, foldVi, normalizeVi, type Clock, type Db } from "@linglot/core";
+import type { LinglotEmit } from "./domain/events.js";
 import { matchStudent, type MatchThresholds } from "./matching.js";
 import type { RosterEntry } from "./roster/danh-sach.js";
 
@@ -70,9 +71,14 @@ export function diffRoster(existing: StudentRecord[], rows: RosterEntry[], th: M
 
 /** The students of every class. Lives in the pack's table (M14); the core directory only holds opaque subject ids. */
 export class StudentStore {
+  /**
+   * `emit`: the pack's events (`student.joined`, `student.left` from `apply`); tests and tools that only read may leave it
+   * out.
+   */
   constructor(
     private readonly db: Db,
     private readonly clock: Pick<Clock, "now">,
+    private readonly emit: LinglotEmit = () => {},
   ) {}
 
   list(classId: string, o: { includeInactive?: boolean } = {}): StudentRecord[] {
@@ -119,15 +125,24 @@ export class StudentStore {
     )();
   }
 
-  /** Applies a diff: moved rows, new students, spelling changes (the student keeps their id) and leavers (kept, inactive). */
+  /**
+   * Applies a diff: moved rows, new students, spelling changes (the student keeps their id) and leavers (kept, inactive).
+   * Emits `student.joined` for each new student and `student.left` for each leaver, after the change is stored; a class
+   * that had no student yet emits no `student.joined` (its first list is the class itself, not new students).
+   */
   apply(classId: string, diff: RosterDiff): { added: number; renamed: number; removed: number } {
-    const at = this.clock.now().toISOString();
-    return this.db.transaction(() => {
+    const now = this.clock.now();
+    const at = now.toISOString();
+    const out = this.db.transaction(() => {
+      const hadStudents = this.db.prepare("SELECT 1 FROM p_linglot_students WHERE class_id = ? LIMIT 1").get(classId) !== undefined;
       for (const m of diff.moved) this.db.prepare("UPDATE p_linglot_students SET sheet_row = ?, updated_at = ? WHERE id = ?").run(m.row, at, m.id);
       for (const r of diff.renamed) this.db.prepare("UPDATE p_linglot_students SET name = ?, sheet_row = ?, updated_at = ? WHERE id = ?").run(r.to, r.row, at, r.id);
-      for (const r of diff.removed) this.db.prepare("UPDATE p_linglot_students SET active = 0, left_at = ?, updated_at = ? WHERE id = ?").run(at, at, r.id);
-      this.addMany(classId, diff.added);
-      return { added: diff.added.length, renamed: diff.renamed.length, removed: diff.removed.length };
+      const left = diff.removed.filter((r) => this.db.prepare("UPDATE p_linglot_students SET active = 0, left_at = ?, updated_at = ? WHERE id = ? AND active = 1").run(at, at, r.id).changes > 0);
+      const added = this.addMany(classId, diff.added);
+      return { hadStudents, added, left, counts: { added: diff.added.length, renamed: diff.renamed.length, removed: diff.removed.length } };
     })();
+    if (out.hadStudents) for (const s of out.added) this.emit("student.joined", { studentId: s.id, classId, at: now });
+    for (const r of out.left) this.emit("student.left", { studentId: r.id, classId, at: now });
+    return out.counts;
   }
 }

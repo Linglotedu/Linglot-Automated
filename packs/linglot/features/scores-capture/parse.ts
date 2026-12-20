@@ -3,7 +3,7 @@ import { foldVi } from "@linglot/core";
 import { resolveName } from "../../src/matching.js";
 
 /** The kinds a GV or TA types scores for: a number (Workbook /10, shadowing, summary /100) or a K12 result "18/20". */
-export const ENTER_KINDS = ["workbook", "k12", "shadowing", "summary"] as const;
+export const ENTER_KINDS = ["workbook", "k12", "shadowing", "summary", "test"] as const;
 export type EnterKind = (typeof ENTER_KINDS)[number];
 
 /** One "name score" pair as typed. */
@@ -67,7 +67,8 @@ export function scoreFor(kind: EnterKind, e: Entry): { ok: true; value?: number;
     if (e.correct === undefined || e.assigned === undefined || e.assigned <= 0 || e.correct > e.assigned * 2) return { ok: false };
     return { ok: true, correct: e.correct, assigned: e.assigned };
   }
-  const max = kind === "workbook" ? 10 : 100;
+  // A Workbook and a midterm or final test (Điều 8) are marked out of 10; shadowing and summaries out of 100.
+  const max = kind === "workbook" || kind === "test" ? 10 : 100;
   // "8/10" for a Workbook (or "95/100" for shadowing) is the same number; any other "x/y" is not guessed.
   const v = e.value ?? (e.assigned === max ? e.correct : undefined);
   if (v === undefined || v < 0 || v > max) return { ok: false };

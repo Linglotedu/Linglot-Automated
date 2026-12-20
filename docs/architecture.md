@@ -287,9 +287,10 @@ Where to read first in the code: `packages/core/src/pipeline/pipeline.ts` (a mes
 
 - **Phase 0, base platform: done.** Channel, outbox, commands, approvals, control room, admin page, installer, updates.
 - **Phase 1, the weekly rhythm: done.** Timetables, staff, teacher checks, weekly plan, reminders, meetings, morning summary.
-- **Next: easy setup and server-ready.** Simpler first install, and a host that can run on a server.
+- **Easy setup and server-ready: done.** First-run setup page, dashboard password, Docker and Linux (sections 8a, 8b).
 - **Phase 2, tracking: done.** Vinh in private groups, homework submission tracking, nudges, weekly statistics, sheet sync, natural-language answers.
-- **Phase 3, grading: built** ([plan](plans/2026-12-20-phase-3-grading.md)). Answer keys, scoring in code, comments and annotated returns, reviewed by the GV on every batch; accuracy per level, the level gate (`grading-eval` on the PC) and `simulate --phase 3`. Before it leaves drafts on Zalo the channel must send images (a core change) and each level's eval set must pass.
-- **Phases 4–5, oversight and extras:** risk flags, lapses ledger, weekly reports; onboarding, drafted homework, Zoom attendance ([contract](design/2026-12-18-zoom-attendance-integration.md)).
+- **Phase 3, grading: built** ([plan](plans/2026-12-20-phase-3-grading.md)). Answer keys, scoring in code, comments and annotated returns, reviewed by the GV on every batch; accuracy per level, the level gate (`grading-eval` on the PC) and `simulate --phase 3`. The channel sends the marked pages as pictures. A level leaves drafts once its eval set passes.
+- **Phase 4, oversight: built** ([plan](plans/2026-12-20-phase-4-oversight.md)). Risk flags, the GV's hand-graded turn and new students, test cycles, the lapse list, remembered answers, the monthly report.
+- **Phase 5, extras: later.** Onboarding, drafted homework, Zoom attendance ([contract](design/2026-12-18-zoom-attendance-integration.md)).
 
 Open questions and what the build still needs from Tri and cô Hà: [plans/needs-from-tri.md](plans/needs-from-tri.md).

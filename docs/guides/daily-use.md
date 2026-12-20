@@ -575,7 +575,6 @@ Phase 3 lets Vinh grade Workbook homework the way a careful teaching assistant w
 
 ### Before switching on
 
-- **The Zalo channel must send images.** Today the Zalo channel cannot send images, so **do not move "Workbook grading" to needs approval** on the real machine yet: the GV would approve work they never saw. Tri says when the channel sends images.
 - **Run each level's eval set** (on the PC, Tri's job): about 30 pages the teachers already graded by hand, per level. A level that has not passed (at least 95 % of items agreed on at least 30 pages) is, at needs approval, still graded but **silently, as a trial**: the GV and families get nothing. Asked "B2.2 chấm xong chưa?" ("is B2.2 graded yet?"), Vinh says the level is drafting and why.
 - **Each class's book and keys.** Each class needs its book (Vinh asks the GV) and keys for the pages set. Assignment titles in the weekly plan should name the page ("Workbook trang 24").
 - **Families' private groups confirmed**, as in Phase 2: a student without a confirmed group gets the score recorded, nothing sent.
@@ -607,6 +606,23 @@ Every time the GV decides differently from Vinh it is recorded to measure accura
 - **Automatic** ("Answer keys for grading" only): the read-back is really sent and the GV's "ok" stores the key.
 
 To stop grading: set "Workbook grading" to **off** on the Features page. Graded work is kept.
+
+## Phase 4: student watch and reports
+
+This part is for the management and the teachers. Parents and students never see flags, the lapse list or the monthly report.
+Vinh only states what happened, with dates and the article of the regulation; he never grades a person or works out an amount.
+
+| What | What Vinh does himself | Ask Vinh, for example |
+|---|---|---|
+| **Students to watch** | Tells the GV and the management at once when a student missed 2 of the last 4 sessions, has 2 weeks of missing work, or falls 3 weeks in a row | "any students I should worry about?", "how is Minh doing?", "I reminded Minh" |
+| **Hand-graded turn and new students** | On Monday morning tells the GV whose work to grade by hand; reports on a new student for two weeks | "whose work do I grade this week?", "any new students in my class?" |
+| **Midterm and final** | Tells the GV two sessions ahead; reminds once after 3 days when scores are missing | "when is the midterm for B2.2?", "which classes have not entered test scores?" |
+| **Lapses** | Monday 9:00, one numbered list in the control group | "which teacher was late with reports most this month?", "confirm 1, 3; dismiss 2 because of a power cut" |
+| **Remembered answers** | Uses a remembered answer before passing a question on | "remember: B2.2 is off for Tet from 10/2" |
+| **Monthly report** | On the 1st at 8:00, in the control group | "monthly report for November" |
+
+Students to watch, the hand-graded turn and tests start at drafts. The lapse list, remembered answers and the monthly report
+write only to the management, so they run at once. Vinh never tells a parent a note about fees, refunds, staff or complaints.
 
 ## When something looks wrong
 

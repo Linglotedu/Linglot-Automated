@@ -6,9 +6,15 @@ import { ClassStore } from "./domain/classes.js";
 import { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
 import type { LinglotEmit } from "./domain/events.js";
 import { Families } from "./domain/families.js";
-import { GradingStore, GvRotation } from "./domain/gradings.js";
+import { Attendance } from "./domain/attendance.js";
+import { FlagStore } from "./domain/flags.js";
+import { GradingStore } from "./domain/gradings.js";
 import { AnswerKeyStore, ClassBooks } from "./domain/keys.js";
+import { LapseDecisions } from "./domain/lapse-decisions.js";
 import { LapseLog } from "./domain/lapses.js";
+import { NoteStore } from "./domain/notes.js";
+import { RotationStore } from "./domain/rotation.js";
+import { TestCycles } from "./domain/tests.js";
 import { NoticeStore } from "./domain/notices.js";
 import { DEFAULT_HOURS, People, type WorkingHours } from "./domain/people.js";
 import { ScoreStore } from "./domain/scores.js";
@@ -49,8 +55,18 @@ export type LinglotServices = {
   books: ClassBooks;
   /** The bot's gradings, the GV's batches and where the GV disagreed with the bot. */
   gradings: GradingStore;
-  /** The student the GV grades by hand each week (read only; Phase 4's gv-rotation fills it). */
-  rotation: GvRotation;
+  /** The student the GV grades by hand each week (Điều 7.4): Phase 3 reads it, Phase 4's class-watch picks and fills it. */
+  rotation: RotationStore;
+  /** Risk flags about students (Phase 4): facts with dated evidence and an article, never a label. */
+  flags: FlagStore;
+  /** Who missed which session: report absentees matched to the class list, a person's corrections, family notices (excused). */
+  attendance: Attendance;
+  /** BQL's decisions on the lapse facts (confirmed, dismissed, or pending). */
+  lapseDecisions: LapseDecisions;
+  /** What the management taught Vinh to answer, with scope, audience and expiry. */
+  notes: NoteStore;
+  /** Midterm and final tests of each class's cycle, and what was entered for them. */
+  tests: TestCycles;
   /** How well the bot grades: per level, the GV's agreement over four weeks and the eval set's result (the level gate). */
   accuracy: GradingAccuracy;
   /** Replies to families written from a tool's facts and checked against them (the template when the writer invents). */
@@ -201,21 +217,30 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const sheetsPort = o.sheets ?? new GoogleSheetsClient({ token: () => sheetsAuth.token(), fetch: platform.fetch });
   const alert = (e: AlertEvent): void => fire(platform.events.emit("alert.raised", e));
   const reads = new DigestReads({ db: platform.db });
+  const students = new StudentStore(platform.db, platform.clock, emit);
+  const calendar = new SessionCalendar({ db: platform.db, clock: platform.clock, classes, emit });
+  const families = new Families({ db: platform.db, clock: platform.clock, directory: platform.directory });
   const scores = new ScoreStore({ db: platform.db, clock: platform.clock, emit });
+  const notices = new NoticeStore({ db: platform.db, emit });
   const gradings = new GradingStore({ db: platform.db, clock: platform.clock, emit });
-  const rotation = new GvRotation(platform.db);
+  const rotation = new RotationStore({ db: platform.db, clock: platform.clock, students, families });
   return {
-    students: new StudentStore(platform.db, platform.clock),
+    students,
     roster,
     classes,
-    calendar: new SessionCalendar({ db: platform.db, clock: platform.clock, classes, emit }),
+    calendar,
     weeks: new WeekStore({ db: platform.db, clock: platform.clock, emit }),
     people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) }),
     lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
-    families: new Families({ db: platform.db, clock: platform.clock, directory: platform.directory }),
+    families,
     submissions: new SubmissionStore({ db: platform.db, clock: platform.clock, emit, times: (classId) => weekTimesOf(platform, classId) }),
     scores,
-    notices: new NoticeStore({ db: platform.db, emit }),
+    notices,
+    flags: new FlagStore({ db: platform.db, clock: platform.clock, emit }),
+    attendance: new Attendance({ db: platform.db, clock: platform.clock, calendar, students, notices }),
+    lapseDecisions: new LapseDecisions({ db: platform.db, clock: platform.clock, emit }),
+    notes: new NoteStore({ db: platform.db, clock: platform.clock, emit }),
+    tests: new TestCycles({ db: platform.db, clock: platform.clock, classes, calendar, scores, students }),
     keys: new AnswerKeyStore({ db: platform.db, clock: platform.clock, emit }),
     books: new ClassBooks({ db: platform.db, clock: platform.clock, configured: () => configuredBooks(platform) }),
     gradings,

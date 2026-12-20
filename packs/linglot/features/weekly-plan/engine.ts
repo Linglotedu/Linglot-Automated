@@ -167,6 +167,14 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
   store(ctx, target, e, body, attachments);
 }
 
+/** Saves the photo on this machine now and keeps its path: Zalo's link expires, and only a file can be sent on Sunday. */
+function keepPhoto(ctx: Ctx, classId: string, week: string, seq: number, a: IncomingEvent["attachments"][number]): void {
+  void ctx.media
+    .get(a)
+    .then((file) => ctx.db.prepare("UPDATE f_weekly_plan_material SET media_ref = ? WHERE class_id = ? AND iso_week = ? AND seq = ?").run(file.path, classId, week, seq))
+    .catch((err: unknown) => ctx.log.warn({ classId, week, err: err instanceof Error ? err.message : String(err) }, "a supplementary photo could not be saved"));
+}
+
 function store(ctx: Ctx, w: Window, e: IncomingEvent, body: string, attachments: IncomingEvent["attachments"]): void {
   const { cls, week } = w;
   // A message already stored (a redelivery after a restart) adds nothing.
@@ -185,7 +193,12 @@ function store(ctx: Ctx, w: Window, e: IncomingEvent, body: string, attachments:
   const insert = ctx.db.prepare("INSERT INTO f_weekly_plan_material (class_id, iso_week, seq, kind, text, media_ref, msg_id, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)");
   ctx.db.transaction(() => {
     if (body !== "") insert.run(cls.id, week, next(), "text", body, null, e.msgId, at);
-    for (const a of attachments) insert.run(cls.id, week, next(), a.kind === "photo" ? "photo" : "file", a.name ?? null, a.refId, e.msgId, at);
+    for (const a of attachments) {
+      const seq = next();
+      const kind = a.kind === "photo" ? "photo" : "file";
+      insert.run(cls.id, week, seq, kind, a.name ?? null, a.refId, e.msgId, at);
+      if (kind === "photo") keepPhoto(ctx, cls.id, week, seq, a);
+    }
   })();
 }
 

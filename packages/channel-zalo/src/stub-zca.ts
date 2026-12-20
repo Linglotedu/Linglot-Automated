@@ -21,7 +21,7 @@ export class StubZca {
   ownId = STUB_OWN_ID;
   /** Names `getGroupMembersInfo` returns, by member ID. */
   memberProfiles: Record<string, { displayName?: string; zaloName?: string }> = {};
-  sendImpl: ((content: unknown, threadId: string, type: number) => Promise<{ message: { msgId: number } | null }>) | undefined;
+  sendImpl: ((content: unknown, threadId: string, type: number) => Promise<{ message: { msgId: number } | null; attachment?: { msgId: number }[] }>) | undefined;
   reactImpl: (() => Promise<unknown>) | undefined;
   typingImpl: (() => Promise<unknown>) | undefined;
   /** What loginQR's callback does: emits these events in order, then resolves. */
@@ -52,8 +52,10 @@ export class StubZca {
     },
     sendMessage: async (content, threadId, type) => {
       this.calls.sendMessage.push([content, threadId, type]);
-      const res = this.sendImpl ? await this.sendImpl(content, threadId, type ?? 0) : { message: { msgId: this.nextMsgId++ } };
+      const res = this.sendImpl ? await this.sendImpl(content, threadId, type ?? 0) : { message: { msgId: this.nextMsgId++ }, attachment: [] };
       if (this.echo && res.message) this.emit("message", this.echoOf(content, threadId, type ?? 0, res.message.msgId));
+      // Like Zalo: every picture comes back as its own message of the account.
+      if (this.echo) for (const m of res.attachment ?? []) this.emit("message", this.echoOf({ msg: "" }, threadId, type ?? 0, m.msgId));
       return res;
     },
     sendTypingEvent: (threadId, type, destType) => {

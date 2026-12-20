@@ -111,7 +111,7 @@ Numbers continue after the Phase 2 items above.
 | # | Question for cô Hà | Default until answered |
 |---|---|---|
 | Q-15 | Classes with a human TA: does the TA keep grading by hand, or does Vinh grade and the TA review? | The TA grades; Vinh grades only classes whose TA is the bot |
-| Q-16 | When may graded work go back to students after the GV approves it? | 07:00–21:30, as soon as approved |
+| Q-16 | When may graded work go back to students after the GV approves it? | As soon as approved, in the same hours as every family message (06:00–23:30) |
 | Q-17 | Grading rules: score out of 10 rounded to 0.25; spelling strict unless the key allows a variant; capital letters and final full stops ignored; an unreadable answer left for the GV, not marked wrong. Is that right? | As written |
 | Q-18 | Should the returned page show the correct answer beside each wrong item (as the grading criteria suggest)? | Yes, only on the student's own returned page |
 

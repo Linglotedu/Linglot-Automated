@@ -218,3 +218,67 @@ meetings:
     at: "Điều 5; Điều 12.5"
     reminders: "Điều 5"
     excusesAt: "Điều 5.2"
+
+risk-flags:
+  window: 4
+  absent: { lastSessions: 4, min: 2, countExcused: true }
+  missingWork: { min: 2, excuseNotices: true }
+  falling: { weeks: 3, minDrop: 1, minLevels: 1 }
+  noHomework: { remindAt: "18:00", remindUntil: "21:30" }
+  checkOwnWork: { gapSteps: 2, sameMinItems: 8, sameMinWrong: 2 }
+  autoCloseWeeks: 3
+  _source:
+    window: "Điều 3.2: không để đến cuối khóa mới phát hiện HS yếu, chậm tiến bộ; Thiết kế §6.1: xét 4 tuần gần nhất"
+    absent: "Điều 12.1, Điều 12.2: theo dõi chuyên cần, HS nghỉ nhiều phải báo ngay GV và BQL; Thiết kế §6.1: vắng 2 trong 4 buổi gần nhất, buổi có báo vẫn tính nhưng ghi rõ"
+    missingWork: "Điều 7.1, Điều 12.2: HS không làm bài phải báo ngay; Thiết kế §6.1: 2 tuần thiếu bài, tuần tạm dừng hoặc gia đình đã xin phép không tính"
+    falling: "Điều 7.1: HS chậm tiến bộ phải có giải pháp hoặc báo chuyên môn/BQL; Thiết kế §6.1: 3 tuần liền đi xuống, tổng cộng từ 1 điểm hoặc 1 mức (Điều 16.1)"
+    noHomework: "Điều 11.5: HS không làm bài, đã nhắc nhở mà không thay đổi thì báo ngay GV và BQL; Kế hoạch Giai đoạn 4: nhắc nhẹ tối thứ 2, trước giờ im lặng"
+    checkOwnWork: "Điều 11.5 (dùng AI làm bài), Quy trình giáo viên 2 (điểm bài tập chênh lệch với năng lực): chỉ là câu hỏi cho GV, không bao giờ gửi gia đình"
+    autoCloseWeeks: "Điều 4.1: Nhắc nhở → Hỗ trợ → Khắc phục → Theo dõi; Thiết kế §6.1: 3 tuần liền ổn thì tự bỏ theo dõi và báo GV"
+
+class-watch:
+  rotation: { weekday: 1, at: "08:00", until: "12:00", newDays: 14, lapse: true }
+  newStudents: { days: 14, at: "20:00", until: "22:00" }
+  _source:
+    rotation: "Điều 7.4: mỗi tuần GV trực tiếp chấm bài thay TA cho ít nhất 01 HS, luân phiên HS qua các tuần; Thiết kế §6.4: 08:00 thứ 2, HS mới trước, HS tạm dừng bỏ qua; không làm thì ghi nhận cho BQL (Chương VI), trừ khi HS không nộp gì"
+    newStudents: "Điều 7.5, Điều 12.3: kèm sát HS mới ít nhất 2 tuần đầu; Thiết kế §6.5: mỗi tối 20:00 một dòng cho GV, ngày không có gì thì không gửi"
+
+test-cycles:
+  midtermAt: 0
+  tellBefore: 2
+  tellMinutesBefore: 60
+  remindAfterDays: 3
+  remindAt: "09:00"
+  reportAfterDays: 7
+  _source:
+    midtermAt: "Điều 8.2, Quy trình giáo viên 6: mỗi đợt có bài kiểm tra giữa kỳ và cuối kỳ; 0 = giữa đợt, làm tròn lên (13 của 26, 10 của 20; Q-8)"
+    tellBefore: "Thiết kế §6.3: báo GV trước 2 buổi để chuẩn bị đề"
+    tellMinutesBefore: "Thiết kế §6.3: báo trước buổi học đó 60 phút"
+    remindAfterDays: "Điều 8.2: GV chấm, chữa và nhận xét từng HS; Thiết kế §6.3: sau 3 ngày chưa nhập đủ điểm thì nhắc một lần"
+    remindAt: "Thiết kế §6.3: nhắc lúc 09:00"
+    reportAfterDays: "Điều 8.3, Điều 18: cuối đợt một dòng cho BQL: đã kiểm tra, điểm và nhận xét đủ chưa (không ghi số tiền)"
+
+lapses-ledger:
+  weekly: { weekday: 1, at: "09:00", until: "13:00" }
+  staleWeeks: 4
+  maxItems: 30
+  _source:
+    weekly: "Chương VI (Điều 19, 20, 21, 22); Thiết kế §6.2: 09:00 thứ 2, một danh sách đánh số cho BQL trong nhóm điều hành, tuần không có việc thì không gửi"
+    staleWeeks: "Thiết kế §6.2: việc còn chờ quá 4 tuần được liệt kê thêm một lần rồi để chờ"
+    maxItems: "Giới hạn một danh sách; phần còn lại sang tuần sau"
+
+knowledge-notes:
+  offerAfterRelay: true
+  keepDays: 90
+  _source:
+    offerAfterRelay: "Điều 9.3, Điều 12.4: trả lời PH kịp thời; Kế hoạch Giai đoạn 4, quyết định 6: sau khi người trả lời qua Vinh, Vinh hỏi có lưu không, 'ok' mới lưu"
+    keepDays: "Kế hoạch Giai đoạn 4, Task 6: câu trả lời lưu cho lớp đó, cho gia đình, dùng 90 ngày"
+
+monthly-report:
+  day: 1
+  at: "08:00"
+  until: "20:00"
+  _source:
+    day: "Điều 17, Điều 18; Thiết kế §6.7: báo cáo của tháng trước gửi vào nhóm điều hành ngày mùng 1"
+    at: "Thiết kế §6.7: 08:00 ngày mùng 1"
+    until: "Thiết kế §6.7: quá giờ thì không gửi muộn (bước bị bỏ qua được nêu trong tin buổi sáng)"

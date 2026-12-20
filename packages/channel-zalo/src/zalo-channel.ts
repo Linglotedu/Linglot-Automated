@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { basename, extname } from "node:path";
 import {
   ChannelSendError,
   type AttachmentRef,
@@ -22,6 +24,7 @@ import {
 } from "@linglot/core";
 import { DestType, LoginQRCallbackEventType, ThreadType, Zalo, ZaloApiError, type API, type LoginQRCallbackEvent, type MessageContent, type Reactions, type SendMessageQuote } from "zca-js";
 import { NotSupportedError } from "./errors.js";
+import { imageSize } from "./image-size.js";
 import { LoginGate } from "./login-gate.js";
 import { defaultLookup, MAX_MEDIA_REDIRECTS, refuseMediaUrl, ZALO_MEDIA_HOSTS, type LookupAll } from "./media-guard.js";
 import { normalizeZca } from "./normalize.js";
@@ -36,7 +39,7 @@ export type ZcaApiLike = {
     start(opts?: { retryOnClose?: boolean }): void;
     stop(): void;
   };
-  sendMessage(content: MessageContent, threadId: string, type?: ThreadType): Promise<{ message: { msgId: number | string } | null }>;
+  sendMessage(content: MessageContent, threadId: string, type?: ThreadType): Promise<{ message: { msgId: number | string } | null; attachment?: { msgId: number | string }[] }>;
   sendTypingEvent(threadId: string, type?: ThreadType, destType?: DestType): Promise<unknown>;
   addReaction(icon: Reactions, dest: { data: { msgId: string; cliMsgId: string }; threadId: string; type: ThreadType }): Promise<unknown>;
   getAllGroups(): Promise<{ gridVerMap: Record<string, string> }>;
@@ -217,6 +220,23 @@ export function classifySendError(err: unknown): ChannelSendError {
   }
   return new ChannelSendError(message, true, { cause: err });
 }
+
+/** One picture as zca-js takes it, read and measured before anything is sent: a bad file never leaves half a message out. */
+async function imageSource(path: string): Promise<{ data: Buffer; filename: `${string}.${string}`; metadata: { totalSize: number; width: number; height: number } }> {
+  const ext = extname(path).slice(1).toLowerCase();
+  if (!IMAGE_EXTENSIONS.has(ext)) throw new ChannelSendError(`Not a picture that can be sent: .${ext}`, false);
+  let data: Buffer;
+  try {
+    data = await readFile(path);
+  } catch (err) {
+    throw new ChannelSendError(`The picture cannot be read (${(err as NodeJS.ErrnoException).code ?? "error"})`, false, { cause: err });
+  }
+  const size = imageSize(data);
+  if (size === undefined) throw new ChannelSendError("The picture's header cannot be read", false);
+  if (data.length > MAX_MEDIA_BYTES) throw new ChannelSendError("The picture is too large to send", false);
+  return { data, filename: `${basename(path, extname(path))}.${ext}`, metadata: { totalSize: data.length, ...size } };
+}
+const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
 
 const errName = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
 
@@ -588,7 +608,8 @@ export class ZaloChannel implements Channel {
   }
 
   async send(msg: OutgoingMessage): Promise<SentRef> {
-    if ((msg.images?.length ?? 0) > 0 || (msg.files?.length ?? 0) > 0) throw new NotSupportedError("Sending images or files");
+    if ((msg.files?.length ?? 0) > 0) throw new NotSupportedError("Sending files");
+    if ((msg.images?.length ?? 0) > 0) return this.sendImages(msg, msg.images ?? []);
     const api = this.api;
     if (api === undefined || !this.state.connected) throw new ChannelSendError("Zalo is not connected", false);
     if (msg.text === undefined || msg.text.length === 0) throw new ChannelSendError("Nothing to send", false);
@@ -612,6 +633,30 @@ export class ZaloChannel implements Channel {
     const msgId = String(res.message.msgId);
     const cliMsgId = await this.learnCliMsgId(msgId);
     return { msgId, ...(cliMsgId !== undefined ? { cliMsgId } : {}), at: this.o.clock.now() };
+  }
+
+  /**
+   * Sends pictures. One picture carries the text as its caption, in one message. With several, zca-js sends the text
+   * first and then the pictures, each as its own message: a failure there may come after some of them went out, so it is
+   * always "may have been sent" and the outbox never repeats it. Quotes are left out (zca-js would split the caption off).
+   */
+  private async sendImages(msg: OutgoingMessage, paths: string[]): Promise<SentRef> {
+    const attachments = await Promise.all(paths.map((p) => imageSource(p)));
+    const api = this.api;
+    if (api === undefined || !this.state.connected) throw new ChannelSendError("Zalo is not connected", false);
+    const single = attachments.length === 1;
+    let res: Awaited<ReturnType<ZcaApiLike["sendMessage"]>>;
+    try {
+      res = await api.sendMessage({ msg: msg.text ?? "", attachments }, msg.threadId, msg.threadKind === "group" ? ThreadType.Group : ThreadType.User);
+    } catch (err) {
+      const e = classifySendError(err);
+      throw single || e.maybeSent ? e : new ChannelSendError(e.message, true, { cause: err });
+    }
+    const ids = [res?.message, ...(res?.attachment ?? [])].flatMap((m) => (m === null || m === undefined ? [] : [String(m.msgId)]));
+    const first = ids[0];
+    if (first === undefined) throw new ChannelSendError("Zalo accepted the pictures but returned no message id", true);
+    const cliMsgId = await this.learnCliMsgId(first);
+    return { msgId: first, ...(cliMsgId !== undefined ? { cliMsgId } : {}), at: this.o.clock.now(), ...(ids.length > 1 ? { also: ids.slice(1) } : {}) };
   }
 
   /** Zalo's typing bubble. Fire and forget for the caller; never retried. Throws when not connected or when Zalo refuses. */
