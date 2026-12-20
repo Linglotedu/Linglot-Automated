@@ -358,6 +358,26 @@ An item marked with a new accepted answer offers "thêm vào đáp án?" (→ `k
 read-back and re-return (Task 8); two students named Minh → asks which; Monday 11:00 open batch → one BQL message and
 one lapse fact; restart after the batch was sent → not sent again; shadow → the batch is a draft.
 
+**As built:** `features/grading/{review,corrections,parse,actions,intents}.ts`, migration `002_review` (steps ledger
+`f_grading_steps`, `f_grading_rounds`: each send of a batch with the gradings it showed, its approval and the notes read,
+`f_grading_page_msgs`, `f_grading_quotes`). The review job runs every minute; steps `grading:{batch,reminder,bql}:<class>:<week>`
+and `grading:late:<class>:<day>`. The summary is the approval itself (`grading.batch`, approver the GV, BQL when the class has
+none; template `batch`); the pages follow, one student per message (at most `imagesPerMessage`), captioned, unsure first.
+A late round re-sends the summary of every draft and only the new pages; an approval of an older round, or one whose batch
+gained unseen work, approves nothing (the batch is sent again). Plain "ok" needs every unsure answer decided; "ok hết"
+(`grading.approve`, also BQL: "duyệt bài chấm lớp B2.2 [hết]") takes the bot's readings. Text written to the batch's
+approval with its code or as a reply ("#A4 Minh câu 3 đúng", "#A4 ok hết") is read from the ask's notes each minute. An
+approval that expires (24 h) while the batch waits is asked again at once with a new code (pages not re-sent), up to a week
+after the Monday report. Corrections, comment, hold and regrade are two steps: a `noConfirm` command reads the change back as
+`grading.apply` (approver the person who asked; answer "ok", with the code when a batch is also open), applied after it;
+the changed pages are redrawn and sent to them. Names are matched with `resolveName` (moved to `src/matching.ts`, shared
+with `scores.enter`); a reply to a page image binds its student (an observer records the quote; 5 minutes). The commands
+have `reach: "thread"` + `quietInThread` and do nothing in a family group, so a GV's "câu 3 đúng" to a class is never a
+command. Domain: `GradingState` gains `held` (never approved or returned), `hold`, `discard` (regrade), `ofStudent`,
+`openBatches`, `batchesOf`. A correction of approved work is applied (state stays approved) and read back as "will be sent
+again"; the re-return is Task 8. `grading.show` sends the GV copy by DM; `grading.status` (also chuyên môn, read).
+The Zalo channel cannot send images yet (`NotSupportedError`), so page messages fail on Zalo until the channel supports them.
+
 ## Task 8: Returns, scores and family questions
 
 Feature design §5.1 "Returns"; scenarios §1 row 9, §2; conversations rows 10–12.

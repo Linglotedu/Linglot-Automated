@@ -1,0 +1,1 @@
+Reminder: the workbook batch I graded for {{classId}}, week {{from}}–{{to}}, is still waiting for your approval ({{code}}). Reply “{{code}} ok”, or send what to correct. If it is not approved by Monday {{bqlAt}}, I will tell the management.

@@ -1,5 +1,7 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
+import { readNotes } from "./corrections.js";
 import { sweepPages, tick, type Ctx } from "./engine.js";
+import { reviewTick } from "./review.js";
 
 export const gradingJobs: JobDef[] = [
   {
@@ -10,6 +12,18 @@ export const gradingJobs: JobDef[] = [
     catchUpMinutes: 2,
     run(c: FeatureCtx<unknown>) {
       return tick(c as Ctx);
+    },
+  },
+  {
+    // Every minute: the GV's review (feature design §5.1 "Review"): the Sunday batch, its reminder, the Monday report to
+    // BQL and each day's late batch, once each through the step ledger; and what the GV wrote to a batch's approval.
+    id: "review",
+    schedule: () => ({ cron: "* * * * *" }),
+    catchUpMinutes: 2,
+    async run(c: FeatureCtx<unknown>) {
+      const ctx = c as Ctx;
+      await reviewTick(ctx);
+      await readNotes(ctx);
     },
   },
   {

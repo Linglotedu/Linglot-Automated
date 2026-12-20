@@ -5,13 +5,16 @@
 Vinh chấm bài workbook như một trợ giảng cẩn thận: đọc từng trang bài học sinh gửi, chấm bằng máy theo đáp án giáo viên đã
 duyệt (tính năng "Đáp án để chấm bài", `answer-keys`), rồi để bài chấm vào lượt chờ giáo viên duyệt của lớp. Điểm do máy
 tính, không bao giờ do AI cho. Câu đọc không chắc thì để giáo viên quyết, không bao giờ tính sai. Chưa có gì gửi cho học
-sinh cho đến khi giáo viên duyệt (phần duyệt và trả bài làm ở các bước sau của Giai đoạn 3).
+sinh cho đến khi giáo viên duyệt: sáng Chủ nhật giáo viên nhận lượt bài cả tuần qua tin nhắn riêng, sửa bằng lời nhắn
+bình thường và duyệt bằng "ok" (trả bài cho học sinh làm ở bước sau của Giai đoạn 3).
 
 ## Ai dùng
 
 - Học sinh, phụ huynh: gửi bài như Giai đoạn 2 (ảnh hoặc PDF vào nhóm riêng). Chỉ nhận một câu nhắn khi có ảnh không đọc được.
-- Giáo viên (GV) của lớp: duyệt lượt bài chấm (các bước sau). Được báo tên các bạn đang chờ vì hết ngân sách.
-- Ban quản lý (BQL): được báo mỗi ngày một lần khi hết phần ngân sách AI tháng dành cho chấm bài.
+- Giáo viên (GV) của lớp: nhận lượt bài chấm qua tin nhắn riêng, sửa và duyệt (xem "Lệnh"). Được báo tên các bạn đang chờ
+  đáp án hay chờ ngân sách. Trợ giảng (người) của lớp sửa được như giáo viên.
+- Ban quản lý (BQL): được báo mỗi ngày một lần khi hết phần ngân sách AI tháng dành cho chấm bài; được báo 11:00 thứ 2 khi
+  lượt bài của lớp chưa được duyệt, và duyệt thay được. Chuyên môn xem được tình hình chấm bài.
 - Chỉ chấm lớp có trợ giảng là Vinh (`ta: "bot"`). Lớp có trợ giảng là người thì trợ giảng chấm (Q-15).
 
 ## Khi nào chạy
@@ -34,6 +37,21 @@ sinh cho đến khi giáo viên duyệt (phần duyệt và trả bài làm ở 
   7. Lưu thành bài chấm nháp trong lượt của lớp theo tuần (bảng `p_linglot_gradings`), ghi là nộp muộn nếu muộn (F-2).
 - **Khi đáp án được duyệt hoặc sửa** (`key.approved`): bài đang chờ đáp án được chấm ở phút sau; bài nháp của trang đó
   được chấm lại theo đáp án mới từ bản đọc đã lưu (không gọi AI), trừ bài giáo viên đã sửa một câu, cho điểm hay sửa nhận xét.
+- **Duyệt** (việc `review`, mỗi phút, mỗi bước một lần nhờ sổ bước `f_grading_steps`; giờ theo cài đặt):
+  1. **Chủ nhật 08:00** (`batchAt`): bài chấm xong trong tuần của mỗi lớp gửi giáo viên của lớp qua tin nhắn riêng: một tin
+     tóm tắt (từng bạn, điểm, số câu chưa chắc, trang chưa nhận ra, nộp muộn; các bạn chờ đáp án hay chờ ngân sách), tin
+     này là yêu cầu duyệt (#A…, người duyệt là giáo viên; lớp chưa có giáo viên thì ban quản lý); sau đó là ảnh bài đã đánh
+     dấu đỏ (bản cho giáo viên, có dấu ?), bạn có câu chưa chắc trước, mỗi bạn một tin, tối đa `imagesPerMessage` (8) ảnh
+     một tin. Chưa có bài nào chấm xong mà có bạn đang chờ thì chỉ một tin báo ai đang chờ.
+  2. **18:00 mỗi ngày** (`lateBatchAt`): bài chấm xong sau khi lượt của tuần đã gửi (bài nộp muộn, bài chấm lại) gửi thêm
+     thành một lượt mới (tin tóm tắt mới, chỉ ảnh của bài mới); lời duyệt lượt cũ không còn tác dụng.
+  3. **Chủ nhật 20:00** (`reminderAt`): lượt bài còn chờ thì nhắc giáo viên một lần, kèm mã.
+  4. **Thứ 2 11:00** (`bqlAt`): lượt bài của tuần trước vẫn chưa duyệt thì báo ban quản lý một lần (cảnh báo) và ghi nhận cho
+     giáo viên theo Điều 19 b (chỉ ghi nhận, không có số tiền; thiết kế §1.7) nếu giáo viên đã được hỏi trước giờ nhắc.
+  5. Yêu cầu duyệt hết hạn (24 giờ, cài đặt `commands.approvalHours`) mà lượt bài vẫn chờ thì Vinh hỏi lại ngay với mã mới
+     (không gửi lại ảnh), tối đa một tuần sau giờ báo ban quản lý.
+  Khởi động lại sau khi đã gửi thì không gửi lại. Ở chế độ nháp, tin tóm tắt và ảnh chỉ là bản nháp, không mở yêu cầu duyệt;
+  bật "cần duyệt" sau đó thì 18:00 gửi thật.
 - **Mỗi ngày 03:40** (việc `pages`): xóa các trang đã làm và các bản đã chấm (ảnh đánh dấu đỏ) sau 30 ngày, cùng lúc với
   ảnh gốc.
 
@@ -79,11 +97,31 @@ trang, để không gửi cho học sinh hay giáo viên một phần bài.
 - Điều 11.3 và Điều 14.3: chấm, chữa, trả bài đúng hạn.
 - Thiết kế tính năng §5.1 bước 1–5 (`docs/archive/2026-12-18-feature-architecture.md`); F-2 (bài muộn vẫn chấm, ghi muộn),
   F-9 (ngân sách AI), Q-15 (lớp có trợ giảng là người), Q-17 (chính tả); Q-13 (giọng nhận xét); kế hoạch Giai đoạn 3,
-  Task 5 và 6 (`docs/plans/2026-12-20-phase-3-grading.md`).
+  Task 5, 6 và 7 (`docs/plans/2026-12-20-phase-3-grading.md`).
+- Duyệt: thiết kế §5.1 "Review"; Điều 19 b (giáo viên không duyệt đúng hạn: chỉ ghi nhận cho ban quản lý, không số tiền, §1.7).
 
 ## Lệnh
 
-Không có. Các lệnh của giáo viên ("ok", "Minh bài 2 câu 3 đúng", "B2.2 chấm xong chưa?") thuộc các bước sau của Giai đoạn 3.
+Giáo viên, trợ giảng của lớp và ban quản lý; nhắn riêng cho Vinh (hoặc trong nhóm điều khiển, nhóm giáo viên). Trong nhóm
+có phụ huynh, học sinh thì các câu này không làm gì (lời giáo viên nói với lớp không phải lệnh). Mọi thay đổi đều được đọc lại
+(một yêu cầu duyệt #A… gửi riêng người nhắn, kèm điểm mới) và chỉ làm sau "ok"; khi còn lượt bài đang chờ duyệt thì ghi kèm
+mã ("#A12 ok").
+
+| Câu nhắn | Lệnh | Làm gì |
+|---|---|---|
+| "ok" (trả lời tin lượt bài, hoặc kèm mã) | duyệt lượt bài | Duyệt đúng lượt bài đó. Còn câu chưa chắc thì chưa duyệt và nói còn mấy câu. |
+| "ok hết", "duyệt bài chấm lớp B2.2 (hết)" | `grading.approve` | Duyệt lượt bài của lớp; "hết" tính câu chưa chắc theo cách Vinh đọc. Ban quản lý dùng được. |
+| "Minh câu 3 đúng, câu 5 sai; An 8,5", "An câu 5 sai, đáp án là went", "cho An 8,5", "B2.2: …" | `grading.correct` | Sửa câu đúng/sai (kèm đáp án nếu có) hay cho điểm; nhiều bạn trong một tin, một lần đọc lại với điểm mới. Trả lời vào ảnh bài của bạn nào thì không cần ghi tên. Hai bạn trùng tên thì hỏi bạn nào. |
+| "Nhận xét của Minh: chữ đẹp hơn rồi, cố lên" | `grading.comment` | Thay nhận xét bằng nguyên lời giáo viên. |
+| "Bài Minh để chị chấm tay" | `grading.hold` | Bỏ bài khỏi lượt duyệt, không gửi bài Vinh chấm; điểm giáo viên nhập sau ("Workbook B2.2: Minh 8"). |
+| "Chấm lại bài của Hà" | `grading.regrade` | Bỏ bài chấm nháp, đọc lại ảnh từ đầu (tốn thêm chi phí AI). |
+| "Cho chị xem bài của Hà" | `grading.show` | Gửi riêng ảnh bài chấm gần nhất của bạn đó. |
+| "B2.2 chấm xong chưa?", "tuần này chấm bài đến đâu rồi?" | `grading.status` | Mỗi lớp: đã chấm, chờ duyệt (mã), đã duyệt, đã gửi lại, chấm tay, ai chờ đáp án hay ngân sách. Chỉ đọc; chuyên môn cũng hỏi được. |
+
+Sau "ok" cho phần sửa: điểm và câu được ghi, mỗi câu giáo viên quyết khác Vinh được ghi làm dữ liệu độ chính xác, ảnh bài được
+vẽ lại và gửi giáo viên, lượt bài vẫn chờ duyệt. Câu giáo viên chấm đúng mà đáp án chưa có cách viết đó thì Vinh đưa câu lệnh
+thêm vào đáp án để gõ ("trang 24 sách … bài 1 câu 3 chấp nhận cả has gone"). Sửa bài đã duyệt thì bản đọc lại nói sẽ gửi lại
+bài đã sửa cho bạn (gửi lại làm ở bước trả bài).
 
 ## Tin nhắn mẫu
 
@@ -103,8 +141,41 @@ I could not read part of the homework just sent:
 Please take that part again, clearly, and send it here.
 ```
 
-Dòng cho tin lượt bài của giáo viên (`templates/grading/*/budget-waiting.md`, ngôn ngữ theo `language.staff`; tin lượt bài
-làm ở bước sau):
+Tin lượt bài cho giáo viên (`templates/grading/*/batch.md`, ngôn ngữ theo `language.staff`; mã #A… nối ở cuối):
+
+```
+Bài workbook lớp B2.2 tuần 21/12–27/12: em đã chấm 2 bài, chờ cô duyệt.
+1. Đỗ Đức Minh: 8,5 · 1 câu chưa chắc
+2. Lê An: 7 · nộp muộn
+Chưa chấm được vì chờ đáp án: Phạm Minh Hiền.
+Dấu ? trên ảnh là câu em đọc chưa chắc (không tính sai). Cô quyết từng câu, hoặc trả lời “ok hết” để tính theo cách em đọc.
+Sửa thì cô nhắn, ví dụ “Minh câu 3 đúng, câu 5 sai; An 8,5” (trả lời vào ảnh bài của bạn nào thì không cần ghi tên). Đúng hết thì cô trả lời “ok”. Ảnh bài đã chấm ở các tin sau.
+```
+```
+Workbook of B2.2, week 21/12–27/12: I graded 2 pieces of work, waiting for your approval.
+1. Đỗ Đức Minh: 8.5 · 1 unsure item
+2. Lê An: 7 · late
+Not graded yet, waiting for an answer key: Phạm Minh Hiền.
+A ? on a page marks an answer I could not read for sure (never counted wrong). Decide each one, or reply “ok hết” (all as I read them).
+To correct, write for example “Minh câu 3 đúng, câu 5 sai; An 8,5” (item 3 right, item 5 wrong; An 8.5); replying to a student's page needs no name. If everything is right, reply “ok”. The graded pages follow in the next messages.
+```
+
+Lượt bài muộn bắt đầu "Bài workbook nộp muộn lớp …" / "Late workbook of …". Nhắc Chủ nhật 20:00
+(`templates/grading/*/batch-reminder.md`): "Nhắc cô: lượt bài workbook em chấm của lớp B2.2 tuần 21/12–27/12 vẫn chờ cô
+duyệt (#A12). …" / "Reminder: the workbook batch I graded for B2.2, …". Báo ban quản lý 11:00 thứ 2 (cảnh báo): "Bài chấm
+lớp B2.2 tuần 21/12–27/12 chưa được giáo viên duyệt" / "The graded work of B2.2 for 21/12–27/12 is not approved by the GV",
+kèm cách duyệt thay ("duyệt bài chấm lớp B2.2").
+
+Đọc lại phần sửa (yêu cầu duyệt gửi riêng người nhắn):
+
+```
+Em sẽ sửa:
+Đỗ Đức Minh: bài 1 câu 3 → đúng, điểm 6,75 → 7,5
+Lê An: điểm 10 → 8,5 (điểm của cô)
+Đúng không ạ? Cô trả lời “ok” (kèm mã bên dưới nếu còn lượt bài đang chờ duyệt).
+```
+
+Dòng cho tin lượt bài của giáo viên khi có bạn chờ ngân sách (`templates/grading/*/budget-waiting.md`):
 
 ```
 Chưa chấm được vì hết ngân sách tháng: Đỗ Đức Minh, Lê An.
@@ -118,16 +189,20 @@ paused: the month's AI budget is used up", kèm số bài đang chờ và cách 
 
 ## Duyệt
 
-Chấm xong chỉ là nháp. Giáo viên duyệt cả lượt của lớp ở bước sau (kế hoạch Giai đoạn 3, Task 7); không bài nào về học sinh
-khi chưa được duyệt.
+Chấm xong chỉ là nháp. Giáo viên duyệt cả lượt của lớp (yêu cầu #A… trong tin tóm tắt); không bài nào về học sinh khi chưa
+được duyệt. "ok" chỉ duyệt đúng lượt nó trả lời (giáo viên có hai lớp đang chờ thì phải trả lời vào tin hoặc ghi mã). Lời
+duyệt một lượt cũ (đã có lượt mới hơn) không có tác dụng; bài chấm xong sau khi gửi lượt thì không bao giờ được duyệt khi giáo
+viên chưa thấy: Vinh gửi lại cả lượt. Câu chưa chắc phải được quyết hoặc "ok hết"; bài không có câu nào chấm được phải có điểm
+của giáo viên. Sau 11:00 thứ 2 ban quản lý duyệt thay được. Mọi phần sửa đều đọc lại trước, duyệt bởi chính người sửa.
 
 ## Chế độ
 
 Bắt đầu ở "nháp" (shadow); cao nhất là "cần duyệt" (confirm): trong Giai đoạn 3 giáo viên duyệt mọi lượt bài.
 
 - **Tắt**: không ghi bài vào hàng chờ, không chấm.
-- **Nháp** và **cần duyệt**: chấm như trên (bài chấm là dữ liệu nội bộ). Ở nháp, câu nhắn học sinh gửi lại ảnh chỉ là bản
-  nháp, không tới Zalo.
+- **Nháp** và **cần duyệt**: chấm như trên (bài chấm là dữ liệu nội bộ). Ở nháp, câu nhắn học sinh gửi lại ảnh, tin lượt bài
+  và ảnh bài cho giáo viên chỉ là bản nháp, không tới Zalo; không mở yêu cầu duyệt, không nhắc, không báo ban quản lý, lệnh
+  sửa chỉ nói sẽ sửa gì.
 
 ## Có thể sai ở đâu
 
@@ -142,6 +217,11 @@ Bắt đầu ở "nháp" (shadow); cao nhất là "cần duyệt" (confirm): tro
 - **Thiếu phông chữ** (bản phát hành hỏng): tự kiểm tra (`self-test`) vẽ thử dấu đỏ có dấu tiếng Việt và báo lỗi.
 - **Chưa biết lớp dùng sách nào**: bài chờ đáp án, giáo viên được hỏi "Lớp B2.2 dùng sách nào ạ?".
 - **Bài chưa xác định là workbook** (chưa xếp vào bài tập nào): không chấm.
+- **Gửi ảnh qua Zalo**: kênh Zalo hiện chưa gửi được ảnh; tin ảnh bài cho giáo viên sẽ báo lỗi gửi cho đến khi kênh hỗ trợ
+  (tin tóm tắt và yêu cầu duyệt vẫn đi). Giáo viên dùng "Cho chị xem bài của …" sau khi kênh hỗ trợ.
+- **Tên không rõ**: tên trùng hai bạn hay không có trong lớp thì Vinh hỏi lại cả tin, không sửa gì (không bao giờ sửa một
+  nửa). Câu không có trong bài, hay có ở hai bài khác nhau, cũng hỏi lại.
+- **Giáo viên không duyệt**: nhắc 20:00 Chủ nhật, báo ban quản lý 11:00 thứ 2; yêu cầu hết hạn thì hỏi lại với mã mới.
 
 ## Tắt
 
@@ -157,6 +237,11 @@ Phạm vi `grading` (mặc định trong packs/linglot/config/defaults.yaml), th
 | `unsureBelow` | 0.8 | Độ chắc chắn tối thiểu khi đọc một câu; dưới mức này giáo viên quyết. Sửa cần gõ xác nhận. |
 | `maxPdfPages` | 10 | Số trang tối đa được chấm của một tệp PDF. |
 | `strictSpelling` | true | Chấm đúng chính tả tuyệt đối; tắt thì cho sai một chữ cái ở từ dài từ 5 chữ. Sửa cần gõ xác nhận. |
+| `batchAt` | 08:00 | Giờ gửi giáo viên lượt bài chấm cả tuần (Chủ nhật). |
+| `reminderAt` | 20:00 | Giờ nhắc giáo viên duyệt (Chủ nhật). |
+| `bqlAt` | 11:00 | Giờ báo ban quản lý khi lượt bài tuần trước chưa duyệt (thứ 2). |
+| `lateBatchAt` | 18:00 | Giờ gửi lượt bài muộn mỗi ngày (nếu có). |
+| `imagesPerMessage` | 8 | Số ảnh bài chấm tối đa trong một tin gửi giáo viên. |
 | `commentVoice` | teacher | Giọng nhận xét: `teacher` (giáo viên lớp nói với em, "cô/em"; Vinh chuyển lời) hay `persona` (giọng của Vinh). Giáo viên duyệt đúng từng chữ (Q-13). |
 
 Phần ngân sách AI của chấm bài là cài đặt `ai.featureMonthlyUsd` (chỉ Tri sửa).

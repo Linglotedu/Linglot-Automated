@@ -1,0 +1,15 @@
+{
+  "late": false,
+  "onTime": true,
+  "classId": "B2.2",
+  "from": "21/12",
+  "to": "27/12",
+  "count": 2,
+  "lines": [
+    { "vi": "1. Đỗ Đức Minh: 8,5 · 1 câu chưa chắc", "en": "1. Đỗ Đức Minh: 8.5 · 1 unsure item" },
+    { "vi": "2. Lê An: 7 · nộp muộn", "en": "2. Lê An: 7 · late" }
+  ],
+  "hasWaiting": true,
+  "waiting": { "vi": "Chưa chấm được: Phạm Minh Hiền (chờ đáp án).", "en": "Not graded yet: Phạm Minh Hiền (waiting for a key)." },
+  "hasUnsure": true
+}

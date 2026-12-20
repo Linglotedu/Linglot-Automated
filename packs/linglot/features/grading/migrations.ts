@@ -63,4 +63,57 @@ CREATE TABLE f_grading_budget_alerts (
 );
 `,
   },
+  {
+    owner: "grading",
+    id: "002_review",
+    sql: `
+-- The step ledger (StepLedger): the Sunday batch, the Sunday reminder, the Monday report to BQL and each day's late batch,
+-- once each.
+CREATE TABLE f_grading_steps (
+  "key"    TEXT PRIMARY KEY,
+  due_at   TEXT,
+  until_at TEXT,
+  state    TEXT NOT NULL,
+  "by"     TEXT,
+  note     TEXT,
+  at       TEXT NOT NULL
+);
+
+-- Each time a batch went to the GV (round 1 on Sunday, one more for each late send): the gradings it showed, the
+-- approval it opened (NULL in trial mode: the batch was a draft) and how many notes of that approval (the GV's words
+-- written with its code or as a reply to it) were read.
+CREATE TABLE f_grading_rounds (
+  batch_id         TEXT NOT NULL,
+  round            INTEGER NOT NULL,
+  class_id         TEXT NOT NULL,
+  iso_week         TEXT NOT NULL,
+  kind             TEXT NOT NULL,
+  gv_id            TEXT,
+  grading_ids_json TEXT NOT NULL,
+  ask_id           TEXT,
+  ask_code         TEXT,
+  notes_read       INTEGER NOT NULL DEFAULT 0,
+  sent_at          TEXT NOT NULL,
+  PRIMARY KEY (batch_id, round)
+);
+CREATE INDEX f_grading_rounds_class ON f_grading_rounds (class_id, iso_week);
+
+-- The messages of page images sent to staff (by their send key), so a reply to one binds its student's grading.
+CREATE TABLE f_grading_page_msgs (
+  send_key   TEXT PRIMARY KEY,
+  grading_id TEXT NOT NULL,
+  at         TEXT NOT NULL
+);
+
+-- A staff member's direct message that replied to a page image: the grading it binds, for the command in that message.
+CREATE TABLE f_grading_quotes (
+  msg_id     TEXT PRIMARY KEY,
+  sender_id  TEXT NOT NULL,
+  thread_id  TEXT NOT NULL,
+  grading_id TEXT NOT NULL,
+  at         TEXT NOT NULL
+);
+CREATE INDEX f_grading_quotes_sender ON f_grading_quotes (sender_id, at);
+`,
+  },
 ];

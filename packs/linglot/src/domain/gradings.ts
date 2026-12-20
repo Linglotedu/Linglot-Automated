@@ -9,7 +9,8 @@ export type { Graded, Verdict } from "./scoring.js";
 /** One graded page: its book page number (undefined when it could not be matched: "trang?"), the page file and its items. */
 export type GradedPage = { page?: number; hash: string; path: string; items: Graded[] };
 
-export type GradingState = "draft" | "approved" | "returned" | "superseded";
+/** `held`: the GV took it out of the batch to grade by hand (their score comes through `scores.enter`); never returned. */
+export type GradingState = "draft" | "held" | "approved" | "returned" | "superseded";
 
 /** The bot's grading of one submission with the given key versions (ids of `AnswerKey` rows). */
 export type Grading = {
@@ -68,7 +69,7 @@ export type Correction = ItemCorrection | ScoreOverride | CommentChange;
 
 export type BatchState = "open" | "approved";
 
-/** A class's gradings of a week for the GV; those with unsure items first. */
+/** A class's gradings of a week for the GV; those with unsure items first. A held grading stays listed but is never approved. */
 export type Batch = {
   id: string;
   classId: string;
@@ -318,6 +319,54 @@ export class GradingStore {
     return this.mustGet(gradingId);
   }
 
+  /**
+   * The GV grades this work by hand (`grading.hold`): a draft leaves the batch's approval and is never returned; the GV's
+   * own score comes through `scores.enter`. Only a draft can be held; holding a held grading changes nothing.
+   */
+  hold(gradingId: string): Grading {
+    const g = this.mustGet(gradingId);
+    if (g.state === "held") return g;
+    if (g.state !== "draft") throw new RangeError(`Grading ${gradingId} is ${g.state}; only a draft can be held`);
+    this.db.prepare("UPDATE p_linglot_gradings SET state = 'held', updated_at = ? WHERE id = ? AND state = 'draft'").run(this.clock.now().toISOString(), gradingId);
+    return this.mustGet(gradingId);
+  }
+
+  /**
+   * Drops a draft so the work is graded again from the start (`grading.regrade`): the draft is superseded and the next
+   * grading of its submission is a new draft. Only a draft; a superseded one changes nothing.
+   */
+  discard(gradingId: string): Grading {
+    const g = this.mustGet(gradingId);
+    if (g.state === "superseded") return g;
+    if (g.state !== "draft") throw new RangeError(`Grading ${gradingId} is ${g.state}; only a draft can be graded again`);
+    this.db.prepare("UPDATE p_linglot_gradings SET state = 'superseded', updated_at = ? WHERE id = ? AND state = 'draft'").run(this.clock.now().toISOString(), gradingId);
+    return this.mustGet(gradingId);
+  }
+
+  /** A student's gradings in a class that are not superseded, newest first. */
+  ofStudent(classId: string, studentId: string): Grading[] {
+    const rows = this.db
+      .prepare("SELECT * FROM p_linglot_gradings WHERE class_id = ? AND student_id = ? AND state <> 'superseded' ORDER BY created_at DESC, rowid DESC")
+      .all(classId, studentId) as GradingRow[];
+    return rows.map(toGrading);
+  }
+
+  /** The open batches (of one class, or of every class), oldest week first. */
+  openBatches(classId?: string): Batch[] {
+    const rows = (
+      classId === undefined
+        ? this.db.prepare("SELECT * FROM p_linglot_grading_batches WHERE state = 'open' ORDER BY iso_week, created_at, rowid").all()
+        : this.db.prepare("SELECT * FROM p_linglot_grading_batches WHERE class_id = ? AND state = 'open' ORDER BY iso_week, created_at, rowid").all(classId)
+    ) as BatchRow[];
+    return rows.map((r) => this.toBatch(r));
+  }
+
+  /** The batches of a class's week, any state, oldest first. */
+  batchesOf(classId: string, isoWeek: string): Batch[] {
+    const rows = this.db.prepare("SELECT * FROM p_linglot_grading_batches WHERE class_id = ? AND iso_week = ? ORDER BY created_at, rowid").all(classId, isoWeek) as BatchRow[];
+    return rows.map((r) => this.toBatch(r));
+  }
+
   /** The class's open batch for the week, made when there is none (a week's late work after approval gets a new batch). */
   batchOf(classId: string, isoWeek: string): Batch {
     const open = this.db
@@ -431,7 +480,7 @@ export class GradingStore {
   private toBatch(r: BatchRow): Batch {
     const rows = this.db.prepare("SELECT * FROM p_linglot_gradings WHERE batch_id = ? AND state <> 'superseded' ORDER BY created_at, rowid").all(r.id) as GradingRow[];
     const gradings = rows.map(toGrading).sort((a, b) => Number(b.unsure > 0) - Number(a.unsure > 0));
-    const batch: Batch = { id: r.id, classId: r.class_id, isoWeek: r.iso_week, state: r.state as BatchState, gradings, unsure: gradings.reduce((n, g) => n + g.unsure, 0) };
+    const batch: Batch = { id: r.id, classId: r.class_id, isoWeek: r.iso_week, state: r.state as BatchState, gradings, unsure: gradings.filter((g) => g.state !== "held").reduce((n, g) => n + g.unsure, 0) };
     if (r.approved_by !== null) batch.approvedBy = r.approved_by;
     if (r.approved_at !== null) batch.approvedAt = new Date(r.approved_at);
     return batch;

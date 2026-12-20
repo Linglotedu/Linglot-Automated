@@ -82,3 +82,25 @@ export function matchStudent(candidate: string, roster: RosterName[], th: MatchT
   const alternatives = scored.slice(1).filter((s) => s.score >= th.confirm).slice(0, 3);
   return { ...(score >= th.confirm ? { id: best.id } : {}), score, alternatives };
 }
+
+const foldTokens = (s: string): string[] => foldVi(s).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== "");
+
+/**
+ * The student of the class a typed name means. A full name, or the end of a name only one student has ("Minh", "Văn
+ * Minh"), is found (a read-back shows the full name before anything changes). Two students the name could be, or
+ * none, are asked: never guessed.
+ */
+export function resolveName<S extends RosterName>(name: string, roster: S[]): { ok: true; student: S } | { ok: false; options: S[] } {
+  const m = matchStudent(name, roster.map((s) => ({ id: s.id, name: s.name })));
+  const best = m.id === undefined ? undefined : roster.find((s) => s.id === m.id);
+  if (best && m.score >= DEFAULT_THRESHOLDS.apply) return { ok: true, student: best };
+  const typed = foldTokens(name);
+  const tails = roster.filter((s) => {
+    const full = foldTokens(s.name);
+    return typed.length > 0 && typed.length <= full.length && typed.every((t, i) => full[full.length - typed.length + i] === t);
+  });
+  if (tails.length === 1) return { ok: true, student: tails[0] as S };
+  if (tails.length > 1) return { ok: false, options: tails };
+  const close = [m.id, ...m.alternatives.map((a) => a.id)].flatMap((id) => roster.filter((s) => s.id === id));
+  return { ok: false, options: close };
+}
