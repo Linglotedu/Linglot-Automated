@@ -3,7 +3,8 @@ import { familySendAt } from "../../src/conversation/handoff.js";
 import type { GradedPage } from "../../src/domain/gradings.js";
 import { normalizeAnswer, normalizeLabel } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
-import { FEATURE_ID, modeOf, reopen, selfToStudent, settingsOf, STAFF_ROLES, type Ctx } from "./engine.js";
+import { FEATURE_ID, modeOf, reopen, selfToStudent, settingsOf, settled, STAFF_ROLES, type Ctx } from "./engine.js";
+import { tellLateAnswer } from "./flow.js";
 import { levelOpen } from "./gate.js";
 import { givenName, kindName, labelOf, nameOf } from "./work.js";
 
@@ -19,7 +20,7 @@ const MAX_ASKED = 3;
 type Label = { page?: number; exercise: string; item: string };
 export type Asked = Label & { answer: string; other?: string };
 export type Said = Label & { answer: string };
-type Row = { submission_id: string; thread_id: string; photo: number; items_json: string; answers_json: string; asked_at: string; closed_at: string | null };
+type Row = { submission_id: string; thread_id: string; photo: number; items_json: string; answers_json: string; asked_at: string; closed_at: string | null; told_at: string | null };
 
 const rowOf = (ctx: Ctx, submissionId: string): Row | undefined => ctx.db.prepare("SELECT * FROM f_grading_questions WHERE submission_id = ?").get(submissionId) as Row | undefined;
 
@@ -32,10 +33,22 @@ export function waitsUntil(ctx: Ctx, submissionId: string, classId: string): Dat
   return r === undefined || r.closed_at !== null ? undefined : new Date(Date.parse(r.asked_at) + settingsOf(ctx, classId).childAnswerHours * 3_600_000);
 }
 
+/** The page went to the teachers: what the student says from now on changes nothing by itself. */
+export function closeQuestion(ctx: Ctx, submissionId: string): void {
+  ctx.db.prepare("UPDATE f_grading_questions SET closed_at = ? WHERE submission_id = ? AND closed_at IS NULL").run(ctx.clock.now().toISOString(), submissionId);
+}
+
+/** Once a minute: a question nobody answered in `childAnswerHours` is closed. */
+export function closeExpired(ctx: Ctx): void {
+  const open = ctx.db.prepare("SELECT q.submission_id, s.class_id FROM f_grading_questions q JOIN p_linglot_submissions s ON s.id = q.submission_id WHERE q.closed_at IS NULL").all() as { submission_id: string; class_id: string }[];
+  const now = ctx.clock.now().getTime();
+  for (const r of open) if ((waitsUntil(ctx, r.submission_id, r.class_id)?.getTime() ?? Infinity) <= now) closeQuestion(ctx, r.submission_id);
+}
+
 /** The new photo carries the question on: what was answered stays, an open question is asked again about the whole work. */
 export function moveQuestion(ctx: Ctx, from: string, to: string): void {
   const r = rowOf(ctx, from);
-  if (r?.closed_at != null && rowOf(ctx, to) === undefined) ctx.db.prepare("UPDATE f_grading_questions SET submission_id = ? WHERE submission_id = ?").run(to, from);
+  if (r !== undefined && r.answers_json !== "[]" && r.closed_at !== null && rowOf(ctx, to) === undefined) ctx.db.prepare("UPDATE f_grading_questions SET submission_id = ? WHERE submission_id = ?").run(to, from);
   else ctx.db.prepare("DELETE FROM f_grading_questions WHERE submission_id = ?").run(from);
 }
 
@@ -144,10 +157,17 @@ export function readAnswers(words: string, asked: readonly Asked[], quoted: bool
 
 const same = (a: Label, b: Label): boolean => a.page === b.page && a.exercise === b.exercise && a.item === b.item;
 
-/** A message in a private group with an open question: what it answers is kept; once every answer is there the work is marked again. */
+/** An answer this long after the question is ordinary talk. */
+const LATE_MS = 7 * 86_400_000;
+
+/**
+ * A message in a private group about a question of Vinh's. While it is open, what it answers is kept; once every answer is there the
+ * work is marked again. Once it is closed, or when a teacher changed the marking meanwhile, the marking stays as it is and the
+ * teachers are told the student's words, once.
+ */
 export function onFamilyWords(ctx: Ctx, e: IncomingEvent): void {
   if (modeOf(ctx) === "off" || e.text === undefined || e.text.length > 500 || e.fromSelf === true) return;
-  const rows = ctx.db.prepare("SELECT * FROM f_grading_questions WHERE thread_id = ? AND closed_at IS NULL AND photo = 0 ORDER BY asked_at").all(e.threadId) as Row[];
+  const rows = ctx.db.prepare("SELECT * FROM f_grading_questions WHERE thread_id = ? AND photo = 0 AND told_at IS NULL AND asked_at >= ? ORDER BY closed_at IS NOT NULL, asked_at").all(e.threadId, new Date(e.at.getTime() - LATE_MS).toISOString()) as Row[];
   if (rows.length === 0) return;
   const classId = ctx.pack.families.childOf(e.threadId)?.classId;
   if (classId === undefined || ctx.pack.people.isStaffOf(e.senderId, classId) || ctx.directory.rolesOf(e.senderId).some((r) => STAFF_ROLES.has(r.role))) return;
@@ -155,10 +175,18 @@ export function onFamilyWords(ctx: Ctx, e: IncomingEvent): void {
     const asked = JSON.parse(r.items_json) as Asked[];
     const before = JSON.parse(r.answers_json) as Said[];
     const open = asked.filter((a) => !before.some((s) => same(s, a)));
-    const said = [...before, ...readAnswers(e.text, open, e.quote !== undefined)];
-    if (said.length === before.length) continue;
+    const now = readAnswers(e.text, open, e.quote !== undefined);
+    if (now.length === 0) continue;
+    const said = [...before, ...now];
     const all = asked.every((a) => said.some((s) => same(s, a)));
     const at = ctx.clock.now().toISOString();
+    const g = ctx.pack.gradings.forSubmission(r.submission_id);
+    if (r.closed_at !== null || (g !== undefined && settled(g))) {
+      // Not kept as an answer: a later marking (a fixed key) must not use it without a teacher's word.
+      ctx.db.prepare("UPDATE f_grading_questions SET told_at = ?, closed_at = COALESCE(closed_at, ?) WHERE submission_id = ?").run(at, at, r.submission_id);
+      if (g) tellLateAnswer(ctx, g, now, e.text);
+      return;
+    }
     ctx.db.prepare("UPDATE f_grading_questions SET answers_json = ?, closed_at = ? WHERE submission_id = ?").run(JSON.stringify(said), all ? at : null, r.submission_id);
     if (all) reopen(ctx, r.submission_id);
     return;

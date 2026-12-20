@@ -150,6 +150,78 @@ describe("an answer that cannot be read", () => {
   }, 60_000);
 });
 
+describe("what the teacher set in the main group", () => {
+  it("decides which exercises count when the plan only says Workbook, also when the archive keeps no text", async () => {
+    w = await markingBot({ title: "Workbook" });
+    const { t } = w;
+    const d = t.bot.services.directory;
+    d.upsertGroup({ zaloId: "g-chinh", name: `${CLASS} NHÓM CHÍNH`, memberCount: 9 });
+    d.classifyGroup("g-chinh", { kind: "main", classId: CLASS, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    await t.say("g-chinh", GV, "Các em làm Workbook trang 24 bài 1 nhé");
+    t.ai.reply(isRead, read24({ "2/1": { answer: "sai" }, "1/2": { answer: "sai" } }));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 33);
+    expect(latest(w, w.minh)).toMatchObject({ state: "sent", score: 8 });
+  }, 60_000);
+});
+
+describe("what a student sends after the marking is the teachers'", () => {
+  const unclear = { "2/3": { answer: "b8", other: "b3", confidence: 0.5 } };
+
+  it("an answer after the page was sent changes nothing: the teachers are told the words, once", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24(unclear));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 6);
+    await until(w, 22, 22, 10);
+    const sent = latest(w, w.minh);
+    expect(sent).toMatchObject({ state: "sent", unsure: 1 });
+    await t.say(MINH.group, MINH.zaloId, "Dạ b3 ạ");
+    await t.say(MINH.group, MINH.zaloId, "b3 thầy nhé");
+    await until(w, 22, 23, 0);
+    expect(latest(w, w.minh)).toEqual(sent);
+    expect(textsTo(t, TEACHERS).slice(1)).toEqual(["Đỗ Đức Minh vừa trả lời chỗ em hỏi trong bài Workbook (bài 2 câu 3): “Dạ b3 ạ”. Bài này chấm xong rồi nên em giữ nguyên, cần sửa thì thầy cô trả lời tin này giúp em nhé."]);
+    expect(pictures(w, TEACHERS)).toHaveLength(1);
+  }, 60_000);
+
+  it("an answer after a teacher's correction keeps the correction, and the page still goes out", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24(unclear));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 6);
+    // The question is still open when the teacher changes the marking.
+    const before = latest(w, w.minh);
+    gradings(w).correct(before?.id ?? "", { kind: "score", score: 8 }, GV);
+    await t.say(MINH.group, MINH.zaloId, "Dạ b3 ạ");
+    await until(w, 22, 10, 35);
+    expect(latest(w, w.minh)).toMatchObject({ id: before?.id, state: "sent", score: 8, scoreOverride: 8 });
+    expect(textsTo(t, TEACHERS).filter((x) => x.includes("“Dạ b3 ạ”"))).toHaveLength(1);
+    expect(scores(w)).toMatchObject([{ value: 8 }]);
+  }, 60_000);
+
+  it("a photo after the page was sent is the teachers' to decide; “chấm lại” takes it in", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 33);
+    const sent = latest(w, w.minh);
+    await sendPhoto(t, MINH.group, MINH.zaloId, 2, "Workbook em bổ sung ạ");
+    await until(w, 22, 11, 15);
+    expect(latest(w, w.minh)).toEqual(sent);
+    expect(pictures(w, TEACHERS)).toHaveLength(1);
+    expect(textsTo(t, TEACHERS)[1]).toContain("vừa gửi thêm ảnh bài Workbook, nhắn “Workbook em bổ sung ạ”. Bài này chấm xong rồi nên em giữ nguyên");
+    const line = (t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE idempotency_key LIKE 'grading:late-photo:%'").get() as { id: string }).id;
+    await t.say(TEACHERS, GV, "chấm lại bài này", { quote: { msgId: line, senderId: "fake-account" } });
+    await until(w, 22, 11, 25);
+    expect(gradings(w).get(sent?.id ?? "")?.state).toBe("superseded");
+    expect(pictures(w, TEACHERS)).toHaveLength(2);
+    expect(gradings(w).waiting(CLASS)).toHaveLength(1);
+  }, 60_000);
+});
+
 describe("photos nobody can read, from a family not told about Vinh", () => {
   it("are the teachers' to look at: the student is not written to", async () => {
     w = await markingBot();

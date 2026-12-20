@@ -16,7 +16,7 @@ bao giờ tự gửi bài đã chấm vào nhóm riêng hay nhóm chính.
 
 **Đồng hồ 30 phút** (`sendAfterMin`). Mỗi bài có một đồng hồ, tính lại từ việc xảy ra sau cùng trong ba việc:
 
-1. ảnh cuối em gửi (gửi thêm ảnh cho cùng bài tập thì gộp làm một bài, chấm lại cả bài; ảnh chụp lại thay ảnh cũ của trang đó);
+1. ảnh cuối em gửi (gửi thêm ảnh cho cùng bài tập trước khi bài vào nhóm giáo viên thì gộp làm một bài, chấm lại cả bài; ảnh chụp lại thay ảnh cũ của trang đó);
 2. đáp án của trang được lưu hoặc được sửa;
 3. câu trả lời của em cho chỗ Vinh hỏi lại.
 
@@ -25,6 +25,10 @@ bài). Em trả lời thì câu đó được chấm bằng máy theo đáp án,
 (`childAnswerHours`) em chưa trả lời, bài vẫn đi, câu đó để dấu **?** và không tính điểm. Nhóm riêng chưa được bật thì không hỏi, để
 dấu ? luôn.
 
+**Em trả lời hoặc gửi thêm ảnh muộn.** Câu hỏi đóng khi hết 12 giờ hoặc khi bài vào nhóm giáo viên. Từ lúc đó, và cả khi thầy cô đã sửa
+điểm, nhận xét hay một câu, Vinh giữ nguyên bài đã chấm và báo nhóm giáo viên một lần, kèm nguyên lời của em, để thầy cô quyết. Trả lời tin
+đó "chấm lại bài này" thì Vinh chấm cả ảnh mới.
+
 **Chuyển cho em.** Sau khi bài vào nhóm giáo viên, thấy thầy cô gửi một ảnh bất kỳ vào nhóm riêng của em thì coi là đã chuyển (Zalo
 không cho biết ảnh nào là ảnh chuyển tiếp). Sau 2 giờ (`returnReminderAfterMin`) chưa thấy, Vinh nhắc một tin cho cả lớp, nêu tên mọi
 em chưa được trả; mỗi em chỉ nêu một lần. Từ đó [teacher-watch](teacher-watch.md) theo dõi tiếp như mọi việc nhờ thầy cô. Từ 22:30 đến
@@ -32,8 +36,10 @@ em chưa được trả; mỗi em chỉ nêu một lần. Từ đó [teacher-wat
 
 **Chấm những gì**
 
-- Chỉ các trang và bài được giao: lấy từ kế hoạch tuần ("Workbook trang 24 bài 1, 3"), không có thì từ mục bài tập của báo cáo buổi học.
-- Không ai ghi trang nào: chấm trang em gửi nếu đã có đáp án; chưa có thì hỏi đáp án của số trang in trên ảnh.
+- Chỉ các trang và bài được giao: lấy từ kế hoạch tuần ("Workbook trang 24 bài 1, 3"), không có thì từ báo cáo của buổi học đó.
+- Kế hoạch chỉ ghi "Workbook": chấm trang em gửi nếu đã có đáp án, theo các bài thầy cô nhắn trong nhóm chính 8 ngày qua; chưa có thì hỏi đáp
+  án của số trang in trên ảnh.
+- Bài nộp sau khi tuần đã chốt (20:00 Chủ nhật) không chấm, trừ khi thầy cô tính bài đó.
 - Không ai ghi bài nào mà em để trống cả một bài: chưa tính bài đó, hỏi thầy cô có giao không.
 - Đáp án được sửa thì bài chưa chuyển cho em được chấm lại, gửi lại nếu điểm hoặc dấu chấm thay đổi. Bài thầy cô đã sửa tay hoặc đã
   chuyển thì giữ nguyên.
@@ -139,7 +145,6 @@ Bắt đầu ở "nháp" (shadow).
 - **Trang không nhận ra**: gửi thầy cô kèm câu nói rõ, không cho điểm bừa.
 - **Thầy cô gửi ảnh khác vào nhóm riêng** sau khi có bài chấm: Vinh cũng coi là đã chuyển.
 - **Tên trùng, câu không có trong bài**: hỏi lại, không sửa gì.
-- **Bài thứ hai gửi sau khi bài đầu đã chuyển**: chấm thành bài riêng, điểm mới thay điểm cũ của bài tập đó; cần thì thầy cô cho điểm chung.
 - Tệp trên 15 MB, loại tệp lạ, PDF quá 10 trang: nói với em phần nào chưa đọc.
 
 ## Tắt

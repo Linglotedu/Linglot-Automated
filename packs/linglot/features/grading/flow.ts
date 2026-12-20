@@ -5,7 +5,7 @@ import { formatScore } from "../../src/domain/scoring.js";
 import { addressOf, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
 import { backoff, blankExercises, drawGrading, FEATURE_ID, MAX_ATTEMPTS, modeOf, msgOf, settingsOf, STAFF_ROLES, unreadPages, type Ctx } from "./engine.js";
 import { levelOpen } from "./gate.js";
-import { waitsUntil } from "./questions.js";
+import { closeExpired, closeQuestion, waitsUntil } from "./questions.js";
 import { givenName, itemsLine, kindName, nameOf, recordScore, workOf } from "./work.js";
 
 /**
@@ -85,6 +85,7 @@ function nobody(ctx: Ctx, classId: string, reason: Bi): void {
 /** The marked pages are with the teachers: the mark is recorded, and passing them on is waited for (again, after a correction). */
 export function noteSent(ctx: Ctx, g: Grading): void {
   closeReturn(ctx, g);
+  closeQuestion(ctx, g.submissionId);
   recordScore(ctx, ctx.pack.gradings.markSent(g.id));
 }
 
@@ -104,6 +105,7 @@ function dueAt(ctx: Ctx, r: DueRow, classId: string): Date {
 export async function sendDue(ctx: Ctx): Promise<void> {
   const mode = modeOf(ctx);
   if (mode === "off") return;
+  closeExpired(ctx);
   const now = ctx.clock.now().getTime();
   const rows = ctx.db
     .prepare(
@@ -163,6 +165,48 @@ export function tellUnread(ctx: Ctx, sub: { id: string; classId: string; student
   const text = ctx.templates.both("unread", { name: nameOf(ctx, sub.studentId), classId: sub.classId });
   const told = tellTeachers(ctx, { key: `${FEATURE_ID}:unread:${sub.classId}:${sub.id}`, classId: sub.classId, text, tag: ctx.pack.people.route("homework", sub.classId)[0] ?? false });
   if (!told.ok) nobody(ctx, sub.classId, told.reason);
+}
+
+/** One short line to the teachers about marking that stays as it is; a reply to it is about this student's work. */
+function tellLate(ctx: Ctx, g: Grading, key: string, o: { words: string; item?: Bi }): void {
+  const told = tellTeachers(ctx, {
+    key,
+    classId: g.classId,
+    tag: false,
+    text: ctx.templates.both("late-words", {
+      name: nameOf(ctx, g.studentId),
+      kind: kindName(workOf(ctx, g).kind),
+      answered: o.item !== undefined,
+      item: o.item ?? { vi: "", en: "" },
+      photo: o.item === undefined,
+      hasWords: o.words !== "",
+      words: o.words.slice(0, 300),
+      mayRemark: o.item === undefined && g.state !== "returned",
+    }),
+  });
+  if (!told.ok) return nobody(ctx, g.classId, told.reason);
+  if (!told.send.dropped) rememberPages(ctx, key, g.id);
+}
+
+/** The student answered Vinh's question when the teachers had the page already, or had changed its marking. */
+export const tellLateAnswer = (ctx: Ctx, g: Grading, items: readonly { exercise: string; item: string }[], words: string): void =>
+  tellLate(ctx, g, `${FEATURE_ID}:late-answer:${g.classId}:${g.submissionId}`, { words: words.trim(), item: itemsLine(items) });
+
+/** What families wrote under their last photos. The archive keeps no text of private groups, so neither does this: memory only, lost on a restart. */
+const captions = new Map<string, string>();
+const MAX_CAPTIONS = 500;
+
+export function noteCaption(ctx: Ctx, e: IncomingEvent): void {
+  if (!e.text || !e.attachments.some((a) => a.kind === "photo" || a.kind === "file") || ctx.pack.families.childOf(e.threadId) === undefined) return;
+  captions.set(e.msgId, e.text.trim());
+  const oldest = captions.keys().next().value;
+  if (captions.size > MAX_CAPTIONS && oldest !== undefined) captions.delete(oldest);
+}
+
+/** A photo for homework the teachers have the marking of: told once per piece of work, with what was written under it. */
+export function tellLatePhoto(ctx: Ctx, g: Grading, submissionId: string): void {
+  const said = ctx.db.prepare("SELECT msg_id FROM f_submissions_media WHERE submission_id = ? ORDER BY at").all(submissionId) as { msg_id: string }[];
+  tellLate(ctx, g, `${FEATURE_ID}:late-photo:${g.classId}:${g.submissionId}`, { words: said.flatMap((m) => captions.get(m.msg_id) ?? []).join(" ") });
 }
 
 // --- passed on, or not yet -----------------------------------------------------------------------------------------------------

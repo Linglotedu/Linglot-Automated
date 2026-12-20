@@ -3,7 +3,7 @@ import { levelOf } from "../../src/domain/classes.js";
 import type { GradedPage, Grading, ItemCorrection } from "../../src/domain/gradings.js";
 import { formatScore, normalizeLabel, scoreOf, type Graded } from "../../src/domain/scoring.js";
 import { resolveName } from "../../src/matching.js";
-import { FEATURE_ID, msgOf, reopen, type Ctx } from "./engine.js";
+import { AFTER_MARKED, FEATURE_ID, msgOf, reopen, type Ctx } from "./engine.js";
 import { markedData, noteSent, sendMarked } from "./flow.js";
 import { parseCorrections, type Change } from "./parse.js";
 import { itemsLine, labelOf, nameOf } from "./work.js";
@@ -498,7 +498,12 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
   const b: Bi = { vi: `Dạ, {{me}} đọc và chấm lại bài của ${name} ngay ạ.`, en: `I am reading and marking ${name}'s work again now.` };
   if (mode === "shadow") return { vi: `${TRIAL.vi}${b.vi}`, en: `${TRIAL.en}${b.en}` };
   ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL WHERE submission_id = ?").run(g.submissionId);
-  reopen(ctx, g.submissionId);
+  reopen(ctx, g.submissionId, { byTeacher: true });
+  // Photos of this homework that came after it was marked are taken in now.
+  const of = ctx.pack.submissions.get(g.submissionId)?.assignmentId;
+  for (const { id } of ctx.db.prepare("SELECT submission_id AS id FROM f_grading_queue WHERE student_id = ? AND class_id = ? AND state = 'skipped' AND reason = ?").all(g.studentId, g.classId, AFTER_MARKED) as { id: string }[]) {
+    if (of !== undefined && ctx.pack.submissions.get(id)?.assignmentId === of) ctx.db.prepare("UPDATE f_grading_queue SET state = 'pending', reason = NULL WHERE submission_id = ?").run(id);
+  }
   // The teacher waits for it: no 30 minutes this time.
   ctx.db.prepare("UPDATE f_grading_queue SET clock_at = NULL WHERE submission_id = ?").run(g.submissionId);
   return b;

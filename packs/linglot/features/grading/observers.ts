@@ -3,8 +3,9 @@ import type { LinglotEvents } from "../../src/domain/events.js";
 import { noteQuote } from "./corrections.js";
 import { modeOf, onKeyApproved, onRecorded, type Ctx } from "./engine.js";
 import { onDispute } from "./family.js";
-import { onStaffPicture } from "./flow.js";
+import { noteCaption, onStaffPicture } from "./flow.js";
 import { onFamilyWords } from "./questions.js";
+import { noteSet } from "./work.js";
 
 export const gradingObservers: Observer[] = [
   {
@@ -47,13 +48,16 @@ export const gradingObservers: Observer[] = [
     },
   },
   {
-    // A student's private group: what they answer about an unclear answer, and a picture from a teacher (the marked work passed on).
-    id: "private-group",
+    // The main group: the Workbook pages a teacher sets. A student's private group: what they answer about an unclear answer, and a picture from a teacher (the marked work passed on).
+    id: "groups",
     on: "message.received",
     filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "group" && e.fromSelf !== true,
     handle(c, e: IncomingEvent) {
       const ctx = c as Ctx;
+      if (modeOf(ctx) === "off") return Promise.resolve();
+      noteSet(ctx, e);
       onStaffPicture(ctx, e);
+      noteCaption(ctx, e);
       onFamilyWords(ctx, e);
       return Promise.resolve();
     },

@@ -1,4 +1,4 @@
-import { isoWeekVn, type Bi } from "@linglot/core";
+import { isoWeekVn, type Bi, type IncomingEvent } from "@linglot/core";
 import { addDays } from "../../src/domain/calendar.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import type { Submission } from "../../src/domain/submissions.js";
@@ -9,8 +9,8 @@ import type { Ctx } from "./engine.js";
 /** What a piece of work is: its assignment, the pages and exercises that were set, the week and kind it counts for, its mark. */
 
 const DAY = 86_400_000;
-/** A lesson report sets homework for about a week. */
-const REPORT_DAYS = 8;
+/** Homework is set for about a week. */
+const SET_DAYS = 8;
 
 export function assignmentOf(ctx: Ctx, sub: Pick<Submission, "assignmentId" | "forWeek" | "isoWeek" | "classId">): Assignment | undefined {
   if (sub.assignmentId === undefined) return undefined;
@@ -18,24 +18,33 @@ export function assignmentOf(ctx: Ctx, sub: Pick<Submission, "assignmentId" | "f
   return weeks.flatMap((w) => ctx.pack.weeks.assignments(sub.classId, w)).find((a) => a.id === sub.assignmentId);
 }
 
+/** The pages and exercises set; `sure` when they were set for this very work (its line in the plan, or its lesson's report). */
+export type WorkSet = { pages: SetPage[]; sure: boolean };
+
 /**
- * The pages and exercises set for the work: what the plan's line names; else what the homework line of the lesson's report
- * names, or that of the latest report before the work came. Empty when nobody named a page.
+ * What was set for the work: what the plan's line names, else the homework line of its lesson's report. When neither names a page,
+ * what the teachers set in the main group in the week before (the latest words about a page count): a guide to the exercises, not a
+ * limit on the pages, since the work may be older.
  */
-export function setFor(ctx: Ctx, sub: Pick<Submission, "classId" | "receivedAt">, assignment: Assignment | undefined): SetPage[] {
+export function setFor(ctx: Ctx, sub: Pick<Submission, "classId" | "receivedAt">, assignment: Assignment | undefined): WorkSet {
   const named = assignment ? workbookSetIn(assignment.title) : [];
-  if (named.length > 0 || (assignment !== undefined && assignment.kind !== "workbook")) return named;
-  const homework = (sessionId: string): SetPage[] => {
-    const text = ctx.pack.calendar.reportOf(sessionId)?.fields.homework;
-    return typeof text === "string" && namesWorkbook(text) ? workbookSetIn(text) : [];
-  };
-  if (assignment?.sessionId !== undefined) return homework(assignment.sessionId);
-  const sessions = ctx.pack.calendar.list(sub.classId, new Date(sub.receivedAt.getTime() - REPORT_DAYS * DAY), sub.receivedAt);
-  for (const s of [...sessions].sort((a, b) => b.startAt.getTime() - a.startAt.getTime())) {
-    const set = homework(s.id);
-    if (set.length > 0) return set;
-  }
-  return [];
+  if (named.length > 0 || (assignment !== undefined && assignment.kind !== "workbook")) return { pages: named, sure: true };
+  const homework = assignment?.sessionId === undefined ? undefined : ctx.pack.calendar.reportOf(assignment.sessionId)?.fields.homework;
+  const reported = typeof homework === "string" && namesWorkbook(homework) ? workbookSetIn(homework) : [];
+  if (reported.length > 0) return { pages: reported, sure: true };
+  const rows = ctx.db
+    .prepare("SELECT page, exercises_json FROM f_grading_set WHERE class_id = ? AND at >= ? AND at <= ? ORDER BY page")
+    .all(sub.classId, new Date(sub.receivedAt.getTime() - SET_DAYS * DAY).toISOString(), sub.receivedAt.toISOString()) as { page: number; exercises_json: string | null }[];
+  return { pages: rows.map((r) => ({ page: r.page, ...(r.exercises_json !== null ? { exercises: JSON.parse(r.exercises_json) as string[] } : {}) })), sure: false };
+}
+
+/** A teacher names Workbook pages in the class's main group (a lesson report too): kept as a guide to what was set. */
+export function noteSet(ctx: Ctx, e: IncomingEvent): void {
+  if (e.text === undefined || !namesWorkbook(e.text)) return;
+  const g = ctx.directory.group(e.threadId);
+  if (g?.kind !== "main" || !g.active || g.classId === undefined || !ctx.pack.people.isStaffOf(e.senderId, g.classId)) return;
+  const put = ctx.db.prepare("INSERT INTO f_grading_set (class_id, page, exercises_json, at) VALUES (?, ?, ?, ?) ON CONFLICT (class_id, page) DO UPDATE SET exercises_json = excluded.exercises_json, at = excluded.at");
+  for (const p of workbookSetIn(e.text)) put.run(g.classId, p.page, p.exercises ? JSON.stringify(p.exercises) : null, e.at.toISOString());
 }
 
 const KIND: Record<"workbook" | "supplementary", Bi> = {

@@ -6,7 +6,8 @@ import { CLASS, GV, MAIN, STUDENTS, TEACHERS, type PilotPart } from "./world.js"
 
 const WEEK = "2026-W52";
 const BOOK = "Prepare 3";
-const [KHOI, AN] = [STUDENTS[0]!, STUDENTS[1]!];
+/** Passed on only after the reminder; passed on at once. */
+const [KHOI, HAN] = [STUDENTS[0]!, STUDENTS[2]!];
 
 const packOf = (t: TestBot): LinglotServices => t.bot.services.plugins.ctxOf("grading")?.pack as LinglotServices;
 
@@ -79,7 +80,8 @@ export const t6: PilotPart = {
     {
       at: "Wed 09:00",
       async do({ t }) {
-        packOf(t).weeks.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook trang 41 bài 1", dueAt: vnDate(2026, 12, 24, 23, 59) });
+        const { weeks } = packOf(t);
+        if (!weeks.assignments(CLASS, WEEK).some((a) => a.kind === "workbook")) weeks.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook", dueAt: vnDate(2026, 12, 24, 23, 59) });
         await t.say(MAIN, GV, "Các em làm Workbook trang 41 bài 1 nhé");
       },
     },
@@ -105,7 +107,7 @@ export const t6: PilotPart = {
       at: "Thu 19:00",
       async do({ t }) {
         await sendSheet(t, KHOI.threadId, KHOI.studentZaloId, 2, "Workbook ạ");
-        await sendSheet(t, AN.threadId, AN.parentZaloId, 3, "Workbook của con ạ");
+        await sendSheet(t, HAN.threadId, HAN.parentZaloId, 3, "Workbook của con ạ");
       },
     },
     ...["19:05", "19:10", "19:15"].map((at) => ({ at: `Thu ${at}`, do: ({ t }: { t: TestBot }) => settle(t) })),
@@ -120,16 +122,16 @@ export const t6: PilotPart = {
       at: "Thu 19:45",
       async do({ t, check }) {
         const marked = pictures(t, TEACHERS).map((l) => l.message.text ?? "");
-        check("30 phút sau ảnh cuối: ảnh bài đã chấm vào nhóm giáo viên, kèm điểm", marked.length === 2 && marked.every((x) => x.includes("7,5 điểm")) && [KHOI, AN].every((s) => marked.some((x) => x.includes(s.name))), marked.join(" | "));
+        check("30 phút sau ảnh cuối: ảnh bài đã chấm vào nhóm giáo viên, kèm điểm", marked.length === 2 && marked.every((x) => x.includes("7,5 điểm")) && [KHOI, HAN].every((s) => marked.some((x) => x.includes(s.name))), marked.join(" | "));
         check("Điểm được ghi ngay", packOf(t).scores.forWeek(CLASS, WEEK).filter((s) => s.kind === "workbook" && s.value === 7.5).length === 2);
-        await sendSheet(t, AN.threadId, GV, 4, "Cô gửi bài nhé");
+        await sendSheet(t, HAN.threadId, GV, 4, "Cô gửi bài nhé");
       },
     },
     {
       at: "Thu 21:50",
       async do({ t, check, sentTo }) {
         const reminder = sentTo(TEACHERS, vnDate(2026, 12, 24, 19, 45)).filter((x) => x.includes("chưa thấy chuyển cho các em"));
-        check("2 giờ chưa chuyển bài: nhắc một lần, chỉ nêu em chưa được trả", reminder.length === 1 && reminder[0]?.includes(KHOI.name) === true && !reminder[0].includes(AN.name), reminder.join(" | "));
+        check("2 giờ chưa chuyển bài: nhắc một lần, chỉ nêu em chưa được trả", reminder.length === 1 && reminder[0]?.includes(KHOI.name) === true && !reminder[0].includes(HAN.name), reminder.join(" | "));
         await sendSheet(t, KHOI.threadId, GV, 5, "Cô gửi bài nhé");
       },
     },

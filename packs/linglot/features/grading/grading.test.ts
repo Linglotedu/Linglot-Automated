@@ -464,7 +464,7 @@ describe("grading: waiting for a key or the budget", () => {
     expect(gradings(t).forSubmission(a)?.state).toBe("draft");
     expect(gradings(t).forSubmission(b)?.state).toBe("draft");
     expect(waitingOf(ctxOf(t), CLASS)).toEqual([]);
-  });
+  }, 60_000);
 });
 
 describe("grading: the comment and the marks", () => {

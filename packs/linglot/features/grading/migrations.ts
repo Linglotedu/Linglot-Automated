@@ -175,7 +175,8 @@ CREATE TABLE f_grading_gate_told (
 ALTER TABLE f_grading_queue ADD COLUMN clock_at TEXT;
 
 -- The one question a student was asked about a piece of work: the answers read unclearly (items_json, what they said in
--- answers_json) or a photo that could not be read (photo 1). closed_at: every answer came.
+-- answers_json) or a photo that could not be read (photo 1). closed_at: every answer came, the time for it ran out, or the page
+-- went to the teachers; what the student says after that is only passed on to them, once (told_at).
 CREATE TABLE f_grading_questions (
   submission_id TEXT PRIMARY KEY,
   thread_id     TEXT NOT NULL,
@@ -184,7 +185,8 @@ CREATE TABLE f_grading_questions (
   answers_json  TEXT NOT NULL DEFAULT '[]',
   send_key      TEXT NOT NULL,
   asked_at      TEXT NOT NULL,
-  closed_at     TEXT
+  closed_at     TEXT,
+  told_at       TEXT
 );
 CREATE INDEX f_grading_questions_thread ON f_grading_questions (thread_id, closed_at);
 
@@ -203,6 +205,15 @@ CREATE TABLE f_grading_kept (
   grading_id TEXT PRIMARY KEY,
   reason     TEXT NOT NULL,
   at         TEXT NOT NULL
+);
+
+-- The Workbook pages (and exercises) teachers set in a class's main group: numbers only, the latest words about each page.
+CREATE TABLE f_grading_set (
+  class_id       TEXT NOT NULL,
+  page           INTEGER NOT NULL,
+  exercises_json TEXT,
+  at             TEXT NOT NULL,
+  PRIMARY KEY (class_id, page)
 );
 
 -- Marked work the teachers were reminded to pass on, and the teacher task opened for it.

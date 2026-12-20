@@ -12,10 +12,10 @@ import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { commentFactsOf, gvTitleOf, writeComment } from "./comment.js";
 import { judged, judgeNew, type OpenAnswer } from "./judge.js";
-import { tellUnread } from "./flow.js";
+import { tellLatePhoto, tellUnread } from "./flow.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
 import type { GradingSettings } from "./settings.js";
-import { assignmentOf, nameOf, setFor } from "./work.js";
+import { assignmentOf, nameOf, setFor, type WorkSet } from "./work.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
 
@@ -28,6 +28,8 @@ const DAY_MS = 86_400_000;
  * minutes; after this many failures (about eight hours) it is given up and logged. A wait for a key or the budget is not a failure.
  */
 export const MAX_ATTEMPTS = 8;
+/** Why a photo is not marked: the homework's marking is with the teachers. "Chấm lại bài của …" takes it in. */
+export const AFTER_MARKED = "after-marked";
 /** The folder beside the media files (`data/media`) where the pages made for grading go; the `pages` job deletes them with the media. */
 const PAGES_DIR = "grading-pages";
 
@@ -134,12 +136,21 @@ function restartClock(ctx: Ctx, submissionId: string, at: string): void {
   ctx.db.prepare("UPDATE f_grading_queue SET clock_at = ? WHERE submission_id = ?").run(at, submissionId);
 }
 
-/** The work is marked again from its stored readings (the student answered): its grading is dropped and it goes back in the queue. */
-export function reopen(ctx: Ctx, submissionId: string): void {
+/** A teacher changed the score, the comment or an item. */
+const touched = (g: Grading): boolean => g.scoreOverride !== undefined || g.commentBy !== undefined || g.pages.some((p) => p.items.some((i) => i.by !== undefined));
+/** The teachers have this marking, or changed it: nothing a student sends later may undo it; a teacher decides. */
+export const settled = (g: Grading): boolean => g.state !== "draft" || touched(g);
+
+/**
+ * The work is marked again from its stored readings: its grading is dropped and it goes back in the queue. Marking the teachers
+ * have or changed is kept, and the answer is false, unless a teacher asks for it (`byTeacher`).
+ */
+export function reopen(ctx: Ctx, submissionId: string, o: { byTeacher?: boolean } = {}): boolean {
   const g = ctx.pack.gradings.forSubmission(submissionId);
-  if (g !== undefined && g.state !== "draft" && g.state !== "sent") return;
+  if (g !== undefined && (o.byTeacher === true ? g.state !== "draft" && g.state !== "sent" : settled(g))) return false;
   if (g) ctx.pack.gradings.discard(g.id);
   ctx.db.prepare("UPDATE f_grading_queue SET state = 'pending', reason = NULL, attempts = 0, clock_at = ?, updated_at = ? WHERE submission_id = ?").run(nowIso(ctx), nowIso(ctx), submissionId);
+  return true;
 }
 
 /** `submission.recorded`: the submission is queued; the tick grades it once its burst of photos is over. */
@@ -221,22 +232,22 @@ type Plan =
   | { go: false; state: "skipped"; reason: string };
 
 /**
- * Which book pages the work may be, each with an approved key. Workbook: the pages that were set (`setFor`), every one with a
- * key (else it waits for them, and the teachers are asked through `key.missing`), or, when nobody named a page, every page of
- * the class's book that has a key. Supplementary work is graded only when its title names pages that all have a key.
+ * Which book pages the work may be, each with an approved key. Workbook: the pages set for this very work (`setFor`), every one
+ * with a key (else it waits for them, and the teachers are asked through `key.missing`); when that is not sure, every page of the
+ * class's book that has a key. Supplementary work is graded only when its title names pages that all have a key.
  */
-function planOf(ctx: Ctx, sub: Submission, kind: "workbook" | "supplementary", set: readonly SetPage[]): Plan {
+function planOf(ctx: Ctx, sub: Submission, kind: "workbook" | "supplementary", set: WorkSet): Plan {
   const bookId = ctx.pack.books.of(sub.classId);
   if (bookId === undefined) return kind === "workbook" ? { go: false, state: "waiting", reason: "key", detail: { pages: [] } } : { go: false, state: "skipped", reason: "no-key" };
-  if (set.length > 0) {
-    const pages = set.map((s) => s.page);
+  const pages = set.pages.map((s) => s.page);
+  if (set.sure && pages.length > 0) {
     const missing = pages.filter((p) => ctx.pack.keys.forPage(bookId, p) === undefined);
     if (missing.length === 0) return { go: true, bookId, options: pages };
     return kind === "workbook" ? { go: false, state: "waiting", reason: "key", detail: { bookId, pages: missing } } : { go: false, state: "skipped", reason: "no-key" };
   }
   if (kind === "supplementary") return { go: false, state: "skipped", reason: "no-key" };
   const options = ctx.pack.keys.approvedPages(bookId);
-  return options.length > 0 ? { go: true, bookId, options } : { go: false, state: "waiting", reason: "key", detail: { bookId, pages: [] } };
+  return options.length > 0 ? { go: true, bookId, options } : { go: false, state: "waiting", reason: "key", detail: { bookId, pages } };
 }
 
 /** Waits for keys; the teachers are asked (`key.missing`) each time what is missing changes, never on every tick. */
@@ -559,10 +570,11 @@ export async function drawGrading(ctx: Ctx, g: Grading): Promise<string[]> {
 // --- one submission ---------------------------------------------------------------------------------------------------------
 
 /**
- * A photo sent later for the same homework makes one piece of work with what came before, as long as no teacher passed the
- * earlier pages on: they move over and the earlier grading is dropped. "by-hand" when a teacher marks that work.
+ * A photo sent later for the same homework makes one piece of work with what came before, while that is still Vinh's draft: the
+ * earlier pages move over and their grading is dropped. Marking the teachers have or changed is kept and returned: the new photo
+ * is theirs to decide about.
  */
-function takeEarlier(ctx: Ctx, sub: Submission): "by-hand" | undefined {
+function takeEarlier(ctx: Ctx, sub: Submission): Grading | undefined {
   if (sub.assignmentId === undefined) return undefined;
   const earlier = ctx.db
     .prepare(
@@ -570,10 +582,11 @@ function takeEarlier(ctx: Ctx, sub: Submission): "by-hand" | undefined {
        WHERE q.student_id = ? AND q.class_id = ? AND q.state = 'graded' AND s.assignment_id = ? AND q.submission_id <> ? ORDER BY q.created_at, q.rowid`,
     )
     .all(sub.studentId, sub.classId, sub.assignmentId, sub.id) as { submission_id: string }[];
-  for (const { submission_id: id } of earlier) {
-    const g = ctx.pack.gradings.forSubmission(id);
-    if (g?.state === "held") return "by-hand";
-    if (g?.state !== "draft" && g?.state !== "sent") continue;
+  const found = earlier.flatMap(({ submission_id: id }) => ctx.pack.gradings.forSubmission(id) ?? []);
+  const kept = found.find(settled);
+  if (kept) return kept;
+  for (const g of found) {
+    const id = g.submissionId;
     const rows = pageRows(ctx, id).filter((r) => isGood(r) && r.duplicate_of === null && !unreadableRead(r));
     const first = Math.min(0, ...pageRows(ctx, sub.id).map((r) => r.idx)) - rows.length;
     const put = ctx.db.prepare(
@@ -588,7 +601,7 @@ function takeEarlier(ctx: Ctx, sub: Submission): "by-hand" | undefined {
   return undefined;
 }
 
-/** Pages printed with a number that has no key yet, when nobody said which pages were set: their keys are asked for. */
+/** Pages printed with a number that is none of those offered: when the pages set are not sure, their keys are asked for. */
 const printedPages = (rows: PageRow[]): number[] => [
   ...new Set(
     rows.flatMap((r) => {
@@ -611,6 +624,8 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
   const burst = rowsOf<{ state: string; kind: string | null }>(ctx, "SELECT state, kind FROM f_submissions_bursts WHERE submission_id = ?", sub.id)[0];
   if (burst?.state === "open") return; // more photos may still come
   if (!ctx.pack.classes.get(sub.classId)) return setState(ctx, sub.id, "skipped", { reason: "no-class" });
+  // Handed in after the week closed: not done, unless a teacher counts it within the next week.
+  if (sub.closed) return ctx.clock.now().getTime() - sub.receivedAt.getTime() > 7 * DAY_MS ? setState(ctx, sub.id, "skipped", { reason: "closed" }) : undefined;
   const assignment = assignmentOf(ctx, sub);
   const kind = assignment?.kind ?? burst?.kind ?? undefined;
   if (kind !== "workbook" && kind !== "supplementary") return setState(ctx, sub.id, "skipped", { reason: "not-workbook" });
@@ -645,16 +660,21 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
     }
     rows = pageRows(ctx, sub.id);
   }
-  if (kind === "workbook" && pagesSet.length === 0) {
+  if (kind === "workbook" && !(pagesSet.sure && pagesSet.pages.length > 0)) {
     const missing = printedPages(rows).filter((p) => ctx.pack.keys.forPage(plan.bookId, p) === undefined);
     if (missing.length > 0) return waitForKeys(ctx, row, { bookId: plan.bookId, pages: missing });
   }
   const fresh = rows.some((r) => isGood(r) && r.duplicate_of === null && !unreadableRead(r));
-  if (fresh && takeEarlier(ctx, sub) === "by-hand") return setState(ctx, sub.id, "skipped", { reason: "by-hand" });
+  const kept = fresh ? takeEarlier(ctx, sub) : undefined;
+  if (kept) {
+    setState(ctx, sub.id, "skipped", { reason: AFTER_MARKED });
+    if (kept.state !== "held") tellLatePhoto(ctx, kept, sub.id);
+    return;
+  }
   rows = pageRows(ctx, sub.id);
   const said = saidOf(ctx, sub.id);
   await judgeNew(ctx, openAnswers(readPages(ctx, rows, plan.bookId, said).keyed));
-  const built = build(ctx, rows, plan.bookId, set, { set: pagesSet, said });
+  const built = build(ctx, rows, plan.bookId, set, { set: pagesSet.pages, said });
   const problems = problemsOf(rows, built.unreadable);
   const asked = askPhoto(ctx, sub, problems);
   if (built.pages.length === 0) {
@@ -687,10 +707,9 @@ async function rescoreChanged(ctx: Ctx): Promise<void> {
     for (const { submission_id: id } of subs) {
       const g = ctx.pack.gradings.forSubmission(id);
       if ((g?.state !== "draft" && g?.state !== "sent") || ctx.pack.books.of(g.classId) !== c.book_id) continue;
-      const touched = g.scoreOverride !== undefined || g.commentBy !== undefined || g.pages.some((p) => p.items.some((i) => i.by !== undefined));
       const sub = ctx.pack.submissions.get(id);
-      if (touched || !sub) continue;
-      const built = build(ctx, pageRows(ctx, id), c.book_id, settingsOf(ctx, g.classId), { set: setFor(ctx, sub, assignmentOf(ctx, sub)), said: saidOf(ctx, id) });
+      if (touched(g) || !sub) continue;
+      const built = build(ctx, pageRows(ctx, id), c.book_id, settingsOf(ctx, g.classId), { set: setFor(ctx, sub, assignmentOf(ctx, sub)).pages, said: saidOf(ctx, id) });
       if (built.pages.length === 0 || sameVersions(built.versions, g.keyVersions) || (g.state === "sent" && marksOf(built.pages) === marksOf(g.pages))) continue;
       const next = await draft(ctx, sub, built);
       ctx.db.prepare("UPDATE f_grading_queue SET grading_id = ?, clock_at = ?, updated_at = ? WHERE submission_id = ?").run(next, nowIso(ctx), nowIso(ctx), id);
