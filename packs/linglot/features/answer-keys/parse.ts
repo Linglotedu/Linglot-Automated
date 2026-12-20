@@ -70,12 +70,45 @@ export function parseTypedKey(body: string, exercise?: string): { items: KeyItem
   return { items, bad };
 }
 
-/** Trailing politeness after a book's name ("sách B2 nhé ạ"), dropped. */
-const TRAILING = /(?:\s+(?:nhe|nha|nhen|a|ha|nhe a|giup em|giup minh|please|thanks|thank you))+\s*[.!]*$/u;
+/** Politeness after a book's name ("sách B2 nhé ạ"), dropped word by word from the end (folded). */
+const TRAILING_WORDS = new Set(["nhe", "nha", "nhen", "a", "ha", "please", "thanks"]);
+const TRAILING_PAIRS = new Set(["giup em", "giup minh", "thank you"]);
+const isSpace = (c: string | undefined): boolean => c !== undefined && /\s/u.test(c);
 
-/** A book named in a command, without the particles after it ("B2 nhé" → "B2"). */
+/**
+ * A book named in a command, without the particles after it ("B2 nhé" → "B2"). Read with plain loops, one word at a
+ * time from the end, so any length of input costs time in proportion to it (a regex here once backtracked).
+ */
 export function bookName(s: string): string {
   const t = s.normalize("NFC").trim();
-  const m = TRAILING.exec(foldVi(t));
-  return (m ? t.slice(0, m.index) : t).replace(/[.!?,]+$/u, "").trim();
+  // The folded text keeps the original's length (one folded char per typed char, after NFC), so offsets carry over.
+  const f = foldVi(t);
+  let end = f.length;
+  while (end > 0 && (f[end - 1] === "." || f[end - 1] === "!")) end--;
+  while (end > 0 && isSpace(f[end - 1])) end--;
+  let cut = t.length;
+  /** Where the word ending at `e` starts, and where the spaces before it start (-1 when it is the first word). */
+  const wordBefore = (e: number): { start: number; gap: number } => {
+    let start = e;
+    while (start > 0 && !isSpace(f[start - 1])) start--;
+    let gap = start;
+    while (gap > 0 && isSpace(f[gap - 1])) gap--;
+    return { start, gap: gap === start ? -1 : gap };
+  };
+  for (;;) {
+    const last = wordBefore(end);
+    if (last.gap <= 0) break;
+    const prev = wordBefore(last.gap);
+    if (prev.gap > 0 && TRAILING_PAIRS.has(`${f.slice(prev.start, last.gap).trim()} ${f.slice(last.start, end)}`)) {
+      end = cut = prev.gap;
+      continue;
+    }
+    if (!TRAILING_WORDS.has(f.slice(last.start, end))) break;
+    end = cut = last.gap;
+  }
+  let out = t.slice(0, cut);
+  let stop = out.length;
+  while (stop > 0 && ".!?,".includes(out[stop - 1] as string)) stop--;
+  out = out.slice(0, stop);
+  return out.trim();
 }

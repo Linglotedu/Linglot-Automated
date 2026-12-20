@@ -13,6 +13,8 @@ import {
   latestPhoto,
   markPhotoUsed,
   mayAddKeys,
+  mayKeyBook,
+  notYourBook,
   pickBook,
   readPhoto,
   recentKeyOf,
@@ -23,7 +25,10 @@ import {
 import { answersOf, bookName, cleanAnswer, parseTypedKey } from "./parse.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
-/** Who adds and fixes keys: a GV (of any class: keys belong to books), the chuyên môn and the management. */
+/**
+ * Who adds and fixes keys: a GV of some class, the chuyên môn and the management. The book is checked in the run
+ * (`mayKeyBook`): keys belong to books, so a GV or a scoped chuyên môn changes only the books of their own classes.
+ */
 const KEY_PEOPLE = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)"] as const;
 /** Who may read a stored key: the staff who teach (also TAs). */
 const KEY_READERS = [...KEY_PEOPLE, "role:ta(any-class)"] as const;
@@ -167,6 +172,7 @@ export async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult>
   const pick = pickBook(ctx, a.book === undefined ? undefined : bookName(a.book), by);
   if (!pick.ok) return biMessage(bookProblem(pick, ADD_EXAMPLE));
   const bookId = pick.bookId;
+  if (!mayKeyBook(ctx, by, bookId)) return biMessage(notYourBook(bookId));
 
   let page = a.page;
   let items: KeyItem[];
@@ -350,6 +356,8 @@ export async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult>
   const target = targetOf(ctx, a, by);
   if (!target.ok) return biMessage(target.say);
   const k = target.key;
+  // The admin page (not a person) is bound to no class.
+  if (actx.requester.kind === "person" && !mayKeyBook(ctx, by, k.bookId)) return biMessage(notYourBook(k.bookId));
   const item = normalizeLabel(a.item);
   let exercise = a.exercise === undefined ? undefined : normalizeLabel(a.exercise);
   if (exercise === undefined) {

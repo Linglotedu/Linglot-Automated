@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { biText, compactVi, MediaError, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
 import type { LinglotEvents } from "../../src/domain/events.js";
+import { levelOf } from "../../src/domain/classes.js";
 import { normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { AnswerKeysSettings } from "./settings.js";
@@ -132,6 +133,31 @@ export function classesOf(ctx: Ctx, by: string): string[] {
     .filter((c) => c.gvId === by || c.ta === by || c.chuyenMonId === by || granted.has(c.id))
     .map((c) => c.id);
 }
+
+/** Roles whose unscoped grant covers every book; a GV is always bound to the books of their own classes. */
+const GLOBAL_KEY_ROLES = new Set(["admin", "bql", "chuyen_mon"]);
+
+/**
+ * True when the person may add or change the key of `bookId`. Keys are shared by book, so a change reaches every class
+ * on it: the management and an unscoped chuyên môn may change any book; anyone else (a GV, a chuyên môn of a level or
+ * class) only the book of an active class they teach or oversee (its GV or chuyên môn, or a key role granted for the
+ * class or its level).
+ */
+export function mayKeyBook(ctx: Ctx, by: string, bookId: string): boolean {
+  const roles = ctx.directory.rolesOf(by).filter((r) => KEY_ROLES.has(r.role));
+  if (roles.some((r) => r.classId === undefined && GLOBAL_KEY_ROLES.has(r.role))) return true;
+  if (roles.length === 0) return false;
+  const scopes = new Set(roles.map((r) => r.classId).filter((c): c is string => c !== undefined));
+  return ctx.pack.classes
+    .list({ status: "active" })
+    .some((c) => (c.gvId === by || c.chuyenMonId === by || scopes.has(c.id) || scopes.has(levelOf(c.id) ?? "")) && ctx.pack.books.of(c.id) === bookId);
+}
+
+/** The reply when a person names a book that is not one of their classes'. */
+export const notYourBook = (bookId: string): Bi => ({
+  vi: `Sách ${bookId} không phải sách của lớp {{you}} phụ trách, nên {{me}} chưa lưu gì. Đáp án sách này do giáo viên các lớp dùng sách đó, chuyên môn hoặc ban quản lý thêm và sửa.`,
+  en: `Book ${bookId} is not the book of a class you teach, so nothing was stored. Its key is added and changed by the teachers of the classes on it, the chuyên môn or the management.`,
+});
 
 export type BookPick = { ok: true; bookId: string } | { ok: false; why: "unknown"; named: string; known: string[] } | { ok: false; why: "which"; options: string[] };
 

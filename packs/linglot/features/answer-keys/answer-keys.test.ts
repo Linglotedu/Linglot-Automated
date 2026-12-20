@@ -5,6 +5,7 @@ import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { ClassStore, createLinglotPack, type LinglotEvents } from "../../src/index.js";
 import { itemsOfPage } from "./engine.js";
 import { answerKeysMigrations } from "./migrations.js";
+import { answerKeysIntents } from "./intents.js";
 import { bookName, parseTypedKey } from "./parse.js";
 
 const FEATURE = "answer-keys";
@@ -103,6 +104,26 @@ describe("answer-keys: parsing", () => {
       items: [{ exercise: "1", item: "1", answers: ["went"] }],
       unread: ["1/2"],
     });
+  });
+
+  it("reads a 10,000-character line of politeness in under 50 ms (no backtracking)", () => {
+    const lines = [
+      `b2${" nhe a".repeat(1_700)} x`,
+      `bo cau 3${" nhe".repeat(2_500)}x`,
+      `bo cau 3${" , nhe".repeat(1_700)}x`,
+      `cau 3 khong tinh${" nhe".repeat(2_500)}x`,
+      `dap an trang 24 sach b2${" nhe a".repeat(1_700)} x`,
+      `xem dap an trang 24 sach b2${" nhe a".repeat(1_700)} x`,
+      `dap an trang 24 sach${" b2 :".repeat(2_500)}\nx`,
+    ];
+    for (const line of lines) {
+      const t0 = performance.now();
+      bookName(line);
+      for (const intent of answerKeysIntents) for (const p of intent.patterns) new RegExp(p.source, `${p.flags}d`).exec(line);
+      expect(performance.now() - t0).toBeLessThan(50);
+    }
+    expect(bookName("B2 nhé ạ.")).toBe("B2");
+    expect(bookName("Prepare 6 giúp em nhé")).toBe("Prepare 6");
   });
 
   it("keeps its tables additive and prefixed", () => {
@@ -235,6 +256,34 @@ describe("answer-keys: fixing a stored key", () => {
     await t.say(GV, GV, "ok", dm);
     await t.flush();
     expect(keys(t).forPage(BOOK, 24)?.items[2]).toEqual({ exercise: "1", item: "3", answers: ["has gone"], excluded: true });
+  });
+});
+
+describe("answer-keys: only the books of one's own classes", () => {
+  it("a GV cannot add or change the key of a book only another class uses; the BQL can", async () => {
+    const t = await start("auto", { "answer-keys.books": { "B2.2": "Prepare 7", "B2.3": "Prepare 8" } });
+    await t.say(GV, GV, "đáp án trang 24 sách Prepare 7 bài 1: 1 went, 2 saw", dm);
+    await t.flush();
+    await t.say(GV, GV, "ok", dm);
+    await t.flush();
+    expect(keys(t).forPage("Prepare 7", 24)?.state).toBe("approved");
+    const before = rows(t);
+    await t.say(GV2, GV2, "trang 24 sách Prepare 7 bài 1 câu 1 là gone", dm);
+    await t.flush();
+    await t.say(GV2, GV2, "đáp án trang 24 sách Prepare 7 bài 1: 1 gone, 2 seen", dm);
+    await t.flush();
+    await t.say(GV2, GV2, "ok", dm);
+    await t.flush();
+    const nam = textsTo(t, GV2).join("\n");
+    expect(nam).toContain("Sách Prepare 7 không phải sách của lớp");
+    expect(nam).not.toContain("Sửa đáp án");
+    expect(rows(t)).toEqual(before);
+    expect(keys(t).forPage("Prepare 7", 24)?.items[0]?.answers).toEqual(["went"]);
+    // The management is not bound to a class.
+    t.bot.services.directory.grantRole("bql-1", "bql");
+    await t.say("bql-1", "bql-1", "trang 24 sách Prepare 7 bài 1 câu 1 là gone", dm);
+    await t.flush();
+    expect(textsTo(t, "bql-1").join("\n")).toContain("Sửa đáp án trang 24 sách Prepare 7, bài 1 câu 1");
   });
 });
 

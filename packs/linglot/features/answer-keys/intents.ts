@@ -20,13 +20,25 @@ const PAGE = String.raw`(?:(?:trang|page)\s*(\d{1,4})(?:\s*,?\s*(?:sach|book)\s+
 const PRE = String.raw`^(?:(?:sua|doi|fix)\s+)?(?:(?:dap an|answer key|key)\s+)?${PAGE}`;
 /** "bài 2 câu 3": groups (exercise) (item). */
 const ITEM = String.raw`(?:(?:bai|exercise|ex\.?)\s*([0-9]{1,3}[a-z]?)\s*,?\s*)?(?:cau|item|question|q\.?)\s*([0-9]{1,3}[a-h]?)`;
-/** Politeness after a command ("…, không tính nhé"). */
-const TAIL = String.raw`(?:\s*,?\s*(?:khong tinh(?: diem)?|not scored|nhe|nha|a|di|please))*\s*[.!]*$`;
+/**
+ * Politeness after a command ("…, không tính nhé"). Each word is led by either a comma (with any spaces around it) or
+ * spaces alone, never both ways, so a long run of "nhé nhé …" is read once, without backtracking.
+ */
+const TAIL = String.raw`(?:(?:\s*,\s*|\s+)(?:khong tinh(?: diem)?|not scored|nhe|nha|a|di|please))*\s*[.!]*$`;
 
-const VARIANT = new RegExp(`${PRE}${ITEM}\\s*,?\\s*(?:chap nhan ca|chap nhan them|nhan ca|cho ca|tinh ca|cung dung|also accept|accept)\\s*:?\\s*(\\S.*)$`, "u");
-const ANSWERS = new RegExp(`${PRE}${ITEM}\\s*(?:(?:la|is|should be|doi thanh|sua thanh)\\s+|(?:=|:|->)\\s*)(\\S.*)$`, "u");
-const EXCLUDE_FIRST = new RegExp(`^${PAGE}(?:bo|khong tinh|drop|exclude|skip)\\s+${ITEM}${TAIL}`, "u");
-const EXCLUDE_AFTER = new RegExp(`${PRE}${ITEM}\\s*,?\\s*(?:khong tinh(?: diem)?|not scored|exclude|bo di)${TAIL}`, "u");
+/** The longest typed key read (some 300 items), and the longest of any other command here. */
+const MAX_TYPED_KEY = 6_000;
+const MAX_COMMAND = 300;
+/**
+ * A pattern that only looks at a message of at most `max` characters: rule intents run on every message, so a longer
+ * one is turned away by the look-ahead before any group is tried.
+ */
+const capped = (max: number, re: RegExp): RegExp => new RegExp(`^(?=[\\s\\S]{0,${max}}$)(?:${re.source.replace(/^\^/u, "")})`, re.flags);
+
+const VARIANT = capped(MAX_COMMAND, new RegExp(`${PRE}${ITEM}\\s*,?\\s*(?:chap nhan ca|chap nhan them|nhan ca|cho ca|tinh ca|cung dung|also accept|accept)\\s*:?\\s*(\\S.*)$`, "u"));
+const ANSWERS = capped(MAX_COMMAND, new RegExp(`${PRE}${ITEM}\\s*(?:(?:la|is|should be|doi thanh|sua thanh)\\s+|(?:=|:|->)\\s*)(\\S.*)$`, "u"));
+const EXCLUDE_FIRST = capped(MAX_COMMAND, new RegExp(`^${PAGE}(?:bo|khong tinh|drop|exclude|skip)\\s+${ITEM}${TAIL}`, "u"));
+const EXCLUDE_AFTER = capped(MAX_COMMAND, new RegExp(`${PRE}${ITEM}\\s*,?\\s*(?:khong tinh(?: diem)?|not scored|exclude|bo di)${TAIL}`, "u"));
 
 const fixCommand = (a: Record<string, unknown>): Bi => {
   const where = {
@@ -54,7 +66,7 @@ export const answerKeysIntents: RuleIntent[] = [
     // "đáp án trang 24 bài 1: 1 went, 2 saw/seen" (typed), "đáp án trang 24 sách B2: bài 1: 1 went; bài 2: 1 a".
     action: "key.add",
     feature: FEATURE_ID,
-    patterns: [/^(?:dap an|answer key|key)\s+(?:trang|page|p\.?)\s*(\d{1,4})(?:\s*,?\s*(?:sach|book)\s+(.+?))?(?:\s*,?\s*(?:bai|exercise|ex\.?)\s*([0-9]{1,3}[a-z]?))?\s*:\s*(\S.*)$/u],
+    patterns: [capped(MAX_TYPED_KEY, /^(?:dap an|answer key|key)\s+(?:trang|page|p\.?)\s*(\d{1,4})(?:\s*,?\s*(?:sach|book)\s+(.+?))?(?:\s*,?\s*(?:bai|exercise|ex\.?)\s*([0-9]{1,3}[a-z]?))?\s*:\s*(\S.*)$/u)],
     args: (m, original) => ({
       page: num(m[1]),
       ...bookOf(m, original, 2),
@@ -75,7 +87,7 @@ export const answerKeysIntents: RuleIntent[] = [
     // stored key of that page.
     action: "key.add",
     feature: FEATURE_ID,
-    patterns: [/^(?:dap an|answer key)(?:\s+(?:trang|page)\s*(\d{1,4}))?(?:\s*,?\s*(?:sach|book)\s+([^:?]+?))?(?:\s+(?:nhe|nha|nhen|a|ha|em nhe|nha em|please))*\s*[.!]*$/u],
+    patterns: [capped(MAX_COMMAND, /^(?:dap an|answer key)(?:\s+(?:trang|page)\s*(\d{1,4}))?(?:\s*,?\s*(?:sach|book)\s+([^:?]+?))?(?:\s+(?:nhe|nha|nhen|a|ha|em nhe|nha em|please))*\s*[.!]*$/u)],
     args: (m, original) => ({ ...(m[1] !== undefined ? { page: num(m[1]) } : {}), ...bookOf(m, original, 2), nonce: randomUUID() }),
     label: { vi: "Thêm đáp án từ ảnh", en: "Add an answer key from a photo" },
     example: { vi: "đáp án trang 24 sách B2 (kèm ảnh)", en: "answer key page 24 book B2 (with a photo)" },
@@ -123,7 +135,7 @@ export const answerKeysIntents: RuleIntent[] = [
     action: "key.show",
     feature: FEATURE_ID,
     patterns: [
-      /^(?:xem|cho (?:em|chi|anh|minh|co|thay|toi) xem|gui (?:em|chi|anh|minh|co|thay|toi)\s+|gui lai|show(?: me)?|send me)\s*(?:lai\s+)?(?:dap an|the answer key|answer key|key)\s+(?:trang|page|for page)\s*(\d{1,4})(?:\s*,?\s*(?:sach|book|of book)\s+(.+?))?(?:\s+(?:nhe|nha|a|voi|di|please))*\s*[.!?]*$/u,
+      capped(MAX_COMMAND, /^(?:xem|cho (?:em|chi|anh|minh|co|thay|toi) xem|gui (?:em|chi|anh|minh|co|thay|toi)\s+|gui lai|show(?: me)?|send me)\s*(?:lai\s+)?(?:dap an|the answer key|answer key|key)\s+(?:trang|page|for page)\s*(\d{1,4})(?:\s*,?\s*(?:sach|book|of book)\s+(.+?))?(?:\s+(?:nhe|nha|a|voi|di|please))*\s*[.!?]*$/u),
     ],
     args: (m, original) => ({ page: num(m[1]), ...bookOf(m, original, 2), nonce: randomUUID() }),
     label: { vi: "Xem đáp án đã lưu", en: "Show a stored answer key" },
@@ -138,7 +150,7 @@ export const answerKeysIntents: RuleIntent[] = [
     // "Lớp B2.2 dùng sách Prepare 6": the answer to the daily question about a class's book.
     action: "key.book",
     feature: FEATURE_ID,
-    patterns: [/^(?:lop|class)\s+([abc][12]\.\d+|ie\s?\d+)\s+(?:dung|hoc|uses?|is using|works from)\s+(?:sach|book|giao trinh)\s+(\S.*)$/u],
+    patterns: [capped(MAX_COMMAND, /^(?:lop|class)\s+([abc][12]\.\d+|ie\s?\d+)\s+(?:dung|hoc|uses?|is using|works from)\s+(?:sach|book|giao trinh)\s+(\S.*)$/u)],
     args: (m, original) => ({ classId: (m[1] as string).toUpperCase().replace(/\s+/gu, ""), book: bookName(cutOriginal(m, original, 2)), nonce: randomUUID() }),
     label: { vi: "Ghi sách của lớp", en: "Record a class's book" },
     example: { vi: "lớp B2.2 dùng sách Prepare 6", en: "class B2.2 uses book Prepare 6" },
