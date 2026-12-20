@@ -1,9 +1,0 @@
-{
-  "classId": "B2.2",
-  "n": "7",
-  "date": "21/12",
-  "lines": [
-    { "vi": "Đã ghi điểm danh vào cột 21/12 của tab DANH SÁCH B2.2.", "en": "Wrote the attendance into column 21/12 of the DANH SÁCH B2.2 tab." },
-    { "vi": "Tên vắng không khớp học sinh nào của lớp, Linglot không ghi: Trần Minh Khoa. Thầy/cô điền tay giúp nhé.", "en": "Absentees that match no student of the class, not written: Trần Minh Khoa. Please fill them in by hand." }
-  ]
-}
