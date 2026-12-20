@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { foldVi } from "@linglot/core";
-import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
-import type { StudentRecord } from "../../src/students.js";
+import { resolveName } from "../../src/matching.js";
 
 /** The kinds a GV or TA types scores for: a number (Workbook /10, shadowing, summary /100) or a K12 result "18/20". */
 export const ENTER_KINDS = ["workbook", "k12", "shadowing", "summary"] as const;
@@ -77,25 +76,8 @@ export function scoreFor(kind: EnterKind, e: Entry): { ok: true; value?: number;
 
 const foldTokens = (s: string): string[] => foldVi(s).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== "");
 
-/**
- * The student of the class a typed name means. A full name, or the end of a name only one student has ("Minh", "Văn
- * Minh"), is found (the read-back shows the full name before anything is saved). Two students the name could be, or
- * none, are asked: never guessed.
- */
-export function resolveName(name: string, roster: StudentRecord[]): { ok: true; student: StudentRecord } | { ok: false; options: StudentRecord[] } {
-  const m = matchStudent(name, roster.map((s) => ({ id: s.id, name: s.name })));
-  const best = m.id === undefined ? undefined : roster.find((s) => s.id === m.id);
-  if (best && m.score >= DEFAULT_THRESHOLDS.apply) return { ok: true, student: best };
-  const typed = foldTokens(name);
-  const tails = roster.filter((s) => {
-    const full = foldTokens(s.name);
-    return typed.length > 0 && typed.length <= full.length && typed.every((t, i) => full[full.length - typed.length + i] === t);
-  });
-  if (tails.length === 1) return { ok: true, student: tails[0] as StudentRecord };
-  if (tails.length > 1) return { ok: false, options: tails };
-  const close = [m.id, ...m.alternatives.map((a) => a.id)].flatMap((id) => roster.filter((s) => s.id === id));
-  return { ok: false, options: close };
-}
+/** Kept here for the feature's callers; the matching itself is shared with grading (`src/matching.ts`). */
+export { resolveName };
 
 /** True when every word of `part` appears in `text` (folded): a value the fast tier returns must be the person's own. */
 export function appearsIn(part: string, text: string): boolean {

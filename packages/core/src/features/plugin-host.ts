@@ -499,7 +499,7 @@ export type SelfTestFeature = {
   selfTest: "passed" | "failed" | "none";
   errorVi?: string;
 };
-export type SelfTestReport = { ok: boolean; features: SelfTestFeature[] };
+export type SelfTestReport = { ok: boolean; features: SelfTestFeature[]; pack: { selfTest: "passed" | "failed" | "none"; errorVi?: string } };
 
 export type SelfTestOptions = {
   clock: Clock;
@@ -563,7 +563,7 @@ export function offlinePlatform(db: Db, o: OfflinePlatformOptions): Platform {
 
 /**
  * Loads the pack's features into a throwaway in-memory database (the live database is never touched), renders every
- * template with its sample and runs each feature's own `selfTest`.
+ * template with its sample, runs each feature's own `selfTest`, then the pack's.
  */
 export async function selfTest(pack: PackDef<unknown>, o: SelfTestOptions): Promise<SelfTestReport> {
   const db = openDatabase(":memory:");
@@ -602,8 +602,17 @@ export async function selfTest(pack: PackDef<unknown>, o: SelfTestOptions): Prom
       }
       features.push(entry);
     }
-    const ok = features.every((f) => f.loaded && f.selfTest !== "failed" && f.templates.every((t) => t.ok));
-    return { ok, features };
+    let packCheck: SelfTestReport["pack"] = { selfTest: "none" };
+    if (pack.selfTest) {
+      try {
+        await pack.selfTest();
+        packCheck = { selfTest: "passed" };
+      } catch (e) {
+        packCheck = { selfTest: "failed", errorVi: `Tự kiểm tra của gói ${pack.id} thất bại: ${msgOf(e)}` };
+      }
+    }
+    const ok = packCheck.selfTest !== "failed" && features.every((f) => f.loaded && f.selfTest !== "failed" && f.templates.every((t) => t.ok));
+    return { ok, features, pack: packCheck };
   } finally {
     db.close();
   }

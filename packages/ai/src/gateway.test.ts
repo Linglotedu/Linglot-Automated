@@ -375,6 +375,74 @@ describe("ledger and budget", () => {
     expect(alerts).toHaveLength(2);
   });
 
+  it("refuses an essential call at the month cap, though it still passes the day cap", async () => {
+    settings.setOverride("ai", "dailyUsd", 1, "test", "test");
+    settings.setOverride("ai", "monthlyUsd", 2, "test", "test");
+    routes.good = () => chat("ok", { prompt_tokens: 1_000_000, completion_tokens: 0 });
+    useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
+    const gw = gateway();
+    await gw.write({ text: "x" }, OPTS); // 1.0: the day cap is used up
+    await expect(gw.write({ text: "x" }, OPTS)).rejects.toMatchObject({ name: "AiBudgetError", period: "day" });
+    expect(await gw.write({ text: "x" }, { ...OPTS, essential: true })).toBe("ok"); // 2.0: the month cap is used up
+    await expect(gw.write({ text: "x" }, { ...OPTS, essential: true })).rejects.toMatchObject({ name: "AiBudgetError", period: "month" });
+    expect(callsOf("good")).toHaveLength(2);
+  });
+
+  it("refuses grading at its share while another feature still runs, even an essential grading call", async () => {
+    settings.setOverride("ai", "dailyUsd", 100, "test", "test");
+    // Grading has US$20 of the US$30 month by default; each call costs 10.
+    routes.good = () => chat("ok", { prompt_tokens: 10_000_000, completion_tokens: 0 });
+    useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
+    const gw = gateway();
+    const GRADING = { tier: "vision", feature: "grading", prompt: "t" } as const;
+    await gw.write({ text: "x" }, GRADING);
+    await gw.write({ text: "x" }, GRADING);
+    const refused = gw.write({ text: "x" }, GRADING);
+    await expect(refused).rejects.toBeInstanceOf(AiBudgetError);
+    await expect(gw.write({ text: "x" }, { ...GRADING, essential: true })).rejects.toMatchObject({ period: "feature", feature: "grading", spentUsd: 20, capUsd: 20 });
+    expect(await gw.write({ text: "x" }, OPTS)).toBe("ok"); // another feature: 30 of 30
+    expect(callsOf("good")).toHaveLength(3);
+  });
+
+  it("raises the 80 % alert of a feature's share once per feature and month", async () => {
+    settings.setOverride("ai", "dailyUsd", 100, "test", "test");
+    settings.setOverride("ai", "monthlyUsd", 100, "test", "test");
+    settings.setOverride("ai", "featureMonthlyUsd", { grading: 10, "answer-keys": 10 }, "test", "test");
+    routes.good = () => chat("ok", { prompt_tokens: 4_000_000, completion_tokens: 0 });
+    useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
+    const gw = gateway();
+    const as = (feature: string) => ({ tier: "fast", feature, prompt: "t" }) as const;
+    await gw.write({ text: "x" }, as("grading")); // 4 of 10
+    await gw.write({ text: "x" }, OPTS); // no share: never a feature alert
+    await gw.write({ text: "x" }, OPTS);
+    expect(alerts).toHaveLength(0);
+    await gw.write({ text: "x" }, as("grading")); // 8 of 10
+    await gw.write({ text: "x" }, as("grading")); // 12: over, still one alert
+    await gw.write({ text: "x" }, as("answer-keys")); // 4 of 10
+    await gw.write({ text: "x" }, as("answer-keys")); // 8 of 10
+    expect(alerts.map((a) => a.key)).toEqual(["ai-budget-80:grading", "ai-budget-80:answer-keys"]);
+    expect(alerts[0]!.detailVi).toContain("“grading”");
+    expect(alerts[0]!.detailEn).toContain("8.00 of 10.00 USD");
+    await clock.set(new Date("2027-01-01T03:00:00Z")); // a new Vietnam month
+    await gw.write({ text: "x" }, as("grading"));
+    await gw.write({ text: "x" }, as("grading"));
+    expect(alerts.map((a) => a.key)).toEqual(["ai-budget-80:grading", "ai-budget-80:answer-keys", "ai-budget-80:grading"]);
+  });
+
+  it("reads the spending from the ledger: the month, today and each feature", async () => {
+    settings.setOverride("ai", "dailyUsd", 100, "test", "test");
+    routes.good = () => chat("ok", { prompt_tokens: 1_000_000, completion_tokens: 0 });
+    useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
+    const gw = gateway();
+    expect(gw.spend()).toEqual({ monthUsd: 0, capUsd: 30, byFeature: {}, dayUsd: 0 });
+    await gw.write({ text: "x" }, { ...OPTS, feature: "grading" });
+    await clock.set(new Date("2026-12-19T03:00:00Z")); // the next Vietnam day
+    await gw.write({ text: "x" }, { ...OPTS, feature: "grading" });
+    await gw.write({ text: "x" }, OPTS);
+    expect(gw.spend()).toEqual({ monthUsd: 3, capUsd: 30, byFeature: { grading: 2, "test-feature": 1 }, dayUsd: 2 });
+    expect(alerts).toHaveLength(0);
+  });
+
   it("enforces the monthly cap", async () => {
     settings.setOverride("ai", "dailyUsd", 100, "test", "test");
     settings.setOverride("ai", "monthlyUsd", 1, "test", "test");

@@ -1,0 +1,1 @@
+{{name}}'s {{kind}} work{{#if hasWhen}} {{when}}{{/if}} is still being graded by {{title}}; I will send it as soon as it is done.

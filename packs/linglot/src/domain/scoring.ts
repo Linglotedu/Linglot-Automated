@@ -1,0 +1,174 @@
+import type { Lang } from "@linglot/core";
+
+/** Where an answer sits on the normalised page, in fractions of its width and height (0–1, top-left origin). */
+export type Box = { x: number; y: number; w: number; h: number };
+
+/** One item of an answer key: the accepted answers (several when the key allows variants), or `excluded` (not counted). */
+export type KeyItem = { exercise: string; item: string; answers: string[]; points?: number; note?: string; excluded?: boolean };
+
+export type KeyState = "draft" | "approved" | "replaced";
+
+/** The key of one book page, one version of it (feature design §5.1: stored by book + page + exercise). */
+export type AnswerKey = {
+  id: string;
+  bookId: string;
+  page: number;
+  version: number;
+  state: KeyState;
+  items: KeyItem[];
+  fromMediaHash?: string;
+  draftedBy: string;
+  draftedAt: Date;
+  approvedBy?: string;
+  approvedAt?: Date;
+  /** The version this one was fixed from. */
+  replacesId?: string;
+};
+
+/** What the vision step read for one item. `confidence` is 0–1; an empty answer read with confidence is a blank. */
+export type ExtractedAnswer = { exercise: string; item: string; answer: string; confidence: number; box?: Box };
+
+export type Verdict = "right" | "wrong" | "unsure" | "excluded";
+
+/**
+ * One graded item. `key` is the answer shown beside a wrong item (the key's first answer, or the GV's). For an unsure item
+ * with a reading, `guess` is what that reading would score ("ok hết" turns it into the verdict). `by` names the GV who
+ * decided the item and `bot` keeps the bot's own verdict; both absent while the verdict is the bot's.
+ */
+export type Graded = {
+  exercise: string;
+  item: string;
+  answer: string;
+  verdict: Verdict;
+  box?: Box;
+  key?: string;
+  confidence?: number;
+  guess?: "right" | "wrong";
+  by?: string;
+  bot?: Verdict;
+};
+
+/** Confidence below this makes an item unsure (the setting `grading.unsureBelow` replaces it). */
+export const UNSURE_BELOW = 0.8;
+
+/** A score rounded to the nearest quarter point, halves up (9.47 → 9.5, 7.78 → 7.75, 8.125 → 8.25). */
+export function roundQuarter(x: number): number {
+  if (!Number.isFinite(x)) throw new RangeError(`Not a score: ${x}`);
+  // toFixed removes binary noise first, so a value meant to be exactly half a quarter rounds up.
+  return Math.round(Number((x * 4).toFixed(9))) / 4;
+}
+
+/** A score as people write it: "8,5" in Vietnamese, "8.5" in English; at most two decimals, never a date-like form. */
+export function formatScore(x: number, lang: Lang): string {
+  const s = String(Number(roundQuarter(x).toFixed(2)));
+  return lang === "vi" ? s.replace(".", ",") : s;
+}
+
+const QUOTES: Record<string, string> = { "‘": "'", "’": "'", "‚": "'", "′": "'", "“": '"', "”": '"', "„": '"', "″": '"', "`": "'" };
+
+/**
+ * An answer as it is compared: NFC, lower case, curly quotes made straight, spaces collapsed (none before punctuation),
+ * enclosing quotes and final punctuation removed. Spelling is untouched.
+ */
+export function normalizeAnswer(s: string): string {
+  let t = s.normalize("NFC").toLowerCase().replace(/[‘’‚′“”„″`]/g, (c) => QUOTES[c] ?? c);
+  t = t.replace(/\s+/g, " ").replace(/ ([.,!?;:])/g, "$1").trim();
+  for (let prev = ""; prev !== t; ) {
+    prev = t;
+    t = t.replace(/[.!?,;:…]+$/u, "").trim();
+    const q = /^(['"])(.*)\1$/s.exec(t);
+    if (q) t = (q[2] ?? "").trim();
+  }
+  return t;
+}
+
+/** An exercise or item label as it is matched ("Bài 2" and "2", "Câu 3." and "3" are the same). */
+export function normalizeLabel(s: string): string {
+  return s
+    .normalize("NFC")
+    .toLowerCase()
+    .replace(/^(bài|bai|exercise|ex\.?|câu|cau|item|question|q\.?)\s*/u, "")
+    .replace(/[.):]+$/, "")
+    .trim();
+}
+
+/** Restricted Damerau–Levenshtein distance (a swap of two neighbouring letters counts as one). */
+function editDistance(a: string, b: string): number {
+  const w = b.length + 1;
+  const d = new Array<number>((a.length + 1) * w).fill(0);
+  const at = (i: number, j: number): number => d[i * w + j] ?? 0;
+  for (let i = 0; i <= a.length; i++) d[i * w] = i;
+  for (let j = 0; j <= b.length; j++) d[j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      let v = Math.min(at(i - 1, j) + 1, at(i, j - 1) + 1, at(i - 1, j - 1) + (a[i - 1] === b[j - 1] ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) v = Math.min(v, at(i - 2, j - 2) + 1);
+      d[i * w + j] = v;
+    }
+  }
+  return at(a.length, b.length);
+}
+
+/**
+ * True when `answer` is one of the accepted answers. With `strictSpelling` (the default rule, Q-17) only an exact match
+ * after `normalizeAnswer` counts; without it, one letter wrong, missing, extra or swapped is allowed in an accepted
+ * answer of five letters or more.
+ */
+export function matchesKey(answer: string, accepted: readonly string[], o: { strictSpelling: boolean }): boolean {
+  const a = normalizeAnswer(answer);
+  if (a === "") return false;
+  return accepted.some((k) => {
+    const n = normalizeAnswer(k);
+    if (n === a) return true;
+    return !o.strictSpelling && n.length >= 5 && editDistance(a, n) <= 1;
+  });
+}
+
+/**
+ * The score of graded items: 10 × right ÷ (right + wrong), rounded to a quarter. Unsure and excluded items are left out,
+ * so an unsure item never lowers the score. `graded` is right + wrong. With none graded there is no score (`undefined`,
+ * never 0): work nobody could grade is never given a number.
+ */
+export function scoreOf(items: readonly Graded[]): { score: number | undefined; right: number; graded: number } {
+  const right = items.filter((i) => i.verdict === "right").length;
+  const graded = right + items.filter((i) => i.verdict === "wrong").length;
+  return { score: graded === 0 ? undefined : roundQuarter((10 * right) / graded), right, graded };
+}
+
+const labelKey = (exercise: string, item: string): string => `${normalizeLabel(exercise)}\u0000${normalizeLabel(item)}`;
+
+/**
+ * Grades one page's answers against its key, in code (a model never scores). Each key item gets one verdict: excluded in
+ * the key → `excluded`; not read at all, or read with confidence below `unsureBelow` → `unsure` (never wrong); a blank
+ * read with confidence → `wrong`; else right or wrong by `matchesKey`. Answers for items not in the key are ignored.
+ */
+export function scoreItems(
+  key: Pick<AnswerKey, "items">,
+  answers: readonly ExtractedAnswer[],
+  o: { strictSpelling: boolean; unsureBelow?: number },
+): { items: Graded[]; score: number | undefined; right: number; graded: number } {
+  const unsureBelow = o.unsureBelow ?? UNSURE_BELOW;
+  const read = new Map<string, ExtractedAnswer>();
+  for (const a of answers) {
+    const k = labelKey(a.exercise, a.item);
+    // Two readings of one item: the surer one counts.
+    const prev = read.get(k);
+    if (prev === undefined || a.confidence > prev.confidence) read.set(k, a);
+  }
+  const items = key.items.map((ki): Graded => {
+    const a = read.get(labelKey(ki.exercise, ki.item));
+    const g: Graded = { exercise: ki.exercise, item: ki.item, answer: a?.answer ?? "", verdict: "unsure" };
+    if (ki.answers[0] !== undefined) g.key = ki.answers[0];
+    if (a?.box !== undefined) g.box = a.box;
+    if (a !== undefined) g.confidence = a.confidence;
+    const match = a !== undefined && matchesKey(a.answer, ki.answers, o);
+    if (ki.excluded === true) g.verdict = "excluded";
+    else if (a === undefined) g.verdict = "unsure";
+    else if (a.confidence < unsureBelow) {
+      g.verdict = "unsure";
+      if (normalizeAnswer(a.answer) !== "") g.guess = match ? "right" : "wrong";
+    } else g.verdict = match ? "right" : "wrong";
+    return g;
+  });
+  return { items, ...scoreOf(items) };
+}

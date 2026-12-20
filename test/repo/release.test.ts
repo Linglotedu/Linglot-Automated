@@ -129,6 +129,7 @@ describe("release bundle", () => {
     expect(readdirSync(join(extracted, "assets", "migrations", "ai")).some((f) => f.endsWith(".sql"))).toBe(true);
     expect(existsSync(join(extracted, "assets", "prompts"))).toBe(true);
     expect(existsSync(join(extracted, "assets", "templates"))).toBe(true);
+    expect(existsSync(join(extracted, "assets", "fonts", "DejaVuSans-Bold.ttf"))).toBe(true);
     const defaults = JSON.parse(readFileSync(join(extracted, "assets", "defaults.json"), "utf8")) as Record<string, Record<string, unknown>>;
     expect(defaults.outbox?.quietStart).toBe("23:30");
   });
@@ -139,7 +140,10 @@ describe("release bundle", () => {
     const data = join(work, "data");
     cpSync(fixture, data, { recursive: true });
     const run = (...args: string[]): string => execFileSync(process.execPath, [join(copy, "bot.mjs"), ...args, "--data", data], { encoding: "utf8", cwd: join(work, "elsewhere") });
-    expect(run("self-test")).toContain("ĐẠT");
+    const first = run("self-test");
+    expect(first).toContain("ĐẠT");
+    // The pack's self-test draws a sample photo and PDF with the image and PDF libraries shipped beside bot.mjs.
+    expect(first).toContain("✓ Gói linglot: tự kiểm tra đạt.");
     run("migrate");
     expect(run("self-test")).toContain("Cập nhật cơ sở dữ liệu chạy được");
   }, 120_000);

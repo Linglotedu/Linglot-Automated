@@ -99,7 +99,7 @@ Nếu chỉ thấy **"Zalo: mất kết nối"** mà không có tin bị chiếm
 
 - Tin Telegram 🟠 **"Không gọi được AI"**: "Kiểm tra AI hằng ngày thất bại: … Các việc không cần AI vẫn chạy bình thường." (nghĩa là: mỗi ngày bot thử gọi AI một lần, và lần này không được).
 - Hoặc trang Trạng thái có ô vàng **"AI: chưa có khoá"**.
-- Hoặc tin 🟠 **"Chi phí AI sắp chạm giới hạn"** (nghĩa là: tiền dùng AI trong ngày hoặc trong tháng đã tới 80% mức tối đa Tri đặt).
+- Hoặc tin 🟠 **"Chi phí AI sắp chạm giới hạn"** (nghĩa là: tiền dùng AI trong ngày hoặc trong tháng, hoặc phần riêng trong tháng của một tính năng như chấm bài, đã tới 80% mức tối đa Tri đặt). Muốn xem đã dùng bao nhiêu, gõ `Chi phí AI tháng này` trong nhóm điều hành.
 
 **Nghĩa là gì.** Bot không gọi được dịch vụ AI: khóa sai hoặc hết hạn, dịch vụ đang trục trặc, hoặc hết tiền dùng trong tháng. Ở giai đoạn này, sổ nhóm và phòng điều khiển **không cần AI**: lệnh vẫn chạy, tin vẫn gửi. Bot báo một lần mỗi lần AI hỏng, không báo lặp lại mỗi ngày.
 

@@ -1,5 +1,6 @@
 import { biMessage, biText, canFinishBeforeQuiet, same, vnDate, vnParts, type ActionCtx, type Bi, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
 import { CLASS_ID_PATTERN } from "../../src/class-id.js";
+import { accuracyLine, type EvalGate } from "../../src/domain/accuracy.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { ControlRoomSettings } from "./settings.js";
 
@@ -90,6 +91,7 @@ const FEATURE_NAMES: Record<string, Bi> = {
   "core-ask": { vi: "xin duyệt", en: "approval requests" },
   "control-room": { vi: "phòng điều khiển", en: "control room" },
   "group-registry": { vi: "sổ nhóm Zalo", en: "group registry" },
+  grading: { vi: "chấm bài", en: "grading" },
 };
 const featureName = (id: string): Bi => FEATURE_NAMES[id] ?? same(id);
 /** "sổ nhóm Zalo: 30 tin" / "group registry: 30 messages". */
@@ -282,6 +284,23 @@ export function sentTodayText(ctx: Ctx, classId: string | undefined): Bi {
       : { vi: `Hôm nay (${day}) {{me}} đã gửi ${total} tin:`, en: `Today (${day}) I sent ${total} message${total === 1 ? "" : "s"}:` },
     lines,
   });
+}
+
+// --- AI spending ---------------------------------------------------------------------------------------------------------
+
+const usd = (n: number): string => n.toFixed(2);
+
+/** "Chi phí AI tháng này?": this month's AI spending against the cap, today's, and each feature's (largest first). */
+export function aiSpendText(ctx: Ctx): Bi {
+  const s = ctx.ai.spend();
+  const p = vnParts(ctx.clock.now());
+  const month = `${String(p.m).padStart(2, "0")}/${p.y}`;
+  const percent = s.capUsd > 0 ? Math.round((100 * s.monthUsd) / s.capUsd) : 0;
+  const lines = Object.entries(s.byFeature)
+    .filter(([, v]) => v > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([f, v]) => { const name = featureName(f); return { vi: `${name.vi}: ${usd(v)} USD`, en: `${name.en}: ${usd(v)} USD` }; });
+  return render(ctx, "ai-spend", { month, spent: usd(s.monthUsd), cap: usd(s.capUsd), percent, day: usd(s.dayUsd), lines });
 }
 
 // --- broadcast targets ---------------------------------------------------------------------------------------------------
@@ -715,7 +734,26 @@ async function digestNames(ctx: Ctx, classIds: string[]): Promise<Map<string, st
   return names;
 }
 
-type Phase1Lines = { todayLines: Bi[]; planLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; meetingLines: Bi[]; unansweredLines: Bi[]; lateWorkLines: Bi[] };
+/**
+ * Monday: grading's accuracy per level (Phase 3, Task 9): the GV's agreement over four weeks, the eval set (a level drafts
+ * until it passes) and the §5.1 gate. Only levels with approved work in the last four weeks or an eval result; nothing
+ * while grading is off.
+ */
+function gradingLines(ctx: Ctx): Bi[] {
+  if (ctx.pack.modeOf("grading") === "off") return [];
+  let gate: EvalGate;
+  try {
+    gate = ctx.pack.settings.effective<{ gate: EvalGate }>("grading").gate;
+  } catch {
+    return [];
+  }
+  const acc = ctx.pack.accuracy.levels();
+  // Only levels with something to report: work approved in the last four weeks, or an eval-set result.
+  const levels = new Set<string>([...acc.map((a) => a.level), ...ctx.pack.accuracy.evals.all().map((r) => r.level)].filter((l) => l !== "?"));
+  return [...levels].sort().map((l) => accuracyLine(l, acc.find((a) => a.level === l), ctx.pack.accuracy.evals.of(l), gate));
+}
+
+type Phase1Lines = { todayLines: Bi[]; planLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; meetingLines: Bi[]; unansweredLines: Bi[]; lateWorkLines: Bi[]; gradingLines: Bi[] };
 
 /** The sections, and the keys of the skipped steps they name (they are marked as told once the message is really sent). */
 type Phase1 = { lines: Phase1Lines; skippedKeys: string[] };
@@ -791,6 +829,7 @@ async function phase1Lines(ctx: Ctx, now: Date): Promise<Phase1> {
       meetingLines,
       unansweredLines: capLines(unansweredLines),
       lateWorkLines: capLines(lateWorkLines(ctx, yesterday, today)),
+      gradingLines: vnParts(now).weekday === 1 ? capLines(gradingLines(ctx)) : [],
     },
     skippedKeys: skipped.map((s) => `${s.feature}:${s.key}`),
   };

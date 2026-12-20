@@ -1,0 +1,2 @@
+{{#if regraded}}{{Title}} đã chấm lại {{what}} nhé: {{score}}/10.{{/if}}{{#if rescored}}{{Title}} đã chấm lại bài nhé: {{score}}/10.{{/if}}{{#if recommented}}{{Title}} đã sửa nhận xét trên bài {{kind}} {{when}} nhé: {{score}}/10.{{/if}}
+{{#if framed}}Nhận xét của {{title}}: {{/if}}{{comment}}

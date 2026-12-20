@@ -1,0 +1,1 @@
+Dạ bài {{kind}}{{#if hasWhen}} {{when}}{{/if}} của {{name}} {{title}} đang chấm, xong {{me}} gửi {{you}} nhé.

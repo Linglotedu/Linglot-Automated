@@ -1,0 +1,8 @@
+{
+  "name": "Minh",
+  "kind": { "vi": "Workbook", "en": "Workbook" },
+  "when": { "vi": "tuần này", "en": "this week" },
+  "hasWhen": true,
+  "title": { "vi": "cô", "en": "your teacher" },
+  "items": { "vi": "bài 2 câu 5: Minh ghi “goed”, đáp án là “went”", "en": "exercise 2 item 5: Minh wrote “goed”, the answer is “went”" }
+}

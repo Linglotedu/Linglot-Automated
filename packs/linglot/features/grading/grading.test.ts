@@ -1,0 +1,464 @@
+import { existsSync, writeFileSync } from "node:fs";
+import { createCanvas, loadImage } from "@napi-rs/canvas";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { lintAdditive, lintFeatureTables, vnDate, type AiCallOpts, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
+import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { GradingStore } from "../../src/domain/gradings.js";
+import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
+import { formatScore, type KeyItem } from "../../src/domain/scoring.js";
+import { ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
+import { budgetWaitingLine, drawGrading, pagesFromTitle, waitingOf, type Ctx } from "./engine.js";
+import { gradingMigrations } from "./migrations.js";
+
+/**
+ * Grading (feature design §5.1 steps 1–3; Phase 3 plan, Task 5): photos of a workbook page become a draft grading scored
+ * in code, once per submission; a re-sent photo is not graded twice; no budget means no AI call, a waiting list and one
+ * alert a day; a class with a human TA is not graded; late work is graded and marked late.
+ */
+
+const FEATURE = "grading";
+const CLASS = "B2.2";
+const WEEK = "2026-W52";
+const GV = "gv-co-lan";
+const STUDENT = "hs-minh";
+/** Made-up ids: Minh's private group (confirmed) and the book of B2. */
+const PG = "g-pg-b2-2-minh";
+const BOOK = "book-b2-sb";
+
+let tb: TestBot | undefined;
+afterEach(async () => {
+  await tb?.close();
+  tb = undefined;
+});
+
+type Bus = {
+  emit<K extends keyof LinglotEvents>(name: K, e: LinglotEvents[K]): Promise<void>;
+  on<K extends keyof LinglotEvents>(name: K, fn: (e: LinglotEvents[K]) => void): void;
+};
+const bus = (t: TestBot): Bus => t.bot.services.events as unknown as Bus;
+
+type World = { t: TestBot; minh: string; an: string; workbook: string; keyId: string };
+
+/** Page 24's key: exercise 1 and exercise 2, ten items each ("a1" … "b10"). */
+const KEY_24: KeyItem[] = [
+  ...Array.from({ length: 10 }, (_, i) => ({ exercise: "1", item: String(i + 1), answers: [`a${i + 1}`] })),
+  ...Array.from({ length: 10 }, (_, i) => ({ exercise: "2", item: String(i + 1), answers: [`b${i + 1}`] })),
+];
+
+/**
+ * Tuesday 22/12/2026 10:00. B2.2 (cô Lan; the bot is its TA) works from BOOK; Minh's private group is confirmed. This
+ * week's only homework is "Workbook trang 24", due Friday; page 24 has an approved key unless `noKey`.
+ */
+async function start(o: { mode?: Mode; noKey?: boolean; title?: string } = {}): Promise<World> {
+  tb = await createTestBot({
+    pack: createLinglotPack(),
+    start: vnDate(2026, 12, 22, 10, 0),
+    enabled: ["submissions", FEATURE],
+    modes: { submissions: "auto", [FEATURE]: o.mode ?? "confirm" },
+    heartbeatMs: 3_600_000,
+  });
+  const t = tb;
+  const db = t.bot.services.db;
+  const d = t.bot.services.directory;
+  new ClassStore({ db, clock: t.clock, directory: d, emit: () => {} }).upsert(CLASS, { gvId: GV, startDate: "2026-09-07" }, "test");
+  d.grantRole(GV, "gv", { classId: CLASS });
+  const [minh, an] = new StudentStore(db, t.clock).addMany(CLASS, [{ name: "Đỗ Đức Minh", row: 1 }, { name: "Lê An", row: 2 }]).map((s) => s.id) as [string, string];
+  const at = t.clock.now();
+  d.upsertGroup({ zaloId: PG, name: PG, memberCount: 3 });
+  d.classifyGroup(PG, { kind: "private", classId: CLASS, subjectId: minh, confidence: 1, evidence: { source: "person", detail: "test", at } });
+  d.setMemberRole(PG, STUDENT, { role: "hs", confidence: 1, evidence: { source: "person", detail: "test", at } });
+  const workbook = new WeekStore({ db, clock: t.clock, emit: () => {} }).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: o.title ?? "Workbook trang 24", dueAt: vnDate(2026, 12, 25, 23, 59) });
+  new ClassBooks({ db, clock: t.clock, configured: () => ({}) }).set(CLASS, BOOK, GV);
+  let keyId = "";
+  if (o.noKey !== true) keyId = approveKey(t, 24, KEY_24);
+  return { t, minh, an, workbook, keyId };
+}
+
+const keys = (t: TestBot, emit = false) =>
+  new AnswerKeyStore({ db: t.bot.services.db, clock: t.clock, emit: emit ? (n, p) => void bus(t).emit(n, p) : () => {} });
+function approveKey(t: TestBot, page: number, items: KeyItem[], emit = false): string {
+  const k = keys(t, emit);
+  return k.approve(k.draft({ bookId: BOOK, page, items, by: GV }).id, GV).id;
+}
+const gradings = (t: TestBot) => new GradingStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+const subs = (t: TestBot) => new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: (n, p) => void bus(t).emit(n, p) });
+const allGradings = (t: TestBot) => t.bot.services.db.prepare("SELECT id, submission_id, state FROM p_linglot_gradings ORDER BY created_at, rowid").all() as { id: string; submission_id: string; state: string }[];
+const queue = (t: TestBot) => t.bot.services.db.prepare("SELECT submission_id, state, reason FROM f_grading_queue ORDER BY created_at, rowid").all() as { submission_id: string; state: string; reason: string | null }[];
+const budgetAlerts = (t: TestBot) => (t.bot.services.db.prepare("SELECT key FROM alerts WHERE key LIKE 'grading-budget:%'").all() as { key: string }[]).map((r) => r.key);
+const isAnswersRead = (input: AiInput): boolean => (input.images?.length ?? 0) > 0 && (input.system ?? "").includes("student's workbook page");
+const reads = (t: TestBot) => t.ai.calls.filter((c) => c.method === "extract" && isAnswersRead(c.input)).length;
+const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+/**
+ * Waits (in real time) until the grading tick is not running: it reads files and draws pages, which takes real time
+ * while the test clock stands still, and the scheduler does not start a tick while the last one runs.
+ */
+async function idle(t: TestBot): Promise<void> {
+  const busy = ctxOf(t).pack.busy;
+  const until = Date.now() + 30_000;
+  while (Date.now() < until) {
+    await pause(20);
+    if (!busy.has("grading:tick")) {
+      await pause(20);
+      if (!busy.has("grading:tick")) return;
+    }
+  }
+  throw new Error("the grading tick did not finish");
+}
+/** `m` minutes on the test clock, then one more minute once the tick that started is over, so it saw everything. */
+const minutes = async (t: TestBot, m: number): Promise<void> => {
+  for (const step of [m, 1]) {
+    await t.run(step * 60_000);
+    await t.flush();
+    await idle(t);
+  }
+};
+/** The feature's context, as its jobs see it (for the reads the GV's batch message uses). */
+const ctxOf = (t: TestBot): Ctx => t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx;
+
+/** A drawn workbook page: blocks of "handwriting" placed from a seed, so two seeds are two different pages. */
+async function pagePhoto(seed: number): Promise<Buffer> {
+  const c = createCanvas(900, 1200);
+  const g = c.getContext("2d");
+  g.fillStyle = "#ffffff";
+  g.fillRect(0, 0, 900, 1200);
+  g.fillStyle = "#000000";
+  let r = seed;
+  const rand = (): number => (r = (r * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let y = 120; y < 1100; y += 60) {
+    for (let x = 60; x < 780; ) {
+      const w = 30 + Math.floor(rand() * 140);
+      if (rand() > 0.35) g.fillRect(x, y, w, 18);
+      x += w + 25;
+    }
+  }
+  return c.encode("jpeg", 90);
+}
+
+/** What the vision tier reads on page 24: 18 right, b9 wrong ("went"), b10 read with confidence 0.5. */
+const READ_24 = {
+  page: 24,
+  exercises: [
+    { exercise: "1", items: Array.from({ length: 10 }, (_, i) => ({ item: String(i + 1), answer: `a${i + 1}`, confidence: 0.95, box: { x: 0.1, y: 0.05 * (i + 1), w: 0.2, h: 0.04 } })) },
+    {
+      exercise: "2",
+      items: Array.from({ length: 10 }, (_, i) => ({ item: String(i + 1), answer: i === 8 ? "went" : `b${i + 1}`, confidence: i === 9 ? 0.5 : 0.95 })),
+    },
+  ],
+};
+
+const photo = (ref: string): AttachmentRef => ({ kind: "photo", refId: ref, url: `https://photo.example.test/${ref}.jpg` });
+
+/** Minh's photo in his private group, as the family sends it (the submissions feature records it). */
+async function sendPhoto(t: TestBot, ref: string, seed: number, msgId: string): Promise<void> {
+  t.channel.addMedia(ref, await pagePhoto(seed), "image/jpeg");
+  await t.say(PG, STUDENT, "", { msgId, attachments: [photo(ref)] });
+}
+
+/** Homework recorded straight in the store (received at `at`), with its photo, as the submissions feature leaves it. */
+async function handIn(t: TestBot, w: World, o: { ref: string; seed: number; at: Date; studentId?: string }): Promise<string> {
+  t.channel.addMedia(o.ref, await pagePhoto(o.seed), "image/jpeg");
+  const s = subs(t).record({ studentId: o.studentId ?? w.minh, classId: CLASS, isoWeek: WEEK, assignmentId: w.workbook, mediaIds: [o.ref], receivedAt: o.at, sourceMsgId: `msg-${o.ref}`, classifiedBy: "person", confidence: 1 });
+  t.bot.services.db.prepare("INSERT INTO f_submissions_media (msg_id, submission_id, attachments_json, at) VALUES (?, ?, ?, ?)").run(`msg-${o.ref}`, s.id, JSON.stringify([photo(o.ref)]), o.at.toISOString());
+  return s.id;
+}
+
+describe("grading: pages in the title", () => {
+  it("reads the book pages an assignment names", () => {
+    expect(pagesFromTitle("Workbook trang 24-25")).toEqual([24, 25]);
+    expect(pagesFromTitle("WB p. 24, 26")).toEqual([24, 26]);
+    expect(pagesFromTitle("Workbook pages 30 and 31")).toEqual([30, 31]);
+    expect(pagesFromTitle("Workbook tr.12 và 14")).toEqual([12, 14]);
+    expect(pagesFromTitle("Workbook buổi 12 (21/12)")).toEqual([]);
+    expect(pagesFromTitle(`trang 1${"-".repeat(5000)}`)).toEqual([1]);
+  });
+
+  it("keeps its tables additive and its own", () => {
+    for (const m of gradingMigrations) {
+      expect(lintAdditive(m.sql)).toEqual([]);
+      expect(lintFeatureTables(FEATURE, m.sql)).toEqual([]);
+    }
+  });
+});
+
+describe("grading: a submission becomes a draft scored in code", () => {
+  it("grades 18 right, 1 wrong and 1 unsure as 9.5, the unsure item flagged, once, through the whole flow", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const extract = vi.spyOn(t.ai, "extract");
+    await sendPhoto(t, "p1", 1, "m1");
+    await t.run(60_000);
+    await idle(t);
+    expect(reads(t)).toBe(0); // the burst is still open: more photos may come
+    await minutes(t, 3);
+    expect(reads(t)).toBe(1);
+    const [g] = allGradings(t);
+    const grading = gradings(t).get(g?.id ?? "");
+    expect(grading).toMatchObject({ state: "draft", studentId: w.minh, classId: CLASS, isoWeek: WEEK, score: 9.5, botScore: 9.5, unsure: 1, late: false, keyVersions: [w.keyId] });
+    expect(formatScore(grading?.score ?? 0, "vi")).toBe("9,5");
+    const items = grading?.pages[0]?.items ?? [];
+    expect(grading?.pages[0]?.page).toBe(24);
+    expect(items.filter((i) => i.verdict === "right")).toHaveLength(18);
+    expect(items.find((i) => i.exercise === "2" && i.item === "9")).toMatchObject({ verdict: "wrong", answer: "went", key: "b9" });
+    expect(items.find((i) => i.exercise === "2" && i.item === "10")).toMatchObject({ verdict: "unsure", guess: "right", confidence: 0.5 });
+    expect(items.find((i) => i.exercise === "1" && i.item === "1")?.box).toEqual({ x: 0.1, y: 0.05, w: 0.2, h: 0.04 });
+    // The vision tier was offered the assignment's page and its exercises, and the call is never essential.
+    const call = extract.mock.calls.find((c) => isAnswersRead(c[1]));
+    expect(call?.[1].system).toContain("page 24: bài / exercise 1: câu / items 1, 2, 3");
+    expect((call?.[2] as AiCallOpts).essential).toBeUndefined();
+    expect((call?.[2] as AiCallOpts).feature).toBe(FEATURE);
+    // Nothing went to the family.
+    expect(t.channel.sent.filter((m) => m.threadId === PG && m.text !== undefined)).toEqual([]);
+
+    // Later ticks and a restart grade nothing again.
+    await minutes(t, 5);
+    await t.restart();
+    await minutes(t, 5);
+    expect(allGradings(t)).toHaveLength(1);
+    expect(reads(t)).toBe(1);
+  });
+
+  it("does not grade a re-sent photo of the same page a second time", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    await handIn(t, w, { ref: "p2", seed: 1, at: vnDate(2026, 12, 22, 10, 30) });
+    await minutes(t, 2);
+    expect(allGradings(t)).toHaveLength(1);
+    expect(reads(t)).toBe(1);
+    expect(queue(t).map((q) => q.state)).toEqual(["graded", "duplicate"]);
+  });
+
+  it("reads and grades a retake of a photo it could not read, not marked a duplicate of the blurred one", async () => {
+    const w = await start();
+    const { t } = w;
+    let n = 0;
+    t.ai.reply((i) => isAnswersRead(i) && ++n === 1, { page: null, exercises: [], unreadable: true });
+    t.ai.reply(isAnswersRead, READ_24);
+    const first = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(first)).toBeUndefined();
+    const retake = await handIn(t, w, { ref: "p2", seed: 1, at: vnDate(2026, 12, 22, 10, 30) });
+    await minutes(t, 2);
+    expect(reads(t)).toBe(2);
+    expect(gradings(t).forSubmission(retake)).toMatchObject({ state: "draft", score: 9.5 });
+  });
+
+  it("reads a retake of the one unreadable page of a graded submission", async () => {
+    const w = await start();
+    const { t } = w;
+    let n = 0;
+    t.ai.reply((i) => isAnswersRead(i) && ++n === 1, { page: null, exercises: [], unreadable: true });
+    t.ai.reply(isAnswersRead, READ_24);
+    // Two photos in one submission: the first is read as unreadable, the second is graded.
+    const at = vnDate(2026, 12, 22, 10, 0);
+    t.channel.addMedia("p1", await pagePhoto(1), "image/jpeg");
+    t.channel.addMedia("p2", await pagePhoto(2), "image/jpeg");
+    const s = subs(t).record({ studentId: w.minh, classId: CLASS, isoWeek: WEEK, assignmentId: w.workbook, mediaIds: ["p1", "p2"], receivedAt: at, sourceMsgId: "msg-p12", classifiedBy: "person", confidence: 1 });
+    t.bot.services.db.prepare("INSERT INTO f_submissions_media (msg_id, submission_id, attachments_json, at) VALUES (?, ?, ?, ?)").run("msg-p12", s.id, JSON.stringify([photo("p1"), photo("p2")]), at.toISOString());
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(s.id)?.state).toBe("draft");
+    const retake = await handIn(t, w, { ref: "p3", seed: 1, at: vnDate(2026, 12, 22, 10, 30) });
+    await minutes(t, 2);
+    expect(reads(t)).toBe(3);
+    expect(gradings(t).forSubmission(retake)).toMatchObject({ state: "draft", score: 9.5 });
+  });
+
+  it("grades late work and marks it late (F-2)", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    // Sunday 27/12 10:00: after Saturday's deadline, before the week closes.
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 27, 10, 0) });
+    expect(subs(t).get(id)?.late).toBe(true);
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(id)).toMatchObject({ state: "draft", late: true, score: 9.5 });
+  });
+
+  it("does not grade a class whose TA is a person (Q-15)", async () => {
+    const w = await start();
+    const { t } = w;
+    new ClassStore({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} }).upsert(CLASS, { ta: "ta-chi-mai" }, "test");
+    t.ai.reply(isAnswersRead, READ_24);
+    await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(reads(t)).toBe(0);
+    expect(allGradings(t)).toEqual([]);
+    expect(queue(t)).toEqual([expect.objectContaining({ state: "skipped", reason: "human-ta" })]);
+  });
+
+  it("marks a page it cannot match to a key page all unsure, with no page number ('trang?')", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, { ...READ_24, page: null });
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    const g = gradings(t).forSubmission(id);
+    expect(g?.pages[0]?.page).toBeUndefined();
+    expect(g?.pages[0]?.items.every((i) => i.verdict === "unsure")).toBe(true);
+    expect(g?.score).toBeUndefined();
+    expect(g?.keyVersions).toEqual([]);
+  });
+
+  it("tries a page again later when the AI does not answer, and grades it once it does", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    t.ai.failWith(new Error("provider down"));
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(id)).toBeUndefined();
+    expect(queue(t)).toEqual([expect.objectContaining({ state: "pending" })]);
+    t.ai.recover();
+    await minutes(t, 5);
+    expect(gradings(t).forSubmission(id)).toMatchObject({ state: "draft", score: 9.5 });
+  });
+
+  it("drafts nothing in off mode", async () => {
+    const w = await start({ mode: "off" });
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(reads(t)).toBe(0);
+    expect(queue(t)).toEqual([]);
+  });
+
+  it("grades in shadow mode too: the draft is internal, and the line about an unreadable photo is only a draft", async () => {
+    const w = await start({ mode: "shadow" });
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    await sendPhoto(t, "p1", 1, "m1");
+    t.channel.addMedia("tiny", await createCanvas(200, 200).encode("jpeg", 80), "image/jpeg");
+    await t.say(PG, STUDENT, "", { msgId: "m2", attachments: [photo("tiny")] });
+    await minutes(t, 4);
+    expect(allGradings(t)).toHaveLength(1);
+    expect(t.channel.sent.filter((m) => m.threadId === PG && m.text !== undefined)).toEqual([]);
+    const drafts = (t.bot.services.db.prepare("SELECT message_json FROM outbox WHERE state = 'draft' AND thread_id = ?").all(PG) as { message_json: string }[]).map(
+      (r) => (JSON.parse(r.message_json) as { text: string }).text,
+    );
+    expect(drafts).toHaveLength(1);
+    expect(drafts[0]).toContain("Ảnh 2: ảnh nhỏ quá, không đọc rõ chữ");
+  });
+});
+
+describe("grading: waiting for a key or the budget", () => {
+  it("waits for a missing key without any AI call, asks for it once, and grades when it is approved", async () => {
+    const w = await start({ noKey: true });
+    const { t } = w;
+    const missing: LinglotEvents["key.missing"][] = [];
+    bus(t).on("key.missing", (e) => void missing.push(e));
+    t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 5);
+    expect(reads(t)).toBe(0);
+    expect(missing).toEqual([{ classId: CLASS, bookId: BOOK, page: 24 }]);
+    expect(waitingOf(ctxOf(t), CLASS)).toEqual([{ studentId: w.minh, submissionId: id, reason: "key" }]);
+    approveKey(t, 24, KEY_24, true);
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(id)).toMatchObject({ state: "draft", score: 9.5 });
+    expect(reads(t)).toBe(1);
+  });
+
+  it("grades again with a fixed key from the stored reading, with no new AI call", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    const first = gradings(t).forSubmission(id);
+    keys(t, true).fix(w.keyId, { kind: "variant", exercise: "2", item: "9", answer: "went" }, GV);
+    await minutes(t, 2);
+    const again = gradings(t).forSubmission(id);
+    expect(again?.id).not.toBe(first?.id);
+    expect(again).toMatchObject({ state: "draft", score: 10 });
+    expect(gradings(t).get(first?.id ?? "")?.state).toBe("superseded");
+    expect(reads(t)).toBe(1);
+  });
+
+  it("with the grading budget used up: no AI call, a waiting list for the GV, one alert a day, and grading in the new month", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    t.ai.setSpend({ monthUsd: 21, byFeature: { grading: 20 } });
+    const a = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    const b = await handIn(t, w, { ref: "p2", seed: 2, at: vnDate(2026, 12, 22, 10, 1), studentId: w.an });
+    await minutes(t, 10);
+    expect(reads(t)).toBe(0);
+    expect(allGradings(t)).toEqual([]);
+    expect(waitingOf(ctxOf(t), CLASS).map((x) => x.reason)).toEqual(["budget", "budget"]);
+    expect(budgetWaitingLine(ctxOf(t), CLASS)).toEqual({ vi: "Chưa chấm được vì hết ngân sách tháng: Đỗ Đức Minh, Lê An.", en: "Not graded yet because this month's budget is used up: Đỗ Đức Minh, Lê An." });
+    expect(budgetAlerts(t)).toEqual(["grading-budget:2026-12-22"]);
+    await minutes(t, 24 * 60);
+    expect(budgetAlerts(t)).toEqual(["grading-budget:2026-12-22", "grading-budget:2026-12-23"]);
+
+    // A new month: the share is free again and both are graded.
+    t.ai.setSpend({ monthUsd: 0, byFeature: {} });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(a)?.state).toBe("draft");
+    expect(gradings(t).forSubmission(b)?.state).toBe("draft");
+    expect(budgetWaitingLine(ctxOf(t), CLASS)).toBeUndefined();
+  });
+});
+
+describe("grading: the comment and the marks (Task 6)", () => {
+  const isComment = (input: AiInput): boolean => (input.images?.length ?? 0) === 0 && (input.text ?? "").startsWith("FACTS:");
+
+  it("stores the writer's comment when it names only the wrong item, its answer and key", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const comment = { vi: "Bài 2 câu 9 em viết “went”, đáp án là “b9”. Em xem lại câu đó nhé.", en: 'In exercise 2, item 9 the answer is "b9", not "went". Look at it again.' };
+    t.ai.reply(isComment, comment);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(id)?.comment).toEqual(comment);
+    const call = t.ai.calls.find((c) => isComment(c.input));
+    expect(call?.tier).toBe("writer");
+    // Only the grading facts: the score, the wrong item, the exercises; no name, no right item.
+    const facts = JSON.parse((call?.input.text ?? "").replace(/^FACTS:\n/u, "")) as Record<string, unknown>;
+    expect(facts).toEqual({ score: 9.5, perfect: false, wrong: [{ exercise: "2", item: "9", answer: "went", key: "b9" }], exercises: ["1", "2"], voice: "teacher", title: "cô" });
+    expect(call?.input.text).not.toContain("Minh");
+  });
+
+  it("falls back to the template comment when the reply names an item that is not wrong", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    t.ai.reply(isComment, { vi: "Em xem lại bài 1 câu 4 nhé.", en: "Look again at exercise 1, item 4." });
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(id)?.comment).toEqual({ vi: "Điểm: 9,5. Em xem lại các câu cô đánh dấu nhé.", en: "Score: 9.5. Please look again at the items your teacher marked." });
+  });
+
+  it("draws the review copy with ? and the return copy without, from the stored page", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    const g = gradings(t).forSubmission(id);
+    if (!g) throw new Error("no grading");
+    const [review] = await drawGrading(ctxOf(t), g, "review");
+    const [ret] = await drawGrading(ctxOf(t), g, "return");
+    expect(review !== undefined && existsSync(review)).toBe(true);
+    expect(ret !== undefined && existsSync(ret)).toBe(true);
+    expect(review).not.toBe(ret);
+    const img = await loadImage(review ?? "");
+    expect(img.width).toBeGreaterThan(0);
+  });
+
+  it("fails rather than return a partial set when a stored page cannot be drawn", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    const g = gradings(t).forSubmission(id);
+    if (!g) throw new Error("no grading");
+    writeFileSync(g.pages[0]?.path ?? "", "not an image");
+    await expect(drawGrading(ctxOf(t), g, "return")).rejects.toThrow(/not drawn/u);
+  });
+});

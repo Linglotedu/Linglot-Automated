@@ -1,0 +1,1 @@
+{{name}}'s {{kind}} work{{#if hasWhen}} {{when}}{{/if}} has been graded, but I could not send it to this group; I have asked {{title}} to pass it on to you.

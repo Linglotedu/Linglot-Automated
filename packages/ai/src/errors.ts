@@ -1,11 +1,19 @@
-/** A non-essential call was refused because the daily or monthly budget is used up. */
+/**
+ * A call was refused because a budget is used up: the day cap (essential calls pass it), the month cap, or the calling
+ * feature's share of the month (`ai.featureMonthlyUsd`; `feature` names it).
+ */
 export class AiBudgetError extends Error {
   constructor(
-    readonly period: "day" | "month",
+    readonly period: "day" | "month" | "feature",
     readonly spentUsd: number,
     readonly capUsd: number,
+    readonly feature?: string,
   ) {
-    super(`AI budget for the ${period} is used up (${spentUsd.toFixed(2)} of ${capUsd.toFixed(2)} USD)`);
+    super(
+      period === "feature"
+        ? `AI budget share of "${feature ?? "?"}" for the month is used up (${spentUsd.toFixed(2)} of ${capUsd.toFixed(2)} USD)`
+        : `AI budget for the ${period} is used up (${spentUsd.toFixed(2)} of ${capUsd.toFixed(2)} USD)`,
+    );
     this.name = "AiBudgetError";
   }
 }

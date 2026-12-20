@@ -27,4 +27,6 @@ Sent yesterday: {{sentYesterday}} message(s).
 {{#each unansweredLines}}- {{this}}
 {{/each}}{{/if}}{{#if lateWorkLines}}Late homework received yesterday:
 {{#each lateWorkLines}}- {{this}}
+{{/each}}{{/if}}{{#if gradingLines}}Grading (Monday, accuracy per level):
+{{#each gradingLines}}- {{this}}
 {{/each}}{{/if}}

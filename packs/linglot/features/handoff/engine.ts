@@ -28,7 +28,10 @@ export const WHAT = {
   watch: { vi: "Tin của gia đình chưa ai trả lời", en: "A family's message nobody answered" },
   question: { vi: "Câu hỏi của gia đình", en: "A family's question" },
   extension: { vi: "Gia đình xin gia hạn nộp bài", en: "The family asks for more time for homework" },
-  dispute: { vi: "Gia đình nói đã nộp bài nhưng Vinh ghi là còn thiếu", en: "The family says the work was handed in, but Vinh has it as missing" },
+  dispute: {
+    vi: "Gia đình không đồng ý với điều Vinh ghi nhận (nói đã nộp bài mà vẫn bị ghi thiếu, hoặc bài chấm có câu chấm sai)",
+    en: "The family disagrees with what Vinh recorded (work handed in but marked missing, or an item they think was graded wrong)",
+  },
   absence: { vi: "Gia đình báo nghỉ học", en: "The family reports an absence" },
   excuse: { vi: "Gia đình báo lý do (nộp muộn, vắng)", en: "The family gives a reason (late work, absence)" },
 } satisfies Record<string, Bi>;

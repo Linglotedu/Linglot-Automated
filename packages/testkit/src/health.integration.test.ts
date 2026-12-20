@@ -184,4 +184,11 @@ describe("core maintenance", () => {
     await runHourly(3);
     expect(alerts.map((a) => a.key)).toEqual(["ai.probe", "ai.probe"]);
   });
+
+  it("fails and says so when the pack's own self-test throws", async () => {
+    const run = await runSelfTest({ ...opts([demo()]), pack: { ...opts([demo()]).pack, selfTest: () => Promise.reject(new Error("pdf library missing")) } });
+    expect(run.ok).toBe(false);
+    expect(run.linesVi.join("\n")).toContain("pdf library missing");
+    expect(run.linesVi.at(-1)).toBe("Tự kiểm tra: KHÔNG ĐẠT (1 lỗi).");
+  });
 });

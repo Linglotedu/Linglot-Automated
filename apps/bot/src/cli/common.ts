@@ -19,6 +19,7 @@ export type Flags = {
   phase?: string;
   weeks?: string;
   class?: string;
+  folder?: string;
 };
 
 export type CommandArgs = { flags: Flags; positionals: string[]; dataDir: string };
@@ -32,6 +33,7 @@ export const noAi: AiClient = {
   extract: () => Promise.reject(new Error("AI is not available in offline commands")),
   write: () => Promise.reject(new Error("AI is not available in offline commands")),
   classify: () => Promise.reject(new Error("AI is not available in offline commands")),
+  spend: () => ({ monthUsd: 0, capUsd: 0, byFeature: {}, dayUsd: 0 }),
 };
 
 /** The pack-loading options shared by self-test, doctor and migrate. */

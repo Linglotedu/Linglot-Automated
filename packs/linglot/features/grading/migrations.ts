@@ -1,0 +1,170 @@
+import type { Migration } from "@linglot/core";
+
+/** The feature's tables (prefix f_grading_). Gradings, batches and disagreements are the pack's (`p_linglot_gradings` …). */
+export const gradingMigrations: Migration[] = [
+  {
+    owner: "grading",
+    id: "001_init",
+    sql: `
+-- Every recorded submission grading looked at, and where it stands: pending (its burst of photos is still open, or it
+-- has not been looked at yet), waiting (reason 'key': no approved key yet; 'budget': the month's grading share is used
+-- up), graded (grading_id), duplicate (every page was graded before), skipped (reason: not a workbook, a human TA, no
+-- pages) or failed. detail_json: what it waits for (the pages with no key), so key.missing is emitted once per change.
+CREATE TABLE f_grading_queue (
+  submission_id TEXT PRIMARY KEY,
+  student_id    TEXT NOT NULL,
+  class_id      TEXT NOT NULL,
+  state         TEXT NOT NULL,
+  reason        TEXT,
+  detail_json   TEXT,
+  attempts      INTEGER NOT NULL DEFAULT 0,
+  grading_id    TEXT,
+  created_at    TEXT NOT NULL,
+  updated_at    TEXT NOT NULL
+);
+CREATE INDEX f_grading_queue_state ON f_grading_queue (state, created_at);
+CREATE INDEX f_grading_queue_class ON f_grading_queue (class_id, state);
+
+-- The pages made from a submission's photos and files (idx from 0, in order), each read once by the vision tier:
+-- extraction_json is what it read and read_page the book page it matched (NULL: "trang?"). A restart, a wait for the
+-- budget or a key fixed later reuses the reading and never pays for it twice. error_json: why a photo gave no page.
+-- duplicate_of: the submission whose page this is again (a re-sent photo is graded once). removed_at: the page file was
+-- deleted after the media retention (30 days).
+CREATE TABLE f_grading_pages (
+  submission_id   TEXT NOT NULL,
+  idx             INTEGER NOT NULL,
+  path            TEXT,
+  width           INTEGER,
+  height          INTEGER,
+  hash            TEXT,
+  error_json      TEXT,
+  duplicate_of    TEXT,
+  extraction_json TEXT,
+  read_page       INTEGER,
+  created_at      TEXT NOT NULL,
+  removed_at      TEXT,
+  PRIMARY KEY (submission_id, idx)
+);
+CREATE INDEX f_grading_pages_created ON f_grading_pages (created_at);
+
+-- A key approved or fixed (key.approved): the tick grades again the drafts of that book page that no GV touched yet.
+CREATE TABLE f_grading_key_changes (
+  key_id  TEXT PRIMARY KEY,
+  book_id TEXT NOT NULL,
+  page    INTEGER NOT NULL,
+  at      TEXT NOT NULL,
+  done_at TEXT
+);
+
+-- The days BQL was told grading waits for the month's budget (one alert a day).
+CREATE TABLE f_grading_budget_alerts (
+  day TEXT PRIMARY KEY,
+  at  TEXT NOT NULL
+);
+`,
+  },
+  {
+    owner: "grading",
+    id: "002_review",
+    sql: `
+-- The step ledger (StepLedger): the Sunday batch, the Sunday reminder, the Monday report to BQL and each day's late batch,
+-- once each.
+CREATE TABLE f_grading_steps (
+  "key"    TEXT PRIMARY KEY,
+  due_at   TEXT,
+  until_at TEXT,
+  state    TEXT NOT NULL,
+  "by"     TEXT,
+  note     TEXT,
+  at       TEXT NOT NULL
+);
+
+-- Each time a batch went to the GV (round 1 on Sunday, one more for each late send): the gradings it showed, the
+-- approval it opened (NULL in trial mode: the batch was a draft) and how many notes of that approval (the GV's words
+-- written with its code or as a reply to it) were read.
+CREATE TABLE f_grading_rounds (
+  batch_id         TEXT NOT NULL,
+  round            INTEGER NOT NULL,
+  class_id         TEXT NOT NULL,
+  iso_week         TEXT NOT NULL,
+  kind             TEXT NOT NULL,
+  gv_id            TEXT,
+  grading_ids_json TEXT NOT NULL,
+  ask_id           TEXT,
+  ask_code         TEXT,
+  notes_read       INTEGER NOT NULL DEFAULT 0,
+  sent_at          TEXT NOT NULL,
+  PRIMARY KEY (batch_id, round)
+);
+CREATE INDEX f_grading_rounds_class ON f_grading_rounds (class_id, iso_week);
+
+-- The messages of page images sent to staff (by their send key), so a reply to one binds its student's grading.
+CREATE TABLE f_grading_page_msgs (
+  send_key   TEXT PRIMARY KEY,
+  grading_id TEXT NOT NULL,
+  at         TEXT NOT NULL
+);
+
+-- A staff member's direct message that replied to a page image: the grading it binds, for the command in that message.
+CREATE TABLE f_grading_quotes (
+  msg_id     TEXT PRIMARY KEY,
+  sender_id  TEXT NOT NULL,
+  thread_id  TEXT NOT NULL,
+  grading_id TEXT NOT NULL,
+  at         TEXT NOT NULL
+);
+CREATE INDEX f_grading_quotes_sender ON f_grading_quotes (sender_id, at);
+`,
+  },
+  {
+    owner: "grading",
+    id: "003_returns",
+    sql: `
+-- Each approved grading's return to the student's family: sent (thread_id, the score sent), no-family (no confirmed family
+-- group: the score is recorded, nothing is sent) or failed (the pages could not be drawn after several tries; BQL told).
+-- attempts: tries so far while pages could not be drawn. One row per grading, so a return goes once.
+CREATE TABLE f_grading_returns (
+  grading_id TEXT PRIMARY KEY,
+  class_id   TEXT NOT NULL,
+  student_id TEXT NOT NULL,
+  state      TEXT NOT NULL,
+  thread_id  TEXT,
+  score      REAL,
+  attempts   INTEGER NOT NULL DEFAULT 0,
+  at         TEXT NOT NULL
+);
+
+-- A family's dispute of returned work (a family.notice of kind dispute): the grading it is about and the item it names,
+-- when the text names one. The GV was sent that page.
+CREATE TABLE f_grading_disputes (
+  notice_id  TEXT PRIMARY KEY,
+  grading_id TEXT NOT NULL,
+  exercise   TEXT,
+  item       TEXT,
+  at         TEXT NOT NULL
+);
+CREATE INDEX f_grading_disputes_grading ON f_grading_disputes (grading_id);
+`,
+  },
+  {
+    owner: "grading",
+    id: "004_level_gate",
+    sql: `
+-- A batch made while its class's level was drafting (its eval set not passed): graded silently, never sent to the GV or
+-- returned, even after the level passes (Phase 3, Task 9).
+CREATE TABLE f_grading_silent (
+  batch_id TEXT PRIMARY KEY,
+  class_id TEXT NOT NULL,
+  iso_week TEXT NOT NULL,
+  level    TEXT,
+  at       TEXT NOT NULL
+);
+
+-- The §5.1 gate (items and scores over four weeks) told to BQL once per level when first reached.
+CREATE TABLE f_grading_gate_told (
+  level TEXT PRIMARY KEY,
+  at    TEXT NOT NULL
+);
+`,
+  },
+];

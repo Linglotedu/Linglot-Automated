@@ -71,6 +71,11 @@ export class NoticeStore {
     return notice;
   }
 
+  get(id: string): Notice | undefined {
+    const r = this.db.prepare("SELECT * FROM p_linglot_notices WHERE id = ?").get(id) as NoticeRow | undefined;
+    return r ? toNotice(r) : undefined;
+  }
+
   /** Notices from `from` on (optionally one student's only), oldest first. */
   since(from: Date, o: { studentId?: string } = {}): Notice[] {
     const rows = (

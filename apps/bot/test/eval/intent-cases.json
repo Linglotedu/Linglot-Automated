@@ -588,6 +588,26 @@
    "thread": "dm",
    "tagged": false,
    "expect": "staff.list"
+  },
+  {
+   "text": "Vinh ơi chi phí AI tháng này bao nhiêu rồi",
+   "thread": "control",
+   "tagged": true,
+   "expect": "ai.spend"
+  },
+  {
+   "text": "tien AI thang nay het bao nhieu r em",
+   "thread": "dm",
+   "tagged": false,
+   "expect": "ai.spend",
+   "note": "no accents"
+  },
+  {
+   "text": "How much have we spent on AI this month?",
+   "thread": "dm",
+   "tagged": false,
+   "expect": "ai.spend",
+   "note": "english"
   }
  ]
 }

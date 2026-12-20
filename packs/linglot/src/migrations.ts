@@ -286,4 +286,124 @@ CREATE INDEX p_linglot_notices_at ON p_linglot_notices (at);
 CREATE INDEX p_linglot_notices_student ON p_linglot_notices (student_id, at);
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "006_grading",
+    sql: `
+-- Answer keys (Phase 3): one row per version of a book page's key. A fix makes a new version; the old one is kept
+-- (state 'replaced') so gradings made with it keep it. items_json: [{ exercise, item, answers[], points?, note?, excluded? }].
+CREATE TABLE p_linglot_answer_keys (
+  id              TEXT PRIMARY KEY,
+  book_id         TEXT NOT NULL,
+  page            INTEGER NOT NULL,
+  version         INTEGER NOT NULL,
+  state           TEXT NOT NULL,
+  items_json      TEXT NOT NULL,
+  from_media_hash TEXT,
+  drafted_by      TEXT NOT NULL,
+  drafted_at      TEXT NOT NULL,
+  approved_by     TEXT,
+  approved_at     TEXT,
+  replaces_id     TEXT,
+  UNIQUE (book_id, page, version)
+);
+
+-- The book a class works from, when a GV named it (the setting answer-keys.books comes first for that class).
+CREATE TABLE p_linglot_class_books (
+  class_id TEXT PRIMARY KEY,
+  book_id  TEXT NOT NULL,
+  set_by   TEXT NOT NULL,
+  set_at   TEXT NOT NULL
+);
+
+-- A class's batch of gradings for the GV, per week. One open batch per class and week at a time.
+CREATE TABLE p_linglot_grading_batches (
+  id          TEXT PRIMARY KEY,
+  class_id    TEXT NOT NULL,
+  iso_week    TEXT NOT NULL,
+  state       TEXT NOT NULL,
+  approved_by TEXT,
+  approved_at TEXT,
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX p_linglot_grading_batches_week ON p_linglot_grading_batches (class_id, iso_week, state);
+
+-- The bot's grading of one submission with given key versions. bot_score is the first score (agreement is measured
+-- against it); score the current one; score_override a GV's own score. bot_score and score are NULL while no item is
+-- graded (every item unsure or excluded): such work has no score, never 0.
+CREATE TABLE p_linglot_gradings (
+  id                TEXT PRIMARY KEY,
+  submission_id     TEXT NOT NULL,
+  student_id        TEXT NOT NULL,
+  class_id          TEXT NOT NULL,
+  iso_week          TEXT NOT NULL,
+  level             TEXT,
+  batch_id          TEXT NOT NULL,
+  state             TEXT NOT NULL,
+  pages_json        TEXT NOT NULL,
+  key_versions_json TEXT NOT NULL,
+  late              INTEGER NOT NULL DEFAULT 0,
+  bot_score         REAL,
+  score             REAL,
+  score_override    REAL,
+  comment_json      TEXT NOT NULL,
+  comment_by        TEXT,
+  approved_by       TEXT,
+  approved_at       TEXT,
+  returned_at       TEXT,
+  created_at        TEXT NOT NULL,
+  updated_at        TEXT NOT NULL
+);
+CREATE INDEX p_linglot_gradings_submission ON p_linglot_gradings (submission_id);
+CREATE INDEX p_linglot_gradings_batch ON p_linglot_gradings (batch_id);
+CREATE INDEX p_linglot_gradings_week ON p_linglot_gradings (class_id, iso_week);
+
+-- Where a GV's decision differs from the bot's: one row per item (kind 'item') and one per grading for a score of the
+-- GV's own (kind 'score', exercise and item ''). A row whose verdict is set back to the bot's is removed. score_delta is NULL when
+-- either score is absent (no item graded).
+CREATE TABLE p_linglot_disagreements (
+  grading_id  TEXT NOT NULL,
+  class_id    TEXT NOT NULL,
+  level       TEXT,
+  kind        TEXT NOT NULL,
+  page_index  INTEGER NOT NULL DEFAULT 0,
+  exercise    TEXT NOT NULL DEFAULT '',
+  item        TEXT NOT NULL DEFAULT '',
+  bot_verdict TEXT,
+  gv_verdict  TEXT,
+  score_delta REAL,
+  by          TEXT NOT NULL,
+  at          TEXT NOT NULL,
+  PRIMARY KEY (grading_id, kind, page_index, exercise, item)
+);
+CREATE INDEX p_linglot_disagreements_at ON p_linglot_disagreements (at);
+
+-- The student whose work the GV grades by hand in a class's week (Điều 7.4). Filled by Phase 4's gv-rotation.
+CREATE TABLE p_linglot_rotation (
+  class_id   TEXT NOT NULL,
+  iso_week   TEXT NOT NULL,
+  student_id TEXT NOT NULL,
+  set_by     TEXT NOT NULL,
+  set_at     TEXT NOT NULL,
+  PRIMARY KEY (class_id, iso_week)
+);
+`,
+  },
+  {
+    owner: "pack:linglot",
+    id: "007_grading_eval",
+    sql: `
+-- The latest eval-set result of each level (Phase 3, Task 9), written by the grading-eval command on the machine. A level
+-- stays drafting (graded silently) until its result reaches the grading.gate settings. Numbers only: no photo, name or answer.
+CREATE TABLE p_linglot_grading_eval (
+  level         TEXT PRIMARY KEY,
+  pages         INTEGER NOT NULL,
+  items         INTEGER NOT NULL,
+  items_agreed  INTEGER NOT NULL,
+  scored        INTEGER NOT NULL,
+  scores_agreed INTEGER NOT NULL,
+  run_at        TEXT NOT NULL
+);
+`,
+  },
 ];

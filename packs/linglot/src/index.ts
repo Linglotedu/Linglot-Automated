@@ -2,12 +2,14 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { definePack, type PackDef } from "@linglot/core";
+import { answerKeys } from "../features/answer-keys/index.js";
 import { classInsight } from "../features/class-insight/index.js";
 import { classesTimetable } from "../features/classes-timetable/index.js";
 import { controlRoom } from "../features/control-room/index.js";
 import { familyQa } from "../features/family-qa/index.js";
 import { fridayProgress } from "../features/friday-progress/index.js";
 import { weeklyStats } from "../features/weekly-stats/index.js";
+import { grading } from "../features/grading/index.js";
 import { handoff } from "../features/handoff/index.js";
 import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings } from "../features/group-registry/index.js";
 import { meetings } from "../features/meetings/index.js";
@@ -19,6 +21,7 @@ import { submissions } from "../features/submissions/index.js";
 import { teacherWatch } from "../features/teacher-watch/index.js";
 import { weeklyPlan } from "../features/weekly-plan/index.js";
 import { LINGLOT_EVENTS } from "./domain/events.js";
+import { pagesSelfTest } from "./media/pages.js";
 import { levelOf } from "./domain/classes.js";
 import { recognizeGroup } from "./recognition.js";
 import { packMigrations } from "./migrations.js";
@@ -62,6 +65,9 @@ export { GoogleSheetsClient, NUMBER_FORMAT, type SheetCell, type SheetsPort } fr
 export { GoogleAuth, SHEETS_READONLY_SCOPE, SHEETS_SCOPE } from "./sheets/google-auth.js";
 export { scoreFromSheetCell } from "./sheets/score-cell.js";
 export { STEPS_TABLE_SQL, StepLedger, type ClaimResult, type StepOutcome } from "./domain/steps.js";
+export { EvalResults, agreementOf, evalPasses, type AgreementGrading, type EvalGate, type EvalResult, type LevelAgreement } from "./domain/accuracy.js";
+export { evalLine, runGradingEval, truthSchema, type EvalDeps, type EvalPage, type Truth } from "../features/grading/eval.js";
+export { GRADING_DEFAULTS, gradingSettingsSchema, type GradingSettings } from "../features/grading/settings.js";
 
 /** `config/defaults.yaml` beside the sources (development). In a release bundle the pack names no file and the host reads the copy that scripts/build-release.mjs puts in `assets/config/linglot.yaml`. */
 const here = dirname(fileURLToPath(import.meta.url));
@@ -76,7 +82,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
     // classes-timetable stays last: its free-form catch-all (a class code and timetable words) is the pack's last rule, and
     // the core takes the first rule that matches in this order. A new feature goes before it.
-    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, handoff, familyQa, classInsight, classesTimetable],
+    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, answerKeys, grading, handoff, familyQa, classInsight, classesTimetable],
     events: [...LINGLOT_EVENTS],
     // A chuyên môn granted a level ("B2") acts on its classes ("B2.2") under a plain role:chuyen_mon rule.
     classScopes: (classId) => {
@@ -84,6 +90,9 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
       return level !== undefined ? [level] : [];
     },
     ...(defaultsYaml ? { defaultsYaml } : {}),
+    // Draws a sample photo and PDF and makes pages of them, so `self-test` (release bundle, Docker image) fails when
+    // the image or PDF library does not load on this machine.
+    selfTest: pagesSelfTest,
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;
       try {

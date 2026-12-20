@@ -161,6 +161,8 @@ export async function runSelfTest(o: SelfTestRunOptions): Promise<SelfTestRun> {
       lines.push(`✓ Tính năng ${f.id}: đã nạp, ${f.templates.length} mẫu tin hiển thị được${f.selfTest === "passed" ? ", tự kiểm tra đạt" : ""}.`);
     }
   }
+  if (report.pack.selfTest === "failed") fail(report.pack.errorVi ?? `Tự kiểm tra của gói ${o.pack.id} thất bại`);
+  else if (report.pack.selfTest === "passed") lines.push(`✓ Gói ${o.pack.id}: tự kiểm tra đạt.`);
 
   let overrides: OverrideProblem[] = [];
   let migrations: SelfTestRun["migrations"];

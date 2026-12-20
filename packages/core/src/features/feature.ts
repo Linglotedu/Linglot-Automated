@@ -115,6 +115,10 @@ export type FeatureCtx<S = unknown> = {
   };
   /** Reads anywhere; writes only to `f_<id>_` tables. */
   db: FeatureDb;
+  /**
+   * The AI gateway. `ai.spend()` reads this month's spending (total, per feature, today) against the cap; a feature with
+   * a share in `ai.featureMonthlyUsd` is refused (`AiBudgetError`, period "feature") once its share is used up.
+   */
   ai: AiClient;
   ask: AskPort;
   directory: Directory;
@@ -237,6 +241,11 @@ export type PackDef<S = unknown> = {
    * admin page can refuse a family group the directory does not know yet.
    */
   recognizeGroupKind?: (name: string, settings: Pick<SettingsRegistry, "effective">) => string;
+  /**
+   * The pack's own check in `self-test`, beside each feature's: for what the whole pack needs on this machine (native
+   * libraries such as the image and PDF ones), so a release or image where they do not load fails its self-test.
+   */
+  selfTest?: () => Promise<void>;
   /**
    * Role-grant scopes wider than one class that cover a class (for example its level: "B2" for "B2.2"), so a plain
    * `role:x` rule lets a level's grant act on the level's classes.

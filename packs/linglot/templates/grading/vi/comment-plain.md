@@ -1,0 +1,1 @@
+{{#if score}}Điểm: {{score}}. {{/if}}Em xem lại các câu {{title}} đánh dấu nhé.

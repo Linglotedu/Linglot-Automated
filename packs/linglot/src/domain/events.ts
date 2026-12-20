@@ -17,6 +17,12 @@ export const LINGLOT_EVENTS = [
   "notice.added",
   "week.closed",
   "stats.posted",
+  "key.approved",
+  "key.missing",
+  "grading.drafted",
+  "batch.approved",
+  "grading.returned",
+  "grading.corrected",
 ] as const satisfies readonly (keyof LinglotEvents)[];
 
 export type LinglotEventName = (typeof LINGLOT_EVENTS)[number];
@@ -65,6 +71,21 @@ export type LinglotEvents = {
   "week.closed": { classId: string; isoWeek: string; at: Date };
   /** The week's stats reached the main group; `by` approved them. */
   "stats.posted": { classId: string; isoWeek: string; by: string; at: Date };
+  /** A book page's key was approved, or an approved key was fixed (a new version): drafts made with an older one may be re-scored. */
+  "key.approved": { keyId: string; bookId: string; page: number; version: number; by: string };
+  /**
+   * Grading met a page with no approved key (`bookId` set), or a class whose book nobody named (`bookId` absent): the
+   * answer-keys feature asks the class's GV, once per book and page (or once per class for the book), in one DM a day.
+   */
+  "key.missing": { classId: string; page?: number; bookId?: string };
+  /** The bot graded a submission; the grading waits in its class's batch for the GV. */
+  "grading.drafted": { gradingId: string; submissionId: string; studentId: string; classId: string; isoWeek: string };
+  /** The GV approved a class's batch: its gradings may now go back to the students. */
+  "batch.approved": { batchId: string; classId: string; isoWeek: string; by: string };
+  /** An approved grading reached the student. */
+  "grading.returned": { gradingId: string; classId: string; isoWeek: string; studentId: string; at: Date };
+  /** A GV changed an item's verdict, gave a score of their own, or rewrote the comment. */
+  "grading.corrected": { gradingId: string; classId: string; isoWeek: string; studentId: string; kind: "item" | "score" | "comment"; by: string };
 };
 
 // Fails to compile when an event has a payload type but is not in the list above.

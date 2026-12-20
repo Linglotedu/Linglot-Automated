@@ -1,0 +1,9 @@
+{
+  "pages": [
+    { "book": "B2 Student's Book", "page": 24, "cls": "B2.2" },
+    { "book": "B2 Student's Book", "page": 26, "cls": "B2.2" }
+  ],
+  "books": ["B1.7"],
+  "example": { "vi": "đáp án trang 24 sách B2 Student's Book", "en": "answer key page 24 book B2 Student's Book" },
+  "bookClass": "B1.7"
+}

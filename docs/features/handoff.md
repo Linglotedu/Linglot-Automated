@@ -9,7 +9,8 @@ lời của người đó cho gia đình, giữ nguyên từng chữ. Tin phụ 
 ## Ai dùng
 
 - **Phụ huynh, học viên** trong nhóm riêng (hoặc nhóm 1-1) đã được xác nhận: báo con nghỉ, báo lý do nộp muộn, xin gia
-  hạn, nói con đã nộp mà vẫn bị ghi thiếu, hỏi điều Vinh không có dữ liệu (dạy bù, đổi lịch, nhận xét…). Vinh trả lời một
+  hạn, nói con đã nộp mà vẫn bị ghi thiếu hay bài đã chấm gửi về có câu chấm sai (tính năng "grading" gửi giáo viên
+  trang bài đó), hỏi điều Vinh không có dữ liệu (dạy bù, đổi lịch, nhận xét…). Vinh trả lời một
   câu; không bao giờ tự cho phép, gia hạn hay hứa.
 - **TA, GV của lớp** (và chuyên môn, ban quản lý khi câu hỏi thuộc việc của họ): nhận tin nhắn riêng có mã `#H…`, trả lời
   bằng "`#H3 <câu trả lời>`"; nhắn lời của mình cho gia đình một học viên; xem tin nào đang chờ.
