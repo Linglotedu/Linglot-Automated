@@ -148,7 +148,7 @@ const STATUS_WORDS: { status: Status; re: RegExp; original?: RegExp }[] = [
   },
   { status: "late", re: /\bnop muon\b|\blate\b/gu, original: /muộn|trễ/u },
   { status: "extended", re: /\bgia han\b|\bextended\b|\bextension\b/gu },
-  { status: "handed", re: /\bda nop\b|\bnop roi\b|\bnop xong\b|\bnop du\b|\bda gui bai\b|\bda lam xong\b|\bhanded in\b|\bhas handed\b|\bsubmitted\b|\bturned in\b|\bdone\b/gu },
+  { status: "handed", re: /\bda nop\b|\bnop (?:\S+ ){0,3}roi\b|\bnop xong\b|\bnop du\b|\bda gui bai\b|\bda lam xong\b|\bhanded in\b|\bhas handed\b|\bsubmitted\b|\bturned in\b|\bdone\b/gu },
 ];
 
 /**
@@ -230,7 +230,7 @@ function statusUngrounded(reply: string, facts: unknown, corpusFolded: string): 
   for (const c of clauses) {
     if (c.statuses.size === 0) continue;
     if (all === undefined) {
-      for (const [s, words] of c.statuses) if (!corpusFolded.includes(foldVi(words))) return `status ${s}`;
+      for (const [s, words] of c.statuses) if (!hasWords(corpusFolded, foldVi(words))) return `status ${s}`;
       continue;
     }
     for (const k of c.kinds) if (!all.some((a) => a.kind === k)) return `status of ${k}`;
@@ -242,8 +242,14 @@ function statusUngrounded(reply: string, facts: unknown, corpusFolded: string): 
 }
 
 /** A promise or a permission in the reply that the facts and the template do not already state, or undefined. */
+/** True when `phrase` (folded) appears in `corpusFolded` as whole words, not inside a longer word ("hua" is not in "chua"). */
+function hasWords(corpusFolded: string, phrase: string): boolean {
+  const escaped = phrase.trim().replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/\s+/gu, "\\s+");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(corpusFolded);
+}
+
 function promiseUngrounded(reply: string, corpusFolded: string): string | undefined {
-  for (const m of ` ${foldVi(reply)} `.matchAll(PROMISE_RE)) if (!corpusFolded.includes(m[0])) return `promise ${m[0]}`;
+  for (const m of ` ${foldVi(reply)} `.matchAll(PROMISE_RE)) if (!hasWords(corpusFolded, m[0])) return `promise ${m[0]}`;
   return undefined;
 }
 

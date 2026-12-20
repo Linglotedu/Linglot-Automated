@@ -105,6 +105,11 @@ describe("the grounded composer", () => {
       const { c } = composerWith({ vi: "Dạ Hiền còn thiếu K12 ạ.", en });
       expect(await c.compose(input), en).toEqual(template);
     }
+    // A promise word hidden inside a longer word of the facts ("hua" in "chua") is still a promise.
+    const chua: Bi = { vi: "Dạ Hiền chưa nộp K12 ạ.", en: "Hiền has not handed in K12 yet." };
+    expect(ungrounded("Dạ em hứa sẽ nhắc Hiền ạ.", facts, chua, PERSONA_DEFAULTS)).toMatch(/^promise/u);
+    // A handed-in claim with words between the verb and "rồi" is still read.
+    expect(ungrounded("Dạ Hiền nộp K12 cho cô rồi ạ.", facts, template, PERSONA_DEFAULTS)).toBe("status handed");
     // An extension the facts hold may be told.
     const extended = { ...facts, assignments: [{ kind: "K12", status: "missing", due: "thứ 5, 24/12", extended: true }] };
     const t: Bi = { vi: "Dạ Hiền còn thiếu K12 (được gia hạn đến thứ 5, 24/12) ạ.", en: "Hiền still has to hand in K12 (extended to Thursday 24/12)." };
