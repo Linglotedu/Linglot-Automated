@@ -55,6 +55,7 @@ thì lấy cột của tuần trước. Ô:
   như 7/5). Chữ không hiểu ("delay", "lười, nợ phí") và mọi chữ nói về AI: bảng gửi lớp để "–", người duyệt thấy nguyên văn.
 - Em vào lớp giữa khóa: chỉ tính bài từ ngày em vào. Em đang tạm dừng nhắc: "–".
 - Bài nộp sau 20:00 Chủ nhật: "Chưa nộp".
+- Điểm Vinh chấm mà thầy cô chưa chuyển bài cho em: bảng gửi lớp ghi "Đã nộp", người duyệt thấy điểm trong ghi chú. Trong file của lớp thì điểm có ngay.
 
 **Lời nhận xét** (chỉ từ số liệu, không chê ai): số bạn làm đủ bài; 1 đến 3 bạn tốt nhất (làm đủ mọi bài, điểm trung bình cao
 nhất, ít nhất 70 %); quyển vở đẹp nhất. **Vở đẹp nhất**: AI xem tối đa 12 quyển đã nộp, chọn quyển đủ nội dung trước rồi mới
