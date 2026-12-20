@@ -3,8 +3,8 @@ kind: feature
 ---
 Vinh làm theo kế hoạch thầy cô ghi trong file của lớp.
 
-- Cứ 10 phút Vinh đọc trang KẾ HOẠCH một lần để biết ngày học, giờ học, số buổi, ngày thi và hôm nào nộp bài gì. Thầy cô sửa trong file là Vinh làm theo; bài không ghi thì không đòi.
-- 8h sáng Chủ nhật Vinh lên kế hoạch tuần mới theo tuần học bình thường gần nhất (số tuần, số buổi cộng 1, ngày theo lịch thật) rồi mời nhóm giáo viên xem, sửa và đăng trước 13h30, kèm link. Vinh ghi vào trang VINH của mình, đến khi lớp cho ghi vào trang KẾ HOẠCH.
+- Cứ 10 phút Vinh đọc tab KẾ HOẠCH một lần để biết ngày học, giờ học, số buổi, ngày thi và hôm nào nộp bài gì. Thầy cô sửa trong file là Vinh làm theo; bài không ghi thì không đòi.
+- 8h sáng Chủ nhật Vinh lên kế hoạch tuần mới theo tuần học bình thường gần nhất (số tuần, số buổi cộng 1, ngày theo lịch thật) rồi mời nhóm giáo viên xem, sửa và đăng trước 13h30, kèm link. Vinh ghi vào tab VINH của mình, đến khi lớp cho ghi vào tab KẾ HOẠCH.
 - Ngày, số tuần, số buổi ghi sai, buổi học biến mất hay đổi giờ nhiều, buổi không ghi giờ, kế hoạch đăng lên nhóm khác file: Vinh hỏi nhóm giáo viên một lần, gộp trong một tin. Vinh không sửa ô của thầy cô.
 - Bỏ: hỏi bài bổ trợ, duyệt kế hoạch, Vinh tự đăng kế hoạch, và việc tuần nào cũng tự thêm Shadowing, tóm tắt, vở ghi.
 

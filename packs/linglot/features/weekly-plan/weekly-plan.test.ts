@@ -170,7 +170,7 @@ describe("weekly-plan: the new week on Sunday", () => {
     const msg = said();
     expect(msg).toHaveLength(1);
     expect(msg[0]).toBe(
-      "Thầy cô ơi, em lên kế hoạch tuần 28/12 - 03/01 cho lớp B1.9 rồi ạ: buổi 13 Thứ 3 (29/12) lúc 20:00. Tuần này có Tết Dương lịch (01/01), lớp có nghỉ hôm nào không ạ?\nThầy cô xem ở trang VINH, cần đổi gì thì sửa thẳng trong đó, em làm theo bản đã sửa:\nhttps://docs.google.com/spreadsheets/d/sheet-1/edit\nThầy cô đăng lên nhóm chính trước 13:30 giúp em nhé.",
+      "Thầy cô ơi, em lên kế hoạch tuần 28/12 - 03/01 cho lớp B1.9 rồi ạ: buổi 13 Thứ 3 (29/12) lúc 20:00. Tuần này có Tết Dương lịch (01/01), lớp có nghỉ hôm nào không ạ?\nThầy cô xem ở tab VINH, cần đổi gì thì sửa thẳng trong đó, em làm theo bản đã sửa:\nhttps://docs.google.com/spreadsheets/d/sheet-1/edit\nThầy cô đăng lên nhóm chính trước 13:30 giúp em nhé.",
     );
     expect(t.channel.sent.find((m) => m.threadId === TEACHERS)?.mentionIds).toEqual([GV]);
     expect(homework(W53)).toHaveLength(4);
@@ -190,7 +190,7 @@ describe("weekly-plan: the new week on Sunday", () => {
     await until(27, 8, 12);
     expect(tab().slice(0, 18)).toEqual([...w51, ...w52].slice(0, 18));
     expect(tab().filter((r) => (r[1] ?? "").startsWith("KẾ HOẠCH"))).toHaveLength(3);
-    expect(said()[0]).toContain("ở trang KẾ HOẠCH");
+    expect(said()[0]).toContain("ở tab KẾ HOẠCH");
   });
 
   it("leaves a week the teachers already wrote, and only invites them", async () => {

@@ -1,1 +1,1 @@
-{{who}} ơi, em định lên kế hoạch tuần {{span}} cho lớp {{classId}} mà trong file chưa có tuần học nào trước đó để chép theo ạ. Tuần này thầy cô ghi giúp em vào trang KẾ HOẠCH rồi đăng lên nhóm chính trước {{postBefore}}, từ tuần sau em chép tiếp nhé.
+{{who}} ơi, em định lên kế hoạch tuần {{span}} cho lớp {{classId}} mà trong file chưa có tuần học nào trước đó để chép theo ạ. Tuần này thầy cô ghi giúp em vào tab KẾ HOẠCH rồi đăng lên nhóm chính trước {{postBefore}}, từ tuần sau em chép tiếp nhé.

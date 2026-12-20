@@ -46,7 +46,7 @@ export const t2: PilotPart = {
       at: "Mon 09:30",
       do(w) {
         const s = stores(w);
-        w.check("Giờ học và số buổi lấy từ trang KẾ HOẠCH", s.lessons().slice(0, 2).join() === "2026-12-22-2000 buổi 11,2026-12-25-2000 buổi 12", s.lessons().join());
+        w.check("Giờ học và số buổi lấy từ tab KẾ HOẠCH", s.lessons().slice(0, 2).join() === "2026-12-22-2000 buổi 11,2026-12-25-2000 buổi 12", s.lessons().join());
         w.check("Thứ 5 đòi Workbook, thứ 6 đòi TAK12, như thầy cô ghi", s.dueOn("2026-W52", "2026-12-24").join() === "Workbook" && s.dueOn("2026-W52", "2026-12-25").join() === "TAK12");
         const asked = w.sentTo(TEACHERS).filter((x) => x.includes("“21/12 - 26/12”") && x.includes("21/12 - 27/12"));
         w.check("Ngày ghi sai trong file: hỏi nhóm giáo viên đúng một lần", asked.length === 1, `${asked.length} tin`);
@@ -65,8 +65,8 @@ export const t2: PilotPart = {
       do(w) {
         const own = w.file["VINH"] ?? [];
         const text = own.map((r) => r.join(" ")).join("\n");
-        w.check("8h Chủ nhật: kế hoạch tuần mới ở trang VINH, tuần và buổi cộng 1, ngày thật", text.includes("TUẦN 7") && text.includes("28/12- 03/01") && text.includes("HỌC BUỔI 13 lúc 20h") && text.includes("HỌC BUỔI 14 lúc 19h30"), text.split("\n")[0] ?? "");
-        w.check("Trang KẾ HOẠCH của thầy cô không bị ghi gì", (w.file[PLAN] ?? []).length === plan().length);
+        w.check("8h Chủ nhật: kế hoạch tuần mới ở tab VINH, tuần và buổi cộng 1, ngày thật", text.includes("TUẦN 7") && text.includes("28/12- 03/01") && text.includes("HỌC BUỔI 13 lúc 20h") && text.includes("HỌC BUỔI 14 lúc 19h30"), text.split("\n")[0] ?? "");
+        w.check("Tab KẾ HOẠCH của thầy cô không bị ghi gì", (w.file[PLAN] ?? []).length === plan().length);
         const invited = w.sentTo(TEACHERS).filter((x) => x.includes("em lên kế hoạch tuần 28/12 - 03/01") && x.includes("trước 13:30"));
         w.check("Mời nhóm giáo viên xem, sửa và đăng trước 13:30, kèm link", invited.length === 1 && (invited[0] ?? "").includes("docs.google.com"), `${invited.length} tin`);
       },

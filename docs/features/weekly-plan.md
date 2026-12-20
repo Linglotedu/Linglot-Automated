@@ -12,7 +12,7 @@ Vinh làm theo đúng kế hoạch thầy cô ghi trong file THEO DÕI HỌC T�
 
 ## Khi nào chạy
 
-- **10 phút một lần, mỗi lớp:** đọc trang KẾ HOẠCH (và trang VINH). Thầy cô sửa lúc 10h thì tối đó Vinh nhắc theo bản mới.
+- **10 phút một lần, mỗi lớp:** đọc tab KẾ HOẠCH (và tab VINH). Thầy cô sửa lúc 10h thì tối đó Vinh nhắc theo bản mới.
 - **8h Chủ nhật:** lên kế hoạch tuần mới và nhắn nhóm giáo viên kèm link. Máy tắt lúc đó thì làm bù đến 13h30; quá nữa thì bỏ,
   và tin buổi sáng cho ban quản lý nêu tên lớp.
 - **Khi giáo viên đăng kế hoạch lên nhóm chính** (chữ hoặc ảnh, Thứ 7 và Chủ nhật): Vinh thôi nhắc đăng và so với file một lần.
@@ -20,7 +20,7 @@ Vinh làm theo đúng kế hoạch thầy cô ghi trong file THEO DÕI HỌC T�
 
 ## Vinh đọc file thế nào
 
-- Tìm trang theo tên, tìm tuần theo **ngày ghi ở tiêu đề**, không theo số tuần hay vị trí. "KẾ HOACH TUẦN 12 LỚP B1.9 ( 21/12- 27/12)",
+- Tìm tab theo tên, tìm tuần theo **ngày ghi ở tiêu đề**, không theo số tuần hay vị trí. "KẾ HOACH TUẦN 12 LỚP B1.9 ( 21/12- 27/12)",
   "KẾ HOẠCH TUẦN 12 (Từ 21/12 đến 27/12/2026)" đều đọc được.
 - Trong ô của từng ngày:
   - "HỌC BUỔI 12 lúc 20h30" là buổi học số 12 lúc 20:30. Buổi không ghi giờ (hay gặp ở buổi kiểm tra): tính giờ của buổi trước và hỏi lại.
@@ -48,8 +48,8 @@ Vinh chép tuần học bình thường gần nhất, giữ nguyên chữ của 
 | Thầy cô đã ghi sẵn tuần đó | không ghi gì, chỉ mời xem và đăng |
 | File chưa có tuần nào để chép | nhờ thầy cô ghi tuần này |
 
-Vinh ghi vào trang **VINH** của mình. Chỉ khi lớp bật "Cho Vinh ghi vào các tab của giáo viên trong file lớp" thì Vinh ghi thêm bảng mới phía dưới trang
-KẾ HOẠCH. Vinh không bao giờ sửa ô người khác đã ghi. Tuần có ở cả hai trang thì theo trang KẾ HOẠCH.
+Vinh ghi vào tab **VINH** của mình. Chỉ khi lớp bật "Cho Vinh ghi vào các tab của giáo viên trong file lớp" thì Vinh ghi thêm bảng mới phía dưới trang
+KẾ HOẠCH. Vinh không bao giờ sửa ô người khác đã ghi. Tuần có ở cả hai tab thì theo tab KẾ HOẠCH.
 
 ## Theo quy định nào
 
@@ -64,7 +64,7 @@ Không có. Thầy cô sửa thẳng trong file.
 Tất cả gửi vào nhóm giáo viên của lớp, gắn thẻ giáo viên chính (lớp chưa có nhóm thì nhắn riêng giáo viên chính), theo `language.staff`.
 
 - Kế hoạch tuần mới (`plan-ready`): "Cô Lan ơi, em lên kế hoạch tuần 28/12 - 03/01 cho lớp B1.9 rồi ạ: buổi 13 Thứ 3 (29/12) lúc 20:00. Tuần này có Tết
-  Dương lịch (01/01), lớp có nghỉ hôm nào không ạ? / Thầy cô xem ở trang VINH, cần đổi gì thì sửa thẳng trong đó, em làm theo bản đã sửa: <link> / Thầy cô
+  Dương lịch (01/01), lớp có nghỉ hôm nào không ạ? / Thầy cô xem ở tab VINH, cần đổi gì thì sửa thẳng trong đó, em làm theo bản đã sửa: <link> / Thầy cô
   đăng lên nhóm chính trước 13:30 giúp em nhé." / "Cô Lan, I have made the plan for 28/12 - 03/01 of class B1.9: lesson 13 on Tuesday (29/12) at 20:00. …"
 - Nhắc đăng (`plan-post-reminder`, do phần theo dõi giáo viên gửi): "Kế hoạch tuần 28/12 - 03/01 của lớp B1.9 em chưa thấy trên nhóm chính, thầy cô xem rồi
   đăng giúp em nhé." / "I have not seen the plan for 28/12 - 03/01 of class B1.9 in the main group yet; please look at it and post it."
