@@ -145,7 +145,7 @@ Học sinh, phụ huynh, trong nhóm riêng của gia đình (con lấy từ nh�
 
 | Câu nhắn | Lệnh | Làm gì |
 |---|---|---|
-| "Bài workbook tuần này em được mấy điểm?", "điểm tuần trước?" | `grading.mine` | Bài đã trả gần nhất (hay của tuần được hỏi): điểm, các câu chưa đúng, nhận xét. Bài chưa trả thì "cô đang chấm, xong em gửi em nhé" (với phụ huynh: "… gửi anh/chị nhé"), không có điểm. Bài đã duyệt mà Vinh không gửi: "cô đã chấm xong, nhưng em chưa gửi được về nhóm này; em đã báo cô gửi bài cho anh/chị ạ", và giáo viên được báo. |
+| "Bài workbook tuần này em được mấy điểm?", "điểm tuần trước?" | `grading.mine` | Bài đã trả gần nhất (hay của tuần được hỏi): điểm, các câu chưa đúng, nhận xét. Bài chưa trả thì "cô đang chấm, xong em gửi em nhé" (với phụ huynh: "… gửi gia đình nhé"), không có điểm. Bài đã duyệt mà Vinh không gửi: "cô đã chấm xong, nhưng em chưa gửi được về nhóm này; em đã báo cô gửi bài cho gia đình ạ", và giáo viên được báo. |
 | "Sao câu 3 em sai ạ?" | `grading.mine` | Chữ con viết ở câu đó và, chỉ khi câu đó sai trong bài đã trả, đáp án đúng. Bài chưa trả thì không bao giờ có đáp án. |
 | "Cô chấm nhầm câu 5 của cháu rồi ạ" | `family.notice` (dispute) | Vinh trả lời một câu, giáo viên được báo kèm trang bài (xem "Khi nào chạy"). |
 
@@ -166,7 +166,7 @@ khi có ảnh hay tệp không làm thành trang được (`templates/grading/*/
 Em chưa đọc được một phần bài vừa gửi:
 - Ảnh 2: ảnh nhỏ quá, không đọc rõ chữ
 - Trang 3: ảnh mờ hoặc tối quá, không đọc rõ chữ
-Anh/chị chụp lại phần đó cho rõ rồi gửi vào đây giúp em nhé.
+Gia đình chụp lại phần đó cho rõ rồi gửi vào đây giúp em nhé.
 ```
 ```
 I could not read part of the homework just sent:

@@ -98,7 +98,7 @@ describe("staff and others", () => {
     await t.flush();
     const said = textsTo(t, "cm-b");
     expect(said).toHaveLength(1);
-    expect(said[0]).toContain("Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ.");
+    expect(said[0]).toContain("Dạ thầy cô nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ.");
   });
 
   it("gives a renamed impostor nothing: identity is the Zalo id, never the display name", async () => {
@@ -130,7 +130,7 @@ describe("the guide", () => {
     await t.say(CONTROL, BQL, "hướng dẫn dừng gửi");
     await t.flush();
     const [overview, topic] = textsTo(t, CONTROL).slice(-2);
-    expect(overview).toContain("Em giúp anh/chị được những việc này:");
+    expect(overview).toContain("Em giúp thầy cô được những việc này:");
     expect(overview).toContain("- Thêm nhóm của một lớp: “thêm nhóm lớp B1.9”");
     expect(topic).toContain("Cách gõ: “dừng gửi”");
     expect(topic).toContain("Vinh tạm dừng hết đi");

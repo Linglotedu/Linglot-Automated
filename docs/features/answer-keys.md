@@ -56,7 +56,7 @@ Bản đọc lại (tin nhắn riêng cho người gửi, ngôn ngữ theo `lang
 Bài 1
 1. went
 2. saw / seen
-Anh/chị trả lời “ok” thì em lưu; sai câu nào thì nhắn, ví dụ “bài 2 câu 3 là has gone”.
+Thầy cô trả lời “ok” thì em lưu; sai câu nào thì nhắn, ví dụ “bài 2 câu 3 là has gone”.
 ```
 ```
 Answer key, page 24, book B2:
@@ -71,9 +71,9 @@ Câu hỏi mỗi ngày (`packs/linglot/templates/answer-keys/vi/ask.md` và `en/
 ```
 Em cần đáp án để chấm bài:
 - sách B2, trang 24 (lớp B2.2)
-Anh/chị chụp trang đáp án trong sách giáo viên gửi em kèm câu “đáp án trang 24 sách B2” (hoặc gõ đáp án) giúp em nhé. Em đọc lại để anh/chị trả lời “ok” rồi mới lưu.
+Thầy cô chụp trang đáp án trong sách giáo viên gửi em kèm câu “đáp án trang 24 sách B2” (hoặc gõ đáp án) giúp em nhé. Em đọc lại để thầy cô trả lời “ok” rồi mới lưu.
 Lớp B1.7 dùng sách nào ạ?
-Anh/chị trả lời “lớp B1.7 dùng sách …” giúp em nhé.
+Thầy cô trả lời “lớp B1.7 dùng sách …” giúp em nhé.
 ```
 
 ## Duyệt

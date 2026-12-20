@@ -357,7 +357,7 @@ describe("the parent-response watch (§4.7)", () => {
     expect(textsTo(t, GV)).toHaveLength(1);
     expect(textsTo(t, GV)[0]).toContain("#H1");
     expect(textsTo(t, GV)[0]).toContain("10:00 22/12");
-    expect(textsTo(t, PG)).toEqual(["Dạ em đã hỏi thầy cô phụ trách, có câu trả lời em báo lại anh/chị ngay ạ."]);
+    expect(textsTo(t, PG)).toEqual(["Dạ em đã hỏi thầy cô phụ trách, có câu trả lời em báo lại gia đình ngay ạ."]);
     const reads = new DigestReads({ db: t.bot.services.db });
     expect(reads.unansweredBetween(vnDate(2026, 12, 22), vnDate(2026, 12, 23))).toEqual([{ classId: CLASS, gvId: GV, count: 1 }]);
     const list = await run(t, "watch.unanswered", GV, GV, { classId: CLASS });
@@ -377,7 +377,7 @@ describe("the parent-response watch (§4.7)", () => {
     await t.say(PG, PARENT, dispute);
     await t.run(15 * MIN);
     await t.flush();
-    expect(textsTo(t, PG)).toEqual(["Dạ em nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại anh/chị ạ."]);
+    expect(textsTo(t, PG)).toEqual(["Dạ em nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại gia đình ạ."]);
     const told = textsTo(t, GV).length;
     expect(told).toBe(1);
     await t.run(3 * HOUR);

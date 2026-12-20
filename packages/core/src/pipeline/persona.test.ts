@@ -69,10 +69,10 @@ describe("the persona tokens", () => {
 });
 
 describe("forms of address by audience (settings persona.*)", () => {
-  it("default: em/anh-chị to staff and parents, thầy/em to students; a staff member's own title wins in a DM", () => {
+  it("default: em to staff (thầy cô) and parents (gia đình), thầy/em to students; a staff member's own title wins in a DM", () => {
     const t = "{{Me}} nhắn {{you}}. {{You}} xem giúp {{me}}.";
-    expect(fillPersona(t, PERSONA_DEFAULTS, "vi", "staff")).toBe("Em nhắn anh/chị. Anh/chị xem giúp em.");
-    expect(fillPersona(t, PERSONA_DEFAULTS, "vi", "parent")).toBe("Em nhắn anh/chị. Anh/chị xem giúp em.");
+    expect(fillPersona(t, PERSONA_DEFAULTS, "vi", "staff")).toBe("Em nhắn thầy cô. Thầy cô xem giúp em.");
+    expect(fillPersona(t, PERSONA_DEFAULTS, "vi", "parent")).toBe("Em nhắn gia đình. Gia đình xem giúp em.");
     expect(fillPersona(t, PERSONA_DEFAULTS, "vi", "student")).toBe("Thầy nhắn em. Em xem giúp thầy.");
     const p = { ...PERSONA_DEFAULTS, titles: { "u-lan": "cô" } };
     expect(fillPersona(t, p, "vi", "staff", "u-lan")).toBe("Em nhắn cô. Cô xem giúp em.");
