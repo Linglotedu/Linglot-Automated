@@ -104,10 +104,10 @@ describe("the bot around its channel and its AI", () => {
     expect(alertRows(t, "channel.takeover")).toEqual([{ level: "critical", n: 1 }]);
   });
 
-  it("runs the hourly AI check on an injected client that has one, once a key is stored", async () => {
+  it("runs the daily AI check on an injected client that has one, once a key is stored", async () => {
     tb = await createTestBot({ secrets: { AI_GEMINI_KEY: "khoa-thu" } });
     tb.ai.failWith(new Error("503"));
-    await tb.run(3 * 3_600_000);
+    await tb.run(25 * 3_600_000);
     expect(alertRows(tb, "ai.probe")).toEqual([{ level: "warn", n: 1 }]);
     expect(tb.ai.calls).toEqual([]);
   });

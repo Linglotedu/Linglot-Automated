@@ -143,6 +143,16 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     expect(week).toContain("- K12 (hạn 24/12): 4/5 đã nộp; chưa nộp: Phạm Minh Hiền");
   }, 120_000);
 
+  it("a chuyên môn scoped to one level does not see every class", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    const LEAD = "lead-b2";
+    t.bot.services.directory.grantRole(LEAD, "chuyen_mon", { classId: "B2" });
+    await dm(t, LEAD, "lớp nào đang chậm?");
+    await t.flush();
+    const all = textsTo(t, LEAD).join("\n");
+    expect(all).not.toMatch(/B1\.7|C1\.2/u);
+  }, 120_000);
+
   it("week.summary gives the management the week in a few lines", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
     await t.say(CONTROL, BQL, "tuần này ổn không?");

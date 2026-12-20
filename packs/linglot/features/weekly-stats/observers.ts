@@ -2,7 +2,7 @@ import { biText, cutOriginal, foldVi, type IncomingEvent, type Observer } from "
 import { correct } from "./actions.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { byPersonOf, FEATURE_ID, markByPerson, modeOf, POST_KEY_PREFIX, statsDay, statsTimes, statsWeekAt, type Ctx, type StatKind } from "./engine.js";
+import { byPersonOf, FEATURE_ID, markByPerson, modeOf, onPostSent, POST_KEY_PREFIX, statsDay, statsTimes, statsWeekAt, type Ctx, type StatKind } from "./engine.js";
 import type { WeeklyStatsSettings } from "./settings.js";
 import { DEFAULT_THRESHOLDS, matchStudent, type RosterName } from "../../src/matching.js";
 
@@ -226,6 +226,15 @@ export async function readNotes(ctx: Ctx): Promise<void> {
 }
 
 export const weeklyStatsObservers: Observer[] = [
+  {
+    // The table reached the main group: now the praise and stats.posted (never for a table that was dropped).
+    id: "stats-sent",
+    on: "send.done",
+    handle(c, e: { outboxId: string }) {
+      onPostSent(c as Ctx, e.outboxId);
+      return Promise.resolve();
+    },
+  },
   {
     id: "stats-late",
     on: "send.late",
