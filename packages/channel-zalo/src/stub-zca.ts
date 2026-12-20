@@ -1,3 +1,4 @@
+import { ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
 import type { ZcaApiLike, ZcaClientLike, ZcaFactory, ZcaGroupInfo } from "./zalo-channel.js";
 
@@ -22,6 +23,13 @@ export class StubZca {
   /** Names `getGroupMembersInfo` returns, by member ID. */
   memberProfiles: Record<string, { displayName?: string; zaloName?: string }> = {};
   sendImpl: ((content: unknown, threadId: string, type: number) => Promise<{ message: { msgId: number } | null; attachment?: { msgId: number }[] }>) | undefined;
+  /** Extensions Zalo refuses to carry (its `restricted_ext_file` setting). */
+  restrictedExt = ["exe", "bat", "cmd"];
+  /** The most files one message may carry (its `max_file` setting). */
+  maxFile = 20;
+  /** Replaces the upload step: a file upload really waits for an event on the socket, so tests hold or lose it here. */
+  uploadImpl: ((sources: { filename?: string }[]) => Promise<void>) | undefined;
+  readonly uploads: string[][] = [];
   reactImpl: (() => Promise<unknown>) | undefined;
   typingImpl: (() => Promise<unknown>) | undefined;
   /** What loginQR's callback does: emits these events in order, then resolves. */
@@ -50,8 +58,23 @@ export class StubZca {
         this.socketOpen = false;
       },
     },
+    // Like zca-js: checks the sources, then (for a file) waits for the socket's confirmation; nothing is posted yet.
+    uploadAttachment: async (...args: never[]) => {
+      const sources = (args[0] as { filename?: string }[] | undefined) ?? [];
+      if (sources.length > this.maxFile) throw new ZaloApiError(`Exceed maximum file of ${this.maxFile}`);
+      for (const s of sources) {
+        const ext = (s.filename ?? "").split(".").pop()?.toLowerCase() ?? "";
+        if (this.restrictedExt.includes(ext)) throw new ZaloApiError(`File extension "${ext}" is not allowed`);
+      }
+      this.uploads.push(sources.map((s) => s.filename ?? ""));
+      if (this.uploadImpl) await this.uploadImpl(sources);
+      return sources;
+    },
     sendMessage: async (content, threadId, type) => {
       this.calls.sendMessage.push([content, threadId, type]);
+      // Like zca-js: any attachment is uploaded through the api's own uploadAttachment before anything is posted.
+      const attachments = (content as { attachments?: unknown[] }).attachments;
+      if (attachments && attachments.length > 0) await (this.api.uploadAttachment as (a: unknown[], t: string, ty: number) => Promise<unknown>)(attachments, threadId, type ?? 0);
       const res = this.sendImpl ? await this.sendImpl(content, threadId, type ?? 0) : { message: { msgId: this.nextMsgId++ }, attachment: [] };
       if (this.echo && res.message) this.emit("message", this.echoOf(content, threadId, type ?? 0, res.message.msgId));
       // Like Zalo: every picture comes back as its own message of the account.

@@ -1,3 +1,5 @@
+import { copyFile, mkdir } from "node:fs/promises";
+import { basename, dirname, extname, join } from "node:path";
 import { biText, foldVi, isoWeekVn, vnDate, vnParts, APPROVE_WORDS, REJECT_WORDS, type Bi, type FeatureCtx, type FeatureDb, type IncomingEvent, type Mode } from "@linglot/core";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
@@ -175,6 +177,27 @@ function keepPhoto(ctx: Ctx, classId: string, week: string, seq: number, a: Inco
     .catch((err: unknown) => ctx.log.warn({ classId, week, err: err instanceof Error ? err.message : String(err) }, "a supplementary photo could not be saved"));
 }
 
+/**
+ * Saves the file on this machine now, like `keepPhoto`, and keeps its path. The media store names a file by its content,
+ * so the file is copied under its original name (what teachers and students see in Zalo) in a folder of its own.
+ */
+function keepFile(ctx: Ctx, classId: string, week: string, seq: number, a: IncomingEvent["attachments"][number]): void {
+  void ctx.media
+    .get(a)
+    .then(async (file) => {
+      const stored = extname(file.path);
+      let name = basename((a.name ?? "").replace(/\\/gu, "/")).replace(/[\u0000-\u001f<>:"|?*]/gu, "").trim();
+      if (name === "") name = `file${stored}`;
+      else if (extname(name) === "" && stored !== "" && stored !== ".bin") name += stored;
+      const dir = join(dirname(file.path), "named", file.sha256.slice(0, 16));
+      await mkdir(dir, { recursive: true });
+      const path = join(dir, name);
+      await copyFile(file.path, path);
+      ctx.db.prepare("UPDATE f_weekly_plan_material SET media_ref = ? WHERE class_id = ? AND iso_week = ? AND seq = ?").run(path, classId, week, seq);
+    })
+    .catch((err: unknown) => ctx.log.warn({ classId, week, err: err instanceof Error ? err.message : String(err) }, "a supplementary file could not be saved"));
+}
+
 function store(ctx: Ctx, w: Window, e: IncomingEvent, body: string, attachments: IncomingEvent["attachments"]): void {
   const { cls, week } = w;
   // A message already stored (a redelivery after a restart) adds nothing.
@@ -198,6 +221,7 @@ function store(ctx: Ctx, w: Window, e: IncomingEvent, body: string, attachments:
       const kind = a.kind === "photo" ? "photo" : "file";
       insert.run(cls.id, week, seq, kind, a.name ?? null, a.refId, e.msgId, at);
       if (kind === "photo") keepPhoto(ctx, cls.id, week, seq, a);
+      else keepFile(ctx, cls.id, week, seq, a);
     }
   })();
 }

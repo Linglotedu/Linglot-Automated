@@ -50,6 +50,8 @@ export type CommandOutcome = {
   /** For awaiting_confirmation: the open approval. */
   askId?: string;
   askCode?: string;
+  /** The threads the action wrote to itself while it ran (drafts in shadow mode do not count): whoever it already told needs no second message. */
+  sentTo?: string[];
 };
 
 export type BusDeps = {
@@ -349,18 +351,21 @@ export class CommandBus {
     correlationId: string,
   ): Promise<CommandOutcome> {
     let sends = 0;
+    const sentTo = new Set<string>();
     const ctx: ActionCtx = {
       mode, requester: cmd.requester, correlationId, reason: cmd.reason, log: this.deps.log,
       ...(cmd.confirmedBy && this.deps.ask?.approverOf?.(cmd.confirmedBy.askId) !== undefined ? { approvedBy: this.deps.ask.approverOf(cmd.confirmedBy.askId) as string } : {}),
-      send: (m, o) =>
-        this.deps.outbox.enqueue(m, {
+      send: (m, o) => {
+        if (mode !== "shadow") sentTo.add(m.threadId);
+        return this.deps.outbox.enqueue(m, {
           priority: o?.priority ?? 1,
           idempotencyKey: o?.idempotencyKey ?? `${key}#${sends++}`,
           ...(o?.deadline ? { deadline: o.deadline } : {}),
           feature: def.feature,
           correlationId,
           ...(mode === "shadow" ? { forceDraft: true } : {}),
-        }),
+        });
+      },
     };
     try {
       const result = await def.run(ctx, args);
@@ -372,7 +377,7 @@ export class CommandBus {
           .run(key, kind, JSON.stringify(result ?? null), this.deps.clock.now().toISOString());
       });
       write();
-      return this.finish(cmd, correlationId, "done", { result, ...(result?.messageVi ? { messageVi: result.messageVi } : {}), ...(result?.messageEn ? { messageEn: result.messageEn } : {}) });
+      return this.finish(cmd, correlationId, "done", { result, sentTo: [...sentTo], ...(result?.messageVi ? { messageVi: result.messageVi } : {}), ...(result?.messageEn ? { messageEn: result.messageEn } : {}) });
     } catch (err) {
       this.deps.log.error({ err, action: def.id }, "action failed");
       this.deleteRow(key, "pending");

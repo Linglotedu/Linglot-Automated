@@ -64,7 +64,6 @@ export const batchAction = defineAction({
     }
     const by = actx.approvedBy ?? a.gvId ?? "bql";
     const b = await approveNow(ctx, a.batchId, by, { acceptUnsure: false, round: a.round, reopen: true });
-    if (actx.approvedBy !== undefined) ctx.send({ threadId: actx.approvedBy, threadKind: "user", ...biText(b) }, { priority: 1, idempotencyKey: `${FEATURE_ID}:approved:${a.batchId}:${a.round}` });
     return biMessage(b);
   },
 });

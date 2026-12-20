@@ -1,4 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables } from "@linglot/core";
 import type { TestBot } from "@linglot/testkit/test-bot";
 import { asking, db, MAIN, dm, FEATURE, GV, material, photo, sentTo, startWeeklyPlan, toGv, until, calendar, classes, type Options } from "../../test/fixtures/weekly-plan-bot.js";
@@ -75,6 +76,15 @@ describe("weekly-plan: collecting supplementary work", () => {
     const lastId = (db(t).prepare("SELECT msg_id FROM f_weekly_plan_material ORDER BY seq DESC LIMIT 1").get() as { msg_id: string }).msg_id;
     await t.say(GV, GV, "Các em làm trước thứ 7 nhé", { threadKind: "user", msgId: lastId });
     expect(material(t)).toHaveLength(4);
+  }, 60_000);
+
+  it("a supplementary file is saved on this machine under its own name, so Sunday's post can send it", async () => {
+    const t = await start();
+    t.channel.addMedia("file-9", "pdf bytes", "application/pdf");
+    await until(t, 24, 21, 0);
+    await dm(t, GV, "", [{ kind: "file", refId: "file-9", name: "Đề tuần 3.pdf" }]);
+    await vi.waitFor(() => expect(material(t)[0]).toMatch(/^file:.*[\\/]Đề tuần 3\.pdf$/u));
+    expect(readFileSync((db(t).prepare("SELECT media_ref FROM f_weekly_plan_material").get() as { media_ref: string }).media_ref, "utf8")).toBe("pdf bytes");
   }, 60_000);
 
   it("only the class's GV, only in a direct message, only between the ask and the draft; approval words are not material", async () => {
