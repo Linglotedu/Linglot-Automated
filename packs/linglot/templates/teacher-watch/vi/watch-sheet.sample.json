@@ -1,0 +1,16 @@
+{
+  "teacher": "Cô (Thầy) Lan",
+  "Addr": {
+    "vi": "Thầy (cô)",
+    "en": "you"
+  },
+  "classId": "B2.2",
+  "day": {
+    "vi": "hôm qua",
+    "en": "yesterday"
+  },
+  "missing": {
+    "vi": "báo cáo (trang GV CHÍNH)",
+    "en": "the report (tab GV CHÍNH)"
+  }
+}

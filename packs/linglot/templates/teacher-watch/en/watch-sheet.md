@@ -1,0 +1,1 @@
+{{teacher}}, in the file of class {{classId}} {{me}} do not see {{missing}} of the lesson {{day}}. Could {{Addr}} fill it in, please?

@@ -1,10 +1,12 @@
 import { z } from "zod";
-import { biText, isoWeekVn, type Bi, type IncomingEvent, type Mode } from "@linglot/core";
-import { weekdayOf, type SessionRecord } from "../../src/domain/calendar.js";
+import type { Bi, IncomingEvent, Mode } from "@linglot/core";
+import type { SessionRecord, SessionReport } from "../../src/domain/calendar.js";
+import type { ClassRecord } from "../../src/domain/classes.js";
 import { looksLikeReport } from "../../src/domain/text.js";
-import { dueDatesFor } from "../../src/domain/weeks.js";
-import { ddmm, FEATURE_ID, hhmm, ledgerOf, modeOf, msgOf, staffClassOf, surelyReport, type Ctx } from "./engine.js";
-import { parseReport, reportHeadingOf, type ParsedReport } from "./report-parse.js";
+import {
+  addressOf, DAY_MS, dayWord, ddmm, FEATURE_ID, hhmm, ledgerOf, MIN, modeOf, msgOf, ownKey, staffClassOf, surelyReport, tell, textWithLinks, waitsForMorning, type Ctx,
+} from "./engine.js";
+import { parseReport, recordingUrlIn, reportHeadingOf, type ParsedReport, type ReportHeading } from "./report-parse.js";
 import type { WatchSettings } from "./settings.js";
 
 /** The fact BQL reads for a lesson report sent more than 3 hours after the lesson (Quy trình giáo viên 3; Điều 22). */
@@ -16,15 +18,16 @@ export const EXTRACT_PROMPT = "report-extract";
 const MIN_CONFIDENCE = 0.7;
 /** A report that names neither date nor lesson number belongs to the latest lesson that started at most this long before it. */
 const MATCH_WITHIN_MS = 24 * 3_600_000;
-/** A report that names its lesson's date or number may come this long after the lesson started (the late window is end + 24 h). */
-const NAMED_WITHIN_MS = 48 * 3_600_000;
-/** The late-report fact can still be recorded until this long after the lesson ends; past it the step is skipped. */
-const LATE_CLOSES_AFTER_MIN = 24 * 60;
-const MIN = 60_000;
-const DAY_MS = 86_400_000;
+/** A report that names its lesson's number may come this long after the lesson started. */
+const NUMBERED_WITHIN_MS = 48 * 3_600_000;
+/** A report that names its lesson's date may come this much later: a forgotten one, sent after the operations group was told. */
+const DATED_WITHIN_MS = 14 * DAY_MS;
+/** A first request about a report, or the late-report fact, is still made until this long after its time. */
+const CLOSES_AFTER_MIN = 24 * 60;
 
-export const reportNudgeKey = (sessionId: string): string => `report-nudge:${sessionId}`;
-export const reportLateKey = (sessionId: string): string => `report-late:${sessionId}`;
+const reportNudgeKey = (sessionId: string): string => `report-nudge:${sessionId}`;
+const reportLateKey = (sessionId: string): string => `report-late:${sessionId}`;
+const recordingKey = (sessionId: string): string => `recording:${sessionId}`;
 
 /** What the fast tier may fill in when the rules left lines unread. Values are the teacher's own words. */
 const aiReportSchema = z.object({
@@ -38,17 +41,6 @@ const aiReportSchema = z.object({
 });
 
 const FILLABLE = ["headcount", "content", "homework", "recordingUrl", "passcode", "nextLesson"] as const;
-
-/** The setting `weekly-plan.saturdayDeadline`; 23:59 while that feature is not loaded. */
-function saturdayDeadline(ctx: Ctx): string {
-  try {
-    return ctx.pack.settings.effective<{ saturdayDeadline: string }>("weekly-plan").saturdayDeadline;
-  } catch {
-    return "23:59";
-  }
-}
-
-const sessionNo = (s: SessionRecord): string => (s.n === undefined ? "?" : String(s.n));
 
 // --- the observer: a lesson report in a main group ------------------------------------------------------------------------
 
@@ -68,31 +60,68 @@ async function isReport(ctx: Ctx, text: string): Promise<boolean> {
 
 type Match = { session: SessionRecord; duplicate: boolean };
 
+const two = (n: number): string => String(n).padStart(2, "0");
+const headingDate = (h: ReportHeading): string | undefined => (h.day === undefined || h.month === undefined ? undefined : `${two(h.day)}/${two(h.month)}`);
+
+/** The stored report says the same as this text: a repost, not another lesson's report under an old heading. */
+function sameReport(r: SessionReport | undefined, text: string): boolean {
+  const f = (r?.fields ?? {}) as { content?: string; homework?: string };
+  const p = parseReport(text);
+  return f.content === p.content && f.homework === p.homework;
+}
+
 /**
- * The lesson a report is for, among the class's lessons that started before `at` and are not cancelled:
- * - the heading names a date ("21/12"): the lessons of that date within 48 hours, and none when there is no such lesson;
- * - else it names a lesson number that a lesson within 48 hours has: those lessons;
- * - else the lessons that started within 24 hours.
- * A lesson number then picks among lessons of the named date. Of what is left, the latest. When that lesson already has
- * a report the message is a repost or a correction (`duplicate`): it never goes to an earlier lesson.
+ * The lesson a report is for, among the class's lessons that started before `at` and are not cancelled: the one of the date its
+ * heading names; else the one with the number it names; else the latest of the last 24 hours. The heading may be wrong (a copied
+ * report whose date nobody changed): when it names no lesson of the class, or one whose report was another text, the report goes
+ * to the latest lesson of the last 24 hours and the teachers are asked about the heading. `duplicate`: that lesson has a report.
  */
-function sessionFor(ctx: Ctx, classId: string, text: string, at: Date): Match | undefined {
+function sessionFor(ctx: Ctx, cls: ClassRecord, text: string, at: Date): Match | undefined {
   const t = at.getTime();
-  const recent = ctx.pack.calendar.list(classId, new Date(t - NAMED_WITHIN_MS), new Date(t + 1), { status: ["planned", "held"] }).filter((s) => s.startAt.getTime() <= t);
+  const past = ctx.pack.calendar.list(cls.id, new Date(t - DATED_WITHIN_MS), new Date(t + 1), { status: ["planned", "held"] });
+  const within = (ms: number): SessionRecord[] => past.filter((s) => t - s.startAt.getTime() <= ms);
+  const reported = (s: SessionRecord): boolean => ctx.pack.calendar.reportOf(s.id) !== undefined;
+  const latest = within(MATCH_WITHIN_MS).at(-1);
   const h = reportHeadingOf(text);
-  let pool: SessionRecord[];
-  if (h.day !== undefined && h.month !== undefined) {
-    pool = recent.filter((s) => Number(s.date.slice(8, 10)) === h.day && Number(s.date.slice(5, 7)) === h.month);
-    const byN = pool.filter((s) => h.n !== undefined && s.n === h.n);
-    if (byN.length > 0) pool = byN;
-  } else if (h.n !== undefined && recent.some((s) => s.n === h.n)) {
-    pool = recent.filter((s) => s.n === h.n);
-  } else {
-    pool = recent.filter((s) => t - s.startAt.getTime() <= MATCH_WITHIN_MS);
+  const date = headingDate(h);
+  let named: SessionRecord | undefined;
+  if (date !== undefined) {
+    const ofDay = past.filter((s) => ddmm(s.startAt) === date);
+    named = ofDay.filter((s) => h.n !== undefined && s.n === h.n).at(-1) ?? ofDay.at(-1);
+  } else if (h.n !== undefined) named = within(NUMBERED_WITHIN_MS).filter((s) => s.n === h.n).at(-1);
+  else named = latest;
+  const oldHeading = (s: SessionRecord): boolean => latest !== undefined && s.id !== latest.id && reported(s) && !reported(latest) && !sameReport(ctx.pack.calendar.reportOf(s.id), text);
+  const session = named === undefined || oldHeading(named) ? latest : named;
+  return session === undefined ? undefined : { session, duplicate: reported(session) };
+}
+
+/**
+ * What the heading says against the calendar, when they differ. The number counts only for a class whose start date is known (else
+ * Vinh's own count is a guess), and not when the report before differed by as much: the teacher counts another way, and was asked.
+ */
+function headingProblem(ctx: Ctx, cls: ClassRecord, s: SessionRecord, h: ReportHeading): { wrote: Bi; found: Bi } | undefined {
+  const wrote: Bi[] = [];
+  const found: Bi[] = [];
+  const date = headingDate(h);
+  if (date !== undefined && date !== ddmm(s.startAt)) {
+    wrote.push({ vi: `ngày ${date}`, en: `the date ${date}` });
+    found.push({ vi: `ngày ${ddmm(s.startAt)}`, en: `the date ${ddmm(s.startAt)}` });
   }
-  const session = pool.at(-1);
-  if (!session) return undefined;
-  return { session, duplicate: ctx.pack.calendar.reportOf(session.id) !== undefined };
+  if (h.n !== undefined && s.n !== undefined && cls.startDate !== undefined && h.n !== s.n && !countsAnotherWay(ctx, s, h.n - s.n)) {
+    wrote.push({ vi: `buổi ${h.n}`, en: `lesson ${h.n}` });
+    found.push({ vi: `buổi ${s.n}`, en: `lesson ${s.n}` });
+  }
+  const join = (x: Bi[]): Bi => ({ vi: x.map((b) => b.vi).join(", "), en: x.map((b) => b.en).join(", ") });
+  return wrote.length === 0 ? undefined : { wrote: join(wrote), found: join(found) };
+}
+
+function countsAnotherWay(ctx: Ctx, s: SessionRecord, by: number): boolean {
+  const before = ctx.pack.calendar.list(s.classId, new Date(s.startAt.getTime() - 60 * DAY_MS), s.startAt, { status: ["held"] });
+  for (const p of before.reverse()) {
+    const n = (ctx.pack.calendar.reportOf(p.id)?.fields as { headingN?: number } | undefined)?.headingN;
+    if (n !== undefined) return p.n !== undefined && n - p.n === by;
+  }
+  return false;
 }
 
 /**
@@ -107,7 +136,7 @@ async function fillWithAi(ctx: Ctx, text: string, parsed: ParsedReport): Promise
   try {
     a = await ctx.ai.extract(aiReportSchema, { text, system: `Thiếu / missing: ${missing.join(", ")}` }, { tier: "fast", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
   } catch (err) {
-    ctx.log.warn({ err: msgOf(err) }, "lesson report lines not read by the AI; they are asked of the GV");
+    ctx.log.warn({ err: msgOf(err) }, "lesson report lines not read by the AI; they stay unread");
     return parsed;
   }
   const out: ParsedReport = { ...parsed };
@@ -124,42 +153,58 @@ async function fillWithAi(ctx: Ctx, text: string, parsed: ParsedReport): Promise
 }
 
 /**
- * A lesson report from a staff member of the class in its main group: stored for the lesson it names (or the latest one),
- * the session marked held, the Workbook (named, or pages attached) made an assignment, and one DM to the GV listing
- * whatever is missing. A report after the late mark is a fact for BQL (or adds its time to the fact already there).
- * Recorded in every mode but off; in shadow the DM is a draft and the fact is marked shadow.
+ * A message of a staff member in the class's main group after a lesson: its report, or its recording link sent apart. A report is
+ * stored for its lesson and the lesson marked held; a heading that does not fit the calendar is asked about at once, a missing
+ * recording a few minutes later (`reportTick`). A report after the late mark is a fact for the management. Recorded in every mode but
+ * off; in shadow the messages are drafts and the fact is marked shadow.
  */
 export async function onReportMessage(ctx: Ctx, e: IncomingEvent): Promise<void> {
   const mode = modeOf(ctx);
-  if (mode === "off" || !e.text) return;
-  const r = looksLikeReport(e.text);
-  if (r.score < 2 && r.sections[0] !== "heading") return;
+  if (mode === "off") return;
+  const text = e.text ?? "";
+  const r = looksLikeReport(text);
+  const maybeReport = r.score >= 2 || r.sections[0] === "heading";
+  const url = recordingUrlIn(textWithLinks(e));
+  if (!maybeReport && url === undefined) return;
   const cls = staffClassOf(ctx, e);
   if (!cls) return;
+  if (maybeReport && (await reportMessage(ctx, e, cls, text, mode))) return;
+  if (url !== undefined) recordingApart(ctx, cls, url, e.at);
+}
+
+/** True when the message is a lesson's report (new or sent again). */
+async function reportMessage(ctx: Ctx, e: IncomingEvent, cls: ClassRecord, text: string, mode: Mode): Promise<boolean> {
   const at = e.at;
-  const match = sessionFor(ctx, cls.id, e.text, at);
+  const match = sessionFor(ctx, cls, text, at);
   if (!match) {
-    if (surelyReport(e.text)) ctx.log.info({ classId: cls.id, msgId: e.msgId }, "lesson report matched no lesson of the class (none of the date it names, or none in the last 24 hours)");
-    return;
-  }
-  if (match.duplicate) {
-    // A repost or a correction: the first report stays; nothing is stored for another lesson.
-    if (surelyReport(e.text)) ctx.log.info({ classId: cls.id, sessionId: match.session.id, msgId: e.msgId }, "lesson report for a lesson that already has one; the first is kept");
-    return;
+    if (surelyReport(text)) ctx.log.info({ classId: cls.id, msgId: e.msgId }, "lesson report matched no lesson of the class (none of the date it names, and none in the last 24 hours)");
+    return false;
   }
   const session = match.session;
-  if (!(await isReport(ctx, e.text))) return;
+  const heading = reportHeadingOf(text);
+  if (match.duplicate) {
+    if (!surelyReport(text)) return false;
+    // Sent again, perhaps corrected: the first report stays, but what it lacked may be here now.
+    ctx.log.info({ classId: cls.id, sessionId: session.id, msgId: e.msgId }, "lesson report for a lesson that already has one; the first is kept");
+    const url = recordingOf(parseReport(text));
+    if (url !== undefined) recorded(ctx, session, url);
+    if (headingProblem(ctx, cls, session, heading) === undefined) ctx.pack.teacherTasks.done(ownKey("heading", cls.id, session.id));
+    return true;
+  }
+  if (!(await isReport(ctx, text))) return false;
 
-  const parsed = await fillWithAi(ctx, e.text, parseReport(e.text));
-  const workbook = parsed.workbookNamed || e.attachments.length > 0;
+  const parsed = await fillWithAi(ctx, text, parseReport(text));
+  const recordingUrl = recordingOf(parsed);
+  const problem = headingProblem(ctx, cls, session, heading);
   const fields = {
     ...(parsed.headcount ? { headcount: parsed.headcount } : {}),
     ...(parsed.content === undefined ? {} : { content: parsed.content }),
     ...(parsed.homework === undefined ? {} : { homework: parsed.homework }),
-    ...(parsed.recordingUrl === undefined ? {} : { recordingUrl: parsed.recordingUrl }),
+    ...(recordingUrl === undefined ? {} : { recordingUrl }),
     ...(parsed.passcode === undefined ? {} : { passcode: parsed.passcode }),
     ...(parsed.nextLesson === undefined ? {} : { nextLesson: parsed.nextLesson }),
-    workbook,
+    ...(heading.n === undefined ? {} : { headingN: heading.n }),
+    workbook: parsed.workbookNamed || e.attachments.length > 0,
     attachments: e.attachments.length,
   };
   const added = ctx.pack.calendar.recordReport(session.id, {
@@ -169,29 +214,52 @@ export async function onReportMessage(ctx: Ctx, e: IncomingEvent): Promise<void>
     ratings: parsed.ratings,
     absentees: parsed.absentees,
     unparsed: parsed.unparsed,
-    ...(parsed.recordingUrl === undefined ? {} : { recordingUrl: parsed.recordingUrl }),
+    ...(recordingUrl === undefined ? {} : { recordingUrl }),
   });
-  if (!added) return;
+  if (!added) return true;
 
   const set = ctx.settings.get<WatchSettings>(cls.id);
   const lateAt = session.endAt.getTime() + set.reportLateAfterMin * MIN;
   const ledger = ledgerOf(ctx);
   ledger.markByPerson(reportNudgeKey(session.id), e.senderId, at);
+  ctx.pack.teacherTasks.done(ownKey("report", cls.id, session.id));
   const gv = ctx.pack.people.gvOf(cls.id);
   if (at.getTime() <= lateAt) ledger.markByPerson(reportLateKey(session.id), e.senderId, at);
   else if (gv !== undefined) lateReport(ctx, session, gv, at, mode);
 
-  try {
-    if (workbook) addWorkbook(ctx, session);
-  } catch (err) {
-    ctx.log.error({ sessionId: session.id, err: msgOf(err) }, "workbook assignment not added");
-  }
-  try {
-    askForMissing(ctx, session, gv ?? e.senderId, parsed, workbook);
-  } catch (err) {
-    ctx.log.error({ sessionId: session.id, err: msgOf(err) }, "missing-items DM not sent");
+  if (problem) {
+    try {
+      const date = ddmm(session.startAt);
+      tell(ctx, {
+        key: ownKey("heading", cls.id, session.id),
+        classId: cls.id,
+        text: ctx.templates.both("watch-report-heading", { ...addressOf(ctx, gv), classId: cls.id, ...problem }),
+        task: { text: { vi: `xem lại ngày và số buổi trong báo cáo buổi học ngày ${date} lớp ${cls.id}`, en: `check the date and lesson number in class ${cls.id}'s report of ${date}` } },
+      });
+    } catch (err) {
+      ctx.log.error({ sessionId: session.id, err: msgOf(err) }, "question about the report's heading not sent");
+    }
   }
   ctx.pack.emit("report.received", { sessionId: session.id, classId: cls.id, by: e.senderId, at });
+  return true;
+}
+
+/** The recording link of a report: in its own section, or on a line no section claims (often the last one). */
+const recordingOf = (p: ParsedReport): string | undefined => p.recordingUrl ?? p.unparsed.map((l) => recordingUrlIn(l)).find((u) => u !== undefined);
+
+/** A recording link in a message of its own, before or after the report: it belongs to the latest lesson of the last 48 hours without one. */
+function recordingApart(ctx: Ctx, cls: ClassRecord, url: string, at: Date): void {
+  const t = at.getTime();
+  const session = ctx.pack.calendar
+    .list(cls.id, new Date(t - NUMBERED_WITHIN_MS), new Date(t + 1), { status: ["planned", "held"] })
+    .filter((s) => s.recordingUrl === undefined)
+    .at(-1);
+  if (session) recorded(ctx, session, url);
+}
+
+function recorded(ctx: Ctx, s: SessionRecord, url: string): void {
+  ctx.pack.calendar.setRecording(s.id, url);
+  ctx.pack.teacherTasks.done(ownKey("recording", s.classId, s.id));
 }
 
 function lateReport(ctx: Ctx, s: SessionRecord, gv: string, at: Date, mode: Mode): void {
@@ -208,48 +276,27 @@ function lateReport(ctx: Ctx, s: SessionRecord, gv: string, at: Date, mode: Mode
   });
 }
 
-/** GV-4: the Workbook of the lesson, due per feature architecture §2.2, in the ISO week of its due date. */
-function addWorkbook(ctx: Ctx, s: SessionRecord): void {
-  const dueAt = dueDatesFor({ date: s.date, weekday: weekdayOf(s.date) }, saturdayDeadline(ctx)).workbook;
-  ctx.pack.weeks.addAssignment({ classId: s.classId, isoWeek: isoWeekVn(dueAt), kind: "workbook", title: `Workbook buổi ${sessionNo(s)} (${ddmm(s.startAt)})`, dueAt, sessionId: s.id });
-}
-
-/** One DM listing everything missing from the report (decision 11); nothing when nothing is missing. */
-function askForMissing(ctx: Ctx, s: SessionRecord, to: string, p: ParsedReport, workbook: boolean): void {
-  const items: Bi[] = [];
-  if (p.recordingUrl === undefined) items.push({ vi: "Link record của buổi học", en: "The recording link of the lesson" });
-  if (!workbook) {
-    items.push({ vi: "Bài tập Workbook (ảnh chụp bài, hoặc ghi rõ phần Workbook đã giao trong báo cáo)", en: "The Workbook exercise (photos of the pages, or the Workbook pages named in the report)" });
-  }
-  for (const line of p.unparsed) items.push({ vi: `Dòng Linglot chưa đọc được: “${line}”`, en: `A line Linglot could not read: “${line}”` });
-  if (items.length === 0) return;
-  const b = ctx.templates.both("watch-report-missing", { classId: s.classId, n: sessionNo(s), date: ddmm(s.startAt), items });
-  ctx.send({ threadId: to, threadKind: "user", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:report-missing:${s.classId}:${s.id}`, priority: 2 });
-}
-
-// --- the tick: end + 2 h nudge, end + 3 h fact ------------------------------------------------------------------------------
+// --- the tick: no report after 1 h, the late fact at 3 h, no recording 5 min after the report -------------------------------
 
 /**
- * Once a minute: for every lesson of the last three days still without a report, the DM to the GV at end + 2 h and
- * the fact for BQL at end + 3 h. Cancelled and superseded lessons are not in the list.
+ * Once a minute, for the lessons of the last three days: the request for a missing report at end + 1 h, the fact for the management
+ * at end + 3 h, and the request for a missing recording. Cancelled and superseded lessons are not in the list.
  */
 export function reportTick(ctx: Ctx): void {
   const mode = modeOf(ctx);
   if (mode === "off") return;
   const now = ctx.clock.now();
-  const seen = new Set<string>();
   for (let back = 2; back >= 0; back--) {
-    const day = new Date(now.getTime() - back * DAY_MS);
-    for (const s of ctx.pack.calendar.today(day)) {
-      if (seen.has(s.id) || s.status !== "planned") continue;
-      seen.add(s.id);
-      if (s.endAt.getTime() > now.getTime()) continue;
-      const cls = ctx.pack.classes.get(s.classId);
-      if (!cls || cls.status !== "active") continue;
+    for (const s of ctx.pack.calendar.today(new Date(now.getTime() - back * DAY_MS))) {
+      if (ctx.pack.classes.get(s.classId)?.status !== "active") continue;
       const set = ctx.settings.get<WatchSettings>(s.classId);
       try {
-        reportNudge(ctx, s, set, now);
-        reportLate(ctx, s, set, now, mode);
+        if (s.status === "held") recordingNudge(ctx, s, set, now);
+        // A lesson put on the calendar after it was over (a class set up mid-week) was never asked about at its time.
+        else if (s.endAt.getTime() <= now.getTime() && s.createdAt.getTime() < s.endAt.getTime()) {
+          reportNudge(ctx, s, set, now);
+          reportLate(ctx, s, set, now, mode);
+        }
       } catch (err) {
         ctx.log.error({ sessionId: s.id, err: msgOf(err) }, "teacher-watch report step failed");
       }
@@ -257,32 +304,41 @@ export function reportTick(ctx: Ctx): void {
   }
 }
 
-function reportNudge(ctx: Ctx, s: SessionRecord, set: WatchSettings, now: Date): void {
+/** One request to the class's teachers about a lesson, once, with its task; held until the morning when it comes late at night. */
+function request(ctx: Ctx, s: SessionRecord, o: { step: string; dueAt: Date; what: "report" | "recording"; template: string; task: Bi }, set: WatchSettings, now: Date): void {
+  if (now.getTime() < o.dueAt.getTime() || waitsForMorning(now, o.dueAt, set)) return;
   const ledger = ledgerOf(ctx);
-  const key = reportNudgeKey(s.id);
-  const end = s.endAt.getTime();
-  const dueAt = end + set.reportNudgeAfterMin * MIN;
-  // The DM is useful until the report counts as late; a setting that puts the late mark first still leaves it a minute.
-  const until = Math.max(end + set.reportLateAfterMin * MIN, dueAt + MIN);
-  if (ledger.claim(key, { dueAt: new Date(dueAt), until: new Date(until), now }) !== "run") return;
-  const report = ctx.pack.calendar.reportOf(s.id);
-  if (report) {
-    ledger.markByPerson(key, "report", report.receivedAt);
-    return;
-  }
-  const gv = ctx.pack.people.gvOf(s.classId);
-  if (gv === undefined) {
-    ledger.finish(key, "failed", "the class has no GV");
-    return;
-  }
+  if (ledger.claim(o.step, { dueAt: o.dueAt, until: new Date(o.dueAt.getTime() + CLOSES_AFTER_MIN * MIN), now }) !== "run") return;
   try {
-    const b = ctx.templates.both("watch-report-nudge", { classId: s.classId, n: sessionNo(s), date: ddmm(s.startAt), time: hhmm(s.startAt) });
-    ctx.send({ threadId: gv, threadKind: "user", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:report-nudge:${s.classId}:${s.id}`, priority: 2, deadline: new Date(until) });
-    ledger.finish(key, "done");
+    tell(ctx, {
+      key: ownKey(o.what, s.classId, s.id),
+      classId: s.classId,
+      text: ctx.templates.both(o.template, { ...addressOf(ctx, ctx.pack.people.gvOf(s.classId)), classId: s.classId, day: dayWord(s.startAt, now) }),
+      task: { text: o.task },
+    });
+    ledger.finish(o.step, "done");
   } catch (err) {
-    ledger.finish(key, "failed", msgOf(err));
+    ledger.finish(o.step, "failed", msgOf(err));
     throw err;
   }
+}
+
+function reportNudge(ctx: Ctx, s: SessionRecord, set: WatchSettings, now: Date): void {
+  // Without one confirmed main group Vinh sees no reports: he does not say one is missing.
+  if (!ctx.pack.classes.mainGroupOf(s.classId).ok) return;
+  const date = ddmm(s.startAt);
+  const task = { vi: `gửi báo cáo buổi học ngày ${date} lớp ${s.classId} lên nhóm chính`, en: `post the report of class ${s.classId}'s lesson of ${date} in the main group` };
+  request(ctx, s, { step: reportNudgeKey(s.id), dueAt: new Date(s.endAt.getTime() + set.reportNudgeAfterMin * MIN), what: "report", template: "watch-report-nudge", task }, set, now);
+}
+
+function recordingNudge(ctx: Ctx, s: SessionRecord, set: WatchSettings, now: Date): void {
+  if (s.reportAt === undefined || s.recordingUrl !== undefined) return;
+  const dueAt = new Date(s.reportAt.getTime() + set.recordingWaitMin * MIN);
+  // A report from before this was watched for is left alone.
+  if (now.getTime() >= dueAt.getTime() + CLOSES_AFTER_MIN * MIN) return;
+  const date = ddmm(s.startAt);
+  const task = { vi: `bổ sung link record buổi học ngày ${date} lớp ${s.classId}`, en: `add the recording link of class ${s.classId}'s lesson of ${date}` };
+  request(ctx, s, { step: recordingKey(s.id), dueAt, what: "recording", template: "watch-recording", task }, set, now);
 }
 
 function reportLate(ctx: Ctx, s: SessionRecord, set: WatchSettings, now: Date, mode: Mode): void {
@@ -290,7 +346,7 @@ function reportLate(ctx: Ctx, s: SessionRecord, set: WatchSettings, now: Date, m
   const key = reportLateKey(s.id);
   const end = s.endAt.getTime();
   const dueAt = new Date(end + set.reportLateAfterMin * MIN);
-  const until = new Date(Math.max(end + LATE_CLOSES_AFTER_MIN * MIN, dueAt.getTime() + MIN));
+  const until = new Date(Math.max(end + CLOSES_AFTER_MIN * MIN, dueAt.getTime() + MIN));
   if (ledger.claim(key, { dueAt, until, now }) !== "run") return;
   const report = ctx.pack.calendar.reportOf(s.id);
   if (report) {
@@ -300,8 +356,8 @@ function reportLate(ctx: Ctx, s: SessionRecord, set: WatchSettings, now: Date, m
     return;
   }
   const gv = ctx.pack.people.gvOf(s.classId);
-  if (gv === undefined) {
-    ledger.finish(key, "failed", "the class has no GV");
+  if (gv === undefined || !ctx.pack.classes.mainGroupOf(s.classId).ok) {
+    ledger.finish(key, "failed", "the class has no GV, or no main group where a report would be seen");
     return;
   }
   ctx.pack.lapses.observe({
