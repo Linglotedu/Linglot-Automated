@@ -26,8 +26,6 @@ const MONDAY = vnDate(2026, 12, 21, 0, 0);
 export const t7: PilotPart = {
   task: "T7",
   modes: { "weekly-stats": "auto", "friday-progress": "auto" },
-  // The operations group answers T1's own question at 09:00; the table comes after it, so a bare "duyệt" there means one thing.
-  settings: { "weekly-stats.draftAt": "09:30" },
   steps: [
     {
       at: "Mon 08:30",
@@ -53,10 +51,10 @@ export const t7: PilotPart = {
     {
       at: "Mon 09:50",
       async do(w) {
-        const at = vnDate(2026, 12, 21, 9, 30);
+        const at = vnDate(2026, 12, 21, 9, 0);
         const [teachers, control] = [tables(w, TEACHERS, at), tables(w, CONTROL, at)];
         const shown = (list: { text: string; images: number }[]): boolean => list.some((x) => x.images > 0) && list.some((x) => x.text.includes("Một người trả lời “duyệt” là được"));
-        w.check("9h30 thứ 2: ảnh bảng thống kê kèm lời nhận xét gửi nhóm giáo viên và nhóm vận hành để duyệt", shown(teachers) && shown(control), `${teachers.length} / ${control.length} tin`);
+        w.check("9h thứ 2: ảnh bảng thống kê kèm lời nhận xét gửi nhóm giáo viên và nhóm vận hành để duyệt", shown(teachers) && shown(control), `${teachers.length} / ${control.length} tin`);
         w.check("Chưa duyệt thì chưa đăng gì lên nhóm chính", tables(w, MAIN, MONDAY).length === 0);
         await w.t.say(TEACHERS, GV, "duyệt");
         await w.t.flush();

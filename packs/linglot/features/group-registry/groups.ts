@@ -130,6 +130,18 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
       return { vi: `Có ${hits.length} nhóm cùng tên “${o.name}” nên {{me}} chưa dám thêm. {{You}} đổi tên cho khác nhau giúp {{me}} nhé.`, en: `${hits.length} groups are called “${o.name}”, so I added none. Please give them different names.` };
     }
     const rec = recognizeGroup(only.name, namesOf(ctx));
+    // The centre-wide staff group (GV LINGLOT ONLINE) belongs to no class: a person's word is what lets Vinh read it. The send gate
+    // never lets anything be written there, confirmed or not.
+    if (rec.kind === "staff" || (only.kind === "staff" && only.classId === undefined)) {
+      if (!(only.confirmed && only.kind === "staff")) {
+        ctx.directory.classifyGroup(only.zaloId, { kind: "staff", confidence: 1, evidence: person(by, ctx.clock.now(), "xác nhận nhóm giáo viên chung") });
+        ctx.pack.groupClassified({ groupId: only.zaloId, kind: "staff" });
+      }
+      return {
+        vi: `Dạ {{me}} ghi nhận nhóm “${only.name}” là nhóm giáo viên chung của trung tâm ạ. {{Me}} chỉ đọc tin báo học sinh vắng, vào muộn trong đó, không bao giờ nhắn vào nhóm.`,
+        en: `Done: “${only.name}” is the centre-wide staff group. I only read the absence and lateness lines in it and never write there.`,
+      };
+    }
     classId = rec.classId ?? only.classId;
     if (classId === undefined) {
       return {

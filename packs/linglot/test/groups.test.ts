@@ -72,6 +72,17 @@ describe("the groups of a class", () => {
     expect(post(t, ONLINE, "x").refused).toBe("read-only");
   });
 
+  it("GV LINGLOT ONLINE is confirmed by name, so it is read, and still never written to", async () => {
+    const t = await start();
+    expect(t.bot.services.directory.group(ONLINE)?.confirmed).toBe(false);
+    const said = await say(t, COORDINATOR, "thêm nhóm GV LINGLOT ONLINE");
+    expect(said).toContain("nhóm giáo viên chung");
+    const g = t.bot.services.directory.group(ONLINE);
+    expect([g?.kind, g?.confirmed, g?.classId]).toEqual(["staff", true, undefined]);
+    expect(post(t, ONLINE, "x").refused).toBe("read-only");
+    expect(await say(t, COORDINATOR, "thêm nhóm GV LINGLOT ONLINE")).toContain("nhóm giáo viên chung");
+  });
+
   it("stop at once when one is removed: what was queued there is cancelled, and it can be added back", async () => {
     const t = await start();
     await say(t, COORDINATOR, "thêm nhóm lớp B1.9");

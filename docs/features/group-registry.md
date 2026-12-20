@@ -35,6 +35,7 @@ Lệnh (không phân biệt hoa thường, dấu): "đồng bộ nhóm", "nhóm 
 | "thêm nhóm lớp B1.9" | Xác nhận nhóm chính, nhóm "GV B1.9" và các nhóm riêng khớp chắc với danh sách lớp; nhóm nào chưa chắc thì hỏi tên |
 | "thêm nhóm B1.9 Nguyễn An" / "bỏ nhóm B1.9 Nguyễn An" | Một nhóm. Bỏ nhóm thì tin đang chờ gửi vào đó cũng bị hủy; thêm lại được |
 | "nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9" | Nhóm có tên không theo mẫu |
+| "thêm nhóm GV LINGLOT ONLINE" | Xác nhận nhóm giáo viên chung của trung tâm: Vinh đọc tin báo vắng, muộn trong đó (tính năng "Nhắc học sinh vắng, vào muộn"), không bao giờ nhắn vào |
 | "đã trao đổi với nhà Minh, An lớp B1.9", "đã trao đổi với cả lớp B1.9" | Bật Vinh trong nhóm riêng của các nhà đó: "Dạ vâng ạ, từ giờ em nhắn trong nhóm riêng của nhà … lớp B1.9." |
 | "ngừng nhắn nhà Minh lớp B1.9" | Tắt lại |
 

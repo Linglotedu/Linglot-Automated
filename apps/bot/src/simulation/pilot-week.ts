@@ -12,6 +12,7 @@ import { t6 } from "./pilot/t6.js";
 import { t7 } from "./pilot/t7.js";
 import { t8 } from "./pilot/t8.js";
 import { t9 } from "./pilot/t9.js";
+import { t10 } from "./pilot/t10.js";
 import { CLASS, CONTROL, COORDINATOR, MAIN, MEMBERS, OWNER, STAFF_GROUP, STUDENTS, TEACHERS, fileSheets, type ClassFile, type PilotPart, type PilotWorld } from "./pilot/world.js";
 
 /*
@@ -20,7 +21,7 @@ import { CLASS, CONTROL, COORDINATOR, MAIN, MEMBERS, OWNER, STAFF_GROUP, STUDENT
  */
 
 const MONDAY = vnDate(2026, 12, 21);
-export const PILOT_PARTS: PilotPart[] = [t1, t2, t3, t4, t5, t6, t7, t8, t9];
+export const PILOT_PARTS: PilotPart[] = [t1, t2, t3, t4, t5, t6, t7, t8, t9, t10];
 
 export type PilotReport = { checks: (DayCheck & { task: string })[]; sent: number; familySent: number; simulationOnlyVi: string[]; ok: boolean };
 
