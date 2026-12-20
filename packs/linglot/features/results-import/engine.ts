@@ -32,12 +32,11 @@ const settingsOf = (ctx: Ctx): ResultsImportSettings => ctx.settings.get<Results
 const SENDER_ROLES = new Set(["admin", "bql", "owner", "staff", "chuyen_mon", "gv", "ta"]);
 export const maySend = (ctx: Ctx, zaloId: string): boolean => ctx.directory.rolesOf(zaloId).some((r) => SENDER_ROLES.has(r.role));
 
-/** Centre-wide roles may import for any class; a teacher, assistant or class-bound role only for a class they teach or were granted. */
+/** A role with no class scope is centre-wide; one with a class (or a level, "B1") covers only that class. A teacher or assistant of the class is covered too. */
 export function maySendFor(ctx: Ctx, zaloId: string, classId: string): boolean {
-  const roles = ctx.directory.rolesOf(zaloId);
-  if (roles.some((r) => ["admin", "bql", "owner", "staff"].includes(r.role) || (r.role === "chuyen_mon" && r.classId === undefined))) return true;
   const cls = ctx.pack.classes.get(classId);
-  return cls?.gvId === zaloId || cls?.ta === zaloId || roles.some((r) => r.classId === classId && SENDER_ROLES.has(r.role));
+  if (cls?.gvId === zaloId || cls?.ta === zaloId) return true;
+  return ctx.directory.rolesOf(zaloId).some((r) => SENDER_ROLES.has(r.role) && (r.classId === undefined ? !["gv", "ta"].includes(r.role) : r.classId === classId || classId.startsWith(`${r.classId}.`)));
 }
 
 // --- names and dates -------------------------------------------------------------------------------------------------------------

@@ -326,6 +326,11 @@ describe("results-import: files and pictures", () => {
     await send(t, "u-gv-hoa", `K12 ${OTHER_CLASS}\nHọ tên;Kết quả\nHồ Thảo Vy;19/20`);
     expect(scoresOf(t, OTHER_CLASS)).toEqual([]);
     expect(reports(t)[0]).toContain(`không có quyền gửi kết quả của lớp ${OTHER_CLASS}`);
+    // A management role bound to one class covers that class only.
+    t.bot.services.directory.grantRole("u-bql-lop", "bql", { classId: CLASS });
+    await send(t, "u-bql-lop", `K12 ${OTHER_CLASS}\nHọ tên;Kết quả\nHồ Thảo Vy;19/20`);
+    expect(scoresOf(t, OTHER_CLASS)).toEqual([]);
+    expect(reports(t)[1]).toContain("không có quyền");
     await send(t, OWNER, `K12 ${OTHER_CLASS}\nHọ tên;Kết quả\nHồ Thảo Vy;19/20`);
     expect(scoresOf(t, OTHER_CLASS)).toHaveLength(1);
   });
