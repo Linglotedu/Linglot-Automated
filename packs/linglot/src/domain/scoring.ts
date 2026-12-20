@@ -126,12 +126,13 @@ export function matchesKey(answer: string, accepted: readonly string[], o: { str
 
 /**
  * The score of graded items: 10 × right ÷ (right + wrong), rounded to a quarter. Unsure and excluded items are left out,
- * so an unsure item never lowers the score. `graded` is right + wrong; with none graded the score is 0.
+ * so an unsure item never lowers the score. `graded` is right + wrong. With none graded there is no score (`undefined`,
+ * never 0): work nobody could grade is never given a number.
  */
-export function scoreOf(items: readonly Graded[]): { score: number; right: number; graded: number } {
+export function scoreOf(items: readonly Graded[]): { score: number | undefined; right: number; graded: number } {
   const right = items.filter((i) => i.verdict === "right").length;
   const graded = right + items.filter((i) => i.verdict === "wrong").length;
-  return { score: graded === 0 ? 0 : roundQuarter((10 * right) / graded), right, graded };
+  return { score: graded === 0 ? undefined : roundQuarter((10 * right) / graded), right, graded };
 }
 
 const labelKey = (exercise: string, item: string): string => `${normalizeLabel(exercise)}\u0000${normalizeLabel(item)}`;
@@ -145,7 +146,7 @@ export function scoreItems(
   key: Pick<AnswerKey, "items">,
   answers: readonly ExtractedAnswer[],
   o: { strictSpelling: boolean; unsureBelow?: number },
-): { items: Graded[]; score: number; right: number; graded: number } {
+): { items: Graded[]; score: number | undefined; right: number; graded: number } {
   const unsureBelow = o.unsureBelow ?? UNSURE_BELOW;
   const read = new Map<string, ExtractedAnswer>();
   for (const a of answers) {

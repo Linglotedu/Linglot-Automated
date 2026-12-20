@@ -86,8 +86,13 @@ describe("scoreItems", () => {
     expect(r.items[0]).toEqual({ exercise: "Bài 2", item: "Câu 3", answer: "Had gone", verdict: "right", key: "went", box, confidence: 0.9 });
   });
 
-  it("scores nothing graded as 0 with graded 0", () => {
-    const items: Graded[] = [{ exercise: "1", item: "1", answer: "", verdict: "unsure" }];
-    expect(scoreOf(items)).toEqual({ score: 0, right: 0, graded: 0 });
+  it("gives no score, never 0, when nothing is graded", () => {
+    const items: Graded[] = [
+      { exercise: "1", item: "1", answer: "", verdict: "unsure" },
+      { exercise: "1", item: "2", answer: "", verdict: "excluded" },
+    ];
+    expect(scoreOf(items)).toEqual({ score: undefined, right: 0, graded: 0 });
+    // A page the reader could not read at all.
+    expect(scoreItems(keyOf(3), [], strict)).toMatchObject({ score: undefined, graded: 0 });
   });
 });

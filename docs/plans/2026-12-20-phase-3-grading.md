@@ -219,7 +219,10 @@ a fix of a draft edits it in place, a fix of an approved key is a new approved v
 { acceptUnsure })`: "ok hết" turns each unsure item into the bot's reading (`guess`), and one never read is left out of
 the score. A comment change is not a disagreement; a GV's own score is (kind `score`). `scoreItems` also takes
 `unsureBelow` (default 0.8). Books: the class's entry in `answer-keys.books`, then the GV's answer (`books.set`), then
-the level's entry.
+the level's entry. With no item graded (every item unsure or excluded) there is no score: `score` is
+`undefined` (NULL in the table), never 0. `approve` refuses such a grading with `{ ok: false, reason: "ungraded",
+gradingIds }` even under "ok hết", until the GV marks an item or gives a score; `markReturned` refuses a grading with no
+score, so the return and comment steps hold it for the GV.
 
 **Key tests:** 17 right of 20 → 8.5; 7 of 9 → 7.75; unsure items never lower the score; "Went." matches "went";
 "wnet" is wrong; a key fix makes a new version and old gradings keep theirs; `formatScore(8.5, "vi")` is "8,5".

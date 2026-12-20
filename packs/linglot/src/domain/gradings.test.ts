@@ -91,6 +91,32 @@ describe("GradingStore", () => {
     expect(gradings.disagreements({ since: new Date(0) })).toEqual([]);
   });
 
+  it("never approves or returns a page nobody could read with an invented 0, even under 'ok hết'", () => {
+    const g = gradings.draft(grade(key, MINH));
+    // Nothing on this page was read: no score, not 0.
+    const unread = gradings.draft(grade(key, [], { submissionId: "sub-an-1", studentId: "st-an" }));
+    expect(unread.score).toBeUndefined();
+    expect(unread.botScore).toBeUndefined();
+    expect(gradings.approve(g.batchId, "gv-lan", { acceptUnsure: true })).toEqual({ ok: false, reason: "ungraded", gradingIds: [unread.id] });
+    expect(gradings.get(g.id)?.state).toBe("draft");
+    expect(gradings.get(unread.id)).toMatchObject({ state: "draft", unsure: 4 });
+    expect(t.emitted.filter((e) => e.name === "batch.approved")).toEqual([]);
+    // The GV marks one item: the batch goes through, scored on what was graded.
+    gradings.correct(unread.id, { kind: "item", exercise: "1", item: "1", verdict: "right" }, "gv-lan");
+    expect(gradings.disagreements({ since: new Date(0) })[0]).not.toHaveProperty("scoreDelta");
+    expect(gradings.approve(g.batchId, "gv-lan", { acceptUnsure: true }).ok).toBe(true);
+    expect(gradings.get(unread.id)).toMatchObject({ state: "approved", score: 10 });
+  });
+
+  it("holds an approved grading with no score instead of returning it", () => {
+    const g = gradings.draft(grade(key, [read("1", "went"), read("2", "saw"), read("3", "has gone"), read("4", "ate")]));
+    gradings.approve(g.batchId, "gv-lan");
+    // A stored grading without a score (as an older row or a direct write could leave it).
+    t.db.prepare("UPDATE p_linglot_gradings SET score = NULL WHERE id = ?").run(g.id);
+    expect(() => gradings.markReturned(g.id, new Date("2026-12-27T05:00:00Z"))).toThrow(/no score/);
+    expect(gradings.get(g.id)?.state).toBe("approved");
+  });
+
   it("records each GV correction as a disagreement and removes it when set back", () => {
     const g = gradings.draft(grade(key, MINH));
     t.clock.set(new Date("2026-12-27T02:00:00Z"));

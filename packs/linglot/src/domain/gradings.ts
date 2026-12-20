@@ -23,10 +23,13 @@ export type Grading = {
   state: GradingState;
   pages: GradedPage[];
   keyVersions: string[];
-  /** The bot's first score; agreement is measured against it. */
-  botScore: number;
-  /** The score now: the GV's own score when given, else computed from the items. */
-  score: number;
+  /** The bot's first score; agreement is measured against it. Absent when the bot could grade no item. */
+  botScore?: number;
+  /**
+   * The score now: the GV's own score when given, else computed from the items. Absent while no item is graded (every
+   * item unsure or excluded): such a grading has no score to return, and `approve` and `markReturned` refuse it.
+   */
+  score?: number;
   scoreOverride?: number;
   /** Items still unsure. */
   unsure: number;
@@ -45,8 +48,8 @@ export type NewGrading = {
   classId: string;
   isoWeek: string;
   pages: GradedPage[];
-  /** Must be the score of the pages' items (`scoreOf`); a different number is refused. */
-  score: number;
+  /** Must be the score of the pages' items (`scoreOf`, undefined when none is graded); a different number is refused. */
+  score: number | undefined;
   comment: Bi;
   keyVersions: string[];
 };
@@ -74,12 +77,19 @@ export type Batch = {
   unsure: number;
 };
 
-export type ApproveResult = { ok: true; batch: Batch } | { ok: false; reason: "unsure"; unsure: number };
+/**
+ * `unsure`: items are still unsure and "ok hết" was not given. `ungraded`: these gradings would have no graded item even
+ * after "ok hết" (nothing on the page could be read or counted); the GV marks an item or gives a score of their own first.
+ */
+export type ApproveResult =
+  | { ok: true; batch: Batch }
+  | { ok: false; reason: "unsure"; unsure: number }
+  | { ok: false; reason: "ungraded"; gradingIds: string[] };
 
 /**
  * Where a GV's decision differs from the bot's. `kind: "item"`: the bot's and the GV's verdicts of one item; `kind:
  * "score"`: the GV gave a score of their own. `scoreDelta` is the grading's score after that decision minus the bot's
- * first score.
+ * first score; absent when either has no score (no item graded).
  */
 export type Disagreement = {
   gradingId: string;
@@ -91,7 +101,7 @@ export type Disagreement = {
   item: string;
   botVerdict?: Verdict;
   gvVerdict?: Verdict;
-  scoreDelta: number;
+  scoreDelta?: number;
   by: string;
   at: Date;
 };
@@ -107,8 +117,8 @@ type GradingRow = {
   state: string;
   pages_json: string;
   key_versions_json: string;
-  bot_score: number;
-  score: number;
+  bot_score: number | null;
+  score: number | null;
   score_override: number | null;
   comment_json: string;
   comment_by: string | null;
@@ -131,7 +141,7 @@ type DisagreementRow = {
   item: string;
   bot_verdict: string | null;
   gv_verdict: string | null;
-  score_delta: number;
+  score_delta: number | null;
   by: string;
   at: string;
 };
@@ -152,14 +162,14 @@ function toGrading(r: GradingRow): Grading {
     state: r.state as GradingState,
     pages,
     keyVersions: JSON.parse(r.key_versions_json) as string[],
-    botScore: r.bot_score,
-    score: r.score,
     unsure: unsureOf(pages),
     comment: JSON.parse(r.comment_json) as Bi,
     createdAt: new Date(r.created_at),
     updatedAt: new Date(r.updated_at),
   };
   if (r.level !== null) g.level = r.level;
+  if (r.bot_score !== null) g.botScore = r.bot_score;
+  if (r.score !== null) g.score = r.score;
   if (r.score_override !== null) g.scoreOverride = r.score_override;
   if (r.comment_by !== null) g.commentBy = r.comment_by;
   if (r.approved_by !== null) g.approvedBy = r.approved_by;
@@ -176,15 +186,18 @@ function toDisagreement(r: DisagreementRow): Disagreement {
     pageIndex: r.page_index,
     exercise: r.exercise,
     item: r.item,
-    scoreDelta: r.score_delta,
     by: r.by,
     at: new Date(r.at),
   };
   if (r.level !== null) d.level = r.level;
+  if (r.score_delta !== null) d.scoreDelta = r.score_delta;
   if (r.bot_verdict !== null) d.botVerdict = r.bot_verdict as Verdict;
   if (r.gv_verdict !== null) d.gvVerdict = r.gv_verdict as Verdict;
   return d;
 }
+
+/** A score minus the bot's first score; undefined when either is absent (no item graded). */
+const deltaOf = (score: number | undefined, bot: number | undefined): number | undefined => (score === undefined || bot === undefined ? undefined : score - bot);
 
 /** Refuses a score that is not a number from 0 to 10 with at most two decimals. */
 function checkScore(x: number): void {
@@ -244,7 +257,7 @@ export class GradingStore {
              bot_score, score, comment_json, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(id, n.submissionId, n.studentId, n.classId, n.isoWeek, levelOf(n.classId) ?? null, batch.id, JSON.stringify(n.pages), versions, computed, computed, JSON.stringify(n.comment), at, at);
+        .run(id, n.submissionId, n.studentId, n.classId, n.isoWeek, levelOf(n.classId) ?? null, batch.id, JSON.stringify(n.pages), versions, computed ?? null, computed ?? null, JSON.stringify(n.comment), at, at);
     })();
     const g = this.mustGet(id);
     this.emit("grading.drafted", { gradingId: id, submissionId: n.submissionId, studentId: n.studentId, classId: n.classId, isoWeek: n.isoWeek });
@@ -270,7 +283,7 @@ export class GradingStore {
         checkScore(c.score);
         if (g.scoreOverride === c.score) return false;
         this.db.prepare("UPDATE p_linglot_gradings SET score_override = ?, score = ?, updated_at = ? WHERE id = ?").run(c.score, c.score, at, gradingId);
-        this.upsertDisagreement(g, { kind: "score", pageIndex: 0, exercise: "", item: "", scoreDelta: c.score - g.botScore, by, at });
+        this.upsertDisagreement(g, { kind: "score", pageIndex: 0, exercise: "", item: "", scoreDelta: deltaOf(c.score, g.botScore), by, at });
         return true;
       }
       const { pageIndex, itemIndex } = this.locate(g, c);
@@ -284,13 +297,13 @@ export class GradingStore {
       delete next.guess;
       const pages = g.pages.map((p, pi) => (pi !== pageIndex ? p : { ...p, items: p.items.map((it, ii) => (ii === itemIndex ? next : it)) }));
       const score = g.scoreOverride ?? scoreOf(itemsOf(pages)).score;
-      this.db.prepare("UPDATE p_linglot_gradings SET pages_json = ?, score = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(pages), score, at, gradingId);
+      this.db.prepare("UPDATE p_linglot_gradings SET pages_json = ?, score = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(pages), score ?? null, at, gradingId);
       if (c.verdict === bot) {
         this.db
           .prepare("DELETE FROM p_linglot_disagreements WHERE grading_id = ? AND kind = 'item' AND page_index = ? AND exercise = ? AND item = ?")
           .run(gradingId, pageIndex, cur.exercise, cur.item);
       } else {
-        this.upsertDisagreement(g, { kind: "item", pageIndex, exercise: cur.exercise, item: cur.item, botVerdict: bot, gvVerdict: c.verdict, scoreDelta: score - g.botScore, by, at });
+        this.upsertDisagreement(g, { kind: "item", pageIndex, exercise: cur.exercise, item: cur.item, botVerdict: bot, gvVerdict: c.verdict, scoreDelta: deltaOf(score, g.botScore), by, at });
       }
       return true;
     })();
@@ -318,7 +331,9 @@ export class GradingStore {
   /**
    * The GV approves the batch: its draft gradings become approved and `batch.approved` is emitted. A batch with an unsure
    * item is refused unless `acceptUnsure` ("ok hết"): then each unsure item takes the bot's best reading (`guess`), and one
-   * with no reading at all is left out of the score (never marked wrong). Approving an approved batch changes nothing.
+   * with no reading at all is left out of the score (never marked wrong). A grading that would still have no graded item
+   * (and no score of the GV's own) refuses the whole batch with `ungraded`, even under "ok hết": a page nobody could read
+   * is never approved with an invented 0. Approving an approved batch changes nothing.
    */
   approve(batchId: string, by: string, o: { acceptUnsure?: boolean } = {}): ApproveResult {
     const b = this.mustBatch(batchId);
@@ -326,18 +341,22 @@ export class GradingStore {
     const drafts = b.gradings.filter((g) => g.state === "draft");
     const unsure = drafts.reduce((n, g) => n + g.unsure, 0);
     if (unsure > 0 && o.acceptUnsure !== true) return { ok: false, reason: "unsure", unsure };
+    const resolved = drafts.map((g) => {
+      const pages = g.pages.map((p) => ({
+        ...p,
+        items: p.items.map((it): Graded => {
+          if (it.verdict !== "unsure") return it;
+          const { guess, ...rest } = it;
+          return { ...rest, verdict: guess ?? "excluded", by, bot: "unsure" };
+        }),
+      }));
+      return { g, pages, score: g.scoreOverride ?? scoreOf(itemsOf(pages)).score };
+    });
+    const ungraded = resolved.filter((x) => x.score === undefined).map((x) => x.g.id);
+    if (ungraded.length > 0) return { ok: false, reason: "ungraded", gradingIds: ungraded };
     const at = this.clock.now().toISOString();
     this.db.transaction(() => {
-      for (const g of drafts) {
-        const pages = g.pages.map((p) => ({
-          ...p,
-          items: p.items.map((it): Graded => {
-            if (it.verdict !== "unsure") return it;
-            const { guess, ...rest } = it;
-            return { ...rest, verdict: guess ?? "excluded", by, bot: "unsure" };
-          }),
-        }));
-        const score = g.scoreOverride ?? scoreOf(itemsOf(pages)).score;
+      for (const { g, pages, score } of resolved) {
         this.db
           .prepare("UPDATE p_linglot_gradings SET state = 'approved', pages_json = ?, score = ?, approved_by = ?, approved_at = ?, updated_at = ? WHERE id = ?")
           .run(JSON.stringify(pages), score, by, at, at, g.id);
@@ -348,11 +367,15 @@ export class GradingStore {
     return { ok: true, batch: this.mustBatch(batchId) };
   }
 
-  /** Records that an approved grading reached the student and emits `grading.returned` once. Refused before approval. */
+  /**
+   * Records that an approved grading reached the student and emits `grading.returned` once. Refused before approval and
+   * for a grading with no score (held for the GV, never announced as 0).
+   */
   markReturned(gradingId: string, at: Date): Grading {
     const g = this.mustGet(gradingId);
     if (g.state === "returned") return g;
     if (g.state !== "approved") throw new RangeError(`Grading ${gradingId} is not approved, so it cannot be returned`);
+    if (g.score === undefined) throw new RangeError(`Grading ${gradingId} has no score (no item graded); the GV decides it first`);
     this.db.prepare("UPDATE p_linglot_gradings SET state = 'returned', returned_at = ?, updated_at = ? WHERE id = ?").run(at.toISOString(), this.clock.now().toISOString(), gradingId);
     this.emit("grading.returned", { gradingId, classId: g.classId, isoWeek: g.isoWeek, studentId: g.studentId, at });
     return this.mustGet(gradingId);
@@ -387,7 +410,7 @@ export class GradingStore {
 
   private upsertDisagreement(
     g: Grading,
-    d: { kind: "item" | "score"; pageIndex: number; exercise: string; item: string; botVerdict?: Verdict; gvVerdict?: Verdict; scoreDelta: number; by: string; at: string },
+    d: { kind: "item" | "score"; pageIndex: number; exercise: string; item: string; botVerdict?: Verdict; gvVerdict?: Verdict; scoreDelta: number | undefined; by: string; at: string },
   ): void {
     this.db
       .prepare(
@@ -396,7 +419,7 @@ export class GradingStore {
          ON CONFLICT (grading_id, kind, page_index, exercise, item) DO UPDATE SET gv_verdict = excluded.gv_verdict,
            score_delta = excluded.score_delta, by = excluded.by, at = excluded.at`,
       )
-      .run(g.id, g.classId, g.level ?? null, d.kind, d.pageIndex, d.exercise, d.item, d.botVerdict ?? null, d.gvVerdict ?? null, d.scoreDelta, d.by, d.at);
+      .run(g.id, g.classId, g.level ?? null, d.kind, d.pageIndex, d.exercise, d.item, d.botVerdict ?? null, d.gvVerdict ?? null, d.scoreDelta ?? null, d.by, d.at);
   }
 
   private toBatch(r: BatchRow): Batch {

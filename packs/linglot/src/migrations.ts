@@ -329,7 +329,8 @@ CREATE TABLE p_linglot_grading_batches (
 CREATE INDEX p_linglot_grading_batches_week ON p_linglot_grading_batches (class_id, iso_week, state);
 
 -- The bot's grading of one submission with given key versions. bot_score is the first score (agreement is measured
--- against it); score the current one; score_override a GV's own score.
+-- against it); score the current one; score_override a GV's own score. bot_score and score are NULL while no item is
+-- graded (every item unsure or excluded): such work has no score, never 0.
 CREATE TABLE p_linglot_gradings (
   id                TEXT PRIMARY KEY,
   submission_id     TEXT NOT NULL,
@@ -341,8 +342,8 @@ CREATE TABLE p_linglot_gradings (
   state             TEXT NOT NULL,
   pages_json        TEXT NOT NULL,
   key_versions_json TEXT NOT NULL,
-  bot_score         REAL NOT NULL,
-  score             REAL NOT NULL,
+  bot_score         REAL,
+  score             REAL,
   score_override    REAL,
   comment_json      TEXT NOT NULL,
   comment_by        TEXT,
@@ -357,7 +358,8 @@ CREATE INDEX p_linglot_gradings_batch ON p_linglot_gradings (batch_id);
 CREATE INDEX p_linglot_gradings_week ON p_linglot_gradings (class_id, iso_week);
 
 -- Where a GV's decision differs from the bot's: one row per item (kind 'item') and one per grading for a score of the
--- GV's own (kind 'score', exercise and item ''). A row whose verdict is set back to the bot's is removed.
+-- GV's own (kind 'score', exercise and item ''). A row whose verdict is set back to the bot's is removed. score_delta is NULL when
+-- either score is absent (no item graded).
 CREATE TABLE p_linglot_disagreements (
   grading_id  TEXT NOT NULL,
   class_id    TEXT NOT NULL,
@@ -368,7 +370,7 @@ CREATE TABLE p_linglot_disagreements (
   item        TEXT NOT NULL DEFAULT '',
   bot_verdict TEXT,
   gv_verdict  TEXT,
-  score_delta REAL NOT NULL,
+  score_delta REAL,
   by          TEXT NOT NULL,
   at          TEXT NOT NULL,
   PRIMARY KEY (grading_id, kind, page_index, exercise, item)
