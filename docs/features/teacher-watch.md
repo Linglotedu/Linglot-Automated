@@ -77,7 +77,7 @@ gọi "Cô Lan" và "cô".
 | `watch-report-nudge` | Cô Lan ơi, em chưa thấy báo cáo buổi học hôm nay của lớp B1.9 trên nhóm chính. Cô gửi giúp để phụ huynh nắm được bài nhé. | I have not seen the report of the lesson today. |
 | `watch-recording` | Cô Lan ơi, em chưa thấy link record trong báo cáo buổi học hôm nay của lớp B1.9. Cô bổ sung giúp để các em vắng xem lại nhé. | I do not see a recording link in the report. |
 | `watch-report-heading` | Cô Lan ơi, báo cáo lớp B1.9 vừa gửi ghi ngày 21/12, mà theo lịch em có thì là ngày 22/12. Cô xem lại giúp em nhé. | The report says the date 21/12, but the calendar I have says 22/12. |
-| `watch-sheet` | Cô Lan ơi, trong file lớp B1.9 em chưa thấy báo cáo (trang GV CHÍNH) của buổi học hôm qua. Cô điền giúp em nhé. | In the class file I do not see the report of the lesson yesterday. |
+| `watch-sheet` | Cô Lan ơi, trong file lớp B1.9 em chưa thấy báo cáo (tab GV CHÍNH) của buổi học hôm qua. Cô điền giúp em nhé. | In the class file I do not see the report of the lesson yesterday. |
 | `watch-marking` | Cô (Thầy) Mai ơi, đang thiếu một số bài chưa chấm, thầy (cô) chấm ngay để thống kê kịp thời vào tối chủ nhật. | Some work is still unmarked. |
 | `watch-seen` | Cô Lan ơi, cô đã nhận được tin nhắn chưa ạ? | Did you get the message? |
 | `watch-again` | Cô Lan ơi, em nhắc lại việc này với ạ: gửi báo cáo buổi học ngày 22/12 lớp B1.9 lên nhóm chính. Cô làm sớm giúp em nhé. | I am asking again about this: … |

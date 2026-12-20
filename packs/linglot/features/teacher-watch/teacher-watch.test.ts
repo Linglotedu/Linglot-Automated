@@ -422,7 +422,7 @@ describe("Saturday 21:30 and the class file", () => {
     await until(t, 22, 21, 50);
     await post(t, report({ record: REC }));
     await until(t, 23, 8, 2);
-    expect(toTeachers(t)).toEqual(["Cô Lan ơi, trong file lớp B1.9 em chưa thấy báo cáo (trang GV CHÍNH) và điểm danh (trang DANH SÁCH) của buổi học hôm qua. Cô điền giúp em nhé."]);
+    expect(toTeachers(t)).toEqual(["Cô Lan ơi, trong file lớp B1.9 em chưa thấy báo cáo (tab GV CHÍNH) và điểm danh (tab DANH SÁCH) của buổi học hôm qua. Cô điền giúp em nhé."]);
     await t.say(TEACHERS, GV, "ok em");
     sheet["GV CHÍNH"].push(["22/12", "Unit 5"]);
     (sheet["DANH SÁCH"][1] as string[])[3] = "ok";

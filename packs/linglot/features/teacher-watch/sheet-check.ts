@@ -40,8 +40,8 @@ async function missingIn(ctx: Ctx, s: SessionRecord): Promise<Bi[]> {
   const gv = await ctx.pack.sheets.readTab(s.classId, GV_TAB);
   const list = await ctx.pack.sheets.readTab(s.classId, LIST_TAB);
   const out: Bi[] = [];
-  if (gv !== undefined && !hasDate(gv.rows, p.d, p.m)) out.push({ vi: "báo cáo (trang GV CHÍNH)", en: "the report (tab GV CHÍNH)" });
-  if (list !== undefined && attendanceOf(list.rows, p.d, p.m) === "missing") out.push({ vi: "điểm danh (trang DANH SÁCH)", en: "the attendance (tab DANH SÁCH)" });
+  if (gv !== undefined && !hasDate(gv.rows, p.d, p.m)) out.push({ vi: "báo cáo (tab GV CHÍNH)", en: "the report (tab GV CHÍNH)" });
+  if (list !== undefined && attendanceOf(list.rows, p.d, p.m) === "missing") out.push({ vi: "điểm danh (tab DANH SÁCH)", en: "the attendance (tab DANH SÁCH)" });
   return out;
 }
 
