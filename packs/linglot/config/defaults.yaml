@@ -274,6 +274,23 @@ knowledge-notes:
     offerAfterRelay: "Điều 9.3, Điều 12.4: trả lời PH kịp thời; Kế hoạch Giai đoạn 4, quyết định 6: sau khi người trả lời qua Vinh, Vinh hỏi có lưu không, 'ok' mới lưu"
     keepDays: "Kế hoạch Giai đoạn 4, Task 6: câu trả lời lưu cho lớp đó, cho gia đình, dùng 90 ngày"
 
+notebook:
+  batchMinutes: 2
+  followUpAfterMinutes: 180
+  nextDayAt: "09:00"
+  escalateAfterMinutes: 180
+  nightFrom: "22:30"
+  nightTo: "07:00"
+  summaries: true
+  _source:
+    batchMinutes: "Gộp các câu hỏi cho cùng một người thành một tin"
+    followUpAfterMinutes: "Điều 9.3: vài giờ trong giờ làm việc chưa trả lời thì nhắc lại"
+    nextDayAt: "Hôm sau nhắc thêm một lần"
+    escalateAfterMinutes: "Điều 12.4: vẫn không ai trả lời thì báo nhóm vận hành một lần"
+    nightFrom: "Không hỏi lại giáo viên từ 22h30 đến 7h"
+    nightTo: "Không hỏi lại giáo viên từ 22h30 đến 7h"
+    summaries: "Một lần gọi AI loại rẻ cho mỗi nhóm đang hoạt động, nhiều nhất mỗi ngày một lần"
+
 monthly-report:
   day: 1
   at: "08:00"

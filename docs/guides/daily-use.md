@@ -624,6 +624,25 @@ Vinh only states what happened, with dates and the article of the regulation; he
 Students to watch, the hand-graded turn and tests start at drafts. The lapse list, remembered answers and the monthly report
 write only to the management, so they run at once. Vinh never tells a parent a note about fees, refunds, staff or complaints.
 
+## Vinh's notebook
+
+Vinh works like a teaching assistant: he asks when something is unclear, follows what he is told, and writes down what he cannot
+do yet. Just talk to him:
+
+- **Tell him how to work**: "for B1.9 send the reminders at 8 pm", "don't remind An this week", "Mr Nam teaches the next lesson".
+  Teachers and assistants speak for their own class, the management for every class. When someone contradicts a person above
+  them, Vinh changes nothing and says who told him.
+- **Names**: "call me chị Hoa", "Bin is Gia Bảo in B1.9".
+- **See and drop**: "what do you remember about B1.9?", "drop what I told you yesterday".
+- **When Vinh asks you**: just answer in the group, no code needed. With no answer he reminds you in working hours, then tells the
+  operations group once.
+- **What is he stuck on**: "what are you stuck on?", "any feedback about you?" (the management).
+
+The **Notebook** page on the dashboard has it all: the questions waiting, what Vinh remembers and follows (drop, edit, undo), and
+what needs fixing, with a "Copy for the developer" button. Vinh does not remember money, health, family matters or opinions about a
+student. Costs, rights, approvals and quiet hours cannot be changed by talking to him. The feature starts at drafts; details:
+[Notebook](../features/notebook.md).
+
 ## When something looks wrong
 
 See [When something goes wrong](troubleshooting.md). To have the bot do something new, see [Asking for a fix or a new feature](feature-requests.md).

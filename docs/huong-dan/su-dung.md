@@ -634,6 +634,22 @@ Học viên cần để ý, lượt chấm tay và lịch thi bắt đầu ở m
 tháng chỉ gửi cho ban quản lý nên chạy ngay. Điều học phí, hoàn tiền, nhân sự và khiếu nại đã ghi nhớ thì Vinh không bao giờ
 nói với phụ huynh.
 
+## Sổ tay của Vinh
+
+Vinh làm việc như một trợ giảng: chưa rõ thì hỏi, được dặn thì làm theo, chưa làm được thì ghi lại. Cứ nói tự nhiên:
+
+- **Dặn cách làm**: "lớp B1.9 nhắc bài lúc 20h thôi nhé", "đừng nhắc bạn An tuần này", "buổi sau thầy Nam dạy thay". Giáo viên và
+  trợ giảng dặn cho lớp mình, ban quản lý cho mọi lớp. Người dưới dặn ngược người trên thì Vinh chưa đổi và nói ai đã dặn.
+- **Cách gọi, biệt danh**: "gọi chị là chị Hoa nhé", "Bin là Gia Bảo lớp B1.9".
+- **Xem và bỏ**: "em nhớ gì về lớp B1.9?", "bỏ cái dặn hôm qua đi".
+- **Vinh hỏi thầy cô**: trả lời ngay trong nhóm là được, không cần mã. Chưa ai trả lời thì Vinh nhắc lại trong giờ làm việc, rồi
+  báo nhóm vận hành một lần.
+- **Hỏi Vinh đang vướng gì**: "em đang vướng những gì?", "có ai góp ý gì không?" (ban quản lý).
+
+Trang **Sổ tay** trên Bảng điều khiển có đủ: câu đang chờ, điều Vinh nhớ và làm theo (bỏ, sửa, trả về như trước), và việc cần sửa
+kèm nút "Chép cho người làm phần mềm". Vinh không nhớ chuyện tiền, sức khỏe, gia đình hay nhận xét về học viên. Chi phí, quyền, việc
+phải duyệt, giờ im lặng không đổi được bằng lời nói. Tính năng bắt đầu ở "nháp"; chi tiết: [Sổ tay](../features/notebook.md).
+
 ## Khi có gì lạ
 
 Xem [Khi có sự cố](su-co.md). Muốn bot làm thêm việc gì, xem [Nhờ sửa hoặc thêm tính năng cho bot](yeu-cau-tinh-nang.md).

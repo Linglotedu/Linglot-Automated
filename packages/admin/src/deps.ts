@@ -31,7 +31,7 @@ export type SupportMail = { subjectVi: string; textVi: string; file: string };
  * one is missing the page says it is not available and what to do instead.
  */
 export type AdminDeps = {
-  bot: Pick<Bot, "status"> & { services: Pick<BotServices, "modes" | "settings" | "drafts" | "directory" | "launcher" | "db" | "machine" | "scheduler" | "alerts" | "broadcasts"> };
+  bot: Pick<Bot, "status"> & { services: Pick<BotServices, "commands" | "modes" | "settings" | "drafts" | "directory" | "launcher" | "db" | "machine" | "scheduler" | "alerts" | "broadcasts"> };
   channel: Channel;
   secrets: SecretStore;
   qr: QrHolder;

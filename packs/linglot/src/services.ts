@@ -13,6 +13,7 @@ import { AnswerKeyStore, ClassBooks } from "./domain/keys.js";
 import { LapseDecisions } from "./domain/lapse-decisions.js";
 import { LapseLog } from "./domain/lapses.js";
 import { NoteStore } from "./domain/notes.js";
+import { Notebook } from "../features/notebook/engine.js";
 import { RotationStore } from "./domain/rotation.js";
 import { TestCycles } from "./domain/tests.js";
 import { NoticeStore } from "./domain/notices.js";
@@ -65,6 +66,8 @@ export type LinglotServices = {
   lapseDecisions: LapseDecisions;
   /** What the management taught Vinh to answer, with scope, audience and expiry. */
   notes: NoteStore;
+  /** Vinh's notebook: asking people (`ask`, `openQuestionsFor`), what he remembers (`memoryFor`), what he could not do (`note`). */
+  notebook: Notebook;
   /** Midterm and final tests of each class's cycle, and what was entered for them. */
   tests: TestCycles;
   /** How well the bot grades: per level, the GV's agreement over four weeks and the eval set's result (the level gate). */
@@ -224,13 +227,19 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const notices = new NoticeStore({ db: platform.db, emit });
   const gradings = new GradingStore({ db: platform.db, clock: platform.clock, emit });
   const rotation = new RotationStore({ db: platform.db, clock: platform.clock, students, families });
+  const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) });
+  const notebook = new Notebook({
+    db: platform.db, clock: platform.clock, directory: platform.directory, settings: platform.settings, classes, calendar, students, families, people, pinned: platform.pinned,
+    mode: () => platform.modes.get("notebook"), run: (cmd) => platform.commands.run(cmd), emit, log: platform.log,
+  });
   return {
     students,
     roster,
     classes,
     calendar,
     weeks: new WeekStore({ db: platform.db, clock: platform.clock, emit }),
-    people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) }),
+    people,
+    notebook,
     lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
     families,
     submissions: new SubmissionStore({ db: platform.db, clock: platform.clock, emit, times: (classId) => weekTimesOf(platform, classId) }),
