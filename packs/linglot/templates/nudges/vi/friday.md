@@ -1,0 +1,1 @@
+{{name}} ơi, tuần này em còn thiếu {{missing}}. Em cố gắng làm xong trong tối thứ 7 để {{me}} chấm và thống kê cho kịp nhé.

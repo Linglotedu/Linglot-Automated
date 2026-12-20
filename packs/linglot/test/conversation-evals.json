@@ -193,10 +193,25 @@
    "where": "pg",
    "tagged": false,
    "text": "Em nộp bài rồi đó",
-   "expect": "homework.status",
+   "expect": "homework.claim",
    "acceptable": [
+    "homework.status",
     "family.notice"
    ]
+  },
+  {
+   "section": "2",
+   "who": "student",
+   "where": "pg",
+   "tagged": false,
+   "text": "Thầy ơi bài TAK12 hôm nay em vừa làm xong xuôi rồi nhé",
+   "expect": "homework.claim",
+   "args": {
+    "kinds": [
+     "k12"
+    ],
+    "text": "Thầy ơi bài TAK12 hôm nay em vừa làm xong xuôi rồi nhé"
+   }
   },
   {
    "section": "2",

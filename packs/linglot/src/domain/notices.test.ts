@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
-import { NoticeStore } from "./notices.js";
+import { NoticeStore, saysSick } from "./notices.js";
 
 let t: DomainDb;
 let notices: NoticeStore;
@@ -24,5 +24,12 @@ describe("NoticeStore", () => {
     expect(notices.since(at).map((x) => x.kind)).toEqual(["absence", "lead"]);
     expect(notices.since(at, { studentId: "st-minh" })).toEqual([a]);
     expect(notices.since(new Date("2026-12-22T11:30:00Z")).map((x) => x.id)).toEqual([lead.id]);
+  });
+});
+
+describe("saysSick", () => {
+  it("reads illness with its accents only", () => {
+    for (const x of ["Tối nay cháu ốm ạ", "Con bị sốt cao", "con nằm viện rồi ạ", "she is ill today"]) expect(saysSick(x), x).toBe(true);
+    for (const x of ["Nhà cháu có việc, xin nghỉ ạ", "con ôm máy đi sửa", "still working on it"]) expect(saysSick(x), x).toBe(false);
   });
 });

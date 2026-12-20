@@ -1,17 +1,21 @@
+import { z } from "zod";
 import {
   biText,
+  fillPersona,
   foldVi,
   isoWeekVn,
   MediaError,
+  personaOf,
   vnDate,
   type AttachmentRef,
+  type Bi,
   type FeatureCtx,
   type IncomingEvent,
   type Mode,
 } from "@linglot/core";
 import { addDays } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
-import { openWeekAt } from "../../src/domain/submissions.js";
+import { BOOK_KINDS, openWeekAt } from "../../src/domain/submissions.js";
 import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { SubmissionsSettings } from "./settings.js";
@@ -24,6 +28,8 @@ export const CLASSIFY_PROMPT = "submission-classify";
 export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const MIN = 60_000;
+/** A child's answer to "which book is it?" is read for this long. */
+const BOOK_ANSWER_MS = 24 * 60 * MIN;
 
 /** Roles that make a person staff wherever they write: their photos are never a student's homework. */
 const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
@@ -32,7 +38,7 @@ const FAMILY_KINDS = new Set(["private", "one_to_one"]);
 /** Kinds handed in as a result screenshot (scores-capture reads the score); the others are pages. */
 export const SCREEN_KINDS: readonly AssignmentKind[] = ["k12", "shadowing"];
 /** Kinds handed in as pages, in the order the rules prefer when two are equally near ("workbook photos on/after the session"). */
-export const PAGE_KINDS: readonly AssignmentKind[] = ["workbook", "notebook", "summary", "supplementary", "test"];
+export const PAGE_KINDS: readonly AssignmentKind[] = ["workbook", "notebook", "workbook_fix", "writing_fix", "summary", "supplementary", "test"];
 const KIND_ORDER: readonly AssignmentKind[] = [...PAGE_KINDS, ...SCREEN_KINDS];
 
 /** How sure the rules are, by what they saw. Below `minConfidence` (0.7) the vision tier decides when there is a choice. */
@@ -78,17 +84,35 @@ export const filesOf = (e: Pick<IncomingEvent, "attachments">): AttachmentRef[] 
 
 // --- what the work is ------------------------------------------------------------------------------------------------------
 
-/** The kind a caption names, on folded text: "K12", "TAK12", "shadowing", "vở ghi", "workbook", "tóm tắt". */
-export function captionKind(text: string | undefined): AssignmentKind | undefined {
-  if (!text) return undefined;
-  const f = foldVi(text);
-  if (/\b(?:ta\s?)?k\s?12\b/u.test(f)) return "k12";
-  if (/\bshadow(?:ing)?\b/u.test(f)) return "shadowing";
-  if (/\bvo ghi\b|\b(?:anh|chup|trang) vo\b|\bnotebook\b|\bghi chep\b/u.test(f)) return "notebook";
-  if (/\btom tat\b|\bsummary\b/u.test(f)) return "summary";
-  if (/\bworkbook\b|\bwb\b|\bsach bai tap\b/u.test(f)) return "workbook";
-  return undefined;
+/**
+ * "Vở chữa …", the books corrections are copied into. Read with its accents, for without them "chữa" is also "chưa" (not yet);
+ * a text typed without any counts only in the fixed forms "vo chua", "chep chua".
+ */
+function correctionsSaid(text: string): boolean {
+  const t = text.normalize("NFC").toLowerCase();
+  return /chữa/u.test(t) || (foldVi(t) === t && /\b(?:vo (?:chep )?chua|chep chua)\b/u.test(t));
 }
+
+/** Every kind a text names: "K12", "TAK12", "shadowing", "vở ghi", "workbook", "tóm tắt", "vở chữa Workbook", "vở chữa bài viết". */
+export function kindsIn(text: string | undefined): AssignmentKind[] {
+  if (!text) return [];
+  const f = foldVi(text);
+  const out: AssignmentKind[] = [];
+  const fix = correctionsSaid(text);
+  if (/\b(?:ta\s?)?k\s?12\b/u.test(f)) out.push("k12");
+  if (/\bshadow(?:ing)?\b/u.test(f)) out.push("shadowing");
+  if (/\bvo ghi\b|\bnotebook\b|\bghi chep\b/u.test(f) || (!fix && /\b(?:anh|chup|trang) vo\b/u.test(f))) out.push("notebook");
+  if (/\btom tat\b|\bsummary\b/u.test(f) && !fix) out.push("summary");
+  if (/\bworkbook\b|\bwb\b|\bsach bai tap\b/u.test(f)) out.push(fix ? "workbook_fix" : "workbook");
+  if (fix && /\bbai viet\b|\bwriting\b|\btom tat\b|\bsummary\b/u.test(f)) out.push("writing_fix");
+  return out;
+}
+
+/** The kind a caption names. */
+export const captionKind = (text: string | undefined): AssignmentKind | undefined => kindsIn(text)[0];
+
+/** "Vở chữa ạ": a corrections book, and the caption does not say which. */
+const unclearBook = (text: string | undefined): boolean => text !== undefined && correctionsSaid(text) && kindsIn(text).length === 0;
 
 /** A phone screenshot rather than a photo of paper, by its file name ("Screenshot_…", "ảnh chụp màn hình"). */
 export function looksLikeScreenshot(atts: AttachmentRef[]): boolean {
@@ -146,11 +170,20 @@ export function guess(ctx: Ctx, src: Source, text: string | undefined, atts: Att
     const pick = nearest(open(all.filter((a) => a.kind === named)), at)[0];
     return { kind: named, kindNamed: true, ...(pick ? { assignment: pick } : {}), confidence: SURE.named, options: all };
   }
+  if (unclearBook(text)) {
+    const books = open(all.filter((a) => a.kind === "workbook_fix" || a.kind === "writing_fix"));
+    const kinds = new Set(books.map((a) => a.kind));
+    const pick = nearest(books, at)[0];
+    // One corrections book set this week: it is that one. Two: the vision tier looks, and the child is asked when it cannot tell.
+    if (pick) return { kind: pick.kind, kindNamed: kinds.size === 1, assignment: pick, confidence: kinds.size === 1 ? SURE.onlyOne : SURE.unsure, options: all };
+  }
   if (looksLikeScreenshot(atts)) return { kindNamed: false, confidence: SURE.screenshot, options: all };
   const pages = nearest(open(all.filter((a) => PAGE_KINDS.includes(a.kind))), at);
   const top = pages[0];
   if (!top) return { kindNamed: false, confidence: SURE.nothing, options: all };
-  const byPages = pages.length === 1 ? SURE.onlyOne : pages.filter((a) => a.kind === top.kind).length === 1 ? SURE.nearestOfItsKind : SURE.unsure;
+  // A page of one book looks like a page of another.
+  const books = BOOK_KINDS.includes(top.kind) && new Set(pages.filter((a) => BOOK_KINDS.includes(a.kind)).map((a) => a.kind)).size > 1;
+  const byPages = books ? SURE.unsure : pages.length === 1 ? SURE.onlyOne : pages.filter((a) => a.kind === top.kind).length === 1 ? SURE.nearestOfItsKind : SURE.unsure;
   const screenOpen = all.some((a) => SCREEN_KINDS.includes(a.kind) && !done.has(a.id));
   if (screenOpen) return { kind: top.kind, kindNamed: false, assignment: top, confidence: Math.min(byPages, SURE.unsure), options: all, mayBeScreen: true };
   return { kind: top.kind, kindNamed: false, assignment: top, confidence: byPages, options: all };
@@ -251,14 +284,18 @@ function askAgain(ctx: Ctx, row: BurstRow): void {
   ctx.send({ threadId: row.thread_id, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:unreadable:${row.class_id}:${row.submission_id}` });
 }
 
-type Vision = { outcome: string; kind?: AssignmentKind };
+type Vision = { outcome: string; kind?: AssignmentKind; neat?: boolean };
+
+const zLook = (choices: string[]) => z.object({ choice: z.enum(choices as [string, ...string[]]), confidence: z.number().min(0).max(1), neat: z.boolean().nullish() });
 
 /**
  * The vision tier looks at the first `visionPages` photos with the class's open assignments as the only options (plus
- * "unreadable" and "none"). A sure choice sets the assignment (`classifiedBy: "ai"`); "unreadable" asks the family once
- * for clearer pages; a download that fails asks for the files again. Anything else keeps the rules' reading. Never throws.
+ * "which-book", "unreadable" and "none"), and says whether a notebook is neat. A sure choice sets the assignment
+ * (`classifiedBy: "ai"`); "unreadable" asks the family once for clearer pages; a download that fails asks for the files
+ * again. Anything else keeps the rules' reading. `place: false`: the caption said what it is, only the neatness is read.
+ * Never throws.
  */
-async function vision(ctx: Ctx, row: BurstRow): Promise<Vision> {
+async function vision(ctx: Ctx, row: BurstRow, o: { place: boolean }): Promise<Vision> {
   const sub = ctx.pack.submissions.get(row.submission_id);
   if (!sub) return { outcome: "gone" };
   const set = settingsOf(ctx, row.class_id);
@@ -276,24 +313,29 @@ async function vision(ctx: Ctx, row: BurstRow): Promise<Vision> {
     }
   }
   if (images.length === 0) {
-    if (failed > 0) {
+    if (failed > 0 && o.place) {
       askAgain(ctx, row);
       return { outcome: "download-failed" };
     }
     return { outcome: "no-images" };
   }
   const labels = options.map((_, i) => `a${i + 1}`);
+  const books = new Set(options.filter((a) => BOOK_KINDS.includes(a.kind)).map((a) => a.kind)).size > 1;
   const system = [
     "Bài tập đang mở / open assignments:",
     ...options.map((a, i) => `a${i + 1}: ${a.title} (${a.kind}, hạn / due ${ddmm(a.dueAt)})`),
+    ...(books ? ["which-book: một quyển vở, không rõ là quyển nào / a notebook page, unclear which book"] : []),
   ].join("\n");
-  let reply: { choice: string; confidence: number };
+  let reply: { choice: string; confidence: number; neat?: boolean | null | undefined };
   try {
-    reply = await ctx.ai.classify([...labels, "unreadable", "none"], { images, system }, { tier: "vision", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT });
+    reply = await ctx.ai.extract(zLook([...labels, ...(books ? ["which-book"] : []), "unreadable", "none"]), { images, system }, { tier: "vision", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT });
   } catch (err) {
     ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, "submission not read by the vision tier; the rules' reading stays");
     return { outcome: "ai-failed" };
   }
+  const neat = reply.neat === true && reply.confidence >= set.neatConfidence;
+  if (!o.place) return { outcome: "rule", neat };
+  if (reply.choice === "which-book" && reply.confidence >= set.minConfidence) return { outcome: "which-book", neat };
   if (reply.confidence < set.minConfidence || reply.choice === "none") return { outcome: "ai-unsure" };
   if (reply.choice === "unreadable") {
     askAgain(ctx, row);
@@ -302,7 +344,71 @@ async function vision(ctx: Ctx, row: BurstRow): Promise<Vision> {
   const chosen = options[labels.indexOf(reply.choice)];
   if (!chosen) return { outcome: "ai-unsure" };
   ctx.pack.submissions.reclassify(sub.id, { assignmentId: chosen.id, isoWeek: chosen.isoWeek, classifiedBy: "ai", confidence: reply.confidence });
-  return { outcome: "ai", kind: chosen.kind };
+  return { outcome: "ai", kind: chosen.kind, neat };
+}
+
+// --- the three books ---------------------------------------------------------------------------------------------------------
+
+/** How a book is named to the child. */
+const BOOK_NAMES: Partial<Record<AssignmentKind, Bi>> = {
+  notebook: { vi: "vở ghi", en: "your notebook" },
+  workbook_fix: { vi: "vở chữa Workbook", en: "your Workbook corrections" },
+  writing_fix: { vi: "vở chữa bài viết", en: "your writing corrections" },
+};
+
+/**
+ * One line to the student, in their own confirmed private group only, whatever group the photo came to: he is "thầy" there
+ * whoever of the family reads along. Returns whether a real message was queued (a draft, or a family not switched on, is not).
+ */
+function tellStudent(ctx: Ctx, studentId: string, template: string, data: Record<string, unknown>, key: string): boolean {
+  const family = ctx.pack.families.familyOf(studentId);
+  if (!family) return false;
+  const shadow = modeOf(ctx) === "shadow";
+  if (!shadow && !ctx.pack.families.isOn(studentId)) return false;
+  const persona = personaOf(ctx.pack.settings);
+  const b = ctx.templates.both(template, { name: (ctx.pack.students.get(studentId)?.name ?? "").trim().split(/\s+/u).at(-1) ?? "", ...data });
+  const out = ctx.send({ threadId: family.threadId, threadKind: "group", text: fillPersona(b.vi, persona, "vi", "student"), textEn: fillPersona(b.en, persona, "en", "student") }, { idempotencyKey: key });
+  return !shadow && !out.dropped && !out.duplicate;
+}
+
+/** Nobody can tell which book it is: the child is asked, once for this photo, and the next words naming one book are the answer. */
+function askWhichBook(ctx: Ctx, row: BurstRow, at: Date): void {
+  const kinds = BOOK_KINDS.filter((k) => openAssignments(ctx, row.class_id, at).some((a) => a.kind === k));
+  if (kinds.length < 2) return;
+  const names = kinds.map((k) => BOOK_NAMES[k] as Bi);
+  const or = (xs: string[], word: string): string => `${xs.slice(0, -1).join(", ")} ${word} ${xs.at(-1) ?? ""}`;
+  const asked = tellStudent(ctx, row.student_id, "which-book", { books: { vi: or(names.map((n) => n.vi), "hay"), en: or(names.map((n) => n.en), "or") } }, `${FEATURE_ID}:which-book:${row.class_id}:${row.submission_id}`);
+  if (!asked) return;
+  const family = ctx.pack.families.familyOf(row.student_id);
+  ctx.db
+    .prepare("INSERT OR IGNORE INTO f_submissions_book_questions (submission_id, thread_id, asked_at, state) VALUES (?, ?, ?, 'open')")
+    .run(row.submission_id, family?.threadId ?? row.thread_id, ctx.clock.now().toISOString());
+}
+
+/** The answer to "which book is it?": a message of the family naming exactly one of the books files the photo there. */
+export function onBookAnswer(ctx: Ctx, e: IncomingEvent): void {
+  if (modeOf(ctx) === "off" || e.fromSelf === true) return;
+  const q = ctx.db
+    .prepare("SELECT submission_id FROM f_submissions_book_questions WHERE thread_id = ? AND state = 'open' AND asked_at >= ? ORDER BY asked_at DESC LIMIT 1")
+    .get(e.threadId, new Date(e.at.getTime() - BOOK_ANSWER_MS).toISOString()) as { submission_id: string } | undefined;
+  if (!q) return;
+  const sub = ctx.pack.submissions.get(q.submission_id);
+  if (!sub || ctx.directory.rolesOf(e.senderId).some((r) => STAFF_ROLES.has(r.role)) || ctx.pack.people.isStaffOf(e.senderId, sub.classId)) return;
+  const named = [...new Set(kindsIn(e.text).filter((k) => BOOK_KINDS.includes(k)))];
+  const kind = named[0];
+  if (kind === undefined || named.length > 1) return;
+  const pick = nearest(openAssignments(ctx, sub.classId, sub.receivedAt).filter((a) => a.kind === kind), sub.receivedAt)[0];
+  if (!pick) return;
+  if (ctx.db.prepare("UPDATE f_submissions_book_questions SET state = 'answered', answer = ? WHERE submission_id = ? AND state = 'open'").run(kind, q.submission_id).changes === 0) return;
+  ctx.pack.submissions.reclassify(sub.id, { assignmentId: pick.id, isoWeek: pick.isoWeek, classifiedBy: "rule", confidence: SURE.named });
+  ctx.db.prepare("UPDATE f_submissions_bursts SET kind = ? WHERE submission_id = ?").run(kind, sub.id);
+  ctx.react(e.ref, "👍", { idempotencyKey: `${FEATURE_ID}:react:${sub.classId}:${e.msgId}` });
+}
+
+/** A neat book gets one kind line in the child's private group, once a week per book. The two sentences take turns by week. */
+function praiseNeat(ctx: Ctx, row: BurstRow, kind: AssignmentKind, week: string): void {
+  const template = Number(week.slice(-2)) % 2 === 0 ? "neat-clear" : "neat-good";
+  tellStudent(ctx, row.student_id, template, {}, `${FEATURE_ID}:neat:${row.class_id}:${week}:${row.student_id}:${kind}`);
 }
 
 /**
@@ -315,15 +421,23 @@ async function finish(ctx: Ctx, row: BurstRow): Promise<void> {
   if (claimed === 0) return;
   let kind = row.kind as AssignmentKind | null;
   let outcome = "rule";
+  let neat = false;
   // A caption that named the kind is not second-guessed.
   if (row.needs_vision === 1 && row.kind_named === 0) {
-    const v = await vision(ctx, row);
+    const v = await vision(ctx, row, { place: true });
     outcome = v.outcome;
+    neat = v.neat === true;
     if (v.kind !== undefined) kind = v.kind;
+  } else if (kind !== null && BOOK_KINDS.includes(kind) && settingsOf(ctx, row.class_id).praiseNeat) {
+    neat = (await vision(ctx, row, { place: false })).neat === true;
   }
   ctx.db.prepare("UPDATE f_submissions_bursts SET kind = ?, outcome = ? WHERE submission_id = ?").run(kind, outcome, row.submission_id);
   const sub = ctx.pack.submissions.get(row.submission_id);
-  if (sub && (kind === "k12" || kind === "shadowing")) {
+  // Work that came after its week closed counts as not done: no mark is read from it, nothing is said about it.
+  if (!sub || sub.closed) return;
+  if (outcome === "which-book" || (outcome === "ai-unsure" && kind !== null && BOOK_KINDS.includes(kind))) askWhichBook(ctx, row, sub.receivedAt);
+  else if (neat && kind !== null && BOOK_KINDS.includes(kind) && settingsOf(ctx, row.class_id).praiseNeat) praiseNeat(ctx, row, kind, sub.isoWeek);
+  if (kind === "k12" || kind === "shadowing") {
     ctx.pack.emit("screenshot.received", {
       submissionId: sub.id,
       studentId: sub.studentId,

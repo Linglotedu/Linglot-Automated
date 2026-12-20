@@ -280,7 +280,7 @@ tự hiện trong hướng dẫn.
 ### Người không phải ban quản lý
 
 Nếu một người không có quyền gõ lệnh trong nhóm điều hành (và gọi Vinh), Vinh trả lời đúng một câu:
-"Dạ việc này em cần anh chị quản lý giao mới làm được ạ. Anh/chị nhắn anh chị quản lý giúp em nhé." Trong nhóm lớp và
+"Dạ việc này em cần anh chị quản lý giao mới làm được ạ. Thầy cô nhắn anh chị quản lý giúp em nhé." Trong nhóm lớp và
 nhóm phụ huynh, Vinh không trả lời ai không có quyền. Quyền xét theo tài khoản Zalo, không theo tên hiển thị: ai đổi
 tên thành "Thu Hà" cũng không có quyền gì. Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**.
 Phần này cũng liệt kê người còn quyền ban quản lý mà đã rời nhóm điều khiển (ghi "không còn trong nhóm điều khiển"):
@@ -296,7 +296,7 @@ Chi tiết: [cách Vinh cư xử](../design/2026-12-19-vinh-conduct.md) (tiếng
   Vinh chỉ nói một câu "Dạ vâng ạ, em nhắn cô chi tiết nhé."
 - **Giáo viên, trợ giảng, nhân viên**: ra lệnh trong nhóm điều hành (hoặc nhóm nhân viên cho việc của lớp mình). Hỏi
   xem thông tin thì nhắn riêng cũng được. Việc thay đổi hay gửi đi mà nhắn riêng hoặc gõ trong nhóm lớp thì Vinh nhắc
-  nhẹ: "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
+  nhẹ: "Dạ thầy cô nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
 - **Phụ huynh và học viên**: tin của họ không phải lệnh. Tin về học phí, hoàn tiền, khiếu nại hay lời lẽ nặng trong
   nhóm phụ huynh: Vinh báo để một người trả lời trực tiếp. Mã #A/#G không bao giờ hiện trong nhóm
   phụ huynh.

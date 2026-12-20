@@ -18,7 +18,7 @@ không bao giờ nói một điều không có trong dữ liệu: câu trả l�
   của nhóm đó.
 - Phụ huynh trong **nhóm chính của lớp**: hỏi về lớp (lịch, kế hoạch tuần, cách nộp bài) thì Vinh trả lời ngay trong nhóm
   lớp; hỏi về riêng con mình (bài, điểm) thì Vinh trả lời trong nhóm riêng của gia đình, trong nhóm lớp chỉ nói một câu
-  "Dạ em trả lời anh/chị trong nhóm riêng của gia đình ạ."
+  "Dạ em trả lời gia đình trong nhóm riêng của gia đình ạ."
 - GV, TA của lớp, chuyên môn, BQL: cùng các câu hỏi đó, nói rõ lớp và tên học viên (bản dành cho nhân viên).
 - BQL: soạn nội dung "Hướng dẫn nộp bài và file sách" cho từng trình độ (mục Cài đặt).
 
@@ -78,8 +78,8 @@ Câu mẫu (gửi khi AI tắt, hết ngân sách, lỗi, hoặc câu AI viết 
   14/12–20/12: K12 Hoàn thành (15/20), Workbook 8."; chưa gửi: "Dạ thống kê điểm của lớp B2.2 chưa được gửi lên nhóm lớp ạ;
   khi cô duyệt xong, thống kê sẽ có trên nhóm lớp."
 - `howto`: đúng nguyên văn nội dung BQL đã soạn (không qua AI). Chưa soạn: `howto-missing` "Dạ em đã nhờ cô phụ trách gửi
-  hướng dẫn cho anh/chị ạ." / "I have asked the person in charge to send you the instructions." và một cảnh báo cho BQL.
-- `elsewhere` (trong nhóm lớp): "Dạ em trả lời anh/chị trong nhóm riêng của gia đình ạ." / "I have answered you in your
+  hướng dẫn cho gia đình ạ." / "I have asked the person in charge to send you the instructions." và một cảnh báo cho BQL.
+- `elsewhere` (trong nhóm lớp): "Dạ em trả lời gia đình trong nhóm riêng của gia đình ạ." / "I have answered you in your
   family's private group."
 - `own-only` (người hỏi trong nhóm lớp chưa có nhóm riêng được xác nhận): "Dạ thông tin của từng bạn em chỉ gửi riêng trong
   nhóm riêng của gia đình ạ." / "I share a student's own information only in their family's private group."

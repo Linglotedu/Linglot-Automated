@@ -656,6 +656,7 @@ const STEP_LABELS: Record<string, Bi> = {
   "report-late": { vi: "báo ban quản lý chưa có báo cáo buổi học", en: "alert to the management about the missing lesson report" },
   ask: { vi: "hỏi GV bài bổ sung của tuần", en: "asking the GV for the week's supplementary work" },
   "ask-reminder": { vi: "nhắc GV về bài bổ sung", en: "reminder to the GV about the supplementary work" },
+  "plan-copy": { vi: "lên kế hoạch tuần mới", en: "making the new week's plan" },
   draft: { vi: "soạn kế hoạch tuần để GV duyệt", en: "drafting the weekly plan for the GV's approval" },
   "post-draft": { vi: "đăng kế hoạch tuần (bản nháp)", en: "posting the weekly plan (draft)" },
   post: { vi: "đăng kế hoạch tuần", en: "posting the weekly plan" },
@@ -684,6 +685,8 @@ const KIND_LABELS: Record<string, Bi> = {
   shadowing: { vi: "Shadowing", en: "Shadowing" },
   summary: { vi: "Tóm tắt", en: "Summary" },
   notebook: { vi: "Vở ghi", en: "Notebook" },
+  workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
+  writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" },
   supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
   test: { vi: "bài kiểm tra", en: "test" },
 };

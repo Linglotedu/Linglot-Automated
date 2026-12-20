@@ -662,7 +662,7 @@ describe("control-room: fix round 1", () => {
     await t.flush();
     const replies = textsTo(t, CONTROL);
     expect(replies.some((x) => x.includes("phiên bản"))).toBe(true);
-    expect(replies.some((x) => x.includes("Em giúp anh/chị được những việc này"))).toBe(true);
+    expect(replies.some((x) => x.includes("Em giúp thầy cô được những việc này"))).toBe(true);
     expect(countRows("SELECT COUNT(*) AS n FROM asks")).toBe(1);
     await t.say(CONTROL, BQL, "#A1 ok");
     await t.run(5 * 60_000);

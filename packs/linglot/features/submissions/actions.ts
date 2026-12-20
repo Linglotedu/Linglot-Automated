@@ -4,15 +4,16 @@ import { biMessage, biText, defineAction, foldVi, isoWeekVn, vnDate, type Action
 import { zClassId } from "../../src/class-id.js";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import type { AssignmentKind } from "../../src/domain/events.js";
+import { missingFor, SITE_KINDS, weekClosesAt, type MissingItem } from "../../src/domain/submissions.js";
 import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
 import { matchStudent, DEFAULT_THRESHOLDS } from "../../src/matching.js";
 import type { StudentRecord } from "../../src/students.js";
-import { FEATURE_ID, type Ctx } from "./engine.js";
+import { FEATURE_ID, kindsIn, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 /** The class's GV or TA, and the management. */
 const CLASS_STAFF = ["role:bql", "role:admin", "role:gv(own-class)", "role:ta(own-class)"] as const;
-const KINDS = ["workbook", "k12", "shadowing", "summary", "notebook", "supplementary", "test"] as const satisfies readonly AssignmentKind[];
+const KINDS = ["workbook", "k12", "shadowing", "summary", "notebook", "workbook_fix", "writing_fix", "supplementary", "test"] as const satisfies readonly AssignmentKind[];
 const zKind = z.enum(KINDS);
 const zWeek = z.enum(["this", "last"]);
 
@@ -151,8 +152,8 @@ export const markAction = defineAction({
   id: "submission.mark",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi nhận bài của một học viên mà {{me}} không thấy (cô nhận qua tin riêng), hoặc tính một bài nộp muộn là đúng hạn. classId: mã lớp như B2.2; student: tên học viên, nguyên văn như trong câu; kind: workbook, k12, shadowing, summary, notebook, supplementary hoặc test (bỏ trống nếu không nói; tuần có nhiều bài thì {{me}} hỏi lại); week: this (tuần này, mặc định) hoặc last (tuần trước); onTime: true khi người hỏi muốn tính đúng hạn.",
-    en: "Records a student's homework the bot did not see (the teacher got it privately), or counts late work as on time. classId: a class code such as B2.2; student: the student's name, word for word as written; kind: workbook, k12, shadowing, summary, notebook, supplementary or test (empty when not said; when the week has several the bot asks which); week: this (default) or last; onTime: true when the person wants it counted on time.",
+    vi: "Ghi nhận bài của một học viên mà {{me}} không thấy (cô nhận qua tin riêng), hoặc tính một bài nộp muộn là đúng hạn. classId: mã lớp như B2.2; student: tên học viên, nguyên văn như trong câu; kind: workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết), supplementary hoặc test (bỏ trống nếu không nói; tuần có nhiều bài thì {{me}} hỏi lại); week: this (tuần này, mặc định) hoặc last (tuần trước); onTime: true khi người hỏi muốn tính đúng hạn.",
+    en: "Records a student's homework the bot did not see (the teacher got it privately), or counts late work as on time. classId: a class code such as B2.2; student: the student's name, word for word as written; kind: workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix, supplementary or test (empty when not said; when the week has several the bot asks which); week: this (default) or last; onTime: true when the person wants it counted on time.",
   },
   examples: [
     { vi: "Bài workbook của An lớp B2.2 cô nhận qua tin riêng rồi", en: "I got An's workbook for B2.2 privately" },
@@ -279,8 +280,8 @@ export const extendAction = defineAction({
   id: "submission.extend",
   feature: FEATURE_ID,
   description: {
-    vi: "Gia hạn nộp bài cho một học viên (chỉ giáo viên, trợ giảng của lớp hoặc ban quản lý quyết định), rồi nhắn nhóm riêng của gia đình. classId: mã lớp như B2.2; student: tên học viên, nguyên văn; until: ngày hết hạn mới như 27/12 hoặc chủ nhật; kind: workbook, k12, shadowing, summary, notebook, supplementary hoặc test (bỏ trống = mọi bài của tuần); week: this (mặc định) hoặc last.",
-    en: "Gives one student more time for homework (only the class's teacher or TA, or the management, decide), then tells the family in their private group. classId: a class code such as B2.2; student: the student's name, word for word; until: the new last day such as 27/12 or Sunday; kind: workbook, k12, shadowing, summary, notebook, supplementary or test (empty = all of the week's work); week: this (default) or last.",
+    vi: "Gia hạn nộp bài cho một học viên (chỉ giáo viên, trợ giảng của lớp hoặc ban quản lý quyết định), rồi nhắn nhóm riêng của gia đình. classId: mã lớp như B2.2; student: tên học viên, nguyên văn; until: ngày hết hạn mới như 27/12 hoặc chủ nhật; kind: workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết), supplementary hoặc test (bỏ trống = mọi bài của tuần); week: this (mặc định) hoặc last.",
+    en: "Gives one student more time for homework (only the class's teacher or TA, or the management, decide), then tells the family in their private group. classId: a class code such as B2.2; student: the student's name, word for word; until: the new last day such as 27/12 or Sunday; kind: workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix, supplementary or test (empty = all of the week's work); week: this (default) or last.",
   },
   examples: [
     { vi: "Cho Minh lớp B2.2 nộp K12 đến chủ nhật", en: "let Minh in B2.2 hand in K12 by Sunday" },
@@ -312,7 +313,8 @@ export function missingText(ctx: Ctx, classId: string, isoWeek: string, kind: As
     return { vi: `Lớp ${classId} chưa có bài ${k?.vi ?? "nào"} được giao trong ${w.vi}.`, en: `${classId} has no ${k?.en ?? "homework"} on record for ${w.en}.` };
   }
   const roster = ctx.pack.students.list(classId);
-  const subs = [...ctx.pack.submissions.forWeek(classId, isoWeek), ...ctx.pack.submissions.forWeek(classId, nextWeek(isoWeek))].filter((s) => s.assignmentId !== undefined);
+  const subs = ctx.pack.submissions.forWeek(classId, isoWeek).filter((s) => s.assignmentId !== undefined);
+  const claimed = missingFor(ctx.pack, classId, isoWeek, ctx.clock.now(), { upcoming: true });
   const vi: string[] = [`Lớp ${classId}, ${w.vi} (${roster.length} học viên):`];
   const en: string[] = [`${classId}, ${w.en} (${roster.length} students):`];
   for (const a of list) {
@@ -327,8 +329,10 @@ export function missingText(ctx: Ctx, classId: string, isoWeek: string, kind: As
       vi.push(`- ${head}: đủ cả lớp${lateVi}`);
       en.push(`- ${headEn}: everyone${lateEn}`);
     } else {
-      vi.push(`- ${head}: thiếu ${missing.length}/${roster.length}: ${missing.join(", ")}${lateVi}`);
-      en.push(`- ${headEn}: missing ${missing.length}/${roster.length}: ${missing.join(", ")}${lateEn}`);
+      // Work on a site is not seen arriving: whoever said it is done is named apart.
+      const said = claimed.filter((m) => m.claimed.some((i) => i.assignment.id === a.id)).map((m) => m.name);
+      vi.push(`- ${head}: thiếu ${missing.length}/${roster.length}: ${missing.join(", ")}${said.length > 0 ? ` (báo đã làm xong: ${said.join(", ")})` : ""}${lateVi}`);
+      en.push(`- ${headEn}: missing ${missing.length}/${roster.length}: ${missing.join(", ")}${said.length > 0 ? ` (say it is done: ${said.join(", ")})` : ""}${lateEn}`);
     }
   }
   const unplaced = new Set(
@@ -341,18 +345,13 @@ export function missingText(ctx: Ctx, classId: string, isoWeek: string, kind: As
   return { vi: vi.join("\n"), en: en.join("\n") };
 }
 
-function nextWeek(isoWeek: string): string {
-  const [y, m, d] = addDays(mondayOfIsoWeek(isoWeek), 7).split("-").map(Number) as [number, number, number];
-  return isoWeekVn(vnDate(y, m, d, 12));
-}
-
 /** "B2.2 ai chưa nộp workbook?": staff read; in a family place the access table sends the answer by DM. */
 export const missingAction = defineAction({
   id: "homework.missing",
   feature: FEATURE_ID,
   description: {
-    vi: "Danh sách học viên chưa nộp bài của một lớp trong tuần, theo từng bài. Chỉ đọc. classId: mã lớp như B2.2; kind: workbook, k12, shadowing, summary, notebook, supplementary hoặc test (bỏ trống = mọi bài); week: this (tuần này, mặc định) hoặc last (tuần trước).",
-    en: "Lists who has not handed in each of a class's assignments for a week. Read-only. classId: a class code such as B2.2; kind: workbook, k12, shadowing, summary, notebook, supplementary or test (empty = all); week: this (default) or last.",
+    vi: "Danh sách học viên chưa nộp bài của một lớp trong tuần, theo từng bài. Chỉ đọc. classId: mã lớp như B2.2; kind: workbook, k12, shadowing, summary, notebook (vở ghi), workbook_fix (vở chữa Workbook), writing_fix (vở chữa bài viết), supplementary hoặc test (bỏ trống = mọi bài); week: this (tuần này, mặc định) hoặc last (tuần trước).",
+    en: "Lists who has not handed in each of a class's assignments for a week. Read-only. classId: a class code such as B2.2; kind: workbook, k12, shadowing, summary, notebook, workbook_fix, writing_fix, supplementary or test (empty = all); week: this (default) or last.",
   },
   examples: [
     { vi: "B2.2 ai chưa nộp workbook?", en: "who hasn't handed in the B2.2 workbook?" },
@@ -373,4 +372,84 @@ export const missingAction = defineAction({
   },
 });
 
-export const submissionsActions: AnyActionDef[] = [markAction, extendAction, missingAction];
+// --- homework.claim ----------------------------------------------------------------------------------------------------------
+
+const claimArgs = z.object({
+  /** The kinds said to be done; empty when the words name none. */
+  kinds: z.array(zKind).max(9).optional(),
+  /** The family member's own words, unchanged. */
+  text: z.string().min(1).max(500),
+  nonce,
+});
+type ClaimArgs = z.infer<typeof claimArgs>;
+
+const DAY_MS = 86_400_000;
+const namesOf = (items: MissingItem[]): Bi => {
+  const kinds = [...new Set(items.map((i) => i.assignment.kind))];
+  return { vi: kinds.map((k) => (k === "k12" ? "TAK12" : KIND_NAMES[k].vi)).join(", "), en: kinds.map((k) => KIND_NAMES[k].en).join(", ") };
+};
+
+/**
+ * "Em làm xong rồi ạ": what is done on a site (TAK12, Shadowing, the written summary) is noted as the child's word, so
+ * nobody asks again; it is never a mark, and the site's real list decides. Work on paper is not settled by words: Vinh says
+ * which photo he has not seen. Noted in trial mode too, like the photos: nothing is sent because of it.
+ */
+function claimRun(actx: ActionCtx, a: ClaimArgs): Promise<ActionResult> {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  if (r.kind !== "person") return Promise.resolve({});
+  const child = ctx.pack.families.childOf(r.threadId);
+  if (!child || ctx.pack.people.isStaffOf(r.zaloId, child.classId)) return Promise.resolve({});
+  const now = ctx.clock.now();
+  const week = isoWeekVn(now);
+  const closes = weekClosesAt(week, ctx.pack.submissions.weekTimes(child.classId));
+  const student = ctx.directory.memberRole(r.threadId, r.zaloId)?.role === "hs";
+  const answer = (o: { done?: Bi; paper?: Bi; closed?: boolean }): ActionResult => ({
+    ...biMessage(
+      ctx.templates.both("claimed", {
+        student, parent: !student, hasDone: o.done !== undefined, done: o.done ?? "", hasPaper: o.paper !== undefined, paper: o.paper ?? "",
+        closed: o.closed === true, nothing: o.done === undefined && o.paper === undefined && o.closed !== true,
+      }),
+    ),
+    data: { ...(o.done ? { notedAsDone: o.done.vi } : {}), ...(o.paper ? { photoNotSeenYet: o.paper.vi } : {}), ...(o.closed ? { weekAlreadyClosed: true } : {}) },
+  });
+  if (now.getTime() >= closes.getTime()) return Promise.resolve(answer({ closed: true }));
+  const open = missingFor(ctx.pack, child.classId, week, now, { upcoming: true, studentId: child.studentId })[0]?.items ?? [];
+  const today = vnDay(now);
+  const due = open.filter((i) => vnDay(i.dueAt) <= today);
+  const kinds = a.kinds !== undefined && a.kinds.length > 0 ? a.kinds : kindsIn(a.text);
+  // A named kind means what is due by now, or the next piece of that kind; no kind means everything he has asked about.
+  const meant = kinds.length === 0 ? due : kinds.flatMap((k) => (due.some((i) => i.assignment.kind === k) ? due.filter((i) => i.assignment.kind === k) : open.filter((i) => i.assignment.kind === k).slice(0, 1)));
+  const site = meant.filter((i) => SITE_KINDS.includes(i.assignment.kind));
+  for (const i of site) {
+    ctx.pack.claims.add({ studentId: child.studentId, classId: child.classId, isoWeek: week, kind: i.assignment.kind, day: vnDay(i.assignment.dueAt), sourceMsgId: `claim:${a.nonce}` });
+  }
+  // A photo that came today and is not placed yet may be just that page: he does not say it is missing.
+  const unplaced = ctx.pack.submissions.forWeek(child.classId, week).some((s) => s.studentId === child.studentId && s.assignmentId === undefined && now.getTime() - s.receivedAt.getTime() < DAY_MS);
+  const paper = unplaced ? [] : meant.filter((i) => !SITE_KINDS.includes(i.assignment.kind));
+  return Promise.resolve(answer({ ...(site.length > 0 ? { done: namesOf(site) } : {}), ...(paper.length > 0 ? { paper: namesOf(paper) } : {}) }));
+}
+
+export const claimAction = defineAction({
+  id: "homework.claim",
+  feature: FEATURE_ID,
+  family: "notice",
+  noConfirm: true,
+  reach: "thread",
+  permission: ["everyone"],
+  description: {
+    vi: "Học viên hoặc phụ huynh báo đã làm xong, đã nộp bài (trong nhóm của gia đình): ghi lại để Vinh thôi hỏi về TAK12 và bài trên web; bài giấy thì Vinh nói còn chưa thấy ảnh nào. kinds: các loại bài họ nói (k12 = TAK12, shadowing, summary = bài tóm tắt, workbook, notebook = vở ghi, workbook_fix = vở chữa Workbook, writing_fix = vở chữa bài viết); bỏ trống nếu không nói loại nào. text: lời của họ, nguyên văn. Không phải điểm. Không dùng khi họ hỏi còn thiếu bài gì (homework.status), hay cãi là nộp rồi mà vẫn bị ghi thiếu (family.notice, dispute).",
+    en: "A student or parent says the work is done or handed in (in the family's group): noted, so Vinh stops asking about TAK12 and web work; for paper work he says which photo he has not seen. kinds: the kinds they named (k12 = TAK12, shadowing, summary, workbook, notebook, workbook_fix, writing_fix); empty when none is named. text: their words, word for word. Never a mark. Not for asking what is missing (homework.status), nor for disputing that handed-in work is marked missing (family.notice, dispute).",
+  },
+  examples: [
+    { vi: "Em làm xong TAK12 rồi ạ", en: "I have finished TAK12" },
+    { vi: "Em nộp bài rồi đó", en: "I already handed it in" },
+    { vi: "Con làm xong shadowing với tóm tắt rồi nhé thầy", en: "Shadowing and the summary are done" },
+  ],
+  verbatim: ["text"],
+  args: claimArgs,
+  idempotencyKey: (a: ClaimArgs) => a.nonce,
+  run: (actx: ActionCtx, a: ClaimArgs) => claimRun(actx, a),
+});
+
+export const submissionsActions: AnyActionDef[] = [markAction, extendAction, missingAction, claimAction];

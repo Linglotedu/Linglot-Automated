@@ -80,7 +80,7 @@ Bỏ một điều thì nhắn “bỏ ghi nhớ số <số>”; thêm thì nh�
 B2.2 myself next time? …”.
 
 Trả lời gia đình từ ghi nhớ (trong nhóm của gia đình, `language.family`): câu do AI viết từ ghi nhớ và đã kiểm tra, hoặc
-nguyên văn: “Dạ em gửi anh/chị thông tin của trung tâm: “Khối B2 nghỉ Tết từ 25/1 đến 5/2” ạ.” / “Here is what the centre
+nguyên văn: “Dạ em gửi gia đình thông tin của trung tâm: “Khối B2 nghỉ Tết từ 25/1 đến 5/2” ạ.” / “Here is what the centre
 has told us: “…”.”
 
 ## Duyệt

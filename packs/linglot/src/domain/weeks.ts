@@ -6,7 +6,7 @@ import { parseHm } from "./text.js";
 
 export type { AssignmentKind } from "./events.js";
 
-const ASSIGNMENT_KINDS: readonly AssignmentKind[] = ["workbook", "k12", "shadowing", "summary", "notebook", "supplementary", "test"];
+const ASSIGNMENT_KINDS: readonly AssignmentKind[] = ["workbook", "k12", "shadowing", "summary", "notebook", "workbook_fix", "writing_fix", "supplementary", "test"];
 const WEEK_STATUSES = ["drafting", "approved", "posted", "closed", "skipped"] as const;
 const ISO_WEEK = /^(\d{4})-W(\d{2})$/;
 
@@ -198,6 +198,63 @@ export class WeekStore {
       ...(a.sessionId === undefined ? {} : { sessionId: a.sessionId }),
     });
     return id;
+  }
+
+  /**
+   * Makes `list` the week's homework (what the class's plan says). An item keeps its id, so work already handed in stays on it:
+   * the same kind and title first, then the same kind with a changed title or day. What is no longer in the list is removed.
+   * Emits `assignment.created` for a new one only; true when anything changed.
+   */
+  replaceAssignments(classId: string, isoWeek: string, list: { kind: AssignmentKind; title: string; dueAt: Date; sessionId?: string }[], by: string): boolean {
+    if (!ISO_WEEK.test(isoWeek)) throw new Error(`Invalid ISO week "${isoWeek}", expected yyyy-Www`);
+    for (const a of list) {
+      if (!ASSIGNMENT_KINDS.includes(a.kind)) throw new Error(`Unknown assignment kind "${String(a.kind)}"`);
+      if (Number.isNaN(a.dueAt.getTime())) throw new Error("Invalid due date");
+    }
+    const before = this.assignments(classId, isoWeek);
+    const free = new Set(before);
+    const take = (same: (b: Assignment) => boolean): Assignment | undefined => {
+      const hit = [...free].find(same);
+      if (hit) free.delete(hit);
+      return hit;
+    };
+    const kept = new Map<number, Assignment>();
+    const passes: ((a: (typeof list)[number], b: Assignment) => boolean)[] = [
+      (a, b) => b.kind === a.kind && b.title === a.title && b.dueAt.getTime() === a.dueAt.getTime(),
+      (a, b) => b.kind === a.kind && b.title === a.title,
+      (a, b) => b.kind === a.kind,
+    ];
+    for (const same of passes) {
+      list.forEach((a, i) => {
+        const hit = kept.has(i) ? undefined : take((b) => same(a, b));
+        if (hit) kept.set(i, hit);
+      });
+    }
+    const created: { id: string; a: (typeof list)[number] }[] = [];
+    let changed = free.size > 0;
+    this.db.transaction(() => {
+      for (const b of free) this.db.prepare("DELETE FROM p_linglot_assignments WHERE id = ?").run(b.id);
+      list.forEach((a, i) => {
+        const b = kept.get(i);
+        if (b) {
+          const sessionId = a.sessionId ?? b.sessionId;
+          if (b.title === a.title && b.dueAt.getTime() === a.dueAt.getTime() && b.sessionId === sessionId) return;
+          changed = true;
+          // The key of a row that changes is its own id: two items of one kind may carry the same title.
+          this.db.prepare("UPDATE p_linglot_assignments SET title = ?, due_at = ?, session_id = ?, subject_key = ? WHERE id = ?").run(a.title, a.dueAt.toISOString(), sessionId ?? null, b.id, b.id);
+          return;
+        }
+        changed = true;
+        const id = randomUUID();
+        this.db
+          .prepare("INSERT INTO p_linglot_assignments (id, class_id, iso_week, kind, title, due_at, session_id, subject_key, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+          .run(id, classId, isoWeek, a.kind, a.title, a.dueAt.toISOString(), a.sessionId ?? null, id, this.clock.now().toISOString());
+        created.push({ id, a });
+      });
+      if (changed) this.upsert(classId, isoWeek, {}, by);
+    })();
+    for (const { id, a } of created) this.emit("assignment.created", { id, classId, isoWeek, kind: a.kind, dueAt: a.dueAt, ...(a.sessionId === undefined ? {} : { sessionId: a.sessionId }) });
+    return changed;
   }
 
   /** The week's assignments in the order they were added. */

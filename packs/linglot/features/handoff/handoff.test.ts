@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
-import { ClassStore, createLinglotPack, DigestReads, Families, StudentStore, type LinglotEvents } from "../../src/index.js";
+import { ClassStore, createLinglotPack, DigestReads, Families, NO_END, StudentStore, type LinglotEvents } from "../../src/index.js";
 import { needsAnswer } from "./engine.js";
 import { handoffMigrations } from "./migrations.js";
 
@@ -234,19 +234,27 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
 });
 
 describe("family.notice", () => {
-  it("records an absence, tells the GV and pauses the child's nudges for 48 hours", async () => {
+  it("a sick child is wished well, the GV is told, and the reminders stop until the child is back", async () => {
     const { t, hien } = await start();
     const out = await run(t, "family.notice", PARENT, PG, { kind: "absence", text: "Tối nay cháu ốm, xin nghỉ buổi học ạ." });
-    expect(out.messageVi).toBe("Dạ {{me}} đã báo thầy cô của lớp rồi ạ.");
+    expect(out.messageVi).toBe("Dạ {{me}} báo thầy cô của lớp rồi ạ. Hiền nghỉ ngơi cho nhanh khỏe nhé, bài tập để khi nào khỏe hẳn rồi làm tiếp.");
     await t.flush();
     expect(textsTo(t, GV).join("\n")).toContain("“Tối nay cháu ốm, xin nghỉ buổi học ạ.”");
     const families = new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory });
-    expect(families.pausedUntil(hien)?.toISOString()).toBe(vnDate(2026, 12, 24, 10, 0).toISOString());
+    expect(families.pausedUntil(hien)).toEqual(NO_END);
+    expect(textsTo(t, GV).join("\n")).toContain("“Phạm Minh Hiền lớp B2.2 đi học lại rồi”");
+  });
+
+  it("an absence for another reason is passed on and pauses nothing", async () => {
+    const { t, hien } = await start();
+    const out = await run(t, "family.notice", PARENT, PG, { kind: "absence", text: "Tối nay nhà có việc, cháu xin nghỉ ạ." });
+    expect(out.messageVi).toBe("Dạ {{me}} đã báo thầy cô của lớp rồi ạ.");
+    expect(new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory }).pausedUntil(hien)).toBeUndefined();
   });
 
   it("never pauses anything in trial mode", async () => {
     const { t, hien } = await start({ mode: "shadow" });
-    await run(t, "family.notice", PARENT, PG, { kind: "excuse", text: "Hôm qua nhà mất mạng nên cháu nộp muộn ạ." });
+    await run(t, "family.notice", PARENT, PG, { kind: "excuse", text: "Cháu sốt từ hôm qua nên nộp muộn ạ." });
     const families = new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory });
     expect(families.pausedUntil(hien)).toBeUndefined();
   });
@@ -270,7 +278,7 @@ describe("family.notice", () => {
     t.bot.services.events.on("alert.raised", (e) => void alerts.push(e.key));
     const pg = classWithoutTeachers(t);
     const out = await run(t, "family.notice", PARENT, pg, { kind: "absence", text: "Tối nay cháu ốm, xin nghỉ buổi học ạ." });
-    expect(out.messageVi).toBe("Dạ {{me}} đã ghi lại và báo ban quản lý trung tâm rồi ạ.");
+    expect(out.messageVi).toBe("Dạ {{me}} báo ban quản lý trung tâm rồi ạ. An nghỉ ngơi cho nhanh khỏe nhé, bài tập để khi nào khỏe hẳn rồi làm tiếp.");
     await t.flush();
     expect(textsTo(t, CONTROL).join("\n")).toContain("“Tối nay cháu ốm, xin nghỉ buổi học ạ.”");
     expect(alerts).toContain("handoff:nobody:B1.1");
@@ -349,7 +357,7 @@ describe("the parent-response watch (§4.7)", () => {
     expect(textsTo(t, GV)).toHaveLength(1);
     expect(textsTo(t, GV)[0]).toContain("#H1");
     expect(textsTo(t, GV)[0]).toContain("10:00 22/12");
-    expect(textsTo(t, PG)).toEqual(["Dạ em đã hỏi thầy cô phụ trách, có câu trả lời em báo lại anh/chị ngay ạ."]);
+    expect(textsTo(t, PG)).toEqual(["Dạ em đã hỏi thầy cô phụ trách, có câu trả lời em báo lại gia đình ngay ạ."]);
     const reads = new DigestReads({ db: t.bot.services.db });
     expect(reads.unansweredBetween(vnDate(2026, 12, 22), vnDate(2026, 12, 23))).toEqual([{ classId: CLASS, gvId: GV, count: 1 }]);
     const list = await run(t, "watch.unanswered", GV, GV, { classId: CLASS });
@@ -369,7 +377,7 @@ describe("the parent-response watch (§4.7)", () => {
     await t.say(PG, PARENT, dispute);
     await t.run(15 * MIN);
     await t.flush();
-    expect(textsTo(t, PG)).toEqual(["Dạ em nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại anh/chị ạ."]);
+    expect(textsTo(t, PG)).toEqual(["Dạ em nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại gia đình ạ."]);
     const told = textsTo(t, GV).length;
     expect(told).toBe(1);
     await t.run(3 * HOUR);

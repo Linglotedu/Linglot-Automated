@@ -1,0 +1,1 @@
+{{name}} ơi, em còn thiếu {{missing}}. Em bổ sung trước {{closes}} tối nay giúp {{me}} nhé, sau giờ đó là chốt tuần rồi.

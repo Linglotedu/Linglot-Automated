@@ -2,220 +2,114 @@
 
 ## Mục đích
 
-Mỗi tuần bot hỏi giáo viên (GV) tuần sau có bài bổ trợ không, soạn kế hoạch tuần của lớp từ các buổi học và gửi riêng
-GV duyệt. Bài bổ trợ dạy kiến thức trong nhóm chính nên không bao giờ được đăng khi GV chưa duyệt (Điều 15), ở mọi chế
-độ.
-
-Tính năng làm trọn một vòng: **hỏi bài bổ trợ, soạn kế hoạch, xin GV duyệt, sửa theo lời GV, đăng vào nhóm chính sáng Chủ
-nhật (kèm bài bổ trợ), hỏi BQL khi GV không trả lời, báo khi quá 10:00 mà chưa đăng, và ghi vào tab KẾ HOẠCH của bảng
-tính lớp**.
+Vinh làm theo đúng kế hoạch thầy cô ghi trong file THEO DÕI HỌC TẬP của lớp: ngày nào học, mấy giờ, hôm nào nộp bài gì.
+8h sáng Chủ nhật Vinh lên sẵn kế hoạch tuần mới để thầy cô chỉ phải xem, sửa và đăng.
 
 ## Ai dùng
 
-- GV của lớp: nhận tin nhắn riêng hỏi bài bổ trợ, gửi bài (chữ, ảnh, tệp) cho Linglot bằng tin nhắn riêng, duyệt
-  kế hoạch bằng cách trả lời "ok" hoặc ghi chỗ cần sửa.
-- Trợ giảng (TA): không phải làm gì; nếu TA (hoặc GV, BQL) tự đăng kế hoạch vào nhóm chính thì Linglot không đăng nữa.
-- BQL: chỉ được hỏi vào 09:30 Chủ nhật khi GV chưa duyệt (xem bên dưới). Bài bổ trợ chỉ GV duyệt được (Điều 15).
-- Không ai phải gõ lệnh: tính năng tự chạy.
+- Giáo viên và trợ giảng: ghi và sửa kế hoạch ngay trong file như vẫn làm; nhận lời nhắn ở nhóm giáo viên của lớp ("GV B1.9").
+- Các phần khác của Vinh (nhắc lịch học, đòi bài, thống kê, nhắc thi) lấy giờ học và bài tập từ đây.
 
 ## Khi nào chạy
 
-Mốc giờ tính lùi từ thứ 2 của tuần sắp tới (tuần được lập kế hoạch): "thứ 5" là thứ 5 trước thứ 2 đó. Chỉ lớp đang hoạt
-động có buổi học trong tuần sắp tới mới được hỏi. Mỗi bước chạy một lần cho mỗi lớp và mỗi tuần, kể cả khi bot khởi động
-lại giữa chừng; bước đã quá giờ đóng thì bỏ, không làm muộn.
+- **10 phút một lần, mỗi lớp:** đọc tab KẾ HOẠCH (và tab VINH). Thầy cô sửa lúc 10h thì tối đó Vinh nhắc theo bản mới.
+- **8h Chủ nhật:** lên kế hoạch tuần mới và nhắn nhóm giáo viên kèm link. Máy tắt lúc đó thì làm bù đến 13h30; quá nữa thì bỏ,
+  và tin buổi sáng cho ban quản lý nêu tên lớp.
+- **Khi giáo viên đăng kế hoạch lên nhóm chính** (chữ hoặc ảnh, Thứ 7 và Chủ nhật): Vinh thôi nhắc đăng và so với file một lần.
+- **Hỏi thầy cô về file:** từ 7h đến 22h30.
 
-- **Thứ 5, 20:00** (`askAt`): nhắn riêng GV hỏi tuần sau lớp có bài bổ trợ không. Còn làm bù tới thứ 6 20:00.
-- **Từ lúc hỏi đến thứ 7 18:00** (`draftAt`): mọi tin nhắn riêng của GV tới Linglot được lưu theo thứ tự đến: mỗi đoạn
-  chữ, ảnh và tệp là một mục. "không có" / "khong co" / "none" / "no supplementary" (cả tin) nghĩa là tuần này không có
-  bài bổ trợ và kết thúc việc nhận bài; nếu GV đã gửi bài trước đó thì chỉ kết thúc việc nhận bài và giữ các bài đã gửi.
-  Tin chỉ là lời duyệt hay từ chối ("ok", "#A3 ok"…) không được lưu như bài. GV dạy hai lớp phải ghi tên lớp đầu tin
-  ("B2.2: nội dung"); tin không ghi thì bot hỏi lớp nào (một lần mỗi tuần) và chưa lưu. Bài gửi sau 18:00 thứ 7 không
-  được lưu.
-- **Thứ 6, 20:00** (`askReminderAt`): nhắc GV một lần, chỉ khi chưa nhận được gì và GV chưa trả lời "không có". Còn làm bù
-  tới 12 giờ sau; quá nữa thì bỏ.
-- **Thứ 7, 18:00** (`draftAt`): bot soạn kế hoạch tuần và gửi riêng GV một lần xin duyệt. Còn làm bù tới Chủ nhật 09:00;
-  quá nữa thì bỏ và không soạn muộn.
-- **Sửa kế hoạch (từ lúc soạn đến khi GV duyệt):** GV nhắn riêng chỗ cần sửa (hoặc gõ "#A… chỗ cần sửa"). Bot đọc: nếu
-  GV gửi nguyên dòng của một ngày ("Thứ 5: Nộp bài K12 buổi 12 (hạn 23:59)", các việc cách nhau bằng dấu ;) thì thay đúng
-  ngày đó; còn lại bot nhờ AI mức nhanh tách thành các sửa (chuyển, thêm, bỏ, đổi việc), ví dụ "đổi hạn K12 sang thứ 5".
-  Bot soạn lại và xin duyệt một lần nữa, kèm mục "Chỗ đã đổi"; bản cũ hết tác dụng (GV trả lời "ok" cho bản cũ thì được
-  báo là đã có bản mới hơn). Hạn nộp K12/Workbook đã chuyển ngày thì bài tập lưu cũng chuyển theo. Nếu AI lỗi hoặc không
-  hiểu, bot nhắn GV gửi nguyên dòng đã sửa hoặc trả lời "ok". Tối đa 3 lần sửa; lần thứ 4 bot không sửa nữa, báo BQL
-  (một cảnh báo ghi tên lớp) và báo GV. GV có hai lớp cùng chờ duyệt phải ghi tên lớp đầu tin ("B2.2: …"). Sau khi GV đã
-  duyệt thì không sửa bằng cách này nữa.
-- **Chủ nhật 08:00** (`postAt`): nếu GV đã duyệt, bot đăng vào nhóm chính của lớp (tin của kế hoạch trước, rồi từng bài
-  bổ trợ theo thứ tự GV đã gửi: chữ, ảnh, tệp), ghi tuần là "đã đăng", lưu danh sách bài tập của tuần, rồi ghi khối
-  "KẾ HOẠCH TUẦN <n> LỚP <lớp> (<dd/mm>–<dd/mm>)" vào tab KẾ HOẠCH (n tính từ tuần của ngày bắt đầu lớp là tuần 1). Mỗi
-  tin có hạn Chủ nhật 10:00. GV duyệt trong khoảng 08:00–10:00 thì bot đăng ngay. Mỗi tuần chỉ đăng một lần, kể cả khi
-  bot khởi động lại.
-- **Chủ nhật 09:00** (`gvReminderAt`): GV chưa duyệt thì nhắn riêng nhắc một lần.
-- **Chủ nhật 09:30** (`bqlDecisionAt`): GV vẫn chưa duyệt thì bot hỏi BQL ở phòng điều khiển: "đăng bản kế hoạch (không
-  kèm bài bổ trợ) hay chờ?". BQL trả lời "ok" thì bot đăng bản kế hoạch, không bao giờ kèm bài bổ trợ. GV vẫn duyệt được
-  sau đó (đến 10:00); duyệt thì bài bổ trợ được đăng cùng, trừ khi kế hoạch đã đăng rồi.
-- **Chủ nhật 10:00** (`deadline`): kế hoạch chưa đăng thì tuần chuyển sang "bỏ qua", bot báo BQL một cảnh báo ghi tên
-  lớp, và nếu GV đã được hỏi duyệt mà không duyệt thì ghi một sự việc cho BQL theo Điều 19 b (không có số tiền). Lời
-  duyệt đến sau 10:00 (GV hay BQL) không đăng gì. Nếu GV đã duyệt mà bot không đăng được (lớp không có đúng một nhóm
-  chính) thì chỉ có cảnh báo, không ghi sự việc vì lỗi không phải của GV.
-- **Người đã đăng trước:** từ thứ 7 18:00, một người trong ban của lớp (GV, TA, BQL…) viết "KẾ HOẠCH TUẦN" (có dấu hay
-  không dấu, kiểu Unicode nào cũng được) vào nhóm chính thì bot ghi "người đăng", không đăng, không nhắc, không hỏi BQL và
-  không ghi sự việc.
-- **Bot hoặc Zalo ngừng qua 10:00:** tin đăng kế hoạch còn nằm trong hàng đợi sau 10:00 bị hủy trước khi gửi, tuần chuyển
-  sang "bỏ qua" và BQL nhận một cảnh báo. Nếu Zalo trở lại trước 10:00 thì tin vẫn đi.
+## Vinh đọc file thế nào
 
-Lớp chưa có GV: bot không soạn kế hoạch và báo BQL một cảnh báo ghi rõ lớp nào.
+- Tìm tab theo tên, tìm tuần theo **ngày ghi ở tiêu đề**, không theo số tuần hay vị trí. "KẾ HOACH TUẦN 12 LỚP B1.9 ( 21/12- 27/12)",
+  "KẾ HOẠCH TUẦN 12 (Từ 21/12 đến 27/12/2026)" đều đọc được.
+- Trong ô của từng ngày:
+  - "HỌC BUỔI 12 lúc 20h30" là buổi học số 12 lúc 20:30. Buổi không ghi giờ (hay gặp ở buổi kiểm tra): tính giờ của buổi trước và hỏi lại.
+  - "Nộp / nạp …" là bài đến hạn hôm đó: Workbook, TAK12, Shadowing, bài viết và bài tóm tắt, vở ghi, vở chữa Workbook, vở chữa bài viết, bài
+    bổ trợ. "Nhận …" và việc của giáo viên ("GV chấm trả bài") không tính. Bài không ghi thì không đòi và không thống kê.
+  - "Kiểm tra giữa khóa", "Midterm", "Thi cuối kỳ" là ngày thi của lớp, dù rơi vào buổi nào. "Ôn thi", "chữa bài thi" thì không.
+  - "Nghỉ học" là hôm đó không học.
+  - Chữ lạ thì nhờ AI mức nhanh đọc một lần; chỉ nhận bài có đúng chữ trong ô.
+- Bài của ngày nào thì hạn là hết ngày đó (23:59); Thứ 7 theo `saturdayDeadline`, Chủ nhật theo giờ chốt tuần (20:00).
+  Lớp học tối Thứ 7 có "nhận Workbook" thì Workbook đó đến hạn Chủ nhật cùng tuần; lớp học Chủ nhật thì theo ngày nộp ghi ở tuần sau.
+- Buổi học ban quản lý đã báo hủy bằng tin nhắn, hoặc nằm trong kỳ nghỉ đã báo, vẫn là nghỉ dù file còn ghi.
+- Lớp chưa có link file, hoặc file chưa ghi buổi nào: theo thời khóa biểu gõ bằng lệnh như trước. Lớp đã có kế hoạch trong file thì muốn đổi
+  giờ của tuần đã ghi phải sửa trong file; lệnh đổi thời khóa biểu chỉ áp dụng cho tuần chưa có kế hoạch.
 
-## Kế hoạch được soạn thế nào
+## Lên kế hoạch tuần mới
 
-Tiêu đề (lớp, ngày của tuần, giờ học, có bài bổ trợ hay không), rồi một dòng cho mỗi ngày có việc, từ Thứ 2 đến CN. Việc
-của buổi học nằm ở ngày học; hạn nộp tính theo thiết kế §2.2:
+Vinh chép tuần học bình thường gần nhất, giữ nguyên chữ của thầy cô: số tuần và số buổi cộng 1, ngày theo lịch thật.
 
-- Buổi thứ 2 đến thứ 4: K12 hạn 23:59 thứ 5, Workbook hạn 23:59 thứ 6, cùng tuần.
-- Buổi thứ 5 đến Chủ nhật: cả hai hạn vào giờ hạn tối thứ 7 (`saturdayDeadline`) của tuần sau. Vì vậy kế hoạch tuần này
-  có cả hạn nộp của buổi tuần trước rơi vào tuần này (ví dụ buổi Chủ nhật tuần trước nộp vào thứ 7 tuần này).
-- Thứ 7: nộp Shadowing, Tóm tắt, Vở ghi; nộp bài bổ trợ (nếu có); hạn cuối bổ sung bài còn thiếu.
-- Lớp có `dueOverrides` (K12 hoặc Workbook nộp vào ngày khác) thì dùng ngày đó.
+| Trường hợp | Vinh làm |
+|---|---|
+| Tuần trước nghỉ hoặc có kiểm tra | chép tuần học bình thường trước đó |
+| Buổi trước bị hủy | không cộng số buổi |
+| Đã học hết số buổi của khóa | đánh lại từ tuần 1, buổi 1, và nói rõ trong tin |
+| Tuần có lễ, Tết | vẫn lên kế hoạch và hỏi lớp có nghỉ không |
+| Ngày nằm trong kỳ nghỉ đã báo | ghi "Nghỉ học" |
+| Thầy cô đã ghi sẵn tuần đó | không ghi gì, chỉ mời xem và đăng |
+| File chưa có tuần nào để chép | nhờ thầy cô ghi tuần này |
 
-Kế hoạch cũng tạo danh sách bài tập của tuần (workbook, k12, shadowing, summary, notebook, supplementary) để lưu khi đăng.
-Hạn của Shadowing, Tóm tắt, Vở ghi và bài bổ trợ là giờ hạn tối thứ 7 (quy chế không nêu ngày khác; chờ cô Hà xác nhận).
+Vinh ghi vào tab **VINH** của mình. Chỉ khi lớp bật "Cho Vinh ghi vào các tab của giáo viên trong file lớp" thì Vinh ghi thêm bảng mới phía dưới trang
+KẾ HOẠCH. Vinh không bao giờ sửa ô người khác đã ghi. Tuần có ở cả hai tab thì theo tab KẾ HOẠCH.
 
 ## Theo quy định nào
 
-- Điều 13.1: bài bổ trợ và kế hoạch tuần đưa lên nhóm chính sáng Chủ nhật, muộn nhất 10:00.
-- Điều 15: GV kiểm tra và duyệt bài bổ trợ trước khi đăng; GV chịu trách nhiệm kiểm tra cuối cùng.
-- Quy trình trợ giảng, bước 2, và thiết kế tính năng §3.3, §2.2 (`docs/archive/2026-12-18-feature-architecture.md`).
-- Điều 19 b: GV quên công việc bắt buộc; kế hoạch không được đăng trước 10:00 vì GV không duyệt là một sự việc cho BQL (chỉ
-  ghi sự việc, không có số tiền, thiết kế §1.7).
-- Câu hỏi mở F-1 (hạn nộp bài lớp học thứ 5 đến Chủ nhật) và F-11 (ai soạn bài bổ trợ): mặc định như thiết kế, đổi được
-  theo từng lớp.
+BS-1 (§11 kế hoạch tuần và file lớp; §14 đăng trước 13h30, kế hoạch và ảnh khác nhau).
 
 ## Lệnh
 
-Không có. Bài bổ trợ gửi bằng tin nhắn riêng cho Linglot; duyệt bằng "ok".
+Không có. Thầy cô sửa thẳng trong file.
 
 ## Tin nhắn mẫu
 
-Thêm ở phần đăng và sửa (mẫu `plan-reminder`, `plan-bql-decision`, `plan-corrected`, `plan-correct-which`,
-`plan-correct-retry`, `plan-correct-limit`; mỗi mẫu có đủ vi và en):
+Tất cả gửi vào nhóm giáo viên của lớp, gắn thẻ giáo viên chính (lớp chưa có nhóm thì nhắn riêng giáo viên chính), theo `language.staff`.
 
-- Nhắc GV 09:00: "Linglot nhắc: kế hoạch tuần 28/12–03/01 của lớp B2.2 thầy/cô chưa duyệt. Thầy/cô trả lời "ok" trước Chủ
-  nhật 10:00 (27/12) để Linglot đăng vào nhóm chính; sau giờ đó Linglot không đăng nữa." / "Reminder from Linglot: you have
-  not approved the plan for the week 28/12–03/01 of class B2.2 yet. Reply "ok" before Sunday 10:00 (27/12) …".
-- Hỏi BQL 09:30: "Kế hoạch tuần 28/12–03/01 của lớp B2.2 chưa được giáo viên duyệt, mà hạn đăng là Chủ nhật 10:00
-  (27/12). Linglot đăng bản kế hoạch (không kèm bài bổ trợ) hay chờ?" + kế hoạch / "… Should Linglot post the plan
-  (without the supplementary work) or wait?".
-- Bản đã sửa: "Linglot đã sửa kế hoạch tuần 28/12–03/01 của lớp B2.2 theo lời thầy/cô. Chỗ đã đổi: …" + kế hoạch đầy đủ /
-  "Linglot corrected the plan for the week … as you asked. What changed: …".
-- Chưa hiểu chỗ sửa: nhờ GV gửi nguyên dòng đã sửa của ngày đó hoặc trả lời "ok"; quá 3 lần: báo GV và BQL.
-
-Mẫu nằm trong `packs/linglot/templates/weekly-plan/vi/` và `.../en/`. Tin nhắn riêng cho GV theo `language.staff`
-(tiếng Việt, một dòng trống, tiếng Anh). Ví dụ (tên lớp bịa):
-
-- Hỏi bài bổ trợ (`plan-ask-supplementary`):
-  ```
-  Tuần sau (từ 28/12 đến 03/01) lớp B2.2 có bài bổ trợ không ạ? Thầy/cô gửi cho Linglot chữ, ảnh hoặc tệp bài bổ trợ trước thứ 7 18:00, hoặc trả lời "không có". Nếu thầy/cô dạy hai lớp, ghi tên lớp trước nội dung, ví dụ "B2.2: …".
-  ```
-  ```
-  Does class B2.2 have supplementary work next week (28/12 to 03/01)? Please send Linglot the text, photos or files before Saturday 18:00, or reply "none". If you teach two classes, write the class before the content, for example "B2.2: …".
-  ```
-- Nhắc lại (`plan-ask-reminder`): "Linglot nhắc lại: tuần sau (từ 28/12 đến 03/01) lớp B2.2 có bài bổ trợ không ạ? …" /
-  "Reminder from Linglot: does class B2.2 have supplementary work next week (28/12 to 03/01)? …".
-- Hỏi lớp nào (`plan-ask-which`): "Thầy/cô đang dạy các lớp B1.7, B2.2, Linglot chưa biết tin này của lớp nào nên chưa
-  lưu. …" / "You teach classes B1.7, B2.2 and Linglot cannot tell which class this message is for, so it was not saved. …".
-- Xin duyệt (`plan-approval`):
-  ```
-  Linglot soạn kế hoạch tuần 28/12–03/01 của lớp B2.2, thầy/cô xem giúp:
-
-  KẾ HOẠCH TUẦN LỚP B2.2 (28/12–03/01)
-  Giờ học: Thứ 2 20:00–21:45
-  Tuần này không có bài bổ trợ
-
-  Thứ 2: Buổi học 12 (20:00–21:45): học bài, nhận Workbook
-  Thứ 5: Nộp bài K12 buổi 12 (hạn 23:59)
-  …
-  Thầy/cô trả lời "ok" để duyệt. Nếu cần sửa, thầy/cô ghi chỗ cần sửa. Kế hoạch được đăng vào nhóm chính lúc Chủ nhật 08:00; thầy/cô duyệt trước Chủ nhật 10:00 (27/12), sau giờ đó Linglot không đăng nữa.
-  ```
-  Bản tiếng Anh dùng nhãn ngày Mon…Sun và cùng nội dung các việc.
-- Bản đăng vào nhóm chính (`plan-post`): chính văn bản kế hoạch ở trên, theo `language.family` (tiếng Việt). Ở chế độ
-  nháp bot chỉ lưu bản nháp.
-- Sau khi duyệt: "Đã duyệt kế hoạch tuần. Linglot sẽ đăng vào nhóm chính của lớp đúng giờ." / "The weekly plan is
-  approved. Linglot will post it in the class's main group on time." Sau Chủ nhật 10:00 mà GV mới trả lời "ok": "Kế
-  hoạch tuần này đã quá hạn duyệt nên Linglot không đăng. …" / "The deadline to approve this week's plan has passed, so
-  Linglot is not posting it. …"
+- Kế hoạch tuần mới (`plan-ready`): "Cô Lan ơi, em lên kế hoạch tuần 28/12 - 03/01 cho lớp B1.9 rồi ạ: buổi 13 Thứ 3 (29/12) lúc 20:00. Tuần này có Tết
+  Dương lịch (01/01), lớp có nghỉ hôm nào không ạ? / Thầy cô xem ở tab VINH, cần đổi gì thì sửa thẳng trong đó, em làm theo bản đã sửa: <link> / Thầy cô
+  đăng lên nhóm chính trước 13:30 giúp em nhé." / "Cô Lan, I have made the plan for 28/12 - 03/01 of class B1.9: lesson 13 on Tuesday (29/12) at 20:00. …"
+- Nhắc đăng do phần theo dõi giáo viên gửi, khi chưa thấy kế hoạch trên nhóm chính: "Cô Lan ơi, em nhắc lại việc này với ạ: xem và đăng kế hoạch tuần 28/12 - 03/01
+  của lớp B1.9 lên nhóm chính. …" / "… look at the plan for 28/12 - 03/01 of class B1.9 and post it in the main group …"
+- Chưa có gì để chép (`plan-none`): "Cô Lan ơi, em định lên kế hoạch tuần … mà trong file chưa có tuần học nào trước đó để chép theo ạ. …" /
+  "Cô Lan, I wanted to make the plan for …, but the file has no earlier lesson week to copy. …"
+- Hỏi về file (`plan-questions`), mọi chỗ trong một tin, mỗi chỗ chỉ hỏi một lần: "Cô Lan ơi, em xem file lớp B1.9: tuần 9 ghi “2/11 - 7/11”, chắc là 02/11 -
+  08/11 phải không ạ?" / "Cô Lan, about the file of class B1.9: the header of week 9 says “2/11 - 7/11”; is it 02/11 - 08/11?" Vinh hỏi khi:
+  - ngày của tuần, số tuần, số buổi ghi sai, trùng hoặc nhảy; một tuần có hai bảng; số tuần ở bảng thống kê không tăng theo kế hoạch;
+  - một buổi học biến mất, chuyển ngày hoặc đổi giờ quá 2 tiếng; một ngày đang có việc bị xóa trống (thấy ở hai lần đọc liền nhau mới tính, vì thầy
+    cô có thể đang gõ dở);
+  - buổi học không ghi giờ; cả tuần không ghi buổi nào;
+  - kế hoạch đăng ở nhóm chính khác file.
 
 ## Duyệt
 
-Có hai việc cần duyệt:
-
-- `plan.post` (GV duyệt kế hoạch và bài bổ trợ) như dưới đây.
-- `plan.postWithoutSupplementary` (BQL, 09:30 Chủ nhật, ở phòng điều khiển): chỉ do bot tự mở; "ok" của BQL đăng bản
-  kế hoạch không kèm bài bổ trợ. Hết hạn 10:00 thì không còn tác dụng; GV đã duyệt hoặc kế hoạch đã đăng thì không đổi gì.
-
-`plan.post` cần GV của lớp trả lời "ok" ở mọi chế độ trừ nháp; một lần duy nhất, chỉ hỏi GV (không hỏi BQL, không hỏi ở
-phòng điều khiển). GV do bot tự điền từ danh sách lớp, không ai chọn được người duyệt. Lời duyệt đến sau Chủ nhật 10:00
-(`deadline`) không còn tác dụng: bot không ghi "đã duyệt" và báo lại GV.
-
-**Bật tính năng giữa tuần.** Kế hoạch soạn lúc tính năng còn ở chế độ thử thì giáo viên chưa được hỏi. Bật lên trước
-10:00 Chủ nhật: Vinh soạn lại và hỏi giáo viên thật; giáo viên được hỏi sau giờ nhắc (09:00) thì không bị nhắc, ban quản
-lý không bị hỏi sau 09:30, và chỉ giáo viên được hỏi trước 08:00 Chủ nhật mới có thể bị ghi sự việc Điều 19 b. Bật sau
-10:00: không hỏi ai, không ghi sự việc, ban quản lý được báo để đăng bằng tay.
-
-**Đăng đúng bản đã duyệt.** Lời duyệt (của GV hay của BQL) giữ nguyên bản kế hoạch người duyệt đã thấy; sáng Chủ nhật
-Vinh đăng đúng bản đó, không bao giờ đăng một bản sửa sau. Bản đã duyệt thì không sửa nữa: GV nhắn sửa sau khi duyệt
-được báo là đã giữ bản đã duyệt, cần đổi thì nhờ ban quản lý. GV sửa sau khi BQL đã được hỏi lúc 09:30 thì "ok" của BQL
-cho bản cũ không đăng gì, và Vinh hỏi BQL lại về bản mới.
-
-Lưu ý: yêu cầu duyệt còn hiệu lực theo cài đặt chung `commands.approvalHours` (24 giờ), không đóng đúng 10:00 Chủ nhật
-(lõi chưa có hạn riêng cho từng yêu cầu). Phần hạn 10:00 do chính tính năng kiểm tra khi GV (hoặc BQL) trả lời, và việc
-đăng kiểm tra lại đồng hồ trước khi gửi.
+Không có. Vinh không đăng gì vào nhóm chính; thầy cô tự xem, sửa và đăng.
 
 ## Chế độ
 
-- **Nháp (shadow, mặc định):** GV không bị hỏi duyệt; bot chỉ lưu bản nháp tin xin duyệt (gửi GV), bản nháp kế hoạch và
-  các bài bổ trợ (gửi nhóm chính, mỗi ảnh hay tệp là một dòng "[Ảnh bổ trợ 1]"), và lúc 08:00 Chủ nhật khối KẾ HOẠCH chỉ
-  được lưu thành bản nháp (bảng tính không bị chạm vào). Không nhắc GV, không hỏi BQL, không cảnh báo, không ghi sự việc,
-  không sửa theo lời GV. Tuần ở trạng thái "đang soạn". Bot vẫn lưu bài GV gửi để so với thực tế.
-- **Cần duyệt (confirm):** mọi việc ở trên chạy thật: GV được hỏi duyệt; "ok" thì tuần "đã duyệt" rồi "đã đăng" lúc
-  08:00 (hoặc ngay nếu duyệt sau 08:00).
-- **Tự động (auto): không có.** `maxMode` là "cần duyệt" (Điều 15): tính năng này không bao giờ chạy cao hơn.
-- **Tắt:** không làm gì.
+- **Nháp (mặc định):** vẫn đọc file và làm theo (giờ học, bài tập), nhưng không ghi vào file và không gửi tin nào; kế hoạch tuần mới và các câu hỏi chỉ là bản nháp.
+- **Cần duyệt, tự động:** ghi và nhắn như trên.
+- **Tắt:** không đọc file; các lớp theo thời khóa biểu và bài tập đã có.
 
 ## Có thể sai ở đâu
 
-- **Lớp chưa có GV:** không hỏi, không soạn; một cảnh báo (trừ ở chế độ nháp) nêu tên lớp.
-- **GV không trả lời hỏi bài:** thứ 6 có nhắc; thứ 7 kế hoạch vẫn được soạn, ghi "Tuần này không có bài bổ trợ", GV có
-  thể sửa khi duyệt.
-- **Bot tắt qua mốc:** bước đó bị bỏ, không làm muộn (bot tắt cả tối thứ 7 đến sau 09:00 Chủ nhật thì không có kế hoạch
-  nào để duyệt).
-- **Tin nhắn riêng của GV không phải bài bổ trợ** (một câu hỏi, một lệnh) trong khoảng thời gian nhận bài vẫn bị lưu như
-  chữ của bài; GV thấy số mục trong tin xin duyệt. Lõi còn trả lời tin riêng không khớp lệnh nào bằng lời giới thiệu của
-  Linglot (không sửa được trong phạm vi tính năng).
-- **Bài bổ trợ là ảnh hay tệp:** ảnh và tệp (PDF, Word, Excel, PowerPoint, văn bản, zip, mp3/m4a) đều được lưu về máy ngay
-  khi GV gửi, tệp giữ nguyên tên gốc, rồi đăng kèm kế hoạch. Nếu Zalo từ chối loại tệp hoặc tệp quá lớn, tệp đó không đăng được và
-  cảnh báo gửi lỗi báo cho quản lý; GV gửi tệp đó vào nhóm chính bằng tay.
-- **Lớp có hai nhóm chính hoặc không có nhóm chính:** không đăng gì vào nhóm nào của lớp đó (cả bản nháp ở chế độ
-  nháp); một cảnh báo ghi tên lớp và cách xử lý.
-- **Hai yêu cầu duyệt cùng lúc sau khi sửa:** yêu cầu cũ chưa đóng nên một chữ "ok" trơn có thể bị lõi hỏi "ghi mã yêu
-  cầu"; GV ghi mã (#A…) của tin mới nhất. Lõi chưa có cách rút yêu cầu cũ.
-- **Hàng đợi gửi của lõi chỉ đánh dấu "muộn", không bỏ tin quá hạn:** nên tính năng tự hủy tin đăng kế hoạch còn nằm
-  hàng đợi sau 10:00 (xem trên).
+- **Không mở được file** (mất quyền, Google lỗi): theo bản đọc được lần trước, tự thử lại; 6 lần liền không được thì báo ban quản lý.
+- **Ghi vào file lỗi:** Vinh nói thật là chưa ghi được và tự ghi sau.
+- **Sai đã cũ:** chỉ hỏi về 4 tuần gần nhất trở đi.
+- **Ảnh mờ hoặc AI không trả lời:** không so; thầy cô vẫn được nhắc đăng. Mỗi tuần nhìn tối đa 3 ảnh.
+- **Dời lịch thi sang tuần chưa có trong file:** ngày thi cũ còn giữ đến khi kế hoạch hoặc giáo viên nói ngày mới.
 
 ## Tắt
 
-Đặt chế độ của "weekly-plan" về "tắt" ở mục Tính năng của Bảng điều khiển. Khi tắt, bot không hỏi, không lưu bài, không
-soạn kế hoạch; những gì đã lưu vẫn giữ.
+Đặt chế độ của "weekly-plan" về "tắt" ở mục Tính năng của Bảng điều khiển. Khi đó không ai lên kế hoạch tuần mới, và thay đổi trong file không tới được các
+lời nhắc.
 
 ## Cài đặt
 
-Phạm vi `weekly-plan` (mặc định trong `packs/linglot/config/defaults.yaml`; mỗi giá trị đặt riêng được cho từng lớp).
-Mỗi mốc là `{ weekday, at }` (1 = thứ 2 … 7 = Chủ nhật; giờ Việt Nam), tính lùi từ thứ 2 của tuần được lập kế hoạch:
+Phạm vi `weekly-plan` (đặt riêng được cho từng lớp):
 
-- `askAt` thứ 5 20:00: hỏi GV về bài bổ trợ.
-- `askReminderAt` thứ 6 20:00: nhắc lại.
-- `draftAt` thứ 7 18:00: soạn kế hoạch gửi GV duyệt; cũng là lúc ngừng nhận bài.
-- `postAt` Chủ nhật 08:00: đăng kế hoạch đã duyệt vào nhóm chính. `gvReminderAt` Chủ nhật 09:00: nhắc GV; cũng là mốc đóng
-  việc soạn kế hoạch. `bqlDecisionAt` Chủ nhật 09:30: hỏi BQL.
-- `deadline` Chủ nhật 10:00: sau giờ này không đăng và lời duyệt không còn tác dụng.
-- `saturdayDeadline` "23:59": giờ hạn tối thứ 7.
-- `dueOverrides` (không bắt buộc): `{ k12: <thứ>, workbook: <thứ> }` cho lớp nộp bài vào ngày khác.
-
-Các giá trị có nhãn hiện ở Bảng điều khiển, mục Cài đặt, "Sửa cài đặt".
+- `copyAt` Chủ nhật 08:00: lúc lên kế hoạch tuần mới. `postBefore` 13:30: giờ thầy cô cần đăng.
+- `readEveryMinutes` 10: số phút giữa hai lần đọc file của một lớp.
+- `askFrom` 07:00, `askUntil` 22:30: khoảng giờ được hỏi thầy cô về file.
+- `oddHours` 2: đổi giờ học quá mấy tiếng thì hỏi.
+- `checkWeeksBack` 4: tìm chỗ ghi sai trong mấy tuần gần nhất. `pictureReads` 3: số ảnh nhìn tối đa mỗi tuần.
+- `saturdayDeadline` 23:59: giờ hết hạn nộp bài tối thứ 7.
+- `holidays`: các ngày lễ để hỏi lớp có nghỉ không. Ngày âm lịch (Tết, Giỗ Tổ) đã ghi cho 2027 và 2028; cần ghi thêm mỗi năm.

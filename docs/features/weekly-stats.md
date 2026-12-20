@@ -101,7 +101,7 @@ Lời khen trong nhóm riêng của gia đình (`praise`): "Chúc mừng An! Tu�
 câu". / "Congratulations, An! In the week 21/12–27/12 you did excellently on K12, with 20/20 correct. Keep it up!"
 
 Câu hỏi duyệt cho GV (`approval`, theo `language.staff`): "Thống kê bài tập tuần 21/12–27/12 lớp B2.2: em đăng bản dưới đây
-vào nhóm chính và nhắn khen riêng 1 bạn đạt K12 Rất tốt trong nhóm của gia đình nhé?", bảng (có dấu *), "Cần anh/chị xem:"
+vào nhóm chính và nhắn khen riêng 1 bạn đạt K12 Rất tốt trong nhóm của gia đình nhé?", bảng (có dấu *), "Cần thầy cô xem:"
 và cách sửa, hạn duyệt. Bản sửa ghi "(bản sửa, lần 2)" và "Đã sửa: K12 của Lê An: Hoàn thành (17/20) → Rất tốt".
 
 Nhắc 11:00 (`reminder`), câu hỏi ban quản lý 11:45 (`bql-decision`): xem `packs/linglot/templates/weekly-stats/`.

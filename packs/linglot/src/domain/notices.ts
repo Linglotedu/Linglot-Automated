@@ -4,6 +4,15 @@ import type { LinglotEmit, NoticeKind } from "./events.js";
 
 export type { NoticeKind } from "./events.js";
 
+/** A child who is ill, in the words families use. Read with the accents: without them "ốm" and "ôm" are one. */
+const SICK = /(?<!\p{L})(?:ốm|sốt|bệnh|cúm|nằm viện|nhập viện|đau bụng|đau đầu)(?!\p{L})/iu;
+const SICK_EN = /\b(?:sick|ill|fever|flu|hospital)\b/iu;
+/** Whether a family's words say someone is ill. */
+export const saysSick = (text: string): boolean => {
+  const t = text.normalize("NFC");
+  return SICK.test(t) || SICK_EN.test(t);
+};
+
 /** Something a family member (or a stranger: `lead`) told Vinh that a person must know. Never a decision. */
 export type Notice = {
   id: string;

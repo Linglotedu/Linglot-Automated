@@ -1,16 +1,18 @@
 import { randomUUID } from "node:crypto";
 import { foldVi, vnDate, vnParts, type AlertEvent, type Clock, type Db, type Mode } from "@linglot/core";
 import type { ClassStore } from "../domain/classes.js";
-import { a1Of, lastUsedRow, type SheetCell, type SheetsPort } from "./client.js";
+import { a1Of, lastUsedRow, parseA1, type SheetCell, type SheetsPort } from "./client.js";
 
-/** A block the bot owns in a class sheet, recognised by its header cell (column A of its first row). */
+/** A block the bot owns in a class sheet, recognised by its header cell (its first column, A unless `col` says otherwise). */
 export type SheetBlock = {
   /** The tab, by the folded start of its title: "ke hoach" finds "KẾ HOẠCH". */
   tab: string;
   /** The header cell, e.g. "KẾ HOẠCH TUẦN 12 LỚP B2.2 (21/12–27/12)". */
   header: string;
-  /** The rows under the header, from column A. */
+  /** The rows under the header, from the block's first column. */
   rows: (string | number)[][];
+  /** 0-based first column of the block (default 0: column A). */
+  col?: number;
 };
 
 /** What Vinh may write in a class's file (settings `classes-timetable.ownTab`, `classes-timetable.writePeopleTabs`). */
@@ -45,7 +47,7 @@ export type SheetWriteRow = {
   tab: string;
   header: string;
   feature: string;
-  kind: "block" | "column";
+  kind: "block" | "column" | "cells";
   state: "draft" | "queued" | "done" | "skipped";
   attempts: number;
   lastError?: string;
@@ -57,7 +59,7 @@ export type SheetWriteRow = {
 /** In a `fillColumn` label, separates the name from the 1-based sheet row it belongs on ("Nguyễn An\u001f7"). */
 export const ROW_MARK = "\u001f";
 
-type Payload = { kind: "block"; block: SheetBlock } | { kind: "column"; tab: string; columnHeader: string; values: Record<string, string> };
+type Payload = { kind: "block"; block: SheetBlock } | { kind: "column"; tab: string; columnHeader: string; values: Record<string, string> } | { kind: "cells"; tab: string; cells: SheetCell[] };
 
 type Row = {
   id: string;
@@ -106,6 +108,13 @@ function blockAt(rows: string[][], i: number): string[][] {
     out.push([...row]);
   }
   return out;
+}
+
+/** The tab whose folded title is `prefix`, else the first that starts with it; never a tab the teachers keep for their trials. */
+function findTab(titles: string[], prefix: string): string | undefined {
+  const want = foldVi(prefix);
+  const ours = titles.filter((t) => !NOT_OURS.test(foldVi(t)));
+  return ours.find((t) => foldVi(t) === want) ?? ours.find((t) => foldVi(t).startsWith(want));
 }
 
 /**
@@ -180,6 +189,36 @@ export class ClassSheets {
     const title = await this.tabTitle(sheetId, tab);
     if (title === undefined) return undefined;
     return { title, rows: await this.o.port.read(sheetId, title) };
+  }
+
+  /** The title of Vinh's own tab in the class's file (setting `classes-timetable.ownTab`). */
+  ownTab(classId: string): string {
+    return this.policyOf(classId).ownTab;
+  }
+
+  /**
+   * Several tabs of the class's file in one go, each found by its folded title prefix (an exact title first); undefined when the
+   * class has no spreadsheet. A tab that is not there is left out. A failure to reach Google is thrown.
+   */
+  async readTabs(classId: string, tabs: string[]): Promise<Map<string, { title: string; rows: string[][] }> | undefined> {
+    const sheetId = this.o.classes.get(classId)?.sheetId;
+    if (sheetId === undefined || sheetId === "") return undefined;
+    const titles = await this.o.port.tabs(sheetId);
+    const out = new Map<string, { title: string; rows: string[][] }>();
+    for (const tab of tabs) {
+      const title = findTab(titles, tab);
+      if (title !== undefined) out.set(tab, { title, rows: await this.o.port.read(sheetId, title) });
+    }
+    return out;
+  }
+
+  /**
+   * Writes single cells of a tab, each by its A1 address. Only an empty cell, or one that still holds what the bot wrote, is
+   * changed; a person's cell is kept and reported in `personChanged`. `label` names the write in the retry queue: a later write
+   * with the same label replaces one still waiting (default: the first address).
+   */
+  writeCells(classId: string, tab: string, cells: SheetCell[], o: { feature: string; mode: Mode; label?: string }): Promise<WriteOutcome> {
+    return this.submit(classId, tab, o.label ?? cells[0]?.a1 ?? "", { kind: "cells", tab, cells }, o);
   }
 
   writeBlock(classId: string, block: SheetBlock, o: { feature: string; mode: Mode }): Promise<WriteOutcome> {
@@ -264,7 +303,12 @@ export class ClassSheets {
         return out;
       }
       if (foldVi(tab) === foldVi(this.policyOf(classId).ownTab)) await this.ensureOwnTab(classId);
-      out = payload.kind === "block" ? await this.applyBlock(classId, sheetId, payload.block) : await this.applyColumn(classId, sheetId, payload);
+      out =
+        payload.kind === "block"
+          ? await this.applyBlock(classId, sheetId, payload.block)
+          : payload.kind === "cells"
+            ? await this.applyCells(classId, sheetId, payload)
+            : await this.applyColumn(classId, sheetId, payload);
     } catch (err) {
       this.store(classId, sheetId, tab, header, payload, feature, "queued", { attempted: true, error: err instanceof Error ? err.message : String(err) });
       return { state: "queued" };
@@ -297,8 +341,7 @@ export class ClassSheets {
   }
 
   private async tabTitle(sheetId: string, prefix: string): Promise<string | undefined> {
-    const want = foldVi(prefix);
-    return (await this.o.port.tabs(sheetId)).find((t) => foldVi(t).startsWith(want) && !NOT_OURS.test(foldVi(t)));
+    return findTab(await this.o.port.tabs(sheetId), prefix);
   }
 
   private notOurs(classId: string, tab: string): WriteOutcome {
@@ -330,29 +373,52 @@ export class ClassSheets {
     const title = await this.tabTitle(sheetId, block.tab);
     if (title === undefined) return this.noTab(classId, block.tab);
     const rows = await this.o.port.read(sheetId, title);
+    const col = block.col ?? 0;
     const grid: (string | number)[][] = [[block.header], ...block.rows];
     const header = foldVi(block.header);
-    const at = rows.findIndex((r) => foldVi(r[0] ?? "") === header);
+    const at = rows.findIndex((r) => foldVi(r[col] ?? "") === header);
     if (at < 0) {
       // A new block: below the last used row, one empty row after the content above it.
       const spacer = lastUsedRow(rows) > 0;
-      const { firstRow } = await this.o.port.append(sheetId, title, spacer ? [[""], ...grid] : grid);
+      const lead = Array.from({ length: col }, () => "");
+      const placed = grid.map((r) => [...lead, ...r]);
+      const { firstRow } = await this.o.port.append(sheetId, title, spacer ? [[""], ...placed] : placed);
       const top = firstRow + (spacer ? 1 : 0);
-      this.remember(classId, sheetId, title, grid.flatMap((r, i) => r.map((value, j) => ({ a1: a1Of(top + i, j + 1), value }))));
+      this.remember(classId, sheetId, title, grid.flatMap((r, i) => r.map((value, j) => ({ a1: a1Of(top + i, col + j + 1), value }))));
       return { state: "done" };
     }
     const toWrite: SheetCell[] = [];
     const personChanged: PersonChange[] = [];
     grid.forEach((r, i) =>
       r.forEach((value, j) => {
-        const a1 = a1Of(at + 1 + i, j + 1);
-        const current = rows[at + i]?.[j] ?? "";
+        const a1 = a1Of(at + 1 + i, col + j + 1);
+        const current = rows[at + i]?.[col + j] ?? "";
         const want = String(value);
         if (current === want) return;
         if (this.botValue(sheetId, title, a1) === current) toWrite.push({ a1, value });
         else personChanged.push({ cell: a1, bot: want, person: current });
       }),
     );
+    if (toWrite.length > 0) {
+      await this.o.port.write(sheetId, title, toWrite);
+      this.remember(classId, sheetId, title, toWrite);
+    }
+    return personChanged.length > 0 ? { state: "done", personChanged } : { state: "done" };
+  }
+
+  private async applyCells(classId: string, sheetId: string, p: Extract<Payload, { kind: "cells" }>): Promise<WriteOutcome> {
+    const title = await this.tabTitle(sheetId, p.tab);
+    if (title === undefined) return this.noTab(classId, p.tab);
+    const rows = await this.o.port.read(sheetId, title);
+    const toWrite: SheetCell[] = [];
+    const personChanged: PersonChange[] = [];
+    for (const c of p.cells) {
+      const { row, col } = parseA1(c.a1);
+      const current = rows[row - 1]?.[col - 1] ?? "";
+      if (current === String(c.value)) continue;
+      if (current === "" || this.botValue(sheetId, title, c.a1) === current) toWrite.push(c);
+      else personChanged.push({ cell: c.a1, bot: String(c.value), person: current });
+    }
     if (toWrite.length > 0) {
       await this.o.port.write(sheetId, title, toWrite);
       this.remember(classId, sheetId, title, toWrite);
