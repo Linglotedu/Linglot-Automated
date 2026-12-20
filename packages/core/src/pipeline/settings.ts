@@ -31,11 +31,9 @@ export const qaSettingsSchema = z.object({
   pgAnswerAfterMinutes: z.number().int().min(0).max(240),
   /** One fixed line in a private or 1-1 group for fees, policy, or heat right after the account spoke there; main groups stay silent. */
   holdingLine: z.boolean(),
-  /** Small-talk replies per group per day in a family group (casual chat's daily cap there, instead of `chat.dailyPerThread`). */
-  chatPerDay: z.number().int().min(0).max(50),
 });
 export type QaSettings = z.infer<typeof qaSettingsSchema>;
-export const QA_SETTINGS_DEFAULTS: QaSettings = { pgAnswerAfterMinutes: 10, holdingLine: true, chatPerDay: 3 };
+export const QA_SETTINGS_DEFAULTS: QaSettings = { pgAnswerAfterMinutes: 5, holdingLine: true };
 
 export const archiveSettingsSchema = z.object({
   /** Store the text of family threads (main, private, one-to-one, unknown groups, DMs from non-staff). Off until the consent notice has gone out. */
@@ -60,8 +58,7 @@ export function registerPipelineSettings(registry: SettingsRegistry): void {
   registry.register("qa", qaSettingsSchema, QA_SETTINGS_DEFAULTS, {
     fields: {
       pgAnswerAfterMinutes: { labelVi: "Câu hỏi không gắn thẻ trong nhóm riêng: Vinh trả lời sau (phút), nếu chưa có nhân viên trả lời", labelEn: "Untagged questions in a private group: Vinh answers after (minutes), unless staff answered first", edit: "page" },
-      holdingLine: { labelVi: "Nói một câu chờ khi tin về học phí, quy định hoặc lời lẽ nặng cần người trả lời (nhóm riêng, nhóm 1-1)", labelEn: "Say one holding line when a message about fees, policy or heated words needs a person (private and 1-1 groups)", edit: "page" },
-      chatPerDay: { labelVi: "Số câu trò chuyện xã giao tối đa mỗi ngày trong một nhóm phụ huynh, học viên", labelEn: "Most small-talk replies per day in one family group", edit: "page" },
+      holdingLine: { labelVi: "Nói một câu đã chuyển lời khi tin về học phí, quy định hoặc lời lẽ nặng cần người trả lời (nhóm riêng, nhóm 1-1)", labelEn: "Say it was passed on when a message about fees, policy or heated words needs a person (private and 1-1 groups)", edit: "page" },
     },
   });
   // Text of family threads is stored only after the consent notice (M4): Tri switches it, never a click.

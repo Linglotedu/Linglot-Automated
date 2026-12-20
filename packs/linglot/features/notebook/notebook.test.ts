@@ -188,7 +188,7 @@ describe("memory", () => {
     await run(t, GV, "notebook.remember", { facet: "nickname", value: "Bin", student: "Gia Bảo", classId: CLASS });
     await run(t, GV, "notebook.remember", { facet: "nickname", value: "Sóc", student: "Hoài An", classId: CLASS });
     await run(t, GV, "notebook.remember", { facet: "other", value: "mẹ hay nhắn lúc nửa đêm", student: "Bin", classId: CLASS });
-    await run(t, PARENT, "notebook.remember", { facet: "address", value: "chị Thảo" }, PRIVATE);
+    await run(t, PARENT, "notebook.familyRemember", { facet: "address", value: "chị Thảo" }, PRIVATE);
     await run(t, GV, "notebook.adjust", { text: "Đừng hứa chấm bài trong ngày", classId: CLASS });
     await run(t, GV, "notebook.adjust", { text: "Bài tóm tắt viết tay cũng được", classId: CLASS, forFamilies: true });
     book.summarize(PRIVATE, "Mẹ hẹn gửi bài tối thứ 4.");
@@ -248,8 +248,8 @@ describe("writing down", () => {
     expect(copied).toContain("file nghe");
     for (const s of ["Lan", "Bảo", "B1.9", "example.com", "0912345678", GV]) expect(copied).not.toContain(s);
     // From a family: no name even in the notebook, no quoted message, nobody to tell.
-    await run(t, PARENT, "notebook.note", { kind: "problem", text: "Phụ huynh bạn Gia Bảo thấy em trả lời chậm" }, PRIVATE);
-    expect(book.openNotes().find((x) => x.kind === "problem")?.what).not.toContain("Bảo");
+    await run(t, PARENT, "notebook.familyNote", { text: "Phụ huynh bạn Gia Bảo thấy em trả lời chậm" }, PRIVATE);
+    expect(book.openNotes().find((x) => x.kind === "idea")?.what).not.toContain("Bảo");
   });
 
   it("tells whoever asked once, only when the admin ticked it", async () => {

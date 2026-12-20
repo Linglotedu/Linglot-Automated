@@ -65,6 +65,9 @@ type Row = {
   resolved_thread: string | null; continuation: "pending" | "done" | "failed" | null; notes_json: string; notified: number; created_at: string; resolved_at: string | null;
 };
 
+/** What the approver is told once the approved command has run (see `notifyOutcome`). */
+type Followup = { text?: Bi; sentTo: string[] };
+
 /** Told to a person whose answer came after the approval's deadline (in Vietnam time). */
 function lateText(ask: Row): Bi {
   const p = vnParts(new Date(ask.deadline_at ?? 0));
@@ -428,11 +431,11 @@ export class Asks implements AskPort {
   }
 
   private async finalizeOnce(askId: string, first: boolean): Promise<void> {
-    await this.runContinuation(askId);
+    const followup = await this.runContinuation(askId);
     const ask = this.row(askId);
     if (!ask || ask.state === "open") return;
     if (ask.continuation === null) this.d.commands().releasePending(askId);
-    this.notifyOutcome(ask);
+    this.notifyOutcome(ask, followup);
     if (first) {
       await this.d.events.emit("workflow.finished", {
         workflowId: askId, status: ask.state === "expired" ? "cancelled" : "done", at: this.d.clock.now(), outcome: ask.state,
@@ -453,27 +456,41 @@ export class Asks implements AskPort {
     if (all) this.d.db.prepare("UPDATE asks SET notified = 1 WHERE id = ?").run(askId);
   }
 
-  /** Tells the thread(s) an approval was sent to how it ended. */
-  private notifyOutcome(ask: Row): void {
+  /**
+   * Tells the thread(s) an approval was sent to how it ended. The person who approved gets, in the thread they approved in,
+   * what the action did (its own reply, or the plain reason it failed) instead of the bare "approved"; nothing there when
+   * the action already wrote to that thread itself, and never in a group families read.
+   */
+  private notifyOutcome(ask: Row, followup?: Followup): void {
     if (ask.kind !== "approval") return;
-    const text: Bi | undefined = ask.state === "approved" ? { vi: `Đã duyệt ${ask.code}.`, en: `${ask.code} approved.` }
+    const short: Bi | undefined = ask.state === "approved" ? { vi: `Đã duyệt ${ask.code}.`, en: `${ask.code} approved.` }
       : ask.state === "rejected" ? { vi: `${ask.code} đã bị từ chối.`, en: `${ask.code} was rejected.` }
       : ask.state === "expired" ? { vi: `${ask.code} đã hết hạn, chưa có gì được gửi.`, en: `${ask.code} expired; nothing was sent.` }
       : undefined;
-    if (!text) return;
+    if (!short) return;
     const to = JSON.parse(ask.to_json) as AskQuestion["to"];
     const threads = (this.d.db.prepare("SELECT DISTINCT thread_id AS t FROM ask_targets WHERE ask_id = ?").all(ask.id) as { t: string }[]).map((r) => r.t);
+    const approvedIn = ask.state === "approved" ? ask.resolved_thread : null;
+    const kindOf = (t: string): ThreadKind => (t === to.threadId || (this.d.directory.group?.(t) ?? null) !== null ? "group" : "user");
+    if (approvedIn !== null && !threads.includes(approvedIn) && !(kindOf(approvedIn) === "group" && this.familyThread(approvedIn))) threads.push(approvedIn);
     for (const t of threads) {
+      const kind = kindOf(t);
+      let text = short;
+      if (t === approvedIn && followup && !(kind === "group" && this.familyThread(t))) {
+        if (followup.sentTo.includes(t)) continue;
+        text = followup.text ?? short;
+      }
       this.d.outbox.enqueue(
-        { threadId: t, threadKind: t === to.threadId ? "group" : "user", text: text.vi, textEn: text.en },
+        { threadId: t, threadKind: kind, text: text.vi, textEn: text.en },
         { priority: 1, idempotencyKey: threads.length === 1 ? `ask-outcome:${ask.id}` : `ask-outcome:${ask.id}:${t}`, feature: "core-ask", correlationId: `ask:${ask.id}` },
       );
     }
   }
 
-  private async runContinuation(askId: string): Promise<void> {
+  /** Runs the approved command. What the approver is told about it: the text (none: keep the short confirmation) and the threads the action itself wrote to. */
+  private async runContinuation(askId: string): Promise<Followup | undefined> {
     const ask = this.row(askId);
-    if (!ask || ask.continuation !== "pending" || !ask.on_resolved_json) return;
+    if (!ask || ask.continuation !== "pending" || !ask.on_resolved_json) return undefined;
     const on = JSON.parse(ask.on_resolved_json) as { action: string; args: unknown };
     const context = JSON.parse(ask.context_json) as { continuation?: { requester: Requester; reason: string } };
     const responder: Requester = { kind: "person", zaloId: ask.resolved_by ?? "", threadId: ask.resolved_thread ?? "" };
@@ -497,7 +514,7 @@ export class Asks implements AskPort {
           vi: "đã được duyệt nhưng không thực hiện được vì lệnh không còn hợp lệ; chưa có gì được gửi, cần gõ lại lệnh",
           en: "was approved but could not be carried out because the command is no longer valid; nothing was sent, type the command again",
         });
-        return;
+        return { sentTo: [], text: { vi: `Đã duyệt ${ask.code} nhưng không thực hiện được vì lệnh không còn hợp lệ; chưa có gì được gửi. Bạn gõ lại lệnh giúp mình nhé.`, en: `${ask.code} was approved but could not be carried out because the command is no longer valid; nothing was sent. Please type the command again.` } };
       }
       if (out.status === "invalid") {
         // Stays pending: the action is not loaded yet and the approval is still held, so resume() retries it.
@@ -505,7 +522,7 @@ export class Asks implements AskPort {
           vi: "chưa chạy được vì lệnh chưa hợp lệ (có thể tính năng chưa tải); bot sẽ thử lại",
           en: "could not run yet because the command is not valid (perhaps its feature has not loaded); the bot will try again",
         });
-        return;
+        return undefined;
       }
       if (out.status === "error" || out.status === "denied") {
         this.d.db.prepare("UPDATE asks SET continuation = 'failed' WHERE id = ?").run(askId);
@@ -513,12 +530,23 @@ export class Asks implements AskPort {
           vi: `đã được duyệt nhưng việc thực hiện lỗi (${out.status}); cần người kiểm tra`,
           en: `was approved but carrying it out failed (${out.status}); someone needs to check`,
         });
-        return;
+        const why = { vi: out.messageVi ?? "", en: out.messageEn ?? out.messageVi ?? "" };
+        return {
+          sentTo: [],
+          text: {
+            vi: `Đã duyệt ${ask.code} nhưng chưa thực hiện được${why.vi === "" ? "" : `: ${why.vi}`}`,
+            en: `${ask.code} was approved but could not be carried out${why.en === "" ? "" : `: ${why.en}`}`,
+          },
+        };
       }
       this.d.db.prepare("UPDATE asks SET continuation = 'done' WHERE id = ?").run(askId);
+      const said = out.messageVi ?? out.result?.messageVi;
+      const text = said === undefined || said === "" ? undefined : { vi: said, en: out.messageEn ?? out.result?.messageEn ?? said };
+      return { sentTo: out.sentTo ?? [], ...(text ? { text } : {}) };
     } catch (err) {
       this.d.log.error({ err, askId }, "ask continuation failed; it will be retried at the next start");
     }
+    return undefined;
   }
 
   private alert(level: "warn" | "critical", key: string, code: string, detail: Bi): Promise<void> {

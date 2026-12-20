@@ -69,6 +69,7 @@ Use Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 | `node apps/bot/dist/main.js simulate --phase 2` | The Phase 2 month (`--weeks 1` to `4`, default 4): three classes, homework by photo, nudges, the Friday table and the Monday stats (one GV never approves), late work with an excuse, a dispute, an angry parent, a restart on Saturday at 16:59. Same fake channel and temporary folder; about eight minutes. |
 | `node apps/bot/dist/main.js simulate --phase 3` | The Phase 3 grading weeks (`--weeks 1` or `2`, default 2): two classes on one book, a key by photo, an unsure page, a correction, a restart at Sunday 08:01, a late batch, a dispute, the grading budget running out. Same fake channel and temporary folder; about three minutes. |
 | `node apps/bot/dist/main.js grading-eval --folder <path>` | Grades the eval set (photos with a `truth.json` each, see `docs/features/grading.md`) with the machine's real vision tier and writes each level's result for the level gate. Costs money; on the PC only, never with data in the repository. |
+| `node apps/bot/dist/main.js talk --file <script.json> [--live \| --print-prompt]` | A scripted conversation with Vinh through the real pipeline, on the fake channel and a temporary copy of the data; prints each answer with its time and cost and sends nothing. `--live` uses this machine's AI key, at most 20 calls; `--print-prompt` calls nobody and writes each turn's full input to `<script>.prompt.txt`. Script format: `apps/bot/src/cli/talk.ts`. |
 | `node apps/bot/dist/main.js self-test --data <folder>` | Loads every feature, renders every template sample, validates `machine.yaml`, and tries the migrations on a copy of the database. No network. Without `--data` it uses `.data/` of the clone. |
 | `node apps/bot/dist/main.js features` | Every feature with its version, mode and number of overrides. Read-only. |
 | `node apps/bot/dist/main.js start --fake-channel` | Runs the bot on the fake channel (no Zalo) with the admin page, for development. |
@@ -128,8 +129,9 @@ Rules the code enforces, and what to do about them:
   (repository path, else `templates/<id>` under the assets root of a bundle).
 - **Both languages in every message.** Render with `ctx.templates.both(name, data)` and send
   `{ text: b.vi, textEn: b.en }` (`biText(b)`); return `biMessage(b)` from an action. The outbox writes
-  the reader's language from the setting `language.<audience>` (control and staff `vi+en`, family `vi`):
-  Vietnamese, a blank line, English, as one message (a long one is split per language). A data value
+  the reader's language from the setting `language.<audience>` (Vietnamese by default for everyone; English, or both with
+  Vietnamese first, can be chosen; a long bilingual message is split per language). A reply to a person is in the one
+  language they wrote in. A data value
   that differs by language is passed as `{ vi, en }` and renders in each template's own language. A
   person's own words (a broadcast body, a name) are passed once and never translated. Alerts carry
   `titleEn`/`detailEn` (the type requires them). An action that describes its approval gives `describeVi`
@@ -150,19 +152,23 @@ Rules the code enforces, and what to do about them:
   whoever writes them. A guess runs only a read-only `noConfirm` command that has `guess`, and only when the
   text is the whole command (every trigger word, one typo at most in a word of five letters or more, nothing
   else). A value such a command reads must be a named group (`(?<cls>…)`): it is taken again from the typed
-  words, never from the cleaned text. An unsure match asks "Ý cô là “X”? Trả lời 'đúng'" / "Reply
-  'correct'" (valid 10 minutes, `commands.suggestionMinutes`, for that person in that thread; the answer
-  words never overlap the approval words, and an open approval for that person wins). A command with side
+  words, never from the cleaned text. Any other near miss goes to the conversation; only when the AI cannot be
+  reached does he ask "Ý cô là “X”?" (valid 10 minutes, `commands.suggestionMinutes`, for that person in that thread; an
+  open approval for that person wins) or show the exact form. A command with side
   effects never runs on a guess: the person gets the exact command to type, and its payload is never
   altered (M21). Approval words stay strict (M25).
-- **Natural language.** A message no rule understood goes to the fast AI tier, which picks among the person's allowed
-  actions (`packages/core/src/commands/natural.ts`); an action becomes callable just by being declared. Give it a
-  `description: { vi, en }` (what the model reads), `readOnly: true` only when it changes and sends nothing (only those
-  may run on an AI guess, from 0.85; everything else is read back and waits for the person's 'đúng'), `verbatim:
-  ["text"]` for arguments that are the person's own words, and a nonce with a schema default (the model never fills
-  it). An intent's `command(args)` gives the read-back its exact command form. The account speaks as the persona
-  (setting `persona`, default Vinh, "em"): write `{{Me}}`/`{{me}}`/`{{myName}}` in Vietnamese text instead of
-  "mình", "bot" or "Linglot"; the outbox fills them in (English text says "I").
+- **Conversation.** Every message for Vinh that is no exact command is one conversation turn
+  (`packages/core/src/conversation/turn.ts`, prompt `packages/ai/prompts/conversation.v1.md`); an action becomes one of his
+  tools just by being declared. Give it a `description: { vi, en }` (what the model reads), `readOnly: true` only when it
+  changes and sends nothing (only those, and a family `notice`, run at once; everything else is read back and waits for the
+  person's yes), `verbatim: ["text"]` for words that will be sent (the read-back must hold them letter for letter),
+  `bookkeeping: true` (with `noConfirm`) only for Vinh's own notes and questions, which run without a read-back,
+  `grounded` for classes and groups, and a nonce with a schema default (the model never fills it). Return the facts as
+  `data` beside the message when families may hear them: the check of a family reply reads them. An intent's
+  `command(args)` gives the plain read-back. The account speaks as the persona (setting `persona`, default Vinh, "em"):
+  write `{{Me}}`/`{{me}}`/`{{myName}}` in Vietnamese text instead of "mình", "bot" or "Linglot"; the outbox fills them in
+  (English text says "I"). Try it with `talk` (above). Tests script the fake AI with `hears`, `calls` and `says` from
+  `@linglot/testkit/test-bot`.
 - **`noConfirm`** only on read-only actions, or on the first step of a command whose later step asks
   for approval (so the person is asked once). Never on an action that changes something by itself.
 - **Domain services and the step ledger (Phase 1).** A feature that works on classes, sessions, weeks or staff does not
@@ -331,7 +337,7 @@ with `git revert`, which becomes a new release. The repo is public: the machine 
   scheduled step flow, the safety rails, the access table, data, releases and how to add a feature.
 - How Vinh behaves (access table, tone, scenarios): [docs/design/2026-12-19-vinh-conduct.md](docs/design/2026-12-19-vinh-conduct.md).
   Zoom attendance handoff contract (planned): [docs/design/2026-12-18-zoom-attendance-integration.md](docs/design/2026-12-18-zoom-attendance-integration.md).
-- Phase 2 plan (tracking and conversations): `docs/plans/2026-12-20-phase-2-tracking.md`; its top-down spec, what people say to Vinh and which tool answers, is `docs/design/2026-12-20-vinh-scenarios.md`. Every line people say there is labelled with its tool in `packs/linglot/test/conversation-evals.json`, checked on the fake AI in CI (`apps/bot/test/eval/conversation-evals.test.ts`, at least 95 % right, where a line the bot refuses or sends to the shared group counts as wrong) and run against the real fast tier by hand (`apps/bot/test/eval/conversation-eval.ts --live`). The month simulation is `apps/bot/src/simulation/phase2-month.ts`. The guides' section "Giai đoạn 2: theo dõi bài và trò chuyện" / "Phase 2: homework tracking and conversations" tells cô Hà what to check first, the order to switch the features on and what parents see.
+- Phase 2 plan (tracking and conversations): `docs/plans/2026-12-20-phase-2-tracking.md`; its top-down spec, what people say to Vinh and which tool answers, is `docs/design/2026-12-20-vinh-scenarios.md`. Every line people say there is labelled with its tool in `packs/linglot/test/conversation-evals.json`, checked on the fake AI in CI (`apps/bot/test/eval/conversation-evals.test.ts`, at least 95 % right, where a line the bot refuses or sends to the shared group counts as wrong) and run against the real AI by hand (`apps/bot/test/eval/conversation-eval.ts --live`). The month simulation is `apps/bot/src/simulation/phase2-month.ts`. The guides' section "Giai đoạn 2: theo dõi bài và trò chuyện" / "Phase 2: homework tracking and conversations" tells cô Hà what to check first, the order to switch the features on and what parents see.
 - Phase 3 plan (grading): `docs/plans/2026-12-20-phase-3-grading.md`; feature docs `docs/features/answer-keys.md` and `docs/features/grading.md` (the accuracy loop, the level gate and the eval set's `truth.json` format). The grading simulation is `apps/bot/src/simulation/phase3-weeks.ts` (`simulate --phase 3`); the eval command is `apps/bot/src/cli/grading-eval.ts` (`grading-eval --folder <path>`, run on the PC only: it calls the real vision tier and the eval set never enters the repository); the accuracy maths and eval results are in `packs/linglot/src/domain/accuracy.ts`. The guides' section "Giai đoạn 3: chấm bài" / "Phase 3: grading" tells cô Hà and the GVs how keys, review and corrections work and what families see.
 - Open questions and what the build needs: [docs/plans/needs-from-tri.md](docs/plans/needs-from-tri.md).
 - History (original designs, Phase 0 and Phase 1 plans and close-outs; may not match the code): [docs/archive/](docs/archive/README.md).

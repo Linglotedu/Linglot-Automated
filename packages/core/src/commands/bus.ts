@@ -50,6 +50,8 @@ export type CommandOutcome = {
   /** For awaiting_confirmation: the open approval. */
   askId?: string;
   askCode?: string;
+  /** The threads the action wrote to itself while it ran (drafts in shadow mode do not count): whoever it already told needs no second message. */
+  sentTo?: string[];
 };
 
 export type BusDeps = {
@@ -107,6 +109,7 @@ export class CommandBus {
       if (a.family === "read" && a.readOnly !== true) throw new Error(`Family read "${a.id}" must be readOnly`);
       if (!["read", "thread"].includes(reachOf(a))) throw new Error(`Family action "${a.id}" may reach no further than its thread`);
     }
+    if (a.bookkeeping === true && (a.noConfirm !== true || a.requiresApproval !== undefined)) throw new Error(`Action "${a.id}": bookkeeping must set noConfirm and may not require approval`);
     if (a.classWide === true && a.family !== "read") throw new Error(`Action "${a.id}": classWide is for family reads only`);
     if (a.quietInThread === true && reachOf(a) !== "thread") throw new Error(`Action "${a.id}": quietInThread needs reach "thread"`);
     if (this.actions.has(a.id)) throw new Error(`Action "${a.id}" is already registered`);
@@ -120,7 +123,7 @@ export class CommandBus {
       .map((a) => ({
         id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}), ...(a.noConfirm ? { noConfirm: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), reach: reachOf(a),
-        ...(a.family ? { family: a.family } : {}), ...(a.classWide ? { classWide: true } : {}), ...(a.quietInThread ? { quietInThread: true } : {}),
+        ...(a.family ? { family: a.family } : {}), ...(a.classWide ? { classWide: true } : {}), ...(a.quietInThread ? { quietInThread: true } : {}), ...(a.outsider ? { outsider: true } : {}),
       }));
   }
 
@@ -132,7 +135,7 @@ export class CommandBus {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
       ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
       ...(a.grounded ? { grounded: [...a.grounded] } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
-      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}),
+      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
     };
   }
 
@@ -349,18 +352,21 @@ export class CommandBus {
     correlationId: string,
   ): Promise<CommandOutcome> {
     let sends = 0;
+    const sentTo = new Set<string>();
     const ctx: ActionCtx = {
       mode, requester: cmd.requester, correlationId, reason: cmd.reason, log: this.deps.log,
       ...(cmd.confirmedBy && this.deps.ask?.approverOf?.(cmd.confirmedBy.askId) !== undefined ? { approvedBy: this.deps.ask.approverOf(cmd.confirmedBy.askId) as string } : {}),
-      send: (m, o) =>
-        this.deps.outbox.enqueue(m, {
+      send: (m, o) => {
+        if (mode !== "shadow") sentTo.add(m.threadId);
+        return this.deps.outbox.enqueue(m, {
           priority: o?.priority ?? 1,
           idempotencyKey: o?.idempotencyKey ?? `${key}#${sends++}`,
           ...(o?.deadline ? { deadline: o.deadline } : {}),
           feature: def.feature,
           correlationId,
           ...(mode === "shadow" ? { forceDraft: true } : {}),
-        }),
+        });
+      },
     };
     try {
       const result = await def.run(ctx, args);
@@ -372,7 +378,7 @@ export class CommandBus {
           .run(key, kind, JSON.stringify(result ?? null), this.deps.clock.now().toISOString());
       });
       write();
-      return this.finish(cmd, correlationId, "done", { result, ...(result?.messageVi ? { messageVi: result.messageVi } : {}), ...(result?.messageEn ? { messageEn: result.messageEn } : {}) });
+      return this.finish(cmd, correlationId, "done", { result, sentTo: [...sentTo], ...(result?.messageVi ? { messageVi: result.messageVi } : {}), ...(result?.messageEn ? { messageEn: result.messageEn } : {}) });
     } catch (err) {
       this.deps.log.error({ err, action: def.id }, "action failed");
       this.deleteRow(key, "pending");

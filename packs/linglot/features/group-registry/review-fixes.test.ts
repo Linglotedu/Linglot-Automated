@@ -34,6 +34,7 @@ async function start(o: { mode?: "shadow" | "auto"; afternoon?: boolean } = {}):
   roster = new FakeRoster();
   alerts = [];
   tb = await createTestBot({
+    bilingual: true,
     pack: createLinglotPack({ roster }),
     modes: { [FEATURE]: o.mode ?? "auto" },
     ...(o.afternoon ? { start: AFTERNOON } : {}),

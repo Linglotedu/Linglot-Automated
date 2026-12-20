@@ -91,7 +91,7 @@ describe("outbox with the dispatcher", () => {
 
   it("waits 2 to 8 seconds (jitter) before a send", async () => {
     group("g1", "control");
-    outbox.enqueue(msg("g1"), o("k"));
+    outbox.enqueue(msg("g1"), o("k", { priority: 2 }));
     await run(4_000);
     expect(channel.sent).toHaveLength(0);
     await clock.advance(2_000);
@@ -113,9 +113,19 @@ describe("outbox with the dispatcher", () => {
     for (const t of times) expect(times.filter((x) => x >= t && x < t + MIN).length).toBeLessThanOrEqual(6);
   });
 
+  it("never holds a conversation: replies in an internal thread wait about a second each, whatever the thread limits", async () => {
+    group("g1", "control");
+    group("fam", "main", { confirm: true });
+    for (let i = 0; i < 4; i++) outbox.enqueue(msg("g1", `m${i}`), o(`k${i}`));
+    for (let i = 0; i < 2; i++) outbox.enqueue(msg("fam", `f${i}`), o(`f${i}`));
+    await run(15_000);
+    expect(sentTexts().filter((x) => x?.startsWith("m"))).toHaveLength(4);
+    expect(sentTexts().filter((x) => x?.startsWith("f")).length).toBeLessThan(2); // a family thread keeps its spacing
+  });
+
   it("spaces 4 items to one thread: 20 s apart, and the 4th waits for the 10-minute window", async () => {
     group("g1", "control");
-    for (let i = 0; i < 4; i++) outbox.enqueue(msg("g1", `m${i}`), o(`k${i}`));
+    for (let i = 0; i < 4; i++) outbox.enqueue(msg("g1", `m${i}`), o(`k${i}`, { priority: 2 }));
     await run(9 * MIN);
     const t = sendTimes();
     expect(t).toHaveLength(3);
@@ -363,7 +373,7 @@ describe("outbox with the dispatcher", () => {
     it("counts a return in the thread spacing", async () => {
       group("g1", "control");
       outbox.enqueue(msg("g1", "bài trả"), o("a", { purpose: "return" }));
-      outbox.enqueue(msg("g1", "tin sau"), o("b"));
+      outbox.enqueue(msg("g1", "tin sau"), o("b", { priority: 2 }));
       await run(10_000);
       expect(channel.sent).toHaveLength(1);
       await clock.advance(30_000);
@@ -373,7 +383,7 @@ describe("outbox with the dispatcher", () => {
 
   it("stop() leaves an item that was waiting out its jitter in the queue", async () => {
     group("g1", "control");
-    const r = outbox.enqueue(msg("g1"), o("k"));
+    const r = outbox.enqueue(msg("g1"), o("k", { priority: 2 }));
     await run(2_000);
     await dispatcher.stop();
     expect(outbox.get(r.id)?.state).toBe("queued");
@@ -567,8 +577,8 @@ describe("outbox safety rules", () => {
   it("never retries an unknown error or one that may have been delivered", async () => {
     group("g1", "control");
     group("g2", "control");
-    const a = outbox.enqueue(msg("g1"), o("a"));
-    const b = outbox.enqueue(msg("g2"), o("b"));
+    const a = outbox.enqueue(msg("g1"), o("a", { priority: 2 }));
+    const b = outbox.enqueue(msg("g2"), o("b", { priority: 2 }));
     channel.failNextSend(new Error("something odd"));
     await run(10_000);
     channel.failNextSend(new ChannelSendError("timeout after request", true));

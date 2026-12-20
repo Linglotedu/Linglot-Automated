@@ -68,7 +68,7 @@ export const isFamilyRank = (r: Rank): boolean => FAMILY_RANKS.includes(r);
 const THREAD_PLACES: readonly Place[] = ["main", "private", "one_to_one"];
 
 /** An action's flags the table reads besides its reach (`ActionDef.readOnly`, `family`, `classWide`, `quietInThread`). */
-export type AccessFlags = { readOnly?: boolean; family?: "read" | "notice"; classWide?: boolean; quietInThread?: boolean };
+export type AccessFlags = { readOnly?: boolean; family?: "read" | "notice"; classWide?: boolean; quietInThread?: boolean; outsider?: boolean };
 /**
  * Facts about the thread: `mapped` when a person confirmed the group's kind and class (M23; an unconfirmed family group
  * gets nothing from the family layer); `ownClass` when the requester holds a role in that class.
@@ -107,6 +107,8 @@ export function placeVerdict(rank: Rank, place: Place, reach: Reach, flags: Acce
     if (place === "private" || place === "one_to_one") return "run";
     if (place === "main") return flags.family === "read" && flags.classWide === true ? "run" : "silent";
   }
+  // Someone nobody knows, by direct message: only what is made for them (passing their words on).
+  if (rank === "unknown" && place === "dm" && flags.outsider === true) return "run";
   const ceiling = RANK_CEILING[rank];
   if (ceiling === undefined || !atMost(reach, ceiling)) {
     if (family || (place === "dm" && ceiling === undefined)) return "silent";

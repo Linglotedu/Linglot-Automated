@@ -1,4 +1,4 @@
-import { biText, foldVi, vnParts, type Bi, type FeatureCtx, type IncomingEvent, type JobDef, type Observer } from "@linglot/core";
+import { biText, foldVi, replyKindsOf, vnParts, type Bi, type FeatureCtx, type IncomingEvent, type JobDef, type Observer, type PipelineSettings } from "@linglot/core";
 import { inWorkingHours, workingMinutesBetween } from "../../src/conversation/handoff.js";
 import { passOn, type Ctx } from "./actions.js";
 import { dayMonth, FEATURE_ID, MIN, startOfDay, type Question } from "./engine.js";
@@ -181,16 +181,21 @@ const SURE = 0.8;
  * In a group people answer without tagging. A message there from someone who may answer an open question goes to the fast
  * tier with the numbered questions; a sure pick closes that one, and Vinh says thanks. Messages to Vinh himself (a tag, a
  * quote, his name, a direct message) are the conversation step's, which has the same questions as context; once that step
- * reads the notebook (`Notebook.port`) it hears the untagged answers too, and this observer does nothing.
+ * reads the notebook (`Notebook.port`) it hears the untagged answers too, and this observer works only in groups where the
+ * account does not speak (`pipeline.replyKinds`), where that step hears nothing.
  */
 async function readAnswer(ctx: Ctx, e: IncomingEvent): Promise<void> {
   const book = ctx.pack.notebook;
   const text = (e.text ?? "").trim();
-  const open = text === "" || book.conversationReads || ctx.pack.modeOf(FEATURE_ID) === "shadow" ? [] : book.openQuestionsFor(e.threadId, e.senderId);
+  // Where the account does not speak, the conversation step reads nothing, tagged or not.
+  const pin = ctx.pack.pinned();
+  const kind = e.threadId === pin.controlGroupId ? "control" : e.threadId === pin.testGroupId ? "test" : (ctx.directory.group(e.threadId)?.kind ?? "unknown");
+  const voiced = (replyKindsOf(ctx.pack.settings.effective<PipelineSettings>("pipeline")) as readonly string[]).includes(kind);
+  const open = text === "" || (book.conversationReads && voiced) || ctx.pack.modeOf(FEATURE_ID) === "shadow" ? [] : book.openQuestionsFor(e.threadId, e.senderId);
   if (open.length === 0) return;
   const me = ctx.pack.channel.status().account?.id;
   const name = foldVi(ctx.pack.settings.effective<{ name: string }>("persona").name);
-  if ((me !== undefined && (e.mentions.includes(me) || e.quote?.senderId === me)) || foldVi(text).split(/[^\p{L}]+/u).includes(name)) return;
+  if (voiced && ((me !== undefined && (e.mentions.includes(me) || e.quote?.senderId === me)) || foldVi(text).split(/[^\p{L}]+/u).includes(name))) return;
   const asked = [...open.map((q, i) => `${i + 1}. ${q.question}${q.options ? ` (${q.options.join(" / ")})` : ""}`), "", `MESSAGE:\n${text.slice(0, 500)}`].join("\n");
   const pick = await ctx.ai.classify([...open.map((_, i) => String(i + 1)), "none"], { text: `QUESTIONS:\n${asked}` }, { tier: "fast", feature: FEATURE_ID, prompt: MATCH_PROMPT });
   const q = pick.choice === "none" || pick.confidence < SURE ? undefined : open[Number(pick.choice) - 1];

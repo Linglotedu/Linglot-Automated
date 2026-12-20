@@ -69,6 +69,21 @@ function build(without: string[] = []): void {
   );
   bus.register(
     defineAction({
+      id: "x/said", feature: "x", args: z.object({}), permission: ["role:bql"], idempotencyKey: () => "said", requiresApproval: { role: "bql" },
+      run: () => Promise.resolve({ messageVi: "Đã gửi lịch cho 3 nhóm.", messageEn: "Sent the schedule to 3 groups." }),
+    }),
+  );
+  bus.register(
+    defineAction({
+      id: "x/says-itself", feature: "x", args: z.object({}), permission: ["role:bql"], idempotencyKey: () => "says-itself", requiresApproval: { role: "bql" },
+      run: (ctx) => {
+        ctx.send({ threadId: GROUP, threadKind: "group", text: "Xong rồi, lịch đã gửi." }, { idempotencyKey: "says-itself:reply" });
+        return Promise.resolve({ messageVi: "Xong rồi, lịch đã gửi." });
+      },
+    }),
+  );
+  bus.register(
+    defineAction({
       id: "x/note", feature: "x", args: z.object({ askOutcome: z.object({ outcome: z.string(), text: z.string().optional() }).passthrough() }), permission: ["role:bql"],
       idempotencyKey: () => "note", run: (_ctx, a) => { ran.push({ text: a.askOutcome.text ?? "" }); return Promise.resolve({}); },
     }),
@@ -397,6 +412,45 @@ describe("approvals", () => {
     await asks.idle();
     expect(state(out.askId as string)).toBe("failed");
     expect(alerts).toContainEqual({ level: "critical", key: `ask-continuation-failed:${out.askId as string}` });
+  });
+
+  it("tells the approver what the action did instead of the bare 'approved', once", async () => {
+    const out = await bus.run({ action: "x/said", args: {}, requester: person("bql1"), reason: "t" });
+    await flush();
+    reply({ text: `${out.askCode as string} ok` });
+    await asks.idle();
+    await flush();
+    expect(texts().filter((t) => t.startsWith("Đã gửi lịch cho 3 nhóm."))).toHaveLength(1);
+    expect(texts().some((t) => t.startsWith("Đã duyệt #A"))).toBe(false);
+  });
+
+  it("sends nothing more when the action already wrote to the approver's thread", async () => {
+    const out = await bus.run({ action: "x/says-itself", args: {}, requester: person("bql1"), reason: "t" });
+    await flush();
+    reply({ text: `${out.askCode as string} ok` });
+    await asks.idle();
+    await flush();
+    expect(texts().filter((t) => t.includes("Xong rồi"))).toHaveLength(1);
+    expect(texts().some((t) => t.startsWith("Đã duyệt #A"))).toBe(false);
+  });
+
+  it("says plainly that an approved action failed, with the reason", async () => {
+    const out = await bus.run({ action: "x/boom", args: {}, requester: person("bql1"), reason: "t" });
+    await flush();
+    reply({ text: `${out.askCode as string} ok` });
+    await asks.idle();
+    await flush();
+    expect(texts().filter((t) => t.startsWith(`Đã duyệt ${out.askCode as string} nhưng chưa thực hiện được: `))).toHaveLength(1);
+  });
+
+  it("answers in the thread the approver used: their DM gets the result, the asked group the short confirmation", async () => {
+    const out = await bus.run({ action: "x/said", args: {}, requester: person("bql1"), reason: "t" });
+    await flush();
+    reply({ text: `${out.askCode as string} ok`, threadId: "dm-bql1", threadKind: "user" });
+    await asks.idle();
+    await flush();
+    expect(channel.sent.filter((m) => m.threadId === "dm-bql1").map((m) => m.text)).toEqual(["Đã gửi lịch cho 3 nhóm."]);
+    expect(channel.sent.filter((m) => m.threadId === GROUP && (m.text ?? "").startsWith("Đã duyệt #A"))).toHaveLength(1);
   });
 
   it("rejects on a plain no", async () => {

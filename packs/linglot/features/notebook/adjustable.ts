@@ -11,7 +11,7 @@ export type Adjustable = {
   label: Bi;
   who: "class" | "management";
   /** What the model writes in `value`, for its description. */
-  takes: string;
+  takes: Bi;
   /** The changes for `value`, read against the settings in force; or why it cannot be. */
   build(value: string, now: (scope: string) => Record<string, unknown>): { ok: true; changes: Change[]; said: Bi } | { ok: false; reply: Bi };
 };
@@ -31,7 +31,7 @@ const same = (s: string): Bi => ({ vi: s, en: s });
 
 function time(label: Bi, who: Adjustable["who"], from: string, to: string, changes: (at: string, until: string, now: (scope: string) => Record<string, unknown>) => Change[], windowMin: number): Adjustable {
   return {
-    label, who, takes: `a time HH:mm, ${from} to ${to}`,
+    label, who, takes: { vi: `giờ HH:mm, ${from} đến ${to}`, en: `a time HH:mm, ${from} to ${to}` },
     build(value, now) {
       const at = timeOf(value);
       if (at === undefined || at < from || at > to) return { ok: false, reply: { vi: `Giờ ${label.vi} chỉ đặt được từ ${from} đến ${to}.`, en: `The time of ${label.en} can only be from ${from} to ${to}.` } };
@@ -43,7 +43,7 @@ function time(label: Bi, who: Adjustable["who"], from: string, to: string, chang
 /** A number of minutes (or days): "25", or "+10" / "-10" against the value in force. */
 function amount(label: Bi, who: Adjustable["who"], scope: string, path: string, range: (now: Record<string, unknown>) => [number, number], unit: Bi): Adjustable {
   return {
-    label, who, takes: `a whole number of ${unit.en}, or +n / -n against the present value`,
+    label, who, takes: { vi: `số ${unit.vi}, hoặc +n, -n so với hiện tại`, en: `a number of ${unit.en}, or +n, -n against the present value` },
     build(value, now) {
       const settings = now(scope);
       const present = path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], settings) as number;
@@ -60,7 +60,7 @@ function amount(label: Bi, who: Adjustable["who"], scope: string, path: string, 
 
 function toggle(label: Bi, who: Adjustable["who"], scope: string, path: string): Adjustable {
   return {
-    label, who, takes: "on or off",
+    label, who, takes: { vi: "on hoặc off", en: "on or off" },
     build(value) {
       const v = /^\s*(?:on|true|yes|bật|có)\s*$/iu.test(value.normalize("NFC")) ? true : /^\s*(?:off|false|no|tắt|không)\s*$/iu.test(value.normalize("NFC")) ? false : undefined;
       if (v === undefined) return { ok: false, reply: { vi: `${label.vi}: chỉ có bật hoặc tắt.`, en: `${label.en}: only on or off.` } };

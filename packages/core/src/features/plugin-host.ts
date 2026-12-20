@@ -68,6 +68,7 @@ export class PluginHost {
   private readonly ctxs = new Map<string, FeatureCtx>();
   private readonly restoreHooks: { feature: string; run: (now: Date) => number }[] = [];
   private readonly templates = new Map<string, LoadedTemplate[]>();
+  private services: unknown;
   private didLoad = false;
 
   constructor(
@@ -100,6 +101,11 @@ export class PluginHost {
       }
     }
     return n;
+  }
+
+  /** The pack's shared services, once loaded. */
+  packServices(): unknown {
+    return this.services;
   }
 
   /** The context of a loaded feature (for the self-test and the admin page). */
@@ -160,6 +166,7 @@ export class PluginHost {
     let services: unknown;
     try {
       services = pack.services(this.scoped(candidates));
+      this.services = services;
     } catch (e) {
       return failAll("Không khởi tạo được các dịch vụ chung của gói.", "The pack's shared services could not be set up.", msgOf(e));
     }

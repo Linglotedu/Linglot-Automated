@@ -35,11 +35,11 @@ Nói tự nhiên, không cần đúng câu chữ. Hai câu dùng được cả k
 | “Vinh hỏi cô Lan giúp chị tuần sau B1.9 có thi không” / “ask Ms Lan…” (`notebook.ask`) | nhân viên | Hỏi, đợi, báo lại người nhờ |
 | câu trả lời, không cần mã hay trích dẫn (`notebook.answer`) | người được hỏi, giáo viên của lớp, ban quản lý | Ghi lại, cảm ơn, làm theo |
 | “lớp B1.9 nhắc bài lúc 20h thôi nhé” / “for B1.9 remind at 8 pm” (`notebook.adjust`) | giáo viên, trợ giảng cho lớp mình; ban quản lý cho mọi lớp; ai cũng được dặn cách Vinh nói với mình | Đổi cài đặt, hoặc giữ làm lời dặn |
-| “gọi chị là chị Hoa nhé”, “Bin là Gia Bảo lớp B1.9” (`notebook.remember`) | nhân viên; phụ huynh chỉ cách gọi mình và tên ở nhà của con, trong nhóm riêng | Nhớ, không nói gì thêm |
+| “gọi chị là chị Hoa nhé”, “Bin là Gia Bảo lớp B1.9” (`notebook.remember`; gia đình: `notebook.familyRemember`) | nhân viên; phụ huynh chỉ cách gọi mình và tên ở nhà của con, trong nhóm riêng | Nhớ, không nói gì thêm |
 | “không phải, ý chị là lớp B1.7” (`notebook.learn`) | nhân viên | Nhớ lần hiểu nhầm đó 180 ngày |
 | “em nhớ gì về chị?” / “what do you remember about me?” (`notebook.recall`) | nhân viên, phần của mình và lớp mình | Đọc lại, có số |
 | “bỏ cái dặn hôm qua đi”, “quên cái đó đi” (`notebook.forget`) | người đã dặn, người được nhớ, hoặc người có quyền ngang hay cao hơn | Bỏ; cài đặt về như trước |
-| việc Vinh chưa làm được, góp ý, phàn nàn (`notebook.note`) | mọi người | Nói thật là chưa làm được và ghi lại |
+| việc Vinh chưa làm được, góp ý, phàn nàn (`notebook.note`; gia đình: `notebook.familyNote`) | mọi người | Nói thật là chưa làm được và ghi lại |
 | “em đang vướng những gì?”, “có ai góp ý gì không?” (`notebook.list`) | ban quản lý | Kể các câu đang chờ và việc cần sửa |
 
 ### Cài đặt đổi được bằng lời nói
@@ -98,7 +98,7 @@ người đã nhờ một lần. Nút **Chép cho người làm phần mềm** c
 
 ## Duyệt
 
-Không có. Với lời dặn viết tự nhiên, Vinh đọc lại trước khi làm theo quy tắc chung của lệnh.
+Không có. Vinh làm ngay rồi nói lại đã đổi gì, từ khi nào; nói “bỏ cái vừa rồi” là về như trước.
 
 ## Chế độ
 
@@ -127,7 +127,8 @@ Trang Tính năng, “Sổ tay của Vinh” → Tắt. Câu hỏi ngừng, lờ
   `cancel(key)` when it no longer matters.
 - `port()`: the open questions and the memories as plain numbered lines for the conversation step
   (`PackDef.conversation.notebook`), which then calls `notebook.answer` with the number. Until a pack gives it, the feature's own
-  observer reads untagged answers in groups; once given, the observer stays out, so no message is handled twice.
+  observer reads untagged answers in groups; once given, the observer works only in groups where the account does not speak (`pipeline.replyKinds`), so no
+  message is handled twice and none is lost.
 - `openQuestionsFor(threadId, personId)`: the same questions as data.
 - `memoryFor({ threadId?, personId?, classId?, audience? })` → `{ entries, text }`; `standingNotesFor` gives only the rules.
   How to behave, never facts to state. Anything that writes to a family passes its `threadId`, or `audience: "family"`.

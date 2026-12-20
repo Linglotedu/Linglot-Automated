@@ -39,6 +39,7 @@ export type ActionSummary = {
   family?: "read" | "notice";
   classWide?: boolean;
   quietInThread?: boolean;
+  outsider?: boolean;
 };
 
 export function actorOf(r: Requester): string {
@@ -60,4 +61,6 @@ export type ActionInfo = {
   needsApproval?: boolean;
   /** A family tool (ActionDef.family): a "notice" runs on a sure guess like a read-only action. */
   family?: "read" | "notice";
+  /** Vinh's own bookkeeping (ActionDef.bookkeeping): runs without a read-back. */
+  bookkeeping?: boolean;
 };

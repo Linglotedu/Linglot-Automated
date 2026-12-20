@@ -1,3 +1,3 @@
-Cô muốn:
+{{Me}} đọc lại cho chắc:
 {{command}}
-Trả lời 'đúng' để làm.
+Đúng thì trả lời “đúng”, {{me}} làm ngay.

@@ -189,8 +189,9 @@ Lưu ý: yêu cầu duyệt còn hiệu lực theo cài đặt chung `commands.a
 - **Tin nhắn riêng của GV không phải bài bổ trợ** (một câu hỏi, một lệnh) trong khoảng thời gian nhận bài vẫn bị lưu như
   chữ của bài; GV thấy số mục trong tin xin duyệt. Lõi còn trả lời tin riêng không khớp lệnh nào bằng lời giới thiệu của
   Linglot (không sửa được trong phạm vi tính năng).
-- **Bài bổ trợ là ảnh hay tệp:** ảnh được lưu về máy ngay khi GV gửi và đăng kèm kế hoạch. Tệp (PDF, Word) thì kênh Zalo chưa gửi
-  được: GV tự gửi tệp vào nhóm chính.
+- **Bài bổ trợ là ảnh hay tệp:** ảnh và tệp (PDF, Word, Excel, PowerPoint, văn bản, zip, mp3/m4a) đều được lưu về máy ngay
+  khi GV gửi, tệp giữ nguyên tên gốc, rồi đăng kèm kế hoạch. Nếu Zalo từ chối loại tệp hoặc tệp quá lớn, tệp đó không đăng được và
+  cảnh báo gửi lỗi báo cho quản lý; GV gửi tệp đó vào nhóm chính bằng tay.
 - **Lớp có hai nhóm chính hoặc không có nhóm chính:** không đăng gì vào nhóm nào của lớp đó (cả bản nháp ở chế độ
   nháp); một cảnh báo ghi tên lớp và cách xử lý.
 - **Hai yêu cầu duyệt cùng lúc sau khi sửa:** yêu cầu cũ chưa đóng nên một chữ "ok" trơn có thể bị lõi hỏi "ghi mã yêu

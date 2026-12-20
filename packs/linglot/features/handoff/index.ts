@@ -42,7 +42,6 @@ export const handoff = defineFeature({
       escalateAfterMinutes: { labelVi: "Câu hỏi đã chuyển mà chưa ai trả lời sau bao nhiêu phút làm việc thì hỏi ban quản lý", labelEn: "Working minutes without an answer before a passed-on question goes to the management", edit: "page" },
       pauseHours: { labelVi: "Gia đình báo nghỉ, báo lý do: tạm dừng nhắc bài cho con bao nhiêu giờ", labelEn: "Hours an absence or excuse pauses the child's homework nudges", edit: "page" },
       contextMessages: { labelVi: "Số tin trước đó gửi kèm khi chuyển câu hỏi cho thầy cô", labelEn: "Earlier messages sent along with a passed-on question", edit: "page" },
-      leads: { labelVi: "Người lạ nhắn riêng: trả lời một câu và báo ban quản lý (bật khi đã chốt câu trả lời)", labelEn: "Strangers' direct messages: one line and an alert to the management (switch on once the line is agreed)", edit: "page" },
     },
   },
   actions: handoffActions,

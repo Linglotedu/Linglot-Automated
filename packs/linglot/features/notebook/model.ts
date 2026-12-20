@@ -144,7 +144,7 @@ export type MemoryQuery = {
 };
 
 /** Said back to the person: what changed, or why nothing did. `silent`: it changes nothing they need to hear about. */
-export type Outcome = { ok: boolean; reply: Bi; id?: number; silent?: boolean };
+export type Outcome = { ok: boolean; reply: Bi; id?: number; silent?: boolean; /** Not done, but written down to look at. */ noted?: boolean };
 export const no = (vi: string, en: string): Outcome => ({ ok: false, reply: { vi, en } });
 
 // --- notes -------------------------------------------------------------------------------------------------------------------

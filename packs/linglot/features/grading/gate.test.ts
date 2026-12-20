@@ -91,6 +91,7 @@ type World = { t: TestBot; an: string; minh: string };
 /** Sunday 27/12/2026 07:55: B2.2 (cô Lan, the bot as TA) with Lê An and Đỗ Đức Minh graded as drafts. */
 async function start(o: { mode?: Mode; at?: Date } = {}): Promise<World> {
   tb = await createTestBot({
+    bilingual: true,
     pack: createLinglotPack(),
     start: o.at ?? vnDate(2026, 12, 27, 7, 55),
     enabled: [FEATURE, "control-room"],

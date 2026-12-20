@@ -34,7 +34,6 @@ lời của người đó cho gia đình, giữ nguyên từng chữ. Tin phụ 
 - Chỉ tin **hỏi** mới được theo dõi (có dấu hỏi, "không ạ", "khi nào", "cho em hỏi", "nhờ cô"…); "dạ em cảm ơn", "ok ạ",
   ảnh bài nộp thì không. Vinh chỉ ghi lúc tin đến và người gửi, không lưu nội dung tin; khi chuyển, nội dung lấy từ kho tin
   nếu quy định đồng ý cho lưu (`archive.familyText`), nếu không thì thầy cô xem trong nhóm.
-- Khi có người lạ nhắn riêng cho tài khoản (chỉ khi `leads` bật).
 
 ## Theo quy định nào
 
@@ -84,8 +83,7 @@ Cho thầy cô (tin nhắn riêng):
   tiếp cho gia đình giúp em nhé."
 - `unanswered`, `unanswered-none`: danh sách tin đang chờ / "Hiện không có tin nào của gia đình đang chờ trả lời."
 
-Cho người lạ (tin nhắn riêng, khi bật): `lead`: "Dạ em chào anh/chị, em chuyển cô tư vấn liên hệ anh/chị sớm ạ." / "Hello, I
-will ask our adviser to contact you soon." Một lần cho mỗi người, chỉ trong giờ làm việc; tin có đường link thì im lặng.
+Người lạ nhắn riêng: xem thao tác `outsider.passOn` của [phòng điều khiển](control-room.md).
 
 Tin buổi sáng (phòng điều khiển) có thêm mục "Tin phụ huynh chờ quá lâu hôm qua: - B2.2: 2 tin phụ huynh chưa được trả lời
 kịp (GV Cô Lan)" / "Parent messages that waited too long yesterday".
@@ -112,7 +110,7 @@ tự do thì Vinh đọc lại và chờ "đúng". Ở chế độ "cần duyệ
   hiện trong `watch.unanswered` cho đến khi có người gõ `#H…`.
 - **Gõ sai mã, hoặc người không được hỏi trả lời**: Vinh nói rõ và không gửi gì.
 - **Công tắc trả lời gia đình tắt**: câu trả lời không được gửi; người trả lời được báo để nhắn trực tiếp.
-- **Ở nhóm riêng, các công cụ của "Trả lời gia đình" đã trả lời sau 10 phút**: tin đó không bị chuyển (Vinh đã trả lời).
+- **Ở nhóm riêng, các công cụ của "Trả lời gia đình" đã trả lời sau 5 phút**: tin đó không bị chuyển (Vinh đã trả lời).
   Ở nhóm lớp, câu không gắn thẻ không được trả lời tự động, nên hết 2 giờ là được chuyển cho thầy cô.
 - **Kho tin không lưu nội dung** (chưa có đồng ý): thầy cô chỉ nhận "Nội dung tin không được lưu; xem trong nhóm".
 
@@ -130,6 +128,5 @@ có thể khác cho từng lớp):
 - `escalateAfterMinutes` (120): số phút làm việc chờ câu trả lời trước khi hỏi ban quản lý.
 - `pauseHours` (48): báo nghỉ, báo lý do thì tạm dừng nhắc bài cho con chừng ấy giờ (0: không dừng).
 - `contextMessages` (10): số tin trước đó gửi kèm cho thầy cô (chỉ những tin kho tin được lưu).
-- `leads` (tắt): người lạ nhắn riêng thì trả lời một câu và báo ban quản lý. Bật khi đã chốt câu trả lời (Q-12).
 
 Câu chờ có được nói hay không theo `qa.holdingLine` của lõi; giờ im lặng theo `outbox.quietStart`, `outbox.quietEnd`.

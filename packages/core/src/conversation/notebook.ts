@@ -1,0 +1,52 @@
+import { foldVi } from "../time/normalize-vi.js";
+
+/**
+ * What Vinh keeps between conversations, as a turn reads it. The store is somebody else's (a pack gives it as
+ * `PackDef.conversation.notebook`); without one both blocks are empty and nothing else changes. Each entry is one line in
+ * plain Vietnamese. Only turns with staff and the management read them: they may hold things said among colleagues.
+ */
+export type NotebookPort = {
+  /** Questions he asked this person in this thread and still waits on; what they write next counts as said to him. */
+  openQuestionsFor(threadId: string, personId: string): string[];
+  /** What people told him to keep in mind about this person, this class or this thread. */
+  standingNotesFor(who: { classId?: string; personId?: string; threadId: string }): string[];
+};
+
+export const NO_NOTEBOOK: NotebookPort = { openQuestionsFor: () => [], standingNotesFor: () => [] };
+
+/** A tool that did something in this turn, for `unkeptClaim`. `records`: it is no plain read, and it did not refuse. */
+export type DoneTool = { action: string; records: boolean };
+
+const CLAIMS: { what: string; re: RegExp; kept: (t: DoneTool) => boolean }[] = [
+  {
+    what: "nói đã hỏi hoặc sẽ hỏi người khác mà chưa gọi công cụ hỏi",
+    re: /\b(?:de em|em (?:da|se|vua|moi)) (?:nhan )?hoi\b|\bem hoi\b[^.!?]*\broi (?:em )?(?:bao|nhan)\b|\bi(?:'ve| have| just)? asked (?!you\b)|\b(?:i'll|i will|let me) ask (?!you\b)/u,
+    kept: (t) => t.action === "notebook.ask" || t.action === "notebook.list" || t.action === "family.notice",
+  },
+  {
+    what: "nói đã ghi lại hoặc sẽ ghi lại mà chưa gọi công cụ ghi",
+    re: /\b(?:de em|em)(?: da| se| vua| xin)? (?:ghi (?:lai|nhan|chu|so|vao)|note)\b|\bda ghi (?:lai|nhan|chu)\b|\bi(?:'ve| have|'ll| will)? (?:noted?|made a note|make a note|written (?:it|that|this) down)\b/u,
+    kept: (t) => t.records || t.action === "notebook.list",
+  },
+  {
+    what: "nói đã nhớ hoặc sẽ nhớ mà chưa gọi công cụ nhớ",
+    re: /\b(?:de em|em)(?: da| se| vua)? (?:ghi nho|nho (?:roi|ky|dieu nay|cai nay|viec nay|cho lan sau))\b|\bda ghi nho\b|\bi(?:'ve| have|'ll| will) remember(?:ed)?\b/u,
+    kept: (t) => (t.records && /^(?:notebook|knowledge)\./u.test(t.action)) || t.action === "notebook.recall",
+  },
+  {
+    what: "nói đã báo hoặc sẽ báo người khác mà chưa báo ai",
+    re: /\b(?:de em|em (?:da|se|vua)) (?:bao|chuyen loi)(?: lai)?(?: cho)? (?:co|thay|giao vien|ban quan ly|quan ly|nguoi|anh|chi) (?:\p{L}+ )?(?:phu trach|quan ly|tri|ha|hien|giao vien|biet)\b|\b(?:de em|em (?:da|se|vua)) (?:bao|chuyen)(?: \p{L}+){0,4}? (?:trung tam|ban quan ly|quan ly|bo phan)\b/u,
+    kept: (t) => t.records,
+  },
+  {
+    what: "hẹn kiểm tra rồi báo lại, mà em không tự quay lại được",
+    re: /\b(?:de em|em se) (?:kiem tra|xem|check)[^.!?]{0,30}\b(?:bao|tra loi|nhan) (?:lai|co|thay|anh|chi)\b|\b(?:check|look into it) and (?:get back|let you know)\b/u,
+    kept: (t) => t.action === "notebook.ask",
+  },
+];
+
+/** What `text` claims he did or will do that no tool of this turn really did, in words for the model; undefined when honest. */
+export function unkeptClaim(text: string, done: readonly DoneTool[]): string | undefined {
+  const t = foldVi(text);
+  return CLAIMS.find((c) => c.re.test(t) && !done.some(c.kept))?.what;
+}

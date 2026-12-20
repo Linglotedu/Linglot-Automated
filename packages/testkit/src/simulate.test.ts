@@ -34,11 +34,13 @@ describe("checkSends", () => {
     expect(checks["thread-spacing"]?.worst).toBe(5_000);
   });
 
-  it("finds a fourth send inside one sliding minute, and two sends to one thread 4 s apart", () => {
+  it("finds a fourth send inside one sliding minute, and two sends to one family thread 4 s apart", () => {
     const sends = [send(at(10, 0, 30), "a"), send(at(10, 0, 50), "b"), send(at(10, 1, 10), "c"), send(at(10, 1, 14), "c")];
-    const checks = byId(checkSends(sends, LIMITS, { threads: new Set(), approved: [] }));
+    const checks = byId(checkSends(sends, LIMITS, { threads: new Set(["c"]), approved: [] }));
     expect(checks["per-minute"]).toMatchObject({ ok: false, worst: 4 });
     expect(checks["thread-spacing"]).toMatchObject({ ok: false, worst: 4_000 });
+    // In an internal thread replies may follow each other after a second.
+    expect(byId(checkSends(sends, LIMITS, { threads: new Set(), approved: [] }))["thread-spacing"]?.ok).toBe(true);
     expect(checks["thread-spacing"]?.offending.map((s) => s.message.threadId)).toEqual(["c"]);
   });
 

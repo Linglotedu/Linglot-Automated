@@ -6,7 +6,6 @@ import { ChannelSendError, MAX_MEDIA_BYTES, MediaError, SignInLimit, signInLimit
 import { FakeClock } from "@linglot/testkit";
 import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
-import { NotSupportedError } from "./errors.js";
 import { STUB_OWN_ID, StubZca } from "./stub-zca.js";
 import { LOGIN_STUCK_MS, LoginGate } from "./login-gate.js";
 import { classifyLoginError, classifySendError, isLoginHttpStatusError, LoginTimeoutError, QR_SILENCE_MS, SESSION_LOGIN_TIMEOUT_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
@@ -927,10 +926,69 @@ describe("send", () => {
     for (const m of sent.mentions) expect(sent.msg.slice(m.pos, m.pos + m.len)).toBe(m.uid === "9002002" ? "@Cô Lan Anh" : "@Bé Minh Khôi");
   });
 
-  it("throws NotSupportedError for files", async () => {
-    const c = await ready();
-    await expect(c.send({ threadId: "t", threadKind: "group", text: "x", files: ["a.pdf"] })).rejects.toBeInstanceOf(NotSupportedError);
-    expect(stub.calls.sendMessage).toHaveLength(0);
+  describe("files", () => {
+    let dir: string;
+    const png = Buffer.concat([Buffer.from("89504e470d0a1a0a0000000d49484452", "hex"), Buffer.from([0, 0, 0, 40, 0, 0, 0, 30])]);
+    beforeEach(() => {
+      dir = mkdtempSync(join(tmpdir(), "linglot-file-"));
+      writeFileSync(join(dir, "Đề tuần 3.pdf"), "pdf");
+      writeFileSync(join(dir, "nghe.m4a"), "audio");
+      writeFileSync(join(dir, "p1.png"), png);
+      writeFileSync(join(dir, "virus.exe"), "x");
+    });
+    afterEach(() => rmSync(dir, { recursive: true, force: true }));
+    const to = { threadId: "t", threadKind: "group" } as const;
+
+    it("sends the text first as its own message, then the files under their own names, pictures included", async () => {
+      const c = await ready();
+      stub.sendImpl = (content) => Promise.resolve((content as { msg: string }).msg === "Đề tuần 3" ? { message: { msgId: 90 } } : { message: null, attachment: [{ msgId: 91 }, { msgId: 92 }, { msgId: 93 }] });
+      const ref = await c.send({ ...to, text: "Đề tuần 3", files: [join(dir, "Đề tuần 3.pdf"), join(dir, "nghe.m4a")], images: [join(dir, "p1.png")] });
+      expect(ref).toMatchObject({ msgId: "90", also: ["91", "92", "93"] });
+      expect(stub.calls.sendMessage).toHaveLength(2);
+      expect(stub.calls.sendMessage[0]?.[0]).toEqual({ msg: "Đề tuần 3" });
+      expect((stub.calls.sendMessage[1]?.[0] as { msg: string; attachments: { filename: string }[] }).attachments.map((a) => a.filename)).toEqual(["p1.png", "Đề tuần 3.pdf", "nghe.m4a"]);
+      expect((stub.calls.sendMessage[1]?.[0] as { msg: string }).msg).toBe("");
+    });
+
+    it("without text sends only the files", async () => {
+      const c = await ready();
+      stub.sendImpl = () => Promise.resolve({ message: null, attachment: [{ msgId: 95 }] });
+      expect(await c.send({ ...to, files: [join(dir, "nghe.m4a")] })).toMatchObject({ msgId: "95" });
+      expect(stub.calls.sendMessage).toHaveLength(1);
+    });
+
+    it("sends nothing and says it is safe to retry when a file is missing, empty or refused by Zalo", async () => {
+      const c = await ready();
+      writeFileSync(join(dir, "empty.pdf"), "");
+      for (const f of ["gone.pdf", "empty.pdf", "virus.exe"]) {
+        await expect(c.send({ ...to, files: [join(dir, f)] }), f).rejects.toMatchObject({ maybeSent: false });
+      }
+      expect(stub.calls.sendMessage.flatMap((c) => c[0] as { msg: string }).filter((m) => m.msg !== "")).toHaveLength(0);
+    });
+
+    it("an upload Zalo never confirms times out and sent nothing, so it may be retried", async () => {
+      const c = await ready({ uploadTimeoutMs: 30_000 });
+      stub.uploadImpl = () => new Promise<void>(() => {});
+      const p = c.send({ ...to, files: [join(dir, "nghe.m4a")] });
+      const seen = p.then(() => "sent", (e: unknown) => e);
+      await vi.waitFor(() => expect(stub.uploads).toHaveLength(1));
+      await clock.advance(31_000);
+      expect(await seen).toMatchObject({ name: "ChannelSendError", maybeSent: false });
+      expect(stub.calls.sendMessage).toHaveLength(1);
+      // The next send is not blocked by the lost one.
+      stub.uploadImpl = undefined;
+      stub.sendImpl = () => Promise.resolve({ message: null, attachment: [{ msgId: 96 }] });
+      expect(await c.send({ ...to, files: [join(dir, "nghe.m4a")] })).toMatchObject({ msgId: "96" });
+    });
+
+    it("a failure after the upload finished may have sent, and with the text already out it is never retried", async () => {
+      const c = await ready();
+      stub.sendImpl = () => Promise.reject(Object.assign(new ZaloApiError("denied"), { code: 114 }));
+      await expect(c.send({ ...to, files: [join(dir, "nghe.m4a")] })).rejects.toMatchObject({ maybeSent: true });
+      stub.sendImpl = (content) => ((content as { msg: string }).msg === "Chào" ? Promise.resolve({ message: { msgId: 97 } }) : Promise.reject(new Error("socket hang up")));
+      stub.uploadImpl = () => Promise.reject(new Error("upload failed"));
+      await expect(c.send({ ...to, text: "Chào", files: [join(dir, "nghe.m4a")] })).rejects.toMatchObject({ maybeSent: true });
+    });
   });
 
   describe("pictures", () => {

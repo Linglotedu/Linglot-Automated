@@ -5,6 +5,7 @@ import { join, perLang, type T } from "../i18n.js";
 import { ago, formatVn, hiddenCsrf } from "../layout.js";
 import { channelReason } from "../reasons.js";
 import { COMMON, ZALO } from "../strings.js";
+import { sendBox } from "./send-as-vinh.js";
 
 /** "14:05" (a valid time reads the same in both languages). */
 const hhmm = (d: Date): string => formatVn(d, "vi").slice(0, 5);
@@ -52,7 +53,8 @@ const zalo: Page = {
     const heading = html`<h2>${t(ZALO.heading)}</h2>`;
     if (ch.connected) {
       return { body: html`${heading}
-<div class="light ok"><span class="mark">✔</span><div><strong>${t(ZALO.connected)}</strong>${t(ZALO.connectedDetail(ch.account?.name))}</div></div>` };
+<div class="light ok"><span class="mark">✔</span><div><strong>${t(ZALO.connected)}</strong>${t(ZALO.connectedDetail(ch.account?.name))}</div></div>
+${sendBox(ctx)}` };
     }
     const again = html`${signInAgainForm(ctx)}${scanQrForm(ctx)}`;
     if (ch.reason === CHANNEL_REASONS.signInWait) {

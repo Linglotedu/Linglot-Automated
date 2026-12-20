@@ -332,6 +332,9 @@ export const SCOPE: Record<string, T> = {
   ai: t("AI", "AI"),
   updates: t("Tự cập nhật", "Automatic update"),
   language: t("Ngôn ngữ", "Language"),
+  conversation: t("Trò chuyện với Vinh", "Talking with Vinh"),
+  persona: t("Tên và cách xưng hô", "Name and forms of address"),
+  qa: t("Trả lời phụ huynh", "Answers to families"),
 };
 
 export const SETTINGS = {

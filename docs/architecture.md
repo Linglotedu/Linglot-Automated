@@ -10,9 +10,9 @@ for changing anything in [AGENTS.md](../AGENTS.md). Older design documents and p
 
 Linglot is an online English centre that runs on Zoom and Zalo: one main group per class, one private group per
 student, a staff group, and a control group for the management. The assistant drives the shared Zalo account
-"Linglot" and speaks as a staff member, **Vinh** (setting `persona`). It keeps the weekly rhythm of each class going
+"Linglot" and speaks as **Vinh**, the centre's assistant (setting `persona`), who says he is automated when asked. It keeps the weekly rhythm of each class going
 (timetables, lesson links, reports, the weekly plan, reminders, meetings), answers the management's commands, and
-asks a person whenever judgement is needed. Families must never see a bot at work.
+asks a person whenever judgement is needed. Families never see commands, codes or internal matters.
 
 | Who | Role in the code | How they reach Vinh |
 |---|---|---|
@@ -76,7 +76,7 @@ Zalo ─► channel-zalo ─► Pipeline (one event at a time, in arrival order)
                         ─► intent step (outside the queue)
                           5 address mode   (direct / named / strict / quiet, or not for Vinh)
                           6 rules          (feature intents on folded text, then typo-tolerant match)
-                          7 natural lang.  (fast AI tier picks one allowed action, if no rule matched)
+                          7 conversation   (the model answers, with the person's own tools, if no rule matched)
                           8 access table   (rank × place × reach → run / private / redirect / refuse / silent)
                         ─► CommandBus (permission, mode, approval, idempotency, audit)
                         ─► Outbox (limits, quiet hours, drafts, language, persona) ─► Dispatcher ─► Zalo
@@ -87,28 +87,51 @@ test groups, confirmed staff groups and staff DMs; family text only when `archiv
 (off until families have been told and agreed).
 
 **Address mode** (`pipeline.ts`). A tag, a reply to Vinh or a staff DM is `direct`. A message that only contains the
-name ("Vinh", "Linglot") is `named` in the control, test and staff groups (the model judges whether it is meant for
-Vinh: Vinh is also a city) and `strict` elsewhere. Untagged talk in the control or test group is `quiet`: only an exact
-rule match acts. Anything else is not for Vinh. DMs from people without a role are not answered. The account answers
-only in `pipeline.replyKinds` (default control, test, DM); in family groups it says at most the etiquette line.
-While the person behind the account has typed in a thread in the last 10 minutes, Vinh stays out of it.
+name ("Vinh", "Linglot") is `named`: the model judges whether it is meant for him (Vinh is also a city). A message from
+the person he last answered, within 5 minutes, or while he is still answering them, is a `followup` and needs no tag. An
+untagged question in a family's private group is `family` (answered later, unless staff answer first). Anything else is
+not for him; in the control and test groups an exact command still runs. A DM from someone without a role is answered as an outsider's: no facts, only passing their words on.
+He answers only in `pipeline.replyKinds` (default control, test, DM). In a family's thread he stays out of it for 10
+minutes after a person typed on the account there; among colleagues he never stands back.
 
 **Rules first.** Each feature's `intents` match Vietnamese and English on folded text (no diacritics, lower case);
-values are cut from the original text. With no exact match on a message surely for Vinh, the resolver tolerates
-Telex residue, typos and swapped words. A guess runs only a read-only command; anything else gets "Ý cô là “X”?
-Trả lời 'đúng'" or the exact command to type.
+values are cut from the original text. On a message surely for Vinh a typo of a read-only command runs too. Exact commands
+cost nothing and need no AI.
 
-**Natural language** (`commands/natural.ts`). When no rule matched, the fast AI tier picks among the person's allowed
-actions. The model sees only this message, the person's role, the thread kind and the action list, never names or
-ids. A read-only action runs from confidence 0.85; anything that changes or sends is read back in its exact command
-form and runs only on that person's "đúng" / "correct". `verbatim` arguments must be cut from the message exactly as
-typed; `grounded` arguments (classes, groups) must appear in it; otherwise the person is shown the command to type.
+**Conversation** (`conversation/turn.ts`, prompt `packages/ai/prompts/conversation.v1.md`). Everything else is one turn. The
+model reads: who writes (role, name on Zalo, stored title), where, the Vietnam time; the last 20 messages of the thread
+with their speakers (from the archive where text is stored, else from memory, which a restart forgets); the photos of the
+message, of the one it quotes, or sent by the same person in the last 10 minutes (then the `vision` tier, else `writer`);
+the person's tools, filtered by permission and the access table; and a truthful sheet of what runs, what only drafts, what
+is off, what he cannot do and which class data is entered (`conversation/capabilities.ts`, the pack's `conversation.state`).
+With a notebook (the pack's `conversation.notebook`, a `NotebookPort`: `openQuestionsFor(threadId, personId)` and
+`standingNotesFor({ classId?, personId?, threadId })`, each a list of plain lines) two more blocks are shown in turns with
+staff, never with families: the questions he waits on from this person here, and what people told him to keep in mind. While
+a question is open, what that person writes there reaches him without a tag; the model judges whether it is the answer.
+It answers `{ reply?, tools?, silent? }`:
+
+- read-only tools run through the command bus and their results go back to the model, at most 3 rounds; it then answers in
+  its own words;
+- a tool that changes or sends something ends the turn with a read-back in his own sentence. Code checks that the sentence
+  asks, names every target and holds the words to send letter for letter; what it leaves open is added in plain words after
+  it, and a sentence that claims the thing done or quotes other words is replaced by the plain read-back. It runs on
+  that person's yes ("ừ", "ok", "gửi đi", "đúng rồi"…) when that directly follows; after someone else spoke only an
+  explicit "đúng" or "gửi đi" counts; approvals (#A) are unchanged;
+- his own bookkeeping (an action with `bookkeeping: true`, such as noting something down or asking a colleague) runs at once;
+- he may say he asked, noted or told someone only when a tool of this turn did it (`conversation/notebook.ts`, `unkeptClaim`);
+- staff: a class code or a score that nothing showed him is sent back once, then that sentence is dropped;
+- families: every number, date, name, status and promise must be in the tools' results, and without a tool he may state no
+  fact of the centre (`packs/linglot/src/conversation/grounding.ts`). A reply that fails is written again once, then the tool's
+  plain answer is sent, or nothing and an alert.
+
+A newer message of the same person replaces the turn being prepared, so a request and the photo right behind it get one
+answer. A call is tried twice (45 s each); then staff get one honest line and families silence plus an alert.
 
 **Access table** (section 6), then the **command bus**: it checks the action's own `permission`, applies the
 feature's mode, opens an approval when needed, runs the action once per idempotency key, and writes the audit log.
 
-**Things a person must answer.** "Em là bot à?", and money, complaints or heated words in a family group, are never
-answered by the automated side: silence in the thread and an alert to the management (`pipeline/conduct.ts`).
+**Things a person must answer.** Money, class changes, complaints or heated words in a family group go to a person
+(`pipeline/conduct.ts`): an alert, and in the family's own group one line that it was passed on.
 
 ## 4. How scheduled work runs
 
@@ -138,8 +161,8 @@ answered by the automated side: silence in the thread and an alert to the manage
 | Quiet hours | No sends to families 23:30–06:00 (`outbox.quietStart`/`quietEnd`). The audience (family, staff, control) is derived by the outbox from the directory, never passed by a feature. |
 | Stop sending | "dừng gửi" / "stop sending" in the control group sets `outbox.paused`: only the control group and staff DMs still get messages. "tiếp tục gửi" needs an approval. |
 | Idempotency | Every command and every send has a key; a second run or send with the same key does nothing. A send whose fate is unknown (the bot stopped mid-send) is marked `sent_unrecorded` and never resent: a loss beats a duplicate. |
-| Send limits | 20 a minute, 1500 a day, 5 s apart and at most 10 per 10 min in one thread, random jitter, 15–40 s between groups in a broadcast; a broadcast to more than 5 groups needs approval. Three failures in a row pause sending; Zalo refusing sends holds everything and probes after 30 minutes. |
-| AI guesses | Only read-only actions run on a guess; `verbatim` and `grounded` arguments are checked against the typed text; side effects wait for "đúng". |
+| Send limits | 40 a minute, 3000 a day, 2 s apart and at most 40 per 10 min in one thread, 1–3 s random wait, 15–40 s between groups in a broadcast; a broadcast to more than 5 groups needs approval. Replies (priority 0 and 1) in staff, control and test groups and staff DMs skip the per-thread limits and wait about 1 s. Conversation: 60 answers an hour in a staff thread (he says so when it is reached), 30 in a family thread (setting scope `conversation`). Three failures in a row pause sending; Zalo refusing sends holds everything and probes after 30 minutes. |
+| AI tools | Only read-only actions and family notices run at once; anything that changes or sends waits for the person's yes to a read-back that code has checked. |
 | Sheets | `ClassSheets` writes only blocks it recognises by their header cell, and inside them only cells it wrote whose value is still its own; a person's edit is kept and reported. New blocks go below the last used row; nothing is deleted, reordered or inserted. In `shadow` a write is a draft. |
 | Feature sandbox | A feature's database handle may write only its own `f_<id>_*` tables; it reads only the secrets in its `secrets` and fetches only its `hosts`. |
 
@@ -154,7 +177,7 @@ chuyên môn > GV > TA > other staff > parent > student > unknown). Each action 
 |---|---|---|---|---|
 | admin, BQL | run | run | run | **private**: carried out; details by DM |
 | chuyên môn, GV, TA, other staff | read → run; others → **redirect** | run | run; multi/system → redirect | read → private; others → redirect (discreet) |
-| parent, student, unknown | silent | refuse | refuse | silent |
+| parent, student, unknown | silent (an outsider's words may be passed on) | refuse | refuse | silent |
 
 Staff ceilings: chuyên môn up to `multi`, GV and TA up to `class`, other staff `read`. Above the ceiling: refuse in
 internal places, silent in family places. The table decides where and how; the action's `permission` still decides
@@ -162,21 +185,13 @@ whether, and the table never grants more.
 
 ## 7. Persona and conduct
 
-Vinh is helpful and easy-going with staff, professional with parents, firm (with an occasional kind tease) with
-students: one function, `toneFor` in `i18n/tone.ts`, feeds every AI-written text. Forms of address come from the
-`persona` settings (`em` / `anh/chị`, per audience, plus per-person titles); templates write `{{Me}}`, `{{me}}`,
-`{{You}}`, `{{you}}`, `{{myName}}` and the outbox fills them in per reader. "hướng dẫn" / "Vinh ơi em làm được gì?"
-builds a guide from the action registry, filtered by role and place (`commands/guide.ts`). Full rules and scenarios:
-[how Vinh behaves](design/2026-12-19-vinh-conduct.md).
-
-Casual conversation: the natural-language step answers `chat` for a greeting, thanks or small talk aimed at Vinh, and
-`pipeline/chat.ts` has the writer tier (prompt `packages/ai/prompts/chat.v1.md`, which holds the "who Vinh is" block:
-always busy with some Linglot chore) write one or two short lines in the reader's tone. Code screens the reply: a
-number, money, schedule or promise word turns it into "Dạ để em kiểm tra rồi báo lại anh/chị ạ" plus an info alert for
-a person (as does a question the model marks `facts`), any talk of bots drops it, emoji are cut to one. No chat while
-the real Vinh typed there in the last 10 minutes, while a message could not go out now (the dispatcher's
-`typingAllowed`), during an open question for that person, to strangers, or past the thread's cooldown and daily cap
-(settings scope `chat`); the AI down means silence.
+Who Vinh is and how he talks is written in one place, the prompt `packages/ai/prompts/conversation.v1.md`: a capable young
+colleague, short and plain, who tells the truth about what he can do. He calls himself "em" with staff and parents and
+"thầy" with students, works out how to address people from their stored title, their name and how they talk, and answers in
+the one language he was written to. Templates write `{{Me}}`, `{{me}}`, `{{You}}`, `{{you}}`, `{{myName}}` and the outbox fills
+them in per reader (settings `persona`). "hướng dẫn" builds a guide from the action registry, filtered by role and place
+(`commands/guide.ts`). Full rules and scenarios: [how Vinh behaves](design/2026-12-19-vinh-conduct.md). To try a
+conversation without sending anything: `talk --file <script.json> [--live]` (AGENTS.md, Commands).
 
 ## 8. Data and storage
 
@@ -247,16 +262,16 @@ every 10 min) and tells Telegram one line per update result.
 ## 10. How to add a feature
 
 The full recipe is in [AGENTS.md, "Adding a feature"](../AGENTS.md); copy `packs/linglot/features/control-room/` or,
-for anything on a timetable, `reminders/`. What makes an action callable, by command and by natural language:
+for anything on a timetable, `reminders/`. What makes an action callable, by command and in conversation:
 
 | `ActionDef` field | Why |
 |---|---|
 | `permission` | Who may run it; the bus checks it on every run. `role:x`: the role held for every class, or for the action's class (a level's grant covers its classes); `role:x(own-class)`: for exactly the action's class; `role:x(any-class)`: held anywhere (only for the guide and reads whose handler filters) |
 | `idempotencyKey` | From a nonce with a schema default, so a retry never runs twice (the model never fills it) |
 | `description: { vi, en }` | What the AI reads to pick the action |
-| `readOnly`, `noConfirm` | Only read-only `noConfirm` actions run on a guess; leave unset when in doubt |
+| `readOnly`, `noConfirm` | Only read-only `noConfirm` actions run without a read-back; leave unset when in doubt |
 | `reach` | Where it may be asked for (section 6); unset derives it, on the safe side |
-| `verbatim`, `grounded` | The person's own words, and names that must appear in the message |
+| `verbatim`, `grounded` | Words the read-back must hold letter for letter, and names that must come from the conversation |
 | `examples` | Natural phrasings shown by the guide |
 | `requiresApproval`, `describeVi` + `describeEn` | An approval in every mode, and what the approver reads |
 
@@ -290,7 +305,7 @@ Where to read first in the code: `packages/core/src/pipeline/pipeline.ts` (a mes
 - **Phase 1, the weekly rhythm: done.** Timetables, staff, teacher checks, weekly plan, reminders, meetings, morning summary.
 - **Easy setup and server-ready: done.** First-run setup page, dashboard password, Docker and Linux (sections 8a, 8b).
 - **Phase 2, tracking: done.** Vinh in private groups, homework submission tracking, nudges, weekly statistics, sheet sync, natural-language answers.
-- **Phase 3, grading: built** ([plan](plans/2026-12-20-phase-3-grading.md)). Answer keys, scoring in code, comments and annotated returns, reviewed by the GV on every batch; accuracy per level, the level gate (`grading-eval` on the PC) and `simulate --phase 3`. The channel sends the marked pages as pictures. A level leaves drafts once its eval set passes.
+- **Phase 3, grading: built** ([plan](plans/2026-12-20-phase-3-grading.md)). Answer keys, scoring in code, comments and annotated returns, reviewed by the GV on every batch; accuracy per level, the level gate (`grading-eval` on the PC) and `simulate --phase 3`. The channel sends the marked pages as pictures, and files (PDF, Word, Excel, PowerPoint, text, zip, mp3/m4a) with a time limit on the upload. A level leaves drafts once its eval set passes.
 - **Phase 4, oversight: built** ([plan](plans/2026-12-20-phase-4-oversight.md)). Risk flags, the GV's hand-graded turn and new students, test cycles, the lapse list, remembered answers, the monthly report.
 - **Phase 5, extras: later.** Onboarding, drafted homework, Zoom attendance ([contract](design/2026-12-18-zoom-attendance-integration.md)).
 

@@ -38,6 +38,7 @@ async function start(o: { mode?: "shadow" | "confirm" | "auto"; machine?: Partia
   roster = new FakeRoster();
   alerts = [];
   tb = await createTestBot({
+    bilingual: true,
     pack: createLinglotPack({ roster }),
     ...(o.afternoon ? { start: AFTERNOON } : {}),
     modes: { [FEATURE]: o.mode ?? "auto" },
@@ -365,7 +366,7 @@ describe("group-registry: roster import", () => {
   });
 
   it("says 'chưa cấu hình' and does nothing without a Google key or sheets", async () => {
-    tb = await createTestBot({ pack: createLinglotPack(), modes: { [FEATURE]: "auto" }, heartbeatMs: HEARTBEAT_MS });
+    tb = await createTestBot({ bilingual: true, pack: createLinglotPack(), modes: { [FEATURE]: "auto" }, heartbeatMs: HEARTBEAT_MS });
     tb.bot.services.directory.grantRole(BQL, "bql");
     await tb.say(CONTROL, BQL, "nhập danh sách B2.2");
     await tb.flush();

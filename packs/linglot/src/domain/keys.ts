@@ -104,6 +104,11 @@ export class AnswerKeyStore {
     this.emit = o.emit;
   }
 
+  /** How many book pages have an approved key. */
+  count(): number {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_answer_keys WHERE state = 'approved'").get() as { n: number }).n;
+  }
+
   get(keyId: string): AnswerKey | undefined {
     const r = this.db.prepare("SELECT * FROM p_linglot_answer_keys WHERE id = ?").get(keyId) as KeyRow | undefined;
     return r ? toKey(r) : undefined;

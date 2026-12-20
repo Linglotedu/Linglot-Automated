@@ -38,7 +38,7 @@ export const GRADING_DEFAULTS: GradingSettings = {
   unsureBelow: 0.8,
   maxPdfPages: 10,
   strictSpelling: true,
-  commentVoice: "teacher",
+  commentVoice: "persona",
   batchAt: "08:00",
   reminderAt: "20:00",
   bqlAt: "11:00",

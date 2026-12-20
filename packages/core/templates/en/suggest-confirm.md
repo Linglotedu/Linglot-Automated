@@ -1,3 +1,3 @@
-You want:
+Let me read it back:
 {{command}}
-Reply 'correct' to do it.
+Reply “yes” and I do it right away.

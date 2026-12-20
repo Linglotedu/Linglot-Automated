@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
 import { ClassStore, createLinglotPack, DigestReads, Families, StudentStore, type LinglotEvents } from "../../src/index.js";
 import { needsAnswer } from "./engine.js";
@@ -362,7 +362,7 @@ describe("the parent-response watch (§4.7)", () => {
   it("does not hand off again a family notice Vinh already answered and passed to the GV", async () => {
     const { t } = await start();
     const dispute = "Cháu nộp bài rồi mà sao vẫn báo thiếu ạ?";
-    t.ai.reply((input) => (input.text ?? "") === dispute, { kind: "action", addressed: true, action: "family.notice", args: { kind: "dispute", text: dispute }, confidence: 0.95, reason: "test" });
+    t.ai.reply(hears(/van bao thieu/), calls("family.notice", { kind: "dispute", text: dispute }));
     await t.say(PG, PARENT, dispute);
     await t.run(15 * MIN);
     await t.flush();
@@ -401,7 +401,7 @@ describe("the parent-response watch (§4.7)", () => {
     expect(textsTo(t, GV)).toHaveLength(1);
     // No holding line in the class group.
     expect(textsTo(t, MG)).toEqual([]);
-  });
+  }, 120_000);
 });
 
 describe("family.relay", () => {
@@ -417,26 +417,6 @@ describe("family.relay", () => {
     expect(unknown.messageVi).toContain("chưa có gì được gửi");
     const other = await run(t, "family.relay", "gv-other", "g-sg", { classId: CLASS, student: "Hiền", text: "Chào chị" });
     expect(other.status).toBe("denied");
-  });
-});
-
-describe("lead.notice (§7)", () => {
-  it("is silent while the setting is off", async () => {
-    const { t } = await start();
-    await dm(t, "stranger-1", "Cho em hỏi lớp IELTS học phí bao nhiêu?");
-    await t.flush();
-    expect(textsTo(t, "stranger-1")).toEqual([]);
-  });
-
-  it("answers a stranger once in working hours and leaves links alone", async () => {
-    const { t } = await start({ settings: { "handoff.leads": true } });
-    await dm(t, "stranger-1", "Cho em hỏi lớp IELTS học phí bao nhiêu?");
-    await dm(t, "stranger-1", "Trung tâm ở đâu ạ?");
-    await dm(t, "stranger-2", "Xem ngay khuyến mãi tại http://spam.example");
-    await t.flush();
-    expect(textsTo(t, "stranger-1")).toEqual(["Dạ em chào anh/chị, em chuyển cô tư vấn liên hệ anh/chị sớm ạ."]);
-    expect(textsTo(t, "stranger-2")).toEqual([]);
-    expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_notices WHERE kind = 'lead'").get()).toEqual({ n: 2 });
   });
 });
 

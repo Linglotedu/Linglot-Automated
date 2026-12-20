@@ -754,7 +754,7 @@ describe("editing setting values", () => {
     const r = await get("/cai-dat");
     expect(r.body).toContain("Sửa cài đặt");
     expect(r.body).toMatch(/Giờ tự cập nhật \(giờ Việt Nam\)<\/td>\s*<td><form[\s\S]*?<input type="time" name="value" value="03:00"/);
-    expect(r.body).toMatch(/Số tin tối đa mỗi ngày \(tất cả nhóm\)<\/td>\s*<td><form[\s\S]*?<input type="number" name="value" value="1500"[\s\S]*?Gõ chữ THAY DOI/);
+    expect(r.body).toMatch(/Số tin tối đa mỗi ngày \(tất cả nhóm\)<\/td>\s*<td><form[\s\S]*?<input type="number" name="value" value="3000"[\s\S]*?Gõ chữ THAY DOI/);
     expect(r.body).toMatch(/Lưu nội dung tin nhắn của phụ huynh[^<]*<\/td>\s*<td><code>tắt<\/code><br><small>Chỉ xem/);
     expect(r.body).not.toContain("<code>globalPerDay</code>");
     expect(r.body).not.toContain("splitAtCharacters"); // unlabelled: not shown at all
@@ -776,10 +776,10 @@ describe("editing setting values", () => {
 
   it("needs the typed word THAY DOI for rate limits and quiet hours, and the outbox schema keeps them in bounds", async () => {
     await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "1200" });
-    expect(eff<{ globalPerDay: number }>("outbox").globalPerDay).toBe(1500);
+    expect(eff<{ globalPerDay: number }>("outbox").globalPerDay).toBe(3000);
     expect((await get("/cai-dat")).body).toContain("chưa gõ đúng chữ xác nhận THAY DOI");
-    await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "2500", typed: "THAY DOI" });
-    await post("/cai-dat/sua", { scope: "outbox", path: "threadSpacingSeconds", value: "1", typed: "THAY DOI" });
+    await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "6000", typed: "THAY DOI" });
+    await post("/cai-dat/sua", { scope: "outbox", path: "threadSpacingSeconds", value: "0", typed: "THAY DOI" });
     await post("/cai-dat/sua", { scope: "outbox", path: "quietEnd", value: "23:30", typed: "THAY DOI" });
     await post("/cai-dat/sua", { scope: "outbox", path: "jitterMinSeconds", value: "9", typed: "THAY DOI" });
     expect(tb.bot.services.settings.overrides()).toEqual([]);

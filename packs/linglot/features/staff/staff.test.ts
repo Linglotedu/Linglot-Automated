@@ -38,6 +38,7 @@ type Options = { mode?: Mode; settings?: Record<string, unknown>; enabled?: stri
 
 async function start(o: Options = {}): Promise<TestBot> {
   tb = await createTestBot({
+    bilingual: true,
     pack: createLinglotPack(),
     start: MORNING,
     modes: { [FEATURE]: o.mode ?? "auto", [REGISTRY]: "auto" },

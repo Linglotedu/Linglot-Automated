@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, biText, defineAction, type Bi, type OutboxSettings } from "@linglot/core";
+import { biMessage, biText, defineAction, vnDate, vnParts, type Bi, type OutboxSettings } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import {
   aiSpendText, alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
@@ -105,6 +105,60 @@ export const refuseAction = defineAction({
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run: (actx) => Promise.resolve(answer(actx, REFUSAL)),
+});
+
+/** A stranger's words as one line: no line breaks or quote marks that could pass for someone else's message. */
+const oneLine = (s: string, max: number): string => {
+  const flat = s.normalize("NFC").replace(/[\p{C}\s]+/gu, " ").replace(/["“”„«»]/gu, "'").trim();
+  return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
+};
+/** At most this many messages of one stranger are posted in a day; later ones are only counted. */
+const PASSED_A_DAY = 3;
+
+/**
+ * Someone nobody knows writes by direct message about something real (a course, a fee, a child): their words go to the
+ * control group and, as an alert, to whoever reads those. Vinh may then say he passed them on.
+ */
+export const passOnAction = defineAction({
+  id: "outsider.passOn",
+  feature: FEATURE_ID,
+  outsider: true,
+  bookkeeping: true,
+  reach: "thread",
+  permission: ["everyone"],
+  hiddenFromHelp: true,
+  noConfirm: true,
+  description: {
+    vi: "Chuyển lời người ngoài nhắn riêng tới ban quản lý trong nhóm điều hành. text: lời của họ, nguyên văn. Dùng khi họ hỏi việc thật (khoá học, học phí, lịch, chuyện một bạn học viên).",
+    en: "Passes an outsider's direct message on to the management in the control group. text: their words, word for word. For anything real they ask (a course, a fee, a timetable, a student).",
+  },
+  verbatim: ["text"],
+  args: z.object({ text: z.string().min(1).max(1000), nonce }),
+  idempotencyKey: (a) => a.nonce,
+  run(actx, a) {
+    const ctx = needCtx(actx);
+    const r = actx.requester;
+    const control = ctx.pack.pinned().controlGroupId;
+    if (r.kind !== "person" || r.threadId !== r.zaloId || ctx.directory.rolesOf(r.zaloId).length > 0) return Promise.resolve({});
+    const p = vnParts(ctx.clock.now());
+    const before = (ctx.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_notices WHERE kind = 'lead' AND sender_id = ? AND at >= ?").get(r.zaloId, vnDate(p.y, p.m, p.d).toISOString()) as { n: number }).n;
+    const name = oneLine((ctx.db.prepare("SELECT sender_name FROM messages WHERE sender_id = ? AND sender_name <> '' ORDER BY at DESC LIMIT 1").get(r.zaloId) as { sender_name: string } | undefined)?.sender_name ?? "", 40);
+    const words = oneLine(a.text, 300);
+    ctx.pack.notices.add({ kind: "lead", threadId: r.threadId, senderId: r.zaloId, text: a.text, at: ctx.clock.now() });
+    if (before >= PASSED_A_DAY) {
+      return Promise.resolve(biMessage({ vi: "Mấy tin trước em đã chuyển cho ban quản lý rồi ạ, hôm nay em không chuyển thêm được nữa; sẽ có người nhắn lại.", en: "I have already passed on your earlier messages and cannot pass on more today; someone will get back to you." }));
+    }
+    const told: Bi = {
+      vi: `Có người lạ, chưa xác minh, nhắn riêng cho {{me}}${name ? ` (tên Zalo: ${name})` : ""}:\n“${words}”\n{{Me}} nói đã chuyển lời; ai tư vấn được thì nhắn lại giúp {{me}} nhé.`,
+      en: `A stranger, not verified, wrote to me${name ? ` (Zalo name: ${name})` : ""}:\n“${words}”\nI said I passed it on; please get back to them.`,
+    };
+    if (control !== undefined && actx.mode !== "shadow") actx.send({ threadId: control, threadKind: "group", ...biText(told) });
+    else {
+      // No control group yet, or a trial that only drafts: the alert still reaches a person.
+      ctx.pack.alert({ level: "warn", key: `outsider:${r.zaloId}`, titleVi: "Có người lạ, chưa xác minh, nhắn riêng", detailVi: `${name || "Không rõ tên"}: “${words}”. Nhờ anh chị nhắn lại.`, titleEn: "A stranger, not verified, wrote", detailEn: `${name || "No name"}: “${words}”. Please get back to them.` });
+    }
+    return Promise.resolve(biMessage({ vi: "Dạ em đã chuyển lời cho ban quản lý của trung tâm rồi ạ, sẽ có người nhắn lại.", en: "I have passed your message on to the centre's management; someone will get back to you." }));
+  },
 });
 
 export const cancelHeldAction = defineAction({
@@ -300,6 +354,6 @@ export const resumeSendAction = defineAction({
 });
 
 export const controlRoomActions = [
-  statusAction, sentTodayAction, aiSpendAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, cancelHeldAction, stopSendingAction, resumeSendingAction,
+  statusAction, sentTodayAction, aiSpendAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, passOnAction, cancelHeldAction, stopSendingAction, resumeSendingAction,
   resumeSendAction,
 ];

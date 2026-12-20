@@ -1,4 +1,4 @@
-import { inQuietHours, vnDate, vnParts, type OutgoingMessage } from "@linglot/core";
+import { inQuietHours, REPLY_GAP_MS, vnDate, vnParts, type OutgoingMessage } from "@linglot/core";
 import type { TestBot } from "./test-bot.js";
 
 /** One scripted moment of a simulated week: `at` is a Vietnam weekday and time ("Mon 08:00", "Tue 10:00"). */
@@ -66,7 +66,7 @@ export type SendCheck = { id: SendCheckId; ok: boolean; offending: LoggedSend[];
 /**
  * Checks what a channel really sent against the outbox's promises, from the sends and their times alone:
  * - at most `perMinute` sends in any 60 s (the limiter's sliding window);
- * - no two sends to one thread closer than `threadSpacingMs`;
+ * - no two sends to one family thread closer than `threadSpacingMs` (one second in the other threads);
  * - nothing to a family thread during quiet hours;
  * - family threads receive only the `approved` messages (thread and text), each at most once.
  */
@@ -91,7 +91,9 @@ export function checkSends(sends: LoggedSend[], limits: SendLimits, family: { th
     if (prev !== undefined) {
       const gap = s.at.getTime() - prev;
       shortest = shortest === undefined ? gap : Math.min(shortest, gap);
-      if (gap < limits.threadSpacingMs) close.push(s);
+      // Replies in an internal thread only wait for the one before (the outbox's REPLY_GAP_MS).
+      const least = family.threads.has(s.message.threadId) ? limits.threadSpacingMs : Math.min(limits.threadSpacingMs, REPLY_GAP_MS);
+      if (gap < least) close.push(s);
     }
     last.set(s.message.threadId, s.at.getTime());
   }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter,
-  openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, NaturalResolver, IntentLog, ChatWriter, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
+  openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, RuleIntentResolver, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
@@ -225,7 +225,7 @@ function dryRunChannel(inner: Channel, clock: Clock, log: ClosableLogger): Chann
 }
 
 /** Outbox senders that belong to the core, not to a feature (pipeline replies, asks). */
-const CORE_SENDERS = new Set(["core-pipeline", "core-ask"]);
+const CORE_SENDERS = new Set(["core-pipeline", "core-ask", "core-admin"]);
 const TAKEOVER_TITLE_VI = "Zalo của bot đã dừng: tài khoản đang được dùng ở nơi khác";
 const TAKEOVER_DETAIL_VI =
   "Tài khoản Zalo của bot bị một phiên khác (máy hoặc trình duyệt khác) chiếm hai lần trong 10 phút, nên bot ngừng kết nối để tài khoản không bị khoá. " +
@@ -489,16 +489,14 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     });
     const commandSettings = (): CommandSettings => settings.effective<CommandSettings>("commands");
     const intents = new RuleIntentResolver([], () => ({ confident: commandSettings().fuzzyConfident, suggest: commandSettings().fuzzySuggest }));
-    // Natural-language commands: the fast AI tier picks among the person's own commands when no rule matched (§6.3 step 6).
     const intentLog = new IntentLog(db, clock);
-    const natural = new NaturalResolver({
+    // Every message for the account that is no exact command: one conversation, with the person's own tools (conversation/turn.ts).
+    const conversation = new Conversation({
       ai, clock, log: logger,
-      action: (id) => commands.info(id),
-      intent: (id) => intents.info(id),
-      settings: () => {
-        const c = commandSettings();
-        return { enabled: c.naturalLanguage, run: c.naturalRun, ask: c.naturalAsk, timeoutMs: c.naturalTimeoutMs };
-      },
+      enabled: () => commandSettings().naturalLanguage,
+      timeoutMs: () => commandSettings().naturalTimeoutMs,
+      knownClass: (code) => theDb2.prepare("SELECT 1 FROM dir_groups WHERE class_id = ? LIMIT 1").get(code) !== undefined,
+      ...(o.pack.conversation?.checkFamilyReply ? { familyCheck: o.pack.conversation.checkFamilyReply } : {}),
       record: (r) => {
         try {
           intentLog.record(r);
@@ -558,16 +556,31 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       alerts.raise({ level: "warn", key: `feature-failed:${f.id}`, titleVi: `Tính năng ${f.id} không nạp được`, detailVi: f.reasonVi, titleEn: `Feature ${f.id} did not load`, detailEn: f.reasonEn });
     }
 
+    /** What works now, from the real modes and state: the only thing Vinh may claim about himself. */
+    const capabilities = (c: { state: boolean }): string => {
+      const loaded = new Set(features.loaded);
+      const box = settings.effective<OutboxSettings>("outbox");
+      const family = settings.effective<PipelineSettings>("pipeline").familyReplies;
+      return capabilitySheet({
+        features: o.pack.features.filter((f) => loaded.has(f.id)).map((f) => ({ title: f.title.vi, ...(f.description ? { description: f.description.vi } : {}), mode: modes.get(f.id) })),
+        ...(c.state ? { state: [
+          ...(box.paused ? ["Đang DỪNG GỬI theo lệnh của quản lý: em chỉ nhắn được trong nhóm điều hành và tin riêng với nhân viên."] : []),
+          ...(machine.testMode ? ["Đang chạy thử: em chỉ gửi được vào nhóm thử nghiệm."] : []),
+          family ? "Đã bật trả lời phụ huynh và học viên trong nhóm của họ." : "CHƯA bật trả lời phụ huynh và học viên: trong nhóm của họ em im lặng.",
+          ...(o.pack.conversation?.state?.(plugins.packServices(), clock.now()) ?? []),
+        ] } : {}),
+      });
+    };
     const pipeline = new Pipeline({
-      archive, directory, events, asks, commands, resolver: intents, probe: intents.exact(), natural, outbox, settings, pinned, clock, log: logger,
+      archive, directory, events, asks, commands, resolver: intents, probe: intents.exact(), conversation, outbox, settings, pinned, clock, log: logger,
+      describe: { action: (id) => commands.info(id), intent: (id) => intents.info(id) },
+      ...(o.pack.conversation?.notebook ? { notebook: o.pack.conversation.notebook(plugins.packServices()) } : {}),
+      capabilities, media: platform.media, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)),
       // A dry run reaches no Zalo, so it shows no typing either (its channel has no `typing`).
       typing: new TypingIndicator({ channel, allowed: (t, k) => dispatcher.typingAllowed(t, k), clock, log: logger }),
-      // Casual conversation (vinh-conduct §5): the writer tier, said only when a message could go out now.
-      chat: new ChatWriter({ ai, clock, log: logger, timeoutMs: () => commandSettings().naturalTimeoutMs }),
-      speakable: (t, k) => dispatcher.typingAllowed(t, k),
+      speakable: (t, k) => dispatcher.speakable(t, k),
       meId: () => o.channel.status().account?.id,
-      // The help template lives in the bundle's assets (not beside the code, which is one file in a release).
-      help: (ids) => renderHelp(ids, join(o.assetsRoot, "templates")),
+      // The templates live in the bundle's assets (not beside the code, which is one file in a release).
       templatesDir: join(o.assetsRoot, "templates"),
       suggest: (input) => intents.suggest(input),
       fuzzy: () => {

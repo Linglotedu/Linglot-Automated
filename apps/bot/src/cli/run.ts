@@ -13,9 +13,10 @@ import { selfTestCommand } from "./self-test.js";
 import { settings } from "./settings.js";
 import { simulate } from "./simulate.js";
 import { start } from "./start.js";
+import { talk } from "./talk.js";
 
 const COMMANDS: Record<string, Command> = {
-  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings, "grading-eval": gradingEval,
+  start, admin: adminCommand, "self-test": selfTestCommand, check, doctor, migrate: migrateCommand, backup, restore, features, simulate, settings, "grading-eval": gradingEval, talk,
 };
 
 export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
@@ -32,6 +33,7 @@ export const USAGE_VI = `Cách dùng: bot <lệnh> [tuỳ chọn]
   simulate --phase 2 [--weeks 1-4]                                mô phỏng tháng Giai đoạn 2 trên kênh giả (3 lớp)
   simulate --phase 3 [--weeks 1|2]                                mô phỏng chấm bài Giai đoạn 3 trên kênh giả (2 lớp)
   grading-eval --folder <thư mục>                                 chạy bộ chấm thử, ghi kết quả từng trình độ (tốn phí AI)
+  talk --file <kịch bản.json> [--live | --print-prompt]           nói chuyện thử với Vinh theo kịch bản, không gửi gì (--live: AI thật, tối đa 20 lượt; --print-prompt: ghi nguyên văn lời nhắc ra tệp, không gọi AI)
   settings reset <phạm vi.đường dẫn> [--class <lớp>]              bỏ giá trị riêng của một cài đặt (cho Tri)
   admin set-password                                              đặt mật khẩu Bảng điều khiển (gõ trên máy này)
   admin reset-password                                            in mã một lần để đặt lại mật khẩu (quên mật khẩu)
@@ -59,6 +61,9 @@ export async function runCli(argv: string[], env: CliEnv): Promise<number> {
         weeks: { type: "string" },
         class: { type: "string" },
         folder: { type: "string" },
+        file: { type: "string" },
+        live: { type: "boolean" },
+        "print-prompt": { type: "boolean" },
         help: { type: "boolean", short: "h" },
       },
     });

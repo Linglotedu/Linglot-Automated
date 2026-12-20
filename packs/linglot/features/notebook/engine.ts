@@ -338,7 +338,7 @@ export class Notebook {
     const stop = forbiddenIn(a.text);
     if (stop) {
       this.note({ kind: "cannot-do", what: a.text, instead: "Không đổi, nói ai đổi được.", by, ...(r.kind === "person" ? { threadId: r.threadId } : {}) });
-      return no(`Cái này {{me}} không đổi theo lời nhắn được, ${stop.who.vi}. {{Me}} ghi lại rồi ạ.`, `I cannot change this from a message: ${stop.who.en}. I have written it down.`);
+      return { ...no(`Cái này {{me}} không đổi theo lời nhắn được, ${stop.who.vi}. {{Me}} ghi lại rồi ạ.`, `I cannot change this from a message: ${stop.who.en}. I have written it down.`), noted: true };
     }
     const me = a.aboutMe === true;
     const classId = me ? undefined : this.classFor(r, a.classId);
@@ -590,13 +590,13 @@ export class Notebook {
     return { entries, text: entries.map((e) => `${e.id}. ${e.text}`).join("\n") };
   }
 
-  /** The untagged answers are read by the conversation step, not by the feature's own observer (set by `port`). */
+  /** The conversation step reads the answers wherever the account speaks; the feature's own observer only elsewhere (set by `port`). */
   conversationReads = false;
 
   /**
    * What the conversation step reads, as plain lines with their numbers (the numbers `notebook.answer`, `notebook.forget`
    * and `notebook.adjust` take). A pack that gives it to the conversation lets that step recognise every answer, tagged or
-   * not, so the feature's own observer then stays out of it.
+   * not, so the feature's own observer then stays out of the threads the account speaks in (`pipeline.replyKinds`).
    */
   port(): { openQuestionsFor(threadId: string, personId: string): string[]; standingNotesFor(who: { classId?: string; personId?: string; threadId: string }): string[] } {
     this.conversationReads = true;

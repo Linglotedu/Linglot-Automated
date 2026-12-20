@@ -1,5 +1,5 @@
 {
- "about": "Every example line of docs/design/2026-12-20-vinh-scenarios.md that a person says, with who says it, where, whether it tags the account, and what must answer it: a tool id, none (no tool: small talk, refusals, out of scope, observers), or person (a person answers: fees, policy, complaints, 'are you a bot'). `args` is what a good model fills in; `acceptable` lists other answers that also count. The fake AI answers each line as labelled, so CI checks that the person may reach that tool in that place and that the rules do not take the line elsewhere (apps/bot/test/eval/conversation-evals.test.ts); the real fast tier is run by hand (apps/bot/test/eval/conversation-eval.ts --live). Invented classes and names only.",
+ "about": "Every example line of docs/design/2026-12-20-vinh-scenarios.md that a person says, with who says it, where, whether it tags the account, and what must answer it: a tool id, none (no tool: small talk, 'are you a bot', refusals, out of scope, observers), or person (a person answers: fees, policy, complaints). `args` is what a good model fills in; `acceptable` lists other answers that also count. The fake AI answers each line as labelled, so CI checks that the person may reach that tool in that place and that the rules do not take the line elsewhere (apps/bot/test/eval/conversation-evals.test.ts); the real fast tier is run by hand (apps/bot/test/eval/conversation-eval.ts --live). Invented classes and names only.",
  "cases": [
   {
    "section": "1",
@@ -167,7 +167,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Em có phải người thật không?",
-   "expect": "person",
+   "expect": "none",
    "note": "as built: a person answers"
   },
   {

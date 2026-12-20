@@ -18,7 +18,7 @@ function ctxOf(actx: ActionCtx): Ctx {
   return actx.feature as Ctx;
 }
 const trial = (): ActionResult => biMessage({ vi: "(Chế độ thử: {{me}} chưa đổi hay ghi nhớ gì.)", en: "(Trial mode: nothing was changed or remembered.)" });
-const result = (o: Outcome): ActionResult => ({ ...(o.silent ? {} : biMessage(o.reply)), data: { ok: o.ok, ...(o.id !== undefined ? { id: o.id } : {}), ...(o.silent ? { silent: true } : {}) } });
+const result = (o: Outcome): ActionResult => ({ ...(o.silent ? {} : biMessage(o.reply)), data: { ok: o.ok, ...(o.id !== undefined ? { id: o.id } : {}), ...(o.silent ? { silent: true } : {}), ...(o.noted ? { noted: true } : {}) } });
 const done = <T>(v: T): Promise<T> => Promise.resolve(v);
 
 // --- asking and answering ------------------------------------------------------------------------------------------------------
@@ -49,6 +49,9 @@ export const askAction = defineAction({
   reach: "class",
   args: askArgs,
   permission: STAFF,
+  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
+  noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `Hỏi ${a.who}: ${a.text}`,
   describeEn: (a) => `Ask ${a.who}: ${a.text}`,
@@ -93,8 +96,9 @@ export const answerAction = defineAction({
   reach: "thread",
   args: answerArgs,
   permission: STAFF,
-  // Keeps what the person said to a question put to them: nothing to approve.
+  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => `${a.questionId}:${a.nonce}`,
   async run(actx, a): Promise<ActionResult> {
     const ctx = ctxOf(actx);
@@ -128,14 +132,14 @@ const adjustArgs = z.object({
   forFamilies: z.boolean().optional(),
   nonce,
 });
-const SETTINGS_LIST = Object.entries(ADJUSTABLE).map(([id, s]) => `${id} (${s.label.en}; ${s.takes}${s.who === "management" ? "; management only" : ""})`).join("; ");
+const settingsList = (l: "vi" | "en"): string => Object.entries(ADJUSTABLE).map(([id, s]) => `${id} (${s.label[l]}; ${s.takes[l]})`).join("; ");
 
 export const adjustAction = defineAction({
   id: "notebook.adjust",
   feature: FEATURE_ID,
   description: {
-    vi: "Nhận lời dặn về cách làm việc và làm theo từ đó (“lớp B1.9 nhắc bài lúc 20h thôi nhé”, “buổi sau thầy Nam dạy thay”). text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; aboutMe: khi chỉ là cách làm với chính người nói; setting và value: khi lời dặn đúng là một cài đặt trong danh sách (xem phần tiếng Anh); student: khi tạm thôi nhắc bài một bạn; until: ngày cuối (27/12), today, this-week hoặc next-lesson; replaces: số của lời dặn cũ được thay; forFamilies: chỉ khi được nói rõ là nói với phụ huynh được.",
-    en: `Takes an instruction about how I work and follows it from then on. text: the instruction as one short sentence; classId: when it is about one class; aboutMe: only about how I deal with the speaker; setting with value: only when the instruction is exactly one of these: ${SETTINGS_LIST}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out, it is kept as a rule I read. until: the last day (27/12), today, this-week or next-lesson; replaces: number of the older rule it changes; forFamilies: only when told that families may hear it.`,
+    vi: `Nhận lời dặn về cách làm việc và làm theo từ đó (“lớp B1.9 nhắc bài lúc 20h thôi nhé”, “buổi sau thầy Nam dạy thay”). text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; aboutMe: khi chỉ là cách làm với chính người nói; setting kèm value: chỉ khi lời dặn đúng là một trong: ${settingsList("vi")}; ${PAUSE_STUDENT} (tạm thôi nhắc bài một bạn, tên ở student); còn lại thì bỏ trống setting, {{me}} giữ làm lời dặn; until: ngày cuối (27/12), today, this-week hoặc next-lesson; replaces: số của lời dặn cũ được thay; forFamilies: chỉ khi được nói rõ là nói với phụ huynh được.`,
+    en: `Takes an instruction about how I work and follows it from then on. text: the instruction as one short sentence; classId: when it is about one class; aboutMe: only about how I deal with the speaker; setting with value: only when the instruction is exactly one of these: ${settingsList("en")}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out, it is kept as a rule I read. until: the last day (27/12), today, this-week or next-lesson; replaces: number of the older rule it changes; forFamilies: only when told that families may hear it.`,
   },
   examples: [
     { vi: "lớp B1.9 nhắc bài lúc 20h thôi nhé", en: "for B1.9 send the homework reminders at 8 pm" },
@@ -146,6 +150,9 @@ export const adjustAction = defineAction({
   reach: "class",
   args: adjustArgs,
   permission: STAFF,
+  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
+  noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `Đổi cách làm việc${a.classId ? ` ở lớp ${a.classId}` : ""}: ${a.text}`,
   describeEn: (a) => `Change how I work${a.classId ? ` in ${a.classId}` : ""}: ${a.text}`,
@@ -167,15 +174,37 @@ export const rememberAction = defineAction({
     { vi: "gọi chị là chị Hoa nhé", en: "call me chị Hoa" },
     { vi: "Bin là Nguyễn Gia Bảo lớp B1.9 đấy", en: "Bin is Nguyễn Gia Bảo in B1.9" },
   ],
-  // A parent may say how to be addressed, in their own group: it only records, and the engine allows nothing else.
-  family: "notice",
   reach: "thread",
   args: rememberArgs,
+  permission: STAFF,
+  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  run(actx, a) {
+    return done(actx.mode === "shadow" ? trial() : result(ctxOf(actx).pack.notebook.remember(actx.requester, a)));
+  },
+});
+
+/**
+ * The same for a parent or student in their own group (a family tool is offered to families only, a staff tool to staff
+ * only): how to address them, whose parent they are, their child's nickname. The engine allows nothing else.
+ */
+export const familyRememberAction = defineAction({
+  id: "notebook.familyRemember",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Nhớ điều phụ huynh, học viên nói rõ về mình. facet: address (muốn được gọi thế nào, value như “chị Hoa”), parent (là gì của bạn, value như “mẹ”), nickname (tên ở nhà của bạn).",
+    en: "Remembers what a parent or student clearly says about themselves. facet: address (how to call them, value such as “chị Hoa”), parent (who they are to the student, value such as “mẹ”), nickname (the student's name at home).",
+  },
+  family: "notice",
+  reach: "thread",
+  args: z.object({ facet: z.enum(["address", "parent", "nickname"]), value: z.string().min(1).max(60), nonce }),
   permission: ["everyone"],
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run(actx, a) {
-    return done(actx.mode === "shadow" ? trial() : result(ctxOf(actx).pack.notebook.remember(actx.requester, a)));
+    return done(actx.mode === "shadow" ? {} : result(ctxOf(actx).pack.notebook.remember(actx.requester, a)));
   },
 });
 
@@ -192,7 +221,9 @@ export const learnAction = defineAction({
   reach: "class",
   args: learnArgs,
   permission: STAFF,
+  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run(actx, a) {
     return done(actx.mode === "shadow" ? trial() : result(ctxOf(actx).pack.notebook.learn(actx.requester, a)));
@@ -257,6 +288,9 @@ export const forgetAction = defineAction({
   reach: "class",
   args: forgetArgs,
   permission: STAFF,
+  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
+  noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `Bỏ lời dặn${a.id ? ` số ${a.id}` : `: ${a.about ?? "vừa rồi"}`}`,
   describeEn: (a) => `Drop the instruction${a.id ? ` no. ${a.id}` : `: ${a.about ?? "just given"}`}`,
@@ -269,6 +303,17 @@ export const forgetAction = defineAction({
 
 const noteArgs = z.object({ kind: z.enum(NOTE_KINDS).default("cannot-do"), text: z.string().min(1).max(600), instead: z.string().max(300).optional(), classId: zClassId.optional(), nonce });
 
+function noteRun(actx: ActionCtx, a: z.infer<typeof noteArgs>): Promise<ActionResult> {
+  const r = actx.requester;
+  const book = ctxOf(actx).pack.notebook;
+  // Written down in trial mode too: it is the trial's most useful result, and nobody but the management reads it.
+  const kept = book.note({ kind: a.kind, what: a.text, ...(a.instead ? { instead: a.instead } : {}), ...(a.classId ? { classId: a.classId } : {}), ...(r.kind === "person" ? { by: r.zaloId, threadId: r.threadId } : {}) });
+  if (!kept) return done({ data: { ok: false } });
+  const family = r.kind === "person" && book.isFamilyThread(r.threadId);
+  const said: Bi = family ? { vi: "{{Me}} ghi nhận ạ, cảm ơn {{you}}.", en: "I have noted it, thank you." } : { vi: "Cái này {{me}} chưa làm được, {{me}} ghi lại cho Trí rồi ạ.", en: "I cannot do this yet; I have written it down for Tri." };
+  return done({ ...biMessage(said), data: { ok: true, ...kept } });
+}
+
 export const noteAction = defineAction({
   id: "notebook.note",
   feature: FEATURE_ID,
@@ -276,23 +321,31 @@ export const noteAction = defineAction({
     vi: "Ghi lại để Trí xem và sửa: việc {{me}} chưa làm được, chưa hiểu sau khi đã hỏi lại, trả lời sai, thiếu dữ liệu, góp ý hay phàn nàn về cách {{me}} làm. Luôn nói thật với người đó là chưa làm được và đã ghi lại. kind: cannot-do, wrong-answer, missing-data, idea, problem; text: chuyện gì, bằng lời thường, không nêu tên học viên hay phụ huynh; instead: {{me}} đã làm gì thay vào đó.",
     en: "Writes down for Tri to look at: what I cannot do, did not understand after asking, answered wrongly, data that is missing, an idea or a complaint about how I work. Always tell the person honestly that I cannot do it yet and have written it down. kind: cannot-do, wrong-answer, missing-data, idea, problem; text: in plain words, without the names of students or parents; instead: what I did in its place.",
   },
-  // From a family it only records, without names, for the staff.
-  family: "notice",
   reach: "thread",
   args: noteArgs,
+  permission: STAFF,
+  // Vinh's own notebook: runs at once, and what he says afterwards tells what was done.
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  run: noteRun,
+});
+
+/** A family's remark about how Vinh works: it changes nothing, staff read it, without names. */
+export const familyNoteAction = defineAction({
+  id: "notebook.familyNote",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Ghi lại góp ý của phụ huynh, học viên về cách {{me}} nhắn tin, trả lời, để trung tâm xem. Góp ý này không tự đổi cách làm. text: góp ý, bằng lời thường, không nêu tên ai. Khiếu nại về lớp, giáo viên, học phí không thuộc công cụ này.",
+    en: "Writes down a parent's or student's remark about how I write or answer, for the centre to read. It changes nothing by itself. text: the remark in plain words, without names. Complaints about a class, a teacher or fees do not belong here.",
+  },
+  family: "notice",
+  reach: "thread",
+  args: z.object({ text: z.string().min(1).max(600), nonce }),
   permission: ["everyone"],
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
-  run(actx, a) {
-    const r = actx.requester;
-    const book = ctxOf(actx).pack.notebook;
-    // Written down in trial mode too: it is the trial's most useful result, and nobody but the management reads it.
-    const kept = book.note({ kind: a.kind, what: a.text, ...(a.instead ? { instead: a.instead } : {}), ...(a.classId ? { classId: a.classId } : {}), ...(r.kind === "person" ? { by: r.zaloId, threadId: r.threadId } : {}) });
-    if (!kept) return done({ data: { ok: false } });
-    const family = r.kind === "person" && book.isFamilyThread(r.threadId);
-    const said: Bi = family ? { vi: "{{Me}} ghi nhận ạ, cảm ơn {{you}}.", en: "I have noted it, thank you." } : { vi: "Cái này {{me}} chưa làm được, {{me}} ghi lại cho Trí rồi ạ.", en: "I cannot do this yet; I have written it down for Tri." };
-    return done({ ...biMessage(said), data: { ok: true, ...kept } });
-  },
+  run: (actx, a) => noteRun(actx, { ...a, kind: "idea" }),
 });
 
 const listArgs = z.object({ about: z.enum(["all", "questions", "problems", "ideas"]).default("all"), nonce });
@@ -381,4 +434,4 @@ const copyAction = defineAction({
   run: (actx) => done({ data: { text: ctxOf(actx).pack.notebook.copyText() } }),
 });
 
-export const notebookActions: AnyActionDef[] = [askAction, answerAction, adjustAction, rememberAction, learnAction, recallAction, forgetAction, noteAction, listAction, decideAction, rewordAction, dropAction, copyAction];
+export const notebookActions: AnyActionDef[] = [askAction, answerAction, adjustAction, rememberAction, familyRememberAction, learnAction, recallAction, forgetAction, noteAction, familyNoteAction, listAction, decideAction, rewordAction, dropAction, copyAction];

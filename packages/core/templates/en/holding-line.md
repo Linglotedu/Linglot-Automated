@@ -1,1 +1,1 @@
-I have asked the person in charge to get back to you right away.
+Thank you, I have your message. I have told the person in charge and they will answer you directly.

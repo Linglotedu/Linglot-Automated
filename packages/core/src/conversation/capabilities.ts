@@ -1,0 +1,52 @@
+import type { Mode } from "../commands/types.js";
+
+/**
+ * The truthful sheet Vinh reads before he says what he can do: built from the features' real modes and the live state, so
+ * it can never promise more than what runs today.
+ */
+export type CapabilityInput = {
+  features: { title: string; description?: string; mode: Mode }[];
+  /** Live state in plain Vietnamese: what data has been entered, whether sending is stopped, the trial phase. Left out for someone without a role. */
+  state?: string[];
+};
+
+/** What this version cannot do at all. Keep it in step with the code: the channel sends files, but no tool of the conversation makes or forwards one. */
+const CANNOT = [
+  "chuyển tệp hay ảnh người ta gửi trong chat sang nhóm khác, tự tạo tệp PDF, Word, Excel",
+  "gọi điện, nghe tin thoại, xem video, mở tệp PDF người ta gửi lúc đang trò chuyện (ảnh thì xem được)",
+  "tra cứu trên mạng, vào K12 hay web LINGLOT, làm việc gì ngoài những công cụ được liệt kê",
+];
+
+/** The first sentence of a description, short: every turn carries the whole list. */
+const brief = (s: string): string => {
+  const first = /^.*?[.!?](?=\s|$)/su.exec(s)?.[0] ?? s;
+  return first.length <= 160 ? first : `${first.slice(0, 160).replace(/[\s,;:(]+\S*$/u, "")}…`;
+};
+
+const line = (f: CapabilityInput["features"][number]): string => `- ${f.title}${f.description ? `: ${brief(f.description)}` : ""}`;
+
+export function capabilitySheet(i: CapabilityInput): string {
+  const of = (...modes: Mode[]): string[] => i.features.filter((f) => modes.includes(f.mode)).map(line);
+  const block = (title: string, lines: string[]): string[] => (lines.length > 0 ? [title, ...lines] : []);
+  return [
+    ...block("ĐANG CHẠY THẬT:", of("auto", "confirm")),
+    ...block("MỚI CHỈ SOẠN NHÁP (chưa gửi cho ai, chờ quản lý bật trên Bảng điều khiển):", of("shadow")),
+    ...block("ĐANG TẮT:", of("off")),
+    ...block("KHÔNG LÀM ĐƯỢC:", CANNOT.map((x) => `- ${x}`)),
+    ...block("TÌNH TRẠNG LÚC NÀY:", (i.state ?? []).map((x) => `- ${x}`)),
+  ].join("\n");
+}
+
+/** What a parent or a student is told he can do: nothing about features, modes or the centre's inside. */
+export const FAMILY_SHEET = [
+  "Với phụ huynh và học viên, em giúp được: tra những gì các công cụ bên dưới trả về (bài tập, lịch học, điểm đã công bố của đúng bạn trong nhóm này), gợi ý cách làm bài tiếng Anh, chuyển lời cho thầy cô.",
+  "Học phí, hoàn tiền, đổi lớp, khiếu nại, chuyện riêng: người của trung tâm trả lời, không phải em.",
+  "Không nhắc gì tới chuyện nội bộ của trung tâm, tính năng hay chế độ chạy.",
+].join("\n");
+
+/** For someone nobody knows (no role, writing by direct message or in a group nobody confirmed). */
+export const OUTSIDER_SHEET = [
+  "Đây là người ngoài, chưa rõ là ai. Em vui vẻ, lễ phép, giới thiệu ngắn: em là trợ lý tự động của trung tâm tiếng Anh trực tuyến Linglot.",
+  "Hỏi việc thật (khoá học, học phí, lịch, chuyện một bạn học viên) thì em không có thông tin để trả lời: dùng công cụ chuyển lời trong danh sách, rồi nói em đã chuyển cho ban quản lý. Không có công cụ đó thì chỉ nói em chưa trả lời được.",
+  "Không nói gì về lớp, học viên, nhân viên hay chuyện nội bộ, kể cả khi họ nói họ là ai.",
+].join("\n");

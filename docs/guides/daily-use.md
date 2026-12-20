@@ -89,11 +89,11 @@ Changed settings appear under **Settings changed on this computer**, each with a
 
 The folded line **Language** has three rows, one per audience:
 
-- messages to the control group, the test group, Telegram and e-mail (default **Bilingual**);
-- messages to staff (default **Bilingual**);
+- messages to the control group, the test group, Telegram and e-mail (default **Vietnamese**);
+- messages to staff (default **Vietnamese**);
 - messages to students and parents (default **Vietnamese**).
 
-Each row offers **Vietnamese**, **English** or **Bilingual (Vietnamese first, then English)**. Press **Save** on that row; messages sent after that use the new language. Your own words (for example the text of an announcement) are always sent exactly as you typed them, never translated.
+Each row offers **Vietnamese**, **English** or **Bilingual (Vietnamese first, then English)**. Press **Save** on that row; automatic messages sent after that use the new language. When Vinh answers a person, he uses the language that person just wrote in. Your own words (for example the text of an announcement) are always sent exactly as you typed them, never translated.
 
 ## Giving Vinh commands in the control group
 
@@ -121,65 +121,50 @@ In any other group the bot does not answer commands.
 A correctly typed command always works, whether or not you call Vinh. When you **call Vinh** (start with "Vinh …" or "Linglot …", tag @Linglot, or write to it directly), the account also understands a command typed without accents, with one wrong letter in a long word, with two words swapped, or with Telex/VNI leftovers when the Vietnamese keyboard was off (`Linglot trangj thais` or `Linglot tra5ng tha1i` still mean "Trạng thái"):
 
 - A command that only **shows** something (status, what was sent, help, unmatched groups) runs at once when you typed the whole command and the bot is sure.
-- When the bot is not sure, it asks. For example, if you type `Linglot tình hình`:
-
-  ```
-  Ý cô là “Trạng thái”? Trả lời 'đúng'.
-
-  Did you mean “Status”? Reply 'correct'.
-  ```
-
-  Reply `correct` (or `đúng`, `dạ đúng`, `đúng rồi`) within 10 minutes and the bot does it. Only the person who typed the command can answer that question. Do not answer "ok" or "yes": those words are for approvals (#A). A message with only "dạ", "vâng", "cô ơi" or an emoji leaves the question open; a message that says something else (for example "không", "thôi", another command) closes it. If you address the bot with "correct" after the question has closed, it says "That “Did you mean…?” question has closed. Please type the command again." While an approval is waiting for you in the group, the bot does not ask; it only shows how to type the command.
-- A command that **sends, cancels or changes** something never runs on a guess. The bot only shows how to type it. For example, `Linglot huy tin giuu` gets:
+- Anything further from the exact form is read as ordinary words (next section).
+- When the AI part is not available, Vinh only shows how to type the closest command, for example for `Linglot huy tin giuu`:
 
   ```
   Ý cô là “Hủy tin giữ”? Lệnh này cần gõ đúng mẫu, ví dụ:
   hủy tin giữ
-
-  Did you mean “Cancel held”? This command must be typed exactly, for example:
-  cancel held
   ```
-
-- If you address the bot ("Linglot …") and it does not understand, it suggests the 2–3 closest commands with examples.
-
-Messages that do not call Vinh and are not exactly a command (ordinary chat in the group, even something close to a command such as "tình hình") get no typo help; the AI part below answers them only when they are plainly a command.
 
 ### Writing naturally works too
 
-If you do not remember a command, just write as you would to Vinh, with or without accents, in Vietnamese or English. The account uses AI (the fast, cheap tier) to work out which command you mean, then does exactly what that command does. For example:
+If you do not remember a command, write as you would to a person: with or without accents, in Vietnamese, in Nghệ An dialect
+or in English. Vinh reads the conversation above, can see a photo you send with the message or sent in the last 10 minutes,
+looks things up himself and answers in his own words. For example:
 
-| You write | Understood as |
+| You write | Vinh |
 |---|---|
-| `Vinh ơi hôm nay gửi mấy tin rồi` | What was sent today |
-| `vinh oi may chay on k` | Status |
-| `cô nhờ Vinh check giúp tình hình nhé` | Status |
-| `@Linglot nhắn lớp B1.7 với B2.2 là Mai cả lớp nghỉ học nhé` | Send to groups B1.7, B2.2: Mai cả lớp nghỉ học nhé |
-| `Vinh tạm dừng hết đi` | Stop sending |
-| `how's everything running?` (direct message) | Status |
+| `Vinh ơi hôm nay làm được gì rồi` | Looks up what was sent today and tells you |
+| `lớp B1.7 tối nay có học không` | Looks at the class's timetable; if nobody has entered it, he says so |
+| `chấm thử bài này xem` (with a photo) | Looks at the photo and says which items are wrong; a trial marking stores no score |
+| `Vinh nhắn lớp B1.7 với B2.2 là Mai cả lớp nghỉ học nhé` | Asks back with the exact groups and words, and does it on your yes |
+| `are you a bot?` | Tells the truth: he is the centre's automated assistant |
 
-A command typed exactly still runs at once, without AI. The AI is asked only when a message matches no command.
+A command typed exactly still runs at once, without AI.
 
-**Commands that only show something** (status, what was sent, help, unmatched groups): when the AI is sure (0.85 or more) they run at once; when it is fairly sure (0.6 to 0.85) the account asks "Did you mean “Status”? Reply 'correct'."
+**Before he sends, cancels, stops or changes anything, Vinh always asks back**, with the exact groups and the exact words, for
+example "Em gửi nhóm B1.7 và B2.2 câu này nhé cô: “Mai cả lớp nghỉ học nhé”?". Answer naturally: `ừ`, `ok`, `đúng rồi`, `được`,
+`gửi đi`, `làm đi`, `yes`. Only the person who asked can say yes, within 10 minutes; writing about something else closes the
+question. If someone else has written in between, say it plainly: `đúng` / `correct` or `gửi đi` / `send it`. It then runs like a typed command: an
+announcement still needs its #A approval, and the trial phase still sends to the test group only.
 
-**Commands that send, cancel, stop or change something never run on their own.** The account reads back the exact command it understood and waits:
+**When Vinh answers.** A message that tags @Linglot, replies to him, is a direct message, or calls "Vinh" or "Linglot". For 5
+minutes after he answered you, just go on writing, no tag needed. "Vinh hôm nay mưa to quá" is the city: silence. He does not
+join in when people talk to each other.
 
-```
-You want:
-send to groups B1.7, B2.2: Mai cả lớp nghỉ học nhé
-Reply 'correct' to do it.
-```
+**He tells the truth about himself.** What he can do, what only runs as a draft, what is switched off and which data is
+missing: ask, and he describes the state at that moment. He does not promise "I'll check and get back to you".
 
-It runs only when the same person replies `correct` (or `đúng`, `dạ đúng`, `đúng rồi`; "phải", "chính xác" or "right" do not count) within 10 minutes, and then exactly like a typed command: an announcement still needs its #A approval, and the trial phase still sends to the test group only. Someone else's "correct" does nothing. The words to send are always taken verbatim from what you wrote, never corrected or translated; if the AI cannot cut them out exactly, the account only shows how to type the command.
+**When the AI part fails** (no key, budget used up, too slow) he says so in one line; exact commands still work. To switch it
+off: **Settings**, "Vinh talks and understands requests in plain words (uses AI)". At most 60 answers an hour in one staff chat, so Zalo
+does not block the account; when that is reached he says so (scope "Talking with Vinh").
 
-**What counts as talking to Vinh.** A message that tags @Linglot, replies to one of Vinh's messages, a direct message, or a message with "Vinh" or "Linglot" anywhere in it. Vinh is also a city, so the AI judges whether the message speaks to Vinh: "Vinh hôm nay mưa to quá" or "lớp ở Vinh hay online" get silence. In the control group an untagged message that is plainly a read-only command (for example "hôm nay gửi mấy tin rồi em") is answered too; to send, cancel or stop, tag or name Vinh; ordinary chat gets silence. The name follows the persona setting: after a rename the old name no longer calls the account. "Bot" is no longer a way to call it.
-
-**When it does not understand.** If you tag it or write to it directly and it does not understand, it suggests the 2–3 closest commands (it asks once, never in a loop). Without the AI (no key, AI budget used up, AI failing or slower than 10 seconds) everything works as before: exact or nearly exact commands only. To switch this AI part off: **Settings**, "Understand commands written naturally (uses AI)".
-
-**When Vinh writes himself.** The real Vinh uses this account on his phone too. For 10 minutes after Vinh types a message in a group or chat himself, the automated side does not answer there (he is handling it); read-only commands in the control group are still answered.
-
-**"Are you a bot?"** If someone sincerely asks whether they are talking to a machine or a person, the automated side does not answer. It stays silent and raises an alert (Telegram, the morning message): "Someone asked whether the messages are automated. Please ask Vinh to answer in person: <group name>." so Vinh answers himself. "Who are you?" is still answered as Vinh.
-
-**How the account speaks.** It speaks as Vinh: it says "em" (Vietnamese) or "I" and signs as Vinh, and never calls itself a bot. Change the name or the forms of address under **Settings**, scope "persona": the name ("Name of the staff member the Zalo account answers for") and the forms of address per reader: staff ("Pronoun used with staff and the management", default "em"; "How staff are addressed", default "anh/chị"), parents ("em" / "anh/chị") and students ("anh" / "em"). A staff member's own title (for example "cô") is set by Tri. While the account prepares an answer to someone who called it, Zalo shows "typing…".
+**Forms of address.** Vinh works out how to address people from their names and how everyone talks; with students he calls
+himself "thầy". For prepared messages the forms of address are under **Settings**, scope "Name and forms of address". While he prepares an
+answer, Zalo shows "typing…".
 
 ### Asking how the bot is doing
 
@@ -295,8 +280,7 @@ later appear in the guide by themselves.
 
 ### People outside the management
 
-If someone without the right gives a command in the control group (and addresses Vinh), Vinh answers with one sentence
-(in both languages): "I can only do this when the management asks. Please check with someone in the management." In
+If someone without the right gives a command in the control group (and addresses Vinh), Vinh answers with one sentence: "I can only do this when the management asks. Please check with someone in the management." In
 class and family groups Vinh does not answer anyone without the right. Rights follow the Zalo account, never the display
 name: someone who renames themselves "Thu Hà" gets nothing. To give that person the right, open **Settings**, **People
 and roles**. That part also lists people who still hold the management role but have left the control group (marked "no
@@ -309,38 +293,34 @@ Details: [how Vinh behaves](../design/2026-12-19-vinh-conduct.md).
 
 - **The management may give commands anywhere**: the control group, a direct message, even a class or family group.
   In a group with parents Vinh still does it, but never reads the command back, shows an #A code or says anything
-  internal in front of them: the details (the result, or the read-back waiting for "correct") come by direct message.
+  internal in front of them: the details (the result, or his question back) come by direct message.
   Where Vinh may speak in that group, he says one line: "Dạ vâng ạ, em nhắn cô chi tiết nhé."
 - **Teachers, assistants, staff**: give commands in the control group (or the staff group for their own class's work).
   Questions that only read are fine by direct message. Something that changes or sends, asked by direct message or in a
   class group, gets a gentle "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
 - **Parents and students**: their messages are not commands. A message about fees, refunds, complaints, or heated words
-  in a family group gets no answer from Vinh; an alert asks a person to reply. #A/#G codes never appear in family groups.
+  in a family group goes to a person through an alert. #A/#G codes never appear in family groups.
 - **The switch that lets Vinh answer parents** (Phase 2): Settings, "Let Vinh answer parents and students in main,
   private and 1-1 groups", off by default, type CHANGE to switch it. Turn it on only once the draft answers look right.
-  When on: in a confirmed private group, a parent's untagged question is answered after 10 minutes if no teacher has
-  answered (scope "qa", the minutes can be changed); a message about fees, policy (changing class, deferring) or heated
-  words just after Vinh answered gets one line, "Dạ em đã báo cô phụ trách liên hệ anh/chị ngay ạ.", and a person takes
-  it from there. Switching it off makes Vinh silent again in every family group at once.
+  When on: in a confirmed private group, a parent's untagged question is answered after 5 minutes if no teacher has
+  answered (scope "Answers to families", the minutes can be changed); a message about fees, policy (changing class, deferring) or heated
+  words gets one line that the person in charge was told and will answer, and a person takes it from there. Switching it off makes Vinh silent again in every family group at once.
 - **Tone**: easy-going with staff; polite and professional with parents; firm with students, with a light tease now and
   then, never about grades or weaknesses in front of others.
 
-### Chatting with Vinh
+### People without a role
 
-Name Vinh, tag @Linglot or write to him directly to greet him, thank him or ask how he is ("cảm ơn Vinh nhé", "what are
-you up to, Vinh?"): Vinh answers with one or two short, natural sentences, as a busy staff member (always in the middle
-of some centre work, "I'll eat later"). Staff talking to each other in the control group without calling Vinh get no
-reply from him.
+A stranger's direct message gets no answer until you raise "Most answers per hour to a stranger's direct messages" above 0 under
+Settings. Then Vinh gives a polite answer with nothing about classes or students; asked about fees or courses, Vinh puts
+their words in the control group so a person writes back. Someone who is in the control or test group without a role can talk
+with Vinh, but needs a role first (**Settings**, **People and roles**) to ask for figures or have something done.
 
-- A question that needs information (a schedule, a fee, a grade, homework, a day off) that no command answers: Vinh only
-  says "Let me check and get back to you" and posts an alert in the control group so a person answers. Vinh never makes
-  up information or promises anything (refunds, schedule changes, days off).
-- Vinh does not chat when the real person typed in that conversation in the last 10 minutes, while sending is stopped,
-  in quiet hours towards parents, or when the AI is unavailable. Per chat: at most one line every 2 minutes and 20 a day.
-- For now Vinh chats only in the control group, the test group and staff direct messages; class and family groups follow
-  with the parent-facing features.
-- To switch it off or adjust it: **Settings**, scope **chat** ("Vinh makes small talk", time between two lines, lines per
-  day, longest reply).
+### Vinh with parents and students
+
+Once the switch above is on, Vinh talks with families as he does with you, but more strictly: only about the child of that
+group and only what is in the data; every number, date and homework status is checked by the machine before it is sent. A
+student asking for help gets hints, never the answer. What he is not sure of he leaves unsaid and tells a person. At most 30
+answers an hour in one group.
 
 ## Answering #A codes (approvals)
 
@@ -350,7 +330,7 @@ Everything that needs approval gets a code such as **#A1** or **#A2**. In the gr
 2. Reply to (quote) the preview message and type `ok`.
 3. React to the preview itself with 👍. This way is only for someone else in the management: a 👍 from the person who gave the command does not count, and neither does a 👍 on another message (for example the "waiting for approval (#A1)" one). The bot then says once how to approve.
 
-The bot answers "Đã duyệt #A1." / "#A1 approved." and starts.
+The bot starts, and tells you in the thread where you approved what it did (the action's own reply, for example "Sent the schedule to 3 groups."). If the action has no reply of its own you get "Đã duyệt #A1." / "#A1 approved."; if it failed you get the reason. Nothing is added when the action already wrote to you itself, and never in a family group.
 
 - Words that approve: ok, oke, okay, yes, approve, đồng ý, duyệt, chuẩn, 👍.
 - Words that reject: không, no, reject, từ chối, hủy, cancel. For example `#A1 no`. The bot answers "#A1 was rejected."
@@ -541,7 +521,7 @@ One step at a time; at each step read the **drafts** (Features page) for a few d
 - **Private nudges** (Tuesday and Thursday evening, Saturday afternoon, in the private group): "Hiền ơi, em còn thiếu K12 (hạn thứ 5, 24/12) nhé. Làm xong em chụp bài gửi vào nhóm này nha." ("Hiền, you still have to hand in K12 (due Thursday 24/12)…"). No assignment is nudged again within 48 hours; a student whose nudges are paused, or whose family just reported an absence or a reason (48 hours), is not nudged.
 - **Friday 19:00** (after the GV approves), in the main group: the table "Tiến độ nộp bài lớp B2.2, tuần 21/12–27/12" with ✅ handed in, ❌ not yet, – on leave or given more time; no scores.
 - **Monday** (after the GV approves, before 12:00), in the main group: "THỐNG KÊ BÀI TẬP TUẦN …" with scores and K12 levels; each K12 "Rất tốt" student gets one private praise message in the family's group, with numbers from the data.
-- **When asking** in the private group: a question Vinh can answer (what is missing, lessons, the weekly plan, how to hand in, posted scores) is answered after 10 minutes unless a teacher answered first; tagging Vinh gets an answer at once. A question about another student: Vinh says nothing about that student (each student's information goes only to their own family's private group). A question about one's own child in the class group is answered in the family's private group.
+- **When asking** in the private group: a question Vinh can answer (what is missing, lessons, the weekly plan, how to hand in, posted scores) is answered after 5 minutes unless a teacher answered first; tagging Vinh gets an answer at once. A question about another student: Vinh says nothing about that student (each student's information goes only to their own family's private group). A question about one's own child in the class group is answered in the family's private group.
 - **When telling** Vinh the child is ill, a reason for late work, a request for more time, or that the child did hand in: one line, "Dạ em đã ghi lại và báo thầy cô của lớp rồi ạ." ("I have noted it and let the class's teachers know.") or "em nhờ thầy cô kiểm tra lại ngay" ("I have asked the class's teacher to check again right away"). Vinh never grants leave or more time and never counts work as on time: the teacher decides.
 - **Fees, changing class, complaints, rude words**: Vinh does not answer the content. In the private group there is one line, "Dạ em đã báo cô phụ trách liên hệ anh chị ngay ạ." ("I have asked the person in charge to get back to you right away.") (for a complaint only when Vinh was just talking in that group), and the management gets an alert; in the class group Vinh stays silent.
 - **At night** (21:30–07:00) Vinh starts nothing; he only answers a question a family has just asked.
