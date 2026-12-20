@@ -115,7 +115,7 @@ mã ("#A12 ok").
 | "Nhận xét của Minh: chữ đẹp hơn rồi, cố lên" | `grading.comment` | Thay nhận xét bằng nguyên lời giáo viên. |
 | "Bài Minh để chị chấm tay" | `grading.hold` | Bỏ bài khỏi lượt duyệt, không gửi bài Vinh chấm; điểm giáo viên nhập sau ("Workbook B2.2: Minh 8"). |
 | "Chấm lại bài của Hà" | `grading.regrade` | Bỏ bài chấm nháp, đọc lại ảnh từ đầu (tốn thêm chi phí AI). |
-| "Cho chị xem bài của Hà" | `grading.show` | Gửi riêng ảnh bài chấm gần nhất của bạn đó. |
+| "Cho chị xem bài của Hà" | `grading.show` | Gửi riêng ảnh bài chấm gần nhất của bạn đó. Chỉ tìm trong lớp người hỏi được xem; lớp khác thì từ chối, không nêu tên bạn nào. |
 | "B2.2 chấm xong chưa?", "tuần này chấm bài đến đâu rồi?" | `grading.status` | Mỗi lớp: đã chấm, chờ duyệt (mã), đã duyệt, đã gửi lại, chấm tay, ai chờ đáp án hay ngân sách. Chỉ đọc; chuyên môn cũng hỏi được. |
 
 Sau "ok" cho phần sửa: điểm và câu được ghi, mỗi câu giáo viên quyết khác Vinh được ghi làm dữ liệu độ chính xác, ảnh bài được
@@ -193,7 +193,8 @@ Chấm xong chỉ là nháp. Giáo viên duyệt cả lượt của lớp (yêu 
 được duyệt. "ok" chỉ duyệt đúng lượt nó trả lời (giáo viên có hai lớp đang chờ thì phải trả lời vào tin hoặc ghi mã). Lời
 duyệt một lượt cũ (đã có lượt mới hơn) không có tác dụng; bài chấm xong sau khi gửi lượt thì không bao giờ được duyệt khi giáo
 viên chưa thấy: Vinh gửi lại cả lượt. Câu chưa chắc phải được quyết hoặc "ok hết"; bài không có câu nào chấm được phải có điểm
-của giáo viên. Sau 11:00 thứ 2 ban quản lý duyệt thay được. Mọi phần sửa đều đọc lại trước, duyệt bởi chính người sửa.
+của giáo viên. Một "ok" chưa duyệt được vì vậy đã đóng yêu cầu cũ, nên Vinh mở lại lượt ngay với mã mới (không gửi lại ảnh) và
+nói mã đó cùng cách nhắn "duyệt bài chấm lớp B2.2"; lời nhắc 20:00 và báo cáo thứ 2 luôn ghi mã đang mở. Sau 11:00 thứ 2 ban quản lý duyệt thay được. Mọi phần sửa đều đọc lại trước, duyệt bởi chính người sửa.
 
 ## Chế độ
 
@@ -218,7 +219,8 @@ Bắt đầu ở "nháp" (shadow); cao nhất là "cần duyệt" (confirm): tro
 - **Chưa biết lớp dùng sách nào**: bài chờ đáp án, giáo viên được hỏi "Lớp B2.2 dùng sách nào ạ?".
 - **Bài chưa xác định là workbook** (chưa xếp vào bài tập nào): không chấm.
 - **Gửi ảnh qua Zalo**: kênh Zalo hiện chưa gửi được ảnh; tin ảnh bài cho giáo viên sẽ báo lỗi gửi cho đến khi kênh hỗ trợ
-  (tin tóm tắt và yêu cầu duyệt vẫn đi). Giáo viên dùng "Cho chị xem bài của …" sau khi kênh hỗ trợ.
+  (tin tóm tắt và yêu cầu duyệt vẫn đi). Vì vậy tính năng chưa được bật "cần duyệt" trên Zalo cho đến khi kênh gửi được ảnh
+  (việc của Task 9 trong kế hoạch Giai đoạn 3): nếu không, giáo viên sẽ duyệt bài mình chưa xem.
 - **Tên không rõ**: tên trùng hai bạn hay không có trong lớp thì Vinh hỏi lại cả tin, không sửa gì (không bao giờ sửa một
   nửa). Câu không có trong bài, hay có ở hai bài khác nhau, cũng hỏi lại.
 - **Giáo viên không duyệt**: nhắc 20:00 Chủ nhật, báo ban quản lý 11:00 thứ 2; yêu cầu hết hạn thì hỏi lại với mã mới.

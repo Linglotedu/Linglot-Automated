@@ -138,6 +138,16 @@ const gradingOf = (t: TestBot, studentId: string) => ctxOf(t).pack.gradings.ofSt
 const lapses = (t: TestBot) => db(t).prepare("SELECT person_id, rule, subject_key FROM p_linglot_lapses").all() as { person_id: string; rule: string; subject_key: string }[];
 const openAlerts = (t: TestBot) => t.bot.services.alerts.digestItems(new Date(0)).map((a) => a.key).filter((k) => k.startsWith("grading-batch-open:"));
 const askFor = (t: TestBot, needle: string): string => openAsks(t, GV).find((a) => a.text_vi.includes(needle))?.code ?? "";
+const readBackOf = (t: TestBot, who = GV) => openAsks(t, who).find((a) => a.text_vi.includes("sẽ sửa"));
+/** A command run as a person in their direct message; what it answered. */
+async function command(t: TestBot, action: string, args: Record<string, unknown>, who = GV): Promise<string> {
+  const out = await t.bot.services.commands.run({ action, args, requester: { kind: "person", zaloId: who, threadId: who }, reason: "test" });
+  await quiet(t);
+  return out.messageVi ?? "";
+}
+/** The outbox id Zalo gave a page message of a grading, so a reply can quote it. */
+const pageMsgOf = (t: TestBot, gradingId: string): string =>
+  (db(t).prepare("SELECT o.sent_msg_id AS id FROM outbox o JOIN f_grading_page_msgs p ON o.idempotency_key LIKE p.send_key || '%' WHERE p.grading_id = ? AND o.sent_msg_id IS NOT NULL LIMIT 1").get(gradingId) as { id: string }).id;
 
 describe("grading review: what the GV types", () => {
   it("reads several corrections in one message, a reply to a page, the class first, and refuses anything unclear as a whole", () => {
@@ -215,7 +225,7 @@ describe("grading review: the batch for the GV", () => {
     await quiet(t);
     expect(batchState(t, B22)).toBe("open");
     expect(textsTo(t, GV).join("\n")).toContain("Còn 1 câu");
-    await dm(t, "ok hết");
+    await dm(t, `${askFor(t, "lớp B2.2")} ok hết`);
     await quiet(t);
     expect(batchState(t, B22)).toBe("approved");
     expect(gradingOf(t, w.minh)).toMatchObject({ state: "approved", score: 5 });
@@ -326,4 +336,159 @@ describe("grading review: the batch for the GV", () => {
     await until(t, 28, 18, 2);
     expect(openAsks(t, GV)).toHaveLength(2);
   });
+
+  it("a refused 'ok' opens the batch again with a live code: the GV decides the unsure item, then a plain 'ok' approves", async () => {
+    const w = await start();
+    const { t } = w;
+    await until(t, 27, 8, 2);
+    await dm(t, `${askFor(t, "lớp B1.7")} ok`);
+    await quiet(t);
+    await dm(t, "ok");
+    await quiet(t);
+    expect(batchState(t, B22)).toBe("open");
+    // The "ok" closed the old approval; a new one is open for the batch and the refusal names its code.
+    const again = askFor(t, "lớp B2.2");
+    expect(again).not.toBe("");
+    expect(textsTo(t, GV).join("\n")).toContain(`trả lời “${again} ok”`);
+    // The Sunday reminder quotes the live code.
+    await until(t, 27, 20, 2);
+    expect(textsTo(t, GV).filter((x) => x.includes("Nhắc")).join("\n")).toContain(again);
+    await dm(t, "Đức Minh câu 3 đúng");
+    await quiet(t);
+    await dm(t, `${readBackOf(t)?.code ?? ""} ok`);
+    await quiet(t);
+    expect(gradingOf(t, w.minh)).toMatchObject({ state: "draft", score: 7.5 });
+    await dm(t, "ok");
+    await quiet(t);
+    expect(batchState(t, B22)).toBe("approved");
+    expect(gradingOf(t, w.minh)).toMatchObject({ state: "approved", score: 7.5 });
+  });
+
+  it("an 'ok' to a batch that gained work since it was sent approves nothing and sends the batch again", async () => {
+    const w = await start();
+    const { t } = w;
+    await until(t, 27, 8, 2);
+    const old = askFor(t, "Bài workbook lớp B2.2");
+    grade(t, { studentId: w.minh2, classId: B22, items: PERFECT, late: true });
+    await dm(t, `${old} ok`);
+    await quiet(t);
+    expect(batchState(t, B22)).toBe("open");
+    expect(textsTo(t, GV).join("\n")).toContain("Có bài {{me}} chấm xong sau khi gửi lượt bài: Nguyễn Văn Minh".replace("{{me}}", "em"));
+    const fresh = openAsks(t, GV).find((a) => a.text_vi.includes("Nguyễn Văn Minh"));
+    expect(fresh?.code).toBeDefined();
+    expect(fresh?.code).not.toBe(old);
+  });
 });
+
+describe("grading review: replies to a page, hold, regrade, comment", () => {
+  it("binds a reply to a page image to its student for five minutes", async () => {
+    const w = await start();
+    const { t } = w;
+    await until(t, 27, 8, 2);
+    const minhG = gradingOf(t, w.minh)?.id ?? "";
+    await dm(t, "câu 3 đúng", GV);
+    await quiet(t);
+    expect(readBackOf(t)).toBeUndefined(); // no page quoted: whose work is not known
+    await t.say(GV, GV, "câu 3 đúng", { threadKind: "user", quote: { msgId: pageMsgOf(t, minhG), senderId: "bot" } });
+    await quiet(t);
+    expect(readBackOf(t)?.text_vi).toContain("Đỗ Đức Minh: bài 1 câu 3 → đúng, điểm 6,75 → 7,5");
+    // The binding is kept for five minutes, then a bare "câu 4 sai" no longer knows whose page it is.
+    const rows = (): number => (db(t).prepare("SELECT COUNT(*) AS n FROM f_grading_quotes WHERE grading_id = ?").get(minhG) as { n: number }).n;
+    expect(rows()).toBe(1);
+    await t.run(6 * 60_000);
+    await quiet(t);
+    const asksBefore = openAsks(t, GV).length;
+    await dm(t, "câu 4 sai");
+    await quiet(t);
+    expect(openAsks(t, GV).length).toBe(asksBefore);
+  });
+
+  it("holds a student's work for hand grading after 'ok', and the batch approves without it", async () => {
+    const w = await start();
+    const { t } = w;
+    await until(t, 27, 8, 2);
+    await command(t, "grading.hold", { student: "Đỗ Đức Minh", classId: B22, nonce: "h1" });
+    const rb = readBackOf(t);
+    expect(rb?.text_vi).toContain("Bài của Đỗ Đức Minh để");
+    expect(gradingOf(t, w.minh)?.state).toBe("draft");
+    await dm(t, `${rb?.code ?? ""} ok`);
+    await quiet(t);
+    expect(gradingOf(t, w.minh)?.state).toBe("held");
+    await dm(t, `${askFor(t, "lớp B2.2")} ok`);
+    await quiet(t);
+    expect(batchState(t, B22)).toBe("approved");
+    expect(gradingOf(t, w.minh)?.state).toBe("held");
+    expect(gradingOf(t, w.an)?.state).toBe("approved");
+  });
+
+  it("regrades a student's work after 'ok': the old grading is dropped", async () => {
+    const w = await start();
+    const { t } = w;
+    await until(t, 27, 8, 2);
+    const before = gradingOf(t, w.an)?.id ?? "";
+    await command(t, "grading.regrade", { student: "Lê An", classId: B22, nonce: "r1" });
+    const rb = readBackOf(t);
+    expect(rb?.text_vi).toContain("Chấm lại bài của Lê An từ đầu");
+    expect(ctxOf(t).pack.gradings.get(before)?.state).toBe("draft");
+    await dm(t, `${rb?.code ?? ""} ok`);
+    await quiet(t);
+    expect(ctxOf(t).pack.gradings.get(before)?.state).toBe("superseded");
+  });
+
+  it("replaces a student's comment with the GV's words after 'ok' and sends the redrawn page", async () => {
+    const w = await start();
+    const { t } = w;
+    await until(t, 27, 8, 2);
+    const pages = imagesTo(t, GV).length;
+    await command(t, "grading.comment", { student: "Lê An", classId: B22, text: "Chữ đẹp hơn rồi, cố lên", nonce: "c1" });
+    const rb = readBackOf(t);
+    expect(rb?.text_vi).toContain("Nhận xét trên bài của Lê An: “Chữ đẹp hơn rồi, cố lên”");
+    await dm(t, `${rb?.code ?? ""} ok`);
+    await quiet(t);
+    expect(gradingOf(t, w.an)?.comment.vi).toBe("Chữ đẹp hơn rồi, cố lên");
+    expect(imagesTo(t, GV).length).toBe(pages + 1);
+  });
+});
+
+describe("grading review: who may see and change which class", () => {
+  const MAI = "gv-co-mai";
+
+  it("a class with no GV: the batch's approval goes to BQL, no pages are sent, and BQL approves it", async () => {
+    const { t } = await start();
+    new ClassStore({ db: db(t), clock: t.clock, directory: t.bot.services.directory, emit: () => {} }).upsert("B1.8", { startDate: "2026-09-07" }, "test");
+    const [lan] = new StudentStore(db(t), t.clock).addMany("B1.8", [{ name: "Trần Lan", row: 1 }]).map((s) => s.id) as [string];
+    grade(t, { studentId: lan, classId: "B1.8", items: PERFECT });
+    await until(t, 27, 8, 2);
+    const ask = (db(t).prepare("SELECT code, approver_json FROM asks WHERE state = 'open' AND kind = 'approval' AND text_vi LIKE '%lớp B1.8%'").get() as { code: string; approver_json: string } | undefined);
+    expect(ask?.approver_json).toContain("bql");
+    expect(t.channel.sent.filter((m) => (m.images?.length ?? 0) > 0 && (m.text ?? "").includes("Trần Lan"))).toEqual([]);
+    await t.say("control", BQL, `${ask?.code ?? ""} ok`, { threadKind: "group" });
+    await quiet(t);
+    expect(batchState(t, "B1.8")).toBe("approved");
+  });
+
+  it("a GV of B2.2 only cannot see or change B1.7's work, and no answer names or confirms a B1.7 student", async () => {
+    const { t } = await start();
+    t.bot.services.directory.grantRole(MAI, "gv", { classId: B22 });
+    new StudentStore(db(t), t.clock).addMany(B17, [{ name: "Trần Minh", row: 2 }, { name: "Vũ Minh", row: 3 }]);
+    await until(t, 27, 8, 2);
+    const known = await command(t, "grading.show", { student: "Hà", classId: B17, nonce: "s1" }, MAI);
+    const twoOf = await command(t, "grading.show", { student: "Minh", classId: B17, nonce: "s2" }, MAI);
+    const nobody = await command(t, "grading.show", { student: "Zung", classId: B17, nonce: "s3" }, MAI);
+    expect(twoOf).toBe(known);
+    expect(nobody).toBe(known);
+    for (const x of [known, twoOf, nobody]) for (const name of ["Phạm Hà", "Trần Minh", "Vũ Minh"]) expect(x).not.toContain(name);
+    // With no class named, only B2.2 is searched.
+    const unnamed = await command(t, "grading.show", { student: "Phạm Hà", nonce: "s4" }, MAI);
+    expect(unnamed).not.toContain("B1.7");
+    expect(imagesTo(t, MAI)).toEqual([]);
+    // Corrections: refused, nothing read back.
+    await dm(t, "B1.7: Phạm Hà câu 2 sai", MAI);
+    await quiet(t);
+    expect(textsTo(t, MAI).join("\n")).toContain("lớp B1.7 thì");
+    expect(readBackOf(t, MAI)).toBeUndefined();
+    await command(t, "grading.hold", { student: "Phạm Hà", classId: B17, nonce: "h2" }, MAI);
+    expect(readBackOf(t, MAI)).toBeUndefined();
+  });
+});
+

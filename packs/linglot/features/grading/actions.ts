@@ -60,7 +60,7 @@ export const batchAction = defineAction({
       return biMessage({ vi: "(Chế độ thử) Lượt bài chỉ là bản nháp; chưa duyệt gì.", en: "(Trial mode) The batch is only a draft; nothing was approved." });
     }
     const by = actx.approvedBy ?? a.gvId ?? "bql";
-    const b = await approveNow(ctx, a.batchId, by, { acceptUnsure: false, round: a.round });
+    const b = await approveNow(ctx, a.batchId, by, { acceptUnsure: false, round: a.round, reopen: true });
     if (actx.approvedBy !== undefined) ctx.send({ threadId: actx.approvedBy, threadKind: "user", ...biText(b) }, { priority: 1, idempotencyKey: `${FEATURE_ID}:approved:${a.batchId}:${a.round}` });
     return biMessage(b);
   },
@@ -247,6 +247,8 @@ export const regradeAction = studentAction(
 
 // --- grading.show --------------------------------------------------------------------------------------------------------------
 
+const SHOW_NOT_YOURS: Bi = { vi: "{{Me}} chỉ gửi bài của lớp {{you}} dạy hoặc quản lý.", en: "I only send work of classes you teach or manage." };
+
 /** "Cho chị xem bài của Hà": the student's latest graded work (the GV's copy, with "?" marks), by direct message. */
 async function showRun(actx: ActionCtx, a: StudentArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
@@ -256,7 +258,9 @@ async function showRun(actx: ActionCtx, a: StudentArgs): Promise<ActionResult> {
   let g: Grading | undefined = bound;
   if (!g) {
     if (a.student.trim() === "") return biMessage({ vi: "{{You}} muốn xem bài của bạn nào ạ?", en: "Whose work would you like to see?" });
-    const classes = a.classId !== undefined ? [a.classId] : classesFor(ctx, who.by);
+    // Only classes the person may see are searched, so no answer names or confirms a student of another class.
+    if (a.classId !== undefined && !maySee(ctx, who.by, a.classId)) return biMessage(SHOW_NOT_YOURS);
+    const classes = (a.classId !== undefined ? [a.classId] : classesFor(ctx, who.by, true)).filter((c) => maySee(ctx, who.by, c));
     const hits = classes.flatMap((c) => {
       const r = resolveName(a.student, ctx.pack.students.list(c));
       return r.ok ? [{ classId: c, student: r.student }] : r.options.map((s) => ({ classId: c, student: s, unsure: true }));
@@ -271,9 +275,8 @@ async function showRun(actx: ActionCtx, a: StudentArgs): Promise<ActionResult> {
       );
     }
     const hit = sure[0] as { classId: string; student: { id: string } };
-    if (!maySee(ctx, who.by, hit.classId)) return biMessage({ vi: "{{Me}} chỉ gửi bài của lớp {{you}} dạy hoặc quản lý.", en: "I only send work of classes you teach or manage." });
     g = ctx.pack.gradings.ofStudent(hit.classId, hit.student.id)[0];
-  } else if (!maySee(ctx, who.by, g.classId)) return biMessage({ vi: "{{Me}} chỉ gửi bài của lớp {{you}} dạy hoặc quản lý.", en: "I only send work of classes you teach or manage." });
+  } else if (!maySee(ctx, who.by, g.classId)) return biMessage(SHOW_NOT_YOURS);
   if (!g) return biMessage({ vi: "Bạn này chưa có bài nào {{me}} chấm.", en: "This student has no work I graded." });
   if (who.by === "admin-page" || who.by === "scheduler") return {};
   await sendPages(ctx, g, who.by, `${FEATURE_ID}:show:${g.id}:${a.nonce}`);

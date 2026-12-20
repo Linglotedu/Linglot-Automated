@@ -297,7 +297,7 @@ const ALREADY: Bi = { vi: "Lượt bài này đã được duyệt rồi ạ.", 
  * was sent is never approved unseen (the batch is sent again). Unsure items need "ok hết" (`acceptUnsure`) or a decision;
  * work with no graded item needs a score of the GV's own. Returns what to tell the person.
  */
-export async function approveNow(ctx: Ctx, batchId: string, by: string, o: { acceptUnsure: boolean; round?: number }): Promise<Bi> {
+export async function approveNow(ctx: Ctx, batchId: string, by: string, o: { acceptUnsure: boolean; round?: number; reopen?: boolean }): Promise<Bi> {
   const batch = ctx.pack.gradings.batch(batchId);
   if (!batch) return { vi: "{{Me}} không tìm thấy lượt bài này.", en: "I cannot find this batch." };
   if (batch.state === "approved") return ALREADY;
@@ -325,19 +325,22 @@ export async function approveNow(ctx: Ctx, batchId: string, by: string, o: { acc
     };
   }
   const r = ctx.pack.gradings.approve(batchId, by, { acceptUnsure: o.acceptUnsure });
+  // Refused through the batch's own approval: that "ok" closed it, so a new one opens at once (no pages sent again) and the
+  // reminder, the Monday report and a later "ok" all have a live code to answer.
+  const again = !r.ok && o.reopen === true ? await reopened(ctx, batch, last.kind) : { vi: "", en: "" };
   if (!r.ok && r.reason === "unsure") {
     const who = batch.gradings.filter((g) => g.state === "draft" && g.unsure > 0).map((g) => `${nameOf(ctx, g.studentId)} (${g.unsure})`).join(", ");
     return {
-      vi: `Còn ${r.unsure} câu {{me}} đọc chưa chắc: ${who}. {{You}} quyết từng câu (ví dụ “Minh câu 3 đúng”), hoặc trả lời “ok hết” để tính theo cách {{me}} đọc; chưa duyệt gì.`,
-      en: `${r.unsure} answers are still unsure: ${who}. Decide each one (e.g. “Minh câu 3 đúng”), or reply “ok hết” to count them as I read them; nothing was approved yet.`,
+      vi: `Còn ${r.unsure} câu {{me}} đọc chưa chắc: ${who}. {{You}} quyết từng câu (ví dụ “Minh câu 3 đúng”), hoặc trả lời “ok hết” để tính theo cách {{me}} đọc; chưa duyệt gì.${again.vi}`,
+      en: `${r.unsure} answers are still unsure: ${who}. Decide each one (e.g. “Minh câu 3 đúng”), or reply “ok hết” to count them as I read them; nothing was approved yet.${again.en}`,
     };
   }
   if (!r.ok) {
     const names = r.gradingIds.map((id) => ctx.pack.gradings.get(id)).filter((g): g is Grading => g !== undefined).map((g) => nameOf(ctx, g.studentId));
     const first = names[0] ?? "An";
     return {
-      vi: `Bài của ${names.join(", ")} chưa có câu nào chấm được nên chưa có điểm. {{You}} cho điểm (ví dụ “cho ${first} 8”) hoặc quyết các câu dấu ?; chưa duyệt gì.`,
-      en: `${names.join(", ")}'s work has no item graded, so no score. Give a score (e.g. “cho ${first} 8”) or decide the items marked ?; nothing was approved yet.`,
+      vi: `Bài của ${names.join(", ")} chưa có câu nào chấm được nên chưa có điểm. {{You}} cho điểm (ví dụ “cho ${first} 8”) hoặc quyết các câu dấu ?; chưa duyệt gì.${again.vi}`,
+      en: `${names.join(", ")}'s work has no item graded, so no score. Give a score (e.g. “cho ${first} 8”) or decide the items marked ?; nothing was approved yet.${again.en}`,
     };
   }
   const approved = r.batch.gradings.filter((g) => g.state === "approved");
@@ -346,6 +349,18 @@ export async function approveNow(ctx: Ctx, batchId: string, by: string, o: { acc
   return {
     vi: `Đã duyệt lượt bài lớp ${batch.classId} tuần ${span.from}–${span.to}: ${approved.length} bài (${list("vi")}).${held.length > 0 ? ` Bài {{you}} chấm tay: ${held.join(", ")}.` : ""}`,
     en: `Approved the ${batch.classId} batch for ${span.from}–${span.to}: ${approved.length} pieces of work (${list("en")}).${held.length > 0 ? ` Graded by hand: ${held.join(", ")}.` : ""}`,
+  };
+}
+
+/** A new round of a batch whose approval an "ok" closed without approving it: what to tell the GV about its code. */
+async function reopened(ctx: Ctx, batch: Batch, kind: "week" | "late"): Promise<Bi> {
+  const fresh = ctx.pack.gradings.batch(batch.id);
+  const r = fresh ? await sendRound(ctx, fresh, kind) : undefined;
+  const how = `“duyệt bài chấm lớp ${batch.classId}”`;
+  if (r?.askCode === undefined) return { vi: ` Khi xong, {{you}} nhắn ${how} để duyệt.`, en: ` When done, send ${how} to approve.` };
+  return {
+    vi: ` {{Me}} đã mở lại lượt bài (${r.askCode}): khi xong, {{you}} trả lời “${r.askCode} ok” hoặc nhắn ${how}.`,
+    en: ` I opened the batch again (${r.askCode}): when done, reply “${r.askCode} ok” or send ${how}.`,
   };
 }
 

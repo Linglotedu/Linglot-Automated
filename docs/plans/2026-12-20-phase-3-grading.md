@@ -341,8 +341,8 @@ Feature design §5.1 "Review"; conversations rows 3–9.
 
 **Steps (tick + ledger):** per class, a batch is sent to the GV by DM at `grading.batchAt` (Sunday 08:00 for the
 week's work) and at `grading.lateBatchAt` (18:00 daily for late work, when any): one text summary (each student,
-score, unsure count, late, waiting for a key or budget) then the annotated pages, unsure first, several images per
-message (`grading.imagesPerMessage`, 8). The batch is an approval `#A` with the GV as approver; Sunday 20:00 a
+score, unsure count, late, waiting for a key or budget) then the annotated pages, unsure first, one student per
+message with at most `grading.imagesPerMessage` (8) images, so a reply to a page always names one student (decision 9). The batch is an approval `#A` with the GV as approver; Sunday 20:00 a
 reminder; Monday 11:00 still open → BQL is told and may approve (`grading.approve` is open to BQL); the fact goes to
 `lapses.observe` under Điều 19 b for the GV, no amount (feature design §1.7).
 
@@ -364,7 +364,9 @@ one lapse fact; restart after the batch was sent → not sent again; shadow → 
 and `grading:late:<class>:<day>`. The summary is the approval itself (`grading.batch`, approver the GV, BQL when the class has
 none; template `batch`); the pages follow, one student per message (at most `imagesPerMessage`), captioned, unsure first.
 A late round re-sends the summary of every draft and only the new pages; an approval of an older round, or one whose batch
-gained unseen work, approves nothing (the batch is sent again). Plain "ok" needs every unsure answer decided; "ok hết"
+gained unseen work, approves nothing (the batch is sent again). Plain "ok" needs every unsure answer decided; an "ok"
+refused (unsure answers left, or work with no graded item) closed its approval, so the batch is opened again at once
+with a new code (no pages re-sent) and the refusal names it and "duyệt bài chấm lớp X"; "ok hết"
 (`grading.approve`, also BQL: "duyệt bài chấm lớp B2.2 [hết]") takes the bot's readings. Text written to the batch's
 approval with its code or as a reply ("#A4 Minh câu 3 đúng", "#A4 ok hết") is read from the ask's notes each minute. An
 approval that expires (24 h) while the batch waits is asked again at once with a new code (pages not re-sent), up to a week
@@ -375,8 +377,10 @@ with `scores.enter`); a reply to a page image binds its student (an observer rec
 have `reach: "thread"` + `quietInThread` and do nothing in a family group, so a GV's "câu 3 đúng" to a class is never a
 command. Domain: `GradingState` gains `held` (never approved or returned), `hold`, `discard` (regrade), `ofStudent`,
 `openBatches`, `batchesOf`. A correction of approved work is applied (state stays approved) and read back as "will be sent
-again"; the re-return is Task 8. `grading.show` sends the GV copy by DM; `grading.status` (also chuyên môn, read).
-The Zalo channel cannot send images yet (`NotSupportedError`), so page messages fail on Zalo until the channel supports them.
+again"; the re-return is Task 8. `grading.show` sends the GV copy by DM, searching only classes the person may see (a class they may not see is refused
+before any name is looked up, so no reply names or confirms another class's student); `grading.status` (also chuyên môn, read).
+The Zalo channel cannot send images yet (`NotSupportedError`), so page messages fail on Zalo until the channel supports them;
+Task 9 adds image sending, and grading stays in shadow until it does.
 
 ## Task 8: Returns, scores and family questions
 
@@ -419,6 +423,12 @@ reported to BQL when reached; reducing review is a later decision (T-7).
 tiers under the grading share, prints agreement per level and writes the per-level result the gate reads. No photo,
 name or answer is logged or committed.
 
+**Channel images (before grading leaves shadow):** `ZaloChannel.send` sends `images` (several in one message where Zalo
+allows it, else one per message in order, the caption on the first), with a channel-contract test and a fake-channel
+check that a page message reaches the GV. Until this lands the feature must not be switched to `confirm` on Zalo: the
+batch summary says the pages follow, and without them the GV would approve work they never saw. The release notes and
+`grading.md` say so.
+
 **Also:** `docs/features/answer-keys.md` and `grading.md`; guides `docs/huong-dan/su-dung.md` +
 `docs/guides/daily-use.md` ("Giai đoạn 3: chấm bài" / "Phase 3: grading": how a GV adds a key, reviews, corrects;
 what families see); `packs/linglot/test/conversation-evals.json` gains every line of the conversations table;
@@ -444,6 +454,9 @@ The level gate on real data is reached on the PC after D-5, not in CI.
 6. The comment speaks as the teacher ("Cô/em"), framed by Vinh, until Q-13 says otherwise.
 7. Classes with a human TA are not graded by the bot (the TA grades; Q-15).
 8. A correct answer is shown to a student only for their own returned, wrong item.
+9. Graded pages go to the GV one student per message (at most `imagesPerMessage` images), not several students packed
+   into one message: a reply to a page then binds exactly one student, which the corrections rely on. Developer's
+   ruling in Task 7's fix round (dev decisions are delegated); the owner may reverse it.
 
 ## Parked
 
