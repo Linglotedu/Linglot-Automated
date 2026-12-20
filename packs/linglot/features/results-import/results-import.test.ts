@@ -320,6 +320,16 @@ describe("results-import: files and pictures", () => {
     expect(scoresOf(t)).toHaveLength(1);
   });
 
+  it("a teacher may send results only for a class they teach", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 27, 19, 50) });
+    t.bot.services.directory.grantRole("u-gv-hoa", "gv", { classId: CLASS });
+    await send(t, "u-gv-hoa", `K12 ${OTHER_CLASS}\nHọ tên;Kết quả\nHồ Thảo Vy;19/20`);
+    expect(scoresOf(t, OTHER_CLASS)).toEqual([]);
+    expect(reports(t)[0]).toContain(`không có quyền gửi kết quả của lớp ${OTHER_CLASS}`);
+    await send(t, OWNER, `K12 ${OTHER_CLASS}\nHọ tên;Kết quả\nHồ Thảo Vy;19/20`);
+    expect(scoresOf(t, OTHER_CLASS)).toHaveLength(1);
+  });
+
   it("only the operations group counts", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 27, 19, 50) });
     await t.say("g-gv-b1-9", OWNER, `K12 ${CLASS}\n${PASTE}`, { msgId: "x1" });

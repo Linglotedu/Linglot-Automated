@@ -32,6 +32,14 @@ const settingsOf = (ctx: Ctx): ResultsImportSettings => ctx.settings.get<Results
 const SENDER_ROLES = new Set(["admin", "bql", "owner", "staff", "chuyen_mon", "gv", "ta"]);
 export const maySend = (ctx: Ctx, zaloId: string): boolean => ctx.directory.rolesOf(zaloId).some((r) => SENDER_ROLES.has(r.role));
 
+/** Centre-wide roles may import for any class; a teacher, assistant or class-bound role only for a class they teach or were granted. */
+export function maySendFor(ctx: Ctx, zaloId: string, classId: string): boolean {
+  const roles = ctx.directory.rolesOf(zaloId);
+  if (roles.some((r) => ["admin", "bql", "owner", "staff"].includes(r.role) || (r.role === "chuyen_mon" && r.classId === undefined))) return true;
+  const cls = ctx.pack.classes.get(classId);
+  return cls?.gvId === zaloId || cls?.ta === zaloId || roles.some((r) => r.classId === classId && SENDER_ROLES.has(r.role));
+}
+
 // --- names and dates -------------------------------------------------------------------------------------------------------------
 
 const SOURCE_LABEL: Record<ImportSource, Bi> = { k12: { vi: "K12", en: "K12" }, web: { vi: "web LINGLOT", en: "LINGLOT web" } };
@@ -525,6 +533,10 @@ async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
         `${b.label}: {{me}} không nhận ra bảng này của lớp nào (tên trong bảng không khớp rõ với lớp nào) nên chưa ghi gì. Ghi thêm mã lớp, ví dụ "B1.9", rồi gửi lại giúp {{me}} nhé.`,
         `${b.label}: {{me}} cannot tell which class this list is for (the names do not clearly match one class), so I recorded nothing. Please add the class code, for example "B1.9", and send it again.`,
       ));
+      continue;
+    }
+    if (!maySendFor(ctx, row.sender_id, classId)) {
+      lines.push(note(`${b.label}: người gửi không có quyền gửi kết quả của lớp ${classId} nên {{me}} chưa ghi gì.`, `${b.label}: the sender may not send results for class ${classId}, so {{me}} recorded nothing.`));
       continue;
     }
     const o = applyList(ctx, { classId, source, week, rows: read.rows, hasTimes: read.hasTimes, by: row.sender_id, sentAt: new Date(row.at), saysWhole });
