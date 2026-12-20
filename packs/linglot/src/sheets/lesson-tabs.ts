@@ -13,35 +13,56 @@ const dateIn = (cell: string, d: number, m: number): boolean => new RegExp(`(?<!
 const parts = (date: string): [number, number] => [Number(date.slice(8, 10)), Number(date.slice(5, 7))];
 
 /**
- * Marks that surely mean absent. "x", "p" and colours mean different things in different files, so they say nothing here; "muộn"
- * is late, not absent.
+ * Marks that surely mean absent: words, the short codes, "no" of an ok/no column. "x", "p" and colours mean different things in
+ * different files, so they say nothing here; "muộn" is late, not absent.
  */
-const ABSENT = /^(?:v|vp|vcp|vkp|kp|cp)$|^(?:vang|nghi|absent|off)\b(?!.*\bmuon\b)/u;
+const ABSENT = /^(?:v|vp|vcp|vkp|kp|cp|no)$|^(?:vang|nghi|absent|off)\b(?!.*\bmuon\b)/u;
+/** A row that numbers the sessions: "Thứ tự buổi | 1 | 2 | …". */
+const SESSION_ROW = /^(?:thu tu buoi|stt buoi|buoi(?: so| thu)?|session)$/u;
+
+/** The lesson the column is for: by its date, else by its number in the session row (a file whose date row is left empty). */
+function columnOf(rows: string[][], headRow: number, nameCol: number, date: string, n: number | undefined): number {
+  const [d, m] = parts(date);
+  // The dates stand in the header row, or in the row above or below it.
+  for (const r of [headRow, headRow - 1, headRow + 1]) {
+    const col = (rows[r] ?? []).findIndex((c, i) => i !== nameCol && c.trim().length <= 24 && dateIn(c, d, m));
+    if (col >= 0) return col;
+  }
+  if (n === undefined) return -1;
+  for (const r of [headRow - 1, headRow - 2, headRow + 1]) {
+    const row = rows[r] ?? [];
+    if (!row.some((c) => SESSION_ROW.test(foldVi(c).trim()))) continue;
+    const col = row.findIndex((c, i) => i !== nameCol && c.trim() === String(n));
+    // A date written over that column that is another day's: the numbers are not this lesson's.
+    const written = (rows[headRow]?.[col] ?? "").trim();
+    if (col >= 0 && (written === "" || dateIn(written, d, m))) return col;
+  }
+  return -1;
+}
 
 /**
- * Who was absent on `date`, by the ids of the class list. Undefined when the tab has no column for that day, or nothing in it yet.
+ * Who was absent from a lesson, by the ids of the class list. The column is found by the lesson's date, else by its number `n`
+ * in the course. A ticked box reads TRUE and an empty one FALSE: FALSE is an absence only once the lesson was `held`, since
+ * the boxes of the lessons to come are empty too. Undefined when the tab has no column for the lesson, or nothing in it yet.
  * A name two students could be is left out.
  */
-export function absentIn(rows: string[][], date: string, roster: RosterName[]): string[] | undefined {
+export function absentIn(rows: string[][], date: string, roster: RosterName[], o: { n?: number; held?: boolean } = {}): string[] | undefined {
   const [d, m] = parts(date);
   const headRow = rows.findIndex((r) => r.some((c) => NAME_HEADERS.has(foldVi(c).trim())));
   if (headRow < 0) return undefined;
-  const head = rows[headRow] ?? [];
-  const nameCol = head.findIndex((c) => NAME_HEADERS.has(foldVi(c).trim()));
-  // The dates stand in the header row, or in the row above or below it.
-  let col = -1;
-  for (const r of [headRow, headRow - 1, headRow + 1]) {
-    if (col < 0) col = (rows[r] ?? []).findIndex((c, i) => i !== nameCol && c.trim().length <= 24 && dateIn(c, d, m));
-  }
+  const nameCol = (rows[headRow] ?? []).findIndex((c) => NAME_HEADERS.has(foldVi(c).trim()));
+  const col = columnOf(rows, headRow, nameCol, date, o.n);
   if (col < 0) return undefined;
+  const boxes = rows.slice(headRow + 1).some((r) => /^(?:true|false)$/u.test(foldVi(r[col] ?? "").trim()));
+  if (boxes && o.held !== true) return undefined;
   const out: string[] = [];
   let marks = 0;
   for (const r of rows.slice(headRow + 1)) {
     const mark = foldVi(r[col] ?? "").trim();
     const name = normalizeVi(r[nameCol] ?? "").trim();
-    if (mark === "" || name === "" || dateIn(mark, d, m)) continue;
+    if (mark === "" || name === "" || dateIn(mark, d, m) || SESSION_ROW.test(foldVi(r[0] ?? "").trim())) continue;
     marks++;
-    if (!ABSENT.test(mark)) continue;
+    if (!ABSENT.test(mark) && mark !== "false") continue;
     const s = resolveName(name, roster);
     if (s.ok && !out.includes(s.student.id)) out.push(s.student.id);
   }

@@ -19,6 +19,22 @@ describe("the class file about one lesson", () => {
     expect(absentIn([["a", "b"]], "2026-12-15", ROSTER)).toBeUndefined();
   });
 
+  it("reads ok / no per session, by date", () => {
+    const okNo = [["DANH SÁCH HỌC SINH B1.9"], ["Thứ tự buổi", "", "1", "2"], ["STT", "Họ và tên", "15/12", "18/12"], ["1", "Phạm Minh Khôi", "ok", "no"], ["2", "Nguyễn Bảo An", "no", "ok"], ["3", "Trần Gia Hân", "ok", "ok"]];
+    expect(absentIn(okNo, "2026-12-15", ROSTER, { n: 1, held: true })).toEqual(["an"]);
+    expect(absentIn(okNo, "2026-12-18", ROSTER, { n: 2, held: true })).toEqual(["khoi"]);
+  });
+
+  it("reads checkboxes by the session number when the date row is empty; FALSE is an absence only for a lesson already held", () => {
+    const boxes = [["DANH SÁCH HỌC SINH B1.9"], ["Thứ tự buổi", "", "1", "2", "3"], ["STT", "Họ và tên", "", "", ""], ["1", "Phạm Minh Khôi", "TRUE", "FALSE", "FALSE"], ["2", "Nguyễn Bảo An", "TRUE", "TRUE", "FALSE"], ["3", "Trần Gia Hân", "FALSE", "TRUE", "FALSE"]];
+    expect(absentIn(boxes, "2026-12-15", ROSTER, { n: 1, held: true })).toEqual(["han"]);
+    expect(absentIn(boxes, "2026-12-18", ROSTER, { n: 2, held: true })).toEqual(["khoi"]);
+    // Lesson 3 is still to come: its empty boxes say nothing.
+    expect(absentIn(boxes, "2026-12-22", ROSTER, { n: 3, held: false })).toBeUndefined();
+    // Without the number, a column with no date is not this lesson's.
+    expect(absentIn(boxes, "2026-12-18", ROSTER, { held: true })).toBeUndefined();
+  });
+
   it("reads what was taught: one row per lesson, or a block under the date", () => {
     const table = [["Buổi", "Ngày", "Nội dung bài học", "BTVN", "Link record"], ["9", "15/12", "Unit 4: thì quá khứ", "Workbook trang 30", "https://zoom.us/rec/share/a1"], ["10", "18/12", "Unit 5", "", ""]];
     expect(lessonIn(table, "2026-12-15")).toEqual({ content: "Unit 4: thì quá khứ", homework: "Workbook trang 30", recordingUrl: "https://zoom.us/rec/share/a1" });

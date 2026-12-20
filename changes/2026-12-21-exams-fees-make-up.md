@@ -5,7 +5,7 @@ kind: feature
 
 **Thu học phí.** Từ buổi áp chót của khóa (23 của 24), nhóm vận hành được nhắc 5 ngày một lần đến khi có người nhắn "B1.9 đã thu xong". Gia đình không nhận gì về học phí.
 
-**Kèm bù.** Học sinh nghỉ 2 buổi liền thì Vinh hỏi nhóm vận hành, kèm nội dung từng buổi. Cô Hà hoặc cô Hiền chốt số buổi ("Khôi kèm 1 buổi") thì Vinh mới giao giáo viên, rồi nhắc thứ 2 và 3 ngày một lần đến khi giáo viên báo "đã kèm Khôi". Em vắng nhận link record, nội dung và bài về nhà trong nhóm riêng sáng hôm sau. Em nghỉ ốm quá 7 ngày thì Vinh hỏi giáo viên em đi học lại chưa.
+**Kèm bù.** Học sinh nghỉ 2 buổi liền thì Vinh hỏi nhóm vận hành, kèm nội dung từng buổi. Cô Hà hoặc cô Hiền chốt số buổi ("Khôi kèm 1 buổi") thì Vinh mới giao giáo viên, rồi nhắc thứ 2 và 3 ngày một lần đến khi giáo viên báo "đã kèm Khôi". Điểm danh trong tab DANH SÁCH được đọc cả kiểu "ok"/"no" và kiểu ô đánh dấu. Em vắng nhận link record, nội dung và bài về nhà trong nhóm riêng sáng hôm sau. Em nghỉ ốm quá 7 ngày thì Vinh hỏi giáo viên em đi học lại chưa.
 
 **Theo dõi học sinh.** Học sinh cần chú ý được báo ở nhóm vận hành, không nhắn riêng giáo viên nữa; vắng từ 3 trong 4 buổi mới báo, vì nghỉ 2 buổi liền đã có phần kèm bù. Bài có dấu hiệu không tự làm thì Vinh hỏi nhóm giáo viên, nêu điều đã thấy, không kết luận. Bỏ tin tối thứ 2 gửi em cả tuần không nộp bài.
 
@@ -17,7 +17,7 @@ Lịch thi, kèm bù và theo dõi học sinh bắt đầu ở chế độ nháp
 
 **Fees.** From the last session but one of a course (23 of 24) the operations group is reminded every 5 days until somebody writes "the fees of B1.9 are in". Families hear nothing about fees.
 
-**Make-up lessons.** When a student misses two lessons in a row, Vinh asks the operations group, with what each lesson was about. Only once the management gives a number ("Khôi gets 1 make-up lesson") does he ask the teachers, and he reminds them on Mondays and every 3 days until they say it is done. An absent student gets the recording, the content and the homework in their private group the next morning. After 7 days of illness he asks the teachers whether the student is back.
+**Make-up lessons.** When a student misses two lessons in a row, Vinh asks the operations group, with what each lesson was about. Only once the management gives a number ("Khôi gets 1 make-up lesson") does he ask the teachers, and he reminds them on Mondays and every 3 days until they say it is done. Attendance in the DANH SÁCH tab is read both as "ok"/"no" and as checkboxes. An absent student gets the recording, the content and the homework in their private group the next morning. After 7 days of illness he asks the teachers whether the student is back.
 
 **Students to watch.** They are reported in the operations group, no longer to the teacher by direct message; absences are reported from 3 of the last 4 lessons, since two in a row are now handled as make-up lessons. Homework that may not be the student's own is asked about in the teacher group, with what he saw and no conclusion. The Monday evening message to a student who handed in nothing is gone.
 

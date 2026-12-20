@@ -75,7 +75,7 @@ Bắt đầu ở "nháp" (shadow): mọi tin là bản nháp và không có gì 
 ## Có thể sai ở đâu
 
 - Tên trong báo cáo hay file không rõ là bạn nào (hai bạn trùng tên): không tính là vắng.
-- Trong tab DANH SÁCH chỉ những ô ghi rõ "vắng", "nghỉ", "v", "kp", "cp" mới là vắng. "x", "p" hay màu ô mỗi file dùng một kiểu nên Vinh bỏ qua.
+- Tab DANH SÁCH: cột của buổi tìm theo ngày, ngày để trống thì theo hàng "Thứ tự buổi". Vắng là "no", ô đánh dấu bỏ trống (FALSE) của buổi đã học, hoặc "vắng", "nghỉ", "v", "kp", "cp". Ô trống của buổi chưa học không phải vắng; "x", "p" hay màu ô mỗi file dùng một kiểu nên Vinh bỏ qua.
 - Một buổi không ai báo gì thì không nối hai buổi vắng hai bên: Vinh không đoán.
 - Không đọc được file lớp: dùng báo cáo trên Zalo, ghi vào nhật ký.
 

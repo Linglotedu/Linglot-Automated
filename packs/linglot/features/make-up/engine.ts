@@ -90,7 +90,7 @@ async function readFile(ctx: Ctx, classId: string, today: string): Promise<void>
     const gv = await ctx.pack.sheets.readTab(classId, GV_TAB);
     const roster = ctx.pack.students.list(classId).map((s) => ({ id: s.id, name: s.name }));
     for (const s of lessons) {
-      const absent = list === undefined ? undefined : absentIn(list.rows, s.date, roster);
+      const absent = list === undefined ? undefined : absentIn(list.rows, s.date, roster, { held: s.endAt.getTime() <= ctx.clock.now().getTime(), ...(s.n !== undefined ? { n: s.n } : {}) });
       if (absent !== undefined) ctx.pack.attendance.fromFile(s, absent);
       const l = gv === undefined ? {} : lessonIn(gv.rows, s.date);
       if (Object.keys(l).length > 0) {
