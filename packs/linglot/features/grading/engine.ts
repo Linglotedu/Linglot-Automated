@@ -281,6 +281,12 @@ const pageRows = (ctx: Ctx, submissionId: string): PageRow[] =>
 
 const asPage = (r: PageRow): Page => ({ path: r.path ?? "", width: r.width ?? 0, height: r.height ?? 0, hash: r.hash ?? "", from: { mediaPath: r.path ?? "" } });
 const isGood = (r: PageRow): boolean => r.error_json === null && r.path !== null && r.hash !== null;
+/** The vision tier read the page and found nothing it could read on it (blurred or dark). */
+function unreadableRead(r: PageRow): boolean {
+  if (r.extraction_json === null) return false;
+  const read = answersPageSchema.safeParse(JSON.parse(r.extraction_json));
+  return read.success && read.data.unreadable === true && read.data.exercises.length === 0;
+}
 
 /**
  * Makes the pages of a submission once (downloaded, upright, PDFs drawn) and stores them; later ticks read the stored
@@ -294,12 +300,17 @@ async function makePages(ctx: Ctx, sub: Submission, set: GradingSettings): Promi
     (r) => JSON.parse(r.attachments_json) as AttachmentRef[],
   );
   if (atts.length === 0) return [];
-  const earlier = ctx.db
-    .prepare(
-      `SELECT p.* FROM f_grading_pages p JOIN f_grading_queue q ON q.submission_id = p.submission_id
-       WHERE q.student_id = ? AND q.class_id = ? AND p.submission_id <> ? AND p.duplicate_of IS NULL AND p.error_json IS NULL AND p.hash IS NOT NULL`,
-    )
-    .all(sub.studentId, sub.classId, sub.id) as PageRow[];
+  // Only pages that are or will be graded count: a page the vision tier could not read (blurred, dark) or one of a
+  // submission that was never graded (skipped, failed) must not swallow the student's retake of it.
+  const earlier = (
+    ctx.db
+      .prepare(
+        `SELECT p.* FROM f_grading_pages p JOIN f_grading_queue q ON q.submission_id = p.submission_id
+         WHERE q.student_id = ? AND q.class_id = ? AND p.submission_id <> ? AND q.state IN ('graded', 'waiting', 'pending')
+           AND p.duplicate_of IS NULL AND p.error_json IS NULL AND p.hash IS NOT NULL`,
+      )
+      .all(sub.studentId, sub.classId, sub.id) as PageRow[]
+  ).filter((r) => !unreadableRead(r));
   const made: { result: Page | PageError; file: boolean }[] = [];
   for (const [i, att] of atts.entries()) {
     const index = i + 1;
@@ -368,11 +379,11 @@ function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings):
   const unreadable: number[] = [];
   for (const r of rows) {
     if (!isGood(r) || r.duplicate_of !== null || r.extraction_json === null) continue;
-    const read = answersPageSchema.parse(JSON.parse(r.extraction_json));
-    if (read.unreadable === true && read.exercises.length === 0) {
+    if (unreadableRead(r)) {
       unreadable.push(r.idx);
       continue;
     }
+    const read = answersPageSchema.parse(JSON.parse(r.extraction_json));
     const answers = answersOf(read);
     const key = r.read_page === null ? undefined : ctx.pack.keys.forPage(bookId, r.read_page);
     if (key === undefined) {

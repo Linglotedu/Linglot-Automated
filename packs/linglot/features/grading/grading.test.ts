@@ -230,6 +230,41 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(queue(t).map((q) => q.state)).toEqual(["graded", "duplicate"]);
   });
 
+  it("reads and grades a retake of a photo it could not read, not marked a duplicate of the blurred one", async () => {
+    const w = await start();
+    const { t } = w;
+    let n = 0;
+    t.ai.reply((i) => isAnswersRead(i) && ++n === 1, { page: null, exercises: [], unreadable: true });
+    t.ai.reply(isAnswersRead, READ_24);
+    const first = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(first)).toBeUndefined();
+    const retake = await handIn(t, w, { ref: "p2", seed: 1, at: vnDate(2026, 12, 22, 10, 30) });
+    await minutes(t, 2);
+    expect(reads(t)).toBe(2);
+    expect(gradings(t).forSubmission(retake)).toMatchObject({ state: "draft", score: 9.5 });
+  });
+
+  it("reads a retake of the one unreadable page of a graded submission", async () => {
+    const w = await start();
+    const { t } = w;
+    let n = 0;
+    t.ai.reply((i) => isAnswersRead(i) && ++n === 1, { page: null, exercises: [], unreadable: true });
+    t.ai.reply(isAnswersRead, READ_24);
+    // Two photos in one submission: the first is read as unreadable, the second is graded.
+    const at = vnDate(2026, 12, 22, 10, 0);
+    t.channel.addMedia("p1", await pagePhoto(1), "image/jpeg");
+    t.channel.addMedia("p2", await pagePhoto(2), "image/jpeg");
+    const s = subs(t).record({ studentId: w.minh, classId: CLASS, isoWeek: WEEK, assignmentId: w.workbook, mediaIds: ["p1", "p2"], receivedAt: at, sourceMsgId: "msg-p12", classifiedBy: "person", confidence: 1 });
+    t.bot.services.db.prepare("INSERT INTO f_submissions_media (msg_id, submission_id, attachments_json, at) VALUES (?, ?, ?, ?)").run("msg-p12", s.id, JSON.stringify([photo("p1"), photo("p2")]), at.toISOString());
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(s.id)?.state).toBe("draft");
+    const retake = await handIn(t, w, { ref: "p3", seed: 1, at: vnDate(2026, 12, 22, 10, 30) });
+    await minutes(t, 2);
+    expect(reads(t)).toBe(3);
+    expect(gradings(t).forSubmission(retake)).toMatchObject({ state: "draft", score: 9.5 });
+  });
+
   it("grades late work and marks it late (F-2)", async () => {
     const w = await start();
     const { t } = w;
