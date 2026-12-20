@@ -32,7 +32,7 @@ describe("readCell", () => {
 
   it("knows an exam from work around an exam", () => {
     expect(readCell("HỌC BUỔI 15 lúc 19h (kiểm tra giữa khóa), nhận Workbook mới\nNộp TAK12, vở ghi")).toEqual({
-      lessons: [{ n: 15, start: "19:00" }], exam: "midterm", off: false, unread: [], work: [{ kind: "k12", title: "TAK12" }, { kind: "notebook", title: "Vở ghi" }],
+      lessons: [{ n: 15, start: "19:00" }], exam: "midterm", off: false, unread: [], work: [{ kind: "k12", title: "TAK12" }, { kind: "notebook", title: "Vở ghi" }], workbookSet: "Workbook",
     });
     expect(readCell("HỌC BUỔI 13 lúc 20h\nMidterm test").exam).toBe("midterm");
     expect(readCell("Thi cuối kỳ")).toMatchObject({ exam: "final", lessons: [{}] });
@@ -74,6 +74,17 @@ describe("parsePlanTab", () => {
       { date: "2026-12-24", kind: "workbook", title: "Workbook" },
       { date: "2026-12-25", kind: "k12", title: "TAK12" },
     ]);
+  });
+
+  it("makes the Workbook of a Saturday-evening lesson due on Sunday of the same week, and only that one", () => {
+    const due = (sat: string, sun = "") => {
+      const rows = week("KẾ HOẠCH TUẦN 12 (21/12 - 27/12)", "").map((r) => (r[1] === "Thứ 7" ? ["", "Thứ 7", sat] : r[1] === "CN" ? ["", "CN", sun] : r));
+      return dueWork(read(rows).weeks[0]?.days ?? []).filter((w) => w.kind === "workbook").map((w) => `${w.date} ${w.title}`);
+    };
+    expect(due("HỌC BUỔI 12 lúc 20h, nhận Workbook 12")).toEqual(["2026-12-24 Workbook", "2026-12-27 Workbook 12"]);
+    expect(due("HỌC BUỔI 12 lúc 20h, nhận Workbook 12", "Nộp Workbook 12")).toEqual(["2026-12-24 Workbook", "2026-12-27 Workbook 12"]);
+    expect(due("HỌC BUỔI 12 lúc 9h, nhận Workbook 12")).toEqual(["2026-12-24 Workbook"]);
+    expect(due("", "HỌC BUỔI 12 lúc 20h, nhận Workbook 12")).toEqual(["2026-12-24 Workbook"]);
   });
 
   it("goes by the real dates when a range is mistyped, and says what it should be", () => {

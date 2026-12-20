@@ -12,7 +12,7 @@ import type { ExamKind } from "../domain/exams.js";
 export type PlanLesson = { start?: string; n?: number };
 /** Work handed in that day. `weak`: the cell says to do it ("làm Workbook"), not to hand it in. */
 export type PlanWork = { kind: AssignmentKind; title: string; weak?: true };
-export type CellReading = { lessons: PlanLesson[]; work: PlanWork[]; exam?: ExamKind; /** "Nghỉ học". */ off: boolean; /** Work named in words the rules do not know. */ unread: string[] };
+export type CellReading = { lessons: PlanLesson[]; work: PlanWork[]; /** The Workbook set that day ("nhận Workbook 12"), by its title. */ workbookSet?: string; exam?: ExamKind; /** "Nghỉ học". */ off: boolean; /** Work named in words the rules do not know. */ unread: string[] };
 export type PlanDay = CellReading & { date: string; /** The day as written: "Thứ 3". */ label: string; text: string };
 export type PlanWeek = {
   monday: string;
@@ -146,6 +146,8 @@ export function readCell(text: string): CellReading {
       const own = DUE.test(c) ? "due" : GIVEN.test(c) ? "given" : WEAK.test(c) ? "weak" : undefined;
       if (own !== undefined) verb = own;
       const named = objectsOf(c);
+      const set = verb === "given" ? named.find((w) => w.kind === "workbook") : undefined;
+      if (set) out.workbookSet = set.title;
       if (verb === "due" || verb === "weak") {
         for (const w of named) out.work.push(verb === "weak" ? { ...w, weak: true } : w);
         if (named.length === 0 && verb === "due" && !GENERAL.test(c) && /\p{L}{2}/u.test(c.replace(DUE, ""))) out.unread.push(c);
@@ -164,10 +166,22 @@ export function readCell(text: string): CellReading {
   return out;
 }
 
-/** The work due in a week, day by day: "làm Workbook" on one day counts only while no other day says to hand the Workbook in. */
+/** From this hour a lesson is in the evening. */
+const EVENING = "17:00";
+
+/**
+ * The work due in a week, day by day: "làm Workbook" on one day counts only while no other day says to hand the Workbook in. The
+ * Workbook set in a lesson on Saturday evening is due on the Sunday after it, in the same week (BS-1 §7).
+ */
 export function dueWork(days: PlanDay[]): { date: string; kind: AssignmentKind; title: string }[] {
   const handedIn = new Set(days.flatMap((d) => d.work.filter((w) => w.weak !== true).map((w) => w.kind)));
-  return days.flatMap((d) => d.work.filter((w) => w.weak !== true || !handedIn.has(w.kind)).map((w) => ({ date: d.date, kind: w.kind, title: w.title })));
+  const due = days.flatMap((d) => d.work.filter((w) => w.weak !== true || !handedIn.has(w.kind)).map((w) => ({ date: d.date, kind: w.kind, title: w.title })));
+  const saturday = days.find((d) => weekdayOf(d.date) === 6);
+  if (saturday?.workbookSet !== undefined && saturday.lessons.some((l) => l.start === undefined || l.start >= EVENING)) {
+    const sunday = addDays(saturday.date, 1);
+    if (!due.some((w) => w.date === sunday && w.kind === "workbook")) due.push({ date: sunday, kind: "workbook", title: saturday.workbookSet });
+  }
+  return due;
 }
 
 // --- the tab --------------------------------------------------------------------------------------------------------------------

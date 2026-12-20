@@ -6,12 +6,12 @@ import { CLASS, GV, MAIN, TEACHERS, type PilotPart, type PilotWorld } from "./wo
 const week = (header: string, first: number): string[][] => [
   ["", header],
   ["", "Ngày", "Nhiệm vụ HS"],
-  ["", "Thứ 2", "Nộp Shadowing"],
+  ["", "Thứ 2", "Xem lại bài tuần trước"],
   ["", "Thứ 3", `HỌC BUỔI ${first} lúc 20h\nNhận BT Workbook ${first} + Nộp vở ghi`],
-  ["", "Thứ 4", "Nộp bài tóm tắt"],
+  ["", "Thứ 4", "Nộp Shadowing"],
   ["", "Thứ 5", "Nạp BT wb"],
   ["", "Thứ 6", `HỌC BUỔI ${first + 1} lúc 20h\nNộp TAK12`],
-  ["", "Thứ 7", "Nộp vở chữa Workbook"],
+  ["", "Thứ 7", "Làm nốt bài còn thiếu"],
   ["", "CN", "Xem lại và nộp hết bài còn thiếu"],
   [],
 ];
@@ -73,7 +73,7 @@ export const t2: PilotPart = {
     },
     {
       at: "Sun 10:00",
-      do: (w) => w.t.say(MAIN, GV, "KẾ HOẠCH TUẦN 7 (28/12 - 03/01)\nThứ 2: Nộp Shadowing\nThứ 3: HỌC BUỔI 13 lúc 20h, nộp vở ghi\nThứ 4: Nộp bài tóm tắt\nThứ 5: Nộp Workbook, TAK12").then(() => undefined),
+      do: (w) => w.t.say(MAIN, GV, "KẾ HOẠCH TUẦN 7 (28/12 - 03/01)\nThứ 2: Xem lại bài tuần trước\nThứ 3: HỌC BUỔI 13 lúc 20h, nộp vở ghi\nThứ 4: Nộp Shadowing\nThứ 5: Nộp Workbook, TAK12").then(() => undefined),
     },
     {
       at: "Sun 21:30",

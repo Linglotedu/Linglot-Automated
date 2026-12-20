@@ -30,6 +30,7 @@ Vinh làm theo đúng kế hoạch thầy cô ghi trong file THEO DÕI HỌC T�
   - "Nghỉ học" là hôm đó không học.
   - Chữ lạ thì nhờ AI mức nhanh đọc một lần; chỉ nhận bài có đúng chữ trong ô.
 - Bài của ngày nào thì hạn là hết ngày đó (23:59); Thứ 7 theo `saturdayDeadline`, Chủ nhật theo giờ chốt tuần (20:00).
+  Lớp học tối Thứ 7 có "nhận Workbook" thì Workbook đó đến hạn Chủ nhật cùng tuần; lớp học Chủ nhật thì theo ngày nộp ghi ở tuần sau.
 - Buổi học ban quản lý đã báo hủy bằng tin nhắn, hoặc nằm trong kỳ nghỉ đã báo, vẫn là nghỉ dù file còn ghi.
 - Lớp chưa có link file, hoặc file chưa ghi buổi nào: theo thời khóa biểu gõ bằng lệnh như trước. Lớp đã có kế hoạch trong file thì muốn đổi
   giờ của tuần đã ghi phải sửa trong file; lệnh đổi thời khóa biểu chỉ áp dụng cho tuần chưa có kế hoạch.
