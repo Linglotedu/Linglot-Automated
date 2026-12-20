@@ -1,1 +1,0 @@
-Nhắc {{you}}: lượt bài workbook {{me}} chấm của lớp {{classId}} tuần {{from}}–{{to}} vẫn chờ {{you}} duyệt ({{code}}). {{You}} trả lời “{{code}} ok”, hoặc nhắn phần cần sửa. {{bqlAt}} thứ 2 mà chưa duyệt thì {{me}} báo ban quản lý.

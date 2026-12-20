@@ -1014,17 +1014,6 @@
    "who": "gv",
    "where": "dm",
    "tagged": false,
-   "text": "ok hết",
-   "expect": "grading.approve",
-   "args": {
-    "all": true
-   }
-  },
-  {
-   "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
    "text": "Minh bài 2 câu 3 đúng",
    "expect": "grading.correct",
    "args": {

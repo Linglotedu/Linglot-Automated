@@ -1,0 +1,1 @@
+Bài {{kind}} của {{name}} đây ạ{{#if hasScore}}, {{score}} điểm{{/if}}.{{#if hasUnsure}} Chỗ dấu ? ({{unsure}}) {{me}} chưa chắc.{{/if}}

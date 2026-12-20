@@ -1,0 +1,32 @@
+{
+  "name": "Đỗ Đức Minh",
+  "short": "Minh",
+  "classId": "B1.9",
+  "kind": {
+    "vi": "Workbook",
+    "en": "Workbook"
+  },
+  "late": false,
+  "hasScore": true,
+  "noScore": false,
+  "score": {
+    "vi": "8,5",
+    "en": "8.5"
+  },
+  "hasUnsure": true,
+  "unsure": {
+    "vi": "bài 2 câu 10",
+    "en": "exercise 2 item 10"
+  },
+  "hasBlank": true,
+  "blank": "3",
+  "hasSaid": true,
+  "said": {
+    "vi": "bài 1 câu 2 là “1995”",
+    "en": "exercise 1 item 2: “1995”"
+  },
+  "hasUnknown": false,
+  "unknown": 0,
+  "hasLost": true,
+  "lost": 1
+}

@@ -1,0 +1,19 @@
+{
+  "name": "Minh",
+  "self": {
+    "vi": "thầy",
+    "en": "I"
+  },
+  "kind": {
+    "vi": "Workbook",
+    "en": "Workbook"
+  },
+  "one": true,
+  "many": false,
+  "questions": [
+    {
+      "vi": "bài 1 câu 2 em viết “1999” hay “1995”?",
+      "en": "exercise 1 item 2: did you write “1999” or “1995”?"
+    }
+  ]
+}

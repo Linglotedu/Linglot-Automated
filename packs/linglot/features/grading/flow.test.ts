@@ -1,0 +1,319 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { vnDate } from "@linglot/core";
+import { AN, addKey, CLASS, GV, isRead, KEY_24, lastPicture, markingBot, MINH, passLevel, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
+
+/**
+ * A marked page goes to the teacher group 30 minutes after the last photo, answer or key, never to a private group; a family hears
+ * the mark only after a teacher passed the page on; two hours without that bring one reminder; below the level gate it stays a draft.
+ */
+
+let w: Marking | undefined;
+afterEach(async () => {
+  await w?.t.close();
+  w = undefined;
+});
+
+const gradings = (m: Marking) => m.ctx.pack.gradings;
+const latest = (m: Marking, studentId: string) => gradings(m).ofStudent(CLASS, studentId)[0];
+const scores = (m: Marking) => m.ctx.pack.scores.forWeek(CLASS, WEEK).filter((s) => s.kind === "workbook");
+const pictures = (m: Marking, thread: string) => sentTo(m.t, thread).filter((x) => (x.images?.length ?? 0) > 0);
+async function ask(m: Marking, thread: string, who: string, question: string): Promise<string> {
+  const out = await m.t.bot.services.commands.run({ action: "grading.mine", args: { question }, requester: { kind: "person", zaloId: who, threadId: thread }, reason: "test" });
+  return out.messageVi ?? "";
+}
+
+describe("marked pages go to the teacher group", () => {
+  it("30 minutes after the last photo, with one line and no approval; the mark is recorded, the family hears nothing until a teacher passes the page on", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24({ "2/4": { answer: "went" } }));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 29);
+    expect(pictures(w, TEACHERS)).toEqual([]);
+    expect(scores(w)).toEqual([]);
+    await until(w, 22, 10, 32);
+    const [m] = pictures(w, TEACHERS);
+    expect(m?.images).toHaveLength(1);
+    expect(m?.text).toBe("Bài Workbook của Đỗ Đức Minh em chấm xong rồi ạ, 9 điểm. Thầy cô xem lại rồi chuyển vào nhóm riêng của Minh giúp em nhé.");
+    expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM asks").get()).toEqual({ n: 0 });
+    expect(scores(w)).toMatchObject([{ studentId: w.minh, value: 9, source: "bot" }]);
+    expect(scores(w)[0]?.returnedAt).toBeUndefined();
+    // The family: no page, and no mark when they ask.
+    expect(await ask(w, MINH.group, MINH.zaloId, "Workbook tuần này em được mấy điểm ạ?")).not.toMatch(/9/u);
+    expect(gradings(w).isReturned(latest(w, w.minh)?.id ?? "")).toBe(false);
+
+    await until(w, 22, 11, 0);
+    await sendPhoto(t, MINH.group, GV, 50, "Cô gửi bài nhé");
+    expect(gradings(w).isReturned(latest(w, w.minh)?.id ?? "")).toBe(true);
+    expect(scores(w)[0]?.returnedAt).toEqual(vnDate(2026, 12, 22, 11, 0));
+    expect(await ask(w, MINH.group, MINH.zaloId, "Workbook tuần này em được mấy điểm ạ?")).toContain("9/10");
+    // Passed on in time: nobody is reminded, and no picture ever went to a private group.
+    await until(w, 22, 14, 0);
+    expect(textsTo(t, TEACHERS)).toHaveLength(1);
+    expect(pictures(w, MINH.group)).toEqual([]);
+  }, 60_000);
+
+  it("starts the 30 minutes again on a new photo, and sends the work once, whole", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 20);
+    await sendPhoto(t, MINH.group, MINH.zaloId, 2);
+    await until(w, 22, 10, 48);
+    expect(pictures(w, TEACHERS)).toEqual([]);
+    await until(w, 22, 10, 53);
+    expect(pictures(w, TEACHERS)).toHaveLength(1);
+    expect(scores(w)).toHaveLength(1);
+  }, 60_000);
+
+  it("starts them when the key comes late", async () => {
+    w = await markingBot({ noKey: true });
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 13, 0);
+    expect(pictures(w, TEACHERS)).toEqual([]);
+    addKey(w, 24, KEY_24);
+    await until(w, 22, 13, 2);
+    await until(w, 22, 13, 28);
+    expect(pictures(w, TEACHERS)).toEqual([]);
+    await until(w, 22, 13, 33);
+    expect(pictures(w, TEACHERS)).toHaveLength(1);
+  }, 60_000);
+
+  it("after a key is fixed sends work not passed on again when its mark changes, and leaves what was passed on", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24({ "2/4": { answer: "went" } }));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await sendPhoto(t, AN.group, AN.zaloId, 2);
+    await until(w, 22, 10, 35);
+    expect(pictures(w, TEACHERS)).toHaveLength(2);
+    await sendPhoto(t, AN.group, GV, 50);
+    const key = w.ctx.pack.keys.forPage("Prepare 5", 24);
+    w.ctx.pack.keys.fix(key?.id ?? "", { kind: "variant", exercise: "2", item: "4", answer: "went" }, GV);
+    await until(w, 22, 11, 8);
+    const again = pictures(w, TEACHERS).slice(2);
+    expect(again.map((m) => m.text)).toEqual([expect.stringContaining("Đỗ Đức Minh em chấm xong rồi ạ, 10 điểm")]);
+    expect(latest(w, w.an)).toMatchObject({ state: "returned", score: 9 });
+  }, 60_000);
+});
+
+describe("an answer that cannot be read", () => {
+  it("is asked of the student, that one answer; their answer is marked in code and starts the 30 minutes again", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 6);
+    expect(textsTo(t, MINH.group)).toEqual(["Minh ơi, bài Workbook em gửi có chỗ thầy đọc chưa rõ. Cho thầy hỏi bài 2 câu 3 em viết “b8” hay “b3”?"]);
+    // No page goes out while the question is open.
+    await until(w, 22, 10, 40);
+    expect(pictures(w, TEACHERS)).toEqual([]);
+    await t.say(MINH.group, MINH.zaloId, "Dạ b3 ạ");
+    await until(w, 22, 11, 8);
+    expect(pictures(w, TEACHERS)).toEqual([]);
+    await until(w, 22, 11, 13);
+    expect(pictures(w, TEACHERS)[0]?.text).toBe("Bài Workbook của Đỗ Đức Minh em chấm xong rồi ạ, 10 điểm. Em có hỏi lại, Minh nói bài 2 câu 3 là “b3”. Thầy cô xem lại rồi chuyển vào nhóm riêng của Minh giúp em nhé.");
+    expect(reads(t)).toBe(1);
+  }, 60_000);
+
+  it("goes out with ? after 12 hours without an answer, not counted", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 6);
+    await until(w, 22, 22, 0);
+    expect(pictures(w, TEACHERS)).toEqual([]);
+    await until(w, 22, 22, 10);
+    expect(pictures(w, TEACHERS)[0]?.text).toContain("10 điểm. Chỗ dấu ? (bài 2 câu 3) em chưa chắc nên chưa tính điểm");
+    expect(textsTo(t, MINH.group)).toHaveLength(1);
+  }, 60_000);
+
+  it("asks for a new photo of a page it cannot read, and marks both together when it comes", async () => {
+    w = await markingBot();
+    const { t } = w;
+    let k = 0;
+    t.ai.reply((i) => isRead(i) && ++k === 1, { page: null, exercises: [], unreadable: true });
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 6);
+    expect(textsTo(t, MINH.group)[0]).toContain("có chỗ trong bài em gửi thầy chưa xem được");
+    await until(w, 22, 11, 0);
+    await sendPhoto(t, MINH.group, MINH.zaloId, 2);
+    await until(w, 22, 11, 28);
+    expect(pictures(w, TEACHERS)).toEqual([]);
+    await until(w, 22, 11, 33);
+    expect(pictures(w, TEACHERS)).toHaveLength(1);
+  }, 60_000);
+});
+
+describe("photos nobody can read, from a family not told about Vinh", () => {
+  it("are the teachers' to look at: the student is not written to", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.bot.services.directory.setVoice(MINH.group, false, "test");
+    t.ai.reply(isRead, { page: null, exercises: [], unreadable: true });
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 10);
+    expect(textsTo(t, MINH.group)).toEqual([]);
+    expect(textsTo(t, TEACHERS)).toEqual([expect.stringContaining("Bài Workbook Đỗ Đức Minh lớp B2.2 vừa gửi em không đọc được chữ trong ảnh.")]);
+  }, 60_000);
+});
+
+describe("marked pages nobody passed on", () => {
+  it("brings one reminder after 2 hours, naming only who still waits; the follow-up stops when the last one is passed on", async () => {
+    w = await markingBot({ modes: { "teacher-watch": "auto" } });
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await sendPhoto(t, AN.group, AN.zaloId, 2);
+    await until(w, 22, 10, 35);
+    expect(pictures(w, TEACHERS)).toHaveLength(2);
+    // An got theirs meanwhile.
+    await sendPhoto(t, AN.group, GV, 50);
+    await until(w, 22, 12, 25);
+    expect(textsTo(t, TEACHERS)).toHaveLength(2);
+    await until(w, 22, 12, 40);
+    const [reminder] = sentTo(t, TEACHERS).slice(2);
+    expect(reminder?.text).toContain(`lớp ${CLASS} còn bài đã chấm mà em chưa thấy chuyển cho các em: Đỗ Đức Minh.`);
+    expect(reminder?.text).not.toContain("Lê An");
+    expect(reminder?.mentionIds).toEqual([GV]);
+    expect(w.ctx.pack.teacherTasks.openTasks(CLASS).map((x) => x.text.vi)).toEqual([`chuyển bài Workbook đã chấm cho Đỗ Đức Minh lớp ${CLASS}`]);
+    await until(w, 22, 13, 30);
+    await t.say(TEACHERS, GV, "chiều cô gửi nhé");
+    await sendPhoto(t, MINH.group, GV, 51);
+    expect(w.ctx.pack.teacherTasks.openTasks(CLASS)).toEqual([]);
+    await until(w, 22, 22, 0);
+    expect(textsTo(t, TEACHERS)).toHaveLength(3);
+  }, 90_000);
+
+  it("reminds nobody at night: the morning does", async () => {
+    w = await markingBot({ at: vnDate(2026, 12, 22, 20, 40) });
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 23, 6, 58);
+    expect(textsTo(t, TEACHERS)).toHaveLength(1);
+    await until(w, 23, 7, 3);
+    expect(textsTo(t, TEACHERS)).toHaveLength(2);
+  }, 90_000);
+});
+
+describe("where nothing goes out", () => {
+  it("below the level gate the pages stay drafts for good: no message, no question, no mark", async () => {
+    w = await markingBot({ passed: false });
+    const { t } = w;
+    t.ai.reply(isRead, read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }));
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 11, 0);
+    expect(latest(w, w.minh)).toMatchObject({ state: "draft", score: 10 });
+    expect(t.channel.sent).toEqual([]);
+    expect(scores(w)).toEqual([]);
+    // The level passes later: what the teacher marked by hand meanwhile is not sent any more; the next work is.
+    passLevel(w);
+    await until(w, 22, 12, 0);
+    expect(t.channel.sent).toEqual([]);
+    await sendPhoto(t, AN.group, AN.zaloId, 2);
+    await until(w, 22, 12, 33);
+    // An's work asks first; nothing about Minh's.
+    expect(textsTo(t, AN.group)).toHaveLength(1);
+    expect(textsTo(t, TEACHERS)).toEqual([]);
+  }, 60_000);
+
+  it("in trial mode the message to the teachers is a draft, made once, and no mark is recorded", async () => {
+    w = await markingBot({ mode: "shadow" });
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 11, 0);
+    expect(t.channel.sent).toEqual([]);
+    const drafts = t.bot.services.db.prepare("SELECT thread_id FROM outbox WHERE state = 'draft' AND feature = 'grading'").all();
+    expect(drafts).toEqual([{ thread_id: TEACHERS }]);
+    expect(scores(w)).toEqual([]);
+    t.bot.services.modes.set("grading", "auto", { kind: "admin-page" }, "test");
+    await until(w, 22, 13, 30);
+    expect(t.channel.sent).toEqual([]);
+  }, 60_000);
+
+  it("a restart sends nothing twice", async () => {
+    w = await markingBot();
+    const { t } = w;
+    t.ai.reply(isRead, read24());
+    await sendPhoto(t, MINH.group, MINH.zaloId, 1);
+    await until(w, 22, 10, 32);
+    await t.restart();
+    w = { ...w, ctx: t.bot.services.plugins.ctxOf("grading") as unknown as Marking["ctx"] };
+    await until(w, 22, 11, 0);
+    expect(pictures(w, TEACHERS)).toHaveLength(1);
+  }, 60_000);
+});
+
+describe("a teacher corrects", () => {
+  const start = async (over = {}): Promise<Marking> => {
+    const m = await markingBot();
+    m.t.ai.reply(isRead, read24(over));
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await until(m, 22, 10, 32);
+    return m;
+  };
+  const reply = (m: Marking, text: string): Promise<void> =>
+    m.t.say(TEACHERS, GV, text, { quote: { msgId: lastPicture(m.t, TEACHERS), senderId: "fake-account" } });
+
+  it("by replying to the picture: changed at once, drawn again in the group, the mark recorded, and it waits to be passed on again", async () => {
+    w = await start({ "2/4": { answer: "went" } });
+    const { t } = w;
+    await sendPhoto(t, MINH.group, GV, 50);
+    expect(latest(w, w.minh)?.state).toBe("returned");
+    await reply(w, "bài 2 câu 4 đúng");
+    await until(w, 22, 10, 35);
+    const said = textsTo(t, TEACHERS);
+    expect(said).toHaveLength(2);
+    expect(said[1]).toContain("Dạ em sửa bài của Đỗ Đức Minh rồi ạ: bài 2 câu 4 đúng, điểm 9 thành 10.");
+    expect(said[1]).toContain("“trang 24 sách Prepare 5 bài 2 câu 4 chấp nhận cả went”");
+    expect(pictures(w, TEACHERS)).toHaveLength(2);
+    expect(latest(w, w.minh)).toMatchObject({ state: "sent", score: 10 });
+    expect(scores(w)).toMatchObject([{ value: 10 }]);
+    // The family keeps hearing nothing new until the new picture is passed on.
+    expect(await ask(w, MINH.group, MINH.zaloId, "Em được mấy điểm ạ?")).not.toContain("10");
+    expect(w.ctx.pack.gradings.disagreements({ since: new Date(0) })).toHaveLength(1);
+  }, 60_000);
+
+  it("by name in the group; talk between teachers changes nothing and gets no answer", async () => {
+    w = await start();
+    const { t } = w;
+    await t.say(TEACHERS, GV, "câu 3 sai");
+    await t.say(TEACHERS, GV, "chị Hoa bảo câu 3 sai");
+    await until(w, 22, 10, 34);
+    expect(textsTo(t, TEACHERS)).toHaveLength(1);
+    expect(latest(w, w.minh)?.score).toBe(10);
+    await t.say(TEACHERS, GV, "Minh bài 1 câu 3 sai, đáp án là ate", { mentions: ["fake-account"] });
+    await until(w, 22, 10, 36);
+    expect(textsTo(t, TEACHERS)[1]).toContain("bài 1 câu 3 sai (đáp án ate), điểm 10 thành 9.");
+  }, 60_000);
+
+  it("says whether a blank exercise was set: left out, or counted as wrong", async () => {
+    const blank = Object.fromEntries([1, 2, 3, 4, 5].map((i) => [`2/${i}`, { answer: "", confidence: 0.99 }]));
+    w = await start(blank);
+    const { t } = w;
+    expect(textsTo(t, TEACHERS)[0]).toContain("10 điểm. Bài 2 bạn để trống cả bài, em chưa tính vì không rõ có giao không");
+    expect(textsTo(t, MINH.group)).toEqual([]);
+    await reply(w, "bài 2 có giao nhé");
+    await until(w, 22, 10, 34);
+    expect(latest(w, w.minh)).toMatchObject({ score: 5, unsure: 0 });
+    await reply(w, "bài 2 không giao");
+    await until(w, 22, 10, 36);
+    expect(latest(w, w.minh)).toMatchObject({ score: 10, unsure: 0 });
+  }, 60_000);
+
+  it("takes work to mark by hand: nobody is reminded of it", async () => {
+    w = await start();
+    const { t } = w;
+    await t.say(TEACHERS, GV, "Bài Minh để chị chấm tay", { mentions: ["fake-account"] });
+    await until(w, 22, 14, 0);
+    expect(latest(w, w.minh)?.state).toBe("held");
+    expect(textsTo(t, TEACHERS).filter((x) => x.includes("chưa thấy chuyển"))).toEqual([]);
+  }, 60_000);
+});

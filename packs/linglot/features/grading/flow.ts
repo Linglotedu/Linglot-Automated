@@ -1,0 +1,249 @@
+import { type Bi, type IncomingEvent } from "@linglot/core";
+import { vnDay } from "../../src/domain/calendar.js";
+import type { Graded, Grading } from "../../src/domain/gradings.js";
+import { formatScore } from "../../src/domain/scoring.js";
+import { addressOf, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
+import { backoff, blankExercises, drawGrading, FEATURE_ID, MAX_ATTEMPTS, modeOf, msgOf, settingsOf, STAFF_ROLES, unreadPages, type Ctx } from "./engine.js";
+import { levelOpen } from "./gate.js";
+import { waitsUntil } from "./questions.js";
+import { givenName, itemsLine, kindName, nameOf, recordScore, workOf } from "./work.js";
+
+/**
+ * From a marked page to the student (BS-1 §8). 30 minutes after the last photo, answer of the student or answer key, the marked
+ * pages go to the class's teacher group with one line, without approval, and the mark is recorded. A teacher passes them on to
+ * the student's private group; Vinh never does. A picture from staff there counts as passed on, and only then may the family
+ * hear the mark. After 2 hours without one, the teachers are reminded once, with the names; `teacher-watch` follows that up.
+ */
+
+const MIN = 60_000;
+const FAMILY_KINDS = new Set(["private", "one_to_one"]);
+
+// --- the words ---------------------------------------------------------------------------------------------------------------
+
+const unsureItems = (g: Grading): Graded[] => {
+  const blank = new Set(blankExercises(g).map((b) => `${b.page ?? ""}|${b.exercise}`));
+  return g.pages.flatMap((p) => (p.page === undefined ? [] : p.items.filter((i) => i.verdict === "unsure" && !blank.has(`${p.page ?? ""}|${i.exercise}`))));
+};
+
+/** What a template needs to say about a marked piece of work. */
+export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
+  const full = nameOf(ctx, g.studentId);
+  const unsure = unsureItems(g);
+  const blank = [...new Set(blankExercises(g).map((b) => b.exercise))].join(", ");
+  const said = g.pages.flatMap((p) => p.items).filter((i) => i.said === true);
+  const unknown = g.pages.filter((p) => p.page === undefined).length;
+  const lost = unreadPages(ctx, g.submissionId);
+  return {
+    name: full,
+    short: givenName(full),
+    classId: g.classId,
+    kind: kindName(workOf(ctx, g).kind),
+    late: g.late,
+    hasScore: g.score !== undefined,
+    noScore: g.score === undefined,
+    score: g.score === undefined ? "" : { vi: formatScore(g.score, "vi"), en: formatScore(g.score, "en") },
+    hasUnsure: unsure.length > 0,
+    unsure: itemsLine(unsure),
+    hasBlank: blank !== "",
+    blank,
+    hasSaid: said.length > 0,
+    said: {
+      vi: said.map((i) => `bài ${i.exercise} câu ${i.item} ${i.answer.trim() === "" ? "bỏ trống" : `là “${i.answer}”`}`).join("; "),
+      en: said.map((i) => `exercise ${i.exercise} item ${i.item}: ${i.answer.trim() === "" ? "left blank" : `“${i.answer}”`}`).join("; "),
+    },
+    hasUnknown: unknown > 0,
+    unknown,
+    hasLost: lost > 0,
+    lost,
+  };
+}
+
+// --- to the teacher group ------------------------------------------------------------------------------------------------------
+
+/**
+ * Draws the marked pages and puts them in the class's teacher group under `text`. The message is remembered, so a reply to it is
+ * about this student. Throws when the pages cannot be drawn. Used for every send of marked pages to teachers.
+ */
+export async function sendMarked(ctx: Ctx, g: Grading, key: string, text: Bi, o: { pages?: number[]; tag?: string } = {}): Promise<ToldTeachers> {
+  const files = await drawGrading(ctx, g);
+  if (files.length === 0) throw new Error(`grading ${g.id}: its pages are gone`);
+  const some = o.pages !== undefined && files.length === g.pages.length ? files.filter((_, i) => o.pages?.includes(i) === true) : files;
+  const told = tellTeachers(ctx, { key, classId: g.classId, text, images: some.length > 0 ? some : files, tag: o.tag ?? false });
+  if (told.ok && !told.send.dropped) rememberPages(ctx, key, g.id);
+  return told;
+}
+
+export function rememberPages(ctx: Ctx, key: string, gradingId: string): void {
+  ctx.db.prepare("INSERT OR IGNORE INTO f_grading_page_msgs (send_key, grading_id, at) VALUES (?, ?, ?)").run(key, gradingId, ctx.clock.now().toISOString());
+}
+
+/** The class has nobody Vinh can write to: the operations group hears it, once a day per class. */
+function nobody(ctx: Ctx, classId: string, reason: Bi): void {
+  ctx.pack.askOperations({ key: `${FEATURE_ID}:nobody:${classId}:${vnDay(ctx.clock.now())}`, feature: FEATURE_ID, classId, text: reason });
+}
+
+/** The marked pages are with the teachers: the mark is recorded, and passing them on is waited for (again, after a correction). */
+export function noteSent(ctx: Ctx, g: Grading): void {
+  closeReturn(ctx, g);
+  recordScore(ctx, ctx.pack.gradings.markSent(g.id));
+}
+
+type DueRow = { submission_id: string; grading_id: string; attempts: number; clock_at: string | null; updated_at: string; last_at: string | null; received_at: string };
+
+/** When the marked pages go: `sendAfterMin` after the last photo, answer or key; not while a question to the student is open. */
+function dueAt(ctx: Ctx, r: DueRow, classId: string): Date {
+  const from = Math.max(...[r.last_at ?? r.received_at, r.clock_at].flatMap((x) => (x === null ? [] : [Date.parse(x)])));
+  const due = from + settingsOf(ctx, classId).sendAfterMin * MIN;
+  return new Date(Math.max(due, waitsUntil(ctx, r.submission_id, classId)?.getTime() ?? 0));
+}
+
+/**
+ * Once a minute, after the marking: every marked piece whose time came goes to its teachers. In trial mode the message is a draft
+ * and the work stays one; so does the work of a level whose eval set has not passed, without any message.
+ */
+export async function sendDue(ctx: Ctx): Promise<void> {
+  const mode = modeOf(ctx);
+  if (mode === "off") return;
+  const now = ctx.clock.now().getTime();
+  const rows = ctx.db
+    .prepare(
+      `SELECT q.submission_id, q.grading_id, q.attempts, q.clock_at, q.updated_at, s.received_at,
+              (SELECT MAX(m.at) FROM f_submissions_media m WHERE m.submission_id = q.submission_id) AS last_at
+       FROM f_grading_queue q JOIN p_linglot_gradings g ON g.id = q.grading_id JOIN p_linglot_submissions s ON s.id = q.submission_id
+       WHERE q.state = 'graded' AND g.state = 'draft' AND NOT EXISTS (SELECT 1 FROM f_grading_kept k WHERE k.grading_id = g.id) ORDER BY q.created_at, q.rowid`,
+    )
+    .all() as DueRow[];
+  for (const r of rows) {
+    const g = ctx.pack.gradings.get(r.grading_id);
+    if (g === undefined || ctx.pack.classes.get(g.classId)?.status !== "active" || dueAt(ctx, r, g.classId).getTime() > now) continue;
+    if (r.attempts > 0 && now - Date.parse(r.updated_at) < backoff(r.attempts)) continue;
+    const keep = (reason: "level" | "shadow"): void => void ctx.db.prepare("INSERT OR IGNORE INTO f_grading_kept (grading_id, reason, at) VALUES (?, ?, ?)").run(g.id, reason, ctx.clock.now().toISOString());
+    if (mode !== "shadow" && !levelOpen(ctx, g.classId)) {
+      keep("level");
+      continue;
+    }
+    const to = ctx.pack.classes.teacherGroupOf(g.classId);
+    if (!to.ok) {
+      nobody(ctx, g.classId, to.reason);
+      continue;
+    }
+    try {
+      const told = await sendMarked(ctx, g, `${FEATURE_ID}:marked:${g.classId}:${g.id}`, ctx.templates.both("marked", markedData(ctx, g)));
+      if (!told.ok) throw new Error(told.reason.en);
+      if (told.send.dropped) throw new Error(`refused: ${told.send.refused ?? "dropped"}`);
+      if (mode === "shadow") keep("shadow");
+      else noteSent(ctx, g);
+    } catch (err) {
+      failed(ctx, r, g, err);
+    }
+  }
+}
+
+/** Tried again later; given up after `MAX_ATTEMPTS`, when the management is told that a teacher has to mark it. */
+function failed(ctx: Ctx, r: DueRow, g: Grading, err: unknown): void {
+  const attempts = r.attempts + 1;
+  ctx.log.warn({ grading: g.id, attempts, err: msgOf(err) }, "marked pages not sent to the teachers");
+  ctx.db
+    .prepare("UPDATE f_grading_queue SET attempts = ?, state = ?, updated_at = ? WHERE submission_id = ?")
+    .run(attempts, attempts >= MAX_ATTEMPTS ? "failed" : "graded", ctx.clock.now().toISOString(), r.submission_id);
+  if (attempts < MAX_ATTEMPTS) return;
+  const name = nameOf(ctx, g.studentId);
+  ctx.pack.alert({
+    level: "warn",
+    key: `grading-not-sent:${g.id}`,
+    titleVi: `Chưa gửi được bài đã chấm của ${name} (${g.classId})`,
+    detailVi: `Vinh đã chấm bài của ${name} lớp ${g.classId} nhưng không gửi được ảnh vào nhóm giáo viên (thử ${attempts} lần), điểm chưa được ghi. Nhờ thầy cô chấm bài này, hoặc báo Tri kiểm tra máy.`,
+    titleEn: `Could not send ${name}'s marked work (${g.classId})`,
+    detailEn: `Vinh marked ${name}'s work in ${g.classId} but could not send the pages to the teacher group (${attempts} tries); the mark is not recorded. Please have the teacher mark it, or ask Tri to check the machine.`,
+  });
+}
+
+/** Work of which no photo could be read, when the student cannot be asked for a new one: the teachers are told, once. */
+export function tellUnread(ctx: Ctx, sub: { id: string; classId: string; studentId: string }): void {
+  const text = ctx.templates.both("unread", { name: nameOf(ctx, sub.studentId), classId: sub.classId });
+  const told = tellTeachers(ctx, { key: `${FEATURE_ID}:unread:${sub.classId}:${sub.id}`, classId: sub.classId, text, tag: ctx.pack.people.route("homework", sub.classId)[0] ?? false });
+  if (!told.ok) nobody(ctx, sub.classId, told.reason);
+}
+
+// --- passed on, or not yet -----------------------------------------------------------------------------------------------------
+
+/** Nothing waits for this work any more: its reminder task is done. */
+export function closeReturn(ctx: Ctx, g: Pick<Grading, "id">): void {
+  const r = ctx.db.prepare("SELECT task_key FROM f_grading_reminded WHERE grading_id = ?").get(g.id) as { task_key: string } | undefined;
+  if (!r) return;
+  ctx.pack.teacherTasks.done(r.task_key);
+  ctx.db.prepare("DELETE FROM f_grading_reminded WHERE grading_id = ?").run(g.id);
+}
+
+/**
+ * A picture from staff in a student's private group: the marked work sent to the teachers before it is passed on. A forwarded
+ * picture arrives as a new one, so any picture counts.
+ */
+export function onStaffPicture(ctx: Ctx, e: IncomingEvent): void {
+  if (modeOf(ctx) === "off" || e.fromSelf === true || !e.attachments.some((a) => a.kind === "photo" || a.kind === "file")) return;
+  const child = ctx.pack.families.childOf(e.threadId);
+  if (!child || !FAMILY_KINDS.has(ctx.directory.group(e.threadId)?.kind ?? "")) return;
+  if (!ctx.pack.people.isStaffOf(e.senderId, child.classId) && !ctx.directory.rolesOf(e.senderId).some((r) => STAFF_ROLES.has(r.role))) return;
+  for (const g of ctx.pack.gradings.waiting(child.classId)) {
+    if (g.studentId !== child.studentId || (g.sentAt?.getTime() ?? Infinity) > e.at.getTime()) continue;
+    const back = ctx.pack.gradings.markReturned(g.id, e.at);
+    recordScore(ctx, back);
+    closeReturn(ctx, back);
+  }
+}
+
+/** Work marked again or taken over by a teacher since the reminder: nobody is asked to pass it on. */
+function closeStale(ctx: Ctx): void {
+  for (const r of ctx.db.prepare("SELECT grading_id FROM f_grading_reminded").all() as { grading_id: string }[]) {
+    if (ctx.pack.gradings.get(r.grading_id)?.state !== "sent") closeReturn(ctx, { id: r.grading_id });
+  }
+}
+
+/**
+ * Once a minute: a class with marked work that nobody passed on for 2 hours gets one reminder naming every student who waits; each
+ * is named in one reminder only, and the next follow-ups are the teacher tasks'. Nothing at night. A student with no confirmed
+ * private group is left out: Vinh cannot see whether they got theirs.
+ */
+export function remindReturns(ctx: Ctx): void {
+  const mode = modeOf(ctx);
+  if (mode === "off" || mode === "shadow") return;
+  closeStale(ctx);
+  const now = ctx.clock.now().getTime();
+  const asked = new Set((ctx.db.prepare("SELECT grading_id FROM f_grading_reminded").all() as { grading_id: string }[]).map((r) => r.grading_id));
+  const byClass = new Map<string, Grading[]>();
+  for (const g of ctx.pack.gradings.waiting()) {
+    if (asked.has(g.id) || ctx.pack.families.familyOf(g.studentId) === undefined || ctx.pack.classes.get(g.classId)?.status !== "active") continue;
+    byClass.set(g.classId, [...(byClass.get(g.classId) ?? []), g]);
+  }
+  for (const [classId, list] of byClass) {
+    const after = settingsOf(ctx, classId).returnReminderAfterMin * MIN;
+    const oldest = list[0];
+    if (oldest === undefined || now - (oldest.sentAt?.getTime() ?? now) < after || teachersQuiet(ctx, classId)) continue;
+    const marker = ctx.pack.people.route("homework", classId)[0];
+    const names = [...new Set(list.map((g) => nameOf(ctx, g.studentId)))].join(", ");
+    const told = tellTeachers(ctx, {
+      key: `${FEATURE_ID}:waiting:${classId}:${oldest.id}:${oldest.sentAt?.toISOString() ?? ""}`,
+      classId,
+      tag: marker ?? false,
+      text: ctx.templates.both("return-reminder", { ...addressOf(ctx, marker), classId, names }),
+    });
+    if (!told.ok) {
+      nobody(ctx, classId, told.reason);
+      continue;
+    }
+    if (told.send.dropped) continue;
+    for (const g of list) {
+      const key = `${FEATURE_ID}:return:${classId}:${g.id}:${g.sentAt?.toISOString() ?? ""}`;
+      const name = nameOf(ctx, g.studentId);
+      ctx.pack.teacherTasks.open({
+        key,
+        classId,
+        text: { vi: `chuyển bài ${kindName(workOf(ctx, g).kind).vi} đã chấm cho ${name} lớp ${classId}`, en: `pass the marked ${kindName(workOf(ctx, g).kind).en} on to ${name} in ${classId}` },
+        outboxId: told.send.id,
+        ...(marker !== undefined ? { personId: marker } : {}),
+      });
+      // One message, several tasks: a heart or a reply from the teacher in the group covers them all.
+      ctx.db.prepare("INSERT OR IGNORE INTO f_grading_reminded (grading_id, task_key, at) VALUES (?, ?, ?)").run(g.id, key, ctx.clock.now().toISOString());
+    }
+  }
+}

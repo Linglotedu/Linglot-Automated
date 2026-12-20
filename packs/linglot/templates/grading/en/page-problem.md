@@ -1,3 +1,3 @@
-I could not read part of the homework just sent:
+{{name}}, {{self}} could not read part of the homework you sent:
 {{#each lines}}- {{this}}
-{{/each}}Please take that part again, clearly, and send it here.
+{{/each}}Please take a clear photo of that part again and send it here.

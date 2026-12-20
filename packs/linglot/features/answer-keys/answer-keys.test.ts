@@ -1,9 +1,11 @@
+import { createCanvas } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { ClassStore, createLinglotPack, type LinglotEvents } from "../../src/index.js";
-import { itemsOfPage } from "./engine.js";
+import { TeacherTasks } from "../../src/domain/teacher-tasks.js";
+import { itemsOfPage, type Ctx } from "./engine.js";
 import { answerKeysMigrations } from "./migrations.js";
 import { answerKeysIntents } from "./intents.js";
 import { bookName, parseTypedKey } from "./parse.js";
@@ -100,7 +102,7 @@ describe("answer-keys: parsing", () => {
   it("drops the politeness after a book's name, and items the page shows without an answer", () => {
     expect(bookName("B2 nhé ạ")).toBe("B2");
     expect(bookName("Prepare 6")).toBe("Prepare 6");
-    expect(itemsOfPage({ page: 3, exercises: [{ exercise: "Bài 1", items: [{ item: "1", answers: ["went "] }, { item: "2", answers: [] }] }] })).toEqual({
+    expect(itemsOfPage({ exercises: [{ exercise: "Bài 1", items: [{ item: "1", answers: ["went "] }, { item: "2", answers: [] }] }] })).toEqual({
       items: [{ exercise: "1", item: "1", answers: ["went"] }],
       unread: ["1/2"],
     });
@@ -218,6 +220,17 @@ describe("answer-keys: adding a key", () => {
     expect(textsTo(t, GV).join("\n")).toContain("Ảnh là trang 24 nhưng anh/chị ghi trang 25");
     expect(rows(t)).toEqual([]);
   });
+
+  it("keeps an item whose answers are only samples as an open question", async () => {
+    const t = await start();
+    await t.say(GV, GV, "đáp án trang 30 bài 2: 1 went, 2 I like it", dm);
+    await t.flush();
+    await t.say(GV, GV, "bài 2 câu 2 là câu mở", dm);
+    await t.flush();
+    await t.say(GV, GV, "ok", dm);
+    await t.flush();
+    expect(keys(t).forPage(BOOK, 30)?.items).toEqual([{ exercise: "2", item: "1", answers: ["went"] }, { exercise: "2", item: "2", answers: ["I like it"], open: true }]);
+  });
 });
 
 describe("answer-keys: fixing a stored key", () => {
@@ -287,42 +300,137 @@ describe("answer-keys: only the books of one's own classes", () => {
   });
 });
 
+const TEACHERS = "g-gv-b2-2";
+/** B2.2's confirmed teacher group and main group. */
+function groups(t: TestBot): void {
+  const d = t.bot.services.directory;
+  const evidence = { source: "person" as const, detail: "test", at: t.clock.now() };
+  for (const [id, kind] of [[TEACHERS, "teachers"], ["g-chinh-b2-2", "main"]] as const) {
+    d.upsertGroup({ zaloId: id, name: id, memberCount: 5 });
+    d.classifyGroup(id, { kind, classId: "B2.2", confidence: 1, evidence });
+  }
+}
+const tasks = (t: TestBot): string[] => new TeacherTasks({ db: t.bot.services.db, clock: t.clock }).openTasks("B2.2").map((x) => x.text.vi);
+/** Minutes on the test clock, each with real time for the job that reads sheets. */
+async function minutes(t: TestBot, n: number): Promise<void> {
+  const busy = (t.bot.services.plugins.ctxOf(FEATURE) as unknown as Ctx).pack.busy;
+  for (let i = 0; i < n; i++) {
+    await t.run(60_000);
+    for (let k = 0; k < 1500 && (k < 3 || busy.has("answer-keys:files")); k++) await new Promise((r) => setTimeout(r, 15));
+    await t.flush();
+  }
+}
+/** A drawn sheet; every sheet is another picture. */
+function sheet(n: number): Buffer {
+  const c = createCanvas(700, 900);
+  const g = c.getContext("2d");
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, 700, 900);
+  g.fillStyle = "#000";
+  for (let i = 0; i < 12; i++) g.fillRect(60, 60 + i * 60, 100 + ((n * 97 + i * 53) % 450), 18);
+  return c.toBuffer("image/jpeg");
+}
+
 describe("answer-keys: asking for what is missing", () => {
-  it("asks the class's GV in one message a day, never twice for the same page", async () => {
+  it("asks in the teacher group the moment pages are set in the main group without a key, once, as a task that closes when the key is there", async () => {
     const t = await start();
-    const ev = bus(t);
-    await ev.emit("key.missing", { classId: "B2.2", bookId: BOOK, page: 24 });
-    await ev.emit("key.missing", { classId: "B2.2", bookId: BOOK, page: 26 });
-    await ev.emit("key.missing", { classId: "B2.3", bookId: BOOK, page: 24 });
-    // Wednesday 08:00: one message to cô Lan with both pages; thầy Nam is not asked for the page already asked.
-    await t.run(22 * 3_600_000);
+    groups(t);
+    await t.say("g-chinh-b2-2", STUDENT, "Workbook trang 60 khó quá");
+    await t.say("g-chinh-b2-2", GV, "Các em làm Workbook trang 24, 26 bài 1 nhé");
+    await t.run(60_000);
     await t.flush();
-    const lan = textsTo(t, GV);
-    expect(lan).toHaveLength(1);
-    expect(lan[0]).toContain("- sách book-b2-sb, trang 24 (lớp B2.2)\n- sách book-b2-sb, trang 26 (lớp B2.2)");
-    expect(textsTo(t, GV2)).toEqual([]);
-    // The same page again: never asked a second time, on any later day.
-    await ev.emit("key.missing", { classId: "B2.2", bookId: BOOK, page: 24 });
+    const asked = t.channel.sent.filter((m) => m.threadId === TEACHERS);
+    expect(asked.map((m) => m.text)).toEqual(["Cô (Thầy) thử ơi, bài Workbook trang 24, 26 lớp B2.2 em chưa có đáp án để chấm. Thầy (cô) chụp trang đáp án gửi vào đây giúp em nhé."]);
+    expect(asked[0]?.mentionIds).toEqual([GV]);
+    expect(tasks(t)).toEqual(["gửi đáp án Workbook trang 24, 26 lớp B2.2"]);
+    await bus(t).emit("key.missing", { classId: "B2.2", bookId: BOOK, page: 24 });
     await t.run(24 * 3_600_000);
-    await t.flush();
-    expect(textsTo(t, GV)).toHaveLength(1);
+    expect(textsTo(t, TEACHERS)).toHaveLength(1);
+    const k = keys(t);
+    k.approve(k.draft({ bookId: BOOK, page: 24, items: [{ exercise: "1", item: "1", answers: ["a"] }], by: GV }).id, GV);
+    await t.run(60_000);
+    expect(tasks(t)).toHaveLength(1);
+    k.approve(k.draft({ bookId: BOOK, page: 26, items: [{ exercise: "1", item: "1", answers: ["a"] }], by: GV }).id, GV);
+    await t.run(60_000);
+    expect(tasks(t)).toEqual([]);
   });
 
-  it("asks once which book a class uses, and stores the GV's answer after “ok”", async () => {
+  it("asks which book a class uses, and stores the answer after “duyệt” in the group", async () => {
     const t = await start("auto", {});
+    groups(t);
     await bus(t).emit("key.missing", { classId: "B2.2" });
-    await t.run(22 * 3_600_000);
+    await t.run(60_000);
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Lớp B2.2 dùng sách nào ạ?");
-    await t.say(GV, GV, "lớp B2.2 dùng sách Prepare 6", dm);
+    expect(textsTo(t, TEACHERS).join("\n")).toContain("Em chưa biết lớp B2.2 đang dùng sách Workbook nào");
+    await t.say(TEACHERS, GV, "lớp B2.2 dùng sách Prepare 6", { mentions: ["fake-account"] });
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Ghi: lớp B2.2 dùng sách Prepare 6?");
-    await t.say(GV, GV, "ok", dm);
+    expect(textsTo(t, TEACHERS).join("\n")).toContain("Ghi: lớp B2.2 dùng sách Prepare 6?");
+    await t.say(TEACHERS, GV, "duyệt");
     await t.flush();
     expect(new ClassBooks({ db: t.bot.services.db, clock: t.clock, configured: () => ({}) }).of("B2.2")).toBe("Prepare 6");
-    await bus(t).emit("key.missing", { classId: "B2.2" });
-    await t.run(24 * 3_600_000);
-    await t.flush();
-    expect(textsTo(t, GV).filter((x) => x.includes("dùng sách nào"))).toHaveLength(1);
+    await t.run(60_000);
+    expect(tasks(t)).toEqual([]);
   });
+});
+
+describe("answer-keys: photos and files", () => {
+  it("reads a photo sent in the teacher group that was asked for it, without a command; “duyệt” there stores it", async () => {
+    const t = await start();
+    groups(t);
+    t.ai.reply(isKeyRead, { exercises: PAGE_24.exercises });
+    t.channel.addMedia("k1", sheet(1), "image/jpeg");
+    // Nobody asked: a photo there is only a photo.
+    await t.say(TEACHERS, GV, "", { msgId: "p0", attachments: [photo(1)] });
+    await minutes(t, 3);
+    expect(t.ai.calls).toEqual([]);
+    await bus(t).emit("key.missing", { classId: "B2.2", bookId: BOOK, page: 24 });
+    await minutes(t, 1);
+    await t.say(TEACHERS, GV, "đáp án đây em", { msgId: "p1", attachments: [photo(1)] });
+    await minutes(t, 3);
+    const said = textsTo(t, TEACHERS).at(-1) ?? "";
+    // The sheet shows no page number: it is the one page that was asked for.
+    expect(said).toContain("Đáp án trang 24, sách book-b2-sb:\nBài 1\n1. went");
+    expect(said).toContain("trả lời “duyệt” thì em lưu");
+    expect(keys(t).forPage(BOOK, 24)).toBeUndefined();
+    await t.say(TEACHERS, GV, "duyệt");
+    await t.flush();
+    expect(keys(t).forPage(BOOK, 24)?.items).toHaveLength(5);
+    expect(textsTo(t, TEACHERS).at(-1)).toContain("em lưu đáp án trang 24 rồi ạ");
+  }, 60_000);
+
+  it("reads a whole key book sent by the management sheet by sheet and asks once: pages by their number, the unit kept, a known page left alone", async () => {
+    const t = await start();
+    t.bot.services.directory.grantRole("bql-1", "bql");
+    const k = keys(t);
+    k.approve(k.draft({ bookId: BOOK, page: 5, items: [{ exercise: "1", item: "1", answers: ["old"] }], by: GV }).id, GV);
+    const ex = (exercise: string, ...answers: string[]) => ({ exercise, items: answers.map((a, i) => ({ item: String(i + 1), answers: [a] })) });
+    const sheets = [
+      { page: 4, unit: "1", exercises: [ex("1", "am", "is")], more: [{ page: 5, unit: "1", exercises: [ex("1", "new")] }] },
+      { page: 6, unit: "2", exercises: [ex("1", "go")] },
+      // No number: it goes on with page 6.
+      { page: null, exercises: [ex("2", "went", "saw")] },
+      { unreadable: true, exercises: [] },
+      { page: 7, unit: "2", exercises: [{ exercise: "1", items: [{ item: "1", answers: ["I like it."], open: true }] }] },
+    ];
+    sheets.forEach((s, i) => t.ai.reply((input) => isKeyRead(input) && t.ai.calls.length === i + 1, s));
+    sheets.forEach((_, i) => t.channel.addMedia(`k${i + 1}`, sheet(i + 1), "image/jpeg"));
+    await t.say("bql-1", "bql-1", "đáp án cả sách B2", { ...dm, msgId: "b1", attachments: sheets.map((_, i) => photo(i + 1)) });
+    await t.flush();
+    expect(textsTo(t, "bql-1")).toEqual([expect.stringContaining("em nhận đáp án sách book-b2-sb rồi ạ")]);
+    await minutes(t, 3);
+    const said = textsTo(t, "bql-1").at(-1) ?? "";
+    expect(said).toContain("Em đọc xong đáp án sách book-b2-sb rồi ạ: 3 trang (4, 6, 7), Unit 1, 2, 6 câu.");
+    expect(said).toContain("Trang 5 có đáp án từ trước, em giữ nguyên bản cũ.");
+    expect(said).toContain("Tờ số 4 em không đọc được");
+    expect(openAsks(t)).toBe(1);
+    await t.say("bql-1", "bql-1", "ok", dm);
+    await t.flush();
+    expect(k.approvedPages(BOOK)).toEqual([4, 5, 6, 7]);
+    expect(k.forPage(BOOK, 5)?.items[0]?.answers).toEqual(["old"]);
+    expect(k.forPage(BOOK, 6)?.items.map((i) => `${i.exercise}/${i.item}`)).toEqual(["1/1", "2/1", "2/2"]);
+    expect(k.forPage(BOOK, 7)?.items[0]?.open).toBe(true);
+    await t.say("bql-1", "bql-1", "xem đáp án trang 6 sách B2", dm);
+    await t.flush();
+    expect(textsTo(t, "bql-1").at(-1)).toContain("Đáp án trang 6 (Unit 2), sách book-b2-sb:");
+  }, 60_000);
 });

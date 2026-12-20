@@ -22,7 +22,7 @@ a label. Families never see a flag.
 - Khi có báo cáo buổi học: đếm buổi vắng của từng học viên trong 4 buổi gần nhất.
 - Khi tuần khóa (Chủ nhật 21:00): thiếu bài, điểm đi xuống, cả tuần không nộp bài, bài cần xem có tự làm không; cờ
   đủ 3 tuần liền ổn thì tự đóng.
-- Khi có điểm của một tuần đã khóa, hoặc giáo viên duyệt lượt bài chấm: xét lại học viên đó.
+- Khi có điểm của một tuần đã khóa, hoặc bài Workbook đã chấm vào nhóm giáo viên: xét lại học viên đó.
 - Tối thứ 2, 18:00 đến 21:30: tin nhắc nhẹ sau tuần không nộp bài (bỏ qua nếu máy tắt cả khung giờ, không gửi muộn).
 
 ## Theo quy định nào

@@ -167,4 +167,50 @@ CREATE TABLE f_grading_gate_told (
 );
 `,
   },
+  {
+    owner: "grading",
+    id: "005_flow",
+    sql: `
+-- When the 30 minutes of a piece of work were started again by something other than a photo: a key came, the student answered.
+ALTER TABLE f_grading_queue ADD COLUMN clock_at TEXT;
+
+-- The one question a student was asked about a piece of work: the answers read unclearly (items_json, what they said in
+-- answers_json) or a photo that could not be read (photo 1). closed_at: every answer came.
+CREATE TABLE f_grading_questions (
+  submission_id TEXT PRIMARY KEY,
+  thread_id     TEXT NOT NULL,
+  photo         INTEGER NOT NULL DEFAULT 0,
+  items_json    TEXT NOT NULL DEFAULT '[]',
+  answers_json  TEXT NOT NULL DEFAULT '[]',
+  send_key      TEXT NOT NULL,
+  asked_at      TEXT NOT NULL,
+  closed_at     TEXT
+);
+CREATE INDEX f_grading_questions_thread ON f_grading_questions (thread_id, closed_at);
+
+-- What the model said about an answer to an open question, kept so it is asked once per answer and set of samples.
+CREATE TABLE f_grading_judged (
+  samples TEXT NOT NULL,
+  answer  TEXT NOT NULL,
+  verdict TEXT NOT NULL,
+  at      TEXT NOT NULL,
+  PRIMARY KEY (samples, answer)
+);
+
+-- Marked work that stays a draft for good: made while its level had not passed the eval set, or while the feature was in
+-- trial mode (reason 'level' or 'shadow').
+CREATE TABLE f_grading_kept (
+  grading_id TEXT PRIMARY KEY,
+  reason     TEXT NOT NULL,
+  at         TEXT NOT NULL
+);
+
+-- Marked work the teachers were reminded to pass on, and the teacher task opened for it.
+CREATE TABLE f_grading_reminded (
+  grading_id TEXT PRIMARY KEY,
+  task_key   TEXT NOT NULL,
+  at         TEXT NOT NULL
+);
+`,
+  },
 ];
