@@ -1,4 +1,4 @@
-import type { AiClient, Bi, FeatureCtx, ToneAudience } from "@linglot/core";
+import type { AiClient, Bi, FeatureCtx } from "@linglot/core";
 import { audienceFor, type Note } from "../domain/notes.js";
 import type { LinglotServices } from "../services.js";
 
@@ -6,7 +6,7 @@ import type { LinglotServices } from "../services.js";
  * Answers from the notes the management taught Vinh (Phase 4 plan, Task 6; feature architecture §6.6). The notes that may
  * answer (scope, audience, not expired, not forgotten: `NoteStore.inScope`) go to the fast tier as numbered options plus
  * "none" (`prompts/note-match.v1.md`); only a pick of `NOTE_MIN_CONFIDENCE` or more is used. The model only picks: the
- * answer is the note's own text, phrased for a family by the composer and checked against it.
+ * answer is the note's own text.
  */
 
 /** The prompt file (`prompts/note-match.v1.md`) the fast tier reads. */
@@ -61,13 +61,12 @@ export function familyNotes(ctx: FeatureCtx<LinglotServices>, classId: string, a
 }
 
 /**
- * A family's question answered from a note of its class (scope, audience, expiry), written by the composer from the note's
- * text and checked against it (the template quoting the note otherwise). Undefined when no note answers: the caller hands
+ * A family's question answered from a note of its class (scope, audience, expiry), quoting the note. Undefined when no note answers: the caller hands
  * the question to a person, as before.
  */
 export async function familyAnswerFromNotes(
   ctx: FeatureCtx<LinglotServices>,
-  o: { question: string; classId: string; audience: ToneAudience; zaloId?: string; feature: string },
+  o: { question: string; classId: string; feature: string },
 ): Promise<{ note: Note; reply: Bi } | undefined> {
   // Switching knowledge-notes off stops every answer from a note at once.
   if (ctx.pack.modeOf(NOTES_FEATURE) === "off") return undefined;
@@ -75,17 +74,9 @@ export async function familyAnswerFromNotes(
   if (notes.length === 0) return undefined;
   const note = await matchNote(ctx.ai, o.question, notes, o.feature, ctx.log);
   if (!note) return undefined;
-  const template: Bi = {
+  const reply: Bi = {
     vi: `Dạ {{me}} gửi {{you}} thông tin của trung tâm: “${note.text}” ạ.`,
     en: `Here is what the centre has told us: “${note.text}”.`,
   };
-  const reply = await ctx.pack.conversation.compose({
-    facts: { classId: o.classId, centreNote: note.text },
-    audience: o.audience,
-    template,
-    feature: o.feature,
-    question: o.question,
-    ...(o.zaloId !== undefined ? { zaloId: o.zaloId } : {}),
-  });
   return { note, reply };
 }

@@ -109,7 +109,7 @@ function grade(t: TestBot, o: { studentId: string; classId: string; items: Grade
  * Lê An (all right) and Nguyễn Văn Minh; B1.7: Phạm Hà (all right). The week's gradings are drafts.
  */
 async function start(o: { mode?: Mode; at?: Date } = {}): Promise<World> {
-  tb = await createTestBot({ pack: createLinglotPack(), start: o.at ?? vnDate(2026, 12, 27, 7, 55), enabled: [FEATURE], modes: { [FEATURE]: o.mode ?? "confirm" }, heartbeatMs: 3_600_000 });
+  tb = await createTestBot({ bilingual: true, pack: createLinglotPack(), start: o.at ?? vnDate(2026, 12, 27, 7, 55), enabled: [FEATURE], modes: { [FEATURE]: o.mode ?? "confirm" }, heartbeatMs: 3_600_000 });
   const t = tb;
   const d = t.bot.services.directory;
   const classes = new ClassStore({ db: db(t), clock: t.clock, directory: d, emit: () => {} });
@@ -228,6 +228,7 @@ describe("grading review: the batch for the GV", () => {
     expect(batchState(t, B22)).toBe("open");
     expect(textsTo(t, GV).join("\n")).toContain("Còn 1 câu");
     await dm(t, `${askFor(t, "lớp B2.2")} ok hết`);
+    await t.run(60_000); // the note beside the code is read by the next minute's tick
     await quiet(t);
     expect(batchState(t, B22)).toBe("approved");
     expect(gradingOf(t, w.minh)).toMatchObject({ state: "approved", score: 5 });
@@ -277,6 +278,7 @@ describe("grading review: the batch for the GV", () => {
     // Phạm Hà has no confirmed family group (Task 8): the new score is recorded, nothing is sent.
     expect(readBack?.text_vi).toContain("Phạm Hà: bài 1 câu 2 → sai, điểm 10 → 7,5 (bài đã duyệt nhưng chưa có nhóm gia đình đã xác nhận");
     await dm(t, `${readBack?.code ?? ""} ok`);
+    await t.run(60_000);
     await quiet(t);
     expect(gradingOf(t, w.ha)).toMatchObject({ state: "approved", score: 7.5 });
     expect(ctxOf(t).pack.scores.forWeek(B17, WEEK).find((x) => x.studentId === w.ha)?.value).toBe(7.5);

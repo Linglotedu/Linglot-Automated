@@ -30,6 +30,7 @@ type Options = { mode?: Mode; noStaffGroup?: boolean };
 /** Monday 21/12/2026, 10:00. The meeting day is Tuesday 22/12 at 21:30. */
 async function start(o: Options = {}): Promise<TestBot> {
   tb = await createTestBot({
+    bilingual: true,
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 21, 10, 0),
     enabled: [FEATURE],

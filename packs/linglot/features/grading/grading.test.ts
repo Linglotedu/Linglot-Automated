@@ -419,7 +419,7 @@ describe("grading: the comment and the marks (Task 6)", () => {
     expect(call?.tier).toBe("writer");
     // Only the grading facts: the score, the wrong item, the exercises; no name, no right item.
     const facts = JSON.parse((call?.input.text ?? "").replace(/^FACTS:\n/u, "")) as Record<string, unknown>;
-    expect(facts).toEqual({ score: 9.5, perfect: false, wrong: [{ exercise: "2", item: "9", answer: "went", key: "b9" }], exercises: ["1", "2"], voice: "teacher", title: "cô" });
+    expect(facts).toEqual({ score: 9.5, perfect: false, wrong: [{ exercise: "2", item: "9", answer: "went", key: "b9" }], exercises: ["1", "2"], voice: "persona", title: "thầy" });
     expect(call?.input.text).not.toContain("Minh");
   });
 
@@ -430,7 +430,7 @@ describe("grading: the comment and the marks (Task 6)", () => {
     t.ai.reply(isComment, { vi: "Em xem lại bài 1 câu 4 nhé.", en: "Look again at exercise 1, item 4." });
     const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
     await minutes(t, 2);
-    expect(gradings(t).forSubmission(id)?.comment).toEqual({ vi: "Điểm: 9,5. Em xem lại các câu cô đánh dấu nhé.", en: "Score: 9.5. Please look again at the items your teacher marked." });
+    expect(gradings(t).forSubmission(id)?.comment).toEqual({ vi: "Điểm: 9,5. Em xem lại các câu thầy đánh dấu nhé.", en: "Score: 9.5. Please look again at the items your teacher marked." });
   });
 
   it("draws the review copy with ? and the return copy without, from the stored page", async () => {

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
 import { ClassStore, createLinglotPack, DigestReads, Families, StudentStore, type LinglotEvents } from "../../src/index.js";
 import { needsAnswer } from "./engine.js";
@@ -362,7 +362,7 @@ describe("the parent-response watch (§4.7)", () => {
   it("does not hand off again a family notice Vinh already answered and passed to the GV", async () => {
     const { t } = await start();
     const dispute = "Cháu nộp bài rồi mà sao vẫn báo thiếu ạ?";
-    t.ai.reply((input) => (input.text ?? "") === dispute, { kind: "action", addressed: true, action: "family.notice", args: { kind: "dispute", text: dispute }, confidence: 0.95, reason: "test" });
+    t.ai.reply(hears(/van bao thieu/), calls("family.notice", { kind: "dispute", text: dispute }));
     await t.say(PG, PARENT, dispute);
     await t.run(15 * MIN);
     await t.flush();

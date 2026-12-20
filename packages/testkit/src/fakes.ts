@@ -4,3 +4,4 @@
 export * from "./fake-clock.js";
 export * from "./fake-channel.js";
 export * from "./fake-ai.js";
+export * from "./turns.js";

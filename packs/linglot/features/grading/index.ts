@@ -61,8 +61,8 @@ export const grading = defineFeature({
       "gate.evalItems": { labelVi: "Chấm thử theo trình độ: phần câu khớp tối thiểu của bộ chấm thử (0.95 = 95 %)", labelEn: "Level trial: least share of items the eval set must agree on (0.95 = 95 %)", edit: "confirm" },
       "gate.evalPages": { labelVi: "Chấm thử theo trình độ: số trang tối thiểu của bộ chấm thử", labelEn: "Level trial: least number of eval-set pages", edit: "confirm" },
       commentVoice: {
-        labelVi: "Giọng nhận xét trên bài: của giáo viên (cô/em) hay của Vinh",
-        labelEn: "Voice of the comment on the work: the teacher's or Vinh's",
+        labelVi: "Giọng nhận xét trên bài: của Vinh (thầy/em) hay của giáo viên lớp (cô/em)",
+        labelEn: "Voice of the comment on the work: Vinh's or the class teacher's",
         edit: "page",
         optionsVi: { teacher: "Giáo viên", persona: "Vinh" },
         optionsEn: { teacher: "Teacher", persona: "Vinh" },

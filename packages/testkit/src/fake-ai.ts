@@ -2,6 +2,7 @@ import type { z } from "zod";
 import type { AiCallOpts, AiClient, AiInput, AiSpend, Tier } from "@linglot/core";
 
 type Matcher = RegExp | ((input: AiInput) => boolean);
+/** `out` as a function reads the input too (a conversation turn answers differently once its tool has run). */
 type Rule = { match: Matcher; out: unknown };
 
 export type FakeAiCall = { method: "extract" | "write" | "classify"; input: AiInput; tier: Tier };
@@ -80,6 +81,6 @@ export class FakeAi implements AiClient {
     if (this.failure) throw this.failure;
     const rule = this.rules.find((r) => (typeof r.match === "function" ? r.match(input) : r.match.test(input.text ?? "")));
     if (!rule) throw new Error(`FakeAi: no reply set up for ${method} "${input.text ?? ""}"`);
-    return rule.out;
+    return typeof rule.out === "function" ? (rule.out as (i: AiInput) => unknown)(input) : rule.out;
   }
 }

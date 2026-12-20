@@ -1,0 +1,32 @@
+import { vnParts } from "@linglot/core";
+import type { LinglotServices } from "../services.js";
+
+/**
+ * What Vinh may say about the class data he holds (the truthful sheet, core conversation/capabilities.ts): counted from
+ * the tables each time, so "chưa có lịch học" stops by itself the day someone enters a timetable.
+ */
+export function conversationState(s: LinglotServices, now: Date): string[] {
+  const p = vnParts(now);
+  const today = `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
+  const classes = s.classes.list({ status: "active" });
+  const timed = classes.filter((c) => s.classes.slotsOn(c.id, today).length > 0);
+  const taught = classes.filter((c) => c.gvId !== undefined);
+  const students = s.students.classes();
+  const withStudents = new Set(students);
+  const keys = s.keys.count();
+  const names = (ids: string[]): string => (ids.length <= 8 ? ids.join(", ") : `${ids.slice(0, 8).join(", ")} và ${ids.length - 8} lớp nữa`);
+  return [
+    ...(classes.length === 0
+      ? ["CHƯA CÓ DỮ LIỆU LỚP: chưa ai nhập lớp, lịch học, giáo viên, bảng tính. Vì vậy chưa biết lớp nào học hôm nay, ai dạy, ai thiếu bài. Cần quản lý cho biết mỗi lớp học thứ mấy, mấy giờ, ai dạy và link bảng tính."]
+      : [
+          `Đã nhập ${classes.length} lớp: ${names(classes.map((c) => c.id))}.`,
+          timed.length === classes.length ? "Lớp nào cũng đã có lịch học." : timed.length === 0 ? "CHƯA lớp nào có lịch học nên chưa biết hôm nay lớp nào học." : `Chưa có lịch học: ${names(classes.filter((c) => !timed.includes(c)).map((c) => c.id))}.`,
+          ...(taught.length < classes.length ? [`Chưa biết giáo viên chính: ${names(classes.filter((c) => !taught.includes(c)).map((c) => c.id))}.`] : []),
+        ]),
+    withStudents.size === 0 ? "Chưa có danh sách học viên của lớp nào." : `Đã có danh sách học viên của ${withStudents.size} lớp.`,
+    keys === 0
+      ? "Chấm bài: chưa có đáp án nào được đưa vào. Chấm thử một ảnh ngay trong lúc trò chuyện thì được (xem ảnh, nói câu nào sai), nhưng không ghi điểm; chấm chính thức cần giáo viên gửi đáp án và duyệt."
+      : `Chấm bài: đã có đáp án của ${keys} trang sách. Chấm chính thức vẫn cần giáo viên duyệt trước khi trả; chấm thử ảnh lúc trò chuyện thì không ghi điểm.`,
+    ...(s.settings.effective<{ broadcastTargets?: string }>("control-room").broadcastTargets === "test-only" ? ["Giai đoạn thử: thông báo chỉ gửi được vào nhóm thử nghiệm, chưa gửi vào nhóm lớp."] : []),
+  ];
+}

@@ -1,33 +1,11 @@
-import { z } from "zod";
-import { foldVi, toneFor, type AiClient, type Bi, type PersonaSettings, type ToneAudience } from "@linglot/core";
+import { foldVi, type FamilyCheckInput } from "@linglot/core";
 
-/** The prompt file (`prompts/compose.v1.md`) the writer tier reads. */
-export const COMPOSE_PROMPT = "compose";
-/** A composed reply longer than this is not used (a family reply is a few lines). */
-const MAX_REPLY = 1200;
-
-const replySchema = z.object({ vi: z.string().min(1).max(MAX_REPLY), en: z.string().min(1).max(MAX_REPLY) });
-
-export type ComposeInput = {
-  /** What a tool returned: the only things the reply may state. */
-  facts: Record<string, unknown>;
-  /** Who reads the reply (decides the tone and the forms of address). */
-  audience: ToneAudience;
-  /** The person's question, when known: context for the wording only, never a source of facts. */
-  question?: string;
-  /** The same answer rendered from the same facts by a template: the reply when the writer is off, fails or invents. */
-  template: Bi;
-  /** The feature the AI call is booked to. */
-  feature: string;
-  /** The reader's Zalo id, for a staff member's own title. */
-  zaloId?: string;
-};
-
-export type ComposerDeps = {
-  ai: Pick<AiClient, "extract">;
-  persona: () => PersonaSettings;
-  log?: { warn(obj: Record<string, unknown>, msg?: string): void };
-};
+/**
+ * The check of what Vinh says to a family (conversation/turn.ts calls it): when a tool answered, every number, date, time,
+ * class, link and name, every status of a piece of work and every promise must be in what the tool returned; when none
+ * did (a hint for homework, a thank-you), he may not state any of the centre's facts at all, also not one the family claims. The check, not the prompt,
+ * is the guarantee against an invented fact: a reply that fails it is written again once, then the tool's plain answer is sent.
+ */
 
 // --- the fact check --------------------------------------------------------------------------------------------------------
 
@@ -63,7 +41,7 @@ const SENTENCE_START = new Set([
   "chua", "dang", "se", "neu", "khi", "sau", "truoc", "toi", "chieu", "trua", "ngay", "diem", "ket", "qua", "cam", "on",
   "chuc", "xin", "nhom", "theo", "trong", "ve", "luc", "buoi", "lich", "ke", "thong", "nop", "muon", "roi", "moi", "cung",
   "van", "nhung", "va", "de", "cho", "voi", "den", "het", "khong", "duoc", "nho", "nhac", "gui", "tra", "hoi", "xem", "lam",
-  "rat", "vo", "tom", "kiem", "huong", "file", "lieu",
+  "rat", "vay", "vo", "tom", "kiem", "huong", "file", "lieu",
   // English
   "the", "this", "that", "these", "those", "your", "you", "he", "she", "they", "it", "we", "there", "here", "last", "next",
   "week", "homework", "class", "score", "scores", "thank", "thanks", "please", "hello", "hi", "yes", "no", "so", "not",
@@ -111,9 +89,9 @@ function tokens(text: string): Omit<Corpus, "raw" | "words"> & { urls: string[];
   return { urls, names, classes, dates, times, weekdays, numbers, rest: t };
 }
 
-/** What the reply may draw on: the facts, the template rendered from them, and the persona's own name. */
-function corpusOf(facts: unknown, template: Bi, persona: PersonaSettings): Corpus {
-  const raw = [JSON.stringify(facts), template.vi, template.en, persona.name].join("\n");
+/** What the reply may draw on: the facts, the tool's plain answer made from them, and his own name. */
+function corpusOf(facts: unknown, said: string, self: string): Corpus {
+  const raw = [JSON.stringify(facts), said, self].join("\n");
   const t = tokens(raw);
   const folded = foldVi(raw);
   // Every number anywhere in the corpus (also those inside its dates and times) may be written on its own.
@@ -241,13 +219,13 @@ function statusUngrounded(reply: string, facts: unknown, corpusFolded: string): 
   return undefined;
 }
 
-/** A promise or a permission in the reply that the facts and the template do not already state, or undefined. */
 /** True when `phrase` (folded) appears in `corpusFolded` as whole words, not inside a longer word ("hua" is not in "chua"). */
 function hasWords(corpusFolded: string, phrase: string): boolean {
   const escaped = phrase.trim().replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/\s+/gu, "\\s+");
   return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(corpusFolded);
 }
 
+/** A promise or a permission in the reply that the facts and the plain answer do not already state, or undefined. */
 function promiseUngrounded(reply: string, corpusFolded: string): string | undefined {
   for (const m of ` ${foldVi(reply)} `.matchAll(PROMISE_RE)) if (!hasWords(corpusFolded, m[0])) return `promise ${m[0]}`;
   return undefined;
@@ -255,12 +233,12 @@ function promiseUngrounded(reply: string, corpusFolded: string): string | undefi
 
 /**
  * Why `reply` states something the facts do not hold, or undefined when every number, date, time, weekday, class, link and
- * capitalised word (a person's name) in it appears in the facts or the template (compared folded), every status it gives a
+ * capitalised word (a person's name) in it appears in the facts or the plain answer (compared folded), every status it gives a
  * piece of work (handed in, missing, late, extended) is the status the facts give it, and it promises or allows nothing the
- * facts do not. Strict on purpose: a false alarm only means the template is used.
+ * facts do not. Strict on purpose: a false alarm only means the plain answer is sent.
  */
-export function ungrounded(reply: string, facts: unknown, template: Bi, persona: PersonaSettings): string | undefined {
-  const c = corpusOf(facts, template, persona);
+export function ungrounded(reply: string, facts: unknown, said: string, self: string): string | undefined {
+  const c = corpusOf(facts, said, self);
   const r = tokens(reply);
   for (const u of r.urls) if (!c.raw.includes(u)) return `link ${u}`;
   for (const x of r.classes) if (!c.classes.has(x)) return `class ${x}`;
@@ -276,42 +254,46 @@ export function ungrounded(reply: string, facts: unknown, template: Bi, persona:
   return statusUngrounded(reply, facts, folded) ?? promiseUngrounded(reply, folded);
 }
 
-// --- the composer ----------------------------------------------------------------------------------------------------------
+// --- a reply no tool answered -----------------------------------------------------------------------------------------------
+
+/** The centre's facts he may only state from a tool (folded): a weekday or an hour, money, a score, a status, a promise. */
+const CENTRE_FACTS: [string, RegExp][] = [
+  ["ngày trong tuần", /(?<!\b(?:cau|bai|tu|doan|phan|y|lan|cho) )\b(?:thu (?:[2-7]|hai|ba|tu|nam|sau|bay)|chu nhat)\b/gu],
+  ["giờ", /\b\d{1,2}\s*(?:h|gio)(?:\s*\d{2})?\b|\b\d{1,2}:\d{2}\b/gu],
+  ["ngày", /\b\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\b/gu],
+  ["tiền", /\b\d[\d.,]*\s*(?:k|d|dong|vnd|nghin|ngan|tram|trieu)\b/gu],
+  ["điểm", /\b\d{1,2}(?:[.,]\d)?\s*(?:diem\b|\/\s*10\b)|\bduoc \d{1,2}(?:[.,]\d)? diem\b/gu],
+  ["lớp", CLASS_RE],
+  ["tình trạng bài", /\b(?:da nop|chua nop|con thieu|nop muon|nop du|da cham|chua cham)\b/gu],
+  ["lời hứa", /\b(?:cho phep|gia han|hoan tien|mien phi|giam hoc phi|hoc phi|duoc nghi|khong can nop|hua|doi lop|chuyen lop)\b/gu],
+];
+
+/** "chị nói là …", "you said …": the words that follow are theirs, not the centre's. */
+const THEIR_WORDS = /\b(?:chi|anh|con|em|me|bo|co|chu|bac|minh)(?: co| vua| da)? (?:noi|nhan|hoi|viet|ke)(?: la| rang)?\b|\byou (?:said|asked|wrote|mentioned)\b/u;
+/** Agreeing turns a repeated claim into the centre's own word ("đúng như chị nói", "vâng, …"). */
+const AGREES = /\b(?:dung|chinh xac|tat nhien|duoc a|ok|yes|right|of course)\b/u;
 
 /**
- * Writes a reply to a family from a tool's facts (scenarios §0.4, §11.6; plan decision 8). The writer tier phrases it in the
- * reader's tone (`toneFor`) from the facts as JSON; then the check: every number, date, time, class, link and name in the
- * reply must appear in the facts, every status it gives a piece of work (handed in, missing, late, extended) must be the
- * one the facts give it, and it may promise or allow nothing the facts do not. Otherwise, and whenever the AI is off, over budget or fails, the template rendered from
- * the same facts is the reply. The check, not the prompt, is the guarantee against an invented fact.
+ * Why a reply that no tool answered states a fact of the centre, or undefined. What a family says is no source: "cô hứa cho
+ * con nộp muộn rồi mà" must not come back confirmed. Their words may only be repeated as theirs, in quotes or after
+ * "chị nói là", in a sentence that does not agree with them.
  */
-export class Composer {
-  constructor(private readonly d: ComposerDeps) {}
-
-  async compose(input: ComposeInput): Promise<Bi> {
-    const persona = this.d.persona();
-    const system = [
-      toneFor(input.audience, persona, input.zaloId),
-      "Write the reply in Vietnamese (vi) and in English (en), saying the same thing in both.",
-    ].join("\n");
-    const text = [
-      `FACTS:\n${JSON.stringify(input.facts, null, 2)}`,
-      `TEMPLATE REPLY (vi):\n${input.template.vi}`,
-      ...(input.question !== undefined && input.question.trim() !== "" ? [`QUESTION (context only, not a source of facts):\n${input.question}`] : []),
-    ].join("\n\n");
-    let out: Bi;
-    try {
-      out = await this.d.ai.extract(replySchema, { text, system }, { tier: "writer", feature: input.feature, prompt: COMPOSE_PROMPT });
-    } catch (err) {
-      this.d.log?.warn({ feature: input.feature, err: err instanceof Error ? err.message : String(err) }, "composer: writer unavailable, template used");
-      return input.template;
+export function unsupported(reply: string, heard: string): string | undefined {
+  const theirs = foldVi(heard);
+  for (const sentence of reply.split(/(?<=[.!?…])\s+|\n+/u)) {
+    const text = foldVi(sentence);
+    for (const [what, re] of CENTRE_FACTS) {
+      for (const m of text.matchAll(re)) {
+        const before = text.slice(0, m.index);
+        const attributed = THEIR_WORDS.test(before) || /[“"][^”"]*$/u.test(before);
+        if (!(attributed && !AGREES.test(text) && hasWords(theirs, m[0]))) return `${what} "${m[0].trim()}"`;
+      }
     }
-    const reply = { vi: out.vi.normalize("NFC").trim(), en: out.en.normalize("NFC").trim() };
-    const why = ungrounded(reply.vi, input.facts, input.template, persona) ?? ungrounded(reply.en, input.facts, input.template, persona);
-    if (why !== undefined) {
-      this.d.log?.warn({ feature: input.feature, why }, "composer: reply states something not in the facts, template used");
-      return input.template;
-    }
-    return reply;
   }
+  return undefined;
+}
+
+/** The pack's `conversation.checkFamilyReply`. */
+export function checkFamilyReply(i: FamilyCheckInput): string | undefined {
+  return i.facts === undefined ? unsupported(i.reply, i.heard) : ungrounded(i.reply, i.facts, i.said, i.self);
 }

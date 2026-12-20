@@ -1,7 +1,7 @@
-import { isoWeekVn, vnDate, vnParts, type AiInput, type AttachmentRef, type VnWeekday } from "@linglot/core";
+import { isoWeekVn, vnDate, vnParts, type AttachmentRef, type VnWeekday } from "@linglot/core";
 import { ClassStore, createLinglotPack, SessionCalendar, StudentStore, WeekStore } from "@linglot/pack-linglot";
 import { checkSends } from "@linglot/testkit/simulate";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, silent, type TestBot } from "@linglot/testkit/test-bot";
 import { PINNED_LIMITS } from "./phase0-week.js";
 
 /*
@@ -132,13 +132,11 @@ export async function runPhase2Month(o: { weeks?: number; assetsRoot?: string } 
     d.grantRole(BQL, "bql");
     // The fast tier, scripted the way a real model answers these lines; anything else is "nothing for me". The writer's
     // replies fail their check, so every family answer is the plain template written from the facts.
-    const says = (re: RegExp) => (input: AiInput): boolean => !(input.text ?? "").startsWith("FACTS:") && re.test(folded(input.text ?? ""));
-    const pick = (action: string, args: Record<string, unknown> = {}) => ({ kind: "action", addressed: true, action, args, confidence: 0.95, reason: "simulation" });
     tb.ai
-      .reply(says(/mat mang/u), pick("family.notice", { kind: "excuse", text: EXCUSE }))
-      .reply(says(/nop bai roi ma sao van bao thieu/u), pick("family.notice", { kind: "dispute", text: DISPUTE }))
-      .reply(says(/con thieu bai gi/u), pick("homework.status"))
-      .reply(() => true, { kind: "none", addressed: false, confidence: 0.9, reason: "simulation" });
+      .reply(hears(/mat mang/u), calls("family.notice", { kind: "excuse", text: EXCUSE }))
+      .reply(hears(/nop bai roi ma sao van bao thieu/u), calls("family.notice", { kind: "dispute", text: DISPUTE }))
+      .reply(hears(/con thieu bai gi/u), calls("homework.status"))
+      .reply(() => true, silent);
 
     // --- setup: three classes, their main groups, three students each with a confirmed family group -------------------------
     const classes = new ClassStore({ db, clock: tb.clock, directory: d, emit: () => {} });

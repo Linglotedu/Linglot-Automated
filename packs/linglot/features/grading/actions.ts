@@ -7,7 +7,7 @@ import type { Grading } from "../../src/domain/gradings.js";
 import { resolveName } from "../../src/matching.js";
 import { APPLY_ACTION, applyArgs, applyOps, applyText, boundGrading, classesFor, correctRequest, mayAct, maySee, oneRequest, quietPlace, type ApplyArgs, type Who } from "./corrections.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
-import { audienceOf, mineAnswer, tellGvUnsent } from "./family.js";
+import { mineAnswer, tellGvUnsent } from "./family.js";
 import { accuracyLines, draftingReason, isSilent } from "./gate.js";
 import { approveNow, BATCH_ACTION, nameOf, roundsOf, sendPages, waitingLine, weekSpan } from "./review.js";
 
@@ -463,9 +463,9 @@ const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"])
 /**
  * `grading.mine`: a student or parent asks, in the family's own group, about the child's graded work. The child comes from
  * the group a person confirmed (`families.childOf`), never from the words, so one family never reads another child's work.
- * The reply is written from the grading's facts by the composer (checked against them; the template otherwise).
+ * The facts go beside the plain answer: the conversation says it in its own words, checked against them.
  */
-async function mineRun(actx: ActionCtx, a: MineArgs): Promise<ActionResult> {
+function mineRun(actx: ActionCtx, a: MineArgs): ActionResult {
   const ctx = needCtx(actx);
   const r = actx.requester;
   if (r.kind !== "person") return {};
@@ -477,15 +477,7 @@ async function mineRun(actx: ActionCtx, a: MineArgs): Promise<ActionResult> {
   const answer = mineAnswer(ctx, child, { ...(a.question !== undefined ? { question: a.question } : {}), ...(a.item !== undefined ? { item: a.item } : {}), ...(a.week !== undefined ? { week: a.week } : {}) });
   if (answer.unsent) tellGvUnsent(ctx, answer.unsent);
   const template = ctx.templates.both(answer.template, answer.data);
-  const b = await ctx.pack.conversation.compose({
-    facts: answer.facts,
-    audience: audienceOf(ctx, r.threadId, r.zaloId),
-    template,
-    feature: FEATURE_ID,
-    zaloId: r.zaloId,
-    ...(a.question !== undefined ? { question: a.question } : {}),
-  });
-  return biMessage(b);
+  return { ...biMessage(template), data: answer.facts };
 }
 
 export const mineAction = defineAction({
@@ -506,7 +498,7 @@ export const mineAction = defineAction({
   ],
   args: mineArgs,
   idempotencyKey: (a) => a.nonce,
-  run: mineRun,
+  run: (actx, a) => Promise.resolve(mineRun(actx, a)),
 });
 
 export const gradingActions: AnyActionDef[] = [batchAction, applyAction, approveAction, correctAction, commentAction, holdAction, regradeAction, showAction, statusAction, accuracyAction, mineAction];

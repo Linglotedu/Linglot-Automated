@@ -8,6 +8,7 @@ import { compose, FakeLauncherLink, type Bot } from "@linglot/runtime";
 import { echoPack } from "./echo-pack.js";
 
 export { echoFeature, echoPack } from "./echo-pack.js";
+export * from "./turns.js";
 import { FakeAi } from "./fake-ai.js";
 import { FakeChannel } from "./fake-channel.js";
 import { FakeClock } from "./fake-clock.js";
@@ -25,12 +26,16 @@ export type TestBotOptions = {
   machine?: Partial<MachineConfig>;
   /** Setting overrides applied after the first start, as "<scope>.<path>" (e.g. "outbox.dailyCap") to a value. */
   settings?: Record<string, unknown>;
+  /** Internal threads read both languages (settings `language.control` and `language.staff`), for tests that check both texts. */
+  bilingual?: boolean;
   /** Secrets stored on the (development) host before the bot starts, e.g. a made-up AI key so the hourly AI check runs. */
   secrets?: Record<string, string>;
   /** Heartbeat interval. Default: the bot's own (30 s). A simulated week sets it longer: every beat writes a file. */
   heartbeatMs?: number;
   /** Folder with the core's `migrations/` and `templates/`. Default: packages/core of this checkout. */
   assetsRoot?: string;
+  /** Called with the new data folder before the bot is built (the command `talk` copies a database into it). */
+  prepare?: (dir: string) => Promise<void>;
 };
 
 export type TestBot = {
@@ -83,6 +88,7 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
     });
 
   try {
+    await o.prepare?.(dir);
     for (const [name, value] of Object.entries(o.secrets ?? {})) await hostOf().secrets.set(name, value);
   } catch (err) {
     rmSync(dir, { recursive: true, force: true });
@@ -93,11 +99,11 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
   try {
     const s = current.services;
     for (const g of [machine.controlGroupId, machine.testGroupId]) {
-      if (g !== undefined) s.directory.upsertGroup({ zaloId: g, name: g === machine.controlGroupId ? "Điều hành thử" : "Nhóm thử", memberCount: 2 });
+      if (g !== undefined && s.directory.group(g) === null) s.directory.upsertGroup({ zaloId: g, name: g === machine.controlGroupId ? "Điều hành thử" : "Nhóm thử", memberCount: 2 });
     }
     for (const [feature, mode] of Object.entries(o.modes ?? {})) s.modes.set(feature, mode, { kind: "admin-page" }, "test bot");
     await current.start();
-    for (const [key, value] of Object.entries(o.settings ?? {})) {
+    for (const [key, value] of Object.entries({ ...(o.bilingual ? { "language.control": "vi+en", "language.staff": "vi+en" } : {}), ...o.settings })) {
       const dot = key.indexOf(".");
       if (dot < 1) throw new Error(`settings key "${key}" must be "<scope>.<path>"`);
       s.settings.setOverride(key.slice(0, dot), key.slice(dot + 1), value, "test bot", "test bot");

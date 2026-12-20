@@ -1,5 +1,4 @@
-import { PERSONA_SCOPE, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type PersonaSettings, type Platform } from "@linglot/core";
-import { Composer } from "./conversation/compose.js";
+import { type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform } from "@linglot/core";
 import { GradingAccuracy } from "./domain/accuracy.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
@@ -69,8 +68,6 @@ export type LinglotServices = {
   tests: TestCycles;
   /** How well the bot grades: per level, the GV's agreement over four weeks and the eval set's result (the level gate). */
   accuracy: GradingAccuracy;
-  /** Replies to families written from a tool's facts and checked against them (the template when the writer invents). */
-  conversation: Composer;
   /** The class spreadsheets: block-only writes, kept human edits, drafts in shadow, a retry queue (feature design §3.7). */
   sheets: ClassSheets;
   /** Steps of every feature's ledger that were skipped, for the morning message (read-only). */
@@ -246,7 +243,6 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     gradings,
     rotation,
     accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings, scores, rotation }),
-    conversation: new Composer({ ai: platform.ai, persona: () => platform.settings.effective<PersonaSettings>(PERSONA_SCOPE), log: platform.log }),
     sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
     plansWaiting: () => reads.plansWaiting(),

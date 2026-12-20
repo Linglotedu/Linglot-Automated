@@ -39,6 +39,7 @@ export const fakeSheets = (t: TestBot): FakeSheets => {
 export async function startWeeklyPlan(o: Options = {}): Promise<TestBot> {
   const fake = o.sheet ? new FakeSheets({ [SHEET]: sandboxSheet("B2.2") }) : undefined;
   const t = await createTestBot({
+    bilingual: true,
     pack: createLinglotPack(fake ? { sheets: fake } : {}),
     start: o.start ?? vnDate(2026, 12, 24, 19, 0),
     enabled: [FEATURE],

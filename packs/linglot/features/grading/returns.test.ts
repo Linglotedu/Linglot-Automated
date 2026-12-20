@@ -118,6 +118,7 @@ function grade(t: TestBot, o: { studentId: string; items: Graded[] }): string {
  */
 async function start(o: { mode?: Mode; at?: Date; enabled?: string[]; modes?: Record<string, Mode> } = {}): Promise<World> {
   tb = await createTestBot({
+    bilingual: true,
     pack: createLinglotPack(),
     start: o.at ?? vnDate(2026, 12, 27, 7, 55),
     enabled: [FEATURE, ...(o.enabled ?? [])],
@@ -224,7 +225,7 @@ describe("grading returns: approved work back to the families", () => {
     const an = sentTo(t, PG_AN);
     expect(an).toHaveLength(1);
     expect(an[0]?.text).toContain("gửi bài Workbook tuần này cô đã chấm nhé: 10/10.");
-    expect(an[0]?.text).toContain("Nhận xét của cô: Em làm tốt lắm.");
+    expect(an[0]?.text).toContain("10/10.\nEm làm tốt lắm.");
     expect(an[0]?.images?.length).toBe(1);
     expect(sentTo(t, PG_MINH)).toEqual([]);
     expect(gradingOf(t, w.an)?.state).toBe("returned");

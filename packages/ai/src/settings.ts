@@ -88,7 +88,7 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   // Grading reads photos with the vision tier; its share keeps US$10 a month for everything else (F-9).
   featureMonthlyUsd: { grading: 20 },
   timeoutMs: 30000,
-  maxTokens: 1024,
+  maxTokens: 2048,
   temperature: 0.7,
 };
 

@@ -97,9 +97,8 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
   }
   if (a.kind === "question") {
     // A note the management saved for this class, its level or the centre answers first; no note: a person, as before.
-    const audience = ctx.directory.memberRole(r.threadId, r.zaloId)?.role === "hs" ? "student" : "parent";
-    const fromNote = await familyAnswerFromNotes(ctx, { question: a.text, classId: child.classId, audience, zaloId: r.zaloId, feature: FEATURE_ID });
-    if (fromNote) return biMessage(fromNote.reply);
+    const fromNote = await familyAnswerFromNotes(ctx, { question: a.text, classId: child.classId, feature: FEATURE_ID });
+    if (fromNote) return { ...biMessage(fromNote.reply), data: { classId: child.classId, centreNote: fromNote.note.text } };
   }
   const h = handOff(ctx, {
     threadId: r.threadId,

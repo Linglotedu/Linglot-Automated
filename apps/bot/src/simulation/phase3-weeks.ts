@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { crc32, deflateSync } from "node:zlib";
 import { vnDate, vnParts, type AiInput, type AttachmentRef } from "@linglot/core";
 import { ClassStore, createLinglotPack, StudentStore, WeekStore, type LinglotServices } from "@linglot/pack-linglot";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, silent, type TestBot } from "@linglot/testkit/test-bot";
 
 /*
  * The Phase 3 weeks: grading on a fake channel and a fake clock, from Monday 21 December 2026 09:00 (Vietnam), for two
@@ -104,14 +104,13 @@ export async function runPhase3Weeks(o: { weeks?: number; assetsRoot?: string } 
     // The vision tier's readings, by the drawn photo they read (its page file carries the photo's SHA-256).
     const readings = new Map<string, unknown>();
     const readingOf = (i: AiInput): unknown => [...readings].find(([sha]) => (i.images?.[0] ?? "").includes(sha))?.[1];
-    const says = (re: RegExp) => (i: AiInput): boolean => (i.images?.length ?? 0) === 0 && !(i.text ?? "").startsWith("FACTS:") && re.test(folded(i.text ?? ""));
     const DISPUTE = "Cô chấm nhầm câu 1 của cháu rồi ạ";
     const KEY_24 = { page: 24, exercises: [{ exercise: "1", items: [{ item: "1", answers: ["went"] }, { item: "2", answers: ["saw"] }, { item: "3", answers: ["has gone"] }, { item: "4", answers: ["ate"] }] }] };
     tb.ai
       .reply(isKeyRead, KEY_24)
-      .reply(says(/cham nham cau/u), { kind: "action", addressed: true, action: "family.notice", args: { kind: "dispute", text: DISPUTE }, confidence: 0.95, reason: "simulation" })
+      .reply(hears(/cham nham cau/u), calls("family.notice", { kind: "dispute", text: DISPUTE }))
       // Anything else without an image is "nothing for me"; the writer's comment fails its check, so the template is used.
-      .reply((i) => (i.images?.length ?? 0) === 0, { kind: "none", addressed: false, confidence: 0.9, reason: "simulation" });
+      .reply((i) => (i.images?.length ?? 0) === 0, silent);
     // A workbook page is answered by the photo it shows (the fake's rules give one fixed answer each).
     const extract = tb.ai.extract.bind(tb.ai);
     tb.ai.extract = (schema, input, opts) => {

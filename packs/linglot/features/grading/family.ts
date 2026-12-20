@@ -1,4 +1,4 @@
-import { biText, foldVi, isoWeekVn, vnDate, type Bi, type ToneAudience } from "@linglot/core";
+import { biText, foldVi, isoWeekVn, vnDate, type Bi } from "@linglot/core";
 import { addDays } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { Graded, Grading } from "../../src/domain/gradings.js";
@@ -200,9 +200,6 @@ export function mineAnswer(ctx: Ctx, child: { studentId: string; classId: string
     facts: { ...facts, scoreOutOf10: scoreBi.vi, itemsNotRight: wrong.map((w) => w.vi), comment: g.comment.vi, commentBy: framed ? title.vi : "Vinh" },
   };
 }
-
-/** Who reads the answer in the family group: the student (role hs) or a parent. */
-export const audienceOf = (ctx: Ctx, threadId: string, zaloId: string): ToneAudience => (ctx.directory.memberRole(threadId, zaloId)?.role === "hs" ? "student" : "parent");
 
 /**
  * A family asked about approved work Vinh will not send: the class's GV is told once per grading, by direct message, to

@@ -43,8 +43,8 @@ describe("composeParts (M13 split)", () => {
 });
 
 describe("language setting", () => {
-  it("defaults to bilingual for the control room and staff, Vietnamese for families, with labels and options in both languages", () => {
-    expect(LANGUAGE_DEFAULTS).toEqual({ control: "vi+en", staff: "vi+en", family: "vi" });
+  it("defaults to Vietnamese for everyone, with labels and options in both languages", () => {
+    expect(LANGUAGE_DEFAULTS).toEqual({ control: "vi", staff: "vi", family: "vi" });
     for (const f of Object.values(LANGUAGE_FIELDS)) {
       expect(f.edit).toBe("page");
       expect(Object.keys(f.optionsVi ?? {})).toEqual(["vi", "en", "vi+en"]);
@@ -72,9 +72,11 @@ describe("the outbox writes each audience's language", () => {
     return item.message.text!;
   };
 
-  it("bilingual for the control room and staff, Vietnamese for families by default", () => {
-    expect(send("control", "a")).toBe("Đã duyệt #A1.\n\n#A1 approved.");
-    expect(send("staff", "b")).toBe("Đã duyệt #A1.\n\n#A1 approved.");
+  it("Vietnamese by default, both languages when chosen", () => {
+    expect(send("control", "a")).toBe("Đã duyệt #A1.");
+    expect(send("staff", "b")).toBe("Đã duyệt #A1.");
+    fx.settings.setOverride(LANGUAGE_SCOPE, "control", "vi+en", "admin-page", "test");
+    expect(send("control", "d")).toBe("Đã duyệt #A1.\n\n#A1 approved.");
     expect(send("family", "c")).toBe("Đã duyệt #A1.");
   });
 

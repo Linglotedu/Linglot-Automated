@@ -110,6 +110,11 @@ export type ActionDef<A> = {
    */
   grounded?: string[];
   /**
+   * Vinh's own bookkeeping (noting something down, asking a colleague a question of his): it changes nothing anyone
+   * relies on, so in a conversation it runs at once, with no read-back. Must be `noConfirm` and open no approval.
+   */
+  bookkeeping?: boolean;
+  /**
    * In `confirm` mode this action does not ask for approval by itself. Only for read-only actions, or for a step of a command
    * whose later step asks (so the person is asked once, not twice). Never for an action that changes something by itself.
    */

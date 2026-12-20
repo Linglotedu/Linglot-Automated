@@ -1,7 +1,7 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
-import { biText, foldVi, MEDIA_KEEP_DAYS, MediaError, PERSONA_SCOPE, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type Mode, type PersonaSettings } from "@linglot/core";
+import { biText, foldVi, MEDIA_KEEP_DAYS, MediaError, PERSONA_DEFAULTS, PERSONA_SCOPE, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type Mode, type PersonaSettings } from "@linglot/core";
 import type { Assignment } from "../../src/domain/weeks.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { GradedPage, Grading } from "../../src/domain/gradings.js";
@@ -444,8 +444,10 @@ export async function commentOf(ctx: Ctx, classId: string, pages: readonly Grade
   } catch {
     persona = undefined;
   }
-  const title = gvTitleOf(persona, ctx.pack.classes.get(classId)?.gvId);
-  const facts = commentFactsOf(pages, score, settingsOf(ctx, classId).commentVoice, title);
+  const voice = settingsOf(ctx, classId).commentVoice;
+  // In Vinh's own voice he calls himself as he does with students ("thầy").
+  const title = voice === "persona" ? (persona ?? PERSONA_DEFAULTS).studentSelf : gvTitleOf(persona, ctx.pack.classes.get(classId)?.gvId);
+  const facts = commentFactsOf(pages, score, voice, title);
   return writeComment({ ai: ctx.ai, budgetLeft: () => budgetLeft(ctx), both: (n, d) => ctx.templates.both(n, d), feature: FEATURE_ID, log: ctx.log }, facts);
 }
 
