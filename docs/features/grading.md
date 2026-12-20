@@ -47,7 +47,8 @@ khen. Nhận xét nói về bài làm, không bao giờ nói về khả năng c�
 Máy kiểm tra nhận xét trước khi dùng, cả bản tiếng Việt lẫn tiếng Anh: câu nào được nhắc phải là câu sai, bài nào được nhắc
 phải là bài của trang, số nào cũng phải có trong dữ kiện, chữ trong ngoặc kép phải là chữ học sinh viết hay đáp án của câu
 sai, không có tên người, không có chữ khen chê khả năng ("giỏi", "kém") hay so sánh ("các bạn khác"), không quá hai câu.
-Sai một điều là dùng nhận xét mẫu (`templates/grading/*/comment-plain.md`):
+Bài đúng hết thì nhận xét chỉ được khen, ngắn (tối đa 160 ký tự): không nhắc bài, câu hay số nào ngoài điểm, không khuyên
+("xem lại", "kiểm tra", "lần sau", "check", "next time"…). Sai một điều là dùng nhận xét mẫu (`templates/grading/*/comment-plain.md`):
 
 ```
 Điểm: 8,5. Em xem lại các câu cô đánh dấu nhé.
@@ -65,10 +66,13 @@ nhận xét mẫu, không gọi AI. "cô" là danh xưng của giáo viên lớp
 Mỗi trang đã chấm được vẽ lại với dấu đỏ (`#E00000`, `packs/linglot/src/grading/annotate.ts`): ✓ cạnh câu đúng, đáp án
 cạnh câu sai ("✗" khi không có đáp án để ghi), "?" cạnh câu chưa chắc (chỉ ở bản cho giáo viên), điểm ở góc trên bên phải
 và nhận xét ở cuối trang (trên trang nếu cuối trang trống, không thì một dải trắng thêm dưới trang). Câu sai mà AI không
-chỉ được chỗ trên trang thì ghi thành dòng "Bài 2, câu 4: has gone" trên nhận xét. Bản cho giáo viên và bản trả học sinh
+chỉ được chỗ trên trang thì ghi thành dòng "Bài 2, câu 4: has gone" dưới nhận xét; nhận xét luôn đứng đầu và luôn được vẽ,
+dải trắng dài ra cho đủ chỗ (quá 30 câu như vậy thì dòng cuối ghi "… và N câu sai nữa"). Ký tự lạ mà XML không chứa được
+(ký tự điều khiển trong chữ AI đọc ra) bị bỏ trước khi vẽ. Bản cho giáo viên và bản trả học sinh
 chỉ khác nhau ở các dấu "?". Phông chữ đi kèm (`packs/linglot/assets/fonts`, DejaVu Sans Bold, đủ dấu tiếng Việt, kèm giấy
 phép), nên máy nào cũng vẽ giống nhau. Các bản vẽ nằm trong thư mục `annotated` cạnh các trang; giáo viên nhận chúng
-trong lượt bài (bước sau).
+trong lượt bài (bước sau). Trang nào đã lưu mà không vẽ được thì cả lượt vẽ báo lỗi, không bao giờ trả về một bộ thiếu
+trang, để không gửi cho học sinh hay giáo viên một phần bài.
 
 ## Theo quy định nào
 

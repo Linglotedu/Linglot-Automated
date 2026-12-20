@@ -2,7 +2,8 @@
  * The red marks on a graded page (feature design §5.1 step 5): an SVG overlay drawn on the normalised page and saved as
  * PNG. ✓ beside a right item, the key beside a wrong one ("✗" when there is no key to show), "?" beside an unsure one
  * (review copy only), the score top-right and the comment at the bottom: inside the page where no answer sits there,
- * else on a white strip added below it. A wrong item the vision tier gave no place for is listed above the comment instead.
+ * else on a white strip added below it. A wrong item the vision tier gave no place for is listed under the comment instead,
+ * with its key; the strip grows to hold them (past 30 such items a last line says how many more there are).
  * The review copy (for the GV) and the return copy (for the student) differ only in the "?" marks.
  *
  * The font is embedded (`packs/linglot/assets/fonts`, DejaVu Sans Bold cut to Latin and Vietnamese, with its licence),
@@ -41,17 +42,24 @@ export type Overlay = { svg: string; width: number; height: number };
 /** The width of `text` drawn in the mark font at `px` pixels. */
 export type Measure = (text: string, px: number) => number;
 
-const esc = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+/** Characters XML 1.0 cannot carry (control characters, lone surrogates, U+FFFE/U+FFFF): OCR text may hold them. */
+const XML_ILLEGAL = /[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+/** `s` with the characters XML cannot carry removed. */
+const xmlSafe = (s: string): string => s.replace(XML_ILLEGAL, "");
+const esc = (s: string): string => xmlSafe(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
 const r1 = (x: number): number => Math.round(x * 10) / 10;
 
-/** At most this many lines of comment and unplaced items; the last line ends with "…" when more would be needed. */
-const MAX_LINES = 6;
+/** At most this many unplaced wrong items are listed; a last line says how many more there are. */
+const MAX_UNPLACED = 30;
 
 /** The mark beside an item, or none (excluded items, and unsure ones on the return copy). */
 function markOf(it: Graded, copy: AnnotationCopy): string | undefined {
   if (it.verdict === "right") return "✓";
-  if (it.verdict === "wrong") return it.key !== undefined && it.key.trim() !== "" ? it.key.trim() : "✗";
+  if (it.verdict === "wrong") {
+    const key = xmlSafe(it.key ?? "").trim();
+    return key !== "" ? key : "✗";
+  }
   if (it.verdict === "unsure" && copy === "review") return "?";
   return undefined;
 }
@@ -135,8 +143,10 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
   const px = Math.max(16, W * 0.03);
   const lh = px * 1.3;
   const maxW = W - 2 * margin;
-  let lines = [...unplaced, ...(o.comment !== undefined && o.comment.trim() !== "" ? [o.comment.trim()] : [])].flatMap((t) => wrapText(t, px, maxW, measure));
-  if (lines.length > MAX_LINES) lines = [...lines.slice(0, MAX_LINES - 1), `${lines[MAX_LINES - 1] ?? ""} …`];
+  // The comment first, then every unplaced wrong item: the strip below the page grows to hold them all.
+  const comment = xmlSafe(o.comment ?? "").trim();
+  const listed = unplaced.length > MAX_UNPLACED ? [...unplaced.slice(0, MAX_UNPLACED), `… và ${unplaced.length - MAX_UNPLACED} câu sai nữa`] : unplaced;
+  const lines = [...(comment !== "" ? [comment] : []), ...listed].flatMap((t) => wrapText(t, px, maxW, measure));
   if (lines.length > 0) {
     const band = lines.length * lh + px;
     let y0 = H - band;

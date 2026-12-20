@@ -132,6 +132,24 @@ describe("annotate: the two copies", () => {
     expect(svg).toContain(`fill="${MARK_RED}"`);
   });
 
+  it("draws the comment first and every unplaced wrong item with its key, growing the strip", async () => {
+    const many: Graded[] = Array.from({ length: 25 }, (_, i) => ({ exercise: "2", item: String(i + 1), answer: "x", verdict: "wrong", key: `key${i + 1}` }));
+    const o = overlaySvg({ width: 900, height: 1200, items: many, comment: "Nhận xét của cô.", copy: "return" }, await fontMeasure());
+    expect(o.svg).toContain("Nhận xét của cô.");
+    expect(o.svg.indexOf("Nhận xét của cô.")).toBeLessThan(o.svg.indexOf("Bài 2, câu 1:"));
+    for (let i = 1; i <= 25; i++) expect(o.svg).toContain(`Bài 2, câu ${i}: key${i}<`);
+    expect(o.height).toBeGreaterThan(1200);
+  });
+
+  it("says how many unplaced wrong items are not shown when there are very many", async () => {
+    const many: Graded[] = Array.from({ length: 100 }, (_, i) => ({ exercise: "2", item: String(i + 1), answer: "x", verdict: "wrong", key: "k" }));
+    const svg = overlaySvg({ width: 900, height: 1200, items: many, comment: "Nhận xét của cô.", copy: "return" }, await fontMeasure()).svg;
+    expect(svg).toContain("Nhận xét của cô.");
+    expect(svg).toContain("Bài 2, câu 30: k<");
+    expect(svg).not.toContain("Bài 2, câu 31:");
+    expect(svg).toContain("… và 70 câu sai nữa");
+  });
+
   it("puts the comment on a strip below the page when answers fill its bottom", async () => {
     const low: Graded[] = [{ ...item(1, "right"), box: { x: 0.1, y: 0.93, w: 0.2, h: 0.04 } }];
     const o = overlaySvg({ width: 900, height: 1200, items: low, comment: "Tốt lắm.", copy: "return" }, await fontMeasure());
@@ -144,6 +162,13 @@ describe("annotate: the two copies", () => {
     const svg = overlaySvg({ width: 900, height: 1200, items: [item(1, "wrong", { key: "<b>&" })], copy: "return" }, await fontMeasure()).svg;
     expect(svg).toContain("&lt;b&gt;&amp;");
     expect(svg).not.toContain("<b>");
+  });
+
+  it("drops characters XML cannot carry, so the overlay still loads", async () => {
+    const svg = overlaySvg({ width: 900, height: 1200, items: [item(1, "wrong", { key: "we\u0001n\uD800t\u001F" })], comment: "Tốt\u0007.", copy: "return" }, await fontMeasure()).svg;
+    expect(svg).toContain(">went<");
+    expect(svg).toContain(">Tốt.<");
+    await expect(loadImage(Buffer.from(svg, "utf8"))).resolves.toBeDefined();
   });
 
   it("wraps long text to the width", async () => {

@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiCallOpts, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
@@ -448,5 +448,17 @@ describe("grading: the comment and the marks (Task 6)", () => {
     expect(review).not.toBe(ret);
     const img = await loadImage(review ?? "");
     expect(img.width).toBeGreaterThan(0);
+  });
+
+  it("fails rather than return a partial set when a stored page cannot be drawn", async () => {
+    const w = await start();
+    const { t } = w;
+    t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    const g = gradings(t).forSubmission(id);
+    if (!g) throw new Error("no grading");
+    writeFileSync(g.pages[0]?.path ?? "", "not an image");
+    await expect(drawGrading(ctxOf(t), g, "return")).rejects.toThrow(/not drawn/u);
   });
 });

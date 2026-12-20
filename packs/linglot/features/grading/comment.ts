@@ -73,6 +73,12 @@ const PLAIN_WORDS = new Set([
   "wonderful", "careful", "go", "when", "only", "just", "almost", "most", "so", "and", "but", "yes", "do", "dont", "its", "lets", "youre", "youve",
 ]);
 
+/** Praise on a perfect page is at most this long. */
+const MAX_PRAISE = 160;
+/** Advice, which a perfect page does not get (folded): "xem lại", "kiểm tra", "lần sau", "check", "next time"… */
+const ADVICE_RE =
+  /\b(?:xem lai|on lai|kiem tra|soat lai|sua lai|sua loi|lan sau|chu y|luu y|can than hon|nho (?:xem|on|kiem|chu|doc|viet|hoc)|mac loi|sai|review|revise|check|remember|next time|look again|don'?t forget|careful|mistakes?|errors?|wrong|practi[sc]e|watch out)\b/u;
+
 const numKey = (s: string): string => String(Number(s.replace(",", ".")));
 const splitList = (s: string): string[] => s.split(/\s*(?:,|\bva\b|\band\b|&|\bor\b|\bhoac\b)\s*/u).map((x) => x.trim()).filter((x) => x !== "");
 
@@ -80,8 +86,9 @@ const splitList = (s: string): string[] => s.split(/\s*(?:,|\bva\b|\band\b|&|\bo
  * Why `text` is not a comment the facts allow, or undefined when it is: one or two sentences of at most 300 characters;
  * every exercise it names is one of the work's, every item it names is a wrong one, every number is in the facts (the
  * score, the labels, the answers and keys of wrong items, or 10), every word in quotes is a wrong item's answer or key,
- * every capitalised word is in the facts or a plain word; nothing about ability and no comparison. Strict on purpose: a
- * false alarm only means the template comment is used.
+ * every capitalised word is in the facts or a plain word; nothing about ability and no comparison. On a perfect page it
+ * is short praise only: no exercise or item, no number but the score, no advice. Strict on purpose: a false alarm only
+ * means the template comment is used.
  */
 export function commentProblem(text: string, f: CommentFacts): string | undefined {
   const t = text.trim();
@@ -92,6 +99,13 @@ export function commentProblem(text: string, f: CommentFacts): string | undefine
   if (JUDGING_RE.test(t.normalize("NFC").toLowerCase())) return "about the student, not the work";
 
   const folded = foldVi(t);
+  if (f.perfect) {
+    if (t.length > MAX_PRAISE) return "praise only: too long";
+    if (ADVICE_RE.test(folded)) return "praise only: advice";
+    if (new RegExp(PAIR_RE.source, "u").test(folded) || new RegExp(ITEM_RE.source, "u").test(folded) || new RegExp(EXERCISE_RE.source, "u").test(folded)) return "praise only: names an exercise or item";
+    const score = f.score === undefined ? undefined : numKey(String(f.score));
+    for (const m of folded.matchAll(NUMBER_RE)) if (numKey(m[0]) !== score) return `praise only: number ${m[0]}`;
+  }
   const wrongPairs = new Set(f.wrong.map((w) => `${normalizeLabel(w.exercise)}\u0000${normalizeLabel(w.item)}`));
   const wrongItems = new Set(f.wrong.map((w) => normalizeLabel(w.item)));
   const exercises = new Set(f.exercises.map((e) => normalizeLabel(e)));

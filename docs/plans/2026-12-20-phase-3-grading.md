@@ -319,16 +319,19 @@ draft; a grading already made is never commented again). Facts: `{ score, perfec
 exercises, voice, title }`; `title` is the GV's from `persona.titles`, else "cô". `commentProblem` checks both languages:
 at most two sentences and 300 characters; an exercise named must be the work's, an item named ("câu 9", "bài 2 câu 9",
 "items 3 and 5") a wrong one; every number in the facts (or 10); a quoted word a wrong item's answer or key; capitalised
-words in the facts or a short list of plain words (so no name); no ability or comparison words. Templates `comment-plain`
+words in the facts or a short list of plain words (so no name); no ability or comparison words; on a perfect page short
+praise only (160 characters, no exercise or item, no number but the score, no advice such as "xem lại", "check", "next
+time"). Templates `comment-plain`
 ("Điểm: 8,5. Em xem lại các câu cô đánh dấu nhé.") and `comment-perfect` (praise). No call when nothing is graded or the
 budget is used up. Setting `grading.commentVoice` (`teacher` | `persona`, page-editable). `src/grading/annotate.ts`:
 `overlaySvg` (pure) and `annotate` (page + overlay → PNG via `@napi-rs/canvas`, which renders the SVG text with the
-registered font); marks sized from the answer's box; a wrong item with no box is listed above the comment ("Bài 2, câu 4:
-has gone"); an unsure one with no box is not drawn, so the two copies differ only in "?"; every answer's box counts as
+registered font); marks sized from the answer's box; a wrong item with no box is listed under the comment ("Bài 2, câu 4:
+has gone"); the comment always comes first and the strip grows to hold every such item (past 30, a last line "… và N câu
+sai nữa"); characters XML cannot carry are dropped before drawing; an unsure one with no box is not drawn, so the two copies differ only in "?"; every answer's box counts as
 taken for the comment's place. Font: DejaVu Sans Bold cut to Latin, Vietnamese, ✓ and ✗ (78 KB, Bitstream Vera/DejaVu
 licence beside it) in `packs/linglot/assets/fonts`, copied by the release to `assets/fonts`. `drawGrading(ctx, g, copy,
-lang)` (for Task 7) writes `annotated/<gradingId>-<n>-<copy>.png` beside the pages, score and comment on the first page;
-the `pages` job deletes annotated files after `MEDIA_KEEP_DAYS`. Self-test also draws a mark with the font. Golden images
+lang)` (for Task 7) writes `annotated/<gradingId>-<n>-<copy>.png` beside the pages, score and comment on the first page,
+and throws when a stored page could not be drawn (never a partial set); the `pages` job deletes annotated files after `MEDIA_KEEP_DAYS`. Self-test also draws a mark with the font. Golden images
 in `packs/linglot/test/fixtures/annotate/` are compared with a 1% pixel tolerance (Windows and Linux antialiasing), plus
 checks for red at each mark's place; `UPDATE_GOLDEN=1` rewrites them.
 

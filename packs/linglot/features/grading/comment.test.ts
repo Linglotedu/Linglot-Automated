@@ -87,7 +87,21 @@ describe("comment: the check", () => {
 
   it("refuses any item on a perfect page (praise only)", () => {
     expect(commentProblem("Em làm đúng hết cả bài rồi, cô khen em nhé!", PERFECT)).toBeUndefined();
-    expect(commentProblem("Em làm đúng hết, nhớ xem lại câu 2 nhé.", PERFECT)).toMatch(/item 2/u);
+    expect(commentProblem("Em làm đúng hết, nhớ xem lại câu 2 nhé.", PERFECT)).toMatch(/praise only/u);
+  });
+
+  it("refuses advice, an exercise or a number other than the score on a perfect page", () => {
+    expect(commentProblem("Điểm: 10. Well done, every answer is right!", PERFECT)).toBeUndefined();
+    expect(commentProblem("Great work! Remember to check your spelling next time.", PERFECT)).toMatch(/praise only/u);
+    expect(commentProblem("Em làm đúng hết rồi, lần sau em nhớ xem lại chính tả nhé.", PERFECT)).toMatch(/praise only/u);
+    expect(commentProblem("Em làm tốt lắm, nhớ kiểm tra lại bài nhé.", PERFECT)).toMatch(/praise only/u);
+    expect(commentProblem("Bài 1 em làm đúng hết rồi!", PERFECT)).toMatch(/praise only/u);
+    expect(commentProblem("Em làm đúng 2 câu rồi!", PERFECT)).toMatch(/praise only/u);
+  });
+
+  it("uses the perfect template when the writer gives advice on a perfect page", async () => {
+    const d = deps({ vi: "Em làm tốt lắm, lần sau nhớ kiểm tra chính tả nhé.", en: "Great work! Remember to check your spelling next time." });
+    expect(await writeComment(d, PERFECT)).toEqual({ vi: "Điểm: 10. Em làm đúng hết cả bài rồi, cô khen em nhé!", en: "Score: 10. Every answer is right, and your teacher says well done!" });
   });
 });
 

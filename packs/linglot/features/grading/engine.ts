@@ -481,9 +481,11 @@ const ANNOTATED_DIR = "annotated";
  * Draws a grading's pages with the red marks (`src/grading/annotate.ts`): the review copy for the GV (with "?" beside
  * unsure items) or the return copy for the student. The score and the comment go on the first page; the comment in the
  * language of `lang` (Vietnamese by default). Returns the PNG files, in page order; a page whose file is gone is skipped.
+ * Throws when a stored page could not be drawn, so a caller never sends a partial set (every failure is logged first).
  */
 export async function drawGrading(ctx: Ctx, g: Grading, copy: AnnotationCopy, lang: "vi" | "en" = "vi"): Promise<string[]> {
   const out: string[] = [];
+  const failed: number[] = [];
   for (const [i, p] of g.pages.entries()) {
     const row = ctx.db.prepare("SELECT width, height FROM f_grading_pages WHERE path = ? AND removed_at IS NULL LIMIT 1").get(p.path) as { width: number; height: number } | undefined;
     if (row === undefined) continue;
@@ -496,8 +498,10 @@ export async function drawGrading(ctx: Ctx, g: Grading, copy: AnnotationCopy, la
       out.push(file);
     } catch (err) {
       ctx.log.warn({ err: msgOf(err), grading: g.id, page: i + 1 }, "graded page not drawn");
+      failed.push(i + 1);
     }
   }
+  if (failed.length > 0) throw new Error(`grading ${g.id}: page ${failed.join(", ")} of ${g.pages.length} not drawn (${copy} copy)`);
   return out;
 }
 
