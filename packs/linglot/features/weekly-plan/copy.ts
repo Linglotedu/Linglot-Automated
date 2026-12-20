@@ -92,7 +92,7 @@ export async function copyNextWeek(ctx: Ctx, cls: ClassRecord, weeks: PlanWeek[]
         lessons: lessons.length === 0 ? "" : { vi, en }, tab: place?.tab ?? "KẾ HOẠCH", written: done, waiting: !done, link: linkOf(cls.sheetId ?? ""), postBefore: set.postBefore,
       },
       postTaskKey(cls.id, w.week),
-      render(ctx, cls, "plan-post-reminder", { span: weekSpan(w.monday) }),
+      { vi: `xem và đăng kế hoạch tuần ${weekSpan(w.monday)} của lớp ${cls.id} lên nhóm chính`, en: `look at the plan for ${weekSpan(w.monday)} of class ${cls.id} and post it in the main group` },
     );
     ledger.finish(key, "done", written === undefined ? "copied" : "already in the file");
   } catch (err) {

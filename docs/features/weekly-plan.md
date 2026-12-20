@@ -66,8 +66,8 @@ Tất cả gửi vào nhóm giáo viên của lớp, gắn thẻ giáo viên ch�
 - Kế hoạch tuần mới (`plan-ready`): "Cô Lan ơi, em lên kế hoạch tuần 28/12 - 03/01 cho lớp B1.9 rồi ạ: buổi 13 Thứ 3 (29/12) lúc 20:00. Tuần này có Tết
   Dương lịch (01/01), lớp có nghỉ hôm nào không ạ? / Thầy cô xem ở tab VINH, cần đổi gì thì sửa thẳng trong đó, em làm theo bản đã sửa: <link> / Thầy cô
   đăng lên nhóm chính trước 13:30 giúp em nhé." / "Cô Lan, I have made the plan for 28/12 - 03/01 of class B1.9: lesson 13 on Tuesday (29/12) at 20:00. …"
-- Nhắc đăng (`plan-post-reminder`, do phần theo dõi giáo viên gửi): "Kế hoạch tuần 28/12 - 03/01 của lớp B1.9 em chưa thấy trên nhóm chính, thầy cô xem rồi
-  đăng giúp em nhé." / "I have not seen the plan for 28/12 - 03/01 of class B1.9 in the main group yet; please look at it and post it."
+- Nhắc đăng do phần theo dõi giáo viên gửi, khi chưa thấy kế hoạch trên nhóm chính: "Cô Lan ơi, em nhắc lại việc này với ạ: xem và đăng kế hoạch tuần 28/12 - 03/01
+  của lớp B1.9 lên nhóm chính. …" / "… look at the plan for 28/12 - 03/01 of class B1.9 and post it in the main group …"
 - Chưa có gì để chép (`plan-none`): "Cô Lan ơi, em định lên kế hoạch tuần … mà trong file chưa có tuần học nào trước đó để chép theo ạ. …" /
   "Cô Lan, I wanted to make the plan for …, but the file has no earlier lesson week to copy. …"
 - Hỏi về file (`plan-questions`), mọi chỗ trong một tin, mỗi chỗ chỉ hỏi một lần: "Cô Lan ơi, em xem file lớp B1.9: tuần 9 ghi “2/11 - 7/11”, chắc là 02/11 -
