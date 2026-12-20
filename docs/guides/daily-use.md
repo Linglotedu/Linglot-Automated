@@ -223,7 +223,7 @@ Under each box a line "… drafts (the 5 newest shown)" opens what Vinh *would* 
 
 ### The Zalo page and the Notebook page
 
-- **Zalo**: the connection, and the **Send one message as Vinh** box, to the control group, the test group or someone in the management by direct message (checked once more before it goes).
+- **Zalo**: the connection, and the "Send one message as Vinh" box, to the control group, the test group or someone in the management by direct message (checked once more before it goes).
 - **Notebook**: Vinh's questions waiting for an answer, what he remembers and follows (each can be removed or changed), and what he could not do, with a "Copy for the developer" button.
 
 ## Stopping Vinh, switching a feature off

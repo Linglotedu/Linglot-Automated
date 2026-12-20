@@ -28,7 +28,7 @@ Open the dashboard, **Settings** page, **People and roles**. Both must be member
 
 The class file is the class's Google Sheets tracking file (with the KẾ HOẠCH and DANH SÁCH tabs). Vinh reads the student list, the timetable and the homework from it, and writes only in his own tab, **VINH**.
 
-1. Open the file in Google Sheets, press **Share**, add Vinh's Google e-mail address (from Tri), choose **Editor**, press **Send**.
+1. Open the file in Google Sheets and use Google's Share button: add Vinh's Google e-mail address (from Tri) with the Editor right, then send.
 2. In the operations group, type:
 
    ```

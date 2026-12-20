@@ -28,7 +28,7 @@ Trang **Tính năng**: chuyển **Lịch học các lớp** và **Nhân viên v�
 
 File lớp là file Google Sheets theo dõi học tập của lớp (có tab KẾ HOẠCH, DANH SÁCH). Vinh đọc danh sách học sinh, lịch học và bài tập từ đây, và chỉ ghi vào tab riêng tên **VINH**.
 
-1. Mở file trên Google Sheets, bấm **Chia sẻ**, thêm địa chỉ e-mail Google của Vinh (Tri gửi), chọn **Người chỉnh sửa**, bấm **Gửi**.
+1. Mở file trên Google Sheets, dùng nút Chia sẻ của Google: thêm địa chỉ e-mail Google của Vinh (Tri gửi), cho quyền Người chỉnh sửa, rồi gửi.
 2. Trong nhóm vận hành, gõ:
 
    ```

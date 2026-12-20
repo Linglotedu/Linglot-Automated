@@ -96,7 +96,7 @@ Cô trả lời `#G7 đúng`, `#G7 sai` hoặc `#G7 là Phạm Minh Khôi`. Nhó
 
 ### Kết quả K12 và web LINGLOT
 
-Vinh không tự mở được trang K12 và web LINGLOT, nên nhờ cô Hiền: thứ 6 19h30 (K12 và web), Chủ nhật 20h (K12), thứ 2 5h30 (web của tuần trước). Cô Hiền mở trang rồi gửi vào nhóm vận hành **ảnh chụp danh sách kết quả** của từng lớp, hoặc **dán bảng** vào tin nhắn, hoặc gửi **file CSV** (file Excel chưa đọc được, Vinh sẽ nói). Vinh đọc xong báo lại, ví dụ "B1.9, K12, tuần 21/12–27/12: ghi 11 bạn. Danh sách đủ cả lớp." và nêu tên nào chưa xếp được.
+Vinh không tự mở được K12 và web LINGLOT, nên nhờ cô Hiền: thứ 6 19h30 (K12 và web), Chủ nhật 20h (K12), thứ 2 5h30 (web của tuần trước). Cô Hiền mở hai nơi đó rồi gửi vào nhóm vận hành **ảnh chụp danh sách kết quả** của từng lớp, hoặc **dán bảng** vào tin nhắn, hoặc gửi **file CSV** (file Excel chưa đọc được, Vinh sẽ nói). Vinh đọc xong báo lại, ví dụ "B1.9, K12, tuần 21/12–27/12: ghi 11 bạn. Danh sách đủ cả lớp." và nêu tên nào chưa xếp được.
 
 Chưa có gì thì cứ 10 phút Vinh nhắc lại, và sau 10 phút đầu báo cô Hà một lần; sau 2 giờ Vinh thôi nhắc, bảng thống kê ghi là chưa có dữ liệu. Bài nộp sau 20h Chủ nhật không được ghi.
 
@@ -223,7 +223,7 @@ Dưới mỗi khung có dòng "… bản nháp (hiện 5 mới nhất)": bấm v
 
 ### Trang Zalo và trang Sổ tay
 
-- **Zalo**: tình trạng kết nối, và ô **Gửi một tin với tên Vinh** vào nhóm vận hành, nhóm thử nghiệm hoặc nhắn riêng cho một người trong ban quản lý (đọc lại một lần rồi gửi).
+- **Zalo**: tình trạng kết nối, và khung "Gửi một tin với tên Vinh" để gửi vào nhóm vận hành, nhóm thử nghiệm hoặc nhắn riêng cho một người trong ban quản lý (đọc lại một lần rồi gửi).
 - **Sổ tay**: câu Vinh đang hỏi chờ trả lời, những điều Vinh nhớ và làm theo (bỏ, sửa được), và việc Vinh chưa làm được kèm nút "Chép cho người làm phần mềm".
 
 ## Dừng Vinh, tắt một tính năng
