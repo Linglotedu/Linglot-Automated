@@ -178,7 +178,35 @@ weekly-stats:
     praise: "Điều 16.1: HS đạt Rất tốt được nhắn riêng cho HS và PH để ghi nhận, động viên"
 
 results-import:
-  _source: {}
+  fridayAt: "19:30"
+  sundayAt: "20:00"
+  mondayAt: "05:30"
+  closesAt: "20:00"
+  repeatMinutes: 10
+  giveUpMinutes: 120
+  ownerAfterMinutes: 10
+  coordinatorName: "cô Hiền"
+  ownerName: "cô Hà"
+  coordinatorId: ""
+  ownerId: ""
+  maxPictures: 6
+  maxFileKb: 512
+  maxRows: 300
+  maxPasteChars: 30000
+  _source:
+    fridayAt: "BS-1 (§10.7, §6.9): thứ sáu 19:30 nhắc cô Hiền mở K12 và web LINGLOT"
+    sundayAt: "BS-1 (§10.7): chủ nhật 20:00 nhắc mở K12"
+    mondayAt: "BS-1 (§10.7, §6.1): thứ hai 05:30 nhắc mở web LINGLOT, đọc điểm"
+    closesAt: "BS-1 (§7, §15.3): bài nộp sau 20:00 Chủ nhật không tính vào tuần; lọc theo giờ nộp, không theo giờ đọc"
+    repeatMinutes: "BS-1 (§10.7): nhắc lại mỗi 10 phút"
+    giveUpMinutes: "BS-1 (đề xuất): nhắc tối đa 2 giờ rồi thôi"
+    ownerAfterMinutes: "BS-1 (§10.7): sau 10 phút chưa có thì báo cô Hà"
+    coordinatorName: "BS-1 (§10.7): người được nhắc là cô Hiền"
+    ownerName: "BS-1 (§10.7): người được báo là cô Hà"
+    maxPictures: "Giới hạn an toàn: số ảnh đọc trong một tin"
+    maxFileKb: "Giới hạn an toàn: file CSV tối đa 512 KB"
+    maxRows: "Giới hạn an toàn: tối đa 300 dòng một bảng"
+    maxPasteChars: "Giới hạn an toàn: tối đa 30000 ký tự bảng dán"
 
 answer-keys:
   books: {}

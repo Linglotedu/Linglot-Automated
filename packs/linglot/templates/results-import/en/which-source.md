@@ -1,0 +1,1 @@
+{{Me}} could read what you just sent but cannot tell whether it is K12 results or LINGLOT web marks, so I recorded nothing. Please reply "K12" or "web".
