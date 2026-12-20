@@ -23,7 +23,6 @@ import {
   TAKEOVER_REASON,
 } from "@linglot/core";
 import { DestType, LoginQRCallbackEventType, ThreadType, Zalo, ZaloApiError, type API, type LoginQRCallbackEvent, type MessageContent, type Reactions, type SendMessageQuote } from "zca-js";
-import { NotSupportedError } from "./errors.js";
 import { imageSize } from "./image-size.js";
 import { LoginGate } from "./login-gate.js";
 import { defaultLookup, MAX_MEDIA_REDIRECTS, refuseMediaUrl, ZALO_MEDIA_HOSTS, type LookupAll } from "./media-guard.js";
@@ -40,6 +39,8 @@ export type ZcaApiLike = {
     stop(): void;
   };
   sendMessage(content: MessageContent, threadId: string, type?: ThreadType): Promise<{ message: { msgId: number | string } | null; attachment?: { msgId: number | string }[] }>;
+  /** zca-js's own upload step, which `sendMessage` calls first for every attachment; the channel wraps it to see how far a send got. */
+  uploadAttachment: (...args: never[]) => Promise<unknown>;
   sendTypingEvent(threadId: string, type?: ThreadType, destType?: DestType): Promise<unknown>;
   addReaction(icon: Reactions, dest: { data: { msgId: string; cliMsgId: string }; threadId: string; type: ThreadType }): Promise<unknown>;
   getAllGroups(): Promise<{ gridVerMap: Record<string, string> }>;
@@ -106,6 +107,8 @@ export type ZaloChannelOptions = {
   sessionRefreshMs?: number;
   /** The HTTP client for downloading photos and files (default: global fetch). */
   fetchImpl?: typeof fetch;
+  /** How long Zalo may take to confirm the upload of files before the send is given up. Default 90 seconds. */
+  uploadTimeoutMs?: number;
   /** How long one download may take. Default 60 seconds. */
   downloadTimeoutMs?: number;
   /** Hosts (and their subdomains) media may be fetched from. Default `ZALO_MEDIA_HOSTS`. */
@@ -237,6 +240,35 @@ async function imageSource(path: string): Promise<{ data: Buffer; filename: `${s
   return { data, filename: `${basename(path, extname(path))}.${ext}`, metadata: { totalSize: data.length, ...size } };
 }
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png", "webp"]);
+/** The largest file the channel reads for sending; Zalo's own limit (its settings) is checked by zca-js and may be lower. */
+const MAX_SEND_FILE_BYTES = 100 * 1024 * 1024;
+const DEFAULT_UPLOAD_TIMEOUT_MS = 90_000;
+
+/** One file (PDF, Word, Excel, PowerPoint, text, zip, audio) as zca-js takes it, under its original name. Whether Zalo allows the extension is zca-js's check, made before it uploads anything. */
+async function fileSource(path: string): Promise<{ data: Buffer; filename: `${string}.${string}`; metadata: { totalSize: number } }> {
+  const ext = extname(path).slice(1).toLowerCase();
+  if (ext.length === 0) throw new ChannelSendError("The file has no extension Zalo can send", false);
+  let data: Buffer;
+  try {
+    data = await readFile(path);
+  } catch (err) {
+    throw new ChannelSendError(`The file cannot be read (${(err as NodeJS.ErrnoException).code ?? "error"})`, false, { cause: err });
+  }
+  if (data.length === 0) throw new ChannelSendError("The file is empty", false);
+  if (data.length > MAX_SEND_FILE_BYTES) throw new ChannelSendError("The file is too large to send", false);
+  return { data, filename: `${basename(path, extname(path))}.${ext}`, metadata: { totalSize: data.length } };
+}
+
+/** Raised inside the upload wrapper when Zalo never confirms the upload; the upload is the step before anything is sent. */
+class UploadTimeoutError extends Error {
+  constructor() {
+    super("Zalo did not confirm the upload of the file in time");
+    this.name = "UploadTimeoutError";
+  }
+}
+
+/** What one attachment send has done so far: the upload step has begun, and whether it finished. */
+type UploadProbe = { started: boolean; finished: boolean };
 
 const errName = (err: unknown): string => (err instanceof Error ? err.name : typeof err);
 
@@ -608,8 +640,12 @@ export class ZaloChannel implements Channel {
   }
 
   async send(msg: OutgoingMessage): Promise<SentRef> {
-    if ((msg.files?.length ?? 0) > 0) throw new NotSupportedError("Sending files");
+    if ((msg.files?.length ?? 0) > 0) return this.sendAttachments(msg, msg.images ?? [], msg.files ?? []);
     if ((msg.images?.length ?? 0) > 0) return this.sendImages(msg, msg.images ?? []);
+    return this.sendText(msg);
+  }
+
+  private async sendText(msg: OutgoingMessage): Promise<SentRef> {
     const api = this.api;
     if (api === undefined || !this.state.connected) throw new ChannelSendError("Zalo is not connected", false);
     if (msg.text === undefined || msg.text.length === 0) throw new ChannelSendError("Nothing to send", false);
@@ -656,6 +692,86 @@ export class ZaloChannel implements Channel {
     const first = ids[0];
     if (first === undefined) throw new ChannelSendError("Zalo accepted the pictures but returned no message id", true);
     const cliMsgId = await this.learnCliMsgId(first);
+    return { msgId: first, ...(cliMsgId !== undefined ? { cliMsgId } : {}), at: this.o.clock.now(), ...(ids.length > 1 ? { also: ids.slice(1) } : {}) };
+  }
+
+  /** Sends one at a time: the upload probe below belongs to a single send. */
+  private attachmentQueue: Promise<unknown> = Promise.resolve();
+  private uploadProbe: UploadProbe | undefined;
+  private readonly probedApis = new WeakSet<object>();
+
+  /**
+   * zca-js's `sendMessage` uploads first (`api.uploadAttachment`) and only then posts the messages, but it gives no sign of
+   * which step failed. A file upload also waits for an event on the listener's socket and never settles if that event is
+   * lost. So the channel wraps `uploadAttachment` once per sign-in: it notes that the upload began and whether it finished,
+   * and gives up after `uploadTimeoutMs`. An upload that did not finish has sent no message (an upload only stores the
+   * bytes); the send step starts only after it finished.
+   */
+  private watchUploads(api: ZcaApiLike): void {
+    if (this.probedApis.has(api)) return;
+    this.probedApis.add(api);
+    const original = api.uploadAttachment.bind(api) as (...a: unknown[]) => Promise<unknown>;
+    const ms = this.o.uploadTimeoutMs ?? DEFAULT_UPLOAD_TIMEOUT_MS;
+    api.uploadAttachment = (...args: unknown[]) => {
+      const probe = this.uploadProbe;
+      if (probe === undefined) return original(...args);
+      probe.started = true;
+      return new Promise((resolve, reject) => {
+        const cancel = this.o.clock.setTimer(new Date(this.o.clock.now().getTime() + ms), () => reject(new UploadTimeoutError()));
+        original(...args).then(
+          (v) => {
+            cancel();
+            probe.finished = true;
+            resolve(v);
+          },
+          (e: unknown) => {
+            cancel();
+            reject(e instanceof Error ? e : new Error(String(e)));
+          },
+        );
+      });
+    };
+  }
+
+  private sendAttachments(msg: OutgoingMessage, images: string[], files: string[]): Promise<SentRef> {
+    const run = this.attachmentQueue.then(() => this.sendAttachmentsNow(msg, images, files));
+    this.attachmentQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  /**
+   * Sends files, with any pictures, in one go. The text goes first as its own message; then the pictures and files follow,
+   * each as its own message. Duplicates: a failure before the upload finished sent no message, so the outbox may try
+   * again, unless the text already went out (a retry would repeat it). A failure after the upload finished, or one the
+   * channel cannot place, may have sent some messages: always "may have been sent", never repeated. Quotes ride on the text.
+   */
+  private async sendAttachmentsNow(msg: OutgoingMessage, images: string[], files: string[]): Promise<SentRef> {
+    const sources = [...(await Promise.all(images.map((p) => imageSource(p)))), ...(await Promise.all(files.map((p) => fileSource(p))))];
+    const api = this.api;
+    if (api === undefined || !this.state.connected) throw new ChannelSendError("Zalo is not connected", false);
+    let textRef: SentRef | undefined;
+    if (msg.text !== undefined && msg.text.length > 0) {
+      textRef = await this.sendText({ threadId: msg.threadId, threadKind: msg.threadKind, text: msg.text, ...(msg.quote ? { quote: msg.quote } : {}), ...(msg.mentionIds ? { mentionIds: msg.mentionIds } : {}) });
+    }
+    const textWentOut = textRef !== undefined;
+    this.watchUploads(api);
+    const probe: UploadProbe = { started: false, finished: false };
+    this.uploadProbe = probe;
+    let res: Awaited<ReturnType<ZcaApiLike["sendMessage"]>>;
+    try {
+      res = await api.sendMessage({ msg: "", attachments: sources }, msg.threadId, msg.threadKind === "group" ? ThreadType.Group : ThreadType.User);
+    } catch (err) {
+      const e = err instanceof UploadTimeoutError ? new ChannelSendError(err.message, false, { cause: err }) : classifySendError(err);
+      // The upload began and did not finish: no message was posted, so a retry is safe unless the text already went out.
+      const maybeSent = textWentOut || probe.finished || (probe.started ? false : e.maybeSent);
+      throw maybeSent === e.maybeSent ? e : new ChannelSendError(e.message, maybeSent, { cause: err });
+    } finally {
+      this.uploadProbe = undefined;
+    }
+    const ids = [...(textRef ? [textRef.msgId] : []), ...[res?.message, ...(res?.attachment ?? [])].flatMap((m) => (m === null || m === undefined ? [] : [String(m.msgId)]))];
+    const first = ids[0];
+    if (first === undefined) throw new ChannelSendError("Zalo accepted the files but returned no message id", true);
+    const cliMsgId = textRef?.cliMsgId ?? (await this.learnCliMsgId(first));
     return { msgId: first, ...(cliMsgId !== undefined ? { cliMsgId } : {}), at: this.o.clock.now(), ...(ids.length > 1 ? { also: ids.slice(1) } : {}) };
   }
 

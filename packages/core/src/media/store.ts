@@ -18,7 +18,9 @@ const EXT: Record<string, string> = {
   "application/pdf": ".pdf", "video/mp4": ".mp4", "audio/mpeg": ".mp3", "audio/aac": ".aac", "audio/mp4": ".m4a",
   "application/msword": ".doc", "application/vnd.openxmlformats-officedocument.wordprocessingml.document": ".docx",
   "application/vnd.ms-excel": ".xls", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": ".xlsx",
-  "text/plain": ".txt",
+  "text/plain": ".txt", "text/csv": ".csv", "application/zip": ".zip", "application/x-zip-compressed": ".zip",
+  "application/vnd.ms-powerpoint": ".ppt", "application/vnd.openxmlformats-officedocument.presentationml.presentation": ".pptx",
+  "audio/x-m4a": ".m4a", "audio/m4a": ".m4a",
 };
 
 type Meta = { file: string; sha256: string; mime: string; bytes: number; at: string };
