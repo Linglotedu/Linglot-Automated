@@ -331,7 +331,8 @@ describe("late-students: modes", () => {
     expect(draftsTo(t, group("Trần Gia Hân"))).toHaveLength(1);
     await minutes(t, 12);
     expect(textsTo(t, TEACHERS)).toEqual([]);
-    expect(draftsTo(t, TEACHERS)).toHaveLength(1);
+    // The reminder about the lesson link (teacher-watch) is a draft there too.
+    expect(draftsTo(t, TEACHERS).filter((x) => x.includes("Hân"))).toHaveLength(1);
   });
 
   it("off does nothing", async () => {
