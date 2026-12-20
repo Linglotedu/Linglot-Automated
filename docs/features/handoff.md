@@ -112,7 +112,7 @@ tự do thì Vinh đọc lại và chờ "đúng". Ở chế độ "cần duyệ
   hiện trong `watch.unanswered` cho đến khi có người gõ `#H…`.
 - **Gõ sai mã, hoặc người không được hỏi trả lời**: Vinh nói rõ và không gửi gì.
 - **Công tắc trả lời gia đình tắt**: câu trả lời không được gửi; người trả lời được báo để nhắn trực tiếp.
-- **Ở nhóm riêng, các công cụ của "Trả lời gia đình" đã trả lời sau 10 phút**: tin đó không bị chuyển (Vinh đã trả lời).
+- **Ở nhóm riêng, các công cụ của "Trả lời gia đình" đã trả lời sau 5 phút**: tin đó không bị chuyển (Vinh đã trả lời).
   Ở nhóm lớp, câu không gắn thẻ không được trả lời tự động, nên hết 2 giờ là được chuyển cho thầy cô.
 - **Kho tin không lưu nội dung** (chưa có đồng ý): thầy cô chỉ nhận "Nội dung tin không được lưu; xem trong nhóm".
 

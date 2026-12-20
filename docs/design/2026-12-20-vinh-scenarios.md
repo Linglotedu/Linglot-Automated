@@ -43,7 +43,7 @@ Ranks: BQL (management), CM (chuyên môn), GV (teacher), TA (human assistant), 
 ## 1. Parents (PG mostly; MG; DM)
 
 In a PG whose mapping a person confirmed (class + student), a parent's question is for the centre even untagged.
-Vinh answers a question his tools can answer after `qa.pgAnswerAfterMinutes` (default 10) unless staff answered
+Vinh answers a question his tools can answer after `qa.pgAnswerAfterMinutes` (default 5) unless staff answered
 first; anything else waits for staff and is caught by the 2-hour watch. In an MG he answers only when addressed,
 and only class-wide facts; anything about one child moves to that child's PG. Parents never get a read-back, an
 approval code or a "Did you mean…?".

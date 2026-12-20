@@ -370,6 +370,6 @@ Phạm vi `grading` (mặc định trong packs/linglot/config/defaults.yaml), th
 | `imagesPerMessage` | 8 | Số ảnh bài chấm tối đa trong một tin gửi giáo viên. |
 | `gate.evalItems` | 0.95 | Cổng trình độ: phần câu khớp tối thiểu của bộ chấm thử (không theo lớp). |
 | `gate.evalPages` | 30 | Cổng trình độ: số trang tối thiểu của bộ chấm thử. |
-| `commentVoice` | teacher | Giọng nhận xét: `teacher` (giáo viên lớp nói với em, "cô/em"; Vinh chuyển lời) hay `persona` (giọng của Vinh). Giáo viên duyệt đúng từng chữ (Q-13). |
+| `commentVoice` | persona | Giọng nhận xét: `persona` (Vinh, xưng "thầy", gọi "em") hay `teacher` (giáo viên lớp nói với em, "cô/em"; Vinh chuyển lời). Giáo viên duyệt đúng từng chữ (Q-13). |
 
 Phần ngân sách AI của chấm bài là cài đặt `ai.featureMonthlyUsd` (chỉ Tri sửa).

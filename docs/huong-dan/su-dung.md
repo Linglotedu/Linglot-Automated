@@ -93,15 +93,15 @@ Cài đặt đã sửa hiện ở phần **Cài đặt đã chỉnh riêng**, c�
 
 Dòng gập **Ngôn ngữ** có ba dòng, mỗi dòng cho một nhóm người đọc:
 
-- tin gửi vào nhóm điều hành, nhóm thử nghiệm, Telegram và e-mail (mặc định **Song ngữ**);
-- tin gửi cho nhân viên (mặc định **Song ngữ**);
+- tin gửi vào nhóm điều hành, nhóm thử nghiệm, Telegram và e-mail (mặc định **Tiếng Việt**);
+- tin gửi cho nhân viên (mặc định **Tiếng Việt**);
 - tin gửi cho học viên và phụ huynh (mặc định **Tiếng Việt**).
 
-Mỗi dòng chọn được **Tiếng Việt**, **Tiếng Anh** hoặc **Song ngữ (tiếng Việt trước, tiếng Anh sau)**. Bấm **Lưu** ở dòng đó; tin gửi sau đó theo ngôn ngữ mới. Lời của chính cô (ví dụ nội dung một thông báo) luôn được gửi đúng như cô gõ, không dịch.
+Mỗi dòng chọn được **Tiếng Việt**, **Tiếng Anh** hoặc **Song ngữ (tiếng Việt trước, tiếng Anh sau)**. Bấm **Lưu** ở dòng đó; tin tự động gửi sau đó theo ngôn ngữ mới. Khi trả lời một người, Vinh dùng đúng thứ tiếng người đó vừa viết. Lời của chính cô (ví dụ nội dung một thông báo) luôn được gửi đúng như cô gõ, không dịch.
 
 ## Ra lệnh cho Vinh trong nhóm điều hành
 
-Tài khoản Zalo "Linglot" dùng chung với anh Vinh: phần tự động trả lời thay Vinh, xưng "em" như Vinh (phụ huynh và học sinh không đọc hướng dẫn này). Trong hướng dẫn, "tài khoản" là phần tự động đó.
+Tài khoản Zalo "Linglot" nói với tên Vinh, trợ lý tự động của trung tâm, xưng "em". Trong hướng dẫn, "tài khoản" cũng là Vinh.
 
 Nhóm điều hành là nhóm Zalo đã chọn ở trang Cài đặt (ô "Nhóm điều khiển"). Lệnh cũng dùng được trong nhóm thử nghiệm, hoặc nhắn riêng cho tài khoản Linglot. Chỉ người là **ban quản lý** mới dùng được. Gõ có dấu hay không dấu, chữ hoa hay thường đều được, và mỗi lệnh có cả cách gõ tiếng Anh (bảng bên dưới).
 
@@ -125,65 +125,48 @@ Nhóm điều hành là nhóm Zalo đã chọn ở trang Cài đặt (ô "Nhóm 
 Lệnh gõ đúng thì tài khoản luôn làm, dù cô có gọi Vinh hay không. Khi cô **gọi Vinh** (bắt đầu bằng "Vinh …" hoặc "Linglot …", gắn thẻ @Linglot, hoặc nhắn riêng), tài khoản còn hiểu lệnh gõ thiếu dấu, sai một chữ trong từ dài, đảo hai từ, hay khi bàn phím còn để Telex/VNI (ví dụ `Linglot trangj thais` hoặc `Linglot tra5ng tha1i` vẫn là "Trạng thái"):
 
 - Lệnh chỉ để **xem** (trạng thái, đã gửi gì, hướng dẫn, nhóm chưa khớp): nếu cô gõ đủ cả lệnh và bot chắc chắn thì làm luôn.
-- Nếu bot chưa chắc, bot hỏi lại, ví dụ cô gõ `Linglot tình hình`:
-
-  ```
-  Ý cô là “Trạng thái”? Trả lời 'đúng'.
-
-  Did you mean “Status”? Reply 'correct'.
-  ```
-
-  Cô trả lời `đúng` (hay `dạ đúng`, `đúng rồi`; tiếng Anh: `correct`) trong vòng 10 phút thì bot làm. Chỉ người đã gõ lệnh mới trả lời được câu hỏi đó. Đừng trả lời "ok" hay "yes": hai chữ đó dành cho việc duyệt (#A). Tin chỉ có "dạ", "vâng", "cô ơi" hay biểu tượng cảm xúc thì câu hỏi vẫn còn; còn tin nói điều khác (ví dụ "không", "thôi", một lệnh khác) thì câu hỏi đóng lại. Khi câu hỏi đã đóng mà cô gọi bot trả lời "đúng", bot báo "Câu hỏi “Ý cô là…?” đã đóng. Cô gõ lại lệnh nhé." Khi đang có một việc chờ cô duyệt trong nhóm, bot không hỏi lại mà chỉ nhắc cách gõ đúng.
-- Lệnh **gửi tin, hủy tin, hay đổi gì đó** thì bot không bao giờ tự làm khi phải đoán. Bot chỉ nhắc cách gõ đúng, ví dụ cô gõ `Linglot huy tin giuu`:
+- Gõ lệch nhiều hơn thế thì Vinh hiểu như lời nói bình thường (mục dưới).
+- Khi phần AI không dùng được, Vinh chỉ nhắc cách gõ đúng của lệnh gần nhất, ví dụ `Linglot huy tin giuu`:
 
   ```
   Ý cô là “Hủy tin giữ”? Lệnh này cần gõ đúng mẫu, ví dụ:
   hủy tin giữ
-
-  Did you mean “Cancel held”? This command must be typed exactly, for example:
-  cancel held
   ```
-
-- Nếu cô gọi bot ("Linglot …") mà bot không hiểu, bot gợi ý 2–3 lệnh gần nhất kèm ví dụ.
-
-Tin không gọi Vinh mà không phải đúng một lệnh (chuyện trò trong nhóm, kể cả câu gần giống lệnh như "tình hình") thì không có trả lời gõ sai; phần AI bên dưới chỉ trả lời khi đó rõ ràng là một lệnh.
 
 ### Viết tự nhiên cũng được
 
-Không nhớ lệnh thì cô cứ viết như nói với Vinh, có dấu hay không dấu, tiếng Việt hay tiếng Anh. Tài khoản dùng AI (loại nhanh, rẻ) để hiểu cô muốn lệnh nào, rồi làm đúng như khi cô gõ lệnh đó. Ví dụ:
+Không nhớ lệnh thì cô cứ nhắn như nói với người: có dấu hay không, tiếng Việt, tiếng Nghệ hay tiếng Anh đều được. Vinh đọc
+cả đoạn chat phía trên, xem được ảnh cô gửi kèm hoặc vừa gửi trong 10 phút, tự tra rồi trả lời bằng lời của mình. Ví dụ:
 
-| Cô viết | Được hiểu là |
+| Cô viết | Vinh làm |
 |---|---|
-| `Vinh ơi hôm nay gửi mấy tin rồi` | Đã gửi gì hôm nay |
-| `vinh oi may chay on k` | Trạng thái |
-| `cô nhờ Vinh check giúp tình hình nhé` | Trạng thái |
-| `@Linglot nhắn lớp B1.7 với B2.2 là Mai cả lớp nghỉ học nhé` | Gửi các nhóm B1.7, B2.2: Mai cả lớp nghỉ học nhé |
-| `Vinh tạm dừng hết đi` | Dừng gửi |
-| `how's everything running?` (nhắn riêng) | Status |
+| `Vinh ơi hôm nay làm được gì rồi` | Xem hôm nay đã gửi gì rồi kể lại |
+| `lớp B1.7 tối nay có học không` | Xem lịch của lớp; chưa ai nhập lịch thì nói thẳng là chưa có |
+| `chấm thử bài này xem` (kèm ảnh) | Xem ảnh, nói câu nào sai; chấm thử thì không ghi điểm |
+| `Vinh nhắn lớp B1.7 với B2.2 là Mai cả lớp nghỉ học nhé` | Hỏi lại đúng nhóm, đúng câu, cô "ừ" mới làm |
+| `Vinh có phải bot không` | Nói thật: em là trợ lý tự động của trung tâm |
 
-Lệnh gõ đúng mẫu vẫn chạy ngay, không cần AI. AI chỉ được hỏi khi tin không khớp lệnh nào.
+Lệnh gõ đúng mẫu vẫn chạy ngay, không cần AI.
 
-**Lệnh chỉ để xem** (trạng thái, đã gửi gì, hướng dẫn, nhóm chưa khớp): nếu AI chắc chắn (từ 0,85) thì làm luôn; chắc vừa vừa (0,6 đến 0,85) thì hỏi lại "Ý cô là “Trạng thái”? Trả lời 'đúng'."
+**Việc gửi tin, hủy, dừng hay đổi gì đó thì Vinh luôn hỏi lại trước**, nêu đúng nơi nhận và nguyên văn lời sẽ gửi, ví dụ
+"Em gửi nhóm B1.7 và B2.2 câu này nhé cô: “Mai cả lớp nghỉ học nhé”?". Cô trả lời tự nhiên: `ừ`, `ok`, `đúng rồi`, `được`,
+`gửi đi`, `làm đi`, `chuẩn`, `yes`. Chỉ người vừa yêu cầu mới đồng ý được, trong 10 phút; cô viết sang chuyện khác thì câu
+hỏi đóng lại. Nếu có người khác vừa nhắn chen vào, cô viết rõ `đúng` hoặc `gửi đi`. Sau đó việc chạy như lệnh gõ tay: gửi
+thông báo vẫn cần duyệt mã #A, giai đoạn thử vẫn chỉ gửi vào nhóm thử nghiệm.
 
-**Lệnh gửi tin, hủy, dừng, đổi gì đó thì không bao giờ tự làm.** Tài khoản đọc lại đúng lệnh nó hiểu rồi chờ cô xác nhận:
+**Khi nào Vinh trả lời.** Tin gắn thẻ @Linglot, trả lời tin của Vinh, nhắn riêng, hay gọi tên "Vinh", "Linglot". Vinh vừa trả
+lời cô xong thì trong 5 phút cô nhắn tiếp không cần gọi lại. "Vinh hôm nay mưa to quá" là thành phố thì Vinh im lặng. Mọi
+người nói chuyện với nhau thì Vinh không xen vào.
 
-```
-Cô muốn:
-gửi các nhóm B1.7, B2.2: Mai cả lớp nghỉ học nhé
-Trả lời 'đúng' để làm.
-```
+**Vinh nói thật về mình.** Làm được gì, việc nào mới chạy nháp, việc nào đang tắt, còn thiếu dữ liệu gì: cô hỏi là Vinh nói
+đúng tình trạng lúc đó. Vinh không hẹn "để em kiểm tra rồi báo lại" khi không có gì để kiểm tra.
 
-Chỉ khi chính người đã viết trả lời `đúng` (hoặc `dạ đúng`, `đúng rồi`, `correct`; còn "phải", "chính xác" thì không tính) trong 10 phút thì lệnh mới chạy, và chạy y như lệnh gõ tay: gửi thông báo vẫn cần duyệt mã #A, giai đoạn thử vẫn chỉ gửi vào nhóm thử nghiệm. Người khác trả lời "đúng" thì không có gì xảy ra. Nội dung cần gửi luôn được lấy nguyên văn từ chữ cô viết, không sửa, không dịch; nếu AI không cắt được đúng nguyên văn, tài khoản chỉ nhắc cách gõ lệnh.
+**Khi phần AI lỗi** (chưa có khoá, hết ngân sách, AI chậm), Vinh nói một câu cho cô biết; lệnh gõ đúng vẫn chạy. Muốn tắt
+hẳn: **Cài đặt**, "Vinh trò chuyện và hiểu yêu cầu viết tự nhiên (dùng AI)". Mỗi nhóm nhân viên nhiều nhất 60 câu một giờ để Zalo khỏi
+chặn tài khoản; chạm mức thì Vinh báo một câu (mục "Trò chuyện với Vinh").
 
-**Ai được gọi là gọi Vinh.** Tin gắn thẻ @Linglot, tin trả lời tin của Vinh, tin nhắn riêng, hoặc tin có tên "Vinh" hay "Linglot" ở bất kỳ chỗ nào. Vì Vinh cũng là tên thành phố, AI xét xem tin có đang nói với Vinh không: "Vinh hôm nay mưa to quá" hay "lớp ở Vinh hay online" thì tài khoản im lặng. Trong nhóm điều hành, tin không gọi ai mà rõ ràng là một lệnh chỉ để xem (ví dụ "hôm nay gửi mấy tin rồi em") cũng được trả lời; lệnh gửi, hủy, dừng thì phải gắn thẻ hoặc gọi tên Vinh; chuyện trò bình thường thì im lặng. Tên gọi theo cài đặt persona: đổi tên thì tên cũ không còn là cách gọi. Chữ "bot" không còn là cách gọi.
-
-**Không hiểu thì sao.** Nếu cô gắn thẻ hay nhắn riêng mà tài khoản không hiểu, nó gợi ý 2–3 lệnh gần nhất (chỉ hỏi lại một lần). Khi không có AI (chưa có khoá, hết ngân sách AI, AI lỗi hay chậm quá 10 giây), mọi thứ vẫn chạy như trước: chỉ lệnh gõ đúng hoặc gần đúng. Muốn tắt hẳn phần AI này: **Cài đặt**, "Hiểu lệnh viết tự nhiên (dùng AI)".
-
-**Khi Vinh tự nhắn.** Vinh thật cũng dùng tài khoản này trên điện thoại. Trong 10 phút sau khi Vinh tự gõ một tin trong một nhóm hay cuộc trò chuyện, phần tự động không trả lời ở đó (Vinh đang lo); riêng lệnh chỉ để xem trong nhóm điều hành vẫn được trả lời.
-
-**"Em là bot à?"** Nếu có người hỏi thật lòng mình đang nói chuyện với máy hay người, phần tự động không trả lời. Nó im lặng và gửi cảnh báo (Telegram, tin buổi sáng): "Có người hỏi có phải tin tự động không. Nhờ anh Vinh trả lời trực tiếp: <tên nhóm>." để Vinh tự trả lời. Hỏi "em là ai" thì vẫn được trả lời như Vinh.
-
-**Cách tài khoản xưng hô.** Tài khoản nói như Vinh: xưng "em" và ký tên Vinh, không bao giờ tự gọi là "bot". Đổi tên hay cách xưng ở **Cài đặt**, mục "persona": tên ("Tên người mà tài khoản Zalo trả lời thay") và cách xưng hô theo người đọc: với nhân viên ("Tự xưng với nhân viên và ban quản lý", mặc định "em"; "Gọi nhân viên là", mặc định "anh/chị"), với phụ huynh ("em" / "anh/chị") và với học viên ("anh" / "em"). Cách gọi riêng từng nhân viên (ví dụ "cô") do Tri đặt. Trong lúc tài khoản chuẩn bị trả lời người vừa gọi, Zalo hiện "đang soạn tin…".
+**Xưng hô.** Vinh tự đoán cách gọi từ tên và cách mọi người nói chuyện trong nhóm; với học viên Vinh xưng "thầy". Với các tin
+soạn sẵn, cách xưng hô đặt ở **Cài đặt**, mục "Tên và cách xưng hô". Trong lúc chuẩn bị trả lời, Zalo hiện "đang soạn tin…".
 
 ### Hỏi tình hình bot
 
@@ -296,7 +279,7 @@ tự hiện trong hướng dẫn.
 
 ### Người không phải ban quản lý
 
-Nếu một người không có quyền gõ lệnh trong nhóm điều hành (và gọi Vinh), Vinh trả lời đúng một câu (kèm tiếng Anh):
+Nếu một người không có quyền gõ lệnh trong nhóm điều hành (và gọi Vinh), Vinh trả lời đúng một câu:
 "Dạ việc này em cần anh chị quản lý giao mới làm được ạ. Anh/chị nhắn anh chị quản lý giúp em nhé." Trong nhóm lớp và
 nhóm phụ huynh, Vinh không trả lời ai không có quyền. Quyền xét theo tài khoản Zalo, không theo tên hiển thị: ai đổi
 tên thành "Thu Hà" cũng không có quyền gì. Muốn cho người đó quyền, cô vào **Cài đặt**, phần **Người và vai trò**.
@@ -309,38 +292,28 @@ Chi tiết: [cách Vinh cư xử](../design/2026-12-19-vinh-conduct.md) (tiếng
 
 - **Ban quản lý ra lệnh ở đâu cũng được**: nhóm điều hành, nhắn riêng, kể cả nhóm lớp hay nhóm phụ huynh. Trong nhóm
   có phụ huynh, Vinh vẫn làm, nhưng không đọc lại lệnh, không đưa mã #A và không nói chuyện nội bộ trước mặt phụ
-  huynh: chi tiết (kết quả, hay câu đọc lại chờ "đúng") Vinh nhắn riêng cho cô. Khi Vinh được phép nói trong nhóm đó,
+  huynh: chi tiết (kết quả, hay câu hỏi lại) Vinh nhắn riêng cho cô. Khi Vinh được phép nói trong nhóm đó,
   Vinh chỉ nói một câu "Dạ vâng ạ, em nhắn cô chi tiết nhé."
 - **Giáo viên, trợ giảng, nhân viên**: ra lệnh trong nhóm điều hành (hoặc nhóm nhân viên cho việc của lớp mình). Hỏi
   xem thông tin thì nhắn riêng cũng được. Việc thay đổi hay gửi đi mà nhắn riêng hoặc gõ trong nhóm lớp thì Vinh nhắc
   nhẹ: "Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ."
 - **Phụ huynh và học viên**: tin của họ không phải lệnh. Tin về học phí, hoàn tiền, khiếu nại hay lời lẽ nặng trong
-  nhóm phụ huynh: Vinh không trả lời và báo để một người trả lời trực tiếp. Mã #A/#G không bao giờ hiện trong nhóm
+  nhóm phụ huynh: Vinh báo để một người trả lời trực tiếp. Mã #A/#G không bao giờ hiện trong nhóm
   phụ huynh.
 - **Công tắc cho Vinh trả lời phụ huynh** (giai đoạn 2): mục Cài đặt, "Cho Vinh trả lời phụ huynh và học viên trong
   nhóm chính, nhóm riêng và nhóm 1-1", mặc định tắt, gõ THAY DOI để đổi. Chỉ bật khi các câu trả lời nháp đã ổn. Khi
-  bật: trong nhóm riêng đã xác nhận, câu hỏi phụ huynh không gắn thẻ Vinh trả lời sau 10 phút nếu chưa thầy cô nào
-  trả lời (mục "qa", đổi được số phút); tin về học phí, quy định (đổi lớp, bảo lưu) hay lời lẽ nặng ngay sau khi Vinh
-  vừa trả lời thì Vinh nói một câu "Dạ em đã báo cô phụ trách liên hệ anh/chị ngay ạ." rồi để người trả lời. Tắt
+  bật: trong nhóm riêng đã xác nhận, câu hỏi phụ huynh không gắn thẻ Vinh trả lời sau 5 phút nếu chưa thầy cô nào
+  trả lời (mục "Trả lời phụ huynh", đổi được số phút); tin về học phí, quy định (đổi lớp, bảo lưu) hay lời lẽ nặng
+  thì Vinh nói một câu là đã báo cô phụ trách, cô sẽ trả lời trực tiếp, rồi để người trả lời. Tắt
   công tắc là Vinh im lặng lại ngay trong mọi nhóm phụ huynh.
 - **Giọng nói**: với nhân viên thân thiện, dễ chịu; với phụ huynh lịch sự, chuyên nghiệp; với học viên nghiêm nhưng
   thỉnh thoảng trêu nhẹ, không bao giờ chê điểm hay điểm yếu trước người khác.
 
-### Trò chuyện với Vinh
+### Vinh với phụ huynh và học viên
 
-Gọi tên Vinh, gắn thẻ @Linglot hay nhắn riêng để chào, cảm ơn, hỏi thăm ("cảm ơn Vinh nhé", "Vinh đang làm gì đấy?"):
-Vinh đáp lại một hai câu ngắn, tự nhiên, như một nhân viên bận rộn (lúc nào cũng đang dở việc của trung tâm, "ăn tính
-sau"). Nhân viên nói chuyện với nhau trong nhóm điều hành mà không gọi Vinh thì Vinh không xen vào.
-
-- Hỏi việc cần thông tin (lịch học, học phí, điểm, bài tập, ngày nghỉ) mà không có lệnh nào trả lời: Vinh chỉ nói "Dạ
-  để em kiểm tra rồi báo lại anh/chị ạ" và báo trong nhóm điều hành để một người trả lời. Vinh không bao giờ tự bịa
-  thông tin hay hứa hẹn (hoàn tiền, đổi lịch, cho nghỉ).
-- Vinh không trò chuyện khi: người thật đã nhắn trong cuộc trò chuyện đó trong 10 phút qua, đang "dừng gửi", giờ im
-  lặng với phụ huynh, hay AI không dùng được. Mỗi nhóm nhiều nhất một câu mỗi 2 phút và 20 câu mỗi ngày.
-- Hiện Vinh chỉ trò chuyện trong nhóm điều hành, nhóm thử và tin nhắn riêng của nhân viên; nhóm lớp và nhóm phụ huynh
-  sẽ bật cùng các tính năng cho phụ huynh.
-- Tắt hay chỉnh: **Cài đặt**, phần **chat** ("Vinh trò chuyện xã giao", thời gian giữa hai câu, số câu mỗi ngày, độ
-  dài tối đa).
+Khi đã bật công tắc trên, Vinh nói chuyện với gia đình như với cô, nhưng chặt hơn: chỉ nói về đúng bạn của nhóm đó và chỉ điều
+có trong dữ liệu; mọi con số, ngày, tình trạng bài đều được máy đối chiếu trước khi gửi. Học sinh hỏi bài thì Vinh gợi ý,
+không cho đáp án. Điều Vinh không chắc thì Vinh im lặng và báo để người trả lời. Mỗi nhóm nhiều nhất 30 câu một giờ.
 
 ## Trả lời mã #A (duyệt)
 
@@ -550,7 +523,7 @@ Mỗi tính năng có mô tả đầy đủ trong thư mục `docs/features/` (c
 - **Tin nhắc riêng** (tối thứ 3, thứ 5, chiều thứ 7, trong nhóm riêng): "Hiền ơi, em còn thiếu K12 (hạn thứ 5, 24/12) nhé. Làm xong em chụp bài gửi vào nhóm này nha." Mỗi bài không nhắc lại trong 48 giờ; bạn đang tạm dừng nhắc hay gia đình vừa báo nghỉ, báo lý do (48 giờ) thì không nhắc.
 - **Thứ 6 19:00** (sau khi GV duyệt), trong nhóm chính: bảng "Tiến độ nộp bài lớp B2.2, tuần 21/12–27/12" với ✅ đã nộp, ❌ chưa nộp, – tạm nghỉ hoặc được gia hạn; không có điểm.
 - **Thứ 2** (sau khi GV duyệt, trước 12:00), trong nhóm chính: "THỐNG KÊ BÀI TẬP TUẦN …" với điểm và mức K12; bạn K12 "Rất tốt" nhận một tin khen riêng trong nhóm của gia đình, số liệu lấy từ dữ liệu.
-- **Khi hỏi** trong nhóm riêng: câu hỏi Vinh trả lời được (con còn thiếu bài gì, lịch học, kế hoạch tuần, cách nộp bài, điểm đã đăng) có câu trả lời sau 10 phút nếu chưa có thầy cô trả lời trước; gắn thẻ Vinh thì trả lời ngay. Hỏi về một bạn khác: Vinh không nói gì về bạn đó (thông tin của từng bạn chỉ gửi trong nhóm riêng của gia đình bạn ấy). Hỏi trong nhóm lớp về riêng con mình: câu trả lời đi vào nhóm riêng của gia đình.
+- **Khi hỏi** trong nhóm riêng: câu hỏi Vinh trả lời được (con còn thiếu bài gì, lịch học, kế hoạch tuần, cách nộp bài, điểm đã đăng) có câu trả lời sau 5 phút nếu chưa có thầy cô trả lời trước; gắn thẻ Vinh thì trả lời ngay. Hỏi về một bạn khác: Vinh không nói gì về bạn đó (thông tin của từng bạn chỉ gửi trong nhóm riêng của gia đình bạn ấy). Hỏi trong nhóm lớp về riêng con mình: câu trả lời đi vào nhóm riêng của gia đình.
 - **Khi báo** con ốm, lý do nộp muộn, xin gia hạn, nói con đã nộp: một câu "Dạ em đã ghi lại và báo thầy cô của lớp rồi ạ." (hay "em nhờ thầy cô kiểm tra lại ngay"). Vinh không bao giờ tự cho nghỉ, cho gia hạn hay tính bài đúng hạn: thầy cô quyết.
 - **Học phí, đổi lớp, phàn nàn, lời nặng lời**: Vinh không trả lời nội dung. Trong nhóm riêng có một câu "Dạ em đã báo cô phụ trách liên hệ anh chị ngay ạ." (với phàn nàn chỉ khi Vinh vừa nói chuyện trong nhóm đó), ban quản lý nhận cảnh báo; trong nhóm lớp Vinh im lặng.
 - **Ban đêm** (21:30–07:00) Vinh không tự nhắn gì; chỉ trả lời ngay một câu gia đình vừa hỏi.
