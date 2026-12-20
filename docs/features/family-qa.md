@@ -95,6 +95,10 @@ gia đình.
 
 - **AI viết thêm điều không có** (ngày, giờ, số, tên, lớp, link): bị chặn, Vinh gửi câu mẫu. Việc kiểm tra cố ý khắt khe:
   một từ viết hoa lạ cũng làm Vinh dùng câu mẫu (an toàn hơn).
+- **AI nói sai tình trạng bài hoặc tự hứa** (dữ liệu ghi Workbook "chưa nộp" mà câu viết "đã nộp"; "cô sẽ cho con nộp
+  muộn", "cho phép", "gia hạn", "will", "allow"): bị chặn dù không có số hay tên nào lạ. Mỗi vế câu được đọc riêng: chữ
+  đã nộp / chưa nộp, thiếu / muộn / gia hạn phải đúng với từng bài vế đó nêu (không nêu bài nào thì phải đúng với mọi bài);
+  lời hứa hay cho phép chỉ được nói khi dữ liệu đã có (một bài được gia hạn thật). Có nghi ngờ là Vinh dùng câu mẫu.
 - **AI tắt, hết ngân sách, lỗi**: câu mẫu.
 - **Nhóm riêng chưa được xác nhận**: Vinh im lặng (lớp gia đình của lõi chỉ chạy ở nhóm đã xác nhận, M23).
 - **Phụ huynh hỏi trong nhóm lớp mà có hai con trong lớp, hoặc chưa có nhóm riêng được xác nhận**: Vinh không đoán con

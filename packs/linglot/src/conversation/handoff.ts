@@ -234,15 +234,52 @@ export function handOff(ctx: HandoffCtx, input: HandoffInput): Handoff {
   return { n, code: codeOf(n), asked, ...(holding ? { holding } : {}), created: true };
 }
 
+/** Roles that make someone typing in a family's thread an answer from the centre (the watch counts the same people). */
+const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
+
+/**
+ * The first message a person from the centre typed in the case's thread after the question was asked: a staff member
+ * (any staff role, or the class's staff) or the person on the account typing themselves (direction 'self' without an
+ * outbox entry; Vinh's own sends are recorded as 'out' and never count). Undefined when nobody did.
+ */
+function answeredInThread(ctx: HandoffCtx, r: CaseRow): { by: string; at: Date } | undefined {
+  const rows = ctx.db
+    .prepare(
+      `SELECT direction, sender_id, at FROM messages
+       WHERE thread_id = ? AND kind = 'message' AND at > ? AND outbox_id IS NULL AND direction IN ('in', 'self')
+       ORDER BY at, id`,
+    )
+    .all(r.thread_id, r.asked_at) as { direction: string; sender_id: string; at: string }[];
+  const hit = rows.find(
+    (m) => m.direction === "self" || ctx.directory.rolesOf(m.sender_id).some((x) => STAFF_ROLES.has(x.role)) || ctx.pack.people.isStaffOf(m.sender_id, r.class_id),
+  );
+  return hit === undefined ? undefined : { by: hit.direction === "self" ? "self" : hit.sender_id, at: new Date(hit.at) };
+}
+
+/** Closes an open case a person already answered in the family's thread. True when this call closed it. */
+function closeAnsweredInThread(ctx: HandoffCtx, r: CaseRow, hit: { by: string; at: Date }): boolean {
+  return (
+    ctx.db
+      .prepare("UPDATE f_handoff_cases SET state = 'answered', answered_by = ?, answer_text = NULL, answered_at = ? WHERE n = ? AND state = 'open'")
+      .run(hit.by, hit.at.toISOString(), r.n).changes > 0
+  );
+}
+
 /**
  * Asks the management once about every open case nobody answered within `afterMinutes` of working time (the hours of the
- * class's GV). Returns how many were passed on.
+ * class's GV). A case someone from the centre already answered in the family's thread is closed instead: nobody is told
+ * "no answer yet". Returns how many were passed on.
  */
 export function escalateDue(ctx: HandoffCtx, afterMinutes: (classId: string) => number): number {
   const now = ctx.clock.now();
   const open = ctx.db.prepare("SELECT * FROM f_handoff_cases WHERE state = 'open' AND escalated_at IS NULL ORDER BY n").all() as CaseRow[];
   let passed = 0;
   for (const r of open) {
+    const hit = answeredInThread(ctx, r);
+    if (hit !== undefined) {
+      closeAnsweredInThread(ctx, r, hit);
+      continue;
+    }
     const hours = classHours(ctx, r.class_id);
     if (!inWorkingHours(now, hours)) continue;
     if (workingMinutesBetween(new Date(r.asked_at), now, hours) < afterMinutes(r.class_id)) continue;
@@ -321,6 +358,7 @@ export type AnswerOutcome =
   | { kind: "unknown" }
   | { kind: "not-asked" }
   | { kind: "already"; at: Date }
+  | { kind: "answered-there"; at: Date; where: Bi }
   | { kind: "voiceless"; where: Bi }
   | { kind: "relayed"; where: Bi; at?: Date };
 
@@ -336,7 +374,8 @@ export function mayAnswerFor(ctx: HandoffCtx, zaloId: string, classId: string): 
 /**
  * The answer of a person asked about case `n`: their words go to the family's thread unchanged, in Vinh's frame. Only the
  * people asked or those it was passed on to, while they are still the class's staff, and the centre's management may
- * answer; a case is answered once.
+ * answer; a case is answered once. A case someone from the centre already answered by typing in the family's thread is
+ * closed there and nothing is relayed (`answered-there`): the family never gets a second, perhaps different answer.
  */
 export function answerCase(ctx: HandoffCtx, n: number, by: string, text: string): AnswerOutcome {
   const r = caseRow(ctx, n);
@@ -344,8 +383,16 @@ export function answerCase(ctx: HandoffCtx, n: number, by: string, text: string)
   const asked = [...(JSON.parse(r.asked_json) as string[]), ...(JSON.parse(r.escalated_json ?? "[]") as string[])];
   // Checked again now: a GV or TA asked last week may no longer teach the class.
   if (!isCentreManagement(ctx, by) && !(asked.includes(by) && ctx.pack.people.isStaffOf(by, r.class_id))) return { kind: "not-asked" };
-  if (r.state === "answered") return { kind: "already", at: new Date(r.answered_at ?? r.asked_at) };
   const where = whereOf(ctx, r.thread_id, r.class_id, r.student_id ?? undefined);
+  if (r.state === "answered") {
+    const at = new Date(r.answered_at ?? r.asked_at);
+    return r.answer_text === null ? { kind: "answered-there", at, where } : { kind: "already", at };
+  }
+  const hit = answeredInThread(ctx, r);
+  if (hit !== undefined) {
+    closeAnsweredInThread(ctx, r, hit);
+    return { kind: "answered-there", at: hit.at, where };
+  }
   const sent = relay(ctx, { threadId: r.thread_id, classId: r.class_id, by, text, key: `handoff:relay:${r.class_id}:${r.n}` });
   if (!sent.ok) return { kind: "voiceless", where };
   ctx.db

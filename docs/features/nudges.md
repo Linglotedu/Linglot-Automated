@@ -74,6 +74,11 @@ tin đi lúc 06:00 23/12.").
   hay vừa được nhắc thì bỏ.
 - Đợt nhắc: ở chế độ "cần duyệt", GV của lớp duyệt danh sách các bạn được nhắc; duyệt muộn thì Vinh vẫn kiểm tra lại trước
   khi gửi.
+- Duyệt trong giờ im lặng (ví dụ GV trả lời "ok" lúc 23:45): tin nhắc riêng không xếp hàng sẵn mà được Vinh giữ lại; hết giờ
+  im lặng Vinh kiểm tra lại lần nữa rồi mới gửi, chỉ nêu những bài vẫn còn thiếu. Bạn nộp bài lúc 23:50, vừa được tạm dừng
+  nhắc, hay không còn nhóm riêng được xác nhận thì không nhận gì. Tin giữ lại mà máy tắt quá 6 giờ sau giờ gửi thì bỏ.
+- Mỗi tin nhắc riêng có hạn chót là hạn nộp sớm nhất của các bài nó nêu: còn nằm trong hàng đợi lúc đó (dừng gửi, Zalo
+  gián đoạn) thì không gửi nữa, không bao giờ nhắc một bài đã quá hạn.
 - Tạm dừng, bỏ tạm dừng: ở chế độ "cần duyệt", GV của lớp duyệt.
 
 ## Chế độ

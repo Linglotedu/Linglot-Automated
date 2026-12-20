@@ -77,6 +77,40 @@ describe("the grounded composer", () => {
     expect(ungrounded("Mai Hiền nộp K12 nhé.", facts, template, PERSONA_DEFAULTS)).toBe("name mai");
   });
 
+  it("falls back to the template when the reply gives a piece of work a status the facts do not", async () => {
+    // Every token is in the facts, but K12 is missing, not handed in.
+    for (const reply of [
+      { vi: "Dạ, K12 của con đã nộp rồi ạ, hạn thứ 5, 24/12.", en: "K12 has been handed in, due Thursday 24/12." },
+      { vi: "Dạ Hiền nộp xong K12 rồi ạ.", en: "Hiền has handed in K12." },
+      { vi: "Dạ Workbook, K12 đã nộp đủ ạ.", en: "Workbook and K12 are handed in." },
+      { vi: "Dạ Hiền đã nộp hết bài rồi ạ.", en: "Hiền has handed in everything." },
+      { vi: "Dạ Workbook còn thiếu ạ.", en: "The Workbook is missing." },
+      { vi: "Dạ Hiền nộp Workbook muộn ạ.", en: "Hiền handed in the Workbook late." },
+      { vi: "Dạ K12 của Hiền được gia hạn ạ.", en: "K12 was extended." },
+    ]) {
+      const { c } = composerWith(reply);
+      expect(await c.compose(input), reply.vi).toEqual(template);
+    }
+    expect(ungrounded("Dạ, K12 của con đã nộp rồi ạ, hạn thứ 5, 24/12.", facts, template, PERSONA_DEFAULTS)).toBe("status handed");
+    expect(ungrounded("Hiền has not handed in K12 yet.", facts, template, PERSONA_DEFAULTS)).toBeUndefined();
+    expect(ungrounded("Dạ Hiền đã nộp Workbook, còn thiếu K12 ạ.", facts, template, PERSONA_DEFAULTS)).toBeUndefined();
+  });
+
+  it("falls back to the template when the reply promises or allows something, even all in lower case", async () => {
+    for (const vi of ["dạ cô sẽ cho con nộp muộn ạ", "Dạ cô cho phép Hiền nộp K12 sau ạ.", "Dạ em hứa sẽ nhắc cô ạ.", "Dạ K12 nộp muộn cũng được ạ."]) {
+      const { c } = composerWith({ vi, en: "Hiền still has to hand in K12." });
+      expect(await c.compose(input), vi).toEqual(template);
+    }
+    for (const en of ["The teacher will allow a late K12.", "Hiền can hand in K12 later.", "No problem, K12 can wait."]) {
+      const { c } = composerWith({ vi: "Dạ Hiền còn thiếu K12 ạ.", en });
+      expect(await c.compose(input), en).toEqual(template);
+    }
+    // An extension the facts hold may be told.
+    const extended = { ...facts, assignments: [{ kind: "K12", status: "missing", due: "thứ 5, 24/12", extended: true }] };
+    const t: Bi = { vi: "Dạ Hiền còn thiếu K12 (được gia hạn đến thứ 5, 24/12) ạ.", en: "Hiền still has to hand in K12 (extended to Thursday 24/12)." };
+    expect(ungrounded("Dạ K12 của Hiền được gia hạn đến thứ 5, 24/12 ạ.", extended, t, PERSONA_DEFAULTS)).toBeUndefined();
+  });
+
   it("accepts a link only when the facts hold it exactly", () => {
     const f = { link: "https://example.test/sach-b2" };
     const t: Bi = { vi: "Dạ file sách ở đây ạ.", en: "The book files are here." };
