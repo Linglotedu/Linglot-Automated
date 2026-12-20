@@ -27,4 +27,6 @@ Hôm qua đã gửi {{sentYesterday}} tin.
 {{#each unansweredLines}}- {{this}}
 {{/each}}{{/if}}{{#if lateWorkLines}}Bài nộp muộn hôm qua:
 {{#each lateWorkLines}}- {{this}}
+{{/each}}{{/if}}{{#if gradingLines}}Chấm bài (thứ 2, độ chính xác theo trình độ):
+{{#each gradingLines}}- {{this}}
 {{/each}}{{/if}}

@@ -7,6 +7,7 @@ import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { budgetWaitingLine, drawGrading, FEATURE_ID, modeOf, msgOf, waitingOf, type Ctx } from "./engine.js";
+import { isSilent, markSilent, silentNow } from "./gate.js";
 import { noFamilyNames } from "./returns.js";
 import type { GradingSettings } from "./settings.js";
 
@@ -15,7 +16,7 @@ import type { GradingSettings } from "./settings.js";
  * the week goes to its GV by direct message: one summary that is the batch's approval (`grading.batch`, #A…), then the
  * marked pages, unsure first. Work graded after that goes as a late batch at `lateBatchAt` on any day. Sunday `reminderAt`:
  * a reminder; Monday `bqlAt`, still open: BQL is told (and may approve with `grading.approve`) and a fact is noted for the
- * GV under Điều 19 b, never an amount. Everything is a draft in trial mode.
+ * GV (Điều 19 b), never an amount. Everything is a draft in trial mode.
  */
 
 export const BATCH_ACTION = "grading.batch";
@@ -249,12 +250,23 @@ export async function sendPages(ctx: Ctx, g: Grading, to: string, keyBase: strin
 // --- a round ------------------------------------------------------------------------------------------------------------
 
 /**
+ * The rotation student's work (`rotation.studentOf`, Điều 7.4; filled in Phase 4) is never in the GV's batch: the GV grades
+ * it by hand and enters the score (`scores.enter`), which the accuracy loop compares with the bot's. Once live the draft is
+ * held (so it is never approved or returned); in trial mode it is only left out.
+ */
+function rotationHeld(ctx: Ctx, g: Grading): boolean {
+  if (ctx.pack.rotation.studentOf(g.classId, g.isoWeek) !== g.studentId) return false;
+  if (modeOf(ctx) !== "shadow" && g.state === "draft") ctx.pack.gradings.hold(g.id);
+  return true;
+}
+
+/**
  * Sends the batch's draft gradings to the class's GV as a new round: the summary is the approval (`grading.batch`, the
  * GV approves; BQL when the class has no GV), then the pages of the gradings not shown before. In trial mode the summary
  * and the pages are drafts and no approval opens. Undefined when the batch has no draft.
  */
 export async function sendRound(ctx: Ctx, batch: Batch, kind: "week" | "late"): Promise<Round | undefined> {
-  const drafts = batch.gradings.filter((g) => g.state === "draft");
+  const drafts = batch.gradings.filter((g) => g.state === "draft" && !rotationHeld(ctx, g));
   if (drafts.length === 0) return undefined;
   const before = roundsOf(ctx, batch.id);
   const seen = shownIn(ctx, batch.id);
@@ -389,7 +401,7 @@ async function batchStep(ctx: Ctx, cls: ClassRecord, week: string, set: GradingS
   if (ledger.claim(key, { dueAt: t.batchAt, until: t.bqlAt, now }) !== "run") return;
   try {
     let sent = 0;
-    for (const b of ctx.pack.gradings.batchesOf(cls.id, week).filter((x) => x.state === "open")) {
+    for (const b of ctx.pack.gradings.batchesOf(cls.id, week).filter((x) => x.state === "open" && !isSilent(ctx, x.id))) {
       const seen = shownIn(ctx, b.id);
       if (b.gradings.some((g) => g.state === "draft" && !seen.has(g.id)) && (await sendRound(ctx, b, "week"))) sent++;
     }
@@ -419,6 +431,7 @@ async function lateStep(ctx: Ctx, cls: ClassRecord, set: GradingSettings, now: D
     let sent = 0;
     for (const b of ctx.pack.gradings.openBatches(cls.id)) {
       if (now.getTime() < reviewTimes(set, b.isoWeek).batchAt.getTime()) continue; // the week's own batch comes first
+      if (isSilent(ctx, b.id)) continue; // made while the level drafted: never sent
       const seen = shownIn(ctx, b.id);
       if (b.gradings.some((g) => g.state === "draft" && !seen.has(g.id)) && (await sendRound(ctx, b, "late"))) sent++;
     }
@@ -466,7 +479,7 @@ function reminderStep(ctx: Ctx, cls: ClassRecord, week: string, set: GradingSett
 
 /**
  * Monday `bqlAt`: a batch of the week still open is reported to BQL once (who may approve it with `grading.approve`), and a
- * fact is noted for the GV under Điều 19 b when they were asked before the reminder (no amount; BQL decides in Phase 4).
+ * fact is noted for the GV (Điều 19 b) when they were asked before the reminder (no amount; BQL decides in Phase 4).
  */
 function bqlStep(ctx: Ctx, cls: ClassRecord, week: string, set: GradingSettings, now: Date): void {
   const t = reviewTimes(set, week);
@@ -512,7 +525,8 @@ function bqlStep(ctx: Ctx, cls: ClassRecord, week: string, set: GradingSettings,
 /**
  * Once a minute, for each active class whose TA is the bot: the Sunday batch, reminder and Monday report of this week and
  * last week, and today's late batch. The ledger runs each step once and skips one whose window closed. In trial mode only
- * the batches run (as drafts): there is no approval to remind anyone of.
+ * the batches run (as drafts): there is no approval to remind anyone of. A class whose level drafts (`gate.ts`) is skipped
+ * once live, its open batches marked silent.
  */
 export async function reviewTick(ctx: Ctx): Promise<void> {
   const mode: Mode = modeOf(ctx);
@@ -521,6 +535,11 @@ export async function reviewTick(ctx: Ctx): Promise<void> {
   const weeks = [...new Set([isoWeekVn(new Date(now.getTime() - 7 * DAY)), isoWeekVn(now)])];
   for (const cls of ctx.pack.classes.list({ status: "active" })) {
     if (cls.ta !== "bot") continue;
+    // The level drafts (its eval set has not passed): the class is graded silently, nothing goes to its GV.
+    if (silentNow(ctx, cls.id)) {
+      markSilent(ctx, cls.id);
+      continue;
+    }
     const set = settingsOf(ctx, cls.id);
     const steps: [string, () => unknown][] = [];
     for (const week of weeks) {

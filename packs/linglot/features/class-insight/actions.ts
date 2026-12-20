@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, biText, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
-import { LEVELS, type ClassRecord } from "../../src/domain/classes.js";
+import { LEVELS, levelOf, type ClassRecord } from "../../src/domain/classes.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import {
   briefOf,
@@ -54,12 +54,19 @@ const UNKNOWN_CLASS = (classId: string): Bi => ({
   en: `I cannot find an active class ${classId}. Please check the class code.`,
 });
 
-/** True when the person asking may see every class (management or chuyên môn); the admin page always may. */
-function oversees(actx: ActionCtx, ctx: Ctx): boolean {
+/**
+ * True when the person asking may see what they ask for: an unscoped management or chuyên môn grant sees every class; a
+ * grant scoped to a level or class sees only that level or class (and only when the request names it). The admin page
+ * always may.
+ */
+function oversees(actx: ActionCtx, ctx: Ctx, want: { level?: string; classId?: string } = {}): boolean {
   const r = actx.requester;
   if (r.kind === "admin-page") return true;
   if (r.kind !== "person") return false;
-  return ctx.directory.rolesOf(r.zaloId).some((x) => OVERSEERS.has(x.role));
+  const roles = ctx.directory.rolesOf(r.zaloId).filter((x) => OVERSEERS.has(x.role));
+  if (roles.some((x) => x.classId === undefined)) return true;
+  const level = want.classId !== undefined ? levelOf(want.classId) : want.level;
+  return roles.some((x) => x.classId !== undefined && (x.classId === want.classId || (level !== undefined && x.classId === level)));
 }
 
 // --- progress.overview ----------------------------------------------------------------------------------------------------
@@ -131,7 +138,7 @@ export const overviewAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx, a: OverviewArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    if (!oversees(actx, ctx)) return Promise.resolve(biMessage(NOT_YOURS));
+    if (!oversees(actx, ctx, { ...(a.level !== undefined ? { level: a.level } : {}), ...(a.classId !== undefined ? { classId: a.classId } : {}) })) return Promise.resolve(biMessage(NOT_YOURS));
     return Promise.resolve(biMessage(overviewText(ctx, a)));
   },
 });

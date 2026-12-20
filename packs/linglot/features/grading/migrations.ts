@@ -146,4 +146,25 @@ CREATE TABLE f_grading_disputes (
 CREATE INDEX f_grading_disputes_grading ON f_grading_disputes (grading_id);
 `,
   },
+  {
+    owner: "grading",
+    id: "004_level_gate",
+    sql: `
+-- A batch made while its class's level was drafting (its eval set not passed): graded silently, never sent to the GV or
+-- returned, even after the level passes (Phase 3, Task 9).
+CREATE TABLE f_grading_silent (
+  batch_id TEXT PRIMARY KEY,
+  class_id TEXT NOT NULL,
+  iso_week TEXT NOT NULL,
+  level    TEXT,
+  at       TEXT NOT NULL
+);
+
+-- The §5.1 gate (items and scores over four weeks) told to BQL once per level when first reached.
+CREATE TABLE f_grading_gate_told (
+  level TEXT PRIMARY KEY,
+  at    TEXT NOT NULL
+);
+`,
+  },
 ];

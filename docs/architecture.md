@@ -52,6 +52,16 @@ The features, in load order (`packs/linglot/src/index.ts`), plus the core's own 
 | `weekly-plan` | Asks GV, drafts and posts the weekly plan (never above `confirm`) | shadow |
 | `reminders` | Saturday homework deadline; lesson reminders for new classes | shadow |
 | `meetings` | Meeting invitations, reminders, attendance | shadow |
+| `submissions` | Homework photos in a family's group become received work (👍), late work marked | shadow |
+| `scores-capture` | Scores read from result screenshots or typed by teachers, for the Monday stats | shadow |
+| `nudges` | Private reminders of work still missing, in the family's group | shadow |
+| `friday-progress` | The Friday ✅/❌ table, approved by the GV, posted in the main group (never above `confirm`) | shadow |
+| `weekly-stats` | The Monday THỐNG KÊ, approved by the GV, posted; praise; the class sheet (never above `confirm`) | shadow |
+| `answer-keys` | Book page keys from a GV's photo or typed list, read back and stored on "ok", shared by every class on the book | shadow |
+| `grading` | Workbook pages read by the vision tier, scored in code, commented and marked in red; the Sunday batch to the GV; returns after approval; accuracy per level and the level gate (drafts until the eval set passes); never above `confirm` | shadow |
+| `handoff` | Family notices (absence, excuse, extension, dispute, question) to the class's teachers, answers relayed | shadow |
+| `family-qa` | Answers families from data (what is missing, schedule, plan, posted scores) | shadow |
+| `class-insight` | Class progress for teachers and the management; the pre-class brief | shadow |
 | `classes-timetable` | Classes and timetables set up by command; sessions for 14 days | shadow |
 
 ## 3. How a message flows
@@ -113,8 +123,8 @@ answered by the automated side: silence in the thread and an alert to the manage
   so a moved or cancelled lesson is never acted on at its old time.
 - **Deadlines**: a send may carry `deadline`; if it is still queued then, the outbox emits `send.late` and the
   feature drops it.
-- **Core maintenance** (`health/maintenance.ts`): backup 02:30, retention purge 03:15, integrity check, hourly AI
-  probe, hourly clock check (a wrong clock holds family sends until it is right).
+- **Core maintenance** (`health/maintenance.ts`): backup 02:30, retention purge 03:15, integrity check, daily AI
+  probe (07:20), hourly clock check (a wrong clock holds family sends until it is right).
 
 ## 5. Safety rails
 
@@ -278,8 +288,8 @@ Where to read first in the code: `packages/core/src/pipeline/pipeline.ts` (a mes
 - **Phase 0, base platform: done.** Channel, outbox, commands, approvals, control room, admin page, installer, updates.
 - **Phase 1, the weekly rhythm: done.** Timetables, staff, teacher checks, weekly plan, reminders, meetings, morning summary.
 - **Next: easy setup and server-ready.** Simpler first install, and a host that can run on a server.
-- **Phase 2, tracking:** Vinh in private groups, homework submission tracking, nudges, weekly statistics, sheet sync.
-- **Phase 3, grading:** answer keys, scoring and annotated returns, reviewed by the TA.
+- **Phase 2, tracking: done.** Vinh in private groups, homework submission tracking, nudges, weekly statistics, sheet sync, natural-language answers.
+- **Phase 3, grading: built** ([plan](plans/2026-12-20-phase-3-grading.md)). Answer keys, scoring in code, comments and annotated returns, reviewed by the GV on every batch; accuracy per level, the level gate (`grading-eval` on the PC) and `simulate --phase 3`. Before it leaves drafts on Zalo the channel must send images (a core change) and each level's eval set must pass.
 - **Phases 4–5, oversight and extras:** risk flags, lapses ledger, weekly reports; onboarding, drafted homework, Zoom attendance ([contract](design/2026-12-18-zoom-attendance-integration.md)).
 
 Open questions and what the build still needs from Tri and cô Hà: [plans/needs-from-tri.md](plans/needs-from-tri.md).

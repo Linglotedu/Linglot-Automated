@@ -3,6 +3,7 @@ import { z } from "zod";
 import { biMessage, biText, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import { answerCase, codeOf, handOff, lastMessagesOf, relay, whenOf, whereOf } from "../../src/conversation/handoff.js";
+import { levelOf } from "../../src/domain/classes.js";
 import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
 import { FEATURE_ID, WHAT, unansweredLines, type Ctx } from "./engine.js";
 import type { HandoffSettings } from "./settings.js";
@@ -160,6 +161,13 @@ function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
           en: `${code} was already answered at ${whenOf(out.at)}. To tell the family more, type “tell the family of <student> in <class>: <message>”.`,
         }),
       );
+    case "answered-there":
+      return Promise.resolve(
+        biMessage({
+          vi: `${code} đã có người trả lời trực tiếp trong ${out.where.vi} lúc ${whenOf(out.at)}, nên {{me}} không gửi thêm lời này cho gia đình. Muốn nhắn thêm, {{you}} gõ “nhắn gia đình <tên học viên> lớp <lớp>: <lời nhắn>”.`,
+          en: `${code} was already answered directly in ${out.where.en} at ${whenOf(out.at)}, so I did not send these words to the family. To tell the family more, type “tell the family of <student> in <class>: <message>”.`,
+        }),
+      );
     case "voiceless":
       return Promise.resolve(biMessage(ctx.templates.both("relay-voiceless", { where: out.where })));
     case "relayed":
@@ -264,8 +272,11 @@ function unanswered(actx: ActionCtx, a: UnansweredArgs): Promise<ActionResult> {
   if (r.kind !== "person") return Promise.resolve({});
   const roles = ctx.directory.rolesOf(r.zaloId);
   if (!roles.some((x) => STAFF_ROLES.has(x.role))) return Promise.resolve({});
-  const everyClass = roles.some((x) => MANAGEMENT_ROLES.has(x.role));
-  const mine = new Set(ctx.pack.classes.list().map((c) => c.id).filter((id) => everyClass || ctx.pack.people.isStaffOf(r.zaloId, id)));
+  // Only an unscoped grant covers every class; a grant scoped to a level or class covers just that level or class.
+  const everyClass = roles.some((x) => MANAGEMENT_ROLES.has(x.role) && x.classId === undefined);
+  const scoped = roles.filter((x) => MANAGEMENT_ROLES.has(x.role) && x.classId !== undefined).map((x) => x.classId);
+  const covers = (id: string): boolean => scoped.includes(id) || scoped.includes(levelOf(id));
+  const mine = new Set(ctx.pack.classes.list().map((c) => c.id).filter((id) => everyClass || covers(id) || ctx.pack.people.isStaffOf(r.zaloId, id)));
   const classes = a.classId === undefined ? (everyClass ? undefined : mine) : new Set(mine.has(a.classId) ? [a.classId] : []);
   const lines = unansweredLines(ctx, classes);
   if (lines.length === 0) return Promise.resolve(biMessage(ctx.templates.both("unanswered-none", {})));

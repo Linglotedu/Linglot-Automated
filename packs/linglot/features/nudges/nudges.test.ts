@@ -156,6 +156,30 @@ describe("nudges: the rounds and a class reminder (scenarios §8.C)", () => {
     expect(t.bot.services.db.prepare("SELECT state FROM f_nudges_steps WHERE \"key\" = ?").get(`nudges:${CLASS}:${WEEK}-2`)).toEqual({ state: "skipped" });
   }, 240_000);
 
+  it("a nudge approved at 23:45 is checked again at 07:00: work handed in at 23:50 is never asked for", async () => {
+    const { t, ids } = await start({ at: vnDate(2026, 12, 22, 23, 40) });
+    await run(t, "homework.remindClass", GV, SG, { classId: CLASS });
+    await t.flush();
+    await until(t, 22, 23, 45);
+    await ok(t);
+    await t.flush();
+    expect(textsTo(t, GV).join("\n")).toContain("nhắc riêng 2 bạn: Phạm Minh Hiền, Đỗ Đức Minh");
+    // Hiền hands in both pieces at 23:50, after the approval.
+    await until(t, 22, 23, 50);
+    const s = t.bot.services;
+    const subs = new SubmissionStore({ db: s.db, clock: t.clock, emit: () => {} });
+    for (const [i, a] of new WeekStore({ db: s.db, clock: t.clock, emit: () => {} }).assignments(CLASS, WEEK).entries()) {
+      subs.record({ studentId: ids.hien, classId: CLASS, isoWeek: WEEK, assignmentId: a.id, mediaIds: [`late-${i}`], receivedAt: t.clock.now(), sourceMsgId: `late-msg-${i}`, classifiedBy: "rule", confidence: 0.9 });
+    }
+    await until(t, 23, 7, 10);
+    expect(textsTo(t, PG.hien)).toEqual([]);
+    // Minh still has K12 missing: his nudge goes, and the outbox drops it if it cannot go before K12 is due.
+    expect(textsTo(t, PG.minh)).toEqual(["Minh ơi, em còn thiếu K12 (hạn thứ 5, 24/12) nhé. Làm xong em chụp bài gửi vào nhóm này nha."]);
+    const row = s.db.prepare("SELECT deadline FROM outbox WHERE thread_id = ?").get(PG.minh) as { deadline: string | null };
+    expect(row.deadline).toBe(vnDate(2026, 12, 24, 23, 59).toISOString());
+    expect(s.db.prepare("SELECT state, reason FROM f_nudges_held WHERE student_id = ?").get(ids.hien)).toEqual({ state: "dropped", reason: "nothing missing any more" });
+  }, 240_000);
+
   it("in trial mode the round is drafts only", async () => {
     const { t } = await start({ mode: "shadow", at: vnDate(2026, 12, 22, 18, 58) });
     await until(t, 22, 19, 5);

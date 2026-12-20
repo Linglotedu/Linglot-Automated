@@ -177,9 +177,20 @@ export function recordNudge(ctx: Ctx, o: { studentId: string; classId: string; a
 /** When a send Vinh starts may reach a family: now, or the end of quiet hours. */
 export const sendTimeOf = (ctx: Ctx, now: Date): Date | undefined => familySendAt(ctx, now);
 
+/** The earliest due time of the items a nudge names: after it, the nudge is wrong and the outbox drops it (`deadline`). */
+const deadlineOf = (items: OpenItem[]): Date => new Date(Math.min(...items.map((i) => i.dueAt.getTime())));
+
+/** Queues the nudge naming exactly `items` in the family's group, due before the first item's due time. */
+function enqueueNudge(ctx: Ctx, threadId: string, name: string, items: OpenItem[], key: string): { duplicate: boolean } {
+  const b = ctx.templates.both("nudge", { name: givenName(name), missing: joinBi(items.map((i) => itemText(i, items))) });
+  return ctx.send({ threadId, threadKind: "group", text: b.vi, textEn: b.en }, { idempotencyKey: key, priority: 2, deadline: deadlineOf(items) });
+}
+
 /**
  * Sends one nudge to the student's confirmed family group, naming exactly the items, and records them. Returns false when
- * the student has no single confirmed family group (nothing is sent).
+ * the student has no single confirmed family group (nothing is sent). In quiet hours a real nudge is not queued for
+ * later: it is held in `f_nudges_held` and the tick checks again, when quiet hours end, what is still missing
+ * (`releaseHeld`), so work that arrives in the night is never asked for in the morning. A draft (shadow) is written at once.
  */
 export function sendNudge(
   ctx: Ctx,
@@ -189,11 +200,64 @@ export function sendNudge(
   if (!family) return { ok: false };
   const now = ctx.clock.now();
   const at = sendTimeOf(ctx, now);
-  const b = ctx.templates.both("nudge", { name: givenName(o.name), missing: joinBi(o.items.map((i) => itemText(i, o.items))) });
-  const sent = ctx.send({ threadId: family.threadId, threadKind: "group", text: b.vi, textEn: b.en }, { idempotencyKey: o.key, priority: 2, ...(at ? { notBefore: at } : {}) });
+  const ids = o.items.map((i) => i.assignment.id);
+  let duplicate: boolean;
+  if (at !== undefined && !o.shadow) {
+    duplicate =
+      ctx.db
+        .prepare(
+          `INSERT OR IGNORE INTO f_nudges_held ("key", student_id, class_id, name, assignment_ids_json, send_at, source, "by", state, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)`,
+        )
+        .run(o.key, o.studentId, o.classId, o.name, JSON.stringify(ids), at.toISOString(), o.source, o.by, now.toISOString()).changes === 0;
+  } else {
+    // A draft in shadow carries the time it would go; the outbox keeps it as a draft whatever the time.
+    duplicate = enqueueNudge(ctx, family.threadId, o.name, o.items, o.key).duplicate;
+  }
   // The same key twice sends once; only a new send is recorded.
-  if (!sent.duplicate) recordNudge(ctx, { studentId: o.studentId, classId: o.classId, assignmentIds: o.items.map((i) => i.assignment.id), at: at ?? now, shadow: o.shadow, source: o.source, by: o.by });
-  return { ok: true, duplicate: sent.duplicate, ...(at ? { at } : {}) };
+  if (!duplicate) recordNudge(ctx, { studentId: o.studentId, classId: o.classId, assignmentIds: ids, at: at ?? now, shadow: o.shadow, source: o.source, by: o.by });
+  return { ok: true, duplicate, ...(at ? { at } : {}) };
+}
+
+/** A held nudge not released within this time after quiet hours ended (the bot was off) is dropped: loss over a stale nudge. */
+const HELD_MAX_LATE_MS = 6 * HOUR;
+
+type HeldRow = { key: string; student_id: string; class_id: string; name: string; assignment_ids_json: string; send_at: string; source: string };
+
+/**
+ * Sends the nudges held through quiet hours whose time came, each checked again first: only the named items still missing
+ * and open now (nothing received, no score, not past due), never to a student paused in the meantime (unless a teacher
+ * asked for this very student, whose request overrides a pause) or without a confirmed family group. Nothing left: the
+ * nudge is dropped. Marked before it is sent, so a failure never sends it twice.
+ */
+export function releaseHeld(ctx: Ctx, now: Date): number {
+  const due = ctx.db.prepare("SELECT \"key\", student_id, class_id, name, assignment_ids_json, send_at, source FROM f_nudges_held WHERE state = 'held' AND send_at <= ? ORDER BY send_at, \"key\"").all(now.toISOString()) as HeldRow[];
+  let sent = 0;
+  const close = (key: string, state: "sent" | "dropped", reason: string | null): boolean =>
+    ctx.db.prepare("UPDATE f_nudges_held SET state = ?, reason = ?, closed_at = ? WHERE \"key\" = ? AND state = 'held'").run(state, reason, now.toISOString(), key).changes > 0;
+  for (const r of due) {
+    const named = JSON.parse(r.assignment_ids_json) as string[];
+    const family = ctx.pack.families.familyOf(r.student_id);
+    const items = (missingWork(ctx, r.class_id, now, { studentId: r.student_id })[0]?.items ?? []).filter((i) => named.includes(i.assignment.id));
+    const why =
+      now.getTime() - new Date(r.send_at).getTime() > HELD_MAX_LATE_MS
+        ? "too late"
+        : r.source !== "student" && ctx.pack.families.pausedUntil(r.student_id) !== undefined
+          ? "paused"
+          : family === undefined
+            ? "no family group"
+            : items.length === 0
+              ? "nothing missing any more"
+              : undefined;
+    if (why !== undefined || family === undefined) {
+      close(r.key, "dropped", why ?? "no family group");
+      continue;
+    }
+    if (!close(r.key, "sent", null)) continue;
+    enqueueNudge(ctx, family.threadId, r.name, items, r.key);
+    sent++;
+  }
+  return sent;
 }
 
 /** Who may be nudged now, and why the others are not: paused, nudged recently about all of it, or no confirmed family group. */
@@ -268,6 +332,11 @@ export async function tick(ctx: Ctx): Promise<void> {
   const mode = modeOf(ctx);
   if (mode === "off") return;
   const now = ctx.clock.now();
+  try {
+    releaseHeld(ctx, now);
+  } catch (err) {
+    ctx.log.error({ err: msgOf(err) }, "held nudges were not released");
+  }
   for (const cls of ctx.pack.classes.list({ status: "active" })) {
     try {
       await roundStep(ctx, cls.id, ctx.settings.get<NudgesSettings>(cls.id), now, mode);

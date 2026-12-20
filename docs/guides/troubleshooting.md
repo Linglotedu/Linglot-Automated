@@ -97,7 +97,7 @@ If you only see **"Zalo: disconnected"** without a takeover alert: the bot keeps
 
 **What you see.**
 
-- A 🟠 Telegram alert **"AI cannot be reached"**: "The hourly AI check failed: … Work that needs no AI runs as usual." (once an hour the bot tries the AI, and this time it failed).
+- A 🟠 Telegram alert **"AI cannot be reached"**: "The daily AI check failed: … Work that needs no AI runs as usual." (once a day the bot tries the AI, and this time it failed).
 - Or the Status page has a yellow box **"AI: no key yet"**.
 - Or the 🟠 alert **"AI spending is close to its limit"** (AI spending this day or month, or one feature's own share of the month such as grading's, has reached 80% of the maximum Tri set). To see how much was spent, type `AI spending this month` in the control group.
 

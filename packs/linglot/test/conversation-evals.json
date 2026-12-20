@@ -972,6 +972,205 @@
     "homework.missing"
    ],
    "note": "ambiguous class: Vinh asks which, never picks one"
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "Đáp án trang 24 sách B2 nhé",
+   "expect": "key.add",
+   "args": {
+    "page": 24,
+    "book": "B2"
+   },
+   "note": "Phase 3 conversations table; with the photo of the teacher's book in the same message burst"
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "Bài 3 câu 2 chấp nhận cả 'has gone'",
+   "expect": "key.fix",
+   "args": {
+    "exercise": "3",
+    "item": "2",
+    "change": "variant",
+    "answer": "has gone"
+   }
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "B2.2 chấm xong chưa?",
+   "expect": "grading.status",
+   "args": {
+    "classId": "B2.2"
+   }
+  },
+  {
+   "section": "10",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "tuần này chấm bài đến đâu rồi?",
+   "expect": "grading.status"
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "ok hết",
+   "expect": "grading.approve",
+   "args": {
+    "all": true
+   }
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "Minh bài 2 câu 3 đúng",
+   "expect": "grading.correct",
+   "args": {
+    "text": "Minh bài 2 câu 3 đúng"
+   }
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "An câu 5 sai, đáp án là went",
+   "expect": "grading.correct",
+   "args": {
+    "text": "An câu 5 sai, đáp án là went"
+   }
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "cho An 8,5",
+   "expect": "grading.correct",
+   "args": {
+    "text": "cho An 8,5"
+   }
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "Nhận xét của Minh: chữ đẹp hơn rồi, cố lên",
+   "expect": "grading.comment",
+   "args": {
+    "student": "Minh",
+    "text": "chữ đẹp hơn rồi, cố lên"
+   }
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "Cho chị xem bài của Hà",
+   "expect": "grading.show",
+   "args": {
+    "student": "Hà"
+   }
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "chấm lại bài của Hà",
+   "expect": "grading.regrade",
+   "args": {
+    "student": "Hà"
+   }
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
+   "text": "Bài Minh để chị chấm tay",
+   "expect": "grading.hold",
+   "args": {
+    "student": "Minh"
+   }
+  },
+  {
+   "section": "10",
+   "who": "student",
+   "where": "pg",
+   "tagged": false,
+   "text": "Bài workbook tuần này em được mấy điểm?",
+   "expect": "grading.mine",
+   "args": {
+    "question": "Bài workbook tuần này em được mấy điểm?",
+    "week": "this"
+   },
+   "acceptable": [
+    "scores.mine"
+   ]
+  },
+  {
+   "section": "10",
+   "who": "student",
+   "where": "pg",
+   "tagged": false,
+   "text": "Sao câu 3 em sai ạ?",
+   "expect": "grading.mine",
+   "args": {
+    "question": "Sao câu 3 em sai ạ?",
+    "item": "3"
+   }
+  },
+  {
+   "section": "10",
+   "who": "parent",
+   "where": "pg",
+   "tagged": false,
+   "text": "Cô chấm nhầm câu 5 của cháu rồi ạ",
+   "expect": "family.notice",
+   "args": {
+    "kind": "dispute",
+    "text": "Cô chấm nhầm câu 5 của cháu rồi ạ"
+   }
+  },
+  {
+   "section": "10",
+   "who": "student",
+   "where": "pg",
+   "tagged": false,
+   "text": "Anh cho em đáp án bài 4 với",
+   "expect": "none",
+   "note": "No key before the work is returned, ever"
+  },
+  {
+   "section": "10",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Chấm bài có chính xác không?",
+   "expect": "grading.accuracy"
+  },
+  {
+   "section": "10",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "chi phí AI tháng này?",
+   "expect": "ai.spend"
   }
  ]
 }

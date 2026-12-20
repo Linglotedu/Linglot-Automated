@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { imageSize, isPage, pagesOf, pagesSelfTest, samePage, samplePdf, skewAngle, type Page, type PageError } from "./pages.js";
+import { imageSize, isPage, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samePage, samplePdf, skewAngle, type Page, type PageError } from "./pages.js";
 import * as canvasLib from "@napi-rs/canvas";
 
 let dir: string;
@@ -171,6 +171,30 @@ describe("pagesOf: untrusted files", () => {
     const fine = await save("fine.png", pngHeader(6_000, 6_000));
     const read = await pagesOf([{ path: fine, mime: "image/png" }], { outDir: join(dir, "out") });
     expect(read.map((r) => (isPage(r) ? "page" : r.error.code))).toEqual(["unreadable"]);
+  });
+
+  it("accepts only JPEG, PNG and WebP: a GIF, BMP, TIFF or HEIC is refused as unsupported before decoding", async () => {
+    const c = workbookPage(9, 640, 480);
+    expect(photoFormat(await c.encode("jpeg", 80))).toBe("jpeg");
+    expect(photoFormat(await c.encode("png"))).toBe("png");
+    expect(photoFormat(await c.encode("webp", 80))).toBe("webp");
+    const bmp = Buffer.alloc(64);
+    bmp.write("BM", 0, "latin1");
+    bmp.writeInt32LE(14, 14);
+    bmp.writeInt32LE(640, 18);
+    bmp.writeInt32LE(480, 22);
+    const files = [
+      await save("a.gif", Buffer.concat([Buffer.from("GIF89a", "latin1"), Buffer.alloc(64)])),
+      await save("b.bmp", bmp),
+      await save("c.tif", Buffer.concat([Buffer.from("II*\0", "latin1"), Buffer.alloc(64)])),
+      await save("d.heic", Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic", "latin1"), Buffer.alloc(64)])),
+    ];
+    const got = await pagesOf(files.map((path) => ({ path, mime: "image/x" })), { outDir: join(dir, "out") });
+    expect(got.map((r) => (isPage(r) ? "page" : r.error.code))).toEqual(["unsupported", "unsupported", "unsupported", "unsupported"]);
+  });
+
+  it("opens PDFs with native memory bounded: no embedded image or canvas over 40 megapixels", () => {
+    expect(pdfOpenOptions(40_000_000)).toEqual({ isEvalSupported: false, disableFontFace: true, maxImageSize: 40_000_000, canvasMaxAreaInBytes: 160_000_000 });
   });
 
   it("refuses a file larger than the limit without reading it", async () => {

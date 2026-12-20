@@ -162,6 +162,44 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     expect(textsTo(t, PG).at(-1)).toMatch(/^Dạ cô phụ trách nhắn .*“Dạ có ạ, thứ 6 lúc 20h\.”$/u);
   });
 
+  it("closes a case the GV answered in the family's group: no 'nobody answered' to BQL, no second relay", async () => {
+    const { t } = await start();
+    await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
+    await t.flush();
+    expect(textsTo(t, GV).join("\n")).toContain("#H1");
+    const before = textsTo(t, PG).length;
+    // The GV answers straight in the family's group ten minutes later.
+    await t.run(10 * MIN);
+    await t.say(PG, GV, "Có chị nhé, thứ 6 lúc 20h ạ.");
+    await t.run(3 * HOUR);
+    await t.flush();
+    expect(textsTo(t, BQL)).toEqual([]);
+    // Then BQL (or the GV, out of habit) types an answer to the code: it is not relayed, and they are told why.
+    await dm(t, BQL, "#H1 Dạ không có buổi bù ạ.");
+    await t.flush();
+    expect(textsTo(t, PG)).toHaveLength(before);
+    expect(textsTo(t, BQL).at(-1)).toContain("đã có người trả lời trực tiếp");
+  });
+
+  it("closes a case on the account holder's own message in the thread when the code is answered", async () => {
+    const { t } = await start();
+    await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });
+    await t.flush();
+    const before = textsTo(t, PG).length;
+    await t.run(5 * MIN);
+    await t.say(PG, "fake-account", "Dạ có chị ạ, thứ 6 20h.", { fromSelf: true });
+    await t.run(MIN);
+    await dm(t, GV, "#H1 Có nhé, thứ 6 lúc 20h");
+    await t.flush();
+    expect(textsTo(t, PG)).toHaveLength(before);
+    expect(textsTo(t, GV).at(-1)).toContain("đã có người trả lời trực tiếp");
+    // Asked again: still the same answer, still nothing relayed.
+    await dm(t, GV, "#H1 Có nhé");
+    await t.flush();
+    expect(textsTo(t, PG)).toHaveLength(before);
+    expect(textsTo(t, GV).at(-1)).toContain("đã có người trả lời trực tiếp");
+  });
+
   it("in trial mode only drafts the asks and the relay", async () => {
     const { t } = await start({ mode: "shadow" });
     await run(t, "family.notice", PARENT, PG, { kind: "question", topic: "homework", text: QUESTION });

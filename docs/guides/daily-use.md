@@ -564,6 +564,50 @@ Teachers ask Vinh in natural language, by private message: "B2.2 ai chưa nộp 
 
 To stop every message to families at once: switch the family switch off (Settings), or type `stop sending` in the control group to stop everything the bot is sending.
 
+## Phase 3: grading
+
+Phase 3 lets Vinh grade Workbook homework the way a careful teaching assistant would, in classes whose assistant is Vinh: he keeps each book page's answer key (the teacher sends it once), reads the students' photos, scores in code against the key, writes a short comment, marks the page in red, and gives the week's work to the class's GV to approve. **Nothing goes back to a student until the GV approved it**, throughout this phase. Both new features start at **drafts**. Names and classes in the examples are made up.
+
+| Feature (name on the Features page) | What it does |
+|---|---|
+| **Answer keys for grading** | The GV sends a photo of the answer page from the teacher's book ("Đáp án trang 24 sách B2 nhé") or types the key; Vinh reads it back as a numbered list and stores it when the GV replies "ok". Every class on the same book shares it. For a page still missing its key, Vinh asks the GV in one message a day. |
+| **Workbook grading** | Grades the Workbook pages students send; at 08:00 on Sunday sends the GV the week's batch (one summary, then the marked pages); the GV corrects and approves; once approved Vinh sends each student's work with the score and the comment to the family's private group and records the score for the Monday stats. |
+
+### Before switching on
+
+- **The Zalo channel must send images.** Today the Zalo channel cannot send images, so **do not move "Workbook grading" to needs approval** on the real machine yet: the GV would approve work they never saw. Tri says when the channel sends images.
+- **Run each level's eval set** (on the PC, Tri's job): about 30 pages the teachers already graded by hand, per level. A level that has not passed (at least 95 % of items agreed on at least 30 pages) is, at needs approval, still graded but **silently, as a trial**: the GV and families get nothing. Asked "B2.2 chấm xong chưa?" ("is B2.2 graded yet?"), Vinh says the level is drafting and why.
+- **Each class's book and keys.** Each class needs its book (Vinh asks the GV) and keys for the pages set. Assignment titles in the weekly plan should name the page ("Workbook trang 24").
+- **Families' private groups confirmed**, as in Phase 2: a student without a confirmed group gets the score recorded, nothing sent.
+
+### How a GV adds a key
+
+Send Vinh, by private message, the photo of the answer page and "Đáp án trang 24 sách B2 nhé" ("answer key page 24, book B2"), or type it: "đáp án trang 24 bài 1: 1 went, 2 saw/seen". Vinh sends back a numbered list: if right, reply **"ok"**; if one item is wrong, send "bài 1 câu 3 là has gone" ("exercise 1 item 3 is has gone"), then "ok". A stored key can be changed: "Bài 3 câu 2 chấp nhận cả 'has gone'" ("exercise 3 item 2 also accepts 'has gone'"), "bỏ câu 4, không tính" ("drop item 4, not scored"); Vinh reads it back first, and work of that page waiting for approval is graded again.
+
+### How a GV reviews and corrects graded work
+
+1. **Sunday 08:00**: Vinh privately sends the GV the class's batch summary (an #A code): each student, the score, how many answers Vinh read without certainty, late work, who still waits for a key. Then each student's pages, marked in red, with a **?** beside unsure answers.
+2. If all is right, reply **"ok"** (with the code when two classes are waiting). Unsure answers must be decided, or reply **"ok hết"** ("ok all") to count them as Vinh read them. An unsure answer is never counted wrong.
+3. To correct, write normally: "Minh câu 3 đúng, câu 5 sai; An 8,5" ("Minh item 3 right, item 5 wrong; An 8.5"), "An câu 5 sai, đáp án là went", "Nhận xét của Minh: chữ đẹp hơn rồi, cố lên" ("comment for Minh: …"), "Bài Minh để chị chấm tay" ("I will grade Minh's work by hand"), "chấm lại bài của Hà" ("grade Hà's work again"), "cho chị xem bài của Hà" ("show me Hà's work"). Replying straight to a student's page needs no name. Vinh reads it back with the new scores and changes it after "ok".
+4. Late work graded later goes as one more batch at 18:00. Not approved by Sunday 20:00: Vinh reminds the GV; still not by Monday 11:00: the management is told and may approve ("duyệt bài chấm lớp B2.2").
+
+Every time the GV decides differently from Vinh it is recorded to measure accuracy. Asked "Chấm bài có chính xác không?" ("is the grading accurate?"), Vinh answers the management and heads of level per level: the share of items the GV kept over four weeks, the share of scores within 0.25, and whether the eval set passed. On Monday the morning message has a "Chấm bài" (grading) section with these numbers. In this phase the GV still approves every batch, however accurate the grading is.
+
+### What parents and students see of graded work
+
+- **When handing in**: as in Phase 2 (one 👍). A blurred or dark photo gets one line asking for a new one.
+- **After the GV approves** (at night, the next morning), in the family's private group: the marked pages with "Em gửi bài Workbook tuần này cô đã chấm nhé: 8,5/10." ("Here is this week's Workbook, graded: 8.5/10.") and the teacher's comment.
+- **When asking** in the private group: "Bài workbook tuần này em được mấy điểm?" ("what did I get for this week's workbook?") gets the score and comment once the work was sent back; before that, "cô đang chấm, xong em gửi em nhé" ("the teacher is still grading it"). "Sao câu 3 em sai ạ?" ("why is item 3 wrong?") gets what the student wrote and, only when that item is wrong in returned work, the right answer. Work not yet sent back never comes with answers; about another student Vinh says nothing.
+- **When saying an item was graded wrong** ("Cô chấm nhầm câu 5 của cháu rồi ạ"): Vinh answers in one line and the GV gets that page; if the GV corrects it, the family gets the corrected work again.
+
+### What each level does for the Phase 3 features
+
+- **Drafts**: grades for real but keeps it internal; the GV's batch, the pages and lines to families are only drafts on the Features page. No batch is approved, so nothing goes back. Answer keys: the read-back is only a draft and nothing is stored.
+- **Needs approval**: the highest level of "Workbook grading" in this phase: work goes back to a family only after the GV (or the management) approved the batch. A level that has not passed its eval set is graded silently.
+- **Automatic** ("Answer keys for grading" only): the read-back is really sent and the GV's "ok" stores the key.
+
+To stop grading: set "Workbook grading" to **off** on the Features page. Graded work is kept.
+
 ## When something looks wrong
 
 See [When something goes wrong](troubleshooting.md). To have the bot do something new, see [Asking for a fix or a new feature](feature-requests.md).

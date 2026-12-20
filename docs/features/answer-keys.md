@@ -13,6 +13,8 @@ lớp nào chưa biết dùng sách nào, Vinh hỏi giáo viên của lớp m�
 - TA: chỉ xem đáp án đã lưu.
 - Học viên, phụ huynh: không dùng. Ảnh học viên gửi trong nhóm riêng không bao giờ thành đáp án.
 - Tính năng "chấm bài" (Task 5 của Giai đoạn 3) đọc đáp án đã duyệt (`keys.forPage`) và báo trang còn thiếu (`key.missing`).
+- Bộ chấm thử (lệnh `grading-eval` trên máy PC, xem [grading.md](grading.md)) không dùng đáp án đã lưu: mỗi trang của bộ chấm
+  thử mang đáp án và cách giáo viên chấm trong `truth.json` của nó.
 
 ## Khi nào chạy
 

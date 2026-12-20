@@ -25,6 +25,12 @@ lời của người đó cho gia đình, giữ nguyên từng chữ. Tin phụ 
   TA, GV của lớp, kèm câu chờ trong nhóm riêng (nhóm lớp thì không nói gì). Câu hỏi đã chuyển mà thêm `escalateAfterMinutes`
   (120) phút làm việc chưa ai trả lời thì Vinh hỏi ban quản lý, một lần. Giờ làm việc là giờ của GV lớp (mặc định
   06:00–23:30); ngoài giờ đó không có gì được chuyển.
+- Câu hỏi đã chuyển (#H3) mà sau đó nhân viên hoặc người dùng tài khoản gõ trả lời ngay trong nhóm của gia đình (không qua
+  mã) thì câu hỏi được coi là đã trả lời: ban quản lý không bị hỏi "chưa có ai trả lời", và ai gõ "#H3 …" sau đó cũng không
+  được chuyển thêm lời cho gia đình. Vinh báo người đó: "#H3 đã có người trả lời trực tiếp trong … lúc …, nên em không gửi
+  thêm lời này cho gia đình." / "#H3 was already answered directly in … at …, so I did not send these words to the
+  family." kèm cách nhắn thêm ("nhắn gia đình …"). Tin Vinh tự gửi (câu chờ, nhắc bài) không tính là trả lời. Ở nhóm lớp,
+  bất kỳ tin nào của nhân viên sau câu hỏi đều được tính là trả lời, như khi theo dõi tin chờ.
 - Chỉ tin **hỏi** mới được theo dõi (có dấu hỏi, "không ạ", "khi nào", "cho em hỏi", "nhờ cô"…); "dạ em cảm ơn", "ok ạ",
   ảnh bài nộp thì không. Vinh chỉ ghi lúc tin đến và người gửi, không lưu nội dung tin; khi chuyển, nội dung lấy từ kho tin
   nếu quy định đồng ý cho lưu (`archive.familyText`), nếu không thì thầy cô xem trong nhóm.

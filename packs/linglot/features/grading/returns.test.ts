@@ -143,6 +143,8 @@ async function start(o: { mode?: Mode; at?: Date; enabled?: string[]; modes?: Re
     d.classifyGroup(g, { kind: "private", classId: B22, subjectId: id, confidence: 1, evidence: person });
     d.setMemberRole(g, parent, { role: "ph", confidence: 1, evidence: person });
   }
+  // The levels passed their eval set (the level gate), so their batches reach the GV.
+  ctxOf(t).pack.accuracy.evals.record(["B1", "B2"].map((level) => ({ level, pages: 30, items: 300, itemsAgreed: 300, scored: 30, scoresAgreed: 30, runAt: t.clock.now() })));
   grade(t, { studentId: an, items: PERFECT });
   grade(t, { studentId: minh, items: MINH_ITEMS });
   grade(t, { studentId: ha, items: PERFECT });

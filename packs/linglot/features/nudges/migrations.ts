@@ -41,4 +41,27 @@ CREATE TABLE f_nudges_class_days (
 );
 `,
   },
+  {
+    owner: "nudges",
+    id: "002_held",
+    sql: `
+-- A nudge started in quiet hours waits here, not in the outbox: when quiet hours end the tick checks again what is still
+-- missing and sends only that (state sent), or nothing (state dropped, with the reason).
+CREATE TABLE f_nudges_held (
+  "key"               TEXT PRIMARY KEY,
+  student_id          TEXT NOT NULL,
+  class_id            TEXT NOT NULL,
+  name                TEXT NOT NULL,
+  assignment_ids_json TEXT NOT NULL,
+  send_at             TEXT NOT NULL,
+  source              TEXT NOT NULL,
+  "by"                TEXT NOT NULL,
+  state               TEXT NOT NULL,
+  reason              TEXT,
+  created_at          TEXT NOT NULL,
+  closed_at           TEXT
+);
+CREATE INDEX f_nudges_held_due ON f_nudges_held (state, send_at);
+`,
+  },
 ];

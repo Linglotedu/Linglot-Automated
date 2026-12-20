@@ -446,35 +446,61 @@ export function markByPerson(ctx: Ctx, classId: string, week: string, by: string
 
 // --- the post -------------------------------------------------------------------------------------------------------------
 
+/** A praise message in each K12 "Rất tốt" student's confirmed family group (setting `praise`). */
+function sendPraise(ctx: Ctx, a: StatsArgs): void {
+  if (!ctx.settings.get<WeeklyStatsSettings>(a.classId).praise) return;
+  const monday = mondayOfIsoWeek(a.isoWeek);
+  for (const p of praisedStudents(a)) {
+    const family = ctx.pack.families.familyOf(p.studentId);
+    if (!family) continue;
+    const counts = p.cell.correct !== undefined && p.cell.assigned !== undefined;
+    const b = ctx.templates.both("praise", {
+      name: givenName(p.name),
+      from: ddmmOf(monday),
+      to: ddmmOf(addDays(monday, 6)),
+      counts,
+      correct: p.cell.correct ?? 0,
+      assigned: p.cell.assigned ?? 0,
+    });
+    ctx.send({ threadId: family.threadId, threadKind: "group", ...biText(b) }, { priority: 2, idempotencyKey: `${FEATURE_ID}:praise:${a.classId}:${a.isoWeek}:${p.studentId}` });
+  }
+}
+
+/**
+ * The outbox confirmed a part of a round's table was sent (`send.done`). Once every part of it is sent, and only once per
+ * round, the families get their praise and `stats.posted` records the week as posted: families are told only what the class
+ * really saw. A table dropped by `send.late` (quiet hours, "dừng gửi", an outage past 12:00) is never sent, so nothing
+ * follows it. Returns true when this call did it.
+ */
+export function onPostSent(ctx: Ctx, outboxId: string): boolean {
+  const row = ctx.db.prepare("SELECT feature, part_group AS grp, state FROM outbox WHERE id = ?").get(outboxId) as { feature: string; grp: string | null; state: string } | undefined;
+  if (row?.feature !== FEATURE_ID || row.grp === null || !row.grp.startsWith(POST_KEY_PREFIX)) return false;
+  const pending = ctx.db.prepare("SELECT COUNT(*) AS n FROM outbox WHERE part_group = ? AND feature = ? AND state NOT IN ('sent', 'sent_unrecorded', 'draft')").get(row.grp, FEATURE_ID) as { n: number };
+  if (pending.n > 0) return false;
+  const [classId, week] = row.grp.slice(POST_KEY_PREFIX.length).split(":") as [string, string];
+  const round = roundOf(ctx, classId, week);
+  if (round?.status !== "posted") return false;
+  const now = ctx.clock.now();
+  // Marked first: a failure later never praises twice (loss over a duplicate).
+  const changed = ctx.db.prepare("UPDATE f_weekly_stats_rounds SET sent_at = ? WHERE class_id = ? AND iso_week = ? AND status = 'posted' AND sent_at IS NULL").run(now.toISOString(), classId, week).changes;
+  if (changed === 0) return false;
+  sendPraise(ctx, round.args);
+  ctx.pack.emit("stats.posted", { classId, isoWeek: week, by: round.approvedBy ?? "bql", at: now });
+  return true;
+}
+
 /**
  * Posts an approved round (its row already claimed as `posted`): the table in the main group (due before the deadline,
- * dropped by `send.late` when still queued after it), a praise message in each K12 "Rất tốt" student's confirmed family
- * group, the corrected cells kept as the GV's scores, `stats.posted`, and the THỐNG KÊ block. False (nothing sent) when the
- * class has no single main group.
+ * dropped by `send.late` when still queued after it), the corrected cells kept as the GV's scores, and the THỐNG KÊ block.
+ * The praise in the families' groups and `stats.posted` wait for the outbox to confirm the table went out (`onPostSent`);
+ * in shadow the praise is drafted at once with the table. False (nothing sent) when the class has no single main group.
  */
 export async function postRound(ctx: Ctx, a: StatsArgs, by: string, deadline: Date, mode: Mode): Promise<{ ok: true } | { ok: false; reason: Bi }> {
   const main = ctx.pack.classes.mainGroupOf(a.classId);
   if (!main.ok) return { ok: false, reason: main.reason };
   const shadow = mode === "shadow";
-  const set = ctx.settings.get<WeeklyStatsSettings>(a.classId);
   ctx.send({ threadId: main.groupId, threadKind: "group", ...biText(renderPost(ctx.templates, a)) }, { priority: 0, idempotencyKey: postSendKey(a.classId, a.isoWeek), deadline });
-  if (set.praise) {
-    const monday = mondayOfIsoWeek(a.isoWeek);
-    for (const p of praisedStudents(a)) {
-      const family = ctx.pack.families.familyOf(p.studentId);
-      if (!family) continue;
-      const counts = p.cell.correct !== undefined && p.cell.assigned !== undefined;
-      const b = ctx.templates.both("praise", {
-        name: givenName(p.name),
-        from: ddmmOf(monday),
-        to: ddmmOf(addDays(monday, 6)),
-        counts,
-        correct: p.cell.correct ?? 0,
-        assigned: p.cell.assigned ?? 0,
-      });
-      ctx.send({ threadId: family.threadId, threadKind: "group", ...biText(b) }, { priority: 2, idempotencyKey: `${FEATURE_ID}:praise:${a.classId}:${a.isoWeek}:${p.studentId}` });
-    }
-  }
+  if (shadow) sendPraise(ctx, a);
   if (!shadow) {
     a.columns.forEach((k, j) => {
       for (const r of a.rows) {
@@ -494,7 +520,6 @@ export async function postRound(ctx: Ctx, a: StatsArgs, by: string, deadline: Da
         });
       }
     });
-    ctx.pack.emit("stats.posted", { classId: a.classId, isoWeek: a.isoWeek, by, at: ctx.clock.now() });
   }
   const cls = ctx.pack.classes.get(a.classId);
   if (cls) {

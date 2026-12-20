@@ -122,10 +122,142 @@ function corpusOf(facts: unknown, template: Bi, persona: PersonaSettings): Corpu
   return { raw, classes: t.classes, dates: t.dates, times: t.times, weekdays: t.weekdays, numbers, words };
 }
 
+// --- statuses and promises -------------------------------------------------------------------------------------------------
+
+/** The kinds of homework a clause names (folded text), keyed as the facts name them (`kind`, folded). */
+const KIND_WORDS: [RegExp, string][] = [
+  [/\bworkbook\b|\bwb\b/u, "workbook"],
+  [/\bk\s?12\b|\btak12\b/u, "k12"],
+  [/\bshadowing\b|\bshadow\b/u, "shadowing"],
+  [/\btom tat\b|\bsummary\b/u, "summary"],
+  [/\bvo ghi\b|\bnotebook\b/u, "notebook"],
+  [/\bbo tro\b|\bsupplementary\b/u, "supplementary work"],
+  [/\bkiem tra\b|\btests?\b/u, "test"],
+];
+
+type Status = "missing" | "handed" | "late" | "extended";
+
+/**
+ * What a clause says about the work (folded text, "missing" read first and taken out, so "chưa nộp" and "not handed in"
+ * are never read as handed in). "Late" is read on the text with its diacritics too: folded, "muộn" (late) is "muốn" (want).
+ */
+const STATUS_WORDS: { status: Status; re: RegExp; original?: RegExp }[] = [
+  {
+    status: "missing",
+    re: /\bcon thieu\b|\bthieu\b|\bchua nop\b|\bchua lam\b|\bchua gui\b|\bmissing\b|\bnot (?:yet )?(?:handed|submitted|turned)\b|\bhas(?:n't| not)(?: yet)? (?:handed|submitted|turned)\b|\bstill (?:has|needs) to\b|\boutstanding\b/gu,
+  },
+  { status: "late", re: /\bnop muon\b|\blate\b/gu, original: /muộn|trễ/u },
+  { status: "extended", re: /\bgia han\b|\bextended\b|\bextension\b/gu },
+  { status: "handed", re: /\bda nop\b|\bnop (?:\S+ ){0,3}roi\b|\bnop xong\b|\bnop du\b|\bda gui bai\b|\bda lam xong\b|\bhanded in\b|\bhas handed\b|\bsubmitted\b|\bturned in\b|\bdone\b/gu },
+];
+
+/**
+ * Words that promise or allow something (folded): only the person in charge decides those, so a reply may say them only
+ * when the facts (or the template made from them) already do.
+ */
+const PROMISE_RE =
+  /\bcho phep\b|\bgia han\b|\bhua\b|\bse cho\b|\b(?:co|thay|em|minh|trung tam) se\b|\bduoc nop muon\b|\bnop muon (?:duoc|cung duoc)\b|\bnop bu\b|\bkhong sao\b|\bwill\b|\bwon't\b|\b(?:i'll|we'll|she'll|he'll)\b|\ballow\w*\b|\bpromis\w*\b|\bpermi\w*\b|\bextend\w*\b|\bextension\b|\bexempt\w*\b|\b(?:can|may) (?:still )?(?:hand|submit|turn)\b|\bno problem\b/gu;
+
+/** Little words a clause that only lists kinds may hold ("và K12 ạ", "and the Summary"). */
+const LIST_FILLER = new Set(["da", "vang", "va", "and", "ca", "voi", "a", "nhe", "nua", "them", "cung", "the", "bai", "phan", "also", "too", "con", "cua", "of"]);
+
+type FactAssignment = { kind: string; status: string; extended: boolean };
+
+/** The assignments the facts hold (`assignments: [{ kind, status, extended? }]`), or undefined when they hold none. */
+function assignmentsOf(facts: unknown): FactAssignment[] | undefined {
+  const list = typeof facts === "object" && facts !== null ? (facts as { assignments?: unknown }).assignments : undefined;
+  if (!Array.isArray(list)) return undefined;
+  return list.flatMap((x) => {
+    const a = x as { kind?: unknown; status?: unknown; extended?: unknown };
+    return typeof a.kind === "string" && typeof a.status === "string" ? [{ kind: foldVi(a.kind), status: a.status, extended: a.extended === true }] : [];
+  });
+}
+
+const holds: Record<Status, (a: FactAssignment) => boolean> = {
+  missing: (a) => a.status === "missing",
+  handed: (a) => a.status.startsWith("handed in"),
+  late: (a) => a.status === "handed in late",
+  extended: (a) => a.extended,
+};
+
+type Clause = { kinds: Set<string>; statuses: Map<Status, string>; bare: boolean };
+
+/** One clause of the reply: the kinds it names, what it says about them, and whether it only lists kinds. */
+function clauseOf(original: string): Clause {
+  let t = ` ${foldVi(original)} `;
+  const kinds = new Set<string>();
+  for (const [re, kind] of KIND_WORDS) if (re.test(t)) kinds.add(kind);
+  const statuses = new Map<Status, string>();
+  for (const s of STATUS_WORDS) {
+    const m = [...t.matchAll(s.re)];
+    if (m.length > 0) statuses.set(s.status, m[0]?.[0] ?? s.status);
+    else if (s.original?.test(original.toLowerCase())) statuses.set(s.status, s.status);
+    t = t.replace(s.re, " ");
+  }
+  let rest = t;
+  for (const [re] of KIND_WORDS) rest = rest.replace(new RegExp(re.source, "gu"), " ");
+  const bare = kinds.size > 0 && statuses.size === 0 && rest.split(/[^\p{L}\p{N}']+/u).every((w) => w === "" || LIST_FILLER.has(w));
+  return { kinds, statuses, bare };
+}
+
+/**
+ * Why the reply states a status the facts do not hold for the work it names, or undefined. Each clause (cut at sentence
+ * marks and commas) is read on its own: a status word must hold for every kind the clause names, or, when it names none,
+ * for every assignment of the facts. Clauses that only list kinds join the next clause that says something ("Workbook, K12
+ * đã nộp"), or the one just before ("đã nộp Workbook, và K12"). Facts without assignments allow a status only in the words
+ * the facts or the template use.
+ */
+function statusUngrounded(reply: string, facts: unknown, corpusFolded: string): string | undefined {
+  const all = assignmentsOf(facts);
+  const clauses = reply.split(/[.;!?\n]|,(?!\s*\d)/u).map(clauseOf);
+  // Bare lists before a clause with a status join it; bare lists right after one join it too.
+  let carried = new Set<string>();
+  let last: Clause | undefined;
+  for (const c of clauses) {
+    if (c.statuses.size === 0) {
+      if (c.bare && last !== undefined) for (const k of c.kinds) last.kinds.add(k);
+      else if (c.bare) for (const k of c.kinds) carried.add(k);
+      else {
+        carried = new Set();
+        last = undefined;
+      }
+      continue;
+    }
+    for (const k of carried) c.kinds.add(k);
+    carried = new Set();
+    last = c;
+  }
+  for (const c of clauses) {
+    if (c.statuses.size === 0) continue;
+    if (all === undefined) {
+      for (const [s, words] of c.statuses) if (!hasWords(corpusFolded, foldVi(words))) return `status ${s}`;
+      continue;
+    }
+    for (const k of c.kinds) if (!all.some((a) => a.kind === k)) return `status of ${k}`;
+    const targets = c.kinds.size > 0 ? all.filter((a) => c.kinds.has(a.kind)) : all;
+    if (targets.length === 0) return `status ${[...c.statuses.keys()].join("+")}`;
+    for (const s of c.statuses.keys()) if (!targets.every(holds[s])) return `status ${s}`;
+  }
+  return undefined;
+}
+
+/** A promise or a permission in the reply that the facts and the template do not already state, or undefined. */
+/** True when `phrase` (folded) appears in `corpusFolded` as whole words, not inside a longer word ("hua" is not in "chua"). */
+function hasWords(corpusFolded: string, phrase: string): boolean {
+  const escaped = phrase.trim().replace(/[.*+?^${}()|[\]\\]/gu, "\\$&").replace(/\s+/gu, "\\s+");
+  return new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "u").test(corpusFolded);
+}
+
+function promiseUngrounded(reply: string, corpusFolded: string): string | undefined {
+  for (const m of ` ${foldVi(reply)} `.matchAll(PROMISE_RE)) if (!hasWords(corpusFolded, m[0])) return `promise ${m[0]}`;
+  return undefined;
+}
+
 /**
  * Why `reply` states something the facts do not hold, or undefined when every number, date, time, weekday, class, link and
- * capitalised word (a person's name) in it appears in the facts or the template (compared folded). Strict on purpose: a
- * false alarm only means the template is used.
+ * capitalised word (a person's name) in it appears in the facts or the template (compared folded), every status it gives a
+ * piece of work (handed in, missing, late, extended) is the status the facts give it, and it promises or allows nothing the
+ * facts do not. Strict on purpose: a false alarm only means the template is used.
  */
 export function ungrounded(reply: string, facts: unknown, template: Bi, persona: PersonaSettings): string | undefined {
   const c = corpusOf(facts, template, persona);
@@ -140,7 +272,8 @@ export function ungrounded(reply: string, facts: unknown, template: Bi, persona:
     if (c.words.has(word) || PROPER.has(word) || (start && SENTENCE_START.has(word))) continue;
     return `name ${word}`;
   }
-  return undefined;
+  const folded = foldVi(c.raw);
+  return statusUngrounded(reply, facts, folded) ?? promiseUngrounded(reply, folded);
 }
 
 // --- the composer ----------------------------------------------------------------------------------------------------------
@@ -148,7 +281,8 @@ export function ungrounded(reply: string, facts: unknown, template: Bi, persona:
 /**
  * Writes a reply to a family from a tool's facts (scenarios §0.4, §11.6; plan decision 8). The writer tier phrases it in the
  * reader's tone (`toneFor`) from the facts as JSON; then the check: every number, date, time, class, link and name in the
- * reply must appear in the facts. Otherwise, and whenever the AI is off, over budget or fails, the template rendered from
+ * reply must appear in the facts, every status it gives a piece of work (handed in, missing, late, extended) must be the
+ * one the facts give it, and it may promise or allow nothing the facts do not. Otherwise, and whenever the AI is off, over budget or fails, the template rendered from
  * the same facts is the reply. The check, not the prompt, is the guarantee against an invented fact.
  */
 export class Composer {

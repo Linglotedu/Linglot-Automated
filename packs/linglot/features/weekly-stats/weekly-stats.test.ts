@@ -140,6 +140,8 @@ describe("weekly-stats: the Monday stats", () => {
     expect(score).toMatchObject({ value: 9.5, format: "0.0#" });
     expect(fake.writes.filter((w) => typeof w.value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(w.value))).toEqual([]);
     expect(round(t)).toEqual({ round: 1, status: "posted" });
+    // The praise and stats.posted followed the outbox's confirmation that the table went out.
+    expect(db(t).prepare("SELECT sent_at FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK)).not.toEqual({ sent_at: null });
     expect(textsTo(t, GV).filter((x) => x.startsWith("Đã duyệt: em đã đăng thống kê"))).toHaveLength(1);
 
     // Later, and after a restart: nothing more; no reminder, no BQL question, no fact.
@@ -150,6 +152,29 @@ describe("weekly-stats: the Monday stats", () => {
     expect(textsTo(t, GV).some((x) => x.includes("vẫn đang chờ"))).toBe(false);
     expect(textsTo(t, CONTROL).some((x) => x.includes("chưa duyệt thống kê"))).toBe(false);
     expect(lapses(t)).toEqual([]);
+  }, 240_000);
+
+  it("a table still queued at 12:00 (Zalo down) is dropped: no praise and no posted week follow it", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 28, 7, 58) });
+    await until(t, 28, 8, 2);
+    const [code] = codes(t, GV);
+    await until(t, 28, 11, 50);
+    t.channel.disconnect();
+    await dm(t, `${code ?? ""} ok`);
+    await t.run(1000); // not flush(): with Zalo down it would run the clock on
+    expect(round(t)).toEqual({ round: 1, status: "posted" });
+    expect(textsTo(t, MG)).toEqual([]);
+    // Nothing for the families waits in the outbox behind the table.
+    expect(db(t).prepare("SELECT COUNT(*) AS n FROM outbox WHERE thread_id = ?").get(PG_AN)).toEqual({ n: 0 });
+    await t.clock.set(vnDate(2026, 12, 28, 12, 10));
+    await t.restart();
+    await t.run(60_000);
+    await t.flush();
+    expect(textsTo(t, MG)).toEqual([]);
+    expect(textsTo(t, PG_AN)).toEqual([]);
+    expect(db(t).prepare("SELECT COUNT(*) AS n FROM outbox WHERE thread_id = ?").get(PG_AN)).toEqual({ n: 0 });
+    expect(round(t)).toEqual({ round: 1, status: "skipped" });
+    expect(db(t).prepare("SELECT sent_at FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK)).toEqual({ sent_at: null });
   }, 240_000);
 
   it("'ok' at 12:00:30 posts nothing: reminded at 11:00, BQL asked at 11:45, a fact for the GV at 12:00", async () => {

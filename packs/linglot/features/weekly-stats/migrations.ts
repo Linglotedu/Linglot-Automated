@@ -46,4 +46,12 @@ CREATE TABLE f_weekly_stats_by_person (
 );
 `,
   },
+  {
+    owner: "weekly-stats",
+    id: "002_sent_at",
+    sql: `
+-- When the outbox confirmed the round's table went out to the main group: the praise and stats.posted follow it, once.
+ALTER TABLE f_weekly_stats_rounds ADD COLUMN sent_at TEXT;
+`,
+  },
 ];

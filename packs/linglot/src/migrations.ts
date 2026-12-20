@@ -391,7 +391,24 @@ CREATE TABLE p_linglot_rotation (
   },
   {
     owner: "pack:linglot",
-    id: "007_oversight",
+    id: "007_grading_eval",
+    sql: `
+-- The latest eval-set result of each level (Phase 3, Task 9), written by the grading-eval command on the machine. A level
+-- stays drafting (graded silently) until its result reaches the grading.gate settings. Numbers only: no photo, name or answer.
+CREATE TABLE p_linglot_grading_eval (
+  level         TEXT PRIMARY KEY,
+  pages         INTEGER NOT NULL,
+  items         INTEGER NOT NULL,
+  items_agreed  INTEGER NOT NULL,
+  scored        INTEGER NOT NULL,
+  scores_agreed INTEGER NOT NULL,
+  run_at        TEXT NOT NULL
+);
+`,
+  },
+  {
+    owner: "pack:linglot",
+    id: "008_oversight",
     sql: `
 -- Risk flags (Phase 4): facts about a student that staff should look at, with the article and dated evidence. Never a
 -- label. state: open, reminded (the GV said they reminded the student), escalated (told again to the GV and BQL),

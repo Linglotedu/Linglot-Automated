@@ -24,6 +24,12 @@ export const gradingSettingsSchema = z.object({
   lateBatchAt: zTime,
   /** At most this many page images in one message to the GV; a student's pages are never split unless they have more. */
   imagesPerMessage: z.number().int().min(1).max(20),
+  /**
+   * The level gate (feature design §5.1; Phase 3 plan, Task 9): a level's grading reaches its GVs only once the eval set
+   * (`grading-eval`) gave item agreement of at least `evalItems` on at least `evalPages` pages; until then its classes are
+   * graded silently, even in `confirm`. Not per class: a level passes or not.
+   */
+  gate: z.object({ evalItems: z.number().min(0.5).max(1), evalPages: z.number().int().min(1).max(1000) }),
 });
 
 export type GradingSettings = z.infer<typeof gradingSettingsSchema>;
@@ -38,4 +44,5 @@ export const GRADING_DEFAULTS: GradingSettings = {
   bqlAt: "11:00",
   lateBatchAt: "18:00",
   imagesPerMessage: 8,
+  gate: { evalItems: 0.95, evalPages: 30 },
 };

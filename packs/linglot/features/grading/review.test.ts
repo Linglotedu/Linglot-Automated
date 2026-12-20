@@ -122,6 +122,8 @@ async function start(o: { mode?: Mode; at?: Date } = {}): Promise<World> {
   const [minh, an, minh2] = students.addMany(B22, [{ name: "Đỗ Đức Minh", row: 1 }, { name: "Lê An", row: 2 }, { name: "Nguyễn Văn Minh", row: 3 }]).map((s) => s.id) as [string, string, string];
   const [ha] = students.addMany(B17, [{ name: "Phạm Hà", row: 1 }]).map((s) => s.id) as [string];
   new ClassBooks({ db: db(t), clock: t.clock, configured: () => ({}) }).set(B22, BOOK, GV);
+  // The levels passed their eval set (the level gate), so their batches reach the GV.
+  ctxOf(t).pack.accuracy.evals.record(["B1", "B2"].map((level) => ({ level, pages: 30, items: 300, itemsAgreed: 300, scored: 30, scoresAgreed: 30, runAt: t.clock.now() })));
   grade(t, { studentId: an, classId: B22, items: PERFECT });
   grade(t, { studentId: minh, classId: B22, items: MINH_ITEMS, late: true });
   grade(t, { studentId: ha, classId: B17, items: PERFECT });
