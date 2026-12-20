@@ -1,0 +1,1 @@
+{{owner}}, I asked {{who}} for the {{what}} results of the week {{from}}–{{to}} {{minutes}} minutes ago and have received nothing. Please have a look; I will keep reminding.

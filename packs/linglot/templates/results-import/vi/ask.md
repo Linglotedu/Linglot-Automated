@@ -1,0 +1,1 @@
+{{who}} ơi, đến giờ lấy kết quả {{what}} của tuần {{from}}–{{to}} rồi ạ. {{who}} mở {{where}}, rồi gửi vào nhóm này ảnh chụp danh sách kết quả của từng lớp, hoặc dán bảng vào tin nhắn, hoặc gửi file CSV giúp {{me}} nhé. {{Me}} đọc xong sẽ báo lại số bạn của từng lớp.

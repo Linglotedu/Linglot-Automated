@@ -1,0 +1,1 @@
+{{who}} ơi, {{me}} vẫn chưa thấy kết quả {{what}} của tuần {{from}}–{{to}} ạ. {{who}} gửi giúp {{me}} khi tiện nhé.

@@ -1,0 +1,570 @@
+import { readFile } from "node:fs/promises";
+import { z } from "zod";
+import { biText, foldVi, isoWeekVn, MediaError, vnDate, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
+import { addDays } from "../../src/domain/calendar.js";
+import { parseHandIn, readK12Cell, readTable, readWebCell, splitTable, timeVerdict, weekCutoff, type ImportRow, type ImportSource, type WebKind } from "../../src/domain/imports.js";
+import type { Score } from "../../src/domain/scores.js";
+import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
+import { resolveName } from "../../src/matching.js";
+import type { LinglotServices } from "../../src/services.js";
+import type { ResultsImportSettings } from "./settings.js";
+
+export type Ctx = FeatureCtx<LinglotServices>;
+
+export const FEATURE_ID = "results-import";
+export const EXTRACT_PROMPT = "results-extract";
+
+const MIN = 60_000;
+const DAY = 86_400_000;
+/** A message that asks "K12 or web?" is answered by the sender's next short message within this time. */
+const WAIT_MS = 30 * MIN;
+/** Results sent within this many days of Vinh's last ask are expected; a picture later than that is read only when the words say what it is. */
+const EXPECT_DAYS = 3;
+/** A read still marked working this long after it started was cut off (the bot stopped): it is never read again. */
+const INTERRUPTED_MS = 10 * MIN;
+const LIST_MAX = 6;
+
+export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const settingsOf = (ctx: Ctx): ResultsImportSettings => ctx.settings.get<ResultsImportSettings>();
+
+/** The roles whose pictures, files and tables count: the management and the staff. A student or a parent in the group is never read. */
+const SENDER_ROLES = new Set(["admin", "bql", "owner", "staff", "chuyen_mon", "gv", "ta"]);
+export const maySend = (ctx: Ctx, zaloId: string): boolean => ctx.directory.rolesOf(zaloId).some((r) => SENDER_ROLES.has(r.role));
+
+// --- names and dates -------------------------------------------------------------------------------------------------------------
+
+const SOURCE_LABEL: Record<ImportSource, Bi> = { k12: { vi: "K12", en: "K12" }, web: { vi: "web LINGLOT", en: "LINGLOT web" } };
+const WHERE_LABEL: Record<ImportSource, Bi> = { k12: { vi: "K12", en: "K12" }, web: { vi: "trang web LINGLOT", en: "the LINGLOT web page" } };
+const joinBi = (list: Bi[]): Bi => ({ vi: list.map((b) => b.vi).join(" và "), en: list.map((b) => b.en).join(" and ") });
+const whatOf = (s: ImportSource[]): Bi => joinBi(s.map((x) => SOURCE_LABEL[x]));
+const whereOf = (s: ImportSource[]): Bi => joinBi(s.map((x) => WHERE_LABEL[x]));
+const ddmm = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+const rangeOf = (week: string): { from: string; to: string } => ({ from: ddmm(mondayOfIsoWeek(week)), to: ddmm(addDays(mondayOfIsoWeek(week), 6)) });
+
+export function shiftWeek(isoWeek: string, weeks: number): string {
+  const [y, m, d] = addDays(mondayOfIsoWeek(isoWeek), weeks * 7).split("-").map(Number) as [number, number, number];
+  return isoWeekVn(vnDate(y, m, d, 12));
+}
+
+/** A name from a file or a picture as it may be said in a group: one line, no control characters, at most 40 characters. */
+const clean = (s: string): string => s.replace(/[\u0000-\u001f\u007f<>@]/gu, " ").replace(/\s+/gu, " ").trim().slice(0, 40);
+const some = (names: string[]): string => (names.length <= LIST_MAX ? names.join(", ") : `${names.slice(0, LIST_MAX).join(", ")} … (+${names.length - LIST_MAX})`);
+const note = (vi: string, en: string): Bi => ({ vi, en });
+
+// --- sending ---------------------------------------------------------------------------------------------------------------------
+
+const controlGroup = (ctx: Ctx): string | undefined => ctx.pack.pinned().controlGroupId;
+
+/** One message to the operations group from a template, in both languages. `key` is the send's idempotency key. */
+function say(ctx: Ctx, key: string, template: string, data: Record<string, unknown>, tag: string[] = []): void {
+  const to = controlGroup(ctx);
+  if (to === undefined || modeOf(ctx) === "off") return;
+  const b = ctx.templates.both(template, data);
+  const ids = tag.filter((x) => x !== "");
+  ctx.send({ threadId: to, threadKind: "group", ...biText(b), ...(ids.length > 0 ? { mentionIds: ids } : {}) }, { idempotencyKey: `${FEATURE_ID}:${key}`, priority: 1 });
+}
+
+// --- asking: the ladder ----------------------------------------------------------------------------------------------------------
+
+type AskRow = { key: string; iso_week: string; wave: string; asked_sources: string; open_sources: string; started_at: string; last_at: string; reminders: number; owner_told: number; state: string };
+const sourcesOf = (csv: string): ImportSource[] => csv.split(",").filter((x): x is ImportSource => x === "k12" || x === "web");
+
+const hasStudents = (ctx: Ctx): boolean => ctx.pack.classes.list({ status: "active" }).some((c) => ctx.pack.students.list(c.id).length > 0);
+
+/** The three fixed asks of the week: Friday (both), Sunday (K12), Monday (the web page, for the week that ended). */
+export function startAsks(ctx: Ctx): void {
+  const set = settingsOf(ctx);
+  const now = ctx.clock.now();
+  const p = vnParts(now);
+  const here = isoWeekVn(now);
+  const waves: { wave: string; weekday: number; at: string; sources: ImportSource[]; week: string }[] = [
+    { wave: "fri", weekday: 5, at: set.fridayAt, sources: ["k12", "web"], week: here },
+    { wave: "sun", weekday: 7, at: set.sundayAt, sources: ["k12"], week: here },
+    { wave: "mon", weekday: 1, at: set.mondayAt, sources: ["web"], week: shiftWeek(here, -1) },
+  ];
+  for (const w of waves) {
+    if (p.weekday !== w.weekday) continue;
+    const [h, m] = w.at.split(":").map(Number) as [number, number];
+    const due = vnDate(p.y, p.m, p.d, h, m).getTime();
+    if (now.getTime() < due || now.getTime() >= due + set.giveUpMinutes * MIN) continue;
+    const key = `${w.week}:${w.wave}`;
+    if (ctx.db.prepare("SELECT 1 FROM f_results_import_asks WHERE key = ?").get(key) !== undefined || !hasStudents(ctx)) continue;
+    ctx.db
+      .prepare("INSERT INTO f_results_import_asks (key, iso_week, wave, asked_sources, open_sources, started_at, last_at, reminders, owner_told, state) VALUES (?, ?, ?, ?, ?, ?, ?, 0, 0, 'open')")
+      .run(key, w.week, w.wave, w.sources.join(","), w.sources.join(","), now.toISOString(), now.toISOString());
+    say(ctx, `${key}:ask`, "ask", { who: set.coordinatorName, what: whatOf(w.sources), where: whereOf(w.sources), ...rangeOf(w.week) }, [set.coordinatorId]);
+  }
+}
+
+/** Reminds every `repeatMinutes` while a source is still missing; tells the owner at `ownerAfterMinutes`; stops at `giveUpMinutes`. */
+export function remind(ctx: Ctx): void {
+  const set = settingsOf(ctx);
+  const now = ctx.clock.now();
+  const busy = ctx.db.prepare("SELECT 1 FROM f_results_import_inbox WHERE state IN ('open', 'working', 'waiting') AND at >= ? LIMIT 1").get(new Date(now.getTime() - WAIT_MS).toISOString()) !== undefined;
+  for (const a of ctx.db.prepare("SELECT * FROM f_results_import_asks WHERE state = 'open' ORDER BY started_at").all() as AskRow[]) {
+    const open = sourcesOf(a.open_sources);
+    const data = { who: set.coordinatorName, what: whatOf(open), ...rangeOf(a.iso_week) };
+    const elapsed = now.getTime() - new Date(a.started_at).getTime();
+    if (elapsed >= set.giveUpMinutes * MIN) {
+      ctx.db.prepare("UPDATE f_results_import_asks SET state = 'gave-up' WHERE key = ?").run(a.key);
+      say(ctx, `${a.key}:giveup`, "giveup", { ...data, minutes: String(set.giveUpMinutes) }, [set.coordinatorId]);
+      continue;
+    }
+    if (busy) continue;
+    if (now.getTime() - new Date(a.last_at).getTime() >= set.repeatMinutes * MIN) {
+      const n = a.reminders + 1;
+      ctx.db.prepare("UPDATE f_results_import_asks SET reminders = ?, last_at = ? WHERE key = ?").run(n, now.toISOString(), a.key);
+      say(ctx, `${a.key}:r${n}`, "remind", data, [set.coordinatorId]);
+    }
+    if (a.owner_told === 0 && elapsed >= set.ownerAfterMinutes * MIN) {
+      ctx.db.prepare("UPDATE f_results_import_asks SET owner_told = 1 WHERE key = ?").run(a.key);
+      say(ctx, `${a.key}:owner`, "owner", { ...data, owner: set.ownerName, minutes: String(Math.floor(elapsed / MIN)) }, [set.ownerId]);
+    }
+  }
+}
+
+/** The ladder for this source of this week ends: the first thing read for a source stops the asking about it. */
+function closeAsks(ctx: Ctx, week: string, source: ImportSource): void {
+  for (const a of ctx.db.prepare("SELECT * FROM f_results_import_asks WHERE state = 'open' AND iso_week = ?").all(week) as AskRow[]) {
+    const left = sourcesOf(a.open_sources).filter((s) => s !== source);
+    ctx.db.prepare("UPDATE f_results_import_asks SET open_sources = ?, state = ? WHERE key = ?").run(left.join(","), left.length === 0 ? "done" : "open", a.key);
+  }
+}
+
+/** The one source still asked for, when exactly one is. */
+function onlyOpenSource(ctx: Ctx): ImportSource | undefined {
+  const open = new Set<ImportSource>();
+  for (const a of ctx.db.prepare("SELECT open_sources FROM f_results_import_asks WHERE state = 'open'").all() as { open_sources: string }[]) for (const s of sourcesOf(a.open_sources)) open.add(s);
+  return open.size === 1 ? [...open][0] : undefined;
+}
+
+/** The week a list of this source is about: the week of Vinh's latest ask for it, else Monday–Thursday the week that ended and Friday–Sunday this one. */
+export function weekFor(ctx: Ctx, source: ImportSource): string {
+  const now = ctx.clock.now();
+  const r = ctx.db
+    .prepare("SELECT iso_week FROM f_results_import_asks WHERE started_at >= ? AND (',' || asked_sources || ',') LIKE ? ORDER BY started_at DESC LIMIT 1")
+    .get(new Date(now.getTime() - 4 * DAY).toISOString(), `%,${source},%`) as { iso_week: string } | undefined;
+  if (r) return r.iso_week;
+  const here = isoWeekVn(now);
+  return vnParts(now).weekday <= 4 ? shiftWeek(here, -1) : here;
+}
+
+// --- what staff send -------------------------------------------------------------------------------------------------------------
+
+const extOf = (a: AttachmentRef): string => (/\.([a-z0-9]{1,5})$/iu.exec(a.name ?? "")?.[1] ?? "").toLowerCase();
+
+/** "k12" or "web" said in words (the name of a file counts): both together say nothing. */
+export function sourceIn(text: string): ImportSource | undefined {
+  const t = foldVi(text);
+  const k = /(?<![a-z0-9])(k12|tak12)(?![a-z0-9])/u.test(t);
+  const w = /(?<![a-z0-9])(web|linglot|shadowing|tom tat|summary)(?![a-z0-9])/u.test(t);
+  return k === w ? undefined : k ? "k12" : "web";
+}
+
+const tableLike = (text: string): boolean => {
+  const t = splitTable(text);
+  return t.length >= 3 && t.filter((r) => r.length >= 2).length >= Math.ceil(t.length / 2);
+};
+
+/** Keeps what a person with a management or staff role sent to the operations group; a short "k12" or "web" answers a waiting question. */
+export function onMessage(ctx: Ctx, e: IncomingEvent): void {
+  if (modeOf(ctx) === "off" || e.kind !== "message" || e.fromSelf === true || e.threadId !== controlGroup(ctx)) return;
+  if (!maySend(ctx, e.senderId)) return;
+  const text = (e.text ?? "").normalize("NFC");
+  const items = e.attachments.filter((a) => a.kind === "photo" || a.kind === "file");
+  if (items.length === 0 && !tableLike(text)) {
+    const s = text.length <= 60 ? sourceIn(text) : undefined;
+    if (s === undefined) return;
+    ctx.db
+      .prepare(
+        `UPDATE f_results_import_inbox SET hint_source = ?, state = 'open' WHERE msg_id = (SELECT msg_id FROM f_results_import_inbox
+           WHERE sender_id = ? AND thread_id = ? AND state = 'waiting' AND at >= ? ORDER BY at DESC LIMIT 1)`,
+      )
+      .run(s, e.senderId, e.threadId, new Date(ctx.clock.now().getTime() - WAIT_MS).toISOString());
+    return;
+  }
+  const set = settingsOf(ctx);
+  ctx.db
+    .prepare("INSERT OR IGNORE INTO f_results_import_inbox (msg_id, thread_id, sender_id, text, attachments_json, at, state) VALUES (?, ?, ?, ?, ?, ?, 'open')")
+    .run(e.msgId, e.threadId, e.senderId, text.slice(0, set.maxPasteChars + 2000), JSON.stringify(items), ctx.clock.now().toISOString());
+}
+
+// --- reading ---------------------------------------------------------------------------------------------------------------------
+
+/** What the vision tier reads from one picture of a result list (`results-extract.v1.md`). */
+export const pageSchema = z.object({
+  unreadable: z.boolean().optional(),
+  source: z.enum(["k12", "web"]).nullable().optional(),
+  classId: z.string().max(20).nullable().optional(),
+  rows: z
+    .array(
+      z.object({
+        name: z.string().min(1).max(100),
+        correct: z.number().int().min(0).max(1000).nullable().optional(),
+        assigned: z.number().int().min(1).max(1000).nullable().optional(),
+        shadowing: z.number().min(0).max(1000).nullable().optional(),
+        summary: z.number().min(0).max(1000).nullable().optional(),
+        handedIn: z.string().max(40).nullable().optional(),
+        notDone: z.boolean().optional(),
+        unsure: z.boolean().optional(),
+      }),
+    )
+    .max(1000)
+    .default([]),
+});
+export type Page = z.infer<typeof pageSchema>;
+
+/** The lines of a read picture, checked like the lines of a table. */
+export function rowsOfPage(page: Page, source: ImportSource, week: string): { rows: ImportRow[]; hasTimes: boolean } {
+  const hasTimes = page.rows.some((r) => r.handedIn != null && r.handedIn.trim() !== "");
+  const rows = page.rows.map((r): ImportRow => {
+    const row: ImportRow = { name: r.name.replace(/\s+/gu, " ").trim() };
+    if (r.unsure === true) return { ...row, unsure: "ảnh không rõ" };
+    if (source === "k12") {
+      if (r.correct != null && r.assigned != null) {
+        const c = readK12Cell(`${r.correct}/${r.assigned}`);
+        if ("k12" in c) row.k12 = c.k12;
+        else if ("unsure" in c) row.unsure = c.unsure;
+      } else if (r.notDone === true) row.noResult = true;
+      else row.unsure = "không thấy kết quả";
+    } else {
+      for (const kind of ["shadowing", "summary"] as WebKind[]) {
+        const v = r[kind];
+        if (v == null) continue;
+        const c = readWebCell(String(v));
+        if ("value" in c) row.web = { ...row.web, [kind]: c.value };
+        else if ("unsure" in c) row.unsure = c.unsure;
+      }
+      if (row.web === undefined && row.unsure === undefined) {
+        if (r.notDone === true) row.noResult = true;
+        else row.unsure = "không thấy điểm";
+      }
+    }
+    if (row.unsure === undefined && (row.k12 !== undefined || row.web !== undefined)) {
+      const text = r.handedIn?.trim() ?? "";
+      if (text !== "") {
+        const t = parseHandIn(text, week);
+        if (t) row.handedIn = t;
+        else row.unsure = "không rõ giờ nộp";
+      } else if (hasTimes) row.unsure = "thiếu giờ nộp";
+    }
+    return row;
+  });
+  return { rows, hasTimes };
+}
+
+type Block = { kind: "table"; table: string[][]; label: string } | { kind: "page"; page: Page; label: string };
+type Gathered = { blocks: Block[]; notes: Bi[] };
+
+/** Reads every attachment and the pasted text of one message into blocks (a table or a read picture) and what could not be read. */
+async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: ImportSource | undefined): Promise<Gathered> {
+  const set = settingsOf(ctx);
+  const out: Gathered = { blocks: [], notes: [] };
+  const photos = items.filter((a) => a.kind === "photo");
+  const files = items.filter((a) => a.kind === "file");
+  if (photos.length > set.maxPictures) {
+    out.notes.push(note(`{{me}} chỉ đọc ${set.maxPictures} ảnh đầu của mỗi tin, ${photos.length - set.maxPictures} ảnh sau chưa đọc; gửi các ảnh đó trong tin khác giúp {{me}} nhé.`, `{{me}} only read the first ${set.maxPictures} pictures of a message; the other ${photos.length - set.maxPictures} were not read. Please send them in another message.`));
+  }
+  let n = 0;
+  for (const a of photos.slice(0, set.maxPictures)) {
+    n++;
+    const label = photos.length > 1 ? `ảnh ${n}` : "ảnh";
+    const labelEn = photos.length > 1 ? `picture ${n}` : "the picture";
+    let path: string;
+    try {
+      const f = await ctx.media.get(a);
+      if (!f.mime.startsWith("image/")) {
+        out.notes.push(note(`${label}: không phải ảnh nên {{me}} chưa đọc.`, `${labelEn}: it is not a picture, so {{me}} did not read it.`));
+        continue;
+      }
+      path = f.path;
+    } catch (err) {
+      if (!(err instanceof MediaError)) throw err;
+      out.notes.push(note(`${label}: {{me}} chưa tải được, gửi lại giúp {{me}} nhé.`, `${labelEn}: {{me}} could not download it. Please send it again.`));
+      continue;
+    }
+    try {
+      const system = `Ảnh danh sách kết quả của một lớp trên K12 hoặc web LINGLOT / a picture of one class's result list from K12 or the LINGLOT web page.${hint ? ` The sender says it is ${hint === "k12" ? "K12" : "the LINGLOT web page"}.` : ""}`;
+      const page = await ctx.ai.extract(pageSchema, { images: [path], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
+      if (page.unreadable === true || page.rows.length === 0) out.notes.push(note(`${label}: {{me}} đọc không rõ nên chưa ghi gì; chụp lại rõ hơn giúp {{me}} nhé.`, `${labelEn}: {{me}} could not read it clearly, so I recorded nothing. Please send a clearer one.`));
+      else if (page.rows.length > set.maxRows) out.notes.push(note(`${label}: dài quá ${set.maxRows} dòng nên {{me}} chưa đọc; chia nhỏ giúp {{me}} nhé.`, `${labelEn}: longer than ${set.maxRows} rows, so {{me}} did not read it. Please split it.`));
+      else out.blocks.push({ kind: "page", page, label });
+    } catch (err) {
+      ctx.log.warn({ err: msgOf(err) }, "result picture not read by the vision tier");
+      out.notes.push(note(`${label}: {{me}} chưa đọc được lúc này, gửi lại giúp {{me}} sau ít phút nhé.`, `${labelEn}: {{me}} cannot read it right now. Please send it again in a few minutes.`));
+    }
+  }
+  const tooBig = (name: string): Bi => note(`${name}: lớn quá ${set.maxFileKb} KB nên {{me}} chưa đọc; chia nhỏ giúp {{me}} nhé.`, `${name}: bigger than ${set.maxFileKb} KB, so {{me}} did not read it. Please split it.`);
+  const tooLong = (name: string): Bi => note(`${name}: dài quá ${set.maxRows} dòng nên {{me}} chưa đọc; chia nhỏ giúp {{me}} nhé.`, `${name}: longer than ${set.maxRows} rows, so {{me}} did not read it. Please split it.`);
+  for (const a of files) {
+    const name = clean(a.name ?? "tệp");
+    const ext = extOf(a);
+    if (!["csv", "tsv", "txt"].includes(ext)) {
+      const excel = ["xls", "xlsx", "xlsm", "ods"].includes(ext);
+      out.notes.push(note(
+        `${name}: {{me}} chưa đọc được ${excel ? "file Excel" : "loại tệp này"}; {{me}} chỉ đọc ảnh chụp, bảng dán vào tin nhắn và file CSV. Lưu thành CSV hoặc chụp ảnh giúp {{me}} nhé.`,
+        `${name}: {{me}} cannot read ${excel ? "Excel files" : "this kind of file"} yet; I only read pictures, tables pasted into a message and CSV files. Please save it as CSV or send a picture.`,
+      ));
+      continue;
+    }
+    if (a.size !== undefined && a.size > set.maxFileKb * 1024) {
+      out.notes.push(tooBig(name));
+      continue;
+    }
+    try {
+      const f = await ctx.media.get(a);
+      if (f.bytes > set.maxFileKb * 1024) {
+        out.notes.push(tooBig(name));
+        continue;
+      }
+      const raw = (await readFile(f.path)).toString("utf8").replace(/^\uFEFF/u, "");
+      if (raw.includes("\u0000")) {
+        out.notes.push(note(`${name}: không phải văn bản CSV nên {{me}} chưa đọc.`, `${name}: it is not a CSV text file, so {{me}} did not read it.`));
+        continue;
+      }
+      const table = splitTable(raw);
+      if (table.length > set.maxRows + 1) out.notes.push(tooLong(name));
+      else out.blocks.push({ kind: "table", table, label: name });
+    } catch (err) {
+      if (!(err instanceof MediaError)) throw err;
+      out.notes.push(note(`${name}: {{me}} chưa tải được, gửi lại giúp {{me}} nhé.`, `${name}: {{me}} could not download it. Please send it again.`));
+    }
+  }
+  if (tableLike(text)) {
+    const table = splitTable(text.slice(0, set.maxPasteChars));
+    if (text.length > set.maxPasteChars || table.length > set.maxRows + 1) out.notes.push(tooLong("bảng dán"));
+    else out.blocks.push({ kind: "table", table, label: "bảng dán" });
+  }
+  return out;
+}
+
+// --- which class -----------------------------------------------------------------------------------------------------------------
+
+/** The one class whose code the words name ("B1.9"); none, or two, say nothing. */
+export function classIn(ctx: Ctx, text: string): string | undefined {
+  const t = foldVi(text);
+  const found = ctx.pack.classes
+    .list({ status: "active" })
+    .map((c) => c.id)
+    .filter((id) => new RegExp(`(?<![a-z0-9.])${id.toLowerCase().replace(/[.]/gu, "\\.")}(?![a-z0-9])`, "u").test(t));
+  return found.length === 1 ? found[0] : undefined;
+}
+
+const sameClass = (ctx: Ctx, id: string | null | undefined): string | undefined => (id ? ctx.pack.classes.list({ status: "active" }).find((c) => foldVi(c.id) === foldVi(id))?.id : undefined);
+
+/** The class most of the names belong to: at least half of the lines and clearly more than any other class. */
+export function classOfNames(ctx: Ctx, names: string[]): string | undefined {
+  if (names.length === 0) return undefined;
+  const scores = ctx.pack.classes
+    .list({ status: "active" })
+    .map((c) => {
+      const roster = ctx.pack.students.list(c.id);
+      return { id: c.id, n: roster.length === 0 ? 0 : names.filter((x) => resolveName(x, roster).ok).length };
+    })
+    .sort((a, b) => b.n - a.n);
+  const best = scores[0];
+  if (!best || best.n < 1 || best.n * 2 < names.length || (scores[1] !== undefined && scores[1].n >= best.n)) return undefined;
+  return best.id;
+}
+
+// --- applying one list -----------------------------------------------------------------------------------------------------------
+
+type Outcome = { line: Bi; engaged: boolean };
+
+const sameMark = (a: Score, b: Pick<Score, "correct" | "assigned" | "value">): boolean => a.correct === b.correct && a.assigned === b.assigned && a.value === b.value;
+
+type ListIn = { classId: string; source: ImportSource; week: string; rows: ImportRow[]; hasTimes: boolean; by: string; sentAt: Date; saysWhole: boolean };
+
+/**
+ * Stores the lines of one class's list that are clear, and says what it did with the rest. Never stored: a line that is unsure, a
+ * name the class list cannot place or that fits two children, a hand-in after the week closed, a list without hand-in times sent
+ * after it closed. A mark a teacher typed stays.
+ */
+function applyList(ctx: Ctx, o: ListIn): Outcome {
+  const set = settingsOf(ctx);
+  const roster = ctx.pack.students.list(o.classId);
+  const label = SOURCE_LABEL[o.source];
+  const { from, to } = rangeOf(o.week);
+  const untimedTooLate = !o.hasTimes && o.sentAt.getTime() > weekCutoff(o.week, set.closesAt).getTime();
+  const seen = new Set<string>();
+  const unplaced: string[] = [];
+  const placed = new Map<string, ImportRow>();
+  const conflicted = new Set<string>();
+  let late = 0;
+  let untimed = 0;
+  for (const row of o.rows) {
+    const name = clean(row.name);
+    const r = resolveName(row.name, roster);
+    if (!r.ok) {
+      unplaced.push(r.options.length > 1 ? `${name} (trùng tên ${r.options.length} bạn)` : `${name} (không có trong danh sách lớp)`);
+      continue;
+    }
+    if (row.unsure !== undefined) {
+      unplaced.push(`${name} (${row.unsure})`);
+      continue;
+    }
+    const id = r.student.id;
+    if (row.k12 === undefined && row.web === undefined) {
+      seen.add(id);
+      continue;
+    }
+    if (untimedTooLate) {
+      untimed++;
+      seen.add(id);
+      continue;
+    }
+    if (row.handedIn !== undefined) {
+      const v = timeVerdict(row.handedIn, o.week, set.closesAt);
+      if (v === "late") {
+        late++;
+        seen.add(id);
+        continue;
+      }
+      if (v === "vague") {
+        unplaced.push(`${name} (chỉ có ngày nộp, không rõ trước hay sau ${set.closesAt})`);
+        continue;
+      }
+    }
+    const before = placed.get(id);
+    if (before) {
+      if (JSON.stringify([before.k12, before.web]) !== JSON.stringify([row.k12, row.web])) {
+        conflicted.add(id);
+        unplaced.push(`${name} (hai dòng khác nhau)`);
+      }
+      continue;
+    }
+    placed.set(id, row);
+  }
+  for (const id of conflicted) placed.delete(id);
+  let kept = 0;
+  let stored = 0;
+  const marks = ctx.pack.scores.forWeek(o.classId, o.week);
+  const assignments = ctx.pack.weeks.assignments(o.classId, o.week);
+  for (const [id, row] of placed) {
+    seen.add(id);
+    const kinds: { kind: "k12" | WebKind; mark: Pick<Score, "correct" | "assigned" | "value"> }[] = [
+      ...(row.k12 ? [{ kind: "k12" as const, mark: { correct: row.k12.correct, assigned: row.k12.assigned } }] : []),
+      ...(["shadowing", "summary"] as WebKind[]).flatMap((k) => (row.web?.[k] !== undefined ? [{ kind: k, mark: { value: row.web[k] } }] : [])),
+    ];
+    let wrote = false;
+    for (const k of kinds) {
+      if (marks.some((s) => s.studentId === id && s.kind === k.kind && (s.source === "gv" || s.source === "ta") && !sameMark(s, k.mark))) {
+        kept++;
+        continue;
+      }
+      const ofKind = assignments.filter((a) => a.kind === k.kind);
+      ctx.pack.scores.record({ classId: o.classId, isoWeek: o.week, studentId: id, kind: k.kind, ...(ofKind.length === 1 ? { assignmentId: (ofKind[0] as { id: string }).id } : {}), ...k.mark, source: "import" });
+      wrote = true;
+    }
+    if (wrote) stored++;
+  }
+  const insert = ctx.db.prepare("INSERT OR IGNORE INTO f_results_import_seen (class_id, iso_week, source, student_id) VALUES (?, ?, ?, ?)");
+  for (const id of seen) insert.run(o.classId, o.week, o.source, id);
+  const seenAll = new Set((ctx.db.prepare("SELECT student_id FROM f_results_import_seen WHERE class_id = ? AND iso_week = ? AND source = ?").all(o.classId, o.week, o.source) as { student_id: string }[]).map((r) => r.student_id));
+  const missing = roster.filter((s) => !seenAll.has(s.id)).map((s) => clean(s.name));
+  const whole = missing.length === 0 || (o.saysWhole && unplaced.length === 0);
+  const prev = ctx.pack.imports.of(o.classId, o.week, o.source);
+  const sentNow = new Set(o.rows.map((r) => foldVi(r.name)));
+  const unplacedNames = [...new Set([...(prev?.unplaced ?? []).filter((n) => !sentNow.has(foldVi(n))), ...unplaced.map((u) => u.replace(/ \([^)]*\)$/u, ""))])];
+  ctx.pack.imports.record({ classId: o.classId, isoWeek: o.week, source: o.source, by: o.by, rows: seenAll.size, unplaced: unplacedNames, late: Math.max(prev?.late ?? 0, late), complete: whole });
+  const parts: Bi[] = [];
+  if (untimedTooLate) {
+    parts.push({ vi: `trang này không có giờ nộp mà gửi sau ${set.closesAt} Chủ nhật, {{me}} không biết bạn nào nộp muộn nên chưa ghi (${untimed} bạn). Gửi lại bản có giờ nộp giúp {{me}} nhé.`, en: `this page has no hand-in times and came after ${set.closesAt} on Sunday, so {{me}} cannot tell who was late and recorded nothing (${untimed} children). Please send a version with hand-in times.` });
+  } else {
+    parts.push({ vi: `ghi ${stored} bạn.`, en: `recorded ${stored} ${stored === 1 ? "child" : "children"}.` });
+  }
+  if (late > 0) parts.push({ vi: `Bỏ ${late} dòng nộp sau ${set.closesAt} Chủ nhật.`, en: `Left out ${late} ${late === 1 ? "line" : "lines"} handed in after ${set.closesAt} on Sunday.` });
+  if (kept > 0) parts.push({ vi: `Giữ điểm giáo viên đã nhập của ${kept} bạn.`, en: `Kept the marks a teacher typed for ${kept} ${kept === 1 ? "child" : "children"}.` });
+  if (unplaced.length > 0) parts.push({ vi: `Chưa ghi được: ${some(unplaced)}.`, en: `Not recorded: ${some(unplaced)}.` });
+  if (whole) parts.push({ vi: "Danh sách đủ cả lớp.", en: "The list covers the whole class." });
+  else if (missing.length > 0) parts.push({ vi: `Chưa thấy: ${some(missing)}.`, en: `Not on the list yet: ${some(missing)}.` });
+  return {
+    line: { vi: `${o.classId}, ${label.vi}, tuần ${from}–${to}: ${parts.map((x) => x.vi).join(" ")}`, en: `${o.classId}, ${label.en}, week ${from}–${to}: ${parts.map((x) => x.en).join(" ")}` },
+    engaged: o.rows.length > 0,
+  };
+}
+
+// --- the tick: reading what arrived ----------------------------------------------------------------------------------------------
+
+type InboxRow = { msg_id: string; thread_id: string; sender_id: string; text: string; attachments_json: string; at: string; state: string; hint_source: string | null };
+
+const expecting = (ctx: Ctx): boolean =>
+  ctx.db.prepare("SELECT 1 FROM f_results_import_asks WHERE started_at >= ? LIMIT 1").get(new Date(ctx.clock.now().getTime() - EXPECT_DAYS * DAY).toISOString()) !== undefined;
+
+/** Reads one message and answers it in the operations group. */
+async function readMessage(ctx: Ctx, row: InboxRow): Promise<string> {
+  const text = row.text;
+  const items = JSON.parse(row.attachments_json) as AttachmentRef[];
+  const words = `${text} ${items.map((a) => a.name ?? "").join(" ")}`;
+  const hint = (row.hint_source === "k12" || row.hint_source === "web" ? row.hint_source : undefined) ?? sourceIn(words);
+  const hintClass = classIn(ctx, words);
+  const saysWhole = /(?<![a-z])(du ca lop|ca lop|day du|het lop|toan bo)(?![a-z])/u.test(foldVi(text));
+  // A picture nobody asked for, with no word saying what it is, is none of Vinh's business.
+  if (hint === undefined && hintClass === undefined && !expecting(ctx) && items.every((a) => a.kind === "photo")) return "ignored";
+  const got = await gather(ctx, text, items, hint);
+  const lines: Bi[] = [...got.notes];
+  let needsSource = false;
+  for (const b of got.blocks) {
+    // Which source: the words first, then what the page itself shows, then the one thing Vinh is waiting for.
+    const seen = b.kind === "page" ? (b.page.source ?? undefined) : readTable(b.table, weekFor(ctx, "k12")).source;
+    const source = hint ?? seen ?? onlyOpenSource(ctx);
+    if (source === undefined) {
+      needsSource = true;
+      continue;
+    }
+    const week = weekFor(ctx, source);
+    const read = b.kind === "page" ? rowsOfPage(b.page, source, week) : readTable(b.table, week, source);
+    if (read.rows.length === 0) {
+      lines.push(note(`${b.label}: {{me}} không thấy dòng kết quả nào nên chưa ghi gì.`, `${b.label}: {{me}} saw no result lines, so I recorded nothing.`));
+      continue;
+    }
+    const classId = hintClass ?? sameClass(ctx, b.kind === "page" ? b.page.classId : undefined) ?? classOfNames(ctx, read.rows.map((r) => r.name));
+    if (classId === undefined || ctx.pack.students.list(classId).length === 0) {
+      lines.push(note(
+        `${b.label}: {{me}} không nhận ra bảng này của lớp nào (tên trong bảng không khớp rõ với lớp nào) nên chưa ghi gì. Ghi thêm mã lớp, ví dụ "B1.9", rồi gửi lại giúp {{me}} nhé.`,
+        `${b.label}: {{me}} cannot tell which class this list is for (the names do not clearly match one class), so I recorded nothing. Please add the class code, for example "B1.9", and send it again.`,
+      ));
+      continue;
+    }
+    const o = applyList(ctx, { classId, source, week, rows: read.rows, hasTimes: read.hasTimes, by: row.sender_id, sentAt: new Date(row.at), saysWhole });
+    lines.push(o.line);
+    if (o.engaged) closeAsks(ctx, week, source);
+  }
+  if (lines.length > 0) say(ctx, `report:${row.msg_id}:${row.hint_source ?? "-"}`, "report", { lines });
+  if (needsSource) {
+    say(ctx, `which:${row.msg_id}`, "which-source", {});
+    return "waiting";
+  }
+  return lines.length > 0 ? "read" : "empty";
+}
+
+/** Reads the messages waiting, oldest first. Claimed first: a crash never reads one twice (prefer loss over a duplicate). */
+export async function processInbox(ctx: Ctx): Promise<void> {
+  const now = ctx.clock.now();
+  ctx.db.prepare("UPDATE f_results_import_inbox SET state = 'done', outcome = 'interrupted' WHERE state = 'working' AND worked_at < ?").run(new Date(now.getTime() - INTERRUPTED_MS).toISOString());
+  for (const row of ctx.db.prepare("SELECT * FROM f_results_import_inbox WHERE state = 'open' ORDER BY at, rowid").all() as InboxRow[]) {
+    const claimed = ctx.db.prepare("UPDATE f_results_import_inbox SET state = 'working', worked_at = ? WHERE msg_id = ? AND state = 'open'").run(now.toISOString(), row.msg_id).changes;
+    if (claimed === 0) continue;
+    let outcome: string;
+    try {
+      outcome = await readMessage(ctx, row);
+    } catch (err) {
+      ctx.log.error({ err: msgOf(err), msg: row.msg_id }, "results not read");
+      outcome = "failed";
+    }
+    ctx.db.prepare("UPDATE f_results_import_inbox SET state = ?, outcome = ? WHERE msg_id = ?").run(outcome === "waiting" ? "waiting" : "done", outcome, row.msg_id);
+  }
+}
+
+/** Every minute: what staff sent, the fixed asks, and the reminders. */
+export async function tick(ctx: Ctx): Promise<void> {
+  if (modeOf(ctx) === "off" || controlGroup(ctx) === undefined) return;
+  try {
+    await processInbox(ctx);
+    startAsks(ctx);
+    remind(ctx);
+  } catch (err) {
+    ctx.log.error({ err: msgOf(err) }, "results import tick failed");
+  }
+}

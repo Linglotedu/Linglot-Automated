@@ -1,0 +1,1 @@
+{{Me}} đã hỏi {{minutes}} phút mà chưa có kết quả {{what}} của tuần {{from}}–{{to}} nên {{me}} dừng nhắc. Bảng thống kê sẽ ghi là chưa có dữ liệu. Khi nào có, {{who}} cứ gửi vào đây, {{me}} đọc ngay.
