@@ -1,1 +1,1 @@
-{{name}} ơi, em còn thiếu {{missing}} nhé. Làm xong em chụp bài gửi vào nhóm này nha.
+{{name}} ơi, em còn thiếu {{missing}} nhé. Bài giấy thì em chụp gửi vào nhóm này, bài trên web làm xong em nhắn {{me}} một câu nha.

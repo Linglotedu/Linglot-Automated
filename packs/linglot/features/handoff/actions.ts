@@ -6,12 +6,12 @@ import { answerCase, codeOf, handOff, lastMessagesOf, relay, tellPeople, whenOf,
 import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
 import { levelOf } from "../../src/domain/classes.js";
 import { audienceFor } from "../../src/domain/notes.js";
+import { saysSick } from "../../src/domain/notices.js";
 import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
 import { FEATURE_ID, WHAT, unansweredLines, type Ctx } from "./engine.js";
 import type { HandoffSettings } from "./settings.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
-const HOUR = 3_600_000;
 
 function needCtx(actx: ActionCtx): Ctx {
   const ctx = actx.feature as Ctx | undefined;
@@ -32,6 +32,8 @@ const noticeArgs = z.object({
   kind: z.enum(NOTICE_KINDS),
   /** The family member's own words, unchanged. */
   text: z.string().min(1).max(1000),
+  /** The child is ill (absence, excuse): left out, the words themselves are read. */
+  sick: z.boolean().optional(),
   /** For a question: what it is about, so the right person is asked (default: teaching, the class's GV). */
   topic: z.enum(TOPICS).optional(),
   nonce,
@@ -47,8 +49,9 @@ const REPLY: Record<Exclude<NoticeKindArg, "question">, string> = {
 };
 
 /**
- * What a family tells Vinh in its own group: recorded, the class's TA and GV told by direct message. An absence or excuse
- * pauses the child's nudges for `pauseHours` (not in trial mode: a draft never changes what another feature does). An
+ * What a family tells Vinh in its own group: recorded, the class's teachers told in their group. A child who is ill
+ * is wished well and no longer reminded of homework until a teacher says they are back (BS-1 §14; not in trial mode: a
+ * draft never changes what another feature does). An
  * extension request, a dispute or a question is handed to a person with a code, and their answer is relayed. Nothing is
  * granted or decided here.
  */
@@ -63,18 +66,18 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
   const s = ctx.settings.get<HandoffSettings>(child.classId);
   const notice = ctx.pack.notices.add({ kind: a.kind, threadId: r.threadId, studentId: child.studentId, classId: child.classId, senderId: r.zaloId, text: a.text, at: now });
   if (a.kind === "absence" || a.kind === "excuse") {
-    let until: Date | undefined;
-    if (s.pauseHours > 0 && actx.mode !== "shadow") {
-      until = new Date(now.getTime() + s.pauseHours * HOUR);
-      ctx.pack.families.pause(child.studentId, until, "handoff", a.kind);
-    }
+    const sick = a.sick ?? saysSick(a.text);
+    const paused = sick && actx.mode !== "shadow";
+    if (paused) ctx.pack.families.pauseUntilBack(child.studentId, "handoff", "sick");
+    const name = ctx.pack.students.get(child.studentId)?.name ?? "";
     const told = ctx.templates.both("notice", {
       what: WHAT[a.kind],
       where: whereOf(ctx, r.threadId, child.classId, child.studentId),
       at: whenOf(now),
       text: a.text,
-      paused: until !== undefined,
-      until: until === undefined ? "" : whenOf(until),
+      paused,
+      name,
+      classId: child.classId,
     });
     const routed = ctx.pack.people.route("homework", child.classId);
     // No GV or TA for the class: the management hears of it, as handOff does; the reply never names anyone not told.
@@ -91,6 +94,7 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
       });
     }
     if (reached) tellPeople(ctx, { key: `handoff:notice:${child.classId}:${notice.id}`, classId: child.classId, to: recipients, text: told, place: routed.length > 0 ? "teachers" : "operations" });
+    if (sick) return biMessage(ctx.templates.both("noticed-sick", { name: name.trim().split(/\s+/u).at(-1) ?? "", teachers: routed.length > 0, centre: reached && routed.length === 0 }));
     if (!reached) return biMessage(ctx.templates.both("noticed-recorded", {}));
     return biMessage(ctx.templates.both(routed.length > 0 ? REPLY[a.kind] : "noticed-centre", {}));
   }
@@ -122,8 +126,8 @@ export const familyNoticeAction = defineAction({
   reach: "thread",
   permission: ["everyone"],
   description: {
-    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin gia hạn nộp bài), dispute (nói con đã nộp mà vẫn bị ghi thiếu, hoặc bài đã chấm gửi về có câu chấm sai: “cô chấm sai câu 5”), question (câu hỏi mà công cụ khác không trả lời được: dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại, báo GV/TA và trả lời một câu; không bao giờ tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
-    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks for more time), dispute (says the work was handed in but is marked missing, or that returned graded work has an item graded wrong: “cô chấm sai câu 5”), question (anything no other tool answers: a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. topic (question only): homework, grades, teaching, progress or other. Vinh records it, tells the GV/TA and replies one line; never grants, extends or promises anything. Not for fees or complaints.",
+    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin gia hạn nộp bài), dispute (nói con đã nộp mà vẫn bị ghi thiếu, hoặc bài đã chấm gửi về có câu chấm sai: “cô chấm sai câu 5”), question (câu hỏi mà công cụ khác không trả lời được: dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. sick (chỉ cho absence, excuse): true khi con bị ốm. topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại, báo GV/TA và trả lời một câu; không bao giờ tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
+    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks for more time), dispute (says the work was handed in but is marked missing, or that returned graded work has an item graded wrong: “cô chấm sai câu 5”), question (anything no other tool answers: a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. sick (absence, excuse only): true when the child is ill. topic (question only): homework, grades, teaching, progress or other. Vinh records it, tells the GV/TA and replies one line; never grants, extends or promises anything. Not for fees or complaints.",
   },
   examples: [
     { vi: "Tối nay cháu ốm, xin nghỉ buổi học ạ.", en: "My child is ill tonight and will miss the lesson." },

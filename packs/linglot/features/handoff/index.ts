@@ -40,7 +40,6 @@ export const handoff = defineFeature({
     fields: {
       watchAfterMinutes: { labelVi: "Tin phụ huynh chưa ai trả lời sau bao nhiêu phút làm việc thì chuyển cho TA, GV", labelEn: "Working minutes without a reply before a parent's message goes to the TA and GV", edit: "page" },
       escalateAfterMinutes: { labelVi: "Câu hỏi đã chuyển mà chưa ai trả lời sau bao nhiêu phút làm việc thì hỏi ban quản lý", labelEn: "Working minutes without an answer before a passed-on question goes to the management", edit: "page" },
-      pauseHours: { labelVi: "Gia đình báo nghỉ, báo lý do: tạm dừng nhắc bài cho con bao nhiêu giờ", labelEn: "Hours an absence or excuse pauses the child's homework nudges", edit: "page" },
       contextMessages: { labelVi: "Số tin trước đó gửi kèm khi chuyển câu hỏi cho thầy cô", labelEn: "Earlier messages sent along with a passed-on question", edit: "page" },
     },
   },

@@ -8,10 +8,11 @@ const str = (v: unknown): string => (typeof v === "string" ? v : typeof v === "n
 const CLS = String.raw`(?<cls>[abc][12]\.\d+|ie\s?\d+)`;
 const classOf = (m: RegExpMatchArray): string => (m.groups?.cls ?? "").toUpperCase().replace(/\s+/g, "");
 /** A kind of homework, folded. */
-const KIND = String.raw`(?<kind>workbook|wb|(?:ta\s?)?k\s?12|shadowing|shadow|tom tat|summary|vo ghi|notebook|bai bo tro)`;
+const KIND = String.raw`(?<kind>workbook|wb|(?:ta\s?)?k\s?12|shadowing|shadow|tom tat|summary|vo ghi|notebook|vo chua workbook|vo chua bai viet|bai bo tro)`;
 const kindOf = (m: RegExpMatchArray): string | undefined => {
   const k = m.groups?.kind;
   if (k === undefined) return undefined;
+  if (k.startsWith("vo chua")) return k.endsWith("workbook") ? "workbook_fix" : "writing_fix";
   if (/k\s?12/u.test(k)) return "k12";
   if (k.startsWith("shadow")) return "shadowing";
   if (k === "tom tat" || k === "summary") return "summary";
@@ -25,13 +26,15 @@ const KIND_WORDS: Record<string, { vi: string; en: string }> = {
   shadowing: { vi: "Shadowing", en: "Shadowing" },
   summary: { vi: "tóm tắt", en: "summary" },
   notebook: { vi: "vở ghi", en: "notebook" },
+  workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
+  writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" },
   supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
 };
 const POLITE = String.raw`(?:\s+(?:giup|ho)\s+\S+)?(?:\s+(?:nhe|nha|nhe a|a|voi|di))*[\s.!]*$`;
 
 export const nudgesIntents: RuleIntent[] = [
   {
-    // "nhắc lớp B2.2 nộp bài", "nhắc B1.7 nộp K12 giúp chị": the class group and each student still missing work.
+    // "nhắc lớp B2.2 nộp bài", "nhắc B1.7 nộp K12 giúp chị": each student still missing work.
     action: "homework.remindClass",
     feature: FEATURE_ID,
     patterns: [
@@ -82,17 +85,19 @@ export const nudgesIntents: RuleIntent[] = [
     }),
   },
   {
-    // "bỏ tạm dừng nhắc Minh lớp B2.2".
+    // "Minh lớp B2.2 đi học lại rồi", "bỏ tạm dừng nhắc Minh lớp B2.2".
     action: "student.resume",
     feature: FEATURE_ID,
     patterns: [
       new RegExp(String.raw`^\s*(?:bo tam dung|thoi tam dung|tiep tuc)\s+nhac(?:\s+bai)?(?:\s+cho)?\s+(?:ban\s+|em\s+)?(.+?)\s+lop\s+${CLS}[\s.!]*$`),
+      new RegExp(String.raw`^\s*(?:ban\s+|em\s+)?(.+?)\s+lop\s+${CLS}\s+(?:da\s+)?(?:di hoc lai|quay lai (?:hoc|lop)|khoe lai|khoi om)(?:\s+roi)?(?:\s+(?:a|nhe|nha))*[\s.!]*$`),
+      new RegExp(String.raw`^\s*(.+?)\s+in\s+(?:class\s+)?${CLS}\s+is\s+(?:back|well again)[\s.!]*$`),
       new RegExp(String.raw`^\s*resume\s+(?:nudges|reminders)\s+for\s+(.+?)\s+in\s+(?:class\s+)?${CLS}[\s.!]*$`),
     ],
     args: (m, original) => ({ classId: classOf(m), student: cutOriginal(m, original, 1), nonce: randomUUID() }),
-    label: { vi: "Bỏ tạm dừng nhắc bài", en: "Resume a student's nudges" },
-    example: { vi: "bỏ tạm dừng nhắc <tên> lớp <lớp>", en: "resume nudges for <name> in <class>" },
+    label: { vi: "Học viên đi học lại, nhắc bài tiếp", en: "A student is back: remind them again" },
+    example: { vi: "<tên> lớp <lớp> đi học lại rồi", en: "<name> in <class> is back" },
     triggers: [],
-    command: (a) => ({ vi: `bỏ tạm dừng nhắc ${str(a.student)} lớp ${str(a.classId)}`, en: `resume nudges for ${str(a.student)} in ${str(a.classId)}` }),
+    command: (a) => ({ vi: `${str(a.student)} lớp ${str(a.classId)} đi học lại rồi`, en: `${str(a.student)} in ${str(a.classId)} is back` }),
   },
 ];

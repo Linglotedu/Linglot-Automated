@@ -1,1 +1,1 @@
-{{name}}, you still have to hand in {{missing}}. When it is done, send a photo of it to this group.
+{{name}}, you still have {{missing}} to do. Send a photo of paper work to this group; for work on the web, tell {{me}} when it is done.
