@@ -48,7 +48,7 @@ Mọi lệnh có cách gõ tiếng Anh: "Status"/"Bot status", "What was sent to
 
 Viết tự nhiên (lõi `conversation/`): tin gọi Vinh mà không phải lệnh gõ đúng thì Vinh trò chuyện, tự dùng các thao tác trên làm công cụ (mô tả ở `description`). Thao tác `readOnly` chạy ngay rồi Vinh kể lại bằng lời của mình; "Gửi các nhóm", "Hủy tin giữ", "Dừng gửi", "Tiếp tục gửi" luôn được hỏi lại với đúng nơi nhận và nguyên văn lời gửi, chỉ chạy khi chính người đó đồng ý ("ừ", "ok", "gửi đi"…).
 
-Người ngoài nhắn riêng (chưa có vai trò nào): Vinh trả lời lễ phép, nói mình là trợ lý tự động, không nói gì về lớp hay học viên. Hỏi việc thật thì thao tác `outsider.passOn` đưa nguyên văn lời họ vào nhóm điều hành, rồi Vinh mới nói là đã chuyển lời. Nhiều nhất 5 câu một giờ cho mỗi người (`conversation.outsiderPerHour`).
+Người ngoài nhắn riêng (chưa có vai trò nào): Vinh trả lời lễ phép, nói mình là trợ lý tự động, không nói gì về lớp hay học viên. Hỏi việc thật thì thao tác `outsider.passOn` đưa lời họ (một dòng, ghi "người lạ, chưa xác minh", nhiều nhất 3 tin một ngày mỗi người) vào nhóm điều hành, rồi Vinh mới nói là đã chuyển lời. Nhiều nhất 5 câu một giờ cho mỗi người (`conversation.outsiderPerHour`).
 
 ## Tin nhắn mẫu
 
