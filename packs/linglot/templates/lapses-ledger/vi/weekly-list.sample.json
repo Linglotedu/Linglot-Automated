@@ -1,9 +1,0 @@
-{
-  "week": "21/12",
-  "count": 2,
-  "lines": [
-    { "vi": "Cô Lan (2 việc):", "en": "Cô Lan (2 items):" },
-    { "vi": "  1. báo cáo muộn, 17/12: Điều 22: Gửi báo cáo buổi học muộn. Buổi học kết thúc lúc 21:45 17/12; báo cáo nhận lúc 09:10 18/12", "en": "  1. report late, 17/12 (Điều 22): The lesson ended at 21:45 on 17/12; report received at 09:10 on 18/12" },
-    { "vi": "  2. link Zoom muộn, 18/12: Điều 22: Gửi link Zoom muộn. Chưa có link lúc 19:45 18/12 ({{Me}} đã làm thay bước này)", "en": "  2. Zoom link late, 18/12 (Điều 22): No lesson link at 19:45 on 18/12 (I covered this step)" }
-  ]
-}

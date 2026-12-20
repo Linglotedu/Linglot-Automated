@@ -1,1 +1,1 @@
-Could you check whether {{name}} ({{classId}}) did this week's work on their own? What I see: {{evidence}}. This is only a question for you, not a conclusion, and the family is not told. If it is fine, say “stop watching {{given}}”.
+{{teacher}}, this is what I see in this week's homework of {{name}} ({{classId}}): {{evidence}}. Could you check whether they did it on their own? I am only pointing it out, not concluding anything, and neither the student nor the family is told. If it is fine, tag me and say “stop watching {{given}}”.

@@ -227,18 +227,16 @@ class-insight:
 
 risk-flags:
   window: 4
-  absent: { lastSessions: 4, min: 2, countExcused: true }
+  absent: { lastSessions: 4, min: 3, countExcused: true }
   missingWork: { min: 2, excuseNotices: true }
   falling: { weeks: 3, minDrop: 1, minLevels: 1 }
-  noHomework: { remindAt: "18:00", remindUntil: "21:30" }
   checkOwnWork: { gapSteps: 2, sameMinItems: 8, sameMinWrong: 2 }
   autoCloseWeeks: 3
   _source:
     window: "Điều 3.2: không để đến cuối khóa mới phát hiện HS yếu, chậm tiến bộ; Thiết kế §6.1: xét 4 tuần gần nhất"
-    absent: "Điều 12.1, Điều 12.2: theo dõi chuyên cần, HS nghỉ nhiều phải báo ngay GV và BQL; Thiết kế §6.1: vắng 2 trong 4 buổi gần nhất, buổi có báo vẫn tính nhưng ghi rõ"
+    absent: "BS-1 §12, Điều 12.2: HS nghỉ nhiều phải báo; nghỉ 2 buổi liền do tính năng Kèm bù hỏi, nên ở đây báo từ 3 trong 4 buổi gần nhất; buổi có báo vẫn tính nhưng ghi rõ"
     missingWork: "Điều 7.1, Điều 12.2: HS không làm bài phải báo ngay; Thiết kế §6.1: 2 tuần thiếu bài, tuần tạm dừng hoặc gia đình đã xin phép không tính"
     falling: "Điều 7.1: HS chậm tiến bộ phải có giải pháp hoặc báo chuyên môn/BQL; Thiết kế §6.1: 3 tuần liền đi xuống, tổng cộng từ 1 điểm hoặc 1 mức (Điều 16.1)"
-    noHomework: "Điều 11.5: HS không làm bài, đã nhắc nhở mà không thay đổi thì báo ngay GV và BQL; Kế hoạch Giai đoạn 4: nhắc nhẹ tối thứ 2, trước giờ im lặng"
     checkOwnWork: "Điều 11.5 (dùng AI làm bài), Quy trình giáo viên 2 (điểm bài tập chênh lệch với năng lực): chỉ là câu hỏi cho GV, không bao giờ gửi gia đình"
     autoCloseWeeks: "Điều 4.1: Nhắc nhở → Hỗ trợ → Khắc phục → Theo dõi; Thiết kế §6.1: 3 tuần liền ổn thì tự bỏ theo dõi và báo GV"
 
@@ -261,13 +259,9 @@ make-up:
   _source: {}
 
 lapses-ledger:
-  weekly: { weekday: 1, at: "09:00", until: "13:00" }
-  staleWeeks: 4
   maxItems: 30
   _source:
-    weekly: "Chương VI (Điều 19, 20, 21, 22); Thiết kế §6.2: 09:00 thứ 2, một danh sách đánh số cho BQL trong nhóm điều hành, tuần không có việc thì không gửi"
-    staleWeeks: "Thiết kế §6.2: việc còn chờ quá 4 tuần được liệt kê thêm một lần rồi để chờ"
-    maxItems: "Giới hạn một danh sách; phần còn lại sang tuần sau"
+    maxItems: "Giới hạn một danh sách; câu trả lời nói còn bao nhiêu việc nữa"
 
 knowledge-notes:
   offerAfterRelay: true

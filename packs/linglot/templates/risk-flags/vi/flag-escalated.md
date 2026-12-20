@@ -1,1 +1,1 @@
-Theo dõi học viên (Điều 11.5): lớp {{classId}}, {{name}} tuần {{week}} vẫn không nộp bài nào, dù tuần trước cũng không nộp và đã được nhắc. Nhờ giáo viên và ban quản lý có phương án cho bạn ấy.
+Lớp {{classId}}, bạn {{name}} tuần {{week}} vẫn không nộp bài nào, tuần trước đó cũng vậy. Mọi người xem có cần gọi cho gia đình không ạ.

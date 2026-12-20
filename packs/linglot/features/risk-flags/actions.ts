@@ -184,7 +184,7 @@ export const remindApplyAction = defineAction({
     }
     if (n === 0) return Promise.resolve(biMessage({ vi: `${a.name} không còn cờ theo dõi nào đang mở.`, en: `${a.name} has no open flag any more.` }));
     return Promise.resolve(
-      biMessage(prefix(actx, { vi: `{{Me}} đã ghi: {{you}} đã nhắc ${a.name}. {{Me}} sẽ không nhắc thêm trong nhóm riêng của bạn ấy; cờ vẫn mở để theo dõi tiếp.`, en: `Noted: you reminded ${a.name}. I will not remind them in their private group; the flag stays open to follow.` })),
+      biMessage(prefix(actx, { vi: `{{Me}} đã ghi: {{you}} đã nhắc ${a.name}. Cờ vẫn mở để {{me}} theo dõi tiếp.`, en: `Noted: you reminded ${a.name}. The flag stays open to follow.` })),
     );
   },
 });
@@ -241,8 +241,8 @@ export const remindedAction = defineAction({
   id: "flag.reminded",
   feature: FEATURE_ID,
   description: {
-    vi: "Giáo viên, trợ giảng báo đã nhắc một học viên đang có cờ theo dõi (“chị nhắc Minh rồi”): {{me}} đọc lại, chờ “đúng”, rồi ghi là đã nhắc và không nhắc thêm trong nhóm riêng. student: tên học viên nguyên văn; classId: mã lớp nếu có.",
-    en: "A GV or TA says they reminded a flagged student (“I reminded Minh”): I read it back, wait for “ok”, then note it and do not remind the student in their private group. student: the name word for word; classId: the class code when given.",
+    vi: "Giáo viên, trợ giảng báo đã nhắc một học viên đang có cờ theo dõi (“chị nhắc Minh rồi”): {{me}} đọc lại, chờ “đúng”, rồi ghi là đã nhắc. student: tên học viên nguyên văn; classId: mã lớp nếu có.",
+    en: "A GV or TA says they reminded a flagged student (“I reminded Minh”): I read it back, wait for “ok”, then note it. student: the name word for word; classId: the class code when given.",
   },
   examples: [
     { vi: "Chị nhắc Minh rồi", en: "I reminded Minh" },
