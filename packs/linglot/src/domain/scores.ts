@@ -1,25 +1,25 @@
 import type { Clock, Db } from "@linglot/core";
 import type { AssignmentKind, LinglotEmit } from "./events.js";
 
-/** The levels of Điều 16.1, best first. */
-export const K12_LEVELS = ["Rất tốt", "Hoàn thành", "Đạt", "Chưa đạt"] as const;
+/** The TAK12 levels, best first (BS-1 §10). "Chưa làm" is no level: it says that nothing was done. */
+export const K12_LEVELS = ["Rất tốt", "Tốt", "Khá", "Đạt", "Không đạt"] as const;
 export type K12Level = (typeof K12_LEVELS)[number];
 
 /**
- * The Điều 16.1 level of a K12 result: ≥ 90 % Rất tốt, ≥ 70 % Hoàn thành, ≥ 50 % Đạt, else Chưa đạt. Extra questions
- * done count up to the number assigned (the level never goes above 100 %); the real numbers are kept with the score
- * (feature architecture §2.5, an interpretation to confirm with BQL, F-12). Whole-number arithmetic, so 63/90 is
- * exactly 70 %.
+ * The level of a TAK12 result (BS-1 §10): of 20 questions, 18 right are Rất tốt, 15 Tốt, 10 Khá, 7 Đạt, fewer Không đạt. A
+ * paper of another length is judged by the same shares (90, 75, 50, 35 %). Extra questions done count up to the number
+ * assigned. Whole-number arithmetic, so 27/36 is exactly 75 %.
  */
 export function k12Level(correct: number, assigned: number): K12Level {
   if (!Number.isInteger(correct) || !Number.isInteger(assigned) || correct < 0 || assigned <= 0) {
     throw new RangeError(`Invalid K12 result ${correct}/${assigned}`);
   }
-  const c = Math.min(correct, assigned);
-  if (c * 100 >= assigned * 90) return "Rất tốt";
-  if (c * 100 >= assigned * 70) return "Hoàn thành";
-  if (c * 100 >= assigned * 50) return "Đạt";
-  return "Chưa đạt";
+  const share = Math.min(correct, assigned) * 100;
+  if (share >= assigned * 90) return "Rất tốt";
+  if (share >= assigned * 75) return "Tốt";
+  if (share >= assigned * 50) return "Khá";
+  if (share >= assigned * 35) return "Đạt";
+  return "Không đạt";
 }
 
 /** Where a score came from. A person's (gv, ta, import) is never replaced by the bot's (bot, screenshot). */
@@ -33,9 +33,9 @@ export type Score = {
   studentId: string;
   kind: AssignmentKind;
   assignmentId?: string;
-  /** A number (Workbook /10, shadowing, summary). Stored as a number so a sheet never reads it as a date. */
+  /** A number (Workbook and writing /10, shadowing in %). Stored as a number so a sheet never reads it as a date. */
   value?: number;
-  /** A level (K12: Điều 16; notebook: "Đầy đủ" / "Thiếu" …). For K12 with `correct`/`assigned` and no level, computed. */
+  /** A level (K12, see `k12Level`) or the word a teacher wrote for a book. For K12 with `correct`/`assigned` and no level, computed. */
   level?: string;
   correct?: number;
   assigned?: number;
@@ -87,7 +87,7 @@ export class ScoreStore {
   }
 
   /**
-   * Stores the score and emits `score.recorded`. A K12 score with `correct`/`assigned` and no level gets its Điều 16
+   * Stores the score and emits `score.recorded`. A K12 score with `correct`/`assigned` and no level gets its
    * level. A score the bot read (bot, screenshot) never replaces one a person gave, and a person's replaces the bot's for
    * the same work (the same assignment, or either score without one); the same score twice changes nothing.
    */

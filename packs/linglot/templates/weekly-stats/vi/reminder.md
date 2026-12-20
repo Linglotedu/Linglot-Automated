@@ -1,1 +1,1 @@
-Thống kê bài tập tuần {{from}}–{{to}} lớp {{classId}} vẫn đang chờ {{you}} duyệt ({{code}}). {{You}} trả lời “{{code}} ok” để {{me}} đăng, hoặc gõ chỗ cần sửa. {{bqlAt}} {{me}} sẽ hỏi ban quản lý; sau {{deadline}} thì {{me}} không đăng nữa.
+{{teacher}} ơi, đến giờ đăng rồi mà bảng thống kê tuần {{from}} - {{to}} của lớp {{classId}} chưa ai duyệt. {{Addr}} xem giúp {{me}} rồi trả lời “{{code}} duyệt” nhé, trước {{until}} có người duyệt là {{me}} đăng ngay.

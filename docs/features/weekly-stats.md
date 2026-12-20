@@ -2,157 +2,135 @@
 
 ## Mục đích
 
-Sáng thứ 2 Vinh thay trợ giảng soạn bảng THỐNG KÊ BÀI TẬP của tuần trước (điểm Workbook, mức K12 theo Điều 16, Shadowing,
-Tóm tắt, Vở ghi), kèm dòng tuyên dương và nhắc nhở, gửi giáo viên của lớp duyệt, rồi đăng lên nhóm chính trước 12:00, nhắn
-khen riêng các bạn đạt K12 Rất tốt và ghi vào tab THỐNG KÊ của bảng tính lớp. Tối Chủ nhật Vinh khoá tuần: bài nộp sau đó
-tính cho tuần sau.
+Sáng thứ 2 Vinh lập bảng thống kê bài tập tuần trước của từng lớp, gửi ảnh bảng kèm lời nhận xét để thầy cô hoặc ban quản lý
+duyệt, 11:00 đăng lên nhóm chính, khen các bạn làm tốt nhất và quyển vở đẹp nhất, nhắn riêng nhẹ nhàng các em còn thiếu bài.
+Còn bài chưa chấm thì Vinh nhắc giáo viên. Điểm có đến đâu Vinh ghi vào file của lớp đến đó.
 
 ## Ai dùng
 
-- **GV của lớp**: nhận bản thống kê qua tin nhắn riêng lúc 08:00 thứ 2 (mã `#A…`), trả lời "ok" để đăng hoặc sửa từng ô.
-  Lớp chưa có GV trong hồ sơ thì ban quản lý duyệt ở phòng điều khiển.
-- **Học sinh và phụ huynh**: đọc bảng trong nhóm chính; bạn đạt K12 Rất tốt nhận một tin khen trong nhóm riêng của gia đình
-  (chỉ nhóm riêng đã được người xác nhận).
-- **Ban quản lý**: 11:45 quyết định khi GV chưa duyệt; nhận cảnh báo khi thống kê không được đăng; hỏi `stats.status`.
-- **TA người, GV**: nếu tự đăng bảng thống kê trong nhóm chính sáng thứ 2 thì Vinh không đăng nữa (chữ "thống kê" kèm ít
-  nhất hai dòng điểm của hai học viên có trong danh sách lớp, một dòng với lớp 1-1; tin chỉ nhắc tới thống kê như "đã gửi
-  thống kê rồi", hay bảng có tên không thuộc lớp, không tính). Vinh ghi lại ai đã đăng, và ban quản lý nhận cảnh báo một lần.
+- **Giáo viên, trợ giảng của lớp**: nhận ảnh bảng và câu hỏi duyệt trong nhóm giáo viên; trả lời "duyệt", hoặc sửa
+  ("sửa Workbook của An thành 8,6", "sửa: bỏ khen vở", "sửa: bỏ khen An", hoặc sửa thẳng trong file). Còn bài chưa chấm thì
+  nhận lời nhắc kèm lưu ý trừ lương.
+- **Cô Hà, cô Hiền**: nhận cùng ảnh và câu hỏi trong nhóm vận hành; một người duyệt là đủ. 11:00 nhận một tin gom các lớp chưa
+  đăng được và lý do.
+- **Học sinh, phụ huynh**: đọc bài đăng trong nhóm chính; em còn thiếu bài nhận một tin riêng.
 
 ## Khi nào chạy
 
-Mỗi phút Vinh xem việc đến giờ (việc `tick`). Mỗi bước chạy một lần mỗi lớp mỗi tuần, kể cả khi máy khởi động lại; quá giờ
-đóng thì bỏ, không chạy muộn, và bản tin sáng ghi lại.
+- **Chủ nhật 20:00** (`weekClosesAt`): chốt tuần; bài nộp sau đó coi như không làm.
+- **Mỗi khi có điểm mới** (Vinh chấm, nhập từ K12 và web, thầy cô gõ): ghi vào file của lớp trong vài phút. Tab `VINH` luôn
+  được ghi; tab thống kê của thầy cô chỉ khi lớp bật "Cho Vinh ghi vào các tab của giáo viên". Ô người đã viết không bao giờ bị
+  ghi đè. Tab "THỬ NGHIỆM TRỢ GIẢNG" không bao giờ được đọc hay ghi.
+- **Thứ 2, 09:00** (`draftAt`): lập bảng từ điểm Vinh có và những gì thầy cô viết trong file (cả bốn mẫu bảng đang dùng: tuần
+  nằm ngang hay xếp chồng; tìm tuần theo ngày, cột theo tên bài, dòng theo tên học sinh).
+  - Đủ rồi: gửi ảnh bảng (và ảnh quyển vở đẹp nhất nếu có) vào nhóm giáo viên và nhóm vận hành, kèm câu hỏi duyệt và nguyên
+    văn lời sẽ đăng. Lớp chưa có nhóm giáo viên thì giáo viên chính nhận tin riêng kèm mã `#A…`.
+  - Còn bài giáo viên chưa chấm: nhắn nhóm giáo viên loại bài đó, nhờ chấm và tự nhập điểm vào file trước 11:00, kèm lưu ý trừ
+    lương.
+  - Chưa có bảng kết quả TAK12 (K12) hoặc điểm trên web LINGLOT: không phải lỗi giáo viên, Vinh chờ (việc nhắc cô Hiền là của
+    tính năng nhập kết quả).
+- **Thứ 2, 11:00** (`postAt`):
+  - Đã duyệt: đăng lên nhóm chính, ảnh bảng kèm lời nhận xét. Sau khi tin đi xong: nhắn riêng các em còn thiếu bài (chỉ nhóm
+    riêng đã bật, không nhắn em đang nghỉ ốm), ghi nhận "tuần này đã đăng" (`stats.posted`).
+  - Chưa ai duyệt: không đăng, nhắc nhóm giáo viên (sau đó theo bậc nhắc chung của giáo viên).
+  - Còn bài chưa chấm: không đăng; cứ 60 phút (`hourlyMinutes`, nghỉ ban đêm) nhắc nhóm giáo viên chấm, cập nhật và tự đăng
+    thống kê, đến khi Vinh thấy thống kê trên nhóm chính; ghi một sự việc (Điều 19 b) cho giáo viên chính, không ghi số tiền.
+  - Nhóm vận hành nhận một tin gom mọi lớp chưa đăng được và lý do.
+- Có người duyệt sau 11:00: đăng ngay, đến **22:00** (`until`). Sau đó không đăng nữa.
+- Điểm đủ sau 11:00 (thầy cô điền file): Vinh thôi nhắc hằng giờ và gửi bảng để duyệt. Điểm đủ sau 22:00: Vinh nhờ giáo viên
+  tự đăng. Đến hết thứ 5 vẫn chưa thấy thống kê thì Vinh thôi nhắc.
+- **Người đã đăng**: một người trong ban của lớp đăng bảng trên nhóm chính (gõ chữ "thống kê" kèm ít nhất hai dòng điểm của
+  học sinh trong lớp, hoặc ảnh mà AI thấy là bảng kết quả có tên học sinh của lớp; AI không đọc được thì chữ "thống kê" kèm ảnh
+  là đủ), hoặc gõ "thống kê B2.2 đăng rồi": Vinh không đăng, thôi nhắc, và nhắn riêng các em chắc chắn còn thiếu bài lúc 11:00.
 
-- **Chủ nhật 21:00** (`weekClosesAt`): khoá tuần (`week.closed`); tuần đã đăng kế hoạch chuyển sang "đã đóng". Bài nộp từ
-  giờ này tính cho tuần sau (dịch vụ bài nộp đọc cùng cài đặt này).
-- **Thứ 2, 08:00** (`draftAt`): soạn bảng từ dữ liệu, gửi GV duyệt. Chỉ lớp có bài hoặc điểm của tuần trước.
-- **11:00** (`reminderAt`): GV chưa duyệt thì nhắc, kèm mã `#A…`.
-- **11:45** (`bqlAt`): hỏi ban quản lý có đăng bản hiện tại không ("ok" là đăng ngay; không trả lời là không đăng).
-- **12:00** (`deadline`): quá giờ này không đăng gì nữa, kể cả khi GV trả lời "ok" lúc 12:00:30. Chưa đăng thì báo ban quản
-  lý; GV đã được hỏi đúng giờ mà không duyệt thì ghi một sự việc (Điều 19 b) cho GV, không ghi số tiền.
+**Bảng:** cột theo thứ tự cố định Workbook | Bài viết | Shadowing | TAK12 | Vở ghi | Vở chữa Workbook | Vở chữa bài viết, chỉ
+những loại kế hoạch tuần có giao (hoặc đã có điểm, hoặc thầy cô có cột trong file). Tuần có buổi học mà không đọc được kế hoạch
+thì lấy cột của tuần trước. Ô:
 
-**Bảng:** một dòng mỗi học viên đang học, theo thứ tự danh sách lớp; một cột cho mỗi loại bài tuần đó có (bài được giao hoặc
-có điểm), trong các loại bật ở `kinds`. Mỗi ô:
+- Workbook, Bài viết: điểm trên 10, dấu phẩy ("8,6"). Shadowing: phần trăm. TAK12: số câu đúng của bài 20 câu, 18–20 Rất tốt,
+  15–17 Tốt, 10–14 Khá, 7–9 Đạt, dưới 7 Không đạt (bài dài ngắn khác tính theo tỉ lệ 90, 75, 50, 35 %); chưa làm bài nào
+  "Chưa làm"; còn thiếu bài thì "Tốt, thiếu 1 bài". Vở: "Đã nộp" / "Chưa nộp" / "Thiếu".
+- Ô trống chỉ khi chưa biết. Thứ 2 không đăng bảng còn ô trống.
+- Ô thầy cô viết trong file được ưu tiên ("8,52", "Đầy đủ", "Not", "Nợ", "Miễn", "6.5 (nộp bù)", điểm bị Sheets đổi thành ngày
+  như 7/5). Chữ không hiểu ("delay", "lười, nợ phí") và mọi chữ nói về AI: bảng gửi lớp để "–", người duyệt thấy nguyên văn.
+- Em vào lớp giữa khóa: chỉ tính bài từ ngày em vào. Em đang tạm dừng nhắc: "–".
+- Bài nộp sau 20:00 Chủ nhật: "Chưa nộp".
+- Điểm Vinh chấm mà thầy cô chưa chuyển bài cho em: bảng gửi lớp ghi "Đã nộp", người duyệt thấy điểm trong ghi chú. Trong file của lớp thì điểm có ngay.
 
-- có điểm: Workbook, Shadowing, Tóm tắt ghi số (9.5); K12 ghi mức và số câu ("Rất tốt (20/20)"); Vở ghi ghi mức hoặc nhận
-  xét. Điểm người nhập (GV, TA) được ưu tiên hơn điểm Vinh đọc từ ảnh;
-- "đã nộp, chưa có điểm": Vinh đã nhận bài mà chưa có điểm;
-- "chưa nộp": có bài đến hạn trước hết thứ 7 mà chưa nhận;
-- "–": bạn đang tạm dừng nhắc hoặc được gia hạn quá thứ 7.
-
-**Tuyên dương**: bạn đạt K12 Rất tốt (kèm số câu nếu có) và bạn có Vở ghi Rất tốt. **Nhắc nhở**: bạn còn bài chưa nộp, K12
-Chưa đạt, hoặc Vở ghi có nhận xét khác Đầy đủ / Rất tốt. Bạn tạm dừng không bị nhắc.
-
-**Chỉ GV thấy**: dấu * ở Vở ghi là đề xuất "Đầy đủ" của Vinh (đã nhận ảnh vở; Điều 16.3 chỉ nhận xét trường hợp đặc biệt,
-GV sửa nếu cần); ảnh kết quả K12 / Shadowing Vinh chưa đọc được điểm.
-
-**Người đã đăng trước:** sáng thứ 2 trước 12:00, một người trong ban của lớp viết trong nhóm chính một tin có chữ "thống kê"
-(không phải "thống kê tạm thời"), "weekly stats" hoặc "homework stats" → Vinh không đăng, không nhắc, không hỏi ban quản lý,
-không ghi sự việc; bản đang chờ duyệt mà được duyệt cũng không đăng.
+**Lời nhận xét** (chỉ từ số liệu, không chê ai): số bạn làm đủ bài; 1 đến 3 bạn tốt nhất (làm đủ mọi bài, điểm trung bình cao
+nhất, ít nhất 70 %); quyển vở đẹp nhất. **Vở đẹp nhất**: AI xem tối đa 12 quyển đã nộp, chọn quyển đủ nội dung trước rồi mới
+chữ đẹp, bỏ ảnh có mặt người, địa chỉ, số điện thoại, không chọn em đã được khen trong 4 tuần; người duyệt thấy ảnh trước.
 
 ## Theo quy định nào
 
-- Quy trình trợ giảng 7; Điều 14.4: thứ Hai muộn nhất 12h00 gửi bảng thống kê bài tập tuần lên nhóm chính, kèm nhận xét
-  (tuyên dương, nhắc nhở) theo Điều 16.
-- Điều 16.1 (mức K12; nhắn riêng HS và PH bạn đạt Rất tốt), 16.2 (điểm Shadowing), 16.3 (vở ghi chỉ nhận xét trường hợp đặc
-  biệt).
-- Quy trình trợ giảng 8: cập nhật sheet Thống kê bài tập.
-- Điều 19 b: sự việc cho GV khi thống kê không được duyệt và đăng đúng hạn.
-- Thiết kế `docs/archive/2026-12-18-feature-architecture.md` §2.3 (cột, điểm ghi dạng số), §4.5; kịch bản
-  `docs/design/2026-12-20-vinh-scenarios.md` §3 ("ok" / "sửa K12 của An thành Hoàn thành"), §6 ("Cô Lan tuần này duyệt thống
-  kê chưa?", "Duyệt thống kê B2.2 luôn").
+BS-1 (§5, §6, §9, §10, §11, §14); Quy trình trợ giảng 7, 8; Điều 14.4; Điều 19 b.
 
 ## Lệnh
 
 | Lệnh | Ai | Làm gì |
 |---|---|---|
-| `sửa <bài> của <tên> lớp <lớp> thành <giá trị>` (`stats.correct`) / `change <name>'s <homework> in <class> to <value>` | GV của lớp, ban quản lý | Sửa một ô của bản đang chờ duyệt; Vinh gửi bản mới để duyệt lại, lời duyệt bản cũ không còn tác dụng. Tối đa 3 lần sửa, lần thứ 4 thì không sửa và báo ban quản lý. Dùng ở nhóm giáo viên hoặc phòng điều khiển. |
-| `thống kê <lớp> đăng chưa` (`stats.status`) / `were the <class> stats posted` | ban quản lý, chuyên môn (mọi lớp); GV, TA (lớp mình) | Chỉ đọc: đã đăng lúc nào và ai duyệt, đang chờ duyệt (mã, lần sửa), hay không đăng. |
+| `sửa <bài> của <tên> thành <giá trị>` (trong nhóm giáo viên, nhóm vận hành, tin riêng; có thể kèm mã `#A…` hoặc "B2.2:" ở đầu) | giáo viên, trợ giảng của lớp, ban quản lý | Sửa một ô, Vinh gửi ảnh bảng mới dưới cùng câu hỏi duyệt; lời duyệt là cho bản mới nhất. |
+| `sửa: bỏ khen vở` / `sửa: bỏ khen <tên>` | như trên | Bỏ ảnh vở đẹp / không nêu tên bạn đó. |
+| `sửa <bài> của <tên> lớp <lớp> thành <giá trị>` (`stats.correct`) / `change <name>'s <homework> in <class> to <value>` | như trên | Như trên, từ nơi khác. |
+| `thống kê <lớp> đăng rồi` (`stats.seen`) / `the <class> stats are posted` | như trên | Báo đã có người đăng; Vinh thôi nhắc. |
+| `thống kê <lớp> đăng chưa` (`stats.status`) / `were the <class> stats posted` | ban quản lý, chuyên môn, giáo viên của lớp | Chỉ đọc. |
 
-`<bài>`: Workbook, K12, Shadowing, Tóm tắt, Vở ghi. `<giá trị>`: điểm (9.5 hoặc 9,5; Workbook đến 10, Shadowing và Tóm tắt
-đến 100), mức K12 (Rất tốt, Hoàn thành, Đạt, Chưa đạt) hoặc số câu "18/20" (mức tính theo Điều 16.1), nhận xét vở ghi (Đầy
-đủ, Rất tốt, hoặc nhận xét ngắn như "Cẩu thả"), hoặc "chưa nộp". `<tên>`: họ tên, hoặc tên gọi nếu lớp chỉ có một bạn tên đó.
-
-**Trong tin nhắn riêng với Vinh** (nơi có câu hỏi duyệt), GV sửa không cần tên lớp: trả lời vào tin duyệt hoặc ghi kèm mã,
-ví dụ "#A4 sửa K12 của An thành Hoàn thành" (Vinh đọc trong vòng một phút), hoặc chỉ gõ "sửa K12 của An thành Hoàn thành".
-GV có hai lớp đang chờ thì ghi mã lớp ở đầu: "B2.2: sửa …". Gõ kèm "lớp B2.2" trong tin nhắn riêng thì là lệnh lớp, Vinh
-nhắc dùng nhóm giáo viên như mọi lệnh lớp khác.
+`<bài>`: Workbook, bài viết (tóm tắt), Shadowing, TAK12 (K12), vở ghi, vở chữa Workbook, vở chữa bài viết.
 
 ## Tin nhắn mẫu
 
-Trong nhóm chính (`post`, theo `language.family`):
+Mẫu nằm ở `packs/linglot/templates/weekly-stats/` (vi, en). Bài đăng nhóm chính (`post`), ví dụ:
 
-- vi:
-  ```
-  THỐNG KÊ BÀI TẬP TUẦN 21/12–27/12 LỚP B2.2
-  1. Phạm Minh Hiền: Workbook chưa nộp · K12 chưa nộp · Vở ghi chưa nộp
-  2. Lê An: Workbook 9.5 · K12 Rất tốt (20/20) · Vở ghi Đầy đủ
-  3. Trần Thu Hà: Workbook – · K12 – · Vở ghi –
-  Tuyên dương: Lê An (K12 20/20). Các bạn làm rất tốt!
-  Nhắc nhở: Phạm Minh Hiền (chưa nộp Workbook, K12, Vở ghi). Các bạn chú ý bổ sung và cố gắng hơn ở tuần này nhé.
-  Cảm ơn các bạn và quý phụ huynh đã đồng hành cùng lớp!
-  ```
-- en: `HOMEWORK STATS FOR THE WEEK 21/12–27/12, CLASS B2.2` / the same lines (levels in English: Excellent, Complete, Pass,
-  Not yet passed) / `Well done: …. Excellent work!` / `Reminders: …. Please catch up and keep trying this week.` / `Thank
-  you, students and parents, for working with the class!`
+```
+Thống kê bài tập lớp B1.9, tuần 14/12 - 20/12.
+Tuần này 9/12 bạn làm đủ bài.
+Khen các bạn làm tốt nhất tuần: Lê An (Workbook 9,5; TAK12 Rất tốt).
+Khen vở ghi tuần này của bạn Phạm Minh Hiền: ghi bài đầy đủ, chữ rõ ràng, sạch đẹp. Các em cùng học tập bạn nhé!
+Tuần mới các em tiếp tục cố gắng nhé.
+```
 
-Lời khen trong nhóm riêng của gia đình (`praise`): "Chúc mừng An! Tuần 21/12–27/12 em đã hoàn thành rất tốt bài K12, đúng
-20/20 câu. Em cố gắng giữ vững phong độ nhé!" Số câu lấy từ điểm đã lưu; không có số (GV sửa thành mức) thì bỏ phần "đúng …
-câu". / "Congratulations, An! In the week 21/12–27/12 you did excellently on K12, with 20/20 correct. Keep it up!"
-
-Câu hỏi duyệt cho GV (`approval`, theo `language.staff`): "Thống kê bài tập tuần 21/12–27/12 lớp B2.2: em đăng bản dưới đây
-vào nhóm chính và nhắn khen riêng 1 bạn đạt K12 Rất tốt trong nhóm của gia đình nhé?", bảng (có dấu *), "Cần thầy cô xem:"
-và cách sửa, hạn duyệt. Bản sửa ghi "(bản sửa, lần 2)" và "Đã sửa: K12 của Lê An: Hoàn thành (17/20) → Rất tốt".
-
-Nhắc 11:00 (`reminder`), câu hỏi ban quản lý 11:45 (`bql-decision`): xem `packs/linglot/templates/weekly-stats/`.
+Nhắc 09:00 (`unmarked`): "Cô (Thầy) Lan ơi, lớp B1.9 còn bài Workbook chưa chấm. Thầy (cô) chấm ngay và tự nhập điểm vào file
+của lớp trước 11:00 để kịp đăng thống kê nhé. Lưu ý: bài không chấm đúng hạn sẽ bị trừ lương." Từ 11:00 (`hourly`): "… chưa có
+thống kê tuần vì còn bài Workbook chưa chấm. Thầy (cô) chấm, cập nhật điểm rồi đăng thống kê lên nhóm chính ngay giúp em nhé.
+Lưu ý: …". Tin riêng (`note`): "Hà ơi, tuần vừa rồi em làm TAK12 rất tốt, thầy khen em. Em còn thiếu vở ghi, tuần này em cố
+gắng nộp đủ giúp thầy nhé." Các mẫu khác: `picture`, `approval`, `approve-alone`, `version`, `reminder`, `post-it`, `operations`.
 
 ## Duyệt
 
-- "Cần duyệt": GV duyệt qua tin nhắn riêng ("ok" hoặc "#A… ok"); Vinh đăng ngay và báo kết quả qua tin nhắn riêng; lời
-  khen riêng đi sau khi bảng đã gửi xong vào nhóm chính. Duyệt
-  bản cũ sau khi đã sửa: không có tác dụng, Vinh nhắc duyệt bản mới nhất. 11:45 ban quản lý duyệt bản hiện tại ở phòng điều
-  khiển; GV sửa sau khi ban quản lý được hỏi thì ban quản lý được hỏi lại về bản mới. Từ 12:00 không lời duyệt nào đăng được.
-- Ô đã sửa được lưu thành điểm của GV khi bản đó được đăng (không lưu khi chưa đăng).
-- Nháp: không hỏi ai.
+Một lời "duyệt" (hoặc "#A… duyệt") của giáo viên, trợ giảng của lớp, cô Hà hoặc cô Hiền, ở nhóm giáo viên hay nhóm vận hành.
+Cần duyệt ở mọi chế độ trừ nháp. Sửa sau khi đã duyệt thì lời duyệt cũ hết tác dụng, Vinh hỏi lại.
 
 ## Chế độ
 
-Bắt đầu ở "nháp" (shadow): bài đăng, lời khen và khối THỐNG KÊ chỉ là bản nháp; không hỏi GV, không nhắc, không hỏi ban quản
-lý, không ghi sự việc. Lệnh sửa ở chế độ nháp chỉ trả lời sẽ sửa gì. Chuyển sang "cần duyệt" trước 11:45 thứ 2 thì bản nháp
-sáng đó được gửi GV duyệt thật. **Mức cao nhất là "cần duyệt" (`maxMode: confirm`)** cho đến khi trả lời F-13 và chạy đúng
-bốn tuần liền.
+Bắt đầu ở "nháp": bài đăng, tin riêng, lời nhắc và việc ghi file chỉ là bản nháp; không hỏi ai, không ghi sự việc. "Cần duyệt"
+và "tự động" làm như trên (bảng thứ 2 luôn cần một người duyệt).
 
 ## Có thể sai ở đâu
 
-- Lớp không có đúng một nhóm chính: không soạn, không hỏi, ban quản lý nhận cảnh báo.
-- Tin đăng còn nằm trong hàng đợi sau 12:00 (máy hoặc Zalo gián đoạn, "dừng gửi"): huỷ, không gửi, ban quản lý được báo.
-  Lời khen cho gia đình và việc ghi nhận "tuần này đã đăng thống kê" (sự kiện `stats.posted`, để trả lời phụ huynh hỏi điểm)
-  chỉ diễn ra sau khi hàng đợi xác nhận bảng đã thật sự gửi vào nhóm chính, một lần; bảng bị huỷ thì không có lời khen nào
-  và tuần đó không được tính là đã đăng, nên phụ huynh không được báo điểm lớp chưa thấy.
-- Gia đình chưa có nhóm riêng được xác nhận: bạn đó không nhận lời khen (bảng vẫn tuyên dương).
-- Một tuần có hai bài cùng loại: ô ghi điểm của bài sau cùng.
-- Một tin trong nhóm chính bị coi nhầm là bảng thống kê người đăng: Vinh dừng, nhưng ban quản lý nhận cảnh báo ngay kèm tên
-  người đăng, để đăng bằng tay nếu cần.
-- Bảng tính lớp chưa có liên kết hoặc không có tab THỐNG KÊ: không ghi, nhật ký ghi lý do; điểm ghi dạng số (định dạng
-  "0.0#") nên Sheets không biến 9.5 thành ngày.
-- GV gõ lệnh sửa trong tin nhắn riêng mà không kèm mã: Vinh vẫn sửa, nhưng có thể trả lời thêm danh sách lệnh gần giống
-  (giới hạn của phần nhận lệnh chung); trả lời vào tin duyệt hoặc ghi kèm mã thì không.
+- Không đọc được file: bảng lập từ điểm Vinh có, nhật ký ghi lại.
+- Lớp không có đúng một nhóm chính: không đăng, nhóm vận hành biết lúc 11:00.
+- Tin đăng còn trong hàng đợi sau 22:00: huỷ, ban quản lý được báo; không có tin riêng nào đi theo.
+- Một ảnh trên nhóm chính bị AI coi nhầm là bảng: Vinh thôi nhắc; nếu bản của Vinh đang chờ duyệt thì ban quản lý được báo.
+- Ảnh bảng do giáo viên chụp không có tên rõ: Vinh vẫn nhắc; giáo viên gõ "thống kê B1.9 đăng rồi".
 
 ## Tắt
 
-Đặt chế độ của "weekly-stats" về "tắt" ở mục Tính năng của Bảng điều khiển. Không còn khoá tuần, bản thống kê, lời khen;
-bài nộp vẫn tính tuần theo giờ `weekClosesAt`.
+Đặt chế độ của "weekly-stats" về "tắt". Không chốt tuần, không bảng, không ghi file; bài nộp vẫn tính tuần theo `weekClosesAt`.
 
 ## Cài đặt
 
-Phạm vi `weekly-stats` (ghi đè được theo lớp; mặc định trong `packs/linglot/config/defaults.yaml`):
+| Khóa | Mặc định | Ý nghĩa |
+|---|---|---|
+| `weekClosesAt` | 20:00 | Chốt tuần tối Chủ nhật |
+| `draftAt` | 09:00 | Lập bảng, nhắc bài chưa chấm |
+| `postAt` | 11:00 | Giờ đăng |
+| `until` | 22:00 | Sau giờ này có duyệt cũng không đăng |
+| `hourlyMinutes` | 60 | Nhắc lại khi còn bài chưa chấm |
+| `kinds.<loại>` | bật cả 7 | Cột của bảng |
+| `notes` | bật | Nhắn riêng em còn thiếu bài |
+| `bestNotebook` | bật | Khen vở đẹp nhất kèm ảnh |
+| `notebookReads` | 12 | Số vở AI xem mỗi tuần |
+| `notebookRestWeeks` | 4 | Số tuần nghỉ trước khi khen lại cùng một em |
+| `pictureReads` | 6 | Số ảnh trên nhóm chính AI xem mỗi tuần |
 
-| Khóa | Mặc định | Ý nghĩa | Sửa trên trang |
-|---|---|---|---|
-| `weekClosesAt` | 21:00 | Giờ khoá tuần tối Chủ nhật | có |
-| `draftAt` | 08:00 | Giờ gửi GV bản thống kê thứ 2 | có |
-| `reminderAt` | 11:00 | Giờ nhắc GV | có |
-| `bqlAt` | 11:45 | Giờ hỏi ban quản lý | có |
-| `deadline` | 12:00 | Sau giờ này không đăng nữa | có |
-| `kinds.<loại>` | mọi loại bật | Cột trong bảng (workbook, k12, shadowing, summary, notebook) | có |
-| `praise` | bật | Nhắn khen riêng bạn đạt K12 Rất tốt | có |
+Bỏ: `reminderAt`, `bqlAt`, `deadline`, `praise` (lời khen K12 riêng), bảng ✅/❌ và dòng "Nhắc nhở" trong nhóm chính.

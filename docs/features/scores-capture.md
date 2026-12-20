@@ -3,8 +3,8 @@
 ## Mục đích
 
 Vinh giữ điểm bài tập của tuần để làm bảng thống kê thứ 2: đọc điểm trong ảnh kết quả K12 (TAK12) và Shadowing học viên
-gửi, đề xuất mức "Đầy đủ" cho vở ghi đã nộp, và ghi điểm giáo viên, trợ giảng gõ cho cả lớp ("Shadowing B2.2: Minh 95,
-An 80"). Ảnh không đọc chắc được thì Vinh không đoán: giáo viên thấy một dòng trong bản thống kê thứ 2 để tự xem.
+gửi, và ghi điểm giáo viên, trợ giảng gõ cho cả lớp ("Shadowing B2.2: Minh 95,
+An 80"). Ảnh không đọc chắc được thì Vinh không đoán: bảng kết quả của trang (K12, web) hoặc giáo viên cho điểm.
 
 ## Ai dùng
 
@@ -18,16 +18,14 @@ An 80"). Ảnh không đọc chắc được thì Vinh không đoán: giáo viê
   đợt ảnh đã yên 2 phút): Vinh giữ lại để đọc.
 - **Mỗi phút**: AI (tầng nhìn ảnh) đọc tối đa `visionPages` (2) ảnh của mỗi lần nộp, theo một khuôn cố định: K12 là số câu
   đúng / số câu giao ("18/20"), Shadowing là điểm trên app. Điểm ghi vào tuần mà bài được giao (`source: screenshot`);
-  K12 có mức theo Điều 16 (18/20 = 90% là "Rất tốt"). Mỗi ảnh chỉ đọc một lần, kể cả khi bot khởi động lại.
-- **Mỗi phút**: bài vở ghi đã nộp cho bài vở ghi của tuần này hoặc tuần trước được đề xuất mức "Đầy đủ" (`source: bot`,
-  là đề xuất để GV duyệt trong bản thống kê thứ 2). Vinh không bao giờ tự đề xuất nhận xét khác (Cẩu thả, Sơ sài...).
+  K12 có mức theo BS-1 §10 (18/20 là "Rất tốt", 15 "Tốt", 10 "Khá", 7 "Đạt"). Mỗi ảnh chỉ đọc một lần, kể cả khi bot khởi động lại.
 - **Khi GV, TA gõ điểm** (xem Lệnh).
 
 ## Theo quy định nào
 
 - Điều 14.4: thống kê bài tập tuần gửi lên nhóm chính muộn nhất 12h00 thứ 2.
 - Điều 16: tiêu chí K12 (tỷ lệ câu đúng; làm thêm câu vẫn ghi kết quả thực tế), Shadowing (ghi đủ điểm trên app), vở ghi
-  (chỉ nhận xét trường hợp đặc biệt: Vinh chỉ đề xuất "Đầy đủ", nhận xét khác do GV).
+  (chỉ nhận xét trường hợp đặc biệt, do GV).
 - Quy trình trợ giảng 7 (thống kê thứ 2).
 - Thiết kế tính năng §4.2 (`docs/archive/2026-12-18-feature-architecture.md`) và kịch bản §2, §3
   (`docs/design/2026-12-20-vinh-scenarios.md`).
@@ -38,7 +36,7 @@ An 80"). Ảnh không đọc chắc được thì Vinh không đoán: giáo viê
 |---|---|---|---|
 | Ghi điểm (`scores.enter`) | "Shadowing B2.2: Minh 95, An 80"; "K12 B1.7 tuần trước: Hà 18/20, Lan 15/20"; "Workbook B2.2: An 8, Hà 9,5" / "Shadowing B2.2: Minh 95, An 80" | GV, TA của lớp; BQL | Gõ ở nhóm điều hành hoặc nhóm nhân viên. Gõ đúng mẫu "<loại> <lớp>: tên điểm, tên điểm" thì chạy ngay; nói tự nhiên thì Vinh đọc lại câu, chờ "đúng" trước. |
 
-- Loại: Workbook (điểm trên 10), K12 (số câu đúng/số câu giao, ví dụ 18/20), Shadowing và Tóm tắt (điểm trên 100). Vinh
+- Loại: Workbook và bài viết, tóm tắt (điểm trên 10), K12 (số câu đúng/số câu giao, ví dụ 18/20), Shadowing (điểm trên 100). Vinh
   không đổi thang điểm: "18" cho K12 hay "11" cho Workbook thì Vinh hỏi lại.
 - Tên: họ tên đầy đủ, hoặc tên gọi mà chỉ một bạn trong lớp có ("An"). Hai bạn cùng tên ("Minh": Lê Văn Minh, Trần Minh)
   hoặc không có trong danh sách thì Vinh hỏi lại và **không ghi gì cả danh sách**.

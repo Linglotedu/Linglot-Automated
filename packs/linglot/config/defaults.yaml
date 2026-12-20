@@ -150,32 +150,40 @@ nudges:
     kinds: "BS-1 (§7, §9); bài kiểm tra làm trên lớp nên không nhắc"
 
 friday-progress:
-  postAt: { weekday: 5, at: "19:00" }
-  until: "21:00"
+  postAt: { weekday: 5, at: "20:30" }
+  until: "22:30"
   byPersonFrom: "12:00"
   kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true, supplementary: true, test: false }
   _source:
-    postAt: "Quy trình trợ giảng 4, Điều 14.1: thứ 6 gửi thống kê tạm thời tiến trình làm bài lên nhóm chính; Thiết kế §4.4: 19:00"
-    until: "Thiết kế §4.4: đóng trước giờ im lặng (21:30); quá giờ thì bỏ, không đăng muộn"
-    byPersonFrom: "Thiết kế §1.2: lớp có trợ giảng người thì bot không đăng trùng; bảng đăng từ 12:00 thứ 6 tính là đã làm"
-    kinds: "Thiết kế §4.4: chỉ các loại bài bot nhận được mới có cột; bài kiểm tra làm trên lớp nên không có cột"
+    postAt: "BS-1 (§6, §10): 20h30 thứ 6 đăng thống kê tạm thời"
+    until: "BS-1 (§7): danh sách bài thiếu phải kịp gửi trong tối thứ 6; quá giờ thì bỏ, không đăng muộn"
+    byPersonFrom: "Thầy cô tự đăng bảng từ 12:00 thứ 6 tính là đã làm"
+    kinds: "BS-1 (§10); bài kiểm tra làm trên lớp nên không có cột"
 
 weekly-stats:
   weekClosesAt: "20:00"
-  draftAt: "08:00"
-  reminderAt: "11:00"
-  bqlAt: "11:45"
-  deadline: "12:00"
-  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true }
-  praise: true
+  draftAt: "09:00"
+  postAt: "11:00"
+  until: "22:00"
+  hourlyMinutes: 60
+  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true }
+  notes: true
+  bestNotebook: true
+  notebookReads: 12
+  notebookRestWeeks: 4
+  pictureReads: 6
   _source:
     weekClosesAt: "BS-1 (§7): 20h Chủ nhật chốt số liệu"
-    draftAt: "Thiết kế §4.5: 08:00 thứ 2 gửi GV bản thống kê để duyệt"
-    reminderAt: "Thiết kế §4.5: 11:00 chưa duyệt thì nhắc GV"
-    bqlAt: "Thiết kế §4.5: 11:45 ban quản lý quyết định"
-    deadline: "Điều 14.4, Quy trình trợ giảng 7: thứ 2 muộn nhất 12h00 gửi thống kê bài tập lên nhóm chính"
-    kinds: "Thiết kế §2.3: cột Workbook, K12, Shadowing, Tóm tắt, Vở ghi của THỐNG KÊ BÀI TẬP"
-    praise: "Điều 16.1: HS đạt Rất tốt được nhắn riêng cho HS và PH để ghi nhận, động viên"
+    draftAt: "BS-1 (§6, §10): 9h thứ 2 lập thống kê, nhắc bài chưa chấm"
+    postAt: "BS-1 (§6, §10): 11h thứ 2 đăng lên nhóm chính"
+    until: "BS-1 (§10, §14): duyệt muộn thì đăng ngay khi có người duyệt, trong ngày thứ 2"
+    hourlyMinutes: "BS-1 (§10, §12): từ 11h thứ 2 cứ 1 giờ nhắc 1 lần đến khi thấy thống kê trên nhóm chính"
+    kinds: "BS-1 (§10): các cột của bảng"
+    notes: "BS-1 (§5, §6): 11h thứ 2 nhắn nhẹ nhàng các em cần nhắc trong nhóm riêng"
+    bestNotebook: "BS-1 (§9): mỗi tuần khen một quyển vở đẹp nhất cùng thống kê"
+    notebookReads: "Giới hạn chi phí AI xem ảnh"
+    notebookRestWeeks: "BS-1 (§9): không chọn một em nhiều tuần liền"
+    pictureReads: "Giới hạn chi phí AI xem ảnh"
 
 results-import:
   fridayAt: "19:30"

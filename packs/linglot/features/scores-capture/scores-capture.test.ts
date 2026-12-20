@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, DigestReads, ScoreStore, StudentStore, SubmissionStore, WeekStore } from "../../src/index.js";
+import { ClassStore, createLinglotPack, DigestReads, ScoreStore, StudentStore, WeekStore } from "../../src/index.js";
 import { scoresCaptureMigrations } from "./migrations.js";
 import { parseEntries, resolveName, scoreFor } from "./parse.js";
 
@@ -20,7 +20,7 @@ afterEach(async () => {
   tb = undefined;
 });
 
-type World = { t: TestBot; hien: string; an: string; minh1: string; minh2: string; k12: string; notebook: string };
+type World = { t: TestBot; hien: string; an: string; minh1: string; minh2: string; k12: string };
 
 /** Tuesday 22/12/2026 10:00. B2.2 with four students, two of them called Minh; this week has a K12, a Shadowing and a notebook. */
 async function start(mode: Mode = "auto", startAt = vnDate(2026, 12, 22, 10, 0)): Promise<World> {
@@ -50,8 +50,8 @@ async function start(mode: Mode = "auto", startAt = vnDate(2026, 12, 22, 10, 0))
   const w = new WeekStore({ db, clock: t.clock, emit: () => {} });
   const k12 = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "K12 buổi 12 (21/12)", dueAt: vnDate(2026, 12, 24, 23, 59) });
   w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "shadowing", title: "Shadowing buổi 12 (21/12)", dueAt: vnDate(2026, 12, 25, 23, 59) });
-  const notebook = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "notebook", title: "Vở ghi buổi 12 (21/12)", dueAt: vnDate(2026, 12, 26, 23, 59) });
-  return { t, hien, an, minh1, minh2, k12, notebook };
+  w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "notebook", title: "Vở ghi buổi 12 (21/12)", dueAt: vnDate(2026, 12, 26, 23, 59) });
+  return { t, hien, an, minh1, minh2, k12 };
 }
 
 const scores = (t: TestBot) => new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).forWeek(CLASS, WEEK);
@@ -129,23 +129,7 @@ describe("scores-capture: result screenshots", () => {
     await t.restart();
     await minutes(t, 3);
     expect(t.ai.calls).toHaveLength(1);
-    expect(scores(t)[0]?.level).toBe("Hoàn thành");
-  });
-});
-
-describe("scores-capture: notebook pages", () => {
-  it("proposes “Đầy đủ” only, and keeps a level the GV gave", async () => {
-    const { t, hien, an, notebook } = await start();
-    const subs = new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
-    for (const [studentId, n] of [[hien, 1], [an, 2]] as const) {
-      subs.record({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId: notebook, mediaIds: [`p${n}`], receivedAt: t.clock.now(), sourceMsgId: `m${n}`, classifiedBy: "rule", confidence: 0.9 });
-    }
-    new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "notebook", assignmentId: notebook, level: "Cẩu thả", source: "gv" });
-    await minutes(t, 2);
-    const got = scores(t).filter((s) => s.kind === "notebook");
-    expect(got.find((s) => s.studentId === hien)).toMatchObject({ level: "Đầy đủ", source: "bot" });
-    expect(got.find((s) => s.studentId === an)).toMatchObject({ level: "Cẩu thả", source: "gv" });
-    expect(t.ai.calls).toEqual([]);
+    expect(scores(t)[0]?.level).toBe("Tốt");
   });
 });
 
@@ -181,7 +165,7 @@ describe("scores-capture: scores the GV types", () => {
     store.record({ classId: CLASS, isoWeek: WEEK, studentId: hien, kind: "k12", assignmentId: k12, correct: 10, assigned: 20, source: "screenshot" });
     await enter(t, { kind: "k12", scores: "Hiền 19/20" });
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Ghi điểm K12 lớp B2.2 (tuần 21/12–27/12): Phạm Minh Hiền 19/20?");
+    expect(textsTo(t, GV).join("\n")).toContain("Ghi điểm TAK12 lớp B2.2 (tuần 21/12–27/12): Phạm Minh Hiền 19/20?");
     await t.say(GV, GV, "ok", { threadKind: "user" });
     await t.flush();
     expect(scores(t)).toMatchObject([{ studentId: hien, assignmentId: k12, correct: 19, source: "gv" }]);
@@ -206,7 +190,7 @@ describe("scores-capture: scores the GV types", () => {
     await t.say("control", GV, "K12 B2.2: Trần Minh 18/20, Lê Văn Minh 9/20");
     await t.flush();
     expect(textsTo(t, "control").join("\n")).toContain("tin nhắn riêng");
-    expect(textsTo(t, GV).join("\n")).toContain("Ghi điểm K12 lớp B2.2 (tuần 21/12–27/12): Trần Minh 18/20, Lê Văn Minh 9/20?");
+    expect(textsTo(t, GV).join("\n")).toContain("Ghi điểm TAK12 lớp B2.2 (tuần 21/12–27/12): Trần Minh 18/20, Lê Văn Minh 9/20?");
     expect(openAsks(t)).toBe(1);
   });
 
@@ -255,6 +239,8 @@ describe("scores-capture: reading typed scores", () => {
     expect(scoreFor("workbook", { name: "a", value: 11 })).toEqual({ ok: false });
     expect(scoreFor("workbook", { name: "a", correct: 8, assigned: 10 })).toEqual({ ok: true, value: 8 });
     expect(scoreFor("shadowing", { name: "a", correct: 8, assigned: 10 })).toEqual({ ok: false });
+    expect(scoreFor("summary", { name: "a", value: 8.5 })).toEqual({ ok: true, value: 8.5 });
+    expect(scoreFor("summary", { name: "a", value: 85 })).toEqual({ ok: false });
   });
 
   it("finds a given name only one student has, and asks when two could be meant", () => {

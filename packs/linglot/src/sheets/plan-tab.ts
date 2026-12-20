@@ -236,6 +236,16 @@ function weekOf(w: Written, today: string, expected: string | undefined): { mond
 const written = (cell: string): Written => ({ text: nfc(cell).trim(), dates: [...foldVi(cell).matchAll(DATE)].map((m) => [m[1] as string, m[2] as string, ...(m[3] === undefined ? [] : [m[3]])]) });
 const rangeText = (w: Written): string => w.dates.slice(0, 2).map((d) => d.join("/")).join(" - ");
 
+/** The week a statistics header names ("Tuần 24 (14/12 - 20/12)"), by its dates; `expected`: the week the order of the tab suggests. */
+export function weekInHeader(cell: string, today: string, expected?: string): { monday: string; number?: number } | undefined {
+  const f = foldVi(cell).trim();
+  if (!/^tuan\b/u.test(f)) return undefined;
+  const w = written(cell);
+  const when = w.dates.length === 0 ? undefined : weekOf(w, today, expected);
+  const no = WEEK_NO.exec(f.replace(DATE, " "))?.[1];
+  return when && { monday: when.monday, ...(no === undefined ? {} : { number: Number(no) }) };
+}
+
 type Block = { col: number; header: string; intro: string[][]; days: { weekday: number; label: string; lines: string[] }[] };
 
 function blocksOf(rows: string[][]): Block[] {

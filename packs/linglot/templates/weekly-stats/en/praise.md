@@ -1,1 +1,0 @@
-Congratulations, {{name}}! In the week {{from}}–{{to}} you did excellently on K12{{#if counts}}, with {{correct}}/{{assigned}} correct{{/if}}. Keep it up!

@@ -1,1 +1,1 @@
-The homework stats for the week {{from}}–{{to}} of class {{classId}} are still waiting for your approval ({{code}}). Reply “{{code}} ok” and I will post them, or type what to correct. At {{bqlAt}} I will ask the management; after {{deadline}} I will not post them.
+{{teacher}}, it is time to post the table of class {{classId}} for {{from}} - {{to}} and nobody has approved it yet. Could {{Addr}} please check it and reply “{{code}} duyệt” (approve); I post it as soon as somebody does, until {{until}}.
