@@ -160,6 +160,13 @@ function answer(actx: ActionCtx, a: AnswerArgs): Promise<ActionResult> {
           en: `${code} was already answered at ${whenOf(out.at)}. To tell the family more, type “tell the family of <student> in <class>: <message>”.`,
         }),
       );
+    case "answered-there":
+      return Promise.resolve(
+        biMessage({
+          vi: `${code} đã có người trả lời trực tiếp trong ${out.where.vi} lúc ${whenOf(out.at)}, nên {{me}} không gửi thêm lời này cho gia đình. Muốn nhắn thêm, {{you}} gõ “nhắn gia đình <tên học viên> lớp <lớp>: <lời nhắn>”.`,
+          en: `${code} was already answered directly in ${out.where.en} at ${whenOf(out.at)}, so I did not send these words to the family. To tell the family more, type “tell the family of <student> in <class>: <message>”.`,
+        }),
+      );
     case "voiceless":
       return Promise.resolve(biMessage(ctx.templates.both("relay-voiceless", { where: out.where })));
     case "relayed":

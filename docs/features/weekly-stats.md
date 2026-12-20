@@ -108,7 +108,8 @@ Nhắc 11:00 (`reminder`), câu hỏi ban quản lý 11:45 (`bql-decision`): xem
 
 ## Duyệt
 
-- "Cần duyệt": GV duyệt qua tin nhắn riêng ("ok" hoặc "#A… ok"); Vinh đăng ngay và báo kết quả qua tin nhắn riêng. Duyệt
+- "Cần duyệt": GV duyệt qua tin nhắn riêng ("ok" hoặc "#A… ok"); Vinh đăng ngay và báo kết quả qua tin nhắn riêng; lời
+  khen riêng đi sau khi bảng đã gửi xong vào nhóm chính. Duyệt
   bản cũ sau khi đã sửa: không có tác dụng, Vinh nhắc duyệt bản mới nhất. 11:45 ban quản lý duyệt bản hiện tại ở phòng điều
   khiển; GV sửa sau khi ban quản lý được hỏi thì ban quản lý được hỏi lại về bản mới. Từ 12:00 không lời duyệt nào đăng được.
 - Ô đã sửa được lưu thành điểm của GV khi bản đó được đăng (không lưu khi chưa đăng).
@@ -124,7 +125,10 @@ bốn tuần liền.
 ## Có thể sai ở đâu
 
 - Lớp không có đúng một nhóm chính: không soạn, không hỏi, ban quản lý nhận cảnh báo.
-- Tin đăng còn nằm trong hàng đợi sau 12:00 (máy hoặc Zalo gián đoạn): huỷ, không gửi, ban quản lý được báo.
+- Tin đăng còn nằm trong hàng đợi sau 12:00 (máy hoặc Zalo gián đoạn, "dừng gửi"): huỷ, không gửi, ban quản lý được báo.
+  Lời khen cho gia đình và việc ghi nhận "tuần này đã đăng thống kê" (sự kiện `stats.posted`, để trả lời phụ huynh hỏi điểm)
+  chỉ diễn ra sau khi hàng đợi xác nhận bảng đã thật sự gửi vào nhóm chính, một lần; bảng bị huỷ thì không có lời khen nào
+  và tuần đó không được tính là đã đăng, nên phụ huynh không được báo điểm lớp chưa thấy.
 - Gia đình chưa có nhóm riêng được xác nhận: bạn đó không nhận lời khen (bảng vẫn tuyên dương).
 - Một tuần có hai bài cùng loại: ô ghi điểm của bài sau cùng.
 - Một tin trong nhóm chính bị coi nhầm là bảng thống kê người đăng: Vinh dừng, nhưng ban quản lý nhận cảnh báo ngay kèm tên
