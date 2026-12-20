@@ -6,7 +6,7 @@ import type { Grading } from "../../src/domain/gradings.js";
 import { resolveName } from "../../src/matching.js";
 import { APPLY_ACTION, applyArgs, applyOps, applyText, boundGrading, classesFor, correctRequest, mayAct, maySee, oneRequest, quietPlace, type ApplyArgs, type Who } from "./corrections.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
-import { audienceOf, mineAnswer } from "./family.js";
+import { audienceOf, mineAnswer, tellGvUnsent } from "./family.js";
 import { approveNow, BATCH_ACTION, nameOf, roundsOf, sendPages, waitingLine, weekSpan } from "./review.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -415,6 +415,7 @@ async function mineRun(actx: ActionCtx, a: MineArgs): Promise<ActionResult> {
     return staff ? biMessage({ vi: "Thầy cô xem bài đã chấm của một bạn bằng “cho xem bài của <tên>”; {{me}} gửi qua tin nhắn riêng.", en: "To see a student's graded work, send “cho xem bài của <name>”; I send it by direct message." }) : {};
   }
   const answer = mineAnswer(ctx, child, { ...(a.question !== undefined ? { question: a.question } : {}), ...(a.item !== undefined ? { item: a.item } : {}), ...(a.week !== undefined ? { week: a.week } : {}) });
+  if (answer.unsent) tellGvUnsent(ctx, answer.unsent);
   const template = ctx.templates.both(answer.template, answer.data);
   const b = await ctx.pack.conversation.compose({
     facts: answer.facts,

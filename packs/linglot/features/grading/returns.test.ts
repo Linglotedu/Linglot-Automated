@@ -8,7 +8,7 @@ import { WeekStore } from "../../src/domain/weeks.js";
 import { scoreOf, type Graded } from "../../src/domain/scoring.js";
 import { ClassStore, createLinglotPack, StudentStore } from "../../src/index.js";
 import type { Ctx } from "./engine.js";
-import { itemNamed, weekNamed } from "./family.js";
+import { aboutGrading, itemNamed, weekNamed } from "./family.js";
 
 /**
  * Returns, scores and family questions (Phase 3 plan, Task 8): nothing reaches a family before the GV approved the batch,
@@ -27,6 +27,8 @@ const PG_AN = "g-pg-b2-2-an";
 const PG_MINH = "g-pg-b2-2-minh";
 const PARENT_AN = "ph-an";
 const PARENT_MINH = "ph-minh";
+const PG_HA = "g-pg-b2-2-ha";
+const PARENT_HA = "ph-ha";
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -186,6 +188,14 @@ describe("grading returns: the words a family uses", () => {
     itemNamed(`bai ${"1 ".repeat(5_000)}`);
     expect(Date.now() - t0).toBeLessThan(50);
   });
+
+  it("a dispute is about grading only when it names an item or uses grading words", () => {
+    expect(aboutGrading("Cô chấm nhầm câu 3 của cháu rồi ạ")).toBe(true);
+    expect(aboutGrading("Điểm của cháu sai rồi ạ")).toBe(true);
+    expect(aboutGrading("I think item 4 was marked wrong")).toBe(true);
+    expect(aboutGrading("Cháu nộp bài rồi mà báo thiếu ạ")).toBe(false);
+    expect(aboutGrading("He handed it in on Friday but it says missing")).toBe(false);
+  });
 });
 
 describe("grading returns: approved work back to the families", () => {
@@ -297,6 +307,62 @@ describe("grading returns: what families ask, disputes and corrections", () => {
     expect(await mine(t, PARENT_AN, PG_AN, "em được mấy điểm?")).toContain("An được 10/10");
     // Nowhere else: no family group, no answer.
     expect(await mine(t, PARENT_AN, "g-unknown", "em được mấy điểm?")).toBe("");
+  });
+
+  it("approved work recorded with no family group is never promised: a family confirmed later hears it was graded and the GV is told once", async () => {
+    const w = await start();
+    const { t } = w;
+    await until(t, 27, 8, 2);
+    await dm(t, `${askFor(t, "lớp B2.2")} ok hết`);
+    await quiet(t);
+    await minutes(t, 2);
+    expect(gradingOf(t, w.ha)?.state).toBe("approved");
+    // The next day Hà's family group is confirmed; nothing is sent there later.
+    await until(t, 28, 9, 0);
+    const d = t.bot.services.directory;
+    const person = { source: "person" as const, detail: "test", at: t.clock.now() };
+    d.upsertGroup({ zaloId: PG_HA, name: PG_HA, memberCount: 3 });
+    d.classifyGroup(PG_HA, { kind: "private", classId: B22, subjectId: w.ha, confidence: 1, evidence: person });
+    d.setMemberRole(PG_HA, PARENT_HA, { role: "ph", confidence: 1, evidence: person });
+    await minutes(t, 2);
+    expect(sentTo(t, PG_HA)).toEqual([]);
+    const gvBefore = textsTo(t, GV).length;
+    const answer = await mine(t, PARENT_HA, PG_HA, "điểm em mấy?");
+    expect(answer).not.toContain("đang chấm");
+    expect(answer).not.toContain("xong em gửi");
+    expect(answer).toContain("đã chấm xong");
+    expect(answer).toContain("đã báo cô gửi bài");
+    await quiet(t);
+    const told = textsTo(t, GV).slice(gvBefore).filter((x) => x.includes("Gia đình Phạm Hà (B2.2) hỏi về bài"));
+    expect(told).toHaveLength(1);
+    expect(told[0]).toContain("chưa có nhóm gia đình đã xác nhận");
+    expect(told[0]).toContain("gửi bài cho gia đình");
+    // Asked again: the GV is not told twice.
+    await mine(t, PARENT_HA, PG_HA, "điểm em mấy?");
+    await quiet(t);
+    expect(textsTo(t, GV).filter((x) => x.includes("Gia đình Phạm Hà (B2.2) hỏi về bài"))).toHaveLength(1);
+  });
+
+  it("a dispute about work marked missing gives the GV no grading page, even with returned work", async () => {
+    const w = await start({ enabled: ["handoff"], modes: { handoff: "auto" } });
+    const { t } = w;
+    await until(t, 27, 8, 2);
+    await dm(t, `${askFor(t, "lớp B2.2")} ok hết`);
+    await quiet(t);
+    await minutes(t, 2);
+    expect(gradingOf(t, w.minh)?.state).toBe("returned");
+    const pagesBefore = sentTo(t, GV).filter((m) => (m.images?.length ?? 0) > 0).length;
+    const out = await t.bot.services.commands.run({
+      action: "family.notice",
+      args: { kind: "dispute", text: "Cháu nộp bài rồi mà báo thiếu ạ" },
+      requester: { kind: "person", zaloId: PARENT_MINH, threadId: PG_MINH },
+      reason: "test",
+    });
+    expect(out.status).toBe("done");
+    await quiet(t);
+    expect(db(t).prepare("SELECT COUNT(*) AS n FROM f_grading_disputes").get()).toEqual({ n: 0 });
+    expect(textsTo(t, GV).join("\n")).not.toContain("không đồng ý với bài chấm đã gửi");
+    expect(sentTo(t, GV).filter((m) => (m.images?.length ?? 0) > 0).length).toBe(pagesBefore);
   });
 
   it("a dispute shows the GV the page; the GV's correction is read back, made, and the work goes back to the family once", async () => {

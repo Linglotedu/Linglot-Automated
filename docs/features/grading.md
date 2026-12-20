@@ -65,7 +65,11 @@ từng bạn, ghi điểm cho thống kê tuần, và trả lời học sinh, ph
   được trang bài sau 5 lần thử thì ghi điểm và báo ban quản lý.
 - **Gia đình nói chấm sai** (`family.notice` loại dispute, tính năng "handoff"): bài đã trả trong 3 tuần gần nhất của bạn đó được
   ghi kèm câu gia đình nêu (nếu có), và giáo viên của lớp nhận qua tin nhắn riêng lời gia đình cùng trang bài có câu đó; trả
-  lời vào ảnh ("câu 5 đúng") là sửa như thường.
+  lời vào ảnh ("câu 5 đúng") là sửa như thường. Chỉ khi lời gia đình nêu một câu hay có chữ về chấm bài (chấm, điểm, sai,
+  nhầm, mark, graded); "cháu nộp bài rồi mà báo thiếu" thì chỉ handoff lo, giáo viên không nhận trang bài.
+- **Bài đã duyệt mà Vinh không gửi** (lúc duyệt chưa có nhóm gia đình đã xác nhận, hay không vẽ được trang bài): về sau Vinh
+  không gửi nữa. Gia đình hỏi thì Vinh nói bài đã chấm xong, chưa gửi được về nhóm này và đã báo cô; giáo viên nhận một tin
+  riêng (một lần cho mỗi bài) nhờ gửi bài cho gia đình. Không bao giờ hứa "xong em gửi".
 - **Sửa bài đã trả**: bản đọc lại nói "…, và gửi lại bài cho Minh"; sau "ok" gia đình nhận lại bài đã sửa kèm "Cô đã chấm lại
   câu 5 nhé: 9/10." (mỗi lần sửa gửi một lần) và điểm mới được ghi. Bài đã duyệt mà chưa trả thì lần trả gửi bản đã sửa.
 - **Mỗi ngày 03:40** (việc `pages`): xóa các trang đã làm và các bản đã chấm (ảnh đánh dấu đỏ) sau 30 ngày, cùng lúc với
@@ -139,7 +143,7 @@ Học sinh, phụ huynh, trong nhóm riêng của gia đình (con lấy từ nh�
 
 | Câu nhắn | Lệnh | Làm gì |
 |---|---|---|
-| "Bài workbook tuần này em được mấy điểm?", "điểm tuần trước?" | `grading.mine` | Bài đã trả gần nhất (hay của tuần được hỏi): điểm, các câu chưa đúng, nhận xét. Bài chưa trả thì "cô đang chấm, xong em gửi em nhé" (với phụ huynh: "… gửi anh/chị nhé"), không có điểm. |
+| "Bài workbook tuần này em được mấy điểm?", "điểm tuần trước?" | `grading.mine` | Bài đã trả gần nhất (hay của tuần được hỏi): điểm, các câu chưa đúng, nhận xét. Bài chưa trả thì "cô đang chấm, xong em gửi em nhé" (với phụ huynh: "… gửi anh/chị nhé"), không có điểm. Bài đã duyệt mà Vinh không gửi: "cô đã chấm xong, nhưng em chưa gửi được về nhóm này; em đã báo cô gửi bài cho anh/chị ạ", và giáo viên được báo. |
 | "Sao câu 3 em sai ạ?" | `grading.mine` | Chữ con viết ở câu đó và, chỉ khi câu đó sai trong bài đã trả, đáp án đúng. Bài chưa trả thì không bao giờ có đáp án. |
 | "Cô chấm nhầm câu 5 của cháu rồi ạ" | `family.notice` (dispute) | Vinh trả lời một câu, giáo viên được báo kèm trang bài (xem "Khi nào chạy"). |
 
@@ -232,7 +236,7 @@ phải lời giáo viên đã sửa) thì không có "Nhận xét của cô:". G
 9/10." / "Your teacher has graded item 5 again: 9/10." (hay "đã chấm lại bài" khi đổi điểm, "đã sửa nhận xét" khi đổi nhận
 xét), rồi nhận xét.
 
-Trả lời gia đình (`mine-score`, `mine-item`, `mine-waiting`, `mine-noitem`, `mine-none`; bộ soạn câu viết lại cho tự nhiên):
+Trả lời gia đình (`mine-score`, `mine-item`, `mine-waiting`, `mine-unsent`, `mine-noitem`, `mine-none`; bộ soạn câu viết lại cho tự nhiên):
 "Dạ bài Workbook tuần này của Minh được 5/10 ạ. Các câu chưa đúng: bài 1 câu 2. …"; "Dạ bài 1 câu 2: Minh ghi “goed”, đáp án
 là “went” ạ."; "Dạ bài Workbook tuần này của Minh cô đang chấm, xong em gửi em nhé."
 
