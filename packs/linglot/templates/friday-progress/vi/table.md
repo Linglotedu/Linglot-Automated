@@ -1,1 +1,1 @@
-Thống kê bài tập tạm thời lớp {{classId}}, tuần {{from}} - {{to}}. Ô trống là chưa có kết quả. Bài còn thiếu các em hoàn thành trong tối thứ 7 nhé.
+Thống kê bài tập tạm thời lớp {{classId}}, tuần {{from}} - {{to}}. Ô trống là chưa có kết quả.

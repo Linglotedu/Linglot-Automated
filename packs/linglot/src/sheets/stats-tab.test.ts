@@ -78,7 +78,7 @@ describe("reading the statistics tab", () => {
     expect(parseStatsTab(WIDE, TODAY).map((b) => [b.monday, b.number, b.col, b.nameCol])).toEqual([["2026-12-07", 13, 3, 1], ["2026-12-14", undefined, 6, 1]]);
     expect(await file({ "TRỢ GIẢNG": WIDE }).read()).toEqual({
       an: { workbook: "8,3", summary: "7", k12: "Rất tốt", notebook: "Đã nộp", writing_fix: "Đã nộp" },
-      ha: { workbook: "9,38", summary: "delay", notebook: "Thiếu" },
+      ha: { workbook: "9,38", summary: "–", notebook: "Thiếu" },
       minh: { k12: "Khá", writing_fix: "Chưa nộp" },
     });
   });

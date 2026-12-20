@@ -6,7 +6,7 @@ import { mondayOfIsoWeek } from "../domain/weeks.js";
 import { resolveName, type RosterName } from "../matching.js";
 import type { ClassSheets } from "./class-sheets.js";
 import { a1Of, type SheetCell } from "./client.js";
-import { weekInHeader } from "./plan-tab.js";
+import { parsePlanTab, weekInHeader } from "./plan-tab.js";
 
 /*
  * The statistics tab of a class's file. Every layout in use is read the same way: a week is known by the dates in its header, a
@@ -159,11 +159,12 @@ async function read(d: StatsTabDeps, classId: string, isoWeek: string, planned: 
 
 const ddmm = (date: string): string => `${date.slice(8)}/${date.slice(5, 7)}`;
 
-/** The week's number: counted on from the tab's last week; else from the class's first day. */
-function weekNumber(blocks: StatsBlock[], cls: Pick<ClassRecord, "startDate">, monday: string): number {
+/** The week's number: counted on from the tab's last week; else the plan's number of that week; else from the class's first day. */
+function weekNumber(blocks: StatsBlock[], plan: number | undefined, cls: Pick<ClassRecord, "startDate">, monday: string): number {
   const weeksFrom = (a: string): number => Math.round((Date.parse(monday) - Date.parse(a)) / (7 * 86_400_000));
   const last = lastBefore(blocks.filter((b) => b.number !== undefined), monday);
   if (last?.number !== undefined) return last.number + weeksFrom(last.monday);
+  if (plan !== undefined) return plan;
   return cls.startDate === undefined ? 1 : Math.max(1, weeksFrom(addDays(cls.startDate, 1 - weekdayOf(cls.startDate))) + 1);
 }
 
@@ -196,7 +197,9 @@ async function write(d: StatsTabDeps, cls: Pick<ClassRecord, "id" | "startDate">
     if (!blockOf(t.blocks, monday)) {
       // A tab of the teachers without one readable week: there is no layout to follow, so nothing is added.
       if (!t.own && t.blocks.length === 0) continue;
-      const number = weekNumber(people && people.blocks.length > 0 ? people.blocks : t.blocks, cls, monday);
+      const plan = (await d.sheets.readTabs(cls.id, ["ke hoach"]))?.get("ke hoach")?.rows;
+      const planned = plan === undefined ? undefined : parsePlanTab(plan, vnDay(d.now)).weeks.find((w) => w.monday === monday)?.number;
+      const number = weekNumber(people && people.blocks.length > 0 ? people.blocks : t.blocks, planned, cls, monday);
       if (!(await addWeek(d, cls.id, t, monday, number, table, o))) continue;
       at = (await tabsOf(d, cls.id))?.find((x) => x.own === t.own);
     }

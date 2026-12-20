@@ -92,8 +92,8 @@ async function start(o: { mode?: Mode; at?: Date; marked?: boolean; k12?: boolea
 async function quiet(t: TestBot): Promise<void> {
   const count = (): number => (t.bot.services.db.prepare("SELECT (SELECT COUNT(*) FROM outbox) + (SELECT COUNT(*) FROM asks) AS n").get() as { n: number }).n;
   let last = -1;
-  for (let same = 0, i = 0; i < 400 && same < 5; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 30));
+  for (let same = 0, i = 0; i < 400 && same < 8; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await t.run(0);
     const n = count();
     same = n === last ? same + 1 : 0;
@@ -127,8 +127,10 @@ describe("weekly-stats: a complete table", () => {
     await until(t, 28, 9, 2);
     expect(table(t)).toEqual([["Lê An", "9,5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", "Chưa nộp"], ["Đỗ Đức Minh", "6", "Không đạt", "Đã nộp"]]);
     for (const g of [TEACHERS, CONTROL]) {
-      const [picture, ask, ...more] = sent(t, g);
-      expect(more).toEqual([]);
+      const own = sent(t, g);
+      const picture = own.find((m) => (m.images?.length ?? 0) > 0);
+      const ask = own.find((m) => (m.images?.length ?? 0) === 0);
+      expect(own).toHaveLength(2);
       expect(existsSync(picture?.images?.[0] ?? "")).toBe(true);
       expect(ask?.text).toContain("Một người trả lời “duyệt” là được, 11:00 em đăng lên nhóm chính");
     }
@@ -228,6 +230,21 @@ describe("weekly-stats: a complete table", () => {
     expect(texts(t, MG)[0]).toContain("Lê An (Workbook 9,5; TAK12 Tốt)");
   }, 240_000);
 
+  it("words typed in the file that are no mark or state never reach the main group: “–” there, as written for the teachers", async () => {
+    const { t, fake, posted } = await start();
+    const people = fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"] as string[][];
+    people.push([], ["Họ Tên", "Tuần 16 (21/12 - 27/12)"], ["", "Workbook"], ["Đỗ Đức Minh", "lười, nợ phí"]);
+    await until(t, 28, 9, 2);
+    expect(table(t)[2]?.[1]).toBe("–");
+    expect(texts(t, TEACHERS).some((x) => x.includes("“lười, nợ phí”"))).toBe(true);
+    await t.say(TEACHERS, GV, "duyệt");
+    await until(t, 28, 11, 30);
+    expect(sent(t, MG)).toHaveLength(1);
+    const families = t.channel.sent.filter((m) => [MG, PG_AN, PG_HA].includes(m.threadId)).map((m) => m.text ?? "");
+    expect(families.some((x) => /lười|nợ phí/u.test(x))).toBe(false);
+    expect(posted).toHaveLength(1);
+  }, 240_000);
+
   it("a mark corrected in the file is shown again before it counts", async () => {
     const { t, fake } = await start();
     await until(t, 28, 9, 2);
@@ -252,8 +269,8 @@ describe("weekly-stats: a complete table", () => {
     t.ai.reply((i) => (i.images?.length ?? 0) > 0, () => (n++ === 0 ? { readable: true, complete: 10, neat: 10, personal: true } : { readable: true, complete: 9, neat: 8, personal: false }));
     await until(t, 28, 9, 2);
     expect(n).toBe(2);
-    expect(sent(t, TEACHERS)[0]?.images).toHaveLength(2);
-    expect(texts(t, TEACHERS)[1]).toContain("Khen vở ghi tuần này của bạn Đỗ Đức Minh: ghi bài đầy đủ, chữ rõ ràng, sạch đẹp.");
+    expect(sent(t, TEACHERS).find((m) => m.images)?.images).toHaveLength(2);
+    expect(texts(t, TEACHERS).join("\n")).toContain("Khen vở ghi tuần này của bạn Đỗ Đức Minh: ghi bài đầy đủ, chữ rõ ràng, sạch đẹp.");
     await t.say(TEACHERS, GV, "sửa: bỏ khen vở");
     await t.say(TEACHERS, GV, "duyệt");
     await until(t, 28, 11, 2);

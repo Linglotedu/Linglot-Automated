@@ -1,1 +1,1 @@
-{{teacher}}, class {{classId}} has no weekly stats yet because {{kinds}} is not marked. Please mark it, enter the marks and post the stats in the main group right away. Please note: work not marked in time is deducted from pay.
+{{teacher}}, class {{classId}} has no weekly stats yet because {{kinds}} is not marked. Could {{Addr}} please mark it, enter the marks and post the stats in the main group right away. Please note: work not marked in time is deducted from pay.

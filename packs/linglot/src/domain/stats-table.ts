@@ -126,8 +126,8 @@ function percent(f: string): number | undefined {
 }
 
 /**
- * What a person wrote in a cell of this column. Notes in brackets are left aside ("6.5 (nộp bù)" is 6.5). Words nobody knows
- * stay as written and are never a mark. `codes`: the tab uses the newer template. Undefined for an empty cell.
+ * What a person wrote in a cell of this column. Notes in brackets are left aside ("6.5 (nộp bù)" is 6.5). Only what reads as a
+ * mark or a state is shown; any other words show "–" (`hidden`) and go to the teachers as written, never a mark. `codes`: the tab uses the newer template. Undefined for an empty cell.
  */
 export function readWritten(kind: StatKind, written: string, o: { codes?: boolean } = {}): Written | undefined {
   const raw = written.normalize("NFC").replace(/\s+/gu, " ").trim();
@@ -166,8 +166,10 @@ export function readWritten(kind: StatKind, written: string, o: { codes?: boolea
     const level = LEVELS[f];
     if (level) return { raw, state: "done", text: level.text, share: level.share };
   }
-  const text = base.slice(0, 40);
-  return { raw, state: DONE.test(f) ? "done" : PARTIAL.test(f) ? "partial" : "text", text };
+  if (DONE.test(f)) return { raw, state: "done", text: "Đã nộp" };
+  if (PARTIAL.test(f)) return { raw, state: "partial", text: "Thiếu" };
+  // Words nobody can read as a state never reach a class or a family: they show "–", and the teachers see them as written.
+  return { raw, state: "text", text: "–", hidden: true };
 }
 
 // --- the table ---------------------------------------------------------------------------------------------------------------
@@ -256,7 +258,7 @@ export function buildTable(p: Stores, classId: string, week: string, now: Date, 
     const found = markOf(kind, mine, known && lost.length > 0 ? lost.length : undefined);
     const name = STAT_NAMES[kind];
     if (file && !(found && ["missing", "handed", "partial"].includes(file.state))) {
-      if (file.hidden === true) notes.push({ vi: `${name.vi} của ${st.name} trong file ghi “${file.raw}”; bảng gửi lớp {{me}} để “–”.`, en: `${st.name}'s ${name.en} in the file says “${file.raw}”; the table for the class shows “–”.` });
+      if (file.hidden === true) notes.push({ vi: `${name.vi} của ${st.name} trong file ghi “${file.raw}”; {{me}} chưa hiểu nên bảng gửi lớp để “–”.`, en: `${st.name}'s ${name.en} in the file says “${file.raw}”, which I did not understand; the table for the class shows “–”.` });
       return cellOf({ state: file.state, text: file.text, value: file.value, share: file.share, lacks: file.lacks, owner: file.owner });
     }
     if (found) {

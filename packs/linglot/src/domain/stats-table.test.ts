@@ -29,12 +29,11 @@ describe("what people write in the statistics tab", () => {
     expect(read("summary", "6.5 (nộp bù)")).toEqual(["mark", "6,5"]);
     expect(read("workbook", "5 (thiếu phần đọc)")).toEqual(["mark", "5"]);
     expect(read("workbook", "8/10")).toEqual(["mark", "8"]);
-    expect(read("workbook", "11")).toEqual(["text", "11"]);
   });
 
   it("Shadowing as a number, a percentage or a formatted cell", () => {
     for (const raw of ["95", "95%", "0.95", "95/100"]) expect(read("shadowing", raw), raw).toEqual(["mark", "95%"]);
-    expect(read("shadowing", "120")).toEqual(["text", "120"]);
+    expect(read("shadowing", "120")).toEqual(["text", "–"]);
   });
 
   it("TAK12 as a level, as right answers, and with work still missing", () => {
@@ -50,15 +49,16 @@ describe("what people write in the statistics tab", () => {
     for (const raw of ["Đầy đủ", "Done", "đã làm", "Đã nộp", "vở ghi"]) expect(read("notebook", raw), raw).toEqual(["done", "Đã nộp"]);
     for (const raw of ["Not", "Chưa nộp", "Nợ"]) expect(read("notebook", raw), raw).toEqual(["missing", "Chưa nộp"]);
     expect(read("notebook", "Thiếu")).toEqual(["partial", "Thiếu"]);
-    expect(read("workbook", "Đã làm đầy đủ")).toEqual(["done", "Đã làm đầy đủ"]);
-    expect(read("shadowing", "delay")).toEqual(["text", "delay"]);
+    expect(read("workbook", "Đã làm đầy đủ")).toEqual(["done", "Đã nộp"]);
+    // Words that are no state never reach the class: "–", and the teachers see them as written.
+    for (const raw of ["delay", "lười, nợ phí", "11"]) expect(readWritten("workbook", raw), raw).toMatchObject({ state: "text", text: "–", hidden: true, raw });
   });
 
   it("the codes of the newer template: “Chưa làm” is the teacher's own blank there", () => {
     expect(readWritten("workbook", "Chưa làm", { codes: true })).toMatchObject({ state: "handed", text: "", owner: "teacher" });
     expect(read("workbook", "Chưa làm")).toEqual(["missing", "Chưa nộp"]);
     expect(read("workbook", "Miễn")).toEqual(["excused", "Miễn"]);
-    expect(read("summary", "Chưa đủ", true)).toEqual(["partial", "Chưa đủ"]);
+    expect(read("summary", "Chưa đủ", true)).toEqual(["partial", "Thiếu"]);
   });
 
   it("a word about AI never reaches the class", () => {

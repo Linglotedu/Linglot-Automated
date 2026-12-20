@@ -1,1 +1,1 @@
-{{teacher}}, the marks of class {{classId}} for {{from}} - {{to}} are complete. Please post the stats in the main group.
+{{teacher}}, the marks of class {{classId}} for {{from}} - {{to}} are complete. Could {{Addr}} please post the stats in the main group.

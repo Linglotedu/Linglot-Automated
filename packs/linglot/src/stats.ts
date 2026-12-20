@@ -90,7 +90,7 @@ export async function drawTable(ctx: Ctx, t: Pick<StatsTable, "columns" | "rows"
   await writeFile(file, png);
   for (const name of await readdir(dir)) {
     const s = await stat(join(dir, name)).catch(() => undefined);
-    if (s?.isFile() && Date.now() - s.mtimeMs > KEEP_MS) await rm(join(dir, name), { force: true });
+    if (s?.isFile() && ctx.clock.now().getTime() - s.mtimeMs > KEEP_MS) await rm(join(dir, name), { force: true });
   }
   return file;
 }

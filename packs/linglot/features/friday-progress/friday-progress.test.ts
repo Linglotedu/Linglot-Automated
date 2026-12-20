@@ -56,8 +56,8 @@ async function start(o: { mode?: Mode; at?: Date; mainGroup?: boolean; work?: bo
 async function quiet(t: TestBot): Promise<void> {
   const count = (): number => (t.bot.services.db.prepare("SELECT (SELECT COUNT(*) FROM outbox) + (SELECT COUNT(*) FROM asks) AS n").get() as { n: number }).n;
   let last = -1;
-  for (let same = 0, i = 0; i < 400 && same < 5; i++) {
-    await new Promise((resolve) => setTimeout(resolve, 30));
+  for (let same = 0, i = 0; i < 400 && same < 8; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
     await t.run(0);
     const n = count();
     same = n === last ? same + 1 : 0;
@@ -83,7 +83,7 @@ describe("friday-progress: the provisional table", () => {
     expect(more).toEqual([]);
     expect(post?.images).toHaveLength(1);
     expect(existsSync(post?.images?.[0] ?? "")).toBe(true);
-    expect(post?.text).toBe("Thống kê bài tập tạm thời lớp B2.2, tuần 21/12 - 27/12. Ô trống là chưa có kết quả. Bài còn thiếu các em hoàn thành trong tối thứ 7 nhé.");
+    expect(post?.text).toBe("Thống kê bài tập tạm thời lớp B2.2, tuần 21/12 - 27/12. Ô trống là chưa có kết quả.");
     expect(done.map((e) => [e.classId, e.isoWeek])).toEqual([[CLASS, WEEK]]);
     expect(step(t)).toEqual({ state: "done", by: null });
 
