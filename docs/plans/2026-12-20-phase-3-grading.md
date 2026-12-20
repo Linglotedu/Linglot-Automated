@@ -107,6 +107,12 @@ isoWeek, assignmentId?, late }`; `scores.record(Score)` with `source: "bot"` nev
 classId)`; `scores.enter` for hand scores; `weekly-stats` reading workbook values from `scores.forWeek`. Where one
 of them changes before merge, the task that consumes it adapts, and the plan is updated in the same commit.
 
+As merged (checked in Task 3): the composer is `ctx.pack.conversation.compose({ facts, audience, question, template, … })`;
+`handOff(ctx, input)` is a function in `packs/linglot/src/conversation/handoff.ts`; `family.notice` is an action of the
+`handoff` feature, `scores.enter` of `scores-capture`, `scores.mine` of `family-qa`; `submission.recorded` also carries
+`classifiedBy`; `families.childOf(threadId)` and `familyOf(studentId)`, `people.route(topic, classId)`, `scores.record`
+and `scores.forWeek` are as named.
+
 ## Load order and files
 
 ```
@@ -206,6 +212,14 @@ roundQuarter(x): number; formatScore(x, lang): string   // 8.5 → "8,5" (vi) / 
   reading) or a decision.
 - Matching: case, spaces, curly quotes and final punctuation ignored; spelling strict unless the key lists a
   variant; several accepted answers per item.
+
+**As built:** `keyVersions` are the ids of the `AnswerKey` rows used (each id is one version);
+`KeyItemChange` is `answers` (set an item's answers, adding the item), `variant` (one more accepted answer) or `exclude`;
+a fix of a draft edits it in place, a fix of an approved key is a new approved version. `gradings.approve(batchId, by,
+{ acceptUnsure })`: "ok hết" turns each unsure item into the bot's reading (`guess`), and one never read is left out of
+the score. A comment change is not a disagreement; a GV's own score is (kind `score`). `scoreItems` also takes
+`unsureBelow` (default 0.8). Books: the class's entry in `answer-keys.books`, then the GV's answer (`books.set`), then
+the level's entry.
 
 **Key tests:** 17 right of 20 → 8.5; 7 of 9 → 7.75; unsure items never lower the score; "Went." matches "went";
 "wnet" is wrong; a key fix makes a new version and old gradings keep theirs; `formatScore(8.5, "vi")` is "8,5".

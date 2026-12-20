@@ -1,0 +1,93 @@
+import { describe, expect, it } from "vitest";
+import { formatScore, matchesKey, normalizeAnswer, roundQuarter, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "./scoring.js";
+
+const keyOf = (n: number, extra: KeyItem[] = []): { items: KeyItem[] } => ({
+  items: [...Array.from({ length: n }, (_, i) => ({ exercise: "1", item: String(i + 1), answers: [`word${i + 1}`] })), ...extra],
+});
+const read = (item: number, answer: string, confidence = 0.95): ExtractedAnswer => ({ exercise: "1", item: String(item), answer, confidence });
+const strict = { strictSpelling: true };
+
+describe("roundQuarter and formatScore", () => {
+  it("rounds to the nearest quarter, halves up", () => {
+    expect(roundQuarter(8.5)).toBe(8.5);
+    expect(roundQuarter(70 / 9)).toBe(7.75);
+    expect(roundQuarter(180 / 19)).toBe(9.5);
+    expect(roundQuarter(8.125)).toBe(8.25);
+    expect(roundQuarter(8.12)).toBe(8);
+    expect(() => roundQuarter(Number.NaN)).toThrow(RangeError);
+  });
+
+  it("writes a decimal comma in Vietnamese and a point in English, never a date-like form", () => {
+    expect(formatScore(8.5, "vi")).toBe("8,5");
+    expect(formatScore(8.5, "en")).toBe("8.5");
+    expect(formatScore(7.75, "vi")).toBe("7,75");
+    expect(formatScore(9, "vi")).toBe("9");
+    expect(formatScore(10, "en")).toBe("10");
+  });
+});
+
+describe("matching answers", () => {
+  it("ignores case, spaces, curly quotes and final punctuation", () => {
+    expect(matchesKey("Went.", ["went"], strict)).toBe(true);
+    expect(matchesKey("  has   gone ", ["has gone"], strict)).toBe(true);
+    expect(matchesKey("“don’t”", ["don't"], strict)).toBe(true);
+    expect(matchesKey("Yes , I do!", ["yes, I do"], strict)).toBe(true);
+    expect(normalizeAnswer("'She's here.'")).toBe("she's here");
+  });
+
+  it("is strict about spelling unless the key lists the variant", () => {
+    expect(matchesKey("wnet", ["went"], strict)).toBe(false);
+    expect(matchesKey("colour", ["color"], strict)).toBe(false);
+    expect(matchesKey("colour", ["color", "colour"], strict)).toBe(true);
+  });
+
+  it("allows one letter off in a long answer only when spelling is not strict", () => {
+    expect(matchesKey("beautful", ["beautiful"], { strictSpelling: false })).toBe(true);
+    expect(matchesKey("wnet", ["went"], { strictSpelling: false })).toBe(false);
+    expect(matchesKey("", ["went"], { strictSpelling: false })).toBe(false);
+  });
+});
+
+describe("scoreItems", () => {
+  it("17 right of 20 is 8.5", () => {
+    const answers = Array.from({ length: 20 }, (_, i) => read(i + 1, i < 17 ? `word${i + 1}` : "nope"));
+    const r = scoreItems(keyOf(20), answers, strict);
+    expect(r).toMatchObject({ score: 8.5, right: 17, graded: 20 });
+  });
+
+  it("7 right of 9 is 7.75", () => {
+    const answers = Array.from({ length: 9 }, (_, i) => read(i + 1, i < 7 ? `Word${i + 1}.` : "x"));
+    expect(scoreItems(keyOf(9), answers, strict).score).toBe(7.75);
+  });
+
+  it("never lets an unsure item lower the score", () => {
+    const sure = Array.from({ length: 9 }, (_, i) => read(i + 1, `word${i + 1}`));
+    const withUnsure = scoreItems(keyOf(10), [...sure, read(10, "w0rd10", 0.3)], strict);
+    expect(withUnsure.score).toBe(10);
+    expect(withUnsure.items[9]).toMatchObject({ verdict: "unsure", answer: "w0rd10", guess: "wrong" });
+    // Not read at all: unsure too, never wrong.
+    const missing = scoreItems(keyOf(10), sure, strict);
+    expect(missing.score).toBe(10);
+    expect(missing.items[9]).toMatchObject({ verdict: "unsure", answer: "" });
+    expect(missing.items[9]?.guess).toBeUndefined();
+  });
+
+  it("marks a blank read with confidence wrong, leaves excluded items out and ignores items not in the key", () => {
+    const key = keyOf(3, [{ exercise: "1", item: "4", answers: [], excluded: true }]);
+    const r = scoreItems(key, [read(1, "word1"), read(2, "", 0.99), read(3, "word3"), read(4, "anything"), read(9, "extra")], strict);
+    expect(r.items.map((i) => i.verdict)).toEqual(["right", "wrong", "right", "excluded"]);
+    expect(r.items).toHaveLength(4);
+    expect(r.score).toBe(6.75);
+  });
+
+  it("matches labels written differently and keeps the box and the key's first answer", () => {
+    const box = { x: 0.1, y: 0.2, w: 0.3, h: 0.05 };
+    const r = scoreItems({ items: [{ exercise: "Bài 2", item: "Câu 3", answers: ["went", "had gone"] }] }, [{ exercise: "2", item: "3.", answer: "Had gone", confidence: 0.9, box }], strict);
+    expect(r.items[0]).toEqual({ exercise: "Bài 2", item: "Câu 3", answer: "Had gone", verdict: "right", key: "went", box, confidence: 0.9 });
+  });
+
+  it("scores nothing graded as 0 with graded 0", () => {
+    const items: Graded[] = [{ exercise: "1", item: "1", answer: "", verdict: "unsure" }];
+    expect(scoreOf(items)).toEqual({ score: 0, right: 0, graded: 0 });
+  });
+});
