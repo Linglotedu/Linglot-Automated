@@ -13,7 +13,7 @@ export const conversationSettingsSchema = z.object({
   outsiderPerHour: z.number().int().min(0).max(60),
 });
 export type ConversationSettings = z.infer<typeof conversationSettingsSchema>;
-export const CONVERSATION_DEFAULTS: ConversationSettings = { staffPerHour: 60, familyPerHour: 30, outsiderPerHour: 5 };
+export const CONVERSATION_DEFAULTS: ConversationSettings = { staffPerHour: 60, familyPerHour: 30, outsiderPerHour: 0 };
 
 export function registerConversationSettings(registry: SettingsRegistry): void {
   registry.register(CONVERSATION_SCOPE, conversationSettingsSchema, CONVERSATION_DEFAULTS, {

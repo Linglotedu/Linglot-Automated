@@ -374,7 +374,7 @@ describe("when the AI is not there", () => {
 
 describe("someone without a role", () => {
   it("by direct message is an outsider: friendly, nothing of the centre, and their question really reaches the control group", async () => {
-    const t = await start();
+    const t = await start({ "conversation.outsiderPerHour": 5 });
     t.ai.reply(hears(/hoc phi/), calls("outsider.passOn", { text: "hỏi học phí" }, "Dạ em là trợ lý tự động của Linglot, em đã chuyển câu hỏi cho ban quản lý rồi ạ."));
     t.ai.reply(hears(/xin chao/), says("Dạ em chào mình, em là trợ lý tự động của trung tâm Linglot ạ."));
     await t.say("nguoi-la", "nguoi-la", "Cho mình hỏi lớp IELTS học phí bao nhiêu?", { ...DM, senderName: "Minh Anh" });
@@ -388,6 +388,14 @@ describe("someone without a role", () => {
     await t.flush();
     expect(textsTo(t, "quang-cao")).toEqual([]);
     expect(textsTo(t, "nguoi-la")).toHaveLength(5); // conversation.outsiderPerHour
+  });
+
+  it("by direct message gets no answer, and costs no AI call, until it is switched on", async () => {
+    const t = await start();
+    await t.say("nguoi-la", "nguoi-la", "Cho mình hỏi học phí?", DM);
+    await t.flush();
+    expect(t.ai.calls).toEqual([]);
+    expect(textsTo(t, "nguoi-la")).toEqual([]);
   });
 
   it("is quoted on one line as an unverified stranger, at most three times a day", async () => {

@@ -310,7 +310,8 @@ Details: [how Vinh behaves](../design/2026-12-19-vinh-conduct.md).
 
 ### People without a role
 
-A stranger's direct message gets a polite answer with nothing about classes or students; asked about fees or courses, Vinh puts
+A stranger's direct message gets no answer until you raise "Most answers per hour to a stranger's direct messages" above 0 under
+Settings. Then Vinh gives a polite answer with nothing about classes or students; asked about fees or courses, Vinh puts
 their words in the control group so a person writes back. Someone who is in the control or test group without a role can talk
 with Vinh, but needs a role first (**Settings**, **People and roles**) to ask for figures or have something done.
 
