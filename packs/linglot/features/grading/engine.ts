@@ -1,17 +1,21 @@
 import { readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
-import { biText, foldVi, MEDIA_KEEP_DAYS, MediaError, PERSONA_DEFAULTS, PERSONA_SCOPE, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type Mode, type PersonaSettings } from "@linglot/core";
-import type { Assignment } from "../../src/domain/weeks.js";
+import { MEDIA_KEEP_DAYS, MediaError, PERSONA_DEFAULTS, PERSONA_SCOPE, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type Mode, type PersonaSettings } from "@linglot/core";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { GradedPage, Grading } from "../../src/domain/gradings.js";
-import { annotate, type AnnotationCopy } from "../../src/grading/annotate.js";
-import { formatScore, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
+import { annotate } from "../../src/grading/annotate.js";
+import { formatScore, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
 import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
+import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { commentFactsOf, gvTitleOf, writeComment } from "./comment.js";
+import { judged, judgeNew, type OpenAnswer } from "./judge.js";
+import { tellLatePhoto, tellUnread } from "./flow.js";
+import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
 import type { GradingSettings } from "./settings.js";
+import { assignmentOf, nameOf, setFor, type WorkSet } from "./work.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
 
@@ -23,13 +27,17 @@ const DAY_MS = 86_400_000;
  * A submission whose grading fails (the AI did not answer, a file could not be written) is tried again after 2, 4, 8 …
  * minutes; after this many failures (about eight hours) it is given up and logged. A wait for a key or the budget is not a failure.
  */
-const MAX_ATTEMPTS = 8;
+export const MAX_ATTEMPTS = 8;
+/** Why a photo is not marked: the homework's marking is with the teachers. "Chấm lại bài của …" takes it in. */
+export const AFTER_MARKED = "after-marked";
 /** The folder beside the media files (`data/media`) where the pages made for grading go; the `pages` job deletes them with the media. */
 const PAGES_DIR = "grading-pages";
 
 export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
-const settingsOf = (ctx: Ctx, classId: string): GradingSettings => ctx.settings.get<GradingSettings>(classId);
+/** Roles that make a person staff wherever they write. */
+export const STAFF_ROLES: ReadonlySet<string> = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
+export const settingsOf = (ctx: Ctx, classId: string): GradingSettings => ctx.settings.get<GradingSettings>(classId);
 const nowIso = (ctx: Ctx): string => ctx.clock.now().toISOString();
 
 // --- what the vision tier reads ---------------------------------------------------------------------------------------------
@@ -41,6 +49,8 @@ const nowIso = (ctx: Ctx): string => ctx.clock.now().toISOString();
 export const answersPageSchema = z.object({
   unreadable: z.boolean().optional(),
   page: z.number().int().min(1).max(2000).nullable().optional(),
+  /** The number printed on a page that is none of those offered. */
+  printed: z.number().int().min(1).max(2000).nullable().optional(),
   exercises: z
     .array(
       z.object({
@@ -51,6 +61,7 @@ export const answersPageSchema = z.object({
               item: z.string().min(1).max(20),
               answer: z.string().max(200),
               confidence: z.number().min(0).max(1),
+              other: z.string().max(200).optional(),
               box: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).optional(),
             }),
           )
@@ -75,6 +86,7 @@ export function answersOf(p: AnswersPage): ExtractedAnswer[] {
   return p.exercises.flatMap((ex) =>
     ex.items.map((it): ExtractedAnswer => {
       const a: ExtractedAnswer = { exercise: ex.exercise.trim(), item: it.item.trim(), answer: it.answer.normalize("NFC"), confidence: it.confidence };
+      if (it.other !== undefined && it.other.trim() !== "") a.other = it.other.normalize("NFC");
       const box = boxOf(it.box);
       if (box !== undefined) a.box = box;
       return a;
@@ -83,28 +95,6 @@ export function answersOf(p: AnswersPage): ExtractedAnswer[] {
 }
 
 // --- which book pages the work may be ---------------------------------------------------------------------------------------
-
-/**
- * The book pages an assignment's title names ("Workbook trang 24-25", "WB p. 24, 26", "pages 30 and 31"); empty when it
- * names none. A range counts only up to 10 pages. The title is cut to 200 characters first.
- */
-export function pagesFromTitle(title: string): number[] {
-  const f = foldVi(title.slice(0, 200));
-  const out = new Set<number>();
-  for (const m of f.matchAll(/(?:^|[^a-z])(?:trang|tr|pages?|pp?)\.?\s*(\d{1,4}(?:\s*(?:-|–|,|&|va|and|den|to)\s*\d{1,4})*)/gu)) {
-    const list = m[1] ?? "";
-    for (const part of list.split(/\s*(?:,|&|\bva\b|\band\b)\s*/u)) {
-      const range = /^(\d{1,4})\s*(?:-|–|den|to)\s*(\d{1,4})$/u.exec(part.trim());
-      if (range) {
-        const a = Number(range[1]);
-        const b = Number(range[2]);
-        if (b >= a && b - a < 10) for (let p = a; p <= b; p++) out.add(p);
-        else out.add(a);
-      } else if (/^\d{1,4}$/u.test(part.trim())) out.add(Number(part.trim()));
-    }
-  }
-  return [...out].filter((p) => p >= 1).sort((a, b) => a - b);
-}
 
 /** "bài 1: câu 1, 2, 3; bài 2: câu 1, 2" — the exercises and items of a key, for the vision tier's options. */
 function exercisesLine(key: Pick<AnswerKey, "items">): string {
@@ -131,6 +121,7 @@ type QueueRow = {
   detail_json: string | null;
   attempts: number;
   grading_id: string | null;
+  clock_at: string | null;
   updated_at: string;
 };
 
@@ -138,6 +129,28 @@ function setState(ctx: Ctx, id: string, state: QueueState, o: { reason?: string;
   ctx.db
     .prepare("UPDATE f_grading_queue SET state = ?, reason = ?, detail_json = ?, grading_id = COALESCE(?, grading_id), updated_at = ? WHERE submission_id = ?")
     .run(state, o.reason ?? null, o.detail === undefined ? null : JSON.stringify(o.detail), o.gradingId ?? null, nowIso(ctx), id);
+}
+
+/** The 30 minutes before the marked pages go to the teachers start again from `at`. */
+function restartClock(ctx: Ctx, submissionId: string, at: string): void {
+  ctx.db.prepare("UPDATE f_grading_queue SET clock_at = ? WHERE submission_id = ?").run(at, submissionId);
+}
+
+/** A teacher changed the score, the comment or an item. */
+const touched = (g: Grading): boolean => g.scoreOverride !== undefined || g.commentBy !== undefined || g.pages.some((p) => p.items.some((i) => i.by !== undefined));
+/** The teachers have this marking, or changed it: nothing a student sends later may undo it; a teacher decides. */
+export const settled = (g: Grading): boolean => g.state !== "draft" || touched(g);
+
+/**
+ * The work is marked again from its stored readings: its grading is dropped and it goes back in the queue. Marking the teachers
+ * have or changed is kept, and the answer is false, unless a teacher asks for it (`byTeacher`).
+ */
+export function reopen(ctx: Ctx, submissionId: string, o: { byTeacher?: boolean } = {}): boolean {
+  const g = ctx.pack.gradings.forSubmission(submissionId);
+  if (g !== undefined && (o.byTeacher === true ? g.state !== "draft" && g.state !== "sent" : settled(g))) return false;
+  if (g) ctx.pack.gradings.discard(g.id);
+  ctx.db.prepare("UPDATE f_grading_queue SET state = 'pending', reason = NULL, attempts = 0, clock_at = ?, updated_at = ? WHERE submission_id = ?").run(nowIso(ctx), nowIso(ctx), submissionId);
+  return true;
 }
 
 /** `submission.recorded`: the submission is queued; the tick grades it once its burst of photos is over. */
@@ -149,7 +162,7 @@ export function onRecorded(ctx: Ctx, e: LinglotEvents["submission.recorded"]): v
     .run(e.id, e.studentId, e.classId, at, at);
 }
 
-/** `key.approved`: drafts of that book page are graded again with the new key at the next tick (from the stored readings). */
+/** `key.approved`: work on that book page not returned yet is graded again with the new key at the next tick (from the stored readings). */
 export function onKeyApproved(ctx: Ctx, e: LinglotEvents["key.approved"]): void {
   if (modeOf(ctx) === "off") return;
   ctx.db.prepare("INSERT OR IGNORE INTO f_grading_key_changes (key_id, book_id, page, at) VALUES (?, ?, ?, ?)").run(e.keyId, e.bookId, e.page, nowIso(ctx));
@@ -194,23 +207,10 @@ function alertBudget(ctx: Ctx): void {
     level: "warn",
     key: `grading-budget:${day}`,
     titleVi: "Chấm bài tạm dừng: hết ngân sách AI tháng",
-    detailVi: `Phần ngân sách AI tháng này dành cho chấm bài đã dùng hết, nên ${n} bài đang chờ chấm. Bài vẫn được giữ và sẽ được chấm khi sang tháng mới hoặc khi tăng phần ngân sách (cài đặt ai.featureMonthlyUsd, do Tri sửa). Giáo viên được báo tên các bạn đang chờ.`,
+    detailVi: `Phần ngân sách AI tháng này dành cho chấm bài đã dùng hết, nên ${n} bài đang chờ chấm. Bài vẫn được giữ và sẽ được chấm khi sang tháng mới hoặc khi tăng phần ngân sách (cài đặt ai.featureMonthlyUsd, do Tri sửa). Nhắn “chấm bài đến đâu rồi” để xem tên các bạn đang chờ.`,
     titleEn: "Grading paused: the month's AI budget is used up",
-    detailEn: `This month's share of the AI budget for grading is used up, so ${n} submissions are waiting. They are kept and will be graded in the new month or when the share is raised (setting ai.featureMonthlyUsd, changed by Tri). Teachers are told which students are waiting.`,
+    detailEn: `This month's share of the AI budget for grading is used up, so ${n} submissions are waiting. They are kept and will be graded in the new month or when the share is raised (setting ai.featureMonthlyUsd, changed by Tri). Send “grading status” to see which students are waiting.`,
   });
-}
-
-/**
- * The line for the GV's next batch message naming the class's students whose work waits for the month's budget
- * ("Chưa chấm được vì hết ngân sách tháng: Minh, An"); undefined when nobody waits.
- */
-export function budgetWaitingLine(ctx: Ctx, classId: string): Bi | undefined {
-  const ids = (ctx.db.prepare("SELECT DISTINCT student_id FROM f_grading_queue WHERE class_id = ? AND state = 'waiting' AND reason = 'budget' ORDER BY created_at").all(classId) as { student_id: string }[]).map(
-    (r) => r.student_id,
-  );
-  if (ids.length === 0) return undefined;
-  const names = ids.map((id) => ctx.pack.students.get(id)?.name ?? id).join(", ");
-  return ctx.templates.both("budget-waiting", { names });
 }
 
 /** The students of a class whose work waits, and for what ("key": an answer key; "budget": the month's budget). */
@@ -226,38 +226,31 @@ export function waitingOf(ctx: Ctx, classId: string): { studentId: string; submi
 
 // --- what the work is and which keys it needs ---------------------------------------------------------------------------------
 
-function assignmentOf(ctx: Ctx, sub: Submission): Assignment | undefined {
-  if (sub.assignmentId === undefined) return undefined;
-  const weeks = [...new Set([sub.forWeek, sub.isoWeek])];
-  return weeks.flatMap((w) => ctx.pack.weeks.assignments(sub.classId, w)).find((a) => a.id === sub.assignmentId);
-}
-
 type Plan =
   | { go: true; bookId: string; options: number[] }
   | { go: false; state: "waiting"; reason: "key"; detail: { bookId?: string; pages: number[] } }
   | { go: false; state: "skipped"; reason: string };
 
 /**
- * Which book pages the work may be, each with an approved key. Workbook: the pages the assignment's title names, every
- * one with a key (else it waits for them, and the GV is asked through `key.missing`), or, when the title names none,
- * every page of the class's book that has a key. Supplementary work is graded only when its title names pages that all
- * have a key.
+ * Which book pages the work may be, each with an approved key. Workbook: the pages set for this very work (`setFor`), every one
+ * with a key (else it waits for them, and the teachers are asked through `key.missing`); when that is not sure, every page of the
+ * class's book that has a key. Supplementary work is graded only when its title names pages that all have a key.
  */
-function planOf(ctx: Ctx, sub: Submission, kind: "workbook" | "supplementary", assignment: Assignment | undefined): Plan {
+function planOf(ctx: Ctx, sub: Submission, kind: "workbook" | "supplementary", set: WorkSet): Plan {
   const bookId = ctx.pack.books.of(sub.classId);
   if (bookId === undefined) return kind === "workbook" ? { go: false, state: "waiting", reason: "key", detail: { pages: [] } } : { go: false, state: "skipped", reason: "no-key" };
-  const named = assignment ? pagesFromTitle(assignment.title) : [];
-  if (named.length > 0) {
-    const missing = named.filter((p) => ctx.pack.keys.forPage(bookId, p) === undefined);
-    if (missing.length === 0) return { go: true, bookId, options: named };
+  const pages = set.pages.map((s) => s.page);
+  if (set.sure && pages.length > 0) {
+    const missing = pages.filter((p) => ctx.pack.keys.forPage(bookId, p) === undefined);
+    if (missing.length === 0) return { go: true, bookId, options: pages };
     return kind === "workbook" ? { go: false, state: "waiting", reason: "key", detail: { bookId, pages: missing } } : { go: false, state: "skipped", reason: "no-key" };
   }
   if (kind === "supplementary") return { go: false, state: "skipped", reason: "no-key" };
   const options = ctx.pack.keys.approvedPages(bookId);
-  return options.length > 0 ? { go: true, bookId, options } : { go: false, state: "waiting", reason: "key", detail: { bookId, pages: [] } };
+  return options.length > 0 ? { go: true, bookId, options } : { go: false, state: "waiting", reason: "key", detail: { bookId, pages } };
 }
 
-/** Waits for keys; the GV is asked (`key.missing`) each time what is missing changes, never on every tick. */
+/** Waits for keys; the teachers are asked (`key.missing`) each time what is missing changes, never on every tick. */
 function waitForKeys(ctx: Ctx, row: QueueRow, detail: { bookId?: string; pages: number[] }): void {
   const before = row.state === "waiting" && row.reason === "key" ? row.detail_json : null;
   const now = JSON.stringify(detail);
@@ -372,46 +365,113 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
   return "ok";
 }
 
-/**
- * The graded pages of a submission from its stored readings, scored in code against the current approved keys. A page
- * matched to no key page is all unsure with no page number ("trang?" for the GV). A page the vision tier could not read
- * at all is not graded: it is a problem told to the student.
- */
-function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings): { pages: GradedPage[]; versions: string[]; unreadable: number[] } {
-  const pages: GradedPage[] = [];
-  const versions = new Set<string>();
-  const unreadable: number[] = [];
+const labelKey = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
+
+/** One photo of a keyed page with the answers read on it (what the student said when asked in place of an unclear reading). */
+type ReadPage = { row: PageRow; key: AnswerKey; answers: ExtractedAnswer[] };
+
+/** The keyed pages of the work, in order, and the photos that match no key page. */
+function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Said[]): { keyed: ReadPage[]; unknown: { row: PageRow; answers: ExtractedAnswer[] }[]; unreadable: number[] } {
+  const out = { keyed: [] as ReadPage[], unknown: [] as { row: PageRow; answers: ExtractedAnswer[] }[], unreadable: [] as number[] };
   for (const r of rows) {
     if (!isGood(r) || r.duplicate_of !== null || r.extraction_json === null) continue;
     if (unreadableRead(r)) {
-      unreadable.push(r.idx);
+      out.unreadable.push(r.idx);
       continue;
     }
-    const read = answersPageSchema.parse(JSON.parse(r.extraction_json));
-    const answers = answersOf(read);
+    const answers = answersOf(answersPageSchema.parse(JSON.parse(r.extraction_json)));
     const key = r.read_page === null ? undefined : ctx.pack.keys.forPage(bookId, r.read_page);
-    if (key === undefined) {
-      const items = answers.map((a): Graded => {
-        const g: Graded = { exercise: a.exercise, item: a.item, answer: a.answer, verdict: "unsure", confidence: a.confidence };
-        if (a.box !== undefined) g.box = a.box;
-        return g;
+    if (key === undefined) out.unknown.push({ row: r, answers });
+    else {
+      out.keyed.push({
+        row: r,
+        key,
+        answers: answers.map((a) => {
+          const own = said.find((s) => s.page === key.page && labelKey(s) === labelKey(a));
+          return own === undefined ? a : { exercise: a.exercise, item: a.item, answer: own.answer, confidence: 1, said: true, ...(a.box !== undefined ? { box: a.box } : {}) };
+        }),
       });
-      pages.push({ hash: r.hash ?? "", path: r.path ?? "", items });
-      continue;
     }
-    versions.add(key.id);
-    const scored = scoreItems(key, answers, { strictSpelling: set.strictSpelling, unsureBelow: set.unsureBelow });
-    pages.push({ page: key.page, hash: r.hash ?? "", path: r.path ?? "", items: scored.items });
   }
-  return { pages, versions: [...versions], unreadable };
+  return out;
 }
+
+/**
+ * The items each photo is marked for. Two photos of one book page (its halves, or a better one sent later) share the page's
+ * items: each item counts on the last photo that shows an answer to it, so nothing counts twice.
+ */
+function itemsPerPhoto(pages: readonly ReadPage[]): Map<ReadPage, Set<string>> {
+  const out = new Map<ReadPage, Set<string>>(pages.map((p) => [p, new Set()]));
+  for (const page of new Set(pages.map((p) => p.key.page))) {
+    const photos = pages.filter((p) => p.key.page === page);
+    for (const k of photos[0]?.key.items ?? []) {
+      const shows = (p: ReadPage, written: boolean): boolean => p.answers.some((a) => labelKey(a) === labelKey(k) && (!written || a.answer.trim() !== ""));
+      const on = photos.filter((p) => shows(p, true)).at(-1) ?? photos.filter((p) => shows(p, false)).at(-1) ?? photos.at(-1);
+      if (on) out.get(on)?.add(labelKey(k));
+    }
+  }
+  return out;
+}
+
+/** The answers to open questions on these pages that are none of the key's samples: a model reads them for meaning. */
+const openAnswers = (pages: readonly ReadPage[]): OpenAnswer[] =>
+  pages.flatMap((p) => p.key.items.flatMap((k) => (k.open !== true ? [] : p.answers.filter((a) => labelKey(a) === labelKey(k) && a.answer.trim() !== "").map((a) => ({ samples: k.answers, answer: a.answer })))));
+
+/**
+ * The graded pages, scored in code against the current approved keys. Only the exercises that were set count, when they were
+ * named. When they were not, an exercise left blank as a whole beside others that were done is not counted and left to the
+ * teacher (it may not have been set). A page matched to no key page is all unsure with no page number: the teacher's too.
+ */
+function build(ctx: Ctx, rows: PageRow[], bookId: string, set: GradingSettings, o: { set: readonly SetPage[]; said: readonly Said[] }): { pages: GradedPage[]; versions: string[]; unreadable: number[] } {
+  const read = readPages(ctx, rows, bookId, o.said);
+  const mine = itemsPerPhoto(read.keyed);
+  const pages: GradedPage[] = [];
+  const versions = new Set<string>();
+  for (const p of read.keyed) {
+    const named = o.set.find((s) => s.page === p.key.page)?.exercises?.map(normalizeLabel);
+    const known = named !== undefined && p.key.items.some((k) => named.includes(normalizeLabel(k.exercise)));
+    const items = p.key.items.filter((k) => mine.get(p)?.has(labelKey(k)) === true && (!known || named.includes(normalizeLabel(k.exercise))));
+    if (items.length === 0) continue;
+    versions.add(p.key.id);
+    const samples = new Map(p.key.items.map((k) => [labelKey(k), k.answers]));
+    const graded = scoreItems({ items }, p.answers, {
+      strictSpelling: set.strictSpelling,
+      unsureBelow: set.unsureBelow,
+      judge: (i) => judged(ctx, { samples: samples.get(labelKey(i)) ?? [], answer: i.answer }),
+    }).items;
+    pages.push({ page: p.key.page, hash: p.row.hash ?? "", path: p.row.path ?? "", items: known ? graded : leaveBlankExercises(graded) });
+  }
+  for (const u of read.unknown) {
+    const items = u.answers.map((a): Graded => ({ exercise: a.exercise, item: a.item, answer: a.answer, verdict: "unsure", confidence: a.confidence, ...(a.box !== undefined ? { box: a.box } : {}) }));
+    pages.push({ hash: u.row.hash ?? "", path: u.row.path ?? "", items });
+  }
+  return { pages, versions: [...versions], unreadable: read.unreadable };
+}
+
+const isBlank = (i: Graded): boolean => i.answer.trim() === "" && i.confidence !== undefined && i.unclear !== true;
+
+/** Exercises left blank as a whole on a page where others were done: not counted until a teacher says they were set. */
+function leaveBlankExercises(items: Graded[]): Graded[] {
+  if (items.every(isBlank)) return items;
+  const blank = new Set([...new Set(items.map((i) => i.exercise))].filter((ex) => items.filter((i) => i.exercise === ex).every((i) => isBlank(i) || i.verdict === "excluded")));
+  return items.map((i) => (blank.has(i.exercise) && i.verdict === "wrong" ? { ...i, verdict: "unsure" as const } : i));
+}
+
+/** The exercises `leaveBlankExercises` left out, for the line to the teachers. */
+export const blankExercises = (g: Pick<Grading, "pages">): { page: number; exercise: string }[] =>
+  g.pages.flatMap((p) => (p.page === undefined ? [] : [...new Set(p.items.filter((i) => i.verdict === "unsure" && isBlank(i)).map((i) => i.exercise))].map((exercise) => ({ page: p.page as number, exercise }))));
+
+/** How many photos or pages of the work could not be read, for the line to the teachers. */
+export const unreadPages = (ctx: Ctx, submissionId: string): number => pageRows(ctx, submissionId).filter((r) => r.idx >= 0 && (r.error_json !== null || unreadableRead(r))).length;
 
 /** "Ảnh 2: ảnh nhỏ quá, không đọc rõ chữ" for each photo or file that gave no page, then each page that could not be read. */
 function problemsOf(rows: PageRow[], unreadable: number[]): Bi[] {
   const label = (file: boolean): Bi => (file ? { vi: "Tệp", en: "File" } : { vi: "Ảnh", en: "Photo" });
   const out: Bi[] = [];
   const seen = new Set<string>();
-  for (const r of rows) {
+  // Pages taken over from an earlier photo come first with a number below 0: their problems were told then.
+  const own = rows.filter((r) => r.idx >= 0);
+  for (const r of own) {
     if (r.error_json !== null) {
       const e = JSON.parse(r.error_json) as PageError_;
       const l = label(e.file);
@@ -421,32 +481,31 @@ function problemsOf(rows: PageRow[], unreadable: number[]): Bi[] {
     }
   }
   for (const idx of unreadable) {
-    const n = rows.findIndex((r) => r.idx === idx) + 1;
+    const n = own.findIndex((r) => r.idx === idx) + 1;
     out.push({ vi: `Trang ${n}: ảnh mờ hoặc tối quá, không đọc rõ chữ`, en: `Page ${n}: the photo is too blurred or dark to read` });
   }
   return out;
 }
 
-/** One line in the family's thread about the photos that could not be read; only where the bot may write, once per submission. */
-function tellProblems(ctx: Ctx, sub: Submission, problems: Bi[]): void {
-  if (problems.length === 0) return;
-  const burst = rowsOf<{ thread_id: string; may_write: number }>(ctx, "SELECT thread_id, may_write FROM f_submissions_bursts WHERE submission_id = ?", sub.id)[0];
-  if (burst?.may_write !== 1) return;
-  const b = ctx.templates.both("page-problem", { lines: problems });
-  ctx.send({ threadId: burst.thread_id, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:pages:${sub.classId}:${sub.id}` });
+/** How Vinh calls himself to a student ("thầy"). */
+export function selfToStudent(ctx: Ctx): Bi {
+  return { vi: personaOf(ctx).studentSelf, en: "I" };
+}
+
+function personaOf(ctx: Ctx): PersonaSettings {
+  try {
+    return ctx.pack.settings.effective<PersonaSettings>(PERSONA_SCOPE);
+  } catch {
+    return PERSONA_DEFAULTS;
+  }
 }
 
 /** The comment of graded pages (`comment.ts`): the writer tier's, checked against the facts, else the template's. */
 export async function commentOf(ctx: Ctx, classId: string, pages: readonly GradedPage[], score: number | undefined): Promise<Bi> {
-  let persona: PersonaSettings | undefined;
-  try {
-    persona = ctx.pack.settings.effective<PersonaSettings>(PERSONA_SCOPE);
-  } catch {
-    persona = undefined;
-  }
+  const persona = personaOf(ctx);
   const voice = settingsOf(ctx, classId).commentVoice;
   // In Vinh's own voice he calls himself as he does with students ("thầy").
-  const title = voice === "persona" ? (persona ?? PERSONA_DEFAULTS).studentSelf : gvTitleOf(persona, ctx.pack.classes.get(classId)?.gvId);
+  const title = voice === "persona" ? persona.studentSelf : gvTitleOf(persona, ctx.pack.classes.get(classId)?.gvId);
   const facts = commentFactsOf(pages, score, voice, title);
   return writeComment({ ai: ctx.ai, budgetLeft: () => budgetLeft(ctx), both: (n, d) => ctx.templates.both(n, d), feature: FEATURE_ID, log: ctx.log }, facts);
 }
@@ -482,58 +541,107 @@ async function draft(ctx: Ctx, sub: Submission, built: { pages: GradedPage[]; ve
 const ANNOTATED_DIR = "annotated";
 
 /**
- * Draws a grading's pages with the red marks (`src/grading/annotate.ts`): the review copy for the GV (with "?" beside
- * unsure items) or the return copy for the student. The score and the comment go on the first page; the comment in the
- * language of `lang` (Vietnamese by default). Returns the PNG files, in page order; a page whose file is gone is skipped.
- * Throws when a stored page could not be drawn, so a caller never sends a partial set (every failure is logged first).
+ * Draws a grading's pages with the red marks (`src/grading/annotate.ts`), the student's name on each; the score and the comment
+ * go on the first page. Returns the PNG files, in page order; a page whose file is gone is skipped. Throws when a stored page
+ * could not be drawn, so a caller never sends a partial set (every failure is logged first).
  */
-export async function drawGrading(ctx: Ctx, g: Grading, copy: AnnotationCopy, lang: "vi" | "en" = "vi"): Promise<string[]> {
+export async function drawGrading(ctx: Ctx, g: Grading): Promise<string[]> {
   const out: string[] = [];
   const failed: number[] = [];
   for (const [i, p] of g.pages.entries()) {
     const row = ctx.db.prepare("SELECT width, height FROM f_grading_pages WHERE path = ? AND removed_at IS NULL LIMIT 1").get(p.path) as { width: number; height: number } | undefined;
     if (row === undefined) continue;
     const first = out.length === 0;
-    const file = join(dirname(p.path), ANNOTATED_DIR, `${g.id}-${i + 1}-${copy}.png`);
-    const comment = first ? g.comment[lang] : undefined;
-    const score = first && g.score !== undefined ? formatScore(g.score, lang) : undefined;
+    const file = join(dirname(p.path), ANNOTATED_DIR, `${g.id}-${i + 1}.png`);
+    const comment = first ? g.comment.vi : undefined;
+    const score = first && g.score !== undefined ? formatScore(g.score, "vi") : undefined;
     try {
-      await annotate({ page: { path: p.path, width: row.width, height: row.height }, items: p.items, copy, out: file, score, comment });
+      await annotate({ page: { path: p.path, width: row.width, height: row.height }, items: p.items, name: nameOf(ctx, g.studentId), out: file, score, comment });
       out.push(file);
     } catch (err) {
       ctx.log.warn({ err: msgOf(err), grading: g.id, page: i + 1 }, "graded page not drawn");
       failed.push(i + 1);
     }
   }
-  if (failed.length > 0) throw new Error(`grading ${g.id}: page ${failed.join(", ")} of ${g.pages.length} not drawn (${copy} copy)`);
+  if (failed.length > 0) throw new Error(`grading ${g.id}: page ${failed.join(", ")} of ${g.pages.length} not drawn`);
   return out;
 }
 
 // --- one submission ---------------------------------------------------------------------------------------------------------
 
 /**
- * Grades one queued submission as far as it can go now: its burst must be over, its class's TA the bot (Q-15), its work a
- * workbook (or supplementary work with keys), its keys approved and the month's budget not used up. Every page is read
- * once; a page already graded for this student is not graded again.
+ * A photo sent later for the same homework makes one piece of work with what came before, while that is still Vinh's draft: the
+ * earlier pages move over and their grading is dropped. Marking the teachers have or changed is kept and returned: the new photo
+ * is theirs to decide about.
+ */
+function takeEarlier(ctx: Ctx, sub: Submission): Grading | undefined {
+  if (sub.assignmentId === undefined) return undefined;
+  const earlier = ctx.db
+    .prepare(
+      `SELECT q.submission_id FROM f_grading_queue q JOIN p_linglot_submissions s ON s.id = q.submission_id
+       WHERE q.student_id = ? AND q.class_id = ? AND q.state = 'graded' AND s.assignment_id = ? AND q.submission_id <> ? ORDER BY q.created_at, q.rowid`,
+    )
+    .all(sub.studentId, sub.classId, sub.assignmentId, sub.id) as { submission_id: string }[];
+  const found = earlier.flatMap(({ submission_id: id }) => ctx.pack.gradings.forSubmission(id) ?? []);
+  const kept = found.find(settled);
+  if (kept) return kept;
+  for (const g of found) {
+    const id = g.submissionId;
+    const rows = pageRows(ctx, id).filter((r) => isGood(r) && r.duplicate_of === null && !unreadableRead(r));
+    const first = Math.min(0, ...pageRows(ctx, sub.id).map((r) => r.idx)) - rows.length;
+    const put = ctx.db.prepare(
+      `INSERT OR IGNORE INTO f_grading_pages (submission_id, idx, path, width, height, hash, extraction_json, read_page, created_at)
+       SELECT ?, ?, path, width, height, hash, extraction_json, read_page, created_at FROM f_grading_pages WHERE submission_id = ? AND idx = ?`,
+    );
+    rows.forEach((r, i) => put.run(sub.id, first + i, id, r.idx));
+    ctx.pack.gradings.discard(g.id);
+    moveQuestion(ctx, id, sub.id);
+    setState(ctx, id, "skipped", { reason: "merged" });
+  }
+  return undefined;
+}
+
+/** Pages printed with a number that is none of those offered: when the pages set are not sure, their keys are asked for. */
+const printedPages = (rows: PageRow[]): number[] => [
+  ...new Set(
+    rows.flatMap((r) => {
+      if (r.read_page !== null || r.extraction_json === null || !isGood(r) || r.duplicate_of !== null) return [];
+      const printed = answersPageSchema.safeParse(JSON.parse(r.extraction_json)).data?.printed;
+      return printed === null || printed === undefined ? [] : [printed];
+    }),
+  ),
+];
+
+/**
+ * Grades one queued submission as far as it can go now: its burst must be over, its work a workbook (or supplementary work
+ * with keys), its keys approved and the month's budget not used up. Every page is read once; a page already graded for this
+ * student is not graded again. Then the student is asked about what could not be read; `flow.ts` sends the marked pages on.
  */
 async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
+  const started = nowIso(ctx);
   const sub = ctx.pack.submissions.get(row.submission_id);
   if (!sub) return setState(ctx, row.submission_id, "skipped", { reason: "gone" });
   const burst = rowsOf<{ state: string; kind: string | null }>(ctx, "SELECT state, kind FROM f_submissions_bursts WHERE submission_id = ?", sub.id)[0];
   if (burst?.state === "open") return; // more photos may still come
-  const cls = ctx.pack.classes.get(sub.classId);
-  if (!cls) return setState(ctx, sub.id, "skipped", { reason: "no-class" });
-  if (cls.ta !== "bot") return setState(ctx, sub.id, "skipped", { reason: "human-ta" });
+  if (!ctx.pack.classes.get(sub.classId)) return setState(ctx, sub.id, "skipped", { reason: "no-class" });
+  // Handed in after the week closed: not done, unless a teacher counts it within the next week.
+  if (sub.closed) return ctx.clock.now().getTime() - sub.receivedAt.getTime() > 7 * DAY_MS ? setState(ctx, sub.id, "skipped", { reason: "closed" }) : undefined;
   const assignment = assignmentOf(ctx, sub);
   const kind = assignment?.kind ?? burst?.kind ?? undefined;
   if (kind !== "workbook" && kind !== "supplementary") return setState(ctx, sub.id, "skipped", { reason: "not-workbook" });
-  const plan = planOf(ctx, sub, kind, assignment);
+  const pagesSet = setFor(ctx, sub, assignment);
+  const plan = planOf(ctx, sub, kind, pagesSet);
   if (!plan.go) {
     if (plan.state === "waiting") return waitForKeys(ctx, row, plan.detail);
     return setState(ctx, sub.id, "skipped", { reason: plan.reason });
   }
   const set = settingsOf(ctx, sub.classId);
   let rows = pageRows(ctx, sub.id);
+  // A page read before its key came is read again now that its exercises are known.
+  for (const r of rows) {
+    if (r.read_page === null && printedPages([r]).some((p) => plan.options.includes(p))) ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL WHERE submission_id = ? AND idx = ?").run(sub.id, r.idx);
+  }
+  rows = pageRows(ctx, sub.id);
   const unread = (rs: PageRow[]): PageRow[] => rs.filter((r) => isGood(r) && r.duplicate_of === null && r.extraction_json === null);
   if (rows.length === 0 || unread(rows).length > 0) {
     if (!budgetLeft(ctx)) {
@@ -552,23 +660,45 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
     }
     rows = pageRows(ctx, sub.id);
   }
-  const built = build(ctx, rows, plan.bookId, set);
+  if (kind === "workbook" && !(pagesSet.sure && pagesSet.pages.length > 0)) {
+    const missing = printedPages(rows).filter((p) => ctx.pack.keys.forPage(plan.bookId, p) === undefined);
+    if (missing.length > 0) return waitForKeys(ctx, row, { bookId: plan.bookId, pages: missing });
+  }
+  const fresh = rows.some((r) => isGood(r) && r.duplicate_of === null && !unreadableRead(r));
+  const kept = fresh ? takeEarlier(ctx, sub) : undefined;
+  if (kept) {
+    setState(ctx, sub.id, "skipped", { reason: AFTER_MARKED });
+    if (kept.state !== "held") tellLatePhoto(ctx, kept, sub.id);
+    return;
+  }
+  rows = pageRows(ctx, sub.id);
+  const said = saidOf(ctx, sub.id);
+  await judgeNew(ctx, openAnswers(readPages(ctx, rows, plan.bookId, said).keyed));
+  const built = build(ctx, rows, plan.bookId, set, { set: pagesSet.pages, said });
   const problems = problemsOf(rows, built.unreadable);
+  const asked = askPhoto(ctx, sub, problems);
   if (built.pages.length === 0) {
     const dup = rows.some((r) => r.duplicate_of !== null);
-    tellProblems(ctx, sub, problems);
+    // Nothing to mark, and the student could not be asked: a teacher has to know.
+    if (!dup && !asked) tellUnread(ctx, sub);
     return dup ? setState(ctx, sub.id, "duplicate", { reason: "duplicate" }) : setState(ctx, sub.id, "skipped", { reason: "no-pages" });
   }
   const gradingId = await draft(ctx, sub, built);
-  tellProblems(ctx, sub, problems);
+  // One question at a time: the new photo comes first, and what is unclear then is asked after it.
+  if (problems.length === 0) askUnclear(ctx, sub, built.pages, kind);
+  if (row.state === "waiting" && row.reason === "key") restartClock(ctx, sub.id, started);
+  ctx.db.prepare("UPDATE f_grading_queue SET attempts = 0 WHERE submission_id = ?").run(sub.id);
   setState(ctx, sub.id, "graded", { gradingId });
 }
 
 // --- a key changed ----------------------------------------------------------------------------------------------------------
 
+const marksOf = (pages: readonly GradedPage[]): string => JSON.stringify(pages.map((p) => [p.page, p.items.map((i) => [i.exercise, i.item, i.verdict, i.key])]));
+
 /**
- * Drafts of a book page whose key was approved or fixed are graded again from their stored readings (no AI call), unless
- * the GV already decided something on them (an item, a score or the comment): those keep what the GV saw.
+ * Work on a book page whose key was approved or fixed is graded again from its stored readings and its 30 minutes start again,
+ * unless a teacher decided something on it (an item, a score, the comment) or passed it on already. Work in the teacher group
+ * is sent again only when the new key changes a mark.
  */
 async function rescoreChanged(ctx: Ctx): Promise<void> {
   const changes = ctx.db.prepare("SELECT key_id, book_id, page FROM f_grading_key_changes WHERE done_at IS NULL ORDER BY at").all() as { key_id: string; book_id: string; page: number }[];
@@ -576,14 +706,13 @@ async function rescoreChanged(ctx: Ctx): Promise<void> {
     const subs = ctx.db.prepare("SELECT DISTINCT submission_id FROM f_grading_pages WHERE read_page = ?").all(c.page) as { submission_id: string }[];
     for (const { submission_id: id } of subs) {
       const g = ctx.pack.gradings.forSubmission(id);
-      if (g?.state !== "draft" || ctx.pack.books.of(g.classId) !== c.book_id) continue;
-      const touched = g.scoreOverride !== undefined || g.commentBy !== undefined || g.pages.some((p) => p.items.some((i) => i.by !== undefined));
+      if ((g?.state !== "draft" && g?.state !== "sent") || ctx.pack.books.of(g.classId) !== c.book_id) continue;
       const sub = ctx.pack.submissions.get(id);
-      if (touched || !sub) continue;
-      const built = build(ctx, pageRows(ctx, id), c.book_id, settingsOf(ctx, g.classId));
-      if (built.pages.length === 0) continue;
+      if (touched(g) || !sub) continue;
+      const built = build(ctx, pageRows(ctx, id), c.book_id, settingsOf(ctx, g.classId), { set: setFor(ctx, sub, assignmentOf(ctx, sub)).pages, said: saidOf(ctx, id) });
+      if (built.pages.length === 0 || sameVersions(built.versions, g.keyVersions) || (g.state === "sent" && marksOf(built.pages) === marksOf(g.pages))) continue;
       const next = await draft(ctx, sub, built);
-      ctx.db.prepare("UPDATE f_grading_queue SET grading_id = ?, updated_at = ? WHERE submission_id = ?").run(next, nowIso(ctx), id);
+      ctx.db.prepare("UPDATE f_grading_queue SET grading_id = ?, clock_at = ?, updated_at = ? WHERE submission_id = ?").run(next, nowIso(ctx), nowIso(ctx), id);
     }
     ctx.db.prepare("UPDATE f_grading_key_changes SET done_at = ? WHERE key_id = ?").run(nowIso(ctx), c.key_id);
   }
@@ -592,12 +721,15 @@ async function rescoreChanged(ctx: Ctx): Promise<void> {
 // --- the jobs ---------------------------------------------------------------------------------------------------------------
 
 const TICK = "grading:tick";
+/** How long a failed step waits before it is tried again: 2, 4, 8 … minutes. */
+export const backoff = (attempts: number): number => 2 ** attempts * 60_000;
 
 /**
- * Every minute: drafts whose key changed are graded again, then every queued submission (new, or waiting for a key or the
- * budget, which are looked at again each time at no cost) goes as far as it can. One tick at a time.
+ * Every minute: work whose key changed are graded again, then every queued submission (new, or waiting for a key or the
+ * budget, which are looked at again each time at no cost) goes as far as it can, then what is due is sent (`then`). One tick at a
+ * time.
  */
-export async function tick(ctx: Ctx): Promise<void> {
+export async function tick(ctx: Ctx, then: () => Promise<void> = () => Promise.resolve()): Promise<void> {
   if (modeOf(ctx) === "off" || ctx.pack.busy.has(TICK)) return;
   ctx.pack.busy.add(TICK);
   try {
@@ -605,7 +737,7 @@ export async function tick(ctx: Ctx): Promise<void> {
     const rows = ctx.db.prepare("SELECT * FROM f_grading_queue WHERE state IN ('pending', 'waiting') ORDER BY created_at, rowid").all() as QueueRow[];
     const now = ctx.clock.now().getTime();
     for (const row of rows) {
-      if (row.attempts > 0 && now - Date.parse(row.updated_at) < 2 ** row.attempts * 60_000) continue;
+      if (row.attempts > 0 && now - Date.parse(row.updated_at) < backoff(row.attempts)) continue;
       try {
         await gradeOne(ctx, row);
       } catch (err) {
@@ -616,6 +748,7 @@ export async function tick(ctx: Ctx): Promise<void> {
           .run(attempts, attempts >= MAX_ATTEMPTS ? "failed" : row.state, nowIso(ctx), row.submission_id);
       }
     }
+    await then();
   } finally {
     ctx.pack.busy.delete(TICK);
   }

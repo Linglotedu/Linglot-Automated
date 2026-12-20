@@ -6,6 +6,7 @@ export const NAV: { path: string; label: T }[] = [
   { path: "/", label: LAYOUT.nav.status },
   { path: "/zalo", label: LAYOUT.nav.zalo },
   { path: "/tinh-nang", label: LAYOUT.nav.features },
+  { path: "/so-tay", label: LAYOUT.nav.notebook },
   { path: "/cai-dat", label: LAYOUT.nav.settings },
   { path: "/bao-tri", label: LAYOUT.nav.maintenance },
 ];
@@ -215,6 +216,13 @@ export const APP_JS = `(function () {
     o.addEventListener("submit", function () {
       var b = o.querySelector("button[type=submit]");
       if (b) { b.disabled = true; var w = document.createElement("p"); w.className = "muted"; w.setAttribute("role", "status"); w.textContent = o.getAttribute("data-working"); b.parentNode.appendChild(w); }
+    });
+  });
+  document.querySelectorAll("button[data-copy]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var a = document.getElementById(b.getAttribute("data-copy"));
+      a.select();
+      if (navigator.clipboard) { navigator.clipboard.writeText(a.value).catch(function () { document.execCommand("copy"); }); } else { document.execCommand("copy"); }
     });
   });
   var f = document.querySelector("form[data-upload]");

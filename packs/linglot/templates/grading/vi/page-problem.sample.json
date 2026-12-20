@@ -1,6 +1,17 @@
 {
+  "name": "Minh",
+  "self": {
+    "vi": "thầy",
+    "en": "I"
+  },
   "lines": [
-    { "vi": "Ảnh 2: ảnh nhỏ quá, không đọc rõ chữ", "en": "Photo 2: the photo is too small to read" },
-    { "vi": "Trang 3: ảnh mờ hoặc tối quá, không đọc rõ chữ", "en": "Page 3: the photo is too blurred or dark to read" }
+    {
+      "vi": "Ảnh 2: ảnh nhỏ quá, không đọc rõ chữ",
+      "en": "Photo 2: the photo is too small to read"
+    },
+    {
+      "vi": "Trang 3: ảnh mờ hoặc tối quá, không đọc rõ chữ",
+      "en": "Page 3: the photo is too blurred or dark to read"
+    }
   ]
 }

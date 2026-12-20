@@ -35,34 +35,6 @@ const inClass = (a: Record<string, unknown>, lang: "vi" | "en"): string => (a.cl
 
 export const gradingIntents: RuleIntent[] = [
   {
-    // "ok hết", "duyệt hết lớp B2.2", "approve all": the batch with its unsure answers as Vinh read them.
-    action: "grading.approve",
-    feature: FEATURE_ID,
-    patterns: [
-      capped(80, String.raw`(?:ok|oke|okay|duyet|dong y)\s+(?:het|tat ca)(?:\s+(?:bai cham\s+)?(?:lop\s+)?${CLS})?${TAIL}`),
-      capped(80, String.raw`approve\s+all(?:\s+(?:for\s+|of\s+)?${CLS})?\s*[.!]*$`),
-    ],
-    args: (m) => ({ ...classOf(m), all: true, nonce: randomUUID() }),
-    label: { vi: "Duyệt hết lượt bài chấm (kể cả câu chưa chắc)", en: "Approve the whole graded batch (unsure answers as read)" },
-    example: { vi: "ok hết", en: "approve all" },
-    triggers: ["ok het", "duyet het", "approve all"],
-    command: (a) => ({ vi: `ok hết${inClass(a, "vi")}`, en: `approve all${a.classId === undefined ? "" : ` ${str(a.classId)}`}` }),
-  },
-  {
-    // "duyệt bài chấm lớp B2.2" (BQL after Monday 11:00, or the GV), "… hết" to count unsure answers as read.
-    action: "grading.approve",
-    feature: FEATURE_ID,
-    patterns: [
-      capped(80, String.raw`duyet\s+(?:bai\s+cham|cham bai|bai workbook)\s+(?:lop\s+)?${CLS}(?<all>\s+(?:het|tat ca))?${TAIL}`),
-      capped(80, String.raw`approve\s+(?:the\s+)?(?:graded\s+work|grading)\s+(?:of\s+|for\s+)?${CLS}(?<all>\s+all)?\s*[.!]*$`),
-    ],
-    args: (m) => ({ ...classOf(m), all: m.groups?.all !== undefined, nonce: randomUUID() }),
-    label: { vi: "Duyệt lượt bài chấm của một lớp", en: "Approve a class's graded batch" },
-    example: { vi: "duyệt bài chấm lớp <lớp>", en: "approve the graded work of <class>" },
-    triggers: ["duyet bai cham", "approve grading"],
-    command: (a) => ({ vi: `duyệt bài chấm${inClass(a, "vi")}${a.all === true ? " hết" : ""}`, en: `approve the graded work of ${str(a.classId)}${a.all === true ? " all" : ""}` }),
-  },
-  {
     // "sửa bài chấm lớp B2.2: Minh câu 3 đúng" (any place staff talk to Vinh), and the short forms a GV writes in the direct
     // message: "Minh câu 3 đúng, câu 5 sai; An 8,5", "An câu 5 sai, đáp án là went", "cho An 8,5".
     action: "grading.correct",
@@ -70,6 +42,7 @@ export const gradingIntents: RuleIntent[] = [
     patterns: [
       capped(640, String.raw`sua\s+bai\s+cham\s+(?:lop\s+)?${CLS}\s*:\s*(?<text>\S[\s\S]*)$`),
       capped(600, String.raw`(?=[\s\S]*?(?:^|[^a-z])(?:cau|item|q)\.?\s*\d{1,3}[a-h]?\s+(?:dung|sai|right|wrong|correct|incorrect)(?:$|[^a-z]))(?<text>[\s\S]+)$`),
+      capped(200, String.raw`(?<text>(?:[^\d?.!,:;\n]{1,60}\s)?(?:bai|exercise|ex)\.?\s*\d{1,3}[a-z]?\s+(?:thi\s+)?(?:co giao|duoc giao|was set|khong giao|chua giao|not set)(?:\s+(?:roi|nhe|nha|a|em|dau|ma))*)[\s.!]*$`),
       capped(120, String.raw`(?<text>(?:cho|give)\s+[^\d\s?.!,:;][^\d?.!:;\n]{0,60}?\s\d{1,2}(?:[.,]\d{1,2})?(?:\s*(?:diem|d))?)[\s.!]*$`),
     ],
     args: (m, original) => ({ ...classOf(m), text: cutNamed(m, original, "text"), nonce: randomUUID() }),

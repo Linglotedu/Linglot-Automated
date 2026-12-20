@@ -1,1 +1,0 @@
-Dạ bài {{kind}}{{#if hasWhen}} {{when}}{{/if}} của {{name}} {{title}} đã chấm xong, nhưng {{me}} chưa gửi được về nhóm này; {{me}} đã báo {{title}} gửi bài cho {{you}} ạ.

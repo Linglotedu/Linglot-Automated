@@ -1,19 +1,27 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
-import { cronAt } from "../../src/domain/text.js";
-import { askMissing, type Ctx } from "./engine.js";
-import type { AnswerKeysSettings } from "./settings.js";
+import { askMissing } from "./ask.js";
+import type { Ctx } from "./engine.js";
+import { filesTick } from "./files.js";
 
 export const answerKeysJobs: JobDef[] = [
   {
-    // Once a day (08:00 by default): each GV gets one message with the pages still without a key and the classes whose
-    // book nobody named. A day missed while the bot was down is asked the next day.
+    // Every minute: pages set without a key, and classes whose book nobody named, are asked for in the class's teacher group, once
+    // each; a request whose keys came is closed.
     id: "ask",
-    schedule: (s) => ({ cron: cronAt((s as AnswerKeysSettings).askAt) }),
-    catchUpMinutes: 240,
+    schedule: () => ({ cron: "* * * * *" }),
+    catchUpMinutes: 2,
     run(c: FeatureCtx<unknown>) {
-      const ctx = c as Ctx;
-      ctx.log.info({ sent: askMissing(ctx) }, "missing answer keys asked");
+      askMissing(c as Ctx);
       return Promise.resolve();
+    },
+  },
+  {
+    // Every minute: keys sent as a file or as several photos are read a few pages at a time, then put to the sender once.
+    id: "files",
+    schedule: () => ({ cron: "* * * * *" }),
+    catchUpMinutes: 2,
+    run(c: FeatureCtx<unknown>) {
+      return filesTick(c as Ctx);
     },
   },
 ];
