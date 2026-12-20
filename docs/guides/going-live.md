@@ -94,7 +94,7 @@ In the first week Vinh only drafts: nothing goes to families or teachers, but he
 |---|---|
 | Control room, Group registry, Automatic maintenance, Vinh's notes, Lapses ledger | **automatic** (they write only to the management; so since the install) |
 | Class timetables, Staff and heads of level | **automatic** (step 2) |
-| Monthly report | **off** (it installs switched off; where it was on before, press **off**) |
+| Monthly report | **draft** (it installs as draft and sends nothing; where it was set to automatic before, press **draft** or **off**) |
 | Every other feature | **drafts** (as installed) |
 
 Each day open the **Features** page, press the "… drafts" line under each feature and read what Vinh *would* send: at the right time, to the right group, in good words. Tri compares the drafts with what the teachers really did that week. Tell Tri about any wrong line.
@@ -107,7 +107,7 @@ After the draft week, when the drafts are right, press **automatic** for each gr
 2. **Marking and statistics**: Answer keys for grading, Workbook grading, Homework scores, Results from K12 and the LINGLOT web page, Friday provisional table, Weekly homework stats. Marking reaches the teachers only for a level that passed the trial set (Tri says which); other levels stay drafts. The Monday table always needs one person's "duyệt".
 3. **The rest**: Absent students and make-up lessons, Exams and fees, Students to watch, Class insight, Vinh's notebook.
 
-**Monthly report** stays **off**. Use **needs approval** only when Tri suggests it: for many features it makes the management approve every single message.
+**Monthly report** stays **draft** or **off**. Use **needs approval** only when Tri suggests it: for many features it makes the management approve every single message.
 
 ## 10. Stop everything at once
 

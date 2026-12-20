@@ -94,7 +94,7 @@ Tuần đầu Vinh chỉ soạn nháp: không gửi gì cho gia đình hay thầ
 |---|---|
 | Phòng điều khiển, Sổ nhóm Zalo, Bảo trì tự động, Ghi nhớ của Vinh, Sổ việc chưa làm đúng quy chế | **tự động** (chỉ nhắn ban quản lý, đã như vậy từ khi cài) |
 | Lịch học các lớp, Nhân viên và chuyên môn | **tự động** (bước 2) |
-| Báo cáo tháng | **tắt** (mới cài đã tắt; máy nào trước đây đã bật thì cô bấm **tắt**) |
+| Báo cáo tháng | **nháp** (mới cài đã là nháp, không gửi gì; máy nào trước đây đã bật tự động thì cô bấm **nháp** hoặc **tắt**) |
 | Mọi tính năng còn lại | **nháp** (như khi mới cài) |
 
 Mỗi ngày cô mở trang **Tính năng**, bấm dòng "… bản nháp" dưới từng tính năng và đọc những gì Vinh *sẽ* gửi: đúng giờ chưa, đúng nhóm chưa, lời có ổn không. Tri so các bản nháp với việc thầy cô đã thật sự làm trong tuần. Thấy câu nào sai, cô nhắn Tri.
@@ -107,7 +107,7 @@ Sau tuần nháp, khi các bản nháp đúng, cô bấm **tự động** cho t�
 2. **Chấm bài và thống kê**: Đáp án để chấm bài, Chấm bài workbook, Ghi điểm bài tập, Điểm từ K12 và web LINGLOT, Thống kê tạm thời tối thứ 6, Thống kê bài tập tuần. Chấm bài chỉ gửi thầy cô ở trình độ đã qua bộ chấm thử (Tri báo); trình độ chưa qua thì vẫn chỉ là nháp. Bảng thống kê thứ 2 lúc nào cũng cần một người "duyệt".
 3. **Phần còn lại**: Em vắng và kèm bù, Lịch thi và thu học phí, Theo dõi học viên cần chú ý, Tình hình lớp, Sổ tay của Vinh.
 
-**Báo cáo tháng** giữ ở **tắt**. Mức **cần duyệt** chỉ dùng khi Tri đề nghị: ở nhiều tính năng nó bắt ban quản lý duyệt từng tin.
+**Báo cáo tháng** giữ ở **nháp** hoặc **tắt**. Mức **cần duyệt** chỉ dùng khi Tri đề nghị: ở nhiều tính năng nó bắt ban quản lý duyệt từng tin.
 
 ## 10. Dừng mọi thứ cùng lúc
 
