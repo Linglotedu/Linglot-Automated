@@ -1,0 +1,1 @@
+{{Me}} thấy một tin điểm danh báo {{name}} (lớp {{classId}}) vắng hoặc vào muộn, nhưng người nhắn chưa được xác nhận là giáo viên nên {{me}} chưa nhắn em. {{You}} trả lời tên em đó ("{{name}}") nếu đúng thì {{me}} nhắn nhé.

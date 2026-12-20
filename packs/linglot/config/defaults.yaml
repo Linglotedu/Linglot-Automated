@@ -106,7 +106,13 @@ reminders:
     soonBeforeMin: "BS-1 (§4, §6): trước giờ học 30 phút, nhóm chính"
 
 late-students:
-  _source: {}
+  startsBeforeMin: 15
+  silenceMin: 10
+  maxAgeMin: 20
+  _source:
+    startsBeforeMin: "BS-1 (§12): giáo viên báo vắng, muộn khi vào ca dạy"
+    silenceMin: "BS-1 (§12): 10 phút không ai trả lời thì báo nhóm giáo viên"
+    maxAgeMin: "Thiết kế: thà bỏ một tin còn hơn gửi muộn hay gửi hai lần"
 
 submissions:
   burstMinutes: 2
