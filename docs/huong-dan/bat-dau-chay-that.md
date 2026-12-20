@@ -94,7 +94,7 @@ Tuần đầu Vinh chỉ soạn nháp: không gửi gì cho gia đình hay thầ
 |---|---|
 | Phòng điều khiển, Sổ nhóm Zalo, Bảo trì tự động, Ghi nhớ của Vinh, Sổ việc chưa làm đúng quy chế | **tự động** (chỉ nhắn ban quản lý, đã như vậy từ khi cài) |
 | Lịch học các lớp, Nhân viên và chuyên môn | **tự động** (bước 2) |
-| Báo cáo tháng | **tắt** (mới cài là tự động: cô bấm **tắt**) |
+| Báo cáo tháng | **tắt** (mới cài đã tắt; máy nào trước đây đã bật thì cô bấm **tắt**) |
 | Mọi tính năng còn lại | **nháp** (như khi mới cài) |
 
 Mỗi ngày cô mở trang **Tính năng**, bấm dòng "… bản nháp" dưới từng tính năng và đọc những gì Vinh *sẽ* gửi: đúng giờ chưa, đúng nhóm chưa, lời có ổn không. Tri so các bản nháp với việc thầy cô đã thật sự làm trong tuần. Thấy câu nào sai, cô nhắn Tri.

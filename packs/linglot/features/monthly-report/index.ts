@@ -29,7 +29,7 @@ export const monthlyReport = defineFeature({
     en: "On the 1st at 08:00 the control group gets last month's report (Điều 17, 18): per GV the lessons held and cancelled, late items (confirmed and pending), grading approved, test cycles, students followed, parent messages still waiting; then the centre's totals and the percentage of the AI limit used. Only recorded facts, never an amount of money. “Đạt đầu ra” is not counted yet. The management can also ask: “monthly report for November”.",
   },
   source: ["Điều 17", "Điều 18"],
-  defaultMode: "auto",
+  defaultMode: "off", // BS-1: not part of the operating requirements; switched on only when asked
   managementOnly: true,
   settings: {
     schema: monthlyReportSettingsSchema,

@@ -94,7 +94,7 @@ In the first week Vinh only drafts: nothing goes to families or teachers, but he
 |---|---|
 | Control room, Group registry, Automatic maintenance, Vinh's notes, Lapses ledger | **automatic** (they write only to the management; so since the install) |
 | Class timetables, Staff and heads of level | **automatic** (step 2) |
-| Monthly report | **off** (it installs as automatic: press **off**) |
+| Monthly report | **off** (it installs switched off; where it was on before, press **off**) |
 | Every other feature | **drafts** (as installed) |
 
 Each day open the **Features** page, press the "… drafts" line under each feature and read what Vinh *would* send: at the right time, to the right group, in good words. Tri compares the drafts with what the teachers really did that week. Tell Tri about any wrong line.
