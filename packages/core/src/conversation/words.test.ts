@@ -44,12 +44,17 @@ describe("a claim no tool kept", () => {
       expect(unkeptClaim(t, did("control.status", false)), t).toBeDefined();
       expect(unkeptClaim(t, did("notebook.note")), t).toBeUndefined();
     }
+    for (const t of ["Em nhớ rồi ạ.", "Vâng, em ghi nhớ nhé cô."]) {
+      for (const none of [[], did("control.broadcast"), did("notebook.remember", false)]) expect(unkeptClaim(t, none), t).toBeDefined();
+      for (const tool of ["note", "adjust", "remember", "learn"]) expect(unkeptClaim(t, did(`notebook.${tool}`)), t).toBeUndefined();
+    }
+    for (const tool of ["note", "adjust", "remember", "learn"]) expect(unkeptClaim("Em ghi lại rồi.", did(`notebook.${tool}`)), tool).toBeUndefined();
     expect(unkeptClaim("Dạ để em kiểm tra rồi báo lại cô ạ.", [])).toBeDefined();
     expect(unkeptClaim("Em đã báo cô phụ trách rồi ạ.", [])).toBeDefined();
     expect(unkeptClaim("Em đã chuyển câu hỏi cho ban quản lý rồi ạ.", [])).toBeDefined();
   });
   it("is not seen in an ordinary question or answer", () => {
-    for (const t of ["Cho em hỏi cô một câu: lớp này học thứ mấy?", "Chấm thử thôi nên em không ghi điểm vào đâu cả.", "Cô ghi giúp em giờ học nhé.", "Em xem rồi, câu 3 sai cô ạ.", "Can I ask you which class?"]) expect(unkeptClaim(t, []), t).toBeUndefined();
+    for (const t of ["Cho em hỏi cô một câu: lớp này học thứ mấy?", "Chấm thử thôi nên em không ghi điểm vào đâu cả.", "Cô ghi giúp em giờ học nhé.", "Em xem rồi, câu 3 sai cô ạ.", "Em sẽ nhờ cô Mai gửi giúp.", "Bài này nhớ làm trước thứ 7 nhé.", "Can I ask you which class?"]) expect(unkeptClaim(t, []), t).toBeUndefined();
   });
 });
 

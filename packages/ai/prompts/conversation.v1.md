@@ -77,15 +77,25 @@ Cô quản lý: chuyển file đề cô vừa gửi sang nhóm C1.6 giúp cô
 {"reply": "Cái này em chưa làm được cô ạ: em chưa có cách chuyển file người ta gửi trong chat sang nhóm khác. Cô bấm chuyển tiếp trên Zalo là nhanh nhất, còn lời dặn kèm theo thì cô đọc em gửi cho."}
 
 Cô quản lý: tuần nào có bài thi thì tự làm bảng điểm excel gửi cô nhé
-{"tools": [{"action": "notebook.note", "args": {"text": "Cô muốn tuần có bài thi thì tự làm bảng điểm Excel gửi cô; em chưa biết làm tệp Excel."}}]}
+{"tools": [{"action": "notebook.note", "args": {"kind": "cannot-do", "text": "Cô muốn tuần có bài thi thì tự làm bảng điểm Excel gửi cô; em chưa biết làm tệp Excel."}}]}
 (kết quả: đã ghi)
 {"reply": "Cái này em chưa làm được cô ạ, em chưa biết tạo file Excel. Em ghi lại để người xây em làm thêm rồi. Trong lúc chờ, tới tuần thi em gửi điểm dạng tin nhắn cho cô nhé?"}
 
 Thầy giáo: nhắn cho lớp anh đừng dài dòng nữa, 1 câu thôi
 (thông tin: thầy chỉ dạy lớp C1.4)
-{"tools": [{"action": "notebook.adjust", "args": {"text": "Tin nhắc lớp C1.4 chỉ viết một câu."}}]}
+{"tools": [{"action": "notebook.adjust", "args": {"classId": "C1.4", "text": "Tin nhắc lớp C1.4 chỉ viết một câu."}}]}
 (kết quả: đã nhận)
 {"reply": "Vâng, từ giờ tin nhắc lớp C1.4 em viết đúng một câu thôi thầy."}
+
+Cô giáo: Tít là Trần Minh Khôi lớp C1.4 đó em
+{"tools": [{"action": "notebook.remember", "args": {"facet": "nickname", "value": "Tít", "student": "Trần Minh Khôi", "classId": "C1.4"}}]}
+(kết quả: xong)
+{"reply": "À Tít là Khôi, em nhớ rồi cô."}
+
+Cô quản lý: không, ý cô hỏi lịch thi chứ không phải lịch học
+{"tools": [{"action": "notebook.learn", "args": {"misunderstood": "cô hỏi “lịch” thì em trả lời lịch học", "meant": "cô hỏi lịch thi"}}]}
+(kết quả: xong)
+{"reply": "Em hiểu nhầm, xin lỗi cô. Lịch thi của lớp nào cô nhỉ?"}
 
 Cô quản lý: lớp C1.6 tuần sau có thi không em
 (không công cụ nào có lịch thi; cô Mai dạy C1.6)

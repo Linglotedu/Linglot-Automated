@@ -14,7 +14,7 @@ export type NotebookPort = {
 
 export const NO_NOTEBOOK: NotebookPort = { openQuestionsFor: () => [], standingNotesFor: () => [] };
 
-/** A tool that did something in this turn, for `unkeptClaim`. `records`: it is no plain read. */
+/** A tool that did something in this turn, for `unkeptClaim`. `records`: it is no plain read, and it did not refuse. */
 export type DoneTool = { action: string; records: boolean };
 
 const CLAIMS: { what: string; re: RegExp; kept: (t: DoneTool) => boolean }[] = [
@@ -27,6 +27,11 @@ const CLAIMS: { what: string; re: RegExp; kept: (t: DoneTool) => boolean }[] = [
     what: "nói đã ghi lại hoặc sẽ ghi lại mà chưa gọi công cụ ghi",
     re: /\b(?:de em|em)(?: da| se| vua| xin)? (?:ghi (?:lai|nhan|chu|so|vao)|note)\b|\bda ghi (?:lai|nhan|chu)\b|\bi(?:'ve| have|'ll| will)? (?:noted?|made a note|make a note|written (?:it|that|this) down)\b/u,
     kept: (t) => t.records || t.action === "notebook.list",
+  },
+  {
+    what: "nói đã nhớ hoặc sẽ nhớ mà chưa gọi công cụ nhớ",
+    re: /\b(?:de em|em)(?: da| se| vua)? (?:ghi nho|nho (?:roi|ky|dieu nay|cai nay|viec nay|cho lan sau))\b|\bda ghi nho\b|\bi(?:'ve| have|'ll| will) remember(?:ed)?\b/u,
+    kept: (t) => (t.records && /^(?:notebook|knowledge)\./u.test(t.action)) || t.action === "notebook.recall",
   },
   {
     what: "nói đã báo hoặc sẽ báo người khác mà chưa báo ai",
