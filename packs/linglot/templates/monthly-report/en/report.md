@@ -1,4 +1,4 @@
-Report for {{month}} ({{from}} to {{to}}{{#if partial}}, up to now{{/if}}), under Điều 17 and 18. I list only what was recorded; there is no amount of money in this report.
+Report for {{month}} ({{from}} to {{to}}{{#if partial}}, up to now{{/if}}), (Điều 17) and 18. I list only what was recorded; there is no amount of money in this report.
 {{#each gvs}}
 GV{{#if name}} {{name}}{{/if}}{{#if classes}}, class {{classes}}{{/if}}:
 - Lessons: {{held}} held, {{cancelled}} cancelled.
