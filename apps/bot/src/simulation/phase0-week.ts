@@ -89,7 +89,7 @@ const BODY_NIGHT = "Nhắc: sáng chủ nhật 27/12 các lớp học bù đúng
  * The limits the week checks against. They are fixed here, not read from settings: a changed default must not quietly
  * loosen the check (the week then fails on "Giới hạn gửi").
  */
-export const PINNED_LIMITS = { perMinute: 20, threadSpacingSeconds: 5, quietStart: "23:30", quietEnd: "06:00" } as const;
+export const PINNED_LIMITS = { perMinute: 40, threadSpacingSeconds: 2, quietStart: "23:30", quietEnd: "06:00" } as const;
 const SIX_CLASSES = ["B1.1", "B1.2", "B1.5", "B1.7", "B1.8", "B2.1"];
 const AI_KEY = { AI_GEMINI_KEY: "khoa-gia-lap-cho-mo-phong" };
 

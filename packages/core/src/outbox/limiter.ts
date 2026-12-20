@@ -2,13 +2,16 @@ import type { Db } from "../db/database.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import { inQuietHours, vnDate, vnParts } from "../time/vn-time.js";
 import type { OutboxPurpose } from "./outbox.js";
-import type { OutboxSettings } from "./settings.js";
+import { REPLY_GAP_MS, type OutboxSettings } from "./settings.js";
 
 export type Audience = "family" | "staff" | "control";
 export type LimitVerdict = { ok: true } | { ok: false; retryAt: Date; reason: string };
 
 const MINUTE_MS = 60_000;
 const KEEP_DAYS = 3;
+
+/** A reply (priority 0 or 1) in a staff, control or test thread: the per-thread limits do not hold it. */
+export const isConversation = (audience: Audience, purpose: OutboxPurpose, priority: number): boolean => audience !== "family" && purpose === "message" && priority <= 1;
 
 /** First instant after `from` at which Vietnam reads `hm` (HH:mm). */
 function nextVnClock(from: Date, hm: string): Date {
@@ -54,10 +57,12 @@ export class Limiter {
       this.windowBlock(shared, undefined, t - MINUTE_MS, s.globalPerMinute, MINUTE_MS, "global per-minute limit", block);
       if (this.count(shared, undefined, dayStart) >= s.globalPerDay) block(nextMidnight, "global daily limit");
       if (purpose === "return" && this.count(["return"], undefined, dayStart) >= s.returnsPerDay) block(nextMidnight, "return daily limit");
-      const spacing = s.threadSpacingSeconds * 1000;
+      // A reply to a person who is talking to the account in an internal thread only waits for the one before it.
+      const conversing = isConversation(audience, purpose, priority);
+      const spacing = conversing ? Math.min(REPLY_GAP_MS, s.threadSpacingSeconds * 1000) : s.threadSpacingSeconds * 1000;
       const recent = this.sendTimes(shared, threadId, t - spacing);
       if (recent.length > 0) block(new Date(recent[recent.length - 1]! + spacing), "thread spacing");
-      this.windowBlock(shared, threadId, t - 10 * MINUTE_MS, s.threadPer10Minutes, 10 * MINUTE_MS, "thread 10-minute limit", block);
+      if (!conversing) this.windowBlock(shared, threadId, t - 10 * MINUTE_MS, s.threadPer10Minutes, 10 * MINUTE_MS, "thread 10-minute limit", block);
     }
 
     if (blocks.length === 0) return { ok: true };

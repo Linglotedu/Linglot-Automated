@@ -3,9 +3,9 @@ import type { Db } from "../db/database.js";
 import { SettingsRegistry, zTime, type FieldMeta } from "../settings/settings.js";
 
 export const outboxSettingsSchema = z.object({
-  globalPerMinute: z.number().int().min(1).max(30),
-  globalPerDay: z.number().int().min(1).max(2000),
-  threadSpacingSeconds: z.number().min(3).max(60),
+  globalPerMinute: z.number().int().min(1).max(60),
+  globalPerDay: z.number().int().min(1).max(5000),
+  threadSpacingSeconds: z.number().min(1).max(60),
   threadPer10Minutes: z.number().int().min(1),
   quietStart: zTime,
   quietEnd: zTime,
@@ -34,18 +34,24 @@ export const outboxSettingsSchema = z.object({
   .refine((s) => s.broadcastGapMinSeconds <= s.broadcastGapMaxSeconds, { message: "broadcast gap min must not be above max", path: ["broadcastGapMinSeconds"] })
   .refine((s) => s.quietStart !== s.quietEnd, { message: "quiet hours must start and end at different times", path: ["quietEnd"] });
 
+/**
+ * The wait before a reply to someone who is talking to the account, and the gap between two such replies in one thread
+ * (staff, control and test groups, direct messages to staff): the per-thread limits never hold a conversation there.
+ */
+export const REPLY_GAP_MS = 1_000;
+
 export type OutboxSettings = z.infer<typeof outboxSettingsSchema>;
 
 export const OUTBOX_SETTINGS_DEFAULTS: OutboxSettings = {
-  globalPerMinute: 20,
-  globalPerDay: 1500,
-  threadSpacingSeconds: 5,
-  threadPer10Minutes: 10,
+  globalPerMinute: 40,
+  globalPerDay: 3000,
+  threadSpacingSeconds: 2,
+  threadPer10Minutes: 40,
   quietStart: "23:30",
   quietEnd: "06:00",
   quietExemptMinutes: 10,
   jitterMinSeconds: 1,
-  jitterMaxSeconds: 4,
+  jitterMaxSeconds: 3,
   broadcastGapMinSeconds: 15,
   broadcastGapMaxSeconds: 40,
   broadcastConfirmAboveGroups: 5,
