@@ -1,1 +1,0 @@
-Tuần sau (từ {{from}} đến {{to}}) lớp {{classId}} có bài bổ trợ không ạ? {{You}} gửi cho {{me}} chữ, ảnh hoặc tệp bài bổ trợ trước {{draftAt}}, hoặc trả lời "không có". Nếu {{you}} dạy hai lớp, ghi tên lớp trước nội dung, ví dụ "{{classId}}: …".

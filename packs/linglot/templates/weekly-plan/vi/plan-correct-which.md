@@ -1,1 +1,0 @@
-{{You}} đang có kế hoạch tuần chờ duyệt của các lớp {{classes}}, {{me}} chưa biết chỗ sửa này của lớp nào nên chưa sửa. {{You}} gửi lại và ghi tên lớp trước nội dung, ví dụ "{{example}}: Thứ 5: Nộp bài K12 (hạn 23:59)".

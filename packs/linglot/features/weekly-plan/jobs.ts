@@ -1,12 +1,10 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
 import type { Ctx } from "./engine.js";
-import { tick } from "./tick.js";
+import { tick } from "./read.js";
 
 export const weeklyPlanJobs: JobDef[] = [
   {
-    // Every minute: the Thursday ask, the Friday reminder, the Saturday draft, the GV's corrections and the Sunday steps
-    // (post, reminders, BQL's decision, the 10:00 check). The step ledger runs each step once and skips one whose window
-    // closed, so a short catch-up is enough.
+    // Every minute: the class files whose reading is due, the new week on Sunday morning, posted pictures, open questions.
     id: "tick",
     schedule: () => ({ cron: "* * * * *" }),
     catchUpMinutes: 2,

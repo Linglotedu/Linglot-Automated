@@ -101,3 +101,26 @@ describe("WeekStore", () => {
     expect(() => weeks.addAssignment({ classId: "B2.2", isoWeek: "2026-W52", kind: "essay" as never, title: "x", dueAt: new Date(0) })).toThrow(/kind/);
   });
 });
+
+describe("WeekStore.replaceAssignments", () => {
+  it("keeps the ids of what stays, also when its day or title changed, and drops the rest", () => {
+    const t = domainDb();
+    try {
+      const weeks = new WeekStore({ db: t.db, clock: t.clock, emit: t.emit });
+      const due = (d: number) => vnDate(2026, 12, d, 23, 59);
+      const ids = () => new Map(weeks.assignments("B1.9", "2026-W52").map((a) => [a.title, a.id]));
+      expect(weeks.replaceAssignments("B1.9", "2026-W52", [{ kind: "workbook", title: "Workbook 12", dueAt: due(24) }, { kind: "k12", title: "TAK12", dueAt: due(25) }, { kind: "workbook_fix", title: "Vở chữa Workbook", dueAt: due(21) }], "weekly-plan")).toBe(true);
+      const before = ids();
+      const same = [{ kind: "workbook" as const, title: "Workbook 13", dueAt: due(23) }, { kind: "k12" as const, title: "TAK12", dueAt: due(25) }, { kind: "k12" as const, title: "TAK12", dueAt: due(26) }];
+      expect(weeks.replaceAssignments("B1.9", "2026-W52", same, "weekly-plan")).toBe(true);
+      const list = weeks.assignments("B1.9", "2026-W52");
+      expect(list.map((a) => [a.kind, a.title, a.dueAt])).toEqual([["workbook", "Workbook 13", due(23)], ["k12", "TAK12", due(25)], ["k12", "TAK12", due(26)]]);
+      expect(list[0]?.id).toBe(before.get("Workbook 12"));
+      expect(list[1]?.id).toBe(before.get("TAK12"));
+      expect(weeks.replaceAssignments("B1.9", "2026-W52", same, "weekly-plan")).toBe(false);
+      expect(t.emitted.filter((e) => e.name === "assignment.created")).toHaveLength(4);
+    } finally {
+      t.close();
+    }
+  });
+});

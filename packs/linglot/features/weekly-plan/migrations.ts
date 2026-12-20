@@ -82,4 +82,39 @@ ALTER TABLE f_weekly_plan_rounds ADD COLUMN approved_json TEXT;
 ALTER TABLE f_weekly_plan_rounds ADD COLUMN asked_at TEXT;
 `,
   },
+  {
+    owner: "weekly-plan",
+    id: "004_file",
+    sql: `
+-- The plan of a class's week as it was last followed: days_json is its days ([{date, text, lessons, work}]), hash their content.
+-- pending: the hash of a reading with an unusual change, followed only when the next reading still shows it.
+CREATE TABLE f_weekly_plan_file (
+  class_id   TEXT NOT NULL,
+  monday     TEXT NOT NULL,
+  hash       TEXT NOT NULL,
+  days_json  TEXT NOT NULL,
+  pending    TEXT,
+  applied_at TEXT NOT NULL,
+  PRIMARY KEY (class_id, monday)
+);
+-- Work the rules could not read in a cell, as the AI read it: once per wording. tries: failed attempts (it is left after three).
+CREATE TABLE f_weekly_plan_cells (
+  words     TEXT PRIMARY KEY,
+  work_json TEXT,
+  tries     INTEGER NOT NULL DEFAULT 0,
+  at        TEXT NOT NULL
+);
+-- Pictures staff posted in the main group on the weekend, until one is the week's plan. state: new, plan, other or failed.
+CREATE TABLE f_weekly_plan_pictures (
+  msg_id           TEXT PRIMARY KEY,
+  class_id         TEXT NOT NULL,
+  monday           TEXT NOT NULL,
+  sender_id        TEXT NOT NULL,
+  attachments_json TEXT NOT NULL,
+  state            TEXT NOT NULL,
+  at               TEXT NOT NULL
+);
+CREATE INDEX f_weekly_plan_pictures_week ON f_weekly_plan_pictures (class_id, monday, state);
+`,
+  },
 ];
