@@ -12,6 +12,6 @@ describe("the Phase 1 weeks (short form)", () => {
       expect(summaryPhase1Vi(report)).toMatch(/Kết quả: ĐẠT/);
     },
     // About two and a half minutes alone on Windows.
-    480_000,
+    900_000,
   );
 });

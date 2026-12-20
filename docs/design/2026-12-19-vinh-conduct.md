@@ -27,7 +27,7 @@ side). New actions fall into the table with no extra wiring.
 |---|---|---|---|---|
 | admin, BQL | run | run | run | **private**: carried out; details by DM |
 | chuyên môn, GV, TA, other staff | read-only (any reach) or up to class → run; others → **redirect** | run | run; a multi/system change → redirect | read → private; others → redirect (discreet) |
-| parent, student, unknown | silent | refuse | refuse | silent; **family tools** run (below) |
+| parent, student, unknown | silent; `outsider` actions run | refuse | refuse | silent; **family tools** run (below) |
 
 **The family layer** (Phase 2, scenarios §11.1, §11.4). Only in a group whose kind and class a person confirmed (M23):
 
@@ -47,6 +47,16 @@ tools that run for them where they write. Staff keep their own row for family to
 Ceilings for staff (the most they may ask for at all): chuyên môn up to multi, GV and TA up to class, other staff
 read only. Above it: refuse in internal places, silent in family places. The action's own `permission` is still
 checked by the command bus; the table never grants more.
+
+**Someone without any role** (no row in the role table):
+
+- by direct message, or in a group nobody confirmed, is an outsider: friendly, says he is the centre's automated assistant,
+  knows nothing of classes, students or the centre's inside. Anything real is passed on with `outsider.passOn` (their words go
+  to the control group), and only then does he say so. At most `conversation.outsiderPerHour` (5) answers an hour; a link with
+  no question is left alone;
+- in the control, test or a confirmed staff group is there because the management added them: he talks normally and says
+  honestly what works, but without memories of people, figures or tools; asked for those, he says cô Hà or Trí gives the role
+  first.
 
 Verdicts:
 

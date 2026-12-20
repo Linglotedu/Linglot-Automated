@@ -30,7 +30,7 @@ const CLAIMS: { what: string; re: RegExp; kept: (t: DoneTool) => boolean }[] = [
   },
   {
     what: "nói đã báo hoặc sẽ báo người khác mà chưa báo ai",
-    re: /\b(?:de em|em (?:da|se|vua)) (?:bao|chuyen loi)(?: lai)?(?: cho)? (?:co|thay|giao vien|ban quan ly|quan ly|nguoi|anh|chi) (?:\p{L}+ )?(?:phu trach|quan ly|tri|ha|hien|giao vien|biet)\b/u,
+    re: /\b(?:de em|em (?:da|se|vua)) (?:bao|chuyen loi)(?: lai)?(?: cho)? (?:co|thay|giao vien|ban quan ly|quan ly|nguoi|anh|chi) (?:\p{L}+ )?(?:phu trach|quan ly|tri|ha|hien|giao vien|biet)\b|\b(?:de em|em (?:da|se|vua)) (?:bao|chuyen)(?: \p{L}+){0,4}? (?:trung tam|ban quan ly|quan ly|bo phan)\b/u,
     kept: (t) => t.records,
   },
   {

@@ -39,6 +39,7 @@ export type ActionSummary = {
   family?: "read" | "notice";
   classWide?: boolean;
   quietInThread?: boolean;
+  outsider?: boolean;
 };
 
 export function actorOf(r: Requester): string {

@@ -39,7 +39,7 @@ export type TurnReply = z.infer<typeof turnReplySchema>;
 
 export type FamilyCheckInput = {
   reply: string;
-  /** What the tools returned as data, merged; undefined when no tool answered. */
+  /** What the tools returned as data, merged; undefined when none returned any. */
   facts: Record<string, unknown> | undefined;
   /** The tools' own plain answers. */
   said: string;
@@ -252,7 +252,7 @@ export class Conversation {
     const data = done.map((r) => r.data).filter((x): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x));
     return this.d.familyCheck?.({
       reply: text,
-      facts: done.length === 0 ? undefined : (Object.assign({}, ...data) as Record<string, unknown>),
+      facts: data.length === 0 ? undefined : (Object.assign({}, ...data) as Record<string, unknown>),
       said: done.map((r) => r.text).join("\n"),
       heard: [i.text, i.quoted ?? "", ...i.history.map((l) => l.text)].join("\n"),
       self: i.self,
@@ -317,7 +317,7 @@ export class Conversation {
       if (typeof v !== "string") continue;
       args[field] = unquote(v);
       // A family's notice carries their own words: what the model shortened or rephrased is replaced by the message itself.
-      if (tool.info.family === "notice" && !isVerbatim(v, heard)) args[field] = i.text.normalize("NFC").trim();
+      if ((tool.info.family === "notice" || tool.info.bookkeeping === true) && !isVerbatim(v, heard)) args[field] = i.text.normalize("NFC").trim();
     }
     if (!runsAtOnce(tool)) {
       const seen = this.corpus(i, results).seen;

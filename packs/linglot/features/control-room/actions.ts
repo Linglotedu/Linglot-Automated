@@ -107,6 +107,46 @@ export const refuseAction = defineAction({
   run: (actx) => Promise.resolve(answer(actx, REFUSAL)),
 });
 
+/**
+ * Someone nobody knows writes by direct message about something real (a course, a fee, a child): their words go to the
+ * control group and, as an alert, to whoever reads those. Vinh may then say he passed them on.
+ */
+export const passOnAction = defineAction({
+  id: "outsider.passOn",
+  feature: FEATURE_ID,
+  outsider: true,
+  bookkeeping: true,
+  reach: "thread",
+  permission: ["everyone"],
+  hiddenFromHelp: true,
+  noConfirm: true,
+  description: {
+    vi: "Chuyển lời người ngoài nhắn riêng tới ban quản lý trong nhóm điều hành. text: lời của họ, nguyên văn. Dùng khi họ hỏi việc thật (khoá học, học phí, lịch, chuyện một bạn học viên).",
+    en: "Passes an outsider's direct message on to the management in the control group. text: their words, word for word. For anything real they ask (a course, a fee, a timetable, a student).",
+  },
+  verbatim: ["text"],
+  args: z.object({ text: z.string().min(1).max(1000), nonce }),
+  idempotencyKey: (a) => a.nonce,
+  run(actx, a) {
+    const ctx = needCtx(actx);
+    const r = actx.requester;
+    const control = ctx.pack.pinned().controlGroupId;
+    if (r.kind !== "person" || r.threadId !== r.zaloId || ctx.directory.rolesOf(r.zaloId).length > 0) return Promise.resolve({});
+    const name = (ctx.db.prepare("SELECT sender_name FROM messages WHERE sender_id = ? AND sender_name <> '' ORDER BY at DESC LIMIT 1").get(r.zaloId) as { sender_name: string } | undefined)?.sender_name ?? "";
+    ctx.pack.notices.add({ kind: "lead", threadId: r.threadId, senderId: r.zaloId, text: a.text, at: ctx.clock.now() });
+    const told: Bi = {
+      vi: `Có người ngoài nhắn riêng cho {{me}}${name ? ` (tên Zalo: ${name})` : ""}:\n“${a.text}”\n{{Me}} nói đã chuyển lời; ai tư vấn được thì nhắn lại giúp {{me}} nhé.`,
+      en: `Someone outside the centre wrote to me${name ? ` (Zalo name: ${name})` : ""}:\n“${a.text}”\nI said I passed it on; please get back to them.`,
+    };
+    if (control !== undefined && actx.mode !== "shadow") actx.send({ threadId: control, threadKind: "group", ...biText(told) });
+    else {
+      // No control group yet, or a trial that only drafts: the alert still reaches a person.
+      ctx.pack.alert({ level: "warn", key: `outsider:${r.zaloId}`, titleVi: "Có người ngoài nhắn riêng", detailVi: `${name || "Một người"}: “${a.text}”. Nhờ anh chị nhắn lại.`, titleEn: "Someone outside the centre wrote", detailEn: `${name || "A person"}: “${a.text}”. Please get back to them.` });
+    }
+    return Promise.resolve(biMessage({ vi: "Dạ em đã chuyển lời cho ban quản lý của trung tâm rồi ạ, sẽ có người nhắn lại.", en: "I have passed your message on to the centre's management; someone will get back to you." }));
+  },
+});
+
 export const cancelHeldAction = defineAction({
   id: "control.cancelHeld",
   reach: "system",
@@ -300,6 +340,6 @@ export const resumeSendAction = defineAction({
 });
 
 export const controlRoomActions = [
-  statusAction, sentTodayAction, aiSpendAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, cancelHeldAction, stopSendingAction, resumeSendingAction,
+  statusAction, sentTodayAction, aiSpendAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, passOnAction, cancelHeldAction, stopSendingAction, resumeSendingAction,
   resumeSendAction,
 ];

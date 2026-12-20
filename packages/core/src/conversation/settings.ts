@@ -9,15 +9,18 @@ export const conversationSettingsSchema = z.object({
   staffPerHour: z.number().int().min(5).max(500),
   /** Most answers an hour in one family thread. */
   familyPerHour: z.number().int().min(1).max(200),
+  /** Most answers an hour to someone with no role who writes by direct message. */
+  outsiderPerHour: z.number().int().min(0).max(60),
 });
 export type ConversationSettings = z.infer<typeof conversationSettingsSchema>;
-export const CONVERSATION_DEFAULTS: ConversationSettings = { staffPerHour: 60, familyPerHour: 30 };
+export const CONVERSATION_DEFAULTS: ConversationSettings = { staffPerHour: 60, familyPerHour: 30, outsiderPerHour: 5 };
 
 export function registerConversationSettings(registry: SettingsRegistry): void {
   registry.register(CONVERSATION_SCOPE, conversationSettingsSchema, CONVERSATION_DEFAULTS, {
     fields: {
       staffPerHour: { labelVi: "Số câu Vinh trả lời nhiều nhất trong một giờ ở một nhóm nhân viên hoặc tin riêng (chạm mức thì Vinh nói rõ)", labelEn: "Most answers per hour in one staff chat or direct message (Vinh says so when it is reached)", edit: "page" },
       familyPerHour: { labelVi: "Số câu Vinh trả lời nhiều nhất trong một giờ ở một nhóm phụ huynh, học viên", labelEn: "Most answers per hour in one family group", edit: "page" },
+      outsiderPerHour: { labelVi: "Số câu Vinh trả lời nhiều nhất trong một giờ cho một người lạ nhắn riêng (0: không trả lời)", labelEn: "Most answers per hour to a stranger's direct messages (0: no answer)", edit: "page" },
     },
   });
 }

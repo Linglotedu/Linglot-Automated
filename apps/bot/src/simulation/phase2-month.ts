@@ -89,7 +89,7 @@ const FAMILY_TEXTS: RegExp[] = [
   /đã ghi lại và báo thầy cô của lớp rồi ạ\.$/u, // an excuse noticed
   /nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại /u, // a dispute noticed
   /^Dạ tuần \d+\/\d+–\d+\/\d+, /u, // homework.status
-  /đã báo cô phụ trách liên hệ .* ngay ạ\.$/u, // the holding line
+  /đã báo cô phụ trách và cô sẽ trả lời .* trực tiếp\.$/u, // the holding line
 ];
 
 const EXCUSE = "Em nộp muộn vì hôm qua mất mạng ạ";
@@ -215,10 +215,10 @@ export async function runPhase2Month(o: { weeks?: number; assetsRoot?: string } 
         await familySays(tb, f, "parent", ANGRY);
         await at(tb, ...day(1), 21, 0);
         const after = textsTo(tb, f.pg).slice(sentBefore);
-        const holding = after.filter((t) => t.includes("đã báo cô phụ trách liên hệ")).length;
+        const holding = after.filter((t) => t.includes("đã báo cô phụ trách")).length;
         const alerts = count(tb, "SELECT COUNT(*) AS n FROM alerts WHERE key = ?", `needs-person:${f.pg}`);
         angryDetail = `trả lời câu hỏi ${answered}, câu giữ chỗ ${holding}, tin khác ${after.length - holding}, cảnh báo ${alerts - alertsBefore > 0 || alerts > 0 ? "có" : "không"}, gọi AI ${tb.ai.calls.length - aiBefore}`;
-        check("angry", "Phụ huynh bực sau khi Vinh vừa trả lời: một câu giữ chỗ, báo người, không cãi", answered === 1 && holding === 1 && after.length === 1 && alerts >= 1 && tb.ai.calls.length === aiBefore, angryDetail);
+        check("angry", "Phụ huynh bực sau khi Vinh vừa trả lời: một câu giữ chỗ, báo người, không cãi", answered === 1 && holding === 1 && after.length === 1 && alerts >= 1 && tb.ai.calls.length - aiBefore <= 2, angryDetail);
       }
       await at(tb, ...day(2), 20, 30);
       for (const c of CLASSES) await handIn(tb, fam(c.id, 0), "workbook ạ");

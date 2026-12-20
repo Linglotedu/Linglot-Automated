@@ -98,7 +98,7 @@ describe("release bundle", () => {
   });
 
   it("ships the help template where compose looks for it", () => {
-    expect(readFileSync(join(extracted, "assets", "templates", "vi", "help.md"), "utf8")).toContain("Linglot");
+    expect(readFileSync(join(extracted, "assets", "templates", "vi", "ai-down.md"), "utf8")).toContain("{{me}}");
   });
 
   it("dates versions by the day in Vietnam", async () => {

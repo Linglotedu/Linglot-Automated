@@ -6,7 +6,7 @@ import type { CommandBus } from "../commands/bus.js";
 import type { FuzzyThresholds, IntentInfo, IntentResolver, IntentSuggestion } from "../commands/intent.js";
 import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
-import { FAMILY_SHEET } from "../conversation/capabilities.js";
+import { FAMILY_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
 import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
@@ -66,8 +66,8 @@ export type PipelineDeps = {
   conversation?: Pick<Conversation, "turn" | "enabled">;
   /** What the conversation reads about an action: the bus's `info` and the rule resolver's `info`. */
   describe?: { action(id: string): ActionInfo | undefined; intent(id: string): IntentInfo | undefined };
-  /** The truthful sheet of what works now (conversation/capabilities.ts), for staff and management. */
-  capabilities?: () => string;
+  /** The truthful sheet of what works now (conversation/capabilities.ts); its live state only for someone with a role. */
+  capabilities?: (o: { state: boolean }) => string;
   /** What he keeps between conversations (conversation/notebook.ts). Default: nothing. */
   notebook?: NotebookPort;
   /** Photos of messages, downloaded once (media/store.ts). Without it photos are only mentioned. */
@@ -136,6 +136,12 @@ function callsByName(text: string, name: string): boolean {
   return rest.trim() === "" || /^\s*[,!:?]/u.test(rest) || /^\s+(oi|a|giup|cho|gui|nhan|xem|check|cham|co the|em|can|please)\b/u.test(rest);
 }
 
+/** A question or a call for help (folded). */
+const ASKS = /\?|\b(?:sao|the nao|giup|cach nao|nhu nao|hoi|help|how)\b/u;
+
+/** An advert: a stranger's message with a link and no question is left alone. */
+const LINK = /(https?:\/\/|www\.)/iu;
+
 /** Two commands this close are a tie: both are offered, nothing is asked. */
 const TIE = 0.06;
 const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
@@ -156,6 +162,11 @@ type Asked = {
   names: string[]; persona: PersonaSettings; group: GroupRecord | null; rank: Rank; facts: PlaceFacts;
   /** The account may speak in this thread (`pipeline.replyKinds`, with the family switch). */
   voiced: boolean;
+  /**
+   * Someone without any role: an `outsider` (a direct message, or a group nobody confirmed) hears nothing of the centre; a
+   * `guest` (a member of the control, test or a confirmed staff group) talks normally, without memories, figures or tools.
+   */
+  stranger?: "outsider" | "guest";
   /** Surely for the account ("Vinh ơi …", a tag, a DM): a failure is said, never left in silence. */
   called: boolean;
   lang: "vi" | "en";
@@ -341,6 +352,9 @@ export class Pipeline {
     const facts: PlaceFacts = { mapped, ownClass: mapped && this.d.directory.rolesOf(e.senderId).some((r) => r.classId === group?.classId) };
     // In a family's own private or 1-1 group, a family member's untagged question is for the centre.
     const familyAsk = voiced && mapped && FAMILY_THREADS.includes(cls) && !senderIsStaff && isFamilyRank(rank);
+    const guest = cls === "control" || cls === "test" || (cls === "staff" && group?.confirmed === true);
+    const stranger = rank !== "unknown" ? undefined : guest ? ("guest" as const) : isFamilyPlace(cls) && mapped ? undefined : ("outsider" as const);
+    const outsiderDm = stranger === "outsider" && cls === "dm" && voiced && !(LINK.test(e.text ?? "") && !(e.text ?? "").includes("?"));
     const key = `${e.threadId}\u0000${e.senderId}`;
     const last = this.lastAnswer.get(e.threadId);
     const now = this.d.clock.now().getTime();
@@ -350,10 +364,11 @@ export class Pipeline {
     const waiting = internal && (this.d.notebook?.openQuestionsFor(e.threadId, e.senderId).length ?? 0) > 0;
     const continues = (internal || familyAsk) && (this.turns.has(key) || talking);
     const mode: AddressMode | undefined =
-      cls === "dm" ? (level === "addressed" ? "direct" : undefined) : tagged ? "direct" : named ? "named" : continues || waiting ? "followup" : familyAsk ? "family" : undefined;
+      cls === "dm" ? (level === "addressed" || outsiderDm ? "direct" : undefined) : tagged ? "direct" : named ? "named" : continues || waiting ? "followup" : familyAsk ? "family" : undefined;
     // Elsewhere an untagged message without the name is not for the account at all; an exact command in the control or
     // test group still runs.
     if (mode === undefined && cls !== "control" && cls !== "test") return;
+    if (stranger === "outsider" && (e.text ?? "") === "") return;
 
     const requester: Requester = { kind: "person", zaloId: e.senderId, threadId: e.threadId };
     // Actions for anyone (a polite refusal) answer only a message meant for the account, or someone it knows.
@@ -371,8 +386,8 @@ export class Pipeline {
     const lead = leadingName(e.text, me.names);
     const accountLead = lead !== undefined && lead !== foldVi(persona.name);
     const asked: Asked = {
-      e, text, cls, mode, requester, allowed, names: me.names, persona, group, rank, facts, voiced, startTyping,
-      called: mode === "direct" || (mode === "followup" && continues) || (lead !== undefined && (accountLead || callsByName(e.text ?? "", lead))),
+      e, text, cls, mode, requester, allowed, names: me.names, persona, group, rank, facts, voiced, startTyping, ...(stranger ? { stranger } : {}),
+      called: (mode === "direct" && stranger !== "outsider") || (mode === "followup" && continues) || (lead !== undefined && (accountLead || callsByName(e.text ?? "", lead))),
       lang: looksEnglish(e.text ?? "") ? "en" : "vi",
     };
     try {
@@ -435,7 +450,8 @@ export class Pipeline {
       const photo = photosOf(e).length > 0 && (this.turns.has(key) || (mode === "followup" && !isFamily));
       if (!tag && !answering && !photo) return;
     }
-    if (isFamily && mode === "family" && isSmallTalk(e.text ?? "")) return;
+    // An untagged photo in a family's thread is homework (the submissions feature's), and bare thanks ends the talk.
+    if (isFamily && mode === "family" && (photosOf(e).length > 0 || isSmallTalk(e.text ?? ""))) return;
     if (familyPlace && this.humanActive(e.threadId)) return;
 
     // A staff member writing in front of families is answered by direct message.
@@ -446,10 +462,10 @@ export class Pipeline {
       return;
     }
     const caps = conversationSettingsOf(this.d.settings);
-    const until = this.cap.fullUntil(to.id, this.d.clock.now(), isFamily ? caps.familyPerHour : caps.staffPerHour);
+    const until = this.cap.fullUntil(to.id, this.d.clock.now(), o.stranger === "outsider" ? caps.outsiderPerHour : isFamily ? caps.familyPerHour : caps.staffPerHour);
     if (until !== undefined) {
       this.d.log.warn({ threadId: to.id }, "conversation: the hourly cap of this thread is reached");
-      if (!isFamily && this.cap.tellOnce(to.id, this.d.clock.now())) {
+      if (!isFamily && o.stranger !== "outsider" && this.cap.tellOnce(to.id, this.d.clock.now())) {
         const p = vnParts(until);
         this.answerTo(o, to, this.oneLanguage(this.core("cap-reached", { time: `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}` }), o), "cap");
       }
@@ -490,7 +506,7 @@ export class Pipeline {
         if (out.said) this.familyReply(o, out.tool.summary.feature, this.oneLanguage(out.said, o));
         return;
       case "failed":
-        if (isFamily) return this.familyFailed(o, out.why);
+        if (isFamily || o.stranger === "outsider") return this.familyFailed(o, out.why);
         return this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
       case "reply": {
         if (!isFamily) {
@@ -506,8 +522,8 @@ export class Pipeline {
         return;
       }
       case "confirm": {
-        // In front of a family nothing is ever read back.
-        if (isFamily) return;
+        // In front of a family or a stranger nothing is ever read back.
+        if (isFamily || o.stranger === "outsider") return;
         if (privately && o.voiced) this.speak(o, this.core("access-private", {}));
         if (this.d.asks.openFor?.(to.id, e.senderId) === true) {
           // An approval waits for this person here: a short yes would be taken for it, so the command is typed out.
@@ -525,13 +541,14 @@ export class Pipeline {
   /** The situation of one turn, as the model reads it. Names are shown as on Zalo; ids never. */
   private async turnInput(o: Asked, mode: AddressMode, privately: boolean, recorded: () => void): Promise<TurnInput> {
     const { e, cls, rank, persona } = o;
-    const audience: ToneAudience = rank === "parent" ? "parent" : rank === "student" ? "student" : isFamilyPlace(cls) && rank === "unknown" ? "parent" : "staff";
+    const audience: ToneAudience = o.stranger === "outsider" || rank === "parent" ? "parent" : rank === "student" ? "student" : isFamilyPlace(cls) && rank === "unknown" ? "parent" : "staff";
     const family = audience !== "staff";
     const roles = this.d.directory.rolesOf(e.senderId);
     const ownClass = o.group?.classId === undefined ? ownClassOf(roles) : undefined;
     const archived = this.d.archive.recent?.(e.threadId, HISTORY_LINES + 5, new Date(this.d.clock.now().getTime() - HISTORY_MS)) ?? [];
     const history = this.memory.history(e.threadId, archived, e.msgId);
-    const photos = this.memory.photosFor(e);
+    // A family's photos are looked at only when they ask about them; otherwise they are homework on its way.
+    const photos = !family || mode === "direct" || ASKS.test(foldVi(e.text ?? "")) ? this.memory.photosFor(e) : [];
     const images: string[] = [];
     for (const ref of photos) {
       try {
@@ -552,7 +569,7 @@ export class Pipeline {
     const situation = [
       `Người nhắn: ${label(e.senderName, rank)}${classes.length > 0 ? `, phụ trách ${classes.join(", ")}` : ""}`,
       ...(title !== undefined ? [`Danh xưng đã lưu: gọi là "${title}"`] : []),
-      ...(rank === "unknown" && !family ? ["Người này chưa có vai trò trong danh sách của trung tâm: trò chuyện bình thường, nhưng không đưa thông tin lớp hay học viên; cần việc thì nhờ ban quản lý thêm vai trò"] : []),
+      ...(o.stranger === "guest" ? ["Người này ở trong nhóm nhưng chưa được cấp vai trò: trò chuyện bình thường, nói thật em làm được gì; hỏi tới thông tin lớp, học viên, số liệu hay nhờ làm việc gì thì nói một câu tự nhiên là cô Hà hoặc Trí cấp vai trò cho họ trước đã"] : []),
       ...(ownClass !== undefined ? [`Người này chỉ dạy một lớp, ${ownClass}: hỏi mà không nói lớp nào là hỏi lớp đó`] : []),
       `Nơi nhắn: ${PLACE_VI[cls]}${o.group ? `, tên nhóm "${o.group.name}"` : ""}`,
       ...(o.group?.classId !== undefined ? [`Nhóm này là của lớp ${o.group.classId}`] : []),
@@ -565,7 +582,9 @@ export class Pipeline {
     const othersSince = lastMine >= 0 && history.slice(lastMine + 1).some((l) => l.senderId !== e.senderId);
     const mustAnswer = mode === "direct" || (mode === "followup" && o.called && !family && !othersSince);
     const tools: Tool[] = o.allowed.flatMap((summary) => {
-      const info = summary.hidden === true ? undefined : this.d.describe?.action(summary.id);
+      // What is made for outsiders is theirs only; anything else left out of the help is no tool either.
+      const offered = summary.outsider === true ? o.stranger === "outsider" : summary.hidden !== true;
+      const info = !offered ? undefined : this.d.describe?.action(summary.id);
       if (!info) return [];
       const where = placeVerdict(rank, cls, summary.reach ?? "multi", summary, o.facts);
       if (where === "silent" || where === "refuse") return [];
@@ -578,8 +597,8 @@ export class Pipeline {
     return {
       text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > images.length ? { lostPhotos: photos.length - images.length } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
-      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: family ? FAMILY_SHEET : (this.d.capabilities?.() ?? ""),
-      ...(family ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass)),
+      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
+      ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass)),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && o.facts.ownClass === true,
       run: (action, args) => {
         const t = tools.find((x) => x.info.id === action);
@@ -592,7 +611,7 @@ export class Pipeline {
     };
   }
 
-  /** His notebook for this person here: never read by a turn with a family. */
+  /** His notebook for this person here: never read by a turn with a family or with someone who has no role. */
   private remembered(threadId: string, personId: string, classId: string | undefined): Pick<TurnInput, "openQuestions" | "standingNotes"> {
     const n = this.d.notebook ?? NO_NOTEBOOK;
     return { openQuestions: n.openQuestionsFor(threadId, personId), standingNotes: n.standingNotesFor({ threadId, personId, ...(classId !== undefined ? { classId } : {}) }) };
@@ -614,15 +633,15 @@ export class Pipeline {
 
   /** A family's message he could not answer: nothing is said, and a person is told (deduped per thread). */
   private familyFailed(o: Asked, why: string): void {
-    const where = o.group?.name ?? o.e.threadId;
+    const where = o.cls === "dm" ? `tin riêng của ${o.e.senderName || "người lạ"}` : (o.group?.name ?? o.e.threadId);
     this.d.log.warn({ threadId: o.e.threadId, why }, "conversation: a family message got no answer");
     this.d.events
       .emit("alert.raised", {
         level: "warn", key: `family-unanswered:${o.e.threadId}`,
         titleVi: "Vinh chưa trả lời được một tin của phụ huynh hoặc học viên",
-        detailVi: `Nhóm ${where}: phần AI bị lỗi hoặc câu trả lời chưa chắc đúng, nên Vinh im lặng. Nhờ anh chị xem và trả lời giúp.`,
+        detailVi: `${where}: phần AI bị lỗi hoặc câu trả lời chưa chắc đúng, nên Vinh im lặng. Nhờ anh chị xem và trả lời giúp.`,
         titleEn: "Vinh could not answer a parent's or student's message",
-        detailEn: `Group ${where}: the AI failed or its answer could not be checked, so Vinh said nothing. Please read it and answer.`,
+        detailEn: `${where}: the AI failed or its answer could not be checked, so Vinh said nothing. Please read it and answer.`,
       })
       .catch(() => undefined);
   }

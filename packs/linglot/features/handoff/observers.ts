@@ -1,7 +1,7 @@
 import type { IncomingEvent, Observer } from "@linglot/core";
 import { rerouteOpenCases } from "../../src/conversation/handoff.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
-import { onLead, onMessage, type Ctx } from "./engine.js";
+import { onMessage, type Ctx } from "./engine.js";
 
 export const handoffObservers: Observer[] = [
   {
@@ -21,16 +21,6 @@ export const handoffObservers: Observer[] = [
     filter: (e) => (e as LinglotEvents["class.changed"]).fields.some((f) => f === "gvId" || f === "ta"),
     handle(c, e) {
       rerouteOpenCases(c as Ctx, (e as LinglotEvents["class.changed"]).classId);
-      return Promise.resolve();
-    },
-  },
-  {
-    // lead.notice: a stranger's direct message (only while the setting `handoff.leads` is on).
-    id: "lead.notice",
-    on: "message.received",
-    filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "user" && e.fromSelf !== true,
-    handle(c, e: IncomingEvent) {
-      onLead(c as Ctx, e);
       return Promise.resolve();
     },
   },

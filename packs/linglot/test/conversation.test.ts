@@ -355,10 +355,40 @@ describe("when the AI is not there", () => {
   it("never sends other people's threads to the AI", async () => {
     const t = await start();
     await t.say(MAIN, "phu-huynh", "Vinh ơi cho hỏi mai lớp có học không");
-    await t.say(BQL, "nguoi-la", "Vinh ơi tình hình sao", DM);
     await t.flush();
     expect(t.ai.calls).toEqual([]);
     expect(t.channel.sent).toEqual([]);
+  });
+});
+
+describe("someone without a role", () => {
+  it("by direct message is an outsider: friendly, nothing of the centre, and their question really reaches the control group", async () => {
+    const t = await start();
+    t.ai.reply(hears(/hoc phi/), calls("outsider.passOn", { text: "hỏi học phí" }, "Dạ em là trợ lý tự động của Linglot, em đã chuyển câu hỏi cho ban quản lý rồi ạ."));
+    t.ai.reply(hears(/xin chao/), says("Dạ em chào mình, em là trợ lý tự động của trung tâm Linglot ạ."));
+    await t.say("nguoi-la", "nguoi-la", "Cho mình hỏi lớp IELTS học phí bao nhiêu?", { ...DM, senderName: "Minh Anh" });
+    await t.flush();
+    const system = t.ai.calls[0]!.input.system ?? "";
+    expect(system).not.toMatch(/CHƯA CÓ DỮ LIỆU LỚP|SOẠN NHÁP|control\./u);
+    expect(textsTo(t, "nguoi-la")).toEqual([expect.stringContaining("em đã chuyển câu hỏi cho ban quản lý")]);
+    expect(textsTo(t, CONTROL).at(-1)).toContain("“Cho mình hỏi lớp IELTS học phí bao nhiêu?”"); // their words, not the model's
+    await t.say("quang-cao", "quang-cao", "Xem ngay khuyến mãi tại http://spam.example", DM);
+    for (let n = 0; n < 8; n++) await t.say("nguoi-la", "nguoi-la", `xin chào ${n}`, DM);
+    await t.flush();
+    expect(textsTo(t, "quang-cao")).toEqual([]);
+    expect(textsTo(t, "nguoi-la")).toHaveLength(5); // conversation.outsiderPerHour
+  });
+
+  it("in the control group talks normally, told what works but no figures, memories or tools, and who gives a role", async () => {
+    const t = await start();
+    t.ai.reply(() => true, says("Dạ em đây, em trả lời được trong nhóm này ạ."));
+    await t.say(CONTROL, "khach", "Vinh ơi em làm được gì", { senderName: "Bạn Khách" });
+    await t.flush();
+    const input = t.ai.calls[0]!.input;
+    expect(input.text).toContain("cô Hà hoặc Trí cấp vai trò");
+    expect(input.system).toContain("ĐANG CHẠY THẬT");
+    expect(input.system).not.toMatch(/TÌNH TRẠNG LÚC NÀY|control\.|outsider\./u);
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
   });
 });
 

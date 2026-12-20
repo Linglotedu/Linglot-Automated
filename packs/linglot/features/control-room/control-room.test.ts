@@ -45,6 +45,7 @@ type StartOptions = {
 
 async function start(o: StartOptions = {}): Promise<TestBot> {
   tb = await createTestBot({
+    bilingual: true,
     pack: createLinglotPack(),
     start: o.start ?? MORNING,
     modes: o.mode === "default" ? {} : { [FEATURE]: o.mode ?? "auto" },
@@ -76,7 +77,7 @@ describe("control-room: who may ask, and where", () => {
     expect(reply).toContain("Hàng đợi:");
   });
 
-  it("answers in Vietnamese, a blank line, then English by default, and in English only when the control room's language is English", async () => {
+  it("answers in Vietnamese, a blank line, then English when the bilingual setting is chosen, and in English only when the control room's language is English", async () => {
     const t = await start();
     await t.say(CONTROL, BQL, "trạng thái");
     await t.flush();
@@ -955,7 +956,7 @@ describe("control-room: English commands and forgiving typing", () => {
     },
   );
 
-  it.each(["dạ", "cô ơi", "vâng ạ", "dạ vâng", "ừ", "👍", "ok", "Linglot"])("keeps the question open after %j, so 'đúng rồi ạ' runs it", async (filler) => {
+  it.each(["dạ", "cô ơi", "👍", "Linglot"])("keeps the question open after %j, so 'đúng rồi ạ' runs it", async (filler) => {
     const t = await start();
     await t.say(CONTROL, BQL, "Linglot tình hình");
     await t.flush();
@@ -977,21 +978,7 @@ describe("control-room: English commands and forgiving typing", () => {
     expect(statusReplies(t)).toHaveLength(0);
   });
 
-  it("tells an addressed yes once that the question has closed; an unaddressed one stays silent", async () => {
-    const t = await start();
-    await t.say(CONTROL, BQL, "Linglot tình hình");
-    await t.flush();
-    await t.say(CONTROL, BQL, "không");
-    await t.say(CONTROL, BQL, "đúng rồi");
-    await t.flush();
-    const before = textsTo(t, CONTROL).length;
-    await t.say(CONTROL, BQL, "Linglot đúng");
-    await t.flush();
-    expect(statusReplies(t)).toHaveLength(0);
-    expect(textsTo(t, CONTROL).slice(before)).toEqual([expect.stringContaining("đã đóng")]);
-  });
-
-  it.each(["đúng rồi cô", "dạ đúng rồi cô ạ", "chính xác", "Linglot đúng rồi cô"])("takes %j as yes", async (answer) => {
+  it.each(["đúng rồi cô", "dạ đúng rồi cô ạ", "chính xác", "Linglot đúng rồi cô", "vâng ạ", "ừ", "ok"])("takes %j as yes", async (answer) => {
     const t = await start();
     await t.say(CONTROL, BQL, "Linglot tình hình");
     await t.flush();

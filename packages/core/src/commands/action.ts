@@ -114,6 +114,8 @@ export type ActionDef<A> = {
    * relies on, so in a conversation it runs at once, with no read-back. Must be `noConfirm` and open no approval.
    */
   bookkeeping?: boolean;
+  /** For someone with no role who writes by direct message (passing their words on): offered and run only there. */
+  outsider?: boolean;
   /**
    * In `confirm` mode this action does not ask for approval by itself. Only for read-only actions, or for a step of a command
    * whose later step asks (so the person is asked once, not twice). Never for an action that changes something by itself.

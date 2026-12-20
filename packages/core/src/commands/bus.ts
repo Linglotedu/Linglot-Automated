@@ -121,7 +121,7 @@ export class CommandBus {
       .map((a) => ({
         id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}), ...(a.noConfirm ? { noConfirm: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), reach: reachOf(a),
-        ...(a.family ? { family: a.family } : {}), ...(a.classWide ? { classWide: true } : {}), ...(a.quietInThread ? { quietInThread: true } : {}),
+        ...(a.family ? { family: a.family } : {}), ...(a.classWide ? { classWide: true } : {}), ...(a.quietInThread ? { quietInThread: true } : {}), ...(a.outsider ? { outsider: true } : {}),
       }));
   }
 

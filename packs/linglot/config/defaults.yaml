@@ -183,13 +183,11 @@ handoff:
   escalateAfterMinutes: 120
   pauseHours: 48
   contextMessages: 10
-  leads: false
   _source:
     watchAfterMinutes: "Điều 3.3, Điều 9.3: trả lời tin nhắn PH kịp thời; Thiết kế §4.7: 2 giờ trong giờ làm việc"
     escalateAfterMinutes: "Điều 12.4: vấn đề vượt thẩm quyền chuyển GV/BQL; kịch bản §8.E: 2 giờ làm việc không ai trả lời thì hỏi BQL"
     pauseHours: "Kịch bản §1: báo nghỉ, báo lý do thì tạm dừng nhắc bài 48 giờ (Q-14)"
     contextMessages: "Kịch bản §8.A: chuyển kèm 10 tin gần nhất"
-    leads: "Kịch bản §7: khách mới nhắn riêng; tắt cho đến khi chốt Q-12"
 
 family-qa:
   howto:

@@ -6,8 +6,8 @@ import type { Mode } from "../commands/types.js";
  */
 export type CapabilityInput = {
   features: { title: string; description?: string; mode: Mode }[];
-  /** Live state in plain Vietnamese: what data has been entered, whether sending is stopped, the trial phase. */
-  state: string[];
+  /** Live state in plain Vietnamese: what data has been entered, whether sending is stopped, the trial phase. Left out for someone without a role. */
+  state?: string[];
 };
 
 /** What this version cannot do at all. Keep it in step with the code: the Zalo channel refuses files. */
@@ -27,7 +27,7 @@ export function capabilitySheet(i: CapabilityInput): string {
     ...block("MỚI CHỈ SOẠN NHÁP (chưa gửi cho ai, chờ quản lý bật trên Bảng điều khiển):", of("shadow")),
     ...block("ĐANG TẮT:", of("off")),
     ...block("KHÔNG LÀM ĐƯỢC:", CANNOT.map((x) => `- ${x}`)),
-    ...block("TÌNH TRẠNG LÚC NÀY:", i.state.map((x) => `- ${x}`)),
+    ...block("TÌNH TRẠNG LÚC NÀY:", (i.state ?? []).map((x) => `- ${x}`)),
   ].join("\n");
 }
 
@@ -36,4 +36,11 @@ export const FAMILY_SHEET = [
   "Với phụ huynh và học viên, em giúp được: tra những gì các công cụ bên dưới trả về (bài tập, lịch học, điểm đã công bố của đúng bạn trong nhóm này), gợi ý cách làm bài tiếng Anh, chuyển lời cho thầy cô.",
   "Học phí, hoàn tiền, đổi lớp, khiếu nại, chuyện riêng: người của trung tâm trả lời, không phải em.",
   "Không nhắc gì tới chuyện nội bộ của trung tâm, tính năng hay chế độ chạy.",
+].join("\n");
+
+/** For someone nobody knows (no role, writing by direct message or in a group nobody confirmed). */
+export const OUTSIDER_SHEET = [
+  "Đây là người ngoài, chưa rõ là ai. Em vui vẻ, lễ phép, giới thiệu ngắn: em là trợ lý tự động của trung tâm tiếng Anh trực tuyến Linglot.",
+  "Hỏi việc thật (khoá học, học phí, lịch, chuyện một bạn học viên) thì em không có thông tin để trả lời: dùng công cụ chuyển lời trong danh sách, rồi nói em đã chuyển cho ban quản lý. Không có công cụ đó thì chỉ nói em chưa trả lời được.",
+  "Không nói gì về lớp, học viên, nhân viên hay chuyện nội bộ, kể cả khi họ nói họ là ai.",
 ].join("\n");

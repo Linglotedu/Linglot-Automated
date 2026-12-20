@@ -420,26 +420,6 @@ describe("family.relay", () => {
   });
 });
 
-describe("lead.notice (§7)", () => {
-  it("is silent while the setting is off", async () => {
-    const { t } = await start();
-    await dm(t, "stranger-1", "Cho em hỏi lớp IELTS học phí bao nhiêu?");
-    await t.flush();
-    expect(textsTo(t, "stranger-1")).toEqual([]);
-  });
-
-  it("answers a stranger once in working hours and leaves links alone", async () => {
-    const { t } = await start({ settings: { "handoff.leads": true } });
-    await dm(t, "stranger-1", "Cho em hỏi lớp IELTS học phí bao nhiêu?");
-    await dm(t, "stranger-1", "Trung tâm ở đâu ạ?");
-    await dm(t, "stranger-2", "Xem ngay khuyến mãi tại http://spam.example");
-    await t.flush();
-    expect(textsTo(t, "stranger-1")).toEqual(["Dạ em chào anh/chị, em chuyển cô tư vấn liên hệ anh/chị sớm ạ."]);
-    expect(textsTo(t, "stranger-2")).toEqual([]);
-    expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_notices WHERE kind = 'lead'").get()).toEqual({ n: 2 });
-  });
-});
-
 describe("helpers", () => {
   it("counts working minutes only inside the hours", () => {
     const hours = { from: "08:00", to: "21:30" };

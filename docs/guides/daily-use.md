@@ -308,6 +308,12 @@ Details: [how Vinh behaves](../design/2026-12-19-vinh-conduct.md).
 - **Tone**: easy-going with staff; polite and professional with parents; firm with students, with a light tease now and
   then, never about grades or weaknesses in front of others.
 
+### People without a role
+
+A stranger's direct message gets a polite answer with nothing about classes or students; asked about fees or courses, Vinh puts
+their words in the control group so a person writes back. Someone who is in the control or test group without a role can talk
+with Vinh, but needs a role first (**Settings**, **People and roles**) to ask for figures or have something done.
+
 ### Vinh with parents and students
 
 Once the switch above is on, Vinh talks with families as he does with you, but more strictly: only about the child of that

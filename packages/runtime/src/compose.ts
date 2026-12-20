@@ -557,18 +557,18 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     }
 
     /** What works now, from the real modes and state: the only thing Vinh may claim about himself. */
-    const capabilities = (): string => {
+    const capabilities = (c: { state: boolean }): string => {
       const loaded = new Set(features.loaded);
       const box = settings.effective<OutboxSettings>("outbox");
       const family = settings.effective<PipelineSettings>("pipeline").familyReplies;
       return capabilitySheet({
         features: o.pack.features.filter((f) => loaded.has(f.id)).map((f) => ({ title: f.title.vi, ...(f.description ? { description: f.description.vi } : {}), mode: modes.get(f.id) })),
-        state: [
+        ...(c.state ? { state: [
           ...(box.paused ? ["Đang DỪNG GỬI theo lệnh của quản lý: em chỉ nhắn được trong nhóm điều hành và tin riêng với nhân viên."] : []),
           ...(machine.testMode ? ["Đang chạy thử: em chỉ gửi được vào nhóm thử nghiệm."] : []),
           family ? "Đã bật trả lời phụ huynh và học viên trong nhóm của họ." : "CHƯA bật trả lời phụ huynh và học viên: trong nhóm của họ em im lặng.",
           ...(o.pack.conversation?.state?.(plugins.packServices(), clock.now()) ?? []),
-        ],
+        ] } : {}),
       });
     };
     const pipeline = new Pipeline({

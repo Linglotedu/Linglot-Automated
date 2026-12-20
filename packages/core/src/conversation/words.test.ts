@@ -46,6 +46,7 @@ describe("a claim no tool kept", () => {
     }
     expect(unkeptClaim("Dạ để em kiểm tra rồi báo lại cô ạ.", [])).toBeDefined();
     expect(unkeptClaim("Em đã báo cô phụ trách rồi ạ.", [])).toBeDefined();
+    expect(unkeptClaim("Em đã chuyển câu hỏi cho ban quản lý rồi ạ.", [])).toBeDefined();
   });
   it("is not seen in an ordinary question or answer", () => {
     for (const t of ["Cho em hỏi cô một câu: lớp này học thứ mấy?", "Chấm thử thôi nên em không ghi điểm vào đâu cả.", "Cô ghi giúp em giờ học nhé.", "Em xem rồi, câu 3 sai cô ạ.", "Can I ask you which class?"]) expect(unkeptClaim(t, []), t).toBeUndefined();

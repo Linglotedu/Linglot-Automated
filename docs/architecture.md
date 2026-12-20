@@ -89,7 +89,7 @@ test groups, confirmed staff groups and staff DMs; family text only when `archiv
 name ("Vinh", "Linglot") is `named`: the model judges whether it is meant for him (Vinh is also a city). A message from
 the person he last answered, within 5 minutes, or while he is still answering them, is a `followup` and needs no tag. An
 untagged question in a family's private group is `family` (answered later, unless staff answer first). Anything else is
-not for him; in the control and test groups an exact command still runs. DMs from people without a role are not answered.
+not for him; in the control and test groups an exact command still runs. A DM from someone without a role is answered as an outsider's: no facts, only passing their words on.
 He answers only in `pipeline.replyKinds` (default control, test, DM). In a family's thread he stays out of it for 10
 minutes after a person typed on the account there; among colleagues he never stands back.
 
@@ -176,7 +176,7 @@ chuyên môn > GV > TA > other staff > parent > student > unknown). Each action 
 |---|---|---|---|---|
 | admin, BQL | run | run | run | **private**: carried out; details by DM |
 | chuyên môn, GV, TA, other staff | read → run; others → **redirect** | run | run; multi/system → redirect | read → private; others → redirect (discreet) |
-| parent, student, unknown | silent | refuse | refuse | silent |
+| parent, student, unknown | silent (an outsider's words may be passed on) | refuse | refuse | silent |
 
 Staff ceilings: chuyên môn up to `multi`, GV and TA up to `class`, other staff `read`. Above the ceiling: refuse in
 internal places, silent in family places. The table decides where and how; the action's `permission` still decides

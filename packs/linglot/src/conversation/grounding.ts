@@ -276,14 +276,16 @@ const AGREES = /\b(?:dung|chinh xac|tat nhien|duoc a|ok|yes|right|of course)\b/u
 /**
  * Why a reply that no tool answered states a fact of the centre, or undefined. What a family says is no source: "cô hứa cho
  * con nộp muộn rồi mà" must not come back confirmed. Their words may only be repeated as theirs, in quotes or after
- * "chị nói là", in a sentence that does not agree with them.
+ * "chị nói là", in a sentence that does not agree with them. `said`: a tool's plain answer that came without data.
  */
-export function unsupported(reply: string, heard: string): string | undefined {
+export function unsupported(reply: string, heard: string, said = ""): string | undefined {
   const theirs = foldVi(heard);
+  const ours = foldVi(said);
   for (const sentence of reply.split(/(?<=[.!?…])\s+|\n+/u)) {
     const text = foldVi(sentence);
     for (const [what, re] of CENTRE_FACTS) {
       for (const m of text.matchAll(re)) {
+        if (hasWords(ours, m[0])) continue;
         const before = text.slice(0, m.index);
         const attributed = THEIR_WORDS.test(before) || /[“"][^”"]*$/u.test(before);
         if (!(attributed && !AGREES.test(text) && hasWords(theirs, m[0]))) return `${what} "${m[0].trim()}"`;
@@ -295,5 +297,5 @@ export function unsupported(reply: string, heard: string): string | undefined {
 
 /** The pack's `conversation.checkFamilyReply`. */
 export function checkFamilyReply(i: FamilyCheckInput): string | undefined {
-  return i.facts === undefined ? unsupported(i.reply, i.heard) : ungrounded(i.reply, i.facts, i.said, i.self);
+  return i.facts === undefined ? unsupported(i.reply, i.heard, i.said) : ungrounded(i.reply, i.facts, i.said, i.self);
 }

@@ -9,6 +9,8 @@ Vinh nói chuyện thật, thay cho cách cũ là đoán một lệnh rồi tr�
   người hỏi.
 - Vinh chỉ nói "em hỏi cô … rồi" hay "em ghi lại rồi" khi đã làm thật. Điều phụ huynh tự nói ("cô hứa cho nộp muộn") Vinh
   không xác nhận.
+- Người lạ nhắn riêng được Vinh trả lời lễ phép; hỏi học phí hay khoá học thì Vinh đưa lời của họ vào nhóm điều hành. Người có
+  trong nhóm mà chưa có vai trò vẫn nói chuyện được, nhưng muốn xem số liệu thì cần cô Hà hoặc Trí cấp vai trò.
 - Vừa nói chuyện với Vinh xong thì 5 phút sau đó nhắn tiếp không cần gọi tên. Với nhân viên và ban quản lý, Vinh luôn trả lời.
 - Việc gửi tin hay thay đổi gì vẫn phải hỏi lại đúng nơi nhận và nguyên văn; giờ chỉ cần trả lời "ừ", "ok", "gửi đi". Mã
   duyệt #A giữ nguyên.
@@ -30,6 +32,8 @@ Vinh now holds a real conversation instead of guessing a command and answering w
   automated assistant when someone asks.
 - He says "I asked the teacher" or "I noted it" only when he really did. What a parent claims ("the teacher promised…") is
   never confirmed.
+- A stranger's direct message gets a polite answer; a question about fees or courses goes word for word to the control group.
+  Someone in a group without a role can talk with him, but needs a role from cô Hà or Trí before he shows any figures.
 - For 5 minutes after he answered you, go on writing without his name. Staff and management always get an answer.
 - Anything that sends or changes something is still asked back with the exact target and words; now a plain "ừ", "ok" or "gửi
   đi" is enough. The #A approvals are unchanged.
