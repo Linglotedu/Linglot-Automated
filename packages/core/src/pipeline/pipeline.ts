@@ -613,7 +613,8 @@ export class Pipeline {
         const f = o.offered;
         if (f?.approval !== undefined) this.d.asks.settle?.(f.approval, e);
         else if (f) {
-          if (f.by !== undefined) this.pending.delete(`${e.threadId}\u0000${f.by}`);
+          // Settled by somebody else while he was thinking: once is enough.
+          if (f.by !== undefined && !this.pending.delete(`${e.threadId}\u0000${f.by}`)) return;
           await this.runCommand(f.by === undefined ? o : { ...o, requester: { kind: "person", zaloId: f.by, threadId: e.threadId } }, f.action, f.args, `agreed in message ${e.msgId}`, true);
         }
         return;
@@ -862,7 +863,8 @@ export class Pipeline {
         this.pending.delete(key);
         return open;
       }
-      if (e.text && !hasContent(text, names)) return "keep";
+      // With others talking in between, whom an "ok" is for is his to judge.
+      if (e.text && open.interrupted !== true && !hasContent(text, names)) return "keep";
     }
     this.pending.delete(key);
     return undefined;

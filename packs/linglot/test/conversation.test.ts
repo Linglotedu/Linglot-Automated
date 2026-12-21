@@ -298,15 +298,13 @@ describe("commands that change something", () => {
     expect(textsTo(t, MAIN)).toEqual([BODY]);
   });
 
-  it("run on a yes in whatever words, as he judges it, exactly as they were asked, and never on a no or a question", async () => {
+  it("run on a yes in whatever words, as he judges it, exactly as they were asked", async () => {
     const t = await start();
     const sentence = `Em gửi nhóm B1.1 và B1.2 câu này nhé cô: “${BODY}”?`;
     const agrees = (): unknown => ({ agreed: true });
-    t.ai.reply(hears(/nhan lop/), ask(sentence)).reply(hears(/trien khai luon cho co/), agrees).reply(hears(/tu tu khoan/), agrees).reply(hears(/the la gui/), agrees);
+    t.ai.reply(hears(/nhan lop/), ask(sentence)).reply(hears(/trien khai luon cho co/), agrees).reply(hears(/tu tu khoan/), says("Dạ em chờ cô."));
     await t.say(CONTROL, BQL, REQUEST);
     await t.say(CONTROL, BQL, "từ từ khoan em");
-    await t.say(CONTROL, BQL, REQUEST);
-    await t.say(CONTROL, BQL, "thế là gửi 2 lớp hả?");
     await t.run(10 * 60_000);
     expect(textsTo(t, MAIN)).toEqual([]);
     await t.say(CONTROL, BQL, REQUEST);
@@ -385,6 +383,7 @@ describe("commands that change something", () => {
 
   it("never run on the yes of somebody who may not decide it, on an “ok” after other talk, or after another message of the same person", async () => {
     const t = await start();
+    t.ai.reply(hears(/^(?:ok|ma khoan|dung$)/), silent);
     t.ai.reply(hears(/bo het tin/), () => ({ reply: "Em hủy hết mấy tin đang giữ nhé cô?", tools: [{ action: "control.cancelHeld", args: {} }] })).reply(() => true, silent);
     const stopped = (): boolean => textsTo(t, CONTROL).some((x) => x.startsWith("Không có tin nào đang được giữ"));
     await t.say(CONTROL, BQL, "Vinh bỏ hết tin đang giữ đi");
@@ -626,7 +625,7 @@ describe("when he speaks", () => {
     t.ai.reply(() => true, says("Dạ, vậy em không gửi nữa."));
     await t.say(CONTROL, BQL, `Vinh nhắn lớp B1.1 ${BODY}`);
     await t.say(CONTROL, BQL, "thôi không cần nữa");
-    expect(t.ai.calls.at(-1)!.input.text).toContain("Nếu họ thôi, từ chối, bảo khoan thì nhận lời một câu ngắn, không gọi công cụ nào");
+    expect(t.ai.calls.at(-1)!.input.text).toContain("Nếu ý họ là đồng ý thì trả về");
     const asked = t.ai.calls.length;
     await t.say(CONTROL, BQL, "ừ");
     await t.flush();

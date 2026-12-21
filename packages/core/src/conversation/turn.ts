@@ -141,18 +141,15 @@ const refused = (d: unknown): boolean => d !== null && typeof d === "object" && 
 /** Room for an answer and the thinking before it: with less the answer was cut off, and everything done twice. */
 const THINKING_ROOM = 8192;
 
-/** How he is to take the answer to a question of his own. */
+/** What he had asked, for him to judge the answer to. */
 const offeredNote = (o: NonNullable<TurnInput["offered"]>): string =>
-  `Em vừa hỏi người này: «${cut(o.asked, 700)}» (công cụ ${o.action}) và tin mới là câu trả lời của họ. Hiểu theo ý, người ta hay gõ sai dấu, thiếu dấu, viết tắt. Nếu họ đồng ý, kể cả giục (“gui di nao”, “đúng rôi”, “ok làm luôn”, “dc”), trả về đúng {"agreed": true}: việc được làm ngay, không hỏi lại. Nếu họ thôi, từ chối, bảo khoan thì nhận lời một câu ngắn, không gọi công cụ nào. Nếu họ sửa chi tiết thì đề nghị lại bản đã sửa. Nếu họ hỏi hay nói chuyện khác thì trả lời chuyện đó, việc kia coi như chưa đồng ý.`;
+  `Em vừa hỏi: «${cut(o.asked, 700)}». Nếu ý họ là đồng ý thì trả về {"agreed": true}, việc đó được làm luôn. Không thì cứ trả lời tự nhiên theo ý họ.`;
 
 /** The same thing asked for again, spelling aside: nobody is asked twice about it. */
 function sameCall(a: { action: string; args?: unknown }, b: { action: string; args: unknown }): boolean {
   const plain = (x: unknown): string => foldVi(JSON.stringify(Object.entries((x ?? {}) as Record<string, unknown>).filter(([k, v]) => !NEVER_FROM_AI.has(k) && v !== null && v !== undefined).sort(([p], [q]) => (p < q ? -1 : 1))));
   return a.action === b.action && plain(a.args) === plain(b.args);
 }
-/** A word that holds it back: with one of these an answer runs nothing on the model's word alone. */
-const HOLDS = /(?<!\p{L})(?:đừng|khoan|thôi|không|ko|hủy|huỷ|bỏ|dừng|chờ|đợi|don't|do not|wait|stop|cancel)(?!\p{L})/iu;
-
 type Result = { action: string; status: string; text: string; data?: unknown; images?: string[]; forFamily?: ActionResult["forFamily"] };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -252,7 +249,7 @@ export class Conversation {
       }
       const asked = (answer.tools ?? []).slice(0, TOOLS_PER_ROUND);
       const offered = i.offered;
-      if (offered !== undefined && !i.text.includes("?") && !HOLDS.test(i.text.normalize("NFC")) && (answer.agreed === true || asked.some((a) => sameCall(a, offered)))) return { kind: "agreed" };
+      if (offered !== undefined && (answer.agreed === true || asked.some((a) => sameCall(a, offered)))) return { kind: "agreed" };
       if (asked.length > 0) {
         if (round >= TOOL_ROUNDS + (refused ? 1 : 0)) return this.plain(i, results, used);
         const step = await this.use(i, asked, answer.reply ?? undefined, results, used, ran);
