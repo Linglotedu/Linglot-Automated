@@ -1,0 +1,1 @@
+{{teacher}} ơi, tuần này ({{week}}) lớp {{classId}} {{addr}} tự chấm tay Workbook của {{names}} nhé, mỗi tuần một bạn theo lượt (Điều 7.4). {{Me}} không chấm bài của {{them}}. Chấm xong {{addr}} gửi ảnh bài đã chấm vào nhóm riêng của {{each}}, hoặc nhập điểm cho {{me}} ghi nhé.

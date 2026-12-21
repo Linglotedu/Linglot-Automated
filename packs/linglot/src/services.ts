@@ -19,6 +19,7 @@ import { AnswerKeyStore, ClassBooks } from "./domain/keys.js";
 import { LapseDecisions } from "./domain/lapse-decisions.js";
 import { LapseLog } from "./domain/lapses.js";
 import { NoteStore } from "./domain/notes.js";
+import { HandMarked } from "../features/hand-marked/store.js";
 import { Notebook } from "../features/notebook/engine.js";
 import { SolvedKeys } from "./domain/solved-keys.js";
 import { TestCycles } from "./domain/tests.js";
@@ -82,6 +83,8 @@ export type LinglotServices = {
   accuracy: GradingAccuracy;
   /** What teachers were asked to do and how far the follow-up has come. Open one with `tellTeachers`; teacher-watch follows up. */
   teacherTasks: TeacherTasks;
+  /** The students each class's teacher marks by hand in a week (hand-marked); grading leaves their Workbook to the teacher. */
+  handMarked: HandMarked;
   /** "Em nộp rồi" about work done on a site: stops the questions, never a mark. */
   claims: ClaimStore;
   /** Which results of K12 and the LINGLOT web page were sent for a class's week. */
@@ -240,6 +243,15 @@ function sheetPolicyOf(platform: Platform, classId: string): SheetPolicy {
 }
 
 /** The setting `answer-keys.books` (class id or level → book id); empty while the answer-keys feature is not loaded. */
+/** False while the hand-marked feature is off (or not loaded): grading then marks every student's work. */
+function handMarkedOn(platform: Platform): boolean {
+  try {
+    return platform.modes.get("hand-marked") !== "off";
+  } catch {
+    return false;
+  }
+}
+
 function configuredBooks(platform: Platform): Record<string, string> {
   try {
     const v = platform.settings.effective<{ books?: unknown }>("answer-keys").books;
@@ -322,6 +334,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     gradings,
     accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings }),
     teacherTasks: new TeacherTasks({ db: platform.db, clock: platform.clock }),
+    handMarked: new HandMarked({ db: platform.db, clock: platform.clock, students, families, active: () => handMarkedOn(platform) }),
     claims: new ClaimStore({ db: platform.db, clock: platform.clock }),
     imports: new ImportStore({ db: platform.db, clock: platform.clock }),
     makeups: new MakeUpStore({ db: platform.db, clock: platform.clock }),

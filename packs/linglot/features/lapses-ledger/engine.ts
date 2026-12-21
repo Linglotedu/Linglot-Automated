@@ -1,11 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx } from "@linglot/core";
-import { vnDay } from "../../src/domain/calendar.js";
+import { biText, isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
+import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { LapseEntry } from "../../src/domain/lapse-decisions.js";
 import type { LapseKind } from "../../src/domain/lapses.js";
+import { StepLedger } from "../../src/domain/steps.js";
 import { parseHm } from "../../src/domain/text.js";
+import { readDate } from "../../src/domain/when.js";
+import { bareName } from "../../src/staff-person.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
+import type { LapsesLedgerSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
 
@@ -14,6 +18,7 @@ export const FEATURE_ID = "lapses-ledger";
 const MIN = 60_000;
 const DAY = 86_400_000;
 
+export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 export const ddmmOfDate = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
@@ -180,4 +185,120 @@ export function normalDdmm(text: string): string | undefined {
 /** The facts of a kind in a period, for a person or all, newest decisions included. */
 export function factsFor(ctx: Ctx, o: { since: Date; until: Date; personId?: string; kind?: LapseKind }): LapseEntry[] {
   return ctx.pack.lapseDecisions.list({ since: o.since, until: o.until, ...(o.personId !== undefined ? { personId: o.personId } : {}), ...(o.kind !== undefined ? { kind: o.kind } : {}) });
+}
+
+// --- the week's short message -------------------------------------------------------------------------------------------------
+
+/** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */
+const ledgers = new WeakMap<FeatureDb, StepLedger>();
+export function ledgerOf(ctx: Ctx): StepLedger {
+  let l = ledgers.get(ctx.db);
+  if (!l) {
+    l = new StepLedger(ctx.db, "f_lapses_ledger_steps", { clock: ctx.clock, log: ctx.log });
+    ledgers.set(ctx.db, l);
+  }
+  return l;
+}
+
+/** The ledger key (also the send's idempotency key, after the feature id): `lapses:week:<isoWeek of the Monday it is sent>`. */
+export const weeklyKey = (week: string): string => `lapses:week:${week}`;
+
+/** What a person says to name a week: nothing or “tuần trước” (last week), “tuần này”, or a day of it (“7/12”); undefined when it is neither. */
+export function weekRange(now: Date, when: string | undefined): { since: Date; until: Date; label: Bi } | undefined {
+  const text = (when ?? "").trim();
+  const today = vnDay(now);
+  const thisMonday = mondayOfIsoWeek(isoWeekVn(now));
+  let monday: string;
+  if (/^(?:|tuan truoc|tuan roi|tuan qua|last week)$/u.test(foldWords(text))) monday = addDays(thisMonday, -7);
+  else if (/^(?:tuan nay|this week)$/u.test(foldWords(text))) monday = thisMonday;
+  else {
+    const day = readDate(text, today, { past: 400 });
+    if (day === undefined) return undefined;
+    monday = mondayOfIsoWeek(isoWeekVn(atTime(day, "12:00")));
+  }
+  const since = atTime(monday, "00:00");
+  const nextMonday = atTime(addDays(monday, 7), "00:00");
+  const until = nextMonday.getTime() > now.getTime() ? new Date(now.getTime() + MIN) : nextMonday;
+  const label: Bi = { vi: `${ddmmOfDate(monday)} đến ${ddmmOfDate(addDays(monday, 6))}`, en: `${ddmmOfDate(monday)} to ${ddmmOfDate(addDays(monday, 6))}` };
+  return { since, until, label };
+}
+
+const foldWords = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d").toLocaleLowerCase("vi").replace(/\s+/gu, " ").trim();
+
+/** How a teacher is named in the short message: the Zalo name from the control group, else the name the management used, else the id. */
+function shownName(ctx: Ctx, id: string, names: Map<string, string>): string {
+  const zalo = names.get(id);
+  if (zalo !== undefined && bareName(zalo) !== "") return bareName(zalo);
+  const called = ctx.pack.people.callOf(id);
+  return called === "Cô (Thầy)" || called === "" ? id : called;
+}
+
+/** The week's facts (the dismissed ones left out) as one line per person: "Cô Lan: báo cáo muộn 2, link Zoom muộn 1". Most first. */
+export function weekLines(ctx: Ctx, entries: LapseEntry[], names: Map<string, string>): { lines: Bi[]; total: number } {
+  const live = entries.filter((e) => e.state !== "dismissed");
+  const ids = [...new Set(live.map((e) => e.personId))];
+  const mine = (id: string): LapseEntry[] => live.filter((e) => e.personId === id);
+  const label = (id: string): string => shownName(ctx, id, names);
+  ids.sort((a, b) => mine(b).length - mine(a).length || label(a).localeCompare(label(b), "vi"));
+  return {
+    total: live.length,
+    lines: ids.map((id) => {
+      const k = kindCounts(mine(id));
+      return { vi: `- ${label(id)}: ${k.vi}`, en: `- ${label(id)}: ${k.en}` };
+    }),
+  };
+}
+
+/** The short message about the week [since, until): one line per teacher; undefined when there was nothing to say. */
+export async function weekMessage(ctx: Ctx, range: { since: Date; until: Date; label: Bi }): Promise<Bi | undefined> {
+  const { lines, total } = weekLines(ctx, factsFor(ctx, { since: range.since, until: range.until }), await peopleNames(ctx));
+  if (total === 0) return undefined;
+  const b = ctx.templates.both("week", {
+    head: { vi: `Tuần ${range.label.vi}, việc giáo viên chưa làm đúng quy chế: ${total} việc.`, en: `Week ${range.label.en}, what teachers did not do as the rules require: ${total} item${total === 1 ? "" : "s"}.` },
+    lines,
+    hint: { vi: "Cần xem từng việc thì {{you}} nhắn “danh sách lỗi tuần trước”. {{Me}} chỉ ghi sự việc, không tính tiền.", en: "To see each item, ask for “lapses last week”. I only record what happened, never an amount." },
+  });
+  return b;
+}
+
+/**
+ * Monday 08:30 (setting `weekly`): one short message for the management in the control group about last week, counted from the
+ * facts recorded; nothing on a week with none. Never sent late.
+ */
+export async function weeklyStep(ctx: Ctx, now: Date): Promise<void> {
+  const set = ctx.settings.get<LapsesLedgerSettings>();
+  const week = isoWeekVn(now);
+  const day = addDays(mondayOfIsoWeek(week), set.weekly.weekday - 1);
+  const dueAt = atTime(day, set.weekly.at);
+  const end = atTime(day, set.weekly.until);
+  const until = end.getTime() > dueAt.getTime() ? end : new Date(dueAt.getTime() + MIN);
+  if (now.getTime() < dueAt.getTime() || now.getTime() >= until.getTime() + 36 * 3_600_000) return;
+  const control = ctx.pack.pinned().controlGroupId;
+  if (control === undefined) return;
+  const ledger = ledgerOf(ctx);
+  const key = weeklyKey(week);
+  if (ledger.claim(key, { dueAt, until, now }) !== "run") return;
+  try {
+    const range = weekRange(now, undefined);
+    const b = range === undefined ? undefined : await weekMessage(ctx, range);
+    if (b === undefined) {
+      ledger.finish(key, "done", "no lapses last week");
+      return;
+    }
+    ctx.send({ threadId: control, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:${key}`, priority: 3, deadline: until });
+    ledger.finish(key, "done");
+  } catch (err) {
+    ledger.finish(key, "failed", msgOf(err));
+    throw err;
+  }
+}
+
+/** Once a minute: the Monday message. */
+export async function tick(ctx: Ctx): Promise<void> {
+  if (modeOf(ctx) === "off") return;
+  try {
+    await weeklyStep(ctx, ctx.clock.now());
+  } catch (err) {
+    ctx.log.error({ err: msgOf(err) }, "the weekly lapse message failed");
+  }
 }
