@@ -349,6 +349,64 @@ describe("a promise to remind", () => {
   }, 90_000);
 });
 
+describe("whom a message is for", () => {
+  const JOINS = says("Em xen vào đây ạ.");
+  const at = (id: string) => ({ mentions: [id] });
+
+  it("a real afternoon: she tags somebody else, he answers her hours later, also after a restart; Vinh stays out of it", async () => {
+    let t = await start();
+    t.ai.reply(() => true, says("Dạ em nghe."));
+    await t.say(CONTROL, BQL, "@Linglot nhóm đây", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    await t.say(CONTROL, BQL, "@Thai Huu Tri gui ri mà nó khong biet lop IE8 à", { ...at(BQL2), senderName: "Thu Hà" });
+    await t.run(2 * 3_600_000);
+    await t.restart();
+    t = tb!;
+    const calls = t.ai.calls.length;
+    await t.say(CONTROL, BQL2, "Đã nói là chưa", { senderName: "Thai Huu Tri" });
+    await t.say(CONTROL, BQL, "ừ rứa à", { senderName: "Thu Hà" });
+    await t.say(CONTROL, BQL2, "đang sửa cái ni", { senderName: "Thai Huu Tri" });
+    await t.flush();
+    expect(t.ai.calls.length).toBe(calls); // he is not even asked
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    await t.say(CONTROL, BQL, "vinh ơi IE8 mấy buổi", { senderName: "Thu Hà" });
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(2);
+  }, 90_000);
+
+  it("quoting a colleague is talking to the colleague, also right after he answered", async () => {
+    const t = await start();
+    t.ai.reply(() => true, says("Dạ em nghe."));
+    await t.say(CONTROL, BQL, "Vinh ơi em làm được gì");
+    await t.say(CONTROL, BQL, "chị xem giúp em", { quote: { msgId: "m1", senderId: BQL2, text: "xong chưa" } });
+    await t.say(CONTROL, BQL2, "chị xem rồi nhé");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+  });
+
+  it("said to the room: he speaks only when he did or looked up something for it", async () => {
+    const t = await start();
+    t.ai.reply(hears(/nghi thu 5/), calls("notebook.adjust", { text: "Tuần sau các lớp nghỉ thứ 5." }, "Em ghi rồi cô, tuần sau các lớp nghỉ thứ 5."));
+    t.ai.reply(() => true, JOINS);
+    await t.say(CONTROL, BQL, "hôm nay mệt quá cả nhà ơi");
+    await t.say(CONTROL, BQL2, "con này trả lời chán ghê");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual([]);
+    await t.say(CONTROL, BQL, "tuần sau các lớp nghỉ thứ 5 nhé");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Em ghi rồi cô, tuần sau các lớp nghỉ thứ 5."]);
+  });
+
+  it("a typed stop still works in the middle of other people's talk", async () => {
+    const t = await start();
+    await t.say(CONTROL, BQL, "@Trí xem giúp cô", at(BQL2));
+    await t.say(CONTROL, BQL2, "dừng gửi");
+    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Đã dừng gửi"))).toBe(true);
+  });
+});
+
 describe("the control group", () => {
   it("gets one answer to one message: what a feature takes he leaves, and called by name he knows it is taken", async () => {
     const t = await start();
@@ -362,7 +420,7 @@ describe("the control group", () => {
 
   it("is read whole: an instruction nobody addressed to him reaches him, small talk may stay silent, other groups wait for his name", async () => {
     const t = await start();
-    t.ai.reply(hears(/nghi tet/), says("Dạ em nhận rồi cô, tuần sau các lớp nghỉ thứ 5."));
+    t.ai.reply(hears(/nghi tet/), calls("notebook.adjust", { text: "Tuần sau các lớp nghỉ tết dương lịch thứ 5." }, "Dạ em nhận rồi cô, tuần sau các lớp nghỉ thứ 5."));
     t.ai.reply(() => true, silent);
     await t.say(CONTROL, BQL, "Tuần sau các lớp nghỉ tết dương lịch 1 ngày nhé, thứ 5");
     await t.say("test", BQL, "Tuần sau các lớp nghỉ tết dương lịch 1 ngày nhé, thứ 5");
@@ -372,7 +430,7 @@ describe("the control group", () => {
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual(["Dạ em nhận rồi cô, tuần sau các lớp nghỉ thứ 5."]);
     expect(textsTo(t, "test")).toEqual([]);
-    expect(t.ai.calls).toHaveLength(2);
+    expect(t.ai.calls).toHaveLength(3); // the holiday (a look and an answer), the lunch; "ok chị" is nobody's business
   });
 });
 
@@ -483,7 +541,7 @@ describe("when he speaks", () => {
     expect(textsTo(t, MAIN)).toEqual([]);
   });
 
-  it("answers a follow-up of the same person without a tag, hears others join, and stays out of talk before he spoke", async () => {
+  it("answers a follow-up of the same person without a tag, leaves what others say about him, and stays out of talk before he spoke", async () => {
     const t = await start();
     t.ai.reply(hears(/mua to|di thoi/), silent).reply(() => true, (i: object) => says(`Dạ: ${messageOf(i)}`));
     await t.say("test", BQL, "trưa nay ăn gì mọi người");
@@ -494,11 +552,11 @@ describe("when he speaks", () => {
     await t.say("test", BQL, "không phải, lớp kia cơ");
     await t.say("test", BQL2, "hấn trả lời sai rồi");
     await t.flush();
-    expect(textsTo(t, "test")).toEqual(["Dạ: Vinh ơi lớp B1.1 sao rồi", "Dạ: không phải, lớp kia cơ", "Dạ: hấn trả lời sai rồi"]);
+    expect(textsTo(t, "test")).toEqual(["Dạ: Vinh ơi lớp B1.1 sao rồi", "Dạ: không phải, lớp kia cơ"]); // talk about him is not talk to him
     await t.run(6 * 60_000);
     await t.say("test", BQL, "chiều họp nhé mọi người");
     await t.flush();
-    expect(textsTo(t, "test")).toHaveLength(3);
+    expect(textsTo(t, "test")).toHaveLength(2);
   });
 
   it("answers his name alone, and what follows it", async () => {

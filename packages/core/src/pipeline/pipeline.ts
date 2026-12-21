@@ -7,6 +7,7 @@ import type { FuzzyThresholds, IntentInfo, IntentResolver, IntentSuggestion } fr
 import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
 import { FAMILY_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
+import { Addressees } from "../conversation/addressee.js";
 import { attachmentNote, HISTORY_LINES, isPdf, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
@@ -175,6 +176,8 @@ type Target = { id: string; kind: "user" | "group" };
 
 /** Everything the steps after the address check need about one message. */
 type Asked = {
+  /** Said to the room, not to him: he speaks up only when he has something to do or to look up for it. */
+  overheard?: boolean;
   /** A feature answers this message itself; what it already said. */
   taken?: string[];
   /** What he had offered this person was not agreed to by this message, so it is gone. */
@@ -215,6 +218,7 @@ export class Pipeline {
   private readonly memory = new ThreadMemory();
   private readonly cap = new HourlyCap();
   /** Whom he last answered in each thread, when, and whether he asked something back. */
+  private readonly addressees = new Addressees();
   private readonly lastAnswer = new Map<string, { to: string; at: number; asked: boolean }>();
   /** The turn now being prepared for a person in a thread: a newer message of theirs replaces it, so a burst gets one answer. */
   private readonly turns = new Map<string, { id: number; mode: AddressMode }>();
@@ -397,7 +401,15 @@ export class Pipeline {
     // In the two small rooms where he works, others join the talk he is in ("hấn trả lời sai rồi"): the model judges
     // whether it is for him, and may stay silent.
     // The same after a question sent as him from the dashboard: the answer may come hours later, without his name.
-    const joins = (cls === "control" || cls === "test") && (recent || this.d.outbox.pageQuestionOpen?.(e.threadId, new Date(now - HISTORY_MS)) === true);
+    // Whom it is for comes first: what people say to each other is theirs, also in the middle of a talk with him.
+    const before = e.threadKind === "group" && internal
+      ? this.memory.history(e.threadId, this.d.archive.recent?.(e.threadId, HISTORY_LINES + 5, new Date(now - 24 * 3_600_000)) ?? [], e.msgId)
+      : [];
+    const whom = e.threadKind === "group" && internal ? this.addressees.of(e, { id: meId, called: tagged || named }, before) : "me";
+    // Tagged or quoted at somebody else, it is surely not his.
+    if (whom === "others" && (e.mentions.length > 0 || e.quote !== undefined)) return;
+    const answersPage = this.d.outbox.pageQuestionOpen?.(e.threadId, new Date(now - HISTORY_MS)) === true;
+    const joins = (cls === "control" || cls === "test") && (recent || answersPage);
     // He just answered this person, or is about to: what they write next continues it, with no tag.
     // So does an answer to a question he asked them here, however long ago; the model judges whether it is one.
     const waiting = internal && (this.d.notebook?.openQuestionsFor(e.threadId, e.senderId).length ?? 0) > 0;
@@ -457,9 +469,11 @@ export class Pipeline {
       // or not, and he stays silent when it is not for him. Elsewhere he waits to be called.
       const works = colleague && cls === "control" && senderIsStaff && e.attachments.length === 0 && hasContent(e.text ?? "", me.names) && (e.text ?? "").trim().split(/\s+/u).length >= 3;
       const said = mode ?? (asked.rule !== undefined || works ? "followup" : undefined);
+      // Two people are talking: only a command typed out, or the answer to a question he asked, is still his.
+      if (whom === "others" && asked.rule === undefined && !waiting && !answersPage) return;
       // One message, one answer: what a feature took is answered; called by name he may add what is still open.
       if (taken !== undefined && mode !== "direct" && mode !== "named") return;
-      if (said !== undefined) await this.converse({ ...asked, ...(taken !== undefined ? { taken: taken.said } : {}), mode: said, ...(mode === undefined && asked.rule !== undefined ? { called: true } : {}), dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
+      if (said !== undefined) await this.converse({ ...asked, ...(taken !== undefined ? { taken: taken.said } : {}), mode: said, ...(mode === undefined && asked.rule !== undefined ? { called: true } : {}), ...(mode === undefined && asked.rule === undefined ? { overheard: true } : mode === "followup" && !continues && !waiting && !answersPage ? { overheard: true } : {}), dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -667,7 +681,7 @@ export class Pipeline {
     // He must answer who speaks to him. After his answer others may have joined in: then the next message may be for them.
     const lastMine = history.findLastIndex((l) => l.mine);
     const othersSince = lastMine >= 0 && history.slice(lastMine + 1).some((l) => l.senderId !== e.senderId);
-    const mustAnswer = o.taken === undefined && (mode === "direct" || (mode === "followup" && o.called && !family && !othersSince));
+    const mustAnswer = o.taken === undefined && o.overheard !== true && (mode === "direct" || (mode === "followup" && o.called && !family && !othersSince));
     const tools: Tool[] = o.allowed.flatMap((summary) => {
       // What is made for outsiders is theirs only; anything else left out of the help is no tool either.
       // A family's tools take the child from the family's group, so they are no use to staff, who have their own forms.
@@ -688,7 +702,7 @@ export class Pipeline {
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && o.facts.ownClass === true,
-      ...(o.taken !== undefined ? { taken: o.taken } : {}),
+      ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.overheard === true ? { overheard: true } : {}),
       ...(o.rule !== undefined ? { typed: { action: o.rule.action, args: o.rule.args as Record<string, unknown> } } : {}),
       run: async (action, args, agreed) => {
         const t = tools.find((x) => x.info.id === action);

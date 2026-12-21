@@ -25,7 +25,24 @@ const EXT: Record<string, string> = {
 
 type Meta = { file: string; sha256: string; mime: string; bytes: number; at: string };
 
-const cleanMime = (m: string): string => m.split(";")[0]!.trim().toLowerCase() || "application/octet-stream";
+/** Labels Zalo's servers use that are not the standard ones. */
+const ALIASES: Record<string, string> = { "image/jpg": "image/jpeg", "image/pjpeg": "image/jpeg", "image/x-png": "image/png", "application/x-pdf": "application/pdf" };
+const cleanMime = (m: string): string => {
+  const plain = m.split(";")[0]!.trim().toLowerCase() || "application/octet-stream";
+  return ALIASES[plain] ?? plain;
+};
+
+/** What the file is, by its first bytes: the server's label is only believed when they say nothing (Zalo says "image/jpg", or nothing useful). */
+export function mimeOf(bytes: Uint8Array, label: string): string {
+  const b = Buffer.from(bytes.buffer, bytes.byteOffset, Math.min(bytes.byteLength, 16));
+  const text = b.toString("latin1");
+  if (b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return "image/jpeg";
+  if (text.startsWith("\x89PNG")) return "image/png";
+  if (text.startsWith("GIF8")) return "image/gif";
+  if (text.startsWith("RIFF") && text.slice(8, 12) === "WEBP") return "image/webp";
+  if (text.startsWith("%PDF-")) return "application/pdf";
+  return cleanMime(label);
+}
 const hex = (b: Uint8Array | string): string => createHash("sha256").update(b).digest("hex");
 
 /**
@@ -101,7 +118,7 @@ export class MediaStore implements MediaPort {
       if (ref.size !== undefined && ref.size > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${ref.size} bytes`);
       const got = await this.deps.download(ref);
       if (got.bytes.byteLength > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${got.bytes.byteLength} bytes`);
-      const mime = cleanMime(got.mime);
+      const mime = mimeOf(got.bytes, got.mime);
       const sha256 = hex(got.bytes);
       const file = `${sha256}${EXT[mime] ?? ".bin"}`;
       await mkdir(dir, { recursive: true });
@@ -121,7 +138,7 @@ export class MediaStore implements MediaPort {
     const meta = await this.readMeta(metaPath);
     if (!meta) return undefined;
     const path = join(this.deps.dir, meta.file);
-    return existsSync(path) ? { path, sha256: meta.sha256, mime: meta.mime, bytes: meta.bytes } : undefined;
+    return existsSync(path) ? { path, sha256: meta.sha256, mime: cleanMime(meta.mime), bytes: meta.bytes } : undefined;
   }
 
   /** The note of one attachment; undefined when it is missing or unreadable (then it is downloaded again). */

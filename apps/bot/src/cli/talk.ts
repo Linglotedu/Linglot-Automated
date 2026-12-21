@@ -27,6 +27,8 @@ export const talkScriptSchema = z.object({
     text: z.string().default(""),
     /** Quotes an earlier message of the script, by its place in the list (0 is the first). */
     quote: z.number().int().min(0).optional(),
+    /** Tags another person of the script, by label. */
+    to: z.string().optional(),
     /** A tag (@Linglot). */
     tag: z.boolean().default(false),
     /** A photo or PDF file, relative to the script. */
@@ -186,7 +188,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       };
       const began = Date.now();
       const before = { cost: spent(), calls };
-      await tb.say(thread, who, m.text, { msgId, senderName: m.name ?? m.from, attachments, ...(m.where === "dm" ? { threadKind: "user" as const } : {}), ...(m.tag ? { mentions: [self] } : {}), ...quoteOf(m.quote) });
+      await tb.say(thread, who, m.text, { msgId, senderName: m.name ?? m.from, attachments, ...(m.where === "dm" ? { threadKind: "user" as const } : {}), ...(m.tag || m.to !== undefined ? { mentions: [...(m.tag ? [self] : []), ...(m.to !== undefined ? [`talk-${m.to}`] : [])] } : {}), ...quoteOf(m.quote) });
       const seconds = (Date.now() - began) / 1000;
       const rows = s.db.prepare("SELECT thread_id, state, not_before, message_json FROM outbox WHERE correlation_id = ? ORDER BY seq").all(`msg:${msgId}`) as { thread_id: string; state: string; not_before: string | null; message_json: string }[];
       for (const r of rows) {

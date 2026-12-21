@@ -82,6 +82,8 @@ export type TurnInput = {
   note?: string;
   /** `agreed`: the person asked for exactly this, in words that leave nothing open. */
   run: (action: string, args: unknown, agreed?: boolean) => Promise<CommandOutcome>;
+  /** Said to the room, not to him. He answers only when he did or looked up something for it; else he keeps quiet. */
+  overheard?: boolean;
   /** Another part of the system takes this message and answers it; the lines it has already sent. */
   taken?: string[];
   /** The typed command this message also is, as a rule reads it: a hint, never the answer. */
@@ -155,7 +157,7 @@ export function systemOf(i: Pick<TurnInput, "tools" | "sheet">): string {
 export function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes: readonly string[]): string {
   const history = i.history.map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text.replace(/\s*\n\s*/gu, " / "), 600)}`);
   return [
-    `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : "Chưa chắc tin này nói với em: không phải thì trả {\"silent\": true}."].map((x) => `- ${x}`).join("\n")}`,
+    `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : i.overheard === true ? "KHÔNG AI GỌI EM: tin này nói với cả phòng. Mặc định im lặng, trả {\"silent\": true}. Chỉ lên tiếng khi trong tin có việc rõ ràng của em: một thông tin cần ghi (lịch, nghỉ, giáo viên, số buổi), một việc giao cho em, hay một câu hỏi mà công cụ của em trả lời được. Chuyện trò, than phiền, khen chê, trả lời nhau, nói về em với người khác: im lặng." : "Chưa chắc tin này nói với em: không phải thì trả {\"silent\": true}."].map((x) => `- ${x}`).join("\n")}`,
     ...(i.openQuestions?.length ? [`EM ĐANG CHỜ NGƯỜI NÀY TRẢ LỜI:\n${i.openQuestions.map((x) => `- ${x}`).join("\n")}`] : []),
     ...(i.standingNotes?.length ? [`ĐIỀU NGƯỜI TA DẶN EM NHỚ:\n${i.standingNotes.map((x) => `- ${x}`).join("\n")}`] : []),
     `ĐOẠN CHAT TRƯỚC ĐÓ:\n${history.length > 0 ? history.join("\n") : "(chưa có gì)"}`,
@@ -246,6 +248,8 @@ export class Conversation {
         notes.push("Tin này nói với em, em phải trả lời một câu.");
         continue;
       }
+      // Overheard talk moves him to speak only through something he did or looked up.
+      if (i.overheard === true && !results.some((r) => r.status === "done")) return { kind: "silent" };
       const problem = this.problemOf(text, i, results);
       if (problem === undefined) return { kind: "reply", text, tools: [...used] };
       if (!refused) {

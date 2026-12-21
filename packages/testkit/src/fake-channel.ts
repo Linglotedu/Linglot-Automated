@@ -99,7 +99,7 @@ export class FakeChannel implements Channel {
   }
 
   /** Makes `refId` downloadable. */
-  addMedia(refId: string, bytes: Uint8Array | string, mime = "image/jpeg"): void {
+  addMedia(refId: string, bytes: Uint8Array | string, mime = "image/jpg"): void { // as Zalo labels its photos
     this.media.set(refId, { bytes: typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes, mime });
   }
 

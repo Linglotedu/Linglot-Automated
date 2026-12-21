@@ -33,6 +33,15 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("MediaStore", () => {
+  it("knows a photo by its bytes, whatever the server calls it: Zalo says image/jpg", async () => {
+    const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46]);
+    for (const [n, label] of ["image/jpg", "application/octet-stream", "text/html", "image/jpeg; charset=x"].entries()) {
+      serve = () => Promise.resolve({ bytes: jpeg, mime: label });
+      const f = await store().get(photo(`z${n}`));
+      expect([f.mime, f.path.endsWith(".jpg")], label).toEqual(["image/jpeg", true]);
+    }
+  });
+
   it("downloads once, stores the file under its SHA-256 and serves the second get from disk", async () => {
     const s = store();
     const first = await s.get(photo("m1"));
