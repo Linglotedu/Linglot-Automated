@@ -108,13 +108,6 @@ function continuationOf(r: Row): { action: string; args: unknown; requester?: Re
   return { ...(JSON.parse(r.on_resolved_json) as { action: string; args: unknown }), ...(c ?? {}) };
 }
 
-/** Who asked for what an approval would run (a person's Zalo id), if anyone. */
-function requesterOf(r: Row): string | undefined {
-  const c = JSON.parse(r.context_json) as { continuation?: { requester?: { kind?: string; zaloId?: string } } };
-  const who = c.continuation?.requester;
-  return who?.kind === "person" ? who.zaloId : undefined;
-}
-
 /** The question in both languages; an ask stored without English (older rows) shows its Vietnamese text. */
 const textOf = (r: Row): Bi => ({ vi: r.text_vi, en: r.text_en === "" ? r.text_vi : r.text_en });
 
