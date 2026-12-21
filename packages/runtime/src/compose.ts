@@ -593,6 +593,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const pipeline = new Pipeline({
       archive, directory, events, asks, commands, resolver: intents, probe: intents.exact(), conversation, outbox, settings, pinned, clock, log: logger,
       describe: { action: (id) => commands.info(id), intent: (id) => intents.info(id) },
+      ...(o.pack.conversation?.pages ? { pages: o.pack.conversation.pages } : {}),
       ...(o.pack.conversation?.notebook ? { notebook: o.pack.conversation.notebook(plugins.packServices()) } : {}),
       capabilities, media: platform.media, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)),
       // A dry run reaches no Zalo, so it shows no typing either (its channel has no `typing`).

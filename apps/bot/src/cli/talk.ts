@@ -1,5 +1,5 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, extname, join, resolve } from "node:path";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { AI_PROMPTS_DIR, createAiGateway } from "@linglot/ai";
 import { copyDatabase, DB_FILE, isMoved, loadMachineConfig, openDatabase, type AiInput, type AttachmentRef, type MachineConfig } from "@linglot/core";
 import { z } from "zod";
@@ -27,7 +27,7 @@ export const talkScriptSchema = z.object({
     text: z.string().default(""),
     /** A tag (@Linglot). */
     tag: z.boolean().default(false),
-    /** A photo file, relative to the script. */
+    /** A photo or PDF file, relative to the script. */
     photo: z.string().optional(),
     /** Seconds since the message before. */
     after: z.number().min(0).max(86_400).default(20),
@@ -36,7 +36,7 @@ export const talkScriptSchema = z.object({
 });
 export type TalkScript = z.infer<typeof talkScriptSchema>;
 
-const MIME: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" };
+const MIME: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".pdf": "application/pdf" };
 const STAFF_GROUP = "talk-staff";
 const FAMILY_GROUP = "talk-family";
 
@@ -168,11 +168,11 @@ export const talk: Command = async (env, { flags, dataDir }) => {
         const path = resolve(dirname(file), m.photo);
         const mime = MIME[extname(path).toLowerCase()];
         if (mime === undefined || !existsSync(path)) {
-          env.err(`Không dùng được ảnh ${path} (cần tệp jpg, png hoặc webp).`);
+          env.err(`Không dùng được ảnh ${path} (cần tệp jpg, png, webp hoặc pdf).`);
           return 1;
         }
         tb.channel.addMedia(`talk-photo-${n}`, new Uint8Array(readFileSync(path)), mime);
-        attachments.push({ kind: "photo", refId: `talk-photo-${n}` });
+        attachments.push(mime === "application/pdf" ? { kind: "file", name: basename(path), refId: `talk-photo-${n}` } : { kind: "photo", refId: `talk-photo-${n}` });
       }
       if (n > 0) await tb.run(m.after * 1000);
       answers = [...(m.ai ?? [])];

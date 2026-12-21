@@ -258,6 +258,8 @@ export type PackDef<S = unknown> = {
     state?(services: S, now: Date): string[];
     /** What Vinh keeps between conversations: open questions and standing notes (conversation/notebook.ts). */
     notebook?(services: S): NotebookPort;
+    /** The first pages of a PDF somebody sent, as picture files under the media folder, and how many pages it has. */
+    pages?: (file: { path: string; mime: string }) => Promise<{ images: string[]; pages: number }>;
     /** Why a reply to a family states something the tools did not return, or undefined when it may be sent. */
     checkFamilyReply?: (i: FamilyCheckInput) => string | undefined;
   };

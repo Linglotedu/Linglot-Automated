@@ -3,6 +3,7 @@ import { z } from "zod";
 import { defineAction, vnDate, type IncomingEvent } from "@linglot/core";
 import { calls, createTestBot, hears, messageOf, resultsOf, says, silent, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack } from "../src/index.js";
+import { samplePdf } from "../src/media/pages.js";
 
 /**
  * Talking with Vinh on the whole bot (core conversation/turn.ts), the fake AI scripted the way the real one answers: what
@@ -91,6 +92,24 @@ describe("the conversation loop", () => {
     expect(t.ai.calls[0]!.input.images).toHaveLength(1);
     expect(textsTo(t, CONTROL)).toHaveLength(1);
   });
+
+  it("opens a PDF somebody sent and looks at its pages, and says so honestly when it cannot be opened", async () => {
+    const t = await start();
+    t.channel.addMedia("f1", samplePdf(2), "application/pdf");
+    t.channel.addMedia("f2", "không phải pdf", "application/pdf");
+    t.ai.reply(() => true, says("Em xem rồi cô."));
+    await t.say(CONTROL, BQL, "", { attachments: [{ kind: "file", name: "de-thi.pdf", refId: "f1" }] });
+    await t.say(CONTROL, BQL, "Vinh xem file này có mấy câu");
+    await t.flush();
+    const first = t.ai.calls[0]!;
+    expect(first.tier).toBe("vision");
+    expect(first.input.images).toHaveLength(2);
+    expect(first.input.text).toContain("Tệp de-thi.pdf có 2 trang, em đang xem đủ các trang");
+    await t.say("nguoi-khac", BQL2, "Vinh ơi mở giúp chị", { ...DM, attachments: [{ kind: "file", name: "hong.pdf", refId: "f2" }] });
+    await t.flush();
+    expect(t.ai.calls.at(-1)!.input.images ?? []).toHaveLength(0);
+    expect(t.ai.calls.at(-1)!.input.text).toContain("Tệp hong.pdf em mở không được");
+  }, 60_000);
 
   it("gives one answer when the photo arrives right behind the request", async () => {
     const t = await start();

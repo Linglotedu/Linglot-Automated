@@ -7,7 +7,7 @@ import type { FuzzyThresholds, IntentInfo, IntentResolver, IntentSuggestion } fr
 import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
 import { FAMILY_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
-import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory } from "../conversation/memory.js";
+import { attachmentNote, HISTORY_LINES, isPdf, photosOf, ThreadMemory } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
 import type { Tool } from "../conversation/tools.js";
@@ -77,6 +77,8 @@ export type PipelineDeps = {
   notebook?: NotebookPort;
   /** Photos of messages, downloaded once (media/store.ts). Without it photos are only mentioned. */
   media?: MediaPort;
+  /** Draws the first pages of a PDF as pictures (`PackDef.conversation.pages`). Without it a PDF is only mentioned. */
+  pages?: (file: { path: string; mime: string }) => Promise<{ images: string[]; pages: number }>;
   /** The mode of a feature: an answer to a family built from a feature's tool follows that feature's mode. */
   modeOf?: (feature: string) => Mode;
   /**
@@ -579,10 +581,28 @@ export class Pipeline {
     // A family's photos are looked at only when they ask about them; otherwise they are homework on its way.
     const photos = !family || mode === "direct" || ASKS.test(foldVi(e.text ?? "")) ? this.memory.photosFor(e) : [];
     const images: string[] = [];
+    let seen = 0;
+    const fileNotes: string[] = [];
     for (const ref of photos) {
       try {
+        // A file from a stranger is never opened.
+        if (isPdf(ref) && o.stranger === "outsider") continue;
         const f = await this.d.media?.get(ref);
-        if (f && /^image\/(jpeg|png|webp|gif)$/u.test(f.mime)) images.push(f.path);
+        if (f && isPdf(ref)) {
+          const drawn = await this.d.pages?.(f);
+          if (drawn === undefined || drawn.images.length === 0) {
+            fileNotes.push(`Tệp ${ref.name ?? "PDF"} em mở không được: nói thật và nhờ gửi lại hoặc chụp ảnh`);
+          } else {
+            images.push(...drawn.images);
+            fileNotes.push(`Tệp ${ref.name ?? "PDF"} có ${drawn.pages} trang, em đang xem ${drawn.images.length === drawn.pages ? "đủ các trang" : `${drawn.images.length} trang đầu; hỏi tới trang sau thì nói thật là em mới xem tới đó`}`);
+          }
+          seen++;
+          continue;
+        }
+        if (f && /^image\/(jpeg|png|webp|gif)$/u.test(f.mime)) {
+          images.push(f.path);
+          seen++;
+        }
       } catch (err) {
         this.d.log.info({ err: err instanceof Error ? err.name : "error" }, "conversation: a photo could not be fetched");
       }
@@ -597,6 +617,7 @@ export class Pipeline {
     const classes = [...new Set(roles.map((r) => r.classId).filter((c): c is string => c !== undefined))];
     const situation = [
       `Người nhắn: ${label(e.senderName, rank)}${classes.length > 0 ? `, phụ trách ${classes.join(", ")}` : ""}`,
+      ...fileNotes,
       ...(title !== undefined ? [`Danh xưng đã lưu: gọi là "${title}"`] : []),
       ...(o.stranger === "guest" ? ["Người này ở trong nhóm nhưng chưa được cấp vai trò: trò chuyện bình thường, nói thật em làm được gì; hỏi tới thông tin lớp, học viên, số liệu hay nhờ làm việc gì thì nói một câu tự nhiên là cô Hà hoặc Trí cấp vai trò cho họ trước đã"] : []),
       ...(ownClass !== undefined ? [`Người này chỉ dạy một lớp, ${ownClass}: hỏi mà không nói lớp nào là hỏi lớp đó`] : []),
@@ -625,7 +646,7 @@ export class Pipeline {
     const quoted = e.quote ? history.find((l) => l.msgId === e.quote?.msgId)?.text : undefined;
     const attached = attachmentNote(e);
     return {
-      text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > images.length ? { lostPhotos: photos.length - images.length } : {}),
+      text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > seen ? { lostPhotos: photos.length - seen } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass)),

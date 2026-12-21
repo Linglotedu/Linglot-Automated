@@ -15,11 +15,13 @@ export type Line = { at: Date; msgId?: string; senderId?: string; senderName: st
 type Photo = { at: number; msgId: string; senderId: string; refs: AttachmentRef[] };
 
 const isPhoto = (a: AttachmentRef): boolean => a.kind === "photo" || (a.kind === "file" && /\.(jpe?g|png|webp)$/iu.test(a.name ?? ""));
-export const photosOf = (e: Pick<IncomingEvent, "attachments">): AttachmentRef[] => e.attachments.filter(isPhoto);
+export const isPdf = (a: AttachmentRef): boolean => a.kind === "file" && /\.pdf$/iu.test(a.name ?? "");
+/** What he can look at: photos, and PDF files, whose pages are drawn as pictures (`PackDef.conversation.pages`). */
+export const photosOf = (e: Pick<IncomingEvent, "attachments">): AttachmentRef[] => e.attachments.filter((a) => isPhoto(a) || isPdf(a));
 
 /** What a message carries besides its text, in words ("[2 ảnh]", "[tệp bai-tap.pdf]"). */
 export function attachmentNote(e: Pick<IncomingEvent, "attachments">): string {
-  const photos = photosOf(e).length;
+  const photos = e.attachments.filter(isPhoto).length;
   const others = e.attachments.filter((a) => !isPhoto(a) && a.kind !== "link");
   const names: Record<string, string> = { file: "tệp", video: "video", voice: "tin thoại" };
   return [...(photos > 0 ? [`[${photos} ảnh]`] : []), ...others.map((a) => `[${names[a.kind] ?? "tệp"}${a.name ? ` ${a.name}` : ""}]`)].join(" ");
