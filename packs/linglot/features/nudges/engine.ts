@@ -112,7 +112,7 @@ function toChild(ctx: Ctx, template: string, data: Record<string, unknown>): { t
 // --- who may be written to ---------------------------------------------------------------------------------------------------
 
 /**
- * The child's one confirmed private group, when he may write there: the family was told and switched on (in trial mode any
+ * The child's one confirmed private group, when he may write there: the family is not switched off (in trial mode any
  * confirmed group: a draft goes nowhere), and the child is not left alone for now (sick, or a teacher asked).
  */
 export function reachable(ctx: Ctx, studentId: string, shadow: boolean, o: { evenPaused?: boolean } = {}): string | undefined {

@@ -11,7 +11,7 @@ import { runCli } from "./run.js";
 
 /**
  * `grading-eval --folder` (Phase 3 plan, Task 9) on two drawn pages with the fake AI: it prints the agreement per level,
- * writes the result the level gate reads, and prints no answer or name.
+ * writes the result the accuracy line shows, and prints no answer or name.
  */
 
 let tb: TestBot | undefined;

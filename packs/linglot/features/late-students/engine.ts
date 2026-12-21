@@ -108,7 +108,7 @@ async function notifyChild(ctx: Ctx, s: StudentRef, at: Date): Promise<void> {
   if (paused !== undefined && paused.getTime() > at.getTime()) return;
   const dayStart = new Date(`${session.date}T00:00:00+07:00`);
   if (ctx.pack.notices.since(dayStart, { studentId: s.id }).some((n) => n.kind === "absence" || n.kind === "excuse")) return;
-  // A private group stays quiet until the family was told; and the child's group must be the one confirmed group.
+  // Nothing in a private group that was switched off; and the child's group must be the one confirmed group.
   const fam = ctx.pack.families.familyOf(s.id);
   if (!fam || !ctx.pack.families.isOn(s.id)) return;
   const link = linkFor(ctx, cls, session.date);

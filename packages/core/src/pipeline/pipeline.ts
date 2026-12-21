@@ -922,7 +922,7 @@ export class Pipeline {
   }
 
   /**
-   * An answer in a family place: only in a private or 1-1 group whose family was told, under the feature it comes from (its mode decides: a draft in trial mode). An untagged
+   * An answer in a family place: only in a private or 1-1 group that is not switched off, under the feature it comes from (its mode decides: a draft in trial mode). An untagged
    * family question is answered after `qa.pgAnswerAfterMinutes`, withdrawn if staff write first; once they are talking
    * with him, at once.
    */

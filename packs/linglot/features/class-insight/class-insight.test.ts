@@ -109,6 +109,8 @@ async function until(t: TestBot, d: number, h: number, m: number): Promise<void>
 describe("class-insight: which classes are behind (scenarios §6, §8.D)", () => {
   it("BQL asking in a family's group gets one line there and the answer by direct message", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    // That one line is read by the family: it goes out once answers to families run.
+    t.bot.services.modes.set("family-qa", "auto", { kind: "admin-page" }, "test");
     await t.say(PG, BQL, "@Linglot lớp nào đang chậm?", TAG);
     await t.flush();
     const here = textsTo(t, PG);

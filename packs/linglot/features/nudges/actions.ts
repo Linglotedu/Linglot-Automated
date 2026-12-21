@@ -128,7 +128,7 @@ function readBack(a: SendArgs): Bi {
   const parts: Bi[] = [{ vi: `Nhắc riêng ${a.students.length} bạn lớp ${a.classId} còn thiếu bài: ${names(a.students)}`, en: `Remind the ${a.students.length} students of ${a.classId} with work missing, each in their private group: ${names(a.students)}` }];
   const skip: Bi[] = [];
   if (a.paused.length > 0) skip.push({ vi: `${a.paused.join(", ")} (đang tạm dừng nhắc)`, en: `${a.paused.join(", ")} (reminders paused)` });
-  if (a.noGroup.length > 0) skip.push({ vi: `${a.noGroup.join(", ")} (nhóm riêng chưa được xác nhận hoặc chưa bật)`, en: `${a.noGroup.join(", ")} (private group not confirmed or not switched on)` });
+  if (a.noGroup.length > 0) skip.push({ vi: `${a.noGroup.join(", ")} (nhóm riêng chưa rõ hoặc đã tắt)`, en: `${a.noGroup.join(", ")} (private group unclear or switched off)` });
   if (skip.length > 0) parts.push({ vi: `không nhắc ${joinBi(skip, "; ").vi}`, en: `not reminding ${joinBi(skip, "; ").en}` });
   const when: Bi = a.later === "" ? { vi: "", en: "" } : { vi: ` Đang giờ im lặng nên tin đi lúc ${a.later}.`, en: ` It is quiet hours, so the messages go at ${a.later}.` };
   return { vi: `${joinBi(parts, "; ").vi}.${when.vi}`, en: `${joinBi(parts, "; ").en}.${when.en}` };
@@ -193,7 +193,7 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
   const sel = select(ctx, openMissing(ctx, a.classId, now, a.kind ? { kind: a.kind } : {}), shadow);
   if (sel.nudge.length === 0) {
     const skipped = [...sel.paused, ...sel.noGroup];
-    const left: Bi = skipped.length === 0 ? { vi: "", en: "" } : { vi: ` (còn ${names(skipped)} đang tạm dừng nhắc, hoặc nhóm riêng chưa xác nhận, chưa bật)`, en: ` (${names(skipped)} paused, or with a private group not confirmed or not switched on)` };
+    const left: Bi = skipped.length === 0 ? { vi: "", en: "" } : { vi: ` (còn ${names(skipped)} đang tạm dừng nhắc, hoặc nhóm riêng chưa rõ, đã tắt)`, en: ` (${names(skipped)} paused, or with a private group unclear or switched off)` };
     const roster = ctx.pack.students.list(a.classId).length;
     const work = roster === 0 || ctx.pack.weeks.assignments(a.classId, isoWeekVn(now)).length > 0;
     if (roster === 0 || !work) {
@@ -287,7 +287,7 @@ function remindStudentRun(actx: ActionCtx): Promise<ActionResult> {
   const out = sendNudge(ctx, { studentId: m.studentId, name: m.name, classId: child.classId, items: m.items, key: `${FEATURE_ID}:student:${child.classId}:${isoWeekVn(now)}:${m.studentId}:${day}`, shadow, source: "student", by: r.zaloId });
   if (out.ok && out.duplicate) return Promise.resolve(biMessage({ vi: `Dạ hôm nay {{me}} đã nhắc ${name} rồi ạ.`, en: `I already nudged ${name} today.` }));
   if (!out.ok) {
-    return Promise.resolve(biMessage({ vi: `{{Me}} chưa gửi được: nhóm riêng của ${name} chưa được xác nhận hoặc chưa bật.`, en: `I could not send it: ${name}'s private group is not confirmed or not switched on.` }));
+    return Promise.resolve(biMessage({ vi: `{{Me}} chưa gửi được: nhóm riêng của ${name} chưa rõ là nhóm nào hoặc đã tắt.`, en: `I could not send it: ${name}'s private group is unclear or switched off.` }));
   }
   if (out.at) return Promise.resolve(biMessage({ vi: `Dạ, ${whenOf(out.at)} {{me}} nhắc bạn ạ (đang giờ im lặng).`, en: `I will nudge them at ${whenOf(out.at)} (quiet hours now).` }));
   // The nudge itself is the answer in the thread.
