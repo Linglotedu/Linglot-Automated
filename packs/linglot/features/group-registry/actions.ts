@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionResult, type Bi, type Requester } from "@linglot/core";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
-import { notDone, saidBy, staffTool } from "../../src/coping.js";
+import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { addGroups, dropGroup, familiesTold, setGroup, type Said } from "./groups.js";
 import { applyRosterRows, controlRoom, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
 
@@ -34,6 +34,8 @@ export const syncAction = staffTool(defineAction({
   examples: [{ vi: "chị vừa thêm em vào mấy nhóm, em xem lại đi", en: "I just added you to some groups, have a look" }, { vi: "nhóm đổi tên rồi đó em", en: "the group was renamed" }],
   args: z.object({ nonce }),
   permission: ["scheduler", "role:bql", "role:staff"],
+  noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: () => "Đồng bộ danh sách nhóm Zalo",
   describeEn: () => "Sync the list of Zalo groups",
@@ -72,6 +74,8 @@ export const importRosterAction = staffTool(defineAction({
   args: z.object({ classId: zSaidClass, nonce }),
   permission: ["scheduler", "role:bql"],
   scope: (a) => a.classId,
+  noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
   describeVi: (a) => `Nhập danh sách lớp ${a.classId}`,
   describeEn: (a) => `Import the list of class ${a.classId}`,
@@ -89,7 +93,7 @@ export const importRosterAction = staffTool(defineAction({
         return notDone({ vi: `Danh sách lớp ${a.classId} có thay đổi nhưng chưa chọn nhóm điều hành nên {{me}} chưa hỏi duyệt được ạ.`, en: `The list of class ${a.classId} has changed, but no control group is chosen, so I could not ask for approval.` }, { why: "chưa chọn nhóm điều hành", need: "chọn nhóm điều hành trên Bảng điều khiển" });
       }
       const o = await ctx.pack.run({
-        action: "registry.applyRoster", args: { classId: a.classId, gen: rosterGeneration(ctx, a.classId), rows: r.rows, summary: r.summary }, requester: actx.requester, reason: `roster import ${a.classId}`,
+        action: "registry.applyRoster", args: { classId: a.classId, gen: rosterGeneration(ctx, a.classId), rows: r.rows, summary: r.summary }, requester: actx.requester, agreed: decides(ctx, actx.requester), reason: `roster import ${a.classId}`,
       });
       return o.messageVi !== undefined ? saidBy(o) : biMessage(r.message);
     });
@@ -141,12 +145,12 @@ export const addGroupsAction = staffTool(defineAction({
   },
   examples: [{ vi: "thêm nhóm lớp B1.9 giúp cô", en: "add the groups of B1.9" }, { vi: "thêm nhóm B1.9 Nguyễn An", en: "add the group B1.9 Nguyễn An" }],
   grounded: ["classId"],
-  verbatim: ["name"],
   reach: "multi",
   args: z.object({ classId: zSaidClass.optional(), name: z.string().min(1).max(200).optional(), nonce }),
   permission: [...MANAGEMENT],
   // The person who may approve is the one who says it, and it is undone by one sentence ("bỏ nhóm …"): nobody else is asked.
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   async run(actx, a) {
     if (actx.mode === "shadow") return inTrial();
@@ -162,11 +166,11 @@ export const dropGroupAction = staffTool(defineAction({
     en: "Vinh stops working in one Zalo group (a student left, a spare group). name: the group's name, word for word.",
   },
   examples: [{ vi: "bỏ nhóm B1.9 Nguyễn An, em ấy nghỉ rồi", en: "remove the group B1.9 Nguyễn An" }, { vi: "em đừng nhắn gì trong nhóm đó nữa", en: "do not write in that group any more" }],
-  verbatim: ["name"],
   reach: "multi",
   args: z.object({ name: z.string().min(1).max(200), nonce }),
   permission: [...MANAGEMENT],
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run: (actx, a) => Promise.resolve(actx.mode === "shadow" ? inTrial() : saidOf(dropGroup(needCtx(actx), a.name, byOf(actx.requester)))),
 }));
@@ -180,11 +184,11 @@ export const setGroupAction = staffTool(defineAction({
   },
   examples: [{ vi: "nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9", en: "the group Cô Lan và Vinh is the teacher group of B1.9" }, { vi: "nhóm Học vui là nhóm chính của IE8 đó", en: "the group Học vui is the main group of IE8" }],
   grounded: ["classId"],
-  verbatim: ["name"],
   reach: "multi",
   args: z.object({ name: z.string().min(1).max(200), kind: z.enum(["main", "teachers"]), classId: zSaidClass, nonce }),
   permission: [...MANAGEMENT],
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run: (actx, a) => Promise.resolve(actx.mode === "shadow" ? inTrial() : saidOf(setGroup(needCtx(actx), a, byOf(actx.requester)))),
 }));

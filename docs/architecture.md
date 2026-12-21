@@ -132,7 +132,7 @@ It answers `{ reply?, tools?, silent? }`:
   it, and a sentence that claims the thing done or quotes other words is replaced by the plain read-back. It runs on
   that person's yes ("ừ", "ok", "gửi đi", "đúng rồi"…) when that directly follows; after someone else spoke only an
   explicit "đúng" or "gửi đi" counts; approvals (#A) are unchanged;
-- his own bookkeeping (an action with `bookkeeping: true`, such as noting something down or asking a colleague) runs at once;
+- what stays inside and is undone by saying so (an action with `bookkeeping: true`: his own notes, a timetable, a mark, who teaches) runs at once;
 - he may say he asked, noted or told someone only when a tool of this turn did it (`conversation/notebook.ts`, `unkeptClaim`);
 - staff: a class code or a score that nothing showed him is sent back once, then that sentence is dropped;
 - families: every number, date, name, status and promise must be in the tools' results, and without a tool he may state no

@@ -91,7 +91,6 @@ export const doneAction = staffTool(defineAction({
     en: "A teacher says a make-up lesson (or several) was given to a student: Vinh ticks it off and stops reminding once all are given. Only for lessons already given, not for planned ones. student: the name word for word; session: the lesson made up for, when named; lessons: how many were given, when more than one; all = true when they say all are done; classId: the class code when named.",
   },
   examples: [{ vi: "Cô kèm Khôi buổi 12 rồi", en: "I gave Khôi the make-up for session 12" }, { vi: "hôm qua chị dạy bù cho An xong rồi nhé", en: "I gave An the make-up lesson yesterday" }],
-  verbatim: ["student"],
   grounded: ["classId"],
   reach: "class",
   args: doneArgs,

@@ -132,3 +132,8 @@ Trang Tính năng, “Sổ tay của Vinh” → Tắt. Câu hỏi ngừng, lờ
 - `memoryFor({ threadId?, personId?, classId?, audience? })` → `{ entries, text }`; `standingNotesFor` gives only the rules.
   How to behave, never facts to state. Anything that writes to a family passes its `threadId`, or `audience: "family"`.
 - `note({ kind, what, instead?, classId?, by?, threadId? })`: repeats are counted on the open entry.
+
+## Hẹn nhắc và lời chưa làm được
+
+- **Hẹn nhắc** (`notebook.remind`, `notebook.reminders`, `notebook.unremind`): nhân viên nhờ "mai 8h sáng nhắc cô gọi phụ huynh bạn Minh". Vinh ghi vào bảng `f_notebook_reminders`, đến giờ nhắn một lần ở đúng chỗ được nhờ (trong nhóm thì gắn thẻ người đó; nhờ trong nhóm có gia đình thì nhắn riêng). Lặp lại được: hằng ngày, thứ 2 đến thứ 6, hằng tuần, hằng tháng. Máy tắt lúc đó thì bật lên Vinh nhắc muộn và nói giờ đã hẹn. Ngày không có giờ là 8h sáng.
+- **Lời chưa làm được**: khi một công cụ chưa làm được điều nhân viên nói (lớp chưa có danh sách, tên chưa rõ…), Vinh giữ nguyên lời đó cho lớp trong 60 ngày và có sẵn khi ai nhắc tới lớp. Làm được rồi thì lời đó thôi chờ. Không bao giờ hiện cho gia đình.

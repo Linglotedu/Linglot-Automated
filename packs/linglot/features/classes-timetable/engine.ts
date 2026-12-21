@@ -1,7 +1,7 @@
 import { biMessage, biText, foldVi, leadingName, normalizeVi, vnDate, type ActionCtx, type ActionResult, type Bi, type FeatureCtx, type Mode, type PipelineSettings, type Requester, type VnWeekday } from "@linglot/core";
 import { z } from "zod";
 import { addDays, assertDate, vnDay, weekdayOf } from "../../src/domain/calendar.js";
-import { notDone, saidBy, unknownClass } from "../../src/coping.js";
+import { decides, notDone, saidBy, unknownClass } from "../../src/coping.js";
 import { isPossibleClass, levelOf, type Slot } from "../../src/domain/classes.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import { plainTimes, readClock, readDate } from "../../src/domain/when.js";
@@ -246,7 +246,7 @@ function readSpan(folded: string, today: string): { from: string; to: string } |
 const LENGTH = /\b(\d{1,3})\s*buoi\b|\b(\d{1,3})[\s-]*(?:session|lesson)s?\b/u;
 
 /** What the conversation understood of a change, in the person's words ("thứ 3 19h30", "mai", "tuần sau"). */
-export type Given = { days?: string[] | undefined; date?: string | undefined; to?: string | undefined; sessions?: number | undefined; session?: number | undefined; teacher?: string | undefined; assistant?: string | undefined };
+export type Given = { days?: string[] | undefined; date?: string | undefined; to?: string | undefined; sessions?: number | undefined; session?: number | undefined; teacher?: string | undefined; assistant?: string | undefined; reason?: string | undefined };
 
 /** A change from what the conversation gave; undefined when that is not enough (the words themselves are then read). */
 export function fromGiven(op: Op, classId: string, original: string, g: Given, today: string, defaultDurationMin: number): Request | undefined {
@@ -270,7 +270,8 @@ export function fromGiven(op: Op, classId: string, original: string, g: Given, t
       if (g.date === undefined || date === undefined) return undefined;
       const to = readDate(g.to ?? g.date, g.to !== undefined && date > today ? date : today, { end: true });
       if (to === undefined) return undefined;
-      return to === date ? { op: "cancel", classId, date, reason: reasonOf(original) } : { op: "break", classId, from: date, to, reason: reasonOf(original) };
+      const reason = g.reason?.trim() ?? reasonOf(original);
+      return to === date ? { op: "cancel", classId, date, reason } : { op: "break", classId, from: date, to, reason };
     }
     case "start":
       if (date !== undefined) return { op, classId, startDate: date, ...(g.session !== undefined ? { cycleOffset: g.session - 1 } : {}), ...(g.sessions !== undefined ? { cycleLength: g.sessions } : {}) };
@@ -283,6 +284,19 @@ export function fromGiven(op: Op, classId: string, original: string, g: Given, t
     default:
       return undefined;
   }
+}
+
+/** What a sentence says besides its main change ("học thứ 3 với thứ 6 lúc 8h tối, cô Mai dạy, trợ giảng cô Lan"): the rest is done too. */
+export function alsoSaid(main: Request, original: string, g: Given): Request[] {
+  const out: Request[] = [];
+  if (main.op !== "gv" && main.op !== "ta") {
+    const typed = main.op === "slots" || main.op === "start" || main.op === "length" ? readTeachers(original) : undefined;
+    const [gv, ta] = [g.teacher ?? typed?.gv, g.assistant ?? typed?.ta];
+    if (gv !== undefined || ta !== undefined) out.push({ op: "gv", classId: main.classId, ...(gv !== undefined ? { gv: gv.trim() } : {}), ...(ta !== undefined ? { ta: ta.trim() } : {}) });
+  }
+  const sessions = g.sessions ?? (main.op === "slots" ? Number(LENGTH.exec(foldVi(original))?.[1] ?? NaN) : NaN);
+  if (main.op !== "start" && main.op !== "length" && sessions >= 1 && sessions <= 200) out.push({ op: "length", classId: main.classId, cycleLength: sessions });
+  return out;
 }
 
 /** Words after "vì" / "because" / "lý do", cut from the person's own text. */
@@ -413,6 +427,9 @@ export function readTeachers(text: string): { gv?: string; ta?: string } | undef
       .trim();
     if (name !== "") out[m.groups?.gv !== undefined ? "gv" : "ta"] ??= name;
   });
+  // "cô Mai dạy" (never "dạy thay", "dạy bù": somebody else's lesson).
+  const teaches = /(?<!\p{L})((?:cô|thầy|anh|chị)\s+\p{L}+(?:\s+\p{L}+){0,3}?)\s+(?:dạy|phụ trách|đứng lớp)(?!\s+(?:thay|bù|hộ|giúp))(?!\p{L})/iu.exec(text.normalize("NFC"))?.[1];
+  if (teaches !== undefined) out.gv ??= teaches;
   return out.gv === undefined && out.ta === undefined ? undefined : out;
 }
 
@@ -571,6 +588,54 @@ export async function findStaff(ctx: Ctx, classId: string, name: string): Promis
   });
 }
 
+// --- who teaches, by a name nobody on Zalo has yet ----------------------------------------------------------------------------
+
+export type RoleOfClass = "gv" | "ta";
+/** "cô Lan" → the title and the name; "Lan" → no title. */
+const TITLE = /^(cô|thầy|anh|chị)\s+(.+)$/iu;
+
+/** The person teaches (or assists) the class from now on, called as the management calls them. A name kept for the role is settled. */
+export function setTeacher(ctx: Ctx, classId: string, role: RoleOfClass, zaloId: string, typed: string, by: string): void {
+  ctx.pack.classes.ensure(classId, by);
+  ctx.pack.classes.upsert(classId, role === "gv" ? { gvId: zaloId } : { ta: zaloId }, by);
+  const t = TITLE.exec(typed.normalize("NFC"));
+  ctx.pack.people.setName(zaloId, t?.[2] ?? typed, t?.[1]?.toLocaleLowerCase("vi"), by);
+  dropName(ctx, classId, role);
+}
+
+export const dropName = (ctx: Ctx, classId: string, role: RoleOfClass): void => void ctx.db.prepare("DELETE FROM f_classes_timetable_names WHERE class_id = ? AND role = ?").run(classId, role);
+
+/** Keeps the name as said: the person is looked for every hour of the day, and matched once they are in a staff group. */
+export function keepName(ctx: Ctx, classId: string, role: RoleOfClass, typed: string, by: string): void {
+  ctx.pack.classes.ensure(classId, by);
+  ctx.db
+    .prepare("INSERT INTO f_classes_timetable_names (class_id, role, typed, by_id, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (class_id, role) DO UPDATE SET typed = excluded.typed, by_id = excluded.by_id, at = excluded.at")
+    .run(classId, role, typed, by, ctx.clock.now().toISOString());
+}
+
+export const keptNames = (ctx: Ctx, classId?: string): { classId: string; role: RoleOfClass; typed: string; by: string }[] =>
+  (ctx.db.prepare("SELECT class_id, role, typed, by_id FROM f_classes_timetable_names WHERE ? IS NULL OR class_id = ? ORDER BY class_id, role").all(classId ?? null, classId ?? null) as { class_id: string; role: RoleOfClass; typed: string; by_id: string }[]).map(
+    (r) => ({ classId: r.class_id, role: r.role, typed: r.typed, by: r.by_id }),
+  );
+
+/** Matches the kept names that now fit exactly one person, and tells the control group which Zalo account was taken. Two people fitting is left for a person. */
+export async function matchNames(ctx: Ctx): Promise<number> {
+  const said: Bi[] = [];
+  for (const n of keptNames(ctx)) {
+    const who = await findStaff(ctx, n.classId, n.typed);
+    if (!who.ok) continue;
+    setTeacher(ctx, n.classId, n.role, who.id, n.typed, n.by);
+    const role: Bi = n.role === "gv" ? { vi: "GV chính", en: "main teacher" } : { vi: "trợ giảng", en: "assistant" };
+    said.push({ vi: `${n.typed} (Zalo “${who.name}”) là ${role.vi} lớp ${n.classId}`, en: `${n.typed} (Zalo “${who.name}”) is the ${role.en} of ${n.classId}` });
+  }
+  const control = ctx.pack.pinned().controlGroupId;
+  if (said.length > 0 && control !== undefined) {
+    const text: Bi = { vi: `{{Me}} nhận ra rồi ạ: ${said.map((x) => x.vi).join("; ")}. Không đúng người thì {{you}} bảo {{me}} nhé.`, en: `I have recognised: ${said.map((x) => x.en).join("; ")}. Tell me if that is the wrong person.` };
+    ctx.send({ threadId: control, threadKind: "group", ...biText(text) }, { idempotencyKey: `${FEATURE_ID}:names:${said.map((x) => x.en).join("|")}`, priority: 2 });
+  }
+  return said.length;
+}
+
 // --- previews and replies -------------------------------------------------------------------------------------------------
 
 export type ChangeAction = "class.setSlots" | "class.cancelSession" | "class.addBreak" | "class.setStartDate" | "class.setCourse" | "class.setZoomLink" | "class.setSheet";
@@ -650,14 +715,16 @@ export function tellApplied(ctx: Ctx, actx: ActionCtx, action: ChangeAction, a: 
   const text = trimmed(ctx.templates.both("timetable-applied", { title: d.title, lines: extra }));
   const control = ctx.pack.pinned().controlGroupId;
   const r = actx.requester;
-  if (control !== undefined) actx.send({ threadId: control, threadKind: "group", ...biText(text) });
-  if (r.kind === "person" && r.threadId !== control) actx.send({ threadId: r.threadId, threadKind: r.threadId === r.zaloId ? "user" : "group", ...biText(text) });
-  return biMessage(text);
+  // Done on the person's own word: they hear it from the answer itself, the control group when it was said elsewhere.
+  const direct = actx.approvedBy === undefined;
+  if (control !== undefined && !(direct && r.kind === "person" && r.threadId === control)) actx.send({ threadId: control, threadKind: "group", ...biText(text) });
+  if (!direct && r.kind === "person" && r.threadId !== control) actx.send({ threadId: r.threadId, threadKind: r.threadId === r.zaloId ? "user" : "group", ...biText(text) });
+  return direct ? biMessage({ vi: `${text.vi}\nCần đổi lại thì {{you}} bảo {{me}} ạ.`, en: `${text.en}\nTell me to change it back.` }) : biMessage(text);
 }
 
 /** Runs the change action (it asks for its approval) and says what happened. */
 export async function submit(ctx: Ctx, actx: ActionCtx, p: { action: string; args: Record<string, unknown> }, nonce: string): Promise<ActionResult> {
-  const out = await ctx.pack.run({ action: p.action, args: { ...p.args, nonce }, requester: actx.requester, reason: actx.reason });
+  const out = await ctx.pack.run({ action: p.action, args: { ...p.args, nonce }, requester: actx.requester, agreed: decides(ctx, actx.requester), reason: actx.reason });
   if (out.status === "awaiting_confirmation") {
     const code = out.askCode ?? "#A";
     return {
@@ -797,8 +864,10 @@ export function showText(ctx: Ctx, classId?: string): Bi {
     lines.push({ vi: `Lịch: ${slots.vi}`, en: `Timetable: ${slots.en}` });
     if (c.startDate !== undefined) lines.push({ vi: `Bắt đầu: ${dateText(c.startDate).vi}`, en: `Started: ${dateText(c.startDate).en}` });
     lines.push({ vi: `Mỗi khóa: ${c.cycleLength} buổi`, en: `Course length: ${c.cycleLength} sessions` });
-    lines.push(c.gvId !== undefined ? { vi: "GV: đã có", en: "Teacher: set" } : { vi: "GV: chưa có", en: "Teacher: not set" });
-    lines.push(c.ta === "bot" ? { vi: "TA: bot", en: "TA: the bot" } : { vi: "TA: người", en: "TA: a person" });
+    const kept = keptNames(ctx, c.id);
+    const [gv, ta] = [kept.find((k) => k.role === "gv")?.typed, kept.find((k) => k.role === "ta")?.typed];
+    lines.push(gv !== undefined ? { vi: `GV: ${gv} (chưa thấy trên Zalo)`, en: `Teacher: ${gv} (not seen on Zalo yet)` } : c.gvId !== undefined ? { vi: `GV: ${ctx.pack.people.callOf(c.gvId)}`, en: `Teacher: ${ctx.pack.people.callOf(c.gvId)}` } : { vi: "GV: chưa có", en: "Teacher: not set" });
+    lines.push(ta !== undefined ? { vi: `Trợ giảng: ${ta} (chưa thấy trên Zalo)`, en: `Assistant: ${ta} (not seen on Zalo yet)` } : c.ta === "bot" ? { vi: "Trợ giảng: {{me}}", en: "Assistant: me" } : { vi: `Trợ giảng: ${ctx.pack.people.callOf(c.ta)}`, en: `Assistant: ${ctx.pack.people.callOf(c.ta)}` });
     lines.push(c.zoomLink !== undefined ? { vi: `Link phòng học: ${c.zoomLink}`, en: `Lesson link: ${c.zoomLink}` } : { vi: "Link phòng học: chưa có", en: "Lesson link: not set" });
     for (const b of ctx.pack.classes.breaksOf(c.id).filter((x) => x.to >= today)) {
       lines.push({ vi: `Nghỉ: ${dateText(b.from).vi} – ${dateText(b.to).vi}${b.reason ? ` (${b.reason})` : ""}`, en: `Break: ${dateText(b.from).en} – ${dateText(b.to).en}${b.reason ? ` (${b.reason})` : ""}` });

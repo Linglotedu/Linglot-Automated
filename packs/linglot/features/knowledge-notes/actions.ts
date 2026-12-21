@@ -6,7 +6,7 @@ import { hearClass, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS } from "../../src/domain/classes.js";
 import { matchNote } from "../../src/conversation/notes.js";
 import { maySeeClass } from "../../src/visible-classes.js";
-import { contentWords } from "../notebook/text.js";
+import { contentWords } from "../../src/words.js";
 import { audienceOf, audienceText, endAfterDays, endOf, FEATURE_ID, noteLine, notesFor, scopeOf, scopeText, teachingOnly, untilText, type Ctx } from "./engine.js";
 
 export const REMEMBER_APPLY = "knowledge.remember.apply";
@@ -216,7 +216,7 @@ async function forgetRun(actx: ActionCtx, a: ForgetArgs): Promise<ActionResult> 
       { why: list.length === 0 ? "không có ghi nhớ nào" : "chưa rõ điều nào", need: "điều cần bỏ", keep: false, facts: { notes: list } },
     );
   }
-  const out = await ctx.pack.run({ action: FORGET_APPLY, args: { id: n.id, text: n.text, by: byOf(actx), nonce: a.nonce }, requester: actx.requester, reason: "knowledge.forget" });
+  const out = await ctx.pack.run({ action: FORGET_APPLY, args: { id: n.id, text: n.text, by: byOf(actx), nonce: a.nonce }, requester: actx.requester, agreed: true, reason: "knowledge.forget" });
   return saidBy(out);
 }
 
@@ -235,6 +235,7 @@ export const forgetAction = staffTool(defineAction({
   args: forgetArgs,
   permission: [...MANAGEMENT],
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => (a.id !== undefined ? `bỏ ghi nhớ số ${a.id}` : `bỏ ghi nhớ: ${a.about ?? ""}`),
   describeEn: (a) => (a.id !== undefined ? `forget note ${a.id}` : `forget the note: ${a.about ?? ""}`),

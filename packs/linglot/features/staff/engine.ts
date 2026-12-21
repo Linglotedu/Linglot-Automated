@@ -1,6 +1,6 @@
 import { biMessage, biText, vnParts, type ActionCtx, type ActionResult, type AlertEvent, type Bi, type FeatureCtx, type Mode, type Requester } from "@linglot/core";
 import { normalClassId } from "../../src/class-id.js";
-import { notDone, saidBy } from "../../src/coping.js";
+import { decides, notDone, saidBy } from "../../src/coping.js";
 import { isPossibleClass, LEVELS, levelOf, type ClassLevel } from "../../src/domain/classes.js";
 import type { Unreachable, WorkingHours } from "../../src/domain/people.js";
 import { readClock } from "../../src/domain/when.js";
@@ -267,14 +267,16 @@ export function tellApplied(ctx: Ctx, actx: ActionCtx, action: ChangeAction, a: 
   const text = previewOf(ctx.templates, action, a, "applied");
   const control = ctx.pack.pinned().controlGroupId;
   const r = actx.requester;
-  if (control !== undefined) actx.send({ threadId: control, threadKind: "group", ...biText(text) });
-  if (r.kind === "person" && r.threadId !== control) actx.send({ threadId: r.threadId, threadKind: r.threadId === r.zaloId ? "user" : "group", ...biText(text) });
-  return biMessage(text);
+  // Done on the person's own word: they hear it from the answer itself, the control group when it was said elsewhere.
+  const direct = actx.approvedBy === undefined;
+  if (control !== undefined && !(direct && r.kind === "person" && r.threadId === control)) actx.send({ threadId: control, threadKind: "group", ...biText(text) });
+  if (!direct && r.kind === "person" && r.threadId !== control) actx.send({ threadId: r.threadId, threadKind: r.threadId === r.zaloId ? "user" : "group", ...biText(text) });
+  return direct ? biMessage({ vi: `${text.vi}\nCần đổi lại thì {{you}} bảo {{me}} ạ.`, en: `${text.en}\nTell me to change it back.` }) : biMessage(text);
 }
 
 /** Runs the change action (it asks BQL for its approval) and says what happened. */
 export async function submit(ctx: Ctx, actx: ActionCtx, p: { action: string; args: Record<string, unknown> }, nonce: string): Promise<ActionResult> {
-  const out = await ctx.pack.run({ action: p.action, args: { ...p.args, nonce }, requester: actx.requester, reason: actx.reason });
+  const out = await ctx.pack.run({ action: p.action, args: { ...p.args, nonce }, requester: actx.requester, agreed: decides(ctx, actx.requester), reason: actx.reason });
   if (out.status === "awaiting_confirmation") {
     const code = out.askCode ?? "#A";
     return {

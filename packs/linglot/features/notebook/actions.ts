@@ -6,6 +6,7 @@ import { notDone, staffTool, unknownClass } from "../../src/coping.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
 import type { LinglotServices } from "../../src/services.js";
 import { pickStaff, staffCandidates } from "../../src/staff-person.js";
+import { reminderActions } from "./reminders.js";
 import { ADJUSTABLE, ADJUSTABLE_IDS, PAUSE_STUDENT } from "./adjustable.js";
 import { dayMonth, FACETS, FEATURE_ID, NOTE_KINDS, NOTE_NAMES, type AskTo, type Outcome } from "./engine.js";
 
@@ -454,4 +455,4 @@ const copyAction = defineAction({
   run: (actx) => done({ data: { text: ctxOf(actx).pack.notebook.copyText() } }),
 });
 
-export const notebookActions: AnyActionDef[] = [askAction, answerAction, adjustAction, rememberAction, familyRememberAction, learnAction, recallAction, forgetAction, noteAction, familyNoteAction, listAction, decideAction, rewordAction, dropAction, copyAction];
+export const notebookActions: AnyActionDef[] = [askAction, answerAction, adjustAction, rememberAction, familyRememberAction, learnAction, recallAction, forgetAction, noteAction, familyNoteAction, listAction, ...reminderActions, decideAction, rewordAction, dropAction, copyAction];

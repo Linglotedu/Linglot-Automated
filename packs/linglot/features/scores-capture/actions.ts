@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, foldVi, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
-import { notDone, saidBy, staffTool } from "../../src/coping.js";
+import { notDone, saidBy, saidLately, staffTool } from "../../src/coping.js";
 import { addDays } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { studentAmong } from "../../src/student-person.js";
@@ -179,6 +179,11 @@ export async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionRes
       { why: "chưa đọc ra tên và điểm ở một chỗ", need: "tên và điểm của chỗ đó", facts: { unread: parsed.bad } },
     );
   }
+  // A mark must be one the person said, here and lately: the conversation may put the list together, never a number.
+  const heard = saidLately(ctx, actx.requester);
+  const numbers = new Set((foldVi(heard).match(/\d+(?:[.,]\d+)?/gu) ?? []).map((n) => Number(n.replace(",", "."))));
+  const invented = heard === "" ? [] : parsed.entries.filter((e) => [e.value, e.correct, e.assigned].some((n) => n !== undefined && !numbers.has(n)));
+  if (invented.length > 0) return notDone({ vi: `${invented.map((e) => e.name).join(", ")} được mấy điểm ạ?`, en: `What did ${invented.map((e) => e.name).join(", ")} get?` }, { why: "điểm này không có trong tin của người nhắn", need: "điểm của các bạn đó", keep: false });
   const found: SavedEntry[] = [];
   const asks: Bi[] = [];
   for (const e of parsed.entries) {
@@ -213,7 +218,7 @@ export async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionRes
   }
   const save = { classId: a.classId, isoWeek, kind: a.kind, entries: found };
   if (actx.mode === "shadow") return biMessage({ vi: `${TRIAL.vi}${readBack(save).vi}.`, en: `${TRIAL.en}${readBack(save).en}.` });
-  const out = await ctx.pack.run({ action: SAVE_ACTION, args: { ...save, by: byOf(actx.requester), nonce: a.nonce }, requester: actx.requester, reason: actx.reason });
+  const out = await ctx.pack.run({ action: SAVE_ACTION, args: { ...save, by: byOf(actx.requester), nonce: a.nonce }, requester: actx.requester, agreed: true, reason: actx.reason });
   if (out.status === "awaiting_confirmation") {
     const code = out.askCode ?? "#A";
     return {
@@ -233,21 +238,20 @@ export const enterAction = staffTool(defineAction({
   id: "scores.enter",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi điểm giáo viên, trợ giảng nói ra, một hay nhiều học viên của một lớp (Workbook, TAK12, Shadowing, bài viết). {{Me}} tìm từng tên trong danh sách lớp, đọc lại họ tên đầy đủ kèm điểm qua tin nhắn riêng, chờ “ok” rồi mới ghi; tên không rõ thì hỏi lại. classId: mã lớp như B2.2; kind: workbook, k12 (TAK12), shadowing, summary (bài viết, tóm tắt, điểm trên 10) hoặc test (bài kiểm tra giữa kỳ, cuối kỳ, điểm trên 10); scores: danh sách tên và điểm, nguyên văn như người gõ; week: this (tuần này) hoặc last (tuần trước); bỏ trống thì {{me}} lấy tuần có bài loại đó (tuần này, chưa có thì tuần trước).",
-    en: "Records scores a teacher or TA gives, for one or several students of a class (Workbook, TAK12, Shadowing, writing). The bot finds each name on the class list, reads the full names and scores back by direct message, and records them after “ok”; an unclear name is asked. classId: a class code such as B2.2; kind: workbook, k12 (TAK12), shadowing, summary (writing, out of 10) or test (a midterm or final test, out of 10); scores: the names and scores, word for word as typed; week: this or last; when empty, the week that has an assignment of the kind (this week, else last week).",
+    vi: "Ghi điểm giáo viên, trợ giảng nói ra, một hay nhiều học viên của một lớp (Workbook, TAK12, Shadowing, bài viết). {{Me}} tìm từng tên trong danh sách lớp, ghi ngay rồi nói lại họ tên kèm điểm; tên không rõ thì hỏi lại. classId: mã lớp như B2.2; kind: workbook, k12 (TAK12), shadowing, summary (bài viết, tóm tắt, điểm trên 10) hoặc test (bài kiểm tra giữa kỳ, cuối kỳ, điểm trên 10); scores: danh sách tên và điểm, nguyên văn như người gõ; week: this (tuần này) hoặc last (tuần trước); bỏ trống thì {{me}} lấy tuần có bài loại đó (tuần này, chưa có thì tuần trước).",
+    en: "Records scores a teacher or TA gives, for one or several students of a class (Workbook, TAK12, Shadowing, writing). Each name is found on the class list, recorded at once and said back with the full name; an unclear name is asked. classId: a class code such as B2.2; kind: workbook, k12 (TAK12), shadowing, summary (writing, out of 10) or test (a midterm or final test, out of 10); scores: the names and scores, word for word as typed; week: this or last; when empty, the week that has an assignment of the kind (this week, else last week).",
   },
   examples: [
     { vi: "Shadowing B2.2: Minh 95, An 80", en: "Shadowing B2.2: Minh 95, An 80" },
     { vi: "K12 lớp B1.7 tuần trước: Hà 18/20, Lan 15/20", en: "K12 for B1.7 last week: Ha 18/20, Lan 15/20" },
   ],
-  verbatim: ["scores"],
   grounded: ["classId"],
   reach: "class",
   args: enterArgs,
   permission: [...CLASS_STAFF],
   scope: (a) => a.classId,
-  // The first step only finds the names; the read-back of step two is the one question the person answers.
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `ghi điểm ${KIND_NAMES[a.kind].vi} lớp ${a.classId}: ${a.scores}`,
   describeEn: (a) => `record ${KIND_NAMES[a.kind].en} scores for ${a.classId}: ${a.scores}`,

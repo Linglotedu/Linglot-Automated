@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef } from "@linglot/core";
+import { biMessage, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { answerCase, codeOf, handOff, lastMessagesOf, relay, tellPeople, whenOf, whereOf } from "../../src/conversation/handoff.js";
 import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
+import { vnDay } from "../../src/domain/calendar.js";
 import { levelOf } from "../../src/domain/classes.js";
 import { audienceFor } from "../../src/domain/notes.js";
 import { saysSick } from "../../src/domain/notices.js";
+import { readDate } from "../../src/domain/when.js";
 import { findStudent } from "../../src/student-person.js";
 import { FEATURE_ID, WHAT, unansweredLines, type Ctx } from "./engine.js";
 import type { HandoffSettings } from "./settings.js";
@@ -295,6 +297,71 @@ export const familyRelayAction = staffTool(defineAction({
   run: (actx: ActionCtx, a: RelayArgs) => familyRelay(actx, a),
 }));
 
+// --- student.absent --------------------------------------------------------------------------------------------------------
+
+const absentArgs = z.object({
+  classId: zSaidClass,
+  student: z.string().min(1).max(100),
+  date: z.string().min(1).max(60).optional(),
+  sick: z.boolean().optional(),
+  text: z.string().min(1).max(500),
+  nonce,
+});
+type AbsentArgs = z.infer<typeof absentArgs>;
+
+/** A colleague says a child misses a lesson: excused, and an ill child is not reminded of homework until somebody says they are back. */
+function absent(actx: ActionCtx, a: AbsentArgs): Promise<ActionResult> {
+  const ctx = needCtx(actx);
+  const r = actx.requester;
+  if (r.kind !== "person") return Promise.resolve({});
+  const st = findStudent(ctx, a.classId, a.student);
+  if (!st.ok) return Promise.resolve(st.result);
+  const today = vnDay(ctx.clock.now());
+  const date = a.date === undefined ? (readDate(a.text, today) ?? today) : readDate(a.date, today);
+  if (date === undefined) return Promise.resolve(notDone({ vi: `${st.student.name} nghỉ hôm nào ạ?`, en: `Which day is ${st.student.name} away?` }, { why: `chưa rõ ngày “${a.date ?? ""}”`, need: "ngày nghỉ" }));
+  const day = `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+  const sick = a.sick ?? saysSick(a.text);
+  if (actx.mode !== "shadow") {
+    const [y, m, d] = date.split("-").map(Number) as [number, number, number];
+    const lessons = ctx.pack.calendar.list(a.classId, vnDate(y, m, d), vnDate(y, m, d + 1)).filter((s) => s.status !== "cancelled");
+    for (const s of lessons) ctx.pack.attendance.record({ sessionId: s.id, studentId: st.student.id, classId: a.classId, present: false, excused: true, by: r.zaloId });
+    // No lesson is known on that day yet: the notice makes the absence excused once there is one.
+    if (lessons.length === 0) ctx.pack.notices.add({ kind: "absence", threadId: r.threadId, studentId: st.student.id, classId: a.classId, senderId: r.zaloId, text: a.text, at: date <= today ? ctx.clock.now() : vnDate(y, m, d) });
+    if (sick) ctx.pack.families.pauseUntilBack(st.student.id, r.zaloId, "sick");
+  }
+  const trial: Bi = actx.mode === "shadow" ? { vi: "(Chế độ thử) ", en: "(Trial mode) " } : { vi: "", en: "" };
+  return Promise.resolve({
+    ...biMessage({
+      vi: `${trial.vi}Dạ {{me}} ghi ${st.student.name} lớp ${a.classId} nghỉ có phép ngày ${day}${sick ? ", và thôi nhắc bài đến khi bạn đi học lại" : ""}. Cần đổi lại thì {{you}} bảo {{me}} ạ.`,
+      en: `${trial.en}Noted: ${st.student.name} of ${a.classId} is away on ${day}, excused${sick ? ", and is not reminded of homework until they are back" : ""}. Tell me to change it back.`,
+    }),
+    data: { student: st.student.name, date, sick },
+  });
+}
+
+export const studentAbsentAction = staffTool(defineAction({
+  id: "student.absent",
+  feature: FEATURE_ID,
+  reach: "class",
+  permission: ["role:bql", "role:admin", "role:gv(own-class)", "role:ta(own-class)"],
+  description: {
+    vi: "Nhân viên báo một học viên nghỉ một buổi (ốm, bận, đi xa): ghi là nghỉ có phép; bạn ốm thì thôi nhắc bài đến khi đi học lại. Cả lớp nghỉ thì class.request; chỉ muốn thôi nhắc bài một bạn thì student.pause. classId: mã lớp; student: tên học viên; date: ngày nghỉ bằng lời của họ (tối nay, mai, thứ 5), bỏ trống là hôm nay; sick: true khi bạn ốm; text: câu của người nói, nguyên văn.",
+    en: "A colleague says a student misses a lesson (ill, busy, away): recorded as excused; an ill child is not reminded of homework until they are back. The whole class off: class.request; only stopping the reminders of one student: student.pause. classId: the class code; student: the student's name; date: the day in their words (tối nay, mai, thứ 5), empty for today; sick: true when ill; text: the person's own sentence, word for word.",
+  },
+  examples: [
+    { vi: "bạn An lớp chị ốm nghỉ tối nay", en: "An in my class is ill and away tonight" },
+    { vi: "mai Minh B2.2 đi thi nên nghỉ nhé", en: "Minh in B2.2 has an exam and misses tomorrow" },
+  ],
+  verbatim: ["text"],
+  grounded: ["classId"],
+  args: absentArgs,
+  scope: (a) => a.classId,
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  run: absent,
+}));
+
 // --- watch.unanswered ------------------------------------------------------------------------------------------------------
 
 const unansweredArgs = z.object({ classId: zSaidClass.optional(), nonce });
@@ -350,6 +417,6 @@ export const watchUnansweredAction = staffTool(defineAction({
  */
 export const watchUnansweredTypedAction = defineAction({ ...UNANSWERED, id: "watch.unanswered.typed", permission: ["everyone"], hiddenFromHelp: true });
 
-export const handoffActions: AnyActionDef[] = [familyNoticeAction, handoffAnswerAction, familyRelayAction, watchUnansweredAction, watchUnansweredTypedAction];
+export const handoffActions: AnyActionDef[] = [familyNoticeAction, handoffAnswerAction, familyRelayAction, studentAbsentAction, watchUnansweredAction, watchUnansweredTypedAction];
 
 

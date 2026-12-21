@@ -119,15 +119,18 @@ export type ActionDef<A> = {
    */
   grounded?: string[];
   /**
-   * Vinh's own bookkeeping (noting something down, asking a colleague a question of his): it changes nothing anyone
-   * relies on, so in a conversation it runs at once, with no read-back. Must be `noConfirm` and open no approval.
+   * It stays inside and is undone by saying so: Vinh's own notes and questions, and what a colleague tells him to record (a
+   * timetable, a mark, who teaches). In a conversation it runs at once, with no read-back, and the answer says what was done.
+   * Never for what sends something to a class's main group, a family or another person, or destroys what cannot be brought
+   * back. Must be `noConfirm` and open no approval of its own.
    */
   bookkeeping?: boolean;
   /**
-   * What people write for it is a sentence, not a command ("lớp B1.7 …", "nhớ giúp cô …"): its typed rule only steps in when
-   * the conversation has no AI. `bookkeeping` implies it.
+   * Typed exactly, it runs at once without the conversation reading it: only for what must work when the AI is down or
+   * wrong (stop sending, resume, status). Everything else a colleague writes is read by the conversation first; a typed
+   * rule is then only a hint, and steps in when the AI gives no answer.
    */
-  talk?: boolean;
+  direct?: boolean;
   /** One honest line for an action that may take long: said once, in the conversation, when it is still running after about 15 seconds. */
   waitLine?: Bi;
   /** For someone with no role who writes by direct message (passing their words on): offered and run only there. */

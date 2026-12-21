@@ -109,7 +109,6 @@ export const commandAction = staffTool(defineAction({
     { vi: "thêm cô Lan vào nhân viên giúp chị", en: "add Ms Lan as staff" },
     { vi: "cô Lan làm từ 8h đến 21h", en: "Ms Lan works 8:00 to 21:00" },
   ],
-  verbatim: ["name"],
   grounded: ["scope"],
   reach: "system",
   args: z.object({
@@ -125,6 +124,7 @@ export const commandAction = staffTool(defineAction({
   addressedOnly: true,
   hiddenFromHelp: true,
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   async run(actx, a) {
     const ctx = needCtx(actx);

@@ -86,6 +86,19 @@ function speaksFor(ctx: Ctx, r: Requester, classId: string): boolean {
   return g?.classId === classId && g.confirmed && g.kind === "teachers" && roles.some((x) => x.role === "gv" || x.role === "ta");
 }
 
+/**
+ * True when this person's own word settles a change that stays inside, so nobody is asked to approve it: the management. A
+ * step run with `agreed` needs no approval only when the person could give it themselves (the command bus checks that).
+ */
+export const decides = (ctx: Ctx, r: Requester): boolean => r.kind === "person" && ctx.directory.rolesOf(r.zaloId).some((x) => x.classId === undefined && (x.role === "bql" || x.role === "admin"));
+
+/** What the person wrote in this thread in the last two hours, newest last; empty when it is not in the archive. */
+export function saidLately(ctx: Ctx, r: Requester): string {
+  if (r.kind !== "person") return "";
+  const since = new Date(ctx.clock.now().getTime() - 2 * 3_600_000).toISOString();
+  return (ctx.db.prepare("SELECT text FROM messages WHERE sender_id = ? AND thread_id = ? AND at >= ? AND text IS NOT NULL ORDER BY at").all(r.zaloId, r.threadId, since) as { text: string }[]).map((x) => x.text).join("\n");
+}
+
 /** Makes the class a colleague speaks about when nobody has set it up. In trial mode, or for anyone else, nothing changes. */
 export function hearClass(ctx: Ctx, actx: ActionCtx, classId: string): void {
   if (actx.mode === "shadow" || ctx.pack.classes.get(classId) !== undefined || !isPossibleClass(classId) || !speaksFor(ctx, actx.requester, classId)) return;

@@ -2,6 +2,7 @@ import { biText, foldVi, mayAnswerIn, threadClassOf, vnParts, type Bi, type Feat
 import { inWorkingHours, workingMinutesBetween } from "../../src/conversation/handoff.js";
 import { tellTeachers } from "../../src/teachers.js";
 import { passOn, type Ctx } from "./actions.js";
+import { remindDue } from "./reminders.js";
 import { dayMonth, FEATURE_ID, MIN, startOfDay, type Question } from "./engine.js";
 import type { NotebookSettings } from "./settings.js";
 import { isPrivate } from "./text.js";
@@ -149,7 +150,7 @@ export async function summarize(ctx: Ctx): Promise<number> {
 
 export const notebookJobs: JobDef[] = [
   {
-    // Every minute: questions waiting to go out, follow-ups, "it works now", and instructions that ran out.
+    // Every minute: questions waiting to go out, follow-ups, "it works now", reminders people asked for, and instructions that ran out.
     id: "tick",
     schedule: () => ({ cron: "* * * * *" }),
     catchUpMinutes: 2,
@@ -161,6 +162,7 @@ export const notebookJobs: JobDef[] = [
       askDue(ctx, s, now);
       followUp(ctx, s, now);
       tellDone(ctx, s, now);
+      remindDue(ctx, (id) => callOf(ctx, id));
       return Promise.resolve();
     },
   },

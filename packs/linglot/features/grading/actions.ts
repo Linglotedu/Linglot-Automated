@@ -56,6 +56,7 @@ export const correctAction = staffTool(defineAction({
   scope: (a) => a.classId,
   // The teacher's own words are the decision, and the opposite words undo it; free talk is read back by the conversation first.
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   async run(actx, a: CorrectArgs): Promise<ActionResult> {
     return quiet(await correctRequest(needCtx(actx), whoOf(actx.requester), a, actx.mode));
@@ -73,7 +74,7 @@ export const commentAction = staffTool(defineAction({
     en: "The GV replaces the comment on a student's graded work with their own words. student: the student's name, word for word; text: the comment, word for word; classId (optional).",
   },
   examples: [{ vi: "Nhận xét của Minh: chữ đẹp hơn rồi, cố lên", en: "Comment for Minh: neater writing, keep it up" }, { vi: "ghi vào bài An là nhớ chia động từ nhé", en: "write on An's work: mind the verb forms" }],
-  verbatim: ["student", "text"],
+  verbatim: ["text"],
   grounded: ["classId"],
   reach: "thread",
   quietInThread: true,
@@ -81,6 +82,7 @@ export const commentAction = staffTool(defineAction({
   permission: [...REVIEWERS],
   scope: (a) => a.classId,
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   async run(actx, a: CommentArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
@@ -97,7 +99,6 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
     feature: FEATURE_ID,
     description,
     examples,
-    verbatim: ["student"],
     grounded: ["classId"],
     reach: "thread",
     quietInThread: true,
@@ -105,6 +106,7 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
     permission: [...REVIEWERS],
     scope: (a) => a.classId,
     noConfirm: true,
+    bookkeeping: true,
     idempotencyKey: (a) => a.nonce,
     async run(actx, a: StudentArgs): Promise<ActionResult> {
       return quiet(await oneRequest(needCtx(actx), whoOf(actx.requester), kind, { student: a.student, ...(a.classId !== undefined ? { classId: a.classId } : {}), nonce: a.nonce }, actx.mode));
@@ -190,7 +192,6 @@ export const showAction = staffTool(defineAction({
     en: "Shows the teacher a student's latest work I marked, with the red marks (in the teacher group when asked there, else by direct message). student: the student's name, word for word; classId (optional).",
   },
   examples: [{ vi: "Cho chị xem bài của Hà", en: "show me Ha's graded work" }, { vi: "gửi lại ảnh bài Minh em chấm hôm qua", en: "send me Minh's marked pages again" }],
-  verbatim: ["student"],
   grounded: ["classId"],
   reach: "thread",
   quietInThread: true,
@@ -198,6 +199,7 @@ export const showAction = staffTool(defineAction({
   permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"],
   scope: (a) => a.classId,
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run: showRun,
 }));

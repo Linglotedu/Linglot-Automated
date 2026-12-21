@@ -3,6 +3,7 @@ import { vnDate, type ActionInfo, type CommandOutcome, type Requester } from "@l
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { normalClassId } from "../src/class-id.js";
 import { readClock, readDate } from "../src/domain/when.js";
+import { readMoment } from "../features/notebook/reminders.js";
 import { createLinglotPack } from "../src/index.js";
 
 /**
@@ -72,6 +73,9 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "notebook.list": {},
   "notebook.note": { text: "Chưa làm được slide" },
   "notebook.recall": { about: "class", classId: "IE8" },
+  "notebook.remind": { text: "gọi phụ huynh bạn Minh", at: "mai 8h sáng" },
+  "notebook.reminders": {},
+  "notebook.unremind": { about: "gọi phụ huynh" },
   "notebook.remember": { facet: "nickname", value: "Bin", student: "Gia Bảo", classId: "IE8" },
   "progress.overview": {},
   "registry.addGroups": { classId: "IE8" },
@@ -90,6 +94,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "stats.correct": { classId: "IE8", student: "An", kind: "workbook", value: "9" },
   "stats.seen": { classId: "IE8" },
   "stats.status": { classId: "IE8" },
+  "student.absent": { classId: "IE8", student: "An", text: "bạn An lớp chị ốm nghỉ tối nay" },
   "student.overview": { classId: "IE8", student: "An" },
   "student.pause": { classId: "IE8", student: "An", until: "hết tuần" },
   "student.resume": { classId: "IE8", student: "An" },
@@ -124,6 +129,8 @@ async function emptyCentre(): Promise<TestBot> {
   return tb;
 }
 const run = (t: TestBot, action: string, args: Record<string, unknown>, who: Requester = boss): Promise<CommandOutcome> => t.bot.services.commands.run({ action, args, requester: who, reason: "conversation, message m-1", agreed: true });
+/** As the conversation runs a tool that stays inside: nobody was asked anything. */
+const say = (t: TestBot, action: string, args: Record<string, unknown>, who: Requester = boss): Promise<CommandOutcome> => t.bot.services.commands.run({ action, args, requester: who, reason: "conversation, message m-1" });
 const offered = (t: TestBot, who: Requester = boss): string[] =>
   t.bot.services.commands.summaries(who).filter((s) => s.hidden !== true && s.family === undefined && s.outsider !== true).map((s) => s.id).sort();
 const rows = (t: TestBot, sql: string): Record<string, unknown>[] => t.bot.services.db.prepare(sql).all() as Record<string, unknown>[];
@@ -174,10 +181,43 @@ describe("what the management says about a class nobody has set up", () => {
     expect(rows(t, "SELECT weekday, start FROM p_linglot_class_slots ORDER BY weekday")).toEqual([{ weekday: 2, start: "20:30" }, { weekday: 6, start: "09:00" }]);
     expect(rows(t, "SELECT status FROM p_linglot_sessions WHERE date = '2026-12-22'")).toEqual([{ status: "cancelled" }]);
 
-    // Nobody called Lan is in a staff group yet: the name is kept with the class, and he says so.
-    const who = await run(t, "class.request", { op: "gv", classId: "IE8", text: "cô Lan dạy IE8", teacher: "cô Lan" });
-    expect(dataOf(who)).toMatchObject({ ok: false, noted: true, need: expect.any(String) as string });
-    expect(dataOf(who).kept).toContain("Lan");
+  });
+
+  it("does all a sentence says at once, with one answer; a name nobody on Zalo has yet is kept and matched later", async () => {
+    const t = await emptyCentre();
+    const o = await say(t, "class.request", { op: "slots", classId: "B1.9", text: "Lớp B1.9 học thứ 3 với thứ 6 lúc 8h tối, cô Mai dạy, trợ giảng cô Lan" });
+    expect(o.status).toBe("done");
+    expect(dataOf(o)).toMatchObject({ notOnZaloYet: ["cô Mai", "cô Lan"] });
+    expect(o.messageVi?.match(/đổi lại thì/gu)).toHaveLength(1);
+    expect(rows(t, "SELECT weekday, start FROM p_linglot_class_slots ORDER BY weekday")).toEqual([{ weekday: 2, start: "20:00" }, { weekday: 5, start: "20:00" }]);
+    expect((await say(t, "class.show", { classId: "B1.9" })).messageVi).toContain("cô Mai (chưa thấy trên Zalo)");
+    const off = await say(t, "class.request", { op: "cancel", classId: "B1.9", text: "Thứ 6 này B1.9 nghỉ nhé, cô Mai bận" });
+    expect(off.status).toBe("done");
+    expect(rows(t, "SELECT status, cancel_reason FROM p_linglot_sessions WHERE date = '2026-12-25'")).toMatchObject([{ status: "cancelled" }]);
+    expect(rows(t, "SELECT id FROM asks WHERE state = 'open'")).toEqual([]);
+    expect(rows(t, "SELECT role FROM f_classes_timetable_names ORDER BY role")).toEqual([{ role: "gv" }, { role: "ta" }]);
+
+    t.bot.services.directory.upsertGroup({ zaloId: "g-gv", name: "GV LINGLOT ONLINE", memberCount: 3 });
+    t.bot.services.directory.classifyGroup("g-gv", { kind: "staff", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.channel.groups.push({ id: "g-gv", name: "GV LINGLOT ONLINE", memberCount: 3 });
+    t.channel.members.set("g-gv", [{ id: "z-mai", displayName: "Gv - Trần Mai", isSelf: false }]);
+    await t.run(70 * 60_000);
+    expect(rows(t, "SELECT gv_id FROM p_linglot_classes WHERE id = 'B1.9'")).toEqual([{ gv_id: "z-mai" }]);
+    expect(rows(t, "SELECT role FROM f_classes_timetable_names")).toEqual([{ role: "ta" }]);
+    await t.flush();
+    expect(t.channel.sent.some((m) => m.threadId === "control" && (m.text ?? "").includes("Gv - Trần Mai"))).toBe(true);
+  });
+
+  it("asks nobody about what stays inside, and still asks before anything reaches a family, a class or another person", async () => {
+    const t = await emptyCentre();
+    const asks = offered(t).filter((id) => {
+      const i = t.bot.services.commands.info(id) as ActionInfo;
+      return i.readOnly !== true && i.bookkeeping !== true;
+    });
+    expect(asks).toEqual(["control.broadcast", "control.cancelHeld", "control.resumeSending", "family.relay", "family.told", "handoff.answer", "homework.remindClass", "makeup.order", "staff.remind", "submission.extend"]);
+    // A teacher may not decide the link of the lesson alone: that still goes to the management.
+    const link = await say(t, "class.request", { op: "zoom", classId: "IE8", text: "IE8 link phòng học https://zoom.us/j/123456" }, teacher);
+    expect(link.messageVi).toContain("chờ ban quản lý duyệt");
   });
 
   it("keeps a day off said before there is a timetable, and makes no lesson on it later", async () => {
@@ -226,15 +266,58 @@ describe("students as teachers name them", () => {
     expect((await paused("bin")).messageVi).toContain("Nguyễn Gia Bảo");
     expect((await paused("em khoi")).messageVi).toContain("Lê Minh Khôi");
     expect((await paused("minh khooi")).messageVi).toContain("Lê Minh Khôi");
+    await say(t, "class.request", { op: "slots", classId: "IE8", text: "IE8 học thứ 2 lúc 20h" });
+    const away = await say(t, "student.absent", { classId: "IE8", student: "Khôi", text: "bạn Khôi lớp chị ốm nghỉ tối nay", date: "tối nay" }, teacher);
+    expect(away.messageVi).toContain("Lê Minh Khôi lớp IE8 nghỉ có phép ngày 21/12");
+    expect(rows(t, "SELECT session_id, student_id, present, excused FROM p_linglot_absences")).toEqual([{ session_id: "IE8-2026-12-21-2000", student_id: "s1", present: 0, excused: 1 }]);
     expect(dataOf(await paused("An"))).toMatchObject({ ok: false, candidates: ["Trần Hà An", "Phạm Bình An"], noted: true });
   });
+});
+
+describe("reminders colleagues ask for", () => {
+  const texts = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread && (m.text ?? "").includes("nhắc:")).map((m) => m.text ?? "");
+
+  it("says it once, where and when it was asked, also after a restart", async () => {
+    const t = await emptyCentre();
+    const o = await say(t, "notebook.remind", { text: "gọi phụ huynh bạn Minh", at: "mai 8h sáng" });
+    expect(o.messageVi).toContain("08:00 thứ 3 22/12");
+    await say(t, "notebook.remind", { text: "họp giáo viên", at: "8h sáng mai", repeat: "daily" }, { kind: "person", zaloId: BOSS, threadId: "control" });
+    await t.restart();
+    await t.run(21 * 3_600_000);
+    expect(texts(t, BOSS)).toEqual([]);
+    await t.run(2 * 3_600_000);
+    expect(texts(t, BOSS)).toHaveLength(1);
+    expect(texts(t, BOSS)[0]).toContain("gọi phụ huynh bạn Minh");
+    expect(t.channel.sent.find((m) => m.threadId === "control" && (m.text ?? "").includes("họp giáo viên"))?.mentionIds).toEqual([BOSS]);
+    await t.run(24 * 3_600_000);
+    expect(texts(t, BOSS)).toHaveLength(1);
+    expect(texts(t, "control")).toHaveLength(2);
+  }, 60_000);
+
+  it("lists them and drops one by how it is described", async () => {
+    const t = await emptyCentre();
+    await say(t, "notebook.remind", { text: "gọi phụ huynh bạn Minh", at: "mai 8h sáng" });
+    await say(t, "notebook.remind", { text: "in đề thi", at: "thứ 6 14h" });
+    expect((await say(t, "notebook.reminders", {})).messageVi).toMatch(/gọi phụ huynh bạn Minh[\s\S]*14:00 thứ 6 25\/12: in đề thi/u);
+    expect((await say(t, "notebook.reminders", {}, teacher)).messageVi).toContain("không có hẹn nhắc");
+    await say(t, "notebook.unremind", { about: "thôi khỏi nhắc vụ in đề" });
+    expect(rows(t, "SELECT text FROM f_notebook_reminders WHERE ended_at IS NULL")).toEqual([{ text: "gọi phụ huynh bạn Minh" }]);
+  });
+
+  // 10:00 on Monday 21 December 2026.
+  const now = vnDate(2026, 12, 21, 10, 0);
+  it.each([
+    ["mai 8h sáng", vnDate(2026, 12, 22, 8, 0)], ["20h", vnDate(2026, 12, 21, 20, 0)], ["9h", vnDate(2026, 12, 21, 21, 0)], ["chiều mai 3h", vnDate(2026, 12, 22, 15, 0)], ["3h chiều mai", vnDate(2026, 12, 22, 15, 0)], ["8 rưỡi tối nay", vnDate(2026, 12, 21, 20, 30)],
+    ["thứ 6 14h", vnDate(2026, 12, 25, 14, 0)], ["thứ 6", vnDate(2026, 12, 25, 8, 0)], ["tối mai", vnDate(2026, 12, 22, 20, 0)], ["30 phút nữa", vnDate(2026, 12, 21, 10, 30)], ["2 tiếng nữa", vnDate(2026, 12, 21, 12, 0)], ["27/12 lúc 9:15", vnDate(2026, 12, 27, 9, 15)],
+    ["2026-12-22 08:00", vnDate(2026, 12, 22, 8, 0)], ["hôm qua 8h", "past"], ["khi nào rảnh", undefined],
+  ])("reads the moment “%s”", (typed, when) => expect(readMoment(typed, now)).toEqual(when));
 });
 
 describe("days, times and codes as people write them", () => {
   // Monday 21 December 2026.
   const today = "2026-12-21";
   it.each([
-    ["mai", "2026-12-22"], ["ngày kia", "2026-12-23"], ["hôm qua", "2026-12-20"], ["thứ 3", "2026-12-22"], ["thu ba tuan sau", "2026-12-29"], ["t7", "2026-12-26"], ["chủ nhật", "2026-12-27"], ["cn", "2026-12-27"],
+    ["mai", "2026-12-22"], ["ngày kia", "2026-12-23"], ["hôm qua", "2026-12-20"], ["thứ 3", "2026-12-22"], ["thu ba tuan sau", "2026-12-29"], ["t7", "2026-12-26"], ["thứ 6", "2026-12-25"], ["thứ sáu này", "2026-12-25"], ["Thu", "2026-12-24"], ["chủ nhật", "2026-12-27"], ["cn", "2026-12-27"],
     ["tuần sau", "2026-12-28"], ["27/12", "2026-12-27"], ["27-12", "2026-12-27"], ["27 tháng 12", "2026-12-27"], ["ngày 27", "2026-12-27"], ["5/1", "2027-01-05"], ["3 ngày nữa", "2026-12-24"], ["cuối tháng", "2026-12-31"], ["next Friday", "2027-01-01"],
     ["B2.2", undefined], ["31/2", undefined], ["một lúc nào đó", undefined],
   ])("reads the day “%s”", (typed, day) => expect(readDate(typed, today)).toBe(day));

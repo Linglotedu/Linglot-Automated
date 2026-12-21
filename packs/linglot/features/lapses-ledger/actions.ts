@@ -213,7 +213,7 @@ async function decide(actx: ActionCtx, p: Promise<Plan>): Promise<ActionResult> 
   const ctx = needCtx(actx);
   const planned = await p;
   if (!planned.ok) return notDone(planned.reply, { why: "chưa rõ việc nào", need: "số của việc, hoặc tên người và ngày" });
-  const out = await ctx.pack.run({ action: DECIDE_APPLY, args: { items: planned.items, by: byOf(actx), nonce: randomUUID() }, requester: actx.requester, reason: "lapse.decide" });
+  const out = await ctx.pack.run({ action: DECIDE_APPLY, args: { items: planned.items, by: byOf(actx), nonce: randomUUID() }, requester: actx.requester, agreed: true, reason: "lapse.decide" });
   return saidBy(out);
 }
 
@@ -263,8 +263,8 @@ export const decideApplyAction = defineAction({
         failed.push(i);
       }
     }
-    const vi = [`{{Me}} đã ghi: xác nhận ${confirmed} việc, bỏ ${dismissed} việc. Việc đã xác nhận vào báo cáo tháng.`];
-    const en = [`Recorded: ${confirmed} confirmed, ${dismissed} dismissed. Confirmed items go into the monthly report.`];
+    const vi = [`{{Me}} đã ghi: xác nhận ${confirmed} việc, bỏ ${dismissed} việc. Việc đã xác nhận vào báo cáo tháng; cần đổi lại thì {{you}} bảo {{me}}.`];
+    const en = [`Recorded: ${confirmed} confirmed, ${dismissed} dismissed. Confirmed items go into the monthly report; tell me to change one.`];
     if (failed.length > 0) {
       vi.push(`Không ghi được ${failed.length} việc (${listOf(failed, "vi")}). Danh sách vừa thay đổi ạ.`);
       en.push(`${failed.length} could not be recorded (${listOf(failed, "en")}). The list has just changed.`);
@@ -301,18 +301,18 @@ export const confirmAction = staffTool(defineAction({
   id: "lapse.confirm",
   feature: FEATURE_ID,
   description: {
-    vi: "Ban quản lý xác nhận một hay nhiều việc chưa làm đúng quy chế trong danh sách {{me}} vừa gửi (“xác nhận 1, 3”), có thể bỏ vài việc khác trong cùng một tin (“xác nhận 1, 3; bỏ 2 vì mất điện”): {{me}} đọc lại, chờ “đúng” rồi mới ghi. numbers: số các việc xác nhận; dismissNumbers: số các việc bỏ; dismissReason: lý do bỏ nguyên văn; reason: lý do xác nhận nếu có; hoặc person (tên người nguyên văn) và date (ngày, bằng lời của họ: 22/12, hôm qua, thứ 3) khi không dùng số.",
-    en: "The management confirms one or more lapses from the list I just sent (“confirm 1, 3”), and may dismiss others in the same message (“confirm 1, 3; dismiss 2 because of a power cut”): I read it back, wait for “ok”, then record. numbers: the numbers to confirm; dismissNumbers: the numbers to dismiss; dismissReason: the reason word for word; reason: a reason for the confirmation if given; or person (the name word for word) and date (the day in their words: 22/12, hôm qua) instead of numbers.",
+    vi: "Ban quản lý xác nhận một hay nhiều việc chưa làm đúng quy chế trong danh sách {{me}} vừa gửi (“xác nhận 1, 3”), có thể bỏ vài việc khác trong cùng một tin (“xác nhận 1, 3; bỏ 2 vì mất điện”): {{me}} ghi ngay. numbers: số các việc xác nhận; dismissNumbers: số các việc bỏ; dismissReason: lý do bỏ nguyên văn; reason: lý do xác nhận nếu có; hoặc person (tên người nguyên văn) và date (ngày, bằng lời của họ: 22/12, hôm qua, thứ 3) khi không dùng số.",
+    en: "The management confirms one or more lapses from the list I just sent (“confirm 1, 3”), and may dismiss others in the same message (“confirm 1, 3; dismiss 2 because of a power cut”): I record it at once. numbers: the numbers to confirm; dismissNumbers: the numbers to dismiss; dismissReason: the reason word for word; reason: a reason for the confirmation if given; or person (the name word for word) and date (the day in their words: 22/12, hôm qua) instead of numbers.",
   },
   examples: [
     { vi: "Xác nhận 1, 3; bỏ 2 vì mất điện", en: "confirm 1, 3; dismiss 2 because of a power cut" },
     { vi: "Xác nhận việc của cô Lan ngày 22/12", en: "confirm Lan's item of 22/12" },
   ],
-  verbatim: ["reason", "dismissReason", "person"],
   reach: "system",
   args: confirmArgs,
   permission: [...BQL_ONLY],
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: () => "xác nhận các việc chưa làm đúng quy chế",
   describeEn: () => "confirm lapses",
@@ -330,18 +330,18 @@ export const dismissAction = staffTool(defineAction({
   id: "lapse.dismiss",
   feature: FEATURE_ID,
   description: {
-    vi: "Ban quản lý bỏ một hay nhiều việc trong danh sách {{me}} vừa gửi vì có lý do chính đáng (“bỏ 2 vì mất điện”): {{me}} đọc lại, chờ “đúng” rồi ghi cùng lý do. numbers: số các việc bỏ; reason: lý do nguyên văn; hoặc person (tên người nguyên văn) và date (ngày, bằng lời của họ: 22/12, hôm qua, thứ 3) khi không dùng số.",
-    en: "The management dismisses one or more lapses from the list I just sent for a good reason (“dismiss 2 because of a power cut”): I read it back, wait for “ok”, then record it with the reason. numbers: the numbers to dismiss; reason: the reason word for word; or person (the name word for word) and date (the day in their words: 22/12, hôm qua) instead of numbers.",
+    vi: "Ban quản lý bỏ một hay nhiều việc trong danh sách {{me}} vừa gửi vì có lý do chính đáng (“bỏ 2 vì mất điện”): {{me}} ghi ngay cùng lý do. numbers: số các việc bỏ; reason: lý do nguyên văn; hoặc person (tên người nguyên văn) và date (ngày, bằng lời của họ: 22/12, hôm qua, thứ 3) khi không dùng số.",
+    en: "The management dismisses one or more lapses from the list I just sent for a good reason (“dismiss 2 because of a power cut”): I record it at once with the reason. numbers: the numbers to dismiss; reason: the reason word for word; or person (the name word for word) and date (the day in their words: 22/12, hôm qua) instead of numbers.",
   },
   examples: [
     { vi: "Bỏ 2 vì mất điện", en: "dismiss 2 because of a power cut" },
     { vi: "Bỏ việc của cô Lan ngày 22/12 vì ốm", en: "dismiss Lan's item of 22/12 because she was ill" },
   ],
-  verbatim: ["reason", "person"],
   reach: "system",
   args: dismissArgs,
   permission: [...BQL_ONLY],
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: () => "bỏ các việc chưa làm đúng quy chế",
   describeEn: () => "dismiss lapses",

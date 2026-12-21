@@ -5,7 +5,7 @@ import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import {
-  askFor, byOf, dateText, FEATURE_ID, findStaff, fromGiven, mayAsk, needCtx, OPS, prepare, previewOf, readRule, readWithAi, regenerate, sessionsBetweenDays, sessionsOn, settingsOf, showText, submit, tellApplied, todayOf,
+  alsoSaid, askFor, byOf, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, mayAsk, needCtx, OPS, prepare, previewOf, readRule, readWithAi, regenerate, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf,
   wasAddressed, zDate, zSlot, type ChangeAction, type Ctx, type Op,
 } from "./engine.js";
 
@@ -118,13 +118,10 @@ export const setCourseAction = changeAction({
   },
 });
 
-/** "cô Lan" → the title and the name; "Lan" → no title. */
-const TITLE = /^(cô|thầy|anh|chị)\s+(.+)$/iu;
-
 /**
  * "Lớp B1.7: GV chính cô A, trợ giảng cô B", from cô Hà or cô Hiền (requirements §3): carried out at once and read back, with
  * the Zalo account each name was matched to, and it wins over any guess. Saying it again with other names changes it. A name
- * that fits nobody, or two people, changes nothing for that role.
+ * that fits two people is asked about; one nobody on Zalo has yet is kept as said and matched once that person is in a group.
  */
 export const assignAction = defineAction({
   id: "class.assign",
@@ -145,6 +142,8 @@ export const assignAction = defineAction({
     const by = byOf(actx.requester);
     const said: Bi[] = [];
     const problems: { reply: Bi; typed: string; candidates: string[] }[] = [];
+    /** Names nobody on Zalo has yet. */
+    const later: string[] = [];
     const before = ctx.pack.classes.get(a.classId);
     for (const [role, typed] of [["gv", a.gv], ["ta", a.ta]] as const) {
       if (typed === undefined) continue;
@@ -152,28 +151,32 @@ export const assignAction = defineAction({
       if (role === "ta" && ["bot", "vinh"].includes(foldVi(typed))) {
         ctx.pack.classes.ensure(a.classId, by);
         ctx.pack.classes.upsert(a.classId, { ta: "bot" }, by);
+        dropName(ctx, a.classId, "ta");
         said.push({ vi: `${label.vi} là {{me}}`, en: `${label.en}: me` });
         continue;
       }
-      const t = TITLE.exec(typed.normalize("NFC"));
       const who = await findStaff(ctx, a.classId, typed);
+      if (!who.ok && who.options.length === 0) {
+        keepName(ctx, a.classId, role, typed, by);
+        later.push(typed);
+        said.push({ vi: `${label.vi} là ${typed}`, en: `${label.en}: ${typed}` });
+        continue;
+      }
       if (!who.ok) {
         problems.push({ reply: who.reply, typed, candidates: who.options.map((o) => o.name) });
         continue;
       }
-      ctx.pack.classes.ensure(a.classId, by);
-      ctx.pack.classes.upsert(a.classId, role === "gv" ? { gvId: who.id } : { ta: who.id }, by);
-      ctx.pack.people.setName(who.id, t?.[2] ?? typed, t?.[1]?.toLocaleLowerCase("vi"), by);
+      setTeacher(ctx, a.classId, role, who.id, typed, by);
       const was = role === "gv" ? before?.gvId : before?.ta;
       const changed = was !== undefined && was !== "bot" && was !== who.id;
       said.push({ vi: `${label.vi} là ${typed} (Zalo “${who.name}”)${changed ? ", thay người cũ" : ""}`, en: `${label.en}: ${typed} (Zalo “${who.name}”)${changed ? ", replacing the previous one" : ""}` });
     }
-    const vi = [...(said.length > 0 ? [`Dạ {{me}} ghi lớp ${a.classId}: ${said.map((s) => s.vi).join("; ")} ạ.`] : []), ...problems.map((p) => p.reply.vi)];
-    const en = [...(said.length > 0 ? [`Noted for ${a.classId}: ${said.map((s) => s.en).join("; ")}.`] : []), ...problems.map((p) => p.reply.en)];
+    const unseen: Bi = { vi: `${later.join(", ")} {{me}} chưa thấy trên Zalo, vào nhóm giáo viên là {{me}} nhận ra ạ.`, en: `I have not seen ${later.join(", ")} on Zalo yet; I will recognise them once they are in a teacher group.` };
+    const vi = [...(said.length > 0 ? [`Dạ {{me}} ghi lớp ${a.classId}: ${said.map((s) => s.vi).join("; ")} ạ.`] : []), ...(later.length > 0 ? [unseen.vi] : []), ...problems.map((p) => p.reply.vi)];
+    const en = [...(said.length > 0 ? [`Noted for ${a.classId}: ${said.map((s) => s.en).join("; ")}.`] : []), ...(later.length > 0 ? [unseen.en] : []), ...problems.map((p) => p.reply.en)];
     const text: Bi = { vi: vi.join(" "), en: en.join(" ") };
-    // A name nobody could be found for is still said: it is kept, and matched once that person is in a group.
     return problems.length === 0
-      ? biMessage(text)
+      ? { ...biMessage(text), data: { recorded: said.map((s) => s.vi), ...(later.length > 0 ? { notOnZaloYet: later } : {}) } }
       : notDone(text, { why: `chưa tìm ra ai là ${problems.map((p) => p.typed).join(", ")}`, need: "đúng tên Zalo của người đó", facts: { recorded: said.map((s) => s.vi), candidates: problems.flatMap((p) => p.candidates) } });
   },
 });
@@ -204,6 +207,19 @@ export const setSheetAction = changeAction({
  * the data, then runs the change action, which asks BQL for approval. Anyone may reach it so that a person without the
  * right gets a polite answer instead of silence; the change action checks the permission again.
  */
+/** Several changes of one sentence as one answer: what each said, the facts of all, not done when any was not. */
+function together(all: ActionResult[]): ActionResult {
+  if (all.length === 1) return all[0] as ActionResult;
+  const UNDO = /\n(?:Cần đổi lại thì|Tell me to change it back).*$/u;
+  const data = all.map((r) => r.data).filter((d): d is Record<string, unknown> => d !== null && typeof d === "object");
+  // How to undo it is said once, at the end.
+  const text = (l: "messageVi" | "messageEn"): string => {
+    const said = all.map((r) => r[l] ?? "").filter((x) => x !== "");
+    return `${said.map((x) => x.replace(UNDO, "")).join("\n")}${said.map((x) => UNDO.exec(x)?.[0]).find((x) => x !== undefined) ?? ""}`;
+  };
+  return { messageVi: text("messageVi"), messageEn: text("messageEn"), ...(data.length > 0 ? { data: { ...(Object.assign({}, ...data) as Record<string, unknown>), ...(data.some((d) => d.ok === false) ? { ok: false } : {}) } } : {}) };
+}
+
 const commandArgs = z.object({
   op: z.enum(OPS as [Op, ...Op[]]),
   classId: zSaidClass,
@@ -215,6 +231,7 @@ const commandArgs = z.object({
   session: z.number().int().min(1).max(200).optional(),
   teacher: z.string().min(1).max(100).optional(),
   assistant: z.string().min(1).max(100).optional(),
+  reason: z.string().max(200).optional(),
   nonce,
 });
 const NOT_THEIRS = { why: "người này không đổi được việc này của lớp", keep: false };
@@ -223,12 +240,13 @@ export const commandAction = staffTool(defineAction({
   id: "class.command",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi hoặc đổi một điều về lớp, kể cả lớp chưa ai nhập: học thứ mấy, mấy giờ (op slots), nghỉ một hôm (cancel), nghỉ một đợt (break), ngày bắt đầu (start), một khóa mấy buổi (length), ai dạy, ai trợ giảng (gv), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). Dùng cho mọi câu về lịch, số buổi, người dạy của lớp, không dùng ghi nhớ cho những điều này. text: câu của người nói, nguyên văn. Điền thêm điều họ đã nói, bằng lời của họ: days: từng buổi như “thứ 3 19h30”, “thứ 7 9h”; date: ngày nghỉ, ngày đầu đợt nghỉ, ngày bắt đầu hoặc ngày áp dụng lịch mới (27/12, mai, tuần sau); to: ngày cuối đợt nghỉ; sessions: một khóa mấy buổi; session: ngày bắt đầu là buổi thứ mấy; teacher, assistant: tên.",
-    en: "Records or changes something about a class, also one nobody has set up yet: its days and times (op slots), one day off (cancel), a break (break), its start date (start), how many sessions a course has (length), who teaches and who assists (gv), its lesson link on Zoom or Google Meet (zoom), its spreadsheet (sheet). For every sentence about a class's timetable, number of sessions or teachers; these are not notes to remember. text: the person's own sentence, word for word. Add what they said, in their words: days: each lesson such as “thứ 3 19h30”; date: the day off, the first day of a break, the start date or when a new timetable begins (27/12, mai, tuần sau); to: the last day of a break; sessions: sessions per course; session: which session the start date is; teacher, assistant: names.",
+    vi: "Ghi hoặc đổi một điều về lớp, kể cả lớp chưa ai nhập: học thứ mấy, mấy giờ (op slots), nghỉ một hôm (cancel), nghỉ một đợt (break), ngày bắt đầu (start), một khóa mấy buổi (length), ai dạy, ai trợ giảng (gv), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). Dùng cho mọi câu về lịch, số buổi, người dạy của lớp, không dùng ghi nhớ cho những điều này. text: câu của người nói, nguyên văn. Điền thêm điều họ đã nói, bằng lời của họ: days: từng buổi như “thứ 3 19h30”, “thứ 7 9h”; date: ngày nghỉ, ngày đầu đợt nghỉ, ngày bắt đầu hoặc ngày áp dụng lịch mới (27/12, mai, tuần sau); to: ngày cuối đợt nghỉ; sessions: một khóa mấy buổi; session: ngày bắt đầu là buổi thứ mấy; teacher, assistant: tên; reason: lý do nghỉ. Một câu nói nhiều điều (lịch, người dạy, số buổi) thì gọi một lần, điền hết.",
+    en: "Records or changes something about a class, also one nobody has set up yet: its days and times (op slots), one day off (cancel), a break (break), its start date (start), how many sessions a course has (length), who teaches and who assists (gv), its lesson link on Zoom or Google Meet (zoom), its spreadsheet (sheet). For every sentence about a class's timetable, number of sessions or teachers; these are not notes to remember. text: the person's own sentence, word for word. Add what they said, in their words: days: each lesson such as “thứ 3 19h30”; date: the day off, the first day of a break, the start date or when a new timetable begins (27/12, mai, tuần sau); to: the last day of a break; sessions: sessions per course; session: which session the start date is; teacher, assistant: names; reason: why it is off. When one sentence says several things (timetable, teachers, sessions), call once and fill in all of them.",
   },
   examples: [
     { vi: "IE8 có 28 buổi em nhé", en: "IE8 has 28 sessions" },
     { vi: "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé", en: "B2.2 has no class this Wednesday" },
+    { vi: "Lớp B1.9 học thứ 3 với thứ 6 lúc 8h tối, cô Mai dạy, trợ giảng cô Lan", en: "B1.9 meets Tue and Fri at 8 pm, Ms Mai teaches, Ms Lan assists" },
     { vi: "lớp B1.7 từ tuần sau học thứ 3, 5 lúc 19h30", en: "B1.7 moves to Tue and Thu at 19:30 from next week" },
     { vi: "lớp B2.2 nghỉ Tết từ 24/1 đến 2/2", en: "B2.2 has a break from 24/1 to 2/2" },
     { vi: "Lớp B1.7: GV chính cô Lan, trợ giảng cô Mai", en: "B1.7 teacher is Ms Lan, assistant is Ms Mai" },
@@ -241,6 +259,7 @@ export const commandAction = staffTool(defineAction({
   addressedOnly: true,
   hiddenFromHelp: true,
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   async run(actx, a) {
     const ctx = needCtx(actx);
@@ -259,8 +278,14 @@ export const commandAction = staffTool(defineAction({
       const again = mayAsk(ctx, actx.requester, req);
       if (again) return notDone(again, NOT_THEIRS);
     }
-    const p = prepare(ctx, req);
-    return p.ok ? submit(ctx, actx, p, a.nonce) : p.result;
+    // One sentence may say several things: each is done, and one answer tells them all.
+    const done: ActionResult[] = [];
+    for (const [i, one] of [req, ...alsoSaid(req, a.text, a)].entries()) {
+      if (mayAsk(ctx, actx.requester, one) !== undefined) continue;
+      const p = prepare(ctx, one);
+      done.push(p.ok ? await submit(ctx, actx, p, i === 0 ? a.nonce : `${a.nonce}:${i}`) : p.result);
+    }
+    return together(done);
   },
 }));
 
@@ -278,7 +303,6 @@ export const requestAction = defineAction({ ...commandAction, id: "class.request
  */
 export const freeformAction = staffTool(defineAction({
   id: "class.freeform",
-  talk: true,
   feature: FEATURE_ID,
   args: z.object({ text: z.string().min(1).max(1000), nonce }),
   permission: [...PERMISSION],

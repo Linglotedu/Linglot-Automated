@@ -251,6 +251,8 @@ export async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult>
     action: approveAction.id,
     args: { keyId: draft.id, bookId, page, items: draft.items, unread, by, ...(unit !== undefined ? { unit } : {}), ...(group !== undefined ? { group } : {}), nonce: a.nonce },
     requester: actx.requester,
+    // Typed, it is the person's own word and stored at once; read from a photo, they look once at what he read.
+    ...(a.items !== undefined ? { agreed: true } : {}),
     reason: actx.reason,
   });
   if (out.status === "awaiting_confirmation") {
@@ -278,19 +280,18 @@ export const addAction = staffTool(defineAction({
   id: "key.add",
   feature: FEATURE_ID,
   description: {
-    vi: "Thêm đáp án một trang sách (bài tập về nhà) để {{me}} chấm bài: từ ảnh trang đáp án sách giáo viên gửi kèm hoặc ngay trước tin này, hoặc đáp án gõ tay. Gửi cả tệp hoặc nhiều ảnh thì {{me}} đọc hết rồi hỏi một lần. {{Me}} đọc lại danh sách đáp án (ngay trong nhóm giáo viên, nhóm vận hành, hoặc qua tin nhắn riêng), người gửi đồng ý rồi mới lưu; mọi lớp dùng sách đó dùng chung. page: số trang; book: tên sách hoặc mã lớp, trình độ (bỏ trống thì lấy sách của lớp người gửi); exercise: số bài khi gõ tay; items: các câu gõ tay, nguyên văn (“1 went, 2 saw”). Không có ảnh và không gõ câu nào thì cho xem đáp án đã lưu của trang đó.",
-    en: "Adds the answer key of one book page so the bot can grade homework: from a photo of the teacher's book sent with or just before this message, or typed. A file or several photos are read as a whole and asked about once. The bot reads the key back (in the teacher or operations group it was sent in, else by direct message) and stores it once the sender agrees; every class on that book shares it. page: the page number; book: the book's name, or a class or level code (empty: the sender's class's book); exercise: the exercise number when typed; items: the typed items, word for word (“1 went, 2 saw”). With no photo and no items, it shows the stored key of that page.",
+    vi: "Thêm đáp án một trang sách (bài tập về nhà) để {{me}} chấm bài: từ ảnh trang đáp án sách giáo viên gửi kèm hoặc ngay trước tin này, hoặc đáp án gõ tay. Gửi cả tệp hoặc nhiều ảnh thì {{me}} đọc hết rồi hỏi một lần. Đáp án gõ tay thì lưu ngay; đọc từ ảnh thì {{me}} đưa người gửi xem một lần rồi lưu. Mọi lớp dùng sách đó dùng chung. page: số trang; book: tên sách hoặc mã lớp, trình độ (bỏ trống thì lấy sách của lớp người gửi); exercise: số bài khi gõ tay; items: các câu gõ tay, nguyên văn (“1 went, 2 saw”). Không có ảnh và không gõ câu nào thì cho xem đáp án đã lưu của trang đó.",
+    en: "Adds the answer key of one book page so the bot can grade homework: from a photo of the teacher's book sent with or just before this message, or typed. A file or several photos are read as a whole and asked about once. A typed key is stored at once; one read from a photo is shown to the sender once, then stored. Every class on that book shares it. page: the page number; book: the book's name, or a class or level code (empty: the sender's class's book); exercise: the exercise number when typed; items: the typed items, word for word (“1 went, 2 saw”). With no photo and no items, it shows the stored key of that page.",
   },
   examples: [
     { vi: "Đáp án trang 24 sách B2 nhé (kèm ảnh)", en: "Answer key page 24 book B2 (with a photo)" },
     { vi: "đáp án trang 24 bài 1: 1 went, 2 saw, 3 has gone", en: "answer key page 24 exercise 1: 1 went, 2 saw, 3 has gone" },
   ],
-  verbatim: ["items", "book"],
   reach: "class",
   args: addArgs,
   permission: [...KEY_PEOPLE],
-  // The first step only reads (the photo, or the typed items); the read-back of step two is the one question asked.
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `thêm đáp án${a.page === undefined ? "" : ` trang ${a.page}`}${a.book === undefined ? "" : ` sách ${a.book}`}`,
   describeEn: (a) => `add the answer key${a.page === undefined ? "" : ` of page ${a.page}`}${a.book === undefined ? "" : `, book ${a.book}`}`,
@@ -464,6 +465,7 @@ export async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult>
     action: fixSaveAction.id,
     args: { keyId: k.id, bookId: k.bookId, page: k.page, items: k.items, change, by, ...(group !== undefined ? { group } : {}), nonce: a.nonce },
     requester: actx.requester,
+    agreed: true,
     reason: actx.reason,
   });
   if (out.status === "awaiting_confirmation") {
@@ -483,20 +485,19 @@ export const fixAction = staffTool(defineAction({
   id: "key.fix",
   feature: FEATURE_ID,
   description: {
-    vi: "Sửa một câu của đáp án đã lưu (hoặc bản nháp đang chờ “ok”): đổi đáp án, chấp nhận thêm một đáp án, bỏ câu đó không tính điểm, hoặc ghi là câu mở (đáp án chỉ là mẫu). {{Me}} đọc lại thay đổi, người nhắn đồng ý rồi mới sửa; bài chưa chuyển cho các em được chấm lại theo đáp án mới. page, book: trang và sách (bỏ trống thì là đáp án người gửi vừa thêm hoặc sửa trong 24 giờ qua); exercise: số bài; item: số câu; change: answers (đổi đáp án), variant (chấp nhận thêm), exclude (không tính), open (câu mở); answer: đáp án nguyên văn.",
-    en: "Changes one item of a stored key (or of a draft waiting for “ok”): a new answer, one more accepted answer, leaving the item out of the score, or marking it an open question (the answer is only a sample). The bot reads the change back and makes it once the person agrees; work not passed on yet is marked again with the new key. page, book: the page and book (empty: the key the sender added or changed in the last 24 hours); exercise: the exercise number; item: the item number; change: answers (replace), variant (also accept) or exclude (not scored), open (an open question); answer: the answer word for word.",
+    vi: "Sửa một câu của đáp án đã lưu (hoặc bản nháp đang chờ “ok”): đổi đáp án, chấp nhận thêm một đáp án, bỏ câu đó không tính điểm, hoặc ghi là câu mở (đáp án chỉ là mẫu). {{Me}} sửa ngay; bài chưa chuyển cho các em được chấm lại theo đáp án mới. page, book: trang và sách (bỏ trống thì là đáp án người gửi vừa thêm hoặc sửa trong 24 giờ qua); exercise: số bài; item: số câu; change: answers (đổi đáp án), variant (chấp nhận thêm), exclude (không tính), open (câu mở); answer: đáp án nguyên văn.",
+    en: "Changes one item of a stored key (or of a draft waiting for “ok”): a new answer, one more accepted answer, leaving the item out of the score, or marking it an open question (the answer is only a sample). Changed at once; work not passed on yet is marked again with the new key. page, book: the page and book (empty: the key the sender added or changed in the last 24 hours); exercise: the exercise number; item: the item number; change: answers (replace), variant (also accept) or exclude (not scored), open (an open question); answer: the answer word for word.",
   },
   examples: [
     { vi: "Bài 3 câu 2 chấp nhận cả 'has gone'", en: "Exercise 3 item 2 also accept 'has gone'" },
     { vi: "bỏ câu 4, không tính", en: "drop item 4, not scored" },
     { vi: "trang 24 sách B2 bài 2 câu 3 là went", en: "page 24 book B2 exercise 2 item 3 is went" },
   ],
-  verbatim: ["answer", "book"],
   reach: "class",
   args: fixArgs,
   permission: [...KEY_PEOPLE],
-  // The first step finds the item; a stored key's change is read back in step two (a draft's edit waits for its own "ok").
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `sửa đáp án${a.page === undefined ? "" : ` trang ${a.page}`}${a.exercise === undefined ? "" : ` bài ${a.exercise}`} câu ${a.item}`,
   describeEn: (a) => `change the key${a.page === undefined ? "" : `, page ${a.page}`}${a.exercise === undefined ? "" : `, exercise ${a.exercise}`}, item ${a.item}`,
@@ -574,17 +575,17 @@ export const bookAction = staffTool(defineAction({
   id: "key.book",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi lớp nào dùng sách nào (để chấm bài theo đáp án của sách đó). {{Me}} đọc lại qua tin nhắn riêng, chờ “ok” rồi mới ghi. classId: mã lớp như B2.2; book: tên sách, nguyên văn.",
-    en: "Records which book a class works from (so its homework is graded with that book's keys). The bot reads it back by direct message and records it after “ok”. classId: a class code such as B2.2; book: the book's name, word for word.",
+    vi: "Ghi lớp nào dùng sách nào (để chấm bài theo đáp án của sách đó). {{Me}} ghi ngay. classId: mã lớp như B2.2; book: tên sách, nguyên văn.",
+    en: "Records which book a class works from (so its homework is graded with that book's keys). Recorded at once. classId: a class code such as B2.2; book: the book's name, word for word.",
   },
   examples: [{ vi: "Lớp B2.2 dùng sách Prepare 6", en: "Class B2.2 uses book Prepare 6" }, { vi: "IE8 học quyển Mindset nhé em", en: "IE8 works from Mindset" }],
-  verbatim: ["book"],
   grounded: ["classId"],
   reach: "class",
   args: bookArgs,
   permission: ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)"],
   scope: (a) => a.classId,
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => bookSaid(a).vi,
   describeEn: (a) => bookSaid(a).en,
@@ -598,7 +599,7 @@ export const bookAction = staffTool(defineAction({
     const save = { classId: a.classId, book: name };
     if (actx.mode === "shadow") return biMessage(withTrial(bookSaid(save)));
     const group = staffGroup(ctx, threadOf(actx.requester));
-    const out = await ctx.pack.run({ action: bookSaveAction.id, args: { ...save, by: byOf(actx.requester), ...(group !== undefined ? { group } : {}), nonce: a.nonce }, requester: actx.requester, reason: actx.reason });
+    const out = await ctx.pack.run({ action: bookSaveAction.id, args: { ...save, by: byOf(actx.requester), ...(group !== undefined ? { group } : {}), nonce: a.nonce }, requester: actx.requester, agreed: true, reason: actx.reason });
     if (out.status === "awaiting_confirmation") {
       if (group !== undefined) return { data: { askCode: out.askCode } };
       const code = out.askCode ?? "#A";

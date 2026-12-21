@@ -12,7 +12,7 @@ const WEEKDAYS: [RegExp, number][] = [
   [/\b(?:thu\s*(?:2|hai)|t2|mon(?:day)?)\b/u, 1],
   [/\b(?:thu\s*(?:3|ba)|t3|tue(?:s(?:day)?)?)\b/u, 2],
   [/\b(?:thu\s*(?:4|tu)|t4|wed(?:nesday)?)\b/u, 3],
-  [/\b(?:thu\s*(?:5|nam)|t5|thu(?:rs?(?:day)?)?)\b/u, 4],
+  [/\b(?:thu\s*(?:5|nam)|t5|thu(?:rs?(?:day)?)?(?!\s*(?:[2-7]|hai|ba|tu|nam|sau|bay)\b))\b/u, 4],
   [/\b(?:thu\s*(?:6|sau)|t6|fri(?:day)?)\b/u, 5],
   [/\b(?:thu\s*(?:7|bay)|t7|sat(?:urday)?)\b/u, 6],
   [/\b(?:chu\s*nhat|cn|sun(?:day)?)\b/u, 7],
@@ -39,7 +39,8 @@ function real(y: number, m: number, d: number): string | undefined {
  * the next one, or a past one no more than `past` days ago (default 60).
  */
 export function readDate(text: string, today: string, o: { end?: boolean; past?: number } = {}): string | undefined {
-  const t = foldVi(text).replace(/\s+/gu, " ").trim();
+  // "môn" (a subject) would fold to Monday's "mon".
+  const t = foldVi(text.normalize("NFC").replace(/(?<!\p{L})môn(?!\p{L})/giu, " ")).replace(/\s+/gu, " ").trim();
   const iso = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/u.exec(t);
   if (iso) return real(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   const dm = /(?<![\p{L}\d./-])(\d{1,2})\s*[/.-]\s*(\d{1,2})(?:\s*[/.-]\s*(\d{4}|\d{2}))?(?![\d/-])/u.exec(t) ?? /\b(\d{1,2}) thang (\d{1,2})(?: (?:nam )?(\d{4}))?\b/u.exec(t);

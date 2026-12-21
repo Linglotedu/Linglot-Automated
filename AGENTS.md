@@ -160,13 +160,19 @@ Rules the code enforces, and what to do about them:
   tools just by being declared. Give it a `description: { vi, en }` (what the model reads), `readOnly: true` only when it
   changes and sends nothing (only those, and a family `notice`, run at once; everything else is read back and waits for the
   person's yes), `verbatim: ["text"]` for words that will be sent (the read-back must hold them letter for letter),
-  `bookkeeping: true` (with `noConfirm`) only for Vinh's own notes and questions, which run without a read-back,
+  `bookkeeping: true` (with `noConfirm`) for what stays inside and is undone by saying so (his notes, a timetable, a mark, who
+  teaches), which runs without a read-back; never for what reaches a family, a main group or another person,
   `grounded` for classes and groups, and a nonce with a schema default (the model never fills it). Return the facts as
   `data` beside the message when families may hear them: the check of a family reply reads them. An intent's
   `command(args)` gives the plain read-back. The account speaks as the persona (setting `persona`, default Vinh, "em"):
   write `{{Me}}`/`{{me}}`/`{{myName}}` in Vietnamese text instead of "mình", "bot" or "Linglot"; the outbox fills them in
   (English text says "I"). Try it with `talk` (above). Tests script the fake AI with `hears`, `calls` and `says` from
   `@linglot/testkit/test-bot`.
+- **A staff tool copes.** Wrap every tool the staff reach in `staffTool` (`packs/linglot/src/coping.ts`) and take `classId` as
+  `zSaidClass`. It makes a class nobody has set up (`pack.classes.ensure`), calls only an impossible code unknown, and keeps
+  what was said when the tool could not act. Say so with `notDone(reply, { why, need })`: never "check the code", never a command to
+  retype. Read names with `findStudent`/`pickStaff` and days and times with `domain/when.ts`. A step that needs the management's
+  approval runs with `agreed: decides(ctx, requester)`. Every new tool needs a line in `packs/linglot/test/tools-cope.test.ts`.
 - **`noConfirm`** only on read-only actions, or on the first step of a command whose later step asks
   for approval (so the person is asked once). Never on an action that changes something by itself.
 - **Domain services and the step ledger (Phase 1).** A feature that works on classes, sessions, weeks or staff does not

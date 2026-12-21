@@ -102,7 +102,6 @@ export const correctAction = staffTool(defineAction({
     { vi: "sửa TAK12 của An lớp B2.2 thành Tốt", en: "change An's TAK12 in B2.2 to Tốt" },
     { vi: "Workbook của Minh lớp B2.2 là 9,5 nhé", en: "Minh's workbook score in B2.2 is 9.5" },
   ],
-  verbatim: ["student", "value"],
   grounded: ["classId"],
   reach: "class",
   args: correctArgs,
@@ -110,6 +109,7 @@ export const correctAction = staffTool(defineAction({
   scope: (a) => a.classId,
   // The correction only changes the draft; the approval of the new version is the one question asked.
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `sửa ${kindName(a.kind).vi} của ${a.student} lớp ${a.classId} thành ${a.value}`,
   describeEn: (a) => `change ${a.student}'s ${kindName(a.kind).en} in ${a.classId} to ${a.value}`,
@@ -139,6 +139,7 @@ export const seenAction = staffTool(defineAction({
   permission: ["role:bql", "role:admin", "role:gv(own-class)", "role:ta(own-class)"],
   scope: (a) => a.classId,
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `ghi nhận thống kê tuần trước của lớp ${a.classId} đã đăng rồi`,
   describeEn: (a) => `record that last week's stats of ${a.classId} are posted`,

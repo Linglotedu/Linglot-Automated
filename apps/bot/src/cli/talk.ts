@@ -25,6 +25,8 @@ export const talkScriptSchema = z.object({
     class: z.string().optional(),
     where: z.enum(WHERE).default("test"),
     text: z.string().default(""),
+    /** Quotes an earlier message of the script, by its place in the list (0 is the first). */
+    quote: z.number().int().min(0).optional(),
     /** A tag (@Linglot). */
     tag: z.boolean().default(false),
     /** A photo or PDF file, relative to the script. */
@@ -178,9 +180,13 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       answers = [...(m.ai ?? [])];
       env.out(`\n[${m.where}] ${m.name ?? m.from}: ${m.text}${attachments.length > 0 ? " [ảnh]" : ""}`);
       const msgId = `talk-${n}`;
+      const quoteOf = (at: number | undefined): { quote?: { msgId: string; senderId: string; senderName: string; text: string } } => {
+        const q = at === undefined ? undefined : script.messages[at];
+        return q === undefined ? {} : { quote: { msgId: `talk-${at}`, senderId: `talk-${q.from}`, senderName: q.name ?? q.from, text: q.text } };
+      };
       const began = Date.now();
       const before = { cost: spent(), calls };
-      await tb.say(thread, who, m.text, { msgId, senderName: m.name ?? m.from, attachments, ...(m.where === "dm" ? { threadKind: "user" as const } : {}), ...(m.tag ? { mentions: [self] } : {}) });
+      await tb.say(thread, who, m.text, { msgId, senderName: m.name ?? m.from, attachments, ...(m.where === "dm" ? { threadKind: "user" as const } : {}), ...(m.tag ? { mentions: [self] } : {}), ...quoteOf(m.quote) });
       const seconds = (Date.now() - began) / 1000;
       const rows = s.db.prepare("SELECT thread_id, state, not_before, message_json FROM outbox WHERE correlation_id = ? ORDER BY seq").all(`msg:${msgId}`) as { thread_id: string; state: string; not_before: string | null; message_json: string }[];
       for (const r of rows) {

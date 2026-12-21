@@ -52,7 +52,7 @@ With or without accents, in Vietnamese or English. If you forget a command, just
 | Families told about Vinh | `đã trao đổi với nhà Khôi, An lớp B1.9` or `đã trao đổi với cả lớp B1.9` |
 | Stop writing to one family | `ngừng nhắn nhà Khôi lớp B1.9` |
 | Remove a group (student left) | `bỏ nhóm B1.9 Nguyễn An` (back: `thêm nhóm B1.9 Nguyễn An`) |
-| The class file | `lớp B1.9 bảng tính <link>`, then approve the #A code |
+| The class file | `lớp B1.9 bảng tính <link>` |
 | Read the class list now | `nhập danh sách B1.9` |
 | See a class's timetable | `lịch lớp B1.9` |
 | Make-up lessons granted | `Khôi lớp B1.9 kèm 1 buổi` |
@@ -80,7 +80,7 @@ Answer `duyệt` to send it, `sửa: Tối nay lớp học bù lúc 19h30 nhé.`
 
 ### #A and #G codes
 
-**#A** is something to approve (a timetable change, the class file, an announcement…). Type `#A1 ok` to do it, `#A1 không` to drop it; when only one thing waits in the group, `duyệt` or `không` is enough. Replying to the preview itself with `ok` also works. Approval words: ok, oke, yes, đồng ý, duyệt, chuẩn, 👍. A line like "#A1 ok nhưng đổi giờ" is **not** an approval. After 24 hours without an answer it expires and nothing is sent. Vinh says what he did right where you approved. When Vinh asks back while you talk ("Shall I send this to B1.9?"), "ừ" or a heart on that message is enough: he does it, with no #A code after it.
+**#A** is something to approve (an announcement, a change a teacher asks for that the management decides…). When the management itself changes a timetable or a class file, Vinh does it at once, with no code. Type `#A1 ok` to do it, `#A1 không` to drop it; when only one thing waits in the group, `duyệt` or `không` is enough. Replying to the preview itself with `ok` also works. Approval words: ok, oke, yes, đồng ý, duyệt, chuẩn, 👍. A line like "#A1 ok nhưng đổi giờ" is **not** an approval. After 24 hours without an answer it expires and nothing is sent. Vinh says what he did right where you approved. When Vinh asks back while you talk ("Shall I send this to B1.9?"), "ừ" or a heart on that message is enough: he does it, with no #A code after it.
 
 **#G** is a group Vinh is not sure about. Every day at 18:00 he asks in the operations group, for example:
 
@@ -195,7 +195,10 @@ Vinh only **reads** this group and never writes there (you allow the reading wit
 If you forget a command, write as you would to a person: with or without accents, Vietnamese, Nghệ An dialect or English. Vinh reads the chat above, can look at photos, looks things up himself and answers briefly in his own words. He tells the truth: what he can do, what is only a draft or off, and which data is missing.
 
 - **When Vinh answers**: a message calling "Vinh…", tagging @Linglot, replying to him, or a direct message. For 5 minutes after he answered you, go on without calling him again. When people talk among themselves, he does not join in.
-- **Sending, changing or deleting anything**: Vinh always reads it back first, with the exact target and words, for example "Em gửi nhóm B1.9 câu này nhé cô: “Mai cả lớp nghỉ học nhé”?". Only after `ừ`, `ok`, `đúng rồi` or `gửi đi` does he do it. A command typed slightly wrong never makes him guess anything that sends or changes: he shows the exact form instead.
+- **What stays inside the centre** (timetable, a day off, number of sessions, who teaches, books, class lists, marks, exam dates, a child away ill): Vinh does it at once, says what he did, and changes it back when told. A class nobody has set up can be spoken of too: "B1.9 meets Tue and Fri at 8 pm, Ms Mai teaches, Ms Lan assists" sets it up and records everything. A teacher who is not on Zalo yet is kept by name, and recognised once they join a teacher group.
+- **What goes to a family, a main group or another person, or is dropped for good**: Vinh asks first, with the exact target and words, for example "Em gửi nhóm B1.9 câu này nhé cô: “Mai cả lớp nghỉ học nhé”?". Only after `ừ`, `ok`, `đúng rồi` or `gửi đi` does he send it.
+- **What Vinh cannot do yet**: he says what is missing and keeps what you said for later; he never asks you to type it again in a set form.
+- **Reminders**: "mai 8h sáng nhắc cô gọi phụ huynh bạn Minh", "remind me to go to class in 30 minutes". At that time Vinh writes where you asked, once (or every day or week if you want). See and drop them: "what are you going to remind me of?", "no need to remind me any more".
 - **Telling Vinh how to work**: "lớp B1.9 tuần này đừng nhắc bạn An", "gọi chị là chị Hoa nhé". To see and remove: "em nhớ gì về lớp B1.9?", "bỏ cái dặn hôm qua đi". Money, rights, what needs approval and quiet hours cannot be changed by talking.
 - **People without a role**: Vinh does not answer a stranger's direct message. For someone to ask for figures or give him work, give them a role under **Settings**, **People and roles**. Rights follow the Zalo account, not the display name.
 

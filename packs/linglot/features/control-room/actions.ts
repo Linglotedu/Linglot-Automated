@@ -22,6 +22,7 @@ const needCtx = (c: { feature?: unknown }): Ctx => {
 
 export const statusAction = staffTool(defineAction({
   id: "control.status",
+  direct: true,
   examples: [{ vi: "Vinh ơi mọi thứ ổn không em", en: "how is everything running?" }, { vi: "Zalo có đang chạy không em", en: "is Zalo connected?" }],
   feature: FEATURE_ID,
   description: { vi: "Cho biết tình hình của Linglot: kết nối Zalo, tin đang chờ, tin đã gửi, có đang dừng gửi không.", en: "Shows how Linglot is doing: Zalo connection, messages waiting, messages sent, whether sending is stopped." },
@@ -291,6 +292,7 @@ export const broadcastSendAction = defineAction({
  */
 export const stopSendingAction = staffTool(defineAction({
   id: "control.stopSending",
+  direct: true,
   reach: "system",
   examples: [{ vi: "Vinh tạm dừng hết đi", en: "pause everything" }, { vi: "em ngừng nhắn tin ngay", en: "stop messaging now" }],
   feature: FEATURE_ID,
@@ -298,6 +300,7 @@ export const stopSendingAction = staffTool(defineAction({
   args: z.object({ nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run(actx) {
     const ctx = needCtx(actx);
@@ -312,6 +315,7 @@ export const stopSendingAction = staffTool(defineAction({
 /** "Tiếp tục gửi" / "resume sending", step one: says when nothing is stopped; otherwise asks for the approval of step two. */
 export const resumeSendingAction = staffTool(defineAction({
   id: "control.resumeSending",
+  direct: true,
   reach: "system",
   examples: [{ vi: "cho gửi lại đi em", en: "start sending again" }, { vi: "ổn rồi, em nhắn tin bình thường lại nhé", en: "all fine, send as usual again" }],
   feature: FEATURE_ID,

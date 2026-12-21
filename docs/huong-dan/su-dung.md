@@ -52,7 +52,7 @@ Gõ có dấu hay không dấu, tiếng Việt hay tiếng Anh đều được. 
 | Nhà đã được trao đổi về Vinh | `đã trao đổi với nhà Khôi, An lớp B1.9` hoặc `đã trao đổi với cả lớp B1.9` |
 | Thôi nhắn một nhà | `ngừng nhắn nhà Khôi lớp B1.9` |
 | Bỏ một nhóm (bạn nghỉ học) | `bỏ nhóm B1.9 Nguyễn An` (lấy lại: `thêm nhóm B1.9 Nguyễn An`) |
-| File lớp | `lớp B1.9 bảng tính <link>` rồi duyệt mã #A |
+| File lớp | `lớp B1.9 bảng tính <link>` |
 | Đọc lại danh sách lớp ngay | `nhập danh sách B1.9` |
 | Xem lịch lớp | `lịch lớp B1.9` |
 | Số buổi kèm bù | `Khôi lớp B1.9 kèm 1 buổi` |
@@ -80,7 +80,7 @@ Cô trả lời `duyệt` để gửi, `sửa: Tối nay lớp học bù lúc 19
 
 ### Mã #A và #G
 
-**#A** là việc cần duyệt (đổi lịch, file lớp, gửi thông báo…). Cô gõ `#A1 ok` để làm, `#A1 không` để bỏ; khi trong nhóm chỉ có một việc đang chờ thì `duyệt` hay `không` là đủ. Bấm trả lời đúng tin xem trước rồi gõ `ok` cũng được. Chữ duyệt: ok, oke, yes, đồng ý, duyệt, chuẩn, 👍. Câu như "#A1 ok nhưng đổi giờ" **không** phải duyệt. Sau 24 giờ không ai duyệt, việc đó hết hạn, không có gì được gửi. Vinh báo lại ngay chỗ cô duyệt xem đã làm gì. Khi Vinh hỏi lại trong lúc nói chuyện ("Em gửi lớp B1.9 câu này nhé cô?"), cô chỉ cần "ừ" hoặc thả tim vào câu đó là Vinh làm, không có mã #A nào nữa.
+**#A** là việc cần duyệt (gửi thông báo, việc giáo viên xin đổi mà ban quản lý quyết…). Ban quản lý tự nói đổi lịch hay file lớp thì Vinh làm luôn, không có mã. Cô gõ `#A1 ok` để làm, `#A1 không` để bỏ; khi trong nhóm chỉ có một việc đang chờ thì `duyệt` hay `không` là đủ. Bấm trả lời đúng tin xem trước rồi gõ `ok` cũng được. Chữ duyệt: ok, oke, yes, đồng ý, duyệt, chuẩn, 👍. Câu như "#A1 ok nhưng đổi giờ" **không** phải duyệt. Sau 24 giờ không ai duyệt, việc đó hết hạn, không có gì được gửi. Vinh báo lại ngay chỗ cô duyệt xem đã làm gì. Khi Vinh hỏi lại trong lúc nói chuyện ("Em gửi lớp B1.9 câu này nhé cô?"), cô chỉ cần "ừ" hoặc thả tim vào câu đó là Vinh làm, không có mã #A nào nữa.
 
 **#G** là nhóm Vinh chưa chắc là của ai. 18h hằng ngày Vinh hỏi trong nhóm vận hành, ví dụ:
 
@@ -195,7 +195,10 @@ Vinh chỉ **đọc** nhóm này, không bao giờ nhắn vào (cô cho phép đ
 Không nhớ câu lệnh thì cứ nhắn như nói với người: có dấu hay không, tiếng Việt, tiếng Nghệ hay tiếng Anh đều được. Vinh đọc đoạn chat phía trên, xem được ảnh, tự tra dữ liệu rồi trả lời ngắn bằng lời của mình. Vinh nói thật: việc nào làm được, việc nào đang nháp, đang tắt, còn thiếu dữ liệu gì.
 
 - **Khi nào Vinh trả lời**: tin gọi "Vinh…", gắn thẻ @Linglot, trả lời tin của Vinh, hay nhắn riêng. Vinh vừa trả lời xong thì trong 5 phút cô nhắn tiếp không cần gọi lại. Mọi người nói chuyện với nhau thì Vinh không xen vào.
-- **Việc gửi tin, đổi hay xóa gì**: Vinh luôn đọc lại trước, nêu đúng nơi nhận và nguyên văn, ví dụ "Em gửi nhóm B1.9 câu này nhé cô: “Mai cả lớp nghỉ học nhé”?". Cô trả lời `ừ`, `ok`, `đúng rồi` hay `gửi đi` thì Vinh mới làm. Gõ lệnh sai một chút thì Vinh không bao giờ đoán việc có gửi hay thay đổi gì: Vinh chỉ cách gõ đúng.
+- **Việc chỉ nằm trong trung tâm** (lịch học, buổi nghỉ, số buổi, ai dạy, sách, danh sách, điểm, ngày thi, bạn nghỉ ốm): Vinh làm ngay, nói đã làm gì, cần đổi lại thì cô bảo một câu. Lớp chưa ai nhập cũng nói được: "Lớp B1.9 học thứ 3 với thứ 6 lúc 8h tối, cô Mai dạy, trợ giảng cô Lan" là Vinh lập lớp và ghi hết. Cô nào chưa có trên Zalo thì Vinh giữ tên, khi cô vào nhóm giáo viên Vinh tự nhận ra.
+- **Việc gửi tới gia đình, nhóm chính hay một người khác, hoặc hủy hẳn**: Vinh hỏi lại trước, nêu đúng nơi nhận và nguyên văn, ví dụ "Em gửi nhóm B1.9 câu này nhé cô: “Mai cả lớp nghỉ học nhé”?". Cô trả lời `ừ`, `ok`, `đúng rồi` hay `gửi đi` thì Vinh mới gửi.
+- **Điều Vinh chưa làm được**: Vinh nói còn thiếu gì và giữ lời cô nói để dùng sau, không bắt cô gõ lại theo mẫu.
+- **Nhờ nhắc việc**: "mai 8h sáng nhắc cô gọi phụ huynh bạn Minh", "30 phút nữa nhắc chị vào lớp". Đến giờ Vinh nhắn ở đúng chỗ cô nhờ, một lần (hoặc hằng ngày, hằng tuần nếu cô muốn). Xem và bỏ: "em đang hẹn nhắc cô gì?", "thôi khỏi nhắc nữa".
 - **Dặn Vinh**: "lớp B1.9 tuần này đừng nhắc bạn An", "gọi chị là chị Hoa nhé". Xem và bỏ: "em nhớ gì về lớp B1.9?", "bỏ cái dặn hôm qua đi". Tiền, quyền, việc phải duyệt và giờ im lặng không đổi được bằng lời nói.
 - **Người chưa có vai trò**: người lạ nhắn riêng thì Vinh chưa trả lời. Muốn ai được hỏi số liệu hay nhờ việc, cô cấp vai trò ở **Cài đặt**, **Người và vai trò**. Quyền xét theo tài khoản Zalo, không theo tên hiển thị.
 
