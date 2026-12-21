@@ -3,6 +3,7 @@ import type { SessionCalendar } from "../../src/domain/calendar.js";
 import type { ClassStore } from "../../src/domain/classes.js";
 import type { LinglotEmit } from "../../src/domain/events.js";
 import type { Families } from "../../src/domain/families.js";
+import { readDate } from "../../src/domain/when.js";
 import type { People } from "../../src/domain/people.js";
 import type { StudentStore } from "../../src/students.js";
 import type { Change } from "./adjustable.js";
@@ -100,7 +101,7 @@ export const FACETS = ["nickname", "address", "parent", "answers", "dialect", "a
 /** What is known of a person. `other`: anything else that helps recognise or talk to them (never shown in a family thread). */
 export type Facet = (typeof FACETS)[number];
 export type Stored = { change: Change; before?: unknown; had: boolean };
-export type MemoryValue = { setting?: string; changes?: Stored[]; facet?: Facet; pausedStudent?: { classId: string; name: string } };
+export type MemoryValue = { setting?: string; changes?: Stored[]; facet?: Facet; pausedStudent?: { classId: string; name: string }; /** What someone said that a tool could not act on yet: which tool. */ waits?: { action: string } };
 /** Who said it: the higher one wins. */
 export type Authority = "management" | "gv" | "ta" | "self";
 export const RANK: Record<Authority, number> = { management: 3, gv: 2, ta: 1, self: 0 };
@@ -146,8 +147,10 @@ export type MemoryQuery = {
 };
 
 /** Said back to the person: what changed, or why nothing did. `silent`: it changes nothing they need to hear about. */
-export type Outcome = { ok: boolean; reply: Bi; id?: number; silent?: boolean; /** Not done, but written down to look at. */ noted?: boolean };
-export const no = (vi: string, en: string): Outcome => ({ ok: false, reply: { vi, en } });
+export type Outcome = { ok: boolean; reply: Bi; id?: number; silent?: boolean; /** Not done, but written down to look at. */ noted?: boolean;
+  /** Not done: why, and what is missing, in a few words for the conversation. `keep` false: nothing to keep of what was said. */ why?: string; need?: string; keep?: boolean; facts?: Record<string, unknown>;
+};
+export const no = (vi: string, en: string, o: Pick<Outcome, "why" | "need" | "keep" | "facts"> = {}): Outcome => ({ ok: false, reply: { vi, en }, ...o });
 
 // --- notes -------------------------------------------------------------------------------------------------------------------
 
@@ -184,19 +187,12 @@ export const startOfDay = (d: Date, plus = 0): Date => vnDate(vnParts(d).y, vnPa
 /** The last day still inside `until` (an end at midnight belongs to the day before). */
 export const lastDay = (until: Date): string => dayMonth(new Date(until.getTime() - MIN));
 
-/** The end of the last day named: "27/12", "27/12/2026", "2026-12-27", "today", "this-week". Undefined when it cannot be read or is past. */
+/** The end of the last day a person names ("27/12", "mai", "chủ nhật", "tuần này", "hết tuần sau", "this-week"). Undefined when it cannot be read, is past or more than 400 days away. */
 export function endOf(text: string, now: Date): Date | undefined {
   const p = vnParts(now);
-  const t = text.trim().toLowerCase();
-  if (t === "today") return startOfDay(now, 1);
-  if (t === "this-week") return startOfDay(now, 8 - p.weekday);
-  const iso = /^(\d{4})-(\d{1,2})-(\d{1,2})/u.exec(t);
-  const vn = /^(\d{1,2})[/.-](\d{1,2})(?:[/.-](\d{4}))?$/u.exec(t);
-  if (!iso && !vn) return undefined;
-  const [y, m, d] = iso ? [Number(iso[1]), Number(iso[2]), Number(iso[3])] : [vn?.[3] !== undefined ? Number(vn[3]) : p.y, Number(vn?.[2]), Number(vn?.[1])];
-  if (m < 1 || m > 12 || d < 1 || d > 31 || vnParts(vnDate(y, m, d)).d !== d) return undefined;
-  let end = vnDate(y, m, d + 1);
-  // A day and month already past is next year's.
-  if (vn && vn[3] === undefined && end.getTime() <= now.getTime()) end = vnDate(y + 1, m, d + 1);
+  const last = readDate(text.replace(/-(?=[a-z])/giu, " "), `${p.y}-${two(p.m)}-${two(p.d)}`, { end: true, past: 0 });
+  if (last === undefined) return undefined;
+  const [y, m, d] = last.split("-").map(Number) as [number, number, number];
+  const end = vnDate(y, m, d + 1);
   return end.getTime() > now.getTime() && end.getTime() < now.getTime() + 400 * DAY ? end : undefined;
 }

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type PermissionRule } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zSaidClass } from "../../src/class-id.js";
+import { staffTool } from "../../src/coping.js";
 import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
 import { levelOf } from "../../src/domain/classes.js";
-import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
-import type { StudentRecord } from "../../src/students.js";
+import { findStudent } from "../../src/student-person.js";
 import {
   FEATURE_ID,
   homeworkStatus,
@@ -43,15 +43,10 @@ function needCtx(actx: ActionCtx): Ctx {
   return ctx;
 }
 
-const UNKNOWN_CLASS = (classId: string): Bi => ({
-  vi: `{{Me}} không thấy lớp ${classId}. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé.`,
-  en: `I cannot find class ${classId}. Please check the class code.`,
-});
-
 /** Said to a staff member who reaches a family form outside a family's group: the staff form takes the class and the name. */
 const ASK_STAFF_FORM: Bi = {
-  vi: "Thầy cô cho {{me}} biết lớp và tên học viên nhé, ví dụ “Minh lớp B2.2 còn thiếu bài gì”.",
-  en: "Tell me the class and the student, for example “what is Minh in B2.2 missing”.",
+  vi: "Bạn nào, lớp nào ạ?",
+  en: "Which student, in which class?",
 };
 
 /** The plain answer from the facts, with the facts beside it: the conversation says it in its own words, checked against them. */
@@ -96,43 +91,24 @@ async function aboutClass(actx: ActionCtx, a: FamilyArgs, build: (ctx: Ctx, clas
 const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
 const isStaff = (ctx: Ctx, zaloId: string): boolean => ctx.directory.rolesOf(zaloId).some((x) => STAFF_ROLES.has(x.role));
 
-/** The student of the class a name means; a name that is unknown or fits several students is asked, never guessed. */
-function studentIn(ctx: Ctx, classId: string, name: string): { ok: true; student: StudentRecord } | { ok: false; reply: Bi } {
-  const roster = ctx.pack.students.list(classId);
-  const m = matchStudent(name, roster.map((s) => ({ id: s.id, name: s.name })));
-  const found = m.id === undefined ? undefined : roster.find((s) => s.id === m.id);
-  if (found && m.score >= DEFAULT_THRESHOLDS.apply) return { ok: true, student: found };
-  const close = [m.id, ...m.alternatives.map((x) => x.id)].flatMap((id) => roster.filter((s) => s.id === id).map((s) => s.name));
-  if (close.length > 0) {
-    const names = close.join(", ");
-    return {
-      ok: false,
-      reply: { vi: `“${name}” trong lớp ${classId} có thể là: ${names}. {{You}} ghi rõ họ tên giúp {{me}} nhé.`, en: `“${name}” in class ${classId} could be: ${names}. Please write the full name.` },
-    };
-  }
-  return { ok: false, reply: { vi: `{{Me}} không thấy bạn nào tên “${name}” trong danh sách lớp ${classId}.`, en: `I cannot find anyone called “${name}” on the class list of ${classId}.` } };
-}
-
 /** A staff form about one student: the template answer from the same facts (no composer: staff read plain facts). */
 function staffAboutStudent(actx: ActionCtx, classId: string, student: string, build: (ctx: Ctx, studentId: string, classId: string) => Answer): Promise<ActionResult> {
   const ctx = needCtx(actx);
-  if (!ctx.pack.classes.get(classId)) return Promise.resolve(biMessage(UNKNOWN_CLASS(classId)));
-  const st = studentIn(ctx, classId, student);
-  if (!st.ok) return Promise.resolve(biMessage(st.reply));
+  const st = findStudent(ctx, classId, student);
+  if (!st.ok) return Promise.resolve(st.result);
   const answer = build(ctx, st.student.id, classId);
   // Staff read the full name, so two students with the same given name are never confused.
-  return Promise.resolve(biMessage(ctx.templates.both(answer.template, { ...answer.data, name: st.student.name })));
+  return Promise.resolve({ ...biMessage(ctx.templates.both(answer.template, { ...answer.data, name: st.student.name })), data: { ...answer.facts, student: st.student.name } });
 }
 
 function staffAboutClass(actx: ActionCtx, classId: string, build: (ctx: Ctx, classId: string) => Answer | Bi): Promise<ActionResult> {
   const ctx = needCtx(actx);
-  if (!ctx.pack.classes.get(classId)) return Promise.resolve(biMessage(UNKNOWN_CLASS(classId)));
   const out = build(ctx, classId);
-  return Promise.resolve(biMessage("template" in out ? ctx.templates.both(out.template, out.data) : out));
+  return Promise.resolve("template" in out ? { ...biMessage(ctx.templates.both(out.template, out.data)), data: { ...out.facts } } : biMessage(out));
 }
 
-const staffStudentArgs = z.object({ classId: zClassId, student: z.string().min(1).max(100), nonce });
-const staffClassArgs = z.object({ classId: zClassId, nonce });
+const staffStudentArgs = z.object({ classId: zSaidClass, student: z.string().min(1).max(100), nonce });
+const staffClassArgs = z.object({ classId: zSaidClass, nonce });
 
 /** Shared flags of a family read: no read-back, no approval, read-only; the bus and the access table check them. */
 const FAMILY_READ = { family: "read" as const, readOnly: true, noConfirm: true, reach: "read" as const, permission: ["everyone"] as PermissionRule[] };
@@ -163,7 +139,7 @@ export const homeworkStatusAction = defineAction({
   run: (actx) => Promise.resolve(aboutChild(actx, (ctx, c) => homeworkStatus(ctx, c.studentId, c.classId))),
 });
 
-export const homeworkStatusStaffAction = defineAction({
+export const homeworkStatusStaffAction = staffTool(defineAction({
   id: "homework.status.staff",
   feature: FEATURE_ID,
   ...STAFF_READ,
@@ -172,14 +148,14 @@ export const homeworkStatusStaffAction = defineAction({
     "One student's homework this week: handed in, missing, due dates. Read-only. classId: a class code such as B2.2; student: the student's name, word for word.",
     false,
   ),
-  examples: [{ vi: "Minh lớp B2.2 tuần này còn thiếu bài gì?", en: "what is Minh in B2.2 missing this week?" }],
+  examples: [{ vi: "Minh lớp B2.2 tuần này còn thiếu bài gì?", en: "what is Minh in B2.2 missing this week?" }, { vi: "An nộp bài chưa em", en: "has An handed in the homework?" }],
   verbatim: ["student"],
   grounded: ["classId"],
   args: staffStudentArgs,
   scope: (a) => a.classId,
   idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
   run: (actx, a) => staffAboutStudent(actx, a.classId, a.student, homeworkStatus),
-});
+}));
 
 // --- schedule.next ---------------------------------------------------------------------------------------------------------
 
@@ -202,22 +178,22 @@ export const scheduleNextAction = defineAction({
   run: (actx, a: FamilyArgs) => aboutClass(actx, a, scheduleNext),
 });
 
-export const scheduleNextStaffAction = defineAction({
+export const scheduleNextStaffAction = staffTool(defineAction({
   id: "schedule.next.staff",
   feature: FEATURE_ID,
   ...STAFF_READ,
   description: desc(
-    "Các buổi học sắp tới của một lớp (7 ngày tới), buổi nghỉ và đợt nghỉ. Chỉ đọc. classId: mã lớp như B2.2.",
-    "A class's coming lessons (next 7 days), cancelled lessons and breaks. Read-only. classId: a class code such as B2.2.",
+    "7 ngày tới một lớp học những buổi nào, buổi nào nghỉ (lịch cố định, số buổi, giáo viên thì class.show). Chỉ đọc. classId: mã lớp như B2.2.",
+    "Which lessons a class has in the next 7 days and which are off (its fixed timetable, sessions and teacher: class.show). Read-only. classId: a class code such as B2.2.",
     false,
   ),
-  examples: [{ vi: "B2.2 tuần này học những buổi nào?", en: "which lessons does B2.2 have this week?" }],
+  examples: [{ vi: "B2.2 tuần này học những buổi nào?", en: "which lessons does B2.2 have this week?" }, { vi: "mai lớp chị có học không em", en: "does my class meet tomorrow?" }],
   grounded: ["classId"],
   args: staffClassArgs,
   scope: (a) => a.classId,
   idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
   run: (actx, a) => staffAboutClass(actx, a.classId, scheduleNext),
-});
+}));
 
 // --- week.plan -------------------------------------------------------------------------------------------------------------
 
@@ -237,7 +213,7 @@ export const weekPlanAction = defineAction({
   run: (actx, a: FamilyArgs) => aboutClass(actx, a, weekPlan),
 });
 
-export const weekPlanStaffAction = defineAction({
+export const weekPlanStaffAction = staffTool(defineAction({
   id: "week.plan.staff",
   feature: FEATURE_ID,
   ...STAFF_READ,
@@ -246,13 +222,13 @@ export const weekPlanStaffAction = defineAction({
     "A class's plan for this week as posted in its main group. Read-only. classId: a class code such as B2.2.",
     false,
   ),
-  examples: [{ vi: "Kế hoạch tuần này của B2.2 đã đăng chưa?", en: "has B2.2's plan for this week been posted?" }],
+  examples: [{ vi: "Kế hoạch tuần này của B2.2 đã đăng chưa?", en: "has B2.2's plan for this week been posted?" }, { vi: "tuần này B2.2 học bài gì em", en: "what is B2.2 studying this week?" }],
   grounded: ["classId"],
   args: staffClassArgs,
   scope: (a) => a.classId,
   idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
   run: (actx, a) => staffAboutClass(actx, a.classId, weekPlan),
-});
+}));
 
 // --- howto -----------------------------------------------------------------------------------------------------------------
 
@@ -289,7 +265,7 @@ export const howtoAction = defineAction({
   run: (actx, a: FamilyArgs) => aboutClass(actx, a, howtoAnswer),
 });
 
-export const howtoStaffAction = defineAction({
+export const howtoStaffAction = staffTool(defineAction({
   id: "howto.staff",
   feature: FEATURE_ID,
   ...STAFF_READ,
@@ -298,7 +274,7 @@ export const howtoStaffAction = defineAction({
     "The how-to and book files text families of a class get (per level). Read-only. classId: a class code such as B2.2.",
     false,
   ),
-  examples: [{ vi: "Hướng dẫn nộp bài của lớp B2.2 đang là gì?", en: "what is the homework how-to for B2.2?" }],
+  examples: [{ vi: "Hướng dẫn nộp bài của lớp B2.2 đang là gì?", en: "what is the homework how-to for B2.2?" }, { vi: "em gửi file sách cho phụ huynh B2.2 thế nào", en: "how do you send B2.2 families the book files?" }],
   grounded: ["classId"],
   args: staffClassArgs,
   scope: (a) => a.classId,
@@ -308,9 +284,9 @@ export const howtoStaffAction = defineAction({
       const text = howtoOf(ctx, classId);
       return text !== undefined
         ? ctx.templates.both("howto", { text })
-        : { vi: `Chưa có hướng dẫn cho trình độ của lớp ${classId}. Ban quản lý điền ở mục Cài đặt (family-qa.howto).`, en: `Nothing is set for the level of ${classId}. The management fills it in under Settings (family-qa.howto).` };
+        : { vi: `Chưa ai soạn hướng dẫn nộp bài cho trình độ của lớp ${classId} ạ. Ban quản lý soạn trên Bảng điều khiển, mục Cài đặt.`, en: `Nobody has written the homework guide for the level of ${classId} yet. The management writes it on the dashboard, under Settings.` };
     }),
-});
+}));
 
 // --- scores.mine -----------------------------------------------------------------------------------------------------------
 
@@ -333,7 +309,7 @@ export const scoresMineAction = defineAction({
   run: (actx) => Promise.resolve(aboutChild(actx, (ctx, c) => scoresOf(ctx, c.studentId, c.classId))),
 });
 
-export const scoresMineStaffAction = defineAction({
+export const scoresMineStaffAction = staffTool(defineAction({
   id: "scores.mine.staff",
   feature: FEATURE_ID,
   ...STAFF_READ,
@@ -342,14 +318,14 @@ export const scoresMineStaffAction = defineAction({
     "A student's homework scores of recent weeks (posted, and this or last week's not posted yet). Read-only. classId: a class code such as B2.2; student: the student's name, word for word.",
     false,
   ),
-  examples: [{ vi: "Điểm của An lớp B2.2 mấy tuần nay thế nào?", en: "how are An's scores in B2.2 lately?" }],
+  examples: [{ vi: "Điểm của An lớp B2.2 mấy tuần nay thế nào?", en: "how are An's scores in B2.2 lately?" }, { vi: "workbook tuần trước Minh được mấy điểm", en: "what did Minh get for last week's workbook?" }],
   verbatim: ["student"],
   grounded: ["classId"],
   args: staffStudentArgs,
   scope: (a) => a.classId,
   idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
   run: (actx, a) => staffAboutStudent(actx, a.classId, a.student, (ctx, id, cls) => scoresOf(ctx, id, cls, { all: true })),
-});
+}));
 
 export const familyQaActions: AnyActionDef[] = [
   homeworkStatusAction,

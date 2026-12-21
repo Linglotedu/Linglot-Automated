@@ -1,7 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, foldVi, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type FeatureCtx, type PermissionRule } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { normalClassId, zSaidClass } from "../../src/class-id.js";
+import { notDone, staffTool, unknownClass } from "../../src/coping.js";
+import { isPossibleClass } from "../../src/domain/classes.js";
 import type { LinglotServices } from "../../src/services.js";
 import { pickStaff, staffCandidates } from "../../src/staff-person.js";
 import { ADJUSTABLE, ADJUSTABLE_IDS, PAUSE_STUDENT } from "./adjustable.js";
@@ -17,7 +19,12 @@ function ctxOf(actx: ActionCtx): Ctx {
   if (!actx.feature) throw new Error("notebook actions need their feature context");
   return actx.feature as Ctx;
 }
-const result = (o: Outcome): ActionResult => ({ ...(o.silent ? {} : biMessage(o.reply)), data: { ok: o.ok, ...(o.id !== undefined ? { id: o.id } : {}), ...(o.silent ? { silent: true } : {}), ...(o.noted ? { noted: true } : {}) } });
+const result = (o: Outcome): ActionResult => ({
+  ...(o.silent ? {} : biMessage(o.reply)),
+  data: {
+    ok: o.ok, ...(o.why !== undefined ? { why: o.why } : {}), ...(o.need !== undefined ? { need: o.need } : {}), ...o.facts, ...(o.keep === false ? { keep: false } : {}), ...(o.id !== undefined ? { id: o.id } : {}), ...(o.silent ? { silent: true } : {}), ...(o.noted ? { noted: true } : {}),
+  },
+});
 const done = <T>(v: T): Promise<T> => Promise.resolve(v);
 
 // --- asking and answering ------------------------------------------------------------------------------------------------------
@@ -27,14 +34,14 @@ const askArgs = z.object({
   who: z.string().min(1).max(80),
   text: z.string().min(1).max(600),
   why: z.string().max(300).optional(),
-  classId: zClassId.optional(),
+  classId: zSaidClass.optional(),
   options: z.array(z.string().min(1).max(60)).max(5).optional(),
   nonce,
 });
 
-const CLASS_IN = /(?<![\p{L}\p{N}])(?:[ABC][12]\.\d+|IE\d+)(?!\p{N})/iu;
+const CLASS_IN = /(?<![\p{L}\p{N}])(?:[ABC][12][.,]\s?\d+|IE\s?\d+)(?!\p{N})/iu;
 
-export const askAction = defineAction({
+export const askAction = staffTool(defineAction({
   id: "notebook.ask",
   feature: FEATURE_ID,
   description: {
@@ -58,39 +65,45 @@ export const askAction = defineAction({
     const ctx = ctxOf(actx);
     const book = ctx.pack.notebook;
     const r = actx.requester;
-    const named = CLASS_IN.exec(a.who)?.[0].toUpperCase() ?? a.classId;
+    const inWho = CLASS_IN.exec(a.who)?.[0];
+    const named = inWho !== undefined ? normalClassId(inWho) : a.classId;
     const who = foldVi(a.who);
     let to: AskTo;
     if (/\b(?:ban quan ly|quan ly|van hanh|bql|management|managers?|operations)\b/u.test(who)) to = "operations";
     else if (CLASS_IN.test(a.who) || /^(?:cac )?(?:giao vien|thay co|teachers?|the teachers?)\b/u.test(who)) {
       const classId = book.classFor(r, named);
-      if (classId === undefined || !ctx.pack.classes.get(classId)) return biMessage({ vi: "{{You}} cho {{me}} mã lớp cần hỏi nhé.", en: "Which class should I ask?" });
+      if (classId === undefined) return notDone({ vi: "{{You}} muốn {{me}} hỏi giáo viên lớp nào ạ?", en: "The teachers of which class should I ask?" }, { why: "chưa rõ lớp nào", need: "lớp cần hỏi" });
+      if (!isPossibleClass(classId)) return unknownClass(ctx, classId);
       to = { class: classId };
     } else {
       const found = pickStaff(await staffCandidates(ctx, named), a.who, { vi: "các nhóm nhân viên", en: "the staff groups" });
-      if (!found.ok) return biMessage(found.reply);
-      if (!book.isStaff(found.id)) return biMessage({ vi: `{{Me}} chỉ hỏi người của trung tâm, mà “${found.name}” chưa có vai trò nào ạ.`, en: `I only ask the centre's staff, and “${found.name}” has no role yet.` });
+      if (!found.ok) return notDone(found.reply, { why: found.options.length > 0 ? "chưa chắc là ai" : "không thấy ai tên này trong các nhóm nhân viên", need: "đúng tên người cần hỏi", facts: { candidates: found.options.map((o) => o.name) } });
+      if (!book.isStaff(found.id)) return notDone({ vi: `{{Me}} chỉ nhắn hỏi người của trung tâm, mà “${found.name}” chưa có vai trò nào ạ. Người này làm gì ở trung tâm ạ?`, en: `I only write to the centre's staff, and “${found.name}” has no role yet. What is their job here?` }, { why: "người này chưa có vai trò ở trung tâm", need: "vai trò của người đó" });
       to = { person: found.id, ...(named !== undefined ? { classId: named } : {}) };
     }
     const asked = book.ask({
       key: `chat:${a.nonce}`, to, question: a.text, ...(a.why ? { why: a.why } : {}), ...(a.options ? { options: a.options } : {}), ...(named !== undefined ? { classId: named } : {}),
       ...(r.kind === "person" ? { reportTo: { threadId: r.threadId, threadKind: r.threadId === r.zaloId ? ("user" as const) : ("group" as const), personId: r.zaloId } } : {}),
     });
-    if (asked.state === "off") return { ...biMessage({ vi: "{{Me}} chưa biết hỏi ai việc này ạ.", en: "I do not know whom to ask about this." }), data: asked };
+    if (asked.state === "off") return notDone({ vi: "{{Me}} chưa có nơi nào để hỏi việc này ạ: chưa chọn nhóm vận hành, lớp cũng chưa có nhóm giáo viên.", en: "I have nowhere to ask this: no operations group is chosen, and the class has no teacher group." }, { why: "chưa có nhóm vận hành hay nhóm giáo viên", need: "nhóm vận hành hoặc nhóm giáo viên của lớp" });
     if (actx.mode === "shadow") return { ...biMessage({ vi: "(Chế độ thử: câu hỏi chỉ là bản nháp, chưa ai nhận được.)", en: "(Trial mode: the question is only a draft; nobody received it.)" }), data: asked };
     return { ...biMessage({ vi: "{{Me}} hỏi nhé, có câu trả lời {{me}} báo lại {{you}}.", en: "I will ask and tell you when there is an answer." }), data: asked };
   },
-});
+}));
 
 const answerArgs = z.object({ questionId: z.number().int().positive(), answer: z.string().min(1).max(1000), nonce });
 
-export const answerAction = defineAction({
+export const answerAction = staffTool(defineAction({
   id: "notebook.answer",
   feature: FEATURE_ID,
   description: {
     vi: "Ghi lại câu trả lời cho một câu {{me}} đã hỏi và đang chờ trong cuộc trò chuyện này (danh sách câu đang chờ có kèm số). Dùng ngay khi tin của người đó trả lời một câu trong danh sách, dù không có mã hay trích dẫn. questionId: số của câu hỏi; answer: lời trả lời, nguyên văn.",
     en: "Records the answer to a question I asked and am waiting on in this conversation (the waiting list gives the numbers). Use it as soon as the person's message answers one of them, even without a code or a quote. questionId: its number; answer: their words.",
   },
+  examples: [
+    { vi: "ừ, tuần sau thi nhé", en: "yes, the test is next week" },
+    { vi: "buổi đó là buổi 12", en: "that was session 12" },
+  ],
   verbatim: ["answer"],
   reach: "thread",
   args: answerArgs,
@@ -102,11 +115,11 @@ export const answerAction = defineAction({
   async run(actx, a): Promise<ActionResult> {
     const ctx = ctxOf(actx);
     const got = await ctx.pack.notebook.answer(a.questionId, actx.requester, a.answer);
-    if (!got) return { ...biMessage({ vi: "Câu này {{me}} có câu trả lời rồi ạ.", en: "That one is already answered." }), data: { ok: false } };
+    if (!got) return { ...biMessage({ vi: "Câu này {{me}} có câu trả lời rồi ạ.", en: "That one is already answered." }), data: { ok: false, why: "câu này đã có người trả lời, hoặc không hỏi người này" } };
     passOn(ctx, got.question, a.answer, actx.requester.kind === "person" ? actx.requester.zaloId : "");
     return { ...biMessage(got.reply ?? { vi: "Vâng, cảm ơn {{you}}.", en: "Got it, thank you." }), data: { ok: true, questionId: a.questionId } };
   },
-});
+}));
 
 /** Tells whoever had Vinh ask, once, unless they read the answer themselves in the same thread. */
 export function passOn(ctx: Ctx, q: { id: number; text: { question: Bi }; threadId: string; reportTo?: { threadId: string; threadKind: "user" | "group"; personId: string } }, answer: string, by: string): void {
@@ -121,7 +134,7 @@ export function passOn(ctx: Ctx, q: { id: number; text: { question: Bi }; thread
 
 const adjustArgs = z.object({
   text: z.string().min(1).max(500),
-  classId: zClassId.optional(),
+  classId: zSaidClass.optional(),
   aboutMe: z.boolean().optional(),
   setting: z.enum([...ADJUSTABLE_IDS, PAUSE_STUDENT] as [string, ...string[]]).optional(),
   value: z.string().max(40).optional(),
@@ -133,12 +146,12 @@ const adjustArgs = z.object({
 });
 const SETTINGS_LIST = Object.entries(ADJUSTABLE).map(([id, s]) => `${id} (${s.label.en}; ${s.takes})`).join("; ");
 
-export const adjustAction = defineAction({
+export const adjustAction = staffTool(defineAction({
   id: "notebook.adjust",
   feature: FEATURE_ID,
   description: {
-    vi: "Nhận lời dặn về cách làm việc và làm theo từ đó (“lớp B1.9 nhắc bài lúc 20h thôi nhé”, “buổi sau thầy Nam dạy thay”). text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; aboutMe: khi chỉ là cách làm với chính người nói; setting kèm value: chỉ khi lời dặn đúng là một cài đặt trong args: tên có -time thì value là giờ HH:mm; có -minutes, -days thì là số, hoặc +10, -10 so với hiện tại; remind-…, homework-second-ask thì on hoặc off; pause-student-reminders thì tên bạn ở student; còn lại thì bỏ trống setting, {{me}} giữ làm lời dặn; until: ngày cuối (27/12), today, this-week hoặc next-lesson; replaces: số của lời dặn cũ được thay; forFamilies: chỉ khi được nói rõ là nói với phụ huynh được.",
-    en: `Takes an instruction about how I work and follows it from then on. text: the instruction as one short sentence; classId: when it is about one class; aboutMe: only about how I deal with the speaker; setting with value: only when the instruction is exactly one of these: ${SETTINGS_LIST}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out, it is kept as a rule I read. until: the last day (27/12), today, this-week or next-lesson; replaces: number of the older rule it changes; forFamilies: only when told that families may hear it.`,
+    vi: "Đổi cách {{me}} làm việc từ giờ trở đi: nhắc giờ nào, nhắc ai, viết thế nào, có làm hay không. Chỉ dùng khi lời dặn nói về việc của {{me}}; điều về lớp (lịch, số buổi, người dạy) thì class.request, điều cần nhớ để trả lời người khác thì knowledge.remember. text: lời dặn viết gọn thành một câu; classId: khi nói về một lớp; aboutMe: khi chỉ là cách làm với chính người nói; setting kèm value: chỉ khi lời dặn đúng là một cài đặt trong args: tên có -time thì value là giờ HH:mm; có -minutes, -days thì là số, hoặc +10, -10 so với hiện tại; remind-…, homework-second-ask thì on hoặc off; pause-student-reminders thì tên bạn ở student; còn lại thì bỏ trống setting, {{me}} giữ làm lời dặn; until: ngày cuối, bằng lời của họ (27/12, chủ nhật, tuần này) hoặc next-lesson; replaces: số của lời dặn cũ được thay; forFamilies: chỉ khi được nói rõ là nói với phụ huynh được.",
+    en: `Changes how I work from then on: when I remind, whom, how I write, whether I do something. Only for instructions about my own work; something about a class (timetable, sessions, teachers) is class.request, something to remember for answering others is knowledge.remember. text: the instruction as one short sentence; classId: when it is about one class; aboutMe: only about how I deal with the speaker; setting with value: only when the instruction is exactly one of these: ${SETTINGS_LIST}; ${PAUSE_STUDENT} (no homework reminders for one student, name in student). Anything else: leave setting out, it is kept as a rule I read. until: the last day in their words (27/12, chủ nhật, tuần này) or next-lesson; replaces: number of the older rule it changes; forFamilies: only when told that families may hear it.`,
   },
   examples: [
     { vi: "lớp B1.9 nhắc bài lúc 20h thôi nhé", en: "for B1.9 send the homework reminders at 8 pm" },
@@ -158,16 +171,16 @@ export const adjustAction = defineAction({
   async run(actx, a) {
     return result(await ctxOf(actx).pack.notebook.adjust(actx.requester, a));
   },
-});
+}));
 
-const rememberArgs = z.object({ facet: z.enum(FACETS), value: z.string().min(1).max(200), student: z.string().min(1).max(100).optional(), classId: zClassId.optional(), until: z.string().max(20).optional(), nonce });
+const rememberArgs = z.object({ facet: z.enum(FACETS), value: z.string().min(1).max(200), student: z.string().min(1).max(100).optional(), classId: zSaidClass.optional(), until: z.string().max(20).optional(), nonce });
 
-export const rememberAction = defineAction({
+export const rememberAction = staffTool(defineAction({
   id: "notebook.remember",
   feature: FEATURE_ID,
   description: {
-    vi: "Nhớ một điều giúp nhận ra hoặc nói chuyện với một người, chỉ khi người ta nói rõ. facet: nickname (tên ở nhà của học viên), address (người đang nói muốn được gọi thế nào, value như “chị Hoa”), parent (ai là phụ huynh), answers (ai hay trả lời), dialect (từ địa phương người đó dùng), away (học viên nghỉ đến ngày until, không ghi lý do), other. value: nội dung ngắn; student, classId: khi nói về một học viên; bỏ trống khi nói về chính người nói. Không ghi chuyện tiền, sức khỏe, gia đình hay nhận xét về học viên, và không chép lại tên, lớp, giáo viên, điểm. Điều để trả lời phụ huynh (lịch nghỉ…) thì dùng ghi nhớ của trung tâm.",
-    en: "Remembers something that helps recognise or talk to a person, only from a clear statement. facet: nickname (a student's), address (how the speaker wants to be called, value such as “chị Hoa”), parent (who the parent is), answers (who usually replies), dialect (words they use), away (a student is away until the day in until, never why), other. value: short; student, classId: when it is about a student; leave them out when it is about the speaker. Never money, health, family matters or opinions of a student; never names, classes, teachers or scores the centre already keeps. Something to answer parents with (a holiday) belongs to the centre's notes instead.",
+    vi: "Nhớ một điều về một người: gọi họ thế nào, tên ở nhà của học viên, ai là phụ huynh, bạn nào đang nghỉ. Chỉ khi người ta nói rõ. facet: nickname (tên ở nhà của học viên), address (người đang nói muốn được gọi thế nào, value như “chị Hoa”), parent (ai là phụ huynh), answers (ai hay trả lời), dialect (từ địa phương người đó dùng), away (học viên nghỉ đến ngày until, không ghi lý do), other. value: nội dung ngắn; student, classId: khi nói về một học viên; bỏ trống khi nói về chính người nói. Không ghi chuyện tiền, sức khỏe, gia đình hay nhận xét về học viên, và không chép lại tên, lớp, giáo viên, điểm. Điều về trung tâm hay lớp thì knowledge.remember.",
+    en: "Remembers something about one person: how to call them, a student's name at home, who the parent is, who is away. Only from a clear statement. facet: nickname (a student's), address (how the speaker wants to be called, value such as “chị Hoa”), parent (who the parent is), answers (who usually replies), dialect (words they use), away (a student is away until the day in until, never why), other. value: short; student, classId: when it is about a student; leave them out when it is about the speaker. Never money, health, family matters or opinions of a student; never names, classes, teachers or scores the centre already keeps. Something about the centre or a class is knowledge.remember.",
   },
   examples: [
     { vi: "gọi chị là chị Hoa nhé", en: "call me chị Hoa" },
@@ -183,7 +196,7 @@ export const rememberAction = defineAction({
   run(actx, a) {
     return done(result(ctxOf(actx).pack.notebook.remember(actx.requester, a)));
   },
-});
+}));
 
 /**
  * The same for a parent or student in their own group (a family tool is offered to families only, a staff tool to staff
@@ -207,15 +220,19 @@ export const familyRememberAction = defineAction({
   },
 });
 
-const learnArgs = z.object({ misunderstood: z.string().min(1).max(200), meant: z.string().min(1).max(200), scope: z.enum(["me", "class", "centre"]).default("me"), classId: zClassId.optional(), nonce });
+const learnArgs = z.object({ misunderstood: z.string().min(1).max(200), meant: z.string().min(1).max(200), scope: z.enum(["me", "class", "centre"]).default("me"), classId: zSaidClass.optional(), nonce });
 
-export const learnAction = defineAction({
+export const learnAction = staffTool(defineAction({
   id: "notebook.learn",
   feature: FEATURE_ID,
   description: {
     vi: "Ghi lại khi nhân viên sửa {{me}} (“không phải, ý chị là…”, “đừng trả lời kiểu đó”). misunderstood: đã hiểu hoặc làm sai thế nào; meant: ý đúng, hay sẽ làm khác đi thế nào, một câu; scope: me (chỉ với người này, mặc định), class (cả lớp classId), centre (chỉ khi ban quản lý nói là áp dụng chung). Góp ý không tự sửa được thì dùng notebook.note.",
     en: "Records a staff member's correction of me (“no, I meant…”, “don't answer like that”). misunderstood: what I took it for or did; meant: what was meant, or what I do differently, one line; scope: me (only with this person, the default), class (everyone in classId), centre (only when the management says it holds everywhere). Criticism I cannot act on goes to notebook.note.",
   },
+  examples: [
+    { vi: "không phải, ý chị là bài của tuần trước cơ", en: "no, I meant last week's homework" },
+    { vi: "lần sau đừng trả lời dài thế", en: "don't answer at such length next time" },
+  ],
   grounded: ["classId"],
   reach: "class",
   args: learnArgs,
@@ -227,16 +244,16 @@ export const learnAction = defineAction({
   run(actx, a) {
     return done(result(ctxOf(actx).pack.notebook.learn(actx.requester, a)));
   },
-});
+}));
 
-const recallArgs = z.object({ about: z.enum(["me", "class", "all"]).default("all"), classId: zClassId.optional(), nonce });
+const recallArgs = z.object({ about: z.enum(["me", "class", "all"]).default("all"), classId: zSaidClass.optional(), nonce });
 
-export const recallAction = defineAction({
+export const recallAction = staffTool(defineAction({
   id: "notebook.recall",
   feature: FEATURE_ID,
   description: {
-    vi: "Đọc lại những gì {{me}} đang nhớ và đang làm theo, có kèm số: về người đang hỏi (about: me), về một lớp (about: class, classId), hay mọi lời dặn người hỏi được xem (all). Chỉ xem.",
-    en: "Reads back what I remember and follow, with numbers: about the person asking (about: me), about a class (about: class, classId), or every instruction this person may see (all). Read-only.",
+    vi: "Đọc lại lời dặn về cách làm việc, điều đang nhớ về người và lớp, và lời đã nói mà {{me}} chưa làm được, có kèm số: về người đang hỏi (about: me), về một lớp (about: class, classId), hay mọi lời dặn người hỏi được xem (all). Chỉ xem.",
+    en: "Reads back the instructions about how I work, what I remember about people and classes, and what was said that I could not act on yet, with numbers: about the person asking (about: me), about a class (about: class, classId), or every instruction this person may see (all). Read-only.",
   },
   examples: [
     { vi: "Vinh nhớ gì về lớp B1.9?", en: "what do you remember about B1.9?" },
@@ -272,18 +289,18 @@ export const recallAction = defineAction({
       data: { memories: shown },
     });
   },
-});
+}));
 
 const forgetArgs = z.object({ id: z.number().int().positive().optional(), about: z.string().max(200).optional(), nonce });
 
-export const forgetAction = defineAction({
+export const forgetAction = staffTool(defineAction({
   id: "notebook.forget",
   feature: FEATURE_ID,
   description: {
-    vi: "Bỏ một lời dặn hay một điều đang nhớ; cài đặt đã đổi theo lời dặn đó về như trước (“bỏ cái dặn hôm qua đi”, “quên cái đó đi”). id: số của nó nếu biết; không thì about: lời người đó tả nó.",
-    en: "Drops an instruction or something I remember; a setting changed by it goes back (“drop what I told you yesterday”, “forget that”). id: its number when known; otherwise about: the person's words for it.",
+    vi: "Bỏ một lời dặn về cách làm việc hay một điều đang nhớ về một người (điều về trung tâm, về lớp đã lưu bằng knowledge.remember thì knowledge.forget); cài đặt đã đổi theo lời dặn đó về như trước (“bỏ cái dặn hôm qua đi”, “quên cái đó đi”). id: số của nó nếu biết; không thì about: lời người đó tả nó.",
+    en: "Drops an instruction about how I work or something I remember about a person (a fact about the centre or a class saved with knowledge.remember: knowledge.forget); a setting changed by it goes back (“drop what I told you yesterday”, “forget that”). id: its number when known; otherwise about: the person's words for it.",
   },
-  examples: [{ vi: "bỏ cái dặn hôm qua đi", en: "drop what I told you yesterday" }],
+  examples: [{ vi: "bỏ cái dặn hôm qua đi", en: "drop what I told you yesterday" }, { vi: "thôi, đừng gọi chị là chị Hoa nữa", en: "stop calling me chị Hoa" }],
   reach: "class",
   args: forgetArgs,
   permission: STAFF,
@@ -296,11 +313,11 @@ export const forgetAction = defineAction({
   run(actx, a) {
     return done(result(ctxOf(actx).pack.notebook.forget(actx.requester, a)));
   },
-});
+}));
 
 // --- writing down, and what is written down ---------------------------------------------------------------------------------------
 
-const noteArgs = z.object({ kind: z.enum(NOTE_KINDS).default("cannot-do"), text: z.string().min(1).max(600), instead: z.string().max(300).optional(), classId: zClassId.optional(), nonce });
+const noteArgs = z.object({ kind: z.enum(NOTE_KINDS).default("cannot-do"), text: z.string().min(1).max(600), instead: z.string().max(300).optional(), classId: zSaidClass.optional(), nonce });
 
 function noteRun(actx: ActionCtx, a: z.infer<typeof noteArgs>): Promise<ActionResult> {
   const r = actx.requester;
@@ -313,13 +330,17 @@ function noteRun(actx: ActionCtx, a: z.infer<typeof noteArgs>): Promise<ActionRe
   return done({ ...biMessage(said), data: { ok: true, ...kept } });
 }
 
-export const noteAction = defineAction({
+export const noteAction = staffTool(defineAction({
   id: "notebook.note",
   feature: FEATURE_ID,
   description: {
     vi: "Ghi lại để Trí xem và sửa: việc {{me}} chưa làm được, chưa hiểu sau khi đã hỏi lại, trả lời sai, thiếu dữ liệu, góp ý hay phàn nàn về cách {{me}} làm. Luôn nói thật với người đó là chưa làm được và đã ghi lại. kind: cannot-do, wrong-answer, missing-data, idea, problem; text: chuyện gì, bằng lời thường, không nêu tên học viên hay phụ huynh; instead: {{me}} đã làm gì thay vào đó.",
     en: "Writes down for Tri to look at: what I cannot do, did not understand after asking, answered wrongly, data that is missing, an idea or a complaint about how I work. Always tell the person honestly that I cannot do it yet and have written it down. kind: cannot-do, wrong-answer, missing-data, idea, problem; text: in plain words, without the names of students or parents; instead: what I did in its place.",
   },
+  examples: [
+    { vi: "em trả lời sai rồi, ghi lại cho Trí sửa đi", en: "that answer was wrong, note it for Tri" },
+    { vi: "giá mà em tự làm được slide thì hay", en: "it would be nice if you could make slides" },
+  ],
   reach: "thread",
   args: noteArgs,
   permission: STAFF,
@@ -328,7 +349,7 @@ export const noteAction = defineAction({
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run: noteRun,
-});
+}));
 
 /** A family's remark about how Vinh works: it changes nothing, staff read it, without names. */
 export const familyNoteAction = defineAction({
@@ -349,7 +370,7 @@ export const familyNoteAction = defineAction({
 
 const listArgs = z.object({ about: z.enum(["all", "questions", "problems", "ideas"]).default("all"), nonce });
 
-export const listAction = defineAction({
+export const listAction = staffTool(defineAction({
   id: "notebook.list",
   feature: FEATURE_ID,
   description: {
@@ -383,7 +404,7 @@ export const listAction = defineAction({
     };
     return done(biMessage({ vi: lines("vi"), en: lines("en") }));
   },
-});
+}));
 
 // --- the dashboard's buttons ------------------------------------------------------------------------------------------------------
 

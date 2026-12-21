@@ -83,6 +83,33 @@ export function matchStudent(candidate: string, roster: RosterName[], th: MatchT
   return { ...(score >= th.confirm ? { id: best.id } : {}), score, alternatives };
 }
 
+const STUDENT_WORDS = /^(?:bạn|ban|em|con|bé|be|cháu|chau|học sinh|hoc sinh|học viên|hoc vien|hs|student)\s+(?=\S)/iu;
+/** A student's name without what people put before it ("bạn An", "em Minh" → "An", "Minh"), NFC. */
+export function bareStudentName(typed: string): string {
+  const t = typed.normalize("NFC").replace(/\s+/gu, " ").trim();
+  // "Con" and "Em" may themselves be the start of a name typed alone: only the word before another one is dropped.
+  return t.replace(STUDENT_WORDS, "").trim();
+}
+
+/** One letter wrong, missing, too many, or two swapped ("Mnih", "Mih" for "Minh"). */
+function oneSlip(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  const [ra, rb] = [a.slice(i), b.slice(i)];
+  return ra.slice(1) === rb.slice(1) || ra.slice(1) === rb || ra === rb.slice(1) || (ra.length > 1 && ra[0] === rb[1] && ra[1] === rb[0] && ra.slice(2) === rb.slice(2));
+}
+
+/** The students whose name ends as typed when one slip per word is allowed (words of two letters or fewer must be exact). */
+export function almostNamed<S extends RosterName>(typed: string, roster: S[]): S[] {
+  const t = foldTokens(typed);
+  return t.length === 0 ? [] : roster.filter((s) => {
+    const full = foldTokens(s.name);
+    return t.length <= full.length && t.every((w, i) => { const f = full[full.length - t.length + i] as string; return w === f || (w.length > 2 && f.length > 2 && oneSlip(w, f)); });
+  });
+}
+
 const foldTokens = (s: string): string[] => foldVi(s).split(/[^\p{L}\p{N}]+/u).filter((t) => t !== "");
 
 /**

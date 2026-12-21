@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, foldVi, type ActionCtx, type ActionDef, type ActionResult, type Bi } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zClassId, zSaidClass } from "../../src/class-id.js";
+import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import {
-  byOf, dateText, ensureClass, FEATURE_ID, findStaff, mayAsk, needCtx, OPS, prepare, previewOf, readRule, readWithAi, regenerate, sessionsBetweenDays, sessionsOn, settingsOf, showText, submit, tellApplied, todayOf,
-  typeThis, wasAddressed, zDate, zSlot, type ChangeAction, type Ctx, type Op,
+  askFor, byOf, dateText, FEATURE_ID, findStaff, fromGiven, mayAsk, needCtx, OPS, prepare, previewOf, readRule, readWithAi, regenerate, sessionsBetweenDays, sessionsOn, settingsOf, showText, submit, tellApplied, todayOf,
+  wasAddressed, zDate, zSlot, type ChangeAction, type Ctx, type Op,
 } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -21,7 +22,7 @@ function changeAction<A extends { classId: string; nonce: string }>(o: {
   id: ChangeAction;
   args: z.ZodType<A>;
   permission?: ActionDef<A>["permission"];
-  apply: (ctx: Ctx, actx: ActionCtx, a: A) => Bi[] | { refused: Bi };
+  apply: (ctx: Ctx, actx: ActionCtx, a: A) => Bi[] | { refused: Bi; why: string };
 }): ActionDef<A> {
   return defineAction<A>({
     id: o.id,
@@ -38,7 +39,7 @@ function changeAction<A extends { classId: string; nonce: string }>(o: {
       const ctx = needCtx(actx);
       if (actx.mode === "shadow") return Promise.resolve(biMessage(previewOf(ctx.templates, o.id, a, "trial")));
       const done = o.apply(ctx, actx, a);
-      if ("refused" in done) return Promise.resolve(biMessage(done.refused));
+      if ("refused" in done) return Promise.resolve(notDone(done.refused, { why: done.why, keep: false }));
       return Promise.resolve(tellApplied(ctx, actx, o.id, a, done));
     },
   });
@@ -54,7 +55,7 @@ export const setSlotsAction = changeAction({
   args: z.object({ classId: zClassId, slots: z.array(zSlot).min(1).max(14), fromDate: zDate, before: z.array(zSlot).max(50).default([]), nonce }),
   apply(ctx, actx, a) {
     const by = byOf(actx.requester);
-    ensureClass(ctx, a.classId, by);
+    ctx.pack.classes.ensure(a.classId, by);
     ctx.pack.classes.setSlots(a.classId, a.slots.map((s) => ({ ...s, weekday: s.weekday as 1 | 2 | 3 | 4 | 5 | 6 | 7 })), a.fromDate, by);
     return [sessionsLine(regenerate(ctx, a.classId))];
   },
@@ -68,7 +69,7 @@ export const cancelSessionAction = changeAction({
     if (sessionsOn(ctx, a.classId, a.date).length === 0) ctx.pack.calendar.generate(a.classId, a.date, 1);
     const planned = sessionsOn(ctx, a.classId, a.date).filter((s) => s.status === "planned");
     if (planned.length === 0) {
-      return { refused: { vi: `Lớp ${a.classId} không còn buổi nào chưa hủy ngày ${dateText(a.date).vi}; không có gì thay đổi.`, en: `Class ${a.classId} has no session left to cancel on ${dateText(a.date).en}; nothing changed.` } };
+      return { refused: { vi: `Buổi ${dateText(a.date).vi} của lớp ${a.classId} đã nghỉ từ trước rồi ạ.`, en: `${a.classId} was already off on ${dateText(a.date).en}.` }, why: "buổi đó đã hủy từ trước" };
     }
     for (const s of planned) ctx.pack.calendar.cancel(s.id, a.reason, byOf(actx.requester));
     return [{ vi: `Đã hủy ${planned.length} buổi.`, en: `${planned.length} session(s) cancelled.` }];
@@ -79,13 +80,14 @@ export const addBreakAction = changeAction({
   id: "class.addBreak",
   args: z.object({ classId: zClassId, from: zDate, to: zDate, reason: z.string().max(200).default(""), nonce }),
   apply(ctx, actx, a) {
-    if (a.to < a.from) return { refused: { vi: "Ngày kết thúc đợt nghỉ đứng trước ngày bắt đầu; không có gì thay đổi.", en: "The break ends before it starts; nothing changed." } };
-    ensureClass(ctx, a.classId, byOf(actx.requester));
+    if (a.to < a.from) return { refused: { vi: "Ngày cuối của đợt nghỉ đứng trước ngày đầu ạ.", en: "The break ends before it starts." }, why: "ngày cuối đứng trước ngày đầu" };
+    ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
     ctx.pack.classes.addBreak(a.classId, a.from, a.to, a.reason, byOf(actx.requester));
     const cancelled = (): number => sessionsBetweenDays(ctx, a.classId, a.from, a.to).filter((s) => s.status === "cancelled").length;
     const before = cancelled();
     regenerate(ctx, a.classId);
     const after = cancelled();
+    if (after === before && ctx.pack.classes.slotsOn(a.classId, a.from).length === 0) return [];
     return [{ vi: `Đã hủy ${after - before} buổi trong đợt nghỉ.`, en: `${after - before} session(s) in the break cancelled.` }];
   },
 });
@@ -94,13 +96,25 @@ export const setStartDateAction = changeAction({
   id: "class.setStartDate",
   args: z.object({ classId: zClassId, startDate: zDate, cycleOffset: z.number().int().min(0).max(199).optional(), cycleLength: z.number().int().min(1).max(200).optional(), nonce }),
   apply(ctx, actx, a) {
-    ensureClass(ctx, a.classId, byOf(actx.requester));
+    ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
     ctx.pack.classes.upsert(
       a.classId,
       { startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}), ...(a.cycleLength !== undefined ? { cycleLength: a.cycleLength } : {}) },
       byOf(actx.requester),
     );
     return [sessionsLine(regenerate(ctx, a.classId))];
+  },
+});
+
+/** "IE8 có 28 buổi": how many sessions a course has; no start date is needed for it. */
+export const setCourseAction = changeAction({
+  id: "class.setCourse",
+  args: z.object({ classId: zClassId, cycleLength: z.number().int().min(1).max(200), nonce }),
+  apply(ctx, actx, a) {
+    ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
+    ctx.pack.classes.upsert(a.classId, { cycleLength: a.cycleLength }, byOf(actx.requester));
+    regenerate(ctx, a.classId);
+    return [];
   },
 });
 
@@ -130,13 +144,13 @@ export const assignAction = defineAction({
     }
     const by = byOf(actx.requester);
     const said: Bi[] = [];
-    const problems: Bi[] = [];
+    const problems: { reply: Bi; typed: string; candidates: string[] }[] = [];
     const before = ctx.pack.classes.get(a.classId);
     for (const [role, typed] of [["gv", a.gv], ["ta", a.ta]] as const) {
       if (typed === undefined) continue;
       const label: Bi = role === "gv" ? { vi: "GV chính", en: "main teacher" } : { vi: "trợ giảng", en: "assistant" };
       if (role === "ta" && ["bot", "vinh"].includes(foldVi(typed))) {
-        ensureClass(ctx, a.classId, by);
+        ctx.pack.classes.ensure(a.classId, by);
         ctx.pack.classes.upsert(a.classId, { ta: "bot" }, by);
         said.push({ vi: `${label.vi} là {{me}}`, en: `${label.en}: me` });
         continue;
@@ -144,19 +158,23 @@ export const assignAction = defineAction({
       const t = TITLE.exec(typed.normalize("NFC"));
       const who = await findStaff(ctx, a.classId, typed);
       if (!who.ok) {
-        problems.push(who.reply);
+        problems.push({ reply: who.reply, typed, candidates: who.options.map((o) => o.name) });
         continue;
       }
-      ensureClass(ctx, a.classId, by);
+      ctx.pack.classes.ensure(a.classId, by);
       ctx.pack.classes.upsert(a.classId, role === "gv" ? { gvId: who.id } : { ta: who.id }, by);
       ctx.pack.people.setName(who.id, t?.[2] ?? typed, t?.[1]?.toLocaleLowerCase("vi"), by);
       const was = role === "gv" ? before?.gvId : before?.ta;
       const changed = was !== undefined && was !== "bot" && was !== who.id;
       said.push({ vi: `${label.vi} là ${typed} (Zalo “${who.name}”)${changed ? ", thay người cũ" : ""}`, en: `${label.en}: ${typed} (Zalo “${who.name}”)${changed ? ", replacing the previous one" : ""}` });
     }
-    const vi = [...(said.length > 0 ? [`Dạ {{me}} ghi lớp ${a.classId}: ${said.map((s) => s.vi).join("; ")} ạ.`] : []), ...problems.map((p) => p.vi)];
-    const en = [...(said.length > 0 ? [`Noted for ${a.classId}: ${said.map((s) => s.en).join("; ")}.`] : []), ...problems.map((p) => p.en)];
-    return biMessage({ vi: vi.join(" "), en: en.join(" ") });
+    const vi = [...(said.length > 0 ? [`Dạ {{me}} ghi lớp ${a.classId}: ${said.map((s) => s.vi).join("; ")} ạ.`] : []), ...problems.map((p) => p.reply.vi)];
+    const en = [...(said.length > 0 ? [`Noted for ${a.classId}: ${said.map((s) => s.en).join("; ")}.`] : []), ...problems.map((p) => p.reply.en)];
+    const text: Bi = { vi: vi.join(" "), en: en.join(" ") };
+    // A name nobody could be found for is still said: it is kept, and matched once that person is in a group.
+    return problems.length === 0
+      ? biMessage(text)
+      : notDone(text, { why: `chưa tìm ra ai là ${problems.map((p) => p.typed).join(", ")}`, need: "đúng tên Zalo của người đó", facts: { recorded: said.map((s) => s.vi), candidates: problems.flatMap((p) => p.candidates) } });
   },
 });
 
@@ -165,7 +183,7 @@ export const setZoomLinkAction = changeAction({
   args: z.object({ classId: zClassId, url: z.string().min(1).max(500).refine((u) => zoomUrlIn(u) === u, "not a Zoom or Google Meet link"), nonce }),
   permission: [...PERMISSION, "role:gv(own-class)"],
   apply(ctx, actx, a) {
-    ensureClass(ctx, a.classId, byOf(actx.requester));
+    ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
     ctx.pack.classes.upsert(a.classId, { zoomLink: a.url }, byOf(actx.requester));
     return [];
   },
@@ -175,7 +193,7 @@ export const setSheetAction = changeAction({
   id: "class.setSheet",
   args: z.object({ classId: zClassId, sheetId: z.string().regex(/^[A-Za-z0-9_-]{3,200}$/), nonce }),
   apply(ctx, actx, a) {
-    ensureClass(ctx, a.classId, byOf(actx.requester));
+    ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
     ctx.pack.classes.upsert(a.classId, { sheetId: a.sheetId }, byOf(actx.requester));
     return [];
   },
@@ -186,14 +204,30 @@ export const setSheetAction = changeAction({
  * the data, then runs the change action, which asks BQL for approval. Anyone may reach it so that a person without the
  * right gets a polite answer instead of silence; the change action checks the permission again.
  */
-export const commandAction = defineAction({
+const commandArgs = z.object({
+  op: z.enum(OPS as [Op, ...Op[]]),
+  classId: zSaidClass,
+  text: z.string().min(1).max(1000),
+  days: z.array(z.string().min(1).max(60)).max(14).optional(),
+  date: z.string().min(1).max(60).optional(),
+  to: z.string().min(1).max(60).optional(),
+  sessions: z.number().int().min(1).max(200).optional(),
+  session: z.number().int().min(1).max(200).optional(),
+  teacher: z.string().min(1).max(100).optional(),
+  assistant: z.string().min(1).max(100).optional(),
+  nonce,
+});
+const NOT_THEIRS = { why: "người này không đổi được việc này của lớp", keep: false };
+
+export const commandAction = staffTool(defineAction({
   id: "class.command",
   feature: FEATURE_ID,
   description: {
-    vi: "Thay đổi một lớp. Ai là giáo viên chính, ai là trợ giảng của lớp (op gv): ghi ngay và đọc lại. Các việc khác ban quản lý duyệt trước khi ghi: đổi lịch học (op slots), hủy một buổi (cancel), đợt nghỉ (break), ngày bắt đầu (start), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). classId: mã lớp như B1.7; text: câu của người hỏi, nguyên văn, có mã lớp.",
-    en: "Changes a class. Who is its main teacher and who its assistant (op gv): recorded at once and read back. The management approves the rest before it is written: new timetable (op slots), cancel one lesson (cancel), a break (break), start date (start), class room link on Zoom or Google Meet (zoom), spreadsheet (sheet). classId: a class code such as B1.7; text: the person's own sentence, word for word, with the class code.",
+    vi: "Ghi hoặc đổi một điều về lớp, kể cả lớp chưa ai nhập: học thứ mấy, mấy giờ (op slots), nghỉ một hôm (cancel), nghỉ một đợt (break), ngày bắt đầu (start), một khóa mấy buổi (length), ai dạy, ai trợ giảng (gv), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). Dùng cho mọi câu về lịch, số buổi, người dạy của lớp, không dùng ghi nhớ cho những điều này. text: câu của người nói, nguyên văn. Điền thêm điều họ đã nói, bằng lời của họ: days: từng buổi như “thứ 3 19h30”, “thứ 7 9h”; date: ngày nghỉ, ngày đầu đợt nghỉ, ngày bắt đầu hoặc ngày áp dụng lịch mới (27/12, mai, tuần sau); to: ngày cuối đợt nghỉ; sessions: một khóa mấy buổi; session: ngày bắt đầu là buổi thứ mấy; teacher, assistant: tên.",
+    en: "Records or changes something about a class, also one nobody has set up yet: its days and times (op slots), one day off (cancel), a break (break), its start date (start), how many sessions a course has (length), who teaches and who assists (gv), its lesson link on Zoom or Google Meet (zoom), its spreadsheet (sheet). For every sentence about a class's timetable, number of sessions or teachers; these are not notes to remember. text: the person's own sentence, word for word. Add what they said, in their words: days: each lesson such as “thứ 3 19h30”; date: the day off, the first day of a break, the start date or when a new timetable begins (27/12, mai, tuần sau); to: the last day of a break; sessions: sessions per course; session: which session the start date is; teacher, assistant: names.",
   },
   examples: [
+    { vi: "IE8 có 28 buổi em nhé", en: "IE8 has 28 sessions" },
     { vi: "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé", en: "B2.2 has no class this Wednesday" },
     { vi: "lớp B1.7 từ tuần sau học thứ 3, 5 lúc 19h30", en: "B1.7 moves to Tue and Thu at 19:30 from next week" },
     { vi: "lớp B2.2 nghỉ Tết từ 24/1 đến 2/2", en: "B2.2 has a break from 24/1 to 2/2" },
@@ -202,7 +236,7 @@ export const commandAction = defineAction({
   verbatim: ["text"],
   grounded: ["classId"],
   reach: "class",
-  args: z.object({ op: z.enum(OPS as [Op, ...Op[]]), classId: zClassId, text: z.string().min(1).max(1000), nonce }),
+  args: commandArgs,
   permission: ["everyone"],
   addressedOnly: true,
   hiddenFromHelp: true,
@@ -211,23 +245,24 @@ export const commandAction = defineAction({
   async run(actx, a) {
     const ctx = needCtx(actx);
     const refused = mayAsk(ctx, actx.requester, a);
-    if (refused) return biMessage(refused);
-    const s = settingsOf(ctx);
-    let req = readRule(a.op, a.classId, a.text, todayOf(ctx), s.defaultDurationMin);
+    if (refused) return notDone(refused, NOT_THEIRS);
+    const { defaultDurationMin } = settingsOf(ctx);
+    const today = todayOf(ctx);
+    // What the conversation understood first, then the words themselves by rule (the class may stand anywhere, or nowhere, in them).
+    let req = fromGiven(a.op, a.classId, a.text, a, today, defaultDurationMin) ?? readRule(a.op, a.classId, a.text, today, defaultDurationMin) ?? readRule(a.op, a.classId, `${a.classId} ${a.text}`, today, defaultDurationMin);
     if (!req) {
-      // The rules could not read it: the AI may, for an addressed message from the management only.
-      if (a.op === "zoom" || !wasAddressed(ctx, actx)) return biMessage(typeThis(a.op, { vi: "{{Me}} chưa đọc được yêu cầu này.", en: "I could not read this request." }));
-      const read = await readWithAi(ctx, a.text);
-      if (!read.ok) return biMessage(read.reply);
-      req = read.req;
+      // Then the AI's reading, for a message addressed to him from the management only.
+      if (a.op === "zoom" || !wasAddressed(ctx, actx)) return askFor(a.op);
+      const read = await readWithAi(ctx, a.text, a.op);
+      if (!read.ok) return read.result;
+      req = { ...read.req, classId: a.classId };
       const again = mayAsk(ctx, actx.requester, req);
-      if (again) return biMessage(again);
+      if (again) return notDone(again, NOT_THEIRS);
     }
     const p = prepare(ctx, req);
-    if (!p.ok) return biMessage(p.reply);
-    return submit(ctx, actx, p, a.nonce);
+    return p.ok ? submit(ctx, actx, p, a.nonce) : p.result;
   },
-});
+}));
 
 /**
  * The same step for a request written in free words and for the guide: offered only to the people who may change a class
@@ -241,7 +276,7 @@ export const requestAction = defineAction({ ...commandAction, id: "class.request
  * addressed to the bot goes to the AI; its reading is shown as the same preview approval. Chat that merely mentions a
  * class gets no answer.
  */
-export const freeformAction = defineAction({
+export const freeformAction = staffTool(defineAction({
   id: "class.freeform",
   talk: true,
   feature: FEATURE_ID,
@@ -255,38 +290,39 @@ export const freeformAction = defineAction({
     const ctx = needCtx(actx);
     if (!wasAddressed(ctx, actx)) return {};
     const read = await readWithAi(ctx, a.text);
-    if (!read.ok) return biMessage(read.reply);
+    if (!read.ok) return read.result;
     const p = prepare(ctx, read.req);
-    if (!p.ok) return biMessage(p.reply);
-    return submit(ctx, actx, p, a.nonce);
+    return p.ok ? submit(ctx, actx, p, a.nonce) : p.result;
   },
-});
+}));
 
 /** "lịch lớp B2.2" / "timetable B2.2": read-only, so it may run on a guess. */
-export const showAction = defineAction({
+export const showAction = staffTool(defineAction({
   id: "class.show",
   feature: FEATURE_ID,
   description: {
-    vi: "Xem lịch học của một lớp (ngày, giờ, GV, TA, link phòng học) hoặc của mọi lớp. Chỉ đọc. classId: mã lớp như B1.7 (bỏ trống để xem mọi lớp).",
-    en: "Shows a class's timetable (days, times, teacher, TA, class room link) or every class's. Read-only. classId: a class code such as B1.7 (empty for every class).",
+    vi: "Mọi điều đã ghi về một lớp, hoặc về mọi lớp: học thứ mấy, mấy giờ, một khóa mấy buổi, ngày bắt đầu, giáo viên, trợ giảng, link phòng học, đợt nghỉ và các buổi sắp tới. Dùng khi hỏi lớp học lúc nào, có những lớp nào, đã nhập gì cho lớp. Chỉ đọc. classId: mã lớp như B1.7 (bỏ trống để xem mọi lớp).",
+    en: "Everything recorded about a class, or about every class: its days and times, sessions per course, start date, teacher, assistant, lesson link, breaks and coming lessons. For when a class meets, which classes there are, or what was entered for one. Read-only. classId: a class code such as B1.7 (empty for every class).",
   },
   examples: [
     { vi: "lớp B1.7 học mấy giờ", en: "when does B1.7 have class?" },
-    { vi: "cho xem lịch lớp B2.2", en: "show me the B2.2 timetable" },
+    { vi: "mình có những lớp nào rồi em", en: "which classes do we have?" },
   ],
   readOnly: true,
   grounded: ["classId"],
   reach: "read",
-  args: z.object({ classId: zClassId.optional(), nonce }),
+  args: z.object({ classId: zSaidClass.optional(), nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
   idempotencyKey: (a) => `${a.classId ?? "all"}:${a.nonce}`,
   run(actx, a) {
-    return Promise.resolve(biMessage(showText(needCtx(actx), a.classId)));
+    const ctx = needCtx(actx);
+    if (a.classId === undefined && ctx.pack.classes.list({ status: "active" }).length === 0) return Promise.resolve(noClasses(ctx, actx.requester));
+    return Promise.resolve(biMessage(showText(ctx, a.classId)));
   },
-});
+}));
 
 export const timetableActions = [
-  commandAction, requestAction, freeformAction, showAction, setSlotsAction, cancelSessionAction, addBreakAction, setStartDateAction, assignAction, setZoomLinkAction,
+  commandAction, requestAction, freeformAction, showAction, setSlotsAction, cancelSessionAction, addBreakAction, setStartDateAction, setCourseAction, assignAction, setZoomLinkAction,
   setSheetAction,
 ];

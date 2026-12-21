@@ -1,4 +1,5 @@
 import type { Bi } from "@linglot/core";
+import { readClock } from "../../src/domain/when.js";
 
 /**
  * The settings people may change by talking to Vinh: an explicit list, nothing else. `who`: the class's own teachers for
@@ -19,13 +20,8 @@ export type Adjustable = {
 const minutesOf = (hm: string): number => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
 const hmOf = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 
-/** "20h", "20h30", "8:15", "20:30" as HH:mm. */
-export function timeOf(text: string): string | undefined {
-  const m = /^\s*(\d{1,2})\s*(?:[:hg]\s*(\d{2})?)?\s*$/iu.exec(text);
-  const h = Number(m?.[1]);
-  const min = Number(m?.[2] ?? "0");
-  return m && h < 24 && min < 60 ? hmOf(h * 60 + min) : undefined;
-}
+/** "20h", "20h30", "8 rưỡi tối", "20:30" as HH:mm. */
+export const timeOf = (text: string): string | undefined => readClock(text);
 
 const same = (s: string): Bi => ({ vi: s, en: s });
 
@@ -33,7 +29,9 @@ function time(label: Bi, who: Adjustable["who"], from: string, to: string, chang
   return {
     label, who, takes: `a time HH:mm, ${from} to ${to}`,
     build(value, now) {
-      const at = timeOf(value);
+      // A time of the evening said the short way ("8 rưỡi", for a setting that only takes 16:00 to 21:00) has one meaning.
+      const said = timeOf(value);
+      const at = said !== undefined && said < from && said < "12:00" && hmOf(minutesOf(said) + 720) >= from && hmOf(minutesOf(said) + 720) <= to ? hmOf(minutesOf(said) + 720) : said;
       if (at === undefined || at < from || at > to) return { ok: false, reply: { vi: `Giờ ${label.vi} chỉ đặt được từ ${from} đến ${to}.`, en: `The time of ${label.en} can only be from ${from} to ${to}.` } };
       return { ok: true, changes: changes(at, hmOf(Math.min(minutesOf(at) + windowMin, minutesOf("22:30"))), now), said: same(at) };
     },
@@ -47,7 +45,7 @@ function amount(label: Bi, who: Adjustable["who"], scope: string, path: string, 
     build(value, now) {
       const settings = now(scope);
       const present = path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], settings) as number;
-      const m = /^\s*([+-]?)(\d{1,4})\s*$/u.exec(value);
+      const m = /^\s*([+-]?)\s*(\d{1,4})\s*(?:phút|phut|p|ngày|ngay|minutes?|min|days?)?\s*$/iu.exec(value);
       const n = m ? (m[1] === "+" ? present + Number(m[2]) : m[1] === "-" ? present - Number(m[2]) : Number(m[2])) : NaN;
       const [min, max] = range(settings);
       if (!Number.isInteger(n) || n < min || n > max) {

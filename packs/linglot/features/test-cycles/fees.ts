@@ -80,12 +80,12 @@ export const feesOpen = (ctx: Ctx): string[] =>
   });
 
 /** "B1.9 đã thu xong": no more reminders for this course. Said twice it changes nothing. */
-export function feesCollected(ctx: Ctx, classId: string, by: string): Bi {
+export function feesCollected(ctx: Ctx, classId: string, by: string): { done: boolean; text: Bi } {
   const r = latest(ctx, classId);
   if (r === undefined || (r.done_at !== null && r.cycle !== ctx.pack.tests.currentCycle(classId))) {
     const n = feesFrom(ctx, classId);
-    return { vi: `Dạ lớp ${classId} chưa tới buổi ${n} nên {{me}} chưa nhắc thu đợt tiếp theo ạ. Tới lúc đó {{me}} mới nhắc.`, en: `${classId} has not reached session ${n}, so I have not started to remind about its next fees. I will then.` };
+    return { done: false, text: { vi: `Dạ lớp ${classId} chưa tới buổi ${n} nên {{me}} chưa nhắc thu đợt tiếp theo ạ. Tới lúc đó {{me}} mới nhắc.`, en: `${classId} has not reached session ${n}, so I have not started to remind about its next fees. I will then.` } };
   }
   if (r.done_at === null) ctx.db.prepare("UPDATE f_test_cycles_fees SET done_at = ?, done_by = ? WHERE class_id = ? AND cycle = ?").run(ctx.clock.now().toISOString(), by, classId, r.cycle);
-  return { vi: `Dạ {{me}} ghi lớp ${classId} thu xong rồi, {{me}} không nhắc nữa ạ.`, en: `Noted: the fees of ${classId} are in. I will not remind about them again.` };
+  return { done: true, text: { vi: `Dạ {{me}} ghi lớp ${classId} thu xong rồi, {{me}} không nhắc nữa ạ.`, en: `Noted: the fees of ${classId} are in. I will not remind about them again.` } };
 }

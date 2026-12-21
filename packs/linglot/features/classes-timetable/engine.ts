@@ -1,8 +1,10 @@
 import { biMessage, biText, foldVi, leadingName, normalizeVi, vnDate, type ActionCtx, type ActionResult, type Bi, type FeatureCtx, type Mode, type PipelineSettings, type Requester, type VnWeekday } from "@linglot/core";
 import { z } from "zod";
 import { addDays, assertDate, vnDay, weekdayOf } from "../../src/domain/calendar.js";
-import { levelOf, type ClassRecord, type Slot } from "../../src/domain/classes.js";
+import { notDone, saidBy, unknownClass } from "../../src/coping.js";
+import { isPossibleClass, levelOf, type Slot } from "../../src/domain/classes.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
+import { plainTimes, readClock, readDate } from "../../src/domain/when.js";
 import { pickStaff, staffCandidates, type StaffFound } from "../../src/staff-person.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { TimetableSettings } from "./settings.js";
@@ -57,12 +59,13 @@ export function dateText(date: string): Bi {
   return { vi: `${VI_DAYS[w]} ${d}/${m}/${y}`, en: `${EN_DAYS[w]} ${d}/${m}/${y}` };
 }
 
-/** The exact command to type for each kind of change, in both languages. */
+/** How people say each kind of change, in both languages: for the guide and the commands' own patterns. */
 export const EXAMPLES = {
   slots: { vi: "B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau", en: "B1.7 moves to Tue, Thu at 19:30 from next week" },
   cancel: { vi: "B1.7 nghỉ thứ 5 tuần này", en: "B1.7 no class this Thursday" },
   break: { vi: "lớp B2.2 nghỉ từ 24/12 đến 31/12", en: "B2.2 break from 24/12 to 31/12" },
   start: { vi: "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi", en: "B2.2 starts on 4/1, 20-session course" },
+  length: { vi: "lớp IE8 mỗi khóa 28 buổi", en: "IE8 has 28 sessions per course" },
   gv: { vi: "Lớp B1.7: GV chính cô Lan, trợ giảng cô Mai", en: "B1.7 teacher is Ms Lan, assistant is Ms Mai" },
   ta: { vi: "lớp B2.2 trợ giảng là Vinh", en: "B2.2 assistant is Vinh" },
   zoom: { vi: "lớp B2.2 link phòng học https://zoom.us/j/…", en: "B2.2 lesson link https://zoom.us/j/…" },
@@ -70,26 +73,28 @@ export const EXAMPLES = {
   show: { vi: "lịch lớp B2.2", en: "timetable B2.2" },
 } as const satisfies Record<string, Bi>;
 
-export type Op = "slots" | "cancel" | "break" | "start" | "gv" | "ta" | "zoom" | "sheet";
-export const OPS: readonly Op[] = ["slots", "cancel", "break", "start", "gv", "ta", "zoom", "sheet"];
+export type Op = "slots" | "cancel" | "break" | "start" | "length" | "gv" | "ta" | "zoom" | "sheet";
+export const OPS: readonly Op[] = ["slots", "cancel", "break", "start", "length", "gv", "ta", "zoom", "sheet"];
 
-/** "Bạn gõ đúng lệnh này nhé: …" for one kind of change. */
-export function typeThis(op: Op, why?: Bi): Bi {
-  const ex = EXAMPLES[op];
-  return {
-    vi: `${why ? `${why.vi} ` : ""}Bạn gõ đúng theo mẫu này nhé: “${ex.vi}”.`,
-    en: `${why ? `${why.en} ` : ""}Please type it like this: “${ex.en}”.`,
-  };
-}
+/** What he still has to know for each kind of change, asked as a person would. */
+const ASK: Record<Op, { reply: Bi; need: string }> = {
+  slots: { reply: { vi: "Lớp học những thứ nào, mấy giờ ạ?", en: "Which days and what time does the class meet?" }, need: "thứ và giờ học" },
+  cancel: { reply: { vi: "Lớp nghỉ hôm nào ạ?", en: "Which day is the class off?" }, need: "ngày nghỉ" },
+  break: { reply: { vi: "Lớp nghỉ từ hôm nào đến hôm nào ạ?", en: "From which day to which day is the class off?" }, need: "ngày đầu và ngày cuối của đợt nghỉ" },
+  start: { reply: { vi: "Lớp bắt đầu hôm nào ạ?", en: "Which day does the class start?" }, need: "ngày bắt đầu" },
+  length: { reply: { vi: "Mỗi khóa của lớp có bao nhiêu buổi ạ?", en: "How many sessions does a course of this class have?" }, need: "số buổi của một khóa" },
+  gv: { reply: { vi: "Lớp này ai dạy ạ?", en: "Who teaches this class?" }, need: "tên giáo viên" },
+  ta: { reply: { vi: "Lớp này ai trợ giảng ạ?", en: "Who is the assistant of this class?" }, need: "tên trợ giảng" },
+  zoom: { reply: { vi: "{{You}} gửi {{me}} link phòng học của lớp nhé.", en: "Please send me the class's lesson link." }, need: "link Zoom hoặc Google Meet" },
+  sheet: { reply: { vi: "{{You}} gửi {{me}} link bảng tính của lớp nhé.", en: "Please send me the link of the class's spreadsheet." }, need: "link bảng tính" },
+};
 
-/** The commands to type when the bot could not read a request at all. */
-export function typeOneOf(why: Bi): Bi {
-  const ops: Op[] = ["slots", "cancel", "break", "gv"];
-  return {
-    vi: `${why.vi} Bạn gõ đúng một trong các mẫu sau nhé:\n${ops.map((o) => `- ${EXAMPLES[o].vi}`).join("\n")}`,
-    en: `${why.en} Please type one of these:\n${ops.map((o) => `- ${EXAMPLES[o].en}`).join("\n")}`,
-  };
-}
+/** Asks for the one thing a change still lacks. */
+export const askFor = (op: Op): ActionResult => notDone(ASK[op].reply, { why: "chưa đủ thông tin", need: ASK[op].need });
+
+/** He could not tell what is to change at all. */
+const askWhat = (why: string): ActionResult =>
+  notDone({ vi: "{{Me}} chưa rõ {{you}} muốn đổi gì của lớp ạ: lịch học, buổi nghỉ, giáo viên hay link phòng học?", en: "I am not sure what to change for the class: its timetable, a day off, the teacher or the lesson link?" }, { why, need: "thay đổi gì của lớp" });
 
 export const REFUSAL: Bi = {
   vi: "Việc đổi lịch học, GV hay TA của lớp chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé.",
@@ -109,6 +114,8 @@ export type Request =
   | { op: "cancel"; classId: string; date: string; reason: string }
   | { op: "break"; classId: string; from: string; to: string; reason: string }
   | { op: "start"; classId: string; startDate: string; cycleOffset?: number; cycleLength?: number }
+  /** How many sessions a course has ("IE8 có 28 buổi"). */
+  | { op: "length"; classId: string; cycleLength: number }
   /** Who teaches the class: the main teacher, the assistant, or both in one sentence. */
   | { op: "gv" | "ta"; classId: string; gv?: string; ta?: string }
   | { op: "zoom"; classId: string; url: string }
@@ -153,14 +160,15 @@ export function readWeekdays(folded: string): { days: VnWeekday[]; rest: string 
 /** The lesson times a text names ("19h30", "19:30", "7h30 tối", "lúc 8h tối", "8pm"), each once, in the order written. */
 export function readTimes(folded: string): string[] {
   const found = new Set<string>();
-  for (const m of folded.matchAll(/\b(\d{1,2})\s*(?:(?:h|g|gio)(?![a-z])|:)\s*(\d{2})?(?!\d)|\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/g)) {
+  const spoken = plainTimes(folded);
+  for (const m of spoken.matchAll(/\b(\d{1,2})\s*(?:(?:h|g|gio)(?![a-z])|:)\s*(\d{2})?(?!\d)|\b(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/g)) {
     let h = Number(m[1] ?? m[3]);
     const min = Number(m[2] ?? m[4] ?? "0");
     if (h > 23 || min > 59) continue;
     // "tối" / "chiều" right next to the time ("7h30 tối", "tối 7h30"); "tới" in "tuần tới" folds the same, so only a
     // neighbouring word counts.
-    const next = folded.slice((m.index ?? 0) + m[0].length).trimStart().split(/\s+/)[0] ?? "";
-    const prev = folded.slice(0, m.index).trimEnd().split(/\s+/).pop() ?? "";
+    const next = spoken.slice((m.index ?? 0) + m[0].length).trimStart().split(/\s+/)[0] ?? "";
+    const prev = spoken.slice(0, m.index).trimEnd().split(/\s+/).pop() ?? "";
     const evening = m[5] === "pm" || ["toi", "chieu"].includes(next) || ["toi", "chieu"].includes(prev);
     if (evening && h < 12) h += 12;
     if (m[5] === "am" && h === 12) h = 0;
@@ -221,6 +229,62 @@ export function readDay(folded: string, today: string): string | undefined {
   return undefined;
 }
 
+/** "tuần sau", "tuần này" with no day named: the whole week. */
+const WHOLE_WEEK = /\b(?:tuan (?:sau|toi|nay)|next week|this week)\b/u;
+
+/** From one day to another, as people say it ("từ mai đến chủ nhật"), or a whole week ("tuần sau"). */
+function readSpan(folded: string, today: string): { from: string; to: string } | undefined {
+  const m = /\b(?:tu|from)\s+(.+?)\s+(?:den|(?<!tuan )toi|to|until)\s+(.+)$/u.exec(folded);
+  const first = readDate(m?.[1] ?? "", today);
+  const last = first === undefined ? undefined : readDate(m?.[2] ?? "", first > today ? first : today, { end: true });
+  if (first !== undefined && last !== undefined) return { from: first, to: last };
+  if (m !== null || !WHOLE_WEEK.test(folded) || readWeekdays(folded).days.length > 0 || /\d{1,2}\/\d{1,2}/u.test(folded)) return undefined;
+  const [from, to] = [readDate(folded, today), readDate(folded, today, { end: true })];
+  return from === undefined || to === undefined ? undefined : { from, to };
+}
+
+const LENGTH = /\b(\d{1,3})\s*buoi\b|\b(\d{1,3})[\s-]*(?:session|lesson)s?\b/u;
+
+/** What the conversation understood of a change, in the person's words ("thứ 3 19h30", "mai", "tuần sau"). */
+export type Given = { days?: string[] | undefined; date?: string | undefined; to?: string | undefined; sessions?: number | undefined; session?: number | undefined; teacher?: string | undefined; assistant?: string | undefined };
+
+/** A change from what the conversation gave; undefined when that is not enough (the words themselves are then read). */
+export function fromGiven(op: Op, classId: string, original: string, g: Given, today: string, defaultDurationMin: number): Request | undefined {
+  const date = g.date === undefined ? undefined : readDate(g.date, today);
+  switch (op) {
+    case "slots": {
+      const slots: Slot[] = [];
+      for (const d of g.days ?? []) {
+        const { days, rest } = readWeekdays(foldVi(d));
+        const times = readTimes(rest);
+        const time = times[0] ?? readClock(rest);
+        if (days.length === 0 || time === undefined || times.length > 1) return undefined;
+        const durationMin = readDuration(rest) ?? readDuration(foldVi(original)) ?? defaultDurationMin;
+        slots.push(...days.map((weekday) => ({ weekday, start: time, durationMin })));
+      }
+      if (slots.length === 0 || (g.date !== undefined && date === undefined)) return undefined;
+      return { op, classId, slots, fromDate: date ?? today };
+    }
+    case "cancel":
+    case "break": {
+      if (g.date === undefined || date === undefined) return undefined;
+      const to = readDate(g.to ?? g.date, g.to !== undefined && date > today ? date : today, { end: true });
+      if (to === undefined) return undefined;
+      return to === date ? { op: "cancel", classId, date, reason: reasonOf(original) } : { op: "break", classId, from: date, to, reason: reasonOf(original) };
+    }
+    case "start":
+      if (date !== undefined) return { op, classId, startDate: date, ...(g.session !== undefined ? { cycleOffset: g.session - 1 } : {}), ...(g.sessions !== undefined ? { cycleLength: g.sessions } : {}) };
+      return g.sessions !== undefined ? { op: "length", classId, cycleLength: g.sessions } : undefined;
+    case "length":
+      return g.sessions !== undefined ? { op, classId, cycleLength: g.sessions } : undefined;
+    case "gv":
+    case "ta":
+      return g.teacher !== undefined || g.assistant !== undefined ? { op, classId, ...(g.teacher !== undefined ? { gv: g.teacher.trim() } : {}), ...(g.assistant !== undefined ? { ta: g.assistant.trim() } : {}) } : undefined;
+    default:
+      return undefined;
+  }
+}
+
 /** Words after "vì" / "because" / "lý do", cut from the person's own text. */
 function reasonOf(original: string): string {
   const folded = foldVi(original);
@@ -271,14 +335,19 @@ export function readRule(op: Op, classId: string, original: string, today: strin
     case "cancel": {
       const reasonAt = /\b(?:vi|ly do|because|reason)\b/.exec(tail);
       const when = reasonAt ? tail.slice(0, reasonAt.index) : tail;
+      const span = readSpan(when, today);
+      if (span) return { op: "break", classId, ...span, reason: reasonOf(original) };
       // "nghỉ từ 24/12 tới hết 31/12" is a break the break rule missed, never a one-day cancel.
       if (/\b(?:tu|from)\b/.test(readWeekdays(when).rest) || (when.match(/\d{1,2}\/\d{1,2}/g) ?? []).length > 1) return undefined;
-      const date = readDay(when, today);
+      const date = readDay(when, today) ?? (readWeekdays(when).days.length > 1 ? undefined : readDate(when, today));
       return date === undefined ? undefined : { op, classId, date, reason: reasonOf(original) };
     }
     case "break": {
       const m = new RegExp(String.raw`\b(?:tu|from)\s+(?:ngay\s+)?${DM}\s*(?:den|toi|to|until|-)\s*(?:ngay\s+)?${DM}`).exec(tail);
-      if (!m) return undefined;
+      if (!m) {
+        const span = readSpan(tail.replace(/\b(?:vi|ly do|because|reason)\b.*$/u, ""), today);
+        return span && { op, classId, ...span, reason: reasonOf(original) };
+      }
       const from = dayOf(Number(m[1]), Number(m[2]), m[3] === undefined ? undefined : Number(m[3]), today);
       let to = dayOf(Number(m[4]), Number(m[5]), m[6] === undefined ? undefined : Number(m[6]), today);
       if (from === undefined || to === undefined) return undefined;
@@ -292,15 +361,20 @@ export function readRule(op: Op, classId: string, original: string, today: strin
     }
     case "start": {
       const m = new RegExp(DM).exec(tail);
-      if (!m) return undefined;
-      const startDate = dayOf(Number(m[1]), Number(m[2]), m[3] === undefined ? undefined : Number(m[3]), today);
-      if (startDate === undefined) return undefined;
+      const startDate = m ? dayOf(Number(m[1]), Number(m[2]), m[3] === undefined ? undefined : Number(m[3]), today) : readDate(tail, today);
+      // "IE8 có 28 buổi": no day named, only how long a course is.
+      if (startDate === undefined) return m ? undefined : readRule("length", classId, original, today, defaultDurationMin);
       const n = /\b(?:buoi|session|lesson)\s+(\d{1,3})\b/.exec(tail);
       // "khóa 20 buổi" / "20-session course": the class's own cycle length.
       const len = /\b(?:khoa|dot)\s+(?:hoc\s+)?(\d{1,3})\s*buoi\b|\b(\d{1,3})[\s-]*(?:session|lesson)s?\s+course\b|\bcourse\s+of\s+(\d{1,3})\s+(?:session|lesson)s\b/.exec(tail);
       const cycleLength = len ? Number(len[1] ?? len[2] ?? len[3]) : undefined;
       if (cycleLength !== undefined && (cycleLength < 1 || cycleLength > 200)) return undefined;
       return { op, classId, startDate, ...(n ? { cycleOffset: Math.max(0, Number(n[1]) - 1) } : {}), ...(cycleLength !== undefined ? { cycleLength } : {}) };
+    }
+    case "length": {
+      const m = LENGTH.exec(tail);
+      const n = Number(m?.[1] ?? m?.[2]);
+      return n >= 1 && n <= 200 ? { op, classId, cycleLength: n } : undefined;
     }
     case "gv":
     case "ta": {
@@ -374,7 +448,7 @@ export type AiRequest = z.infer<typeof aiRequestSchema>;
 /** The AI's answer as a request, or undefined when it misses something the action needs. */
 export function requestFromAi(a: AiRequest, today: string, defaultDurationMin: number): Request | undefined {
   const classId = a.classId?.toUpperCase().replace(/\s+/g, "");
-  if (classId === undefined || !/^(?:[ABC][12]\.\d+|IE\d+)$/.test(classId)) return undefined;
+  if (classId === undefined || !isPossibleClass(classId)) return undefined;
   switch (a.action) {
     case "setSlots":
       return a.slots && a.slots.length > 0
@@ -387,7 +461,9 @@ export function requestFromAi(a: AiRequest, today: string, defaultDurationMin: n
     case "setStartDate":
       return a.startDate
         ? { op: "start", classId, startDate: a.startDate, ...(a.cycleOffset !== undefined ? { cycleOffset: a.cycleOffset } : {}), ...(a.cycleLength !== undefined ? { cycleLength: a.cycleLength } : {}) }
-        : undefined;
+        : a.cycleLength !== undefined
+          ? { op: "length", classId, cycleLength: a.cycleLength }
+          : undefined;
     case "setGv":
       return a.name ? { op: "gv", classId, gv: a.name.trim() } : undefined;
     case "setTa":
@@ -407,9 +483,7 @@ export function requestFromAi(a: AiRequest, today: string, defaultDurationMin: n
 
 // --- checking a request against the data ---------------------------------------------------------------------------------
 
-export type Prepared = { ok: true; action: string; args: Record<string, unknown> } | { ok: false; reply: Bi };
-
-const KNOWN_LEVEL = /^(?:(?:A2|B1|B2|C1)\.\d+|IE\d+)$/;
+export type Prepared = { ok: true; action: string; args: Record<string, unknown> } | { ok: false; result: ActionResult };
 
 /** Who may ask for this change: BQL and admin for everything, the class's GV for its Zoom link. */
 export function mayAsk(ctx: Ctx, r: Requester, req: Pick<Request, "op" | "classId">): Bi | undefined {
@@ -423,39 +497,40 @@ export function mayAsk(ctx: Ctx, r: Requester, req: Pick<Request, "op" | "classI
 export function prepare(ctx: Ctx, req: Request): Prepared {
   const today = todayOf(ctx);
   const c = ctx.pack.classes.get(req.classId);
-  if (!c && !KNOWN_LEVEL.test(req.classId)) {
-    return { ok: false, reply: { vi: `{{Me}} không biết trình độ của lớp ${req.classId}. Mã lớp có dạng A2.1, B1.7, B2.2, C1.3 hoặc IE9.`, en: `I do not know the level of class ${req.classId}. Class codes look like A2.1, B1.7, B2.2, C1.3 or IE9.` } };
-  }
-  const noClass: Bi = {
-    vi: `Chưa có lớp ${req.classId} trong lịch. Nhập lịch học của lớp trước, ví dụ “${EXAMPLES.slots.vi.replace("B1.7", req.classId)}”.`,
-    en: `Class ${req.classId} has no timetable yet. Enter its timetable first, for example “${EXAMPLES.slots.en.replace("B1.7", req.classId)}”.`,
-  };
+  if (!c && !isPossibleClass(req.classId)) return { ok: false, result: unknownClass(ctx, req.classId) };
   switch (req.op) {
     case "slots": {
-      if (req.fromDate < today) return { ok: false, reply: pastDay(req.fromDate) };
+      if (req.fromDate < today) return { ok: false, result: pastDay(req.fromDate) };
       const before = c ? currentSlots(ctx, c.id, req.fromDate) : [];
       return { ok: true, action: "class.setSlots", args: { classId: req.classId, slots: req.slots, fromDate: req.fromDate, before } };
     }
     case "cancel": {
-      if (!c) return { ok: false, reply: noClass };
-      if (req.date < today) return { ok: false, reply: pastDay(req.date) };
-      if (ctx.pack.classes.slotsOn(c.id, req.date).length === 0) {
+      if (req.date < today) return { ok: false, result: pastDay(req.date) };
+      const slots = currentSlots(ctx, req.classId, req.date);
+      // No timetable yet: the day off is kept, and no lesson is made on it once the timetable is there.
+      if (slots.length === 0) return { ok: true, action: "class.addBreak", args: { classId: req.classId, from: req.date, to: req.date, reason: req.reason } };
+      if (ctx.pack.classes.slotsOn(req.classId, req.date).length === 0) {
+        const [s, d] = [slotsText(slots), dateText(req.date)];
         return {
           ok: false,
-          reply: {
-            vi: `Theo lịch, lớp ${c.id} không học ngày ${dateText(req.date).vi}, nên không có buổi nào để hủy. Gõ “lịch lớp ${c.id}” để xem lịch.`,
-            en: `By its timetable, class ${c.id} has no lesson on ${dateText(req.date).en}, so there is nothing to cancel. Type “timetable ${c.id}” to see it.`,
-          },
+          result: notDone(
+            { vi: `${d.vi} lớp ${req.classId} không có lịch học ạ, lịch của lớp là ${s.vi}. {{You}} nói buổi nào nghỉ ạ?`, en: `${req.classId} has no lesson on ${d.en}; it meets ${s.en}. Which lesson is off?` },
+            { why: "hôm đó lớp không có lịch học", need: "đúng buổi được nghỉ", facts: { classId: req.classId, date: req.date, timetable: s.vi } },
+          ),
         };
       }
-      return { ok: true, action: "class.cancelSession", args: { classId: c.id, date: req.date, reason: req.reason } };
+      return { ok: true, action: "class.cancelSession", args: { classId: req.classId, date: req.date, reason: req.reason } };
     }
     case "break": {
-      if (!c) return { ok: false, reply: noClass };
-      if (req.to < req.from) return { ok: false, reply: { vi: "Ngày kết thúc đợt nghỉ đứng trước ngày bắt đầu.", en: "The break ends before it starts." } };
-      if (req.to < today) return { ok: false, reply: pastDay(req.to) };
-      return { ok: true, action: "class.addBreak", args: { classId: c.id, from: req.from, to: req.to, reason: req.reason } };
+      if (req.to < req.from) {
+        const [f, t] = [dateText(req.from), dateText(req.to)];
+        return { ok: false, result: notDone({ vi: `Ngày cuối (${t.vi}) đứng trước ngày đầu (${f.vi}) ạ. Lớp nghỉ đến hôm nào ạ?`, en: `The last day (${t.en}) is before the first (${f.en}). Until when is the class off?` }, { why: "ngày cuối đợt nghỉ đứng trước ngày đầu", need: "ngày cuối của đợt nghỉ" }) };
+      }
+      if (req.to < today) return { ok: false, result: pastDay(req.to) };
+      return { ok: true, action: "class.addBreak", args: { classId: req.classId, from: req.from, to: req.to, reason: req.reason } };
     }
+    case "length":
+      return { ok: true, action: "class.setCourse", args: { classId: req.classId, cycleLength: req.cycleLength } };
     case "start": {
       // cô Hà, 21/12/2026: a stage has 24 sessions, 26 for a class that starts from 01/12/2026; IELTS follows neither.
       const s = settingsOf(ctx);
@@ -478,10 +553,8 @@ export function prepare(ctx: Ctx, req: Request): Prepared {
   }
 }
 
-const pastDay = (date: string): Bi => ({
-  vi: `Ngày ${dateText(date).vi} đã qua, nên {{me}} không đổi được. Bạn kiểm tra lại ngày nhé.`,
-  en: `${dateText(date).en} is already past, so I cannot change it. Please check the date.`,
-});
+const pastDay = (date: string): ActionResult =>
+  notDone({ vi: `${dateText(date).vi} đã qua rồi ạ. {{You}} nói ngày nào ạ?`, en: `${dateText(date).en} is already past. Which day do you mean?` }, { why: "ngày này đã qua", need: "ngày đúng", facts: { date } });
 
 /** The slots in force on the week of `date` (each weekday read on its own day). */
 export function currentSlots(ctx: Ctx, classId: string, date: string): Slot[] {
@@ -500,7 +573,7 @@ export async function findStaff(ctx: Ctx, classId: string, name: string): Promis
 
 // --- previews and replies -------------------------------------------------------------------------------------------------
 
-export type ChangeAction = "class.setSlots" | "class.cancelSession" | "class.addBreak" | "class.setStartDate" | "class.setZoomLink" | "class.setSheet";
+export type ChangeAction = "class.setSlots" | "class.cancelSession" | "class.addBreak" | "class.setStartDate" | "class.setCourse" | "class.setZoomLink" | "class.setSheet";
 
 /** The title and the lines of a change, from the action's own arguments (so the approval shows what will run). */
 export function describeChange(action: ChangeAction, a: Record<string, unknown>): { title: Bi; lines: Bi[] } {
@@ -535,7 +608,7 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
       const t = dateText(String(a.to));
       const reason = typeof a.reason === "string" ? a.reason : "";
       return {
-        title: { vi: `Lớp ${cls} nghỉ từ ${f.vi} đến ${t.vi}`, en: `Class ${cls} has a break from ${f.en} to ${t.en}` },
+        title: a.from === a.to ? { vi: `Lớp ${cls} nghỉ ${f.vi}`, en: `Class ${cls} is off on ${f.en}` } : { vi: `Lớp ${cls} nghỉ từ ${f.vi} đến ${t.vi}`, en: `Class ${cls} has a break from ${f.en} to ${t.en}` },
         lines: [
           ...(reason !== "" ? [{ vi: `Lý do: ${reason}`, en: `Reason: ${reason}` }] : []),
           { vi: "Các buổi trong đợt nghỉ bị hủy; các buổi khác giữ nguyên.", en: "Sessions in the break are cancelled; all others stay as they are." },
@@ -554,6 +627,8 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
         ],
       };
     }
+    case "class.setCourse":
+      return { title: { vi: `Lớp ${cls}: mỗi khóa (đợt) ${String(a.cycleLength)} buổi`, en: `Class ${cls}: ${String(a.cycleLength)} sessions per course (cycle)` }, lines: [] };
     case "class.setZoomLink":
       return { title: { vi: `Link phòng học lớp ${cls}: ${String(a.url)}`, en: `Lesson link of class ${cls}: ${String(a.url)}` }, lines: [] };
     case "class.setSheet":
@@ -590,8 +665,8 @@ export async function submit(ctx: Ctx, actx: ActionCtx, p: { action: string; arg
       data: { askCode: out.askCode },
     };
   }
-  if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
-  return biMessage({ vi: "{{Me}} chưa làm được việc này; đã ghi lại để kiểm tra.", en: "I could not do this; it has been logged for checking." });
+  if (out.messageVi !== undefined) return saidBy(out);
+  return notDone({ vi: "{{Me}} chưa làm được việc này ạ.", en: "I could not do this." }, { why: `lệnh không chạy (${out.status})` });
 }
 
 // --- the free-form path --------------------------------------------------------------------------------------------------
@@ -605,6 +680,8 @@ export function wasAddressed(ctx: Ctx, actx: ActionCtx): boolean {
   const r = actx.requester;
   if (r.kind !== "person") return false;
   if (r.threadId === r.zaloId) return true;
+  // The conversation read the message and asked for this, or the person said yes to it.
+  if (/^(?:conversation|confirmed by)\b/u.test(actx.reason)) return true;
   const msgId = /^message (\S+)$/.exec(actx.reason)?.[1];
   if (msgId === undefined) return false;
   const row = ctx.db.prepare("SELECT text FROM messages WHERE msg_id = ? AND thread_id = ?").get(msgId, r.threadId) as { text: string | null } | undefined;
@@ -618,8 +695,8 @@ export function wasAddressed(ctx: Ctx, actx: ActionCtx): boolean {
   return leadingName(row.text, names) !== undefined;
 }
 
-/** The AI reads a free-form request; any failure becomes a reply with the exact commands to type. */
-export async function readWithAi(ctx: Ctx, text: string): Promise<{ ok: true; req: Request } | { ok: false; reply: Bi }> {
+/** The AI reads a free-form request; when it cannot, `op` (when known) says what to ask for. */
+export async function readWithAi(ctx: Ctx, text: string, op?: Op): Promise<{ ok: true; req: Request } | { ok: false; result: ActionResult }> {
   const today = todayOf(ctx);
   const s = settingsOf(ctx);
   let answer: AiRequest;
@@ -630,21 +707,16 @@ export async function readWithAi(ctx: Ctx, text: string): Promise<{ ok: true; re
     }, { tier: "fast", feature: FEATURE_ID, prompt: PROMPT_ID });
   } catch (err) {
     ctx.log.warn({ err: err instanceof Error ? err.message : String(err) }, "timetable request not read by the AI");
-    return { ok: false, reply: typeOneOf({ vi: "{{Me}} chưa đọc được yêu cầu này (phần đọc câu tự do đang không trả lời).", en: "I could not read this request (the free-text reader is not answering)." }) };
+    return { ok: false, result: op !== undefined ? askFor(op) : askWhat("phần đọc câu tự do đang không trả lời") };
   }
   const req = requestFromAi(answer, today, s.defaultDurationMin);
-  if (!req) return { ok: false, reply: typeOneOf({ vi: "{{Me}} chưa hiểu yêu cầu này.", en: "I did not understand this request." }) };
+  if (!req) return { ok: false, result: op !== undefined ? askFor(op) : askWhat("chưa hiểu muốn đổi gì") };
   return { ok: true, req };
 }
 
 // --- applying a change ----------------------------------------------------------------------------------------------------
 
 export const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
-
-/** The class, created with the feature's cycle length when it is new. */
-export function ensureClass(ctx: Ctx, classId: string, by: string): ClassRecord {
-  return ctx.pack.classes.get(classId) ?? ctx.pack.classes.upsert(classId, { cycleLength: settingsOf(ctx).cycleLength }, by);
-}
 
 /** Brings the class's sessions in line with its timetable for the coming days. */
 export function regenerate(ctx: Ctx, classId: string): { added: number; superseded: number } {
@@ -698,7 +770,7 @@ export function copyRegistrySheetsOnce(ctx: Ctx): number {
   for (const s of sheets) {
     const c = ctx.pack.classes.get(s.classId);
     if (c?.sheetId !== undefined) continue;
-    if (!c && !KNOWN_LEVEL.test(s.classId)) {
+    if (!c && !isPossibleClass(s.classId)) {
       ctx.log.warn({ classId: s.classId }, "class sheet not copied: unknown level");
       continue;
     }
@@ -716,12 +788,7 @@ const SHOW_SESSIONS = 6;
 
 export function showText(ctx: Ctx, classId?: string): Bi {
   const today = todayOf(ctx);
-  const list = classId !== undefined ? [ctx.pack.classes.get(classId)].filter((c): c is ClassRecord => c !== undefined) : ctx.pack.classes.list({ status: "active" });
-  if (list.length === 0) {
-    return classId !== undefined
-      ? { vi: `Chưa có lớp ${classId} trong lịch. Nhập lịch bằng lệnh như “${EXAMPLES.slots.vi}”.`, en: `Class ${classId} has no timetable yet. Enter one with a command like “${EXAMPLES.slots.en}”.` }
-      : { vi: `Chưa có lớp nào trong lịch. Nhập lịch bằng lệnh như “${EXAMPLES.slots.vi}”.`, en: `No class has a timetable yet. Enter one with a command like “${EXAMPLES.slots.en}”.` };
-  }
+  const list = classId !== undefined ? [ctx.pack.classes.view(classId)] : ctx.pack.classes.list({ status: "active" });
   const now = ctx.clock.now();
   const until = new Date(now.getTime() + settingsOf(ctx).horizonDays * 86_400_000);
   const classes = list.map((c) => {

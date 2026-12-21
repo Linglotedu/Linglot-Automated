@@ -1,0 +1,109 @@
+import { foldVi } from "@linglot/core";
+import { addDays, assertDate, weekdayOf } from "./calendar.js";
+
+/*
+ * Days and times as people write them. Every tool that takes a day or a time from a person reads it here, so "mai", "thứ 3
+ * tuần sau", "20h" or "8 rưỡi tối" mean the same thing everywhere. Anything else is undefined, never a guess.
+ */
+
+const pad = (n: number): string => String(n).padStart(2, "0");
+
+const WEEKDAYS: [RegExp, number][] = [
+  [/\b(?:thu\s*(?:2|hai)|t2|mon(?:day)?)\b/u, 1],
+  [/\b(?:thu\s*(?:3|ba)|t3|tue(?:s(?:day)?)?)\b/u, 2],
+  [/\b(?:thu\s*(?:4|tu)|t4|wed(?:nesday)?)\b/u, 3],
+  [/\b(?:thu\s*(?:5|nam)|t5|thu(?:rs?(?:day)?)?)\b/u, 4],
+  [/\b(?:thu\s*(?:6|sau)|t6|fri(?:day)?)\b/u, 5],
+  [/\b(?:thu\s*(?:7|bay)|t7|sat(?:urday)?)\b/u, 6],
+  [/\b(?:chu\s*nhat|cn|sun(?:day)?)\b/u, 7],
+];
+const NEXT_WEEK = /\b(?:tuan (?:sau|toi)|next week|next)\b/u;
+const THIS_WEEK = /\b(?:tuan nay|this week|this)\b/u;
+
+const mondayOf = (date: string): string => addDays(date, 1 - weekdayOf(date));
+
+function real(y: number, m: number, d: number): string | undefined {
+  const date = `${y}-${pad(m)}-${pad(d)}`;
+  try {
+    assertDate(date);
+    return date;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The day (yyyy-mm-dd) a person means: "27/12", "27-12-2026", "2026-12-27", "27 tháng 12", "ngày 27", "mai", "ngày kia", "hôm
+ * nay", "thứ 3" (the next one, today included), "thứ 3 tuần sau", "cuối tuần", "tuần sau", "3 ngày nữa", "cuối tháng". A whole
+ * week or a month's end is its first day, or its last with `end` (the last day of a pause). A day and month without a year is
+ * the next one, or a past one no more than `past` days ago (default 60).
+ */
+export function readDate(text: string, today: string, o: { end?: boolean; past?: number } = {}): string | undefined {
+  const t = foldVi(text).replace(/\s+/gu, " ").trim();
+  const iso = /\b(\d{4})-(\d{1,2})-(\d{1,2})\b/u.exec(t);
+  if (iso) return real(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+  const dm = /(?<![\p{L}\d./-])(\d{1,2})\s*[/.-]\s*(\d{1,2})(?:\s*[/.-]\s*(\d{4}|\d{2}))?(?![\d/-])/u.exec(t) ?? /\b(\d{1,2}) thang (\d{1,2})(?: (?:nam )?(\d{4}))?\b/u.exec(t);
+  if (dm) {
+    const [d, m] = [Number(dm[1]), Number(dm[2])];
+    if (dm[3] !== undefined) return real(Number(dm[3].length === 2 ? `20${dm[3]}` : dm[3]), m, d);
+    const y = Number(today.slice(0, 4));
+    const date = real(y, m, d);
+    return date !== undefined && date < addDays(today, -(o.past ?? 60)) ? real(y + 1, m, d) : (date ?? real(y + 1, m, d));
+  }
+  const ahead = /\b(\d{1,2}|mot|hai|ba) (ngay|hom|tuan|days?|weeks?) (?:nua|toi|from now)\b/u.exec(t);
+  if (ahead) {
+    const n = Number(ahead[1]) || ["", "mot", "hai", "ba"].indexOf(ahead[1] as string);
+    return addDays(today, /^(?:tuan|week)/u.test(ahead[2] as string) ? n * 7 : n);
+  }
+  const wd = WEEKDAYS.find(([re]) => re.test(t))?.[1];
+  if (wd !== undefined) {
+    if (NEXT_WEEK.test(t)) return addDays(mondayOf(today), 7 + wd - 1);
+    if (THIS_WEEK.test(t)) return addDays(mondayOf(today), wd - 1);
+    return addDays(today, (wd - weekdayOf(today) + 7) % 7);
+  }
+  if (/\b(?:hom nay|toi nay|chieu nay|sang nay|today|tonight)\b/u.test(t)) return today;
+  if (/\b(?:hom kia)\b/u.test(t)) return addDays(today, -2);
+  if (/\b(?:hom qua|toi qua|yesterday)\b/u.test(t)) return addDays(today, -1);
+  if (/\b(?:ngay kia|ngay mot)\b/u.test(t)) return addDays(today, 2);
+  if (/(?:^|\s)(?:ngay mai|mai|tomorrow)\b/u.test(t)) return addDays(today, 1);
+  if (/\b(?:cuoi tuan|weekend)\b/u.test(t)) return addDays(mondayOf(today), (NEXT_WEEK.test(t) ? 7 : 0) + (o.end ? 6 : 5));
+  if (NEXT_WEEK.test(t)) return addDays(mondayOf(today), o.end ? 13 : 7);
+  if (/\b(?:tuan nay|this week)\b/u.test(t)) return o.end ? addDays(mondayOf(today), 6) : today;
+  if (/\b(?:cuoi thang|end of the month)\b/u.test(t)) {
+    const [y, m] = today.split("-").map(Number) as [number, number];
+    return addDays(m === 12 ? `${y + 1}-01-01` : `${y}-${pad(m + 1)}-01`, -1);
+  }
+  // "ngày 27": the next such day of a month.
+  const day = /\b(?:ngay|mung|mong) (\d{1,2})\b/u.exec(t);
+  if (day) {
+    let [y, m] = today.split("-").map(Number) as [number, number];
+    for (let i = 0; i < 3; i++) {
+      const date = real(y, m, Number(day[1]));
+      if (date !== undefined && date >= today) return date;
+      [y, m] = m === 12 ? [y + 1, 1] : [y, m + 1];
+    }
+  }
+  return undefined;
+}
+
+/** Folded text with its spoken times written as digits: "8 rưỡi" → "8h30", "8h kém 15" → "7h45", "8 giờ" → "8h". */
+export function plainTimes(folded: string): string {
+  return folded
+    .replace(/\b(\d{1,2})\s*(?:h|g|gio)?\s*ruoi\b/gu, "$1h30")
+    .replace(/\b(\d{1,2})\s*(?:h|g|gio)?\s*kem\s*(\d{1,2})(?:\s*(?:phut|p)\b)?/gu, (all: string, h: string, m: string) => (Number(h) > 0 && Number(m) > 0 && Number(m) < 60 ? `${Number(h) - 1}h${pad(60 - Number(m))}` : all))
+    .replace(/\b(\d{1,2})\s*gio\b/gu, "$1h");
+}
+
+/** The time (HH:mm) a person means by "20h", "20h30", "20:30", "8 rưỡi tối", "8 giờ tối", "8pm", "8h kém 15 tối"; a bare "20" too. */
+export function readClock(text: string): string | undefined {
+  const t = plainTimes(foldVi(text)).replace(/^\s*(?:luc|vao|tu|den|toi|at|from|to|until)\s+(?=.*\d)/u, "").trim();
+  const m = /^(?:(sang|trua|chieu|toi|dem)\s+)?(\d{1,2})(?:\s*(?:h|g|:|\.)\s*(\d{2})?)?\s*(?:p|phut)?\s*(am|pm|sang|trua|chieu|toi|dem)?[\s.!]*$/u.exec(t);
+  if (!m) return undefined;
+  let h = Number(m[2]);
+  const min = Number(m[3] ?? "0");
+  if (h > 23 || min > 59) return undefined;
+  const part = m[4] ?? m[1];
+  if ((part === "pm" || part === "chieu" || part === "toi" || (part === "dem" && h >= 6) || (part === "trua" && h < 5)) && h < 12) h += 12;
+  if ((part === "am" || part === "dem") && h === 12) h = 0;
+  return `${pad(h)}:${pad(min)}`;
+}

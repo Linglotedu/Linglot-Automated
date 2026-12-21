@@ -233,6 +233,15 @@ function configuredBooks(platform: Platform): Record<string, string> {
   }
 }
 
+/** What a class nobody has set up starts with: the course length of the timetable's settings (the built-in one while it is not loaded). */
+function newClassOf(platform: Platform): { cycleLength?: number } {
+  try {
+    return { cycleLength: platform.settings.effective<{ cycleLength: number }>("classes-timetable").cycleLength };
+  } catch {
+    return {};
+  }
+}
+
 /** `sheetsOf(classes)`: the spreadsheet of each class (the class table first, then the Phase 0 setting). */
 export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsOf: (classes: ClassStore) => Record<string, string>): LinglotServices {
   // Roles of the Linglot pack (M10); the core only knows admin, bql and staff.
@@ -240,7 +249,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   syncMachineAdmins(platform);
   const fire = (p: Promise<void>): void => void p.catch((err: unknown) => platform.log.error({ err: err instanceof Error ? err.message : String(err) }, "event handler failed"));
   const emit: LinglotEmit = (name, payload) => fire(platform.events.emit(name, payload));
-  const classes = new ClassStore({ db: platform.db, clock: platform.clock, directory: platform.directory, emit });
+  const classes = new ClassStore({ db: platform.db, clock: platform.clock, directory: platform.directory, emit, newClass: () => newClassOf(platform) });
   const roster =
     o.roster ??
     new GoogleSheetRoster({

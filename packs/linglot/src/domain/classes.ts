@@ -69,6 +69,9 @@ export function levelOf(id: string): ClassLevel | undefined {
   return LEVELS.find((x) => x === l);
 }
 
+/** A code a class of the centre can have: a level it teaches and a number up to 99. Whether anyone has set the class up is another matter. */
+export const isPossibleClass = (id: string): boolean => levelOf(id) !== undefined && /(?:\.|IE)[1-9]\d?$/.test(id);
+
 /** Field of ClassRecord → column of p_linglot_classes. */
 const COLUMNS = {
   level: "level",
@@ -96,12 +99,28 @@ export class ClassStore {
   private readonly clock: Pick<Clock, "now">;
   private readonly directory: Pick<Directory, "groupsOfClass" | "grantRole" | "revokeRole">;
   private readonly emit: LinglotEmit;
+  private readonly newClass: () => Partial<Omit<ClassRecord, "id">>;
 
-  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "groupsOfClass" | "grantRole" | "revokeRole">; emit: LinglotEmit }) {
+  /** `newClass`: what a class made by `ensure` starts with (the length of a course, from the settings). */
+  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "groupsOfClass" | "grantRole" | "revokeRole">; emit: LinglotEmit; newClass?: () => Partial<Omit<ClassRecord, "id">> }) {
     this.db = o.db;
     this.clock = o.clock;
     this.directory = o.directory;
     this.emit = o.emit;
+    this.newClass = o.newClass ?? (() => ({}));
+  }
+
+  /**
+   * The class, made when nobody has set it up yet: speaking about "IE8" is enough for it to exist, whatever is still unknown
+   * about it. Every feature makes classes this way. Throws only for a code no class can have (`isPossibleClass`).
+   */
+  ensure(id: string, by: string): ClassRecord {
+    return this.get(id) ?? this.upsert(id, this.newClass(), by);
+  }
+
+  /** The class as it stands, or as it would be when made now: for reading about a class nobody has set up. Changes nothing. */
+  view(id: string): ClassRecord {
+    return this.get(id) ?? { id, level: levelOf(id) ?? "B1", kind: "group", ta: "bot", status: "active", cycleLength: DEFAULT_CYCLE_LENGTH, cycleOffset: 0, ...this.newClass() };
   }
 
   get(id: string): ClassRecord | undefined {

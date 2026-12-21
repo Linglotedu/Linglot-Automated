@@ -1,5 +1,5 @@
 import { compactVi, type Bi, type FeatureCtx } from "@linglot/core";
-import { DEFAULT_THRESHOLDS, matchStudent } from "./matching.js";
+import { almostNamed, DEFAULT_THRESHOLDS, matchStudent, resolveName } from "./matching.js";
 import { staffNameOf } from "./member-roles.js";
 import type { LinglotServices } from "./services.js";
 
@@ -17,7 +17,8 @@ type Ctx = FeatureCtx<LinglotServices>;
 export const STAFF_TYPE_ROLES: readonly string[] = ["admin", "bql", "chuyen_mon", "gv", "ta", "staff"];
 
 export type StaffCandidate = { id: string; name: string; foundIn: string };
-export type StaffFound = ({ ok: true } & StaffCandidate) | { ok: false; reply: Bi };
+/** `options`: who it could be, when more than one person (or nobody surely) has the name. */
+export type StaffFound = ({ ok: true } & StaffCandidate) | { ok: false; reply: Bi; options: StaffCandidate[] };
 
 const HONORIFIC = /^(?:cô|co|thầy|thay|anh|chị|chi|bạn|ban|ms\.?|mr\.?|mrs\.?|miss|teacher)\s+/iu;
 /** A name without its honorific and the "Gv - " teachers put before it on Zalo ("cô Lan", "Gv - Lan" → "Lan"), NFC. */
@@ -68,10 +69,8 @@ export function pickStaff(candidates: Map<string, StaffCandidate>, typed: string
   const same = all.filter((p) => key(p.name) === key(wanted));
   const ambiguous = (people: StaffCandidate[]): StaffFound => ({
     ok: false,
-    reply: {
-      vi: `Có ${people.length} người cùng tên “${typed}”: ${listOf(people)}. {{Me}} không chọn thay được; {{you}} đổi tên hiển thị cho khác nhau hoặc nhờ Tri ghi đúng người nhé.`,
-      en: `${people.length} people have the name “${typed}”: ${listOf(people)}. I will not pick one for you; please make their display names different, or ask Tri to record the right person.`,
-    },
+    options: people,
+    reply: { vi: `Có ${people.length} người tên “${typed}”: ${listOf(people)}. {{You}} nói người nào ạ?`, en: `${people.length} people are called “${typed}”: ${listOf(people)}. Which one do you mean?` },
   });
   if (same.length > 1) return ambiguous(same);
   const only = same[0];
@@ -83,25 +82,17 @@ export function pickStaff(candidates: Map<string, StaffCandidate>, typed: string
     const twins = all.filter((p) => key(p.name) === key(hit.name));
     return twins.length > 1 ? ambiguous(twins) : { ok: true, ...hit };
   }
-  const near = [...new Set([...(match.id !== undefined ? [match.id] : []), ...match.alternatives.map((a) => a.id)])]
-    .map((id) => candidates.get(id))
-    .filter((p): p is StaffCandidate => p !== undefined);
+  // "cô Lan": the end of a name only one person has is that person. The answer says which Zalo account was taken.
+  const people = all.map((p) => ({ ...p, zalo: p.name, name: bareName(p.name) || p.name }));
+  const r = resolveName(wanted, people);
+  if (r.ok) return { ok: true, id: r.student.id, name: r.student.zalo, foundIn: r.student.foundIn };
+  const ends = r.options.map((o) => candidates.get(o.id)).filter((p): p is StaffCandidate => p !== undefined);
+  if (ends.length > 1) return ambiguous(ends);
+  const near = ends.length > 0 ? ends : almostNamed(wanted, people).map((o) => candidates.get(o.id)).filter((p): p is StaffCandidate => p !== undefined);
   if (near.length > 0) {
-    return {
-      ok: false,
-      reply: {
-        vi: `{{Me}} chưa chắc “${typed}” là ai. Có thể là: ${listOf(near)}. {{You}} gõ lại lệnh với đúng tên trong nhóm nhé.`,
-        en: `I am not sure who “${typed}” is. It may be: ${listOf(near)}. Please type the command again with the exact name shown in the group.`,
-      },
-    };
+    return { ok: false, options: near, reply: { vi: `{{Me}} chưa chắc “${typed}” là ai, có phải ${listOf(near)} không ạ?`, en: `I am not sure who “${typed}” is. Is it ${listOf(near)}?` } };
   }
-  return {
-    ok: false,
-    reply: {
-      vi: `{{Me}} không tìm thấy “${typed}” trong ${where.vi}. {{You}} gõ lại với đúng tên trong nhóm nhé.`,
-      en: `I could not find “${typed}” in ${where.en}. Please type the command again with the exact name shown in the group.`,
-    },
-  };
+  return { ok: false, options: [], reply: { vi: `{{Me}} chưa thấy ai tên “${typed}” trong ${where.vi} ạ. Tên Zalo của người đó là gì ạ?`, en: `I see nobody called “${typed}” in ${where.en}. What is their name on Zalo?` } };
 }
 
 /** The approval line that says which account a name stands for. */

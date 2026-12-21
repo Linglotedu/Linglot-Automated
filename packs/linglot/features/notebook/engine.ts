@@ -1,6 +1,7 @@
 import { foldVi, PERSONA_SCOPE, personaOf, vnParts, type Bi, type Requester } from "@linglot/core";
 import type { WorkingHours } from "../../src/domain/people.js";
-import { matchStudent } from "../../src/matching.js";
+import { isPossibleClass } from "../../src/domain/classes.js";
+import { almostNamed, bareStudentName, matchStudent, resolveName } from "../../src/matching.js";
 import { ADJUSTABLE, PAUSE_STUDENT, type Change } from "./adjustable.js";
 import {
   bi, DAY, dayMonth, endOf, lastDay, MIN, no, NOTE_NAMES, RANK, startOfDay, toMemory, toNote, toQuestion,
@@ -14,6 +15,7 @@ export * from "./model.js";
 /** The most characters `memoryFor` gives. */
 export const MEMORY_BUDGET = 1500;
 const SUMMARY_MAX = 500;
+const HOUR = 60 * MIN;
 const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
 /** "Gv - Lan", "Me Hien - Thao": what people put before their name. */
 const PREFIX = /^\s*(?:gv|ta|me|mẹ)\s*[-–.:]\s*/iu;
@@ -68,7 +70,10 @@ export class Notebook {
   /** The classes this person teaches or assists (none for the management). */
   classesOf(id: string): string[] {
     if (this.isManagement(id)) return [];
-    return this.d.classes.list({ status: "active" }).filter((c) => this.authority({ kind: "person", zaloId: id, threadId: id }, c.id) !== "self").map((c) => c.id);
+    const set = this.d.classes.list({ status: "active" }).filter((c) => this.authority({ kind: "person", zaloId: id, threadId: id }, c.id) !== "self").map((c) => c.id);
+    // A class a teacher has the role for, though nobody has set it up yet, is theirs too.
+    const granted = this.d.directory.rolesOf(id).flatMap((r) => ((r.role === "gv" || r.role === "ta") && r.classId !== undefined && isPossibleClass(r.classId) && !this.d.classes.get(r.classId) ? [r.classId] : []));
+    return [...new Set([...set, ...granted])];
   }
 
   /** The name a person last wrote under, without the "Gv - " some put before it; "" when they never wrote. */
@@ -309,20 +314,40 @@ export class Notebook {
     return own.length === 1 ? own[0] : undefined;
   }
 
+  /** The students of a class somebody said are called this at home ("Bin"). */
+  nicknamed(classId: string, typed: string): string[] {
+    const t = typed.normalize("NFC").trim().toLowerCase();
+    return t === "" ? [] : [...new Set(this.memories("person").flatMap((m) => (m.value?.facet === "nickname" && m.studentId !== undefined && m.classId === classId && m.text.toLowerCase().endsWith(`: ${t}`) ? [m.studentId] : [])))];
+  }
+
   /**
    * The student a name or a remembered nickname stands for in a class; never a guess between two: a given name
    * only one child has is enough, but when a family's nickname ("Minh") is another child's real name, the full name is asked.
    */
   private student(classId: string, typed: string): { id: string; name: string } | undefined {
     const roster = this.d.students.list(classId);
-    const t = typed.normalize("NFC").trim().toLowerCase();
-    const nick = this.memories("person").filter((m) => m.value?.facet === "nickname" && m.classId === classId && m.text.toLowerCase().endsWith(`: ${t}`));
+    const t = bareStudentName(typed).toLowerCase();
+    const nick = this.nicknamed(classId, t).map((studentId) => ({ studentId }));
     const named = roster.filter((r) => ` ${foldVi(r.name)}`.endsWith(` ${foldVi(t)}`));
     const meant = new Set([...named.map((r) => r.id), ...nick.map((m) => m.studentId)]);
     if (t !== "" && meant.size === 1) return roster.find((r) => meant.has(r.id));
     if (meant.size > 1) return undefined;
     const x = matchStudent(typed, roster.map((s) => ({ id: s.id, name: s.name })));
-    return x.id !== undefined && x.score >= 0.9 ? roster.find((s) => s.id === x.id) : undefined;
+    if (x.id !== undefined && x.score >= 0.9) return roster.find((s) => s.id === x.id);
+    // One letter wrong in a name only one child can be.
+    const almost = almostNamed(t, roster);
+    return almost.length === 1 ? almost[0] : undefined;
+  }
+
+  /** What to say when a name is no student of the class for sure: who it could be, or that the class has no list yet. */
+  private whichStudent(classId: string, typed: string): Outcome {
+    const roster = this.d.students.list(classId);
+    if (roster.length === 0) return no(`Lớp ${classId} {{me}} chưa có danh sách học viên nên chưa biết “${typed}” là bạn nào ạ.`, `I have no student list for ${classId} yet, so I do not know who “${typed}” is.`, { why: `lớp ${classId} chưa có danh sách học viên`, need: "danh sách học viên hoặc bảng tính của lớp" });
+    const r = resolveName(bareStudentName(typed), roster);
+    const names = [...new Set((r.ok ? [r.student] : r.options).map((s) => s.name))];
+    return names.length > 0
+      ? no(`“${typed}” ở lớp ${classId} là bạn nào ạ: ${names.join(", ")}?`, `Which “${typed}” in ${classId} is it: ${names.join(", ")}?`, { why: "chưa chắc là bạn nào", need: "họ tên đầy đủ", facts: { candidates: names } })
+      : no(`Danh sách lớp ${classId} chưa có bạn nào tên “${typed}” ạ.`, `The list of ${classId} has nobody called “${typed}”.`, { why: "danh sách lớp không có tên này", need: "họ tên đúng của bạn" });
   }
 
   // --- how to work --------------------------------------------------------------------------------------------------------------
@@ -350,22 +375,21 @@ export class Notebook {
     }
     const me = a.aboutMe === true;
     const classId = me ? undefined : this.classFor(r, a.classId);
-    // A class nobody has set up yet can still be talked about: what is said is kept. Only a setting needs the class.
-    if (classId !== undefined && a.setting !== undefined && !this.d.classes.get(classId)) return no(`{{Me}} không thấy lớp ${classId}, {{you}} xem lại mã lớp giúp {{me}} nhé.`, `I cannot find class ${classId}; please check the code.`);
     const role = this.authority(r, classId);
     if (!me && role === "self") {
-      if (classId !== undefined) return no(`Lớp ${classId} phải do giáo viên của lớp hoặc ban quản lý dặn {{me}} mới đổi được ạ.`, `Only the teachers of ${classId} or the management can have me change how I work there.`);
-      return no("{{You}} nói giúp {{me}} là lớp nào nhé.", "Please tell me which class.");
+      if (classId !== undefined) return no(`Lớp ${classId} phải do giáo viên của lớp hoặc ban quản lý dặn {{me}} mới đổi được ạ.`, `Only the teachers of ${classId} or the management can have me change how I work there.`, { why: "người này không dạy lớp đó", keep: false });
+      const mine = this.classesOf(by);
+      return no(mine.length > 0 ? `Lớp nào ạ: ${mine.join(", ")}?` : "{{You}} nói lớp nào ạ?", mine.length > 0 ? `Which class: ${mine.join(", ")}?` : "Which class do you mean?", { why: "chưa rõ lớp nào", need: "lớp", facts: { candidates: mine } });
     }
     const wanted = a.until?.trim() ?? "";
     const until = wanted === "" ? undefined : wanted === "next-lesson" ? this.nextLessonEnd(classId) : endOf(wanted, now);
-    if (wanted !== "" && until === undefined) return no("{{Me}} chưa rõ đến ngày nào, {{you}} ghi ngày giúp {{me}} (ví dụ 27/12) nhé.", "I could not tell until when; please give the day, e.g. 27/12.");
+    if (wanted !== "" && until === undefined) return no("Đến hôm nào ạ?", "Until which day?", { why: `chưa rõ ngày “${wanted}”`, need: "ngày cuối" });
     const base = { kind: "rule" as const, text: a.text, by, byRole: role, ...here, ...(classId !== undefined ? { classId } : {}), ...(me ? { personId: by } : {}), ...(until ? { until } : {}) };
     if (a.setting === PAUSE_STUDENT) return this.pauseStudent(r, a, base, now);
 
     const item = a.setting === undefined ? undefined : ADJUSTABLE[a.setting];
-    if (a.setting !== undefined && (!item || me)) return no("Cái này {{me}} chưa có chỗ để đổi.", "There is no such setting to change.");
-    if (item?.who === "management" && role !== "management") return no(`Giờ giấc của việc này (${item.label.vi}) thì ban quản lý dặn {{me}} mới đổi được ạ.`, `${item.label.en}: only the management can have me change it.`);
+    if (a.setting !== undefined && (!item || me)) return no("Cái này {{me}} chưa có chỗ để đổi ạ.", "There is no such setting to change.", { why: "không có cài đặt này" });
+    if (item?.who === "management" && role !== "management") return no(`Giờ giấc của việc này (${item.label.vi}) thì ban quản lý dặn {{me}} mới đổi được ạ.`, `${item.label.en}: only the management can have me change it.`, { why: "việc này ban quản lý quyết" });
 
     const rivals = this.memories("rule").filter(
       (m) =>
@@ -378,6 +402,7 @@ export class Notebook {
       return no(
         `Cái này ${who.vi} đã dặn {{me}} từ ${dayMonth(above.at)}: “${above.text}”, nên {{me}} chưa đổi. {{You}} có muốn {{me}} hỏi lại ${who.vi} không?`,
         `${who.en} told me on ${dayMonth(above.at)}: “${above.text}”, so I have not changed it. Shall I ask ${who.en}?`,
+        { why: `${who.vi} đã dặn khác`, need: `ý của ${who.vi}`, facts: { already: above.text } },
       );
     }
     const replaced = rivals.filter((m) => m.classId === classId);
@@ -393,11 +418,11 @@ export class Notebook {
     }
 
     const built = item.build(a.value ?? "", (s) => this.d.settings.effective<Record<string, unknown>>(s, classId));
-    if (!built.ok) return { ok: false, reply: built.reply };
+    if (!built.ok) return { ok: false, reply: built.reply, why: `“${a.value ?? ""}” không đặt được cho cài đặt này`, need: built.reply.vi };
     const changes: Stored[] = built.changes.map((change) => ({ change, ...this.overrideOf(change, classId) }));
     // An override nobody told Vinh about was set on the dashboard, by the management.
     if (role !== "management" && replaced.length === 0 && changes.some((p) => p.had)) {
-      return no("Cái này ban quản lý đã đặt riêng cho lớp trên Bảng điều khiển, nên {{me}} chưa đổi. {{You}} có muốn {{me}} hỏi lại không?", "The management set this for the class on the dashboard, so I have not changed it. Shall I ask them?");
+      return no("Cái này ban quản lý đã đặt riêng cho lớp trên Bảng điều khiển, nên {{me}} chưa đổi. {{You}} có muốn {{me}} hỏi lại không?", "The management set this for the class on the dashboard, so I have not changed it. Shall I ask them?", { why: "ban quản lý đã đặt riêng", need: "ý của ban quản lý" });
     }
     const id = this.d.db.transaction((): number => {
       for (const c of built.changes) this.d.settings.setOverride(c.scope, c.path, c.value, by, "notebook.adjust", classId);
@@ -409,13 +434,13 @@ export class Notebook {
 
   private async pauseStudent(r: Requester, a: { student?: string | undefined; nonce: string }, base: Omit<Memory, "id" | "at" | "familyOk">, now: Date): Promise<Outcome> {
     const classId = base.classId;
-    if (classId === undefined || a.student === undefined) return no("{{You}} cho {{me}} tên bạn và mã lớp nhé.", "Please give me the student's name and the class.");
+    if (classId === undefined || a.student === undefined) return no("Bạn nào, lớp nào ạ?", "Which student, in which class?", { why: "chưa rõ bạn nào", need: "tên học viên và lớp" });
     const s = this.student(classId, a.student);
-    if (!s) return no(`{{Me}} không chắc “${a.student}” là bạn nào trong lớp ${classId}, {{you}} ghi rõ họ tên giúp {{me}} nhé.`, `I am not sure who “${a.student}” is in ${classId}; please give the full name.`);
+    if (!s) return this.whichStudent(classId, a.student);
     const last = new Date((base.until ?? startOfDay(now, 8 - vnParts(now).weekday)).getTime() - MIN);
     const out = await this.d.run({ action: "student.pause", args: { classId, student: s.name, until: `${dayMonth(last)}/${vnParts(last).y}`, nonce: a.nonce }, requester: r, reason: "notebook.adjust" });
     const pause = this.d.families.pausedUntil(s.id);
-    if (out.status !== "done" || pause === undefined) return { ok: false, reply: { vi: out.messageVi ?? "{{Me}} chưa tạm dừng được.", en: out.messageEn ?? "I could not pause it." } };
+    if (out.status !== "done" || pause === undefined) return { ok: false, why: "chưa tạm dừng được", reply: { vi: out.messageVi ?? "{{Me}} chưa tạm dừng được.", en: out.messageEn ?? "I could not pause it." } };
     const id = this.keep({ ...base, until: pause, value: { setting: PAUSE_STUDENT, pausedStudent: { classId, name: s.name } } });
     return { ok: true, id, reply: { vi: `{{Me}} không nhắc bài ${s.name} (lớp ${classId}) đến hết ${lastDay(pause)}.`, en: `I will not remind ${s.name} (${classId}) about homework until the end of ${lastDay(pause)}.` } };
   }
@@ -438,13 +463,13 @@ export class Notebook {
     const value = a.value.normalize("NFC").replace(/\s+/gu, " ").trim();
     const child = this.d.families.childOf(r.threadId);
     const family = !this.isStaff(r.zaloId);
-    if (value === "" || value.length > 200 || isPrivate(value)) return no("Chuyện này {{me}} xin phép không ghi lại ạ.", "I would rather not write this down.");
-    if (family && !(child !== undefined && ["address", "parent", "nickname"].includes(a.facet))) return no("Cái này {{me}} chưa ghi được ạ.", "I cannot keep this one.");
+    if (value === "" || value.length > 200 || isPrivate(value)) return no("Chuyện này {{me}} xin phép không ghi lại ạ.", "I would rather not write this down.", { why: "chuyện riêng tư, không ghi", keep: false });
+    if (family && !(child !== undefined && ["address", "parent", "nickname"].includes(a.facet))) return no("Cái này {{me}} chưa ghi được ạ.", "I cannot keep this one.", { why: "gia đình không ghi được điều này", keep: false });
     const from = { by: r.zaloId, sourceThread: r.threadId };
 
     if (a.facet === "address" || (a.student === undefined && a.facet !== "nickname" && a.facet !== "away")) {
       // About the speaker themselves.
-      if (a.facet === "address" && (value.length > 20 || !/^\p{L}+(?: \p{L}+){0,3}$/u.test(value))) return no("{{You}} cho {{me}} cách gọi ngắn thôi nhé (ví dụ chị Hoa).", "Please give me a short form of address, e.g. chị Hoa.");
+      if (a.facet === "address" && (value.length > 20 || !/^\p{L}+(?: \p{L}+){0,3}$/u.test(value))) return no("{{You}} muốn {{me}} gọi ngắn là gì ạ?", "What short form of address would you like?", { why: "cách gọi này dài quá hoặc có ký tự lạ", need: "cách gọi ngắn như “chị Hoa”" });
       const old = this.memories("person").filter((m) => m.personId === r.zaloId && m.value?.facet === a.facet && (!family || m.sourceThread === r.threadId) && (a.facet !== "other" || likeness(m.text, value) >= SAME));
       let changes: Stored[] = [];
       if (a.facet === "address" && !family) {
@@ -453,7 +478,7 @@ export class Notebook {
         try {
           this.d.settings.setOverride(change.scope, change.path, value, r.zaloId, "notebook.remember");
         } catch {
-          return no("Cách gọi này {{me}} chưa dùng được, {{you}} cho {{me}} cách khác nhé.", "I cannot use that form of address; please give me another.");
+          return no("Cách gọi này {{me}} chưa dùng được, {{you}} cho {{me}} cách khác nhé.", "I cannot use that form of address; please give me another.", { why: "cách gọi này không dùng được", need: "cách gọi khác" });
         }
       }
       const text = a.facet === "address" ? `Gọi là: ${value}` : value;
@@ -463,22 +488,22 @@ export class Notebook {
     }
 
     const classId = family ? child?.classId : this.classFor(r, a.classId);
-    if (classId === undefined) return no("Bạn này học lớp nào {{you}} nhỉ?", "Which class is this student in?");
+    if (classId === undefined) return no("Bạn này học lớp nào ạ?", "Which class is this student in?", { why: "chưa rõ lớp", need: "lớp của bạn" });
     const role = this.authority(r, classId);
-    if (!family && role === "self") return no(`Chuyện của học viên lớp ${classId} thì {{me}} chỉ ghi theo lời giáo viên của lớp hoặc ban quản lý ạ.`, `About students of ${classId} I only take notes from the class's teachers or the management.`);
+    if (!family && role === "self") return no(`Chuyện của học viên lớp ${classId} thì {{me}} chỉ ghi theo lời giáo viên của lớp hoặc ban quản lý ạ.`, `About students of ${classId} I only take notes from the class's teachers or the management.`, { why: "người này không dạy lớp đó", keep: false });
     const studentId = family ? child?.studentId : a.student === undefined ? undefined : this.student(classId, a.student)?.id;
-    if (studentId === undefined) return no(`{{Me}} chưa rõ là bạn nào trong lớp ${classId}, {{you}} ghi rõ họ tên giúp {{me}} nhé.`, `I am not sure which student of ${classId} this is; please give the full name.`);
+    if (studentId === undefined) return a.student === undefined ? no(`Bạn nào ở lớp ${classId} ạ?`, `Which student of ${classId}?`, { why: "chưa rõ bạn nào", need: "tên học viên" }) : this.whichStudent(classId, a.student);
     const now = this.now();
     const until = a.facet !== "away" ? undefined : a.until !== undefined ? endOf(a.until, now) : startOfDay(now, 3);
-    if (a.facet === "away" && (until === undefined || until.getTime() > now.getTime() + 60 * DAY)) return no("Bạn nghỉ đến ngày nào {{you}} nhỉ?", "Until which day is the student away?");
-    if (a.facet === "nickname" && value.length > 30) return no("Biệt danh này dài quá, {{you}} cho {{me}} tên gọi ngắn nhé.", "That nickname is too long.");
+    if (a.facet === "away" && (until === undefined || until.getTime() > now.getTime() + 60 * DAY)) return no("Bạn nghỉ đến hôm nào ạ?", "Until which day is the student away?", { why: "chưa rõ ngày đi học lại, hoặc xa hơn 60 ngày", need: "ngày cuối bạn nghỉ" });
+    if (a.facet === "nickname" && value.length > 30) return no("Tên này dài quá ạ, ở nhà bạn được gọi ngắn là gì ạ?", "That nickname is too long; what are they called for short?", { why: "tên ở nhà dài quá", need: "tên gọi ngắn" });
     // An absence is kept as the day only, never why.
     const text = a.facet === "nickname" ? `Tên ở nhà: ${value}` : a.facet === "parent" ? `Phụ huynh: ${value}` : a.facet === "answers" ? `Người hay trả lời: ${value}` : until ? `Nghỉ đến hết ${lastDay(until)}` : value;
     const old = this.memories("person").filter((m) => m.studentId === studentId && m.personId === undefined && m.value?.facet === a.facet && (a.facet !== "other" || likeness(m.text, text) >= SAME));
     const above = a.facet === "away" ? undefined : old.find((m) => RANK[m.byRole] > RANK[role]);
     if (above) {
       const who = this.called(above.by, above.byRole);
-      return no(`Cái này ${who.vi} đã dặn {{me}}: “${above.text}”, nên {{me}} giữ nguyên ạ.`, `${who.en} already told me “${above.text}”, so I keep that.`);
+      return no(`Cái này ${who.vi} đã dặn {{me}}: “${above.text}”, nên {{me}} giữ nguyên ạ.`, `${who.en} already told me “${above.text}”, so I keep that.`, { why: `${who.vi} đã dặn khác`, facts: { already: above.text } });
     }
     // Staff remarks about a child or a parent never reach the family; a nickname and an absence are theirs anyway.
     const familyOk = family || a.facet === "nickname" || a.facet === "away";
@@ -488,16 +513,47 @@ export class Notebook {
 
   /** A correction: what was misunderstood and what was meant. For the person, for the class by its teachers, for everyone by the management. */
   learn(r: Requester, a: { misunderstood: string; meant: string; scope: "me" | "class" | "centre"; classId?: string | undefined }): Outcome {
-    if (r.kind !== "person" || !this.isStaff(r.zaloId)) return no("{{Me}} chuyển ý này cho trung tâm ạ.", "I will pass this on to the centre.");
-    const classId = a.scope === "class" ? this.classFor(r, a.classId) : undefined;
+    if (r.kind !== "person" || !this.isStaff(r.zaloId)) return no("{{Me}} chuyển ý này cho trung tâm ạ.", "I will pass this on to the centre.", { why: "không phải nhân viên", keep: false });
+    const wanted = a.scope === "class" ? this.classFor(r, a.classId) : undefined;
+    // Asked for more people than this person speaks for: it holds with them alone, and the answer says so.
+    const only = a.scope !== "me" && this.authority(r, wanted) === "self";
+    const classId = only ? undefined : wanted;
     const role = this.authority(r, classId);
-    if (a.scope !== "me" && role === "self") return no("Cái này {{me}} chỉ áp dụng với riêng {{you}} được thôi ạ.", "I can only apply this with you.");
-    const personId = a.scope === "me" ? r.zaloId : undefined;
+    const personId = a.scope === "me" || only ? r.zaloId : undefined;
     const text = `Đã hiểu nhầm: ${a.misunderstood.trim()}. Ý đúng: ${a.meant.trim()}`;
     const old = this.memories("lesson").filter((m) => m.classId === classId && m.personId === personId && likeness(m.text, text) >= SAME && RANK[m.byRole] <= RANK[role]);
     const id = this.keep(
       { kind: "lesson", ...(classId !== undefined ? { classId } : {}), ...(personId !== undefined ? { personId } : {}), text, by: r.zaloId, byRole: role, until: new Date(this.now().getTime() + 180 * DAY), sourceThread: r.threadId }, old);
-    return { ok: true, id, reply: { vi: `{{Me}} hiểu rồi, từ giờ {{me}} theo ý này: ${a.meant.trim()}.`, en: `Understood. From now on: ${a.meant.trim()}.` } };
+    const withYou: Bi = only ? { vi: "với {{you}} ", en: "with you: " } : { vi: "", en: "" };
+    return { ok: true, id, ...(only ? { facts: { onlyWithSpeaker: true } } : {}), reply: { vi: `{{Me}} hiểu rồi, từ giờ ${withYou.vi}{{me}} theo ý này: ${a.meant.trim()}.`, en: `Understood. From now on${only ? ", " : ": "}${withYou.en}${a.meant.trim()}.` } };
+  }
+
+  /**
+   * What a colleague said that a tool could not act on yet ("bài của An cô nhận rồi" while the class has no list): kept in
+   * their own words for the class, or for them when no class is known, and read again whenever the class is spoken of. Never
+   * shown to a family. The same thing said again replaces the older line.
+   */
+  keepSaid(r: Requester, a: { action: string; words: string; classId?: string | undefined; why?: string | undefined }): { id: number; text: string } | undefined {
+    const words = a.words.normalize("NFC").replace(/\s+/gu, " ").trim().slice(0, 500);
+    if (!this.live || r.kind !== "person" || !this.isStaff(r.zaloId) || words === "") return undefined;
+    const role = this.authority(r, a.classId);
+    const at = this.now();
+    const text = `${this.called(r.zaloId, role).vi} nói ngày ${dayMonth(at)}: “${words}”${a.why ? ` (chưa làm được: ${a.why})` : ""}`;
+    const old = this.waiting(r.zaloId).filter((m) => m.classId === a.classId && m.value?.waits?.action === a.action && (m.text.includes(`“${words}”`) || at.getTime() - m.at.getTime() < HOUR));
+    const id = this.keep(
+      { kind: "person", ...(a.classId !== undefined ? { classId: a.classId } : { personId: r.zaloId }), text, value: { waits: { action: a.action } }, by: r.zaloId, byRole: role, until: new Date(at.getTime() + 60 * DAY), sourceThread: r.threadId }, old);
+    return { id, text };
+  }
+
+  /** The tool did it after all: what the same person said for it in the last hour no longer waits. */
+  settleSaid(r: Requester, action: string): void {
+    if (!this.live || r.kind !== "person") return;
+    const since = this.now().getTime() - HOUR;
+    for (const m of this.waiting(r.zaloId)) if (m.value?.waits?.action === action && m.at.getTime() >= since) this.set("UPDATE f_notebook_memories SET ended_at = ?, ended_by = 'done' WHERE id = ?", this.now().toISOString(), m.id);
+  }
+
+  private waiting(by: string): Memory[] {
+    return this.memories("person").filter((m) => m.by === by && m.value?.waits !== undefined);
   }
 
   /** Stores a thread's summary in place of the one before (an old summary is of no use to anyone). */
@@ -531,14 +587,14 @@ export class Notebook {
       if (words.length === 0 && day === undefined) hits = hits.filter((m) => m.by === by).slice(0, 1);
     }
     const m = hits[0];
-    if (!m) return no("{{Me}} không thấy điều nào như vậy ạ.", "I find nothing like that.");
+    if (!m) return no("{{Me}} không nhớ điều nào như vậy ạ.", "I remember nothing like that.", { why: "không có điều nào khớp", need: "điều cần bỏ", keep: false });
     if (hits.length > 1) {
       const list = hits.slice(0, 5).map((x) => `${x.id}. ${this.line(x)}`).join("\n");
-      return no(`{{You}} muốn bỏ cái nào ạ?\n${list}`, `Which one should I drop?\n${list}`);
+      return no(`{{You}} muốn bỏ cái nào ạ?\n${list}`, `Which one should I drop?\n${list}`, { why: "có nhiều điều khớp", need: "điều cần bỏ", keep: false, facts: { candidates: list } });
     }
     if (m.by !== by && m.personId !== by && RANK[this.authority(r, m.classId)] < RANK[m.byRole]) {
       const who = this.called(m.by, m.byRole);
-      return no(`Cái này ${who.vi} dặn {{me}}, nên {{me}} chưa bỏ. {{You}} có muốn {{me}} hỏi lại ${who.vi} không?`, `${who.en} told me this, so I keep it. Shall I ask ${who.en}?`);
+      return no(`Cái này ${who.vi} dặn {{me}}, nên {{me}} chưa bỏ. {{You}} có muốn {{me}} hỏi lại ${who.vi} không?`, `${who.en} told me this, so I keep it. Shall I ask ${who.en}?`, { why: `${who.vi} dặn điều này`, need: `ý của ${who.vi}` });
     }
     const p = m.value?.pausedStudent;
     if (p) {
