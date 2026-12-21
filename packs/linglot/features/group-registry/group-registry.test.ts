@@ -316,12 +316,12 @@ describe("group-registry: the daily confirmation and the answers", () => {
 });
 
 describe("group-registry: roster import", () => {
-  it("proposes later changes for approval, keeps a renamed student's id and applies the diff once approved", async () => {
+  it("proposes what the daily import finds for approval, keeps a renamed student's id and applies the diff once approved", async () => {
     const t = await start();
     await seed(t);
     const idBefore = students("B2.2").find((s) => s.name === "Phạm Minh Hiền")?.id;
     roster.lists["B2.2"] = rows("Nguyễn Na Uy", "phạm minh Hiền", "Trần Gia Bảo");
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.bot.services.commands.run({ action: "registry.importRoster", args: { classId: "B2.2" }, requester: { kind: "scheduler" }, reason: "test" });
     await t.flush();
     expect(students("B2.2").map((s) => s.name)).toContain("Phạm Minh Hiền");
     const ask = sentTexts(t).find((x) => x.includes("khác với danh sách em đang có")) as string;
@@ -336,6 +336,17 @@ describe("group-registry: roster import", () => {
     expect(after.find((s) => s.name === "phạm minh Hiền")?.id).toBe(idBefore);
     expect(after.find((s) => s.name === "Trần Gia Bảo")?.active).toBe(1);
     expect(after.find((s) => s.name === "Lê Bảo An")?.active).toBe(0);
+  });
+
+  it("takes in what the management asks for at once, and says who came and who left", async () => {
+    const t = await start();
+    await seed(t);
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Trần Gia Bảo");
+    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.flush();
+    expect(sentTexts(t).at(-1)).toMatch(/Đã cập nhật danh sách lớp B2\.2[\s\S]*Thêm: Trần Gia Bảo[\s\S]*Bỏ khỏi lớp: Lê Bảo An/u);
+    expect(t.bot.services.asks.openAsks()).toEqual([]);
+    expect(students("B2.2").find((s) => s.name === "Trần Gia Bảo")?.active).toBe(1);
   });
 
   it("does not ask when the sheet has not changed, and ignores a moved row", async () => {
@@ -460,7 +471,7 @@ describe("group-registry: control-room commands", () => {
     expect(text).toContain("- Nhóm bạn bè");
   });
 
-  it("takes 'unmatched groups' and 'sync groups' in English, runs a mistyped list addressed to it, and only suggests a mistyped sync", async () => {
+  it("takes 'unmatched groups' and 'sync groups' in English, and leaves mistyped ones to the conversation", async () => {
     const t = await start();
     await seed(t);
     await t.say(CONTROL, BQL, "unmatched groups");
@@ -468,7 +479,7 @@ describe("group-registry: control-room commands", () => {
     expect(sentTexts(t).at(-1)).toContain(`\n\nGroups waiting for confirmation (`);
     await t.say(CONTROL, BQL, "Linglot nhom chuaa khopp");
     await t.flush();
-    expect(sentTexts(t).at(-1)).toContain("Nhóm đang chờ xác nhận (");
+    expect(t.ai.calls.at(-1)?.input.text).toContain("nhom chuaa khopp");
     const syncs = (): number => (db().prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'registry.sync' AND status = 'done'").get() as { n: number }).n;
     const before = syncs();
     await t.say(CONTROL, BQL, "sync groups");
@@ -478,7 +489,6 @@ describe("group-registry: control-room commands", () => {
     await t.say(CONTROL, BQL, "Linglot dong boo nhomm");
     await t.flush();
     expect(syncs()).toBe(before + 1);
-    expect(sentTexts(t).at(-1)).toContain("Ý cô là “Đồng bộ nhóm”? Lệnh này cần gõ đúng mẫu, ví dụ:\nđồng bộ nhóm");
   });
 
   it("refuses the commands to people without a role", async () => {

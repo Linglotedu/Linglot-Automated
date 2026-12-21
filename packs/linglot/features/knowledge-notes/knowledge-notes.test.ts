@@ -103,7 +103,7 @@ describe("dates in a note", () => {
 });
 
 describe("knowledge.list and knowledge.forget", () => {
-  it("shows a GV only the notes of their classes; forgetting is read back and then the note is never used", async () => {
+  it("shows a GV only the notes of their classes; told to forget one, he drops it at once and never uses it", async () => {
     const t = await start();
     await dm(t, BQL, "ghi nhớ: lớp B2.2 học bù thứ 6 ngày 25/12 lúc 20h");
     await dm(t, BQL, "ok");
@@ -115,9 +115,7 @@ describe("knowledge.list and knowledge.forget", () => {
     expect(textsTo(t, GV_OTHER).at(-1)).toContain("Chưa ai dặn");
 
     await dm(t, BQL, "bỏ ghi nhớ số 1");
-    expect(textsTo(t, BQL).join("\n")).toContain("bỏ ghi nhớ số 1: “lớp B2.2 học bù thứ 6 ngày 25/12 lúc 20h”");
-    expect(notesOf(t)[0]?.forgotten_at).toBeNull();
-    await dm(t, BQL, "ok");
+    expect(textsTo(t, BQL).join("\n")).toContain("đã bỏ ghi nhớ số 1: “lớp B2.2 học bù thứ 6 ngày 25/12 lúc 20h”");
     expect(notesOf(t)[0]?.forgotten_at).not.toBeNull();
     await dm(t, GV, "Vinh đang ghi nhớ những gì?");
     expect(textsTo(t, GV).at(-1)).toContain("Chưa ai dặn");

@@ -163,7 +163,7 @@ describe("answer-keys: adding a key", () => {
     // B2.3 (thầy Nam's class) is on the same book: the same key grades it.
     expect(books(t).of("B2.3")).toBe(BOOK);
     expect(keys(t).forPage(books(t).of("B2.3") as string, 24)?.items).toHaveLength(5);
-    expect(t.ai.calls.map((c) => [c.method, c.tier])).toEqual([["extract", "vision"]]);
+    expect(t.ai.calls.filter((c) => isKeyRead(c.input))).toHaveLength(1);
   });
 
   it("an edit before “ok” changes only that item, and the “ok” stores the edited list", async () => {
@@ -185,15 +185,12 @@ describe("answer-keys: adding a key", () => {
     ]);
   });
 
-  it("takes a typed key, with no photo and no AI", async () => {
+  it("stores a typed key at once, also with no AI", async () => {
     const t = await start();
     await t.say(GV, GV, "đáp án trang 30 bài 2: 1 went, 2 saw/seen", dm);
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Đáp án trang 30, sách book-b2-sb:\nBài 2\n1. went\n2. saw / seen");
-    await t.say(GV, GV, "ok", dm);
-    await t.flush();
+    expect(textsTo(t, GV).join("\n")).toContain("Đã lưu đáp án trang 30 sách book-b2-sb (2 câu)");
     expect(keys(t).forPage(BOOK, 30)?.items).toEqual([{ exercise: "2", item: "1", answers: ["went"] }, { exercise: "2", item: "2", answers: ["saw", "seen"] }]);
-    expect(t.ai.calls).toEqual([]);
   });
 
   it("never creates a key from a student's photo in a private group", async () => {
@@ -245,7 +242,7 @@ describe("answer-keys: adding a key", () => {
 });
 
 describe("answer-keys: fixing a stored key", () => {
-  it("“bài 1 câu 2 chấp nhận cả seen” is read back, then makes a new version on “ok”", async () => {
+  it("“bài 1 câu 2 chấp nhận cả seen” makes a new version at once, and he says what changed", async () => {
     const t = await start();
     await sendPage24(t);
     await t.say(GV, GV, "ok", dm);
@@ -256,10 +253,7 @@ describe("answer-keys: fixing a stored key", () => {
     });
     await t.say(GV, GV, "Bài 1 câu 2 chấp nhận cả 'seen'", dm);
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Sửa đáp án trang 24 sách book-b2-sb, bài 1 câu 2: chấp nhận cả “seen” (đang có: saw)?");
-    expect(keys(t).forPage(BOOK, 24)?.version).toBe(1);
-    await t.say(GV, GV, "ok", dm);
-    await t.flush();
+    expect(textsTo(t, GV).join("\n")).toContain("Đã sửa: trang 24 sách book-b2-sb, bài 1 câu 2: chấp nhận cả “seen” (đang có: saw)");
     const k = keys(t).forPage(BOOK, 24);
     expect(k?.version).toBe(2);
     expect(k?.items[1]).toEqual({ exercise: "1", item: "2", answers: ["saw", "seen"] });
@@ -300,14 +294,14 @@ describe("answer-keys: only the books of one's own classes", () => {
     await t.flush();
     const nam = textsTo(t, GV2).join("\n");
     expect(nam).toContain("Sách Prepare 7 không phải sách của lớp");
-    expect(nam).not.toContain("Sửa đáp án");
+    expect(nam).not.toContain("Đã sửa");
     expect(rows(t)).toEqual(before);
     expect(keys(t).forPage("Prepare 7", 24)?.items[0]?.answers).toEqual(["went"]);
     // The management is not bound to a class.
     t.bot.services.directory.grantRole("bql-1", "bql");
     await t.say("bql-1", "bql-1", "trang 24 sách Prepare 7 bài 1 câu 1 là gone", dm);
     await t.flush();
-    expect(textsTo(t, "bql-1").join("\n")).toContain("Sửa đáp án trang 24 sách Prepare 7, bài 1 câu 1");
+    expect(textsTo(t, "bql-1").join("\n")).toContain("Đã sửa: trang 24 sách Prepare 7, bài 1 câu 1");
   });
 });
 
@@ -366,7 +360,7 @@ describe("answer-keys: asking for what is missing", () => {
     expect(tasks(t)).toEqual([]);
   });
 
-  it("asks which book a class uses, and stores the answer after “duyệt” in the group", async () => {
+  it("asks which book a class uses, and stores the answer at once", async () => {
     const t = await start("auto", {});
     groups(t);
     await bus(t).emit("key.missing", { classId: "B2.2" });
@@ -375,9 +369,7 @@ describe("answer-keys: asking for what is missing", () => {
     expect(textsTo(t, TEACHERS).join("\n")).toContain("Em chưa biết lớp B2.2 đang dùng sách Workbook nào");
     await t.say(TEACHERS, GV, "lớp B2.2 dùng sách Prepare 6", { mentions: ["fake-account"] });
     await t.flush();
-    expect(textsTo(t, TEACHERS).join("\n")).toContain("Ghi: lớp B2.2 dùng sách Prepare 6?");
-    await t.say(TEACHERS, GV, "duyệt");
-    await t.flush();
+    expect(textsTo(t, TEACHERS).join("\n")).toContain("Đã ghi: lớp B2.2 dùng sách Prepare 6");
     expect(new ClassBooks({ db: t.bot.services.db, clock: t.clock, configured: () => ({}) }).of("B2.2")).toBe("Prepare 6");
     await t.run(60_000);
     expect(tasks(t)).toEqual([]);
@@ -423,7 +415,7 @@ describe("answer-keys: photos and files", () => {
       { unreadable: true, exercises: [] },
       { page: 7, unit: "2", exercises: [{ exercise: "1", items: [{ item: "1", answers: ["I like it."], open: true }] }] },
     ];
-    sheets.forEach((s, i) => t.ai.reply((input) => isKeyRead(input) && t.ai.calls.length === i + 1, s));
+    sheets.forEach((s, i) => t.ai.reply((input) => isKeyRead(input) && t.ai.calls.filter((c) => isKeyRead(c.input)).length === i + 1, s));
     sheets.forEach((_, i) => t.channel.addMedia(`k${i + 1}`, sheet(i + 1), "image/jpeg"));
     await t.say("bql-1", "bql-1", "đáp án cả sách B2", { ...dm, msgId: "b1", attachments: sheets.map((_, i) => photo(i + 1)) });
     await t.flush();

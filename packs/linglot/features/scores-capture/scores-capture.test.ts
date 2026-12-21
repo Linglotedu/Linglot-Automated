@@ -143,16 +143,12 @@ describe("scores-capture: scores the GV types", () => {
     expect(scores(t)).toEqual([]);
   });
 
-  it("reads back the full names by direct message and records them after “ok”", async () => {
+  it("records them at once and says the full names back", async () => {
     const { t, hien, an } = await start();
     const out = await enter(t, { kind: "shadowing", scores: "Hiền 95, An 80" });
     expect(out.status).toBe("done");
-    expect(openAsks(t)).toBe(1);
-    await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Ghi điểm Shadowing lớp B2.2 (tuần 21/12–27/12): Phạm Minh Hiền 95, Lê An 80?");
-    expect(scores(t)).toEqual([]);
-    await t.say(GV, GV, "ok", { threadKind: "user" });
-    await t.flush();
+    expect(openAsks(t)).toBe(0);
+    expect(out.messageVi).toContain("Đã ghi: điểm Shadowing lớp B2.2 (tuần 21/12–27/12): Phạm Minh Hiền 95, Lê An 80");
     expect(scores(t).map((s) => [s.studentId, s.kind, s.value, s.source])).toEqual(
       [[hien, "shadowing", 95, "gv"], [an, "shadowing", 80, "gv"]].sort((a, b) => String(a[0]).localeCompare(String(b[0]))),
     );
@@ -163,11 +159,7 @@ describe("scores-capture: scores the GV types", () => {
     const { t, hien, k12 } = await start("auto", vnDate(2026, 12, 28, 9, 0));
     const store = new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
     store.record({ classId: CLASS, isoWeek: WEEK, studentId: hien, kind: "k12", assignmentId: k12, correct: 10, assigned: 20, source: "screenshot" });
-    await enter(t, { kind: "k12", scores: "Hiền 19/20" });
-    await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Ghi điểm TAK12 lớp B2.2 (tuần 21/12–27/12): Phạm Minh Hiền 19/20?");
-    await t.say(GV, GV, "ok", { threadKind: "user" });
-    await t.flush();
+    expect((await enter(t, { kind: "k12", scores: "Hiền 19/20" })).messageVi).toContain("điểm TAK12 lớp B2.2 (tuần 21/12–27/12): Phạm Minh Hiền 19/20");
     expect(scores(t)).toMatchObject([{ studentId: hien, assignmentId: k12, correct: 19, source: "gv" }]);
     expect(scores(t)).toHaveLength(1);
   });
@@ -185,13 +177,13 @@ describe("scores-capture: scores the GV types", () => {
     expect(scores(t)).toHaveLength(1);
   });
 
-  it("takes the exact typed form “K12 B2.2: …” in the control group, with the read-back by direct message", async () => {
+  it("takes the exact typed form “K12 B2.2: …” in the control group, and only numbers the person wrote", async () => {
     const { t } = await start();
     await t.say("control", GV, "K12 B2.2: Trần Minh 18/20, Lê Văn Minh 9/20");
     await t.flush();
-    expect(textsTo(t, "control").join("\n")).toContain("tin nhắn riêng");
-    expect(textsTo(t, GV).join("\n")).toContain("Ghi điểm TAK12 lớp B2.2 (tuần 21/12–27/12): Trần Minh 18/20, Lê Văn Minh 9/20?");
-    expect(openAsks(t)).toBe(1);
+    expect(textsTo(t, "control").join("\n")).toContain("điểm TAK12 lớp B2.2 (tuần 21/12–27/12): Trần Minh 18/20, Lê Văn Minh 9/20");
+    const made = await enter(t, { kind: "k12", scores: "Trần Minh 19/20" }, { kind: "person", zaloId: GV, threadId: "control" });
+    expect(made.result?.data).toMatchObject({ ok: false, need: "điểm của các bạn đó" });
   });
 
   it("asks again for a K12 written as one number, and refuses another class's GV", async () => {

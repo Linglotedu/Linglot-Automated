@@ -82,25 +82,21 @@ async function runTo(t: TestBot, at: Date): Promise<void> {
   await t.run(at.getTime() - t.clock.now().getTime());
 }
 
-describe("staff: chuyên môn by approved command", () => {
-  it("assigns the chuyên môn of a level through the preview and 'ok'; teaching questions then go to the GV, then that person", async () => {
+describe("staff: chuyên môn, done at once on the management's word", () => {
+  it("assigns the chuyên môn of a level and says which account; teaching questions then go to the GV, then that person", async () => {
     const t = await start();
     expect(people(t).route("teaching", "B2.2")).toEqual([GV_B22, BQL_2, BQL]);
     await t.say(CONTROL, BQL, "chuyên môn B2 là cô Hạnh");
     await t.flush();
     const preview = textsTo(t, CONTROL).find((x) => x.includes("Chuyên môn trình độ B2: Cô Hạnh"));
-    expect(preview).toContain("#A1");
+    expect(preview).not.toContain("#A");
     expect(preview).toContain("Head of level B2: Cô Hạnh");
-    expect(people(t).route("teaching", "B2.2")).toEqual([GV_B22, BQL_2, BQL]);
-
-    await t.say(CONTROL, BQL, "#A1 ok");
-    await t.flush();
     expect(people(t).route("teaching", "B2.2")).toEqual([GV_B22, CM]);
     expect(t.bot.services.directory.hasRole(CM, "chuyen_mon", "B2")).toBe(true);
     expect(textsTo(t, CONTROL).some((x) => x.startsWith("Đã áp dụng: Chuyên môn trình độ B2: Cô Hạnh"))).toBe(true);
 
     const before = roles();
-    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.say(CONTROL, BQL, "chuyên môn B2 là cô Hạnh");
     await t.flush();
     expect(roles()).toEqual(before);
   });
@@ -109,40 +105,25 @@ describe("staff: chuyên môn by approved command", () => {
     const t = await start();
     await t.say(CONTROL, BQL, "head of class B1.7 is Ms Lan");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Head of class B1.7: Cô Lan") && x.includes("#A1"))).toBe(true);
-    await t.say(CONTROL, BQL, "#A1 ok");
-    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Head of class B1.7: Cô Lan"))).toBe(true);
     expect(t.bot.services.directory.hasRole(GV_B22, "chuyen_mon", "B1.7")).toBe(true);
     expect(people(t).route("progress", "B1.7")).toEqual([GV_B17, GV_B22]);
   });
 
-  it("in confirm mode asks for the same approval once", async () => {
+  it("in confirm mode asks nobody either: the management decides", async () => {
     const t = await start({ mode: "confirm" });
     await t.say(CONTROL, BQL, "chuyên môn B2 là cô Hạnh");
     await t.flush();
-    expect(openAsks()).toBe(1);
-    await t.say(CONTROL, BQL, "#A1 ok");
-    await t.flush();
+    expect(openAsks()).toBe(0);
     expect(people(t).route("teaching", "B2.2")).toEqual([GV_B22, CM]);
   });
 
-  it("keeps an open approval across a restart and applies it after", async () => {
-    const t = await start();
-    await t.say(CONTROL, BQL, "chuyên môn B2 là cô Hạnh");
-    await t.restart();
-    await t.say(CONTROL, BQL, "#A1 ok");
-    await t.flush();
-    expect(people(t).route("teaching", "B2.2")).toEqual([GV_B22, CM]);
-  });
-
-  it("removes a chuyên môn by approved command", async () => {
+  it("removes a chuyên môn", async () => {
     const t = await start();
     t.bot.services.directory.grantRole(CM, "chuyen_mon", { classId: "B2" });
     await t.say(CONTROL, BQL, "bỏ chuyên môn B2 cô Hạnh");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Bỏ chuyên môn trình độ B2: Cô Hạnh") && x.includes("#A1"))).toBe(true);
-    await t.say(CONTROL, BQL, "#A1 ok");
-    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Bỏ chuyên môn trình độ B2: Cô Hạnh"))).toBe(true);
     expect(t.bot.services.directory.hasRole(CM, "chuyen_mon", "B2")).toBe(false);
     expect(people(t).route("teaching", "B2.2")).toEqual([GV_B22, BQL_2, BQL]);
   });
@@ -155,14 +136,12 @@ describe("staff: chuyên môn by approved command", () => {
     expect(openAsks()).toBe(0);
   });
 
-  it("adds and removes the staff role by approved command", async () => {
+  it("adds and removes the staff role", async () => {
     const t = await start();
     await t.say(CONTROL, BQL, "thêm nhân viên thầy Sơn");
-    await t.say(CONTROL, BQL, "#A1 ok");
     await t.flush();
     expect(t.bot.services.directory.hasRole(GV_B17, "staff")).toBe(true);
     await t.say(CONTROL, BQL, "remove staff Mr Son");
-    await t.say(CONTROL, BQL, "#A2 ok");
     await t.flush();
     expect(t.bot.services.directory.hasRole(GV_B17, "staff")).toBe(false);
   });
@@ -190,18 +169,14 @@ describe("staff: chuyên môn by approved command", () => {
 });
 
 describe("staff: working hours", () => {
-  it("sets a person's working hours after approval, in Vietnamese and in English", async () => {
+  it("sets a person's working hours at once, in Vietnamese and in English", async () => {
     const t = await start();
     await t.say(CONTROL, BQL, "giờ làm cô Lan 8h–21h");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Giờ làm của Cô Lan: 08:00–21:00 (trước: 06:00–23:30)") && x.includes("#A1"))).toBe(true);
-    expect(people(t).hours(GV_B22)).toEqual({ from: "06:00", to: "23:30" });
-    await t.say(CONTROL, BQL, "#A1 ok");
-    await t.flush();
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Giờ làm của Cô Lan: 08:00–21:00 (trước: 06:00–23:30)"))).toBe(true);
     expect(people(t).hours(GV_B22)).toEqual({ from: "08:00", to: "21:00" });
 
     await t.say(CONTROL, BQL, "working hours of Mr Son 9am-6pm");
-    await t.say(CONTROL, BQL, "#A2 ok");
     await t.flush();
     expect(people(t).hours(GV_B17)).toEqual({ from: "09:00", to: "18:00" });
   });
@@ -258,17 +233,11 @@ describe("staff: the staff list", () => {
     expect(reply).not.toContain("Thầy Sơn");
   });
 
-  it("runs on a guess: typing residue at once, a typo after 'đúng'", async () => {
+  it("leaves a mistyped command to the conversation", async () => {
     const t = await start();
     await t.say(CONTROL, BQL, "Linglot danh sachs nhaan vieen");
     await t.flush();
-    expect(textsTo(t, CONTROL).filter((x) => x.startsWith("Nhân viên của Linglot"))).toHaveLength(1);
-    await t.say(CONTROL, BQL, "Linglot danh sach nhan vein");
-    await t.flush();
-    expect(textsTo(t, CONTROL).at(-1)).toContain("Danh sách nhân viên");
-    await t.say(CONTROL, BQL, "đúng");
-    await t.flush();
-    expect(textsTo(t, CONTROL).filter((x) => x.startsWith("Nhân viên của Linglot"))).toHaveLength(2);
+    expect(t.ai.calls.at(-1)?.input.text).toContain("danh sachs nhaan vieen");
   });
 });
 
@@ -355,12 +324,12 @@ describe("staff: definition", () => {
 });
 
 describe("staff: finding the person (one resolver for the pack)", () => {
-  it("never picks a parent in a class main group who has a staff member's name, and shows the account in the preview", async () => {
+  it("never picks a parent in a class main group who has a staff member's name, and says which account was taken", async () => {
     const t = await start();
     t.channel.members.set("g-chinh-b2-2", [{ id: "ph-impostor-9999", displayName: "Cô Hạnh", isSelf: false }]);
     await t.say(CONTROL, BQL, "chuyên môn B2.2 là cô Hạnh");
     await t.flush();
-    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x)) ?? "";
+    const preview = textsTo(t, CONTROL).find((x) => x.includes("Zalo …")) ?? "";
     expect(preview).toContain(`…${CM.slice(-4)}`);
     expect(preview).toContain("GV LINGLOT ONLINE");
     expect(preview).not.toContain("9999");

@@ -120,9 +120,10 @@ afterEach(async () => {
   tb = undefined;
 });
 
-async function emptyCentre(): Promise<TestBot> {
+/** `only`: these features alone, for a test that lets days go by. */
+async function emptyCentre(only?: string[]): Promise<TestBot> {
   const pack = createLinglotPack();
-  tb = await createTestBot({ pack, start: vnDate(2026, 12, 21, 10, 0), modes: Object.fromEntries(pack.features.map((f) => [f.id, "auto"] as const)), heartbeatMs: 3_600_000 });
+  tb = await createTestBot({ pack, start: vnDate(2026, 12, 21, 10, 0), modes: Object.fromEntries(pack.features.filter((f) => only === undefined || only.includes(f.id)).map((f) => [f.id, "auto"] as const)), heartbeatMs: 3_600_000, ...(only ? { enabled: only } : {}) });
   const { directory } = tb.bot.services;
   directory.grantRole(BOSS, "bql");
   directory.grantRole(TEACHER, "gv", { classId: "IE8" });
@@ -278,7 +279,7 @@ describe("reminders colleagues ask for", () => {
   const texts = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread && (m.text ?? "").includes("nhắc:")).map((m) => m.text ?? "");
 
   it("says it once, where and when it was asked, also after a restart", async () => {
-    const t = await emptyCentre();
+    const t = await emptyCentre(["notebook"]);
     const o = await say(t, "notebook.remind", { text: "gọi phụ huynh bạn Minh", at: "mai 8h sáng" });
     expect(o.messageVi).toContain("08:00 thứ 3 22/12");
     await say(t, "notebook.remind", { text: "họp giáo viên", at: "8h sáng mai", repeat: "daily" }, { kind: "person", zaloId: BOSS, threadId: "control" });

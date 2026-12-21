@@ -123,8 +123,9 @@ export const applyRosterAction = defineAction({
     const done = applyRosterRows(ctx, a.classId, a.rows);
     return Promise.resolve({
       ...biMessage({
-        vi: `Đã cập nhật danh sách lớp ${a.classId}: thêm ${done.added}, đổi tên ${done.renamed}, bỏ ${done.removed}.`,
-        en: `Updated the list of class ${a.classId}: ${done.added} added, ${done.renamed} renamed, ${done.removed} removed.`,
+        // Nobody read the change beforehand: then the answer says who came and who left.
+        vi: `Đã cập nhật danh sách lớp ${a.classId}: thêm ${done.added}, đổi tên ${done.renamed}, bỏ ${done.removed}.${actx.approvedBy === undefined ? `\n${a.summary.vi}` : ""}`,
+        en: `Updated the list of class ${a.classId}: ${done.added} added, ${done.renamed} renamed, ${done.removed} removed.${actx.approvedBy === undefined ? `\n${a.summary.en}` : ""}`,
       }),
       data: done,
     });

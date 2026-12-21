@@ -1,5 +1,15 @@
 import { vnParts } from "@linglot/core";
+import { addDays } from "../domain/calendar.js";
 import type { LinglotServices } from "../services.js";
+
+/** Announcements go to the test group only; false while the control room is not loaded. */
+function testOnly(s: LinglotServices): boolean {
+  try {
+    return s.settings.effective<{ broadcastTargets?: string }>("control-room").broadcastTargets === "test-only";
+  } catch {
+    return false;
+  }
+}
 
 /**
  * What Vinh may say about the class data he holds (the truthful sheet, core conversation/capabilities.ts): counted from
@@ -9,7 +19,8 @@ export function conversationState(s: LinglotServices, now: Date): string[] {
   const p = vnParts(now);
   const today = `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
   const classes = s.classes.list({ status: "active" });
-  const timed = classes.filter((c) => s.classes.slotsOn(c.id, today).length > 0);
+  // A class has a timetable when it meets on any day of the coming week, not only today.
+  const timed = classes.filter((c) => [0, 1, 2, 3, 4, 5, 6].some((i) => s.classes.slotsOn(c.id, addDays(today, i)).length > 0));
   const taught = classes.filter((c) => c.gvId !== undefined);
   const students = s.students.classes();
   const withStudents = new Set(students);
@@ -27,6 +38,6 @@ export function conversationState(s: LinglotServices, now: Date): string[] {
     keys === 0
       ? "Chấm bài: chưa có đáp án nào được đưa vào. Đồng nghiệp gửi ảnh hoặc PDF vào chat nhờ chấm thì chấm ngay được, gửi lại ảnh có bút đỏ, không ghi điểm; không có đáp án thì tự giải. Bài học sinh nộp thì hỏi giáo viên đáp án trước, giáo viên nói không có thì tự giải rồi chấm."
       : `Chấm bài: đã có đáp án của ${keys} trang sách; trang không có đáp án thì tự giải khi giáo viên nói là không có. Bài học sinh nộp thì giáo viên xem rồi mới trả. Đồng nghiệp gửi ảnh hoặc PDF vào chat nhờ chấm thì chấm ngay, gửi lại ảnh có bút đỏ, không ghi điểm.`,
-    ...(s.settings.effective<{ broadcastTargets?: string }>("control-room").broadcastTargets === "test-only" ? ["Giai đoạn thử: thông báo chỉ gửi được vào nhóm thử nghiệm, chưa gửi vào nhóm lớp."] : []),
+    ...(testOnly(s) ? ["Giai đoạn thử: thông báo chỉ gửi được vào nhóm thử nghiệm, chưa gửi vào nhóm lớp."] : []),
   ];
 }

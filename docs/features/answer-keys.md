@@ -64,7 +64,7 @@ Unit 1 đến 6, 910 câu. …"
 
 ## Duyệt
 
-Lưu hay sửa gì cũng chờ chính người gửi đồng ý, ngay nơi họ gửi: trong nhóm giáo viên hoặc nhóm vận hành trả lời "duyệt", trong tin nhắn riêng
+Đáp án gõ tay, sửa một câu và sách của lớp thì Vinh ghi ngay. Đáp án đọc từ ảnh hay tệp thì chờ chính người gửi xem một lần và đồng ý, ngay nơi họ gửi: trong nhóm giáo viên hoặc nhóm vận hành trả lời "duyệt", trong tin nhắn riêng
 trả lời "ok". Hết hạn sau 24 giờ. Bản nháp chưa duyệt thì sửa được từng câu ngay.
 
 ## Chế độ

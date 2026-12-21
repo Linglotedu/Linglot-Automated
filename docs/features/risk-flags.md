@@ -46,8 +46,8 @@ hai bạn trùng thì không tính.
 |---|---|---|
 | “lớp chị có bạn nào đáng lo không”, “bạn nào đuối nhất khối B2”, “học viên đang theo dõi lớp B2.2” / “any students I should worry about”, “flagged students in B2.2” (`flags.list`, chỉ xem, đoán khi gõ sai) | GV, TA (lớp mình), chuyên môn, BQL | tin riêng, nhóm điều hành, nhóm giáo viên; hỏi trong nhóm của gia đình thì BQL nhận trả lời qua tin riêng, gia đình hỏi thì Vinh im |
 | “Minh dạo này thế nào” / “how is Minh doing” (`student.overview`, chỉ xem) | như trên | như trên |
-| “đã nhắc Minh rồi”, “chị nhắc Minh rồi” / “I reminded Minh” (`flag.reminded`) | GV, TA (lớp mình), chuyên môn, BQL | Vinh đọc lại, chờ “đúng” |
-| “Minh ổn rồi, bỏ theo dõi”, “bỏ theo dõi Minh” / “stop watching Minh” (`flag.close`) | như trên | Vinh đọc lại, chờ “đúng” |
+| “đã nhắc Minh rồi”, “chị nhắc Minh rồi” / “I reminded Minh” (`flag.reminded`) | GV, TA (lớp mình), chuyên môn, BQL | Vinh ghi ngay |
+| “Minh ổn rồi, bỏ theo dõi”, “bỏ theo dõi Minh” / “stop watching Minh” (`flag.close`) | như trên | Vinh ghi ngay |
 
 ## Tin nhắn mẫu
 
@@ -66,7 +66,7 @@ Mọi người xem có cần gọi cho gia đình không ạ." Tự bỏ theo d�
 
 ## Duyệt
 
-Báo đã nhắc và bỏ theo dõi: Vinh đọc lại (ai, cờ nào) và chờ người nói "đúng" / "ok". Các tin nội bộ không cần duyệt.
+Báo đã nhắc và bỏ theo dõi: Vinh ghi ngay và nói lại (ai, cờ nào). Các tin nội bộ không cần duyệt.
 
 ## Chế độ
 

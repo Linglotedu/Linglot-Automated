@@ -152,20 +152,19 @@ describe("classes-timetable: reading days and times", () => {
   });
 });
 
-describe("classes-timetable: a new timetable by approved command", () => {
-  it("shows one approval preview with the old and new slots and changes nothing before it is approved", async () => {
+describe("classes-timetable: a new timetable, on the management's word", () => {
+  it("does it at once and says the old and the new times and how to undo it", async () => {
     const t = await start();
-    const before = slotRows();
     await t.say(CONTROL, BQL, "B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau");
     await t.flush();
     const previews = textsTo(t, CONTROL).filter((x) => x.includes("Lịch mới:"));
     expect(previews).toHaveLength(1);
-    expect(previews[0]).toContain("#A1");
+    expect(previews[0]).toContain("Cần đổi lại thì");
+    expect(openAsks()).toBe(0);
     expect(previews[0]).toContain("Lịch cũ: Thứ 2 20:00 (105 phút), Thứ 5 20:00 (105 phút)");
     expect(previews[0]).toContain("Lịch mới: Thứ 3 19:30 (105 phút), Thứ 5 19:30 (105 phút)");
     expect(previews[0]).toContain("Thứ 2 28/12/2026");
     expect(previews[0]).toContain("New: Tue 19:30 (105 min), Thu 19:30 (105 min)");
-    expect(slotRows()).toEqual(before);
   });
 
   it("reads the same command with decomposed letters, without diacritics and in English", async () => {
@@ -176,10 +175,10 @@ describe("classes-timetable: a new timetable by approved command", () => {
     await t.flush();
     const previews = textsTo(t, CONTROL).filter((x) => x.includes("Lịch mới: Thứ 3 19:30 (105 phút), Thứ 5 19:30 (105 phút)") && x.includes("Thứ 2 28/12/2026"));
     expect(previews).toHaveLength(3);
-    expect(openAsks()).toBe(3);
+    expect(openAsks()).toBe(0);
   });
 
-  it("applies the change once approved, from next Monday, regenerates the sessions and emits class.changed once; a second ok changes nothing", async () => {
+  it("applies the change from next Monday, regenerates the sessions and emits class.changed once; a late “ok” changes nothing", async () => {
     const t = await start();
     const seen = changedEvents(t);
     await t.say(CONTROL, BQL, "B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau");
@@ -205,23 +204,21 @@ describe("classes-timetable: a new timetable by approved command", () => {
     expect(seen.filter((e) => e.classId === "B1.7")).toHaveLength(1);
   });
 
-  it("in confirm mode asks for the same approval", async () => {
+  it("in confirm mode asks nobody either: the management decides", async () => {
     const t = await start({ mode: "confirm" });
     await t.say(CONTROL, BQL, "B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau");
     await t.flush();
-    expect(openAsks()).toBe(1);
-    await t.say(CONTROL, BQL, "#A1 ok");
-    await t.flush();
+    expect(openAsks()).toBe(0);
     expect(classes(t).slotsOn("B1.7", "2026-12-29")).toHaveLength(1);
   });
 
   it("keeps an open approval across a restart and applies it after", async () => {
     const t = await start();
-    await t.say(CONTROL, BQL, "B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau");
+    await t.say(CONTROL, GV_B17, "B1.7 link zoom https://zoom.us/j/1234567890");
     await t.restart();
     await t.say(CONTROL, BQL, "#A1 ok");
     await t.flush();
-    expect(classes(t).slotsOn("B1.7", "2026-12-29")).toHaveLength(1);
+    expect(classes(t).get("B1.7")?.zoomLink).toBe("https://zoom.us/j/1234567890");
   });
 });
 
@@ -233,10 +230,7 @@ describe("classes-timetable: cancelled lessons and breaks", () => {
     expect(thu.status).toBe("planned");
     await t.say(CONTROL, BQL, "B1.7 nghỉ thứ 5 tuần này vì GV ốm");
     await t.flush();
-    expect(session(t, thu.id)?.status).toBe("planned");
     expect(textsTo(t, CONTROL).some((x) => x.includes("Hủy buổi học lớp B1.7 ngày Thứ 5 24/12/2026") && x.includes("Lý do: GV ốm"))).toBe(true);
-    await t.say(CONTROL, BQL, "#A1 ok");
-    await t.flush();
     const cancelled = session(t, thu.id) as SessionRecord;
     expect(cancelled.status).toBe("cancelled");
     expect(cancelled.cancelReason).toBe("GV ốm");
@@ -357,7 +351,7 @@ describe("classes-timetable: the teacher by name", () => {
 describe("classes-timetable: free-form requests", () => {
   const FREE = "B2.2 từ tháng 1 học tối thứ 4 8h";
 
-  it("sends an addressed request the rules miss to the AI once, and shows the same preview approval", async () => {
+  it("sends an addressed request the rules miss to the AI once, and does what it read", async () => {
     const t = await start();
     t.ai.reply(/tháng 1/, { action: "setSlots", classId: "B2.2", slots: [{ weekday: 3, start: "20:00" }], fromDate: "2027-01-04" });
     await t.say(CONTROL, BQL, `linglot ${FREE}`);
@@ -367,20 +361,17 @@ describe("classes-timetable: free-form requests", () => {
     const preview = textsTo(t, CONTROL).find((x) => x.includes("Lịch mới:"));
     expect(preview).toContain("Lịch mới: Thứ 4 20:00 (105 phút)");
     expect(preview).toContain("Thứ 2 04/01/2027");
-    expect(preview).toContain("#A1");
-    await t.say(CONTROL, BQL, "#A1 ok");
-    await t.flush();
     expect(classes(t).slotsOn("B2.2", "2027-01-06")).toEqual([{ weekday: 3, start: "20:00", durationMin: 105 }]);
   });
 
-  it("never asks the AI about the same words when nobody addressed the bot", async () => {
+  it("never has the free-text reader act on the same words when nobody addressed the bot", async () => {
     const t = await start();
     t.ai.reply(/tháng 1/, { action: "setSlots", classId: "B2.2", slots: [{ weekday: 3, start: "20:00" }], fromDate: "2027-01-04" });
-    const before = t.channel.sent.length;
+    const before = slotRows();
     await t.say(CONTROL, BQL, FREE);
     await t.flush();
-    expect(t.ai.calls).toHaveLength(0);
-    expect(t.channel.sent.length).toBe(before);
+    expect(t.ai.calls.filter((c) => c.tier === "fast")).toHaveLength(0);
+    expect(slotRows()).toEqual(before);
   });
 
   it("leaves a later feature's command that starts with a class code to that feature", async () => {
@@ -413,7 +404,7 @@ describe("classes-timetable: free-form requests", () => {
     await t.say(CONTROL, BQL, "linglot B2.2 kế hoạch tuần thứ 2 lúc 19h");
     await t.flush();
     expect(ran).toHaveLength(1);
-    expect(t.ai.calls).toHaveLength(0);
+    expect(t.ai.calls.filter((c) => c.tier === "fast")).toHaveLength(0);
     expect(textsTo(t, CONTROL).some((x) => x.includes("Kế hoạch tuần."))).toBe(true);
   });
 
@@ -539,19 +530,12 @@ describe("classes-timetable: definition", () => {
 
 describe("classes-timetable: written in free words, to Vinh", () => {
 
-  it("reads a cancellation back once, changes nothing before the yes, and is not asked again after it", async () => {
+  it("cancels a lesson at once, says what he did, and asks nothing", async () => {
     const t = await start();
     t.ai.reply(hears(/tuan nay lop b2\.2 nghi/), calls("class.request", { op: "cancel", classId: "B2.2", text: "tuần này lớp B2.2 nghỉ thứ 4 nhé" }));
     await t.say(CONTROL, BQL, "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé");
     await t.flush();
-    const readBack = textsTo(t, CONTROL).at(-1) ?? "";
-    expect(readBack).toContain("B2.2 nghỉ thứ 4 nhé");
-    expect(readBack).toContain("nhắn “ok”");
     const cancelled = (): number => (db().prepare("SELECT COUNT(*) AS n FROM p_linglot_sessions WHERE class_id = 'B2.2' AND status = 'cancelled'").get() as { n: number }).n;
-    expect(cancelled()).toBe(0);
-
-    await t.say(CONTROL, BQL, "đúng");
-    await t.flush();
     expect(openAsks()).toBe(0);
     expect(cancelled()).toBe(1);
     expect(textsTo(t, CONTROL).at(-1)).toContain("23/12"); // he says what he changed
@@ -561,8 +545,6 @@ describe("classes-timetable: written in free words, to Vinh", () => {
     const t = await start();
     for (const [cls, date, extra] of [["B2.2", "5/1/2027", ""], ["B1.7", "3/11/2026", ""], ["IE9", "5/1/2027", ""]] as const) {
       await t.say(CONTROL, BQL, `lớp ${cls} bắt đầu từ ${date}${extra}`);
-      await t.flush();
-      for (const a of db().prepare("SELECT code FROM asks WHERE state = 'open'").all() as { code: string }[]) await t.say(CONTROL, BQL, `${a.code} ok`);
       await t.flush();
     }
     expect(["B2.2", "B1.7", "IE9"].map((x) => classes(t).get(x)?.cycleLength)).toEqual([26, 24, 24]);
@@ -604,7 +586,8 @@ describe("classes-timetable: the teacher's name never resolves to a parent", () 
     t.channel.members.set("g-chinh-b2-2", [{ id: "ta-hoa-7777", displayName: "Đỗ Thu Hoa", isSelf: false }]);
     await t.say(CONTROL, BQL, "lớp B2.2 TA là Đỗ Thu Hoa");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("chưa thấy ai tên “Đỗ Thu Hoa”"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Đỗ Thu Hoa em chưa thấy trên Zalo"))).toBe(true);
+    expect(classes(t).get("B2.2")?.ta).toBe("bot");
     t.bot.services.directory.grantRole("ta-hoa-7777", "ta", { classId: "B1.7" });
     await t.say(CONTROL, BQL, "lớp B2.2 TA là Đỗ Thu Hoa");
     await t.flush();
@@ -617,11 +600,8 @@ describe("classes-timetable: a class's own course length and its lesson link", (
     const t = await start();
     await t.say(CONTROL, BQL, "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi");
     await t.flush();
-    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x)) ?? "";
+    const preview = textsTo(t, CONTROL).find((x) => x.includes("Ngày bắt đầu lớp B2.2")) ?? "";
     expect(preview).toContain("Mỗi khóa (đợt) 20 buổi.");
-    const code = /#A\d+/.exec(preview)?.[0] ?? "";
-    await t.say(CONTROL, BQL, `${code} ok`);
-    await t.flush();
     expect(classes(t).get("B2.2")?.cycleLength).toBe(20);
     expect(classes(t).get("B1.7")?.cycleLength).toBe(TIMETABLE_DEFAULTS.cycleLength);
   });
@@ -630,7 +610,8 @@ describe("classes-timetable: a class's own course length and its lesson link", (
     const t = await start();
     await t.say(CONTROL, BQL, "lớp B2.2 link phòng học https://meet.google.com/abc-defg-hij");
     await t.flush();
-    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x)) ?? "";
-    expect(preview).toContain("Link phòng học lớp B2.2: https://meet.google.com/abc-defg-hij");
+    const preview = textsTo(t, CONTROL).find((x) => x.includes("Link phòng học lớp B2.2")) ?? "";
+    expect(preview).toContain("https://meet.google.com/abc-defg-hij");
+    expect(classes(t).get("B2.2")?.zoomLink).toBe("https://meet.google.com/abc-defg-hij");
   });
 });

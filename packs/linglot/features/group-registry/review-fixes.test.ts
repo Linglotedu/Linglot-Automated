@@ -175,7 +175,7 @@ describe("review fixes: leavers and the bot's own matches", () => {
     const lê = idOf("Lê Bảo An");
     await t.say(CONTROL, BQL, `${codeFor("g-bao")} đúng`);
     roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Trần Bảo An");
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.bot.services.commands.run({ action: "registry.importRoster", args: { classId: "B2.2" }, requester: { kind: "scheduler" }, reason: "test" });
     await t.flush();
     const ask = sentTexts(t).find((x) => x.includes("khác với danh sách em đang có")) as string;
     expect(ask).toContain("+ Thêm: Trần Bảo An");
@@ -252,7 +252,7 @@ describe("review fixes: shadow, batches and guards", () => {
     const t = await start();
     await setup(t, [hien]);
     roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Trần Gia Bảo");
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.bot.services.commands.run({ action: "registry.importRoster", args: { classId: "B2.2" }, requester: { kind: "scheduler" }, reason: "test" });
     expect(t.bot.services.asks.openAsks()).toHaveLength(1);
     await t.run(7 * 3_600_000);
     expect(t.bot.services.asks.openAsks()).toHaveLength(1);

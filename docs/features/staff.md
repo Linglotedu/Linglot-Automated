@@ -14,7 +14,7 @@ GV và TA của từng lớp được đặt bằng lệnh của tính năng "L�
 
 - Ban quản lý (BQL) và quản trị viên gõ lệnh trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho bot.
 - Người khác gõ các lệnh đổi này nhận một câu từ chối lịch sự, nói ai làm được.
-- Mọi thay đổi đều cần BQL duyệt (mã #A) trong nhóm điều hành, ở chế độ "cần duyệt" và "tự động".
+- BQL và quản trị viên nói là đủ: Vinh làm ngay, nói đã làm gì, tài khoản Zalo nào, và đổi lại được.
 
 ## Khi nào chạy
 
@@ -41,7 +41,7 @@ GV và TA của từng lớp được đặt bằng lệnh của tính năng "L�
 ## Lệnh
 
 Nói tự nhiên cũng được (việc `staff.request`, chỉ BQL và admin): "Vinh ơi cho cô Hạnh làm chuyên môn B2 nhé" được đọc
-lại thành lệnh đúng ("chuyên môn B2 là cô Hạnh"), người hỏi trả lời "đúng", rồi vẫn chờ BQL duyệt. "lớp B2.2 có những
+lại thành lệnh đúng ("chuyên môn B2 là cô Hạnh"), rồi làm ngay. "lớp B2.2 có những
 ai dạy" (`staff.list`) được trả lời ngay.
 
 Không phân biệt hoa thường, có dấu hay không dấu. Trình độ: A2, B1, B2, C1, IELTS; mã lớp như B2.2, IE9. Giờ gõ được
@@ -61,7 +61,7 @@ Không phân biệt hoa thường, có dấu hay không dấu. Trình độ: A2,
   đã có vai trò nhân viên (GV, TA, chuyên môn, nhân viên, BQL). Phụ huynh hay học viên đổi tên giống giáo viên không bao
   giờ được chọn. Chữ "cô", "thầy", "anh", "chị", "Ms", "Mr" ở đầu tên không tính. Hai người có tên đọc giống nhau (bỏ
   dấu): Vinh không chọn, liệt kê cả hai. Bản xem trước ghi tên, 4 ký tự cuối mã Zalo và nhóm tìm thấy người đó, để người
-  duyệt biết đúng tài khoản. Chưa chắc thì Vinh liệt kê những tên gần giống và nhờ gõ lại đúng tên trong nhóm. Cách tìm
+  duyệt biết đúng tài khoản. Chưa chắc thì Vinh liệt kê những tên gần giống và hỏi là người nào. Cách tìm
   này dùng chung với GV, TA của lớp (classes-timetable).
 - **Chuyên môn của một lớp** được chọn theo thứ tự: chuyên môn riêng của lớp, rồi chuyên môn của trình độ lớp đó, rồi
   chuyên môn chung (mọi lớp); không có ai thì BQL.
@@ -76,7 +76,7 @@ Không phân biệt hoa thường, có dấu hay không dấu. Trình độ: A2,
 Mẫu nằm trong `packs/linglot/templates/staff/vi/` và `.../en/`. Tin vào nhóm điều hành theo cài đặt
 `language.control` (mặc định tiếng Việt, một dòng trống, rồi tiếng Anh). Ví dụ (tên bịa):
 
-- Bản xem trước để duyệt (`staff-preview`):
+- Bản xem trước ở chế độ thử, và câu nói lại sau khi làm (`staff-preview`):
   ```
   Chuyên môn trình độ B2: Cô Hạnh
   - Câu hỏi về giảng dạy và tiến độ của trình độ B2 tới GV của lớp trước, rồi tới người này.
@@ -90,7 +90,7 @@ Mẫu nằm trong `packs/linglot/templates/staff/vi/` và `.../en/`. Tin vào nh
   Giờ làm: "Giờ làm của Cô Lan: 08:00–21:00 (trước: 06:00–23:30)" / "Working hours of Cô Lan: 08:00–21:00 (before:
   06:00–23:30)". Bỏ chuyên môn: "Bỏ chuyên môn trình độ B2: Cô Hạnh" / "Remove head of level B2: Cô Hạnh". Vai trò nhân
   viên: "Nhân viên: Cô Lan" / "Staff: Cô Lan", "Bỏ vai trò nhân viên: Cô Lan" / "Remove the staff role: Cô Lan".
-- Sau khi duyệt, vào nhóm điều hành: "Đã áp dụng: Chuyên môn trình độ B2: Cô Hạnh" / "Applied: Head of level B2: Cô
+- Sau khi làm: "Đã áp dụng: Chuyên môn trình độ B2: Cô Hạnh" / "Applied: Head of level B2: Cô
   Hạnh".
 - Danh sách nhân viên (`staff-list`):
   ```
@@ -120,7 +120,7 @@ hoàn tác được bằng lệnh ngược lại ("bỏ chuyên môn …", "bỏ
 
 - **Nháp (shadow, mặc định):** trả lời bản xem trước với "(Chế độ thử)", không xin duyệt, không đổi gì. Việc ghi tin
   nhắn riêng không gửi được và kiểm tra lúc 08:00 vẫn chạy (chỉ là dữ liệu nội bộ).
-- **Cần duyệt (confirm) và Tự động (auto):** như nhau: mọi thay đổi chờ BQL duyệt rồi mới áp dụng.
+- **Cần duyệt (confirm) và Tự động (auto):** như nhau: BQL nói thì làm ngay.
 - Tính năng này không gửi gì ra ngoài nhóm điều hành, nên bật sớm cùng "Lịch học các lớp".
 
 ## Có thể sai ở đâu

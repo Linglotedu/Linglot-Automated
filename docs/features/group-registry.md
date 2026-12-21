@@ -62,7 +62,7 @@ Mẫu nằm trong `packs/linglot/templates/group-registry/vi/`.
 
 **Trả lời mã #G.** "#Gn đúng", "#Gn sai", "#Gn là <tên>", "#Gn không phải nhóm riêng"; với bạn rời lớp: "#Gn giữ" hoặc "#Gn đóng"; với nhóm đổi tên sang lớp khác: "#Gn đúng" (chuyển lớp) hoặc "#Gn sai" (giữ). Ở chế độ shadow các câu trả lời không có tác dụng.
 
-**Danh sách lớp.** Lần nhập danh sách đầu tiên của một lớp được áp dụng ngay. Các lần sau, nếu bảng tính khác với danh sách bot đang có, bot gửi phần khác biệt vào nhóm điều hành để duyệt (#A) rồi mới cập nhật. Ở chế độ shadow chỉ mô tả, không cập nhật.
+**Danh sách lớp.** BQL bảo đọc lại danh sách thì Vinh cập nhật ngay và nói ai vào, ai nghỉ; phần dưới đây nói về lần tự đọc hằng ngày. Lần nhập danh sách đầu tiên của một lớp được áp dụng ngay. Các lần sau, nếu bảng tính khác với danh sách bot đang có, bot gửi phần khác biệt vào nhóm điều hành để duyệt (#A) rồi mới cập nhật. Ở chế độ shadow chỉ mô tả, không cập nhật.
 
 ## Chế độ
 

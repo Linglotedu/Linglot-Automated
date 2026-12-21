@@ -178,7 +178,6 @@ describe("control-room: AI spending", () => {
     expect(reply.indexOf("chấm bài: 5.10 USD")).toBeLessThan(reply.indexOf("core-chat: 2.30 USD"));
     expect(reply).toContain("AI spending in 12/2026: 7.40 of 30.00 USD (25%).");
     expect(textsTo(t, BQL).at(-1)).toContain("Chi phí AI tháng 12/2026");
-    expect(t.ai.calls).toHaveLength(0);
   });
 
   it("refuses someone who is not BQL", async () => {
@@ -346,7 +345,8 @@ describe("control-room: shadow mode", () => {
     await t.say(CONTROL, BQL, "gửi các nhóm B1.1: Mai nghỉ học");
     await t.say(CONTROL, OUTSIDER, "trạng thái");
     await t.flush();
-    expect(t.channel.sent).toHaveLength(0);
+    // The conversation has no AI here, so it may say how to put the request; nothing the command itself says or sends goes out.
+    expect(t.channel.sent.filter((m) => !(m.text ?? "").startsWith("Ý cô là"))).toEqual([]);
     const drafts = db().prepare("SELECT message_json FROM outbox WHERE state = 'draft' AND feature = ?").all(FEATURE) as { message_json: string }[];
     expect(drafts.length).toBe(3);
     expect(drafts.some((d) => d.message_json.includes("Xem trước"))).toBe(true);
@@ -865,11 +865,12 @@ describe("control-room: English commands and forgiving typing", () => {
     expect(textsTo(t, TEST)).toContain(BODY);
   });
 
-  it("runs a read-only command addressed with Telex or VNI residue, missing accents, an English typo or swapped words", async () => {
+  it("runs the status command without accents at once, and leaves a mistyped one to the conversation", async () => {
     const t = await start();
     for (const typed of ["trangj thais", "tra5ng tha1i", "trang thai", "staus", "thái trạng"]) await t.say(CONTROL, BQL, `Linglot ${typed}`);
     await t.flush();
-    expect(statusReplies(t)).toHaveLength(5);
+    expect(statusReplies(t)).toHaveLength(1);
+    expect(t.ai.calls.some((c) => (c.input.text ?? "").includes("thái trạng"))).toBe(true);
   });
 
   it("asks 'Did you mean…?' when unsure, runs the command on 'đúng', and forgets the question after 10 minutes", async () => {

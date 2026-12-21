@@ -167,7 +167,7 @@ export function readTimes(folded: string): string[] {
     if (h > 23 || min > 59) continue;
     // "tối" / "chiều" right next to the time ("7h30 tối", "tối 7h30"); "tới" in "tuần tới" folds the same, so only a
     // neighbouring word counts.
-    const next = spoken.slice((m.index ?? 0) + m[0].length).trimStart().split(/\s+/)[0] ?? "";
+    const next = spoken.slice((m.index ?? 0) + m[0].length).trimStart().split(/[^a-z]+/)[0] ?? "";
     const prev = spoken.slice(0, m.index).trimEnd().split(/\s+/).pop() ?? "";
     const evening = m[5] === "pm" || ["toi", "chieu"].includes(next) || ["toi", "chieu"].includes(prev);
     if (evening && h < 12) h += 12;
@@ -640,8 +640,11 @@ export async function matchNames(ctx: Ctx): Promise<number> {
 
 export type ChangeAction = "class.setSlots" | "class.cancelSession" | "class.addBreak" | "class.setStartDate" | "class.setCourse" | "class.setZoomLink" | "class.setSheet";
 
+/** `note`: what the approver should know besides the change itself. */
+export type Described = { title: Bi; lines: Bi[]; note?: Bi };
+
 /** The title and the lines of a change, from the action's own arguments (so the approval shows what will run). */
-export function describeChange(action: ChangeAction, a: Record<string, unknown>): { title: Bi; lines: Bi[] } {
+export function describeChange(action: ChangeAction, a: Record<string, unknown>): Described {
   const cls = String(a.classId);
   switch (action) {
     case "class.setSlots": {
@@ -653,8 +656,8 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
         lines: [
           { vi: `Lịch cũ: ${before.vi}`, en: `Old: ${before.en}` },
           { vi: `Lịch mới: ${after.vi}`, en: `New: ${after.en}` },
-          { vi: "Các buổi từ ngày đó theo lịch cũ được thay bằng buổi theo lịch mới; các buổi trước đó giữ nguyên.", en: "Sessions from that day on follow the new timetable; earlier sessions stay as they are." },
         ],
+        note: { vi: "Các buổi từ ngày đó theo lịch cũ được thay bằng buổi theo lịch mới; các buổi trước đó giữ nguyên.", en: "Sessions from that day on follow the new timetable; earlier sessions stay as they are." },
       };
     }
     case "class.cancelSession": {
@@ -662,10 +665,8 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
       const reason = typeof a.reason === "string" ? a.reason : "";
       return {
         title: { vi: `Hủy buổi học lớp ${cls} ngày ${d.vi}`, en: `Cancel the lesson of class ${cls} on ${d.en}` },
-        lines: [
-          ...(reason !== "" ? [{ vi: `Lý do: ${reason}`, en: `Reason: ${reason}` }] : []),
-          { vi: "Buổi bị hủy không tính vào số buổi của đợt; các buổi khác giữ nguyên giờ.", en: "A cancelled session does not count in the cycle; other sessions keep their times." },
-        ],
+        lines: reason !== "" ? [{ vi: `Lý do: ${reason}`, en: `Reason: ${reason}` }] : [],
+        note: { vi: "Buổi bị hủy không tính vào số buổi của đợt; các buổi khác giữ nguyên giờ.", en: "A cancelled session does not count in the cycle; other sessions keep their times." },
       };
     }
     case "class.addBreak": {
@@ -674,10 +675,8 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
       const reason = typeof a.reason === "string" ? a.reason : "";
       return {
         title: a.from === a.to ? { vi: `Lớp ${cls} nghỉ ${f.vi}`, en: `Class ${cls} is off on ${f.en}` } : { vi: `Lớp ${cls} nghỉ từ ${f.vi} đến ${t.vi}`, en: `Class ${cls} has a break from ${f.en} to ${t.en}` },
-        lines: [
-          ...(reason !== "" ? [{ vi: `Lý do: ${reason}`, en: `Reason: ${reason}` }] : []),
-          { vi: "Các buổi trong đợt nghỉ bị hủy; các buổi khác giữ nguyên.", en: "Sessions in the break are cancelled; all others stay as they are." },
-        ],
+        lines: reason !== "" ? [{ vi: `Lý do: ${reason}`, en: `Reason: ${reason}` }] : [],
+        note: { vi: "Các buổi trong đợt nghỉ bị hủy; các buổi khác giữ nguyên.", en: "Sessions in the break are cancelled; all others stay as they are." },
       };
     }
     case "class.setStartDate": {
@@ -706,13 +705,13 @@ const trimmed = (b: Bi): Bi => ({ vi: b.vi.trim(), en: b.en.trim() });
 /** The preview of a change: for the approval (`ask`) or as the trial-mode reply (`trial`). */
 export function previewOf(templates: { both(name: string, data: Record<string, unknown>): Bi }, action: ChangeAction, a: Record<string, unknown>, how: "ask" | "trial"): Bi {
   const d = describeChange(action, a);
-  return trimmed(templates.both("timetable-preview", { title: d.title, lines: d.lines, ask: how === "ask", trial: how === "trial" }));
+  return trimmed(templates.both("timetable-preview", { title: d.title, lines: [...d.lines, ...(d.note ? [d.note] : [])], ask: how === "ask", trial: how === "trial" }));
 }
 
 /** What a change did, said in the control room and where it was asked. */
 export function tellApplied(ctx: Ctx, actx: ActionCtx, action: ChangeAction, a: Record<string, unknown>, extra: Bi[]): ActionResult {
   const d = describeChange(action, a);
-  const text = trimmed(ctx.templates.both("timetable-applied", { title: d.title, lines: extra }));
+  const text = trimmed(ctx.templates.both("timetable-applied", { title: d.title, lines: actx.approvedBy === undefined ? [...d.lines, ...extra] : extra }));
   const control = ctx.pack.pinned().controlGroupId;
   const r = actx.requester;
   // Done on the person's own word: they hear it from the answer itself, the control group when it was said elsewhere.
