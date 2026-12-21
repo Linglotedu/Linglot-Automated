@@ -2,7 +2,7 @@
 
 *English: [Using Linglot every day](../guides/daily-use.md)*
 
-Hướng dẫn này kể Vinh làm gì ở từng nhóm Zalo, mỗi người gõ gì, và dùng Bảng điều khiển thế nào. Cho Vinh chạy thật với một lớp lần đầu: xem [Cho Vinh chạy thật với một lớp](bat-dau-chay-that.md).
+Hướng dẫn này kể Vinh làm gì ở từng nhóm Zalo, mỗi người gõ gì, và dùng Bảng điều khiển thế nào. Cho Vinh bắt đầu chạy thật: xem [Cho Vinh chạy thật](bat-dau-chay-that.md).
 
 Tài khoản Zalo "Linglot" nói với tên **Vinh**, trợ giảng của trung tâm: xưng "em" với thầy cô và phụ huynh, "thầy" với học sinh. Tên lớp, tên người trong ví dụ đều là tên bịa (lớp B1.9, GV chính cô Lan, trợ giảng cô Mai).
 
@@ -14,8 +14,8 @@ Vinh chỉ làm việc trong năm loại nhóm: **nhóm vận hành** (cô Hà, 
 |---|---|---|
 | Thứ 2, 5h30 | Nhắc cô Hiền lấy điểm web LINGLOT tuần trước | Nhóm vận hành |
 | Thứ 2, 8h | Một tuần trước tuần thi: hỏi thi đúng kế hoạch không; tuần thi: nhắc chuẩn bị đề | Nhóm giáo viên |
-| Thứ 2, 9h | Gửi ảnh bảng thống kê tuần trước kèm lời nhận xét, xin duyệt; nhắc bài còn chưa chấm | Nhóm giáo viên và nhóm vận hành |
-| Thứ 2, 11h | Đăng bảng thống kê đã duyệt, khen bạn làm tốt | Nhóm chính |
+| Thứ 2, 9h | Gửi ảnh bảng thống kê tuần trước kèm lời nhận xét cho thầy cô xem trước; nhắc bài còn chưa chấm | Nhóm giáo viên và nhóm vận hành |
+| Thứ 2, 11h | Đăng bảng thống kê, khen bạn làm tốt | Nhóm chính |
 | Thứ 2, 11h | Nhắn nhẹ nhàng bạn còn thiếu bài tuần trước | Nhóm riêng |
 | Thứ 2 đến thứ 6, 19h30 | Đòi bài của ngày hôm đó, hỏi TAK12 và bài trên web | Nhóm riêng |
 | Thứ 2 đến thứ 5, 21h30 | Hỏi lại bạn chưa báo đã làm TAK12, bài trên web | Nhóm riêng |
@@ -46,11 +46,12 @@ Gõ có dấu hay không dấu, tiếng Việt hay tiếng Anh đều được. 
 | Việc | Cô gõ |
 |---|---|
 | Ai dạy lớp | `Lớp B1.9: GV chính cô Lan, trợ giảng cô Mai` |
-| Thêm các nhóm của lớp | `thêm nhóm lớp B1.9` |
+| Cho Vinh chạy thật | `Vinh bắt đầu đi` (một lớp trước: `Vinh bắt đầu với lớp B1.9 trước`; dừng: `Vinh tạm nghỉ`) |
+| Nhận lại các nhóm của lớp | `thêm nhóm lớp B1.9` (nhóm có tên rõ thì Vinh tự nhận, không cần gõ) |
 | Nhóm giáo viên có tên khác | `nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9` |
-| Cho Vinh đọc nhóm báo vắng | `thêm nhóm GV LINGLOT ONLINE` |
-| Nhà đã được trao đổi về Vinh | `đã trao đổi với nhà Khôi, An lớp B1.9` hoặc `đã trao đổi với cả lớp B1.9` |
-| Thôi nhắn một nhà | `ngừng nhắn nhà Khôi lớp B1.9` |
+| Đổi một buổi học | `B1.9 buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30`, `B1.9 nghỉ thứ 6 tuần này` |
+| Thôi nhắn một nhà | `ngừng nhắn nhà Khôi lớp B1.9` (nhắn lại: `nhắn lại nhà Khôi lớp B1.9`) |
+| Bỏ một việc đang chờ duyệt | `hủy yêu cầu #A1` |
 | Bỏ một nhóm (bạn nghỉ học) | `bỏ nhóm B1.9 Nguyễn An` (lấy lại: `thêm nhóm B1.9 Nguyễn An`) |
 | File lớp | `lớp B1.9 bảng tính <link>` |
 | Đọc lại danh sách lớp ngay | `nhập danh sách B1.9` |
@@ -82,17 +83,17 @@ Cô trả lời `duyệt` để gửi, `sửa: Tối nay lớp học bù lúc 19
 
 **#A** là việc cần duyệt (gửi thông báo, việc giáo viên xin đổi mà ban quản lý quyết…). Ban quản lý tự nói đổi lịch hay file lớp thì Vinh làm luôn, không có mã. Cô gõ `#A1 ok` để làm, `#A1 không` để bỏ; khi trong nhóm chỉ có một việc đang chờ thì `duyệt` hay `không` là đủ. Bấm trả lời đúng tin xem trước rồi gõ `ok` cũng được. Chữ duyệt: ok, oke, yes, đồng ý, duyệt, chuẩn, 👍. Câu như "#A1 ok nhưng đổi giờ" **không** phải duyệt. Sau 24 giờ không ai duyệt, việc đó hết hạn, không có gì được gửi. Vinh báo lại ngay chỗ cô duyệt xem đã làm gì. Khi Vinh hỏi lại trong lúc nói chuyện ("Em gửi lớp B1.9 câu này nhé cô?"), cô chỉ cần "ừ" hoặc thả tim vào câu đó là Vinh làm, không có mã #A nào nữa.
 
-**#G** là nhóm Vinh chưa chắc là của ai. 18h hằng ngày Vinh hỏi trong nhóm vận hành, ví dụ:
+**#G** là nhóm Vinh chưa chắc là của ai. Nhóm có tên rõ mà trong nhóm có thầy cô hay người của trung tâm thì Vinh tự nhận, không hỏi. Những nhóm còn lại (tên không khớp danh sách, hai nhóm trùng nhau, nhóm đổi tên sang lớp hay bạn khác, nhóm không có ai của trung tâm) Vinh hỏi gộp trong một tin lúc 18h, nhiều nhất mỗi tuần một lần, ví dụ:
 
 ```
-#G7 nhóm "B1.9. Minh Khôi" → Phạm Minh Khôi (B1.9)? Trả lời #G7 đúng / #G7 sai / #G7 là <tên>
+- Nhóm “B1.9. Bé Khôi” là của bạn nào lớp B1.9 ạ? (#G7)
 ```
 
-Cô trả lời `#G7 đúng`, `#G7 sai` hoặc `#G7 là Phạm Minh Khôi`. Nhóm chưa có người xác nhận thì Vinh không gửi gì vào đó. Xem lại các nhóm đang chờ: `nhóm chưa khớp`.
+Cô trả lời bằng một câu, ví dụ "nhóm Bé Khôi là của bạn Phạm Minh Khôi lớp B1.9", hoặc `#G7 là Phạm Minh Khôi`, `#G7 đúng`, `#G7 sai`. Trong lúc chờ Vinh không gửi gì vào nhóm đó. Xem lại các nhóm đang chờ: `nhóm chưa khớp`.
 
 ### Tin buổi sáng
 
-7h30 hằng ngày Vinh gửi một tin vào nhóm vận hành: máy và Zalo có chạy bình thường không, hôm qua gửi bao nhiêu tin, bao nhiêu bản nháp theo từng tính năng, nhóm chưa có người xác nhận, cảnh báo, lớp nào hôm nay có buổi học, việc thầy cô làm muộn hôm qua, việc bị bỏ qua khi máy tắt, lớp chưa có nhóm giáo viên. Dòng "Nghiêm trọng:" là sự cố lớn đã báo Tri; nếu Tri chưa nhắn gì thì cô báo Tri.
+7h30 hằng ngày Vinh gửi một tin vào nhóm vận hành: máy và Zalo có chạy bình thường không, hôm qua gửi bao nhiêu tin, bao nhiêu bản nháp theo từng tính năng, nhóm chưa rõ là của ai, cảnh báo, lớp nào hôm nay có buổi học, việc thầy cô làm muộn hôm qua, việc bị bỏ qua khi máy tắt, lớp chưa có nhóm giáo viên. Dòng "Nghiêm trọng:" là sự cố lớn đã báo Tri; nếu Tri chưa nhắn gì thì cô báo Tri.
 
 ### Kết quả K12 và web LINGLOT
 
@@ -123,9 +124,11 @@ Thầy cô thả tim hay trả lời là Vinh biết đã đọc. Sau 1 giờ kh
 
 ### Kế hoạch tuần trong file lớp
 
-File lớp là sự thật: Vinh đọc tab KẾ HOẠCH mười phút một lần để biết ngày giờ học, buổi số mấy, ngày thi và ngày nào nộp bài gì. Thầy cô sửa file thì Vinh làm theo bản mới; bài không ghi trong file thì Vinh không đòi.
+Vinh đọc tab KẾ HOẠCH mười phút một lần để biết ngày giờ học, buổi số mấy, ngày thi và ngày nào nộp bài gì. Thầy cô sửa file thì Vinh làm theo bản mới; bài không ghi trong file thì Vinh không đòi.
 
-8h Chủ nhật Vinh chép kế hoạch tuần mới vào tab VINH (số tuần, số buổi cộng 1, ngày thật), rồi nhắn nhóm giáo viên kèm link: thầy cô xem, sửa và tự đăng lên nhóm chính trước 13h30. Vinh không tự đăng kế hoạch. Thấy chỗ nào trong file có vẻ sai (ngày, số buổi, buổi học không có giờ), Vinh hỏi một lần, gom vào một tin, và không bao giờ sửa ô của thầy cô.
+Đổi lịch thì chỉ cần nói với Vinh, không phải vào file: "B1.9 buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30", "B1.9 nghỉ thứ 6 tuần này". Ban quản lý nói được mọi thay đổi; giáo viên của lớp hủy hay dời được từng buổi của lớp mình. Vinh đổi ngay, tự sửa đúng ô của buổi đó trong tab KẾ HOẠCH rồi báo lại. Khi Vinh còn soạn nháp, lịch mới vẫn có hiệu lực, còn file thì sửa sau khi Vinh bắt đầu. Sau đó ai sửa ô ấy trong file thì Vinh theo file.
+
+8h Chủ nhật Vinh chép kế hoạch tuần mới xuống dưới tuần cũ trong tab KẾ HOẠCH (số tuần, số buổi cộng 1, ngày thật), rồi nhắn nhóm giáo viên kèm link: thầy cô xem, sửa và tự đăng lên nhóm chính trước 13h30. Vinh không tự đăng kế hoạch. Thấy chỗ nào trong file có vẻ sai (ngày, số buổi, buổi học không có giờ), Vinh hỏi một lần, gom vào một tin. Ô thầy cô đã gõ thì Vinh không đè lên, trừ đúng ô của buổi học vừa được bảo đổi. Vinh không động vào tab THỬ NGHIỆM TRỢ GIẢNG.
 
 ### Bài Workbook đã chấm
 
@@ -135,11 +138,10 @@ File lớp là sự thật: Vinh đọc tab KẾ HOẠCH mười phút một l�
 - **Chưa có đáp án**: Vinh hỏi ngay trong nhóm. Thầy cô gửi ảnh trang đáp án vào nhóm; Vinh đọc lại thành danh sách, đúng thì trả lời `duyệt`.
 - **Không có đáp án**: nhắn `không có đáp án` hoặc `em tự chấm đi`. Vinh tự giải rồi chấm, nói rõ là tự giải, câu nào không chắc thì để dấu ?. Sau này gửi đáp án thật thì Vinh chấm lại.
 - **Nhờ chấm ngay một bài**: gửi ảnh hoặc PDF (tối đa 10 trang) rồi nhắn `Vinh chấm bài này`. Vinh gửi lại ảnh có bút đỏ ngay tại đó, không ghi điểm. Dùng được trong nhóm giáo viên, nhóm vận hành, nhóm thử nghiệm và tin nhắn riêng.
-- Trình độ chưa qua bộ chấm thử thì bài chấm chỉ là nháp, thầy cô không nhận gì.
 
 ### Bảng thống kê thứ 2
 
-9h thứ 2 Vinh gửi ảnh bảng thống kê tuần trước kèm lời nhận xét vào nhóm giáo viên và nhóm vận hành. Một người trả lời `duyệt` là đủ; 11h Vinh đăng lên nhóm chính. Sai chỗ nào thì gõ `sửa Workbook của An thành 8,6` (hoặc sửa thẳng trong file), Vinh làm lại bảng. Duyệt sau 11h thì Vinh đăng ngay, tới 22h thứ 2.
+9h thứ 2 Vinh gửi ảnh bảng thống kê tuần trước kèm lời nhận xét vào nhóm giáo viên và nhóm vận hành để mọi người xem trước. 11h Vinh đăng lên nhóm chính, không cần ai duyệt. Chưa muốn đăng thì trả lời `không`. Sai chỗ nào thì gõ `sửa Workbook của An thành 8,6` (hoặc sửa thẳng trong file), Vinh làm lại bảng. Đủ điểm sau 11h thì Vinh gửi bảng và đăng nửa giờ sau, muộn nhất 22h thứ 2; trả lời `duyệt` thì đăng ngay.
 
 ### Thi, kèm bù, học sinh ốm
 
@@ -154,13 +156,13 @@ Vinh đọc mọi tin trong nhóm chính (link Zoom, báo cáo buổi học, k�
 
 1. **30 phút trước mỗi buổi học**: "Các em nhớ lịch học hôm nay nhé!"
 2. **Thứ 6, 20h30**: ảnh bảng thống kê tạm thời, ví dụ "Thống kê bài tập tạm thời lớp B1.9, tuần 21/12 - 27/12. Ô trống là chưa có kết quả." Lời đăng kèm ảnh không nêu tên ai.
-3. **Thứ 2, 11h**: ảnh bảng thống kê tuần trước đã được duyệt, kèm lời khen đúng số liệu, ví dụ "Khen các bạn làm tốt nhất tuần: Phạm Minh Khôi (Workbook 9,5; TAK12 Rất tốt)." Lời đăng không chê, không nhắc tên bạn còn thiếu.
+3. **Thứ 2, 11h**: ảnh bảng thống kê tuần trước, kèm lời khen đúng số liệu, ví dụ "Khen các bạn làm tốt nhất tuần: Phạm Minh Khôi (Workbook 9,5; TAK12 Rất tốt)." Lời đăng không chê, không nhắc tên bạn còn thiếu.
 
 Mọi tin khác vào nhóm chính phải được duyệt trong nhóm vận hành trước. Trong nhóm chính Vinh không trả lời ai.
 
 ## Nhóm riêng của từng bạn
 
-Vinh chỉ nói trong nhóm riêng của một nhà **sau khi cô báo nhà đó đã được trao đổi** (`đã trao đổi với nhà Khôi lớp B1.9`). Trong nhóm riêng Vinh chỉ nói về đúng bạn của nhóm đó.
+Nhóm riêng của mỗi nhà bật sẵn từ khi Vinh bắt đầu chạy. Nhà nào không muốn thì `ngừng nhắn nhà Khôi lớp B1.9`, từ đó Vinh không nhắn gì vào nhóm ấy tới khi cô bảo `nhắn lại nhà Khôi lớp B1.9`. Trong nhóm riêng Vinh chỉ nói về đúng bạn của nhóm đó.
 
 ### Phụ huynh và học sinh thấy gì
 
@@ -184,7 +186,7 @@ Bạn nào đã nộp loại bài nào thì Vinh thôi nhắc loại đó. Bạn
 
 ## Nhóm GV LINGLOT ONLINE
 
-Vinh chỉ **đọc** nhóm này, không bao giờ nhắn vào (cô cho phép đọc bằng `thêm nhóm GV LINGLOT ONLINE`). Khi thầy cô báo điểm danh, ví dụ `B1.9 vắng Khôi ạ` hay `An vào muộn ạ`, Vinh nhắn ngay vào nhóm riêng của bạn đó kèm link học hôm nay (chỉ nhà đã được trao đổi).
+Vinh chỉ **đọc** nhóm này, không bao giờ nhắn vào. Khi thầy cô báo điểm danh, ví dụ `B1.9 vắng Khôi ạ` hay `An vào muộn ạ`, Vinh nhắn ngay vào nhóm riêng của bạn đó kèm link học hôm nay (trừ nhà cô đã bảo ngừng nhắn).
 
 - Bạn vắng có phép, hay thầy cô báo "vào rồi": Vinh không nhắn, hoặc thôi chờ.
 - Bạn hay gia đình trả lời lý do, hoặc 10 phút không ai trả lời: Vinh báo nhóm giáo viên một lần.
@@ -208,15 +210,17 @@ Bấm đúp biểu tượng **Bảng điều khiển Linglot** trên màn hình 
 
 ### Trang Trạng thái
 
-Dòng chữ đậm trên cùng tóm tắt ("Mọi thứ đang chạy tốt.", "Có 1 việc cần xử lý."). Phần **Cần xử lý** chỉ hiện khi có việc, mỗi việc có dòng "Việc cần làm: …" và nút mở đúng trang. Phần **Đang chờ** nêu mã #A chưa ai duyệt và đợt gửi đang chạy. Phần **Dừng toàn bộ Vinh** có nút **Dừng gửi** (và **Cho Vinh gửi lại** khi đang dừng). Cuối trang là các nhóm chưa có người xác nhận.
+Dòng chữ đậm trên cùng tóm tắt ("Mọi thứ đang chạy tốt.", "Có 1 việc cần xử lý."). Phần **Cần xử lý** chỉ hiện khi có việc, mỗi việc có dòng "Việc cần làm: …" và nút mở đúng trang. Phần **Đang chờ** nêu mã #A chưa ai duyệt và đợt gửi đang chạy. Phần **Dừng toàn bộ Vinh** có nút **Dừng gửi** (và **Cho Vinh gửi lại** khi đang dừng). Dòng **Google** nói khóa có chạy không và địa chỉ e-mail để chia sẻ file lớp. Cuối trang là các nhóm Vinh chưa rõ.
 
 ![Trang Trạng thái: việc cần xử lý ở trên, việc đang chạy tốt ở dưới](../images/dashboard-status.png)
 
 ### Trang Tính năng và bản nháp
 
-Mỗi tính năng một khung, có bốn nút mức: **tắt** (không làm gì), **nháp** (tin tự gửi chỉ là bản nháp để xem), **cần duyệt** (ban quản lý duyệt rồi mới gửi), **tự động** (tự làm, tự gửi). Chọn **tự động** thì trang hỏi lại một lần. Bot không bao giờ tự đổi mức.
+Trên cùng là khung **Cho Vinh bắt đầu**: nút **Bắt đầu** bật mọi tính năng cùng lúc (ghi mã lớp nếu chỉ muốn vài lớp trước), trang nêu việc sẽ chạy và số nhóm rồi hỏi lại một lần. Nút **Tạm nghỉ** đưa mọi thứ về soạn nháp.
 
-Dưới mỗi khung có dòng "… bản nháp (hiện 5 mới nhất)": bấm vào để đọc những gì Vinh *sẽ* gửi nếu ở mức tự động. Tính năng gửi cho gia đình hay thầy cô bắt đầu ở **nháp** (tính năng chỉ nhắn ban quản lý bắt đầu ở **tự động**); đọc nháp vài ngày, đúng thì mới bật. Thứ tự bật: xem [Cho Vinh chạy thật với một lớp](bat-dau-chay-that.md).
+Bên dưới, mỗi tính năng một khung, có bốn nút mức: **tắt** (không làm gì), **nháp** (tin tự gửi chỉ là bản nháp để xem), **cần duyệt** (ban quản lý duyệt rồi mới gửi), **tự động** (tự làm, tự gửi). Chọn **tự động** thì trang hỏi lại một lần. Bot không bao giờ tự đổi mức.
+
+Dưới mỗi khung có dòng "… bản nháp (hiện 5 mới nhất)": bấm vào để đọc những gì Vinh *sẽ* gửi nếu ở mức tự động. Tính năng gửi cho gia đình hay thầy cô bắt đầu ở **nháp** (tính năng chỉ nhắn ban quản lý bắt đầu ở **tự động**). Xem [Cho Vinh chạy thật](bat-dau-chay-that.md).
 
 ![Trang Tính năng](../images/dashboard-features.png)
 
@@ -235,7 +239,7 @@ Dưới mỗi khung có dòng "… bản nháp (hiện 5 mới nhất)": bấm v
 
 - **Dừng mọi tin ngay**: nút **Dừng gửi** ở trang Trạng thái, hoặc gõ `dừng gửi` trong nhóm vận hành. Vinh chỉ còn nhắn nhóm vận hành và nhắn riêng thầy cô, ban quản lý; đợt gửi hàng loạt bị hủy, tin khác đang chờ được giữ lại. Gửi lại: **Cho Vinh gửi lại**, hoặc `tiếp tục gửi` rồi duyệt mã #A.
 - **Một tính năng**: trang Tính năng, bấm **tắt**. Tin đã gửi không thu hồi được; dữ liệu vẫn giữ.
-- **Một nhà**: `ngừng nhắn nhà Khôi lớp B1.9`. **Một nhóm**: `bỏ nhóm B1.9 Nguyễn An`.
+- **Mọi việc tự động**: `Vinh tạm nghỉ`, Vinh quay về soạn nháp. **Một nhà**: `ngừng nhắn nhà Khôi lớp B1.9`. **Một nhóm**: `bỏ nhóm B1.9 Nguyễn An`.
 
 ## Khi có gì lạ
 

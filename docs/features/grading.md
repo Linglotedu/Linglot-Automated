@@ -74,7 +74,7 @@ tính là đáp án thầy cô đã duyệt, và dùng lại cho các bạn khá
 - Đáp án giải khi chấm giúp trong chat không bao giờ dùng để chấm bài học sinh nộp.
 - Thầy cô gửi đáp án thật sau đó: đáp án thật thay bản tự giải, bài chưa chuyển được chấm lại (có câu mới thì đọc lại ảnh). Bài thầy cô
   đã sửa tay thì giữ nguyên.
-- Bộ chấm thử, nhóm giáo viên xem trước, không gửi gia đình: giữ nguyên như bài có đáp án.
+- Nhóm giáo viên xem trước, không gửi gia đình: giữ nguyên như bài có đáp án.
 
 ## Chấm ngay trong chat (`grading.here`)
 
@@ -83,7 +83,7 @@ riêng rồi nói "chấm bài này", "chấm rồi trả ảnh về đây". Vin
 nhận ra đúng trang của sách, không có thì tự giải, rồi gửi lại **ngay chỗ đó** ảnh có bút đỏ kèm một câu (điểm, câu sai, có đáp án hay
 không). Quá khoảng 15 giây Vinh nói trước "Em chấm liền, chờ em một chút nhé."
 
-- Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào, không qua ngưỡng chấm thử, chạy cả khi tính năng ở chế độ nháp.
+- Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào, chạy cả khi tính năng ở chế độ nháp.
 - Bài còn trống: Vinh nói là trống và hỏi có cần giải không. "Giải giúp cô bài này" thì Vinh gửi đáp án tự giải.
 - Phụ huynh, học sinh, người lạ không dùng được.
 - Đáp án đã lưu chỉ được dùng khi trang có in số, khớp ít nhất 80 % số câu, và biết sách (tên in trên trang, hoặc lớp của nhóm đang nói).
@@ -132,11 +132,10 @@ Các mẫu ở `packs/linglot/templates/grading/vi/` và `en/`. Tin cho thầy c
 
 Không có. Bài đã chấm chỉ vào nhóm giáo viên; thầy cô xem rồi mới chuyển cho em, đó là lần kiểm tra của người.
 
-## Độ chính xác, chấm thử theo trình độ
+## Độ chính xác
 
-Trình độ (A2, B1, B2, C1, IELTS) nào chưa qua **bộ chấm thử** thì bài chỉ là bản nháp trong máy: không gửi thầy cô, không hỏi em, không
-ghi điểm, dù tính năng đang bật. Thầy cô vẫn chấm như trước. Bài chấm trong lúc đó không gửi lại sau này. Ngưỡng: khớp ít nhất **98 %**
-số câu trên ít nhất **30 trang** (`gate`).
+Không có ngưỡng nào giữ bài lại: trình độ nào cũng chấm và gửi nhóm giáo viên, thầy cô xem rồi mới chuyển cho em. Vinh vẫn đo và báo độ
+chính xác (`grading.accuracy`, tin buổi sáng thứ 2): thầy cô giữ nguyên bao nhiêu phần trăm số câu, và kết quả **bộ chấm thử** nếu đã chạy.
 
 Chạy trên máy PC, tốn phí AI, dữ liệu không bao giờ vào kho mã: `node apps/bot/dist/main.js grading-eval --folder <thư mục>`. Mỗi trang một
 thư mục: một ảnh **sạch, chưa có bút đỏ** (hoặc PDF, trang đầu) và `truth.json` ghi cách thầy cô đã chấm:
@@ -155,7 +154,7 @@ thư mục: một ảnh **sạch, chưa có bút đỏ** (hoặc PDF, trang đ�
 ```
 
 `verdict`: `right`, `wrong` hoặc `excluded` (không tính). `open`: câu mở. Câu Vinh đọc chưa chắc không tính vào tỉ lệ. Kết quả in ra, ví dụ:
-`B2: 32 trang / pages; câu khớp / items agreed 315/320 (98.4 %); ĐẠT / PASSED`.
+`B2: 32 trang / pages; câu khớp / items agreed 315/320 (98.4 %)`.
 
 Khi chạy thật, mỗi câu thầy cô sửa khác Vinh được ghi lại; `grading.accuracy` và tin buổi sáng thứ 2 nói thầy cô giữ nguyên bao nhiêu phần
 trăm số câu trong 4 tuần.
@@ -199,4 +198,3 @@ Phạm vi `grading` (mặc định trong `packs/linglot/config/defaults.yaml`):
 | `strictSpelling` | true | Chấm đúng chính tả tuyệt đối |
 | `commentVoice` | persona | Nhận xét giọng Vinh ("thầy") hay giáo viên lớp (`teacher`) |
 | `maxPdfPages` | 10 | Số trang tối đa của một PDF |
-| `gate` | 0.98, 30 trang | Ngưỡng bộ chấm thử |

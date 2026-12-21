@@ -2,9 +2,9 @@
 
 ## Mục đích
 
-**Từ 21/12/2026 (BS-1 §4, §14):** Vinh chỉ trả lời gia đình trong nhóm riêng (hoặc nhóm 1-1) mà cô đã báo "đã trao đổi với nhà …"; không trả lời trong nhóm chính nữa, kể cả khi được gắn thẻ. Người chưa rõ là ai trong nhóm riêng không được nghe gì về học sinh.
+**Từ 21/12/2026 (BS-1 §4, §14):** Vinh trả lời gia đình trong nhóm riêng (hoặc nhóm 1-1) của nhà đó, bật sẵn; nhà nào cô bảo "ngừng nhắn nhà …" thì thôi. Không trả lời trong nhóm chính, kể cả khi được gắn thẻ. Khi tính năng này còn ở "nháp" (chưa "Vinh bắt đầu đi") thì câu trả lời chỉ là bản nháp. Người chưa rõ là ai trong nhóm riêng không được nghe gì về học sinh.
 
-English: families are answered only in their own private group, once the management said they were told; never in a class's main group.
+English: families are answered only in their own private group, on from the start unless the management switched that family off; while this feature drafts, so do the answers; never in a class's main group.
 
 Phụ huynh và học viên hỏi Vinh những điều trung tâm đã có sẵn dữ liệu: con đã nộp, còn thiếu bài gì; lịch học sắp tới;
 kế hoạch tuần; cách nộp bài, file sách; điểm trong thống kê tuần. Vinh trả lời từ dữ liệu, theo giọng của người đọc, và

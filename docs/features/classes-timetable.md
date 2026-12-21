@@ -4,7 +4,11 @@
 
 **Ai dạy lớp nào (BS-1 §3).** Cô Hiền hoặc cô Hà nhắn trong nhóm điều hành "Lớp B1.7: GV chính cô Lan, trợ giảng cô Mai" (hoặc chỉ một vế). Vinh ghi ngay, không hỏi mã, và đọc lại kèm tên Zalo của người được ghi: "Dạ em ghi lớp B1.7: GV chính là cô Lan (Zalo “Gv - Lan”); trợ giảng là cô Mai (Zalo “Gv - Mai”) ạ." Nhắn lại thì thay người. Tên được tìm trong nhóm "GV <lớp>", nhóm giáo viên chung và nhóm điều hành; trùng tên thì Vinh hỏi, không đoán. Chưa ai trên Zalo có tên đó thì Vinh giữ tên như đã nói, mỗi giờ (7h đến 22h) tìm lại, khi người đó vào nhóm giáo viên thì tự ghi và báo nhóm điều hành.
 
-Mỗi khóa mặc định **24 buổi** (trước là 26); lớp đã nhập giữ số của mình. `ownTab` ("VINH"): tab riêng của Vinh trong file lớp, tự tạo khi cần; `writePeopleTabs` (tắt, đặt theo lớp): cho Vinh ghi vào tab của giáo viên. Tab "THỬ NGHIỆM TRỢ GIẢNG" không bao giờ đọc hay ghi.
+Mỗi khóa mặc định **24 buổi** (trước là 26); lớp đã nhập giữ số của mình. `ownTab` ("VINH"): tab riêng của Vinh trong file lớp, tự tạo khi cần; `writePeopleTabs` (bật sẵn, tắt được theo lớp): cho Vinh ghi vào tab của giáo viên, không đè lên ô người ta đã gõ.
+
+**Đổi lịch trong chat và file lớp.** Điều vừa nói trong chat luôn thắng, kể cả khi tuần đó đã có trong file: Vinh đổi ngay trong lịch của mình rồi tự sửa đúng ô của những buổi đó trong tab KẾ HOẠCH (ô thầy cô đã gõ cũng sửa, vì vừa được bảo đổi, và báo nhóm giáo viên), và nói đã sửa ô nào. Không ai phải vào file sửa. Sau đó có người sửa ô ấy thì theo file. Khi tính năng còn ở "nháp" (chưa bắt đầu, hoặc đang tạm nghỉ, hoặc lớp chưa được mở) thì lịch mới vẫn có hiệu lực, còn file để yên; Vinh nói rõ là chưa sửa file, và sửa khi được cho bắt đầu, nếu ô vẫn như lúc trước. Tính năng "tắt" thì không ghi, sau này cũng không ghi bù.
+
+ Tab "THỬ NGHIỆM TRỢ GIẢNG" không bao giờ đọc hay ghi.
 
 Bot giữ lịch học của từng lớp: giờ học trong tuần, ngày bắt đầu, buổi nghỉ, đợt nghỉ, GV, TA, link phòng học và bảng
 tính của lớp. Từ lịch đó, mỗi đêm bot lập sẵn các buổi học của 14 ngày tới (đánh số buổi trong đợt 26 buổi, không tính
@@ -14,7 +18,7 @@ các buổi này, nên một buổi đã hủy hay đã đổi giờ không bao 
 ## Ai dùng
 
 - Ban quản lý (BQL) và quản trị viên gõ lệnh đổi lịch trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho bot.
-- GV của một lớp được đổi link phòng học của chính lớp mình (vẫn cần BQL duyệt).
+- GV của một lớp hủy hay dời được từng buổi của lớp mình, không cần duyệt; đổi link phòng học của lớp mình thì cần BQL duyệt.
 - Người khác gõ các lệnh này nhận một câu từ chối lịch sự, nói ai làm được.
 - BQL và quản trị viên nói là đủ: Vinh làm ngay, nói đã làm gì và cách đổi lại, không hỏi thêm ai. Link phòng học do GV
   đổi thì vẫn chờ BQL duyệt (mã #A).
@@ -41,7 +45,8 @@ Không phân biệt hoa thường, có dấu hay không dấu. Ngày giờ theo 
 | Việc | Tiếng Việt | Tiếng Anh | Ai gõ |
 |---|---|---|---|
 | Đổi lịch học | "B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau" | "B1.7 moves to Tue, Thu at 19:30 from next week" | BQL, admin |
-| Hủy một buổi | "B1.7 nghỉ thứ 5 tuần này" (thêm "vì GV ốm") | "B1.7 no class this Thursday" | BQL, admin |
+| Hủy một buổi | "B1.7 nghỉ thứ 5 tuần này" (thêm "vì GV ốm") | "B1.7 no class this Thursday" | BQL, admin, GV của lớp |
+| Dời một buổi | "B1.7 buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30" | "B1.7 the Tuesday lesson moves to Wednesday at 19:30" | BQL, admin, GV của lớp |
 | Đợt nghỉ | "lớp B2.2 nghỉ từ 24/12 đến 31/12" | "B2.2 break from 24/12 to 31/12" | BQL, admin |
 | Ngày bắt đầu | "lớp B2.2 bắt đầu từ 4/1" (thêm "buổi 5" nếu lớp đang ở buổi 5 của đợt) | "B2.2 starts on 4/1" | BQL, admin |
 | Số buổi một khóa | "IE8 có 28 buổi" | "IE8 has 28 sessions" | BQL, admin |
@@ -66,7 +71,7 @@ Không phân biệt hoa thường, có dấu hay không dấu. Ngày giờ theo 
 - **Số buổi mỗi khóa** là của từng lớp: "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi". Lớp không ghi thì dùng cài đặt
   `cycleLength` (mặc định 26, Điều 8; trung tâm cho biết khóa học 20 buổi, câu hỏi Q-8 còn chờ cô Hà).
 - **Nói tự nhiên với Vinh.** "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé" (việc `class.request`, chỉ BQL, admin, và GV
-  cho link phòng học của lớp mình): Vinh hiểu ngày giờ bằng lời ("mai", "thứ 3 tuần sau", "8 rưỡi tối"),
+  cho từng buổi học và link phòng học của lớp mình): Vinh hiểu ngày giờ bằng lời ("mai", "thứ 3 tuần sau", "8 rưỡi tối"),
   làm ngay và nói lại. Một câu nói nhiều điều (lịch, người dạy, số buổi) thì làm hết, trả lời một lần. "lớp B1.7 học mấy giờ" (`class.show`, chỉ đọc) được trả lời ngay. Câu hỏi (có "?", "mấy
   giờ", "khi nào", "when"…) không bao giờ được hiểu là yêu cầu đổi lịch.
 - **Gõ sai.** "Xem lịch" chạy luôn khi bot đoán chắc (chỉ để xem). Các lệnh đổi lịch không bao giờ chạy khi đoán: bot
@@ -110,11 +115,10 @@ theo cài đặt `commands.approvalHours` (mặc định 24 giờ). Trả lời 
 
 ## Chế độ
 
-- **Nháp (shadow, mặc định):** trả lời bản xem trước với "(Chế độ thử)", không xin duyệt, không đổi gì. Việc lập buổi
-  học mỗi đêm vẫn chạy (chỉ là dữ liệu nội bộ).
+- **Nháp (shadow, mặc định):** vẫn ghi thật điều được dặn (lịch, giáo viên, link) và lập buổi học mỗi đêm; chỉ không ghi vào file
+  lớp và không nhắn nhóm giáo viên.
 - **Cần duyệt (confirm) và Tự động (auto):** như nhau: BQL nói thì làm ngay, GV xin thì chờ BQL duyệt.
-- Tính năng này không gửi gì ra ngoài nhóm điều hành, nên là tính năng nên bật đầu tiên của Giai đoạn 1: các lớp phải
-  có lịch trước khi các tính năng nhắc việc chạy được.
+- Bật cùng mọi tính năng khác bằng "Vinh bắt đầu đi".
 
 ## Có thể sai ở đâu
 

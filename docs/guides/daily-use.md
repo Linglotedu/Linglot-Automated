@@ -2,7 +2,7 @@
 
 *Tiếng Việt: [Dùng Linglot hằng ngày](../huong-dan/su-dung.md)*
 
-This guide tells what Vinh does in each Zalo group, what each person types, and how to use the dashboard. To let Vinh run for real with a class for the first time, see [Going live with one class](going-live.md).
+This guide tells what Vinh does in each Zalo group, what each person types, and how to use the dashboard. To let Vinh run for real for the first time, see [Going live](going-live.md).
 
 The Zalo account "Linglot" speaks as **Vinh**, the centre's teaching assistant: "em" to teachers and parents, "thầy" to students. Class and people's names in the examples are invented (class B1.9, main teacher cô Lan, assistant cô Mai). Commands are shown as typed in Vietnamese; the English form works too.
 
@@ -14,8 +14,8 @@ Vinh works in five kinds of group only: the **operations group** (cô Hà, cô H
 |---|---|---|
 | Monday 05:30 | Asks cô Hiền for last week's LINGLOT web marks | Operations group |
 | Monday 08:00 | A week before an exam week: asks whether the exam stays as planned; in the exam week: reminds the teachers to prepare the paper | Teacher group |
-| Monday 09:00 | Sends the picture of last week's table with its comment for approval; asks about unmarked work | Teacher group and operations group |
-| Monday 11:00 | Posts the approved table, praises the best | Main group |
+| Monday 09:00 | Sends the picture of last week's table with its comment for everybody to look at; asks about unmarked work | Teacher group and operations group |
+| Monday 11:00 | Posts the table, praises the best | Main group |
 | Monday 11:00 | A gentle note to each student still missing last week's work | Private groups |
 | Monday to Friday 19:30 | Asks for the day's homework, asks about TAK12 and web work | Private groups |
 | Monday to Thursday 21:30 | Asks again those who have not said TAK12 or web work is done | Private groups |
@@ -46,11 +46,12 @@ With or without accents, in Vietnamese or English. If you forget a command, just
 | Task | Type |
 |---|---|
 | Who teaches a class | `Lớp B1.9: GV chính cô Lan, trợ giảng cô Mai` |
-| Add a class's groups | `thêm nhóm lớp B1.9` (`add the groups of B1.9`) |
+| Start Vinh for real | `Vinh bắt đầu đi` (`Vinh start`; one class first: `start with B1.9`; stop: `Vinh tạm nghỉ`) |
+| Take in a class's groups again | `thêm nhóm lớp B1.9` (`add the groups of B1.9`; groups with a plain name need no command) |
 | A teacher group with another name | `nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9` |
-| Let Vinh read the attendance group | `thêm nhóm GV LINGLOT ONLINE` |
-| Families told about Vinh | `đã trao đổi với nhà Khôi, An lớp B1.9` or `đã trao đổi với cả lớp B1.9` |
-| Stop writing to one family | `ngừng nhắn nhà Khôi lớp B1.9` |
+| Change one lesson | `B1.9 buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30` (moved), `B1.9 nghỉ thứ 6 tuần này` (off) |
+| Stop writing to one family | `ngừng nhắn nhà Khôi lớp B1.9` (again: `nhắn lại nhà Khôi lớp B1.9`) |
+| Drop something waiting for approval | `hủy yêu cầu #A1` (`cancel request #A1`) |
 | Remove a group (student left) | `bỏ nhóm B1.9 Nguyễn An` (back: `thêm nhóm B1.9 Nguyễn An`) |
 | The class file | `lớp B1.9 bảng tính <link>` |
 | Read the class list now | `nhập danh sách B1.9` |
@@ -82,17 +83,17 @@ Answer `duyệt` to send it, `sửa: Tối nay lớp học bù lúc 19h30 nhé.`
 
 **#A** is something to approve (an announcement, a change a teacher asks for that the management decides…). When the management itself changes a timetable or a class file, Vinh does it at once, with no code. Type `#A1 ok` to do it, `#A1 không` to drop it; when only one thing waits in the group, `duyệt` or `không` is enough. Replying to the preview itself with `ok` also works. Approval words: ok, oke, yes, đồng ý, duyệt, chuẩn, 👍. A line like "#A1 ok nhưng đổi giờ" is **not** an approval. After 24 hours without an answer it expires and nothing is sent. Vinh says what he did right where you approved. When Vinh asks back while you talk ("Shall I send this to B1.9?"), "ừ" or a heart on that message is enough: he does it, with no #A code after it.
 
-**#G** is a group Vinh is not sure about. Every day at 18:00 he asks in the operations group, for example:
+**#G** is a group Vinh is not sure about. A group with a plain name and a teacher or somebody of the centre in it he recognises by himself, with no question. The rest (a name that matches nobody on the list, two groups for the same thing, a group renamed to another class or child, a group with nobody of the centre in it) he asks about in one message at 18:00, at most once a week, for example:
 
 ```
-#G7 nhóm "B1.9. Minh Khôi" → Phạm Minh Khôi (B1.9)? Trả lời #G7 đúng / #G7 sai / #G7 là <tên>
+- Nhóm “B1.9. Bé Khôi” là của bạn nào lớp B1.9 ạ? (#G7)
 ```
 
-Answer `#G7 đúng` (correct), `#G7 sai` (wrong) or `#G7 là Phạm Minh Khôi`. A group nobody confirmed gets nothing from Vinh. To see the groups still waiting: `nhóm chưa khớp`.
+Answer in one sentence, such as "nhóm Bé Khôi là của bạn Phạm Minh Khôi lớp B1.9", or `#G7 là Phạm Minh Khôi`, `#G7 đúng` (correct), `#G7 sai` (wrong). Meanwhile he sends nothing to that group. To see the groups still waiting: `nhóm chưa khớp`.
 
 ### The morning message
 
-Every day at 07:30 Vinh posts one message in the operations group: whether the machine and Zalo run normally, how many messages went yesterday, drafts per feature, groups nobody confirmed, alerts, which classes have a lesson today, steps teachers did late yesterday, steps skipped while the machine was off, classes without a teacher group. A line starting "Nghiêm trọng:" is a serious problem already sent to Tri; if Tri has not written, tell him.
+Every day at 07:30 Vinh posts one message in the operations group: whether the machine and Zalo run normally, how many messages went yesterday, drafts per feature, groups he is not sure about, alerts, which classes have a lesson today, steps teachers did late yesterday, steps skipped while the machine was off, classes without a teacher group. A line starting "Nghiêm trọng:" is a serious problem already sent to Tri; if Tri has not written, tell him.
 
 ### K12 and LINGLOT web results
 
@@ -123,9 +124,11 @@ A heart or a reply tells Vinh the message was seen. After 1 hour without either 
 
 ### The weekly plan in the class file
 
-The class file is the truth: every ten minutes Vinh reads the KẾ HOẠCH tab for the lesson days and hours, the session numbers, the exam days and what is due when. When teachers change the file, Vinh follows the new version; work not written there is not asked for.
+Every ten minutes Vinh reads the KẾ HOẠCH tab for the lesson days and hours, the session numbers, the exam days and what is due when. When teachers change the file, Vinh follows the new version; work not written there is not asked for.
 
-On Sunday at 08:00 Vinh copies the new week's plan into the VINH tab (week and session numbers one higher, real dates) and tells the teacher group, with the link: look, change it and post it in the main group yourselves before 13:30. Vinh never posts the plan. Anything in the file that looks wrong (a date, a session number, a lesson without an hour) is asked once, in one message, and he never changes a teacher's cell.
+To change a lesson, just tell Vinh; nobody has to open the file: "B1.9 buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30" (Tuesday's lesson moves to Wednesday 19:30), "B1.9 nghỉ thứ 6 tuần này" (no lesson this Friday). The management may change anything; a class's teacher may call off or move a single lesson of that class. Vinh changes it at once, corrects that lesson's own cell in the KẾ HOẠCH tab and says so. While he only drafts, the new time already counts and the file is corrected once he is started. Whoever changes that cell in the file afterwards is followed.
+
+On Sunday at 08:00 Vinh copies the new week's plan below the last one in the KẾ HOẠCH tab (week and session numbers one higher, real dates) and tells the teacher group, with the link: look, change it and post it in the main group yourselves before 13:30. Vinh never posts the plan. Anything in the file that looks wrong (a date, a session number, a lesson without an hour) is asked once, in one message. He never writes over a cell a teacher typed, except the very cell of a lesson he was just told to change, and never touches the tab THỬ NGHIỆM TRỢ GIẢNG.
 
 ### Marked Workbook pages
 
@@ -135,11 +138,10 @@ Thirty minutes after a student's last photo, Vinh sends the marked pages to the 
 - **No key yet**: Vinh asks at once in the group. A teacher sends a photo of the key page there; Vinh reads it back as a list, and if right the teacher answers `duyệt`.
 - **There is no key**: write `không có đáp án` or `em tự chấm đi` ("no key, just mark it yourself"). Vinh solves the page himself, marks, says so, and puts a ? where he is not sure. If you send the real key later, he marks again with it.
 - **Marking one piece right away**: send a photo or PDF (up to 10 pages) and write `Vinh chấm bài này` ("Vinh, mark this"). He sends the pages marked in red back in the same chat and records no score. It works in the teacher, operations and test groups and in direct messages.
-- A level that has not passed the trial set: the marking is only a draft, and teachers receive nothing.
 
 ### The Monday table
 
-On Monday at 09:00 Vinh sends the picture of last week's table with its comment to the teacher group and the operations group. One `duyệt` is enough; at 11:00 Vinh posts it in the main group. To correct a cell type `sửa Workbook của An thành 8,6` (or change the file), and Vinh redraws the table. Approved after 11:00, it is posted at once, until 22:00 on Monday.
+On Monday at 09:00 Vinh sends the picture of last week's table with its comment to the teacher group and the operations group for everybody to look at. At 11:00 he posts it in the main group; nobody has to approve it. Reply `không` (no) to hold it back. To correct a cell type `sửa Workbook của An thành 8,6` (or change the file), and Vinh redraws the table. When the marks are complete only after 11:00, he shows the table and posts it half an hour later, until 22:00 on Monday; `duyệt` (approve) posts it at once.
 
 ### Exams, make-up lessons, sick students
 
@@ -154,13 +156,13 @@ Vinh reads everything in the main group (Zoom links, lesson reports, the plan te
 
 1. **30 minutes before each lesson**: "Các em nhớ lịch học hôm nay nhé!"
 2. **Friday 20:30**: the picture of the provisional table, for example "Thống kê bài tập tạm thời lớp B1.9, tuần 21/12 - 27/12. Ô trống là chưa có kết quả." The words with the picture name nobody.
-3. **Monday 11:00**: the picture of last week's approved table, with praise that matches the figures, for example "Khen các bạn làm tốt nhất tuần: Phạm Minh Khôi (Workbook 9,5; TAK12 Rất tốt)." The words never criticise and never name a student still missing work.
+3. **Monday 11:00**: the picture of last week's table, with praise that matches the figures, for example "Khen các bạn làm tốt nhất tuần: Phạm Minh Khôi (Workbook 9,5; TAK12 Rất tốt)." The words never criticise and never name a student still missing work.
 
 Any other message to a main group is approved in the operations group first. Vinh answers nobody in the main group.
 
 ## Each student's private group
 
-Vinh speaks in a family's private group only **after you said that family was told** (`đã trao đổi với nhà Khôi lớp B1.9`). There he talks only about that group's student.
+Each family's private group is on from the moment Vinh is started. For a family that does not want it, type `ngừng nhắn nhà Khôi lớp B1.9`: he writes nothing there until you say `nhắn lại nhà Khôi lớp B1.9`. In a private group he talks only about that group's student.
 
 ### What parents and students see
 
@@ -184,7 +186,7 @@ Once a kind of work is in, Vinh stops asking about it. A student reported ill is
 
 ## The GV LINGLOT ONLINE group
 
-Vinh only **reads** this group and never writes there (you allow the reading with `thêm nhóm GV LINGLOT ONLINE`). When a teacher posts attendance, for example `B1.9 vắng Khôi ạ` or `An vào muộn ạ`, Vinh writes at once in that student's private group with today's lesson link (only to families that were told).
+Vinh only **reads** this group and never writes there. When a teacher posts attendance, for example `B1.9 vắng Khôi ạ` or `An vào muộn ạ`, Vinh writes at once in that student's private group with today's lesson link (not to a family you told him to leave alone).
 
 - A student with leave, or a teacher saying "vào rồi" (joined): nothing is sent, or the wait ends.
 - The student or family gives a reason, or nobody answers in 10 minutes: Vinh tells the teacher group once.
@@ -208,15 +210,17 @@ Double-click the **Bảng điều khiển Linglot** (Linglot dashboard) icon on 
 
 ### The Status page
 
-The bold line at the top sums up ("Everything is running well.", "1 thing needs dealing with."). **Needs someone** appears only when there is something, each with a "What to do: …" line and a button to the right page. **Waiting** lists #A codes nobody approved yet and broadcasts in progress. **Stop Vinh** has the **Stop sending** button (and **Let Vinh send again** while stopped). At the bottom are the groups nobody has confirmed yet.
+The bold line at the top sums up ("Everything is running well.", "1 thing needs dealing with."). **Needs someone** appears only when there is something, each with a "What to do: …" line and a button to the right page. **Waiting** lists #A codes nobody approved yet and broadcasts in progress. **Stop Vinh** has the **Stop sending** button (and **Let Vinh send again** while stopped). The **Google** line says whether the key works and which e-mail address to share class files with. At the bottom are the groups Vinh is not sure about.
 
 ![The Status page: things to handle on top, things running well below](../images/dashboard-status.png)
 
 ### The Features page and drafts
 
-Each feature has a box with four level buttons: **off** (does nothing), **drafts** (what it would send by itself is only a draft), **needs approval** (the management approves before it sends), **automatic** (does and sends by itself). Choosing **automatic** asks once more. The bot never changes a level by itself.
+At the top is **Start Vinh**: the **Start** button switches every feature on at once (type class codes to begin with only some classes); the page names what will start and how many groups he will write to, and asks once. **Pause** puts everything back to drafts.
 
-Under each box a line "… drafts (the 5 newest shown)" opens what Vinh *would* send in automatic. A feature that writes to families or teachers starts in **drafts** (one that writes only to the management starts in **automatic**); read the drafts for a few days and switch it on only when they are right. The order: see [Going live with one class](going-live.md).
+Below, each feature has a box with four level buttons: **off** (does nothing), **drafts** (what it would send by itself is only a draft), **needs approval** (the management approves before it sends), **automatic** (does and sends by itself). Choosing **automatic** asks once more. The bot never changes a level by itself.
+
+Under each box a line "… drafts (the 5 newest shown)" opens what Vinh *would* send in automatic. A feature that writes to families or teachers starts in **drafts** (one that writes only to the management starts in **automatic**). See [Going live](going-live.md).
 
 ![The Features page](../images/dashboard-features.png)
 
@@ -235,7 +239,7 @@ Under each box a line "… drafts (the 5 newest shown)" opens what Vinh *would* 
 
 - **Stop every message now**: **Stop sending** on the Status page, or type `dừng gửi` in the operations group. Vinh then writes only to the operations group and by direct message to teachers and the management; broadcasts are cancelled, other waiting messages are kept. Again: **Let Vinh send again**, or `tiếp tục gửi` and approve the #A code.
 - **One feature**: Features page, press **off**. Sent messages cannot be recalled; data is kept.
-- **One family**: `ngừng nhắn nhà Khôi lớp B1.9`. **One group**: `bỏ nhóm B1.9 Nguyễn An`.
+- **Everything automatic**: `Vinh tạm nghỉ` puts him back to drafting. **One family**: `ngừng nhắn nhà Khôi lớp B1.9`. **One group**: `bỏ nhóm B1.9 Nguyễn An`.
 
 ## When something looks wrong
 

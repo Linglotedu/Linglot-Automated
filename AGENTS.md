@@ -66,7 +66,7 @@ Use Node 24.24.0 (`.nvmrc`); install with `npm ci`.
 | `node apps/bot/dist/main.js --help` | The bot's command line (text in Vietnamese). |
 | `node apps/bot/dist/main.js simulate` | One day of the whole bot on the fake channel in a temporary folder: 47 groups, an announcement over a restart, the send limits. Never touches real data or Zalo. Exit 0 = every check held. |
 | `node apps/bot/dist/main.js simulate --pilot` | The pilot week of one class, checked against cô Hà's requirements: each feature's steps and checks in `apps/bot/src/simulation/pilot/t1.ts` … `t9.ts`, and every fixed time of the week, read from when each message went, in `t10.ts`. Same fake channel and temporary folder; time passes in steps of five minutes. |
-| `node apps/bot/dist/main.js grading-eval --folder <path>` | Grades the eval set (photos with a `truth.json` each, see `docs/features/grading.md`) with the machine's real vision tier and writes each level's result for the level gate. Costs money; on the PC only, never with data in the repository. |
+| `node apps/bot/dist/main.js grading-eval --folder <path>` | Grades the eval set (photos with a `truth.json` each, see `docs/features/grading.md`) with the machine's real vision tier and writes each level's result for the accuracy line. Costs money; on the PC only, never with data in the repository. |
 | `node apps/bot/dist/main.js talk --file <script.json> [--live \| --print-prompt]` | A scripted conversation with Vinh through the real pipeline, on the fake channel and a temporary copy of the data; prints each answer with its time and cost and sends nothing. `--live` uses this machine's AI key, at most 20 calls; `--print-prompt` calls nobody and writes each turn's full input to `<script>.prompt.txt`. Script format: `apps/bot/src/cli/talk.ts`. |
 | `node apps/bot/dist/main.js self-test --data <folder>` | Loads every feature, renders every template sample, validates `machine.yaml`, and tries the migrations on a copy of the database. No network. Without `--data` it uses `.data/` of the clone. |
 | `node apps/bot/dist/main.js features` | Every feature with its version, mode and number of overrides. Read-only. |
@@ -279,9 +279,10 @@ clear next step. Check every change against these before you call it done:
 
 ## Safety list
 
-- **Where Vinh writes is checked in one place** (`packages/core/src/outbox/gate.ts`, see architecture §4a): never in a group nobody
-  confirmed, in a private group whose family was not told, in GV LINGLOT ONLINE, or in a main group without a clearance. Never go
-  around it. Broadcasts go to the test group only (`broadcastTargets: test-only`) until cô Hà's explicit yes.
+- **Where Vinh writes is checked in one place** (`packages/core/src/outbox/gate.ts`, see architecture §4a): never in a group that is not
+  settled (by a person, or by a plain name with somebody of the centre in it), in a private group that was switched off, in GV LINGLOT
+  ONLINE, or in a main group without a clearance. Never go around it. Do not add approvals either: the start switch (`vinh.start`) is
+  the one yes for reminders, chasing and tables; only announcements and unusual messages are read back.
 - **Prefer loss over a duplicate.** A message whose fate is unknown (the bot stopped while sending) is
   never re-sent; idempotency keys make every command and send run once. Keep it that way: never add
   a retry that could post twice.
@@ -345,13 +346,13 @@ with `git revert`, which becomes a new release. The repo is public: the machine 
 - How Vinh behaves (access table, tone, scenarios): [docs/design/2026-12-19-vinh-conduct.md](docs/design/2026-12-19-vinh-conduct.md).
   Zoom attendance handoff contract (planned): [docs/design/2026-12-18-zoom-attendance-integration.md](docs/design/2026-12-18-zoom-attendance-integration.md).
 - Phase 2 plan (tracking and conversations): `docs/plans/2026-12-20-phase-2-tracking.md`; its top-down spec, what people say to Vinh and which tool answers, is `docs/design/2026-12-20-vinh-scenarios.md`. Every line people say there is labelled with its tool in `packs/linglot/test/conversation-evals.json`, checked on the fake AI in CI (`apps/bot/test/eval/conversation-evals.test.ts`, at least 95 % right, where a line the bot refuses or sends to the shared group counts as wrong) and run against the real AI by hand (`apps/bot/test/eval/conversation-eval.ts --live`).
-- Phase 3 plan (grading): `docs/plans/2026-12-20-phase-3-grading.md`; feature docs `docs/features/answer-keys.md` and `docs/features/grading.md` (the accuracy loop, the level gate and the eval set's `truth.json` format). the eval command is `apps/bot/src/cli/grading-eval.ts` (`grading-eval --folder <path>`, run on the PC only: it calls the real vision tier and the eval set never enters the repository); the accuracy maths and eval results are in `packs/linglot/src/domain/accuracy.ts`.
+- Phase 3 plan (grading): `docs/plans/2026-12-20-phase-3-grading.md`; feature docs `docs/features/answer-keys.md` and `docs/features/grading.md` (the accuracy loop and the eval set's `truth.json` format). the eval command is `apps/bot/src/cli/grading-eval.ts` (`grading-eval --folder <path>`, run on the PC only: it calls the real vision tier and the eval set never enters the repository); the accuracy maths and eval results are in `packs/linglot/src/domain/accuracy.ts`.
 - **cô Hà's operating requirements** (15/12/2026) and the plan that built them are private and stay with Tri outside this public repository, like the class sheets: never copy either into code, tests or docs. They override the older designs, plans and defaults. Every fixed time of her week is checked by `simulate --pilot` (`apps/bot/src/simulation/pilot/t10.ts`); each feature's part is in `pilot/t1.ts` … `t9.ts`.
 - Open questions and what the build needs: [docs/plans/needs-from-tri.md](docs/plans/needs-from-tri.md).
 - History (original designs, Phase 0 and Phase 1 plans and close-outs; may not match the code): [docs/archive/](docs/archive/README.md).
 - Feature docs: `docs/features/`. Rules of the centre: `docs/reference/`.
 - Guides for cô Hà (Vietnamese, primary): [cài đặt](docs/huong-dan/cai-dat.md), [dùng hằng ngày](docs/huong-dan/su-dung.md)
-  (what Vinh does in each group, by place), [chạy thật với một lớp](docs/huong-dan/bat-dau-chay-that.md) (going live and the order to switch features on),
+  (what Vinh does in each group, by place), [chạy thật](docs/huong-dan/bat-dau-chay-that.md) (going live: roles, Google, who teaches, "Vinh bắt đầu đi"),
   [cập nhật](docs/huong-dan/cap-nhat.md), [sự cố](docs/huong-dan/su-co.md),
   [nhờ sửa bot](docs/huong-dan/yeu-cau-tinh-nang.md), [chuyển máy](docs/huong-dan/chuyen-may.md).
 - Their English twins for English-speaking staff: [installation](docs/guides/installation.md),

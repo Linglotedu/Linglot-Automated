@@ -184,7 +184,7 @@ Danh sách nhóm lấy từ Zalo, nên phải đăng nhập Zalo trước. Nếu
 
 Lúc mới cài, dòng "Sao lưu: chưa có bản nào" có dấu ⚠ là bình thường: bot tự sao lưu lúc 02:30 đêm nay. Muốn có ngay, vào **Bảo trì** bấm **Sao lưu ngay**.
 
-Các tính năng chỉ gửi cho ban quản lý ("Phòng điều khiển", "Sổ nhóm Zalo", "Bảo trì tự động") bắt đầu ở mức **tự động**, nên bot trả lời lệnh trong nhóm điều hành ngay. Tính năng gửi cho phụ huynh, học viên hay nhân viên bắt đầu ở mức **nháp**: bot chỉ soạn nháp, chưa gửi gì cho họ. Cách xem nháp và bật dần lên có trong [Dùng hằng ngày](su-dung.md).
+Các tính năng chỉ gửi cho ban quản lý ("Phòng điều khiển", "Sổ nhóm Zalo", "Bảo trì tự động") bắt đầu ở mức **tự động**, nên bot trả lời lệnh trong nhóm điều hành ngay. Tính năng gửi cho phụ huynh, học viên hay nhân viên bắt đầu ở mức **nháp**: bot chỉ soạn nháp, chưa gửi gì cho họ. Cho chạy thật tất cả cùng lúc: nhắn "Vinh bắt đầu đi", xem [Cho Vinh chạy thật](bat-dau-chay-that.md).
 
 ## Các hướng dẫn khác
 

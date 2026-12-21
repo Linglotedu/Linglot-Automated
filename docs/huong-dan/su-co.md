@@ -150,7 +150,9 @@ Nếu có tin **"Cơ sở dữ liệu có lỗi"**: không tự khôi phục, nh
 - **Gõ lệnh sai chỗ hoặc thiếu quyền**: bot chỉ nghe lệnh ở nhóm điều hành, nhóm thử nghiệm và tin nhắn riêng, và chỉ từ ban quản lý.
 - **Zalo đang mất kết nối**: tin nằm chờ trong hàng đợi và được gửi khi nối lại; câu trả lời lệnh đã chờ quá 2 giờ thì bị bỏ (xem mục 2).
 - **Đồng hồ máy tính sai giờ**: bot tạm giữ tin gửi phụ huynh, học sinh, có cảnh báo "Đồng hồ máy tính bị lệch".
-- **Nhóm riêng chưa được xác nhận**: bot không gửi gì vào nhóm riêng khi chưa ai trả lời mã #G cho nhóm đó.
+- **Vinh chưa bắt đầu**: tin tự động chỉ là bản nháp cho tới khi cô nhắn "Vinh bắt đầu đi" (hoặc bấm **Bắt đầu** ở trang **Tính năng**). Nếu chỉ bắt đầu với vài lớp thì các lớp khác vẫn là nháp.
+- **Nhóm Vinh chưa rõ**: bot không gửi gì vào nhóm chưa rõ là của ai (xem cuối trang **Trạng thái**). Thêm một thầy cô của trung tâm vào nhóm, hoặc nói cho Vinh: "nhóm … là của bạn … lớp …".
+- **Nhà đã bảo ngừng nhắn**: gõ `nhắn lại nhà Khôi lớp B1.9`.
 - **Zalo chặn gửi từ tài khoản Linglot**: trang **Trạng thái** có đèn đỏ "Gửi tin: đã ngừng hết". Zalo từ chối nhiều tin liên tiếp ở ít nhất ba nhóm khác nhau, nên bot ngừng gửi mọi tin để tài khoản không bị khoá. Cô đừng gửi tay hàng loạt từ tài khoản này; báo Tri. Sau 30 phút bot tự thử gửi một tin vào nhóm điều hành (rồi thưa dần nếu vẫn bị từ chối); gửi được thì bot gửi lại như thường và Tri nhận tin "Zalo nhận tin trở lại". Muốn gửi lại ngay: gõ `tiếp tục gửi` trong nhóm điều hành rồi duyệt mã #A hiện trên trang **Trạng thái**.
 - **Bot dừng giữa lúc gửi**: có cảnh báo "Có tin nhắn đang gửi dở khi bot dừng". Bot **không** gửi lại những tin không rõ đã đi hay chưa, vì thà thiếu một tin còn hơn gửi trùng hai lần cho phụ huynh.
 
