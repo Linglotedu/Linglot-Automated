@@ -13,6 +13,11 @@ import { namesIn } from "./pipeline.js";
 
 describe("namesIn (a message that may be meant for the account)", () => {
   const names = ["vinh", "linglot"];
+  it("tells him from a person with his name", () => {
+    for (const t of ["cậu Vinh ơi mai cậu rảnh không", "@Cậu Vinh xem giúp", "nhờ chú Vinh nhé", "Bác Vinh vào nhóm rồi"]) expect(namesIn(t, ["vinh"]), t).toBe(false);
+    for (const t of ["thầy Vinh ơi", "em Vinh chấm giúp", "cậu Vinh hỏi, Vinh trả lời đi", "câu Vinh chấm sai"]) expect(namesIn(t, ["vinh"]), t).toBe(true);
+  });
+
   it("finds Vinh or Linglot anywhere, as a whole word, with or without accents", () => {
     for (const t of ["Vinh ơi check giúp cô", "cô nhờ Vinh check cái này", "check giúp cô nhé Vinh", "hôm nay vinh gửi mấy tin", "@Linglot giúp", "LINGLOT, tạm dừng"]) {
       expect(namesIn(t, names), t).toBe(true);

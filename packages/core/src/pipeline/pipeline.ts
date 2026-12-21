@@ -146,10 +146,17 @@ const FAMILY_ANSWER = "family-answer";
 /** The thread classes of a family's own threads, where untagged questions are for the centre. */
 const FAMILY_THREADS: readonly ThreadClass[] = ["private", "one_to_one"];
 
-/** True when one of the names stands as a whole word anywhere in the text (folded: "vinh", "Vịnh" are not told apart). */
+/** "cậu Vinh", "chú Vinh", "bác Vinh": a person with his name; nobody speaks to him like that ("thầy", "anh" and "em" they do). */
+const NAMESAKE = /(?<![\p{L}\p{N}])(?:cậu|chú|bác|ông|dượng|cụ)\s+(?=\p{L})/giu;
+
+/**
+ * True when one of the names stands as a whole word anywhere in the text (folded: "vinh", "Vịnh" are not told apart), and is not
+ * somebody else's.
+ */
 export function namesIn(text: string, names: string[]): boolean {
-  const words = new Set(foldVi(text).split(/[^\p{L}\p{N}]+/u));
-  return names.some((n) => n !== "" && (n.includes(" ") ? ` ${foldVi(text).replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${n} `) : words.has(n)));
+  const own = text.normalize("NFC").replace(NAMESAKE, "namesake");
+  const words = new Set(foldVi(own).split(/[^\p{L}\p{N}]+/u));
+  return names.some((n) => n !== "" && (n.includes(" ") ? ` ${foldVi(own).replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${n} `) : words.has(n)));
 }
 
 /** "Vinh ơi …", "Vinh à", "Vinh, …", "Vinh giúp cô …": the name is a call, not the city. */
@@ -388,7 +395,9 @@ export class Pipeline {
     const level = relevance(e, me, group, pinned, { senderIsStaff });
     if (level === "ignore") return;
     const tagged = e.mentions.includes(meId) || e.quote?.senderId === meId;
-    const named = !tagged && namesIn(e.text ?? "", names);
+    // With somebody else tagged, his name is only talked about, unless he is called as well ("Vinh ơi").
+    const others = e.mentions.some((id) => id !== meId && id !== "all");
+    const named = !tagged && namesIn(e.text ?? "", names) && (!others || names.some((n) => new RegExp(`(?<!\\p{L})${n.replace(/[^\p{L}\p{N} ]/gu, "")}\\s+(?:oi|a|giup)(?!\\p{L})`, "u").test(foldVi((e.text ?? "").normalize("NFC").replace(NAMESAKE, "namesake")))));
     const internal = cls === "control" || cls === "test" || cls === "teachers";
     // The access layer: the person's rank from their Zalo id (roles, and their role in this group), never their name.
     const member = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, e.senderId)?.role : undefined;

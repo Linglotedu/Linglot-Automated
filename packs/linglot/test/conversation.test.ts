@@ -410,6 +410,18 @@ describe("whom a message is for", () => {
     expect(textsTo(t, CONTROL)).toHaveLength(2);
   }, 90_000);
 
+  it("a person with his name in the group: a tag or a word for them is not for him", async () => {
+    const t = await start();
+    t.ai.reply(() => true, says("Dạ em nghe."));
+    await t.say(CONTROL, BQL, "@Cậu Vinh xem thử con bot này", { mentions: ["cau-vinh"] });
+    await t.say(CONTROL, BQL2, "@Nguyễn Vinh anh thấy sao", { mentions: ["nguyen-vinh"] });
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual([]);
+    await t.say(CONTROL, BQL, "@Cậu Vinh xem nhé, Vinh ơi chào cậu đi", { mentions: ["cau-vinh"] });
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+  });
+
   it("quoting a colleague is talking to the colleague, also right after he answered", async () => {
     const t = await start();
     t.ai.reply(() => true, says("Dạ em nghe."));
