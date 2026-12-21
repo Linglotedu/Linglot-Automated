@@ -1,3 +1,2 @@
-{{Me}} đã ghi nhớ (số {{id}}): “{{text}}”
-Phạm vi: {{scope}}. Ai được nghe: {{audience}}. Thời hạn: {{until}}.
-Muốn bỏ thì nhắn “bỏ ghi nhớ số {{id}}”.
+Vâng, {{me}} nhớ rồi: “{{text}}”. {{Me}} dùng cho {{scope}}, {{audience}}; {{until}}.
+Cần bỏ thì nhắn “bỏ ghi nhớ số {{id}}” là được.

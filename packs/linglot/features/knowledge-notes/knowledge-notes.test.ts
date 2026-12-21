@@ -66,7 +66,7 @@ describe("knowledge.remember and family answers", () => {
     await dm(t, BQL, "ghi nhớ: lớp B2 nghỉ Tết từ 25/1 đến 5/2");
     const readBack = textsTo(t, BQL).join("\n");
     expect(readBack).toContain("“lớp B2 nghỉ Tết từ 25/1 đến 5/2”");
-    expect(readBack).toContain("Phạm vi: khối B2");
+    expect(readBack).toContain("dùng cho khối B2");
     expect(readBack).toContain("trả lời được cả phụ huynh, học viên");
     expect(readBack).toContain("dùng đến hết 05/02/2027");
     expect(notesOf(t)).toMatchObject([{ class_id: null, level: "B2", audience: "family", expires_at: vnDate(2027, 2, 6, 0, 0).toISOString(), forgotten_at: null }]);

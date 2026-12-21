@@ -147,7 +147,7 @@ export function audienceText(a: NoteAudience, forced = false): Bi {
 }
 
 export function untilText(expiresAt: Date | undefined): Bi {
-  if (expiresAt === undefined) return { vi: "không có hạn, dùng đến khi bỏ", en: "no end date, used until forgotten" };
+  if (expiresAt === undefined) return { vi: "dùng đến khi có người bảo bỏ", en: "no end date, used until forgotten" };
   const d = lastDay(expiresAt);
   return { vi: `dùng đến hết ${d}`, en: `used until the end of ${d}` };
 }
