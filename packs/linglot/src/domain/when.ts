@@ -20,6 +20,9 @@ const WEEKDAYS: [RegExp, number][] = [
 const NEXT_WEEK = /\b(?:tuan (?:sau|toi)|next week|next)\b/u;
 const THIS_WEEK = /\b(?:tuan nay|this week|this)\b/u;
 
+/** "mai" (folded), never the name in "cô Mai bận". */
+export const TOMORROW = /(?<!\b(?:co|thay|chi|anh|em|ban|ba|gv|ms|miss) )\b(?:ngay mai|mai|tomorrow)\b/u;
+
 const mondayOf = (date: string): string => addDays(date, 1 - weekdayOf(date));
 
 function real(y: number, m: number, d: number): string | undefined {
@@ -66,7 +69,7 @@ export function readDate(text: string, today: string, o: { end?: boolean; past?:
   if (/\b(?:hom kia)\b/u.test(t)) return addDays(today, -2);
   if (/\b(?:hom qua|toi qua|yesterday)\b/u.test(t)) return addDays(today, -1);
   if (/\b(?:ngay kia|ngay mot)\b/u.test(t)) return addDays(today, 2);
-  if (/(?:^|\s)(?:ngay mai|mai|tomorrow)\b/u.test(t)) return addDays(today, 1);
+  if (TOMORROW.test(t)) return addDays(today, 1);
   if (/\b(?:cuoi tuan|weekend)\b/u.test(t)) return addDays(mondayOf(today), (NEXT_WEEK.test(t) ? 7 : 0) + (o.end ? 6 : 5));
   if (NEXT_WEEK.test(t)) return addDays(mondayOf(today), o.end ? 13 : 7);
   if (/\b(?:tuan nay|this week)\b/u.test(t)) return o.end ? addDays(mondayOf(today), 6) : today;

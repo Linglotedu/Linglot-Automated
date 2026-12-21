@@ -4,7 +4,7 @@ import { addDays, assertDate, vnDay, weekdayOf } from "../../src/domain/calendar
 import { decides, notDone, saidBy, unknownClass } from "../../src/coping.js";
 import { isPossibleClass, levelOf, type Slot } from "../../src/domain/classes.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
-import { plainTimes, readClock, readDate } from "../../src/domain/when.js";
+import { plainTimes, readClock, readDate, TOMORROW } from "../../src/domain/when.js";
 import { pickStaff, staffCandidates, type StaffFound } from "../../src/staff-person.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { TimetableSettings } from "./settings.js";
@@ -225,7 +225,7 @@ export function readDay(folded: string, today: string): string | undefined {
   }
   if (days.length > 1) return undefined;
   if (/\b(?:hom nay|today)\b/.test(folded)) return today;
-  if (/\b(?:ngay mai|mai|tomorrow)\b/.test(folded)) return addDays(today, 1);
+  if (TOMORROW.test(folded)) return addDays(today, 1);
   return undefined;
 }
 
