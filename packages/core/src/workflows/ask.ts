@@ -87,6 +87,9 @@ const MIN_WINDOW_MS = 3_600_000;
 /** Strict (M25): after the code and punctuation are removed, the whole reply must be one of these. Never fuzzy. */
 export const APPROVE_WORDS: ReadonlySet<string> = new Set(["ok", "oke", "okay", "yes", "approve", "dong y", "duyet", "chuan", "👍"]);
 export const REJECT_WORDS: ReadonlySet<string> = new Set(["khong", "no", "reject", "tu choi", "huy", "cancel"]);
+/** With its code named, saying to drop the request is a no too ("hủy yêu cầu #A1 đi"). */
+const DROP = /^(?:thoi )?(?:huy|bo|cancel|drop)(?: (?:yeu cau|request))?(?: (?:di|nay|do))*$/u;
+const isNo = (word: string): boolean => REJECT_WORDS.has(word) || DROP.test(word);
 /** Reactions that say yes when the right person puts them on his question. */
 const YES_REACTIONS: ReadonlySet<string> = new Set(["👍", "❤", "❤️"]);
 export const isYesReaction = (emoji: string | undefined): boolean => emoji !== undefined && YES_REACTIONS.has(emoji);
@@ -345,7 +348,7 @@ export class Asks implements AskPort {
       }
       const word = decisionWord(stripPoliteness(rest, this.names()));
       if (APPROVE_WORDS.has(word)) this.resolve(ask, { outcome: "approved" }, e);
-      else if (REJECT_WORDS.has(word)) this.resolve(ask, { outcome: "rejected" }, e);
+      else if (isNo(word)) this.resolve(ask, { outcome: "rejected" }, e);
       else {
         // Not a strict yes or no: the approval stays open and the text is kept as a note.
         const notes = [...(JSON.parse(ask.notes_json) as unknown[]), { at: this.d.clock.now().toISOString(), by: e.senderId, text: rest }];
@@ -364,7 +367,7 @@ export class Asks implements AskPort {
 
   private decision(text: string): "approved" | "rejected" | undefined {
     const word = decisionWord(stripPoliteness(text, this.names()));
-    return APPROVE_WORDS.has(word) ? "approved" : REJECT_WORDS.has(word) ? "rejected" : undefined;
+    return APPROVE_WORDS.has(word) ? "approved" : isNo(word) ? "rejected" : undefined;
   }
 
   // --- "sửa: …" -------------------------------------------------------------------------------------------------
