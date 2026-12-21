@@ -195,12 +195,12 @@ describe("scores-capture: scores the GV types", () => {
     expect(scores(t)).toEqual([]);
   });
 
-  it("changes nothing and asks nothing in shadow mode", async () => {
+  it("keeps typed scores in shadow mode too, and asks nothing", async () => {
     const { t } = await start("shadow");
     const out = await enter(t, { kind: "shadowing", scores: "Hiền 95" });
-    expect(out.result?.messageVi).toContain("(Chế độ thử) Ghi điểm Shadowing lớp B2.2");
+    expect(out.result?.messageVi).toContain("Đã ghi: điểm Shadowing lớp B2.2");
     expect(openAsks(t)).toBe(0);
-    expect(scores(t)).toEqual([]);
+    expect(scores(t)).toHaveLength(1);
   });
 });
 

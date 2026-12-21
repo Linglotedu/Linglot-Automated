@@ -56,8 +56,10 @@ export const notebook = defineFeature({
     en: "Vinh asks the teachers and the management when something is unclear, follows up in working hours and only then tells the operations group; takes instructions about how he works (per class, per person), follows them and can drop them; remembers nicknames, forms of address and corrections; and writes down what he cannot do yet for Tri. See and change it all on the Notebook page.",
   },
   source: ["Điều 9.3", "Điều 12.4"],
-  // It writes to teachers' groups, so it starts as drafts like any other feature.
-  defaultMode: "shadow",
+  // It writes only to colleagues, and only because one of them asked him to ask or to remind; groups nobody confirmed stay
+  // closed to it (the send gate). A promise to remind somebody must be kept from the first day, so it starts switched on.
+  defaultMode: "auto",
+  managementOnly: true,
   settings: {
     schema: notebookSettingsSchema,
     defaults: NOTEBOOK_DEFAULTS,

@@ -361,7 +361,9 @@ export class Conversation {
       const { fit, why } = text === undefined ? { fit: "drop" as const, why: "no sentence" } : readBackFit(text, tool, args, this.d.clock.now());
       if (why !== undefined) this.d.log.info({ action: a.action, fit, why }, "conversation: the read-back was completed in plain words");
       const exact = i.lang === "en" ? `Exactly: ${command.en}` : `Cụ thể là: ${command.vi}`;
-      return { kind: "confirm", tool, args, command, ...(fit === "drop" || text === undefined ? {} : { text: fit === "ok" ? text : `${text}\n${exact}` }) };
+      // The exact words matter when somebody else will read them; otherwise his own question is clear enough.
+      const words = (tool.info.verbatim?.length ?? 0) > 0;
+      return { kind: "confirm", tool, args, command, ...(fit === "drop" || text === undefined ? {} : { text: fit === "ok" || !words ? text : `${text}\n${exact}` }) };
     }
     return undefined;
   }

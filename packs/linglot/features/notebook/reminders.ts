@@ -151,7 +151,7 @@ export const remindAction = staffTool(defineAction({
     if (when === undefined || when === "past" || when.getTime() > now.getTime() + 400 * DAY) {
       return notDone({ vi: when === "past" ? "Giờ đó qua rồi ạ, {{me}} nhắc lúc nào ạ?" : "{{Me}} nhắc lúc mấy giờ, hôm nào ạ?", en: when === "past" ? "That time has passed. When shall I remind you?" : "At what time, on which day?" }, { why: when === "past" ? "giờ đó đã qua" : `chưa rõ “${a.at}” là lúc nào`, need: "ngày giờ cần nhắc" });
     }
-    if (actx.mode === "shadow") return notDone({ vi: "Sổ tay của {{me}} đang ở chế độ thử nên {{me}} chưa hẹn nhắc được ạ.", en: "My notebook is in trial mode, so I cannot set reminders yet." }, { why: "sổ tay đang ở chế độ thử", need: "bật tính năng Sổ tay trên Bảng điều khiển" });
+    if (ctx.pack.modeOf(FEATURE_ID) === "shadow") return notDone({ vi: "Sổ tay của {{me}} đang ở chế độ thử nên {{me}} chưa hẹn nhắc được ạ.", en: "My notebook is in trial mode, so I cannot set reminders yet." }, { why: "sổ tay đang ở chế độ thử", need: "bật tính năng Sổ tay trên Bảng điều khiển" });
     let person = r.zaloId;
     let called: string | undefined;
     const self = /^(?:toi|minh|co|thay|chi|anh|em|me|myself|nguoi noi)?$/u.test(foldVi(a.whom ?? "").trim());

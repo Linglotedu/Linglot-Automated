@@ -191,20 +191,15 @@ describe("staff: working hours", () => {
 });
 
 describe("staff: shadow mode", () => {
-  it("replies with the preview marked as a trial and changes nothing", async () => {
+  it("keeps what the management says all the same: trial mode holds back messages, not what he is told", async () => {
     const t = await start({ mode: "shadow" });
     const before = roles();
     await t.say(CONTROL, BQL, "chuyên môn B2 là cô Hạnh");
     await t.say(CONTROL, BQL, "giờ làm cô Lan 8h-21h");
-    await t.say(CONTROL, BQL, "thêm nhân viên thầy Sơn");
     await t.flush();
-    const trials = textsTo(t, CONTROL).filter((x) => x.includes("(Chế độ thử)") && x.includes("(Trial mode)"));
-    expect(trials).toHaveLength(3);
-    expect(trials[0]).toContain("Chuyên môn trình độ B2: Cô Hạnh");
     expect(openAsks()).toBe(0);
-    expect(roles()).toEqual(before);
-    expect(hoursRows()).toEqual([]);
-    expect(people(t).route("teaching", "B2.2")).toEqual([GV_B22, BQL_2, BQL]);
+    expect(roles()).not.toEqual(before);
+    expect(hoursRows()).toHaveLength(1);
   });
 });
 

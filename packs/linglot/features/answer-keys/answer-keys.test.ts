@@ -206,14 +206,12 @@ describe("answer-keys: adding a key", () => {
     expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM f_answer_keys_photos").get()).toEqual({ n: 0 });
   });
 
-  it("in shadow mode the read-back is a trial draft and nothing is stored", async () => {
+  it("in shadow mode a typed key is kept all the same: trial mode holds back messages, not what he is told", async () => {
     const t = await start("shadow");
     await sendPage24(t);
     const out = await t.bot.services.commands.run({ action: "key.add", args: { page: 24, book: "B2", exercise: "1", items: "1 went" }, requester: { kind: "person", zaloId: GV, threadId: GV }, reason: "test" });
-    expect(out.result?.messageVi).toContain("(Chế độ thử) Đáp án trang 24, sách book-b2-sb:");
-    expect(rows(t)).toEqual([]);
-    expect(openAsks(t)).toBe(0);
-    expect(keys(t).forPage(BOOK, 24)).toBeUndefined();
+    expect(out.result?.messageVi).toContain("Đã lưu đáp án trang 24");
+    expect(keys(t).forPage(BOOK, 24)?.items).toHaveLength(1);
   });
 
   it("asks about a book nobody uses, and about a photo whose page differs from the one typed", async () => {

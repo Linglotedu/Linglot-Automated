@@ -1045,8 +1045,7 @@ describe("control-room: stop and resume sending", () => {
     await t.say(CONTROL, BQL, "dừng gửi");
     await t.flush();
     expect(t.bot.services.settings.effective<{ paused: boolean }>("outbox").paused).toBe(true);
-    const reply = textsTo(t, CONTROL).find((x) => x.startsWith("Đã dừng gửi")) ?? "";
-    expect(reply).toContain("Tự động");
+    expect(textsTo(t, CONTROL).some((x) => x.startsWith("Đã dừng gửi"))).toBe(true);
     familyQueued(t, "family-shadow");
     await t.run(15 * 60_000);
     expect(t.channel.sent.some((m) => m.threadId === "g-b1-4")).toBe(false);

@@ -206,8 +206,8 @@ export type FeatureDef = {
   defaultMode: Mode;
   /**
    * The feature writes only to the management: the control group, the test group, direct messages to the management
-   * or alerts. Anything it may send to families or staff groups waits for an approval first. Only such a feature may
-   * start in "auto".
+   * or alerts; or to a colleague, because one of them asked for it (a question, a reminder). Anything it may send to
+   * families or staff groups by itself waits for an approval first. Only such a feature may start in "auto".
    */
   managementOnly?: boolean;
   /** The highest mode this feature may ever run in. */

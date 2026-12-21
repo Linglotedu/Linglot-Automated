@@ -35,6 +35,8 @@ export interface AskPort {
 
 /** Whose yes the running command carries, for the commands it runs itself (`CommandInput.agreed`). */
 const agreedBy = new AsyncLocalStorage<string>();
+/** Inside a tool whose effect stays inside the centre: what it runs stores for real too, whatever the mode. */
+const staysInside = new AsyncLocalStorage<boolean>();
 
 export type CommandInput = {
   action: string;
@@ -307,7 +309,11 @@ export class CommandBus {
       });
     }
 
-    const mode = this.deps.modes.get(def.feature);
+    // Trial mode holds back messages, never what somebody told him: a tool whose effect stays inside (`bookkeeping`), and
+    // whatever it runs itself, really stores in every mode. Its messages stay drafts, for the outbox goes by the feature's mode.
+    const configured = this.deps.modes.get(def.feature);
+    const inside = def.bookkeeping === true || staysInside.getStore() === true;
+    const mode = configured === "shadow" && inside ? "auto" : configured;
     if (mode === "off") {
       if (pending) this.deleteRow(key, "pending");
       return this.finish(cmd, correlationId, "dropped", say({ vi: "Tính năng này đang tắt.", en: "This feature is switched off." }));
@@ -328,7 +334,8 @@ export class CommandBus {
     }
 
     const run = (): Promise<CommandOutcome> => this.execRun(cmd, def, args, key, mode, correlationId);
-    return cmd.agreed === true && cmd.requester.kind === "person" ? agreedBy.run(cmd.requester.zaloId, run) : run();
+    const stays = (): Promise<CommandOutcome> => (inside ? staysInside.run(true, run) : run());
+    return cmd.agreed === true && cmd.requester.kind === "person" ? agreedBy.run(cmd.requester.zaloId, stays) : stays();
   }
 
   private approvalFor(def: AnyActionDef, args: unknown, confirmMode: boolean, classId: string | undefined): ApproverSpec | "unresolvable" | undefined {

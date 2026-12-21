@@ -11,6 +11,7 @@ Vinh không còn trả lời "không thấy lớp, kiểm tra lại mã" hay b�
 - Mới: báo một bạn nghỉ ("bạn An lớp chị ốm nghỉ tối nay") và nhờ nhắc việc ("mai 8h sáng nhắc cô gọi phụ huynh bạn Minh").
 
 Lý do: cô Hà và cô Hiền nói với Vinh bằng câu bình thường, lúc chưa lớp nào được nhập.
+- Tính năng đang ở "nháp" vẫn ghi thật điều được dặn (lịch học, giáo viên, điểm, đáp án…); nháp chỉ giữ lại tin gửi đi.
 <!-- en -->
 Vinh no longer answers "I cannot find the class, check the code" or asks people to type something again in a set form.
 
@@ -22,3 +23,4 @@ Vinh no longer answers "I cannot find the class, check the code" or asks people 
 - New: telling him a student is away ("An is ill and away tonight") and asking for a reminder ("remind me at 8 tomorrow to call Minh's parents").
 
 Why: cô Hà and cô Hiền talk to Vinh in ordinary sentences, at a time when no class has been set up.
+- A feature in draft mode really keeps what it is told (timetable, teachers, scores, keys…); drafts only hold back messages.

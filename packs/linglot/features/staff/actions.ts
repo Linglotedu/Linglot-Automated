@@ -101,7 +101,7 @@ export const commandAction = staffTool(defineAction({
   id: "staff.command",
   feature: FEATURE_ID,
   description: {
-    vi: "Vai trò và giờ làm của nhân viên trung tâm (ai dạy, ai trợ giảng một lớp thì class.request; ban quản lý duyệt trước khi đổi): giao hoặc bỏ chuyên môn một trình độ hay lớp (op assign/unassign, role chuyen_mon, scope như B2 hoặc B2.2), thêm hoặc bỏ nhân viên (role staff), giờ làm (op hours, from, to bằng lời của họ: 8h, 9 rưỡi tối). name: tên người, nguyên văn như trong câu.",
+    vi: "Vai trò và giờ làm của nhân viên trung tâm (ai dạy, ai trợ giảng một lớp thì class.request; ban quản lý duyệt trước khi đổi): giao hoặc bỏ chuyên môn một trình độ hay lớp (op assign/unassign, role chuyen_mon, scope như B2 hoặc B2.2), thêm hoặc bỏ nhân viên (role staff; “cho làm quản lý”, “vào ban quản lý” thì không làm được ở đây: anh Trí đặt ở trang Cài đặt, nói vậy), giờ làm (op hours, from, to bằng lời của họ: 8h, 9 rưỡi tối). name: tên người, nguyên văn như trong câu.",
     en: "Staff roles and working hours of the centre (who teaches or assists a class: class.request; the management approves before anything changes): give or remove the head of a level or class (op assign/unassign, role chuyen_mon, scope such as B2 or B2.2), add or remove a staff member (role staff), working hours (op hours, from, to such as 8h, 21h). name: the person's name, word for word as written.",
   },
   examples: [

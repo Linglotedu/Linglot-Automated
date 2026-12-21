@@ -335,6 +335,20 @@ describe("commands that change something", () => {
   });
 });
 
+describe("a promise to remind", () => {
+  it("is kept: asked in the control group in plain words, sent there at that time with the person tagged", async () => {
+    const t = await start();
+    t.ai.reply(hears(/nhac co goi/), calls("notebook.remind", { text: "gọi phụ huynh bạn Minh", at: "mai 8h sáng" }, "Vâng, 8h sáng mai em nhắc cô nhé."));
+    await t.say(CONTROL, BQL, "mai 8h sáng nhắc cô gọi phụ huynh bạn Minh nhé");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Vâng, 8h sáng mai em nhắc cô nhé."]);
+    await t.run(22 * 3_600_000 + 60_000);
+    const sent = t.channel.sent.filter((m) => m.threadId === CONTROL && (m.text ?? "").includes("gọi phụ huynh bạn Minh"));
+    expect(sent).toHaveLength(1);
+    expect(sent[0]!.mentionIds).toEqual([BQL]);
+  }, 90_000);
+});
+
 describe("the control group", () => {
   it("gets one answer to one message: what a feature takes he leaves, and called by name he knows it is taken", async () => {
     const t = await start();

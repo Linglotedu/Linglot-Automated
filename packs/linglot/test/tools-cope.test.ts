@@ -248,11 +248,11 @@ describe("what the management says about a class nobody has set up", () => {
     expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([]);
   });
 
-  it("changes nothing in trial mode", async () => {
+  it("keeps it in trial mode too", async () => {
     const t = await emptyCentre();
     t.bot.services.modes.set("classes-timetable", "shadow", { kind: "admin-page" }, "test");
     await run(t, "class.request", { op: "length", classId: "IE8", text: "IE8 có 28 buổi" });
-    expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([]);
+    expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([{ id: "IE8" }]);
   });
 });
 
