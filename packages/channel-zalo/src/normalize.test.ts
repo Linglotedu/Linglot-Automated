@@ -30,7 +30,7 @@ describe("normalizeZca: messages", () => {
   });
 
   it("reads the photo of a quoted message, kept apart by thread", () => {
-    const raw = fixture("group-text-mention-quote") as { data: { quote: Record<string, unknown> } };
+    const raw = fixture<{ data: { quote: Record<string, unknown> } }>("group-text-mention-quote");
     raw.data.quote = { ...raw.data.quote, cliMsgType: 32, msg: "", attach: JSON.stringify({ href: "https://photo.example/x.jpg", title: "" }) };
     const e = normalizeZca(raw, OWN, opts);
     expect(e?.quote?.attachments).toEqual([{ kind: "photo", refId: "quote:5500100:70000000", url: "https://photo.example/x.jpg" }]);
