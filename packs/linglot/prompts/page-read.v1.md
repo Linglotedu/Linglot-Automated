@@ -4,6 +4,8 @@ solve or correct anything.
 
 - `image`: the picture's number.
 - `printed`: the page number printed on the sheet, when you can read it. `book`: the book's title, only when it is printed there.
+- `top`: which side of the picture the top of the printed text is on: "top" when the text reads normally, "left" or "right" when the page
+  lies on its side (text running upwards has its top on the left, text running downwards on the right), "bottom" when it is upside down.
 - `exercises`: one entry per exercise with gaps or questions, `exercise` as printed ("1", "2", "3a"); number them from "1" when nothing is
   printed. A picture with only a text to read has none. Leave out free writing (an essay, a summary, a letter).
 - `items`: one entry per gap or question, `item` as printed; number them from "1" when nothing is printed. Leave out the worked example.

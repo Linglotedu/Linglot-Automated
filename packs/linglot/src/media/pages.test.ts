@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { imageSize, isPage, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samePage, samplePdf, skewAngle, type Page, type PageError } from "./pages.js";
+import { imageSize, isPage, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samePage, samplePdf, skewAngle, turnPage, type Page, type PageError } from "./pages.js";
 import * as canvasLib from "@napi-rs/canvas";
 
 let dir: string;
@@ -250,4 +250,32 @@ it("self-test draws a sample photo and PDF and reads them", async () => {
 it("the Linglot pack's self-test is the pages self-test, so `self-test` (release and Docker) loads both native libraries", async () => {
   const { createLinglotPack } = await import("../index.js");
   expect(createLinglotPack().selfTest).toBe(pagesSelfTest);
+});
+
+describe("turnPage", () => {
+  /** The corner a page's black square sits in. */
+  const corner = async (path: string): Promise<string> => {
+    const img = await loadImage(path);
+    const g = createCanvas(img.width, img.height).getContext("2d");
+    g.drawImage(img, 0, 0);
+    const dark = (x: number, y: number): boolean => (g.getImageData(x, y, 1, 1).data[0] ?? 255) < 100;
+    return `${dark(100, 100) ? "top-left" : ""}${dark(img.width - 100, 100) ? "top-right" : ""}${dark(100, img.height - 100) ? "bottom-left" : ""}${dark(img.width - 100, img.height - 100) ? "bottom-right" : ""}`;
+  };
+
+  it("puts a page lying on its side, or upside down, the right way up", async () => {
+    const up = workbookPage(5);
+    const path = join(dir, "lying.png");
+    // Turned clockwise, the text's top is on the right; three times, on the left.
+    let c = up;
+    for (const [top, size] of [["right", [1200, 1600]], ["bottom", [1200, 1600]], ["left", [1200, 1600]]] as const) {
+      c = turnedClockwise(c);
+      await writeFile(path, await c.encode("png"));
+      const [page] = await pagesOf([{ path, mime: "image/png" }], { outDir: join(dir, `lying-${top}`) });
+      const turned = await turnPage(page as Page, top);
+      expect([turned.width, turned.height], top).toEqual(size);
+      expect(await corner(turned.path), top).toBe("top-left");
+    }
+    const same: Page = { path, width: 1, height: 1, hash: "", from: { mediaPath: path } };
+    expect(await turnPage(same, "top")).toBe(same);
+  });
 });

@@ -7,7 +7,7 @@ import type { GradedPage, Grading } from "../../src/domain/gradings.js";
 import { annotate } from "../../src/grading/annotate.js";
 import { formatScore, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
-import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
+import { isPage, pagesOf, samePage, turnPage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { commentFactsOf, gvTitleOf, writeComment } from "./comment.js";
@@ -56,6 +56,8 @@ export const answersPageSchema = z.object({
   page: z.number().int().min(1).max(2000).nullable().optional(),
   /** The number printed on a page that is none of those offered. */
   printed: z.number().int().min(1).max(2000).nullable().optional(),
+  /** Where the top of the text is: a page lying on its side is turned and read again. */
+  top: z.enum(["top", "right", "bottom", "left"]).optional(),
   exercises: z
     .array(
       z.object({
@@ -358,8 +360,14 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
   if (!budgetLeft(ctx)) return "budget";
   const system = extractSystem(options.map((p) => ({ page: p, key: keyOf(ctx, bookId, p) })));
   let read: AnswersPage;
+  const look = (path: string): Promise<AnswersPage> => ctx.ai.extract(answersPageSchema, { images: [path], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
   try {
-    read = await ctx.ai.extract(answersPageSchema, { images: [row.path ?? ""], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
+    read = await look(row.path ?? "");
+    if (read.top !== undefined && read.top !== "top") {
+      const turned = await turnPage(asPage(row), read.top);
+      read = await look(turned.path);
+      ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ? WHERE submission_id = ? AND idx = ?").run(turned.path, turned.width, turned.height, row.submission_id, row.idx);
+    }
   } catch (err) {
     if (err instanceof Error && err.name === "AiBudgetError") return "budget";
     ctx.log.warn({ err: msgOf(err), submission: row.submission_id, page: row.idx }, "workbook page not read by the vision tier");

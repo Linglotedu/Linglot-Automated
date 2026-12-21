@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, copyFileSync, appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, extname, join, resolve } from "node:path";
 import { AI_PROMPTS_DIR, createAiGateway } from "@linglot/ai";
 import { copyDatabase, DB_FILE, isMoved, loadMachineConfig, openDatabase, type AiInput, type AttachmentRef, type MachineConfig } from "@linglot/core";
@@ -43,6 +43,15 @@ export type TalkScript = z.infer<typeof talkScriptSchema>;
 const MIME: Record<string, string> = { ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".pdf": "application/pdf" };
 const STAFF_GROUP = "talk-staff";
 const FAMILY_GROUP = "talk-family";
+
+/** A release carries every prompt in its assets; a checkout keeps the pack's own beside the pack, so they are put together here. */
+function promptsFor(assetsRoot: string, tmp: string): string {
+  const bundled = join(assetsRoot, "prompts");
+  if (existsSync(bundled)) return bundled;
+  const all = join(tmp, "prompts");
+  for (const from of [AI_PROMPTS_DIR, join(AI_PROMPTS_DIR, "..", "..", "..", "packs", "linglot", "prompts")]) if (existsSync(from)) cpSync(from, all, { recursive: true });
+  return all;
+}
 
 /** The provider's request as readable text; a photo is only named. */
 function readable(body: string): string {
@@ -125,7 +134,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       const host = live && real ? env.createHost(real) : undefined;
       const gateway = createAiGateway({
         db: s.db, clock: tb.clock, settings: s.settings, getSecret: (n) => (host ? host.secrets.get(n) : Promise.resolve("print-prompt")), log: { warn: () => undefined }, events: s.events,
-        promptsRoot: existsSync(join(env.assetsRoot, "prompts")) ? join(env.assetsRoot, "prompts") : AI_PROMPTS_DIR, mediaRoot: join(tb.dir, "media"),
+        promptsRoot: promptsFor(env.assetsRoot, tb.dir), mediaRoot: join(tb.dir, "media"),
         fetchImpl: (...a) => {
           if (printing) return keep(a[1]);
           if (++calls > TALK_MAX_AI_CALLS) return Promise.reject(new Error("talk: the limit of AI calls is reached"));
@@ -200,6 +209,13 @@ export const talk: Command = async (env, { flags, dataDir }) => {
         const notes = [...(r.thread_id !== thread ? [r.thread_id === who ? "nhắn riêng" : "nhóm khác"] : []), ...(r.state === "draft" ? ["nháp"] : []), ...(r.not_before !== null ? ["gửi sau ít phút nếu chưa ai trả lời"] : [])];
         env.out(`  Vinh${notes.length > 0 ? ` (${notes.join(", ")})` : ""}: ${(JSON.parse(r.message_json) as { text?: string }).text ?? ""}`);
       }
+      // The pictures he would send, kept beside the script: the copy of the data is deleted afterwards.
+      const drawn = rows.flatMap((r) => (JSON.parse(r.message_json) as { images?: string[] }).images ?? []).filter((p) => existsSync(p));
+      drawn.forEach((p, k) => {
+        const kept = file.replace(/\.json$/iu, "") + `-${n}-${k}${extname(p)}`;
+        copyFileSync(p, kept);
+        env.out(`  Vinh: [ảnh ${kept}]`);
+      });
       if (rows.length === 0) env.out("  (Vinh im lặng)");
       env.out(`  · ${seconds.toFixed(1)} giây, ${calls - before.calls} lượt AI, ${(spent() - before.cost).toFixed(4)} USD`);
       await tb.flush();

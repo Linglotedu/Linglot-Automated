@@ -6,6 +6,8 @@ numbers. Return only the JSON object the schema asks for. You only read; you nev
   visible, from its exercises. It must be one of the listed pages. Give `null` when the page is none of them or you
   cannot tell; never guess.
 - `printed`: only when `page` is `null`: the page number printed on the sheet, when you can read it.
+- `top`: which side of the picture the top of the printed text is on: "top" when the text reads normally, "left" or "right" when the page
+  lies on its side (text running upwards has its top on the left, text running downwards on the right), "bottom" when it is upside down.
 - `exercises`: one entry per exercise of the listed page that you can see, with `exercise` as listed ("1", "2", "3a").
 - `items`: one entry per item of that exercise. `item` as listed ("1", "2", "5b"). `answer` is exactly what the student
   wrote or chose for it: keep their spelling, mistakes, capital letters and punctuation; for a multiple choice give the

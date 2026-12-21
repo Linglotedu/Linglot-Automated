@@ -55,7 +55,7 @@ em chưa được trả; mỗi em chỉ nêu một lần. Từ đó [teacher-wat
   trang, một lần giải cho cả bài; gửi lại đúng bài đó thì không giải lại.
 
 **Ảnh đã chấm**, tất cả màu đỏ: tên em ở góc trên bên trái mỗi trang; điểm to ở góc trên bên phải; câu đúng có dấu tích; câu sai bị gạch
-(bỏ trống thì khoanh) và ghi đáp án bên cạnh; nhận xét một, hai câu ở cuối trang đầu. Nhận xét do Vinh viết, xưng "thầy", gọi "em"
+và ghi đáp án ở chỗ trống gần nhất (bỏ trống thì ghi ngay vào chỗ trống); chữ viết tay, cỡ chữ của em; trang nằm ngang được xoay đúng chiều trước khi chấm; nhận xét một, hai câu ở cuối trang đầu. Nhận xét do Vinh viết, xưng "thầy", gọi "em"
 (`commentVoice`), được máy kiểm tra: chỉ nhắc câu sai có thật, không khen chê con người, không so sánh. Sai thì dùng câu mẫu.
 
 ## Khi không có đáp án

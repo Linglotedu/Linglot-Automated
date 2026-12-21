@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, type AiInput } from "@linglot/core";
 import { calls, hears, isTurn, resultsOf } from "@linglot/testkit/test-bot";
 import { addKey, AN, BOOK, CLASS, GV, isRead, KEY_24, lastPicture, markingBot, MINH, pagePhoto, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
-import { samplePdf } from "../../src/media/pages.js";
+import { imageSize, samplePdf } from "../../src/media/pages.js";
 import { gradingMigrations } from "./migrations.js";
 
 /**
@@ -191,6 +191,25 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.flush();
     expect(sentTo(t, STAFF_GROUP)).toHaveLength(2);
     expect(countOf(m, isSolve)).toBe(1);
+  }, 60_000);
+
+  it("turns a page lying on its side and reads it again, so that the marks stand upright on it", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const page = (top: string, x: number) => ({ image: 1, top, exercises: [{ exercise: "1", items: [{ item: "1", answer: "goed", confidence: 0.95, box: { ...box, x } }] }] });
+    let looks = 0;
+    m.t.ai.reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "1", items: [{ item: "1", answers: ["went"], sure: true }] }] }] })
+      .reply(isHereRead, () => ({ pages: [looks++ === 0 ? page("left", 0.7) : page("top", 0.1)] }))
+      .reply(hears(/cham bai nay/), calls("grading.here"));
+    m.t.channel.addMedia("nam-ngang", samplePdf(1), "application/pdf");
+    await m.t.say(STAFF_GROUP, GV, "", { attachments: [{ kind: "file", name: "nam-ngang.pdf", refId: "nam-ngang" }] });
+    await m.t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé");
+    await m.t.flush();
+    expect(looks).toBe(2);
+    const out = sentTo(m.t, STAFF_GROUP).at(-1)?.images?.[0] ?? "";
+    // An upright A4 page turned on its side, as the reader said: wider than tall now.
+    const size = imageSize(readFileSync(out));
+    expect((size?.width ?? 0) > (size?.height ?? 0)).toBe(true);
   }, 60_000);
 
   it("uses the teachers' key when the page is one of the class's book", async () => {

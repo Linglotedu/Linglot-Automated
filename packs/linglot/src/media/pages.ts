@@ -361,6 +361,33 @@ export function imageSize(b: Buffer): { width: number; height: number } | undefi
   return undefined;
 }
 
+/** Which side of a picture the top of its text is on, as the reader of the page says. */
+export type TopSide = "top" | "right" | "bottom" | "left";
+
+/** The page the right way up, in a new file beside it, when its text's top is on another side. The hash stays the sent picture's. */
+export async function turnPage(page: Page, top: TopSide): Promise<Page> {
+  if (top === "top") return page;
+  const lib = await loadCanvas();
+  const img = await lib.loadImage(await readFile(page.path));
+  const side = top !== "bottom";
+  const [width, height] = side ? [img.height, img.width] : [img.width, img.height];
+  const draw = (lean: number): Canvas => {
+    const c = lib.createCanvas(width, height);
+    const g = c.getContext("2d");
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, width, height);
+    g.translate(width / 2, height / 2);
+    g.rotate((({ left: 90, right: -90, bottom: 180 }[top] - lean) * Math.PI) / 180);
+    g.drawImage(img, -img.width / 2, -img.height / 2);
+    return c;
+  };
+  const straight = draw(0);
+  const lean = skewAngle(lib, straight);
+  const path = page.path.replace(/(\.\w+)$/u, `-${top}$1`);
+  await writeFile(path, await (lean === 0 ? straight : draw(lean)).encode("jpeg", 90));
+  return { ...page, path, width, height };
+}
+
 /** Grey levels (0 dark … 255 light) of an image drawn at `w` × `h`, rotated by `deg` around its centre on white. */
 function grey(lib: CanvasLib, src: Image | Canvas, w: number, h: number, deg = 0): Uint8Array {
   const c = lib.createCanvas(w, h);

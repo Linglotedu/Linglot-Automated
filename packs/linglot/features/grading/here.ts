@@ -7,7 +7,7 @@ import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
 import { formatScore, normalizeLabel, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate } from "../../src/grading/annotate.js";
-import { isPage, pagesOf, type Page } from "../../src/media/pages.js";
+import { isPage, pagesOf, turnPage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, keyOf, msgOf, type Ctx } from "./engine.js";
 import { judged, judgeNew } from "./judge.js";
 import type { GradingSettings } from "./settings.js";
@@ -69,6 +69,17 @@ async function pagesFor(ctx: Ctx, refs: readonly AttachmentRef[]): Promise<{ pag
   }
   if (left > 0) problems.push({ vi: `còn ${left} ảnh hoặc tệp {{me}} chưa xem, mỗi lần {{me}} xem được ${MAX_PAGES} trang`, en: `${left} more photos or files not looked at: I take ${MAX_PAGES} pages at a time` });
   return { pages, problems };
+}
+
+/** The pages the right way up and what is on them: one lying on its side is turned and read again, or the marks would lie across it. */
+async function readUpright(ctx: Ctx, pages: readonly Page[]): Promise<{ pages: Page[]; read: ReadPage[] }> {
+  const read = await readAll(ctx, pages);
+  const lying = read.flatMap((r, i) => (r.top !== undefined && r.top !== "top" ? [i] : []));
+  if (lying.length === 0) return { pages: [...pages], read };
+  const upright = await Promise.all(pages.map((p, i) => turnPage(p, read[i]?.top ?? "top")));
+  const again = await readAll(ctx, lying.map((i) => upright[i] as Page));
+  lying.forEach((i, n) => (read[i] = { ...(again[n] as ReadPage), image: i + 1 }));
+  return { pages: upright, read };
 }
 
 /** What the student wrote on each page; a page the model said nothing about counts as unreadable. */
@@ -155,8 +166,8 @@ function answersText(solved: readonly SolvedPage[], problems: readonly Bi[]): Ac
 
 type Marked = { page: Page; n: number; items: Graded[]; key: { own: boolean; page?: number; book?: string } };
 
-async function mark(ctx: Ctx, pages: readonly Page[], problems: Bi[], classId: string | undefined): Promise<ActionResult> {
-  const read = await readAll(ctx, pages);
+async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: string | undefined): Promise<ActionResult> {
+  const { pages, read } = await readUpright(ctx, sent);
   const answers = read.map((r) => answersOf(r));
   read.forEach((r, i) => {
     if (r.unreadable === true && r.exercises.length === 0) problems.push({ vi: `trang ${i + 1} mờ hoặc tối quá, {{me}} không đọc được`, en: `page ${i + 1} is too blurred or dark to read` });
