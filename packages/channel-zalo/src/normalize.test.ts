@@ -35,7 +35,7 @@ describe("normalizeZca: messages", () => {
     expect(e?.threadId).toBe("5500100");
     expect(e?.senderId).toBe("9002002");
     expect(e?.mentions).toEqual(["9000000"]);
-    expect(e?.quote).toEqual({ msgId: "70000000", senderId: "9000000" });
+    expect(e?.quote).toMatchObject({ msgId: "70000000", senderId: "9000000", text: expect.any(String) as string });
     expect(e?.fromSelf).toBeUndefined();
   });
 

@@ -87,7 +87,7 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   ],
   defaultPrice: { inputPerM: 1, outputPerM: 5 },
   maxImageBytes: 10_000_000,
-  dailyUsd: 1,
+  dailyUsd: 2,
   monthlyUsd: 30,
   // Grading reads photos with the vision tier; its share keeps US$10 a month for everything else (F-9).
   featureMonthlyUsd: { grading: 20 },

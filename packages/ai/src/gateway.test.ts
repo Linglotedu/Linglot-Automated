@@ -331,6 +331,7 @@ describe("ledger and budget", () => {
   });
 
   it("still returns the answer, with one ok row and the breaker untouched, when raising the alert throws", async () => {
+    settings.setOverride("ai", "dailyUsd", 1, "test", "test");
     routes.good = () => chat("ok", { prompt_tokens: 900_000, completion_tokens: 0 });
     useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
     const gw = gateway(() => Promise.reject(new Error("bus down")));
@@ -346,6 +347,7 @@ describe("ledger and budget", () => {
   });
 
   it("raises one warning at 80 % of the daily cap and refuses non-essential calls at 100 %", async () => {
+    settings.setOverride("ai", "dailyUsd", 1, "test", "test");
     // 1 USD a day; each call costs 0.4.
     routes.good = () => chat("ok", { prompt_tokens: 400_000, completion_tokens: 0 });
     useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
@@ -363,6 +365,7 @@ describe("ledger and budget", () => {
   });
 
   it("starts a new budget period at the Vietnam midnight and warns again", async () => {
+    settings.setOverride("ai", "dailyUsd", 1, "test", "test");
     routes.good = () => chat("ok", { prompt_tokens: 900_000, completion_tokens: 0 });
     useProviders([P("good", { price: { inputPerM: 1, outputPerM: 0 } })]);
     const gw = gateway();

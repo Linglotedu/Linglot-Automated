@@ -52,7 +52,8 @@ export type IncomingEvent = {
   senderName: string;
   text?: string;
   mentions: string[];
-  quote?: { msgId: string; senderId: string };
+  /** The message this one answers; `text` as the channel carries it, when it does. */
+  quote?: { msgId: string; senderId: string; text?: string };
   attachments: AttachmentRef[];
   reaction?: { emoji: string; targetMsgId: string };
   groupEvent?: { type: GroupEventType; name?: string; memberIds?: string[] };

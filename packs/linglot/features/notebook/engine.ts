@@ -350,7 +350,8 @@ export class Notebook {
     }
     const me = a.aboutMe === true;
     const classId = me ? undefined : this.classFor(r, a.classId);
-    if (classId !== undefined && !this.d.classes.get(classId)) return no(`{{Me}} không thấy lớp ${classId}, {{you}} xem lại mã lớp giúp {{me}} nhé.`, `I cannot find class ${classId}; please check the code.`);
+    // A class nobody has set up yet can still be talked about: what is said is kept. Only a setting needs the class.
+    if (classId !== undefined && a.setting !== undefined && !this.d.classes.get(classId)) return no(`{{Me}} không thấy lớp ${classId}, {{you}} xem lại mã lớp giúp {{me}} nhé.`, `I cannot find class ${classId}; please check the code.`);
     const role = this.authority(r, classId);
     if (!me && role === "self") {
       if (classId !== undefined) return no(`Lớp ${classId} phải do giáo viên của lớp hoặc ban quản lý dặn {{me}} mới đổi được ạ.`, `Only the teachers of ${classId} or the management can have me change how I work there.`);
@@ -574,6 +575,8 @@ export class Notebook {
     const child = q.threadId === undefined ? undefined : this.d.families.childOf(q.threadId)?.studentId;
     // In a family's group its own class, whatever the caller says.
     const classId = family && group ? group.classId : (q.classId ?? group?.classId);
+    // Colleagues speak of other classes too: a class the message names brings its notes along.
+    const named = new Set((q.text ?? "").toUpperCase().match(/(?<![\p{L}\p{N}.])(?:[ABC][12]\.\d{1,2}|IE\d{1,2})(?![\p{L}\p{N}])/gu) ?? []);
     const weight = (m: Memory): number => {
       if (m.kind === "thread") return m.threadId === q.threadId ? 5 : 0;
       if (family) {
@@ -583,6 +586,7 @@ export class Notebook {
       }
       if (m.personId !== undefined) return m.personId === q.personId ? 4 : 0;
       if (m.classId === undefined) return 1;
+      if (named.has(m.classId)) return 3;
       return m.classId !== classId ? 0 : m.kind === "person" ? 2 : 3;
     };
     const ranked = this.memories().map((m) => ({ m, w: weight(m) })).filter((x) => x.w > 0).sort((a, b) => b.w - a.w || b.m.at.getTime() - a.m.at.getTime());
@@ -606,7 +610,7 @@ export class Notebook {
    * and `notebook.adjust` take). A pack that gives it to the conversation lets that step recognise every answer, tagged or
    * not, so the feature's own observer then stays out of the threads the account speaks in (`pipeline.replyKinds`).
    */
-  port(): { openQuestionsFor(threadId: string, personId: string): string[]; standingNotesFor(who: { classId?: string; personId?: string; threadId: string }): string[] } {
+  port(): { openQuestionsFor(threadId: string, personId: string): string[]; standingNotesFor(who: { classId?: string; personId?: string; threadId: string; text?: string }): string[] } {
     this.conversationReads = true;
     return {
       openQuestionsFor: (threadId, personId) =>

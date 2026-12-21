@@ -70,7 +70,7 @@ function normalizeMessage(msg: Rec, data: Rec, ownId: string, opts: NormalizeOpt
   const fromSelf = msg.isSelf === true || str(data.uidFrom) === ownId;
   const text = typeof data.content === "string" ? data.content : undefined;
   const quote = isRec(data.quote) && str(data.quote.globalMsgId) !== undefined
-    ? { msgId: str(data.quote.globalMsgId) as string, senderId: str(data.quote.ownerId) ?? "" }
+    ? { msgId: str(data.quote.globalMsgId) as string, senderId: str(data.quote.ownerId) ?? "", ...(typeof data.quote.msg === "string" && data.quote.msg !== "" ? { text: data.quote.msg } : {}) }
     : undefined;
   return {
     kind: "message",

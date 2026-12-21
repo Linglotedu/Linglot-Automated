@@ -657,13 +657,13 @@ export class Pipeline {
       return [{ info, summary, where, ...(intent ? { intent } : {}) }];
     });
     const apart: Requester = { kind: "person", zaloId: e.senderId, threadId: e.senderId };
-    const quoted = e.quote ? history.find((l) => l.msgId === e.quote?.msgId)?.text : undefined;
+    const quoted = e.quote ? (history.find((l) => l.msgId === e.quote?.msgId)?.text ?? e.quote.text) : undefined;
     const attached = attachmentNote(e);
     return {
       text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > seen ? { lostPhotos: photos.length - seen } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
-      ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass)),
+      ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && o.facts.ownClass === true,
       run: async (action, args) => {
         const t = tools.find((x) => x.info.id === action);
@@ -686,9 +686,9 @@ export class Pipeline {
   }
 
   /** His notebook for this person here: never read by a turn with a family or with someone who has no role. */
-  private remembered(threadId: string, personId: string, classId: string | undefined): Pick<TurnInput, "openQuestions" | "standingNotes"> {
+  private remembered(threadId: string, personId: string, classId: string | undefined, text: string): Pick<TurnInput, "openQuestions" | "standingNotes"> {
     const n = this.d.notebook ?? NO_NOTEBOOK;
-    return { openQuestions: n.openQuestionsFor(threadId, personId), standingNotes: n.standingNotesFor({ threadId, personId, ...(classId !== undefined ? { classId } : {}) }) };
+    return { openQuestions: n.openQuestionsFor(threadId, personId), standingNotes: n.standingNotesFor({ threadId, personId, text, ...(classId !== undefined ? { classId } : {}) }) };
   }
 
   /**

@@ -8,8 +8,8 @@ import { foldVi } from "../time/normalize-vi.js";
 export type NotebookPort = {
   /** Questions he asked this person in this thread and still waits on; what they write next counts as said to him. */
   openQuestionsFor(threadId: string, personId: string): string[];
-  /** What people told him to keep in mind about this person, this class or this thread. */
-  standingNotesFor(who: { classId?: string; personId?: string; threadId: string }): string[];
+  /** What people told him to keep in mind about this person, this class or this thread, and about what `text` names. */
+  standingNotesFor(who: { classId?: string; personId?: string; threadId: string; text?: string }): string[];
 };
 
 export const NO_NOTEBOOK: NotebookPort = { openQuestionsFor: () => [], standingNotesFor: () => [] };

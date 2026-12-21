@@ -136,6 +136,8 @@ export const toMemory = (r: MemoryRow): Memory => ({
 });
 
 export type MemoryQuery = {
+  /** What the person wrote: classes named in it count, in staff threads. */
+  text?: string;
   threadId?: string;
   personId?: string;
   classId?: string;
