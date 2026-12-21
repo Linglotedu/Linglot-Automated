@@ -29,6 +29,15 @@ describe("normalizeZca: messages", () => {
     expect(e?.text).not.toBe(e?.text?.normalize("NFC"));
   });
 
+  it("reads the photo of a quoted message, kept apart by thread", () => {
+    const raw = fixture("group-text-mention-quote") as { data: { quote: Record<string, unknown> } };
+    raw.data.quote = { ...raw.data.quote, cliMsgType: 32, msg: "", attach: JSON.stringify({ href: "https://photo.example/x.jpg", title: "" }) };
+    const e = normalizeZca(raw, OWN, opts);
+    expect(e?.quote?.attachments).toEqual([{ kind: "photo", refId: "quote:5500100:70000000", url: "https://photo.example/x.jpg" }]);
+    raw.data.quote.attach = "not json";
+    expect(normalizeZca(raw, OWN, opts)?.quote?.attachments).toEqual([{ kind: "photo", refId: "quote:5500100:70000000" }]);
+  });
+
   it("reads mentions and the quote of a group message", () => {
     const e = norm("group-text-mention-quote");
     expect(e?.threadKind).toBe("group");
