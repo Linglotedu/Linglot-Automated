@@ -176,7 +176,7 @@ export function systemOf(i: Pick<TurnInput, "tools" | "sheet">): string {
 export function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes: readonly string[]): string {
   const history = i.history.map((l) => `[${clockOf(l.at)}] ${l.mine ? i.self : i.nameOf(l)}: ${cut(l.text.replace(/\s*\n\s*/gu, " / "), 600)}`);
   return [
-    `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : i.overheard === true ? "KHÔNG AI GỌI EM: tin này nói với cả phòng. Mặc định im lặng, trả {\"silent\": true}. Chỉ lên tiếng khi trong tin có việc rõ ràng của em: một thông tin cần ghi (lịch, nghỉ, giáo viên, số buổi), một việc giao cho em, hay một câu hỏi mà công cụ của em trả lời được. Chuyện trò, than phiền, khen chê, trả lời nhau, nói về em với người khác: im lặng." : "Chưa chắc tin này nói với em: không phải thì trả {\"silent\": true}."].map((x) => `- ${x}`).join("\n")}`,
+    `THÔNG TIN:\n${[`Bây giờ: ${nowLine(now)}`, ...i.situation, i.mustAnswer ? "Tin này nói với em: phải trả lời." : i.overheard === true ? "KHÔNG AI GỌI EM: tin này nói với cả phòng. Thường thì im lặng, trả {\"silent\": true}; chỉ lên tiếng khi rõ là có việc cho em." : "Chưa chắc tin này nói với em: không phải thì trả {\"silent\": true}."].map((x) => `- ${x}`).join("\n")}`,
     ...(i.openQuestions?.length ? [`EM ĐANG CHỜ NGƯỜI NÀY TRẢ LỜI:\n${i.openQuestions.map((x) => `- ${x}`).join("\n")}`] : []),
     ...(i.standingNotes?.length ? [`ĐIỀU NGƯỜI TA DẶN EM NHỚ:\n${i.standingNotes.map((x) => `- ${x}`).join("\n")}`] : []),
     `ĐOẠN CHAT TRƯỚC ĐÓ:\n${history.length > 0 ? history.join("\n") : "(chưa có gì)"}`,
@@ -442,7 +442,7 @@ export class Conversation {
     // A tool looked at the pages and says what is on them: they are not sent (and paid for) again.
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const input = { text: situationOf(i, this.d.clock.now(), results, notes), system: systemOf(i), ...(i.images.length > 0 ? { images: i.images } : {}) };
-    const opts = { tier: i.images.length > 0 || (i.audience === "staff" && (this.d.strong?.() ?? true)) ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, ...(i.audience === "staff" ? { effort: "medium" as const, maxTokens: THINKING_ROOM } : {}), timeoutMs: 60_000 };
+    const opts = { tier: i.images.length > 0 || (this.d.strong?.() ?? true) ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, effort: "medium" as const, maxTokens: THINKING_ROOM, timeoutMs: 60_000 };
     const once = async (tier: "vision" | "writer"): Promise<TurnReply> => {
       let cancel: (() => void) | undefined;
       const ms = this.d.timeoutMs();
