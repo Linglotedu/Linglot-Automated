@@ -1,11 +1,17 @@
-import { PERSONA_SCOPE, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type PersonaSettings, type Platform } from "@linglot/core";
-import { Composer } from "./conversation/compose.js";
+import { dirname, join } from "node:path";
+import { type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform } from "@linglot/core";
 import { GradingAccuracy } from "./domain/accuracy.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
 import { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
 import type { LinglotEmit } from "./domain/events.js";
+import { ClaimStore } from "./domain/claims.js";
+import { ExamStore } from "./domain/exams.js";
 import { Families } from "./domain/families.js";
+import { ImportStore } from "./domain/imports.js";
+import { MakeUpStore } from "./domain/makeups.js";
+import { SheetProblems } from "./domain/sheet-problems.js";
+import { TeacherTasks } from "./domain/teacher-tasks.js";
 import { Attendance } from "./domain/attendance.js";
 import { FlagStore } from "./domain/flags.js";
 import { GradingStore } from "./domain/gradings.js";
@@ -13,7 +19,7 @@ import { AnswerKeyStore, ClassBooks } from "./domain/keys.js";
 import { LapseDecisions } from "./domain/lapse-decisions.js";
 import { LapseLog } from "./domain/lapses.js";
 import { NoteStore } from "./domain/notes.js";
-import { RotationStore } from "./domain/rotation.js";
+import { Notebook } from "../features/notebook/engine.js";
 import { TestCycles } from "./domain/tests.js";
 import { NoticeStore } from "./domain/notices.js";
 import { DEFAULT_HOURS, People, type WorkingHours } from "./domain/people.js";
@@ -22,7 +28,8 @@ import { DEFAULT_WEEK_TIMES, SubmissionStore, type WeekTimes } from "./domain/su
 import { WeekStore } from "./domain/weeks.js";
 import type { RosterSource } from "./roster/sheet-source.js";
 import { GoogleSheetRoster } from "./roster/sheet-source.js";
-import { ClassSheets } from "./sheets/class-sheets.js";
+import { Operations, type AskedOperations, type AskOperations } from "./operations.js";
+import { ClassSheets, DEFAULT_SHEET_POLICY, type SheetPolicy } from "./sheets/class-sheets.js";
 import { GoogleSheetsClient, type SheetsPort } from "./sheets/client.js";
 import { GoogleAuth, SHEETS_SCOPE } from "./sheets/google-auth.js";
 import { StudentStore } from "./students.js";
@@ -53,10 +60,8 @@ export type LinglotServices = {
   keys: AnswerKeyStore;
   /** The book each class works from (setting `answer-keys.books`, or the GV's answer). */
   books: ClassBooks;
-  /** The bot's gradings, the GV's batches and where the GV disagreed with the bot. */
+  /** The bot's gradings (sent to the teachers, returned by them) and where a teacher disagreed with the bot. */
   gradings: GradingStore;
-  /** The student the GV grades by hand each week (Điều 7.4): Phase 3 reads it, Phase 4's class-watch picks and fills it. */
-  rotation: RotationStore;
   /** Risk flags about students (Phase 4): facts with dated evidence and an article, never a label. */
   flags: FlagStore;
   /** Who missed which session: report absentees matched to the class list, a person's corrections, family notices (excused). */
@@ -65,12 +70,29 @@ export type LinglotServices = {
   lapseDecisions: LapseDecisions;
   /** What the management taught Vinh to answer, with scope, audience and expiry. */
   notes: NoteStore;
+  /** Vinh's notebook: asking people (`ask`, `openQuestionsFor`), what he remembers (`memoryFor`), what he could not do (`note`). */
+  notebook: Notebook;
   /** Midterm and final tests of each class's cycle, and what was entered for them. */
   tests: TestCycles;
   /** How well the bot grades: per level, the GV's agreement over four weeks and the eval set's result (the level gate). */
   accuracy: GradingAccuracy;
-  /** Replies to families written from a tool's facts and checked against them (the template when the writer invents). */
-  conversation: Composer;
+  /** What teachers were asked to do and how far the follow-up has come. Open one with `tellTeachers`; teacher-watch follows up. */
+  teacherTasks: TeacherTasks;
+  /** "Em nộp rồi" about work done on a site: stops the questions, never a mark. */
+  claims: ClaimStore;
+  /** Which results of K12 and the LINGLOT web page were sent for a class's week. */
+  imports: ImportStore;
+  /** Make-up lessons: proposed, ordered by the management, given by the teacher. */
+  makeups: MakeUpStore;
+  /** When a class sits its midterm and final, as its plan or a teacher said. */
+  exams: ExamStore;
+  /** What looked wrong in a class's file, each said once to its teachers. */
+  sheetProblems: SheetProblems;
+  /**
+   * Puts something to the operations group: a question, or a post (`send`) that goes out only once cô Hà or cô Hiền approves
+   * ("duyệt", "sửa: …", "không"). A message to a class's main group sent without a clearance is put there by itself.
+   */
+  askOperations: (q: AskOperations) => AskedOperations;
   /** The class spreadsheets: block-only writes, kept human edits, drafts in shadow, a retry queue (feature design §3.7). */
   sheets: ClassSheets;
   /** Steps of every feature's ledger that were skipped, for the morning message (read-only). */
@@ -84,9 +106,8 @@ export type LinglotServices = {
   /** Per class, family messages still waiting for a person and passed-on questions not answered (handoff; read-only). */
   familiesWaiting: () => FamiliesWaiting[];
   /** The weeks whose plan waits for the GV's approval (read-only). */
-  plansWaiting: () => { classId: string; isoWeek: string; startDate: string }[];
-  /** True when the meeting of that day (yyyy-mm-dd) was called and has no attendance yet; a draft counts only in shadow mode of `meetings`. */
-  meetingAwaitingAttendance: (date: string) => boolean;
+  /** Where pictures a feature draws (a statistics table) are kept until they are sent, beside the downloaded photos. */
+  drawnDir: string;
   /** Emits one of the pack's events (LINGLOT_EVENTS); handler failures are logged, never thrown. */
   emit: LinglotEmit;
   channel: Platform["channel"];
@@ -128,6 +149,8 @@ export type LinglotServices = {
    * message past its deadline as late). False when the message is not that feature's, or is no longer waiting.
    */
   cancelQueued: (outboxId: string, feature: string, reason: string) => boolean;
+  /** Cancels everything still waiting for a group (it was taken out). Returns how many messages. */
+  cancelForGroup: (groupId: string, reason: string) => number;
 };
 
 export type LinglotPackOptions = {
@@ -186,6 +209,16 @@ function weekTimesOf(platform: Platform, classId: string): WeekTimes {
   return { saturdayDeadline: read("weekly-plan", "saturdayDeadline"), weekClosesAt: read("weekly-stats", "weekClosesAt") };
 }
 
+/** What Vinh may write in a class's file (settings of `classes-timetable`, per class); his own tab only when it is not loaded. */
+function sheetPolicyOf(platform: Platform, classId: string): SheetPolicy {
+  try {
+    const { ownTab, writePeopleTabs } = platform.settings.effective<SheetPolicy>("classes-timetable", classId);
+    return { ownTab, writePeopleTabs };
+  } catch {
+    return DEFAULT_SHEET_POLICY;
+  }
+}
+
 /** The setting `answer-keys.books` (class id or level → book id); empty while the answer-keys feature is not loaded. */
 function configuredBooks(platform: Platform): Record<string, string> {
   try {
@@ -219,18 +252,24 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const reads = new DigestReads({ db: platform.db });
   const students = new StudentStore(platform.db, platform.clock, emit);
   const calendar = new SessionCalendar({ db: platform.db, clock: platform.clock, classes, emit });
-  const families = new Families({ db: platform.db, clock: platform.clock, directory: platform.directory });
+  const families = new Families({ db: platform.db, clock: platform.clock, directory: platform.directory, emit });
+  const operations = new Operations({ platform, alert });
   const scores = new ScoreStore({ db: platform.db, clock: platform.clock, emit });
   const notices = new NoticeStore({ db: platform.db, emit });
   const gradings = new GradingStore({ db: platform.db, clock: platform.clock, emit });
-  const rotation = new RotationStore({ db: platform.db, clock: platform.clock, students, families });
+  const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) });
+  const notebook = new Notebook({
+    db: platform.db, clock: platform.clock, directory: platform.directory, settings: platform.settings, classes, calendar, students, families, people, pinned: platform.pinned,
+    mode: () => platform.modes.get("notebook"), run: (cmd) => platform.commands.run(cmd), emit, log: platform.log,
+  });
   return {
     students,
     roster,
     classes,
     calendar,
     weeks: new WeekStore({ db: platform.db, clock: platform.clock, emit }),
-    people: new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) }),
+    people,
+    notebook,
     lapses: new LapseLog({ db: platform.db, clock: platform.clock, emit }),
     families,
     submissions: new SubmissionStore({ db: platform.db, clock: platform.clock, emit, times: (classId) => weekTimesOf(platform, classId) }),
@@ -244,20 +283,21 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     keys: new AnswerKeyStore({ db: platform.db, clock: platform.clock, emit }),
     books: new ClassBooks({ db: platform.db, clock: platform.clock, configured: () => configuredBooks(platform) }),
     gradings,
-    rotation,
-    accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings, scores, rotation }),
-    conversation: new Composer({ ai: platform.ai, persona: () => platform.settings.effective<PersonaSettings>(PERSONA_SCOPE), log: platform.log }),
-    sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f) }),
+    accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings }),
+    teacherTasks: new TeacherTasks({ db: platform.db, clock: platform.clock }),
+    claims: new ClaimStore({ db: platform.db, clock: platform.clock }),
+    imports: new ImportStore({ db: platform.db, clock: platform.clock }),
+    makeups: new MakeUpStore({ db: platform.db, clock: platform.clock }),
+    exams: new ExamStore({ db: platform.db, clock: platform.clock }),
+    sheetProblems: new SheetProblems({ db: platform.db, clock: platform.clock }),
+    askOperations: (q) => operations.ask(q),
+    sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f), policy: (classId) => sheetPolicyOf(platform, classId) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
-    plansWaiting: () => reads.plansWaiting(),
     statsState: (classId, isoWeek) => reads.statsStateOf(classId, isoWeek),
     familiesWaiting: () => reads.familiesWaiting(),
     unansweredBetween: (from, to) => reads.unansweredBetween(from, to),
     unreadScreenshots: (classId, isoWeek) => reads.unreadScreenshots(classId, isoWeek),
-    meetingAwaitingAttendance: (date) => {
-      const mode = platform.modes.get("meetings");
-      return mode !== "off" && reads.meetingAwaitingAttendance(date, { drafts: mode === "shadow" });
-    },
+    drawnDir: join(dirname(platform.db.name), "media", "drawn"),
     emit,
     channel: platform.channel,
     archive: platform.archive,
@@ -298,6 +338,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     },
     openApprovals: () =>
       (platform.db.prepare("SELECT code FROM asks WHERE state = 'open' AND kind = 'approval' ORDER BY created_at").all() as { code: string }[]).map((r) => r.code),
+    cancelForGroup: (groupId, reason) => platform.outbox.cancelWaiting(groupId, "", reason),
     cancelQueued: (outboxId, feature, reason) => {
       const row = platform.db.prepare("SELECT feature, state FROM outbox WHERE id = ?").get(outboxId) as { feature: string; state: string } | undefined;
       if (row?.feature !== feature || row.state !== "queued") return false;

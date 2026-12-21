@@ -1,0 +1,1 @@
+{{why}}Could {{who}} tell me in which session, or on which date, {{classId}} sits its {{kind}}?

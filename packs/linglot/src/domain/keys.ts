@@ -8,12 +8,13 @@ export type { AnswerKey, KeyItem } from "./scoring.js";
 
 /**
  * One change to a key: set an item's accepted answers (adds the item when the page has none of that label), accept one
- * more answer, or leave an item out of the score.
+ * more answer, leave an item out of the score, or say its answers are samples (an open question).
  */
 export type KeyItemChange =
   | { kind: "answers"; exercise: string; item: string; answers: string[] }
   | { kind: "variant"; exercise: string; item: string; answer: string }
-  | { kind: "exclude"; exercise: string; item: string };
+  | { kind: "exclude"; exercise: string; item: string }
+  | { kind: "open"; exercise: string; item: string };
 
 type KeyRow = {
   id: string;
@@ -80,6 +81,9 @@ function applyChange(items: KeyItem[], change: KeyItemChange): KeyItem[] {
       const answer = change.answer.trim();
       if (answer === "" || cur.answers.includes(answer)) return items;
       next = { ...cur, answers: [...cur.answers, answer] };
+    } else if (change.kind === "open") {
+      if (cur.open === true) return items;
+      next = { ...cur, open: true };
     } else {
       if (cur.excluded === true) return items;
       next = { ...cur, excluded: true };
@@ -102,6 +106,11 @@ export class AnswerKeyStore {
     this.db = o.db;
     this.clock = o.clock;
     this.emit = o.emit;
+  }
+
+  /** How many book pages have an approved key. */
+  count(): number {
+    return (this.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_answer_keys WHERE state = 'approved'").get() as { n: number }).n;
   }
 
   get(keyId: string): AnswerKey | undefined {

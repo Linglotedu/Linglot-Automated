@@ -1,3 +1,4 @@
 { "items": [
-  { "code": "#G7", "groupName": "B2.2. Minh Hiền", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "name": "", "confirmed": true, "rejected": false, "notFound": false, "noProposal": false, "closed": false, "unknown": false, "unclear": false, "notPrivate": false, "kept": false, "closedGroup": false, "movedClass": false, "keptClass": false }
+  {"code": "#G7", "groupName": "B2.2. Minh Hiền", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "name": "", "confirmed": true, "rejected": false, "notFound": false, "noProposal": false, "closed": false, "unknown": false, "unclear": false, "notPrivate": false, "kept": false, "closedGroup": false, "movedClass": false, "keptClass": false, "classGroup": false, "notClassGroup": false},
+  {"code": "#G12", "groupName": "GV B2.2", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "name": "", "confirmed": false, "rejected": false, "notFound": false, "noProposal": false, "closed": false, "unknown": false, "unclear": false, "notPrivate": false, "kept": false, "closedGroup": false, "movedClass": false, "keptClass": false, "classGroup": true, "notClassGroup": false}
 ] }

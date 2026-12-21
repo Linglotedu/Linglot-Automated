@@ -1,7 +1,7 @@
-import type { IncomingEvent, Observer } from "@linglot/core";
+import type { CoreEvents, IncomingEvent, Observer } from "@linglot/core";
 import { rerouteOpenCases } from "../../src/conversation/handoff.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
-import { onLead, onMessage, type Ctx } from "./engine.js";
+import { onMessage, onNeedsPerson, type Ctx } from "./engine.js";
 
 export const handoffObservers: Observer[] = [
   {
@@ -25,12 +25,11 @@ export const handoffObservers: Observer[] = [
     },
   },
   {
-    // lead.notice: a stranger's direct message (only while the setting `handoff.leads` is on).
-    id: "lead.notice",
-    on: "message.received",
-    filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "user" && e.fromSelf !== true,
-    handle(c, e: IncomingEvent) {
-      onLead(c as Ctx, e);
+    // Fees, a refund, a change of class, a complaint: the question itself goes to the operations group, and its answer back.
+    id: "needs-person",
+    on: "family.needs-person",
+    handle(c, e) {
+      onNeedsPerson(c as Ctx, e as CoreEvents["family.needs-person"]);
       return Promise.resolve();
     },
   },

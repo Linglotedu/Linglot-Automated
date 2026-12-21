@@ -1,7 +1,7 @@
 import { vnDate } from "@linglot/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
-import { sessionsBetween, SessionCalendar } from "./calendar.js";
+import { addDays, sessionsBetween, SessionCalendar } from "./calendar.js";
 import { ClassStore, type Slot } from "./classes.js";
 
 const MON_20: Slot = { weekday: 1, start: "20:00", durationMin: 105 };
@@ -128,11 +128,11 @@ describe("SessionCalendar", () => {
   });
 
   it("starts the count at the cycle offset and wraps at the cycle length", () => {
-    classes.upsert("B2.2", { cycleOffset: 24 }, "bql-1");
+    classes.upsert("B2.2", { cycleOffset: 22 }, "bql-1");
     cal.generate("B2.2", "2026-12-21", 28);
     expect(all().map((s) => [s.n, s.cycle])).toEqual([
-      [25, 1],
-      [26, 1],
+      [23, 1],
+      [24, 1],
       [1, 2],
       [2, 2],
     ]);
@@ -198,5 +198,35 @@ describe("SessionCalendar", () => {
     expect(cal.list("B2.2", vnDate(2026, 12, 22), vnDate(2027, 1, 1)).map((s) => s.id)).toEqual(["B2.2-2026-12-28-2000"]);
     cal.cancel("B2.2-2026-12-28-2000", "GV ốm", "bql-1");
     expect(cal.list("B2.2", vnDate(2026, 12, 1), vnDate(2027, 1, 1), { status: ["planned"] }).map((s) => s.id)).toEqual(["B2.2-2026-12-21-2000"]);
+  });
+
+  describe("applyPlan", () => {
+    const week = (monday: string, day: string, lessons: { start: string; n?: number }[]) => ({ monday, days: [0, 1, 2, 3, 4, 5, 6].map((i) => ({ date: addDays(monday, i), lessons: addDays(monday, i) === day ? lessons : [] })) });
+    const shown = () => all({ status: ["planned", "held"] }).map((s) => `${s.id} ${s.cycle}/${s.n}`);
+
+    it("gives the week the plan's lessons and numbers, and the daily timetable run does not undo it", () => {
+      cal.generate("B2.2", "2026-12-21", 14);
+      cal.applyPlan("B2.2", week("2026-12-21", "2026-12-23", [{ start: "19:30", n: 23 }]));
+      cal.applyPlan("B2.2", week("2026-12-28", "2026-12-28", [{ start: "20:00", n: 24 }]));
+      cal.generate("B2.2", "2026-12-21", 28);
+      expect(shown()).toEqual(["B2.2-2026-12-23-1930 1/23", "B2.2-2026-12-28-2000 1/24", "B2.2-2027-01-04-2000 2/1", "B2.2-2027-01-11-2000 2/2"]);
+      expect(cal.get("B2.2-2026-12-23-1930")?.endAt).toEqual(vnDate(2026, 12, 23, 21, 15));
+    });
+
+    it("keeps a lesson a person called off, a break, and what already started", () => {
+      cal.generate("B2.2", "2026-12-21", 14);
+      cal.cancel("B2.2-2026-12-28-2000", "GV ốm", "bql-1");
+      cal.applyPlan("B2.2", week("2026-12-28", "2026-12-28", [{ start: "20:00", n: 2 }]));
+      expect(cal.get("B2.2-2026-12-28-2000")?.status).toBe("cancelled");
+      t.clock.set(vnDate(2026, 12, 21, 21, 0));
+      cal.applyPlan("B2.2", week("2026-12-21", "2026-12-24", [{ start: "20:00", n: 1 }]));
+      expect(shown()).toEqual(["B2.2-2026-12-21-2000 1/1", "B2.2-2026-12-24-2000 1/1"].map((x, i) => (i === 1 ? x.replace("1/1", "2/1") : x)));
+    });
+
+    it("gives lessons to a class without a timetable", () => {
+      classes.upsert("B1.9", {}, "bql-1");
+      cal.applyPlan("B1.9", week("2026-12-21", "2026-12-22", [{ start: "20:00", n: 12 }]));
+      expect(cal.list("B1.9", vnDate(2026, 12, 1), vnDate(2027, 1, 1)).map((s) => [s.id, s.n, s.endAt])).toEqual([["B1.9-2026-12-22-2000", 12, vnDate(2026, 12, 22, 21, 45)]]);
+    });
   });
 });

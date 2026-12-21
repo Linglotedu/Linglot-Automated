@@ -17,28 +17,28 @@ const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "ask.md")));
 
 /**
- * Answer keys (feature design §5.1; Phase 3 plan, Task 4). A GV sends a photo of the teacher's page ("Đáp án trang 24
- * sách B2 nhé") or types the key; the vision tier reads it, Vinh reads it back as a numbered list by direct message and
- * stores it on "ok", by book and page, for every class on that book. One item can be changed, accepted in another form or
- * left out of the score (a stored key gets a new version; grading scores its drafts again). Pages grading met without a
- * key, and classes whose book nobody named, are asked of the class's GV in one message a day, once each.
+ * Answer keys (BS-1 §8). When Workbook pages are set and one has no key, the class's teacher group is asked at once (`ask.ts`). A
+ * teacher sends a photo there, or "Đáp án trang 24 sách B2" with one anywhere, or types the key; the management sends a whole key
+ * book as a file (`files.ts`). The vision tier reads it, Vinh reads it back where it was sent and stores it on the sender's yes, by
+ * book and page (the unit kept), for every class on that book. One item can be changed, accepted in another form, left out of the
+ * score or marked an open question (a stored key gets a new version; marking scores its work again).
  */
 export const answerKeys = defineFeature({
   id: FEATURE_ID,
-  version: "1.0.0",
+  version: "2.0.0",
   title: { vi: "Đáp án để chấm bài", en: "Answer keys for grading" },
   description: {
-    vi: "Giáo viên gửi ảnh trang đáp án trong sách giáo viên kèm câu “Đáp án trang 24 sách B2 nhé” (hoặc gõ “đáp án trang 24 bài 1: 1 went, 2 saw”); Vinh đọc ảnh, gửi lại danh sách đáp án đánh số qua tin nhắn riêng và chỉ lưu khi giáo viên trả lời “ok”. Đáp án lưu theo sách và trang, mọi lớp học cùng sách dùng chung. Sửa một câu (“bài 3 câu 2 chấp nhận cả has gone”, “bỏ câu 4, không tính”) thì Vinh đọc lại trước khi sửa, và bài đang chờ duyệt được chấm lại. Trang nào chưa có đáp án, lớp nào chưa biết dùng sách nào thì Vinh hỏi giáo viên của lớp mỗi ngày một tin, mỗi trang chỉ hỏi một lần.",
-    en: "A teacher sends a photo of the answer page of the teacher's book with “Đáp án trang 24 sách B2 nhé” (or types “answer key page 24 exercise 1: 1 went, 2 saw”); Vinh reads it, sends the numbered key back by direct message and stores it only after the teacher replies “ok”. Keys are stored by book and page and shared by every class on that book. Changing one item (“exercise 3 item 2 also accept has gone”, “drop item 4, not scored”) is read back first, and work waiting for review is graded again. Pages with no key yet, and classes whose book nobody named, are asked of the class's teacher in one message a day, each page once.",
+    vi: "Vinh cần đáp án để chấm Workbook. Khi thầy cô giao trang nào mà chưa có đáp án, Vinh hỏi ngay trong nhóm giáo viên của lớp; thầy cô chụp trang đáp án gửi vào đó là được, hoặc gõ “đáp án trang 24 bài 1: 1 went, 2 saw”. Cô gửi được cả tệp đáp án của một quyển sách (“đáp án sách B2” kèm tệp PDF): Vinh đọc từng trang rồi hỏi một lần. Vinh đọc lại đáp án, người gửi trả lời “duyệt” (tin nhắn riêng thì “ok”) mới lưu. Đáp án lưu theo sách, Unit và trang, mọi lớp học cùng sách dùng chung, không bao giờ gửi cho học sinh hay phụ huynh. Sửa một câu: “bài 3 câu 2 chấp nhận cả has gone”, “bỏ câu 4, không tính”, “bài 3 câu 2 là câu mở”.",
+    en: "Vinh needs the answer key to mark the Workbook. When a teacher sets a page that has no key, he asks at once in the class's teacher group; a photo of the answer page sent there is enough, or type “answer key page 24 exercise 1: 1 went, 2 saw”. The key of a whole book can be sent as one file (“đáp án sách B2” with the PDF): he reads it page by page and asks once. He reads the key back and stores it only after the sender replies “duyệt” (“ok” in a direct message). Keys are stored by book, unit and page, shared by every class on that book, and never sent to students or parents. To change one item: “exercise 3 item 2 also accept has gone”, “drop item 4, not scored”, “exercise 3 item 2 is an open question”.",
   },
-  source: ["Điều 11.3", "Điều 14.3"],
+  source: ["BS-1", "Điều 11.3", "Điều 14.3"],
   defaultMode: "shadow",
   settings: {
     schema: answerKeysSettingsSchema,
     defaults: ANSWER_KEYS_DEFAULTS,
     fields: {
-      askAt: { labelVi: "Giờ hỏi giáo viên các trang còn thiếu đáp án (mỗi ngày một tin)", labelEn: "Time of the daily question to teachers about pages with no key", edit: "page" },
       photoMinutes: { labelVi: "Sau khi gửi ảnh bao nhiêu phút thì câu “đáp án trang …” vẫn đọc ảnh đó", labelEn: "Minutes after a photo that “answer key page …” still reads it", edit: "page" },
+      maxFilePages: { labelVi: "Số trang tối đa được đọc của một tệp đáp án", labelEn: "Most pages read in one key file", edit: "page" },
       books: { labelVi: "Sách của từng lớp hoặc trình độ (mã lớp hoặc trình độ → tên sách)", labelEn: "Book of each class or level (class or level code → book name)", edit: "readonly" },
     },
   },

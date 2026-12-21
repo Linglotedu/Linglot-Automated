@@ -60,34 +60,6 @@ export class DigestReads {
     return out.sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime() || a.key.localeCompare(b.key));
   }
 
-  /** The weeks whose plan waits for the GV's approval: status `drafting` with the approval still open. */
-  plansWaiting(): { classId: string; isoWeek: string; startDate: string }[] {
-    try {
-      return (
-        this.db
-          .prepare(
-            `SELECT w.class_id, w.iso_week, w.start_date FROM p_linglot_weeks w
-             JOIN f_weekly_plan_rounds r ON r.class_id = w.class_id AND r.iso_week = w.iso_week
-             JOIN asks a ON a.id = r.ask_id
-             WHERE w.status = 'drafting' AND a.state = 'open' ORDER BY w.class_id, w.iso_week`,
-          )
-          .all() as { class_id: string; iso_week: string; start_date: string }[]
-      ).map((r) => ({ classId: r.class_id, isoWeek: r.iso_week, startDate: r.start_date }));
-    } catch {
-      return [];
-    }
-  }
-
-  /** The meeting of the day `date` (yyyy-mm-dd) when it was called and nobody has entered its attendance yet; `drafts` also counts one called in shadow. */
-  meetingAwaitingAttendance(date: string, o: { drafts: boolean }): boolean {
-    try {
-      const states = o.drafts ? ["called", "draft"] : ["called"];
-      return this.db.prepare(`SELECT 1 FROM f_meetings_meetings WHERE id = ? AND state IN (${states.map(() => "?").join(",")})`).get(date, ...states) !== undefined;
-    } catch {
-      return false;
-    }
-  }
-
   /**
    * The result screenshots of a class's week (the week the work was for) that scores-capture could not read, for the GV's
    * lines in the Monday draft. One is left out once a score of that kind exists for the student (a later screenshot was

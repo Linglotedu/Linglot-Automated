@@ -22,7 +22,7 @@ export const RANK_ORDER: readonly Rank[] = ["admin", "bql", "chuyen_mon", "gv", 
 
 /** Where a message was written: the pipeline's thread class. */
 export type Place = ThreadClass;
-export const PLACES: readonly Place[] = ["dm", "control", "test", "staff", "main", "private", "one_to_one", "unknown"];
+export const PLACES: readonly Place[] = ["dm", "control", "test", "staff", "teachers", "main", "private", "one_to_one", "unknown"];
 
 /**
  * - `run`: handle it here as usual (read-backs, approvals and trial mode apply as always).
@@ -64,11 +64,11 @@ const STAFF: readonly Rank[] = ["chuyen_mon", "gv", "ta", "staff"];
 /** The ranks family actions are for: parents, students, and anyone else in a family's thread. */
 export const FAMILY_RANKS: readonly Rank[] = ["parent", "student", "unknown"];
 export const isFamilyRank = (r: Rank): boolean => FAMILY_RANKS.includes(r);
-/** A class's own threads, where a staff member's thread request may run quietly. */
-const THREAD_PLACES: readonly Place[] = ["main", "private", "one_to_one"];
+/** A family's own threads, where a staff member's thread request may run quietly (never the class's main group: every post there is the management's to approve). */
+const THREAD_PLACES: readonly Place[] = ["private", "one_to_one"];
 
 /** An action's flags the table reads besides its reach (`ActionDef.readOnly`, `family`, `classWide`, `quietInThread`). */
-export type AccessFlags = { readOnly?: boolean; family?: "read" | "notice"; classWide?: boolean; quietInThread?: boolean };
+export type AccessFlags = { readOnly?: boolean; family?: "read" | "notice"; classWide?: boolean; quietInThread?: boolean; outsider?: boolean };
 /**
  * Facts about the thread: `mapped` when a person confirmed the group's kind and class (M23; an unconfirmed family group
  * gets nothing from the family layer); `ownClass` when the requester holds a role in that class.
@@ -78,7 +78,7 @@ export type PlaceFacts = { mapped?: boolean; ownClass?: boolean };
 /**
  * The table. Read it as: rank (management / staff / everyone else) × place × reach → verdict.
  *
- * | who \ where            | DM                 | control, test | staff group                  | class main, family private, 1-1, unknown |
+ * | who \ where            | DM                 | control, test | staff group, teacher group   | class main, family private, 1-1, unknown |
  * |------------------------|--------------------|---------------|------------------------------|------------------------------------------|
  * | admin, BQL             | run                | run           | run                          | private (carried out; details by DM)     |
  * | chuyên môn, GV, TA,    | read-only or up to | run           | run; a multi/system change   | read → private; others → redirect        |
@@ -95,18 +95,20 @@ export type PlaceFacts = { mapped?: boolean; ownClass?: boolean };
  * read-only): above it `refuse` in internal places, `silent` in family places.
  *
  * Two layers on top, both only in a group whose mapping a person confirmed (`at.mapped`):
- * - **Family actions** (`family: "read" | "notice"`) for parents, students and unknown members: run in a family private
- *   group or a 1-1 group; in a class main group only a `classWide` read runs (class facts only), anything else is
- *   silent. In a DM and the internal groups they stay as above.
- * - **Thread requests in one's own class** (`quietInThread`, reach "thread"): staff in a main, private or 1-1 group of
+ * - **Family actions** (`family: "read" | "notice"`) for parents and students: run in a family's private or 1-1 group only.
+ *   A member nobody has placed yet (unknown) gets a "notice" and class facts (`classWide`), never a student's. In a class
+ *   main group, a DM and the internal groups they stay as above.
+ * - **Thread requests in one's own class** (`quietInThread`, reach "thread"): staff in a private or 1-1 group of
  *   a class they hold a role in (`at.ownClass`) run them there, quietly. In another class's group: redirect, as above.
  */
 export function placeVerdict(rank: Rank, place: Place, reach: Reach, flags: AccessFlags = {}, at: PlaceFacts = {}): Verdict {
   const family = isFamilyPlace(place);
   if (FAMILY_RANKS.includes(rank) && flags.family !== undefined && at.mapped === true) {
-    if (place === "private" || place === "one_to_one") return "run";
-    if (place === "main") return flags.family === "read" && flags.classWide === true ? "run" : "silent";
+    // Someone nobody has placed yet may tell the centre something, but hears nothing about a student.
+    if (place === "private" || place === "one_to_one") return rank === "unknown" && flags.family === "read" && flags.classWide !== true ? "silent" : "run";
   }
+  // Someone nobody knows, by direct message: only what is made for them (passing their words on).
+  if (rank === "unknown" && place === "dm" && flags.outsider === true) return "run";
   const ceiling = RANK_CEILING[rank];
   if (ceiling === undefined || !atMost(reach, ceiling)) {
     if (family || (place === "dm" && ceiling === undefined)) return "silent";
@@ -117,7 +119,7 @@ export function placeVerdict(rank: Rank, place: Place, reach: Reach, flags: Acce
   }
   if (STAFF.includes(rank)) {
     if (COMMAND_PLACES.includes(place)) return "run";
-    if (place === "staff" || place === "dm") return small(reach) || flags.readOnly === true ? "run" : "redirect";
+    if (place === "staff" || place === "teachers" || place === "dm") return small(reach) || flags.readOnly === true ? "run" : "redirect";
     if (flags.quietInThread === true && reach === "thread" && at.mapped === true && at.ownClass === true && THREAD_PLACES.includes(place)) return "run";
     return reach === "read" ? "private" : "redirect";
   }
@@ -136,7 +138,7 @@ export function ownClassOf(roles: { role: string; classId?: string }[]): string 
 
 /** Role names (as stored in `dir_roles` and group membership) → rank. */
 const ROLE_RANK: Record<string, Rank> = {
-  admin: "admin", bql: "bql", chuyen_mon: "chuyen_mon", gv: "gv", ta: "ta", staff: "staff", ph: "parent", hs: "student",
+  admin: "admin", owner: "bql", bql: "bql", chuyen_mon: "chuyen_mon", gv: "gv", ta: "ta", staff: "staff", ph: "parent", hs: "student",
 };
 
 /** The highest rank among a person's roles; "unknown" without any. */
@@ -166,6 +168,6 @@ export function placeOf(threadId: string, zaloId: string, group: GroupRecord | n
   if (threadId === pinned.controlGroupId) return "control";
   if (threadId === pinned.testGroupId) return "test";
   if (threadId === zaloId && group === null) return "dm";
-  if (!group || group.kind === "control" || group.kind === "test") return "unknown";
+  if (!group || group.kind === "control" || group.kind === "test" || (group.kind === "teachers" && !group.confirmed)) return "unknown";
   return group.kind;
 }

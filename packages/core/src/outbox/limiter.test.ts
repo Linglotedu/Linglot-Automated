@@ -95,16 +95,19 @@ describe("Limiter", () => {
 });
 
 describe("Limiter defaults", () => {
-  it("allows 20 sends a minute and 10 per thread per 10 minutes, 5 s apart, with no overrides", () => {
+  it("allows 40 sends a minute and 40 per thread per 10 minutes, 2 s apart, with no overrides", () => {
     fx.settings.clearOverride("outbox", "globalPerMinute");
     for (const k of ["globalPerMinute", "globalPerDay", "threadSpacingSeconds", "threadPer10Minutes"]) fx.settings.clearOverride("outbox", k);
-    for (let i = 0; i < 9; i++) limiter.recordSend("t", at(10, 0, i * 6));
-    expect(limiter.canSend("t", "staff", at(10, 0, 55))).toEqual({ ok: true });
-    limiter.recordSend("t", at(10, 0, 55));
-    expect(limiter.canSend("t", "staff", at(10, 2))).toMatchObject({ ok: false, reason: "thread 10-minute limit" });
-    expect(limiter.canSend("other", "staff", at(10, 2))).toEqual({ ok: true });
-    limiter.recordSend("s", at(10, 3));
-    expect(limiter.canSend("s", "staff", at(10, 3, 4))).toMatchObject({ ok: false, reason: "thread spacing" });
-    expect(limiter.canSend("s", "staff", at(10, 3, 5))).toEqual({ ok: true });
+    for (let i = 0; i < 39; i++) limiter.recordSend("t", at(10, 0, i * 5));
+    expect(limiter.canSend("t", "staff", at(10, 3, 20))).toEqual({ ok: true });
+    limiter.recordSend("t", at(10, 3, 20));
+    expect(limiter.canSend("t", "staff", at(10, 5))).toMatchObject({ ok: false, reason: "thread 10-minute limit" });
+    // A reply to someone talking to the account is not held by the thread limits, except in a family thread.
+    expect(limiter.canSend("t", "staff", at(10, 5), "message", 1)).toEqual({ ok: true });
+    expect(limiter.canSend("t", "family", at(10, 5), "message", 1)).toMatchObject({ ok: false });
+    expect(limiter.canSend("other", "staff", at(10, 5))).toEqual({ ok: true });
+    limiter.recordSend("s", at(10, 6));
+    expect(limiter.canSend("s", "staff", at(10, 6, 1))).toMatchObject({ ok: false, reason: "thread spacing" });
+    expect(limiter.canSend("s", "staff", at(10, 6, 2))).toEqual({ ok: true });
   });
 });

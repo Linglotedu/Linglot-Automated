@@ -59,6 +59,12 @@ export class FakeSheets implements SheetsPort {
     return Promise.resolve(structuredClone(this.tab(sheetId, tab)));
   }
 
+  addTab(sheetId: string, title: string): Promise<void> {
+    this.check();
+    (this.sheets[sheetId] ??= {})[title] = [];
+    return Promise.resolve();
+  }
+
   write(sheetId: string, tab: string, cells: SheetCell[]): Promise<void> {
     this.calls.push({ op: "write", sheetId, tab });
     this.check();

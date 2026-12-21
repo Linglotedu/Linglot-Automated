@@ -175,13 +175,12 @@ describe("pipeline", () => {
     expect(row("m3")?.text).toBeNull();
   });
 
-  it("sends the help text only when explicitly addressed and no intent matched", async () => {
+  it("without the conversation says so once, only when called and no intent matched", async () => {
     say({ msgId: "m1", text: "linglot ơi bạn làm được gì" });
     say({ msgId: "m2", text: "bottle of water" });
     await settle();
     expect(channel.sent).toHaveLength(1);
-    expect(texts()[0]).toContain("Em là Vinh ở Linglot");
-    expect(texts()[0]).toContain("x/status");
+    expect(texts()[0]).toContain("Phần trò chuyện của em đang tắt");
   });
 
   it("handles a duplicate event once", async () => {

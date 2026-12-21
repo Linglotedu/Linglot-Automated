@@ -213,6 +213,7 @@ describe("pages", () => {
     s.asks.ask({ to: { threadId: "control" }, approver: { role: "bql" }, textVi: "Duyệt?", kind: "approval" });
     s.directory.upsertGroup({ zaloId: "g1", name: "Nhóm 1", memberCount: 3 });
     s.directory.upsertGroup({ zaloId: "g2", name: "Nhóm 2", memberCount: 3 });
+    for (const g of ["g1", "g2"]) s.directory.classifyGroup(g, { kind: "main", classId: "B1.1", confidence: 1, evidence: { source: "person", detail: "test", at: tb.clock.now() } });
     s.broadcasts.create({ threadIds: ["g1", "g2"], message: { text: "Thử" }, requestedBy: "bql1", feature: "core-ask" });
     s.settings.setOverride("outbox", "paused", true, "bql1", "dừng gửi");
     const body = (await get("/")).body;
@@ -460,6 +461,27 @@ describe("pages", () => {
     await post("/cai-dat/nhom", { controlGroupId: "g1", testGroupId: "", typed: "THAY DOI" });
     const page = (await get("/cai-dat")).body;
     expect(page).toContain("1 người có quyền ban quản lý nhưng không ở nhóm điều khiển mới: p-old.");
+  });
+
+  it("marks one ticked person as the owner, and takes the mark away with the management role", async () => {
+    tb.channel.members.set("control", [{ id: "u1", displayName: "Cô Lan", isSelf: false }, { id: "u2", displayName: "Thầy Nam", isSelf: false }]);
+    const dir = tb.bot.services.directory;
+    await post("/cai-dat/nguoi", { member: ["u1", "u2"], bql: ["u1", "u2"], owner: "u1" });
+    expect([dir.hasRole("u1", "owner"), dir.hasRole("u2", "owner")]).toEqual([true, false]);
+    await post("/cai-dat/nguoi", { member: ["u1", "u2"], bql: ["u1", "u2"], owner: "u2" });
+    expect([dir.hasRole("u1", "owner"), dir.hasRole("u2", "owner")]).toEqual([false, true]);
+    await post("/cai-dat/nguoi", { member: ["u1", "u2"], bql: ["u1"], owner: "u2" });
+    expect([dir.hasRole("u2", "bql"), dir.hasRole("u2", "owner")]).toEqual([false, false]);
+  });
+
+  it("stops everything Vinh writes with one button, and lets him write again", async () => {
+    const paused = () => tb.bot.services.settings.effective<{ paused: boolean }>("outbox").paused;
+    expect((await get("/")).body).toContain("/dung-gui");
+    await post("/dung-gui", {});
+    expect(paused()).toBe(true);
+    expect((await get("/")).body).toContain("/gui-lai");
+    await post("/gui-lai", {});
+    expect(paused()).toBe(false);
   });
 
   it("ticks bql only for members of the control group and never touches anyone else", async () => {
@@ -754,7 +776,7 @@ describe("editing setting values", () => {
     const r = await get("/cai-dat");
     expect(r.body).toContain("Sửa cài đặt");
     expect(r.body).toMatch(/Giờ tự cập nhật \(giờ Việt Nam\)<\/td>\s*<td><form[\s\S]*?<input type="time" name="value" value="03:00"/);
-    expect(r.body).toMatch(/Số tin tối đa mỗi ngày \(tất cả nhóm\)<\/td>\s*<td><form[\s\S]*?<input type="number" name="value" value="1500"[\s\S]*?Gõ chữ THAY DOI/);
+    expect(r.body).toMatch(/Số tin tối đa mỗi ngày \(tất cả nhóm\)<\/td>\s*<td><form[\s\S]*?<input type="number" name="value" value="3000"[\s\S]*?Gõ chữ THAY DOI/);
     expect(r.body).toMatch(/Lưu nội dung tin nhắn của phụ huynh[^<]*<\/td>\s*<td><code>tắt<\/code><br><small>Chỉ xem/);
     expect(r.body).not.toContain("<code>globalPerDay</code>");
     expect(r.body).not.toContain("splitAtCharacters"); // unlabelled: not shown at all
@@ -776,10 +798,10 @@ describe("editing setting values", () => {
 
   it("needs the typed word THAY DOI for rate limits and quiet hours, and the outbox schema keeps them in bounds", async () => {
     await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "1200" });
-    expect(eff<{ globalPerDay: number }>("outbox").globalPerDay).toBe(1500);
+    expect(eff<{ globalPerDay: number }>("outbox").globalPerDay).toBe(3000);
     expect((await get("/cai-dat")).body).toContain("chưa gõ đúng chữ xác nhận THAY DOI");
-    await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "2500", typed: "THAY DOI" });
-    await post("/cai-dat/sua", { scope: "outbox", path: "threadSpacingSeconds", value: "1", typed: "THAY DOI" });
+    await post("/cai-dat/sua", { scope: "outbox", path: "globalPerDay", value: "6000", typed: "THAY DOI" });
+    await post("/cai-dat/sua", { scope: "outbox", path: "threadSpacingSeconds", value: "0", typed: "THAY DOI" });
     await post("/cai-dat/sua", { scope: "outbox", path: "quietEnd", value: "23:30", typed: "THAY DOI" });
     await post("/cai-dat/sua", { scope: "outbox", path: "jitterMinSeconds", value: "9", typed: "THAY DOI" });
     expect(tb.bot.services.settings.overrides()).toEqual([]);

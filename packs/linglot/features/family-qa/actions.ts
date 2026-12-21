@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
-import { biMessage, biText, defineAction, isoWeekVn, replyKindsOf, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type PermissionRule, type PipelineSettings, type ToneAudience } from "@linglot/core";
+import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type PermissionRule } from "@linglot/core";
 import { zClassId } from "../../src/class-id.js";
 import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
 import { levelOf } from "../../src/domain/classes.js";
@@ -8,7 +8,6 @@ import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
 import type { StudentRecord } from "../../src/students.js";
 import {
   FEATURE_ID,
-  classOfPlace,
   homeworkStatus,
   howtoOf,
   placeOf,
@@ -55,66 +54,43 @@ const ASK_STAFF_FORM: Bi = {
   en: "Tell me the class and the student, for example “what is Minh in B2.2 missing”.",
 };
 
-/** The reply to a family member: written from the facts by the composer, checked against them; the template otherwise. */
-async function composed(ctx: Ctx, answer: Answer, audience: ToneAudience, zaloId: string, q: string | undefined): Promise<Bi> {
-  const template = ctx.templates.both(answer.template, answer.data);
-  return ctx.pack.conversation.compose({ facts: answer.facts, audience, template, feature: FEATURE_ID, zaloId, ...(q === undefined ? {} : { question: q }) });
-}
-
-/** True when the account may speak in that family thread (`pipeline.replyKinds`, with the family switch). */
-function voicedIn(ctx: Ctx, threadId: string): boolean {
-  const kind = ctx.directory.group(threadId)?.kind;
-  const kinds = replyKindsOf(ctx.pack.settings.effective<PipelineSettings>("pipeline")) as readonly string[];
-  return kind !== undefined && kinds.includes(kind);
-}
+/** The plain answer from the facts, with the facts beside it: the conversation says it in its own words, checked against them. */
+const answered = (ctx: Ctx, answer: Answer): ActionResult => ({ ...biMessage(ctx.templates.both(answer.template, answer.data)), data: answer.facts });
 
 /**
- * A family read about one child. In the family's own thread: the answer there. In the class main group: the answer goes
- * to that child's family thread (never one child's facts in front of the class), and the main group hears only where it
- * went. Elsewhere a staff member is pointed to the staff form; anyone else gets nothing.
+ * A family read about one child, in the family's own thread only: families are never answered in a class's main group.
+ * Elsewhere a staff member is pointed to the staff form; anyone else gets nothing.
  */
-async function aboutChild(actx: ActionCtx, a: FamilyArgs, tool: string, build: (ctx: Ctx, c: Child) => Answer): Promise<ActionResult> {
+function aboutChild(actx: ActionCtx, build: (ctx: Ctx, c: Child) => Answer): ActionResult {
   const ctx = needCtx(actx);
   const r = actx.requester;
   if (r.kind !== "person") return {};
   const place = placeOf(ctx, r);
   if (place.kind === "family") {
-    return biMessage(await composed(ctx, build(ctx, place.child), place.audience, r.zaloId, a.question));
-  }
-  if (place.kind === "main") {
-    const child = place.child;
-    if (child === undefined || !voicedIn(ctx, child.threadId)) return biMessage(ctx.templates.both("own-only", {}));
-    const b = await composed(ctx, build(ctx, child), place.audience, r.zaloId, a.question);
-    // In trial mode this is a draft; at night the outbox holds it until the morning.
-    actx.send(
-      { threadId: child.threadId, threadKind: "group", ...biText(b) },
-      { priority: 1, idempotencyKey: `${FEATURE_ID}:${tool}:${child.classId}:${isoWeekVn(ctx.clock.now())}:${child.studentId}:${a.nonce}` },
-    );
-    return biMessage(ctx.templates.both("elsewhere", {}));
+    return answered(ctx, build(ctx, place.child));
   }
   return isStaff(ctx, r.zaloId) ? biMessage(ASK_STAFF_FORM) : {};
 }
 
 /**
- * A family read about the class (class facts only), in the family's thread or the class main group. A tool's facts are
- * composed for the reader; a ready text (`Bi`, such as the management's own how-to) is passed on word for word.
+ * A family read about the class (class facts only), in the family's thread; a ready text (`Bi`, such as the management's own how-to) is passed on word for word.
  */
 async function aboutClass(actx: ActionCtx, a: FamilyArgs, build: (ctx: Ctx, classId: string) => Answer | Bi): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const r = actx.requester;
   if (r.kind !== "person") return {};
   const place: Place = placeOf(ctx, r);
-  const classId = classOfPlace(place);
-  if (classId === undefined || place.kind === "other") return isStaff(ctx, r.zaloId) ? biMessage(ASK_STAFF_FORM) : {};
+  if (place.kind === "other") return isStaff(ctx, r.zaloId) ? biMessage(ASK_STAFF_FORM) : {};
+  const classId = place.child.classId;
   // A note the management saved for this class, its level or the centre ("lớp B2 nghỉ Tết từ 25/1 đến 5/2") answers first:
   // it is the centre's own word on the matter. Only family notes in scope and not expired; none matching: the tool's facts.
   if (a.question !== undefined && a.question.trim() !== "") {
-    const fromNote = await familyAnswerFromNotes(ctx, { question: a.question, classId, audience: place.audience, zaloId: r.zaloId, feature: FEATURE_ID });
-    if (fromNote) return biMessage(fromNote.reply);
+    const fromNote = await familyAnswerFromNotes(ctx, { question: a.question, classId, feature: FEATURE_ID });
+    if (fromNote) return { ...biMessage(fromNote.reply), data: { classId, centreNote: fromNote.note.text } };
   }
   const out = build(ctx, classId);
   if (!("template" in out)) return biMessage(out);
-  return biMessage(await composed(ctx, out, place.audience, r.zaloId, a.question));
+  return answered(ctx, out);
 }
 
 const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
@@ -181,11 +157,10 @@ export const homeworkStatusAction = defineAction({
   examples: [
     { vi: "Con em tuần này còn thiếu bài gì không ạ?", en: "Is my child missing any homework this week?" },
     { vi: "Anh ơi hạn nộp workbook khi nào?", en: "When is the workbook due?" },
-    { vi: "Em nộp bài rồi đó", en: "I already handed it in" },
   ],
   args: familyArgs,
   idempotencyKey: (a) => a.nonce,
-  run: (actx, a: FamilyArgs) => aboutChild(actx, a, "homework.status", (ctx, c) => homeworkStatus(ctx, c.studentId, c.classId)),
+  run: (actx) => Promise.resolve(aboutChild(actx, (ctx, c) => homeworkStatus(ctx, c.studentId, c.classId))),
 });
 
 export const homeworkStatusStaffAction = defineAction({
@@ -355,7 +330,7 @@ export const scoresMineAction = defineAction({
   ],
   args: familyArgs,
   idempotencyKey: (a) => a.nonce,
-  run: (actx, a: FamilyArgs) => aboutChild(actx, a, "scores.mine", (ctx, c) => scoresOf(ctx, c.studentId, c.classId)),
+  run: (actx) => Promise.resolve(aboutChild(actx, (ctx, c) => scoresOf(ctx, c.studentId, c.classId))),
 });
 
 export const scoresMineStaffAction = defineAction({

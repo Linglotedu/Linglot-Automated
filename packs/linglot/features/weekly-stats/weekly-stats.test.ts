@@ -1,19 +1,18 @@
+import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { foldVi, lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, Families, ScoreStore, StudentStore, SubmissionStore, WeekStore } from "../../src/index.js";
+import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents } from "../../src/index.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
-import { sandboxSheet } from "../../test/fixtures/sandbox-sheet.js";
-import { parseCorrection } from "./actions.js";
+import { parseCorrection, parseEdit } from "./edits.js";
 import { weeklyStatsIntents } from "./intents.js";
 import { weeklyStatsMigrations } from "./migrations.js";
 import { looksLikeStats } from "./observers.js";
 
 /**
- * The Monday stats (feature architecture §4.5; scenarios §3 "ok / sửa …", §6 "duyệt thống kê"): the week closes on Sunday
- * 21:00; on Monday 08:00 the GV gets the THỐNG KÊ draft; approved → the main group, praise in the PG of each K12 "Rất tốt"
- * student (numbers from data), the THỐNG KÊ block with scores as numbers; a correction makes a new round and the old approval
- * counts for nothing; nothing is posted from 12:00 on, and a GV who was asked and never approved gets a fact.
+ * The weekly stats (BS-1 §6, §9, §10, §14): Monday 09:00 the table, one yes from either group, 11:00 the post with its comment
+ * and the private notes; unmarked work asked for at 09:00 and every hour from 11:00 until a table is seen in the main group;
+ * nothing critical about a child in the main group; nobody approved: no post, a reminder, the operations group told.
  */
 
 const FEATURE = "weekly-stats";
@@ -22,11 +21,11 @@ const WEEK = "2026-W52";
 const GV = "gv-co-lan";
 const BQL = "bql-co-ha";
 const CONTROL = "control";
+const TEACHERS = "g-gv-b2-2";
 const MG = "g-mg-b2-2";
+const PG_HA = "g-pg-b2-2-ha";
 const PG_AN = "g-pg-b2-2-an";
-const PG_MINH = "g-pg-b2-2-minh";
 const SHEET = "sheet-b2-2";
-const SG = "g-sg-giao-vien";
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -34,329 +33,402 @@ afterEach(async () => {
   tb = undefined;
 });
 
+type World = { t: TestBot; fake: FakeSheets; an: string; ha: string; minh: string; wb: string; posted: LinglotEvents["stats.posted"][] };
+
 /**
- * B2.2 (GV cô Lan) with four students, the class group, a confirmed family group for An and for Minh, and the class sheet.
- * Week 21/12–27/12 is posted: K12 due Thursday, Workbook Friday, the notebook Saturday. An: K12 20/20 (screenshot), Workbook
- * 9.5 (GV), notebook pages (Vinh proposes "Đầy đủ"). Minh: K12 17/20, Workbook handed in with no score yet. Hiền: nothing.
- * Hà: nothing, paused.
+ * B2.2 on Monday 28/12 at 08:55, with its three groups, the private groups of An and Hà, and its file. Last week's plan set a
+ * Workbook, TAK12 and the notebook. An did everything well; Hà lacks the notebook; Minh handed in his Workbook, marked or not.
  */
-async function start(o: { mode?: Mode; at: Date }): Promise<{ t: TestBot; fake: FakeSheets }> {
-  const fake = new FakeSheets({ [SHEET]: sandboxSheet(CLASS) });
-  tb = await createTestBot({ pack: createLinglotPack({ sheets: fake }), start: o.at, enabled: [FEATURE], modes: { [FEATURE]: o.mode ?? "confirm" }, heartbeatMs: 3_600_000 });
+async function start(o: { mode?: Mode; at?: Date; marked?: boolean; k12?: boolean; teachers?: boolean } = {}): Promise<World> {
+  const fake = new FakeSheets({ [SHEET]: { "THỐNG KÊ BÀI TẬP": [["Họ Tên", "Tuần 15 (14/12 - 20/12)"], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt"]] } });
+  tb = await createTestBot({
+    pack: createLinglotPack({ sheets: fake }), start: o.at ?? vnDate(2026, 12, 28, 8, 55), enabled: [FEATURE, "classes-timetable", "teacher-watch", "submissions"],
+    modes: { [FEATURE]: o.mode ?? "auto", "teacher-watch": "auto" }, heartbeatMs: 3_600_000,
+  });
   const t = tb;
   const db = t.bot.services.db;
   const d = t.bot.services.directory;
-  new ClassStore({ db, clock: t.clock, directory: d, emit: () => {} }).upsert(CLASS, { gvId: GV, startDate: "2026-09-07", sheetId: SHEET }, "test");
+  const s = { db, clock: t.clock, emit: () => {} };
+  new ClassStore({ ...s, directory: d }).upsert(CLASS, { gvId: GV, startDate: "2026-09-07", sheetId: SHEET }, "test");
   d.grantRole(GV, "gv", { classId: CLASS });
   d.grantRole(BQL, "bql");
-  const [hien, an, ha, minh] = new StudentStore(db, t.clock)
-    .addMany(CLASS, [
-      { name: "Phạm Minh Hiền", row: 1 },
-      { name: "Lê An", row: 2 },
-      { name: "Trần Thu Hà", row: 3 },
-      { name: "Đỗ Đức Minh", row: 4 },
-    ])
-    .map((s) => s.id) as [string, string, string, string];
-  void hien;
-  const person = { source: "person" as const, detail: "test", at: t.clock.now() };
-  d.upsertGroup({ zaloId: MG, name: MG, memberCount: 30 });
-  d.classifyGroup(MG, { kind: "main", classId: CLASS, confidence: 1, evidence: person });
-  for (const [g, id] of [[PG_AN, an], [PG_MINH, minh]] as const) {
-    d.upsertGroup({ zaloId: g, name: g, memberCount: 4 });
-    d.classifyGroup(g, { kind: "private", classId: CLASS, subjectId: id, confidence: 1, evidence: person });
-  }
-  const w = new WeekStore({ db, clock: t.clock, emit: () => {} });
+  const [an, ha, minh] = new StudentStore(db, t.clock).addMany(CLASS, [{ name: "Lê An", row: 1 }, { name: "Trần Thu Hà", row: 2 }, { name: "Đỗ Đức Minh", row: 3 }]).map((x) => x.id) as [string, string, string];
+  const group = (id: string, kind: "main" | "teachers" | "private", subjectId?: string): void => {
+    d.upsertGroup({ zaloId: id, name: id, memberCount: 4 });
+    d.classifyGroup(id, { kind, classId: CLASS, ...(subjectId ? { subjectId } : {}), confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+  };
+  group(MG, "main");
+  if (o.teachers !== false) group(TEACHERS, "teachers");
+  group(PG_AN, "private", an);
+  group(PG_HA, "private", ha);
+  t.familiesOn();
+  const w = new WeekStore(s);
   w.upsert(CLASS, WEEK, { startDate: "2026-12-21", status: "posted" }, "test");
-  const k12 = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "K12 buổi 12", dueAt: vnDate(2026, 12, 24, 23, 59) });
-  const workbook = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook buổi 12", dueAt: vnDate(2026, 12, 25, 23, 59) });
-  const notebook = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "notebook", title: "Vở ghi tuần", dueAt: vnDate(2026, 12, 26, 23, 59) });
-  const scores = new ScoreStore({ db, clock: t.clock, emit: () => {} });
-  scores.record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "k12", assignmentId: k12, correct: 20, assigned: 20, source: "screenshot" });
-  scores.record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "workbook", assignmentId: workbook, value: 9.5, source: "gv" });
-  scores.record({ classId: CLASS, isoWeek: WEEK, studentId: an, kind: "notebook", assignmentId: notebook, level: "Đầy đủ", source: "bot" });
-  scores.record({ classId: CLASS, isoWeek: WEEK, studentId: minh, kind: "k12", assignmentId: k12, correct: 17, assigned: 20, source: "screenshot" });
-  new SubmissionStore({ db, clock: t.clock, emit: () => {} }).record({
-    studentId: minh, classId: CLASS, isoWeek: WEEK, assignmentId: workbook, mediaIds: ["m-1"], receivedAt: vnDate(2026, 12, 25, 20, 0), sourceMsgId: "msg-1", classifiedBy: "rule", confidence: 0.9,
-  });
-  new Families({ db, clock: t.clock, directory: d }).pause(ha, vnDate(2027, 1, 4, 0, 0), GV, "test");
-  return { t, fake };
+  const set = (kind: "workbook" | "k12" | "notebook", day: number): string => w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title: kind, dueAt: vnDate(2026, 12, day, 23, 59) });
+  const [wb, k12, book] = [set("workbook", 24), set("k12", 25), set("notebook", 26)];
+  const scores = new ScoreStore(s);
+  const mark = (studentId: string, value: number): void => scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind: "workbook", assignmentId: wb, value, source: "bot", returnedAt: vnDate(2026, 12, 24, 21, 0) });
+  const tak = (studentId: string, correct: number): void => scores.record({ classId: CLASS, isoWeek: WEEK, studentId, kind: "k12", assignmentId: k12, correct, assigned: 20, source: "import" });
+  const hand = (studentId: string, assignmentId: string): void =>
+    void new SubmissionStore(s).record({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: ["m"], receivedAt: vnDate(2026, 12, 24, 20, 0), sourceMsgId: `${studentId}-${assignmentId}`, classifiedBy: "rule", confidence: 0.9 });
+  mark(an, 9.5);
+  mark(ha, 8);
+  if (o.marked !== false) mark(minh, 6);
+  hand(minh, wb);
+  hand(an, book);
+  hand(minh, book);
+  if (o.k12 !== false) {
+    tak(an, 19);
+    tak(ha, 18);
+    tak(minh, 4);
+    new ImportStore(s).record({ classId: CLASS, isoWeek: WEEK, source: "k12", by: BQL, rows: 3, unplaced: [], late: 0, complete: true, at: vnDate(2026, 12, 27, 20, 15) });
+  }
+  const posted: World["posted"] = [];
+  (t.bot.services.events as unknown as { on(n: "stats.posted", f: (e: LinglotEvents["stats.posted"]) => void): void }).on("stats.posted", (e) => void posted.push(e));
+  return { t, fake, an, ha, minh, wb, posted };
 }
 
-async function until(t: TestBot, d: number, h: number, m: number): Promise<void> {
-  await t.run(vnDate(2026, 12, d, h, m).getTime() - t.clock.now().getTime());
+/** Drawing a picture takes real time, which the fake clock does not wait for: runs on until nothing new is written. */
+async function quiet(t: TestBot): Promise<void> {
+  const count = (): number => (t.bot.services.db.prepare("SELECT (SELECT COUNT(*) FROM outbox) + (SELECT COUNT(*) FROM asks) AS n").get() as { n: number }).n;
+  let last = -1;
+  for (let same = 0, i = 0; i < 400 && same < 8; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await t.run(0);
+    const n = count();
+    same = n === last ? same + 1 : 0;
+    last = n;
+  }
   await t.flush();
 }
-const db = (t: TestBot) => t.bot.services.db;
-const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
-const dm = (t: TestBot, text: string, from = GV) => t.say(from, from, text, { threadKind: "user" });
-const draftsTo = (t: TestBot, thread: string): string[] =>
-  (db(t).prepare("SELECT message_json FROM outbox WHERE state = 'draft' AND thread_id = ? ORDER BY rowid").all(thread) as { message_json: string }[]).map((r) => (JSON.parse(r.message_json) as { text?: string }).text ?? "");
-const codes = (t: TestBot, who: string): string[] =>
-  (db(t).prepare("SELECT code FROM asks WHERE state = 'open' AND kind = 'approval' AND approver_json LIKE ? ORDER BY created_at, rowid").all(`%${who}%`) as { code: string }[]).map((r) => r.code);
-const lapses = (t: TestBot) => db(t).prepare("SELECT person_id, rule, subject_key FROM p_linglot_lapses").all() as { person_id: string; rule: string; subject_key: string }[];
-const run = (t: TestBot, action: string, zaloId: string, threadId: string, args: Record<string, unknown>) =>
-  t.bot.services.commands.run({ action, args, requester: { kind: "person", zaloId, threadId }, reason: "test" });
-const byPersonAlerts = (t: TestBot): string[] => t.bot.services.alerts.digestItems(new Date(0)).map((a) => a.key).filter((k) => k.startsWith("stats-by-person:"));
-const round = (t: TestBot) => db(t).prepare("SELECT round, status FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK);
+async function until(t: TestBot, d: number, h: number, m: number): Promise<void> {
+  await t.run(vnDate(2026, 12, d, h, m).getTime() - t.clock.now().getTime());
+  await quiet(t);
+}
+const sent = (t: TestBot, thread: string) => t.channel.sent.filter((m) => m.threadId === thread);
+const texts = (t: TestBot, thread: string): string[] => sent(t, thread).map((m) => m.text ?? "");
+const round = (t: TestBot) => t.bot.services.db.prepare("SELECT round, status, approved_by FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK);
+/** The table as it stands, row by row. */
+const table = (t: TestBot): string[][] => {
+  const r = t.bot.services.db.prepare("SELECT args_json AS a FROM f_weekly_stats_rounds WHERE class_id = ?").get(CLASS) as { a: string };
+  return (JSON.parse(r.a) as { table: { rows: { name: string; cells: { text: string }[] }[] } }).table.rows.map((x) => [x.name, ...x.cells.map((c) => c.text)]);
+};
+const openAsks = (t: TestBot): number => (t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM asks WHERE state = 'open'").get() as { n: number }).n;
+/** The scores as a feature writes them, with the pack's event. */
+const store = (t: TestBot): ScoreStore => {
+  const bus = t.bot.services.events as unknown as { emit(n: string, e: unknown): Promise<void> };
+  const emit: LinglotEmit = (n, e) => void bus.emit(n, e);
+  return new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit });
+};
 
-const TABLE = [
-  "1. Phạm Minh Hiền: Workbook chưa nộp · K12 chưa nộp · Vở ghi chưa nộp",
-  "2. Lê An: Workbook 9.5 · K12 Rất tốt (20/20) · Vở ghi Đầy đủ",
-  "3. Trần Thu Hà: Workbook – · K12 – · Vở ghi –",
-  "4. Đỗ Đức Minh: Workbook đã nộp, chưa có điểm · K12 Hoàn thành (17/20) · Vở ghi chưa nộp",
-].join("\n");
+describe("weekly-stats: a complete table", () => {
+  it("09:00 the picture and the words in both groups; one yes; 11:00 the post, then the private notes; the file", async () => {
+    const { t, fake, posted } = await start();
+    await until(t, 28, 9, 2);
+    expect(table(t)).toEqual([["Lê An", "9,5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", "Chưa nộp"], ["Đỗ Đức Minh", "6", "Không đạt", "Đã nộp"]]);
+    for (const g of [TEACHERS, CONTROL]) {
+      const own = sent(t, g);
+      const picture = own.find((m) => (m.images?.length ?? 0) > 0);
+      const ask = own.find((m) => (m.images?.length ?? 0) === 0);
+      expect(own).toHaveLength(2);
+      expect(existsSync(picture?.images?.[0] ?? "")).toBe(true);
+      expect(ask?.text).toContain("Một người trả lời “duyệt” là được, 11:00 em đăng lên nhóm chính");
+    }
+    expect(sent(t, MG)).toEqual([]);
 
-describe("weekly-stats: the Monday stats", () => {
-  it("(confirm) closes the week Sunday 21:00, drafts for the GV at 08:00, and on 'ok' posts the table, praises from data and writes numbers to the sheet", async () => {
-    const { t, fake } = await start({ at: vnDate(2026, 12, 27, 20, 55) });
-    await until(t, 27, 21, 2);
-    expect(db(t).prepare("SELECT status FROM p_linglot_weeks WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK)).toEqual({ status: "closed" });
-    await t.clock.set(vnDate(2026, 12, 28, 7, 58));
-    await until(t, 28, 8, 2);
-    const ask = textsTo(t, GV).join("\n");
-    expect(ask).toContain("Thống kê bài tập tuần 21/12–27/12 lớp B2.2");
-    expect(ask).toContain("nhắn khen riêng 1 bạn đạt K12 Rất tốt");
-    // Vinh's notebook proposal is marked for the GV, and the GV is told how to correct.
-    expect(ask).toContain("2. Lê An: Workbook 9.5 · K12 Rất tốt (20/20) · Vở ghi Đầy đủ*");
-    expect(ask).toContain("sửa K12 của An thành Hoàn thành");
-    expect(textsTo(t, MG)).toEqual([]);
-
-    await until(t, 28, 9, 0);
-    await dm(t, "ok");
-    await t.flush();
-    const posted = textsTo(t, MG);
-    expect(posted).toHaveLength(1);
-    expect(posted[0]).toContain(`THỐNG KÊ BÀI TẬP TUẦN 21/12–27/12 LỚP B2.2\n${TABLE}`);
-    expect(posted[0]).toContain("Tuyên dương: Lê An (K12 20/20).");
-    expect(posted[0]).toContain("Nhắc nhở: Phạm Minh Hiền (chưa nộp Workbook, K12, Vở ghi), Đỗ Đức Minh (chưa nộp Vở ghi).");
-    expect(posted[0]).not.toContain("*");
-    // Praise only for the K12 "Rất tốt", in the family's group, with the numbers from the score.
-    expect(textsTo(t, PG_AN)).toEqual(["Chúc mừng An! Tuần 21/12–27/12 em đã hoàn thành rất tốt bài K12, đúng 20/20 câu. Em cố gắng giữ vững phong độ nhé!"]);
-    expect(textsTo(t, PG_MINH)).toEqual([]);
-    // The THỐNG KÊ block: scores as numbers with a number format (never text Sheets could read as a date).
-    const block = fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"] ?? [];
-    expect(block.some((r) => r[0] === "THỐNG KÊ BÀI TẬP TUẦN 16 LỚP B2.2 (21/12–27/12)")).toBe(true);
-    const score = fake.writes.find((w) => w.value === 9.5);
-    expect(score).toMatchObject({ value: 9.5, format: "0.0#" });
-    expect(fake.writes.filter((w) => typeof w.value === "string" && /^\d{4}-\d{2}-\d{2}$/u.test(w.value))).toEqual([]);
-    expect(round(t)).toEqual({ round: 1, status: "posted" });
-    // The praise and stats.posted followed the outbox's confirmation that the table went out.
-    expect(db(t).prepare("SELECT sent_at FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK)).not.toEqual({ sent_at: null });
-    expect(textsTo(t, GV).filter((x) => x.startsWith("Đã duyệt: em đã đăng thống kê"))).toHaveLength(1);
-
-    // Later, and after a restart: nothing more; no reminder, no BQL question, no fact.
+    await t.say(TEACHERS, GV, "duyệt");
+    await quiet(t);
+    expect(round(t)).toEqual({ round: 1, status: "approved", approved_by: GV });
+    expect(texts(t, TEACHERS).at(-1)).toContain("11:00 em đăng thống kê lớp B2.2");
+    await until(t, 28, 10, 58);
+    expect(sent(t, MG)).toEqual([]);
     await t.restart();
-    await until(t, 28, 12, 5);
-    expect(textsTo(t, MG)).toHaveLength(1);
-    expect(textsTo(t, PG_AN)).toHaveLength(1);
-    expect(textsTo(t, GV).some((x) => x.includes("vẫn đang chờ"))).toBe(false);
-    expect(textsTo(t, CONTROL).some((x) => x.includes("chưa duyệt thống kê"))).toBe(false);
-    expect(lapses(t)).toEqual([]);
+    await until(t, 28, 11, 2);
+    const [post, ...more] = sent(t, MG);
+    expect(more).toEqual([]);
+    expect(post?.images).toHaveLength(1);
+    expect(post?.text).toBe("Thống kê bài tập lớp B2.2, tuần 21/12 - 27/12.\nTuần này 2/3 bạn làm đủ bài.\nKhen các bạn làm tốt nhất tuần: Lê An (Workbook 9,5; TAK12 Rất tốt).\nTuần mới các em tiếp tục cố gắng nhé.");
+    // Nothing critical about a child in the words for the class: neither of the two others is named, nothing is said to be missing.
+    expect(post?.text).not.toMatch(/Hà|Minh|thiếu|chưa|nhắc/u);
+    // stats.posted followed the outbox's word that the table went out (the listener above belongs to the bot before the restart).
+    expect(posted).toEqual([]);
+    expect(t.bot.services.db.prepare("SELECT sent_at IS NOT NULL AS sent FROM f_weekly_stats_rounds").get()).toEqual({ sent: 1 });
+    expect(texts(t, PG_HA)).toEqual([expect.stringMatching(/^Hà ơi, tuần vừa rồi em làm TAK12 rất tốt, \S+ khen em\. Em còn thiếu vở ghi, tuần này em cố gắng nộp đủ giúp \S+ nhé\.$/u)]);
+    expect(sent(t, PG_AN)).toEqual([]);
+    // The week in Vinh's own tab, numbered on from the teachers'; their tab untouched.
+    expect(fake.sheets[SHEET]?.VINH?.slice(0, 4)).toEqual([["Họ và tên", "Tuần 16 (21/12 - 27/12/2026)"], ["", "Workbook", "TAK12", "Vở ghi"], ["Lê An", "9.5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", "Chưa nộp"]]);
+    expect(fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"]).toHaveLength(3);
+
+    await until(t, 28, 13, 0);
+    expect([sent(t, MG).length, sent(t, PG_HA).length, texts(t, TEACHERS).filter((x) => x.includes("ơi,")).length]).toEqual([1, 1, 0]);
   }, 240_000);
 
-  it("a table still queued at 12:00 (Zalo down) is dropped: no praise and no posted week follow it", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 28, 7, 58) });
-    await until(t, 28, 8, 2);
-    const [code] = codes(t, GV);
-    await until(t, 28, 11, 50);
-    t.channel.disconnect();
-    await dm(t, `${code ?? ""} ok`);
-    await t.run(1000); // not flush(): with Zalo down it would run the clock on
-    expect(round(t)).toEqual({ round: 1, status: "posted" });
-    expect(textsTo(t, MG)).toEqual([]);
-    // Nothing for the families waits in the outbox behind the table.
-    expect(db(t).prepare("SELECT COUNT(*) AS n FROM outbox WHERE thread_id = ?").get(PG_AN)).toEqual({ n: 0 });
-    await t.clock.set(vnDate(2026, 12, 28, 12, 10));
-    await t.restart();
-    await t.run(60_000);
-    await t.flush();
-    expect(textsTo(t, MG)).toEqual([]);
-    expect(textsTo(t, PG_AN)).toEqual([]);
-    expect(db(t).prepare("SELECT COUNT(*) AS n FROM outbox WHERE thread_id = ?").get(PG_AN)).toEqual({ n: 0 });
-    expect(round(t)).toEqual({ round: 1, status: "skipped" });
-    expect(db(t).prepare("SELECT sent_at FROM f_weekly_stats_rounds WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK)).toEqual({ sent_at: null });
+  it("a yes from the operations group is enough, also after 11:00: posted at once, until 22:00", async () => {
+    const { t } = await start();
+    await until(t, 28, 11, 2);
+    expect(sent(t, MG)).toEqual([]);
+    expect(texts(t, TEACHERS).filter((x) => x.includes("chưa ai duyệt"))).toHaveLength(1);
+    expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: bảng làm xong rồi mà chưa ai duyệt"))).toHaveLength(1);
+    await until(t, 28, 14, 0);
+    await t.say(CONTROL, BQL, "duyệt");
+    await quiet(t);
+    expect(sent(t, MG)).toHaveLength(1);
+    expect(round(t)).toEqual({ round: 1, status: "posted", approved_by: BQL });
+    // A second yes changes nothing, and nobody is reminded of it any more.
+    await t.say(TEACHERS, GV, "duyệt");
+    await until(t, 28, 20, 0);
+    expect(sent(t, MG)).toHaveLength(1);
+    expect(texts(t, TEACHERS).filter((x) => /nhắc lại/u.test(x))).toEqual([]);
   }, 240_000);
 
-  it("'ok' at 12:00:30 posts nothing: reminded at 11:00, BQL asked at 11:45, a fact for the GV at 12:00", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 28, 7, 58) });
-    await until(t, 28, 8, 2);
-    const [code] = codes(t, GV);
-    await until(t, 28, 11, 1);
-    expect(textsTo(t, GV).filter((x) => x.includes("vẫn đang chờ cô duyệt") || x.includes("vẫn đang chờ"))).toHaveLength(1);
-    expect(textsTo(t, GV).find((x) => x.includes("vẫn đang chờ"))).toContain(code);
-    await until(t, 28, 11, 46);
-    expect(textsTo(t, CONTROL).filter((x) => x.includes("chưa duyệt thống kê bài tập"))).toHaveLength(1);
-    await until(t, 28, 12, 0);
-    await t.clock.set(new Date(vnDate(2026, 12, 28, 12, 0).getTime() + 30_000));
-    await dm(t, `${code ?? ""} ok`);
-    await t.flush();
-    expect(textsTo(t, MG)).toEqual([]);
-    expect(textsTo(t, PG_AN)).toEqual([]);
-    expect(textsTo(t, GV).some((x) => x.includes("Đã quá hạn đăng thống kê"))).toBe(true);
-    expect(lapses(t)).toEqual([{ person_id: GV, rule: "Điều 19 b", subject_key: `stats:${CLASS}:${WEEK}` }]);
-    expect(round(t)).toEqual({ round: 1, status: "skipped" });
-    // BQL's late "ok" changes nothing either.
-    const [bql] = codes(t, "bql");
-    await t.say(CONTROL, BQL, `${bql ?? ""} ok`);
-    await t.flush();
-    expect(textsTo(t, MG)).toEqual([]);
+  it("nobody approves: nothing is posted, and a yes after 22:00 does not post it either", async () => {
+    const { t, posted } = await start();
+    await until(t, 28, 9, 2);
+    const { code } = t.bot.services.db.prepare("SELECT code FROM asks").get() as { code: string };
+    await until(t, 28, 22, 1);
+    expect(round(t)).toMatchObject({ status: "skipped" });
+    await t.say(TEACHERS, GV, `${code} duyệt`);
+    await quiet(t);
+    expect([sent(t, MG).length, sent(t, PG_HA).length, posted.length]).toEqual([0, 0, 0]);
   }, 240_000);
 
-  it("a correction makes a new round: the old approval is ignored, the new one posts the corrected table", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 28, 7, 58) });
-    await until(t, 28, 8, 2);
-    const [first] = codes(t, GV);
-    // In the direct message where the approval is, with its code and without the class (the GV has one class waiting).
-    await dm(t, `${first ?? ""} sửa K12 của Minh thành Rất tốt`);
-    await until(t, 28, 8, 4);
-    expect(textsTo(t, GV).some((x) => x.includes("Đã sửa K12 của Đỗ Đức Minh: Hoàn thành (17/20) → Rất tốt"))).toBe(true);
-    const open = codes(t, GV);
-    expect(open).toHaveLength(2);
-    const latest = open[1] as string;
-    expect(textsTo(t, GV).some((x) => x.includes("(bản sửa, lần 2)") && x.includes("4. Đỗ Đức Minh: Workbook đã nộp, chưa có điểm · K12 Rất tốt · Vở ghi chưa nộp"))).toBe(true);
-    expect(round(t)).toEqual({ round: 2, status: "drafting" });
+  it("“sửa …” in the teacher group makes a new version under the same question; the yes is for that one", async () => {
+    const { t, minh } = await start();
+    await until(t, 28, 9, 2);
+    await t.say(TEACHERS, GV, "sửa Workbook của Minh thành 7,5");
+    await quiet(t);
+    expect(openAsks(t)).toBe(1);
+    const version = sent(t, TEACHERS).at(-1);
+    expect(version?.images).toHaveLength(1);
+    expect(version?.text).toContain("Workbook của Đỗ Đức Minh: 6 → 7,5");
+    await t.say(TEACHERS, GV, "sửa: bỏ khen An");
+    await quiet(t);
+    expect(texts(t, CONTROL).at(-1)).toContain("không khen riêng Lê An");
+    await t.say(TEACHERS, GV, "duyệt");
+    await until(t, 28, 11, 2);
+    expect(sent(t, MG)).toHaveLength(1);
+    expect(texts(t, MG)[0]).not.toContain("Lê An");
+    expect(table(t)[2]).toEqual(["Đỗ Đức Minh", "7,5", "Không đạt", "Đã nộp"]);
+    expect(store(t).forWeek(CLASS, WEEK).find((s) => s.studentId === minh && s.kind === "workbook")).toMatchObject({ value: 7.5, source: "gv", reviewedBy: GV });
+  }, 240_000);
 
-    await dm(t, `${first ?? ""} ok`);
-    await t.flush();
-    expect(textsTo(t, MG)).toEqual([]);
-    expect(textsTo(t, GV).some((x) => x.includes("đã được thay bằng bản sửa mới hơn"))).toBe(true);
+  it("a correction after the yes takes the yes back; one it cannot read is asked about; a stranger's changes nothing", async () => {
+    const { t } = await start();
+    await until(t, 28, 9, 2);
+    await t.say(TEACHERS, GV, "duyệt");
+    await quiet(t);
+    await t.say(TEACHERS, "nguoi-la", "sửa Workbook của An thành 1");
+    await t.say(TEACHERS, GV, "sửa: xem lại giúp cô");
+    await quiet(t);
+    expect(round(t)).toMatchObject({ round: 1, status: "approved" });
+    expect(texts(t, TEACHERS).at(-1)).toContain("Em chưa hiểu cần sửa gì");
+    await t.say(TEACHERS, GV, "sửa TAK12 của An thành Tốt");
+    await until(t, 28, 11, 2);
+    expect(sent(t, MG)).toEqual([]);
+    await t.say(TEACHERS, GV, "duyệt");
+    await quiet(t);
+    expect(texts(t, MG)[0]).toContain("Lê An (Workbook 9,5; TAK12 Tốt)");
+  }, 240_000);
 
-    await dm(t, `${latest} ok`);
-    await t.flush();
-    const posted = textsTo(t, MG);
+  it("words typed in the file that are no mark or state never reach the main group: “–” there, as written for the teachers", async () => {
+    const { t, fake, posted } = await start();
+    const people = fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"] as string[][];
+    people.push([], ["Họ Tên", "Tuần 16 (21/12 - 27/12)"], ["", "Workbook"], ["Đỗ Đức Minh", "lười, nợ phí"]);
+    await until(t, 28, 9, 2);
+    expect(table(t)[2]?.[1]).toBe("–");
+    expect(texts(t, TEACHERS).some((x) => x.includes("“lười, nợ phí”"))).toBe(true);
+    await t.say(TEACHERS, GV, "duyệt");
+    await until(t, 28, 11, 30);
+    expect(sent(t, MG)).toHaveLength(1);
+    const families = t.channel.sent.filter((m) => [MG, PG_AN, PG_HA].includes(m.threadId)).map((m) => m.text ?? "");
+    expect(families.some((x) => /lười|nợ phí/u.test(x))).toBe(false);
     expect(posted).toHaveLength(1);
-    expect(posted[0]).toContain("4. Đỗ Đức Minh: Workbook đã nộp, chưa có điểm · K12 Rất tốt · Vở ghi chưa nộp");
-    expect(posted[0]).toContain("Tuyên dương: Lê An (K12 20/20), Đỗ Đức Minh (K12).");
-    // Minh's praise states no number: the corrected level has none.
-    expect(textsTo(t, PG_MINH)).toEqual(["Chúc mừng Minh! Tuần 21/12–27/12 em đã hoàn thành rất tốt bài K12. Em cố gắng giữ vững phong độ nhé!"]);
-    // The approved correction is kept as the GV's score.
-    const minh = db(t).prepare("SELECT level, source, reviewed_by FROM p_linglot_scores s JOIN p_linglot_students st ON st.id = s.student_id WHERE st.name = ? AND s.kind = 'k12'").all("Đỗ Đức Minh");
-    expect(minh).toEqual([{ level: "Rất tốt", source: "gv", reviewed_by: GV }]);
   }, 240_000);
 
-  it("stats.correct with the class (staff group), a plain direct message, a value it cannot read, and stats.status", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 28, 7, 58) });
-    await until(t, 28, 8, 2);
-    const out = await run(t, "stats.correct", GV, SG, { classId: CLASS, student: "Minh", kind: "workbook", value: "8,5" });
-    expect(out.messageVi).toContain("Đã sửa Workbook của Đỗ Đức Minh: đã nộp, chưa có điểm → 8.5");
-    expect(round(t)).toEqual({ round: 2, status: "drafting" });
-    // A value it cannot read changes nothing and says what to write.
-    await dm(t, "sửa K12 của An thành tốt lắm");
-    await t.flush();
-    expect(textsTo(t, GV).some((x) => x.includes("chưa hiểu “tốt lắm” cho cột K12"))).toBe(true);
-    expect(round(t)).toEqual({ round: 2, status: "drafting" });
-    // Written alone in the direct message, without code or class.
-    await dm(t, "sửa vở ghi của An thành Rất tốt");
-    await t.flush();
-    expect(round(t)).toEqual({ round: 3, status: "drafting" });
-    const status = await run(t, "stats.status", BQL, CONTROL, { classId: CLASS });
-    expect(status.messageVi).toMatch(/B2\.2: đang chờ giáo viên duyệt \(#A\d+, bản sửa 2\)/u);
-    // Another class's GV may not correct B2.2.
-    const other = await run(t, "stats.correct", "gv-khac", SG, { classId: CLASS, student: "Minh", kind: "workbook", value: "9" });
-    expect(other.status).toBe("denied");
+  it("a mark corrected in the file is shown again before it counts", async () => {
+    const { t, fake } = await start();
+    await until(t, 28, 9, 2);
+    const people = fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"] as string[][];
+    people.push([], ["Họ Tên", "Tuần 16 (21/12 - 27/12)"], ["", "Workbook"], ["Đỗ Đức Minh", "8"]);
+    await until(t, 28, 9, 20);
+    expect(table(t)[2]?.[1]).toBe("8");
+    expect(texts(t, TEACHERS).filter((x) => x.includes("làm lại rồi ạ: Workbook của Đỗ Đức Minh: 6 → 8"))).toHaveLength(1);
+    expect(openAsks(t)).toBe(1);
   }, 240_000);
 
-  it("(shadow) the post, the praise and the sheet block are drafts; the GV is never asked", async () => {
-    const { t } = await start({ mode: "shadow", at: vnDate(2026, 12, 28, 7, 58) });
-    await until(t, 28, 8, 5);
-    expect(textsTo(t, GV)).toEqual([]);
-    expect(textsTo(t, MG)).toEqual([]);
-    expect(draftsTo(t, MG)).toHaveLength(1);
-    expect(draftsTo(t, MG)[0]).toContain(TABLE);
-    expect(draftsTo(t, PG_AN)).toHaveLength(1);
-    expect(db(t).prepare("SELECT state FROM p_linglot_sheet_writes WHERE class_id = ?").all(CLASS)).toEqual([{ state: "draft" }]);
+  it("the best notebook, never one with a face or an address, goes with the post and can be left out", async () => {
+    const { t, an, minh } = await start();
+    const db = t.bot.services.db;
+    for (const id of [an, minh]) {
+      const sub = (db.prepare("SELECT s.id AS id FROM p_linglot_submissions s JOIN p_linglot_assignments a ON a.id = s.assignment_id WHERE s.student_id = ? AND a.kind = 'notebook'").get(id) as { id: string }).id;
+      const ref = `vo-${id === an ? "an" : "minh"}`;
+      t.channel.addMedia(ref, ref, "image/png");
+      db.prepare("INSERT INTO f_submissions_media (msg_id, submission_id, attachments_json, at) VALUES (?, ?, ?, 'x')").run(ref, sub, JSON.stringify([{ kind: "photo", refId: ref, url: "https://photo.example.test/v.jpg" }]));
+    }
+    let n = 0;
+    t.ai.reply((i) => (i.images?.length ?? 0) > 0, () => (n++ === 0 ? { readable: true, complete: 10, neat: 10, personal: true } : { readable: true, complete: 9, neat: 8, personal: false }));
+    await until(t, 28, 9, 2);
+    expect(n).toBe(2);
+    expect(sent(t, TEACHERS).find((m) => m.images)?.images).toHaveLength(2);
+    expect(texts(t, TEACHERS).join("\n")).toContain("Khen vở ghi tuần này của bạn Đỗ Đức Minh: ghi bài đầy đủ, chữ rõ ràng, sạch đẹp.");
+    await t.say(TEACHERS, GV, "sửa: bỏ khen vở");
+    await t.say(TEACHERS, GV, "duyệt");
+    await until(t, 28, 11, 2);
+    expect(sent(t, MG)[0]?.images).toHaveLength(1);
+    expect(texts(t, MG)[0]).not.toContain("vở");
+  }, 240_000);
+
+  it("(shadow) drafts only: nobody is asked, nobody is reminded", async () => {
+    const { t } = await start({ mode: "shadow" });
+    await until(t, 28, 11, 10);
+    expect(t.channel.sent.filter((m) => [MG, TEACHERS, PG_HA, CONTROL].includes(m.threadId) && /thống kê|bảng/iu.test(m.text ?? ""))).toEqual([]);
+    const drafts = new Map((t.bot.services.db.prepare("SELECT thread_id AS g, COUNT(*) AS n FROM outbox WHERE state = 'draft' AND feature = ? GROUP BY thread_id").all(FEATURE) as { g: string; n: number }[]).map((x) => [x.g, x.n]));
+    expect([drafts.get(MG), drafts.get(PG_HA), openAsks(t)]).toEqual([1, 1, 0]);
+  }, 240_000);
+});
+
+describe("weekly-stats: marks are missing", () => {
+  const asks = (t: TestBot): string[] => texts(t, TEACHERS).filter((x) => x.includes("chưa có thống kê tuần vì còn bài Workbook chưa chấm"));
+
+  it("09:00 what is unmarked with the note about pay; from 11:00 every hour until a teacher's picture of the table", async () => {
+    const { t, posted } = await start({ marked: false });
+    await until(t, 28, 9, 2);
+    expect(texts(t, TEACHERS)).toEqual([expect.stringMatching(/lớp B2\.2 còn bài Workbook chưa chấm.*trước 11:00.*sẽ bị trừ lương/u)]);
+    await until(t, 28, 11, 2);
+    expect(sent(t, MG)).toEqual([]);
+    expect(asks(t)).toHaveLength(1);
+    expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: còn bài Workbook chưa chấm"))).toHaveLength(1);
+    await until(t, 28, 13, 10);
+    expect(asks(t)).toHaveLength(3);
+    expect(t.bot.services.db.prepare("SELECT person_id, subject_key FROM p_linglot_lapses").all()).toEqual([{ person_id: GV, subject_key: `stats:${CLASS}:${WEEK}` }]);
+
+    // A picture of something else does not stop it; the class's results do.
+    let reads = 0;
+    t.ai.reply((i) => (i.images?.length ?? 0) > 0, () => (reads++ === 0 ? { isResults: false, names: [] } : { isResults: true, names: ["An", "Trần Thu Hà"] }));
+    const post = async (id: string): Promise<void> => {
+      t.channel.addMedia(id, id, "image/png");
+      await t.say(MG, GV, "", { msgId: id, attachments: [{ kind: "photo", refId: id, url: `https://photo.example.test/${id}.jpg` }] });
+    };
+    await post("trang-sach");
+    await until(t, 28, 14, 10);
+    expect(asks(t)).toHaveLength(4);
+    await post("bang-ket-qua");
+    await until(t, 28, 17, 0);
+    expect(asks(t)).toHaveLength(4);
+    expect(posted.map((e) => e.by)).toEqual([GV]);
+    // Hà surely lacks the notebook; the table itself was the teacher's.
+    expect(texts(t, PG_HA).filter((x) => x.includes("còn thiếu vở ghi"))).toHaveLength(1);
+    expect(sent(t, MG)).toEqual([]);
+  }, 240_000);
+
+  it("a table typed out, or “thống kê B2.2 đăng rồi”, stops it too; talk about the stats does not", async () => {
+    const { t } = await start({ marked: false });
+    await until(t, 28, 11, 2);
+    await t.say(MG, GV, "Cô đang làm thống kê, các con chờ chút nhé");
     await until(t, 28, 12, 10);
-    expect(lapses(t)).toEqual([]);
+    expect(asks(t)).toHaveLength(2);
+    await t.say(MG, GV, "Thống kê tuần 21/12 - 27/12\n1. Lê An: Workbook 9,5 · TAK12 Rất tốt\n2. Trần Thu Hà: Workbook 8 · TAK12 Rất tốt");
+    await until(t, 28, 14, 10);
+    expect(asks(t)).toHaveLength(2);
+    await tb?.close();
+
+    const b = await start({ marked: false });
+    await until(b.t, 28, 11, 2);
+    await b.t.say(CONTROL, BQL, "thống kê B2.2 đăng rồi");
+    await until(b.t, 28, 13, 0);
+    expect(asks(b.t)).toHaveLength(1);
   }, 240_000);
 
-  it("a staff member's own stats in the main group on Monday morning: no approval runs, no reminder, no fact, BQL told who posted", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 28, 7, 58) });
-    await until(t, 28, 8, 2);
-    const [code] = codes(t, GV);
-    await t.say(MG, GV, "Thống kê bài tập tuần này của lớp:\n1. Lê An: Workbook 9.5 · K12 20/20\n2. Đỗ Đức Minh: K12 17/20");
-    await t.flush();
-    expect(byPersonAlerts(t)).toEqual([`stats-by-person:${CLASS}:${WEEK}`]);
-    // Who posted is recorded; a second table the same morning tells BQL nothing more.
-    expect(t.bot.services.db.prepare('SELECT "by" FROM f_weekly_stats_by_person').all()).toEqual([{ by: GV }]);
-    await t.say(MG, GV, "Thống kê bài tập tuần này (sửa):\n1. Lê An: Workbook 9.5\n2. Đỗ Đức Minh: K12 17/20");
-    await t.flush();
-    expect(t.bot.services.alerts.digestItems(new Date(0)).filter((a) => a.key.startsWith("stats-by-person:"))).toHaveLength(1);
-    await until(t, 28, 12, 5);
-    await dm(t, `${code ?? ""} ok`);
-    await t.flush();
-    expect(textsTo(t, MG)).toEqual([]);
-    expect(textsTo(t, GV).some((x) => x.includes("vẫn đang chờ"))).toBe(false);
-    expect(lapses(t)).toEqual([]);
+  it("the mark comes after 11:00, typed into the file: the hourly message stops and the table is put to the approvers", async () => {
+    const { t, fake } = await start({ marked: false });
+    await until(t, 28, 11, 2);
+    const people = fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"] as string[][];
+    people.push([], ["Họ Tên", "Tuần 16 (21/12 - 27/12)"], ["", "Workbook"], ["Đỗ Đức Minh", "7/5"]);
+    await until(t, 28, 11, 15);
+    expect(table(t)[2]).toEqual(["Đỗ Đức Minh", "7,5", "Không đạt", "Đã nộp"]);
+    await t.say(TEACHERS, GV, "duyệt");
+    await until(t, 28, 13, 0);
+    expect(sent(t, MG)).toHaveLength(1);
+    expect(asks(t)).toHaveLength(1);
   }, 240_000);
 
-  it("staff talking about the stats in the main group is not the stats: the GV's 'ok' still posts them", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 28, 7, 58) });
-    await until(t, 28, 8, 2);
-    const [code] = codes(t, GV);
-    await t.say(MG, GV, "Cô đang duyệt thống kê, các con chờ chút nhé");
-    await t.say(MG, GV, "Thống kê tuần này có gì sai không các con?\nCô gửi lúc 10 giờ");
-    await t.say(MG, GV, "Cô đã gửi thống kê rồi nhé");
-    // A table whose rows name nobody of the class is no evidence either.
-    await t.say(MG, GV, "Thống kê tuần này:\n1. Nguyễn Văn Tèo: Workbook 9\n2. Bùi Thị Na: K12 18/20");
-    await t.flush();
-    expect(byPersonAlerts(t)).toEqual([]);
-    await dm(t, `${code ?? ""} ok`);
-    await t.flush();
-    expect(textsTo(t, MG)).toHaveLength(1);
-    expect(round(t)).toEqual({ round: 1, status: "posted" });
+  it("K12's list nobody sent is no teacher's fault: the teachers hear nothing, the operations group does, and the table waits", async () => {
+    const { t, an, ha, minh } = await start({ k12: false });
+    await until(t, 28, 11, 2);
+    expect(texts(t, TEACHERS)).toEqual([]);
+    expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: em chưa nhận được TAK12 trên K12"))).toHaveLength(1);
+    expect(round(t)).toBeUndefined();
+    for (const id of [an, ha, minh]) store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: id, kind: "k12", correct: 16, assigned: 20, source: "import" });
+    new ImportStore({ db: t.bot.services.db, clock: t.clock }).record({ classId: CLASS, isoWeek: WEEK, source: "k12", by: BQL, rows: 3, unplaced: [], late: 0, complete: true });
+    await until(t, 28, 11, 10);
+    expect(round(t)).toEqual({ round: 1, status: "drafting", approved_by: null });
+    expect(texts(t, CONTROL).filter((x) => x.includes("chưa đăng được"))).toHaveLength(1);
+  }, 240_000);
+
+  it("with no teacher group the main teacher is asked alone, and the code they are given works there", async () => {
+    const { t } = await start({ teachers: false });
+    await until(t, 28, 9, 2);
+    const how = texts(t, GV).find((x) => x.includes("duyệt”")) ?? "";
+    expect(how).toMatch(/#A\d+/u);
+    await t.say(GV, GV, `${/#A\d+/u.exec(how)?.[0] ?? ""} duyệt`, { threadKind: "user" });
+    await until(t, 28, 11, 2);
+    expect(sent(t, MG)).toHaveLength(1);
+  }, 240_000);
+});
+
+describe("weekly-stats: the week closes on Sunday at 20:00, and marks enter the file as they come", () => {
+  it("closes once; a new mark reaches Vinh's tab within minutes, without saying yet what is missing", async () => {
+    const { t, fake, minh, wb } = await start({ at: vnDate(2026, 12, 27, 19, 55), marked: false });
+    await until(t, 27, 20, 2);
+    expect(t.bot.services.db.prepare("SELECT status FROM p_linglot_weeks WHERE class_id = ? AND iso_week = ?").get(CLASS, WEEK)).toEqual({ status: "closed" });
+    store(t).record({ classId: CLASS, isoWeek: WEEK, studentId: minh, kind: "workbook", assignmentId: wb, value: 8.6, source: "bot" });
+    await until(t, 27, 20, 5);
+    expect(fake.sheets[SHEET]?.VINH?.slice(2)).toEqual([["Lê An", "9.5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", ""], ["Đỗ Đức Minh", "8.6", "Không đạt", "Đã nộp"]]);
   }, 240_000);
 });
 
 describe("weekly-stats: pieces", () => {
   it("reads a correction for each kind, never a value outside its scale", () => {
-    expect(parseCorrection("k12", "Hoàn thành")).toEqual({ state: "score", level: "Hoàn thành" });
-    expect(parseCorrection("k12", "18/20")).toEqual({ state: "score", correct: 18, assigned: 20, level: "Rất tốt" });
-    expect(parseCorrection("k12", "hoan thanh".normalize("NFD"))).toEqual({ state: "score", level: "Hoàn thành" });
-    expect(parseCorrection("workbook", "9,5")).toEqual({ state: "score", value: 9.5 });
-    expect(parseCorrection("workbook", "95")).toBeUndefined();
-    expect(parseCorrection("shadowing", "95")).toEqual({ state: "score", value: 95 });
-    expect(parseCorrection("notebook", "Cẩu thả")).toEqual({ state: "score", level: "Cẩu thả" });
-    expect(parseCorrection("notebook", "day du")).toEqual({ state: "score", level: "Đầy đủ" });
-    expect(parseCorrection("workbook", "chưa nộp")).toEqual({ state: "missing" });
-    expect(parseCorrection("k12", "tốt lắm")).toBeUndefined();
+    expect(parseCorrection("workbook", "9,5")).toMatchObject({ state: "mark", text: "9,5", value: 9.5, corrected: true });
+    expect(parseCorrection("k12", "18/20")).toMatchObject({ text: "Rất tốt" });
+    expect(parseCorrection("k12", "tốt".normalize("NFD"))).toMatchObject({ text: "Tốt" });
+    expect(parseCorrection("shadowing", "95")).toMatchObject({ text: "95%" });
+    expect(parseCorrection("notebook", "chưa nộp")).toMatchObject({ state: "missing" });
+    for (const [k, v] of [["workbook", "95"], ["k12", "giỏi lắm"], ["summary", "AI"]] as const) expect(parseCorrection(k, v), v).toBeUndefined();
   });
 
-  it("recognises a person's weekly stats, not Friday's interim table", () => {
-    expect(looksLikeStats(`THỐNG KÊ BÀI TẬP TUẦN 16\n${TABLE}`.normalize("NFD"))).toBe(true);
-    expect(looksLikeStats("Thống kê tạm thời tiến độ tuần này")).toBe(false);
-    expect(looksLikeStats("Các con nhớ nộp bài nhé")).toBe(false);
-    // Talk about the stats is not the table.
-    expect(looksLikeStats("cô đang duyệt thống kê")).toBe(false);
-    expect(looksLikeStats("em chờ thống kê nhé")).toBe(false);
-    expect(looksLikeStats("Thống kê tuần này có gì sai không?\nCô gửi lúc 10 giờ")).toBe(false);
-    // The table: the header and two rows (one row is enough for a 1-1 class).
-    expect(looksLikeStats(`THỐNG KÊ BÀI TẬP TUẦN 21/12–27/12 LỚP B2.2\n${TABLE}`)).toBe(true);
-    expect(looksLikeStats("Thống kê tuần 16\nAn - WB 9 | K12 Rất tốt\nMinh - WB 8 | K12 Hoàn thành")).toBe(true);
-    expect(looksLikeStats("Thống kê tuần 16\nAn: K12 18/20", 2)).toBe(false);
-    expect(looksLikeStats("Thống kê tuần 16\nAn: K12 18/20", 1)).toBe(true);
-    // With the roster, each row must name a different student of the class.
-    const roster = [{ id: "s1", name: "Lê An" }, { id: "s2", name: "Đỗ Đức Minh" }, { id: "s3", name: "Trần Thu Hà" }];
-    expect(looksLikeStats(`THỐNG KÊ BÀI TẬP TUẦN 16\n${TABLE}`, 2, roster)).toBe(true);
-    expect(looksLikeStats("Thống kê tuần 16\nAn - WB 9 | K12 Rất tốt\nĐức Minh - WB 8", 2, roster)).toBe(true);
-    expect(looksLikeStats("Thống kê tuần 16\nAn - WB 9\nAn - K12 Rất tốt", 2, roster)).toBe(false);
+  it("reads what an approver asks to change, names and values word for word", () => {
+    expect(parseEdit("sửa Workbook của bạn Đỗ Đức Minh thành 8,6")).toEqual({ edit: { what: "cell", kind: "workbook", student: "Đỗ Đức Minh", value: "8,6" } });
+    expect(parseEdit("#A4 sửa: vở chữa bài viết của An là đã nộp")).toEqual({ edit: { what: "cell", kind: "writing_fix", student: "An", value: "đã nộp" } });
+    expect(parseEdit("B2.2: sửa bài viết của An thành 7")).toMatchObject({ classId: "B2.2", edit: { kind: "summary" } });
+    expect(parseEdit("sửa: bỏ khen vở")).toEqual({ edit: { what: "book" } });
+    expect(parseEdit("sửa: bỏ khen bạn Hà")).toEqual({ edit: { what: "praise", student: "Hà" } });
+    expect(parseEdit("cô sửa bài cho các con rồi nhé")).toBeUndefined();
+  });
+
+  it("recognises a person's weekly stats by the rows of this class, not by talk", () => {
+    const roster = [{ id: "s1", name: "Lê An" }, { id: "s2", name: "Đỗ Đức Minh" }];
+    expect(looksLikeStats("Thống kê tuần 16\nAn - WB 9 | TAK12 Rất tốt\nĐức Minh - WB 8".normalize("NFD"), 2, roster)).toBe(true);
     expect(looksLikeStats("Thống kê tuần 16\nTèo - WB 9\nNa - WB 8", 2, roster)).toBe(false);
+    expect(looksLikeStats("Thống kê tạm thời\nAn: 9\nĐức Minh: 8", 2, roster)).toBe(false);
     expect(looksLikeStats("đã gửi thống kê rồi", 1, roster)).toBe(false);
   });
 
-  it("the typed commands read the class, the column, and the name and value word for word", () => {
-    const intent = weeklyStatsIntents.find((i) => i.action === "stats.correct");
+  it("the typed commands", () => {
     const read = (text: string): unknown => {
-      const folded = foldVi(text);
-      for (const p of intent?.patterns ?? []) {
-        const m = new RegExp(p.source, `${p.flags}d`).exec(folded);
-        if (m) return { ...(intent?.args(m, text) as Record<string, unknown>), nonce: "n" };
+      for (const i of weeklyStatsIntents) {
+        for (const p of i.patterns) {
+          const m = new RegExp(p.source, `${p.flags.replace("d", "")}d`).exec(foldVi(text));
+          if (m) return { action: i.action, ...(i.args(m, text) as Record<string, unknown>), nonce: "n" };
+        }
       }
       return undefined;
     };
-    expect(read("sửa K12 của An lớp B2.2 thành Hoàn thành")).toEqual({ classId: "B2.2", kind: "k12", student: "An", value: "Hoàn thành", nonce: "n" });
-    expect(read("Sửa vở ghi của bạn Đỗ Đức Minh lớp b2.2 thành Ghi chép sơ sài.")).toEqual({ classId: "B2.2", kind: "notebook", student: "Đỗ Đức Minh", value: "Ghi chép sơ sài", nonce: "n" });
-    expect(read("change Minh's workbook in B2.2 to 9.5")).toEqual({ classId: "B2.2", kind: "workbook", student: "Minh", value: "9.5", nonce: "n" });
-    expect(read("sửa K12 của An thành Hoàn thành")).toBeUndefined();
+    expect(read("sửa TAK12 của An lớp B2.2 thành Tốt")).toEqual({ action: "stats.correct", classId: "B2.2", kind: "k12", student: "An", value: "Tốt", nonce: "n" });
+    expect(read("change Minh's workbook in B2.2 to 9.5")).toEqual({ action: "stats.correct", classId: "B2.2", kind: "workbook", student: "Minh", value: "9.5", nonce: "n" });
+    expect(read("cô đã đăng thống kê lớp B2.2 rồi nhé")).toEqual({ action: "stats.seen", classId: "B2.2", nonce: "n" });
+    expect(read("thống kê B2.2 đăng rồi ạ")).toEqual({ action: "stats.seen", classId: "B2.2", nonce: "n" });
+    expect(read("thống kê B2.2 đăng chưa")).toEqual({ action: "stats.status", classId: "B2.2", nonce: "n" });
   });
 
   it("migrations are additive and use the feature's own tables", () => {

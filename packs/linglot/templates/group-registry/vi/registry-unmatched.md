@@ -4,6 +4,8 @@
 {{/if}}{{#if auto}}{{code}} "{{groupName}}" Linglot đã tự xếp cho {{studentName}} ({{classId}}), chưa có người xác nhận
 {{/if}}{{#if leaver}}{{code}} bạn {{studentName}} rời lớp {{classId}} — nhóm "{{groupName}}" giữ hay đóng?
 {{/if}}{{#if moved}}{{code}} nhóm "{{groupName}}" đổi tên sang lớp {{newClassId}} — bạn {{studentName}} chuyển lớp?
+{{/if}}{{#if main}}{{code}} "{{groupName}}" là nhóm chính lớp {{classId}}?
+{{/if}}{{#if teachers}}{{code}} "{{groupName}}" là nhóm giáo viên lớp {{classId}}?
 {{/if}}{{/each}}Trả lời "#G<số> đúng", "#G<số> sai", "#G<số> là <tên>", "#G<số> không phải nhóm riêng", hoặc "#G<số> giữ" / "#G<số> đóng".
 {{/if}}{{#if unknownCount}}Nhóm chưa nhận ra là nhóm gì:
 {{#each unknown}}- {{this}}

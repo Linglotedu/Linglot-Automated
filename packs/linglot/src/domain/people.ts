@@ -1,5 +1,6 @@
 import type { Clock, Db, Directory } from "@linglot/core";
 import { levelOf, type ClassStore } from "./classes.js";
+import { staffNameOf } from "../member-roles.js";
 import { parseHm } from "./text.js";
 
 /** What a question or a problem is about; decides who hears of it first (feature architecture §3.2). */
@@ -48,6 +49,30 @@ export class People {
     if (c?.gvId === zaloId || (c?.ta !== undefined && c.ta !== "bot" && c.ta === zaloId)) return true;
     if (this.directory.hasRole(zaloId, "gv", classId) || this.directory.hasRole(zaloId, "ta", classId)) return true;
     return this.directory.rolesOf(zaloId).some((r) => STAFF_EVERYWHERE.has(r.role));
+  }
+
+  /** How the management called this person when giving them a class ("cô Lan"); the bare name replaces what Zalo shows. */
+  setName(zaloId: string, name: string, title: string | undefined, by: string): void {
+    this.db
+      .prepare(
+        "INSERT INTO p_linglot_staff_names (person_id, name, title, set_by, set_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (person_id) DO UPDATE SET name = excluded.name, title = coalesce(excluded.title, title), set_by = excluded.set_by, set_at = excluded.set_at",
+      )
+      .run(zaloId, name, title ?? null, by, this.clock.now().toISOString());
+  }
+
+  /**
+   * How to address a teacher at the start of a message: "Cô Lan", or "Cô (Thầy) Lan" while nobody said which. The name is the
+   * one the management used, else the Zalo name without "Gv -", else nothing.
+   */
+  callOf(zaloId: string): string {
+    const r = this.db.prepare("SELECT name, title FROM p_linglot_staff_names WHERE person_id = ?").get(zaloId) as { name: string; title: string | null } | undefined;
+    const shown = (): string => {
+      const m = this.db.prepare("SELECT sender_name AS n FROM messages WHERE sender_id = ? AND sender_name <> '' ORDER BY at DESC LIMIT 1").get(zaloId) as { n: string } | undefined;
+      return m === undefined ? "" : staffNameOf(m.n);
+    };
+    const title = r?.title ?? "Cô (Thầy)";
+    const given = (r?.name ?? shown()).trim().split(/\s+/u).at(-1) ?? "";
+    return `${title.charAt(0).toLocaleUpperCase("vi")}${title.slice(1)} ${given}`.trim();
   }
 
   gvOf(classId: string): string | undefined {

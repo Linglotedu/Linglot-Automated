@@ -27,10 +27,14 @@ classes-timetable:
   generateAt: "00:05"
   horizonDays: 14
   defaultDurationMin: 105
-  cycleLength: 26
+  cycleLength: 24
+  ownTab: "VINH"
+  writePeopleTabs: false
   _source:
     generateAt: "Điều 10.1"
-    cycleLength: "Điều 8"
+    cycleLength: "BS-1 (§12): thi cuối kỳ ở buổi 24, thu tiền từ buổi 23; mỗi lớp đặt số riêng được"
+    ownTab: "BS-1: thử nghiệm thì Vinh chỉ ghi vào tab riêng của mình"
+    writePeopleTabs: "BS-1: ghi vào tab của giáo viên chỉ khi bật cho từng lớp"
 
 staff:
   reachabilityAt: "08:00"
@@ -42,59 +46,83 @@ staff:
     defaultHours: "Thiết kế §3.2"
 
 teacher-watch:
-  linkNudgeBeforeMin: 15
   linkAlertBeforeMin: 5
-  postFixedLinkAtT5: false
-  reportNudgeAfterMin: 120
+  reportNudgeAfterMin: 60
   reportLateAfterMin: 180
+  recordingWaitMin: 5
+  markingAt: { weekday: 6, at: "21:30" }
   sheetCheckAt: "08:00"
+  seenAfterMin: 60
+  remindAfterMin: 480
+  escalateAfterMin: 120
+  quietFrom: "22:30"
+  quietUntil: "07:00"
   _source:
-    linkNudgeBeforeMin: "Quy trình giáo viên 1; Thiết kế §3.5"
-    linkAlertBeforeMin: "Quy trình giáo viên 1 (gửi link zoom trước 5 phút); Điều 22"
-    postFixedLinkAtT5: "Tắt cho tới khi cô Hà trả lời F-8 (link Zoom cố định cho mỗi lớp)"
-    reportNudgeAfterMin: "Quy trình giáo viên 3; Thiết kế §3.5"
-    reportLateAfterMin: "Quy trình giáo viên 3; Thiết kế §3.5"
-    sheetCheckAt: "Quy trình giáo viên 7; Thiết kế §3.5"
+    linkAlertBeforeMin: "BS-1 (§6, §12): trước giờ học 5 phút; Điều 22"
+    reportNudgeAfterMin: "BS-1 (§6, §12): 1 giờ sau khi học xong"
+    reportLateAfterMin: "Quy trình giáo viên 3; Điều 22: quá 3 giờ là muộn (chỉ ghi sự việc)"
+    recordingWaitMin: "BS-1 (§12): đọc các tin liền kề trước khi báo thiếu record"
+    markingAt: "BS-1 (§6, §12): 21h30 thứ 7"
+    sheetCheckAt: "BS-1 (§11, §12); Quy trình giáo viên 7"
+    seenAfterMin: "BS-1 (§12): sau 1 giờ chưa thả tim hoặc trả lời"
+    remindAfterMin: "BS-1 (§12): nhắc lần 2 sau 8 giờ"
+    escalateAfterMin: "BS-1 (§12, §14): sau 2 giờ nữa báo nhóm vận hành"
+    quietFrom: "BS-1 (§14): không hỏi lại giáo viên từ 22h30"
+    quietUntil: "BS-1 (§14): đến 7h"
 
 weekly-plan:
-  askAt: { weekday: 4, at: "20:00" }
-  askReminderAt: { weekday: 5, at: "20:00" }
-  draftAt: { weekday: 6, at: "18:00" }
-  postAt: { weekday: 7, at: "08:00" }
-  gvReminderAt: { weekday: 7, at: "09:00" }
-  bqlDecisionAt: { weekday: 7, at: "09:30" }
-  deadline: { weekday: 7, at: "10:00" }
+  copyAt: { weekday: 7, at: "08:00" }
+  postBefore: "13:30"
+  readEveryMinutes: 10
+  askFrom: "07:00"
+  askUntil: "22:30"
+  oddHours: 2
+  checkWeeksBack: 4
+  pictureReads: 3
   saturdayDeadline: "23:59"
+  holidays:
+    - { name: "Tết Dương lịch", from: "01/01", days: 1 }
+    - { name: "Tết Nguyên đán", from: "04/02/2027", days: 8 }
+    - { name: "Giỗ Tổ Hùng Vương", from: "16/04/2027", days: 1 }
+    - { name: "Tết Nguyên đán", from: "24/01/2028", days: 8 }
+    - { name: "Giỗ Tổ Hùng Vương", from: "04/04/2028", days: 1 }
+    - { name: "lễ 30/4 và 1/5", from: "30/04", days: 2 }
+    - { name: "Quốc khánh", from: "02/09", days: 1 }
   _source:
-    askAt: "Điều 15 (GV kiểm tra bài bổ trợ); Thiết kế §3.3"
-    askReminderAt: "Thiết kế §3.3"
-    draftAt: "Quy trình trợ giảng 2; Thiết kế §3.3"
-    postAt: "Điều 13.1 (sáng Chủ nhật, muộn nhất 10h00)"
-    gvReminderAt: "Thiết kế §3.3"
-    bqlDecisionAt: "Thiết kế §3.3"
-    deadline: "Điều 13.1 (muộn nhất 10h00 sáng Chủ nhật)"
-    saturdayDeadline: "Thiết kế §2.2 (hạn tối thứ 7, câu hỏi F-1)"
+    copyAt: "BS-1 (§11)"
+    postBefore: "BS-1 (§14)"
+    readEveryMinutes: "BS-1 (§11)"
+    askFrom: "BS-1 (§14)"
+    askUntil: "BS-1 (§14)"
+    oddHours: "BS-1 (§11)"
+    checkWeeksBack: "BS-1 (§11)"
+    pictureReads: "BS-1 (§14)"
+    saturdayDeadline: "BS-1 (§7)"
+    holidays: "BS-1 (§11)"
 
 reminders:
-  deadlineAt: { weekday: 6, at: "17:00" }
-  deadlineUntil: "20:00"
-  newClassWeeks: 4
-  dayBeforeAt: "20:00"
-  dayBeforeUntil: "21:00"
-  soonBeforeMin: 60
+  soonBeforeMin: 30
   _source:
-    deadlineAt: "Điều 14.2; Quy trình trợ giảng 5"
-    deadlineUntil: "Quy trình trợ giảng 5; Thiết kế §3.4"
-    newClassWeeks: "Quy trình giáo viên 5"
-    dayBeforeAt: "Quy trình giáo viên 5"
-    dayBeforeUntil: "Quy trình giáo viên 5; Thiết kế §3.4"
-    soonBeforeMin: "Quy trình giáo viên 5"
+    soonBeforeMin: "BS-1 (§4, §6): trước giờ học 30 phút, nhóm chính"
+
+late-students:
+  startsBeforeMin: 15
+  silenceMin: 10
+  maxAgeMin: 20
+  _source:
+    startsBeforeMin: "BS-1 (§12): giáo viên báo vắng, muộn khi vào ca dạy"
+    silenceMin: "BS-1 (§12): 10 phút không ai trả lời thì báo nhóm giáo viên"
+    maxAgeMin: "Thiết kế: thà bỏ một tin còn hơn gửi muộn hay gửi hai lần"
 
 submissions:
   burstMinutes: 2
   minConfidence: 0.7
   visionPages: 3
+  praiseNeat: true
+  neatConfidence: 0.8
   _source:
+    praiseNeat: "BS-1 (§9)"
+    neatConfidence: "BS-1 (§9): chỉ khen khi chắc"
     burstMinutes: "Quy trình trợ giảng 6; Thiết kế §4.1: ảnh gửi liền nhau trong 2 phút là một bài nộp"
     minConfidence: "Thiết kế §4.1: dưới 0.7 thì nhờ AI xem ảnh"
     visionPages: "Thiết kế §9: AI chỉ xem ảnh khi chưa chắc, ít ảnh để giữ chi phí"
@@ -105,91 +133,125 @@ scores-capture:
     visionPages: "Thiết kế §4.2: điểm K12, Shadowing đọc từ ảnh kết quả; Thiết kế §9: ít ảnh để giữ chi phí"
 
 nudges:
-  rounds:
-    - { weekday: 2, at: "19:00", until: "21:00" }
-    - { weekday: 4, at: "19:00", until: "21:00" }
-    - { weekday: 6, at: "17:00", until: "20:00" }
-  withinDays: 3
-  repeatHours: 48
-  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, supplementary: true, test: false }
+  daily: { weekdays: [1, 2, 3, 4, 5], at: "19:30", until: "21:00" }
+  again: { weekdays: [1, 2, 3, 4], at: "21:30", until: "22:30" }
+  friday: { at: "21:00", until: "23:00" }
+  saturday: { at: "08:00", until: "11:00" }
+  sunday: { at: "08:00", until: "12:00" }
+  saturdayClassFrom: "17:00"
+  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true, supplementary: true, test: false }
   _source:
-    rounds: "Quy trình trợ giảng 3, Điều 11.2: đốc thúc HS làm bài trong tuần; Thiết kế §4.3: tối thứ 3, thứ 5 19:00 và thứ 7 17:00 (Quy trình trợ giảng 5); đóng trước giờ im lặng"
-    withinDays: "Thiết kế §4.3: bài đến hạn trong 3 ngày"
-    repeatHours: "Thiết kế §4.3: không nhắc hai lần trong 48 giờ cho cùng một bài"
-    kinds: "Thiết kế §4.4: chỉ nhắc các loại bài bot nhận được; bài kiểm tra làm trên lớp nên không nhắc"
+    daily: "BS-1 (§6, §7)"
+    again: "BS-1 (§6, §7)"
+    friday: "BS-1 (§6, §7): ngay sau bảng tạm thời; không có bảng thì muộn nhất 21:00"
+    saturday: "BS-1 (§6, §13)"
+    sunday: "BS-1 (§6, §7)"
+    saturdayClassFrom: "BS-1 (§7): buổi học tối thứ 7"
+    kinds: "BS-1 (§7, §9); bài kiểm tra làm trên lớp nên không nhắc"
 
 friday-progress:
-  postAt: { weekday: 5, at: "19:00" }
-  until: "21:00"
+  postAt: { weekday: 5, at: "20:30" }
+  until: "22:30"
   byPersonFrom: "12:00"
-  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, supplementary: true, test: false }
+  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true, supplementary: true, test: false }
   _source:
-    postAt: "Quy trình trợ giảng 4, Điều 14.1: thứ 6 gửi thống kê tạm thời tiến trình làm bài lên nhóm chính; Thiết kế §4.4: 19:00"
-    until: "Thiết kế §4.4: đóng trước giờ im lặng (21:30); quá giờ thì bỏ, không đăng muộn"
-    byPersonFrom: "Thiết kế §1.2: lớp có trợ giảng người thì bot không đăng trùng; bảng đăng từ 12:00 thứ 6 tính là đã làm"
-    kinds: "Thiết kế §4.4: chỉ các loại bài bot nhận được mới có cột; bài kiểm tra làm trên lớp nên không có cột"
+    postAt: "BS-1 (§6, §10): 20h30 thứ 6 đăng thống kê tạm thời"
+    until: "BS-1 (§7): danh sách bài thiếu phải kịp gửi trong tối thứ 6; quá giờ thì bỏ, không đăng muộn"
+    byPersonFrom: "Thầy cô tự đăng bảng từ 12:00 thứ 6 tính là đã làm"
+    kinds: "BS-1 (§10); bài kiểm tra làm trên lớp nên không có cột"
 
 weekly-stats:
-  weekClosesAt: "21:00"
-  draftAt: "08:00"
-  reminderAt: "11:00"
-  bqlAt: "11:45"
-  deadline: "12:00"
-  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true }
-  praise: true
+  weekClosesAt: "20:00"
+  draftAt: "09:00"
+  postAt: "11:00"
+  until: "22:00"
+  hourlyMinutes: 60
+  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true }
+  notes: true
+  bestNotebook: true
+  notebookReads: 12
+  notebookRestWeeks: 4
+  pictureReads: 6
   _source:
-    weekClosesAt: "Thiết kế §4.5: tối Chủ nhật 21:00 khoá tuần, bài nộp sau đó tính cho tuần sau"
-    draftAt: "Thiết kế §4.5: 08:00 thứ 2 gửi GV bản thống kê để duyệt"
-    reminderAt: "Thiết kế §4.5: 11:00 chưa duyệt thì nhắc GV"
-    bqlAt: "Thiết kế §4.5: 11:45 ban quản lý quyết định"
-    deadline: "Điều 14.4, Quy trình trợ giảng 7: thứ 2 muộn nhất 12h00 gửi thống kê bài tập lên nhóm chính"
-    kinds: "Thiết kế §2.3: cột Workbook, K12, Shadowing, Tóm tắt, Vở ghi của THỐNG KÊ BÀI TẬP"
-    praise: "Điều 16.1: HS đạt Rất tốt được nhắn riêng cho HS và PH để ghi nhận, động viên"
+    weekClosesAt: "BS-1 (§7): 20h Chủ nhật chốt số liệu"
+    draftAt: "BS-1 (§6, §10): 9h thứ 2 lập thống kê, nhắc bài chưa chấm"
+    postAt: "BS-1 (§6, §10): 11h thứ 2 đăng lên nhóm chính"
+    until: "BS-1 (§10, §14): duyệt muộn thì đăng ngay khi có người duyệt, trong ngày thứ 2"
+    hourlyMinutes: "BS-1 (§10, §12): từ 11h thứ 2 cứ 1 giờ nhắc 1 lần đến khi thấy thống kê trên nhóm chính"
+    kinds: "BS-1 (§10): các cột của bảng"
+    notes: "BS-1 (§5, §6): 11h thứ 2 nhắn nhẹ nhàng các em cần nhắc trong nhóm riêng"
+    bestNotebook: "BS-1 (§9): mỗi tuần khen một quyển vở đẹp nhất cùng thống kê"
+    notebookReads: "Giới hạn chi phí AI xem ảnh"
+    notebookRestWeeks: "BS-1 (§9): không chọn một em nhiều tuần liền"
+    pictureReads: "Giới hạn chi phí AI xem ảnh"
+
+results-import:
+  fridayAt: "19:30"
+  sundayAt: "20:00"
+  mondayAt: "05:30"
+  closesAt: "20:00"
+  repeatMinutes: 10
+  giveUpMinutes: 120
+  ownerAfterMinutes: 10
+  coordinatorName: "cô Hiền"
+  ownerName: "cô Hà"
+  coordinatorId: ""
+  ownerId: ""
+  maxPictures: 6
+  maxFileKb: 512
+  maxRows: 300
+  maxPasteChars: 30000
+  _source:
+    fridayAt: "BS-1 (§10.7, §6.9): thứ sáu 19:30 nhắc cô Hiền mở K12 và web LINGLOT"
+    sundayAt: "BS-1 (§10.7): chủ nhật 20:00 nhắc mở K12"
+    mondayAt: "BS-1 (§10.7, §6.1): thứ hai 05:30 nhắc mở web LINGLOT, đọc điểm"
+    closesAt: "BS-1 (§7, §15.3): bài nộp sau 20:00 Chủ nhật không tính vào tuần; lọc theo giờ nộp, không theo giờ đọc"
+    repeatMinutes: "BS-1 (§10.7): nhắc lại mỗi 10 phút"
+    giveUpMinutes: "BS-1 (đề xuất): nhắc tối đa 2 giờ rồi thôi"
+    ownerAfterMinutes: "BS-1 (§10.7): sau 10 phút chưa có thì báo cô Hà"
+    coordinatorName: "BS-1 (§10.7): người được nhắc là cô Hiền"
+    ownerName: "BS-1 (§10.7): người được báo là cô Hà"
+    maxPictures: "Giới hạn an toàn: số ảnh đọc trong một tin"
+    maxFileKb: "Giới hạn an toàn: file CSV tối đa 512 KB"
+    maxRows: "Giới hạn an toàn: tối đa 300 dòng một bảng"
+    maxPasteChars: "Giới hạn an toàn: tối đa 30000 ký tự bảng dán"
 
 answer-keys:
   books: {}
-  askAt: "08:00"
   photoMinutes: 10
+  maxFilePages: 200
   _source:
     books: "Thiết kế §5.1: đáp án lưu theo sách và trang, dùng chung cho mọi lớp học cùng sách; trống cho đến khi BQL ghi sách của lớp"
-    askAt: "Thiết kế §5.1: thiếu đáp án thì hỏi GV của lớp mỗi ngày một tin, mỗi trang một lần"
     photoMinutes: "Kế hoạch Giai đoạn 3, Task 4: ảnh trong tin hoặc tin ngay trước câu “đáp án trang …”"
+    maxFilePages: "BS-1: cả quyển đáp án gửi một lần; đọc tối đa 200 trang mỗi tệp"
 
 grading:
   unsureBelow: 0.8
   maxPdfPages: 10
   strictSpelling: true
-  commentVoice: teacher
-  batchAt: "08:00"
-  reminderAt: "20:00"
-  bqlAt: "11:00"
-  lateBatchAt: "18:00"
-  imagesPerMessage: 8
-  gate: { evalItems: 0.95, evalPages: 30 }
+  commentVoice: persona
+  sendAfterMin: 30
+  returnReminderAfterMin: 120
+  childAnswerHours: 12
+  gate: { evalItems: 0.98, evalPages: 30 }
   _source:
     unsureBelow: "Thiết kế §5.1: chữ đọc không rõ là “chưa chắc”, không bao giờ là sai; dưới 0,8 thì giáo viên quyết"
     maxPdfPages: "Kế hoạch Giai đoạn 3, Task 2: một tệp PDF chấm tối đa 10 trang, học sinh được báo phần còn lại"
     strictSpelling: "Thiết kế §5.1: chấm đúng chính tả trừ khi đáp án cho phép cách viết khác (Q-17)"
-    commentVoice: "Kế hoạch Giai đoạn 3 (Q-13): nhận xét viết bằng giọng giáo viên của lớp (cô/em), Vinh chỉ chuyển lời"
-    batchAt: "Thiết kế §5.1 (Duyệt): 08:00 Chủ nhật bài cả tuần gửi giáo viên của lớp duyệt một lượt"
-    reminderAt: "Kế hoạch Giai đoạn 3, Task 7: 20:00 Chủ nhật lượt bài chưa duyệt thì nhắc giáo viên"
-    bqlAt: "Điều 19 b; Thiết kế §1.7: 11:00 thứ 2 lượt bài vẫn chưa duyệt thì báo ban quản lý (ghi nhận, không phạt tiền)"
-    lateBatchAt: "Thiết kế §5.1, F-2: bài nộp muộn vẫn được chấm; 18:00 mỗi ngày gửi giáo viên lượt bài muộn nếu có"
-    imagesPerMessage: "Kế hoạch Giai đoạn 3, Task 7: tối đa 8 ảnh một tin để giáo viên đỡ phải đọc nhiều tin"
-    gate: "Thiết kế §5.1 (Độ chính xác), Kế hoạch Giai đoạn 3, Task 9: một trình độ chỉ chấm thử (không gửi giáo viên, không gửi gia đình) cho đến khi bộ chấm thử (D-5) khớp ít nhất 95 % số câu trên ít nhất 30 trang"
+    commentVoice: "Mô tả vận hành Vinh 15/12/2026, mục 8 và 5: Vinh nhận xét và gọi học sinh là em; Vinh là nam nên xưng thầy"
+    sendAfterMin: "BS-1: bài đã chấm vào nhóm giáo viên 30 phút sau ảnh cuối, câu trả lời của em hoặc đáp án"
+    returnReminderAfterMin: "BS-1: sau 2 giờ chưa thấy ảnh trong nhóm riêng của em thì nhắc nhóm giáo viên, nêu tên"
+    childAnswerHours: "Chỗ chữ không rõ thì hỏi em; 12 giờ chưa trả lời thì để dấu ? cho thầy cô"
+    gate: "BS-1: chỉ dùng thật khi bộ chấm thử (khoảng 30 bài thầy cô đã chấm) khớp từ 98 % số câu; chưa đạt thì chỉ là bản nháp"
 
 handoff:
   watchAfterMinutes: 120
   escalateAfterMinutes: 120
-  pauseHours: 48
   contextMessages: 10
-  leads: false
   _source:
     watchAfterMinutes: "Điều 3.3, Điều 9.3: trả lời tin nhắn PH kịp thời; Thiết kế §4.7: 2 giờ trong giờ làm việc"
     escalateAfterMinutes: "Điều 12.4: vấn đề vượt thẩm quyền chuyển GV/BQL; kịch bản §8.E: 2 giờ làm việc không ai trả lời thì hỏi BQL"
-    pauseHours: "Kịch bản §1: báo nghỉ, báo lý do thì tạm dừng nhắc bài 48 giờ (Q-14)"
     contextMessages: "Kịch bản §8.A: chuyển kèm 10 tin gần nhất"
-    leads: "Kịch bản §7: khách mới nhắn riêng; tắt cho đến khi chốt Q-12"
 
 family-qa:
   howto:
@@ -203,69 +265,56 @@ family-qa:
 
 class-insight:
   progress: { behindBelow: 0.7, horizonDays: 3 }
-  brief: { minutesBefore: 30, newStudentWeeks: 2, aboveGap: 0.4, testWeeks: 4 }
   _source:
     progress: "Điều 7.1, Điều 12.2: phát hiện lớp, HS không làm bài để báo GV, BQL; kịch bản §6: lớp dưới 70 % bài đã nộp là đang chậm; 3 ngày như cửa sổ nhắc bài (Thiết kế §4.3)"
-    brief: "Quy trình giáo viên 2: đầu buổi điểm qua thống kê bài tập để khen, nhắc, phát hiện HS có điểm bài tập chênh lệch so với năng lực; Điều 12.3: HS mới 2 tuần đầu; Thiết kế §4.8: 30 phút trước buổi học"
-
-meetings:
-  weekday: 2
-  at: "21:30"
-  reminders: ["20:30", "21:20"]
-  excusesAt: "21:25"
-  _source:
-    weekday: "Điều 5"
-    at: "Điều 5; Điều 12.5"
-    reminders: "Điều 5"
-    excusesAt: "Điều 5.2"
 
 risk-flags:
   window: 4
-  absent: { lastSessions: 4, min: 2, countExcused: true }
+  absent: { lastSessions: 4, min: 3, countExcused: true }
   missingWork: { min: 2, excuseNotices: true }
   falling: { weeks: 3, minDrop: 1, minLevels: 1 }
-  noHomework: { remindAt: "18:00", remindUntil: "21:30" }
   checkOwnWork: { gapSteps: 2, sameMinItems: 8, sameMinWrong: 2 }
   autoCloseWeeks: 3
   _source:
     window: "Điều 3.2: không để đến cuối khóa mới phát hiện HS yếu, chậm tiến bộ; Thiết kế §6.1: xét 4 tuần gần nhất"
-    absent: "Điều 12.1, Điều 12.2: theo dõi chuyên cần, HS nghỉ nhiều phải báo ngay GV và BQL; Thiết kế §6.1: vắng 2 trong 4 buổi gần nhất, buổi có báo vẫn tính nhưng ghi rõ"
+    absent: "BS-1 §12, Điều 12.2: HS nghỉ nhiều phải báo; nghỉ 2 buổi liền do tính năng Kèm bù hỏi, nên ở đây báo từ 3 trong 4 buổi gần nhất; buổi có báo vẫn tính nhưng ghi rõ"
     missingWork: "Điều 7.1, Điều 12.2: HS không làm bài phải báo ngay; Thiết kế §6.1: 2 tuần thiếu bài, tuần tạm dừng hoặc gia đình đã xin phép không tính"
     falling: "Điều 7.1: HS chậm tiến bộ phải có giải pháp hoặc báo chuyên môn/BQL; Thiết kế §6.1: 3 tuần liền đi xuống, tổng cộng từ 1 điểm hoặc 1 mức (Điều 16.1)"
-    noHomework: "Điều 11.5: HS không làm bài, đã nhắc nhở mà không thay đổi thì báo ngay GV và BQL; Kế hoạch Giai đoạn 4: nhắc nhẹ tối thứ 2, trước giờ im lặng"
     checkOwnWork: "Điều 11.5 (dùng AI làm bài), Quy trình giáo viên 2 (điểm bài tập chênh lệch với năng lực): chỉ là câu hỏi cho GV, không bao giờ gửi gia đình"
     autoCloseWeeks: "Điều 4.1: Nhắc nhở → Hỗ trợ → Khắc phục → Theo dõi; Thiết kế §6.1: 3 tuần liền ổn thì tự bỏ theo dõi và báo GV"
 
-class-watch:
-  rotation: { weekday: 1, at: "08:00", until: "12:00", newDays: 14, lapse: true }
-  newStudents: { days: 14, at: "20:00", until: "22:00" }
-  _source:
-    rotation: "Điều 7.4: mỗi tuần GV trực tiếp chấm bài thay TA cho ít nhất 01 HS, luân phiên HS qua các tuần; Thiết kế §6.4: 08:00 thứ 2, HS mới trước, HS tạm dừng bỏ qua; không làm thì ghi nhận cho BQL (Chương VI), trừ khi HS không nộp gì"
-    newStudents: "Điều 7.5, Điều 12.3: kèm sát HS mới ít nhất 2 tuần đầu; Thiết kế §6.5: mỗi tối 20:00 một dòng cho GV, ngày không có gì thì không gửi"
-
 test-cycles:
   midtermAt: 0
-  tellBefore: 2
-  tellMinutesBefore: 60
-  remindAfterDays: 3
-  remindAt: "09:00"
-  reportAfterDays: 7
+  finalAt: 0
+  askAt: "08:00"
+  feesAt: 0
+  feesEveryDays: 5
   _source:
-    midtermAt: "Điều 8.2, Quy trình giáo viên 6: mỗi đợt có bài kiểm tra giữa kỳ và cuối kỳ; 0 = giữa đợt, làm tròn lên (13 của 26, 10 của 20; Q-8)"
-    tellBefore: "Thiết kế §6.3: báo GV trước 2 buổi để chuẩn bị đề"
-    tellMinutesBefore: "Thiết kế §6.3: báo trước buổi học đó 60 phút"
-    remindAfterDays: "Điều 8.2: GV chấm, chữa và nhận xét từng HS; Thiết kế §6.3: sau 3 ngày chưa nhập đủ điểm thì nhắc một lần"
-    remindAt: "Thiết kế §6.3: nhắc lúc 09:00"
-    reportAfterDays: "Điều 8.3, Điều 18: cuối đợt một dòng cho BQL: đã kiểm tra, điểm và nhận xét đủ chưa (không ghi số tiền)"
+    midtermAt: "BS-1 §12: thi giữa kỳ tuần có buổi 12; 0 = giữa khóa, làm tròn lên (12 của 24, 10 của 20). Kế hoạch trong file hoặc lời giáo viên luôn được ưu tiên"
+    finalAt: "BS-1 §12: thi cuối kỳ tuần có buổi 24; 0 = buổi cuối của khóa"
+    askAt: "BS-1 §6: sáng thứ 2 lúc 8h"
+    feesAt: "BS-1 §12: từ buổi 23 nhắc thu học phí đợt tiếp theo; 0 = buổi áp chót của khóa"
+    feesEveryDays: "BS-1 §12: 5 ngày nhắc lại một lần đến khi xác nhận đã thu xong"
+
+make-up:
+  absences: 2
+  checkAt: "08:30"
+  remindAt: "08:00"
+  remindEveryDays: 3
+  lessonAt: "09:00"
+  backEveryDays: 7
+  _source:
+    absences: "BS-1 §12: chỉ kèm bù khi nghỉ 2 buổi liên tiếp, thường kèm 1 buổi; ban quản lý chốt số buổi"
+    checkAt: "BS-1 §12: theo điểm danh hoặc tin của phụ huynh; xem mỗi sáng, sau khi báo cáo buổi tối hôm trước đã có"
+    remindAt: "BS-1 §12: thứ 2 đầu tuần nhắc các buổi kèm còn chưa dạy"
+    remindEveryDays: "BS-1 §12: vẫn chưa dạy thì 3 ngày nhắc một lần"
+    lessonAt: "BS-1 §12: gửi record, nội dung bài cho em vắng"
+    backEveryDays: "BS-1 §14: em báo ốm thì thôi nhắc bài đến khi giáo viên báo em đi học lại; 7 ngày hỏi một lần"
 
 lapses-ledger:
-  weekly: { weekday: 1, at: "09:00", until: "13:00" }
-  staleWeeks: 4
   maxItems: 30
   _source:
-    weekly: "Chương VI (Điều 19, 20, 21, 22); Thiết kế §6.2: 09:00 thứ 2, một danh sách đánh số cho BQL trong nhóm điều hành, tuần không có việc thì không gửi"
-    staleWeeks: "Thiết kế §6.2: việc còn chờ quá 4 tuần được liệt kê thêm một lần rồi để chờ"
-    maxItems: "Giới hạn một danh sách; phần còn lại sang tuần sau"
+    maxItems: "Giới hạn một danh sách; câu trả lời nói còn bao nhiêu việc nữa"
 
 knowledge-notes:
   offerAfterRelay: true
@@ -273,6 +322,23 @@ knowledge-notes:
   _source:
     offerAfterRelay: "Điều 9.3, Điều 12.4: trả lời PH kịp thời; Kế hoạch Giai đoạn 4, quyết định 6: sau khi người trả lời qua Vinh, Vinh hỏi có lưu không, 'ok' mới lưu"
     keepDays: "Kế hoạch Giai đoạn 4, Task 6: câu trả lời lưu cho lớp đó, cho gia đình, dùng 90 ngày"
+
+notebook:
+  batchMinutes: 2
+  followUpAfterMinutes: 180
+  nextDayAt: "09:00"
+  escalateAfterMinutes: 180
+  nightFrom: "22:30"
+  nightTo: "07:00"
+  summaries: true
+  _source:
+    batchMinutes: "Gộp các câu hỏi cho cùng một người thành một tin"
+    followUpAfterMinutes: "Điều 9.3: vài giờ trong giờ làm việc chưa trả lời thì nhắc lại"
+    nextDayAt: "Hôm sau nhắc thêm một lần"
+    escalateAfterMinutes: "Điều 12.4: vẫn không ai trả lời thì báo nhóm vận hành một lần"
+    nightFrom: "Không hỏi lại giáo viên từ 22h30 đến 7h"
+    nightTo: "Không hỏi lại giáo viên từ 22h30 đến 7h"
+    summaries: "Một lần gọi AI loại rẻ cho mỗi nhóm đang hoạt động, nhiều nhất mỗi ngày một lần"
 
 monthly-report:
   day: 1

@@ -1,6 +1,7 @@
 import { isoWeekVn, type Clock, type Db } from "@linglot/core";
-import type { SessionCalendar, SessionRecord } from "./calendar.js";
+import { DEFAULT_CYCLE_LENGTH, type SessionCalendar, type SessionRecord } from "./calendar.js";
 import type { ClassStore } from "./classes.js";
+import type { Exam, ExamKind } from "./exams.js";
 import type { ScoreStore } from "./scores.js";
 import type { StudentStore } from "../students.js";
 import { nextIsoWeek } from "./submissions.js";
@@ -11,6 +12,9 @@ export function midtermOf(length: number, at = 0): number {
   return Math.ceil(length / 2);
 }
 
+/** The final's session number in a cycle of `length`: `at` when set (1…length), else the last session. */
+export const finalOf = (length: number, at = 0): number => (at >= 1 && at <= length ? at : length);
+
 /** What was entered for one test: students with a test score, and of them with a comment. */
 export type TestEntries = { scores: number; comments: number; missing: { id: string; name: string }[] };
 
@@ -20,6 +24,7 @@ export type CycleTests = {
   cycle: number;
   length: number;
   midtermN: number;
+  finalN: number;
   midterm?: SessionRecord;
   final?: SessionRecord;
   students: number;
@@ -74,6 +79,12 @@ export class TestCycles {
     return r ? this.calendar.get(r.id) : undefined;
   }
 
+  /** The class's lesson on a day, if the calendar has one. */
+  sessionOn(classId: string, date: string): SessionRecord | undefined {
+    const r = this.db.prepare("SELECT id FROM p_linglot_sessions WHERE class_id = ? AND date = ? AND status IN ('planned', 'held') ORDER BY start_at LIMIT 1").get(classId, date) as SessionRow | undefined;
+    return r ? this.calendar.get(r.id) : undefined;
+  }
+
   /** Who has a test score (and a comment) in the week of the test session or the week after (scores typed a few days later). */
   entriesOf(s: SessionRecord): TestEntries {
     const roster = this.students.list(s.classId);
@@ -90,12 +101,21 @@ export class TestCycles {
     };
   }
 
-  /** The cycle's tests and what was entered. `midtermAt`: the setting (0 = half the cycle). */
-  forCycle(classId: string, cycle: number, o: { midtermAt?: number } = {}): CycleTests {
-    const length = Math.max(1, this.classes.get(classId)?.cycleLength ?? 26);
-    const midtermN = midtermOf(length, o.midtermAt);
-    const midterm = this.sessionAt(classId, cycle, midtermN);
-    const final = midtermN === length ? undefined : this.sessionAt(classId, cycle, length);
+  /**
+   * The cycle's tests and what was entered. `midtermAt`, `finalAt`: the settings (0 = half the cycle, the last session); `exam`: what
+   * the class's plan or a teacher said, which goes before them.
+   */
+  forCycle(classId: string, cycle: number, o: { midtermAt?: number; finalAt?: number; exam?: (kind: ExamKind) => Exam | undefined } = {}): CycleTests {
+    const length = Math.max(1, this.classes.get(classId)?.cycleLength ?? DEFAULT_CYCLE_LENGTH);
+    const place = (kind: ExamKind, guess: number): { n: number; session: SessionRecord | undefined } => {
+      const said = o.exam?.(kind);
+      if (!said) return { n: guess, session: this.sessionAt(classId, cycle, guess) };
+      const session = this.sessionOn(classId, said.date);
+      return { n: said.n ?? session?.n ?? guess, session };
+    };
+    const { n: midtermN, session: midterm } = place("midterm", midtermOf(length, o.midtermAt));
+    const { n: finalN, session: last } = place("final", finalOf(length, o.finalAt));
+    const final = finalN === midtermN ? undefined : last;
     const midtermEntries = midterm && midterm.startAt.getTime() <= this.clock.now().getTime() ? this.entriesOf(midterm) : NONE;
     const finalEntries = final && final.startAt.getTime() <= this.clock.now().getTime() ? this.entriesOf(final) : NONE;
     return {
@@ -103,6 +123,7 @@ export class TestCycles {
       cycle,
       length,
       midtermN,
+      finalN,
       ...(midterm ? { midterm } : {}),
       ...(final ? { final } : {}),
       students: this.students.list(classId).length,

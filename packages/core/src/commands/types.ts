@@ -20,6 +20,11 @@ export type ApproverSpec = {
   /** Filled in by the bus from `scope(args)` when `ownClass` is set. */
   classId?: string;
   threadId?: string;
+  /**
+   * Staff groups the approval is posted in, instead of one thread or a direct message (a class's teacher group and the
+   * operations group for the Monday table): one answer in any of them decides. Who may answer: `zaloIds` and `role`.
+   */
+  threadIds?: string[];
 };
 
 /**
@@ -39,6 +44,7 @@ export type ActionSummary = {
   family?: "read" | "notice";
   classWide?: boolean;
   quietInThread?: boolean;
+  outsider?: boolean;
 };
 
 export function actorOf(r: Requester): string {
@@ -60,4 +66,6 @@ export type ActionInfo = {
   needsApproval?: boolean;
   /** A family tool (ActionDef.family): a "notice" runs on a sure guess like a read-only action. */
   family?: "read" | "notice";
+  /** Vinh's own bookkeeping (ActionDef.bookkeeping): runs without a read-back. */
+  bookkeeping?: boolean;
 };

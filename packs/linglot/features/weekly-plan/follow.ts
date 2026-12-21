@@ -1,0 +1,240 @@
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import { foldVi, vnDate, type Bi } from "@linglot/core";
+import { addDays, vnDay, type PlannedLesson } from "../../src/domain/calendar.js";
+import type { ClassRecord } from "../../src/domain/classes.js";
+import { DEFAULT_WEEK_TIMES } from "../../src/domain/submissions.js";
+import { dayName, dueWork, readCell, weekSpan, type PlanDay, type PlanWeek, type PlanWork } from "../../src/sheets/plan-tab.js";
+import { atTime, FEATURE_ID, isoWeekOf, msgOf, oneLine, settingsOf, thisMonday, type Ctx } from "./engine.js";
+
+export const CELL_PROMPT = "plan-cell";
+/** An AI reading of the same words is tried this many times, then left. */
+const CELL_TRIES = 3;
+
+/** A day of the plan as it is followed. */
+export type FollowedDay = { date: string; text: string; lessons: PlannedLesson[]; work: PlanWork[]; off?: true };
+
+type Row = { hash: string; days_json: string; pending: string | null };
+
+const rowOf = (ctx: Ctx, classId: string, monday: string): Row | undefined =>
+  ctx.db.prepare("SELECT hash, days_json, pending FROM f_weekly_plan_file WHERE class_id = ? AND monday = ?").get(classId, monday) as Row | undefined;
+
+/** The days of a class's week as Vinh follows them now; undefined when its plan was never read. */
+export function followed(ctx: Ctx, classId: string, monday: string): FollowedDay[] | undefined {
+  const r = rowOf(ctx, classId, monday);
+  return r && (JSON.parse(r.days_json) as FollowedDay[]);
+}
+
+export const hashOf = (v: unknown): string => createHash("sha256").update(typeof v === "string" ? v : JSON.stringify(v)).digest("hex").slice(0, 16);
+
+// --- words the rules do not know ------------------------------------------------------------------------------------------------------
+
+const cellSchema = z.object({
+  items: z.array(z.object({ words: z.string(), kind: z.enum(["workbook", "k12", "shadowing", "summary", "notebook", "workbook_fix", "writing_fix", "supplementary", "other"]) })).max(6),
+});
+
+/** Work in a cell the rules could not read, from the fast tier. Each wording is asked once, and an answer counts only when its words are in the cell. */
+async function readWords(ctx: Ctx, words: string, cell: string): Promise<PlanWork[]> {
+  const known = ctx.db.prepare("SELECT work_json, tries FROM f_weekly_plan_cells WHERE words = ?").get(words) as { work_json: string | null; tries: number } | undefined;
+  if (known?.work_json != null) return JSON.parse(known.work_json) as PlanWork[];
+  if (known !== undefined && known.tries >= CELL_TRIES) return [];
+  const at = ctx.clock.now().toISOString();
+  try {
+    const got = await ctx.ai.extract(cellSchema, { text: cell, system: `Cần đọc / to read: ${words}` }, { tier: "fast", feature: FEATURE_ID, prompt: CELL_PROMPT });
+    const inCell = foldVi(cell);
+    const work = got.items.flatMap((i): PlanWork[] => {
+      const said = i.words.normalize("NFC").trim();
+      return i.kind === "other" || said === "" || !inCell.includes(foldVi(said)) ? [] : [{ kind: i.kind, title: (said.charAt(0).toLocaleUpperCase("vi") + said.slice(1)).slice(0, 60) }];
+    });
+    ctx.db.prepare("INSERT INTO f_weekly_plan_cells (words, work_json, at) VALUES (?, ?, ?) ON CONFLICT (words) DO UPDATE SET work_json = excluded.work_json, at = excluded.at").run(words, JSON.stringify(work), at);
+    return work;
+  } catch (err) {
+    ctx.db.prepare("INSERT INTO f_weekly_plan_cells (words, tries, at) VALUES (?, 1, ?) ON CONFLICT (words) DO UPDATE SET tries = tries + 1, at = excluded.at").run(words, at);
+    ctx.log.warn({ err: msgOf(err) }, "words of a plan cell not read by the AI; left out");
+    return [];
+  }
+}
+
+// --- the lessons' hours ---------------------------------------------------------------------------------------------------------------
+
+/** When a lesson without an hour starts: as the lesson before it in the file, else as the class's timetable. */
+function usualStart(ctx: Ctx, cls: ClassRecord, weeks: PlanWeek[], date: string): string | undefined {
+  const days = weeks.flatMap((w) => w.days).filter((d) => d.date < date && d.lessons.some((l) => l.start !== undefined));
+  days.sort((a, b) => b.date.localeCompare(a.date));
+  const inFile = days[0]?.lessons.find((l) => l.start !== undefined)?.start;
+  if (inFile !== undefined) return inFile;
+  for (let i = 0; i < 7; i++) {
+    const slot = ctx.pack.classes.slotsOn(cls.id, addDays(date, i))[0];
+    if (slot) return slot.start;
+  }
+  return undefined;
+}
+
+// --- unusual changes --------------------------------------------------------------------------------------------------------------------
+
+const minutes = (hhmm: string): number => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
+
+/** What changed in a way worth a question, from today on: a lesson gone, moved to another day or by hours, a day emptied. */
+function oddChanges(was: FollowedDay[], now: FollowedDay[], today: string, oddHours: number): { key: string; text: Bi }[] {
+  const out: { key: string; text: Bi }[] = [];
+  const taken = new Set<string>();
+  const at = (date: string): FollowedDay | undefined => now.find((d) => d.date === date);
+  const had = (date: string): boolean => was.some((d) => d.date === date && d.lessons.length > 0);
+  for (const before of was) {
+    if (before.date < today) continue;
+    const after = at(before.date);
+    const day = dayName(before.date);
+    const note = (what: string, text: Bi): void => void out.push({ key: `plan-change:${before.date}:${what}`, text });
+    const lesson = before.lessons[0];
+    if (lesson && after?.off !== true) {
+      const same = after?.lessons[0];
+      if (same && Math.abs(minutes(same.start) - minutes(lesson.start)) > oddHours * 60) {
+        note(`${lesson.start}>${same.start}`, { vi: `buổi học ${day.vi} đổi từ ${lesson.start} sang ${same.start}, đúng không ạ?`, en: `the lesson of ${day.en} moved from ${lesson.start} to ${same.start}; is that right?` });
+        continue;
+      }
+      if (!same) {
+        const moved = now.find((d) => d.date >= today && d.lessons.length > 0 && !had(d.date) && !taken.has(d.date));
+        if (moved) {
+          taken.add(moved.date);
+          const to = dayName(moved.date);
+          const start = (moved.lessons[0] as PlannedLesson).start;
+          note(`>${moved.date}`, { vi: `buổi học ${day.vi} chuyển sang ${to.vi} lúc ${start}, đúng không ạ?`, en: `the lesson of ${day.en} moved to ${to.en} at ${start}; is that right?` });
+        } else {
+          note("gone", { vi: `${day.vi} không còn buổi học ${lesson.start} nữa, hôm đó lớp nghỉ ạ?`, en: `the ${lesson.start} lesson of ${day.en} is gone; is the class off that day?` });
+        }
+        continue;
+      }
+    }
+    if (before.text !== "" && (after === undefined || after.text === "")) {
+      note(`empty:${hashOf(before.text)}`, { vi: `${day.vi} đang để trống, trước đó ghi “${oneLine(before.text)}”, hôm đó bỏ hết ạ?`, en: `${day.en} is empty now; it said “${oneLine(before.text)}”. Is all of it dropped?` });
+    }
+  }
+  return out;
+}
+
+// --- following the plan ----------------------------------------------------------------------------------------------------------------------
+
+/** When the week closes on Sunday (setting `weekly-stats.weekClosesAt`); the built-in hour while that feature is not loaded. */
+function closeOf(ctx: Ctx, classId: string): string {
+  try {
+    return ctx.pack.settings.effective<{ weekClosesAt: string }>("weekly-stats", classId).weekClosesAt;
+  } catch {
+    return DEFAULT_WEEK_TIMES.weekClosesAt;
+  }
+}
+
+/** When work of that day is due: the end of the day; Saturday's and Sunday's at the hours that close the homework and the week. */
+function dueAt(ctx: Ctx, classId: string, date: string, monday: string): Date {
+  if (date === addDays(monday, 5)) return atTime(date, settingsOf(ctx, classId).saturdayDeadline);
+  if (date === addDays(monday, 6)) return atTime(date, closeOf(ctx, classId));
+  return atTime(date, "23:59");
+}
+
+/** The plan as text, as the teachers wrote it: what a family hears when it asks for the week's plan. */
+const planText = (w: PlanWeek): string => [w.header, ...w.days.filter((d) => d.text !== "").map((d) => `${d.label}: ${oneLine(d.text)}`)].join("\n");
+
+/** Every day of the week with its lessons' hours and its work, the AI's reading included. `noTime`: lessons whose hour was not written. */
+async function daysOf(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: PlanWeek[]): Promise<{ days: PlanDay[]; followed: FollowedDay[]; noTime: { date: string; start?: string }[] }> {
+  const days: PlanDay[] = [];
+  const out: FollowedDay[] = [];
+  const noTime: { date: string; start?: string }[] = [];
+  for (let i = 0; i < 7; i++) {
+    const date = addDays(week.monday, i);
+    const found = week.days.find((d) => d.date === date) ?? { date, label: "", text: "", ...readCell("") };
+    const day: PlanDay = { ...found, work: [...found.work] };
+    for (const words of day.unread) for (const w of await readWords(ctx, words, day.text)) if (!day.work.some((x) => x.kind === w.kind)) day.work.push(w);
+    days.push(day);
+    const lessons: PlannedLesson[] = [];
+    for (const l of day.lessons) {
+      const start = l.start ?? usualStart(ctx, cls, weeks, date);
+      if (l.start === undefined) noTime.push({ date, ...(start === undefined ? {} : { start }) });
+      if (start !== undefined) lessons.push({ start, ...(l.n === undefined ? {} : { n: l.n }) });
+    }
+    out.push({ date, text: day.text, lessons, work: day.work, ...(day.off ? { off: true as const } : {}) });
+  }
+  return { days, followed: out, noTime };
+}
+
+/**
+ * Follows one week of the class's plan: its lessons, its homework, its exam. Nothing happens while the cells stay as they are. A
+ * change that looks odd is followed only when the next reading still shows it (a teacher may be in the middle of typing), and
+ * then asked about.
+ */
+export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: PlanWeek[]): Promise<void> {
+  const now = ctx.clock.now();
+  const today = vnDay(now);
+  const iso = isoWeekOf(week.monday);
+  const { days, followed: next, noTime } = await daysOf(ctx, cls, week, weeks);
+  const hash = hashOf([week.header, next]);
+  const row = rowOf(ctx, cls.id, week.monday);
+  const save = (r: { hash: string; days: string; pending: string | null }): void =>
+    void ctx.db
+      .prepare(
+        "INSERT INTO f_weekly_plan_file (class_id, monday, hash, days_json, pending, applied_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (class_id, monday) DO UPDATE SET hash = excluded.hash, days_json = excluded.days_json, pending = excluded.pending, applied_at = excluded.applied_at",
+      )
+      .run(cls.id, week.monday, r.hash, r.days, r.pending, now.toISOString());
+  if (row?.hash === hash) {
+    if (row.pending !== null) save({ hash, days: row.days_json, pending: null });
+    markInForce(ctx, cls.id, week.monday, iso, today);
+    return;
+  }
+  const before = row === undefined ? [] : (JSON.parse(row.days_json) as FollowedDay[]);
+  const odd = oddChanges(before, next, today, settingsOf(ctx, cls.id).oddHours);
+  if (row && odd.length > 0 && row.pending !== hash) {
+    save({ hash: row.hash, days: row.days_json, pending: hash });
+    return;
+  }
+  for (const q of odd) ctx.pack.sheetProblems.note({ classId: cls.id, ...q });
+
+  const planned = ctx.pack.calendar.list(cls.id, atTime(week.monday, "00:00"), atTime(addDays(week.monday, 7), "00:00"), { status: ["planned", "held"] });
+  const noLesson = next.every((d) => d.lessons.length === 0 && d.off !== true);
+  if (noLesson && planned.length > 0 && before.every((d) => d.lessons.length === 0)) {
+    // The file says nothing of a lesson and nothing of a day off: the timetable holds until the teachers say.
+    ctx.pack.sheetProblems.note({
+      classId: cls.id, key: `plan-no-lesson:${week.monday}`,
+      text: { vi: `kế hoạch tuần ${weekSpan(week.monday)} không ghi buổi học nào, tuần này lớp nghỉ ạ?`, en: `the plan of ${weekSpan(week.monday)} names no lesson; is the class off that week?` },
+    });
+  } else {
+    ctx.pack.calendar.applyPlan(cls.id, { monday: week.monday, days: next.map((d) => ({ date: d.date, lessons: d.lessons })) });
+  }
+  for (const l of noTime) {
+    if (l.date < today) continue;
+    const day = dayName(l.date);
+    ctx.pack.sheetProblems.note({
+      classId: cls.id, key: `plan-no-time:${l.date}`,
+      text:
+        l.start === undefined
+          ? { vi: `${day.vi} có buổi học mà chưa ghi giờ, lớp học mấy giờ ạ?`, en: `${day.en} has a lesson with no hour; what time is it?` }
+          : { vi: `${day.vi} có buổi học mà chưa ghi giờ, em đang tính ${l.start} như buổi trước, đúng không ạ?`, en: `${day.en} has a lesson with no hour; I take ${l.start} as last time, is that right?` },
+    });
+  }
+
+  const sessions = ctx.pack.calendar.list(cls.id, atTime(week.monday, "00:00"), atTime(addDays(week.monday, 7), "00:00"), { status: ["planned", "held"] });
+  ctx.pack.weeks.replaceAssignments(cls.id, iso, dueWork(days).map((w) => ({ kind: w.kind, title: w.title, dueAt: dueAt(ctx, cls.id, w.date, week.monday) })), FEATURE_ID);
+  const status = ctx.pack.weeks.get(cls.id, iso)?.status;
+  ctx.pack.weeks.upsert(cls.id, iso, { startDate: week.monday, planText: planText(week), ...(status === "posted" || status === "closed" ? {} : { status: "approved" as const }) }, FEATURE_ID);
+  markInForce(ctx, cls.id, week.monday, iso, today);
+  for (const d of days) {
+    if (d.exam === undefined) continue;
+    // Only a day that changed speaks: a teacher's later word about the exam is not undone by an old cell.
+    if (before.find((x) => x.date === d.date)?.text === d.text) continue;
+    const s = sessions.find((x) => x.date === d.date);
+    const n = d.lessons.find((l) => l.n !== undefined)?.n ?? s?.n;
+    ctx.pack.exams.set({ classId: cls.id, cycle: s?.cycle ?? lastCycle(ctx, cls.id), kind: d.exam, date: d.date, ...(n === undefined ? {} : { n }), source: "plan", by: FEATURE_ID });
+  }
+  save({ hash, days: JSON.stringify(next), pending: null });
+}
+
+const lastCycle = (ctx: Ctx, classId: string): number => {
+  const now = ctx.clock.now();
+  return ctx.pack.calendar.list(classId, vnDate(2000, 1, 1), new Date(now.getTime() + 30 * 86_400_000)).filter((s) => s.cycle !== undefined).at(-1)?.cycle ?? 1;
+};
+
+/**
+ * From its Monday on a week's plan is in force whether or not Vinh recognised the teachers' post of it: the tables and the
+ * reminders count against it. `planPostedAt` stays empty then, so nobody is told it was posted.
+ */
+function markInForce(ctx: Ctx, classId: string, monday: string, iso: string, today: string): void {
+  if (today < monday || monday < thisMonday(ctx.clock.now())) return;
+  if (ctx.pack.weeks.get(classId, iso)?.status === "approved") ctx.pack.weeks.upsert(classId, iso, { status: "posted" }, FEATURE_ID);
+}

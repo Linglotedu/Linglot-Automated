@@ -1,0 +1,101 @@
+import type { Bi } from "@linglot/core";
+
+/**
+ * The settings people may change by talking to Vinh: an explicit list, nothing else. `who`: the class's own teachers for
+ * their class ("class"), or the management only ("management", who may also change any of them for every class).
+ * Only settings read on every tick belong here (one read into a job's cron would need the jobs rebuilt). Settings that cost
+ * money, remove a safety or hold keys and roles must never be added.
+ */
+export type Change = { scope: string; path: string; value: unknown };
+export type Adjustable = {
+  label: Bi;
+  who: "class" | "management";
+  /** What the model writes in `value`, for its description. */
+  takes: string;
+  /** The changes for `value`, read against the settings in force; or why it cannot be. */
+  build(value: string, now: (scope: string) => Record<string, unknown>): { ok: true; changes: Change[]; said: Bi } | { ok: false; reply: Bi };
+};
+
+const minutesOf = (hm: string): number => Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3));
+const hmOf = (m: number): string => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/** "20h", "20h30", "8:15", "20:30" as HH:mm. */
+export function timeOf(text: string): string | undefined {
+  const m = /^\s*(\d{1,2})\s*(?:[:hg]\s*(\d{2})?)?\s*$/iu.exec(text);
+  const h = Number(m?.[1]);
+  const min = Number(m?.[2] ?? "0");
+  return m && h < 24 && min < 60 ? hmOf(h * 60 + min) : undefined;
+}
+
+const same = (s: string): Bi => ({ vi: s, en: s });
+
+function time(label: Bi, who: Adjustable["who"], from: string, to: string, changes: (at: string, until: string, now: (scope: string) => Record<string, unknown>) => Change[], windowMin: number): Adjustable {
+  return {
+    label, who, takes: `a time HH:mm, ${from} to ${to}`,
+    build(value, now) {
+      const at = timeOf(value);
+      if (at === undefined || at < from || at > to) return { ok: false, reply: { vi: `Giờ ${label.vi} chỉ đặt được từ ${from} đến ${to}.`, en: `The time of ${label.en} can only be from ${from} to ${to}.` } };
+      return { ok: true, changes: changes(at, hmOf(Math.min(minutesOf(at) + windowMin, minutesOf("22:30"))), now), said: same(at) };
+    },
+  };
+}
+
+/** A number of minutes (or days): "25", or "+10" / "-10" against the value in force. */
+function amount(label: Bi, who: Adjustable["who"], scope: string, path: string, range: (now: Record<string, unknown>) => [number, number], unit: Bi): Adjustable {
+  return {
+    label, who, takes: `a number of ${unit.en}, or +n, -n against the present value`,
+    build(value, now) {
+      const settings = now(scope);
+      const present = path.split(".").reduce<unknown>((o, k) => (o as Record<string, unknown>)[k], settings) as number;
+      const m = /^\s*([+-]?)(\d{1,4})\s*$/u.exec(value);
+      const n = m ? (m[1] === "+" ? present + Number(m[2]) : m[1] === "-" ? present - Number(m[2]) : Number(m[2])) : NaN;
+      const [min, max] = range(settings);
+      if (!Number.isInteger(n) || n < min || n > max) {
+        return { ok: false, reply: { vi: `${label.vi} chỉ đặt được từ ${min} đến ${max} ${unit.vi} (đang là ${present}).`, en: `${label.en} can only be ${min} to ${max} ${unit.en} (now ${present}).` } };
+      }
+      return { ok: true, changes: [{ scope, path, value: n }], said: { vi: `${n} ${unit.vi}`, en: `${n} ${unit.en}` } };
+    },
+  };
+}
+
+function toggle(label: Bi, who: Adjustable["who"], scope: string, path: string): Adjustable {
+  return {
+    label, who, takes: "on or off",
+    build(value) {
+      const v = /^\s*(?:on|true|yes|bật|có)\s*$/iu.test(value.normalize("NFC")) ? true : /^\s*(?:off|false|no|tắt|không)\s*$/iu.test(value.normalize("NFC")) ? false : undefined;
+      if (v === undefined) return { ok: false, reply: { vi: `${label.vi}: chỉ có bật hoặc tắt.`, en: `${label.en}: only on or off.` } };
+      return { ok: true, changes: [{ scope, path, value: v }], said: v ? { vi: "bật", en: "on" } : { vi: "tắt", en: "off" } };
+    },
+  };
+}
+
+const MINUTES: Bi = { vi: "phút", en: "minutes" };
+const KINDS: Record<string, Bi> = {
+  workbook: { vi: "Workbook", en: "Workbook" }, k12: { vi: "TAK12", en: "TAK12" }, shadowing: { vi: "Shadowing", en: "Shadowing" },
+  summary: { vi: "bài tóm tắt", en: "the summary" }, notebook: { vi: "vở ghi", en: "the notebook" }, workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
+  writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" }, supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
+};
+
+/** The Friday and Monday tables are left out: their times are the centre's own rule. */
+export const ADJUSTABLE: Record<string, Adjustable> = {
+  // Never later than 21:00: the second question of the evening comes at 21:30.
+  "homework-reminder-time": time({ vi: "nhắc bài buổi tối ở nhóm riêng", en: "the evening homework message" }, "class", "16:00", "21:00",
+    (at, until) => [{ scope: "nudges", path: "daily.at", value: at }, { scope: "nudges", path: "daily.until", value: until }], 90),
+  "homework-second-ask": {
+    ...toggle({ vi: "Hỏi lại lần hai trong tối về TAK12 và bài trên web", en: "The second question of the evening about TAK12 and web work" }, "class", "nudges", "again.weekdays"),
+    build(value, now) {
+      const b = toggle({ vi: "Hỏi lại lần hai trong tối", en: "The second question of the evening" }, "class", "nudges", "again.weekdays").build(value, now);
+      return b.ok ? { ...b, changes: [{ scope: "nudges", path: "again.weekdays", value: b.changes[0]?.value === true ? [1, 2, 3, 4] : [] }] } : b;
+    },
+  },
+  ...Object.fromEntries(Object.entries(KINDS).map(([k, l]) => [`remind-${k}`, toggle({ vi: `Nhắc ${l.vi}`, en: `Reminders about ${l.en}` }, "class", "nudges", `kinds.${k}`)])),
+  "lesson-reminder-minutes": amount({ vi: "Nhắc lịch học trước giờ học", en: "The lesson reminder before a lesson" }, "class", "reminders", "soonBeforeMin", () => [10, 180], MINUTES),
+  "late-student-minutes": amount({ vi: "Nhắn bạn vắng, muộn mà im lặng thì báo giáo viên sau", en: "Telling the teachers when an absent or late student stays silent, after" }, "class", "late-students", "silenceMin", () => [3, 60], MINUTES),
+  // A link after this moment counts as late, so it is not the teachers' own to move.
+  "link-reminder-minutes": amount({ vi: "Nhắc giáo viên gửi link trước giờ học", en: "Asking the teacher for the lesson link before a lesson" }, "management", "teacher-watch", "linkAlertBeforeMin", () => [3, 60], MINUTES),
+  "report-reminder-minutes": amount({ vi: "Nhắc báo cáo buổi học sau giờ học", en: "The reminder for the lesson report after a lesson" }, "management", "teacher-watch", "reportNudgeAfterMin",
+    (now) => [15, Number(now.reportLateAfterMin) - 1], MINUTES),
+};
+export const ADJUSTABLE_IDS = Object.keys(ADJUSTABLE) as [string, ...string[]];
+/** Not a setting: pauses one student's homework reminders through the action `student.pause`. */
+export const PAUSE_STUDENT = "pause-student-reminders";

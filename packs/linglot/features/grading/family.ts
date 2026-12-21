@@ -1,18 +1,19 @@
-import { biText, foldVi, isoWeekVn, vnDate, type Bi, type ToneAudience } from "@linglot/core";
+import { foldVi, isoWeekVn, PERSONA_SCOPE, vnDate, type Bi, type PersonaSettings } from "@linglot/core";
 import { addDays } from "../../src/domain/calendar.js";
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { Graded, Grading } from "../../src/domain/gradings.js";
 import { formatScore, normalizeLabel } from "../../src/domain/scoring.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
-import { FEATURE_ID, modeOf, type Ctx } from "./engine.js";
-import { kindName, returnRowOf, teacherOf, weekWords, workOf } from "./returns.js";
-import { nameOf, sendPages } from "./review.js";
-import type { GradingSettings } from "./settings.js";
+import { gvTitleOf } from "./comment.js";
+import { FEATURE_ID, modeOf, settingsOf, type Ctx } from "./engine.js";
+import { sendMarked } from "./flow.js";
+import { givenName, kindName, labelOf, nameOf, weekWords, workOf } from "./work.js";
 
 /**
- * Families and returned work (Phase 3 plan, Task 8): `grading.mine` answers a student or parent about the child's own
+ * Families and returned work: `grading.mine` answers a student or parent about the child's own
  * returned work, the child always from the family group a person confirmed (never from the words); and a family's dispute
- * of returned work (`family.notice`, kind dispute) shows the GV the page it is about.
+ * of returned work (`family.notice`, kind dispute) shows the teachers the page it is about. A mark is told only once a teacher
+ * passed the pages on.
  */
 
 /** A dispute or a question about work returned in the last weeks is about that work. */
@@ -50,9 +51,6 @@ function itemsAt(g: Grading, want: { exercise?: string; item: string }): { pageI
   );
 }
 
-const labelOf = (x: { exercise: string; item: string }): Bi =>
-  x.exercise === "" ? { vi: `câu ${x.item}`, en: `item ${x.item}` } : { vi: `bài ${x.exercise} câu ${x.item}`, en: `exercise ${x.exercise} item ${x.item}` };
-
 // --- a dispute ---------------------------------------------------------------------------------------------------------------
 
 /** Words that make a dispute one about grading ("chấm", "điểm", "sai", "nhầm", "mark", "graded"), on folded text. */
@@ -69,8 +67,8 @@ export function aboutGrading(text: string): boolean {
 
 /**
  * A family disputes returned work (`notice.added`, kind dispute, from the family's own group): the student's latest work
- * returned in the last weeks is the work it is about; the item it names (if any) is recorded with it, and the class's GV
- * gets that page by direct message (a reply to it corrects it, read back first). A dispute that names no item and uses no
+ * returned in the last weeks is the work it is about; the item it names (if any) is recorded with it, and that page goes to
+ * the class's teacher group (a reply to it corrects it). A dispute that names no item and uses no
  * grading words (work handed in but marked missing), or one with no returned work, is left to the handoff alone, even when
  * the student has returned work as well.
  */
@@ -88,32 +86,39 @@ export async function onDispute(ctx: Ctx, e: LinglotEvents["notice.added"]): Pro
     .prepare("INSERT OR IGNORE INTO f_grading_disputes (notice_id, grading_id, exercise, item, at) VALUES (?, ?, ?, ?, ?)")
     .run(e.id, g.id, hit?.item.exercise ?? named?.exercise ?? null, hit?.item.item ?? named?.item ?? null, ctx.clock.now().toISOString()).changes;
   if (inserted === 0) return;
-  const gv = ctx.pack.people.gvOf(e.classId);
-  if (gv === undefined) return; // the handoff told the management that the class has no GV
-  const name = nameOf(ctx, g.studentId);
   const what = hit ? labelOf(hit.item) : named ? labelOf({ exercise: named.exercise ?? "", item: named.item }) : undefined;
-  const text = notice.text.slice(0, 500);
-  const how = hit ? `${what?.vi ?? ""} đúng` : "câu 5 đúng";
-  const b: Bi = {
-    vi: `Gia đình ${name} (${e.classId}) không đồng ý với bài chấm đã gửi${what ? ` (${what.vi})` : ""}: “${text}”. Bài ở tin sau; {{you}} sửa thì trả lời vào ảnh, ví dụ “${how}”, {{me}} đọc lại rồi gửi lại cho gia đình.`,
-    en: `${name}'s family (${e.classId}) disagrees with the returned grading${what ? ` (${what.en})` : ""}: “${text}”. The page follows; to correct it, reply to the page, e.g. “${how}”; I read it back and then send it to the family again.`,
-  };
-  ctx.send({ threadId: gv, threadKind: "user", ...biText(b) }, { priority: 1, idempotencyKey: `${FEATURE_ID}:dispute:${e.classId}:${g.isoWeek}:${g.studentId}:${e.id}` });
-  await sendPages(ctx, g, gv, `${FEATURE_ID}:dispute-pages:${e.classId}:${g.isoWeek}:${g.studentId}:${e.id}`, hit ? { pages: [hit.pageIndex] } : {});
+  const text = ctx.templates.both("dispute", {
+    name: nameOf(ctx, g.studentId),
+    classId: e.classId,
+    kind: kindName(workOf(ctx, g).kind),
+    hasItem: what !== undefined,
+    item: what ?? { vi: "", en: "" },
+    text: notice.text.slice(0, 500),
+    example: `${what?.vi ?? "câu 5"} đúng`,
+  });
+  const marker = ctx.pack.people.route("homework", e.classId)[0];
+  await sendMarked(ctx, g, `${FEATURE_ID}:dispute:${e.classId}:${g.isoWeek}:${g.studentId}:${e.id}`, text, { ...(hit ? { pages: [hit.pageIndex] } : {}), ...(marker !== undefined ? { tag: marker } : {}) });
 }
 
 // --- grading.mine ------------------------------------------------------------------------------------------------------------
+
+/** The class teacher's title as families hear it ("cô", "thầy"; English "your teacher"). */
+function teacherOf(ctx: Ctx, classId: string): Bi {
+  let persona: PersonaSettings | undefined;
+  try {
+    persona = ctx.pack.settings.effective<PersonaSettings>(PERSONA_SCOPE);
+  } catch {
+    persona = undefined;
+  }
+  return { vi: gvTitleOf(persona, ctx.pack.classes.get(classId)?.gvId), en: "your teacher" };
+}
 
 /** What the answer knows (for the composer) and its template with the same facts. */
 export type MineAnswer = {
   template: string;
   facts: Record<string, unknown>;
   data: Record<string, unknown>;
-  /** Approved work Vinh will not send (no family group when it was approved, or pages not drawn): the GV is told. */
-  unsent?: { grading: Grading; reason: "no-family" | "failed" };
 };
-
-const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
 
 /** Work of the student received and not graded yet (waiting for its photos, a key or the budget). */
 function gradingPending(ctx: Ctx, classId: string, studentId: string, after?: Date): boolean {
@@ -144,19 +149,9 @@ export function mineAnswer(ctx: Ctx, child: { studentId: string; classId: string
   const facts: Record<string, unknown> = { student: name, classId: child.classId, homework: kind.en, week: when.en };
 
   const pendingAfter = latest !== undefined && gradingPending(ctx, child.classId, child.studentId, latest.createdAt);
-  // Approved work whose return was recorded as no family group or failed is never sent later: never "being graded".
-  const row = latest?.state === "approved" && !pendingAfter ? returnRowOf(ctx, latest.id) : undefined;
-  if (latest !== undefined && (row?.state === "no-family" || row?.state === "failed")) {
-    return {
-      template: "mine-unsent",
-      data: base,
-      facts: { ...facts, status: "graded and approved, but Vinh did not send it to this family and will not; the teacher has been told and will pass it on" },
-      unsent: { grading: latest, reason: row.state },
-    };
-  }
   const waiting = latest !== undefined ? latest.state !== "returned" || pendingAfter : gradingPending(ctx, child.classId, child.studentId);
   if (latest === undefined && !waiting) return { template: "mine-none", data: base, facts: { ...facts, status: "no graded work" } };
-  if (waiting || latest === undefined) return { template: "mine-waiting", data: base, facts: { ...facts, status: "being graded by the teacher; Vinh sends it when it is done" } };
+  if (waiting || latest === undefined) return { template: "mine-waiting", data: base, facts: { ...facts, status: "still with the teacher, who sends it to this group when it is checked; no mark to tell yet" } };
 
   const g = latest;
   const score = g.score ?? 0;
@@ -192,37 +187,11 @@ export function mineAnswer(ctx: Ctx, child: { studentId: string; classId: string
     };
   }
   const wrong = g.pages.flatMap((p) => p.items).filter((i) => i.verdict === "wrong").map(labelOf);
-  const framed = g.commentBy !== undefined || ctx.settings.get<GradingSettings>(g.classId).commentVoice === "teacher";
+  const framed = g.commentBy !== undefined || settingsOf(ctx, g.classId).commentVoice === "teacher";
   const comment: Bi = framed ? { vi: `Nhận xét của ${title.vi}: ${g.comment.vi}`, en: `Comment from ${title.en}: ${g.comment.en}` } : g.comment;
   return {
     template: "mine-score",
     data: { ...base, score: scoreBi, hasWrong: wrong.length > 0, wrong: { vi: wrong.map((w) => w.vi).join(", "), en: wrong.map((w) => w.en).join(", ") }, hasComment: g.comment.vi.trim() !== "", comment },
     facts: { ...facts, scoreOutOf10: scoreBi.vi, itemsNotRight: wrong.map((w) => w.vi), comment: g.comment.vi, commentBy: framed ? title.vi : "Vinh" },
   };
-}
-
-/** Who reads the answer in the family group: the student (role hs) or a parent. */
-export const audienceOf = (ctx: Ctx, threadId: string, zaloId: string): ToneAudience => (ctx.directory.memberRole(threadId, zaloId)?.role === "hs" ? "student" : "parent");
-
-/**
- * A family asked about approved work Vinh will not send: the class's GV is told once per grading, by direct message, to
- * pass it on (no promise that Vinh sends it).
- */
-export function tellGvUnsent(ctx: Ctx, u: NonNullable<MineAnswer["unsent"]>): void {
-  const g = u.grading;
-  const gv = ctx.pack.people.gvOf(g.classId);
-  if (gv === undefined) return;
-  const name = nameOf(ctx, g.studentId);
-  const w = workOf(ctx, g);
-  const kind = kindName(w.kind);
-  const when = weekWords(ctx, w.week);
-  const why: Bi =
-    u.reason === "no-family"
-      ? { vi: "lúc duyệt chưa có nhóm gia đình đã xác nhận nên {{me}} chỉ ghi điểm", en: "there was no confirmed family group when it was approved, so I only recorded the score" }
-      : { vi: "{{me}} không vẽ được trang bài nên chưa gửi", en: "I could not draw the pages, so it was not sent" };
-  const b: Bi = {
-    vi: `Gia đình ${name} (${g.classId}) hỏi về bài ${kind.vi} ${when.vi} đã chấm. Bài đã duyệt nhưng ${why.vi}; nhờ {{you}} gửi bài cho gia đình.`,
-    en: `${name}'s family (${g.classId}) asked about the graded ${kind.en} work ${when.en}. It was approved, but ${why.en}; please pass it on to the family.`,
-  };
-  ctx.send({ threadId: gv, threadKind: "user", ...biText(b) }, { priority: 2, idempotencyKey: `${FEATURE_ID}:unsent-asked:${g.classId}:${g.isoWeek}:${g.studentId}:${g.id}` });
 }

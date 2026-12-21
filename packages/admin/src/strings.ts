@@ -24,6 +24,7 @@ export const LAYOUT = {
     status: t("Trạng thái", "Status"),
     zalo: t("Zalo", "Zalo"),
     features: t("Tính năng", "Features"),
+    notebook: t("Sổ tay", "Notebook"),
     settings: t("Cài đặt", "Settings"),
     maintenance: t("Bảo trì", "Maintenance"),
   },
@@ -95,7 +96,7 @@ export const CHANNEL_REASON: Record<ChannelReason, T> = {
     "The bot tried to reconnect many times without success. Press “Sign in again”; if that does not work, press “Scan a new QR code”.",
   ),
   [CHANNEL_REASONS.loginStuck]: t("Đăng nhập Zalo bị treo; bot sẽ tự khởi động lại.", "Zalo sign-in is stuck; the bot will restart itself."),
-  [CHANNEL_REASONS.offline]: t("Chưa có mạng, bot đang chờ mạng. Bot tự thử lại mỗi 20 phút.", "Waiting for the network. The bot tries again every 20 minutes."),
+  [CHANNEL_REASONS.offline]: t("Chưa có mạng, bot đang chờ mạng. Bot tự thử lại sau 1, 2, 5 phút, rồi mỗi 20 phút.", "Waiting for the network. The bot tries again after 1, 2 and 5 minutes, then every 20 minutes."),
   [CHANNEL_REASONS.signInWait]: t("Bot vừa đăng nhập nhiều lần nên chờ một lúc rồi mới tạo mã QR mới (để Zalo không chặn).", "The bot signed in several times just now, so it waits a while before making a new QR code (so Zalo does not block it)."),
   [CHANNEL_REASONS.disconnected]: t("Mất kết nối với Zalo.", "The connection to Zalo was lost."),
 };
@@ -127,7 +128,8 @@ export const STATUS = {
     main: t("nhóm lớp chính", "main class group"),
     private: t("nhóm riêng của học viên", "a student's private group"),
     control: t("nhóm điều khiển", "control group"),
-    staff: t("nhóm nhân viên", "staff group"),
+    staff: t("nhóm nhân viên cả trung tâm (chỉ đọc)", "centre-wide staff group (read only)"),
+    teachers: t("nhóm giáo viên của lớp", "a class's teacher group"),
     one_to_one: t("tin nhắn riêng", "one-to-one chat"),
     test: t("nhóm thử nghiệm", "test group"),
     unknown: t("chưa rõ loại", "kind not known"),
@@ -331,6 +333,9 @@ export const SCOPE: Record<string, T> = {
   ai: t("AI", "AI"),
   updates: t("Tự cập nhật", "Automatic update"),
   language: t("Ngôn ngữ", "Language"),
+  conversation: t("Trò chuyện với Vinh", "Talking with Vinh"),
+  persona: t("Tên và cách xưng hô", "Name and forms of address"),
+  qa: t("Trả lời phụ huynh", "Answers to families"),
 };
 
 export const SETTINGS = {
@@ -406,13 +411,15 @@ export const SETTINGS = {
   noneYet: t("Chưa có.", "None yet."),
   noControl: t("Chưa chọn nhóm điều khiển, nên chưa có danh sách người. Chọn nhóm điều khiển ở phần ngay trên trước.", "No control group is chosen, so there is no list of people yet. Choose the control group just above first."),
   peopleIntro: t(
-    "Đây là các thành viên của nhóm điều khiển. Đánh dấu những người là ban quản lý: họ được duyệt tin và bật chế độ tự động. Không ai được tự cấp quyền.",
-    "These are the members of the control group. Tick the people who are the management: they may approve messages and switch features to automatic. Nobody can give themselves rights.",
+    "Đây là các thành viên của nhóm điều khiển. Đánh dấu những người là ban quản lý: họ được duyệt tin và bật chế độ tự động. Chọn thêm một người trong đó là chủ trung tâm: khi hai người trả lời khác nhau thì theo người này. Không ai được tự cấp quyền.",
+    "These are the members of the control group. Tick the people who are the management: they may approve messages and switch features to automatic. Also choose one of them as the owner: when two people answer differently, the owner's answer counts. Nobody can give themselves rights.",
   ),
   membersFallback: t("Chưa lấy được danh sách thành viên từ Zalo; đang hiện những người bot đã biết.", "The member list could not be read from Zalo; showing the people the bot already knows."),
   colName: t("Tên", "Name"),
   colManagement: t("Ban quản lý", "Management"),
   isManagement: t("là ban quản lý", "is management"),
+  colOwner: t("Chủ trung tâm", "Owner"),
+  isOwner: t("quyết định cuối cùng", "has the last word"),
   saveRoles: t("Lưu vai trò", "Save roles"),
   groupsHeading: t("Nhóm điều khiển và nhóm thử nghiệm", "Control group and test group"),
   groupsIntro: t(
@@ -642,9 +649,19 @@ export const WAITING = {
   approvals: (codes: string): T => t(`Đang chờ duyệt: ${codes}. Trả lời trong nhóm điều hành, ví dụ “#A1 ok” hoặc “#A1 không”.`, `Waiting for approval: ${codes}. Answer in the control group, for example “#A1 ok” or “#A1 no”.`),
   broadcast: (sent: number, total: number): T => t(`Đang gửi hàng loạt: ${sent}/${total} nhóm đã nhận.`, `Broadcast in progress: ${sent}/${total} group(s) have received it.`),
   stopped: (at: string): T => t(
-    `Đang dừng gửi (từ ${at}): bot chỉ gửi vào nhóm điều hành. Gõ “tiếp tục gửi” trong nhóm điều hành để gửi lại.`,
-    `Sending is stopped (since ${at}): the bot writes only to the control group. Type “resume sending” in the control group to send again.`,
+    `Đang dừng gửi (từ ${at}): bot chỉ gửi vào nhóm điều hành. Bấm “Cho Vinh gửi lại” bên dưới, hoặc gõ “tiếp tục gửi” trong nhóm điều hành.`,
+    `Sending is stopped (since ${at}): the bot writes only to the control group. Press “Let Vinh send again” below, or type “resume sending” in the control group.`,
   ),
+  stopHeading: t("Dừng toàn bộ Vinh", "Stop Vinh"),
+  stopIntro: t(
+    "Vinh ngừng gửi ngay vào mọi nhóm, trừ nhóm điều hành. Tin đang chờ được giữ lại; đợt gửi hàng loạt đang chạy bị hủy.",
+    "Vinh stops writing to every group at once, except the control group. Waiting messages are kept; a running broadcast is cancelled.",
+  ),
+  stop: t("Dừng gửi", "Stop sending"),
+  resumeIntro: t("Vinh gửi lại như thường, kể cả các tin đang chờ còn hạn.", "Vinh sends as usual again, including waiting messages still in time."),
+  resume: t("Cho Vinh gửi lại", "Let Vinh send again"),
+  stopDone: t("Đã dừng gửi.", "Sending is stopped."),
+  resumeDone: t("Vinh đã gửi lại như thường.", "Vinh sends as usual again."),
 } as const;
 
 /** Choosing the control and test groups, and who holds the management role (Cài đặt). */
@@ -652,8 +669,8 @@ export const PICK = {
   /** An option of the group pickers: name, size and what the bot takes the group to be. */
   option: (name: string, members: number, kind: T): T => t(`${name} (${members} thành viên, ${kind.vi})`, `${name} (${plural(members, "member", "members")}, ${kind.en})`),
   onlySafe: t(
-    "Danh sách không có nhóm lớp chính, nhóm riêng của học viên hay nhóm 1-1: những nhóm có phụ huynh và học viên không bao giờ được chọn ở đây. Đổi nhóm cần gõ chữ xác nhận.",
-    "The lists leave out main class groups, students' private groups and 1-1 groups: groups with parents and students can never be chosen here. Changing a group needs the confirmation word.",
+    "Danh sách không có nhóm lớp chính, nhóm giáo viên của lớp, nhóm riêng của học viên hay nhóm 1-1: những nhóm có phụ huynh và học viên không bao giờ được chọn ở đây. Đổi nhóm cần gõ chữ xác nhận.",
+    "The lists leave out main class groups, class teacher groups, students' private groups and 1-1 groups: groups with parents and students can never be chosen here. Changing a group needs the confirmation word.",
   ),
   refused: (name: string, kind: T): T => t(
     `“${name}” là ${kind.vi} nên không chọn làm nhóm điều khiển hay nhóm thử nghiệm được. Chưa lưu gì; chọn một nhóm khác.`,
@@ -866,3 +883,54 @@ export const CONTAINER = {
   rollback: t("Quay lại bản trước: đặt LINGLOT_VERSION về số phiên bản cũ rồi chạy docker compose up -d.", "Back to the previous version: set LINGLOT_VERSION back to the old version and run docker compose up -d."),
   refused: t("Bot chạy trong Docker nên không cập nhật từ trang này. Xem hướng dẫn ở mục Bảo trì.", "The bot runs in Docker, so it is not updated from this page. See the instructions on the Maintenance page."),
 } as const;
+
+/** "Sổ tay của Vinh" (pages/notebook.ts). */
+export const NOTEBOOK = {
+  heading: t("Sổ tay của Vinh", "Vinh's notebook"),
+  intro: t("Những câu Vinh đang chờ trả lời, những gì Vinh nhớ và làm theo, và những việc cần sửa cho Vinh.", "The questions Vinh is waiting on, what he remembers and follows, and what needs fixing for him."),
+  notLoaded: t("Tính năng Sổ tay chưa được nạp.", "The notebook feature is not loaded."),
+  waiting: t("Đang chờ trả lời", "Waiting for an answer"),
+  remembered: t("Vinh đang nhớ và làm theo", "What Vinh remembers and follows"),
+  toFix: t("Cần sửa", "To fix"),
+  noQuestions: t("Không có câu hỏi nào đang chờ.", "No question is waiting."),
+  noMemories: t("Chưa có lời dặn hay ghi nhớ nào.", "No instruction or memory yet."),
+  noNotes: t("Chưa có việc nào được ghi lại.", "Nothing is written down yet."),
+  colQuestion: t("Câu hỏi", "Question"),
+  colWhere: t("Hỏi ở đâu, hỏi ai", "Where, whom"),
+  colWhen: t("Từ lúc", "Since"),
+  queued: t("Sắp gửi", "About to go out"),
+  draft: t("Bản nháp (chế độ thử, chưa ai nhận)", "Draft (trial mode, nobody received it)"),
+  escalated: t("Đã báo nhóm vận hành", "The operations group was told"),
+  reminded: (n: number): T => (n === 0 ? t("Chưa nhắc lại", "No reminder yet") : t(`Đã nhắc lại ${n} lần`, `${n} reminder(s)`)),
+  everyClass: t("Mọi lớp", "Every class"),
+  setting: t("Cài đặt đã đổi theo lời dặn", "Setting changed on request"),
+  memoryKinds: {
+    rule: t("Lời dặn", "Instruction"), person: t("Về một người", "About a person"), lesson: t("Lần bị sửa", "Correction"), thread: t("Tóm tắt nhóm", "Thread summary"),
+  } as Record<string, T>,
+  noteKinds: {
+    "cannot-do": t("Chưa làm được", "Cannot do yet"), "wrong-answer": t("Trả lời sai", "Wrong answer"), "missing-data": t("Thiếu dữ liệu", "Missing data"), idea: t("Góp ý", "Idea"), problem: t("Vấn đề", "Problem"),
+  } as Record<string, T>,
+  statuses: { new: t("Mới", "New"), doing: t("Đang sửa", "Being fixed"), done: t("Xong", "Done") } as Record<string, T>,
+  thisPage: t("Bảng điều khiển", "the dashboard"),
+  saidBy: (who: string, at: string): T => t(`${who}, lúc ${at}.`, `${who}, at ${at}.`),
+  until: (at: string): T => t(`Đến ${at}.`, `Until ${at}.`),
+  times: (n: number): T => t(`${n} lần`, `${n} times`),
+  instead: t("Vinh đã làm:", "What Vinh did:"),
+  excerpt: t("Đoạn tin lúc đó", "The messages around it"),
+  told: (n: number): T => t(`đã báo lại ${n} người`, `${n} told`),
+  undo: t("Trả về như trước", "Undo"),
+  drop: t("Bỏ", "Delete"),
+  edit: t("Sửa lời", "Edit the words"),
+  editSetting: t("Chỉ sửa lời ghi; giá trị cài đặt giữ nguyên. Muốn đổi giá trị thì trả về như trước rồi dặn lại, hoặc sửa ở trang Cài đặt.", "Only the words change; the setting keeps its value. To change the value, undo it and tell Vinh again, or use the Settings page."),
+  save: t("Lưu", "Save"),
+  status: t("Tình trạng", "Status"),
+  comment: t("Ghi chú", "Note"),
+  tell: t("Khi xong, để Vinh báo một lần cho người đã nhờ", "When done, let Vinh tell the people who asked, once"),
+  dropped: t("Đã bỏ.", "Dropped."),
+  saved: t("Đã lưu.", "Saved."),
+  copy: t("Chép cho người làm phần mềm", "Copy for the developer"),
+  copyNote: t("Các việc chưa xong, đã bỏ tên người, mã và đường dẫn. Đọc lướt một lượt trước khi gửi đi.", "The open entries, with names, ids and links taken out. Skim it once before sending it on."),
+  copyNothing: t("Không có việc nào chưa xong.", "There is no open entry."),
+  copyButton: t("Chép", "Copy"),
+  back: t("Về Sổ tay", "Back to the notebook"),
+};

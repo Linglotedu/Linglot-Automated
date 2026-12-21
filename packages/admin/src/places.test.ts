@@ -161,6 +161,10 @@ beforeAll(async () => {
   tb.channel.takeover();
   tb.channel.takeover();
   for (const p of ["/", "/zalo", "/tinh-nang", "/cai-dat", "/bao-tri", "/dang-nhap", "/quen-mat-khau", "/thiet-lap"]) await fetchBoth(p);
+  // Sending stopped: the status page offers to start it again.
+  tb.bot.services.settings.setOverride("outbox", "paused", true, "admin-page", "thử");
+  await fetchBoth("/");
+  tb.bot.services.settings.setOverride("outbox", "paused", false, "admin-page", "thử");
   await fetchPage("/bao-tri/tu-cap-nhat", cookie, "POST", form({ auto: "off" }));
   await fetchBoth("/bao-tri");
   await fetchBoth("/bao-tri/cap-nhat", "POST", form({}));

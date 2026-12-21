@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineAction, vnDate, type AiInput } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { defineAction, vnDate } from "@linglot/core";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack } from "../src/index.js";
 
 /**
@@ -38,12 +38,11 @@ async function start(settings: Record<string, unknown> = {}): Promise<TestBot> {
   tb.bot.services.directory.grantRole(BQL, "bql");
   tb.bot.services.directory.grantRole(GV, "gv");
   await tb.run(10 * 60_000);
+  tb.confirmGroups();
   return tb;
 }
 
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
-const says = (re: RegExp) => (input: AiInput): boolean => re.test((input.text ?? "").normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").toLowerCase());
-const action = (id: string, confidence: number, args: Record<string, unknown> = {}) => ({ kind: "action", addressed: true, action: id, args, confidence, reason: "test" });
 
 describe("management in a class group", () => {
   it("is carried out: a typed command runs, the result goes by DM, and nothing is said in front of the families", async () => {
@@ -54,12 +53,12 @@ describe("management in a class group", () => {
     expect(textsTo(t, BQL).some((x) => x.startsWith("Đã dừng gửi"))).toBe(true);
   });
 
-  it("where the account may speak: one natural line in the group (with the manager's own title), the read-back by DM, and #A only in the control group", async () => {
-    const t = await start({ "pipeline.replyKinds": ["control", "test", "dm", "main"], "persona.titles": { [BQL]: "cô" } });
-    t.ai.reply(says(/nhan lop/), action("control.broadcast", 0.96, { targets: "B1.1", text: "Mai cả lớp nghỉ học nhé" }));
+  it("in natural words: nothing is said in the class group, the read-back comes by DM (with the manager's own title), and #A only in the control group", async () => {
+    const t = await start({ "persona.titles": { [BQL]: "cô" } });
+    t.ai.reply(hears(/nhan lop/), calls("control.broadcast", { targets: "B1.1", text: "Mai cả lớp nghỉ học nhé" }));
     await t.say(MAIN, BQL, "Vinh ơi nhắn lớp B1.1 là Mai cả lớp nghỉ học nhé");
     await t.flush();
-    expect(textsTo(t, MAIN)).toEqual(["Dạ vâng ạ, em nhắn cô chi tiết nhé."]);
+    expect(textsTo(t, MAIN)).toEqual([]);
     const readBack = textsTo(t, BQL).at(-1) ?? "";
     expect(readBack).toContain("Dạ cô vừa nhắn trong nhóm B1.1 NHÓM CHÍNH:");
     expect(readBack).toContain("Cô trả lời 'đúng' ở đây để em làm nhé.");
@@ -78,7 +77,7 @@ describe("staff and others", () => {
       id: "x.remindClass", feature: "control-room", args: z.object({}), permission: ["role:gv"], reach: "class",
       description: { vi: "Nhắc lớp", en: "Remind a class" }, idempotencyKey: () => "r", run: () => Promise.resolve({ messageVi: "Đã nhắc." }),
     }));
-    t.ai.reply(says(/nhac lop/), action("x.remindClass", 0.95));
+    t.ai.reply(hears(/nhac lop/), calls("x.remindClass"));
     await t.say(GV, GV, "Vinh nhắc lớp B1.1 làm bài nhé", DM);
     await t.flush();
     const said = textsTo(t, GV);
@@ -94,12 +93,12 @@ describe("staff and others", () => {
       id: "x.remindAll", feature: "control-room", args: z.object({}), permission: ["role:chuyen_mon"], reach: "multi",
       description: { vi: "Nhắc mọi lớp", en: "Remind every class" }, idempotencyKey: () => "r", run: () => Promise.resolve({ messageVi: "Đã nhắc." }),
     }));
-    t.ai.reply(says(/nhac moi lop/), action("x.remindAll", 0.95));
+    t.ai.reply(hears(/nhac moi lop/), calls("x.remindAll"));
     await t.say("cm-b", "cm-b", "Vinh nhắc mọi lớp làm bài nhé", DM);
     await t.flush();
     const said = textsTo(t, "cm-b");
     expect(said).toHaveLength(1);
-    expect(said[0]).toContain("Dạ anh/chị nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ.");
+    expect(said[0]).toContain("Dạ thầy cô nhắn việc này trong nhóm chung giúp em nhé, để mọi người cùng nắm ạ.");
   });
 
   it("gives a renamed impostor nothing: identity is the Zalo id, never the display name", async () => {
@@ -131,8 +130,8 @@ describe("the guide", () => {
     await t.say(CONTROL, BQL, "hướng dẫn dừng gửi");
     await t.flush();
     const [overview, topic] = textsTo(t, CONTROL).slice(-2);
-    expect(overview).toContain("Em giúp anh/chị được những việc này:");
-    expect(overview).toContain("- Trạng thái: “trạng thái”");
+    expect(overview).toContain("Em giúp thầy cô được những việc này:");
+    expect(overview).toContain("- Thêm nhóm của một lớp: “thêm nhóm lớp B1.9”");
     expect(topic).toContain("Cách gõ: “dừng gửi”");
     expect(topic).toContain("Vinh tạm dừng hết đi");
     expect(topic).toContain("Dùng được ở: nhắn riêng, nhóm điều hành");
@@ -176,7 +175,7 @@ describe("a GV by direct message, with a role in one class only (scenarios §3)"
 
   it("answers “Phụ huynh nào đang chờ trả lời?” for her class, named nowhere", async () => {
     const t = await gvStart();
-    t.ai.reply(says(/phu huynh nao/), action("watch.unanswered", 0.95));
+    t.ai.reply(hears(/phu huynh nao/), calls("watch.unanswered"));
     await t.say(LAN, LAN, "Phụ huynh nào đang chờ trả lời?", DM);
     await t.flush();
     const said = textsTo(t, LAN);
@@ -185,7 +184,7 @@ describe("a GV by direct message, with a role in one class only (scenarios §3)"
 
   it("answers “Lớp mình tuần này thế nào?” about her class, and reads back a change to it", async () => {
     const t = await gvStart();
-    t.ai.reply(says(/lop minh/), action("class.week", 0.95));
+    t.ai.reply(hears(/lop minh/), calls("class.week"));
     await t.say(LAN, LAN, "Lớp mình tuần này thế nào?", DM);
     await t.flush();
     let said = textsTo(t, LAN);
@@ -193,7 +192,7 @@ describe("a GV by direct message, with a role in one class only (scenarios §3)"
     expect(refused(said), said.join("\n")).toBe(false);
     expect(said.join("\n")).toContain("B2.2");
     const before = said.length;
-    t.ai.reply(says(/nhac lop/), action("homework.remindClass", 0.95));
+    t.ai.reply(hears(/nhac lop/), calls("homework.remindClass"));
     await t.say(LAN, LAN, "Vinh nhắc lớp nộp bài giúp chị", DM);
     await t.flush();
     said = textsTo(t, LAN).slice(before);

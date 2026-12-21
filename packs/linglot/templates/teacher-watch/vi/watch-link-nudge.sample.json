@@ -1,1 +1,9 @@
-{ "classId": "B2.2", "time": "18:00", "date": "21/12" }
+{
+  "teacher": "Cô (Thầy) Lan",
+  "Addr": {
+    "vi": "Thầy (cô)",
+    "en": "you"
+  },
+  "classId": "B2.2",
+  "time": "18:00"
+}

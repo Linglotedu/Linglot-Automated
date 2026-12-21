@@ -12,13 +12,15 @@ import { weeklyStats } from "../features/weekly-stats/index.js";
 import { grading } from "../features/grading/index.js";
 import { handoff } from "../features/handoff/index.js";
 import { groupRegistry, REGISTRY_DEFAULTS, registrySheets, type RegistrySettings } from "../features/group-registry/index.js";
-import { meetings } from "../features/meetings/index.js";
 import { reminders } from "../features/reminders/index.js";
-import { classWatch } from "../features/class-watch/index.js";
 import { knowledgeNotes } from "../features/knowledge-notes/index.js";
+import { lateStudents } from "../features/late-students/index.js";
+import { makeUp } from "../features/make-up/index.js";
+import { resultsImport } from "../features/results-import/index.js";
 import { lapsesLedger } from "../features/lapses-ledger/index.js";
 import { monthlyReport } from "../features/monthly-report/index.js";
 import { testCycles } from "../features/test-cycles/index.js";
+import { notebook } from "../features/notebook/index.js";
 import { riskFlags } from "../features/risk-flags/index.js";
 import { staff } from "../features/staff/index.js";
 import { scoresCapture } from "../features/scores-capture/index.js";
@@ -31,12 +33,14 @@ import { pagesSelfTest } from "./media/pages.js";
 import { levelOf } from "./domain/classes.js";
 import { recognizeGroup } from "./recognition.js";
 import { packMigrations } from "./migrations.js";
+import { checkFamilyReply } from "./conversation/grounding.js";
+import { conversationState } from "./conversation/state.js";
 import { buildServices, type LinglotPackOptions, type LinglotServices } from "./services.js";
 
 export { recognizeGroup, type Recognition, type RecognitionConfig } from "./recognition.js";
 export { zClassId, type ClassId } from "./class-id.js";
 export { matchStudent, type Match, type MatchThresholds, type RosterName } from "./matching.js";
-export { inferMemberRole, type InferredRole, type MemberInfoInput } from "./member-roles.js";
+export { inferMemberRole, looksLikeStaffName, staffNameOf, type InferredRole, type MemberInfoInput } from "./member-roles.js";
 export { parseDanhSach, type RosterEntry } from "./roster/danh-sach.js";
 export { CsvRoster, GoogleSheetRoster, RosterNotConfigured, parseCsv, type RosterSource } from "./roster/sheet-source.js";
 export { StudentStore, diffRoster, type RosterDiff, type StudentRecord } from "./students.js";
@@ -45,7 +49,7 @@ export { ClassStore, type ClassBreak, type ClassLevel, type ClassRecord, type Sl
 export { SessionCalendar, sessionsBetween, sessionIdOf, type ComputedSession, type SessionRecord, type SessionReport, type SessionStatus } from "./domain/calendar.js";
 export { LINGLOT_EVENTS, type AssignmentKind, type LinglotEmit, type LinglotEventName, type LinglotEvents } from "./domain/events.js";
 export { cronAt, looksLikeReport, parseHm, zoomUrlIn } from "./domain/text.js";
-export { WeekStore, dueDatesFor, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
+export { WeekStore, mondayOfIsoWeek, type Assignment, type SupplementaryItem, type WeekPatch, type WeekRecord, type WeekStatus } from "./domain/weeks.js";
 export { DEFAULT_HOURS, People, type RouteTopic, type Unreachable, type WorkingHours } from "./domain/people.js";
 export { DigestReads, type FamiliesWaiting, type SkippedStep, type StatsState, type UnreadScreenshot } from "./domain/digest-reads.js";
 export { LAPSE_KINDS, LapseLog, lapseKindOf, type LapseFact, type LapseKind } from "./domain/lapses.js";
@@ -53,11 +57,19 @@ export { LapseDecisions, type LapseDecision, type LapseEntry, type LapseState } 
 export { FLAG_TYPES, FlagStore, absentRule, fallingRule, missingWorkRule, sameAnswers, type Evidence, type Flag, type FlagState, type FlagType } from "./domain/flags.js";
 export { Attendance, absenteeOf, type Absence } from "./domain/attendance.js";
 export { NoteStore, audienceFor, type Note, type NoteAudience, type NoteScope } from "./domain/notes.js";
-export { RotationStore, type RotationTurn } from "./domain/rotation.js";
 export { TestCycles, midtermOf, type ClosedCycle, type CycleTests, type TestEntries } from "./domain/tests.js";
-export { Families, type Pause } from "./domain/families.js";
+export { Families, NO_END, type Pause } from "./domain/families.js";
+export { TeacherTasks, type TeacherTask, type TeacherTaskStep } from "./domain/teacher-tasks.js";
+export { ClaimStore, type Claim } from "./domain/claims.js";
+export { ImportStore, type ImportSource, type ResultImport } from "./domain/imports.js";
+export { MakeUpStore, type MakeUp, type MissedLesson } from "./domain/makeups.js";
+export { ExamStore, type Exam, type ExamKind } from "./domain/exams.js";
+export { SheetProblems, type SheetProblem } from "./domain/sheet-problems.js";
+export { tellTeachers, type TellTeachers, type ToldTeachers } from "./teachers.js";
+export { POST_ACTION, type AskedOperations, type AskOperations, type OperationsPost } from "./operations.js";
 export { answerCase, codeOf, escalateDue, handOff, inWorkingHours, relay, workingMinutesBetween, type Handoff, type HandoffInput } from "./conversation/handoff.js";
-export { Composer, ungrounded, type ComposeInput, type ComposerDeps } from "./conversation/compose.js";
+export { checkFamilyReply, ungrounded, unsupported } from "./conversation/grounding.js";
+export { conversationState } from "./conversation/state.js";
 export {
   DEFAULT_WEEK_TIMES,
   SubmissionStore,
@@ -72,7 +84,7 @@ export {
 } from "./domain/submissions.js";
 export { K12_LEVELS, ScoreStore, k12Level, type K12Level, type Score, type ScoreSource } from "./domain/scores.js";
 export { NoticeStore, type NewNotice, type Notice, type NoticeKind } from "./domain/notices.js";
-export { ClassSheets, type PersonChange, type SheetBlock, type SheetWriteRow, type WriteOutcome } from "./sheets/class-sheets.js";
+export { ClassSheets, DEFAULT_SHEET_POLICY, type SheetPolicy, type PersonChange, type SheetBlock, type SheetWriteRow, type WriteOutcome } from "./sheets/class-sheets.js";
 export { GoogleSheetsClient, NUMBER_FORMAT, type SheetCell, type SheetsPort } from "./sheets/client.js";
 export { GoogleAuth, SHEETS_READONLY_SCOPE, SHEETS_SCOPE } from "./sheets/google-auth.js";
 export { scoreFromSheetCell } from "./sheets/score-cell.js";
@@ -94,7 +106,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     services: (platform) => buildServices(platform, o, (classes) => registrySheets(platform.settings, classes)),
     // classes-timetable stays last: its free-form catch-all (a class code and timetable words) is the pack's last rule, and
     // the core takes the first rule that matches in this order. A new feature goes before it.
-    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, meetings, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, answerKeys, grading, riskFlags, classWatch, testCycles, lapsesLedger, knowledgeNotes, monthlyReport, handoff, familyQa, classInsight, classesTimetable],
+    features: [groupRegistry, controlRoom, staff, teacherWatch, weeklyPlan, reminders, lateStudents, submissions, scoresCapture, nudges, fridayProgress, weeklyStats, resultsImport, answerKeys, grading, riskFlags, testCycles, makeUp, lapsesLedger, knowledgeNotes, notebook, monthlyReport, handoff, familyQa, classInsight, classesTimetable],
     events: [...LINGLOT_EVENTS],
     // A chuyên môn granted a level ("B2") acts on its classes ("B2.2") under a plain role:chuyen_mon rule.
     classScopes: (classId) => {
@@ -105,6 +117,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     // Draws a sample photo and PDF and makes pages of them, so `self-test` (release bundle, Docker image) fails when
     // the image or PDF library does not load on this machine.
     selfTest: pagesSelfTest,
+    conversation: { state: conversationState, checkFamilyReply, notebook: (s) => s.notebook.port() },
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;
       try {

@@ -1,4 +1,1 @@
-{ "unsure": false, "unknown": true, "items": [
-  { "label": { "vi": "Trạng thái", "en": "Status" }, "example": { "vi": "trạng thái", "en": "status" } },
-  { "label": { "vi": "Đã gửi gì hôm nay", "en": "What was sent today" }, "example": { "vi": "đã gửi gì hôm nay lớp B1.7", "en": "what was sent today class B1.7" } }
-] }
+{ "items": [{ "label": { "vi": "Trạng thái", "en": "Status" }, "example": { "vi": "trạng thái", "en": "status" } }] }

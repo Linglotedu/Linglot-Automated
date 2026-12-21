@@ -247,6 +247,7 @@ export class Broadcasts {
       idempotencyKey: `broadcast:${b.id}:${item.position}:${item.attempt}`,
       feature: b.feature,
       correlationId: `broadcast:${b.id}`,
+      cleared: `broadcast:${b.id}`,
       ...(notBefore ? { notBefore } : {}),
     });
     if (result.dropped) {

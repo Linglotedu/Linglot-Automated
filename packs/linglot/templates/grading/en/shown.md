@@ -1,0 +1,1 @@
+{{name}}'s {{kind}}{{#if hasScore}}, {{score}}{{/if}}.{{#if hasUnsure}} I am not sure about the items marked ? ({{unsure}}).{{/if}}

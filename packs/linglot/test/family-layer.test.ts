@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
-import { defineAction, vnDate, type AiInput } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { defineAction, vnDate } from "@linglot/core";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { createLinglotPack } from "../src/index.js";
 
 /**
@@ -32,7 +32,7 @@ async function start(settings: Record<string, unknown> = {}, mode: "auto" | "sha
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 21, 10, 0),
     modes: { [FEATURE]: mode },
-    settings: { "pipeline.familyReplies": true, ...settings },
+    settings: settings,
   });
   const d = tb.bot.services.directory;
   const at = tb.clock.now();
@@ -68,33 +68,32 @@ async function start(settings: Record<string, unknown> = {}, mode: "auto" | "sha
     description: { vi: "Nhắc bạn trong nhóm này nộp bài", en: "Remind the student of this thread" }, idempotencyKey: () => `r:${Math.random()}`,
     run: () => Promise.resolve({ messageVi: "Minh ơi, em còn thiếu K12 tuần này nhé.", messageEn: "Minh, K12 is still missing this week." }),
   }));
+  tb.familiesOn();
   return tb;
 }
 
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
-const folded = (s: string): string => s.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/g, "d").toLowerCase();
-const says = (re: RegExp) => (input: AiInput): boolean => re.test(folded(input.text ?? ""));
-const action = (id: string, confidence = 0.95) => ({ kind: "action", addressed: true, action: id, args: {}, confidence, reason: "test" });
 
 describe("family tools in a family's private group", () => {
-  it("answer a tagged question at once, and an untagged one only after 10 minutes", async () => {
+  it("answer a tagged question at once, and an untagged one only after 5 minutes", async () => {
     const t = await start();
-    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    t.ai.reply(hears(/thieu bai/), calls("fam.status"));
     await t.say(PG, PARENT, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
     await t.flush();
     expect(textsTo(t, PG)).toEqual(["Dạ tuần này cháu đã nộp Workbook ạ."]);
 
+    await t.run(6 * 60_000); // no longer the same talk
     await t.say(PG, PARENT, "Con em tuần này còn thiếu bài gì không ạ?");
     await t.flush();
     expect(textsTo(t, PG)).toHaveLength(1);
-    await t.run(10 * 60_000);
+    await t.run(5 * 60_000);
     await t.flush();
     expect(textsTo(t, PG)).toEqual(["Dạ tuần này cháu đã nộp Workbook ạ.", "Dạ tuần này cháu đã nộp Workbook ạ."]);
   });
 
   it("withdraw the queued answer when a staff member writes in the thread first", async () => {
     const t = await start();
-    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    t.ai.reply(hears(/thieu bai/), calls("fam.status"));
     await t.say(PG, PARENT, "Con em tuần này còn thiếu bài gì không ạ?");
     await t.run(4 * 60_000);
     await t.say(PG, GV, "Để cô xem rồi báo chị nhé.");
@@ -105,7 +104,7 @@ describe("family tools in a family's private group", () => {
 
   it("withdraw the queued answer when the person on the account answers by hand first", async () => {
     const t = await start();
-    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    t.ai.reply(hears(/thieu bai/), calls("fam.status"));
     await t.say(PG, PARENT, "Con em tuần này còn thiếu bài gì không ạ?");
     await t.run(3 * 60_000);
     await t.say(PG, SELF, "Dạ để em kiểm tra rồi báo chị ạ.", { fromSelf: true });
@@ -118,7 +117,7 @@ describe("family tools in a family's private group", () => {
 
   it("keep the queued answer when the account's own message is an echo of an outbox send", async () => {
     const t = await start();
-    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    t.ai.reply(hears(/thieu bai/), calls("fam.status"));
     await t.say(PG, PARENT, "Con em tuần này còn thiếu bài gì không ạ?");
     await t.run(60_000);
     // Another message to this thread is being handed to the channel: the account's own message that arrives now is its echo.
@@ -132,28 +131,28 @@ describe("family tools in a family's private group", () => {
     expect(queued).toEqual([{ state: "queued" }]);
   });
 
-  it("stay silent for an action that is not a family tool", async () => {
+  it("are the only tools a family has: nothing else is offered or run", async () => {
     const t = await start();
-    t.ai.reply(says(/gi do/), action("x.anyone"));
+    t.ai.reply(hears(/gi do/), calls("x.anyone"));
     await t.say(PG, PARENT, "@Linglot cho em hỏi gì đó", TAG);
     await t.flush();
-    expect(textsTo(t, PG)).toEqual([]);
+    expect(textsTo(t, PG).join()).not.toContain("Câu trả lời chung.");
     expect(t.ai.calls.every((c) => !(c.input.system ?? "").includes("x.anyone"))).toBe(true);
   });
 
-  it("are refused for a parent in the control group, as any other request", async () => {
+  it("are not there for a parent who writes in the control group", async () => {
     const t = await start();
-    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    t.ai.reply(hears(/thieu bai/), calls("fam.status"));
     await t.say(CONTROL, PARENT, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
     await t.flush();
     const said = textsTo(t, CONTROL);
-    expect(said.some((x) => x.includes("cần anh chị quản lý giao"))).toBe(true);
     expect(said.some((x) => x.includes("Workbook"))).toBe(false);
   });
 
   it("stay quiet while the family switch is off", async () => {
-    const t = await start({ "pipeline.familyReplies": false });
-    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    const t = await start();
+    t.bot.services.directory.setVoice(PG, false, "test");
+    t.ai.reply(hears(/thieu bai/), calls("fam.status"));
     await t.say(PG, PARENT, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
     await t.run(15 * 60_000);
     await t.flush();
@@ -162,13 +161,14 @@ describe("family tools in a family's private group", () => {
 
   it("follow the action's feature mode: a draft in trial mode", async () => {
     const t = await start({}, "shadow");
-    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    t.ai.reply(hears(/thieu bai/), calls("fam.status"));
     await t.say(PG, PARENT, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
     await t.flush();
     expect(textsTo(t, PG)).toEqual([]);
     const drafts = t.bot.services.db.prepare("SELECT feature FROM outbox WHERE state = 'draft' AND thread_id = ?").all(PG);
     expect(drafts).toEqual([{ feature: FEATURE }]);
 
+    await t.run(6 * 60_000);
     // A drafted answer to an untagged question is withdrawn as well when staff answer first.
     await t.say(PG, PARENT, "Con em tuần này còn thiếu bài gì không ạ?");
     await t.say(PG, GV, "Để cô xem nhé.");
@@ -178,32 +178,34 @@ describe("family tools in a family's private group", () => {
 });
 
 describe("family tools in a class main group", () => {
-  it("answer class facts (classWide) when tagged, and leave one child's facts in silence", async () => {
+  it("answer nothing: posts there are the management's to approve", async () => {
     const t = await start();
-    t.ai.reply(says(/hoc gi/), action("fam.week"));
-    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    t.ai.reply(hears(/hoc gi/), calls("fam.week"));
+    t.ai.reply(hears(/thieu bai/), calls("fam.status"));
     await t.say(MG, PARENT, "@Linglot tuần này các con học gì ạ", TAG);
     await t.say(MG, PARENT, "@Linglot con em còn thiếu bài gì không", TAG);
     await t.say(MG, PARENT, "tuần này các con học gì ạ");
     await t.run(15 * 60_000);
     await t.flush();
-    expect(textsTo(t, MG)).toEqual(["Dạ tuần này lớp học Unit 5 ạ."]);
+    expect(textsTo(t, MG)).toEqual([]);
   });
 });
+
+const HOLDING = "Dạ em nhận được tin rồi ạ, em đã báo cô phụ trách và cô sẽ trả lời gia đình trực tiếp.";
 
 describe("the holding line", () => {
   it("answers heat with one line when the account spoke in the thread in the last 30 minutes, else silence", async () => {
     const t = await start();
     const alerts: string[] = [];
     t.bot.services.events.on("alert.raised", (a) => void alerts.push(a.key));
-    t.ai.reply(says(/thieu bai/), action("fam.status"));
+    t.ai.reply(hears(/thieu bai/), calls("fam.status"));
     await t.say(PG, PARENT, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
     await t.flush();
     await t.say(PG, PARENT, "Tuần nào cũng báo thiếu, trung tâm làm ăn kiểu gì vậy?");
     await t.say(PG_OTHER, PARENT_OTHER, "Tuần nào cũng báo thiếu, trung tâm làm ăn kiểu gì vậy?");
     await t.say(MG, PARENT, "Trung tâm làm ăn kiểu gì vậy?");
     await t.flush();
-    expect(textsTo(t, PG).at(-1)).toBe("Dạ em đã báo cô phụ trách liên hệ anh/chị ngay ạ.");
+    expect(textsTo(t, PG).at(-1)).toBe(HOLDING);
     expect(textsTo(t, PG)).toHaveLength(2);
     expect(textsTo(t, PG_OTHER)).toEqual([]);
     expect(textsTo(t, MG)).toEqual([]);
@@ -215,7 +217,7 @@ describe("the holding line", () => {
     await t.say(PG_OTHER, PARENT_OTHER, "Học phí tháng này bao nhiêu ạ?");
     await t.say(PG_OTHER, PARENT_OTHER, "Học phí sao chưa thấy báo ạ?");
     await t.flush();
-    expect(textsTo(t, PG_OTHER)).toEqual(["Dạ em đã báo cô phụ trách liên hệ anh/chị ngay ạ."]);
+    expect(textsTo(t, PG_OTHER)).toEqual([HOLDING]);
   });
 
   it("is not said when switched off", async () => {
@@ -229,7 +231,7 @@ describe("the holding line", () => {
 describe("a teacher's thread request", () => {
   it("runs at once with no read-back in their own class's private group, and is sent to the shared group elsewhere", async () => {
     const t = await start();
-    t.ai.reply(says(/nhac ban/), action("gv.remindStudent"));
+    t.ai.reply(hears(/nhac ban/), calls("gv.remindStudent"));
     // Not the typed "nhắc bạn nộp bài" of the nudges feature: this exercises the access table with the stub above.
     await t.say(PG, GV, "@Linglot nhờ nhắc bạn làm bài với", TAG);
     await t.say(PG_OTHER, GV, "@Linglot nhờ nhắc bạn làm bài với", TAG);

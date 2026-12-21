@@ -38,7 +38,7 @@ export type OverrideProblem = {
   path: string;
   /** "" for a global override. */
   classId: string;
-  problem: "unknown-scope" | "invalid" | "unreadable";
+  problem: "unknown-scope" | "unknown-path" | "invalid" | "unreadable";
   messageVi: string;
   messageEn: string;
 };
@@ -257,7 +257,7 @@ export class SettingsRegistry {
 
   /**
    * Checks every stored override against the registered schemas without changing anything (self-test, doctor,
-   * update checks). `unknown-scope` is only a warning (a removed feature); the other problems mean the override
+   * update checks). `unknown-scope` (a removed feature) and `unknown-path` (a removed setting) are only warnings; the others mean the override
    * is being ignored. Ordered by scope, path, class.
    */
   validateOverrides(): OverrideProblem[] {
@@ -284,7 +284,9 @@ export class SettingsRegistry {
       }
       const base = r.class_id === "" ? s.defaults : this.effective<Obj>(r.scope);
       const attempt = this.apply(s.schema, base, r.path, value);
-      if (!attempt.ok) {
+      if (!attempt.ok && attempt.gone === true) {
+        out.push({ ...where, problem: "unknown-path", messageVi: `Cài đặt "${name}" không còn dùng nữa; bị bỏ qua.`, messageEn: `Setting "${name}" is no longer used; it is ignored.` });
+      } else if (!attempt.ok) {
         out.push({ ...where, problem: "invalid", messageVi: `Giá trị ${show(value)} của cài đặt "${name}" không còn hợp lệ${attempt.vi ? ` (${attempt.vi})` : ""}.`, messageEn: `The value ${show(value)} of setting "${name}" is no longer valid${attempt.en ? ` (${attempt.en})` : ""}.` });
       }
     }
@@ -337,7 +339,7 @@ export class SettingsRegistry {
     return this.applyAll(schema, base, [{ path, value }]);
   }
 
-  private applyAll(schema: z.ZodType, base: Obj, items: { path: string; value: unknown }[]): { ok: true; data: Obj } | { ok: false; vi?: string; en?: string } {
+  private applyAll(schema: z.ZodType, base: Obj, items: { path: string; value: unknown }[]): { ok: true; data: Obj } | { ok: false; vi?: string; en?: string; gone?: boolean } {
     let merged = base;
     for (const it of items) merged = withPath(merged, it.path, it.value);
     const result = schema.safeParse(merged);
@@ -349,7 +351,7 @@ export class SettingsRegistry {
     }
     // zod strips keys it does not know, so a path missing from the parsed result is not in the schema.
     for (const it of items) {
-      if (getPath(result.data, it.path) === undefined) return { ok: false, vi: "cài đặt không tồn tại", en: "no such setting" };
+      if (getPath(result.data, it.path) === undefined) return { ok: false, vi: "cài đặt không tồn tại", en: "no such setting", gone: true };
     }
     return { ok: true, data: result.data as Obj };
   }

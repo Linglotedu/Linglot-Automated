@@ -81,8 +81,9 @@ ${error ? html`<p class="fix">${t(error)}</p>` : ""}
   const form = html`<p>${t(SETUP.peopleIntro)}</p>
 ${m?.error ? html`<p class="fix">${t(m.error)}</p>` : ""}
 <form method="post" action="${SETUP_PATH}/nguoi">${hiddenCsrf(ctx.csrf)}
-<table><tr><th>${t(SETTINGS.colName)}</th><th>${t(SETTINGS.colManagement)}</th></tr>
-${people.map((x) => html`<tr><td>${x.name}<input type="hidden" name="member" value="${x.id}"></td><td><label><input type="checkbox" name="bql" value="${x.id}"${directory.hasRole(x.id, "bql") ? " checked" : ""}> ${t(SETTINGS.isManagement)}</label></td></tr>`)}
+<table><tr><th>${t(SETTINGS.colName)}</th><th>${t(SETTINGS.colManagement)}</th><th>${t(SETTINGS.colOwner)}</th></tr>
+${people.map((x) => html`<tr><td>${x.name}<input type="hidden" name="member" value="${x.id}"></td><td><label><input type="checkbox" name="bql" value="${x.id}"${directory.hasRole(x.id, "bql") ? " checked" : ""}> ${t(SETTINGS.isManagement)}</label></td>
+<td><label><input type="radio" name="owner" value="${x.id}"${directory.hasRole(x.id, "owner") ? " checked" : ""}> ${t(SETTINGS.isOwner)}</label></td></tr>`)}
 </table><div class="row"><button type="submit">${t(SETUP.saveRoles)}</button></div></form>`;
   return step(ctx, "nhom", SETUP.stepGroups, holders > 0 ? "ok" : "warn", holders > 0 ? SETUP.done : SETUP.todo, html`<p>${t(SETUP.groupsChosen(name))} ${t(SETUP.changeLater)}</p>
 <p${holders > 0 ? "" : ' class="fix"'}>${t(holders > 0 ? SETUP.managementCount(holders) : SETUP.noManagementYet)}</p>

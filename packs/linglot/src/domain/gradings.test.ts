@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
-import { GradingStore, GvRotation, type GradedPage, type NewGrading } from "./gradings.js";
+import { GradingStore, type GradedPage, type NewGrading } from "./gradings.js";
 import { AnswerKeyStore, type KeyItem } from "./keys.js";
 import { scoreItems, type AnswerKey, type ExtractedAnswer } from "./scoring.js";
 
@@ -35,15 +35,11 @@ describe("GradingStore", () => {
   // 2 right, 1 wrong, 1 unsure.
   const MINH = [read("1", "went"), read("2", "seen"), read("3", "Has gone."), read("4", "ate", 0.4)];
 
-  it("stores the draft in the class's open batch, once per submission and key versions", () => {
+  it("stores the draft once per submission and key versions", () => {
     const g = gradings.draft(grade(key, MINH));
-    expect(g).toMatchObject({ state: "draft", level: "B2", score: 6.75, botScore: 6.75, unsure: 1, keyVersions: [key.id] });
+    expect(g).toMatchObject({ state: "draft", level: "B2", score: 6.7, botScore: 6.7, unsure: 1, keyVersions: [key.id] });
     expect(gradings.draft(grade(key, MINH)).id).toBe(g.id);
     expect(t.emitted.filter((e) => e.name === "grading.drafted")).toHaveLength(1);
-    const b = gradings.batchOf("B2.2", "2026-W52");
-    expect(b.id).toBe(g.batchId);
-    expect(b.gradings.map((x) => x.id)).toEqual([g.id]);
-    expect(b.unsure).toBe(1);
     expect(gradings.forSubmission("sub-minh-1")?.id).toBe(g.id);
   });
 
@@ -51,70 +47,52 @@ describe("GradingStore", () => {
     expect(() => gradings.draft({ ...grade(key, MINH), score: 9 })).toThrow(/not the items' score/);
   });
 
-  it("a key fix makes a new version; the approved grading keeps its version and a draft is superseded", () => {
-    const first = gradings.draft(grade(key, MINH));
-    const other = gradings.draft(grade(key, [read("1", "went"), read("2", "saw"), read("3", "x"), read("4", "ate")], { submissionId: "sub-an-1", studentId: "st-an" }));
-    expect(gradings.approve(first.batchId, "gv-lan", { acceptUnsure: true }).ok).toBe(true);
+  it("a key fix supersedes what was not returned yet, and keeps what was", () => {
+    const back = gradings.draft(grade(key, MINH));
+    gradings.markSent(back.id);
+    gradings.markReturned(back.id, new Date("2026-12-24T05:00:00Z"));
+    const sent = gradings.draft(grade(key, MINH, { submissionId: "sub-an-1", studentId: "st-an" }));
+    gradings.markSent(sent.id);
     const v2 = keys.fix(key.id, { kind: "answers", exercise: "1", item: "2", answers: ["saw", "seen"] }, "gv-lan");
-    expect(v2.version).toBe(2);
-    // The approved gradings keep version 1.
-    expect(gradings.get(first.id)).toMatchObject({ state: "approved", keyVersions: [key.id] });
-    // A new late submission's draft supersedes its earlier draft made with the old key.
-    const lateOld = gradings.draft(grade(key, MINH, { submissionId: "sub-hoa-1", studentId: "st-hoa" }));
-    const lateNew = gradings.draft(grade(v2, MINH, { submissionId: "sub-hoa-1", studentId: "st-hoa" }));
-    expect(lateNew.id).not.toBe(lateOld.id);
-    expect(lateNew.score).toBe(10);
-    expect(gradings.get(lateOld.id)?.state).toBe("superseded");
-    expect(gradings.forSubmission("sub-hoa-1")?.id).toBe(lateNew.id);
-    expect(other.batchId).toBe(first.batchId);
-    // The week's work after approval goes to a new open batch.
-    expect(lateNew.batchId).not.toBe(first.batchId);
+    const again = gradings.draft(grade(v2, MINH, { submissionId: "sub-an-1", studentId: "st-an" }));
+    expect(again.score).toBe(10);
+    expect(gradings.get(sent.id)?.state).toBe("superseded");
+    expect(gradings.forSubmission("sub-an-1")?.id).toBe(again.id);
+    expect(gradings.get(back.id)).toMatchObject({ state: "returned", keyVersions: [key.id] });
   });
 
-  it("refuses to approve a batch with an unsure item unless told 'ok hết', which takes the bot's best reading", () => {
+  it("goes to the teachers, waits there, and is returned once when a teacher passed it on", () => {
     const g = gradings.draft(grade(key, MINH));
-    const blank = gradings.draft(grade(key, [read("1", "went"), read("2", "saw"), read("3", "has gone")], { submissionId: "sub-an-1", studentId: "st-an" }));
-    expect(gradings.approve(g.batchId, "gv-lan")).toEqual({ ok: false, reason: "unsure", unsure: 2 });
-    expect(gradings.get(g.id)?.state).toBe("draft");
-    const r = gradings.approve(g.batchId, "gv-lan", { acceptUnsure: true });
-    expect(r.ok).toBe(true);
-    // Minh's unsure "ate" read as right: 3 of 4.
-    expect(gradings.get(g.id)).toMatchObject({ state: "approved", score: 7.5, botScore: 6.75, unsure: 0, approvedBy: "gv-lan" });
-    expect(gradings.get(g.id)?.pages[0]?.items[3]).toMatchObject({ verdict: "right", bot: "unsure", by: "gv-lan" });
-    // An's item 4 was never read: left out, never wrong.
-    expect(gradings.get(blank.id)).toMatchObject({ score: 10, unsure: 0 });
-    expect(gradings.get(blank.id)?.pages[0]?.items[3]?.verdict).toBe("excluded");
-    expect(t.emitted.filter((e) => e.name === "batch.approved")).toEqual([{ name: "batch.approved", payload: { batchId: g.batchId, classId: "B2.2", isoWeek: "2026-W52", by: "gv-lan" } }]);
-    // Twice is harmless; accepting the unsure items is no disagreement.
-    expect(gradings.approve(g.batchId, "gv-lan").ok).toBe(true);
-    expect(t.emitted.filter((e) => e.name === "batch.approved")).toHaveLength(1);
-    expect(gradings.disagreements({ since: new Date(0) })).toEqual([]);
+    const at = new Date("2026-12-24T05:00:00Z");
+    expect(() => gradings.markReturned(g.id, at)).toThrow(/not sent/);
+    expect(gradings.isReturned(g.id)).toBe(false);
+    expect(gradings.markSent(g.id)).toMatchObject({ state: "sent", sentAt: t.clock.now() });
+    expect(gradings.waiting("B2.2").map((x) => x.id)).toEqual([g.id]);
+    expect(gradings.isReturned(g.id)).toBe(false);
+    expect(gradings.markReturned(g.id, at)).toMatchObject({ state: "returned", returnedAt: at });
+    gradings.markReturned(g.id, at);
+    expect(gradings.isReturned(g.id)).toBe(true);
+    expect(gradings.waiting()).toEqual([]);
+    expect(t.emitted.filter((e) => e.name === "grading.sent" || e.name === "grading.returned").map((e) => e.name)).toEqual(["grading.sent", "grading.returned"]);
+    // Corrected afterwards: the new pages wait for the teacher again, and the family hears no new mark before.
+    gradings.correct(g.id, { kind: "score", score: 9 }, "gv-lan");
+    gradings.markSent(g.id);
+    expect(gradings.isReturned(g.id)).toBe(false);
   });
 
-  it("never approves or returns a page nobody could read with an invented 0, even under 'ok hết'", () => {
+  it("reads work approved before the pages went straight to the teachers as sent", () => {
     const g = gradings.draft(grade(key, MINH));
-    // Nothing on this page was read: no score, not 0.
-    const unread = gradings.draft(grade(key, [], { submissionId: "sub-an-1", studentId: "st-an" }));
+    t.db.prepare("UPDATE p_linglot_gradings SET state = 'approved', approved_at = ? WHERE id = ?").run("2026-12-20T01:00:00.000Z", g.id);
+    expect(gradings.get(g.id)?.state).toBe("sent");
+    expect(gradings.waiting("B2.2")).toHaveLength(1);
+  });
+
+  it("gives no score, never 0, to a page nobody could read", () => {
+    const unread = gradings.draft(grade(key, []));
     expect(unread.score).toBeUndefined();
-    expect(unread.botScore).toBeUndefined();
-    expect(gradings.approve(g.batchId, "gv-lan", { acceptUnsure: true })).toEqual({ ok: false, reason: "ungraded", gradingIds: [unread.id] });
-    expect(gradings.get(g.id)?.state).toBe("draft");
-    expect(gradings.get(unread.id)).toMatchObject({ state: "draft", unsure: 4 });
-    expect(t.emitted.filter((e) => e.name === "batch.approved")).toEqual([]);
-    // The GV marks one item: the batch goes through, scored on what was graded.
+    expect(unread.unsure).toBe(4);
     gradings.correct(unread.id, { kind: "item", exercise: "1", item: "1", verdict: "right" }, "gv-lan");
-    expect(gradings.disagreements({ since: new Date(0) })[0]).not.toHaveProperty("scoreDelta");
-    expect(gradings.approve(g.batchId, "gv-lan", { acceptUnsure: true }).ok).toBe(true);
-    expect(gradings.get(unread.id)).toMatchObject({ state: "approved", score: 10 });
-  });
-
-  it("holds an approved grading with no score instead of returning it", () => {
-    const g = gradings.draft(grade(key, [read("1", "went"), read("2", "saw"), read("3", "has gone"), read("4", "ate")]));
-    gradings.approve(g.batchId, "gv-lan");
-    // A stored grading without a score (as an older row or a direct write could leave it).
-    t.db.prepare("UPDATE p_linglot_gradings SET score = NULL WHERE id = ?").run(g.id);
-    expect(() => gradings.markReturned(g.id, new Date("2026-12-27T05:00:00Z"))).toThrow(/no score/);
-    expect(gradings.get(g.id)?.state).toBe("approved");
+    expect(gradings.get(unread.id)?.score).toBe(10);
   });
 
   it("records each GV correction as a disagreement and removes it when set back", () => {
@@ -126,8 +104,8 @@ describe("GradingStore", () => {
     const c2 = gradings.correct(g.id, { kind: "item", exercise: "1", item: "4", verdict: "wrong" }, "gv-lan");
     expect(c2).toMatchObject({ score: 7.5, unsure: 0 });
     expect(gradings.disagreements({ since: new Date("2026-12-27T00:00:00Z") })).toEqual([
-      { gradingId: g.id, classId: "B2.2", level: "B2", kind: "item", pageIndex: 0, exercise: "1", item: "2", botVerdict: "wrong", gvVerdict: "right", scoreDelta: 3.25, by: "gv-lan", at: new Date("2026-12-27T02:00:00Z") },
-      { gradingId: g.id, classId: "B2.2", level: "B2", kind: "item", pageIndex: 0, exercise: "1", item: "4", botVerdict: "unsure", gvVerdict: "wrong", scoreDelta: 0.75, by: "gv-lan", at: new Date("2026-12-27T02:00:00Z") },
+      { gradingId: g.id, classId: "B2.2", level: "B2", kind: "item", pageIndex: 0, exercise: "1", item: "2", botVerdict: "wrong", gvVerdict: "right", scoreDelta: expect.closeTo(3.3, 5) as number, by: "gv-lan", at: new Date("2026-12-27T02:00:00Z") },
+      { gradingId: g.id, classId: "B2.2", level: "B2", kind: "item", pageIndex: 0, exercise: "1", item: "4", botVerdict: "unsure", gvVerdict: "wrong", scoreDelta: expect.closeTo(0.8, 5) as number, by: "gv-lan", at: new Date("2026-12-27T02:00:00Z") },
     ]);
     // The same correction twice changes nothing.
     gradings.correct(g.id, { kind: "item", exercise: "1", item: "4", verdict: "wrong" }, "gv-lan");
@@ -142,35 +120,11 @@ describe("GradingStore", () => {
   it("takes the GV's own score and comment; the score stays the GV's after item changes", () => {
     const g = gradings.draft(grade(key, MINH));
     const s = gradings.correct(g.id, { kind: "score", score: 8.5 }, "gv-lan");
-    expect(s).toMatchObject({ score: 8.5, scoreOverride: 8.5, botScore: 6.75 });
+    expect(s).toMatchObject({ score: 8.5, scoreOverride: 8.5, botScore: 6.7 });
     expect(gradings.correct(g.id, { kind: "item", exercise: "1", item: "2", verdict: "right" }, "gv-lan").score).toBe(8.5);
-    expect(gradings.disagreements({ since: new Date(0) }).find((d) => d.kind === "score")).toMatchObject({ scoreDelta: 1.75, item: "" });
+    expect(gradings.disagreements({ since: new Date(0) }).find((d) => d.kind === "score")).toMatchObject({ scoreDelta: expect.closeTo(1.8, 5) as number, item: "" });
     expect(() => gradings.correct(g.id, { kind: "score", score: 11 }, "gv-lan")).toThrow(RangeError);
     const c = gradings.correct(g.id, { kind: "comment", comment: { vi: "Chữ đẹp hơn rồi, cố lên", en: "Chữ đẹp hơn rồi, cố lên" } }, "gv-lan");
     expect(c).toMatchObject({ comment: { vi: "Chữ đẹp hơn rồi, cố lên" }, commentBy: "gv-lan" });
-  });
-
-  it("returns only an approved grading, and once", () => {
-    const g = gradings.draft(grade(key, [read("1", "went"), read("2", "saw"), read("3", "has gone"), read("4", "ate")]));
-    const at = new Date("2026-12-27T05:00:00Z");
-    expect(() => gradings.markReturned(g.id, at)).toThrow(/not approved/);
-    gradings.approve(g.batchId, "gv-lan");
-    expect(gradings.markReturned(g.id, at)).toMatchObject({ state: "returned", returnedAt: at });
-    gradings.markReturned(g.id, at);
-    expect(t.emitted.filter((e) => e.name === "grading.returned")).toEqual([{ name: "grading.returned", payload: { gradingId: g.id, classId: "B2.2", isoWeek: "2026-W52", studentId: "st-minh", at } }]);
-  });
-});
-
-describe("GvRotation", () => {
-  it("reads the week's rotation student, filled by another feature", () => {
-    const t = domainDb();
-    try {
-      const rotation = new GvRotation(t.db);
-      expect(rotation.studentOf("B2.2", "2026-W52")).toBeUndefined();
-      t.db.prepare("INSERT INTO p_linglot_rotation (class_id, iso_week, student_id, set_by, set_at) VALUES ('B2.2', '2026-W52', 'st-an', 'bot', '2026-12-21T01:00:00Z')").run();
-      expect(rotation.studentOf("B2.2", "2026-W52")).toBe("st-an");
-    } finally {
-      t.close();
-    }
   });
 });

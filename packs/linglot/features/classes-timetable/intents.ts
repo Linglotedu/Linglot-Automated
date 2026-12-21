@@ -87,14 +87,14 @@ const commands: RuleIntent[] = [
   ),
   change(
     "gv",
-    [new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+(?:gv|giao vien)\b`), new RegExp(String.raw`^\s*(?:class\s+)?${CLS}(?:'s)?\s+teacher\b`)],
-    { vi: "Đặt GV của lớp", en: "Set a class's teacher" },
-    ["gv la", "giao vien la", "teacher is"],
+    [new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s*[:,-]?\s+(?:gv|giao vien)\b`), new RegExp(String.raw`^\s*(?:class\s+)?${CLS}(?:'s)?\s*:?\s+(?:main\s+)?teacher\b`)],
+    { vi: "Giáo viên chính, trợ giảng của lớp", en: "A class's teacher and assistant" },
+    ["gv chinh", "gv la", "giao vien la", "teacher is"],
   ),
   change(
     "ta",
-    [new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+(?:ta|tro giang)\b`), new RegExp(String.raw`^\s*(?:class\s+)?${CLS}(?:'s)?\s+(?:ta|assistant)\b`)],
-    { vi: "Đặt TA của lớp", en: "Set a class's TA" },
+    [new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s*[:,-]?\s+(?:ta|tro giang)\b`), new RegExp(String.raw`^\s*(?:class\s+)?${CLS}(?:'s)?\s*:?\s+(?:ta|assistant)\b`)],
+    { vi: "Trợ giảng của lớp", en: "A class's assistant" },
     ["ta la", "tro giang la", "ta is"],
   ),
   change(

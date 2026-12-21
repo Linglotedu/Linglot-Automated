@@ -9,7 +9,7 @@
  *
  * In CI (conversation-evals.test.ts) the AI is the fake, answering each line as labelled: what is measured is that the
  * person may reach the labelled tool there (the access table and the tool's permission let it run), that its arguments
- * pass, and that no rule takes the line elsewhere. By hand, against the real fast tier (it costs money):
+ * pass, and that no rule takes the line elsewhere. By hand, against the real AI (it costs money):
  *
  *   npm run typecheck
  *   AI_GEMINI_KEY=... node apps/bot/test/dist/eval/conversation-eval.js --live [--only <text part>]
@@ -22,7 +22,7 @@ import { fileURLToPath } from "node:url";
 import { AI_PROMPTS_DIR, createAiGateway } from "@linglot/ai";
 import { vnDate, type AiCallOpts, type AiInput, type IncomingEvent } from "@linglot/core";
 import { ClassStore, createLinglotPack, StudentStore, WeekStore } from "@linglot/pack-linglot";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, isTurn, messageOf, says, silent, type TestBot } from "@linglot/testkit/test-bot";
 import type { z } from "zod";
 
 export type Who = "parent" | "student" | "gv" | "ta" | "cm" | "bql" | "stranger" | "unknown";
@@ -54,12 +54,12 @@ const CLASS = "B2.2";
 const OTHER = "B1.7";
 const GV = "gv-co-lan";
 const MG = "g-mg-b2-2";
-const SG = "g-sg-giao-vien";
+const SG = "g-gv-b2-2";
 const CONTROL = "control";
 const SELF = "fake-account";
 const WEEK = "2026-W52";
-/** The persona question and the conduct rules hand a line to a person with one of these alerts. */
-const PERSON_ALERTS = /^(needs-person|persona-question):/u;
+/** The conduct rules (fees, policy, complaints) hand a line to a person with this alert. */
+const PERSON_ALERTS = /^needs-person:/u;
 /** The access table's answers when a tool is not handled in this place (core templates access-shared, access-refuse). */
 const REDIRECTED = /nhắn việc này trong nhóm chung/u;
 const REFUSED = /^Dạ việc này/u;
@@ -74,9 +74,6 @@ async function world(): Promise<World> {
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 22, 10, 0),
     modes: { submissions: "auto", "scores-capture": "auto", nudges: "auto", handoff: "auto", "family-qa": "auto", "class-insight": "auto", "friday-progress": "confirm", "weekly-stats": "confirm" },
-    // Vinh answers in the staff group as the scenarios have it (`pipeline.replyKinds` is Tri's setting; the default leaves
-    // the staff group out), and in family groups (the family switch).
-    settings: { "pipeline.familyReplies": true, "pipeline.replyKinds": ["control", "test", "dm", "staff"] },
     heartbeatMs: 3_600_000,
   });
   const s = tb.bot.services;
@@ -90,8 +87,8 @@ async function world(): Promise<World> {
   const person = { source: "person" as const, detail: "eval", at: tb.clock.now() };
   d.upsertGroup({ zaloId: MG, name: "B2.2 NHÓM CHÍNH", memberCount: 20 });
   d.classifyGroup(MG, { kind: "main", classId: CLASS, confidence: 1, evidence: person });
-  d.upsertGroup({ zaloId: SG, name: "GV LINGLOT ONLINE", memberCount: 10 });
-  d.classifyGroup(SG, { kind: "staff", confidence: 1, evidence: person });
+  d.upsertGroup({ zaloId: SG, name: "GV B2.2", memberCount: 4 });
+  d.classifyGroup(SG, { kind: "teachers", classId: CLASS, confidence: 1, evidence: person });
   const w = new WeekStore({ db: s.db, clock: tb.clock, emit: () => {} });
   w.upsert(CLASS, WEEK, { startDate: "2026-12-21", status: "posted", planText: "Unit 5, K12, Workbook.", planPostedAt: tb.clock.now().toISOString() }, "eval");
   w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "K12", dueAt: vnDate(2026, 12, 24, 23, 59) });
@@ -99,16 +96,14 @@ async function world(): Promise<World> {
   return { tb, minh, an, ha };
 }
 
-/** The fake fast tier's answer for a line, as labelled. */
+/** The fake AI's turn for a line, as labelled: the tool and then what it returned, or a line of talk. */
 export function scripted(c: ConversationCase): unknown {
-  if (c.expect === "none") return { kind: "none", addressed: false, confidence: 0.9, reason: "eval" };
-  if (c.expect === "person") return { kind: "human", addressed: true, confidence: 0.9, reason: "eval" };
-  return { kind: "action", addressed: true, action: c.expect, args: c.args ?? {}, confidence: 0.95, reason: "eval" };
+  return c.expect === "none" || c.expect === "person" ? says("Dạ em là trợ lý tự động của trung tâm ạ.") : calls(c.expect, c.args ?? {});
 }
 
 /**
- * Says every line as its person in its place and reads what the bot did: the natural-language step's outcome (a tool it
- * runs, reads back, suggests or asks to be typed counts as that tool; "human" is a person), else a rule's command (the audit
+ * Says every line as its person in its place and reads what the bot did: the conversation turn's outcome (a tool it
+ * runs or reads back counts as that tool), else a rule's command (the audit
  * log), else a hand-over alert (a person), else none. Each line comes from a new person, and each family line from a new
  * family group, so no open question, cap or hand-over carries from one line to the next.
  */
@@ -122,9 +117,8 @@ export async function runConversationEval(o: { cases: ConversationCase[]; live?:
   let current: ConversationCase | undefined;
   if (o.live) o.live(tb);
   else {
-    for (const c of o.cases) tb.ai.reply((input: AiInput) => current === c && (input.text ?? "") === c.text.normalize("NFC"), scripted(c));
-    // The composer's writer and anything else: an answer its check refuses, so the template is used.
-    tb.ai.reply(() => true, { kind: "none", addressed: false, confidence: 0.9, reason: "eval" });
+    for (const c of o.cases) tb.ai.reply((input: AiInput) => current === c && isTurn(input) && messageOf(input) === c.text.normalize("NFC").trim(), scripted(c));
+    tb.ai.reply(() => true, silent);
   }
   const results: CaseResult[] = [];
   try {
@@ -141,14 +135,9 @@ export async function runConversationEval(o: { cases: ConversationCase[]; live?:
         const subject = c.where === "pg-an" ? an : c.where === "pg-unconfirmed" ? ha : minh;
         d.upsertGroup({ zaloId: thread, name: thread, memberCount: 4 });
         d.classifyGroup(thread, { kind: "private", classId: CLASS, subjectId: subject, confidence: 1, evidence: c.where === "pg-unconfirmed" ? { ...person, source: "sheet" } : person });
+        if (c.where !== "pg-unconfirmed") d.setVoice(thread, true, "eval");
       } else thread = c.where === "mg" ? MG : c.where === "sg" ? SG : c.where === "cg" ? CONTROL : who;
       if (c.who === "parent") d.setMemberRole(thread, who, { role: "ph", confidence: 1, evidence: person });
-      if (c.who === "parent" && c.where === "mg") {
-        // A parent in the class group has the family's own group too, where an answer about the child goes.
-        d.upsertGroup({ zaloId: `g-pg-eval-${i}`, name: `g-pg-eval-${i}`, memberCount: 4 });
-        d.classifyGroup(`g-pg-eval-${i}`, { kind: "private", classId: CLASS, subjectId: minh, confidence: 1, evidence: person });
-        d.setMemberRole(`g-pg-eval-${i}`, who, { role: "ph", confidence: 1, evidence: person });
-      }
       if (c.who === "student") d.setMemberRole(thread, who, { role: "hs", confidence: 1, evidence: person });
 
       const lastLog = (s.db.prepare("SELECT COALESCE(MAX(id), 0) AS n FROM intent_log").get() as { n: number }).n;
@@ -167,7 +156,7 @@ export async function runConversationEval(o: { cases: ConversationCase[]; live?:
       let how: string;
       if (row !== undefined) {
         how = `ai:${row.outcome}`;
-        got = row.outcome === "human" ? "person" : ["run", "ask", "confirm", "type"].includes(row.outcome) && row.action ? row.action : handed ? "person" : "none";
+        got = ["run", "ran", "confirm", "redirect"].includes(row.outcome) && row.action ? row.action : handed ? "person" : "none";
       } else if (handed) {
         how = "rule:person";
         got = "person";

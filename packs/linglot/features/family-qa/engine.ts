@@ -1,9 +1,9 @@
-import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type Requester, type ToneAudience } from "@linglot/core";
+import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type Requester } from "@linglot/core";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
 import { levelOf } from "../../src/domain/classes.js";
 import type { AssignmentKind, LinglotEvents } from "../../src/domain/events.js";
 import type { Score } from "../../src/domain/scores.js";
-import { nextIsoWeek } from "../../src/domain/submissions.js";
+import { missingFor } from "../../src/domain/submissions.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { FamilyQaSettings } from "./settings.js";
@@ -12,8 +12,6 @@ export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "family-qa";
 
-/** A family's own threads: the student's private group and a 1-1 class group. */
-const FAMILY_KINDS = new Set(["private", "one_to_one"]);
 const DAY = 86_400_000;
 
 /** How each kind of homework is named to families. */
@@ -23,6 +21,8 @@ export const KIND_NAMES: Record<AssignmentKind, Bi> = {
   shadowing: { vi: "Shadowing", en: "Shadowing" },
   summary: { vi: "Tóm tắt", en: "Summary" },
   notebook: { vi: "Vở ghi", en: "Notebook" },
+  workbook_fix: { vi: "vở chữa Workbook", en: "Workbook corrections" },
+  writing_fix: { vi: "vở chữa bài viết", en: "writing corrections" },
   supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
   test: { vi: "bài kiểm tra", en: "test" },
 };
@@ -64,39 +64,16 @@ export const givenName = (full: string): string => full.trim().split(/\s+/u).at(
 export type Child = { studentId: string; classId: string; threadId: string };
 
 /**
- * Where a family member asks, and about which child. The child always comes from the thread a person confirmed (M23),
- * never from the words: in a family's private or 1-1 group, its child; in a class main group, the child of the one
- * confirmed family group of that class the sender belongs to (none or several: no child).
+ * Where a family member asks, and about which child. The child always comes from the thread a person confirmed (M23), never
+ * from the words: in a family's private or 1-1 group, its child. Nowhere else are families answered.
  */
-export type Place =
-  | { kind: "family"; child: Child; audience: ToneAudience }
-  | { kind: "main"; classId: string; child?: Child; audience: ToneAudience }
-  | { kind: "other" };
+export type Place = { kind: "family"; child: Child } | { kind: "other" };
 
 export function placeOf(ctx: Ctx, r: Requester): Place {
   if (r.kind !== "person") return { kind: "other" };
-  const g = ctx.directory.group(r.threadId);
-  if (!g?.active || g.classId === undefined) return { kind: "other" };
-  const audience: ToneAudience = ctx.directory.memberRole(r.threadId, r.zaloId)?.role === "hs" ? "student" : "parent";
-  if (FAMILY_KINDS.has(g.kind)) {
-    const c = ctx.pack.families.childOf(r.threadId);
-    return c ? { kind: "family", child: { ...c, threadId: r.threadId }, audience } : { kind: "other" };
-  }
-  if (g.kind !== "main" || !g.confirmed) return { kind: "other" };
-  const classId = g.classId;
-  const children = ctx.directory
-    .groupsOfClass(classId)
-    .filter((f) => f.active && FAMILY_KINDS.has(f.kind) && ctx.directory.memberRole(f.zaloId, r.zaloId) !== null)
-    .flatMap((f) => {
-      const c = ctx.pack.families.childOf(f.zaloId);
-      return c?.classId === classId ? [{ ...c, threadId: f.zaloId }] : [];
-    });
-  const unique = [...new Map(children.map((c) => [c.studentId, c])).values()];
-  return { kind: "main", classId, ...(unique.length === 1 ? { child: unique[0] as Child } : {}), audience };
+  const c = ctx.pack.families.childOf(r.threadId);
+  return c ? { kind: "family", child: { ...c, threadId: r.threadId } } : { kind: "other" };
 }
-
-/** The class a family member's question is about: the family thread's, or the main group's. */
-export const classOfPlace = (p: Place): string | undefined => (p.kind === "family" ? p.child.classId : p.kind === "main" ? p.classId : undefined);
 
 // --- facts and the template data of each tool ------------------------------------------------------------------------------
 
@@ -110,27 +87,34 @@ const nameOf = (ctx: Ctx, studentId: string): { full: string; given: string } =>
 
 /**
  * The student's homework of the week: what was handed in (late or not) and what is still missing, with due days and
- * extensions. The current week's work; on a Monday before anything is set for it, last week's.
+ * extensions. Work on a site the child says is done is told as their word. The current week's work; on a Monday before anything is set
+ * for it, last week's.
  */
 export function homeworkStatus(ctx: Ctx, studentId: string, classId: string): Answer {
   let week = isoWeekVn(ctx.clock.now());
   if (ctx.pack.weeks.assignments(classId, week).length === 0) week = previousIsoWeek(week);
   const list = ctx.pack.weeks.assignments(classId, week);
-  const subs = [...ctx.pack.submissions.forWeek(classId, week), ...ctx.pack.submissions.forWeek(classId, nextIsoWeek(week))].filter((s) => s.studentId === studentId);
+  const subs = ctx.pack.submissions.forWeek(classId, week).filter((s) => s.studentId === studentId);
+  const left = missingFor(ctx.pack, classId, week, ctx.clock.now(), { upcoming: true, studentId })[0];
   const name = nameOf(ctx, studentId);
   const done: Bi[] = [];
+  const claimed: Bi[] = [];
   const missing: Bi[] = [];
   const facts: Record<string, unknown>[] = [];
   for (const a of list) {
     const k = KIND_NAMES[a.kind];
     const got = subs.filter((s) => s.assignmentId === a.id);
-    const ext = ctx.pack.submissions.extensionOf(studentId, a.id);
-    const due = dayText(vnDay(ext?.dueAt ?? a.dueAt));
-    if (got.length > 0) {
-      const late = got.every((s) => s.late);
+    const item = left?.items.find((i) => i.assignment.id === a.id);
+    if (left?.claimed.some((i) => i.assignment.id === a.id) === true) {
+      claimed.push(k);
+      facts.push({ kind: k.en, title: a.title, status: "the student said it is done; not checked yet" });
+    } else if (item === undefined) {
+      const late = got.length > 0 && got.every((s) => s.late);
       done.push(late ? { vi: `${k.vi} (nộp muộn)`, en: `${k.en} (late)` } : k);
       facts.push({ kind: k.en, title: a.title, status: late ? "handed in late" : "handed in" });
     } else {
+      const ext = item.extended;
+      const due = dayText(vnDay(item.dueAt));
       missing.push(ext ? { vi: `${k.vi} (được gia hạn đến ${due.vi})`, en: `${k.en} (extended to ${due.en})` } : { vi: `${k.vi} (hạn ${due.vi})`, en: `${k.en} (due ${due.en})` });
       facts.push({ kind: k.en, title: a.title, status: "missing", due: due.vi, dueEn: due.en, ...(ext ? { extended: true } : {}) });
     }
@@ -142,11 +126,13 @@ export function homeworkStatus(ctx: Ctx, studentId: string, classId: string): An
     classId,
     week: span,
     none: list.length === 0,
-    some: list.length > 0,
+    some: done.length + missing.length > 0,
     hasDone: done.length > 0,
     hasMissing: missing.length > 0,
     both: done.length > 0 && missing.length > 0,
-    allDone: list.length > 0 && missing.length === 0,
+    hasClaimed: claimed.length > 0,
+    claimed: join(claimed),
+    allDone: list.length > 0 && missing.length + claimed.length === 0,
     done: join(done),
     missing: join(missing),
     unplaced: unplaced > 0,

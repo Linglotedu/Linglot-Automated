@@ -1,14 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { ClassStore, createLinglotPack, Families, StudentStore, SubmissionStore, WeekStore } from "../../src/index.js";
+import { ClassStore, createLinglotPack, Families, NO_END, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type AssignmentKind, type LinglotEvents } from "../../src/index.js";
 import { lastDayOf } from "./actions.js";
 import { nudgesMigrations } from "./migrations.js";
 
 /**
- * Nudges (feature architecture §4.3; scenarios §3, §8.C): one message per student with work due soon and nothing received,
- * never the same assignment twice in 48 hours, never to a paused student, one round per slot whatever the restarts, and a
- * class reminder asked at night waits for 07:00 and says so.
+ * Chasing homework (BS-1 §6, §7): one private message per child at each of the week's times, about that child's own work
+ * only, never to a child who is sick, whose family is not switched on, or who has nothing missing.
  */
 
 const FEATURE = "nudges";
@@ -18,6 +17,7 @@ const GV = "gv-co-lan";
 const SG = "g-staff";
 const MG = "g-mg-b2-2";
 const PG = { hien: "g-pg-b2-2-hien", an: "g-pg-b2-2-an", ha: "g-pg-b2-2-ha", minh: "g-pg-b2-2-minh" } as const;
+const CHILD = "hs-an";
 
 let tb: TestBot | undefined;
 afterEach(async () => {
@@ -25,51 +25,45 @@ afterEach(async () => {
   tb = undefined;
 });
 
-type Ids = Record<keyof typeof PG, string>;
-type World = { t: TestBot; ids: Ids };
+type Kid = keyof typeof PG;
+type World = { t: TestBot; ids: Record<Kid, string>; work: Partial<Record<AssignmentKind, string>>; got: (kid: Kid, kind: AssignmentKind) => void };
 
-/**
- * B2.2 with its GV and four students, each with a confirmed private group, and the class group. K12 is due Thursday 24/12
- * and Workbook Friday 25/12. An handed in both, Minh the Workbook; Hiền and Hà nothing; Hà's nudges are paused.
- */
-async function start(o: { mode?: Mode; at: Date }): Promise<World> {
-  // Quiet hours as these scenarios were written: 21:30–07:00.
-  tb = await createTestBot({ pack: createLinglotPack(), start: o.at, modes: { [FEATURE]: o.mode ?? "auto" }, heartbeatMs: 3_600_000, settings: { "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00" } });
+/** The week of 21/12 in B2.2: notebook Tuesday, Shadowing Wednesday, Workbook Thursday, TAK12 Friday, the corrections Saturday. Minh's family is not switched on. */
+const PLAN: [AssignmentKind, number][] = [["notebook", 22], ["shadowing", 23], ["workbook", 24], ["k12", 25], ["supplementary", 26]];
+
+async function start(o: { mode?: Mode; at: Date; plan?: [AssignmentKind, number][]; modes?: Record<string, Mode> }): Promise<World> {
+  tb = await createTestBot({ pack: createLinglotPack(), start: o.at, modes: { [FEATURE]: o.mode ?? "auto", submissions: "auto", ...o.modes }, heartbeatMs: 3_600_000 });
   const t = tb;
   const db = t.bot.services.db;
   const d = t.bot.services.directory;
-  new ClassStore({ db, clock: t.clock, directory: d, emit: () => {} }).upsert(CLASS, { gvId: GV, startDate: "2026-09-07" }, "test");
+  const emit = (): void => {};
+  new ClassStore({ db, clock: t.clock, directory: d, emit }).upsert(CLASS, { gvId: GV, startDate: "2026-09-07" }, "test");
   d.grantRole(GV, "gv", { classId: CLASS });
-  const [hien, an, ha, minh] = new StudentStore(db, t.clock)
-    .addMany(CLASS, [
-      { name: "Phạm Minh Hiền", row: 1 },
-      { name: "Lê An", row: 2 },
-      { name: "Trần Thu Hà", row: 3 },
-      { name: "Đỗ Đức Minh", row: 4 },
-    ])
-    .map((s) => s.id) as [string, string, string, string];
-  const ids: Ids = { hien, an, ha, minh };
+  const names = ["Phạm Minh Hiền", "Lê An", "Trần Thu Hà", "Đỗ Đức Minh"];
+  const [hien, an, ha, minh] = new StudentStore(db, t.clock).addMany(CLASS, names.map((name, i) => ({ name, row: i + 1 }))).map((s) => s.id) as [string, string, string, string];
+  const ids = { hien, an, ha, minh };
   const person = { source: "person" as const, detail: "test", at: t.clock.now() };
-  for (const k of Object.keys(PG) as (keyof typeof PG)[]) {
+  for (const k of Object.keys(PG) as Kid[]) {
     d.upsertGroup({ zaloId: PG[k], name: PG[k], memberCount: 4 });
     d.classifyGroup(PG[k], { kind: "private", classId: CLASS, subjectId: ids[k], confidence: 1, evidence: person });
   }
+  d.setMemberRole(PG.an, CHILD, { role: "hs", confidence: 1, evidence: person });
   d.upsertGroup({ zaloId: MG, name: MG, memberCount: 30 });
   d.classifyGroup(MG, { kind: "main", classId: CLASS, confidence: 1, evidence: person });
   d.upsertGroup({ zaloId: SG, name: SG, memberCount: 8 });
   d.classifyGroup(SG, { kind: "staff", confidence: 1, evidence: person });
-  const w = new WeekStore({ db, clock: t.clock, emit: () => {} });
-  const k12 = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "k12", title: "K12 buổi 12", dueAt: vnDate(2026, 12, 24, 23, 59) });
-  const workbook = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: "Workbook buổi 12", dueAt: vnDate(2026, 12, 25, 23, 59) });
-  const subs = new SubmissionStore({ db, clock: t.clock, emit: () => {} });
-  const got = (studentId: string, assignmentId: string, n: number): void => {
-    subs.record({ studentId, classId: CLASS, isoWeek: WEEK, assignmentId, mediaIds: [`m-${n}`], receivedAt: vnDate(2026, 12, 21, 21, 0), sourceMsgId: `msg-${n}`, classifiedBy: "rule", confidence: 0.9 });
+  const w = new WeekStore({ db, clock: t.clock, emit });
+  const work: World["work"] = {};
+  for (const [kind, day] of o.plan ?? PLAN) work[kind] = w.addAssignment({ classId: CLASS, isoWeek: WEEK, kind, title: `${kind} buổi 12`, dueAt: vnDate(2026, 12, day, 23, 59) });
+  const subs = new SubmissionStore({ db, clock: t.clock, emit });
+  let n = 0;
+  const got = (kid: Kid, kind: AssignmentKind): void => {
+    n++;
+    subs.record({ studentId: ids[kid], classId: CLASS, isoWeek: WEEK, assignmentId: work[kind] as string, mediaIds: [`p${n}`], receivedAt: t.clock.now(), sourceMsgId: `got-${n}`, classifiedBy: "rule", confidence: 0.9 });
   };
-  got(an, k12, 1);
-  got(an, workbook, 2);
-  got(minh, workbook, 3);
-  new Families({ db, clock: t.clock, directory: d }).pause(ha, vnDate(2026, 12, 28, 0, 0), GV, "test");
-  return { t, ids };
+  t.familiesOn();
+  d.setVoice(PG.minh, false, "test");
+  return { t, ids, work, got };
 }
 
 async function until(t: TestBot, d: number, h: number, m: number): Promise<void> {
@@ -84,135 +78,177 @@ const draftsTo = (t: TestBot, thread: string): string[] =>
 const run = (t: TestBot, action: string, zaloId: string, threadId: string, args: Record<string, unknown>) =>
   t.bot.services.commands.run({ action, args, requester: { kind: "person", zaloId, threadId }, reason: "test" });
 const ok = (t: TestBot) => t.say(GV, GV, "ok", { threadKind: "user" });
+const families = (t: TestBot) => new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory });
+/** The pack's events ride on the platform's bus, typed there with the core's events only. */
+const bus = (t: TestBot) => t.bot.services.events as unknown as { emit<K extends keyof LinglotEvents>(name: K, e: LinglotEvents[K]): Promise<void> };
 
-describe("nudges: the rounds and a class reminder (scenarios §8.C)", () => {
-  it("nudges Tuesday at 19:00, and Wednesday's class reminder skips the student nudged Tuesday and the paused one", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 22, 18, 50) });
-    await until(t, 22, 18, 59);
-    expect(Object.values(PG).flatMap((g) => textsTo(t, g))).toEqual([]);
-    await until(t, 22, 19, 5);
-    // Due within 3 days: K12 (Thursday), not yet the Workbook (Friday 23:59).
-    expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, em còn thiếu K12 (hạn thứ 5, 24/12) nhé. Làm xong em chụp bài gửi vào nhóm này nha."]);
-    expect(textsTo(t, PG.minh)).toHaveLength(1);
-    expect(textsTo(t, PG.an)).toEqual([]);
-    expect(textsTo(t, PG.ha)).toEqual([]);
+const SATURDAY = "Em hoàn thành toàn bộ bài tập trong tuần để giáo viên chấm và thống kê.";
 
-    // Wednesday: the GV asks for a class reminder. The read-back names who is nudged and who is skipped, and why.
-    await until(t, 23, 10, 0);
-    const out = await run(t, "homework.remindClass", GV, SG, { classId: CLASS });
-    expect(out.status).toBe("done");
-    await t.flush();
-    const readBack = textsTo(t, GV).join("\n");
-    expect(readBack).toContain("nhắc riêng 1 bạn chưa nộp: Phạm Minh Hiền");
-    expect(readBack).toContain("Trần Thu Hà (đang tạm dừng nhắc)");
-    expect(readBack).toContain("Đỗ Đức Minh (đã được nhắc trong 48 giờ qua)");
-    expect(textsTo(t, MG)).toEqual([]);
-    await ok(t);
-    await t.flush();
-    // The class group: what is due, no names. Hiền: only the Workbook (K12 was named to her yesterday). Minh: nothing new.
-    const mg = textsTo(t, MG);
-    expect(mg).toHaveLength(1);
-    expect(mg[0]).toContain("K12 (hạn thứ 5, 24/12)");
-    for (const name of ["Hiền", "An", "Hà", "Minh"]) expect(mg[0]).not.toContain(name);
-    expect(textsTo(t, PG.hien).at(-1)).toBe("Hiền ơi, em còn thiếu Workbook (hạn thứ 6, 25/12) nhé. Làm xong em chụp bài gửi vào nhóm này nha.");
-    expect(textsTo(t, PG.minh)).toHaveLength(1);
-    expect(textsTo(t, PG.ha)).toEqual([]);
-    expect(textsTo(t, GV).join("\n")).toContain("Đã nhắn nhóm lớp B2.2 và nhắc riêng 1 bạn: Phạm Minh Hiền.");
-
-    // Once per class per day.
-    const again = await run(t, "homework.remindClass", GV, SG, { classId: CLASS });
-    expect(again.result?.messageVi).toContain("nhắc lớp B2.2 lúc 10:00 rồi");
-  }, 240_000);
-
-  it("a restart at 18:59 on Thursday still gives one round", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 24, 18, 50) });
-    await until(t, 24, 18, 59);
-    await t.restart();
-    await until(t, 24, 19, 3);
-    await t.restart();
-    await until(t, 24, 19, 30);
-    expect(textsTo(t, PG.hien)).toHaveLength(1);
-    expect(textsTo(t, PG.hien)[0]).toContain("K12 (hạn thứ 5, 24/12), Workbook (hạn thứ 6, 25/12)");
-    expect(textsTo(t, PG.minh)).toHaveLength(1);
-    expect(textsTo(t, PG.ha)).toEqual([]);
-    expect(t.bot.services.db.prepare("SELECT state FROM f_nudges_steps WHERE \"key\" = ?").get(`nudges:${CLASS}:${WEEK}-4`)).toEqual({ state: "done" });
-  }, 240_000);
-
-  it("a class reminder asked at 22:00 waits for 07:00 and says so", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 22, 22, 0) });
-    await run(t, "homework.remindClass", GV, SG, { classId: CLASS });
-    await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Đang giờ im lặng nên tin đi lúc 07:00 23/12.");
-    await ok(t);
-    await t.flush();
-    expect(textsTo(t, GV).filter((x) => x.startsWith("Đã nhắn nhóm lớp B2.2"))).toEqual([expect.stringContaining("tin đi lúc 07:00 23/12") as string]);
-    await until(t, 23, 6, 55);
-    expect([MG, PG.hien, PG.minh].flatMap((g) => textsTo(t, g))).toEqual([]);
-    await until(t, 23, 7, 10);
-    expect(textsTo(t, MG)).toHaveLength(1);
-    expect(textsTo(t, PG.hien)).toHaveLength(1);
-    expect(textsTo(t, PG.minh)).toHaveLength(1);
-    // The Tuesday round's window closed while it was night: it is skipped, never sent late.
-    expect(t.bot.services.db.prepare("SELECT state FROM f_nudges_steps WHERE \"key\" = ?").get(`nudges:${CLASS}:${WEEK}-2`)).toEqual({ state: "skipped" });
-  }, 240_000);
-
-  it("a nudge approved at 23:45 is checked again at 07:00: work handed in at 23:50 is never asked for", async () => {
-    const { t, ids } = await start({ at: vnDate(2026, 12, 22, 23, 40) });
-    await run(t, "homework.remindClass", GV, SG, { classId: CLASS });
-    await t.flush();
-    await until(t, 22, 23, 45);
-    await ok(t);
-    await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("nhắc riêng 2 bạn: Phạm Minh Hiền, Đỗ Đức Minh");
-    // Hiền hands in both pieces at 23:50, after the approval.
-    await until(t, 22, 23, 50);
-    const s = t.bot.services;
-    const subs = new SubmissionStore({ db: s.db, clock: t.clock, emit: () => {} });
-    for (const [i, a] of new WeekStore({ db: s.db, clock: t.clock, emit: () => {} }).assignments(CLASS, WEEK).entries()) {
-      subs.record({ studentId: ids.hien, classId: CLASS, isoWeek: WEEK, assignmentId: a.id, mediaIds: [`late-${i}`], receivedAt: t.clock.now(), sourceMsgId: `late-msg-${i}`, classifiedBy: "rule", confidence: 0.9 });
-    }
-    await until(t, 23, 7, 10);
+describe("nudges: the week", () => {
+  it("one child on time, one who says it is done, one sick: each hears only what is theirs", async () => {
+    const { t, ids, got } = await start({ at: vnDate(2026, 12, 22, 19, 20) });
+    got("hien", "notebook");
+    families(t).pauseUntilBack(ids.ha, "handoff", "sick");
+    await until(t, 22, 19, 29);
+    expect(t.channel.sent).toEqual([]);
+    await until(t, 22, 19, 40);
     expect(textsTo(t, PG.hien)).toEqual([]);
-    // Minh still has K12 missing: his nudge goes, and the outbox drops it if it cannot go before K12 is due.
-    expect(textsTo(t, PG.minh)).toEqual(["Minh ơi, em còn thiếu K12 (hạn thứ 5, 24/12) nhé. Làm xong em chụp bài gửi vào nhóm này nha."]);
-    const row = s.db.prepare("SELECT deadline FROM outbox WHERE thread_id = ?").get(PG.minh) as { deadline: string | null };
-    expect(row.deadline).toBe(vnDate(2026, 12, 24, 23, 59).toISOString());
-    expect(s.db.prepare("SELECT state, reason FROM f_nudges_held WHERE student_id = ?").get(ids.hien)).toEqual({ state: "dropped", reason: "nothing missing any more" });
+    expect(textsTo(t, PG.an)).toEqual(["An ơi, hôm nay em nộp vở ghi nhé. Em chụp bài gửi vào nhóm này giúp thầy."]);
+    // Paper is not asked about a second time the same evening.
+    await until(t, 22, 21, 50);
+    expect(textsTo(t, PG.an)).toHaveLength(1);
+
+    // Wednesday: one message holds what is still missing and the question about web work.
+    await until(t, 23, 19, 40);
+    expect(textsTo(t, PG.an).slice(1)).toEqual(["An ơi, thầy chưa thấy vở ghi của em. Em chụp bài gửi vào nhóm này giúp thầy. Còn Shadowing hôm nay em làm xong chưa? Xong thì em nhắn thầy một câu nhé."]);
+    expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, Shadowing hôm nay em làm xong chưa? Xong thì em nhắn thầy một câu nhé."]);
+    await t.say(PG.an, CHILD, "em làm xong shadowing rồi ạ");
+    await until(t, 23, 19, 50);
+    expect(textsTo(t, PG.an).at(-1)).toBe("Thế là tốt rồi, thầy ghi nhận em đã xong Shadowing nhé.");
+    await until(t, 23, 21, 40);
+    expect(textsTo(t, PG.an)).toHaveLength(3);
+    expect(textsTo(t, PG.hien).slice(1)).toEqual(["Hiền ơi, thầy chưa thấy em báo Shadowing. Em làm đến đâu rồi, có chỗ nào khó cần thầy gợi ý không?"]);
+
+    // Friday: the list, with nothing that is due on Saturday; no second question at 21:30.
+    await until(t, 25, 19, 0);
+    got("hien", "workbook");
+    const before = { hien: textsTo(t, PG.hien).length, an: textsTo(t, PG.an).length };
+    await until(t, 25, 20, 30);
+    await bus(t).emit("stats.friday", { classId: CLASS, isoWeek: WEEK, at: t.clock.now() });
+    await t.flush();
+    await until(t, 25, 22, 30);
+    expect(textsTo(t, PG.hien).slice(before.hien + 1)).toEqual(["Hiền ơi, tuần này em còn thiếu Shadowing và TAK12. Em cố gắng làm xong trong tối thứ 7 để thầy chấm và thống kê cho kịp nhé."]);
+    expect(textsTo(t, PG.an).slice(before.an + 1)).toEqual(["An ơi, tuần này em còn thiếu vở ghi, Workbook và TAK12. Em cố gắng làm xong trong tối thứ 7 để thầy chấm và thống kê cho kịp nhé."]);
+
+    // Saturday: the same words to everyone, nothing at 19:30.
+    await until(t, 26, 20, 0);
+    expect(textsTo(t, PG.hien).at(-1)).toBe(SATURDAY);
+    expect(textsTo(t, PG.an).at(-1)).toBe(SATURDAY);
+    for (const k of ["shadowing", "k12", "supplementary"] as const) got("hien", k);
+    const saturday = textsTo(t, PG.hien).length;
+
+    // Sunday: only the one still missing something, and nothing in the evening.
+    await until(t, 27, 21, 0);
+    expect(textsTo(t, PG.hien)).toHaveLength(saturday);
+    expect(textsTo(t, PG.an).at(-1)).toBe("An ơi, em còn thiếu vở ghi, Workbook, TAK12 và bài bổ trợ. Em bổ sung trước 20h tối nay giúp thầy nhé, sau giờ đó là chốt tuần rồi.");
+
+    expect(textsTo(t, PG.ha)).toEqual([]);
+    expect(textsTo(t, PG.minh)).toEqual([]);
+    expect(textsTo(t, MG)).toEqual([]);
   }, 240_000);
 
-  it("in trial mode the round is drafts only", async () => {
-    const { t } = await start({ mode: "shadow", at: vnDate(2026, 12, 22, 18, 58) });
-    await until(t, 22, 19, 5);
-    expect(Object.values(PG).flatMap((g) => textsTo(t, g))).toEqual([]);
+  it("a restart on the minute sends once, and the list without a Friday table goes at 21:00", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 25, 19, 25) });
+    await until(t, 25, 19, 30);
+    await t.restart();
+    await until(t, 25, 19, 45);
+    expect(textsTo(t, PG.hien)).toHaveLength(1);
+    await until(t, 25, 20, 59);
+    expect(textsTo(t, PG.hien)).toHaveLength(1);
+    await until(t, 25, 21, 10);
+    expect(textsTo(t, PG.hien)).toHaveLength(2);
+    // The table came after the list: the list is not sent again.
+    await bus(t).emit("stats.friday", { classId: CLASS, isoWeek: WEEK, at: t.clock.now() });
+    await t.flush();
+    expect(textsTo(t, PG.hien)).toHaveLength(2);
+  }, 240_000);
+
+  it("in trial mode everything is a draft, also for a family not switched on yet", async () => {
+    const { t } = await start({ mode: "shadow", at: vnDate(2026, 12, 22, 19, 28) });
+    await until(t, 22, 19, 40);
+    expect(t.channel.sent).toEqual([]);
     expect(draftsTo(t, PG.hien)).toHaveLength(1);
-    expect(draftsTo(t, PG.ha)).toEqual([]);
+    expect(draftsTo(t, PG.minh)).toHaveLength(1);
+  }, 240_000);
+
+  it("a message missed while the bot was off is dropped, and a child with a photo not placed yet is left alone", async () => {
+    const { t, ids } = await start({ at: vnDate(2026, 12, 22, 21, 5) });
+    await until(t, 22, 21, 20);
+    expect(t.channel.sent).toEqual([]);
+    expect(t.bot.services.db.prepare("SELECT state FROM f_nudges_steps WHERE \"key\" = ?").get(`nudges:${CLASS}:2026-12-22:daily`)).toEqual({ state: "skipped" });
+    await until(t, 23, 18, 0);
+    new SubmissionStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).record({ studentId: ids.an, classId: CLASS, isoWeek: WEEK, mediaIds: ["x"], receivedAt: t.clock.now(), sourceMsgId: "x", classifiedBy: "rule", confidence: 0.5 });
+    await until(t, 23, 19, 40);
+    expect(textsTo(t, PG.an)).toEqual([]);
+    expect(textsTo(t, PG.hien)).toHaveLength(1);
+  }, 240_000);
+
+  it("a class taught on Saturday evening hears of its Workbook once the lesson's report is in", async () => {
+    const { t, got } = await start({ at: vnDate(2026, 12, 26, 21, 0), plan: [["workbook", 27]] });
+    const db = t.bot.services.db;
+    const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
+    classes.setSlots(CLASS, [{ weekday: 6, start: "19:00", durationMin: 105 }], "2026-12-21", "test");
+    const calendar = new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} });
+    calendar.generate(CLASS, "2026-12-21", 7);
+    const session = calendar.list(CLASS, vnDate(2026, 12, 26), vnDate(2026, 12, 27))[0]!;
+    got("an", "workbook");
+    await until(t, 26, 21, 5);
+    expect(t.channel.sent).toEqual([]);
+    calendar.recordReport(session.id, { receivedAt: t.clock.now(), fields: {}, ratings: [], absentees: [], unparsed: [] });
+    for (let i = 0; i < 2; i++) await bus(t).emit("report.received", { sessionId: session.id, classId: CLASS, by: GV, at: t.clock.now() });
+    await t.flush();
+    expect(textsTo(t, PG.hien)).toEqual(["Các em hoàn thành Workbook và nạp trong ngày Chủ nhật nhé. (Trước 20h)"]);
+    expect(textsTo(t, PG.an)).toEqual([]);
   }, 240_000);
 });
 
 describe("nudges: a teacher's requests", () => {
-  it("nudges the student of the family group the GV asks in, at once, once a day", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
-    const out = await run(t, "homework.remindStudent", GV, PG.hien, {});
+  it("reminds a whole class in private only, after the read-back", async () => {
+    const { t, ids, got } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    for (const [k] of PLAN) got("an", k);
+    families(t).pauseUntilBack(ids.ha, GV, "test");
+    const out = await run(t, "homework.remindClass", GV, SG, { classId: CLASS, kind: "workbook" });
     expect(out.status).toBe("done");
     await t.flush();
-    expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, em còn thiếu K12 (hạn thứ 5, 24/12), Workbook (hạn thứ 6, 25/12) nhé. Làm xong em chụp bài gửi vào nhóm này nha."]);
-    const again = await run(t, "homework.remindStudent", GV, PG.hien, {});
-    expect(again.result?.messageVi).toContain("đã nhắc Phạm Minh Hiền rồi");
+    const readBack = textsTo(t, GV).join("\n");
+    expect(readBack).toContain("Nhắc riêng 1 bạn lớp B2.2 còn thiếu bài: Phạm Minh Hiền");
+    expect(readBack).toContain("Trần Thu Hà (đang tạm dừng nhắc)");
+    expect(readBack).toContain("Đỗ Đức Minh (nhóm riêng chưa được xác nhận hoặc chưa bật)");
+    await ok(t);
+    await t.flush();
+    expect(textsTo(t, MG)).toEqual([]);
+    expect(textsTo(t, PG.hien)).toEqual(["Hiền ơi, em còn thiếu Workbook (hạn thứ 5, 24/12) nhé. Bài giấy thì em chụp gửi vào nhóm này, bài trên web làm xong em nhắn thầy một câu nha."]);
+    const again = await run(t, "homework.remindClass", GV, SG, { classId: CLASS });
+    expect(again.result?.messageVi).toContain("nhắc lớp B2.2 lúc 10:00 rồi");
+  }, 240_000);
+
+  it("a reminder approved in quiet hours is checked again in the morning", async () => {
+    const { t, got } = await start({ at: vnDate(2026, 12, 22, 23, 40) });
+    await run(t, "homework.remindClass", GV, SG, { classId: CLASS, kind: "workbook" });
+    await t.flush();
+    expect(textsTo(t, GV).join("\n")).toContain("Đang giờ im lặng nên tin đi lúc 06:00 23/12.");
+    await ok(t);
+    await t.flush();
+    got("hien", "workbook");
+    await until(t, 23, 6, 10);
+    expect(textsTo(t, PG.hien)).toEqual([]);
+    expect(textsTo(t, PG.an)).toHaveLength(1);
+  }, 240_000);
+
+  it("reminds the student of the family group the GV asks in, at once, once a day", async () => {
+    const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    expect((await run(t, "homework.remindStudent", GV, PG.hien, {})).status).toBe("done");
     await t.flush();
     expect(textsTo(t, PG.hien)).toHaveLength(1);
+    const again = await run(t, "homework.remindStudent", GV, PG.hien, {});
+    expect(again.result?.messageVi).toContain("đã nhắc Phạm Minh Hiền rồi");
     // Anyone who is not the class's staff gets nothing.
     const parent = await run(t, "homework.remindStudent", "ph-me-hien", PG.hien, {});
     expect(parent.result?.messageVi).toBeUndefined();
   }, 240_000);
 
-  it("pauses a student to the end of Sunday by default and resumes on request", async () => {
+  it("leaves a sick child alone with no end, until the teacher says they are back", async () => {
     const { t, ids } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
-    const fam = new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory });
+    const fam = families(t);
     const out = await run(t, "student.pause", GV, SG, { classId: CLASS, student: "Phạm Minh Hiền" });
-    expect(out.result?.messageVi).toContain("tạm dừng nhắc bài cho Phạm Minh Hiền (lớp B2.2) đến hết chủ nhật, 27/12");
+    expect(out.result?.messageVi).toContain("cho đến khi bạn đi học lại");
+    expect(fam.pausedUntil(ids.hien)).toEqual(NO_END);
+    // A day the teacher names takes the place of "until they are back".
+    await run(t, "student.pause", GV, SG, { classId: CLASS, student: "Phạm Minh Hiền", until: "27/12" });
     expect(fam.pausedUntil(ids.hien)).toEqual(vnDate(2026, 12, 28, 0, 0));
-    const back = await run(t, "student.resume", GV, SG, { classId: CLASS, student: "Phạm Minh Hiền" });
-    expect(back.result?.messageVi).toContain("Đã bỏ tạm dừng");
+    await t.say(GV, GV, "Phạm Minh Hiền lớp B2.2 đi học lại rồi ạ", { threadKind: "user" });
+    await t.flush();
+    expect(textsTo(t, GV).at(-1)).toContain("nhắc bài lại cho Phạm Minh Hiền");
     expect(fam.pausedUntil(ids.hien)).toBeUndefined();
   }, 240_000);
 

@@ -15,37 +15,39 @@ export { FRIDAY_PROGRESS_DEFAULTS, fridayProgressSettingsSchema, type FridayProg
 const here = dirname(fileURLToPath(import.meta.url));
 const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "table.md")));
 
-const KIND_FIELD = (vi: string, en: string) => ({ labelVi: `Cột ${vi} trong bảng tiến độ (Vinh nhận được loại bài này)`, labelEn: `${en} column in the progress table (Vinh can see this kind arrive)`, edit: "page" as const });
+const KIND_FIELD = (vi: string, en: string) => ({ labelVi: `Theo dõi ${vi} (cột trong bảng tạm thời, và tính là bài tập)`, labelEn: `Follow ${en} (a column of the provisional table, and counted as homework)`, edit: "page" as const });
 
 /**
- * The Friday progress table (TA-4, Quy trình trợ giảng 4, Điều 14.1; feature architecture §4.4). On Friday at 19:00 each
- * class's main group gets the week's table: each student with ✅ or ❌ per assignment due by Saturday, "–" for a paused
- * student, no scores; only kinds Vinh can see arrive get a column, and students with everything received come first. The
- * class's GV approves it in confirm; a table a staff member of the class posted first is the step done by a person.
+ * The provisional table (BS-1 §6, §10). On Friday at 20:30 each class's main group gets a picture of the week so far: the marks
+ * already there, what was due and is surely not in, and blanks for what nobody knows yet. It needs no approval. A table a
+ * staff member posted first counts instead. Each child's own list of missing work follows it (`stats.friday`).
  */
 export const fridayProgress = defineFeature({
   id: FEATURE_ID,
-  version: "1.0.0",
-  title: { vi: "Bảng tiến độ nộp bài thứ 6", en: "Friday progress table" },
+  version: "2.0.0",
+  title: { vi: "Thống kê tạm thời tối thứ 6", en: "Friday provisional table" },
   description: {
-    vi: "Tối thứ 6 (19:00) Vinh đăng vào nhóm chính của từng lớp bảng tiến độ nộp bài của tuần: mỗi bạn một dòng, mỗi bài đến hạn trước hết thứ 7 một dấu ✅ (đã nhận) hoặc ❌ (chưa nhận), “–” cho bạn đang tạm dừng nhắc hoặc được gia hạn; không có điểm. Chỉ các loại bài Vinh nhận được mới có cột; các bạn đã nộp đủ đứng đầu. Ở chế độ “cần duyệt”, GV của lớp duyệt bảng trước khi đăng. Nếu trợ giảng hay GV của lớp đã tự đăng bảng trong nhóm chính thì Vinh không đăng nữa; quá 21:00 thì bỏ, không đăng muộn. Lớp không có đúng một nhóm chính thì không đăng gì và báo ban quản lý.",
-    en: "On Friday evening (19:00) Vinh posts the week's homework progress table in each class's main group: one line per student, and for each assignment due by the end of Saturday a ✅ (received) or ❌ (not received), “–” for a student whose nudges are paused or who has an extension; no scores. Only kinds Vinh can see arrive get a column; students who handed in everything come first. In “confirm” mode the class's GV approves the table before it is posted. If the class's TA or GV already posted a table in the main group, Vinh does not; after 21:00 it is skipped, never posted late. A class without exactly one main group gets nothing and the management is told.",
+    vi: "20:30 tối thứ 6 Vinh đăng lên nhóm chính từng lớp ảnh bảng thống kê tạm thời của tuần: điểm đã có, bài đến hạn mà chưa nộp, còn chưa biết thì để trống. Không cần duyệt. Thầy cô của lớp đã tự đăng bảng thì Vinh không đăng nữa; quá 22:30 thì bỏ, không đăng muộn. Ngay sau đó từng em nhận danh sách bài còn thiếu trong nhóm riêng.",
+    en: "On Friday at 20:30 Vinh posts a picture of the week's provisional table in each class's main group: the marks already there, the work that was due and is not in, and blanks for what is not known yet. No approval is needed. If the class's teachers posted a table themselves, Vinh does not; after 22:30 it is skipped, never posted late. Right after it each child gets the list of what is missing in the private group.",
   },
-  source: ["Quy trình trợ giảng 4", "Điều 14.1"],
+  source: ["BS-1", "Quy trình trợ giảng 4", "Điều 14.1"],
+  secrets: ["GOOGLE_SA_JSON"],
+  hosts: ["oauth2.googleapis.com", "sheets.googleapis.com"],
   defaultMode: "shadow",
-  maxMode: "confirm",
   settings: {
     schema: fridayProgressSettingsSchema,
     defaults: FRIDAY_PROGRESS_DEFAULTS,
     fields: {
-      "postAt.weekday": { labelVi: "Thứ đăng bảng tiến độ (1 = thứ 2 … 5 = thứ 6, 7 = Chủ nhật)", labelEn: "Weekday of the progress table (1 = Monday … 5 = Friday, 7 = Sunday)", edit: "page" },
-      "postAt.at": { labelVi: "Giờ đăng bảng tiến độ", labelEn: "Time of the progress table", edit: "page" },
-      until: { labelVi: "Giờ hết hạn đăng bảng tiến độ (sau giờ này không đăng nữa)", labelEn: "Time the progress table closes (nothing is posted after it)", edit: "page" },
+      "postAt.weekday": { labelVi: "Thứ đăng thống kê tạm thời (1 = thứ 2 … 5 = thứ 6, 7 = Chủ nhật)", labelEn: "Weekday of the provisional table (1 = Monday … 5 = Friday, 7 = Sunday)", edit: "page" },
+      "postAt.at": { labelVi: "Giờ đăng thống kê tạm thời", labelEn: "Time of the provisional table", edit: "page" },
+      until: { labelVi: "Giờ hết hạn đăng thống kê tạm thời (sau giờ này không đăng nữa)", labelEn: "Time the provisional table closes (nothing is posted after it)", edit: "page" },
       "kinds.workbook": KIND_FIELD("Workbook", "Workbook"),
       "kinds.k12": KIND_FIELD("K12", "K12"),
       "kinds.shadowing": KIND_FIELD("Shadowing", "Shadowing"),
-      "kinds.summary": KIND_FIELD("Tóm tắt", "Summary"),
-      "kinds.notebook": KIND_FIELD("Vở ghi", "Notebook"),
+      "kinds.summary": KIND_FIELD("Bài viết", "writing"),
+      "kinds.notebook": KIND_FIELD("vở ghi", "the notebook"),
+      "kinds.workbook_fix": KIND_FIELD("vở chữa Workbook", "Workbook corrections"),
+      "kinds.writing_fix": KIND_FIELD("vở chữa bài viết", "writing corrections"),
       "kinds.supplementary": KIND_FIELD("bài bổ trợ", "supplementary work"),
       "kinds.test": KIND_FIELD("bài kiểm tra", "tests"),
     },

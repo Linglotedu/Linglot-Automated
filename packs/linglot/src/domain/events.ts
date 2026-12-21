@@ -20,7 +20,7 @@ export const LINGLOT_EVENTS = [
   "key.approved",
   "key.missing",
   "grading.drafted",
-  "batch.approved",
+  "grading.sent",
   "grading.returned",
   "grading.corrected",
   "student.joined",
@@ -29,11 +29,15 @@ export const LINGLOT_EVENTS = [
   "flag.closed",
   "lapse.decided",
   "note.saved",
+  "stats.friday",
+  "child.back",
+  "notebook.answered",
 ] as const satisfies readonly (keyof LinglotEvents)[];
 
 export type LinglotEventName = (typeof LINGLOT_EVENTS)[number];
 
-export type AssignmentKind = "workbook" | "k12" | "shadowing" | "summary" | "notebook" | "supplementary" | "test";
+/** `workbook_fix`, `writing_fix`: the books a student copies the corrected Workbook and the corrected writing into. */
+export type AssignmentKind = "workbook" | "k12" | "shadowing" | "summary" | "notebook" | "workbook_fix" | "writing_fix" | "supplementary" | "test";
 
 export type NoticeKind = "absence" | "excuse" | "extension" | "dispute" | "question" | "lead";
 
@@ -73,7 +77,7 @@ export type LinglotEvents = {
   "score.recorded": { classId: string; isoWeek: string; studentId: string; kind: AssignmentKind; source: string; level?: string; value?: number };
   /** A family member (or a stranger, kind "lead") told Vinh something a person must know. */
   "notice.added": { id: string; kind: NoticeKind; threadId: string; studentId?: string; classId?: string };
-  /** The week of a class closed (Sunday 21:00): later work counts in a later week. */
+  /** The week of a class closed (Sunday 20:00): later work counts in a later week. */
   "week.closed": { classId: string; isoWeek: string; at: Date };
   /** The week's stats reached the main group; `by` approved them. */
   "stats.posted": { classId: string; isoWeek: string; by: string; at: Date };
@@ -81,14 +85,14 @@ export type LinglotEvents = {
   "key.approved": { keyId: string; bookId: string; page: number; version: number; by: string };
   /**
    * Grading met a page with no approved key (`bookId` set), or a class whose book nobody named (`bookId` absent): the
-   * answer-keys feature asks the class's GV, once per book and page (or once per class for the book), in one DM a day.
+   * answer-keys feature asks in the class's teacher group at once, once per book and page (or once per class for the book).
    */
   "key.missing": { classId: string; page?: number; bookId?: string };
-  /** The bot graded a submission; the grading waits in its class's batch for the GV. */
+  /** The bot marked a submission; the marked pages go to the class's teachers 30 minutes after its last photo, answer or key. */
   "grading.drafted": { gradingId: string; submissionId: string; studentId: string; classId: string; isoWeek: string };
-  /** The GV approved a class's batch: its gradings may now go back to the students. */
-  "batch.approved": { batchId: string; classId: string; isoWeek: string; by: string };
-  /** An approved grading reached the student. */
+  /** The marked pages are in the class's teacher group and the mark is recorded (again after a correction). The family knows nothing yet. */
+  "grading.sent": { gradingId: string; submissionId: string; classId: string; isoWeek: string; studentId: string; at: Date };
+  /** A teacher passed the marked pages on to the student: from now on the family may hear the mark. */
   "grading.returned": { gradingId: string; classId: string; isoWeek: string; studentId: string; at: Date };
   /** A GV changed an item's verdict, gave a score of their own, or rewrote the comment. */
   "grading.corrected": { gradingId: string; classId: string; isoWeek: string; studentId: string; kind: "item" | "score" | "comment"; by: string };
@@ -102,8 +106,14 @@ export type LinglotEvents = {
   "flag.closed": { flagId: string; studentId: string; classId: string; type: string; by: string; reason: string };
   /** BQL confirmed or dismissed a lapse fact. */
   "lapse.decided": { factId: string; decision: "confirmed" | "dismissed"; by: string };
+  /** The Friday table of a class is done (posted, or there was none to post): each child's list of missing work may go out. */
+  "stats.friday": { classId: string; isoWeek: string; at: Date };
+  /** A teacher said a sick student is back in class: their homework is asked for again. */
+  "child.back": { studentId: string; classId: string; by: string; at: Date };
   /** A knowledge note was stored. */
   "note.saved": { noteId: number; audience: "family" | "staff"; classId?: string; level?: string; by: string };
+  /** Someone answered a question a feature asked through `pack.notebook.ask` (`key` is the asker's). */
+  "notebook.answered": { questionId: number; key: string; answer: string; by: string; classId?: string };
 };
 
 // Fails to compile when an event has a payload type but is not in the list above.

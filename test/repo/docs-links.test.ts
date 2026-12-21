@@ -17,10 +17,10 @@ import { describe, expect, it } from "vitest";
 const repo = resolve(import.meta.dirname, "..", "..");
 
 /** The guides people follow step by step: every command and every relative link in them is checked. */
-const GUIDES = ["cai-dat", "su-dung", "cap-nhat", "su-co", "yeu-cau-tinh-nang", "chuyen-may"].map((n) => `docs/huong-dan/${n}.md`);
+const GUIDES = ["cai-dat", "su-dung", "bat-dau-chay-that", "cap-nhat", "su-co", "yeu-cau-tinh-nang", "chuyen-may"].map((n) => `docs/huong-dan/${n}.md`);
 /** Each Vietnamese guide (primary) and its English twin in docs/guides/. */
 const TWINS: [string, string][] = [
-  ["cai-dat", "installation"], ["su-dung", "daily-use"], ["cap-nhat", "updates"], ["su-co", "troubleshooting"],
+  ["cai-dat", "installation"], ["su-dung", "daily-use"], ["bat-dau-chay-that", "going-live"], ["cap-nhat", "updates"], ["su-co", "troubleshooting"],
   ["yeu-cau-tinh-nang", "feature-requests"], ["chuyen-may", "moving-computers"],
 ].map(([vi, en]) => [`docs/huong-dan/${vi}.md`, `docs/guides/${en}.md`]);
 
@@ -162,7 +162,7 @@ describe("the checker itself", () => {
     const o = { scripts, exists: inRepo, cli };
     expect(commandProblem("npm run check", o)).toBeUndefined();
     expect(commandProblem("npm run deploy", o)).toMatch(/deploy/u);
-    expect(commandProblem("node apps/bot/dist/main.js simulate --days 3", o)).toBeUndefined();
+    expect(commandProblem("node apps/bot/dist/main.js simulate --pilot", o)).toBeUndefined();
     expect(commandProblem("node apps/bot/dist/main.js fly", o)).toMatch(/fly/u);
     expect(commandProblem("node apps/bot/dist/main.js start --turbo", o)).toMatch(/--turbo/u);
     expect(commandProblem("node apps/bot/dist/nothing.js", o)).toMatch(/nothing/u);
@@ -177,7 +177,7 @@ describe("the checker itself", () => {
 
   it("reads the bot's real commands from its usage text", () => {
     for (const c of ["start", "self-test", "check", "doctor", "migrate", "backup", "restore", "features", "simulate"]) expect(cli.commands.has(c), c).toBe(true);
-    expect(cli.flags.has("--days")).toBe(true);
+    expect(cli.flags.has("--pilot")).toBe(true);
   });
 });
 

@@ -5,8 +5,8 @@ import { join } from "node:path";
 import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter,
-  openDatabase, Outbox, Pipeline, renderHelp, PluginHost, registerCoreSettings, RuleIntentResolver, NaturalResolver, IntentLog, ChatWriter, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
-  TelegramSink, testModeAllowList, audienceOf, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
+  openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, RuleIntentResolver, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
+  TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
   type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef,
@@ -431,6 +431,22 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       clock, settings, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)),
       // The language of a message follows who reads the thread, derived the way the dispatcher derives it.
       audienceOf: (threadId, threadKind) => audienceOf(threadId, threadKind, { directory, pinned, staffRoles: () => settings.effective<OutboxSettings>("outbox").staffRoles }),
+      refusalOf: (m, cleared) => refusalOf(m, cleared, { directory, pinned }),
+      onRefused: ({ threadId, feature, refused }) => {
+        logger.warn({ threadId, feature, refused }, "a message was refused by the rules on where the account may write");
+        const name = directory.group(threadId)?.name ?? threadId;
+        const why = REFUSAL_TEXT[refused];
+        // One alert per reason (the alerts merge repeats by key): the groups are in the outbox with their reason.
+        void events.emit("alert.raised", {
+          // A family not told yet is the ordinary state before the owner's call, not a fault.
+          level: refused === "family-off" ? "info" : "warn",
+          key: `send-refused:${refused}`,
+          titleVi: "Có tin Vinh không được gửi vào nhóm",
+          detailVi: `Nhóm “${name}”: ${why.vi}. Tin đó không gửi. Nhắn trong nhóm điều hành (ví dụ “thêm nhóm lớp B1.9”, “đã trao đổi với nhà Minh lớp B1.9”).`,
+          titleEn: "A message was not allowed into a group",
+          detailEn: `Group “${name}”: ${why.en}. The message was not sent. Type in the control group (for example “add the groups of B1.9”, “the family of Minh in B1.9 has been told”).`,
+        });
+      },
     });
     const limiter = new Limiter(db, { settings, lastIncomingAt: (t) => archive.lastIncomingAt(t) });
     const allowList = testModeAllowList({ testMode: machine.testMode, testAllowList: machine.testAllowList, ...(machine.testGroupId !== undefined ? { testGroupId: machine.testGroupId } : {}) });
@@ -439,6 +455,8 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const dispatcher = new Dispatcher({
       outbox, limiter, channel, directory, archive, bus: events, settings, clock, random, pinned, logger,
       allowedThreads: () => allowList,
+      // The approval of a main-group post was checked when it was queued.
+      refusalOf: (m) => refusalOf(m, "queued", { directory, pinned }),
     });
     dispatcherRef = dispatcher;
     const broadcasts = new Broadcasts(db, { outbox, clock, settings, random, logger });
@@ -489,16 +507,14 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     });
     const commandSettings = (): CommandSettings => settings.effective<CommandSettings>("commands");
     const intents = new RuleIntentResolver([], () => ({ confident: commandSettings().fuzzyConfident, suggest: commandSettings().fuzzySuggest }));
-    // Natural-language commands: the fast AI tier picks among the person's own commands when no rule matched (§6.3 step 6).
     const intentLog = new IntentLog(db, clock);
-    const natural = new NaturalResolver({
+    // Every message for the account that is no exact command: one conversation, with the person's own tools (conversation/turn.ts).
+    const conversation = new Conversation({
       ai, clock, log: logger,
-      action: (id) => commands.info(id),
-      intent: (id) => intents.info(id),
-      settings: () => {
-        const c = commandSettings();
-        return { enabled: c.naturalLanguage, run: c.naturalRun, ask: c.naturalAsk, timeoutMs: c.naturalTimeoutMs };
-      },
+      enabled: () => commandSettings().naturalLanguage,
+      timeoutMs: () => commandSettings().naturalTimeoutMs,
+      knownClass: (code) => theDb2.prepare("SELECT 1 FROM dir_groups WHERE class_id = ? LIMIT 1").get(code) !== undefined,
+      ...(o.pack.conversation?.checkFamilyReply ? { familyCheck: o.pack.conversation.checkFamilyReply } : {}),
       record: (r) => {
         try {
           intentLog.record(r);
@@ -558,16 +574,32 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       alerts.raise({ level: "warn", key: `feature-failed:${f.id}`, titleVi: `Tính năng ${f.id} không nạp được`, detailVi: f.reasonVi, titleEn: `Feature ${f.id} did not load`, detailEn: f.reasonEn });
     }
 
+    /** What works now, from the real modes and state: the only thing Vinh may claim about himself. */
+    const capabilities = (c: { state: boolean }): string => {
+      const loaded = new Set(features.loaded);
+      const box = settings.effective<OutboxSettings>("outbox");
+      const told = directory.activeGroups().filter((g) => directory.voiceOn(g.zaloId)).length;
+      return capabilitySheet({
+        features: o.pack.features.filter((f) => loaded.has(f.id)).map((f) => ({ title: f.title.vi, ...(f.description ? { description: f.description.vi } : {}), mode: modes.get(f.id) })),
+        ...(c.state ? { state: [
+          ...(box.paused ? ["Đang DỪNG GỬI theo lệnh của quản lý: em chỉ nhắn được trong nhóm điều hành và tin riêng với nhân viên."] : []),
+          ...(machine.testMode ? ["Đang chạy thử: em chỉ gửi được vào nhóm thử nghiệm."] : []),
+          told > 0 ? `Em nhắn được trong ${told} nhóm riêng mà quản lý báo đã trao đổi với gia đình; các nhóm riêng khác em im lặng.` : "CHƯA nhà nào được báo về em: trong mọi nhóm riêng em im lặng, đến khi quản lý nhắn “đã trao đổi với nhà … lớp …”.",
+          "Nhóm chính của lớp: em chỉ tự nhắc lịch học trước 30 phút và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác phải được quản lý duyệt trong nhóm điều hành. Nhóm GV LINGLOT ONLINE: em chỉ đọc.",
+          ...(o.pack.conversation?.state?.(plugins.packServices(), clock.now()) ?? []),
+        ] } : {}),
+      });
+    };
     const pipeline = new Pipeline({
-      archive, directory, events, asks, commands, resolver: intents, probe: intents.exact(), natural, outbox, settings, pinned, clock, log: logger,
+      archive, directory, events, asks, commands, resolver: intents, probe: intents.exact(), conversation, outbox, settings, pinned, clock, log: logger,
+      describe: { action: (id) => commands.info(id), intent: (id) => intents.info(id) },
+      ...(o.pack.conversation?.notebook ? { notebook: o.pack.conversation.notebook(plugins.packServices()) } : {}),
+      capabilities, media: platform.media, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)),
       // A dry run reaches no Zalo, so it shows no typing either (its channel has no `typing`).
       typing: new TypingIndicator({ channel, allowed: (t, k) => dispatcher.typingAllowed(t, k), clock, log: logger }),
-      // Casual conversation (vinh-conduct §5): the writer tier, said only when a message could go out now.
-      chat: new ChatWriter({ ai, clock, log: logger, timeoutMs: () => commandSettings().naturalTimeoutMs }),
-      speakable: (t, k) => dispatcher.typingAllowed(t, k),
+      speakable: (t, k) => dispatcher.speakable(t, k),
       meId: () => o.channel.status().account?.id,
-      // The help template lives in the bundle's assets (not beside the code, which is one file in a release).
-      help: (ids) => renderHelp(ids, join(o.assetsRoot, "templates")),
+      // The templates live in the bundle's assets (not beside the code, which is one file in a release).
       templatesDir: join(o.assetsRoot, "templates"),
       suggest: (input) => intents.suggest(input),
       fuzzy: () => {

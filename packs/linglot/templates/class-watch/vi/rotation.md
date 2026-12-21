@@ -1,1 +1,0 @@
-Tuần này ({{week}}) {{you}} chấm tay bài của {{name}} lớp {{classId}} nhé (Điều 7.4, mỗi tuần một bạn theo lượt). Bài của bạn ấy {{me}} không đưa vào lượt duyệt. Chấm xong {{you}} nhập điểm, ví dụ “Workbook {{classId}}: {{given}} 8”, hoặc nhắn “đã chấm {{given}} rồi”.

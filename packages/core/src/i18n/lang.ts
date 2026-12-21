@@ -54,7 +54,7 @@ export const LANGUAGE_SCOPE = "language";
 const zMode = z.enum(LANG_MODES);
 export const languageSettingsSchema = z.object({ control: zMode, staff: zMode, family: zMode });
 export type LanguageSettings = z.infer<typeof languageSettingsSchema>;
-export const LANGUAGE_DEFAULTS: LanguageSettings = { control: "vi+en", staff: "vi+en", family: "vi" };
+export const LANGUAGE_DEFAULTS: LanguageSettings = { control: "vi", staff: "vi", family: "vi" };
 
 const OPTIONS_VI: Record<LangMode, string> = { vi: "Tiếng Việt", en: "Tiếng Anh", "vi+en": "Song ngữ (tiếng Việt trước, tiếng Anh sau)" };
 const OPTIONS_EN: Record<LangMode, string> = { vi: "Vietnamese", en: "English", "vi+en": "Bilingual (Vietnamese first, then English)" };

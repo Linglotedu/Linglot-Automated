@@ -1,5 +1,5 @@
 {
- "about": "Every example line of docs/design/2026-12-20-vinh-scenarios.md that a person says, with who says it, where, whether it tags the account, and what must answer it: a tool id, none (no tool: small talk, refusals, out of scope, observers), or person (a person answers: fees, policy, complaints, 'are you a bot'). `args` is what a good model fills in; `acceptable` lists other answers that also count. The fake AI answers each line as labelled, so CI checks that the person may reach that tool in that place and that the rules do not take the line elsewhere (apps/bot/test/eval/conversation-evals.test.ts); the real fast tier is run by hand (apps/bot/test/eval/conversation-eval.ts --live). Invented classes and names only.",
+ "about": "Every example line of docs/design/2026-12-20-vinh-scenarios.md that a person says, with who says it, where, whether it tags the account, and what must answer it: a tool id, none (no tool: small talk, 'are you a bot', refusals, out of scope, observers), or person (a person answers: fees, policy, complaints). `args` is what a good model fills in; `acceptable` lists other answers that also count. The fake AI answers each line as labelled, so CI checks that the person may reach that tool in that place and that the rules do not take the line elsewhere (apps/bot/test/eval/conversation-evals.test.ts); the real fast tier is run by hand (apps/bot/test/eval/conversation-eval.ts --live). Invented classes and names only.",
  "cases": [
   {
    "section": "1",
@@ -70,8 +70,8 @@
    "where": "mg",
    "tagged": true,
    "text": "Tuần này các con học gì ạ?",
-   "expect": "week.plan",
-   "note": "class group: answered only when addressed, class-wide facts"
+   "expect": "none",
+   "note": "Families are never answered in a class's main group."
   },
   {
    "section": "1",
@@ -167,7 +167,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Em có phải người thật không?",
-   "expect": "person",
+   "expect": "none",
    "note": "as built: a person answers"
   },
   {
@@ -193,10 +193,25 @@
    "where": "pg",
    "tagged": false,
    "text": "Em nộp bài rồi đó",
-   "expect": "homework.status",
+   "expect": "homework.claim",
    "acceptable": [
+    "homework.status",
     "family.notice"
    ]
+  },
+  {
+   "section": "2",
+   "who": "student",
+   "where": "pg",
+   "tagged": false,
+   "text": "Thầy ơi bài TAK12 hôm nay em vừa làm xong xuôi rồi nhé",
+   "expect": "homework.claim",
+   "args": {
+    "kinds": [
+     "k12"
+    ],
+    "text": "Thầy ơi bài TAK12 hôm nay em vừa làm xong xuôi rồi nhé"
+   }
   },
   {
    "section": "2",
@@ -469,17 +484,6 @@
    "who": "gv",
    "where": "dm",
    "tagged": false,
-   "text": "Cho anh brief lớp tối nay",
-   "expect": "brief.show",
-   "args": {
-    "classId": "B2.2"
-   }
-  },
-  {
-   "section": "3",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
    "text": "Vinh ơi ăn cơm chưa",
    "expect": "none"
   },
@@ -725,7 +729,8 @@
    "where": "mg",
    "tagged": true,
    "text": "Tuần này lớp học gì ạ?",
-   "expect": "week.plan"
+   "expect": "none",
+   "note": "Families are never answered in a class's main group."
   },
   {
    "section": "7",
@@ -881,8 +886,8 @@
    "where": "mg",
    "tagged": true,
    "text": "Con em còn thiếu bài gì không ạ?",
-   "expect": "homework.status",
-   "note": "answered in the family's own group"
+   "expect": "none",
+   "note": "Families are never answered in a class's main group."
   },
   {
    "section": "9",
@@ -1018,17 +1023,6 @@
    "tagged": false,
    "text": "tuần này chấm bài đến đâu rồi?",
    "expect": "grading.status"
-  },
-  {
-   "section": "10",
-   "who": "gv",
-   "where": "dm",
-   "tagged": false,
-   "text": "ok hết",
-   "expect": "grading.approve",
-   "args": {
-    "all": true
-   }
   },
   {
    "section": "10",
@@ -1171,6 +1165,55 @@
    "tagged": false,
    "text": "chi phí AI tháng này?",
    "expect": "ai.spend"
+  },
+  {
+   "section": "9",
+   "who": "bql",
+   "where": "cg",
+   "tagged": true,
+   "text": "@Linglot em thêm nhóm lớp B2.2 giúp chị nhé",
+   "expect": "registry.addGroups",
+   "args": {
+    "classId": "B2.2"
+   }
+  },
+  {
+   "section": "9",
+   "who": "bql",
+   "where": "cg",
+   "tagged": true,
+   "text": "@Linglot chị gọi cho nhà bạn Minh lớp B2.2 rồi, họ biết về em rồi nhé",
+   "expect": "family.told",
+   "args": {
+    "classId": "B2.2",
+    "students": [
+     "Minh"
+    ]
+   }
+  },
+  {
+   "section": "9",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "Lớp B2.2: GV chính cô Lan, trợ giảng cô Mai",
+   "expect": "class.command"
+  },
+  {
+   "section": "9",
+   "who": "bql",
+   "where": "cg",
+   "tagged": false,
+   "text": "đã trao đổi với cả lớp B2.2",
+   "expect": "family.told"
+  },
+  {
+   "section": "1",
+   "who": "parent",
+   "where": "pg",
+   "tagged": true,
+   "text": "@Linglot tuần này lớp con học gì ạ?",
+   "expect": "week.plan"
   }
  ]
 }

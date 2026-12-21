@@ -3,12 +3,12 @@
 ## Mục đích
 
 Mỗi tháng ban quản lý (BQL) nhận một báo cáo từ những gì Vinh đã ghi nhận: mỗi giáo viên dạy bao nhiêu buổi, việc trễ nào
-đã xác nhận và việc nào còn chờ, duyệt bài nhanh hay chậm, lượt chấm tay, đợt kiểm tra, học viên được theo dõi, tin phụ
+đã xác nhận và việc nào còn chờ, duyệt bài nhanh hay chậm, đợt kiểm tra, học viên được theo dõi, tin phụ
 huynh còn chờ; rồi tổng của trung tâm và phần trăm giới hạn AI đã dùng. Báo cáo viết từ số liệu bằng mẫu tin, không do
 AI viết, và không bao giờ có số tiền (Điều 17, 18; thiết kế §1.7, §6.7).
 
 Once a month the management (BQL) gets a report built from what Vinh recorded: per teacher the lessons held, which late
-items are confirmed and which still pending, how fast grading was approved, hand-graded turns, test cycles, students
+items are confirmed and which still pending, how fast grading was approved, test cycles, students
 followed, parent messages still waiting; then the centre's totals and the percentage of the AI limit used. It is written
 from the numbers by a template, not by AI, and never contains an amount of money (Điều 17, 18; feature design §1.7, §6.7).
 

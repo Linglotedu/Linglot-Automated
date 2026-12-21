@@ -3,6 +3,7 @@ import type { Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
 import type { Directory } from "../directory/directory.js";
 import type { OutgoingMessage } from "../channel/channel.js";
+import type { MainClearance } from "../outbox/gate.js";
 import type { EnqueueResult, Priority } from "../outbox/outbox.js";
 import type { CoreEvents } from "../events/types.js";
 import type { Logger } from "../log/logger.js";
@@ -61,7 +62,7 @@ export type BusDeps = {
   /** Grant scopes wider than a class that cover it (the pack's levels), for plain `role:x` rules. */
   classScopes?: ClassScopes;
   modes: Pick<ModeRegistry, "get">;
-  outbox: { enqueue(m: OutgoingMessage, o: { priority: Priority; idempotencyKey: string; feature: string; correlationId: string; forceDraft?: boolean }): EnqueueResult };
+  outbox: { enqueue(m: OutgoingMessage, o: { priority: Priority; idempotencyKey: string; feature: string; correlationId: string; forceDraft?: boolean; cleared?: MainClearance }): EnqueueResult; cancelCorrelation?(correlationId: string, feature: string, reason: string): number };
   events: { emit(key: "action.done", e: CoreEvents["action.done"]): Promise<void> };
   ask?: AskPort;
   /** What an approval text may read (the plugin host adds the feature's templates). Without it the view is empty. */
@@ -109,6 +110,7 @@ export class CommandBus {
       if (a.family === "read" && a.readOnly !== true) throw new Error(`Family read "${a.id}" must be readOnly`);
       if (!["read", "thread"].includes(reachOf(a))) throw new Error(`Family action "${a.id}" may reach no further than its thread`);
     }
+    if (a.bookkeeping === true && (a.noConfirm !== true || a.requiresApproval !== undefined)) throw new Error(`Action "${a.id}": bookkeeping must set noConfirm and may not require approval`);
     if (a.classWide === true && a.family !== "read") throw new Error(`Action "${a.id}": classWide is for family reads only`);
     if (a.quietInThread === true && reachOf(a) !== "thread") throw new Error(`Action "${a.id}": quietInThread needs reach "thread"`);
     if (this.actions.has(a.id)) throw new Error(`Action "${a.id}" is already registered`);
@@ -122,7 +124,7 @@ export class CommandBus {
       .map((a) => ({
         id: a.id, feature: a.feature, ...(a.hiddenFromHelp ? { hidden: true } : {}), ...(a.addressedOnly ? { addressedOnly: true } : {}), ...(a.noConfirm ? { noConfirm: true } : {}),
         ...(a.readOnly ? { readOnly: true } : {}), reach: reachOf(a),
-        ...(a.family ? { family: a.family } : {}), ...(a.classWide ? { classWide: true } : {}), ...(a.quietInThread ? { quietInThread: true } : {}),
+        ...(a.family ? { family: a.family } : {}), ...(a.classWide ? { classWide: true } : {}), ...(a.quietInThread ? { quietInThread: true } : {}), ...(a.outsider ? { outsider: true } : {}),
       }));
   }
 
@@ -134,13 +136,46 @@ export class CommandBus {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
       ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
       ...(a.grounded ? { grounded: [...a.grounded] } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
-      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}),
+      ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
     };
   }
 
   /** Drops the open approval `askId` (rejected or expired) so the same command can be asked again. */
   releasePending(askId: string): void {
     this.deps.db.prepare("DELETE FROM idempotency WHERE kind = 'pending' AND ask_id = ?").run(askId);
+  }
+
+  /** What "sửa: …" makes of a waiting command's arguments (`ActionDef.revise`); undefined when the action has no text to change. */
+  revised(cmd: Pick<CommandInput, "action" | "args">, edit: string): unknown {
+    const def = this.actions.get(cmd.action);
+    const parsed = def?.revise ? def.args.safeParse(cmd.args) : undefined;
+    if (!def?.revise || parsed?.success !== true) return undefined;
+    return def.revise(parsed.data, edit);
+  }
+
+  /** True when "sửa: …" means something for this action. */
+  revisable(action: string): boolean {
+    return this.actions.get(action)?.revise !== undefined;
+  }
+
+  /** The owner approves what somebody else refused: the approval is held again, so the confirmed command may run. */
+  reopenPending(askId: string, cmd: Pick<CommandInput, "action" | "args" | "requester">): void {
+    const def = this.actions.get(cmd.action);
+    const parsed = def?.args.safeParse(cmd.args);
+    if (!def || parsed?.success !== true) return;
+    const now = this.deps.clock.now();
+    this.deps.db
+      .prepare("INSERT OR REPLACE INTO idempotency (key, kind, outcome_json, ask_id, created_at) VALUES (?, 'pending', ?, ?, ?)")
+      .run(`${def.id}:${def.idempotencyKey(parsed.data)}`, JSON.stringify({ hash: this.contentHash(def, parsed.data, cmd.requester), deadline: new Date(now.getTime() + 3_600_000).toISOString() }), askId, now.toISOString());
+  }
+
+  /** The owner refuses what somebody else approved: cancels what that run still has waiting in the outbox. Returns how many messages. */
+  takeBack(askId: string): number {
+    const runs = this.deps.db.prepare("SELECT DISTINCT correlation_id AS c, action FROM audit WHERE confirmed_by = ? AND status = 'done'").all(askId) as { c: string; action: string }[];
+    return runs.reduce((n, r) => {
+      const feature = this.actions.get(r.action)?.feature;
+      return feature === undefined ? n : n + (this.deps.outbox.cancelCorrelation?.(r.c, feature, `taken back by the owner (ask ${askId})`) ?? 0);
+    }, 0);
   }
 
   run(cmd: CommandInput): Promise<CommandOutcome> {
@@ -351,6 +386,9 @@ export class CommandBus {
     correlationId: string,
   ): Promise<CommandOutcome> {
     let sends = 0;
+    // An approval by the management covers what the approved action posts in a class's main group; a teacher's does not.
+    const approver = cmd.confirmed && cmd.confirmedBy ? this.deps.ask?.approverOf?.(cmd.confirmedBy.askId) : undefined;
+    const managed = approver !== undefined && (this.deps.directory.hasRole(approver, "bql") || this.deps.directory.hasRole(approver, "admin"));
     const sentTo = new Set<string>();
     const ctx: ActionCtx = {
       mode, requester: cmd.requester, correlationId, reason: cmd.reason, log: this.deps.log,
@@ -363,6 +401,7 @@ export class CommandBus {
           ...(o?.deadline ? { deadline: o.deadline } : {}),
           feature: def.feature,
           correlationId,
+          ...(o?.cleared ? { cleared: o.cleared } : managed ? { cleared: `ask:${cmd.confirmedBy?.askId ?? ""}` as const } : {}),
           ...(mode === "shadow" ? { forceDraft: true } : {}),
         });
       },

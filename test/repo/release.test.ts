@@ -97,8 +97,8 @@ describe("release bundle", () => {
     expect(seen.length).toBeGreaterThan(10);
   });
 
-  it("ships the help template where compose looks for it", () => {
-    expect(readFileSync(join(extracted, "assets", "templates", "vi", "help.md"), "utf8")).toContain("Linglot");
+  it("ships the core templates where compose looks for it", () => {
+    expect(readFileSync(join(extracted, "assets", "templates", "vi", "holding-line.md"), "utf8")).not.toBe("");
   });
 
   it("dates versions by the day in Vietnam", async () => {

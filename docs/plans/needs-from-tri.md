@@ -1,133 +1,59 @@
 # What the build needs from Tri and cô Hà
 
-One list, kept current while Phases 1–5 are built. Nothing here blocks the build: each item has a
-default the bot uses until the real answer arrives. When an answer comes in, it is entered once
-(usually on the dashboard or in a sheet) and the feature switches from its default.
+One list, kept current. Every task of cô Hà's operating requirements is built; nothing here blocks the code, and each item has a
+default until the real answer arrives. What stands between the build and a live pilot class is the
+[going-live page](../huong-dan/bat-dau-chay-that.md) (steps on the dashboard and in the operations group) plus the items below. cô Hà's
+operating requirements (15/12/2026) answered most of the earlier questions, and those are gone from here (numbers are
+never reused; the private plan says what was decided). What only cô Hà can answer is
+also kept in Tri's private question file, in Vietnamese.
 
-The repository is public: answers that hold real names, links or IDs go on the dashboard or in the
-PC's settings, never into this file.
-
-## Questions for cô Hà: where they are kept
-
-Everything only cô Hà can answer (the links, people and groups, and the business questions below)
-is also kept in Tri's private question file for the centre, outside this repository, in plain
-Vietnamese, sections 11–13 (the bot). A new item that only she can answer goes in both places.
+The repository is public: answers with real names, links or ids go on the dashboard or the PC, never into this file.
 
 ## Data and access
 
-| # | What | Needed for | Where it goes | Until then |
-|---|---|---|---|---|
-| D-1 | The link to each class's list spreadsheet (one per class) | Phase 1: classes, timetable, staff, weekly plan | Dashboard, Settings, "Each class's list spreadsheet" | Features that need class data stay off; tests use a sandbox sheet |
-| D-2 | A Google service account (JSON key), shared on each class sheet as Editor | Phase 1 onward: reading and writing the sheets | Dashboard, Keys, "Google service account (JSON)" | Same as D-1 |
-| D-3 | Which teacher (GV) and which TA belong to each class, if the sheets do not say | Phase 1 routing | The class sheet, or the dashboard | Taken from the sheet; unclear classes are asked about in the control room |
-| D-4 | The bot account added to every private group (PG) | Phase 2: homework tracking | Zalo | Phase 2 runs only in the groups the bot is already in |
-| D-5 | A set of graded homework photos with the teacher's marks (the eval set) | Phase 3: grading | A private folder on the PC (never the repo) | Grading stays in `shadow` and never goes past drafts |
-| D-6 | The Zoom account or API access, if the Zoom check should use the API | Phase 1 teacher-watch, Phase 5 | Dashboard keys | The bot reads Zoom links and reports from chat only |
+| # | What | Needed for | Until then |
+|---|---|---|---|
+| D-1, D-2 | The link of the pilot class's THEO DÕI HỌC TẬP file, and a Google service account with edit rights on it | Plan, chasing, statistics (T2, T7) | Timetable typed by command; no chasing from the plan |
+| D-11 | Done: four real class files were read (viewing only); their structure is in Tri's private notes, outside the repository | T2, T7 | – |
+| D-18, D-4 | The account "Linglot" in the pilot class's teacher group, main group and every private group, then "thêm nhóm lớp <lớp>" and "thêm nhóm GV LINGLOT ONLINE" in the operations group (going-live steps 4, 5) | Every teacher and family message; late students | Vinh writes to the main teacher alone, and only in the groups it is in; GV LINGLOT ONLINE unread |
+| D-21 | The pilot class's group ids in `testAllowList` of `machine.yaml` (or test mode off) when cô Hà says go | Anything reaching the class | Only the test group receives messages |
+| D-22 | Vinh's Google service-account e-mail sent to cô Hà, so she shares the class file as editor (going-live step 3) | D-1, D-2 | The file is not read |
+| D-23 | cô Hiền's and cô Hà's Zalo ids in `results-import.coordinatorId` and `ownerId` (read-only on the page) | Tags on the K12 and web reminders | The reminders go to the operations group untagged |
+| D-5, D-16 | About 30 Workbook papers teachers have marked: the clean photos and the teacher's verdict per item (format in `docs/features/grading.md`) | The 98 % test (T6) | Marked pages stay drafts |
+| D-15, D-17 | The book of each class, and cô Hà's whole-book key files | Marking (T6) | Vinh asks for the key page by page |
+| D-14 | Screenshots of the K12 result list and the LINGLOT web marks page, one class each, names hidden; does each show the hand-in time? | T8, and the TAK12 scale | Marks typed by the teacher, or students' own screenshots |
+| D-19 | Ask K12 and the maker of the LINGLOT web for an official export | Replacing the screenshots of T8 | Screenshots |
+| D-13 | Per level: how to hand in homework, and the link to the books | Families' "how do I…" questions | Passed to the teacher |
+| D-20 | One live try in the test group: somebody puts a heart on one of Vinh's messages | The teacher ladder (T3) | A written reply counts |
 
-## Questions for cô Hà (business rules)
-
-Each has a default from the design (docs/archive/2026-12-18-feature-architecture.md §11).
+## Questions for cô Hà
 
 | # | Question | Default until answered |
 |---|---|---|
-| Q-1 | When the bot takes over a step (weekly plan, Friday table, Saturday reminder, Monday stats, schedule reminders, Zoom link), does the person stop from a set date, or do both run for a while? | Both run: the bot stays in `shadow` (drafts only) until cô Hà switches it on |
-| F-1 | Due dates for classes whose session is Thursday to Sunday | The §2.2 rule |
-| F-2 | Is work sent after the Saturday deadline still graded and counted? | Graded, marked late, counted |
-| F-3 | Who is "chuyên môn" for each level? | BQL |
-| F-4 | What counts as "đạt đầu ra" for the KPI (Điều 17)? | Not computed |
-| F-5 | Does the bot sign as "Trợ lý Linglot" or write as "cô"? | "cô" in grading comments; neutral "Linglot" elsewhere |
-| F-6 | The notice to parents when the bot joins a private group | A short notice, approved by BQL before it is sent |
-| F-7 | TAK12 data: screenshots only, or an export from the teacher account? | Screenshots |
-| F-8 | Does each class have a fixed Zoom link? | Alert BQL instead of posting a link |
-| F-9 | Monthly AI budget ceiling | US$30 a month, alert at 80 % |
-| F-10 | 1-1 classes: same process or lighter? | Same rhythm, no main-group stats |
-| F-11 | Who drafts supplementary homework, and is the teacher's extra approval load acceptable? | The teacher supplies or writes it; the bot handles the workflow |
-| F-12 | K12: is the level correct ÷ assigned (capped) when a student does extra questions? | As in §2.5 |
-| F-13 | Monday stats: keep teacher approval while the bot learns, or post directly? | Teacher approval until 4 clean weeks, then `auto` |
+| Q-8 | How many sessions has a course? The real files are ruled for 24, and the document has milestones at 12, 23 and 24 | 24, set per class ("khóa 20 buổi"); a class entered before keeps its own number |
+| Q-27 | Lessons at 20:00: may the report reminder go at 22:45? | Yes, once; repeats wait for 07:00 |
+| Q-28 | In the comment on a marked page, "thầy" (Vinh) or "cô" (the teacher who sends it)? | "Thầy" |
+| Q-29 | Homework still missing: remind every evening, or only once after 24 hours? | Every evening, Monday to Friday, until it is in |
+| Q-30 | TAK12 not of 20 questions, or several exercises in a week? | The same shares (90, 75, 50, 35 %) over all questions of the exercises done, plus "thiếu N bài" |
+| Q-31 | Monday table approved only after 11:00: still post it? | Yes, at once, until 22:00 |
+| Q-32 | May cô Hiền send screenshots or an export of K12 and the web, instead of Vinh reading her screen? | Yes |
+| Q-33 | Vinh no longer calls the Tuesday meeting, picks the student a teacher marks by hand, or lists lapses every Monday: none is in the document. Right? | Right; lapse facts are kept for pay |
+| Q-17 | Marking: is a spelling mistake wrong? Do capital letters and full stops count? | Spelling counts, the other two do not |
+| Q-10, Q-7 | 1-1 classes, and Toán, Văn, Lý, Hóa: later? | English group classes only |
+| Q-19 | When is a student a worry? | 2 of the last 4 lessons missed, 2 weeks with work missing, or marks falling 3 weeks running |
+
+Every "(đề xuất)" of the document is built as written and needs her yes before real use. The ones that change what
+families see: the 98 % bar, a private group on only after the family was told, two questions a day at most, and the suggested texts.
+
+Not urgent: ask cô Hà to standardise every class's statistics tab on the one layout in the private plan (T7). Vinh
+reads all four layouts in use, and a class that switches needs no change in the code.
 
 ## Decisions for Tri
 
 | # | Decision | Default until answered |
 |---|---|---|
-| T-1 | The `BS-<n>` convention for rules added beyond the regulation | Used as written in the design |
-| T-2 | Add cô Hà to the GitHub organisation with Write access | Not added |
-| T-3 | Should cô Thu Hiền also be management (BQL)? | Staff only |
-
-## Added during the build
-
-(New items are appended here as each phase is planned and built.)
-
-### Phase 1 (from the plan `docs/archive/2026-12-19-phase-1-rhythm.md`)
-
-| # | What | Needed for | Where it goes | Until then |
-|---|---|---|---|---|
-| D-7 | Each class's timetable: weekdays, start time, length, the class start date and the current session number in its 26-session cycle | classes-timetable and everything timed from it | Typed once per class in the control room ("B2.2 học thứ 2 lúc 20h từ 21/12"), approved there | No sessions, so no link, report or reminder steps for that class |
-| D-8 | Switching `classes-timetable` and `staff` from "nháp" to "tự động" before entering D-7 and D-3 (they only keep data; in "nháp" a command only shows what it would change) | Entering classes and staff | Dashboard, Features | Commands answer with a preview and change nothing |
-| D-9 | Which Zalo group is the staff group ("GV LINGLOT ONLINE" is proposed by name) | meetings | Dashboard, the group picker | Meeting commands are refused with a note on where to set it |
-| D-10 | Staff (GV, TA) add the Linglot account as a Zalo friend, so private messages reach them | teacher-watch, weekly-plan, meetings | Zalo, on each person's phone | DMs may land in "strangers"; the morning message lists who could not be reached |
-| D-11 | A copy of one class spreadsheet with names replaced by made-up ones (tab names, a KẾ HOẠCH block, a GV CHÍNH block, the DANH SÁCH date columns) | Checking the sheet formats the bot reads and writes | Shared privately with Tri, never the repo | The bot uses the formats guessed from the B2.2 example; sheet writes stay drafts in "nháp" |
-| D-12 | Two or three real lesson reports with names removed (the GV CHÍNH format as GVs post it on Zalo) | teacher-watch report recognition | Shared privately with Tri, never the repo | Recognition uses the heading and the five sections as designed |
-
-| # | Question for cô Hà | Default until answered |
-|---|---|---|
-| Q-2 | What time exactly is the Saturday deadline ("tối thứ 7")? | 23:59 Saturday |
-| Q-3 | After a Tuesday meeting, who tells the bot who was absent or late? | BQL types "họp: vắng …; muộn …" in the control room; the next morning's message reminds if nobody did |
-| Q-4 | In the KẾ HOẠCH tab, is "TUẦN n" counted from the class start or from the start of each 26-session cycle? | From the class start date |
-| Q-5 | When the GV does not answer the Thursday question about supplementary homework, may the plan go without it? | Yes: the plan is drafted on Saturday without supplementary work, marked as such, and still needs the GV's "ok" |
-| Q-6 | Should the bot post the class's fixed Zoom link at T−5 when the GV has not (F-8, per class)? | No: BQL gets an alert at T−5 |
-| Q-7 | Should the bot cover only the English classes at first, or the Toán, Văn, Lý and Hóa classes too? | English classes first |
-| Q-8 | How many sessions does a course have? cô Hà's answers say 20 per course; the design assumed 26 | 26 by default; each class can now set its own ("khóa 20 buổi" with the start date) |
-
-### Phase 2 (from the scenarios `2026-12-20-vinh-scenarios.md` and the plan `2026-12-20-phase-2-tracking.md`)
-
-| # | What | Needed for | Where it goes | Until then |
-|---|---|---|---|---|
-| D-13 | Per level: the "how to submit homework" text and the link to the book files | `howto` answers to parents and students | Dashboard, Settings, `family-qa.howto` | Those questions are passed to the GV/TA |
-| D-14 | Three or four TAK12 result screenshots and shadowing-app score screenshots, names blurred | Recognising score screenshots | Shared privately with Tri, never the repo | Screenshots are sent to the vision step every time (slower, costs more) |
-
-| # | Question for cô Hà | Default until answered |
-|---|---|---|
-| Q-9 | In a family's private group, may Vinh answer a parent's question nobody tagged him in, if no teacher has answered within 10 minutes? | Yes, after 10 minutes, and only questions he can answer from data (homework, schedule, plan, how to submit) |
-| Q-10 | When a parent asks about fees, a policy or is upset in their private group, should Vinh say one line ("em chuyển cô phụ trách trả lời ngay ạ") or stay silent? | One line in the private group, silence in the main group; BQL is alerted either way |
-| Q-11 | May Vinh explain a word or a grammar point when a student asks in their private group? | No: he passes the question to the GV |
-| Q-12 | When a stranger messages the account (a new customer asking about courses), should Vinh greet them with one line and pass them to someone? Who? | Off until answered; when on: one line in working hours, BQL alerted |
-| Q-13 | Grading comments (Phase 3): written as the teacher ("Cô/em") as the grading criteria say, or as Vinh? | "Cô/em" |
-| Q-14 | When a parent says the child is sick or away, may Vinh stop homework reminders to that child for two days on his own? | Yes, 48 hours; the GV is told and decides anything longer |
-
-| # | Decision for Tri | Default until answered |
-|---|---|---|
-| T-5 | Switch Vinh on in parents' and students' groups (one switch on the dashboard: Settings, `pipeline.familyReplies`, "Cho Vinh trả lời phụ huynh và học viên…", typed word THAY DOI) once the family answers look right in drafts | Off: family answers stay drafts |
-
-### Phase 3 (from the plan `2026-12-20-phase-3-grading.md`)
-
-Numbers continue after the Phase 2 items above.
-
-| # | What | Needed for | Where it goes | Until then |
-|---|---|---|---|---|
-| D-15 | Which book (and edition) each level or class uses for the workbook, and whether the GV's report names the pages of each session | Finding the right answer key for a page | Dashboard, Settings, `answer-keys.books`; or each GV answers Vinh's question once | Vinh asks the class GV "Lớp B2.2 dùng sách nào ạ?" once, and reads the page number printed on the photo |
-| D-16 | For the eval set (D-5): per photo, the teacher's marks typed as a small file (page, each item right or wrong, the score) | The level gate that lets grading leave drafts | The same private folder on the PC (never the repo); the format is in `docs/features/grading.md` | That level stays graded in drafts only (nothing to GVs or families) |
-| D-17 | GVs send Vinh a photo of each teacher's-book page with the answers, the first time a page is graded | Answer keys | Zalo, a DM to the account | That page waits; Vinh asks the GV once a day for the pages missing |
-
-| # | Question for cô Hà | Default until answered |
-|---|---|---|
-| Q-15 | Classes with a human TA: does the TA keep grading by hand, or does Vinh grade and the TA review? | The TA grades; Vinh grades only classes whose TA is the bot |
-| Q-16 | When may graded work go back to students after the GV approves it? | As soon as approved, in the same hours as every family message (06:00–23:30) |
-| Q-17 | Grading rules: score out of 10 rounded to 0.25; spelling strict unless the key allows a variant; capital letters and final full stops ignored; an unreadable answer left for the GV, not marked wrong. Is that right? | As written |
-| Q-18 | Should the returned page show the correct answer beside each wrong item (as the grading criteria suggest)? | Yes, only on the student's own returned page |
-
-| # | Decision for Tri | Default until answered |
-|---|---|---|
-| T-6 | Grading's share of the monthly AI budget, and the change that `essential` no longer passes the month cap (core, Task 1) | US$20 of the US$30 month (F-9); alert at 80 % of each; grading is never `essential` |
-| T-7 | When a level reaches the §5.1 gate (items ≥ 97 %, score within ±0.25 on ≥ 95 %, over 4 weeks), may the GV review only unsure items plus one random submission per class per week? And the eval threshold that lets a level leave drafts | GV reviews every batch; a level leaves drafts at ≥ 95 % item agreement on ≥ 30 eval pages |
-
-### Phase 4 (from the plan `2026-12-20-phase-4-oversight.md`)
-
-| # | Question for cô Hà | Default until answered |
-|---|---|---|
-| Q-19 | When is a student "slipping" (Điều 12.2)? | The second missed session of the last four; the second week of the last four with work missing; three weeks of falling scores (1 point or one level in total) |
-| Q-20 | Does an absence the parent announced ("cháu ốm") count toward that? | Yes, counted, and the message says it was announced |
-| Q-21 | When a student's homework looks far better than their class and test results, may Vinh ask the GV privately whether the student did it alone? | Yes, to the GV only, as a question; never to the student or parents |
-| Q-22 | Does a reminder from Vinh count as a disciplinary "nhắc nhở" under Chương VI? | No; only BQL's own decision counts |
-| Q-23 | For a 20-session course, at which sessions are the midterm and the final? | Midterm at session 10, final at session 20; the GV is told two sessions before |
-| Q-24 | The monthly report: which day, and to the control group or to cô Hà alone? | The 1st at 08:00, in the control group |
-| Q-25 | May Vinh answer parents by himself from a note BQL saved ("ghi nhớ")? | Yes, for notes not about fees, refunds, staff or complaints; those stay staff-only |
+| T-6, F-9 | AI budget: US$30 a month, US$20 of it for marking. More photos are now read (keys, tables, notebooks) | Unchanged; alert at 80 % |
+| T-2 | cô Hà in the GitHub organisation with Write access | Not added |
+| T-9, T-8 | Settings, "People and roles": cô Hà management and owner, cô Hiền management (going-live step 1) | Nobody is the owner; cô Hiền cannot approve |
+| T-10 | Feature modes for the pilot: a week of drafts, then the order on the going-live page; `monthly-report` off | All class features in drafts; `monthly-report` in automatic |
+| T-11 | After the draft week: compare the drafts with what the teachers really did, before switching anything on | – |

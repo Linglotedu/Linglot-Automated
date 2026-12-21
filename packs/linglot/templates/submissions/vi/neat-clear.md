@@ -1,0 +1,1 @@
+Em ghi bài rõ ràng, sạch đẹp.

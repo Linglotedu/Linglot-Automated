@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { workingMinutesBetween } from "../../src/conversation/handoff.js";
-import { ClassStore, createLinglotPack, DigestReads, Families, StudentStore, type LinglotEvents } from "../../src/index.js";
+import { ClassStore, createLinglotPack, DigestReads, Families, NO_END, StudentStore, type LinglotEvents } from "../../src/index.js";
 import { needsAnswer } from "./engine.js";
 import { handoffMigrations } from "./migrations.js";
 
@@ -16,6 +16,7 @@ const FEATURE = "handoff";
 const CLASS = "B2.2";
 const GV = "gv-co-lan";
 const BQL = "bql-co-ha";
+const CONTROL = "control";
 const PARENT = "ph-me-hien";
 const PG = "g-pg-b2-2-hien";
 const MG = "g-mg-b2-2";
@@ -37,7 +38,7 @@ async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unkn
     start: o.at ?? vnDate(2026, 12, 22, 10, 0),
     modes: { ...o.modes, [FEATURE]: o.mode ?? "auto" },
     // The hours these scenarios were written for: quiet 21:30–07:00, staff working 08:00–21:30.
-    settings: { "pipeline.familyReplies": true, "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00", "staff.defaultHours": { from: "08:00", to: "21:30" }, ...o.settings },
+    settings: { "outbox.quietStart": "21:30", "outbox.quietEnd": "07:00", "staff.defaultHours": { from: "08:00", to: "21:30" }, ...o.settings },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -54,6 +55,7 @@ async function start(o: { mode?: Mode; at?: Date; settings?: Record<string, unkn
   d.classifyGroup(MG, { kind: "main", classId: CLASS, confidence: 1, evidence: person });
   d.setMemberRole(PG, PARENT, { role: "ph", confidence: 1, evidence: person });
   d.setMemberRole(MG, PARENT, { role: "ph", confidence: 1, evidence: person });
+  t.familiesOn();
   return { t, hien };
 }
 
@@ -170,14 +172,14 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
     await t.flush();
     await t.run(HOUR + 50 * MIN);
     await t.flush();
-    expect(textsTo(t, BQL)).toEqual([]);
+    expect(textsTo(t, CONTROL)).toEqual([]);
     await t.run(15 * MIN);
     await t.flush();
-    expect(textsTo(t, BQL)).toHaveLength(1);
-    expect(textsTo(t, BQL)[0]).toContain("Chưa có ai trả lời #H1");
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    expect(textsTo(t, CONTROL)[0]).toContain("Chưa có ai trả lời #H1");
     await t.run(5 * HOUR);
     await t.flush();
-    expect(textsTo(t, BQL)).toHaveLength(1);
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
     // The management may answer it too.
     await dm(t, BQL, "#H1 Dạ có ạ, thứ 6 lúc 20h.");
     await t.flush();
@@ -232,19 +234,27 @@ describe("a routed question and its answer (scenarios §8.E)", () => {
 });
 
 describe("family.notice", () => {
-  it("records an absence, tells the GV and pauses the child's nudges for 48 hours", async () => {
+  it("a sick child is wished well, the GV is told, and the reminders stop until the child is back", async () => {
     const { t, hien } = await start();
     const out = await run(t, "family.notice", PARENT, PG, { kind: "absence", text: "Tối nay cháu ốm, xin nghỉ buổi học ạ." });
-    expect(out.messageVi).toBe("Dạ {{me}} đã báo thầy cô của lớp rồi ạ.");
+    expect(out.messageVi).toBe("Dạ {{me}} báo thầy cô của lớp rồi ạ. Hiền nghỉ ngơi cho nhanh khỏe nhé, bài tập để khi nào khỏe hẳn rồi làm tiếp.");
     await t.flush();
     expect(textsTo(t, GV).join("\n")).toContain("“Tối nay cháu ốm, xin nghỉ buổi học ạ.”");
     const families = new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory });
-    expect(families.pausedUntil(hien)?.toISOString()).toBe(vnDate(2026, 12, 24, 10, 0).toISOString());
+    expect(families.pausedUntil(hien)).toEqual(NO_END);
+    expect(textsTo(t, GV).join("\n")).toContain("“Phạm Minh Hiền lớp B2.2 đi học lại rồi”");
+  });
+
+  it("an absence for another reason is passed on and pauses nothing", async () => {
+    const { t, hien } = await start();
+    const out = await run(t, "family.notice", PARENT, PG, { kind: "absence", text: "Tối nay nhà có việc, cháu xin nghỉ ạ." });
+    expect(out.messageVi).toBe("Dạ {{me}} đã báo thầy cô của lớp rồi ạ.");
+    expect(new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory }).pausedUntil(hien)).toBeUndefined();
   });
 
   it("never pauses anything in trial mode", async () => {
     const { t, hien } = await start({ mode: "shadow" });
-    await run(t, "family.notice", PARENT, PG, { kind: "excuse", text: "Hôm qua nhà mất mạng nên cháu nộp muộn ạ." });
+    await run(t, "family.notice", PARENT, PG, { kind: "excuse", text: "Cháu sốt từ hôm qua nên nộp muộn ạ." });
     const families = new Families({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory });
     expect(families.pausedUntil(hien)).toBeUndefined();
   });
@@ -268,21 +278,22 @@ describe("family.notice", () => {
     t.bot.services.events.on("alert.raised", (e) => void alerts.push(e.key));
     const pg = classWithoutTeachers(t);
     const out = await run(t, "family.notice", PARENT, pg, { kind: "absence", text: "Tối nay cháu ốm, xin nghỉ buổi học ạ." });
-    expect(out.messageVi).toBe("Dạ {{me}} đã ghi lại và báo ban quản lý trung tâm rồi ạ.");
+    expect(out.messageVi).toBe("Dạ {{me}} báo ban quản lý trung tâm rồi ạ. An nghỉ ngơi cho nhanh khỏe nhé, bài tập để khi nào khỏe hẳn rồi làm tiếp.");
     await t.flush();
-    expect(textsTo(t, BQL).join("\n")).toContain("“Tối nay cháu ốm, xin nghỉ buổi học ạ.”");
+    expect(textsTo(t, CONTROL).join("\n")).toContain("“Tối nay cháu ốm, xin nghỉ buổi học ạ.”");
     expect(alerts).toContain("handoff:nobody:B1.1");
   });
 
-  it("never claims anyone was told when there is nobody at all to tell", async () => {
+  it("tells the operations group when nobody holds a role yet", async () => {
     const { t } = await start();
     t.bot.services.directory.revokeRole(BQL, "bql");
     const alerts: string[] = [];
     t.bot.services.events.on("alert.raised", (e) => void alerts.push(e.key));
     const pg = classWithoutTeachers(t);
     const out = await run(t, "family.notice", PARENT, pg, { kind: "excuse", text: "Hôm qua nhà mất mạng nên cháu nộp muộn ạ." });
-    expect(out.messageVi).toBe("Dạ {{me}} đã ghi lại rồi ạ.");
-    expect(out.messageEn).toBe("I have noted it.");
+    expect(out.messageVi).toBe("Dạ {{me}} đã ghi lại và báo ban quản lý trung tâm rồi ạ.");
+    await t.flush();
+    expect(textsTo(t, CONTROL).join("\n")).toContain("nhà mất mạng");
     expect(alerts).toContain("handoff:nobody:B1.1");
   });
 
@@ -346,7 +357,7 @@ describe("the parent-response watch (§4.7)", () => {
     expect(textsTo(t, GV)).toHaveLength(1);
     expect(textsTo(t, GV)[0]).toContain("#H1");
     expect(textsTo(t, GV)[0]).toContain("10:00 22/12");
-    expect(textsTo(t, PG)).toEqual(["Dạ em đã hỏi thầy cô phụ trách, có câu trả lời em báo lại anh/chị ngay ạ."]);
+    expect(textsTo(t, PG)).toEqual(["Dạ em đã hỏi thầy cô phụ trách, có câu trả lời em báo lại gia đình ngay ạ."]);
     const reads = new DigestReads({ db: t.bot.services.db });
     expect(reads.unansweredBetween(vnDate(2026, 12, 22), vnDate(2026, 12, 23))).toEqual([{ classId: CLASS, gvId: GV, count: 1 }]);
     const list = await run(t, "watch.unanswered", GV, GV, { classId: CLASS });
@@ -362,11 +373,11 @@ describe("the parent-response watch (§4.7)", () => {
   it("does not hand off again a family notice Vinh already answered and passed to the GV", async () => {
     const { t } = await start();
     const dispute = "Cháu nộp bài rồi mà sao vẫn báo thiếu ạ?";
-    t.ai.reply((input) => (input.text ?? "") === dispute, { kind: "action", addressed: true, action: "family.notice", args: { kind: "dispute", text: dispute }, confidence: 0.95, reason: "test" });
+    t.ai.reply(hears(/van bao thieu/), calls("family.notice", { kind: "dispute", text: dispute }));
     await t.say(PG, PARENT, dispute);
     await t.run(15 * MIN);
     await t.flush();
-    expect(textsTo(t, PG)).toEqual(["Dạ em nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại anh/chị ạ."]);
+    expect(textsTo(t, PG)).toEqual(["Dạ em nhờ thầy cô của lớp kiểm tra lại ngay và sẽ báo lại gia đình ạ."]);
     const told = textsTo(t, GV).length;
     expect(told).toBe(1);
     await t.run(3 * HOUR);
@@ -417,26 +428,6 @@ describe("family.relay", () => {
     expect(unknown.messageVi).toContain("chưa có gì được gửi");
     const other = await run(t, "family.relay", "gv-other", "g-sg", { classId: CLASS, student: "Hiền", text: "Chào chị" });
     expect(other.status).toBe("denied");
-  });
-});
-
-describe("lead.notice (§7)", () => {
-  it("is silent while the setting is off", async () => {
-    const { t } = await start();
-    await dm(t, "stranger-1", "Cho em hỏi lớp IELTS học phí bao nhiêu?");
-    await t.flush();
-    expect(textsTo(t, "stranger-1")).toEqual([]);
-  });
-
-  it("answers a stranger once in working hours and leaves links alone", async () => {
-    const { t } = await start({ settings: { "handoff.leads": true } });
-    await dm(t, "stranger-1", "Cho em hỏi lớp IELTS học phí bao nhiêu?");
-    await dm(t, "stranger-1", "Trung tâm ở đâu ạ?");
-    await dm(t, "stranger-2", "Xem ngay khuyến mãi tại http://spam.example");
-    await t.flush();
-    expect(textsTo(t, "stranger-1")).toEqual(["Dạ em chào anh/chị, em chuyển cô tư vấn liên hệ anh/chị sớm ạ."]);
-    expect(textsTo(t, "stranger-2")).toEqual([]);
-    expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM p_linglot_notices WHERE kind = 'lead'").get()).toEqual({ n: 2 });
   });
 });
 

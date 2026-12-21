@@ -1,0 +1,1 @@
+{{Me}} đọc được phần vừa gửi nhưng chưa biết là kết quả K12 hay điểm trên web LINGLOT nên chưa ghi gì. {{You}} nhắn "K12" hoặc "web" giúp {{me}} nhé.

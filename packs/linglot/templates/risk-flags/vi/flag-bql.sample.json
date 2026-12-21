@@ -2,7 +2,5 @@
   "classId": "B2.2",
   "name": "Đỗ Đức Minh",
   "what": { "vi": "vắng nhiều buổi gần đây", "en": "missed several recent sessions" },
-  "rule": "Điều 12.2",
-  "evidence": { "vi": "vắng 2/4 buổi gần nhất; vắng buổi 6 (08/12); vắng buổi 8 (22/12)", "en": "absent from 2 of the last 4 sessions; absent from session 6 (08/12); absent from session 8 (22/12)" },
-  "noGv": false
+  "evidence": { "vi": "vắng 3/4 buổi gần nhất; vắng buổi 5 (01/12); vắng buổi 7 (15/12); vắng buổi 8 (22/12)", "en": "absent from 3 of the last 4 sessions; absent from session 5 (01/12); absent from session 7 (15/12); absent from session 8 (22/12)" }
 }

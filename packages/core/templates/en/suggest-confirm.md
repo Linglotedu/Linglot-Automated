@@ -1,3 +1,1 @@
-You want:
-{{command}}
-Reply 'correct' to do it.
+Do you mean “{{command}}”? Say “yes” and I will do it.

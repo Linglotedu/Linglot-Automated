@@ -5,9 +5,11 @@ import { DirectoryRepo, type GroupRow, type MemberRow } from "./repo.js";
 
 /** Roles are strings; packs add their own with `Directory.registerRoles`. */
 export type Role = string;
-export const CORE_ROLES = ["admin", "bql", "staff"] as const;
+/** `owner`: the owner of the centre. Holds `bql` too; when two approvers disagree, the owner's answer counts. */
+export const CORE_ROLES = ["admin", "bql", "owner", "staff"] as const;
 
-export type GroupKind = "main" | "private" | "control" | "staff" | "one_to_one" | "test" | "unknown";
+/** `teachers`: the group of one class's teachers. `staff`: the centre-wide staff group, which the account only reads. */
+export type GroupKind = "main" | "private" | "control" | "staff" | "teachers" | "one_to_one" | "test" | "unknown";
 
 export type Evidence = { source: "rule" | "sheet" | "ai" | "person"; detail: string; at: Date };
 
@@ -201,6 +203,24 @@ export class Directory {
   /** Active groups whose classification no person has confirmed. */
   unconfirmed(): GroupRecord[] {
     return this.repo.unconfirmed().map(toGroup);
+  }
+
+  /**
+   * May the account write in this family's group? Off until a person said the family was told (`setVoice`), and off again
+   * when the group is no longer confirmed, no longer active, or about another subject than then.
+   */
+  voiceOn(zaloId: string): boolean {
+    const g = this.repo.group(zaloId);
+    const v = this.repo.voice(zaloId);
+    return g !== undefined && v?.voice === 1 && g.active === 1 && g.evidence_source === "person" && (g.subject_id ?? "") === v.subject_id;
+  }
+
+  /** Switches the account's voice in a family's group on or off. Only a group a person confirmed can be switched on. */
+  setVoice(zaloId: string, on: boolean, by: string): void {
+    const g = this.repo.group(zaloId);
+    if (!g) throw new DirectoryError(`Unknown group ${zaloId}`);
+    if (on && g.evidence_source !== "person") throw new DirectoryError(`Group ${zaloId} is not confirmed yet`);
+    this.repo.writeVoice(zaloId, g.subject_id ?? "", on, by, this.stamp());
   }
 
   setMemberRole(

@@ -29,6 +29,21 @@ describe("openDatabase", () => {
     expect(d.pragma("busy_timeout", { simple: true })).toBe(5000);
   });
 
+  it("gives back the statement it compiled before, through a schema change, but never one somebody changed", () => {
+    const d = db(join(dir, "a.db"));
+    d.exec("CREATE TABLE t (a TEXT)");
+    d.prepare("INSERT INTO t VALUES (?)").run("x");
+    const sql = "SELECT * FROM t";
+    expect(d.prepare(sql)).toBe(d.prepare(sql));
+    expect(d.prepare(sql).pluck().get()).toBe("x");
+    expect(d.prepare(sql).get()).toEqual({ a: "x" });
+    d.exec("ALTER TABLE t ADD COLUMN b TEXT DEFAULT 'y'");
+    expect(d.prepare(sql).get()).toEqual({ a: "x", b: "y" });
+    const seen: unknown[] = [];
+    for (const r of d.prepare(sql).iterate()) seen.push(r, d.prepare(sql).get());
+    expect(seen).toHaveLength(2);
+  });
+
   it("integrityCheck is ok on a fresh database", () => {
     expect(integrityCheck(db(join(dir, "a.db")))).toBe("ok");
   });

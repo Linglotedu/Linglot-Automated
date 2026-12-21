@@ -1,0 +1,1 @@
+Dạ vâng, vậy thứ 2 tuần sau {{me}} hỏi lại lịch thi {{kind}} lớp {{classId}} ạ.

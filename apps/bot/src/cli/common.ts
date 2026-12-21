@@ -15,11 +15,12 @@ export type Flags = {
   "for-move"?: boolean;
   "allow-signin"?: boolean;
   force?: boolean;
-  days?: string;
-  phase?: string;
-  weeks?: string;
+  pilot?: boolean;
   class?: string;
   folder?: string;
+  file?: string;
+  live?: boolean;
+  "print-prompt"?: boolean;
 };
 
 export type CommandArgs = { flags: Flags; positionals: string[]; dataDir: string };

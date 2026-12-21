@@ -1,3 +1,1 @@
-Cô muốn:
-{{command}}
-Trả lời 'đúng' để làm.
+Ý là “{{command}}” phải không ạ? Đúng thì nhắn “ừ”, {{me}} làm luôn.

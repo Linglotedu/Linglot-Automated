@@ -31,6 +31,15 @@ describe("recognizeGroup", () => {
     expect(recognizeGroup("gv linglot online", cfg).kind).toBe("staff");
   });
 
+  it("reads a class's teacher group, and never takes the centre-wide one for it", () => {
+    expect(recognizeGroup("GV B2.11", cfg)).toMatchObject({ kind: "teachers", classId: "B2.11" });
+    expect(recognizeGroup("gv b1.9", cfg)).toMatchObject({ kind: "teachers", classId: "B1.9" });
+    expect(recognizeGroup("B1.9 GV", cfg)).toMatchObject({ kind: "teachers", classId: "B1.9" });
+    const all = recognizeGroup("GV LINGLOT ONLINE", cfg);
+    expect(all.kind).toBe("staff");
+    expect(all.classId).toBeUndefined();
+  });
+
   it("returns unknown for anything else, with the reason", () => {
     expect(recognizeGroup("Nhóm bạn bè", cfg)).toMatchObject({ kind: "unknown", confidence: 0 });
     expect(recognizeGroup("B2.2", cfg).kind).toBe("unknown");

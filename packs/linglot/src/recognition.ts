@@ -19,6 +19,13 @@ const CLASS_PREFIX = new RegExp(String.raw`^(${CLASS_ID_PATTERN.source.slice(1, 
 const ONE_TO_ONE = /(?:^|[^\d])1\s*-\s*1(?:[^\d]|$)/u;
 const SEPARATORS = /^[\s.\-–—_:,;|]+/u;
 
+/**
+ * A class's teacher group: "GV B2.11", and the same words after the code ("B1.9 GV", "B1.9 nhóm giáo viên"). Nothing but the
+ * class code may remain, so "GV LINGLOT ONLINE" or a student called "Gv …" never reads as one.
+ */
+const TEACHERS_WORD = String.raw`(?:nhom\s+)?(?:gv|giao\s+vien)`;
+const TEACHERS = new RegExp(String.raw`^(?:${TEACHERS_WORD}[\s.\-–—_:]*(?:lop\s+)?(?<a>[abc][12]\s?\.\s?\d+|ie\s?\d+)|(?:lop\s+)?(?<b>[abc][12]\s?\.\s?\d+|ie\s?\d+)[\s.\-–—_:]+${TEACHERS_WORD})(?:[\s.\-–—]+linglot)?[\s.]*$`, "u");
+
 /** foldVi for one code point, without trimming (a space stays a space). */
 const foldChar = (ch: string): string => ch.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d");
 
@@ -43,6 +50,7 @@ const sameName = (name: string, list: string[]): boolean => list.some((n) => com
  * Reads a group's name. Matching works on the folded text (no diacritics, any case), so NFD input and a missing accent
  * give the same answer.
  * - control / test / staff: the name equals one of the configured names (punctuation and spacing ignored);
+ * - teachers: "GV" and a class code, nothing else;
  * - one_to_one: the name contains "1-1";
  * - main: a class code, then "nhóm chính";
  * - private: a class code, a separator ("." "-" or a space) and a remaining name;
@@ -55,6 +63,8 @@ export function recognizeGroup(name: string, cfg: RecognitionConfig): Recognitio
   if (sameName(text, cfg.staff)) return { kind: "staff", confidence: 0.8, reason: "tên trùng tên nhóm giáo viên" };
 
   const { folded, offsets } = foldWithOffsets(text);
+  const gv = TEACHERS.exec(folded.trim());
+  if (gv) return { kind: "teachers", classId: (gv.groups?.a ?? gv.groups?.b ?? "").toUpperCase().replace(/\s+/gu, ""), confidence: 0.95, reason: "tên có dạng GV <lớp>" };
   if (ONE_TO_ONE.test(folded)) return { kind: "one_to_one", confidence: 0.85, reason: "tên có dạng 1-1" };
 
   const m = CLASS_PREFIX.exec(folded);

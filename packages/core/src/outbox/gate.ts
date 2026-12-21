@@ -1,0 +1,61 @@
+import type { ThreadKind } from "../channel/channel.js";
+import type { Directory } from "../directory/directory.js";
+
+/**
+ * Why a post to a class's main group needs no further approval: one of the three posts the centre allows by name, the
+ * approval that covers it (`ask:<id>`, set by the command bus), or a broadcast the management approved.
+ */
+export type MainClearance = "lesson-reminder" | "friday-table" | "monday-table" | `ask:${string}` | `broadcast:${string}`;
+
+/**
+ * Why the outbox does not take a message: the family was not told about Vinh, the group is read only, nobody approved the
+ * post, no person has confirmed what the group is, or nobody knows the group (never seen, dropped, or of no known kind).
+ */
+export type Refusal = "family-off" | "read-only" | "needs-approval" | "not-confirmed" | "unknown-group";
+
+/** Each refusal in words: the reason kept in the outbox (English), and what an alert says. */
+export const REFUSAL_TEXT: Record<Refusal, { reason: string; vi: string; en: string }> = {
+  "family-off": { reason: "family not told yet", vi: "chưa báo là đã trao đổi với gia đình về Vinh", en: "nobody has said that the family was told about Vinh" },
+  "read-only": { reason: "read-only group", vi: "nhóm chung của giáo viên, Vinh chỉ đọc", en: "the centre-wide staff group, which Vinh only reads" },
+  "needs-approval": { reason: "post to a main group not approved", vi: "tin vào nhóm chính chưa được duyệt", en: "a post to a class's main group nobody approved" },
+  "not-confirmed": { reason: "group not confirmed", vi: "chưa ai xác nhận nhóm này là nhóm gì", en: "no person has confirmed what this group is" },
+  "unknown-group": { reason: "group unknown", vi: "nhóm không có trong danh sách nhóm của trung tâm", en: "the group is not on the centre's list" },
+};
+
+export type GateDeps = {
+  directory: Pick<Directory, "group"> & Partial<Pick<Directory, "voiceOn">>;
+  pinned?: () => { controlGroupId?: string; testGroupId?: string };
+};
+
+/** Groups that belong to one family: silent until its switch is on (`Directory.setVoice`). */
+export const FAMILY_GROUP_KINDS: ReadonlySet<string> = new Set(["private", "one_to_one"]);
+
+/**
+ * The centre's rules on where the account may write, for every path (features, commands, the pipeline, broadcasts). A group
+ * is refused unless it is one of these:
+ * - the pinned control and test groups;
+ * - a class's teacher group a person confirmed;
+ * - a class's main group a person confirmed, with a clearance;
+ * - a private or 1-1 group a person confirmed, once its family was told (`voiceOn`).
+ * The centre-wide staff group is read, and a group nobody knows, or that a person took out, gets nothing. Direct messages are
+ * open. Asked when a message is queued and again when it is sent, so a change in between still holds it back.
+ */
+export function refusalOf(m: { threadId: string; threadKind: ThreadKind }, cleared: string | undefined, d: GateDeps): Refusal | undefined {
+  if (m.threadKind === "user") return undefined;
+  const pins = d.pinned?.() ?? {};
+  if (m.threadId === pins.controlGroupId || m.threadId === pins.testGroupId) return undefined;
+  const group = d.directory.group(m.threadId);
+  switch (group?.kind) {
+    case "staff":
+      return "read-only";
+    case "teachers":
+      return group.confirmed ? undefined : "not-confirmed";
+    case "main":
+      return !group.confirmed ? "not-confirmed" : cleared === undefined ? "needs-approval" : undefined;
+    case "private":
+    case "one_to_one":
+      return !group.confirmed ? "not-confirmed" : d.directory.voiceOn?.(m.threadId) === true ? undefined : "family-off";
+    default:
+      return "unknown-group";
+  }
+}

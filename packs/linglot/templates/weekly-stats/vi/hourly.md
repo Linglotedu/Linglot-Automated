@@ -1,0 +1,1 @@
+{{teacher}} ơi, lớp {{classId}} chưa có thống kê tuần vì còn bài {{kinds}} chưa chấm. {{Addr}} chấm, cập nhật điểm rồi đăng thống kê lên nhóm chính ngay giúp {{me}} nhé. Lưu ý: bài không chấm đúng hạn sẽ bị trừ lương.

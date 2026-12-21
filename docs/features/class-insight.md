@@ -1,4 +1,7 @@
-# Tình hình lớp và ghi chú trước buổi học / Class insight and pre-class brief (class-insight)
+# Tình hình lớp / Class insight (class-insight)
+
+> Ghi chú trước buổi học (`brief.*`) đã bỏ từ 21/12/2026 (BS-1 không yêu cầu): không còn tin 30 phút trước buổi học, không còn lệnh "brief lớp …". Các phần nói về nó bên dưới là lịch sử.
+> The pre-class brief is gone since 21/12/2026; what is said about it below is history.
 
 ## Mục đích
 

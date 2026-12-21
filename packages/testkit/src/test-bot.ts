@@ -8,6 +8,7 @@ import { compose, FakeLauncherLink, type Bot } from "@linglot/runtime";
 import { echoPack } from "./echo-pack.js";
 
 export { echoFeature, echoPack } from "./echo-pack.js";
+export * from "./turns.js";
 import { FakeAi } from "./fake-ai.js";
 import { FakeChannel } from "./fake-channel.js";
 import { FakeClock } from "./fake-clock.js";
@@ -25,12 +26,18 @@ export type TestBotOptions = {
   machine?: Partial<MachineConfig>;
   /** Setting overrides applied after the first start, as "<scope>.<path>" (e.g. "outbox.dailyCap") to a value. */
   settings?: Record<string, unknown>;
+  /** Internal threads read both languages (settings `language.control` and `language.staff`), for tests that check both texts. */
+  bilingual?: boolean;
   /** Secrets stored on the (development) host before the bot starts, e.g. a made-up AI key so the hourly AI check runs. */
   secrets?: Record<string, string>;
   /** Heartbeat interval. Default: the bot's own (30 s). A simulated week sets it longer: every beat writes a file. */
   heartbeatMs?: number;
   /** Folder with the core's `migrations/` and `templates/`. Default: packages/core of this checkout. */
   assetsRoot?: string;
+  /** Posts to a class's main group go out as if the management had said "duyệt" at once: for tests about when a post is made. */
+  approveMainPosts?: boolean;
+  /** Called with the new data folder before the bot is built (the command `talk` copies a database into it). */
+  prepare?: (dir: string) => Promise<void>;
 };
 
 export type TestBot = {
@@ -52,6 +59,10 @@ export type TestBot = {
    * until no queued message is due, then settles. Messages with a later `notBefore` stay queued.
    */
   flush(): Promise<void>;
+  /** A person confirms every class group found by its name so far (kind and class as recognised), as "thêm nhóm lớp …" does. */
+  confirmGroups(): void;
+  /** Switches Vinh on in every private and 1-1 group a person has confirmed so far, as the management does family by family. */
+  familiesOn(): void;
   /** Stops the bot and deletes the data folder. */
   close(): Promise<void>;
 };
@@ -75,14 +86,21 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
   const assetsRoot = o.assetsRoot ?? coreAssets();
   const hostOf = () => createHost(loadMachineConfig(dir), dir, { warn: () => {} });
 
-  const build = (): Promise<Bot> =>
-    compose({
+  const build = async (): Promise<Bot> => {
+    const bot = await compose({
       dataDir: dir, root: dir, host: hostOf(), channel, ai, clock, dryRun: false, pack,
       ...(o.enabled ? { enabled: o.enabled } : {}), assetsRoot, fetchImpl: fakeFetch, launcher: new FakeLauncherLink(false), random: () => 0.5,
       ...(o.heartbeatMs !== undefined ? { heartbeatMs: o.heartbeatMs } : {}),
     });
+    const { outbox, db } = bot.services;
+    // A test's database need not survive a power cut: without waiting for the disk a simulated day runs several times faster.
+    db.pragma("synchronous = OFF");
+    if (o.approveMainPosts === true) outbox.onMainPost((m, opts) => !outbox.enqueue(m, { ...opts, cleared: "ask:test" }).dropped);
+    return bot;
+  };
 
   try {
+    await o.prepare?.(dir);
     for (const [name, value] of Object.entries(o.secrets ?? {})) await hostOf().secrets.set(name, value);
   } catch (err) {
     rmSync(dir, { recursive: true, force: true });
@@ -93,11 +111,11 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
   try {
     const s = current.services;
     for (const g of [machine.controlGroupId, machine.testGroupId]) {
-      if (g !== undefined) s.directory.upsertGroup({ zaloId: g, name: g === machine.controlGroupId ? "Điều hành thử" : "Nhóm thử", memberCount: 2 });
+      if (g !== undefined && s.directory.group(g) === null) s.directory.upsertGroup({ zaloId: g, name: g === machine.controlGroupId ? "Điều hành thử" : "Nhóm thử", memberCount: 2 });
     }
     for (const [feature, mode] of Object.entries(o.modes ?? {})) s.modes.set(feature, mode, { kind: "admin-page" }, "test bot");
     await current.start();
-    for (const [key, value] of Object.entries(o.settings ?? {})) {
+    for (const [key, value] of Object.entries({ ...(o.bilingual ? { "language.control": "vi+en", "language.staff": "vi+en" } : {}), ...o.settings })) {
       const dot = key.indexOf(".");
       if (dot < 1) throw new Error(`settings key "${key}" must be "<scope>.<path>"`);
       s.settings.setOverride(key.slice(0, dot), key.slice(dot + 1), value, "test bot", "test bot");
@@ -140,6 +158,17 @@ export async function createTestBot(o: TestBotOptions = {}): Promise<TestBot> {
         await clock.advance((s.jitterMaxSeconds + s.threadSpacingSeconds) * 1000);
       }
       await settle();
+    },
+    confirmGroups() {
+      const d = current.services.directory;
+      for (const g of d.activeGroups()) {
+        if (g.confirmed || g.kind === "unknown" || g.kind === "control" || g.kind === "test") continue;
+        d.classifyGroup(g.zaloId, { kind: g.kind, ...(g.classId !== undefined ? { classId: g.classId } : {}), ...(g.subjectId !== undefined ? { subjectId: g.subjectId } : {}), confidence: 1, evidence: { source: "person", detail: "test", at: clock.now() } });
+      }
+    },
+    familiesOn() {
+      const d = current.services.directory;
+      for (const g of d.activeGroups()) if ((g.kind === "private" || g.kind === "one_to_one") && g.confirmed) d.setVoice(g.zaloId, true, "test");
     },
     async close() {
       if (closed) return;

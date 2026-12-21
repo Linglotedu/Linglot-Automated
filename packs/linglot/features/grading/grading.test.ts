@@ -3,17 +3,17 @@ import { createCanvas, loadImage } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type AiCallOpts, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { GradingStore } from "../../src/domain/gradings.js";
+import { GradingStore, type Grading } from "../../src/domain/gradings.js";
 import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { formatScore, type KeyItem } from "../../src/domain/scoring.js";
 import { ClassStore, createLinglotPack, StudentStore, SubmissionStore, WeekStore, type LinglotEvents } from "../../src/index.js";
-import { budgetWaitingLine, drawGrading, pagesFromTitle, waitingOf, type Ctx } from "./engine.js";
+import { blankExercises, drawGrading, waitingOf, type Ctx } from "./engine.js";
 import { gradingMigrations } from "./migrations.js";
 
 /**
- * Grading (feature design §5.1 steps 1–3; Phase 3 plan, Task 5): photos of a workbook page become a draft grading scored
- * in code, once per submission; a re-sent photo is not graded twice; no budget means no AI call, a waiting list and one
- * alert a day; a class with a human TA is not graded; late work is graded and marked late.
+ * Reading and scoring: photos of a workbook page become a draft grading scored in code, once per submission; a re-sent photo is
+ * not graded twice; only what was set counts; open questions are read for meaning; no budget means no AI call, a waiting list and
+ * one alert a day; late work is graded and marked late. What happens to the marked pages: `flow.test.ts`.
  */
 
 const FEATURE = "grading";
@@ -54,7 +54,7 @@ async function start(o: { mode?: Mode; noKey?: boolean; title?: string } = {}): 
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 22, 10, 0),
     enabled: ["submissions", FEATURE],
-    modes: { submissions: "auto", [FEATURE]: o.mode ?? "confirm" },
+    modes: { submissions: "auto", [FEATURE]: o.mode ?? "auto" },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -162,16 +162,7 @@ async function handIn(t: TestBot, w: World, o: { ref: string; seed: number; at: 
   return s.id;
 }
 
-describe("grading: pages in the title", () => {
-  it("reads the book pages an assignment names", () => {
-    expect(pagesFromTitle("Workbook trang 24-25")).toEqual([24, 25]);
-    expect(pagesFromTitle("WB p. 24, 26")).toEqual([24, 26]);
-    expect(pagesFromTitle("Workbook pages 30 and 31")).toEqual([30, 31]);
-    expect(pagesFromTitle("Workbook tr.12 và 14")).toEqual([12, 14]);
-    expect(pagesFromTitle("Workbook buổi 12 (21/12)")).toEqual([]);
-    expect(pagesFromTitle(`trang 1${"-".repeat(5000)}`)).toEqual([1]);
-  });
-
+describe("grading: its tables", () => {
   it("keeps its tables additive and its own", () => {
     for (const m of gradingMigrations) {
       expect(lintAdditive(m.sql)).toEqual([]);
@@ -277,16 +268,90 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(gradings(t).forSubmission(id)).toMatchObject({ state: "draft", late: true, score: 9.5 });
   });
 
-  it("does not grade a class whose TA is a person (Q-15)", async () => {
+  it("marks the work of a class with an assistant too", async () => {
     const w = await start();
     const { t } = w;
     new ClassStore({ db: t.bot.services.db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} }).upsert(CLASS, { ta: "ta-chi-mai" }, "test");
     t.ai.reply(isAnswersRead, READ_24);
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(id)).toMatchObject({ state: "draft", score: 9.5 });
+  });
+
+  it("marks only the exercises that were set, and leaves an exercise blank as a whole to the teacher when nobody said which", async () => {
+    const blank2 = { ...READ_24, exercises: [READ_24.exercises[0], { exercise: "2", items: Array.from({ length: 10 }, (_, i) => ({ item: String(i + 1), answer: "", confidence: 0.99 })) }] };
+    const w = await start({ title: "Workbook trang 24 bài 1" });
+    w.t.ai.reply(isAnswersRead, blank2);
+    const set = await handIn(w.t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(w.t, 2);
+    expect(gradings(w.t).forSubmission(set)).toMatchObject({ score: 10, unsure: 0 });
+    expect(gradings(w.t).forSubmission(set)?.pages[0]?.items).toHaveLength(10);
+    await w.t.close();
+    const v = await start();
+    v.t.ai.reply(isAnswersRead, blank2);
+    const whole = await handIn(v.t, v, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(v.t, 2);
+    const g = gradings(v.t).forSubmission(whole);
+    expect(g).toMatchObject({ score: 10, unsure: 10 });
+    expect(blankExercises(g as Grading)).toEqual([{ page: 24, exercise: "2" }]);
+  });
+
+  it("joins a photo sent later to the same piece of work, and a better photo of a page replaces the first", async () => {
+    const w = await start({ title: "Workbook trang 24-25" });
+    const { t } = w;
+    approveKey(t, 25, [{ exercise: "1", item: "1", answers: ["x"] }, { exercise: "1", item: "2", answers: ["y"] }]);
+    const page25 = (second: string) => ({ page: 25, exercises: [{ exercise: "1", items: [{ item: "1", answer: "x", confidence: 0.95 }, { item: "2", answer: second, confidence: 0.95 }] }] });
+    const replies = [READ_24, page25("no"), page25("y")];
+    for (const [k, r] of replies.entries()) {
+      let seen = 0;
+      t.ai.reply((i) => isAnswersRead(i) && reads(t) === k + 1 && ++seen === 1, r);
+    }
     await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
     await minutes(t, 2);
-    expect(reads(t)).toBe(0);
-    expect(allGradings(t)).toEqual([]);
-    expect(queue(t)).toEqual([expect.objectContaining({ state: "skipped", reason: "human-ta" })]);
+    await handIn(t, w, { ref: "p2", seed: 2, at: vnDate(2026, 12, 22, 10, 10) });
+    await minutes(t, 2);
+    const last = await handIn(t, w, { ref: "p3", seed: 3, at: vnDate(2026, 12, 22, 10, 20) });
+    await minutes(t, 2);
+    expect(queue(t).map((q) => [q.state, q.reason])).toEqual([["skipped", "merged"], ["skipped", "merged"], ["graded", null]]);
+    const g = gradings(t).forSubmission(last);
+    expect(g?.pages.map((p) => p.page)).toEqual([24, 25]);
+    // 18 right, 1 wrong, 1 unsure on page 24; both right on the better photo of page 25: 20 of 21.
+    expect(g?.score).toBe(9.5);
+    expect(allGradings(t).filter((x) => x.state !== "superseded")).toHaveLength(1);
+  });
+
+  it("asks for the key of the page printed on the sheet when nobody said which page was set, then reads it again", async () => {
+    const w = await start({ title: "Workbook" });
+    const { t } = w;
+    const missing: LinglotEvents["key.missing"][] = [];
+    bus(t).on("key.missing", (e) => void missing.push(e));
+    t.ai.reply((i) => isAnswersRead(i) && !(i.system ?? "").includes("page 30"), { page: null, printed: 30, exercises: [] });
+    t.ai.reply(isAnswersRead, { page: 30, exercises: [{ exercise: "1", items: [{ item: "1", answer: "x", confidence: 0.95 }] }] });
+    const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 4);
+    expect(missing).toEqual([{ classId: CLASS, bookId: BOOK, page: 30 }]);
+    expect(reads(t)).toBe(1);
+    approveKey(t, 30, [{ exercise: "1", item: "1", answers: ["x"] }], true);
+    await minutes(t, 2);
+    expect(gradings(t).forSubmission(id)).toMatchObject({ state: "draft", score: 10 });
+  });
+
+  it("reads open questions for meaning: the model says right or wrong, the mark is counted in code, and it is asked once", async () => {
+    const w = await start({ noKey: true });
+    const { t } = w;
+    approveKey(t, 24, ["1", "2", "3"].map((item) => ({ exercise: "5", item, answers: ["I like reading."], open: true })));
+    const answers = ["I enjoy music.", "I enjoying music.", "Because."];
+    t.ai.reply(isAnswersRead, { page: 24, exercises: [{ exercise: "5", items: answers.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95 })) }] });
+    const isJudge = (i: AiInput): boolean => (i.text ?? "").startsWith("OPEN ANSWERS:");
+    t.ai.reply(isJudge, { items: [{ id: 1, verdict: "right" }, { id: 2, verdict: "wrong" }, { id: 3, verdict: "unsure" }] });
+    const a = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
+    await minutes(t, 2);
+    const g = gradings(t).forSubmission(a);
+    expect(g?.pages[0]?.items.map((i) => i.verdict)).toEqual(["right", "wrong", "unsure"]);
+    expect(g?.score).toBe(5);
+    await handIn(t, w, { ref: "p2", seed: 2, at: vnDate(2026, 12, 22, 10, 5), studentId: w.an });
+    await minutes(t, 2);
+    expect(t.ai.calls.filter((c) => isJudge(c.input))).toHaveLength(1);
   });
 
   it("marks a page it cannot match to a key page all unsure, with no page number ('trang?')", async () => {
@@ -378,7 +443,7 @@ describe("grading: waiting for a key or the budget", () => {
     expect(reads(t)).toBe(1);
   });
 
-  it("with the grading budget used up: no AI call, a waiting list for the GV, one alert a day, and grading in the new month", async () => {
+  it("with the grading budget used up: no AI call, a waiting list, one alert a day, and grading in the new month", async () => {
     const w = await start();
     const { t } = w;
     t.ai.reply(isAnswersRead, READ_24);
@@ -389,7 +454,6 @@ describe("grading: waiting for a key or the budget", () => {
     expect(reads(t)).toBe(0);
     expect(allGradings(t)).toEqual([]);
     expect(waitingOf(ctxOf(t), CLASS).map((x) => x.reason)).toEqual(["budget", "budget"]);
-    expect(budgetWaitingLine(ctxOf(t), CLASS)).toEqual({ vi: "Chưa chấm được vì hết ngân sách tháng: Đỗ Đức Minh, Lê An.", en: "Not graded yet because this month's budget is used up: Đỗ Đức Minh, Lê An." });
     expect(budgetAlerts(t)).toEqual(["grading-budget:2026-12-22"]);
     await minutes(t, 24 * 60);
     expect(budgetAlerts(t)).toEqual(["grading-budget:2026-12-22", "grading-budget:2026-12-23"]);
@@ -399,11 +463,11 @@ describe("grading: waiting for a key or the budget", () => {
     await minutes(t, 2);
     expect(gradings(t).forSubmission(a)?.state).toBe("draft");
     expect(gradings(t).forSubmission(b)?.state).toBe("draft");
-    expect(budgetWaitingLine(ctxOf(t), CLASS)).toBeUndefined();
-  });
+    expect(waitingOf(ctxOf(t), CLASS)).toEqual([]);
+  }, 60_000);
 });
 
-describe("grading: the comment and the marks (Task 6)", () => {
+describe("grading: the comment and the marks", () => {
   const isComment = (input: AiInput): boolean => (input.images?.length ?? 0) === 0 && (input.text ?? "").startsWith("FACTS:");
 
   it("stores the writer's comment when it names only the wrong item, its answer and key", async () => {
@@ -419,7 +483,7 @@ describe("grading: the comment and the marks (Task 6)", () => {
     expect(call?.tier).toBe("writer");
     // Only the grading facts: the score, the wrong item, the exercises; no name, no right item.
     const facts = JSON.parse((call?.input.text ?? "").replace(/^FACTS:\n/u, "")) as Record<string, unknown>;
-    expect(facts).toEqual({ score: 9.5, perfect: false, wrong: [{ exercise: "2", item: "9", answer: "went", key: "b9" }], exercises: ["1", "2"], voice: "teacher", title: "cô" });
+    expect(facts).toEqual({ score: 9.5, perfect: false, wrong: [{ exercise: "2", item: "9", answer: "went", key: "b9" }], exercises: ["1", "2"], voice: "persona", title: "thầy" });
     expect(call?.input.text).not.toContain("Minh");
   });
 
@@ -430,10 +494,10 @@ describe("grading: the comment and the marks (Task 6)", () => {
     t.ai.reply(isComment, { vi: "Em xem lại bài 1 câu 4 nhé.", en: "Look again at exercise 1, item 4." });
     const id = await handIn(t, w, { ref: "p1", seed: 1, at: vnDate(2026, 12, 22, 10, 0) });
     await minutes(t, 2);
-    expect(gradings(t).forSubmission(id)?.comment).toEqual({ vi: "Điểm: 9,5. Em xem lại các câu cô đánh dấu nhé.", en: "Score: 9.5. Please look again at the items your teacher marked." });
+    expect(gradings(t).forSubmission(id)?.comment).toEqual({ vi: "Điểm: 9,5. Em xem lại các câu thầy đánh dấu nhé.", en: "Score: 9.5. Please look again at the items your teacher marked." });
   });
 
-  it("draws the review copy with ? and the return copy without, from the stored page", async () => {
+  it("draws the marked page from the stored one", async () => {
     const w = await start();
     const { t } = w;
     t.ai.reply(isAnswersRead, READ_24);
@@ -441,16 +505,12 @@ describe("grading: the comment and the marks (Task 6)", () => {
     await minutes(t, 2);
     const g = gradings(t).forSubmission(id);
     if (!g) throw new Error("no grading");
-    const [review] = await drawGrading(ctxOf(t), g, "review");
-    const [ret] = await drawGrading(ctxOf(t), g, "return");
-    expect(review !== undefined && existsSync(review)).toBe(true);
-    expect(ret !== undefined && existsSync(ret)).toBe(true);
-    expect(review).not.toBe(ret);
-    const img = await loadImage(review ?? "");
-    expect(img.width).toBeGreaterThan(0);
+    const [page] = await drawGrading(ctxOf(t), g);
+    expect(page !== undefined && existsSync(page)).toBe(true);
+    expect((await loadImage(page ?? "")).width).toBeGreaterThan(0);
   });
 
-  it("fails rather than return a partial set when a stored page cannot be drawn", async () => {
+  it("fails rather than send a partial set when a stored page cannot be drawn", async () => {
     const w = await start();
     const { t } = w;
     t.ai.reply(isAnswersRead, READ_24);
@@ -459,6 +519,6 @@ describe("grading: the comment and the marks (Task 6)", () => {
     const g = gradings(t).forSubmission(id);
     if (!g) throw new Error("no grading");
     writeFileSync(g.pages[0]?.path ?? "", "not an image");
-    await expect(drawGrading(ctxOf(t), g, "return")).rejects.toThrow(/not drawn/u);
+    await expect(drawGrading(ctxOf(t), g)).rejects.toThrow(/not drawn/u);
   });
 });

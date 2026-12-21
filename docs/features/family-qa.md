@@ -2,6 +2,10 @@
 
 ## Mục đích
 
+**Từ 21/12/2026 (BS-1 §4, §14):** Vinh chỉ trả lời gia đình trong nhóm riêng (hoặc nhóm 1-1) mà cô đã báo "đã trao đổi với nhà …"; không trả lời trong nhóm chính nữa, kể cả khi được gắn thẻ. Người chưa rõ là ai trong nhóm riêng không được nghe gì về học sinh.
+
+English: families are answered only in their own private group, once the management said they were told; never in a class's main group.
+
 Phụ huynh và học viên hỏi Vinh những điều trung tâm đã có sẵn dữ liệu: con đã nộp, còn thiếu bài gì; lịch học sắp tới;
 kế hoạch tuần; cách nộp bài, file sách; điểm trong thống kê tuần. Vinh trả lời từ dữ liệu, theo giọng của người đọc, và
 không bao giờ nói một điều không có trong dữ liệu: câu trả lời do AI viết được kiểm tra, có số, ngày, giờ, lớp, tên hay
@@ -14,7 +18,7 @@ không bao giờ nói một điều không có trong dữ liệu: câu trả l�
   của nhóm đó.
 - Phụ huynh trong **nhóm chính của lớp**: hỏi về lớp (lịch, kế hoạch tuần, cách nộp bài) thì Vinh trả lời ngay trong nhóm
   lớp; hỏi về riêng con mình (bài, điểm) thì Vinh trả lời trong nhóm riêng của gia đình, trong nhóm lớp chỉ nói một câu
-  "Dạ em trả lời anh/chị trong nhóm riêng của gia đình ạ."
+  "Dạ em trả lời gia đình trong nhóm riêng của gia đình ạ."
 - GV, TA của lớp, chuyên môn, BQL: cùng các câu hỏi đó, nói rõ lớp và tên học viên (bản dành cho nhân viên).
 - BQL: soạn nội dung "Hướng dẫn nộp bài và file sách" cho từng trình độ (mục Cài đặt).
 
@@ -22,7 +26,7 @@ không bao giờ nói một điều không có trong dữ liệu: câu trả l�
 
 Khi có người hỏi. Trong nhóm riêng, câu hỏi có gắn thẻ Vinh được trả lời ngay; câu không gắn thẻ được trả lời sau
 `qa.pgAnswerAfterMinutes` (10) phút nếu chưa có thầy cô nào trả lời trước (lớp gia đình của lõi, Task 1). Trong nhóm lớp
-Vinh chỉ trả lời khi được gắn thẻ. Mọi câu trả lời chỉ đi ra khi công tắc "trả lời gia đình" (`pipeline.familyReplies`)
+Vinh chỉ trả lời khi được gắn thẻ. Mọi câu trả lời chỉ đi ra khi công tắc "trả lời gia đình" (`directory.voiceOn`)
 đang bật.
 
 Khi thống kê tuần của một lớp được gửi lên nhóm chính (sự kiện `stats.posted`, tính năng thống kê thứ 2), Vinh ghi lại
@@ -74,8 +78,8 @@ Câu mẫu (gửi khi AI tắt, hết ngân sách, lỗi, hoặc câu AI viết 
   14/12–20/12: K12 Hoàn thành (15/20), Workbook 8."; chưa gửi: "Dạ thống kê điểm của lớp B2.2 chưa được gửi lên nhóm lớp ạ;
   khi cô duyệt xong, thống kê sẽ có trên nhóm lớp."
 - `howto`: đúng nguyên văn nội dung BQL đã soạn (không qua AI). Chưa soạn: `howto-missing` "Dạ em đã nhờ cô phụ trách gửi
-  hướng dẫn cho anh/chị ạ." / "I have asked the person in charge to send you the instructions." và một cảnh báo cho BQL.
-- `elsewhere` (trong nhóm lớp): "Dạ em trả lời anh/chị trong nhóm riêng của gia đình ạ." / "I have answered you in your
+  hướng dẫn cho gia đình ạ." / "I have asked the person in charge to send you the instructions." và một cảnh báo cho BQL.
+- `elsewhere` (trong nhóm lớp): "Dạ em trả lời gia đình trong nhóm riêng của gia đình ạ." / "I have answered you in your
   family's private group."
 - `own-only` (người hỏi trong nhóm lớp chưa có nhóm riêng được xác nhận): "Dạ thông tin của từng bạn em chỉ gửi riêng trong
   nhóm riêng của gia đình ạ." / "I share a student's own information only in their family's private group."
@@ -121,4 +125,4 @@ Phạm vi `family-qa` (mặc định trong `packs/linglot/config/defaults.yaml`;
   sách, cho lớp ở trình độ đó; tối đa 1500 chữ, có thể chứa đường link. Trống thì Vinh nhờ người trả lời.
 
 Thời gian chờ trước khi trả lời câu không gắn thẻ (`qa.pgAnswerAfterMinutes`) và công tắc trả lời gia đình
-(`pipeline.familyReplies`) là cài đặt của lõi.
+(`directory.voiceOn`) là cài đặt của lõi.

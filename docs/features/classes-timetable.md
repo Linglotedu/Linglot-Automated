@@ -2,6 +2,10 @@
 
 ## Mục đích
 
+**Ai dạy lớp nào (BS-1 §3).** Cô Hiền hoặc cô Hà nhắn trong nhóm điều hành "Lớp B1.7: GV chính cô Lan, trợ giảng cô Mai" (hoặc chỉ một vế). Vinh ghi ngay, không hỏi mã, và đọc lại kèm tên Zalo của người được ghi: "Dạ em ghi lớp B1.7: GV chính là cô Lan (Zalo “Gv - Lan”); trợ giảng là cô Mai (Zalo “Gv - Mai”) ạ." Nhắn lại thì thay người. Tên được tìm trong nhóm "GV <lớp>", nhóm giáo viên chung và nhóm điều hành; trùng tên hoặc không thấy thì Vinh hỏi, không đoán.
+
+Mỗi khóa mặc định **24 buổi** (trước là 26); lớp đã nhập giữ số của mình. `ownTab` ("VINH"): tab riêng của Vinh trong file lớp, tự tạo khi cần; `writePeopleTabs` (tắt, đặt theo lớp): cho Vinh ghi vào tab của giáo viên. Tab "THỬ NGHIỆM TRỢ GIẢNG" không bao giờ đọc hay ghi.
+
 Bot giữ lịch học của từng lớp: giờ học trong tuần, ngày bắt đầu, buổi nghỉ, đợt nghỉ, GV, TA, link phòng học và bảng
 tính của lớp. Từ lịch đó, mỗi đêm bot lập sẵn các buổi học của 14 ngày tới (đánh số buổi trong đợt 26 buổi, không tính
 buổi bị hủy). Các tính năng khác của Giai đoạn 1 (nhắc link phòng học, báo cáo buổi học, kế hoạch tuần, nhắc thứ Bảy) đọc

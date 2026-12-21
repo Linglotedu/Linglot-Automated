@@ -15,6 +15,40 @@ export function openDatabase(file: string): Db {
     db.close();
     throw error;
   }
+  return cacheStatements(db);
+}
+
+/** Compiled statements kept per connection. The SQL texts are few; the bound only guards against generated ones. */
+const STATEMENTS_KEPT = 1000;
+/** Methods that change a statement or keep it busy: from then on it belongs to its caller alone. */
+const CLAIMING = ["pluck", "expand", "raw", "bind", "safeIntegers", "iterate"] as const;
+
+/**
+ * Makes `db.prepare` give back the statement it compiled before for the same SQL. Compiling was most of the bot's work
+ * (every minute job reads its row several times). SQLite itself compiles a kept statement again after a schema change.
+ */
+function cacheStatements(db: Db): Db {
+  const kept = new Map<string, Database.Statement>();
+  const compile = db.prepare.bind(db) as (sql: string) => Database.Statement;
+  const prepare = (sql: string): Database.Statement => {
+    const known = kept.get(sql);
+    if (known) return known;
+    const made = compile(sql);
+    for (const name of CLAIMING) {
+      const original = (made as unknown as Record<string, unknown>)[name] as ((...args: unknown[]) => unknown) | undefined;
+      if (typeof original !== "function") continue;
+      Object.defineProperty(made, name, {
+        value: (...args: unknown[]): unknown => {
+          if (kept.get(sql) === made) kept.delete(sql);
+          return original.apply(made, args);
+        },
+      });
+    }
+    if (kept.size >= STATEMENTS_KEPT) kept.delete(kept.keys().next().value as string);
+    kept.set(sql, made);
+    return made;
+  };
+  db.prepare = prepare as Db["prepare"];
   return db;
 }
 

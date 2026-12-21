@@ -494,4 +494,138 @@ CREATE TABLE p_linglot_test_cycles (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "009_operations",
+    sql: `
+-- Every question and post put to the operations group by key, so the same thing is asked once. kind: 'note' (only said) or
+-- 'post' (a message waiting for the management's approval).
+CREATE TABLE p_linglot_operations (
+  key        TEXT PRIMARY KEY,
+  kind       TEXT NOT NULL,
+  feature    TEXT NOT NULL,
+  class_id   TEXT,
+  outbox_id  TEXT,
+  ask_id     TEXT,
+  created_at TEXT NOT NULL
+);
+
+-- How a staff member is called ("cô Lan"), as the management wrote it when giving them a class.
+CREATE TABLE p_linglot_staff_names (
+  person_id TEXT PRIMARY KEY,
+  name      TEXT NOT NULL,
+  title     TEXT,
+  set_by    TEXT NOT NULL,
+  set_at    TEXT NOT NULL
+);
+
+-- What a class's teacher was asked to do, and how far the follow-up has come. every_min: repeat until done.
+CREATE TABLE p_linglot_teacher_tasks (
+  key           TEXT PRIMARY KEY,
+  class_id      TEXT NOT NULL,
+  person_id     TEXT,
+  text_json     TEXT NOT NULL,
+  every_min     INTEGER,
+  opened_at     TEXT NOT NULL,
+  acked_at      TEXT,
+  acked_by      TEXT,
+  seen_asked_at TEXT,
+  reminded_at   TEXT,
+  escalated_at  TEXT,
+  done_at       TEXT
+);
+CREATE INDEX p_linglot_teacher_tasks_open ON p_linglot_teacher_tasks (done_at, class_id);
+
+-- The messages sent about a task, so a heart on any of them counts.
+CREATE TABLE p_linglot_teacher_task_msgs (
+  outbox_id TEXT PRIMARY KEY,
+  key       TEXT NOT NULL
+);
+CREATE INDEX p_linglot_teacher_task_msgs_key ON p_linglot_teacher_task_msgs (key);
+
+-- "Em nộp rồi" for work done on a site: stops the questions, never a mark.
+CREATE TABLE p_linglot_claims (
+  student_id    TEXT NOT NULL,
+  class_id      TEXT NOT NULL,
+  iso_week      TEXT NOT NULL,
+  kind          TEXT NOT NULL,
+  day           TEXT NOT NULL,
+  source_msg_id TEXT NOT NULL,
+  at            TEXT NOT NULL,
+  PRIMARY KEY (student_id, kind, day)
+);
+CREATE INDEX p_linglot_claims_week ON p_linglot_claims (class_id, iso_week);
+
+-- The latest results of a class's week sent from K12 or the LINGLOT web page (source 'k12' or 'web').
+CREATE TABLE p_linglot_imports (
+  class_id      TEXT NOT NULL,
+  iso_week      TEXT NOT NULL,
+  source        TEXT NOT NULL,
+  "by"          TEXT NOT NULL,
+  at            TEXT NOT NULL,
+  rows_read     INTEGER NOT NULL DEFAULT 0,
+  unplaced_json TEXT NOT NULL DEFAULT '[]',
+  late          INTEGER NOT NULL DEFAULT 0,
+  complete      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (class_id, iso_week, source)
+);
+
+-- Make-up lessons after two lessons missed in a row: proposed, ordered by the management, given by the teacher.
+CREATE TABLE p_linglot_makeups (
+  id              TEXT PRIMARY KEY,
+  student_id      TEXT NOT NULL,
+  class_id        TEXT NOT NULL,
+  last_session_id TEXT NOT NULL,
+  missed_json     TEXT NOT NULL,
+  proposed        INTEGER NOT NULL,
+  state           TEXT NOT NULL DEFAULT 'asked',
+  ordered         INTEGER,
+  decided_by      TEXT,
+  decided_at      TEXT,
+  given_json      TEXT NOT NULL DEFAULT '[]',
+  asked_at        TEXT NOT NULL,
+  reminded_at     TEXT,
+  UNIQUE (student_id, last_session_id)
+);
+CREATE INDEX p_linglot_makeups_state ON p_linglot_makeups (state, class_id);
+
+-- When a class sits its midterm and final, as its plan or a teacher said.
+CREATE TABLE p_linglot_exams (
+  class_id TEXT NOT NULL,
+  cycle    INTEGER NOT NULL,
+  kind     TEXT NOT NULL,
+  date     TEXT NOT NULL,
+  n        INTEGER,
+  source   TEXT NOT NULL,
+  set_by   TEXT NOT NULL,
+  set_at   TEXT NOT NULL,
+  PRIMARY KEY (class_id, cycle, kind)
+);
+
+-- What looked wrong in a class's file, each said once to its teachers.
+CREATE TABLE p_linglot_sheet_problems (
+  class_id  TEXT NOT NULL,
+  key       TEXT NOT NULL,
+  text_json TEXT NOT NULL,
+  noted_at  TEXT NOT NULL,
+  said_at   TEXT,
+  PRIMARY KEY (class_id, key)
+);
+`,
+  },
+  {
+    owner: "pack:linglot",
+    id: "010_plan_days",
+    sql: `
+-- The lessons the plan in a class's file gives a day: lessons_json is [{"start":"20:00","n":16}], [] for a day without one.
+-- A day with a row follows the plan; any other day follows the class's timetable.
+CREATE TABLE p_linglot_plan_days (
+  class_id     TEXT NOT NULL,
+  date         TEXT NOT NULL,
+  lessons_json TEXT NOT NULL,
+  set_at       TEXT NOT NULL,
+  PRIMARY KEY (class_id, date)
+);
+`,
+  },
 ];

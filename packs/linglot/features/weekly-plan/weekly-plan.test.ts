@@ -1,0 +1,277 @@
+import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
+import { passTo } from "@linglot/testkit/simulate";
+import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { afterEach, describe, expect, it } from "vitest";
+import { ClassStore, ExamStore, SessionCalendar, TeacherTasks, WeekStore, createLinglotPack } from "../../src/index.js";
+import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
+import { weeklyPlanMigrations } from "./migrations.js";
+
+const CLASS = "B1.9";
+const GV = "gv-lan";
+const MAIN = "g-main";
+const TEACHERS = "g-teachers";
+const SHEET = "sheet-1";
+const W52 = "2026-W52";
+const W53 = "2026-W53";
+
+type Cells = Partial<Record<2 | 3 | 4 | 5 | 6 | 7 | 8, string>>;
+/** One invented week in columns B and C. */
+const block = (header: string, cells: Cells): string[][] => [["", header], ["", "Ngày", "Nhiệm vụ HS"], ...([2, 3, 4, 5, 6, 7, 8] as const).map((d) => ["", d === 8 ? "CN" : `Thứ ${d}`, cells[d] ?? ""]), []];
+const USUAL: Cells = { 2: "Nộp Shadowing", 5: "Nạp BT wb", 6: "Nộp TAK12" };
+const w51 = block("KẾ HOẠCH TUẦN 11 LỚP B1.9 (14/12 - 20/12)", { ...USUAL, 3: "HỌC BUỔI 11 lúc 20h\nNhận BT Workbook 11 + Nộp vở ghi" });
+const w52 = block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (21/12 - 27/12)", { ...USUAL, 3: "HỌC BUỔI 12 lúc 20h\nNhận BT Workbook 12 + Nộp vở ghi" });
+
+let t: TestBot;
+let sheets: FakeSheets;
+afterEach(() => t.close());
+
+async function start(o: { plan?: string[][]; stats?: string[][]; at?: Date; mode?: Mode; people?: boolean; slots?: boolean; tabs?: Record<string, string[][]> } = {}): Promise<void> {
+  sheets = new FakeSheets({ [SHEET]: { "KẾ HOẠCH": structuredClone(o.plan ?? [...w51, ...w52]), ...(o.stats ? { "TRỢ GIẢNG": o.stats } : {}), ...o.tabs } });
+  t = await createTestBot({
+    pack: createLinglotPack({ sheets }),
+    start: o.at ?? vnDate(2026, 12, 21, 9, 0),
+    modes: { "weekly-plan": o.mode ?? "auto", "classes-timetable": "auto" },
+    heartbeatMs: 3_600_000,
+  });
+  const s = t.bot.services;
+  if (o.people) s.settings.setOverride("classes-timetable", "writePeopleTabs", true, "test", "test");
+  const c = classes();
+  c.upsert(CLASS, { gvId: GV, sheetId: SHEET }, "test");
+  if (o.slots !== false) c.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 105 }], "2026-11-01", "test");
+  for (const [id, name, kind] of [[MAIN, "B1.9 NHÓM CHÍNH", "main"], [TEACHERS, "GV B1.9", "teachers"]] as const) {
+    s.directory.upsertGroup({ zaloId: id, name, memberCount: 5 });
+    s.directory.classifyGroup(id, { kind, classId: CLASS, confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+  }
+  calendar().generate(CLASS, "2026-12-21", 14);
+}
+
+const deps = () => ({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+const classes = () => new ClassStore({ ...deps(), directory: t.bot.services.directory });
+const calendar = () => new SessionCalendar({ ...deps(), classes: classes() });
+const weeks = () => new WeekStore(deps());
+const tab = (name = "KẾ HOẠCH"): string[][] => sheets.sheets[SHEET]?.[name] ?? [];
+/** A teacher types in the file. */
+const edit = (label: string, text: string, monday = 1): void => {
+  const rows = tab().filter((r) => r[1] === label);
+  const row = rows[monday];
+  if (!row) throw new Error(`no row ${label}`);
+  row[2] = text;
+};
+const said = (thread = TEACHERS): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
+const drafts = (): string[] => (t.bot.services.db.prepare("SELECT message_json FROM outbox WHERE state = 'draft' AND feature = 'weekly-plan' ORDER BY rowid").all() as { message_json: string }[]).map((r) => (JSON.parse(r.message_json) as { text: string }).text);
+const homework = (week = W52): string[] => weeks().assignments(CLASS, week).map((a) => `${a.title} ${new Date(a.dueAt.getTime() + 7 * 3_600_000).toISOString().slice(5, 16)}`).sort();
+const lessons = (): string[] =>
+  calendar().list(CLASS, vnDate(2026, 12, 21), vnDate(2027, 1, 12), { status: ["planned", "held"] }).map((s) => `${s.id.slice(5)} ${s.n}`);
+/** Brings the bot to a Vietnam time of December 2026 in steps of five minutes, sending what falls due. */
+async function until(d: number, h: number, m = 0): Promise<void> {
+  await passTo(t, vnDate(2026, 12, d, h, m));
+  await t.flush();
+}
+
+describe("weekly-plan: the file is followed", () => {
+  it("migrations only add, inside the feature's own tables", () => {
+    for (const m of weeklyPlanMigrations) {
+      expect(lintAdditive(m.sql)).toEqual([]);
+      expect(lintFeatureTables(m.sql, "weekly-plan", [])).toEqual([]);
+    }
+    return start();
+  });
+
+  it("gives each day its homework and the class its lesson, and an edit counts within ten minutes", async () => {
+    await start();
+    await until(21, 9, 2);
+    expect(homework()).toEqual(["Shadowing 12-21T23:59", "TAK12 12-25T23:59", "Vở ghi 12-22T23:59", "Workbook 12-24T23:59"]);
+    expect(lessons()).toEqual(["2026-12-22-2000 12", "2026-12-29-2000 13"]);
+    const id = weeks().assignments(CLASS, W52).find((a) => a.kind === "workbook")?.id;
+    edit("Thứ 5", "");
+    edit("Thứ 4", "Nạp BT wb");
+    edit("Thứ 3", "HỌC BUỔI 12 lúc 19h30\nNộp vở ghi");
+    await until(21, 9, 25);
+    expect(homework()).toContain("Workbook 12-23T23:59");
+    expect(weeks().assignments(CLASS, W52).find((a) => a.kind === "workbook")?.id).toBe(id);
+    expect(lessons()[0]).toBe("2026-12-22-1930 12");
+    // Half an hour is a small change; the emptied Thursday is asked about.
+    expect(said()).toEqual(["Thầy cô ơi, em xem file lớp B1.9: Thứ 5 (24/12) đang để trống, trước đó ghi “Nạp BT wb”, hôm đó bỏ hết ạ?"]);
+  });
+
+  it("asks once about a lesson that is gone or moved by hours, and not while the teacher is still typing", async () => {
+    await start();
+    await until(21, 9, 2);
+    const was = tab().filter((r) => r[1] === "Thứ 3")[1]?.[2] ?? "";
+    edit("Thứ 3", "");
+    await until(21, 9, 12);
+    edit("Thứ 3", was);
+    await until(21, 9, 40);
+    expect(said()).toEqual([]);
+    expect(lessons()[0]).toBe("2026-12-22-2000 12");
+
+    edit("Thứ 3", "HỌC BUỔI 12 lúc 17h");
+    await until(21, 10, 10);
+    expect(said()).toEqual([expect.stringContaining("buổi học Thứ 3 (22/12) đổi từ 20:00 sang 17:00, đúng không ạ?")]);
+    expect(lessons()[0]).toBe("2026-12-22-1700 12");
+    edit("Thứ 3", "Nộp vở ghi");
+    edit("Thứ 4", "HỌC BUỔI 12 lúc 20h");
+    await until(21, 12);
+    expect(said()).toHaveLength(2);
+    expect(said()[1]).toContain("buổi học Thứ 3 (22/12) chuyển sang Thứ 4 (23/12) lúc 20:00, đúng không ạ?");
+  });
+
+  it("a break week has no lesson and nothing is asked", async () => {
+    await start({ plan: [...w51, ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (21/12 - 27/12)", { 3: "Nghỉ học (cả lớp đi dã ngoại)" })] });
+    await until(21, 10);
+    expect(lessons()).toEqual(["2026-12-29-2000 1"]);
+    expect(homework()).toEqual([]);
+    expect(said()).toEqual([]);
+  });
+
+  it("an exam is recorded with its date, and a lesson without an hour takes the last one's and is asked about", async () => {
+    await start({ plan: [...w51, ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (21/12 - 27/12)", { ...USUAL, 3: "HỌC BUỔI 12\nKiểm tra giữa khóa" })] });
+    await until(21, 9, 5);
+    expect(new ExamStore(deps()).of(CLASS, 1, "midterm")).toMatchObject({ date: "2026-12-22", n: 12, source: "plan" });
+    expect(lessons()[0]).toBe("2026-12-22-2000 12");
+    expect(said()).toEqual([expect.stringContaining("Thứ 3 (22/12) có buổi học mà chưa ghi giờ, em đang tính 20:00 như buổi trước, đúng không ạ?")]);
+  });
+
+  it("says everything wrong in the file in one message, once, also after a restart", async () => {
+    await start({
+      plan: [...block("KẾ HOẠCH TUẦN 11 LỚP B1.9 (14/12 - 19/12)", { 3: "HỌC BUỔI 11 lúc 20h" }), ...block("KẾ HOẠCH TUẦN 14 LỚP B1.9 (21/12 - 27/12)", { 3: "HỌC BUỔI 12 lúc 20h" })],
+      stats: [["Họ và tên", "Tuần 30 (14/12 - 20/12)", "", "Tuần 30 (21/12 - 27/12)"]],
+      at: vnDate(2026, 12, 21, 5, 0),
+    });
+    await until(21, 6, 55);
+    expect(said()).toEqual([]);
+    await until(21, 7, 5);
+    expect(said()).toEqual([
+      "Thầy cô ơi, em xem file lớp B1.9 thấy mấy chỗ này, thầy cô xem giúp em ạ:\n- tuần 11 ghi “14/12 - 19/12”, chắc là 14/12 - 20/12 phải không ạ?\n- bảng 21/12 - 27/12 ghi tuần 14, em đếm thì là tuần 12 phải không ạ?\n- bảng thống kê ghi tuần 30 cho 21/12 - 27/12, tuần trước đó là tuần 30, chắc là tuần 31 phải không ạ?",
+    ]);
+    await t.restart();
+    await until(21, 8);
+    expect(said()).toHaveLength(1);
+    expect(sheets.writes).toEqual([]);
+  });
+
+  it("words the rules do not know go to the AI once, and only what stands in the cell counts", async () => {
+    await start({ plan: [...w51, ...block("KẾ HOẠCH TUẦN 12 LỚP B1.9 (21/12 - 27/12)", { 3: "HỌC BUỔI 12 lúc 20h", 5: "Nộp đoạn văn về gia đình" })] });
+    t.ai.reply(/đoạn văn/u, { items: [{ words: "đoạn văn về gia đình", kind: "summary" }, { words: "Workbook", kind: "workbook" }] });
+    await until(21, 10);
+    expect(homework()).toEqual(["Đoạn văn về gia đình 12-24T23:59"]);
+    expect(t.ai.calls.filter((c) => c.method === "extract")).toHaveLength(1);
+  });
+});
+
+describe("weekly-plan: the new week on Sunday", () => {
+  it("copies the last week into Vinh's own tab, tells the teacher group, and follows what they change there", async () => {
+    await start({ at: vnDate(2026, 12, 27, 7, 30) });
+    await until(27, 8, 12);
+    expect(tab("VINH")).toEqual([
+      ["KẾ HOẠCH TUẦN 13 LỚP B1.9 (28/12 - 03/01)"], ["Ngày", "Nhiệm vụ HS"], ["Thứ 2", "Nộp Shadowing"], ["Thứ 3", "HỌC BUỔI 13 lúc 20h\nNhận BT Workbook 13 + Nộp vở ghi"], ["Thứ 4", ""], ["Thứ 5", "Nạp BT wb"], ["Thứ 6", "Nộp TAK12"], ["Thứ 7", ""], ["CN", ""],
+    ]);
+    expect(tab()).toEqual([...w51, ...w52]);
+    const msg = said();
+    expect(msg).toHaveLength(1);
+    expect(msg[0]).toBe(
+      "Thầy cô ơi, em lên kế hoạch tuần 28/12 - 03/01 cho lớp B1.9 rồi ạ: buổi 13 Thứ 3 (29/12) lúc 20:00. Tuần này có Tết Dương lịch (01/01), lớp có nghỉ hôm nào không ạ?\nThầy cô xem ở tab VINH, cần đổi gì thì sửa thẳng trong đó, em làm theo bản đã sửa:\nhttps://docs.google.com/spreadsheets/d/sheet-1/edit\nThầy cô đăng lên nhóm chính trước 13:30 giúp em nhé.",
+    );
+    expect(t.channel.sent.find((m) => m.threadId === TEACHERS)?.mentionIds).toEqual([GV]);
+    expect(homework(W53)).toHaveLength(4);
+    (tab("VINH")[6] as string[])[1] = "Nghỉ Tết";
+    (tab("VINH")[3] as string[])[1] = "HỌC BUỔI 13 lúc 19h";
+    await until(27, 8, 45);
+    expect(homework(W53)).toEqual(["Shadowing 12-28T23:59", "Workbook 12-31T23:59"]);
+    expect(lessons()).toContain("2026-12-29-1900 13");
+    await t.restart();
+    await until(27, 13);
+    expect(said()).toHaveLength(1);
+    expect(said(MAIN)).toEqual([]);
+  });
+
+  it("writes below KẾ HOẠCH where the class allows it", async () => {
+    await start({ at: vnDate(2026, 12, 27, 7, 55), people: true });
+    await until(27, 8, 12);
+    expect(tab().slice(0, 18)).toEqual([...w51, ...w52].slice(0, 18));
+    expect(tab().filter((r) => (r[1] ?? "").startsWith("KẾ HOẠCH"))).toHaveLength(3);
+    expect(said()[0]).toContain("ở tab KẾ HOẠCH");
+  });
+
+  it("leaves a week the teachers already wrote, and only invites them", async () => {
+    const w53 = block("KẾ HOẠCH TUẦN 13 LỚP B1.9 (28/12 - 3/1)", { ...USUAL, 3: "HỌC BUỔI 13 lúc 20h" });
+    await start({ at: vnDate(2026, 12, 27, 7, 55), plan: [...w51, ...w52, ...w53] });
+    await until(27, 8, 12);
+    expect(sheets.writes).toEqual([]);
+    expect(said()[0]).toContain("có sẵn trong file rồi ạ: buổi 13 Thứ 3 (29/12) lúc 20:00.");
+  });
+
+  it("in trial mode nothing is written or sent: drafts only, and the plan is still followed", async () => {
+    await start({ at: vnDate(2026, 12, 27, 7, 55), mode: "shadow" });
+    await until(27, 9);
+    expect(sheets.writes).toEqual([]);
+    expect(said()).toEqual([]);
+    expect(drafts().filter((x) => x.includes("em lên kế hoạch tuần"))).toHaveLength(1);
+    expect(homework(W53)).toHaveLength(4);
+  });
+
+  it("does not ask about days that are over when it leaves trial mode", async () => {
+    await start({ mode: "shadow" });
+    await until(21, 9, 2);
+    edit("Thứ 3", "HỌC BUỔI 12 lúc 17h");
+    edit("Thứ 5", "");
+    await until(21, 9, 30);
+    expect(drafts()).toHaveLength(1);
+    await until(23, 9);
+    t.bot.services.modes.set("weekly-plan", "auto", { kind: "admin-page" }, "test");
+    await until(23, 9, 5);
+    expect(said()).toEqual([expect.stringMatching(/file lớp B1\.9: Thứ 5 \(24\/12\) đang để trống/u)]);
+  });
+
+  it("says nothing false while Google is down, and copies once it answers", async () => {
+    await start({ at: vnDate(2026, 12, 27, 7, 55) });
+    await until(27, 7, 58);
+    sheets.failing = new Error("503");
+    await until(27, 9, 30);
+    expect(said()).toEqual([]);
+    sheets.failing = undefined;
+    await until(27, 9, 45);
+    expect(said()).toHaveLength(1);
+  });
+});
+
+describe("weekly-plan: the teachers' post in the main group", () => {
+  const post = (text: string, photo = false) => t.say(MAIN, GV, text, photo ? { attachments: [{ kind: "photo", refId: "p1" }] } : {});
+  const openTasks = () => new TeacherTasks({ db: t.bot.services.db, clock: t.clock }).openTasks(CLASS).length;
+
+  it("closes the request, and a plan typed differently from the file is asked about once", async () => {
+    await start({ at: vnDate(2026, 12, 27, 7, 55) });
+    await until(27, 8, 12);
+    expect(openTasks()).toBe(1);
+    await post("Kế hoạch tuần cô gửi sau nhé các em");
+    expect(openTasks()).toBe(1);
+    await post("KẾ HOẠCH TUẦN 13 (28/12 - 03/01)\nThứ 2: Nộp Shadowing\nThứ 3: HỌC BUỔI 13 lúc 20h, nộp vở ghi\nThứ 5: Nộp TAK12\nThứ 6: Nộp TAK12");
+    await until(27, 8, 30);
+    expect(openTasks()).toBe(0);
+    expect(weeks().get(CLASS, W53)).toMatchObject({ status: "posted", postedByPerson: { by: GV } });
+    expect(said().slice(1)).toEqual(["Cô (Thầy) thử ơi, em xem file lớp B1.9: bản kế hoạch tuần 28/12 - 03/01 trên nhóm chính khác file: Thứ 5 (31/12) trên nhóm ghi “Nộp TAK12”, trong file ghi “Nạp BT wb”. Em theo bên nào ạ?"]);
+  });
+
+  it("looks at a posted picture once, and asks where it differs from the file", async () => {
+    await start({ at: vnDate(2026, 12, 27, 7, 55) });
+    await until(27, 8, 12);
+    t.channel.addMedia("p1", "ảnh lớp", "image/png");
+    t.channel.addMedia("p2", "ảnh kế hoạch", "image/png");
+    let seen = 0;
+    t.ai.reply((i) => (i.images?.length ?? 0) > 0, () => (++seen === 1 ? { isPlan: false } : { isPlan: true, from: "28/12", days: [{ day: 1, text: "Nộp Shadowing" }, { day: 2, text: "HỌC BUỔI 13 lúc 19h\nNộp vở ghi" }] }));
+    const photo = (n: number) => t.say(MAIN, GV, "", { msgId: `m${n}`, attachments: [{ kind: "photo", refId: `p${n}`, url: `https://photo.example.test/p${n}.jpg` }] });
+    for (const n of [1, 2]) {
+      await photo(n);
+      // The download touches the real disk: wait for it, not for the bot's clock.
+      for (let i = 0; i < 100 && seen < n; i++) {
+        await t.run(60_000);
+        await new Promise((r) => setTimeout(r, 20));
+      }
+    }
+    await photo(1);
+    await until(27, 11);
+    expect(seen).toBe(2);
+    expect(openTasks()).toBe(0);
+    expect(said().slice(1)).toEqual([expect.stringContaining("ảnh kế hoạch tuần 28/12 - 03/01 trên nhóm chính khác file: Thứ 3 (29/12) trên nhóm ghi “HỌC BUỔI 13 lúc 19h; Nộp vở ghi”, trong file ghi “HỌC BUỔI 13 lúc 20h; Nhận BT Workbook 13 + Nộp vở ghi”. Em theo bên nào ạ?")]);
+  });
+});

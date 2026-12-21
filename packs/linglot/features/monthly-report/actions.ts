@@ -27,7 +27,7 @@ export const reportMonthlyAction = defineAction({
   feature: FEATURE_ID,
   description: {
     vi: "Báo cáo tháng cho ban quản lý (Điều 17, 18): mỗi giáo viên có bao nhiêu buổi dạy và hủy, việc trễ (đã xác nhận và chờ xác nhận), duyệt bài nhanh hay chậm, lượt chấm tay, đợt kiểm tra, học viên được theo dõi, tin phụ huynh còn chờ; rồi tổng của trung tâm và phần trăm giới hạn AI đã dùng. Chỉ đọc, không có số tiền. month: số tháng 1 đến 12 nếu người hỏi nói (“tháng 11”); year: năm nếu có; which: “this” cho tháng này đến hôm nay, “last” cho tháng trước (bỏ trống nếu không nói gì).",
-    en: "The monthly report for the management (Điều 17, 18): per GV the lessons held and cancelled, late items (confirmed and pending), how fast grading was approved, hand-graded turns, test cycles, students followed, parent messages still waiting; then the centre's totals and the percentage of the AI limit used. Read-only, never an amount of money. month: 1 to 12 when the asker says it (“November”); year: the year when given; which: “this” for this month so far, “last” for last month (leave empty when they say nothing).",
+    en: "The monthly report for the management (Điều 17, 18): per GV the lessons held and cancelled, late items (confirmed and pending), how fast grading was approved, test cycles, students followed, parent messages still waiting; then the centre's totals and the percentage of the AI limit used. Read-only, never an amount of money. month: 1 to 12 when the asker says it (“November”); year: the year when given; which: “this” for this month so far, “last” for last month (leave empty when they say nothing).",
   },
   examples: [
     { vi: "Báo cáo tháng 11", en: "monthly report for November" },

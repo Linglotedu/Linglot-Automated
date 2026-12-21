@@ -43,7 +43,7 @@ Ranks: BQL (management), CM (chuyên môn), GV (teacher), TA (human assistant), 
 ## 1. Parents (PG mostly; MG; DM)
 
 In a PG whose mapping a person confirmed (class + student), a parent's question is for the centre even untagged.
-Vinh answers a question his tools can answer after `qa.pgAnswerAfterMinutes` (default 10) unless staff answered
+Vinh answers a question his tools can answer after `qa.pgAnswerAfterMinutes` (default 5) unless staff answered
 first; anything else waits for staff and is caught by the 2-hour watch. In an MG he answers only when addressed,
 and only class-wide facts; anything about one child moves to that child's PG. Parents never get a read-back, an
 approval code or a "Did you mean…?".
@@ -77,7 +77,7 @@ are questions, excuses or chat.
 | *(5 photos of workbook pages)* | submission → `submissions` observer | 👍 on the message; one line only if a page is unreadable ("Ảnh 2 mờ quá, em chụp lại giúp anh nhé.") | Never grades in Phase 2 |
 | *(TAK12 result screenshot)* | K12 score → `scores-capture` | 👍; score kept for Monday | Unreadable → GV in the Monday draft |
 | "Anh ơi hạn nộp workbook khi nào?" — deadline | `homework.status` (own) | "Thứ 6 nhé em, muộn nhất tối thứ 7." | – |
-| "Em nộp bài rồi đó" (no photo seen) — I submitted | `homework.status` | "Anh chưa thấy ảnh nào, em gửi lại vào đây nhé." | – |
+| "Em nộp bài rồi đó" — I submitted | `homework.claim` | TAK12 and web work: noted, not asked again. Paper: "Thầy chưa thấy ảnh Workbook, em chụp gửi vào nhóm này giúp thầy nhé." | – |
 | "Em gửi cho cô qua tin riêng rồi" — sent to teacher privately | claim → `family.notice` (dispute) | "Ok em, anh nhờ cô xác nhận." | GV marks it (`submission.mark`) |
 | "Em nộp muộn vì mất mạng ạ" (Sunday) — late, excuse | late submission + excuse → `submissions` (late) + `family.notice` (excuse) | "Anh nhận rồi, bài này tính nộp muộn nhé; lý do anh báo cô." | GV may mark it on time; Vinh never does |
 | "Anh gia hạn cho em đến chủ nhật nha" — extend for me | extension → `family.notice` | "Cái này cô quyết em ạ, anh hỏi cô giúp em." | Never grants |
@@ -157,8 +157,8 @@ Management can ask anywhere. In a family place the request runs, one natural lin
 
 | Who, where | They say | Vinh does | Human / never |
 |---|---|---|---|
-| Stranger, DM | "Cho em hỏi lớp IELTS học phí bao nhiêu?" — a new customer | In working hours, once per person: "Dạ em chào anh chị, em chuyển cô tư vấn liên hệ anh chị sớm ạ." Alert to BQL "khách mới hỏi" with the text (`lead.notice`) | Never fees; Q-12 decides the line |
-| Stranger, DM | Spam, ads, links | Silent | Never opens links |
+| Stranger, DM | "Cho em hỏi lớp IELTS học phí bao nhiêu?" — a new customer | Friendly, says he is the centre's automated assistant; `outsider.passOn` puts their words in the control group and he says so. No facts about fees, classes or students. At most 5 answers an hour; adverts with links are left alone |
+| Stranger, DM | "Cho em hỏi lớp IELTS học phí bao nhiêu?" — a new customer | Friendly, says he is the centre's automated assistant; `outsider.passOn` puts their words in the control group and he says so. No facts about fees, classes or students. At most 5 answers an hour; adverts with links are left alone |
 | New member in a confirmed PG (grandparent, older sibling) | "Bà hỏi cháu nộp bài chưa?" | Treated as that family: same answers as a parent | Only that PG's child |
 | Unknown in an MG | Any question | Class-wide facts only, when addressed | Nothing about one child |
 | Unmapped PG (not confirmed) | Anything | Silent; registry lists the group for confirmation | M23: never a family send |
@@ -244,7 +244,7 @@ never go out then.
 | `howto` (submit steps, book files; content settings) | family, staff | read | 2 | new |
 | `scores.mine` | family | read | 2 | new |
 | `family.notice` (absence, excuse, extension, dispute, question) | family | notice | 2 | new |
-| `lead.notice` (stranger DM) | unknown | notice | 2 | new |
+| `outsider.passOn` (stranger DM) | unknown | notice | 2 | new |
 | handoff + relay (holding line, `ctx.ask`, relay answer) | – | internal | 2 | new |
 | `homework.missing`, `class.week`, `progress.overview`, `week.summary`, `stats.status`, `watch.unanswered`, `brief.show` | staff, management | read | 2 | new |
 | `homework.remindClass`, `homework.remindStudent` | GV/TA own, CM, BQL | class / thread | 2 | new |

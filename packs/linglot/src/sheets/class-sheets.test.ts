@@ -4,7 +4,7 @@ import { domainDb, type DomainDb } from "../../test/fixtures/domain-db.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
 import { sandboxSheet } from "../../test/fixtures/sandbox-sheet.js";
 import { ClassStore } from "../domain/classes.js";
-import { ClassSheets, type SheetBlock } from "./class-sheets.js";
+import { ClassSheets, type SheetBlock, type SheetPolicy } from "./class-sheets.js";
 
 const SHEET = "sheet-b2-2";
 let t: DomainDb;
@@ -12,6 +12,7 @@ let fake: FakeSheets;
 let alerts: AlertEvent[];
 let sheets: ClassSheets;
 let modes: Record<string, Mode>;
+let policy: SheetPolicy;
 
 beforeEach(() => {
   t = domainDb();
@@ -21,7 +22,8 @@ beforeEach(() => {
   fake = new FakeSheets({ [SHEET]: sandboxSheet("B2.2") });
   alerts = [];
   modes = {};
-  sheets = new ClassSheets({ port: fake, db: t.db, clock: t.clock, classes, alert: (e) => alerts.push(e), modeOf: (f) => modes[f] ?? "auto" });
+  policy = { ownTab: "VINH", writePeopleTabs: true };
+  sheets = new ClassSheets({ port: fake, db: t.db, clock: t.clock, classes, alert: (e) => alerts.push(e), modeOf: (f) => modes[f] ?? "auto", policy: () => policy });
 });
 afterEach(() => t.close());
 
@@ -55,6 +57,35 @@ function diff(before: Record<string, string[][]>, after: Record<string, string[]
   }
   return out;
 }
+
+describe("which tabs Vinh may write", () => {
+  it("writes only in his own tab, made when missing, until the class allows the teachers' tabs", async () => {
+    policy = { ownTab: "VINH", writePeopleTabs: false };
+    const before = fake.snapshot(SHEET);
+    expect(await sheets.writeBlock("B2.2", week12(), auto)).toMatchObject({ state: "skipped" });
+    expect(diff(before, fake.snapshot(SHEET))).toEqual([]);
+    expect((await sheets.writeBlock("B2.2", { ...week12(), tab: "VINH" }, auto)).state).toBe("done");
+    expect(fake.snapshot(SHEET).VINH?.[0]?.[0]).toBe("KẾ HOẠCH TUẦN 12 LỚP B2.2 (21/12–27/12)");
+    expect(await sheets.ensureOwnTab("B2.2")).toBe("VINH");
+    expect(await sheets.ensureOwnTab("B1.7")).toBeUndefined();
+  });
+
+  it("drops a queued write when the class no longer allows it", async () => {
+    fake.failing = new Error("down");
+    expect((await sheets.writeBlock("B2.2", week12(), auto)).state).toBe("queued");
+    fake.failing = undefined;
+    policy = { ownTab: "VINH", writePeopleTabs: false };
+    await sheets.retry();
+    expect(sheets.pending()).toEqual([]);
+    expect(fake.writes).toEqual([]);
+  });
+
+  it("never reads or writes the teachers' own trial tab", async () => {
+    (fake.sheets[SHEET] as Record<string, string[][]>)["THỬ NGHIỆM TRỢ GIẢNG"] = [["x"]];
+    expect(await sheets.readTab("B2.2", "thu nghiem")).toBeUndefined();
+    expect(sheets.mayWrite("B2.2", "THỬ NGHIỆM TRỢ GIẢNG")).toBe(false);
+  });
+});
 
 describe("ClassSheets.readTab", () => {
   it("reads a tab by its folded title prefix and writes nothing; no sheet or no tab gives undefined", async () => {
@@ -243,5 +274,31 @@ describe("ClassSheets concurrency", () => {
     const tab = fake.sheets[SHEET]?.["KẾ HOẠCH"] ?? [];
     expect(tab.filter((r) => r[0] === "KẾ HOẠCH TUẦN 12 LỚP B2.2 (21/12–27/12)")).toHaveLength(1);
     expect(sheets.pending()).toEqual([]);
+  });
+});
+
+describe("ClassSheets.writeCells, readTabs and a block in another column", () => {
+  it("fills empty cells and its own, and never a person's", async () => {
+    const tab = "thong ke";
+    const out = await sheets.writeCells("B2.2", tab, [{ a1: "H2", value: 8.5 }, { a1: "B2", value: 9 }], auto);
+    expect(out).toEqual({ state: "done", personChanged: [{ cell: "B2", bot: "9", person: "2026-05-09" }] });
+    expect(await sheets.writeCells("B2.2", tab, [{ a1: "H2", value: 9 }], auto)).toEqual({ state: "done" });
+    expect(fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"]?.[1]).toEqual(["Phạm Minh Hiền", "2026-05-09", "Hoàn thành", "85", "7.5", "Đầy đủ", "", "9"]);
+    policy.writePeopleTabs = false;
+    expect((await sheets.writeCells("B2.2", tab, [{ a1: "H3", value: 9 }], auto)).state).toBe("skipped");
+  });
+
+  it("reads several tabs at once and never the teachers' trial tab", async () => {
+    (fake.sheets[SHEET] as Record<string, string[][]>)["THỬ NGHIỆM TRỢ GIẢNG"] = [["x"]];
+    const tabs = await sheets.readTabs("B2.2", ["ke hoach", "thu nghiem", "VINH"]);
+    expect([...(tabs?.keys() ?? [])]).toEqual(["ke hoach"]);
+    expect(await sheets.readTabs("B1.7", ["ke hoach"])).toBeUndefined();
+  });
+
+  it("appends a block from the given column and finds it again", async () => {
+    await sheets.writeBlock("B2.2", { ...week12(), col: 1 }, auto);
+    await sheets.writeBlock("B2.2", { ...week12("Nạp bài K12, vở ghi"), col: 1 }, auto);
+    const tab = fake.sheets[SHEET]?.["KẾ HOẠCH"] ?? [];
+    expect(tab.slice(8)).toEqual([["", "KẾ HOẠCH TUẦN 12 LỚP B2.2 (21/12–27/12)"], ["", "Ngày", "Việc của học sinh"], ["", "Thứ 2", "Học buổi 12; nhận Workbook 12"], ["", "Thứ 5", "Nạp bài K12, vở ghi"]]);
   });
 });

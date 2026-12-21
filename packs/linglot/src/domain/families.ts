@@ -1,4 +1,5 @@
 import type { Clock, Db, Directory, GroupRecord } from "@linglot/core";
+import type { LinglotEmit } from "./events.js";
 
 /** Kinds of group that belong to one student's family. */
 const FAMILY_KINDS = new Set(["private", "one_to_one"]);
@@ -9,6 +10,9 @@ function confirmedFamily(g: GroupRecord | null): { studentId: string; classId: s
   if (g.classId === undefined || g.subjectId === undefined) return undefined;
   return { studentId: g.subjectId, classId: g.classId };
 }
+
+/** The end of a pause nobody gave an end. */
+export const NO_END = new Date("9999-12-31T00:00:00.000Z");
 
 /** When nudges to a student are paused, by whom and why. */
 export type Pause = { studentId: string; until: Date; by: string; reason: string; at: Date };
@@ -21,9 +25,11 @@ export type Pause = { studentId: string; until: Date; by: string; reason: string
 export class Families {
   private readonly db: Db;
   private readonly clock: Pick<Clock, "now">;
-  private readonly directory: Pick<Directory, "group" | "groupsOfSubject">;
+  private readonly directory: Pick<Directory, "group" | "groupsOfSubject" | "voiceOn" | "setVoice">;
+  private readonly emit: LinglotEmit;
 
-  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "group" | "groupsOfSubject"> }) {
+  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "group" | "groupsOfSubject" | "voiceOn" | "setVoice">; emit?: LinglotEmit }) {
+    this.emit = o.emit ?? (() => undefined);
     this.db = o.db;
     this.clock = o.clock;
     this.directory = o.directory;
@@ -41,6 +47,39 @@ export class Families {
       return f?.studentId === studentId ? [{ threadId: g.zaloId, classId: f.classId }] : [];
     });
     return found.length === 1 ? found[0] : undefined;
+  }
+
+  /** May Vinh write in this student's private group? Only once the management said the family was told. */
+  isOn(studentId: string): boolean {
+    const f = this.familyOf(studentId);
+    return f !== undefined && this.directory.voiceOn(f.threadId);
+  }
+
+  /** The family was told: Vinh writes in the student's one confirmed private group from now on. False when there is no such group. */
+  turnOn(studentId: string, by: string): boolean {
+    const f = this.familyOf(studentId);
+    if (!f) return false;
+    this.directory.setVoice(f.threadId, true, by);
+    return true;
+  }
+
+  turnOff(studentId: string, by: string): boolean {
+    const f = this.familyOf(studentId);
+    if (!f) return false;
+    this.directory.setVoice(f.threadId, false, by);
+    return true;
+  }
+
+  /** Stops reminding the student with no end (sick): only `back` ends it, when the teacher says they are in class again. */
+  pauseUntilBack(studentId: string, by: string, reason: string): void {
+    this.pause(studentId, NO_END, by, reason);
+  }
+
+  /** The student is back: ends any pause and says so (`child.back`). False when none was running. */
+  back(studentId: string, classId: string, by: string): boolean {
+    if (!this.resume(studentId, by)) return false;
+    this.emit("child.back", { studentId, classId, by, at: this.clock.now() });
+    return true;
   }
 
   /**

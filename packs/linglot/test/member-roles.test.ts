@@ -41,4 +41,9 @@ describe("inferMemberRole", () => {
     const r = inferMemberRole({ name: "Minh Hiền", messages: ["Cháu xin nghỉ ạ"] }, STUDENT);
     expect(r.role).toBe("unknown");
   });
+
+  it("reads the centre's naming: “Me <học sinh> - <mẹ>” is a parent; a staff-like name is never a family member", () => {
+    expect(inferMemberRole({ name: "Me Minh Hiền - Lan", messages: [] }, STUDENT).role).toBe("ph");
+    expect(inferMemberRole({ name: "Gv - Minh Hiền", messages: [], homeworkPhotos: 3 }, STUDENT).role).toBe("unknown");
+  });
 });

@@ -7,15 +7,18 @@ import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
 import type { SettingsRegistry } from "../settings/settings.js";
 import { audienceOf } from "./audience.js";
-import type { Audience, Limiter } from "./limiter.js";
+import { REFUSAL_TEXT, type Refusal } from "./gate.js";
+import { isConversation, type Audience, type Limiter } from "./limiter.js";
 import type { Outbox, OutboxItem } from "./outbox.js";
-import type { OutboxSettings } from "./settings.js";
+import { REPLY_GAP_MS, type OutboxSettings } from "./settings.js";
 
 export type DispatcherDeps = {
   outbox: Outbox;
   limiter: Limiter;
   channel: Channel;
   directory: Pick<Directory, "group" | "rolesOf">;
+  /** The rules on where the account may write (`refusalOf`), asked again before each send. Without it only an unconfirmed private group is refused. */
+  refusalOf?: (m: { threadId: string; threadKind: "user" | "group" }) => Refusal | undefined;
   archive: Pick<Archive, "recordSent">;
   bus: Pick<EventBus<CoreEvents>, "emit">;
   settings: SettingsRegistry;
@@ -178,6 +181,17 @@ export class Dispatcher {
     return true;
   }
 
+  /**
+   * Could a reply to this thread go out now? Like `typingAllowed`, but "dừng gửi" still lets the account answer in the
+   * control group and in direct messages to staff, as the outbox does. A conversation is answered now or not at all.
+   */
+  speakable(threadId: string, threadKind: "user" | "group"): boolean {
+    if (!this.settings().paused) return this.typingAllowed(threadId, threadKind);
+    if (this.accountHeld) return false;
+    const seen = this.inspect({ threadId, threadKind });
+    return "audience" in seen && (threadId === this.d.pinned?.().controlGroupId || (threadKind === "user" && seen.audience === "staff"));
+  }
+
   /** Lifts the account hold ("tiếp tục gửi" after its approval). False when nothing was held. */
   liftSendHold(): boolean {
     if (!this.accountHeld) return false;
@@ -257,7 +271,9 @@ export class Dispatcher {
       const group = this.d.directory.group(item.threadId);
       if (!group) return { skip: "group unknown" };
       if (!group.active) return { skip: "group inactive" };
-      if (group.kind === "private" && !group.confirmed) return { skip: "group not confirmed" };
+      if (group.kind === "private" && !group.confirmed) return { skip: REFUSAL_TEXT["not-confirmed"].reason };
+      const refused = this.d.refusalOf?.(item);
+      if (refused !== undefined) return { skip: REFUSAL_TEXT[refused].reason };
     }
     const audience = audienceOf(item.threadId, item.threadKind, {
       directory: this.d.directory, staffRoles: () => this.settings().staffRoles, ...(this.d.pinned ? { pinned: this.d.pinned } : {}),
@@ -431,7 +447,11 @@ export class Dispatcher {
   /** Waits the random pause, checks again, then sends. */
   private async send(id: string): Promise<TickResult> {
     const s = this.settings();
-    const jitterMs = (s.jitterMinSeconds + this.d.random() * Math.max(0, s.jitterMaxSeconds - s.jitterMinSeconds)) * 1000;
+    const first = this.d.outbox.get(id);
+    const seen = first ? this.inspect(first) : undefined;
+    const conversing = first !== undefined && seen !== undefined && "audience" in seen && isConversation(seen.audience, first.purpose, first.priority);
+    const randomMs = (s.jitterMinSeconds + this.d.random() * Math.max(0, s.jitterMaxSeconds - s.jitterMinSeconds)) * 1000;
+    const jitterMs = conversing ? Math.min(REPLY_GAP_MS, randomMs) : randomMs;
     await Promise.race([this.d.clock.sleep(jitterMs), this.stopped]);
     if (this.stopping) return { sent: false };
     if (!this.connected()) return { sent: false };

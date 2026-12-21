@@ -179,6 +179,8 @@ export function classifyLoginError(err: unknown): "offline" | "refused" {
 
 /** In an end state, how often the saved session is tried again (never a QR). */
 export const SLOW_RETRY_MS = 20 * 60_000;
+/** Without a network (a PC that just started), the first tries come sooner than that. */
+export const OFFLINE_RETRY_MS: readonly number[] = [60_000, 2 * 60_000, 5 * 60_000];
 /** A QR flow that reports nothing for this long is stuck: it is aborted and counts as failed. */
 export const QR_SILENCE_MS = 3 * 60_000;
 export const QR_EXPIRED_REASON = CHANNEL_REASONS.qrExpired;
@@ -303,6 +305,8 @@ export class ZaloChannel implements Channel {
   private qrAbort: (() => void) | undefined;
   private cancelQrWait: (() => void) | undefined;
   private cancelSlowRetry: (() => void) | undefined;
+  /** Early tries already made while offline since the start (`OFFLINE_RETRY_MS`). */
+  private offlineTries = 0;
   /** Bumped by every stop() (and so every start and sign-in): a saved-session try that outlives it changes nothing. */
   private epoch = 0;
   /** At most one zca-js login of any kind at a time; freed only when zca-js settles it. */
@@ -501,10 +505,14 @@ export class ZaloChannel implements Channel {
     return r === CHANNEL_REASONS.offline || r === CHANNEL_REASONS.needsSignIn || r === CHANNEL_REASONS.qrFailed || r === QR_EXPIRED_REASON;
   }
 
-  /** In an end state: every 20 minutes one try with the saved session, until a connection or a person's sign-in. */
+  /**
+   * In an end state: every 20 minutes one try with the saved session, until a connection or a person's sign-in. Offline,
+   * the first three tries come after 1, 2 and 5 minutes.
+   */
   private armSlowRetry(): void {
     this.cancelSlowRetry?.();
-    this.cancelSlowRetry = this.o.clock.setTimer(new Date(this.o.clock.now().getTime() + SLOW_RETRY_MS), () => {
+    const wait = (this.state.reason === CHANNEL_REASONS.offline ? OFFLINE_RETRY_MS[this.offlineTries++] : undefined) ?? SLOW_RETRY_MS;
+    this.cancelSlowRetry = this.o.clock.setTimer(new Date(this.o.clock.now().getTime() + wait), () => {
       this.cancelSlowRetry = undefined;
       if (!this.slowRetryState() || this.onEvent === undefined) return;
       this.o.log.info({}, "Retrying Zalo with the saved session");
@@ -1049,6 +1057,7 @@ export class ZaloChannel implements Channel {
       this.stop();
       this.setState({ ...this.state, connected: false, reason: CHANNEL_REASONS.needsSignIn });
       this.o.log.warn({ attempts: this.reconnectAttempts }, "Zalo did not reconnect after repeated tries; retrying with the saved session every 20 minutes");
+      this.offlineTries = OFFLINE_RETRY_MS.length; // it was tried for 20 minutes already
       this.armSlowRetry();
       return;
     }

@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { isoWeekVn, vnDate, type Clock, type Db } from "@linglot/core";
-import { addDays } from "./calendar.js";
-import type { LinglotEmit } from "./events.js";
+import type { LinglotServices } from "../services.js";
+import { addDays, vnDay } from "./calendar.js";
+import type { AssignmentKind, LinglotEmit } from "./events.js";
 import { parseHm } from "./text.js";
-import { mondayOfIsoWeek } from "./weeks.js";
+import { mondayOfIsoWeek, type Assignment } from "./weeks.js";
 
 export type ClassifiedBy = "rule" | "ai" | "person";
 
@@ -12,10 +13,12 @@ export type Submission = {
   id: string;
   studentId: string;
   classId: string;
-  /** The week the work counts in: `forWeek`, or a later week when it came after `forWeek` closed. */
+  /** The week the work is for. Work never moves to a later week (BS-1 §7). */
   isoWeek: string;
-  /** The week the work was for. */
+  /** The same week, under the name older readers use. */
   forWeek: string;
+  /** Received after its week closed: it is kept, and counts as not done. */
+  closed: boolean;
   assignmentId?: string;
   mediaIds: string[];
   receivedAt: Date;
@@ -28,11 +31,11 @@ export type Submission = {
   onTimeBy?: string;
 };
 
-/** The times that close a week (Vietnam time): homework is late after `saturdayDeadline`, and counts in a later week from Sunday `weekClosesAt`. */
+/** The times that close a week (Vietnam time): homework is late after `saturdayDeadline`, and counts as not done from Sunday `weekClosesAt`. */
 export type WeekTimes = { saturdayDeadline: string; weekClosesAt: string };
 
-/** Feature architecture §2.2 and §4.5: hạn tối thứ 7 23:59; the week closes Sunday 21:00. */
-export const DEFAULT_WEEK_TIMES: WeekTimes = { saturdayDeadline: "23:59", weekClosesAt: "21:00" };
+/** Feature architecture §2.2 and §4.5: hạn tối thứ 7 23:59; the week closes Sunday 20:00 (BS-1). */
+export const DEFAULT_WEEK_TIMES: WeekTimes = { saturdayDeadline: "23:59", weekClosesAt: "20:00" };
 
 const MINUTE = 60_000;
 
@@ -53,7 +56,7 @@ export function saturdayDeadlineOf(isoWeek: string, times: WeekTimes): Date {
   return at(addDays(mondayOfIsoWeek(isoWeek), 5), times.saturdayDeadline);
 }
 
-/** The instant a week closes (Sunday `weekClosesAt`); work received from then on counts in a later week. */
+/** The instant a week closes (Sunday `weekClosesAt`); work received from then on counts as not done. */
 export function weekClosesAt(isoWeek: string, times: WeekTimes): Date {
   return at(addDays(mondayOfIsoWeek(isoWeek), 6), times.weekClosesAt);
 }
@@ -83,13 +86,14 @@ type SubmissionRow = {
   on_time_by: string | null;
 };
 
-function toSubmission(r: SubmissionRow): Submission {
+function toSubmission(r: SubmissionRow, closed: boolean): Submission {
   const s: Submission = {
     id: r.id,
     studentId: r.student_id,
     classId: r.class_id,
-    isoWeek: r.iso_week,
+    isoWeek: r.for_week,
     forWeek: r.for_week,
+    closed,
     mediaIds: JSON.parse(r.media_json) as string[],
     receivedAt: new Date(r.received_at),
     sourceMsgId: r.source_msg_id,
@@ -125,6 +129,7 @@ export class SubmissionStore {
   private readonly clock: Pick<Clock, "now">;
   private readonly emit: LinglotEmit;
   private readonly times: (classId: string) => WeekTimes;
+  private readonly read = (r: SubmissionRow): Submission => toSubmission(r, this.isClosed(r));
 
   constructor(o: { db: Db; clock: Pick<Clock, "now">; emit: LinglotEmit; times?: (classId: string) => WeekTimes }) {
     this.db = o.db;
@@ -136,19 +141,19 @@ export class SubmissionStore {
   /**
    * Records homework and emits `submission.recorded`. Late when received after the week's Saturday deadline (or the
    * assignment's own due time when that is later), unless the GV or TA gave the student an extension that covers it.
-   * Work received after the week closed (Sunday 21:00) counts in the week open at that time. The same source message
-   * twice returns the first record and emits nothing.
+   * Work received after the week closed (Sunday 20:00) is kept as `closed`: it counts as not done, and not for the next
+   * week either. The same source message twice returns the first record and emits nothing.
    */
   record(s: NewSubmission): Submission {
     const existing = this.bySource(s.sourceMsgId);
     if (existing) return existing;
-    const { isoWeek, late } = this.place(s);
+    const late = this.isLate(s);
     const id = randomUUID();
     this.db
       .prepare(
         "INSERT INTO p_linglot_submissions (id, student_id, class_id, for_week, iso_week, assignment_id, media_json, received_at, source_msg_id, classified_by, confidence, late, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
       )
-      .run(id, s.studentId, s.classId, s.isoWeek, isoWeek, s.assignmentId ?? null, JSON.stringify([...new Set(s.mediaIds)]), s.receivedAt.toISOString(), s.sourceMsgId, s.classifiedBy, s.confidence, late ? 1 : 0, this.clock.now().toISOString());
+      .run(id, s.studentId, s.classId, s.isoWeek, s.isoWeek, s.assignmentId ?? null, JSON.stringify([...new Set(s.mediaIds)]), s.receivedAt.toISOString(), s.sourceMsgId, s.classifiedBy, s.confidence, late ? 1 : 0, this.clock.now().toISOString());
     const rec = this.get(id) as Submission;
     this.emit("submission.recorded", {
       id,
@@ -178,37 +183,27 @@ export class SubmissionStore {
 
   /**
    * Sets which assignment a recorded submission is for, once it is known better (the vision tier read the pages). The
-   * late flag and the week it counts in are worked out again from the time it was received, as `record` does; work a GV
-   * or TA counted on time stays on time. Emits nothing (`submission.recorded` was emitted when it arrived).
+   * late flag is worked out again from the time it was received, as `record` does; work a GV or TA counted on time stays
+   * on time. Emits nothing (`submission.recorded` was emitted when it arrived).
    */
   reclassify(id: string, c: { assignmentId?: string; isoWeek: string; classifiedBy: ClassifiedBy; confidence: number }): Submission {
     const s = this.get(id);
     if (!s) throw new Error(`Unknown submission ${id}`);
-    const { isoWeek, late } = this.place({
-      studentId: s.studentId,
-      classId: s.classId,
-      isoWeek: c.isoWeek,
-      ...(c.assignmentId === undefined ? {} : { assignmentId: c.assignmentId }),
-      mediaIds: s.mediaIds,
-      receivedAt: s.receivedAt,
-      sourceMsgId: s.sourceMsgId,
-      classifiedBy: c.classifiedBy,
-      confidence: c.confidence,
-    });
+    const late = this.isLate({ classId: s.classId, studentId: s.studentId, isoWeek: c.isoWeek, receivedAt: s.receivedAt, ...(c.assignmentId === undefined ? {} : { assignmentId: c.assignmentId }) });
     this.db
       .prepare("UPDATE p_linglot_submissions SET assignment_id = ?, for_week = ?, iso_week = ?, late = ?, classified_by = ?, confidence = ? WHERE id = ?")
-      .run(c.assignmentId ?? null, c.isoWeek, isoWeek, late && s.onTimeBy === undefined ? 1 : 0, c.classifiedBy, c.confidence, id);
+      .run(c.assignmentId ?? null, c.isoWeek, c.isoWeek, late && s.onTimeBy === undefined ? 1 : 0, c.classifiedBy, c.confidence, id);
     return this.get(id) as Submission;
   }
 
   get(id: string): Submission | undefined {
     const r = this.db.prepare("SELECT * FROM p_linglot_submissions WHERE id = ?").get(id) as SubmissionRow | undefined;
-    return r ? toSubmission(r) : undefined;
+    return r ? this.read(r) : undefined;
   }
 
   bySource(sourceMsgId: string): Submission | undefined {
     const r = this.db.prepare("SELECT * FROM p_linglot_submissions WHERE source_msg_id = ?").get(sourceMsgId) as SubmissionRow | undefined;
-    return r ? toSubmission(r) : undefined;
+    return r ? this.read(r) : undefined;
   }
 
   /** The student's latest submission received at or after `since` (to group a burst of photos into one). */
@@ -216,13 +211,13 @@ export class SubmissionStore {
     const r = this.db
       .prepare("SELECT * FROM p_linglot_submissions WHERE student_id = ? AND received_at >= ? ORDER BY received_at DESC, rowid DESC LIMIT 1")
       .get(studentId, since.toISOString()) as SubmissionRow | undefined;
-    return r ? toSubmission(r) : undefined;
+    return r ? this.read(r) : undefined;
   }
 
-  /** The submissions that count in a class's week, oldest first. */
-  forWeek(classId: string, isoWeek: string): Submission[] {
-    const rows = this.db.prepare("SELECT * FROM p_linglot_submissions WHERE class_id = ? AND iso_week = ? ORDER BY received_at, rowid").all(classId, isoWeek) as SubmissionRow[];
-    return rows.map(toSubmission);
+  /** The submissions that count in a class's week, oldest first. `closed`: also those received after the week closed. */
+  forWeek(classId: string, isoWeek: string, o: { closed?: boolean } = {}): Submission[] {
+    const rows = this.db.prepare("SELECT * FROM p_linglot_submissions WHERE class_id = ? AND for_week = ? ORDER BY received_at, rowid").all(classId, isoWeek) as SubmissionRow[];
+    return rows.map(this.read).filter((s) => o.closed === true || !s.closed);
   }
 
   /** Late work received in [from, to), every class, oldest first (for the morning message). */
@@ -230,22 +225,23 @@ export class SubmissionStore {
     const rows = this.db
       .prepare("SELECT * FROM p_linglot_submissions WHERE late = 1 AND received_at >= ? AND received_at < ? ORDER BY received_at, rowid")
       .all(from.toISOString(), to.toISOString()) as SubmissionRow[];
-    return rows.map(toSubmission);
+    return rows.map(this.read);
   }
 
   /**
    * A GV or TA says the student did this work ("nhận qua tin riêng rồi", "tính đúng hạn cho bạn"). When nothing of the
    * student for that week (and assignment, when named) is recorded, one submission is added as `person`; with `onTime`,
-   * every matching submission is counted on time. Returns the matching submissions. Safe to repeat.
+   * every matching submission is counted on time. Work that came after the week closed counts again once a person says so.
+   * Returns the matching submissions. Safe to repeat.
    */
   mark(m: { studentId: string; classId: string; isoWeek: string; assignmentId?: string; onTime?: boolean; by: string }): Submission[] {
     const matching = (): Submission[] =>
       (
         this.db
-          .prepare("SELECT * FROM p_linglot_submissions WHERE student_id = ? AND class_id = ? AND (for_week = ? OR iso_week = ?) ORDER BY received_at, rowid")
-          .all(m.studentId, m.classId, m.isoWeek, m.isoWeek) as SubmissionRow[]
+          .prepare("SELECT * FROM p_linglot_submissions WHERE student_id = ? AND class_id = ? AND for_week = ? ORDER BY received_at, rowid")
+          .all(m.studentId, m.classId, m.isoWeek) as SubmissionRow[]
       )
-        .map(toSubmission)
+        .map(this.read)
         .filter((s) => m.assignmentId === undefined || s.assignmentId === m.assignmentId);
     if (matching().length === 0) {
       this.record({
@@ -260,6 +256,7 @@ export class SubmissionStore {
         confidence: 1,
       });
     }
+    for (const s of matching()) if (s.closed) this.db.prepare("UPDATE p_linglot_submissions SET classified_by = 'person', confidence = 1 WHERE id = ?").run(s.id);
     if (m.onTime) {
       for (const s of matching()) {
         if (s.onTimeBy === undefined) this.db.prepare("UPDATE p_linglot_submissions SET late = 0, on_time_by = ? WHERE id = ?").run(m.by, s.id);
@@ -270,8 +267,7 @@ export class SubmissionStore {
 
   /**
    * Gives the student until `dueAt` for one assignment (the latest extension counts). Submissions of that assignment
-   * already recorded are looked at again: those the extension now covers are no longer late and count in the week they
-   * were for.
+   * already recorded are looked at again: those the extension now covers are no longer late and count again.
    */
   extend(studentId: string, assignmentId: string, dueAt: Date, by: string): void {
     this.db
@@ -280,8 +276,8 @@ export class SubmissionStore {
       )
       .run(studentId, assignmentId, dueAt.toISOString(), by, this.clock.now().toISOString());
     const rows = this.db.prepare("SELECT * FROM p_linglot_submissions WHERE student_id = ? AND assignment_id = ? AND late = 1").all(studentId, assignmentId) as SubmissionRow[];
-    for (const s of rows.map(toSubmission)) {
-      if (!after(s.receivedAt, dueAt)) this.db.prepare("UPDATE p_linglot_submissions SET late = 0, iso_week = for_week WHERE id = ?").run(s.id);
+    for (const s of rows.map(this.read)) {
+      if (!after(s.receivedAt, dueAt)) this.db.prepare("UPDATE p_linglot_submissions SET late = 0 WHERE id = ?").run(s.id);
     }
   }
 
@@ -293,18 +289,99 @@ export class SubmissionStore {
     return r ? { dueAt: new Date(r.due_at), by: r.given_by } : undefined;
   }
 
-  /** Which week the work counts in, and whether it is late. */
-  private place(s: NewSubmission): { isoWeek: string; late: boolean } {
-    const times = this.times(s.classId);
-    const ext = s.assignmentId === undefined ? undefined : this.extensionOf(s.studentId, s.assignmentId);
-    if (ext && !after(s.receivedAt, ext.dueAt)) return { isoWeek: s.isoWeek, late: false };
-    let due = saturdayDeadlineOf(s.isoWeek, times);
-    if (s.assignmentId !== undefined) {
-      const a = this.db.prepare("SELECT due_at FROM p_linglot_assignments WHERE id = ?").get(s.assignmentId) as { due_at: string } | undefined;
-      if (a && new Date(a.due_at).getTime() > due.getTime()) due = new Date(a.due_at);
-    }
-    const open = openWeekAt(s.receivedAt, times);
-    return { isoWeek: open > s.isoWeek ? open : s.isoWeek, late: after(s.receivedAt, due) };
+  private dueOf(assignmentId: string | undefined): Date | undefined {
+    if (assignmentId === undefined) return undefined;
+    const a = this.db.prepare("SELECT due_at FROM p_linglot_assignments WHERE id = ?").get(assignmentId) as { due_at: string } | undefined;
+    return a ? new Date(a.due_at) : undefined;
+  }
+
+  /** Received in time of an extension the GV or TA gave the student for this assignment. */
+  private covered(studentId: string, assignmentId: string | undefined, receivedAt: Date): boolean {
+    const ext = assignmentId === undefined ? undefined : this.extensionOf(studentId, assignmentId);
+    return ext !== undefined && !after(receivedAt, ext.dueAt);
+  }
+
+  private isLate(s: Pick<NewSubmission, "studentId" | "classId" | "isoWeek" | "assignmentId" | "receivedAt">): boolean {
+    if (this.covered(s.studentId, s.assignmentId, s.receivedAt)) return false;
+    let due = saturdayDeadlineOf(s.isoWeek, this.times(s.classId));
+    const own = this.dueOf(s.assignmentId);
+    if (own && own.getTime() > due.getTime()) due = own;
+    return after(s.receivedAt, due);
+  }
+
+  /**
+   * Received after the week closed (the week of the assignment's own due day when that is later), with no extension and no
+   * word of a GV or TA that counts it.
+   */
+  private isClosed(r: SubmissionRow): boolean {
+    if (r.late !== 1 || r.on_time_by !== null || r.classified_by === "person") return false;
+    const receivedAt = new Date(r.received_at);
+    const own = this.dueOf(r.assignment_id ?? undefined);
+    const dueWeek = own === undefined ? r.for_week : isoWeekVn(own);
+    if (receivedAt.getTime() < weekClosesAt(dueWeek > r.for_week ? dueWeek : r.for_week, this.times(r.class_id)).getTime()) return false;
+    return !this.covered(r.student_id, r.assignment_id ?? undefined, receivedAt);
   }
 }
 
+// --- what is missing ---------------------------------------------------------------------------------------------------------
+
+/** Done on a site, where Vinh sees nothing arrive: TAK12, and "bài trên web" (Shadowing and the written summary, BS-1 §14). He asks, and takes the child's word. */
+export const SITE_KINDS: readonly AssignmentKind[] = ["k12", "shadowing", "summary"];
+/** The three books a child photographs; one is easily taken for another. */
+export const BOOK_KINDS: readonly AssignmentKind[] = ["notebook", "workbook_fix", "writing_fix"];
+
+/** A piece of work with nothing received for it. `dueAt` is the student's extension when they have one. */
+export type MissingItem = { assignment: Assignment; dueAt: Date; extended: boolean };
+
+/** One student's work without a result: `items` nothing is known of, `claimed` the student says is done and no list has shown otherwise. */
+export type Missing = { studentId: string; name: string; items: MissingItem[]; claimed: MissingItem[] };
+
+type MissingStores = Pick<LinglotServices, "weeks" | "students" | "submissions" | "scores" | "claims" | "imports">;
+
+/**
+ * Per active student of the class, the week's work that nothing was received for by `at`: no submission that counts, no
+ * score. Only work due up to the day of `at`, so Saturday's is not missing on a Friday; `upcoming` takes the whole week.
+ * Work that came after the week closed stays missing. Students with nothing missing and nothing claimed are left out.
+ *
+ * "Em nộp rồi" about work on a site moves it to `claimed`, until that site's whole result list, sent after the claim,
+ * does not show it: then it is missing again.
+ */
+export function missingFor(p: MissingStores, classId: string, week: string, at: Date, o: { upcoming?: boolean; studentId?: string } = {}): Missing[] {
+  const set = p.weeks.assignments(classId, week);
+  if (set.length === 0) return [];
+  const t = at.getTime();
+  const today = vnDay(at);
+  const all = p.submissions.forWeek(classId, week, { closed: true }).filter((s) => s.receivedAt.getTime() <= t);
+  const scores = p.scores.forWeek(classId, week);
+  const claims = p.claims.forWeek(classId, week).filter((c) => c.at.getTime() <= t);
+  const listOf = (kind: AssignmentKind): Date | undefined => {
+    const i = p.imports.of(classId, week, kind === "k12" ? "k12" : "web");
+    return i?.complete === true && i.at.getTime() <= t ? i.at : undefined;
+  };
+  const out: Missing[] = [];
+  for (const st of p.students.list(classId)) {
+    if (o.studentId !== undefined && st.id !== o.studentId) continue;
+    const items: MissingItem[] = [];
+    const claimed: MissingItem[] = [];
+    for (const a of set) {
+      const ext = p.submissions.extensionOf(st.id, a.id);
+      const item: MissingItem = { assignment: a, dueAt: ext?.dueAt ?? a.dueAt, extended: ext !== undefined };
+      if (o.upcoming !== true && vnDay(item.dueAt) > today) continue;
+      const mine = all.filter((s) => s.studentId === st.id && s.assignmentId === a.id);
+      if (mine.some((s) => !s.closed)) continue;
+      // The mark Vinh gave work that came too late does not make it done; a person's mark does.
+      const scored = scores.some(
+        (s) =>
+          s.studentId === st.id && (s.assignmentId === a.id || (s.assignmentId === undefined && s.kind === a.kind)) &&
+          (mine.length === 0 || (s.source !== "bot" && s.source !== "screenshot")),
+      );
+      if (scored) continue;
+      const said = SITE_KINDS.includes(a.kind) ? claims.filter((c) => c.studentId === st.id && c.kind === a.kind && c.day === vnDay(a.dueAt)).at(-1) : undefined;
+      const list = said === undefined ? undefined : listOf(a.kind);
+      (said !== undefined && (list === undefined || list.getTime() <= said.at.getTime()) ? claimed : items).push(item);
+    }
+    const byDue = (x: MissingItem, y: MissingItem): number => x.dueAt.getTime() - y.dueAt.getTime();
+    if (items.length + claimed.length > 0) out.push({ studentId: st.id, name: st.name, items: items.sort(byDue), claimed: claimed.sort(byDue) });
+  }
+  return out;
+}

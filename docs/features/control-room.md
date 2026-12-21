@@ -44,9 +44,11 @@ Không phân biệt hoa thường, dấu:
 
 ## Hai thứ tiếng và lệnh gõ sai
 
-Mọi lệnh có cách gõ tiếng Anh: "Status"/"Bot status", "What was sent today" (thêm "class B1.7"), "Send to groups B1.7, B2.2: <nội dung>" (đích: mã lớp, "all main groups", "test group"), "Cancel held", "Help". Tin trả lời theo cài đặt `language.control` (mặc định tiếng Việt, một dòng trống, rồi tiếng Anh); mẫu tin nằm ở `templates/control-room/vi/` và `templates/control-room/en/`. Gõ sai một chút (thiếu dấu, sót Telex/VNI, sai một chữ, đảo hai từ) chỉ được hiểu khi tin gọi bot; tin không gọi bot phải đúng lệnh. Khi gọi bot: "Trạng thái", "Đã gửi gì", "Hướng dẫn" chạy luôn khi bot chắc, hỏi "Ý cô là “…”? Trả lời 'đúng'" (tiếng Anh: "Reply 'correct'") khi chưa chắc; "Gửi các nhóm" và "Hủy tin giữ" không bao giờ chạy khi đoán, bot chỉ nhắc cách gõ đúng. Nội dung thông báo luôn được gửi đúng như người gõ.
+Mọi lệnh có cách gõ tiếng Anh: "Status"/"Bot status", "What was sent today" (thêm "class B1.7"), "Send to groups B1.7, B2.2: <nội dung>" (đích: mã lớp, "all main groups", "test group"), "Cancel held", "Help". Trả lời người gõ bằng thứ tiếng họ viết; tin tự động theo cài đặt `language.control` (mặc định chỉ tiếng Việt); mẫu tin nằm ở `templates/control-room/vi/` và `templates/control-room/en/`. Gõ sai một chút (thiếu dấu, sót Telex/VNI, sai một chữ, đảo hai từ) chỉ được hiểu khi tin gọi bot; tin không gọi bot phải đúng lệnh. Khi gọi bot: "Trạng thái", "Đã gửi gì", "Hướng dẫn" chạy luôn khi gõ gần đúng; các câu khác thành một lượt trò chuyện. Nội dung thông báo luôn được gửi đúng như người gõ.
 
-Viết tự nhiên (từ 19/12/2026, lõi `natural.ts`): tin gọi Vinh ("Vinh ơi…", @Linglot, nhắn riêng) hoặc tin trong nhóm điều hành mà không khớp lệnh nào được AI loại nhanh chọn một trong các lệnh trên (mô tả cho AI nằm ở `description` của từng thao tác). "Trạng thái", "Đã gửi gì", "Hướng dẫn" (`readOnly`) chạy khi AI chắc từ 0,85; "Gửi các nhóm", "Hủy tin giữ", "Dừng gửi", "Tiếp tục gửi" luôn được đọc lại ("Cô muốn: …") và chỉ chạy khi chính người đó trả lời "đúng"; nội dung thông báo (`verbatim: ["text"]`) phải là nguyên văn. Xem hướng dẫn dùng hằng ngày, mục "Viết tự nhiên cũng được". Tài khoản xưng "em" thay Vinh (cài đặt `persona`).
+Viết tự nhiên (lõi `conversation/`): tin gọi Vinh mà không phải lệnh gõ đúng thì Vinh trò chuyện, tự dùng các thao tác trên làm công cụ (mô tả ở `description`). Thao tác `readOnly` chạy ngay rồi Vinh kể lại bằng lời của mình; "Gửi các nhóm", "Hủy tin giữ", "Dừng gửi", "Tiếp tục gửi" luôn được hỏi lại với đúng nơi nhận và nguyên văn lời gửi, chỉ chạy khi chính người đó đồng ý ("ừ", "ok", "gửi đi"…).
+
+Người ngoài nhắn riêng (chưa có vai trò nào): Vinh trả lời lễ phép, nói mình là trợ lý tự động, không nói gì về lớp hay học viên. Hỏi việc thật thì thao tác `outsider.passOn` đưa lời họ (một dòng, ghi "người lạ, chưa xác minh", nhiều nhất 3 tin một ngày mỗi người) vào nhóm điều hành, rồi Vinh mới nói là đã chuyển lời. Mặc định đang tắt: `conversation.outsiderPerHour` là 0 nên người lạ không được trả lời; đặt 5 câu một giờ khi muốn bật.
 
 ## Tin nhắn mẫu
 
@@ -87,7 +89,7 @@ Từ Giai đoạn 1 tin còn thêm các mục sau, mục nào trống thì khôn
 - **Việc bị bỏ qua khi máy tắt**: các bước đã quá giờ lúc bot đang tắt nên bot không làm muộn (ví dụ nhắc hạn nộp bài thứ Bảy). Tìm lại tới 3 ngày và mỗi bước chỉ báo một lần.
 - **Bảng tính**: bản nháp ghi bảng tính của hôm qua và các lần ghi chờ hơn 1 giờ chưa được.
 - **Chưa nhắn riêng được**: nhân viên mà bot chưa nhắn riêng được (xem tính năng `staff`).
-- **Họp hôm qua chưa có điểm danh**: buổi họp hôm qua đã mời mà chưa có ai nhập điểm danh.
+- **Lớp chưa có nhóm giáo viên được xác nhận**: tin cho các lớp này đang đi riêng tới giáo viên chính.
 - **Tin phụ huynh chờ quá lâu hôm qua**: theo lớp và GV, số tin hỏi của gia đình mà hôm qua không ai trả lời kịp nên Vinh đã chuyển cho thầy cô (xem tính năng `handoff`). Chỉ là số, không nhận xét.
 - **Bài nộp muộn hôm qua**: theo lớp, mỗi bài nộp muộn nhận được hôm qua (tên học viên, loại bài, giờ nhận) kèm lý do gia đình đã báo trong 3 ngày trước đó (lời của gia đình, cắt ngắn), hoặc "chưa có lý do". Để GV quyết định có tính đúng hạn không (`submission.mark`); Vinh không tự quyết (xem tính năng `class-insight`). English: "Late homework received yesterday".
 
@@ -118,3 +120,15 @@ Chưa chọn nhóm điều hành hoặc nhóm thử nghiệm: bot không gửi t
 ## Cài đặt
 
 Phạm vi `control-room`: `digestAt` 07:30, `broadcastTargets` `test-only`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`. Trên một máy, sửa ở Bảng điều khiển, mục Cài đặt, phần “Sửa cài đặt” (dòng gập “Phòng điều khiển”: giờ gửi tin sửa được; nơi gửi thông báo chỉ xem, Tri đổi).
+
+## Tin vào nhóm chính phải được duyệt (BS-1 §4)
+
+Ba tin Vinh tự gửi vào nhóm chính: nhắc lịch học trước 30 phút, bảng thứ Sáu, bảng thứ Hai (đã duyệt). Mọi tin khác, từ tính năng nào cũng vậy, được giữ lại và đưa vào nhóm điều hành (thao tác `operations.post`): nêu nhóm nhận và **nguyên văn** tin. Cô Hà hoặc cô Hiền trả lời:
+
+- "duyệt": gửi đúng tin đó, một lần. Trong nhóm, một chữ "duyệt" hay "không" là đủ khi chỉ có một yêu cầu đang chờ; có từ hai yêu cầu thì ghi mã hoặc trích tin. "ok" một mình không tính.
+- "sửa: …": tin mới (hoặc "sửa: đổi X thành Y", "sửa: bỏ X"); Vinh đưa bản mới lên để duyệt lại.
+- "không": không gửi.
+
+Không ai trả lời trong 24 giờ: không gửi. Hai người trả lời khác nhau thì theo chủ trung tâm (đánh dấu ở Bảng điều khiển, "Người và vai trò"): tin còn chờ thì dừng lại, tin đã đi thì Vinh nói là không rút lại được.
+
+English: three posts go to a class's main group without asking (the 30-minute lesson reminder, the Friday table, the approved Monday table). Any other one is held and put to the control group with the receiving group and the exact text; "duyệt", "sửa: …" (a new draft to approve) or "không". The owner's answer wins while the message still waits.

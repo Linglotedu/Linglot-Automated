@@ -257,3 +257,11 @@ e) Không tham gia họp chuyên môn mà không báo.
 - Tự động mở file PDF nếu học sinh gửi bài dạng PDF.
 
 Ví dụ bài đã chấm (ảnh mẫu do BQL gửi): điểm "8,5" góc trên, dấu ✓ đỏ cho câu đúng, sửa đáp án sai bằng chữ đỏ ngay cạnh, ghi nghĩa tiếng Việt cho từ mới, nhận xét cuối bài như "<Tên> xem lại bài và note lại từ mới nhé", gạch chân bằng chứng trong bài đọc.
+
+---
+
+## QUY ĐỊNH BỔ SUNG
+
+**BS-1. Yêu cầu vận hành Vinh trợ giảng** (thêm ngày 21/12/2026, theo yêu cầu của cô Hà, bản ngày 15/12/2026)
+
+Văn bản của cô Hà về cách Vinh làm việc (các nhóm, quyền nhắn tin, lịch trong tuần, đòi bài, chấm Workbook, thống kê, nhắc giáo viên, kèm bù, mẫu tin). Trí giữ bản đầy đủ ở ngoài kho mã vì kho mã này công khai. Trong tài liệu và cài đặt, ghi "BS-1 (§số mục)" là nói tới mục đó của văn bản. Chỗ nào BS-1 khác các điều ở trên thì theo BS-1. Kế hoạch làm từng mục cũng do Trí giữ.

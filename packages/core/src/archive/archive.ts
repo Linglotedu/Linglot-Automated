@@ -86,9 +86,18 @@ export class Archive {
   }
 
   listThread(threadId: string, since: Date): ArchivedMessage[] {
+    return this.toMessages(this.db.prepare("SELECT * FROM messages WHERE thread_id = ? AND at >= ? ORDER BY at, id").all(threadId, since.toISOString()) as Row[]);
+  }
+
+  /** The last `limit` messages of a thread since `since`, oldest first (reactions and group events left out). */
+  recent(threadId: string, limit: number, since: Date): ArchivedMessage[] {
     const rows = this.db
-      .prepare("SELECT * FROM messages WHERE thread_id = ? AND at >= ? ORDER BY at, id")
-      .all(threadId, since.toISOString()) as Row[];
+      .prepare("SELECT * FROM messages WHERE thread_id = ? AND kind = 'message' AND at >= ? ORDER BY at DESC, id DESC LIMIT ?")
+      .all(threadId, since.toISOString(), limit) as Row[];
+    return this.toMessages(rows.reverse());
+  }
+
+  private toMessages(rows: Row[]): ArchivedMessage[] {
     return rows.map((r) => ({
       msgId: r.msg_id,
       threadId: r.thread_id,

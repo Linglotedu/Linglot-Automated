@@ -1,1 +1,0 @@
-Not graded yet because this month's budget is used up: {{names}}.

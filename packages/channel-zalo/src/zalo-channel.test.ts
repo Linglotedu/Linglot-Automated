@@ -8,7 +8,7 @@ import { LoginQRCallbackEventType, ZaloApiError } from "zca-js";
 import { fixture } from "./fixtures.js";
 import { STUB_OWN_ID, StubZca } from "./stub-zca.js";
 import { LOGIN_STUCK_MS, LoginGate } from "./login-gate.js";
-import { classifyLoginError, classifySendError, isLoginHttpStatusError, LoginTimeoutError, QR_SILENCE_MS, SESSION_LOGIN_TIMEOUT_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
+import { classifyLoginError, classifySendError, isLoginHttpStatusError, LoginTimeoutError, OFFLINE_RETRY_MS, QR_SILENCE_MS, SESSION_LOGIN_TIMEOUT_MS, SLOW_RETRY_MS, ZaloChannel, type ZaloChannelOptions } from "./zalo-channel.js";
 
 let dir: string;
 let sessionFile: string;
@@ -546,7 +546,7 @@ describe("no network is not a refused session", () => {
     expect(stub.calls.loginQR).toBe(0);
     stub.loginError = new ZaloApiError("Failed to fetch server info: Service Unavailable");
     const logins = stub.calls.login;
-    await clock.advance(SLOW_RETRY_MS);
+    await clock.advance(OFFLINE_RETRY_MS[0]!); // sooner than every 20 minutes at first
     await flush();
     expect(stub.calls.login).toBe(logins + 1);
     expect(c.status().reason).toBe("waiting for the network");
@@ -605,7 +605,7 @@ describe("no network is not a refused session", () => {
     expect(c.status().reason).toBe("waiting for the network");
     let open: () => void = () => {};
     stub.loginHold = new Promise<void>((r) => (open = r));
-    await clock.advance(SLOW_RETRY_MS); // the slow retry's login is now running
+    await clock.advance(OFFLINE_RETRY_MS[0]!); // the slow retry's login is now running
     await flush();
     expect(c.status().reason).toBe("connecting");
     expect(c.qrSignInState()).toBe("signing-in");
@@ -664,7 +664,7 @@ describe("no network is not a refused session", () => {
     let open: () => void = () => {};
     stub.loginHold = new Promise<void>((r) => (open = r));
     stub.loginError = undefined;
-    await clock.advance(SLOW_RETRY_MS);
+    await clock.advance(OFFLINE_RETRY_MS[0]!);
     await flush();
     expect(c.status().reason).toBe("connecting");
     c.stop();

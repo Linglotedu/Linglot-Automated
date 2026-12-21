@@ -11,6 +11,8 @@ export interface SheetsPort {
   write(sheetId: string, tab: string, cells: SheetCell[]): Promise<void>;
   /** Adds rows below the last used row of the tab; returns the 1-based row of the first one. */
   append(sheetId: string, tab: string, rows: (string | number)[][]): Promise<{ firstRow: number }>;
+  /** Adds an empty tab at the end of the spreadsheet. */
+  addTab(sheetId: string, title: string): Promise<void>;
 }
 
 /** The number format of every number the bot writes, so Sheets never shows a score as a date (feature design §2.3). */
@@ -126,6 +128,11 @@ export class GoogleSheetsClient implements SheetsPort {
         }),
       });
     }
+  }
+
+  async addTab(sheetId: string, title: string): Promise<void> {
+    await this.call(`${SHEETS}/${encodeURIComponent(sheetId)}:batchUpdate`, { requests: [{ addSheet: { properties: { title } } }] });
+    this.gids.delete(sheetId);
   }
 
   async append(sheetId: string, tab: string, rows: (string | number)[][]): Promise<{ firstRow: number }> {

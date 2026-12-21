@@ -9,9 +9,12 @@ import type { RuleIntent, RuleIntentResolver } from "../commands/intent.js";
 import type { ModeRegistry } from "../commands/modes.js";
 import type { Mode, Requester } from "../commands/types.js";
 import type { Bi } from "../i18n/lang.js";
+import type { NotebookPort } from "../conversation/notebook.js";
+import type { FamilyCheckInput } from "../conversation/turn.js";
 import type { Db } from "../db/database.js";
 import type { Migration } from "../db/migrate.js";
 import type { Directory } from "../directory/directory.js";
+import type { MainClearance } from "../outbox/gate.js";
 import type { MediaPort } from "../media/store.js";
 import type { EventBus } from "../events/bus.js";
 import type { CoreEvents } from "../events/types.js";
@@ -98,8 +101,11 @@ export type Platform = {
 
 export type FeatureCtx<S = unknown> = {
   feature: string;
-  /** Queues a message through the outbox under this feature (shadow mode stores a draft). */
-  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date }): EnqueueResult;
+  /**
+   * Queues a message through the outbox under this feature (shadow mode stores a draft). To a class's main group it goes
+   * only with `cleared` (one of the posts the centre allows); without it the management is asked first.
+   */
+  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date; cleared?: MainClearance }): EnqueueResult;
   /**
    * Queues a reaction (an emoji on a message) through the outbox under this feature, like `send`: in shadow it is a draft
    * that never reaches Zalo, off drops it, and the same key reacts once.
@@ -246,6 +252,15 @@ export type PackDef<S = unknown> = {
    * libraries such as the image and PDF ones), so a release or image where they do not load fails its self-test.
    */
   selfTest?: () => Promise<void>;
+  /** What the conversation needs to know of the pack (conversation/turn.ts). */
+  conversation?: {
+    /** Lines in plain Vietnamese about the live state, for the truthful sheet of what works now (which class data is entered…). */
+    state?(services: S, now: Date): string[];
+    /** What Vinh keeps between conversations: open questions and standing notes (conversation/notebook.ts). */
+    notebook?(services: S): NotebookPort;
+    /** Why a reply to a family states something the tools did not return, or undefined when it may be sent. */
+    checkFamilyReply?: (i: FamilyCheckInput) => string | undefined;
+  };
   /**
    * Role-grant scopes wider than one class that cover a class (for example its level: "B2" for "B2.2"), so a plain
    * `role:x` rule lets a level's grant act on the level's classes.

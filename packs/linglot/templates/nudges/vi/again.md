@@ -1,0 +1,1 @@
+{{name}} ơi, {{me}} chưa thấy em báo {{site}}. Em làm đến đâu rồi, có chỗ nào khó cần {{me}} gợi ý không?

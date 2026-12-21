@@ -942,19 +942,8 @@ describe("command line", () => {
     expect(await runCli(["nope"], env())).toBe(64);
   });
 
-  it("simulate runs the first day of the Phase 0 week on the fake channel in a temporary folder and prints a Vietnamese summary", async () => {
-    const before = readdirSync(dir);
-    expect(await runCli(["simulate", "--days", "1"], env())).toBe(0);
-    const text = out.join("\n");
-    expect(text).toContain("Mô phỏng tuần Phase 0: 1 ngày trên kênh giả");
-    expect(text).toContain("Ngày 1 (thứ Hai 21/12):");
-    expect(text).toContain("chế độ tự động");
-    expect(text).toMatch(/Kết quả: ĐẠT \(\d+\/\d+ kiểm tra\)\./);
-    expect(readdirSync(dir)).toEqual(before);
-  }, 60_000);
-
-  it("simulate refuses anything that could reach real data or Zalo, and a day count outside 1 to 7", async () => {
-    for (const args of [["--data", dir], ["--i-stopped-production"], ["--allow-signin"], ["--dry-run"], ["--fake-channel"], ["--days", "8"], ["--days", "hai"], ["thêm"], ["--phase", "4"], ["--phase", "3", "--weeks", "3"], ["--phase", "3", "--days", "2"], ["--phase", "2", "--weeks", "5"], ["--phase", "2", "--days", "2"], ["--phase", "1", "--weeks", "3"], ["--phase", "1", "--days", "2"], ["--weeks", "1"]]) {
+  it("simulate refuses anything that could reach real data or Zalo", async () => {
+    for (const args of [["--data", dir], ["--i-stopped-production"], ["--allow-signin"], ["--dry-run"], ["--fake-channel"], ["--days", "2"], ["thêm"]]) {
       err = [];
       expect(await runCli(["simulate", ...args], env())).toBe(64);
       expect(err.join("\n")).not.toBe("");

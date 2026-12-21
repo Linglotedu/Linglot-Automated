@@ -1,0 +1,1 @@
+{{owner}} ơi, {{me}} đã hỏi {{who}} kết quả {{what}} của tuần {{from}}–{{to}} từ {{minutes}} phút trước mà chưa nhận được gì. {{owner}} xem giúp {{me}} với ạ; {{me}} sẽ còn nhắc tiếp.

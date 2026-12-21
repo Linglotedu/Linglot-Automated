@@ -1,2 +1,0 @@
-{{#if regraded}}{{Title}} has graded {{what}} again: {{score}}/10.{{/if}}{{#if rescored}}{{Title}} has graded the work again: {{score}}/10.{{/if}}{{#if recommented}}{{Title}} has rewritten the comment on the {{kind}} work {{when}}: {{score}}/10.{{/if}}
-{{#if framed}}Comment from {{title}}: {{/if}}{{comment}}

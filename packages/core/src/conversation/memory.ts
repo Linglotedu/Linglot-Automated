@@ -1,0 +1,74 @@
+import type { ArchivedMessage } from "../archive/archive.js";
+import type { AttachmentRef, IncomingEvent } from "../channel/channel.js";
+
+/** How many earlier messages of a thread Vinh reads, and for how long the memory keeps them. */
+export const HISTORY_LINES = 20;
+const KEEP_LINES_MS = 12 * 3_600_000;
+/** A photo the same person sent this recently belongs to what they say now. */
+export const PHOTO_WINDOW_MS = 10 * 60_000;
+/** At most this many photos are looked at in one turn. */
+export const MAX_PHOTOS = 4;
+const KEEP_PHOTOS = 30;
+
+/** One earlier message as Vinh reads it. `senderId` is undefined for his own. */
+export type Line = { at: Date; msgId?: string; senderId?: string; senderName: string; text: string; mine: boolean };
+type Photo = { at: number; msgId: string; senderId: string; refs: AttachmentRef[] };
+
+const isPhoto = (a: AttachmentRef): boolean => a.kind === "photo" || (a.kind === "file" && /\.(jpe?g|png|webp)$/iu.test(a.name ?? ""));
+export const photosOf = (e: Pick<IncomingEvent, "attachments">): AttachmentRef[] => e.attachments.filter(isPhoto);
+
+/** What a message carries besides its text, in words ("[2 ảnh]", "[tệp bai-tap.pdf]"). */
+export function attachmentNote(e: Pick<IncomingEvent, "attachments">): string {
+  const photos = photosOf(e).length;
+  const others = e.attachments.filter((a) => !isPhoto(a) && a.kind !== "link");
+  const names: Record<string, string> = { file: "tệp", video: "video", voice: "tin thoại" };
+  return [...(photos > 0 ? [`[${photos} ảnh]`] : []), ...others.map((a) => `[${names[a.kind] ?? "tệp"}${a.name ? ` ${a.name}` : ""}]`)].join(" ");
+}
+
+/**
+ * The last messages of each thread, in memory only (a restart forgets them): the conversation in threads whose text the
+ * archive may not keep, Vinh's replies that are still on their way, and the photos people sent.
+ */
+export class ThreadMemory {
+  private readonly lines = new Map<string, Line[]>();
+  private readonly photos = new Map<string, Photo[]>();
+
+  add(threadId: string, line: Line): void {
+    const since = line.at.getTime() - KEEP_LINES_MS;
+    this.lines.set(threadId, [...(this.lines.get(threadId) ?? []).filter((l) => l.at.getTime() >= since), line].slice(-HISTORY_LINES));
+  }
+
+  /** Remembers a message of a person: its text (with what it carries) and its photos. */
+  hear(e: IncomingEvent): void {
+    const refs = photosOf(e);
+    if (refs.length > 0) {
+      this.photos.set(e.threadId, [...(this.photos.get(e.threadId) ?? []), { at: e.at.getTime(), msgId: e.msgId, senderId: e.senderId, refs }].slice(-KEEP_PHOTOS));
+    }
+    const text = [e.text ?? "", attachmentNote(e)].filter((x) => x !== "").join(" ");
+    if (text !== "") this.add(e.threadId, { at: e.at, msgId: e.msgId, senderId: e.senderId, senderName: e.senderName, text, mine: false });
+  }
+
+  /** The photos this message is about: its own, the ones it quotes, and the same person's of the last 10 minutes (newest kept). */
+  photosFor(e: IncomingEvent): AttachmentRef[] {
+    const all = this.photos.get(e.threadId) ?? [];
+    const quoted = all.filter((p) => p.msgId === e.quote?.msgId);
+    const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS);
+    return (quoted.length > 0 ? quoted : own).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
+  }
+
+  /**
+   * The thread's last messages, oldest first: the archive's rows (where the text was stored) and what memory holds
+   * besides. `except`: the message being answered.
+   */
+  history(threadId: string, archived: ArchivedMessage[], except: string): Line[] {
+    const remembered = this.lines.get(threadId) ?? [];
+    const stored: Line[] = archived.filter((m) => m.kind === "message" && m.text !== null && m.text !== "").map((m) => ({
+      at: m.at, msgId: m.msgId, ...(m.direction === "in" ? { senderId: m.senderId } : {}),
+      senderName: m.direction === "self" ? "tài khoản Linglot, người của trung tâm gõ tay" : m.senderName, text: m.text ?? "", mine: m.direction === "out",
+    }));
+    const ids = new Set(stored.map((l) => l.msgId));
+    const said = new Set(stored.filter((l) => l.mine).map((l) => l.text.trim()));
+    const extra = remembered.filter((l) => (l.mine ? !said.has(l.text.trim()) : !ids.has(l.msgId)));
+    return [...stored, ...extra].filter((l) => l.msgId !== except).sort((a, b) => a.at.getTime() - b.at.getTime()).slice(-HISTORY_LINES);
+  }
+}

@@ -1,1 +1,1 @@
-I stopped watching {{name}} ({{classId}}): {{what}}. Why: {{why}}. If anything comes up again, I will tell you.
+{{name}} ({{classId}}) is fine now, so I stopped watching. Before: {{what}}. Why: {{why}}.

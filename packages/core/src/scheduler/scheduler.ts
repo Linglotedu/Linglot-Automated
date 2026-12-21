@@ -74,7 +74,20 @@ const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e
 /** The first instant after `from` that `spec` names, or null when there is none. Cron is read in Vietnam time. */
 function nextOf(spec: ScheduleSpec, from: Date, lastScheduledFor: Date | null): Date | null {
   if ("at" in spec) return lastScheduledFor === null || lastScheduledFor.getTime() < spec.at.getTime() ? spec.at : null;
-  return new Cron(spec.cron, { timezone: TIME_ZONE, paused: true }).nextRun(from);
+  return nextCron(spec.cron, from);
+}
+
+const crons = new Map<string, Cron>();
+
+/** The next time a cron pattern names after `from`. Every minute and every N minutes are counted, not searched: they are nearly all of the runs. */
+function nextCron(pattern: string, from: Date): Date | null {
+  const m = /^\*(?:\/(\d+))? \* \* \* \*$/.exec(pattern);
+  const every = m ? Number(m[1] ?? 1) : 0;
+  // Vietnam is a whole number of hours from UTC, so minutes are the same on both clocks.
+  if (every > 0 && 60 % every === 0) return new Date((Math.floor(from.getTime() / (every * MINUTE)) + 1) * every * MINUTE);
+  let cron = crons.get(pattern);
+  if (!cron) crons.set(pattern, (cron = new Cron(pattern, { timezone: TIME_ZONE, paused: true })));
+  return cron.nextRun(from);
 }
 
 /**
@@ -393,10 +406,9 @@ export class Scheduler implements SchedulePort {
   private latestDue(row: Row, def: JobDef, first: Date, now: Date): Date {
     const spec = this.specOf(row, def);
     if (!spec || "at" in spec) return first;
-    const cron = new Cron(spec.cron, { timezone: TIME_ZONE, paused: true });
     let latest = first;
     for (let i = 0; i < MAX_OCCURRENCES; i++) {
-      const n = cron.nextRun(latest);
+      const n = nextCron(spec.cron, latest);
       if (!n || n.getTime() > now.getTime()) break;
       latest = n;
     }

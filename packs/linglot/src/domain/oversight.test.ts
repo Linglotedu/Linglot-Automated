@@ -11,11 +11,10 @@ import { LapseDecisions } from "./lapse-decisions.js";
 import { LapseLog, lapseKindOf } from "./lapses.js";
 import { NoteStore, audienceFor } from "./notes.js";
 import { NoticeStore } from "./notices.js";
-import { RotationStore } from "./rotation.js";
 import { ScoreStore } from "./scores.js";
 import { midtermOf, TestCycles } from "./tests.js";
 
-/** Phase 4, Task 1: the oversight domain (flags, attendance, lapse decisions, notes, rotation, test cycles). Invented names. */
+/** Phase 4, Task 1: the oversight domain (flags, attendance, lapse decisions, notes, test cycles). Invented names. */
 
 let t: DomainDb;
 beforeEach(() => {
@@ -190,38 +189,6 @@ describe("Students joining", () => {
     students.apply(CLASS, diffRoster(students.list(CLASS), [{ name: "Lê An", row: 1 }, { name: "Vũ Bảo Ngọc", row: 3 }], DEFAULT_THRESHOLDS));
     expect(t.emitted.filter((e) => e.name === "student.joined")).toHaveLength(1);
     expect(t.emitted.filter((e) => e.name === "student.left")).toHaveLength(1);
-  });
-});
-
-describe("RotationStore", () => {
-  it("goes through every student before a repeat, puts a new student first and skips a paused one", () => {
-    const w = world();
-    const ids = w.students.addMany(CLASS, ["Lê An", "Đỗ Đức Minh", "Trần Thu Hà", "Vũ Hoàng Nam", "Phạm Minh Hiền"].map((name, i) => ({ name, row: i + 1 }))).map((s) => s.id);
-    const rotation = new RotationStore({ db: t.db, clock: t.clock, students: w.students, families: w.families });
-    const turn = (week: string): string => {
-      const id = rotation.next(CLASS, week) as string;
-      rotation.set(CLASS, week, id, "bot");
-      return id;
-    };
-    const first = ["2026-W40", "2026-W41"].map(turn);
-    // A new student joins: picked before the three who have not had a turn yet.
-    t.clock.set(new Date("2026-12-22T13:00:00Z"));
-    const [ngoc] = w.students.addMany(CLASS, [{ name: "Vũ Bảo Ngọc", row: 6 }]).map((s) => s.id);
-    expect(turn("2026-W42")).toBe(ngoc);
-    // Hà is paused: skipped this week.
-    w.families.pause(ids[2] as string, new Date("2026-12-23T13:00:00Z"), "gv-co-lan", "ốm");
-    const fourth = turn("2026-W43");
-    expect(fourth).not.toBe(ids[2]);
-    t.clock.set(new Date("2026-12-24T13:00:00Z"));
-    const rest = ["2026-W44", "2026-W45"].map(turn);
-    const round = [...first, ngoc, fourth, ...rest];
-    expect(new Set(round).size).toBe(6);
-    // Everyone had one turn: the next starts a new round.
-    expect(round).toContain(turn("2026-W46"));
-    expect(rotation.studentOf(CLASS, "2026-W42")).toBe(ngoc);
-    expect(rotation.done(CLASS, "2026-W42", "gv-co-lan")).toBe(true);
-    expect(rotation.done(CLASS, "2026-W42", "gv-co-lan")).toBe(false);
-    expect(rotation.turnOf(CLASS, "2026-W42")?.doneBy).toBe("gv-co-lan");
   });
 });
 

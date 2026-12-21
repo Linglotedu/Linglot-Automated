@@ -1,0 +1,1 @@
+{{teacher}} ơi, điểm tuần {{from}} - {{to}} của lớp {{classId}} đủ rồi ạ. {{Addr}} đăng thống kê lên nhóm chính giúp {{me}} nhé.

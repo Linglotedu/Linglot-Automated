@@ -282,7 +282,7 @@ describe("loadDefaultsYaml", () => {
 describe("coreMigrations", () => {
   it("reads the core migrations from the module-relative folder and from assetsRoot", () => {
     const m = coreMigrations();
-    expect(m.map((x) => [x.owner, x.id])).toEqual([["core", "001_core"], ["core", "002_archive"], ["core", "003_directory"], ["core", "004_outbox"], ["core", "005_drafts_broadcasts"], ["core", "006_commands"], ["core", "007_jobs"], ["core", "008_workflows"], ["core", "009_alerts"], ["core", "010_bilingual"], ["core", "011_intent_log"]]);
+    expect(m.map((x) => [x.owner, x.id])).toEqual([["core", "001_core"], ["core", "002_archive"], ["core", "003_directory"], ["core", "004_outbox"], ["core", "005_drafts_broadcasts"], ["core", "006_commands"], ["core", "007_jobs"], ["core", "008_workflows"], ["core", "009_alerts"], ["core", "010_bilingual"], ["core", "011_intent_log"], ["core", "012_group_voice"]]);
     const root = join(dir, "assets");
     require_mkdir(join(root, "migrations"));
     writeFileSync(join(root, "migrations", "002_x.sql"), "CREATE TABLE x (a TEXT);");
@@ -315,7 +315,7 @@ describe("validateOverrides", () => {
     db.prepare("INSERT INTO settings_override (scope, path, class_id, value_json, set_by, reason, set_at) VALUES ('hw', 'nested.n', '', '{bad', 'x', 'x', 'x')").run();
     const problems = r.validateOverrides();
     expect(problems.map((p) => [p.scope, p.path, p.classId, p.problem])).toEqual([
-      ["hw", "gone", "c1", "invalid"],
+      ["hw", "gone", "c1", "unknown-path"],
       ["hw", "nested.n", "", "unreadable"],
       ["hw", "postAt", "", "invalid"],
       ["old-feature", "x", "", "unknown-scope"],

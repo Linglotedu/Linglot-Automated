@@ -1,8 +1,9 @@
 import type { ChannelStatus, IncomingEvent, Observer } from "@linglot/core";
+import { onUnknownWriter } from "./groups.js";
 import { answerPending, classifyOne, modeOf, refreshMembers, storeOf, syncGroups, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
-export const OBSERVERS = { reclassify: "reclassify", answers: "answers", syncOnConnect: "sync-on-connect" } as const;
+export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", syncOnConnect: "sync-on-connect" } as const;
 
 /** A reconnect within this long of the last sync does not sync again (a flapping connection must not hammer Zalo). */
 const CONNECT_SYNC_GAP_MS = 10 * 60_000;
@@ -55,6 +56,17 @@ export const registryObservers: Observer[] = [
         const studentName = group.subjectId ? ctx.pack.students.get(group.subjectId)?.name : undefined;
         if (studentName) await refreshMembers(ctx, group, studentName);
       }
+    },
+  },
+  {
+    // Someone nobody has placed writes in a family's group: who are they?
+    id: OBSERVERS.unknownWriter,
+    on: "message.received",
+    filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "group",
+    handle(c, e: IncomingEvent) {
+      const ctx = c as Ctx;
+      if (modeOf(ctx) !== "shadow") onUnknownWriter(ctx, e);
+      return Promise.resolve();
     },
   },
   {

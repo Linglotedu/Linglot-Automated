@@ -38,6 +38,7 @@ async function start(o: { mode?: "shadow" | "confirm" | "auto"; machine?: Partia
   roster = new FakeRoster();
   alerts = [];
   tb = await createTestBot({
+    bilingual: true,
     pack: createLinglotPack({ roster }),
     ...(o.afternoon ? { start: AFTERNOON } : {}),
     modes: { [FEATURE]: o.mode ?? "auto" },
@@ -99,7 +100,7 @@ describe("group-registry: sync", () => {
     expect(an?.subjectId).toBeUndefined();
     const open = db().prepare("SELECT group_id, kind FROM f_group_registry_pending WHERE state = 'open' ORDER BY id").all();
     // the student the bot matched by itself (g-hien) waits for a tap too
-    expect(open).toEqual([{ group_id: "g-hien", kind: "auto" }, { group_id: "g-an", kind: "student" }]);
+    expect(open).toEqual([{ group_id: "g-main", kind: "main" }, { group_id: "g-hien", kind: "auto" }, { group_id: "g-an", kind: "student" }]);
   });
 
   it("syncs on its own soon after start and not again before syncEveryHours", async () => {
@@ -209,7 +210,7 @@ describe("group-registry: the daily confirmation and the answers", () => {
     // the bot's own match comes after the questions, as a one-tap item
     expect(batch[0]).toContain(`${hien} nhóm "B2.2. Minh Hiền" Linglot đã tự xếp cho Phạm Minh Hiền (B2.2). Đúng không?`);
     expect((batch[0] as string).indexOf(an)).toBeLessThan((batch[0] as string).indexOf(hien));
-    expect(JSON.parse(stateOf("batch"))).toEqual({ day: "2026-12-21", ids: [Number(an.slice(2)), Number(hien.slice(2))], done: true });
+    expect(JSON.parse(stateOf("batch"))).toEqual({ day: "2026-12-21", ids: [Number(codeFor("g-main").slice(2)), Number(an.slice(2)), Number(hien.slice(2))], done: true });
     // no second message the same day
     await t.run(3_600_000);
     await t.flush();
@@ -365,7 +366,7 @@ describe("group-registry: roster import", () => {
   });
 
   it("says 'chưa cấu hình' and does nothing without a Google key or sheets", async () => {
-    tb = await createTestBot({ pack: createLinglotPack(), modes: { [FEATURE]: "auto" }, heartbeatMs: HEARTBEAT_MS });
+    tb = await createTestBot({ bilingual: true, pack: createLinglotPack(), modes: { [FEATURE]: "auto" }, heartbeatMs: HEARTBEAT_MS });
     tb.bot.services.directory.grantRole(BQL, "bql");
     await tb.say(CONTROL, BQL, "nhập danh sách B2.2");
     await tb.flush();

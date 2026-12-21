@@ -1,5 +1,5 @@
 import type { Bi, Clock, Db, Directory, VnWeekday } from "@linglot/core";
-import { addDays, assertDate, weekdayOf } from "./calendar.js";
+import { addDays, assertDate, DEFAULT_CYCLE_LENGTH, weekdayOf } from "./calendar.js";
 import type { LinglotEmit } from "./events.js";
 import { parseHm } from "./text.js";
 
@@ -132,8 +132,8 @@ export class ClassStore {
         const level = patch.level ?? levelOf(id);
         if (level === undefined) throw new Error(`The level of class "${id}" is not known; give it with the class`);
         this.db
-          .prepare("INSERT INTO p_linglot_classes (id, level, updated_at) VALUES (?, ?, ?)")
-          .run(id, level, this.clock.now().toISOString());
+          .prepare("INSERT INTO p_linglot_classes (id, level, cycle_length, updated_at) VALUES (?, ?, ?, ?)")
+          .run(id, level, DEFAULT_CYCLE_LENGTH, this.clock.now().toISOString());
         fields.push("created");
       }
       const current = this.get(id) as ClassRecord;
@@ -212,13 +212,23 @@ export class ClassStore {
 
   /**
    * The one active main group of the class (its 1-1 group for a one_to_one class). Anything else (none, two, or only
-   * an inactive one) is refused with the reason in Vietnamese and English, so nothing is posted to a guessed group.
+   * an inactive one) is refused with the reason in Vietnamese and English, so nothing is posted to a guessed group. The
+   * group counts only once a person confirmed it: a name alone proves nothing.
    */
   mainGroupOf(id: string): { ok: true; groupId: string } | { ok: false; reason: Bi } {
     const kind = this.get(id)?.kind === "one_to_one" ? "one_to_one" : "main";
     const groups = this.directory.groupsOfClass(id).filter((g) => g.active && g.kind === kind);
     const only = groups[0];
-    if (groups.length === 1 && only) return { ok: true, groupId: only.zaloId };
+    if (groups.length === 1 && only?.confirmed === true) return { ok: true, groupId: only.zaloId };
+    if (groups.length === 1 && only) {
+      return {
+        ok: false,
+        reason: {
+          vi: `Nhóm “${only.name}” của lớp ${id} chưa được ban quản lý xác nhận, nên bot không gửi gì vào đó. Nhắn trong nhóm điều hành: “thêm nhóm lớp ${id}”.`,
+          en: `The group “${only.name}” of class ${id} has not been confirmed by the management, so the bot posts nothing there. Type in the control group: “add the groups of ${id}”.`,
+        },
+      };
+    }
     if (groups.length === 0) {
       return {
         ok: false,
@@ -236,6 +246,34 @@ export class ClassStore {
         en: `Class ${id} has ${groups.length} main groups (${names}), so the bot posts nothing to this class's groups. Confirm which one is the main group on the admin page, and change the kind or the name of the other.`,
       },
     };
+  }
+
+  /**
+   * Where to write to the class's teachers: its one confirmed teacher group ("GV B1.9"); the main teacher alone (`threadKind:
+   * "user"`) while there is none, or two. Never the centre-wide staff group. Use `tellTeachers`, which also tags the teacher.
+   */
+  teacherGroupOf(id: string): { ok: true; groupId: string; threadKind: "group" | "user" } | { ok: false; reason: Bi } {
+    const group = this.confirmedTeacherGroup(id);
+    if (group !== undefined) return { ok: true, groupId: group, threadKind: "group" };
+    const gv = this.get(id)?.gvId;
+    if (gv !== undefined) return { ok: true, groupId: gv, threadKind: "user" };
+    return {
+      ok: false,
+      reason: {
+        vi: `Lớp ${id} chưa có nhóm giáo viên được xác nhận, cũng chưa có giáo viên chính, nên bot không biết nhắn ai. Nhắn trong nhóm điều hành: “Lớp ${id}: GV chính cô …, trợ giảng cô …”.`,
+        en: `Class ${id} has no confirmed teacher group and no main teacher, so the bot has nobody to write to. Type in the control group: “Lớp ${id}: GV chính cô …, trợ giảng cô …”.`,
+      },
+    };
+  }
+
+  private confirmedTeacherGroup(id: string): string | undefined {
+    const groups = this.directory.groupsOfClass(id).filter((g) => g.active && g.kind === "teachers" && g.confirmed);
+    return groups.length === 1 ? groups[0]?.zaloId : undefined;
+  }
+
+  /** Active classes whose teachers have no confirmed group of their own: their messages go to the main teacher alone. */
+  withoutTeacherGroup(): string[] {
+    return this.list({ status: "active" }).map((c) => c.id).filter((id) => this.confirmedTeacherGroup(id) === undefined);
   }
 
   private require(id: string): void {

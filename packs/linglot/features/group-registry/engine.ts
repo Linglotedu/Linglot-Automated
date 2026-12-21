@@ -8,6 +8,7 @@ import type { RosterEntry } from "../../src/roster/danh-sach.js";
 import { RosterNotConfigured } from "../../src/roster/sheet-source.js";
 import { diffRoster, rosterChanged, type RosterDiff } from "../../src/students.js";
 import type { RegistrySettings } from "./settings.js";
+import { placePerson } from "./groups.js";
 import { codeOf, RegistryStore, type Pending } from "./store.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
@@ -105,15 +106,18 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   }
 
   if (rec.kind !== "private" || rec.classId === undefined || rec.studentName === undefined) {
+    const classKind = rec.classId !== undefined && (rec.kind === "main" || rec.kind === "teachers") ? rec.kind : undefined;
     // A rename that drops the class prefix ("Minh Hiền") keeps the student while the name still reads as theirs.
     if (rec.kind === "unknown" && rec.classId === undefined && group.kind === "private" && group.subjectId) {
       const student = ctx.pack.students.get(group.subjectId);
       if (student && matchStudent(group.name, [{ id: student.id, name: student.name }], th).score >= s.apply) return "kept-student";
     }
-    store.close(group.zaloId, "closed", at);
+    if (classKind === undefined) store.close(group.zaloId, "closed", at);
     ctx.directory.classifyGroup(group.zaloId, {
       kind: rec.kind, ...(rec.classId ? { classId: rec.classId } : {}), confidence: rec.confidence, evidence: { source: "rule", detail: rec.reason, at },
     });
+    // A class's main and teacher groups wait for a person's word too: until then nothing is written there.
+    if (classKind !== undefined) store.propose({ groupId: group.zaloId, classId: rec.classId as string, candidateName: group.name, studentId: null, score: rec.confidence, kind: classKind }, at);
     return done("rule");
   }
 
@@ -158,6 +162,7 @@ export async function refreshMembers(ctx: Ctx, group: GroupRecord, studentName: 
   const members = await ctx.pack.channel.groupMembers(group.zaloId);
   let set = 0;
   for (const m of members) {
+    // A name like "Gv - …" gains nothing here: staff roles come from the management only.
     if (m.isSelf || ctx.directory.rolesOf(m.id).length > 0) continue;
     const act = ctx.pack.archive.memberActivity(group.zaloId, m.id, 30);
     const r = inferMemberRole({ name: m.displayName, messages: act.texts, homeworkPhotos: act.attachments }, studentName);
@@ -317,7 +322,7 @@ export function syncDue(ctx: Ctx): boolean {
 
 type Line = {
   code: string; groupName: string; classId: string; studentName: string; newClassId: string;
-  proposed: boolean; unmatched: boolean; auto: boolean; leaver: boolean; moved: boolean;
+  proposed: boolean; unmatched: boolean; auto: boolean; leaver: boolean; moved: boolean; main: boolean; teachers: boolean;
 };
 
 function lineOf(ctx: Ctx, p: Pending): Line {
@@ -327,7 +332,7 @@ function lineOf(ctx: Ctx, p: Pending): Line {
   return {
     code: codeOf(p.id), groupName: group?.name ?? p.candidateName, classId: p.classId, studentName: name, newClassId: p.detail.newClassId ?? "",
     proposed: p.kind === "student" && student !== null, unmatched: p.kind === "student" && student === null,
-    auto: p.kind === "auto", leaver: p.kind === "leaver", moved: p.kind === "moved",
+    auto: p.kind === "auto", leaver: p.kind === "leaver", moved: p.kind === "moved", main: p.kind === "main", teachers: p.kind === "teachers",
   };
 }
 
@@ -375,8 +380,8 @@ const NOT_PRIVATE = ["khong phai nhom rieng", "not a private group", "not privat
 const KEEP = ["giu", "keep"];
 const CLOSE = ["dong", "close"];
 
-type ReplyKind = "confirmed" | "rejected" | "notFound" | "closed" | "unknown" | "noProposal" | "unclear" | "notPrivate" | "kept" | "closedGroup" | "movedClass" | "keptClass";
-const REPLY_KINDS: ReplyKind[] = ["confirmed", "rejected", "notFound", "closed", "unknown", "noProposal", "unclear", "notPrivate", "kept", "closedGroup", "movedClass", "keptClass"];
+type ReplyKind = "confirmed" | "rejected" | "notFound" | "closed" | "unknown" | "noProposal" | "unclear" | "notPrivate" | "kept" | "closedGroup" | "movedClass" | "keptClass" | "classGroup" | "notClassGroup";
+const REPLY_KINDS: ReplyKind[] = ["confirmed", "rejected", "notFound", "closed", "unknown", "noProposal", "unclear", "notPrivate", "kept", "closedGroup", "movedClass", "keptClass", "classGroup", "notClassGroup"];
 type Reply = { code: string; kind: ReplyKind; groupName?: string; studentName?: string; classId?: string; name?: string };
 
 /**
@@ -396,6 +401,8 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
   const th = thresholds(s);
   const at = ctx.clock.now();
   const replies: Reply[] = [];
+  /** Answers already worded (about a person). */
+  const free: Bi[] = [];
   const person = (detail: string) => ({ source: "person" as const, detail, at });
 
   marks.forEach((m, i) => {
@@ -417,6 +424,26 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
       replies.push({ ...info, kind: "confirmed", studentName: student?.name ?? "" });
     };
 
+    if (p.kind === "person") {
+      const said = placePerson(ctx, p, word, e.senderId);
+      if (said === undefined) return void replies.push({ ...info, kind: "unclear" });
+      store.close(p.groupId, "confirmed", at, e.senderId);
+      return void free.push(said);
+    }
+    if (p.kind === "main" || p.kind === "teachers") {
+      if (YES.includes(word)) {
+        ctx.directory.classifyGroup(p.groupId, { kind: p.kind, classId: p.classId, confidence: 1, evidence: person(`xác nhận bởi ${e.senderId}`) });
+        store.close(p.groupId, "confirmed", at, e.senderId);
+        ctx.pack.groupClassified({ groupId: p.groupId, kind: p.kind, classId: p.classId });
+        return void replies.push({ ...info, kind: "classGroup" });
+      }
+      if (NO.includes(word)) {
+        ctx.directory.classifyGroup(p.groupId, { kind: "unknown", confidence: 1, evidence: person(`không phải nhóm của lớp, theo ${e.senderId}`) });
+        store.close(p.groupId, "closed", at, e.senderId);
+        return void replies.push({ ...info, kind: "notClassGroup" });
+      }
+      return void replies.push({ ...info, kind: "unclear" });
+    }
     if (NOT_PRIVATE.includes(word)) {
       ctx.directory.classifyGroup(p.groupId, { kind: "unknown", confidence: 1, evidence: person(`không phải nhóm riêng, theo ${e.senderId}`) });
       store.close(p.groupId, "closed", at, e.senderId);
@@ -481,7 +508,9 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
     code: r.code, groupName: r.groupName ?? "", studentName: r.studentName ?? "", classId: r.classId ?? "", name: r.name ?? "",
     ...Object.fromEntries(REPLY_KINDS.map((k) => [k, r.kind === k])),
   }));
-  return ctx.templates.both("registry-answer", { items });
+  const rest = items.length > 0 ? ctx.templates.both("registry-answer", { items }) : { vi: "", en: "" };
+  const join = (lang: "vi" | "en"): string => [...free.map((b) => b[lang]), rest[lang].trim()].filter((x) => x !== "").join("\n");
+  return { vi: join("vi"), en: join("en") };
 }
 
 // --- groups waiting -----------------------------------------------------------------------------------------------

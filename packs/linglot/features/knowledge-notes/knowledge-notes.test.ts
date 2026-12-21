@@ -29,7 +29,6 @@ async function start(): Promise<TestBot> {
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 20, 10, 0),
     modes: { "knowledge-notes": "auto", handoff: "auto" },
-    settings: { "pipeline.familyReplies": true },
     heartbeatMs: 3_600_000,
   });
   const t = tb;
@@ -46,6 +45,7 @@ async function start(): Promise<TestBot> {
   d.upsertGroup({ zaloId: PG, name: PG, memberCount: 4 });
   d.classifyGroup(PG, { kind: "private", classId: CLASS, subjectId: hien, confidence: 1, evidence: person });
   d.setMemberRole(PG, PARENT, { role: "ph", confidence: 1, evidence: person });
+  t.familiesOn();
   return t;
 }
 

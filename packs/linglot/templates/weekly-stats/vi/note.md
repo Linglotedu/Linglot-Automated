@@ -1,0 +1,1 @@
+{{name}} ơi, {{#if hasGood}}tuần vừa rồi em làm {{good}} rất tốt, {{me}} khen em. Em còn thiếu {{missing}}, tuần này em cố gắng nộp đủ giúp {{me}} nhé.{{/if}}{{#if plain}}tuần vừa rồi em còn thiếu {{missing}}. Tuần này em cố gắng nộp đủ giúp {{me}} nhé, có gì khó em cứ hỏi {{me}}.{{/if}}

@@ -29,7 +29,7 @@ describe("pack migrations", () => {
 describe("ClassStore", () => {
   it("creates a class with its defaults and the level read from the id", () => {
     const c = classes.upsert("B2.2", {}, "bql-1");
-    expect(c).toEqual({ id: "B2.2", level: "B2", kind: "group", ta: "bot", status: "active", cycleLength: 26, cycleOffset: 0 });
+    expect(c).toEqual({ id: "B2.2", level: "B2", kind: "group", ta: "bot", status: "active", cycleLength: 24, cycleOffset: 0 });
     expect(classes.get("B2.2")).toEqual(c);
     expect(classes.get("B9.9")).toBeUndefined();
     expect(classes.upsert("IE4", {}, "bql-1").level).toBe("IELTS");

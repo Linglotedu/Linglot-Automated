@@ -42,6 +42,7 @@ const PLACE_NAMES: Record<Place, Bi> = {
   control: { vi: "nhóm điều hành", en: "control group" },
   test: { vi: "nhóm thử nghiệm", en: "test group" },
   staff: { vi: "nhóm nhân viên", en: "staff group" },
+  teachers: { vi: "nhóm giáo viên của lớp", en: "class teacher group" },
   main: { vi: "nhóm chính của lớp", en: "class main group" },
   private: { vi: "nhóm riêng phụ huynh", en: "family private group" },
   one_to_one: { vi: "nhóm 1-1", en: "1-1 group" },

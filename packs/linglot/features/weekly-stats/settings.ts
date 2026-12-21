@@ -2,40 +2,54 @@ import { z } from "zod";
 import { zTime } from "@linglot/core";
 
 /**
- * The Monday stats of each class (TA-7, TA-8, Điều 14.4, Điều 16; feature architecture §4.5). The week closes on its
- * Sunday at `weekClosesAt`; every other time is on the Monday after it. Every value may be overridden per class.
+ * The weekly stats of each class (BS-1 §6, §10). The week closes on its Sunday at `weekClosesAt`; every other time is on the
+ * Monday after it. Every value may be overridden per class.
  */
 export const weeklyStatsSettingsSchema = z.object({
-  /** Sunday: the week closes; work received from then on counts in a later week (21:00). Read by the submissions service too. */
+  /** Sunday: the week closes; work received from then on counts as not done (20:00). Read by the submissions service too. */
   weekClosesAt: zTime,
-  /** Monday: the draft goes to the class's GV for approval (08:00). */
+  /** Monday: the table is made and put to the approvers, or the teachers hear what is not marked yet (09:00). */
   draftAt: zTime,
-  /** Monday: the GV is reminded when the draft still waits (11:00). */
-  reminderAt: zTime,
-  /** Monday: the management decides when the GV has not approved (11:45). */
-  bqlAt: zTime,
-  /** Monday: nothing is posted from this time on (12:00, Điều 14.4). */
-  deadline: zTime,
-  /** The THỐNG KÊ columns: each kind of homework with a column in the table, when the week has such work. */
+  /** Monday: the approved table is posted; without a yes, or with work unmarked, the teachers and the operations group are told (11:00). */
+  postAt: zTime,
+  /** Monday: a later yes still posts the table until this time (22:00). */
+  until: zTime,
+  /** From `postAt`, how often the teachers are asked again for marks and the table, until the table is seen in the main group (60 minutes). */
+  hourlyMinutes: z.number().int().min(30).max(600),
+  /** The columns of the table: each kind of homework, in the weeks that have it. */
   kinds: z.object({
     workbook: z.boolean(),
     k12: z.boolean(),
     shadowing: z.boolean(),
     summary: z.boolean(),
     notebook: z.boolean(),
+    workbook_fix: z.boolean(),
+    writing_fix: z.boolean(),
   }),
-  /** Each student with a K12 "Rất tốt" gets a praise message in the family's private group when the stats are posted (Điều 16.1). */
-  praise: z.boolean(),
+  /** With the post, a gentle private message to each child who still lacks something. */
+  notes: z.boolean(),
+  /** The week's best notebook goes with the post, with its picture. */
+  bestNotebook: z.boolean(),
+  /** At most this many notebooks of a class are looked at to choose one (12). */
+  notebookReads: z.number().int().min(1).max(40),
+  /** A child whose notebook was shown is not chosen again for this many weeks (4). */
+  notebookRestWeeks: z.number().int().min(0).max(20),
+  /** At most this many pictures of teachers are looked at per class and week to see whether one is the table (6). */
+  pictureReads: z.number().int().min(0).max(30),
 });
 
 export type WeeklyStatsSettings = z.infer<typeof weeklyStatsSettingsSchema>;
 
 export const WEEKLY_STATS_DEFAULTS: WeeklyStatsSettings = {
-  weekClosesAt: "21:00",
-  draftAt: "08:00",
-  reminderAt: "11:00",
-  bqlAt: "11:45",
-  deadline: "12:00",
-  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true },
-  praise: true,
+  weekClosesAt: "20:00",
+  draftAt: "09:00",
+  postAt: "11:00",
+  until: "22:00",
+  hourlyMinutes: 60,
+  kinds: { workbook: true, k12: true, shadowing: true, summary: true, notebook: true, workbook_fix: true, writing_fix: true },
+  notes: true,
+  bestNotebook: true,
+  notebookReads: 12,
+  notebookRestWeeks: 4,
+  pictureReads: 6,
 };

@@ -1,29 +1,30 @@
-import { isoWeekVn, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
+import { fillPersona, isoWeekVn, personaOf, vnDate, vnParts, type Bi, type FeatureCtx, type FeatureDb, type Mode } from "@linglot/core";
 import { familySendAt } from "../../src/conversation/handoff.js";
 import { addDays, vnDay, weekdayOf } from "../../src/domain/calendar.js";
-import type { AssignmentKind } from "../../src/domain/events.js";
+import type { AssignmentKind, LinglotEvents } from "../../src/domain/events.js";
 import { StepLedger } from "../../src/domain/steps.js";
-import { nextIsoWeek, openWeekAt } from "../../src/domain/submissions.js";
+import { missingFor, openWeekAt, SITE_KINDS, weekClosesAt, type Missing, type MissingItem } from "../../src/domain/submissions.js";
 import { parseHm } from "../../src/domain/text.js";
-import { mondayOfIsoWeek, type Assignment } from "../../src/domain/weeks.js";
+import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { NudgesSettings } from "./settings.js";
 
 export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "nudges";
-export const ROUND_ACTION = "nudges.round";
+export const STEP_ACTION = "nudges.step";
 
-const MIN = 60_000;
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-/** A round missed in the last day and a half is still recorded as skipped (the morning message names it); older ones are not looked at. */
+/** A message missed in the last day and a half is still recorded as skipped (the morning message names it); older ones are not looked at. */
 const SKIP_LOOKBACK_MS = 36 * HOUR;
+const SATURDAY = 6;
+const SUNDAY = 7;
 
 export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-/** One ledger per database handle, so the rounds this run of the bot claimed are known to it until they finish. */
+/** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */
 const ledgers = new WeakMap<FeatureDb, StepLedger>();
 export function ledgerOf(ctx: Ctx): StepLedger {
   let l = ledgers.get(ctx.db);
@@ -34,20 +35,26 @@ export function ledgerOf(ctx: Ctx): StepLedger {
   return l;
 }
 
-/** The ledger key of a class's round: `nudges:<classId>:<isoWeek>-<weekday>` (the second part is the class, for the morning message). */
-export const roundKey = (classId: string, isoWeek: string, weekday: number): string => `nudges:${classId}:${isoWeek}-${weekday}`;
+/** The messages Vinh starts himself. */
+export const STEPS = ["daily", "again", "friday", "saturday", "sunday", "saturday-class"] as const;
+export type Step = (typeof STEPS)[number];
+
+/** The ledger key of a class's step: `nudges:<classId>:<date>:<step>` (the second part is the class, for the morning message). */
+export const stepKey = (classId: string, date: string, step: Step): string => `nudges:${classId}:${date}:${step}`;
 
 // --- words -------------------------------------------------------------------------------------------------------------------
 
 /** How each kind of homework is named to families and staff. */
 export const KIND_NAMES: Record<AssignmentKind, Bi> = {
   workbook: { vi: "Workbook", en: "Workbook" },
-  k12: { vi: "K12", en: "K12" },
+  k12: { vi: "TAK12", en: "TAK12" },
   shadowing: { vi: "Shadowing", en: "Shadowing" },
-  summary: { vi: "Tóm tắt", en: "Summary" },
-  notebook: { vi: "Vở ghi", en: "Notebook" },
-  supplementary: { vi: "bài bổ trợ", en: "supplementary work" },
-  test: { vi: "bài kiểm tra", en: "test" },
+  summary: { vi: "bài tóm tắt", en: "the summary" },
+  notebook: { vi: "vở ghi", en: "the notebook" },
+  workbook_fix: { vi: "vở chữa Workbook", en: "the Workbook corrections" },
+  writing_fix: { vi: "vở chữa bài viết", en: "the writing corrections" },
+  supplementary: { vi: "bài bổ trợ", en: "the supplementary work" },
+  test: { vi: "bài kiểm tra", en: "the test" },
 };
 
 const WEEKDAY_VI = ["", "thứ 2", "thứ 3", "thứ 4", "thứ 5", "thứ 6", "thứ 7", "chủ nhật"];
@@ -68,6 +75,13 @@ export const whenOf = (d: Date): string => `${hhmm(d)} ${two(vnParts(d).d)}/${tw
 /** The given name ("Phạm Minh Hiền" → "Hiền"). */
 export const givenName = (full: string): string => full.trim().split(/\s+/u).at(-1) ?? full;
 export const joinBi = (items: Bi[], sep = ", "): Bi => ({ vi: items.map((x) => x.vi).join(sep), en: items.map((x) => x.en).join(sep) });
+/** "Workbook, vở ghi và TAK12" / "Workbook, the notebook and TAK12". */
+const listBi = (items: Bi[]): Bi => {
+  const last = items.at(-1) ?? { vi: "", en: "" };
+  if (items.length < 2) return last;
+  const head = joinBi(items.slice(0, -1));
+  return { vi: `${head.vi} và ${last.vi}`, en: `${head.en} and ${last.en}` };
+};
 
 /** The Vietnam instant of `hhmm` on `date` (yyyy-mm-dd). */
 export function atTime(date: string, hm: string): Date {
@@ -76,159 +90,279 @@ export function atTime(date: string, hm: string): Date {
   return vnDate(y, m, d, h, min);
 }
 
-// --- what is missing ---------------------------------------------------------------------------------------------------------
+/** A piece of work by its kind, or by its title when the list holds two of that kind. */
+const nameOf = (i: MissingItem, list: MissingItem[]): Bi =>
+  list.filter((x) => x.assignment.kind === i.assignment.kind).length > 1 ? { vi: i.assignment.title, en: i.assignment.title } : KIND_NAMES[i.assignment.kind];
+const namesOf = (list: MissingItem[]): Bi => listBi(list.map((i) => nameOf(i, list)));
 
-/** An assignment still open for one student: its due time is the student's extension when they have one. */
-export type OpenItem = { assignment: Assignment; dueAt: Date; extended: boolean };
-
-/** One student with open work nothing was received for. */
-export type MissingWork = { studentId: string; name: string; items: OpenItem[] };
-
-/** The ISO week before `isoWeek`. */
-function previousIsoWeek(isoWeek: string): string {
-  const [y, m, d] = addDays(mondayOfIsoWeek(isoWeek), -7).split("-").map(Number) as [number, number, number];
-  return isoWeekVn(vnDate(y, m, d, 12));
+/** The same with its due day, for a reminder a teacher asked for. */
+export function itemText(i: MissingItem, list: MissingItem[]): Bi {
+  const what = nameOf(i, list);
+  const due = dayText(i.dueAt);
+  return i.extended ? { vi: `${what.vi} (được gia hạn đến ${due.vi})`, en: `${what.en} (extended to ${due.en})` } : { vi: `${what.vi} (hạn ${due.vi})`, en: `${what.en} (due ${due.en})` };
 }
 
-/** The weeks whose assignments may still be open at `now`: last week's, this week's and, from Sunday's close, next week's. */
-function weeksAround(ctx: Ctx, classId: string, now: Date): string[] {
-  const week = isoWeekVn(now);
-  return [...new Set([previousIsoWeek(week), week, openWeekAt(now, ctx.pack.submissions.weekTimes(classId))])];
+/** Words for the child: he is "thầy" whoever of the family reads along. */
+function toChild(ctx: Ctx, template: string, data: Record<string, unknown>): { text: string; textEn: string } {
+  const persona = personaOf(ctx.pack.settings);
+  const b = ctx.templates.both(template, data);
+  return { text: fillPersona(b.vi, persona, "vi", "student"), textEn: fillPersona(b.en, persona, "en", "student") };
 }
 
-/** The class's assignments of the kinds Vinh can see (setting `kinds`), not yet due at `now` for the class as a whole. */
-export function openAssignments(ctx: Ctx, classId: string, now: Date, kind?: AssignmentKind): Assignment[] {
-  const set = ctx.settings.get<NudgesSettings>(classId);
-  return weeksAround(ctx, classId, now)
-    .flatMap((w) => ctx.pack.weeks.assignments(classId, w))
-    .filter((a) => set.kinds[a.kind] && (kind === undefined || a.kind === kind) && a.dueAt.getTime() > now.getTime())
-    .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime());
-}
+// --- who may be written to ---------------------------------------------------------------------------------------------------
 
 /**
- * Per active student of the class, the assignments still open at `now` (the student's extension counts) that nothing was
- * received for: no submission placed on it and no score for it. `withinMs`: only those due within that time. A student who
- * sent photos not yet matched to an assignment of those weeks is left out: Vinh cannot say exactly what is missing, so he
- * says nothing rather than ask for work that may already be in.
+ * The child's one confirmed private group, when he may write there: the family was told and switched on (in trial mode any
+ * confirmed group: a draft goes nowhere), and the child is not left alone for now (sick, or a teacher asked).
  */
-export function missingWork(ctx: Ctx, classId: string, now: Date, o: { withinMs?: number; kind?: AssignmentKind; studentId?: string } = {}): MissingWork[] {
+export function reachable(ctx: Ctx, studentId: string, shadow: boolean, o: { evenPaused?: boolean } = {}): string | undefined {
+  const family = ctx.pack.families.familyOf(studentId);
+  if (!family || (!shadow && !ctx.pack.families.isOn(studentId))) return undefined;
+  if (o.evenPaused !== true && ctx.pack.families.pausedUntil(studentId) !== undefined) return undefined;
+  return family.threadId;
+}
+
+const chased = (set: NudgesSettings) => (i: MissingItem): boolean => set.kinds[i.assignment.kind];
+
+/** A photo of today nobody could place may be the very page asked for: that child is left alone for a day. */
+const hasUnplaced = (ctx: Ctx, classId: string, week: string, studentId: string, now: Date): boolean =>
+  ctx.pack.submissions.forWeek(classId, week).some((s) => s.studentId === studentId && s.assignmentId === undefined && now.getTime() - s.receivedAt.getTime() < DAY);
+
+/** The work of last week a teacher gave this child more time for, still running. */
+function extendedFromLastWeek(ctx: Ctx, classId: string, studentId: string, now: Date): MissingItem[] {
+  const last = isoWeekVn(new Date(now.getTime() - 7 * DAY));
+  return (missingFor(ctx.pack, classId, last, now, { studentId })[0]?.items ?? []).filter((i) => i.extended && i.dueAt.getTime() > now.getTime());
+}
+
+// --- what each step says -----------------------------------------------------------------------------------------------------
+
+export type Message = { studentId: string; name: string; threadId: string; text: string; textEn: string };
+
+/** What a step would send at `now`, read from the current plan and what has come in: one message per child, none for a child with nothing to hear. */
+export function messagesOf(ctx: Ctx, step: Step, classId: string, now: Date, shadow: boolean): Message[] {
   const set = ctx.settings.get<NudgesSettings>(classId);
-  const weeks = weeksAround(ctx, classId, now);
-  const all = weeks.flatMap((w) => ctx.pack.weeks.assignments(classId, w)).filter((a) => set.kinds[a.kind] && (o.kind === undefined || a.kind === o.kind));
-  if (all.length === 0) return [];
-  const forWeeks = new Set(all.map((a) => a.isoWeek));
-  const subs = [...new Set([...weeks, ...weeks.map(nextIsoWeek)])].flatMap((w) => ctx.pack.submissions.forWeek(classId, w));
-  const scores = [...forWeeks].flatMap((w) => ctx.pack.scores.forWeek(classId, w));
-  const out: MissingWork[] = [];
+  const week = isoWeekVn(now);
+  const today = vnDay(now);
+  const work = ctx.pack.weeks.assignments(classId, week).filter((a) => set.kinds[a.kind]);
+  const missing = new Map(missingFor(ctx.pack, classId, week, now).map((m) => [m.studentId, m.items.filter(chased(set))]));
+  const at = ctx.pack.submissions.weekTimes(classId).weekClosesAt;
+  const closes: Bi = { vi: at.replace(/:00$/u, "h").replace(":", "h"), en: at };
+  const out: Message[] = [];
   for (const st of ctx.pack.students.list(classId)) {
-    if (o.studentId !== undefined && st.id !== o.studentId) continue;
-    const mine = subs.filter((s) => s.studentId === st.id);
-    if (mine.some((s) => s.assignmentId === undefined && forWeeks.has(s.forWeek))) continue;
-    const items: OpenItem[] = [];
-    for (const a of all) {
-      const ext = ctx.pack.submissions.extensionOf(st.id, a.id);
-      const dueAt = ext?.dueAt ?? a.dueAt;
-      if (dueAt.getTime() <= now.getTime()) continue;
-      if (o.withinMs !== undefined && dueAt.getTime() > now.getTime() + o.withinMs) continue;
-      if (mine.some((s) => s.assignmentId === a.id)) continue;
-      const scored = scores.some((s) => s.studentId === st.id && s.isoWeek === a.isoWeek && (s.assignmentId === a.id || (s.assignmentId === undefined && s.kind === a.kind)));
-      if (scored) continue;
-      items.push({ assignment: a, dueAt, extended: ext !== undefined });
+    const threadId = reachable(ctx, st.id, shadow);
+    if (threadId === undefined) continue;
+    const say = (template: string, data: Record<string, unknown>): void => void out.push({ studentId: st.id, name: st.name, threadId, ...toChild(ctx, template, { name: givenName(st.name), ...data }) });
+    if (step === "saturday") {
+      // A week without homework (a break) has nothing to finish.
+      if (work.length > 0) say("saturday", {});
+      continue;
     }
-    if (items.length > 0) out.push({ studentId: st.id, name: st.name, items: items.sort((x, y) => x.dueAt.getTime() - y.dueAt.getTime()) });
+    if (step === "saturday-class") {
+      const due = new Set(work.filter(ofSaturdayClass).map((a) => a.id));
+      const left = missingFor(ctx.pack, classId, week, now, { upcoming: true, studentId: st.id })[0]?.items ?? [];
+      if (left.some((i) => due.has(i.assignment.id))) say("saturday-class", { closes });
+      continue;
+    }
+    if (hasUnplaced(ctx, classId, week, st.id, now)) continue;
+    const items = [...extendedFromLastWeek(ctx, classId, st.id, now).filter(chased(set)), ...(missing.get(st.id) ?? [])];
+    const site = items.filter((i) => SITE_KINDS.includes(i.assignment.kind) && vnDay(i.dueAt) === today);
+    if (step === "daily") {
+      const paper = items.filter((i) => !SITE_KINDS.includes(i.assignment.kind));
+      const due = paper.filter((i) => vnDay(i.dueAt) === today);
+      const before = paper.filter((i) => vnDay(i.dueAt) < today);
+      if (due.length + before.length + site.length === 0) continue;
+      say("daily", {
+        hasDue: due.length > 0, due: namesOf(due), hasBefore: before.length > 0, before: namesOf(before),
+        alsoBefore: due.length > 0 && before.length > 0, onlyBefore: due.length === 0 && before.length > 0,
+        hasPaper: paper.length > 0, hasSite: site.length > 0, site: namesOf(site),
+      });
+    } else if (step === "again") {
+      if (site.length > 0) say("again", { site: namesOf(site) });
+    } else if (items.length > 0) say(step, { missing: namesOf(items), closes });
   }
   return out;
 }
 
-/** How one open item is named: its kind (or its title when the list has two of that kind) and its due day. */
-export function itemText(item: OpenItem, list: OpenItem[]): Bi {
-  const a = item.assignment;
-  const k = KIND_NAMES[a.kind];
-  const what = list.filter((x) => x.assignment.kind === a.kind).length > 1 ? { vi: a.title, en: a.title } : k;
-  const due = dayText(item.dueAt);
-  return item.extended ? { vi: `${what.vi} (được gia hạn đến ${due.vi})`, en: `${what.en} (extended to ${due.en})` } : { vi: `${what.vi} (hạn ${due.vi})`, en: `${what.en} (due ${due.en})` };
+/** The Workbook of a lesson on Saturday evening is due on Sunday. */
+const ofSaturdayClass = (a: { kind: AssignmentKind; dueAt: Date }): boolean => a.kind === "workbook" && weekdayOf(vnDay(a.dueAt)) === SUNDAY;
+
+// --- the steps ---------------------------------------------------------------------------------------------------------------
+
+type Outcome = Awaited<ReturnType<Ctx["pack"]["run"]>>;
+type Window = { step: Step; date: string; dueAt: Date; until: Date };
+
+/** The timed steps of an ISO week. */
+export function windowsOf(set: NudgesSettings, week: string): Window[] {
+  const monday = mondayOfIsoWeek(week);
+  const on = (step: Step, weekday: number, w: { at: string; until: string }): Window[] => {
+    const date = addDays(monday, weekday - 1);
+    const dueAt = atTime(date, w.at);
+    const until = atTime(date, w.until);
+    return until.getTime() > dueAt.getTime() ? [{ step, date, dueAt, until }] : [];
+  };
+  return [
+    ...set.daily.weekdays.flatMap((d) => on("daily", d, set.daily)),
+    ...set.again.weekdays.flatMap((d) => on("again", d, set.again)),
+    ...on("friday", 5, set.friday),
+    ...on("saturday", SATURDAY, set.saturday),
+    ...on("sunday", SUNDAY, set.sunday),
+  ];
 }
 
-// --- the nudges already sent -------------------------------------------------------------------------------------------------
+/** Claims the step and starts it. Claimed first, so it runs once whatever the restarts; one whose window closed is skipped, never run late. */
+async function runStep(ctx: Ctx, classId: string, w: Window): Promise<void> {
+  const ledger = ledgerOf(ctx);
+  const now = ctx.clock.now();
+  const key = stepKey(classId, w.date, w.step);
+  if (ledger.claim(key, { dueAt: w.dueAt, until: w.until, now }) !== "run") return;
+  try {
+    const list = messagesOf(ctx, w.step, classId, now, modeOf(ctx) === "shadow");
+    if (list.length === 0) {
+      ledger.finish(key, "done", "nobody to write to");
+      return;
+    }
+    const out: Outcome = await ctx.pack.run({
+      action: STEP_ACTION,
+      args: { classId, step: w.step, date: w.date, until: w.until.toISOString(), students: list.map((m) => ({ id: m.studentId, name: m.name })) },
+      requester: { kind: "scheduler" },
+      reason: `homework ${w.step} ${classId} ${w.date}`,
+    });
+    if (out.status === "awaiting_confirmation" || out.status === "done" || out.status === "duplicate") ledger.finish(key, "done", out.status);
+    else {
+      ledger.finish(key, "failed", out.messageEn ?? out.status);
+      ctx.log.warn({ key, status: out.status, message: out.messageEn }, "homework messages were not started");
+    }
+  } catch (err) {
+    ledger.finish(key, "failed", msgOf(err));
+    throw err;
+  }
+}
+
+/** Once a minute: the messages due now, class by class, read from the plan as it stands. */
+export async function tick(ctx: Ctx): Promise<void> {
+  if (modeOf(ctx) === "off") return;
+  const now = ctx.clock.now();
+  try {
+    releaseHeld(ctx, now);
+  } catch (err) {
+    ctx.log.error({ err: msgOf(err) }, "held reminders were not released");
+  }
+  const weeks = new Set([isoWeekVn(now), isoWeekVn(new Date(now.getTime() - 2 * DAY))]);
+  for (const cls of ctx.pack.classes.list({ status: "active" })) {
+    const set = ctx.settings.get<NudgesSettings>(cls.id);
+    for (const w of [...weeks].flatMap((x) => windowsOf(set, x))) {
+      if (now.getTime() < w.dueAt.getTime() || now.getTime() >= w.until.getTime() + SKIP_LOOKBACK_MS) continue;
+      try {
+        await runStep(ctx, cls.id, w);
+      } catch (err) {
+        ctx.log.error({ classId: cls.id, step: w.step, err: msgOf(err) }, "homework step failed");
+      }
+    }
+  }
+}
+
+/** The Friday table of a class is out: each child's list goes now instead of at the latest time. */
+export async function onStatsFriday(ctx: Ctx, e: LinglotEvents["stats.friday"]): Promise<void> {
+  if (modeOf(ctx) === "off" || ctx.pack.classes.get(e.classId)?.status !== "active") return;
+  const now = ctx.clock.now();
+  const w = windowsOf(ctx.settings.get<NudgesSettings>(e.classId), e.isoWeek).find((x) => x.step === "friday");
+  if (!w || w.date !== vnDay(now) || now.getTime() >= w.until.getTime()) return;
+  await runStep(ctx, e.classId, { ...w, dueAt: new Date(Math.min(w.dueAt.getTime(), now.getTime())) });
+}
 
 /**
- * When the assignment was last named to the student in a nudge. A draft (shadow) counts only while the feature itself runs
- * in shadow, so a trial week never stops a real nudge.
+ * The homework of a lesson on Saturday evening was given (its report is in) and the plan has a Workbook due on Sunday: every
+ * child of the class is told at once, until Sunday noon. Called for the report and for a Workbook added to the plan later;
+ * whichever comes last finds both.
  */
-export function lastNudged(ctx: Ctx, studentId: string, assignmentId: string, shadow: boolean): Date | undefined {
-  const r = ctx.db.prepare("SELECT MAX(at) AS at FROM f_nudges_sent WHERE student_id = ? AND assignment_id = ? AND (shadow = 0 OR ? = 1)").get(studentId, assignmentId, shadow ? 1 : 0) as
-    | { at: string | null }
-    | undefined;
-  return r?.at ? new Date(r.at) : undefined;
+export async function onSaturdayLesson(ctx: Ctx, classId: string): Promise<void> {
+  if (modeOf(ctx) === "off" || ctx.pack.classes.get(classId)?.status !== "active") return;
+  const now = ctx.clock.now();
+  const set = ctx.settings.get<NudgesSettings>(classId);
+  const week = isoWeekVn(now);
+  const date = addDays(mondayOfIsoWeek(week), SATURDAY - 1);
+  const from = atTime(date, set.saturdayClassFrom);
+  const until = atTime(addDays(date, 1), "12:00");
+  if (now.getTime() < from.getTime() || now.getTime() >= until.getTime()) return;
+  const taught = ctx.pack.calendar.list(classId, from, atTime(addDays(date, 1), "00:00")).some((s) => s.date === date && ctx.pack.calendar.reportOf(s.id) !== undefined);
+  if (!taught || !set.kinds.workbook || !ctx.pack.weeks.assignments(classId, week).some(ofSaturdayClass)) return;
+  await runStep(ctx, classId, { step: "saturday-class", date, dueAt: now, until });
 }
 
-/** True when the assignment was named to the student less than `repeatHours` before `at` (or a held nudge has not gone yet). */
-export function nudgedRecently(ctx: Ctx, classId: string, studentId: string, assignmentId: string, at: Date, shadow: boolean): boolean {
-  const last = lastNudged(ctx, studentId, assignmentId, shadow);
-  if (!last) return false;
-  return at.getTime() - last.getTime() < ctx.settings.get<NudgesSettings>(classId).repeatHours * HOUR;
+// --- a reminder a person asked for -------------------------------------------------------------------------------------------
+
+/** Everything of the open week nothing was received for, also what is not due yet. */
+export function openMissing(ctx: Ctx, classId: string, now: Date, o: { kind?: AssignmentKind; studentId?: string } = {}): Missing[] {
+  const set = ctx.settings.get<NudgesSettings>(classId);
+  const week = openWeekAt(now, ctx.pack.submissions.weekTimes(classId));
+  return missingFor(ctx.pack, classId, week, now, { upcoming: true, ...(o.studentId !== undefined ? { studentId: o.studentId } : {}) }).flatMap((m) => {
+    const items = m.items.filter((i) => chased(set)(i) && (o.kind === undefined || i.assignment.kind === o.kind));
+    return items.length > 0 && !hasUnplaced(ctx, classId, week, m.studentId, now) ? [{ ...m, items }] : [];
+  });
 }
 
-export function recordNudge(ctx: Ctx, o: { studentId: string; classId: string; assignmentIds: string[]; at: Date; shadow: boolean; source: "round" | "class" | "student"; by: string }): void {
-  const ins = ctx.db.prepare('INSERT INTO f_nudges_sent (student_id, assignment_id, class_id, at, shadow, source, "by") VALUES (?, ?, ?, ?, ?, ?, ?)');
-  for (const id of o.assignmentIds) ins.run(o.studentId, id, o.classId, o.at.toISOString(), o.shadow ? 1 : 0, o.source, o.by);
+/** Students with missing work, split by whether they can be written to now. */
+export type Selection = { nudge: Missing[]; paused: Missing[]; noGroup: Missing[] };
+
+export function select(ctx: Ctx, list: Missing[], shadow: boolean): Selection {
+  const s: Selection = { nudge: [], paused: [], noGroup: [] };
+  for (const m of list) {
+    if (ctx.pack.families.pausedUntil(m.studentId) !== undefined) s.paused.push(m);
+    else (reachable(ctx, m.studentId, shadow) === undefined ? s.noGroup : s.nudge).push(m);
+  }
+  return s;
 }
 
 /** When a send Vinh starts may reach a family: now, or the end of quiet hours. */
 export const sendTimeOf = (ctx: Ctx, now: Date): Date | undefined => familySendAt(ctx, now);
 
-/** The earliest due time of the items a nudge names: after it, the nudge is wrong and the outbox drops it (`deadline`). */
-const deadlineOf = (items: OpenItem[]): Date => new Date(Math.min(...items.map((i) => i.dueAt.getTime())));
-
-/** Queues the nudge naming exactly `items` in the family's group, due before the first item's due time. */
-function enqueueNudge(ctx: Ctx, threadId: string, name: string, items: OpenItem[], key: string): { duplicate: boolean } {
-  const b = ctx.templates.both("nudge", { name: givenName(name), missing: joinBi(items.map((i) => itemText(i, items))) });
-  return ctx.send({ threadId, threadKind: "group", text: b.vi, textEn: b.en }, { idempotencyKey: key, priority: 2, deadline: deadlineOf(items) });
+/** Queues the reminder naming exactly `items`; one still waiting when the week closes is dropped. */
+function enqueueNudge(ctx: Ctx, classId: string, threadId: string, name: string, items: MissingItem[], key: string): { duplicate: boolean; refused: boolean } {
+  const now = ctx.clock.now();
+  const times = ctx.pack.submissions.weekTimes(classId);
+  const out = ctx.send(
+    { threadId, threadKind: "group", ...toChild(ctx, "nudge", { name: givenName(name), missing: joinBi(items.map((i) => itemText(i, items))) }) },
+    { idempotencyKey: key, priority: 2, deadline: weekClosesAt(openWeekAt(now, times), times) },
+  );
+  return { duplicate: out.duplicate, refused: out.refused !== undefined };
 }
 
 /**
- * Sends one nudge to the student's confirmed family group, naming exactly the items, and records them. Returns false when
- * the student has no single confirmed family group (nothing is sent). In quiet hours a real nudge is not queued for
- * later: it is held in `f_nudges_held` and the tick checks again, when quiet hours end, what is still missing
- * (`releaseHeld`), so work that arrives in the night is never asked for in the morning. A draft (shadow) is written at once.
+ * Sends one reminder to the student's private group, naming exactly the items. False when he may not write there. In quiet
+ * hours a real reminder is not queued for later: it is held in `f_nudges_held` and the tick checks again, when quiet hours
+ * end, what is still missing (`releaseHeld`), so work that arrives in the night is never asked for in the morning.
  */
 export function sendNudge(
   ctx: Ctx,
-  o: { studentId: string; name: string; classId: string; items: OpenItem[]; key: string; shadow: boolean; source: "round" | "class" | "student"; by: string },
+  o: { studentId: string; name: string; classId: string; items: MissingItem[]; key: string; shadow: boolean; source: "class" | "student"; by: string },
 ): { ok: true; at?: Date; duplicate: boolean } | { ok: false } {
-  const family = ctx.pack.families.familyOf(o.studentId);
-  if (!family) return { ok: false };
+  // A teacher asking in the child's own group decides for this child: a pause does not hold it back.
+  const threadId = reachable(ctx, o.studentId, o.shadow, { evenPaused: o.source === "student" });
+  if (threadId === undefined) return { ok: false };
   const now = ctx.clock.now();
   const at = sendTimeOf(ctx, now);
-  const ids = o.items.map((i) => i.assignment.id);
-  let duplicate: boolean;
-  if (at !== undefined && !o.shadow) {
-    duplicate =
-      ctx.db
-        .prepare(
-          `INSERT OR IGNORE INTO f_nudges_held ("key", student_id, class_id, name, assignment_ids_json, send_at, source, "by", state, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)`,
-        )
-        .run(o.key, o.studentId, o.classId, o.name, JSON.stringify(ids), at.toISOString(), o.source, o.by, now.toISOString()).changes === 0;
-  } else {
-    // A draft in shadow carries the time it would go; the outbox keeps it as a draft whatever the time.
-    duplicate = enqueueNudge(ctx, family.threadId, o.name, o.items, o.key).duplicate;
+  if (at === undefined || o.shadow) {
+    const sent = enqueueNudge(ctx, o.classId, threadId, o.name, o.items, o.key);
+    return sent.refused ? { ok: false } : { ok: true, duplicate: sent.duplicate, ...(at ? { at } : {}) };
   }
-  // The same key twice sends once; only a new send is recorded.
-  if (!duplicate) recordNudge(ctx, { studentId: o.studentId, classId: o.classId, assignmentIds: ids, at: at ?? now, shadow: o.shadow, source: o.source, by: o.by });
-  return { ok: true, duplicate, ...(at ? { at } : {}) };
+  const held = ctx.db
+    .prepare(
+      `INSERT OR IGNORE INTO f_nudges_held ("key", student_id, class_id, name, assignment_ids_json, send_at, source, "by", state, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'held', ?)`,
+    )
+    .run(o.key, o.studentId, o.classId, o.name, JSON.stringify(o.items.map((i) => i.assignment.id)), at.toISOString(), o.source, o.by, now.toISOString());
+  return { ok: true, duplicate: held.changes === 0, at };
 }
 
-/** A held nudge not released within this time after quiet hours ended (the bot was off) is dropped: loss over a stale nudge. */
+/** A held reminder not released within this time after quiet hours ended (the bot was off) is dropped: loss over a stale reminder. */
 const HELD_MAX_LATE_MS = 6 * HOUR;
 
 type HeldRow = { key: string; student_id: string; class_id: string; name: string; assignment_ids_json: string; send_at: string; source: string };
 
 /**
- * Sends the nudges held through quiet hours whose time came, each checked again first: only the named items still missing
- * and open now (nothing received, no score, not past due), never to a student paused in the meantime (unless a teacher
- * asked for this very student, whose request overrides a pause) or without a confirmed family group. Nothing left: the
- * nudge is dropped. Marked before it is sent, so a failure never sends it twice.
+ * Sends the reminders held through quiet hours whose time came, each checked again first: only the named items still
+ * missing, never to a student paused in the meantime (unless a teacher asked for this very student) or a group he may not
+ * write in. Nothing left: dropped. Marked before it is sent, so a failure never sends it twice.
  */
 export function releaseHeld(ctx: Ctx, now: Date): number {
   const due = ctx.db.prepare("SELECT \"key\", student_id, class_id, name, assignment_ids_json, send_at, source FROM f_nudges_held WHERE state = 'held' AND send_at <= ? ORDER BY send_at, \"key\"").all(now.toISOString()) as HeldRow[];
@@ -237,113 +371,19 @@ export function releaseHeld(ctx: Ctx, now: Date): number {
     ctx.db.prepare("UPDATE f_nudges_held SET state = ?, reason = ?, closed_at = ? WHERE \"key\" = ? AND state = 'held'").run(state, reason, now.toISOString(), key).changes > 0;
   for (const r of due) {
     const named = JSON.parse(r.assignment_ids_json) as string[];
-    const family = ctx.pack.families.familyOf(r.student_id);
-    const items = (missingWork(ctx, r.class_id, now, { studentId: r.student_id })[0]?.items ?? []).filter((i) => named.includes(i.assignment.id));
+    const threadId = reachable(ctx, r.student_id, modeOf(ctx) === "shadow", { evenPaused: r.source === "student" });
+    const items = (openMissing(ctx, r.class_id, now, { studentId: r.student_id })[0]?.items ?? []).filter((i) => named.includes(i.assignment.id));
     const why =
-      now.getTime() - new Date(r.send_at).getTime() > HELD_MAX_LATE_MS
-        ? "too late"
-        : r.source !== "student" && ctx.pack.families.pausedUntil(r.student_id) !== undefined
-          ? "paused"
-          : family === undefined
-            ? "no family group"
-            : items.length === 0
-              ? "nothing missing any more"
-              : undefined;
-    if (why !== undefined || family === undefined) {
-      close(r.key, "dropped", why ?? "no family group");
+      now.getTime() - new Date(r.send_at).getTime() > HELD_MAX_LATE_MS ? "too late" : threadId === undefined ? "paused or no group to write in" : items.length === 0 ? "nothing missing any more" : undefined;
+    if (why !== undefined || threadId === undefined) {
+      close(r.key, "dropped", why ?? "no group to write in");
       continue;
     }
     if (!close(r.key, "sent", null)) continue;
-    enqueueNudge(ctx, family.threadId, r.name, items, r.key);
+    enqueueNudge(ctx, r.class_id, threadId, r.name, items, r.key);
     sent++;
   }
   return sent;
-}
-
-/** Who may be nudged now, and why the others are not: paused, nudged recently about all of it, or no confirmed family group. */
-export type Selection = {
-  nudge: MissingWork[];
-  paused: MissingWork[];
-  recent: MissingWork[];
-  noGroup: MissingWork[];
-};
-
-/** Splits students with missing work: the items each may still be nudged about (not named to them within `repeatHours`). */
-export function select(ctx: Ctx, classId: string, list: MissingWork[], at: Date, shadow: boolean): Selection {
-  const s: Selection = { nudge: [], paused: [], recent: [], noGroup: [] };
-  for (const m of list) {
-    if (ctx.pack.families.pausedUntil(m.studentId) !== undefined) s.paused.push(m);
-    else if (ctx.pack.families.familyOf(m.studentId) === undefined) s.noGroup.push(m);
-    else {
-      const items = m.items.filter((i) => !nudgedRecently(ctx, classId, m.studentId, i.assignment.id, at, shadow));
-      if (items.length === 0) s.recent.push(m);
-      else s.nudge.push({ ...m, items });
-    }
-  }
-  return s;
-}
-
-// --- the rounds --------------------------------------------------------------------------------------------------------------
-
-type Outcome = Awaited<ReturnType<Ctx["pack"]["run"]>>;
-
-/** The window of a round in the ISO week `week`: its weekday at `at`, until `until` (never before a minute after it opens). */
-export function roundWindow(week: string, r: NudgesSettings["rounds"][number]): { dueAt: Date; until: Date } {
-  const day = addDays(mondayOfIsoWeek(week), r.weekday - 1);
-  const dueAt = atTime(day, r.at);
-  const until = atTime(day, r.until);
-  return { dueAt, until: until.getTime() > dueAt.getTime() ? until : new Date(dueAt.getTime() + MIN) };
-}
-
-async function roundStep(ctx: Ctx, classId: string, set: NudgesSettings, now: Date, mode: Mode): Promise<void> {
-  const ledger = ledgerOf(ctx);
-  for (const week of new Set([isoWeekVn(now), isoWeekVn(new Date(now.getTime() - 7 * DAY))])) {
-    for (const r of set.rounds) {
-      const { dueAt, until } = roundWindow(week, r);
-      if (now.getTime() < dueAt.getTime() || now.getTime() >= until.getTime() + SKIP_LOOKBACK_MS) continue;
-      const key = roundKey(classId, week, r.weekday);
-      if (ledger.claim(key, { dueAt, until, now }) !== "run") continue;
-      try {
-        const sel = select(ctx, classId, missingWork(ctx, classId, now, { withinMs: set.withinDays * DAY }), now, mode === "shadow");
-        if (sel.nudge.length === 0) {
-          ledger.finish(key, "done", "nobody to nudge");
-          continue;
-        }
-        const entries = sel.nudge.map((m) => ({ studentId: m.studentId, name: m.name, assignmentIds: m.items.map((i) => i.assignment.id) }));
-        const out: Outcome = await ctx.pack.run({ action: ROUND_ACTION, args: { classId, isoWeek: week, weekday: r.weekday, entries }, requester: { kind: "scheduler" }, reason: `homework nudges ${classId} ${week}` });
-        if (out.status === "awaiting_confirmation" || out.status === "done" || out.status === "duplicate") ledger.finish(key, "done", out.status);
-        else {
-          ledger.finish(key, "failed", out.messageEn ?? out.status);
-          ctx.log.warn({ key, status: out.status, message: out.messageEn }, "nudge round was not started");
-        }
-      } catch (err) {
-        ledger.finish(key, "failed", msgOf(err));
-        throw err;
-      }
-    }
-  }
-}
-
-/**
- * Once a minute: each class's nudge rounds (Tuesday and Thursday 19:00, Saturday 17:00 by default). Each round is claimed
- * in the ledger first, so it runs once whatever the restarts, and one whose window closed is skipped, never run late.
- */
-export async function tick(ctx: Ctx): Promise<void> {
-  const mode = modeOf(ctx);
-  if (mode === "off") return;
-  const now = ctx.clock.now();
-  try {
-    releaseHeld(ctx, now);
-  } catch (err) {
-    ctx.log.error({ err: msgOf(err) }, "held nudges were not released");
-  }
-  for (const cls of ctx.pack.classes.list({ status: "active" })) {
-    try {
-      await roundStep(ctx, cls.id, ctx.settings.get<NudgesSettings>(cls.id), now, mode);
-    } catch (err) {
-      ctx.log.error({ classId: cls.id, err: msgOf(err) }, "nudge round failed");
-    }
-  }
 }
 
 /** The day (yyyy-mm-dd) a class reminder counts in: the day it goes. */
