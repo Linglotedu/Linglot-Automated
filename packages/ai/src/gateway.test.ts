@@ -230,14 +230,26 @@ describe("extract and classify", () => {
     expect(rows()).toHaveLength(2);
   });
 
-  it("throws AiSchemaError after the retry also fails, without quoting the reply", async () => {
+  it("throws AiSchemaError after both retries also fail, without quoting the reply", async () => {
     routes.good = () => chat("not json at all");
     useProviders([P("good")]);
     const err = await gateway().extract(schema, { text: "x" }, OPTS).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(AiSchemaError);
     expect((err as AiSchemaError).detail).toBe("reply was not valid JSON");
     expect((err as AiSchemaError).message).not.toContain("not json at all");
-    expect(callsOf("good")).toHaveLength(2);
+    expect(callsOf("good")).toHaveLength(3);
+  });
+
+  it("asks a cut-off answer again from the start with more room, and wants strict JSON from the provider that can promise it", async () => {
+    settings.setOverride("ai", "providers", [P("generativelanguage", { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" })], "test", "test");
+    const bodies: Record<string, unknown>[] = [];
+    routes.generativelanguage = (req) => {
+      bodies.push(req.json);
+      return bodies.length === 1 ? json({ choices: [{ finish_reason: "length", message: { content: '{"name":"M' } }] }) : chat('{"name":"Mai","age":9}');
+    };
+    expect(await gateway().extract(schema, { text: "x" }, OPTS)).toEqual({ name: "Mai", age: 9 });
+    expect(bodies.map((b) => [(b.messages as unknown[]).length, b.response_format])).toEqual([[2, { type: "json_object" }], [2, { type: "json_object" }]]);
+    expect(Number(bodies[1]?.max_tokens)).toBe(Number(bodies[0]?.max_tokens) * 2);
   });
 
   it("classify returns the choice and confidence, and rejects options outside the list", async () => {

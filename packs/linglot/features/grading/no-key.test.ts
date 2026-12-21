@@ -193,6 +193,18 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(countOf(m, isSolve)).toBe(1);
   }, 60_000);
 
+  it("marks a page sent twice once", async () => {
+    const m = await start(["B", "goed", "True", "saw", "x"]);
+    m.t.ai.reply(hears(/cham bai nay/), calls("grading.here"));
+    await pdf(m, STAFF_GROUP, GV);
+    m.t.channel.addMedia("lan-hai", samplePdf(2), "application/pdf");
+    await m.t.say(STAFF_GROUP, GV, "", { attachments: [{ kind: "file", name: "lan-hai.pdf", refId: "lan-hai" }] });
+    await m.t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé");
+    await m.t.flush();
+    expect(m.t.ai.calls.find((c) => isHereRead(c.input))?.input.images).toHaveLength(2); // two pages, not four
+    expect(sentTo(m.t, STAFF_GROUP).at(-1)?.text).toContain("đúng 3/4 câu");
+  }, 60_000);
+
   it("turns a page lying on its side and reads it again, so that the marks stand upright on it", async () => {
     const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
     w = m;

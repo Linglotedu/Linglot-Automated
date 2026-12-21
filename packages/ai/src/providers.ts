@@ -14,8 +14,10 @@ export class ProviderError extends Error {
 
 export type Image = { mime: string; base64: string };
 export type Turn = { role: "user" | "assistant"; text: string; images?: Image[] };
-export type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number };
-export type Completion = { text: string; inputTokens?: number; outputTokens?: number };
+/** `json`: only a JSON object is wanted; a provider that can promise that is asked to. */
+export type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean };
+/** `cut`: the answer stopped because it ran out of room, not because it was finished. */
+export type Completion = { text: string; cut?: boolean; inputTokens?: number; outputTokens?: number };
 
 type Obj = Record<string, unknown>;
 
@@ -79,6 +81,7 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     const blocks = Array.isArray(data.content) ? (data.content as Obj[]) : [];
     const usage = (data.usage ?? {}) as Obj;
     return {
+      ...(data.stop_reason === "max_tokens" ? { cut: true } : {}),
       text: blocks.filter((b) => b.type === "text").map((b) => typeof b.text === "string" ? b.text : "").join(""),
       ...(num(usage.input_tokens) !== undefined ? { inputTokens: num(usage.input_tokens)! } : {}),
       ...(num(usage.output_tokens) !== undefined ? { outputTokens: num(usage.output_tokens)! } : {}),
@@ -92,6 +95,7 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
       messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) }))],
       max_tokens: s.maxTokens,
       temperature: s.temperature,
+      ...(s.json === true && new URL(p.baseUrl).hostname === "generativelanguage.googleapis.com" ? { response_format: { type: "json_object" } } : {}),
       ...p.extra,
     },
   }, s.timeoutMs);
@@ -99,6 +103,7 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
   const content = ((choice.message ?? {}) as Obj).content;
   const usage = (data.usage ?? {}) as Obj;
   return {
+    ...(choice.finish_reason === "length" ? { cut: true } : {}),
     text: typeof content === "string" ? content : "",
     ...(num(usage.prompt_tokens) !== undefined ? { inputTokens: num(usage.prompt_tokens)! } : {}),
     ...(num(usage.completion_tokens) !== undefined ? { outputTokens: num(usage.completion_tokens)! } : {}),

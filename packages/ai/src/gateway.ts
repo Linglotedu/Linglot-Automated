@@ -172,7 +172,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   };
 
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
-  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }): Promise<string> {
+  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }, json?: { room: number; onCut: () => void }): Promise<string> {
     const s = cfg();
     assertBudget(s, o);
     const candidates = providersForTier(s.providers, tier);
@@ -191,7 +191,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const row = { at: deps.clock.now(), feature: o.feature, tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
       const correlationId = currentCorrelationId();
       try {
-        const r = await complete(p, key, system, turns, { ...s, maxTokens: Math.max(s.maxTokens, o.maxTokens ?? 0), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
+        const r = await complete(p, key, system, turns, { ...s, ...(json ? { json: true } : {}), maxTokens: Math.max(s.maxTokens, o.maxTokens ?? 0) * (json?.room ?? 1), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
         const text = r.text.trim();
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil(text.length / 4);
@@ -207,6 +207,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
         breaker.recordSuccess(p.name);
         ledger.record({ ...row, inputTokens, outputTokens, costUsd, ok: true, ...(correlationId ? { correlationId } : {}) });
         await warnSafely(s, o.feature);
+        if (r.cut === true) json?.onCut();
         return text;
       } catch (e) {
         const msg = describe(e);
@@ -233,20 +234,27 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   async function structured<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts, hint: string): Promise<T> {
     const { prompt, system, turns, tier } = await prepare(input, o, [hint]);
     let lastError = "";
-    let retryHint = "";
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const reply = await run(system, turns, o, tier, prompt);
+    let room = 1;
+    let asked = turns;
+    // The second try is told what was wrong; the third starts afresh, since a broken answer can lead the next one astray.
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      let cut = false;
+      const reply = await run(system, asked, o, tier, prompt, { room, onCut: () => (cut = true) });
+      let hint: string;
       try {
         const parsed = schema.safeParse(parseJson(reply));
         if (parsed.success) return parsed.data;
         lastError = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`).join("; ");
-        retryHint = lastError;
+        hint = lastError;
       } catch (e) {
         // The parser's own message can quote the reply, so it goes only into the retry prompt.
-        lastError = "reply was not valid JSON";
-        retryHint = `not valid JSON (${describe(e)})`;
+        lastError = cut ? "the answer was cut off: it ran out of room" : "reply was not valid JSON";
+        hint = `not valid JSON (${describe(e)})`;
       }
-      turns.push({ role: "assistant", text: reply }, { role: "user", text: `Your previous answer was rejected: ${retryHint}. Reply again with the corrected JSON only.` });
+      deps.log.warn({ feature: o.feature, prompt: prompt.id, attempt, cut, chars: reply.length, problem: lastError.slice(0, 200) }, "AI answer not usable");
+      // Cut off: the same question again with twice the room, not the half answer to go on from.
+      if (cut) room *= 2;
+      asked = cut || attempt === 2 ? turns : [...turns, { role: "assistant", text: reply }, { role: "user", text: `Your previous answer was rejected: ${hint}. Reply again with the corrected JSON only.` }];
     }
     throw new AiSchemaError(o.feature, lastError);
   }

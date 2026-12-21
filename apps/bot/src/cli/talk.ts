@@ -133,7 +133,7 @@ export const talk: Command = async (env, { flags, dataDir }) => {
     if ((live && real) || printing) {
       const host = live && real ? env.createHost(real) : undefined;
       const gateway = createAiGateway({
-        db: s.db, clock: tb.clock, settings: s.settings, getSecret: (n) => (host ? host.secrets.get(n) : Promise.resolve("print-prompt")), log: { warn: () => undefined }, events: s.events,
+        db: s.db, clock: tb.clock, settings: s.settings, getSecret: (n) => (host ? host.secrets.get(n) : Promise.resolve("print-prompt")), log: { warn: (o) => env.err(`AI: ${JSON.stringify(o)}`) }, events: s.events,
         promptsRoot: promptsFor(env.assetsRoot, tb.dir), mediaRoot: join(tb.dir, "media"),
         fetchImpl: (...a) => {
           if (printing) return keep(a[1]);

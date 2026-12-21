@@ -7,7 +7,7 @@ import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
 import { formatScore, normalizeLabel, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate } from "../../src/grading/annotate.js";
-import { isPage, pagesOf, turnPage, type Page } from "../../src/media/pages.js";
+import { isPage, pagesOf, samePage, turnPage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, keyOf, msgOf, type Ctx } from "./engine.js";
 import { judged, judgeNew } from "./judge.js";
 import type { GradingSettings } from "./settings.js";
@@ -62,7 +62,10 @@ async function pagesFor(ctx: Ctx, refs: readonly AttachmentRef[]): Promise<{ pag
     const outDir = join(dirname(file.path), "here-pages");
     if (i === 0) for (const dir of [outDir, join(outDir, "annotated")]) await clearOld(dir, ctx.clock.now());
     for (const r of await pagesOf([{ path: file.path, mime: file.mime }], { outDir, maxPdfPages: MAX_PAGES - pages.length })) {
-      if (isPage(r)) pages.push(r);
+      // The same page sent again (the first try went wrong, a photo and its quote) is one page, not two.
+      if (isPage(r)) {
+        if (!pages.some((p) => samePage(p, r))) pages.push(r);
+      }
       else if (r.error.code === "pdf-too-long") problems.push({ vi: `tệp có ${r.error.pages} trang, {{me}} chỉ xem ${r.error.limit} trang đầu`, en: `the file has ${r.error.pages} pages; I looked at the first ${r.error.limit}` });
       else problems.push({ vi: `ảnh hoặc tệp thứ ${i + 1}: ${r.error.vi}`, en: `photo or file ${i + 1}: ${r.error.en}` });
     }
