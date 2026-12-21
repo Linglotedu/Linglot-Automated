@@ -252,6 +252,8 @@ export type PackDef<S = unknown> = {
    * libraries such as the image and PDF ones), so a release or image where they do not load fails its self-test.
    */
   selfTest?: () => Promise<void>;
+  /** Whether the pack can open the centre's files (Google Sheets), and the address to share a file with, for the dashboard. Never the key. */
+  fileAccess?(services: S): Promise<{ state: "missing" | "unreadable" | "failing" | "ok"; email?: string; detail?: string }>;
   /** What the conversation needs to know of the pack (conversation/turn.ts). */
   conversation?: {
     /** Lines in plain Vietnamese about the live state, for the truthful sheet of what works now (which class data is entered…). */

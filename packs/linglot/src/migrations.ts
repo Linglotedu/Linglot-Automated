@@ -678,6 +678,8 @@ CREATE TABLE p_linglot_day_words (
   reason       TEXT NOT NULL DEFAULT '',
   said_by      TEXT NOT NULL,
   said_at      TEXT NOT NULL,
+  -- 1: the day's cell in the file is still to be made to say so; 0: it is left as it is (the feature was switched off).
+  to_file      INTEGER NOT NULL DEFAULT 1,
   PRIMARY KEY (class_id, date)
 );
 `,

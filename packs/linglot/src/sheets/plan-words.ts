@@ -15,6 +15,12 @@ export const spoken = (start: string): string => `${Number(start.slice(0, 2))}h$
 /** The hours of the lessons a cell names; a lesson without an hour is "". */
 const startsIn = (text: string): string[] => readCell(text).lessons.map((l) => l.start ?? "");
 
+/** The cell names lessons at exactly these hours. */
+export const saysHours = (text: string, starts: readonly string[]): boolean => {
+  const now = startsIn(text);
+  return now.length === starts.length && now.every((s, i) => s === starts[i]);
+};
+
 const isLesson = (line: string): boolean => readCell(line).lessons.length > 0;
 const isOff = (line: string): boolean => readCell(line).off;
 
@@ -39,8 +45,8 @@ export function changedDays(days: readonly { date: string; text: string }[], wan
   for (const d of days) {
     const starts = want.get(d.date);
     if (starts === undefined) continue;
+    if (saysHours(d.text, starts)) continue;
     const now = startsIn(d.text);
-    if (now.length === starts.length && now.every((s, i) => s === starts[i])) continue;
     const lines = d.text.split("\n");
     if (now.length === 1 && starts.length === 1) {
       out.set(d.date, lines.map((l) => (isLesson(l) ? withTime(l, starts[0] as string) : l)).join("\n"));
@@ -61,9 +67,8 @@ export function changedDays(days: readonly { date: string; text: string }[], wan
   const work = (t: string): string => readCell(t).work.map((w) => foldVi(w.title)).sort().join("|");
   for (const [date, text] of [...out]) {
     const starts = want.get(date) as readonly string[];
-    const reads = startsIn(text);
     const before = days.find((d) => d.date === date)?.text ?? "";
-    if (reads.length !== starts.length || reads.some((s, i) => s !== starts[i]) || work(text) !== work(before)) out.delete(date);
+    if (!saysHours(text, starts) || work(text) !== work(before)) out.delete(date);
   }
   return out;
 }

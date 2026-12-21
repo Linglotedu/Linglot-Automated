@@ -1,4 +1,4 @@
-import { ModeError, MODE_ORDER, type Mode } from "@linglot/core";
+import { classesAfter, ModeError, MODE_ORDER, pauseAll, startAll, startReach, startState, type Mode, type StartDeps } from "@linglot/core";
 import type { Page, PageCtx } from "../ctx.js";
 import { html, type Safe } from "../html.js";
 import { same, type T } from "../i18n.js";
@@ -42,6 +42,81 @@ ${MODE_ORDER.map((m) => {
 </div></form>`;
 }
 
+// --- the one start switch -----------------------------------------------------------------------------------------------
+
+const startDeps = (ctx: PageCtx): StartDeps => {
+  const { modes, settings, directory, outbox } = ctx.deps.bot.services;
+  return { modes, settings, directory, withdraw: (features) => outbox.cancelFeatures(features, "paused: back to drafts") };
+};
+const titlesOf = (ctx: PageCtx, items: { feature: string }[]): T => {
+  const all = items.map((f) => infoOf(ctx, f.feature).title);
+  return { vi: all.map((x) => x.vi).join(", "), en: all.map((x) => x.en).join(", ") };
+};
+
+function startPanel(ctx: PageCtx): Safe {
+  const { t, p } = ctx;
+  const S = FEATURES.start;
+  const s = startState(startDeps(ctx));
+  const classes = s.classes.join(", ");
+  return html`<section class="card" id="bat-dau" aria-label="${p(S.heading)}">
+<h3>${t(S.heading)}</h3>
+<p>${t(s.running.length === 0 ? S.notYet : s.drafting.length > 0 ? S.partly(titlesOf(ctx, s.drafting)) : S.running(classes))}</p>
+${s.started && classes === "" ? "" : html`<form method="post" action="/tinh-nang/bat-dau">${hiddenCsrf(ctx.csrf)}
+<p><label>${t(S.classesLabel)}<br><input type="text" name="classes" value="" autocomplete="off"></label></p>
+<button type="submit">${t(S.button)}</button></form>`}
+${s.running.length === 0 ? "" : html`<form method="post" action="/tinh-nang/tam-nghi">${hiddenCsrf(ctx.csrf)}<button type="submit" class="secondary">${t(S.pause)}</button></form>`}
+</section>`;
+}
+
+const CLASS_CODE = /^[A-Z]{1,3}\d{0,2}(?:\.?\d{1,2})$/u;
+
+const start: Page = {
+  title: FEATURES.heading,
+  post(ctx) {
+    const { t } = ctx;
+    const S = FEATURES.start;
+    const typed = ctx.form.get("classes") ?? "";
+    const classes = [...new Set(typed.split(/[\s,;]+/u).map((x) => x.trim().toUpperCase()).filter((x) => x !== ""))];
+    const bad = classes.filter((c) => !CLASS_CODE.test(c));
+    if (bad.length > 0) {
+      ctx.flash(S.badClass(bad.join(", ")), true);
+      return { redirect: "/tinh-nang" };
+    }
+    const d = startDeps(ctx);
+    if (ctx.form.get("confirm") === "yes") {
+      startAll(d, classes, { kind: "admin-page" });
+      ctx.log.info({ classes }, "started from the admin page");
+      ctx.flash(S.done);
+      return { redirect: "/tinh-nang" };
+    }
+    const s = startState(d);
+    const after = classesAfter(s, classes);
+    const r = startReach(d.directory, after);
+    return {
+      title: S.confirmTitle,
+      body: html`<h2>${t(S.confirmTitle)}</h2>
+<p>${t(S.who(after.join(", ")))}</p>
+<p>${t(S.what(titlesOf(ctx, [...s.drafting, ...s.running])))}</p>
+<div class="light warn"><span class="mark">⚠</span><div><strong>${t(S.reach(r.main, r.teachers, r.families))}</strong></div></div>
+${s.off.length === 0 ? "" : html`<p>${t(S.leftOff(titlesOf(ctx, s.off)))}</p>`}
+<form method="post" action="/tinh-nang/bat-dau">
+${hiddenCsrf(ctx.csrf)}<input type="hidden" name="classes" value="${classes.join(", ")}"><input type="hidden" name="confirm" value="yes">
+<div class="row"><button type="submit">${t(S.yes)}</button> <a class="button secondary" href="/tinh-nang">${t(COMMON.noGoBack)}</a></div>
+</form>`,
+    };
+  },
+};
+
+const pause: Page = {
+  title: FEATURES.heading,
+  post(ctx) {
+    const { withdrawn } = pauseAll(startDeps(ctx), { kind: "admin-page" });
+    ctx.log.info({ withdrawn }, "paused from the admin page");
+    ctx.flash(FEATURES.start.paused(withdrawn));
+    return { redirect: "/tinh-nang" };
+  },
+};
+
 const list: Page = {
   title: FEATURES.heading,
   get(ctx) {
@@ -50,6 +125,7 @@ const list: Page = {
     return {
       body: html`<h2>${t(FEATURES.heading)}</h2>
 <p>${t(FEATURES.intro)}</p>
+${startPanel(ctx)}
 ${modes.map((f) => {
     const info = infoOf(ctx, f.feature);
     return html`<section class="card" aria-label="${p(info.title)}">
@@ -100,4 +176,4 @@ ${hiddenCsrf(ctx.csrf)}<input type="hidden" name="feature" value="${feature}"><i
   },
 };
 
-export const featuresRoutes: Record<string, Page> = { "/tinh-nang": list, "/tinh-nang/doi-che-do": change };
+export const featuresRoutes: Record<string, Page> = { "/tinh-nang": list, "/tinh-nang/doi-che-do": change, "/tinh-nang/bat-dau": start, "/tinh-nang/tam-nghi": pause };

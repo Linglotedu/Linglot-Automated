@@ -78,7 +78,7 @@ export type PlannedLesson = { start: string; n?: number };
  * What was said in the chat about a day's lessons (`says`). `texts`: what the day's cell in the class's file may say without the
  * word being out of date; empty while the week is in no file. `by`: a Zalo id, or "file" when a person's later cell counts.
  */
-export type DayWord = { date: string; lessons: PlannedLesson[]; texts: string[]; reason: string; by: string };
+export type DayWord = { date: string; lessons: PlannedLesson[]; texts: string[]; reason: string; by: string; /** The cell in the file is not to be corrected any more. */ keepFile?: true };
 
 /** A lesson ends 1 h 45 after it starts (BS-1 §14) when no timetable says otherwise. */
 const DEFAULT_LESSON_MIN = 105;
@@ -273,7 +273,7 @@ export class SessionCalendar {
     for (const l of w.lessons) parseHm(l.start);
     this.db
       .prepare(
-        "INSERT INTO p_linglot_day_words (class_id, date, lessons_json, texts_json, reason, said_by, said_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (class_id, date) DO UPDATE SET lessons_json = excluded.lessons_json, texts_json = excluded.texts_json, reason = excluded.reason, said_by = excluded.said_by, said_at = excluded.said_at",
+        "INSERT INTO p_linglot_day_words (class_id, date, lessons_json, texts_json, reason, said_by, said_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (class_id, date) DO UPDATE SET lessons_json = excluded.lessons_json, texts_json = excluded.texts_json, reason = excluded.reason, said_by = excluded.said_by, said_at = excluded.said_at, to_file = 1",
       )
       .run(classId, w.date, JSON.stringify(w.lessons), JSON.stringify(w.texts), w.reason, w.by, this.clock.now().toISOString());
     return this.generate(classId, w.date, 1);
@@ -281,10 +281,15 @@ export class SessionCalendar {
 
   /** What was said about the days from `from` on, in order. */
   words(classId: string, from: string): DayWord[] {
-    const rows = this.db.prepare("SELECT date, lessons_json, texts_json, reason, said_by FROM p_linglot_day_words WHERE class_id = ? AND date >= ? ORDER BY date").all(classId, from) as {
-      date: string; lessons_json: string; texts_json: string; reason: string; said_by: string;
+    const rows = this.db.prepare("SELECT date, lessons_json, texts_json, reason, said_by, to_file FROM p_linglot_day_words WHERE class_id = ? AND date >= ? ORDER BY date").all(classId, from) as {
+      date: string; lessons_json: string; texts_json: string; reason: string; said_by: string; to_file: number;
     }[];
-    return rows.map((r) => ({ date: r.date, lessons: JSON.parse(r.lessons_json) as PlannedLesson[], texts: JSON.parse(r.texts_json) as string[], reason: r.reason, by: r.said_by }));
+    return rows.map((r) => ({ date: r.date, lessons: JSON.parse(r.lessons_json) as PlannedLesson[], texts: JSON.parse(r.texts_json) as string[], reason: r.reason, by: r.said_by, ...(r.to_file === 0 ? { keepFile: true as const } : {}) }));
+  }
+
+  /** The file is left as it is for everything said so far: what was said still counts, its cells are not corrected later. */
+  keepFile(classId: string): void {
+    this.db.prepare("UPDATE p_linglot_day_words SET to_file = 0 WHERE class_id = ? AND to_file = 1").run(classId);
   }
 
   /** The day's cell may say these too without the word being out of date (what Vinh writes there himself). */

@@ -843,7 +843,7 @@ export async function readWithAi(ctx: Ctx, text: string, op?: Op): Promise<{ ok:
 
 /**
  * Keeps what was said about these days, so it counts over the plan in the class's file, and corrects the plan himself where he can
- * write. `lessons(date)`: how the day goes from now on. Returns what to say about the file: nothing when it needed no change.
+ * write. `lessons(date)`: how the day goes from now on. Returns what to say about the file: that it was corrected, or not yet; nothing when it needed no change.
  */
 export async function sayDays(ctx: Ctx, actx: ActionCtx, classId: string, dates: string[], lessons: (date: string) => { start: string; n?: number }[], reason: (date: string) => string = () => ""): Promise<Bi[]> {
   if (dates.length === 0) return [];
@@ -854,11 +854,12 @@ export async function sayDays(ctx: Ctx, actx: ActionCtx, classId: string, dates:
     ctx.pack.calendar.says(classId, { date, lessons: lessons(date), texts: text === undefined ? [] : [text], reason: reason(date), by });
   }
   const done = await correctPlan(ctx, classId);
-  if (done.days.length === 0) return [];
+  const later: Bi[] = done.waiting.length > 0 || done.unread === true ? [{ vi: "{{Me}} nhớ lịch mới rồi, còn file lớp thì {{me}} chưa sửa.", en: "I keep to the new timetable; the class's file is not changed yet." }] : [];
+  if (done.days.length === 0) return later;
   const days = (list: string[]): Bi => ({ vi: list.map((d) => dateText(d).vi).join(", "), en: list.map((d) => dateText(d).en).join(", ") });
   const all = days(done.days);
   if (done.person.length > 0) await tellOwners(ctx, actx, classId, days(done.person), done.tab);
-  return [{ vi: `{{Me}} sửa luôn ô ${all.vi} trong tab ${done.tab} của file lớp rồi ạ.`, en: `I corrected ${all.en} in the tab ${done.tab} of the class's file too.` }];
+  return [{ vi: `{{Me}} sửa luôn ô ${all.vi} trong tab ${done.tab} của file lớp rồi ạ.`, en: `I corrected ${all.en} in the tab ${done.tab} of the class's file too.` }, ...later];
 }
 
 /** The teachers typed that cell: they hear who changed the lesson, unless it was said in their own group. */

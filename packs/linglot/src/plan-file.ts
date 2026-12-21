@@ -3,7 +3,7 @@ import { vnDay } from "./domain/calendar.js";
 import type { LinglotServices } from "./services.js";
 import { a1Of } from "./sheets/client.js";
 import { parsePlanTab, type PlanDay } from "./sheets/plan-tab.js";
-import { changedDays, offLine } from "./sheets/plan-words.js";
+import { changedDays, offLine, saysHours } from "./sheets/plan-words.js";
 
 /*
  * A change to the timetable said in the chat always counts, also when the week is in the class's file; Vinh then corrects the
@@ -56,22 +56,32 @@ export async function planTexts(ctx: Ctx, classId: string): Promise<Map<string, 
   }
 }
 
-/** `days`: whose cells were corrected (or will be, once Google answers); `person`: those a person had typed. */
-export type Corrected = { days: string[]; person: string[]; tab: string };
+/**
+ * `days`: whose cells were corrected; `person`: those of them a person had typed; `waiting`: whose cells still say something else
+ * (he only drafts now, Google did not answer, or the cell cannot be written). `unread`: the file could not be read.
+ */
+export type Corrected = { days: string[]; person: string[]; waiting: string[]; unread?: true; tab: string };
 
 /**
  * Corrects the cells whose lessons are not what was said in the chat: only the lesson lines of those very days, and only while
- * the cell still says what it said then. A cell a person changed since is theirs. Never throws.
+ * the cell still says what it said then. A cell a person changed since is theirs. While he only drafts (not started for this
+ * class, or paused) nothing is written: what was said counts meanwhile, and the next reading after the start corrects the file, if
+ * it still holds. Switched off, the file is left as it is for good. Never throws.
  */
 export async function correctPlan(ctx: Ctx, classId: string, given?: Tabs): Promise<Corrected> {
-  const out: Corrected = { days: [], person: [], tab: "KẾ HOẠCH" };
-  const words = ctx.pack.calendar.words(classId, vnDay(ctx.clock.now())).filter((w) => w.by !== "file");
+  const out: Corrected = { days: [], person: [], waiting: [], tab: "KẾ HOẠCH" };
+  const mode = ctx.pack.modeOf(WRITER, classId);
+  if (mode === "off") {
+    ctx.pack.calendar.keepFile(classId);
+    return out;
+  }
+  const words = ctx.pack.calendar.words(classId, vnDay(ctx.clock.now())).filter((w) => w.by !== "file" && w.keepFile !== true);
   if (words.length === 0) return out;
   let tabs: Tabs | undefined = given;
   try {
     tabs ??= await readBoth(ctx, classId);
   } catch {
-    return out;
+    return { ...out, unread: true };
   }
   if (!tabs) return out;
   const placed = daysIn(ctx, classId, tabs);
@@ -84,6 +94,8 @@ export async function correctPlan(ctx: Ctx, classId: string, given?: Tabs): Prom
     new Map(mine.map((w) => [w.date, w.lessons.map((l) => l.start)])),
     new Map(mine.filter((w) => w.lessons.length === 0).map((w) => [w.date, offLine(w.reason)])),
   );
+  out.waiting = mine.filter((w) => !saysHours(placed.get(w.date)?.day.text ?? "", w.lessons.map((l) => l.start))).map((w) => w.date);
+  if (mode === "shadow") return out;
   for (const own of [false, true]) {
     const here = [...texts].flatMap(([date, text]) => {
       const p = placed.get(date) as Placed;
@@ -95,12 +107,15 @@ export async function correctPlan(ctx: Ctx, classId: string, given?: Tabs): Prom
     for (const h of here) ctx.pack.calendar.acceptText(classId, h.date, [h.p.day.text, h.text]);
     const typed = here.filter((h) => h.raw !== "" && !ctx.pack.sheets.isOwn(classId, h.p.title, h.a1, h.raw)).map((h) => h.date);
     const done = await ctx.pack.sheets.writeCells(classId, first.p.title, here.map((h) => ({ a1: h.a1, value: h.text })), {
-      feature: WRITER, mode: "auto", label: `lịch ${here.map((h) => h.date).join(",")}`, told: Object.fromEntries(here.map((h) => [h.a1, h.raw])),
+      feature: WRITER, mode, label: `lịch ${here.map((h) => h.date).join(",")}`, told: Object.fromEntries(here.map((h) => [h.a1, h.raw])),
     });
-    if (done.state !== "done" && done.state !== "queued") continue;
+    if (done.state !== "done") continue;
+    const kept = new Set((done.personChanged ?? []).map((c) => c.cell));
     out.tab = first.p.title;
-    out.days.push(...here.map((h) => h.date));
-    out.person.push(...typed);
+    const written = here.filter((h) => !kept.has(h.a1)).map((h) => h.date);
+    out.days.push(...written);
+    out.person.push(...typed.filter((d) => written.includes(d)));
+    out.waiting = out.waiting.filter((d) => !written.includes(d));
   }
   return out;
 }

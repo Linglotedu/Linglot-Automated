@@ -41,6 +41,8 @@ export type AdminDeps = {
   doctor(): Promise<DoctorLine[]>;
   /** Title and plain description of a feature for the Tính năng page; unknown features show their id. */
   featureInfo?(id: string): { title: { vi: string; en: string }; description?: { vi: string; en: string } } | undefined;
+  /** Whether the class files on Google Sheets can be opened, and the address to share them with (never the key). */
+  fileAccess?(): Promise<{ state: "missing" | "unreadable" | "failing" | "ok"; email?: string; detail?: string }>;
   /**
    * What the pack's name rules read a group name as ("main", "private", "one_to_one", ...). The group pickers use it
    * for groups the directory does not know yet (before the first group sync), so a family group is never offered.

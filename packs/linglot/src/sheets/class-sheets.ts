@@ -221,7 +221,7 @@ export class ClassSheets {
    * changed; a person's cell is kept and reported in `personChanged`. `label` names the write in the retry queue: a later write
    * with the same label replaces one still waiting (default: the first address). `told`: the cells of a lesson the management or the
    * class's teacher just told him to change, with their present text: these are written over, whoever typed them, unless they say
-   * something else by then; and in every mode, since it is no message.
+   * something else by then. It needs no approval; the feature's mode holds as for any write.
    */
   writeCells(classId: string, tab: string, cells: SheetCell[], o: { feature: string; mode: Mode; label?: string; told?: Record<string, string> }): Promise<WriteOutcome> {
     return this.submit(classId, tab, o.label ?? cells[0]?.a1 ?? "", { kind: "cells", tab, cells, ...(o.told ? { told: o.told } : {}) }, o);
@@ -267,8 +267,7 @@ export class ClassSheets {
         const row = this.o.db.prepare("SELECT payload_json FROM p_linglot_sheet_writes WHERE id = ?").get(w.id) as { payload_json: string };
         const payload = JSON.parse(row.payload_json) as Payload;
         // The mode switch is how an operator stops the bot touching sheets: it holds for writes already queued too.
-        const told = payload.kind === "cells" && payload.told !== undefined;
-        const mode = told ? "auto" : this.o.modeOf(w.feature, w.classId);
+        const mode = this.o.modeOf(w.feature, w.classId);
         if (mode === "off") {
           this.store(w.classId, w.sheetId, w.tab, w.header, payload, w.feature, "skipped", { attempted: false, error: `The feature ${w.feature} was switched off, so the queued write was dropped.` });
         } else if (mode === "shadow") {
@@ -288,7 +287,7 @@ export class ClassSheets {
     const sheetId = this.o.classes.get(classId)?.sheetId;
     if (sheetId === undefined || sheetId === "") return skipped(`Lớp ${classId} chưa có liên kết bảng tính, nên bot chưa ghi được.`, `Class ${classId} has no spreadsheet link yet, so the bot cannot write to it.`);
     // A class he has not started with is only drafted, like its messages.
-    const held = !(payload.kind === "cells" && payload.told !== undefined) && this.o.modeOf(o.feature, classId) === "shadow";
+    const held = this.o.modeOf(o.feature, classId) === "shadow";
     if (o.mode === "shadow" || held) {
       this.store(classId, sheetId, tab, header, payload, o.feature, "draft", { attempted: false });
       return { state: "draft" };
