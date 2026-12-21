@@ -1,0 +1,10 @@
+{
+  "teacher": "Cô Lan",
+  "addr": { "vi": "cô", "en": "you" },
+  "Addr": { "vi": "Cô", "en": "you" },
+  "classId": "B1.9",
+  "week": "21/12",
+  "names": "Phạm Minh An",
+  "them": { "vi": "bạn ấy", "en": "them" },
+  "each": { "vi": "bạn ấy", "en": "them" }
+}

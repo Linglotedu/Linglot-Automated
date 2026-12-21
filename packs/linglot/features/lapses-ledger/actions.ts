@@ -20,6 +20,8 @@ import {
   PERIODS,
   rankPeople,
   recordList,
+  weekMessage,
+  weekRange,
   type Ctx,
 } from "./engine.js";
 import type { LapsesLedgerSettings } from "./settings.js";
@@ -125,6 +127,42 @@ export const listAction = staffTool(defineAction({
     const more: Bi = left > 0 ? { vi: `Còn ${left} việc nữa chưa hiện; hỏi theo người hoặc theo loại để xem.`, en: `${left} more not shown; ask by person or by type to see them.` } : { vi: "", en: "" };
     const hint: Bi = { vi: "Việc nào đúng, việc nào bỏ thì {{you}} nói số giúp {{me}} nhé. {{Me}} chỉ ghi sự việc, không tính tiền.", en: "Tell me by number which ones stand and which to drop. I only record what happened, never an amount." };
     return biMessage(ctx.templates.both("list", { head, lines, more, hint }));
+  },
+}));
+
+// --- lapses.week ------------------------------------------------------------------------------------------------------------
+
+const weekArgs = z.object({ when: z.string().max(60).optional(), nonce });
+type WeekArgs = z.infer<typeof weekArgs>;
+
+export const weekAction = staffTool(defineAction({
+  id: "lapses.week",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Tóm tắt ngắn một tuần: mỗi giáo viên mấy việc chưa làm đúng quy chế ({{me}} đã ghi: link Zoom muộn, báo cáo muộn hoặc thiếu, chưa chấm bài, chưa chấm tay theo lượt…), không liệt kê từng việc và không bao giờ tính tiền. Chỉ đọc, chỉ ban quản lý. when: tuần nào: để trống là tuần trước, “tuần này”, hoặc một ngày trong tuần đó như “7/12”. Muốn xem từng việc thì dùng lapses.list.",
+    en: "A short summary of one week: how many items each teacher has that were not done as the rules require (as I recorded them: Zoom link late, report late or missing, work not marked, hand-marked turn missed…), not each item, and never an amount of money. Read-only, management only. when: which week: empty is last week, “this week”, or a day in that week such as “7/12”. For each item use lapses.list.",
+  },
+  examples: [
+    { vi: "Tuần trước ai trễ gì?", en: "who was late with what last week?" },
+    { vi: "tổng kết việc trễ tuần 7/12", en: "lapse summary for the week of 7/12" },
+  ],
+  readOnly: true,
+  verbatim: ["when"],
+  reach: "system",
+  args: weekArgs,
+  permission: [...BQL_ONLY],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  async run(actx, a: WeekArgs): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const range = weekRange(ctx.clock.now(), a.when);
+    if (range === undefined) {
+      return notDone({ vi: `{{Me}} chưa hiểu “${a.when ?? ""}” là tuần nào ạ. {{You}} nói “tuần trước”, “tuần này” hoặc một ngày trong tuần đó giúp {{me}} nhé.`, en: `I did not understand which week “${a.when ?? ""}” is. Say “last week”, “this week” or a day in that week.` }, { why: "chưa rõ là tuần nào", need: "tuần nào", keep: false });
+    }
+    const b = await weekMessage(ctx, range);
+    const trial = actx.mode === "shadow" ? TRIAL : { vi: "", en: "" };
+    if (b === undefined) return biMessage({ vi: `${trial.vi}Tuần ${range.label.vi} không có việc nào chưa làm đúng quy chế ạ.`, en: `${trial.en}No lapse was recorded for the week ${range.label.en}.` });
+    return biMessage({ vi: `${trial.vi}${b.vi}`, en: `${trial.en}${b.en}` });
   },
 }));
 
@@ -352,4 +390,4 @@ export const dismissAction = staffTool(defineAction({
   },
 }));
 
-export const lapsesLedgerActions: AnyActionDef[] = [listAction, confirmAction, dismissAction, decideApplyAction];
+export const lapsesLedgerActions: AnyActionDef[] = [listAction, weekAction, confirmAction, dismissAction, decideApplyAction];

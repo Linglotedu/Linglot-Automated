@@ -1,0 +1,1 @@
+{{teacher}}, a change for {{classId}} this week ({{week}}): could {{addr}} mark the Workbook of {{names}} by hand, instead of the one I named before? I will not mark {{them}}. When done, send the marked pages to the private group of {{each}}, or enter the score and I will note it.

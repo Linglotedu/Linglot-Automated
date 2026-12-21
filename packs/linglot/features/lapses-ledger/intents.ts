@@ -57,6 +57,21 @@ const reasonOf = (m: RegExpMatchArray, original: string, group: number): string 
 
 export const lapsesLedgerIntents: RuleIntent[] = [
   {
+    // "Tổng kết việc trễ tuần trước", "tóm tắt lỗi tuần 7/12", "lapse summary last week".
+    action: "lapses.week",
+    feature: FEATURE_ID,
+    patterns: [
+      new RegExp(String.raw`^\s*(?:tong ket|tom tat)\s+(?:cac\s+)?(?:loi|viec tre|vi pham|viec chua lam dung quy che)(?:\s+(?:cua\s+)?(?:tuan\s+)?(?<when>tuan truoc|tuan nay|tuan qua|\d{1,2}\s*[/.]\s*\d{1,2}))?${END}`),
+      new RegExp(String.raw`^\s*lapses?\s+summary(?:\s+(?:for\s+)?(?<when>last week|this week))?${END}`),
+    ],
+    args: (m) => ({ ...(m.groups?.when !== undefined ? { when: m.groups.when } : {}), nonce: randomUUID() }),
+    label: { vi: "Tóm tắt việc chưa làm đúng quy chế của một tuần", en: "Lapse summary of a week" },
+    example: { vi: "tổng kết việc trễ tuần trước", en: "lapse summary last week" },
+    triggers: ["tong ket viec tre", "lapse summary"],
+    guess: () => ({ nonce: randomUUID() }),
+    command: (a) => ({ vi: `tổng kết việc trễ${a.when !== undefined ? ` ${str(a.when)}` : " tuần trước"}`, en: `lapse summary${a.when !== undefined ? ` ${str(a.when)}` : " last week"}` }),
+  },
+  {
     // "Tháng này GV nào trễ báo cáo nhiều?", "danh sách lỗi tháng 11", "việc trễ link Zoom tuần này".
     action: "lapses.list",
     feature: FEATURE_ID,

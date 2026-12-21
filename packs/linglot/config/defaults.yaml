@@ -272,6 +272,19 @@ class-insight:
   _source:
     progress: "Điều 7.1, Điều 12.2: phát hiện lớp, HS không làm bài để báo GV, BQL; kịch bản §6: lớp dưới 70 % bài đã nộp là đang chậm; 3 ngày như cửa sổ nhắc bài (Thiết kế §4.3)"
 
+hand-marked:
+  perWeek: 1
+  weekday: 1
+  at: "08:00"
+  until: "12:00"
+  newDays: 14
+  lapse: true
+  _source:
+    perWeek: "Điều 7.4: mỗi tuần ít nhất 01 HS, luân phiên qua các tuần"
+    weekday: "Điều 7.4: báo đầu tuần, sáng thứ 2"
+    newDays: "Điều 7.5: kèm sát HS mới ít nhất 2 tuần đầu, nên HS mới được chọn trước"
+    lapse: "Chương VI: tuần khóa mà chưa chấm tay thì ghi một việc cho ban quản lý (không bao giờ ghi số tiền)"
+
 risk-flags:
   window: 4
   absent: { lastSessions: 4, min: 3, countExcused: true }
@@ -316,8 +329,10 @@ make-up:
     backEveryDays: "BS-1 §14: em báo ốm thì thôi nhắc bài đến khi giáo viên báo em đi học lại; 7 ngày hỏi một lần"
 
 lapses-ledger:
+  weekly: { weekday: 1, at: "08:30", until: "12:00" }
   maxItems: 30
   _source:
+    weekly: "Chương VI (Điều 19, 20, 21, 22): sáng thứ 2 một tin ngắn cho nhóm điều hành, mỗi giáo viên mấy việc tuần trước; tuần không có việc thì không gửi"
     maxItems: "Giới hạn một danh sách; câu trả lời nói còn bao nhiêu việc nữa"
 
 knowledge-notes:

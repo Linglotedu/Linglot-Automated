@@ -5,7 +5,7 @@ import { createLinglotPack } from "../../src/index.js";
 import { lapsesLedgerMigrations } from "./migrations.js";
 
 /**
- * Lapses ledger: no list goes out by itself; BQL's "tháng này GV nào trễ báo cáo nhiều" ranks by report-late facts and a GV asking
+ * Lapses ledger: on Monday at 08:30 one short message to the control group counts last week's facts per teacher, once, and any week can be asked for; BQL's "tháng này GV nào trễ báo cáo nhiều" ranks by report-late facts and a GV asking
  * gets none of it; "xác nhận 1, 3; bỏ 2 vì mất điện" makes three decisions after one read-back. Invented names and ids.
  */
 
@@ -46,15 +46,71 @@ function fact(t: TestBot, id: string, o: { person: string; rule: string; subject
 const REPORT = "Điều 22: Gửi báo cáo buổi học muộn";
 const ZOOM = "Điều 22: Gửi link Zoom muộn";
 
-describe("lapses-ledger: no list by itself", () => {
-  it("Monday morning passes without a message; the facts wait for the management to ask", async () => {
-    const t = await start(vnDate(2026, 12, 21, 8, 58));
-    fact(t, "f-report", { person: GV, rule: REPORT, subject: "s-1", at: vnDate(2026, 12, 17, 22, 0) });
+const SUMMARY_HEAD = "việc giáo viên chưa làm đúng quy chế";
+type PackOf = { pack: { people: { setName(id: string, name: string, title: string | undefined, by: string): void }; lapseDecisions: { decide(id: string, d: string, by: string, why: string): void } } };
+const packOf = (t: TestBot): PackOf["pack"] => (t.bot.services.plugins.ctxOf(FEATURE) as unknown as PackOf).pack;
+const named = (t: TestBot): void => {
+  packOf(t).people.setName(GV, "Lan", "cô", "test");
+  packOf(t).people.setName(GV2, "Nam", "thầy", "test");
+};
+
+describe("lapses-ledger: the Monday message", () => {
+  it("one short message at 08:30 with last week's count per teacher, once even across a restart; shadow, dismissed and other weeks left out", async () => {
+    const t = await start(vnDate(2026, 12, 21, 8, 20));
+    named(t);
+    fact(t, "f-r1", { person: GV, rule: REPORT, subject: "s-1", at: vnDate(2026, 12, 17, 22, 0) });
+    fact(t, "f-r2", { person: GV, rule: REPORT, subject: "s-2", at: vnDate(2026, 12, 15, 22, 0) });
+    fact(t, "f-z", { person: GV, rule: ZOOM, subject: "s-3", at: vnDate(2026, 12, 18, 19, 50), covered: true });
+    fact(t, "f-n", { person: GV2, rule: REPORT, subject: "s-4", at: vnDate(2026, 12, 16, 22, 0) });
+    fact(t, "f-shadow", { person: GV2, rule: REPORT, subject: "s-5", at: vnDate(2026, 12, 19, 22, 0), shadow: true });
+    fact(t, "f-dismissed", { person: GV2, rule: ZOOM, subject: "s-6", at: vnDate(2026, 12, 19, 19, 50) });
+    fact(t, "f-older", { person: GV2, rule: REPORT, subject: "s-7", at: vnDate(2026, 12, 10, 22, 0) });
+    fact(t, "f-this-week", { person: GV2, rule: REPORT, subject: "s-8", at: vnDate(2026, 12, 21, 7, 0) });
+    packOf(t).lapseDecisions.decide("f-dismissed", "dismissed", BQL, "mất điện");
+    await until(t, 21, 8, 29);
+    expect(textsTo(t, CONTROL).filter((x) => x.includes(SUMMARY_HEAD))).toEqual([]);
+    await until(t, 21, 8, 31);
+    await t.restart();
+    await until(t, 21, 9, 30);
+    const sent = textsTo(t, CONTROL).filter((x) => x.includes(SUMMARY_HEAD));
+    expect(sent).toHaveLength(1);
+    const text = sent[0] as string;
+    expect(text).toContain("14/12 đến 20/12");
+    expect(text).toContain("4 việc");
+    expect(text).toMatch(/- Cô Lan: báo cáo muộn 2, link Zoom muộn 1\n- Thầy Nam: báo cáo muộn 1/u);
+    expect(text).not.toMatch(/đồng|VND|tiền phạt/u);
+  }, 120_000);
+
+  it("nothing on a week with no facts, and nothing when the bot was off for the whole window", async () => {
+    const t = await start(vnDate(2026, 12, 21, 8, 20));
+    fact(t, "f-this-week", { person: GV, rule: REPORT, subject: "s-8", at: vnDate(2026, 12, 21, 7, 0) });
     await until(t, 21, 13, 30);
-    expect(textsTo(t, CONTROL).filter((x) => x.includes("quy chế"))).toEqual([]);
-    await t.say(CONTROL, BQL, "danh sách lỗi tháng này");
+    expect(textsTo(t, CONTROL).filter((x) => x.includes(SUMMARY_HEAD))).toEqual([]);
+    await tb?.close();
+    const late = await start(vnDate(2026, 12, 22, 12, 30));
+    fact(late, "f-r", { person: GV, rule: REPORT, subject: "s-1", at: vnDate(2026, 12, 17, 22, 0) });
+    await until(late, 22, 14, 0);
+    expect(textsTo(late, CONTROL).filter((x) => x.includes(SUMMARY_HEAD))).toEqual([]);
+  }, 120_000);
+
+  it("the management can ask for any week; a teacher cannot", async () => {
+    const t = await start(vnDate(2026, 12, 23, 12, 0));
+    named(t);
+    fact(t, "f-a", { person: GV, rule: REPORT, subject: "s-1", at: vnDate(2026, 12, 17, 22, 0) });
+    fact(t, "f-b", { person: GV2, rule: ZOOM, subject: "s-2", at: vnDate(2026, 12, 9, 19, 50) });
+    fact(t, "f-c", { person: GV2, rule: REPORT, subject: "s-3", at: vnDate(2026, 12, 22, 22, 0) });
+    const ask = async (text: string): Promise<string> => {
+      await t.say(CONTROL, BQL, text);
+      await t.flush();
+      return textsTo(t, CONTROL).at(-1) ?? "";
+    };
+    expect(await ask("tổng kết việc trễ tuần trước")).toMatch(/14\/12 đến 20\/12[\s\S]*- Cô Lan: báo cáo muộn 1/u);
+    expect(await ask("tổng kết việc trễ tuần 9/12")).toMatch(/07\/12 đến 13\/12[\s\S]*- Thầy Nam: link Zoom muộn 1/u);
+    expect(await ask("tổng kết việc trễ tuần này")).toMatch(/21\/12 đến 27\/12[\s\S]*- Thầy Nam: báo cáo muộn 1/u);
+    expect(await ask("tổng kết việc trễ tuần 30/11")).toContain("không có việc nào");
+    await dm(t, GV, "tổng kết việc trễ tuần trước");
     await t.flush();
-    expect(textsTo(t, CONTROL).at(-1)).toContain("báo cáo muộn");
+    expect(textsTo(t, GV).join("\n")).not.toContain("báo cáo muộn");
   }, 120_000);
 });
 
