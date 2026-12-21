@@ -577,6 +577,7 @@ export class Notebook {
     const classId = family && group ? group.classId : (q.classId ?? group?.classId);
     // Colleagues speak of other classes too: a class the message names brings its notes along.
     const named = new Set((q.text ?? "").toUpperCase().match(/(?<![\p{L}\p{N}.])(?:[ABC][12]\.\d{1,2}|IE\d{1,2})(?![\p{L}\p{N}])/gu) ?? []);
+    const manages = q.personId !== undefined && this.d.directory.rolesOf(q.personId).some((r) => ["bql", "admin", "owner"].includes(r.role) && r.classId === undefined);
     const weight = (m: Memory): number => {
       if (m.kind === "thread") return m.threadId === q.threadId ? 5 : 0;
       if (family) {
@@ -586,7 +587,8 @@ export class Notebook {
       }
       if (m.personId !== undefined) return m.personId === q.personId ? 4 : 0;
       if (m.classId === undefined) return 1;
-      if (named.has(m.classId)) return 3;
+      // How another class works may be told to any colleague; what is noted about its people only to the management.
+      if (named.has(m.classId) && (m.kind !== "person" || manages)) return 3;
       return m.classId !== classId ? 0 : m.kind === "person" ? 2 : 3;
     };
     const ranked = this.memories().map((m) => ({ m, w: weight(m) })).filter((x) => x.w > 0).sort((a, b) => b.w - a.w || b.m.at.getTime() - a.m.at.getTime());

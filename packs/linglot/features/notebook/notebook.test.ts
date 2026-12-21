@@ -214,6 +214,18 @@ describe("memory", () => {
     expect(about("đọc truyện")).toBe(about("tai nghe"));
   });
 
+  it("another class's people stay with its teachers and the management when a colleague names that class", async () => {
+    const t = await start();
+    await run(t, GV, "notebook.remember", { facet: "other", value: "hay quên tai nghe", student: "Hoài An", classId: CLASS });
+    await run(t, GV, "notebook.adjust", { text: "Lớp này nhắc bài ngắn thôi", classId: CLASS });
+    t.bot.services.directory.grantRole("gv-khac", "gv", { classId: OTHER });
+    t.bot.services.directory.grantRole("quan-ly", "bql");
+    const seen = (personId: string): string => book.memoryFor({ threadId: personId, personId, classId: OTHER, audience: "staff", text: `lớp ${CLASS} sao rồi` }).text;
+    expect(seen("gv-khac")).toContain("nhắc bài ngắn");
+    expect(seen("gv-khac")).not.toContain("tai nghe");
+    expect(seen("quan-ly")).toContain("tai nghe");
+  });
+
   it("a family's thread gets only its own child, its own summary and rules meant for families", async () => {
     const t = await start();
     await run(t, GV, "notebook.remember", { facet: "nickname", value: "Bin", student: "Gia Bảo", classId: CLASS });
