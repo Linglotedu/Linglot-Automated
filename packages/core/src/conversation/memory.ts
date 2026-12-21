@@ -21,6 +21,9 @@ export const isPdf = (a: AttachmentRef): boolean => a.kind === "file" && /\.pdf$
 /** What he can look at: photos, and PDF files, whose pages are drawn as pictures (`PackDef.conversation.pages`). */
 export const photosOf = (e: Pick<IncomingEvent, "attachments">): AttachmentRef[] => e.attachments.filter((a) => isPhoto(a) || isPdf(a));
 
+/** The photo or PDF of a quoted message that is no longer in memory, as the channel repeats it. */
+const quotedPhotos = (e: IncomingEvent): AttachmentRef[] => photosOf({ attachments: e.quote?.attachments ?? [] });
+
 /** What a message carries besides its text, in words ("[2 ảnh]", "[tệp bai-tap.pdf]"). */
 export function attachmentNote(e: Pick<IncomingEvent, "attachments">): string {
   const photos = e.attachments.filter(isPhoto).length;
@@ -57,7 +60,8 @@ export class ThreadMemory {
     const all = this.photos.get(e.threadId) ?? [];
     const quoted = all.filter((p) => p.msgId === e.quote?.msgId);
     const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS);
-    return (quoted.length > 0 ? quoted : own).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
+    const old = quoted.length === 0 ? quotedPhotos(e) : [];
+    return old.length > 0 ? old : (quoted.length > 0 ? quoted : own).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
   }
 
   /**
@@ -68,6 +72,8 @@ export class ThreadMemory {
     const all = this.photos.get(e.threadId) ?? [];
     const quoted = all.filter((p) => p.msgId === e.quote?.msgId);
     if (quoted.length > 0) return quoted.flatMap((p) => p.refs).slice(0, max);
+    const old = quotedPhotos(e);
+    if (old.length > 0) return old.slice(0, max);
     const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS).sort((a, b) => a.at - b.at);
     const start = own.findLastIndex((p, i) => i === 0 || p.at - (own[i - 1]?.at ?? 0) > BURST_MS);
     return own.slice(Math.max(0, start)).flatMap((p) => p.refs).slice(0, max);

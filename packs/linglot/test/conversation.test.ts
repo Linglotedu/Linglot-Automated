@@ -335,6 +335,42 @@ describe("commands that change something", () => {
   });
 });
 
+describe("a message that quotes another one", () => {
+  const OLD = vnDate(2026, 12, 18, 9, 5);
+
+  it("is about the quoted one, however old: whose it is, when, and all it says", async () => {
+    const t = await start();
+    t.ai.reply(() => true, says("Dạ em nhận rồi cô."));
+    await t.say(CONTROL, BQL, "@Linglot gửi đây này", { ...TAG, quote: { msgId: "m-old", senderId: BQL, senderName: "Cô Lan", at: OLD, text: "Lớp IE8 đang: 14 buổi ngữ pháp\n14 buổi luyện nói" } });
+    await t.say(CONTROL, BQL2, "@Linglot", { ...TAG, quote: { msgId: "m-old", senderId: BQL, senderName: "Cô Lan", at: OLD, text: "Lớp IE8 đang: 14 buổi ngữ pháp" } });
+    await t.flush();
+    const [own, other] = t.ai.calls.map((c) => c.input.text ?? "");
+    expect(own).toContain("ĐANG TRẢ LỜI (QUOTE) TIN NÀY (của chính người này, lúc 09:05 ngày 18/12) «Lớp IE8 đang: 14 buổi ngữ pháp / 14 buổi luyện nói»");
+    expect(other).toContain("(của Cô Lan (ban quản lý), lúc 09:05 ngày 18/12) «Lớp IE8 đang: 14 buổi ngữ pháp»");
+    expect(textsTo(t, CONTROL)).toHaveLength(2);
+  });
+
+  it("brings the quoted photo along even when he never saw the original", async () => {
+    const t = await start();
+    t.channel.addMedia("m-photo", "ảnh cũ");
+    t.ai.reply(() => true, says("Em xem ảnh rồi cô."));
+    await t.say(CONTROL, BQL, "Vinh xem cái này giúp cô", { quote: { msgId: "m-photo", senderId: BQL2, senderName: "Cô Hoa", at: OLD, attachments: [{ kind: "photo", refId: "m-photo", url: "https://photo.example/x.jpg" }] } });
+    await t.flush();
+    expect(t.ai.calls[0]!.input.images).toHaveLength(1);
+    expect(t.ai.calls[0]!.input.text).toContain("«[1 ảnh]»");
+  });
+
+  it("a yes on an older message of his is not a yes to what he offered last", async () => {
+    const t = await start();
+    t.ai.reply(hears(/nhan lop/), { reply: `Em gửi nhóm chính lớp B1.1: "${BODY}" nhé cô?`, tools: [{ action: "control.broadcast", args: { targets: "B1.1", text: BODY } }] });
+    t.ai.reply(() => true, says("Dạ vâng."));
+    await t.say(CONTROL, BQL, `Vinh nhắn lớp B1.1 ${BODY}`);
+    await t.say(CONTROL, BQL, "ok em", { quote: { msgId: "m-1", senderId: SELF, at: OLD, text: "Lịch học tuần này em gửi rồi cô ạ." } });
+    await t.run(10 * 60_000);
+    expect(textsTo(t, MAIN)).toEqual([]);
+  });
+});
+
 describe("when he speaks", () => {
   it("keeps what is said about a class nobody has set up yet, and has it at hand when that class is named again", async () => {
     const t = await start();

@@ -7,7 +7,7 @@ import type { FuzzyThresholds, IntentInfo, IntentResolver, IntentSuggestion } fr
 import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
 import { FAMILY_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
-import { attachmentNote, HISTORY_LINES, isPdf, photosOf, ThreadMemory } from "../conversation/memory.js";
+import { attachmentNote, HISTORY_LINES, isPdf, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
 import type { Tool } from "../conversation/tools.js";
@@ -166,7 +166,7 @@ const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
  * A command waiting for its yes, by thread and sender. `interrupted`: someone else wrote in the thread since, so a bare
  * "ok" may be meant for them and only an explicit yes counts.
  */
-type PendingCommand = { action: string; args: unknown; until: number; interrupted?: boolean };
+type PendingCommand = { asked?: string; action: string; args: unknown; until: number; interrupted?: boolean };
 
 /** How a message reached the account: straight to it, by a name that may mean the city, after his own answer, or as a family's question. */
 export type AddressMode = "direct" | "named" | "followup" | "family";
@@ -567,7 +567,7 @@ export class Pipeline {
           this.answerTo(o, to, this.oneLanguage(this.core("suggest-type", { label: out.tool.intent?.label ?? out.command, example: out.command }), o), "confirm");
           return;
         }
-        this.pending.set(`${to.id}\u0000${e.senderId}`, { action: out.tool.info.id, args: out.args, until: this.d.clock.now().getTime() + this.fuzzy().minutes * 60_000 });
+        this.pending.set(`${to.id}\u0000${e.senderId}`, { ...(out.text !== undefined ? { asked: out.text } : {}), action: out.tool.info.id, args: out.args, until: this.d.clock.now().getTime() + this.fuzzy().minutes * 60_000 });
         const plain = privately ? this.core("access-private-confirm", { group: o.group?.name ?? e.threadId, command: out.command }) : this.core("suggest-confirm", { command: out.command });
         this.answerTo(o, to, out.text ?? this.oneLanguage(plain, o), "confirm", true);
         return;
@@ -657,7 +657,7 @@ export class Pipeline {
       return [{ info, summary, where, ...(intent ? { intent } : {}) }];
     });
     const apart: Requester = { kind: "person", zaloId: e.senderId, threadId: e.senderId };
-    const quoted = e.quote ? (history.find((l) => l.msgId === e.quote?.msgId)?.text ?? e.quote.text) : undefined;
+    const quoted = this.quotedLine(e, history, (id, name) => label(name, rankOfLine(id)));
     const attached = attachmentNote(e);
     return {
       text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > seen ? { lostPhotos: photos.length - seen } : {}),
@@ -683,6 +683,19 @@ export class Pipeline {
       },
       fill: (text) => fillPersona(text, persona, "vi", audience, e.senderId),
     };
+  }
+
+  /** The message this one answers, in words: whose, when, what it says and carries. It may be far older than the history. */
+  private quotedLine(e: IncomingEvent, history: readonly Line[], label: (id: string, name: string) => string): string | undefined {
+    const q = e.quote;
+    if (q === undefined) return undefined;
+    const known = history.find((l) => l.msgId === q.msgId);
+    const text = [known?.text ?? q.text ?? "", known === undefined ? attachmentNote({ attachments: q.attachments ?? [] }) : ""].filter((x) => x !== "").join(" ").replace(/\s*\n\s*/gu, " / ");
+    const whose = q.senderId === this.d.meId() || known?.mine === true ? "chính em" : q.senderId === e.senderId ? "chính người này" : label(q.senderId, known?.senderName ?? q.senderName ?? "");
+    const at = known?.at ?? q.at;
+    const p = at === undefined ? undefined : vnParts(at);
+    const when = p === undefined ? "" : `, lúc ${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")} ngày ${p.d}/${p.m}`;
+    return `(của ${whose}${when}) «${text === "" ? "không đọc được nội dung" : text.slice(0, 1500)}»`;
   }
 
   /** His notebook for this person here: never read by a turn with a family or with someone who has no role. */
@@ -750,7 +763,9 @@ export class Pipeline {
     if (open.until > this.d.clock.now().getTime()) {
       // After other people's talk an "ok" may be meant for them, unless it is said straight to him.
       const toHim = e.threadKind === "user" || e.mentions.length > 0 || e.quote !== undefined;
-      if (isYesAnswer(text, names, open.interrupted === true && !toHim)) {
+      // A yes put on another, older message of his is about that one, not about what he offered last.
+      const other = open.asked !== undefined && e.quote?.senderId === this.d.meId() && e.quote?.text !== undefined && !foldVi(open.asked).includes(foldVi(e.quote.text).slice(0, 40));
+      if (!other && isYesAnswer(text, names, open.interrupted === true && !toHim)) {
         this.pending.delete(key);
         return open;
       }

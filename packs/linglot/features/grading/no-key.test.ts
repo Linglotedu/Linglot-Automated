@@ -198,7 +198,7 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(scores(m)).toEqual([]);
     expect(t.bot.services.db.prepare("SELECT (SELECT COUNT(*) FROM p_linglot_gradings) + (SELECT COUNT(*) FROM p_linglot_submissions) + (SELECT COUNT(*) FROM p_linglot_solved_keys) AS n").get()).toEqual({ n: 0 });
     // The answer is written without paying for the pictures again; the same piece is not solved twice.
-    expect(t.ai.calls.at(-1)).toMatchObject({ tier: "writer" });
+    expect(t.ai.calls.at(-1)!.input.images ?? []).toEqual([]);
     await t.say(STAFF_GROUP, GV, "Vinh chấm bài này lại xem");
     await t.flush();
     expect(sentTo(t, STAFF_GROUP)).toHaveLength(2);

@@ -43,6 +43,37 @@ function attachmentOf(msgId: string, msgType: string, content: unknown): Attachm
   return [{ kind, refId: msgId, ...(url ? { url } : {}), ...(name ? { name } : {}), ...(kind === "file" && size !== undefined ? { size } : {}) }];
 }
 
+/** Zalo's own numbers for the kinds of a quoted message that can be looked at. */
+const QUOTED_KIND: Record<number, AttachmentRef["kind"]> = { 32: "photo", 46: "file" };
+
+/** The quoted message as Zalo repeats it: who, when, its text, and its photo or file under the same `refId` as the original. */
+function quoteOf(q: Rec): IncomingEvent["quote"] {
+  const msgId = str(q.globalMsgId);
+  if (msgId === undefined) return undefined;
+  const name = str(q.fromD);
+  const ts = Number(q.ts);
+  const kind = QUOTED_KIND[Number(q.cliMsgType)];
+  let attachments: AttachmentRef[] = [];
+  if (kind !== undefined) {
+    let a: unknown = q.attach;
+    if (typeof a === "string") {
+      try {
+        a = JSON.parse(a);
+      } catch {
+        a = undefined; // free-form: the photo is then only known when we saw the original
+      }
+    }
+    const url = isRec(a) ? (str(a.href) ?? str(a.oriUrl) ?? str(a.normalUrl)) : undefined;
+    const title = isRec(a) ? str(a.title) : undefined;
+    attachments = [{ kind, refId: msgId, ...(url ? { url } : {}), ...(title ? { name: title } : {}) }];
+  }
+  return {
+    msgId, senderId: str(q.ownerId) ?? "", ...(name ? { senderName: name } : {}),
+    ...(typeof q.msg === "string" && q.msg !== "" ? { text: q.msg } : {}),
+    ...(Number.isFinite(ts) && ts > 0 ? { at: new Date(ts) } : {}), ...(attachments.length > 0 ? { attachments } : {}),
+  };
+}
+
 function mentionsOf(raw: unknown, text: string | undefined, ownId: string, selfNames: readonly string[]): string[] {
   const out: string[] = [];
   if (Array.isArray(raw)) {
@@ -69,9 +100,7 @@ function normalizeMessage(msg: Rec, data: Rec, ownId: string, opts: NormalizeOpt
   const threadKind: ThreadKind = msg.type === 1 ? "group" : "user";
   const fromSelf = msg.isSelf === true || str(data.uidFrom) === ownId;
   const text = typeof data.content === "string" ? data.content : undefined;
-  const quote = isRec(data.quote) && str(data.quote.globalMsgId) !== undefined
-    ? { msgId: str(data.quote.globalMsgId) as string, senderId: str(data.quote.ownerId) ?? "", ...(typeof data.quote.msg === "string" && data.quote.msg !== "" ? { text: data.quote.msg } : {}) }
-    : undefined;
+  const quote = isRec(data.quote) ? quoteOf(data.quote) : undefined;
   return {
     kind: "message",
     msgId,
