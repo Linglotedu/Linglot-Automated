@@ -335,7 +335,7 @@ describe("commands that change something", () => {
     directory.grantRole("gv-mai", "gv", { classId: "B1.1" });
     await commands.run({ action: "class.request", args: { op: "zoom", classId: "B1.1", text: "B1.1 link phòng học https://zoom.us/j/123456" }, requester: { kind: "person", zaloId: "gv-mai", threadId: "gv-mai" }, reason: "conversation, message m-1" });
     await t.flush();
-    const state = (): unknown => (db.prepare("SELECT code, state FROM asks ORDER BY created_at DESC LIMIT 1").get() as unknown);
+    const state = (): unknown => (db.prepare("SELECT code, state FROM asks ORDER BY created_at DESC LIMIT 1").get());
     expect(state()).toEqual({ code: "#A1", state: "open" });
     await t.say(CONTROL, BQL, "#A1 triển khai đi e");
     await t.flush();
