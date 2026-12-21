@@ -51,10 +51,37 @@ em chưa được trả; mỗi em chỉ nêu một lần. Từ đó [teacher-wat
 - **Câu mở** (đáp án chỉ là mẫu): câu trả lời khác mẫu thì AI đọc xem đúng nghĩa, đúng ngữ pháp không (`open-judge.v1.md`), chỉ nói đúng,
   sai hay không chắc; không chắc thì để dấu ? cho thầy cô. Điểm vẫn do máy đếm.
 - Vinh không chấm bài viết và bài tóm tắt.
+- Chi phí: một lần gọi AI để giải cho mỗi trang sách (mọi bạn dùng chung), một lần đọc cho mỗi ảnh. Chấm trong chat: một lần đọc cho 5
+  trang, một lần giải cho cả bài; gửi lại đúng bài đó thì không giải lại.
 
 **Ảnh đã chấm**, tất cả màu đỏ: tên em ở góc trên bên trái mỗi trang; điểm to ở góc trên bên phải; câu đúng có dấu tích; câu sai bị gạch
 (bỏ trống thì khoanh) và ghi đáp án bên cạnh; nhận xét một, hai câu ở cuối trang đầu. Nhận xét do Vinh viết, xưng "thầy", gọi "em"
 (`commentVoice`), được máy kiểm tra: chỉ nhắc câu sai có thật, không khen chê con người, không so sánh. Sai thì dùng câu mẫu.
+
+## Khi không có đáp án
+
+Vinh vẫn hỏi nhóm giáo viên trước. Thầy cô hoặc ban quản lý trả lời là không có ("không có đáp án", "em tự chấm đi", xem
+[answer-keys](answer-keys.md)) thì Vinh tự giải từ ảnh trang bài rồi chấm. Đáp án tự giải để riêng, ghi rõ là của Vinh, không bao giờ
+tính là đáp án thầy cô đã duyệt, và dùng lại cho các bạn khác cùng trang.
+
+- Câu Vinh không chắc: để dấu **?**, không tính điểm, thầy cô quyết.
+- Trang thiếu đoạn văn, bài nghe, hình hoặc đề bài: Vinh không đoán, để dấu ? và nói đúng là thiếu gì của bài nào.
+- Tin cho nhóm giáo viên nói rõ: "Trang 24 không có đáp án nên em tự giải rồi chấm, thầy cô xem kỹ giúp em."
+- Thầy cô gửi đáp án thật sau đó: đáp án thật thay bản tự giải, bài chưa chuyển được chấm lại (có câu mới thì đọc lại ảnh). Bài thầy cô
+  đã sửa tay thì giữ nguyên.
+- Bộ chấm thử, nhóm giáo viên xem trước, không gửi gia đình: giữ nguyên như bài có đáp án.
+
+## Chấm ngay trong chat (`grading.here`)
+
+Nhân viên hoặc ban quản lý gửi ảnh hay PDF (hoặc trả lời vào tin có bài) trong nhóm vận hành, nhóm thử nghiệm, nhóm giáo viên hay tin nhắn
+riêng rồi nói "chấm bài này", "chấm rồi trả ảnh về đây". Vinh làm ngay, không hỏi lại: đọc tối đa 10 trang, chấm theo đáp án đã lưu nếu
+nhận ra đúng trang của sách, không có thì tự giải, rồi gửi lại **ngay chỗ đó** ảnh có bút đỏ kèm một câu (điểm, câu sai, có đáp án hay
+không). Quá khoảng 15 giây Vinh nói trước "Em chấm liền, chờ em một chút nhé."
+
+- Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào, không qua ngưỡng chấm thử, chạy cả khi tính năng ở chế độ nháp.
+- Bài còn trống: Vinh nói là trống và hỏi có cần giải không. "Giải giúp cô bài này" thì Vinh gửi đáp án tự giải.
+- Phụ huynh, học sinh, người lạ không dùng được.
+- Đáp án đã lưu chỉ được dùng khi trang có in số, khớp ít nhất 80 % số câu, và biết sách (tên in trên trang, hoặc lớp của nhóm đang nói).
 
 ## Theo quy định nào
 
@@ -72,6 +99,7 @@ nhóm giáo viên và chờ thầy cô chuyển lại. Nhắn ngược lại là
 | Thay nhận xét (`grading.comment`) | "nhận xét của Minh: chữ đẹp hơn rồi, cố lên" / "comment for Minh: …" | như trên |
 | Tự chấm tay (`grading.hold`) | "bài Minh để chị chấm tay" / "hold Minh's work" (điểm Vinh đã ghi được thay khi thầy cô nhắn điểm) | như trên |
 | Chấm lại từ đầu (`grading.regrade`) | "chấm lại bài của Hà" / "regrade Ha" (bài chưa chuyển cho em) | như trên |
+| Chấm ngay trong chat (`grading.here`) | "chấm bài này rồi trả ảnh về đây", "giải giúp cô bài này" / "mark this and send it back here" (kèm ảnh, PDF) | nhân viên, BQL |
 | Xem bài (`grading.show`) | "cho chị xem bài của Hà" / "show me Ha's work" | như trên, chuyên môn |
 | Chấm đến đâu (`grading.status`) | "B2.2 chấm xong chưa?" / "grading status B2.2" | như trên, chuyên môn |
 | Độ chính xác (`grading.accuracy`) | "chấm bài có chính xác không?" / "grading accuracy" | BQL, chuyên môn |
@@ -142,6 +170,7 @@ Bắt đầu ở "nháp" (shadow).
 - **AI không trả lời, không vẽ hoặc không gửi được ảnh**: thử lại sau 2, 4, 8… phút, 8 lần thì thôi; không gửi được ảnh thì báo ban quản lý.
 - **Lớp chưa có nhóm giáo viên**: gửi riêng giáo viên chính; không có ai thì báo nhóm vận hành mỗi ngày một lần.
 - **Không đọc được ảnh nào, mà nhóm riêng chưa được bật** nên không hỏi em được: báo nhóm giáo viên.
+- **Vinh tự giải sai**: bài không có đáp án luôn được ghi rõ để thầy cô xem kỹ; sửa như mọi bài, hoặc gửi đáp án thật.
 - **Trang không nhận ra**: gửi thầy cô kèm câu nói rõ, không cho điểm bừa.
 - **Thầy cô gửi ảnh khác vào nhóm riêng** sau khi có bài chấm: Vinh cũng coi là đã chuyển.
 - **Tên trùng, câu không có trong bài**: hỏi lại, không sửa gì.

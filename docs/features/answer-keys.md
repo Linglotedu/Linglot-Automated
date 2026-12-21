@@ -2,7 +2,7 @@
 
 ## Mục đích
 
-Vinh chấm Workbook theo đáp án của sách, không tự giải bài. Trang nào được giao mà chưa có đáp án, Vinh hỏi **ngay** trong nhóm giáo viên
+Vinh chấm Workbook theo đáp án của sách; chỉ khi thầy cô nói là không có đáp án thì Vinh mới tự giải. Trang nào được giao mà chưa có đáp án, Vinh hỏi **ngay** trong nhóm giáo viên
 của lớp. Đáp án lưu theo **sách, Unit, trang, bài**, mọi lớp học cùng sách dùng chung, và không bao giờ gửi cho học sinh hay phụ huynh.
 
 ## Ai dùng
@@ -17,6 +17,11 @@ của lớp. Đáp án lưu theo **sách, Unit, trang, bài**, mọi lớp học
 làm Workbook trang 24 nhé"); và khi chấm gặp trang chưa có đáp án. Trong vòng một phút, nhóm giáo viên nhận một tin gộp các trang còn thiếu.
 Mỗi trang chỉ hỏi một lần; [teacher-watch](teacher-watch.md) theo dõi tiếp, và thôi ngay khi có đáp án. Chưa biết lớp dùng sách nào thì hỏi
 luôn.
+
+**Không có đáp án.** Thầy cô của lớp, chuyên môn hoặc ban quản lý trả lời "không có đáp án", "ko có key", "em tự chấm đi", "cứ chấm đi":
+trả lời vào tin hỏi, gắn thẻ, hay chỉ nhắn trong nhóm giáo viên đều được. Vinh nhận lời, thôi hỏi và thôi nhắc, tự giải rồi chấm
+([grading.md](grading.md)). "Chưa có đáp án" thì không tính, Vinh vẫn chờ. Đáp án thật gửi sau (ảnh kèm chữ "đáp án") luôn thay bản tự
+giải. Đáp án tự giải không hiện khi xem đáp án và không đếm vào số trang đã có đáp án.
 
 **Nhận đáp án**
 
@@ -39,6 +44,7 @@ luôn.
 | Thêm từ ảnh, tệp (`key.add`) | "đáp án trang 24 sách B2", "đáp án cả sách B2" / "answer key page 24 book B2" | Không ghi sách thì lấy sách của lớp người gửi |
 | Thêm gõ tay (`key.add`) | "đáp án trang 24 bài 1: 1 went, 2 saw/seen" / "answer key page 24 exercise 1: …" | "/" ngăn các đáp án cùng được chấp nhận |
 | Sửa một câu (`key.fix`) | "bài 2 câu 3 là has gone"; "bài 3 câu 2 chấp nhận cả has gone"; "bỏ câu 4, không tính"; "bài 3 câu 2 là câu mở" / "exercise 3 item 2 is an open question" | Không ghi trang thì là đáp án người đó vừa thêm hoặc sửa trong 24 giờ |
+| Không có đáp án (`key.none`) | "không có đáp án, em tự chấm đi", "trang 24 không có đáp án" / "no key, just mark it yourself" | Không ghi trang thì là các trang Vinh đang hỏi lớp đó |
 | Xem (`key.show`) | "xem đáp án trang 24 sách B2" / "show answer key page 24 book B2" | Chỉ xem |
 | Sách của lớp (`key.book`) | "lớp B2.2 dùng sách Prepare 6" / "class B2.2 uses book Prepare 6" | Trong nhóm giáo viên thì trả lời vào tin Vinh hỏi |
 
@@ -68,6 +74,7 @@ Bắt đầu ở "nháp" (shadow): tin hỏi là bản nháp (bật lên sẽ h�
 ## Có thể sai ở đâu
 
 - Ảnh mờ, nghiêng, thiếu: nói rõ và không lưu. Ảnh không phải đáp án gửi vào nhóm giáo viên mà không kèm lời: Vinh im lặng.
+- Chưa biết sách của lớp thì chưa tự chấm được: Vinh cần tên sách trước.
 - Số trang trong ảnh khác số trang đã ghi: hỏi lại.
 - Hết chi phí AI tháng: nói một lần, có lại thì đọc tiếp.
 - Lớp chưa có nhóm giáo viên: hỏi riêng giáo viên chính; không có ai thì báo nhóm vận hành.

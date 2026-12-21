@@ -87,4 +87,19 @@ CREATE TABLE f_answer_keys_units (
 );
 `,
   },
+  {
+    owner: "answer-keys",
+    id: "003_no_key",
+    sql: `
+-- "Không có đáp án", "em tự chấm đi" written in a teacher group without calling Vinh: taken in at the next minute unless it was answered already.
+CREATE TABLE f_answer_keys_no_key (
+  msg_id    TEXT PRIMARY KEY,
+  thread_id TEXT NOT NULL,
+  by        TEXT NOT NULL,
+  page      INTEGER,
+  at        TEXT NOT NULL,
+  done_at   TEXT
+);
+`,
+  },
 ];

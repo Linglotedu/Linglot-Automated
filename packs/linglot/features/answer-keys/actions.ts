@@ -28,6 +28,7 @@ import {
   type ShownItem,
 } from "./engine.js";
 import { FILE_ACTION, saveFile, takeFile } from "./files.js";
+import { NO_KEY_ACTION, sayNoKey } from "./no-key.js";
 import { answersOf, bookName, cleanAnswer, parseTypedKey } from "./parse.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -119,6 +120,32 @@ export const approveAction = defineAction({
       }),
     );
   },
+});
+
+// --- key.none ---------------------------------------------------------------------------------------------------------------
+
+const noneArgs = z.object({ page: zPage.optional(), book: z.string().min(1).max(80).optional(), classId: zClassId.optional(), nonce });
+
+export const noneAction = defineAction({
+  id: NO_KEY_ACTION,
+  feature: FEATURE_ID,
+  description: {
+    vi: "Thầy cô hoặc ban quản lý trả lời là trang {{me}} đang hỏi không có đáp án, hoặc bảo {{me}} cứ tự chấm: {{me}} tự giải bài rồi chấm. Chỉ dùng cho bài học sinh nộp đang chờ đáp án, không dùng để chấm ảnh hay tệp gửi trong chat. page, book, classId: chỉ khi họ nói rõ; bỏ trống là những trang {{me}} đang hỏi lớp này.",
+    en: "A teacher or the management answers that the page I asked about has no answer key, or tells me to mark without one: I solve it myself and mark. Only for homework waiting for a key, not for marking a photo or file sent in the chat. page, book, classId: only when they name them; empty means the pages I am asking this class about.",
+  },
+  examples: [
+    { vi: "không có đáp án đâu em, em tự chấm đi", en: "there is no key, just mark it yourself" },
+    { vi: "trang 24 không có đáp án", en: "no key for page 24" },
+  ],
+  grounded: ["classId"],
+  reach: "class",
+  args: noneArgs,
+  permission: [...KEY_PEOPLE],
+  noConfirm: true,
+  // An answer to his own question; a key that comes later replaces what he solved, so nothing is read back.
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  run: (actx, a) => Promise.resolve(sayNoKey(needCtx(actx), actx.requester, a, actx.mode)),
 });
 
 // --- key.add (step one) ----------------------------------------------------------------------------------------------------
@@ -597,4 +624,4 @@ export const bookAction = defineAction({
   },
 });
 
-export const answerKeysActions: AnyActionDef[] = [addAction, approveAction, fixAction, fixSaveAction, showAction, bookAction, bookSaveAction, fileSaveAction];
+export const answerKeysActions: AnyActionDef[] = [addAction, noneAction, approveAction, fixAction, fixSaveAction, showAction, bookAction, bookSaveAction, fileSaveAction];

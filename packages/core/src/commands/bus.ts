@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
 import type { Directory } from "../directory/directory.js";
-import type { OutgoingMessage } from "../channel/channel.js";
+import type { AttachmentRef, OutgoingMessage } from "../channel/channel.js";
 import type { MainClearance } from "../outbox/gate.js";
 import type { EnqueueResult, Priority } from "../outbox/outbox.js";
 import type { CoreEvents } from "../events/types.js";
@@ -49,6 +49,8 @@ export type CommandInput = {
    * approval has given it: nobody is asked twice. Holds for what the action runs itself on their behalf.
    */
   agreed?: boolean;
+  /** The photos and files the person's message is about (`ActionCtx.attachments`). */
+  attachments?: AttachmentRef[];
 };
 
 export type CommandStatus = "done" | "duplicate" | "denied" | "invalid" | "awaiting_confirmation" | "dropped" | "error";
@@ -145,7 +147,7 @@ export class CommandBus {
     if (!a || a.internal === true) return undefined;
     return {
       id: a.id, args: a.args, ...(a.description ? { description: a.description } : {}), ...(a.readOnly ? { readOnly: true } : {}),
-      ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
+      ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.waitLine ? { waitLine: a.waitLine } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
       ...(a.grounded ? { grounded: [...a.grounded] } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
       ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}),
     };
@@ -406,6 +408,7 @@ export class CommandBus {
     const sentTo = new Set<string>();
     const ctx: ActionCtx = {
       mode, requester: cmd.requester, correlationId, reason: cmd.reason, log: this.deps.log,
+      ...(cmd.attachments ? { attachments: cmd.attachments } : {}),
       ...(cmd.confirmedBy && this.deps.ask?.approverOf?.(cmd.confirmedBy.askId) !== undefined ? { approvedBy: this.deps.ask.approverOf(cmd.confirmedBy.askId) as string } : {}),
       send: (m, o) => {
         if (mode !== "shadow") sentTo.add(m.threadId);

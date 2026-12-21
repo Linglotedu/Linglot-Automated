@@ -1,0 +1,235 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { lintAdditive, lintFeatureTables, type AiInput } from "@linglot/core";
+import { calls, hears, isTurn, resultsOf } from "@linglot/testkit/test-bot";
+import { addKey, BOOK, CLASS, GV, isRead, KEY_24, lastPicture, markingBot, MINH, pagePhoto, photo, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
+import { samplePdf } from "../../src/media/pages.js";
+import { gradingMigrations } from "./migrations.js";
+
+/**
+ * Marking without an answer key: the teachers are asked, say there is none, and Vinh solves the page himself; and a piece a colleague
+ * shows him in a chat, marked and sent back there with nothing recorded.
+ */
+
+let w: Marking | undefined;
+afterEach(async () => {
+  await w?.t.close();
+  w = undefined;
+});
+
+const isSolve = (i: AiInput): boolean => (i.system ?? "").includes("solve the exercises on");
+const isHereRead = (i: AiInput): boolean => (i.system ?? "").includes("homework a colleague sent");
+const countOf = (m: Marking, match: (i: AiInput) => boolean): number => m.t.ai.calls.filter((c) => match(c.input)).length;
+const latest = (m: Marking) => m.ctx.pack.gradings.ofStudent(CLASS, m.minh)[0];
+const pictures = (m: Marking, thread: string) => sentTo(m.t, thread).filter((x) => (x.images?.length ?? 0) > 0);
+const scores = (m: Marking) => m.ctx.pack.scores.forWeek(CLASS, WEEK);
+
+/** Page 24 solved: all sure but for what `over` changes. */
+const solved24 = (over: Record<string, object> = {}): unknown => ({
+  pages: [{ image: 1, page: 24, exercises: ["a", "b"].map((x, e) => ({ exercise: String(e + 1), items: [1, 2, 3, 4, 5].map((i) => ({ item: String(i), answers: [`${x}${i}`], sure: true, ...over[`${e + 1}/${i}`] })) })) }],
+});
+/** A class with no key, asked for page 24 because Minh handed it in. */
+async function asked(over: Record<string, object> = {}, read: unknown = read24({ "2/4": { answer: "went" } })): Promise<Marking> {
+  const m = await markingBot({ noKey: true, modes: { "answer-keys": "auto" } });
+  w = m;
+  m.t.ai.reply(isSolve, solved24(over)).reply(isRead, read);
+  await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+  await until(m, 22, 10, 10);
+  expect(textsTo(m.t, TEACHERS)).toEqual([expect.stringContaining("Workbook trang 24")]);
+  expect(countOf(m, isSolve)).toBe(0);
+  return m;
+}
+
+describe("the teachers say there is no key", () => {
+  it.each([["an untagged message", false], ["a reply to his question", true]])("%s: he solves the page, marks it and says so; asked and solved once", async (_, quote) => {
+    const m = await asked();
+    const { t } = m;
+    const id = (t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE idempotency_key LIKE 'answer-keys:ask:%'").get() as { id: string }).id;
+    await t.say(TEACHERS, GV, "không có đáp án đâu em, em tự chấm đi", quote ? { quote: { msgId: id, senderId: "fake-account" } } : {});
+    await until(m, 22, 10, 45);
+    const texts = textsTo(t, TEACHERS);
+    expect(texts).toHaveLength(3);
+    expect(texts[1]).toContain("trang 24 em tự giải rồi chấm");
+    expect(texts[2]).toContain("9 điểm. Trang 24 không có đáp án nên em tự giải rồi chấm");
+    expect(pictures(m, TEACHERS)).toHaveLength(1);
+    expect(scores(m)).toMatchObject([{ value: 9, source: "bot" }]);
+    // His own answers are never a teacher's key, and nobody is asked again.
+    expect(m.ctx.pack.keys.forPage(BOOK, 24)).toBeUndefined();
+    expect(m.ctx.pack.keys.count()).toBe(0);
+    expect(m.ctx.pack.teacherTasks.openTasks().filter((x) => x.key.startsWith("answer-keys:"))).toEqual([]);
+    expect([countOf(m, isSolve), reads(t)]).toEqual([1, 1]);
+    expect(pictures(m, MINH.group)).toEqual([]);
+  }, 60_000);
+
+  it("leaves what he is not sure of, and what the page lacks, as ? and says what is missing", async () => {
+    const m = await asked({ "1/2": { sure: false }, "2/1": { sure: false, answers: [], lacks: "recording" } });
+    await m.t.say(TEACHERS, GV, "ko có key");
+    await until(m, 22, 10, 45);
+    expect(latest(m)?.pages[0]?.items.filter((i) => i.verdict === "unsure").map((i) => `${i.exercise}/${i.item}`)).toEqual(["1/2", "2/1"]);
+    const text = textsTo(m.t, TEACHERS).at(-1);
+    expect(text).toContain("Ảnh không có bài nghe của bài 2 nên em để dấu ?");
+    expect(text).toContain("Chỗ dấu ? (bài 1 câu 2)");
+  }, 60_000);
+
+  it("a real key that comes later replaces his and marks again", async () => {
+    const m = await asked();
+    await m.t.say(TEACHERS, GV, "em tự chấm đi");
+    await until(m, 22, 10, 45);
+    expect(latest(m)?.score).toBe(9);
+    addKey(m, 24, KEY_24.map((k) => (k.exercise === "2" && k.item === "4" ? { ...k, answers: ["went"] } : k)));
+    await until(m, 22, 11, 20);
+    expect(latest(m)).toMatchObject({ state: "sent", score: 10 });
+    expect(pictures(m, TEACHERS)).toHaveLength(2);
+    expect(textsTo(m.t, TEACHERS).at(-1)).not.toContain("tự giải");
+    expect(reads(m.t)).toBe(1);
+  }, 60_000);
+
+  it("a real key with items he did not have reads the photo again", async () => {
+    const m = await asked();
+    await m.t.say(TEACHERS, GV, "em tự chấm đi");
+    await until(m, 22, 10, 45);
+    addKey(m, 24, [...KEY_24, { exercise: "3", item: "1", answers: ["c1"] }]);
+    await until(m, 22, 11, 20);
+    expect(reads(m.t)).toBe(2);
+    expect(latest(m)?.pages[0]?.items).toHaveLength(11);
+  }, 60_000);
+
+  it("a page a teacher corrected is not touched by the later key", async () => {
+    const m = await asked();
+    await m.t.say(TEACHERS, GV, "em tự chấm đi");
+    await until(m, 22, 10, 45);
+    await m.t.say(TEACHERS, GV, "câu 3 bài 1 sai", { quote: { msgId: lastPicture(m.t, TEACHERS), senderId: "fake-account" } });
+    m.ctx.pack.gradings.correct(latest(m)?.id ?? "", { kind: "score", score: 7 }, GV);
+    const before = latest(m);
+    addKey(m, 24, KEY_24);
+    await until(m, 22, 11, 20);
+    expect(latest(m)).toMatchObject({ id: before?.id, score: 7, keyVersions: before?.keyVersions });
+  }, 60_000);
+
+  it("a level that has not passed its trial set still sends nothing", async () => {
+    const m = await markingBot({ noKey: true, passed: false, modes: { "answer-keys": "auto" } });
+    w = m;
+    m.t.ai.reply(isSolve, solved24()).reply(isRead, read24());
+    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
+    await until(m, 22, 10, 10);
+    await m.t.say(TEACHERS, GV, "không có đáp án");
+    await until(m, 22, 11, 0);
+    expect(pictures(m, TEACHERS)).toEqual([]);
+    expect(scores(m)).toEqual([]);
+  }, 60_000);
+
+  it("keeps its tables additive and prefixed", () => {
+    for (const m of gradingMigrations) expect([...lintAdditive(m.sql), ...lintFeatureTables(m.sql, "grading")]).toEqual([]);
+  });
+});
+
+describe("a piece a colleague shows him in a chat", () => {
+  const STAFF_GROUP = "test";
+  const box = { x: 0.1, y: 0.1, w: 0.2, h: 0.04 };
+  /** A text on the first page, five questions on the second; `answers` as the student wrote them. */
+  const read = (answers: string[]): unknown => ({
+    pages: [{ image: 1, exercises: [] }, { image: 2, exercises: [{ exercise: "1", items: answers.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }] }],
+  });
+  const solved = { pages: [{ image: 1, exercises: [] }, { image: 2, exercises: [{ exercise: "1", items: ["B", "went", "True", "saw", "?"].map((a, i) => ({ item: String(i + 1), answers: [a], sure: i !== 4 })) }] }] };
+  const pdf = async (m: Marking, thread: string, who: string, text = "", more = {}): Promise<void> => {
+    m.t.channel.addMedia("bai-doc", samplePdf(2), "application/pdf");
+    await m.t.say(thread, who, text, { attachments: [{ kind: "file", name: "bai-doc.pdf", refId: "bai-doc" }], ...more });
+  };
+  async function start(answers: string[], mode: "shadow" | "auto" = "shadow"): Promise<Marking> {
+    w = await markingBot({ mode, noKey: true, passed: false, modes: { "control-room": "auto" } });
+    w.t.ai.reply(isSolve, solved).reply(isHereRead, read(answers));
+    return w;
+  }
+
+  it("marks a two-page PDF at once, in trial mode too, sends the pages back there and records nothing", async () => {
+    const m = await start(["B", "goed", "True", "saw", "x"]);
+    const { t } = m;
+    t.ai.reply(hears(/cham bai nay/), calls("grading.here"));
+    await pdf(m, STAFF_GROUP, GV);
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài này rồi trả ảnh về đây");
+    await t.flush();
+    const [out, ...rest] = sentTo(t, STAFF_GROUP);
+    expect(rest).toEqual([]);
+    expect(out?.images).toHaveLength(1);
+    expect(out?.text).toContain("7,5 điểm, đúng 3/4 câu. Câu sai: bài 1 câu 2 “goed”, đúng là “went”.");
+    expect(out?.text).toContain("không có đáp án nên tự giải");
+    expect(out?.text).toContain("Chỗ dấu ? (bài 1 câu 5)");
+    expect(scores(m)).toEqual([]);
+    expect(t.bot.services.db.prepare("SELECT (SELECT COUNT(*) FROM p_linglot_gradings) + (SELECT COUNT(*) FROM p_linglot_submissions) + (SELECT COUNT(*) FROM p_linglot_solved_keys) AS n").get()).toEqual({ n: 0 });
+    // The answer is written without paying for the pictures again; the same piece is not solved twice.
+    expect(t.ai.calls.at(-1)).toMatchObject({ tier: "writer" });
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài này lại xem");
+    await t.flush();
+    expect(sentTo(t, STAFF_GROUP)).toHaveLength(2);
+    expect(countOf(m, isSolve)).toBe(1);
+  }, 60_000);
+
+  it("uses the teachers' key when the page is one of the class's book", async () => {
+    const m = await start([]);
+    const { t } = m;
+    addKey(m, 24, KEY_24);
+    const p = read24({ "1/1": { answer: "sai" } }) as { exercises: unknown };
+    t.ai.reply((i) => (i.system ?? "").includes("sent, 1 picture"), { pages: [{ image: 1, printed: 24, exercises: p.exercises }] });
+    // `start` scripted the two-page reading first, so this piece is read by its own rule.
+    (t.ai as unknown as { rules: { match: unknown }[] }).rules.reverse();
+    t.ai.reply(hears(/cham/), calls("grading.here"));
+    t.channel.addMedia("trang-24", await pagePhoto(3), "image/jpeg");
+    await t.say(TEACHERS, GV, "Vinh chấm giúp cô bài này", { attachments: [photo("trang-24")] });
+    await t.flush();
+    const out = sentTo(t, TEACHERS).at(-1);
+    expect(out?.text).toContain("9 điểm");
+    expect(out?.text).toContain("theo đáp án trang 24");
+    expect(countOf(m, isSolve)).toBe(0);
+  }, 60_000);
+
+  it("says a blank exercise is blank, and solves it when asked", async () => {
+    const m = await start(["", "", "", "", ""]);
+    const { t } = m;
+    t.ai.reply(hears(/giai/), calls("grading.here", { solve: true })).reply(hears(/cham/), calls("grading.here"));
+    await pdf(m, GV, GV, "chấm giúp cô", { threadKind: "user" });
+    await t.flush();
+    expect(textsTo(t, GV)).toEqual([expect.stringContaining("còn trống")]);
+    expect(pictures(m, GV)).toEqual([]);
+    await t.say(GV, GV, "ừ giải luôn đi em", { threadKind: "user" });
+    await t.flush();
+    expect(textsTo(t, GV).at(-1)).toContain("Bài 1: 1. B; 2. went; 3. True; 4. saw; 5. ?");
+  }, 60_000);
+
+  it("says he is on it only when it takes more than 15 seconds", async () => {
+    const m = await start(["B", "went", "True", "saw", "x"]);
+    const { t } = m;
+    t.ai.reply(hears(/cham/), calls("grading.here"));
+    const extract = t.ai.extract.bind(t.ai);
+    let go: () => void = () => undefined;
+    const gate = new Promise<void>((r) => (go = r));
+    let reading: () => void = () => undefined;
+    const started = new Promise<void>((r) => (reading = r));
+    t.ai.extract = async (s, i, o) => {
+      if (isHereRead(i)) {
+        reading();
+        await gate;
+      }
+      return extract(s, i, o);
+    };
+    t.channel.addMedia("bai-doc", samplePdf(2), "application/pdf");
+    t.channel.deliver({ threadId: STAFF_GROUP, senderId: GV, text: "Vinh chấm bài này", attachments: [{ kind: "file", name: "bai-doc.pdf", refId: "bai-doc" }] });
+    await started;
+    await t.clock.advance(14_000);
+    expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM outbox").get()).toEqual({ n: 0 });
+    await t.clock.advance(2_000);
+    go();
+    await t.flush();
+    expect(textsTo(t, STAFF_GROUP)).toEqual(["Em chấm liền, chờ em một chút nhé.", expect.stringContaining("10 điểm")]);
+  }, 60_000);
+
+  it("is never a parent's or a student's tool", async () => {
+    const m = await start(["B"], "auto");
+    const { t } = m;
+    t.ai.reply(isTurn, (i: AiInput) => (resultsOf(i).length === 0 ? { tools: [{ action: "grading.here", args: {} }] } : { reply: "Bài này thầy cô xem cho em nhé." }));
+    await pdf(m, MINH.group, MINH.zaloId, "Vinh ơi chấm bài này giúp em?");
+    await t.flush();
+    expect(pictures(m, MINH.group)).toEqual([]);
+    expect(countOf(m, isHereRead) + countOf(m, isSolve)).toBe(0);
+    const out = await t.bot.services.commands.run({ action: "grading.here", args: {}, requester: { kind: "person", zaloId: MINH.zaloId, threadId: MINH.group }, reason: "test" });
+    expect(out.status).toBe("denied");
+  }, 60_000);
+});

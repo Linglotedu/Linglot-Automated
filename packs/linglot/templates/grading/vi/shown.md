@@ -1,1 +1,1 @@
-Bài {{kind}} của {{name}} đây ạ{{#if hasScore}}, {{score}} điểm{{/if}}.{{#if hasUnsure}} Chỗ dấu ? ({{unsure}}) {{me}} chưa chắc.{{/if}}
+Bài {{kind}} của {{name}} đây ạ{{#if hasScore}}, {{score}} điểm{{/if}}.{{#if hasSolved}} Trang {{solved}} không có đáp án nên {{me}} tự giải.{{/if}}{{#if hasUnsure}} Chỗ dấu ? ({{unsure}}) {{me}} chưa chắc.{{/if}}

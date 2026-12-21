@@ -1,10 +1,11 @@
 import { type Bi, type IncomingEvent } from "@linglot/core";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { Graded, Grading } from "../../src/domain/gradings.js";
-import { formatScore } from "../../src/domain/scoring.js";
+import { formatScore, normalizeLabel } from "../../src/domain/scoring.js";
 import { addressOf, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
 import { backoff, blankExercises, drawGrading, FEATURE_ID, MAX_ATTEMPTS, modeOf, msgOf, settingsOf, STAFF_ROLES, unreadPages, type Ctx } from "./engine.js";
 import { levelOpen } from "./gate.js";
+import { lacksLine } from "./solve.js";
 import { closeExpired, closeQuestion, waitsUntil } from "./questions.js";
 import { givenName, itemsLine, kindName, nameOf, recordScore, workOf } from "./work.js";
 
@@ -28,7 +29,11 @@ const unsureItems = (g: Grading): Graded[] => {
 /** What a template needs to say about a marked piece of work. */
 export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
   const full = nameOf(ctx, g.studentId);
-  const unsure = unsureItems(g);
+  // Pages the teachers have no key of, solved by Vinh: said plainly, with what a page lacked.
+  const own = g.keyVersions.flatMap((v) => ctx.pack.solved.get(v) ?? []).sort((a, b) => a.page - b.page);
+  const same = (a: { exercise: string; item: string }, b: { exercise: string; item: string }): boolean => normalizeLabel(a.exercise) === normalizeLabel(b.exercise) && normalizeLabel(a.item) === normalizeLabel(b.item);
+  const lacking = own.flatMap((k) => k.items.filter((i) => i.lacks !== undefined && g.pages.some((p) => p.page === k.page && p.items.some((x) => x.verdict === "unsure" && same(x, i)))));
+  const unsure = unsureItems(g).filter((i) => !lacking.some((l) => same(l, i)));
   const blank = [...new Set(blankExercises(g).map((b) => b.exercise))].join(", ");
   const said = g.pages.flatMap((p) => p.items).filter((i) => i.said === true);
   const unknown = g.pages.filter((p) => p.page === undefined).length;
@@ -42,6 +47,10 @@ export function markedData(ctx: Ctx, g: Grading): Record<string, unknown> {
     hasScore: g.score !== undefined,
     noScore: g.score === undefined,
     score: g.score === undefined ? "" : { vi: formatScore(g.score, "vi"), en: formatScore(g.score, "en") },
+    hasSolved: own.length > 0,
+    solved: own.map((k) => k.page).join(", "),
+    hasLacks: lacking.length > 0,
+    lacks: lacksLine(lacking),
     hasUnsure: unsure.length > 0,
     unsure: itemsLine(unsure),
     hasBlank: blank !== "",

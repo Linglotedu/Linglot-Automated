@@ -1029,6 +1029,14 @@
    "who": "gv",
    "where": "dm",
    "tagged": false,
+   "text": "chấm bài này rồi trả ảnh về đây cho cô",
+   "expect": "grading.here"
+  },
+  {
+   "section": "10",
+   "who": "gv",
+   "where": "dm",
+   "tagged": false,
    "text": "Minh bài 2 câu 3 đúng",
    "expect": "grading.correct",
    "args": {

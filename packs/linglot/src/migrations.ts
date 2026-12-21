@@ -628,4 +628,30 @@ CREATE TABLE p_linglot_plan_days (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "011_no_key",
+    sql: `
+-- Book pages a teacher or the management said have no answer key: Vinh solves them himself.
+CREATE TABLE p_linglot_no_keys (
+  book_id TEXT NOT NULL,
+  page    INTEGER NOT NULL,
+  said_by TEXT NOT NULL,
+  at      TEXT NOT NULL,
+  PRIMARY KEY (book_id, page)
+);
+
+-- The provisional keys he solved, apart from the teachers' keys. cut 1: made from a photo that did not show the whole page.
+CREATE TABLE p_linglot_solved_keys (
+  id         TEXT PRIMARY KEY,
+  book_id    TEXT NOT NULL,
+  page       INTEGER NOT NULL,
+  version    INTEGER NOT NULL,
+  items_json TEXT NOT NULL,
+  cut        INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  UNIQUE (book_id, page, version)
+);
+`,
+  },
 ];

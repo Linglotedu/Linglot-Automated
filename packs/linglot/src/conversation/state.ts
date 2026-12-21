@@ -25,8 +25,8 @@ export function conversationState(s: LinglotServices, now: Date): string[] {
         ]),
     withStudents.size === 0 ? "Chưa có danh sách học viên của lớp nào." : `Đã có danh sách học viên của ${withStudents.size} lớp.`,
     keys === 0
-      ? "Chấm bài: chưa có đáp án nào được đưa vào. Chấm thử một ảnh ngay trong lúc trò chuyện thì được (xem ảnh, nói câu nào sai), nhưng không ghi điểm; chấm chính thức cần giáo viên gửi đáp án và duyệt."
-      : `Chấm bài: đã có đáp án của ${keys} trang sách. Chấm chính thức vẫn cần giáo viên duyệt trước khi trả; chấm thử ảnh lúc trò chuyện thì không ghi điểm.`,
+      ? "Chấm bài: chưa có đáp án nào được đưa vào. Đồng nghiệp gửi ảnh hoặc PDF vào chat nhờ chấm thì chấm ngay được, gửi lại ảnh có bút đỏ, không ghi điểm; không có đáp án thì tự giải. Bài học sinh nộp thì hỏi giáo viên đáp án trước, giáo viên nói không có thì tự giải rồi chấm."
+      : `Chấm bài: đã có đáp án của ${keys} trang sách; trang không có đáp án thì tự giải khi giáo viên nói là không có. Bài học sinh nộp thì giáo viên xem rồi mới trả. Đồng nghiệp gửi ảnh hoặc PDF vào chat nhờ chấm thì chấm ngay, gửi lại ảnh có bút đỏ, không ghi điểm.`,
     ...(s.settings.effective<{ broadcastTargets?: string }>("control-room").broadcastTargets === "test-only" ? ["Giai đoạn thử: thông báo chỉ gửi được vào nhóm thử nghiệm, chưa gửi vào nhóm lớp."] : []),
   ];
 }

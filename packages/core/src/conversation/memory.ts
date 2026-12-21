@@ -9,6 +9,8 @@ export const PHOTO_WINDOW_MS = 10 * 60_000;
 /** At most this many photos are looked at in one turn. */
 export const MAX_PHOTOS = 4;
 const KEEP_PHOTOS = 30;
+/** Photos sent one after the other with no longer pause than this are one piece of work. */
+const BURST_MS = 2 * 60_000;
 
 /** One earlier message as Vinh reads it. `senderId` is undefined for his own. */
 export type Line = { at: Date; msgId?: string; senderId?: string; senderName: string; text: string; mine: boolean };
@@ -56,6 +58,19 @@ export class ThreadMemory {
     const quoted = all.filter((p) => p.msgId === e.quote?.msgId);
     const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS);
     return (quoted.length > 0 ? quoted : own).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
+  }
+
+  /**
+   * The one piece of work this message asks to have done: the photos it quotes, else the last ones this person sent in a row
+   * (a piece sent earlier is not mixed in). At most `max`, oldest first.
+   */
+  pieceFor(e: IncomingEvent, max: number): AttachmentRef[] {
+    const all = this.photos.get(e.threadId) ?? [];
+    const quoted = all.filter((p) => p.msgId === e.quote?.msgId);
+    if (quoted.length > 0) return quoted.flatMap((p) => p.refs).slice(0, max);
+    const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS).sort((a, b) => a.at - b.at);
+    const start = own.findLastIndex((p, i) => i === 0 || p.at - (own[i - 1]?.at ?? 0) > BURST_MS);
+    return own.slice(Math.max(0, start)).flatMap((p) => p.refs).slice(0, max);
   }
 
   /**

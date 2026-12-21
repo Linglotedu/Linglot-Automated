@@ -1,6 +1,6 @@
 import type { z } from "zod";
 import type { FeatureCtx } from "../features/feature.js";
-import type { OutgoingMessage } from "../channel/channel.js";
+import type { AttachmentRef, OutgoingMessage } from "../channel/channel.js";
 import type { MainClearance } from "../outbox/gate.js";
 import type { EnqueueResult, Priority } from "../outbox/outbox.js";
 import type { Directory } from "../directory/directory.js";
@@ -29,6 +29,8 @@ export type ActionCtx = {
   approvedBy?: string;
   /** The owning feature's context (its db, settings, templates and pack services). Set by the plugin host when it registers the action. */
   feature?: FeatureCtx;
+  /** The photos and PDF files the person's message is about (its own, the quoted ones, or their last ones); only in a conversation with staff. */
+  attachments?: AttachmentRef[];
 };
 
 /** What an approval text may read, so it is built from what will run and not from what the caller says. Read-only. */
@@ -121,6 +123,8 @@ export type ActionDef<A> = {
    * relies on, so in a conversation it runs at once, with no read-back. Must be `noConfirm` and open no approval.
    */
   bookkeeping?: boolean;
+  /** One honest line for an action that may take long: said once, in the conversation, when it is still running after about 15 seconds. */
+  waitLine?: Bi;
   /** For someone with no role who writes by direct message (passing their words on): offered and run only there. */
   outsider?: boolean;
   /**

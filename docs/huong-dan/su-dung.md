@@ -133,6 +133,8 @@ File lớp là sự thật: Vinh đọc tab KẾ HOẠCH mười phút một l�
 
 - **Sửa bài chấm**: trả lời thẳng vào ảnh bài, ví dụ `câu 3 đúng, câu 5 sai`. Vinh sửa ngay và gửi ảnh mới.
 - **Chưa có đáp án**: Vinh hỏi ngay trong nhóm. Thầy cô gửi ảnh trang đáp án vào nhóm; Vinh đọc lại thành danh sách, đúng thì trả lời `duyệt`.
+- **Không có đáp án**: nhắn `không có đáp án` hoặc `em tự chấm đi`. Vinh tự giải rồi chấm, nói rõ là tự giải, câu nào không chắc thì để dấu ?. Sau này gửi đáp án thật thì Vinh chấm lại.
+- **Nhờ chấm ngay một bài**: gửi ảnh hoặc PDF (tối đa 10 trang) rồi nhắn `Vinh chấm bài này`. Vinh gửi lại ảnh có bút đỏ ngay tại đó, không ghi điểm. Dùng được trong nhóm giáo viên, nhóm vận hành, nhóm thử nghiệm và tin nhắn riêng.
 - Trình độ chưa qua bộ chấm thử thì bài chấm chỉ là nháp, thầy cô không nhận gì.
 
 ### Bảng thống kê thứ 2

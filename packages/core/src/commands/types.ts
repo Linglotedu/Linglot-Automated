@@ -34,7 +34,13 @@ export type ApproverSpec = {
 export type PermissionRule = "scheduler" | "everyone" | `role:${string}` | `role:${string}(own-class)` | `role:${string}(any-class)`;
 
 /** `messageVi` is the reply; `messageEn` the same reply in English (the outbox picks the reader's language). */
-export type ActionResult = { messageVi?: string; messageEn?: string; data?: unknown };
+export type ActionResult = {
+  messageVi?: string;
+  messageEn?: string;
+  data?: unknown;
+  /** Local pictures that go out with the answer of a conversation with staff (marked pages). Never to a family. */
+  images?: string[];
+};
 
 /** `reach`: how far the action reaches (see `commands/access.ts`); the bus always fills it in. */
 export type ActionSummary = {
@@ -68,4 +74,6 @@ export type ActionInfo = {
   family?: "read" | "notice";
   /** Vinh's own bookkeeping (ActionDef.bookkeeping): runs without a read-back. */
   bookkeeping?: boolean;
+  /** Said to the person when the action is still running after a while (ActionDef.waitLine). */
+  waitLine?: Bi;
 };
