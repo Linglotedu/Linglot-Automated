@@ -120,7 +120,7 @@ export class MediaStore implements MediaPort {
       const cached = await this.cached(metaPath);
       if (cached) return cached;
       if (ref.size !== undefined && ref.size > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${ref.size} bytes`);
-      let got = await this.deps.download(ref);
+      let got = await this.download(ref);
       if (got.bytes.byteLength > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${got.bytes.byteLength} bytes`);
       // One that cannot be converted is kept as it came: whoever opens it says what is wrong with it.
       got = (await this.deps.convert?.({ bytes: got.bytes, mime: mimeOf(got.bytes, got.mime) }).catch(() => undefined)) ?? got;
@@ -137,6 +137,17 @@ export class MediaStore implements MediaPort {
     } catch (err) {
       if (err instanceof MediaError) throw err;
       throw new MediaError("failed", `Could not get the ${ref.kind}: ${err instanceof Error ? err.message : String(err)}`, { cause: err });
+    }
+  }
+
+  /** A hiccup of the network is tried again at once, twice; an answer that says no is not. */
+  private async download(ref: AttachmentRef): Promise<DownloadedMedia> {
+    for (let left = 2; ; left--) {
+      try {
+        return await this.deps.download(ref);
+      } catch (err) {
+        if (left === 0 || !(err instanceof MediaError) || err.reason !== "failed") throw err;
+      }
     }
   }
 

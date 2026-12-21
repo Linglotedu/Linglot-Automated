@@ -1172,20 +1172,19 @@ describe("groups", () => {
       const down = (() => Promise.reject(new TypeError("fetch failed"))) as unknown as typeof fetch;
       await expect(make({ fetchImpl: down, lookupImpl }).downloadMedia(photo)).rejects.toMatchObject({ reason: "failed" });
     });
-    it("fetches files from Zalo's download servers too, always over HTTPS", async () => {
+    it("fetches a file from whatever server Zalo names, always over HTTPS", async () => {
       const { calls, fetchImpl, lookupImpl } = fetchOf(() => new Response("%PDF-1.7", { headers: { "content-type": "application/octet-stream" } }));
       const c = make({ fetchImpl, lookupImpl });
-      for (const url of ["https://b1-te-1.dlfl.vn/x/Part%206.pdf", "https://f9.dlfl.me/x", "http://f21-zpc.zdn.vn/x"]) expect((await c.downloadMedia({ kind: "file", refId: "1", url })).bytes.byteLength).toBe(8);
+      for (const url of ["https://file-stal-11.flchat.vn/x/Part%206.pdf", "https://a-server-nobody-has-seen-yet.vn/x", "http://f21-zpc.zdn.vn/x"]) expect((await c.downloadMedia({ kind: "file", refId: "1", url })).bytes.byteLength).toBe(8);
       expect(calls).toHaveLength(3);
       expect(calls.every((u) => String(u).startsWith("https://"))).toBe(true);
-      await expect(c.downloadMedia({ kind: "file", refId: "1", url: "https://dlfl.vn.evil.example.com/x" })).rejects.toThrow(/not a Zalo media host \(dlfl\.vn\.evil/);
     });
 
-    it("fetches only from Zalo media hosts that resolve to public addresses, never from a crafted address", async () => {
+    it("never lets an address in a message reach this computer or its network", async () => {
       const { calls, fetchImpl, lookupImpl } = fetchOf(() => new Response("x"));
       const c = make({ fetchImpl, lookupImpl });
       for (const url of [
-        "https://evil.example.com/p.jpg", "https://zdn.vn.evil.example.com/p.jpg", "https://127.0.0.1/p.jpg", "https://[::1]/p.jpg",
+        "https://127.0.0.1/p.jpg", "https://[::1]/p.jpg",
         "https://169.254.169.254/latest/meta-data", "https://inside.zdn.vn/p.jpg", "https://user:pw@f21-zpc.zdn.vn/p.jpg",
       ]) {
         await expect(c.downloadMedia({ ...photo, url }), url).rejects.toMatchObject({ reason: "no-link" });
@@ -1193,12 +1192,12 @@ describe("groups", () => {
       expect(calls).toEqual([]);
     });
 
-    it("follows a redirect by hand only to another allowed public host, and at most five times", async () => {
+    it("follows a redirect by hand, never into this network, and at most five times", async () => {
       const hop = (to: string) => new Response(null, { status: 302, headers: { location: to } });
       const ok = fetchOf((u) => (u.hostname === "f21-zpc.zdn.vn" ? hop("https://s120.zadn.vn/q.jpg") : new Response(new Uint8Array([9]), { headers: { "content-type": "image/jpeg" } })));
       expect([...(await make({ fetchImpl: ok.fetchImpl, lookupImpl }).downloadMedia(photo)).bytes]).toEqual([9]);
       expect(ok.calls).toEqual([photo.url, "https://s120.zadn.vn/q.jpg"]);
-      for (const to of ["https://169.254.169.254/latest/meta-data", "https://evil.example.com/x", "http://f21-zpc.zdn.vn/p.jpg", "https://inside.zdn.vn/x"]) {
+      for (const to of ["https://169.254.169.254/latest/meta-data", "https://inside.zdn.vn/x"]) {
         const bad = fetchOf((u) => (u.hostname === "f21-zpc.zdn.vn" ? hop(to) : new Response("secret")));
         await expect(make({ fetchImpl: bad.fetchImpl, lookupImpl }).downloadMedia(photo), to).rejects.toMatchObject({ reason: "no-link" });
         expect(bad.calls).toEqual([photo.url]);

@@ -668,6 +668,10 @@ export class Pipeline {
       } catch (err) {
         // Kind, reason and server only: enough to repair it, and no address or name of the file.
         this.d.log.warn({ kind: ref.kind, reason: (err as { reason?: string }).reason, err: err instanceof Error ? err.message : "error" }, "conversation: a photo or file could not be fetched");
+        if (ref.kind === "file") {
+          fileNotes.push(`Tệp ${named(ref)} em tải về không được: lỗi ở phía em, không phải tại người gửi. Nói thật như vậy, gọi nó là tệp chứ không phải ảnh`);
+          seen++;
+        }
       }
     }
     const rankOfLine = (id: string | undefined): Rank => {

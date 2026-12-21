@@ -25,7 +25,7 @@ import {
 import { DestType, LoginQRCallbackEventType, ThreadType, Zalo, ZaloApiError, type API, type LoginQRCallbackEvent, type MessageContent, type Reactions, type SendMessageQuote } from "zca-js";
 import { imageSize } from "./image-size.js";
 import { LoginGate } from "./login-gate.js";
-import { defaultLookup, MAX_MEDIA_REDIRECTS, refuseMediaUrl, ZALO_MEDIA_HOSTS, type LookupAll } from "./media-guard.js";
+import { defaultLookup, MAX_MEDIA_REDIRECTS, refuseMediaUrl, type LookupAll } from "./media-guard.js";
 import { normalizeZca } from "./normalize.js";
 import { RawMessageCache } from "./raw-cache.js";
 import { emojiToIcon } from "./reactions.js";
@@ -111,8 +111,6 @@ export type ZaloChannelOptions = {
   uploadTimeoutMs?: number;
   /** How long one download may take. Default 60 seconds. */
   downloadTimeoutMs?: number;
-  /** Hosts (and their subdomains) media may be fetched from. Default `ZALO_MEDIA_HOSTS`. */
-  mediaHosts?: readonly string[];
   /** Resolves a media host to its addresses, to refuse private ones (default: the system resolver). */
   lookupImpl?: LookupAll;
 };
@@ -868,15 +866,14 @@ export class ZaloChannel implements Channel {
     if (url.protocol === "http:" && url.port === "") url.protocol = "https:";
     if (url.protocol !== "https:") throw new MediaError("no-link", `The ${att.kind} address is not HTTPS`);
     if (att.size !== undefined && att.size > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${att.kind} is ${att.size} bytes`);
-    const hosts = this.o.mediaHosts ?? ZALO_MEDIA_HOSTS;
     const resolve = this.o.lookupImpl ?? defaultLookup;
     const signal = AbortSignal.timeout(this.o.downloadTimeoutMs ?? 60_000);
     let res: Response;
     for (let hop = 0; ; hop++) {
-      const refused = await refuseMediaUrl(url, hosts, resolve);
+      const refused = await refuseMediaUrl(url, resolve);
       if (refused !== undefined) throw new MediaError("no-link", `The ${att.kind} address is refused: ${refused}`);
       try {
-        res = await (this.o.fetchImpl ?? fetch)(url, { signal, redirect: "manual" });
+        res = await (this.o.fetchImpl ?? fetch)(url, { signal, redirect: "manual", headers: { referer: "https://chat.zalo.me/", accept: "*/*" } });
       } catch (err) {
         throw new MediaError("failed", `Download of the ${att.kind} failed: ${errName(err)}`, { cause: err });
       }
@@ -886,12 +883,13 @@ export class ZaloChannel implements Channel {
       if (location === null || hop >= MAX_MEDIA_REDIRECTS) throw new MediaError("failed", `Download of the ${att.kind} failed: too many or empty redirects`);
       try {
         url = new URL(location, url);
+        if (url.protocol === "http:" && url.port === "") url.protocol = "https:";
       } catch (err) {
         throw new MediaError("failed", `Download of the ${att.kind} failed: a redirect to an invalid address`, { cause: err });
       }
     }
     if (res.status === 404 || res.status === 410) throw new MediaError("not-found", `Zalo no longer has the ${att.kind} (HTTP ${res.status})`);
-    if (!res.ok) throw new MediaError("failed", `Download of the ${att.kind} failed: HTTP ${res.status}`);
+    if (!res.ok) throw new MediaError("failed", `Download of the ${att.kind} failed: HTTP ${res.status} (${url.hostname.slice(0, 80)})`);
     const declared = Number(res.headers.get("content-length") ?? NaN);
     if (declared > MAX_MEDIA_BYTES) {
       await res.body?.cancel().catch(() => {});

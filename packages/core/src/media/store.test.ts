@@ -45,6 +45,17 @@ describe("MediaStore", () => {
     expect([f.mime, f.path.endsWith(".jpg"), seen]).toEqual(["image/jpeg", true, ["image/jxl"]]);
   });
 
+  it("tries again when the network hiccups, not when the file is gone", async () => {
+    let tries = 0;
+    serve = () => (++tries < 3 ? Promise.reject(new MediaError("failed", "network")) : Promise.resolve({ bytes: new Uint8Array([1]), mime: "image/jpeg" }));
+    expect((await store().get(photo("hiccup"))).bytes).toBe(1);
+    expect(tries).toBe(3);
+    tries = 0;
+    serve = () => (tries++, Promise.reject(new MediaError("not-found", "gone")));
+    await expect(store().get(photo("gone"))).rejects.toMatchObject({ reason: "not-found" });
+    expect(tries).toBe(1);
+  });
+
   it("knows a photo by its bytes, whatever the server calls it: Zalo says image/jpg", async () => {
     const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46]);
     for (const [n, label] of ["image/jpg", "application/octet-stream", "text/html", "image/jpeg; charset=x"].entries()) {
