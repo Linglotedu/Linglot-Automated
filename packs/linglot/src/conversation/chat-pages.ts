@@ -1,11 +1,25 @@
+import { readdir, rm, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { pagesOf } from "../media/pages.js";
 
 /** How many pages of a PDF Vinh looks at when somebody asks about it in a chat: enough for a test paper, cheap enough to do at once. */
 const CHAT_PAGES = 8;
+/** The drawn pages are only needed for the answer; the next PDF clears what is older than this. */
+const KEEP_MS = 24 * 3_600_000;
+
+async function clearOld(dir: string): Promise<void> {
+  for (const name of await readdir(dir).catch(() => [])) {
+    const path = join(dir, name);
+    const s = await stat(path).catch(() => undefined);
+    if (s?.isFile() && Date.now() - s.mtimeMs > KEEP_MS) await rm(path, { force: true }).catch(() => undefined);
+  }
+}
 
 /** The first pages of a PDF as pictures, for a conversation (`PackDef.conversation.pages`). An unreadable file gives none. */
 export async function chatPages(file: { path: string; mime: string }): Promise<{ images: string[]; pages: number }> {
-  const drawn = await pagesOf([{ path: file.path, mime: "application/pdf" }], { maxPdfPages: CHAT_PAGES, maxSide: 1600, pdfTimeoutMs: 30_000 });
+  const outDir = join(dirname(file.path), "chat-pages");
+  await clearOld(outDir);
+  const drawn = await pagesOf([{ path: file.path, mime: "application/pdf" }], { outDir, maxPdfPages: CHAT_PAGES, maxSide: 1600, pdfTimeoutMs: 30_000 });
   const images = drawn.flatMap((p) => ("path" in p ? [p.path] : []));
   const total = drawn.flatMap((p) => ("error" in p && p.error.pages !== undefined ? [p.error.pages] : []))[0];
   return { images, pages: total ?? images.length };

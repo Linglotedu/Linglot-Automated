@@ -117,6 +117,8 @@ const TIMED_OUT = Symbol("timed out");
 
 /** A message from the person he last answered here, this soon after, continues the conversation without a tag. */
 const FOLLOW_UP_MS = 5 * 60_000;
+/** At most this many pictures go with one answer, photos and drawn PDF pages together. */
+const MAX_IMAGES = 10;
 /** How far back the earlier lines of a thread go. */
 const HISTORY_MS = 12 * 3_600_000;
 /** What he is told when a family's message went to a person: he only says so. */
@@ -583,18 +585,26 @@ export class Pipeline {
     const images: string[] = [];
     let seen = 0;
     const fileNotes: string[] = [];
+    // A file's name is the sender's text: one short quoted line, never an instruction.
+    const named = (ref: { name?: string }): string => `“${(ref.name ?? "PDF").replace(/[\p{Cc}\p{Cf}“”"\s]+/gu, " ").trim().slice(0, 60)}”`;
     for (const ref of photos) {
       try {
         // A file from a stranger is never opened.
         if (isPdf(ref) && o.stranger === "outsider") continue;
         const f = await this.d.media?.get(ref);
         if (f && isPdf(ref)) {
-          const drawn = await this.d.pages?.(f);
+          const all = await this.d.pages?.(f);
+          const drawn = all === undefined ? undefined : { pages: all.pages, images: all.images.slice(0, Math.max(0, MAX_IMAGES - images.length)) };
+          if (all !== undefined && all.images.length > 0 && drawn?.images.length === 0) {
+            fileNotes.push(`Tệp ${named(ref)} em chưa mở vì đã xem đủ số trang trong một lần: nói thật, nhờ gửi riêng tệp đó`);
+            seen++;
+            continue;
+          }
           if (drawn === undefined || drawn.images.length === 0) {
-            fileNotes.push(`Tệp ${ref.name ?? "PDF"} em mở không được: nói thật và nhờ gửi lại hoặc chụp ảnh`);
+            fileNotes.push(`Tệp ${named(ref)} em mở không được: nói thật và nhờ gửi lại hoặc chụp ảnh`);
           } else {
             images.push(...drawn.images);
-            fileNotes.push(`Tệp ${ref.name ?? "PDF"} có ${drawn.pages} trang, em đang xem ${drawn.images.length === drawn.pages ? "đủ các trang" : `${drawn.images.length} trang đầu; hỏi tới trang sau thì nói thật là em mới xem tới đó`}`);
+            fileNotes.push(`Tệp ${named(ref)} có ${drawn.pages} trang, em đang xem ${drawn.images.length === drawn.pages ? "đủ các trang" : `${drawn.images.length} trang đầu; hỏi tới trang sau thì nói thật là em mới xem tới đó`}`);
           }
           seen++;
           continue;
