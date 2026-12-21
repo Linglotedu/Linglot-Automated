@@ -66,7 +66,7 @@ function checkItems(items: readonly KeyItem[]): void {
 }
 
 /** The items after `change`; the same array when nothing changes. */
-function applyChange(items: KeyItem[], change: KeyItemChange): KeyItem[] {
+export function applyChange(items: KeyItem[], change: KeyItemChange): KeyItem[] {
   const idx = items.findIndex((i) => sameLabel(i, change.exercise, change.item));
   const cur = idx === -1 ? undefined : items[idx];
   let next: KeyItem;

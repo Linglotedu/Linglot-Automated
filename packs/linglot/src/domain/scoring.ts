@@ -17,6 +17,8 @@ export type KeyItem = {
   open?: boolean;
   /** Only in a key Vinh solved himself: he is not sure of the answer, so the item is the teacher's to decide. */
   unsure?: boolean;
+  /** Only in such a key: the teacher who corrected the item. */
+  fixedBy?: string;
   /** What the page lacks to solve the item. */
   lacks?: Lack;
 };

@@ -19,6 +19,7 @@ export const LINGLOT_EVENTS = [
   "stats.posted",
   "key.approved",
   "key.missing",
+  "solved.changed",
   "grading.drafted",
   "grading.sent",
   "grading.returned",
@@ -83,6 +84,8 @@ export type LinglotEvents = {
   "stats.posted": { classId: string; isoWeek: string; by: string; at: Date };
   /** A book page's key was approved, or an approved key was fixed (a new version): drafts made with an older one may be re-scored. */
   "key.approved": { keyId: string; bookId: string; page: number; version: number; by: string };
+  /** A teacher corrected an answer in a key Vinh solved himself: work marked with it is marked again. */
+  "solved.changed": { keyId: string; bookId: string; page: number };
   /**
    * Grading met a page with no approved key (`bookId` set), or a class whose book nobody named (`bookId` absent): the
    * answer-keys feature asks in the class's teacher group at once, once per book and page (or once per class for the book).

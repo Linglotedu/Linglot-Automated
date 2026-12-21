@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { Bi } from "@linglot/core";
 import { normalizeLabel, type KeyItem, type Lack } from "../../src/domain/scoring.js";
+import type { Grading } from "../../src/domain/gradings.js";
+import type { SolvedKey } from "../../src/domain/solved-keys.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
 
 /**
@@ -72,6 +74,41 @@ function itemsOf(exercises: z.infer<typeof solvedSchema>["pages"][number]["exerc
     }
   }
   return [...out.values()];
+}
+
+/** The keys Vinh solved himself that this work was marked with, by page. */
+export const solvedKeysOf = (ctx: Ctx, g: Pick<Grading, "keyVersions">): SolvedKey[] => g.keyVersions.flatMap((v) => ctx.pack.solved.get(v) ?? []).sort((a, b) => a.page - b.page);
+
+/** Those whose answers the class's teachers have not been shown yet. */
+export const untoldKeys = (ctx: Ctx, g: Pick<Grading, "keyVersions" | "classId">): SolvedKey[] => solvedKeysOf(ctx, g).filter((k) => !ctx.pack.solved.wasTold(g.classId, k.bookId, k.page));
+
+/** "bài 1: 1 B, 2 A, 3 went; bài 2: 1 ?": his answers in short, for the teachers to look over. */
+export function answersLine(keys: readonly SolvedKey[]): Bi {
+  const one = (k: SolvedKey, lang: "vi" | "en"): string =>
+    [...new Set(k.items.map((i) => i.exercise))]
+      .map((ex) => `${lang === "vi" ? "bài" : "exercise"} ${ex}: ${k.items.filter((i) => i.exercise === ex && i.excluded !== true).map((i) => `${i.item} ${i.unsure === true ? "?" : (i.answers[0] ?? "?").slice(0, 60)}`).join(", ")}`)
+      .join("; ");
+  const all = (lang: "vi" | "en"): string => keys.map((k) => `${keys.length > 1 ? `${lang === "vi" ? "trang" : "page"} ${k.page} ` : ""}${one(k, lang)}`).join("; ");
+  return { vi: all("vi"), en: all("en") };
+}
+
+/**
+ * What a teacher's correction of one student's item says about a key Vinh solved himself: the answer they gave, the student's answer they
+ * count as right, or an answer of his they call wrong. True when the key changed. A teacher's own key is never touched here.
+ */
+export function learnFrom(ctx: Ctx, g: Grading, op: { page?: number | undefined; exercise: string; item: string; verdict: string; key?: string | undefined }, by: string): boolean {
+  const key = solvedKeysOf(ctx, g).find((k) => k.page === op.page);
+  if (key === undefined || ctx.pack.keys.forPage(key.bookId, key.page) !== undefined) return false;
+  const same = (i: { exercise: string; item: string }): boolean => normalizeLabel(i.exercise) === normalizeLabel(op.exercise) && normalizeLabel(i.item) === normalizeLabel(op.item);
+  const was = g.pages.find((p) => p.page === op.page)?.items.find(same);
+  if (was === undefined || !key.items.some(same)) return false;
+  const answer = was.answer.trim();
+  const at = { exercise: op.exercise, item: op.item };
+  const given = op.key?.trim() ?? "";
+  if (given !== "") return ctx.pack.solved.fix(key.bookId, key.page, { kind: "answers", ...at, answers: [given, ...(op.verdict === "right" && answer !== "" && answer !== given ? [answer] : [])] }, by) !== undefined;
+  if (answer === "" || was.verdict === op.verdict) return false;
+  if (op.verdict === "right") return ctx.pack.solved.fix(key.bookId, key.page, { kind: "variant", ...at, answer }, by) !== undefined;
+  return op.verdict === "wrong" && ctx.pack.solved.fix(key.bookId, key.page, { kind: "reject", ...at, answer }, by) !== undefined;
 }
 
 const LACK: Record<Lack, Bi> = {

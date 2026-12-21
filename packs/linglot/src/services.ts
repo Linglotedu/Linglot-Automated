@@ -284,7 +284,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     notes: new NoteStore({ db: platform.db, clock: platform.clock, emit }),
     tests: new TestCycles({ db: platform.db, clock: platform.clock, classes, calendar, scores, students }),
     keys: new AnswerKeyStore({ db: platform.db, clock: platform.clock, emit }),
-    solved: new SolvedKeys({ db: platform.db, clock: platform.clock }),
+    solved: new SolvedKeys({ db: platform.db, clock: platform.clock, emit }),
     books: new ClassBooks({ db: platform.db, clock: platform.clock, configured: () => configuredBooks(platform) }),
     gradings,
     accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings }),

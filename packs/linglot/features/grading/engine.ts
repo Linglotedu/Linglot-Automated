@@ -167,8 +167,8 @@ export function onRecorded(ctx: Ctx, e: LinglotEvents["submission.recorded"]): v
     .run(e.id, e.studentId, e.classId, at, at);
 }
 
-/** `key.approved`: work on that book page not returned yet is graded again with the new key at the next tick (from the stored readings). */
-export function onKeyApproved(ctx: Ctx, e: LinglotEvents["key.approved"]): void {
+/** `key.approved`, `solved.changed`: work on that book page not returned yet is graded again with the new key at the next tick (from the stored readings). */
+export function onKeyApproved(ctx: Ctx, e: LinglotEvents["solved.changed"]): void {
   if (modeOf(ctx) === "off") return;
   ctx.db.prepare("INSERT OR IGNORE INTO f_grading_key_changes (key_id, book_id, page, at) VALUES (?, ?, ?, ?)").run(e.keyId, e.bookId, e.page, nowIso(ctx));
 }

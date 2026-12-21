@@ -7,6 +7,7 @@ import { normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/s
 import {
   approverOf,
   bookProblem,
+  classesOf,
   countOf,
   draftOf,
   FEATURE_ID,
@@ -412,13 +413,16 @@ function targetOf(ctx: Ctx, a: FixArgs, by: string): { ok: true; key: AnswerKey 
   if (a.page === undefined) {
     const k = recentKeyOf(ctx, by);
     if (k) return { ok: true, key: k };
+    // The answers Vinh worked out and showed these teachers lately ("sai câu nào thầy cô nhắn em sửa").
+    const shown = ctx.pack.solved.toldTo(classesOf(ctx, by), new Date(ctx.clock.now().getTime() - 7 * 86_400_000)).filter((s) => ctx.pack.keys.forPage(s.bookId, s.page) === undefined && s.items.some((i) => normalizeLabel(i.item) === normalizeLabel(a.item) && (a.exercise === undefined || normalizeLabel(i.exercise) === normalizeLabel(a.exercise))));
+    if (shown.length === 1 && shown[0]) return { ok: true, key: shown[0] };
     return { ok: false, say: { vi: "Đáp án trang nào, sách nào ạ? Ví dụ “trang 24 sách B2 bài 3 câu 2 chấp nhận cả has gone”.", en: "Which page and book? E.g. “page 24 book B2 exercise 3 item 2 also accept has gone”." } };
   }
   const pick = pickBook(ctx, a.book === undefined ? undefined : bookName(a.book), by);
   if (!pick.ok) return { ok: false, say: bookProblem(pick, { vi: "trang 24 sách B2 bài 3 câu 2 là has gone", en: "page 24 book B2 exercise 3 item 2 is has gone" }) };
   const mine = recentKeyOf(ctx, by);
   if (mine && mine.state === "draft" && mine.bookId === pick.bookId && mine.page === a.page) return { ok: true, key: mine };
-  const k = ctx.pack.keys.forPage(pick.bookId, a.page);
+  const k = ctx.pack.keys.forPage(pick.bookId, a.page) ?? ctx.pack.solved.forPage(pick.bookId, a.page);
   if (k) return { ok: true, key: k };
   return { ok: false, say: { vi: `Chưa có đáp án trang ${a.page} sách ${pick.bookId} để sửa.`, en: `There is no key for page ${a.page}, book ${pick.bookId}, to change.` } };
 }
@@ -458,6 +462,11 @@ export async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult>
   const said = changeText(k, change);
   if (actx.mode === "shadow") return biMessage(withTrial(said));
 
+  // Vinh's own provisional answers: the teacher's word is enough, nothing a teacher approved changes.
+  if (k.state === "solved") {
+    ctx.pack.solved.fix(k.bookId, k.page, change, by);
+    return biMessage({ vi: `Dạ {{me}} sửa rồi ạ: ${said.vi}. Bài các bạn chưa được trả {{me}} chấm lại theo đó, bài thầy cô đã sửa thì {{me}} giữ nguyên.`, en: `Changed: ${said.en}. Work not passed on yet is marked again with it; what a teacher corrected stays.` });
+  }
   const group = staffGroup(ctx, threadOf(actx.requester));
   // A draft read back to this person here is edited at once: its yes is still to come.
   const open = k.state === "draft" ? draftOf(ctx, k.id) : undefined;

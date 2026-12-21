@@ -66,7 +66,12 @@ tính là đáp án thầy cô đã duyệt, và dùng lại cho các bạn khá
 
 - Câu Vinh không chắc: để dấu **?**, không tính điểm, thầy cô quyết.
 - Trang thiếu đoạn văn, bài nghe, hình hoặc đề bài: Vinh không đoán, để dấu ? và nói đúng là thiếu gì của bài nào.
-- Tin cho nhóm giáo viên nói rõ: "Trang 24 không có đáp án nên em tự giải rồi chấm, thầy cô xem kỹ giúp em."
+- Chữ học sinh viết trên ảnh không bao giờ là gợi ý để giải: Vinh chỉ giải theo phần in.
+- Tin cho nhóm giáo viên nói rõ: "Trang 24 không có đáp án nên em tự giải rồi chấm, thầy cô xem kỹ giúp em." Lần đầu dùng cho một trang của
+  lớp, tin kèm luôn đáp án Vinh giải: "Em giải: bài 1: 1 B, 2 A, 3 went… Sai câu nào thầy cô nhắn em sửa."
+- Thầy cô sửa thì đáp án tự giải được sửa theo và các bài cùng trang chưa trả được chấm lại, trừ bài thầy cô đã sửa: trả lời vào ảnh ("câu 3
+  đúng", "câu 5 sai, đáp án là went") hoặc nhắn "bài 1 câu 3 là went".
+- Đáp án giải khi chấm giúp trong chat không bao giờ dùng để chấm bài học sinh nộp.
 - Thầy cô gửi đáp án thật sau đó: đáp án thật thay bản tự giải, bài chưa chuyển được chấm lại (có câu mới thì đọc lại ảnh). Bài thầy cô
   đã sửa tay thì giữ nguyên.
 - Bộ chấm thử, nhóm giáo viên xem trước, không gửi gia đình: giữ nguyên như bài có đáp án.

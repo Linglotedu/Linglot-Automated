@@ -652,6 +652,15 @@ CREATE TABLE p_linglot_solved_keys (
   created_at TEXT NOT NULL,
   UNIQUE (book_id, page, version)
 );
+
+-- The classes whose teachers were shown the answers he solved for a page: shown once.
+CREATE TABLE p_linglot_solved_told (
+  class_id TEXT NOT NULL,
+  book_id  TEXT NOT NULL,
+  page     INTEGER NOT NULL,
+  at       TEXT NOT NULL,
+  PRIMARY KEY (class_id, book_id, page)
+);
 `,
   },
 ];
