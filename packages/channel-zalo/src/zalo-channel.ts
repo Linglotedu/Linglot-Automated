@@ -864,6 +864,8 @@ export class ZaloChannel implements Channel {
     } catch (err) {
       throw new MediaError("no-link", `The ${att.kind} address is not valid`, { cause: err });
     }
+    // Never fetched in the clear: a plain address is asked for over HTTPS.
+    if (url.protocol === "http:" && url.port === "") url.protocol = "https:";
     if (url.protocol !== "https:") throw new MediaError("no-link", `The ${att.kind} address is not HTTPS`);
     if (att.size !== undefined && att.size > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${att.kind} is ${att.size} bytes`);
     const hosts = this.o.mediaHosts ?? ZALO_MEDIA_HOSTS;

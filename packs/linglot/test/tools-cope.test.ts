@@ -86,6 +86,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "registry.addGroups": { classId: "IE8" },
   "registry.dropGroup": { name: "IE8 Nguyễn An" },
   "registry.importRoster": { classId: "IE8" },
+  "class.students": { classId: "IE8" },
   "registry.listUnmatched": {},
   "registry.setGroup": { name: "Học vui", kind: "main", classId: "IE8" },
   "registry.sync": {},

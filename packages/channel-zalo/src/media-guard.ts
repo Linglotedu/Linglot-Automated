@@ -3,10 +3,10 @@ import { isIP } from "node:net";
 
 /**
  * Where Zalo serves photos, files, videos and voice messages: its CDNs (`f21-zpc.zdn.vn`, `s120-ava-talk.zadn.vn`,
- * `dlfl.zalo.me`...). A media address on any other host is never fetched: the address comes inside a message anyone
+ * `dlfl.zalo.me`...), and `dlfl.vn` / `dlfl.me`, its file downloads (same name servers as `zdn.vn`). A media address on any other host is never fetched: the address comes inside a message anyone
  * in a group can craft.
  */
-export const ZALO_MEDIA_HOSTS: readonly string[] = ["zdn.vn", "zadn.vn", "zalo.me"];
+export const ZALO_MEDIA_HOSTS: readonly string[] = ["zdn.vn", "zadn.vn", "zalo.me", "dlfl.vn", "dlfl.me"];
 
 /** At most this many redirects are followed, each one checked again. */
 export const MAX_MEDIA_REDIRECTS = 5;
@@ -58,7 +58,7 @@ export async function refuseMediaUrl(url: URL, allowed: readonly string[], resol
   if (url.username !== "" || url.password !== "") return "carries credentials";
   const host = url.hostname.replace(/^\[|\]$/gu, "");
   if (isIP(host) !== 0) return "a bare IP address";
-  if (!hostAllowed(host, allowed)) return "not a Zalo media host";
+  if (!hostAllowed(host, allowed)) return `not a Zalo media host (${host.slice(0, 80)})`;
   let addresses: { address: string }[];
   try {
     addresses = await resolve(host);

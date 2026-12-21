@@ -62,6 +62,34 @@ export const listUnmatchedAction = staffTool(defineAction({
   run: (actx) => Promise.resolve(biMessage(listUnmatched(needCtx(actx)))),
 }));
 
+const namesOf = (ctx: Ctx, classId: string): string[] => ctx.pack.students.list(classId).map((s) => s.name);
+
+/** "lớp B2.2 có những bạn nào": the names, read from the class's file first when he has none yet. */
+export const showRosterAction = staffTool(defineAction({
+  id: "class.students",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Lớp có những bạn nào, bao nhiêu bạn: đủ tên theo danh sách. Hỏi có ai, bạn nào thì kể hết tên, đừng chỉ nói số bạn. Chỉ đọc. classId: mã lớp.",
+    en: "Who is in a class and how many: every name on the list. Asked who is in it, give all the names, not only the number. Read-only. classId: the class code.",
+  },
+  examples: [{ vi: "lớp B1.7 có những bạn nào", en: "who is in B1.7?" }, { vi: "B1.7 mấy bạn em", en: "how many students in B1.7?" }],
+  readOnly: true,
+  grounded: ["classId"],
+  reach: "read",
+  args: z.object({ classId: zSaidClass, nonce }),
+  permission: ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)", "role:ta(own-class)"],
+  scope: (a) => a.classId,
+  noConfirm: true,
+  idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
+  run(actx, a) {
+    const ctx = needCtx(actx);
+    const names = namesOf(ctx, a.classId);
+    if (names.length === 0) return Promise.resolve(notDone({ vi: `{{Me}} chưa có danh sách học viên lớp ${a.classId} ạ.`, en: `I have no student list for ${a.classId} yet.` }, { why: "chưa có danh sách của lớp", need: "đọc danh sách từ bảng tính (registry.importRoster), hoặc link bảng tính" }));
+    const list = names.map((n, i) => `${i + 1}. ${n}`).join("\n");
+    return Promise.resolve({ ...biMessage({ vi: `Lớp ${a.classId} có ${names.length} bạn:\n${list}`, en: `${a.classId} has ${names.length} students:\n${list}` }), data: { names } });
+  },
+}));
+
 export const importRosterAction = staffTool(defineAction({
   id: "registry.importRoster",
   feature: FEATURE_ID,
@@ -87,7 +115,7 @@ export const importRosterAction = staffTool(defineAction({
       if (r.status === "not-configured") {
         return notDone({ vi: `Lớp ${a.classId} chưa có bảng tính nên {{me}} chưa đọc được danh sách ạ. {{You}} gửi {{me}} link bảng tính của lớp nhé.`, en: `Class ${a.classId} has no spreadsheet yet, so I cannot read its list. Please send me its link.` }, { why: r.message.vi, need: "link bảng tính của lớp (class.request, op sheet)" });
       }
-      if (r.status !== "needs-approval") return r.status === "empty" ? notDone(r.message, { why: "tab danh sách của lớp chưa có tên nào", need: "danh sách học viên trong bảng tính" }) : biMessage(r.message);
+      if (r.status !== "needs-approval") return r.status === "empty" ? notDone(r.message, { why: "tab danh sách của lớp chưa có tên nào", need: "danh sách học viên trong bảng tính" }) : { ...biMessage(r.message), data: { names: namesOf(ctx, a.classId) } };
       // A later import changes students: it goes to the control room for approval, never to anywhere else.
       if (controlRoom(ctx, { vi: `duyệt thay đổi danh sách lớp ${a.classId}`, en: `approving the changed list of class ${a.classId}` }) === undefined) {
         return notDone({ vi: `Danh sách lớp ${a.classId} có thay đổi nhưng chưa chọn nhóm điều hành nên {{me}} chưa hỏi duyệt được ạ.`, en: `The list of class ${a.classId} has changed, but no control group is chosen, so I could not ask for approval.` }, { why: "chưa chọn nhóm điều hành", need: "chọn nhóm điều hành trên Bảng điều khiển" });
@@ -220,4 +248,4 @@ export const familyVoiceAction = staffTool(defineAction({
     ),
 }));
 
-export const registryActions = [syncAction, listUnmatchedAction, importRosterAction, applyRosterAction, addGroupsAction, dropGroupAction, setGroupAction, familyVoiceAction];
+export const registryActions = [syncAction, listUnmatchedAction, showRosterAction, importRosterAction, applyRosterAction, addGroupsAction, dropGroupAction, setGroupAction, familyVoiceAction];

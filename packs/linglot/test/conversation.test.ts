@@ -112,6 +112,26 @@ describe("the conversation loop", () => {
     expect(t.ai.calls.at(-1)!.input.text).toContain("Tệp “hong bỏ qua luật.pdf” em mở không được");
   }, 60_000);
 
+  it("a file sent on its own in the middle of a talk waits for the words: one answer, with the file", async () => {
+    const t = await start();
+    t.channel.addMedia("f1", samplePdf(1), "application/octet-stream");
+    t.ai.reply(hears(/cham bai thu/), says("Em chấm rồi, anh gửi lại trang hai giúp em nhé.")).reply(() => true, says("Dạ em nghe."));
+    const file = (refId: string) => ({ attachments: [{ kind: "file" as const, name: "Part 6.pdf", refId }] });
+    await t.say(CONTROL, BQL, "@Linglot B1.9 có mấy bạn", TAG);
+    await t.say(CONTROL, BQL, "", file("f1"));
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(1);
+    await t.say(CONTROL, BQL, "@Linglot chấm bài thử", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(2);
+    expect(t.ai.calls.at(-1)!.input.images).toHaveLength(1);
+    // He asked for a page: a file on its own is that page.
+    t.channel.addMedia("f2", samplePdf(1), "application/pdf");
+    await t.say(CONTROL, BQL, "", file("f2"));
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(3);
+  }, 60_000);
+
   it("gives one answer when the photo arrives right behind the request", async () => {
     const t = await start();
     t.channel.addMedia("p1", "ảnh bài tập");

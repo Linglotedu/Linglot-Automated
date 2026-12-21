@@ -1153,7 +1153,7 @@ describe("groups", () => {
       const c = make({ fetchImpl, lookupImpl });
       await expect(c.downloadMedia({ kind: "link", refId: "1", url: photo.url })).rejects.toMatchObject({ name: "MediaError", reason: "unsupported" });
       await expect(c.downloadMedia({ kind: "photo", refId: "1" })).rejects.toMatchObject({ reason: "no-link" });
-      await expect(c.downloadMedia({ ...photo, url: "http://f21-zpc.zdn.vn/p/1.jpg" })).rejects.toMatchObject({ reason: "no-link" });
+      await expect(c.downloadMedia({ ...photo, url: "ftp://f21-zpc.zdn.vn/p/1.jpg" })).rejects.toMatchObject({ reason: "no-link" });
       await expect(c.downloadMedia({ ...photo, kind: "file", size: MAX_MEDIA_BYTES + 1 })).rejects.toMatchObject({ reason: "too-large" });
       expect(calls).toEqual([]);
     });
@@ -1172,6 +1172,15 @@ describe("groups", () => {
       const down = (() => Promise.reject(new TypeError("fetch failed"))) as unknown as typeof fetch;
       await expect(make({ fetchImpl: down, lookupImpl }).downloadMedia(photo)).rejects.toMatchObject({ reason: "failed" });
     });
+    it("fetches files from Zalo's download servers too, always over HTTPS", async () => {
+      const { calls, fetchImpl, lookupImpl } = fetchOf(() => new Response("%PDF-1.7", { headers: { "content-type": "application/octet-stream" } }));
+      const c = make({ fetchImpl, lookupImpl });
+      for (const url of ["https://b1-te-1.dlfl.vn/x/Part%206.pdf", "https://f9.dlfl.me/x", "http://f21-zpc.zdn.vn/x"]) expect((await c.downloadMedia({ kind: "file", refId: "1", url })).bytes.byteLength).toBe(8);
+      expect(calls).toHaveLength(3);
+      expect(calls.every((u) => String(u).startsWith("https://"))).toBe(true);
+      await expect(c.downloadMedia({ kind: "file", refId: "1", url: "https://dlfl.vn.evil.example.com/x" })).rejects.toThrow(/not a Zalo media host \(dlfl\.vn\.evil/);
+    });
+
     it("fetches only from Zalo media hosts that resolve to public addresses, never from a crafted address", async () => {
       const { calls, fetchImpl, lookupImpl } = fetchOf(() => new Response("x"));
       const c = make({ fetchImpl, lookupImpl });

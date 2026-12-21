@@ -170,6 +170,9 @@ const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
  * A command waiting for its yes, by thread and sender. `interrupted`: someone else wrote in the thread since, so a bare
  * "ok" may be meant for them and only an explicit yes counts.
  */
+/** He asked for a picture or a file ("gửi lại giúp em nhé", "chụp ảnh rõ"): one that comes on its own is his answer. */
+const WANTS_FILE = /\b(?:gui (?:lai|anh|file|tep|bai|vao|giup|cho|em)|chup)\b/u;
+
 type PendingCommand = { asked?: string; action: string; args: unknown; until: number; interrupted?: boolean };
 
 /** How a message reached the account: straight to it, by a name that may mean the city, after his own answer, or as a family's question. */
@@ -221,7 +224,7 @@ export class Pipeline {
   private readonly cap = new HourlyCap();
   /** Whom he last answered in each thread, when, and whether he asked something back. */
   private readonly addressees = new Addressees();
-  private readonly lastAnswer = new Map<string, { to: string; at: number; asked: boolean }>();
+  private readonly lastAnswer = new Map<string, { to: string; at: number; asked: boolean; wants: boolean }>();
   /** The turn now being prepared for a person in a thread: a newer message of theirs replaces it, so a burst gets one answer. */
   private readonly turns = new Map<string, { id: number; mode: AddressMode }>();
   private turnId = 0;
@@ -475,6 +478,10 @@ export class Pipeline {
       if (whom === "others" && asked.rule === undefined && !waiting && !answersPage) return;
       // One message, one answer: what a feature took is answered; called by name he may add what is still open.
       if (taken !== undefined && mode !== "direct" && mode !== "named") return;
+      // A file on its own says nothing yet: on Zalo the words come in the next message, and then he answers once, with the file.
+      // It is an answer only when he asked for something, or is still working on what this person wrote.
+      const wordless = internal && e.threadKind === "group" && mode === "followup" && e.attachments.length > 0 && !hasContent(e.text ?? "", me.names);
+      if (wordless && !this.turns.has(key) && !waiting && !answersPage && !(talking && (last?.asked === true || last?.wants === true))) return;
       if (said !== undefined) await this.converse({ ...asked, ...(taken !== undefined ? { taken: taken.said } : {}), mode: said, ...(mode === undefined && asked.rule !== undefined ? { called: true } : {}), ...(mode === undefined && asked.rule === undefined ? { overheard: true } : mode === "followup" && !continues && !waiting && !answersPage ? { overheard: true } : {}), dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
@@ -657,7 +664,8 @@ export class Pipeline {
           seen++;
         }
       } catch (err) {
-        this.d.log.info({ err: err instanceof Error ? err.name : "error" }, "conversation: a photo could not be fetched");
+        // Kind, reason and server only: enough to repair it, and no address or name of the file.
+        this.d.log.warn({ kind: ref.kind, reason: (err as { reason?: string }).reason, err: err instanceof Error ? err.message : "error" }, "conversation: a photo or file could not be fetched");
       }
     }
     const rankOfLine = (id: string | undefined): Rank => {
@@ -949,7 +957,7 @@ export class Pipeline {
   private said(threadId: string, to: string, text: string, asked = text.trimEnd().endsWith("?")): void {
     const at = this.d.clock.now();
     this.memory.add(threadId, { at, senderName: "", text: fillPersona(text, personaOf(this.d.settings), "vi", "staff", to), mine: true });
-    this.lastAnswer.set(threadId, { to, at: at.getTime(), asked });
+    this.lastAnswer.set(threadId, { to, at: at.getTime(), asked, wants: WANTS_FILE.test(foldVi(text)) });
   }
 
   /**
