@@ -7,7 +7,7 @@ import { ClassStore, createLinglotPack, StudentStore, WeekStore } from "../../sr
 
 /*
  * A class whose Workbooks Vinh marks, invented: B2.2, main teacher cô Lan, with its teacher group and the private groups of two
- * students whose families were told. This week's homework is Workbook page 24; its key and the level's eval set are in place.
+ * students. This week's homework is Workbook page 24; its key is in place.
  */
 
 export const CLASS = "B2.2";
@@ -23,7 +23,7 @@ export const KEY_24: KeyItem[] = ["a", "b"].flatMap((x, e) => [1, 2, 3, 4, 5].ma
 
 export type Marking = { t: TestBot; minh: string; an: string; ctx: Ctx };
 
-export async function markingBot(o: { mode?: Mode; modes?: Record<string, Mode>; at?: Date; passed?: boolean; noKey?: boolean; title?: string } = {}): Promise<Marking> {
+export async function markingBot(o: { mode?: Mode; modes?: Record<string, Mode>; at?: Date; noKey?: boolean; title?: string } = {}): Promise<Marking> {
   const t = await createTestBot({
     pack: createLinglotPack(),
     start: o.at ?? vnDate(2026, 12, 22, 10, 0),
@@ -43,20 +43,19 @@ export async function markingBot(o: { mode?: Mode; modes?: Record<string, Mode>;
     d.upsertGroup({ zaloId: who.group, name: `${CLASS}. ${who.name}`, memberCount: 3 });
     d.classifyGroup(who.group, { kind: "private", classId: CLASS, subjectId: id, confidence: 1, evidence });
     d.setMemberRole(who.group, who.zaloId, { role: "hs", confidence: 1, evidence });
-    d.setVoice(who.group, true, "test");
   }
   new WeekStore(quiet).addAssignment({ classId: CLASS, isoWeek: WEEK, kind: "workbook", title: o.title ?? "Workbook trang 24", dueAt: vnDate(2026, 12, 25, 23, 59) });
   new ClassBooks({ db, clock: t.clock, configured: () => ({}) }).set(CLASS, BOOK, GV);
   const ctx = t.bot.services.plugins.ctxOf("grading") as unknown as Ctx;
   if (o.noKey !== true) addKey({ t, minh, an, ctx }, 24, KEY_24);
-  if (o.passed !== false) passLevel({ t, minh, an, ctx });
   return { t, minh, an, ctx };
 }
 
 export function addKey(w: Marking, page: number, items: KeyItem[]): string {
   return w.ctx.pack.keys.approve(w.ctx.pack.keys.draft({ bookId: BOOK, page, items, by: GV }).id, GV).id;
 }
-export const passLevel = (w: Marking): void => w.ctx.pack.accuracy.evals.record([{ level: "B2", pages: 30, items: 300, itemsAgreed: 297, runAt: w.t.clock.now() }]);
+/** The eval set was run for the level: 99 % of the items on 30 pages. */
+export const recordEval = (w: Marking): void => w.ctx.pack.accuracy.evals.record([{ level: "B2", pages: 30, items: 300, itemsAgreed: 297, runAt: w.t.clock.now() }]);
 
 /** A drawn page with "handwriting" placed from a seed, so two seeds are two different pages. */
 export async function pagePhoto(seed: number): Promise<Buffer> {

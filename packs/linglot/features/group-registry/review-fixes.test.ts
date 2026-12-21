@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate, type AlertEvent } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
-import { createLinglotPack, RosterNotConfigured, type RosterEntry, type RosterSource } from "../../src/index.js";
+import { createLinglotPack, Families, RosterNotConfigured, type RosterEntry, type RosterSource } from "../../src/index.js";
 import { groupRegistry } from "./index.js";
 import { REGISTRY_DEFAULTS, registrySettingsSchema } from "./settings.js";
 
@@ -44,6 +44,8 @@ async function start(o: { mode?: "shadow" | "auto"; afternoon?: boolean } = {}):
   tb.bot.services.events.on("alert.raised", (e) => void alerts.push(e));
   return tb;
 }
+/** A person says it is that child's group, as the management does. */
+const confirm = (id: string): void => dir().confirmGroup(id, BQL);
 
 const dir = () => (tb as TestBot).bot.services.directory;
 const db = () => (tb as TestBot).bot.services.db;
@@ -56,28 +58,42 @@ const sentTexts = (t: TestBot): string[] => t.channel.sent.filter((m) => m.threa
 
 async function setup(t: TestBot, groups: { id: string; name: string; memberCount: number }[], names = NAMES): Promise<void> {
   roster.lists["B2.2"] = rows(...names);
-  t.channel.groups = [CTRL, ...groups];
+  t.channel.groups = [CTRL, ...groups].map((g) => ({ ...g, memberIds: [BQL, `u-${g.id}`] }));
   await t.say(CONTROL, BQL, "nhập danh sách B2.2");
   await t.say(CONTROL, BQL, "đồng bộ nhóm");
 }
 const hien = { id: "g-hien", name: "B2.2. Minh Hiền", memberCount: 3 };
 
 describe("review fixes: renames of a group", () => {
-  it("moves to another student when the new name clearly names one, and asks when it names two", async () => {
+  it("does not move over to another child when it is renamed: nothing goes there about either, and it is asked", async () => {
     const t = await start();
-    await setup(t, [hien], [...NAMES, "Vũ Bảo An"]);
-    const before = dir().group("g-hien");
-    expect(before?.subjectId).toBe(idOf("Phạm Minh Hiền"));
+    await setup(t, [hien]);
+    const post = (): string | undefined => t.bot.services.outbox.enqueue({ threadId: "g-hien", threadKind: "group", text: "x" }, { priority: 1, idempotencyKey: `t${Math.random()}`, feature: "control-room", correlationId: "t" }).refused;
+    expect(dir().group("g-hien")).toMatchObject({ subjectId: idOf("Phạm Minh Hiền"), confirmed: true });
+    expect(post()).toBeUndefined();
     t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.2. Na Uy" } });
     await t.run(0);
-    expect(dir().group("g-hien")?.subjectId).toBe(idOf("Nguyễn Na Uy"));
-    t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.2. Bảo An" } });
-    await t.run(0);
-    const after = dir().group("g-hien");
-    expect(after?.subjectId).toBeUndefined();
-    expect(after?.evidence?.source).toBe("rule");
-    expect(after?.evidence?.detail).not.toContain("khớp danh sách");
-    expect(kindOf("g-hien")).toBe("student");
+    expect(post()).toBe("not-confirmed");
+    const families = new Families({ db: db(), clock: t.clock, directory: dir() });
+    for (const n of ["Nguyễn Na Uy", "Phạm Minh Hiền"]) expect(families.familyOf(idOf(n))).toBeUndefined();
+    expect(kindOf("g-hien")).toBe("moved");
+    // The next readings do not settle it either; a person's word does.
+    for (const g of t.channel.groups) if (g.id === "g-hien") g.name = "B2.2. Na Uy";
+    await t.say(CONTROL, BQL, "đồng bộ nhóm");
+    expect(dir().group("g-hien")?.confirmed).toBe(false);
+    await t.say(CONTROL, BQL, `${codeFor("g-hien")} đúng`);
+    expect(families.familyOf(idOf("Nguyễn Na Uy"))).toEqual({ threadId: "g-hien", classId: "B2.2" });
+  });
+
+  it("settles again by itself when the old name comes back", async () => {
+    const t = await start();
+    await setup(t, [hien]);
+    for (const name of ["B2.2. Na Uy", "b2.2.  minh hiền"]) {
+      t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name } });
+      await t.run(0);
+    }
+    expect(dir().group("g-hien")).toMatchObject({ subjectId: idOf("Phạm Minh Hiền"), confirmed: true });
+    expect(db().prepare("SELECT COUNT(*) AS n FROM f_group_registry_pending WHERE state = 'open'").get()).toEqual({ n: 0 });
   });
 
   it("keeps the student, and the old evidence untouched, when the new name only adds a note", async () => {
@@ -104,7 +120,7 @@ describe("review fixes: renames of a group", () => {
   it("asks when a confirmed group is renamed into another class, and changes nothing until answered", async () => {
     const t = await start();
     await setup(t, [hien]);
-    await t.say(CONTROL, BQL, `${codeFor("g-hien")} đúng`);
+    confirm("g-hien");
     const confirmed = dir().group("g-hien");
     t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.3. Minh Hiền" } });
     await t.run(0);
@@ -112,7 +128,7 @@ describe("review fixes: renames of a group", () => {
     expect(kindOf("g-hien")).toBe("moved");
     await t.say(CONTROL, BQL, "nhóm chưa khớp");
     await t.flush();
-    expect(sentTexts(t).at(-1)).toContain('nhóm "B2.3. Minh Hiền" đổi tên sang lớp B2.3 — bạn Phạm Minh Hiền chuyển lớp?');
+    expect(sentTexts(t).at(-1)).toContain('nhóm "B2.3. Minh Hiền" vừa đổi tên, trước là nhóm riêng của Phạm Minh Hiền lớp B2.2');
     // "sai": stays in B2.2 and is not asked again for the same name
     await t.say(CONTROL, BQL, `${codeFor("g-hien")} sai`);
     await t.say(CONTROL, BQL, "đồng bộ nhóm");
@@ -130,7 +146,7 @@ describe("review fixes: round 2", () => {
   it("closes a moved question when the group's name reads as its class again", async () => {
     const t = await start();
     await setup(t, [hien]);
-    await t.say(CONTROL, BQL, `${codeFor("g-hien")} đúng`);
+    confirm("g-hien");
     t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.3. Minh Hiền" } });
     await t.run(0);
     expect(kindOf("g-hien")).toBe("moved");
@@ -142,7 +158,7 @@ describe("review fixes: round 2", () => {
   it("keeps the subject and asks normally when the new class has no such student yet", async () => {
     const t = await start();
     await setup(t, [hien]);
-    await t.say(CONTROL, BQL, `${codeFor("g-hien")} đúng`);
+    confirm("g-hien");
     const subject = dir().group("g-hien")?.subjectId;
     t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.3. Minh Hiền" } });
     await t.run(0);
@@ -173,7 +189,7 @@ describe("review fixes: leavers and the bot's own matches", () => {
     const t = await start();
     await setup(t, [{ id: "g-bao", name: "B2.2. Bảo An", memberCount: 3 }]);
     const lê = idOf("Lê Bảo An");
-    await t.say(CONTROL, BQL, `${codeFor("g-bao")} đúng`);
+    confirm("g-bao");
     roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Trần Bảo An");
     await t.bot.services.commands.run({ action: "registry.importRoster", args: { classId: "B2.2" }, requester: { kind: "scheduler" }, reason: "test" });
     await t.flush();
@@ -188,31 +204,22 @@ describe("review fixes: leavers and the bot's own matches", () => {
     expect(kindOf("g-bao")).toBe("leaver");
     await t.say(CONTROL, BQL, "nhóm chưa khớp");
     await t.flush();
-    expect(sentTexts(t).at(-1)).toContain('bạn Lê Bảo An rời lớp B2.2 — nhóm "B2.2. Bảo An" giữ hay đóng?');
+    expect(sentTexts(t).at(-1)).toContain('bạn Lê Bảo An rời lớp B2.2, nhóm "B2.2. Bảo An" giữ hay đóng?');
     await t.say(CONTROL, BQL, `${codeFor("g-bao")} đóng`);
     expect(dir().group("g-bao")).toMatchObject({ kind: "unknown", confirmed: true });
   });
 
-  it("puts the bot's own matches in the one-tap batch after the questions, within the daily limit", async () => {
+  it("asks about at most ten in the one message, and says how many wait; a group it recognised is not among them", async () => {
     const t = await start({ afternoon: true });
     const many = Array.from({ length: 12 }, (_, i) => ({ id: `g-n${i}`, name: `B2.2. Bạn Số${i}x`, memberCount: 3 }));
     await setup(t, [hien, ...many]);
     await t.run(3_600_000);
     await t.flush();
-    const batch = sentTexts(t).find((x) => x.startsWith("Linglot cần xác nhận")) as string;
-    expect(batch).toContain("Linglot cần xác nhận 10 nhóm");
-    // twelve questions fill the day; the bot's own match waits for tomorrow
-    expect(batch).not.toContain("đã tự xếp");
-    expect(kindOf("g-hien")).toBe("auto");
-  });
-
-  it("takes a rejected automatic match back", async () => {
-    const t = await start();
-    await setup(t, [hien]);
-    const code = codeFor("g-hien");
-    await t.say(CONTROL, BQL, `${code} sai`);
-    expect(dir().group("g-hien")?.subjectId).toBeUndefined();
-    expect(kindOf("g-hien")).toBe("student");
+    const batch = sentTexts(t).find((x) => x.startsWith("Có 10 chỗ")) as string;
+    expect(batch.match(/là của bạn nào lớp B2\.2/gu)).toHaveLength(10);
+    expect(batch).toContain("Còn 2 chỗ nữa");
+    expect(batch).not.toContain("B2.2. Minh Hiền");
+    expect(dir().group("g-hien")?.confirmed).toBe(true);
   });
 
   it("answers 'không phải nhóm riêng' and accepts 'la:' without accents", async () => {
@@ -243,8 +250,8 @@ describe("review fixes: shadow, batches and guards", () => {
     db().prepare("INSERT INTO f_group_registry_state (key, value) VALUES ('batch', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").run(JSON.stringify({ day: "2026-12-21", ids: [1], done: false }));
     await t.run(3_600_000);
     await t.flush();
-    const batch = sentTexts(t).find((x) => x.startsWith("Linglot cần xác nhận")) as string;
-    expect(batch).toContain("Linglot cần xác nhận 1 nhóm");
+    const batch = sentTexts(t).find((x) => x.startsWith("Có 1 chỗ")) as string;
+    expect(batch).toContain("Nhóm “B2.2. Mi An”");
     expect(JSON.parse(stateOf("batch"))).toEqual({ day: "2026-12-21", ids: [1], done: true });
   });
 

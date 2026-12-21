@@ -34,7 +34,7 @@ async function start(o: { plan?: string[][]; stats?: string[][]; at?: Date; mode
     heartbeatMs: 3_600_000,
   });
   const s = t.bot.services;
-  if (o.people) s.settings.setOverride("classes-timetable", "writePeopleTabs", true, "test", "test");
+  if (!o.people) s.settings.setOverride("classes-timetable", "writePeopleTabs", false, "test", "test");
   const c = classes();
   c.upsert(CLASS, { gvId: GV, sheetId: SHEET }, "test");
   if (o.slots !== false) c.setSlots(CLASS, [{ weekday: 2, start: "20:00", durationMin: 105 }], "2026-11-01", "test");
@@ -185,7 +185,7 @@ describe("weekly-plan: the new week on Sunday", () => {
     expect(said(MAIN)).toEqual([]);
   });
 
-  it("writes below KẾ HOẠCH where the class allows it", async () => {
+  it("writes below KẾ HOẠCH, as every class is set at first", async () => {
     await start({ at: vnDate(2026, 12, 27, 7, 55), people: true });
     await until(27, 8, 12);
     expect(tab().slice(0, 18)).toEqual([...w51, ...w52].slice(0, 18));

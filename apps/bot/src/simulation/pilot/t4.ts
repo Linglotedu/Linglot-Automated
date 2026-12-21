@@ -3,7 +3,7 @@ import { Families, NO_END, StudentStore, SubmissionStore, WeekStore, type Assign
 import { CLASS, MAIN, STUDENTS, type PilotPart, type PilotStudent, type PilotWorld } from "./world.js";
 
 const WEEK = "2026-W52";
-/** On time with paper work; says site work is done; falls ill on Tuesday; a family nobody has switched on. */
+/** On time with paper work; says site work is done; falls ill on Tuesday; a family cô Hà told Vinh to leave alone. */
 const [ONTIME, CLAIMS, SICK, OFF] = STUDENTS as [PilotStudent, PilotStudent, PilotStudent, PilotStudent];
 
 /** What the plan of the week sets, for a run in which nothing else has: the kind and the day of December it is due. */
@@ -21,7 +21,6 @@ const only = (texts: string[], ...words: string[]): boolean => texts.length === 
 /** T4, chasing homework: one week of a child on time, one who says it is done, one who falls ill. */
 export const t4: PilotPart = {
   task: "T4",
-  modes: { submissions: "auto", nudges: "auto", handoff: "auto" },
   steps: [
     {
       at: "Mon 10:00",

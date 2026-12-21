@@ -23,7 +23,7 @@ const startArgs = z.object({ classes: z.array(zSaidClass).max(40).optional(), no
 type StartArgs = z.infer<typeof startArgs>;
 
 const titles = (list: { title: Bi }[]): Bi => ({ vi: list.map((f) => f.title.vi).join(", "), en: list.map((f) => f.title.en).join(", ") });
-const onlyFor = (classes: string[]): Bi => (classes.length === 0 ? { vi: "tất cả các lớp", en: "every class" } : { vi: `chỉ lớp ${classes.join(", ")}`, en: `only ${classes.join(", ")}` });
+const onlyFor = (classes: string[]): Bi => (classes.length === 0 ? { vi: "tất cả các lớp", en: "every class" } : { vi: `riêng lớp ${classes.join(", ")}`, en: `${classes.join(", ")} only` });
 
 /** What a start will do, as the question it is asked back with. */
 export function startQuestion(ctx: Ctx, classes: string[]): Bi {
@@ -64,7 +64,7 @@ export const startAction = staffTool(defineAction<StartArgs>({
     return Promise.resolve({
       ...biMessage({
         vi: `Dạ {{me}} bắt đầu rồi ạ, cho ${who.vi}: ${reach.main} nhóm chính, ${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng. Cần dừng thì {{you}} nhắn “Vinh tạm nghỉ”, {{me}} quay về soạn nháp.`,
-        en: `Started, for ${who.en}: ${reach.main} main group(s), ${reach.teachers} teacher group(s), ${reach.families} private group(s). To stop, type “Vinh pause” and I go back to drafting.`,
+        en: `Started, for ${who.en}: ${reach.main} main group(s), ${reach.teachers} teacher group(s), ${reach.families} private group(s). To stop, say “Vinh pause” and I go back to drafting.`,
       }),
       data: { started: true, classes: s.classes, ...reach },
     });
@@ -92,7 +92,7 @@ export const pauseAction = staffTool(defineAction({
     const { withdrawn } = ctx.pack.start.pause(actx.requester);
     return Promise.resolve(biMessage({
       vi: `Dạ {{me}} quay về soạn nháp rồi ạ${withdrawn > 0 ? `, bỏ ${withdrawn} tin đang chờ gửi` : ""}. Khi nào làm tiếp thì {{you}} nhắn “Vinh bắt đầu đi”.`,
-      en: `I am back to drafting${withdrawn > 0 ? ` and dropped ${withdrawn} waiting message(s)` : ""}. Type “Vinh start” when I should go on.`,
+      en: `I am back to drafting${withdrawn > 0 ? ` and dropped ${withdrawn} waiting message(s)` : ""}. Say “Vinh start” when I should go on.`,
     }));
   },
 }));

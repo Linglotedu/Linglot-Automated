@@ -309,12 +309,19 @@ describe("classes-timetable: who may ask", () => {
     expect(classes(t).get("B1.7")?.zoomLink).toBe("https://zoom.us/j/1234567890");
   });
 
-  it("refuses a GV changing a timetable, and says who can", async () => {
+  it("lets a class's own teacher call off one lesson at once; the weekly hours stay with the management", async () => {
     const t = await start();
-    await t.say(CONTROL, GV_B17, "B1.7 nghỉ thứ 5 tuần này");
+    await t.say(CONTROL, GV_B17, "B1.7 học thứ 5 lúc 18h");
     await t.flush();
     expect(textsTo(t, CONTROL).some((x) => x.includes("chỉ ban quản lý làm được") && x.includes("Only the management"))).toBe(true);
+    await t.say(CONTROL, GV_B17, "B1.7 nghỉ thứ 5 tuần này");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("24/12");
     expect(openAsks()).toBe(0);
+    // Another class's lesson is not theirs to change.
+    await t.say(CONTROL, GV_B17, "B2.2 nghỉ thứ 4 tuần này");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toContain("chỉ ban quản lý làm được");
   });
 });
 
@@ -441,7 +448,7 @@ describe("classes-timetable: definition", () => {
   it("keeps its defaults in defaults.yaml with the rules they come from", () => {
     const yaml = loadDefaultsYaml(fileURLToPath(new URL("../../config/defaults.yaml", import.meta.url)));
     expect(yaml.values[FEATURE]).toEqual(TIMETABLE_DEFAULTS);
-    expect(TIMETABLE_DEFAULTS).toEqual({ generateAt: "00:05", horizonDays: 14, defaultDurationMin: 105, cycleLength: 24, newCycleLength: 26, newCycleFrom: "2026-12-01", ownTab: "VINH", writePeopleTabs: false });
+    expect(TIMETABLE_DEFAULTS).toEqual({ generateAt: "00:05", horizonDays: 14, defaultDurationMin: 105, cycleLength: 24, newCycleLength: 26, newCycleFrom: "2026-12-01", ownTab: "VINH", writePeopleTabs: true });
   });
 
   it("has additive migrations whose tables carry the right prefix", () => {

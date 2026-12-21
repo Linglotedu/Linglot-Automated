@@ -1115,13 +1115,16 @@ describe("after a restart and other edge cases", () => {
     expect((await send(srv, { path: "http://evil.example/", headers: {} })).status).toBe(400);
   });
 
-  it("lists the groups that no person has confirmed on the status page, with what the bot guessed", async () => {
+  it("lists the unclear groups on the status page, with what the bot guessed", async () => {
     const dir = tb.bot.services.directory;
     dir.upsertGroup({ zaloId: "gx", name: "Lớp <b>A1</b> thử", memberCount: 4 });
     dir.classifyGroup("gx", { kind: "main", classId: "A1", confidence: 0.6, evidence: { source: "rule", detail: "tên nhóm", at: tb.clock.now() } });
     await login();
     const r = await get("/");
-    expect(r.body).toContain("Nhóm cần xác nhận");
+    expect(r.body).toContain("Nhóm chưa rõ (");
+    dir.upsertGroup({ zaloId: "gy", name: "B1.9 NHÓM CHÍNH", memberCount: 4 });
+    dir.classifyGroup("gy", { kind: "main", classId: "B1.9", confidence: 1, evidence: { source: "name", detail: "tên nhóm", at: tb.clock.now() } });
+    expect((await get("/")).body).not.toContain("B1.9 NHÓM CHÍNH");
     expect(r.body).toContain("Lớp &lt;b&gt;A1&lt;/b&gt; thử");
     expect(r.body).toContain("nhóm lớp chính, lớp A1");
   });

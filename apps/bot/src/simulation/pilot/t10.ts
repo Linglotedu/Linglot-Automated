@@ -1,5 +1,5 @@
 import { vnDate, vnParts } from "@linglot/core";
-import { CLASS, CONTROL, COORDINATOR, MAIN, STUDENTS, TEACHERS, type PilotPart, type PilotWorld } from "./world.js";
+import { CONTROL, MAIN, STUDENTS, TEACHERS, type PilotPart, type PilotWorld } from "./world.js";
 
 /** Day of December 2026 of each weekday of the pilot week. */
 const DAY = { Mon: 21, Tue: 22, Wed: 23, Thu: 24, Fri: 25, Sat: 26, Sun: 27 } as const;
@@ -18,7 +18,7 @@ const WEEK: { nameVi: string; day: Day; at: string; to: string[]; words: RegExp 
   { nameVi: "Thứ 2 8h: tuần có buổi 12, nhắc chuẩn bị đề (nhóm giáo viên)", day: "Mon", at: "08:00", to: [TEACHERS], words: /chuẩn bị đề/u },
   { nameVi: "Thứ 2 8h: bạn giáo viên chấm tay tuần này (nhóm giáo viên)", day: "Mon", at: "08:00", to: [TEACHERS], words: /tự chấm tay/u },
   { nameVi: "Thứ 2 8h30: việc giáo viên chưa làm đúng quy chế tuần trước (nhóm vận hành)", day: "Mon", at: "08:30", to: [CONTROL], words: /việc giáo viên chưa làm đúng quy chế/u },
-  { nameVi: "Thứ 2 9h: ảnh thống kê tuần gửi xin duyệt (nhóm giáo viên)", day: "Mon", at: "09:00", to: [TEACHERS], words: /^Bảng thống kê tuần/u },
+  { nameVi: "Thứ 2 9h: ảnh thống kê tuần gửi xem trước (nhóm giáo viên)", day: "Mon", at: "09:00", to: [TEACHERS], words: /^Bảng thống kê tuần/u },
   { nameVi: "Thứ 2 11h: đăng thống kê, lời khen (nhóm chính)", day: "Mon", at: "11:00", to: [MAIN], words: /^Thống kê bài tập lớp/u },
   { nameVi: "Thứ 2 11h: nhắn nhẹ nhàng em còn thiếu (nhóm riêng)", day: "Mon", at: "11:00", to: PRIVATE, words: /tuần vừa rồi/u },
   ...(["Tue", "Wed", "Thu", "Fri"] as const).map((day) => ({ nameVi: `${VI[day]} 19h30: đòi bài trong ngày (nhóm riêng)`, day, at: "19:30", to: PRIVATE, words: /hôm nay em|thầy chưa thấy (vở|Workbook)/u })),
@@ -69,10 +69,7 @@ async function drawn(w: PilotWorld, feature: string, thread: string): Promise<vo
  */
 export const t10: PilotPart = {
   task: "T10",
-  modes: {},
   steps: [
-    // The class list is read before Monday 05:30, as in a class that ran last week.
-    { at: "Mon 05:00", do: async (w) => { await w.t.say(CONTROL, COORDINATOR, `nhập danh sách ${CLASS}`); await w.t.flush(); } },
     { at: "Mon 09:00", do: (w) => drawn(w, "weekly-stats", TEACHERS) },
     { at: "Mon 11:00", do: (w) => drawn(w, "weekly-stats", MAIN) },
     { at: "Fri 20:30", do: (w) => drawn(w, "friday-progress", MAIN) },

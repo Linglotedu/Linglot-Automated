@@ -21,7 +21,6 @@ const report = (date: string, rest: string[] = []): string =>
  */
 export const t3: PilotPart = {
   task: "T3",
-  modes: { reminders: "auto", "teacher-watch": "auto" },
   steps: [
     {
       at: "Mon 10:00",

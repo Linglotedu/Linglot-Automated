@@ -36,10 +36,12 @@ const edit = (w: PilotWorld, label: string, text: string): void => {
   if (row) row[2] = text;
 };
 
+/** What the teacher changes in this week on Thursday morning. */
+const EDITS: [string, string][] = [["Thứ 5", "Nạp BT wb\nNộp TAK12"], ["Thứ 6", "HỌC BUỔI 12 lúc 19h30"]];
+
 /** T2, the class file and the weekly plan: the week runs on what the teachers write in KẾ HOẠCH; Sunday brings the next one. */
 export const t2: PilotPart = {
   task: "T2",
-  modes: { "weekly-plan": "auto" },
   file: { [PLAN]: plan() },
   steps: [
     {
@@ -52,7 +54,7 @@ export const t2: PilotPart = {
         w.check("Ngày ghi sai trong file: hỏi nhóm giáo viên đúng một lần", asked.length === 1, `${asked.length} tin`);
       },
     },
-    { at: "Thu 10:00", do: (w) => { edit(w, "Thứ 5", "Nạp BT wb\nNộp TAK12"); edit(w, "Thứ 6", "HỌC BUỔI 12 lúc 19h30"); } },
+    { at: "Thu 10:00", do: (w) => { for (const [label, now] of EDITS) edit(w, label, now); } },
     {
       at: "Thu 11:00",
       do(w) {
@@ -63,10 +65,12 @@ export const t2: PilotPart = {
     {
       at: "Sun 08:30",
       do(w) {
-        const own = w.file["VINH"] ?? [];
+        const own = w.file[PLAN] ?? [];
         const text = own.map((r) => r.join(" ")).join("\n");
-        w.check("8h Chủ nhật: kế hoạch tuần mới ở tab VINH, tuần và buổi cộng 1, ngày thật", text.includes("TUẦN 7") && text.includes("28/12- 03/01") && text.includes("HỌC BUỔI 13 lúc 20h") && text.includes("HỌC BUỔI 14 lúc 19h30"), text.split("\n")[0] ?? "");
-        w.check("Tab KẾ HOẠCH của thầy cô không bị ghi gì", (w.file[PLAN] ?? []).length === plan().length);
+        w.check("8h Chủ nhật: kế hoạch tuần mới dưới tuần cũ trong tab KẾ HOẠCH, tuần và buổi cộng 1, ngày thật", text.includes("TUẦN 7") && text.includes("28/12- 03/01") && text.includes("HỌC BUỔI 13 lúc 20h") && text.includes("HỌC BUỔI 14 lúc 19h30"), text.split("\n").at(-9) ?? "");
+        const theirs = plan();
+        for (const [label, now] of EDITS) (theirs.filter((r) => r[1] === label)[1] as string[])[2] = now;
+        w.check("Những gì thầy cô đã ghi trong tab KẾ HOẠCH giữ nguyên", JSON.stringify(own.slice(0, theirs.length - 1)) === JSON.stringify(theirs.slice(0, -1)));
         const invited = w.sentTo(TEACHERS).filter((x) => x.includes("em lên kế hoạch tuần 28/12 - 03/01") && x.includes("trước 13:30"));
         w.check("Mời nhóm giáo viên xem, sửa và đăng trước 13:30, kèm link", invited.length === 1 && (invited[0] ?? "").includes("docs.google.com"), `${invited.length} tin`);
       },

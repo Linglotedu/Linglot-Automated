@@ -3,7 +3,7 @@ import { ClassStore, SessionCalendar } from "@linglot/pack-linglot";
 import { CLASS, GV, STAFF_GROUP, STUDENTS, TEACHERS, type PilotPart } from "./world.js";
 
 /**
- * T5, late students: on Tuesday the teacher's line in GV LINGLOT ONLINE reaches the one child whose family was told, with the link the
+ * T5, late students: on Tuesday the teacher's line in GV LINGLOT ONLINE reaches the child's private group, with the link the
  * teacher posted; the child who does not answer is passed on to the teacher group after 10 minutes. On Friday a child with leave gets
  * nothing, and one who says they are coming in ends the wait.
  */
@@ -16,13 +16,12 @@ const given = (name: string): string => name.split(" ").at(-1) ?? name;
 
 export const t5: PilotPart = {
   task: "T5",
-  modes: { "late-students": "auto" },
   steps: [
     {
       at: "Tue 19:45",
       do({ t, check, sentTo }) {
         // The class's timetable is T2's business; this part only needs lessons on Tuesday and Friday at 20:00 to exist.
-        // T1 confirmed the centre staff group on Monday ("thêm nhóm GV LINGLOT ONLINE"); nothing in it is read before that.
+        // The centre staff group is known by its name since Monday (T1).
         const db = t.bot.services.db;
         const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
         const calendar = new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} });
@@ -41,7 +40,7 @@ export const t5: PilotPart = {
         await t.flush();
         const toAn = calls(sentTo(an.threadId));
         check("Báo vắng: em nhận một tin trong nhóm riêng, kèm link giáo viên vừa gửi", toAn.length === 1 && toAn[0]?.includes(LINK) === true && toAn[0]?.startsWith(given(an.name)) === true, toAn.join(" | "));
-        check("Nhóm riêng chưa bật thì không nhắn, dù giáo viên báo muộn", sentTo(huy.threadId).length === 0);
+        check("Nhà cô bảo ngừng thì không nhắn, dù giáo viên báo muộn", sentTo(huy.threadId).length === 0);
         check("Không nhắn học sinh nào khác", calls(sentTo(khoi.threadId)).length === 0 && calls(sentTo(han.threadId)).length === 0);
         check("Không viết gì vào GV LINGLOT ONLINE", sentTo(STAFF_GROUP).length === 0);
       },

@@ -61,7 +61,7 @@ export type TestBot = {
   flush(): Promise<void>;
   /** A person confirms every class group found by its name so far (kind and class as recognised), as "thêm nhóm lớp …" does. */
   confirmGroups(): void;
-  /** Switches Vinh on in every private and 1-1 group a person has confirmed so far, as the management does family by family. */
+  /** Switches Vinh on again in every private and 1-1 group confirmed so far (they are on from the start). */
   familiesOn(): void;
   /** Stops the bot and deletes the data folder. */
   close(): Promise<void>;

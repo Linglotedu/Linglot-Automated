@@ -5,7 +5,7 @@ import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 
 /*
  * One day of the whole bot (core, the Linglot pack, the outbox limits) on a fake channel and a fake clock: Monday 21 December
- * 2026. It shows the parts working together, which no unit test does: 47 groups read and confirmed, an announcement to six
+ * 2026. It shows the parts working together, which no unit test does: 47 groups recognised by name, an announcement to six
  * class groups with a restart in the middle, the day's questions in one message, and every send inside the limits. The
  * centre's own week is `pilot-week.ts`. Every group, class and person below is invented.
  */
@@ -81,7 +81,6 @@ export type DayReport = {
   ok: boolean;
 };
 
-const BODY_TRIAL = "Thông báo: tuần này lớp học bình thường, các con nhớ mang sách bài tập nhé.";
 const BODY_SIX = "Thông báo: thứ Bảy 26/12 các lớp nghỉ, học bù vào chủ nhật 27/12 cùng giờ.";
 /**
  * The limits the day checks against. They are fixed here, not read from settings: a changed default must not quietly
@@ -112,7 +111,7 @@ export async function runDay(o: { assetsRoot?: string } = {}): Promise<DayReport
   const checks: DayCheck[] = [];
   const approved: { threadId: string; text: string }[] = [];
   const check = (nameVi: string, ok: boolean, detailVi = ""): void => void checks.push({ nameVi, ok, detailVi });
-  const simulationOnlyVi = ["control-room.broadcastTargets = main-groups từ 13:20 (mặc định là test-only: chỉ gửi vào nhóm thử nghiệm). Chỉ trong mô phỏng, vì kênh là kênh giả."];
+  const simulationOnlyVi: string[] = [];
 
   const tb = await createTestBot({
     pack: createLinglotPack({ roster: new WeekRoster() }),
@@ -123,7 +122,7 @@ export async function runDay(o: { assetsRoot?: string } = {}): Promise<DayReport
     heartbeatMs: 15 * 60_000,
     ...(o.assetsRoot !== undefined ? { assetsRoot: o.assetsRoot } : {}),
   });
-  tb.channel.groups = groups.map(({ id, name, memberCount }) => ({ id, name, memberCount }));
+  tb.channel.groups = groups.map(({ id, name, memberCount }) => ({ id, name, memberCount, ...(id === CONTROL ? {} : { memberIds: [SELF, BQL] }) }));
   tb.channel.members.set(CONTROL, [{ id: SELF, displayName: "Linglot", isSelf: true }, ...STAFF]);
 
   const startBroadcast = async (t: TestBot, classes: string[], body: string): Promise<string | undefined> => {
@@ -157,23 +156,12 @@ export async function runDay(o: { assetsRoot?: string } = {}): Promise<DayReport
     },
     {
       at: "Mon 12:30",
-      do: async (t) => {
-        for (const c of SIX_CLASSES) await t.say(CONTROL, BQL, `thêm nhóm lớp ${c}`);
-        await t.flush();
-        const ok = SIX_CLASSES.filter((c) => t.bot.services.directory.group(mainId(c))?.confirmed === true);
-        check("Cô xác nhận nhóm của 6 lớp bằng tin nhắn “thêm nhóm lớp …”", ok.length === SIX_CLASSES.length, ok.join(", "));
-      },
-    },
-    {
-      at: "Mon 13:00",
-      do: async (t) => {
-        const since = t.clock.now().getTime();
-        const code = await startBroadcast(t, SIX_CLASSES, BODY_TRIAL);
-        await t.run(10 * 60_000);
-        const refused = textsTo(t, CONTROL, since).some((x) => x.includes("Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm"));
-        const toFamily = t.channel.sentLog.filter((l) => l.at.getTime() >= since && family.has(l.message.threadId)).length;
-        check("Với cài đặt mặc định (chỉ nhóm thử nghiệm), tin gửi 6 nhóm chính bị từ chối khi duyệt và không gửi gì", code !== undefined && refused && toFamily === 0 && count(t, "SELECT COUNT(*) AS n FROM broadcasts") === 0, `mã ${code ?? "không có"}, ${toFamily} tin tới nhóm gia đình`);
-        t.bot.services.settings.setOverride("control-room", "broadcastTargets", "main-groups", "mô phỏng", "mô phỏng trên kênh giả");
+      do: (t) => {
+        const sure = groups.filter((g) => g.id !== CONTROL && g.id !== TEST_GROUP && !Object.values(UNSURE).some((n) => g.name.endsWith(`. ${n}`)));
+        const known = sure.filter((g) => t.bot.services.directory.group(g.id)?.confirmed === true);
+        const doubtful = t.bot.services.directory.unconfirmed().filter((g) => g.zaloId !== CONTROL && g.zaloId !== TEST_GROUP).length;
+        check(`Vinh tự nhận ra ${sure.length} nhóm có tên rõ, không hỏi ai; chỉ 3 nhóm riêng tên chưa khớp là chờ hỏi`, known.length === sure.length && doubtful === 3, `${known.length} nhóm nhận ra, ${doubtful} nhóm chưa rõ`);
+        return Promise.resolve();
       },
     },
     {
@@ -202,9 +190,9 @@ export async function runDay(o: { assetsRoot?: string } = {}): Promise<DayReport
     {
       at: "Mon 18:30",
       do: (t) => {
-        const batches = t.channel.sentLog.filter((l) => l.message.threadId === CONTROL && (l.message.text ?? "").includes("Linglot cần xác nhận"));
+        const batches = t.channel.sentLog.filter((l) => l.message.threadId === CONTROL && (l.message.text ?? "").includes("chưa chắc, "));
         const at = batches[0] ? hm(batches[0].at) : "";
-        check("Các nhóm chưa chắc được hỏi trong đúng một tin lúc 18:00", batches.length === 1 && at.startsWith("18:0"), `${batches.length} tin xác nhận, lúc ${at}`);
+        check("Ba nhóm chưa chắc được hỏi trong đúng một tin lúc 18:00", batches.length === 1 && at.startsWith("18:0") && (batches[0]?.message.text?.match(/^- Nhóm /gmu) ?? []).length === 3, `${batches.length} tin hỏi, lúc ${at}`);
         return Promise.resolve();
       },
     },

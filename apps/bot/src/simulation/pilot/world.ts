@@ -1,4 +1,4 @@
-import type { MemberInfo, Mode } from "@linglot/core";
+import type { MemberInfo } from "@linglot/core";
 import type { SheetsPort } from "@linglot/pack-linglot";
 import type { TestBot } from "@linglot/testkit/test-bot";
 
@@ -26,6 +26,9 @@ export const STUDENTS: PilotStudent[] = [student(1, "Phạm Minh Khôi"), studen
 const given = (name: string): string => name.split(" ").at(-1) ?? name;
 export const MEMBERS: Record<string, MemberInfo[]> = {
   [CONTROL]: [{ id: SELF, displayName: "Linglot", isSelf: true }, { id: OWNER, displayName: "Thanh Hương", isSelf: false }, { id: COORDINATOR, displayName: "Bảo Ngọc", isSelf: false }],
+  // cô Hiền is in the staff group and the main group, as in every class: that is how Vinh knows the groups are the centre's.
+  [STAFF_GROUP]: [{ id: COORDINATOR, displayName: "Bảo Ngọc", isSelf: false }, { id: GV, displayName: "Gv - Lan", isSelf: false }, { id: TA, displayName: "Gv - Mai", isSelf: false }],
+  [MAIN]: [{ id: COORDINATOR, displayName: "Bảo Ngọc", isSelf: false }, { id: GV, displayName: "Gv - Lan", isSelf: false }],
   [TEACHERS]: [{ id: GV, displayName: "Gv - Lan", isSelf: false }, { id: TA, displayName: "Gv - Mai", isSelf: false }],
   ...Object.fromEntries(
     STUDENTS.map((s) => [s.threadId, [{ id: s.studentZaloId, displayName: s.name, isSelf: false }, { id: s.parentZaloId, displayName: `Me ${given(s.name)} - Hoa`, isSelf: false }, { id: GV, displayName: "Gv - Lan", isSelf: false }]]),
@@ -79,8 +82,6 @@ export type PilotWorld = {
 /** One task's part of the pilot week. `at`: a weekday and Vietnam time of the week ("Tue 19:30"); the bot is at that minute. */
 export type PilotPart = {
   task: string;
-  /** The modes of the features this task built, as the pilot runs them. */
-  modes: Record<string, Mode>;
   settings?: Record<string, unknown>;
   /** Tabs of the class's file this task's features read, as they stand on Monday morning. */
   file?: ClassFile;

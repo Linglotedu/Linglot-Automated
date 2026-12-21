@@ -2,4 +2,4 @@ Bảng lớp {{classId}} tuần {{from}} - {{to}} {{me}} làm lại rồi ạ: {
 
 {{comment}}
 
-Đúng rồi thì trả lời “{{code}} duyệt” giúp {{me}} nhé.
+Chưa đúng thì {{you}} nhắn “sửa …” hoặc “{{code}} không” nhé, không thì đến giờ {{me}} đăng.

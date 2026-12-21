@@ -1,36 +1,43 @@
+import { calls, hears } from "@linglot/testkit/test-bot";
 import { CONTROL, COORDINATOR, GV, MAIN, OWNER, STAFF_GROUP, STUDENTS, TA, TEACHERS, CLASS, type PilotPart } from "./world.js";
 
-/** T1, groups, people and permission: the class is set up on Monday morning by messages in the operations group. */
+/** T1, groups, people and permission: before the week begins cô Hiền says who teaches and "Vinh bắt đầu đi"; nothing else is set up. */
 export const t1: PilotPart = {
   task: "T1",
-  modes: { "group-registry": "auto", "control-room": "auto", "classes-timetable": "auto", staff: "auto" },
   steps: [
     {
-      at: "Mon 07:00",
+      at: "Mon 04:50",
       async do({ t, check, sentTo }) {
-        const first = STUDENTS[0]!;
-        const before = t.bot.services.outbox.enqueue({ threadId: first.threadId, threadKind: "group", text: "thử" }, { priority: 1, idempotencyKey: "pilot:early", feature: "control-room", correlationId: "pilot" });
-        check("Nhóm riêng im lặng khi chưa nói với gia đình", before.refused !== undefined, before.refused ?? "đã nhận tin");
-        await t.say(CONTROL, COORDINATOR, `thêm nhóm lớp ${CLASS}`);
-        await t.flush();
-        const dir = t.bot.services.directory;
-        const confirmed = [MAIN, TEACHERS, ...STUDENTS.map((s) => s.threadId)].filter((id) => dir.group(id)?.confirmed === true);
-        check("“thêm nhóm lớp B1.9” xác nhận nhóm chính, nhóm giáo viên và các nhóm riêng", confirmed.length === 2 + STUDENTS.length, `${confirmed.length} nhóm`);
-        await t.say(CONTROL, COORDINATOR, `Lớp ${CLASS}: GV chính cô Lan, trợ giảng cô Mai`);
-        await t.flush();
+        const { directory: dir, outbox, modes } = t.bot.services;
+        const say = async (who: string, text: string): Promise<string> => {
+          await t.say(CONTROL, who, text);
+          await t.flush();
+          return sentTo(CONTROL).at(-1) ?? "";
+        };
+        await say(COORDINATOR, `nhập danh sách ${CLASS}`);
+        await t.run(10 * 60_000);
+        const known = [MAIN, TEACHERS, STAFF_GROUP, ...STUDENTS.map((s) => s.threadId)].filter((id) => dir.group(id)?.confirmed === true);
+        check("Vinh tự nhận ra mọi nhóm theo tên, không ai phải xác nhận", known.length === 3 + STUDENTS.length && !sentTo(CONTROL).some((x) => x.includes("chưa chắc, ")), `${known.length} nhóm`);
+        await say(COORDINATOR, `Lớp ${CLASS}: GV chính cô Lan, trợ giảng cô Mai`);
         check("Cô Hiền phân công, Vinh xác nhận lại và ghi đúng người", dir.hasRole(GV, "gv", CLASS) && dir.hasRole(TA, "ta", CLASS) && sentTo(CONTROL).some((x) => x.includes("Lan") && x.includes("Mai")));
-        await t.say(CONTROL, OWNER, `đã trao đổi với nhà ${STUDENTS.slice(0, 3).map((s) => s.name).join(", ")} lớp ${CLASS}`);
-        await t.flush();
+
+        const first = STUDENTS[0]!;
+        const before = outbox.enqueue({ threadId: first.threadId, threadKind: "group", text: "thử" }, { priority: 1, idempotencyKey: "pilot:early", feature: "nudges", correlationId: "pilot" });
+        check("Chưa bắt đầu thì chỉ soạn nháp", outbox.get(before.id)?.state === "draft");
+        await say(OWNER, `ngừng nhắn nhà ${STUDENTS[3]!.name} lớp ${CLASS}`);
         const on = STUDENTS.map((s) => dir.voiceOn(s.threadId));
-        check("Cô Hà báo đã trao đổi với 3 nhà: chỉ 3 nhóm đó được bật", on.join() === "true,true,true,false", on.join());
-        await t.say(CONTROL, COORDINATOR, "thêm nhóm GV LINGLOT ONLINE");
-        await t.flush();
-        const online = dir.group(STAFF_GROUP);
-        check("“thêm nhóm GV LINGLOT ONLINE”: Vinh đọc nhóm đó, không lớp nào", online?.kind === "staff" && online.confirmed && sentTo(CONTROL).at(-1)?.includes("nhóm giáo viên chung") === true, sentTo(CONTROL).at(-1) ?? "");
+        check("Nhóm riêng bật sẵn, chỉ nhà cô bảo ngừng là tắt", on.join() === "true,true,true,false", on.join());
+
+        t.ai.reply(hears(/bat dau di/), calls("vinh.start"));
+        const asked = await say(COORDINATOR, "Vinh bắt đầu đi");
+        check("“Vinh bắt đầu đi”: hỏi lại một lần, nêu việc nào và mấy nhóm", asked.includes("1 nhóm chính, 1 nhóm giáo viên và 3 nhóm riêng") && asked.includes("Nhắc lịch học"), asked);
+        const started = await say(COORDINATOR, "ừ em");
+        const drafting = modes.list().filter((m) => m.mode === "shadow").map((m) => m.feature);
+        check("Trả lời “ừ” là mọi việc chạy thật, trừ báo cáo tháng", started.includes("bắt đầu rồi") && drafting.every((f) => f === "monthly-report"), `${started} | ${drafting.join(", ")}`);
       },
     },
     {
-      // Before the weekly table goes to the approvers at 09:00, so a bare "duyệt" here answers this one draft.
+      // Before the weekly table is shown at 09:00, so a bare "duyệt" here answers this one draft.
       at: "Mon 08:50",
       async do({ t, check, sentTo }) {
         // Anything else for the class's main group waits for a yes.
@@ -48,7 +55,7 @@ export const t1: PilotPart = {
       do({ check, sentTo }) {
         check("Không tin nào vào nhóm GV LINGLOT ONLINE suốt tuần", sentTo(STAFF_GROUP).length === 0, `${sentTo(STAFF_GROUP).length} tin`);
         const off = STUDENTS[3]!;
-        check("Nhóm riêng chưa bật không nhận tin nào suốt tuần", sentTo(off.threadId).length === 0, `${sentTo(off.threadId).length} tin`);
+        check("Nhóm riêng cô bảo ngừng không nhận tin nào suốt tuần", sentTo(off.threadId).length === 0, `${sentTo(off.threadId).length} tin`);
       },
     },
   ],

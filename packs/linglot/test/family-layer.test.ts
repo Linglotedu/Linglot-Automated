@@ -31,7 +31,7 @@ async function start(settings: Record<string, unknown> = {}, mode: "auto" | "sha
   tb = await createTestBot({
     pack: createLinglotPack(),
     start: vnDate(2026, 12, 21, 10, 0),
-    modes: { [FEATURE]: mode },
+    modes: { [FEATURE]: mode, "family-qa": "auto" },
     settings: settings,
   });
   const d = tb.bot.services.directory;

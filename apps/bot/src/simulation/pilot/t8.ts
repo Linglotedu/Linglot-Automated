@@ -19,7 +19,6 @@ const idOf = (w: PilotWorld, name: string): string | undefined => (w.t.bot.servi
 
 export const t8: PilotPart = {
   task: "T8",
-  modes: { "results-import": "auto" },
   steps: [
     {
       at: "Fri 19:40",
