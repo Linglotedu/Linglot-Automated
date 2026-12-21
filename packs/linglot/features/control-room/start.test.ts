@@ -46,7 +46,7 @@ describe("“Vinh bắt đầu đi”", () => {
     t.bot.services.modes.set("nudges", "off", { kind: "admin-page" }, "test");
     t.ai.reply(hears(/bat dau di/), calls("vinh.start"));
     const asked = await say(t, "Vinh bắt đầu đi");
-    for (const x of ["cho tất cả các lớp", "Nhắc lịch học", "2 nhóm chính, 1 nhóm giáo viên và 2 nhóm riêng", "Đang tắt nên em để yên: Nhắc học viên nộp bài"]) expect(asked).toContain(x);
+    for (const x of ["cho tất cả các lớp", "nhắc lịch học, link Zoom và báo cáo", "trả lời phụ huynh", "2 nhóm chính, 1 nhóm giáo viên và 2 nhóm riêng", "Đang tắt nên em để yên: Nhắc học viên nộp bài"]) expect(asked).toContain(x);
     expect(asked).not.toContain("Báo cáo tháng");
     expect(modes(t).get("reminders")).toBe("shadow");
     expect(await say(t, "ừ em")).toContain("bắt đầu rồi");
@@ -55,6 +55,15 @@ describe("“Vinh bắt đầu đi”", () => {
     expect([...now].filter(([, m]) => m === "shadow").map(([f]) => f)).toEqual(["monthly-report"]);
     expect(now.get("hand-marked")).toBe("auto");
     expect(t.bot.services.settings.effective<{ lapse: boolean }>("hand-marked").lapse).toBe(false);
+  });
+
+  it("says so when it recognises no group of the class", async () => {
+    const t = await start();
+    t.ai.reply(hears(/bat dau voi lop b1\.4/), calls("vinh.start", { classes: ["B1.4"] }));
+    expect(await say(t, "Vinh bắt đầu với lớp B1.4 trước")).toContain("chưa nhận ra nhóm Zalo nào");
+    const done = await say(t, "ừ");
+    expect(done).toContain("bắt đầu rồi");
+    expect(done).not.toContain("0 nhóm");
   });
 
   it("for one class first: the other classes' groups still get drafts, and another class can be added", async () => {

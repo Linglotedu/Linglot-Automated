@@ -30,7 +30,7 @@ export const t1: PilotPart = {
 
         t.ai.reply(hears(/bat dau di/), calls("vinh.start"));
         const asked = await say(COORDINATOR, "Vinh bắt đầu đi");
-        check("“Vinh bắt đầu đi”: hỏi lại một lần, nêu việc nào và mấy nhóm", asked.includes("1 nhóm chính, 1 nhóm giáo viên và 3 nhóm riêng") && asked.includes("Nhắc lịch học"), asked);
+        check("“Vinh bắt đầu đi”: hỏi lại một lần, nêu việc nào và mấy nhóm", asked.includes("1 nhóm chính, 1 nhóm giáo viên và 3 nhóm riêng") && asked.includes("nhắc lịch học"), asked);
         const started = await say(COORDINATOR, "ừ em");
         const drafting = modes.list().filter((m) => m.mode === "shadow").map((m) => m.feature);
         check("Trả lời “ừ” là mọi việc chạy thật, trừ báo cáo tháng", started.includes("bắt đầu rồi") && drafting.every((f) => f === "monthly-report"), `${started} | ${drafting.join(", ")}`);

@@ -25,16 +25,32 @@ type StartArgs = z.infer<typeof startArgs>;
 const titles = (list: { title: Bi }[]): Bi => ({ vi: list.map((f) => f.title.vi).join(", "), en: list.map((f) => f.title.en).join(", ") });
 const onlyFor = (classes: string[]): Bi => (classes.length === 0 ? { vi: "tất cả các lớp", en: "every class" } : { vi: `riêng lớp ${classes.join(", ")}`, en: `${classes.join(", ")} only` });
 
+/** What he does by himself, in people's words: a list of twenty feature names is read by nobody. */
+const WORK: { features: string[]; vi: string; en: string }[] = [
+  { features: ["reminders", "late-students", "teacher-watch", "weekly-plan"], vi: "nhắc lịch học, link Zoom và báo cáo", en: "lesson, Zoom link and report reminders" },
+  { features: ["submissions", "nudges", "scores-capture"], vi: "nhận và nhắc bài tập", en: "taking in and chasing homework" },
+  { features: ["grading", "answer-keys", "hand-marked"], vi: "chấm bài (thầy cô xem trước khi trả)", en: "marking (teachers look before it goes back)" },
+  { features: ["friday-progress", "weekly-stats", "results-import"], vi: "bảng thống kê thứ 6 và thứ 2", en: "the Friday and Monday tables" },
+  { features: ["risk-flags", "make-up", "test-cycles"], vi: "theo dõi bạn vắng, kèm bù, lịch thi và học phí", en: "absences, make-up lessons, exams and fees" },
+  { features: ["family-qa", "handoff"], vi: "trả lời phụ huynh", en: "answers to families" },
+];
+
 /** What a start will do, as the question it is asked back with. */
 export function startQuestion(ctx: Ctx, classes: string[]): Bi {
   const p = ctx.pack.start.preview(classes);
-  const what = titles([...p.state.drafting, ...p.state.running]);
+  const on = new Set([...p.state.drafting, ...p.state.running].map((f) => f.feature));
+  const work = WORK.filter((w) => w.features.some((f) => on.has(f)));
+  const what = { vi: work.map((w) => w.vi).join("; "), en: work.map((w) => w.en).join("; ") };
   const who = onlyFor(p.classes);
   const off = titles(p.state.off);
   const { main, teachers, families } = p.reach;
+  const nobody = main + teachers + families === 0;
+  const where = nobody
+    ? { vi: "Nhưng {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn được ai; nhận ra nhóm nào thì {{me}} nhắn nhóm đó.", en: "But I recognise no Zalo group there yet, so I can write to nobody; I write in each group as soon as I recognise it." }
+    : { vi: `Từ lúc đó {{me}} tự nhắn trong ${main} nhóm chính, ${teachers} nhóm giáo viên và ${families} nhóm riêng.`, en: `From then on I write by myself in ${main} main group(s), ${teachers} teacher group(s) and ${families} private group(s).` };
   return {
-    vi: `{{Me}} bắt đầu làm thật cho ${who.vi} nhé: ${what.vi}. Từ lúc đó {{me}} tự nhắn trong ${main} nhóm chính, ${teachers} nhóm giáo viên và ${families} nhóm riêng.${off.vi === "" ? "" : ` Đang tắt nên {{me}} để yên: ${off.vi}.`} {{You}} đồng ý thì {{me}} bắt đầu ạ?`,
-    en: `Shall I start for real, for ${who.en}: ${what.en}? From then on I write by myself in ${main} main group(s), ${teachers} teacher group(s) and ${families} private group(s).${off.en === "" ? "" : ` Switched off, so I leave alone: ${off.en}.`} Is that right?`,
+    vi: `{{Me}} bắt đầu làm thật cho ${who.vi} nhé: ${what.vi}. ${where.vi}${off.vi === "" ? "" : ` Đang tắt nên {{me}} để yên: ${off.vi}.`} {{You}} đồng ý thì {{me}} bắt đầu ạ?`,
+    en: `Shall I start for real, for ${who.en}: ${what.en}? ${where.en}${off.en === "" ? "" : ` Switched off, so I leave alone: ${off.en}.`} Is that right?`,
   };
 }
 
@@ -61,10 +77,11 @@ export const startAction = staffTool(defineAction<StartArgs>({
     const s = ctx.pack.start.run(classes, actx.requester);
     const { reach } = ctx.pack.start.preview(s.classes);
     const who = onlyFor(s.classes);
+    const none = reach.main + reach.teachers + reach.families === 0;
     return Promise.resolve({
       ...biMessage({
-        vi: `Dạ {{me}} bắt đầu rồi ạ, cho ${who.vi}: ${reach.main} nhóm chính, ${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng. Cần dừng thì {{you}} nhắn “Vinh tạm nghỉ”, {{me}} quay về soạn nháp.`,
-        en: `Started, for ${who.en}: ${reach.main} main group(s), ${reach.teachers} teacher group(s), ${reach.families} private group(s). To stop, say “Vinh pause” and I go back to drafting.`,
+        vi: `Dạ {{me}} bắt đầu rồi ạ, cho ${who.vi}${none ? "; {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn ai" : `: ${reach.main} nhóm chính, ${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng`}. Cần dừng thì {{you}} nhắn “Vinh tạm nghỉ”, {{me}} quay về soạn nháp.`,
+        en: `Started, for ${who.en}${none ? "; I recognise no Zalo group there yet, so I write to nobody so far" : `: ${reach.main} main group(s), ${reach.teachers} teacher group(s), ${reach.families} private group(s)`}. To stop, say “Vinh pause” and I go back to drafting.`,
       }),
       data: { started: true, classes: s.classes, ...reach },
     });
