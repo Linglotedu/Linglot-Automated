@@ -45,8 +45,16 @@ const CLAIMS: { what: string; re: RegExp; kept: (t: DoneTool) => boolean }[] = [
   },
 ];
 
+/**
+ * "Em nhớ thêm ý đó rồi", "em lưu lại luôn nhé", "em đã bổ sung": read with the diacritics, since "nhờ" folds to "nhớ". Not
+ * a claim: "em không nhớ", "em nhớ là cô dặn…" (he recalls).
+ */
+const KEPT_WORDS = /(?<!\p{L})em(?:\s+(?:đã|sẽ|vừa|cũng|xin|mới))*\s+(?:ghi\s+)?(?:nhớ(?!\p{L}|\s+(?:là|rằng|cô|thầy|anh|chị|mình)(?!\p{L}))|lưu(?!\p{L}|\s+ý)|(?<=(?:đã|vừa|mới)\s+)(?:bổ sung|cập nhật)(?!\p{L}))/u;
+
 /** What `text` claims he did or will do that no tool of this turn really did, in words for the model; undefined when honest. */
 export function unkeptClaim(text: string, done: readonly DoneTool[]): string | undefined {
   const t = foldVi(text);
-  return CLAIMS.find((c) => c.re.test(t) && !done.some(c.kept))?.what;
+  const claim = CLAIMS.find((c) => c.re.test(t) && !done.some(c.kept))?.what;
+  if (claim !== undefined) return claim;
+  return KEPT_WORDS.test(text.normalize("NFC").toLowerCase()) && !done.some((d) => d.records || d.action === "notebook.recall") ? "nói đã nhớ hoặc đã lưu mà chưa gọi công cụ nhớ" : undefined;
 }

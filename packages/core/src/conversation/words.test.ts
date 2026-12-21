@@ -44,6 +44,11 @@ describe("a claim no tool kept", () => {
       expect(unkeptClaim(t, did("control.status", false)), t).toBeDefined();
       expect(unkeptClaim(t, did("notebook.note")), t).toBeUndefined();
     }
+    for (const t of ["Dạ em nhớ thêm ý đó rồi cô.", "Em đã lưu lại ý này ạ.", "Em vừa bổ sung rồi cô."]) {
+      expect(unkeptClaim(t, []), t).toBeDefined();
+      expect(unkeptClaim(t, did("knowledge.remember")), t).toBeUndefined();
+    }
+    for (const t of ["Em không nhớ ạ.", "Em nhớ là cô dặn 26 buổi.", "Em nhờ cô xem giúp.", "Em lưu ý cô là mai nghỉ."]) expect(unkeptClaim(t, []), t).toBeUndefined();
     for (const t of ["Em nhớ rồi ạ.", "Vâng, em ghi nhớ nhé cô."]) {
       for (const none of [[], did("control.broadcast"), did("notebook.remember", false)]) expect(unkeptClaim(t, none), t).toBeDefined();
       for (const tool of ["note", "adjust", "remember", "learn"]) expect(unkeptClaim(t, did(`notebook.${tool}`)), t).toBeUndefined();
