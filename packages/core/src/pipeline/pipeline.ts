@@ -158,8 +158,6 @@ const ASKS = /\?|\b(?:sao|the nao|giup|cach nao|nhu nao|hoi|help|how)\b/u;
 /** An advert: a stranger's message with a link and no question is left alone. */
 const LINK = /(https?:\/\/|www\.)/iu;
 
-/** Two commands this close are a tie: both are offered, nothing is asked. */
-const TIE = 0.06;
 const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
 
 /**
@@ -447,8 +445,11 @@ export class Pipeline {
           if ((await this.runCommand(asked, rule.action, rule.args, `message ${e.msgId}`)) || mode === undefined) return;
         }
       }
-      const said = mode ?? (asked.rule !== undefined ? "followup" : undefined);
-      if (said !== undefined) await this.converse({ ...asked, mode: said, ...(mode === undefined ? { called: true } : {}), dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
+      // The control group is where the management works with him: whatever a colleague with a role writes there he reads, called
+      // or not, and he stays silent when it is not for him. Elsewhere he waits to be called.
+      const works = colleague && cls === "control" && rank !== "unknown" && hasContent(e.text ?? "", me.names) && (e.text ?? "").trim().split(/\s+/u).length >= 3;
+      const said = mode ?? (asked.rule !== undefined || works ? "followup" : undefined);
+      if (said !== undefined) await this.converse({ ...asked, mode: said, ...(mode === undefined && asked.rule !== undefined ? { called: true } : {}), dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -504,6 +505,11 @@ export class Pipeline {
     const privately = familyPlace && !isFamily;
     const to: Target = privately ? { id: e.senderId, kind: "user" } : { id: e.threadId, kind: e.threadKind };
     if (this.d.speakable && !this.d.speakable(to.id, to.kind)) {
+      // A typed command still runs; what it says waits in the outbox until sending is possible again.
+      if (o.rule !== undefined && !familyPlace && o.stranger !== "outsider") {
+        if (!(await this.etiquette(o, o.rule.action, o.rule.args))) await this.runCommand(o, o.rule.action, o.rule.args, `message ${e.msgId}, sending is held`);
+        return;
+      }
       this.d.log.info({ threadId: to.id }, "conversation: no answer, nothing can go out there now");
       return;
     }
@@ -533,9 +539,10 @@ export class Pipeline {
       // Replaced while the model was writing: the newer turn has this message in its history and answers both. A notice
       // that was already recorded for a family is still confirmed.
       if (!mine() && !recorded) return;
-      if (out.kind === "failed" && o.rule !== undefined) {
-        if (!(await this.etiquette(o, o.rule.action, o.rule.args)) && !(await this.runCommand(o, o.rule.action, o.rule.args, `message ${e.msgId}, no AI`))) this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
-        return;
+      if (out.kind === "failed" && !familyPlace && o.stranger !== "outsider") {
+        // No AI: the typed rules serve, typos included when the message surely was for him.
+        const rule = o.rule ?? (o.called === true && o.text !== "" ? await this.d.resolver.resolve({ text: o.text, requester: o.requester, threadKind: cls, allowed: o.allowed }) : null);
+        if (rule && ((await this.etiquette(o, rule.action, rule.args)) || (await this.runCommand(o, rule.action, rule.args, `message ${e.msgId}, no AI`)))) return;
       }
       if (familyPlace && this.humanActive(e.threadId)) return;
       this.deliver(o, out, to, privately, isFamily);
@@ -573,11 +580,6 @@ export class Pipeline {
         // In front of a family or a stranger nothing is ever read back.
         if (isFamily || o.stranger === "outsider") return;
         if (privately && o.voiced) this.speak(o, this.core("access-private", {}));
-        if (this.d.asks.openFor?.(to.id, e.senderId) === true) {
-          // An approval waits for this person here: a short yes would be taken for it, so the command is typed out.
-          this.answerTo(o, to, this.oneLanguage(this.core("suggest-type", { label: out.tool.intent?.label ?? out.command, example: out.command }), o), "confirm");
-          return;
-        }
         this.pending.set(`${to.id}\u0000${e.senderId}`, { ...(out.text !== undefined ? { asked: out.text } : {}), action: out.tool.info.id, args: out.args, until: this.d.clock.now().getTime() + this.fuzzy().minutes * 60_000 });
         const plain = privately ? this.core("access-private-confirm", { group: o.group?.name ?? e.threadId, command: out.command }) : this.core("suggest-confirm", { command: out.command });
         this.answerTo(o, to, out.text ?? this.oneLanguage(plain, o), "confirm", true);
@@ -723,7 +725,6 @@ export class Pipeline {
   private withoutAi(o: Asked, why: "off" | "unavailable" | "budget" | "failed"): void {
     const familyPlace = isFamilyPlace(o.cls);
     if (!o.called || (familyPlace && isFamilyRank(o.rank))) return;
-    if (!familyPlace && !isYesAnswer(o.text, o.names) && this.typoHelp(o)) return;
     const to: Target = familyPlace ? { id: o.e.senderId, kind: "user" } : { id: o.e.threadId, kind: o.e.threadKind };
     this.answerTo(o, to, this.oneLanguage(this.core("ai-down", { off: why === "off" || why === "unavailable", budget: why === "budget", failed: why === "failed" }), o), "ai-down");
     // That line answered nothing, so it opens no follow-up.
@@ -743,25 +744,6 @@ export class Pipeline {
         detailEn: `${where}: the AI failed or its answer could not be checked, so Vinh said nothing. Please read it and answer.`,
       })
       .catch(() => undefined);
-  }
-
-  /**
-   * Help for an almost-exact command, used when the AI cannot read the message: "Ý cô là “X”?" (a yes runs a read-only
-   * one), or the exact form to type. True when something was said.
-   */
-  private typoHelp(o: Asked): boolean {
-    const ranked = this.d.suggest?.({ text: o.text, allowed: o.allowed }) ?? [];
-    const th = this.fuzzy();
-    const top = ranked[0];
-    if (!top || top.score < th.suggest) return false;
-    const tied = ranked.filter((s) => s.score >= th.suggest && top.score - s.score < TIE);
-    const { e } = o;
-    if (tied.length > 1) this.reply(o, this.core("suggest-closest", { items: tied.slice(0, 3) }), "suggest");
-    else if (top.runnable && this.d.asks.openFor?.(e.threadId, e.senderId) !== true) {
-      this.pending.set(`${e.threadId}\u0000${e.senderId}`, { action: top.action, args: top.args, until: this.d.clock.now().getTime() + th.minutes * 60_000 });
-      this.reply(o, this.core("suggest-run", { label: top.label }), "suggest");
-    } else this.reply(o, this.core("suggest-type", { label: top.label, example: top.example }), "suggest");
-    return true;
   }
 
   /**

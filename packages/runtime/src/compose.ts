@@ -509,6 +509,15 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const intents = new RuleIntentResolver([], () => ({ confident: commandSettings().fuzzyConfident, suggest: commandSettings().fuzzySuggest }));
     const intentLog = new IntentLog(db, clock);
     // Every message for the account that is no exact command: one conversation, with the person's own tools (conversation/turn.ts).
+    // A feature that is not loaded must not cost him his voice: without its state he only knows a little less.
+    const packState = (): string[] => {
+      try {
+        return o.pack.conversation?.state?.(plugins.packServices(), clock.now()) ?? [];
+      } catch (err) {
+        logger.warn({ err: msgOf(err) }, "conversation: the pack's live state could not be read");
+        return [];
+      }
+    };
     const conversation = new Conversation({
       ai, clock, log: logger,
       enabled: () => commandSettings().naturalLanguage,
@@ -594,7 +603,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
           ...(machine.testMode ? ["Đang chạy thử: em chỉ gửi được vào nhóm thử nghiệm."] : []),
           told > 0 ? `Em nhắn được trong ${told} nhóm riêng mà quản lý báo đã trao đổi với gia đình; các nhóm riêng khác em im lặng.` : "CHƯA nhà nào được báo về em: trong mọi nhóm riêng em im lặng, đến khi quản lý nhắn “đã trao đổi với nhà … lớp …”.",
           "Nhóm chính của lớp: em chỉ tự nhắc lịch học trước 30 phút và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác phải được quản lý duyệt trong nhóm điều hành. Nhóm GV LINGLOT ONLINE: em chỉ đọc.",
-          ...(o.pack.conversation?.state?.(plugins.packServices(), clock.now()) ?? []),
+          ...packState(),
         ] } : {}),
       });
     };

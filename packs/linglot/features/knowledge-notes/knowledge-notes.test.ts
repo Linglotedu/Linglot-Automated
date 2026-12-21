@@ -106,8 +106,7 @@ describe("knowledge.list and knowledge.forget", () => {
   it("shows a GV only the notes of their classes; forgetting is read back and then the note is never used", async () => {
     const t = await start();
     await dm(t, BQL, "ghi nhớ: lớp B2.2 học bù thứ 6 ngày 25/12 lúc 20h");
-    await dm(t, BQL, "ok");
-    expect(notesOf(t)).toMatchObject([{ class_id: CLASS, audience: "family", expires_at: vnDate(2026, 12, 26, 0, 0).toISOString() }]);
+    expect(notesOf(t)).toMatchObject([{ class_id: CLASS, audience: "family", expires_at: null }]);
 
     await dm(t, GV, "Vinh đang ghi nhớ những gì?");
     expect(textsTo(t, GV).join("\n")).toContain("Số 1 (lớp B2.2;");
@@ -125,13 +124,12 @@ describe("knowledge.list and knowledge.forget", () => {
 });
 
 describe("knowledge-notes: reading the words", () => {
-  it("asks back for two classes or a past date and stores nothing; reads end dates without taking class codes for dates", async () => {
+  it("keeps what is said about two classes, an unknown class or a day gone by; reads end dates without taking class codes for dates", async () => {
     const t = await start();
     await dm(t, BQL, "ghi nhớ: lớp B2.2 và B1.7 nghỉ thứ 7 này");
-    expect(textsTo(t, BQL).at(-1)).toContain("nhiều lớp (B2.2, B1.7)");
     await dm(t, BQL, "ghi nhớ: họp phụ huynh ngày 1/12/2026");
-    expect(textsTo(t, BQL).at(-1)).toContain("đã qua");
-    expect(notesOf(t)).toEqual([]);
+    await dm(t, BQL, "ghi nhớ: lớp IE8 có 28 buổi");
+    expect(notesOf(t).map((n) => [n.class_id, n.expires_at])).toEqual([[null, null], [null, null], ["IE8", null]]);
 
     const now = vnDate(2026, 12, 20, 10, 0);
     expect(endOf("Khối B2 nghỉ Tết từ 25/1 đến 5/2", now)).toEqual({ at: vnDate(2027, 2, 6, 0, 0), past: false });

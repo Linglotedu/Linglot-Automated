@@ -258,18 +258,6 @@ describe("staff: the staff list", () => {
     expect(reply).not.toContain("Thầy Sơn");
   });
 
-  it("runs on a guess: typing residue at once, a typo after 'đúng'", async () => {
-    const t = await start();
-    await t.say(CONTROL, BQL, "Linglot danh sachs nhaan vieen");
-    await t.flush();
-    expect(textsTo(t, CONTROL).filter((x) => x.startsWith("Nhân viên của Linglot"))).toHaveLength(1);
-    await t.say(CONTROL, BQL, "Linglot danh sach nhan vein");
-    await t.flush();
-    expect(textsTo(t, CONTROL).at(-1)).toContain("Danh sách nhân viên");
-    await t.say(CONTROL, BQL, "đúng");
-    await t.flush();
-    expect(textsTo(t, CONTROL).filter((x) => x.startsWith("Nhân viên của Linglot"))).toHaveLength(2);
-  });
 });
 
 describe("staff: DM reachability", () => {

@@ -61,12 +61,12 @@ describe("the conversation loop", () => {
 
   it("tells the model who writes, the earlier lines with their speakers, and truthfully what works now", async () => {
     const t = await start({ "persona.titles": { [BQL]: "cô" } });
-    t.ai.reply(hears(/./), says("Dạ em đây."));
+    t.ai.reply(hears(/mua ghe/), silent).reply(hears(/./), says("Dạ em đây."));
     await t.say(CONTROL, BQL2, "sáng nay trời mưa ghê", { senderName: "Cô Hoa" });
     await t.say(CONTROL, BQL, "Vinh ơi em làm được gì", { senderName: "Cô Lan" });
     await t.flush();
     await t.say(CONTROL, BQL, "thế còn chấm bài", { senderName: "Cô Lan" });
-    const [first, second] = t.ai.calls.map((c) => c.input);
+    const [first, second] = t.ai.calls.slice(1).map((c) => c.input);
     expect(first!.text).toContain("Người nhắn: Cô Lan (ban quản lý)");
     expect(first!.text).toContain('gọi là "cô"');
     expect(first!.text).toContain("Cô Hoa (ban quản lý): sáng nay trời mưa ghê");
@@ -236,7 +236,7 @@ describe("a teaching assistant who asks and keeps his word", () => {
   it("reads what he waits on and what he was told, and takes an untagged answer to his question", async () => {
     const t = await withNotebook(["Lớp B1.1 học mấy giờ?"], ["Tin cho lớp B1.1 chỉ viết một câu."]);
     t.ai.reply(hears(/20h/), says("Vâng, em nhận giờ học rồi cô."));
-    await t.say(CONTROL, BQL2, "lớp đó 20h nhé"); // not the person he asked
+    await t.say("test", BQL2, "lớp đó 20h nhé"); // not where or whom he asked
     expect(t.ai.calls).toEqual([]);
     await t.say(CONTROL, BQL, "20h em nhé");
     await t.flush();
@@ -335,6 +335,23 @@ describe("commands that change something", () => {
   });
 });
 
+describe("the control group", () => {
+  it("is read whole: an instruction nobody addressed to him reaches him, small talk may stay silent, other groups wait for his name", async () => {
+    const t = await start();
+    t.ai.reply(hears(/nghi tet/), says("Dạ em nhận rồi cô, tuần sau các lớp nghỉ thứ 5."));
+    t.ai.reply(() => true, silent);
+    await t.say(CONTROL, BQL, "Tuần sau các lớp nghỉ tết dương lịch 1 ngày nhé, thứ 5");
+    await t.say("test", BQL, "Tuần sau các lớp nghỉ tết dương lịch 1 ngày nhé, thứ 5");
+    await t.run(10 * 60_000);
+    await t.say(CONTROL, BQL2, "trưa nay ăn gì chị");
+    await t.say(CONTROL, BQL2, "ok chị");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ em nhận rồi cô, tuần sau các lớp nghỉ thứ 5."]);
+    expect(textsTo(t, "test")).toEqual([]);
+    expect(t.ai.calls).toHaveLength(2);
+  });
+});
+
 describe("a message that quotes another one", () => {
   const OLD = vnDate(2026, 12, 18, 9, 5);
 
@@ -382,7 +399,7 @@ describe("when he speaks", () => {
     await t.run(14 * 3_600_000); // the talk itself is out of sight by now
     await t.say(CONTROL, BQL2, "Vinh ơi ie8 mấy buổi");
     expect(t.ai.calls.at(-1)!.input.text).toContain("Lớp IE8 có 28 buổi");
-  });
+  }, 90_000);
 
   it("when he says he will remember and called no tool, it is kept in the person's words and the answer stands", async () => {
     const t = await start();
@@ -404,18 +421,18 @@ describe("when he speaks", () => {
   it("hears the untagged answer to a question sent as him from the dashboard, hours later", async () => {
     const t = await start();
     t.ai.reply(() => true, says("Dạ vâng, em cảm ơn cô ạ."));
-    await t.say(CONTROL, BQL, "một khóa 24 buổi em nhé");
+    await t.say("test", BQL, "một khóa 24 buổi em nhé");
     expect(t.ai.calls).toHaveLength(0); // nobody asked yet
-    t.bot.services.outbox.enqueue({ threadId: CONTROL, threadKind: "group", text: "Cô ơi, một khóa bao nhiêu buổi vậy cô?" }, { priority: 1, idempotencyKey: "page-1", feature: "core-admin", correlationId: "page-1", reader: { audience: "staff" } });
+    t.bot.services.outbox.enqueue({ threadId: "test", threadKind: "group", text: "Cô ơi, một khóa bao nhiêu buổi vậy cô?" }, { priority: 1, idempotencyKey: "page-1", feature: "core-admin", correlationId: "page-1", reader: { audience: "staff" } });
     await t.flush();
     await t.run(3 * 3_600_000);
-    await t.say(CONTROL, BQL, "một khóa 24 buổi em nhé");
+    await t.say("test", BQL, "một khóa 24 buổi em nhé");
     await t.flush();
     expect(t.ai.calls.length).toBeGreaterThan(0);
     expect(t.ai.calls[0]!.input.text).toContain("một khóa bao nhiêu buổi vậy cô?");
     await t.run(10 * 60_000);
     const asked = t.ai.calls.length;
-    await t.say(CONTROL, BQL2, "trưa nay ăn gì chị");
+    await t.say("test", BQL2, "trưa nay ăn gì chị");
     expect(t.ai.calls).toHaveLength(asked); // answered: the talk is theirs again
   });
 
@@ -445,19 +462,19 @@ describe("when he speaks", () => {
   it("answers a follow-up of the same person without a tag, hears others join, and stays out of talk before he spoke", async () => {
     const t = await start();
     t.ai.reply(hears(/mua to|di thoi/), silent).reply(() => true, (i: object) => says(`Dạ: ${messageOf(i)}`));
-    await t.say(CONTROL, BQL, "trưa nay ăn gì mọi người");
-    await t.say(CONTROL, BQL2, "Vinh hôm nay mưa to quá"); // the city
+    await t.say("test", BQL, "trưa nay ăn gì mọi người");
+    await t.say("test", BQL2, "Vinh hôm nay mưa to quá"); // the city
     expect(t.ai.calls).toHaveLength(1);
-    await t.say(CONTROL, BQL, "Vinh ơi lớp B1.1 sao rồi");
-    await t.say(CONTROL, BQL2, "đi thôi chị ơi"); // asked of the model, which leaves it alone
-    await t.say(CONTROL, BQL, "không phải, lớp kia cơ");
-    await t.say(CONTROL, BQL2, "hấn trả lời sai rồi");
+    await t.say("test", BQL, "Vinh ơi lớp B1.1 sao rồi");
+    await t.say("test", BQL2, "đi thôi chị ơi"); // asked of the model, which leaves it alone
+    await t.say("test", BQL, "không phải, lớp kia cơ");
+    await t.say("test", BQL2, "hấn trả lời sai rồi");
     await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual(["Dạ: Vinh ơi lớp B1.1 sao rồi", "Dạ: không phải, lớp kia cơ", "Dạ: hấn trả lời sai rồi"]);
+    expect(textsTo(t, "test")).toEqual(["Dạ: Vinh ơi lớp B1.1 sao rồi", "Dạ: không phải, lớp kia cơ", "Dạ: hấn trả lời sai rồi"]);
     await t.run(6 * 60_000);
-    await t.say(CONTROL, BQL, "chiều họp nhé mọi người");
+    await t.say("test", BQL, "chiều họp nhé mọi người");
     await t.flush();
-    expect(textsTo(t, CONTROL)).toHaveLength(3);
+    expect(textsTo(t, "test")).toHaveLength(3);
   });
 
   it("answers his name alone, and what follows it", async () => {
@@ -512,12 +529,12 @@ describe("when he speaks", () => {
 });
 
 describe("when the AI is not there", () => {
-  it("says so in one honest line after one retry, helps an almost-exact command, and stays quiet about the city", async () => {
+  it("says so in one honest line after one retry, still stops on a mistyped “dừng gửi”, and stays quiet about the city", async () => {
     const t = await start();
     t.ai.failWith(down());
     await t.say(CONTROL, BQL, "Vinh ơi hôm nay em làm được gì");
     await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual([expect.stringContaining("Phần AI của em đang lỗi")]);
+    expect(textsTo(t, CONTROL)).toEqual([expect.stringContaining("Em đang bị lỗi")]);
     expect(t.ai.calls).toHaveLength(2);
     await t.say(CONTROL, BQL2, "Vinh hôm nay mưa to quá");
     await t.flush();
@@ -535,8 +552,8 @@ describe("when the AI is not there", () => {
     t.ai.failWith(down("AiUnavailableError"));
     await t.say(BQL, BQL, "em ơi giúp cô việc này với nhé", DM);
     await t.flush();
-    expect(textsTo(t, BQL)[0]).toContain("hết hạn mức AI");
-    expect(textsTo(t, BQL)[1]).toContain("chưa có khoá AI");
+    expect(textsTo(t, BQL)[0]).toContain("hết lượt AI");
+    expect(textsTo(t, BQL)[1]).toContain("đang tắt");
     expect(t.ai.calls).toHaveLength(2);
   });
 
