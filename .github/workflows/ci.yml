@@ -1,8 +1,11 @@
 name: CI
 
+# Work branches are checked in a pull request or by hand (gh workflow run CI --ref <branch>), so one fault is not reported twice.
 on:
   push:
+    branches: [main]
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
