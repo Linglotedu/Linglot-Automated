@@ -92,7 +92,6 @@ const SIX_CLASSES = ["B1.1", "B1.2", "B1.5", "B1.7", "B1.8", "B2.1"];
 const textsTo = (tb: TestBot, thread: string, since = 0): string[] =>
   tb.channel.sentLog.filter((l) => l.message.threadId === thread && l.at.getTime() >= since).map((l) => l.message.text ?? "");
 const askCode = (texts: string[]): string | undefined => texts.filter((t) => t.includes("Xem trước")).map((t) => /#A\d+/.exec(t)?.[0]).filter((c) => c !== undefined).at(-1);
-const count = (tb: TestBot, sql: string, ...args: unknown[]): number => (tb.bot.services.db.prepare(sql).get(...args) as { n: number }).n;
 const hm = (d: Date): string => {
   const p = vnParts(d);
   return `${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}`;

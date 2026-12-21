@@ -581,7 +581,7 @@ export function prepare(ctx: Ctx, req: Request): Prepared {
           ),
         };
       }
-      return { ok: true, action: "class.moveSession", args: { classId: req.classId, date: req.date, to: req.to, start: req.start ?? (own[0] as string), was: own[0] as string } };
+      return { ok: true, action: "class.moveSession", args: { classId: req.classId, date: req.date, to: req.to, start: req.start ?? (own[0]), was: own[0] } };
     }
     case "break": {
       if (req.to < req.from) {
