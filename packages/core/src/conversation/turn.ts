@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AiClient } from "../ai/types.js";
 import type { CommandOutcome } from "../commands/bus.js";
+import type { ActionResult } from "../commands/types.js";
 import type { Bi } from "../i18n/lang.js";
 import type { ToneAudience } from "../i18n/persona.js";
 import type { Logger } from "../log/logger.js";
@@ -35,6 +36,8 @@ export const turnReplySchema = z.object({
   reply: z.string().max(6_000).nullish(),
   tools: z.array(z.object({ action: z.string(), args: z.record(z.string(), z.unknown()).nullish() })).max(8).nullish(),
   silent: z.boolean().nullish(),
+  /** The message agrees to what he asked just before (`TurnInput.offered`). */
+  agreed: z.boolean().nullish(),
 });
 export type TurnReply = z.infer<typeof turnReplySchema>;
 
@@ -80,6 +83,8 @@ export type TurnInput = {
   standingNotes?: string[];
   /** Set when a person was already told about this message: he only says so. */
   note?: string;
+  /** What he asked this person to agree to, when their answer is no plain yes or no: he judges it, and agreed it runs as it was asked. */
+  offered?: { action: string; args: unknown; asked: string };
   /** `agreed`: the person asked for exactly this, in words that leave nothing open. */
   run: (action: string, args: unknown, agreed?: boolean) => Promise<CommandOutcome>;
   /** Said to the room, not to him. He answers only when he did or looked up something for it; else he keeps quiet. */
@@ -94,7 +99,7 @@ export type TurnInput = {
 
 export type TurnOutcome =
   /** `template`: the plain text of the tools, used because his own words did not pass the family check. */
-  | { kind: "reply"; text: string; tools: string[]; template?: boolean; /** Pictures a tool made, sent with the answer (staff only). */ images?: string[] }
+  | { kind: "reply"; text: string; tools: string[]; template?: boolean; /** Pictures a tool made, sent with the answer (staff only). */ images?: string[]; /** The same for the family's group it was asked in. */ forFamily?: ActionResult["forFamily"] }
   /** Waits for the person's yes. `text`: his own sentence, with the exact command after it when the sentence leaves something open. */
   | { kind: "confirm"; tool: Tool; args: Record<string, unknown>; command: Bi; text?: string }
   /** A staff member's quiet request in their own class's thread: it ran, and its message goes to the thread. */
@@ -102,6 +107,8 @@ export type TurnOutcome =
   /** The access table wants this asked in the shared group. */
   | { kind: "redirect"; tool: Tool }
   | { kind: "silent" }
+  /** The person agrees to what he had asked: that very command runs. */
+  | { kind: "agreed" }
   /** `why`: "unavailable" (no key), "budget", "failed" (an error or no answer in time), "unchecked" (a family reply that did not pass). */
   | { kind: "failed"; why: "unavailable" | "budget" | "failed" | "unchecked" };
 
@@ -131,7 +138,22 @@ class TurnTimeoutError extends Error {
 /** A tool that ran but changed nothing (`data.ok` false), unless it wrote that down (`data.noted`). */
 const refused = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { ok?: unknown }).ok === false && (d as { noted?: unknown }).noted !== true;
 
-type Result = { action: string; status: string; text: string; data?: unknown; images?: string[] };
+/** Room for an answer and the thinking before it: with less the answer was cut off, and everything done twice. */
+const THINKING_ROOM = 8192;
+
+/** How he is to take the answer to a question of his own. */
+const offeredNote = (o: NonNullable<TurnInput["offered"]>): string =>
+  `Em vừa hỏi người này: «${cut(o.asked, 700)}» (công cụ ${o.action}) và tin mới là câu trả lời của họ. Hiểu theo ý, người ta hay gõ sai dấu, thiếu dấu, viết tắt. Nếu họ đồng ý, kể cả giục (“gui di nao”, “đúng rôi”, “ok làm luôn”, “dc”), trả về đúng {"agreed": true}: việc được làm ngay, không hỏi lại. Nếu họ thôi, từ chối, bảo khoan thì nhận lời một câu ngắn, không gọi công cụ nào. Nếu họ sửa chi tiết thì đề nghị lại bản đã sửa. Nếu họ hỏi hay nói chuyện khác thì trả lời chuyện đó, việc kia coi như chưa đồng ý.`;
+
+/** The same thing asked for again, spelling aside: nobody is asked twice about it. */
+function sameCall(a: { action: string; args?: unknown }, b: { action: string; args: unknown }): boolean {
+  const plain = (x: unknown): string => foldVi(JSON.stringify(Object.entries((x ?? {}) as Record<string, unknown>).filter(([k, v]) => !NEVER_FROM_AI.has(k) && v !== null && v !== undefined).sort(([p], [q]) => (p < q ? -1 : 1))));
+  return a.action === b.action && plain(a.args) === plain(b.args);
+}
+/** A word that holds it back: with one of these an answer runs nothing on the model's word alone. */
+const HOLDS = /(?<!\p{L})(?:đừng|khoan|thôi|không|ko|hủy|huỷ|bỏ|dừng|chờ|đợi|don't|do not|wait|stop|cancel)(?!\p{L})/iu;
+
+type Result = { action: string; status: string; text: string; data?: unknown; images?: string[]; forFamily?: ActionResult["forFamily"] };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"];
@@ -202,8 +224,9 @@ export class Conversation {
   async turn(i: TurnInput): Promise<TurnOutcome> {
     const used: string[] = [];
     const pictures: string[] = [];
-    const answer = await this.loop(i, used, pictures);
-    const out: TurnOutcome = answer.kind === "reply" && pictures.length > 0 && i.audience === "staff" ? { ...answer, images: pictures } : answer;
+    const shown: { forFamily?: ActionResult["forFamily"] } = {};
+    const answer = await this.loop(i, used, pictures, shown);
+    const out: TurnOutcome = answer.kind === "reply" && pictures.length > 0 && i.audience === "staff" ? { ...answer, images: pictures, ...shown } : answer;
     const tool = out.kind === "confirm" || out.kind === "ran" || out.kind === "redirect" ? out.tool.info.id : used.at(-1);
     const outcome = out.kind === "failed" ? `failed:${out.why}` : out.kind === "reply" ? (used.length > 0 ? "run" : "reply") : out.kind;
     this.d.record?.({ kind: "turn", ...(tool !== undefined ? { action: tool } : {}), outcome });
@@ -211,10 +234,10 @@ export class Conversation {
     return out;
   }
 
-  private async loop(i: TurnInput, used: string[], pictures: string[]): Promise<TurnOutcome> {
+  private async loop(i: TurnInput, used: string[], pictures: string[], shown: { forFamily?: ActionResult["forFamily"] }): Promise<TurnOutcome> {
     const results: Result[] = [];
     const ran = new Set<string>();
-    const notes: string[] = i.note !== undefined ? [i.note] : [];
+    const notes: string[] = [...(i.note !== undefined ? [i.note] : []), ...(i.offered !== undefined ? [offeredNote(i.offered)] : [])];
     let refused = false;
     let rephrased = false;
     for (let round = 0; ; round++) {
@@ -228,10 +251,14 @@ export class Conversation {
         return results.some((r) => r.status === "done") ? this.plain(i, results, used) : { kind: "failed", why };
       }
       const asked = (answer.tools ?? []).slice(0, TOOLS_PER_ROUND);
+      const offered = i.offered;
+      if (offered !== undefined && !i.text.includes("?") && !HOLDS.test(i.text.normalize("NFC")) && (answer.agreed === true || asked.some((a) => sameCall(a, offered)))) return { kind: "agreed" };
       if (asked.length > 0) {
         if (round >= TOOL_ROUNDS + (refused ? 1 : 0)) return this.plain(i, results, used);
         const step = await this.use(i, asked, answer.reply ?? undefined, results, used, ran);
         for (const p of results.flatMap((r) => r.images ?? [])) if (!pictures.includes(p)) pictures.push(p);
+        const family = results.findLast((r) => r.forFamily !== undefined)?.forFamily;
+        if (family !== undefined) shown.forFamily = family;
         if (step?.kind === "confirm" && step.text === undefined && !rephrased && round < TOOL_ROUNDS - 1) {
           // He offered it without a sentence of his own: once more, so nobody is asked with the bare command.
           rephrased = true;
@@ -353,7 +380,7 @@ export class Conversation {
         ran.add(once);
         const o = await i.run(a.action, args);
         used.push(a.action);
-        results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}) });
+        results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}) });
         continue;
       }
       const own = tool.info.readBack?.(args);
@@ -418,7 +445,7 @@ export class Conversation {
     // A tool looked at the pages and says what is on them: they are not sent (and paid for) again.
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const input = { text: situationOf(i, this.d.clock.now(), results, notes), system: systemOf(i), ...(i.images.length > 0 ? { images: i.images } : {}) };
-    const opts = { tier: i.images.length > 0 || (i.audience === "staff" && (this.d.strong?.() ?? true)) ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, ...(i.audience === "staff" ? { effort: "medium" as const } : {}), timeoutMs: 60_000 };
+    const opts = { tier: i.images.length > 0 || (i.audience === "staff" && (this.d.strong?.() ?? true)) ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, ...(i.audience === "staff" ? { effort: "medium" as const, maxTokens: THINKING_ROOM } : {}), timeoutMs: 60_000 };
     const once = async (tier: "vision" | "writer"): Promise<TurnReply> => {
       let cancel: (() => void) | undefined;
       const ms = this.d.timeoutMs();

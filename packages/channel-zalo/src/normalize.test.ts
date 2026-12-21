@@ -56,13 +56,30 @@ describe("normalizeZca: messages", () => {
   it.each([
     ["group-photo", { kind: "photo", refId: "70000005", url: "https://files.example.test/photo/abc.jpg" }],
     ["group-file", { kind: "file", refId: "70000006", url: "https://files.example.test/file/bai-tap-tuan-3.pdf", name: "bai-tap-tuan-3.pdf", size: 20480 }],
-    ["group-link", { kind: "link", refId: "70000007", url: "https://docs.example.test/bang-diem", name: "Bảng điểm mẫu" }],
     ["group-voice", { kind: "voice", refId: "70000008", url: "https://files.example.test/voice/v1.aac" }],
     ["group-video", { kind: "video", refId: "70000009", url: "https://files.example.test/video/v1.mp4" }],
   ])("maps %s to an attachment and no text", (name, attachment) => {
     const e = norm(name);
     expect(e?.attachments).toEqual([attachment]);
     expect(e?.text).toBeUndefined();
+  });
+
+  it("reads a link card as what was sent: the words and the link", () => {
+    type Card = { data: { content: Record<string, string>; quote: unknown } };
+    const card = (content: Record<string, string>) => {
+      const raw = fixture<Card>("group-link");
+      Object.assign(raw.data.content, content);
+      return normalizeZca(raw, OWN, opts);
+    };
+    const link = "https://docs.example.test/bang-diem";
+    expect(norm("group-link")).toMatchObject({ text: `Bảng điểm mẫu ${link}`, attachments: [{ kind: "link", refId: "70000007", url: link, name: "Bảng điểm mẫu" }] });
+    expect(card({ title: `Linglot ơi link lớp B1.7 đây ${link} nhé` })?.text).toBe(`Linglot ơi link lớp B1.7 đây ${link} nhé`);
+    expect(card({ title: "" })?.text).toBe(link);
+    expect(card({ action: "recommened.user", title: "Cô Lan" })?.text).toBeUndefined();
+
+    const raw = fixture<Card>("group-link");
+    Object.assign(raw.data, { msgType: "webchat", content: "đây là link của B1.7", quote: { ownerId: "9002002", globalMsgId: 70000001, cliMsgId: 1, cliMsgType: 38, msg: "", ts: 1766019000000, attach: JSON.stringify({ title: "Bảng B1.7", href: link }) } });
+    expect(normalizeZca(raw, OWN, opts)?.quote?.text).toBe(`Bảng B1.7 ${link}`);
   });
 
   it("marks the account's own message fromSelf instead of dropping it", () => {
@@ -113,9 +130,9 @@ describe("normalizeZca: group events", () => {
     expect(e).toMatchObject({ kind: "group", threadId: "5500100", threadKind: "group", groupEvent: { type: "renamed", name: "Lớp A1 - Khóa mới" } });
   });
 
-  it("the bot added to a group is member_joined with the bot among the ids", () => {
+  it("the bot added to a group: for him the group begins now", () => {
     const e = norm("group-event-join-self");
-    expect(e?.groupEvent).toEqual({ type: "member_joined", name: "Nhóm thử nghiệm mới", memberIds: ["9000000", "9004004"] });
+    expect(e?.groupEvent).toEqual({ type: "created", name: "Nhóm thử nghiệm mới", memberIds: ["9000000", "9004004"] });
     expect(e?.senderId).toBe("9002002");
   });
 

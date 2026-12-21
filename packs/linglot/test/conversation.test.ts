@@ -298,7 +298,31 @@ describe("commands that change something", () => {
     expect(textsTo(t, MAIN)).toEqual([BODY]);
   });
 
-  it("run on a heart put on his question by the person he asked, and by nobody else", async () => {
+  it("run on a yes in whatever words, as he judges it, exactly as they were asked, and never on a no or a question", async () => {
+    const t = await start();
+    const sentence = `Em gửi nhóm B1.1 và B1.2 câu này nhé cô: “${BODY}”?`;
+    const agrees = (): unknown => ({ agreed: true });
+    t.ai.reply(hears(/nhan lop/), ask(sentence)).reply(hears(/trien khai luon cho co/), agrees).reply(hears(/tu tu khoan/), agrees).reply(hears(/the la gui/), agrees);
+    await t.say(CONTROL, BQL, REQUEST);
+    await t.say(CONTROL, BQL, "từ từ khoan em");
+    await t.say(CONTROL, BQL, REQUEST);
+    await t.say(CONTROL, BQL, "thế là gửi 2 lớp hả?");
+    await t.run(10 * 60_000);
+    expect(textsTo(t, MAIN)).toEqual([]);
+    await t.say(CONTROL, BQL, REQUEST);
+    await t.say(CONTROL, BQL, "triển khai luôn cho cô");
+    await t.run(10 * 60_000);
+    expect(textsTo(t, MAIN)).toEqual([BODY]);
+
+    // He offers the very same thing again: that is his yes too, and nobody is asked a second time.
+    t.ai.reply(hears(/trien khai nha em/), ask(sentence));
+    await t.say(CONTROL, BQL, REQUEST);
+    await t.say(CONTROL, BQL, "triển khai nha em");
+    await t.run(10 * 60_000);
+    expect(textsTo(t, MAIN)).toEqual([BODY, BODY]);
+  });
+
+  it("run on a heart put on his question by the person he asked, or by somebody who may decide it too, and by nobody else", async () => {
     const t = await start();
     t.ai.reply(hears(/nhan lop/), ask(`Em gửi nhóm B1.1 và B1.2 câu này nhé cô: “${BODY}”?`));
     await t.say(CONTROL, BQL, REQUEST);
@@ -309,11 +333,12 @@ describe("commands that change something", () => {
       await t.run(10 * 60_000 - 60_000 * 9);
       await t.flush();
     };
-    await heart(BQL2, asked);
-    await heart(BQL, "another-message");
+    t.bot.services.directory.grantRole("gv-mai", "gv", { classId: "B1.1" });
+    await heart("gv-mai", asked);
+    await heart(BQL2, "another-message");
     await heart(BQL, asked, "😢");
     expect(textsTo(t, MAIN)).toEqual([]);
-    await heart(BQL, asked);
+    await heart(BQL2, asked);
     await t.run(10 * 60_000);
     expect(textsTo(t, MAIN)).toEqual([BODY]);
   });
@@ -338,12 +363,13 @@ describe("commands that change something", () => {
     }
   });
 
-  it("never run on someone else's yes, on an “ok” after other talk, or after another message of the same person", async () => {
+  it("never run on the yes of somebody who may not decide it, on an “ok” after other talk, or after another message of the same person", async () => {
     const t = await start();
     t.ai.reply(hears(/bo het tin/), () => ({ reply: "Em hủy hết mấy tin đang giữ nhé cô?", tools: [{ action: "control.cancelHeld", args: {} }] })).reply(() => true, silent);
     const stopped = (): boolean => textsTo(t, CONTROL).some((x) => x.startsWith("Không có tin nào đang được giữ"));
     await t.say(CONTROL, BQL, "Vinh bỏ hết tin đang giữ đi");
-    await t.say(CONTROL, BQL2, "ừ");
+    t.bot.services.directory.grantRole("gv-mai", "gv", { classId: "B1.1" });
+    await t.say(CONTROL, "gv-mai", "ừ");
     await t.say(CONTROL, BQL, "ok");
     await t.flush();
     expect(stopped()).toBe(false);

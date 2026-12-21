@@ -1,0 +1,1 @@
+Marked{{#if hasScore}}, {{score}} points ({{right}} of {{graded}} right),{{/if}} and sent to the group{{#if group}} “{{group}}”{{/if}}.{{#if own}} There was no key, so I solved it myself; please check it.{{/if}}{{#if hasUnsure}} I was not sure at the ? ({{unsure}}), so I did not count those.{{/if}}{{#if hasProblems}} Note: {{problems}}.{{/if}}

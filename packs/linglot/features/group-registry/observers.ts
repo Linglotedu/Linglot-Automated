@@ -4,10 +4,25 @@ import { changeMembers, classifyOne, keepMembers, recheckDoubtful } from "./clas
 import { answerPending, modeOf, refreshMembers, storeOf, syncGroups, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
-export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", syncOnConnect: "sync-on-connect" } as const;
+export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", unknownGroup: "unknown-group", syncOnConnect: "sync-on-connect" } as const;
 
 /** A reconnect within this long of the last sync does not sync again (a flapping connection must not hammer Zalo). */
 const CONNECT_SYNC_GAP_MS = 10 * 60_000;
+
+/** Zalo's list is read again: the account is in a group nobody has told him about. At most once a minute. */
+async function lookAgain(ctx: Ctx): Promise<void> {
+  const last = storeOf(ctx).getState("last_sync");
+  if (modeOf(ctx) === "off" || ctx.pack.busy.has("sync") || (last !== undefined && ctx.clock.now().getTime() - new Date(last).getTime() < 60_000)) return;
+  ctx.pack.busy.add("sync");
+  try {
+    const out = await syncGroups(ctx);
+    if (!("skipped" in out)) ctx.log.info({ total: out.total, created: out.created }, "group sync for a new group done");
+  } catch (err) {
+    ctx.log.warn({ err: err instanceof Error ? err.message : String(err) }, "group sync for a new group failed");
+  } finally {
+    ctx.pack.busy.delete("sync");
+  }
+}
 
 export const registryObservers: Observer[] = [
   {
@@ -47,7 +62,8 @@ export const registryObservers: Observer[] = [
         return;
       }
       const group = ctx.directory.group(e.threadId);
-      if (!group) return;
+      if (!group) return lookAgain(ctx);
+      if (type === "created" && !group.active) ctx.directory.setGroupActive(e.threadId, true); // taken out once, and added again
       if (type === "renamed" || type === "created") {
         if (type === "created" && e.groupEvent?.memberIds !== undefined) changeMembers(ctx, e.threadId, e.groupEvent.memberIds, true);
         classifyOne(ctx, group);
@@ -71,6 +87,16 @@ export const registryObservers: Observer[] = [
         const studentName = group.subjectId ? ctx.pack.students.get(group.subjectId)?.name : undefined;
         if (studentName) await refreshMembers(ctx, group, studentName);
       }
+    },
+  },
+  {
+    // Somebody writes in a group he does not know: he was added while nobody told him.
+    id: OBSERVERS.unknownGroup,
+    on: "message.received",
+    filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "group",
+    async handle(c, e: IncomingEvent) {
+      const ctx = c as Ctx;
+      if (!ctx.directory.group(e.threadId)?.active) await lookAgain(ctx);
     },
   },
   {

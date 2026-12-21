@@ -11,7 +11,7 @@ import { drawGrading, FEATURE_ID, msgOf, waitingOf, type Ctx } from "./engine.js
 import { mineAnswer } from "./family.js";
 import { markedData, rememberPages, sendMarked } from "./flow.js";
 import { accuracyLines } from "./accuracy.js";
-import { hereAction } from "./here.js";
+import { hereAction, sendMarkedAction } from "./here.js";
 import { waitsUntil } from "./questions.js";
 import { nameOf, weekWords } from "./work.js";
 
@@ -382,4 +382,4 @@ export const mineAction = defineAction({
   run: (actx, a) => Promise.resolve(mineRun(actx, a)),
 });
 
-export const gradingActions: AnyActionDef[] = [correctAction, commentAction, holdAction, regradeAction, showAction, hereAction, statusAction, accuracyAction, mineAction];
+export const gradingActions: AnyActionDef[] = [correctAction, commentAction, holdAction, regradeAction, showAction, hereAction, sendMarkedAction, statusAction, accuracyAction, mineAction];

@@ -243,6 +243,22 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(countOf(m, isCheck)).toBe(1);
   }, 60_000);
 
+  it("gives no score while a real part is still open: three sure answers of six are no 10", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const six = ["a", "b", "c", "d", "e", "f"];
+    m.t.ai.reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "1", items: six.map((x, i) => ({ item: String(i + 1), answers: [x], sure: i < 3 })) }] }] })
+      .reply(isHereRead, { pages: [{ image: 1, exercises: [{ exercise: "1", items: six.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { ...box, y: 0.1 * (i + 1) } })) }] }] })
+      .reply(hears(/cham bai nay/), calls("grading.here"));
+    m.t.channel.addMedia("do-dang", samplePdf(1), "application/pdf");
+    await m.t.say(STAFF_GROUP, GV, "", { attachments: [{ kind: "file", name: "do-dang.pdf", refId: "do-dang" }] });
+    await m.t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé");
+    await m.t.flush();
+    const text = sentTo(m.t, STAFF_GROUP).at(-1)?.text ?? "";
+    expect(text).toContain("chấm được 3 câu rồi ạ, đúng 3 câu; còn 3 câu em chưa chắc nên chưa cho điểm");
+    expect(text).not.toContain("10 điểm");
+  }, 60_000);
+
   it("marks a page sent twice once", async () => {
     const m = await start(["B", "goed", "True", "saw", "x"]);
     m.t.ai.reply(hears(/cham bai nay/), calls("grading.here"));
@@ -253,6 +269,51 @@ describe("a piece a colleague shows him in a chat", () => {
     await m.t.flush();
     expect(m.t.ai.calls.find((c) => isHereRead(c.input))?.input.images).toHaveLength(2); // two pages, not four
     expect(sentTo(m.t, STAFF_GROUP).at(-1)?.text).toContain("đúng 3/4 câu");
+  }, 60_000);
+
+  it("asked in a family's group, takes the child's whole piece, and the result goes there; the colleague alone hears that he solved it himself", async () => {
+    const m = await start(["B", "goed", "True", "saw", "x"]);
+    const { t } = m;
+    t.ai.reply(hears(/cham bai nay|day nhe/), calls("grading.here"));
+    for (const n of [1, 2]) t.channel.addMedia(`trang-${n}`, await pagePhoto(40 + n), "image/jpeg");
+    await t.say(MINH.group, MINH.zaloId, "", { attachments: [photo("trang-1")] });
+    await t.say(MINH.group, MINH.zaloId, "", { attachments: [photo("trang-2")] });
+    const first = (t.bot.services.db.prepare("SELECT msg_id AS id FROM messages WHERE thread_id = ? ORDER BY at LIMIT 1").get(MINH.group) as { id: string }).id;
+    await t.say(MINH.group, MINH.zaloId, "Minh nộp bài tập ạ");
+    await t.say(MINH.group, GV, "@Linglot chấm bài này nhé", { mentions: ["fake-account"] });
+    await t.flush();
+    const [out] = pictures(m, MINH.group);
+    expect(m.t.ai.calls.find((c) => isHereRead(c.input))?.input.images).toHaveLength(2);
+    expect(out?.images).toHaveLength(1);
+    expect(out?.text).toContain("7,5 điểm, đúng 3/4 câu. Câu cần sửa: bài 1 câu 2 “goed”, đúng là “went”.");
+    expect(out?.text).not.toContain("tự giải");
+    expect(textsTo(t, GV).at(-1)).toContain("7,5 điểm (đúng 3/4 câu), và gửi vào nhóm rồi ạ. Bài này không có đáp án nên em tự giải");
+
+    // One photo of the row replied to is the whole piece too.
+    await t.run(3 * 60_000);
+    await t.say(MINH.group, GV, "@Linglot đây nhé", { mentions: ["fake-account"], quote: { msgId: first, senderId: MINH.zaloId } });
+    await t.flush();
+    expect(t.ai.calls.filter((c) => isHereRead(c.input)).at(-1)?.input.images).toHaveLength(2);
+    expect(pictures(m, MINH.group)).toHaveLength(2);
+  }, 60_000);
+
+  it("sends the piece he just marked elsewhere to the child's family when told to, or at once when the child is named, asking nothing", async () => {
+    const m = await start(["B", "goed", "True", "saw", "x"]);
+    const { t } = m;
+    t.ai.reply(hears(/cham bai nay/), calls("grading.here")).reply(hears(/gui vao nhom/), calls("grading.sendMarked", { student: "Minh" })).reply(hears(/bai cua an/), calls("grading.here", { student: "An" }));
+    await pdf(m, STAFF_GROUP, GV);
+    await t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé");
+    await t.flush();
+    await t.say(STAFF_GROUP, GV, "Vinh gửi vào nhóm phụ huynh bạn Minh nhé");
+    await t.flush();
+    expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
+    expect(textsTo(t, STAFF_GROUP).at(-1)).toContain("gửi bài vào nhóm");
+
+    await t.run(11 * 60_000);
+    await pdf(m, STAFF_GROUP, GV, "Vinh chấm bài của An nhé");
+    await t.flush();
+    expect(pictures(m, AN.group)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
+    expect(textsTo(t, STAFF_GROUP).at(-1)).toMatch(/7,5 điểm.*gửi vào nhóm “.*” rồi ạ/u);
   }, 60_000);
 
   it("turns a page lying on its side before he reads it, so that the marks stand upright on it", async () => {

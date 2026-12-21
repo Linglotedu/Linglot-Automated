@@ -43,6 +43,21 @@ function attachmentOf(msgId: string, msgType: string, content: unknown): Attachm
   return [{ kind, refId: msgId, ...(url ? { url } : {}), ...(name ? { name } : {}), ...(kind === "file" && size !== undefined ? { size } : {}) }];
 }
 
+/**
+ * A message with a link in it comes from Zalo as a card: what was typed is its title, the address stands apart. For
+ * everybody who reads it here it is what the person sent: words and a link. A shared contact is no such text.
+ */
+function linkText(content: unknown): string | undefined {
+  if (!isRec(content) || /user/iu.test(str(content.action) ?? "")) return undefined;
+  const href = str(content.href) ?? "";
+  const title = str(content.title) ?? "";
+  if (!/^https?:/iu.test(href)) return title === "" ? undefined : title;
+  return title === "" || title.includes(href) ? title || href : `${title} ${href}`;
+}
+
+/** Zalo's number for a quoted message with a link. */
+const QUOTED_LINK = 38;
+
 /** Zalo's own numbers for the kinds of a quoted message that can be looked at. */
 const QUOTED_KIND: Record<number, AttachmentRef["kind"]> = { 32: "photo", 46: "file" };
 
@@ -56,8 +71,10 @@ function quoteOf(q: Rec, threadId: string): IncomingEvent["quote"] {
   const name = str(q.fromD);
   const ts = Number(q.ts);
   const kind = QUOTED_KIND[Number(q.cliMsgType)];
+  const isLink = Number(q.cliMsgType) === QUOTED_LINK;
+  let said = typeof q.msg === "string" ? q.msg : "";
   let attachments: AttachmentRef[] = [];
-  if (kind !== undefined) {
+  if (kind !== undefined || isLink) {
     let a: unknown = q.attach;
     if (typeof a === "string") {
       try {
@@ -66,13 +83,17 @@ function quoteOf(q: Rec, threadId: string): IncomingEvent["quote"] {
         a = undefined; // free-form: the photo is then only known when we saw the original
       }
     }
+    if (isLink) {
+      const card = linkText(a) ?? "";
+      said = said === "" || card.includes(said) ? card || said : `${said} ${card}`;
+    }
     const url = isRec(a) ? (str(a.href) ?? str(a.oriUrl) ?? str(a.normalUrl)) : undefined;
     const title = isRec(a) ? str(a.title) : undefined;
-    attachments = [{ kind, refId: `quote:${threadId}:${msgId}`, ...(url ? { url } : {}), ...(title ? { name: title } : {}) }];
+    if (kind !== undefined) attachments = [{ kind, refId: `quote:${threadId}:${msgId}`, ...(url ? { url } : {}), ...(title ? { name: title } : {}) }];
   }
   return {
     msgId, ...(str(q.cliMsgId) !== undefined ? { cliMsgId: str(q.cliMsgId) as string } : {}), senderId: str(q.ownerId) ?? "", ...(name ? { senderName: name } : {}),
-    ...(typeof q.msg === "string" && q.msg !== "" ? { text: q.msg } : {}),
+    ...(said !== "" ? { text: said } : {}),
     ...(Number.isFinite(ts) && ts > 0 ? { at: new Date(ts) } : {}), ...(attachments.length > 0 ? { attachments } : {}),
   };
 }
@@ -102,7 +123,7 @@ function normalizeMessage(msg: Rec, data: Rec, ownId: string, opts: NormalizeOpt
   if (typeof data.content !== "string" && !isRec(data.content)) return null;
   const threadKind: ThreadKind = msg.type === 1 ? "group" : "user";
   const fromSelf = msg.isSelf === true || str(data.uidFrom) === ownId;
-  const text = typeof data.content === "string" ? data.content : undefined;
+  const text = typeof data.content === "string" ? data.content : ATTACHMENT_KIND[msgType] === "link" ? linkText(data.content) : undefined;
   const quote = isRec(data.quote) ? quoteOf(data.quote, threadId) : undefined;
   return {
     kind: "message",
@@ -152,7 +173,8 @@ function groupEventType(act: string, ids: string[], ownId: string): GroupEventTy
     case "update":
       return "renamed";
     case "join":
-      return "member_joined";
+      // He himself was added: for him the group begins now.
+      return ids.includes(ownId) ? "created" : "member_joined";
     case "leave":
       return ids.includes(ownId) ? "self_removed" : "member_left";
     case "remove_member":

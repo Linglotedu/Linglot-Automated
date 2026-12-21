@@ -57,6 +57,34 @@ describe("“Vinh bắt đầu đi”", () => {
     expect(t.bot.services.settings.effective<{ lapse: boolean }>("hand-marked").lapse).toBe(false);
   });
 
+  it("starts on the yes of a colleague who may decide it too, tagged, right after or as a heart; nobody is asked twice", async () => {
+    const t = await start();
+    const { directory: d } = t.bot.services;
+    d.grantRole("bql-tri", "bql");
+    const ask = async (): Promise<string> => {
+      t.bot.services.modes.set("nudges", "shadow", { kind: "admin-page" }, "test");
+      t.ai.reply(hears(/bat dau di/), calls("vinh.start", { classes: ["B2.2"] }));
+      return say(t, "Vinh bắt đầu đi, lớp B2.2 nhé");
+    };
+    expect(await ask()).toContain("chưa ở nhóm giáo viên nào của lớp");
+    await t.say(CONTROL, "bql-tri", "@Linglot được nhé", { mentions: ["fake-account"] });
+    await t.flush();
+    expect(t.channel.sent.at(-1)?.text).toContain("bắt đầu rồi");
+    expect(modes(t).get("nudges")).toBe("auto");
+
+    await t.run(11 * 60_000);
+    await ask();
+    expect(await say(t, "được nhé", "bql-tri")).toContain("bắt đầu rồi");
+    expect(modes(t).get("nudges")).toBe("auto");
+
+    // A teacher may not decide it: theirs is no yes.
+    await t.run(11 * 60_000);
+    await ask();
+    await t.say(CONTROL, TEACHER, "ok em");
+    await t.flush();
+    expect(modes(t).get("nudges")).toBe("shadow");
+  });
+
   it("says so when it recognises no group of the class", async () => {
     const t = await start();
     t.ai.reply(hears(/bat dau voi lop b1\.4/), calls("vinh.start", { classes: ["B1.4"] }));

@@ -50,6 +50,27 @@ const YES_FOLDED = new Set(["chuan", "duoc", "lam di", "gui di", "lam luon di", 
 /** Explicit enough to count even after someone else spoke in between. */
 const PLAIN_YES = new Set(["đúng", "correct", "làm đi", "gửi đi", "làm luôn đi", "gửi luôn đi", "go ahead", "send it", "do it"]);
 const BARE_YES = new Set(["ừ", "vâng"]);
+/**
+ * Words typed with a wrong, missing or odd accent, or cut short ("đúng rôi, em gui đi nào", "dc"): each stands for one word only.
+ * "dung" is not here: it may be "đúng" or "đừng".
+ */
+const MEANT: Readonly<Record<string, string>> = {
+  roi: "rồi", r: "rồi", nhe: "nhé", nha: "nha", a: "ạ", oi: "ơi", gui: "gửi", lam: "làm", luon: "luôn", di: "đi", duoc: "được", dc: "được", dk: "được", dong: "đồng", y: "ý", uh: "ừ", u: "ừ", vang: "vâng",
+  chuan: "chuẩn", cu: "cứ", bat: "bắt", dau: "đầu", co: "cô", thay: "thầy", chi: "chị", nao: "nào", em: "em", anh: "anh", okie: "ok", oke: "ok", okê: "ok",
+};
+/** Said after a yes to hurry him on; alone it says nothing. */
+const HURRY = new Set(["nào", "liền", "ngay", "giúp", "với"]);
+
+/** Do these words fall into yes-phrases, one after the other ("đúng" + "gửi đi")? */
+function allYes(words: readonly string[]): boolean {
+  if (words.length === 0) return true;
+  for (let n = Math.min(4, words.length); n > 0; n--) {
+    const part = words.slice(0, n).join(" ");
+    if ((YES.has(part) || YES_FOLDED.has(part)) && allYes(words.slice(n))) return true;
+  }
+  return false;
+}
+
 /** A word that turns the answer into a question or a no ("đúng hả", "được không", "đúng chưa"). */
 const QUESTION_WORDS = new Set(["hả", "à", "á", "chưa", "không", "ko", "hông", "sao"]);
 /** Words that say nothing by themselves. */
@@ -69,14 +90,16 @@ function rawWords(text: string, names: string[]): string[] {
  */
 export function isYesAnswer(text: string, names: string[], plainOnly = false): boolean {
   if (text.includes("?")) return false;
-  const words = rawWords(text, names);
+  const typed = rawWords(text, names);
+  const known = (w: string): boolean => PARTICLES.has(w) || VOCATIVES.has(w) || QUESTION_WORDS.has(w) || HURRY.has(w) || YES.has(w);
+  const words = typed.map((w) => (known(w) ? w : (MEANT[foldVi(w)] ?? w)));
   if (words.length === 0 || words.some((w) => QUESTION_WORDS.has(w))) return false;
-  const core = words.filter((w) => !PARTICLES.has(w) && !VOCATIVES.has(w));
+  const core = words.filter((w) => !PARTICLES.has(w) && !VOCATIVES.has(w) && !HURRY.has(w));
   const said = core.join(" ");
-  if (plainOnly) return PLAIN_YES.has(said);
+  if (plainOnly) return PLAIN_YES.has(said) || (allYes(core) && core.some((_, i) => PLAIN_YES.has(core.slice(i, i + 2).join(" ")) || PLAIN_YES.has(core[i] ?? "")));
   if (said === "") return words.some((w) => BARE_YES.has(w));
   // "đi" is dropped by nobody; "ok đúng rồi", "ừm chuẩn": every part is a yes of its own.
-  return YES.has(said) || YES_FOLDED.has(said) || core.every((w) => YES.has(w));
+  return allYes(core);
 }
 
 /** True when `text` has a word that says something: not only particles, forms of address, his name, emoji or "ok". */

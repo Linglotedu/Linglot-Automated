@@ -1,24 +1,29 @@
 import type { TopSide } from "../../src/media/pages.js";
-import { liesOnItsSide, turnPage, type Page } from "../../src/media/pages.js";
+import { lieOf, turnPage, type Page } from "../../src/media/pages.js";
 import { FEATURE_ID, msgOf, type Ctx } from "./engine.js";
 
 const TURN_PROMPT = "page-turn";
 
-/** The page turned one way or the other, whichever stands upright. A model shown both says so far more surely than it names a side. */
-async function better(ctx: Ctx, page: Page, one: TopSide, two: TopSide): Promise<Page> {
-  const both = [await turnPage(page, one), await turnPage(page, two)] as const;
+/** The page turned one way or another, whichever stands upright. A model shown both says so far more surely than it names a side. */
+async function better(ctx: Ctx, page: Page, ...ways: [TopSide, ...TopSide[]]): Promise<Page> {
+  const all: Page[] = [];
+  for (const way of ways) all.push(await turnPage(page, way));
+  const first = all[0] as Page;
   try {
-    const got = await ctx.ai.classify(["1", "2"], { images: both.map((p) => p.path), system: "Ảnh nào đúng chiều? / Which picture is the right way up?" }, { tier: "vision", feature: FEATURE_ID, prompt: TURN_PROMPT });
-    return got.choice === "2" ? both[1] : both[0];
+    const got = await ctx.ai.classify(all.map((_, i) => String(i + 1)), { images: all.map((p) => p.path), system: "Ảnh nào đúng chiều? / Which picture is the right way up?" }, { tier: "vision", feature: FEATURE_ID, prompt: TURN_PROMPT });
+    return all[Number(got.choice) - 1] ?? first;
   } catch (err) {
     if (err instanceof Error && err.name === "AiBudgetError") throw err;
     ctx.log.warn({ err: msgOf(err) }, "which way up a page is was not told; the usual turn is taken");
-    return both[0];
+    return first;
   }
 }
 
-/** The page the right way up, before it is read: one that lies on its side is turned. */
-export const upright = async (ctx: Ctx, page: Page): Promise<Page> => ((await liesOnItsSide(page).catch(() => false)) ? better(ctx, page, "left", "right") : page);
+/** The page the right way up, before it is read: one that lies on its side is turned, and one that may is looked at each way. */
+export async function upright(ctx: Ctx, page: Page): Promise<Page> {
+  const lie = await lieOf(page).catch(() => "upright" as const);
+  return lie === "upright" ? page : lie === "side" ? better(ctx, page, "left", "right") : better(ctx, page, "top", "left", "right");
+}
 
 /** The same for a page its reader calls upside down: turned over only when that really is better. */
 export const turnedOver = (ctx: Ctx, page: Page): Promise<Page> => better(ctx, page, "bottom", "top");

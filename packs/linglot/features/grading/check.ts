@@ -27,9 +27,10 @@ const MAX_EXERCISES = 8;
 /**
  * Looks once more, closely, at every answer about to be marked wrong by a solution of Vinh's own: each exercise with one in it is shown
  * enlarged by itself. On a whole page he misses which word is underlined, or his solution slips by one item and a row of right answers
- * turns wrong. A teacher's own key is never questioned. What this look does not settle becomes unsure, never wrong on a guess.
+ * turns wrong. `piece`: every page of the work, shown whole after it, since the questions may be about a text further up or on another
+ * page. A teacher's own key is never questioned. What this look does not settle becomes unsure, never wrong on a guess.
  */
-export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[]): Promise<Graded[]> {
+export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[], piece: readonly Page[]): Promise<Graded[]> {
   const doubtful = items.filter((i) => i.verdict === "wrong" && i.answer.trim() !== "" && i.by === undefined);
   if (doubtful.length === 0) return [...items];
   const exercises = [...new Set(doubtful.map((i) => i.exercise))];
@@ -40,7 +41,7 @@ export async function checkWrong(ctx: Ctx, page: Page, items: readonly Graded[])
     const list = own.map((i) => `- câu / item ${i.item}: đọc được / read “${i.answer}”; tưởng đúng là / thought right “${i.key ?? "?"}”`).join("\n");
     try {
       const picture = part === undefined ? page.path : await zoom(page, part, `check${n + 1}`);
-      const got = await ctx.ai.extract(checkSchema, { images: [picture], system: `Soát lại các câu sắp bị chấm sai của bài ${exercise} / check the answers about to be marked wrong in exercise ${exercise}:\n${list}` }, { tier: "vision", feature: FEATURE_ID, prompt: CHECK_PROMPT, ...LONG_CALL, ...THINK_HARD });
+      const got = await ctx.ai.extract(checkSchema, { images: [picture, ...piece.map((p) => p.path)], system: `Soát lại các câu sắp bị chấm sai của bài ${exercise} / check the answers about to be marked wrong in exercise ${exercise}:\n${list}` }, { tier: "vision", feature: FEATURE_ID, prompt: CHECK_PROMPT, ...LONG_CALL, ...THINK_HARD });
       for (const g of got.items) said.set(at({ exercise, item: g.item }), g);
     } catch (err) {
       if (err instanceof Error && err.name === "AiBudgetError") throw err;

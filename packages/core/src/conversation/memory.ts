@@ -11,6 +11,8 @@ export const MAX_PHOTOS = 4;
 const KEEP_PHOTOS = 30;
 /** Photos sent one after the other with no longer pause than this are one piece of work. */
 const BURST_MS = 2 * 60_000;
+/** "Chấm bài này nhé" of a colleague is about the last piece somebody showed there, when it is no older than this. */
+const LAST_PIECE_MS = 12 * 3_600_000;
 
 /** One earlier message as Vinh reads it. `senderId` is undefined for his own. */
 export type Line = { at: Date; msgId?: string; senderId?: string; senderName: string; text: string; mine: boolean };
@@ -57,36 +59,60 @@ export class ThreadMemory {
 
   /** Remembers a message of a person: its text (with what it carries) and its photos. */
   hear(e: IncomingEvent): void {
-    const refs = photosOf(e);
-    if (refs.length > 0) {
-      this.photos.set(e.threadId, [...(this.photos.get(e.threadId) ?? []), { at: e.at.getTime(), msgId: e.msgId, cliMsgId: e.ref.cliMsgId, senderId: e.senderId, refs }].slice(-KEEP_PHOTOS));
-    }
+    this.see(e);
     const text = [e.text ?? "", attachmentNote(e)].filter((x) => x !== "").join(" ");
     if (text !== "") this.add(e.threadId, { at: e.at, msgId: e.msgId, senderId: e.senderId, senderName: e.senderName, text, mine: false });
   }
 
-  /** The photos this message is about: its own, the ones it quotes, and the same person's of the last 10 minutes (newest kept). */
-  photosFor(e: IncomingEvent): AttachmentRef[] {
+  /** Remembers only where the photos and files of a message are, so that a colleague can ask about them. */
+  see(e: IncomingEvent): void {
+    const refs = photosOf(e);
+    if (refs.length > 0) {
+      this.photos.set(e.threadId, [...(this.photos.get(e.threadId) ?? []), { at: e.at.getTime(), msgId: e.msgId, cliMsgId: e.ref.cliMsgId, senderId: e.senderId, refs }].slice(-KEEP_PHOTOS));
+    }
+  }
+
+  /** What one person sent in a row around `p`: the pages of one piece, sent as separate photos. */
+  private burstOf(p: Photo, all: readonly Photo[]): Photo[] {
+    const row = all.filter((x) => x.senderId === p.senderId).sort((a, b) => a.at - b.at);
+    let [from, to] = [row.indexOf(p), row.indexOf(p)];
+    while (from > 0 && (row[from]?.at ?? 0) - (row[from - 1]?.at ?? 0) <= BURST_MS) from--;
+    while (to < row.length - 1 && (row[to + 1]?.at ?? 0) - (row[to]?.at ?? 0) <= BURST_MS) to++;
+    return row.slice(from, to + 1);
+  }
+
+  /** The last piece anybody showed in the thread, for a colleague who sent none himself and quotes none. */
+  private lastPiece(e: IncomingEvent, all: readonly Photo[]): Photo[] {
+    const last = all.filter((p) => p.at <= e.at.getTime() && e.at.getTime() - p.at <= LAST_PIECE_MS).sort((a, b) => a.at - b.at).at(-1);
+    return last === undefined ? [] : this.burstOf(last, all);
+  }
+
+  /**
+   * The photos this message is about: its own, the ones it quotes, and the same person's of the last 10 minutes (newest kept).
+   * `others`: with none of these, the last piece somebody else showed.
+   */
+  photosFor(e: IncomingEvent, others = false): AttachmentRef[] {
     const all = this.photos.get(e.threadId) ?? [];
     const quoted = all.filter((p) => isQuoted(p, e.quote));
     const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS);
     const old = quoted.length === 0 ? quotedPhotos(e) : [];
-    return old.length > 0 ? old : (quoted.length > 0 ? quoted : own).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
+    const mine = quoted.length > 0 ? quoted : own;
+    return old.length > 0 ? old : (mine.length === 0 && others ? this.lastPiece(e, all) : mine).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
   }
 
   /**
-   * The one piece of work this message asks to have done: the photos it quotes, else the last ones this person sent in a row
-   * (a piece sent earlier is not mixed in). At most `max`, oldest first.
+   * The one piece of work this message asks to have done: the photo it quotes with those sent in a row with it, else the last ones
+   * this person sent in a row (a piece sent earlier is not mixed in), else the last piece anybody showed. At most `max`, oldest first.
    */
   pieceFor(e: IncomingEvent, max: number): AttachmentRef[] {
     const all = this.photos.get(e.threadId) ?? [];
     const quoted = all.filter((p) => isQuoted(p, e.quote));
-    if (quoted.length > 0) return quoted.flatMap((p) => p.refs).slice(0, max);
+    if (quoted.length > 0) return [...new Set(quoted.flatMap((p) => this.burstOf(p, all)))].flatMap((p) => p.refs).slice(0, max);
     const old = quotedPhotos(e);
     if (old.length > 0) return old.slice(0, max);
     const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS).sort((a, b) => a.at - b.at);
-    const start = own.findLastIndex((p, i) => i === 0 || p.at - (own[i - 1]?.at ?? 0) > BURST_MS);
-    return own.slice(Math.max(0, start)).flatMap((p) => p.refs).slice(0, max);
+    const last = own.at(-1);
+    return (last === undefined ? this.lastPiece(e, all) : this.burstOf(last, own)).flatMap((p) => p.refs).slice(0, max);
   }
 
   /**

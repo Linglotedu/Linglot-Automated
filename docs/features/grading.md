@@ -78,6 +78,8 @@ tính là đáp án thầy cô đã duyệt, và dùng lại cho các bạn khá
 
 ## Chấm ngay trong chat (`grading.here`)
 
+Nhờ trong nhóm riêng của gia đình (hoặc nhóm chính, khi ban quản lý nhờ) thì ảnh đã chấm và điểm hiện ngay trong nhóm đó; phần dặn riêng chỉ nhắn cho người nhờ. Không gửi kèm ảnh nào thì Vinh chấm bộ ảnh gần nhất trong nhóm.
+
 Nhân viên hoặc ban quản lý gửi ảnh hay PDF (hoặc trả lời vào tin có bài) trong nhóm vận hành, nhóm thử nghiệm, nhóm giáo viên hay tin nhắn
 riêng rồi nói "chấm bài này", "chấm rồi trả ảnh về đây". Vinh làm ngay, không hỏi lại: đọc tối đa 10 trang, chấm theo đáp án đã lưu nếu
 nhận ra đúng trang của sách, không có thì tự giải, rồi gửi lại **ngay chỗ đó** ảnh có bút đỏ kèm một câu (điểm, câu sai, có đáp án hay
@@ -105,6 +107,7 @@ nhóm giáo viên và chờ thầy cô chuyển lại. Nhắn ngược lại là
 | Tự chấm tay (`grading.hold`) | "bài Minh để chị chấm tay" / "hold Minh's work" (điểm Vinh đã ghi được thay khi thầy cô nhắn điểm) | như trên |
 | Chấm lại từ đầu (`grading.regrade`) | "chấm lại bài của Hà" / "regrade Ha" (bài chưa chuyển cho em) | như trên |
 | Chấm ngay trong chat (`grading.here`) | "chấm bài này rồi trả ảnh về đây", "giải giúp cô bài này" / "mark this and send it back here" (kèm ảnh, PDF) | nhân viên, BQL |
+| Gửi bài vừa chấm về nhà (`grading.sendMarked`) | "gửi vào nhóm phụ huynh bạn Minh nhé" / "send it to Minh's parents' group" | BQL, GV, TA |
 | Xem bài (`grading.show`) | "cho chị xem bài của Hà" / "show me Ha's work" | như trên, chuyên môn |
 | Chấm đến đâu (`grading.status`) | "B2.2 chấm xong chưa?" / "grading status B2.2" | như trên, chuyên môn |
 | Độ chính xác (`grading.accuracy`) | "chấm bài có chính xác không?" / "grading accuracy" | BQL, chuyên môn |

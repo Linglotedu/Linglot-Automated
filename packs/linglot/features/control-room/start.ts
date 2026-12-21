@@ -48,9 +48,12 @@ export function startQuestion(ctx: Ctx, classes: string[]): Bi {
   const where = nobody
     ? { vi: "Nhưng {{me}} chưa nhận ra nhóm Zalo nào ở đó nên chưa nhắn được ai; nhận ra nhóm nào thì {{me}} nhắn nhóm đó.", en: "But I recognise no Zalo group there yet, so I can write to nobody; I write in each group as soon as I recognise it." }
     : { vi: `Từ lúc đó {{me}} tự nhắn trong ${main} nhóm chính, ${teachers} nhóm giáo viên và ${families} nhóm riêng.`, en: `From then on I write by myself in ${main} main group(s), ${teachers} teacher group(s) and ${families} private group(s).` };
+  // One class named, and he is not in its teachers' or its families' groups: said plainly, so somebody adds him.
+  const absent = !nobody && p.classes.length > 0 ? [...(teachers === 0 ? [{ vi: "nhóm giáo viên", en: "teacher group" }] : []), ...(families === 0 ? [{ vi: "nhóm riêng", en: "private group" }] : [])] : [];
+  const missing = absent.length === 0 ? { vi: "", en: "" } : { vi: ` {{Me}} chưa ở ${absent.map((a) => a.vi).join(" hay ")} nào của lớp, {{you}} thêm {{me}} vào là {{me}} làm luôn ở đó.`, en: ` I am in no ${absent.map((a) => a.en).join(" or ")} of the class; add me and I work there at once.` };
   return {
-    vi: `{{Me}} bắt đầu làm thật cho ${who.vi} nhé: ${what.vi}. ${where.vi}${off.vi === "" ? "" : ` Đang tắt nên {{me}} để yên: ${off.vi}.`} {{You}} đồng ý thì {{me}} bắt đầu ạ?`,
-    en: `Shall I start for real, for ${who.en}: ${what.en}? ${where.en}${off.en === "" ? "" : ` Switched off, so I leave alone: ${off.en}.`} Is that right?`,
+    vi: `{{Me}} bắt đầu làm thật cho ${who.vi} nhé: ${what.vi}. ${where.vi}${missing.vi}${off.vi === "" ? "" : ` Đang tắt nên {{me}} để yên: ${off.vi}.`} {{You}} đồng ý thì {{me}} bắt đầu ạ?`,
+    en: `Shall I start for real, for ${who.en}: ${what.en}? ${where.en}${missing.en}${off.en === "" ? "" : ` Switched off, so I leave alone: ${off.en}.`} Is that right?`,
   };
 }
 

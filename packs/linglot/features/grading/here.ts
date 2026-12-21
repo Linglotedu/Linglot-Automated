@@ -1,12 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { biMessage, compactVi, defineAction, MediaError, type ActionCtx, type ActionResult, type AttachmentRef, type Bi } from "@linglot/core";
+import { biMessage, compactVi, defineAction, foldVi, MediaError, type ActionCtx, type ActionResult, type AttachmentRef, type Bi } from "@linglot/core";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
 import { formatScore, normalizeLabel, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate } from "../../src/grading/annotate.js";
+import { recognizeGroup } from "../../src/recognition.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, keyOf, msgOf, type Ctx } from "./engine.js";
 import { judged, judgeNew } from "./judge.js";
@@ -34,6 +35,7 @@ type ReadPage = z.infer<typeof readSchema>["pages"][number];
 const hereArgs = z.object({
   solve: z.boolean().default(false),
   classId: zSaidClass.optional(),
+  student: z.string().min(1).max(100).optional(),
   nonce: z.string().min(1).default(() => randomUUID()),
 });
 type HereArgs = z.infer<typeof hereArgs>;
@@ -177,7 +179,7 @@ function answersText(solved: readonly SolvedPage[], problems: readonly Bi[]): Ac
 
 type Marked = { page: Page; n: number; items: Graded[]; key: { own: boolean; page?: number; book?: string } };
 
-async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: string | undefined): Promise<ActionResult> {
+async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: string | undefined, to?: { id: string; name: string }): Promise<ActionResult> {
   const { pages, read } = await readUpright(ctx, sent);
   const answers = read.map((r) => answersOf(r));
   read.forEach((r, i) => {
@@ -219,14 +221,21 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
   const marked = await Promise.all(keyed.map(async (k): Promise<Marked> => {
     const samples = new Map(k.items.map((i) => [label(i), i.answers]));
     const { items } = scoreItems({ items: k.items }, k.answers, { strictSpelling: set.strictSpelling, unsureBelow: set.unsureBelow, judge: (i) => judged(ctx, { samples: samples.get(label(i)) ?? [], answer: i.answer }) });
-    return { page: k.page, n: k.n, items: k.key.own ? await checkWrong(ctx, k.page, items) : items, key: k.key };
+    return { page: k.page, n: k.n, items: k.key.own ? await checkWrong(ctx, k.page, items, pages) : items, key: k.key };
   }));
-  const total = scoreOf(marked.flatMap((m) => m.items));
+  const all = scoreOf(marked.flatMap((m) => m.items));
+  // A score says how the whole piece went: with a real part of it still open there is none, or a page half marked would read as a 10.
+  // What the pages do not have (a recording) is said by itself, and is nothing he is unsure of.
+  const lacked = new Set(keyed.flatMap((k) => k.items.filter((i) => i.lacks !== undefined).map((i) => `${k.n}/${label(i)}`)));
+  const open = marked.flatMap((m) => m.items.filter((i) => i.verdict === "unsure" && !lacked.has(`${m.n}/${label(i)}`))).length;
+  const total = { ...all, open, score: open > Math.max(1, 0.1 * (all.graded + open)) ? undefined : all.score };
   const images = await draw(marked, total.score);
+  const data = hereData(marked, keyed.flatMap((k) => k.items.filter((i) => i.unsure === true)), total, problems);
   return {
-    ...biMessage(ctx.templates.both("here", hereData(marked, keyed.flatMap((k) => k.items.filter((i) => i.unsure === true)), total, problems))),
+    ...biMessage(ctx.templates.both("here", data)),
     data: { ok: true, ...(total.score !== undefined ? { score: total.score } : {}), right: total.right, counted: total.graded, noKey: marked.some((m) => m.key.own), recorded: false },
     images,
+    forFamily: { text: ctx.templates.both("here-family", data), note: ctx.templates.both("here-note", { ...data, group: to?.name ?? "" }), ...(to !== undefined ? { threadId: to.id } : {}) },
   };
 }
 
@@ -241,7 +250,7 @@ async function draw(marked: readonly Marked[], score: number | undefined): Promi
   return out;
 }
 
-function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total: { score: number | undefined; right: number; graded: number }, problems: readonly Bi[]): Record<string, unknown> {
+function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total: { score: number | undefined; right: number; graded: number; open: number }, problems: readonly Bi[]): Record<string, unknown> {
   const MAX_WRONG = 10;
   const wrong = marked.flatMap((m) => m.items.filter((i) => i.verdict === "wrong").map((i) => ({ i, n: m.n })));
   const line = ({ i, n }: { i: Graded; n: number }): Bi => {
@@ -258,7 +267,9 @@ function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total
   const books = [...new Set(marked.flatMap((m) => (m.key.own || m.key.page === undefined ? [] : [m.key.page])))];
   return {
     hasScore: total.score !== undefined,
-    noScore: total.score === undefined,
+    noScore: total.score === undefined && total.graded === 0,
+    partly: total.score === undefined && total.graded > 0,
+    open: total.open,
     score: total.score === undefined ? "" : { vi: formatScore(total.score, "vi"), en: formatScore(total.score, "en") },
     right: total.right,
     graded: total.graded,
@@ -276,6 +287,74 @@ function hereData(marked: readonly Marked[], unsolved: readonly KeyItem[], total
   };
 }
 
+// --- the piece just marked, to its family ----------------------------------------------------------------------------------------
+
+type Shown = { images: string[]; forFamily: NonNullable<ActionResult["forFamily"]>; at: number };
+/** The last piece each colleague had marked: "gửi vào nhóm phụ huynh nhé" is about that one. In memory: after a restart it is marked again. */
+const lastMarked = new WeakMap<object, Map<string, Shown>>();
+const lastOf = (ctx: Ctx): Map<string, Shown> => {
+  const m = lastMarked.get(ctx.pack) ?? new Map<string, Shown>();
+  lastMarked.set(ctx.pack, m);
+  return m;
+};
+const KEEP_MARKED_MS = 12 * 3_600_000;
+
+const sendArgs = z.object({ student: z.string().min(1).max(100).optional(), classId: zSaidClass.optional(), nonce: z.string().min(1).default(() => randomUUID()) });
+
+/** The private group of the child, from the lists, else from the groups' own names (a class may have no list yet). */
+function familyGroups(ctx: Ctx, student: string, classId: string | undefined): { id: string; name: string }[] {
+  const want = foldVi(student).split(/\s+/u).filter((w) => w !== "");
+  return ctx.directory
+    .activeGroups()
+    .filter((g) => g.confirmed && (g.kind === "private" || g.kind === "one_to_one") && (classId === undefined || g.classId === classId))
+    .filter((g) => {
+      const rec = recognizeGroup(g.name, { control: [], test: [], staff: [] });
+      const called = [g.subjectId === undefined ? "" : (ctx.pack.students.get(g.subjectId)?.name ?? ""), rec.studentName ?? rec.learnerName ?? ""];
+      return called.some((n) => {
+        const has = foldVi(n).split(/[^\p{L}\p{N}]+/u);
+        return want.length > 0 && want.every((w) => has.includes(w));
+      });
+    })
+    .map((g) => ({ id: g.zaloId, name: g.name }));
+}
+
+export const sendMarkedAction = staffTool(defineAction({
+  id: "grading.sendMarked",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Gửi ảnh bài {{me}} vừa chấm cho người này (điểm, câu cần sửa và ảnh bút đỏ) vào nhóm riêng của gia đình học viên. Dùng khi họ bảo “gửi vào nhóm phụ huynh nhé”, “trả bài cho bạn ấy”. student: tên học viên, lấy từ đoạn chat; classId: lớp, khi biết. Chưa biết của bạn nào thì cứ gọi, bỏ trống student.",
+    en: "Sends the pages I have just marked for this person (score, what to correct, the red marks) to the private group of the student's family. For “send it to the parents' group”, “give it back to her”. student: the name, from the chat; classId: the class, when known. When it is not known whose it is, call it anyway without student.",
+  },
+  examples: [
+    { vi: "gửi vào nhóm phụ huynh bạn Minh nhé", en: "send it to Minh's parents' group" },
+    { vi: "trả bài này cho An lớp B2.2 giúp chị", en: "give this back to An in B2.2 for me" },
+  ],
+  grounded: ["classId"],
+  reach: "class",
+  // Told in so many words where to send it: nothing is left to ask. The pipeline sends it (`forFamily`).
+  readOnly: true,
+  noConfirm: true,
+  args: sendArgs,
+  permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"],
+  scope: (a) => a.classId,
+  idempotencyKey: (a) => a.nonce,
+  describeVi: (a) => `Gửi bài vừa chấm vào nhóm riêng của gia đình ${a.student ?? "học viên"}${a.classId === undefined ? "" : ` (lớp ${a.classId})`}`,
+  describeEn: (a) => `Send the pages just marked to the private group of ${a.student ?? "the student"}'s family${a.classId === undefined ? "" : ` (${a.classId})`}`,
+  run(actx, a): Promise<ActionResult> {
+    const ctx = actx.feature as Ctx | undefined;
+    if (!ctx) throw new Error("grading.sendMarked needs its feature context");
+    const r = actx.requester;
+    const piece = r.kind === "person" ? lastOf(ctx).get(r.zaloId) : undefined;
+    if (piece === undefined || ctx.clock.now().getTime() - piece.at > KEEP_MARKED_MS) return Promise.resolve(no({ vi: "{{Me}} không còn giữ bài nào vừa chấm cho {{you}} ạ. {{You}} gửi lại bài, {{me}} chấm rồi gửi vào nhóm luôn.", en: "I have no piece at hand that I just marked for you. Send it again; I mark it and send it to the group." }, "chưa có bài nào vừa chấm", "ảnh bài"));
+    if (a.student === undefined) return Promise.resolve(no({ vi: "Bài này của bạn nào, lớp nào ạ? {{Me}} gửi vào nhóm riêng của nhà bạn ấy ngay.", en: "Whose work is this, and in which class? I will send it to that family's group at once." }, "chưa biết bài của bạn nào", "tên học viên và lớp"));
+    const groups = familyGroups(ctx, a.student, a.classId);
+    const [group] = groups;
+    if (group === undefined) return Promise.resolve(no({ vi: `{{Me}} chưa ở trong nhóm riêng nào của nhà ${a.student} ạ. {{You}} thêm {{me}} vào nhóm đó là {{me}} gửi được ngay.`, en: `I am in no private group of ${a.student}'s family. Add me to it and I can send this at once.` }, "chưa ở trong nhóm riêng của gia đình này", "thêm Linglot vào nhóm đó"));
+    if (groups.length > 1) return Promise.resolve(no({ vi: `Có ${groups.length} nhóm hợp với tên ${a.student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Nhóm nào ạ?`, en: `${groups.length} groups fit the name ${a.student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Which one?` }, "nhiều nhóm hợp với tên này", "tên nhóm hoặc lớp"));
+    return Promise.resolve({ ...biMessage({ vi: `Dạ {{me}} gửi bài vào nhóm “${group.name}” rồi ạ.`, en: `Sent to the group “${group.name}”.` }), images: piece.images, forFamily: { ...piece.forFamily, note: { vi: `Dạ {{me}} gửi bài vào nhóm “${group.name}” rồi ạ.`, en: `Sent to the group “${group.name}”.` }, threadId: group.id } });
+  },
+}));
+
 // --- the action ----------------------------------------------------------------------------------------------------------------
 
 const NO_BUDGET: Bi = { vi: "Tháng này hết phần chi phí AI dành cho chấm bài rồi ạ, nên {{me}} chưa chấm được.", en: "This month's AI budget for marking is used up, so I cannot mark this now." };
@@ -292,7 +371,12 @@ async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
   try {
     if (a.solve) return answersText(await solutionOf(ctx, pages, ""), problems);
     const group = r.kind === "person" ? ctx.directory.group(r.threadId)?.classId : undefined;
-    return await mark(ctx, pages, problems, a.classId ?? group);
+    // Whose it is was said: it goes to that family's group at once. A name that fits no group, or several, is said and asked about.
+    const homes = a.student === undefined ? [] : familyGroups(ctx, a.student, a.classId);
+    if (a.student !== undefined && homes.length !== 1) problems.push(homes.length === 0 ? { vi: `{{me}} chưa ở trong nhóm riêng nào của nhà ${a.student} nên chưa gửi về được, {{you}} thêm {{me}} vào nhé`, en: `I am in no private group of ${a.student}'s family, so I could not send it there; please add me` } : { vi: `có ${homes.length} nhóm hợp với tên ${a.student}, {{you}} nói rõ lớp để {{me}} gửi về nhé`, en: `${homes.length} groups fit the name ${a.student}; tell me the class and I send it` });
+    const out = await mark(ctx, pages, problems, a.classId ?? group, homes.length === 1 ? homes[0] : undefined);
+    if (r.kind === "person" && out.forFamily !== undefined && out.images !== undefined) lastOf(ctx).set(r.zaloId, { images: out.images, forFamily: out.forFamily, at: ctx.clock.now().getTime() });
+    return out;
   } catch (err) {
     if (err instanceof Error && err.name === "AiBudgetError") return no(NO_BUDGET, "hết chi phí AI chấm bài tháng này");
     ctx.log.warn({ err: msgOf(err) }, "work shown in a chat not marked");
@@ -304,8 +388,8 @@ export const hereAction = staffTool(defineAction({
   id: "grading.here",
   feature: FEATURE_ID,
   description: {
-    vi: "Chấm ngay ảnh hoặc tệp (PDF, Word, bản quét…) người ta vừa gửi hay đang trả lời vào (tới 10 trang) và gửi lại đây ảnh bài đã chấm bút đỏ, có đáp án hay không cũng chấm được. Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào. Dùng khi nhân viên nhờ “chấm”, “sửa bài này”, “trả ảnh đã chấm về đây”. Không dùng khi họ gửi lại ảnh {{me}} đã chấm để góp ý cách viết, cách chấm: đó là lời dặn. Mỗi bài gọi một lần. solve: true khi họ nhờ giải bài còn trống; classId: lớp, khi họ nói rõ.",
-    en: "Marks at once the photo or file (PDF, Word, a scan…) just sent or replied to (up to 10 pages) and sends the pages marked in red back here, with or without an answer key. Only a favour: no score is kept and no student is touched. For staff who ask “mark this”, not when they send a page I marked back to comment on how I mark: that is an instruction. Once per piece. solve: true when they ask for a blank exercise to be solved; classId: the class, when they name it.",
+    vi: "Chấm ngay ảnh hoặc tệp (PDF, Word, bản quét…) người ta vừa gửi hay đang trả lời vào (tới 10 trang) và gửi lại đây ảnh bài đã chấm bút đỏ (nhờ trong nhóm phụ huynh hay nhóm lớp thì bài chấm hiện ngay trong nhóm đó), có đáp án hay không cũng chấm được. Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào. Dùng khi nhân viên nhờ “chấm”, “sửa bài này”, “trả ảnh đã chấm về đây”. Không dùng khi họ gửi lại ảnh {{me}} đã chấm để góp ý cách viết, cách chấm: đó là lời dặn. Mỗi bài gọi một lần. solve: true khi họ nhờ giải bài còn trống; classId: lớp, khi họ nói rõ; student: tên học viên của bài, khi họ nói (“chấm bài của Minh”): chấm xong gửi luôn vào nhóm riêng của nhà bạn ấy.",
+    en: "Marks at once the photo or file (PDF, Word, a scan…) just sent or replied to (up to 10 pages) and sends the pages marked in red back here, with or without an answer key. Only a favour: no score is kept and no student is touched. For staff who ask “mark this”, not when they send a page I marked back to comment on how I mark: that is an instruction. Once per piece. solve: true when they ask for a blank exercise to be solved; classId: the class, when they name it; student: whose work it is, when they say so (“mark Minh's work”): once marked it goes straight to that family's private group.",
   },
   examples: [
     { vi: "chấm bài này rồi trả ảnh về đây cho cô", en: "mark this and send the picture back here" },

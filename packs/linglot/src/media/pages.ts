@@ -225,7 +225,8 @@ async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: s
   const width = Math.round(img.width * scale);
   const height = Math.round(img.height * scale);
   // The lean of the lines is measured on lines that run across; a page on its side is straightened once it is turned (`turnPage`).
-  const angle = sideways(lib, img) ? 0 : skewAngle(lib, img);
+  const { across, down } = bands(lib, img);
+  const angle = down > across ? 0 : skewAngle(lib, img);
   const canvas = lib.createCanvas(width, height);
   const g = canvas.getContext("2d");
   g.fillStyle = "#ffffff";
@@ -471,16 +472,18 @@ export async function turnPage(page: Page, top: TopSide): Promise<Page> {
 }
 
 /**
- * True when the lines of text run up and down the picture: the page lies on its side. Told from the picture itself, since a model asked
- * which way a page lies is often wrong: in every small square with writing in it the ink changes sharply from line to line, and hardly
- * along a line, so each square votes. Which of the two sides is up it cannot tell.
+ * Does the page lie on its side? Told from the picture itself, since a model asked which way a page lies is often wrong: the lines of
+ * text make bands, dark and light by turns, across the page or up and down it, and each small square with writing in it votes as
+ * strongly as its bands stand out. Which of the two sides is up it cannot tell. "unsure": a drawing, a crossword or a photo weighs as
+ * much as the text.
  */
-export async function liesOnItsSide(page: Pick<Page, "path">): Promise<boolean> {
+export async function lieOf(page: Pick<Page, "path">): Promise<"upright" | "side" | "unsure"> {
   const lib = await loadCanvas();
-  return sideways(lib, await lib.loadImage(await readFile(page.path)));
+  const { across, down } = bands(lib, await lib.loadImage(await readFile(page.path)));
+  return across >= 1.6 * down ? "upright" : down >= 1.6 * across ? "side" : "unsure";
 }
 
-function sideways(lib: CanvasLib, img: Image): boolean {
+function bands(lib: CanvasLib, img: Image): { across: number; down: number } {
   const k = 900 / Math.max(img.width, img.height);
   const [w, h] = [Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k))];
   const px = grey(lib, img, w, h);
@@ -506,12 +509,25 @@ function sideways(lib: CanvasLib, img: Image): boolean {
       let all = 0;
       for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) if (ink[(y + j) * w + x + i] === 1) [rows[j], cols[i], all] = [rows[j]! + 1, cols[i]! + 1, all + 1];
       if (all < 0.03 * T * T || all > 0.45 * T * T) continue;
-      const change = (a: Float64Array): number => a.reduce((s, v, i) => (i === 0 ? 0 : s + Math.abs(v - a[i - 1]!)), 0);
-      if (change(rows) > change(cols)) across++;
-      else down++;
+      const [r, c] = [bandsIn(rows), bandsIn(cols)];
+      if (r + c === 0) continue;
+      if (r > c) across += (r - c) / (r + c);
+      else down += (c - r) / (r + c);
     }
   }
-  return down > across * 1.15;
+  return { across, down };
+}
+
+/** How strongly a profile goes up and down in bands as wide as lines of text: single strokes are smoothed away, and so is a slope or the edge of a photo. */
+function bandsIn(p: Float64Array): number {
+  const mean = (from: number, to: number): number => {
+    let sum = 0;
+    const [a, b] = [Math.max(0, from), Math.min(p.length - 1, to)];
+    for (let i = a; i <= b; i++) sum += p[i]!;
+    return sum / (b - a + 1);
+  };
+  const level = Array.from(p, (_, i) => mean(i - 1, i + 1) - mean(i - 12, i + 12));
+  return level.reduce((s, v) => s + v * v, 0) / level.length;
 }
 
 /** Grey levels (0 dark … 255 light) of an image drawn at `w` × `h`, rotated by `deg` around its centre on white. */

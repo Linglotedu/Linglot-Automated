@@ -38,8 +38,13 @@ export type ActionResult = {
   messageVi?: string;
   messageEn?: string;
   data?: unknown;
-  /** Local pictures that go out with the answer of a conversation with staff (marked pages). Never to a family. */
+  /** Local pictures that go out with the answer of a conversation with staff (marked pages). */
   images?: string[];
+  /**
+   * The same result as a family may read it: asked for by a colleague in a family's group, `text` and the pictures go there, and
+   * `note` to the colleague alone. `threadId`: the group, when the action was told which one from elsewhere.
+   */
+  forFamily?: { text: Bi; note: Bi; threadId?: string };
 };
 
 /** `reach`: how far the action reaches (see `commands/access.ts`); the bus always fills it in. */

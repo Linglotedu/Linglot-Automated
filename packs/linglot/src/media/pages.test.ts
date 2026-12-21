@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { imageSize, isPage, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samePage, samplePdf, skewAngle, liesOnItsSide, turnPage, type Page, type PageError } from "./pages.js";
+import { imageSize, isPage, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samePage, samplePdf, skewAngle, lieOf, turnPage, type Page, type PageError } from "./pages.js";
 import * as canvasLib from "@napi-rs/canvas";
 
 let dir: string;
@@ -281,7 +281,7 @@ describe("turnPage", () => {
     c = up;
     for (const side of [false, true, false, true]) {
       await writeFile(path, await c.encode("png"));
-      expect(await liesOnItsSide({ path })).toBe(side);
+      expect(await lieOf({ path })).toBe(side ? "side" : "upright");
       c = turnedClockwise(c);
     }
     const same: Page = { path, width: 1, height: 1, hash: "", from: { mediaPath: path } };

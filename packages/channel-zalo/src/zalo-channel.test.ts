@@ -823,7 +823,7 @@ describe("incoming events", () => {
     await flush();
     stub.emit("group_event", fixture("group-event-join-self"));
     stub.emit("group_event", fixture("group-event-remove-self"));
-    expect(events.map((e) => [e.groupEvent?.type, e.fromSelf, e.groupEvent?.memberIds?.includes("9000000")])).toEqual([["member_joined", undefined, true], ["self_removed", undefined, true]]);
+    expect(events.map((e) => [e.groupEvent?.type, e.fromSelf, e.groupEvent?.memberIds?.includes("9000000")])).toEqual([["created", undefined, true], ["self_removed", undefined, true]]);
   });
 
   it("keeps going when the event handler throws", async () => {

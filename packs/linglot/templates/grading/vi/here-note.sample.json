@@ -1,0 +1,36 @@
+{
+  "hasScore": true,
+  "noScore": false,
+  "score": {
+    "vi": "8",
+    "en": "8"
+  },
+  "right": 8,
+  "graded": 10,
+  "hasWrong": true,
+  "wrong": {
+    "vi": "bài 1 câu 3 “goed”, đúng là “went”",
+    "en": "exercise 1 item 3 “goed”, should be “went”"
+  },
+  "own": true,
+  "hasKey": false,
+  "keyPages": "",
+  "hasUnsure": true,
+  "unsure": {
+    "vi": "bài 2 câu 1",
+    "en": "exercise 2 item 1"
+  },
+  "hasLacks": true,
+  "lacks": {
+    "vi": "bài nghe của bài 3",
+    "en": "the recording of exercise 3"
+  },
+  "hasProblems": false,
+  "problems": {
+    "vi": "",
+    "en": ""
+  },
+  "partly": false,
+  "open": 1,
+  "group": "B1.1 Minh"
+}

@@ -49,6 +49,20 @@ const refused = (t: TestBot, id: string) => t.bot.services.outbox.enqueue({ thre
 const asked = (t: TestBot): string[] => t.channel.sent.filter((m) => m.threadId === CONTROL && (m.text ?? "").includes("chưa chắc, ")).map((m) => m.text ?? "");
 
 describe("a plain name with somebody of the centre in the group", () => {
+  it("is known the moment he is added, or when somebody writes there though nobody told him he was added", async () => {
+    const t = await start({});
+    add(t, "GV B1.9", [TEACHER, BOSS]);
+    t.channel.deliver({ kind: "group", threadId: "GV B1.9", senderId: BOSS, groupEvent: { type: "created", name: "GV B1.9", memberIds: ["fake-account"] } });
+    await t.flush();
+    expect(group(t, "GV B1.9")).toMatchObject({ kind: "teachers", classId: CLASS, confirmed: true });
+
+    await t.run(2 * 60_000);
+    add(t, "B1.9 NHÓM CHÍNH", [TEACHER, BOSS]);
+    await t.say("B1.9 NHÓM CHÍNH", "u-phu-huynh", "chào cả nhà");
+    await t.flush();
+    expect(group(t, "B1.9 NHÓM CHÍNH")).toMatchObject({ kind: "main", classId: CLASS, confirmed: true });
+  });
+
   it("works at once, with no question: main, teachers, private and 1-1 groups, however they are written", async () => {
     const names = ["B1.9 NHÓM CHÍNH", "GV B1.9", "B1.9. Đức Minh", "B1.9 Lê Bảo An", "IELTS- MINH ANH 1-1", "IE8- NHÓM CHÍNH", "IE9- NHÓM CHÍNH- Linglot"];
     const t = await start({ "GV LINGLOT ONLINE": [BOSS, TEACHER], ...Object.fromEntries(names.map((x) => [x, [TEACHER, `u-${x}`]])) }, { at: vnDate(2026, 12, 21, 17, 0) });
