@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Bi } from "@linglot/core";
-import { normalizeLabel, type KeyItem, type Lack } from "../../src/domain/scoring.js";
+import { distinctExercises, normalizeLabel, type KeyItem, type Lack } from "../../src/domain/scoring.js";
 import type { Grading } from "../../src/domain/gradings.js";
 import type { SolvedKey } from "../../src/domain/solved-keys.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
@@ -23,7 +23,7 @@ const solvedSchema = z.object({
         exercises: z
           .array(
             z.object({
-              exercise: z.string().min(1).max(20),
+              exercise: z.string().min(1).max(40),
               items: z
                 .array(
                   z.object({
@@ -59,7 +59,7 @@ export async function solvePictures(ctx: Ctx, images: string[], hint = ""): Prom
 
 function itemsOf(exercises: z.infer<typeof solvedSchema>["pages"][number]["exercises"]): KeyItem[] {
   const out = new Map<string, KeyItem>();
-  for (const ex of exercises) {
+  for (const ex of distinctExercises(exercises)) {
     for (const it of ex.items) {
       const [exercise, item] = [normalizeLabel(ex.exercise), normalizeLabel(it.item)];
       const label = `${exercise}\u0000${item}`;

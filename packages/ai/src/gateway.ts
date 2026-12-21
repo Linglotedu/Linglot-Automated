@@ -172,7 +172,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   };
 
   /** Tries the providers of the tier in order. Returns the first non-empty answer. */
-  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }, json?: { room: number; onCut: () => void }): Promise<string> {
+  async function run(system: string, turns: Turn[], o: AiCallOpts, tier: Tier, prompt: { id: string; version: number }, json?: { room: number; schema?: object; onCut: () => void }): Promise<string> {
     const s = cfg();
     assertBudget(s, o);
     const candidates = providersForTier(s.providers, tier);
@@ -191,7 +191,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const row = { at: deps.clock.now(), feature: o.feature, tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
       const correlationId = currentCorrelationId();
       try {
-        const r = await complete(p, key, system, turns, { ...s, ...(json ? { json: true } : {}), maxTokens: Math.max(s.maxTokens, o.maxTokens ?? 0) * (json?.room ?? 1), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
+        const r = await complete(p, key, system, turns, { ...s, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: Math.max(s.maxTokens, o.maxTokens ?? 0) * (json?.room ?? 1), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
         const text = r.text.trim();
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil(text.length / 4);
@@ -233,13 +233,14 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
 
   async function structured<T>(schema: z.ZodType<T>, input: AiInput, o: AiCallOpts, hint: string): Promise<T> {
     const { prompt, system, turns, tier } = await prepare(input, o, [hint]);
+    const form = describedSchema(schema);
     let lastError = "";
     let room = 1;
     let asked = turns;
     // The second try is told what was wrong; the third starts afresh, since a broken answer can lead the next one astray.
     for (let attempt = 1; attempt <= 3; attempt++) {
       let cut = false;
-      const reply = await run(system, asked, o, tier, prompt, { room, onCut: () => (cut = true) });
+      const reply = await run(system, asked, o, tier, prompt, { room, ...(form ? { schema: form } : {}), onCut: () => (cut = true) });
       let hint: string;
       try {
         const parsed = schema.safeParse(parseJson(reply));
@@ -257,6 +258,32 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       asked = cut || attempt === 2 ? turns : [...turns, { role: "assistant", text: reply }, { role: "user", text: `Your previous answer was rejected: ${hint}. Reply again with the corrected JSON only.` }];
     }
     throw new AiSchemaError(o.feature, lastError);
+  }
+
+  /**
+   * The form without its limits (how long, how many, how much): Gemini refuses one with many of them ("too many states"), and they are
+   * checked here anyway. What stays is what a long answer gets wrong: the names, the nesting, every bracket.
+   */
+  function withoutLimits(x: unknown): unknown {
+    if (Array.isArray(x)) return x.map(withoutLimits);
+    if (typeof x !== "object" || x === null) return x;
+    const drop = new Set(["minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum", "exclusiveMinimum", "exclusiveMaximum", "pattern", "format", "default", "additionalProperties"]);
+    // Under `properties` the keys are names people chose, not rules.
+    return Object.fromEntries(Object.entries(x).flatMap(([k, v]) => (k === "properties" ? [[k, Object.fromEntries(Object.entries(v as object).map(([n, p]) => [n, withoutLimits(p)]))]] : drop.has(k) ? [] : [[k, withoutLimits(v)]])));
+  }
+
+  /**
+   * The schema as JSON Schema, or undefined for one that cannot be described (with transforms). What has a default here is asked for
+   * all the same: a question the form leaves open is one the model skips.
+   */
+  function describedSchema(schema: z.ZodType): object | undefined {
+    try {
+      const form = z.toJSONSchema(schema, { io: "output" }) as Record<string, unknown>;
+      delete form.$schema;
+      return withoutLimits(form) as object;
+    } catch {
+      return undefined;
+    }
   }
 
   function schemaHint(schema: z.ZodType): string {

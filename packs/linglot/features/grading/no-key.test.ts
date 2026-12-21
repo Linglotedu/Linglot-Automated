@@ -1,3 +1,4 @@
+import { createCanvas } from "@napi-rs/canvas";
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, type AiInput } from "@linglot/core";
@@ -193,6 +194,36 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(countOf(m, isSolve)).toBe(1);
   }, 60_000);
 
+  it("keeps two exercises with the same number on one page apart, and says one ? for a listening without its recording", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const ex = (exercise: string, answers: string[], x: number) => ({ exercise, items: answers.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { x, y: 0.2 + 0.1 * i, w: 0.1, h: 0.03 } })) });
+    const key = (exercise: string, answers: string[], lacks?: string) => ({ exercise, items: answers.map((a, i) => ({ item: String(i + 1), answers: lacks ? [] : [a], sure: !lacks, ...(lacks ? { lacks } : {}) })) });
+    m.t.ai.reply(isSolve, { pages: [{ image: 1, exercises: [key("1", ["post box", "bus stop"]), key("1", ["yes", "no"]), key("3", ["", ""], "recording")] }] })
+      .reply(isHereRead, { pages: [{ image: 1, exercises: [ex("1", ["post box", "bus stop"], 0.1), ex("1", ["yes", "yes"], 0.6), ex("3", ["Game", "Avatar"], 0.3)] }] })
+      .reply(hears(/cham bai nay/), calls("grading.here"));
+    m.t.channel.addMedia("hai-muc", samplePdf(1), "application/pdf");
+    await m.t.say(STAFF_GROUP, GV, "", { attachments: [{ kind: "file", name: "hai-muc.pdf", refId: "hai-muc" }] });
+    await m.t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé");
+    await m.t.flush();
+    const text = sentTo(m.t, STAFF_GROUP).at(-1)?.text ?? "";
+    expect(text).toContain("đúng 3/4 câu");
+    expect(text).toContain("câu 2 “yes”, đúng là “no”");
+    expect(text).toContain("bài nghe của bài 3");
+  }, 60_000);
+
+  it("says who marks writing, instead of making excuses", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    m.t.ai.reply(isHereRead, { pages: [{ image: 1, writing: true, exercises: [] }] }).reply(hears(/cham bai nay/), calls("grading.here"));
+    m.t.channel.addMedia("tom-tat", samplePdf(1), "application/pdf");
+    await m.t.say(STAFF_GROUP, GV, "", { attachments: [{ kind: "file", name: "tom-tat.pdf", refId: "tom-tat" }] });
+    await m.t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé");
+    await m.t.flush();
+    expect(sentTo(m.t, STAFF_GROUP).at(-1)?.text).toContain("thầy cô chấm trên web");
+    expect(countOf(m, isSolve)).toBe(0);
+  }, 60_000);
+
   it("marks a page sent twice once", async () => {
     const m = await start(["B", "goed", "True", "saw", "x"]);
     m.t.ai.reply(hears(/cham bai nay/), calls("grading.here"));
@@ -205,23 +236,26 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(sentTo(m.t, STAFF_GROUP).at(-1)?.text).toContain("đúng 3/4 câu");
   }, 60_000);
 
-  it("turns a page lying on its side and reads it again, so that the marks stand upright on it", async () => {
+  it("turns a page lying on its side before he reads it, so that the marks stand upright on it", async () => {
     const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
     w = m;
-    const page = (top: string, x: number) => ({ image: 1, top, exercises: [{ exercise: "1", items: [{ item: "1", answer: "goed", confidence: 0.95, box: { ...box, x } }] }] });
-    let looks = 0;
-    m.t.ai.reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "1", items: [{ item: "1", answers: ["went"], sure: true }] }] }] })
-      .reply(isHereRead, () => ({ pages: [looks++ === 0 ? page("left", 0.7) : page("top", 0.1)] }))
+    // Lines of words running up and down: 1600 wide, 1200 high.
+    const c = createCanvas(1600, 1200);
+    const g = c.getContext("2d");
+    g.fillStyle = "#ffffff";
+    g.fillRect(0, 0, 1600, 1200);
+    g.fillStyle = "#000000";
+    for (let x = 100; x < 1500; x += 44) for (let y = 80; y < 1100; y += 60 + ((x * 7) % 50)) g.fillRect(x, y, 14, 40 + ((x + y) % 30));
+    m.t.ai.reply((i) => (i.system ?? "").includes("Which picture is the right way up"), { choice: "2", confidence: 0.9 })
+      .reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "1", items: [{ item: "1", answers: ["went"], sure: true }] }] }] })
+      .reply(isHereRead, { pages: [{ image: 1, exercises: [{ exercise: "1", items: [{ item: "1", answer: "goed", confidence: 0.95, box }] }] }] })
       .reply(hears(/cham bai nay/), calls("grading.here"));
-    m.t.channel.addMedia("nam-ngang", samplePdf(1), "application/pdf");
-    await m.t.say(STAFF_GROUP, GV, "", { attachments: [{ kind: "file", name: "nam-ngang.pdf", refId: "nam-ngang" }] });
+    m.t.channel.addMedia("nam-ngang", await c.encode("jpeg"), "image/jpg");
+    await m.t.say(STAFF_GROUP, GV, "", { attachments: [{ kind: "photo", refId: "nam-ngang" }] });
     await m.t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé");
     await m.t.flush();
-    expect(looks).toBe(2);
-    const out = sentTo(m.t, STAFF_GROUP).at(-1)?.images?.[0] ?? "";
-    // An upright A4 page turned on its side, as the reader said: wider than tall now.
-    const size = imageSize(readFileSync(out));
-    expect((size?.width ?? 0) > (size?.height ?? 0)).toBe(true);
+    expect(countOf(m, isHereRead)).toBe(1); // turned first, so read once
+    expect(imageSize(readFileSync(sentTo(m.t, STAFF_GROUP).at(-1)?.images?.[0] ?? ""))).toMatchObject({ width: 1200, height: 1600 });
   }, 60_000);
 
   it("uses the teachers' key when the page is one of the class's book", async () => {

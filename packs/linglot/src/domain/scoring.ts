@@ -110,6 +110,25 @@ export function normalizeAnswer(s: string): string {
   return t;
 }
 
+/**
+ * The exercises of one page with names of their own. A page often counts from 1 again under each heading (Vocabulary 1, Listening 1);
+ * read as "1" twice, the answers of one were marked with the key of the other. The second gets "1 phần 2". An exercise given in two
+ * pieces (its two columns) has other items in each and stays one.
+ */
+export function distinctExercises<T extends { exercise: string; items: readonly { item: string }[] }>(exercises: readonly T[]): T[] {
+  const seen = new Map<string, Set<string>[]>();
+  return exercises.map((ex) => {
+    const name = normalizeLabel(ex.exercise);
+    const parts = seen.get(name) ?? [];
+    seen.set(name, parts);
+    const items = ex.items.map((i) => normalizeLabel(i.item));
+    let n = parts.findIndex((had) => !items.some((i) => had.has(i)));
+    if (n < 0) n = parts.push(new Set()) - 1;
+    for (const i of items) parts[n]?.add(i);
+    return n === 0 ? ex : { ...ex, exercise: `${ex.exercise.trim()} phần ${n + 1}` };
+  });
+}
+
 /** An exercise or item label as it is matched ("Bài 2" and "2", "Câu 3." and "3" are the same). */
 export function normalizeLabel(s: string): string {
   return s
@@ -137,12 +156,20 @@ function editDistance(a: string, b: string): number {
   return at(a.length, b.length);
 }
 
+/** The answer of a box that is to be ticked, and of one that is not (`exercise-solve.v1.md`, `page-read.v1.md`). */
+export const TICK = "✓";
+export const NOT_TICKED = "empty";
+const TICKED = /^(?:✓|✔|√|☑|☒|v|x|×|\/|tick|ticked|yes)$/iu;
+
 /**
  * True when `answer` is one of the accepted answers. With `strictSpelling` (the default rule, Q-17) only an exact match
  * after `normalizeAnswer` counts; without it, one letter wrong, missing, extra or swapped is allowed in an accepted
  * answer of five letters or more.
  */
 export function matchesKey(answer: string, accepted: readonly string[], o: { strictSpelling: boolean }): boolean {
+  // A box to tick: students tick with whatever the program or the pen gives.
+  if (accepted.includes(TICK)) return TICKED.test(answer.trim());
+  if (accepted.includes(NOT_TICKED)) return ["", NOT_TICKED].includes(answer.trim().toLowerCase());
   const a = normalizeAnswer(answer);
   if (a === "") return false;
   return accepted.some((k) => {
@@ -185,17 +212,19 @@ export function scoreItems(
     const prev = read.get(k);
     if (prev === undefined || a.confidence > prev.confidence) read.set(k, a);
   }
+  // In an exercise of boxes to tick an empty box is an answer, not a gap left open.
+  const ticking = new Set(answers.filter((a) => a.answer.trim() !== "" && TICKED.test(a.answer.trim()) && !/^(?:x|yes)$/iu.test(a.answer.trim())).map((a) => normalizeLabel(a.exercise)));
   const items = key.items.map((ki): Graded => {
     const a = read.get(labelKey(ki.exercise, ki.item));
     const g: Graded = { exercise: ki.exercise, item: ki.item, answer: a?.answer ?? "", verdict: "unsure" };
-    if (ki.answers[0] !== undefined) g.key = ki.answers[0];
+    if (ki.answers[0] !== undefined && ki.answers[0] !== NOT_TICKED) g.key = ki.answers[0];
     if (a?.box !== undefined) g.box = a.box;
     if (a !== undefined) g.confidence = a.confidence;
     if (a?.said === true) g.said = true;
     const match = a !== undefined && matchesKey(a.answer, ki.answers, o);
     if (ki.excluded === true) g.verdict = "excluded";
     else if (a === undefined) g.verdict = "unsure";
-    else if (ki.unsure === true && normalizeAnswer(a.answer) !== "") g.verdict = "unsure";
+    else if (ki.unsure === true && (normalizeAnswer(a.answer) !== "" || ticking.has(normalizeLabel(ki.exercise)))) g.verdict = "unsure";
     else if (a.confidence < unsureBelow) {
       g.verdict = "unsure";
       g.unclear = true;

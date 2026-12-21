@@ -5,11 +5,19 @@ schema asks for, with one entry in `pages` per picture. Your answers are used to
 - `image`: the picture's number. `page`: only when the system text lists book pages: which of them this picture is, from the page number
   printed on it, or, with one page listed and no number to see, that page when nothing speaks against it; else `null`.
 - `exercises`: every exercise on the picture that has a right answer, `exercise` as printed ("1", "2", "3a"); number them from "1" when
-  nothing is printed. Leave out free writing (an essay, a summary, a letter). When the system text lists labels, use exactly those.
+  nothing is printed. When the page counts from 1 again
+  under another heading, put the heading before the number: "Vocabulary 1", "Listening 1".
+  Leave out free writing (an essay, a summary, a letter). When the system text lists labels, use exactly those.
 - `items`: one entry per gap or question, `item` as printed; number them from "1" when nothing is printed. Leave out the worked example.
 - `answers`: your answer first, then every other form a teacher would also accept (contractions and full forms, both spellings,
   synonyms the question allows). For a multiple choice give the letter ("B") and the words of that choice as separate answers; for true
   or false give "True" and "T", and so on. Give exactly what a student would write in the gap, not the whole sentence.
+- A question with choices is one item, its answer the right choice; an exercise that is only one such question is item "1", never one item
+  per choice.
+- An item that is one word or phrase with letters missing ("a p _ rtm _ nt") is one item, and its answer the whole word with the letters
+  filled in, not one item per letter.
+- A box to tick: the answer is "✓" for a box that should be ticked and "empty" for one that should not, with every box
+  of the exercise an item.
 - `open`: true when students answer in their own words; `answers` are then samples.
 - `sure`: true only when you checked the item against the text and the grammar and no other answer is possible. When in doubt, false.
 - `lacks`: when the item cannot be solved from the pictures because something is not there: "text" (the reading text), "recording" (a

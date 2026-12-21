@@ -7,11 +7,12 @@ import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
 import { formatScore, normalizeLabel, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate } from "../../src/grading/annotate.js";
-import { isPage, pagesOf, samePage, turnPage, type Page } from "../../src/media/pages.js";
+import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, keyOf, msgOf, type Ctx } from "./engine.js";
 import { judged, judgeNew } from "./judge.js";
 import type { GradingSettings } from "./settings.js";
 import { lacksLine, LONG_CALL, solvePictures, type SolvedPage } from "./solve.js";
+import { turnedOver, upright } from "./upright.js";
 import { itemsLine, labelOf } from "./work.js";
 
 /**
@@ -25,7 +26,7 @@ const MAX_PAGES = 10;
 const PER_CALL = 5;
 
 const readSchema = z.object({
-  pages: z.array(answersPageSchema.omit({ page: true }).extend({ image: z.number().int().min(1), book: z.string().max(120).nullable().optional() })).max(PER_CALL + 2),
+  pages: z.array(answersPageSchema.omit({ page: true }).extend({ image: z.number().int().min(1), book: z.string().max(120).nullable().optional(), writing: z.boolean().optional() })).max(PER_CALL + 2),
 });
 type ReadPage = z.infer<typeof readSchema>["pages"][number];
 
@@ -74,15 +75,18 @@ async function pagesFor(ctx: Ctx, refs: readonly AttachmentRef[]): Promise<{ pag
   return { pages, problems };
 }
 
-/** The pages the right way up and what is on them: one lying on its side is turned and read again, or the marks would lie across it. */
-async function readUpright(ctx: Ctx, pages: readonly Page[]): Promise<{ pages: Page[]; read: ReadPage[] }> {
+/** The pages the right way up and what is on them, or the marks would lie across it. */
+async function readUpright(ctx: Ctx, sent: readonly Page[]): Promise<{ pages: Page[]; read: ReadPage[] }> {
+  const pages = await Promise.all(sent.map((p) => upright(ctx, p)));
   const read = await readAll(ctx, pages);
-  const lying = read.flatMap((r, i) => (r.top !== undefined && r.top !== "top" ? [i] : []));
-  if (lying.length === 0) return { pages: [...pages], read };
-  const upright = await Promise.all(pages.map((p, i) => turnPage(p, read[i]?.top ?? "top")));
-  const again = await readAll(ctx, lying.map((i) => upright[i] as Page));
-  lying.forEach((i, n) => (read[i] = { ...(again[n] as ReadPage), image: i + 1 }));
-  return { pages: upright, read };
+  const lying = read.flatMap((r, i) => (r.top === "bottom" ? [i] : []));
+  for (const i of lying) {
+    const over = await turnedOver(ctx, pages[i] as Page);
+    if (over.path === pages[i]?.path) continue;
+    pages[i] = over;
+    read[i] = { ...((await readAll(ctx, [over]))[0] as ReadPage), image: i + 1 };
+  }
+  return { pages, read };
 }
 
 /** What the student wrote on each page; a page the model said nothing about counts as unreadable. */
@@ -95,7 +99,7 @@ async function readAll(ctx: Ctx, pages: readonly Page[]): Promise<ReadPage[]> {
       { images: part.map((p) => p.path), system: `Đọc bài đồng nghiệp gửi, ${part.length} ảnh / read the homework a colleague sent, ${part.length} picture(s).` },
       { tier: "vision", feature: FEATURE_ID, prompt: READ_PROMPT, ...LONG_CALL },
     );
-    part.forEach((_, i) => out.push(got.pages.find((p) => p.image === i + 1) ?? { image: i + 1, unreadable: true, exercises: [] }));
+    part.forEach((_, i) => out.push(got.pages.find((p) => p.image === i + 1) ?? { top: "top", image: i + 1, unreadable: true, exercises: [] }));
   }
   return out;
 }
@@ -175,6 +179,12 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
   read.forEach((r, i) => {
     if (r.unreadable === true && r.exercises.length === 0) problems.push({ vi: `trang ${i + 1} mờ hoặc tối quá, {{me}} không đọc được`, en: `page ${i + 1} is too blurred or dark to read` });
   });
+  if (answers.every((a) => a.length === 0) && read.some((r) => r.writing === true)) {
+    return no(
+      { vi: "Đây là bài viết ạ. Bài viết và tóm tắt thầy cô chấm trên web, {{me}} chỉ chấm phần bài tập có đáp án đúng sai.", en: "This is a piece of writing. Teachers mark writing and summaries on the web; I only mark exercises with right and wrong answers." },
+      "bài viết và tóm tắt do thầy cô chấm trên web, theo quy định của cô Hà",
+    );
+  }
   if (answers.every((a) => a.length === 0)) {
     const why = problems.length > 0 ? ending(joined(problems)) : { vi: "", en: "" };
     return no({ vi: `{{Me}} không thấy câu nào để chấm trong bài này ạ. ${why.vi}`.trim(), en: `I found no question to mark on these pages. ${why.en}`.trim() }, "không thấy câu nào để chấm", "ảnh rõ bài đã làm");

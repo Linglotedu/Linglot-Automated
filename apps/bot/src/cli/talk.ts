@@ -138,7 +138,12 @@ export const talk: Command = async (env, { flags, dataDir }) => {
         fetchImpl: (...a) => {
           if (printing) return keep(a[1]);
           if (++calls > TALK_MAX_AI_CALLS) return Promise.reject(new Error("talk: the limit of AI calls is reached"));
-          return env.fetchImpl(...a);
+          // What the provider really answered, beside the script: a reply that could not be used is only understood by looking at it.
+          const n = calls;
+          return env.fetchImpl(...a).then(async (res) => {
+            writeFileSync(`${file.replace(/\.json$/iu, "")}-ai-${n}-${res.status}.txt`, await res.clone().text());
+            return res;
+          });
         },
       });
       // The reason of a failed call (provider and status, never the key or the text), or a run that failed looks like a bad answer.

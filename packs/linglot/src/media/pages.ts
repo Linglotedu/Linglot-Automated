@@ -224,7 +224,8 @@ async function photoPage(bytes: Buffer, mediaPath: string, index: number, dir: s
   const scale = Math.min(1, o.maxSide / Math.max(img.width, img.height));
   const width = Math.round(img.width * scale);
   const height = Math.round(img.height * scale);
-  const angle = skewAngle(lib, img);
+  // The lean of the lines is measured on lines that run across; a page on its side is straightened once it is turned (`turnPage`).
+  const angle = sideways(lib, img) ? 0 : skewAngle(lib, img);
   const canvas = lib.createCanvas(width, height);
   const g = canvas.getContext("2d");
   g.fillStyle = "#ffffff";
@@ -451,6 +452,50 @@ export async function turnPage(page: Page, top: TopSide): Promise<Page> {
   const path = page.path.replace(/(\.\w+)$/u, `-${top}$1`);
   await writeFile(path, await (lean === 0 ? straight : draw(lean)).encode("jpeg", 90));
   return { ...page, path, width, height };
+}
+
+/**
+ * True when the lines of text run up and down the picture: the page lies on its side. Told from the picture itself, since a model asked
+ * which way a page lies is often wrong: in every small square with writing in it the ink changes sharply from line to line, and hardly
+ * along a line, so each square votes. Which of the two sides is up it cannot tell.
+ */
+export async function liesOnItsSide(page: Pick<Page, "path">): Promise<boolean> {
+  const lib = await loadCanvas();
+  return sideways(lib, await lib.loadImage(await readFile(page.path)));
+}
+
+function sideways(lib: CanvasLib, img: Image): boolean {
+  const k = 900 / Math.max(img.width, img.height);
+  const [w, h] = [Math.max(1, Math.round(img.width * k)), Math.max(1, Math.round(img.height * k))];
+  const px = grey(lib, img, w, h);
+  const sum = new Float64Array((w + 1) * (h + 1));
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) sum[(y + 1) * (w + 1) + x + 1] = px[y * w + x]! + sum[y * (w + 1) + x + 1]! + sum[(y + 1) * (w + 1) + x]! - sum[y * (w + 1) + x]!;
+  // Ink is what is darker than its surroundings, so that a shadow or the desk under the page does not count.
+  const R = 14;
+  const ink = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const [x0, y0, x1, y1] = [Math.max(0, x - R), Math.max(0, y - R), Math.min(w, x + R + 1), Math.min(h, y + R + 1)];
+      const mean = (sum[y1 * (w + 1) + x1]! - sum[y0 * (w + 1) + x1]! - sum[y1 * (w + 1) + x0]! + sum[y0 * (w + 1) + x0]!) / ((x1 - x0) * (y1 - y0));
+      if (px[y * w + x]! < mean - 18) ink[y * w + x] = 1;
+    }
+  }
+  const T = 90;
+  let across = 0;
+  let down = 0;
+  for (let y = 0; y + T <= h; y += T / 2) {
+    for (let x = 0; x + T <= w; x += T / 2) {
+      const rows = new Float64Array(T);
+      const cols = new Float64Array(T);
+      let all = 0;
+      for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) if (ink[(y + j) * w + x + i] === 1) [rows[j], cols[i], all] = [rows[j]! + 1, cols[i]! + 1, all + 1];
+      if (all < 0.03 * T * T || all > 0.45 * T * T) continue;
+      const change = (a: Float64Array): number => a.reduce((s, v, i) => (i === 0 ? 0 : s + Math.abs(v - a[i - 1]!)), 0);
+      if (change(rows) > change(cols)) across++;
+      else down++;
+    }
+  }
+  return down > across * 1.15;
 }
 
 /** Grey levels (0 dark … 255 light) of an image drawn at `w` × `h`, rotated by `deg` around its centre on white. */

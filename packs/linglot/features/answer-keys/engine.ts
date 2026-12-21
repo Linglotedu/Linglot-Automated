@@ -4,7 +4,7 @@ import { compactVi, MediaError, type ActionResult, type AttachmentRef, type Bi, 
 import { normalClassId } from "../../src/class-id.js";
 import { notDone } from "../../src/coping.js";
 import { isPossibleClass, levelOf, LEVELS } from "../../src/domain/classes.js";
-import { normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
+import { distinctExercises, normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { AnswerKeysSettings } from "./settings.js";
 
@@ -29,7 +29,7 @@ export const mayAddKeys = (ctx: Ctx, zaloId: string): boolean => ctx.directory.r
 const zExercises = z
   .array(
     z.object({
-      exercise: z.string().min(1).max(20),
+      exercise: z.string().min(1).max(40),
       items: z.array(z.object({ item: z.string().min(1).max(20), answers: z.array(z.string().max(200)).max(10), open: z.boolean().optional() })).max(80),
     }),
   )
@@ -66,7 +66,7 @@ export function itemsOfPage(p: Pick<KeyPage, "exercises">): { items: KeyItem[]; 
   const items: KeyItem[] = [];
   const unread: string[] = [];
   const seen = new Set<string>();
-  for (const ex of p.exercises) {
+  for (const ex of distinctExercises(p.exercises)) {
     for (const it of ex.items) {
       const exercise = normalizeLabel(ex.exercise);
       const item = normalizeLabel(it.item);

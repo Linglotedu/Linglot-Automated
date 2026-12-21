@@ -1,3 +1,4 @@
+import { turnedOver, upright } from "./upright.js";
 import { readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { z } from "zod";
@@ -5,9 +6,9 @@ import { MEDIA_KEEP_DAYS, MediaError, PERSONA_DEFAULTS, PERSONA_SCOPE, vnParts, 
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { GradedPage, Grading } from "../../src/domain/gradings.js";
 import { annotate } from "../../src/grading/annotate.js";
-import { formatScore, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
+import { distinctExercises, formatScore, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
-import { isPage, pagesOf, samePage, turnPage, type Page, type PageError } from "../../src/media/pages.js";
+import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { commentFactsOf, gvTitleOf, writeComment } from "./comment.js";
@@ -52,24 +53,25 @@ const nowIso = (ctx: Ctx): string => ctx.clock.now().toISOString();
  * (null when none), and per exercise the student's answer to each item, how sure the reading is and where it sits.
  */
 export const answersPageSchema = z.object({
+  /** Where the top of the text is, asked first and always: a page lying on its side is turned and read again. */
+  top: z.enum(["top", "right", "bottom", "left"]).default("top"),
   unreadable: z.boolean().optional(),
   page: z.number().int().min(1).max(2000).nullable().optional(),
   /** The number printed on a page that is none of those offered. */
   printed: z.number().int().min(1).max(2000).nullable().optional(),
-  /** Where the top of the text is: a page lying on its side is turned and read again. */
-  top: z.enum(["top", "right", "bottom", "left"]).optional(),
   exercises: z
     .array(
       z.object({
-        exercise: z.string().min(1).max(20),
+        exercise: z.string().min(1).max(40),
         items: z
           .array(
-            z.object({
+            z.looseObject({
               item: z.string().min(1).max(20),
               answer: z.string().max(200),
               confidence: z.number().min(0).max(1),
               other: z.string().max(200).optional(),
-              box: z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).optional(),
+              /** Whole numbers, as the model was trained on: in fractions it loses a zero now and then (0.22 for 0.022). */
+              box_2d: z.array(z.number()).optional(),
             }),
           )
           .max(80),
@@ -83,18 +85,21 @@ export type AnswersPage = z.infer<typeof answersPageSchema>;
 const clamp01 = (x: number): number => Math.min(1, Math.max(0, x));
 
 /** A box inside the page (fractions 0–1); undefined when the reading gave none or nonsense. */
-function boxOf(b: { x: number; y: number; w: number; h: number } | undefined): Box | undefined {
+function boxOf(i: Record<string, unknown>): Box | undefined {
+  const [top, left, bottom, right] = Array.isArray(i.box_2d) ? (i.box_2d as number[]).map((v) => v / 1000) : [];
+  // Pages read before 21/12/2026 are kept with `box` in fractions.
+  const b = top !== undefined && left !== undefined && bottom !== undefined && right !== undefined ? { x: left, y: top, w: right - left, h: bottom - top } : (i.box as Box | undefined);
   if (b === undefined || ![b.x, b.y, b.w, b.h].every(Number.isFinite) || b.w <= 0 || b.h <= 0) return undefined;
   return { x: clamp01(b.x), y: clamp01(b.y), w: clamp01(b.w), h: clamp01(b.h) };
 }
 
 /** The answers of a read page, one per item. */
 export function answersOf(p: AnswersPage): ExtractedAnswer[] {
-  return p.exercises.flatMap((ex) =>
+  return distinctExercises(p.exercises).flatMap((ex) =>
     ex.items.map((it): ExtractedAnswer => {
       const a: ExtractedAnswer = { exercise: ex.exercise.trim(), item: it.item.trim(), answer: it.answer.normalize("NFC"), confidence: it.confidence };
       if (it.other !== undefined && it.other.trim() !== "") a.other = it.other.normalize("NFC");
-      const box = boxOf(it.box);
+      const box = boxOf(it);
       if (box !== undefined) a.box = box;
       return a;
     }),
@@ -362,10 +367,14 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
   let read: AnswersPage;
   const look = (path: string): Promise<AnswersPage> => ctx.ai.extract(answersPageSchema, { images: [path], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
   try {
-    read = await look(row.path ?? "");
-    if (read.top !== undefined && read.top !== "top") {
-      const turned = await turnPage(asPage(row), read.top);
-      read = await look(turned.path);
+    const sent = asPage(row);
+    let turned = await upright(ctx, sent);
+    read = await look(turned.path);
+    if (read.top === "bottom") {
+      const over = await turnedOver(ctx, turned);
+      if (over.path !== turned.path) read = await look((turned = over).path);
+    }
+    if (turned.path !== sent.path) {
       ctx.db.prepare("UPDATE f_grading_pages SET path = ?, width = ?, height = ? WHERE submission_id = ? AND idx = ?").run(turned.path, turned.width, turned.height, row.submission_id, row.idx);
     }
   } catch (err) {

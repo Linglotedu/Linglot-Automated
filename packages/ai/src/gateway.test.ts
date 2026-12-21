@@ -248,8 +248,15 @@ describe("extract and classify", () => {
       return bodies.length === 1 ? json({ choices: [{ finish_reason: "length", message: { content: '{"name":"M' } }] }) : chat('{"name":"Mai","age":9}');
     };
     expect(await gateway().extract(schema, { text: "x" }, OPTS)).toEqual({ name: "Mai", age: 9 });
-    expect(bodies.map((b) => [(b.messages as unknown[]).length, b.response_format])).toEqual([[2, { type: "json_object" }], [2, { type: "json_object" }]]);
-    expect(Number(bodies[1]?.max_tokens)).toBe(Number(bodies[0]?.max_tokens) * 2);
+    expect(bodies.map((b) => [(b.messages as unknown[]).length, b.response_format])).toMatchObject([[2, { type: "json_schema", json_schema: { schema: { required: ["name", "age"] } } }], [2, { type: "json_schema" }]]);
+    // A form the provider refuses: any JSON then.
+    bodies.length = 0;
+    routes.generativelanguage = (req) => {
+      bodies.push(req.json);
+      return bodies.length === 1 ? json({}, 400) : chat('{"name":"Mai","age":9}');
+    };
+    expect(await gateway().extract(schema, { text: "x" }, OPTS)).toEqual({ name: "Mai", age: 9 });
+    expect(bodies[1]?.response_format).toEqual({ type: "json_object" });
   });
 
   it("classify returns the choice and confidence, and rejects options outside the list", async () => {

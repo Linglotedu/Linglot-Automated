@@ -14,8 +14,8 @@ export class ProviderError extends Error {
 
 export type Image = { mime: string; base64: string };
 export type Turn = { role: "user" | "assistant"; text: string; images?: Image[] };
-/** `json`: only a JSON object is wanted; a provider that can promise that is asked to. */
-export type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean };
+/** `json`: only a JSON object is wanted, of the form `schema`; a provider that can promise that is asked to. */
+export type CallSettings = { timeoutMs: number; maxTokens: number; temperature: number; json?: boolean; schema?: object };
 /** `cut`: the answer stopped because it ran out of room, not because it was finished. */
 export type Completion = { text: string; cut?: boolean; inputTokens?: number; outputTokens?: number };
 
@@ -87,7 +87,8 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
       ...(num(usage.output_tokens) !== undefined ? { outputTokens: num(usage.output_tokens)! } : {}),
     };
   }
-  const data = await request(fetchImpl, p.name, `${base(p)}/chat/completions`, {
+  const strict = s.json === true && new URL(p.baseUrl).hostname === "generativelanguage.googleapis.com";
+  const ask = (format: object | undefined): Promise<Obj> => request(fetchImpl, p.name, `${base(p)}/chat/completions`, {
     method: "POST",
     headers: key ? { authorization: `Bearer ${key}` } : {},
     body: {
@@ -95,10 +96,18 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
       messages: [...(system ? [{ role: "system", content: system }] : []), ...turns.map((t) => ({ role: t.role, content: openAiContent(t) }))],
       max_tokens: s.maxTokens,
       temperature: s.temperature,
-      ...(s.json === true && new URL(p.baseUrl).hostname === "generativelanguage.googleapis.com" ? { response_format: { type: "json_object" } } : {}),
+      ...(format ? { response_format: format } : {}),
       ...p.extra,
     },
   }, s.timeoutMs);
+  let data: Obj;
+  try {
+    data = await ask(!strict ? undefined : s.schema ? { type: "json_schema", json_schema: { name: "answer", schema: s.schema } } : { type: "json_object" });
+  } catch (e) {
+    // A form the provider does not take: any JSON then, checked here as always.
+    if (!(strict && s.schema && e instanceof ProviderError && e.status === 400)) throw e;
+    data = await ask({ type: "json_object" });
+  }
   const choice = Array.isArray(data.choices) ? ((data.choices[0] ?? {}) as Obj) : {};
   const content = ((choice.message ?? {}) as Obj).content;
   const usage = (data.usage ?? {}) as Obj;

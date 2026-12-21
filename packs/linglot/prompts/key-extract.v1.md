@@ -6,7 +6,8 @@ object the schema asks for.
   "Trang 24", "p. 24", a heading "Workbook page 24"). Leave it out when you cannot see it; never guess.
 - `unit`: the unit these answers belong to, as printed ("5", "Unit 5" gives "5"), when the photo shows it.
 - `exercises`: one entry per exercise, in the order printed. `exercise` is its number or letter as printed ("1", "2",
-  "3a"), without the word "Exercise" or "Bài".
+  "3a"), without the word "Exercise" or "Bài". When one page counts from 1 again under
+  another heading, put the heading before the number: "Vocabulary 1", "Listening 1".
 - `items`: one entry per numbered gap or question of the exercise. `item` is its number as printed ("1", "2", "5b").
   `answers` lists every answer the key accepts for it, each one exactly as printed: keep spelling, case of proper names,
   apostrophes and contractions. Several accepted answers ("has gone / has been", "a or b") are separate strings. Leave

@@ -116,7 +116,10 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
   const parts: string[] = [];
   const unplaced: string[] = [];
   const ink = o.ink ?? (() => 0);
-  const rects = (b: Box): Rect => ({ x: b.x * W, y: b.y * H, w: b.w * W, h: b.h * H });
+  // A box many times as high as the others is a slip of the reader: its top is right, so it gets the usual height.
+  const usual = o.items.flatMap((it) => (it.box === undefined ? [] : [it.box.h])).sort((a, b) => a - b);
+  const mid = usual[Math.floor(usual.length / 2)] ?? 0;
+  const rects = (b: Box): Rect => ({ x: b.x * W, y: b.y * H, w: b.w * W, h: (usual.length > 4 && b.h > 0.1 && b.h > mid * 5 ? mid : b.h) * H });
 
   // One size for the whole page, from the student's own writing.
   const heights = o.items.flatMap((it) => (it.box === undefined ? [] : [it.box.h * H])).sort((a, b) => a - b);
@@ -216,6 +219,9 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
       continue;
     }
     if (it.verdict === "unsure") {
+      // A whole exercise he could not judge (a listening without its recording) gets one "?", at its first question.
+      const same = o.items.filter((x) => x.exercise === it.exercise);
+      if (same.length > 1 && same.every((x) => x.verdict === "unsure") && same.find((x) => x.box !== undefined) !== it) continue;
       const r = place(own, measure("?", px * 1.2), px * 1.2);
       taken.push(r);
       parts.push(write("?", r.x, r.y + px, px * 1.2));

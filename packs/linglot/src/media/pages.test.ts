@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createCanvas, loadImage, type Canvas } from "@napi-rs/canvas";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { imageSize, isPage, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samePage, samplePdf, skewAngle, turnPage, type Page, type PageError } from "./pages.js";
+import { imageSize, isPage, pagesOf, pdfOpenOptions, photoFormat, pagesSelfTest, samePage, samplePdf, skewAngle, liesOnItsSide, turnPage, type Page, type PageError } from "./pages.js";
 import * as canvasLib from "@napi-rs/canvas";
 
 let dir: string;
@@ -276,6 +276,13 @@ describe("turnPage", () => {
       const turned = await turnPage(page as Page, top);
       expect([turned.width, turned.height], top).toEqual(size);
       expect(await corner(turned.path), top).toBe("top-left");
+    }
+    // Told from the picture: only the two quarter turns lie on their side.
+    c = up;
+    for (const side of [false, true, false, true]) {
+      await writeFile(path, await c.encode("png"));
+      expect(await liesOnItsSide({ path })).toBe(side);
+      c = turnedClockwise(c);
     }
     const same: Page = { path, width: 1, height: 1, hash: "", from: { mediaPath: path } };
     expect(await turnPage(same, "top")).toBe(same);
