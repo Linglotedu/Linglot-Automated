@@ -85,6 +85,8 @@ export type PipelineDeps = {
   pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number }>;
   /** The mode of a feature: an answer to a family built from a feature's tool follows that feature's mode. */
   modeOf?: (feature: string) => Mode;
+  /** False while what he would say in this family's group is only drafted (he has not been started yet): nobody is alerted about it. */
+  speaksTo?: (threadId: string) => boolean;
   /**
    * Zalo's typing bubble while a reply to someone who addressed Linglot is prepared (the AI wait above all). Best effort:
    * the indicator never throws. Without it nothing is shown.
@@ -758,6 +760,7 @@ export class Pipeline {
 
   /** A family's message he could not answer: nothing is said, and a person is told (deduped per thread). */
   private familyFailed(o: Asked, why: string): void {
+    if (o.cls !== "dm" && this.d.speaksTo?.(o.e.threadId) === false) return;
     const where = o.cls === "dm" ? `tin riêng của ${o.e.senderName || "người lạ"}` : (o.group?.name ?? o.e.threadId);
     this.d.log.warn({ threadId: o.e.threadId, why }, "conversation: a family message got no answer");
     this.d.events

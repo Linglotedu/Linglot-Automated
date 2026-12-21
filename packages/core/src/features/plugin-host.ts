@@ -4,6 +4,7 @@ import { isAbsolute, join } from "node:path";
 import { AuditLog } from "../commands/audit.js";
 import { CommandBus, type AskPort } from "../commands/bus.js";
 import { ModeRegistry } from "../commands/modes.js";
+import type { Bi } from "../i18n/lang.js";
 import { RuleIntentResolver } from "../commands/intent.js";
 import { registerCommandSettings } from "../commands/settings.js";
 import { MODE_ORDER } from "../commands/types.js";
@@ -353,7 +354,8 @@ export class PluginHost {
       }
       for (const a of def.actions ?? []) {
         // The action runs with its feature's context beside the bus's own (db, settings, templates, pack services).
-        p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args) });
+        const readBack = a.readBack?.bind(a) as ((args: unknown, c: unknown) => Bi) | undefined;
+        p.commands.register({ ...a, run: (actx, args) => a.run({ ...actx, feature: ctx }, args), ...(readBack ? { readBack: (args: unknown) => readBack(args, ctx) } : {}) });
         undo.push(() => p.commands.unregister(a.id));
       }
       if (def.intents?.length) {
@@ -374,7 +376,7 @@ export class PluginHost {
       }
       // Settings and modes have no undo, so they go last: nothing after them can fail.
       p.settings.register(def.id, def.settings.schema, x.defaults, def.settings.fields ? { fields: def.settings.fields } : {});
-      p.modes.declare(def.id, { defaultMode: def.defaultMode, ...(def.maxMode ? { maxMode: def.maxMode } : {}) });
+      p.modes.declare(def.id, { defaultMode: def.defaultMode, title: def.title, ...(def.maxMode ? { maxMode: def.maxMode } : {}), ...(def.managementOnly ? { managementOnly: true } : {}) });
       this.templates.set(def.id, x.templates);
       this.ctxs.set(def.id, ctx);
       for (const job of def.jobs ?? []) this.jobs.push({ feature: def.id, job });
@@ -436,6 +438,7 @@ export class PluginHost {
           ...(o.notBefore ? { notBefore: o.notBefore } : {}),
           ...(o.deadline ? { deadline: o.deadline } : {}),
           ...(o.cleared ? { cleared: o.cleared } : {}),
+          ...(o.draft ? { forceDraft: true } : {}),
           feature: id,
           correlationId: currentCorrelationId() ?? newCorrelationId(),
         }),

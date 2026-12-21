@@ -31,6 +31,8 @@ export interface AskPort {
   mayApprove?(approver: ApproverSpec, zaloId: string, threadId: string): boolean;
   /** The Zalo id of whoever approved `askId`, when known. */
   approverOf?(askId: string): string | undefined;
+  /** Takes an open approval back without an answer; nothing runs. */
+  withdraw?(askId: string): boolean;
 }
 
 /** Whose yes the running command carries, for the commands it runs itself (`CommandInput.agreed`). */
@@ -152,6 +154,7 @@ export class CommandBus {
       ...(a.noConfirm ? { noConfirm: true } : {}), ...(a.waitLine ? { waitLine: a.waitLine } : {}), ...(a.verbatim ? { verbatim: [...a.verbatim] } : {}),
       ...(a.grounded ? { grounded: [...a.grounded] } : {}), ...(a.examples?.length ? { examples: [...a.examples] } : {}),
       ...(a.requiresApproval !== undefined ? { needsApproval: true } : {}), ...(a.family ? { family: a.family } : {}), ...(a.bookkeeping ? { bookkeeping: true } : {}), ...(a.direct ? { direct: true } : {}),
+      ...(a.readBack ? { readBack: (args: unknown): Bi => (a.readBack as (x: unknown) => Bi)(args) } : {}),
     };
   }
 
@@ -362,10 +365,11 @@ export class CommandBus {
     try {
       const now = this.deps.clock.now();
       const deadline = new Date(now.getTime() + (this.deps.approvalHours?.() ?? 24) * 3_600_000);
+      const own = def.readBack?.(args);
       const ask = this.deps.ask.openApproval({
         approver,
-        textVi: def.describeVi?.(args, this.viewFor(def)) ?? `Xác nhận thực hiện "${def.id}"?`,
-        textEn: def.describeEn?.(args, this.viewFor(def)) ?? `Confirm running "${def.id}"?`,
+        textVi: own?.vi ?? def.describeVi?.(args, this.viewFor(def)) ?? `Xác nhận thực hiện "${def.id}"?`,
+        textEn: own?.en ?? def.describeEn?.(args, this.viewFor(def)) ?? `Confirm running "${def.id}"?`,
         continuation: { action: cmd.action, args: cmd.args, requester: cmd.requester, reason: cmd.reason },
         deadline,
       });

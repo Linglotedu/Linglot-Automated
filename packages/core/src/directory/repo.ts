@@ -60,12 +60,6 @@ export class DirectoryRepo {
     return this.db.prepare("SELECT * FROM dir_groups WHERE subject_id = ? AND active = 1 ORDER BY zalo_id").all(subjectId) as GroupRow[];
   }
 
-  unconfirmed(): GroupRow[] {
-    return this.db
-      .prepare("SELECT * FROM dir_groups WHERE active = 1 AND evidence_source <> 'person' ORDER BY zalo_id")
-      .all() as GroupRow[];
-  }
-
   voice(zaloId: string): { subject_id: string; voice: number; set_by: string; set_at: string } | undefined {
     return this.db.prepare("SELECT subject_id, voice, set_by, set_at FROM dir_group_voice WHERE group_zalo_id = ?").get(zaloId) as
       | { subject_id: string; voice: number; set_by: string; set_at: string }

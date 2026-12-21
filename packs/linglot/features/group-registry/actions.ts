@@ -3,7 +3,7 @@ import { z } from "zod";
 import { biMessage, defineAction, type ActionResult, type Bi, type Requester } from "@linglot/core";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
-import { addGroups, dropGroup, familiesTold, setGroup, type Said } from "./groups.js";
+import { addGroups, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
 import { applyRosterRows, controlRoom, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -132,7 +132,7 @@ export const applyRosterAction = defineAction({
   },
 });
 
-/** Only cô Hà, cô Hiền and Tri say which groups Vinh works in and which families were told. */
+/** Only cô Hà, cô Hiền and Tri change which groups Vinh works in and which families he writes to. */
 const MANAGEMENT = ["role:bql", "role:admin"] as const;
 const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 const inTrial = (): ActionResult => notDone({ vi: "Sổ nhóm đang ở chế độ thử nên {{me}} chưa làm được ạ.", en: "The group registry is in trial mode, so I cannot do this yet." }, { why: "sổ nhóm đang ở chế độ thử", need: "bật tính năng sổ nhóm trên Bảng điều khiển" });
@@ -141,8 +141,8 @@ export const addGroupsAction = staffTool(defineAction({
   id: "registry.addGroups",
   feature: FEATURE_ID,
   description: {
-    vi: "Cho Vinh làm việc trong các nhóm của một lớp, hoặc trong một nhóm: xác nhận nhóm chính, nhóm giáo viên (GV B1.9) và các nhóm riêng đúng là của lớp đó. classId: mã lớp, để thêm mọi nhóm của lớp; name: tên một nhóm, nguyên văn (khi chỉ thêm một nhóm).",
-    en: "Lets Vinh work in a class's groups, or in one group: confirms that the main group, the teacher group (GV B1.9) and the private groups are that class's. classId: the class code, for all its groups; name: one group's name word for word (to add just that one).",
+    vi: "Nhận lại các nhóm của một lớp, hoặc một nhóm. Nhóm có tên rõ (B1.9 NHÓM CHÍNH, GV B1.9, B1.9. tên bạn) thì {{me}} tự nhận, không cần ai báo; chỉ dùng khi người ta bảo thêm nhóm, hoặc nhóm trước đây đã bỏ. classId: mã lớp, để thêm mọi nhóm của lớp; name: tên một nhóm, nguyên văn (khi chỉ thêm một nhóm).",
+    en: "Takes in a class's groups, or one group. A group with a plain name (B1.9 NHÓM CHÍNH, GV B1.9, B1.9. the child) counts by itself and nobody has to say so; for when somebody asks for it, or for a group removed before. classId: the class code, for all its groups; name: one group's name word for word (to add just that one).",
   },
   examples: [{ vi: "thêm nhóm lớp B1.9 giúp cô", en: "add the groups of B1.9" }, { vi: "thêm nhóm B1.9 Nguyễn An", en: "add the group B1.9 Nguyễn An" }],
   grounded: ["classId"],
@@ -180,41 +180,43 @@ export const setGroupAction = staffTool(defineAction({
   id: "registry.setGroup",
   feature: FEATURE_ID,
   description: {
-    vi: "Nói một nhóm Zalo là nhóm chính hay nhóm giáo viên của lớp nào, khi tên nhóm không nói rõ. name: tên nhóm, nguyên văn; kind: main hoặc teachers; classId: mã lớp.",
-    en: "Says that a Zalo group is the main group or the teacher group of a class, when its name does not. name: the group's name, word for word; kind: main or teachers; classId: the class code.",
+    vi: "Nói một nhóm Zalo là nhóm chính, nhóm giáo viên của lớp nào, hay nhóm riêng của bạn nào, khi tên nhóm không nói rõ hoặc khi trả lời câu {{me}} hỏi về nhóm. name: tên nhóm, nguyên văn; kind: main, teachers hoặc private; classId: mã lớp; student: tên bạn (khi là private).",
+    en: "Says that a Zalo group is a class's main or teacher group, or one student's private group, when its name does not or in answer to my question about it. name: the group's name, word for word; kind: main, teachers or private; classId: the class code; student: the student's name (for private).",
   },
   examples: [{ vi: "nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9", en: "the group Cô Lan và Vinh is the teacher group of B1.9" }, { vi: "nhóm Học vui là nhóm chính của IE8 đó", en: "the group Học vui is the main group of IE8" }],
   grounded: ["classId"],
   reach: "multi",
-  args: z.object({ name: z.string().min(1).max(200), kind: z.enum(["main", "teachers"]), classId: zSaidClass, nonce }),
+  args: z.object({ name: z.string().min(1).max(200), kind: z.enum(["main", "teachers", "private"]), classId: zSaidClass, student: z.string().min(1).max(100).optional(), nonce }),
   permission: [...MANAGEMENT],
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  run: (actx, a) => Promise.resolve(actx.mode === "shadow" ? inTrial() : saidOf(setGroup(needCtx(actx), a, byOf(actx.requester)))),
+  run: (actx, a) => Promise.resolve(actx.mode === "shadow" ? inTrial() : saidOf(setGroup(needCtx(actx), { name: a.name, kind: a.kind, classId: a.classId, ...(a.student !== undefined ? { student: a.student } : {}) }, byOf(actx.requester)))),
 }));
 
-export const familyToldAction = staffTool(defineAction({
-  id: "family.told",
+export const familyVoiceAction = staffTool(defineAction({
+  id: "family.voice",
   feature: FEATURE_ID,
   description: {
-    vi: "Cô báo đã trao đổi với gia đình về Vinh, nên Vinh bắt đầu nhắn trong nhóm riêng của gia đình đó (on true), hoặc bảo Vinh thôi nhắn (on false). classId: mã lớp; students: tên các học sinh, nguyên văn; bỏ trống students khi nói cả lớp.",
-    en: "The management says the family was told about Vinh, so he starts writing in that family's private group (on true), or tells him to stop (on false). classId: the class code; students: the students' names, word for word; leave students out for the whole class.",
+    vi: "Thôi nhắn trong nhóm riêng của một nhà (on false), hoặc nhắn lại (on true). Nhóm riêng nào nhận ra là {{me}} nhắn được sẵn, không cần ai báo từng nhà; ai nói đã trao đổi với nhà nào thì cũng là on true. classId: mã lớp; students: tên các học sinh, nguyên văn; bỏ trống students khi nói cả lớp.",
+    en: "Stops writing in a family's private group (on false), or writes there again (on true). Every recognised private group is on by itself, nobody has to report family by family; when somebody says a family has been told, that is on true too. classId: the class code; students: the students' names, word for word; leave students out for the whole class.",
   },
   examples: [
-    { vi: "đã trao đổi với nhà Minh lớp B1.9", en: "the family of Minh in B1.9 has been told" },
-    { vi: "chị nói chuyện với phụ huynh cả lớp B1.9 rồi nhé", en: "all the families of B1.9 have been told" },
+    { vi: "ngừng nhắn nhà Minh lớp B1.9", en: "stop writing to the family of Minh in B1.9" },
+    { vi: "nhắn lại nhà Minh lớp B1.9 nhé", en: "write to the family of Minh in B1.9 again" },
   ],
   grounded: ["classId"],
   reach: "multi",
   args: z.object({ classId: zSaidClass, students: z.array(z.string().min(1).max(100)).max(40).optional(), on: z.boolean().default(true), nonce }),
   permission: [...MANAGEMENT],
   noConfirm: true,
+  // Undone by one sentence.
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run: (actx, a) =>
     Promise.resolve(
-      actx.mode === "shadow" ? inTrial() : saidOf(familiesTold(needCtx(actx), { classId: a.classId, on: a.on, ...(a.students !== undefined && a.students.length > 0 ? { students: a.students } : {}) }, byOf(actx.requester))),
+      actx.mode === "shadow" ? inTrial() : saidOf(familyVoice(needCtx(actx), { classId: a.classId, on: a.on, ...(a.students !== undefined && a.students.length > 0 ? { students: a.students } : {}) }, byOf(actx.requester))),
     ),
 }));
 
-export const registryActions = [syncAction, listUnmatchedAction, importRosterAction, applyRosterAction, addGroupsAction, dropGroupAction, setGroupAction, familyToldAction];
+export const registryActions = [syncAction, listUnmatchedAction, importRosterAction, applyRosterAction, addGroupsAction, dropGroupAction, setGroupAction, familyVoiceAction];

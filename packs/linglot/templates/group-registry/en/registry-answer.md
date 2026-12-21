@@ -10,6 +10,6 @@
 {{/if}}{{#if closed}}{{code}} has already been dealt with.
 {{/if}}{{#if unknown}}I cannot find the code {{code}}.
 {{/if}}{{#if unclear}}{{code}}: please answer in the form shown in the question.
-{{/if}}{{#if classGroup}}Noted {{code}}: "{{groupName}}" is a group of {{classId}}.
-{{/if}}{{#if notClassGroup}}Noted {{code}}: "{{groupName}}" is not a group of {{classId}}; I will send nothing there.
+{{/if}}{{#if classGroup}}Noted {{code}}: "{{groupName}}" is a {{#if classId}}group of {{classId}}{{/if}}{{#if noClass}}teachers' group of a 1-1 learner{{/if}}.
+{{/if}}{{#if notClassGroup}}Noted {{code}}: "{{groupName}}" is not what I took it for; I will send nothing there.
 {{/if}}{{/each}}

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { foldVi, vnParts, type Bi, type FeatureCtx, type GroupRecord, type IncomingEvent, type Mode } from "@linglot/core";
 import { inferMemberRole } from "../../src/member-roles.js";
 import { matchStudent, type MatchThresholds } from "../../src/matching.js";
-import { recognizeGroup } from "../../src/recognition.js";
+import { nameInOneToOne, plainName, recognizeGroup } from "../../src/recognition.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { RosterEntry } from "../../src/roster/danh-sach.js";
 import { RosterNotConfigured } from "../../src/roster/sheet-source.js";
@@ -14,6 +14,8 @@ import { codeOf, RegistryStore, type Pending } from "./store.js";
 export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "group-registry";
+/** The rules the groups were last read with: after an update that changes them, every group is read again at the first look. */
+const RULES = "names-confirm-1";
 const NO_CONTROL_ROOM_KEY = "registry-no-control-room";
 /** A sync that would deactivate more than this share of the active groups (and at least MIN_MASS) waits for the next sync to agree. */
 const MASS_SHARE = 0.3;
@@ -32,9 +34,12 @@ export function vnDay(d: Date): string {
 
 export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
 
+/** The group an item is about; an item about a person keeps it in its detail. */
+const groupOf = (p: Pending): string => p.detail.groupId ?? p.groupId;
+
 /** Open items of groups the bot is still in. */
 export function activeItems(ctx: Ctx): Pending[] {
-  return storeOf(ctx).openItems().filter((p) => ctx.directory.group(p.groupId)?.active === true);
+  return storeOf(ctx).openItems().filter((p) => ctx.directory.group(groupOf(p))?.active === true);
 }
 
 /** Raises the doctor/admin warning for a missing control room (deduped by key) and says so in the log. */
@@ -54,20 +59,90 @@ function warnNoControlRoom(ctx: Ctx, what: Bi): void {
 
 export type ClassifyOutcome = "kept" | "pinned" | "rule" | "matched" | "kept-student" | "asked" | "no-roster";
 
-/** A confirmed private group whose new name says another class: nothing changes, one question is raised (and not again for the same name once answered "sai"). */
+/** A confirmed group whose new name says another class: nothing is guessed, one question is raised (and not again for the same name once answered "sai"). */
 function raiseMoved(ctx: Ctx, group: GroupRecord, newClassId: string): void {
   const store = storeOf(ctx);
-  if (store.getState(`moved-ignored:${group.zaloId}`) === group.name || store.openFor(group.zaloId)) return;
+  if (store.openFor(group.zaloId)) return;
   const student = group.subjectId ? ctx.pack.students.get(group.subjectId) : null;
   store.propose(
-    { groupId: group.zaloId, classId: group.classId ?? "", candidateName: group.name, studentId: group.subjectId ?? null, score: 1, kind: "moved", detail: { newClassId, studentName: student?.name ?? "" } },
+    { groupId: group.zaloId, classId: group.classId ?? "", candidateName: group.name, studentId: group.subjectId ?? null, score: 1, kind: "moved", detail: { newClassId, studentName: student?.name ?? "", was: group.kind } },
     ctx.clock.now(),
   );
 }
 
+/** The other active groups that say they are the same thing: a class's second main group, a child's second private group. */
+function twinsOf(ctx: Ctx, group: GroupRecord, as: { kind: GroupRecord["kind"]; classId?: string; subjectId?: string }): GroupRecord[] {
+  const near = as.subjectId !== undefined ? ctx.directory.groupsOfSubject(as.subjectId) : as.classId !== undefined ? ctx.directory.groupsOfClass(as.classId) : [];
+  return near.filter((g) => g.zaloId !== group.zaloId && g.kind === as.kind);
+}
+
 /**
- * Reads the group's name and records its classification. A classification a person confirmed is never replaced (the
- * directory refuses it). The control and test groups are the pinned ids, whatever their names say.
+ * Two groups say the same thing: a name proves nothing then, so neither counts until a person picks (a person's earlier word
+ * for one of them stands).
+ */
+function doubt(ctx: Ctx, twins: GroupRecord[], raise: (g: GroupRecord) => void): void {
+  for (const g of twins) {
+    if (!g.confirmed || g.evidence?.source === "person") continue;
+    unsettle(ctx, g, "hai nhóm cùng một tên");
+    raise(g);
+  }
+}
+
+/** A person said which of two such groups it is: the other ones are none, and are not asked about again. */
+export function settleTwins(ctx: Ctx, groupId: string, by: string): void {
+  const g = ctx.directory.group(groupId);
+  if (!g?.confirmed || (g.kind !== "main" && g.kind !== "teachers" && g.kind !== "private") || (g.kind === "private" && g.subjectId === undefined)) return;
+  const at = ctx.clock.now();
+  for (const x of twinsOf(ctx, g, { kind: g.kind, ...(g.classId ? { classId: g.classId } : {}), ...(g.kind === "private" && g.subjectId ? { subjectId: g.subjectId } : {}) })) {
+    if (x.evidence?.source === "person") continue;
+    ctx.directory.classifyGroup(x.zaloId, { kind: "unknown", confidence: 1, evidence: { source: "person", detail: `nhóm thừa: “${g.name}” mới là nhóm đúng, theo ${by}`, at } });
+    storeOf(ctx).close(x.zaloId, "closed", at, by);
+    ctx.pack.groupClassified({ groupId: x.zaloId, kind: "unknown" });
+  }
+}
+
+/** What the group was taken to be stays on record, no longer confirmed: nothing is sent there until a person says. */
+function unsettle(ctx: Ctx, g: GroupRecord, why: string): void {
+  ctx.directory.classifyGroup(g.zaloId, {
+    kind: g.kind, ...(g.classId ? { classId: g.classId } : {}), ...(g.subjectId ? { subjectId: g.subjectId } : {}), confidence: 0.5, evidence: { source: "rule", detail: why, at: ctx.clock.now() },
+  });
+}
+
+/** The 1-1 chat of a learner, by the name in both groups' names (accents and case aside); undefined when there is none or more than one. */
+function chatOfLearner(ctx: Ctx, learner: string): GroupRecord | undefined {
+  const { names } = settingsOf(ctx);
+  const want = foldVi(learner);
+  const chats = want === "" ? [] : ctx.directory.activeGroups().filter((g) => {
+    const rec = recognizeGroup(g.name, names);
+    return rec.kind === "one_to_one" && foldVi(rec.learnerName ?? "") === want;
+  });
+  return chats.length === 1 ? chats[0] : undefined;
+}
+
+/** The teachers' groups of 1-1 learners are read again: the chat each goes with may have been read, made or renamed after it. */
+export function pairOneToOne(ctx: Ctx): void {
+  const { names } = settingsOf(ctx);
+  for (const g of ctx.directory.activeGroups()) {
+    const rec = recognizeGroup(g.name, names);
+    if (rec.kind === "teachers" && rec.learnerName !== undefined) classifyOne(ctx, g);
+  }
+}
+
+/** The one child of the centre a 1-1 group's name means; undefined when none or more than one fits. */
+function childOfOneToOne(ctx: Ctx, name: string, th: MatchThresholds): { id: string; classId: string; name: string; score: number } | undefined {
+  const said = nameInOneToOne(name);
+  if (said === "") return undefined;
+  const all = ctx.pack.students.classes().flatMap((c) => ctx.pack.students.list(c));
+  const m = matchStudent(said, all.map((s) => ({ id: s.id, name: s.name })), th);
+  const hit = m.id !== undefined && m.score >= th.apply ? all.find((s) => s.id === m.id) : undefined;
+  return hit && { id: hit.id, classId: hit.classId, name: hit.name, score: m.score };
+}
+
+/**
+ * Reads the group's name and records its classification. A plain name counts as confirmed at once (evidence "name"): a class's
+ * main or teacher group, the centre's staff group, a private group whose child is on the class's list. What is really doubtful
+ * becomes an item of the one weekly question. A person's word is never replaced (the directory refuses it), and the control and
+ * test groups are the pinned ids, whatever their names say.
  */
 export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   const s = settingsOf(ctx);
@@ -75,19 +150,23 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   const store = storeOf(ctx);
   const at = ctx.clock.now();
   const pinned = ctx.pack.pinned();
-  const before = `${group.kind}|${group.classId ?? ""}|${group.subjectId ?? ""}`;
+  const mark = (g: GroupRecord | null): string => `${g?.kind ?? ""}|${g?.classId ?? ""}|${g?.subjectId ?? ""}|${g?.confirmed === true ? 1 : 0}`;
+  const before = mark(group);
   const done = (outcome: ClassifyOutcome): ClassifyOutcome => {
     const now = ctx.directory.group(group.zaloId);
-    if (now && `${now.kind}|${now.classId ?? ""}|${now.subjectId ?? ""}` !== before) {
-      ctx.pack.groupClassified({ groupId: group.zaloId, kind: now.kind, ...(now.classId ? { classId: now.classId } : {}) });
-    }
+    if (now && mark(now) !== before) ctx.pack.groupClassified({ groupId: group.zaloId, kind: now.kind, ...(now.classId ? { classId: now.classId } : {}) });
     return outcome;
+  };
+  const byName = (c: { kind: GroupRecord["kind"]; classId?: string; subjectId?: string }, detail: string): ClassifyOutcome => {
+    ctx.directory.classifyGroup(group.zaloId, { ...c, confidence: 1, evidence: { source: "name", detail, at } });
+    store.close(group.zaloId, "confirmed", at, "name");
+    return done(c.kind === "private" || c.kind === "one_to_one" ? "matched" : "rule");
   };
 
   const pin = group.zaloId === pinned.controlGroupId ? "control" : group.zaloId === pinned.testGroupId ? "test" : undefined;
   if (pin) {
     store.close(group.zaloId, "closed", at);
-    if (!(group.kind === pin && group.confirmed)) {
+    if (!(group.kind === pin && group.evidence?.source === "person")) {
       ctx.directory.classifyGroup(group.zaloId, {
         kind: pin, confidence: 1, evidence: { source: "person", detail: `nhóm ${pin === "control" ? "điều hành" : "thử nghiệm"} được chọn trên Bảng điều khiển`, at },
       });
@@ -96,28 +175,60 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   }
 
   const rec = recognizeGroup(group.name, s.names);
-  if (group.confirmed) {
-    const movedAway = group.kind === "private" && group.subjectId && rec.kind === "private" && rec.classId !== undefined && rec.classId !== group.classId;
-    // A "moved" question goes stale when the name reads as the original class again.
-    const open = store.openFor(group.zaloId);
-    if (open?.kind === "moved" && !movedAway) store.close(group.zaloId, "closed", at);
-    if (group.kind === "private" && group.subjectId && rec.kind === "private" && rec.classId !== undefined && rec.classId !== group.classId) raiseMoved(ctx, group, rec.classId);
-    return "kept";
+  const open = store.openFor(group.zaloId);
+  // The class it was settled for, by a person or by its earlier name, and another one now: asked, never guessed.
+  const settled = group.confirmed || open?.kind === "moved";
+  const placed = group.kind === "private" || group.kind === "main" || group.kind === "teachers";
+  const movedTo = settled && placed && rec.learnerName === undefined && group.classId !== undefined && rec.classId !== undefined && rec.classId !== group.classId && rec.kind !== "unknown" ? rec.classId : undefined;
+  if (movedTo !== undefined) {
+    if (store.getState(`moved-ignored:${group.zaloId}`) === group.name) return "kept";
+    raiseMoved(ctx, group, movedTo);
+    if (group.evidence?.source === "person") return "kept";
+    if (group.confirmed) unsettle(ctx, group, `tên nhóm đổi sang lớp ${movedTo}, đang chờ hỏi`);
+    return done("asked");
   }
+  // A "moved" question goes stale when the name reads as the original class again.
+  if (open?.kind === "moved") store.close(group.zaloId, "closed", at);
+  if ((group.confirmed && group.evidence?.source === "person") || open?.kind === "leaver") return "kept";
 
   if (rec.kind !== "private" || rec.classId === undefined || rec.studentName === undefined) {
-    const classKind = rec.classId !== undefined && (rec.kind === "main" || rec.kind === "teachers") ? rec.kind : undefined;
     // A rename that drops the class prefix ("Minh Hiền") keeps the student while the name still reads as theirs.
     if (rec.kind === "unknown" && rec.classId === undefined && group.kind === "private" && group.subjectId) {
       const student = ctx.pack.students.get(group.subjectId);
       if (student && matchStudent(group.name, [{ id: student.id, name: student.name }], th).score >= s.apply) return "kept-student";
     }
-    if (classKind === undefined) store.close(group.zaloId, "closed", at);
+    if (rec.kind === "staff") return byName({ kind: "staff" }, rec.reason);
+    if (rec.classId !== undefined && (rec.kind === "main" || rec.kind === "teachers")) {
+      const as = { kind: rec.kind, classId: rec.classId };
+      const ask = (g: GroupRecord): void => void store.propose({ groupId: g.zaloId, classId: as.classId, candidateName: g.name, studentId: null, score: rec.confidence, kind: as.kind }, at);
+      const twins = twinsOf(ctx, group, as);
+      if (twins.length === 0) return byName(as, rec.reason);
+      doubt(ctx, twins, ask);
+      ctx.directory.classifyGroup(group.zaloId, { ...as, confidence: rec.confidence, evidence: { source: "rule", detail: `${rec.reason}; lớp ${rec.classId} có hơn một nhóm như vậy`, at } });
+      ask(ctx.directory.group(group.zaloId) as GroupRecord);
+      return done("asked");
+    }
+    if (rec.kind === "one_to_one") {
+      const child = childOfOneToOne(ctx, group.name, th);
+      if (child && twinsOf(ctx, group, { kind: "one_to_one", subjectId: child.id }).length === 0) return byName({ kind: "one_to_one", classId: child.classId, subjectId: child.id }, `${rec.reason}, của ${child.name}`);
+      // On no list: the name alone says it is that learner's chat.
+      if (!child && plainName(rec.learnerName ?? "")) return byName({ kind: "one_to_one" }, `${rec.reason}, của ${rec.learnerName ?? ""}`);
+    }
+    if (rec.kind === "teachers" && rec.learnerName !== undefined) {
+      const chat = chatOfLearner(ctx, rec.learnerName);
+      if (chat !== undefined) {
+        // A 1-1 class has these as its teachers; the class of a learner who also sits in a group class has its own.
+        const own = chat.classId !== undefined && ctx.pack.classes.get(chat.classId)?.kind === "one_to_one" ? chat.classId : undefined;
+        return byName({ kind: "teachers", ...(own ? { classId: own } : {}), ...(chat.subjectId ? { subjectId: chat.subjectId } : {}) }, `${rec.reason}, đi cùng nhóm “${chat.name}”`);
+      }
+      ctx.directory.classifyGroup(group.zaloId, { kind: "teachers", confidence: rec.confidence, evidence: { source: "rule", detail: `${rec.reason}; chưa thấy nhóm 1-1 nào cùng tên`, at } });
+      store.propose({ groupId: group.zaloId, classId: "", candidateName: group.name, studentId: null, score: rec.confidence, kind: "teachers", detail: { learner: rec.learnerName } }, at);
+      return done("asked");
+    }
+    store.close(group.zaloId, "closed", at);
     ctx.directory.classifyGroup(group.zaloId, {
       kind: rec.kind, ...(rec.classId ? { classId: rec.classId } : {}), confidence: rec.confidence, evidence: { source: "rule", detail: rec.reason, at },
     });
-    // A class's main and teacher groups wait for a person's word too: until then nothing is written there.
-    if (classKind !== undefined) store.propose({ groupId: group.zaloId, classId: rec.classId as string, candidateName: group.name, studentId: null, score: rec.confidence, kind: classKind }, at);
     return done("rule");
   }
 
@@ -127,6 +238,11 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   const base = { kind: "private" as const, classId };
   const prev = group.kind === "private" && group.classId === classId && group.subjectId !== undefined ? group.subjectId : undefined;
   if (roster.length === 0) {
+    // No list to compare with yet: a name that plainly is a child's is enough; the list settles which child when it comes.
+    if (plainName(rec.studentName)) {
+      byName({ ...base, ...(prev ? { subjectId: prev } : {}) }, `${rec.reason}; lớp ${classId} chưa có danh sách để đối chiếu`);
+      return "no-roster";
+    }
     ctx.directory.classifyGroup(group.zaloId, {
       ...base, ...(prev ? { subjectId: prev } : {}), confidence: 0.5, evidence: { source: "rule", detail: `${rec.reason}; lớp ${classId} chưa có danh sách để đối chiếu`, at },
     });
@@ -136,12 +252,15 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   const m = matchStudent(rec.studentName, roster.filter((r) => !rejected.includes(r.id)).map((r) => ({ id: r.id, name: r.name })), th);
   if (m.id !== undefined && m.score >= s.apply) {
     const student = roster.find((r) => r.id === m.id);
-    ctx.directory.classifyGroup(group.zaloId, {
-      ...base, subjectId: m.id, confidence: m.score, evidence: { source: "sheet", detail: `khớp danh sách lớp ${classId}: ${student?.name ?? m.id} (${Math.round(m.score * 100)}%)`, at },
-    });
-    // The match stands, but M23 blocks family sends until a person confirms it: it goes into the daily batch as a one-tap item.
-    store.propose({ groupId: group.zaloId, classId, candidateName: rec.studentName, studentId: m.id, score: m.score, kind: "auto" }, at);
-    return done("matched");
+    const as = { ...base, subjectId: m.id };
+    const twins = twinsOf(ctx, group, as);
+    const why = `khớp danh sách lớp ${classId}: ${student?.name ?? m.id} (${Math.round(m.score * 100)}%)`;
+    if (twins.length === 0) return byName(as, why);
+    const ask = (g: GroupRecord): void => void store.propose({ groupId: g.zaloId, classId, candidateName: recognizeGroup(g.name, s.names).studentName ?? g.name, studentId: m.id ?? null, score: m.score, kind: "auto" }, at);
+    doubt(ctx, twins, ask);
+    ctx.directory.classifyGroup(group.zaloId, { ...as, confidence: m.score, evidence: { source: "sheet", detail: `${why}; bạn này có hơn một nhóm riêng`, at } });
+    ask(ctx.directory.group(group.zaloId) as GroupRecord);
+    return done("asked");
   }
   const otherStudent = m.id !== undefined && m.id !== prev && m.score >= s.confirm;
   if (prev !== undefined && roster.some((r) => r.id === prev) && !rejected.includes(prev) && !otherStudent) {
@@ -153,6 +272,15 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   });
   store.propose({ groupId: group.zaloId, classId, candidateName: rec.studentName, studentId: m.id ?? null, score: m.score }, at);
   return done("asked");
+}
+
+/** The class's list came or changed: its private groups are read again at once. */
+export function rereadClass(ctx: Ctx, classId: string): void {
+  const { names } = settingsOf(ctx);
+  for (const g of ctx.directory.activeGroups()) {
+    const rec = recognizeGroup(g.name, names);
+    if (rec.classId === classId || g.classId === classId || rec.kind === "one_to_one") classifyOne(ctx, g);
+  }
 }
 
 // --- members of private groups -----------------------------------------------------------------------------------
@@ -238,6 +366,7 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
     const kind = ctx.directory.group(g.id)?.kind ?? "unknown";
     report.byKind[kind] = (report.byKind[kind] ?? 0) + 1;
   }
+  pairOneToOne(ctx);
   await refreshChangedMembers(ctx);
 
   const listed = new Set(groups.map((g) => g.id));
@@ -283,6 +412,7 @@ export async function syncGroups(ctx: Ctx): Promise<SyncReport> {
   report.open = activeItems(ctx).length;
   checkPinned(ctx, listed, groups.map((g) => g.name));
   store.setState("last_sync", at.toISOString());
+  store.setState("rules", RULES);
   return report;
 }
 
@@ -314,31 +444,34 @@ function checkPinned(ctx: Ctx, ids: Set<string>, names: string[]): void {
 /** True when a sync is due: never synced, or `syncEveryHours` have passed. */
 export function syncDue(ctx: Ctx): boolean {
   const last = storeOf(ctx).getState("last_sync");
-  if (last === undefined) return true;
+  if (last === undefined || storeOf(ctx).getState("rules") !== RULES) return true;
   return ctx.clock.now().getTime() - new Date(last).getTime() >= settingsOf(ctx).syncEveryHours * 3_600_000;
 }
 
-// --- the daily confirmation message ------------------------------------------------------------------------------
+// --- the weekly question ------------------------------------------------------------------------------
 
 type Line = {
   code: string; groupName: string; classId: string; studentName: string; newClassId: string;
-  proposed: boolean; unmatched: boolean; auto: boolean; leaver: boolean; moved: boolean; main: boolean; teachers: boolean;
+  learner: boolean; proposed: boolean; unmatched: boolean; auto: boolean; leaver: boolean; moved: boolean; main: boolean; teachers: boolean; person: boolean; who: string;
 };
 
 function lineOf(ctx: Ctx, p: Pending): Line {
   const student = p.proposedStudentId ? ctx.pack.students.get(p.proposedStudentId) : null;
-  const group = ctx.directory.group(p.groupId);
+  const group = ctx.directory.group(groupOf(p));
   const name = student?.name ?? p.detail.studentName ?? "";
   return {
     code: codeOf(p.id), groupName: group?.name ?? p.candidateName, classId: p.classId, studentName: name, newClassId: p.detail.newClassId ?? "",
     proposed: p.kind === "student" && student !== null, unmatched: p.kind === "student" && student === null,
-    auto: p.kind === "auto", leaver: p.kind === "leaver", moved: p.kind === "moved", main: p.kind === "main", teachers: p.kind === "teachers",
+    auto: p.kind === "auto", leaver: p.kind === "leaver", moved: p.kind === "moved", main: p.kind === "main", teachers: p.kind === "teachers" && p.detail.learner === undefined, learner: p.detail.learner !== undefined, person: p.kind === "person", who: p.kind === "person" ? p.candidateName : "",
   };
 }
 
+/** Days between two such messages: what came up meanwhile waits for the next one. */
+const ASK_EVERY_DAYS = 7;
+
 /**
- * Sends the one daily message to the control room: up to `maxConfirmPerDay` items, questions before the bot's own matches.
- * The chosen ids are written down before sending, so a resend after a crash marks exactly what went out. In shadow mode the
+ * Asks the control group about everything really doubtful, all in one short message, and never again within a week. The
+ * chosen ids are written down before sending, so a resend after a crash marks exactly what went out. In shadow mode the
  * message is only a draft and nothing is marked as asked. Held (and the admin warned) without a control room.
  */
 export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already" {
@@ -346,9 +479,10 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
   const today = vnDay(ctx.clock.now());
   const saved = store.getState("batch");
   const batch = saved ? (JSON.parse(saved) as { day: string; ids: number[]; done: boolean }) : undefined;
-  if (batch?.day === today && batch.done) return "already";
+  if (batch?.done === true && Date.parse(today) - Date.parse(batch.day) < ASK_EVERY_DAYS * 86_400_000) return "already";
   let ids = batch?.day === today ? batch.ids : [];
-  if (ids.length === 0) ids = activeItems(ctx).slice(0, settingsOf(ctx).maxConfirmPerDay).map((p) => p.id);
+  const waiting = activeItems(ctx);
+  if (ids.length === 0) ids = waiting.slice(0, settingsOf(ctx).maxConfirmPerDay).map((p) => p.id);
   if (ids.length === 0) return "none";
   const control = ctx.pack.pinned().controlGroupId;
   if (control === undefined) {
@@ -356,12 +490,9 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
     return "held";
   }
   const items = ids.map((id) => store.get(id)).filter((p): p is Pending => p !== null && p.state === "open");
-  if (items.length === 0) {
-    store.setState("batch", JSON.stringify({ day: today, ids, done: true }));
-    return "none";
-  }
+  if (items.length === 0) return "none";
   store.setState("batch", JSON.stringify({ day: today, ids, done: false }));
-  const text = ctx.templates.both("registry-confirm", { count: items.length, items: items.map((p) => lineOf(ctx, p)) });
+  const text = ctx.templates.both("registry-confirm", { count: items.length, items: items.map((p) => lineOf(ctx, p)), more: Math.max(0, waiting.length - items.length) });
   ctx.send({ threadId: control, threadKind: "group", text: text.vi, textEn: text.en }, { idempotencyKey: `registry-confirm:${today}` });
   if (modeOf(ctx) === "shadow") return "sent";
   store.markAsked(items.map((p) => p.id), today);
@@ -421,6 +552,7 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
       ctx.directory.classifyGroup(p.groupId, { kind: "private", classId: p.classId, subjectId: studentId, confidence: 1, evidence: person(`xác nhận bởi ${e.senderId}`) });
       store.close(p.groupId, "confirmed", at, e.senderId);
       ctx.pack.groupClassified({ groupId: p.groupId, kind: "private", classId: p.classId });
+      settleTwins(ctx, p.groupId, e.senderId);
       replies.push({ ...info, kind: "confirmed", studentName: student?.name ?? "" });
     };
 
@@ -432,9 +564,10 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
     }
     if (p.kind === "main" || p.kind === "teachers") {
       if (YES.includes(word)) {
-        ctx.directory.classifyGroup(p.groupId, { kind: p.kind, classId: p.classId, confidence: 1, evidence: person(`xác nhận bởi ${e.senderId}`) });
+        ctx.directory.classifyGroup(p.groupId, { kind: p.kind, ...(p.classId !== "" ? { classId: p.classId } : {}), confidence: 1, evidence: person(`xác nhận bởi ${e.senderId}`) });
         store.close(p.groupId, "confirmed", at, e.senderId);
-        ctx.pack.groupClassified({ groupId: p.groupId, kind: p.kind, classId: p.classId });
+        ctx.pack.groupClassified({ groupId: p.groupId, kind: p.kind, ...(p.classId !== "" ? { classId: p.classId } : {}) });
+        settleTwins(ctx, p.groupId, e.senderId);
         return void replies.push({ ...info, kind: "classGroup" });
       }
       if (NO.includes(word)) {
@@ -452,6 +585,7 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
     if (p.kind === "leaver") {
       if (KEEP.includes(word)) {
         store.close(p.groupId, "closed", at, e.senderId);
+        if (group?.confirmed) ctx.directory.confirmGroup(p.groupId, e.senderId);
         return void replies.push({ ...info, kind: "kept", studentName: p.detail.studentName ?? "" });
       }
       if (CLOSE.includes(word)) {
@@ -464,6 +598,12 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
     if (p.kind === "moved") {
       const newClass = p.detail.newClassId ?? "";
       if (YES.includes(word)) {
+        if (p.detail.was === "main" || p.detail.was === "teachers") {
+          ctx.directory.classifyGroup(p.groupId, { kind: p.detail.was, classId: newClass, confidence: 1, evidence: person(`chuyển lớp ${p.classId} → ${newClass}, theo ${e.senderId}`) });
+          store.close(p.groupId, "confirmed", at, e.senderId);
+          ctx.pack.groupClassified({ groupId: p.groupId, kind: p.detail.was, classId: newClass });
+          return void replies.push({ ...info, kind: "movedClass", studentName: "", name: newClass });
+        }
         const rec = recognizeGroup(group?.name ?? "", s.names);
         const hit = rec.studentName ? matchStudent(rec.studentName, ctx.pack.students.list(newClass).map((r) => ({ id: r.id, name: r.name })), th) : undefined;
         const found = hit?.id !== undefined && hit.score >= s.confirm ? hit.id : undefined;
@@ -477,6 +617,7 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
       }
       if (NO.includes(word)) {
         store.setState(`moved-ignored:${p.groupId}`, groupName);
+        if (group && !group.confirmed) ctx.directory.confirmGroup(p.groupId, e.senderId);
         store.close(p.groupId, "closed", at, e.senderId);
         return void replies.push({ ...info, kind: "keptClass", studentName: p.detail.studentName ?? "" });
       }
@@ -505,7 +646,7 @@ export function answerPending(ctx: Ctx, e: IncomingEvent): Bi | undefined {
     replies.push({ ...info, kind: "unclear" });
   });
   const items = replies.map((r) => ({
-    code: r.code, groupName: r.groupName ?? "", studentName: r.studentName ?? "", classId: r.classId ?? "", name: r.name ?? "",
+    code: r.code, groupName: r.groupName ?? "", studentName: r.studentName ?? "", classId: r.classId ?? "", noClass: (r.classId ?? "") === "", name: r.name ?? "",
     ...Object.fromEntries(REPLY_KINDS.map((k) => [k, r.kind === k])),
   }));
   const rest = items.length > 0 ? ctx.templates.both("registry-answer", { items }) : { vi: "", en: "" };
@@ -589,6 +730,7 @@ export async function importRoster(ctx: Ctx, classId: string): Promise<RosterRun
   setRosterStatus(ctx, { vi: `đã đọc lớp ${classId}`, en: `class ${classId} read` });
   if (existing.length === 0) {
     ctx.pack.students.addMany(classId, rows);
+    rereadClass(ctx, classId);
     ctx.log.info({ classId, count: rows.length }, "first roster import applied");
     return { status: "first", message: ctx.templates.both("registry-roster-first", { classId, count: rows.length, duplicates: diff.duplicates }) };
   }
@@ -610,11 +752,12 @@ export function applyRosterRows(ctx: Ctx, classId: string, rows: RosterEntry[]):
   const store = storeOf(ctx);
   for (const r of diff.removed) {
     for (const g of ctx.directory.groupsOfSubject(r.id)) {
-      if (!g.confirmed || store.openFor(g.zaloId)) continue;
+      if (!g.confirmed || g.kind === "teachers" || store.openFor(g.zaloId)) continue;
       store.propose({ groupId: g.zaloId, classId, candidateName: g.name, studentId: r.id, score: 1, kind: "leaver", detail: { studentName: r.name } }, ctx.clock.now());
     }
   }
   store.setState(`roster_gen:${classId}`, String(rosterGeneration(ctx, classId) + 1));
+  rereadClass(ctx, classId);
   return done;
 }
 

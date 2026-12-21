@@ -119,8 +119,8 @@ export class Outbox {
     private readonly deps: {
       clock: Pick<Clock, "now">;
       settings: SettingsRegistry;
-      /** The feature's mode. Without it every feature counts as "auto". */
-      modeOf?: (feature: string) => OutboxMode;
+      /** The feature's mode for this message. Without it every feature counts as "auto". */
+      modeOf?: (feature: string, m: Pick<OutgoingMessage, "threadId" | "threadKind">, cleared?: string) => OutboxMode;
       /**
        * Who reads a thread (see `audienceOf`), which decides the language of a message given in both. Without it, or for a
        * thread it does not know, the family's language applies.
@@ -168,7 +168,7 @@ export class Outbox {
       .get(o.idempotencyKey, `${o.idempotencyKey}#1`) as { id: string } | undefined;
     if (existing) return { id: existing.id, duplicate: true, dropped: false };
 
-    const configured = this.deps.modeOf?.(o.feature) ?? "auto";
+    const configured = this.deps.modeOf?.(o.feature, m, o.cleared) ?? "auto";
     const mode = o.forceDraft && configured !== "off" ? "shadow" : configured;
     if (mode === "off") return { id: "", duplicate: false, dropped: true };
     const state = mode === "shadow" ? "draft" : "queued";
@@ -257,6 +257,19 @@ export class Outbox {
          WHERE thread_id = ? AND substr(idempotency_key, 1, length(?)) = ? AND state IN ('queued', 'draft')`,
       )
       .run(reason, this.deps.clock.now().toISOString(), threadId, keyPrefix, keyPrefix).changes;
+    if (changed > 0) {
+      this.notify();
+      this.notifyFinished();
+    }
+    return changed;
+  }
+
+  /** Withdraws everything these features still have waiting (they went back to drafting). Returns how many messages. */
+  cancelFeatures(features: readonly string[], reason: string): number {
+    if (features.length === 0) return 0;
+    const changed = this.db
+      .prepare(`UPDATE outbox SET state = 'cancelled', reason = ?, updated_at = ? WHERE state = 'queued' AND feature IN (${features.map(() => "?").join(", ")})`)
+      .run(reason, this.deps.clock.now().toISOString(), ...features).changes;
     if (changed > 0) {
       this.notify();
       this.notifyFinished();

@@ -14,12 +14,12 @@ export const pipelineSettingsSchema = z.object({
 export type PipelineSettings = z.infer<typeof pipelineSettingsSchema>;
 export const PIPELINE_SETTINGS_DEFAULTS: PipelineSettings = { replyKinds: ["control", "test", "dm", "teachers"], names: ["linglot"], stageTimeoutMs: 30_000 };
 
-/** The thread classes of one family: the account answers there once the family was told (`Directory.voiceOn`). */
+/** The thread classes of one family: the account answers there unless a person switched the family off (`Directory.voiceOn`). */
 export const FAMILY_REPLY_KINDS = ["private", "one_to_one"] as const;
 
 /**
  * May the account answer in this thread? The control, test and teacher groups and direct messages by `replyKinds`; a family's
- * own group only while its switch is on. Never in a class's main group or the centre-wide staff group, whatever the setting
+ * own group once the group is confirmed and unless it was switched off. Never in a class's main group or the centre-wide staff group, whatever the setting
  * says: the first is posted to, not talked in, and the second is read.
  */
 export function mayAnswerIn(cls: ThreadClass, threadId: string, s: Pick<PipelineSettings, "replyKinds">, directory: Partial<Pick<Directory, "voiceOn">>): boolean {

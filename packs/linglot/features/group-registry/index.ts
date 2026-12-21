@@ -26,8 +26,8 @@ export const groupRegistry = defineFeature({
   version: "1.0.0",
   title: { vi: "Sổ nhóm Zalo", en: "Group registry" },
   description: {
-    vi: "Nhận biết các nhóm Zalo (nhóm lớp, nhóm riêng, nhóm nội bộ) và hỏi xác nhận trong nhóm điều hành khi chưa chắc.",
-    en: "Recognises the Zalo groups (class groups, private groups, internal groups) and asks for confirmation in the control group when unsure.",
+    vi: "Nhận ra các nhóm Zalo theo tên (nhóm lớp, nhóm riêng, nhóm giáo viên), không cần ai xác nhận. Nhóm nào thật sự chưa rõ thì hỏi gộp trong một tin ở nhóm điều hành, nhiều nhất mỗi tuần một lần.",
+    en: "Recognises the Zalo groups by their names (class groups, private groups, teacher groups) without anybody confirming. What is really unclear is asked in one message in the control group, at most once a week.",
   },
   source: [],
   defaultMode: "auto",
@@ -37,8 +37,8 @@ export const groupRegistry = defineFeature({
   settings: {
     schema: registrySettingsSchema, defaults: REGISTRY_DEFAULTS,
     fields: {
-      confirmAt: { labelVi: "Giờ gửi tin hỏi xác nhận nhóm mỗi ngày", labelEn: "Time of the daily group-confirmation message", edit: "page" },
-      maxConfirmPerDay: { labelVi: "Số mục hỏi xác nhận tối đa mỗi ngày", labelEn: "Most items asked for confirmation per day", edit: "page" },
+      confirmAt: { labelVi: "Giờ gửi tin hỏi về các nhóm chưa rõ (nhiều nhất mỗi tuần một tin)", labelEn: "Time of the question about unclear groups (at most one message a week)", edit: "page" },
+      maxConfirmPerDay: { labelVi: "Số nhóm tối đa trong một tin hỏi", labelEn: "Most groups in one such question", edit: "page" },
       rosterImportAt: { labelVi: "Giờ đọc danh sách lớp mỗi ngày", labelEn: "Time the class lists are read each day", edit: "page" },
       sheets: { labelVi: "Bảng tính danh sách của từng lớp", labelEn: "Each class's list spreadsheet", edit: "readonly" },
     },

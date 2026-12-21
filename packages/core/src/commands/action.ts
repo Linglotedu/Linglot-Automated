@@ -60,6 +60,11 @@ export type ActionDef<A> = {
   /** The same in English (the outbox shows the approver's language). */
   describeEn?: (a: A, view: ActionView) => string;
   /**
+   * The question put to the person before it runs, when only the tool knows what it will do (how many groups will get
+   * messages). It is asked word for word, also when the command was typed out exactly, and it is the approval's text.
+   */
+  readBack?: (a: A, feature?: unknown) => Bi;
+  /**
    * What the approver's "sửa: …" makes of the arguments: the old approval closes and a new one opens for the result. Only
    * for an action that sends a text the approver was shown; without it "sửa: …" is answered with how to approve or refuse.
    */

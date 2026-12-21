@@ -63,7 +63,7 @@ export const registryJobs: JobDef[] = [
       const ctx = asCtx(c);
       if (modeOf(ctx) === "off") return Promise.resolve();
       const out = sendConfirmBatch(ctx);
-      ctx.log.info({ out }, "daily confirmation batch");
+      ctx.log.info({ out }, "question about unclear groups");
       return Promise.resolve();
     },
   },

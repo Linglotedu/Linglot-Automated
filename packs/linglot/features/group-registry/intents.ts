@@ -27,27 +27,31 @@ const told = (on: boolean) => (m: RegExpMatchArray, original: string) => {
  */
 export const registryIntents: RuleIntent[] = [
   {
-    action: "family.told",
+    action: "family.voice",
     feature: FEATURE_ID,
     patterns: [
       new RegExp(String.raw`${TOLD}(?:(?:phu huynh|cac gia dinh|gia dinh|cac nha)\s+)?(?:ca\s+)?lop\s+(?<cls>${CLASS})${END}`, "i"),
       new RegExp(String.raw`${TOLD}(?:phu huynh|gia dinh|cac nha|nha|bo me|me)\s+(?:(?:cua|ban|em)\s+)*(?<who>.+?)\s+lop\s+(?<cls>${CLASS})${END}`, "i"),
+      new RegExp(String.raw`^\s*nhan\s+(?:tin\s+)?lai\s+(?:cho\s+)?(?:(?:cac nha|ca)\s+)?lop\s+(?<cls>${CLASS})${END}`, "i"),
+      new RegExp(String.raw`^\s*nhan\s+(?:tin\s+)?lai\s+(?:cho\s+)?(?:nha|gia dinh|phu huynh)\s+(?<who>.+?)\s+lop\s+(?<cls>${CLASS})${END}`, "i"),
+      new RegExp(String.raw`^\s*write\s+to\s+the\s+family\s+of\s+(?<who>.+?)\s+in\s+(?:class\s+)?(?<cls>${CLASS})\s+again[\s.!]*$`, "i"),
+      new RegExp(String.raw`^\s*write\s+to\s+the\s+families\s+(?:of|in)\s+(?:class\s+)?(?<cls>${CLASS})\s+again[\s.!]*$`, "i"),
       new RegExp(String.raw`^\s*(?:the\s+)?famil(?:y|ies)\s+of\s+(?<who>.+?)\s+in\s+(?:class\s+)?(?<cls>${CLASS})\s+(?:has|have)\s+been\s+told[\s.!]*$`, "i"),
       new RegExp(String.raw`^\s*(?:all\s+)?(?:the\s+)?families\s+(?:of|in)\s+(?:class\s+)?(?<cls>${CLASS})\s+have\s+been\s+told[\s.!]*$`, "i"),
     ],
     args: told(true),
-    label: { vi: "Báo đã trao đổi với gia đình về Vinh", en: "Say a family was told about Vinh" },
-    example: { vi: "đã trao đổi với nhà Minh lớp B1.9", en: "the family of Minh in B1.9 has been told" },
-    triggers: ["da trao doi voi nha", "da trao doi voi gia dinh"],
+    label: { vi: "Ngừng nhắn hoặc nhắn lại một nhà", en: "Stop writing to a family, or write again" },
+    example: { vi: "ngừng nhắn nhà Minh lớp B1.9", en: "stop writing to the family of Minh in B1.9" },
+    triggers: ["ngung nhan nha", "nhan lai nha", "stop writing to the family of"],
     command: (a) => {
       const cls = str(a.classId);
       const who = Array.isArray(a.students) && a.students.length > 0 ? (a.students as string[]).join(", ") : undefined;
       if (a.on === false) return who ? { vi: `ngừng nhắn nhà ${who} lớp ${cls}`, en: `stop writing to the family of ${who} in ${cls}` } : { vi: `ngừng nhắn các nhà lớp ${cls}`, en: `stop writing to the families of ${cls}` };
-      return who ? { vi: `đã trao đổi với nhà ${who} lớp ${cls}`, en: `the family of ${who} in ${cls} has been told` } : { vi: `đã trao đổi với cả lớp ${cls}`, en: `all the families of ${cls} have been told` };
+      return who ? { vi: `nhắn lại nhà ${who} lớp ${cls}`, en: `write to the family of ${who} in ${cls} again` } : { vi: `nhắn lại các nhà lớp ${cls}`, en: `write to the families of ${cls} again` };
     },
   },
   {
-    action: "family.told",
+    action: "family.voice",
     feature: FEATURE_ID,
     patterns: [
       new RegExp(String.raw`^\s*(?:ngung|thoi|dung)\s+nhan\s+(?:tin\s+)?(?:cho\s+)?(?:(?:cac nha|ca)\s+)?lop\s+(?<cls>${CLASS})${END}`, "i"),
@@ -86,14 +90,18 @@ export const registryIntents: RuleIntent[] = [
     action: "registry.setGroup",
     feature: FEATURE_ID,
     patterns: [
+      new RegExp(String.raw`^\s*nhom\s+(?<name>\S.*?)\s+la\s+(?:nhom\s+)?(?:rieng\s+)?cua\s+(?:(?:ban|em|be|nha)\s+)*(?<who>\S.*?)\s+lop\s+(?<cls>${CLASS})${END}`, "i"),
+      new RegExp(String.raw`^\s*(?:the\s+)?group\s+(?<name>\S.*?)\s+is\s+(?:for|the\s+private\s+group\s+of)\s+(?<who>\S.*?)\s+in\s+(?:class\s+)?(?<cls>${CLASS})[\s.!]*$`, "i"),
       new RegExp(String.raw`^\s*nhom\s+(?<name>\S.*?)\s+la\s+nhom\s+(?<kind>giao vien|gv|chinh)\s+(?:cua\s+)?(?:lop\s+)?(?<cls>${CLASS})${END}`, "i"),
       new RegExp(String.raw`^\s*(?:the\s+)?group\s+(?<name>\S.*?)\s+is\s+the\s+(?<kind>teacher|main)\s+group\s+of\s+(?:class\s+)?(?<cls>${CLASS})[\s.!]*$`, "i"),
     ],
-    args: (m, original) => ({ name: typed(m, original, "name"), kind: ["chinh", "main"].includes(str(m.groups?.kind)) ? "main" : "teachers", classId: classOf(m), nonce: randomUUID() }),
+    args: (m, original) => ({ name: typed(m, original, "name"), kind: m.groups?.who !== undefined ? "private" : ["chinh", "main"].includes(str(m.groups?.kind)) ? "main" : "teachers", ...(m.groups?.who !== undefined ? { student: typed(m, original, "who") } : {}), classId: classOf(m), nonce: randomUUID() }),
     label: { vi: "Gắn nhóm vào lớp", en: "Say which class a group is for" },
     example: { vi: "nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9", en: "the group Cô Lan và Vinh is the teacher group of B1.9" },
     triggers: ["la nhom giao vien lop", "is the teacher group of"],
-    command: (a) => ({ vi: `nhóm ${str(a.name)} là nhóm ${a.kind === "main" ? "chính" : "giáo viên"} lớp ${str(a.classId)}`, en: `the group ${str(a.name)} is the ${a.kind === "main" ? "main" : "teacher"} group of ${str(a.classId)}` }),
+    command: (a) => a.kind === "private"
+      ? { vi: `nhóm ${str(a.name)} là của bạn ${str(a.student)} lớp ${str(a.classId)}`, en: `the group ${str(a.name)} is for ${str(a.student)} in ${str(a.classId)}` }
+      : ({ vi: `nhóm ${str(a.name)} là nhóm ${a.kind === "main" ? "chính" : "giáo viên"} lớp ${str(a.classId)}`, en: `the group ${str(a.name)} is the ${a.kind === "main" ? "main" : "teacher"} group of ${str(a.classId)}` }),
   },
   {
     action: "registry.sync",

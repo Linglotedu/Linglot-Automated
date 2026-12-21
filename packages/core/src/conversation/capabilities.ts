@@ -30,7 +30,7 @@ export function capabilitySheet(i: CapabilityInput): string {
   const block = (title: string, lines: string[]): string[] => (lines.length > 0 ? [title, ...lines] : []);
   return [
     ...block("ĐANG CHẠY THẬT:", of("auto", "confirm")),
-    ...block("MỚI CHỈ SOẠN NHÁP (chưa gửi cho ai, chờ quản lý bật trên Bảng điều khiển):", of("shadow")),
+    ...block("MỚI CHỈ SOẠN NHÁP (chưa gửi cho ai, chờ quản lý nhắn “Vinh bắt đầu đi”):", of("shadow")),
     ...block("ĐANG TẮT:", of("off")),
     ...block("KHÔNG LÀM ĐƯỢC:", CANNOT.map((x) => `- ${x}`)),
     ...block("TÌNH TRẠNG LÚC NÀY:", (i.state ?? []).map((x) => `- ${x}`)),

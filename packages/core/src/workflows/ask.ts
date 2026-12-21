@@ -474,10 +474,26 @@ export class Asks implements AskPort {
       .get(msgId) as Row | undefined;
   }
 
-  /** An approval or question is answered only in a thread it was sent to, or in a direct message to the bot. */
+  /** An approval or question is answered in a thread it was sent to, in a direct message to the bot, or by its code in the control or test group. */
   private answersHere(a: Row, e: IncomingEvent): boolean {
     if (e.threadKind === "user") return true;
-    return this.d.db.prepare("SELECT 1 FROM ask_targets WHERE ask_id = ? AND thread_id = ?").get(a.id, e.threadId) !== undefined;
+    if (this.d.db.prepare("SELECT 1 FROM ask_targets WHERE ask_id = ? AND thread_id = ?").get(a.id, e.threadId) !== undefined) return true;
+    const kind = this.d.directory.group?.(e.threadId)?.kind;
+    return kind === "control" || kind === "test";
+  }
+
+  /**
+   * Takes an open approval back without an answer: what it asked about is done another way, or somebody said to drop it.
+   * Nothing runs and nobody is told; the caller says what there is to say. False when it is no longer open.
+   */
+  withdraw(askId: string): boolean {
+    const ask = this.row(askId);
+    if (ask?.state !== "open") return false;
+    const now = this.d.clock.now().toISOString();
+    this.d.db.prepare("UPDATE asks SET state = 'rejected', answer_text = 'withdrawn', notified = 1, resolved_at = ? WHERE id = ? AND state = 'open'").run(now, askId);
+    this.cancelTimers(ask);
+    this.d.commands().releasePending(askId);
+    return true;
   }
 
   private isAllowed(a: Row, sender: string, threadId: string): boolean {

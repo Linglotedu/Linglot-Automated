@@ -1,5 +1,82 @@
-{"count": 3, "unknownCount": 1, "unknownMore": false, "unknown": ["Nhóm bạn bè"], "rosterStatus": {"vi": "đã đọc lớp B2.2", "en": "class B2.2 read"}, "items": [
-  {"code": "#G7", "groupName": "B2.2. Minh Hiền", "studentName": "Phạm Minh Hiền", "classId": "B2.2", "newClassId": "", "proposed": true, "unmatched": false, "auto": false, "leaver": false, "moved": false, "main": false, "teachers": false},
-  {"code": "#G12", "groupName": "B2.2 NHÓM CHÍNH", "studentName": "", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": false, "auto": false, "leaver": false, "moved": false, "main": true, "teachers": false},
-  {"code": "#G13", "groupName": "GV B2.2", "studentName": "", "classId": "B2.2", "newClassId": "", "proposed": false, "unmatched": false, "auto": false, "leaver": false, "moved": false, "main": false, "teachers": true}
-] }
+{
+  "count": 4,
+  "unknownCount": 1,
+  "unknownMore": false,
+  "unknown": [
+    "Nhóm bạn bè"
+  ],
+  "rosterStatus": {
+    "vi": "đã đọc lớp B2.2",
+    "en": "class B2.2 read"
+  },
+  "items": [
+    {
+      "code": "#G7",
+      "groupName": "B2.2. Minh Hiền",
+      "studentName": "Phạm Minh Hiền",
+      "classId": "B2.2",
+      "newClassId": "",
+      "proposed": true,
+      "unmatched": false,
+      "auto": false,
+      "leaver": false,
+      "moved": false,
+      "main": false,
+      "teachers": false,
+      "person": false,
+      "who": "",
+      "learner": false
+    },
+    {
+      "code": "#G12",
+      "groupName": "B2.2 NHÓM CHÍNH",
+      "studentName": "",
+      "classId": "B2.2",
+      "newClassId": "",
+      "proposed": false,
+      "unmatched": false,
+      "auto": false,
+      "leaver": false,
+      "moved": false,
+      "main": true,
+      "teachers": false,
+      "person": false,
+      "who": "",
+      "learner": false
+    },
+    {
+      "code": "#G13",
+      "groupName": "GV B2.2",
+      "studentName": "",
+      "classId": "B2.2",
+      "newClassId": "",
+      "proposed": false,
+      "unmatched": false,
+      "auto": false,
+      "leaver": false,
+      "moved": false,
+      "main": false,
+      "teachers": true,
+      "person": false,
+      "who": "",
+      "learner": false
+    },
+    {
+      "code": "#G12",
+      "groupName": "B2.2. Minh Hiền",
+      "studentName": "Phạm Minh Hiền",
+      "classId": "B2.2",
+      "newClassId": "",
+      "proposed": false,
+      "unmatched": false,
+      "auto": false,
+      "leaver": false,
+      "moved": false,
+      "main": false,
+      "teachers": false,
+      "person": true,
+      "who": "Hoa Nguyễn",
+      "learner": false
+    }
+  ]
+}

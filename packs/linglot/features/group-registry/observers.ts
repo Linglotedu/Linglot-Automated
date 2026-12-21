@@ -1,6 +1,6 @@
 import type { ChannelStatus, IncomingEvent, Observer } from "@linglot/core";
 import { onUnknownWriter } from "./groups.js";
-import { answerPending, classifyOne, modeOf, refreshMembers, storeOf, syncGroups, type Ctx } from "./engine.js";
+import { answerPending, classifyOne, modeOf, pairOneToOne, refreshMembers, storeOf, syncGroups, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
 export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", syncOnConnect: "sync-on-connect" } as const;
@@ -49,6 +49,7 @@ export const registryObservers: Observer[] = [
       if (!group) return;
       if (type === "renamed" || type === "created") {
         classifyOne(ctx, group);
+        pairOneToOne(ctx);
         return;
       }
       // member_joined / member_left: roles in private groups follow who is there now

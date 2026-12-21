@@ -8,17 +8,17 @@ import type { Directory } from "../directory/directory.js";
 export type MainClearance = "lesson-reminder" | "friday-table" | "monday-table" | `ask:${string}` | `broadcast:${string}`;
 
 /**
- * Why the outbox does not take a message: the family was not told about Vinh, the group is read only, nobody approved the
- * post, no person has confirmed what the group is, or nobody knows the group (never seen, dropped, or of no known kind).
+ * Why the outbox does not take a message: a person switched this family off, the group is read only, nobody approved the
+ * post, neither a person nor its name says what the group is, or nobody knows the group (never seen, dropped, or of no known kind).
  */
 export type Refusal = "family-off" | "read-only" | "needs-approval" | "not-confirmed" | "unknown-group";
 
 /** Each refusal in words: the reason kept in the outbox (English), and what an alert says. */
 export const REFUSAL_TEXT: Record<Refusal, { reason: string; vi: string; en: string }> = {
-  "family-off": { reason: "family not told yet", vi: "chưa báo là đã trao đổi với gia đình về Vinh", en: "nobody has said that the family was told about Vinh" },
+  "family-off": { reason: "family switched off", vi: "ban quản lý đã bảo Vinh ngừng nhắn nhà này", en: "the management told Vinh to stop writing to this family" },
   "read-only": { reason: "read-only group", vi: "nhóm chung của giáo viên, Vinh chỉ đọc", en: "the centre-wide staff group, which Vinh only reads" },
   "needs-approval": { reason: "post to a main group not approved", vi: "tin vào nhóm chính chưa được duyệt", en: "a post to a class's main group nobody approved" },
-  "not-confirmed": { reason: "group not confirmed", vi: "chưa ai xác nhận nhóm này là nhóm gì", en: "no person has confirmed what this group is" },
+  "not-confirmed": { reason: "group not confirmed", vi: "Vinh chưa chắc nhóm này là nhóm gì", en: "Vinh is not sure what this group is" },
   "unknown-group": { reason: "group unknown", vi: "nhóm không có trong danh sách nhóm của trung tâm", en: "the group is not on the centre's list" },
 };
 
@@ -27,16 +27,16 @@ export type GateDeps = {
   pinned?: () => { controlGroupId?: string; testGroupId?: string };
 };
 
-/** Groups that belong to one family: silent until its switch is on (`Directory.setVoice`). */
+/** Groups that belong to one family: written in unless a person switched it off (`Directory.setVoice`). */
 export const FAMILY_GROUP_KINDS: ReadonlySet<string> = new Set(["private", "one_to_one"]);
 
 /**
  * The centre's rules on where the account may write, for every path (features, commands, the pipeline, broadcasts). A group
  * is refused unless it is one of these:
  * - the pinned control and test groups;
- * - a class's teacher group a person confirmed;
- * - a class's main group a person confirmed, with a clearance;
- * - a private or 1-1 group a person confirmed, once its family was told (`voiceOn`).
+ * - a class's teacher group, confirmed by a person or by its plain name;
+ * - a class's main group confirmed the same way, with a clearance;
+ * - a private or 1-1 group confirmed the same way, unless a person switched that family off (`voiceOn`).
  * The centre-wide staff group is read, and a group nobody knows, or that a person took out, gets nothing. Direct messages are
  * open. Asked when a message is queued and again when it is sent, so a change in between still holds it back.
  */
