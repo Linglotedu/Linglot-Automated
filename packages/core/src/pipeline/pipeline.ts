@@ -861,18 +861,17 @@ export class Pipeline {
   /** Is a question of his open here that this person may say yes to: their own, or a colleague's they have the same right to? */
   private mayAgree(e: IncomingEvent, cls: ThreadClass): boolean {
     if (this.pending.has(`${e.threadId}\u0000${e.senderId}`)) return true;
-    if (e.threadKind !== "group" || isFamilyPlace(cls)) return false;
+    if (e.threadKind !== "group" || isFamilyPlace(cls) || !this.isManagement(e.senderId)) return false;
     const mine = this.d.commands.summaries({ kind: "person", zaloId: e.senderId, threadId: e.threadId });
     return [...this.pending].some(([k, p]) => k.startsWith(`${e.threadId}\u0000`) && p.until > this.d.clock.now().getTime() && mine.some((a) => a.id === p.action));
   }
 
   /**
-   * The command somebody else here was asked about, when this colleague says the yes and may do the same thing: one of them
-   * asks, another agrees, and nobody is asked twice. It stays the command of the one who asked. A yes counts when it is said to
+   * The command somebody else here was asked about, when one of the management says the yes: one of them asks, another agrees, and nobody is asked twice. It stays the command of the one who asked. A yes counts when it is said to
    * him, or right after his question.
    */
   private takeSeconded(e: IncomingEvent, text: string, names: string[], cls: ThreadClass, allowed: ActionSummary[]): (PendingCommand & { by: string }) | undefined {
-    if (e.threadKind !== "group" || isFamilyPlace(cls)) return undefined;
+    if (e.threadKind !== "group" || isFamilyPlace(cls) || !this.isManagement(e.senderId)) return undefined;
     const prefix = `${e.threadId}\u0000`;
     const now = this.d.clock.now().getTime();
     for (const [key, open] of [...this.pending].reverse()) {
@@ -1073,6 +1072,11 @@ export class Pipeline {
       { threadId, threadKind, text, ...(images?.length ? { images } : {}) },
       { priority: 1, idempotencyKey: key, feature: "core-pipeline", correlationId: `msg:${key.slice(key.indexOf(":") + 1)}`, ...(reader ? { reader } : {}) },
     );
+  }
+
+  /** The management of the whole centre, not of one class. */
+  private isManagement(zaloId: string): boolean {
+    return this.d.directory.rolesOf(zaloId).some((r) => (r.role === "bql" || r.role === "admin") && r.classId === undefined);
   }
 
   private isStaff(zaloId: string): boolean {

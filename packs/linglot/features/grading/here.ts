@@ -301,12 +301,15 @@ const KEEP_MARKED_MS = 12 * 3_600_000;
 
 const sendArgs = z.object({ student: z.string().min(1).max(100).optional(), classId: zSaidClass.optional(), nonce: z.string().min(1).default(() => randomUUID()) });
 
-/** The private group of the child, from the lists, else from the groups' own names (a class may have no list yet). */
-function familyGroups(ctx: Ctx, student: string, classId: string | undefined): { id: string; name: string }[] {
+/** The private group of the child, in a class this colleague works with (any class for the management), from the lists, else from the groups' own names (a class may have no list yet). */
+function familyGroups(ctx: Ctx, by: string, student: string, classId: string | undefined): { id: string; name: string }[] {
+  const roles = ctx.directory.rolesOf(by);
+  const everywhere = roles.some((x) => ["bql", "admin", "chuyen_mon"].includes(x.role) && x.classId === undefined);
+  const theirs = (cls: string | undefined): boolean => everywhere || (cls !== undefined && ctx.pack.people.isStaffOf(by, cls));
   const want = foldVi(student).split(/\s+/u).filter((w) => w !== "");
   return ctx.directory
     .activeGroups()
-    .filter((g) => g.confirmed && (g.kind === "private" || g.kind === "one_to_one") && (classId === undefined || g.classId === classId))
+    .filter((g) => g.confirmed && (g.kind === "private" || g.kind === "one_to_one") && (classId === undefined || g.classId === classId) && theirs(g.classId))
     .filter((g) => {
       const rec = recognizeGroup(g.name, { control: [], test: [], staff: [] });
       const called = [g.subjectId === undefined ? "" : (ctx.pack.students.get(g.subjectId)?.name ?? ""), rec.studentName ?? rec.learnerName ?? ""];
@@ -347,9 +350,9 @@ export const sendMarkedAction = staffTool(defineAction({
     const piece = r.kind === "person" ? lastOf(ctx).get(r.zaloId) : undefined;
     if (piece === undefined || ctx.clock.now().getTime() - piece.at > KEEP_MARKED_MS) return Promise.resolve(no({ vi: "{{Me}} không còn giữ bài nào vừa chấm cho {{you}} ạ. {{You}} gửi lại bài, {{me}} chấm rồi gửi vào nhóm luôn.", en: "I have no piece at hand that I just marked for you. Send it again; I mark it and send it to the group." }, "chưa có bài nào vừa chấm", "ảnh bài"));
     if (a.student === undefined) return Promise.resolve(no({ vi: "Bài này của bạn nào, lớp nào ạ? {{Me}} gửi vào nhóm riêng của nhà bạn ấy ngay.", en: "Whose work is this, and in which class? I will send it to that family's group at once." }, "chưa biết bài của bạn nào", "tên học viên và lớp"));
-    const groups = familyGroups(ctx, a.student, a.classId);
+    const groups = r.kind === "person" ? familyGroups(ctx, r.zaloId, a.student, a.classId) : [];
     const [group] = groups;
-    if (group === undefined) return Promise.resolve(no({ vi: `{{Me}} chưa ở trong nhóm riêng nào của nhà ${a.student} ạ. {{You}} thêm {{me}} vào nhóm đó là {{me}} gửi được ngay.`, en: `I am in no private group of ${a.student}'s family. Add me to it and I can send this at once.` }, "chưa ở trong nhóm riêng của gia đình này", "thêm Linglot vào nhóm đó"));
+    if (group === undefined) return Promise.resolve(no({ vi: `{{Me}} chưa ở trong nhóm riêng nào của nhà ${a.student} trong lớp {{you}} phụ trách ạ. {{You}} thêm {{me}} vào nhóm đó là {{me}} gửi được ngay.`, en: `I am in no private group of ${a.student}'s family. Add me to it and I can send this at once.` }, "chưa ở trong nhóm riêng của gia đình này", "thêm Linglot vào nhóm đó"));
     if (groups.length > 1) return Promise.resolve(no({ vi: `Có ${groups.length} nhóm hợp với tên ${a.student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Nhóm nào ạ?`, en: `${groups.length} groups fit the name ${a.student}: ${groups.map((g) => `“${g.name}”`).join(", ")}. Which one?` }, "nhiều nhóm hợp với tên này", "tên nhóm hoặc lớp"));
     return Promise.resolve({ ...biMessage({ vi: `Dạ {{me}} gửi bài vào nhóm “${group.name}” rồi ạ.`, en: `Sent to the group “${group.name}”.` }), images: piece.images, forFamily: { ...piece.forFamily, note: { vi: `Dạ {{me}} gửi bài vào nhóm “${group.name}” rồi ạ.`, en: `Sent to the group “${group.name}”.` }, threadId: group.id } });
   },
@@ -372,7 +375,7 @@ async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     if (a.solve) return answersText(await solutionOf(ctx, pages, ""), problems);
     const group = r.kind === "person" ? ctx.directory.group(r.threadId)?.classId : undefined;
     // Whose it is was said: it goes to that family's group at once. A name that fits no group, or several, is said and asked about.
-    const homes = a.student === undefined ? [] : familyGroups(ctx, a.student, a.classId);
+    const homes = a.student === undefined || r.kind !== "person" ? [] : familyGroups(ctx, r.zaloId, a.student, a.classId);
     if (a.student !== undefined && homes.length !== 1) problems.push(homes.length === 0 ? { vi: `{{me}} chưa ở trong nhóm riêng nào của nhà ${a.student} nên chưa gửi về được, {{you}} thêm {{me}} vào nhé`, en: `I am in no private group of ${a.student}'s family, so I could not send it there; please add me` } : { vi: `có ${homes.length} nhóm hợp với tên ${a.student}, {{you}} nói rõ lớp để {{me}} gửi về nhé`, en: `${homes.length} groups fit the name ${a.student}; tell me the class and I send it` });
     const out = await mark(ctx, pages, problems, a.classId ?? group, homes.length === 1 ? homes[0] : undefined);
     if (r.kind === "person" && out.forFamily !== undefined && out.images !== undefined) lastOf(ctx).set(r.zaloId, { images: out.images, forFamily: out.forFamily, at: ctx.clock.now().getTime() });

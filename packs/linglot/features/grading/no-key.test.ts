@@ -314,6 +314,15 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.flush();
     expect(pictures(m, AN.group)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
     expect(textsTo(t, STAFF_GROUP).at(-1)).toMatch(/7,5 điểm.*gửi vào nhóm “.*” rồi ạ/u);
+
+    // A child of that name in a class this teacher has nothing to do with: nothing goes there.
+    const { directory: d } = t.bot.services;
+    d.upsertGroup({ zaloId: "g-khoa", name: "C1.2 Khoa", memberCount: 3 });
+    d.classifyGroup("g-khoa", { kind: "private", classId: "C1.2", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.ai.reply(hears(/nha ban khoa/), calls("grading.sendMarked", { student: "Khoa" }));
+    await t.say(STAFF_GROUP, GV, "Vinh gửi bài đó cho nhà bạn Khoa nhé");
+    await t.flush();
+    expect(sentTo(t, "g-khoa")).toEqual([]);
   }, 60_000);
 
   it("turns a page lying on its side before he reads it, so that the marks stand upright on it", async () => {
