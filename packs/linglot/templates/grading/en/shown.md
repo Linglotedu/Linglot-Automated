@@ -1,1 +1,1 @@
-{{name}}'s {{kind}}{{#if hasScore}}, {{score}}{{/if}}.{{#if hasUnsure}} I am not sure about the items marked ? ({{unsure}}).{{/if}}
+{{name}}'s {{kind}}{{#if hasScore}}, {{score}}{{/if}}.{{#if hasSolved}} There is no key for page {{solved}}: I solved it myself.{{/if}}{{#if hasUnsure}} I am not sure about the items marked ? ({{unsure}}).{{/if}}

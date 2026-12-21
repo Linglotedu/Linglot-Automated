@@ -4,7 +4,15 @@ export type Tier = "fast" | "vision" | "writer";
 
 export type AiInput = { text?: string; images?: string[]; system?: string };
 
-export type AiCallOpts = { tier: Tier; feature: string; prompt: string; essential?: boolean };
+export type AiCallOpts = {
+  tier: Tier;
+  feature: string;
+  prompt: string;
+  essential?: boolean;
+  /** For a call that needs a longer answer or more time than the settings `ai.maxTokens` and `ai.timeoutMs` give (reading or solving whole pages). */
+  maxTokens?: number;
+  timeoutMs?: number;
+};
 
 /** What AI cost this Vietnam month and day (USD), from the cost ledger. */
 export type AiSpend = {

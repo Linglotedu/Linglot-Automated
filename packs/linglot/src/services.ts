@@ -20,6 +20,7 @@ import { LapseDecisions } from "./domain/lapse-decisions.js";
 import { LapseLog } from "./domain/lapses.js";
 import { NoteStore } from "./domain/notes.js";
 import { Notebook } from "../features/notebook/engine.js";
+import { SolvedKeys } from "./domain/solved-keys.js";
 import { TestCycles } from "./domain/tests.js";
 import { NoticeStore } from "./domain/notices.js";
 import { DEFAULT_HOURS, People, type WorkingHours } from "./domain/people.js";
@@ -58,6 +59,8 @@ export type LinglotServices = {
   notices: NoticeStore;
   /** Answer keys by book and page: drafted, approved once by a GV, fixed as new versions (Phase 3). */
   keys: AnswerKeyStore;
+  /** Pages the teachers said have no key, and the provisional keys Vinh solved for them. */
+  solved: SolvedKeys;
   /** The book each class works from (setting `answer-keys.books`, or the GV's answer). */
   books: ClassBooks;
   /** The bot's gradings (sent to the teachers, returned by them) and where a teacher disagreed with the bot. */
@@ -281,6 +284,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     notes: new NoteStore({ db: platform.db, clock: platform.clock, emit }),
     tests: new TestCycles({ db: platform.db, clock: platform.clock, classes, calendar, scores, students }),
     keys: new AnswerKeyStore({ db: platform.db, clock: platform.clock, emit }),
+    solved: new SolvedKeys({ db: platform.db, clock: platform.clock, emit }),
     books: new ClassBooks({ db: platform.db, clock: platform.clock, configured: () => configuredBooks(platform) }),
     gradings,
     accuracy: new GradingAccuracy({ db: platform.db, clock: platform.clock, gradings }),

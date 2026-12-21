@@ -6,6 +6,7 @@ import { resolveName } from "../../src/matching.js";
 import { AFTER_MARKED, FEATURE_ID, msgOf, reopen, type Ctx } from "./engine.js";
 import { markedData, noteSent, sendMarked } from "./flow.js";
 import { parseCorrections, type Change } from "./parse.js";
+import { learnFrom, solvedKeysOf } from "./solve.js";
 import { itemsLine, labelOf, nameOf } from "./work.js";
 
 /**
@@ -364,7 +365,7 @@ function proposeCorrections(ctx: Ctx, who: Who, text: string, namedClass: string
       });
       // "thêm vào đáp án?": an answer the GV accepts that the key does not list, so the next student gets it right.
       const ans = h.item.answer.trim();
-      if (c.verdict === "right" && h.item.verdict !== "right" && ans !== "" && h.page !== undefined && foldVi(ans) !== foldVi(h.item.key ?? "")) {
+      if (!solvedKeysOf(ctx, g).some((k) => k.page === h.page) && c.verdict === "right" && h.item.verdict !== "right" && ans !== "" && h.page !== undefined && foldVi(ans) !== foldVi(h.item.key ?? "")) {
         const where = {
           vi: `trang ${h.page}${book !== undefined ? ` sách ${book}` : ""} ${labelOf(h.item).vi}`,
           en: `page ${h.page}${book !== undefined ? ` book ${book}` : ""} ${labelOf(h.item).en}`,
@@ -406,12 +407,13 @@ function proposeCorrections(ctx: Ctx, who: Who, text: string, namedClass: string
 const TRIAL: Bi = { vi: "(Chế độ thử: chưa sửa gì.) ", en: "(Trial mode: nothing was changed.) " };
 
 /** The redrawn pages of changed work go to the class's teacher group, and passing them on is waited for again. */
-async function sendAgain(ctx: Ctx, gradingId: string, changed: Bi, offers: readonly Bi[], nonce: string): Promise<boolean> {
+async function sendAgain(ctx: Ctx, gradingId: string, changed: Bi, offers: readonly Bi[], nonce: string, learned = false): Promise<boolean> {
   const g = ctx.pack.gradings.get(gradingId);
   if (!g) return false;
   const text = ctx.templates.both("marked-again", {
     ...markedData(ctx, g),
     changed,
+    learned,
     hasOffer: offers.length > 0,
     offer: { vi: offers.map((o) => `“${o.vi}”`).join(", "), en: offers.map((o) => `“${o.en}”`).join(", ") },
   });
@@ -441,11 +443,17 @@ export async function correctRequest(ctx: Ctx, who: Who, a: { text: string; clas
   const line = (id: string, lang: "vi" | "en"): string => `${nameOf(ctx, ctx.pack.gradings.get(id)?.studentId ?? "")}: ${p.lines.get(id)?.[lang] ?? ""}`;
   const all: Bi = { vi: [...p.lines.keys()].map((id) => line(id, "vi")).join("; "), en: [...p.lines.keys()].map((id) => line(id, "en")).join("; ") };
   if (mode === "shadow") return { vi: `${TRIAL.vi}${all.vi}.`, en: `${TRIAL.en}${all.en}.` };
-  for (const { gradingId, ...op } of p.ops) ctx.pack.gradings.correct(gradingId, op, who.by);
+  const learned = new Set<string>();
+  for (const { gradingId, ...op } of p.ops) {
+    const g = ctx.pack.gradings.get(gradingId);
+    // A page with no teacher's key: the correction is about Vinh's own answers too, so the others are marked again with it.
+    if (g !== undefined && op.kind === "item" && learnFrom(ctx, g, op, who.by)) learned.add(gradingId);
+    ctx.pack.gradings.correct(gradingId, op, who.by);
+  }
   let sent = true;
   const classes = new Set<string>();
   for (const [id, changed] of p.lines) {
-    sent = (await sendAgain(ctx, id, changed, p.offers.get(id) ?? [], a.nonce)) && sent;
+    sent = (await sendAgain(ctx, id, changed, p.offers.get(id) ?? [], a.nonce, learned.has(id))) && sent;
     classes.add(ctx.pack.gradings.get(id)?.classId ?? "");
   }
   return answer(ctx, who, [...classes], all, sent);

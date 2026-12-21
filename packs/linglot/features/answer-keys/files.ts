@@ -96,7 +96,7 @@ export function onTeacherMedia(ctx: Ctx, e: IncomingEvent): void {
   if (media.length === 0 ? open === undefined || pages.length === 0 : text !== "" && !named) return;
   if (!open) {
     const bookAsked = ctx.pack.books.of(g.classId) === undefined && ctx.db.prepare("SELECT 1 FROM f_answer_keys_book_asks WHERE class_id = ? AND asked_at IS NOT NULL").get(g.classId) !== undefined;
-    if (!named && !bookAsked && askedPages(ctx, g.classId).length === 0) return;
+    if (!named && !bookAsked && askedPages(ctx, g.classId, { open: true }).length === 0) return;
     return insert(ctx, { by: e.senderId, threadId: e.threadId, classId: g.classId, asked: named, pages, media: [{ msgId: e.msgId, attachments: media }], at: e.at });
   }
   const plus = (json: string, more: unknown[]): string => JSON.stringify([...(JSON.parse(json) as unknown[]), ...more]);

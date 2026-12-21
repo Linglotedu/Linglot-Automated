@@ -1,6 +1,6 @@
 import { createCanvas } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it } from "vitest";
-import { lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
+import { foldVi, lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { ClassStore, createLinglotPack, type LinglotEvents } from "../../src/index.js";
@@ -8,6 +8,7 @@ import { TeacherTasks } from "../../src/domain/teacher-tasks.js";
 import { itemsOfPage, type Ctx } from "./engine.js";
 import { answerKeysMigrations } from "./migrations.js";
 import { answerKeysIntents } from "./intents.js";
+import { NO_KEY } from "./no-key.js";
 import { bookName, parseTypedKey } from "./parse.js";
 
 const FEATURE = "answer-keys";
@@ -126,6 +127,16 @@ describe("answer-keys: parsing", () => {
     }
     expect(bookName("B2 nhé ạ.")).toBe("B2");
     expect(bookName("Prepare 6 giúp em nhé")).toBe("Prepare 6");
+  });
+
+  it("hears that there is no key, and “chưa có” is not that", () => {
+    const yes = ["không có đáp án", "ko có key", "em tự chấm đi", "cứ chấm đi", "Dạ không có đáp án đâu em ơi, em cứ tự chấm nhé", "trang 24 không có đáp án", "không có key thì em tự giải rồi chấm đi", "no key, just mark it yourself", "there is no answer key"];
+    const not = ["chưa có đáp án", "không có đáp án thì hỏi cô Mai", "em chấm bài này", "đáp án đây em", "cứ gửi đi", "bài này không có gì khó"];
+    expect(yes.filter((x) => !NO_KEY.test(foldVi(x)))).toEqual([]);
+    expect(not.filter((x) => NO_KEY.test(foldVi(x)))).toEqual([]);
+    const t0 = performance.now();
+    for (const s of ["khong co key ".repeat(900), `em ${"cu tu ".repeat(26)}x`, `khong co dap an${" em".repeat(45)} x`]) for (const i of answerKeysIntents) for (const p of i.patterns) new RegExp(p.source, `${p.flags}d`).exec(s);
+    expect(performance.now() - t0).toBeLessThan(200);
   });
 
   it("keeps its tables additive and prefixed", () => {

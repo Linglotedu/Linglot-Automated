@@ -86,7 +86,7 @@ export type TurnInput = {
 
 export type TurnOutcome =
   /** `template`: the plain text of the tools, used because his own words did not pass the family check. */
-  | { kind: "reply"; text: string; tools: string[]; template?: boolean }
+  | { kind: "reply"; text: string; tools: string[]; template?: boolean; /** Pictures a tool made, sent with the answer (staff only). */ images?: string[] }
   /** Waits for the person's yes. `text`: his own sentence, with the exact command after it when the sentence leaves something open. */
   | { kind: "confirm"; tool: Tool; args: Record<string, unknown>; command: Bi; text?: string }
   /** A staff member's quiet request in their own class's thread: it ran, and its message goes to the thread. */
@@ -119,7 +119,7 @@ class TurnTimeoutError extends Error {
 /** A tool that ran but changed nothing (`data.ok` false), unless it wrote that down (`data.noted`). */
 const refused = (d: unknown): boolean => d !== null && typeof d === "object" && (d as { ok?: unknown }).ok === false && (d as { noted?: unknown }).noted !== true;
 
-type Result = { action: string; status: string; text: string; data?: unknown };
+type Result = { action: string; status: string; text: string; data?: unknown; images?: string[] };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"];
@@ -153,7 +153,7 @@ export function situationOf(i: TurnInput, now: Date, results: readonly Result[],
     `${NEW_MESSAGE}:\n${[i.text, i.attached ?? ""].filter((x) => x !== "").join(" ")}`,
     ...(i.images.length > 0 ? [`(Kèm ${i.images.length} ảnh để em xem.)`] : []),
     ...((i.lostPhotos ?? 0) > 0 ? [`(Có ${i.lostPhotos} ảnh em không tải về được: nói thật và nhờ gửi lại.)`] : []),
-    ...results.map((r) => `${TOOL_RESULT} ${r.action} (${r.status}):\n«${r.text}»${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`),
+    ...results.map((r) => `${TOOL_RESULT} ${r.action} (${r.status}):\n«${r.text}»${r.images !== undefined ? `\n(${r.images.length} ảnh kết quả được gửi kèm ngay câu trả lời này.)` : ""}${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`),
     ...notes.map((n) => `LƯU Ý: ${n}`),
   ].join("\n\n");
 }
@@ -172,7 +172,9 @@ export class Conversation {
 
   async turn(i: TurnInput): Promise<TurnOutcome> {
     const used: string[] = [];
-    const out = await this.loop(i, used);
+    const pictures: string[] = [];
+    const answer = await this.loop(i, used, pictures);
+    const out: TurnOutcome = answer.kind === "reply" && pictures.length > 0 && i.audience === "staff" ? { ...answer, images: pictures } : answer;
     const tool = out.kind === "confirm" || out.kind === "ran" || out.kind === "redirect" ? out.tool.info.id : used.at(-1);
     const outcome = out.kind === "failed" ? `failed:${out.why}` : out.kind === "reply" ? (used.length > 0 ? "run" : "reply") : out.kind;
     this.d.record?.({ kind: "turn", ...(tool !== undefined ? { action: tool } : {}), outcome });
@@ -180,7 +182,7 @@ export class Conversation {
     return out;
   }
 
-  private async loop(i: TurnInput, used: string[]): Promise<TurnOutcome> {
+  private async loop(i: TurnInput, used: string[], pictures: string[]): Promise<TurnOutcome> {
     const results: Result[] = [];
     const notes: string[] = i.note !== undefined ? [i.note] : [];
     let refused = false;
@@ -199,6 +201,7 @@ export class Conversation {
       if (asked.length > 0) {
         if (round >= TOOL_ROUNDS + (refused ? 1 : 0)) return this.plain(i, results, used);
         const step = await this.use(i, asked, answer.reply ?? undefined, results, used);
+        for (const p of results.flatMap((r) => r.images ?? [])) if (!pictures.includes(p)) pictures.push(p);
         if (step?.kind === "confirm" && step.text === undefined && !rephrased && round < TOOL_ROUNDS - 1) {
           // He offered it without a sentence of his own: once more, so nobody is asked with the bare command.
           rephrased = true;
@@ -292,7 +295,7 @@ export class Conversation {
       if (!changes) {
         const o = await i.run(a.action, args);
         used.push(a.action);
-        results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}) });
+        results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}) });
         continue;
       }
       // A staff request that touches only its own class's thread runs there at once, with no read-back in front of families.
@@ -342,7 +345,9 @@ export class Conversation {
   }
 
   /** One call to the model, tried twice; a missing key or a spent budget is not tried again. */
-  private async ask(i: TurnInput, results: readonly Result[], notes: readonly string[]): Promise<TurnReply> {
+  private async ask(turn: TurnInput, results: readonly Result[], notes: readonly string[]): Promise<TurnReply> {
+    // A tool looked at the pages and says what is on them: they are not sent (and paid for) again.
+    const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const input = { text: situationOf(i, this.d.clock.now(), results, notes), system: systemOf(i), ...(i.images.length > 0 ? { images: i.images } : {}) };
     const opts = { tier: i.images.length > 0 ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT };
     const once = async (): Promise<TurnReply> => {

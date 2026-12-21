@@ -133,6 +133,8 @@ Thirty minutes after a student's last photo, Vinh sends the marked pages to the 
 
 - **Correcting a mark**: reply to the picture itself, for example `câu 3 đúng, câu 5 sai`. Vinh changes it at once and sends a new picture.
 - **No key yet**: Vinh asks at once in the group. A teacher sends a photo of the key page there; Vinh reads it back as a list, and if right the teacher answers `duyệt`.
+- **There is no key**: write `không có đáp án` or `em tự chấm đi` ("no key, just mark it yourself"). Vinh solves the page himself, marks, says so, and puts a ? where he is not sure. If you send the real key later, he marks again with it.
+- **Marking one piece right away**: send a photo or PDF (up to 10 pages) and write `Vinh chấm bài này` ("Vinh, mark this"). He sends the pages marked in red back in the same chat and records no score. It works in the teacher, operations and test groups and in direct messages.
 - A level that has not passed the trial set: the marking is only a draft, and teachers receive nothing.
 
 ### The Monday table

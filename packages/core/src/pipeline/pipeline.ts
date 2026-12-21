@@ -119,6 +119,10 @@ const TIMED_OUT = Symbol("timed out");
 const FOLLOW_UP_MS = 5 * 60_000;
 /** At most this many pictures go with one answer, photos and drawn PDF pages together. */
 const MAX_IMAGES = 10;
+/** At most this many photos or files go to a tool that works on them. */
+const MAX_PIECE = 10;
+/** A tool still running after this long: the person is told once that he is on it. */
+const WAIT_LINE_MS = 15_000;
 /** How far back the earlier lines of a thread go. */
 const HISTORY_MS = 12 * 3_600_000;
 /** What he is told when a family's message went to a person: he only says so. */
@@ -546,7 +550,7 @@ export class Pipeline {
       case "reply": {
         if (!isFamily) {
           if (privately && o.voiced && out.tools.length > 0) this.speak(o, this.core("access-private", {}));
-          this.answerTo(o, to, out.text, "reply");
+          this.answerTo(o, to, out.text, "reply", undefined, out.images);
           return;
         }
         const features = out.tools.map((t) => o.allowed.find((x) => x.id === t)?.feature).filter((f): f is string => f !== undefined);
@@ -661,12 +665,21 @@ export class Pipeline {
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass)),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && o.facts.ownClass === true,
-      run: (action, args) => {
+      run: async (action, args) => {
         const t = tools.find((x) => x.info.id === action);
-        if (t?.info.readOnly !== true) recorded();
+        // Long work is delivered too, whatever the person writes meanwhile.
+        if (t?.info.readOnly !== true || t.info.waitLine !== undefined) recorded();
+        const line = family ? undefined : t?.info.waitLine;
+        const to: Target = privately ? { id: e.senderId, kind: "user" } : { id: e.threadId, kind: e.threadKind };
+        const stop = line === undefined ? undefined : this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + WAIT_LINE_MS), () => this.answerTo(o, to, this.oneLanguage(line, o), "wait"));
         // A request about the thread itself runs as asked there; anything else a colleague asks in front of families runs
         // as if asked by direct message, so its answer stays out of the group.
-        return this.d.commands.run({ action, args, requester: privately && t?.where !== "run" ? apart : o.requester, reason: `conversation, message ${e.msgId}` });
+        const attachments = family ? [] : this.memory.pieceFor(e, MAX_PIECE);
+        try {
+          return await this.d.commands.run({ action, args, requester: privately && t?.where !== "run" ? apart : o.requester, reason: `conversation, message ${e.msgId}`, ...(attachments.length > 0 ? { attachments } : {}) });
+        } finally {
+          stop?.();
+        }
       },
       fill: (text) => fillPersona(text, persona, "vi", audience, e.senderId),
     };
@@ -923,15 +936,15 @@ export class Pipeline {
   }
 
   /** An answer to this person, in the thread or by direct message. `asks`: it waits for their yes. */
-  private answerTo(o: Asked, to: Target, text: string, kind: string, asks?: boolean): void {
-    this.sendTo(to.id, to.kind, text, `${kind}:${o.e.msgId}`, { audience: "staff", zaloId: o.e.senderId });
+  private answerTo(o: Asked, to: Target, text: string, kind: string, asks?: boolean, images?: string[]): void {
+    this.sendTo(to.id, to.kind, text, `${kind}:${o.e.msgId}`, { audience: "staff", zaloId: o.e.senderId }, images);
     this.cap.note(to.id, this.d.clock.now());
     this.said(to.id, o.e.senderId, text, asks);
   }
 
-  private sendTo(threadId: string, threadKind: "user" | "group", text: string, key: string, reader?: { audience: ToneAudience; zaloId: string }): void {
+  private sendTo(threadId: string, threadKind: "user" | "group", text: string, key: string, reader?: { audience: ToneAudience; zaloId: string }, images?: string[]): void {
     this.d.outbox.enqueue(
-      { threadId, threadKind, text },
+      { threadId, threadKind, text, ...(images?.length ? { images } : {}) },
       { priority: 1, idempotencyKey: key, feature: "core-pipeline", correlationId: `msg:${key.slice(key.indexOf(":") + 1)}`, ...(reader ? { reader } : {}) },
     );
   }

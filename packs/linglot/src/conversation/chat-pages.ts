@@ -7,7 +7,8 @@ const CHAT_PAGES = 8;
 /** The drawn pages are only needed for the answer; the next PDF clears what is older than this. */
 const KEEP_MS = 24 * 3_600_000;
 
-async function clearOld(dir: string, now: Date): Promise<void> {
+/** Deletes the pictures of a folder that are older than a day. */
+export async function clearOld(dir: string, now: Date): Promise<void> {
   for (const name of await readdir(dir).catch(() => [])) {
     const path = join(dir, name);
     const s = await stat(path).catch(() => undefined);

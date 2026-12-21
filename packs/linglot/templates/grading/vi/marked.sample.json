@@ -28,5 +28,17 @@
   "hasUnknown": false,
   "unknown": 0,
   "hasLost": true,
-  "lost": 1
+  "lost": 1,
+  "hasSolved": true,
+  "solved": "24",
+  "hasLacks": true,
+  "lacks": {
+    "vi": "bài nghe của bài 4",
+    "en": "the recording of exercise 4"
+  },
+  "hasAnswers": true,
+  "answers": {
+    "vi": "bài 1: 1 B, 2 A, 3 went; bài 2: 1 ?",
+    "en": "exercise 1: 1 B, 2 A, 3 went; exercise 2: 1 ?"
+  }
 }

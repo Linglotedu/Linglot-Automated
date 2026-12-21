@@ -27,6 +27,15 @@ export const gradingObservers: Observer[] = [
     },
   },
   {
+    // A teacher corrected a key Vinh solved himself: the same.
+    id: "solved-changed",
+    on: "solved.changed",
+    handle(c, e) {
+      onKeyApproved(c as Ctx, e as LinglotEvents["solved.changed"]);
+      return Promise.resolve();
+    },
+  },
+  {
     // A reply to a page image in a teacher group or a direct message binds the command written in it to that page's student.
     // Observers run before the message's command, so the binding is there when the command runs.
     id: "page-reply",

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { cutOriginal, type Bi, type RuleIntent } from "@linglot/core";
 import { FEATURE_ID } from "./engine.js";
+import { NO_KEY, NO_KEY_ACTION, pageIn } from "./no-key.js";
 import { bookName } from "./parse.js";
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -65,6 +66,17 @@ const fixArgs = (change: "answers" | "variant" | "exclude" | "open") => (m: RegE
 });
 
 export const answerKeysIntents: RuleIntent[] = [
+  {
+    // "Không có đáp án đâu em", "em tự chấm đi": the answer to his question about a page's key.
+    action: NO_KEY_ACTION,
+    feature: FEATURE_ID,
+    patterns: [NO_KEY],
+    args: (_m, original) => ({ ...(pageIn(original) !== undefined ? { page: pageIn(original) } : {}), nonce: randomUUID() }),
+    label: { vi: "Trang không có đáp án, Vinh tự giải rồi chấm", en: "No key for a page: Vinh solves it and marks" },
+    example: { vi: "không có đáp án, em tự chấm đi", en: "no key, just mark it yourself" },
+    triggers: [],
+    command: (a) => ({ vi: `${a.page === undefined ? "" : `trang ${pageOf(a.page)} `}không có đáp án`, en: `no key${a.page === undefined ? "" : ` for page ${pageOf(a.page)}`}` }),
+  },
   {
     // "đáp án trang 24 bài 1: 1 went, 2 saw/seen" (typed), "đáp án trang 24 sách B2: bài 1: 1 went; bài 2: 1 a".
     action: "key.add",

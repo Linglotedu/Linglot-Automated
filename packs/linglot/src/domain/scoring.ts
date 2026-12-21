@@ -7,9 +7,27 @@ export type Box = { x: number; y: number; w: number; h: number };
  * One item of an answer key: the accepted answers (several when the key allows variants), or `excluded` (not counted).
  * `open`: the answers are samples ("students' own answers"): another answer right in meaning and grammar is right too.
  */
-export type KeyItem = { exercise: string; item: string; answers: string[]; points?: number; note?: string; excluded?: boolean; open?: boolean };
+export type KeyItem = {
+  exercise: string;
+  item: string;
+  answers: string[];
+  points?: number;
+  note?: string;
+  excluded?: boolean;
+  open?: boolean;
+  /** Only in a key Vinh solved himself: he is not sure of the answer, so the item is the teacher's to decide. */
+  unsure?: boolean;
+  /** Only in such a key: the teacher who corrected the item. */
+  fixedBy?: string;
+  /** What the page lacks to solve the item. */
+  lacks?: Lack;
+};
 
-export type KeyState = "draft" | "approved" | "replaced";
+/** What a page may lack: the reading text, the recording, a picture, the question itself. */
+export type Lack = "text" | "recording" | "picture" | "question";
+
+/** `solved`: a provisional key Vinh made himself (`solved-keys.ts`), never one a teacher approved. */
+export type KeyState = "draft" | "approved" | "replaced" | "solved";
 
 /** The key of one book page, one version of it (feature design §5.1: stored by book + page + exercise). */
 export type AnswerKey = {
@@ -149,7 +167,7 @@ const labelKey = (exercise: string, item: string): string => `${normalizeLabel(e
 
 /**
  * Grades one page's answers against its key, in code (a model never scores). Each key item gets one verdict: excluded in
- * the key → `excluded`; not read at all, or read with confidence below `unsureBelow` → `unsure` (never wrong); a blank
+ * the key → `excluded`; an answer to an item Vinh could not solve surely → `unsure`; not read at all, or read with confidence below `unsureBelow` → `unsure` (never wrong); a blank
  * read with confidence → `wrong`; else right or wrong by `matchesKey`. Answers for items not in the key are ignored. An
  * open item whose answer is none of the samples takes the verdict `judge` gives (a model's reading of meaning and grammar,
  * made beforehand), `unsure` without one; the score is counted here either way.
@@ -177,6 +195,7 @@ export function scoreItems(
     const match = a !== undefined && matchesKey(a.answer, ki.answers, o);
     if (ki.excluded === true) g.verdict = "excluded";
     else if (a === undefined) g.verdict = "unsure";
+    else if (ki.unsure === true && normalizeAnswer(a.answer) !== "") g.verdict = "unsure";
     else if (a.confidence < unsureBelow) {
       g.verdict = "unsure";
       g.unclear = true;

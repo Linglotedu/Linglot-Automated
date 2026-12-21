@@ -3,6 +3,7 @@ import type { LinglotEvents } from "../../src/domain/events.js";
 import { closeAsks, onAssigned, onMainMessage, onMissing, onReport } from "./ask.js";
 import { onMessage, type Ctx } from "./engine.js";
 import { onTeacherMedia } from "./files.js";
+import { noteNoKey } from "./no-key.js";
 
 export const answerKeysObservers: Observer[] = [
   {
@@ -16,12 +17,13 @@ export const answerKeysObservers: Observer[] = [
     },
   },
   {
-    // In a teacher group that was asked for a key, a photo or file is read as the key without any command.
+    // In a teacher group that was asked for a key, a photo or file is read as the key without any command, and "không có đáp án" is heard.
     id: "key-in-group",
     on: "message.received",
     filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "group" && e.fromSelf !== true,
     handle(c, e: IncomingEvent) {
       onTeacherMedia(c as Ctx, e);
+      noteNoKey(c as Ctx, e);
       return Promise.resolve();
     },
   },

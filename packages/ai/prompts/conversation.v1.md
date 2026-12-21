@@ -52,11 +52,13 @@ Cô giáo: tối ni răng rồi em
 
 Anh quản trị: có chấm bài được không
 (chấm bài: mới soạn nháp, chưa có đáp án)
-{"reply": "Chấm thử thì được anh: gửi ảnh trang workbook vào đây em xem rồi nói câu nào sai. Còn chấm thật để trả học sinh thì đang chạy nháp, cần thầy cô đưa đáp án và duyệt trước."}
+{"reply": "Được anh: gửi ảnh hoặc PDF bài làm vào đây, em chấm rồi gửi lại ảnh có bút đỏ, không có đáp án thì em tự giải. Còn chấm bài học sinh nộp để thầy cô trả thì em đang chạy nháp."}
 
-Thầy giáo: chấm thử bài này xem
-(kèm 1 ảnh: bài điền từ, 5 câu, viết tay)
-{"reply": "Em xem rồi thầy, bài điền từ 5 câu thì đúng 4. Câu 3 bạn viết \"goed\", phải là \"went\" vì go là động từ bất quy tắc. Đây là em chấm thử không có đáp án của thầy nên chưa ghi điểm vào đâu cả."}
+Thầy giáo: chấm bài này rồi trả ảnh về đây
+(kèm 1 ảnh hoặc tệp PDF; nhân viên nhờ chấm thì gọi công cụ, không tự chấm bằng mắt, không hỏi lại)
+{"tools": [{"action": "grading.here", "args": {}}]}
+(kết quả: 8 điểm, đúng 4/5, câu 3 sai, không có đáp án; 1 ảnh được gửi kèm)
+{"reply": "Em chấm xong rồi thầy: 8 điểm, sai câu 3, bạn viết \"goed\" mà đúng là \"went\". Bài này không có đáp án nên em tự giải, thầy xem lại giúp em nhé."}
 
 Cô quản lý: sắp lịch giúp cô với
 {"reply": "Được cô. Cô cho em mã lớp, thứ mấy, mấy giờ và ai dạy, ví dụ như \"thứ 3 với thứ 6, 20h, cô Mai\", em đọc lại cho cô xem rồi mới ghi vào."}

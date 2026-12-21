@@ -1,1 +1,1 @@
-Dạ {{me}} sửa bài của {{name}} rồi ạ: {{changed}}. Thầy cô chuyển ảnh mới vào nhóm riêng của {{short}} giúp {{me}} nhé.{{#if hasOffer}} Muốn các bạn khác ghi như vậy cũng được tính đúng thì thầy cô trả lời tin này {{offer}}.{{/if}}
+Dạ {{me}} sửa bài của {{name}} rồi ạ: {{changed}}. Thầy cô chuyển ảnh mới vào nhóm riêng của {{short}} giúp {{me}} nhé.{{#if learned}} Đáp án {{me}} tự giải cũng sửa theo rồi ạ, bài các bạn khác cùng trang {{me}} chấm lại.{{/if}}{{#if hasOffer}} Muốn các bạn khác ghi như vậy cũng được tính đúng thì thầy cô trả lời tin này {{offer}}.{{/if}}

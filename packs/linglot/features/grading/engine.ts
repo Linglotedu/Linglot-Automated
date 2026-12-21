@@ -5,12 +5,13 @@ import { MEDIA_KEEP_DAYS, MediaError, PERSONA_DEFAULTS, PERSONA_SCOPE, vnParts, 
 import type { LinglotEvents } from "../../src/domain/events.js";
 import type { GradedPage, Grading } from "../../src/domain/gradings.js";
 import { annotate } from "../../src/grading/annotate.js";
-import { formatScore, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
+import { formatScore, normalizeLabel, scoreItems, scoreOf, type AnswerKey, type KeyItem, type Box, type ExtractedAnswer, type Graded } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
 import { isPage, pagesOf, samePage, type Page, type PageError } from "../../src/media/pages.js";
 import type { SetPage } from "../../src/grading/work-set.js";
 import type { LinglotServices } from "../../src/services.js";
 import { commentFactsOf, gvTitleOf, writeComment } from "./comment.js";
+import { solvePictures } from "./solve.js";
 import { judged, judgeNew, type OpenAnswer } from "./judge.js";
 import { tellLatePhoto, tellUnread } from "./flow.js";
 import { askPhoto, askUnclear, moveQuestion, saidOf, type Said } from "./questions.js";
@@ -38,6 +39,10 @@ export const msgOf = (err: unknown): string => (err instanceof Error ? err.messa
 /** Roles that make a person staff wherever they write. */
 export const STAFF_ROLES: ReadonlySet<string> = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
 export const settingsOf = (ctx: Ctx, classId: string): GradingSettings => ctx.settings.get<GradingSettings>(classId);
+/** The key a page is marked with: the teachers', else the one Vinh solved after they said there is none. */
+export const keyOf = (ctx: Ctx, bookId: string, page: number): AnswerKey | undefined => ctx.pack.keys.forPage(bookId, page) ?? ctx.pack.solved.forPage(bookId, page);
+/** No teacher's key, and the teachers said there is none: Vinh solves the page himself. */
+const solvesHimself = (ctx: Ctx, bookId: string, page: number): boolean => ctx.pack.keys.forPage(bookId, page) === undefined && ctx.pack.solved.noneSaid(bookId, page);
 const nowIso = (ctx: Ctx): string => ctx.clock.now().toISOString();
 
 // --- what the vision tier reads ---------------------------------------------------------------------------------------------
@@ -162,8 +167,8 @@ export function onRecorded(ctx: Ctx, e: LinglotEvents["submission.recorded"]): v
     .run(e.id, e.studentId, e.classId, at, at);
 }
 
-/** `key.approved`: work on that book page not returned yet is graded again with the new key at the next tick (from the stored readings). */
-export function onKeyApproved(ctx: Ctx, e: LinglotEvents["key.approved"]): void {
+/** `key.approved`, `solved.changed`: work on that book page not returned yet is graded again with the new key at the next tick (from the stored readings). */
+export function onKeyApproved(ctx: Ctx, e: LinglotEvents["solved.changed"]): void {
   if (modeOf(ctx) === "off") return;
   ctx.db.prepare("INSERT OR IGNORE INTO f_grading_key_changes (key_id, book_id, page, at) VALUES (?, ?, ?, ?)").run(e.keyId, e.bookId, e.page, nowIso(ctx));
 }
@@ -232,7 +237,7 @@ type Plan =
   | { go: false; state: "skipped"; reason: string };
 
 /**
- * Which book pages the work may be, each with an approved key. Workbook: the pages set for this very work (`setFor`), every one
+ * Which book pages the work may be, each with an approved key or said by the teachers to have none (Vinh solves it then). Workbook: the pages set for this very work (`setFor`), every one
  * with a key (else it waits for them, and the teachers are asked through `key.missing`); when that is not sure, every page of the
  * class's book that has a key. Supplementary work is graded only when its title names pages that all have a key.
  */
@@ -241,12 +246,12 @@ function planOf(ctx: Ctx, sub: Submission, kind: "workbook" | "supplementary", s
   if (bookId === undefined) return kind === "workbook" ? { go: false, state: "waiting", reason: "key", detail: { pages: [] } } : { go: false, state: "skipped", reason: "no-key" };
   const pages = set.pages.map((s) => s.page);
   if (set.sure && pages.length > 0) {
-    const missing = pages.filter((p) => ctx.pack.keys.forPage(bookId, p) === undefined);
+    const missing = pages.filter((p) => keyOf(ctx, bookId, p) === undefined && !solvesHimself(ctx, bookId, p));
     if (missing.length === 0) return { go: true, bookId, options: pages };
     return kind === "workbook" ? { go: false, state: "waiting", reason: "key", detail: { bookId, pages: missing } } : { go: false, state: "skipped", reason: "no-key" };
   }
   if (kind === "supplementary") return { go: false, state: "skipped", reason: "no-key" };
-  const options = ctx.pack.keys.approvedPages(bookId);
+  const options = [...new Set([...ctx.pack.keys.approvedPages(bookId), ...ctx.pack.solved.nonePages(bookId)])].sort((a, b) => a - b);
   return options.length > 0 ? { go: true, bookId, options } : { go: false, state: "waiting", reason: "key", detail: { bookId, pages } };
 }
 
@@ -351,7 +356,7 @@ async function makePages(ctx: Ctx, sub: Submission, set: GradingSettings): Promi
 /** The page's reading by the vision tier, or why there is none. Never `essential`: grading waits for the budget instead. */
 async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[]): Promise<"ok" | "budget" | "failed"> {
   if (!budgetLeft(ctx)) return "budget";
-  const system = extractSystem(options.map((p) => ({ page: p, key: ctx.pack.keys.forPage(bookId, p) })));
+  const system = extractSystem(options.map((p) => ({ page: p, key: keyOf(ctx, bookId, p) })));
   let read: AnswersPage;
   try {
     read = await ctx.ai.extract(answersPageSchema, { images: [row.path ?? ""], system }, { tier: "vision", feature: FEATURE_ID, prompt: EXTRACT_PROMPT });
@@ -362,6 +367,33 @@ async function readPage(ctx: Ctx, row: PageRow, bookId: string, options: number[
   }
   const page = read.page !== null && read.page !== undefined && options.includes(read.page) ? read.page : null;
   ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = ?, read_page = ? WHERE submission_id = ? AND idx = ?").run(JSON.stringify(read), page, row.submission_id, row.idx);
+  return "ok";
+}
+
+/**
+ * Solves book pages the teachers have no key of, from the student's photos of them, and keeps the answers as Vinh's own provisional
+ * keys. One call for all the photos; a page already solved from a whole photo is not solved again.
+ */
+async function solvePages(ctx: Ctx, rows: readonly PageRow[], bookId: string, pages: readonly number[]): Promise<"ok" | "budget"> {
+  const todo = pages.filter((p) => solvesHimself(ctx, bookId, p) && ctx.pack.solved.forPage(bookId, p)?.cut !== false);
+  const photos = rows.filter((r) => isGood(r) && r.duplicate_of === null).slice(0, 10);
+  if (todo.length === 0 || photos.length === 0) return "ok";
+  if (!budgetLeft(ctx)) return "budget";
+  try {
+    const got = await solvePictures(ctx, photos.map((r) => r.path ?? ""), ` Các trang sách có thể là / the book pages these may be: ${todo.join(", ")}.`);
+    for (const page of todo) {
+      const parts = got.filter((g) => g.page === page && g.items.length > 0);
+      const items = new Map<string, KeyItem>();
+      for (const i of parts.flatMap((g) => g.items)) {
+        const had = items.get(labelKey(i));
+        if (had === undefined || (had.unsure === true && i.unsure !== true)) items.set(labelKey(i), i);
+      }
+      if (items.size > 0) ctx.pack.solved.save(bookId, page, [...items.values()], parts.length === 1 && parts[0]?.cut === true);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === "AiBudgetError") return "budget";
+    throw err;
+  }
   return "ok";
 }
 
@@ -380,7 +412,7 @@ function readPages(ctx: Ctx, rows: PageRow[], bookId: string, said: readonly Sai
       continue;
     }
     const answers = answersOf(answersPageSchema.parse(JSON.parse(r.extraction_json)));
-    const key = r.read_page === null ? undefined : ctx.pack.keys.forPage(bookId, r.read_page);
+    const key = r.read_page === null ? undefined : keyOf(ctx, bookId, r.read_page);
     if (key === undefined) out.unknown.push({ row: r, answers });
     else {
       out.keyed.push({
@@ -637,6 +669,8 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
   }
   const set = settingsOf(ctx, sub.classId);
   let rows = pageRows(ctx, sub.id);
+  const sure = pagesSet.sure && pagesSet.pages.length > 0;
+  const printedBefore = rows.filter((r) => printedPages([r]).some((p) => solvesHimself(ctx, plan.bookId, p)));
   // A page read before its key came is read again now that its exercises are known.
   for (const r of rows) {
     if (r.read_page === null && printedPages([r]).some((p) => plan.options.includes(p))) ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL WHERE submission_id = ? AND idx = ?").run(sub.id, r.idx);
@@ -650,18 +684,32 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
     }
     rows = await makePages(ctx, sub, set);
     if (rows.length === 0) return setState(ctx, sub.id, "skipped", { reason: "no-pages" });
-    for (const r of unread(rows)) {
-      const got = await readPage(ctx, r, plan.bookId, plan.options);
-      if (got === "budget") {
-        setState(ctx, sub.id, "waiting", { reason: "budget" });
-        return alertBudget(ctx);
+    const noBudget = (): void => {
+      setState(ctx, sub.id, "waiting", { reason: "budget" });
+      alertBudget(ctx);
+    };
+    // Pages without a key are solved first, so that the answers are read against their exercises.
+    const first = sure ? await solvePages(ctx, unread(rows), plan.bookId, plan.options) : await solvePages(ctx, printedBefore, plan.bookId, printedPages(printedBefore));
+    if (first === "budget") return noBudget();
+    for (let again = false; ; again = true) {
+      for (const r of unread(rows)) {
+        const got = await readPage(ctx, r, plan.bookId, plan.options);
+        if (got === "budget") return noBudget();
+        if (got === "failed") throw new Error(`page ${r.idx} of submission ${sub.id} was not read`);
       }
-      if (got === "failed") throw new Error(`page ${r.idx} of submission ${sub.id} was not read`);
+      rows = pageRows(ctx, sub.id);
+      // Which page it is came out only now: it is solved, then read once more against its exercises.
+      const late = again || sure ? [] : rows.filter((r) => r.read_page !== null && keyOf(ctx, plan.bookId, r.read_page) === undefined);
+      if (late.length === 0) break;
+      if ((await solvePages(ctx, late, plan.bookId, [...new Set(late.map((r) => r.read_page as number))])) === "budget") return noBudget();
+      for (const r of late) {
+        if (keyOf(ctx, plan.bookId, r.read_page as number) !== undefined) ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL WHERE submission_id = ? AND idx = ?").run(sub.id, r.idx);
+      }
+      rows = pageRows(ctx, sub.id);
     }
-    rows = pageRows(ctx, sub.id);
   }
-  if (kind === "workbook" && !(pagesSet.sure && pagesSet.pages.length > 0)) {
-    const missing = printedPages(rows).filter((p) => ctx.pack.keys.forPage(plan.bookId, p) === undefined);
+  if (kind === "workbook" && !sure) {
+    const missing = printedPages(rows).filter((p) => keyOf(ctx, plan.bookId, p) === undefined && !ctx.pack.solved.noneSaid(plan.bookId, p));
     if (missing.length > 0) return waitForKeys(ctx, row, { bookId: plan.bookId, pages: missing });
   }
   const fresh = rows.some((r) => isGood(r) && r.duplicate_of === null && !unreadableRead(r));
@@ -709,6 +757,16 @@ async function rescoreChanged(ctx: Ctx): Promise<void> {
       if ((g?.state !== "draft" && g?.state !== "sent") || ctx.pack.books.of(g.classId) !== c.book_id) continue;
       const sub = ctx.pack.submissions.get(id);
       if (touched(g) || !sub) continue;
+      // The first real key of a page Vinh had solved himself may name items he did not have: the photo is read again against it.
+      const key = ctx.pack.keys.forPage(c.book_id, c.page);
+      if (key !== undefined && g.keyVersions.some((v) => ctx.pack.solved.get(v) !== undefined)) {
+        const read = new Set(pageRows(ctx, id).flatMap((r) => (r.read_page !== c.page || r.extraction_json === null ? [] : answersOf(answersPageSchema.parse(JSON.parse(r.extraction_json))).map(labelKey))));
+        if (key.items.some((i) => !read.has(labelKey(i)))) {
+          ctx.db.prepare("UPDATE f_grading_pages SET extraction_json = NULL, read_page = NULL WHERE submission_id = ? AND read_page = ?").run(id, c.page);
+          reopen(ctx, id, { byTeacher: true });
+          continue;
+        }
+      }
       const built = build(ctx, pageRows(ctx, id), c.book_id, settingsOf(ctx, g.classId), { set: setFor(ctx, sub, assignmentOf(ctx, sub)).pages, said: saidOf(ctx, id) });
       if (built.pages.length === 0 || sameVersions(built.versions, g.keyVersions) || (g.state === "sent" && marksOf(built.pages) === marksOf(g.pages))) continue;
       const next = await draft(ctx, sub, built);
@@ -788,6 +846,7 @@ export async function sweepPages(ctx: Ctx): Promise<number> {
       }
     }
   }
+  ctx.db.prepare("DELETE FROM f_grading_solved WHERE at < ?").run(cutoff);
   for (const r of old) {
     try {
       await rm(r.path, { force: true });

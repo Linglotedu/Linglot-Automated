@@ -224,4 +224,16 @@ CREATE TABLE f_grading_reminded (
 );
 `,
   },
+  {
+    owner: "grading",
+    id: "006_here",
+    sql: `
+-- What Vinh solved of a piece a colleague showed him in a chat, by the hashes of its pictures: the same piece is not solved twice. Kept a month.
+CREATE TABLE f_grading_solved (
+  piece       TEXT PRIMARY KEY,
+  result_json TEXT NOT NULL,
+  at          TEXT NOT NULL
+);
+`,
+  },
 ];

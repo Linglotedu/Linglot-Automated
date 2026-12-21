@@ -50,29 +50,32 @@ export function onMissing(ctx: Ctx, e: LinglotEvents["key.missing"]): void {
     return;
   }
   if (e.page === undefined || !Number.isInteger(e.page) || e.page <= 0) return;
-  if (ctx.pack.keys.forPage(e.bookId, e.page)) return;
+  if (settled(ctx, e.bookId, e.page)) return;
   ctx.db.prepare("INSERT OR IGNORE INTO f_answer_keys_missing (book_id, page, class_id, first_at) VALUES (?, ?, ?, ?)").run(e.bookId, e.page, e.classId, at);
 }
 
 type MissingRow = { book_id: string; page: number; class_id: string };
 
-/** The pages this class's teachers were asked for and that still have no key. */
-export function askedPages(ctx: Ctx, classId: string): number[] {
+/** Nothing is asked about the page any more: its key is there, or the teachers said there is none. */
+const settled = (ctx: Ctx, bookId: string, page: number): boolean => ctx.pack.keys.forPage(bookId, page) !== undefined || ctx.pack.solved.noneSaid(bookId, page);
+
+/** The pages this class's teachers were asked for and that still have no key; `open`: only those they have not answered about. */
+export function askedPages(ctx: Ctx, classId: string, o: { open?: boolean } = {}): number[] {
   const rows = ctx.db.prepare("SELECT book_id, page, class_id FROM f_answer_keys_missing WHERE class_id = ? AND asked_at IS NOT NULL ORDER BY page").all(classId) as MissingRow[];
-  return rows.filter((r) => ctx.pack.keys.forPage(r.book_id, r.page) === undefined).map((r) => r.page);
+  return rows.filter((r) => (o.open === true ? !settled(ctx, r.book_id, r.page) : ctx.pack.keys.forPage(r.book_id, r.page) === undefined)).map((r) => r.page);
 }
 
 // --- asking --------------------------------------------------------------------------------------------------------------------
 
 const TASK = `${FEATURE_ID}:ask:`;
 
-/** The requests whose keys (and book) are all there are done: no more reminders. */
+/** The requests whose keys (and book) are all there, or that were answered with "there is none", are done: no more reminders. */
 export function closeAsks(ctx: Ctx): void {
   for (const t of ctx.pack.teacherTasks.openTasks()) {
     if (!t.key.startsWith(TASK)) continue;
     const pages = ctx.db.prepare("SELECT book_id, page, class_id FROM f_answer_keys_missing WHERE asked_to = ?").all(t.key) as MissingRow[];
     const books = ctx.db.prepare("SELECT class_id FROM f_answer_keys_book_asks WHERE asked_to = ?").all(t.key) as { class_id: string }[];
-    if (pages.every((p) => ctx.pack.keys.forPage(p.book_id, p.page) !== undefined) && books.every((b) => ctx.pack.books.of(b.class_id) !== undefined)) ctx.pack.teacherTasks.done(t.key);
+    if (pages.every((p) => settled(ctx, p.book_id, p.page)) && books.every((b) => ctx.pack.books.of(b.class_id) !== undefined)) ctx.pack.teacherTasks.done(t.key);
   }
 }
 
@@ -95,7 +98,7 @@ export function askMissing(ctx: Ctx): void {
     return s;
   };
   for (const r of ctx.db.prepare("SELECT book_id, page, class_id FROM f_answer_keys_missing WHERE asked_at IS NULL ORDER BY class_id, book_id, page").all() as MissingRow[]) {
-    if (ctx.pack.keys.forPage(r.book_id, r.page)) pageAsked.run(at, "key-came", r.book_id, r.page);
+    if (settled(ctx, r.book_id, r.page)) pageAsked.run(at, "key-came", r.book_id, r.page);
     else slot(r.class_id).pages.push(r);
   }
   for (const r of ctx.db.prepare("SELECT class_id FROM f_answer_keys_book_asks WHERE asked_at IS NULL ORDER BY class_id").all() as { class_id: string }[]) {

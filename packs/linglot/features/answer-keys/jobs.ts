@@ -1,5 +1,6 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
 import { askMissing } from "./ask.js";
+import { answerNoKey } from "./no-key.js";
 import type { Ctx } from "./engine.js";
 import { filesTick } from "./files.js";
 
@@ -10,9 +11,9 @@ export const answerKeysJobs: JobDef[] = [
     id: "ask",
     schedule: () => ({ cron: "* * * * *" }),
     catchUpMinutes: 2,
-    run(c: FeatureCtx<unknown>) {
+    async run(c: FeatureCtx<unknown>) {
+      await answerNoKey(c as Ctx);
       askMissing(c as Ctx);
-      return Promise.resolve();
     },
   },
   {
