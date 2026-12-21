@@ -188,7 +188,8 @@ function isTyped(i: TurnInput, action: string, args: Record<string, unknown>): b
 
 const errorKind = (err: unknown): Extract<TurnOutcome, { kind: "failed" }>["why"] => {
   const name = err instanceof Error ? err.name : "";
-  return name === "AiUnavailableError" ? "unavailable" : name === "AiBudgetError" ? "budget" : "failed";
+  // A provider was asked and gave an error: that is a fault, not something switched off.
+  return name === "AiUnavailableError" ? ((err as { called?: boolean }).called === true ? "failed" : "unavailable") : name === "AiBudgetError" ? "budget" : "failed";
 };
 
 export class Conversation {
@@ -410,13 +411,13 @@ export class Conversation {
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const input = { text: situationOf(i, this.d.clock.now(), results, notes), system: systemOf(i), ...(i.images.length > 0 ? { images: i.images } : {}) };
     const opts = { tier: i.images.length > 0 || (i.audience === "staff" && (this.d.strong?.() ?? true)) ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT };
-    const once = async (): Promise<TurnReply> => {
+    const once = async (tier: "vision" | "writer"): Promise<TurnReply> => {
       let cancel: (() => void) | undefined;
       const ms = this.d.timeoutMs();
       const timeout = new Promise<never>((_, reject) => {
         cancel = this.d.clock.setTimer(new Date(this.d.clock.now().getTime() + ms), () => reject(new TurnTimeoutError(ms)));
       });
-      const call = this.d.ai.extract(turnReplySchema, input, opts);
+      const call = this.d.ai.extract(turnReplySchema, input, { ...opts, tier });
       call.catch(() => undefined); // a late failure after the timeout is not unhandled
       try {
         return await Promise.race([call, timeout]);
@@ -425,10 +426,11 @@ export class Conversation {
       }
     };
     try {
-      return await once();
+      return await once(opts.tier);
     } catch (err) {
       if (errorKind(err) !== "failed") throw err;
-      return await once();
+      // The stronger model is not answering: a plainer answer is better than none. Pictures need it.
+      return await once(i.images.length > 0 ? "vision" : "writer");
     }
   }
 }

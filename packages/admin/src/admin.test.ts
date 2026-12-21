@@ -1129,6 +1129,18 @@ describe("after a restart and other edge cases", () => {
     expect(r.body).toContain("nhóm lớp chính, lớp A1");
   });
 
+  it("shows red when the AI account is refused, and green again after an answer", async () => {
+    await login();
+    await deps.secrets.set("AI_GEMINI_KEY", "test-key");
+    const call = (ok: number, error: string | null) => tb.bot.services.db.prepare("INSERT INTO ai_calls (at, feature, tier, provider, model, prompt_id, prompt_version, input_tokens, output_tokens, cost_usd, ok, error) VALUES ('2026-12-21T09:00:00Z', 'x', 'writer', 'p', 'm', 'q', 1, 0, 0, 0, ?, ?)").run(ok, error);
+    call(0, "gemini: HTTP 503");
+    expect((await get("/")).body).toContain("AI: đã có khoá");
+    call(0, "gemini: HTTP 402");
+    expect((await get("/")).body).toContain("AI: đang bị từ chối hoặc lỗi");
+    call(1, null);
+    expect((await get("/")).body).toContain("AI: đã có khoá");
+  });
+
   it("shows whether the Google key works and the address to share a file with, never the key", async () => {
     await login();
     expect((await get("/")).body).toContain("Google: chưa có khoá");

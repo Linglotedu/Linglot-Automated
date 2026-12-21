@@ -177,6 +177,16 @@ describe("fallback and provider selection", () => {
     await expect(gateway().write({ text: "x" }, OPTS)).rejects.toThrow(/Every AI provider failed[\s\S]*down/);
   });
 
+  it("tells a person once a day when the account is refused, not when a server is only busy", async () => {
+    useProviders([P("unpaid")]);
+    routes.unpaid = () => json({}, 503);
+    await expect(gateway().write({ text: "x" }, OPTS)).rejects.toThrow(/503/);
+    expect(alerts).toEqual([]);
+    routes.unpaid = () => json({}, 402);
+    for (let n = 0; n < 2; n++) await expect(gateway().write({ text: "x" }, OPTS)).rejects.toMatchObject({ name: "AiUnavailableError", called: true });
+    expect(alerts).toMatchObject([{ level: "critical", key: "ai-refused", titleVi: "Tài khoản AI cần thanh toán" }]);
+  });
+
   it("error messages never carry the reply body", async () => {
     routes.limit = () => json({ error: { message: "Incorrect API key provided: sk-abc123" } }, 401);
     useProviders([P("limit")]);

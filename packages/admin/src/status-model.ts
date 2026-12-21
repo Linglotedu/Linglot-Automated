@@ -26,6 +26,18 @@ export async function hasAiKey(ctx: PageCtx): Promise<boolean> {
   return false;
 }
 
+/** Why the AI does not answer now: the account is refused, or the last three calls all failed. Provider and status only. */
+function lastAiError(ctx: PageCtx): string | undefined {
+  try {
+    const rows = ctx.deps.bot.services.db.prepare("SELECT ok, error FROM ai_calls ORDER BY id DESC LIMIT 3").all() as { ok: number; error: string | null }[];
+    const last = rows[0];
+    if (last === undefined || last.ok === 1) return undefined;
+    return /HTTP 40[123]\b/u.test(last.error ?? "") || (rows.length === 3 && rows.every((r) => r.ok === 0)) ? (last.error ?? "?") : undefined;
+  } catch {
+    return undefined; // no AI table on this install
+  }
+}
+
 export function backupFiles(dataDir: string): { name: string; bytes: number; at: Date }[] {
   const dir = join(dataDir, "backups");
   if (!existsSync(dir)) return [];
@@ -100,7 +112,9 @@ export async function statusLights(ctx: PageCtx): Promise<Light[]> {
     lights.push({ id: "zalo", level: "bad", title: LIGHTS.zaloDown, detail: channelReason(s.channel.reason, s.channel.retryAt), fix: LIGHTS.zaloDownFix, fixPath: "/zalo" });
   }
 
-  if (await hasAiKey(ctx)) lights.push({ id: "ai", level: "ok", title: LIGHTS.aiOk, detail: LIGHTS.aiOkDetail });
+  const aiError = lastAiError(ctx);
+  if ((await hasAiKey(ctx)) && aiError !== undefined) lights.push({ id: "ai", level: "bad", title: LIGHTS.aiFailing, detail: LIGHTS.aiFailingDetail(aiError), fix: LIGHTS.aiFailingFix, fixPath: "/cai-dat#khoa" });
+  else if (await hasAiKey(ctx)) lights.push({ id: "ai", level: "ok", title: LIGHTS.aiOk, detail: LIGHTS.aiOkDetail });
   else lights.push({ id: "ai", level: "warn", title: LIGHTS.aiMissing, detail: LIGHTS.aiMissingDetail, fix: LIGHTS.aiMissingFix, fixPath: "/cai-dat#khoa" });
 
   lights.push(await alertsLight(ctx, now));

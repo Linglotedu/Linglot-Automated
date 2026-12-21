@@ -132,9 +132,14 @@ export const talk: Command = async (env, { flags, dataDir }) => {
           return env.fetchImpl(...a);
         },
       });
-      tb.ai.extract = (schema, input, o) => gateway.extract(schema, input, o);
-      tb.ai.write = (input, o) => gateway.write(input, o);
-      tb.ai.classify = (options, input, o) => gateway.classify(options, input, o);
+      // The reason of a failed call (provider and status, never the key or the text), or a run that failed looks like a bad answer.
+      const told = <T>(call: Promise<T>): Promise<T> => call.catch((err: unknown) => {
+        env.err(`Lỗi AI: ${err instanceof Error ? err.message : String(err)}`);
+        throw err;
+      });
+      tb.ai.extract = (schema, input, o) => told(gateway.extract(schema, input, o));
+      tb.ai.write = (input, o) => told(gateway.write(input, o));
+      tb.ai.classify = (options, input, o) => told(gateway.classify(options, input, o));
     } else {
       tb.ai.reply((i: AiInput) => i.text !== undefined, () => {
         calls++;

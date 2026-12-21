@@ -145,6 +145,27 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     }
   }
 
+  /** The account itself is refused (not paid, or a bad key): nothing gets better by itself, so a person hears it at once, once a day. */
+  async function warnRefused(errors: readonly string[]): Promise<void> {
+    const status = errors.map((e) => /HTTP (401|402|403)\b/u.exec(e)?.[1]).find((x) => x !== undefined);
+    const period = `refused:${status ?? ""}:${ledger.periods().day.key}`;
+    if (status === undefined || ledger.alertRaised(period)) return;
+    const unpaid = status === "402";
+    try {
+      await deps.events.emit("alert.raised", {
+        level: "critical",
+        key: "ai-refused",
+        titleVi: unpaid ? "Tài khoản AI cần thanh toán" : "Khoá AI bị từ chối",
+        detailVi: `Nhà cung cấp AI từ chối mọi yêu cầu (HTTP ${status}), nên Vinh chưa trả lời hay đọc ảnh được. ${unpaid ? "Kiểm tra phần thanh toán của tài khoản AI." : "Kiểm tra khoá AI trong mục Cài đặt."}`,
+        titleEn: unpaid ? "The AI account needs a payment" : "The AI key is refused",
+        detailEn: `The AI provider refuses every request (HTTP ${status}), so Vinh cannot answer or read pictures. ${unpaid ? "Check the billing of the AI account." : "Check the AI key under Settings."}`,
+      });
+      ledger.markAlertRaised(period);
+    } catch (e) {
+      deps.log.warn({ err: e }, "Could not raise the alert about the refused AI account");
+    }
+  }
+
   const cost = (s: AiSettings, p: ProviderConfig, i: number, o: number): number => {
     const price = p.price ?? s.defaultPrice;
     return (i * price.inputPerM + o * price.outputPerM) / 1e6;
@@ -196,7 +217,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       }
     }
     if (tried === 0 && errors.length === 0) throw new AiUnavailableError(`No AI provider is ready for tier "${tier}". Check the keys and models in the AI settings.`);
-    throw new AiUnavailableError(`Every AI provider failed:\n  ${errors.join("\n  ")}`);
+    await warnRefused(errors);
+    throw Object.assign(new AiUnavailableError(`Every AI provider failed:\n  ${errors.join("\n  ")}`), { called: true });
   }
 
   async function prepare(input: AiInput, o: AiCallOpts, extraSystem: string[]) {
