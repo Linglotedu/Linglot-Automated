@@ -96,7 +96,7 @@ export const CHANNEL_REASON: Record<ChannelReason, T> = {
     "The bot tried to reconnect many times without success. Press “Sign in again”; if that does not work, press “Scan a new QR code”.",
   ),
   [CHANNEL_REASONS.loginStuck]: t("Đăng nhập Zalo bị treo; bot sẽ tự khởi động lại.", "Zalo sign-in is stuck; the bot will restart itself."),
-  [CHANNEL_REASONS.offline]: t("Chưa có mạng, bot đang chờ mạng. Bot tự thử lại mỗi 20 phút.", "Waiting for the network. The bot tries again every 20 minutes."),
+  [CHANNEL_REASONS.offline]: t("Chưa có mạng, bot đang chờ mạng. Bot tự thử lại sau 1, 2, 5 phút, rồi mỗi 20 phút.", "Waiting for the network. The bot tries again after 1, 2 and 5 minutes, then every 20 minutes."),
   [CHANNEL_REASONS.signInWait]: t("Bot vừa đăng nhập nhiều lần nên chờ một lúc rồi mới tạo mã QR mới (để Zalo không chặn).", "The bot signed in several times just now, so it waits a while before making a new QR code (so Zalo does not block it)."),
   [CHANNEL_REASONS.disconnected]: t("Mất kết nối với Zalo.", "The connection to Zalo was lost."),
 };

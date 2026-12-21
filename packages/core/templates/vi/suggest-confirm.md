@@ -1,3 +1,1 @@
-{{Me}} đọc lại cho chắc:
-{{command}}
-Đúng thì trả lời “đúng”, {{me}} làm ngay.
+Ý là “{{command}}” phải không ạ? Đúng thì nhắn “ừ”, {{me}} làm luôn.

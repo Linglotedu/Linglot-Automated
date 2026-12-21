@@ -1,3 +1,1 @@
-Let me read it back:
-{{command}}
-Reply “yes” and I do it right away.
+Do you mean “{{command}}”? Say “yes” and I will do it.

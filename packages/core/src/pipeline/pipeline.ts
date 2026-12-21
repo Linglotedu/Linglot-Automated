@@ -115,6 +115,9 @@ const HISTORY_MS = 12 * 3_600_000;
 /** What he is told when a family's message went to a person: he only says so. */
 const PASSED_ON =
   "Việc này người của trung tâm trả lời, không phải em, và em đã báo cô phụ trách rồi. Chỉ nói một hai câu: em nhận được tin, đã báo cô phụ trách, cô sẽ trả lời trực tiếp. Không giải thích, không cãi, không hứa gì thêm.";
+/** What he is told when the person did not say yes to what he offered: it is dropped, whatever this message says. */
+const NOT_AGREED =
+  "Việc em vừa hỏi, người ta chưa đồng ý nên đã bỏ, chưa làm gì. Nếu tin này là lời thôi hay không thì chỉ nhận lời một câu ngắn, không gọi công cụ nào. Nếu họ sửa lại thì đề nghị lại bản đã sửa.";
 /** After a person typed by hand on the account in a family's thread, the automated side keeps out of it this long. */
 const HUMAN_WINDOW_MS = 10 * 60_000;
 /** The account spoke in a thread this recently: it is in the exchange, so heat there gets the holding line. */
@@ -158,6 +161,8 @@ type Target = { id: string; kind: "user" | "group" };
 
 /** Everything the steps after the address check need about one message. */
 type Asked = {
+  /** What he had offered this person was not agreed to by this message, so it is gone. */
+  dropped?: boolean;
   e: IncomingEvent; text: string; cls: ThreadClass; mode: AddressMode | undefined; requester: Requester; allowed: ActionSummary[];
   names: string[]; persona: PersonaSettings; group: GroupRecord | null; rank: Rank; facts: PlaceFacts;
   /** The account may speak in this thread (`mayAnswerIn`). */
@@ -395,9 +400,13 @@ export class Pipeline {
       lang: looksEnglish(e.text ?? "") ? "en" : "vi",
     };
     try {
+      const offered = this.pending.get(key);
       const confirmed = this.takePending(e, text, me.names);
       if (confirmed === "keep") return;
-      if (confirmed) return await this.runCommand(asked, confirmed.action, confirmed.args, `confirmed by message ${e.msgId}`);
+      if (confirmed) {
+        await this.runCommand(asked, confirmed.action, confirmed.args, `confirmed by message ${e.msgId}`);
+        return;
+      }
 
       // Typo-tolerant guessing only for a message that surely is for the account: a tag, a quote, a DM or "Linglot …".
       // "Vinh …" may be the city, so only an exact command runs before the model judges it.
@@ -406,10 +415,11 @@ export class Pipeline {
         const intent = await (sure ? this.d.resolver : this.d.probe).resolve({ text, requester, threadKind: cls, allowed });
         if (intent) {
           if (await this.etiquette(asked, intent.action, intent.args)) return;
-          return await this.runCommand(asked, intent.action, intent.args, `message ${e.msgId}`);
+          // A rule that caught the sentence and then has nothing to say about it has not answered: he does.
+          if ((await this.runCommand(asked, intent.action, intent.args, `message ${e.msgId}`)) || mode === undefined) return;
         }
       }
-      if (mode !== undefined) await this.converse({ ...asked, mode }, (talking && last?.asked === true) || waiting);
+      if (mode !== undefined) await this.converse({ ...asked, mode, dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -424,15 +434,16 @@ export class Pipeline {
     return at !== undefined && this.d.clock.now().getTime() - at.getTime() <= HUMAN_WINDOW_MS;
   }
 
-  /** Runs a command this person typed exactly or said yes to, and answers with what it says. */
-  private async runCommand(o: Asked, action: string, args: unknown, reason: string): Promise<void> {
-    if (isFamilyPlace(o.cls) && this.humanActive(o.e.threadId)) return;
+  /** Runs a command this person typed exactly or said yes to, and answers with what it says. False: it said and sent nothing. */
+  private async runCommand(o: Asked, action: string, args: unknown, reason: string): Promise<boolean> {
+    if (isFamilyPlace(o.cls) && this.humanActive(o.e.threadId)) return true;
     o.startTyping();
     const outcome = await this.d.commands.run({ action, args, requester: o.requester, reason });
-    if (!outcome.messageVi) return;
+    if (!outcome.messageVi) return outcome.status !== "done" || (outcome.sentTo?.length ?? 0) > 0 || o.allowed.find((x) => x.id === action)?.quietInThread === true;
     const said = { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi };
     if (isFamilyPlace(o.cls)) this.familyReply(o, o.allowed.find((x) => x.id === action)?.feature, this.oneLanguage(said, o));
     else this.reply(o, said, "reply");
+    return true;
   }
 
   // --- the conversation ----------------------------------------------------------------------------------------------------
@@ -489,7 +500,7 @@ export class Pipeline {
     let recorded = false;
     try {
       const input = await this.turnInput(o, effective, privately, () => void (recorded = true));
-      const out = await this.d.conversation.turn(input);
+      const out = await this.d.conversation.turn(o.dropped === true ? { ...input, note: NOT_AGREED } : input);
       // Replaced while the model was writing: the newer turn has this message in its history and answers both. A notice
       // that was already recorded for a family is still confirmed.
       if (!mine() && !recorded) return;

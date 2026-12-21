@@ -546,7 +546,7 @@ describe("classes-timetable: written in free words, to Vinh", () => {
     await t.flush();
     const readBack = textsTo(t, CONTROL).at(-1) ?? "";
     expect(readBack).toContain("B2.2 nghỉ thứ 4 nhé");
-    expect(readBack).toContain("trả lời “đúng”");
+    expect(readBack).toContain("nhắn “ừ”");
     expect(openAsks()).toBe(0);
 
     await t.say(CONTROL, BQL, "đúng");
@@ -575,7 +575,7 @@ describe("classes-timetable: written in free words, to Vinh", () => {
     t.bot.services.directory.grantRole("nv-hoa", "staff");
     await t.say(CONTROL, "nv-hoa", "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("trả lời “đúng”"))).toBe(false);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("nhắn “ừ”"))).toBe(false);
     expect(openAsks()).toBe(0);
   });
 });

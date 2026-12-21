@@ -292,6 +292,29 @@ describe("commands that change something", () => {
 });
 
 describe("when he speaks", () => {
+  it("answers himself when an old rule catches the sentence and has nothing to say", async () => {
+    const t = await start();
+    t.ai.reply(() => true, says("Em chưa có lịch lớp B1.1 cô ạ."));
+    await t.say(CONTROL, BQL, "Vinh ơi lop B1.1 hom nay co hoc khong e");
+    await t.say(CONTROL, BQL, "lop B1.1 hom nay co hoc khong e");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Em chưa có lịch lớp B1.1 cô ạ.", "Em chưa có lịch lớp B1.1 cô ạ."]);
+  });
+
+  it("drops what he offered when the answer is no yes, and knows it", async () => {
+    const t = await start();
+    t.ai.reply(hears(/nhan lop/), { reply: `Em gửi nhóm chính lớp B1.1: "${BODY}" nhé cô?`, tools: [{ action: "control.broadcast", args: { targets: "B1.1", text: BODY } }] });
+    t.ai.reply(() => true, says("Dạ, vậy em không gửi nữa."));
+    await t.say(CONTROL, BQL, `Vinh nhắn lớp B1.1 ${BODY}`);
+    await t.say(CONTROL, BQL, "thôi không cần nữa");
+    expect(t.ai.calls.at(-1)!.input.text).toContain("người ta chưa đồng ý nên đã bỏ");
+    const asked = t.ai.calls.length;
+    await t.say(CONTROL, BQL, "ừ");
+    await t.flush();
+    expect(t.ai.calls.length).toBe(asked); // nothing is left to agree to
+    expect(textsTo(t, MAIN)).toEqual([]);
+  });
+
   it("answers a follow-up of the same person without a tag, hears others join, and stays out of talk before he spoke", async () => {
     const t = await start();
     t.ai.reply(hears(/mua to|di thoi/), silent).reply(() => true, (i: object) => says(`Dạ: ${messageOf(i)}`));
