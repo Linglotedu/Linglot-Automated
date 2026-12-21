@@ -77,17 +77,17 @@ const HOW: Record<StatKind, Bi> = {
 };
 
 /** `ok`: the new version was put to the approvers (or, in shadow, would be). */
-export type Edited = { ok: boolean; text: Bi };
-const no = (vi: string, en: string): Edited => ({ ok: false, text: { vi, en } });
+export type Edited = { ok: boolean; text: Bi; /** Not done: why, and what is missing. */ why?: string; need?: string };
+const no = (vi: string, en: string, why: string, need?: string): Edited => ({ ok: false, text: { vi, en }, why, ...(need !== undefined ? { need } : {}) });
 
 /** Changes the class's waiting table and shows the approvers the new version; a yes given before no longer counts. */
 export async function applyEdit(ctx: Ctx, classId: string, edit: Edit, shadow: boolean): Promise<Edited> {
   const round = waitingRound(ctx, classId);
-  if (!round) return no(`Lớp ${classId} không có bảng thống kê nào đang chờ duyệt nên {{me}} chưa sửa gì ạ. Bảng đã đăng thì {{you}} sửa trong file của lớp nhé.`, `${classId} has no table waiting for approval, so I changed nothing. For a table already posted, please correct the class's file.`);
+  if (!round) return no(`Lớp ${classId} hiện không có bảng thống kê nào đang chờ duyệt ạ. Bảng đã đăng thì {{you}} sửa trong file của lớp giúp {{me}} nhé.`, `${classId} has no table waiting for approval. A table already posted is corrected in the class's file.`, "không có bảng nào đang chờ duyệt", "nếu là điểm mới thì ghi bằng scores.enter");
   const args: StatsArgs = structuredClone(round.args);
   let change: Bi;
   if (edit.what === "book") {
-    if (!args.best) return no(`Bảng lớp ${classId} không có phần khen vở nên {{me}} chưa sửa gì ạ.`, `The post of ${classId} shows no notebook, so I changed nothing.`);
+    if (!args.best) return no(`Bảng lớp ${classId} không có phần khen vở ạ.`, `The post of ${classId} shows no notebook.`, "bảng không khen vở nào");
     change = { vi: `bỏ phần khen vở của ${args.best.name}`, en: `the notebook of ${args.best.name} is left out` };
     delete args.best;
   } else {
@@ -95,8 +95,8 @@ export async function applyEdit(ctx: Ctx, classId: string, edit: Edit, shadow: b
     if (!who.ok) {
       const names = who.options.map((o) => o.name).join(", ");
       return names === ""
-        ? no(`{{Me}} không thấy bạn nào tên “${edit.student}” trong bảng lớp ${classId} nên chưa sửa gì ạ.`, `I cannot find anyone called “${edit.student}” in the table of ${classId}; nothing was changed.`)
-        : no(`“${edit.student}” là bạn nào ạ: ${names}? {{You}} ghi đủ họ tên giúp {{me}} nhé.`, `Which “${edit.student}”: ${names}? Please write the full name.`);
+        ? no(`Bảng lớp ${classId} chưa có bạn nào tên “${edit.student}” ạ.`, `The table of ${classId} has nobody called “${edit.student}”.`, "bảng không có tên này", "họ tên đúng của bạn")
+        : no(`“${edit.student}” là bạn nào ạ: ${names}?`, `Which “${edit.student}”: ${names}?`, "có nhiều bạn hợp với tên này", "họ tên đầy đủ");
     }
     const row = args.table.rows.find((r) => r.studentId === who.student.id);
     if (edit.what === "praise") {
@@ -105,15 +105,15 @@ export async function applyEdit(ctx: Ctx, classId: string, edit: Edit, shadow: b
     } else {
       const col = args.table.columns.indexOf(edit.kind);
       const kind = STAT_NAMES[edit.kind];
-      if (col < 0 || !row) return no(`Bảng lớp ${classId} tuần này không có cột ${kind.vi} nên {{me}} chưa sửa gì ạ.`, `The table of ${classId} has no ${kind.en} column this week; nothing was changed.`);
+      if (col < 0 || !row) return no(`Bảng lớp ${classId} tuần này không có cột ${kind.vi} ạ.`, `The table of ${classId} has no ${kind.en} column this week.`, "bảng tuần này không có cột đó");
       const cell = parseCorrection(edit.kind, edit.value);
-      if (!cell) return no(`{{Me}} chưa hiểu “${edit.value}” cho cột ${kind.vi}. {{You}} ghi ${HOW[edit.kind].vi} giúp {{me}} nhé.`, `I could not read “${edit.value}” for the ${kind.en} column. Please write ${HOW[edit.kind].en}.`);
+      if (!cell) return no(`Cột ${kind.vi} ghi ${HOW[edit.kind].vi}. “${edit.value}” là bao nhiêu ạ?`, `The ${kind.en} column takes ${HOW[edit.kind].en}. How much is “${edit.value}”?`, "giá trị này không ghi được vào cột", HOW[edit.kind].vi);
       const was = row.cells[col]?.text ?? "";
       change = { vi: `${kind.vi} của ${row.name}: ${was === "" ? "(trống)" : was} → ${cell.text}`, en: `${row.name}'s ${kind.en}: ${was === "" ? "(empty)" : was} → ${cell.text}` };
       row.cells[col] = cell;
     }
   }
-  if (shadow) return { ok: true, text: { vi: `(Chế độ thử: chưa sửa và chưa gửi gì.) Sẽ sửa: ${change.vi}.`, en: `(Trial mode: nothing was changed or sent.) Would change: ${change.en}.` } };
+  if (shadow) return { ok: true, text: { vi: `(Chế độ thử) Sẽ sửa: ${change.vi}.`, en: `(Trial mode) Would change: ${change.en}.` } };
   await propose(ctx, args, [change]);
   return { ok: true, text: { vi: `{{Me}} sửa rồi ạ (${change.vi}) và gửi bảng mới để duyệt.`, en: `Done (${change.en}); I sent the new version for approval.` } };
 }

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, zTime, type ActionCtx, type ActionDef, type ActionResult } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zClassId, zSaidClass } from "../../src/class-id.js";
+import { notDone, staffTool } from "../../src/coping.js";
 import { LEVELS, type ClassLevel } from "../../src/domain/classes.js";
 import {
   byOf, FEATURE_ID, grantScope, listText, mayAsk, needCtx, OPS, prepare, previewOf, scopeFromArgs, STAFF_ROLES, submit, tellApplied, type ChangeAction, type Ctx, type Op, type StaffRole,
@@ -96,12 +97,12 @@ export const setHoursAction = changeAction({
  * action, which asks BQL for approval. Anyone may reach it so that a person without the right gets a polite answer
  * instead of silence; the change action checks the permission again.
  */
-export const commandAction = defineAction({
+export const commandAction = staffTool(defineAction({
   id: "staff.command",
   feature: FEATURE_ID,
   description: {
-    vi: "Vai trò và giờ làm của nhân viên (ban quản lý duyệt trước khi đổi): giao hoặc bỏ chuyên môn một trình độ hay lớp (op assign/unassign, role chuyen_mon, scope như B2 hoặc B2.2), thêm hoặc bỏ nhân viên (role staff), giờ làm (op hours, from, to như 8h, 21h). name: tên người, nguyên văn như trong câu.",
-    en: "Staff roles and working hours (the management approves before anything changes): give or remove the head of a level or class (op assign/unassign, role chuyen_mon, scope such as B2 or B2.2), add or remove a staff member (role staff), working hours (op hours, from, to such as 8h, 21h). name: the person's name, word for word as written.",
+    vi: "Vai trò và giờ làm của nhân viên trung tâm (ai dạy, ai trợ giảng một lớp thì class.request; ban quản lý duyệt trước khi đổi): giao hoặc bỏ chuyên môn một trình độ hay lớp (op assign/unassign, role chuyen_mon, scope như B2 hoặc B2.2), thêm hoặc bỏ nhân viên (role staff), giờ làm (op hours, from, to bằng lời của họ: 8h, 9 rưỡi tối). name: tên người, nguyên văn như trong câu.",
+    en: "Staff roles and working hours of the centre (who teaches or assists a class: class.request; the management approves before anything changes): give or remove the head of a level or class (op assign/unassign, role chuyen_mon, scope such as B2 or B2.2), add or remove a staff member (role staff), working hours (op hours, from, to such as 8h, 21h). name: the person's name, word for word as written.",
   },
   examples: [
     { vi: "Vinh ơi cho cô Hạnh làm chuyên môn B2 nhé", en: "make Ms Hanh head of B2" },
@@ -114,7 +115,7 @@ export const commandAction = defineAction({
   args: z.object({
     op: z.enum(OPS as [Op, ...Op[]]),
     role: zRole.optional(),
-    scope: z.string().max(20).optional(),
+    scope: z.string().max(40).optional(),
     name: z.string().max(200).optional(),
     from: z.string().max(20).optional(),
     to: z.string().max(20).optional(),
@@ -128,12 +129,12 @@ export const commandAction = defineAction({
   async run(actx, a) {
     const ctx = needCtx(actx);
     const refused = mayAsk(ctx, actx.requester);
-    if (refused) return biMessage(refused);
+    if (refused) return notDone(refused, { why: "người này không đổi được vai trò", keep: false });
     const p = await prepare(ctx, a);
-    if (!p.ok) return biMessage(p.reply);
+    if (!p.ok) return p.result;
     return submit(ctx, actx, p, a.nonce);
   },
-});
+}));
 
 /**
  * The same step for a request written in free words and for the guide: offered only to the management, so nobody else is
@@ -142,7 +143,7 @@ export const commandAction = defineAction({
 export const requestAction = defineAction({ ...commandAction, id: "staff.request", permission: [...PERMISSION], hiddenFromHelp: false });
 
 /** "danh sách nhân viên (lớp B2.2)" / "staff list (class B2.2)": read-only, so it may run on a guess. */
-export const listAction = defineAction({
+export const listAction = staffTool(defineAction({
   id: "staff.list",
   feature: FEATURE_ID,
   description: {
@@ -156,13 +157,13 @@ export const listAction = defineAction({
   readOnly: true,
   grounded: ["classId"],
   reach: "read",
-  args: z.object({ classId: zClassId.optional(), nonce }),
+  args: z.object({ classId: zSaidClass.optional(), nonce }),
   permission: [...PERMISSION],
   noConfirm: true,
   idempotencyKey: (a) => `${a.classId ?? "all"}:${a.nonce}`,
   async run(actx, a) {
     return biMessage(await listText(needCtx(actx), a.classId));
   },
-});
+}));
 
 export const staffActions = [commandAction, requestAction, listAction, assignAction, unassignAction, setHoursAction];

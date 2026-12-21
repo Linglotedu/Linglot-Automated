@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zClassId, zSaidClass } from "../../src/class-id.js";
+import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { STAT_KINDS } from "../../src/domain/stats-table.js";
 import { spanOf } from "../../src/stats.js";
 import { applyEdit } from "./edits.js";
@@ -79,7 +80,7 @@ export const postAction = defineAction({
 // --- stats.correct --------------------------------------------------------------------------------------------------------
 
 const correctArgs = z.object({
-  classId: zClassId,
+  classId: zSaidClass,
   /** The student's name, word for word. */
   student: z.string().min(1).max(100),
   kind: z.enum(STAT_KINDS),
@@ -90,12 +91,12 @@ const correctArgs = z.object({
 type CorrectArgs = z.infer<typeof correctArgs>;
 
 /** "sửa Workbook của An lớp B2.2 thành 8,6": a cell of the table waiting for approval; the new version is shown at once. */
-export const correctAction = defineAction({
+export const correctAction = staffTool(defineAction({
   id: "stats.correct",
   feature: FEATURE_ID,
   description: {
-    vi: "Sửa một ô trong bảng thống kê bài tập tuần đang chờ duyệt (thứ 2, trước 22:00): {{me}} làm bảng mới và gửi lại để duyệt. Chỉ giáo viên, trợ giảng của lớp và ban quản lý. classId: mã lớp như B2.2; student: tên học viên, nguyên văn; kind: workbook, summary (bài viết), shadowing, k12 (TAK12), notebook (vở ghi), workbook_fix (vở chữa Workbook) hoặc writing_fix (vở chữa bài viết); value: giá trị mới, nguyên văn (8,6; 95; 18/20; Tốt, thiếu 1 bài; đã nộp; chưa nộp).",
-    en: "Corrects one cell of the weekly homework table waiting for approval (Monday, before 22:00): I make the new table and ask for approval again. The class's teachers and the management only. classId: a class code such as B2.2; student: the student's name, word for word; kind: workbook, summary (writing), shadowing, k12 (TAK12), notebook, workbook_fix (Workbook corrections) or writing_fix (writing corrections); value: the new value, word for word (8.6; 95; 18/20; Tốt, thiếu 1 bài; đã nộp; chưa nộp).",
+    vi: "Sửa một ô trong bảng thống kê bài tập tuần đang chờ duyệt (điểm mới, chưa có trong bảng thì scores.enter) (thứ 2, trước 22:00): {{me}} làm bảng mới và gửi lại để duyệt. Chỉ giáo viên, trợ giảng của lớp và ban quản lý. classId: mã lớp như B2.2; student: tên học viên, nguyên văn; kind: workbook, summary (bài viết), shadowing, k12 (TAK12), notebook (vở ghi), workbook_fix (vở chữa Workbook) hoặc writing_fix (vở chữa bài viết); value: giá trị mới, nguyên văn (8,6; 95; 18/20; Tốt, thiếu 1 bài; đã nộp; chưa nộp).",
+    en: "Corrects one cell of the weekly homework table waiting for approval (a new score that is in no table: scores.enter) (Monday, before 22:00): I make the new table and ask for approval again. The class's teachers and the management only. classId: a class code such as B2.2; student: the student's name, word for word; kind: workbook, summary (writing), shadowing, k12 (TAK12), notebook, workbook_fix (Workbook corrections) or writing_fix (writing corrections); value: the new value, word for word (8.6; 95; 18/20; Tốt, thiếu 1 bài; đã nộp; chưa nộp).",
   },
   examples: [
     { vi: "sửa TAK12 của An lớp B2.2 thành Tốt", en: "change An's TAK12 in B2.2 to Tốt" },
@@ -114,24 +115,24 @@ export const correctAction = defineAction({
   describeEn: (a) => `change ${a.student}'s ${kindName(a.kind).en} in ${a.classId} to ${a.value}`,
   run: async (actx, a: CorrectArgs) => {
     const ctx = needCtx(actx);
-    if (!ctx.pack.classes.get(a.classId)) return biMessage({ vi: `{{Me}} không thấy lớp ${a.classId}. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé.`, en: `I cannot find class ${a.classId}. Please check the class code.` });
-    return biMessage((await applyEdit(ctx, a.classId, { what: "cell", kind: a.kind, student: a.student, value: a.value }, actx.mode === "shadow")).text);
+    const r = await applyEdit(ctx, a.classId, { what: "cell", kind: a.kind, student: a.student, value: a.value }, actx.mode === "shadow");
+    return r.ok ? biMessage(r.text) : notDone(r.text, { why: r.why ?? "chưa sửa được bảng", ...(r.need !== undefined ? { need: r.need } : {}) });
   },
-});
+}));
 
 // --- stats.seen -----------------------------------------------------------------------------------------------------------
 
-const seenArgs = z.object({ classId: zClassId, nonce });
+const seenArgs = z.object({ classId: zSaidClass, nonce });
 
 /** "thống kê B1.9 đăng rồi": a person says the week's table is in the main group (a picture Vinh could not read): he stops asking. */
-export const seenAction = defineAction({
+export const seenAction = staffTool(defineAction({
   id: "stats.seen",
   feature: FEATURE_ID,
   description: {
     vi: "Ghi nhận thống kê tuần trước của một lớp đã có người đăng trên nhóm chính: {{me}} thôi nhắc và không đăng bảng của mình nữa. classId: mã lớp như B2.2.",
     en: "Records that somebody already posted a class's stats of last week in the main group: I stop asking and do not post my own table. classId: a class code such as B2.2.",
   },
-  examples: [{ vi: "thống kê B2.2 đăng rồi", en: "the B2.2 stats are posted" }],
+  examples: [{ vi: "thống kê B2.2 đăng rồi", en: "the B2.2 stats are posted" }, { vi: "cô đăng bảng tuần lên nhóm B2.2 rồi nhé", en: "I posted the week's table in B2.2" }],
   grounded: ["classId"],
   reach: "class",
   args: seenArgs,
@@ -145,18 +146,17 @@ export const seenAction = defineAction({
     const ctx = needCtx(actx);
     const now = ctx.clock.now();
     const week = statsWeekAt(now);
-    if (ctx.pack.classes.get(a.classId)?.status !== "active") return Promise.resolve(biMessage({ vi: `{{Me}} không thấy lớp ${a.classId} đang học ạ.`, en: `I cannot find an active class ${a.classId}.` }));
-    if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: "(Chế độ thử: chưa ghi gì.)", en: "(Trial mode: nothing was recorded.)" }));
+    if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: `(Chế độ thử) Thống kê lớp ${a.classId} đã có người đăng.`, en: `(Trial mode) The stats of ${a.classId} were posted by somebody.` }));
     if (roundOf(ctx, a.classId, week)?.status === "posted") return Promise.resolve(biMessage({ vi: `Dạ thống kê lớp ${a.classId} {{me}} đăng rồi ạ.`, en: `I already posted the stats of ${a.classId}.` }));
     const by = actx.requester.kind === "person" ? actx.requester.zaloId : "bql";
     markByPerson(ctx, a.classId, week, by, now, ctx.pack.people.callOf(by));
     return Promise.resolve(biMessage({ vi: `Dạ {{me}} ghi nhận thống kê lớp ${a.classId} đăng rồi, {{me}} thôi nhắc ạ.`, en: `Noted: the stats of ${a.classId} are posted. I will not ask again.` }));
   },
-});
+}));
 
 // --- stats.status ---------------------------------------------------------------------------------------------------------
 
-const statusArgs = z.object({ classId: zClassId.optional(), nonce });
+const statusArgs = z.object({ classId: zSaidClass.optional(), nonce });
 type StatusArgs = z.infer<typeof statusArgs>;
 
 /** One line about a class's table of `week`: posted (when), approved, waiting, not posted, or not made yet. */
@@ -182,7 +182,7 @@ function statusLine(ctx: Ctx, classId: string, week: string, now: Date): Bi {
   }
 }
 
-export const statusAction = defineAction({
+export const statusAction = staffTool(defineAction({
   id: "stats.status",
   feature: FEATURE_ID,
   description: {
@@ -205,10 +205,8 @@ export const statusAction = defineAction({
     const ctx = needCtx(actx);
     const now = ctx.clock.now();
     const week = statsWeekAt(now);
-    const classes = a.classId !== undefined ? [ctx.pack.classes.get(a.classId)].filter((c) => c !== null && c !== undefined) : ctx.pack.classes.list({ status: "active" });
-    if (classes.length === 0) {
-      return Promise.resolve(biMessage(a.classId !== undefined ? { vi: `{{Me}} không thấy lớp ${a.classId}.`, en: `I cannot find class ${a.classId}.` } : { vi: "Chưa có lớp nào đang học.", en: "There is no active class." }));
-    }
+    const classes = a.classId !== undefined ? [ctx.pack.classes.view(a.classId)] : ctx.pack.classes.list({ status: "active" });
+    if (classes.length === 0) return Promise.resolve(noClasses(ctx, actx.requester));
     const lines = classes.map((c) => statusLine(ctx, c.id, week, now));
     const { from, to } = spanOf(week);
     return Promise.resolve(
@@ -218,6 +216,6 @@ export const statusAction = defineAction({
       }),
     );
   },
-});
+}));
 
 export const weeklyStatsActions: AnyActionDef[] = [postAction, correctAction, seenAction, statusAction];

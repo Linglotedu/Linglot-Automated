@@ -20,6 +20,10 @@ const QUOTE_MS = 5 * 60_000;
 /** Work older than this is not corrected by name (a reply to its page still binds it). */
 const RECENT_MS = 21 * 86_400_000;
 
+/** What to say. `not`: nothing was changed, why, and what is missing. */
+export type Said = Bi & { not?: { why: string; need?: string; facts?: Record<string, unknown> } };
+const unclear = (b: Bi, why: string, need: string, facts?: Record<string, unknown>): Said => ({ ...b, not: { why, need, ...(facts ? { facts } : {}) } });
+
 type Op = ({ gradingId: string } & ItemCorrection) | { gradingId: string; kind: "score"; score: number };
 
 /** The person and the thread a request came from. */
@@ -61,7 +65,8 @@ export function classesFor(ctx: Ctx, by: string, see = false): string[] {
     .map((c) => c.id);
 }
 
-const NOT_YOURS = (classId: string): Bi => ({
+const NOT_YOURS = (classId: string): Said => ({
+  not: { why: "không phải lớp của người này" },
   vi: `{{Me}} chỉ sửa bài chấm của lớp {{you}} dạy hoặc quản lý; lớp ${classId} thì {{me}} chưa làm theo lời {{you}} được ạ.`,
   en: `I only change graded work of classes you teach or manage, so I cannot do this for ${classId}.`,
 });
@@ -76,18 +81,10 @@ function active(ctx: Ctx, classId: string): boolean {
  * The class a request is about: the one it names, the class of the page it replies to, or the person's only class with
  * graded work in play (or the only one where every name it gives is a student, or one of two). Else what to ask.
  */
-function pickClass(ctx: Ctx, who: Who, o: { named?: string; bound?: Grading; names: string[] }): { ok: true; classId: string } | { ok: false; why: Bi } {
+function pickClass(ctx: Ctx, who: Who, o: { named?: string; bound?: Grading; names: string[] }): { ok: true; classId: string } | { ok: false; why: Said } {
   const by = who.by;
   if (o.bound) return mayAct(ctx, by, o.bound.classId) ? { ok: true, classId: o.bound.classId } : { ok: false, why: NOT_YOURS(o.bound.classId) };
   if (o.named !== undefined) {
-    if (!ctx.pack.classes.get(o.named))
-      return {
-        ok: false,
-        why: {
-          vi: `{{Me}} không thấy lớp ${o.named}.`,
-          en: `I cannot find class ${o.named}.`,
-        },
-      };
     return mayAct(ctx, by, o.named) ? { ok: true, classId: o.named } : { ok: false, why: NOT_YOURS(o.named) };
   }
   const here = groupClass(ctx, who.threadId);
@@ -108,20 +105,10 @@ function pickClass(ctx: Ctx, who: Who, o: { named?: string; bound?: Grading; nam
   if (mine.length === 0)
     return {
       ok: false,
-      why: {
-        vi: "{{Me}} chưa thấy bài chấm nào của lớp {{you}} đang chờ.",
-        en: "I see no graded work of your classes in play.",
-      },
+      why: unclear({ vi: "Mấy tuần nay {{me}} chưa chấm bài nào của lớp {{you}} ạ.", en: "I have marked no work of your classes these last weeks." }, "chưa có bài nào em chấm để sửa", "bài nào, của bạn nào"),
     };
   const list = (fits.length > 1 ? fits : mine).join(", ");
-  const first = (fits.length > 1 ? fits : mine)[0] ?? "B2.2";
-  return {
-    ok: false,
-    why: {
-      vi: `{{You}} đang có bài chấm của các lớp ${list}. {{You}} ghi mã lớp ở đầu tin, ví dụ “${first}: Minh câu 3 đúng”; {{me}} chưa sửa gì.`,
-      en: `You have graded work in ${list}. Put the class first, e.g. “${first}: Minh câu 3 đúng”; nothing was changed.`,
-    },
-  };
+  return { ok: false, why: unclear({ vi: `Bài của lớp nào ạ: ${list}?`, en: `Work of which class: ${list}?` }, "nhiều lớp có bài chấm", "lớp", { candidates: list }) };
 }
 
 /** The grading a reply to a page image in this thread (in the last minutes) binds, if any; its newest grading when it was graded again. */
@@ -240,7 +227,7 @@ function preview(g: Grading, ops: Op[]): { pages: GradedPage[]; score: number | 
 // --- corrections -------------------------------------------------------------------------------------------------------------
 
 /** What a message changes, all of it clear; or what to say. */
-type Proposal = { ok: true; ops: Op[]; offers: Map<string, Bi[]>; lines: Map<string, Bi> } | { ok: false; why: Bi };
+type Proposal = { ok: true; ops: Op[]; offers: Map<string, Bi[]>; lines: Map<string, Bi> } | { ok: false; why: Said };
 
 /** Reads a teacher's corrections; refused as a whole when any part is unclear (never half applied). */
 function proposeCorrections(ctx: Ctx, who: Who, text: string, namedClass: string | undefined): Proposal {
@@ -248,20 +235,14 @@ function proposeCorrections(ctx: Ctx, who: Who, text: string, namedClass: string
   if (!parsed.ok) {
     return {
       ok: false,
-      why: {
-        vi: `{{Me}} chưa hiểu: “${parsed.bad.join("”, “")}”. {{You}} ghi như “Minh câu 3 đúng, câu 5 sai; An 8,5” (hoặc “Minh bài 2 câu 3 sai, đáp án là went”); {{me}} chưa sửa gì.`,
-        en: `I could not read: “${parsed.bad.join("”, “")}”. Write it like “Minh câu 3 đúng, câu 5 sai; An 8,5” (item 3 right, item 5 wrong; An 8.5); nothing was changed.`,
-      },
+      why: unclear({ vi: `Chỗ này {{me}} chưa hiểu ạ: “${parsed.bad.join("”, “")}”. Bạn nào, câu mấy, đúng hay sai ạ?`, en: `I did not understand “${parsed.bad.join("”, “")}”. Which student, which item, and is it right or wrong?` }, "chưa đọc ra chỗ cần sửa", "tên bạn, số câu, đúng hay sai hoặc điểm", { unread: parsed.bad }),
     };
   }
   const bound = parsed.entries.some((e) => e.name === undefined) ? boundGrading(ctx, who) : undefined;
   if (parsed.entries.some((e) => e.name === undefined) && !bound) {
     return {
       ok: false,
-      why: {
-        vi: "{{You}} sửa bài của bạn nào ạ? {{You}} ghi tên (ví dụ “Minh câu 3 đúng”) hoặc trả lời vào ảnh bài của bạn đó; {{me}} chưa sửa gì.",
-        en: "Whose work is it? Write the name (e.g. “Minh câu 3 đúng”) or reply to that student's page; nothing was changed.",
-      },
+      why: unclear({ vi: "Bài của bạn nào ạ?", en: "Whose work is it?" }, "chưa rõ bài của bạn nào", "tên học viên"),
     };
   }
   const names = parsed.entries.flatMap((e) => (e.name === undefined ? [] : [e.name]));
@@ -394,17 +375,14 @@ function proposeCorrections(ctx: Ctx, who: Who, text: string, namedClass: string
   if (asks.length > 0) {
     return {
       ok: false,
-      why: {
-        vi: `${asks.map((a) => a.vi).join("; ")}. {{You}} gửi lại cả tin giúp {{me}} (ghi rõ họ tên nếu trùng tên); {{me}} chưa sửa gì.`,
-        en: `${asks.map((a) => a.en).join("; ")}. Please send the whole message again (with the full name where two share it); nothing was changed.`,
-      },
+      why: unclear({ vi: `${asks.map((a) => a.vi).join("; ")}${asks.at(-1)?.vi.endsWith("?") === true ? "" : "."}`, en: `${asks.map((a) => a.en).join("; ")}${asks.at(-1)?.en.endsWith("?") === true ? "" : "."}` }, "có chỗ chưa rõ nên chưa sửa phần nào", "chỉ những chỗ chưa rõ", { unclear: asks.map((a) => a.vi) }),
     };
   }
-  if (ops.length === 0) return { ok: false, why: { vi: "{{Me}} không thấy gì cần sửa.", en: "I found nothing to change." } };
+  if (ops.length === 0) return { ok: false, why: unclear({ vi: "{{You}} muốn sửa gì ở bài này ạ?", en: "What would you like to change?" }, "không thấy gì để sửa", "câu nào, đúng hay sai") };
   return { ok: true, ops, offers, lines };
 }
 
-const TRIAL: Bi = { vi: "(Chế độ thử: chưa sửa gì.) ", en: "(Trial mode: nothing was changed.) " };
+const TRIAL: Bi = { vi: "(Chế độ thử) ", en: "(Trial mode) " };
 
 /** The redrawn pages of changed work go to the class's teacher group, and passing them on is waited for again. */
 async function sendAgain(ctx: Ctx, gradingId: string, changed: Bi, offers: readonly Bi[], nonce: string, learned = false): Promise<boolean> {
@@ -431,12 +409,12 @@ async function sendAgain(ctx: Ctx, gradingId: string, changed: Bi, offers: reado
 
 /** What to say where the teacher asked: nothing in the teacher group, where the new picture says it. */
 function answer(ctx: Ctx, who: Who, classIds: readonly string[], done: Bi, sent: boolean): Bi | undefined {
-  if (!sent) return { vi: `Dạ {{me}} sửa rồi ạ: ${done.vi}. Ảnh mới {{me}} chưa gửi được, {{you}} nhắn “cho xem bài của …” để {{me}} thử lại nhé.`, en: `Changed: ${done.en}. I could not send the new picture; ask me to show the work and I will try again.` };
+  if (!sent) return { vi: `Dạ {{me}} sửa rồi ạ: ${done.vi}. Ảnh mới {{me}} chưa gửi được, cần xem thì {{you}} bảo {{me}} gửi lại nhé.`, en: `Changed: ${done.en}. I could not send the new picture; ask me for it and I will try again.` };
   if (classIds.every((c) => c === groupClass(ctx, who.threadId))) return undefined;
   return { vi: `Dạ {{me}} sửa rồi ạ: ${done.vi}. Ảnh mới {{me}} gửi cho thầy cô lớp ${classIds.join(", ")} rồi ạ.`, en: `Changed: ${done.en}. The new picture is with the teachers of ${classIds.join(", ")}.` };
 }
 
-export async function correctRequest(ctx: Ctx, who: Who, a: { text: string; classId?: string | undefined; nonce: string }, mode: Mode): Promise<Bi | undefined> {
+export async function correctRequest(ctx: Ctx, who: Who, a: { text: string; classId?: string | undefined; nonce: string }, mode: Mode): Promise<Said | undefined> {
   if (quietPlace(ctx, who)) return undefined;
   const p = proposeCorrections(ctx, who, a.text, a.classId);
   if (!p.ok) return p.why;
@@ -462,11 +440,11 @@ export async function correctRequest(ctx: Ctx, who: Who, a: { text: string; clas
 // --- one student's comment, by hand, again -----------------------------------------------------------------------------------
 
 /** The work a request about one student means, or what to say. */
-function findOne(ctx: Ctx, who: Who, o: { student?: string; classId?: string }): { ok: true; g: Grading; name: string } | { ok: false; why: Bi } {
+function findOne(ctx: Ctx, who: Who, o: { student?: string; classId?: string }): { ok: true; g: Grading; name: string } | { ok: false; why: Said } {
   const typed = o.student?.trim() ?? "";
   const bound = typed === "" ? boundGrading(ctx, who) : undefined;
   if (typed === "" && !bound) {
-    return { ok: false, why: { vi: "{{You}} nói bài của bạn nào ạ? {{You}} ghi tên hoặc trả lời vào ảnh bài của bạn đó.", en: "Whose work? Write the name or reply to that student's page." } };
+    return { ok: false, why: unclear({ vi: "Bài của bạn nào ạ?", en: "Whose work is it?" }, "chưa rõ bài của bạn nào", "tên học viên") };
   }
   const cls = pickClass(ctx, who, { ...(o.classId !== undefined ? { named: o.classId } : {}), ...(bound ? { bound } : {}), names: typed === "" ? [] : [typed] });
   if (!cls.ok) return cls;
@@ -474,15 +452,15 @@ function findOne(ctx: Ctx, who: Who, o: { student?: string; classId?: string }):
   const r = resolveName(typed, ctx.pack.students.list(cls.classId));
   if (!r.ok) {
     if (r.options.length > 1) {
-      return { ok: false, why: { vi: `“${typed}” là bạn nào: ${r.options.map((s) => s.name).join(" hay ")}? {{You}} ghi rõ họ tên giúp {{me}} nhé.`, en: `Which “${typed}”: ${r.options.map((s) => s.name).join(" or ")}? Please write the full name.` } };
+      return { ok: false, why: unclear({ vi: `“${typed}” là bạn nào ạ: ${r.options.map((s) => s.name).join(" hay ")}?`, en: `Which “${typed}”: ${r.options.map((s) => s.name).join(" or ")}?` }, "có nhiều bạn cùng tên", "họ tên đầy đủ", { candidates: r.options.map((s) => s.name) }) };
     }
-    return { ok: false, why: { vi: `{{Me}} không thấy bạn “${typed}” trong lớp ${cls.classId}.`, en: `I cannot find “${typed}” in ${cls.classId}.` } };
+    return { ok: false, why: unclear({ vi: `Danh sách lớp ${cls.classId} chưa có bạn nào tên “${typed}” ạ.`, en: `The list of ${cls.classId} has nobody called “${typed}”.` }, "danh sách lớp không có tên này", "họ tên đúng của bạn") };
   }
   const g = candidates(ctx, cls.classId, r.student.id)[0] ?? ctx.pack.gradings.ofStudent(cls.classId, r.student.id).find((x) => x.state === "draft");
-  return g ? { ok: true, g, name: r.student.name } : { ok: false, why: { vi: `${r.student.name} chưa có bài nào {{me}} chấm gần đây.`, en: `${r.student.name} has no work I marked lately.` } };
+  return g ? { ok: true, g, name: r.student.name } : { ok: false, why: unclear({ vi: `${r.student.name} chưa có bài nào {{me}} chấm gần đây ạ.`, en: `${r.student.name} has no work I marked lately.` }, "bạn này chưa có bài nào em chấm gần đây", "bài nào") };
 }
 
-export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", a: { student?: string; classId?: string; comment?: string; nonce: string }, mode: Mode): Promise<Bi | undefined> {
+export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | "regrade", a: { student?: string; classId?: string; comment?: string; nonce: string }, mode: Mode): Promise<Said | undefined> {
   if (quietPlace(ctx, who)) return undefined;
   const found = findOne(ctx, who, a);
   if (!found.ok) return found.why;
@@ -496,9 +474,9 @@ export async function oneRequest(ctx: Ctx, who: Who, kind: "comment" | "hold" | 
     if (g.state === "draft") return { vi: `Dạ {{me}} đổi ${changed.vi} rồi ạ.`, en: `Changed ${changed.en}.` };
     return answer(ctx, who, [g.classId], changed, await sendAgain(ctx, g.id, { vi: "đổi nhận xét theo lời thầy cô", en: "the comment is changed as you said" }, [], a.nonce));
   }
-  if (g.state === "returned") return { vi: `Bài của ${name} đã chuyển cho bạn ấy rồi ạ. Cần sửa thì {{you}} nhắn câu nào đúng, câu nào sai giúp {{me}}.`, en: `${name}'s work was already passed on. To change it, tell me which items are right or wrong.` };
+  if (g.state === "returned") return unclear({ vi: `Bài của ${name} đã chuyển cho bạn ấy rồi ạ. Câu nào cần sửa ạ?`, en: `${name}'s work was already passed on. Which item needs changing?` }, "bài đã chuyển cho học viên", "câu nào đúng, câu nào sai");
   if (kind === "hold") {
-    const b: Bi = { vi: `Dạ, bài của ${name} {{me}} để thầy cô chấm ạ. Chấm xong nhắn điểm cho {{me}} ghi nhé, ví dụ “Workbook ${g.classId}: ${name} 8”.`, en: `${name}'s work is yours to mark. Send me the score when done, e.g. “Workbook ${g.classId}: ${name} 8”.` };
+    const b: Bi = { vi: `Dạ, bài của ${name} {{me}} để thầy cô chấm ạ. Chấm xong {{you}} cho {{me}} điểm để {{me}} ghi nhé.`, en: `${name}'s work is yours to mark. Tell me the score when it is done.` };
     if (mode === "shadow") return { vi: `${TRIAL.vi}${b.vi}`, en: `${TRIAL.en}${b.en}` };
     ctx.pack.gradings.hold(g.id);
     return b;

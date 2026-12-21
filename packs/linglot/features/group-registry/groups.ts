@@ -2,6 +2,7 @@ import { compactVi, foldVi, type Bi, type GroupRecord, type IncomingEvent } from
 import { DEFAULT_THRESHOLDS, matchStudent } from "../../src/matching.js";
 import { inferMemberRole, looksLikeStaffName, staffNameOf } from "../../src/member-roles.js";
 import { recognizeGroup, type Recognition } from "../../src/recognition.js";
+import { studentAmong } from "../../src/student-person.js";
 import type { StudentRecord } from "../../src/students.js";
 import { classifyOne, storeOf, syncGroups, type Ctx } from "./engine.js";
 import type { RegistrySettings } from "./settings.js";
@@ -96,17 +97,35 @@ async function teacherHint(ctx: Ctx, classId: string): Promise<Bi | undefined> {
       // The names only help; the question stands without them.
     }
   }
-  const example = `“Lớp ${classId}: GV chính cô ${seen[0] ?? "Lan"}, trợ giảng cô ${seen[1] ?? "Mai"}”`;
   return {
-    vi: `Lớp ${classId} {{me}} chưa biết ai là giáo viên${seen.length > 0 ? ` (trong nhóm giáo viên có ${list(seen)})` : ""}. {{You}} nhắn giúp {{me}} nhé, ví dụ ${example}.`,
-    en: `I do not know yet who teaches ${classId}${seen.length > 0 ? ` (its teacher group has ${list(seen)})` : ""}. Please tell me, for example ${example}.`,
+    vi: `Lớp ${classId} {{me}} chưa biết ai là giáo viên${seen.length > 0 ? ` (trong nhóm giáo viên có ${list(seen)})` : ""}. Ai dạy chính, ai trợ giảng ạ?`,
+    en: `I do not know yet who teaches ${classId}${seen.length > 0 ? ` (its teacher group has ${list(seen)})` : ""}. Who is the main teacher, and who assists?`,
   };
 }
 
-const noGroup = (name: string): Bi => ({
-  vi: `{{Me}} không thấy nhóm nào tên “${name}” ạ. {{You}} xem lại tên nhóm trên Zalo, và tài khoản Linglot đã ở trong nhóm chưa nhé.`,
-  en: `I cannot find a group called “${name}”. Please check its name on Zalo, and that the Linglot account is in it.`,
-});
+/** What to say; `not`: nothing (or not everything) was done, why, and what is missing. */
+export type Said = Bi & { not?: { why: string; need?: string; facts?: Record<string, unknown> } };
+const undone = (b: Bi, why: string, need?: string, facts?: Record<string, unknown>): Said => ({ ...b, not: { why, ...(need !== undefined ? { need } : {}), ...(facts ? { facts } : {}) } });
+
+/** No group of that name: those whose name shares its words are given, for the person to pick. */
+function noGroup(ctx: Ctx, name: string): Said {
+  const words = foldVi(name).split(/[^\p{L}\p{N}.]+/u).filter((w) => w.length > 1 && !["nhom", "lop", "group", "class"].includes(w));
+  const near = ctx.directory
+    .activeGroups()
+    .map((g) => ({ g, hits: words.filter((w) => foldVi(g.name).split(/[^\p{L}\p{N}.]+/u).includes(w)).length }))
+    .filter((x) => x.hits > 0)
+    .sort((a, b) => b.hits - a.hits)
+    .slice(0, 4)
+    .map((x) => x.g.name);
+  return undone(
+    near.length > 0
+      ? { vi: `Nhóm “${name}” {{me}} chưa thấy ạ, có phải ${quoted(near)} không?`, en: `I see no group called “${name}”. Is it ${quoted(near)}?` }
+      : { vi: `Nhóm “${name}” {{me}} chưa thấy ạ, chắc tài khoản Linglot chưa được thêm vào nhóm đó.`, en: `I see no group called “${name}”; the Linglot account may not have been added to it.` },
+    "không có nhóm nào tên này mà em đang ở trong",
+    "đúng tên nhóm, hoặc thêm tài khoản Linglot vào nhóm",
+    { candidates: near },
+  );
+}
 
 /** One group by its name as typed: the same letters, or the same class and student ("B1.9 Nguyễn A" for "B1.9. Nguyễn A"). */
 function groupByName(ctx: Ctx, name: string): GroupRecord[] {
@@ -119,15 +138,15 @@ function groupByName(ctx: Ctx, name: string): GroupRecord[] {
 }
 
 /** "thêm nhóm lớp B1.9" (every group of the class), or one group by its name. */
-export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }, by: string): Promise<Bi> {
+export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }, by: string): Promise<Said> {
   const out: Added = { main: [], teachers: [], families: [], twice: [], ask: [] };
   let classId = o.classId;
   if (o.name !== undefined) {
     const hits = groupByName(ctx, o.name);
     const only = hits[0];
-    if (!only) return noGroup(o.name);
+    if (!only) return noGroup(ctx, o.name);
     if (hits.length > 1) {
-      return { vi: `Có ${hits.length} nhóm cùng tên “${o.name}” nên {{me}} chưa dám thêm. {{You}} đổi tên cho khác nhau giúp {{me}} nhé.`, en: `${hits.length} groups are called “${o.name}”, so I added none. Please give them different names.` };
+      return undone({ vi: `Có ${hits.length} nhóm cùng tên “${o.name}” nên {{me}} chưa biết thêm nhóm nào ạ. {{You}} đổi tên một nhóm cho khác đi giúp {{me}} nhé.`, en: `${hits.length} groups are called “${o.name}”, so I do not know which to add. Please rename one of them.` }, "nhiều nhóm cùng tên", "tên nhóm khác nhau");
     }
     const rec = recognizeGroup(only.name, namesOf(ctx));
     // The centre-wide staff group (GV LINGLOT ONLINE) belongs to no class: a person's word is what lets Vinh read it. The send gate
@@ -144,16 +163,13 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
     }
     classId = rec.classId ?? only.classId;
     if (classId === undefined) {
-      return {
-        vi: `Nhóm “${only.name}” {{me}} chưa biết của lớp nào. {{You}} nhắn “nhóm ${only.name} là nhóm giáo viên lớp B1.9” (hoặc “nhóm chính lớp …”) giúp {{me}} nhé.`,
-        en: `I do not know which class “${only.name}” belongs to. Please say “the group ${only.name} is the teacher group of B1.9” (or “the main group of …”).`,
-      };
+      return undone({ vi: `Nhóm “${only.name}” là nhóm của lớp nào ạ, nhóm chính hay nhóm giáo viên?`, en: `Which class does “${only.name}” belong to, and is it the main group or the teacher group?` }, "tên nhóm không nói rõ là lớp nào", "lớp nào, nhóm chính hay nhóm giáo viên (registry.setGroup)", { group: only.name });
     }
     confirmOne(ctx, { group: only, rec }, classId, by, out);
   } else if (classId !== undefined) {
     const found = await freshCandidates(ctx, classId);
     if (found.length === 0) {
-      return { vi: `{{Me}} chưa thấy nhóm nào của lớp ${classId} ạ. {{You}} thêm tài khoản Linglot vào các nhóm rồi nhắn lại giúp {{me}} nhé.`, en: `I see no group of class ${classId} yet. Please add the Linglot account to its groups, then tell me again.` };
+      return undone({ vi: `{{Me}} chưa thấy nhóm nào của lớp ${classId} ạ. {{You}} thêm tài khoản Linglot vào các nhóm của lớp giúp {{me}} nhé, thêm xong {{me}} nhận ra ngay.`, en: `I see no group of class ${classId} yet. Please add the Linglot account to its groups; I will recognise them.` }, "chưa ở trong nhóm nào của lớp này", "thêm tài khoản Linglot vào nhóm của lớp");
     }
     for (const kind of ["main", "teachers"] as const) {
       const same = found.filter((x) => kindOf(x) === kind);
@@ -163,7 +179,7 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
     }
     for (const x of found.filter((y) => kindOf(y) === "private")) confirmOne(ctx, x, classId, by, out);
   }
-  if (classId === undefined) return { vi: "{{You}} cho {{me}} biết lớp hoặc tên nhóm nhé, ví dụ “thêm nhóm lớp B1.9”.", en: "Tell me the class or the group's name, for example “add the groups of B1.9”." };
+  if (classId === undefined) return undone({ vi: "Nhóm nào, hay các nhóm của lớp nào ạ?", en: "Which group, or the groups of which class?" }, "chưa rõ nhóm nào", "tên nhóm hoặc lớp");
 
   const vi: string[] = [];
   const en: string[] = [];
@@ -177,30 +193,31 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
     en.push(`Done for ${classId}: ${said.map((s) => s.en).join("; ")}.`);
   }
   for (const t of out.twice) {
-    vi.push(`Lớp có ${t.names.length} ${t.vi} (${quoted(t.names)}) nên {{me}} chưa nhận nhóm nào; {{you}} nhắn “bỏ nhóm <tên>” với nhóm thừa giúp {{me}}.`);
-    en.push(`It has ${t.names.length} ${t.en} (${quoted(t.names)}), so I took neither; please say “remove the group <name>” for the extra one.`);
+    vi.push(`Lớp có ${t.names.length} ${t.vi} (${quoted(t.names)}) nên {{me}} chưa nhận nhóm nào. Nhóm nào thừa ạ?`);
+    en.push(`It has ${t.names.length} ${t.en} (${quoted(t.names)}), so I took neither. Which one is spare?`);
   }
   const first = out.ask[0];
   if (first) {
     const names = out.ask.map((a) => `“${a.name}” (${a.code})`).join(", ");
-    vi.push(`Còn ${out.ask.length} nhóm {{me}} chưa chắc là bạn nào: ${names}. {{You}} trả lời giúp {{me}}, ví dụ “${first.code} là <họ tên>”.`);
-    en.push(`${out.ask.length} group(s) I cannot place: ${names}. Please answer, for example “${first.code} is <full name>”.`);
+    vi.push(`Còn ${out.ask.length} nhóm {{me}} chưa chắc là bạn nào: ${names}. Mỗi nhóm là của bạn nào ạ?`);
+    en.push(`${out.ask.length} group(s) I cannot place: ${names}. Whose group is each?`);
   }
   const hint = out.teachers.length + out.main.length > 0 ? await teacherHint(ctx, classId) : undefined;
   if (hint) {
     vi.push(hint.vi);
     en.push(hint.en);
   }
-  if (vi.length === 0) return { vi: `Các nhóm của lớp ${classId} {{me}} chưa nhận ra được nhóm nào ạ.`, en: `I could not recognise any group of ${classId}.` };
-  return { vi: vi.join(" "), en: en.join(" ") };
+  if (vi.length === 0) return undone({ vi: `Các nhóm của lớp ${classId} {{me}} chưa nhận ra được nhóm nào ạ. Nhóm nào là nhóm chính ạ?`, en: `I could not recognise any group of ${classId}. Which one is its main group?` }, "không nhận ra nhóm nào qua tên", "tên nhóm chính, nhóm giáo viên");
+  const text: Bi = { vi: vi.join(" "), en: en.join(" ") };
+  return said.length > 0 ? text : undone(text, "chưa nhận được nhóm nào", "nhóm nào đúng, của bạn nào");
 }
 
 /** "bỏ nhóm B1.9 Nguyễn A": Vinh neither reads the group as the class's nor writes there any more. */
-export function dropGroup(ctx: Ctx, name: string, by: string): Bi {
+export function dropGroup(ctx: Ctx, name: string, by: string): Said {
   const hits = groupByName(ctx, name);
   const g = hits[0];
-  if (!g) return noGroup(name);
-  if (hits.length > 1) return { vi: `{{Me}} thấy ${hits.length} nhóm tên “${name}” nên chưa bỏ gì ạ.`, en: `I found ${hits.length} groups called “${name}”, so I removed nothing.` };
+  if (!g) return noGroup(ctx, name);
+  if (hits.length > 1) return undone({ vi: `Có ${hits.length} nhóm cùng tên “${name}” ạ. {{You}} đổi tên nhóm cần bỏ cho khác đi giúp {{me}} nhé.`, en: `${hits.length} groups are called “${name}”. Please rename the one to remove.` }, "nhiều nhóm cùng tên", "tên nhóm khác nhau");
   const at = ctx.clock.now();
   if (g.kind === "private" || g.kind === "one_to_one") ctx.directory.setVoice(g.zaloId, false, by);
   ctx.directory.classifyGroup(g.zaloId, { kind: "unknown", confidence: 1, evidence: person(by, at, "bỏ nhóm") });
@@ -208,18 +225,18 @@ export function dropGroup(ctx: Ctx, name: string, by: string): Bi {
   // Nothing queued for it goes out any more; the outbox refuses the group from now on.
   ctx.pack.cancelForGroup(g.zaloId, "the group was taken out by the management");
   ctx.pack.groupClassified({ groupId: g.zaloId, kind: "unknown" });
-  return { vi: `Dạ {{me}} không làm gì trong nhóm “${g.name}” nữa ạ. Cần lại thì {{you}} nhắn “thêm nhóm ${g.name}”.`, en: `I do nothing in “${g.name}” any more. To bring it back, say “add the group ${g.name}”.` };
+  return { vi: `Dạ {{me}} không làm gì trong nhóm “${g.name}” nữa ạ. Cần lại thì {{you}} bảo {{me}} một câu.`, en: `I do nothing in “${g.name}” any more. Tell me when you want it back.` };
 }
 
 /** "nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9": a group whose name says nothing. */
-export function setGroup(ctx: Ctx, o: { name: string; kind: "main" | "teachers"; classId: string }, by: string): Bi {
+export function setGroup(ctx: Ctx, o: { name: string; kind: "main" | "teachers"; classId: string }, by: string): Said {
   const hits = groupByName(ctx, o.name);
   const g = hits[0];
-  if (!g) return noGroup(o.name);
-  if (hits.length > 1) return { vi: `{{Me}} thấy ${hits.length} nhóm tên “${o.name}” nên chưa gắn nhóm nào ạ.`, en: `I found ${hits.length} groups called “${o.name}”, so I set none.` };
+  if (!g) return noGroup(ctx, o.name);
+  if (hits.length > 1) return undone({ vi: `Có ${hits.length} nhóm cùng tên “${o.name}” ạ. {{You}} đổi tên một nhóm cho khác đi giúp {{me}} nhé.`, en: `${hits.length} groups are called “${o.name}”. Please rename one of them.` }, "nhiều nhóm cùng tên", "tên nhóm khác nhau");
   const pins = ctx.pack.pinned();
   if (g.zaloId === pins.controlGroupId || g.zaloId === pins.testGroupId || g.kind === "staff") {
-    return { vi: `Nhóm “${g.name}” là nhóm chung của trung tâm nên {{me}} không gắn vào lớp được ạ.`, en: `“${g.name}” is a centre-wide group, so it cannot belong to one class.` };
+    return undone({ vi: `Nhóm “${g.name}” là nhóm chung của trung tâm nên {{me}} không gắn vào lớp được ạ.`, en: `“${g.name}” is a centre-wide group, so it cannot belong to one class.` }, "đây là nhóm chung của trung tâm");
   }
   const at = ctx.clock.now();
   ctx.directory.classifyGroup(g.zaloId, { kind: o.kind, classId: o.classId, confidence: 1, evidence: person(by, at, "gắn nhóm") });
@@ -230,24 +247,17 @@ export function setGroup(ctx: Ctx, o: { name: string; kind: "main" | "teachers";
 
 // --- families told about Vinh ---------------------------------------------------------------------------------------------------
 
-/** The one student with this given name ("Minh" when the class has one Minh), same letters and marks; the answer says the full name back. */
-function onlyOneCalled(name: string, roster: StudentRecord[]): StudentRecord | undefined {
-  const given = (full: string): string => full.normalize("NFC").trim().toLowerCase().split(/\s+/u).at(-1) ?? "";
-  const same = roster.filter((s) => foldVi(given(s.name)) === foldVi(name.trim()));
-  return same.length === 1 && given((same[0] as StudentRecord).name) === name.normalize("NFC").trim().toLowerCase() ? same[0] : undefined;
-}
-
 /** "đã trao đổi với nhà Minh lớp B1.9", "… cả lớp B1.9": Vinh may write in those private groups from now on (or, `on: false`, no longer). */
-export function familiesTold(ctx: Ctx, o: { classId: string; students?: string[]; on: boolean }, by: string): Bi {
+export function familiesTold(ctx: Ctx, o: { classId: string; students?: string[]; on: boolean }, by: string): Said {
   const roster = ctx.pack.students.list(o.classId);
   if (roster.length === 0) {
-    return { vi: `{{Me}} chưa có danh sách lớp ${o.classId} nên chưa biết nhà nào ạ. {{You}} nhắn “nhập danh sách ${o.classId}” trước giúp {{me}} nhé.`, en: `I have no class list for ${o.classId} yet. Please say “import list ${o.classId}” first.` };
+    return undone({ vi: `Lớp ${o.classId} {{me}} chưa có danh sách học viên nên chưa biết nhóm riêng nào của nhà nào ạ.`, en: `I have no student list for ${o.classId} yet, so I do not know which private group is whose.` }, `lớp ${o.classId} chưa có danh sách học viên`, "danh sách học viên hoặc bảng tính của lớp");
   }
   const unclear: string[] = [];
   const wanted: StudentRecord[] = o.students === undefined ? [...roster] : [];
   for (const name of o.students ?? []) {
-    const m = matchStudent(name, roster.map((s) => ({ id: s.id, name: s.name })));
-    const hit = m.id !== undefined && m.score >= DEFAULT_THRESHOLDS.apply ? roster.find((s) => s.id === m.id) : onlyOneCalled(name, roster);
+    const r = studentAmong(ctx, roster, name);
+    const hit = r.ok ? r.student : undefined;
     if (hit) wanted.push(hit);
     else unclear.push(name);
   }
@@ -265,14 +275,16 @@ export function familiesTold(ctx: Ctx, o: { classId: string; students?: string[]
     en.push(o.on ? `Thank you, from now on I write in the private group of ${who.en}.` : `I no longer write in the private group of ${who.en}.`);
   }
   if (missing.length > 0) {
-    vi.push(`${list(missing)} chưa có nhóm riêng được xác nhận; {{you}} nhắn “thêm nhóm lớp ${o.classId}” rồi báo lại {{me}} nhé.`);
-    en.push(`${list(missing)}: no confirmed private group yet; please say “add the groups of ${o.classId}”, then tell me again.`);
+    vi.push(`${list(missing)} chưa có nhóm riêng được xác nhận ạ. {{You}} muốn {{me}} nhận các nhóm của lớp ${o.classId} luôn không?`);
+    en.push(`${list(missing)}: no confirmed private group yet. Shall I take in the groups of ${o.classId}?`);
   }
   if (unclear.length > 0) {
-    vi.push(`{{Me}} chưa rõ ${quoted(unclear)} là bạn nào trong lớp ${o.classId}, {{you}} ghi đủ họ tên giúp {{me}} nhé.`);
-    en.push(`I cannot tell who ${quoted(unclear)} is in ${o.classId}; please give the full name.`);
+    vi.push(`${quoted(unclear)} là bạn nào trong lớp ${o.classId} ạ?`);
+    en.push(`Who is ${quoted(unclear)} in ${o.classId}?`);
   }
-  return { vi: vi.join(" "), en: en.join(" ") };
+  const text: Bi = { vi: vi.join(" "), en: en.join(" ") };
+  if (missing.length === 0 && unclear.length === 0) return text;
+  return undone(text, missing.length > 0 ? "có nhà chưa có nhóm riêng được xác nhận" : "chưa rõ bạn nào", missing.length > 0 ? "nhận các nhóm của lớp (registry.addGroups)" : "họ tên đầy đủ", { done, withoutGroup: missing, unclear });
 }
 
 // --- someone nobody knows in a family's group --------------------------------------------------------------------------------------
@@ -339,8 +351,8 @@ export function placePerson(ctx: Ctx, p: { detail: Record<string, string>; candi
   }
   if (STAFF.includes(word)) {
     return {
-      vi: `Dạ, “${p.candidateName}” dạy lớp nào thì {{you}} nhắn {{me}} nhé, ví dụ “Lớp B1.9: GV chính cô Lan, trợ giảng cô Mai”.`,
-      en: `Please tell me which class “${p.candidateName}” teaches, for example “Lớp B1.9: GV chính cô Lan, trợ giảng cô Mai”.`,
+      vi: `Dạ, “${p.candidateName}” dạy hay trợ giảng lớp nào ạ?`,
+      en: `Which class does “${p.candidateName}” teach or assist?`,
     };
   }
   if (STRANGER.includes(word)) return { vi: `Dạ, {{me}} không nói gì về ${studentName} với “${p.candidateName}” ạ.`, en: `Understood: I tell “${p.candidateName}” nothing about ${studentName}.` };

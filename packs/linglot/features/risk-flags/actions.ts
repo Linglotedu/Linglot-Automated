@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zClassId, zSaidClass } from "../../src/class-id.js";
+import { noClasses, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS } from "../../src/domain/classes.js";
-import { resolveName } from "../../src/matching.js";
-import { visibleClasses } from "../../src/visible-classes.js";
+import { studentAmong, whichStudent } from "../../src/student-person.js";
+import { maySeeClass, visibleClasses } from "../../src/visible-classes.js";
 import { FEATURE_ID, flagLine, overviewText, TYPE_TEXT, type Ctx } from "./engine.js";
 
 export const REMIND_APPLY = "flag.reminded.apply";
@@ -31,27 +32,20 @@ const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? ac
 
 const visible = (actx: ActionCtx, ctx: Ctx): string[] => visibleClasses(ctx, actx.requester);
 
-const NOT_YOURS = (classId: string): Bi => ({
-  vi: `Lớp ${classId} không phải lớp của {{you}}, nên {{me}} không xem được giúp {{you}}. Lớp của {{you}} thì {{you}} hỏi “lớp <mã lớp> có bạn nào đáng lo không” nhé.`,
-  en: `${classId} is not one of your classes, so I cannot show it. For your own class, ask “any students to watch in <class>”.`,
-});
-const NO_CLASS: Bi = { vi: "{{Me}} không thấy lớp nào đang học của {{you}}.", en: "I cannot find an active class of yours." };
+const notYours = (classId: string): ActionResult =>
+  notDone({ vi: `Lớp ${classId} không phải lớp của {{you}} nên {{me}} không xem giúp được ạ.`, en: `${classId} is not one of your classes, so I cannot show it.` }, { why: "không phải lớp của người hỏi", keep: false });
 
 const prefix = (actx: ActionCtx, b: Bi): Bi => (actx.mode === "shadow" ? { vi: `${TRIAL.vi}${b.vi}`, en: `${TRIAL.en}${b.en}` } : b);
 
 // --- flags.list -----------------------------------------------------------------------------------------------------------
 
-const listArgs = z.object({ classId: zClassId.optional(), level: z.enum(LEVELS as [string, ...string[]]).optional(), nonce });
+const listArgs = z.object({ classId: zSaidClass.optional(), level: z.enum(LEVELS as [string, ...string[]]).optional(), nonce });
 type ListArgs = z.infer<typeof listArgs>;
 
 /** The open flags of the classes the person may see (a class, a level, or all), grouped by class. */
 export function listText(ctx: Ctx, actx: ActionCtx, a: { classId?: string | undefined; level?: string | undefined }): Bi {
   const mine = visible(actx, ctx);
-  if (a.classId !== undefined && !mine.includes(a.classId)) {
-    return ctx.pack.classes.get(a.classId)?.status === "active" ? NOT_YOURS(a.classId) : { vi: `{{Me}} không thấy lớp ${a.classId} đang học.`, en: `I cannot find an active class ${a.classId}.` };
-  }
-  const classes = mine.filter((c) => (a.classId === undefined || c === a.classId) && (a.level === undefined || ctx.pack.classes.get(c)?.level === a.level));
-  if (classes.length === 0) return a.level !== undefined ? { vi: `Không có lớp ${a.level} nào đang học.`, en: `There is no active ${a.level} class.` } : NO_CLASS;
+  const classes = a.classId !== undefined ? [a.classId] : mine.filter((c) => a.level === undefined || ctx.pack.classes.view(c).level === a.level);
   const flags = ctx.pack.flags.open({ shadow: actx.mode === "shadow" }).filter((f) => classes.includes(f.classId));
   const where: Bi = a.classId !== undefined ? { vi: ` lớp ${a.classId}`, en: ` in ${a.classId}` } : a.level !== undefined ? { vi: ` khối ${a.level}`, en: ` in ${a.level}` } : { vi: "", en: "" };
   if (flags.length === 0) return { vi: `Hiện không có bạn nào${where.vi} đang được theo dõi.`, en: `No student${where.en} has an open flag.` };
@@ -64,12 +58,12 @@ export function listText(ctx: Ctx, actx: ActionCtx, a: { classId?: string | unde
     vi.push(l.vi);
     en.push(l.en);
   }
-  vi.push("Chỉ là sự việc để {{you}} xem; nhắc rồi thì nhắn “đã nhắc <tên> rồi”, ổn rồi thì “<tên> ổn rồi, bỏ theo dõi”.");
-  en.push("These are facts to look at; once reminded say “I reminded <name>”, once fine say “stop watching <name>”.");
+  vi.push("Chỉ là sự việc để {{you}} xem; bạn nào {{you}} nhắc rồi hoặc đã ổn thì bảo {{me}} một câu nhé.");
+  en.push("These are facts to look at; tell me whom you have reminded, or who is fine now.");
   return { vi: vi.join("\n"), en: en.join("\n") };
 }
 
-export const listAction = defineAction({
+export const listAction = staffTool(defineAction({
   id: "flags.list",
   feature: FEATURE_ID,
   description: {
@@ -90,36 +84,37 @@ export const listAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx, a: ListArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
+    if (a.classId !== undefined && !maySeeClass(ctx, actx.requester, a.classId)) return Promise.resolve(notYours(a.classId));
+    if (a.classId === undefined && !visible(actx, ctx).some((c) => a.level === undefined || ctx.pack.classes.view(c).level === a.level)) return Promise.resolve(noClasses(ctx, actx.requester, a.level));
     return Promise.resolve(biMessage(prefix(actx, listText(ctx, actx, a))));
   },
-});
+}));
 
 // --- finding a student ------------------------------------------------------------------------------------------------------
 
-type Found = { ok: true; studentId: string; classId: string; name: string } | { ok: false; reply: Bi };
+type Found = { ok: true; studentId: string; classId: string; name: string } | { ok: false; result: ActionResult };
 
 /** The student a typed name means, among the classes the person may see (or the named class); two possible students are asked. */
 function findStudent(ctx: Ctx, actx: ActionCtx, name: string, classId: string | undefined): Found {
-  const mine = visible(actx, ctx);
-  if (classId !== undefined && !mine.includes(classId)) return { ok: false, reply: NOT_YOURS(classId) };
-  const classes = classId !== undefined ? [classId] : mine;
-  if (classes.length === 0) return { ok: false, reply: NO_CLASS };
-  const roster = classes.flatMap((c) => ctx.pack.students.list(c).map((s) => ({ id: s.id, name: s.name, classId: c })));
-  const r = resolveName(name, roster);
-  if (r.ok) return { ok: true, studentId: r.student.id, classId: r.student.classId, name: r.student.name };
-  if (r.options.length > 0) {
-    const opts = r.options.map((o) => `${o.name} (${o.classId})`).join(", ");
-    return { ok: false, reply: { vi: `“${name}” là bạn nào: ${opts}? {{You}} ghi họ tên đầy đủ giúp {{me}} nhé.`, en: `Which “${name}”: ${opts}? Please write the full name.` } };
+  if (classId !== undefined && !maySeeClass(ctx, actx.requester, classId)) return { ok: false, result: notYours(classId) };
+  const classes = classId !== undefined ? [classId] : visible(actx, ctx);
+  if (classes.length === 0) return { ok: false, result: noClasses(ctx, actx.requester) };
+  const roster = classes.flatMap((c) => ctx.pack.students.list(c));
+  if (roster.length === 0) {
+    const where: Bi = classId !== undefined ? { vi: `Lớp ${classId}`, en: classId } : { vi: "Các lớp", en: "the classes" };
+    return { ok: false, result: notDone({ vi: `${where.vi} {{me}} chưa có danh sách học viên nên chưa biết “${name}” là bạn nào ạ.`, en: `I have no student list for ${where.en} yet, so I do not know who “${name}” is.` }, { why: "chưa có danh sách học viên", need: "danh sách học viên hoặc bảng tính của lớp" }) };
   }
-  return { ok: false, reply: { vi: `{{Me}} không thấy bạn “${name}” trong lớp của {{you}}. {{You}} ghi họ tên đầy đủ giúp {{me}} nhé.`, en: `I cannot find “${name}” in your classes. Please write the full name.` } };
+  const r = studentAmong(ctx, roster, name);
+  if (r.ok) return { ok: true, studentId: r.student.id, classId: r.student.classId, name: r.student.name };
+  return { ok: false, result: classId !== undefined ? whichStudent(name, r.options, `lớp ${classId}`, classId) : whichStudent(name, r.options, "các lớp", "the classes", true) };
 }
 
 // --- student.overview -----------------------------------------------------------------------------------------------------
 
-const studentArgs = z.object({ classId: zClassId.optional(), student: z.string().min(1).max(80), nonce });
+const studentArgs = z.object({ classId: zSaidClass.optional(), student: z.string().min(1).max(80), nonce });
 type StudentArgs = z.infer<typeof studentArgs>;
 
-export const overviewAction = defineAction({
+export const overviewAction = staffTool(defineAction({
   id: "student.overview",
   feature: FEATURE_ID,
   description: {
@@ -142,10 +137,10 @@ export const overviewAction = defineAction({
   run(actx, a: StudentArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const s = findStudent(ctx, actx, a.student, a.classId);
-    if (!s.ok) return Promise.resolve(biMessage(s.reply));
+    if (!s.ok) return Promise.resolve(s.result);
     return Promise.resolve(biMessage(prefix(actx, overviewText(ctx, s.classId, s.studentId, ctx.clock.now(), actx.mode === "shadow"))));
   },
-});
+}));
 
 // --- flag.reminded and flag.close (two steps: find, then read back) --------------------------------------------------------
 
@@ -216,7 +211,7 @@ export const closeApplyAction = defineAction({
   },
 });
 
-const stepArgs = z.object({ classId: zClassId.optional(), student: z.string().min(1).max(80), reason: z.string().max(300).optional(), nonce });
+const stepArgs = z.object({ classId: zSaidClass.optional(), student: z.string().min(1).max(80), reason: z.string().max(300).optional(), nonce });
 type StepArgs = z.infer<typeof stepArgs>;
 
 /** Step one of `flag.reminded` / `flag.close`: finds the student and their open flags, then reads back (step two). */
@@ -224,9 +219,9 @@ async function stepRun(actx: ActionCtx, a: StepArgs, apply: string): Promise<Act
   const ctx = needCtx(actx);
   if (actx.requester.kind !== "person") return biMessage({ vi: "Việc này chỉ làm được qua Zalo.", en: "This can only be done on Zalo." });
   const s = findStudent(ctx, actx, a.student, a.classId);
-  if (!s.ok) return biMessage(s.reply);
+  if (!s.ok) return s.result;
   const flags = ctx.pack.flags.open({ studentId: s.studentId, shadow: actx.mode === "shadow" });
-  if (flags.length === 0) return biMessage({ vi: `${s.name} (${s.classId}) không có cờ theo dõi nào đang mở.`, en: `${s.name} (${s.classId}) has no open flag.` });
+  if (flags.length === 0) return notDone({ vi: `${s.name} (${s.classId}) hiện không có gì {{me}} đang theo dõi ạ.`, en: `${s.name} (${s.classId}) has no open flag.` }, { why: "bạn này không có cờ theo dõi nào đang mở", facts: { student: s.name } });
   const what: Bi = { vi: flags.map((f) => TYPE_TEXT[f.type].vi).join(", "), en: flags.map((f) => TYPE_TEXT[f.type].en).join(", ") };
   const out = await ctx.pack.run({
     action: apply,
@@ -234,10 +229,10 @@ async function stepRun(actx: ActionCtx, a: StepArgs, apply: string): Promise<Act
     requester: actx.requester,
     reason: `${apply} ${s.classId}`,
   });
-  return out.messageVi !== undefined ? { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) } : {};
+  return saidBy(out);
 }
 
-export const remindedAction = defineAction({
+export const remindedAction = staffTool(defineAction({
   id: "flag.reminded",
   feature: FEATURE_ID,
   description: {
@@ -260,9 +255,9 @@ export const remindedAction = defineAction({
   describeVi: (a) => `ghi là đã nhắc ${a.student}`,
   describeEn: (a) => `note that ${a.student} was reminded`,
   run: (actx, a: StepArgs) => stepRun(actx, a, REMIND_APPLY),
-});
+}));
 
-export const closeAction = defineAction({
+export const closeAction = staffTool(defineAction({
   id: "flag.close",
   feature: FEATURE_ID,
   description: {
@@ -284,6 +279,6 @@ export const closeAction = defineAction({
   describeVi: (a) => `bỏ theo dõi ${a.student}`,
   describeEn: (a) => `stop watching ${a.student}`,
   run: (actx, a: StepArgs) => stepRun(actx, a, CLOSE_APPLY),
-});
+}));
 
 export const riskFlagsActions: AnyActionDef[] = [listAction, overviewAction, remindedAction, remindApplyAction, closeAction, closeApplyAction];

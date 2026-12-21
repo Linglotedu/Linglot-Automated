@@ -36,7 +36,7 @@ function classFor(ctx: Ctx, by: string, threadId: string, named: string | undefi
   return open.length === 1 ? open[0] : undefined;
 }
 
-const trial = (b: Bi): Bi => ({ vi: `(Chế độ thử: chưa ghi gì.) ${b.vi}`, en: `(Trial mode: nothing was written down.) ${b.en}` });
+const trial = (b: Bi): Bi => ({ vi: `(Chế độ thử) ${b.vi}`, en: `(Trial mode) ${b.en}` });
 
 /** Writes the pages down and says what happens next. Nothing asked and no page named: no words, so the conversation answers. */
 export function sayNoKey(ctx: Ctx, r: Requester, a: NoKeyArgs, mode: string): ActionResult {
@@ -49,7 +49,7 @@ export function sayNoKey(ctx: Ctx, r: Requester, a: NoKeyArgs, mode: string): Ac
     bookId = a.book === undefined && classId !== undefined ? ctx.pack.books.of(classId) : undefined;
     if (bookId === undefined) {
       const pick = pickBook(ctx, a.book === undefined ? undefined : bookName(a.book), by);
-      if (!pick.ok) return biMessage(bookProblem(pick, { vi: `trang ${a.page} sách B2 không có đáp án`, en: `no key for page ${a.page} book B2` }));
+      if (!pick.ok) return bookProblem(pick);
       bookId = pick.bookId;
     }
     pages = [a.page];
@@ -60,7 +60,7 @@ export function sayNoKey(ctx: Ctx, r: Requester, a: NoKeyArgs, mode: string): Ac
     if (bookId === undefined || pages.length === 0) return nothing;
   }
   const book = bookId;
-  if (!mayKeyBook(ctx, by, book)) return biMessage(notYourBook(book));
+  if (!mayKeyBook(ctx, by, book)) return notYourBook(ctx, by, book);
   const have = pages.filter((p) => ctx.pack.keys.forPage(book, p) !== undefined);
   const none = pages.filter((p) => !have.includes(p));
   if (none.length === 0) return biMessage({ vi: `Trang ${have.join(", ")} {{me}} có đáp án rồi ạ, {{me}} chấm theo đáp án đó.`, en: `I already have the key of page ${have.join(", ")} and mark with it.` });

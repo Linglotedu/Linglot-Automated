@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zClassId, zSaidClass } from "../../src/class-id.js";
+import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import type { KeyItemChange } from "../../src/domain/keys.js";
 import { normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
 import {
@@ -39,8 +40,7 @@ const nonce = z.string().min(1).default(() => randomUUID());
  */
 const KEY_PEOPLE = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
 
-const TRIAL: Bi = { vi: "(Chế độ thử: chưa lưu gì.) ", en: "(Trial mode: nothing was stored.) " };
-const ADD_EXAMPLE: Bi = { vi: "đáp án trang 24 sách B2", en: "answer key page 24 book B2" };
+const TRIAL: Bi = { vi: "(Chế độ thử) ", en: "(Trial mode) " };
 
 function needCtx(actx: ActionCtx): Ctx {
   const ctx = actx.feature as Ctx | undefined;
@@ -67,8 +67,8 @@ const zPage = z.number().int().min(1).max(2000);
 
 /** What the person is asked to answer under a draft's read-back. */
 const howToOk = (group: string | undefined): Bi => ({
-  vi: `{{You}} trả lời “${yesWord(group).vi}” thì {{me}} lưu; sai câu nào thì nhắn, ví dụ “bài 2 câu 3 là has gone”.`,
-  en: `Reply “${yesWord(group).en}” and I will store it; to change one, write e.g. “exercise 2 item 3 is has gone”.`,
+  vi: `{{You}} trả lời “${yesWord(group).vi}” thì {{me}} lưu; sai câu nào thì nói {{me}} sửa.`,
+  en: `Reply “${yesWord(group).en}” and I will store it; tell me which item is wrong.`,
 });
 
 // --- key.approve (step two of key.add) -------------------------------------------------------------------------------------
@@ -80,8 +80,8 @@ const unreadLine = (unread: readonly string[]): Bi =>
   unread.length === 0
     ? { vi: "", en: "" }
     : {
-        vi: `\n{{Me}} chưa đọc được: ${unread.map((u) => `bài ${u.replace("/", " câu ")}`).join(", ")}; {{you}} nhắn thêm giúp {{me}} (“bài 2 câu 3 là …”).`,
-        en: `\nI could not read: ${unread.map((u) => `exercise ${u.replace("/", " item ")}`).join(", ")}; please add them (“exercise 2 item 3 is …”).`,
+        vi: `\n{{Me}} chưa đọc được: ${unread.map((u) => `bài ${u.replace("/", " câu ")}`).join(", ")}; {{you}} cho {{me}} đáp án mấy câu đó nhé.`,
+        en: `\nI could not read: ${unread.map((u) => `exercise ${u.replace("/", " item ")}`).join(", ")}; please give me those answers.`,
       };
 
 function draftText(a: { bookId: string; page: number; items: readonly ShownItem[]; unread: readonly string[]; unit?: string | undefined; group?: string | undefined }): Bi {
@@ -125,9 +125,9 @@ export const approveAction = defineAction({
 
 // --- key.none ---------------------------------------------------------------------------------------------------------------
 
-const noneArgs = z.object({ page: zPage.optional(), book: z.string().min(1).max(80).optional(), classId: zClassId.optional(), nonce });
+const noneArgs = z.object({ page: zPage.optional(), book: z.string().min(1).max(80).optional(), classId: zSaidClass.optional(), nonce });
 
-export const noneAction = defineAction({
+export const noneAction = staffTool(defineAction({
   id: NO_KEY_ACTION,
   feature: FEATURE_ID,
   description: {
@@ -147,7 +147,7 @@ export const noneAction = defineAction({
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run: (actx, a) => Promise.resolve(sayNoKey(needCtx(actx), actx.requester, a, actx.mode)),
-});
+}));
 
 // --- key.add (step one) ----------------------------------------------------------------------------------------------------
 
@@ -160,39 +160,23 @@ const addArgs = z.object({
 });
 type AddArgs = z.infer<typeof addArgs>;
 
-const PHOTO_PROBLEM: Record<"download" | "not-image" | "budget" | "ai" | "unreadable", Bi> = {
-  download: { vi: "{{Me}} chưa tải được ảnh. {{You}} gửi lại ảnh giúp {{me}} nhé; {{me}} chưa lưu gì.", en: "I could not download the photo. Please send it again; nothing was stored." },
-  "not-image": { vi: "Tệp này không phải ảnh. {{You}} chụp trang đáp án gửi {{me}} nhé; {{me}} chưa lưu gì.", en: "That file is not a photo. Please send a photo of the answer page; nothing was stored." },
-  budget: {
-    vi: "Tháng này hết phần chi phí AI để đọc ảnh. {{You}} gõ đáp án giúp {{me}}, ví dụ “đáp án trang 24 bài 1: 1 went, 2 saw”; {{me}} chưa lưu gì.",
-    en: "This month's AI budget for reading photos is used up. Please type the key, e.g. “answer key page 24 exercise 1: 1 went, 2 saw”; nothing was stored.",
-  },
-  ai: {
-    vi: "{{Me}} chưa đọc được ảnh lúc này. {{You}} gửi lại sau ít phút, hoặc gõ đáp án, ví dụ “đáp án trang 24 bài 1: 1 went, 2 saw”; {{me}} chưa lưu gì.",
-    en: "I cannot read the photo right now. Please send it again in a few minutes, or type the key, e.g. “answer key page 24 exercise 1: 1 went, 2 saw”; nothing was stored.",
-  },
-  unreadable: {
-    vi: "{{Me}} không đọc được đáp án trong ảnh (mờ, nghiêng hoặc thiếu). {{You}} chụp lại thẳng, rõ cả trang giúp {{me}}, hoặc gõ đáp án; {{me}} chưa lưu gì.",
-    en: "I could not read the answers in the photo (blurred, tilted or cut off). Please take it again, straight and whole, or type the key; nothing was stored.",
-  },
+const PHOTO_PROBLEM: Record<"download" | "not-image" | "budget" | "ai" | "unreadable", { reply: Bi; why: string; need: string }> = {
+  download: { reply: { vi: "{{Me}} chưa tải được ảnh ạ, {{you}} gửi lại giúp {{me}} nhé.", en: "I could not download the photo; please send it again." }, why: "ảnh không tải về được", need: "gửi lại ảnh" },
+  "not-image": { reply: { vi: "Tệp này không phải ảnh ạ, {{you}} chụp trang đáp án gửi {{me}} nhé.", en: "That file is not a photo; please send a photo of the answer page." }, why: "tệp gửi không phải ảnh", need: "ảnh trang đáp án" },
+  budget: { reply: { vi: "Tháng này hết phần chi phí AI để đọc ảnh rồi ạ. {{You}} gõ đáp án thì {{me}} vẫn nhận được.", en: "This month's AI budget for reading photos is used up. I can still take a key you type." }, why: "hết chi phí AI đọc ảnh tháng này", need: "đáp án gõ tay" },
+  ai: { reply: { vi: "Lúc này {{me}} chưa đọc được ảnh ạ. {{You}} gửi lại sau ít phút, hoặc gõ đáp án cũng được.", en: "I cannot read the photo right now. Please send it again in a few minutes, or type the key." }, why: "phần đọc ảnh đang trục trặc", need: "gửi lại ảnh sau ít phút, hoặc đáp án gõ tay" },
+  unreadable: { reply: { vi: "Ảnh này {{me}} không đọc ra đáp án ạ (mờ, nghiêng hoặc thiếu). {{You}} chụp lại thẳng, rõ cả trang giúp {{me}} nhé.", en: "I could not read the answers in this photo (blurred, tilted or cut off). Please take it again, straight and whole." }, why: "ảnh mờ, nghiêng hoặc thiếu", need: "ảnh rõ cả trang" },
 };
 
-/** No photo and no typed items: the stored key of the page, or how to add one. */
-function showOrHow(ctx: Ctx, page: number | undefined, book: string | undefined, by: string, canAdd: boolean): Bi {
-  const how: Bi = canAdd
-    ? { vi: "Để thêm đáp án, {{you}} gửi ảnh trang đáp án trong sách giáo viên kèm câu “đáp án trang 24 sách B2”, hoặc gõ “đáp án trang 24 bài 1: 1 went, 2 saw”.", en: "To add a key, send a photo of the answer page of the teacher's book with “answer key page 24 book B2”, or type “answer key page 24 exercise 1: 1 went, 2 saw”." }
-    : { vi: "", en: "" };
-  if (page === undefined) return how;
+/** No photo and no typed items: the stored key of the page, or what is needed to add one. */
+function showOrHow(ctx: Ctx, page: number | undefined, book: string | undefined, by: string, canAdd: boolean): ActionResult {
+  const need = canAdd ? "ảnh trang đáp án của sách giáo viên, hoặc đáp án gõ tay" : "giáo viên của lớp gửi đáp án";
+  if (page === undefined) return notDone({ vi: "{{You}} gửi {{me}} ảnh trang đáp án, hoặc gõ đáp án vào đây nhé.", en: "Please send me a photo of the answer page, or type the answers here." }, { why: "chưa thấy ảnh hay đáp án nào", need, keep: false });
   const pick = pickBook(ctx, book === undefined ? undefined : bookName(book), by);
-  if (!pick.ok) return bookProblem(pick, ADD_EXAMPLE);
+  if (!pick.ok) return bookProblem(pick);
   const k = ctx.pack.keys.forPage(pick.bookId, page);
-  if (!k) {
-    return {
-      vi: `Chưa có đáp án trang ${page} sách ${pick.bookId}. ${how.vi}`.trim(),
-      en: `There is no key for page ${page}, book ${pick.bookId}. ${how.en}`.trim(),
-    };
-  }
-  return keyList({ ...k, unit: unitOf(ctx, k.bookId, k.page) });
+  if (!k) return notDone({ vi: `Chưa có đáp án trang ${page} sách ${pick.bookId} ạ.${canAdd ? " {{You}} gửi ảnh trang đáp án là {{me}} lưu." : ""}`, en: `There is no key for page ${page}, book ${pick.bookId}.${canAdd ? " Send a photo of the answer page and I will store it." : ""}` }, { why: "trang này chưa có đáp án", need, keep: false, facts: { book: pick.bookId, page } });
+  return biMessage(keyList({ ...k, unit: unitOf(ctx, k.bookId, k.page) }));
 }
 
 export async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult> {
@@ -202,14 +186,14 @@ export async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult>
   const canAdd = mayAddKeys(ctx, by);
   const photos = a.items === undefined ? latestPhotos(ctx, by, threadId) : [];
   const photo = photos[0];
-  if (a.items === undefined && photo === undefined) return biMessage(showOrHow(ctx, a.page, a.book, by, canAdd));
+  if (a.items === undefined && photo === undefined) return showOrHow(ctx, a.page, a.book, by, canAdd);
   if (!canAdd) {
-    return biMessage({ vi: "Đáp án do thầy cô của lớp, chuyên môn hoặc ban quản lý thêm; {{me}} chưa lưu gì.", en: "Answer keys are added by a teacher, the chuyên môn or the management; nothing was stored." });
+    return notDone({ vi: "Đáp án do thầy cô của lớp, chuyên môn hoặc ban quản lý thêm ạ.", en: "Answer keys are added by a teacher, the chuyên môn or the management." }, { why: "người này không thêm được đáp án", keep: false });
   }
   const pick = pickBook(ctx, a.book === undefined ? undefined : bookName(a.book), by);
-  if (!pick.ok) return biMessage(bookProblem(pick, ADD_EXAMPLE));
+  if (!pick.ok) return bookProblem(pick);
   const bookId = pick.bookId;
-  if (!mayKeyBook(ctx, by, bookId)) return biMessage(notYourBook(bookId));
+  if (!mayKeyBook(ctx, by, bookId)) return notYourBook(ctx, by, bookId);
 
   // A file, or several photos: read sheet by sheet and put to the person once.
   const media = a.page === undefined ? photos : photos.slice(0, 1);
@@ -225,28 +209,25 @@ export async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult>
   let hash: string | undefined;
   let unit: string | undefined;
   if (a.items !== undefined) {
-    if (page === undefined) return biMessage({ vi: "Trang mấy ạ? Ví dụ “đáp án trang 24 bài 1: 1 went, 2 saw”; {{me}} chưa lưu gì.", en: "Which page? E.g. “answer key page 24 exercise 1: 1 went, 2 saw”; nothing was stored." });
+    if (page === undefined) return notDone({ vi: "Trang mấy ạ?", en: "Which page is it?" }, { why: "chưa rõ trang nào", need: "số trang" });
     const typed = parseTypedKey(a.items, a.exercise === undefined ? undefined : normalizeLabel(a.exercise));
     if (typed.bad.length > 0 || typed.items.length === 0) {
       const bad = typed.bad.length > 0 ? typed.bad : [a.items];
-      return biMessage({
-        vi: `{{Me}} chưa đọc được: “${bad.join("”, “")}”. {{You}} ghi số bài rồi từng câu, ví dụ “đáp án trang ${page} bài 1: 1 went, 2 saw/seen”; {{me}} chưa lưu gì.`,
-        en: `I could not read: “${bad.join("”, “")}”. Write the exercise, then each item, e.g. “answer key page ${page} exercise 1: 1 went, 2 saw/seen”; nothing was stored.`,
-      });
+      return notDone(
+        { vi: `Chỗ này {{me}} chưa đọc ra ạ: “${bad.join("”, “")}”. Bài mấy, câu mấy, đáp án là gì ạ?`, en: `I could not read “${bad.join("”, “")}”. Which exercise, which item, and what is the answer?` },
+        { why: "chưa đọc ra một phần đáp án", need: "số bài, số câu và đáp án của chỗ đó", facts: { unread: bad, read: typed.items.length } },
+      );
     }
     items = typed.items;
   } else {
     const read = await readPhoto(ctx, sheets[0] as NonNullable<(typeof sheets)[0]>, page);
-    if (!read.ok) return biMessage(PHOTO_PROBLEM[read.reason]);
+    if (!read.ok) return notDone(PHOTO_PROBLEM[read.reason].reply, { why: PHOTO_PROBLEM[read.reason].why, need: PHOTO_PROBLEM[read.reason].need, keep: false });
     if (page !== undefined && read.page !== undefined && read.page !== page) {
-      return biMessage({
-        vi: `Ảnh là trang ${read.page} nhưng {{you}} ghi trang ${page}. {{You}} gửi lại đúng trang, hoặc nhắn lại số trang giúp {{me}}; {{me}} chưa lưu gì.`,
-        en: `The photo shows page ${read.page}, but you wrote page ${page}. Please send the right page, or the page number again; nothing was stored.`,
-      });
+      return notDone({ vi: `Ảnh này là trang ${read.page}, còn {{you}} nói trang ${page}. Trang nào đúng ạ?`, en: `The photo shows page ${read.page}, but you said page ${page}. Which one is right?` }, { why: "số trang trong ảnh khác số trang được nói", need: "số trang đúng", facts: { pageInPhoto: read.page, pageSaid: page } });
     }
     page = page ?? read.page;
     if (page === undefined) {
-      return biMessage({ vi: "{{Me}} không thấy số trang trong ảnh. {{You}} nhắn “đáp án trang … sách …” giúp {{me}} nhé; {{me}} chưa lưu gì.", en: "I cannot see the page number in the photo. Please send “answer key page … book …”; nothing was stored." });
+      return notDone({ vi: "Trong ảnh {{me}} không thấy số trang, đây là trang mấy ạ?", en: "I cannot see the page number in the photo. Which page is it?" }, { why: "ảnh không có số trang", need: "số trang" });
     }
     items = read.items;
     unread = read.unread;
@@ -288,12 +269,12 @@ export async function addRun(actx: ActionCtx, a: AddArgs): Promise<ActionResult>
       data: { askCode: out.askCode, keyId: draft.id },
     };
   }
-  if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
-  return biMessage({ vi: "{{Me}} chưa lưu được đáp án này.", en: "I could not store this key." });
+  if (out.messageVi !== undefined) return saidBy(out);
+  return notDone({ vi: "{{Me}} chưa lưu được đáp án này ạ.", en: "I could not store this key." }, { why: `lệnh không chạy (${out.status})` });
 }
 
 /** "Đáp án trang 24 sách B2" with a photo, or typed items: read back as a numbered list; "ok" stores it for the book. */
-export const addAction = defineAction({
+export const addAction = staffTool(defineAction({
   id: "key.add",
   feature: FEATURE_ID,
   description: {
@@ -314,7 +295,7 @@ export const addAction = defineAction({
   describeVi: (a) => `thêm đáp án${a.page === undefined ? "" : ` trang ${a.page}`}${a.book === undefined ? "" : ` sách ${a.book}`}`,
   describeEn: (a) => `add the answer key${a.page === undefined ? "" : ` of page ${a.page}`}${a.book === undefined ? "" : `, book ${a.book}`}`,
   run: addRun,
-});
+}));
 
 // --- key.file.save: a file or several photos, read and put to their sender ---------------------------------------------------
 
@@ -400,8 +381,8 @@ export const fixSaveAction = defineAction({
       if (!(err instanceof RangeError)) throw err;
       return Promise.resolve(
         biMessage({
-          vi: `Đáp án trang ${a.page} sách ${a.bookId} đã đổi sau khi {{me}} hỏi, nên {{me}} chưa sửa. {{You}} nhắn lại thay đổi giúp {{me}} nhé.`,
-          en: `The key for page ${a.page}, book ${a.bookId}, changed after I asked, so I changed nothing. Please send the change again.`,
+          vi: `Đáp án trang ${a.page} sách ${a.bookId} đã đổi sau khi {{me}} hỏi, nên {{me}} chưa sửa ạ. {{You}} còn muốn đổi câu này không?`,
+          en: `The key for page ${a.page}, book ${a.bookId}, changed after I asked, so I have not changed it. Do you still want this change?`,
         }),
       );
     }
@@ -409,54 +390,51 @@ export const fixSaveAction = defineAction({
 });
 
 /** The key the fix means: the page named (the person's own draft of it first, else the stored key), else their latest one. */
-function targetOf(ctx: Ctx, a: FixArgs, by: string): { ok: true; key: AnswerKey } | { ok: false; say: Bi } {
+function targetOf(ctx: Ctx, a: FixArgs, by: string): { ok: true; key: AnswerKey } | { ok: false; result: ActionResult } {
   if (a.page === undefined) {
     const k = recentKeyOf(ctx, by);
     if (k) return { ok: true, key: k };
     // The answers Vinh worked out and showed these teachers lately ("sai câu nào thầy cô nhắn em sửa").
     const shown = ctx.pack.solved.toldTo(classesOf(ctx, by), new Date(ctx.clock.now().getTime() - 7 * 86_400_000)).filter((s) => ctx.pack.keys.forPage(s.bookId, s.page) === undefined && s.items.some((i) => normalizeLabel(i.item) === normalizeLabel(a.item) && (a.exercise === undefined || normalizeLabel(i.exercise) === normalizeLabel(a.exercise))));
     if (shown.length === 1 && shown[0]) return { ok: true, key: shown[0] };
-    return { ok: false, say: { vi: "Đáp án trang nào, sách nào ạ? Ví dụ “trang 24 sách B2 bài 3 câu 2 chấp nhận cả has gone”.", en: "Which page and book? E.g. “page 24 book B2 exercise 3 item 2 also accept has gone”." } };
+    return { ok: false, result: notDone({ vi: "Đáp án trang nào, sách nào ạ?", en: "Which page, of which book?" }, { why: "chưa rõ trang nào", need: "số trang và tên sách" }) };
   }
   const pick = pickBook(ctx, a.book === undefined ? undefined : bookName(a.book), by);
-  if (!pick.ok) return { ok: false, say: bookProblem(pick, { vi: "trang 24 sách B2 bài 3 câu 2 là has gone", en: "page 24 book B2 exercise 3 item 2 is has gone" }) };
+  if (!pick.ok) return { ok: false, result: bookProblem(pick) };
   const mine = recentKeyOf(ctx, by);
   if (mine && mine.state === "draft" && mine.bookId === pick.bookId && mine.page === a.page) return { ok: true, key: mine };
   const k = ctx.pack.keys.forPage(pick.bookId, a.page) ?? ctx.pack.solved.forPage(pick.bookId, a.page);
   if (k) return { ok: true, key: k };
-  return { ok: false, say: { vi: `Chưa có đáp án trang ${a.page} sách ${pick.bookId} để sửa.`, en: `There is no key for page ${a.page}, book ${pick.bookId}, to change.` } };
+  return { ok: false, result: notDone({ vi: `Trang ${a.page} sách ${pick.bookId} chưa có đáp án nào để sửa ạ. {{You}} gửi {{me}} ảnh trang đáp án nhé?`, en: `There is no key yet for page ${a.page}, book ${pick.bookId}. Could you send me a photo of the answer page?` }, { why: "trang này chưa có đáp án", need: "đáp án của trang (key.add)", facts: { page: a.page, book: pick.bookId } }) };
 }
 
 export async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const by = byOf(actx.requester);
   const target = targetOf(ctx, a, by);
-  if (!target.ok) return biMessage(target.say);
+  if (!target.ok) return target.result;
   const k = target.key;
   // The admin page (not a person) is bound to no class.
-  if (actx.requester.kind === "person" && !mayKeyBook(ctx, by, k.bookId)) return biMessage(notYourBook(k.bookId));
+  if (actx.requester.kind === "person" && !mayKeyBook(ctx, by, k.bookId)) return notYourBook(ctx, by, k.bookId);
   const item = normalizeLabel(a.item);
   let exercise = a.exercise === undefined ? undefined : normalizeLabel(a.exercise);
   if (exercise === undefined) {
     const holders = [...new Set(k.items.filter((i) => normalizeLabel(i.item) === item).map((i) => normalizeLabel(i.exercise)))];
     const only = holders[0];
     if (holders.length !== 1 || only === undefined) {
-      return biMessage({
-        vi: `Câu ${a.item} của bài nào ạ? Ví dụ “bài ${holders[0] ?? "2"} câu ${a.item} …” (trang ${k.page} sách ${k.bookId}).`,
-        en: `Item ${a.item} of which exercise? E.g. “exercise ${holders[0] ?? "2"} item ${a.item} …” (page ${k.page}, book ${k.bookId}).`,
-      });
+      return notDone({ vi: `Câu ${a.item} của bài nào ạ${holders.length > 0 ? `: bài ${holders.join(", ")}` : ""}?`, en: `Item ${a.item} of which exercise${holders.length > 0 ? `: ${holders.join(", ")}` : ""}?` }, { why: holders.length > 0 ? "nhiều bài có câu này" : "đáp án không có câu này", need: "số bài", facts: { page: k.page, book: k.bookId, exercises: holders } });
     }
     exercise = only;
   }
   const has = k.items.some((i) => normalizeLabel(i.exercise) === exercise && normalizeLabel(i.item) === item);
   if (!has && a.change !== "answers") {
-    return biMessage({ vi: `Đáp án trang ${k.page} sách ${k.bookId} không có bài ${exercise} câu ${a.item}.`, en: `The key for page ${k.page}, book ${k.bookId}, has no exercise ${exercise} item ${a.item}.` });
+    return notDone({ vi: `Đáp án trang ${k.page} sách ${k.bookId} không có bài ${exercise} câu ${a.item} ạ. Câu nào đúng ạ?`, en: `The key for page ${k.page}, book ${k.bookId}, has no exercise ${exercise} item ${a.item}. Which item do you mean?` }, { why: "đáp án không có câu này", need: "đúng số bài, số câu" });
   }
   let change: KeyItemChange;
   if (a.change === "exclude" || a.change === "open") change = { kind: a.change, exercise, item };
   else {
     const answers = a.change === "answers" ? answersOf(a.answer ?? "") : [cleanAnswer(a.answer ?? "")].filter((x) => x !== "");
-    if (answers.length === 0) return biMessage({ vi: "Đáp án mới là gì ạ? Ví dụ “bài 2 câu 3 là has gone”.", en: "What is the new answer? E.g. “exercise 2 item 3 is has gone”." });
+    if (answers.length === 0) return notDone({ vi: "Đáp án đúng là gì ạ?", en: "What is the right answer?" }, { why: "chưa có đáp án mới", need: "đáp án đúng" });
     change = a.change === "answers" ? { kind: "answers", exercise, item, answers } : { kind: "variant", exercise, item, answer: answers[0] as string };
   }
   const said = changeText(k, change);
@@ -476,7 +454,7 @@ export async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult>
       edited = ctx.pack.keys.fix(k.id, change, by);
     } catch (err) {
       if (!(err instanceof RangeError)) throw err;
-      return biMessage({ vi: `{{Me}} chưa sửa được: ${said.vi}.`, en: `I could not make the change: ${said.en}.` });
+      return notDone({ vi: `{{Me}} chưa sửa được ạ: ${said.vi}.`, en: `I could not make the change: ${said.en}.` }, { why: "đáp án vừa đổi trong lúc sửa" });
     }
     const head: Bi = { vi: `Đã sửa trong bản nháp: ${said.vi}.`, en: `Changed in the draft: ${said.en}.` };
     const tail: Bi = { vi: `{{You}} trả lời “${open.ask_code} ${yesWord(group).vi}” thì {{me}} lưu.`, en: `Reply “${open.ask_code} ${yesWord(group).en}” and I will store it.` };
@@ -496,12 +474,12 @@ export async function fixRun(actx: ActionCtx, a: FixArgs): Promise<ActionResult>
       data: { askCode: out.askCode },
     };
   }
-  if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
-  return biMessage({ vi: "{{Me}} chưa sửa được đáp án này.", en: "I could not change this key." });
+  if (out.messageVi !== undefined) return saidBy(out);
+  return notDone({ vi: "{{Me}} chưa sửa được đáp án này ạ.", en: "I could not change this key." }, { why: `lệnh không chạy (${out.status})` });
 }
 
 /** "Bài 3 câu 2 chấp nhận cả 'has gone'", "bỏ câu 4, không tính", "bài 2 câu 3 là went": one item of a key changes. */
-export const fixAction = defineAction({
+export const fixAction = staffTool(defineAction({
   id: "key.fix",
   feature: FEATURE_ID,
   description: {
@@ -523,14 +501,14 @@ export const fixAction = defineAction({
   describeVi: (a) => `sửa đáp án${a.page === undefined ? "" : ` trang ${a.page}`}${a.exercise === undefined ? "" : ` bài ${a.exercise}`} câu ${a.item}`,
   describeEn: (a) => `change the key${a.page === undefined ? "" : `, page ${a.page}`}${a.exercise === undefined ? "" : `, exercise ${a.exercise}`}, item ${a.item}`,
   run: fixRun,
-});
+}));
 
 // --- key.show ----------------------------------------------------------------------------------------------------------------
 
 const showArgs = z.object({ page: zPage, book: z.string().min(1).max(80).optional(), nonce });
 
 /** "Xem đáp án trang 24 sách B2": the stored key (in a family's group, by direct message: the access table's "private"). */
-export const showAction = defineAction({
+export const showAction = staffTool(defineAction({
   id: "key.show",
   feature: FEATURE_ID,
   description: {
@@ -539,6 +517,7 @@ export const showAction = defineAction({
   },
   examples: [
     { vi: "cho chị xem đáp án trang 24 sách B2", en: "show me the answer key for page 24 of book B2" },
+    { vi: "trang 30 mình có đáp án chưa em", en: "do we have the key for page 30?" },
   ],
   readOnly: true,
   reach: "read",
@@ -550,16 +529,16 @@ export const showAction = defineAction({
     const ctx = needCtx(actx);
     const by = byOf(actx.requester);
     const pick = pickBook(ctx, a.book === undefined ? undefined : bookName(a.book), by);
-    if (!pick.ok) return Promise.resolve(biMessage(bookProblem(pick, { vi: "xem đáp án trang 24 sách B2", en: "show answer key page 24 book B2" })));
+    if (!pick.ok) return Promise.resolve(bookProblem(pick));
     const k = ctx.pack.keys.forPage(pick.bookId, a.page);
-    if (!k) return Promise.resolve(biMessage({ vi: `Chưa có đáp án trang ${a.page} sách ${pick.bookId}.`, en: `There is no key for page ${a.page}, book ${pick.bookId}.` }));
+    if (!k) return Promise.resolve({ ...biMessage({ vi: `Chưa có đáp án trang ${a.page} sách ${pick.bookId} ạ.`, en: `There is no key for page ${a.page}, book ${pick.bookId}.` }), data: { keyFound: false, page: a.page, book: pick.bookId } });
     return Promise.resolve(biMessage(keyList({ ...k, unit: unitOf(ctx, k.bookId, k.page) })));
   },
-});
+}));
 
 // --- key.book ----------------------------------------------------------------------------------------------------------------
 
-const bookArgs = z.object({ classId: zClassId, book: z.string().min(1).max(80), nonce });
+const bookArgs = z.object({ classId: zSaidClass, book: z.string().min(1).max(80), nonce });
 const bookSaveArgs = z.object({ classId: zClassId, book: z.string().min(1).max(80), by: z.string().min(1), group: zGroup, nonce });
 type BookSaveArgs = z.infer<typeof bookSaveArgs>;
 
@@ -586,19 +565,19 @@ export const bookSaveAction = defineAction({
       now !== undefined && now !== a.book
         ? { vi: ` Lưu ý: cài đặt “answer-keys.books” vẫn ghi lớp này dùng sách ${now}, nên {{me}} vẫn chấm theo sách đó; nhờ anh Tri sửa cài đặt nếu cần.`, en: ` Note: the setting “answer-keys.books” still gives this class book ${now}, so I keep grading with it; ask Tri to change the setting if needed.` }
         : { vi: "", en: "" };
-    return Promise.resolve(biMessage({ vi: `Đã ghi: ${bookSaid(a).vi}.${note.vi} Sai thì {{you}} nhắn lại câu này với tên đúng.`, en: `Recorded: ${bookSaid(a).en}.${note.en} If it is wrong, send the line again with the right name.` }));
+    return Promise.resolve(biMessage({ vi: `Đã ghi: ${bookSaid(a).vi}.${note.vi} Sai thì {{you}} bảo {{me}} sửa.`, en: `Recorded: ${bookSaid(a).en}.${note.en} Tell me if it is wrong.` }));
   },
 });
 
 /** "Lớp B2.2 dùng sách Prepare 6": the answer to "Lớp B2.2 dùng sách nào ạ?", read back before it is stored. */
-export const bookAction = defineAction({
+export const bookAction = staffTool(defineAction({
   id: "key.book",
   feature: FEATURE_ID,
   description: {
     vi: "Ghi lớp nào dùng sách nào (để chấm bài theo đáp án của sách đó). {{Me}} đọc lại qua tin nhắn riêng, chờ “ok” rồi mới ghi. classId: mã lớp như B2.2; book: tên sách, nguyên văn.",
     en: "Records which book a class works from (so its homework is graded with that book's keys). The bot reads it back by direct message and records it after “ok”. classId: a class code such as B2.2; book: the book's name, word for word.",
   },
-  examples: [{ vi: "Lớp B2.2 dùng sách Prepare 6", en: "Class B2.2 uses book Prepare 6" }],
+  examples: [{ vi: "Lớp B2.2 dùng sách Prepare 6", en: "Class B2.2 uses book Prepare 6" }, { vi: "IE8 học quyển Mindset nhé em", en: "IE8 works from Mindset" }],
   verbatim: ["book"],
   grounded: ["classId"],
   reach: "class",
@@ -611,11 +590,8 @@ export const bookAction = defineAction({
   describeEn: (a) => bookSaid(a).en,
   async run(actx, a): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    if (ctx.pack.classes.get(a.classId)?.status !== "active") {
-      return biMessage({ vi: `{{Me}} không thấy lớp ${a.classId} đang học. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé.`, en: `I cannot find an active class ${a.classId}. Please check the class code.` });
-    }
     const book = bookName(a.book);
-    if (book === "") return biMessage({ vi: "Sách tên gì ạ? Ví dụ “lớp B2.2 dùng sách Prepare 6”.", en: "Which book? E.g. “class B2.2 uses book Prepare 6”." });
+    if (book === "") return notDone({ vi: `Lớp ${a.classId} dùng sách tên gì ạ?`, en: `What is the book of ${a.classId} called?` }, { why: "chưa rõ tên sách", need: "tên sách" });
     // A book already in use keeps its spelling, so "prepare 6" and "Prepare 6" are one book.
     const known = pickBook(ctx, book, byOf(actx.requester));
     const name = known.ok ? known.bookId : book;
@@ -628,9 +604,9 @@ export const bookAction = defineAction({
       const code = out.askCode ?? "#A";
       return { ...biMessage({ vi: `{{Me}} đã gửi bản đọc lại qua tin nhắn riêng (${code}): {{you}} trả lời “ok” ở đó thì {{me}} ghi.`, en: `I sent the read-back by direct message (${code}): reply “ok” there and I will record it.` }), data: { askCode: out.askCode } };
     }
-    if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
-    return biMessage({ vi: "{{Me}} chưa ghi được.", en: "I could not record it." });
+    if (out.messageVi !== undefined) return saidBy(out);
+    return notDone({ vi: "{{Me}} chưa ghi được ạ.", en: "I could not record it." }, { why: `lệnh không chạy (${out.status})` });
   },
-});
+}));
 
 export const answerKeysActions: AnyActionDef[] = [addAction, noneAction, approveAction, fixAction, fixSaveAction, showAction, bookAction, bookSaveAction, fileSaveAction];

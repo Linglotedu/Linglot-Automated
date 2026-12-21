@@ -1,6 +1,8 @@
 import { z } from "zod";
-import { compactVi, MediaError, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
-import { levelOf } from "../../src/domain/classes.js";
+import { compactVi, MediaError, type ActionResult, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
+import { normalClassId } from "../../src/class-id.js";
+import { notDone } from "../../src/coping.js";
+import { isPossibleClass, levelOf, LEVELS } from "../../src/domain/classes.js";
 import { normalizeLabel, type AnswerKey, type KeyItem } from "../../src/domain/scoring.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { AnswerKeysSettings } from "./settings.js";
@@ -187,19 +189,24 @@ export function mayKeyBook(ctx: Ctx, by: string, bookId: string): boolean {
     .some((c) => (c.gvId === by || c.ta === by || c.chuyenMonId === by || scopes.has(c.id) || scopes.has(levelOf(c.id) ?? "")) && ctx.pack.books.of(c.id) === bookId);
 }
 
-/** The reply when a person names a book that is not one of their classes'. */
-export const notYourBook = (bookId: string): Bi => ({
-  vi: `Sách ${bookId} không phải sách của lớp {{you}} phụ trách, nên {{me}} chưa lưu gì. Đáp án sách này do giáo viên các lớp dùng sách đó, chuyên môn hoặc ban quản lý thêm và sửa.`,
-  en: `Book ${bookId} is not the book of a class you teach, so nothing was stored. Its key is added and changed by the teachers of the classes on it, the chuyên môn or the management.`,
-});
+/** The answer when the book is not one of the person's classes'. A class of theirs with no book on record may well use it: that is asked. */
+export function notYourBook(ctx: Ctx, by: string, bookId: string): ActionResult {
+  const open = classesOf(ctx, by).filter((c) => ctx.pack.books.of(c) === undefined);
+  return open.length > 0
+    ? notDone({ vi: `Lớp ${open.join(", ")} dùng sách ${bookId} ạ?`, en: `Does ${open.join(", ")} use book ${bookId}?` }, { why: "chưa ai nói lớp này dùng sách nào", need: "lớp dùng sách nào (key.book)", facts: { book: bookId, classes: open } })
+    : notDone(
+        { vi: `Sách ${bookId} không phải sách của lớp {{you}} dạy, đáp án sách này do giáo viên các lớp dùng nó, chuyên môn hoặc ban quản lý thêm ạ.`, en: `Book ${bookId} is not used in a class you teach; its key is added by the teachers of the classes on it, the chuyên môn or the management.` },
+        { why: "không phải sách của lớp người này", keep: false },
+      );
+}
 
-export type BookPick = { ok: true; bookId: string } | { ok: false; why: "unknown"; named: string; known: string[] } | { ok: false; why: "which"; options: string[] };
+export type BookPick = { ok: true; bookId: string } | { ok: false; why: "unknown"; named: string; known: string[] } | { ok: false; why: "which"; options: string[] } | { ok: false; why: "class"; classId: string };
 
 /**
  * The book a command means. A named book is matched (accents, case and spaces ignored) to a book the centre already uses
  * (the setting `answer-keys.books`, the books GVs named for their classes, the books with a key); a class or level code
- * ("B2.2", "B2") stands for that class's book. Never a new book from a typo: an unknown name is refused, and a class's new
- * book is named first ("lớp B2.2 dùng sách …"). Without a name: the book of the person's classes, when they share one.
+ * ("B2.2", "B2") stands for that class's book. Never a new book from a typo: an unknown name beside known books is asked about;
+ * the very first book of a centre is taken as named. Without a name: the book of the person's classes, when they share one.
  */
 export function pickBook(ctx: Ctx, named: string | undefined, by: string): BookPick {
   const known = [...new Set([...ctx.pack.books.known(), ...ctx.pack.keys.bookIds()])].sort();
@@ -209,6 +216,9 @@ export function pickBook(ctx: Ctx, named: string | undefined, by: string): BookP
     if (hit) return { ok: true, bookId: hit };
     const byCode = ctx.pack.books.of(named.trim().replace(/^(?:lớp|lop|class)\s+/iu, "").toUpperCase().replace(/\s+/gu, ""));
     if (byCode) return { ok: true, bookId: byCode };
+    const code = normalClassId(named);
+    if (isPossibleClass(code) || (LEVELS as readonly string[]).includes(code)) return { ok: false, why: "class", classId: code };
+    if (known.length === 0) return { ok: true, bookId: named.trim() };
     return { ok: false, why: "unknown", named: named.trim(), known };
   }
   const mine = [...new Set(classesOf(ctx, by).map((c) => ctx.pack.books.of(c)).filter((b): b is string => b !== undefined))].sort();
@@ -216,19 +226,17 @@ export function pickBook(ctx: Ctx, named: string | undefined, by: string): BookP
   return { ok: false, why: "which", options: mine.length > 0 ? mine : known };
 }
 
-/** The reply to a book that could not be picked. */
-export function bookProblem(p: Exclude<BookPick, { ok: true }>, example: Bi): Bi {
-  const list = (xs: string[]): string => (xs.length > 0 ? xs.join(", ") : "—");
+/** What to say about a book that could not be picked. */
+export function bookProblem(p: Exclude<BookPick, { ok: true }>): ActionResult {
+  if (p.why === "class") return notDone({ vi: `Lớp ${p.classId} dùng sách nào ạ?`, en: `Which book does ${p.classId} use?` }, { why: "chưa ai nói lớp này dùng sách nào", need: "tên sách của lớp (key.book)", facts: { classId: p.classId } });
   if (p.why === "unknown") {
-    return {
-      vi: `{{Me}} chưa biết sách “${p.named}”. Sách đang dùng: ${list(p.known)}. Nếu đây là sách mới của một lớp, {{you}} nhắn “lớp B2.2 dùng sách ${p.named}” trước giúp {{me}} nhé.`,
-      en: `I do not know the book “${p.named}”. Books in use: ${list(p.known)}. If a class has a new book, first send “class B2.2 uses book ${p.named}”.`,
-    };
+    return notDone(
+      { vi: `Sách “${p.named}” {{me}} chưa gặp, các lớp đang dùng ${p.known.join(", ")}. Đây là sách mới của lớp nào ạ?`, en: `I have not seen the book “${p.named}”; the classes use ${p.known.join(", ")}. Which class has it as a new book?` },
+      { why: "chưa lớp nào dùng sách này", need: "tên sách đúng, hoặc lớp nào dùng sách mới này (key.book)", facts: { known: p.known } },
+    );
   }
-  return {
-    vi: `Sách nào ạ? ${p.options.length > 0 ? `Sách đang dùng: ${list(p.options)}. ` : ""}{{You}} ghi tên sách giúp {{me}}, ví dụ “${example.vi}”.`,
-    en: `Which book? ${p.options.length > 0 ? `Books in use: ${list(p.options)}. ` : ""}Please name it, e.g. “${example.en}”.`,
-  };
+  const list = p.options.join(", ");
+  return notDone({ vi: list === "" ? "Sách nào ạ?" : `Sách nào ạ: ${list}?`, en: list === "" ? "Which book?" : `Which book: ${list}?` }, { why: "chưa rõ sách nào", need: "tên sách", facts: { candidates: p.options } });
 }
 
 // --- how a key is shown -------------------------------------------------------------------------------------------------------
