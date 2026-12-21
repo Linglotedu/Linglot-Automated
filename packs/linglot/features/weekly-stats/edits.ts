@@ -83,7 +83,7 @@ const no = (vi: string, en: string, why: string, need?: string): Edited => ({ ok
 /** Changes the class's waiting table and shows the approvers the new version; a yes given before no longer counts. */
 export async function applyEdit(ctx: Ctx, classId: string, edit: Edit, shadow: boolean): Promise<Edited> {
   const round = waitingRound(ctx, classId);
-  if (!round) return no(`Lớp ${classId} hiện không có bảng thống kê nào đang chờ duyệt ạ. Bảng đã đăng thì {{you}} sửa trong file của lớp giúp {{me}} nhé.`, `${classId} has no table waiting for approval. A table already posted is corrected in the class's file.`, "không có bảng nào đang chờ duyệt", "nếu là điểm mới thì ghi bằng scores.enter");
+  if (!round) return no(`Lớp ${classId} hiện không có bảng thống kê nào sắp đăng ạ. Bảng đã đăng thì {{you}} sửa trong file của lớp giúp {{me}} nhé.`, `${classId} has no table about to be posted. A table already posted is corrected in the class's file.`, "không có bảng nào sắp đăng", "nếu là điểm mới thì ghi bằng scores.enter");
   const args: StatsArgs = structuredClone(round.args);
   let change: Bi;
   if (edit.what === "book") {
@@ -115,5 +115,5 @@ export async function applyEdit(ctx: Ctx, classId: string, edit: Edit, shadow: b
   }
   if (shadow) return { ok: true, text: { vi: `(Chế độ thử) Sẽ sửa: ${change.vi}.`, en: `(Trial mode) Would change: ${change.en}.` } };
   await propose(ctx, args, [change]);
-  return { ok: true, text: { vi: `{{Me}} sửa rồi ạ (${change.vi}) và gửi bảng mới để duyệt.`, en: `Done (${change.en}); I sent the new version for approval.` } };
+  return { ok: true, text: { vi: `{{Me}} sửa rồi ạ (${change.vi}) và gửi bảng mới ở trên.`, en: `Done (${change.en}); the new version is above.` } };
 }

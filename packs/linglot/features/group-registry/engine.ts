@@ -33,7 +33,7 @@ export function vnDay(d: Date): string {
   return `${p.y}-${String(p.m).padStart(2, "0")}-${String(p.d).padStart(2, "0")}`;
 }
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 
 /** The group an item is about; an item about a person keeps it in its detail. */
 const groupOf = (p: Pending): string => p.detail.groupId ?? p.groupId;

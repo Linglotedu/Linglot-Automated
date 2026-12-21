@@ -67,7 +67,7 @@ function keepMarks(ctx: Ctx, classId: string, week: string, file: FileWeek): voi
 export async function writeTable(ctx: Ctx, cls: ClassRecord, week: string, table: StatsTable, final: boolean): Promise<void> {
   if ((cls.sheetId ?? "") === "") return;
   try {
-    await statsTab.write(depsOf(ctx, cls.id), cls, week, table, { feature: ctx.feature, mode: ctx.pack.modeOf(ctx.feature), final });
+    await statsTab.write(depsOf(ctx, cls.id), cls, week, table, { feature: ctx.feature, mode: ctx.pack.modeOf(ctx.feature, cls.id), final });
   } catch (err) {
     ctx.log.warn({ classId: cls.id, week, err: msgOf(err) }, "the week's results were not written into the class's file");
   }

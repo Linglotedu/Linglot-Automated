@@ -3,7 +3,7 @@ import type { Disagreement, Grading, GradingStore } from "./gradings.js";
 
 /**
  * How well the bot marks: per level, how often the teachers left the bot's verdicts as they were, and the eval set's result
- * that decides whether a level's marked pages may reach the teachers at all (the level gate). Everything here is read from
+ * when it was run. Only shown: the teachers look at every marked page before a family does. Everything here is read from
  * the gradings, the teachers' corrections and the eval results; nothing is sent.
  */
 
@@ -58,7 +58,7 @@ export function botGradedItems(g: Pick<Grading, "pages">): number {
   return g.pages.reduce((n, p) => n + p.items.filter((i) => (i.bot ?? i.verdict) === "right" || (i.bot ?? i.verdict) === "wrong").length, 0);
 }
 
-// --- the eval set and the level gate ----------------------------------------------------------------------------------------
+// --- the eval set ----------------------------------------------------------------------------------------
 
 /** One level's result on the eval set (D-5), written by `grading-eval` on the machine. */
 export type EvalResult = {
@@ -70,15 +70,6 @@ export type EvalResult = {
   itemsAgreed: number;
   runAt: Date;
 };
-
-/** The thresholds a level's eval result must reach (settings `grading.gate`). */
-export type EvalGate = { evalItems: number; evalPages: number };
-
-/** True when the eval result gives item agreement ≥ `evalItems` on ≥ `evalPages` pages (pure). */
-export function evalPasses(r: EvalResult | undefined, g: EvalGate): boolean {
-  if (r === undefined || r.pages < g.evalPages || r.items === 0) return false;
-  return r.itemsAgreed / r.items >= g.evalItems - EPS;
-}
 
 type EvalRow = { level: string; pages: number; items: number; items_agreed: number; run_at: string };
 
@@ -146,20 +137,15 @@ const ddmm = (d: Date): string => {
   return `${String(v.getUTCDate()).padStart(2, "0")}/${String(v.getUTCMonth() + 1).padStart(2, "0")}`;
 };
 
-/** The eval set's state of a level in a few words: passed, not passed (with its numbers), or not run. */
-export function evalText(r: EvalResult | undefined, g: EvalGate): { vi: string; en: string } {
-  const need = { vi: `cần khớp ít nhất ${pct(g.evalItems, "vi")} số câu trên ít nhất ${g.evalPages} trang`, en: `it needs at least ${pct(g.evalItems, "en")} of items on at least ${g.evalPages} pages` };
-  if (r === undefined) return { vi: `chưa chạy bộ chấm thử (${need.vi})`, en: `the eval set has not been run (${need.en})` };
+/** The eval set's result of a level in a few words; undefined when it was not run. */
+export function evalText(r: EvalResult | undefined): { vi: string; en: string } | undefined {
+  if (r === undefined) return undefined;
   const got = r.items === 0 ? { vi: "không câu nào chấm được", en: "no item graded" } : { vi: `khớp ${pct(r.itemsAgreed / r.items, "vi")} số câu`, en: `${pct(r.itemsAgreed / r.items, "en")} of items agreed` };
-  const body = { vi: `${r.pages} trang, ${got.vi}, ngày ${ddmm(r.runAt)}`, en: `${r.pages} pages, ${got.en}, on ${ddmm(r.runAt)}` };
-  return evalPasses(r, g) ? { vi: `bộ chấm thử đạt (${body.vi})`, en: `eval set passed (${body.en})` } : { vi: `bộ chấm thử chưa đạt (${body.vi}; ${need.vi})`, en: `eval set not passed (${body.en}; ${need.en})` };
+  return { vi: `bộ chấm thử ${got.vi} (${r.pages} trang, ngày ${ddmm(r.runAt)})`, en: `eval set: ${got.en} (${r.pages} pages, on ${ddmm(r.runAt)})` };
 }
 
-/**
- * One level's line: how many item verdicts the teachers kept over four weeks, and the eval set's state (drafting until it
- * passes). Numbers only, never a name.
- */
-export function accuracyLine(level: string, a: LevelAgreement | undefined, r: EvalResult | undefined, g: EvalGate): { vi: string; en: string } {
+/** One level's line: how many item verdicts the teachers kept over four weeks, and the eval set's result. Numbers only, never a name. */
+export function accuracyLine(level: string, a: LevelAgreement | undefined, r: EvalResult | undefined): { vi: string; en: string } {
   const vi: string[] = [];
   const en: string[] = [];
   if (a === undefined || a.gradings === 0) {
@@ -172,8 +158,10 @@ export function accuracyLine(level: string, a: LevelAgreement | undefined, r: Ev
     vi.push(`4 tuần qua thầy cô giữ nguyên ${pct(a.itemAgreement, "vi")} số câu đã chấm (${a.items} câu)`);
     en.push(`the teachers kept ${pct(a.itemAgreement, "en")} of the item verdicts in the last four weeks (${a.items} items)`);
   }
-  const ev = evalText(r, g);
-  vi.push(evalPasses(r, g) ? ev.vi : `đang chấm thử, chưa gửi thầy cô: ${ev.vi}`);
-  en.push(evalPasses(r, g) ? ev.en : `drafting, nothing goes to the teachers: ${ev.en}`);
+  const ev = evalText(r);
+  if (ev) {
+    vi.push(ev.vi);
+    en.push(ev.en);
+  }
   return { vi: `${level}: ${vi.join("; ")}.`, en: `${level}: ${en.join("; ")}.` };
 }

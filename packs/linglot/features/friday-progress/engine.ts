@@ -18,7 +18,7 @@ const HOUR = 3_600_000;
 /** A table missed in the last day and a half is still recorded as skipped (the morning message names it); older ones are not looked at. */
 const SKIP_LOOKBACK_MS = 36 * HOUR;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */

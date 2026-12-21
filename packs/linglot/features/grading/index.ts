@@ -25,7 +25,7 @@ const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here
  * model. 30 minutes after the last photo, answer or key the marked pages go to the class's teacher group and the mark is recorded
  * (`flow.ts`); the teacher passes them on, and only then the family may hear the mark. An answer that cannot be read is asked of
  * the student (`questions.ts`); a page the teachers have no key of is solved (`solve.ts`); a piece a colleague shows in a chat is marked there
- * (`here.ts`); teachers correct by reply (`corrections.ts`). Below the level gate (`gate.ts`) the pages stay drafts.
+ * (`here.ts`); teachers correct by reply (`corrections.ts`).
  */
 export const grading = defineFeature({
   id: FEATURE_ID,
@@ -47,8 +47,6 @@ export const grading = defineFeature({
       sendAfterMin: { labelVi: "Số phút sau ảnh cuối, câu trả lời của em hoặc đáp án thì gửi bài đã chấm vào nhóm giáo viên", labelEn: "Minutes after the last photo, the student's answer or the key when the marked work goes to the teacher group", edit: "page" },
       returnReminderAfterMin: { labelVi: "Số phút thầy cô chưa chuyển bài cho học sinh thì nhắc", labelEn: "Minutes without the work passed on to the student before the teachers are reminded", edit: "page" },
       childAnswerHours: { labelVi: "Số giờ chờ học sinh trả lời câu hỏi lại (hết giờ thì để dấu ?)", labelEn: "Hours to wait for the student's answer about unclear writing (then it gets a “?”)", edit: "page" },
-      "gate.evalItems": { labelVi: "Chấm thử theo trình độ: phần câu khớp tối thiểu của bộ chấm thử (0.98 = 98 %)", labelEn: "Level trial: least share of items the eval set must agree on (0.98 = 98 %)", edit: "confirm" },
-      "gate.evalPages": { labelVi: "Chấm thử theo trình độ: số trang tối thiểu của bộ chấm thử", labelEn: "Level trial: least number of eval-set pages", edit: "confirm" },
       commentVoice: {
         labelVi: "Giọng nhận xét trên bài: của Vinh (thầy/em) hay của giáo viên lớp (cô/em)",
         labelEn: "Voice of the comment on the work: Vinh's or the class teacher's",

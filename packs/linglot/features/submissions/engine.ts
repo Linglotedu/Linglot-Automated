@@ -25,7 +25,7 @@ export type Ctx = FeatureCtx<LinglotServices>;
 export const FEATURE_ID = "submissions";
 export const CLASSIFY_PROMPT = "submission-classify";
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const MIN = 60_000;
 /** A child's answer to "which book is it?" is read for this long. */

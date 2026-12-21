@@ -14,7 +14,7 @@ group-registry:
     staff: ["GV LINGLOT ONLINE"]
   _source:
     names: "Tên nhóm hiện có trên tài khoản; chỉ gợi ý, nhóm điều hành và nhóm thử nghiệm được chọn bằng mã nhóm trên Bảng điều khiển (mục Cài đặt)"
-    maxConfirmPerDay: "Một tin xác nhận mỗi ngày, tối đa 10 mục"
+    maxConfirmPerDay: "Nhóm chưa rõ hỏi gộp một tin, nhiều nhất mỗi tuần một lần, tối đa 10 mục"
 
 control-room:
   digestAt: "07:30"
@@ -37,7 +37,7 @@ classes-timetable:
     cycleLength: "BS-1 (§12): thi cuối kỳ ở buổi 24, thu tiền từ buổi 23; mỗi lớp đặt số riêng được"
     newCycleLength: "Cô Hà, 21/12/2026: thiết kế mới 26 buổi một giai đoạn cho khóa mở từ 01/12/2026; khóa cũ giữ 24; IELTS không theo"
     newCycleFrom: "Cô Hà, 21/12/2026"
-    ownTab: "BS-1: thử nghiệm thì Vinh chỉ ghi vào tab riêng của mình"
+    ownTab: "Tab riêng của Vinh, dùng khi file chưa có tab KẾ HOẠCH"
     writePeopleTabs: "Chủ trung tâm, 21/12/2026: ghi được vào tab của giáo viên từ đầu, không đè lên ô người ta đã gõ"
 
 staff:
@@ -237,7 +237,6 @@ grading:
   sendAfterMin: 30
   returnReminderAfterMin: 120
   childAnswerHours: 12
-  gate: { evalItems: 0.98, evalPages: 30 }
   _source:
     unsureBelow: "Thiết kế §5.1: chữ đọc không rõ là “chưa chắc”, không bao giờ là sai; dưới 0,8 thì giáo viên quyết"
     maxPdfPages: "Kế hoạch Giai đoạn 3, Task 2: một tệp PDF chấm tối đa 10 trang, học sinh được báo phần còn lại"
@@ -246,7 +245,6 @@ grading:
     sendAfterMin: "BS-1: bài đã chấm vào nhóm giáo viên 30 phút sau ảnh cuối, câu trả lời của em hoặc đáp án"
     returnReminderAfterMin: "BS-1: sau 2 giờ chưa thấy ảnh trong nhóm riêng của em thì nhắc nhóm giáo viên, nêu tên"
     childAnswerHours: "Chỗ chữ không rõ thì hỏi em; 12 giờ chưa trả lời thì để dấu ? cho thầy cô"
-    gate: "BS-1: chỉ dùng thật khi bộ chấm thử (khoảng 30 bài thầy cô đã chấm) khớp từ 98 % số câu; chưa đạt thì chỉ là bản nháp"
 
 handoff:
   watchAfterMinutes: 120

@@ -69,7 +69,7 @@ export async function copyNextWeek(ctx: Ctx, cls: ClassRecord, weeks: PlanWeek[]
       const people = planCol !== undefined && ctx.pack.sheets.mayWrite(cls.id, PLAN_TAB);
       const out = await ctx.pack.sheets.writeBlock(cls.id, people ? { tab: PLAN_TAB, header: next.header, rows: next.rows, col: planCol } : { tab: own, header: next.header, rows: next.rows }, {
         feature: FEATURE_ID,
-        mode: modeOf(ctx),
+        mode: modeOf(ctx, cls.id),
       });
       place = { tab: people ? "KẾ HOẠCH" : own, done: out.state === "done" || out.state === "draft" };
       // It counts from now on, as if it had been read back.

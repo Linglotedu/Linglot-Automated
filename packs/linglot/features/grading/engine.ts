@@ -34,7 +34,7 @@ export const AFTER_MARKED = "after-marked";
 /** The folder beside the media files (`data/media`) where the pages made for grading go; the `pages` job deletes them with the media. */
 const PAGES_DIR = "grading-pages";
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 /** Roles that make a person staff wherever they write. */
 export const STAFF_ROLES: ReadonlySet<string> = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);

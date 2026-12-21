@@ -28,7 +28,7 @@ const SKIP_LOOKBACK_MS = 36 * HOUR;
 /** While a table waits for marks, its data is put together again this often; a new mark is seen at once. */
 const LOOK_MS = 5 * MIN;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const settingsOf = (ctx: Ctx, classId: string): WeeklyStatsSettings => ctx.settings.get<WeeklyStatsSettings>(classId);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
@@ -94,9 +94,9 @@ export const statsArgs = z.object({
 export type StatsArgs = z.infer<typeof statsArgs>;
 
 export type RoundStatus = "drafting" | "approved" | "posted" | "skipped";
-export type Round = { round: number; askId?: string; askCode?: string; askedAt?: Date; args: StatsArgs; status: RoundStatus; approvedBy?: string; postedAt?: Date };
+export type Round = { round: number; askId?: string; askCode?: string; askedAt?: Date; /** When this version was shown. */ at: Date; args: StatsArgs; status: RoundStatus; approvedBy?: string; postedAt?: Date };
 
-type RoundRow = { round: number; ask_id: string | null; ask_code: string | null; asked_at: string | null; args_json: string; status: string; approved_by: string | null; posted_at: string | null };
+type RoundRow = { round: number; ask_id: string | null; ask_code: string | null; asked_at: string | null; at: string; args_json: string; status: string; approved_by: string | null; posted_at: string | null };
 
 /** The class's table of the week as it stands; undefined when none was made (or it was made by a version that kept it another way). */
 export function roundOf(ctx: Pick<Ctx, "db">, classId: string, week: string): Round | undefined {
@@ -108,6 +108,7 @@ export function roundOf(ctx: Pick<Ctx, "db">, classId: string, week: string): Ro
     ...(r.ask_id === null ? {} : { askId: r.ask_id }),
     ...(r.ask_code === null ? {} : { askCode: r.ask_code }),
     ...(r.asked_at === null ? {} : { askedAt: new Date(r.asked_at) }),
+    at: new Date(r.at),
     args: args.data,
     status: r.status as RoundStatus,
     ...(r.approved_by === null ? {} : { approvedBy: r.approved_by }),
@@ -129,16 +130,16 @@ export function markByPerson(ctx: Ctx, classId: string, week: string, by: string
   const added = ctx.db.prepare('INSERT INTO f_weekly_stats_by_person (class_id, iso_week, "by", at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING').run(classId, week, by, at.toISOString()).changes;
   if (added === 0) return;
   closeTasks(ctx, classId, week);
-  if (modeOf(ctx) !== "shadow") ctx.pack.emit("stats.posted", { classId, isoWeek: week, by, at });
+  if (modeOf(ctx, classId) !== "shadow") ctx.pack.emit("stats.posted", { classId, isoWeek: week, by, at });
   const round = roundOf(ctx, classId, week);
   if (round?.askedAt === undefined || (round.status !== "drafting" && round.status !== "approved")) return;
   ctx.pack.alert({
     level: "warn",
     key: `stats-by-person:${classId}:${week}`,
     titleVi: `Thống kê tuần của lớp ${classId} được coi là ${name} đã đăng`,
-    detailVi: `${name} đăng một bảng thống kê trên nhóm chính lớp ${classId}, nên Vinh không đăng bản đang chờ duyệt. Nếu đó không phải bảng thống kê tuần, nhờ thầy cô đăng bảng giúp.`,
+    detailVi: `${name} đăng một bảng thống kê trên nhóm chính lớp ${classId}, nên Vinh không đăng bản của mình. Nếu đó không phải bảng thống kê tuần, nhờ thầy cô đăng bảng giúp.`,
     titleEn: `The weekly stats of class ${classId} are treated as posted by ${name}`,
-    detailEn: `${name} posted a results table in the main group of class ${classId}, so Vinh does not post the one waiting for approval. If it was not the week's table, please ask the teachers to post it.`,
+    detailEn: `${name} posted a results table in the main group of class ${classId}, so Vinh does not post his own. If it was not the week's table, please ask the teachers to post it.`,
   });
 }
 
@@ -195,18 +196,18 @@ export function closeTasks(ctx: Ctx, classId: string, week: string, kinds: TaskK
   }
 }
 
-// --- putting a table to the approvers --------------------------------------------------------------------------------------------
+// --- showing a table before it is posted --------------------------------------------------------------------------------------------
 
 const isOpen = (ctx: Ctx, askId: string | undefined): boolean => askId !== undefined && ctx.db.prepare("SELECT 1 FROM asks WHERE id = ? AND state = 'open'").get(askId) !== undefined;
 
 /**
- * Puts a version of the table to its approvers, in the class's teacher group and the operations group: the picture, then the
+ * Shows a version of the table in the class's teacher group and the operations group before it is posted: the picture, then the
  * question with the words that go under it. One question stays open per class and week; a later version is shown under the same
  * code, and an approval is for the version shown last. In shadow everything is a draft and nobody is asked.
  */
 export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promise<void> {
   const now = ctx.clock.now();
-  const mode = modeOf(ctx);
+  const mode = modeOf(ctx, a.classId);
   const before = roundOf(ctx, a.classId, a.isoWeek);
   const round = (before?.round ?? 0) + 1;
   const images = await imagesOf(ctx, a);
@@ -227,7 +228,8 @@ export async function propose(ctx: Ctx, a: StatsArgs, changes: Bi[] = []): Promi
   const key = `${FEATURE_ID}:picture:${a.classId}:${a.isoWeek}:${round}`;
   if (teachers.ok) tellTeachers(ctx, { key, classId: a.classId, text: caption, tag: false, images });
   if (control !== undefined) ctx.send({ threadId: control, threadKind: "group", ...biText(caption), images }, { idempotencyKey: `${key}:operations`, priority: 1 });
-  if (open) return;
+  // A class he has not started with: the picture was only drafted, and nobody is asked.
+  if (open || (mode === "shadow" && modeOf(ctx) !== "shadow")) return;
 
   const set = settingsOf(ctx, a.classId);
   const text = ctx.templates.both("approval", { ...span, comment: commentOf(ctx, a), hasNotes: a.table.notes.length > 0, notes: lines(a.table.notes), postAt: set.postAt, until: set.until });
@@ -289,12 +291,12 @@ export async function postRound(ctx: Ctx, round: Round): Promise<{ ok: true } | 
   if (!main.ok) return { ok: false, reason: main.reason };
   const { until } = statsTimes(settingsOf(ctx, a.classId), a.isoWeek);
   const images = await imagesOf(ctx, a);
-  if (modeOf(ctx) !== "shadow") {
+  if (modeOf(ctx, a.classId) !== "shadow") {
     const changed = ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'posted', posted_at = ? WHERE class_id = ? AND iso_week = ? AND status = 'approved'").run(ctx.clock.now().toISOString(), a.classId, a.isoWeek).changes;
     if (changed === 0) return { ok: true };
   }
   ctx.send({ threadId: main.groupId, threadKind: "group", ...biText(commentOf(ctx, a)), images }, { priority: 0, idempotencyKey: postSendKey(a.classId, a.isoWeek), deadline: until, cleared: "monday-table" });
-  if (modeOf(ctx) === "shadow") sendNotes(ctx, a);
+  if (modeOf(ctx, a.classId) === "shadow") sendNotes(ctx, a);
   else keepCorrections(ctx, a, round.approvedBy);
   closeTasks(ctx, a.classId, a.isoWeek);
   const cls = ctx.pack.classes.get(a.classId);
@@ -327,7 +329,7 @@ export const givenName = (full: string): string => full.trim().split(/\s+/u).at(
  */
 export function sendNotes(ctx: Ctx, a: Pick<StatsArgs, "classId" | "isoWeek" | "table">): void {
   if (!settingsOf(ctx, a.classId).notes) return;
-  const shadow = modeOf(ctx) === "shadow";
+  const shadow = modeOf(ctx, a.classId) === "shadow";
   const deadline = atTime(statsDay(a.isoWeek), "21:00");
   if (!shadow && ctx.clock.now().getTime() >= deadline.getTime()) return;
   for (const r of a.table.rows) {
@@ -413,14 +415,15 @@ const importsText = (b: { k12: boolean; web: boolean }): Bi => {
 };
 
 /**
- * One class's Monday, from 09:00 until its table is in the main group. Complete: the table goes to the approvers; approved, it
- * is posted at 11:00, or at once when the yes comes later, until 22:00. Work the teacher has not marked: asked for at 09:00 with
+ * One class's Monday, from 09:00 until its table is in the main group. Complete: the table is shown to the teachers and the
+ * operations group, and posted at 11:00 (half an hour after it was shown, when it was ready later), until 22:00, unless somebody
+ * said "không". A "duyệt" after 11:00 posts it at once. Work the teacher has not marked: asked for at 09:00 with
  * the note about pay, and from 11:00 every hour until somebody's table is seen in the main group. Results nobody has sent yet
  * from K12 or the web page are no teacher's fault: the table waits for them and the operations group hears of it at 11:00.
  */
 async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, now: Date): Promise<Late | undefined> {
   const t = statsTimes(set, week);
-  const mode = modeOf(ctx);
+  const mode = modeOf(ctx, cls.id);
   if (byPersonOf(ctx, cls.id, week) !== undefined) {
     await notesAfterPerson(ctx, cls.id, week, set, now);
     return undefined;
@@ -465,15 +468,22 @@ async function mondayStep(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyS
   }
   if (mode === "shadow" || now.getTime() < t.postAt.getTime()) return undefined;
   if (round?.status !== "drafting") return undefined;
-  // A table made after the time (the marks came late) is not late for want of an answer yet.
-  if (round.askedAt === undefined || round.askedAt.getTime() >= t.postAt.getTime()) return undefined;
-  const key = taskKey("approve", cls.id, week);
-  if (ctx.pack.teacherTasks.get(key) === undefined) {
-    const text = ctx.templates.both("reminder", { ...addressOf(ctx, cls.id), classId: cls.id, ...spanOf(week), code: round.askCode ?? "", until: set.until });
-    tell(ctx, week, { key, classId: cls.id, text, deadline: t.until, task: { text: { vi: `duyệt bảng thống kê tuần của lớp ${cls.id}`, en: `approve the weekly table of class ${cls.id}` } } });
-  }
-  return { classId: cls.id, why: { vi: `bảng làm xong rồi mà chưa ai duyệt (${round.askCode ?? ""})`, en: `the table is ready and nobody has approved it (${round.askCode ?? ""})` } };
+  if (round.askedAt === undefined || now.getTime() < postFrom(round, t.postAt)) return undefined;
+  if (refused(ctx, round.askId)) return { classId: cls.id, why: { vi: "có người bảo chưa đăng bảng này", en: "somebody said not to post this table yet" } };
+  // The start covers the table: whoever saw a mistake had time to say so. The question it was shown with is closed.
+  if (ctx.db.prepare("UPDATE f_weekly_stats_rounds SET status = 'approved', approved_by = 'start' WHERE class_id = ? AND iso_week = ? AND status = 'drafting'").run(cls.id, week).changes === 0) return undefined;
+  const out = await postRound(ctx, { ...round, status: "approved" });
+  if (!out.ok) return { classId: cls.id, why: out.reason };
+  if (round.askId !== undefined) ctx.pack.closeAsk(round.askId);
+  return undefined;
 }
+
+/** A table shown before the time is posted at the time; one shown later, half an hour after it was shown. */
+const LOOK_OVER_MS = 30 * MIN;
+const postFrom = (round: Round, postAt: Date): number => (round.at.getTime() < postAt.getTime() ? postAt.getTime() : round.at.getTime() + LOOK_OVER_MS);
+
+/** Somebody answered "không" to the table as shown. */
+const refused = (ctx: Ctx, askId: string | undefined): boolean => askId !== undefined && ctx.db.prepare("SELECT 1 FROM asks WHERE id = ? AND state = 'rejected'").get(askId) !== undefined;
 
 const postItTask = (classId: string, week: string): Bi => {
   const { from, to } = spanOf(week);
@@ -484,7 +494,7 @@ const postItTask = (classId: string, week: string): Bi => {
 async function followChanges(ctx: Ctx, round: Round, table: StatsTable, memory: Memory): Promise<void> {
   const next = withCorrections(table, round.args.table);
   const shown = shownOf(next);
-  if (shown === shownOf(round.args.table) || modeOf(ctx) === "shadow") {
+  if (shown === shownOf(round.args.table) || modeOf(ctx, round.args.classId) === "shadow") {
     delete memory.changed;
     return;
   }
@@ -524,7 +534,7 @@ function waiting(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSetti
 /** Work still unmarked at 11:00, after it was asked for at 09:00: a fact for the management, never an amount. */
 function observeLate(ctx: Ctx, cls: ClassRecord, week: string, set: WeeklyStatsSettings, kinds: Bi): void {
   const asked = ctx.pack.teacherTasks.get(taskKey("unmarked", cls.id, week));
-  if (cls.gvId === undefined || asked === undefined || modeOf(ctx) === "shadow") return;
+  if (cls.gvId === undefined || asked === undefined || modeOf(ctx, cls.id) === "shadow") return;
   const { from } = spanOf(week);
   ctx.pack.lapses.observe({
     personId: cls.gvId, classId: cls.id, rule: STATS_RULE, subjectKey: `stats:${cls.id}:${week}`,
@@ -591,7 +601,7 @@ export async function tick(ctx: Ctx): Promise<void> {
       if (now.getTime() >= t.end.getTime()) closeTasks(ctx, cls.id, week);
       else if (now.getTime() >= t.draftAt.getTime()) {
         const l = await mondayStep(ctx, cls, week, set, now);
-        if (l) late.push(l);
+        if (l && (modeOf(ctx) === "shadow" || modeOf(ctx, cls.id) !== "shadow")) late.push(l);
       }
     } catch (err) {
       ctx.log.error({ classId: cls.id, week, err: msgOf(err) }, "weekly-stats step failed");

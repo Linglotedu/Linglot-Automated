@@ -13,7 +13,7 @@ export const SOON_ACTION = "reminder.sessionSoon";
 const MIN = 60_000;
 const HOUR = 3_600_000;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */

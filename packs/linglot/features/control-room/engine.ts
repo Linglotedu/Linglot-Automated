@@ -1,6 +1,6 @@
 import { biMessage, biText, canFinishBeforeQuiet, foldVi, same, vnDate, vnParts, type ActionCtx, type Bi, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
 import { normalClassId } from "../../src/class-id.js";
-import { accuracyLine, type EvalGate } from "../../src/domain/accuracy.js";
+import { accuracyLine } from "../../src/domain/accuracy.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { ControlRoomSettings } from "./settings.js";
@@ -24,7 +24,7 @@ const MAX_PROGRESS_FAILURES = 10;
 const DIGEST_LOOKBACK_MS = 7 * 86_400_000;
 const msgOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const settingsOf = (ctx: Ctx): ControlRoomSettings => ctx.settings.get<ControlRoomSettings>();
 
 // --- texts that are not templates (both languages) ----------------------------------------------------------------------
@@ -739,22 +739,15 @@ async function digestNames(ctx: Ctx, classIds: string[]): Promise<Map<string, st
 }
 
 /**
- * Monday: grading's accuracy per level (Phase 3, Task 9): the GV's agreement over four weeks, the eval set (a level drafts
- * until it passes) and the §5.1 gate. Only levels with approved work in the last four weeks or an eval result; nothing
+ * Monday: grading's accuracy per level (Phase 3, Task 9): the GV's agreement over four weeks and the eval set. Only levels with approved work in the last four weeks or an eval result; nothing
  * while grading is off.
  */
 function gradingLines(ctx: Ctx): Bi[] {
   if (ctx.pack.modeOf("grading") === "off") return [];
-  let gate: EvalGate;
-  try {
-    gate = ctx.pack.settings.effective<{ gate: EvalGate }>("grading").gate;
-  } catch {
-    return [];
-  }
   const acc = ctx.pack.accuracy.levels();
   // Only levels with something to report: work approved in the last four weeks, or an eval-set result.
   const levels = new Set<string>([...acc.map((a) => a.level), ...ctx.pack.accuracy.evals.all().map((r) => r.level)].filter((l) => l !== "?"));
-  return [...levels].sort().map((l) => accuracyLine(l, acc.find((a) => a.level === l), ctx.pack.accuracy.evals.of(l), gate));
+  return [...levels].sort().map((l) => accuracyLine(l, acc.find((a) => a.level === l), ctx.pack.accuracy.evals.of(l)));
 }
 
 type Phase1Lines = { todayLines: Bi[]; lateLines: Bi[]; skippedLines: Bi[]; sheetLines: Bi[]; unreachableLines: Bi[]; teacherGroupLines: Bi[]; unansweredLines: Bi[]; lateWorkLines: Bi[]; gradingLines: Bi[] };

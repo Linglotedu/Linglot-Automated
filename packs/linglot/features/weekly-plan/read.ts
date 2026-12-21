@@ -114,5 +114,5 @@ function ask(ctx: Ctx, cls: ClassRecord): void {
   const text = render(ctx, cls, "plan-questions", { one: many ? "" : first.text, many, list: open.map((p) => ({ text: p.text })) });
   const told = tellTeachers(ctx, { key: `${FEATURE_ID}:ask:${cls.id}:${hashOf(open.map((p) => p.key))}`, classId: cls.id, text });
   // In trial mode it was only drafted: it is still to be said once the feature really runs.
-  if (told.ok && !told.send.dropped && modeOf(ctx) !== "shadow") ctx.pack.sheetProblems.said(cls.id, open.map((p) => p.key));
+  if (told.ok && !told.send.dropped && modeOf(ctx, cls.id) !== "shadow") ctx.pack.sheetProblems.said(cls.id, open.map((p) => p.key));
 }

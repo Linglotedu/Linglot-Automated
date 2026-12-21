@@ -1,1 +1,0 @@
-{{teacher}} ơi, đến giờ đăng rồi mà bảng thống kê tuần {{from}} - {{to}} của lớp {{classId}} chưa ai duyệt. {{Addr}} xem giúp {{me}} rồi trả lời “{{code}} duyệt” nhé, trước {{until}} có người duyệt là {{me}} đăng ngay.

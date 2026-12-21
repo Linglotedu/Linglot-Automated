@@ -2,7 +2,7 @@ import { vnParts } from "@linglot/core";
 import { addDays } from "../domain/calendar.js";
 import type { LinglotServices } from "../services.js";
 
-/** Announcements go to the test group only; false while the control room is not loaded. */
+/** Announcements go to the test group only (somebody set it so); false while the control room is not loaded. */
 function testOnly(s: LinglotServices): boolean {
   try {
     return s.settings.effective<{ broadcastTargets?: string }>("control-room").broadcastTargets === "test-only";

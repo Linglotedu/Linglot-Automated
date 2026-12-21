@@ -28,7 +28,7 @@ function aiFor(env: CliEnv, db: Db, registry: SettingsRegistry, dataDir: string,
 /**
  * `grading-eval --folder <path>` (Phase 3 plan, Task 9): grades the eval set (D-5) on this machine with the real vision
  * tier under the grading share of the AI budget, prints the agreement per level and writes each level's result to the
- * database, where the level gate reads it. The bot may keep running (the database is shared). Prints numbers only: no
+ * database, where “chấm bài có chính xác không” reads it. The bot may keep running (the database is shared). Prints numbers only: no
  * photo, name or answer is printed, logged or kept (the normalised pages go to a temporary folder deleted at the end).
  */
 export const gradingEval: Command = async (env, { flags, dataDir }) => {
@@ -71,8 +71,8 @@ export const gradingEval: Command = async (env, { flags, dataDir }) => {
       return 1;
     }
     new EvalResults(db).record(run.results);
-    for (const r of run.results) env.out(evalLine(r, set.gate));
-    env.out("Đã ghi kết quả; bot dùng ngay để quyết trình độ nào được gửi giáo viên. / Results written; the bot uses them at once for the level gate.");
+    for (const r of run.results) env.out(evalLine(r));
+    env.out("Đã ghi kết quả; hỏi “chấm bài có chính xác không” để xem lại. / Results written; “grading accuracy” shows them.");
     return run.stoppedByBudget ? 1 : 0;
   } finally {
     db.close();

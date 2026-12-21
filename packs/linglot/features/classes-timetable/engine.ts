@@ -15,7 +15,7 @@ export const FEATURE_ID = "classes-timetable";
 export const PROMPT_ID = "timetable-parse";
 const SHEETS_COPIED_KEY = "registry_sheets_copied";
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const settingsOf = (ctx: Ctx): TimetableSettings => ctx.settings.get<TimetableSettings>();
 export const todayOf = (ctx: Ctx): string => vnDay(ctx.clock.now());
 

@@ -62,7 +62,10 @@ async function postRun(actx: ActionCtx, a: PostArgs): Promise<ActionResult> {
   return biMessage(out.ok ? DONE : out.reason);
 }
 
-/** One yes is enough, from the class's teachers, cô Hà or cô Hiền, in either group (BS-1 §10). It is asked for in auto too. */
+/**
+ * The table as it is shown before it goes out. Nobody has to answer: it is posted at its time (`mondayStep`). A "duyệt" from the
+ * class's teachers, cô Hà or cô Hiền posts a late one at once, a "không" holds it back.
+ */
 export const postAction = defineAction({
   id: POST_ACTION,
   feature: FEATURE_ID,
@@ -95,8 +98,8 @@ export const correctAction = staffTool(defineAction({
   id: "stats.correct",
   feature: FEATURE_ID,
   description: {
-    vi: "Sửa một ô trong bảng thống kê bài tập tuần đang chờ duyệt (điểm mới, chưa có trong bảng thì scores.enter) (thứ 2, trước 22:00): {{me}} làm bảng mới và gửi lại để duyệt. Chỉ giáo viên, trợ giảng của lớp và ban quản lý. classId: mã lớp như B2.2; student: tên học viên, nguyên văn; kind: workbook, summary (bài viết), shadowing, k12 (TAK12), notebook (vở ghi), workbook_fix (vở chữa Workbook) hoặc writing_fix (vở chữa bài viết); value: giá trị mới, nguyên văn (8,6; 95; 18/20; Tốt, thiếu 1 bài; đã nộp; chưa nộp).",
-    en: "Corrects one cell of the weekly homework table waiting for approval (a new score that is in no table: scores.enter) (Monday, before 22:00): I make the new table and ask for approval again. The class's teachers and the management only. classId: a class code such as B2.2; student: the student's name, word for word; kind: workbook, summary (writing), shadowing, k12 (TAK12), notebook, workbook_fix (Workbook corrections) or writing_fix (writing corrections); value: the new value, word for word (8.6; 95; 18/20; Tốt, thiếu 1 bài; đã nộp; chưa nộp).",
+    vi: "Sửa một ô trong bảng thống kê bài tập tuần sắp đăng (điểm mới, chưa có trong bảng thì scores.enter) (thứ 2, trước 22:00): {{me}} làm bảng mới và gửi lại cho mọi người xem. Chỉ giáo viên, trợ giảng của lớp và ban quản lý. classId: mã lớp như B2.2; student: tên học viên, nguyên văn; kind: workbook, summary (bài viết), shadowing, k12 (TAK12), notebook (vở ghi), workbook_fix (vở chữa Workbook) hoặc writing_fix (vở chữa bài viết); value: giá trị mới, nguyên văn (8,6; 95; 18/20; Tốt, thiếu 1 bài; đã nộp; chưa nộp).",
+    en: "Corrects one cell of the weekly homework table about to be posted (a new score that is in no table: scores.enter) (Monday, before 22:00): I make the new table and show it again. The class's teachers and the management only. classId: a class code such as B2.2; student: the student's name, word for word; kind: workbook, summary (writing), shadowing, k12 (TAK12), notebook, workbook_fix (Workbook corrections) or writing_fix (writing corrections); value: the new value, word for word (8.6; 95; 18/20; Tốt, thiếu 1 bài; đã nộp; chưa nộp).",
   },
   examples: [
     { vi: "sửa TAK12 của An lớp B2.2 thành Tốt", en: "change An's TAK12 in B2.2 to Tốt" },
@@ -177,9 +180,9 @@ function statusLine(ctx: Ctx, classId: string, week: string, now: Date): Bi {
     case "approved":
       return say(`đã duyệt, ${set.postAt} đăng`, `approved, posted at ${set.postAt}`);
     case "skipped":
-      return say(`không đăng (đến ${set.until} chưa ai duyệt)`, `not posted (nobody approved it by ${set.until})`);
+      return say(`không đăng (qua ${set.until})`, `not posted (${set.until} passed)`);
     default:
-      return round.askedAt === undefined ? say("bản nháp ở chế độ thử, chưa hỏi ai", "a trial-mode draft, nobody was asked") : say(`đang chờ duyệt (${round.askCode ?? "#A"})`, `waiting for approval (${round.askCode ?? "#A"})`);
+      return round.askedAt === undefined ? say("bản nháp ở chế độ thử, chưa hỏi ai", "a trial-mode draft, nobody was asked") : say(`đã gửi thầy cô xem, ${set.postAt} đăng`, `shown to the teachers, posted at ${set.postAt}`);
   }
 }
 

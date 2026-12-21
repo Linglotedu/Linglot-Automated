@@ -29,7 +29,7 @@ const HELP_DAYS = 3;
 /** The same person saying the same thing again this soon means the same lesson. */
 const SAME_WORD_MS = 10 * 60_000;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 export const given = (name: string): string => name.trim().split(/\s+/u).at(-1) ?? name;
 const ddmm = (date: string): string => `${date.slice(8, 10)}/${date.slice(5, 7)}`;

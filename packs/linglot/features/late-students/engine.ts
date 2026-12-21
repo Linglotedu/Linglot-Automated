@@ -17,7 +17,7 @@ const MIN = 60_000;
 /** A question put to a teacher group stays open for an answer this long. */
 const ANSWER_WINDOW_MS = 30 * MIN;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const given = (name: string): string => name.trim().split(/\s+/u).at(-1) ?? name;
 const hhmm = (d: Date): string => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
