@@ -18,6 +18,7 @@ const needCtx = (c: { feature?: unknown }): Ctx => {
 
 export const statusAction = defineAction({
   id: "control.status",
+  direct: true,
   examples: [{ vi: "Vinh ơi mọi thứ ổn không em", en: "how is everything running?" }],
   feature: FEATURE_ID,
   description: { vi: "Cho biết tình hình của Linglot: kết nối Zalo, tin đang chờ, tin đã gửi, có đang dừng gửi không.", en: "Shows how Linglot is doing: Zalo connection, messages waiting, messages sent, whether sending is stopped." },
@@ -287,6 +288,7 @@ export const broadcastSendAction = defineAction({
  */
 export const stopSendingAction = defineAction({
   id: "control.stopSending",
+  direct: true,
   reach: "system",
   examples: [{ vi: "Vinh tạm dừng hết đi", en: "pause everything" }],
   feature: FEATURE_ID,
@@ -308,6 +310,7 @@ export const stopSendingAction = defineAction({
 /** "Tiếp tục gửi" / "resume sending", step one: says when nothing is stopped; otherwise asks for the approval of step two. */
 export const resumeSendingAction = defineAction({
   id: "control.resumeSending",
+  direct: true,
   reach: "system",
   examples: [{ vi: "cho gửi lại đi em", en: "start sending again" }],
   feature: FEATURE_ID,

@@ -432,21 +432,23 @@ export class Pipeline {
         return;
       }
 
-      // Typo-tolerant guessing only for a message that surely is for the account: a tag, a quote, a DM or "Linglot …".
-      // "Vinh …" may be the city, so only an exact command runs before the model judges it.
+      // Among colleagues he reads every message himself, whole. A typed rule never answers for him: it is a hint (and makes
+      // an untagged command in the control or test group his business), and it steps in only when the AI gives no answer.
+      // Families and strangers keep the narrow path: exact family tools, then the conversation.
+      const colleague = !isFamilyPlace(cls) && stranger !== "outsider" && this.d.conversation?.enabled() === true;
       if (text !== "") {
-        const sure = level === "addressed" && (mode === "direct" || accountLead);
-        const intent = await (sure ? this.d.resolver : this.d.probe).resolve({ text, requester, threadKind: cls, allowed });
-        const talk = intent !== undefined && intent !== null && mode !== undefined && !isFamilyPlace(cls) && this.d.conversation?.enabled() === true && this.d.describe?.action(intent.action)?.talk === true;
-        // A sentence, not a command: he reads it himself. The rule only stands by for when the AI gives no answer.
-        if (intent && talk) asked.rule = { action: intent.action, args: intent.args };
-        else if (intent) {
-          if (await this.etiquette(asked, intent.action, intent.args)) return;
+        // Typo-tolerant guessing ("did you mean") only without the conversation, for a message that surely is for the account.
+        const sure = !colleague && level === "addressed" && (mode === "direct" || accountLead);
+        const rule = await (sure ? this.d.resolver : this.d.probe).resolve({ text, requester, threadKind: cls, allowed });
+        if (rule && colleague && this.d.describe?.action(rule.action)?.direct !== true) asked.rule = { action: rule.action, args: rule.args };
+        else if (rule) {
+          if (await this.etiquette(asked, rule.action, rule.args)) return;
           // A rule that caught the sentence and then has nothing to say about it has not answered: he does.
-          if ((await this.runCommand(asked, intent.action, intent.args, `message ${e.msgId}`)) || mode === undefined) return;
+          if ((await this.runCommand(asked, rule.action, rule.args, `message ${e.msgId}`)) || mode === undefined) return;
         }
       }
-      if (mode !== undefined) await this.converse({ ...asked, mode, dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
+      const said = mode ?? (asked.rule !== undefined ? "followup" : undefined);
+      if (said !== undefined) await this.converse({ ...asked, mode: said, ...(mode === undefined ? { called: true } : {}), dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -531,6 +533,10 @@ export class Pipeline {
       // Replaced while the model was writing: the newer turn has this message in its history and answers both. A notice
       // that was already recorded for a family is still confirmed.
       if (!mine() && !recorded) return;
+      if (out.kind === "failed" && o.rule !== undefined) {
+        if (!(await this.etiquette(o, o.rule.action, o.rule.args)) && !(await this.runCommand(o, o.rule.action, o.rule.args, `message ${e.msgId}, no AI`))) this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
+        return;
+      }
       if (familyPlace && this.humanActive(e.threadId)) return;
       this.deliver(o, out, to, privately, isFamily);
     } finally {
@@ -551,11 +557,6 @@ export class Pipeline {
         return;
       case "failed":
         if (isFamily || o.stranger === "outsider") return this.familyFailed(o, out.why);
-        if (o.rule !== undefined) {
-          const { action, args } = o.rule;
-          void this.etiquette(o, action, args).then((handled) => (handled ? true : this.runCommand(o, action, args, `message ${e.msgId}, no AI`))).catch((err: unknown) => this.d.log.error({ err: err instanceof Error ? err.message : String(err) }, "a standing-by rule failed"));
-          return;
-        }
         return this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
       case "reply": {
         if (!isFamily) {
@@ -675,7 +676,8 @@ export class Pipeline {
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && o.facts.ownClass === true,
-      run: async (action, args) => {
+      ...(o.rule !== undefined ? { typed: { action: o.rule.action, args: o.rule.args as Record<string, unknown> } } : {}),
+      run: async (action, args, agreed) => {
         const t = tools.find((x) => x.info.id === action);
         // Long work is delivered too, whatever the person writes meanwhile.
         if (t?.info.readOnly !== true || t.info.waitLine !== undefined) recorded();
@@ -686,7 +688,7 @@ export class Pipeline {
         // as if asked by direct message, so its answer stays out of the group.
         const attachments = family ? [] : this.memory.pieceFor(e, MAX_PIECE);
         try {
-          return await this.d.commands.run({ action, args, requester: privately && t?.where !== "run" ? apart : o.requester, reason: `conversation, message ${e.msgId}`, ...(attachments.length > 0 ? { attachments } : {}) });
+          return await this.d.commands.run({ action, args, requester: privately && t?.where !== "run" ? apart : o.requester, reason: `conversation, message ${e.msgId}`, ...(agreed === true ? { agreed } : {}), ...(attachments.length > 0 ? { attachments } : {}) });
         } finally {
           stop?.();
         }

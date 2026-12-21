@@ -540,14 +540,22 @@ describe("when the AI is not there", () => {
     expect(t.ai.calls).toHaveLength(2);
   });
 
-  it("is not asked for an exact command or a typo of one", async () => {
+  it("reads every message of a colleague first; only stop, resume and status run without him, and typed rules step in when he cannot", async () => {
     const t = await start();
+    t.ai.reply(() => true, says("Dạ em đây."));
+    await t.say(CONTROL, BQL, "dừng gửi");
+    await t.say(CONTROL, BQL, "tiếp tục gửi");
     await t.say(CONTROL, BQL, "trạng thái");
-    await t.say(CONTROL, BQL, "@Linglot trangj thais", TAG);
-    await t.flush();
-    expect(textsTo(t, CONTROL).filter((x) => x.includes("phiên bản"))).toHaveLength(2);
-    expect(textsTo(t, CONTROL).join("\n")).not.toContain("is running normally"); // Vietnamese only by default
     expect(t.ai.calls).toEqual([]);
+    await t.say(CONTROL, BQL, "đã gửi gì hôm nay"); // a typed command, untagged: his business, and he reads it
+    expect(t.ai.calls.at(-1)!.input.text).toContain("(công cụ control.sentToday)");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toBe("Dạ em đây.");
+    t.ai.extract = () => Promise.reject(down());
+    await t.say(CONTROL, BQL, "đã gửi gì hôm nay");
+    await t.flush();
+    expect(textsTo(t, CONTROL).at(-1)).toMatch(/hôm nay/iu);
+    expect(textsTo(t, CONTROL).at(-1)).not.toBe("Dạ em đây.");
   });
 
   it("never sends other people's threads to the AI", async () => {

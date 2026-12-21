@@ -243,7 +243,6 @@ export const requestAction = defineAction({ ...commandAction, id: "class.request
  */
 export const freeformAction = defineAction({
   id: "class.freeform",
-  talk: true,
   feature: FEATURE_ID,
   args: z.object({ text: z.string().min(1).max(1000), nonce }),
   permission: [...PERMISSION],

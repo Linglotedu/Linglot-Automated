@@ -124,10 +124,11 @@ export type ActionDef<A> = {
    */
   bookkeeping?: boolean;
   /**
-   * What people write for it is a sentence, not a command ("lớp B1.7 …", "nhớ giúp cô …"): its typed rule only steps in when
-   * the conversation has no AI. `bookkeeping` implies it.
+   * Typed exactly, it runs at once without the conversation reading it: only for what must work when the AI is down or
+   * wrong (stop sending, resume, status). Everything else a colleague writes is read by the conversation first; a typed
+   * rule is then only a hint, and steps in when the AI gives no answer.
    */
-  talk?: boolean;
+  direct?: boolean;
   /** One honest line for an action that may take long: said once, in the conversation, when it is still running after about 15 seconds. */
   waitLine?: Bi;
   /** For someone with no role who writes by direct message (passing their words on): offered and run only there. */

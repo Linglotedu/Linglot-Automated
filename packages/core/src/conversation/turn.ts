@@ -9,6 +9,7 @@ import { vnParts } from "../time/vn-time.js";
 import { inventedForStaff, tidy, withoutInvented } from "./checks.js";
 import type { Line } from "./memory.js";
 import { onlyClaimsToKeep, unkeptClaim } from "./notebook.js";
+import { foldVi } from "../time/normalize-vi.js";
 import { commandOf, isGrounded, isVerbatim, NEVER_FROM_AI, readBackFit, runsAtOnce, toolLines, unquote, type IntentLogRow, type Tool } from "./tools.js";
 import { admitsAutomated, asksIfAutomated } from "./words.js";
 
@@ -79,7 +80,10 @@ export type TurnInput = {
   standingNotes?: string[];
   /** Set when a person was already told about this message: he only says so. */
   note?: string;
-  run: (action: string, args: unknown) => Promise<CommandOutcome>;
+  /** `agreed`: the person asked for exactly this, in words that leave nothing open. */
+  run: (action: string, args: unknown, agreed?: boolean) => Promise<CommandOutcome>;
+  /** The typed command this message also is, as a rule reads it: a hint, never the answer. */
+  typed?: { action: string; args: Record<string, unknown> };
   /** Persona words ({{me}}, {{you}}) of a tool's text, filled in for the reader. */
   fill: (text: string) => string;
 };
@@ -154,12 +158,27 @@ export function situationOf(i: TurnInput, now: Date, results: readonly Result[],
     ...(i.standingNotes?.length ? [`ĐIỀU NGƯỜI TA DẶN EM NHỚ:\n${i.standingNotes.map((x) => `- ${x}`).join("\n")}`] : []),
     `ĐOẠN CHAT TRƯỚC ĐÓ:\n${history.length > 0 ? history.join("\n") : "(chưa có gì)"}`,
     ...(i.quoted !== undefined ? [`ĐANG TRẢ LỜI (QUOTE) TIN NÀY ${cut(i.quoted, 1700)}`] : []),
+    ...(typedLine(i) !== undefined ? [typedLine(i) as string] : []),
     `${NEW_MESSAGE}:\n${[i.text, i.attached ?? ""].filter((x) => x !== "").join(" ")}`,
     ...(i.images.length > 0 ? [`(Kèm ${i.images.length} ảnh để em xem.)`] : []),
     ...((i.lostPhotos ?? 0) > 0 ? [`(Có ${i.lostPhotos} ảnh em không tải về được: nói thật và nhờ gửi lại.)`] : []),
     ...results.map((r) => `${TOOL_RESULT} ${r.action} (${r.status}):\n«${r.text}»${r.images !== undefined ? `\n(${r.images.length} ảnh kết quả được gửi kèm ngay câu trả lời này.)` : ""}${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`),
     ...notes.map((n) => `LƯU Ý: ${n}`),
   ].join("\n\n");
+}
+
+/** What the typed rule made of the message, for him to use or to set aside. */
+function typedLine(i: TurnInput): string | undefined {
+  const tool = i.typed === undefined ? undefined : i.tools.find((t) => t.info.id === i.typed?.action);
+  if (tool === undefined || i.typed === undefined) return undefined;
+  return `MÁY ĐOÁN tin này là lệnh "${cut(commandOf(tool, i.typed.args).vi, 300)}" (công cụ ${tool.info.id}). Máy chỉ so chữ nên có thể sai hoặc cắt mất ý: đúng ý người nhắn thì gọi công cụ đó, không đúng thì bỏ qua và hiểu theo cả câu.`;
+}
+
+/** He calls the very command the person typed: the same tool, and nothing he fills in says otherwise. */
+function isTyped(i: TurnInput, action: string, args: Record<string, unknown>): boolean {
+  if (i.typed === undefined || i.typed.action !== action) return false;
+  const flat = (v: unknown): string => (typeof v === "string" ? foldVi(v) : JSON.stringify(v)).replace(/[\s"'“”]+/gu, "");
+  return Object.entries(args).every(([k, v]) => NEVER_FROM_AI.has(k) || v === undefined || (i.typed?.args[k] !== undefined && flat(i.typed.args[k]) === flat(v)));
 }
 
 const errorKind = (err: unknown): Extract<TurnOutcome, { kind: "failed" }>["why"] => {
@@ -319,6 +338,13 @@ export class Conversation {
         const o = await i.run(a.action, args);
         used.push(a.action);
         results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}) });
+        continue;
+      }
+      // Typed out exactly, there is nothing left to ask: it runs, and he tells what came of it.
+      if (tool.where === "run" && i.audience === "staff" && isTyped(i, a.action, args)) {
+        const o = await i.run(a.action, i.typed?.args ?? args, true);
+        used.push(a.action);
+        results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}) });
         continue;
       }
       // A staff request that touches only its own class's thread runs there at once, with no read-back in front of families.
