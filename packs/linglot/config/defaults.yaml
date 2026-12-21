@@ -278,7 +278,7 @@ hand-marked:
   at: "08:00"
   until: "12:00"
   newDays: 14
-  lapse: true
+  lapse: false
   _source:
     perWeek: "Điều 7.4: mỗi tuần ít nhất 01 HS, luân phiên qua các tuần"
     weekday: "Điều 7.4: báo đầu tuần, sáng thứ 2"

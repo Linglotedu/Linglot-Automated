@@ -215,7 +215,12 @@ describe("hand-marked: the week closes", () => {
       classifiedBy: "rule",
       confidence: 0.9,
     });
-    for (let i = 0; i < 2; i++) await bus(t).emit("week.closed", { classId: CLASS, isoWeek: WEEK, at: t.clock.now() });
+    const close = () => bus(t).emit("week.closed", { classId: CLASS, isoWeek: WEEK, at: t.clock.now() });
+    await close();
+    await t.flush();
+    expect(lapses(t)).toEqual([]); // it touches pay: only when the management switched it on
+    t.bot.services.settings.setOverride(FEATURE, "lapse", true, "test", "test");
+    for (let i = 0; i < 2; i++) await close();
     await t.flush();
     expect(lapses(t)).toEqual([{ person_id: GV, rule: "Điều 7.4: Chưa chấm tay bài của học viên theo lượt", kind: "rotation-missed", subject_key: `hand-marked:${CLASS}:${WEEK}:${ids[1]}` }]);
   }, 120_000);

@@ -18,4 +18,4 @@ export const handMarkedSettingsSchema = z.object({
 
 export type HandMarkedSettings = z.infer<typeof handMarkedSettingsSchema>;
 
-export const HAND_MARKED_DEFAULTS: HandMarkedSettings = { perWeek: 1, weekday: 1, at: "08:00", until: "12:00", newDays: 14, lapse: true };
+export const HAND_MARKED_DEFAULTS: HandMarkedSettings = { perWeek: 1, weekday: 1, at: "08:00", until: "12:00", newDays: 14, lapse: false };

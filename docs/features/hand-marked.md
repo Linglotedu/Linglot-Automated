@@ -86,7 +86,7 @@ Phạm vi `hand-marked` (đổi được theo lớp):
 | `perWeek` | 1 | số bạn giáo viên chấm tay mỗi tuần (1 đến 2) |
 | `weekday` / `at` / `until` | 1 / 08:00 / 12:00 | ngày và khung giờ báo |
 | `newDays` | 14 | bạn mới được chọn trước trong bấy nhiêu ngày đầu |
-| `lapse` | true | tuần khóa chưa chấm tay thì ghi việc cho ban quản lý |
+| `lapse` | false | bật lên thì tuần khóa mà chưa chấm tay được ghi vào danh sách việc trễ của giáo viên; quy chế không nói việc này có tính hay không, nên ban quản lý quyết |
 
 ## English summary
 
