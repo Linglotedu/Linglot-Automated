@@ -140,7 +140,8 @@ export const commandAction = staffTool(defineAction({
  * The same step for a request written in free words and for the guide: offered only to the management, so nobody else is
  * shown or offered it. The typed command keeps `staff.command`, which answers everyone else politely.
  */
-export const requestAction = defineAction({ ...commandAction, id: "staff.request", permission: [...PERMISSION], hiddenFromHelp: false });
+// A role decides who may see and do things: said in a conversation it is asked back once, unlike what stays inside.
+export const requestAction = defineAction({ ...commandAction, id: "staff.request", permission: [...PERMISSION], hiddenFromHelp: false, bookkeeping: false });
 
 /** "danh sách nhân viên (lớp B2.2)" / "staff list (class B2.2)": read-only, so it may run on a guess. */
 export const listAction = staffTool(defineAction({

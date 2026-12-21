@@ -209,13 +209,13 @@ describe("what the management says about a class nobody has set up", () => {
     expect(t.channel.sent.some((m) => m.threadId === "control" && (m.text ?? "").includes("Gv - Trần Mai"))).toBe(true);
   });
 
-  it("asks nobody about what stays inside, and still asks before anything reaches a family, a class or another person", async () => {
+  it("asks nobody about what stays inside, and still asks before anything reaches a family, a class or another person, or gives a role", async () => {
     const t = await emptyCentre();
     const asks = offered(t).filter((id) => {
       const i = t.bot.services.commands.info(id) as ActionInfo;
       return i.readOnly !== true && i.bookkeeping !== true;
     });
-    expect(asks).toEqual(["control.broadcast", "control.cancelHeld", "control.resumeSending", "family.relay", "family.told", "handoff.answer", "homework.remindClass", "makeup.order", "staff.remind", "submission.extend"]);
+    expect(asks).toEqual(["control.broadcast", "control.cancelHeld", "control.resumeSending", "family.relay", "family.told", "handoff.answer", "homework.remindClass", "makeup.order", "staff.remind", "staff.request", "submission.extend"]);
     // A teacher may not decide the link of the lesson alone: that still goes to the management.
     const link = await say(t, "class.request", { op: "zoom", classId: "IE8", text: "IE8 link phòng học https://zoom.us/j/123456" }, teacher);
     expect(link.messageVi).toContain("chờ ban quản lý duyệt");

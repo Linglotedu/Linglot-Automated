@@ -88,7 +88,8 @@ export function isGrounded(value: string, text: string): boolean {
     const group = GROUP_WORDS.find((g) => g.token.test(raw));
     if (group) return group.cues.test(msg);
     const t = raw.replace(/^(cac |the )?(lop|class|nhom|groups?)\s+/u, "").replace(/[.\s]+$/u, "");
-    return t !== "" && msg.includes(` ${t} `);
+    // A code said with a gap ("ie 8", "b1 .9") is the same code.
+    return t !== "" && (msg.includes(` ${t} `) || (/^[a-z]{1,3}\d/u.test(t) && new RegExp(`(?<![\\p{L}\\p{N}.])${escape(t).replace(/([a-z])(\d)/u, "$1 ?$2")}(?![\\p{L}\\p{N}])`, "u").test(msg)));
   });
 }
 
