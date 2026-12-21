@@ -33,6 +33,18 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 describe("MediaStore", () => {
+  it("has a photo nothing opens turned into one that opens, as it comes in", async () => {
+    const jxl = new Uint8Array([0xff, 0x0a, 0x2a, 0x34]);
+    serve = () => Promise.resolve({ bytes: jxl, mime: "image/jxl" });
+    const deps = { dir: join(dir, "media"), clock: { now: () => now }, download: () => serve(photo("q")) };
+    expect((await new MediaStore(deps).get(photo("q"))).mime).toBe("image/jxl");
+    // Kept from before it could be turned: fetched again, then converted.
+    const seen: string[] = [];
+    const converting = new MediaStore({ ...deps, convert: (f) => (seen.push(f.mime), Promise.resolve({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), mime: "image/jpeg" })) });
+    const f = await converting.get(photo("q"));
+    expect([f.mime, f.path.endsWith(".jpg"), seen]).toEqual(["image/jpeg", true, ["image/jxl"]]);
+  });
+
   it("knows a photo by its bytes, whatever the server calls it: Zalo says image/jpg", async () => {
     const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46]);
     for (const [n, label] of ["image/jpg", "application/octet-stream", "text/html", "image/jpeg; charset=x"].entries()) {

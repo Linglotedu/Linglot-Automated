@@ -1,3 +1,4 @@
+import { spreadsheet } from "../../src/media/documents.js";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { biText, foldVi, isoWeekVn, MediaError, vnDate, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode, takeMessage } from "@linglot/core";
@@ -266,12 +267,15 @@ export function rowsOfPage(page: Page, source: ImportSource, week: string): { ro
 type Block = { kind: "table"; table: string[][]; label: string } | { kind: "page"; page: Page; label: string };
 type Gathered = { blocks: Block[]; notes: Bi[] };
 
+const PHOTO_FILE = /\.(?:jpe?g|jfif|png|webp|gif|bmp|heic|heif|avif|jxl|tiff?)$/iu;
+
 /** Reads every attachment and the pasted text of one message into blocks (a table or a read picture) and what could not be read. */
 async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: ImportSource | undefined): Promise<Gathered> {
   const set = settingsOf(ctx);
   const out: Gathered = { blocks: [], notes: [] };
-  const photos = items.filter((a) => a.kind === "photo");
-  const files = items.filter((a) => a.kind === "file");
+  const asPhoto = (a: AttachmentRef): boolean => a.kind === "photo" || PHOTO_FILE.test(a.name ?? "");
+  const photos = items.filter(asPhoto);
+  const files = items.filter((a) => a.kind === "file" && !asPhoto(a));
   if (photos.length > set.maxPictures) {
     out.notes.push(note(`{{me}} chỉ đọc ${set.maxPictures} ảnh đầu của mỗi tin, ${photos.length - set.maxPictures} ảnh sau chưa đọc; gửi các ảnh đó trong tin khác giúp {{me}} nhé.`, `{{me}} only read the first ${set.maxPictures} pictures of a message; the other ${photos.length - set.maxPictures} were not read. Please send them in another message.`));
   }
@@ -309,11 +313,11 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
   for (const a of files) {
     const name = clean(a.name ?? "tệp");
     const ext = extOf(a);
-    if (!["csv", "tsv", "txt"].includes(ext)) {
-      const excel = ["xls", "xlsx", "xlsm", "ods"].includes(ext);
+    if (!["csv", "tsv", "txt", "xlsx", "xlsm"].includes(ext)) {
+      const excel = ["xls", "ods"].includes(ext);
       out.notes.push(note(
-        `${name}: {{me}} chưa đọc được ${excel ? "file Excel" : "loại tệp này"}; {{me}} chỉ đọc ảnh chụp, bảng dán vào tin nhắn và file CSV. Lưu thành CSV hoặc chụp ảnh giúp {{me}} nhé.`,
-        `${name}: {{me}} cannot read ${excel ? "Excel files" : "this kind of file"} yet; I only read pictures, tables pasted into a message and CSV files. Please save it as CSV or send a picture.`,
+        `${name}: {{me}} chưa đọc được ${excel ? "file Excel kiểu cũ" : "bảng kết quả từ loại tệp này"}; {{me}} đọc ảnh chụp, bảng dán vào tin nhắn, file Excel .xlsx và CSV. Lưu lại thành .xlsx hoặc chụp ảnh giúp {{me}} nhé.`,
+        `${name}: {{me}} cannot read ${excel ? "old Excel files" : "results from this kind of file"} yet; I read pictures, tables pasted into a message, .xlsx Excel files and CSV. Please save it as .xlsx or send a picture.`,
       ));
       continue;
     }
@@ -327,7 +331,22 @@ async function gather(ctx: Ctx, text: string, items: AttachmentRef[], hint: Impo
         out.notes.push(tooBig(name));
         continue;
       }
-      const raw = (await readFile(f.path)).toString("utf8").replace(/^\uFEFF/u, "");
+      const bytes = await readFile(f.path);
+      const book = spreadsheet(bytes);
+      if (book !== undefined) {
+        if (book.length === 0) out.notes.push(note(`${name}: file không có dòng nào.`, `${name}: the file has no rows.`));
+        for (const s of book) {
+          const label = book.length > 1 ? `${name}, ${clean(s.name)}` : name;
+          if (s.rows.length > set.maxRows + 1) out.notes.push(tooLong(label));
+          else out.blocks.push({ kind: "table", table: s.rows, label });
+        }
+        continue;
+      }
+      if (ext.startsWith("xls")) {
+        out.notes.push(note(`${name}: file Excel này hỏng hoặc có mật khẩu nên {{me}} chưa mở được; lưu lại rồi gửi giúp {{me}} nhé.`, `${name}: this Excel file is damaged or has a password, so {{me}} could not open it. Please save it again and send it.`));
+        continue;
+      }
+      const raw = bytes.toString("utf8").replace(/^\uFEFF/u, "");
       if (raw.includes("\u0000")) {
         out.notes.push(note(`${name}: không phải văn bản CSV nên {{me}} chưa đọc.`, `${name}: it is not a CSV text file, so {{me}} did not read it.`));
         continue;

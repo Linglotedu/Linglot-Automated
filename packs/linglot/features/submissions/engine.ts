@@ -1,3 +1,4 @@
+import { isPage, pagesOf } from "../../src/media/pages.js";
 import { z } from "zod";
 import {
   biText,
@@ -311,6 +312,7 @@ async function vision(ctx: Ctx, row: BurstRow, o: { place: boolean }): Promise<V
     try {
       const f = await ctx.media.get(a);
       if (f.mime.startsWith("image/")) images.push(f.path);
+      else images.push(...(await pagesOf([f], { maxPdfPages: 1 })).filter(isPage).map((p) => p.path));
     } catch (err) {
       if (!(err instanceof MediaError)) throw err;
       failed++;

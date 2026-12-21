@@ -173,7 +173,7 @@ describe("pagesOf: untrusted files", () => {
     expect(read.map((r) => (isPage(r) ? "page" : r.error.code))).toEqual(["unreadable"]);
   });
 
-  it("accepts only JPEG, PNG and WebP: a GIF, BMP, TIFF or HEIC is refused as unsupported before decoding", async () => {
+  it("a GIF, BMP, TIFF or HEIC that is cut off is refused, never half drawn", async () => {
     const c = workbookPage(9, 640, 480);
     expect(photoFormat(await c.encode("jpeg", 80))).toBe("jpeg");
     expect(photoFormat(await c.encode("png"))).toBe("png");
@@ -190,7 +190,7 @@ describe("pagesOf: untrusted files", () => {
       await save("d.heic", Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from("ftypheic", "latin1"), Buffer.alloc(64)])),
     ];
     const got = await pagesOf(files.map((path) => ({ path, mime: "image/x" })), { outDir: join(dir, "out") });
-    expect(got.map((r) => (isPage(r) ? "page" : r.error.code))).toEqual(["unsupported", "unsupported", "unsupported", "unsupported"]);
+    expect(got.map((r) => (isPage(r) ? "page" : r.error.code))).toEqual(["unreadable", "unreadable", "unreadable", "unreadable"]);
   });
 
   it("opens PDFs with native memory bounded: no embedded image or canvas over 40 megapixels", () => {
@@ -247,10 +247,12 @@ it("self-test draws a sample photo and PDF and reads them", async () => {
   await expect(pagesSelfTest()).resolves.toBeUndefined();
 });
 
-it("the Linglot pack's self-test is the pages self-test, so `self-test` (release and Docker) loads both native libraries", async () => {
+it("the Linglot pack's self-test covers the pages and the JPEG XL decoder, so `self-test` (release and Docker) loads every library", async () => {
   const { createLinglotPack } = await import("../index.js");
-  expect(createLinglotPack().selfTest).toBe(pagesSelfTest);
-});
+  const pack = createLinglotPack();
+  await expect(pack.selfTest?.()).resolves.toBeUndefined();
+  expect(pack.convertMedia).toBeDefined();
+}, 90_000);
 
 describe("turnPage", () => {
   /** The corner a page's black square sits in. */

@@ -8,7 +8,7 @@ import type { ActionInfo, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
 import { FAMILY_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
 import { Addressees } from "../conversation/addressee.js";
-import { attachmentNote, HISTORY_LINES, isPdf, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
+import { attachmentNote, HISTORY_LINES, photosOf, ThreadMemory, type Line } from "../conversation/memory.js";
 import { NO_NOTEBOOK, type NotebookPort } from "../conversation/notebook.js";
 import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
 import type { Tool } from "../conversation/tools.js";
@@ -82,7 +82,7 @@ export type PipelineDeps = {
   /** Photos of messages, downloaded once (media/store.ts). Without it photos are only mentioned. */
   media?: MediaPort;
   /** Draws the first pages of a PDF as pictures (`PackDef.conversation.pages`). Without it a PDF is only mentioned. */
-  pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number }>;
+  pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number; problem?: string }>;
   /** The mode of a feature: an answer to a family built from a feature's tool follows that feature's mode. */
   modeOf?: (feature: string) => Mode;
   /** False while what he would say in this family's group is only drafted (he has not been started yet): nobody is alerted about it. */
@@ -170,6 +170,9 @@ const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
  * A command waiting for its yes, by thread and sender. `interrupted`: someone else wrote in the thread since, so a bare
  * "ok" may be meant for them and only an explicit yes counts.
  */
+/** Pictures the vision models take as they are; the media store turned the other photo formats into these. */
+const SEEN_AS_IS = /^image\/(?:jpeg|png|webp|gif)$/u;
+
 /** He asked for a picture or a file ("gửi lại giúp em nhé", "chụp ảnh rõ"): one that comes on its own is his answer. */
 const WANTS_FILE = /\b(?:gui (?:lai|anh|file|tep|bai|vao|giup|cho|em)|chup)\b/u;
 
@@ -636,13 +639,12 @@ export class Pipeline {
     let seen = 0;
     const fileNotes: string[] = [];
     // A file's name is the sender's text: one short quoted line, never an instruction.
-    const named = (ref: { name?: string }): string => `“${(ref.name ?? "PDF").replace(/[\p{Cc}\p{Cf}“”"\s]+/gu, " ").trim().slice(0, 60)}”`;
+    const named = (ref: { name?: string }): string => `“${(ref.name ?? "tệp").replace(/[\p{Cc}\p{Cf}“”"\s]+/gu, " ").trim().slice(0, 60)}”`;
     for (const ref of photos) {
       try {
-        // A file from a stranger is never opened.
-        if (isPdf(ref) && o.stranger === "outsider") continue;
+        // Whoever sent it: homework comes from students he has no role for. Files are opened within limits (`media/pages.ts`).
         const f = await this.d.media?.get(ref);
-        if (f && isPdf(ref)) {
+        if (f && !SEEN_AS_IS.test(f.mime)) {
           const all = await this.d.pages?.(f, this.d.clock.now());
           const drawn = all === undefined ? undefined : { pages: all.pages, images: all.images.slice(0, Math.max(0, MAX_IMAGES - images.length)) };
           if (all !== undefined && all.images.length > 0 && drawn?.images.length === 0) {
@@ -651,7 +653,7 @@ export class Pipeline {
             continue;
           }
           if (drawn === undefined || drawn.images.length === 0) {
-            fileNotes.push(`Tệp ${named(ref)} em mở không được: nói thật và nhờ gửi lại hoặc chụp ảnh`);
+            fileNotes.push(`Tệp ${named(ref)} em mở không được${all?.problem !== undefined ? ` (${all.problem})` : ""}: nói thật đúng lý do đó và nhờ gửi theo cách mở được, hoặc chụp ảnh`);
           } else {
             images.push(...drawn.images);
             fileNotes.push(`Tệp ${named(ref)} có ${drawn.pages} trang, em đang xem ${drawn.images.length === drawn.pages ? "đủ các trang" : `${drawn.images.length} trang đầu; hỏi tới trang sau thì nói thật là em mới xem tới đó`}`);
@@ -659,7 +661,7 @@ export class Pipeline {
           seen++;
           continue;
         }
-        if (f && /^image\/(jpeg|png|webp|gif)$/u.test(f.mime)) {
+        if (f) {
           images.push(f.path);
           seen++;
         }

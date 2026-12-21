@@ -21,9 +21,11 @@ export const NODE_VERSION = "24.24.0";
  * - @napi-rs/canvas: the image library for grading pages (Skia, a native addon; npm picks the prebuilt package for the
  *   platform, win32-x64-msvc or linux-x64-gnu, from the lock's optional dependencies).
  * - pdfjs-dist: renders PDF pages onto that canvas; it loads its worker, fonts and decoders by path at run time.
+ * - @jsquash/jxl: opens the JPEG XL photos Zalo gives for a quoted message; it loads its WebAssembly file by path.
+ * - heic-decode: opens iPhone photos (WebAssembly in libheif-js); word-extractor: reads old .doc files. Both are CommonJS.
  * Everything else (pino, croner, zod, yaml, tar) bundles cleanly and is proven by the self-test run on the staged bundle.
  */
-export const EXTERNALS = ["better-sqlite3", "zca-js", "nodemailer", "@napi-rs/canvas", "pdfjs-dist"];
+export const EXTERNALS = ["better-sqlite3", "zca-js", "nodemailer", "@napi-rs/canvas", "pdfjs-dist", "@jsquash/jxl", "heic-decode", "word-extractor"];
 
 const MARKER = ".linglot-release-out";
 const BANNER = 'import { createRequire as __createRequire } from "node:module"; const require = __createRequire(import.meta.url);';
@@ -114,6 +116,11 @@ function installExternals(stage) {
   const pdfjs = join(stage, "node_modules", "pdfjs-dist");
   for (const dir of ["web", "build", "types", "image_decoders"]) rmSync(join(pdfjs, dir), { recursive: true, force: true });
   for (const file of readdirSync(join(pdfjs, "legacy", "build"))) if (file.endsWith(".map")) rmSync(join(pdfjs, "legacy", "build", file));
+  // @jsquash/jxl: photos are only opened, never written in that format.
+  rmSync(join(stage, "node_modules", "@jsquash", "jxl", "codec", "enc"), { recursive: true, force: true });
+  // libheif-js: the build without WebAssembly and the browser module are not used.
+  rmSync(join(stage, "node_modules", "libheif-js", "libheif", "libheif.js"), { force: true });
+  rmSync(join(stage, "node_modules", "libheif-js", "libheif-wasm", "libheif-bundle.mjs"), { force: true });
   rmSync(join(stage, "node_modules", ".package-lock.json"), { force: true });
 }
 

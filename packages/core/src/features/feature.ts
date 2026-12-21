@@ -1,3 +1,4 @@
+import type { DownloadedMedia } from "../channel/channel.js";
 import type { z } from "zod";
 import type { AiClient } from "../ai/types.js";
 import type { Alerts } from "../alerts/alerts.js";
@@ -252,6 +253,8 @@ export type PackDef<S = unknown> = {
    * libraries such as the image and PDF ones), so a release or image where they do not load fails its self-test.
    */
   selfTest?: () => Promise<void>;
+  /** Turns a downloaded photo in a format nothing here opens into one that can be opened; undefined when it needs no change. */
+  convertMedia?: (file: DownloadedMedia) => Promise<DownloadedMedia | undefined>;
   /** Whether the pack can open the centre's files (Google Sheets), and the address to share a file with, for the dashboard. Never the key. */
   fileAccess?(services: S): Promise<{ state: "missing" | "unreadable" | "failing" | "ok"; email?: string; detail?: string }>;
   /** What the conversation needs to know of the pack (conversation/turn.ts). */
@@ -260,8 +263,11 @@ export type PackDef<S = unknown> = {
     state?(services: S, now: Date): string[];
     /** What Vinh keeps between conversations: open questions and standing notes (conversation/notebook.ts). */
     notebook?(services: S): NotebookPort;
-    /** The first pages of a PDF somebody sent, as picture files under the media folder, and how many pages it has. */
-    pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number }>;
+    /**
+     * The first pages of a file somebody sent (PDF, Word, a scan…), as picture files under the media folder, and how many pages it has;
+     * `problem`: why there are none, in Vietnamese.
+     */
+    pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number; problem?: string }>;
     /** The tool that keeps what a colleague told him (`{ text }`), for when he says he will remember and called none. */
     keepWith?: string;
     /** The feature that answers families: while it only drafts, nothing he says in a family's group goes out. */

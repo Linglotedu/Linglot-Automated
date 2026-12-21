@@ -25,6 +25,8 @@ const FONT_FILE = "DejaVuSans-Bold.ttf";
 /** The pen hand of the marks; a letter it lacks (phonetics) is drawn in the other font. */
 export const HAND_FONT = "LinglotHand";
 const HAND_FILE = "Mynerve.ttf";
+/** Plain text on the pages drawn from documents: every Vietnamese letter and phonetic sign (bold is `MARK_FONT`). */
+export const TEXT_FONT = "LinglotText";
 const HAND_FAMILY = `${HAND_FONT}, ${MARK_FONT}`;
 
 export type OverlayInput = {
@@ -290,10 +292,11 @@ export function markFontPath(file = FONT_FILE): string {
 }
 
 /** The canvas library with the mark font registered (once). */
-function loadMarks(): Promise<CanvasLib> {
+export function loadMarks(): Promise<CanvasLib> {
   canvasLib ??= import("@napi-rs/canvas").then((lib) => {
     if (!lib.GlobalFonts.has(MARK_FONT)) lib.GlobalFonts.registerFromPath(markFontPath(), MARK_FONT);
     if (!lib.GlobalFonts.has(HAND_FONT)) lib.GlobalFonts.registerFromPath(markFontPath(HAND_FILE), HAND_FONT);
+    if (!lib.GlobalFonts.has(TEXT_FONT)) lib.GlobalFonts.registerFromPath(markFontPath("DejaVuSans.ttf"), TEXT_FONT);
     return lib;
   });
   return canvasLib;

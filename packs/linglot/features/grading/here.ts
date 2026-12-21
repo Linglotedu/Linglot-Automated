@@ -268,7 +268,7 @@ async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
   if (!ctx) throw new Error("grading.here needs its feature context");
   const r = actx.requester;
   const refs = actx.attachments ?? [];
-  if (refs.length === 0) return no({ vi: "{{Me}} chưa thấy ảnh hay tệp PDF nào ạ. {{You}} gửi bài vào đây là {{me}} chấm.", en: "I see no photo or PDF. Send the work here and I will mark it." }, "chưa thấy ảnh hay tệp bài nào", "ảnh hoặc tệp PDF của bài");
+  if (refs.length === 0) return no({ vi: "{{Me}} chưa thấy ảnh hay tệp nào ạ. {{You}} gửi bài vào đây là {{me}} chấm.", en: "I see no photo or PDF. Send the work here and I will mark it." }, "chưa thấy ảnh hay tệp bài nào", "ảnh hoặc tệp PDF của bài");
   if (!budgetLeft(ctx)) return no(NO_BUDGET, "hết chi phí AI chấm bài tháng này");
   const { pages, problems } = await pagesFor(ctx, refs);
   if (pages.length === 0) return no(joined([{ vi: "{{Me}} chưa mở được bài này ạ", en: "I could not open this" }, ...problems, { vi: "{{you}} gửi lại hoặc chụp ảnh rõ giúp {{me}} nhé", en: "please send it again or take a clear photo" }]), "không mở được tệp hay ảnh", "gửi lại, hoặc ảnh chụp rõ");
@@ -287,8 +287,8 @@ export const hereAction = staffTool(defineAction({
   id: "grading.here",
   feature: FEATURE_ID,
   description: {
-    vi: "Chấm ngay ảnh hoặc tệp PDF người ta vừa gửi hay đang trả lời vào (tới 10 trang) và gửi lại đây ảnh bài đã chấm bút đỏ, có đáp án hay không cũng chấm được. Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào. Dùng khi nhân viên nhờ “chấm”, “sửa bài này”, “trả ảnh đã chấm về đây”. solve: true khi họ nhờ giải bài còn trống; classId: lớp, khi họ nói rõ.",
-    en: "Marks at once the photo or PDF just sent or replied to (up to 10 pages) and sends the pages marked in red back here, with or without an answer key. Only a favour: no score is kept and no student is touched. For staff who ask “mark this”. solve: true when they ask for a blank exercise to be solved; classId: the class, when they name it.",
+    vi: "Chấm ngay ảnh hoặc tệp (PDF, Word, bản quét…) người ta vừa gửi hay đang trả lời vào (tới 10 trang) và gửi lại đây ảnh bài đã chấm bút đỏ, có đáp án hay không cũng chấm được. Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào. Dùng khi nhân viên nhờ “chấm”, “sửa bài này”, “trả ảnh đã chấm về đây”. solve: true khi họ nhờ giải bài còn trống; classId: lớp, khi họ nói rõ.",
+    en: "Marks at once the photo or file (PDF, Word, a scan…) just sent or replied to (up to 10 pages) and sends the pages marked in red back here, with or without an answer key. Only a favour: no score is kept and no student is touched. For staff who ask “mark this”. solve: true when they ask for a blank exercise to be solved; classId: the class, when they name it.",
   },
   examples: [
     { vi: "chấm bài này rồi trả ảnh về đây cho cô", en: "mark this and send the picture back here" },

@@ -71,7 +71,7 @@ function quoteOf(q: Rec, threadId: string): IncomingEvent["quote"] {
     attachments = [{ kind, refId: `quote:${threadId}:${msgId}`, ...(url ? { url } : {}), ...(title ? { name: title } : {}) }];
   }
   return {
-    msgId, senderId: str(q.ownerId) ?? "", ...(name ? { senderName: name } : {}),
+    msgId, ...(str(q.cliMsgId) !== undefined ? { cliMsgId: str(q.cliMsgId) as string } : {}), senderId: str(q.ownerId) ?? "", ...(name ? { senderName: name } : {}),
     ...(typeof q.msg === "string" && q.msg !== "" ? { text: q.msg } : {}),
     ...(Number.isFinite(ts) && ts > 0 ? { at: new Date(ts) } : {}), ...(attachments.length > 0 ? { attachments } : {}),
   };

@@ -22,13 +22,16 @@ import { basename, dirname, extname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
 import type { Canvas, Image } from "@napi-rs/canvas";
+import { openDocumentFile, type Refused } from "./documents.js";
+import { drawDocument } from "./draw-document.js";
+import { openPhoto, photoKind, tiffPages } from "./photos.js";
 
 export type MediaIn = { path: string; mime: string };
 export type PageFrom = { mediaPath: string; pdfPage?: number };
 export type Page = { path: string; width: number; height: number; hash: string; from: PageFrom };
 
 /** Why a piece of media gave no page. `index` is the media's place in the input, from 1 ("Ảnh 2"). */
-export type PageErrorCode = "unreadable" | "unsupported" | "too-small" | "too-large" | "too-heavy" | "pdf-too-long";
+export type PageErrorCode = "unreadable" | "unsupported" | "too-small" | "too-large" | "too-heavy" | "pdf-too-long" | Exclude<Refused, "unknown" | "too-large">;
 export type PageError = {
   error: {
     code: PageErrorCode;
@@ -90,7 +93,13 @@ function pdfDataUrls(): { standardFontDataUrl: string; cMapUrl: string; wasmUrl:
 
 const REASONS: Record<Exclude<PageErrorCode, "pdf-too-long">, { vi: string; en: string }> = {
   unreadable: { vi: "tệp không mở được", en: "the file could not be opened" },
-  unsupported: { vi: "loại tệp này không đọc được (chỉ đọc ảnh hoặc PDF)", en: "this kind of file cannot be read (only photos and PDFs)" },
+  unsupported: { vi: "loại tệp này chưa mở được (mở được ảnh, PDF, Word, Excel, PowerPoint)", en: "this kind of file cannot be opened (photos, PDF, Word, Excel and PowerPoint can)" },
+  password: { vi: "tệp có mật khẩu, bỏ mật khẩu rồi gửi lại", en: "the file has a password; please send it without one" },
+  "old-office": { vi: "tệp Excel hoặc PowerPoint kiểu cũ (.xls, .ppt), lưu lại thành .xlsx, .pptx hoặc PDF rồi gửi", en: "an old Excel or PowerPoint file (.xls, .ppt); please save it as .xlsx, .pptx or PDF" },
+  archive: { vi: "tệp nén này chưa mở được (chỉ mở được .zip), gửi từng tệp bên trong", en: "this kind of archive cannot be opened (only .zip); please send the files inside" },
+  sound: { vi: "tệp âm thanh, chưa nghe được", en: "a sound file, which cannot be listened to yet" },
+  video: { vi: "tệp video, chưa xem được", en: "a video, which cannot be watched yet" },
+  empty: { vi: "tệp không có chữ hay ảnh nào", en: "the file has no text or picture in it" },
   "too-small": { vi: "ảnh nhỏ quá, không đọc rõ chữ", en: "the photo is too small to read" },
   "too-large": { vi: "tệp lớn quá, không mở được", en: "the file is too large to open" },
   "too-heavy": { vi: "tệp nặng quá, mở lâu quá nên phải bỏ", en: "the file took too long or too much memory to open, so it was dropped" },
@@ -104,8 +113,8 @@ function tooLong(index: number, mediaPath: string, pages: number, limit: number)
   return {
     error: {
       code: "pdf-too-long", index, pages, limit,
-      vi: `tệp PDF có ${pages} trang, chỉ ${limit} trang đầu được chấm`,
-      en: `the PDF has ${pages} pages; only the first ${limit} are graded`,
+      vi: `tệp có ${pages} trang, chỉ ${limit} trang đầu được chấm`,
+      en: `the file has ${pages} pages; only the first ${limit} are graded`,
     },
     from: { mediaPath },
   };
@@ -133,10 +142,66 @@ export async function pagesOf(media: MediaIn[], o: PagesOptions = {}): Promise<P
     }
     const dir = o.outDir ?? join(dirname(m.path), "pages");
     const stem = `${basename(m.path, extname(m.path))}-${createHash("sha256").update(m.path).digest("hex").slice(0, 8)}`;
-    if (isPdf(m, bytes)) out.push(...(await pdfPages(bytes, m.path, index, dir, stem, opts)));
-    else if (m.mime.startsWith("image/") || m.mime === "application/octet-stream") out.push(await photoPage(bytes, m.path, index, dir, stem, opts));
-    else out.push(failure("unsupported", index, m.path));
+    out.push(...(await pagesOfFile(bytes, m, index, dir, stem, opts, 0)));
   }
+  return out;
+}
+
+/** The pages of one file, whatever it is: a photo in any format, a PDF, a scan of many pages, an office file, a zip of these. */
+async function pagesOfFile(bytes: Buffer, m: MediaIn, index: number, dir: string, stem: string, o: Settled, depth: number): Promise<PageResult[]> {
+  if (isPdf(m, bytes)) return pdfPages(bytes, m.path, index, dir, stem, o);
+  const kind = photoKind(bytes);
+  try {
+    if (kind === "tiff") {
+      const { pages, total } = await tiffPages(bytes, o.maxPdfPages);
+      const out: PageResult[] = [];
+      for (const [i, p] of pages.entries()) {
+        const page = await photoPage(Buffer.from(p), m.path, index, dir, `${stem}-p${i + 1}`, o);
+        out.push(total > 1 && isPage(page) ? { ...page, from: { mediaPath: m.path, pdfPage: i + 1 } } : page);
+      }
+      if (total > o.maxPdfPages) out.push(tooLong(index, m.path, total, o.maxPdfPages));
+      return out.length > 0 ? out : [failure("unreadable", index, m.path)];
+    }
+    if (kind !== undefined) return [await photoPage(Buffer.from((await openPhoto(bytes)) ?? bytes), m.path, index, dir, stem, o)];
+  } catch {
+    return [failure("unreadable", index, m.path)];
+  }
+  if (m.mime.startsWith("image/")) return [failure("unreadable", index, m.path)];
+  let doc;
+  try {
+    doc = await openDocumentFile(bytes);
+  } catch {
+    return [failure("unreadable", index, m.path)];
+  }
+  if (doc.kind === "refused") return [failure(doc.why === "unknown" ? "unsupported" : doc.why, index, m.path)];
+  await mkdir(dir, { recursive: true });
+  if (doc.kind === "files") {
+    // A zip in a zip is not opened: that way a small file can hold any amount.
+    if (depth > 0) return [failure("archive", index, m.path)];
+    const out: PageResult[] = [];
+    let left = o.maxPdfPages;
+    let more = 0;
+    for (const [i, f] of doc.files.entries()) {
+      if (left <= 0) {
+        more++;
+        continue;
+      }
+      const got = (await pagesOfFile(Buffer.from(f.bytes), { path: m.path, mime: "application/octet-stream" }, index, dir, `${stem}-f${i + 1}`, { ...o, maxPdfPages: left }, depth + 1)).filter(isPage);
+      left -= got.length;
+      out.push(...got);
+    }
+    if (out.length === 0) return [failure("empty", index, m.path)];
+    return more > 0 ? [...out, tooLong(index, m.path, out.length + more, o.maxPdfPages)] : out;
+  }
+  const drawn = await drawDocument(doc.blocks, o.maxPdfPages, openPhoto);
+  const lib = await loadCanvas();
+  const out: PageResult[] = [];
+  for (const [i, p] of drawn.pages.entries()) {
+    const path = join(dir, `${stem}-p${i + 1}.png`);
+    await writeFile(path, p.png);
+    out.push({ path, width: p.width, height: p.height, hash: inkHash(lib, await lib.loadImage(Buffer.from(p.png))), from: { mediaPath: m.path, pdfPage: i + 1 } });
+  }
+  if (drawn.total > o.maxPdfPages) out.push(tooLong(index, m.path, drawn.total, o.maxPdfPages));
   return out;
 }
 

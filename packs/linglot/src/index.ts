@@ -30,6 +30,7 @@ import { submissions } from "../features/submissions/index.js";
 import { teacherWatch } from "../features/teacher-watch/index.js";
 import { weeklyPlan } from "../features/weekly-plan/index.js";
 import { LINGLOT_EVENTS } from "./domain/events.js";
+import { openable, photosSelfTest } from "./media/photos.js";
 import { pagesSelfTest } from "./media/pages.js";
 import { levelOf } from "./domain/classes.js";
 import { recognizeGroup } from "./recognition.js";
@@ -117,9 +118,13 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
       return level !== undefined ? [level] : [];
     },
     ...(defaultsYaml ? { defaultsYaml } : {}),
-    // Draws a sample photo and PDF and makes pages of them, so `self-test` (release bundle, Docker image) fails when
+    // Draws a sample photo and PDF, makes pages of them and opens a JPEG XL one, so `self-test` (release bundle, Docker image) fails when
     // the image or PDF library does not load on this machine.
-    selfTest: pagesSelfTest,
+    selfTest: async () => {
+      await pagesSelfTest();
+      await photosSelfTest();
+    },
+    convertMedia: openable,
     fileAccess: (s) => s.google.status(),
     conversation: { keepWith: "notebook.adjust", familyFeature: "family-qa", state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
     recognizeGroupKind: (name, settings) => {

@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
@@ -252,13 +253,22 @@ describe("results-import: files and pictures", () => {
     expect(scoresOf(t).map((s) => s.studentId).sort()).toEqual([ids["Phạm Minh Khôi"], ids["Nguyễn Bảo An"]].sort());
   });
 
-  it("says plainly that it cannot read an Excel file and records nothing", async () => {
-    const { t } = await start({ at: vnDate(2026, 12, 27, 19, 50) });
-    await send(t, OWNER, "K12", [file(t, "ket-qua.xlsx", new Uint8Array([0x50, 0x4b, 3, 4]), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")]);
+  it("reads an Excel file, and says plainly when one is damaged or of the old kind", async () => {
+    const { t, ids } = await start({ at: vnDate(2026, 12, 27, 19, 50) });
+    const cells = [["Họ tên", "Kết quả"], ["Phạm Minh Khôi", "18/20"], ["Nguyễn Bảo An", "5/20"]].map((r) => `<row>${r.map((c) => `<c t="inlineStr"><is><t>${c}</t></is></c>`).join("")}</row>`).join("");
+    const xlsx = zipSync({
+      "xl/workbook.xml": strToU8('<workbook><sheets><sheet name="K12" r:id="r1"/></sheets></workbook>'),
+      "xl/_rels/workbook.xml.rels": strToU8('<Relationships><Relationship Id="r1" Target="worksheets/sheet1.xml"/></Relationships>'),
+      "xl/worksheets/sheet1.xml": strToU8(`<worksheet><sheetData>${cells}</sheetData></worksheet>`),
+    });
+    const type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    await send(t, OWNER, "K12", [file(t, "hong.xlsx", new Uint8Array([0x50, 0x4b, 3, 4]), type)]);
+    await send(t, OWNER, "K12", [file(t, "cu.xls", new Uint8Array([0xd0, 0xcf]), type)]);
     expect(scoresOf(t)).toEqual([]);
-    const text = reports(t)[0] ?? "";
-    expect(text).toContain("chưa đọc được file Excel");
-    expect(text).toContain("CSV");
+    expect(reports(t)[0]).toContain("hỏng hoặc có mật khẩu");
+    expect(reports(t)[1]).toContain("file Excel kiểu cũ");
+    await send(t, OWNER, `K12 ${CLASS}`, [file(t, "ket-qua.xlsx", xlsx, type)]);
+    expect(scoresOf(t).map((x) => x.studentId).sort()).toEqual([ids["Phạm Minh Khôi"], ids["Nguyễn Bảo An"]].sort());
   });
 
   it("refuses a file that is too big and a table with too many rows", async () => {

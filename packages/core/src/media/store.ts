@@ -41,6 +41,8 @@ export function mimeOf(bytes: Uint8Array, label: string): string {
   if (text.startsWith("GIF8")) return "image/gif";
   if (text.startsWith("RIFF") && text.slice(8, 12) === "WEBP") return "image/webp";
   if (text.startsWith("%PDF-")) return "application/pdf";
+  // JPEG XL, bare or in its container.
+  if ((b[0] === 0xff && b[1] === 0x0a) || text.startsWith("\0\0\0\x0cJXL ")) return "image/jxl";
   return cleanMime(label);
 }
 const hex = (b: Uint8Array | string): string => createHash("sha256").update(b).digest("hex");
@@ -60,6 +62,8 @@ export class MediaStore implements MediaPort {
       dir: string;
       download: (ref: AttachmentRef) => Promise<DownloadedMedia>;
       clock: Pick<Clock, "now">;
+      /** Turns a file nothing here can open into one that can be (a JPEG XL photo); undefined when it needs no change. */
+      convert?: ((file: DownloadedMedia) => Promise<DownloadedMedia | undefined>) | undefined;
     },
   ) {}
 
@@ -116,8 +120,10 @@ export class MediaStore implements MediaPort {
       const cached = await this.cached(metaPath);
       if (cached) return cached;
       if (ref.size !== undefined && ref.size > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${ref.size} bytes`);
-      const got = await this.deps.download(ref);
+      let got = await this.deps.download(ref);
       if (got.bytes.byteLength > MAX_MEDIA_BYTES) throw new MediaError("too-large", `The ${ref.kind} is ${got.bytes.byteLength} bytes`);
+      // One that cannot be converted is kept as it came: whoever opens it says what is wrong with it.
+      got = (await this.deps.convert?.({ bytes: got.bytes, mime: mimeOf(got.bytes, got.mime) }).catch(() => undefined)) ?? got;
       const mime = mimeOf(got.bytes, got.mime);
       const sha256 = hex(got.bytes);
       const file = `${sha256}${EXT[mime] ?? ".bin"}`;
@@ -136,7 +142,8 @@ export class MediaStore implements MediaPort {
 
   private async cached(metaPath: string): Promise<LocalFile | undefined> {
     const meta = await this.readMeta(metaPath);
-    if (!meta) return undefined;
+    // One kept before it could be converted is fetched again.
+    if (!meta || (this.deps.convert !== undefined && meta.mime === "image/jxl")) return undefined;
     const path = join(this.deps.dir, meta.file);
     return existsSync(path) ? { path, sha256: meta.sha256, mime: cleanMime(meta.mime), bytes: meta.bytes } : undefined;
   }

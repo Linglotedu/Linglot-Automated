@@ -590,7 +590,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       schedule: scheduler, assetsRoot: o.assetsRoot,
       archive,
       channel: { listGroups: () => channel.listGroups(), groupMembers: (id) => channel.groupMembers(id), status: () => channel.status() },
-      media: new MediaStore({ dir: join(dataDir, "media"), download: (a) => channel.downloadMedia(a), clock }),
+      media: new MediaStore({ dir: join(dataDir, "media"), download: (a) => channel.downloadMedia(a), clock, convert: o.pack.convertMedia }),
       pinned,
       admins: () => machine.admins,
       sendHold: { reason: () => dispatcher.sendHoldReason(), lift: () => dispatcher.liftSendHold() },

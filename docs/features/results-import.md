@@ -3,7 +3,7 @@
 ## Mục đích
 
 Vinh không mở được K12 hay trang web LINGLOT và không giữ mật khẩu nào. Vì vậy Vinh nhắc cô Hiền trong nhóm vận hành mở hai trang đó
-vào giờ cố định, rồi đọc kết quả cô gửi vào nhóm: ảnh chụp danh sách kết quả của từng lớp, bảng dán vào tin nhắn, hoặc file CSV. Vinh đối
+vào giờ cố định, rồi đọc kết quả cô gửi vào nhóm: ảnh chụp danh sách kết quả của từng lớp, bảng dán vào tin nhắn, hoặc file Excel, CSV. Vinh đối
 chiếu tên với danh sách lớp, ghi điểm K12 (và điểm Shadowing, bài tóm tắt trên web) cho từng bạn, rồi báo lại số bạn đã ghi của từng lớp
 và tên các bạn chưa xếp được. Bảng thống kê thứ hai và thứ sáu dùng số liệu này.
 
@@ -38,7 +38,7 @@ lấy từ web). Cài đặt: xem `_source` trong `packs/linglot/config/defaults
 ## Cách đọc
 
 1. **Ai gửi.** Chỉ ảnh, file và bảng của người có vai trò quản lý hoặc nhân viên, trong nhóm vận hành. Nội dung file hay bảng chỉ là
-   số liệu: câu nào trong đó nói "làm thế này" thì Vinh không làm. File CSV và bảng dán đọc bằng quy tắc, không qua AI; ảnh đọc bằng
+   số liệu: câu nào trong đó nói "làm thế này" thì Vinh không làm. File Excel, CSV và bảng dán đọc bằng quy tắc, không qua AI; ảnh đọc bằng
    AI đọc ảnh, và AI chỉ được trả lại danh sách, không có chỗ nào để nó làm việc khác.
 2. **Trang nào.** Theo lời người gửi ("K12", "web"), rồi theo chính bảng ("18/20" là K12; cột Shadowing, Tóm tắt là web), rồi theo trang
    Vinh đang chờ. Nếu cả hai đang chờ mà không rõ, Vinh hỏi lại "K12 hay web?" và chưa ghi gì; người gửi nhắn "k12" hoặc "web" trong 30
@@ -57,8 +57,7 @@ lấy từ web). Cài đặt: xem `_source` trong `packs/linglot/config/defaults
    không còn dòng nào chưa ghi được. Khi đó bạn không có điểm là chưa làm bài. Chưa đủ thì Vinh nêu tên các bạn chưa thấy, và bảng thống kê
    hiểu là "chưa ai gửi", không phải "chưa làm".
 9. **Giới hạn.** Tối đa 6 ảnh một tin, file CSV 512 KB, 300 dòng một bảng, 30000 ký tự bảng dán. Quá thì Vinh nói rõ và xin chia nhỏ.
-10. **File Excel (.xlsx, .xls) chưa đọc được.** Máy chưa có thư viện đọc Excel và Vinh không thêm khi chưa cần; Vinh nói thẳng điều đó và
-    xin cô lưu thành CSV hoặc chụp ảnh. PDF, Word cũng vậy. Khi có file xuất từ K12 hoặc web, xem mẫu rồi mới quyết định làm tiếp.
+10. **File Excel .xlsx đọc được**, mỗi trang tính là một bảng. File .xls kiểu cũ, file hỏng hay có mật khẩu thì Vinh nói rõ và xin gửi lại.
 
 Điểm ghi với nguồn `import` (như điểm giáo viên: bot không ghi đè). Mỗi lớp, tuần và trang còn một bản ghi tóm tắt (số bạn, tên chưa xếp
 được, số dòng nộp muộn, đủ cả lớp) cho thống kê.
@@ -72,7 +71,7 @@ Không có. Tính năng tự chạy từ tin trong nhóm vận hành.
 Mẫu trong `packs/linglot/templates/results-import/vi/` và `.../en/`, gửi vào nhóm vận hành theo `language.control` (tên bịa):
 
 - Hỏi lần đầu (`ask`): "cô Hiền ơi, đến giờ lấy kết quả K12 và web LINGLOT của tuần 21/12–27/12 rồi ạ. cô Hiền mở K12 và trang web
-  LINGLOT, rồi gửi vào nhóm này ảnh chụp danh sách kết quả của từng lớp, hoặc dán bảng vào tin nhắn, hoặc gửi file CSV giúp em nhé. Em
+  LINGLOT, rồi gửi vào nhóm này ảnh chụp danh sách kết quả của từng lớp, hoặc dán bảng vào tin nhắn, hoặc gửi file Excel, CSV giúp em nhé. Em
   đọc xong sẽ báo lại số bạn của từng lớp." / "cô Hiền, it is time to collect the K12 and LINGLOT web results of the week 21/12–27/12. …"
 - Nhắc lại (`remind`), báo cô Hà (`owner`), dừng nhắc (`giveup`), hỏi K12 hay web (`which-source`).
 - Báo lại sau khi đọc (`report`), mỗi lớp một dòng: "B1.9, K12, tuần 21/12–27/12: ghi 3 bạn. Bỏ 1 dòng nộp sau 20:00 Chủ nhật. Chưa ghi
@@ -125,7 +124,7 @@ Phạm vi `results-import` (mặc định trong `packs/linglot/config/defaults.y
 Vinh cannot open K12 or the LINGLOT web page and keeps no password, so he asks cô Hiền in the operations group at fixed times (Friday
 19:30 for both, Sunday 20:00 for K12, Monday 05:30 for the web page of the week that ended), reminds her every 10 minutes for two hours at
 most and tells cô Hà at the first 10. He reads what management or staff send there: a screenshot of each class's list (vision tier), a
-table pasted into the message, or a CSV file. Excel files are not read (no spreadsheet library is installed); Vinh says so and asks for CSV
+table pasted into the message, or an .xlsx or CSV file. Old .xls files are not read; Vinh says so and asks for .xlsx
 or a picture. He finds the source (K12 or web) and the class from the words, the page and the names, matches names to the class list,
 leaves out hand-ins after Sunday 20:00, and tells how many children he recorded per class and which names he could not place. A line he
 is not sure of, a name that fits two children and a page without hand-in times sent after Sunday 20:00 are never stored; a mark a teacher

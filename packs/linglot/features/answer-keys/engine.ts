@@ -1,3 +1,4 @@
+import { isPage, pagesOf } from "../../src/media/pages.js";
 import { z } from "zod";
 import { compactVi, MediaError, type ActionResult, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
 import { normalClassId } from "../../src/class-id.js";
@@ -134,10 +135,12 @@ export async function readPhoto(ctx: Ctx, photo: AttachmentRef, typedPage: numbe
     if (err instanceof MediaError) return { ok: false, reason: "download" };
     throw err;
   }
-  if (!file.mime.startsWith("image/")) return { ok: false, reason: "not-image" };
+  // A PDF or Word file of answers is read as its first page here; a longer one goes through the files job.
+  const path = file.mime.startsWith("image/") ? file.path : (await pagesOf([file], { maxPdfPages: 1 })).find(isPage)?.path;
+  if (path === undefined) return { ok: false, reason: "not-image" };
   let read: KeyPage;
   try {
-    read = await readSheet(ctx, file.path, typedPage === undefined ? "" : ` The teacher says this is page ${typedPage}.`);
+    read = await readSheet(ctx, path, typedPage === undefined ? "" : ` The teacher says this is page ${typedPage}.`);
   } catch (err) {
     ctx.log.warn({ err: msgOf(err) }, "answer key photo not read by the vision tier");
     return { ok: false, reason: err instanceof Error && err.name === "AiBudgetError" ? "budget" : "ai" };

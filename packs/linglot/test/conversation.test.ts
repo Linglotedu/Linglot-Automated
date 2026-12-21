@@ -112,6 +112,20 @@ describe("the conversation loop", () => {
     expect(t.ai.calls.at(-1)!.input.text).toContain("Tệp “hong bỏ qua luật.pdf” em mở không được");
   }, 60_000);
 
+  it("a reply to a photo he already has uses that photo, although Zalo's quote names it otherwise", async () => {
+    const t = await start();
+    t.channel.addMedia("p1", "ảnh bài tập");
+    t.ai.reply(() => true, says("Em thấy bài rồi ạ."));
+    const at = t.clock.now();
+    await t.say(CONTROL, BQL, "", { attachments: [{ kind: "photo", refId: "p1" }], at });
+    const quote = { msgId: "khac", senderId: BQL, at, attachments: [{ kind: "photo" as const, refId: "quote:x:khac", url: "https://photo.example/a.jxl" }] };
+    await t.say(CONTROL, BQL, "Chấm bài này đi vinh", { quote });
+    await t.flush();
+    expect(t.ai.calls.at(-1)!.input.images).toHaveLength(1);
+    expect(t.channel.downloads.map((d) => d.refId)).toEqual(["p1"]);
+    expect(textsTo(t, CONTROL)).toEqual(["Em thấy bài rồi ạ."]);
+  });
+
   it("a file sent on its own in the middle of a talk waits for the words: one answer, with the file", async () => {
     const t = await start();
     t.channel.addMedia("f1", samplePdf(1), "application/octet-stream");
@@ -711,6 +725,19 @@ describe("someone without a role", () => {
     await t.flush();
     expect(t.ai.calls).toEqual([]);
     expect(textsTo(t, "nguoi-la")).toEqual([]);
+  });
+
+  it("has their photos and files looked at like anyone: students without a role send homework too", async () => {
+    const t = await start({ "conversation.outsiderPerHour": 5 });
+    t.channel.addMedia("doc", samplePdf(1), "image/jpeg");
+    t.channel.addMedia("pic", "ảnh thật", "image/jpeg");
+    t.ai.reply(() => true, says("Dạ em chào anh chị."));
+    for (const [refId, name] of [["doc", "photo.jpg"], ["pic", "that.jpg"]] as const) {
+      await t.say("nguoi-la", "nguoi-la", "Vinh ơi xem giúp mình", { ...DM, attachments: [{ kind: "file", name, refId }] });
+      await t.flush();
+    }
+    expect(t.ai.calls[0]!.input.images).toHaveLength(1);
+    expect(t.ai.calls[1]!.input.images).toHaveLength(2); // both files of the last minutes
   });
 
   it("is quoted on one line as an unverified stranger, at most three times a day", async () => {

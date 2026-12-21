@@ -14,15 +14,25 @@ const BURST_MS = 2 * 60_000;
 
 /** One earlier message as Vinh reads it. `senderId` is undefined for his own. */
 export type Line = { at: Date; msgId?: string; senderId?: string; senderName: string; text: string; mine: boolean };
-type Photo = { at: number; msgId: string; senderId: string; refs: AttachmentRef[] };
+type Photo = { at: number; msgId: string; cliMsgId: string; senderId: string; refs: AttachmentRef[] };
 
-const isPhoto = (a: AttachmentRef): boolean => a.kind === "photo" || (a.kind === "file" && /\.(jpe?g|png|webp)$/iu.test(a.name ?? ""));
-export const isPdf = (a: AttachmentRef): boolean => a.kind === "file" && /\.pdf$/iu.test(a.name ?? "");
-/** What he can look at: photos, and PDF files, whose pages are drawn as pictures (`PackDef.conversation.pages`). */
-export const photosOf = (e: Pick<IncomingEvent, "attachments">): AttachmentRef[] => e.attachments.filter((a) => isPhoto(a) || isPdf(a));
+const isPhoto = (a: AttachmentRef): boolean => a.kind === "photo" || (a.kind === "file" && /\.(?:jpe?g|jfif|png|webp|gif|bmp|heic|heif|avif|jxl|tiff?)$/iu.test(a.name ?? ""));
+/** What he looks at: photos, and every file, whose pages are drawn as pictures (`PackDef.conversation.pages`). What it is, its content says. */
+export const photosOf = (e: Pick<IncomingEvent, "attachments">): AttachmentRef[] => e.attachments.filter((a) => a.kind === "photo" || a.kind === "file");
 
-/** The photo or PDF of a quoted message that is no longer in memory, as the channel repeats it. */
+/** The photo or file of a quoted message that is no longer in memory, as the channel repeats it. */
 const quotedPhotos = (e: IncomingEvent): AttachmentRef[] => photosOf({ attachments: e.quote?.attachments ?? [] });
+
+/** A quote is sent with the same moment as the message it quotes, give or take the rounding. */
+const SAME_MOMENT_MS = 2_000;
+
+/**
+ * Is this the quoted message? By its id, by the sender's own id of it (Zalo's quote of a photo may carry another message id), or by
+ * who sent it when.
+ */
+const isQuoted = (p: Photo, q: IncomingEvent["quote"]): boolean =>
+  q !== undefined &&
+  (p.msgId === q.msgId || (p.cliMsgId !== "" && p.cliMsgId === q.cliMsgId) || (q.at !== undefined && p.senderId === q.senderId && Math.abs(p.at - q.at.getTime()) <= SAME_MOMENT_MS));
 
 /** What a message carries besides its text, in words ("[2 ảnh]", "[tệp bai-tap.pdf]"). */
 export function attachmentNote(e: Pick<IncomingEvent, "attachments">): string {
@@ -49,7 +59,7 @@ export class ThreadMemory {
   hear(e: IncomingEvent): void {
     const refs = photosOf(e);
     if (refs.length > 0) {
-      this.photos.set(e.threadId, [...(this.photos.get(e.threadId) ?? []), { at: e.at.getTime(), msgId: e.msgId, senderId: e.senderId, refs }].slice(-KEEP_PHOTOS));
+      this.photos.set(e.threadId, [...(this.photos.get(e.threadId) ?? []), { at: e.at.getTime(), msgId: e.msgId, cliMsgId: e.ref.cliMsgId, senderId: e.senderId, refs }].slice(-KEEP_PHOTOS));
     }
     const text = [e.text ?? "", attachmentNote(e)].filter((x) => x !== "").join(" ");
     if (text !== "") this.add(e.threadId, { at: e.at, msgId: e.msgId, senderId: e.senderId, senderName: e.senderName, text, mine: false });
@@ -58,7 +68,7 @@ export class ThreadMemory {
   /** The photos this message is about: its own, the ones it quotes, and the same person's of the last 10 minutes (newest kept). */
   photosFor(e: IncomingEvent): AttachmentRef[] {
     const all = this.photos.get(e.threadId) ?? [];
-    const quoted = all.filter((p) => p.msgId === e.quote?.msgId);
+    const quoted = all.filter((p) => isQuoted(p, e.quote));
     const own = all.filter((p) => p.senderId === e.senderId && Math.abs(e.at.getTime() - p.at) <= PHOTO_WINDOW_MS);
     const old = quoted.length === 0 ? quotedPhotos(e) : [];
     return old.length > 0 ? old : (quoted.length > 0 ? quoted : own).flatMap((p) => p.refs).slice(-MAX_PHOTOS);
@@ -70,7 +80,7 @@ export class ThreadMemory {
    */
   pieceFor(e: IncomingEvent, max: number): AttachmentRef[] {
     const all = this.photos.get(e.threadId) ?? [];
-    const quoted = all.filter((p) => p.msgId === e.quote?.msgId);
+    const quoted = all.filter((p) => isQuoted(p, e.quote));
     if (quoted.length > 0) return quoted.flatMap((p) => p.refs).slice(0, max);
     const old = quotedPhotos(e);
     if (old.length > 0) return old.slice(0, max);

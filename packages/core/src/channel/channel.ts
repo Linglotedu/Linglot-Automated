@@ -53,7 +53,7 @@ export type IncomingEvent = {
   text?: string;
   mentions: string[];
   /** The message this one answers, with what the channel carries of it (it may be months old and in no memory of ours). */
-  quote?: { msgId: string; senderId: string; senderName?: string; text?: string; at?: Date; attachments?: AttachmentRef[] };
+  quote?: { msgId: string; cliMsgId?: string; senderId: string; senderName?: string; text?: string; at?: Date; attachments?: AttachmentRef[] };
   attachments: AttachmentRef[];
   reaction?: { emoji: string; targetMsgId: string };
   groupEvent?: { type: GroupEventType; name?: string; memberIds?: string[] };

@@ -44,7 +44,7 @@ describe("normalizeZca: messages", () => {
     expect(e?.threadId).toBe("5500100");
     expect(e?.senderId).toBe("9002002");
     expect(e?.mentions).toEqual(["9000000"]);
-    expect(e?.quote).toEqual({ msgId: "70000000", senderId: "9000000", senderName: "Linglot Bot", text: "Đã gửi nhắc lịch", at: new Date(1766019000000) });
+    expect(e?.quote).toEqual({ msgId: "70000000", cliMsgId: expect.any(String) as string, senderId: "9000000", senderName: "Linglot Bot", text: "Đã gửi nhắc lịch", at: new Date(1766019000000) });
     expect(e?.fromSelf).toBeUndefined();
   });
 
