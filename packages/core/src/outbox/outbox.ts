@@ -286,6 +286,17 @@ export class Outbox {
       .get(threadId, msgId) !== undefined;
   }
 
+  /**
+   * True while a question a person sent as him from the dashboard (`core-admin`) waits for its answer in this thread: it went
+   * out after `since`, ends with a question mark, and he has said nothing in a conversation there since.
+   */
+  pageQuestionOpen(threadId: string, since: Date): boolean {
+    const row = this.db
+      .prepare("SELECT feature, message_json FROM outbox WHERE thread_id = ? AND state = 'sent' AND sent_at >= ? AND feature IN ('core-admin', 'core-pipeline') ORDER BY sent_at DESC, seq DESC LIMIT 1")
+      .get(threadId, since.toISOString()) as { feature: string; message_json: string } | undefined;
+    return row?.feature === "core-admin" && ((JSON.parse(row.message_json) as { text?: string }).text ?? "").trimEnd().endsWith("?");
+  }
+
   get(id: string): OutboxItem | undefined {
     const row = this.db.prepare("SELECT * FROM outbox WHERE id = ?").get(id) as Row | undefined;
     return row ? toItem(row) : undefined;

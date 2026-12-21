@@ -55,6 +55,8 @@ export type PipelineDeps = {
     enqueue(m: OutgoingMessage, o: EnqueueOptions): EnqueueResult;
     cancelWaiting?(threadId: string, keyPrefix: string, reason: string): number;
     mayBeOwnSend?(threadId: string, msgId: string): boolean;
+    /** A question sent as him from the dashboard still waits for its answer in this thread. */
+    pageQuestionOpen?(threadId: string, since: Date): boolean;
   };
   settings: Pick<SettingsRegistry, "effective">;
   /** The bot's own Zalo id (the channel's account). */
@@ -367,7 +369,8 @@ export class Pipeline {
     const talking = recent && last.to === e.senderId;
     // In the two small rooms where he works, others join the talk he is in ("hấn trả lời sai rồi"): the model judges
     // whether it is for him, and may stay silent.
-    const joins = recent && (cls === "control" || cls === "test");
+    // The same after a question sent as him from the dashboard: the answer may come hours later, without his name.
+    const joins = (cls === "control" || cls === "test") && (recent || this.d.outbox.pageQuestionOpen?.(e.threadId, new Date(now - HISTORY_MS)) === true);
     // He just answered this person, or is about to: what they write next continues it, with no tag.
     // So does an answer to a question he asked them here, however long ago; the model judges whether it is one.
     const waiting = internal && (this.d.notebook?.openQuestionsFor(e.threadId, e.senderId).length ?? 0) > 0;

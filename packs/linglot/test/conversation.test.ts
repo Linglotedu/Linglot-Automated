@@ -292,6 +292,24 @@ describe("commands that change something", () => {
 });
 
 describe("when he speaks", () => {
+  it("hears the untagged answer to a question sent as him from the dashboard, hours later", async () => {
+    const t = await start();
+    t.ai.reply(() => true, says("Dạ vâng, em cảm ơn cô ạ."));
+    await t.say(CONTROL, BQL, "một khóa 24 buổi em nhé");
+    expect(t.ai.calls).toHaveLength(0); // nobody asked yet
+    t.bot.services.outbox.enqueue({ threadId: CONTROL, threadKind: "group", text: "Cô ơi, một khóa bao nhiêu buổi vậy cô?" }, { priority: 1, idempotencyKey: "page-1", feature: "core-admin", correlationId: "page-1", reader: { audience: "staff" } });
+    await t.flush();
+    await t.run(3 * 3_600_000);
+    await t.say(CONTROL, BQL, "một khóa 24 buổi em nhé");
+    await t.flush();
+    expect(t.ai.calls.length).toBeGreaterThan(0);
+    expect(t.ai.calls[0]!.input.text).toContain("một khóa bao nhiêu buổi vậy cô?");
+    await t.run(10 * 60_000);
+    const asked = t.ai.calls.length;
+    await t.say(CONTROL, BQL2, "trưa nay ăn gì chị");
+    expect(t.ai.calls).toHaveLength(asked); // answered: the talk is theirs again
+  });
+
   it("answers himself when an old rule catches the sentence and has nothing to say", async () => {
     const t = await start();
     t.ai.reply(() => true, says("Em chưa có lịch lớp B1.1 cô ạ."));
