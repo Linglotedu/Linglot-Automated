@@ -658,6 +658,19 @@ describe("when he speaks", () => {
 });
 
 describe("when the AI is not there", () => {
+  it("hears “#lỗi” from a colleague by the word alone, tagged or not, with or without accents, and not from a family", async () => {
+    const t = await start();
+    t.ai.failWith(down());
+    await t.say(CONTROL, BQL2, "#lỗi đáp án vẫn đè lên chữ");
+    await t.say(CONTROL, BQL, "@Linglot #loi lớp C1.2 học thứ 3 chứ không phải thứ 4", TAG);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual([expect.stringContaining("em báo lỗi này rồi"), expect.stringContaining("em báo lỗi này rồi")]);
+    expect(t.ai.calls).toHaveLength(0);
+    await t.say(CONTROL, BQL2, "bài này lỗi chính tả nhiều quá #loidung");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toHaveLength(2);
+  });
+
   it("says so in one honest line after one retry, still stops on a mistyped “dừng gửi”, and stays quiet about the city", async () => {
     const t = await start();
     t.ai.failWith(down());

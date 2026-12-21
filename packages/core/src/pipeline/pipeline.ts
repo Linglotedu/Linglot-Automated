@@ -177,6 +177,9 @@ const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
  * A command waiting for its yes, by thread and sender. `interrupted`: someone else wrote in the thread since, so a bare
  * "ok" may be meant for them and only an explicit yes counts.
  */
+/** "#lỗi …": a colleague says he did something wrong. Told by the word alone, so it is heard also when the AI is not there. */
+const FAULT = /(?:^|\s)#\s?loi(?![\p{L}\p{N}])/u;
+
 /** Pictures the vision models take as they are; the media store turned the other photo formats into these. */
 const SEEN_AS_IS = /^image\/(?:jpeg|png|webp|gif)$/u;
 
@@ -458,6 +461,12 @@ export class Pipeline {
       called: (mode === "direct" && stranger !== "outsider") || (mode === "followup" && continues) || (lead !== undefined && (accountLead || callsByName(e.text ?? "", lead))),
       lang: looksEnglish(e.text ?? "") ? "en" : "vi",
     };
+    if (!isFamilyPlace(cls) && stranger !== "outsider" && FAULT.test(foldVi(e.text ?? ""))) {
+      // Whoever looks after him waits for this line in the log; what was said is read in the chat itself.
+      this.d.log.warn({ threadId: e.threadId, msgId: e.msgId }, "a colleague reports a fault");
+      this.answerTo({ ...asked, mode: mode ?? "direct" }, { id: e.threadId, kind: e.threadKind }, this.oneLanguage(this.core("fault-noted", {}), asked), "fault");
+      return;
+    }
     try {
       const offered = this.pending.get(key);
       const confirmed = this.takePending(e, text, me.names);
