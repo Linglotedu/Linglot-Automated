@@ -78,7 +78,7 @@ export type PipelineDeps = {
   /** Photos of messages, downloaded once (media/store.ts). Without it photos are only mentioned. */
   media?: MediaPort;
   /** Draws the first pages of a PDF as pictures (`PackDef.conversation.pages`). Without it a PDF is only mentioned. */
-  pages?: (file: { path: string; mime: string }) => Promise<{ images: string[]; pages: number }>;
+  pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number }>;
   /** The mode of a feature: an answer to a family built from a feature's tool follows that feature's mode. */
   modeOf?: (feature: string) => Mode;
   /**
@@ -593,7 +593,7 @@ export class Pipeline {
         if (isPdf(ref) && o.stranger === "outsider") continue;
         const f = await this.d.media?.get(ref);
         if (f && isPdf(ref)) {
-          const all = await this.d.pages?.(f);
+          const all = await this.d.pages?.(f, this.d.clock.now());
           const drawn = all === undefined ? undefined : { pages: all.pages, images: all.images.slice(0, Math.max(0, MAX_IMAGES - images.length)) };
           if (all !== undefined && all.images.length > 0 && drawn?.images.length === 0) {
             fileNotes.push(`Tệp ${named(ref)} em chưa mở vì đã xem đủ số trang trong một lần: nói thật, nhờ gửi riêng tệp đó`);
