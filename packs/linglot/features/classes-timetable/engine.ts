@@ -5,6 +5,8 @@ import { decides, notDone, saidBy, unknownClass } from "../../src/coping.js";
 import { isPossibleClass, levelOf, type Slot } from "../../src/domain/classes.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import { plainTimes, readClock, readDate, TOMORROW } from "../../src/domain/when.js";
+import { correctPlan, planTexts } from "../../src/plan-file.js";
+import { tellTeachers } from "../../src/teachers.js";
 import { pickStaff, staffCandidates, type StaffFound } from "../../src/staff-person.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { TimetableSettings } from "./settings.js";
@@ -63,6 +65,7 @@ export function dateText(date: string): Bi {
 export const EXAMPLES = {
   slots: { vi: "B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau", en: "B1.7 moves to Tue, Thu at 19:30 from next week" },
   cancel: { vi: "B1.7 nghỉ thứ 5 tuần này", en: "B1.7 no class this Thursday" },
+  move: { vi: "B1.7 buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30", en: "B1.7 the Tuesday lesson moves to Wednesday at 19:30" },
   break: { vi: "lớp B2.2 nghỉ từ 24/12 đến 31/12", en: "B2.2 break from 24/12 to 31/12" },
   start: { vi: "lớp B2.2 bắt đầu từ 4/1, khóa 20 buổi", en: "B2.2 starts on 4/1, 20-session course" },
   length: { vi: "lớp IE8 mỗi khóa 28 buổi", en: "IE8 has 28 sessions per course" },
@@ -73,13 +76,14 @@ export const EXAMPLES = {
   show: { vi: "lịch lớp B2.2", en: "timetable B2.2" },
 } as const satisfies Record<string, Bi>;
 
-export type Op = "slots" | "cancel" | "break" | "start" | "length" | "gv" | "ta" | "zoom" | "sheet";
-export const OPS: readonly Op[] = ["slots", "cancel", "break", "start", "length", "gv", "ta", "zoom", "sheet"];
+export type Op = "slots" | "cancel" | "move" | "break" | "start" | "length" | "gv" | "ta" | "zoom" | "sheet";
+export const OPS: readonly Op[] = ["slots", "cancel", "move", "break", "start", "length", "gv", "ta", "zoom", "sheet"];
 
 /** What he still has to know for each kind of change, asked as a person would. */
 const ASK: Record<Op, { reply: Bi; need: string }> = {
   slots: { reply: { vi: "Lớp học những thứ nào, mấy giờ ạ?", en: "Which days and what time does the class meet?" }, need: "thứ và giờ học" },
   cancel: { reply: { vi: "Lớp nghỉ hôm nào ạ?", en: "Which day is the class off?" }, need: "ngày nghỉ" },
+  move: { reply: { vi: "Buổi nào chuyển, sang hôm nào, mấy giờ ạ?", en: "Which lesson moves, to which day and what time?" }, need: "buổi được chuyển, ngày và giờ mới" },
   break: { reply: { vi: "Lớp nghỉ từ hôm nào đến hôm nào ạ?", en: "From which day to which day is the class off?" }, need: "ngày đầu và ngày cuối của đợt nghỉ" },
   start: { reply: { vi: "Lớp bắt đầu hôm nào ạ?", en: "Which day does the class start?" }, need: "ngày bắt đầu" },
   length: { reply: { vi: "Mỗi khóa của lớp có bao nhiêu buổi ạ?", en: "How many sessions does a course of this class have?" }, need: "số buổi của một khóa" },
@@ -112,6 +116,8 @@ export const zoomRefusal = (classId: string): Bi => ({
 export type Request =
   | { op: "slots"; classId: string; slots: Slot[]; fromDate: string }
   | { op: "cancel"; classId: string; date: string; reason: string }
+  /** One lesson on another day or at another hour (`start` absent: the hour it has). */
+  | { op: "move"; classId: string; date: string; to: string; start?: string }
   | { op: "break"; classId: string; from: string; to: string; reason: string }
   | { op: "start"; classId: string; startDate: string; cycleOffset?: number; cycleLength?: number }
   /** How many sessions a course has ("IE8 có 28 buổi"). */
@@ -246,7 +252,7 @@ function readSpan(folded: string, today: string): { from: string; to: string } |
 const LENGTH = /\b(\d{1,3})\s*buoi\b|\b(\d{1,3})[\s-]*(?:session|lesson)s?\b/u;
 
 /** What the conversation understood of a change, in the person's words ("thứ 3 19h30", "mai", "tuần sau"). */
-export type Given = { days?: string[] | undefined; date?: string | undefined; to?: string | undefined; sessions?: number | undefined; session?: number | undefined; teacher?: string | undefined; assistant?: string | undefined; reason?: string | undefined };
+export type Given = { days?: string[] | undefined; date?: string | undefined; to?: string | undefined; sessions?: number | undefined; session?: number | undefined; time?: string | undefined; teacher?: string | undefined; assistant?: string | undefined; reason?: string | undefined };
 
 /** A change from what the conversation gave; undefined when that is not enough (the words themselves are then read). */
 export function fromGiven(op: Op, classId: string, original: string, g: Given, today: string, defaultDurationMin: number): Request | undefined {
@@ -272,6 +278,13 @@ export function fromGiven(op: Op, classId: string, original: string, g: Given, t
       if (to === undefined) return undefined;
       const reason = g.reason?.trim() ?? reasonOf(original);
       return to === date ? { op: "cancel", classId, date, reason } : { op: "break", classId, from: date, to, reason };
+    }
+    case "move": {
+      if (g.date === undefined || date === undefined) return undefined;
+      const to = g.to === undefined ? date : readDate(g.to, today);
+      const said = g.time === undefined ? undefined : (readTimes(foldVi(g.time))[0] ?? readClock(foldVi(g.time)));
+      if (to === undefined || (g.time !== undefined && said === undefined) || (to === date && said === undefined)) return undefined;
+      return { op, classId, date, to, ...(said === undefined ? {} : { start: said }) };
     }
     case "start":
       if (date !== undefined) return { op, classId, startDate: date, ...(g.session !== undefined ? { cycleOffset: g.session - 1 } : {}), ...(g.sessions !== undefined ? { cycleLength: g.sessions } : {}) };
@@ -355,6 +368,19 @@ export function readRule(op: Op, classId: string, original: string, today: strin
       if (/\b(?:tu|from)\b/.test(readWeekdays(when).rest) || (when.match(/\d{1,2}\/\d{1,2}/g) ?? []).length > 1) return undefined;
       const date = readDay(when, today) ?? (readWeekdays(when).days.length > 1 ? undefined : readDate(when, today));
       return date === undefined ? undefined : { op, classId, date, reason: reasonOf(original) };
+    }
+    case "move": {
+      // "buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30": before the verb the lesson, after it where it goes.
+      const v = /\b(?:chuyen|doi|doi lich|doi buoi|doi sang|don|lui|day|moves?|moved)\b(?:\s+(?:sang|qua|thanh|len|xuong|toi|den|to))?/u.exec(tail);
+      if (!v) return undefined;
+      const [head, rest] = [tail.slice(0, v.index), tail.slice(v.index + v[0].length)];
+      const date = readDay(head, today) ?? readDate(head, today);
+      if (date === undefined) return undefined;
+      const times = readTimes(readWeekdays(rest).rest);
+      if (times.length > 1) return undefined;
+      const to = readDay(rest, date) ?? readDate(rest, date) ?? date;
+      const start = times[0];
+      return to === date && start === undefined ? undefined : { op, classId, date, to, ...(start === undefined ? {} : { start }) };
     }
     case "break": {
       const m = new RegExp(String.raw`\b(?:tu|from)\s+(?:ngay\s+)?${DM}\s*(?:den|toi|to|until|-)\s*(?:ngay\s+)?${DM}`).exec(tail);
@@ -502,11 +528,12 @@ export function requestFromAi(a: AiRequest, today: string, defaultDurationMin: n
 
 export type Prepared = { ok: true; action: string; args: Record<string, unknown> } | { ok: false; result: ActionResult };
 
-/** Who may ask for this change: BQL and admin for everything, the class's GV for its Zoom link. */
+/** Who may ask for this change: BQL and admin for everything, the class's GV for its lesson link and for one lesson (off, or moved). */
 export function mayAsk(ctx: Ctx, r: Requester, req: Pick<Request, "op" | "classId">): Bi | undefined {
   if (r.kind !== "person") return undefined;
   if (ctx.directory.hasRole(r.zaloId, "bql") || ctx.directory.hasRole(r.zaloId, "admin")) return undefined;
   if (req.op === "zoom") return ctx.directory.hasRole(r.zaloId, "gv", req.classId) ? undefined : zoomRefusal(req.classId);
+  if ((req.op === "cancel" || req.op === "move") && ctx.directory.hasRole(r.zaloId, "gv", req.classId)) return undefined;
   return REFUSAL;
 }
 
@@ -538,6 +565,24 @@ export function prepare(ctx: Ctx, req: Request): Prepared {
       }
       return { ok: true, action: "class.cancelSession", args: { classId: req.classId, date: req.date, reason: req.reason } };
     }
+    case "move": {
+      if (req.date < today) return { ok: false, result: pastDay(req.date) };
+      if (req.to < today) return { ok: false, result: pastDay(req.to) };
+      const own = lessonsOn(ctx, req.classId, req.date);
+      if (own.length !== 1) {
+        const [d, s] = [dateText(req.date), slotsText(currentSlots(ctx, req.classId, req.date))];
+        return {
+          ok: false,
+          result: notDone(
+            own.length === 0
+              ? { vi: `${d.vi} lớp ${req.classId} không có buổi học nào ạ, lịch của lớp là ${s.vi}. {{You}} chuyển buổi nào ạ?`, en: `${req.classId} has no lesson on ${d.en}; it meets ${s.en}. Which lesson moves?` }
+              : { vi: `${d.vi} lớp ${req.classId} có ${own.length} buổi ạ. {{You}} chuyển buổi mấy giờ ạ?`, en: `${req.classId} has ${own.length} lessons on ${d.en}. Which one moves?` },
+            { why: "chưa rõ buổi nào được chuyển", need: "đúng buổi được chuyển", facts: { classId: req.classId, date: req.date, timetable: s.vi } },
+          ),
+        };
+      }
+      return { ok: true, action: "class.moveSession", args: { classId: req.classId, date: req.date, to: req.to, start: req.start ?? (own[0] as string), was: own[0] as string } };
+    }
     case "break": {
       if (req.to < req.from) {
         const [f, t] = [dateText(req.from), dateText(req.to)];
@@ -568,6 +613,13 @@ export function prepare(ctx: Ctx, req: Request): Prepared {
     case "sheet":
       return { ok: true, action: "class.setSheet", args: { classId: req.classId, sheetId: req.sheetId } };
   }
+}
+
+/** The hours of the lessons the class has on a day: as planned, or as its timetable says beyond the days made so far. */
+export function lessonsOn(ctx: Ctx, classId: string, date: string): string[] {
+  const made = sessionsOn(ctx, classId, date).filter((s) => s.status === "planned" || s.status === "held");
+  if (made.length > 0) return made.map((s) => `${s.id.slice(-4, -2)}:${s.id.slice(-2)}`);
+  return sessionsOn(ctx, classId, date).length > 0 ? [] : ctx.pack.classes.slotsOn(classId, date).map((s) => s.start);
 }
 
 const pastDay = (date: string): ActionResult =>
@@ -638,7 +690,7 @@ export async function matchNames(ctx: Ctx): Promise<number> {
 
 // --- previews and replies -------------------------------------------------------------------------------------------------
 
-export type ChangeAction = "class.setSlots" | "class.cancelSession" | "class.addBreak" | "class.setStartDate" | "class.setCourse" | "class.setZoomLink" | "class.setSheet";
+export type ChangeAction = "class.setSlots" | "class.cancelSession" | "class.moveSession" | "class.addBreak" | "class.setStartDate" | "class.setCourse" | "class.setZoomLink" | "class.setSheet";
 
 /** `note`: what the approver should know besides the change itself. */
 export type Described = { title: Bi; lines: Bi[]; note?: Bi };
@@ -667,6 +719,13 @@ export function describeChange(action: ChangeAction, a: Record<string, unknown>)
         title: { vi: `Hủy buổi học lớp ${cls} ngày ${d.vi}`, en: `Cancel the lesson of class ${cls} on ${d.en}` },
         lines: reason !== "" ? [{ vi: `Lý do: ${reason}`, en: `Reason: ${reason}` }] : [],
         note: { vi: "Buổi bị hủy không tính vào số buổi của đợt; các buổi khác giữ nguyên giờ.", en: "A cancelled session does not count in the cycle; other sessions keep their times." },
+      };
+    }
+    case "class.moveSession": {
+      const [from, to] = [dateText(String(a.date)), dateText(String(a.to))];
+      return {
+        title: { vi: `Buổi học lớp ${cls} ${from.vi} lúc ${String(a.was)} chuyển sang ${a.to === a.date ? "" : `${to.vi} `}lúc ${String(a.start)}`, en: `The lesson of class ${cls} on ${from.en} at ${String(a.was)} moves to ${a.to === a.date ? "" : `${to.en} at `}${String(a.start)}` },
+        lines: [],
       };
     }
     case "class.addBreak": {
@@ -778,6 +837,41 @@ export async function readWithAi(ctx: Ctx, text: string, op?: Op): Promise<{ ok:
   const req = requestFromAi(answer, today, s.defaultDurationMin);
   if (!req) return { ok: false, result: op !== undefined ? askFor(op) : askWhat("chưa hiểu muốn đổi gì") };
   return { ok: true, req };
+}
+
+// --- the change in the class's file ---------------------------------------------------------------------------------------------
+
+/**
+ * Keeps what was said about these days, so it counts over the plan in the class's file, and corrects the plan himself where he can
+ * write. `lessons(date)`: how the day goes from now on. Returns what to say about the file: nothing when it needed no change.
+ */
+export async function sayDays(ctx: Ctx, actx: ActionCtx, classId: string, dates: string[], lessons: (date: string) => { start: string; n?: number }[], reason: (date: string) => string = () => ""): Promise<Bi[]> {
+  if (dates.length === 0) return [];
+  const by = byOf(actx.requester);
+  const file = (ctx.pack.classes.get(classId)?.sheetId ?? "") === "" ? new Map<string, string>() : await planTexts(ctx, classId);
+  for (const date of dates) {
+    const text = file.get(date);
+    ctx.pack.calendar.says(classId, { date, lessons: lessons(date), texts: text === undefined ? [] : [text], reason: reason(date), by });
+  }
+  const done = await correctPlan(ctx, classId);
+  if (done.days.length === 0) return [];
+  const days = (list: string[]): Bi => ({ vi: list.map((d) => dateText(d).vi).join(", "), en: list.map((d) => dateText(d).en).join(", ") });
+  const all = days(done.days);
+  if (done.person.length > 0) await tellOwners(ctx, actx, classId, days(done.person), done.tab);
+  return [{ vi: `{{Me}} sửa luôn ô ${all.vi} trong tab ${done.tab} của file lớp rồi ạ.`, en: `I corrected ${all.en} in the tab ${done.tab} of the class's file too.` }];
+}
+
+/** The teachers typed that cell: they hear who changed the lesson, unless it was said in their own group. */
+function tellOwners(ctx: Ctx, actx: ActionCtx, classId: string, days: Bi, tab: string): Promise<void> {
+  const r = actx.requester;
+  const to = ctx.pack.classes.teacherGroupOf(classId);
+  if (r.kind !== "person" || !to.ok || to.groupId === r.threadId || to.groupId === r.zaloId) return Promise.resolve();
+  const who = ctx.pack.people.callOf(r.zaloId);
+  tellTeachers(ctx, {
+    key: `${FEATURE_ID}:plan-cell:${classId}:${actx.correlationId}`, classId, tag: false,
+    text: { vi: `Thầy cô ơi, ${who} vừa đổi lịch nên {{me}} sửa ô ${days.vi} trong tab ${tab} cho khớp rồi ạ.`, en: `${who} just changed the timetable, so I corrected ${days.en} in the tab ${tab}.` },
+  });
+  return Promise.resolve();
 }
 
 // --- applying a change ----------------------------------------------------------------------------------------------------

@@ -447,6 +447,16 @@ export function confirmClaim(ctx: Ctx, p: Pending, by: string): void {
   settleTwins(ctx, p.groupId, by);
 }
 
+/** The items of the latest question about groups that really went out; empty when none was sent. */
+export function lastAsked(ctx: Ctx): Pending[] {
+  const saved = storeOf(ctx).getState("batch");
+  const batch = saved ? (JSON.parse(saved) as { day: string; ids: number[]; done: boolean }) : undefined;
+  if (batch?.done !== true) return [];
+  const sent = ctx.db.prepare("SELECT COUNT(*) AS n, SUM(state IN ('sent', 'sent_unrecorded')) AS ok FROM outbox WHERE part_group = ? AND state <> 'draft'").get(`registry-confirm:${batch.day}`) as { n: number; ok: number | null };
+  if (sent.n === 0 || sent.ok !== sent.n) return [];
+  return batch.ids.map((id) => storeOf(ctx).get(id)).filter((p): p is Pending => p?.state === "open");
+}
+
 // --- groups waiting -----------------------------------------------------------------------------------------------
 
 /** Writes down how the last roster read went, in both languages (`roster_status` keeps the Vietnamese). */

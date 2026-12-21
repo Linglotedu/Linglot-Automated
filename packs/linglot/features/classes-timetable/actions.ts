@@ -5,7 +5,7 @@ import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import {
-  alsoSaid, askFor, byOf, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, mayAsk, needCtx, OPS, prepare, previewOf, readRule, readWithAi, regenerate, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf,
+  alsoSaid, askFor, byOf, dateText, dropName, FEATURE_ID, findStaff, fromGiven, keepName, lessonsOn, mayAsk, needCtx, OPS, prepare, previewOf, readRule, readWithAi, regenerate, sayDays, sessionsBetweenDays, sessionsOn, setTeacher, settingsOf, showText, submit, tellApplied, todayOf,
   wasAddressed, zDate, zSlot, type ChangeAction, type Ctx, type Op,
 } from "./engine.js";
 
@@ -13,16 +13,20 @@ const nonce = z.string().min(1).default(() => randomUUID());
 const PERMISSION = ["role:bql", "role:admin"] as const;
 const BQL_APPROVES = { role: "bql" } as const;
 
+/** Who may change one lesson with nobody asked: the management, and the class's own teacher. */
+const ONE_LESSON = [...PERMISSION, "role:gv(own-class)"] as ActionDef<unknown>["permission"];
+
 /**
- * A change to a class. Every change is approved by BQL in the control room, in confirm and in auto mode; the approval
- * text is the preview, built from the very arguments that will run. In shadow mode the reply is the same preview marked
+ * A change to a class. The management's own word is enough; anybody else's is approved by BQL in the control room (`oneLesson`:
+ * the class's teacher needs no approval either). The approval text is the preview, built from the very arguments that will run. In shadow mode the reply is the same preview marked
  * "(Chế độ thử)" and nothing changes.
  */
 function changeAction<A extends { classId: string; nonce: string }>(o: {
   id: ChangeAction;
   args: z.ZodType<A>;
   permission?: ActionDef<A>["permission"];
-  apply: (ctx: Ctx, actx: ActionCtx, a: A) => Bi[] | { refused: Bi; why: string };
+  oneLesson?: boolean;
+  apply: (ctx: Ctx, actx: ActionCtx, a: A) => Bi[] | { refused: Bi; why: string } | Promise<Bi[] | { refused: Bi; why: string }>;
 }): ActionDef<A> {
   return defineAction<A>({
     id: o.id,
@@ -32,15 +36,15 @@ function changeAction<A extends { classId: string; nonce: string }>(o: {
     scope: (a) => a.classId,
     internal: true,
     idempotencyKey: (a) => a.nonce,
-    requiresApproval: BQL_APPROVES,
+    ...(o.oneLesson ? { noConfirm: true } : { requiresApproval: BQL_APPROVES }),
     describeVi: (a, view) => previewOf(view.templates, o.id, a, "ask").vi,
     describeEn: (a, view) => previewOf(view.templates, o.id, a, "ask").en,
-    run(actx, a): Promise<ActionResult> {
+    async run(actx, a): Promise<ActionResult> {
       const ctx = needCtx(actx);
-      if (actx.mode === "shadow") return Promise.resolve(biMessage(previewOf(ctx.templates, o.id, a, "trial")));
-      const done = o.apply(ctx, actx, a);
-      if ("refused" in done) return Promise.resolve(notDone(done.refused, { why: done.why, keep: false }));
-      return Promise.resolve(tellApplied(ctx, actx, o.id, a, done));
+      if (actx.mode === "shadow") return biMessage(previewOf(ctx.templates, o.id, a, "trial"));
+      const done = await o.apply(ctx, actx, a);
+      if ("refused" in done) return notDone(done.refused, { why: done.why, keep: false });
+      return tellApplied(ctx, actx, o.id, a, done);
     },
   });
 }
@@ -53,18 +57,25 @@ const sessionsLine = (r: { added: number; superseded: number }): Bi => ({
 export const setSlotsAction = changeAction({
   id: "class.setSlots",
   args: z.object({ classId: zClassId, slots: z.array(zSlot).min(1).max(14), fromDate: zDate, before: z.array(zSlot).max(50).default([]), nonce }),
-  apply(ctx, actx, a) {
+  async apply(ctx, actx, a) {
     const by = byOf(actx.requester);
     ctx.pack.classes.ensure(a.classId, by);
     ctx.pack.classes.setSlots(a.classId, a.slots.map((s) => ({ ...s, weekday: s.weekday as 1 | 2 | 3 | 4 | 5 | 6 | 7 })), a.fromDate, by);
-    return [sessionsLine(regenerate(ctx, a.classId))];
+    const made = regenerate(ctx, a.classId);
+    // The weeks the class's file already has follow the new timetable too.
+    const breaks = ctx.pack.classes.breaksOf(a.classId);
+    const days = ctx.pack.calendar.plannedDays(a.classId, a.fromDate).filter((d) => !breaks.some((b) => b.from <= d && d <= b.to));
+    const file = await sayDays(ctx, actx, a.classId, days, (d) => ctx.pack.classes.slotsOn(a.classId, d).map((s) => ({ start: s.start })));
+    return [sessionsLine(made), ...file];
   },
 });
 
 export const cancelSessionAction = changeAction({
   id: "class.cancelSession",
   args: z.object({ classId: zClassId, date: zDate, reason: z.string().max(200).default(""), nonce }),
-  apply(ctx, actx, a) {
+  permission: ONE_LESSON,
+  oneLesson: true,
+  async apply(ctx, actx, a) {
     // A day beyond the generated horizon gets its session first, so it can be cancelled now.
     if (sessionsOn(ctx, a.classId, a.date).length === 0) ctx.pack.calendar.generate(a.classId, a.date, 1);
     const planned = sessionsOn(ctx, a.classId, a.date).filter((s) => s.status === "planned");
@@ -72,14 +83,35 @@ export const cancelSessionAction = changeAction({
       return { refused: { vi: `Buổi ${dateText(a.date).vi} của lớp ${a.classId} đã nghỉ từ trước rồi ạ.`, en: `${a.classId} was already off on ${dateText(a.date).en}.` }, why: "buổi đó đã hủy từ trước" };
     }
     for (const s of planned) ctx.pack.calendar.cancel(s.id, a.reason, byOf(actx.requester));
-    return [{ vi: `Đã hủy ${planned.length} buổi.`, en: `${planned.length} session(s) cancelled.` }];
+    const file = await sayDays(ctx, actx, a.classId, [a.date], () => [], () => a.reason);
+    return [{ vi: `Đã hủy ${planned.length} buổi.`, en: `${planned.length} session(s) cancelled.` }, ...file];
+  },
+});
+
+/** "B1.9 buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30": one lesson on another day or at another hour, with its own number. */
+export const moveSessionAction = changeAction({
+  id: "class.moveSession",
+  args: z.object({ classId: zClassId, date: zDate, to: zDate, start: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/), was: z.string(), nonce }),
+  permission: ONE_LESSON,
+  oneLesson: true,
+  async apply(ctx, actx, a) {
+    if (sessionsOn(ctx, a.classId, a.date).length === 0) ctx.pack.calendar.generate(a.classId, a.date, 1);
+    if (!lessonsOn(ctx, a.classId, a.date).includes(a.was)) {
+      return { refused: { vi: `Buổi ${dateText(a.date).vi} lúc ${a.was} của lớp ${a.classId} không còn trong lịch ạ.`, en: `The ${a.was} lesson of ${a.classId} on ${dateText(a.date).en} is not in the timetable any more.` }, why: "buổi đó không còn trong lịch" };
+    }
+    const n = sessionsOn(ctx, a.classId, a.date).find((s) => s.id.endsWith(a.was.replace(":", "")))?.n;
+    const moved = { start: a.start, ...(n === undefined ? {} : { n }) };
+    const left = lessonsOn(ctx, a.classId, a.date).filter((s) => s !== a.was).map((start) => ({ start }));
+    const there = a.to === a.date ? left : lessonsOn(ctx, a.classId, a.to).filter((s) => s !== a.start).map((start) => ({ start }));
+    const day = new Map([...(a.to === a.date ? [] : [[a.date, left] as const]), [a.to, [...there, moved].sort((x, y) => x.start.localeCompare(y.start))] as const]);
+    return sayDays(ctx, actx, a.classId, [...day.keys()], (d) => day.get(d) ?? [], (d) => (d === a.date ? `học vào ${dateText(a.to).vi}` : ""));
   },
 });
 
 export const addBreakAction = changeAction({
   id: "class.addBreak",
   args: z.object({ classId: zClassId, from: zDate, to: zDate, reason: z.string().max(200).default(""), nonce }),
-  apply(ctx, actx, a) {
+  async apply(ctx, actx, a) {
     if (a.to < a.from) return { refused: { vi: "Ngày cuối của đợt nghỉ đứng trước ngày đầu ạ.", en: "The break ends before it starts." }, why: "ngày cuối đứng trước ngày đầu" };
     ctx.pack.classes.ensure(a.classId, byOf(actx.requester));
     ctx.pack.classes.addBreak(a.classId, a.from, a.to, a.reason, byOf(actx.requester));
@@ -87,8 +119,12 @@ export const addBreakAction = changeAction({
     const before = cancelled();
     regenerate(ctx, a.classId);
     const after = cancelled();
-    if (after === before && ctx.pack.classes.slotsOn(a.classId, a.from).length === 0) return [];
-    return [{ vi: `Đã hủy ${after - before} buổi trong đợt nghỉ.`, en: `${after - before} session(s) in the break cancelled.` }];
+    // The days of the break the class's file already has say so too.
+    const today = todayOf(ctx);
+    const days = ctx.pack.calendar.plannedDays(a.classId, a.from > today ? a.from : today).filter((d) => d <= a.to);
+    const file = await sayDays(ctx, actx, a.classId, days, () => [], () => a.reason);
+    if (after === before && ctx.pack.classes.slotsOn(a.classId, a.from).length === 0) return file;
+    return [{ vi: `Đã hủy ${after - before} buổi trong đợt nghỉ.`, en: `${after - before} session(s) in the break cancelled.` }, ...file];
   },
 });
 
@@ -229,6 +265,7 @@ const commandArgs = z.object({
   to: z.string().min(1).max(60).optional(),
   sessions: z.number().int().min(1).max(200).optional(),
   session: z.number().int().min(1).max(200).optional(),
+  time: z.string().min(1).max(60).optional(),
   teacher: z.string().min(1).max(100).optional(),
   assistant: z.string().min(1).max(100).optional(),
   reason: z.string().max(200).optional(),
@@ -240,14 +277,15 @@ export const commandAction = staffTool(defineAction({
   id: "class.command",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi hoặc đổi một điều về lớp, kể cả lớp chưa ai nhập: học thứ mấy, mấy giờ (op slots), nghỉ một hôm (cancel), nghỉ một đợt (break), ngày bắt đầu (start), một khóa mấy buổi (length), ai dạy, ai trợ giảng (gv), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). Dùng cho mọi câu về lịch, số buổi, người dạy của lớp, không dùng ghi nhớ cho những điều này. text: câu của người nói, nguyên văn. Điền thêm điều họ đã nói, bằng lời của họ: days: từng buổi như “thứ 3 19h30”, “thứ 7 9h”; date: ngày nghỉ, ngày đầu đợt nghỉ, ngày bắt đầu hoặc ngày áp dụng lịch mới (27/12, mai, tuần sau); to: ngày cuối đợt nghỉ; sessions: một khóa mấy buổi; session: ngày bắt đầu là buổi thứ mấy; teacher, assistant: tên; reason: lý do nghỉ. Một câu nói nhiều điều (lịch, người dạy, số buổi) thì gọi một lần, điền hết.",
-    en: "Records or changes something about a class, also one nobody has set up yet: its days and times (op slots), one day off (cancel), a break (break), its start date (start), how many sessions a course has (length), who teaches and who assists (gv), its lesson link on Zoom or Google Meet (zoom), its spreadsheet (sheet). For every sentence about a class's timetable, number of sessions or teachers; these are not notes to remember. text: the person's own sentence, word for word. Add what they said, in their words: days: each lesson such as “thứ 3 19h30”; date: the day off, the first day of a break, the start date or when a new timetable begins (27/12, mai, tuần sau); to: the last day of a break; sessions: sessions per course; session: which session the start date is; teacher, assistant: names; reason: why it is off. When one sentence says several things (timetable, teachers, sessions), call once and fill in all of them.",
+    vi: "Ghi hoặc đổi một điều về lớp, kể cả lớp chưa ai nhập: học thứ mấy, mấy giờ (op slots), nghỉ một hôm (cancel), dời một buổi sang ngày hay giờ khác (move), nghỉ một đợt (break), ngày bắt đầu (start), một khóa mấy buổi (length), ai dạy, ai trợ giảng (gv), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). Dùng cho mọi câu về lịch, số buổi, người dạy của lớp, không dùng ghi nhớ cho những điều này. text: câu của người nói, nguyên văn. Điền thêm điều họ đã nói, bằng lời của họ: {{Me}} tự sửa cả tab KẾ HOẠCH cho khớp, không bảo ai vào file sửa. days: từng buổi như “thứ 3 19h30”, “thứ 7 9h”; date: ngày nghỉ, ngày đầu đợt nghỉ, ngày bắt đầu hoặc ngày áp dụng lịch mới (27/12, mai, tuần sau); to: ngày cuối đợt nghỉ, hoặc ngày mới của buổi được dời (cùng ngày thì bỏ trống); time: giờ mới của buổi được dời; sessions: một khóa mấy buổi; session: ngày bắt đầu là buổi thứ mấy; teacher, assistant: tên; reason: lý do nghỉ. Một câu nói nhiều điều (lịch, người dạy, số buổi) thì gọi một lần, điền hết.",
+    en: "Records or changes something about a class, also one nobody has set up yet: its days and times (op slots), one day off (cancel), one lesson on another day or at another hour (move), a break (break), its start date (start), how many sessions a course has (length), who teaches and who assists (gv), its lesson link on Zoom or Google Meet (zoom), its spreadsheet (sheet). For every sentence about a class's timetable, number of sessions or teachers; these are not notes to remember. text: the person's own sentence, word for word. Add what they said, in their words: I correct the KẾ HOẠCH tab too; never tell anybody to edit the file. days: each lesson such as “thứ 3 19h30”; date: the day off, the first day of a break, the start date or when a new timetable begins (27/12, mai, tuần sau); to: the last day of a break, or the new day of a moved lesson (empty when only the hour changes); time: a moved lesson's new hour; sessions: sessions per course; session: which session the start date is; teacher, assistant: names; reason: why it is off. When one sentence says several things (timetable, teachers, sessions), call once and fill in all of them.",
   },
   examples: [
     { vi: "IE8 có 28 buổi em nhé", en: "IE8 has 28 sessions" },
     { vi: "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé", en: "B2.2 has no class this Wednesday" },
     { vi: "Lớp B1.9 học thứ 3 với thứ 6 lúc 8h tối, cô Mai dạy, trợ giảng cô Lan", en: "B1.9 meets Tue and Fri at 8 pm, Ms Mai teaches, Ms Lan assists" },
     { vi: "lớp B1.7 từ tuần sau học thứ 3, 5 lúc 19h30", en: "B1.7 moves to Tue and Thu at 19:30 from next week" },
+    { vi: "B1.9 buổi thứ 3 tuần này dời sang thứ 4 19h30 nhé", en: "B1.9: this Tuesday's lesson moves to Wednesday 19:30" },
     { vi: "lớp B2.2 nghỉ Tết từ 24/1 đến 2/2", en: "B2.2 has a break from 24/1 to 2/2" },
     { vi: "Lớp B1.7: GV chính cô Lan, trợ giảng cô Mai", en: "B1.7 teacher is Ms Lan, assistant is Ms Mai" },
   ],
@@ -291,7 +329,7 @@ export const commandAction = staffTool(defineAction({
 
 /**
  * The same step for a request written in free words and for the guide: offered only to the people who may change a class
- * (a GV only for the class room link of their own class, which `mayAsk` checks), so nobody else is shown or offered it.
+ * (a GV for the class room link and single lessons of their own class, which `mayAsk` checks), so nobody else is shown or offered it.
  * The typed command keeps `class.command`, which answers everyone else politely.
  */
 export const requestAction = defineAction({ ...commandAction, id: "class.request", permission: [...PERMISSION, "role:gv(own-class)"], scope: (a) => a.classId, hiddenFromHelp: false });
@@ -347,6 +385,6 @@ export const showAction = staffTool(defineAction({
 }));
 
 export const timetableActions = [
-  commandAction, requestAction, freeformAction, showAction, setSlotsAction, cancelSessionAction, addBreakAction, setStartDateAction, setCourseAction, assignAction, setZoomLinkAction,
+  commandAction, requestAction, freeformAction, showAction, setSlotsAction, cancelSessionAction, moveSessionAction, addBreakAction, setStartDateAction, setCourseAction, assignAction, setZoomLinkAction,
   setSheetAction,
 ];

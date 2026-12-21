@@ -1,6 +1,7 @@
 import type { FeatureDb } from "@linglot/core";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
+import { correctPlan } from "../../src/plan-file.js";
 import { parsePlanTab, statsHeaderProblems, type PlanWeek } from "../../src/sheets/plan-tab.js";
 import { tellTeachers } from "../../src/teachers.js";
 import { calledOff, copyNextWeek, copyWindow, render } from "./copy.js";
@@ -72,8 +73,11 @@ async function readClass(ctx: Ctx, cls: ClassRecord, s: Seen): Promise<void> {
   const today = vnDay(now);
   const own = ctx.pack.sheets.ownTab(cls.id);
   const withStats = s.statsDay !== today;
-  const tabs = await ctx.pack.sheets.readTabs(cls.id, [PLAN_TAB, own, ...(withStats ? STATS_TABS : [])]);
+  const names = [PLAN_TAB, own, ...(withStats ? STATS_TABS : [])];
+  let tabs = await ctx.pack.sheets.readTabs(cls.id, names);
   if (!tabs) return;
+  // What was said in the chat and is not in the plan yet (Google was away, or the week was written after it) is put there first.
+  if ((await correctPlan(ctx, cls.id, tabs)).days.length > 0) tabs = (await ctx.pack.sheets.readTabs(cls.id, names)) ?? tabs;
   const o = { cancelled: calledOff(ctx, cls.id) };
   const people = parsePlanTab(tabs.get(PLAN_TAB)?.rows ?? [], today, o);
   const copies = parsePlanTab(tabs.get(own)?.rows ?? [], today, o);

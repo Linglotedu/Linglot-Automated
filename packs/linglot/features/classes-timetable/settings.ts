@@ -15,9 +15,9 @@ export const timetableSettingsSchema = z.object({
   /** Sessions in a cycle of a class that starts on or after `newCycleFrom`; an IELTS class has its own number. */
   newCycleLength: z.number().int().min(1).max(200),
   newCycleFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u),
-  /** The title of Vinh's own tab in a class's file. Until `writePeopleTabs` is on he writes nowhere else. */
+  /** The title of Vinh's own tab in a class's file. */
   ownTab: z.string().min(1).max(60),
-  /** Let Vinh write in the teachers' tabs of the class's file (statistics, KẾ HOẠCH). Per class, off by default. */
+  /** Let Vinh write in the teachers' tabs of the class's file (statistics, KẾ HOẠCH). On from the start; may be switched off per class. */
   writePeopleTabs: z.boolean(),
 });
 

@@ -156,6 +156,34 @@ async function daysOf(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: PlanWee
 }
 
 /**
+ * What was said in the chat counts over these days' cells, unless a person changed the cell since: then the cell counts, also over
+ * a lesson called off or a break said before. Changes `days` in place and returns the dates the chat decided.
+ */
+function followWords(ctx: Ctx, classId: string, days: FollowedDay[]): Set<string> {
+  const told = new Set<string>();
+  const first = days[0]?.date;
+  if (first === undefined) return told;
+  const words = new Map(ctx.pack.calendar.words(classId, first).map((w) => [w.date, w]));
+  for (const d of days) {
+    const w = words.get(d.date);
+    if (!w) continue;
+    if (w.texts.length > 0 && !w.texts.includes(d.text)) {
+      ctx.pack.calendar.says(classId, { date: d.date, lessons: d.lessons, texts: [d.text], reason: "", by: "file" });
+      continue;
+    }
+    if (w.texts.length === 0) ctx.pack.calendar.acceptText(classId, d.date, [d.text]);
+    told.add(d.date);
+    d.lessons = w.lessons.map((l, i) => {
+      const n = d.lessons[i]?.n ?? l.n;
+      return { start: l.start, ...(n === undefined ? {} : { n }) };
+    });
+    if (w.lessons.length === 0) d.off = true;
+    else delete d.off;
+  }
+  return told;
+}
+
+/**
  * Follows one week of the class's plan: its lessons, its homework, its exam. Nothing happens while the cells stay as they are. A
  * change that looks odd is followed only when the next reading still shows it (a teacher may be in the middle of typing), and
  * then asked about.
@@ -165,6 +193,7 @@ export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: 
   const today = vnDay(now);
   const iso = isoWeekOf(week.monday);
   const { days, followed: next, noTime } = await daysOf(ctx, cls, week, weeks);
+  const told = followWords(ctx, cls.id, next);
   const hash = hashOf([week.header, next]);
   const row = rowOf(ctx, cls.id, week.monday);
   const save = (r: { hash: string; days: string; pending: string | null }): void =>
@@ -179,7 +208,8 @@ export async function follow(ctx: Ctx, cls: ClassRecord, week: PlanWeek, weeks: 
     return;
   }
   const before = row === undefined ? [] : (JSON.parse(row.days_json) as FollowedDay[]);
-  const odd = oddChanges(before, next, today, settingsOf(ctx, cls.id).oddHours);
+  // A day somebody spoke about in the chat is no surprise.
+  const odd = oddChanges(before, next, today, settingsOf(ctx, cls.id).oddHours).filter((q) => ![...told].some((date) => q.key.includes(date)));
   if (row && odd.length > 0 && row.pending !== hash) {
     save({ hash: row.hash, days: row.days_json, pending: hash });
     return;

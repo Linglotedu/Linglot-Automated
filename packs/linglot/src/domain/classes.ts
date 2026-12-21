@@ -189,6 +189,11 @@ export class ClassStore {
     return rows.map((r) => ({ weekday: r.weekday as VnWeekday, start: r.start, durationMin: r.duration_min }));
   }
 
+  /** True when a timetable said later begins after `date`: an older week of the plan no longer shows how the class meets. */
+  timetableNewerThan(id: string, date: string): boolean {
+    return this.db.prepare("SELECT 1 FROM p_linglot_class_slots WHERE class_id = ? AND from_date > ? AND (to_date IS NULL OR to_date >= from_date) LIMIT 1").get(id, date) !== undefined;
+  }
+
   /** Replaces the timetable from `fromDate` on; the slots before it stay as they were (history is kept). */
   setSlots(id: string, slots: Slot[], fromDate: string, by: string): void {
     this.require(id);

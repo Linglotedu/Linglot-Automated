@@ -5,7 +5,7 @@ import { recognizeGroup, type Recognition } from "../../src/recognition.js";
 import { studentAmong } from "../../src/student-person.js";
 import type { StudentRecord } from "../../src/students.js";
 import { classifyOne, dropAnchor, recheckDoubtful, settleTwins } from "./classify.js";
-import { activeItems, confirmClaim, storeOf, syncGroups, type Ctx } from "./engine.js";
+import { confirmClaim, lastAsked, storeOf, syncGroups, type Ctx } from "./engine.js";
 import type { RegistrySettings } from "./settings.js";
 import { codeOf } from "./store.js";
 
@@ -228,9 +228,18 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
   return said.length > 0 ? text : undone(text, "chưa nhận được nhóm nào", "nhóm nào đúng, của bạn nào");
 }
 
-/** "mấy nhóm đó đúng hết rồi": the groups he asked about because he knew nobody in them. */
+/**
+ * "mấy nhóm đó đúng hết rồi": the groups he knew nobody in, as named in the latest question that was really sent. Never one found
+ * since, and never the centre's staff group, whose members vouch for others: that one a person names.
+ */
 export function confirmStrangers(ctx: Ctx, by: string): Said {
-  const items = activeItems(ctx).filter((p) => p.detail.stranger !== undefined && p.lastAskedOn !== null);
+  const last = lastAsked(ctx);
+  const items = last.filter((p) => p.detail.stranger !== undefined && p.detail.staff === undefined);
+  const staff = last.find((p) => p.detail.staff !== undefined);
+  if (items.length === 0 && staff) {
+    const name = ctx.directory.group(staff.groupId)?.name ?? staff.candidateName;
+    return undone({ vi: `Riêng nhóm giáo viên chung thì {{you}} nói rõ tên giúp {{me}} ạ: “thêm nhóm ${name}”.`, en: `For the centre's staff group please say its name: “add the group ${name}”.` }, "nhóm giáo viên chung phải được gọi đúng tên", `thêm nhóm ${name} (registry.addGroups, name)`);
+  }
   if (items.length === 0) return undone({ vi: "Không còn nhóm nào {{me}} đang hỏi ạ.", en: "I am not asking about any group at the moment." }, "không có nhóm nào đang hỏi");
   const names = items.map((p) => ctx.directory.group(p.groupId)?.name ?? p.candidateName);
   for (const p of items) confirmClaim(ctx, p, by);
