@@ -177,7 +177,8 @@ export function scheduleNext(ctx: Ctx, classId: string): Answer {
     data,
     facts: {
       classId,
-      nextLessons: planned.slice(0, 4).map((s) => ({ day: dayText(s.date).vi, dayEn: dayText(s.date).en, time: hhmmOf(s.startAt) })),
+      // An empty list reads as "no lessons": what is not on file is said to be unknown.
+      nextLessons: planned.length === 0 ? "chưa nhập lịch vào máy, không biết hôm nào học / not on file, unknown" : planned.slice(0, 4).map((s) => ({ day: dayText(s.date).vi, dayEn: dayText(s.date).en, time: hhmmOf(s.startAt) })),
       cancelledLessons: cancelled.map((s) => dayText(s.date).vi),
       breaks: breaks.map((b) => ({ from: ddmmOf(b.from), to: ddmmOf(b.to) })),
       ...(linkToday?.zoomLinkAt !== undefined ? { todaysLinkPostedInMainGroupAt: hhmmOf(linkToday.zoomLinkAt) } : {}),

@@ -152,6 +152,18 @@ describe("the other family reads", () => {
     expect(t.ai.calls).toEqual([]);
   });
 
+  it("schedule.next says the timetable is not known, never that there is no lesson; the class's list may still be missing", async () => {
+    const { t } = await start();
+    const d = t.bot.services.directory;
+    const person = { source: "person" as const, detail: "test", at: t.clock.now() };
+    d.upsertGroup({ zaloId: "g-moi", name: "C2.9 Khoa", memberCount: 3 });
+    d.classifyGroup("g-moi", { kind: "private", classId: "C2.9", confidence: 1, evidence: person });
+    d.setMemberRole("g-moi", "ph-khoa", { role: "ph", confidence: 1, evidence: person });
+    const out = await ask(t, "schedule.next", "ph-khoa", "g-moi", { question: "tối nay con có học không" });
+    expect(out.messageVi).toContain("Dạ lịch lớp C2.9 chưa được nhập vào máy");
+    expect(JSON.stringify(out.result?.data)).toContain("chưa nhập lịch vào máy");
+  });
+
   it("schedule.next lists the coming lessons of the family's class", async () => {
     const { t } = await start();
     const db = t.bot.services.db;

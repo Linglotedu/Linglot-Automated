@@ -75,8 +75,10 @@ async function aboutClass(actx: ActionCtx, a: FamilyArgs, build: (ctx: Ctx, clas
   const r = actx.requester;
   if (r.kind !== "person") return {};
   const place: Place = placeOf(ctx, r);
-  if (place.kind === "other") return isStaff(ctx, r.zaloId) ? biMessage(ASK_STAFF_FORM) : {};
-  const classId = place.child.classId;
+  // Which child it is may not be known yet (the class's list is not in): the class of their own group is enough for class facts.
+  const g = ctx.directory.group(r.threadId);
+  const classId = place.kind === "family" ? place.child.classId : !isStaff(ctx, r.zaloId) && g?.confirmed === true && (g.kind === "private" || g.kind === "one_to_one") ? g.classId : undefined;
+  if (classId === undefined) return isStaff(ctx, r.zaloId) ? biMessage(ASK_STAFF_FORM) : {};
   // A note the management saved for this class, its level or the centre ("lớp B2 nghỉ Tết từ 25/1 đến 5/2") answers first:
   // it is the centre's own word on the matter. Only family notes in scope and not expired; none matching: the tool's facts.
   if (a.question !== undefined && a.question.trim() !== "") {

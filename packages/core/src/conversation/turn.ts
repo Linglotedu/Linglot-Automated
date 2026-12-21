@@ -150,6 +150,9 @@ function sameCall(a: { action: string; args?: unknown }, b: { action: string; ar
   const plain = (x: unknown): string => foldVi(JSON.stringify(Object.entries((x ?? {}) as Record<string, unknown>).filter(([k, v]) => !NEVER_FROM_AI.has(k) && v !== null && v !== undefined).sort(([p], [q]) => (p < q ? -1 : 1))));
   return a.action === b.action && plain(a.args) === plain(b.args);
 }
+/** A tool that came back with nothing at all: left empty, he took it for an answer. */
+const NOTHING_KNOWN = "Không có dữ liệu nào về việc này: em chưa biết.";
+
 type Result = { action: string; status: string; text: string; data?: unknown; images?: string[]; forFamily?: ActionResult["forFamily"] };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
@@ -311,7 +314,7 @@ export class Conversation {
 
   /** The tools' own plain answers, when his words could not be used; nothing without any. */
   private plain(i: TurnInput, results: readonly Result[], used: readonly string[]): TurnOutcome {
-    const said = [...new Set(results.filter((r) => r.status === "done" && r.text !== "").map((r) => r.text))];
+    const said = [...new Set(results.filter((r) => r.text !== NOTHING_KNOWN && r.status === "done" && r.text !== "").map((r) => r.text))];
     if (said.length === 0) return { kind: "failed", why: i.audience === "staff" ? "failed" : "unchecked" };
     return { kind: "reply", text: said.join("\n"), tools: [...used], template: true };
   }
@@ -377,7 +380,7 @@ export class Conversation {
         ran.add(once);
         const o = await i.run(a.action, args);
         used.push(a.action);
-        results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}) });
+        results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? (o.result?.data === undefined ? NOTHING_KNOWN : "")), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}), ...(o.result?.forFamily !== undefined ? { forFamily: o.result.forFamily } : {}) });
         continue;
       }
       const own = tool.info.readBack?.(args);
