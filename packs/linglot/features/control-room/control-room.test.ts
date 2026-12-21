@@ -864,12 +864,11 @@ describe("control-room: English commands and forgiving typing", () => {
     expect(textsTo(t, TEST)).toContain(BODY);
   });
 
-  it("runs the status command without accents at once, and leaves a mistyped one to the conversation", async () => {
+  it("runs a read-only command with Telex or VNI residue, missing accents, an English typo or swapped words when the AI gives no answer", async () => {
     const t = await start();
     for (const typed of ["trangj thais", "tra5ng tha1i", "trang thai", "staus", "thái trạng"]) await t.say(CONTROL, BQL, `Linglot ${typed}`);
     await t.flush();
-    expect(statusReplies(t)).toHaveLength(1);
-    expect(t.ai.calls.some((c) => (c.input.text ?? "").includes("thái trạng"))).toBe(true);
+    expect(statusReplies(t)).toHaveLength(5);
   });
 
   it("closes an open question on any message that is not a yes, even one with a yes-word in it", async () => {
