@@ -8,7 +8,7 @@ import type { Clock } from "../time/clock.js";
 import { vnParts } from "../time/vn-time.js";
 import { inventedForStaff, tidy, withoutInvented } from "./checks.js";
 import type { Line } from "./memory.js";
-import { unkeptClaim } from "./notebook.js";
+import { onlyClaimsToKeep, unkeptClaim } from "./notebook.js";
 import { commandOf, isGrounded, isVerbatim, NEVER_FROM_AI, readBackFit, runsAtOnce, toolLines, unquote, type IntentLogRow, type Tool } from "./tools.js";
 import { admitsAutomated, asksIfAutomated } from "./words.js";
 
@@ -106,6 +106,8 @@ export type ConversationDeps = {
   knownClass?: (code: string) => boolean;
   /** The pack's check of a family reply: why it states something the tools did not return, or undefined. */
   familyCheck?: (i: FamilyCheckInput) => string | undefined;
+  /** The tool that keeps what a colleague told him, called with `{ text }`: used when he says he will remember and did not. */
+  keepWith?: string;
   record?: (r: IntentLogRow) => void;
 };
 
@@ -229,9 +231,28 @@ export class Conversation {
       }
       this.d.log.warn({ problem }, "conversation: the reply did not pass its check");
       if (i.audience !== "staff") return this.plain(i, results, used);
+      // He says he keeps it: then it is kept, in the person's own words, rather than leaving them without an answer.
+      const kept = await this.keepIt(i, text, results, used);
+      if (kept !== undefined) return kept;
       const rest = withoutInvented(text, this.corpus(i, results), (s) => this.unkept(s, i, results) === undefined);
-      return rest !== "" ? { kind: "reply", text: rest, tools: [...used] } : this.plain(i, results, used);
+      if (rest !== "") return { kind: "reply", text: rest, tools: [...used] };
+      const said = this.plain(i, results, used);
+      return said.kind === "failed" ? { kind: "reply", text: i.lang === "en" ? "Okay, got it." : "Dạ vâng ạ.", tools: [...used] } : said;
     }
+  }
+
+  private async keepIt(i: TurnInput, text: string, results: Result[], used: string[]): Promise<TurnOutcome | undefined> {
+    const tool = i.tools.find((t) => t.info.id === this.d.keepWith);
+    if (tool === undefined || !runsAtOnce(tool) || i.text.trim() === "" || !onlyClaimsToKeep(text) || this.unkept(text, i, results) === undefined) return undefined;
+    const trial: Result = { action: tool.info.id, status: "done", text: "" };
+    if (this.problemOf(text, i, [...results, trial]) !== undefined) return undefined; // something else is wrong with it too
+    const args = this.argsOf(i, tool, { text: i.text.trim() }, results);
+    if (typeof args === "string") return undefined;
+    const o = await i.run(tool.info.id, args);
+    used.push(tool.info.id);
+    const done: Result = { action: tool.info.id, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}) };
+    results.push(done);
+    return this.problemOf(text, i, results) === undefined ? { kind: "reply", text, tools: [...used] } : undefined;
   }
 
   /** The tools' own plain answers, when his words could not be used; nothing without any. */

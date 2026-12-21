@@ -23,7 +23,7 @@ describe("small readings of a message", () => {
   });
   it("reads English, also next to unaccented Vietnamese", () => {
     for (const t of ["thanks, how are you doing?", "So you only reply to staff?", "Introduce yourself, Vinh"]) expect(looksEnglish(t), t).toBe(true);
-    for (const t of ["cảm ơn em", "cam on em", "lop B1.7 hom nay co hoc khong", "vinh oi hom nay gui may tin roi", "ok em", "@Linglot dừng gửi", "gửi tiếp đi"]) expect(looksEnglish(t), t).toBe(false);
+    for (const t of ["cảm ơn em", "cam on em", "lop B1.7 hom nay co hoc khong", "vinh oi hom nay gui may tin roi", "ok em", "Hi Vinh", "hello", "ok thanks em", "@Linglot dừng gửi", "gửi tiếp đi"]) expect(looksEnglish(t), t).toBe(false);
   });
   it("knows what says nothing", () => {
     for (const t of ["dạ", "ok", "cô ơi", "Vinh", "👍"]) expect(hasContent(t, names), t).toBe(false);

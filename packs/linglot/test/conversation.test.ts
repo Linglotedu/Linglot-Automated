@@ -336,6 +336,23 @@ describe("commands that change something", () => {
 });
 
 describe("when he speaks", () => {
+  it("when he says he will remember and called no tool, it is kept in the person's words and the answer stands", async () => {
+    const t = await start();
+    t.ai.reply(() => true, says("Dạ vâng, em nhớ rồi ạ."));
+    await t.say(CONTROL, BQL, "Vinh ơi lớp IELTS bao nhiêu buổi cô gửi em khi khai giảng nhé");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ vâng, em nhớ rồi ạ."]);
+    expect(count(t, "SELECT COUNT(*) AS n FROM f_notebook_memories WHERE text LIKE '%khi khai giảng%'")).toBe(1);
+  });
+
+  it("never leaves a colleague without an answer when all he wrote was a claim he cannot keep", async () => {
+    const t = await start();
+    t.ai.reply(() => true, says("Em đã báo cô phụ trách rồi ạ."));
+    await t.say(CONTROL, BQL, "Vinh ơi cô về trước nhé");
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual(["Dạ vâng ạ."]);
+  });
+
   it("hears the untagged answer to a question sent as him from the dashboard, hours later", async () => {
     const t = await start();
     t.ai.reply(() => true, says("Dạ vâng, em cảm ơn cô ạ."));

@@ -1,3 +1,3 @@
 Dạ {{you}} vừa nhắn trong nhóm {{group}}:
 {{command}}
-{{You}} trả lời 'đúng' ở đây để {{me}} làm nhé.
+{{You}} nhắn “ok” ở đây để {{me}} làm nhé.

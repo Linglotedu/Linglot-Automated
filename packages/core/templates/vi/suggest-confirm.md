@@ -1,1 +1,1 @@
-Ý là “{{command}}” phải không ạ? Đúng thì nhắn “ừ”, {{me}} làm luôn.
+Ý là “{{command}}” phải không ạ? Đúng thì nhắn “ok”, {{me}} làm luôn.

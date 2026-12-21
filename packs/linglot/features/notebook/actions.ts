@@ -17,7 +17,6 @@ function ctxOf(actx: ActionCtx): Ctx {
   if (!actx.feature) throw new Error("notebook actions need their feature context");
   return actx.feature as Ctx;
 }
-const trial = (): ActionResult => biMessage({ vi: "(Chế độ thử: {{me}} chưa đổi hay ghi nhớ gì.)", en: "(Trial mode: nothing was changed or remembered.)" });
 const result = (o: Outcome): ActionResult => ({ ...(o.silent ? {} : biMessage(o.reply)), data: { ok: o.ok, ...(o.id !== undefined ? { id: o.id } : {}), ...(o.silent ? { silent: true } : {}), ...(o.noted ? { noted: true } : {}) } });
 const done = <T>(v: T): Promise<T> => Promise.resolve(v);
 
@@ -157,7 +156,7 @@ export const adjustAction = defineAction({
   describeVi: (a) => `Đổi cách làm việc${a.classId ? ` ở lớp ${a.classId}` : ""}: ${a.text}`,
   describeEn: (a) => `Change how I work${a.classId ? ` in ${a.classId}` : ""}: ${a.text}`,
   async run(actx, a) {
-    return actx.mode === "shadow" ? trial() : result(await ctxOf(actx).pack.notebook.adjust(actx.requester, a));
+    return result(await ctxOf(actx).pack.notebook.adjust(actx.requester, a));
   },
 });
 
@@ -182,7 +181,7 @@ export const rememberAction = defineAction({
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run(actx, a) {
-    return done(actx.mode === "shadow" ? trial() : result(ctxOf(actx).pack.notebook.remember(actx.requester, a)));
+    return done(result(ctxOf(actx).pack.notebook.remember(actx.requester, a)));
   },
 });
 
@@ -204,7 +203,7 @@ export const familyRememberAction = defineAction({
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run(actx, a) {
-    return done(actx.mode === "shadow" ? {} : result(ctxOf(actx).pack.notebook.remember(actx.requester, a)));
+    return done(result(ctxOf(actx).pack.notebook.remember(actx.requester, a)));
   },
 });
 
@@ -226,7 +225,7 @@ export const learnAction = defineAction({
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run(actx, a) {
-    return done(actx.mode === "shadow" ? trial() : result(ctxOf(actx).pack.notebook.learn(actx.requester, a)));
+    return done(result(ctxOf(actx).pack.notebook.learn(actx.requester, a)));
   },
 });
 
@@ -295,7 +294,7 @@ export const forgetAction = defineAction({
   describeVi: (a) => `Bỏ lời dặn${a.id ? ` số ${a.id}` : `: ${a.about ?? "vừa rồi"}`}`,
   describeEn: (a) => `Drop the instruction${a.id ? ` no. ${a.id}` : `: ${a.about ?? "just given"}`}`,
   run(actx, a) {
-    return done(actx.mode === "shadow" ? trial() : result(ctxOf(actx).pack.notebook.forget(actx.requester, a)));
+    return done(result(ctxOf(actx).pack.notebook.forget(actx.requester, a)));
   },
 });
 

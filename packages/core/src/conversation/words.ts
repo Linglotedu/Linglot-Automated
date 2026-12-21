@@ -12,7 +12,8 @@ const VI_PLAIN = /\b(khong|ko|nhe|nha|oi|co|em|anh|chi|thay|lop|hom|nay|gi|duoc|
 /** True when the text reads as English: no Vietnamese letters, and more English than unaccented Vietnamese words. */
 export function looksEnglish(text: string): boolean {
   if (hasVietnamese(text)) return false;
-  const en = text.match(EN_WORDS)?.length ?? 0;
+  // "Hi Vinh", "ok thanks" are everyday words of Vietnamese chats too: alone they do not make it English.
+  const en = text.replace(/\b(?:hi|hello|hey|ok|okay|thanks?|thank you|good (?:morning|night))\b/giu, " ").match(EN_WORDS)?.length ?? 0;
   return en > 0 && en > (text.match(VI_PLAIN)?.length ?? 0);
 }
 

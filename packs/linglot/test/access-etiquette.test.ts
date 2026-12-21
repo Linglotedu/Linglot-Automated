@@ -61,7 +61,7 @@ describe("management in a class group", () => {
     expect(textsTo(t, MAIN)).toEqual([]);
     const readBack = textsTo(t, BQL).at(-1) ?? "";
     expect(readBack).toContain("Dạ cô vừa nhắn trong nhóm B1.1 NHÓM CHÍNH:");
-    expect(readBack).toContain("Cô trả lời 'đúng' ở đây để em làm nhé.");
+    expect(readBack).toContain("Cô nhắn “ok” ở đây để em làm nhé.");
 
     await t.say(BQL, BQL, "đúng", DM);
     await t.flush();

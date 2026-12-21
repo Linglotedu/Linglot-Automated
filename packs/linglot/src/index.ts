@@ -118,7 +118,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     // Draws a sample photo and PDF and makes pages of them, so `self-test` (release bundle, Docker image) fails when
     // the image or PDF library does not load on this machine.
     selfTest: pagesSelfTest,
-    conversation: { state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
+    conversation: { keepWith: "notebook.adjust", state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;
       try {

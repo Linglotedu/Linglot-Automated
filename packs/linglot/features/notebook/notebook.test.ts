@@ -191,11 +191,11 @@ describe("how to work", () => {
     expect(new Date(pause.until)).toEqual(vnDate(2026, 12, 28));
   });
 
-  it("trial mode changes nothing but still writes down", async () => {
+  it("his own notebook works in trial mode too: what he is told is kept and followed", async () => {
     const t = await start({ mode: "shadow" });
     await run(t, GV, "notebook.adjust", { text: "nhắc bài lúc 20h", classId: CLASS, setting: "homework-reminder-time", value: "20:00" });
     await run(t, GV, "notebook.note", { kind: "cannot-do", text: "Gửi file nghe cho cả lớp" });
-    expect(evening(t, CLASS)).toBe("19:30");
+    expect(evening(t, CLASS)).toBe("20:00");
     expect(book.openNotes()).toHaveLength(1);
   });
 });

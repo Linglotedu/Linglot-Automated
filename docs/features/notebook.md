@@ -101,7 +101,7 @@ Không có. Vinh làm ngay rồi nói lại đã đổi gì, từ khi nào; nói
 
 ## Chế độ
 
-Bắt đầu ở “nháp”: câu hỏi chỉ là bản nháp, lời dặn chưa đổi gì, chưa nhớ gì; riêng việc chưa làm được vẫn được ghi lại. “Tự
+Bắt đầu ở “nháp”: chỉ câu hỏi gửi cho người khác là bản nháp; lời dặn, điều cần nhớ và việc chưa làm được vẫn được ghi và làm theo ngay. “Tự
 động” thì làm thật.
 
 ## Có thể sai ở đâu

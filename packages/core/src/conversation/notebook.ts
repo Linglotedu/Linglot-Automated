@@ -51,6 +51,16 @@ const CLAIMS: { what: string; re: RegExp; kept: (t: DoneTool) => boolean }[] = [
  */
 const KEPT_WORDS = /(?<!\p{L})em(?:\s+(?:đã|sẽ|vừa|cũng|xin|mới))*\s+(?:ghi\s+)?(?:nhớ(?!\p{L}|\s+(?:là|rằng|cô|thầy|anh|chị|mình)(?!\p{L}))|lưu(?!\p{L}|\s+ý)|(?<=(?:đã|vừa|mới)\s+)(?:bổ sung|cập nhật)(?!\p{L}))/u;
 
+/**
+ * True when the only thing `text` claims is that he will remember: remembering it then makes it honest. Asking or telling someone, or
+ * having noted a wish for the builders, is no such claim.
+ */
+export function onlyClaimsToKeep(text: string): boolean {
+  const t = foldVi(text);
+  const keeps = (c: { what: string }): boolean => c.what.includes("nhớ");
+  return !CLAIMS.some((c) => !keeps(c) && c.re.test(t)) && (CLAIMS.some((c) => keeps(c) && c.re.test(t)) || KEPT_WORDS.test(text.normalize("NFC").toLowerCase()));
+}
+
 /** What `text` claims he did or will do that no tool of this turn really did, in words for the model; undefined when honest. */
 export function unkeptClaim(text: string, done: readonly DoneTool[]): string | undefined {
   const t = foldVi(text);

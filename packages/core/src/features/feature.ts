@@ -260,6 +260,8 @@ export type PackDef<S = unknown> = {
     notebook?(services: S): NotebookPort;
     /** The first pages of a PDF somebody sent, as picture files under the media folder, and how many pages it has. */
     pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number }>;
+    /** The tool that keeps what a colleague told him (`{ text }`), for when he says he will remember and called none. */
+    keepWith?: string;
     /** Why a reply to a family states something the tools did not return, or undefined when it may be sent. */
     checkFamilyReply?: (i: FamilyCheckInput) => string | undefined;
   };

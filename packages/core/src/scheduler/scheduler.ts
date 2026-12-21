@@ -43,6 +43,7 @@ export type SchedulerDeps = {
 
 const TIME_ZONE = "Asia/Ho_Chi_Minh";
 const MINUTE = 60_000;
+const TIMER_GRACE_MS = 30_000;
 /** A run that starts later than this after its due time counts as late. */
 const LATE_AFTER_MS = MINUTE;
 const FAILURES_BEFORE_PAUSE = 3;
@@ -461,7 +462,8 @@ export class Scheduler implements SchedulePort {
     this.setNext(this.mustRow(key), def);
     this.arm(key);
 
-    if (lateMs > def.catchUpMinutes * MINUTE) {
+    // A real timer always fires a little late: "no catch-up" means minutes, not milliseconds.
+    if (lateMs > Math.max(def.catchUpMinutes * MINUTE, TIMER_GRACE_MS)) {
       this.d.db.prepare("UPDATE jobs SET last_status = 'skipped', last_error = NULL, running_for = NULL WHERE key = ?").run(key);
       await this.d.bus.emit("alert.raised", {
         level: "warn",

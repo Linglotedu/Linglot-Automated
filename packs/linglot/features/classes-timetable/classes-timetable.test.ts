@@ -546,7 +546,7 @@ describe("classes-timetable: written in free words, to Vinh", () => {
     await t.flush();
     const readBack = textsTo(t, CONTROL).at(-1) ?? "";
     expect(readBack).toContain("B2.2 nghỉ thứ 4 nhé");
-    expect(readBack).toContain("nhắn “ừ”");
+    expect(readBack).toContain("nhắn “ok”");
     const cancelled = (): number => (db().prepare("SELECT COUNT(*) AS n FROM p_linglot_sessions WHERE class_id = 'B2.2' AND status = 'cancelled'").get() as { n: number }).n;
     expect(cancelled()).toBe(0);
 
@@ -585,7 +585,7 @@ describe("classes-timetable: written in free words, to Vinh", () => {
     t.bot.services.directory.grantRole("nv-hoa", "staff");
     await t.say(CONTROL, "nv-hoa", "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("nhắn “ừ”"))).toBe(false);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("nhắn “ok”"))).toBe(false);
     expect(openAsks()).toBe(0);
   });
 });
