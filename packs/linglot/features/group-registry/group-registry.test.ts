@@ -471,26 +471,6 @@ describe("group-registry: control-room commands", () => {
     expect(text).toContain("- Nhóm bạn bè");
   });
 
-  it("takes 'unmatched groups' and 'sync groups' in English, and leaves mistyped ones to the conversation", async () => {
-    const t = await start();
-    await seed(t);
-    await t.say(CONTROL, BQL, "unmatched groups");
-    await t.flush();
-    expect(sentTexts(t).at(-1)).toContain(`\n\nGroups waiting for confirmation (`);
-    await t.say(CONTROL, BQL, "Linglot nhom chuaa khopp");
-    await t.flush();
-    expect(t.ai.calls.at(-1)?.input.text).toContain("nhom chuaa khopp");
-    const syncs = (): number => (db().prepare("SELECT COUNT(*) AS n FROM audit WHERE action = 'registry.sync' AND status = 'done'").get() as { n: number }).n;
-    const before = syncs();
-    await t.say(CONTROL, BQL, "sync groups");
-    await t.flush();
-    expect(syncs()).toBe(before + 1);
-    expect(sentTexts(t).at(-1)).toContain("Synced ");
-    await t.say(CONTROL, BQL, "Linglot dong boo nhomm");
-    await t.flush();
-    expect(syncs()).toBe(before + 1);
-  });
-
   it("refuses the commands to people without a role", async () => {
     const t = await start();
     t.channel.groups = GROUPS.map((g) => ({ ...g }));

@@ -53,6 +53,7 @@ export * from "./scheduler/scheduler.js";
 export * from "./workflows/ask.js";
 export * from "./workflows/engine.js";
 export * from "./pipeline/settings.js";
+export { takeMessage } from "./pipeline/taken.js";
 export * from "./pipeline/relevance.js";
 export * from "./pipeline/pipeline.js";
 export * from "./conversation/words.js";

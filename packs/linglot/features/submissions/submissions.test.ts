@@ -384,7 +384,7 @@ describe("submissions: the staff tools", () => {
     expect(out.result?.messageVi).toContain("Workbook (Workbook buổi 12 (21/12), hạn 25/12): thiếu 2/3: Lê An, Trần Hà");
   });
 
-  it("answers the typed question in a direct message also when the AI gives no answer", async () => {
+  it("answers the typed question in a direct message also when the AI is out", async () => {
     const { t } = await start();
     await t.say(GV, GV, "B2.2 ai chua nop workbook?", { threadKind: "user" });
     await t.flush();

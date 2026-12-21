@@ -24,7 +24,8 @@ import { loadTemplates, renderTemplate } from "../features/templates.js";
 import { langOf, pickText, type Bi } from "../i18n/lang.js";
 import { fillPersona, personaOf, type PersonaSettings, type ToneAudience } from "../i18n/persona.js";
 import type { MediaPort } from "../media/store.js";
-import { newCorrelationId, withCorrelation } from "../log/correlation.js";
+import { currentCorrelationId, newCorrelationId, withCorrelation } from "../log/correlation.js";
+import { wasTaken } from "./taken.js";
 import type { Logger } from "../log/logger.js";
 import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
 import type { OutboxSettings } from "../outbox/settings.js";
@@ -60,6 +61,8 @@ export type PipelineDeps = {
     pageQuestionOpen?(threadId: string, since: Date): boolean;
     /** Is this the last thing he said in the thread? */
     isLastSaid?(threadId: string, msgId: string): boolean;
+    /** What features already queued for the thread in answer to the message with this correlation id. */
+    saidFor?(correlationId: string, threadId: string): string[];
   };
   settings: Pick<SettingsRegistry, "effective">;
   /** The bot's own Zalo id (the channel's account). */
@@ -158,8 +161,6 @@ const ASKS = /\?|\b(?:sao|the nao|giup|cach nao|nhu nao|hoi|help|how)\b/u;
 /** An advert: a stranger's message with a link and no question is left alone. */
 const LINK = /(https?:\/\/|www\.)/iu;
 
-/** Two commands this close are a tie: both are offered, nothing is asked. */
-const TIE = 0.06;
 const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
 
 /**
@@ -174,6 +175,8 @@ type Target = { id: string; kind: "user" | "group" };
 
 /** Everything the steps after the address check need about one message. */
 type Asked = {
+  /** A feature answers this message itself; what it already said. */
+  taken?: string[];
   /** What he had offered this person was not agreed to by this message, so it is gone. */
   dropped?: boolean;
   /** The typed rule this sentence also fits, run only when the AI gives no answer. */
@@ -308,7 +311,10 @@ export class Pipeline {
     // that it was passed on, and handles nothing else in the message (vinh-conduct).
     const topic = isFamilyPlace(cls) && !senderIsStaff ? this.conduct(e, group) : undefined;
     if (topic !== undefined) return () => this.holdingLine(e, cls, group, topic);
-    return () => this.respond(e, cls, senderIsStaff, pinned);
+    const id = currentCorrelationId();
+    const said = id === undefined ? [] : (this.d.outbox.saidFor?.(id, e.threadId) ?? []);
+    const taken = wasTaken() || said.length > 0 ? { said } : undefined;
+    return () => this.respond(e, cls, senderIsStaff, pinned, taken);
   }
 
   /**
@@ -354,7 +360,7 @@ export class Pipeline {
     if (mayAnswerIn(cls, e.threadId, this.d.settings.effective<PipelineSettings>("pipeline"), this.d.directory)) this.memory.hear(e);
   }
 
-  private async respond(e: IncomingEvent, cls: ThreadClass, senderIsStaff: boolean, pinned: Pinned): Promise<void> {
+  private async respond(e: IncomingEvent, cls: ThreadClass, senderIsStaff: boolean, pinned: Pinned, taken?: { said: string[] }): Promise<void> {
     const meId = this.d.meId();
     const settings = this.d.settings.effective<PipelineSettings>("pipeline");
     if (!meId) return;
@@ -447,8 +453,13 @@ export class Pipeline {
           if ((await this.runCommand(asked, rule.action, rule.args, `message ${e.msgId}`)) || mode === undefined) return;
         }
       }
-      const said = mode ?? (asked.rule !== undefined ? "followup" : undefined);
-      if (said !== undefined) await this.converse({ ...asked, mode: said, ...(mode === undefined ? { called: true } : {}), dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
+      // The control group is where the management works with him: whatever a colleague with a role writes there he reads, called
+      // or not, and he stays silent when it is not for him. Elsewhere he waits to be called.
+      const works = colleague && cls === "control" && senderIsStaff && e.attachments.length === 0 && hasContent(e.text ?? "", me.names) && (e.text ?? "").trim().split(/\s+/u).length >= 3;
+      const said = mode ?? (asked.rule !== undefined || works ? "followup" : undefined);
+      // One message, one answer: what a feature took is answered; called by name he may add what is still open.
+      if (taken !== undefined && mode !== "direct" && mode !== "named") return;
+      if (said !== undefined) await this.converse({ ...asked, ...(taken !== undefined ? { taken: taken.said } : {}), mode: said, ...(mode === undefined && asked.rule !== undefined ? { called: true } : {}), dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -504,6 +515,11 @@ export class Pipeline {
     const privately = familyPlace && !isFamily;
     const to: Target = privately ? { id: e.senderId, kind: "user" } : { id: e.threadId, kind: e.threadKind };
     if (this.d.speakable && !this.d.speakable(to.id, to.kind)) {
+      // A typed command still runs; what it says waits in the outbox until sending is possible again.
+      if (o.rule !== undefined && !familyPlace && o.stranger !== "outsider") {
+        if (!(await this.etiquette(o, o.rule.action, o.rule.args))) await this.runCommand(o, o.rule.action, o.rule.args, `message ${e.msgId}, sending is held`);
+        return;
+      }
       this.d.log.info({ threadId: to.id }, "conversation: no answer, nothing can go out there now");
       return;
     }
@@ -533,9 +549,10 @@ export class Pipeline {
       // Replaced while the model was writing: the newer turn has this message in its history and answers both. A notice
       // that was already recorded for a family is still confirmed.
       if (!mine() && !recorded) return;
-      if (out.kind === "failed" && o.rule !== undefined) {
-        if (!(await this.etiquette(o, o.rule.action, o.rule.args)) && !(await this.runCommand(o, o.rule.action, o.rule.args, `message ${e.msgId}, no AI`))) this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
-        return;
+      if (out.kind === "failed" && !familyPlace && o.stranger !== "outsider") {
+        // No AI: the typed rules serve, typos included when the message surely was for him.
+        const rule = o.rule ?? (o.called === true && o.text !== "" ? await this.d.resolver.resolve({ text: o.text, requester: o.requester, threadKind: cls, allowed: o.allowed }) : null);
+        if (rule && ((await this.etiquette(o, rule.action, rule.args)) || (await this.runCommand(o, rule.action, rule.args, `message ${e.msgId}, no AI`)))) return;
       }
       if (familyPlace && this.humanActive(e.threadId)) return;
       this.deliver(o, out, to, privately, isFamily);
@@ -573,11 +590,6 @@ export class Pipeline {
         // In front of a family or a stranger nothing is ever read back.
         if (isFamily || o.stranger === "outsider") return;
         if (privately && o.voiced) this.speak(o, this.core("access-private", {}));
-        if (this.d.asks.openFor?.(to.id, e.senderId) === true) {
-          // An approval waits for this person here: a short yes would be taken for it, so the command is typed out.
-          this.answerTo(o, to, this.oneLanguage(this.core("suggest-type", { label: out.tool.intent?.label ?? out.command, example: out.command }), o), "confirm");
-          return;
-        }
         this.pending.set(`${to.id}\u0000${e.senderId}`, { ...(out.text !== undefined ? { asked: out.text } : {}), action: out.tool.info.id, args: out.args, until: this.d.clock.now().getTime() + this.fuzzy().minutes * 60_000 });
         const plain = privately ? this.core("access-private-confirm", { group: o.group?.name ?? e.threadId, command: out.command }) : this.core("suggest-confirm", { command: out.command });
         this.answerTo(o, to, out.text ?? this.oneLanguage(plain, o), "confirm", true);
@@ -655,7 +667,7 @@ export class Pipeline {
     // He must answer who speaks to him. After his answer others may have joined in: then the next message may be for them.
     const lastMine = history.findLastIndex((l) => l.mine);
     const othersSince = lastMine >= 0 && history.slice(lastMine + 1).some((l) => l.senderId !== e.senderId);
-    const mustAnswer = mode === "direct" || (mode === "followup" && o.called && !family && !othersSince);
+    const mustAnswer = o.taken === undefined && (mode === "direct" || (mode === "followup" && o.called && !family && !othersSince));
     const tools: Tool[] = o.allowed.flatMap((summary) => {
       // What is made for outsiders is theirs only; anything else left out of the help is no tool either.
       // A family's tools take the child from the family's group, so they are no use to staff, who have their own forms.
@@ -676,6 +688,7 @@ export class Pipeline {
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && o.facts.ownClass === true,
+      ...(o.taken !== undefined ? { taken: o.taken } : {}),
       ...(o.rule !== undefined ? { typed: { action: o.rule.action, args: o.rule.args as Record<string, unknown> } } : {}),
       run: async (action, args, agreed) => {
         const t = tools.find((x) => x.info.id === action);
@@ -723,7 +736,6 @@ export class Pipeline {
   private withoutAi(o: Asked, why: "off" | "unavailable" | "budget" | "failed"): void {
     const familyPlace = isFamilyPlace(o.cls);
     if (!o.called || (familyPlace && isFamilyRank(o.rank))) return;
-    if (!familyPlace && !isYesAnswer(o.text, o.names) && this.typoHelp(o)) return;
     const to: Target = familyPlace ? { id: o.e.senderId, kind: "user" } : { id: o.e.threadId, kind: o.e.threadKind };
     this.answerTo(o, to, this.oneLanguage(this.core("ai-down", { off: why === "off" || why === "unavailable", budget: why === "budget", failed: why === "failed" }), o), "ai-down");
     // That line answered nothing, so it opens no follow-up.
@@ -743,25 +755,6 @@ export class Pipeline {
         detailEn: `${where}: the AI failed or its answer could not be checked, so Vinh said nothing. Please read it and answer.`,
       })
       .catch(() => undefined);
-  }
-
-  /**
-   * Help for an almost-exact command, used when the AI cannot read the message: "Ý cô là “X”?" (a yes runs a read-only
-   * one), or the exact form to type. True when something was said.
-   */
-  private typoHelp(o: Asked): boolean {
-    const ranked = this.d.suggest?.({ text: o.text, allowed: o.allowed }) ?? [];
-    const th = this.fuzzy();
-    const top = ranked[0];
-    if (!top || top.score < th.suggest) return false;
-    const tied = ranked.filter((s) => s.score >= th.suggest && top.score - s.score < TIE);
-    const { e } = o;
-    if (tied.length > 1) this.reply(o, this.core("suggest-closest", { items: tied.slice(0, 3) }), "suggest");
-    else if (top.runnable && this.d.asks.openFor?.(e.threadId, e.senderId) !== true) {
-      this.pending.set(`${e.threadId}\u0000${e.senderId}`, { action: top.action, args: top.args, until: this.d.clock.now().getTime() + th.minutes * 60_000 });
-      this.reply(o, this.core("suggest-run", { label: top.label }), "suggest");
-    } else this.reply(o, this.core("suggest-type", { label: top.label, example: top.example }), "suggest");
-    return true;
   }
 
   /**

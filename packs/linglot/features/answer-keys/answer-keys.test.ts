@@ -163,7 +163,7 @@ describe("answer-keys: adding a key", () => {
     // B2.3 (thầy Nam's class) is on the same book: the same key grades it.
     expect(books(t).of("B2.3")).toBe(BOOK);
     expect(keys(t).forPage(books(t).of("B2.3") as string, 24)?.items).toHaveLength(5);
-    expect(t.ai.calls.filter((c) => isKeyRead(c.input))).toHaveLength(1);
+    expect(t.ai.calls.filter((c) => isKeyRead(c.input))).toHaveLength(1); // the photo is read once
   });
 
   it("an edit before “ok” changes only that item, and the “ok” stores the edited list", async () => {
@@ -185,7 +185,7 @@ describe("answer-keys: adding a key", () => {
     ]);
   });
 
-  it("stores a typed key at once, also with no AI", async () => {
+  it("takes a typed key, with no photo, also when the AI is out", async () => {
     const t = await start();
     await t.say(GV, GV, "đáp án trang 30 bài 2: 1 went, 2 saw/seen", dm);
     await t.flush();

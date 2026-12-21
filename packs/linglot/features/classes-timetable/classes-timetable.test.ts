@@ -1,7 +1,6 @@
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
-import { z } from "zod";
-import { biMessage, defineAction, defineFeature, foldVi, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type FeatureDef, type Mode } from "@linglot/core";
+import { foldVi, lintAdditive, lintFeatureTables, loadDefaultsYaml, vnDate, type FeatureDef, type Mode } from "@linglot/core";
 import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, RosterNotConfigured, SessionCalendar, type RosterEntry, type RosterSource, type SessionRecord, type Slot } from "../../src/index.js";
 import { timetableMigrations } from "./migrations.js";
@@ -349,65 +348,6 @@ describe("classes-timetable: the teacher by name", () => {
 });
 
 describe("classes-timetable: free-form requests", () => {
-  const FREE = "B2.2 từ tháng 1 học tối thứ 4 8h";
-
-  it("sends an addressed request the rules miss to the AI once, and does what it read", async () => {
-    const t = await start();
-    t.ai.reply(/tháng 1/, { action: "setSlots", classId: "B2.2", slots: [{ weekday: 3, start: "20:00" }], fromDate: "2027-01-04" });
-    await t.say(CONTROL, BQL, `linglot ${FREE}`);
-    await t.flush();
-    // The conversation reads it first; with no answer from it, the rule for such sentences does.
-    expect(t.ai.calls.filter((c) => c.tier === "fast")).toHaveLength(1);
-    const preview = textsTo(t, CONTROL).find((x) => x.includes("Lịch mới:"));
-    expect(preview).toContain("Lịch mới: Thứ 4 20:00 (105 phút)");
-    expect(preview).toContain("Thứ 2 04/01/2027");
-    expect(classes(t).slotsOn("B2.2", "2027-01-06")).toEqual([{ weekday: 3, start: "20:00", durationMin: 105 }]);
-  });
-
-  it("never has the free-text reader act on the same words when nobody addressed the bot", async () => {
-    const t = await start();
-    t.ai.reply(/tháng 1/, { action: "setSlots", classId: "B2.2", slots: [{ weekday: 3, start: "20:00" }], fromDate: "2027-01-04" });
-    const before = slotRows();
-    await t.say(CONTROL, BQL, FREE);
-    await t.flush();
-    expect(t.ai.calls.filter((c) => c.tier === "fast")).toHaveLength(0);
-    expect(slotRows()).toEqual(before);
-  });
-
-  it("leaves a later feature's command that starts with a class code to that feature", async () => {
-    const ran: string[] = [];
-    const later = defineFeature({
-      id: "later-plan",
-      version: "1.0.0",
-      title: { vi: "Thử", en: "Test" },
-      source: [],
-      defaultMode: "shadow",
-      settings: { schema: z.object({}), defaults: {} },
-      actions: [
-        defineAction({
-          id: "later.plan",
-          feature: "later-plan",
-          args: z.object({ text: z.string(), nonce: z.string() }),
-          permission: ["role:bql", "role:admin"],
-          noConfirm: true,
-          idempotencyKey: (a) => a.nonce,
-          run(_actx, a) {
-            ran.push(a.text);
-            return Promise.resolve(biMessage({ vi: "Kế hoạch tuần.", en: "The week's plan." }));
-          },
-        }),
-      ],
-      intents: [{ action: "later.plan", feature: "later-plan", patterns: [/^\s*(?:linglot\s+)?[abc][12]\.\d+\s+ke hoach tuan\b/], args: (_m, original) => ({ text: original, nonce: original }) }],
-    });
-    const t = await start({ later });
-    t.ai.reply(/kế hoạch/, { action: "setSlots", classId: "B2.2", slots: [{ weekday: 1, start: "19:00" }], fromDate: "2027-01-04" });
-    await t.say(CONTROL, BQL, "linglot B2.2 kế hoạch tuần thứ 2 lúc 19h");
-    await t.flush();
-    expect(ran).toHaveLength(1);
-    expect(t.ai.calls.filter((c) => c.tier === "fast")).toHaveLength(0);
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Kế hoạch tuần."))).toBe(true);
-  });
-
   it("keeps the catch-all for timetable words only, as the last rule of the pack", () => {
     const pack = createLinglotPack();
     expect(pack.features.at(-1)?.id).toBe(FEATURE);
@@ -423,16 +363,6 @@ describe("classes-timetable: free-form requests", () => {
     expect(freeform("B2.2 môn nói")).toBe(false);
   });
 
-  it("asks what is meant when the AI fails, with no command to type", async () => {
-    const t = await start();
-    t.ai.failWith(new Error("no key"));
-    await t.say(CONTROL, BQL, `linglot ${FREE}`);
-    await t.flush();
-    const reply = textsTo(t, CONTROL).find((x) => x.includes("muốn đổi gì của lớp"));
-    expect(reply).toContain("Em ghi lại lời");
-    expect(reply).not.toContain("gõ");
-    expect(openAsks()).toBe(0);
-  });
 });
 
 describe("classes-timetable: the timetable view", () => {

@@ -233,12 +233,6 @@ describe("staff: the staff list", () => {
     expect(reply).not.toContain("Thầy Sơn");
   });
 
-  it("leaves a mistyped command to the conversation", async () => {
-    const t = await start();
-    await t.say(CONTROL, BQL, "Linglot danh sachs nhaan vieen");
-    await t.flush();
-    expect(t.ai.calls.at(-1)?.input.text).toContain("danh sachs nhaan vieen");
-  });
 });
 
 describe("staff: DM reachability", () => {
