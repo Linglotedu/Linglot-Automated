@@ -1,0 +1,7 @@
+{
+  "head": { "vi": "Tuần 14/12 đến 20/12, việc giáo viên chưa làm đúng quy chế: 3 việc.", "en": "Week 14/12 to 20/12, what teachers did not do as the rules require: 3 items." },
+  "lines": [
+    { "vi": "- Cô Lan: báo cáo muộn 2, link Zoom muộn 1", "en": "- Cô Lan: report late 2, Zoom link late 1" }
+  ],
+  "hint": { "vi": "Cần xem từng việc thì {{you}} nhắn “danh sách lỗi tuần trước”. {{Me}} chỉ ghi sự việc, không tính tiền.", "en": "To see each item, ask for “lapses last week”. I only record what happened, never an amount." }
+}

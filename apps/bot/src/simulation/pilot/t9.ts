@@ -4,6 +4,8 @@ import { CLASS, CONTROL, COORDINATOR, GV, MAIN, OWNER, STUDENTS, TEACHERS, type 
 
 /** Away in both lessons of the week before; away this Tuesday. */
 const [AWAY, MISSED] = STUDENTS as [PilotStudent, PilotStudent];
+/** The student whose Workbook the teacher marks by hand this week. */
+const HAND = STUDENTS[3] as PilotStudent;
 const given = (s: PilotStudent): string => s.name.split(" ").at(-1) ?? s.name;
 const row = (s: PilotStudent, ...marks: string[]): string[] => [s.name, ...marks];
 
@@ -18,15 +20,19 @@ const exam = (texts: string[]): string[] => texts.filter((x) => x.includes("thi 
 const makeUp = (texts: string[]): string[] => texts.filter((x) => /kèm/u.test(x));
 const fees = (texts: string[]): string[] => texts.filter((x) => x.includes("học phí"));
 const lesson = (texts: string[]): string[] => texts.filter((x) => x.includes("em vắng nên"));
+const handMarked = (texts: string[]): string[] => texts.filter((x) => x.includes("tự chấm tay"));
+const lapseWeek = (texts: string[]): string[] => texts.filter((x) => x.includes("việc giáo viên chưa làm đúng quy chế"));
 
 /**
- * T9, exams, fees, make-up lessons, absent students. The week holds lesson 12, so the midterm: the paper is asked for on Monday and
+ * T9, exams, fees, make-up lessons, absent students, hand marking and the lapse message. Monday 08:00 the teachers are told whose Workbook
+ * they mark by hand (the management named the student at 07:45; it stays unmarked by Vinh) and on Monday 08:30 the control group gets last week's lapses per
+ * teacher. The week holds lesson 12, so the midterm: the paper is asked for on Monday and
  * again the day before. A student who missed both lessons of last week is put to the operations group, and their order reaches the
  * teachers. The fees, set to begin at lesson 11 so that the week shows them, come twice, five days apart.
  */
 export const t9: PilotPart = {
   task: "T9",
-  modes: { "test-cycles": "auto", "make-up": "auto", "risk-flags": "auto", "lapses-ledger": "auto" },
+  modes: { "test-cycles": "auto", "make-up": "auto", "risk-flags": "auto", "lapses-ledger": "auto", "hand-marked": "auto" },
   settings: { "test-cycles.feesAt": 11 },
   file: {
     "DANH SÁCH": [["Họ và tên", "15/12", "18/12", "22/12", "25/12"], row(AWAY, "vắng", "vắng", "x", "x"), row(MISSED, "x", "x", "vắng", "x"), ...STUDENTS.slice(2).map((s) => row(s, "x", "x", "x", "x"))],
@@ -46,10 +52,39 @@ export const t9: PilotPart = {
       },
     },
     {
+      at: "Mon 07:45",
+      async do({ t }) {
+        // The management says whose Workbook the teacher marks by hand this week (the others are marked by Vinh, as the marking checks need).
+        await t.bot.services.commands.run({ action: "handmarked.set", args: { classId: CLASS, students: [given(HAND)] }, requester: { kind: "person", zaloId: OWNER, threadId: CONTROL }, reason: "conversation, message pilot-0" });
+        // What the teacher did late the week before, as the other features recorded it.
+        const add = t.bot.services.db.prepare("INSERT INTO p_linglot_lapses (id, person_id, class_id, rule, subject_key, evidence, covered_by_bot, shadow, observed_at, kind) VALUES (?, ?, ?, ?, ?, ?, 0, 0, ?, NULL)");
+        add.run("pilot-l1", GV, CLASS, "Điều 22: Gửi báo cáo buổi học muộn", "pilot-s1", "Báo cáo nhận lúc 22:50", vnDate(2026, 12, 15, 23, 0).toISOString());
+        add.run("pilot-l2", GV, CLASS, "Điều 22: Gửi báo cáo buổi học muộn", "pilot-s2", "Báo cáo nhận lúc 22:40", vnDate(2026, 12, 18, 23, 0).toISOString());
+      },
+    },
+    {
       at: "Mon 08:20",
       do({ t, check, sentTo }) {
         const sent = t.channel.sentLog.filter((l) => l.message.threadId === TEACHERS && (l.message.text ?? "").includes("thi giữa kỳ"));
         check("8h thứ 2, tuần có buổi 12: nhắc giáo viên chuẩn bị đề giữa kỳ, gắn thẻ giáo viên chính", sent.length === 1 && sent[0]?.message.mentionIds?.join() === GV && (sent[0]?.message.text ?? "").includes("thứ 6 ngày 25/12"), exam(sentTo(TEACHERS)).join(" | "));
+      },
+    },
+    {
+      at: "Mon 08:40",
+      do({ check, sentTo }) {
+        const told = handMarked(sentTo(TEACHERS));
+        check("8h thứ 2: nhóm giáo viên được báo tuần này giáo viên chấm tay bài của bạn nào, gắn thẻ giáo viên chính", told.length === 1 && (told[0] ?? "").includes(HAND.name), told.join(" | "));
+        const week = lapseWeek(sentTo(CONTROL));
+        check("8h30 thứ 2: nhóm vận hành nhận một tin ngắn: tuần trước mỗi giáo viên mấy việc", week.length === 1 && (week[0] ?? "").includes("báo cáo muộn 2") && (week[0] ?? "").includes("14/12 đến 20/12"), week.join(" | "));
+      },
+    },
+    {
+      at: "Mon 12:00",
+      async do(w) {
+        const ctx = w.t.bot.services.plugins.ctxOf("hand-marked") as unknown as { pack: { handMarked: { turnsOf(c: string, week: string): { doneAt?: Date }[] } } };
+        w.check("Chưa chấm tay xong thì chưa tính là xong", ctx.pack.handMarked.turnsOf(CLASS, "2026-W52").every((x) => x.doneAt === undefined));
+        const o = await w.t.bot.services.commands.run({ action: "handmarked.done", args: { classId: CLASS }, requester: { kind: "person", zaloId: GV, threadId: TEACHERS }, reason: "conversation, message pilot-1" });
+        w.check("Giáo viên nói đã chấm tay xong: ghi lại, thôi nhắc", o.status === "done" && ctx.pack.handMarked.turnsOf(CLASS, "2026-W52").every((x) => x.doneAt !== undefined), o.messageVi ?? o.status);
       },
     },
     {

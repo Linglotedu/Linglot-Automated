@@ -661,6 +661,8 @@ async function gradeOne(ctx: Ctx, row: QueueRow): Promise<void> {
   const assignment = assignmentOf(ctx, sub);
   const kind = assignment?.kind ?? burst?.kind ?? undefined;
   if (kind !== "workbook" && kind !== "supplementary") return setState(ctx, sub.id, "skipped", { reason: "not-workbook" });
+  // The teacher marks this student's Workbook by hand this week (hand-marked): it stays as it is, unmarked by the bot.
+  if (kind === "workbook" && ctx.pack.handMarked.holds(sub.classId, sub.isoWeek, sub.studentId)) return;
   const pagesSet = setFor(ctx, sub, assignment);
   const plan = planOf(ctx, sub, kind, pagesSet);
   if (!plan.go) {
