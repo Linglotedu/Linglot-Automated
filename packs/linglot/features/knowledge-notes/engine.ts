@@ -25,40 +25,21 @@ export type ScopeRead = { ok: true; scope: NoteScope } | { ok: false; reply: Bi 
 
 /**
  * Where a note holds, from its words and the class or level the model named (taken from the same words): one class, one
- * level, or every class. Two classes or two levels are asked back, never guessed; an unknown class is said so.
+ * level, or every class. Nothing is refused: about several classes
+ * or levels it holds everywhere (its words say which), and a class nobody set up yet is kept under its code.
  */
 export function scopeOf(ctx: Ctx, text: string, given: { classId?: string | undefined; level?: string | undefined }): ScopeRead {
   const t = foldVi(text);
   const classes = new Set([...t.matchAll(CLASS_RE)].map((m) => (m[1] as string).replace(/\s+/gu, "").toUpperCase()));
   if (given.classId !== undefined) classes.add(given.classId.toUpperCase());
-  if (classes.size > 1) {
-    const list = [...classes].join(", ");
-    return {
-      ok: false,
-      reply: {
-        vi: `Điều này nhắc đến nhiều lớp (${list}). {{You}} ghi mỗi lớp một điều, hoặc ghi cho cả khối, ví dụ “ghi nhớ: khối B2 nghỉ Tết từ 25/1 đến 5/2”, giúp {{me}} nhé. {{Me}} chưa lưu gì.`,
-        en: `This names several classes (${list}). Please save one note per class, or one for the whole level, e.g. “remember: B2 classes are off for Tết from 25/1 to 5/2”. Nothing was saved.`,
-      },
-    };
-  }
+  // About several classes: it holds everywhere, its words say which.
+  if (classes.size > 1) return { ok: true, scope: {} };
   const classId = [...classes][0];
-  if (classId !== undefined) {
-    if (!ctx.pack.classes.get(classId)) {
-      return { ok: false, reply: { vi: `{{Me}} không thấy lớp ${classId}. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé; {{me}} chưa lưu gì.`, en: `I cannot find class ${classId}. Please check the class code; nothing was saved.` } };
-    }
-    return { ok: true, scope: { classId } };
-  }
+  // A class nobody has set up yet is named all the same: what is said about it is kept under its code.
+  if (classId !== undefined) return { ok: true, scope: { classId } };
   const levels = new Set(LEVEL_RE.flatMap((re) => [...t.matchAll(re)].map((m) => (m[1] as string).toUpperCase())));
   if (given.level !== undefined) levels.add(given.level.toUpperCase());
-  if (levels.size > 1) {
-    return {
-      ok: false,
-      reply: {
-        vi: `Điều này nhắc đến nhiều khối (${[...levels].join(", ")}). {{You}} ghi mỗi khối một điều giúp {{me}} nhé; {{me}} chưa lưu gì.`,
-        en: `This names several levels (${[...levels].join(", ")}). Please save one note per level; nothing was saved.`,
-      },
-    };
-  }
+  if (levels.size > 1) return { ok: true, scope: {} };
   const level = [...levels][0];
   return { ok: true, scope: level !== undefined ? { level } : {} };
 }
@@ -68,8 +49,8 @@ export function scopeOf(ctx: Ctx, text: string, given: { classId?: string | unde
 /** A date "25/1", "05-02", "5/2/2027" (not part of a class code or a longer number). */
 const DATE_RE = /(?<![\p{L}\p{N}./-])(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}|\d{2}))?(?![\p{N}/-])/gu;
 
-/** A date right after these words is when something starts, not when it ends ("áp dụng từ 1/12"). */
-const STARTS = /(?:^|\s)(?:từ|tu|kể từ|ke tu|bắt đầu|bat dau|from|since|starting)(?:\s+(?:ngày|ngay))?\s*$/iu;
+/** Only a date right after these words ends a note ("đến 5/2", "trước 10/1"). Any other date is part of what is said ("khai giảng 5/11", "áp dụng từ 1/12"). */
+const ENDS = /(?:^|\s|\d)(?:đến|den|tới|toi|hết|het|trước|truoc|until|till|to|by|before|-|–)(?:\s+(?:hết|het|ngày|ngay|the end of))*\s*$/iu;
 
 /**
  * When a note stops being used: the start of the day after the latest date its words name ("từ 25/1 đến 5/2" → 06/02 at
@@ -80,7 +61,7 @@ export function endOf(text: string, now: Date): { at?: Date; past: boolean } {
   const today = vnParts(now);
   let latest: Date | undefined;
   for (const m of text.matchAll(DATE_RE)) {
-    if (STARTS.test(text.slice(0, m.index).normalize("NFC"))) continue;
+    if (!ENDS.test(text.slice(0, m.index).normalize("NFC"))) continue;
     const d = Number(m[1]);
     const mo = Number(m[2]);
     if (d < 1 || d > 31 || mo < 1 || mo > 12) continue;

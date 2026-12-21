@@ -176,6 +176,8 @@ type Target = { id: string; kind: "user" | "group" };
 type Asked = {
   /** What he had offered this person was not agreed to by this message, so it is gone. */
   dropped?: boolean;
+  /** The typed rule this sentence also fits, run only when the AI gives no answer. */
+  rule?: { action: string; args: unknown };
   e: IncomingEvent; text: string; cls: ThreadClass; mode: AddressMode | undefined; requester: Requester; allowed: ActionSummary[];
   names: string[]; persona: PersonaSettings; group: GroupRecord | null; rank: Rank; facts: PlaceFacts;
   /** The account may speak in this thread (`mayAnswerIn`). */
@@ -435,7 +437,10 @@ export class Pipeline {
       if (text !== "") {
         const sure = level === "addressed" && (mode === "direct" || accountLead);
         const intent = await (sure ? this.d.resolver : this.d.probe).resolve({ text, requester, threadKind: cls, allowed });
-        if (intent) {
+        const talk = intent !== undefined && intent !== null && mode !== undefined && !isFamilyPlace(cls) && this.d.conversation?.enabled() === true && this.d.describe?.action(intent.action)?.talk === true;
+        // A sentence, not a command: he reads it himself. The rule only stands by for when the AI gives no answer.
+        if (intent && talk) asked.rule = { action: intent.action, args: intent.args };
+        else if (intent) {
           if (await this.etiquette(asked, intent.action, intent.args)) return;
           // A rule that caught the sentence and then has nothing to say about it has not answered: he does.
           if ((await this.runCommand(asked, intent.action, intent.args, `message ${e.msgId}`)) || mode === undefined) return;
@@ -546,6 +551,11 @@ export class Pipeline {
         return;
       case "failed":
         if (isFamily || o.stranger === "outsider") return this.familyFailed(o, out.why);
+        if (o.rule !== undefined) {
+          const { action, args } = o.rule;
+          void this.etiquette(o, action, args).then((handled) => (handled ? true : this.runCommand(o, action, args, `message ${e.msgId}, no AI`))).catch((err: unknown) => this.d.log.error({ err: err instanceof Error ? err.message : String(err) }, "a standing-by rule failed"));
+          return;
+        }
         return this.withoutAi(o, out.why === "unchecked" ? "failed" : out.why);
       case "reply": {
         if (!isFamily) {

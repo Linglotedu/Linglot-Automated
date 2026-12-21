@@ -123,6 +123,11 @@ export type ActionDef<A> = {
    * relies on, so in a conversation it runs at once, with no read-back. Must be `noConfirm` and open no approval.
    */
   bookkeeping?: boolean;
+  /**
+   * What people write for it is a sentence, not a command ("lớp B1.7 …", "nhớ giúp cô …"): its typed rule only steps in when
+   * the conversation has no AI. `bookkeeping` implies it.
+   */
+  talk?: boolean;
   /** One honest line for an action that may take long: said once, in the conversation, when it is still running after about 15 seconds. */
   waitLine?: Bi;
   /** For someone with no role who writes by direct message (passing their words on): offered and run only there. */

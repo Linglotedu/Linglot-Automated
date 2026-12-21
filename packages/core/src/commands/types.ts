@@ -74,6 +74,8 @@ export type ActionInfo = {
   family?: "read" | "notice";
   /** Vinh's own bookkeeping (ActionDef.bookkeeping): runs without a read-back. */
   bookkeeping?: boolean;
+  /** Written as a sentence: the conversation reads it before any typed rule (ActionDef.talk). */
+  talk?: boolean;
   /** Said to the person when the action is still running after a while (ActionDef.waitLine). */
   waitLine?: Bi;
 };
