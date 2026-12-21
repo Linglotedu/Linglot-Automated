@@ -513,6 +513,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       commands: () => commands,
       defaultThreadId: () => machine.controlGroupId,
       names: () => settings.effective<PipelineSettings>("pipeline").names,
+      judged: () => conversation.enabled(),
       log: logger,
     });
     const commands: CommandBus = new CommandBus({

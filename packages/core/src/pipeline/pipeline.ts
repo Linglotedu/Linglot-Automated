@@ -43,6 +43,9 @@ export type PipelineDeps = {
   /** Answers an open ask before observers and intents see the message. */
   asks: {
     tryConsume(e: IncomingEvent): boolean;
+    /** An approval this message is about whose answer is no plain yes or no, and how it is carried out once judged a yes. */
+    unsettled?(e: IncomingEvent, toHim: boolean): { id: string; code: string; asked: string } | undefined;
+    settle?(id: string, e: IncomingEvent): void;
     /** True when an approval or question in this thread waits for an answer this person may give (it then wins). */
     openFor?(threadId: string, senderId: string): boolean;
   };
@@ -183,7 +186,7 @@ const SEEN_AS_IS = /^image\/(?:jpeg|png|webp|gif)$/u;
 /** He asked for a picture or a file ("gửi lại giúp em nhé", "chụp ảnh rõ"): one that comes on its own is his answer. */
 const WANTS_FILE = /\b(?:gui (?:lai|anh|file|tep|bai|vao|giup|cho|em)|chup)\b/u;
 
-type PendingCommand = { asked?: string; action: string; args: unknown; until: number; interrupted?: boolean; interruptedBy?: string };
+type PendingCommand = { asked?: string; action: string; args: unknown; until: number; interrupted?: boolean; interruptedBy?: string; /** Whose command it is, when a colleague answers for them. */ by?: string; /** An approval (workflows/ask.ts) instead of a command. */ approval?: string };
 
 /** How a message reached the account: straight to it, by a name that may mean the city, after his own answer, or as a family's question. */
 export type AddressMode = "direct" | "named" | "followup" | "family";
@@ -497,7 +500,9 @@ export class Pipeline {
       // The control group is where the management works with him: whatever a colleague with a role writes there he reads, called
       // or not, and he stays silent when it is not for him. Elsewhere he waits to be called.
       const works = colleague && cls === "control" && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names) && (e.text ?? "").trim().split(/\s+/u).length >= 3;
-      const said = mode ?? (asked.rule !== undefined || works ? "followup" : undefined);
+      const toHim = e.threadKind === "user" || e.mentions.includes(meId) || e.quote?.senderId === meId || named;
+      const open = isFamilyPlace(cls) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : (toHim ? this.offeredHere(e, cls, allowed) : undefined) ?? this.approvalHere(e, toHim);
+      const said = mode ?? (asked.rule !== undefined || works || open?.approval !== undefined ? "followup" : undefined);
       // Two people are talking: only a command typed out, or the answer to a question he asked, is still his.
       if (whom === "others" && asked.rule === undefined && !waiting && !answersPage) return;
       // One message, one answer: what a feature took is answered; called by name he may add what is still open.
@@ -506,7 +511,7 @@ export class Pipeline {
       // It is an answer only when he asked for something, or is still working on what this person wrote.
       const wordless = internal && e.threadKind === "group" && mode === "followup" && e.attachments.length > 0 && !hasContent(e.text ?? "", me.names);
       if (wordless && !this.turns.has(key) && !waiting && !answersPage && !(talking && (last?.asked === true || last?.wants === true))) return;
-      if (said !== undefined) await this.converse({ ...asked, ...(taken !== undefined ? { taken: taken.said } : {}), mode: said, ...(mode === undefined && asked.rule !== undefined ? { called: true } : {}), ...(mode === undefined && asked.rule === undefined ? { overheard: true } : mode === "followup" && !continues && !waiting && !answersPage ? { overheard: true } : {}), ...(offered !== undefined && offered.until > now && !this.pending.has(key) ? { offered } : {}) }, (talking && last?.asked === true) || waiting);
+      if (said !== undefined) await this.converse({ ...asked, ...(taken !== undefined ? { taken: taken.said } : {}), mode: said, ...(mode === undefined && asked.rule !== undefined ? { called: true } : {}), ...(mode === undefined && asked.rule === undefined ? { overheard: true } : mode === "followup" && !continues && !waiting && !answersPage ? { overheard: true } : {}), ...(open !== undefined ? { offered: open } : {}) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -605,7 +610,12 @@ export class Pipeline {
       }
       if (familyPlace && this.humanActive(e.threadId)) return;
       if (out.kind === "agreed") {
-        if (o.offered) await this.runCommand(o, o.offered.action, o.offered.args, `agreed in message ${e.msgId}`, true);
+        const f = o.offered;
+        if (f?.approval !== undefined) this.d.asks.settle?.(f.approval, e);
+        else if (f) {
+          if (f.by !== undefined) this.pending.delete(`${e.threadId}\u0000${f.by}`);
+          await this.runCommand(f.by === undefined ? o : { ...o, requester: { kind: "person", zaloId: f.by, threadId: e.threadId } }, f.action, f.args, `agreed in message ${e.msgId}`, true);
+        }
         return;
       }
       this.deliver(o, out, to, privately, isFamily);
@@ -856,6 +866,19 @@ export class Pipeline {
     }
     this.pending.delete(key);
     return undefined;
+  }
+
+  /** What a colleague was asked here and this person may agree to for them, when the words themselves did not settle it. */
+  private offeredHere(e: IncomingEvent, cls: ThreadClass, allowed: ActionSummary[]): PendingCommand | undefined {
+    if (e.threadKind !== "group" || isFamilyPlace(cls) || !this.isManagement(e.senderId)) return undefined;
+    const prefix = `${e.threadId}\u0000`;
+    const hit = [...this.pending].reverse().find(([k, p]) => k.startsWith(prefix) && p.until > this.d.clock.now().getTime() && allowed.some((a) => a.id === p.action));
+    return hit && { ...hit[1], by: hit[0].slice(prefix.length) };
+  }
+
+  private approvalHere(e: IncomingEvent, toHim: boolean): PendingCommand | undefined {
+    const a = this.d.asks.unsettled?.(e, toHim);
+    return a && { action: "approval", args: {}, asked: a.asked, approval: a.id, until: Number.MAX_SAFE_INTEGER };
   }
 
   /** Is a question of his open here that this person may say yes to: their own, or a colleague's they have the same right to? */

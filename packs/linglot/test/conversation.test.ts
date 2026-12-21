@@ -322,6 +322,26 @@ describe("commands that change something", () => {
     expect(textsTo(t, MAIN)).toEqual([BODY, BODY]);
   });
 
+  it("are agreed to by a colleague, and approvals by their code, in whatever words, as he judges them", async () => {
+    const t = await start();
+    const agrees = (): unknown => ({ agreed: true });
+    t.ai.reply(hears(/nhan lop/), ask(`Em gửi nhóm B1.1 và B1.2 câu này nhé cô: “${BODY}”?`)).reply(hears(/trien khai/), agrees);
+    await t.say(CONTROL, BQL, REQUEST);
+    await t.say(CONTROL, BQL2, "@Linglot trien khai lun e", TAG);
+    await t.run(10 * 60_000);
+    expect(textsTo(t, MAIN)).toEqual([BODY]);
+
+    const { commands, directory, db } = t.bot.services;
+    directory.grantRole("gv-mai", "gv", { classId: "B1.1" });
+    await commands.run({ action: "class.request", args: { op: "zoom", classId: "B1.1", text: "B1.1 link phòng học https://zoom.us/j/123456" }, requester: { kind: "person", zaloId: "gv-mai", threadId: "gv-mai" }, reason: "conversation, message m-1" });
+    await t.flush();
+    const state = (): unknown => (db.prepare("SELECT code, state FROM asks ORDER BY created_at DESC LIMIT 1").get() as unknown);
+    expect(state()).toEqual({ code: "#A1", state: "open" });
+    await t.say(CONTROL, BQL, "#A1 triển khai đi e");
+    await t.flush();
+    expect(state()).toEqual({ code: "#A1", state: "approved" });
+  });
+
   it("run on a heart put on his question by the person he asked, or by somebody who may decide it too, and by nobody else", async () => {
     const t = await start();
     t.ai.reply(hears(/nhan lop/), ask(`Em gửi nhóm B1.1 và B1.2 câu này nhé cô: “${BODY}”?`));

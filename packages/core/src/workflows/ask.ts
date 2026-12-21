@@ -57,6 +57,8 @@ export type AsksDeps = {
   defaultThreadId?: () => string | undefined;
   /** The bot's names (setting `pipeline.names`), dropped around an answer. Default: the pipeline's default names. */
   names?: () => string[];
+  /** True while somebody else can tell what an answer in other words means (the conversation): an unclear one is then left to it (`unsettled`). */
+  judged?: () => boolean;
   log: Pick<PlatformLog, "info" | "warn" | "error">;
 };
 
@@ -81,6 +83,8 @@ function lateText(ask: Row): Bi {
   };
 }
 
+/** So long after an approval was asked for, a message with no code is still taken as an answer to it. */
+const JUST_ASKED_MS = 30 * 60_000;
 const REMIND = "core-ask.remind";
 const DEADLINE = "core-ask.deadline";
 const MIN_WINDOW_MS = 3_600_000;
@@ -306,6 +310,27 @@ export class Asks implements AskPort {
     return this.answerUnnamed(text, e);
   }
 
+  /**
+   * The open approval this message is about, when its words are no plain yes or no: the one it names or quotes, or, said to him
+   * (`toHim`) soon after it was asked, the only one waiting here. What it means is for the conversation to judge, and `settle` to carry out.
+   */
+  unsettled(e: IncomingEvent, toHim: boolean): { id: string; code: string; asked: string } | undefined {
+    if (e.kind !== "message" || !e.text || e.fromSelf) return undefined;
+    const codes = [...e.text.matchAll(CODE_RE)].map((m) => `#${(m[1] as string).toUpperCase()}${m[2] as string}`);
+    const open = (this.d.db
+      .prepare("SELECT a.* FROM asks a WHERE a.state = 'open' AND a.kind = 'approval' AND EXISTS (SELECT 1 FROM ask_targets t WHERE t.ask_id = a.id AND t.thread_id = ?) ORDER BY a.created_at")
+      .all(e.threadId) as Row[]).filter((a) => this.isAllowed(a, e.senderId, e.threadId));
+    const quoted = e.quote ? this.byMessage(e.quote.msgId, true) : undefined;
+    const hit = codes.length > 0 ? open.find((a) => codes.includes(a.code)) : quoted !== undefined ? open.find((a) => a.id === quoted.id) : toHim && e.quote === undefined && open.length === 1 && this.d.clock.now().getTime() - new Date(open[0]?.created_at ?? 0).getTime() <= JUST_ASKED_MS ? open[0] : undefined;
+    return hit && { id: hit.id, code: hit.code, asked: `${hit.code}: ${hit.text_vi}` };
+  }
+
+  /** The person agreed to the approval in their own words. Nothing when it was decided meanwhile, or they may not decide it. */
+  settle(id: string, e: IncomingEvent): void {
+    const ask = this.row(id);
+    if (ask?.state === "open" && ask.kind === "approval" && this.isAllowed(ask, e.senderId, e.threadId)) this.resolve(ask, { outcome: "approved" }, e);
+  }
+
   // --- matching -----------------------------------------------------------------------------------------------
 
   /** A bare approve/reject word that names no code and quotes nothing. Everything else needs a code or a quote. */
@@ -349,6 +374,7 @@ export class Asks implements AskPort {
       const word = decisionWord(stripPoliteness(rest, this.names()));
       if (APPROVE_WORDS.has(word)) this.resolve(ask, { outcome: "approved" }, e);
       else if (isNo(word)) this.resolve(ask, { outcome: "rejected" }, e);
+      else if (this.d.judged?.() === true) return false;
       else {
         // Not a strict yes or no: the approval stays open and the text is kept as a note.
         const notes = [...(JSON.parse(ask.notes_json) as unknown[]), { at: this.d.clock.now().toISOString(), by: e.senderId, text: rest }];
