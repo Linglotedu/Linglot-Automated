@@ -9,7 +9,7 @@ nhóm riêng của em, kèm link học hôm nay, để em vào lớp được. L
 
 - Giáo viên: chỉ cần nhắn điểm danh như vẫn làm ("B2.11 vắng Minh ạ", "An, Bình vào muộn ạ"). Họ nhận tin ở nhóm giáo viên
   của lớp khi cần hỏi lại tên, khi gia đình trả lời lý do, hoặc khi 10 phút không ai trả lời.
-- Học sinh và phụ huynh: nhận một tin trong nhóm riêng của em, nếu cô Hà hoặc cô Hiền đã báo gia đình đó (bật nhóm riêng).
+- Học sinh và phụ huynh: nhận một tin trong nhóm riêng của em, trừ nhà cô đã bảo ngừng nhắn.
 - BQL: không phải làm gì; ở chế độ "cần duyệt" được hỏi trước mỗi tin gửi học sinh.
 
 ## Khi nào chạy

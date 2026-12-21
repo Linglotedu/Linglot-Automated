@@ -1191,7 +1191,7 @@
    "where": "cg",
    "tagged": true,
    "text": "@Linglot chị gọi cho nhà bạn Minh lớp B2.2 rồi, họ biết về em rồi nhé",
-   "expect": "family.told",
+   "expect": "family.voice",
    "args": {
     "classId": "B2.2",
     "students": [
@@ -1213,7 +1213,7 @@
    "where": "cg",
    "tagged": false,
    "text": "đã trao đổi với cả lớp B2.2",
-   "expect": "family.told"
+   "expect": "family.voice"
   },
   {
    "section": "1",

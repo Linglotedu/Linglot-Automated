@@ -1,1 +1,0 @@
-{{teacher}}, it is time to post the table of class {{classId}} for {{from}} - {{to}} and nobody has approved it yet. Could {{Addr}} please check it and reply “{{code}} duyệt” (approve); I post it as soon as somebody does, until {{until}}.

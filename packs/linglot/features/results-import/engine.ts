@@ -24,7 +24,7 @@ const EXPECT_DAYS = 3;
 const INTERRUPTED_MS = 10 * MIN;
 const LIST_MAX = 6;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const settingsOf = (ctx: Ctx): ResultsImportSettings => ctx.settings.get<ResultsImportSettings>();
 

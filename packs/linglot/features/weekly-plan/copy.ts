@@ -1,7 +1,8 @@
 import type { Bi } from "@linglot/core";
 import { addDays, vnDay } from "../../src/domain/calendar.js";
 import type { ClassRecord } from "../../src/domain/classes.js";
-import { dayName, nextWeekOf, parsePlanTab, weekSpan, type PlanWeek } from "../../src/sheets/plan-tab.js";
+import { dayName, nextWeekOf, parsePlanTab, weekSpan, type NextWeek, type PlanWeek } from "../../src/sheets/plan-tab.js";
+import { changedDays } from "../../src/sheets/plan-words.js";
 import { tellTeachers } from "../../src/teachers.js";
 import { atTime, copyKey, ddmmOf, FEATURE_ID, isoWeekOf, ledgerOf, linkOf, modeOf, msgOf, PLAN_TAB, postTaskKey, settingsOf, thisMonday, type Ctx } from "./engine.js";
 import { follow, followed } from "./follow.js";
@@ -36,7 +37,7 @@ export const calledOff = (ctx: Ctx, classId: string) => (date: string): boolean 
 
 /**
  * Sunday 08:00, once per class and week: the new week's plan. The teachers may have written it already; else it is copied from
- * the last normal week into the class's file (Vinh's own tab until the class lets him write in KẾ HOẠCH). Then the teachers are
+ * the last normal week into the class's file (KẾ HOẠCH, or Vinh's own tab when he is kept out of it). Then the teachers are
  * told in their group, with the link: look, change it there, and post it before 13:30.
  */
 export async function copyNextWeek(ctx: Ctx, cls: ClassRecord, weeks: PlanWeek[], planCol: number | undefined): Promise<void> {
@@ -65,11 +66,12 @@ export async function copyNextWeek(ctx: Ctx, cls: ClassRecord, weeks: PlanWeek[]
         return;
       }
       newStage = next.newStage;
+      asSaid(ctx, cls, next);
       const own = ctx.pack.sheets.ownTab(cls.id);
       const people = planCol !== undefined && ctx.pack.sheets.mayWrite(cls.id, PLAN_TAB);
       const out = await ctx.pack.sheets.writeBlock(cls.id, people ? { tab: PLAN_TAB, header: next.header, rows: next.rows, col: planCol } : { tab: own, header: next.header, rows: next.rows }, {
         feature: FEATURE_ID,
-        mode: modeOf(ctx),
+        mode: modeOf(ctx, cls.id),
       });
       place = { tab: people ? "KẾ HOẠCH" : own, done: out.state === "done" || out.state === "draft" };
       // It counts from now on, as if it had been read back.
@@ -98,6 +100,27 @@ export async function copyNextWeek(ctx: Ctx, cls: ClassRecord, weeks: PlanWeek[]
   } catch (err) {
     ledger.finish(key, "failed", msgOf(err));
     throw err;
+  }
+}
+
+/** The copied week with the lessons as they were said since the week it was copied from: a day's word, or a newer timetable. */
+function asSaid(ctx: Ctx, cls: ClassRecord, next: NextWeek): void {
+  const newer = ctx.pack.classes.timetableNewerThan(cls.id, next.from.monday);
+  const days = next.dates.flatMap((date, i) => (date === undefined ? [] : [{ date, i, text: next.rows[i]?.[1] ?? "" }]));
+  const first = days[0]?.date;
+  if (first === undefined) return;
+  const words = new Map(ctx.pack.calendar.words(cls.id, first).map((w) => [w.date, w.lessons.map((l) => l.start)]));
+  const want = new Map(
+    days.flatMap(({ date, text }) => {
+      const said = words.get(date) ?? (newer && !text.startsWith("Nghỉ học") ? ctx.pack.classes.slotsOn(cls.id, date).map((s) => s.start) : undefined);
+      return said === undefined ? [] : [[date, said] as const];
+    }),
+  );
+  const changed = changedDays(days, want);
+  for (const { date, i } of days) {
+    const row = next.rows[i];
+    const text = changed.get(date);
+    if (text !== undefined && row) row[1] = text;
   }
 }
 

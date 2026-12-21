@@ -43,9 +43,9 @@ export function tellTeachers(ctx: Ctx, o: TellTeachers): ToldTeachers {
     ...(o.images ? { images: o.images } : {}),
     ...(o.files ? { files: o.files } : {}),
   };
-  const send = ctx.send(message, { idempotencyKey: o.key, priority: 1, ...(o.deadline ? { deadline: o.deadline } : {}) });
+  const send = ctx.send(message, { idempotencyKey: o.key, priority: 1, ...(o.deadline ? { deadline: o.deadline } : {}), ...(ctx.pack.modeOf(ctx.feature, o.classId) === "shadow" ? { draft: true } : {}) });
   // A draft (trial mode) asked nobody anything, so nobody is followed up.
-  if (o.task !== undefined && !send.dropped && ctx.pack.modeOf(ctx.feature) !== "shadow") {
+  if (o.task !== undefined && !send.dropped && ctx.pack.modeOf(ctx.feature, o.classId) !== "shadow") {
     const t = o.task === true ? {} : o.task;
     ctx.pack.teacherTasks.open({
       key: o.key, classId: o.classId, text: t.text ?? o.text, outboxId: send.id,

@@ -1115,15 +1115,50 @@ describe("after a restart and other edge cases", () => {
     expect((await send(srv, { path: "http://evil.example/", headers: {} })).status).toBe(400);
   });
 
-  it("lists the groups that no person has confirmed on the status page, with what the bot guessed", async () => {
+  it("lists the unclear groups on the status page, with what the bot guessed", async () => {
     const dir = tb.bot.services.directory;
     dir.upsertGroup({ zaloId: "gx", name: "Lớp <b>A1</b> thử", memberCount: 4 });
     dir.classifyGroup("gx", { kind: "main", classId: "A1", confidence: 0.6, evidence: { source: "rule", detail: "tên nhóm", at: tb.clock.now() } });
     await login();
     const r = await get("/");
-    expect(r.body).toContain("Nhóm cần xác nhận");
+    expect(r.body).toContain("Nhóm chưa rõ (");
+    dir.upsertGroup({ zaloId: "gy", name: "B1.9 NHÓM CHÍNH", memberCount: 4 });
+    dir.classifyGroup("gy", { kind: "main", classId: "B1.9", confidence: 1, evidence: { source: "name", detail: "tên nhóm", at: tb.clock.now() } });
+    expect((await get("/")).body).not.toContain("B1.9 NHÓM CHÍNH");
     expect(r.body).toContain("Lớp &lt;b&gt;A1&lt;/b&gt; thử");
     expect(r.body).toContain("nhóm lớp chính, lớp A1");
+  });
+
+  it("shows whether the Google key works and the address to share a file with, never the key", async () => {
+    await login();
+    expect((await get("/")).body).toContain("Google: chưa có khoá");
+    deps.fileAccess = () => Promise.resolve({ state: "ok", email: "vinh@vi-du.iam.gserviceaccount.com" });
+    expect((await get("/")).body).toContain("Chia sẻ file lớp cho vinh@vi-du.iam.gserviceaccount.com, quyền Người chỉnh sửa.");
+    deps.fileAccess = () => Promise.resolve({ state: "failing", email: "vinh@vi-du.iam.gserviceaccount.com", detail: "invalid_grant" });
+    expect((await get("/")).body).toContain("Google: khoá chưa dùng được");
+    deps.fileAccess = () => Promise.reject(new Error("x"));
+    expect((await get("/")).status).toBe(200);
+  });
+
+  it("starts everything with one button and one confirmation, for the classes named, and pauses it again", async () => {
+    const { modes, settings, directory } = tb.bot.services;
+    directory.upsertGroup({ zaloId: "gm", name: "B1.9 NHÓM CHÍNH", memberCount: 4 });
+    directory.classifyGroup("gm", { kind: "main", classId: "B1.9", confidence: 1, evidence: { source: "name", detail: "tên nhóm", at: tb.clock.now() } });
+    await login();
+    expect((await get("/tinh-nang")).body).toContain("Vinh mới chỉ soạn nháp");
+    const ask = await post("/tinh-nang/bat-dau", { classes: "b1.9" });
+    expect(ask.body).toContain("Chỉ cho lớp B1.9.");
+    expect(ask.body).toContain("1 nhóm chính, 0 nhóm giáo viên và 0 nhóm riêng");
+    expect(modes.get("echo")).toBe("shadow");
+    expect((await post("/tinh-nang/bat-dau", { classes: "B1.9", confirm: "yes" })).status).toBe(303);
+    expect(modes.get("echo")).toBe("auto");
+    expect(settings.effective<{ classes: string[] }>("outbox").classes).toEqual(["B1.9"]);
+    await post("/tinh-nang/tam-nghi", {});
+    expect(modes.get("echo")).toBe("shadow");
+    expect(settings.effective<{ classes: string[] }>("outbox").classes).toEqual([]);
+    // Anything that is no class code starts nothing.
+    await post("/tinh-nang/bat-dau", { classes: "tất cả", confirm: "yes" });
+    expect(modes.get("echo")).toBe("shadow");
   });
 
   it("a rollback names where it goes, goes there once, and the error banner goes once it is done", async () => {

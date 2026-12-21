@@ -34,6 +34,9 @@ Không phân biệt hoa thường, dấu:
 - "Chi phí AI tháng này" ("AI spending this month", từ 20/12/2026, lệnh `ai.spend`): tiền dùng AI tháng này so với mức tối đa của tháng (`ai.monthlyUsd`), tiền dùng hôm nay, và của từng tính năng (nhiều nhất trước). Chỉ đọc sổ chi phí AI, không gọi AI. Chấm bài có phần riêng trong tháng (`ai.featureMonthlyUsd`, mặc định 20 trong 30 USD): dùng hết phần đó thì chấm bài dừng, các việc khác vẫn chạy; tới 80% phần đó có một báo động riêng.
 - "Gửi các nhóm B1.7, B2.2: <nội dung>", "Gửi các nhóm tất cả nhóm chính: <nội dung>" hoặc "Gửi các nhóm thử nghiệm: <nội dung>".
 - "Hủy tin giữ": bỏ các tin đã duyệt nhưng đang giữ tới sáng; bot nói đã hủy bao nhiêu tin.
+- "Vinh bắt đầu đi" ("Vinh start", `vinh.start`, chỉ ban quản lý): cho Vinh chạy thật. Vinh hỏi lại một lần, nêu các tính năng sẽ chạy và số nhóm chính, nhóm giáo viên, nhóm riêng; "ừ" là mọi tính năng chuyển sang tự động cùng lúc (trừ báo cáo tháng; tính năng ai đã tắt thì để yên). "Vinh bắt đầu với lớp B1.9 trước" chỉ mở lớp được nêu (`outbox.classes`), các lớp khác vẫn nháp. Trang Tính năng có nút **Bắt đầu** làm đúng việc này.
+- "Vinh tạm nghỉ" ("Vinh pause", `vinh.pause`): mọi tính năng về nháp, bỏ tin tự động đang chờ.
+- "Hủy yêu cầu #A1" ("cancel request #A1"): bỏ một yêu cầu đang chờ duyệt; mã không dùng lại.
 - "Dừng gửi" ("Stop sending"): dừng khẩn cấp, không cần duyệt. Bot hủy mọi đợt gửi hàng loạt đang chạy (báo mỗi đợt đã tới bao nhiêu nhóm) và giữ mọi tin khác trong hàng đợi; chỉ tin vào nhóm điều hành và tin nhắn riêng cho nhân viên vẫn đi (cài đặt `outbox.paused`). Tin gửi hàng loạt đang giữ tới sáng bị bỏ và được liệt kê trong câu trả lời, nên "Tiếp tục gửi" không bao giờ gửi lại chúng. Lệnh "Gửi các nhóm" bị từ chối. "Trạng thái" có dòng "Đang dừng gửi". Lệnh có tác dụng ở mọi chế độ trừ "tắt" (kể cả chế độ thử, vì tính năng khác có thể đang gửi) và luôn trả lời thành tiếng.
 - "Tiếp tục gửi" ("Resume sending"): xin ban quản lý duyệt (#A), duyệt xong thì bot gửi lại và các tin đang giữ đi tiếp. Khi bot không dừng gửi, bot nói vậy và không xin duyệt. Khi Phòng điều khiển ở chế độ thử, bot không xin duyệt được nên hướng dẫn chuyển sang "Tự động" trên Bảng điều khiển rồi gõ lại.
 - "Hướng dẫn", "Giúp", "Help", hoặc "hướng dẫn <việc>" / "help <task>" (từ 19/12/2026): hướng dẫn dựng từ danh sách thao tác (lõi `guide.ts`), chỉ gồm việc người hỏi làm được ở chỗ đó; mọi nhân viên hỏi được. Hỏi tự nhiên ("Vinh ơi em làm được gì?", "làm sao để gửi thông báo cho cả lớp?") thì AI chọn lệnh này kèm chủ đề. Nơi ra lệnh và cách cư xử theo bảng quyền: [cách Vinh cư xử](../design/2026-12-19-vinh-conduct.md).
@@ -71,7 +74,6 @@ Mẫu nằm trong `packs/linglot/templates/control-room/vi/`. Ví dụ (tên l�
   Nội dung:
   Mai cả lớp nghỉ học.
 
-  Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm, nên dù được duyệt tin này cũng chưa được gửi đi.
   Trả lời "ok" kèm mã dưới đây để gửi, hoặc "không" để hủy.
   #A1
   ```
@@ -101,13 +103,13 @@ Giờ trong các tin của phòng điều khiển lấy từ cài đặt của m
 
 **Gửi thông báo.** Bot tìm nhóm chính của các lớp, rồi gửi vào nhóm điều hành bản xem trước (danh sách nhóm, nội dung, mã #A). Ban quản lý trả lời "ok" kèm mã (hoặc 👍) thì bot mới gửi; "không" thì hủy. Trong nhóm phải ghi mã ("#A1 ok"), trả lời trích dẫn bản xem trước, hoặc thả 👍 vào bản xem trước; chữ "ok" trống không chỉ được hiểu trong tin nhắn riêng khi đang có đúng một việc chờ duyệt. Chỉ các chữ "ok", "oke", "okay", "đồng ý", "duyệt", "chuẩn", 👍 là duyệt; "ok, nhưng đổi..." không phải là duyệt. Nội dung không đổi được sau khi đã xem trước: muốn đổi thì gõ lệnh mới. Mỗi nhóm cách nhau một khoảng ngẫu nhiên (cài đặt chung của hàng đợi, hiện 15 đến 40 giây). Bot báo tiến độ khi xong nửa chừng và khi xong hẳn (tối đa hai tin). Gửi hơn 5 nhóm thì lần duyệt này chính là sự xác nhận của ban quản lý. Nếu không kịp gửi xong trước 21:30, bản xem trước có ghi chú.
 
-**Giai đoạn thử.** Cài đặt `broadcastTargets` mặc định là `test-only`: bản xem trước vẫn hiện đủ các nhóm, nhưng khi duyệt, bot trả lời "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi." và không gửi gì ngoài nhóm thử nghiệm. Chỉ đổi sang `main-groups` khi cô Hà đồng ý gửi vào nhóm chính.
+**Nơi gửi.** Cài đặt `broadcastTargets` mặc định là `main-groups`. Đặt thành `test-only` thì bản xem trước vẫn hiện đủ các nhóm, nhưng khi duyệt, bot trả lời "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm. Tin này chưa được gửi đi." và không gửi gì ngoài nhóm thử nghiệm.
 
 **Kịp giờ.** Bản xem trước ghi chú nếu không kịp gửi xong trước 23:30. Lúc duyệt bot tính lại: nếu lúc đó không kịp nhưng sáng mai kịp, tin được giữ và bắt đầu gửi lúc 06:00, bot báo trong nhóm. Trước khi gửi bot kiểm tra lại: tính năng phải đang ở `confirm` hoặc `auto` (ở `shadow` tin bị bỏ, chỉ còn bản nháp), cài đặt vẫn cho phép các nhóm đó, người yêu cầu và người duyệt vẫn còn quyền BQL/admin. Không qua được một bước thì tin bị bỏ và bot nói lý do trong nhóm (không thử lại). Tin giữ quá 3 giờ sau giờ hẹn thì hết hạn và bị bỏ; nếu tính năng đang `off` thì tin nằm yên cho tới lúc hết hạn. Thử gửi lỗi 10 lần thì bỏ và báo cảnh báo. Sau khi khôi phục từ bản sao lưu, tin giữ nào đã tới giờ trước lúc khôi phục bị bỏ (có thể đã gửi rồi), bot nói trong nhóm và tính vào bản tóm tắt khôi phục; tin chưa tới giờ vẫn được giữ.
 
 ## Chế độ
 
-Bắt đầu ở `auto` ("tự động", `managementOnly`): tính năng chỉ viết vào nhóm điều hành, nhóm thử nghiệm, tin nhắn riêng với ban quản lý và (chỉ khi được duyệt #A, sau giai đoạn thử) các nhóm chính, nên bản nháp không bảo vệ ai mà chỉ làm bot như không trả lời. Gửi thông báo vẫn cần duyệt #A, giai đoạn thử vẫn chỉ gửi vào nhóm thử nghiệm, giờ im lặng vẫn áp dụng. Nếu chuyển xuống shadow ("nháp") trên trang quản trị: mọi câu trả lời chỉ là bản nháp, bot chưa nói gì và chưa xin duyệt gì; việc cấp vai trò BQL lần đầu và quản trị viên từ tệp cấu hình vẫn được làm. Ở chế độ `confirm`, "Trạng thái", "Đã gửi gì", "Hướng dẫn" vẫn trả lời ngay; gửi thông báo chỉ cần đúng một lần duyệt (bản xem trước). Bước gửi thật luôn cần ban quản lý duyệt, kể cả ở `auto`.
+Bắt đầu ở `auto` ("tự động", `managementOnly`): tính năng chỉ viết vào nhóm điều hành, nhóm thử nghiệm, tin nhắn riêng với ban quản lý và (chỉ khi được duyệt #A) các nhóm chính, nên bản nháp không bảo vệ ai mà chỉ làm bot như không trả lời. Gửi thông báo vẫn cần duyệt #A, giờ im lặng vẫn áp dụng. Nếu chuyển xuống shadow ("nháp") trên trang quản trị: mọi câu trả lời chỉ là bản nháp, bot chưa nói gì và chưa xin duyệt gì; việc cấp vai trò BQL lần đầu và quản trị viên từ tệp cấu hình vẫn được làm. Ở chế độ `confirm`, "Trạng thái", "Đã gửi gì", "Hướng dẫn" vẫn trả lời ngay; gửi thông báo chỉ cần đúng một lần duyệt (bản xem trước). Bước gửi thật luôn cần ban quản lý duyệt, kể cả ở `auto`.
 
 ## Có thể sai ở đâu
 
@@ -119,11 +121,11 @@ Chưa chọn nhóm điều hành hoặc nhóm thử nghiệm: bot không gửi t
 
 ## Cài đặt
 
-Phạm vi `control-room`: `digestAt` 07:30, `broadcastTargets` `test-only`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`. Trên một máy, sửa ở Bảng điều khiển, mục Cài đặt, phần “Sửa cài đặt” (dòng gập “Phòng điều khiển”: giờ gửi tin sửa được; nơi gửi thông báo chỉ xem, Tri đổi).
+Phạm vi `control-room`: `digestAt` 07:30, `broadcastTargets` `main-groups`. Mặc định nằm trong `packs/linglot/config/defaults.yaml`. Trên một máy, sửa ở Bảng điều khiển, mục Cài đặt, phần “Sửa cài đặt” (dòng gập “Phòng điều khiển”: giờ gửi tin sửa được; nơi gửi thông báo chỉ xem, Tri đổi).
 
 ## Tin vào nhóm chính phải được duyệt (BS-1 §4)
 
-Ba tin Vinh tự gửi vào nhóm chính: nhắc lịch học trước 30 phút, bảng thứ Sáu, bảng thứ Hai (đã duyệt). Mọi tin khác, từ tính năng nào cũng vậy, được giữ lại và đưa vào nhóm điều hành (thao tác `operations.post`): nêu nhóm nhận và **nguyên văn** tin. Cô Hà hoặc cô Hiền trả lời:
+Ba tin Vinh tự gửi vào nhóm chính: nhắc lịch học trước 30 phút, bảng thứ Sáu, bảng thứ Hai. Mọi tin khác, từ tính năng nào cũng vậy, được giữ lại và đưa vào nhóm điều hành (thao tác `operations.post`): nêu nhóm nhận và **nguyên văn** tin. Cô Hà hoặc cô Hiền trả lời:
 
 - "duyệt": gửi đúng tin đó, một lần. Trong nhóm, một chữ "duyệt" hay "không" là đủ khi chỉ có một yêu cầu đang chờ; có từ hai yêu cầu thì ghi mã hoặc trích tin. "ok" một mình không tính.
 - "sửa: …": tin mới (hoặc "sửa: đổi X thành Y", "sửa: bỏ X"); Vinh đưa bản mới lên để duyệt lại.
@@ -131,4 +133,4 @@ Ba tin Vinh tự gửi vào nhóm chính: nhắc lịch học trước 30 phút,
 
 Không ai trả lời trong 24 giờ: không gửi. Hai người trả lời khác nhau thì theo chủ trung tâm (đánh dấu ở Bảng điều khiển, "Người và vai trò"): tin còn chờ thì dừng lại, tin đã đi thì Vinh nói là không rút lại được.
 
-English: three posts go to a class's main group without asking (the 30-minute lesson reminder, the Friday table, the approved Monday table). Any other one is held and put to the control group with the receiving group and the exact text; "duyệt", "sửa: …" (a new draft to approve) or "không". The owner's answer wins while the message still waits.
+English: three posts go to a class's main group without asking (the 30-minute lesson reminder, the Friday table, the Monday table). Any other one is held and put to the control group with the receiving group and the exact text; "duyệt", "sửa: …" (a new draft to approve) or "không". The owner's answer wins while the message still waits.

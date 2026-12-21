@@ -1,6 +1,7 @@
 import type { ChannelStatus, IncomingEvent, Observer } from "@linglot/core";
 import { onUnknownWriter } from "./groups.js";
-import { answerPending, classifyOne, modeOf, refreshMembers, storeOf, syncGroups, type Ctx } from "./engine.js";
+import { changeMembers, classifyOne, keepMembers, recheckDoubtful } from "./classify.js";
+import { answerPending, modeOf, refreshMembers, storeOf, syncGroups, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
 export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", syncOnConnect: "sync-on-connect" } as const;
@@ -48,8 +49,22 @@ export const registryObservers: Observer[] = [
       const group = ctx.directory.group(e.threadId);
       if (!group) return;
       if (type === "renamed" || type === "created") {
+        if (type === "created" && e.groupEvent?.memberIds !== undefined) changeMembers(ctx, e.threadId, e.groupEvent.memberIds, true);
         classifyOne(ctx, group);
+        if (type === "created" && ctx.directory.group(e.threadId)?.confirmed === false && !["unknown", "control", "test"].includes(ctx.directory.group(e.threadId)?.kind ?? "")) {
+          // A new class group is ready at once when a teacher is in it: this one group's members are read, nothing else.
+          try {
+            keepMembers(ctx, e.threadId, (await ctx.pack.channel.groupMembers(e.threadId)).filter((m) => !m.isSelf).map((m) => m.id));
+          } catch (err) {
+            ctx.log.info({ err: err instanceof Error ? err.message : String(err) }, "members of a new group not readable yet");
+          }
+        }
+        recheckDoubtful(ctx);
         return;
+      }
+      if (e.groupEvent?.memberIds !== undefined) {
+        changeMembers(ctx, e.threadId, e.groupEvent.memberIds, type === "member_joined");
+        if (!group.confirmed) classifyOne(ctx, group);
       }
       // member_joined / member_left: roles in private groups follow who is there now
       if (group.kind === "private") {

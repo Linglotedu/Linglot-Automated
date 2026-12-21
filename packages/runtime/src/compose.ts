@@ -4,12 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
-  EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter,
+  EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter, classOpen, startReach, startState,
   openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, RuleIntentResolver, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
-  type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type OutgoingMessage, type PackDef, type Platform, type SentRef, vnDate, vnParts
+  type HealthPhase, type LoadReport, type UpdateSettings, UPDATES_SCOPE, type SignInState, type MachineConfig, type MaintenanceSettings, type Mode, type OutgoingMessage, type PackDef, type Platform, type SentRef, vnDate, vnParts
 } from "@linglot/core";
 import { AI_PROMPTS_DIR, aiMigrations, createAiGateway, registerAiSettings } from "@linglot/ai";
 import { KNOWN_SECRET_NAMES, type Host } from "@linglot/host";
@@ -427,8 +427,24 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const modes = new ModeRegistry(db, { clock, directory });
     // The platform's own replies (command results, approval questions) are not features: they always send.
     // A feature's own sends follow its mode.
+    const inside = new Set(o.pack.features.filter((f) => f.managementOnly === true).map((f) => f.id));
+    const familyFeature = o.pack.conversation?.familyFeature;
+    /**
+     * The mode of one message. His own words in a family's group follow the feature that answers families, so nothing is said
+     * there before he is started; and while he was started for some classes only, what a feature sends to the others is a draft.
+     * What a person approved, or typed on the dashboard, always goes.
+     */
+    const sendMode = (f: string, m: { threadId: string; threadKind: string }, cleared?: string): Mode => {
+      const group = m.threadKind === "group" ? directory.group(m.threadId) : null;
+      const family = group?.kind === "private" || group?.kind === "one_to_one";
+      const own = CORE_SENDERS.has(f);
+      const mode = !own ? modes.get(f) : family && f === "core-pipeline" && familyFeature !== undefined && features.loaded.includes(familyFeature) ? modes.get(familyFeature) : "auto";
+      if (own || inside.has(f) || cleared?.startsWith("ask:") || cleared?.startsWith("broadcast:") || (mode !== "auto" && mode !== "confirm")) return mode;
+      return classOpen(settings, group?.classId) ? mode : "shadow";
+    };
+    const speaksTo = (threadId: string): boolean => ["auto", "confirm"].includes(sendMode(familyFeature ?? "core-pipeline", { threadId, threadKind: "group" }));
     const outbox = new Outbox(db, {
-      clock, settings, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)),
+      clock, settings, modeOf: sendMode,
       // The language of a message follows who reads the thread, derived the way the dispatcher derives it.
       audienceOf: (threadId, threadKind) => audienceOf(threadId, threadKind, { directory, pinned, staffRoles: () => settings.effective<OutboxSettings>("outbox").staffRoles }),
       refusalOf: (m, cleared) => refusalOf(m, cleared, { directory, pinned }),
@@ -438,13 +454,13 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
         const why = REFUSAL_TEXT[refused];
         // One alert per reason (the alerts merge repeats by key): the groups are in the outbox with their reason.
         void events.emit("alert.raised", {
-          // A family not told yet is the ordinary state before the owner's call, not a fault.
+          // A family somebody switched off is what they asked for, not a fault.
           level: refused === "family-off" ? "info" : "warn",
           key: `send-refused:${refused}`,
           titleVi: "Có tin Vinh không được gửi vào nhóm",
-          detailVi: `Nhóm “${name}”: ${why.vi}. Tin đó không gửi. Nhắn trong nhóm điều hành (ví dụ “thêm nhóm lớp B1.9”, “đã trao đổi với nhà Minh lớp B1.9”).`,
+          detailVi: `Nhóm “${name}”: ${why.vi}. Tin đó không gửi. Nhắn trong nhóm điều hành để đổi, ví dụ “nhóm … là nhóm chính lớp B1.9”, “nhắn lại nhà Minh lớp B1.9”.`,
           titleEn: "A message was not allowed into a group",
-          detailEn: `Group “${name}”: ${why.en}. The message was not sent. Type in the control group (for example “add the groups of B1.9”, “the family of Minh in B1.9 has been told”).`,
+          detailEn: `Group “${name}”: ${why.en}. The message was not sent. Type in the control group to change it, for example “the group … is the main group of B1.9”, “write to the family of Minh in B1.9 again”.`,
         });
       },
     });
@@ -595,14 +611,20 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const capabilities = (c: { state: boolean }): string => {
       const loaded = new Set(features.loaded);
       const box = settings.effective<OutboxSettings>("outbox");
-      const told = directory.activeGroups().filter((g) => directory.voiceOn(g.zaloId)).length;
+      const start = startState({ modes, settings });
+      const reach = startReach(directory, start.classes);
+      const where = start.classes.length > 0 ? ` (chỉ lớp ${start.classes.join(", ")})` : "";
+      const off = directory.activeGroups().filter((g) => (g.kind === "private" || g.kind === "one_to_one") && g.confirmed && !directory.voiceOn(g.zaloId)).length;
       return capabilitySheet({
         features: o.pack.features.filter((f) => loaded.has(f.id)).map((f) => ({ title: f.title.vi, ...(f.description ? { description: f.description.vi } : {}), mode: modes.get(f.id) })),
         ...(c.state ? { state: [
           ...(box.paused ? ["Đang DỪNG GỬI theo lệnh của quản lý: em chỉ nhắn được trong nhóm điều hành và tin riêng với nhân viên."] : []),
           ...(machine.testMode ? ["Đang chạy thử: em chỉ gửi được vào nhóm thử nghiệm."] : []),
-          told > 0 ? `Em nhắn được trong ${told} nhóm riêng mà quản lý báo đã trao đổi với gia đình; các nhóm riêng khác em im lặng.` : "CHƯA nhà nào được báo về em: trong mọi nhóm riêng em im lặng, đến khi quản lý nhắn “đã trao đổi với nhà … lớp …”.",
-          "Nhóm chính của lớp: em chỉ tự nhắc lịch học trước 30 phút và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác phải được quản lý duyệt trong nhóm điều hành. Nhóm GV LINGLOT ONLINE: em chỉ đọc.",
+          start.running.length > 0
+            ? `Em ĐÃ được cho bắt đầu làm thật${where}: ${reach.main} nhóm chính, ${reach.teachers} nhóm giáo viên, ${reach.families} nhóm riêng.${start.drafting.length > 0 ? " Vài việc vẫn mới soạn nháp." : ""}`
+            : `Em CHƯA được cho bắt đầu: việc tự nhắn cho lớp, thầy cô và gia đình mới soạn nháp. Quản lý nhắn “Vinh bắt đầu đi” (hoặc “bắt đầu với lớp … trước”) là em làm thật; ngoài câu đó không cần duyệt hay báo từng nhà, từng nhóm.`,
+          ...(off > 0 ? [`${off} nhóm riêng em không nhắn vì quản lý bảo ngừng; “nhắn lại nhà … lớp …” là em nhắn lại.`] : []),
+          "Nhóm chính của lớp: em tự nhắc lịch học trước 30 phút và đăng bảng thống kê thứ Sáu, thứ Hai; tin khác thì người nhờ gửi duyệt một lần. Nhóm GV LINGLOT ONLINE: em chỉ đọc.",
           ...packState(),
         ] } : {}),
       });
@@ -612,9 +634,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       describe: { action: (id) => commands.info(id), intent: (id) => intents.info(id) },
       ...(o.pack.conversation?.pages ? { pages: o.pack.conversation.pages } : {}),
       ...(o.pack.conversation?.notebook ? { notebook: o.pack.conversation.notebook(plugins.packServices()) } : {}),
-      capabilities, media: platform.media, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)),
+      capabilities, media: platform.media, modeOf: (f) => (CORE_SENDERS.has(f) ? "auto" : modes.get(f)), speaksTo,
       // A dry run reaches no Zalo, so it shows no typing either (its channel has no `typing`).
-      typing: new TypingIndicator({ channel, allowed: (t, k) => dispatcher.typingAllowed(t, k), clock, log: logger }),
+      typing: new TypingIndicator({ channel, allowed: (t, k) => dispatcher.typingAllowed(t, k) && sendMode("core-pipeline", { threadId: t, threadKind: k }) !== "shadow", clock, log: logger }),
       speakable: (t, k) => dispatcher.speakable(t, k),
       meId: () => o.channel.status().account?.id,
       // The templates live in the bundle's assets (not beside the code, which is one file in a release).

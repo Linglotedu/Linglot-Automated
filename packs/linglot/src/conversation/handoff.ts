@@ -123,7 +123,7 @@ export function classHours(ctx: HandoffCtx, classId: string): WorkingHours {
 
 // --- places ----------------------------------------------------------------------------------------------------------------
 
-/** True when an answer may go into the thread: a family's group once the family was told, a class's confirmed main group (with an approval). */
+/** True when an answer may go into the thread: a family's group that is not switched off, a class's confirmed main group (with an approval). */
 export function voicedIn(ctx: HandoffCtx, threadId: string): boolean {
   const g = ctx.directory.group(threadId);
   if (!g?.active) return false;

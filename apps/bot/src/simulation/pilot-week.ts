@@ -17,7 +17,8 @@ import { CLASS, CONTROL, COORDINATOR, MAIN, MEMBERS, OWNER, STAFF_GROUP, STUDENT
 
 /*
  * One pilot week on cô Hà's rules: the whole bot, one invented class, Monday 21 to Sunday 27 December 2026, on a fake channel
- * and a fake clock that steps five minutes at a time. Every task checks its own part (`pilot/<task>.ts`).
+ * and a fake clock that steps five minutes at a time. Every feature stands as after an install; T1 starts them all with "Vinh bắt đầu
+ * đi". Every task checks its own part (`pilot/<task>.ts`).
  */
 
 const MONDAY = vnDate(2026, 12, 21);
@@ -47,7 +48,6 @@ export async function runPilotWeek(o: { assetsRoot?: string; parts?: PilotPart[]
   const tb = await createTestBot({
     pack: createLinglotPack({ roster: new PilotRoster(), sheets: fileSheets(file) }),
     start: MONDAY,
-    modes: Object.assign({}, ...parts.map((p) => p.modes)) as PilotPart["modes"],
     machine: { controlGroupId: CONTROL, admins: [] },
     settings: { "group-registry.sheets": [{ classId: CLASS, sheetId: "sheet-b1-9" }], ...(Object.assign({}, ...parts.map((p) => p.settings ?? {})) as Record<string, unknown>) },
     heartbeatMs: 15 * 60_000,

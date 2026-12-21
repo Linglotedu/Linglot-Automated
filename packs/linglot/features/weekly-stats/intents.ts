@@ -19,7 +19,7 @@ export const weeklyStatsIntents: RuleIntent[] = [
       new RegExp(String.raw`^\s*(?:correct|change|set)\s+(?<student>.+?)'s\s+${KIND}(?:\s+score)?\s+in\s+(?:class\s+)?${CLASS}\s+to\s+(?<value>.+?)[\s.!]*$`),
     ],
     args: (m, original) => ({ classId: cls(m), kind: kindOf(m.groups?.kind ?? ""), student: cutNamed(m, original, "student"), value: cutNamed(m, original, "value"), nonce: randomUUID() }),
-    label: { vi: "Sửa bảng thống kê đang chờ duyệt", en: "Correct the stats waiting for approval" },
+    label: { vi: "Sửa bảng thống kê sắp đăng", en: "Correct the stats about to be posted" },
     example: { vi: "sửa <bài> của <tên> lớp <lớp> thành <điểm hoặc mức>", en: "change <name>'s <homework> in <class> to <score or level>" },
     triggers: ["sua thong ke", "correct stats"],
     command: (a) => {

@@ -22,7 +22,7 @@ export const DAY_MS = 86_400_000;
 /** A first message this much later than its time (the bot was off) waits for the morning when it is night; one on time goes out. */
 const LATE_FIRST_MS = 30 * MIN;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 
 /** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */
 const ledgers = new WeakMap<FeatureDb, StepLedger>();

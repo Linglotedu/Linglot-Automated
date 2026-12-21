@@ -10,9 +10,9 @@ import { weeklyStatsMigrations } from "./migrations.js";
 import { looksLikeStats } from "./observers.js";
 
 /**
- * The weekly stats (BS-1 §6, §9, §10, §14): Monday 09:00 the table, one yes from either group, 11:00 the post with its comment
+ * The weekly stats (BS-1 §6, §9, §10, §14): Monday 09:00 the table is shown in both groups, 11:00 the post with its comment
  * and the private notes; unmarked work asked for at 09:00 and every hour from 11:00 until a table is seen in the main group;
- * nothing critical about a child in the main group; nobody approved: no post, a reminder, the operations group told.
+ * nothing critical about a child in the main group; a “không” holds the table back, and the operations group is told.
  */
 
 const FEATURE = "weekly-stats";
@@ -122,7 +122,7 @@ const store = (t: TestBot): ScoreStore => {
 };
 
 describe("weekly-stats: a complete table", () => {
-  it("09:00 the picture and the words in both groups; one yes; 11:00 the post, then the private notes; the file", async () => {
+  it("09:00 the picture and the words in both groups; 11:00 the post with nobody asked, then the private notes; the file", async () => {
     const { t, fake, posted } = await start();
     await until(t, 28, 9, 2);
     expect(table(t)).toEqual([["Lê An", "9,5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", "Chưa nộp"], ["Đỗ Đức Minh", "6", "Không đạt", "Đã nộp"]]);
@@ -132,14 +132,10 @@ describe("weekly-stats: a complete table", () => {
       const ask = own.find((m) => (m.images?.length ?? 0) === 0);
       expect(own).toHaveLength(2);
       expect(existsSync(picture?.images?.[0] ?? "")).toBe(true);
-      expect(ask?.text).toContain("Một người trả lời “duyệt” là được, 11:00 em đăng lên nhóm chính");
+      expect(ask?.text).toContain("11:00 em đăng lên nhóm chính kèm lời này");
     }
     expect(sent(t, MG)).toEqual([]);
 
-    await t.say(TEACHERS, GV, "duyệt");
-    await quiet(t);
-    expect(round(t)).toEqual({ round: 1, status: "approved", approved_by: GV });
-    expect(texts(t, TEACHERS).at(-1)).toContain("11:00 em đăng thống kê lớp B2.2");
     await until(t, 28, 10, 58);
     expect(sent(t, MG)).toEqual([]);
     await t.restart();
@@ -155,44 +151,29 @@ describe("weekly-stats: a complete table", () => {
     expect(t.bot.services.db.prepare("SELECT sent_at IS NOT NULL AS sent FROM f_weekly_stats_rounds").get()).toEqual({ sent: 1 });
     expect(texts(t, PG_HA)).toEqual([expect.stringMatching(/^Hà ơi, tuần vừa rồi em làm TAK12 rất tốt, \S+ khen em\. Em còn thiếu vở ghi, tuần này em cố gắng nộp đủ giúp \S+ nhé\.$/u)]);
     expect(sent(t, PG_AN)).toEqual([]);
-    // The week in Vinh's own tab, numbered on from the teachers'; their tab untouched.
+    // The week in Vinh's own tab, numbered on from the teachers'; in their tab it is added below, what they wrote untouched.
     expect(fake.sheets[SHEET]?.VINH?.slice(0, 4)).toEqual([["Họ và tên", "Tuần 16 (21/12 - 27/12/2026)"], ["", "Workbook", "TAK12", "Vở ghi"], ["Lê An", "9.5", "Rất tốt", "Đã nộp"], ["Trần Thu Hà", "8", "Rất tốt", "Chưa nộp"]]);
-    expect(fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"]).toHaveLength(3);
+    const theirs = fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"] ?? [];
+    expect(theirs.slice(0, 3)).toEqual([["Họ Tên", "Tuần 15 (14/12 - 20/12)"], ["", "Workbook", "K12"], ["Lê An", "9", "Tốt"]]);
+    expect(theirs.slice(3).filter((r) => r.includes("Lê An"))).toHaveLength(1);
 
     await until(t, 28, 13, 0);
     expect([sent(t, MG).length, sent(t, PG_HA).length, texts(t, TEACHERS).filter((x) => x.includes("ơi,")).length]).toEqual([1, 1, 0]);
   }, 240_000);
 
-  it("a yes from the operations group is enough, also after 11:00: posted at once, until 22:00", async () => {
-    const { t } = await start();
-    await until(t, 28, 11, 2);
-    expect(sent(t, MG)).toEqual([]);
-    expect(texts(t, TEACHERS).filter((x) => x.includes("chưa ai duyệt"))).toHaveLength(1);
-    expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: bảng làm xong rồi mà chưa ai duyệt"))).toHaveLength(1);
-    await until(t, 28, 14, 0);
-    await t.say(CONTROL, BQL, "duyệt");
-    await quiet(t);
-    expect(sent(t, MG)).toHaveLength(1);
-    expect(round(t)).toEqual({ round: 1, status: "posted", approved_by: BQL });
-    // A second yes changes nothing, and nobody is reminded of it any more.
-    await t.say(TEACHERS, GV, "duyệt");
-    await until(t, 28, 20, 0);
-    expect(sent(t, MG)).toHaveLength(1);
-    expect(texts(t, TEACHERS).filter((x) => /nhắc lại/u.test(x))).toEqual([]);
-  }, 240_000);
-
-  it("nobody approves: nothing is posted, and a yes after 22:00 does not post it either", async () => {
+  it("somebody says “không”: it is not posted, the operations group hears why, and a corrected one goes out", async () => {
     const { t, posted } = await start();
     await until(t, 28, 9, 2);
-    const { code } = t.bot.services.db.prepare("SELECT code FROM asks").get() as { code: string };
+    await t.say(TEACHERS, GV, "không");
+    await until(t, 28, 11, 2);
+    expect(sent(t, MG)).toEqual([]);
+    expect(texts(t, CONTROL).filter((x) => x.includes("B2.2: có người bảo chưa đăng bảng này"))).toHaveLength(1);
     await until(t, 28, 22, 1);
     expect(round(t)).toMatchObject({ status: "skipped" });
-    await t.say(TEACHERS, GV, `${code} duyệt`);
-    await quiet(t);
     expect([sent(t, MG).length, sent(t, PG_HA).length, posted.length]).toEqual([0, 0, 0]);
   }, 240_000);
 
-  it("“sửa …” in the teacher group makes a new version under the same question; the yes is for that one", async () => {
+  it("“sửa …” in the teacher group makes a new version, and that one is posted", async () => {
     const { t, minh } = await start();
     await until(t, 28, 9, 2);
     await t.say(TEACHERS, GV, "sửa Workbook của Minh thành 7,5");
@@ -204,15 +185,14 @@ describe("weekly-stats: a complete table", () => {
     await t.say(TEACHERS, GV, "sửa: bỏ khen An");
     await quiet(t);
     expect(texts(t, CONTROL).at(-1)).toContain("không khen riêng Lê An");
-    await t.say(TEACHERS, GV, "duyệt");
     await until(t, 28, 11, 2);
     expect(sent(t, MG)).toHaveLength(1);
     expect(texts(t, MG)[0]).not.toContain("Lê An");
     expect(table(t)[2]).toEqual(["Đỗ Đức Minh", "7,5", "Không đạt", "Đã nộp"]);
-    expect(store(t).forWeek(CLASS, WEEK).find((s) => s.studentId === minh && s.kind === "workbook")).toMatchObject({ value: 7.5, source: "gv", reviewedBy: GV });
+    expect(store(t).forWeek(CLASS, WEEK).find((s) => s.studentId === minh && s.kind === "workbook")).toMatchObject({ value: 7.5, source: "gv" });
   }, 240_000);
 
-  it("a correction after the yes takes the yes back; one it cannot read is asked about; a stranger's changes nothing", async () => {
+  it("a correction after a yes is what goes out; one it cannot read is asked about; a stranger's changes nothing", async () => {
     const { t } = await start();
     await until(t, 28, 9, 2);
     await t.say(TEACHERS, GV, "duyệt");
@@ -224,9 +204,7 @@ describe("weekly-stats: a complete table", () => {
     expect(texts(t, TEACHERS).at(-1)).toContain("Em chưa hiểu cần sửa gì");
     await t.say(TEACHERS, GV, "sửa TAK12 của An thành Tốt");
     await until(t, 28, 11, 2);
-    expect(sent(t, MG)).toEqual([]);
-    await t.say(TEACHERS, GV, "duyệt");
-    await quiet(t);
+    expect(sent(t, MG)).toHaveLength(1);
     expect(texts(t, MG)[0]).toContain("Lê An (Workbook 9,5; TAK12 Tốt)");
   }, 240_000);
 
@@ -339,14 +317,14 @@ describe("weekly-stats: marks are missing", () => {
     expect(asks(b.t)).toHaveLength(1);
   }, 240_000);
 
-  it("the mark comes after 11:00, typed into the file: the hourly message stops and the table is put to the approvers", async () => {
+  it("the mark comes after 11:00, typed into the file: the hourly message stops, the table is shown and posted half an hour later", async () => {
     const { t, fake } = await start({ marked: false });
     await until(t, 28, 11, 2);
     const people = fake.sheets[SHEET]?.["THỐNG KÊ BÀI TẬP"] as string[][];
     people.push([], ["Họ Tên", "Tuần 16 (21/12 - 27/12)"], ["", "Workbook"], ["Đỗ Đức Minh", "7/5"]);
     await until(t, 28, 11, 15);
     expect(table(t)[2]).toEqual(["Đỗ Đức Minh", "7,5", "Không đạt", "Đã nộp"]);
-    await t.say(TEACHERS, GV, "duyệt");
+    expect(sent(t, MG)).toEqual([]);
     await until(t, 28, 13, 0);
     expect(sent(t, MG)).toHaveLength(1);
     expect(asks(t)).toHaveLength(1);
@@ -365,14 +343,14 @@ describe("weekly-stats: marks are missing", () => {
     expect(texts(t, CONTROL).filter((x) => x.includes("chưa đăng được"))).toHaveLength(1);
   }, 240_000);
 
-  it("with no teacher group the main teacher is asked alone, and the code they are given works there", async () => {
+  it("with no teacher group the main teacher is shown it alone, and the code they are given works there", async () => {
     const { t } = await start({ teachers: false });
     await until(t, 28, 9, 2);
-    const how = texts(t, GV).find((x) => x.includes("duyệt”")) ?? "";
+    const how = texts(t, GV).find((x) => x.includes("không” nhé")) ?? "";
     expect(how).toMatch(/#A\d+/u);
-    await t.say(GV, GV, `${/#A\d+/u.exec(how)?.[0] ?? ""} duyệt`, { threadKind: "user" });
+    await t.say(GV, GV, `${/#A\d+/u.exec(how)?.[0] ?? ""} không`, { threadKind: "user" });
     await until(t, 28, 11, 2);
-    expect(sent(t, MG)).toHaveLength(1);
+    expect(sent(t, MG)).toEqual([]);
   }, 240_000);
 });
 

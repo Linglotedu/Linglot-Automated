@@ -21,8 +21,8 @@ export const classesTimetable = defineFeature({
   version: "1.0.0",
   title: { vi: "Lịch học các lớp", en: "Class timetables" },
   description: {
-    vi: "Giữ lịch học của từng lớp (giờ học, buổi nghỉ, đợt nghỉ, GV, TA, link phòng học) theo lệnh trong nhóm điều hành, chỉ đổi sau khi ban quản lý duyệt, và lập sẵn các buổi học 14 ngày tới.",
-    en: "Keeps each class's timetable (lesson times, cancelled lessons, breaks, GV, TA, lesson link) from commands in the control group, changes it only after the management approves, and lays out the sessions of the next 14 days.",
+    vi: "Giữ lịch học của từng lớp (giờ học, buổi nghỉ, đợt nghỉ, GV, TA, link phòng học) theo lời ban quản lý (giáo viên của lớp thì hủy hay dời được từng buổi), đổi là có hiệu lực ngay và tự sửa tab KẾ HOẠCH cho khớp, và lập sẵn các buổi học 14 ngày tới.",
+    en: "Keeps each class's timetable (lesson times, cancelled lessons, breaks, GV, TA, lesson link) as the management says (the class's teacher may call off or move a single lesson); a change counts at once and the KẾ HOẠCH tab is corrected to match. Lays out the sessions of the next 14 days.",
   },
   source: ["Điều 10.1", "Điều 8"],
   defaultMode: "shadow",
@@ -32,7 +32,7 @@ export const classesTimetable = defineFeature({
     fields: {
       generateAt: { labelVi: "Giờ lập lịch các buổi học mỗi đêm", labelEn: "Time the coming sessions are laid out each night", edit: "page" },
       ownTab: { labelVi: "Tên tab riêng của Vinh trong file theo dõi của lớp", labelEn: "Name of Vinh's own tab in a class's file", edit: "page" },
-      writePeopleTabs: { labelVi: "Cho Vinh ghi vào các tab của giáo viên trong file lớp (thống kê, KẾ HOẠCH)", labelEn: "Let Vinh write in the teachers' tabs of the class's file (statistics, KẾ HOẠCH)", edit: "confirm" },
+      writePeopleTabs: { labelVi: "Cho Vinh ghi vào các tab của giáo viên trong file lớp (thống kê, KẾ HOẠCH); không đè lên ô người ta đã gõ", labelEn: "Let Vinh write in the teachers' tabs of the class's file (statistics, KẾ HOẠCH)", edit: "confirm" },
     },
   },
   actions: timetableActions,

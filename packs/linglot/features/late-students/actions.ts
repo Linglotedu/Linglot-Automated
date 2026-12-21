@@ -14,15 +14,15 @@ const notifyArgs = z.object({
 type NotifyArgs = z.infer<typeof notifyArgs>;
 
 const NOT_SENT: Bi = {
-  vi: "Không nhắn học sinh nữa: buổi học đã kết thúc, nhóm riêng chưa bật, hoặc không còn đúng một nhóm riêng của em.",
-  en: "The student is not written to: the lesson is over, the private group is not switched on, or the student no longer has exactly one private group.",
+  vi: "Không nhắn học sinh nữa: buổi học đã kết thúc, nhóm riêng đã tắt hoặc chưa rõ, hoặc không còn đúng một nhóm riêng của em.",
+  en: "The student is not written to: the lesson is over, the private group is switched off or unclear, or the student no longer has exactly one private group.",
 };
 const SENT: Bi = { vi: "Đã nhắn học sinh vào nhóm riêng.", en: "The student was written to in the private group." };
 
 /**
  * `late.notify`: the one message a late or absent child gets, in their private group, with today's room link. Started only by the
  * observer (permission `scheduler`). It checks again at the moment it runs, because in confirm mode an approval may come later:
- * the lesson still on, the family still switched on, the group still the one confirmed. The send is due before the lesson ends and
+ * the lesson still on, the family not switched off, the group still the one confirmed. The send is due before the lesson ends and
  * has a fixed key, so nothing goes out twice and a message stuck in the queue is dropped as late.
  */
 export function notifyRun(actx: ActionCtx, a: NotifyArgs): Promise<ActionResult> {

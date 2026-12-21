@@ -87,6 +87,9 @@ const MIN_WINDOW_MS = 3_600_000;
 /** Strict (M25): after the code and punctuation are removed, the whole reply must be one of these. Never fuzzy. */
 export const APPROVE_WORDS: ReadonlySet<string> = new Set(["ok", "oke", "okay", "yes", "approve", "dong y", "duyet", "chuan", "👍"]);
 export const REJECT_WORDS: ReadonlySet<string> = new Set(["khong", "no", "reject", "tu choi", "huy", "cancel"]);
+/** With its code named, saying to drop the request is a no too ("hủy yêu cầu #A1 đi"). */
+const DROP = /^(?:thoi )?(?:huy|bo|cancel|drop)(?: (?:yeu cau|request))?(?: (?:di|nay|do))*$/u;
+const isNo = (word: string): boolean => REJECT_WORDS.has(word) || DROP.test(word);
 /** Reactions that say yes when the right person puts them on his question. */
 const YES_REACTIONS: ReadonlySet<string> = new Set(["👍", "❤", "❤️"]);
 export const isYesReaction = (emoji: string | undefined): boolean => emoji !== undefined && YES_REACTIONS.has(emoji);
@@ -345,7 +348,7 @@ export class Asks implements AskPort {
       }
       const word = decisionWord(stripPoliteness(rest, this.names()));
       if (APPROVE_WORDS.has(word)) this.resolve(ask, { outcome: "approved" }, e);
-      else if (REJECT_WORDS.has(word)) this.resolve(ask, { outcome: "rejected" }, e);
+      else if (isNo(word)) this.resolve(ask, { outcome: "rejected" }, e);
       else {
         // Not a strict yes or no: the approval stays open and the text is kept as a note.
         const notes = [...(JSON.parse(ask.notes_json) as unknown[]), { at: this.d.clock.now().toISOString(), by: e.senderId, text: rest }];
@@ -364,7 +367,7 @@ export class Asks implements AskPort {
 
   private decision(text: string): "approved" | "rejected" | undefined {
     const word = decisionWord(stripPoliteness(text, this.names()));
-    return APPROVE_WORDS.has(word) ? "approved" : REJECT_WORDS.has(word) ? "rejected" : undefined;
+    return APPROVE_WORDS.has(word) ? "approved" : isNo(word) ? "rejected" : undefined;
   }
 
   // --- "sửa: …" -------------------------------------------------------------------------------------------------
@@ -474,10 +477,26 @@ export class Asks implements AskPort {
       .get(msgId) as Row | undefined;
   }
 
-  /** An approval or question is answered only in a thread it was sent to, or in a direct message to the bot. */
+  /** An approval or question is answered in a thread it was sent to, in a direct message to the bot, or by its code in the control or test group. */
   private answersHere(a: Row, e: IncomingEvent): boolean {
     if (e.threadKind === "user") return true;
-    return this.d.db.prepare("SELECT 1 FROM ask_targets WHERE ask_id = ? AND thread_id = ?").get(a.id, e.threadId) !== undefined;
+    if (this.d.db.prepare("SELECT 1 FROM ask_targets WHERE ask_id = ? AND thread_id = ?").get(a.id, e.threadId) !== undefined) return true;
+    const kind = this.d.directory.group?.(e.threadId)?.kind;
+    return kind === "control" || kind === "test";
+  }
+
+  /**
+   * Takes an open approval back without an answer: what it asked about is done another way, or somebody said to drop it.
+   * Nothing runs and nobody is told; the caller says what there is to say. False when it is no longer open.
+   */
+  withdraw(askId: string): boolean {
+    const ask = this.row(askId);
+    if (ask?.state !== "open") return false;
+    const now = this.d.clock.now().toISOString();
+    this.d.db.prepare("UPDATE asks SET state = 'rejected', answer_text = 'withdrawn', notified = 1, resolved_at = ? WHERE id = ? AND state = 'open'").run(now, askId);
+    this.cancelTimers(ask);
+    this.d.commands().releasePending(askId);
+    return true;
   }
 
   private isAllowed(a: Row, sender: string, threadId: string): boolean {

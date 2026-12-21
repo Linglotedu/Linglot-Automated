@@ -63,6 +63,16 @@ async function alertsLight(ctx: PageCtx, now: Date): Promise<Light> {
   return { id: "alerts", level: "off", title: LIGHTS.alertsUntested, detail: LIGHTS.alertsUntestedDetail, fix: LIGHTS.alertsUntestedFix, fixPath };
 }
 
+/** The Google key: not set, unreadable, refused by Google, or working, with the address a class file is shared with. */
+async function googleLight(ctx: PageCtx): Promise<Light> {
+  const fixPath = "/cai-dat#khoa";
+  const g = await ctx.deps.fileAccess?.().catch(() => undefined);
+  if (g?.state === "ok") return { id: "google", level: "ok", title: LIGHTS.googleOk, detail: LIGHTS.googleShare(g.email ?? "") };
+  if (g?.state === "failing") return { id: "google", level: "warn", title: LIGHTS.googleFailing, detail: LIGHTS.googleFailingDetail(g.email ?? "", g.detail ?? ""), fix: LIGHTS.googleFailingFix, fixPath };
+  if (g?.state === "unreadable") return { id: "google", level: "warn", title: LIGHTS.googleUnreadable, detail: LIGHTS.googleMissingDetail, fix: LIGHTS.googleMissingFix, fixPath };
+  return { id: "google", level: "warn", title: LIGHTS.googleMissing, detail: LIGHTS.googleMissingDetail, fix: LIGHTS.googleMissingFix, fixPath };
+}
+
 export function lastSendAt(db: Db): Date | undefined {
   const row = db.prepare("SELECT MAX(sent_at) AS at FROM outbox WHERE state = 'sent'").get() as { at: string | null };
   return row.at ? new Date(row.at) : undefined;
@@ -95,7 +105,7 @@ export async function statusLights(ctx: PageCtx): Promise<Light[]> {
 
   lights.push(await alertsLight(ctx, now));
 
-  lights.push({ id: "google", level: "off", title: LIGHTS.google, detail: LIGHTS.googleDetail });
+  lights.push(await googleLight(ctx));
 
   const q = s.queue;
   if (s.sendHold) {

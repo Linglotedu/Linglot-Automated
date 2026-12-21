@@ -203,7 +203,7 @@ describe("nudges: a teacher's requests", () => {
     const readBack = textsTo(t, GV).join("\n");
     expect(readBack).toContain("Nhắc riêng 1 bạn lớp B2.2 còn thiếu bài: Phạm Minh Hiền");
     expect(readBack).toContain("Trần Thu Hà (đang tạm dừng nhắc)");
-    expect(readBack).toContain("Đỗ Đức Minh (nhóm riêng chưa được xác nhận hoặc chưa bật)");
+    expect(readBack).toContain("Đỗ Đức Minh (nhóm riêng chưa rõ hoặc đã tắt)");
     await ok(t);
     await t.flush();
     expect(textsTo(t, MG)).toEqual([]);

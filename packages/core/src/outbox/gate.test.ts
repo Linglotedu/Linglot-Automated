@@ -31,23 +31,44 @@ beforeEach(() => {
 afterEach(() => fx.cleanup());
 
 describe("where the account may write", () => {
-  it("writes in a family's group only once that family was told, and not for another child later", () => {
+  it("writes in a family's group as soon as it is confirmed, by a person or by its name; one switched off stays off, whoever it is about later", () => {
     group("pg", "private", { subjectId: "st-minh" });
+    expect(outbox.enqueue(to("pg"), opts()).id).not.toBe("");
+    d.upsertGroup({ zaloId: "pg2", name: "B1.9. An", memberCount: 3 });
+    d.classifyGroup("pg2", { kind: "private", classId: "B1.9", subjectId: "st-an", confidence: 1, evidence: { source: "name", detail: "test", at: now } });
+    expect(outbox.enqueue(to("pg2"), opts()).id).not.toBe("");
+
+    d.setVoice("pg", false, "co-ha");
     expect(outbox.enqueue(to("pg"), opts())).toMatchObject({ dropped: true, refused: "family-off" });
     expect(outbox.enqueue(to("pg"), opts({ purpose: "reaction", reaction: { ref: { threadId: "pg", threadKind: "group", msgId: "m", senderId: "p", cliMsgId: "c" }, emoji: "👍" } as never }))).toMatchObject({ refused: "family-off" });
-    d.setVoice("pg", true, "co-ha");
-    expect(outbox.enqueue(to("pg"), opts()).id).not.toBe("");
-    // The group is given to another student: that family was not told.
     d.classifyGroup("pg", { kind: "private", classId: "B1.9", subjectId: "st-an", confidence: 1, evidence: { source: "person", detail: "moved", at: now } });
     expect(d.voiceOn("pg")).toBe(false);
     d.setVoice("pg", true, "co-ha");
-    d.setVoice("pg", false, "co-ha");
-    expect(outbox.enqueue(to("pg"), opts()).refused).toBe("family-off");
+    expect(d.voiceOn("pg")).toBe(true);
   });
 
-  it("cannot switch on a group no person confirmed", () => {
-    group("pg", "private", { confirmed: false, subjectId: "st-minh" });
-    expect(() => d.setVoice("pg", true, "co-ha")).toThrow(/not confirmed/);
+  it("an earlier “on” is no word for another child: a group nobody is sure of gets nothing", () => {
+    group("pg", "private", { subjectId: "st-minh" });
+    d.setVoice("pg", true, "co-ha");
+    d.upsertGroup({ zaloId: "pg3", name: "pg3", memberCount: 3 });
+    d.classifyGroup("pg3", { kind: "private", classId: "B1.9", subjectId: "st-minh", confidence: 1, evidence: { source: "name", detail: "test", at: now } });
+    d.setVoice("pg3", true, "co-ha");
+    d.classifyGroup("pg3", { kind: "private", classId: "B1.9", subjectId: "st-an", confidence: 0.5, evidence: { source: "rule", detail: "renamed", at: now } });
+    expect(d.voiceOn("pg3")).toBe(false);
+    expect(outbox.enqueue(to("pg3"), opts()).refused).toBe("not-confirmed");
+  });
+
+  it("never takes a group named for the teachers for a family's, whatever it was once stored as; a person's word stands", () => {
+    const store = (id: string, name: string, source: "name" | "rule" | "person"): void => {
+      d.upsertGroup({ zaloId: id, name, memberCount: 3 });
+      d.classifyGroup(id, { kind: "one_to_one", confidence: 1, evidence: { source, detail: "test", at: now } });
+    };
+    store("t1", "GV- MINH ANH 1-1", "name");
+    store("t2", "gv Minh Anh 1-1", "rule");
+    store("t3", "GV Minh Anh 1-1", "person");
+    store("c1", "IELTS- MINH ANH 1-1", "name");
+    expect(["t1", "t2", "t3", "c1"].map((id) => outbox.enqueue(to(id), opts()).refused)).toEqual(["not-confirmed", "not-confirmed", undefined, undefined]);
+    expect(d.unconfirmed().map((g) => g.zaloId)).toEqual(["t1", "t2"]);
   });
 
   it("puts a main-group post to the management unless it is cleared, and never writes in the centre-wide staff group", () => {

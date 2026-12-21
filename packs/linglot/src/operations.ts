@@ -1,4 +1,4 @@
-import type { AlertEvent, Bi, EnqueueOptions, OutgoingMessage, Platform } from "@linglot/core";
+import { classOpen, type AlertEvent, type Bi, type EnqueueOptions, type OutgoingMessage, type Platform } from "@linglot/core";
 
 /** A post waiting for the management: exactly what goes out, and where. */
 export type OperationsPost = {
@@ -41,7 +41,8 @@ export class Operations {
     const p = this.o.platform;
     const known = p.db.prepare("SELECT outbox_id, ask_id FROM p_linglot_operations WHERE key = ?").get(q.key) as { outbox_id: string | null; ask_id: string | null } | undefined;
     if (known) return { created: false, ...(known.outbox_id !== null ? { outboxId: known.outbox_id } : {}), ...(known.ask_id !== null ? { askId: known.ask_id } : {}) };
-    const mode = p.modes.get(q.feature);
+    const live = p.modes.get(q.feature);
+    const mode = live !== "off" && !classOpen(p.settings, q.classId) ? "shadow" : live;
     if (mode === "off") return { created: false };
     const control = p.pinned().controlGroupId;
     if (control === undefined) {
@@ -56,7 +57,7 @@ export class Operations {
       const text = q.send === undefined ? q.text : { vi: `${q.text.vi}\n\n${q.send.message.text ?? ""}`, en: `${q.text.en}\n\n${q.send.message.text ?? ""}` };
       const sent = p.outbox.enqueue(
         { threadId: control, threadKind: "group", text: text.vi, textEn: text.en },
-        { priority: 1, idempotencyKey: `operations:${q.key}`, feature: q.feature, correlationId: `operations:${q.key}` },
+        { priority: 1, idempotencyKey: `operations:${q.key}`, feature: q.feature, correlationId: `operations:${q.key}`, ...(mode === "shadow" ? { forceDraft: true } : {}) },
       );
       // A draft asked nobody: the question is put again once the feature really runs.
       if (mode !== "shadow" && !sent.dropped) this.remember(q, { outboxId: sent.id });

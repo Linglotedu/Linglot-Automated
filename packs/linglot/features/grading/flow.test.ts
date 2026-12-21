@@ -1,10 +1,10 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate } from "@linglot/core";
-import { AN, addKey, CLASS, GV, isRead, KEY_24, lastPicture, markingBot, MINH, passLevel, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
+import { AN, addKey, CLASS, GV, isRead, KEY_24, lastPicture, markingBot, MINH, read24, reads, sendPhoto, sentTo, TEACHERS, textsTo, until, WEEK, type Marking } from "../../test/fixtures/marking-bot.js";
 
 /**
  * A marked page goes to the teacher group 30 minutes after the last photo, answer or key, never to a private group; a family hears
- * the mark only after a teacher passed the page on; two hours without that bring one reminder; below the level gate it stays a draft.
+ * the mark only after a teacher passed the page on; two hours without that bring one reminder; before the start it is a draft.
  */
 
 let w: Marking | undefined;
@@ -275,24 +275,16 @@ describe("marked pages nobody passed on", () => {
 });
 
 describe("where nothing goes out", () => {
-  it("below the level gate the pages stay drafts for good: no message, no question, no mark", async () => {
-    w = await markingBot({ passed: false });
+  it("needs no trial set: a level nobody measured is marked and sent to the teachers, and to them alone", async () => {
+    w = await markingBot();
     const { t } = w;
-    t.ai.reply(isRead, read24({ "2/3": { answer: "b8", other: "b3", confidence: 0.5 } }));
+    expect(w.ctx.pack.accuracy.evals.all()).toEqual([]);
+    t.ai.reply(isRead, read24());
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
-    await until(w, 22, 11, 0);
-    expect(latest(w, w.minh)).toMatchObject({ state: "draft", score: 10 });
-    expect(t.channel.sent).toEqual([]);
-    expect(scores(w)).toEqual([]);
-    // The level passes later: what the teacher marked by hand meanwhile is not sent any more; the next work is.
-    passLevel(w);
-    await until(w, 22, 12, 0);
-    expect(t.channel.sent).toEqual([]);
-    await sendPhoto(t, AN.group, AN.zaloId, 2);
-    await until(w, 22, 12, 33);
-    // An's work asks first; nothing about Minh's.
-    expect(textsTo(t, AN.group)).toHaveLength(1);
-    expect(textsTo(t, TEACHERS)).toEqual([]);
+    await until(w, 22, 10, 32);
+    expect(pictures(w, TEACHERS)).toHaveLength(1);
+    expect(pictures(w, MINH.group)).toEqual([]);
+    expect(textsTo(t, MINH.group).join("\n")).not.toMatch(/điểm|\b10\b/u);
   }, 60_000);
 
   it("in trial mode the message to the teachers is a draft, made once, and no mark is recorded", async () => {

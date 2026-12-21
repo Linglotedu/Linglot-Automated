@@ -65,16 +65,14 @@ const pictures = (t: TestBot, thread: string) =>
  */
 export const t6: PilotPart = {
   task: "T6",
-  modes: { submissions: "auto", "answer-keys": "auto", grading: "auto" },
   steps: [
     {
       at: "Mon 10:05",
       do({ t }) {
         const p = packOf(t);
         p.books.set(CLASS, BOOK, GV);
-        // Page 40, which the week's first report sets, has its key already; the level's trial set has passed.
+        // Page 40, which the week's first report sets, has its key already. No trial set was run for the level: it holds nothing back.
         p.keys.approve(p.keys.draft({ bookId: BOOK, page: 40, items: [{ exercise: "1", item: "1", answers: ["is"] }], by: GV }).id, GV);
-        p.accuracy.evals.record([{ level: "B1", pages: 30, items: 300, itemsAgreed: 297, runAt: t.clock.now() }]);
         t.ai.reply(isKey, { page: 41, unit: "6", exercises: [{ exercise: "1", items: ITEMS.map((a, i) => ({ item: String(i + 1), answers: [a] })) }] });
         t.ai.reply(isWork, { page: 41, exercises: [{ exercise: "1", items: ITEMS.map((a, i) => ({ item: String(i + 1), answer: i === 3 ? "runned" : a, confidence: 0.95, box: { x: 0.2, y: 0.15 * (i + 1), w: 0.3, h: 0.04 } })) }] });
       },

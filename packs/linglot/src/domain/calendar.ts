@@ -74,6 +74,12 @@ export function sessionsBetween(o: { classId: string; slots: (date: string) => S
 /** A lesson as the plan in the class's file gives it: "20:00", with the session number it writes. */
 export type PlannedLesson = { start: string; n?: number };
 
+/**
+ * What was said in the chat about a day's lessons (`says`). `texts`: what the day's cell in the class's file may say without the
+ * word being out of date; empty while the week is in no file. `by`: a Zalo id, or "file" when a person's later cell counts.
+ */
+export type DayWord = { date: string; lessons: PlannedLesson[]; texts: string[]; reason: string; by: string; /** The cell in the file is not to be corrected any more. */ keepFile?: true };
+
 /** A lesson ends 1 h 45 after it starts (BS-1 §14) when no timetable says otherwise. */
 const DEFAULT_LESSON_MIN = 105;
 
@@ -175,9 +181,12 @@ export class SessionCalendar {
     const to = addDays(fromDate, days - 1);
     const from = c.startDate !== undefined && c.startDate > fromDate ? c.startDate : fromDate;
     const breaks = this.classes.breaksOf(classId);
+    const said = new Map(this.words(classId, from).map((w) => [w.date, w.lessons]));
     const plan = this.planDays(classId);
-    const slots = (d: string): Slot[] => plan.get(d)?.map((l) => ({ weekday: weekdayOf(d), start: l.start, durationMin: this.durationOn(classId, d) })) ?? this.classes.slotsOn(classId, d);
-    const computed = c.status === "active" ? sessionsBetween({ classId, slots, breaks, from, to }) : [];
+    const slots = (d: string): Slot[] => (said.get(d) ?? plan.get(d))?.map((l) => ({ weekday: weekdayOf(d), start: l.start, durationMin: this.durationOn(classId, d) })) ?? this.classes.slotsOn(classId, d);
+    // A lesson said for a day of a break is given all the same.
+    const spoken = (s: ComputedSession): boolean => said.get(s.date)?.some((l) => sessionIdOf(classId, s.date, l.start) === s.id) === true;
+    const computed = (c.status === "active" ? sessionsBetween({ classId, slots, breaks, from, to }) : []).map((s) => (s.inBreak && spoken(s) ? { ...s, inBreak: false } : s));
     const now = this.clock.now();
     const planned: SessionRecord[] = [];
     const cancelled: { sessionId: string; reason: string }[] = [];
@@ -204,9 +213,9 @@ export class SessionCalendar {
           this.db
             .prepare("INSERT INTO p_linglot_sessions (id, class_id, date, start_at, end_at, status, created_at) VALUES (?, ?, ?, ?, ?, 'planned', ?)")
             .run(s.id, classId, s.date, s.startAt.toISOString(), s.endAt.toISOString(), now.toISOString());
-        } else if (row.status === "superseded" && future) {
-          // The timetable came back to this time: the session is planned again.
-          this.db.prepare("UPDATE p_linglot_sessions SET status = 'planned', end_at = ? WHERE id = ?").run(s.endAt.toISOString(), s.id);
+        } else if ((row.status === "superseded" || (row.status === "cancelled" && spoken(s))) && future) {
+          // The timetable came back to this time, or somebody said the lesson is given after all: the session is planned again.
+          this.db.prepare("UPDATE p_linglot_sessions SET status = 'planned', cancel_reason = NULL, end_at = ? WHERE id = ?").run(s.endAt.toISOString(), s.id);
         } else {
           // Same weekday and start, new duration: a future planned session follows the timetable's end time.
           if (row.status === "planned" && future && row.end_at !== s.endAt.toISOString()) {
@@ -255,6 +264,45 @@ export class SessionCalendar {
     return this.generate(classId, from, weekdayOf(sunday) - weekdayOf(from) + 1);
   }
 
+  /**
+   * Somebody said how this day goes: these lessons and no others, whatever the plan in the file, the timetable or a break says.
+   * `texts`: what the day's cell in the file says now (see `DayWord`).
+   */
+  says(classId: string, w: DayWord): { added: number; superseded: number } {
+    assertDate(w.date);
+    for (const l of w.lessons) parseHm(l.start);
+    this.db
+      .prepare(
+        "INSERT INTO p_linglot_day_words (class_id, date, lessons_json, texts_json, reason, said_by, said_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (class_id, date) DO UPDATE SET lessons_json = excluded.lessons_json, texts_json = excluded.texts_json, reason = excluded.reason, said_by = excluded.said_by, said_at = excluded.said_at, to_file = 1",
+      )
+      .run(classId, w.date, JSON.stringify(w.lessons), JSON.stringify(w.texts), w.reason, w.by, this.clock.now().toISOString());
+    return this.generate(classId, w.date, 1);
+  }
+
+  /** What was said about the days from `from` on, in order. */
+  words(classId: string, from: string): DayWord[] {
+    const rows = this.db.prepare("SELECT date, lessons_json, texts_json, reason, said_by, to_file FROM p_linglot_day_words WHERE class_id = ? AND date >= ? ORDER BY date").all(classId, from) as {
+      date: string; lessons_json: string; texts_json: string; reason: string; said_by: string; to_file: number;
+    }[];
+    return rows.map((r) => ({ date: r.date, lessons: JSON.parse(r.lessons_json) as PlannedLesson[], texts: JSON.parse(r.texts_json) as string[], reason: r.reason, by: r.said_by, ...(r.to_file === 0 ? { keepFile: true as const } : {}) }));
+  }
+
+  /** The file is left as it is for everything said so far: what was said still counts, its cells are not corrected later. */
+  keepFile(classId: string): void {
+    this.db.prepare("UPDATE p_linglot_day_words SET to_file = 0 WHERE class_id = ? AND to_file = 1").run(classId);
+  }
+
+  /** The day's cell may say these too without the word being out of date (what Vinh writes there himself). */
+  acceptText(classId: string, date: string, texts: string[]): void {
+    const w = this.words(classId, date).find((x) => x.date === date);
+    if (w) this.db.prepare("UPDATE p_linglot_day_words SET texts_json = ? WHERE class_id = ? AND date = ?").run(JSON.stringify([...new Set([...w.texts, ...texts])]), classId, date);
+  }
+
+  /** The days from `from` on that the plan in the class's file speaks for. */
+  plannedDays(classId: string, from: string): string[] {
+    return (this.db.prepare("SELECT date FROM p_linglot_plan_days WHERE class_id = ? AND date >= ? ORDER BY date").all(classId, from) as { date: string }[]).map((r) => r.date);
+  }
+
   private planDays(classId: string): Map<string, PlannedLesson[]> {
     const rows = this.db.prepare("SELECT date, lessons_json FROM p_linglot_plan_days WHERE class_id = ?").all(classId) as { date: string; lessons_json: string }[];
     return new Map(rows.map((r) => [r.date, JSON.parse(r.lessons_json) as PlannedLesson[]]));
@@ -276,6 +324,10 @@ export class SessionCalendar {
     const changed = this.db.transaction((): boolean => {
       const r = this.db.prepare("UPDATE p_linglot_sessions SET status = 'cancelled', cancel_reason = ? WHERE id = ? AND status = 'planned'").run(reason, sessionId);
       if (r.changes === 0) return false;
+      // Calling it off is the newer word than one that said it is given.
+      const date = (this.db.prepare("SELECT date FROM p_linglot_sessions WHERE id = ?").get(sessionId) as { date: string }).date;
+      const word = this.words(row.class_id, date).find((w) => w.date === date);
+      if (word) this.db.prepare("UPDATE p_linglot_day_words SET lessons_json = ? WHERE class_id = ? AND date = ?").run(JSON.stringify(word.lessons.filter((l) => sessionIdOf(row.class_id, date, l.start) !== sessionId)), row.class_id, date);
       this.renumber(row.class_id);
       return true;
     })();
@@ -366,7 +418,8 @@ export class SessionCalendar {
     const offset = c?.cycleOffset ?? 0;
     let n = offset % length;
     let cycle = Math.floor(offset / length) + 1;
-    const written = new Map([...this.planDays(classId)].flatMap(([date, lessons]) => lessons.flatMap((l) => (l.n === undefined ? [] : [[sessionIdOf(classId, date, l.start), l.n] as const]))));
+    const days = new Map([...this.planDays(classId), ...this.words(classId, "0000-00-00").map((w) => [w.date, w.lessons] as const)]);
+    const written = new Map([...days].flatMap(([date, lessons]) => lessons.flatMap((l) => (l.n === undefined ? [] : [[sessionIdOf(classId, date, l.start), l.n] as const]))));
     const rows = this.db.prepare("SELECT id, date, status FROM p_linglot_sessions WHERE class_id = ? ORDER BY start_at, id").all(classId) as { id: string; date: string; status: string }[];
     const set = this.db.prepare("UPDATE p_linglot_sessions SET n = ?, cycle = ? WHERE id = ?");
     for (const r of rows) {

@@ -50,11 +50,11 @@ async function start(o: Options = {}): Promise<TestBot> {
     heartbeatMs: 3_600_000,
   }));
   const d = t.bot.services.directory;
-  const group = (id: string, name: string, kind: "main" | "teachers", source: "person" | "name"): void => {
+  const group = (id: string, name: string, kind: "main" | "teachers", source: "person" | "rule"): void => {
     d.upsertGroup({ zaloId: id, name, memberCount: 4 });
-    d.classifyGroup(id, { kind, classId: CLASS, confidence: 1, evidence: { source, detail: "test", at: t.clock.now() } } as Parameters<typeof d.classifyGroup>[1]);
+    d.classifyGroup(id, { kind, classId: CLASS, confidence: 1, evidence: { source, detail: "test", at: t.clock.now() } });
   };
-  group(MAIN, `${CLASS} NHÓM CHÍNH`, "main", o.confirmedMain === false ? "name" : "person");
+  group(MAIN, `${CLASS} NHÓM CHÍNH`, "main", o.confirmedMain === false ? "rule" : "person");
   if (o.teacherGroup !== false) group(TEACHERS, `GV ${CLASS}`, "teachers", "person");
   const c = classes(t);
   c.upsert(CLASS, { gvId: GV, startDate: "2026-12-22", ...(o.ta ? { ta: TA } : {}), ...(o.sheet ? { sheetId: SHEET } : {}) }, "test");

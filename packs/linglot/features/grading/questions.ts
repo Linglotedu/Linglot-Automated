@@ -5,7 +5,6 @@ import { normalizeAnswer, normalizeLabel } from "../../src/domain/scoring.js";
 import type { Submission } from "../../src/domain/submissions.js";
 import { FEATURE_ID, modeOf, reopen, selfToStudent, settingsOf, settled, STAFF_ROLES, type Ctx } from "./engine.js";
 import { tellLateAnswer } from "./flow.js";
-import { levelOpen } from "./gate.js";
 import { givenName, kindName, labelOf, nameOf } from "./work.js";
 
 /**
@@ -68,7 +67,7 @@ function ask(ctx: Ctx, sub: Submission, b: Bi, o: { photo: boolean; items: Asked
   const key = `${FEATURE_ID}:${o.photo ? "photo" : "ask"}:${sub.classId}:${sub.id}`;
   const sent = ctx.send({ threadId, threadKind: "group", ...biText(b) }, { idempotencyKey: key, priority: 1, ...(at ? { notBefore: at } : {}) });
   // A draft asked nobody, so nothing waits for an answer.
-  if (sent.dropped || modeOf(ctx) === "shadow") return !sent.dropped;
+  if (sent.dropped || modeOf(ctx, sub.classId) === "shadow") return !sent.dropped;
   ctx.db
     .prepare("INSERT OR IGNORE INTO f_grading_questions (submission_id, thread_id, photo, items_json, send_key, asked_at) VALUES (?, ?, ?, ?, ?, ?)")
     .run(sub.id, threadId, o.photo ? 1 : 0, JSON.stringify(o.items), key, (at ?? now).toISOString());
@@ -87,9 +86,8 @@ const questionText = (a: Asked): Bi => {
   return { vi: `${l.vi} em viết gì vậy?`, en: `${l.en}: what did you write?` };
 };
 
-/** Answers read unclearly: the student is asked about them. Not while the level's work stays a draft: the teacher marks it by hand. */
+/** Answers read unclearly: the student is asked about them. */
 export function askUnclear(ctx: Ctx, sub: Submission, pages: readonly GradedPage[], kind: "workbook" | "supplementary"): void {
-  if (modeOf(ctx) !== "shadow" && !levelOpen(ctx, sub.classId)) return;
   const items = pages
     .flatMap((p) => (p.page === undefined ? [] : p.items.filter((i) => i.verdict === "unsure" && i.unclear === true).map((i): Asked => ({ page: p.page as number, exercise: i.exercise, item: i.item, answer: i.answer, ...(i.other !== undefined ? { other: i.other } : {}) }))))
     .slice(0, MAX_ASKED);

@@ -39,6 +39,11 @@ const CLAIMS: { what: string; re: RegExp; kept: (t: DoneTool) => boolean }[] = [
     kept: (t) => t.records,
   },
   {
+    what: "nói đã hủy, duyệt hoặc từ chối một yêu cầu #A mà chưa gọi công cụ nào làm việc đó",
+    re: /\b(?:huy|bo|duyet|tu choi|cancel(?:led)?|dropped|approved|rejected)\b[^.!?]{0,40}#a\d+/u,
+    kept: (t) => t.records,
+  },
+  {
     what: "hẹn kiểm tra rồi báo lại, mà em không tự quay lại được",
     re: /\b(?:de em|em se) (?:kiem tra|xem|check)[^.!?]{0,30}\b(?:bao|tra loi|nhan) (?:lai|co|thay|anh|chi)\b|\b(?:check|look into it) and (?:get back|let you know)\b/u,
     kept: (t) => t.action === "notebook.ask",

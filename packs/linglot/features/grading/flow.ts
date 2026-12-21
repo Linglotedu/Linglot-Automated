@@ -4,7 +4,6 @@ import type { Graded, Grading } from "../../src/domain/gradings.js";
 import { formatScore, normalizeLabel } from "../../src/domain/scoring.js";
 import { addressOf, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
 import { backoff, blankExercises, drawGrading, FEATURE_ID, MAX_ATTEMPTS, modeOf, msgOf, settingsOf, STAFF_ROLES, unreadPages, type Ctx } from "./engine.js";
-import { levelOpen } from "./gate.js";
 import { answersLine, lacksLine, solvedKeysOf, untoldKeys } from "./solve.js";
 import { closeExpired, closeQuestion, waitsUntil } from "./questions.js";
 import { givenName, itemsLine, kindName, nameOf, recordScore, workOf } from "./work.js";
@@ -108,12 +107,11 @@ function dueAt(ctx: Ctx, r: DueRow, classId: string): Date {
 }
 
 /**
- * Once a minute, after the marking: every marked piece whose time came goes to its teachers. In trial mode the message is a draft
- * and the work stays one; so does the work of a level whose eval set has not passed, without any message.
+ * Once a minute, after the marking: every marked piece whose time came goes to its teachers, who check every page before a family
+ * sees it. In trial mode, or for a class he has not started with, the message is a draft and the work stays one.
  */
 export async function sendDue(ctx: Ctx): Promise<void> {
-  const mode = modeOf(ctx);
-  if (mode === "off") return;
+  if (modeOf(ctx) === "off") return;
   closeExpired(ctx);
   const now = ctx.clock.now().getTime();
   const rows = ctx.db
@@ -128,11 +126,7 @@ export async function sendDue(ctx: Ctx): Promise<void> {
     const g = ctx.pack.gradings.get(r.grading_id);
     if (g === undefined || ctx.pack.classes.get(g.classId)?.status !== "active" || dueAt(ctx, r, g.classId).getTime() > now) continue;
     if (r.attempts > 0 && now - Date.parse(r.updated_at) < backoff(r.attempts)) continue;
-    const keep = (reason: "level" | "shadow"): void => void ctx.db.prepare("INSERT OR IGNORE INTO f_grading_kept (grading_id, reason, at) VALUES (?, ?, ?)").run(g.id, reason, ctx.clock.now().toISOString());
-    if (mode !== "shadow" && !levelOpen(ctx, g.classId)) {
-      keep("level");
-      continue;
-    }
+    const mode = modeOf(ctx, g.classId);
     const to = ctx.pack.classes.teacherGroupOf(g.classId);
     if (!to.ok) {
       nobody(ctx, g.classId, to.reason);
@@ -144,7 +138,7 @@ export async function sendDue(ctx: Ctx): Promise<void> {
       const told = await sendMarked(ctx, g, `${FEATURE_ID}:marked:${g.classId}:${g.id}`, ctx.templates.both("marked", { ...markedData(ctx, g), hasAnswers: shown.length > 0, answers: answersLine(shown) }));
       if (!told.ok) throw new Error(told.reason.en);
       if (told.send.dropped) throw new Error(`refused: ${told.send.refused ?? "dropped"}`);
-      if (mode === "shadow") keep("shadow");
+      if (mode === "shadow") ctx.db.prepare("INSERT OR IGNORE INTO f_grading_kept (grading_id, reason, at) VALUES (?, 'shadow', ?)").run(g.id, ctx.clock.now().toISOString());
       else {
         noteSent(ctx, g);
         for (const k of shown) ctx.pack.solved.tell(g.classId, k.bookId, k.page);

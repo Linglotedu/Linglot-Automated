@@ -189,6 +189,11 @@ export class ClassStore {
     return rows.map((r) => ({ weekday: r.weekday as VnWeekday, start: r.start, durationMin: r.duration_min }));
   }
 
+  /** True when a timetable said later begins after `date`: an older week of the plan no longer shows how the class meets. */
+  timetableNewerThan(id: string, date: string): boolean {
+    return this.db.prepare("SELECT 1 FROM p_linglot_class_slots WHERE class_id = ? AND from_date > ? AND (to_date IS NULL OR to_date >= from_date) LIMIT 1").get(id, date) !== undefined;
+  }
+
   /** Replaces the timetable from `fromDate` on; the slots before it stay as they were (history is kept). */
   setSlots(id: string, slots: Slot[], fromDate: string, by: string): void {
     this.require(id);
@@ -232,19 +237,20 @@ export class ClassStore {
   /**
    * The one active main group of the class (its 1-1 group for a one_to_one class). Anything else (none, two, or only
    * an inactive one) is refused with the reason in Vietnamese and English, so nothing is posted to a guessed group. The
-   * group counts only once a person confirmed it: a name alone proves nothing.
+   * group counts once it is confirmed, by a person or by its plain name; a second one nobody is sure of does not get in its way.
    */
   mainGroupOf(id: string): { ok: true; groupId: string } | { ok: false; reason: Bi } {
     const kind = this.get(id)?.kind === "one_to_one" ? "one_to_one" : "main";
     const groups = this.directory.groupsOfClass(id).filter((g) => g.active && g.kind === kind);
-    const only = groups[0];
-    if (groups.length === 1 && only?.confirmed === true) return { ok: true, groupId: only.zaloId };
+    const sure = groups.filter((g) => g.confirmed);
+    const only = sure.length === 1 ? sure[0] : groups[0];
+    if (sure.length === 1 && only) return { ok: true, groupId: only.zaloId };
     if (groups.length === 1 && only) {
       return {
         ok: false,
         reason: {
-          vi: `Nhóm “${only.name}” của lớp ${id} chưa được ban quản lý xác nhận, nên bot không gửi gì vào đó. Nhắn trong nhóm điều hành: “thêm nhóm lớp ${id}”.`,
-          en: `The group “${only.name}” of class ${id} has not been confirmed by the management, so the bot posts nothing there. Type in the control group: “add the groups of ${id}”.`,
+          vi: `Bot chưa chắc nhóm “${only.name}” có phải nhóm chính của lớp ${id} không, nên chưa gửi gì vào đó. Nhắn trong nhóm điều hành: “nhóm ${only.name} là nhóm chính lớp ${id}”.`,
+          en: `The bot is not sure that the group “${only.name}” is the main group of class ${id}, so it posts nothing there. Type in the control group: “the group ${only.name} is the main group of ${id}”.`,
         },
       };
     }
@@ -261,8 +267,8 @@ export class ClassStore {
     return {
       ok: false,
       reason: {
-        vi: `Lớp ${id} có ${groups.length} nhóm chính (${names}), nên bot không gửi gì vào nhóm của lớp này. Hãy xác nhận nhóm nào là nhóm chính trên bảng điều khiển; nhóm còn lại đổi loại hoặc đổi tên.`,
-        en: `Class ${id} has ${groups.length} main groups (${names}), so the bot posts nothing to this class's groups. Confirm which one is the main group on the admin page, and change the kind or the name of the other.`,
+        vi: `Lớp ${id} có ${groups.length} nhóm chính (${names}), nên bot không gửi gì vào nhóm của lớp này. Nhắn trong nhóm điều hành nhóm nào đúng, ví dụ “nhóm … là nhóm chính lớp ${id}”.`,
+        en: `Class ${id} has ${groups.length} main groups (${names}), so the bot posts nothing to this class's groups. Say in the control group which one is right, for example “the group … is the main group of ${id}”.`,
       },
     };
   }

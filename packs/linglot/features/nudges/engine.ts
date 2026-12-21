@@ -21,7 +21,7 @@ const SKIP_LOOKBACK_MS = 36 * HOUR;
 const SATURDAY = 6;
 const SUNDAY = 7;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 /** One ledger per database handle, so the steps this run of the bot claimed are known to it until they finish. */
@@ -112,7 +112,7 @@ function toChild(ctx: Ctx, template: string, data: Record<string, unknown>): { t
 // --- who may be written to ---------------------------------------------------------------------------------------------------
 
 /**
- * The child's one confirmed private group, when he may write there: the family was told and switched on (in trial mode any
+ * The child's one confirmed private group, when he may write there: the family is not switched off (in trial mode any
  * confirmed group: a draft goes nowhere), and the child is not left alone for now (sick, or a teacher asked).
  */
 export function reachable(ctx: Ctx, studentId: string, shadow: boolean, o: { evenPaused?: boolean } = {}): string | undefined {

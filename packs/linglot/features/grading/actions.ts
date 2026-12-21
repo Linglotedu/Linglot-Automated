@@ -10,7 +10,7 @@ import { boundGrading, classesFor, correctRequest, maySee, oneRequest, quietPlac
 import { drawGrading, FEATURE_ID, msgOf, waitingOf, type Ctx } from "./engine.js";
 import { mineAnswer } from "./family.js";
 import { markedData, rememberPages, sendMarked } from "./flow.js";
-import { accuracyLines, draftingReason } from "./gate.js";
+import { accuracyLines } from "./accuracy.js";
 import { hereAction } from "./here.js";
 import { waitsUntil } from "./questions.js";
 import { nameOf, weekWords } from "./work.js";
@@ -248,8 +248,7 @@ function statusRun(actx: ActionCtx, a: StatusArgs): Promise<ActionResult> {
   const thisWeek = isoWeekVn(now);
   const lines = classes.flatMap((c) => {
     const weeks = [...new Set([...ctx.pack.gradings.waiting(c).map((g) => g.isoWeek), thisWeek])].sort();
-    const why = draftingReason(ctx, c);
-    return [...weeks.map((w) => statusLine(ctx, c, w)), ...(why === undefined ? [] : [why])];
+    return weeks.map((w) => statusLine(ctx, c, w));
   });
   return Promise.resolve(biMessage({ vi: ["Chấm bài workbook:", ...lines.map((l) => `- ${l.vi}`)].join("\n"), en: ["Workbook grading:", ...lines.map((l) => `- ${l.en}`)].join("\n") }));
 }
@@ -312,8 +311,8 @@ export const accuracyAction = staffTool(defineAction({
   id: "grading.accuracy",
   feature: FEATURE_ID,
   description: {
-    vi: "Chấm bài có chính xác không: theo từng trình độ, 4 tuần qua thầy cô giữ nguyên bao nhiêu phần trăm số câu {{me}} chấm; bộ chấm thử đã đạt chưa (chưa đạt thì trình độ đó chỉ chấm thử, không gửi thầy cô). Chỉ đọc; ban quản lý và chuyên môn. level (không bắt buộc): A2, B1, B2, C1 hoặc IELTS.",
-    en: "Is grading accurate: per level, the share of my item verdicts the teachers kept in the last four weeks; whether the eval set passed (until it does the level is marked silently, nothing goes to the teachers). Read-only; the management and chuyên môn. level (optional): A2, B1, B2, C1 or IELTS.",
+    vi: "Chấm bài có chính xác không: theo từng trình độ, 4 tuần qua thầy cô giữ nguyên bao nhiêu phần trăm số câu {{me}} chấm; bộ chấm thử khớp bao nhiêu, nếu đã chạy. Chỉ đọc; ban quản lý và chuyên môn. level (không bắt buộc): A2, B1, B2, C1 hoặc IELTS.",
+    en: "Is grading accurate: per level, the share of my item verdicts the teachers kept in the last four weeks; the eval set's result, when it was run. Read-only; the management and chuyên môn. level (optional): A2, B1, B2, C1 or IELTS.",
   },
   examples: [
     { vi: "Chấm bài có chính xác không?", en: "Is the grading accurate?" },

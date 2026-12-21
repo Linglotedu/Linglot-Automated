@@ -17,8 +17,10 @@ const stores = ({ t }: PilotWorld) => {
 };
 /** This task's own messages, by words nothing else says in the same groups. */
 const exam = (texts: string[]): string[] => texts.filter((x) => x.includes("thi giữa kỳ"));
-const makeUp = (texts: string[]): string[] => texts.filter((x) => /kèm/u.test(x));
-const fees = (texts: string[]): string[] => texts.filter((x) => x.includes("học phí"));
+/** The start question names the features: it is no message of theirs. */
+const own = (texts: string[]): string[] => texts.filter((x) => !x.includes("bắt đầu làm thật"));
+const makeUp = (texts: string[]): string[] => own(texts).filter((x) => /kèm/u.test(x));
+const fees = (texts: string[]): string[] => own(texts).filter((x) => x.includes("học phí"));
 const lesson = (texts: string[]): string[] => texts.filter((x) => x.includes("em vắng nên"));
 const handMarked = (texts: string[]): string[] => texts.filter((x) => x.includes("tự chấm tay"));
 const lapseWeek = (texts: string[]): string[] => texts.filter((x) => x.includes("việc giáo viên chưa làm đúng quy chế"));
@@ -32,7 +34,6 @@ const lapseWeek = (texts: string[]): string[] => texts.filter((x) => x.includes(
  */
 export const t9: PilotPart = {
   task: "T9",
-  modes: { "test-cycles": "auto", "make-up": "auto", "risk-flags": "auto", "lapses-ledger": "auto", "hand-marked": "auto" },
   settings: { "test-cycles.feesAt": 11 },
   file: {
     "DANH SÁCH": [["Họ và tên", "15/12", "18/12", "22/12", "25/12"], row(AWAY, "vắng", "vắng", "x", "x"), row(MISSED, "x", "x", "vắng", "x"), ...STUDENTS.slice(2).map((s) => row(s, "x", "x", "x", "x"))],

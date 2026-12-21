@@ -56,7 +56,6 @@ const dir = () => (tb as TestBot).bot.services.directory;
 const db = () => (tb as TestBot).bot.services.db;
 const students = (classId: string) => db().prepare("SELECT id, name, active FROM p_linglot_students WHERE class_id = ? ORDER BY name").all(classId) as { id: string; name: string; active: number }[];
 const codeFor = (groupId: string): string => `#G${(db().prepare("SELECT id FROM f_group_registry_pending WHERE group_id = ? AND state = 'open'").get(groupId) as { id: number }).id}`;
-const stateOf = (key: string): string => (db().prepare("SELECT value FROM f_group_registry_state WHERE key = ?").get(key) as { value: string }).value;
 const sentTexts = (t: TestBot, thread = CONTROL): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
 
 const GROUPS = [
@@ -71,7 +70,7 @@ const GROUPS = [
 /** Loads the class list and then lists the groups, as the control-room commands do. */
 async function seed(t: TestBot): Promise<void> {
   roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Lê Bảo An");
-  t.channel.groups = GROUPS.map((g) => ({ ...g }));
+  t.channel.groups = GROUPS.map((g) => ({ ...g, memberIds: [BQL, `u-${g.id}`] }));
   await t.say(CONTROL, BQL, "nhập danh sách B2.2");
   await t.say(CONTROL, BQL, "đồng bộ nhóm");
 }
@@ -83,8 +82,8 @@ describe("group-registry: sync", () => {
     expect(students("B2.2").map((s) => s.name)).toEqual(["Lê Bảo An", "Nguyễn Na Uy", "Phạm Minh Hiền"]);
     const hien = dir().group("g-hien");
     const id = students("B2.2").find((s) => s.name === "Phạm Minh Hiền")?.id;
-    expect(hien).toMatchObject({ kind: "private", classId: "B2.2", subjectId: id, confirmed: false });
-    expect(hien?.evidence?.source).toBe("sheet");
+    expect(hien).toMatchObject({ kind: "private", classId: "B2.2", subjectId: id, confirmed: true });
+    expect(hien?.evidence?.source).toBe("name");
     expect(dir().group("g-main")).toMatchObject({ kind: "main", classId: "B2.2" });
     expect(dir().group("g-1-1")?.kind).toBe("one_to_one");
     expect(dir().group("g-misc")?.kind).toBe("unknown");
@@ -99,8 +98,8 @@ describe("group-registry: sync", () => {
     expect(an).toMatchObject({ kind: "private", classId: "B2.2" });
     expect(an?.subjectId).toBeUndefined();
     const open = db().prepare("SELECT group_id, kind FROM f_group_registry_pending WHERE state = 'open' ORDER BY id").all();
-    // the student the bot matched by itself (g-hien) waits for a tap too
-    expect(open).toEqual([{ group_id: "g-main", kind: "main" }, { group_id: "g-hien", kind: "auto" }, { group_id: "g-an", kind: "student" }]);
+    // The groups with a plain name need nobody: only this one is a question.
+    expect(open).toEqual([{ group_id: "g-an", kind: "student" }]);
   });
 
   it("syncs on its own soon after start and not again before syncEveryHours", async () => {
@@ -165,14 +164,18 @@ describe("group-registry: renames and removals", () => {
     expect(after).toMatchObject({ kind: "private", classId: "B2.2", subjectId: before });
   });
 
-  it("moves a group to another class when its name says so, and drops the old student", async () => {
+  it("does not follow a group to another class by its new name: it is asked, and nothing is sent there meanwhile", async () => {
     const t = await start();
     await seed(t);
-    t.channel.deliver({ kind: "group", threadId: "g-hien", threadKind: "group", groupEvent: { type: "renamed", name: "B2.3. Minh Hiền" } });
+    const was = dir().group("g-hien")?.subjectId;
+    for (const [id, name] of [["g-hien", "B2.3. Minh Hiền"], ["g-main", "B2.3 NHÓM CHÍNH"]] as const) t.channel.deliver({ kind: "group", threadId: id, threadKind: "group", groupEvent: { type: "renamed", name } });
     await t.run(0);
-    const g = dir().group("g-hien");
-    expect(g).toMatchObject({ kind: "private", classId: "B2.3" });
-    expect(g?.subjectId).toBeUndefined();
+    expect(dir().group("g-hien")).toMatchObject({ kind: "private", classId: "B2.2", subjectId: was, confirmed: false });
+    expect(dir().group("g-main")).toMatchObject({ kind: "main", classId: "B2.2", confirmed: false });
+    await t.say(CONTROL, BQL, `${codeFor("g-main")} đúng`);
+    expect(dir().group("g-main")).toMatchObject({ kind: "main", classId: "B2.3", confirmed: true });
+    await t.say(CONTROL, BQL, `${codeFor("g-hien")} sai`);
+    expect(dir().group("g-hien")).toMatchObject({ classId: "B2.2", subjectId: was, confirmed: true });
   });
 
   it("marks a group inactive when the bot is removed from it, and closes its question", async () => {
@@ -196,25 +199,24 @@ describe("group-registry: renames and removals", () => {
   });
 });
 
-describe("group-registry: the daily confirmation and the answers", () => {
-  it("sends one message at 18:00 to the control room and accepts '#G… là <tên>'", async () => {
+describe("group-registry: the question about unclear groups and the answers", () => {
+  it("asks about the doubtful groups in one message at 18:00, never again within a week, and takes the answer by code", async () => {
     const t = await start({ afternoon: true });
     await seed(t);
     await t.run(3_600_000);
     await t.flush();
-    const batch = sentTexts(t).filter((x) => x.includes("Linglot cần xác nhận"));
-    expect(batch).toHaveLength(1);
+    const asked = (): string[] => sentTexts(t).filter((x) => x.includes("chưa chắc, "));
+    expect(asked()).toHaveLength(1);
     const an = codeFor("g-an");
-    const hien = codeFor("g-hien");
-    expect(batch[0]).toMatch(new RegExp(`${an} nhóm "B2\\.2\\. Mi An" chưa khớp bạn nào trong lớp B2\\.2`));
-    // the bot's own match comes after the questions, as a one-tap item
-    expect(batch[0]).toContain(`${hien} nhóm "B2.2. Minh Hiền" Linglot đã tự xếp cho Phạm Minh Hiền (B2.2). Đúng không?`);
-    expect((batch[0] as string).indexOf(an)).toBeLessThan((batch[0] as string).indexOf(hien));
-    expect(JSON.parse(stateOf("batch"))).toEqual({ day: "2026-12-21", ids: [Number(codeFor("g-main").slice(2)), Number(an.slice(2)), Number(hien.slice(2))], done: true });
-    // no second message the same day
-    await t.run(3_600_000);
+    expect(asked()[0]).toContain(`Nhóm “B2.2. Mi An” là của bạn nào lớp B2.2 ạ? (${an})`);
+    expect(asked()[0]).not.toContain("NHÓM CHÍNH");
+    expect(asked()[0]).not.toContain("Minh Hiền");
+    await t.run(6 * 86_400_000);
     await t.flush();
-    expect(sentTexts(t).filter((x) => x.includes("Linglot cần xác nhận"))).toHaveLength(1);
+    expect(asked()).toHaveLength(1);
+    await t.run(86_400_000);
+    await t.flush();
+    expect(asked()).toHaveLength(2);
 
     await t.say(CONTROL, BQL, `${an} là: Bảo An`);
     await t.flush();
@@ -222,22 +224,18 @@ describe("group-registry: the daily confirmation and the answers", () => {
     expect(dir().group("g-an")).toMatchObject({ subjectId: bao, confirmed: true });
     expect(dir().group("g-an")?.evidence?.source).toBe("person");
     expect(sentTexts(t).at(-1)).toContain(`Đã ghi nhận ${an}`);
-    // "đúng" on the bot's own match makes it a confirmed one
-    await t.say(CONTROL, BQL, `${hien} đúng`);
-    expect(dir().group("g-hien")).toMatchObject({ confirmed: true });
-  });
+  }, 120_000); // eight simulated days
 
   it("lists up to maxConfirmPerDay items in the one message", async () => {
     const t = await start({ afternoon: true });
     roster.lists["B2.2"] = rows("Nguyễn Na Uy");
-    t.channel.groups = [{ id: CONTROL, name: "Điều hành thử", memberCount: 2 }, ...Array.from({ length: 13 }, (_, i) => ({ id: `g-${i}`, name: `B2.2. Bạn Số${i}x`, memberCount: 3 }))];
+    t.channel.groups = [{ id: CONTROL, name: "Điều hành thử", memberCount: 2 }, ...Array.from({ length: 13 }, (_, i) => ({ id: `g-${i}`, name: `B2.2. Bạn Số${i}x`, memberCount: 3, memberIds: [BQL] }))];
     await t.say(CONTROL, BQL, "nhập danh sách B2.2");
     await t.say(CONTROL, BQL, "đồng bộ nhóm");
     await t.run(3_600_000);
     await t.flush();
-    const batch = sentTexts(t).find((x) => x.includes("Linglot cần xác nhận")) as string;
-    expect(batch).toContain("Linglot cần xác nhận 10 nhóm");
-    expect(batch.match(/#G\d+ nhóm/g)).toHaveLength(10);
+    const batch = sentTexts(t).find((x) => x.includes("Có 10 chỗ")) as string;
+    expect(batch.match(/^- Nhóm /gmu)).toHaveLength(10);
   });
 
   it("confirms a proposed student with 'đúng' and remembers a 'sai'", async () => {
@@ -309,9 +307,9 @@ describe("group-registry: the daily confirmation and the answers", () => {
     await seed(t);
     await t.run(3_600_000);
     await t.flush();
-    expect(sentTexts(t).some((x) => x.includes("Linglot cần xác nhận"))).toBe(false);
+    expect(sentTexts(t).some((x) => x.includes("chưa chắc, "))).toBe(false);
     const drafts = t.bot.services.drafts.list({ feature: FEATURE });
-    expect(drafts.some((d) => d.message.text?.includes("Linglot cần xác nhận"))).toBe(true);
+    expect(drafts.some((d) => d.message.text?.includes("chưa chắc, "))).toBe(true);
   });
 });
 
@@ -467,7 +465,7 @@ describe("group-registry: control-room commands", () => {
     await t.flush();
     const text = sentTexts(t).at(-1) as string;
     expect(text).toContain(`${codeFor("g-an")} "B2.2. Mi An" chưa khớp bạn nào trong lớp B2.2`);
-    expect(text).toContain(`${codeFor("g-hien")} "B2.2. Minh Hiền" Linglot đã tự xếp cho Phạm Minh Hiền (B2.2), chưa có người xác nhận`);
+    expect(text).not.toContain("Minh Hiền");
     expect(text).toContain("- Nhóm bạn bè");
   });
 

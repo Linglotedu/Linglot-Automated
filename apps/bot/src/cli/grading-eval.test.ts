@@ -11,7 +11,7 @@ import { runCli } from "./run.js";
 
 /**
  * `grading-eval --folder` (Phase 3 plan, Task 9) on two drawn pages with the fake AI: it prints the agreement per level,
- * writes the result the level gate reads, and prints no answer or name.
+ * writes the result the accuracy line shows, and prints no answer or name.
  */
 
 let tb: TestBot | undefined;
@@ -53,7 +53,7 @@ function page(dir: string, truth: unknown): void {
 const read = (items: [string, string, number][]) => ({ page: null, exercises: [{ exercise: "1", items: items.map(([item, answer, confidence]) => ({ item, answer, confidence })) }] });
 
 describe("grading-eval", () => {
-  it("prints the agreement per level on two drawn pages and writes the result the gate reads", async () => {
+  it("prints the agreement per level on two drawn pages and writes the result the accuracy line shows", async () => {
     tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 20, 10, 0), heartbeatMs: 3_600_000 });
     folder = mkdtempSync(join(tmpdir(), "bo-cham-thu-"));
     // Page 24: the teacher marked 1, 3, 4 right and 2 wrong; the bot reads item 4 as "eat": 3 of 4 items agree.
@@ -101,9 +101,8 @@ describe("grading-eval", () => {
     } as unknown as CliEnv;
     expect(await runCli(["grading-eval", "--folder", folder, "--data", t.dir], env)).toBe(0);
     const text = [...out, ...err].join("\n");
-    expect(out).toContain(
-      "B2: 2 trang / pages; câu khớp / items agreed 5/6 (83.3 %); CHƯA ĐẠT / NOT PASSED (cần ≥ 98 % câu trên ≥ 30 trang / needs ≥ 98 % of items on ≥ 30 pages)",
-    );
+    expect(out.some((l) => l.startsWith("B2: 2 trang / pages; câu khớp / items agreed 5/6 (83.3 %)"))).toBe(true);
+    expect(text).not.toMatch(/ĐẠT|PASSED/u);
     expect(err.some((l) => l.startsWith("Trang thứ 3 không tính"))).toBe(true);
     // Numbers only: no answer the student wrote, no folder name.
     for (const word of ["goed", "eat", "trang-24", "z-hong", "went"]) expect(text).not.toContain(word);

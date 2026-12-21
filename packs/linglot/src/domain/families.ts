@@ -4,7 +4,7 @@ import type { LinglotEmit } from "./events.js";
 /** Kinds of group that belong to one student's family. */
 const FAMILY_KINDS = new Set(["private", "one_to_one"]);
 
-/** A family thread whose student and class a person confirmed (M23). A match by rule or sheet never counts. */
+/** A family thread whose student and class are confirmed, by a person or by a plain name on the class's list (M23). A doubtful match never counts. */
 function confirmedFamily(g: GroupRecord | null): { studentId: string; classId: string } | undefined {
   if (!g?.active || !g.confirmed || !FAMILY_KINDS.has(g.kind)) return undefined;
   if (g.classId === undefined || g.subjectId === undefined) return undefined;
@@ -19,8 +19,8 @@ export type Pause = { studentId: string; until: Date; by: string; reason: string
 
 /**
  * Students' families: which child a family thread is about, and whether the bot should leave the child alone for a
- * while. The mapping comes from the directory (group registry); only a person's confirmation makes it usable, so one
- * wrong automatic match can never send a child's homework or grades to another family (M23).
+ * while. The mapping comes from the directory (group registry), which confirms only a certain match
+ * (one child, one group); a doubtful one is asked about and never sends a child's homework or grades to another family (M23).
  */
 export class Families {
   private readonly db: Db;
@@ -35,39 +35,46 @@ export class Families {
     this.directory = o.directory;
   }
 
-  /** The student and class of a family thread (private or 1-1 group); undefined unless a person confirmed the mapping. */
+  /** The student and class of a family thread (private or 1-1 group); undefined unless the mapping is confirmed. */
   childOf(threadId: string): { studentId: string; classId: string } | undefined {
     return confirmedFamily(this.directory.group(threadId));
   }
 
-  /** The one confirmed family thread of a student; undefined when there is none or more than one (nothing is guessed). */
+  /**
+   * The one confirmed family thread of a student, a private group before a 1-1 group; undefined when there is none or more
+   * than one (nothing is guessed).
+   */
   familyOf(studentId: string): { threadId: string; classId: string } | undefined {
     const found = this.directory.groupsOfSubject(studentId).flatMap((g) => {
       const f = confirmedFamily(g);
-      return f?.studentId === studentId ? [{ threadId: g.zaloId, classId: f.classId }] : [];
+      return f?.studentId === studentId ? [{ threadId: g.zaloId, classId: f.classId, kind: g.kind }] : [];
     });
-    return found.length === 1 ? found[0] : undefined;
+    const own = found.filter((f) => f.kind === "private");
+    const list = own.length > 0 ? own : found;
+    const only = list.length === 1 ? list[0] : undefined;
+    return only && { threadId: only.threadId, classId: only.classId };
   }
 
-  /** May Vinh write in this student's private group? Only once the management said the family was told. */
+  /** May Vinh write in this student's private group? Yes, unless the management told him to stop. */
   isOn(studentId: string): boolean {
     const f = this.familyOf(studentId);
     return f !== undefined && this.directory.voiceOn(f.threadId);
   }
 
-  /** The family was told: Vinh writes in the student's one confirmed private group from now on. False when there is no such group. */
+  /** Vinh writes in the student's private group again. False when there is no such group. */
   turnOn(studentId: string, by: string): boolean {
-    const f = this.familyOf(studentId);
-    if (!f) return false;
-    this.directory.setVoice(f.threadId, true, by);
-    return true;
+    return this.setVoice(studentId, true, by);
   }
 
+  /** Vinh stops writing in every group of this family, also one nobody is sure about yet. False when there is none. */
   turnOff(studentId: string, by: string): boolean {
-    const f = this.familyOf(studentId);
-    if (!f) return false;
-    this.directory.setVoice(f.threadId, false, by);
-    return true;
+    return this.setVoice(studentId, false, by);
+  }
+
+  private setVoice(studentId: string, on: boolean, by: string): boolean {
+    const groups = this.directory.groupsOfSubject(studentId).filter((g) => FAMILY_KINDS.has(g.kind));
+    for (const g of groups) this.directory.setVoice(g.zaloId, on, by);
+    return groups.length > 0;
   }
 
   /** Stops reminding the student with no end (sick): only `back` ends it, when the teacher says they are in class again. */

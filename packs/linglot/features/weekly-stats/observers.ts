@@ -168,7 +168,7 @@ async function onEdit(ctx: Ctx, by: string, text: string, place: Place, key: str
   const classId = read.classId !== undefined ? open.find((c) => c === read.classId) : open.length === 1 ? open[0] : undefined;
   if (classId === undefined) {
     reply({
-      vi: `Đang có bảng của ${open.join(", ")} chờ duyệt. {{You}} ghi mã lớp ở đầu giúp {{me}}, ví dụ “${open[0] ?? ""}: sửa Workbook của An thành 8,6” nhé.`,
+      vi: `Đang có bảng của ${open.join(", ")} sắp đăng. {{You}} ghi mã lớp ở đầu giúp {{me}}, ví dụ “${open[0] ?? ""}: sửa Workbook của An thành 8,6” nhé.`,
       en: `The tables of ${open.join(", ")} are waiting. Please put the class first, e.g. “${open[0] ?? ""}: sửa Workbook của An thành 8,6”.`,
     });
     return;

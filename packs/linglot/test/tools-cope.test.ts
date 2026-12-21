@@ -25,6 +25,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "class.week": { classId: "IE8" },
   "control.broadcast": { targets: "lớp IE8", text: "Mai cả lớp nghỉ nhé" },
   "control.cancelHeld": {},
+  "control.dropRequest": { code: "#A9" },
   "control.help": {},
   "control.resumeSending": {},
   "control.sentToday": { classId: "IE8" },
@@ -32,7 +33,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "control.stopSending": {},
   "exam.schedule": { classId: "IE8", kind: "midterm", when: "next-week" },
   "family.relay": { classId: "IE8", student: "An", text: "Tuần này con làm bài tốt lắm" },
-  "family.told": { classId: "IE8", students: ["An"] },
+  "family.voice": { classId: "IE8", students: ["An"], on: false },
   "fees.collected": { classId: "IE8" },
   "flag.close": { classId: "IE8", student: "An" },
   "flag.reminded": { classId: "IE8", student: "An" },
@@ -105,6 +106,8 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "submission.extend": { classId: "IE8", student: "An", until: "chủ nhật" },
   "submission.mark": { classId: "IE8", student: "An", kind: "workbook" },
   "tests.status": { classId: "IE8" },
+  "vinh.pause": {},
+  "vinh.start": { classes: ["IE8"] },
   "watch.unanswered": { classId: "IE8" },
   "week.plan.staff": { classId: "IE8" },
   "week.summary": {},
@@ -219,7 +222,7 @@ describe("what the management says about a class nobody has set up", () => {
       const i = t.bot.services.commands.info(id) as ActionInfo;
       return i.readOnly !== true && i.bookkeeping !== true;
     });
-    expect(asks).toEqual(["control.broadcast", "control.cancelHeld", "control.resumeSending", "family.relay", "family.told", "handoff.answer", "homework.remindClass", "makeup.order", "staff.remind", "staff.request", "submission.extend"]);
+    expect(asks).toEqual(["control.broadcast", "control.cancelHeld", "control.resumeSending", "family.relay", "handoff.answer", "homework.remindClass", "makeup.order", "staff.remind", "staff.request", "submission.extend", "vinh.start"]);
     // A teacher may not decide the link of the lesson alone: that still goes to the management.
     const link = await say(t, "class.request", { op: "zoom", classId: "IE8", text: "IE8 link phòng học https://zoom.us/j/123456" }, teacher);
     expect(link.messageVi).toContain("chờ ban quản lý duyệt");

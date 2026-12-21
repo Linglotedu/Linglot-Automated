@@ -125,6 +125,15 @@ const commands: RuleIntent[] = [
     ["moi khoa buoi", "sessions per course"],
   ),
   change(
+    "move",
+    [
+      new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+(?:buoi|hom)\s+(?!.*\bnghi\b).*\b(?:chuyen|doi|don|lui)\b`),
+      new RegExp(String.raw`^\s*(?:class\s+)?${CLS}:?\s+(?:the\s+|this\s+)?(?:\w+\s+)?lesson\b.*\bmoves?\b`),
+    ],
+    { vi: "Dời một buổi học", en: "Move one lesson" },
+    ["buoi chuyen sang", "doi buoi", "lesson moves to"],
+  ),
+  change(
     "slots",
     [
       new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+(?:chuyen|doi|hoc|lich hoc|lich moi)\b`),

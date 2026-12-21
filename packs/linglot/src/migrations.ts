@@ -663,4 +663,25 @@ CREATE TABLE p_linglot_solved_told (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "012_day_words",
+    sql: `
+-- What somebody said in the chat about the lessons of one day: it counts over the plan in the class's file, the timetable and a
+-- break. texts_json: what the day's cell in the file said then, and what Vinh wrote there himself; while the cell says one of
+-- these the word holds, and once a person has changed it since, their cell counts (said_by "file").
+CREATE TABLE p_linglot_day_words (
+  class_id     TEXT NOT NULL,
+  date         TEXT NOT NULL,
+  lessons_json TEXT NOT NULL,
+  texts_json   TEXT NOT NULL DEFAULT '[]',
+  reason       TEXT NOT NULL DEFAULT '',
+  said_by      TEXT NOT NULL,
+  said_at      TEXT NOT NULL,
+  -- 1: the day's cell in the file is still to be made to say so; 0: it is left as it is (the feature was switched off).
+  to_file      INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (class_id, date)
+);
+`,
+  },
 ];

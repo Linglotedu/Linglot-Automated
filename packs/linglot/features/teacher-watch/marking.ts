@@ -1,7 +1,5 @@
 import { isoWeekVn } from "@linglot/core";
-import { evalPasses, type EvalGate } from "../../src/domain/accuracy.js";
 import { addDays } from "../../src/domain/calendar.js";
-import { levelOf } from "../../src/domain/classes.js";
 import { parseHm } from "../../src/domain/text.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import { addressOf, ledgerOf, MIN, modeOf, msgOf, ownKey, tell, type Ctx } from "./engine.js";
@@ -15,12 +13,10 @@ const atVn = (day: string, hm: string): Date => {
   return new Date(Date.parse(`${day}T00:00:00+07:00`) + (h * 60 + m) * MIN);
 };
 
-/** Vinh marks this class's Workbooks: the marking runs for real and the class's level has passed its trial set. */
+/** Vinh marks this class's Workbooks: the marking runs for real. */
 function vinhMarks(ctx: Ctx, classId: string): boolean {
-  const mode = ctx.pack.modeOf("grading");
-  const level = levelOf(classId);
-  if ((mode !== "auto" && mode !== "confirm") || level === undefined) return false;
-  return evalPasses(ctx.pack.accuracy.evals.of(level), ctx.pack.settings.effective<{ gate: EvalGate }>("grading").gate);
+  const mode = ctx.pack.modeOf("grading", classId);
+  return mode === "auto" || mode === "confirm";
 }
 
 /**

@@ -12,7 +12,7 @@ export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "staff";
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const settingsOf = (ctx: Ctx): StaffSettings => ctx.settings.get<StaffSettings>();
 export const byOf = (r: Requester): string => (r.kind === "person" ? r.zaloId : r.kind);
 

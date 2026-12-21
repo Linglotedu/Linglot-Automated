@@ -2,4 +2,4 @@ I made the table of class {{classId}} for {{from}} - {{to}} again: {{changes}}. 
 
 {{comment}}
 
-If it is right, please reply “{{code}} duyệt” (approve).
+If it is still wrong, reply “sửa …” (correct) or “{{code}} không” (no); otherwise I post it at its time.

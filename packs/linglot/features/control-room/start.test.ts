@@ -1,0 +1,122 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { vnDate } from "@linglot/core";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
+import { createLinglotPack } from "../../src/index.js";
+
+/** The one start switch: asked back once with what will start and where, for every class or the named ones; the pause; dropping a request. */
+
+const CONTROL = "control";
+const BOSS = "bql-ha";
+const TEACHER = "gv-lan";
+
+let tb: TestBot | undefined;
+afterEach(async () => {
+  await tb?.close();
+  tb = undefined;
+});
+
+async function start(): Promise<TestBot> {
+  tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 21, 10, 0), heartbeatMs: 3_600_000 });
+  const { directory: d } = tb.bot.services;
+  d.grantRole(BOSS, "bql");
+  d.grantRole(TEACHER, "gv", { classId: "B1.9" });
+  const at = tb.clock.now();
+  for (const [id, kind, classId] of [["m19", "main", "B1.9"], ["t19", "teachers", "B1.9"], ["p19", "private", "B1.9"], ["m22", "main", "B2.2"], ["p22", "private", "B2.2"]] as const) {
+    d.upsertGroup({ zaloId: id, name: id, memberCount: 3 });
+    d.classifyGroup(id, { kind, classId, confidence: 1, evidence: { source: "person", detail: "test", at } });
+  }
+  return tb;
+}
+const say = async (t: TestBot, text: string, who = BOSS): Promise<string> => {
+  await t.say(CONTROL, who, text);
+  await t.flush();
+  return t.channel.sent.filter((m) => m.threadId === CONTROL).at(-1)?.text ?? "";
+};
+const modes = (t: TestBot): Map<string, string> => new Map(t.bot.services.modes.list().map((m) => [m.feature, m.mode]));
+let n = 0;
+/** What becomes of a message a feature sends by itself. */
+const send = (t: TestBot, threadId: string, feature = "nudges"): string | undefined => {
+  const r = t.bot.services.outbox.enqueue({ threadId, threadKind: "group", text: "nhắc" }, { priority: 3, idempotencyKey: `s${++n}`, feature, correlationId: "t", cleared: "lesson-reminder" });
+  return t.bot.services.outbox.get(r.id)?.state;
+};
+
+describe("“Vinh bắt đầu đi”", () => {
+  it("is asked back once, naming the work and the groups; one yes starts everything but the monthly report", async () => {
+    const t = await start();
+    t.bot.services.modes.set("nudges", "off", { kind: "admin-page" }, "test");
+    t.ai.reply(hears(/bat dau di/), calls("vinh.start"));
+    const asked = await say(t, "Vinh bắt đầu đi");
+    for (const x of ["cho tất cả các lớp", "Nhắc lịch học", "2 nhóm chính, 1 nhóm giáo viên và 2 nhóm riêng", "Đang tắt nên em để yên: Nhắc học viên nộp bài"]) expect(asked).toContain(x);
+    expect(asked).not.toContain("Báo cáo tháng");
+    expect(modes(t).get("reminders")).toBe("shadow");
+    expect(await say(t, "ừ em")).toContain("bắt đầu rồi");
+    const now = modes(t);
+    expect(now.get("nudges")).toBe("off"); // a person switched it off: the start leaves it
+    expect([...now].filter(([, m]) => m === "shadow").map(([f]) => f)).toEqual(["monthly-report"]);
+    expect(now.get("hand-marked")).toBe("auto");
+    expect(t.bot.services.settings.effective<{ lapse: boolean }>("hand-marked").lapse).toBe(false);
+  });
+
+  it("for one class first: the other classes' groups still get drafts, and another class can be added", async () => {
+    const t = await start();
+    t.ai.reply(hears(/bat dau voi lop b1\.9/), calls("vinh.start", { classes: ["B1.9"] })).reply(hears(/bat dau voi lop b2\.2/), calls("vinh.start", { classes: ["B2.2"] }));
+    expect(send(t, "p19")).toBe("draft");
+    expect(await say(t, "Vinh bắt đầu với lớp B1.9 trước")).toContain("riêng lớp B1.9");
+    await say(t, "đúng rồi");
+    expect([send(t, "p19"), send(t, "p22"), send(t, "m22")]).toEqual(["queued", "draft", "draft"]);
+    expect(await say(t, "Vinh bắt đầu với lớp B2.2")).toContain("riêng lớp B1.9, B2.2");
+    await say(t, "ừ");
+    expect([send(t, "p19"), send(t, "p22")]).toEqual(["queued", "queued"]);
+  });
+
+  it("is the management's to say, and works without the AI too", async () => {
+    const t = await start();
+    await say(t, "Vinh bắt đầu đi", TEACHER);
+    expect(modes(t).get("reminders")).toBe("shadow");
+    const asked = await say(t, "Vinh bắt đầu đi");
+    await say(t, `${/#A\d+/u.exec(asked)?.[0] ?? ""} ok`);
+    await t.bot.services.asks.idle();
+    expect(modes(t).get("reminders")).toBe("auto");
+  });
+});
+
+describe("“Vinh tạm nghỉ”", () => {
+  it("puts everything back to drafts at once and drops what was waiting", async () => {
+    const t = await start();
+    await t.bot.services.commands.run({ action: "vinh.start", args: {}, requester: { kind: "admin-page" }, reason: "test" });
+    for (const m of t.bot.services.modes.list()) if (m.mode === "shadow" && m.feature !== "monthly-report") t.bot.services.modes.set(m.feature, "auto", { kind: "admin-page" }, "test");
+    const waiting = t.bot.services.outbox.enqueue({ threadId: "p19", threadKind: "group", text: "mai" }, { priority: 3, idempotencyKey: "later", feature: "nudges", correlationId: "t", notBefore: vnDate(2026, 12, 22, 9, 0) });
+    expect(await say(t, "Vinh tạm nghỉ")).toContain("quay về soạn nháp");
+    expect(t.bot.services.outbox.get(waiting.id)?.state).toBe("cancelled");
+    expect(modes(t).get("nudges")).toBe("shadow");
+    expect(send(t, "p19")).toBe("draft");
+  });
+});
+
+describe("a request that was declined", () => {
+  const request = async (t: TestBot): Promise<string> => {
+    await say(t, "gửi các nhóm B1.9: Mai cả lớp nghỉ nhé");
+    const { code } = t.bot.services.db.prepare("SELECT code FROM asks WHERE state = 'open'").get() as { code: string };
+    return code;
+  };
+  const open = (t: TestBot): string[] => t.bot.services.asks.openAsks().map((a) => a.code);
+
+  it("is gone from the waiting list, by “#A1 không” or by “hủy yêu cầu #A1”, and nothing is sent", async () => {
+    const t = await start();
+    const first = await request(t);
+    expect(open(t)).toEqual([first]);
+    await say(t, `${first} không`);
+    expect(open(t)).toEqual([]);
+    const second = await request(t);
+    expect(second).not.toBe(first); // a number is not given out again
+    await say(t, `hủy yêu cầu ${second} đi em`);
+    expect(open(t)).toEqual([]);
+    const third = await request(t);
+    t.ai.reply(hears(/duyet luc nay bo di/), calls("control.dropRequest", {}, `Dạ em bỏ yêu cầu ${third} rồi ạ.`));
+    await say(t, "Vinh ơi cái em xin duyệt lúc nãy bỏ đi");
+    expect(open(t)).toEqual([]);
+    await t.run(3_600_000);
+    await t.flush();
+    expect(t.channel.sent.filter((m) => m.threadId === "m19")).toEqual([]);
+  });
+});

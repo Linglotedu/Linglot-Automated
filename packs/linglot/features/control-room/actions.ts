@@ -4,6 +4,7 @@ import { biMessage, biText, defineAction, vnDate, vnParts, type ActionResult, ty
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import { postAction } from "./posts.js";
+import { dropRequestAction, pauseAction, startAction } from "./start.js";
 import {
   aiSpendText, alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
   stopSendingText, targetsAllowed, threadKindOf, TRIAL_REFUSAL, viewOf, WRONG_PLACE, type Ctx, type ReplyTo,
@@ -364,5 +365,5 @@ export const resumeSendAction = defineAction({
 
 export const controlRoomActions = [
   statusAction, sentTodayAction, aiSpendAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, passOnAction, cancelHeldAction, stopSendingAction, resumeSendingAction,
-  resumeSendAction, postAction,
+  resumeSendAction, postAction, startAction, pauseAction, dropRequestAction,
 ];

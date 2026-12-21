@@ -2,7 +2,8 @@ import { createSign } from "node:crypto";
 
 /** The source cannot be used yet (no key, no link for the class). Not a failure: the caller reports it and does nothing. */
 export class RosterNotConfigured extends Error {
-  constructor(readonly messageVi: string, readonly messageEn: string) {
+  /** `unreadable`: there is a key, and it is not a service account's. */
+  constructor(readonly messageVi: string, readonly messageEn: string, readonly unreadable = false) {
     super(messageVi);
     this.name = "RosterNotConfigured";
   }
@@ -42,6 +43,11 @@ export class GoogleAuth {
     await this.account();
   }
 
+  /** The service account's address: who a class file is shared with. No network; throws like `check`. */
+  async email(): Promise<string> {
+    return (await this.account()).client_email;
+  }
+
   private async account(): Promise<ServiceAccount> {
     const raw = await this.o.serviceAccountJson();
     if (raw === undefined || raw.trim() === "") throw new RosterNotConfigured("Chưa cấu hình khóa Google (GOOGLE_SA_JSON), nên chưa nhập được danh sách lớp.", "No Google key (GOOGLE_SA_JSON) is set up yet, so class lists cannot be imported.");
@@ -51,7 +57,7 @@ export class GoogleAuth {
     } catch {
       // falls through to the message below
     }
-    throw new RosterNotConfigured("Khóa Google (GOOGLE_SA_JSON) không đọc được; cần dán lại tệp khóa tài khoản dịch vụ.", "The Google key (GOOGLE_SA_JSON) cannot be read; paste the service-account key file again.");
+    throw new RosterNotConfigured("Khóa Google (GOOGLE_SA_JSON) không đọc được; cần dán lại tệp khóa tài khoản dịch vụ.", "The Google key (GOOGLE_SA_JSON) cannot be read; paste the service-account key file again.", true);
   }
 
   async token(): Promise<string> {

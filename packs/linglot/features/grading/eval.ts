@@ -2,7 +2,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { z } from "zod";
 import type { AiClient } from "@linglot/core";
-import { type EvalGate, evalPasses, type EvalResult } from "../../src/domain/accuracy.js";
+import type { EvalResult } from "../../src/domain/accuracy.js";
 import { matchesKey, scoreItems, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, EXTRACT_PROMPT, extractSystem, FEATURE_ID } from "./engine.js";
@@ -143,10 +143,9 @@ export function evalResultsOf(pages: readonly EvalPage[], runAt: Date): EvalResu
 
 const pct = (a: number, b: number): string => (b === 0 ? "—" : `${((100 * a) / b).toFixed(1)} %`);
 
-/** What the command prints for a level: pages, items agreed, and whether the gate passes. */
-export function evalLine(r: EvalResult, gate: EvalGate): string {
-  const pass = evalPasses(r, gate) ? "ĐẠT / PASSED" : `CHƯA ĐẠT / NOT PASSED (cần ≥ ${(gate.evalItems * 100).toFixed(0)} % câu trên ≥ ${gate.evalPages} trang / needs ≥ ${(gate.evalItems * 100).toFixed(0)} % of items on ≥ ${gate.evalPages} pages)`;
-  return `${r.level}: ${r.pages} trang / pages; câu khớp / items agreed ${r.itemsAgreed}/${r.items} (${pct(r.itemsAgreed, r.items)}); ${pass}`;
+/** What the command prints for a level: pages and items agreed. */
+export function evalLine(r: EvalResult): string {
+  return `${r.level}: ${r.pages} trang / pages; câu khớp / items agreed ${r.itemsAgreed}/${r.items} (${pct(r.itemsAgreed, r.items)})`;
 }
 
 /**

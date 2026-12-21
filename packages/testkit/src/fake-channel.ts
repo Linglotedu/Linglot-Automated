@@ -91,7 +91,8 @@ export class FakeChannel implements Channel {
   }
 
   listGroups(): Promise<GroupInfo[]> {
-    return Promise.resolve([...this.groups]);
+    // As on Zalo, the list says who is in each group: from `members` when the group names nobody itself.
+    return Promise.resolve(this.groups.map((g) => (g.memberIds === undefined && this.members.has(g.id) ? { ...g, memberIds: (this.members.get(g.id) ?? []).map((m) => m.id) } : { ...g })));
   }
 
   groupMembers(groupId: string): Promise<MemberInfo[]> {

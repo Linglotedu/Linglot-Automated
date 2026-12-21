@@ -106,18 +106,6 @@ describe("the teachers say there is no key", () => {
     expect(latest(m)).toMatchObject({ id: before?.id, score: 7, keyVersions: before?.keyVersions });
   }, 60_000);
 
-  it("a level that has not passed its trial set still sends nothing", async () => {
-    const m = await markingBot({ noKey: true, passed: false, modes: { "answer-keys": "auto" } });
-    w = m;
-    m.t.ai.reply(isSolve, solved24()).reply(isRead, read24());
-    await sendPhoto(m.t, MINH.group, MINH.zaloId, 1);
-    await until(m, 22, 10, 10);
-    await m.t.say(TEACHERS, GV, "không có đáp án");
-    await until(m, 22, 11, 0);
-    expect(pictures(m, TEACHERS)).toEqual([]);
-    expect(scores(m)).toEqual([]);
-  }, 60_000);
-
   it("tells the solver to ignore the handwriting, and to stay unsure rather than follow it", () => {
     const text = readFileSync(new URL("../../prompts/exercise-solve.v1.md", import.meta.url), "utf8").replace(/\s+/gu, " ");
     expect(text).toContain("Ignore everything handwritten on the page");
@@ -177,7 +165,7 @@ describe("a piece a colleague shows him in a chat", () => {
     await m.t.say(thread, who, text, { attachments: [{ kind: "file", name: "bai-doc.pdf", refId: "bai-doc" }], ...more });
   };
   async function start(answers: string[], mode: "shadow" | "auto" = "shadow"): Promise<Marking> {
-    w = await markingBot({ mode, noKey: true, passed: false, modes: { "control-room": "auto" } });
+    w = await markingBot({ mode, noKey: true, modes: { "control-room": "auto" } });
     w.t.ai.reply(isSolve, solved).reply(isHereRead, read(answers));
     return w;
   }

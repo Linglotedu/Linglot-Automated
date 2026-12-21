@@ -250,7 +250,7 @@ describe("control-room: broadcast", () => {
     expect(sentBroadcastItems()).toHaveLength(15);
   });
 
-  it("starts in auto on a new install: answers at once, yet a broadcast still waits for #A and keeps to the test group", async () => {
+  it("starts in auto on a new install: answers at once, yet a broadcast still waits for #A", async () => {
     const t = await start({ mode: "default" });
     const modes = t.bot.services.modes;
     expect([modes.get(FEATURE), modes.get("group-registry"), modes.get("core-maintenance")]).toEqual(["auto", "auto", "auto"]);
@@ -261,14 +261,13 @@ describe("control-room: broadcast", () => {
     await t.flush();
     expect(textsTo(t, CONTROL).find((x) => x.includes("Xem trước"))).toMatch(/#A\d+/);
     expect(countRows("SELECT COUNT(*) AS n FROM outbox WHERE thread_id LIKE 'g-b1-%'")).toBe(0);
-    await t.say(CONTROL, BQL, "#A1 ok");
+    await t.say(CONTROL, BQL, "#A1 không");
     await t.run(60 * 60_000);
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm"))).toBe(true);
     expect(t.channel.sent.some((m) => m.threadId.startsWith("g-b1-"))).toBe(false);
   });
 
-  it("in the trial phase (default) shows the preview but refuses at approval: only the test group", async () => {
-    const t = await start({ groups: 15 });
+  it("limited to the test group, shows the preview but refuses at approval: only the test group", async () => {
+    const t = await start({ groups: 15, settings: { "control-room.broadcastTargets": "test-only" } });
     await t.say(CONTROL, BQL, `gửi các nhóm tất cả nhóm chính: ${BODY}`);
     await t.flush();
     const preview = textsTo(t, CONTROL).find((x) => x.includes("Xem trước"));
@@ -470,8 +469,8 @@ describe("control-room: shipped files", () => {
     expect(yaml.values[FEATURE]).toEqual(CONTROL_ROOM_DEFAULTS);
   });
 
-  it("defaults to the trial phase: broadcasts only to the test group, the morning message at 07:30", () => {
-    expect(CONTROL_ROOM_DEFAULTS).toEqual({ digestAt: "07:30", broadcastTargets: "test-only" });
+  it("lets approved broadcasts reach the main groups, and sends the morning message at 07:30", () => {
+    expect(CONTROL_ROOM_DEFAULTS).toEqual({ digestAt: "07:30", broadcastTargets: "main-groups" });
   });
 
   it("has additive migrations whose tables carry the right prefix", () => {
@@ -533,7 +532,7 @@ describe("control-room: fix round 1", () => {
   });
 
   it("refuses to a direct message as a direct message in the trial phase", async () => {
-    const t = await start();
+    const t = await start({ settings: { "control-room.broadcastTargets": "test-only" } });
     await t.say(BQL, BQL, `gửi các nhóm B1.1: ${BODY}`, { threadKind: "user" });
     await t.flush();
     await t.say(CONTROL, BQL, "#A1 ok");
@@ -670,7 +669,7 @@ describe("control-room: fix round 1", () => {
   });
 
   it("shows the trial phase in the status, and not after the setting is opened", async () => {
-    const t = await start();
+    const t = await start({ settings: { "control-room.broadcastTargets": "test-only" } });
     await t.say(CONTROL, BQL, "trạng thái");
     await t.flush();
     expect(textsTo(t, CONTROL).some((x) => x.includes("Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm."))).toBe(true);

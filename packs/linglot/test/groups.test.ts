@@ -58,17 +58,23 @@ const post = (t: TestBot, threadId: string, text: string) =>
   t.bot.services.outbox.enqueue({ threadId, threadKind: "group", text }, { priority: 1, idempotencyKey: `test:${++n}`, feature: "control-room", correlationId: "test" });
 
 describe("the groups of a class", () => {
-  it("take messages only once confirmed; a private group only once its family was told; GV LINGLOT ONLINE never", async () => {
+  it("take messages once confirmed, a private group without a word about its family; GV LINGLOT ONLINE never", async () => {
     const t = await start();
+    // Nobody he knows is in them yet, so the names alone do not count.
     expect([MAIN, TEACHERS, PG.minh].map((g) => post(t, g, "x").refused)).toEqual(["not-confirmed", "not-confirmed", "not-confirmed"]);
     const added = await say(t, COORDINATOR, "thêm nhóm lớp B1.9");
     expect(added).toContain("nhóm giáo viên");
     expect(added).not.toMatch(/#A\d/u);
-    expect(post(t, TEACHERS, "x").refused).toBeUndefined();
+    expect([MAIN, TEACHERS, PG.minh, PG.an].map((g) => post(t, g, "x").refused)).toEqual([undefined, undefined, undefined, undefined]);
+    expect(post(t, MAIN, "x").held).toBe(true); // anything unusual there still gets one yes
+    await say(t, COORDINATOR, "ngừng nhắn nhà Minh lớp B1.9");
     expect(post(t, PG.minh, "x").refused).toBe("family-off");
+    // "đã trao đổi" from before still means: write to them.
     await say(t, COORDINATOR, "đã trao đổi với nhà Minh lớp B1.9");
     expect(post(t, PG.minh, "x").refused).toBeUndefined();
-    expect(post(t, PG.an, "x").refused).toBe("family-off");
+    await say(t, COORDINATOR, "ngừng nhắn nhà Minh lớp B1.9");
+    await say(t, COORDINATOR, "nhắn lại nhà Minh lớp B1.9");
+    expect(post(t, PG.minh, "x").refused).toBeUndefined();
     expect(post(t, ONLINE, "x").refused).toBe("read-only");
   });
 
@@ -86,7 +92,6 @@ describe("the groups of a class", () => {
   it("stop at once when one is removed: what was queued there is cancelled, and it can be added back", async () => {
     const t = await start();
     await say(t, COORDINATOR, "thêm nhóm lớp B1.9");
-    await say(t, COORDINATOR, "đã trao đổi với cả lớp B1.9");
     const queued = t.bot.services.outbox.enqueue({ threadId: PG.an, threadKind: "group", text: "mai" }, { priority: 1, idempotencyKey: "later", feature: "control-room", correlationId: "test", notBefore: vnDate(2026, 12, 22, 9, 0) });
     await say(t, COORDINATOR, "bỏ nhóm B1.9 Bảo An");
     expect(t.bot.services.db.prepare("SELECT state FROM outbox WHERE id = ?").get(queued.id)).toEqual({ state: "cancelled" });
@@ -107,7 +112,6 @@ describe("the groups of a class", () => {
   it("give a student renamed “Gv - …” nothing", async () => {
     const t = await start();
     await say(t, COORDINATOR, "thêm nhóm lớp B1.9");
-    await say(t, COORDINATOR, "đã trao đổi với cả lớp B1.9");
     await t.say(PG.minh, "hs-minh", "Vinh ơi lớp B1.9: GV chính cô Minh", { senderName: "Gv - Minh" });
     await t.say(CONTROL, "hs-minh", "Lớp B1.9: GV chính cô Minh", { senderName: "Gv - Minh" });
     await t.flush();

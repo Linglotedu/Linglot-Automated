@@ -1,5 +1,5 @@
 import { dirname, join } from "node:path";
-import { type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform } from "@linglot/core";
+import { classesAfter, classOpen, pauseAll, startAll, startReach, startState, type AlertEvent, type Broadcasts, type CommandBus, type Drafts, type Mode, type OutboxSettings, type Platform, type Requester, type StartReach, type StartState } from "@linglot/core";
 import { GradingAccuracy } from "./domain/accuracy.js";
 import { SessionCalendar } from "./domain/calendar.js";
 import { ClassStore } from "./domain/classes.js";
@@ -34,6 +34,7 @@ import { Operations, type AskedOperations, type AskOperations } from "./operatio
 import { ClassSheets, DEFAULT_SHEET_POLICY, type SheetPolicy } from "./sheets/class-sheets.js";
 import { GoogleSheetsClient, type SheetsPort } from "./sheets/client.js";
 import { GoogleAuth, SHEETS_SCOPE } from "./sheets/google-auth.js";
+import { GoogleKey } from "./sheets/google-status.js";
 import { StudentStore } from "./students.js";
 
 /** What the pack's features share. Built once per bot by the pack. */
@@ -78,7 +79,7 @@ export type LinglotServices = {
   notebook: Notebook;
   /** Midterm and final tests of each class's cycle, and what was entered for them. */
   tests: TestCycles;
-  /** How well the bot grades: per level, the GV's agreement over four weeks and the eval set's result (the level gate). */
+  /** How well the bot grades: per level, the GV's agreement over four weeks and the eval set's result (shown, never a condition). */
   accuracy: GradingAccuracy;
   /** What teachers were asked to do and how far the follow-up has come. Open one with `tellTeachers`; teacher-watch follows up. */
   teacherTasks: TeacherTasks;
@@ -128,7 +129,23 @@ export type LinglotServices = {
   /** Confirms a broadcast the control room made (the approval of its preview is the confirmation). Any other broadcast is refused. */
   confirmBroadcast: (id: string, by: string) => void;
   drafts: Pick<Drafts, "summaryForDay">;
-  modeOf: (feature: string) => Mode;
+  /**
+   * The feature's mode now. With `classId`: "shadow" too while Vinh was started for other classes only, so nothing about this
+   * class counts as said or asked.
+   */
+  modeOf: (feature: string, classId?: string) => Mode;
+  /** The one start switch: what runs and drafts now, what a start would reach, the start itself, and back to drafts. */
+  start: {
+    state: () => StartState;
+    /** `classes` empty: every class. The groups that would get messages, and the classes that would then be on. */
+    preview: (classes: string[]) => { state: StartState; classes: string[]; reach: StartReach };
+    run: (classes: string[], by: Requester) => StartState;
+    pause: (by: Requester) => { state: StartState; withdrawn: number };
+  };
+  /** The Google key: whether the class files can be opened, and the address to share them with (never the key). */
+  google: Pick<GoogleKey, "status" | "email">;
+  /** Takes an approval still waiting back (nothing runs). False when it is not waiting any more. */
+  closeAsk: (askId: string) => boolean;
   /** Runs an action through the command bus (permission, mode, approval and audit apply). */
   run: CommandBus["run"];
   /** Raises an alert on the platform's bus (deduped by key). */
@@ -282,6 +299,13 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const notices = new NoticeStore({ db: platform.db, emit });
   const gradings = new GradingStore({ db: platform.db, clock: platform.clock, emit });
   const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) });
+  const google = new GoogleKey({ auth: sheetsAuth, now: () => platform.clock.now().getTime() });
+  google.email();
+  const modeOf = (f: string, classId?: string): Mode => {
+    const mode = platform.modes.get(f);
+    return (mode === "auto" || mode === "confirm") && !classOpen(platform.settings, classId) ? "shadow" : mode;
+  };
+  const startDeps = { modes: platform.modes, settings: platform.settings, directory: platform.directory, withdraw: (features: string[]) => platform.outbox.cancelFeatures(features, "paused: back to drafts") };
   const notebook = new Notebook({
     db: platform.db, clock: platform.clock, directory: platform.directory, settings: platform.settings, classes, calendar, students, families, people, pinned: platform.pinned,
     mode: () => platform.modes.get("notebook"), run: (cmd) => platform.commands.run(cmd), emit, log: platform.log,
@@ -317,7 +341,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
     exams: new ExamStore({ db: platform.db, clock: platform.clock }),
     sheetProblems: new SheetProblems({ db: platform.db, clock: platform.clock }),
     askOperations: (q) => operations.ask(q),
-    sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf: (f) => platform.modes.get(f), policy: (classId) => sheetPolicyOf(platform, classId) }),
+    sheets: new ClassSheets({ port: sheetsPort, db: platform.db, clock: platform.clock, classes, alert, modeOf, policy: (classId) => sheetPolicyOf(platform, classId) }),
     steps: { skippedSince: (d) => reads.skippedSince(d) },
     statsState: (classId, isoWeek) => reads.statsStateOf(classId, isoWeek),
     familiesWaiting: () => reads.familiesWaiting(),
@@ -338,7 +362,19 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
       platform.broadcasts.confirm(id, by);
     },
     drafts: platform.drafts,
-    modeOf: (f) => platform.modes.get(f),
+    modeOf,
+    start: {
+      state: () => startState(startDeps),
+      preview: (classes) => {
+        const state = startState(startDeps);
+        const after = classesAfter(state, classes);
+        return { state, classes: after, reach: startReach(platform.directory, after) };
+      },
+      run: (classes, by) => startAll(startDeps, classes, by),
+      pause: (by) => pauseAll(startDeps, by),
+    },
+    google,
+    closeAsk: (askId) => platform.ask.withdraw?.(askId) === true,
     run: (cmd) => platform.commands.run(cmd),
     alert,
     groupClassified: (e) => fire(platform.events.emit("group.classified", e)),

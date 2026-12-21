@@ -1,9 +1,12 @@
-Linglot cần xác nhận {{count}} nhóm:
-{{#each items}}{{#if proposed}}{{code}} nhóm "{{groupName}}" → {{studentName}} ({{classId}})? Trả lời {{code}} đúng / {{code}} sai / {{code}} là <tên>
-{{/if}}{{#if unmatched}}{{code}} nhóm "{{groupName}}" chưa khớp bạn nào trong lớp {{classId}}. Trả lời {{code}} là <tên>
-{{/if}}{{#if auto}}{{code}} nhóm "{{groupName}}" Linglot đã tự xếp cho {{studentName}} ({{classId}}). Đúng không? Trả lời {{code}} đúng / {{code}} sai / {{code}} là <tên>
-{{/if}}{{#if leaver}}{{code}} bạn {{studentName}} rời lớp {{classId}} — nhóm riêng "{{groupName}}" giữ hay đóng? Trả lời {{code}} giữ / {{code}} đóng
-{{/if}}{{#if moved}}{{code}} nhóm "{{groupName}}" đổi tên sang lớp {{newClassId}} — bạn {{studentName}} chuyển lớp? Trả lời {{code}} đúng / {{code}} sai
-{{/if}}{{#if main}}{{code}} nhóm "{{groupName}}" là nhóm chính lớp {{classId}} phải không ạ? Trả lời {{code}} đúng / {{code}} sai, hoặc nhắn "thêm nhóm lớp {{classId}}" cho mọi nhóm của lớp
-{{/if}}{{#if teachers}}{{code}} nhóm "{{groupName}}" là nhóm giáo viên lớp {{classId}} phải không ạ? Trả lời {{code}} đúng / {{code}} sai
-{{/if}}{{/each}}
+Có {{count}} chỗ {{me}} chưa chắc, {{you}} cho {{me}} biết với ạ:
+{{#each items}}{{#if proposed}}- Nhóm “{{groupName}}” có phải của {{studentName}} lớp {{classId}} không ạ? ({{code}})
+{{/if}}{{#if unmatched}}- Nhóm “{{groupName}}” là của bạn nào lớp {{classId}} ạ? ({{code}})
+{{/if}}{{#if twin}}- Nhóm “{{groupName}}” trùng với nhóm “{{twin}}”: nhóm “{{groupName}}” có phải nhóm đang dùng không ạ? ({{code}})
+{{/if}}{{#if leaver}}- {{studentName}} đã nghỉ lớp {{classId}}, nhóm “{{groupName}}” giữ hay đóng ạ? ({{code}})
+{{/if}}{{#if moved}}- Nhóm “{{groupName}}” vừa đổi tên, trước là {{was}}: đổi thật không ạ? Trong lúc chờ {{me}} không nhắn gì vào đó. ({{code}})
+{{/if}}{{#if staff}}- Nhóm “{{groupName}}” có đúng là nhóm giáo viên chung của trung tâm không ạ? Đúng thì {{me}} nhận ra thầy cô trong các nhóm lớp luôn. ({{code}})
+{{/if}}{{#if learner}}- Nhóm “{{groupName}}” là nhóm giáo viên của một bạn học 1-1 phải không ạ? {{Me}} chưa thấy nhóm 1-1 nào cùng tên. ({{code}})
+{{/if}}{{#if person}}- “{{who}}” trong nhóm “{{groupName}}” là phụ huynh, học sinh hay ai ạ? ({{code}})
+{{/if}}{{/each}}{{#if strangers}}- {{Me}} chưa thấy ai của trung tâm trong mấy nhóm này, có đúng nhóm của mình không ạ: {{strangers}}?
+{{/if}}{{#if more}}Còn {{more}} chỗ nữa, tuần sau {{me}} hỏi tiếp.
+{{/if}}{{You}} nhắn một câu là được, ví dụ “nhóm … là của bạn … lớp …” hoặc “#G7 đúng”. Các nhóm khác {{me}} nhận ra hết rồi.

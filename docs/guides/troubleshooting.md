@@ -150,7 +150,9 @@ If you got **"The database has errors"**: do not restore anything yourself; mess
 - **A command in the wrong place, or without the right**: the bot only listens for commands in the control group, the test group and direct messages, and only from the management.
 - **Zalo is disconnected**: messages wait in the queue and go out once it reconnects; command replies that have waited more than 2 hours are dropped (see section 2).
 - **The computer's clock is wrong**: the bot holds messages to parents and students and raises "The computer's clock is wrong".
-- **A private group is not confirmed**: the bot sends nothing to a private group until someone answers the #G code for it.
+- **Vinh was not started**: automatic messages are only drafts until you say "Vinh bắt đầu đi" (or press **Start** on the **Features** page). When he was started for some classes only, the others still get drafts.
+- **A group Vinh is not sure about**: he sends nothing there (see the bottom of the **Status** page). Add one of the centre's teachers to it, or tell Vinh: "nhóm … là của bạn … lớp …".
+- **A family you told him to leave alone**: type `nhắn lại nhà Khôi lớp B1.9`.
 - **Zalo blocks sends from the Linglot account**: the **Status** page has a red light "Sending: everything stopped". Zalo refused several messages in a row in at least three different groups, so the bot stopped sending anything to keep the account from being locked. Do not send to many groups by hand from this account; tell Tri. After 30 minutes the bot tries one message to the control group (then less often while it is still refused); once it goes through, the bot sends as usual and Tri gets "Zalo accepts messages again". To send again at once: type `resume sending` in the control group, then approve the #A code shown on the **Status** page.
 - **The bot stopped while sending**: there is an alert "Messages were being sent when the bot stopped". The bot does **not** resend messages that may or may not have gone out, because missing one message is better than sending a parent the same message twice.
 

@@ -105,7 +105,7 @@ export type FeatureCtx<S = unknown> = {
    * Queues a message through the outbox under this feature (shadow mode stores a draft). To a class's main group it goes
    * only with `cleared` (one of the posts the centre allows); without it the management is asked first.
    */
-  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date; cleared?: MainClearance }): EnqueueResult;
+  send(m: OutgoingMessage, o: { idempotencyKey: string; priority?: Priority; notBefore?: Date; deadline?: Date; cleared?: MainClearance; /** Only a draft, whatever the mode (a class he has not started with). */ draft?: boolean }): EnqueueResult;
   /**
    * Queues a reaction (an emoji on a message) through the outbox under this feature, like `send`: in shadow it is a draft
    * that never reaches Zalo, off drops it, and the same key reacts once.
@@ -252,6 +252,8 @@ export type PackDef<S = unknown> = {
    * libraries such as the image and PDF ones), so a release or image where they do not load fails its self-test.
    */
   selfTest?: () => Promise<void>;
+  /** Whether the pack can open the centre's files (Google Sheets), and the address to share a file with, for the dashboard. Never the key. */
+  fileAccess?(services: S): Promise<{ state: "missing" | "unreadable" | "failing" | "ok"; email?: string; detail?: string }>;
   /** What the conversation needs to know of the pack (conversation/turn.ts). */
   conversation?: {
     /** Lines in plain Vietnamese about the live state, for the truthful sheet of what works now (which class data is entered…). */
@@ -262,6 +264,8 @@ export type PackDef<S = unknown> = {
     pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number }>;
     /** The tool that keeps what a colleague told him (`{ text }`), for when he says he will remember and called none. */
     keepWith?: string;
+    /** The feature that answers families: while it only drafts, nothing he says in a family's group goes out. */
+    familyFeature?: string;
     /** Why a reply to a family states something the tools did not return, or undefined when it may be sent. */
     checkFamilyReply?: (i: FamilyCheckInput) => string | undefined;
   };

@@ -1,9 +1,18 @@
 import type { Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
 import type { Directory } from "../directory/directory.js";
+import type { Bi } from "../i18n/lang.js";
 import { actorOf, MODE_ORDER, type Mode, type Requester } from "./types.js";
 
-export type ModeDeclaration = { defaultMode: Mode; maxMode?: Mode };
+export type ModeDeclaration = {
+  defaultMode: Mode;
+  maxMode?: Mode;
+  /** It writes only to the management: the start switch leaves it as it is. */
+  managementOnly?: boolean;
+  /** What people call the feature. */
+  title?: Bi;
+};
+export type ModeState = { feature: string; mode: Mode; maxMode: Mode; managementOnly?: boolean; title?: Bi };
 
 const rank = (m: Mode): number => MODE_ORDER.indexOf(m);
 
@@ -30,7 +39,7 @@ export class ModeRegistry {
   declare(feature: string, d: ModeDeclaration): void {
     const max = d.maxMode ?? "auto";
     if (rank(d.defaultMode) > rank(max)) throw new ModeError(`Default mode ${d.defaultMode} of "${feature}" is above its maxMode ${max}`);
-    this.declared.set(feature, { defaultMode: d.defaultMode, maxMode: max });
+    this.declared.set(feature, { ...d, maxMode: max });
   }
 
   /** The stored mode, never above the feature's maxMode. */
@@ -58,8 +67,10 @@ export class ModeRegistry {
   }
 
   /** Every declared feature with its current mode (for the admin page and the help text). */
-  list(): { feature: string; mode: Mode; maxMode: Mode }[] {
-    return [...this.declared].map(([feature, d]) => ({ feature, mode: this.get(feature), maxMode: d.maxMode ?? "auto" }));
+  list(): ModeState[] {
+    return [...this.declared].map(([feature, d]) => ({
+      feature, mode: this.get(feature), maxMode: d.maxMode ?? "auto", ...(d.managementOnly ? { managementOnly: true } : {}), ...(d.title ? { title: d.title } : {}),
+    }));
   }
 
   private mayEnableAuto(by: Requester): boolean {

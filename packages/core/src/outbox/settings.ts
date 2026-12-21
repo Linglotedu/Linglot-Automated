@@ -29,6 +29,8 @@ export const outboxSettingsSchema = z.object({
    * sent except to the pinned control group and direct messages to staff. Not shown on the page (a command changes it).
    */
   paused: z.boolean(),
+  /** The classes whose groups get what the features send ("bắt đầu với lớp B1.9 trước"); empty: every class. Messages to the others stay drafts. */
+  classes: z.array(z.string().min(1)),
 })
   .refine((s) => s.jitterMinSeconds <= s.jitterMaxSeconds, { message: "jitter min must not be above max", path: ["jitterMinSeconds"] })
   .refine((s) => s.broadcastGapMinSeconds <= s.broadcastGapMaxSeconds, { message: "broadcast gap min must not be above max", path: ["broadcastGapMinSeconds"] })
@@ -63,6 +65,7 @@ export const OUTBOX_SETTINGS_DEFAULTS: OutboxSettings = {
   staffRoles: ["admin", "bql", "staff", "gv", "ta", "chuyen_mon"],
   failurePauseSeconds: 120,
   paused: false,
+  classes: [],
 };
 
 /** Rate limits and quiet hours need a typed confirmation on the admin page; the rest is Tri's. */
@@ -79,6 +82,7 @@ export const OUTBOX_FIELDS: Record<string, FieldMeta> = {
   broadcastGapMaxSeconds: { labelVi: "Khoảng cách giữa các nhóm khi gửi hàng loạt, nhiều nhất (giây)", labelEn: "Gap between groups in a broadcast, at most (seconds)", edit: "confirm" },
   broadcastConfirmAboveGroups: { labelVi: "Gửi tới nhiều hơn số nhóm này thì cần ban quản lý duyệt", labelEn: "A broadcast to more groups than this needs the management to approve", edit: "readonly" },
   retryMinutes: { labelVi: "Thử gửi lại sau (phút)", labelEn: "Retry sending after (minutes)", edit: "readonly" },
+  classes: { labelVi: "Chỉ nhắn các lớp này (trống: mọi lớp)", labelEn: "Only these classes get messages (empty: every class)", edit: "readonly" },
   staffRoles: { labelVi: "Vai trò được tính là nhân viên", labelEn: "Roles that count as staff", edit: "readonly" },
 };
 

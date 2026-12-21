@@ -17,7 +17,7 @@ const MIN = 60_000;
 /** A question put to a teacher group stays open for an answer this long. */
 const ANSWER_WINDOW_MS = 30 * MIN;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const given = (name: string): string => name.trim().split(/\s+/u).at(-1) ?? name;
 const hhmm = (d: Date): string => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
@@ -108,7 +108,7 @@ async function notifyChild(ctx: Ctx, s: StudentRef, at: Date): Promise<void> {
   if (paused !== undefined && paused.getTime() > at.getTime()) return;
   const dayStart = new Date(`${session.date}T00:00:00+07:00`);
   if (ctx.pack.notices.since(dayStart, { studentId: s.id }).some((n) => n.kind === "absence" || n.kind === "excuse")) return;
-  // A private group stays quiet until the family was told; and the child's group must be the one confirmed group.
+  // Nothing in a private group that was switched off; and the child's group must be the one confirmed group.
   const fam = ctx.pack.families.familyOf(s.id);
   if (!fam || !ctx.pack.families.isOn(s.id)) return;
   const link = linkFor(ctx, cls, session.date);

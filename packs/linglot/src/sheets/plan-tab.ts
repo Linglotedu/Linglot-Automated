@@ -13,7 +13,7 @@ export type PlanLesson = { start?: string; n?: number };
 /** Work handed in that day. `weak`: the cell says to do it ("làm Workbook"), not to hand it in. */
 export type PlanWork = { kind: AssignmentKind; title: string; weak?: true };
 export type CellReading = { lessons: PlanLesson[]; work: PlanWork[]; /** The Workbook set that day ("nhận Workbook 12"), by its title. */ workbookSet?: string; exam?: ExamKind; /** "Nghỉ học". */ off: boolean; /** Work named in words the rules do not know. */ unread: string[] };
-export type PlanDay = CellReading & { date: string; /** The day as written: "Thứ 3". */ label: string; text: string };
+export type PlanDay = CellReading & { date: string; /** The day as written: "Thứ 3". */ label: string; text: string; /** The one cell the text stands in (0-based); absent when it is spread over several. */ at?: { row: number; col: number } };
 export type PlanWeek = {
   monday: string;
   /** The week's number, counted on when the one written breaks the count. */
@@ -246,13 +246,13 @@ export function weekInHeader(cell: string, today: string, expected?: string): { 
   return when && { monday: when.monday, ...(no === undefined ? {} : { number: Number(no) }) };
 }
 
-type Block = { col: number; header: string; intro: string[][]; days: { weekday: number; label: string; lines: string[] }[] };
+type Block = { col: number; header: string; intro: string[][]; days: { weekday: number; label: string; lines: string[]; at?: { row: number; col: number } | undefined }[] };
 
 function blocksOf(rows: string[][]): Block[] {
   const out: Block[] = [];
   let at: Block | undefined;
   let gap = false;
-  for (const row of rows) {
+  for (const [r, row] of rows.entries()) {
     const h = row.findIndex((c) => HEADER.test(foldVi(c)));
     if (h >= 0) {
       at = { col: h, header: nfc(row[h] as string).trim(), intro: [], days: [] };
@@ -268,12 +268,14 @@ function blocksOf(rows: string[][]): Block[] {
     const d = row.findIndex((c) => dayOf(c) !== undefined);
     const last = at.days.at(-1);
     if (d >= 0 && (last === undefined || (dayOf(row[d] as string) as number) > last.weekday)) {
-      const lines = row.slice(d + 1).map((c) => nfc(c).trim()).filter((c) => c !== "");
-      at.days.push({ weekday: dayOf(row[d] as string) as number, label: nfc(row[d] as string).trim(), lines });
+      const cells = row.flatMap((c, col) => (col > d && c.trim() !== "" ? [{ col, text: nfc(c).trim() }] : []));
+      const col = cells.length === 0 ? d + 1 : cells.length === 1 ? cells[0]?.col : undefined;
+      at.days.push({ weekday: dayOf(row[d] as string) as number, label: nfc(row[d] as string).trim(), lines: cells.map((c) => c.text), ...(col === undefined ? {} : { at: { row: r, col } }) });
       gap = false;
     } else if (d < 0 && !gap && last !== undefined) {
       // A day written over two rows: the second has no day name.
       last.lines.push(...row.map((c) => nfc(c).trim()).filter((c) => c !== ""));
+      last.at = undefined;
     } else if (d < 0 && !gap && last === undefined) {
       at.intro.push(row.slice(at.col).map((c) => nfc(c)));
     }
@@ -314,7 +316,7 @@ export function parsePlanTab(rows: string[][], today: string, o: ParseOptions = 
       ...(no === undefined ? {} : { number: Number(no) }),
       days: b.days.map((d) => {
         const text = d.lines.join("\n");
-        return { date: addDays(monday, d.weekday - 1), label: d.label, text, ...readCell(text) };
+        return { date: addDays(monday, d.weekday - 1), label: d.label, text, ...readCell(text), ...(d.at ? { at: d.at } : {}) };
       }),
     });
   }
@@ -417,7 +419,7 @@ export type NextWeekOptions = {
   /** The class is off that day (a break the centre entered): the reason, or "". */
   off: (date: string) => string | undefined;
 };
-export type NextWeek = { header: string; /** Two columns: the day and its work, after the lines under the header. */ rows: string[][]; newStage: boolean; from: PlanWeek };
+export type NextWeek = { header: string; /** Two columns: the day and its work, after the lines under the header. */ rows: string[][]; /** The date of each row that is a day. */ dates: (string | undefined)[]; newStage: boolean; from: PlanWeek };
 
 /** A week to copy: lessons as usual, no exam, no day off, none called off. */
 const isNormal = (w: PlanWeek, o: NextWeekOptions): boolean => w.days.some((d) => d.lessons.length > 0) && w.days.every((d) => d.exam === undefined && !d.off && (d.lessons.length === 0 || !o.cancelled(d.date)));
@@ -472,7 +474,7 @@ export function nextWeekOf(weeks: PlanWeek[], monday: string, o: NextWeekOptions
 
   const latest = before.find((w) => w.number !== undefined);
   const weekNo = newStage ? 1 : latest?.number === undefined ? undefined : latest.number + Math.round((Date.parse(monday) - Date.parse(latest.monday)) / (7 * 86_400_000));
-  return { header: headerFor(from.header, monday, weekNo), rows: [...from.intro.map((r) => (newStage ? r.map(nextStage) : r)), ...from.days.map((d) => [d.label, cell(d)])], newStage, from };
+  return { header: headerFor(from.header, monday, weekNo), rows: [...from.intro.map((r) => (newStage ? r.map(nextStage) : r)), ...from.days.map((d) => [d.label, cell(d)])], dates: [...from.intro.map(() => undefined), ...from.days.map((d) => addDays(d.date, shift))], newStage, from };
 }
 
 /** "Đợt học thứ 2" becomes "Đợt học thứ 3" when a new stage starts. */

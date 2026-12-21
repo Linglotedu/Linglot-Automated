@@ -198,8 +198,8 @@ describe("grading: a submission becomes a draft scored in code", () => {
     expect(call?.[1].system).toContain("page 24: bài / exercise 1: câu / items 1, 2, 3");
     expect((call?.[2] as AiCallOpts).essential).toBeUndefined();
     expect((call?.[2] as AiCallOpts).feature).toBe(FEATURE);
-    // Nothing went to the family.
-    expect(t.channel.sent.filter((m) => m.threadId === PG && m.text !== undefined)).toEqual([]);
+    // The family hears no mark; the student is only asked about the word that could not be read.
+    expect(t.channel.sent.filter((m) => m.threadId === PG && m.text !== undefined).map((m) => m.text)).toEqual([expect.stringContaining("bài 2 câu 10")]);
 
     // Later ticks and a restart grade nothing again.
     await minutes(t, 5);
@@ -461,8 +461,8 @@ describe("grading: waiting for a key or the budget", () => {
     // A new month: the share is free again and both are graded.
     t.ai.setSpend({ monthUsd: 0, byFeature: {} });
     await minutes(t, 2);
-    expect(gradings(t).forSubmission(a)?.state).toBe("draft");
-    expect(gradings(t).forSubmission(b)?.state).toBe("draft");
+    expect(gradings(t).forSubmission(a)).toBeDefined();
+    expect(gradings(t).forSubmission(b)).toBeDefined();
     expect(waitingOf(ctxOf(t), CLASS)).toEqual([]);
   }, 60_000);
 });

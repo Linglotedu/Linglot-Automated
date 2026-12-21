@@ -1,10 +1,10 @@
 import { vnDate } from "@linglot/core";
 import { ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type AssignmentKind } from "@linglot/pack-linglot";
-import { CLASS, CONTROL, GV, MAIN, STUDENTS, TEACHERS, type PilotPart, type PilotStudent, type PilotWorld } from "./world.js";
+import { CLASS, CONTROL, MAIN, STUDENTS, TEACHERS, type PilotPart, type PilotStudent, type PilotWorld } from "./world.js";
 
 /** Last week, whose table is made on this Monday, and this week, whose provisional table goes out on Friday evening. */
 const LAST = "2026-W51";
-/** Marked well, missing the notebook, marked low, and a family nobody switched on. */
+/** Marked well, missing the notebook, marked low, and a family Vinh was told to leave alone. */
 const [GOOD, NO_BOOK, LOW, OFF] = STUDENTS as [PilotStudent, PilotStudent, PilotStudent, PilotStudent];
 const given = (s: PilotStudent): string => s.name.split(" ").at(-1) ?? s.name;
 
@@ -22,10 +22,9 @@ const tables = (w: PilotWorld, thread: string, since: Date): { text: string; ima
 
 const MONDAY = vnDate(2026, 12, 21, 0, 0);
 
-/** T7, the weekly statistics: Monday's table from last week's results, one yes, the post and the private notes; Friday's provisional table. */
+/** T7, the weekly statistics: Monday's table from last week's results, shown and then posted and the private notes; Friday's provisional table. */
 export const t7: PilotPart = {
   task: "T7",
-  modes: { "weekly-stats": "auto", "friday-progress": "auto" },
   steps: [
     {
       at: "Mon 08:30",
@@ -48,14 +47,12 @@ export const t7: PilotPart = {
     },
     {
       at: "Mon 09:50",
-      async do(w) {
+      do(w) {
         const at = vnDate(2026, 12, 21, 9, 0);
         const [teachers, control] = [tables(w, TEACHERS, at), tables(w, CONTROL, at)];
-        const shown = (list: { text: string; images: number }[]): boolean => list.some((x) => x.images > 0) && list.some((x) => x.text.includes("Một người trả lời “duyệt” là được"));
-        w.check("9h thứ 2: ảnh bảng thống kê kèm lời nhận xét gửi nhóm giáo viên và nhóm vận hành để duyệt", shown(teachers) && shown(control), `${teachers.length} / ${control.length} tin`);
-        w.check("Chưa duyệt thì chưa đăng gì lên nhóm chính", tables(w, MAIN, MONDAY).length === 0);
-        await w.t.say(TEACHERS, GV, "duyệt");
-        await w.t.flush();
+        const shown = (list: { text: string; images: number }[]): boolean => list.some((x) => x.images > 0) && list.some((x) => x.text.includes("11:00 em đăng lên nhóm chính"));
+        w.check("9h thứ 2: ảnh bảng thống kê kèm lời nhận xét cho nhóm giáo viên và nhóm vận hành xem trước", shown(teachers) && shown(control), `${teachers.length} / ${control.length} tin`);
+        w.check("Trước 11h chưa đăng gì lên nhóm chính", tables(w, MAIN, MONDAY).length === 0);
       },
     },
     {
@@ -63,7 +60,7 @@ export const t7: PilotPart = {
       do(w) {
         const posts = tables(w, MAIN, MONDAY);
         const post = posts[0]?.text ?? "";
-        w.check("11h: một bài đăng trên nhóm chính, có ảnh bảng và lời khen theo số liệu", posts.length === 1 && (posts[0]?.images ?? 0) >= 1 && post.includes(`${GOOD.name} (Workbook 9,5; TAK12 Rất tốt)`), post.split("\n").slice(0, 3).join(" | "));
+        w.check("11h, không ai phải duyệt: một bài đăng trên nhóm chính, có ảnh bảng và lời khen theo số liệu", posts.length === 1 && (posts[0]?.images ?? 0) >= 1 && post.includes(`${GOOD.name} (Workbook 9,5; TAK12 Rất tốt)`), post.split("\n").slice(0, 3).join(" | "));
         w.check("Bài đăng trên nhóm chính không chê, không nhắc tên bạn nào còn thiếu", ![NO_BOOK, LOW, OFF].some((s) => post.includes(given(s))) && !/thiếu|chưa|nhắc/u.test(post));
         const note = w.sentTo(NO_BOOK.threadId, MONDAY).filter((x) => x.includes("còn thiếu vở ghi"));
         w.check("Cùng giờ, bạn còn thiếu bài nhận một tin nhắn riêng nhẹ nhàng", note.length === 1, note.join(" | "));

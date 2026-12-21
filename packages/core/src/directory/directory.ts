@@ -1,6 +1,6 @@
 import type { Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
-import { normalizeVi } from "../time/normalize-vi.js";
+import { foldVi, normalizeVi } from "../time/normalize-vi.js";
 import { DirectoryRepo, type GroupRow, type MemberRow } from "./repo.js";
 
 /** Roles are strings; packs add their own with `Directory.registerRoles`. */
@@ -11,7 +11,11 @@ export const CORE_ROLES = ["admin", "bql", "owner", "staff"] as const;
 /** `teachers`: the group of one class's teachers. `staff`: the centre-wide staff group, which the account only reads. */
 export type GroupKind = "main" | "private" | "control" | "staff" | "teachers" | "one_to_one" | "test" | "unknown";
 
-export type Evidence = { source: "rule" | "sheet" | "ai" | "person"; detail: string; at: Date };
+/**
+ * Where a classification comes from. "person": somebody said so. "name": the group's own name says plainly what it is. Both
+ * count as confirmed; a person's word always wins over a name. The others are guesses.
+ */
+export type Evidence = { source: "rule" | "sheet" | "ai" | "name" | "person"; detail: string; at: Date };
 
 export type GroupRecord = {
   zaloId: string;
@@ -25,7 +29,7 @@ export type GroupRecord = {
   subjectId?: string;
   confidence: number;
   evidence?: Evidence;
-  /** True only when the current classification's evidence is from a person. */
+  /** True when a person said what the group is, or its name says it plainly (evidence "person" or "name"). */
   confirmed: boolean;
 };
 
@@ -49,6 +53,15 @@ export type Classification = {
 
 export type DirectoryLogger = { warn(obj: Record<string, unknown>, msg?: string): void };
 
+/** "GV- MINH ANH 1-1", "gv Minh Anh": a teachers' group by its name, whatever it was once taken for. */
+export const namedForTeachers = (name: string): boolean => /^\s*(?:gv|giao vien)(?![\p{L}\p{N}])/iu.test(foldVi(name));
+
+/** A person said it, or the name says it plainly. A group named for the teachers is no family's unless a person said so. */
+function settled(r: GroupRow): boolean {
+  if (r.evidence_source === "person") return true;
+  return r.evidence_source === "name" && !((r.kind === "private" || r.kind === "one_to_one") && namedForTeachers(r.name));
+}
+
 /** A directory call that cannot be honoured (unknown group, unclassified group, unknown role). */
 export class DirectoryError extends Error {
   constructor(message: string) {
@@ -65,7 +78,7 @@ function toGroup(r: GroupRow): GroupRecord {
     active: r.active === 1,
     kind: r.kind as GroupKind,
     confidence: r.confidence,
-    confirmed: r.evidence_source === "person",
+    confirmed: settled(r),
   };
   if (r.class_id !== null) g.classId = r.class_id;
   if (r.subject_id !== null) g.subjectId = r.subject_id;
@@ -200,26 +213,24 @@ export class Directory {
     return this.repo.groupsOfSubject(subjectId).map(toGroup);
   }
 
-  /** Active groups whose classification no person has confirmed. */
+  /** Active groups that are not confirmed, by a person or by a plain name. */
   unconfirmed(): GroupRecord[] {
-    return this.repo.unconfirmed().map(toGroup);
+    return this.repo.activeGroups().filter((r) => !settled(r)).map(toGroup);
   }
 
   /**
-   * May the account write in this family's group? Off until a person said the family was told (`setVoice`), and off again
-   * when the group is no longer confirmed, no longer active, or about another subject than then.
+   * May the account write in this family's group? On as soon as the group is confirmed, until a person switches it off
+   * (`setVoice`): that stays off, whoever the group is about later, until a person switches it on again.
    */
   voiceOn(zaloId: string): boolean {
     const g = this.repo.group(zaloId);
-    const v = this.repo.voice(zaloId);
-    return g !== undefined && v?.voice === 1 && g.active === 1 && g.evidence_source === "person" && (g.subject_id ?? "") === v.subject_id;
+    return g !== undefined && g.active === 1 && settled(g) && this.repo.voice(zaloId)?.voice !== 0;
   }
 
-  /** Switches the account's voice in a family's group on or off. Only a group a person confirmed can be switched on. */
+  /** Switches the account's voice in a family's group off, or on again. */
   setVoice(zaloId: string, on: boolean, by: string): void {
     const g = this.repo.group(zaloId);
     if (!g) throw new DirectoryError(`Unknown group ${zaloId}`);
-    if (on && g.evidence_source !== "person") throw new DirectoryError(`Group ${zaloId} is not confirmed yet`);
     this.repo.writeVoice(zaloId, g.subject_id ?? "", on, by, this.stamp());
   }
 

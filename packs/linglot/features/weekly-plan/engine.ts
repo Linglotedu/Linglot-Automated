@@ -8,10 +8,9 @@ import type { WeeklyPlanSettings } from "./settings.js";
 export type Ctx = FeatureCtx<LinglotServices>;
 
 export const FEATURE_ID = "weekly-plan";
-/** The folded title of the teachers' plan tab. */
-export const PLAN_TAB = "ke hoach";
+export { PLAN_TAB } from "../../src/plan-file.js";
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 export const settingsOf = (ctx: Ctx, classId: string): WeeklyPlanSettings => ctx.settings.get<WeeklyPlanSettings>(classId);
 

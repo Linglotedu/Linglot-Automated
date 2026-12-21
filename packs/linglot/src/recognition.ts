@@ -1,7 +1,7 @@
-import { compactVi, normalizeVi, type GroupKind } from "@linglot/core";
+import { compactVi, foldVi, namedForTeachers, normalizeVi, type GroupKind } from "@linglot/core";
 import { CLASS_ID_PATTERN } from "./class-id.js";
 
-/** The group names the rules look for. They only propose: the control and test groups are pinned by id (M5). */
+/** The group names the rules look for. A class, private or staff group whose name is plain counts as confirmed (group-registry): the control and test groups are pinned by id (M5). */
 export type RecognitionConfig = { control: string[]; test: string[]; staff: string[] };
 
 export type Recognition = {
@@ -9,6 +9,8 @@ export type Recognition = {
   classId?: string;
   /** The student's name as written in a private group's name (original spelling, trimmed). */
   studentName?: string;
+  /** The learner a 1-1 group is about, and whose teachers' group a "GV- … 1-1" is, as written there. */
+  learnerName?: string;
   confidence: number;
   /** Why, for the evidence record. */
   reason: string;
@@ -25,6 +27,26 @@ const SEPARATORS = /^[\s.\-–—_:,;|]+/u;
  */
 const TEACHERS_WORD = String.raw`(?:nhom\s+)?(?:gv|giao\s+vien)`;
 const TEACHERS = new RegExp(String.raw`^(?:${TEACHERS_WORD}[\s.\-–—_:]*(?:lop\s+)?(?<a>[abc][12]\s?\.\s?\d+|ie\s?\d+)|(?:lop\s+)?(?<b>[abc][12]\s?\.\s?\d+|ie\s?\d+)[\s.\-–—_:]+${TEACHERS_WORD})(?:[\s.\-–—]+linglot)?[\s.]*$`, "u");
+
+/** Words of a group that is no child's: "B1.9. Phụ huynh", "B1.9 - Tài liệu". */
+const NOT_A_NAME = /(?:^|\s)(?:nhom|lop|phu huynh|ph|hoc sinh|hoc vien|hs|hv|gv|giao vien|tro giang|zoom|tai lieu|thong bao|bai tap|btvn|on thi|luyen|lich|test|thu|cu|moi|chung|online|linglot|group|class)(?:\s|$)/u;
+
+/** Does what follows the class code plainly read as a person's name? For a class with no list yet to compare it with. */
+export function plainName(name: string): boolean {
+  const f = foldVi(name).replace(/\([^)]*\)/gu, " ").trim();
+  const words = f.split(/\s+/u);
+  return words.length <= 6 && /^[\p{L}\s]+$/u.test(f) && f.replace(/\s/gu, "").length >= 2 && !NOT_A_NAME.test(f);
+}
+
+/** The child's name in a 1-1 group's name ("IELTS - NGỌC ÁNH 1-1"): what is left without the class, "1-1" and general words. */
+export function nameInOneToOne(name: string): string {
+  return normalizeVi(name)
+    .replace(/1\s*-\s*1/gu, " ")
+    .replace(/(?<![\p{L}\p{N}])(?:[abc][12]\s?\.\s?\d+|ie\s?\d+|ielts|linglot|gv|nhóm|nhom|lớp|lop|riêng|rieng)(?![\p{L}\p{N}])/giu, " ")
+    .replace(/[.\-–—_:,;|()]+/gu, " ")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
 
 /** foldVi for one code point, without trimming (a space stays a space). */
 const foldChar = (ch: string): string => ch.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d");
@@ -51,6 +73,7 @@ const sameName = (name: string, list: string[]): boolean => list.some((n) => com
  * give the same answer.
  * - control / test / staff: the name equals one of the configured names (punctuation and spacing ignored);
  * - teachers: "GV" and a class code, nothing else;
+ * - teachers of a 1-1 learner: "GV", the learner's name and "1-1"; any other name that starts with GV is no family's either;
  * - one_to_one: the name contains "1-1";
  * - main: a class code, then "nhóm chính";
  * - private: a class code, a separator ("." "-" or a space) and a remaining name;
@@ -65,7 +88,13 @@ export function recognizeGroup(name: string, cfg: RecognitionConfig): Recognitio
   const { folded, offsets } = foldWithOffsets(text);
   const gv = TEACHERS.exec(folded.trim());
   if (gv) return { kind: "teachers", classId: (gv.groups?.a ?? gv.groups?.b ?? "").toUpperCase().replace(/\s+/gu, ""), confidence: 0.95, reason: "tên có dạng GV <lớp>" };
-  if (ONE_TO_ONE.test(folded)) return { kind: "one_to_one", confidence: 0.85, reason: "tên có dạng 1-1" };
+  // "GV- MINH ANH 1-1" is the teachers' group of that 1-1 learner: a name that starts with GV is never a family's.
+  if (namedForTeachers(text)) {
+    return ONE_TO_ONE.test(folded)
+      ? { kind: "teachers", learnerName: nameInOneToOne(text), confidence: 0.85, reason: "tên có dạng GV <tên học viên> 1-1" }
+      : { kind: "unknown", confidence: 0.2, reason: "nhóm giáo viên nhưng chưa rõ của lớp nào" };
+  }
+  if (ONE_TO_ONE.test(folded)) return { kind: "one_to_one", learnerName: nameInOneToOne(text), confidence: 0.85, reason: "tên có dạng 1-1" };
 
   const m = CLASS_PREFIX.exec(folded);
   if (!m) return { kind: "unknown", confidence: 0, reason: "tên không theo mẫu nào" };
@@ -74,7 +103,7 @@ export function recognizeGroup(name: string, cfg: RecognitionConfig): Recognitio
   const rest = afterCode.replace(SEPARATORS, "");
   if (rest.startsWith("nhom chinh")) return { kind: "main", classId, confidence: 0.95, reason: "tên có dạng <lớp> NHÓM CHÍNH" };
   // A private group needs a separator between the code and the name.
-  if (rest !== "" && SEPARATORS.test(afterCode)) {
+  if (rest !== "" && SEPARATORS.test(afterCode) && !namedForTeachers(rest)) {
     const start = offsets[folded.length - rest.length] ?? text.length;
     const studentName = text.slice(start).trim();
     if (studentName !== "") return { kind: "private", classId, studentName, confidence: 0.7, reason: "tên có dạng <lớp>. <tên học sinh>" };

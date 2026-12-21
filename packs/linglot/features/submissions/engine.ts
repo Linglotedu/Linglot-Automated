@@ -25,7 +25,7 @@ export type Ctx = FeatureCtx<LinglotServices>;
 export const FEATURE_ID = "submissions";
 export const CLASSIFY_PROMPT = "submission-classify";
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 const MIN = 60_000;
 /** A child's answer to "which book is it?" is read for this long. */
@@ -362,7 +362,7 @@ const BOOK_NAMES: Partial<Record<AssignmentKind, Bi>> = {
 
 /**
  * One line to the student, in their own confirmed private group only, whatever group the photo came to: he is "thầy" there
- * whoever of the family reads along. Returns whether a real message was queued (a draft, or a family not switched on, is not).
+ * whoever of the family reads along. Returns whether a real message was queued (a draft, or a family switched off, is not).
  */
 function tellStudent(ctx: Ctx, studentId: string, template: string, data: Record<string, unknown>, key: string): boolean {
   const family = ctx.pack.families.familyOf(studentId);

@@ -15,7 +15,7 @@ export const EXTRACT_PROMPT = "key-extract";
 /** How long a draft key waits for its "ok" and may be edited, and how long "bài 3 câu 2 …" with no page names the last key (24 hours, the approval's life). */
 export const RECENT_MS = 24 * 3_600_000;
 
-export const modeOf = (ctx: Ctx): Mode => ctx.pack.modeOf(FEATURE_ID);
+export const modeOf = (ctx: Ctx, classId?: string): Mode => ctx.pack.modeOf(FEATURE_ID, classId);
 export const msgOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 export const settingsOf = (ctx: Ctx): AnswerKeysSettings => ctx.settings.get<AnswerKeysSettings>();
 

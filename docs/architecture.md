@@ -24,7 +24,7 @@ internal matters. Every fixed time of the week is checked together by `simulate 
 | cô Hiền (coordinator) | `bql` | operations group, direct message |
 | Tri (builder) | `admin` | everything above, plus logs, the repository and releases |
 | Teachers, assistants, curriculum staff | `gv`, `ta`, `chuyen_mon`, `staff` | their class's teacher group, direct message |
-| Parents, students | `ph`, `hs` (from family groups) | never command anything; Vinh talks with them only in the private group of a family that was told |
+| Parents, students | `ph`, `hs` (from family groups) | never command anything; Vinh talks with them only in their own private group, unless that family was switched off |
 
 It runs on one Windows PC as a service, with a local admin page ("Bảng điều khiển") at `http://127.0.0.1:<port>`.
 
@@ -55,17 +55,17 @@ features write only to the management and start in `auto`; every other one start
 | `control-room` | Commands, broadcasts, "dừng gửi", "duyệt"/"sửa:" of main-group drafts, the 07:30 morning message, the guide (management only) |
 | `staff` | Heads of level, working hours, reachability |
 | `teacher-watch` | In the class's teacher group: no link 5 minutes before, no report 1 hour after, the recording, the file next morning, unmarked work Saturday 21:30; the seen, again and operations ladder |
-| `weekly-plan` | Reads the KẾ HOẠCH tab every 10 minutes (lessons, numbers, exams, work due); Sunday 08:00 the next week's plan into the tab VINH, teachers invited to post it |
+| `weekly-plan` | Reads the KẾ HOẠCH tab every 10 minutes (lessons, numbers, exams, work due); what was said in the chat counts over it and is corrected in the file; Sunday 08:00 the next week's plan below the last, teachers invited to post it |
 | `reminders` | 30 minutes before every lesson, one line in the main group |
 | `late-students` | Attendance lines in GV LINGLOT ONLINE reach the child's private group with the lesson link |
 | `submissions` | Hand-ins in the private groups by kind; the week closes Sunday 20:00 |
 | `scores-capture` | Scores read from screenshots or typed by teachers |
 | `nudges` | Chasing homework in the private groups: 19:30, 21:30, Friday after the table, Saturday and Sunday 08:00; illness pauses |
 | `friday-progress` | Friday 20:30: the provisional table's picture in the main group, no approval |
-| `weekly-stats` | Monday 09:00: the table's picture to the teacher and operations groups, one approval; 11:00 posted with praise, gentle private notes; marks in the tab VINH |
+| `weekly-stats` | Monday 09:00: the table's picture to the teacher and operations groups; 11:00 posted with praise, gentle private notes; marks in the class's file |
 | `results-import` | Asks cô Hiền for K12 and web results (Friday 19:30, Sunday 20:00, Monday 05:30) and reads her screenshots, pasted tables or CSV |
 | `answer-keys` | Keys from a photo in the teacher group or a whole key book, read back and stored on "duyệt" |
-| `grading` | Each Workbook marked 30 minutes after its last photo and sent to the teacher group for the teacher to pass on; the level gate (98 %) |
+| `grading` | Each Workbook marked 30 minutes after its last photo and sent to the teacher group for the teacher to pass on; accuracy measured and shown |
 | `risk-flags` | Students to watch, reported in the operations group |
 | `test-cycles` | Exams follow the class file, asked a week before; fees from session 23 in the operations group |
 | `make-up` | Two missed lessons in a row asked in the operations group, then handed to the teachers; a missed lesson's recording to the child |
@@ -106,7 +106,7 @@ untagged question in a family's private group is `family` (answered later, unles
 not for him; in the control and test groups an exact command still runs. A DM from someone without a role is answered as an
 outsider's: no facts, only passing their words on.
 He answers only where `mayAnswerIn` allows: `pipeline.replyKinds` (default control, test, teacher groups, DM) and the private
-groups of families that were told; never in a main group. In a family's thread he stays out of it for 10
+groups of families, unless switched off (drafted until `family-qa` runs); never in a main group. In a family's thread he stays out of it for 10
 minutes after a person typed on the account there; among colleagues he never stands back.
 
 **Rules first.** Each feature's `intents` match Vietnamese and English on folded text (no diacritics, lower case);
@@ -168,20 +168,29 @@ feature's mode, opens an approval when needed, runs the action once per idempote
 ## 4a. Groups: what Vinh may write where
 
 One check, `refusalOf` in `packages/core/src/outbox/gate.ts`, for every path (features, commands, the conversation, broadcasts), asked
-when a message is queued and again when it is sent. A group nobody confirmed, dropped or never saw gets nothing; a refused message stays
+when a message is queued and again when it is sent. A group that is not settled (by a person, or by a plain name), dropped or never seen gets nothing; a refused message stays
 in the outbox as skipped with its reason, and one alert says so.
 
 | Group (`GroupKind`) | Recognised by | Vinh writes |
 |---|---|---|
 | Operations (pinned) and test (pinned) | chosen on the dashboard | freely |
-| `teachers`, one per class | "GV B2.11", confirmed by a person | freely, through `tellTeachers` (tags the teacher asked). No such group: the main teacher alone |
-| `main` | "<lớp> NHÓM CHÍNH", confirmed | the 30-minute reminder, the Friday and the Monday table (`cleared`); any other message waits for "duyệt" in the operations group |
-| `private`, `one_to_one` | "<lớp>. <tên>", confirmed for one student | once cô Hà or cô Hiền said the family was told (`directory.voiceOn`, kept per group and student) |
-| `staff` | "GV LINGLOT ONLINE", read once confirmed ("thêm nhóm GV LINGLOT ONLINE") | never |
+| `teachers`, one per class or 1-1 learner | "GV B2.11", "GV Minh Anh 1-1" | freely, through `tellTeachers` (tags the teacher asked). No such group: the main teacher alone |
+| `main` | "<lớp> NHÓM CHÍNH" | the 30-minute reminder, the Friday and the Monday table (`cleared`); any other message waits for "duyệt" in the operations group |
+| `private`, `one_to_one` | "<lớp>. <tên>", "… 1-1", matched to one student | on from the start; never after "ngừng nhắn nhà …" (`directory.voiceOn`, kept per group) |
+| `staff` | "GV LINGLOT ONLINE", read once somebody with a staff role is in it, or it is named in the chat | never |
+
+**A plain name settles a group** (`group-registry/classify.ts`, evidence source `name`) the first time it is recognised, when somebody of
+the centre is in it and no other group claims the same place. A later rename to another class, child or kind stops sending there and
+is asked. A person's word always wins. What stays unclear is asked in one message a week, from the member lists already kept, without extra
+Zalo calls.
+
+**The start switch** (`packages/core/src/commands/start.ts`; tool `vinh.start`, `vinh.pause`, the Start button on the Features page) sets
+every feature that writes to families or teachers to `auto` at once, for every class or for those in `outbox.classes`; messages about the
+other classes stay drafts. It is the only approval for reminders, chasing and tables.
 
 Who is who: a member's role in a private group is guessed as student or parent only (their name, "Me …"); staff roles come from the
 management ("Lớp B1.9: GV chính cô Lan, trợ giảng cô Mai"). Somebody unplaced hears nothing about a student, and the operations group is
-asked once. Role `owner`: the one person whose answer wins when two approvers disagree.
+asked in the weekly message. Role `owner`: the one person whose answer wins when two approvers disagree.
 
 ## 5. Safety rails
 
@@ -189,14 +198,14 @@ asked once. Role `owner`: the one person whose answer wins when two approvers di
 |---|---|
 | Modes | Each feature is `off`, `shadow` (**nháp**: drafts only, nothing sent), `confirm` (**cần duyệt**: a person approves first) or `auto` (**tự động**). New features start in `shadow`; one that writes only to the management (`managementOnly: true`: control-room, group-registry, core-maintenance) starts in `auto`. `maxMode` caps a feature (none does today). Only BQL or admin may set `auto`. Modes are runtime settings, never changed in a commit. |
 | Approvals `#A` | In `confirm` mode, and always for `requiresApproval` actions, the bus opens an approval with a code (`#A3`); the approver (default BQL) answers "ok #A3" or "không". In a staff group a bare "duyệt" or "không" answers the only open approval; "sửa: …" makes a new draft (`ActionDef.revise`); the owner's answer wins while the message still waits. Open 24 h (`commands.approvalHours`). Codes are never posted in family groups: such an approval goes to the control group. Questions use `#E`. Approval words are strict. |
-| Trial phase | `control-room.broadcastTargets: test-only` (the default): broadcasts reach only the test group, and replies say so. `main-groups` only after cô Hà says yes. |
+| Broadcasts | Always previewed and approved. `control-room.broadcastTargets: test-only` limits them to the test group (default `main-groups`). |
 | Test mode | `machine.yaml` `testMode` limits every send to an allow-list plus the pinned test group. |
 | Quiet hours | No sends to families 23:30–06:00 (`outbox.quietStart`/`quietEnd`). The audience (family, staff, control) is derived by the outbox from the directory, never passed by a feature. |
 | Stop sending | "dừng gửi" / "stop sending" in the control group sets `outbox.paused`: only the control group and staff DMs still get messages. "tiếp tục gửi" needs an approval. |
 | Idempotency | Every command and every send has a key; a second run or send with the same key does nothing. A send whose fate is unknown (the bot stopped mid-send) is marked `sent_unrecorded` and never resent: a loss beats a duplicate. |
 | Send limits | 40 a minute, 3000 a day, 2 s apart and at most 40 per 10 min in one thread, 1–3 s random wait, 15–40 s between groups in a broadcast; a broadcast to more than 5 groups needs approval. Replies (priority 0 and 1) in staff, control and test groups and staff DMs skip the per-thread limits and wait about 1 s. Conversation: 60 answers an hour in a staff thread (he says so when it is reached), 30 in a family thread (setting scope `conversation`). Three failures in a row pause sending; Zalo refusing sends holds everything and probes after 30 minutes. |
 | AI tools | Only read-only actions and family notices run at once; anything that changes or sends waits for the person's yes to a read-back that code has checked. |
-| Sheets | `ClassSheets` writes only blocks it recognises by their header cell, and inside them only cells it wrote whose value is still its own; a person's edit is kept and reported. New blocks go below the last used row; nothing is deleted, reordered or inserted. In `shadow` a write is a draft. |
+| Sheets | `ClassSheets` writes only blocks it recognises by their header cell, and inside them only cells it wrote whose value is still its own; a person's edit is kept and reported (one exception: the cell of a lesson he was just told to change). New blocks go below the last used row; nothing is deleted, reordered or inserted. In `shadow` a write is a draft. |
 | Feature sandbox | A feature's database handle may write only its own `f_<id>_*` tables; it reads only the secrets in its `secrets` and fetches only its `hosts`. |
 
 ## 6. The access table
@@ -341,7 +350,7 @@ Where to read first in the code: `packages/core/src/pipeline/pipeline.ts` (a mes
 - **Phase 3, grading** and **Phase 4, oversight: built** ([plan 3](plans/2026-12-20-phase-3-grading.md), [plan 4](plans/2026-12-20-phase-4-oversight.md)).
 - **cô Hà's operating requirements (15/12/2026): built.** Groups by kind and the family switch, the class file as the truth,
   the week's fixed times, marking through the teachers, the new tables, K12 and web results, exams, fees, make-up lessons.
-  Every class feature starts in drafts; going live with one class: [guide](huong-dan/bat-dau-chay-that.md). The plan itself
+  Every class feature starts in drafts until the start switch; going live: [guide](huong-dan/bat-dau-chay-that.md). The plan itself
   is private and stays with Tri.
 - **Phase 5, extras: later.** Onboarding, drafted homework, Zoom attendance ([contract](design/2026-12-18-zoom-attendance-integration.md)).
 

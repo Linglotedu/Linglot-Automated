@@ -6,13 +6,13 @@ export const registrySettingsSchema = z
   .object({
     /** The sync job looks every 10 minutes and runs when this many hours have passed since the last one. */
     syncEveryHours: z.number().int().min(1).max(168),
-    /** A student match at or above this is applied. */
+    /** A student match at or above this is taken as certain. */
     apply: z.number().min(0).max(1),
     /** A match from this up to `apply` is asked about; below it there is no match. */
     confirm: z.number().min(0).max(1),
-    /** Items in the one daily confirmation message. */
+    /** Items in the one weekly question. */
     maxConfirmPerDay: z.number().int().min(1).max(50),
-    /** When the daily confirmation message goes to the control room. */
+    /** The time of day the weekly question goes to the control room. */
     confirmAt: zTime,
     /** When the class sheets are read every day. */
     rosterImportAt: zTime,

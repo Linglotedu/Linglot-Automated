@@ -77,7 +77,8 @@ describe("the conversation loop", () => {
     expect(system).toContain("- control.sentToday:");
     expect(system).toContain("CHƯA CÓ DỮ LIỆU LỚP");
     expect(system).toMatch(/MỚI CHỈ SOẠN NHÁP[\s\S]*Chấm bài[\s\S]*KHÔNG LÀM ĐƯỢC:[\s\S]*tệp PDF/u);
-    expect(system).toContain("CHƯA nhà nào được báo về em");
+    expect(system).toContain("Em CHƯA được cho bắt đầu");
+    expect(system).toContain("máy chưa có khóa Google");
   });
 
   it("looks at the photo sent with or just before the question, with the vision tier", async () => {
@@ -723,8 +724,10 @@ describe("someone without a role", () => {
 describe("families", () => {
   const PG = "g-pg-b2-2-hien";
   const PARENT = "me-hien";
-  async function family(settings: Record<string, unknown> = {}): Promise<{ t: TestBot; alerts: string[] }> {
+  async function family(settings: Record<string, unknown> = {}, mode: "auto" | "shadow" = "auto"): Promise<{ t: TestBot; alerts: string[] }> {
     const t = await start(settings);
+    // What he says to families goes out once that feature runs; before the start it is only drafted.
+    t.bot.services.modes.set("family-qa", mode, { kind: "admin-page" }, "test");
     const d = t.bot.services.directory;
     const evidence = { source: "person" as const, detail: "test", at: t.clock.now() };
     d.upsertGroup({ zaloId: PG, name: "B2.2. Hiền", memberCount: 4 });
@@ -755,6 +758,19 @@ describe("families", () => {
     expect(t.ai.calls).toHaveLength(2);
     expect(textsTo(t, PG)).toEqual([]);
     expect(alerts).toContain(`family-unanswered:${PG}`);
+  });
+
+  it("hear nothing before he is started: his words are drafts, no typing shows and nobody is alarmed", async () => {
+    const { t, alerts } = await family({}, "shadow");
+    t.ai.reply(() => true, says("Em nhìn chữ “yesterday” nhé."));
+    await t.say(PG, PARENT, "@Linglot câu 2 làm sao ạ", TAG);
+    t.ai.failWith(down());
+    await t.say(PG, PARENT, "@Linglot còn câu 3 ạ", TAG);
+    await t.flush();
+    expect(textsTo(t, PG)).toEqual([]);
+    expect(t.channel.typings.filter((x) => x.threadId === PG)).toEqual([]);
+    expect(alerts.filter((k) => k.startsWith("family-unanswered"))).toEqual([]);
+    expect(t.bot.services.drafts.list().some((d) => d.threadId === PG)).toBe(true);
   });
 
   it("hear nothing of an AI failure; a person is told", async () => {

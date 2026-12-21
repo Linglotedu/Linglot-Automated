@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { cutOriginal, type RuleIntent } from "@linglot/core";
 import { FEATURE_ID } from "./engine.js";
+import { startIntents } from "./start.js";
 
 /**
  * Patterns run on folded text (no diacritics, lower case); values are cut from the original so they keep their diacritics
@@ -94,6 +95,7 @@ const commands: RuleIntent[] = [
     triggers: ["huong dan", "giup", "help"],
     guess: () => ({ nonce: randomUUID() }),
   },
+  ...startIntents,
 ];
 
 /**

@@ -15,5 +15,5 @@ export type ControlRoomSettings = z.infer<typeof controlRoomSettingsSchema>;
 
 export const CONTROL_ROOM_DEFAULTS: ControlRoomSettings = {
   digestAt: "07:30",
-  broadcastTargets: "test-only",
+  broadcastTargets: "main-groups",
 };

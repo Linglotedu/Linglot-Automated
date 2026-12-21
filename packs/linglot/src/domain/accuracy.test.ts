@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { accuracyLine, agreementOf, botGradedItems, evalPasses, type AgreementGrading, type EvalResult } from "./accuracy.js";
+import { accuracyLine, agreementOf, botGradedItems, type AgreementGrading, type EvalResult } from "./accuracy.js";
 import type { Disagreement } from "./gradings.js";
 
 /** The agreement maths on a fixed list (Phase 3 plan, Task 9): items the teachers left ÷ items graded. */
@@ -49,23 +49,14 @@ describe("agreementOf", () => {
   });
 });
 
-describe("evalPasses (the level gate)", () => {
-  const r = (pages: number, items: number, itemsAgreed: number): EvalResult => ({ level: "B2", pages, items, itemsAgreed, runAt: at });
-  const gate = { evalItems: 0.98, evalPages: 30 };
-  it("needs the agreement on enough pages", () => {
-    expect(evalPasses(undefined, gate)).toBe(false);
-    expect(evalPasses(r(29, 300, 300), gate)).toBe(false);
-    expect(evalPasses(r(30, 300, 294), gate)).toBe(true);
-    expect(evalPasses(r(30, 300, 293), gate)).toBe(false);
-    expect(evalPasses(r(30, 0, 0), gate)).toBe(false);
-  });
-
-  it("says in the level's line why it drafts, numbers only", () => {
-    const line = accuracyLine("B2", undefined, r(12, 120, 110), gate);
-    expect(line.vi).toContain("đang chấm thử");
-    expect(line.vi).toContain("12 trang");
-    expect(line.vi).toContain("91,6 %");
-    expect(line.en).toContain("drafting");
-    expect(accuracyLine("B2", undefined, r(30, 300, 300), gate).vi).not.toContain("đang chấm thử");
+describe("a level's line", () => {
+  it("shows the teachers' agreement and the eval set's result, numbers only, and holds nothing back", () => {
+    const r: EvalResult = { level: "B2", pages: 12, items: 120, itemsAgreed: 110, runAt: at };
+    const [, b2] = agreementOf(GRADINGS, DISAGREEMENTS);
+    expect(accuracyLine("B2", b2, r)).toEqual({
+      vi: "B2: 4 tuần qua thầy cô giữ nguyên 85,0 % số câu đã chấm (20 câu); bộ chấm thử khớp 91,6 % số câu (12 trang, ngày 20/12).",
+      en: "B2: the teachers kept 85.0 % of the item verdicts in the last four weeks (20 items); eval set: 91.6 % of items agreed (12 pages, on 20/12).",
+    });
+    expect(accuracyLine("B2", undefined, undefined).vi).toBe("B2: 4 tuần qua chưa có bài nào gửi thầy cô.");
   });
 });

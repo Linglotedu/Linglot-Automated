@@ -43,6 +43,7 @@ export const admitsAutomated = (reply: string): boolean => /\b(tu dong|tro ly|bo
 const YES = new Set([
   "đúng", "đúng vậy", "phải", "chính xác", "chuẩn", "được", "được đó", "đồng ý", "correct", "right", "yes", "yes please", "yep", "sure", "ok", "oke", "okê", "okie", "okay", "oki",
   "làm đi", "gửi đi", "làm luôn đi", "gửi luôn đi", "làm luôn", "gửi luôn", "cứ làm đi", "cứ gửi đi", "go ahead", "do it", "send it", "ừm", "ừ", "ờ", "uhm", "uh", "um", "ừa", "ok làm đi", "ok gửi đi", "oke gửi đi", "oke làm đi",
+  "bắt đầu", "bắt đầu đi", "bắt đầu luôn đi", "ừ bắt đầu đi", "ok bắt đầu đi", "start",
 ]);
 /** The same typed without accents, only where no other reading says no. */
 const YES_FOLDED = new Set(["chuan", "duoc", "lam di", "gui di", "lam luon di", "gui luon di", "dong y", "chinh xac"]);

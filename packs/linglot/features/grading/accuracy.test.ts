@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate } from "@linglot/core";
 import type { TestBot } from "@linglot/testkit/test-bot";
-import { CLASS, GV, isRead, markingBot, MINH, AN, passLevel, read24, sendPhoto, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
+import { CLASS, GV, isRead, markingBot, MINH, AN, recordEval, read24, sendPhoto, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
 import { gradingIntents } from "./intents.js";
 import { parseCorrections } from "./parse.js";
 import { readAnswers, type Asked } from "./questions.js";
 
 /**
- * What staff ask about the marking (how far it is, why a level drafts, how often the teachers keep the marks) and how typed words
+ * What staff ask about the marking (how far it is, how often the teachers keep the marks) and how typed words
  * are read: a teacher's corrections, a student's answer. The flow itself: `flow.test.ts`.
  */
 
@@ -24,21 +24,17 @@ async function command(t: TestBot, action: string, args: Record<string, unknown>
 }
 
 describe("what staff can ask", () => {
-  it("says why a level drafts, and how far each class is", async () => {
-    w = await markingBot({ passed: false });
+  it("says how far each class is", async () => {
+    w = await markingBot();
     const { t } = w;
     t.ai.reply(isRead, read24());
     await sendPhoto(t, MINH.group, MINH.zaloId, 1);
     await until(w, 22, 10, 35);
-    const closed = await command(t, "grading.status", { classId: CLASS }, GV);
-    expect(closed).toContain("Trình độ B2 đang chấm thử: chưa chạy bộ chấm thử (cần khớp ít nhất 98,0 % số câu trên ít nhất 30 trang)");
-    expect(closed).toContain("1 bài chỉ chấm thử");
-    passLevel(w);
     await sendPhoto(t, AN.group, AN.zaloId, 2);
     await until(w, 22, 11, 8);
     const open = await command(t, "grading.status", { classId: CLASS }, GV);
-    expect(open).not.toContain("đang chấm thử");
-    expect(open).toContain("thầy cô chưa chuyển cho: Lê An");
+    expect(open).not.toContain("chấm thử");
+    expect(open).toMatch(/thầy cô chưa chuyển cho: .*Lê An/u);
   }, 60_000);
 
   it("reports how many item verdicts the teachers kept, per level, to who may know", async () => {
@@ -47,12 +43,13 @@ describe("what staff can ask", () => {
     t.bot.services.directory.grantRole(BQL, "bql");
     t.bot.services.directory.grantRole(CM_B1, "chuyen_mon", { classId: "B1" });
     const { gradings } = w.ctx.pack;
+    recordEval(w);
     const items = [1, 2, 3, 4].map((n) => ({ exercise: "1", item: String(n), answer: "x", verdict: "right" as const, confidence: 0.95 }));
     const g = gradings.draft({ submissionId: "sub-1", studentId: w.minh, classId: CLASS, isoWeek: "2026-W51", pages: [{ page: 24, hash: "h", path: "p", items }], score: 10, comment: { vi: "", en: "" }, keyVersions: ["k"] });
     gradings.markSent(g.id);
     gradings.correct(g.id, { kind: "item", exercise: "1", item: "2", verdict: "wrong" }, GV);
     const bql = await command(t, "grading.accuracy", {}, BQL);
-    expect(bql).toContain("B2: 4 tuần qua thầy cô giữ nguyên 75,0 % số câu đã chấm (4 câu); bộ chấm thử đạt (30 trang, khớp 99,0 % số câu");
+    expect(bql).toContain("B2: 4 tuần qua thầy cô giữ nguyên 75,0 % số câu đã chấm (4 câu); bộ chấm thử khớp 99,0 % số câu (30 trang");
     expect(await command(t, "grading.accuracy", { level: "B2" }, CM_B1)).toContain("chỉ báo độ chính xác");
     expect(await command(t, "grading.accuracy", {}, CM_B1)).not.toContain("B2:");
     // Monday's morning message carries the line.

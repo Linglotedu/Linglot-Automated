@@ -19,11 +19,11 @@ export type SheetBlock = {
 export type SheetPolicy = {
   /** The title of Vinh's own tab. */
   ownTab: string;
-  /** True: he may also write in the people's tabs (statistics, KẾ HOẠCH…). Off by default: then his own tab only. */
+  /** True (from the start): he also writes in the people's tabs (statistics, KẾ HOẠCH…). Off: in his own tab only. */
   writePeopleTabs: boolean;
 };
 
-export const DEFAULT_SHEET_POLICY: SheetPolicy = { ownTab: "VINH", writePeopleTabs: false };
+export const DEFAULT_SHEET_POLICY: SheetPolicy = { ownTab: "VINH", writePeopleTabs: true };
 
 /** A tab the teachers keep for their own trials: never read as data, never written. */
 const NOT_OURS = /^thu nghiem tro giang/u;
@@ -59,7 +59,11 @@ export type SheetWriteRow = {
 /** In a `fillColumn` label, separates the name from the 1-based sheet row it belongs on ("Nguyễn An\u001f7"). */
 export const ROW_MARK = "\u001f";
 
-type Payload = { kind: "block"; block: SheetBlock } | { kind: "column"; tab: string; columnHeader: string; values: Record<string, string> } | { kind: "cells"; tab: string; cells: SheetCell[] };
+type Payload = { kind: "block"; block: SheetBlock } | { kind: "column"; tab: string; columnHeader: string; values: Record<string, string> } | {
+      kind: "cells"; tab: string; cells: SheetCell[];
+      /** The cells of a lesson somebody just told him to change, with what each said then: written over while it still says so. */
+      told?: Record<string, string>;
+    };
 
 type Row = {
   id: string;
@@ -120,7 +124,7 @@ function findTab(titles: string[], prefix: string): string | undefined {
 /**
  * The class sheets, written with the discipline of feature design §3.7: the bot writes only blocks it recognises by
  * their header, and inside them only cells it wrote itself whose value is still its own (a person's edit is kept and
- * reported); a new block goes below the last used row; nothing is deleted, reordered or inserted between rows.
+ * reported; the one exception is a lesson's cell somebody just told him to change, `writeCells` with `told`); a new block goes below the last used row; nothing is deleted, reordered or inserted between rows.
  * `fillColumn` writes into an existing column only. Which tabs it may write at all is the class's `policy`. In shadow the write is stored as a draft and the sheet is not
  * touched; a failed write is queued and `retry()` tries it again, with one alert per class after a day (base §6.8).
  */
@@ -138,7 +142,7 @@ export class ClassSheets {
       classes: Pick<ClassStore, "get">;
       alert: (e: AlertEvent) => void;
       /** The feature's mode now; a queued write is retried only while its feature is still confirm or auto. */
-      modeOf: (feature: string) => Mode;
+      modeOf: (feature: string, classId?: string) => Mode;
       /** What Vinh may write in this class's file. Default: his own tab only. */
       policy?: (classId: string) => SheetPolicy;
     },
@@ -215,10 +219,12 @@ export class ClassSheets {
   /**
    * Writes single cells of a tab, each by its A1 address. Only an empty cell, or one that still holds what the bot wrote, is
    * changed; a person's cell is kept and reported in `personChanged`. `label` names the write in the retry queue: a later write
-   * with the same label replaces one still waiting (default: the first address).
+   * with the same label replaces one still waiting (default: the first address). `told`: the cells of a lesson the management or the
+   * class's teacher just told him to change, with their present text: these are written over, whoever typed them, unless they say
+   * something else by then. It needs no approval; the feature's mode holds as for any write.
    */
-  writeCells(classId: string, tab: string, cells: SheetCell[], o: { feature: string; mode: Mode; label?: string }): Promise<WriteOutcome> {
-    return this.submit(classId, tab, o.label ?? cells[0]?.a1 ?? "", { kind: "cells", tab, cells }, o);
+  writeCells(classId: string, tab: string, cells: SheetCell[], o: { feature: string; mode: Mode; label?: string; told?: Record<string, string> }): Promise<WriteOutcome> {
+    return this.submit(classId, tab, o.label ?? cells[0]?.a1 ?? "", { kind: "cells", tab, cells, ...(o.told ? { told: o.told } : {}) }, o);
   }
 
   /** True when the cell holds what Vinh wrote there himself; false for a person's cell, or one a person changed since. `title`: the tab's real title. */
@@ -261,7 +267,7 @@ export class ClassSheets {
         const row = this.o.db.prepare("SELECT payload_json FROM p_linglot_sheet_writes WHERE id = ?").get(w.id) as { payload_json: string };
         const payload = JSON.parse(row.payload_json) as Payload;
         // The mode switch is how an operator stops the bot touching sheets: it holds for writes already queued too.
-        const mode = this.o.modeOf(w.feature);
+        const mode = this.o.modeOf(w.feature, w.classId);
         if (mode === "off") {
           this.store(w.classId, w.sheetId, w.tab, w.header, payload, w.feature, "skipped", { attempted: false, error: `The feature ${w.feature} was switched off, so the queued write was dropped.` });
         } else if (mode === "shadow") {
@@ -280,7 +286,9 @@ export class ClassSheets {
     if (o.mode === "off") return skipped(`Tính năng ${o.feature} đang tắt, nên bot không ghi vào bảng tính.`, `The feature ${o.feature} is off, so the bot does not write to the sheet.`);
     const sheetId = this.o.classes.get(classId)?.sheetId;
     if (sheetId === undefined || sheetId === "") return skipped(`Lớp ${classId} chưa có liên kết bảng tính, nên bot chưa ghi được.`, `Class ${classId} has no spreadsheet link yet, so the bot cannot write to it.`);
-    if (o.mode === "shadow") {
+    // A class he has not started with is only drafted, like its messages.
+    const held = this.o.modeOf(o.feature, classId) === "shadow";
+    if (o.mode === "shadow" || held) {
       this.store(classId, sheetId, tab, header, payload, o.feature, "draft", { attempted: false });
       return { state: "draft" };
     }
@@ -422,7 +430,7 @@ export class ClassSheets {
       const { row, col } = parseA1(c.a1);
       const current = rows[row - 1]?.[col - 1] ?? "";
       if (current === String(c.value)) continue;
-      if (current === "" || this.botValue(sheetId, title, c.a1) === current) toWrite.push(c);
+      if (current === "" || this.botValue(sheetId, title, c.a1) === current || p.told?.[c.a1] === current) toWrite.push(c);
       else personChanged.push({ cell: c.a1, bot: String(c.value), person: current });
     }
     if (toWrite.length > 0) {

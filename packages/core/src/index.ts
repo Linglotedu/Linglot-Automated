@@ -41,6 +41,7 @@ export * from "./commands/permissions.js";
 export * from "./commands/access.js";
 export * from "./commands/guide.js";
 export * from "./commands/modes.js";
+export * from "./commands/start.js";
 export * from "./commands/audit.js";
 export * from "./commands/bus.js";
 export * from "./commands/intent.js";

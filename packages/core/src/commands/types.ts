@@ -76,6 +76,8 @@ export type ActionInfo = {
   bookkeeping?: boolean;
   /** Typed exactly, it runs without the conversation (ActionDef.direct). */
   direct?: boolean;
+  /** The question to put to the person before it runs, word for word (ActionDef.readBack). */
+  readBack?: (args: unknown) => Bi;
   /** Said to the person when the action is still running after a while (ActionDef.waitLine). */
   waitLine?: Bi;
 };

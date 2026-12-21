@@ -73,7 +73,7 @@ Verdicts:
 
 ### Family places: when and where Vinh answers
 
-- **The family switch** is per family since 21/12/2026: Vinh speaks in a private group once cô Hà or cô Hiền said the family was told ("đã trao đổi với nhà Minh lớp B1.9"), and in no main group at all.
+- **The family switch** is per family: every private group is on from the start, "ngừng nhắn nhà Minh lớp B1.9" switches one off for good and "nhắn lại nhà …" on again. In a main group he never talks. Until he is started, his answers to families are drafts.
 - **Untagged questions** (AddressMode `family`): in a confirmed private or 1-1 group, a parent's, student's or unknown
   member's message is for the centre even untagged. The model judges whether it asks the centre something (talk between
   family members is not). The answer is queued with `notBefore = now + qa.pgAnswerAfterMinutes` (default 5, as cô Hà

@@ -347,6 +347,8 @@ export class Conversation {
         results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}) });
         continue;
       }
+      const own = tool.info.readBack?.(args);
+      if (own !== undefined) return { kind: "confirm", tool, args, command: commandOf(tool, args), text: i.fill(own[i.lang]) };
       // Typed out exactly, there is nothing left to ask: it runs, and he tells what came of it.
       if (tool.where === "run" && i.audience === "staff" && isTyped(i, a.action, args)) {
         const o = await i.run(a.action, i.typed?.args ?? args, true);
