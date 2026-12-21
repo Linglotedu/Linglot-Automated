@@ -3,7 +3,7 @@ import { z } from "zod";
 import { biMessage, defineAction, type ActionResult, type Bi, type Requester } from "@linglot/core";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
-import { addGroups, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
+import { addGroups, confirmStrangers, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
 import { applyRosterRows, controlRoom, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -141,13 +141,13 @@ export const addGroupsAction = staffTool(defineAction({
   id: "registry.addGroups",
   feature: FEATURE_ID,
   description: {
-    vi: "Nhận lại các nhóm của một lớp, hoặc một nhóm. Nhóm có tên rõ (B1.9 NHÓM CHÍNH, GV B1.9, B1.9. tên bạn) thì {{me}} tự nhận, không cần ai báo; chỉ dùng khi người ta bảo thêm nhóm, hoặc nhóm trước đây đã bỏ. classId: mã lớp, để thêm mọi nhóm của lớp; name: tên một nhóm, nguyên văn (khi chỉ thêm một nhóm).",
-    en: "Takes in a class's groups, or one group. A group with a plain name (B1.9 NHÓM CHÍNH, GV B1.9, B1.9. the child) counts by itself and nobody has to say so; for when somebody asks for it, or for a group removed before. classId: the class code, for all its groups; name: one group's name word for word (to add just that one).",
+    vi: "Nhận lại các nhóm của một lớp, hoặc một nhóm. Nhóm có tên rõ (B1.9 NHÓM CHÍNH, GV B1.9, B1.9. tên bạn) thì {{me}} tự nhận, không cần ai báo; chỉ dùng khi người ta bảo thêm nhóm, hoặc nhóm trước đây đã bỏ. classId: mã lớp, để thêm mọi nhóm của lớp; name: tên một nhóm, nguyên văn (khi chỉ thêm một nhóm); asked: true khi người ta nói mọi nhóm {{me}} vừa hỏi (chưa thấy ai của trung tâm trong đó) đều đúng.",
+    en: "Takes in a class's groups, or one group. A group with a plain name (B1.9 NHÓM CHÍNH, GV B1.9, B1.9. the child) counts by itself and nobody has to say so; for when somebody asks for it, or for a group removed before. classId: the class code, for all its groups; name: one group's name word for word (to add just that one); asked: true when they say that all the groups I just asked about (nobody of the centre seen in them) are right.",
   },
   examples: [{ vi: "thêm nhóm lớp B1.9 giúp cô", en: "add the groups of B1.9" }, { vi: "thêm nhóm B1.9 Nguyễn An", en: "add the group B1.9 Nguyễn An" }],
   grounded: ["classId"],
   reach: "multi",
-  args: z.object({ classId: zSaidClass.optional(), name: z.string().min(1).max(200).optional(), nonce }),
+  args: z.object({ classId: zSaidClass.optional(), name: z.string().min(1).max(200).optional(), asked: z.boolean().optional(), nonce }),
   permission: [...MANAGEMENT],
   // The person who may approve is the one who says it, and it is undone by one sentence ("bỏ nhóm …"): nobody else is asked.
   noConfirm: true,
@@ -155,6 +155,7 @@ export const addGroupsAction = staffTool(defineAction({
   idempotencyKey: (a) => a.nonce,
   async run(actx, a) {
     if (actx.mode === "shadow") return inTrial();
+    if (a.asked === true && a.classId === undefined && a.name === undefined) return saidOf(confirmStrangers(needCtx(actx), byOf(actx.requester)));
     return saidOf(await addGroups(needCtx(actx), { ...(a.classId !== undefined ? { classId: a.classId } : {}), ...(a.name !== undefined ? { name: a.name } : {}) }, byOf(actx.requester)));
   },
 }));

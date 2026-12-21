@@ -25,6 +25,8 @@ export function conversationState(s: LinglotServices, now: Date): string[] {
   const students = s.students.classes();
   const withStudents = new Set(students);
   const keys = s.keys.count();
+  const address = s.google.email();
+  const noFile = classes.filter((c) => (c.sheetId ?? "") === "");
   const names = (ids: string[]): string => (ids.length <= 8 ? ids.join(", ") : `${ids.slice(0, 8).join(", ")} và ${ids.length - 8} lớp nữa`);
   return [
     ...(classes.length === 0
@@ -34,6 +36,9 @@ export function conversationState(s: LinglotServices, now: Date): string[] {
           timed.length === classes.length ? "Lớp nào cũng đã có lịch học." : timed.length === 0 ? "CHƯA lớp nào có lịch học nên chưa biết hôm nay lớp nào học." : `Chưa có lịch học: ${names(classes.filter((c) => !timed.includes(c)).map((c) => c.id))}.`,
           ...(taught.length < classes.length ? [`Chưa biết giáo viên chính: ${names(classes.filter((c) => !taught.includes(c)).map((c) => c.id))}.`] : []),
         ]),
+    address === undefined
+      ? "File Google Sheets: máy chưa có khóa Google nên em chưa mở được file nào; Tri dán khóa ở Bảng điều khiển, mục Cài đặt, phần Khóa."
+      : `File Google Sheets: muốn em đọc và ghi file lớp nào thì chia sẻ file đó cho ${address} với quyền chỉnh sửa, rồi gửi em link. Ai hỏi thì cho họ đúng địa chỉ này.${noFile.length > 0 && classes.length > 0 ? ` Chưa có link file: ${names(noFile.map((c) => c.id))}.` : ""}`,
     withStudents.size === 0 ? "Chưa có danh sách học viên của lớp nào." : `Đã có danh sách học viên của ${withStudents.size} lớp.`,
     keys === 0
       ? "Chấm bài: chưa có đáp án nào được đưa vào. Đồng nghiệp gửi ảnh hoặc PDF vào chat nhờ chấm thì chấm ngay được, gửi lại ảnh có bút đỏ, không ghi điểm; không có đáp án thì tự giải. Bài học sinh nộp thì hỏi giáo viên đáp án trước, giáo viên nói không có thì tự giải rồi chấm."

@@ -87,6 +87,7 @@ export { K12_LEVELS, ScoreStore, k12Level, type K12Level, type Score, type Score
 export { NoticeStore, type NewNotice, type Notice, type NoticeKind } from "./domain/notices.js";
 export { ClassSheets, DEFAULT_SHEET_POLICY, type SheetPolicy, type PersonChange, type SheetBlock, type SheetWriteRow, type WriteOutcome } from "./sheets/class-sheets.js";
 export { GoogleSheetsClient, NUMBER_FORMAT, type SheetCell, type SheetsPort } from "./sheets/client.js";
+export { GoogleKey, type GoogleStatus } from "./sheets/google-status.js";
 export { GoogleAuth, SHEETS_READONLY_SCOPE, SHEETS_SCOPE } from "./sheets/google-auth.js";
 export { scoreFromSheetCell } from "./sheets/score-cell.js";
 export { STEPS_TABLE_SQL, StepLedger, type ClaimResult, type StepOutcome } from "./domain/steps.js";
@@ -118,7 +119,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     // Draws a sample photo and PDF and makes pages of them, so `self-test` (release bundle, Docker image) fails when
     // the image or PDF library does not load on this machine.
     selfTest: pagesSelfTest,
-    conversation: { keepWith: "notebook.adjust", state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
+    conversation: { keepWith: "notebook.adjust", familyFeature: "family-qa", state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;
       try {

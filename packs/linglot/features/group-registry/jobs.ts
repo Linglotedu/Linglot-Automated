@@ -1,4 +1,5 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
+import { recheckDoubtful } from "./classify.js";
 import { modeOf, refreshChangedMembers, sendConfirmBatch, setRosterStatus, syncDue, syncGroups, vnDay, type Ctx } from "./engine.js";
 import { registrySheets } from "./sheets.js";
 import type { RegistrySettings } from "./settings.js";
@@ -29,6 +30,7 @@ export const registryJobs: JobDef[] = [
         } else {
           // Members of private groups are read a few at a time, so the first sync after an install is no burst.
           await refreshChangedMembers(ctx);
+          recheckDoubtful(ctx);
         }
       } finally {
         ctx.pack.busy.delete("sync");

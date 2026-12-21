@@ -2,8 +2,8 @@ import type { FeatureDb } from "@linglot/core";
 
 export type PendingState = "open" | "confirmed" | "closed";
 
-/** student: who is this group's student? auto: a child has two groups that match, which one is it? leaver: the student left the class. moved: a confirmed group was renamed into another class. main, teachers: a class has two such groups, which one is it? person: who is this member of a family's group? */
-export type PendingKind = "student" | "auto" | "leaver" | "moved" | "main" | "teachers" | "person";
+/** student: who is this group's student? claim: the name is plain, and nobody of the centre is in the group (detail.stranger) or another group says the same (detail.twin)? auto, main, teachers: the same question of an earlier version. leaver: the student left the class. moved: a settled group was renamed to another class, child or kind. person: who is this member of a family's group? */
+export type PendingKind = "student" | "auto" | "leaver" | "moved" | "claim" | "main" | "teachers" | "person";
 
 export type Pending = {
   id: number;
@@ -89,7 +89,7 @@ export class RegistryStore {
   /** Open items: groups first, people last; never-asked first, then the longest-ago asked. */
   openItems(): Pending[] {
     const rows = this.db
-      .prepare("SELECT * FROM f_group_registry_pending WHERE state = 'open' ORDER BY (kind = 'person'), (kind = 'auto'), (last_asked_on IS NOT NULL), last_asked_on, id")
+      .prepare("SELECT * FROM f_group_registry_pending WHERE state = 'open' ORDER BY (kind = 'person'), (detail_json LIKE '%stranger%' AND detail_json NOT LIKE '%staff%'), (last_asked_on IS NOT NULL), last_asked_on, id")
       .all() as Row[];
     return rows.map(toPending);
   }

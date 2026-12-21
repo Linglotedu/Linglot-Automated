@@ -4,7 +4,8 @@ import { inferMemberRole, looksLikeStaffName, staffNameOf } from "../../src/memb
 import { recognizeGroup, type Recognition } from "../../src/recognition.js";
 import { studentAmong } from "../../src/student-person.js";
 import type { StudentRecord } from "../../src/students.js";
-import { classifyOne, settleTwins, storeOf, syncGroups, type Ctx } from "./engine.js";
+import { classifyOne, dropAnchor, recheckDoubtful, settleTwins } from "./classify.js";
+import { activeItems, confirmClaim, storeOf, syncGroups, type Ctx } from "./engine.js";
 import type { RegistrySettings } from "./settings.js";
 import { codeOf } from "./store.js";
 
@@ -157,7 +158,10 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
     if (rec.kind === "staff" || (only.kind === "staff" && only.classId === undefined)) {
       if (!(byPerson(only) && only.kind === "staff")) {
         ctx.directory.classifyGroup(only.zaloId, { kind: "staff", confidence: 1, evidence: person(by, ctx.clock.now(), "xác nhận nhóm giáo viên chung") });
+        storeOf(ctx).close(only.zaloId, "confirmed", ctx.clock.now(), by);
         ctx.pack.groupClassified({ groupId: only.zaloId, kind: "staff" });
+        // Its members are the centre's people: the groups they are in need no question any more.
+        recheckDoubtful(ctx);
       }
       return {
         vi: `Dạ {{me}} ghi nhận nhóm “${only.name}” là nhóm giáo viên chung của trung tâm ạ. {{Me}} chỉ đọc tin báo học sinh vắng, vào muộn trong đó, không bao giờ nhắn vào nhóm.`,
@@ -224,6 +228,16 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
   return said.length > 0 ? text : undone(text, "chưa nhận được nhóm nào", "nhóm nào đúng, của bạn nào");
 }
 
+/** "mấy nhóm đó đúng hết rồi": the groups he asked about because he knew nobody in them. */
+export function confirmStrangers(ctx: Ctx, by: string): Said {
+  const items = activeItems(ctx).filter((p) => p.detail.stranger !== undefined && p.lastAskedOn !== null);
+  if (items.length === 0) return undone({ vi: "Không còn nhóm nào {{me}} đang hỏi ạ.", en: "I am not asking about any group at the moment." }, "không có nhóm nào đang hỏi");
+  const names = items.map((p) => ctx.directory.group(p.groupId)?.name ?? p.candidateName);
+  for (const p of items) confirmClaim(ctx, p, by);
+  recheckDoubtful(ctx);
+  return { vi: `Dạ {{me}} nhận ${names.length} nhóm rồi ạ: ${quoted(names)}.`, en: `Done, I took in ${names.length} group(s): ${quoted(names)}.` };
+}
+
 /** "bỏ nhóm B1.9 Nguyễn A": Vinh neither reads the group as the class's nor writes there any more. */
 export function dropGroup(ctx: Ctx, name: string, by: string): Said {
   const hits = groupByName(ctx, name);
@@ -233,6 +247,7 @@ export function dropGroup(ctx: Ctx, name: string, by: string): Said {
   const at = ctx.clock.now();
   ctx.directory.classifyGroup(g.zaloId, { kind: "unknown", confidence: 1, evidence: person(by, at, "bỏ nhóm") });
   storeOf(ctx).close(g.zaloId, "closed", at, by);
+  dropAnchor(ctx, g.zaloId);
   // Nothing queued for it goes out any more; the outbox refuses the group from now on.
   ctx.pack.cancelForGroup(g.zaloId, "the group was taken out by the management");
   ctx.pack.groupClassified({ groupId: g.zaloId, kind: "unknown" });
