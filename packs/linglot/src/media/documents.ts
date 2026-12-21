@@ -71,6 +71,8 @@ const roman = (n: number): string => {
 };
 const letter = (n: number): string => String.fromCharCode(97 + ((n - 1) % 26)).repeat(Math.floor((n - 1) / 26) + 1);
 function counted(n: number, format: string): string {
+  // A damaged file can say a list starts at a billion.
+  if (!(n >= 1 && n <= 5000)) return String(n);
   if (format === "lowerLetter") return letter(n);
   if (format === "upperLetter") return letter(n).toUpperCase();
   if (format === "lowerRoman") return roman(n);

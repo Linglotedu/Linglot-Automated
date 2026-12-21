@@ -21,6 +21,7 @@ export async function drawDocument(blocks: readonly Block[], limit: number, open
   const g = canvas.getContext("2d");
   const pages: DrawnPage[] = [];
   let total = 1;
+  let pictures = 0;
   let y = MARGIN;
   const clear = (): void => {
     g.fillStyle = "#ffffff";
@@ -108,6 +109,8 @@ export async function drawDocument(blocks: readonly Block[], limit: number, open
       }
       y += SIZE * 0.25;
     } else if (b.kind === "picture") {
+      // Past the pages that are kept, pictures are not opened: a book of scans would keep him busy for nothing.
+      if (total > limit || ++pictures > 60) continue;
       const opened = await openPicture(b.bytes).catch(() => undefined);
       if (opened === undefined) continue;
       const img = await lib.loadImage(Buffer.from(opened)).catch(() => undefined);

@@ -121,6 +121,11 @@ describe("documents", () => {
     expect(await why(Buffer.from([1, 2, 3, 0, 5]))).toBe("unsupported");
   });
 
+  it("a list that starts at a mad number does not hang him", async () => {
+    const numbering = (fmt: string): string => `<w:numbering><w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="2000000000"/><w:numFmt w:val="${fmt}"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="1"/></w:num></w:numbering>`;
+    for (const fmt of ["lowerRoman", "lowerLetter"]) expect(await read(docx(p(`<w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr>${r("a")}`), { "word/numbering.xml": numbering(fmt) }))).toBe("2000000000. a");
+  });
+
   it("a small file that unpacks to too much is refused", async () => {
     expect(await why(zip({ "word/document.xml": new Uint8Array(90 * 1024 * 1024) }))).toBe("too-large");
   }, 30_000);
