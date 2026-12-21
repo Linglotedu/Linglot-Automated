@@ -28,11 +28,15 @@ classes-timetable:
   horizonDays: 14
   defaultDurationMin: 105
   cycleLength: 24
+  newCycleLength: 26
+  newCycleFrom: "2026-12-01"
   ownTab: "VINH"
   writePeopleTabs: false
   _source:
     generateAt: "Điều 10.1"
     cycleLength: "BS-1 (§12): thi cuối kỳ ở buổi 24, thu tiền từ buổi 23; mỗi lớp đặt số riêng được"
+    newCycleLength: "Cô Hà, 21/12/2026: thiết kế mới 26 buổi một giai đoạn cho khóa mở từ 01/12/2026; khóa cũ giữ 24; IELTS không theo"
+    newCycleFrom: "Cô Hà, 21/12/2026"
     ownTab: "BS-1: thử nghiệm thì Vinh chỉ ghi vào tab riêng của mình"
     writePeopleTabs: "BS-1: ghi vào tab của giáo viên chỉ khi bật cho từng lớp"
 

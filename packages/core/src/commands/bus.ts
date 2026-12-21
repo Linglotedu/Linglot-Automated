@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
 import type { Db } from "../db/database.js";
 import type { Clock } from "../time/clock.js";
@@ -26,9 +27,14 @@ export interface AskPort {
     deadline?: Date;
   }): { id: string; code: string };
   isApproved(askId: string): boolean;
+  /** Could this person give the approval themselves? */
+  mayApprove?(approver: ApproverSpec, zaloId: string, threadId: string): boolean;
   /** The Zalo id of whoever approved `askId`, when known. */
   approverOf?(askId: string): string | undefined;
 }
+
+/** Whose yes the running command carries, for the commands it runs itself (`CommandInput.agreed`). */
+const agreedBy = new AsyncLocalStorage<string>();
 
 export type CommandInput = {
   action: string;
@@ -38,6 +44,11 @@ export type CommandInput = {
   /** Set by the workflow engine when an approval resolved: `bus.run({ ...continuation, confirmed: true, confirmedBy: { askId } })`. */
   confirmed?: boolean;
   confirmedBy?: { askId: string };
+  /**
+   * This person was just asked in the conversation, with the exact target and words, and said yes. Whoever could give the
+   * approval has given it: nobody is asked twice. Holds for what the action runs itself on their behalf.
+   */
+  agreed?: boolean;
 };
 
 export type CommandStatus = "done" | "duplicate" | "denied" | "invalid" | "awaiting_confirmation" | "dropped" | "error";
@@ -309,10 +320,13 @@ export class CommandBus {
         this.deps.log.error({ action: def.id }, "approver needs a class but the action has no scope");
         return this.finish(cmd, correlationId, "error", say({ vi: "{{Me}} chưa xác định được người duyệt.", en: "I could not work out who should approve this." }));
       }
-      if (spec) return this.openApproval(cmd, def, args, key, spec, correlationId);
+      const who = cmd.requester.kind === "person" ? cmd.requester : undefined;
+      const said = who !== undefined && (cmd.agreed === true || agreedBy.getStore() === who.zaloId);
+      if (spec && !(said && this.deps.ask?.mayApprove?.(spec, who.zaloId, who.threadId) === true)) return this.openApproval(cmd, def, args, key, spec, correlationId);
     }
 
-    return this.execRun(cmd, def, args, key, mode, correlationId);
+    const run = (): Promise<CommandOutcome> => this.execRun(cmd, def, args, key, mode, correlationId);
+    return cmd.agreed === true && cmd.requester.kind === "person" ? agreedBy.run(cmd.requester.zaloId, run) : run();
   }
 
   private approvalFor(def: AnyActionDef, args: unknown, confirmMode: boolean, classId: string | undefined): ApproverSpec | "unresolvable" | undefined {
@@ -387,7 +401,7 @@ export class CommandBus {
   ): Promise<CommandOutcome> {
     let sends = 0;
     // An approval by the management covers what the approved action posts in a class's main group; a teacher's does not.
-    const approver = cmd.confirmed && cmd.confirmedBy ? this.deps.ask?.approverOf?.(cmd.confirmedBy.askId) : undefined;
+    const approver = cmd.confirmed && cmd.confirmedBy ? this.deps.ask?.approverOf?.(cmd.confirmedBy.askId) : cmd.requester.kind === "person" ? (cmd.agreed === true ? cmd.requester.zaloId : agreedBy.getStore() === cmd.requester.zaloId ? cmd.requester.zaloId : undefined) : undefined;
     const managed = approver !== undefined && (this.deps.directory.hasRole(approver, "bql") || this.deps.directory.hasRole(approver, "admin"));
     const sentTo = new Set<string>();
     const ctx: ActionCtx = {

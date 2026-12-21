@@ -1,7 +1,7 @@
 import { biMessage, biText, foldVi, leadingName, normalizeVi, vnDate, type ActionCtx, type ActionResult, type Bi, type FeatureCtx, type Mode, type PipelineSettings, type Requester, type VnWeekday } from "@linglot/core";
 import { z } from "zod";
 import { addDays, assertDate, vnDay, weekdayOf } from "../../src/domain/calendar.js";
-import type { ClassRecord, Slot } from "../../src/domain/classes.js";
+import { levelOf, type ClassRecord, type Slot } from "../../src/domain/classes.js";
 import { zoomUrlIn } from "../../src/domain/text.js";
 import { pickStaff, staffCandidates, type StaffFound } from "../../src/staff-person.js";
 import type { LinglotServices } from "../../src/services.js";
@@ -456,12 +456,17 @@ export function prepare(ctx: Ctx, req: Request): Prepared {
       if (req.to < today) return { ok: false, reply: pastDay(req.to) };
       return { ok: true, action: "class.addBreak", args: { classId: c.id, from: req.from, to: req.to, reason: req.reason } };
     }
-    case "start":
+    case "start": {
+      // cô Hà, 21/12/2026: a stage has 24 sessions, 26 for a class that starts from 01/12/2026; IELTS follows neither.
+      const s = settingsOf(ctx);
+      const byDate = levelOf(req.classId) === "IELTS" ? undefined : req.startDate >= s.newCycleFrom ? s.newCycleLength : undefined;
+      const length = req.cycleLength ?? byDate;
       return {
         ok: true,
         action: "class.setStartDate",
-        args: { classId: req.classId, startDate: req.startDate, ...(req.cycleOffset !== undefined ? { cycleOffset: req.cycleOffset } : {}), ...(req.cycleLength !== undefined ? { cycleLength: req.cycleLength } : {}) },
+        args: { classId: req.classId, startDate: req.startDate, ...(req.cycleOffset !== undefined ? { cycleOffset: req.cycleOffset } : {}), ...(length !== undefined ? { cycleLength: length } : {}) },
       };
+    }
     case "gv":
     case "ta": {
       return { ok: true, action: "class.assign", args: { classId: req.classId, ...(req.gv !== undefined ? { gv: req.gv } : {}), ...(req.ta !== undefined ? { ta: req.ta } : {}) } };

@@ -231,7 +231,7 @@ describe("commands that change something", () => {
   const ask = (sentence?: string) => (): unknown => ({ ...(sentence ? { reply: sentence } : {}), tools: [{ action: "control.broadcast", args: { targets: "B1.1, B1.2", text: BODY } }] });
   const REQUEST = `Vinh nhắn lớp B1.1 với B1.2 là ${BODY}`;
 
-  it("are read back in his own sentence and run on that person's “ừ gửi đi”, still behind the approval", async () => {
+  it("are read back in his own sentence and run on that person's one “ừ gửi đi”", async () => {
     const t = await start();
     const sentence = `Em gửi nhóm B1.1 và B1.2 câu này nhé cô: “${BODY}”?`;
     t.ai.reply(hears(/nhan lop/), ask(sentence));
@@ -239,13 +239,38 @@ describe("commands that change something", () => {
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual([sentence]);
     await t.say(CONTROL, BQL, "ừ gửi đi em");
+    await t.run(10 * 60_000);
+    expect(textsTo(t, CONTROL).some((x) => /#A\d+/.test(x))).toBe(false); // the management said yes: nobody is asked twice
+    expect(textsTo(t, MAIN)).toEqual([BODY]);
+  });
+
+  it("run on a heart put on his question by the person he asked, and by nobody else", async () => {
+    const t = await start();
+    t.ai.reply(hears(/nhan lop/), ask(`Em gửi nhóm B1.1 và B1.2 câu này nhé cô: “${BODY}”?`));
+    await t.say(CONTROL, BQL, REQUEST);
     await t.flush();
-    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x) && x.includes(BODY)) ?? "";
-    expect(preview).not.toBe("");
+    const asked = (t.bot.services.db.prepare("SELECT sent_msg_id AS id FROM outbox WHERE thread_id = ? AND state = 'sent' ORDER BY seq DESC LIMIT 1").get(CONTROL) as { id: string }).id;
+    const heart = async (senderId: string, targetMsgId: string, emoji = "❤"): Promise<void> => {
+      t.channel.deliver({ threadId: CONTROL, senderId, kind: "reaction", reaction: { emoji, targetMsgId } });
+      await t.run(10 * 60_000 - 60_000 * 9);
+      await t.flush();
+    };
+    await heart(BQL2, asked);
+    await heart(BQL, "another-message");
+    await heart(BQL, asked, "😢");
     expect(textsTo(t, MAIN)).toEqual([]);
-    await t.say(CONTROL, BQL, "#A1 ok");
+    await heart(BQL, asked);
     await t.run(10 * 60_000);
     expect(textsTo(t, MAIN)).toEqual([BODY]);
+  });
+
+  it("are asked in his own words: without a sentence of his he is made to write one first", async () => {
+    const t = await start();
+    let n = 0;
+    t.ai.reply(hears(/nhan lop/), () => (n++ === 0 ? ask()() : ask(`Em gửi B1.1 với B1.2 câu “${BODY}” nhé cô?`)()));
+    await t.say(CONTROL, BQL, REQUEST);
+    await t.flush();
+    expect(textsTo(t, CONTROL)).toEqual([`Em gửi B1.1 với B1.2 câu “${BODY}” nhé cô?`]);
   });
 
   it("show the exact command when his sentence leaves out a group, changes a word or claims it done", async () => {

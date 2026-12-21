@@ -87,6 +87,10 @@ const MIN_WINDOW_MS = 3_600_000;
 /** Strict (M25): after the code and punctuation are removed, the whole reply must be one of these. Never fuzzy. */
 export const APPROVE_WORDS: ReadonlySet<string> = new Set(["ok", "oke", "okay", "yes", "approve", "dong y", "duyet", "chuan", "👍"]);
 export const REJECT_WORDS: ReadonlySet<string> = new Set(["khong", "no", "reject", "tu choi", "huy", "cancel"]);
+/** Reactions that say yes when the right person puts them on his question. */
+const YES_REACTIONS: ReadonlySet<string> = new Set(["👍", "❤", "❤️"]);
+export const isYesReaction = (emoji: string | undefined): boolean => emoji !== undefined && YES_REACTIONS.has(emoji);
+
 /** Bare words that answer the only open approval of a group. "ok" and 👍 are ordinary talk there and need a code or a quote. */
 const GROUP_WORDS: ReadonlySet<string> = new Set(["dong y", "duyet", "approve", "khong", "tu choi", "reject"]);
 /** "sửa: …", after the code and the politeness around it are gone: the words to use instead. */
@@ -141,7 +145,7 @@ function decisionWord(s: string): string {
 /**
  * Asks people questions and waits for the answer, across restarts. Approvals ("#A3") and questions ("#E4") are
  * sent through the outbox; a reply is recognised by the bot message it quotes, by the code it contains, or by a
- * 👍 on the message (approvals). Reminders, escalation and expiry run on persisted timers.
+ * 👍 or a heart on the message (approvals). Reminders, escalation and expiry run on persisted timers.
  */
 export class Asks implements AskPort {
   private readonly inflight = new Set<Promise<void>>();
@@ -267,18 +271,11 @@ export class Asks implements AskPort {
   tryConsume(e: IncomingEvent): boolean {
     if (e.fromSelf) return false;
     if (e.kind === "reaction") {
-      if (e.reaction?.emoji !== "👍") return false;
-      const ask = this.byMessage(e.reaction.targetMsgId);
-      if (!ask) return this.thumbElsewhere(e, e.reaction.targetMsgId);
+      if (!isYesReaction(e.reaction?.emoji)) return false;
+      const target = e.reaction?.targetMsgId ?? "";
+      const ask = this.byMessage(target);
+      if (!ask) return this.thumbElsewhere(e, target);
       if (ask.kind !== "approval" || !this.isAllowed(ask, e.senderId, e.threadId)) return false;
-      // A 👍 from the person who asked is often "seen" or a slip; it never approves their own request.
-      if (requesterOf(ask) === e.senderId) {
-        this.reply(e, {
-          vi: `👍 của người gửi yêu cầu không tính là duyệt ${ask.code}. Muốn duyệt, gõ '${ask.code} ok', hoặc nhờ một người khác trong ban quản lý thả 👍 vào bản xem trước.`,
-          en: `A 👍 from the person who asked does not approve ${ask.code}. To approve, type '${ask.code} ok', or ask someone else in the management to put 👍 on the preview.`,
-        }, `ask-thumb-own:${ask.id}:${e.senderId}`);
-        return true;
-      }
       this.resolve(ask, { outcome: "approved" }, e);
       return true;
     }
@@ -463,7 +460,7 @@ export class Asks implements AskPort {
       const ask = this.d.db.prepare("SELECT * FROM asks WHERE code = ? AND state = 'open'").get(`#A${m[2] as string}`) as Row | undefined;
       if (!ask || !this.isAllowed(ask, e.senderId, e.threadId) || !this.answersHere(ask, e)) continue;
       this.reply(e, {
-        vi: `👍 này không nằm trên bản xem trước nên chưa duyệt ${ask.code}. Muốn duyệt, thả 👍 vào bản xem trước hoặc gõ '${ask.code} ok'.`,
+        vi: `{{Me}} thấy {{you}} thả cảm xúc rồi, mà chưa nằm trên bản xem trước nên {{me}} chưa làm ${ask.code}. {{You}} thả vào bản xem trước hoặc nhắn '${ask.code} ok'.`,
         en: `This 👍 is not on the preview, so ${ask.code} is not approved. To approve, put 👍 on the preview or type '${ask.code} ok'.`,
       }, `ask-thumb-elsewhere:${ask.id}:${e.senderId}`);
       return true;
@@ -494,7 +491,11 @@ export class Asks implements AskPort {
     if ((JSON.parse(a.extra_json) as string[]).includes(sender)) return true;
     const to = JSON.parse(a.to_json) as AskQuestion["to"];
     if (!a.approver_json) return (to.zaloIds ?? []).includes(sender) || (to.threadId !== undefined && to.threadId === threadId);
-    const ap = JSON.parse(a.approver_json) as ApproverSpec;
+    return this.mayApprove(JSON.parse(a.approver_json) as ApproverSpec, sender, threadId);
+  }
+
+  /** Is this person one of those an approval may be given by? */
+  mayApprove(ap: ApproverSpec, sender: string, threadId: string): boolean {
     if (ap.zaloIds?.includes(sender)) return true;
     if (ap.role !== undefined) {
       return this.d.directory.hasRole(sender, "admin") || this.d.directory.hasRole(sender, ap.role, ap.ownClass ? ap.classId : undefined);

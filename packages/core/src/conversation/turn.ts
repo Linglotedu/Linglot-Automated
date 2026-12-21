@@ -184,6 +184,7 @@ export class Conversation {
     const results: Result[] = [];
     const notes: string[] = i.note !== undefined ? [i.note] : [];
     let refused = false;
+    let rephrased = false;
     for (let round = 0; ; round++) {
       let answer: TurnReply;
       try {
@@ -198,6 +199,12 @@ export class Conversation {
       if (asked.length > 0) {
         if (round >= TOOL_ROUNDS + (refused ? 1 : 0)) return this.plain(i, results, used);
         const step = await this.use(i, asked, answer.reply ?? undefined, results, used);
+        if (step?.kind === "confirm" && step.text === undefined && !rephrased && round < TOOL_ROUNDS - 1) {
+          // He offered it without a sentence of his own: once more, so nobody is asked with the bare command.
+          rephrased = true;
+          notes.push(`Em định làm việc này: ${step.command.vi}. Gọi lại đúng công cụ đó và viết kèm trong "reply" một câu hỏi lại tự nhiên của em, nêu đủ nơi nhận hoặc đối tượng và nguyên văn lời sẽ gửi.`);
+          continue;
+        }
         if (step) return step;
         if (round === TOOL_ROUNDS - 1) notes.push("Đủ thông tin rồi, giờ trả lời, không gọi thêm công cụ.");
         continue;

@@ -68,6 +68,9 @@ export function scopeOf(ctx: Ctx, text: string, given: { classId?: string | unde
 /** A date "25/1", "05-02", "5/2/2027" (not part of a class code or a longer number). */
 const DATE_RE = /(?<![\p{L}\p{N}./-])(\d{1,2})[/-](\d{1,2})(?:[/-](\d{4}|\d{2}))?(?![\p{N}/-])/gu;
 
+/** A date right after these words is when something starts, not when it ends ("áp dụng từ 1/12"). */
+const STARTS = /(?:^|\s)(?:từ|tu|kể từ|ke tu|bắt đầu|bat dau|from|since|starting)(?:\s+(?:ngày|ngay))?\s*$/iu;
+
 /**
  * When a note stops being used: the start of the day after the latest date its words name ("từ 25/1 đến 5/2" → 06/02 at
  * 00:00), a date without a year being its next occurrence from today. Undefined when it names no date; `past` when the
@@ -77,6 +80,7 @@ export function endOf(text: string, now: Date): { at?: Date; past: boolean } {
   const today = vnParts(now);
   let latest: Date | undefined;
   for (const m of text.matchAll(DATE_RE)) {
+    if (STARTS.test(text.slice(0, m.index).normalize("NFC"))) continue;
     const d = Number(m[1]);
     const mo = Number(m[2]);
     if (d < 1 || d > 31 || mo < 1 || mo > 12) continue;

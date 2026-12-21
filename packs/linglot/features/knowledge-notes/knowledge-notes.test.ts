@@ -61,7 +61,7 @@ type NoteRow = { id: number; text: string; class_id: string | null; level: strin
 const notesOf = (t: TestBot): NoteRow[] => t.bot.services.db.prepare("SELECT id, text, class_id, level, audience, expires_at, forgotten_at FROM p_linglot_notes ORDER BY id").all() as NoteRow[];
 
 describe("knowledge.remember and family answers", () => {
-  it("reads back scope, audience and end before storing; the note then answers a B2 family instead of a handoff", async () => {
+  it("keeps it at once and says scope, audience and end; the note then answers a B2 family instead of a handoff", async () => {
     const t = await start();
     await dm(t, BQL, "ghi nhớ: lớp B2 nghỉ Tết từ 25/1 đến 5/2");
     const readBack = textsTo(t, BQL).join("\n");
@@ -69,8 +69,6 @@ describe("knowledge.remember and family answers", () => {
     expect(readBack).toContain("Phạm vi: khối B2");
     expect(readBack).toContain("trả lời được cả phụ huynh, học viên");
     expect(readBack).toContain("dùng đến hết 05/02/2027");
-    expect(notesOf(t)).toEqual([]);
-    await dm(t, BQL, "ok");
     expect(notesOf(t)).toMatchObject([{ class_id: null, level: "B2", audience: "family", expires_at: vnDate(2027, 2, 6, 0, 0).toISOString(), forgotten_at: null }]);
 
     // A parent of B2.2 asks: the note answers (the writer is not set up, so the template quoting the note is the reply).
@@ -85,7 +83,6 @@ describe("knowledge.remember and family answers", () => {
     const t = await start();
     await dm(t, BQL, "ghi nhớ: học phí kỳ sau đóng trước 10/1");
     expect(textsTo(t, BQL).join("\n")).toContain("chỉ nội bộ (có nhắc đến học phí");
-    await dm(t, BQL, "ok");
     expect(notesOf(t)).toMatchObject([{ audience: "staff", expires_at: vnDate(2027, 1, 11, 0, 0).toISOString() }]);
 
     t.ai.reply(isNoteMatch, { choice: "1", confidence: 0.99 });
@@ -94,6 +91,14 @@ describe("knowledge.remember and family answers", () => {
     expect(t.ai.calls.filter((c) => isNoteMatch(c.input))).toEqual([]);
     expect(textsTo(t, PG).join("\n")).not.toContain("10/1");
     expect(textsTo(t, GV).join("\n")).toContain("#H1");
+  }, 120_000);
+});
+
+describe("dates in a note", () => {
+  it("a date after “từ” is when it starts, never when it ends", async () => {
+    const t = await start();
+    await dm(t, BQL, "ghi nhớ: khóa mới 26 buổi, áp dụng từ 1/12, khóa cũ giữ 24 buổi");
+    expect(notesOf(t)).toMatchObject([{ expires_at: null }]);
   }, 120_000);
 });
 

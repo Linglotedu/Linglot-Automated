@@ -47,7 +47,7 @@ Cách Vinh hiểu một ghi nhớ:
 
 | Câu gõ (tiếng Việt / English) | Ai | Ghi chú |
 |---|---|---|
-| “ghi nhớ: lớp B2 nghỉ Tết từ 25/1 đến 5/2”, “Vinh nhớ giúp chị: …” / “remember: …” (`knowledge.remember`) | BQL, quản trị viên, chuyên môn | Vinh đọc lại phạm vi, ai được nghe, thời hạn; trả lời “ok” mới lưu |
+| “ghi nhớ: lớp B2 nghỉ Tết từ 25/1 đến 5/2”, “Vinh nhớ giúp chị: …” / “remember: …” (`knowledge.remember`) | BQL, quản trị viên, chuyên môn | Vinh lưu ngay bằng đúng lời người nói, rồi nói lại phạm vi, ai được nghe, thời hạn và cách bỏ |
 | “Vinh đang ghi nhớ những gì”, “danh sách ghi nhớ” / “what do you remember” (`knowledge.list`, chỉ xem, đoán khi gõ sai) | BQL, chuyên môn, GV, TA (lớp mình và điều chung) | |
 | “bỏ ghi nhớ số 3” / “forget note 3” (`knowledge.forget`) | BQL, quản trị viên | Vinh đọc lại nội dung; “ok” mới bỏ |
 | Câu hỏi tự nhiên, ví dụ “lớp B2 nghỉ Tết khi nào?” / “when are B2 classes off for Tết?” (`knowledge.ask`, chỉ xem) | BQL, chuyên môn, GV, TA | Trả lời nguyên văn ghi nhớ kèm số; không có thì nói chưa có |
@@ -85,7 +85,7 @@ has told us: “…”.”
 
 ## Duyệt
 
-Ghi nhớ, bỏ ghi nhớ và lưu câu trả lời: Vinh đọc lại cho đúng người vừa nói (mã #A…), chờ “ok” (hoặc “đồng ý”), “không” thì
+Ghi nhớ thì Vinh lưu ngay và nói lại đã lưu gì. Bỏ ghi nhớ và lưu câu trả lời: Vinh đọc lại cho đúng người vừa nói (mã #A…), chờ “ok” (hoặc “đồng ý”), “không” thì
 thôi. Câu đề nghị lưu chỉ hỏi một lần cho mỗi mã #H, và chỉ hỏi người đã trả lời.
 
 ## Chế độ

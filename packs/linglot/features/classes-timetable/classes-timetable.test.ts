@@ -526,7 +526,7 @@ describe("classes-timetable: definition", () => {
   it("keeps its defaults in defaults.yaml with the rules they come from", () => {
     const yaml = loadDefaultsYaml(fileURLToPath(new URL("../../config/defaults.yaml", import.meta.url)));
     expect(yaml.values[FEATURE]).toEqual(TIMETABLE_DEFAULTS);
-    expect(TIMETABLE_DEFAULTS).toEqual({ generateAt: "00:05", horizonDays: 14, defaultDurationMin: 105, cycleLength: 24, ownTab: "VINH", writePeopleTabs: false });
+    expect(TIMETABLE_DEFAULTS).toEqual({ generateAt: "00:05", horizonDays: 14, defaultDurationMin: 105, cycleLength: 24, newCycleLength: 26, newCycleFrom: "2026-12-01", ownTab: "VINH", writePeopleTabs: false });
   });
 
   it("has additive migrations whose tables carry the right prefix", () => {
@@ -539,7 +539,7 @@ describe("classes-timetable: definition", () => {
 
 describe("classes-timetable: written in free words, to Vinh", () => {
 
-  it("reads a cancellation back, asks BQL for approval only after 'đúng', and changes nothing before", async () => {
+  it("reads a cancellation back once, changes nothing before the yes, and is not asked again after it", async () => {
     const t = await start();
     t.ai.reply(hears(/tuan nay lop b2\.2 nghi/), calls("class.request", { op: "cancel", classId: "B2.2", text: "tuần này lớp B2.2 nghỉ thứ 4 nhé" }));
     await t.say(CONTROL, BQL, "Vinh ơi tuần này lớp B2.2 nghỉ thứ 4 nhé");
@@ -547,15 +547,25 @@ describe("classes-timetable: written in free words, to Vinh", () => {
     const readBack = textsTo(t, CONTROL).at(-1) ?? "";
     expect(readBack).toContain("B2.2 nghỉ thứ 4 nhé");
     expect(readBack).toContain("nhắn “ừ”");
-    expect(openAsks()).toBe(0);
+    const cancelled = (): number => (db().prepare("SELECT COUNT(*) AS n FROM p_linglot_sessions WHERE class_id = 'B2.2' AND status = 'cancelled'").get() as { n: number }).n;
+    expect(cancelled()).toBe(0);
 
     await t.say(CONTROL, BQL, "đúng");
     await t.flush();
-    const preview = textsTo(t, CONTROL).find((x) => /#A\d+/.test(x) && x.includes("23/12")) ?? "";
-    expect(preview).not.toBe("");
-    expect(openAsks()).toBe(1);
-    const cancelled = db().prepare("SELECT COUNT(*) AS n FROM p_linglot_sessions WHERE class_id = 'B2.2' AND status = 'cancelled'").get() as { n: number };
-    expect(cancelled.n).toBe(0);
+    expect(openAsks()).toBe(0);
+    expect(cancelled()).toBe(1);
+    expect(textsTo(t, CONTROL).at(-1)).toContain("23/12"); // he says what he changed
+  });
+
+  it("a class that starts from 01/12/2026 has 26 sessions a stage, an older one keeps 24, IELTS follows neither, a number said wins", async () => {
+    const t = await start();
+    for (const [cls, date, extra] of [["B2.2", "5/1/2027", ""], ["B1.7", "3/11/2026", ""], ["IE9", "5/1/2027", ""]] as const) {
+      await t.say(CONTROL, BQL, `lớp ${cls} bắt đầu từ ${date}${extra}`);
+      await t.flush();
+      for (const a of db().prepare("SELECT code FROM asks WHERE state = 'open'").all() as { code: string }[]) await t.say(CONTROL, BQL, `${a.code} ok`);
+      await t.flush();
+    }
+    expect(["B2.2", "B1.7", "IE9"].map((x) => classes(t).get(x)?.cycleLength)).toEqual([26, 24, 24]);
   });
 
   it("answers “lớp B1.7 học mấy giờ” with the timetable at once: read-only, nothing asked", async () => {

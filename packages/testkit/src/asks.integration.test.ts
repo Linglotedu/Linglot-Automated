@@ -401,19 +401,12 @@ describe("approvals", () => {
     expect(asks.result(a.id).outcome).toBe("approved");
   });
 
-  it("does not count the requester's own thumbs-up, and says once how to approve", async () => {
+  it.each(["❤", "👍"])("takes %s from anyone who may approve, the one who asked included, and from nobody else", async (emoji) => {
     const a = await openBroadcast();
-    const before = texts().length;
-    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
-    reply({ kind: "reaction", reaction: { emoji: "👍", targetMsgId: msgIdOf(a.id) } });
-    await flush();
-    expect(consumed).toEqual([true, true]);
+    reply({ senderId: "someone", kind: "reaction", reaction: { emoji, targetMsgId: msgIdOf(a.id) } });
+    reply({ kind: "reaction", reaction: { emoji: "😢", targetMsgId: msgIdOf(a.id) } });
     expect(asks.result(a.id).outcome).toBe("open");
-    expect(ran).toEqual([]);
-    expect(texts().slice(before)).toEqual([
-      "👍 của người gửi yêu cầu không tính là duyệt #A1. Muốn duyệt, gõ '#A1 ok', hoặc nhờ một người khác trong ban quản lý thả 👍 vào bản xem trước.",
-    ]);
-    reply({ text: `${a.code} ok` });
+    reply({ kind: "reaction", reaction: { emoji, targetMsgId: msgIdOf(a.id) } });
     await asks.idle();
     expect(asks.result(a.id).outcome).toBe("approved");
   });
@@ -429,7 +422,7 @@ describe("approvals", () => {
     reply({ senderId: "bql2", kind: "reaction", reaction: { emoji: "👍", targetMsgId: said } });
     await flush();
     expect(asks.result(a.id).outcome).toBe("open");
-    expect(texts().slice(before)).toEqual(["👍 này không nằm trên bản xem trước nên chưa duyệt #A1. Muốn duyệt, thả 👍 vào bản xem trước hoặc gõ '#A1 ok'."]);
+    expect(texts().slice(before)).toEqual([expect.stringContaining("chưa nằm trên bản xem trước")]);
   });
 
   it("answers an approval only where it was asked or in a DM: a code written in a class group changes nothing and gets no reply", async () => {

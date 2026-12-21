@@ -80,7 +80,7 @@ Cô trả lời `duyệt` để gửi, `sửa: Tối nay lớp học bù lúc 19
 
 ### Mã #A và #G
 
-**#A** là việc cần duyệt (đổi lịch, file lớp, gửi thông báo…). Cô gõ `#A1 ok` để làm, `#A1 không` để bỏ; khi trong nhóm chỉ có một việc đang chờ thì `duyệt` hay `không` là đủ. Bấm trả lời đúng tin xem trước rồi gõ `ok` cũng được. Chữ duyệt: ok, oke, yes, đồng ý, duyệt, chuẩn, 👍. Câu như "#A1 ok nhưng đổi giờ" **không** phải duyệt. Sau 24 giờ không ai duyệt, việc đó hết hạn, không có gì được gửi. Vinh báo lại ngay chỗ cô duyệt xem đã làm gì.
+**#A** là việc cần duyệt (đổi lịch, file lớp, gửi thông báo…). Cô gõ `#A1 ok` để làm, `#A1 không` để bỏ; khi trong nhóm chỉ có một việc đang chờ thì `duyệt` hay `không` là đủ. Bấm trả lời đúng tin xem trước rồi gõ `ok` cũng được. Chữ duyệt: ok, oke, yes, đồng ý, duyệt, chuẩn, 👍. Câu như "#A1 ok nhưng đổi giờ" **không** phải duyệt. Sau 24 giờ không ai duyệt, việc đó hết hạn, không có gì được gửi. Vinh báo lại ngay chỗ cô duyệt xem đã làm gì. Khi Vinh hỏi lại trong lúc nói chuyện ("Em gửi lớp B1.9 câu này nhé cô?"), cô chỉ cần "ừ" hoặc thả tim vào câu đó là Vinh làm, không có mã #A nào nữa.
 
 **#G** là nhóm Vinh chưa chắc là của ai. 18h hằng ngày Vinh hỏi trong nhóm vận hành, ví dụ:
 

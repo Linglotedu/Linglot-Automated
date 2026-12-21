@@ -53,7 +53,7 @@ describe("management in a class group", () => {
     expect(textsTo(t, BQL).some((x) => x.startsWith("Đã dừng gửi"))).toBe(true);
   });
 
-  it("in natural words: nothing is said in the class group, the read-back comes by DM (with the manager's own title), and #A only in the control group", async () => {
+  it("in natural words: nothing is said in the class group, the read-back comes by DM (with the manager's own title), and one yes there is enough", async () => {
     const t = await start({ "persona.titles": { [BQL]: "cô" } });
     t.ai.reply(hears(/nhan lop/), calls("control.broadcast", { targets: "B1.1", text: "Mai cả lớp nghỉ học nhé" }));
     await t.say(MAIN, BQL, "Vinh ơi nhắn lớp B1.1 là Mai cả lớp nghỉ học nhé");
@@ -65,8 +65,9 @@ describe("management in a class group", () => {
 
     await t.say(BQL, BQL, "đúng", DM);
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => /#A\d+/.test(x) && x.includes("Mai cả lớp nghỉ học nhé"))).toBe(true);
-    expect(textsTo(t, MAIN).some((x) => /#A\d+/.test(x))).toBe(false);
+    await t.run(10 * 60_000);
+    expect([CONTROL, BQL, MAIN].flatMap((x) => textsTo(t, x)).some((x) => /#A\d+/.test(x))).toBe(false); // nobody is asked twice
+    expect(textsTo(t, MAIN)).toEqual(["Mai cả lớp nghỉ học nhé"]);
   });
 });
 

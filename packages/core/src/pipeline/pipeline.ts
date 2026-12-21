@@ -13,6 +13,7 @@ import { conversationSettingsOf, HourlyCap } from "../conversation/settings.js";
 import type { Tool } from "../conversation/tools.js";
 import type { Conversation, TurnInput, TurnOutcome } from "../conversation/turn.js";
 import { hasContent, isSmallTalk, isYesAnswer, looksEnglish } from "../conversation/words.js";
+import { isYesReaction } from "../workflows/ask.js";
 import { humanTopic, type HumanTopic } from "./conduct.js";
 import { foldVi } from "../time/normalize-vi.js";
 import type { Requester } from "../commands/types.js";
@@ -57,6 +58,8 @@ export type PipelineDeps = {
     mayBeOwnSend?(threadId: string, msgId: string): boolean;
     /** A question sent as him from the dashboard still waits for its answer in this thread. */
     pageQuestionOpen?(threadId: string, since: Date): boolean;
+    /** Is this the last thing he said in the thread? */
+    isLastSaid?(threadId: string, msgId: string): boolean;
   };
   settings: Pick<SettingsRegistry, "effective">;
   /** The bot's own Zalo id (the channel's account). */
@@ -281,6 +284,14 @@ export class Pipeline {
     // is withdrawn (vinh-scenarios §11.2).
     if (e.kind === "message" && senderIsStaff && FAMILY_THREADS.includes(cls)) this.cancelQueuedAnswers(e, "staff wrote in the thread first");
 
+    // A heart or 👍 on what he just offered, from the person he offered it to, is their yes.
+    if (e.kind === "reaction" && isYesReaction(e.reaction?.emoji)) {
+      const target = e.reaction?.targetMsgId ?? "";
+      const meId = this.d.meId();
+      if (meId === undefined || !this.pending.has(`${e.threadId}\u0000${e.senderId}`) || this.d.outbox.isLastSaid?.(e.threadId, target) !== true) return undefined;
+      return () => this.respond({ ...e, kind: "message", text: "ừ", quote: { senderId: meId, msgId: target } }, cls, senderIsStaff, pinned);
+    }
+
     // 5. intent
     if (e.kind !== "message" || (!e.text && photosOf(e).length === 0)) return undefined;
     // Money, policy, complaints and heat in a family group are for a person: the account alerts, says at most one line
@@ -407,7 +418,7 @@ export class Pipeline {
       const confirmed = this.takePending(e, text, me.names);
       if (confirmed === "keep") return;
       if (confirmed) {
-        await this.runCommand(asked, confirmed.action, confirmed.args, `confirmed by message ${e.msgId}`);
+        await this.runCommand(asked, confirmed.action, confirmed.args, `confirmed by message ${e.msgId}`, true);
         return;
       }
 
@@ -438,10 +449,10 @@ export class Pipeline {
   }
 
   /** Runs a command this person typed exactly or said yes to, and answers with what it says. False: it said and sent nothing. */
-  private async runCommand(o: Asked, action: string, args: unknown, reason: string): Promise<boolean> {
+  private async runCommand(o: Asked, action: string, args: unknown, reason: string, agreed = false): Promise<boolean> {
     if (isFamilyPlace(o.cls) && this.humanActive(o.e.threadId)) return true;
     o.startTyping();
-    const outcome = await this.d.commands.run({ action, args, requester: o.requester, reason });
+    const outcome = await this.d.commands.run({ action, args, requester: o.requester, reason, ...(agreed ? { agreed } : {}) });
     if (!outcome.messageVi) return outcome.status !== "done" || (outcome.sentTo?.length ?? 0) > 0 || o.allowed.find((x) => x.id === action)?.quietInThread === true;
     const said = { vi: outcome.messageVi, en: outcome.messageEn ?? outcome.messageVi };
     if (isFamilyPlace(o.cls)) this.familyReply(o, o.allowed.find((x) => x.id === action)?.feature, this.oneLanguage(said, o));

@@ -80,7 +80,7 @@ Answer `duyệt` to send it, `sửa: Tối nay lớp học bù lúc 19h30 nhé.`
 
 ### #A and #G codes
 
-**#A** is something to approve (a timetable change, the class file, an announcement…). Type `#A1 ok` to do it, `#A1 không` to drop it; when only one thing waits in the group, `duyệt` or `không` is enough. Replying to the preview itself with `ok` also works. Approval words: ok, oke, yes, đồng ý, duyệt, chuẩn, 👍. A line like "#A1 ok nhưng đổi giờ" is **not** an approval. After 24 hours without an answer it expires and nothing is sent. Vinh says what he did right where you approved.
+**#A** is something to approve (a timetable change, the class file, an announcement…). Type `#A1 ok` to do it, `#A1 không` to drop it; when only one thing waits in the group, `duyệt` or `không` is enough. Replying to the preview itself with `ok` also works. Approval words: ok, oke, yes, đồng ý, duyệt, chuẩn, 👍. A line like "#A1 ok nhưng đổi giờ" is **not** an approval. After 24 hours without an answer it expires and nothing is sent. Vinh says what he did right where you approved. When Vinh asks back while you talk ("Shall I send this to B1.9?"), "ừ" or a heart on that message is enough: he does it, with no #A code after it.
 
 **#G** is a group Vinh is not sure about. Every day at 18:00 he asks in the operations group, for example:
 

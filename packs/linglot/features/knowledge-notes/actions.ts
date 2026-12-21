@@ -66,8 +66,9 @@ export const rememberApplyAction = defineAction({
   internal: true,
   reach: "multi",
   idempotencyKey: (a) => a.nonce,
-  // The read-back: the person who said it answers before anything is stored.
-  requiresApproval: (a) => ({ zaloIds: [a.by] }),
+  // The management's own word: kept at once, and the answer says what was kept, for whom and how to drop it. In a
+  // conversation he has already asked once whether he understood; nobody is asked twice.
+  noConfirm: true,
   describeVi: (a) => `{{Me}} ghi nhớ điều này nhé:\n${describeNote(a).vi}\nĐúng không ạ?`,
   describeEn: (a) => `I will remember this:\n${describeNote(a).en}\nIs that right?`,
   run(actx, a: ApplyArgs): Promise<ActionResult> {
@@ -126,8 +127,9 @@ export const rememberAction = defineAction({
   reach: "multi",
   args: rememberArgs,
   permission: [...WRITERS],
-  // The first step only reads the words; the read-back of step two is the one question the person answers.
+  // Told to remember, he remembers and says what he kept, in the person's own words (`bookkeeping`); dropping it is one line.
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `ghi nhớ: ${a.text}`,
   describeEn: (a) => `remember: ${a.text}`,
