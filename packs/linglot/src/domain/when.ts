@@ -96,7 +96,8 @@ export function plainTimes(folded: string): string {
 
 /** The time (HH:mm) a person means by "20h", "20h30", "20:30", "8 rưỡi tối", "8 giờ tối", "8pm", "8h kém 15 tối"; a bare "20" too. */
 export function readClock(text: string): string | undefined {
-  const t = plainTimes(foldVi(text)).replace(/^\s*(?:luc|vao|tu|den|toi|at|from|to|until)\s+(?=.*\d)/u, "").trim();
+  // "tới 8h" is until; "tối 8h" the evening: told apart before the accents go.
+  const t = plainTimes(foldVi(text.normalize("NFC").replace(/^\s*tới\s+/iu, ""))).replace(/^\s*(?:luc|vao|tu|den|at|from|to|until)\s+(?=.*\d)/u, "").trim();
   const m = /^(?:(sang|trua|chieu|toi|dem)\s+)?(\d{1,2})(?:\s*(?:h|g|:|\.)\s*(\d{2})?)?\s*(?:p|phut)?\s*(am|pm|sang|trua|chieu|toi|dem)?[\s.!]*$/u.exec(t);
   if (!m) return undefined;
   let h = Number(m[2]);

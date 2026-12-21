@@ -213,22 +213,22 @@ describe("answer-keys: adding a key", () => {
     const t = await start("shadow");
     await sendPage24(t);
     const out = await t.bot.services.commands.run({ action: "key.add", args: { page: 24, book: "B2", exercise: "1", items: "1 went" }, requester: { kind: "person", zaloId: GV, threadId: GV }, reason: "test" });
-    expect(out.result?.messageVi).toContain("(Chế độ thử: chưa lưu gì.) Đáp án trang 24, sách book-b2-sb:");
+    expect(out.result?.messageVi).toContain("(Chế độ thử) Đáp án trang 24, sách book-b2-sb:");
     expect(rows(t)).toEqual([]);
     expect(openAsks(t)).toBe(0);
     expect(keys(t).forPage(BOOK, 24)).toBeUndefined();
   });
 
-  it("refuses a book nobody uses, and a photo whose page differs from the one typed", async () => {
+  it("asks about a book nobody uses, and about a photo whose page differs from the one typed", async () => {
     const t = await start();
     await t.say(GV, GV, "đáp án trang 30 sách Prepre 6 bài 1: 1 went", dm);
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("chưa biết sách “Prepre 6”");
+    expect(textsTo(t, GV).join("\n")).toContain("Sách “Prepre 6” em chưa gặp");
     t.channel.addMedia("k1", "trang đáp án", "image/jpeg");
     t.ai.reply(isKeyRead, PAGE_24);
     await t.say(GV, GV, "Đáp án trang 25", { ...dm, msgId: "p9", attachments: [photo(1)] });
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Ảnh là trang 24 nhưng thầy cô ghi trang 25");
+    expect(textsTo(t, GV).join("\n")).toContain("Ảnh này là trang 24, còn thầy cô nói trang 25");
     expect(rows(t)).toEqual([]);
   });
 
@@ -274,7 +274,7 @@ describe("answer-keys: fixing a stored key", () => {
     await t.flush();
     await t.say(GV, GV, "bỏ câu 2, không tính", dm);
     await t.flush();
-    expect(textsTo(t, GV).join("\n")).toContain("Câu 2 của bài nào ạ?");
+    expect(textsTo(t, GV).join("\n")).toContain("Câu 2 của bài nào ạ: bài 1, 2?");
     await t.say(GV, GV, "bỏ câu 3, không tính", dm);
     await t.flush();
     await t.say(GV, GV, "ok", dm);

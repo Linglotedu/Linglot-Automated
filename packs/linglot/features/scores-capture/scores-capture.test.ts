@@ -138,7 +138,7 @@ describe("scores-capture: scores the GV types", () => {
     const { t } = await start();
     const out = await enter(t, { kind: "shadowing", scores: "Minh 95, An 80" });
     expect(out.result?.messageVi).toContain("“Minh” là bạn nào: Lê Văn Minh, Trần Minh?");
-    expect(out.result?.messageVi).toContain("chưa ghi gì");
+    expect(out.result?.data).toMatchObject({ ok: false, clear: ["Lê An 80"], need: "chỉ những chỗ chưa rõ" });
     expect(openAsks(t)).toBe(0);
     expect(scores(t)).toEqual([]);
   });
@@ -206,7 +206,7 @@ describe("scores-capture: scores the GV types", () => {
   it("changes nothing and asks nothing in shadow mode", async () => {
     const { t } = await start("shadow");
     const out = await enter(t, { kind: "shadowing", scores: "Hiền 95" });
-    expect(out.result?.messageVi).toContain("(Chế độ thử: chưa ghi gì.) Ghi điểm Shadowing lớp B2.2");
+    expect(out.result?.messageVi).toContain("(Chế độ thử) Ghi điểm Shadowing lớp B2.2");
     expect(openAsks(t)).toBe(0);
     expect(scores(t)).toEqual([]);
   });

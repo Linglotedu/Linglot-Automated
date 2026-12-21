@@ -156,7 +156,7 @@ describe("how to work", () => {
   it("an instruction with an end runs out by itself; one with no setting is kept as a rule", async () => {
     const t = await start({ at: vnDate(2026, 12, 21, 23, 0) });
     await run(t, GV, "notebook.adjust", { text: "hôm nay nhắc bài lúc 20h", classId: CLASS, setting: "homework-reminder-time", value: "20:00", until: "today" });
-    await run(t, GV, "notebook.adjust", { text: "Buổi sau thầy Nam dạy thay", classId: CLASS, until: "next-week" });
+    await run(t, GV, "notebook.adjust", { text: "Buổi sau thầy Nam dạy thay", classId: CLASS, until: "khi nào xong" });
     await run(t, GV, "notebook.adjust", { text: "Buổi sau thầy Nam dạy thay", classId: CLASS, until: "21/12" });
     expect(book.standingNotesFor({ threadId: TEACHERS }).map((r) => r.text).join()).toContain("thầy Nam dạy thay");
     await t.run(1.1 * HOUR);

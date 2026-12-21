@@ -425,7 +425,8 @@ describe("family.relay", () => {
     expect(textsTo(t, PG)).toHaveLength(1);
     expect(textsTo(t, PG)[0]).toContain(`“${words}”`);
     const unknown = await run(t, "family.relay", GV, "g-sg", { classId: CLASS, student: "Trần Bảo", text: "Chào chị" });
-    expect(unknown.messageVi).toContain("chưa có gì được gửi");
+    expect(unknown.messageVi).toContain("chưa có bạn nào tên “Trần Bảo”");
+    expect(unknown.result?.data).toMatchObject({ ok: false, noted: true });
     const other = await run(t, "family.relay", "gv-other", "g-sg", { classId: CLASS, student: "Hiền", text: "Chào chị" });
     expect(other.status).toBe("denied");
   });

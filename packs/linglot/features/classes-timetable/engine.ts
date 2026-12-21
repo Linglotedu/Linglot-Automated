@@ -682,7 +682,7 @@ export function wasAddressed(ctx: Ctx, actx: ActionCtx): boolean {
   if (r.threadId === r.zaloId) return true;
   // The conversation read the message and asked for this, or the person said yes to it.
   if (/^(?:conversation|confirmed by)\b/u.test(actx.reason)) return true;
-  const msgId = /^message (\S+)$/.exec(actx.reason)?.[1];
+  const msgId = /^message ([^\s,]+)/u.exec(actx.reason)?.[1];
   if (msgId === undefined) return false;
   const row = ctx.db.prepare("SELECT text FROM messages WHERE msg_id = ? AND thread_id = ?").get(msgId, r.threadId) as { text: string | null } | undefined;
   if (!row?.text) return false;

@@ -253,11 +253,11 @@ describe("classes-timetable: cancelled lessons and breaks", () => {
     expect(session(t, "B1.7-2026-12-24-2000")?.status).toBe("cancelled");
   });
 
-  it("refuses a day the class has no lesson, with what to do", async () => {
+  it("says when the class does meet when a day has no lesson, and keeps what was said", async () => {
     const t = await start();
     await t.say(CONTROL, BQL, "B1.7 nghỉ thứ 3 tuần này");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("không học ngày Thứ 3 22/12/2026") && x.includes("lịch lớp B1.7"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Thứ 3 22/12/2026 lớp B1.7 không có lịch học") && x.includes("Thứ 2 20:00") && x.includes("Em ghi lại lời"))).toBe(true);
     expect(openAsks()).toBe(0);
   });
 
@@ -343,11 +343,11 @@ describe("classes-timetable: the teacher by name", () => {
     expect(t.bot.services.directory.hasRole(GV_B22, "gv", "B2.2")).toBe(false);
   });
 
-  it("lists the candidates and asks for the exact name when unsure", async () => {
+  it("lists the candidates when two people have the name", async () => {
     const t = await start();
     await t.say(CONTROL, BQL, "lớp B2.2 GV là cô Ngọc Anh");
     await t.flush();
-    const reply = textsTo(t, CONTROL).find((x) => x.includes("Em chưa chắc"));
+    const reply = textsTo(t, CONTROL).find((x) => x.includes("cô Ngọc Anh”:"));
     expect(reply).toContain("Phạm Ngọc Ánh");
     expect(reply).toContain("Vũ Ngọc Anh");
     expect(openAsks()).toBe(0);
@@ -362,8 +362,8 @@ describe("classes-timetable: free-form requests", () => {
     t.ai.reply(/tháng 1/, { action: "setSlots", classId: "B2.2", slots: [{ weekday: 3, start: "20:00" }], fromDate: "2027-01-04" });
     await t.say(CONTROL, BQL, `linglot ${FREE}`);
     await t.flush();
-    expect(t.ai.calls).toHaveLength(1);
-    expect(t.ai.calls[0]).toMatchObject({ method: "extract", tier: "fast" });
+    // The conversation reads it first; with no answer from it, the rule for such sentences does.
+    expect(t.ai.calls.filter((c) => c.tier === "fast")).toHaveLength(1);
     const preview = textsTo(t, CONTROL).find((x) => x.includes("Lịch mới:"));
     expect(preview).toContain("Lịch mới: Thứ 4 20:00 (105 phút)");
     expect(preview).toContain("Thứ 2 04/01/2027");
@@ -432,14 +432,14 @@ describe("classes-timetable: free-form requests", () => {
     expect(freeform("B2.2 môn nói")).toBe(false);
   });
 
-  it("replies with the exact commands to type when the AI fails", async () => {
+  it("asks what is meant when the AI fails, with no command to type", async () => {
     const t = await start();
     t.ai.failWith(new Error("no key"));
     await t.say(CONTROL, BQL, `linglot ${FREE}`);
     await t.flush();
-    const reply = textsTo(t, CONTROL).find((x) => x.includes("Em chưa đọc được yêu cầu này"));
-    expect(reply).toContain("B1.7 chuyển sang thứ 3, 5 lúc 19h30 từ tuần sau");
-    expect(reply).toContain("B1.7 moves to Tue, Thu at 19:30 from next week");
+    const reply = textsTo(t, CONTROL).find((x) => x.includes("muốn đổi gì của lớp"));
+    expect(reply).toContain("Em ghi lại lời");
+    expect(reply).not.toContain("gõ");
     expect(openAsks()).toBe(0);
   });
 });
@@ -604,7 +604,7 @@ describe("classes-timetable: the teacher's name never resolves to a parent", () 
     t.channel.members.set("g-chinh-b2-2", [{ id: "ta-hoa-7777", displayName: "Đỗ Thu Hoa", isSelf: false }]);
     await t.say(CONTROL, BQL, "lớp B2.2 TA là Đỗ Thu Hoa");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("không tìm thấy “Đỗ Thu Hoa”"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("chưa thấy ai tên “Đỗ Thu Hoa”"))).toBe(true);
     t.bot.services.directory.grantRole("ta-hoa-7777", "ta", { classId: "B1.7" });
     await t.say(CONTROL, BQL, "lớp B2.2 TA là Đỗ Thu Hoa");
     await t.flush();

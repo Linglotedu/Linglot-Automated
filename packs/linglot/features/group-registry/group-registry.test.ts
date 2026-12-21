@@ -365,12 +365,12 @@ describe("group-registry: roster import", () => {
     expect(alerts.some((a) => a.key.startsWith("registry-duplicate:B2.2:"))).toBe(true);
   });
 
-  it("says 'chưa cấu hình' and does nothing without a Google key or sheets", async () => {
+  it("asks for the class's spreadsheet and does nothing without a Google key or sheets", async () => {
     tb = await createTestBot({ bilingual: true, pack: createLinglotPack(), modes: { [FEATURE]: "auto" }, heartbeatMs: HEARTBEAT_MS });
     tb.bot.services.directory.grantRole(BQL, "bql");
     await tb.say(CONTROL, BQL, "nhập danh sách B2.2");
     await tb.flush();
-    expect(sentTexts(tb).at(-1)).toMatch(/Chưa cấu hình/);
+    expect(sentTexts(tb).at(-1)).toMatch(/Lớp B2\.2 chưa có bảng tính.*link bảng tính/u);
     expect(db().prepare("SELECT COUNT(*) AS n FROM p_linglot_students").get()).toEqual({ n: 0 });
     // the daily job with no sheets configured also does nothing and says why
     await tb.run(7 * 3_600_000);

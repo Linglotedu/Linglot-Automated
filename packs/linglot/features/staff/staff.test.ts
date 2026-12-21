@@ -151,7 +151,7 @@ describe("staff: chuyên môn by approved command", () => {
     const t = await start();
     await t.say(CONTROL, BQL, "bỏ chuyên môn B2 cô Hạnh");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Cô Hạnh không phải chuyên môn trình độ B2") && x.includes("is not the head of level B2"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Cô Hạnh không phải chuyên môn trình độ B2") && x.includes("is not head of level B2"))).toBe(true);
     expect(openAsks()).toBe(0);
   });
 
@@ -172,8 +172,8 @@ describe("staff: chuyên môn by approved command", () => {
     await t.say(CONTROL, BQL, "chuyên môn B2 là cô Hoa");
     await t.say(CONTROL, BQL, "chuyên môn C2 là cô Hạnh");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Em không tìm thấy “cô Hoa”") && x.includes("I could not find “cô Hoa”"))).toBe(true);
-    expect(textsTo(t, CONTROL).some((x) => x.includes("“C2” không phải trình độ hay mã lớp"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("chưa thấy ai tên “cô Hoa”") && x.includes("I see nobody called “cô Hoa”"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("“C2” là trình độ hay lớp nào"))).toBe(true);
     expect(openAsks()).toBe(0);
   });
 
@@ -206,11 +206,11 @@ describe("staff: working hours", () => {
     expect(people(t).hours(GV_B17)).toEqual({ from: "09:00", to: "18:00" });
   });
 
-  it("refuses hours that end before they start, with the command to type", async () => {
+  it("asks for the hours again when they end before they start", async () => {
     const t = await start();
     await t.say(CONTROL, BQL, "giờ làm cô Lan 21h-8h");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("kết thúc trước khi bắt đầu") && x.includes("giờ làm cô Lan 8h-21h"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("làm từ mấy giờ đến mấy giờ"))).toBe(true);
     expect(openAsks()).toBe(0);
   });
 });
@@ -371,7 +371,7 @@ describe("staff: finding the person (one resolver for the pack)", () => {
     t.channel.members.set("g-chinh-b2-2", [{ id: "ph-minh-1234", displayName: "Thầy Minh", isSelf: false }]);
     await t.say(CONTROL, BQL, "chuyên môn B2.2 là thầy Minh");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("không tìm thấy “thầy Minh”"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("chưa thấy ai tên “thầy Minh”"))).toBe(true);
     expect(openAsks()).toBe(0);
   });
 
@@ -383,7 +383,7 @@ describe("staff: finding the person (one resolver for the pack)", () => {
     ]);
     await t.say(CONTROL, BQL, "thêm nhân viên cô Lan");
     await t.flush();
-    expect(textsTo(t, CONTROL).some((x) => x.includes("Có 2 người cùng tên"))).toBe(true);
+    expect(textsTo(t, CONTROL).some((x) => x.includes("Có 2 người tên “cô Lan”"))).toBe(true);
     expect(openAsks()).toBe(0);
   });
 });

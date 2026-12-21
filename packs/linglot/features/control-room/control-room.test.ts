@@ -312,7 +312,7 @@ describe("control-room: broadcast", () => {
     await t.flush();
     const replies = textsTo(t, CONTROL);
     expect(replies.some((x) => x.includes("chưa thấy nhóm chính của lớp B2.9"))).toBe(true);
-    expect(replies.some((x) => x.includes("chưa hiểu bạn muốn gửi vào nhóm nào"))).toBe(true);
+    expect(replies.some((x) => x.includes("muốn gửi vào nhóm nào"))).toBe(true);
     expect(replies.some((x) => /#A\d+/.test(x))).toBe(false);
   });
 
@@ -1078,7 +1078,7 @@ describe("control-room: stop and resume sending", () => {
     await t.flush();
     const reply = textsTo(t, CONTROL).find((x) => x.startsWith("Đã dừng gửi")) ?? "";
     expect(reply).toContain("1/4");
-    expect(reply).toContain("tiếp tục gửi");
+    expect(reply).toContain("Khi nào gửi lại được");
     familyQueued(t, "family-1");
     await t.run(15 * 60_000);
     expect(sentBroadcastItems()).toHaveLength(1);
@@ -1135,7 +1135,7 @@ describe("control-room: stop and resume sending", () => {
     await t.say(CONTROL, BQL, "stop sending");
     await t.say(CONTROL, BQL, `gửi các nhóm B1.1: ${BODY}`);
     await t.flush();
-    expect(textsTo(t, CONTROL).at(-1)).toContain("tiếp tục gửi");
+    expect(textsTo(t, CONTROL).at(-1)).toContain("gửi trở lại không");
     expect(countRows("SELECT COUNT(*) AS n FROM asks")).toBe(0);
   });
 

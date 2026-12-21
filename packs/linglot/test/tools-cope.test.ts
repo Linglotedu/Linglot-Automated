@@ -1,0 +1,258 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { vnDate, type ActionInfo, type CommandOutcome, type Requester } from "@linglot/core";
+import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { normalClassId } from "../src/class-id.js";
+import { readClock, readDate } from "../src/domain/when.js";
+import { createLinglotPack } from "../src/index.js";
+
+/**
+ * The centre on its first day: nobody has set up a class, no list of students, no group confirmed. The management talks to
+ * Vinh all the same, so every tool must cope: do the sensible thing or say what is missing, never send the person away with
+ * "check the code" or a command to retype, and never lose what they said. A new staff tool fails here until it has a line.
+ */
+
+const BOSS = "bql-ha";
+const TEACHER = "gv-lan";
+const boss: Requester = { kind: "person", zaloId: BOSS, threadId: BOSS };
+const teacher: Requester = { kind: "person", zaloId: TEACHER, threadId: TEACHER };
+
+/** One plain call of each tool the management is offered, about a class nobody has set up. */
+const CALLS: Record<string, Record<string, unknown>> = {
+  "ai.spend": {},
+  "class.request": { op: "slots", classId: "IE8", text: "IE8 học tối thứ 3 với thứ 5 lúc 8 rưỡi nhé" },
+  "class.show": { classId: "ie 8" },
+  "class.week": { classId: "IE8" },
+  "control.broadcast": { targets: "lớp IE8", text: "Mai cả lớp nghỉ nhé" },
+  "control.cancelHeld": {},
+  "control.help": {},
+  "control.resumeSending": {},
+  "control.sentToday": { classId: "IE8" },
+  "control.status": {},
+  "control.stopSending": {},
+  "exam.schedule": { classId: "IE8", kind: "midterm", when: "next-week" },
+  "family.relay": { classId: "IE8", student: "An", text: "Tuần này con làm bài tốt lắm" },
+  "family.told": { classId: "IE8", students: ["An"] },
+  "fees.collected": { classId: "IE8" },
+  "flag.close": { classId: "IE8", student: "An" },
+  "flag.reminded": { classId: "IE8", student: "An" },
+  "flags.list": { classId: "IE8" },
+  "grading.accuracy": {},
+  "grading.comment": { classId: "IE8", student: "An", text: "Chữ đẹp hơn rồi" },
+  "grading.correct": { classId: "IE8", text: "An câu 3 đúng" },
+  "grading.here": {},
+  "grading.hold": { classId: "IE8", student: "An" },
+  "grading.regrade": { classId: "IE8", student: "An" },
+  "grading.show": { classId: "IE8", student: "An" },
+  "grading.status": { classId: "IE8" },
+  "handoff.answer": { code: 7, text: "Thứ 6 lớp học bù nhé" },
+  "homework.missing": { classId: "IE8" },
+  "homework.remindClass": { classId: "IE8" },
+  "homework.status.staff": { classId: "IE8", student: "An" },
+  "howto.staff": { classId: "IE8" },
+  "key.add": { page: 24, book: "Mindset", items: "1 went, 2 saw", exercise: "1" },
+  "key.book": { classId: "IE8", book: "Mindset" },
+  "key.fix": { page: 24, book: "Mindset", exercise: "1", item: "2", change: "answers", answer: "seen" },
+  "key.none": { page: 24, classId: "IE8" },
+  "key.show": { page: 24, book: "IE8" },
+  "knowledge.ask": { question: "Tết lớp IE8 nghỉ khi nào?", classId: "IE8" },
+  "knowledge.forget": { about: "chuyện nghỉ Tết" },
+  "knowledge.list": {},
+  "knowledge.remember": { text: "IE8 dùng phòng Zoom riêng", classId: "IE8" },
+  "lapse.confirm": { person: "cô Lan", date: "hôm qua" },
+  "lapse.dismiss": { numbers: [2], reason: "mất điện" },
+  "lapses.list": { person: "cô Lan" },
+  "makeup.done": { classId: "IE8", student: "An" },
+  "makeup.list": { classId: "IE8" },
+  "makeup.order": { student: "An", lessons: 1 },
+  "notebook.adjust": { text: "lớp IE8 nhắc bài lúc 8 rưỡi tối", classId: "IE8", setting: "homework-reminder-time", value: "8 rưỡi" },
+  "notebook.answer": { questionId: 9, answer: "tuần sau thi" },
+  "notebook.ask": { who: "giáo viên lớp IE8", text: "Tuần sau lớp có thi không?" },
+  "notebook.forget": { about: "chuyện nhắc bài" },
+  "notebook.learn": { misunderstood: "bài tuần này", meant: "bài tuần trước", scope: "centre" },
+  "notebook.list": {},
+  "notebook.note": { text: "Chưa làm được slide" },
+  "notebook.recall": { about: "class", classId: "IE8" },
+  "notebook.remember": { facet: "nickname", value: "Bin", student: "Gia Bảo", classId: "IE8" },
+  "progress.overview": {},
+  "registry.addGroups": { classId: "IE8" },
+  "registry.dropGroup": { name: "IE8 Nguyễn An" },
+  "registry.importRoster": { classId: "IE8" },
+  "registry.listUnmatched": {},
+  "registry.setGroup": { name: "Học vui", kind: "main", classId: "IE8" },
+  "registry.sync": {},
+  "report.monthly": { month: 12, year: 2027 },
+  "schedule.next.staff": { classId: "IE8" },
+  "scores.enter": { classId: "IE8", kind: "workbook", scores: "An 8, Minh 9" },
+  "scores.mine.staff": { classId: "IE8", student: "An" },
+  "staff.list": { classId: "IE8" },
+  "staff.remind": { classId: "IE8" },
+  "staff.request": { op: "assign", role: "chuyen_mon", scope: "khối B2", name: "cô Hạnh" },
+  "stats.correct": { classId: "IE8", student: "An", kind: "workbook", value: "9" },
+  "stats.seen": { classId: "IE8" },
+  "stats.status": { classId: "IE8" },
+  "student.overview": { classId: "IE8", student: "An" },
+  "student.pause": { classId: "IE8", student: "An", until: "hết tuần" },
+  "student.resume": { classId: "IE8", student: "An" },
+  "submission.extend": { classId: "IE8", student: "An", until: "chủ nhật" },
+  "submission.mark": { classId: "IE8", student: "An", kind: "workbook" },
+  "tests.status": { classId: "IE8" },
+  "watch.unanswered": { classId: "IE8" },
+  "week.plan.staff": { classId: "IE8" },
+  "week.summary": {},
+};
+
+/** What a person must never read: to check a code, to type or repeat a command, that nothing was kept. */
+const SENT_AWAY = [
+  /kiểm tra lại (?:mã|ngày|giúp)/iu, /xem lại mã/iu, /không thấy lớp/iu, /chưa (?:lưu|ghi|sửa|đổi) gì/iu, /không có gì thay đổi/iu, /gõ (?:đúng|lại|“)/iu, /(?:nhắn|gõ|trả lời) “[^”]*<[^”]*”/iu,
+  /ví dụ “/iu, /mẫu này/iu, /cannot find (?:an active )?class/iu, /check the (?:class )?code/iu, /nothing (?:was|has been) (?:saved|stored|recorded|changed)/iu, /nothing changed/iu, /please type/iu, /type “/iu, /e\.g\. “/iu,
+];
+const text = (o: CommandOutcome): string => `${o.messageVi ?? ""}\n${o.messageEn ?? ""}`;
+const dataOf = (o: CommandOutcome): Record<string, unknown> => (o.result?.data ?? {}) as Record<string, unknown>;
+
+let tb: TestBot | undefined;
+afterEach(async () => {
+  await tb?.close();
+  tb = undefined;
+});
+
+async function emptyCentre(): Promise<TestBot> {
+  const pack = createLinglotPack();
+  tb = await createTestBot({ pack, start: vnDate(2026, 12, 21, 10, 0), modes: Object.fromEntries(pack.features.map((f) => [f.id, "auto"] as const)), heartbeatMs: 3_600_000 });
+  const { directory } = tb.bot.services;
+  directory.grantRole(BOSS, "bql");
+  directory.grantRole(TEACHER, "gv", { classId: "IE8" });
+  return tb;
+}
+const run = (t: TestBot, action: string, args: Record<string, unknown>, who: Requester = boss): Promise<CommandOutcome> => t.bot.services.commands.run({ action, args, requester: who, reason: "conversation, message m-1", agreed: true });
+const offered = (t: TestBot, who: Requester = boss): string[] =>
+  t.bot.services.commands.summaries(who).filter((s) => s.hidden !== true && s.family === undefined && s.outsider !== true).map((s) => s.id).sort();
+const rows = (t: TestBot, sql: string): Record<string, unknown>[] => t.bot.services.db.prepare(sql).all() as Record<string, unknown>[];
+
+describe("every staff tool copes with a centre nobody has set up", () => {
+  it("answers each plain call without sending the person away, and keeps what it could not act on", async () => {
+    const t = await emptyCentre();
+    expect(offered(t), "a tool the management is offered has no plain call here (or a call is of no tool any more)").toEqual(Object.keys(CALLS).sort());
+    const wrong: string[] = [];
+    for (const id of offered(t)) {
+      const o = await run(t, id, CALLS[id] ?? {});
+      const d = dataOf(o);
+      if (o.status !== "done") wrong.push(`${id}: ${o.status}`);
+      for (const re of SENT_AWAY) if (re.test(text(o))) wrong.push(`${id}: ${String(re)}: ${text(o)}`);
+      if (d.ok === false && (typeof d.why !== "string" || d.why === "")) wrong.push(`${id}: not done, and no why`);
+      if (d.keep !== undefined) wrong.push(`${id}: an inner mark reached the conversation`);
+    }
+    expect(wrong).toEqual([]);
+    // A mark for a class with no list is not lost: it is at hand when the class is spoken of again.
+    const waits = rows(t, "SELECT text FROM f_notebook_memories WHERE class_id = 'IE8' AND value_json LIKE '%waits%' AND ended_at IS NULL").map((r) => String(r.text));
+    expect(waits.some((x) => x.includes("danh sách học viên"))).toBe(true);
+    expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([{ id: "IE8" }]);
+  });
+
+  it("calls only an impossible code unknown, with the closest classes, whatever the tool", async () => {
+    const t = await emptyCentre();
+    t.bot.services.directory.upsertGroup({ zaloId: "g-b19", name: "B1.9 NHÓM CHÍNH", memberCount: 9 });
+    await run(t, "class.request", { op: "length", classId: "B1.9", text: "B1.9 có 24 buổi" });
+    for (const id of offered(t)) {
+      const args = CALLS[id] ?? {};
+      if (typeof args.classId !== "string") continue;
+      const o = await run(t, id, { ...args, classId: "Z1.9" });
+      expect(o.status, id).toBe("done");
+      expect(o.messageVi, id).toContain("không có lớp Z1.9");
+      expect(dataOf(o), id).toMatchObject({ ok: false, unknownClass: "Z1.9", closest: ["B1.9"] });
+    }
+    expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([{ id: "B1.9" }]);
+  });
+});
+
+describe("what the management says about a class nobody has set up", () => {
+  it("sets the class up from plain sentences: sessions, days, a day off, who teaches", async () => {
+    const t = await emptyCentre();
+    expect((await run(t, "class.request", { op: "start", classId: "IE8", text: "IE8 has 28 sessions" })).messageVi).toContain("28 buổi");
+    await run(t, "class.request", { op: "slots", classId: "IE8", text: "thứ 3 với thứ 7 nhé", days: ["thứ 3 8 rưỡi tối", "thứ 7 9h"] });
+    await run(t, "class.request", { op: "cancel", classId: "IE8", text: "IE8 mai nghỉ nhé", date: "mai" });
+    expect(rows(t, "SELECT id, level, cycle_length FROM p_linglot_classes")).toEqual([{ id: "IE8", level: "IELTS", cycle_length: 28 }]);
+    expect(rows(t, "SELECT weekday, start FROM p_linglot_class_slots ORDER BY weekday")).toEqual([{ weekday: 2, start: "20:30" }, { weekday: 6, start: "09:00" }]);
+    expect(rows(t, "SELECT status FROM p_linglot_sessions WHERE date = '2026-12-22'")).toEqual([{ status: "cancelled" }]);
+
+    // Nobody called Lan is in a staff group yet: the name is kept with the class, and he says so.
+    const who = await run(t, "class.request", { op: "gv", classId: "IE8", text: "cô Lan dạy IE8", teacher: "cô Lan" });
+    expect(dataOf(who)).toMatchObject({ ok: false, noted: true, need: expect.any(String) as string });
+    expect(dataOf(who).kept).toContain("Lan");
+  });
+
+  it("keeps a day off said before there is a timetable, and makes no lesson on it later", async () => {
+    const t = await emptyCentre();
+    await run(t, "class.request", { op: "cancel", classId: "B1.9", text: "B1.9 thứ 4 tuần này nghỉ" });
+    await run(t, "class.request", { op: "slots", classId: "B1.9", text: "B1.9 học thứ 4 lúc 20h" });
+    expect(rows(t, "SELECT date, status FROM p_linglot_sessions WHERE class_id = 'B1.9' AND date < '2026-12-31' ORDER BY date")).toEqual([{ date: "2026-12-30", status: "planned" }]);
+  });
+
+  it("no longer waits for what was done after all", async () => {
+    const t = await emptyCentre();
+    const waiting = (): number => rows(t, "SELECT id FROM f_notebook_memories WHERE value_json LIKE '%waits%' AND ended_at IS NULL").length;
+    await run(t, "class.request", { op: "slots", classId: "IE8", text: "IE8 đổi lịch" });
+    expect(waiting()).toBe(1);
+    await run(t, "class.request", { op: "slots", classId: "IE8", text: "IE8 học thứ 3 lúc 20h" });
+    expect(waiting()).toBe(0);
+  });
+
+  it("goes on for the class's teacher, and gives anyone else a plain fact", async () => {
+    const t = await emptyCentre();
+    const own = await run(t, "tests.status", { classId: "IE8" }, teacher);
+    expect(dataOf(own)).toMatchObject({ classId: "IE8", notEnteredYet: expect.arrayContaining(["lịch học"]) as string[] });
+    const other = await run(t, "tests.status", { classId: "B2.2" }, teacher);
+    expect(dataOf(other)).toMatchObject({ ok: false, why: "không phải lớp của người hỏi" });
+    // Nobody's word sets up a class that is not theirs.
+    await run(t, "exam.schedule", { classId: "B2.2", when: "next-week" }, teacher);
+    expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([]);
+  });
+
+  it("changes nothing in trial mode", async () => {
+    const t = await emptyCentre();
+    t.bot.services.modes.set("classes-timetable", "shadow", { kind: "admin-page" }, "test");
+    await run(t, "class.request", { op: "length", classId: "IE8", text: "IE8 có 28 buổi" });
+    expect(rows(t, "SELECT id FROM p_linglot_classes")).toEqual([]);
+  });
+});
+
+describe("students as teachers name them", () => {
+  it("finds a child by first name, nickname or with a slip, and asks between two", async () => {
+    const t = await emptyCentre();
+    await run(t, "class.request", { op: "length", classId: "IE8", text: "IE8 có 28 buổi" });
+    const add = t.bot.services.db.prepare("INSERT INTO p_linglot_students (id, class_id, name, sheet_row, active, created_at, updated_at) VALUES (?, 'IE8', ?, ?, 1, '2026-12-21', '2026-12-21')");
+    ["Nguyễn Gia Bảo", "Lê Minh Khôi", "Trần Hà An", "Phạm Bình An"].forEach((n, i) => add.run(`s${i}`, n, i + 2));
+    await run(t, "notebook.remember", { facet: "nickname", value: "Bin", student: "bạn Bảo", classId: "IE8" });
+    const paused = async (student: string): Promise<CommandOutcome> => run(t, "student.pause", { classId: "IE8", student, until: "chủ nhật" });
+    expect((await paused("bin")).messageVi).toContain("Nguyễn Gia Bảo");
+    expect((await paused("em khoi")).messageVi).toContain("Lê Minh Khôi");
+    expect((await paused("minh khooi")).messageVi).toContain("Lê Minh Khôi");
+    expect(dataOf(await paused("An"))).toMatchObject({ ok: false, candidates: ["Trần Hà An", "Phạm Bình An"], noted: true });
+  });
+});
+
+describe("days, times and codes as people write them", () => {
+  // Monday 21 December 2026.
+  const today = "2026-12-21";
+  it.each([
+    ["mai", "2026-12-22"], ["ngày kia", "2026-12-23"], ["hôm qua", "2026-12-20"], ["thứ 3", "2026-12-22"], ["thu ba tuan sau", "2026-12-29"], ["t7", "2026-12-26"], ["chủ nhật", "2026-12-27"], ["cn", "2026-12-27"],
+    ["tuần sau", "2026-12-28"], ["27/12", "2026-12-27"], ["27-12", "2026-12-27"], ["27 tháng 12", "2026-12-27"], ["ngày 27", "2026-12-27"], ["5/1", "2027-01-05"], ["3 ngày nữa", "2026-12-24"], ["cuối tháng", "2026-12-31"], ["next Friday", "2027-01-01"],
+    ["B2.2", undefined], ["31/2", undefined], ["một lúc nào đó", undefined],
+  ])("reads the day “%s”", (typed, day) => expect(readDate(typed, today)).toBe(day));
+  it("reads the end of a week as its last day", () => {
+    expect(readDate("hết tuần sau", today, { end: true })).toBe("2027-01-03");
+    expect(readDate("tuần này", today, { end: true })).toBe("2026-12-27");
+  });
+  it.each([
+    ["20h", "20:00"], ["20h30", "20:30"], ["8 rưỡi", "08:30"], ["8 rưỡi tối", "20:30"], ["tối 8h", "20:00"], ["8 giờ tối", "20:00"], ["8h kém 15 tối", "19:45"], ["8pm", "20:00"], ["2h chiều", "14:00"], ["25h", undefined], ["thứ 3", undefined],
+  ])("reads the time “%s”", (typed, time) => expect(readClock(typed)).toBe(time));
+  it.each([["lớp b1.7", "B1.7"], ["B1 7", "B1.7"], ["b1,07", "B1.7"], ["ie 8", "IE8"], ["IELTS 8", "IE8"], ["Z9.99", "Z9.99"]])("reads the class “%s”", (typed, id) => expect(normalClassId(typed)).toBe(id));
+});
+
+describe("what the conversation reads about each tool", () => {
+  it("describes every staff tool and shows two everyday sentences for it", async () => {
+    const t = await emptyCentre();
+    const infos = offered(t).map((id) => t.bot.services.commands.info(id) as ActionInfo);
+    expect(infos.filter((i) => i.description === undefined).map((i) => i.id)).toEqual([]);
+    expect(infos.filter((i) => (i.examples?.length ?? 0) < 2).map((i) => i.id)).toEqual([]);
+  });
+});

@@ -128,17 +128,20 @@ export function staffTool<A>(d: ActionDef<A>): ActionDef<A> {
       if (!ctx) return d.run(actx, a);
       const said = plainOf(a)?.classId;
       const classId = typeof said === "string" ? said : undefined;
-      if (classId !== undefined && !isPossibleClass(classId) && !ctx.pack.classes.get(classId)) return kept(ctx, actx, d as ActionDef<unknown>, a, undefined, d.readOnly === true ? { ...unknownClass(ctx, classId), data: { ...plainOf(unknownClass(ctx, classId).data), keep: false } } : unknownClass(ctx, classId));
+      if (classId !== undefined && !isPossibleClass(classId) && !ctx.pack.classes.get(classId)) {
+        const unknown = unknownClass(ctx, classId);
+        return d.readOnly === true ? unknown : kept(ctx, actx, d as ActionDef<unknown>, a, undefined, unknown);
+      }
       if (classId !== undefined && d.readOnly !== true) hearClass(ctx, actx, classId);
       const out = await d.run(actx, a);
       const data = plainOf(out.data);
       if (d.readOnly === true) {
         const missing = classId === undefined || out.messageVi === undefined ? [] : missingOf(ctx, classId);
-        const { keep: _, ...facts } = data ?? {};
+        const facts = Object.fromEntries(Object.entries(data ?? {}).filter(([k]) => k !== "keep"));
         return missing.length === 0 ? (data === undefined ? out : { ...out, data: facts }) : { ...out, data: { ...facts, classId, notEnteredYet: missing } };
       }
       if (data?.ok === false) return kept(ctx, actx, d as ActionDef<unknown>, a, classId, out);
-      if (out.messageVi !== undefined) ctx.pack.notebook.settleSaid(actx.requester, d.id);
+      if (out.messageVi !== undefined || data !== undefined) ctx.pack.notebook.settleSaid(actx.requester, d.id);
       return out;
     },
   };
