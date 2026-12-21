@@ -119,8 +119,10 @@ export type ActionDef<A> = {
    */
   grounded?: string[];
   /**
-   * Vinh's own bookkeeping (noting something down, asking a colleague a question of his): it changes nothing anyone
-   * relies on, so in a conversation it runs at once, with no read-back. Must be `noConfirm` and open no approval.
+   * It stays inside and is undone by saying so: Vinh's own notes and questions, and what a colleague tells him to record (a
+   * timetable, a mark, who teaches). In a conversation it runs at once, with no read-back, and the answer says what was done.
+   * Never for what sends something to a class's main group, a family or another person, or destroys what cannot be brought
+   * back. Must be `noConfirm` and open no approval of its own.
    */
   bookkeeping?: boolean;
   /**

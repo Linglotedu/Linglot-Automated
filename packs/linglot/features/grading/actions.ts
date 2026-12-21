@@ -1,11 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zSaidClass } from "../../src/class-id.js";
+import { noClasses, notDone, staffTool } from "../../src/coping.js";
 import { LEVELS, levelOf } from "../../src/domain/classes.js";
 import type { Grading } from "../../src/domain/gradings.js";
-import { resolveName } from "../../src/matching.js";
-import { boundGrading, classesFor, correctRequest, maySee, oneRequest, quietPlace, type Who } from "./corrections.js";
+import { studentAmong } from "../../src/student-person.js";
+import { boundGrading, classesFor, correctRequest, maySee, oneRequest, quietPlace, type Said, type Who } from "./corrections.js";
 import { drawGrading, FEATURE_ID, msgOf, waitingOf, type Ctx } from "./engine.js";
 import { mineAnswer } from "./family.js";
 import { markedData, rememberPages, sendMarked } from "./flow.js";
@@ -26,14 +27,14 @@ function needCtx(actx: ActionCtx): Ctx {
 
 const whoOf = (r: Requester): Who => (r.kind === "person" ? { by: r.zaloId, threadId: r.threadId } : { by: r.kind, threadId: r.kind });
 /** An empty reply: the pipeline says nothing (written in a family group, or the new picture in the teacher group says it). */
-const quiet = (b: Bi | undefined): ActionResult => (b === undefined ? {} : biMessage(b));
+const quiet = (b: Said | undefined): ActionResult => (b === undefined ? {} : b.not === undefined ? biMessage(b) : notDone({ vi: b.vi, en: b.en }, b.not));
 
 // --- grading.correct, grading.comment, grading.hold, grading.regrade ---------------------------------------------------------
 
-const correctArgs = z.object({ classId: zClassId.optional(), text: z.string().min(1).max(600), nonce });
+const correctArgs = z.object({ classId: zSaidClass.optional(), text: z.string().min(1).max(600), nonce });
 type CorrectArgs = z.infer<typeof correctArgs>;
 
-export const correctAction = defineAction({
+export const correctAction = staffTool(defineAction({
   id: "grading.correct",
   feature: FEATURE_ID,
   description: {
@@ -55,24 +56,25 @@ export const correctAction = defineAction({
   scope: (a) => a.classId,
   // The teacher's own words are the decision, and the opposite words undo it; free talk is read back by the conversation first.
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   async run(actx, a: CorrectArgs): Promise<ActionResult> {
     return quiet(await correctRequest(needCtx(actx), whoOf(actx.requester), a, actx.mode));
   },
-});
+}));
 
-const commentArgs = z.object({ classId: zClassId.optional(), student: z.string().max(100).default(""), text: z.string().min(1).max(600), nonce });
+const commentArgs = z.object({ classId: zSaidClass.optional(), student: z.string().max(100).default(""), text: z.string().min(1).max(600), nonce });
 type CommentArgs = z.infer<typeof commentArgs>;
 
-export const commentAction = defineAction({
+export const commentAction = staffTool(defineAction({
   id: "grading.comment",
   feature: FEATURE_ID,
   description: {
     vi: "Giáo viên thay nhận xét trên bài {{me}} chấm của một bạn bằng lời của mình. student: tên học viên, nguyên văn; text: lời nhận xét, nguyên văn; classId (không bắt buộc).",
     en: "The GV replaces the comment on a student's graded work with their own words. student: the student's name, word for word; text: the comment, word for word; classId (optional).",
   },
-  examples: [{ vi: "Nhận xét của Minh: chữ đẹp hơn rồi, cố lên", en: "Comment for Minh: neater writing, keep it up" }],
-  verbatim: ["student", "text"],
+  examples: [{ vi: "Nhận xét của Minh: chữ đẹp hơn rồi, cố lên", en: "Comment for Minh: neater writing, keep it up" }, { vi: "ghi vào bài An là nhớ chia động từ nhé", en: "write on An's work: mind the verb forms" }],
+  verbatim: ["text"],
   grounded: ["classId"],
   reach: "thread",
   quietInThread: true,
@@ -80,23 +82,23 @@ export const commentAction = defineAction({
   permission: [...REVIEWERS],
   scope: (a) => a.classId,
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   async run(actx, a: CommentArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
     return quiet(await oneRequest(ctx, whoOf(actx.requester), "comment", { student: a.student, comment: a.text, ...(a.classId !== undefined ? { classId: a.classId } : {}), nonce: a.nonce }, actx.mode));
   },
-});
+}));
 
-const studentArgs = z.object({ classId: zClassId.optional(), student: z.string().max(100).default(""), nonce });
+const studentArgs = z.object({ classId: zSaidClass.optional(), student: z.string().max(100).default(""), nonce });
 type StudentArgs = z.infer<typeof studentArgs>;
 
 function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "regrade", description: Bi, examples: Bi[]): AnyActionDef {
-  return defineAction({
+  return staffTool(defineAction({
     id,
     feature: FEATURE_ID,
     description,
     examples,
-    verbatim: ["student"],
     grounded: ["classId"],
     reach: "thread",
     quietInThread: true,
@@ -104,11 +106,12 @@ function studentAction(id: "grading.hold" | "grading.regrade", kind: "hold" | "r
     permission: [...REVIEWERS],
     scope: (a) => a.classId,
     noConfirm: true,
+    bookkeeping: true,
     idempotencyKey: (a) => a.nonce,
     async run(actx, a: StudentArgs): Promise<ActionResult> {
       return quiet(await oneRequest(needCtx(actx), whoOf(actx.requester), kind, { student: a.student, ...(a.classId !== undefined ? { classId: a.classId } : {}), nonce: a.nonce }, actx.mode));
     },
-  });
+  }));
 }
 
 export const holdAction = studentAction(
@@ -118,7 +121,7 @@ export const holdAction = studentAction(
     vi: "Giáo viên tự chấm tay bài của một bạn: {{me}} bỏ bài {{me}} chấm; điểm giáo viên nhập sau. student: tên học viên, nguyên văn; classId (không bắt buộc).",
     en: "The teacher marks a student's work by hand: I drop my marking and they enter the score later. student: the student's name, word for word; classId (optional).",
   },
-  [{ vi: "Bài Minh để chị chấm tay", en: "I will grade Minh's work by hand" }],
+  [{ vi: "Bài Minh để chị chấm tay", en: "I will grade Minh's work by hand" }, { vi: "bài của An cô tự chấm nhé", en: "leave An's work to me" }],
 );
 
 export const regradeAction = studentAction(
@@ -128,7 +131,7 @@ export const regradeAction = studentAction(
     vi: "Chấm lại từ đầu bài của một bạn, chưa chuyển cho bạn ấy ({{me}} đọc lại ảnh). student: tên học viên, nguyên văn; classId (không bắt buộc).",
     en: "Marks a student's work again from the start, when it was not passed on yet (I read the photos again). student: the student's name, word for word; classId (optional).",
   },
-  [{ vi: "chấm lại bài của Hà", en: "grade Ha's work again" }],
+  [{ vi: "chấm lại bài của Hà", en: "grade Ha's work again" }, { vi: "em đọc lại ảnh bài Minh đi, sai nhiều quá", en: "read Minh's photos again, there are many mistakes" }],
 );
 
 // --- grading.show --------------------------------------------------------------------------------------------------------------
@@ -143,27 +146,25 @@ async function showRun(actx: ActionCtx, a: StudentArgs): Promise<ActionResult> {
   const bound = a.student.trim() === "" ? boundGrading(ctx, who) : undefined;
   let g: Grading | undefined = bound;
   if (!g) {
-    if (a.student.trim() === "") return biMessage({ vi: "{{You}} muốn xem bài của bạn nào ạ?", en: "Whose work would you like to see?" });
+    if (a.student.trim() === "") return notDone({ vi: "{{You}} muốn xem bài của bạn nào ạ?", en: "Whose work would you like to see?" }, { why: "chưa rõ bạn nào", need: "tên học viên", keep: false });
     // Only classes the person may see are searched, so no answer names or confirms a student of another class.
-    if (a.classId !== undefined && !maySee(ctx, who.by, a.classId)) return biMessage(SHOW_NOT_YOURS);
+    if (a.classId !== undefined && !maySee(ctx, who.by, a.classId)) return notDone(SHOW_NOT_YOURS, { why: "không phải lớp của người hỏi", keep: false });
     const classes = (a.classId !== undefined ? [a.classId] : classesFor(ctx, who.by, true)).filter((c) => maySee(ctx, who.by, c));
     const hits = classes.flatMap((c) => {
-      const r = resolveName(a.student, ctx.pack.students.list(c));
+      const r = studentAmong(ctx, ctx.pack.students.list(c), a.student);
       return r.ok ? [{ classId: c, student: r.student }] : r.options.map((s) => ({ classId: c, student: s, unsure: true }));
     });
     const sure = hits.filter((h) => !("unsure" in h));
     if (sure.length !== 1) {
       const names = hits.map((h) => `${h.student.name} (${h.classId})`).join(", ");
-      return biMessage(
-        hits.length > 0
-          ? { vi: `“${a.student}” là bạn nào: ${names}? {{You}} ghi rõ họ tên (và lớp) giúp {{me}}.`, en: `Which “${a.student}”: ${names}? Please write the full name (and the class).` }
-          : { vi: `{{Me}} không thấy bạn “${a.student}” trong lớp {{you}} dạy.`, en: `I cannot find “${a.student}” in your classes.` },
-      );
+      return hits.length > 0
+        ? notDone({ vi: `“${a.student}” là bạn nào ạ: ${names}?`, en: `Which “${a.student}”: ${names}?` }, { why: "có nhiều bạn hợp với tên này", need: "họ tên hoặc lớp", keep: false, facts: { candidates: names } })
+        : notDone({ vi: `{{Me}} chưa thấy bạn nào tên “${a.student}” trong danh sách lớp ạ.`, en: `I see nobody called “${a.student}” on the class lists.` }, { why: "không có tên này trong danh sách các lớp người hỏi được xem", need: "họ tên hoặc lớp", keep: false });
     }
     const hit = sure[0] as { classId: string; student: { id: string } };
     g = ctx.pack.gradings.ofStudent(hit.classId, hit.student.id)[0];
-  } else if (!maySee(ctx, who.by, g.classId)) return biMessage(SHOW_NOT_YOURS);
-  if (!g) return biMessage({ vi: "Bạn này chưa có bài nào {{me}} chấm.", en: "This student has no work I graded." });
+  } else if (!maySee(ctx, who.by, g.classId)) return notDone(SHOW_NOT_YOURS, { why: "không phải lớp của người hỏi", keep: false });
+  if (!g) return notDone({ vi: "Bạn này chưa có bài nào {{me}} chấm ạ.", en: "This student has no work I graded." }, { why: "chưa có bài nào em chấm", keep: false });
   if (who.by === "admin-page" || who.by === "scheduler") return {};
   const key = `${FEATURE_ID}:show:${g.id}:${a.nonce}`;
   const text = ctx.templates.both("shown", markedData(ctx, g));
@@ -177,21 +178,20 @@ async function showRun(actx: ActionCtx, a: StudentArgs): Promise<ActionResult> {
     rememberPages(ctx, key, g.id);
   } catch (err) {
     ctx.log.warn({ grading: g.id, err: msgOf(err) }, "marked pages not shown");
-    return biMessage({ vi: `{{Me}} chưa vẽ được ảnh bài của ${nameOf(ctx, g.studentId)}, {{you}} nhắn lại sau ít phút giúp {{me}} nhé.`, en: `I could not draw ${nameOf(ctx, g.studentId)}'s pages. Please ask again in a few minutes.` });
+    return notDone({ vi: `{{Me}} chưa vẽ được ảnh bài của ${nameOf(ctx, g.studentId)} ạ, ít phút nữa {{you}} bảo {{me}} gửi lại nhé.`, en: `I could not draw ${nameOf(ctx, g.studentId)}'s pages. Please ask again in a few minutes.` }, { why: "vẽ ảnh bài chấm bị lỗi", keep: false });
   }
   if (who.threadId === who.by) return {};
   return biMessage({ vi: `{{Me}} gửi bài của ${nameOf(ctx, g.studentId)} qua tin nhắn riêng rồi ạ.`, en: `I sent ${nameOf(ctx, g.studentId)}'s work by direct message.` });
 }
 
-export const showAction = defineAction({
+export const showAction = staffTool(defineAction({
   id: "grading.show",
   feature: FEATURE_ID,
   description: {
     vi: "Cho giáo viên xem ảnh bài {{me}} đã chấm gần nhất của một bạn, có dấu đỏ (trong nhóm giáo viên nếu hỏi ở đó, không thì tin nhắn riêng). student: tên học viên, nguyên văn; classId (không bắt buộc).",
     en: "Shows the teacher a student's latest work I marked, with the red marks (in the teacher group when asked there, else by direct message). student: the student's name, word for word; classId (optional).",
   },
-  examples: [{ vi: "Cho chị xem bài của Hà", en: "show me Ha's graded work" }],
-  verbatim: ["student"],
+  examples: [{ vi: "Cho chị xem bài của Hà", en: "show me Ha's graded work" }, { vi: "gửi lại ảnh bài Minh em chấm hôm qua", en: "send me Minh's marked pages again" }],
   grounded: ["classId"],
   reach: "thread",
   quietInThread: true,
@@ -199,13 +199,14 @@ export const showAction = defineAction({
   permission: ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"],
   scope: (a) => a.classId,
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run: showRun,
-});
+}));
 
 // --- grading.status ------------------------------------------------------------------------------------------------------------
 
-const statusArgs = z.object({ classId: zClassId.optional(), nonce });
+const statusArgs = z.object({ classId: zSaidClass.optional(), nonce });
 type StatusArgs = z.infer<typeof statusArgs>;
 
 /** One class's marking of a week: marked, with the teachers (and whose nobody passed on), returned, by hand; and who waits for what. */
@@ -239,10 +240,10 @@ function statusRun(actx: ActionCtx, a: StatusArgs): Promise<ActionResult> {
   const who = whoOf(actx.requester);
   const page = actx.requester.kind === "admin-page";
   if (a.classId !== undefined && !page && !maySee(ctx, who.by, a.classId)) {
-    return Promise.resolve(biMessage({ vi: `{{Me}} chỉ báo bài chấm của lớp {{you}} dạy hoặc quản lý.`, en: "I only report on classes you teach or manage." }));
+    return Promise.resolve(notDone({ vi: `{{Me}} chỉ báo bài chấm của lớp {{you}} dạy hoặc quản lý ạ.`, en: "I only report on classes you teach or manage." }, { why: "không phải lớp của người hỏi" }));
   }
   const classes = a.classId !== undefined ? [a.classId] : page ? ctx.pack.classes.list({ status: "active" }).map((c) => c.id) : classesFor(ctx, who.by, true);
-  if (classes.length === 0) return Promise.resolve(biMessage({ vi: "Không có lớp nào {{me}} chấm bài mà {{you}} theo dõi.", en: "No class I grade is one you follow." }));
+  if (classes.length === 0) return Promise.resolve(noClasses(ctx, actx.requester));
   const now = ctx.clock.now();
   const thisWeek = isoWeekVn(now);
   const lines = classes.flatMap((c) => {
@@ -253,7 +254,7 @@ function statusRun(actx: ActionCtx, a: StatusArgs): Promise<ActionResult> {
   return Promise.resolve(biMessage({ vi: ["Chấm bài workbook:", ...lines.map((l) => `- ${l.vi}`)].join("\n"), en: ["Workbook grading:", ...lines.map((l) => `- ${l.en}`)].join("\n") }));
 }
 
-export const statusAction = defineAction({
+export const statusAction = staffTool(defineAction({
   id: "grading.status",
   feature: FEATURE_ID,
   description: {
@@ -273,7 +274,7 @@ export const statusAction = defineAction({
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run: statusRun,
-});
+}));
 
 // --- grading.accuracy -------------------------------------------------------------------------------------------------------------
 
@@ -301,13 +302,13 @@ function accuracyRun(actx: ActionCtx, a: AccuracyArgs): Promise<ActionResult> {
   }
   const only = a.level !== undefined ? new Set([a.level]) : may;
   const lines = accuracyLines(ctx, only);
-  if (lines.length === 0) return Promise.resolve(biMessage({ vi: "Chưa có trình độ nào {{me}} chấm bài.", en: "I grade no level yet." }));
+  if (lines.length === 0) return Promise.resolve({ ...biMessage({ vi: "{{Me}} chưa chấm bài của trình độ nào nên chưa có số liệu ạ.", en: "I have marked no level yet, so there are no figures." }), data: { levels: [] } });
   return Promise.resolve(
     biMessage({ vi: ["Độ chính xác chấm bài:", ...lines.map((l) => `- ${l.vi}`)].join("\n"), en: ["Marking accuracy:", ...lines.map((l) => `- ${l.en}`)].join("\n") }),
   );
 }
 
-export const accuracyAction = defineAction({
+export const accuracyAction = staffTool(defineAction({
   id: "grading.accuracy",
   feature: FEATURE_ID,
   description: {
@@ -325,7 +326,7 @@ export const accuracyAction = defineAction({
   noConfirm: true,
   idempotencyKey: (a) => a.nonce,
   run: accuracyRun,
-});
+}));
 
 // --- grading.mine ----------------------------------------------------------------------------------------------------------------
 
@@ -354,7 +355,7 @@ function mineRun(actx: ActionCtx, a: MineArgs): ActionResult {
   const child = ctx.pack.families.childOf(r.threadId);
   if (!child) {
     const staff = ctx.directory.rolesOf(r.zaloId).some((x) => STAFF_ROLES.has(x.role));
-    return staff ? biMessage({ vi: "Thầy cô xem bài đã chấm của một bạn bằng “cho xem bài của <tên>”; {{me}} gửi qua tin nhắn riêng.", en: "To see a student's graded work, send “cho xem bài của <name>”; I send it by direct message." }) : {};
+    return staff ? biMessage({ vi: "Thầy cô muốn xem bài của bạn nào ạ?", en: "Whose work would you like to see?" }) : {};
   }
   const answer = mineAnswer(ctx, child, { ...(a.question !== undefined ? { question: a.question } : {}), ...(a.item !== undefined ? { item: a.item } : {}), ...(a.week !== undefined ? { week: a.week } : {}) });
   const template = ctx.templates.both(answer.template, answer.data);

@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, biText, defineAction, isoWeekVn, vnDate, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zClassId, zSaidClass } from "../../src/class-id.js";
+import { missingOf, noClasses, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS, levelOf, type ClassRecord } from "../../src/domain/classes.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
 import {
@@ -42,14 +43,11 @@ function needCtx(actx: ActionCtx): Ctx {
 }
 
 const NOT_YOURS: Bi = {
-  vi: "Phần này chỉ ban quản lý và chuyên môn xem được. Lớp của {{you}} thì {{you}} hỏi “lớp <mã lớp> tuần này thế nào” nhé.",
-  en: "Only the management and chuyên môn can see this. For your own class, ask “how is <class> this week”.",
+  vi: "Phần của cả trung tâm chỉ ban quản lý và chuyên môn xem được ạ. Lớp của {{you}} thì {{me}} xem được, {{you}} cần lớp nào ạ?",
+  en: "Only the management and chuyên môn can see the whole centre. I can look at your own class: which one?",
 };
 const NO_CLASS: Bi = { vi: "Chưa có lớp nào đang học.", en: "There is no active class." };
-const UNKNOWN_CLASS = (classId: string): Bi => ({
-  vi: `{{Me}} không thấy lớp ${classId} đang học. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé.`,
-  en: `I cannot find an active class ${classId}. Please check the class code.`,
-});
+const notTheirs = (): ActionResult => notDone(NOT_YOURS, { why: "người này không xem được mọi lớp", need: "lớp của người hỏi" });
 
 /**
  * True when the person asking may see what they ask for: an unscoped management or chuyên môn grant sees every class; a
@@ -70,14 +68,14 @@ function oversees(actx: ActionCtx, ctx: Ctx, want: { level?: string; classId?: s
 
 const overviewArgs = z.object({
   level: z.enum(LEVELS as [string, ...string[]]).optional(),
-  classId: zClassId.optional(),
+  classId: zSaidClass.optional(),
   behindOnly: z.boolean().optional(),
   nonce,
 });
 type OverviewArgs = z.infer<typeof overviewArgs>;
 
 const classesFor = (ctx: Ctx, a: { level?: string | undefined; classId?: string | undefined }): ClassRecord[] =>
-  ctx.pack.classes.list({ status: "active" }).filter((c) => (a.classId === undefined || c.id === a.classId) && (a.level === undefined || c.level === a.level));
+  a.classId !== undefined ? [ctx.pack.classes.view(a.classId)] : ctx.pack.classes.list({ status: "active" }).filter((c) => a.level === undefined || c.level === a.level);
 
 const line = (f: ClassFacts, reasons: Bi[]): Bi => ({ vi: `- ${f.classId}: ${joinBi(reasons).vi}`, en: `- ${f.classId}: ${joinBi(reasons).en}` });
 
@@ -86,7 +84,6 @@ export function overviewText(ctx: Ctx, a: { level?: string | undefined; classId?
   const now = ctx.clock.now();
   const classes = classesFor(ctx, a);
   if (classes.length === 0) {
-    if (a.classId !== undefined) return UNKNOWN_CLASS(a.classId);
     return a.level !== undefined ? { vi: `Không có lớp ${a.level} nào đang học.`, en: `There is no active ${a.level} class.` } : NO_CLASS;
   }
   const facts = classes.map((c) => classFacts(ctx, c, now));
@@ -113,7 +110,7 @@ export function overviewText(ctx: Ctx, a: { level?: string | undefined; classId?
 const cap = (s: string): string => `${s[0]?.toUpperCase() ?? ""}${s.slice(1)}`;
 
 /** "Lớp nào đang chậm?", "các lớp B2 tuần này nộp bài thế nào?": the management's and chuyên môn's view of every class. */
-export const overviewAction = defineAction({
+export const overviewAction = staffTool(defineAction({
   id: "progress.overview",
   feature: FEATURE_ID,
   description: {
@@ -135,22 +132,25 @@ export const overviewAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx, a: OverviewArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    if (!oversees(actx, ctx, { ...(a.level !== undefined ? { level: a.level } : {}), ...(a.classId !== undefined ? { classId: a.classId } : {}) })) return Promise.resolve(biMessage(NOT_YOURS));
+    if (!oversees(actx, ctx, { ...(a.level !== undefined ? { level: a.level } : {}), ...(a.classId !== undefined ? { classId: a.classId } : {}) })) return Promise.resolve(notTheirs());
+    if (a.classId === undefined && classesFor(ctx, a).length === 0) return Promise.resolve(noClasses(ctx, actx.requester, a.level));
     return Promise.resolve(biMessage(overviewText(ctx, a)));
   },
-});
+}));
 
 // --- class.week -----------------------------------------------------------------------------------------------------------
 
-const classArgs = z.object({ classId: zClassId, nonce });
+const classArgs = z.object({ classId: zSaidClass, nonce });
 type ClassArgs = z.infer<typeof classArgs>;
 
+const MISSING_EN: Record<string, string> = { "lịch học": "the timetable", "giáo viên chính": "the main teacher", "danh sách học viên": "the student list" };
+
 /** "Lớp mình tuần này thế nào?", "sao C1.2 chưa có kế hoạch?": one class's week for its staff. */
-export const classWeekAction = defineAction({
+export const classWeekAction = staffTool(defineAction({
   id: "class.week",
   feature: FEATURE_ID,
   description: {
-    vi: "Tuần này của một lớp: kế hoạch tuần (đã đăng, chờ duyệt hay chưa có), từng bài đã nộp bao nhiêu và ai chưa nộp, thống kê tuần trước, tin phụ huynh đang chờ, việc làm muộn. Chỉ đọc. classId: mã lớp như B2.2.",
+    vi: "Một lớp tuần này thế nào, nói chung: kế hoạch tuần (đã đăng, chờ duyệt hay chưa có), từng bài đã nộp bao nhiêu và ai chưa nộp, thống kê tuần trước, tin phụ huynh đang chờ, việc làm muộn. Chỉ đọc. classId: mã lớp như B2.2.",
     en: "One class's week: the weekly plan (posted, waiting or not made), how many handed in each assignment and who has not, last week's stats, parent messages waiting, steps done late. Read-only. classId: a class code such as B2.2.",
   },
   examples: [
@@ -167,11 +167,13 @@ export const classWeekAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx, a: ClassArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    const cls = ctx.pack.classes.get(a.classId);
-    if (cls?.status !== "active") return Promise.resolve(biMessage(UNKNOWN_CLASS(a.classId)));
-    return Promise.resolve(biMessage(classWeekText(ctx, cls, ctx.clock.now())));
+    const missing = missingOf(ctx, a.classId);
+    const text = classWeekText(ctx, ctx.pack.classes.view(a.classId), ctx.clock.now());
+    // What nobody has entered explains an empty week better than the empty week does.
+    const why: Bi = missing.length > 0 ? { vi: `\n(Lớp ${a.classId} chưa có: ${missing.join(", ")}.)`, en: `\n(Not entered yet for ${a.classId}: ${missing.map((m) => MISSING_EN[m] ?? m).join(", ")}.)` } : { vi: "", en: "" };
+    return Promise.resolve(biMessage({ vi: `${text.vi}${why.vi}`, en: `${text.en}${why.en}` }));
   },
-});
+}));
 
 // --- week.summary ---------------------------------------------------------------------------------------------------------
 
@@ -223,7 +225,7 @@ export function summaryText(ctx: Ctx): Bi {
 }
 
 /** "Tuần này ổn không Vinh?": every feature's facts of the week in a few lines. */
-export const summaryAction = defineAction({
+export const summaryAction = staffTool(defineAction({
   id: "week.summary",
   feature: FEATURE_ID,
   description: {
@@ -242,10 +244,11 @@ export const summaryAction = defineAction({
   idempotencyKey: (a) => a.nonce,
   run(actx): Promise<ActionResult> {
     const ctx = needCtx(actx);
-    if (!oversees(actx, ctx)) return Promise.resolve(biMessage(NOT_YOURS));
+    if (!oversees(actx, ctx)) return Promise.resolve(notTheirs());
+    if (ctx.pack.classes.list({ status: "active" }).length === 0) return Promise.resolve(noClasses(ctx, actx.requester));
     return Promise.resolve(biMessage(summaryText(ctx)));
   },
-});
+}));
 
 // --- staff.remind (two steps) -----------------------------------------------------------------------------------------------
 
@@ -295,7 +298,7 @@ export const remindSendAction = defineAction({
   run: sendRun,
 });
 
-const remindArgs = z.object({ classId: zClassId, nonce });
+const remindArgs = z.object({ classId: zSaidClass, nonce });
 type RemindArgs = z.infer<typeof remindArgs>;
 
 /** Step one: finds what the class's GV is waited on for and reads it back; nothing is sent here. */
@@ -303,14 +306,12 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
   const ctx = needCtx(actx);
   const r = actx.requester;
   const by = r.kind === "person" ? r.zaloId : r.kind;
-  const cls = ctx.pack.classes.get(a.classId);
-  if (cls?.status !== "active") return biMessage(UNKNOWN_CLASS(a.classId));
   const gvId = ctx.pack.people.gvOf(a.classId);
-  if (gvId === undefined) return biMessage({ vi: `Lớp ${a.classId} chưa có giáo viên trong hệ thống nên {{me}} chưa nhắn được ai.`, en: `${a.classId} has no GV on record, so there is nobody to message.` });
+  if (gvId === undefined) return notDone({ vi: `Lớp ${a.classId} {{me}} chưa biết ai dạy nên chưa nhắn được ai ạ. Lớp này ai dạy ạ?`, en: `I do not know who teaches ${a.classId}, so there is nobody to write to. Who is it?` }, { why: "chưa biết ai dạy lớp này", need: "tên giáo viên của lớp" });
   const now = ctx.clock.now();
   const steps = waitingSteps(ctx, a.classId, now);
   if (steps.length === 0) {
-    return biMessage({ vi: `Lớp ${a.classId} hiện không có việc nào đang chờ giáo viên, nên {{me}} không nhắn gì.`, en: `Nothing is waiting on ${a.classId}'s GV right now, so I sent nothing.` });
+    return notDone({ vi: `Lớp ${a.classId} hiện không có việc nào đang chờ giáo viên nên {{me}} chưa nhắn gì ạ. {{You}} cần nhắc việc gì thì nói, {{me}} hỏi giúp.`, en: `Nothing is waiting on ${a.classId}'s teacher right now, so I sent nothing. Tell me what it is about and I will ask them.` }, { why: "không có việc nào đang chờ giáo viên lớp này", need: "việc cần nhắc (nhắn giúp bằng notebook.ask)" });
   }
   const key = reminderKey(a.classId, now, steps);
   const done = remindedAt(ctx, key);
@@ -321,16 +322,16 @@ async function remindRun(actx: ActionCtx, a: RemindArgs): Promise<ActionResult> 
     requester: r,
     reason: `staff.remind ${a.classId}`,
   });
-  return out.messageVi !== undefined ? { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) } : {};
+  return saidBy(out);
 }
 
 /** "Nhắc cô lớp C1.2 duyệt kế hoạch": the management nudges a GV about what waits; read back before it goes. */
-export const remindAction = defineAction({
+export const remindAction = staffTool(defineAction({
   id: "staff.remind",
   feature: FEATURE_ID,
   description: {
-    vi: "Nhắn riêng giáo viên của một lớp nhắc những việc đang chờ họ (duyệt kế hoạch tuần, duyệt thống kê, trả lời phụ huynh). {{Me}} đọc lại việc sẽ nhắc và chờ “đúng” rồi mới gửi; mỗi việc một lần một ngày. Chỉ ban quản lý. classId: mã lớp như B2.2.",
-    en: "Messages a class's GV privately about what is waiting on them (approving the weekly plan or the stats, answering parents). I read back what I will remind them of and wait for “ok”; once a day for the same steps. The management only. classId: a class code such as B2.2.",
+    vi: "Nhắn riêng giáo viên của một lớp nhắc những việc {{me}} thấy đang chờ họ (duyệt kế hoạch tuần, duyệt thống kê, trả lời phụ huynh). Muốn hỏi hay nhắn cô một chuyện khác thì notebook.ask; nhắc học viên nộp bài thì homework.remindClass. {{Me}} đọc lại việc sẽ nhắc và chờ “đúng” rồi mới gửi; mỗi việc một lần một ngày. Chỉ ban quản lý. classId: mã lớp như B2.2.",
+    en: "Messages a class's GV privately about what I see waiting on them (approving the weekly plan or the stats, answering parents). To ask or tell a teacher anything else use notebook.ask; to remind students of homework homework.remindClass. I read back what I will remind them of and wait for “ok”; once a day for the same steps. The management only. classId: a class code such as B2.2.",
   },
   examples: [
     { vi: "Nhắc cô lớp C1.2 duyệt kế hoạch giúp chị", en: "remind the C1.2 teacher to approve the plan" },
@@ -347,6 +348,6 @@ export const remindAction = defineAction({
   describeVi: (a) => `nhắc giáo viên lớp ${a.classId} việc đang chờ`,
   describeEn: (a) => `remind ${a.classId}'s GV of what is waiting`,
   run: remindRun,
-});
+}));
 
 export const classInsightActions: AnyActionDef[] = [overviewAction, classWeekAction, summaryAction, remindAction, remindSendAction];

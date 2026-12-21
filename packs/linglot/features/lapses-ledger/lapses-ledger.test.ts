@@ -83,7 +83,7 @@ describe("lapses-ledger: asking", () => {
 });
 
 describe("lapses-ledger: deciding", () => {
-  it("'xác nhận 1, 3; bỏ 2 vì mất điện' is read back once and then makes three decisions", async () => {
+  it("'xác nhận 1, 3; bỏ 2 vì mất điện' makes three decisions at once and says so", async () => {
     const t = await start(vnDate(2026, 12, 21, 8, 58));
     fact(t, "f-a", { person: GV, rule: REPORT, subject: "s-1", at: vnDate(2026, 12, 17, 22, 0) });
     fact(t, "f-b", { person: GV, rule: ZOOM, subject: "s-2", at: vnDate(2026, 12, 18, 19, 50) });
@@ -94,15 +94,9 @@ describe("lapses-ledger: deciding", () => {
     await t.say(CONTROL, BQL, `xác nhận ${n("f-a")}, ${n("f-c")}; bỏ ${n("f-b")} vì mất điện`);
     await t.flush();
     const decisions = () => db(t).prepare("SELECT fact_id, decision, reason FROM p_linglot_lapse_decisions ORDER BY fact_id").all() as { fact_id: string; decision: string; reason: string }[];
-    expect(decisions()).toEqual([]);
-    const asked = [...textsTo(t, BQL), ...textsTo(t, CONTROL)].filter((x) => x.includes("Đúng không ạ?"));
-    expect(asked).toHaveLength(1);
-    expect(asked[0]).toContain("xác nhận 2 việc");
-    expect(asked[0]).toContain("bỏ 1 việc");
-    expect(asked[0]).toContain("lý do: mất điện");
-
-    await dm(t, BQL, "ok");
-    await t.flush();
+    const said = [...textsTo(t, BQL), ...textsTo(t, CONTROL)];
+    expect(said.filter((x) => x.includes("Đúng không ạ?"))).toEqual([]);
+    expect(said.some((x) => x.includes("xác nhận 2 việc, bỏ 1 việc"))).toBe(true);
     expect(decisions()).toEqual([
       { fact_id: "f-a", decision: "confirmed", reason: "" },
       { fact_id: "f-b", decision: "dismissed", reason: "mất điện" },

@@ -2,7 +2,8 @@ import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
 import { biMessage, compactVi, defineAction, MediaError, type ActionCtx, type ActionResult, type AttachmentRef, type Bi } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zSaidClass } from "../../src/class-id.js";
+import { notDone, staffTool } from "../../src/coping.js";
 import { clearOld } from "../../src/conversation/chat-pages.js";
 import { formatScore, normalizeLabel, scoreItems, scoreOf, type ExtractedAnswer, type Graded, type KeyItem } from "../../src/domain/scoring.js";
 import { annotate } from "../../src/grading/annotate.js";
@@ -30,13 +31,13 @@ type ReadPage = z.infer<typeof readSchema>["pages"][number];
 
 const hereArgs = z.object({
   solve: z.boolean().default(false),
-  classId: zClassId.optional(),
+  classId: zSaidClass.optional(),
   nonce: z.string().min(1).default(() => randomUUID()),
 });
 type HereArgs = z.infer<typeof hereArgs>;
 
 const label = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
-const no = (b: Bi): ActionResult => ({ ...biMessage(b), data: { ok: false } });
+const no = (b: Bi, why: string, need?: string): ActionResult => notDone(b, { why, ...(need !== undefined ? { need } : {}) });
 
 // --- the pages -----------------------------------------------------------------------------------------------------------------
 
@@ -127,7 +128,7 @@ const joined = (list: readonly Bi[], sep = "; "): Bi => ({ vi: list.map((x) => x
 /** The answers of a blank exercise, in words. */
 function answersText(solved: readonly SolvedPage[], problems: readonly Bi[]): ActionResult {
   const items = solved.flatMap((s) => s.items);
-  if (items.length === 0) return no({ vi: "{{Me}} không thấy câu nào để giải trong bài này ạ.", en: "I found nothing to solve on these pages." });
+  if (items.length === 0) return no({ vi: "{{Me}} không thấy câu nào để giải trong bài này ạ.", en: "I found nothing to solve on these pages." }, "không thấy câu nào để giải", "ảnh có đề bài");
   const many = solved.filter((s) => s.items.length > 0).length > 1;
   const lines = (lang: "vi" | "en"): string[] =>
     solved.flatMap((s) =>
@@ -162,7 +163,7 @@ async function mark(ctx: Ctx, pages: readonly Page[], problems: Bi[], classId: s
   });
   if (answers.every((a) => a.length === 0)) {
     const why = problems.length > 0 ? ending(joined(problems)) : { vi: "", en: "" };
-    return no({ vi: `{{Me}} không thấy câu nào để chấm trong bài này ạ. ${why.vi}`.trim(), en: `I found no question to mark on these pages. ${why.en}`.trim() });
+    return no({ vi: `{{Me}} không thấy câu nào để chấm trong bài này ạ. ${why.vi}`.trim(), en: `I found no question to mark on these pages. ${why.en}`.trim() }, "không thấy câu nào để chấm", "ảnh rõ bài đã làm");
   }
   if (answers.flat().every((a) => a.answer.trim() === "")) {
     return {
@@ -256,22 +257,22 @@ async function hereRun(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
   if (!ctx) throw new Error("grading.here needs its feature context");
   const r = actx.requester;
   const refs = actx.attachments ?? [];
-  if (refs.length === 0) return no({ vi: "{{Me}} chưa thấy ảnh hay tệp PDF nào ạ. {{You}} gửi bài vào đây, hoặc trả lời vào tin có bài rồi nhắn {{me}} chấm nhé.", en: "I see no photo or PDF. Please send the work here, or reply to the message that has it, and ask me again." });
-  if (!budgetLeft(ctx)) return no(NO_BUDGET);
+  if (refs.length === 0) return no({ vi: "{{Me}} chưa thấy ảnh hay tệp PDF nào ạ. {{You}} gửi bài vào đây là {{me}} chấm.", en: "I see no photo or PDF. Send the work here and I will mark it." }, "chưa thấy ảnh hay tệp bài nào", "ảnh hoặc tệp PDF của bài");
+  if (!budgetLeft(ctx)) return no(NO_BUDGET, "hết chi phí AI chấm bài tháng này");
   const { pages, problems } = await pagesFor(ctx, refs);
-  if (pages.length === 0) return no(joined([{ vi: "{{Me}} chưa mở được bài này ạ", en: "I could not open this" }, ...problems, { vi: "{{you}} gửi lại hoặc chụp ảnh rõ giúp {{me}} nhé", en: "please send it again or take a clear photo" }]));
+  if (pages.length === 0) return no(joined([{ vi: "{{Me}} chưa mở được bài này ạ", en: "I could not open this" }, ...problems, { vi: "{{you}} gửi lại hoặc chụp ảnh rõ giúp {{me}} nhé", en: "please send it again or take a clear photo" }]), "không mở được tệp hay ảnh", "gửi lại, hoặc ảnh chụp rõ");
   try {
     if (a.solve) return answersText(await solutionOf(ctx, pages, ""), problems);
     const group = r.kind === "person" ? ctx.directory.group(r.threadId)?.classId : undefined;
     return await mark(ctx, pages, problems, a.classId ?? group);
   } catch (err) {
-    if (err instanceof Error && err.name === "AiBudgetError") return no(NO_BUDGET);
+    if (err instanceof Error && err.name === "AiBudgetError") return no(NO_BUDGET, "hết chi phí AI chấm bài tháng này");
     ctx.log.warn({ err: msgOf(err) }, "work shown in a chat not marked");
-    return no({ vi: "{{Me}} chưa chấm được bài này, máy đọc bài đang trục trặc. {{You}} nhắn {{me}} chấm lại sau ít phút nhé.", en: "I could not mark this: reading the pages failed. Please ask me again in a few minutes." });
+    return no({ vi: "{{Me}} chưa chấm được bài này, máy đọc bài đang trục trặc. {{You}} nhắn {{me}} chấm lại sau ít phút nhé.", en: "I could not mark this: reading the pages failed. Please ask me again in a few minutes." }, "phần đọc bài đang trục trặc");
   }
 }
 
-export const hereAction = defineAction({
+export const hereAction = staffTool(defineAction({
   id: "grading.here",
   feature: FEATURE_ID,
   description: {
@@ -292,4 +293,4 @@ export const hereAction = defineAction({
   waitLine: { vi: "{{Me}} chấm liền, chờ {{me}} một chút nhé.", en: "I am on it, give me a moment." },
   idempotencyKey: (a) => a.nonce,
   run: hereRun,
-});
+}));

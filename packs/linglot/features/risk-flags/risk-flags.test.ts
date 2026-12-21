@@ -90,7 +90,7 @@ const closeWeek = async (t: TestBot, isoWeek: string): Promise<void> => {
 };
 
 describe("risk-flags: absences (Điều 12.2)", () => {
-  it("absent from three of the last four sessions: one flag, told once to the operations group; the GV's 'đã nhắc' is read back", async () => {
+  it("absent from three of the last four sessions: one flag, told once to the operations group; the GV's 'đã nhắc' is noted at once", async () => {
     const { t, minh } = await start();
     await report(t, "2026-11-24", ["Đức Minh"]);
     await report(t, "2026-12-01", []);
@@ -112,11 +112,7 @@ describe("risk-flags: absences (Điều 12.2)", () => {
 
     await dm(t, GV, "đã nhắc Minh rồi");
     await t.flush();
-    // The read-back names the student; the "waiting for approval" line follows it.
     expect(textsTo(t, GV).join("\n")).toContain("đã nhắc Đỗ Đức Minh");
-    expect(flagsOf(t)[0]?.state).toBe("open");
-    await dm(t, GV, "ok");
-    await t.flush();
     expect(flagsOf(t)[0]?.state).toBe("reminded");
   }, 120_000);
 

@@ -37,7 +37,7 @@ Loại việc đọc từ chữ của quy định: `zoom-link-late`, `report-lat
 | Câu gõ (tiếng Việt / English) | Ai | Ghi chú |
 |---|---|---|
 | “tháng này GV nào trễ báo cáo nhiều”, “danh sách lỗi tháng 11”, “việc trễ link Zoom tuần này” / “who was late the most this month”, “lapses last month” (`lapses.list`, chỉ xem, đoán khi gõ sai) | BQL, quản trị | Kỳ: tuần này, tuần trước, tháng này, tháng trước, tháng N. Loại: báo cáo, link Zoom, kế hoạch, thống kê, chấm bài, họp. “nhiều nhất” xếp người theo số việc. Hỏi theo tên người cũng được. |
-| “xác nhận 1, 3”, “xác nhận 1, 3; bỏ 2 vì mất điện”, “xác nhận cô Lan 22/12” / “confirm 1, 3; dismiss 2 because of a power cut” (`lapse.confirm`) | BQL, quản trị | Số theo danh sách gần nhất người đó đã hỏi. Vinh đọc lại tất cả, chờ “đúng”, rồi ghi một lần |
+| “xác nhận 1, 3”, “xác nhận 1, 3; bỏ 2 vì mất điện”, “xác nhận cô Lan 22/12” / “confirm 1, 3; dismiss 2 because of a power cut” (`lapse.confirm`) | BQL, quản trị | Số theo danh sách gần nhất người đó đã hỏi. Vinh ghi ngay tất cả và nói lại |
 | “bỏ 2 vì mất điện”, “bỏ cô Lan 22/12 vì ốm” / “dismiss 2 because of a power cut” (`lapse.dismiss`) | BQL, quản trị | Như trên; lý do được giữ cùng quyết định |
 
 Số không có trong danh sách, người không rõ, một ngày có hai việc: Vinh không ghi gì và nói cần làm gì tiếp (hỏi danh sách rồi
@@ -52,8 +52,7 @@ việc: 3 việc (đã xác nhận 0, chờ 3, đã bỏ 0).
 
 ## Duyệt
 
-`lapse.confirm` và `lapse.dismiss` chỉ tìm các việc, rồi Vinh đọc lại: “Em ghi: xác nhận 2 việc (…); bỏ 1 việc (…), lý do: mất
-điện. Đúng không ạ?” và chờ người hỏi nói “đúng” (một lần cho cả tin). Câu trả lời “hỏi” chỉ đọc, không cần duyệt.
+`lapse.confirm` và `lapse.dismiss` ghi ngay, rồi Vinh nói lại: “Em đã ghi: xác nhận 2 việc, bỏ 1 việc.” Đổi ý thì nói lại, quyết định sau thay quyết định trước. Câu trả lời “hỏi” chỉ đọc, không cần duyệt.
 
 ## Chế độ
 

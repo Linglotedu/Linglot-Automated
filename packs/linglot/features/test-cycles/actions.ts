@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
-import { visibleClasses } from "../../src/visible-classes.js";
+import { zSaidClass } from "../../src/class-id.js";
+import { noClasses, notDone, staffTool } from "../../src/coping.js";
+import { maySeeClass, visibleClasses } from "../../src/visible-classes.js";
 import { FEATURE_ID, statusText, type Ctx } from "./engine.js";
 import { hearExam, teacherClassOf } from "./exams.js";
 import { feesCollected, feesOpen } from "./fees.js";
@@ -18,23 +19,20 @@ function needCtx(actx: ActionCtx): Ctx {
   return ctx;
 }
 
-const statusArgs = z.object({ classId: zClassId.optional(), onlyMissing: z.boolean().optional(), nonce });
+const statusArgs = z.object({ classId: zSaidClass.optional(), onlyMissing: z.boolean().optional(), nonce });
 type StatusArgs = z.infer<typeof statusArgs>;
 
 /** The classes asked about: the named one when the person may see it, else all they may see. A refusal says what next. */
-function classesFor(ctx: Ctx, actx: ActionCtx, classId: string | undefined): { ok: true; classes: string[] } | { ok: false; reply: Bi } {
-  const mine = visibleClasses(ctx, actx.requester);
+function classesFor(ctx: Ctx, actx: ActionCtx, classId: string | undefined): { ok: true; classes: string[] } | { ok: false; result: ActionResult } {
   if (classId !== undefined) {
-    if (mine.includes(classId)) return { ok: true, classes: [classId] };
-    return ctx.pack.classes.get(classId)?.status === "active"
-      ? { ok: false, reply: { vi: `Lớp ${classId} không phải lớp của {{you}}, nên {{me}} không xem được giúp {{you}}.`, en: `${classId} is not one of your classes, so I cannot show it.` } }
-      : { ok: false, reply: { vi: `{{Me}} không thấy lớp ${classId} đang học. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé.`, en: `I cannot find an active class ${classId}. Please check the class code.` } };
+    if (maySeeClass(ctx, actx.requester, classId)) return { ok: true, classes: [classId] };
+    return { ok: false, result: notDone({ vi: `Lớp ${classId} không phải lớp của {{you}}, nên {{me}} không xem giúp được ạ.`, en: `${classId} is not one of your classes, so I cannot show it.` }, { why: "không phải lớp của người hỏi", keep: false }) };
   }
-  if (mine.length === 0) return { ok: false, reply: { vi: "{{Me}} không thấy lớp nào đang học của {{you}}.", en: "I cannot find an active class of yours." } };
-  return { ok: true, classes: mine };
+  const mine = visibleClasses(ctx, actx.requester);
+  return mine.length === 0 ? { ok: false, result: noClasses(ctx, actx.requester) } : { ok: true, classes: mine };
 }
 
-export const statusAction = defineAction({
+export const statusAction = staffTool(defineAction({
   id: "tests.status",
   feature: FEATURE_ID,
   description: {
@@ -56,17 +54,17 @@ export const statusAction = defineAction({
   run(actx, a: StatusArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const c = classesFor(ctx, actx, a.classId);
-    if (!c.ok) return Promise.resolve(biMessage(c.reply));
+    if (!c.ok) return Promise.resolve(c.result);
     return Promise.resolve(biMessage(statusText(ctx, c.classes, a.onlyMissing === true)));
   },
-});
+}));
 
 // --- exam.schedule: what a teacher says about an exam ----------------------------------------------------------------------------
 
-const TRIAL: Bi = { vi: "(Chế độ thử: {{me}} chưa ghi gì.) ", en: "(Trial mode: nothing was recorded.) " };
+const TRIAL: Bi = { vi: "(Chế độ thử) ", en: "(Trial mode) " };
 
 const scheduleArgs = z.object({
-  classId: zClassId.optional(),
+  classId: zSaidClass.optional(),
   kind: z.enum(["midterm", "final"]).optional(),
   when: z.enum(["as-asked", "session", "date", "this-week", "next-week", "week-after-next", "weeks-later", "unknown", "paper-ready"]),
   session: z.number().int().min(1).max(200).optional(),
@@ -102,7 +100,7 @@ function saysOf(a: ScheduleArgs): ExamSays {
 
 const threadOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.threadId : "");
 
-export const scheduleAction = defineAction({
+export const scheduleAction = staffTool(defineAction({
   id: "exam.schedule",
   feature: FEATURE_ID,
   description: {
@@ -125,29 +123,34 @@ export const scheduleAction = defineAction({
   run(actx, a: ScheduleArgs): Promise<ActionResult> {
     const ctx = needCtx(actx);
     const c = classesFor(ctx, actx, a.classId ?? teacherClassOf(ctx, threadOf(actx)));
-    if (!c.ok) return Promise.resolve(biMessage(c.reply));
+    if (!c.ok) return Promise.resolve(c.result);
     const classId = c.classes[0] as string;
-    if (c.classes.length > 1) return Promise.resolve(biMessage({ vi: "{{You}} nói lớp nào giúp {{me}} với ạ?", en: "Which class is it, please?" }));
+    if (c.classes.length > 1) return Promise.resolve(notDone({ vi: `Lớp nào ạ: ${c.classes.slice(0, 8).join(", ")}?`, en: `Which class is it: ${c.classes.slice(0, 8).join(", ")}?` }, { why: "chưa rõ lớp nào", need: "lớp", facts: { candidates: c.classes.slice(0, 20) } }));
     if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: `${TRIAL.vi}Lớp ${classId}.`, en: `${TRIAL.en}Class ${classId}.` }));
     const by = actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind;
     const r = hearExam(ctx, { classId, says: saysOf(a), by, ...(a.kind !== undefined ? { kind: a.kind } : {}) });
-    return Promise.resolve(biMessage(r?.text ?? { vi: `Lớp ${classId} sắp tới chưa có bài thi nào, {{you}} nói giúp {{me}} là giữa kỳ hay cuối kỳ ạ?`, en: `${classId} has no exam coming up. Do you mean the midterm or the final?` }));
+    if (r?.changed === true) return Promise.resolve(biMessage(r.text));
+    if (r) return Promise.resolve(notDone(r.text, { why: "chưa rõ thi hôm nào", need: "buổi thứ mấy hoặc ngày thi" }));
+    if (ctx.pack.tests.currentCycle(classId) === undefined) {
+      return Promise.resolve(notDone({ vi: `Lớp ${classId} chưa có lịch học nên {{me}} chưa xếp được buổi thi ạ. Lớp học những thứ nào, mấy giờ ạ?`, en: `${classId} has no timetable yet, so I cannot place the exam. Which days and what time does it meet?` }, { why: "lớp chưa có lịch học", need: "thứ và giờ học của lớp" }));
+    }
+    return Promise.resolve(notDone({ vi: `Bài thi giữa kỳ hay cuối kỳ của lớp ${classId} ạ?`, en: `Is it the midterm or the final of ${classId}?` }, { why: "chưa rõ bài thi nào", need: "giữa kỳ hay cuối kỳ" }));
   },
-});
+}));
 
 // --- fees.collected: the management says the next fees are in ---------------------------------------------------------------------
 
-const feesArgs = z.object({ classId: zClassId.optional(), nonce });
+const feesArgs = z.object({ classId: zSaidClass.optional(), nonce });
 type FeesArgs = z.infer<typeof feesArgs>;
 
-export const feesAction = defineAction({
+export const feesAction = staffTool(defineAction({
   id: "fees.collected",
   feature: FEATURE_ID,
   description: {
     vi: "Ban quản lý báo đã thu xong học phí đợt tiếp theo của một lớp: Vinh thôi nhắc. Chỉ dùng khi họ nói đã thu xong cả lớp, không dùng cho một gia đình. classId: mã lớp nếu nêu.",
     en: "The management says the next fees of a class are all in: Vinh stops reminding. Only when they say the whole class is done, never for one family. classId: the class code when named.",
   },
-  examples: [{ vi: "B1.9 đã thu xong", en: "the fees of B1.9 are in" }],
+  examples: [{ vi: "B1.9 đã thu xong", en: "the fees of B1.9 are in" }, { vi: "học phí lớp IE8 đủ cả rồi, thôi nhắc nhé", en: "IE8 has all paid, stop reminding" }],
   grounded: ["classId"],
   reach: "class",
   args: feesArgs,
@@ -161,17 +164,18 @@ export const feesAction = defineAction({
     const classId = a.classId ?? (open.length === 1 ? open[0] : undefined);
     if (classId === undefined) {
       return Promise.resolve(
-        biMessage(
+        notDone(
           open.length === 0
-            ? { vi: "Dạ hiện {{me}} không còn nhắc thu học phí lớp nào ạ.", en: "I am not reminding about any class's fees now." }
-            : { vi: `Dạ lớp nào thu xong rồi ạ: ${open.join(", ")}?`, en: `Which class is it: ${open.join(", ")}?` },
+            ? { vi: "Lớp nào thu xong rồi ạ? Hiện {{me}} không nhắc thu lớp nào.", en: "Which class is it? I am not reminding about any class's fees now." }
+            : { vi: `Lớp nào thu xong rồi ạ: ${open.join(", ")}?`, en: `Which class is it: ${open.join(", ")}?` },
+          { why: "chưa rõ lớp nào", need: "lớp", facts: { candidates: open } },
         ),
       );
     }
-    if (ctx.pack.classes.get(classId)?.status !== "active") return Promise.resolve(biMessage({ vi: `{{Me}} không thấy lớp ${classId} đang học. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé.`, en: `I cannot find an active class ${classId}. Please check the class code.` }));
     if (actx.mode === "shadow") return Promise.resolve(biMessage({ vi: `${TRIAL.vi}Lớp ${classId}.`, en: `${TRIAL.en}Class ${classId}.` }));
-    return Promise.resolve(biMessage(feesCollected(ctx, classId, actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind)));
+    const r = feesCollected(ctx, classId, actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
+    return Promise.resolve(r.done ? biMessage(r.text) : notDone(r.text, { why: "chưa tới đợt thu tiếp theo", need: "đợt này hay đợt sau" }));
   },
-});
+}));
 
 export const testCyclesActions: AnyActionDef[] = [statusAction, scheduleAction, feesAction];

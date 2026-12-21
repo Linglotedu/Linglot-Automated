@@ -1,6 +1,6 @@
 import type { FeatureCtx, JobDef } from "@linglot/core";
 import { cronAt } from "../../src/domain/text.js";
-import { generateAll, modeOf, type Ctx } from "./engine.js";
+import { generateAll, keptNames, matchNames, modeOf, type Ctx } from "./engine.js";
 import type { TimetableSettings } from "./settings.js";
 
 const asCtx = (c: FeatureCtx<unknown>): Ctx => c as Ctx;
@@ -17,6 +17,16 @@ export const timetableJobs: JobDef[] = [
       if (modeOf(ctx) === "off") return Promise.resolve();
       ctx.log.info(generateAll(ctx), "sessions generated");
       return Promise.resolve();
+    },
+  },
+  {
+    // Every hour of the day while a name waits: who teaches a class was said before that person was in a staff group.
+    id: "match-names",
+    schedule: () => ({ cron: "7 7-22 * * *" }),
+    catchUpMinutes: 30,
+    async run(c) {
+      const ctx = asCtx(c);
+      if (!["off", "shadow"].includes(modeOf(ctx)) && keptNames(ctx).length > 0) await matchNames(ctx);
     },
   },
 ];

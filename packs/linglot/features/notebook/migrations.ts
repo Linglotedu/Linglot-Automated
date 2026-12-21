@@ -79,4 +79,24 @@ CREATE TABLE f_notebook_note_people (
 );
 `,
   },
+  {
+    owner: "notebook",
+    id: "002_reminders",
+    sql: `
+-- What a colleague asked to be reminded of: sent once at next_at in the thread it was asked in, then again for a repeated one.
+CREATE TABLE f_notebook_reminders (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  thread_id   TEXT NOT NULL,
+  thread_kind TEXT NOT NULL,
+  person_id   TEXT NOT NULL,
+  by_id       TEXT NOT NULL,
+  text        TEXT NOT NULL,
+  next_at     TEXT NOT NULL,
+  repeat      TEXT NOT NULL DEFAULT '',
+  created_at  TEXT NOT NULL,
+  ended_at    TEXT
+);
+CREATE INDEX f_notebook_reminders_due ON f_notebook_reminders (ended_at, next_at);
+`,
+  },
 ];

@@ -1,1 +1,1 @@
-{{Me}} đã bỏ ghi nhớ số {{id}}: “{{text}}”. Từ giờ {{me}} không dùng điều này để trả lời nữa. Muốn ghi lại thì nhắn “ghi nhớ: <nội dung>”.
+{{Me}} đã bỏ ghi nhớ số {{id}}: “{{text}}”. Từ giờ {{me}} không dùng điều này để trả lời nữa.

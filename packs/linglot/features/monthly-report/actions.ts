@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef } from "@linglot/core";
+import { notDone, staffTool } from "../../src/coping.js";
 import { buildReport, FEATURE_ID, periodOf, renderReport, staffNames, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
@@ -22,7 +23,7 @@ const args = z.object({
 type Args = z.infer<typeof args>;
 
 /** The report of a month, for the management only (it names people and counts lapses): a read of recorded facts, never an amount. */
-export const reportMonthlyAction = defineAction({
+export const reportMonthlyAction = staffTool(defineAction({
   id: "report.monthly",
   feature: FEATURE_ID,
   description: {
@@ -43,9 +44,9 @@ export const reportMonthlyAction = defineAction({
     const ctx = needCtx(actx);
     const now = ctx.clock.now();
     const asked = periodOf(now, { ...(a.month !== undefined ? { month: a.month } : {}), ...(a.year !== undefined ? { year: a.year } : {}), ...(a.which !== undefined ? { which: a.which } : {}) });
-    if (!asked.ok) return biMessage(asked.reason);
+    if (!asked.ok) return notDone(asked.reason, { why: "tháng này chưa tới", need: "tháng đã qua hoặc tháng này" });
     return biMessage(renderReport(ctx, buildReport(ctx, asked.period, await staffNames(ctx))));
   },
-});
+}));
 
 export const monthlyReportActions: AnyActionDef[] = [reportMonthlyAction];

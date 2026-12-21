@@ -13,4 +13,19 @@ CREATE TABLE f_classes_timetable_state (
 );
 `,
   },
+  {
+    owner: "classes-timetable",
+    id: "002_names",
+    sql: `
+-- Who teaches a class, as the management said, while nobody of that name is in a staff group yet: matched once they are.
+CREATE TABLE f_classes_timetable_names (
+  class_id TEXT NOT NULL,
+  role     TEXT NOT NULL,
+  typed    TEXT NOT NULL,
+  by_id    TEXT NOT NULL,
+  at       TEXT NOT NULL,
+  PRIMARY KEY (class_id, role)
+);
+`,
+  },
 ];

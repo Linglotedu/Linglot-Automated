@@ -316,12 +316,12 @@ describe("group-registry: the daily confirmation and the answers", () => {
 });
 
 describe("group-registry: roster import", () => {
-  it("proposes later changes for approval, keeps a renamed student's id and applies the diff once approved", async () => {
+  it("proposes what the daily import finds for approval, keeps a renamed student's id and applies the diff once approved", async () => {
     const t = await start();
     await seed(t);
     const idBefore = students("B2.2").find((s) => s.name === "Phạm Minh Hiền")?.id;
     roster.lists["B2.2"] = rows("Nguyễn Na Uy", "phạm minh Hiền", "Trần Gia Bảo");
-    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.bot.services.commands.run({ action: "registry.importRoster", args: { classId: "B2.2" }, requester: { kind: "scheduler" }, reason: "test" });
     await t.flush();
     expect(students("B2.2").map((s) => s.name)).toContain("Phạm Minh Hiền");
     const ask = sentTexts(t).find((x) => x.includes("khác với danh sách em đang có")) as string;
@@ -336,6 +336,17 @@ describe("group-registry: roster import", () => {
     expect(after.find((s) => s.name === "phạm minh Hiền")?.id).toBe(idBefore);
     expect(after.find((s) => s.name === "Trần Gia Bảo")?.active).toBe(1);
     expect(after.find((s) => s.name === "Lê Bảo An")?.active).toBe(0);
+  });
+
+  it("takes in what the management asks for at once, and says who came and who left", async () => {
+    const t = await start();
+    await seed(t);
+    roster.lists["B2.2"] = rows("Nguyễn Na Uy", "Phạm Minh Hiền", "Trần Gia Bảo");
+    await t.say(CONTROL, BQL, "nhập danh sách B2.2");
+    await t.flush();
+    expect(sentTexts(t).at(-1)).toMatch(/Đã cập nhật danh sách lớp B2\.2[\s\S]*Thêm: Trần Gia Bảo[\s\S]*Bỏ khỏi lớp: Lê Bảo An/u);
+    expect(t.bot.services.asks.openAsks()).toEqual([]);
+    expect(students("B2.2").find((s) => s.name === "Trần Gia Bảo")?.active).toBe(1);
   });
 
   it("does not ask when the sheet has not changed, and ignores a moved row", async () => {
@@ -365,12 +376,12 @@ describe("group-registry: roster import", () => {
     expect(alerts.some((a) => a.key.startsWith("registry-duplicate:B2.2:"))).toBe(true);
   });
 
-  it("says 'chưa cấu hình' and does nothing without a Google key or sheets", async () => {
+  it("asks for the class's spreadsheet and does nothing without a Google key or sheets", async () => {
     tb = await createTestBot({ bilingual: true, pack: createLinglotPack(), modes: { [FEATURE]: "auto" }, heartbeatMs: HEARTBEAT_MS });
     tb.bot.services.directory.grantRole(BQL, "bql");
     await tb.say(CONTROL, BQL, "nhập danh sách B2.2");
     await tb.flush();
-    expect(sentTexts(tb).at(-1)).toMatch(/Chưa cấu hình/);
+    expect(sentTexts(tb).at(-1)).toMatch(/Lớp B2\.2 chưa có bảng tính.*link bảng tính/u);
     expect(db().prepare("SELECT COUNT(*) AS n FROM p_linglot_students").get()).toEqual({ n: 0 });
     // the daily job with no sheets configured also does nothing and says why
     await tb.run(7 * 3_600_000);

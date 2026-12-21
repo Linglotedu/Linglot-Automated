@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, foldVi, isoWeekVn, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type Requester } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zClassId, zSaidClass } from "../../src/class-id.js";
+import { notDone, saidBy, saidLately, staffTool } from "../../src/coping.js";
 import { addDays } from "../../src/domain/calendar.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
+import { studentAmong } from "../../src/student-person.js";
 import { FEATURE_ID, previousIsoWeek, type Ctx } from "./engine.js";
-import { appearsIn, ENTER_KINDS, parseEntries, resolveName, scoreFor, typedScoresSchema, type EnterKind, type Entry } from "./parse.js";
+import { appearsIn, ENTER_KINDS, parseEntries, scoreFor, typedScoresSchema, type EnterKind, type Entry } from "./parse.js";
 
 export const PARSE_PROMPT = "scores-parse";
 export const SAVE_ACTION = "scores.save";
@@ -45,7 +47,7 @@ const weekText = (isoWeek: string): Bi => {
   const span = `${ddmmOf(monday)}–${ddmmOf(addDays(monday, 6))}`;
   return { vi: `tuần ${span}`, en: `the week ${span}` };
 };
-const TRIAL: Bi = { vi: "(Chế độ thử: chưa ghi gì.) ", en: "(Trial mode: nothing was recorded.) " };
+const TRIAL: Bi = { vi: "(Chế độ thử) ", en: "(Trial mode) " };
 
 // --- the matched list, as read back and saved ------------------------------------------------------------------------------
 
@@ -114,8 +116,8 @@ export const saveAction = defineAction({
     const rb = readBack(a);
     return Promise.resolve(
       biMessage({
-        vi: `Đã ghi: ${rb.vi.replace(/^Ghi điểm/u, "điểm")}. Sai điểm nào thì thầy cô gửi lại dòng của bạn đó, {{me}} ghi đè.`,
-        en: `Recorded: ${rb.en.replace(/^Record /u, "")}. To fix one, send that student's line again and I will overwrite it.`,
+        vi: `Đã ghi: ${rb.vi.replace(/^Ghi điểm/u, "điểm")}. Sai điểm nào thầy cô nói {{me}} sửa.`,
+        en: `Recorded: ${rb.en.replace(/^Record /u, "")}. Tell me if one is wrong and I will change it.`,
       }),
     );
   },
@@ -123,7 +125,7 @@ export const saveAction = defineAction({
 
 // --- scores.enter (step one) -----------------------------------------------------------------------------------------------
 
-const enterArgs = z.object({ classId: zClassId, kind: zKind, scores: z.string().min(1).max(2000), week: z.enum(["this", "last"]).optional(), nonce });
+const enterArgs = z.object({ classId: zSaidClass, kind: zKind, scores: z.string().min(1).max(2000), week: z.enum(["this", "last"]).optional(), nonce });
 type EnterArgs = z.infer<typeof enterArgs>;
 
 /** The typed scores as entries: the rules first; pieces they cannot split go to the fast tier, whose names and numbers must be the person's own. */
@@ -162,18 +164,26 @@ function weekFor(ctx: Ctx, classId: string, kind: EnterKind, which: "this" | "la
 
 export async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
-  if (ctx.pack.classes.get(a.classId)?.status !== "active") {
-    return biMessage({ vi: `{{Me}} không thấy lớp ${a.classId} đang học. {{You}} kiểm tra lại mã lớp giúp {{me}} nhé.`, en: `I cannot find an active class ${a.classId}. Please check the class code.` });
+  const roster = ctx.pack.students.list(a.classId);
+  if (roster.length === 0) {
+    return notDone(
+      { vi: `Lớp ${a.classId} {{me}} chưa có danh sách học viên nên chưa ghi vào từng bạn được ạ.`, en: `I have no student list for ${a.classId} yet, so I cannot put these with each student.` },
+      { why: `lớp ${a.classId} chưa có danh sách học viên`, need: "danh sách học viên hoặc bảng tính của lớp", facts: { classId: a.classId, kind: a.kind } },
+    );
   }
   const isoWeek = weekFor(ctx, a.classId, a.kind, a.week);
   const parsed = await entriesOf(ctx, a.scores);
   if (!parsed.ok) {
-    return biMessage({
-      vi: `{{Me}} chưa đọc được: “${parsed.bad.join("”, “")}”. Thầy cô ghi mỗi bạn một tên và ${HOW[a.kind].vi}, cách nhau bằng dấu phẩy; {{me}} chưa ghi gì.`,
-      en: `I could not read: “${parsed.bad.join("”, “")}”. Write each student's name and ${HOW[a.kind].en}, separated by commas; nothing was recorded.`,
-    });
+    return notDone(
+      { vi: `Chỗ này {{me}} chưa đọc ra ạ: “${parsed.bad.join("”, “")}”. Bạn nào được bao nhiêu ạ (${HOW[a.kind].vi})?`, en: `I could not read “${parsed.bad.join("”, “")}”. Who got what (${HOW[a.kind].en})?` },
+      { why: "chưa đọc ra tên và điểm ở một chỗ", need: "tên và điểm của chỗ đó", facts: { unread: parsed.bad } },
+    );
   }
-  const roster = ctx.pack.students.list(a.classId);
+  // A mark must be one the person said, here and lately: the conversation may put the list together, never a number.
+  const heard = saidLately(ctx, actx.requester);
+  const numbers = new Set((foldVi(heard).match(/\d+(?:[.,]\d+)?/gu) ?? []).map((n) => Number(n.replace(",", "."))));
+  const invented = heard === "" ? [] : parsed.entries.filter((e) => [e.value, e.correct, e.assigned].some((n) => n !== undefined && !numbers.has(n)));
+  if (invented.length > 0) return notDone({ vi: `${invented.map((e) => e.name).join(", ")} được mấy điểm ạ?`, en: `What did ${invented.map((e) => e.name).join(", ")} get?` }, { why: "điểm này không có trong tin của người nhắn", need: "điểm của các bạn đó", keep: false });
   const found: SavedEntry[] = [];
   const asks: Bi[] = [];
   for (const e of parsed.entries) {
@@ -182,7 +192,7 @@ export async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionRes
       asks.push({ vi: `“${e.name}”: ${KIND_NAMES[a.kind].vi} ghi bằng ${HOW[a.kind].vi}`, en: `“${e.name}”: ${KIND_NAMES[a.kind].en} is written as ${HOW[a.kind].en}` });
       continue;
     }
-    const who = resolveName(e.name, roster);
+    const who = studentAmong(ctx, roster, e.name);
     if (!who.ok) {
       const names = who.options.map((o) => o.name).join(", ");
       asks.push(
@@ -198,16 +208,17 @@ export async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionRes
     }
     found.push({ studentId: who.student.id, name: who.student.name, ...(s.value !== undefined ? { value: s.value } : {}), ...(s.correct !== undefined ? { correct: s.correct, assigned: s.assigned } : {}) });
   }
-  // All or nothing: one unclear line holds the whole list, so a list is never half saved.
+  // All or nothing: one unclear line holds the whole list, so a list is never half saved. What was read is given back, so only
+  // the unclear names have to be said.
   if (asks.length > 0) {
-    return biMessage({
-      vi: `${KIND_NAMES[a.kind].vi} lớp ${a.classId}: ${asks.map((x) => x.vi).join("; ")}. Thầy cô gửi lại cả danh sách với họ tên đầy đủ giúp {{me}}; {{me}} chưa ghi gì.`,
-      en: `${KIND_NAMES[a.kind].en} for ${a.classId}: ${asks.map((x) => x.en).join("; ")}. Please send the whole list again with full names; nothing was recorded.`,
-    });
+    return notDone(
+      { vi: `${KIND_NAMES[a.kind].vi} lớp ${a.classId}: ${asks.map((x) => x.vi).join("; ")} ạ?`.replace("? ạ?", "?"), en: `${KIND_NAMES[a.kind].en} for ${a.classId}: ${asks.map((x) => x.en).join("; ")}` },
+      { why: "có tên hoặc điểm chưa rõ", need: "chỉ những chỗ chưa rõ", facts: { clear: found.map(shown), unclear: asks.map((x) => x.vi) } },
+    );
   }
   const save = { classId: a.classId, isoWeek, kind: a.kind, entries: found };
   if (actx.mode === "shadow") return biMessage({ vi: `${TRIAL.vi}${readBack(save).vi}.`, en: `${TRIAL.en}${readBack(save).en}.` });
-  const out = await ctx.pack.run({ action: SAVE_ACTION, args: { ...save, by: byOf(actx.requester), nonce: a.nonce }, requester: actx.requester, reason: actx.reason });
+  const out = await ctx.pack.run({ action: SAVE_ACTION, args: { ...save, by: byOf(actx.requester), nonce: a.nonce }, requester: actx.requester, agreed: true, reason: actx.reason });
   if (out.status === "awaiting_confirmation") {
     const code = out.askCode ?? "#A";
     return {
@@ -218,35 +229,34 @@ export async function enterRun(actx: ActionCtx, a: EnterArgs): Promise<ActionRes
       data: { askCode: out.askCode },
     };
   }
-  if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
-  return biMessage({ vi: "{{Me}} chưa ghi được điểm này.", en: "I could not record these scores." });
+  if (out.messageVi !== undefined) return saidBy(out);
+  return notDone({ vi: "{{Me}} chưa ghi được điểm này ạ.", en: "I could not record these scores." }, { why: `lệnh không chạy (${out.status})` });
 }
 
 /** "Shadowing B2.2: Minh 95, An 80": the GV or TA types scores; names are matched to the class list and read back before saving. */
-export const enterAction = defineAction({
+export const enterAction = staffTool(defineAction({
   id: "scores.enter",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi điểm của nhiều học viên một lớp do giáo viên, trợ giảng gõ (Workbook, TAK12, Shadowing, bài viết). {{Me}} tìm từng tên trong danh sách lớp, đọc lại họ tên đầy đủ kèm điểm qua tin nhắn riêng, chờ “ok” rồi mới ghi; tên không rõ thì hỏi lại. classId: mã lớp như B2.2; kind: workbook, k12 (TAK12), shadowing, summary (bài viết, tóm tắt, điểm trên 10) hoặc test (bài kiểm tra giữa kỳ, cuối kỳ, điểm trên 10); scores: danh sách tên và điểm, nguyên văn như người gõ; week: this (tuần này) hoặc last (tuần trước); bỏ trống thì {{me}} lấy tuần có bài loại đó (tuần này, chưa có thì tuần trước).",
-    en: "Records scores a teacher or TA types for several students of a class (Workbook, TAK12, Shadowing, writing). The bot finds each name on the class list, reads the full names and scores back by direct message, and records them after “ok”; an unclear name is asked. classId: a class code such as B2.2; kind: workbook, k12 (TAK12), shadowing, summary (writing, out of 10) or test (a midterm or final test, out of 10); scores: the names and scores, word for word as typed; week: this or last; when empty, the week that has an assignment of the kind (this week, else last week).",
+    vi: "Ghi điểm giáo viên, trợ giảng nói ra, một hay nhiều học viên của một lớp (Workbook, TAK12, Shadowing, bài viết). {{Me}} tìm từng tên trong danh sách lớp, ghi ngay rồi nói lại họ tên kèm điểm; tên không rõ thì hỏi lại. classId: mã lớp như B2.2; kind: workbook, k12 (TAK12), shadowing, summary (bài viết, tóm tắt, điểm trên 10) hoặc test (bài kiểm tra giữa kỳ, cuối kỳ, điểm trên 10); scores: danh sách tên và điểm, nguyên văn như người gõ; week: this (tuần này) hoặc last (tuần trước); bỏ trống thì {{me}} lấy tuần có bài loại đó (tuần này, chưa có thì tuần trước).",
+    en: "Records scores a teacher or TA gives, for one or several students of a class (Workbook, TAK12, Shadowing, writing). Each name is found on the class list, recorded at once and said back with the full name; an unclear name is asked. classId: a class code such as B2.2; kind: workbook, k12 (TAK12), shadowing, summary (writing, out of 10) or test (a midterm or final test, out of 10); scores: the names and scores, word for word as typed; week: this or last; when empty, the week that has an assignment of the kind (this week, else last week).",
   },
   examples: [
     { vi: "Shadowing B2.2: Minh 95, An 80", en: "Shadowing B2.2: Minh 95, An 80" },
     { vi: "K12 lớp B1.7 tuần trước: Hà 18/20, Lan 15/20", en: "K12 for B1.7 last week: Ha 18/20, Lan 15/20" },
   ],
-  verbatim: ["scores"],
   grounded: ["classId"],
   reach: "class",
   args: enterArgs,
   permission: [...CLASS_STAFF],
   scope: (a) => a.classId,
-  // The first step only finds the names; the read-back of step two is the one question the person answers.
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   describeVi: (a) => `ghi điểm ${KIND_NAMES[a.kind].vi} lớp ${a.classId}: ${a.scores}`,
   describeEn: (a) => `record ${KIND_NAMES[a.kind].en} scores for ${a.classId}: ${a.scores}`,
   run: enterRun,
-});
+}));
 
 export const scoresCaptureActions: AnyActionDef[] = [enterAction, saveAction];
 

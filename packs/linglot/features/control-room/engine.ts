@@ -1,6 +1,7 @@
-import { biMessage, biText, canFinishBeforeQuiet, same, vnDate, vnParts, type ActionCtx, type Bi, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
-import { CLASS_ID_PATTERN } from "../../src/class-id.js";
+import { biMessage, biText, canFinishBeforeQuiet, foldVi, same, vnDate, vnParts, type ActionCtx, type Bi, type ActionResult, type ActionView, type FeatureCtx, type GroupRecord, type Mode, type OutboxSettings, type Requester } from "@linglot/core";
+import { normalClassId } from "../../src/class-id.js";
 import { accuracyLine, type EvalGate } from "../../src/domain/accuracy.js";
+import { isPossibleClass } from "../../src/domain/classes.js";
 import type { LinglotServices } from "../../src/services.js";
 import type { ControlRoomSettings } from "./settings.js";
 
@@ -34,8 +35,8 @@ export const REFUSAL: Bi = {
   en: "I can only do this when the management asks. Please check with someone in the management.",
 };
 export const WRONG_PLACE: Bi = {
-  vi: "Lệnh này chỉ dùng trong nhóm điều hành, nhóm thử nghiệm hoặc nhắn riêng cho {{me}} nhé.",
-  en: "This command works only in the control group, the test group or a direct message to me.",
+  vi: "Việc này {{me}} chỉ làm khi được bảo trong nhóm điều hành hoặc nhắn riêng ạ.",
+  en: "I only do this when asked in the control group or by direct message.",
 };
 export const TRIAL_NOTE: Bi = { vi: "Giai đoạn thử: chỉ gửi vào nhóm thử nghiệm", en: "Trial phase: messages go to the test group only" };
 export const TRIAL_REFUSAL: Bi = {
@@ -44,12 +45,12 @@ export const TRIAL_REFUSAL: Bi = {
 };
 /** Said while sending is stopped ("dừng gửi"), to anything that would send outside the control room. */
 export const STOPPED_REFUSAL: Bi = {
-  vi: "{{Me}} đang dừng gửi nên chưa gửi tin này. Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt), rồi gõ lại lệnh.",
-  en: "Sending is stopped, so this message was not sent. To send again, type “resume sending” (the management must approve), then type the command again.",
+  vi: "{{Me}} đang dừng gửi nên chưa gửi tin này. {{You}} có muốn {{me}} gửi trở lại không? Ban quản lý duyệt là {{me}} gửi.",
+  en: "Sending is stopped, so this message was not sent. Shall I start sending again? It needs the management's approval.",
 };
 const BAD_TARGET: Bi = {
-  vi: '{{Me}} chưa hiểu bạn muốn gửi vào nhóm nào. Bạn ghi mã lớp (ví dụ B1.7, B2.2), "tất cả nhóm chính" hoặc "nhóm thử nghiệm" nhé.',
-  en: 'I could not tell which groups to send to. Write class codes (for example B1.7, B2.2), "all main groups" or "test group".',
+  vi: "{{You}} muốn gửi vào nhóm nào ạ: nhóm của lớp nào, hay tất cả nhóm chính?",
+  en: "Which groups shall I send it to: which classes, or all the main groups?",
 };
 
 /** A template in both languages, without the line break its files end with. */
@@ -163,8 +164,8 @@ function stoppedLine(ctx: Ctx): Bi {
   if (!s) return same("");
   const at = timeDay(s.at);
   return {
-    vi: `Đang dừng gửi (từ ${at}): {{me}} chỉ gửi vào nhóm điều hành. Gõ “tiếp tục gửi” để gửi lại.`,
-    en: `Sending is stopped (since ${at}): I write only to the control group. Type “resume sending” to send again.`,
+    vi: `Đang dừng gửi (từ ${at}): {{me}} chỉ gửi vào nhóm điều hành. Muốn gửi lại thì {{you}} bảo {{me}}.`,
+    en: `Sending is stopped (since ${at}): I write only to the control group. Tell me when to send again.`,
   };
 }
 
@@ -222,8 +223,8 @@ export function dropAllHeld(ctx: Ctx): DroppedHeld[] {
 
 /** "Tiếp tục gửi" while the control room is in trial mode: a trial feature asks no approval, so it cannot resume here. */
 export const RESUME_IN_SHADOW: Bi = {
-  vi: "Phòng điều khiển đang ở chế độ thử nên việc gửi lại không xin duyệt được ở đây. Để gửi lại: mở Bảng điều khiển, mục Tính năng, chuyển “Phòng điều khiển” sang “Tự động”, rồi gõ lại “tiếp tục gửi”.",
-  en: "The control room is in trial mode, so sending again cannot be approved from here. To send again: open the dashboard, Features, switch “Control room” to “Auto”, then type “resume sending” again.",
+  vi: "Phòng điều khiển đang ở chế độ thử nên việc gửi lại không xin duyệt được ở đây. Để gửi lại: mở Bảng điều khiển, mục Tính năng, chuyển “Phòng điều khiển” sang “Tự động”, rồi bảo {{me}} gửi lại.",
+  en: "The control room is in trial mode, so sending again cannot be approved from here. To send again: open the dashboard, Features, switch “Control room” to “Auto”, then tell me to send again.",
 };
 
 /** "Dừng gửi": what was stopped, in both languages. */
@@ -234,8 +235,8 @@ export function stopSendingText(results: { sent: number; total: number }[], held
     lines.push({ vi: `- Đã bỏ tin gửi hàng loạt đang giữ tới ${at} (${h.groups} nhóm): tin này sẽ không được gửi nữa.`, en: `- Dropped the broadcast held until ${at} (${h.groups} group(s)): it will not be sent.` });
   }
   const resume: Bi = trial
-    ? { vi: "Muốn gửi lại: chuyển “Phòng điều khiển” sang “Tự động” (Bảng điều khiển, mục Tính năng) rồi gõ “tiếp tục gửi” (cần ban quản lý duyệt).", en: "To send again: switch “Control room” to “Auto” (dashboard, Features), then type “resume sending” (the management must approve)." }
-    : { vi: "Muốn gửi lại, gõ “tiếp tục gửi” (cần ban quản lý duyệt).", en: "To send again, type “resume sending” (the management must approve)." };
+    ? { vi: "Muốn gửi lại: chuyển “Phòng điều khiển” sang “Tự động” (Bảng điều khiển, mục Tính năng) rồi bảo {{me}} gửi lại (cần ban quản lý duyệt).", en: "To send again: switch “Control room” to “Auto” (dashboard, Features), then tell me to send again (the management must approve)." }
+    : { vi: "Khi nào gửi lại được thì {{you}} bảo {{me}} (cần ban quản lý duyệt).", en: "Tell me when I may send again (the management must approve)." };
   return {
     vi: ["Đã dừng gửi: {{me}} không gửi tin nào nữa, trừ vào nhóm điều hành.", ...lines.map((l) => l.vi), resume.vi].join("\n"),
     en: ["Sending stopped: I send nothing more, except to the control group.", ...lines.map((l) => l.en), resume.en].join("\n"),
@@ -307,6 +308,9 @@ export function aiSpendText(ctx: Ctx): Bi {
 
 export type Resolved = { ok: true; threadIds: string[]; labels: string[] } | { ok: false; reason: Bi };
 
+/** "lop b1.7", "nhom chinh lop b1.7", "nhom b1 7" → "B1.7". */
+const classOfToken = (token: string): string => normalClassId(token.replace(/^(?:nhom chinh|nhom|main group|group)\s+(?:cua\s+|of\s+)?/u, ""));
+
 /** A group's name for a message, or "unknown group". */
 const groupName = (ctx: { directory: { group(id: string): { name: string } | null } }, id: string): Bi => {
   const name = ctx.directory.group(id)?.name;
@@ -314,17 +318,17 @@ const groupName = (ctx: { directory: { group(id: string): { name: string } | nul
 };
 
 /**
- * Turns "b1.7, b2.2", "tat ca nhom chinh" / "all main groups" or "thu nghiem" / "test group" (folded text) into group
- * ids and names.
+ * Turns "B1.7, lớp B2.2", "tất cả nhóm chính" / "all main groups" or "nhóm thử nghiệm" / "test group" into group ids and
+ * names.
  */
-export function resolveTargets(ctx: Ctx, folded: string): Resolved {
-  const tokens = folded.split(/\s*(?:,|;|\bva\b|\band\b)\s*/u).map((t) => t.trim()).filter((t) => t !== "");
+export function resolveTargets(ctx: Ctx, typed: string): Resolved {
+  const tokens = foldVi(typed).split(/\s*(?:,|;|\bva\b|\band\b)\s*/u).map((t) => t.trim()).filter((t) => t !== "");
   if (tokens.length === 0) return { ok: false, reason: BAD_TARGET };
   const found = new Map<string, string>();
   const missing: Bi[] = [];
   const add = (g: GroupRecord): void => void found.set(g.zaloId, g.name);
   for (const token of tokens) {
-    if (/^(tat ca (cac )?nhom chinh|all (the )?main groups)$/u.test(token)) {
+    if (/^(?:tat ca (?:cac )?(?:nhom chinh|nhom|lop)|cac (?:nhom chinh|lop)|all (?:the )?(?:main groups|classes))$/u.test(token)) {
       const mains = ctx.directory.activeGroups().filter((g) => g.kind === "main");
       if (mains.length === 0) missing.push({ vi: "nhóm chính nào", en: "any main group" });
       mains.forEach(add);
@@ -341,8 +345,8 @@ export function resolveTargets(ctx: Ctx, folded: string): Resolved {
         };
       }
       add(g);
-    } else if (CLASS_ID_PATTERN.test(token.toUpperCase())) {
-      const classId = token.toUpperCase();
+    } else if (isPossibleClass(classOfToken(token))) {
+      const classId = classOfToken(token);
       const mains = ctx.directory.groupsOfClass(classId).filter((g) => g.kind === "main");
       if (mains.length === 0) missing.push({ vi: `nhóm chính của lớp ${classId}`, en: `the main group of class ${classId}` });
       mains.forEach(add);
@@ -354,8 +358,8 @@ export function resolveTargets(ctx: Ctx, folded: string): Resolved {
     return {
       ok: false,
       reason: {
-        vi: `{{Me}} chưa thấy ${missing.map((m) => m.vi).join(", ")} nên chưa gửi gì. Bạn kiểm tra lại giúp {{me}} nhé.`,
-        en: `I cannot find ${missing.map((m) => m.en).join(", ")}, so nothing was sent. Please check.`,
+        vi: `{{Me}} chưa thấy ${missing.map((m) => m.vi).join(", ")} nên chưa gửi được ạ. Tài khoản Linglot đã ở trong nhóm đó chưa ạ?`,
+        en: `I do not see ${missing.map((m) => m.en).join(", ")}, so I could not send it. Is the Linglot account in that group?`,
       },
     };
   }

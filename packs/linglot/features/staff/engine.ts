@@ -1,7 +1,9 @@
-import { biMessage, biText, foldVi, vnParts, type ActionCtx, type ActionResult, type AlertEvent, type Bi, type FeatureCtx, type Mode, type Requester } from "@linglot/core";
-import { CLASS_ID_PATTERN } from "../../src/class-id.js";
-import { LEVELS, levelOf, type ClassLevel } from "../../src/domain/classes.js";
+import { biMessage, biText, vnParts, type ActionCtx, type ActionResult, type AlertEvent, type Bi, type FeatureCtx, type Mode, type Requester } from "@linglot/core";
+import { normalClassId } from "../../src/class-id.js";
+import { decides, notDone, saidBy } from "../../src/coping.js";
+import { isPossibleClass, LEVELS, levelOf, type ClassLevel } from "../../src/domain/classes.js";
 import type { Unreachable, WorkingHours } from "../../src/domain/people.js";
+import { readClock } from "../../src/domain/when.js";
 import type { LinglotServices } from "../../src/services.js";
 import { pickStaff, staffCandidates, whoLine, type StaffFound } from "../../src/staff-person.js";
 import type { StaffSettings } from "./settings.js";
@@ -29,9 +31,9 @@ export type Scope = { kind: "class"; classId: string } | { kind: "level"; level:
 
 /** "b2" → level B2, "b2.2" → class B2.2, "ielts" → level IELTS, nothing → every class; anything else is "bad". */
 export function readScope(raw: string | undefined): Scope | "bad" {
-  const s = (raw ?? "").toUpperCase().replace(/\s+/g, "");
+  const s = normalClassId((raw ?? "").replace(/^\s*(?:khối|khoi|trình độ|trinh do|level|các lớp|cac lop|mọi lớp|moi lop|tất cả|tat ca|all|every class)(?=\s|$)/iu, ""));
   if (s === "") return { kind: "all" };
-  if (CLASS_ID_PATTERN.test(s) && levelOf(s) !== undefined) return { kind: "class", classId: s };
+  if (isPossibleClass(s)) return { kind: "class", classId: s };
   const level = LEVELS.find((l) => l === s);
   return level !== undefined ? { kind: "level", level } : "bad";
 }
@@ -88,7 +90,7 @@ const capital = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1);
 
 // --- words in both languages ----------------------------------------------------------------------------------------------
 
-/** The exact command to type for each kind of request. */
+/** How people say each kind of request: for the guide and the typed commands. */
 export const EXAMPLES = {
   assign: { vi: "chuyên môn B2 là cô Hạnh", en: "head of B2 is Ms Hanh" },
   unassign: { vi: "bỏ chuyên môn B2 cô Hạnh", en: "remove head of B2 Ms Hanh" },
@@ -101,14 +103,6 @@ export const EXAMPLES = {
 export type Op = "assign" | "unassign" | "hours";
 export const OPS: readonly Op[] = ["assign", "unassign", "hours"];
 
-const exampleOf = (op: Op, role: StaffRole | undefined): Bi =>
-  op === "hours" ? EXAMPLES.hours : op === "assign" ? (role === "staff" ? EXAMPLES.addStaff : EXAMPLES.assign) : role === "staff" ? EXAMPLES.removeStaff : EXAMPLES.unassign;
-
-/** "… Bạn gõ đúng theo mẫu này nhé: …" */
-export function typeThis(example: Bi, why: Bi): Bi {
-  return { vi: `${why.vi} Bạn gõ đúng theo mẫu này nhé: “${example.vi}”.`, en: `${why.en} Please type it like this: “${example.en}”.` };
-}
-
 export const REFUSAL: Bi = {
   vi: "Việc giao chuyên môn, vai trò nhân viên hay giờ làm chỉ ban quản lý làm được. Bạn nhờ một anh chị trong ban quản lý giúp nhé.",
   en: "Only the management can assign a head of level, the staff role or working hours. Please ask someone in the management team.",
@@ -116,17 +110,8 @@ export const REFUSAL: Bi = {
 
 // --- times -----------------------------------------------------------------------------------------------------------------
 
-/** "8h", "21h30", "8:00", "9am", "6pm", "7h tối" (folded) → "HH:mm"; undefined when it is not a time of day. */
-export function readTime(folded: string): string | undefined {
-  const m = /^(\d{1,2})(?:\s*(?:h|g|:)\s*(\d{2})?)?\s*(am|pm|sang|chieu|toi)?$/.exec(folded.trim());
-  if (!m) return undefined;
-  let h = Number(m[1]);
-  const min = Number(m[2] ?? "0");
-  if (h > 23 || min > 59) return undefined;
-  if ((m[3] === "pm" || m[3] === "chieu" || m[3] === "toi") && h < 12) h += 12;
-  if (m[3] === "am" && h === 12) h = 0;
-  return `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`;
-}
+/** "8h", "21h30", "8 rưỡi", "9am", "7h tối" → "HH:mm"; undefined when it is not a time of day. */
+export const readTime = (text: string): string | undefined => readClock(text);
 
 // --- finding a person by name --------------------------------------------------------------------------------------------
 
@@ -179,7 +164,12 @@ function holdersOf(ctx: Ctx, role: string, scope: Scope): string[] {
 /** What `staff.command` received from the intent: the words, not yet checked. */
 export type CommandArgs = { op: Op; role?: StaffRole | undefined; scope?: string | undefined; name?: string | undefined; from?: string | undefined; to?: string | undefined };
 
-export type Prepared = { ok: true; action: string; args: Record<string, unknown> } | { ok: false; reply: Bi };
+export type Prepared = { ok: true; action: string; args: Record<string, unknown> } | { ok: false; result: ActionResult };
+
+const whoIs = (who: Extract<StaffFound, { ok: false }>): Extract<Prepared, { ok: false }> => ({
+  ok: false,
+  result: notDone(who.reply, { why: who.options.length > 0 ? "có hơn một người, hoặc chưa chắc là ai" : "không thấy ai tên này trong các nhóm nhân viên", need: "đúng tên Zalo của người đó", facts: { candidates: who.options.map((o) => o.name) } }),
+});
 
 export function mayAsk(ctx: Ctx, r: Requester): Bi | undefined {
   if (r.kind !== "person") return undefined;
@@ -191,22 +181,15 @@ export function mayAsk(ctx: Ctx, r: Requester): Bi | undefined {
 export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
   const role: StaffRole = c.role ?? "chuyen_mon";
   if (c.op === "hours") {
-    const from = readTime(foldVi(c.from ?? ""));
-    const to = readTime(foldVi(c.to ?? ""));
-    if (from === undefined || to === undefined) {
-      return { ok: false, reply: typeThis(EXAMPLES.hours, { vi: "{{Me}} chưa đọc được giờ bắt đầu và giờ kết thúc.", en: "I could not read the start and end times." }) };
-    }
-    if (to <= from) {
-      return {
-        ok: false,
-        reply: typeThis(EXAMPLES.hours, {
-          vi: `Giờ làm kết thúc trước khi bắt đầu (${from}–${to}); không có gì thay đổi.`,
-          en: `The working hours end before they start (${from}–${to}); nothing changed.`,
-        }),
-      };
-    }
     const who = await findPerson(ctx, c.name ?? "");
-    if (!who.ok) return who;
+    if (!who.ok) return whoIs(who);
+    const from = readTime(c.from ?? "");
+    let to = readTime(c.to ?? "");
+    // "từ 8h đến 9h": nobody works one hour in the morning only; an end before the start is the evening's.
+    if (from !== undefined && to !== undefined && to <= from && to < "12:00") to = `${String(Number(to.slice(0, 2)) + 12).padStart(2, "0")}${to.slice(2)}`;
+    if (from === undefined || to === undefined || to <= from) {
+      return { ok: false, result: notDone({ vi: `${who.name} làm từ mấy giờ đến mấy giờ ạ?`, en: `From when to when does ${who.name} work?` }, { why: from === undefined || to === undefined ? "chưa rõ giờ" : "giờ kết thúc đứng trước giờ bắt đầu", need: "giờ bắt đầu và giờ kết thúc" }) };
+    }
     const before = ctx.pack.people.hours(who.id);
     return { ok: true, action: "staff.setHours", args: { zaloId: who.id, from, to, name: who.name, foundIn: who.foundIn, before } };
   }
@@ -214,13 +197,7 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
   const scope = role === "staff" ? ({ kind: "all" } as const) : readScope(c.scope);
   if (scope === "bad") {
     const raw = (c.scope ?? "").toUpperCase();
-    return {
-      ok: false,
-      reply: typeThis(exampleOf(c.op, role), {
-        vi: `“${raw}” không phải trình độ hay mã lớp (trình độ: ${LEVELS.join(", ")}; mã lớp như B2.2 hay IE9).`,
-        en: `“${raw}” is not a level or a class code (levels: ${LEVELS.join(", ")}; class codes like B2.2 or IE9).`,
-      }),
-    };
+    return { ok: false, result: notDone({ vi: `“${raw}” là trình độ hay lớp nào ạ? Trung tâm có các trình độ ${LEVELS.join(", ")}.`, en: `Which level or class is “${raw}”? The levels are ${LEVELS.join(", ")}.` }, { why: "không có trình độ hay lớp này", need: "trình độ hoặc mã lớp" }) };
   }
   const classId = scope.kind === "class" ? scope.classId : undefined;
   const names = await memberNames(ctx, classId);
@@ -231,21 +208,16 @@ export async function prepare(ctx: Ctx, c: CommandArgs): Promise<Prepared> {
     const holders = c.op === "unassign" ? holdersOf(ctx, role, scope) : [];
     const only = holders[0];
     if (holders.length === 1 && only) who = { ok: true, id: only, name: names.get(only) ?? only, foundIn: "" };
-    else if (holders.length === 0 && c.op === "unassign") return { ok: false, reply: { vi: `Chưa có ai là ${r.vi}; không có gì thay đổi.`, en: `Nobody is ${r.en}; nothing changed.` } };
-    else return { ok: false, reply: typeThis(exampleOf(c.op, role), { vi: "Bạn ghi rõ tên người nhé.", en: "Please name the person." }) };
+    else if (holders.length === 0 && c.op === "unassign") return { ok: false, result: notDone({ vi: `Hiện chưa có ai là ${r.vi} ạ.`, en: `Nobody is ${r.en} at the moment.` }, { why: "không ai giữ vai trò này", keep: false }) };
+    else return { ok: false, result: notDone({ vi: holders.length > 1 ? `Người nào ạ: ${holders.map((h) => names.get(h) ?? h).join(", ")}?` : `Ai là ${r.vi} ạ?`, en: holders.length > 1 ? `Which one: ${holders.map((h) => names.get(h) ?? h).join(", ")}?` : `Who is ${r.en}?` }, { why: "chưa rõ là ai", need: "tên người" }) };
   } else who = await findPerson(ctx, c.name ?? "", classId);
-  if (!who.ok) return who;
+  if (!who.ok) return whoIs(who);
 
   const held = holdsExactly(ctx, who.id, role, scope);
-  if (c.op === "assign" && held) return { ok: false, reply: { vi: `${who.name} đã là ${r.vi}; không có gì thay đổi.`, en: `${who.name} is already ${r.en}; nothing changed.` } };
+  if (c.op === "assign" && held) return { ok: false, result: notDone({ vi: `${who.name} đã là ${r.vi} rồi ạ.`, en: `${who.name} is already ${r.en}.` }, { why: "đã đúng như vậy từ trước", keep: false }) };
   if (c.op === "unassign" && !held) {
-    return {
-      ok: false,
-      reply: {
-        vi: `${who.name} không phải ${r.vi}; không có gì thay đổi. Gõ “danh sách nhân viên” để xem ai giữ vai trò nào.`,
-        en: `${who.name} is not the ${r.en}; nothing changed. Type “staff list” to see who holds which role.`,
-      },
-    };
+    const has = ctx.directory.rolesOf(who.id).map((x) => roleText(x.role, scopeOfGrant(x.classId ?? "")));
+    return { ok: false, result: notDone({ vi: `${who.name} không phải ${r.vi} ạ${has.length > 0 ? `, mà là ${has.map((x) => x.vi).join(", ")}` : ""}.`, en: `${who.name} is not ${r.en}${has.length > 0 ? ` but ${has.map((x) => x.en).join(", ")}` : ""}.` }, { why: "người này không giữ vai trò đó", keep: false, facts: { roles: has.map((x) => x.vi) } }) };
   }
   return { ok: true, action: c.op === "assign" ? "staff.assign" : "staff.unassign", args: { zaloId: who.id, role, ...scopeArgs(scope), name: who.name, ...(who.foundIn !== "" ? { foundIn: who.foundIn } : {}) } };
 }
@@ -295,14 +267,16 @@ export function tellApplied(ctx: Ctx, actx: ActionCtx, action: ChangeAction, a: 
   const text = previewOf(ctx.templates, action, a, "applied");
   const control = ctx.pack.pinned().controlGroupId;
   const r = actx.requester;
-  if (control !== undefined) actx.send({ threadId: control, threadKind: "group", ...biText(text) });
-  if (r.kind === "person" && r.threadId !== control) actx.send({ threadId: r.threadId, threadKind: r.threadId === r.zaloId ? "user" : "group", ...biText(text) });
-  return biMessage(text);
+  // Done on the person's own word: they hear it from the answer itself, the control group when it was said elsewhere.
+  const direct = actx.approvedBy === undefined;
+  if (control !== undefined && !(direct && r.kind === "person" && r.threadId === control)) actx.send({ threadId: control, threadKind: "group", ...biText(text) });
+  if (!direct && r.kind === "person" && r.threadId !== control) actx.send({ threadId: r.threadId, threadKind: r.threadId === r.zaloId ? "user" : "group", ...biText(text) });
+  return direct ? biMessage({ vi: `${text.vi}\nCần đổi lại thì {{you}} bảo {{me}} ạ.`, en: `${text.en}\nTell me to change it back.` }) : biMessage(text);
 }
 
 /** Runs the change action (it asks BQL for its approval) and says what happened. */
 export async function submit(ctx: Ctx, actx: ActionCtx, p: { action: string; args: Record<string, unknown> }, nonce: string): Promise<ActionResult> {
-  const out = await ctx.pack.run({ action: p.action, args: { ...p.args, nonce }, requester: actx.requester, reason: actx.reason });
+  const out = await ctx.pack.run({ action: p.action, args: { ...p.args, nonce }, requester: actx.requester, agreed: decides(ctx, actx.requester), reason: actx.reason });
   if (out.status === "awaiting_confirmation") {
     const code = out.askCode ?? "#A";
     return {
@@ -310,8 +284,8 @@ export async function submit(ctx: Ctx, actx: ActionCtx, p: { action: string; arg
       data: { askCode: out.askCode },
     };
   }
-  if (out.messageVi !== undefined) return { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) };
-  return biMessage({ vi: "{{Me}} chưa làm được việc này; đã ghi lại để kiểm tra.", en: "I could not do this; it has been logged for checking." });
+  if (out.messageVi !== undefined) return saidBy(out);
+  return notDone({ vi: "{{Me}} chưa làm được việc này ạ.", en: "I could not do this." }, { why: `lệnh không chạy (${out.status})` });
 }
 
 // --- the staff list --------------------------------------------------------------------------------------------------------

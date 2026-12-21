@@ -116,6 +116,15 @@ const commands: RuleIntent[] = [
     ["bat dau tu", "khai giang", "starts on"],
   ),
   change(
+    "length",
+    [
+      new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+(?:co|gom|hoc|moi khoa|khoa|moi dot)\s+(?:tong (?:cong )?)?(?:co\s+)?\d{1,3}\s*buoi\b`),
+      new RegExp(String.raw`^\s*(?:class\s+)?${CLS}\s+(?:has|runs for)\s+\d{1,3}\s*(?:sessions|lessons)\b`),
+    ],
+    { vi: "Số buổi một khóa", en: "Sessions per course" },
+    ["moi khoa buoi", "sessions per course"],
+  ),
+  change(
     "slots",
     [
       new RegExp(String.raw`^\s*(?:lop\s+)?${CLS}\s+(?:chuyen|doi|hoc|lich hoc|lich moi)\b`),

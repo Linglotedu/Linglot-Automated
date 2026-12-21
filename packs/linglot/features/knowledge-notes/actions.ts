@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi } from "@linglot/core";
-import { zClassId } from "../../src/class-id.js";
+import { zClassId, zSaidClass } from "../../src/class-id.js";
+import { hearClass, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS } from "../../src/domain/classes.js";
 import { matchNote } from "../../src/conversation/notes.js";
-import { visibleClasses } from "../../src/visible-classes.js";
+import { maySeeClass } from "../../src/visible-classes.js";
+import { contentWords } from "../../src/words.js";
 import { audienceOf, audienceText, endAfterDays, endOf, FEATURE_ID, noteLine, notesFor, scopeOf, scopeText, teachingOnly, untilText, type Ctx } from "./engine.js";
 
 export const REMEMBER_APPLY = "knowledge.remember.apply";
@@ -30,10 +32,10 @@ function needCtx(actx: ActionCtx): Ctx {
 
 const byOf = (actx: ActionCtx): string => (actx.requester.kind === "person" ? actx.requester.zaloId : actx.requester.kind);
 const trial = (b: Bi): Bi => ({ vi: `${TRIAL.vi}${b.vi}`, en: `${TRIAL.en}${b.en}` });
-const relayOutcome = (out: { messageVi?: string; messageEn?: string }): ActionResult =>
-  out.messageVi !== undefined ? { messageVi: out.messageVi, ...(out.messageEn !== undefined ? { messageEn: out.messageEn } : {}) } : {};
+/** A note whose last day is over would never be used. */
+const PAST = (): ActionResult => notDone({ vi: "Ngày cuối trong điều này đã qua rồi ạ. {{You}} nói năm nào ạ?", en: "The last day in this is already past. Which year do you mean?" }, { why: "ngày cuối đã qua nên lưu cũng không dùng được", need: "ngày cuối đúng" });
 
-const scopeArgs = z.object({ classId: zClassId.optional(), level: z.string().max(10).optional() });
+const scopeArgs = z.object({ classId: zSaidClass.optional(), level: z.string().max(10).optional() });
 const zScope = z.object({ classId: zClassId.optional(), level: z.enum(LEVELS as [string, ...string[]]).optional() });
 
 // --- knowledge.remember (two steps: read the words, then read back) -----------------------------------------------------------
@@ -77,7 +79,7 @@ export const rememberApplyAction = defineAction({
     const scope = { ...(a.scope.classId !== undefined ? { classId: a.scope.classId } : {}), ...(a.scope.level !== undefined ? { level: a.scope.level } : {}) };
     const expiresAt = a.expiresAt === undefined ? undefined : new Date(a.expiresAt);
     if (expiresAt !== undefined && (Number.isNaN(expiresAt.getTime()) || expiresAt.getTime() <= ctx.clock.now().getTime())) {
-      return Promise.resolve(biMessage({ vi: "Thời hạn của điều này đã qua nên {{me}} không lưu. {{You}} gõ lại với ngày mới giúp {{me}} nhé.", en: "Its end date has passed, so I did not save it. Please type it again with a new date." }));
+      return Promise.resolve(PAST());
     }
     const n = ctx.pack.notes.add({ text: a.text, scope, audience: a.audience, ...(expiresAt !== undefined ? { expiresAt } : {}), by: a.by });
     return Promise.resolve(
@@ -93,30 +95,28 @@ async function rememberRun(actx: ActionCtx, a: RememberArgs): Promise<ActionResu
   const ctx = needCtx(actx);
   if (actx.requester.kind !== "person") return biMessage({ vi: "Việc này chỉ làm được qua Zalo.", en: "This can only be done on Zalo." });
   const text = a.text.trim();
-  if (text === "") return biMessage({ vi: "{{You}} nhắn nội dung cần nhớ giúp {{me}}, ví dụ “ghi nhớ: khối B2 nghỉ Tết từ 25/1 đến 5/2”.", en: "Please give me what to remember, e.g. “remember: B2 classes are off for Tết from 25/1 to 5/2”." });
+  if (text === "") return notDone({ vi: "{{You}} muốn {{me}} nhớ điều gì ạ?", en: "What would you like me to remember?" }, { why: "chưa có nội dung", need: "điều cần nhớ", keep: false });
   const level = a.level !== undefined && (LEVELS as readonly string[]).includes(a.level.toUpperCase()) ? a.level.toUpperCase() : undefined;
-  const scope = scopeOf(ctx, text, { classId: a.classId, level });
-  if (!scope.ok) return biMessage(scope.reply);
+  const scope = scopeOf(text, { classId: a.classId, level });
+  if (scope.classId !== undefined) hearClass(ctx, actx, scope.classId);
   const end = endOf(text, ctx.clock.now());
-  if (end.past) {
-    return biMessage({ vi: "Ngày cuối trong điều này đã qua, nên {{me}} chưa lưu. {{You}} kiểm tra lại ngày giúp {{me}} nhé.", en: "The last date in this is already past, so nothing was saved. Please check the date." });
-  }
+  if (end.past) return PAST();
   const who = audienceOf(text, { teachingOnly: teachingOnly(ctx, actx.requester) });
   const out = await ctx.pack.run({
     action: REMEMBER_APPLY,
-    args: { text, scope: scope.scope, audience: who.audience, forced: who.forced, ...(end.at !== undefined ? { expiresAt: end.at.toISOString() } : {}), by: byOf(actx), nonce: a.nonce },
+    args: { text, scope, audience: who.audience, forced: who.forced, ...(end.at !== undefined ? { expiresAt: end.at.toISOString() } : {}), by: byOf(actx), nonce: a.nonce },
     requester: actx.requester,
     reason: "knowledge.remember",
   });
-  return relayOutcome(out);
+  return saidBy(out);
 }
 
-export const rememberAction = defineAction({
+export const rememberAction = staffTool(defineAction({
   id: "knowledge.remember",
   feature: FEATURE_ID,
   description: {
-    vi: "Ban quản lý dạy {{me}} một điều để trả lời các lần sau (“ghi nhớ: khối B2 nghỉ Tết từ 25/1 đến 5/2”). Phạm vi lấy từ câu: một lớp, một khối hoặc mọi lớp; ngày cuối trong câu là thời hạn; điều về học phí, hoàn tiền, nhân sự, khiếu nại thì chỉ nội bộ, không bao giờ nói với gia đình. {{Me}} đọc lại phạm vi, ai được nghe và thời hạn, chờ trả lời rồi mới lưu. Chuyên môn ghi được điều chuyên môn (chỉ nội bộ). text: điều cần nhớ, nguyên văn; classId, level: chỉ khi câu nói rõ.",
-    en: "The management teaches me something to answer next time (“remember: B2 classes are off for Tết from 25/1 to 5/2”). The scope comes from the words: one class, one level or every class; the last date in it is the end; anything about fees, refunds, staff or complaints is staff only and never told to families. I read back the scope, who may hear it and the end, and wait for the answer before saving. Chuyên môn may save teaching notes (staff only). text: what to remember, word for word; classId, level: only when the words name them.",
+    vi: "Nhớ một điều về trung tâm, một khối hay một lớp để trả lời khi có người hỏi: ngày nghỉ của trung tâm, quy định, tài liệu, thông tin khoá mới. Mặc định dùng công cụ này khi quản lý nói một điều cần nhớ mà không thuộc: lịch, số buổi, người dạy của một lớp (class.request); cách {{me}} làm việc (notebook.adjust); cách gọi, tên ở nhà của một người (notebook.remember). Phạm vi lấy từ câu: một lớp, một khối hoặc mọi lớp; ngày cuối trong câu là thời hạn; điều về học phí, hoàn tiền, nhân sự, khiếu nại thì chỉ nội bộ, không bao giờ nói với gia đình. Lưu ngay và nói đã lưu gì. Chuyên môn ghi được điều chuyên môn (chỉ nội bộ). text: điều cần nhớ, nguyên văn; classId, level: chỉ khi câu nói rõ.",
+    en: "Remembers something about the centre, a level or a class to answer when somebody asks: the centre's holidays, a rule, materials, news of a course. The default when the management says something to remember that is not: a class's timetable, number of sessions or teachers (class.request); how I work (notebook.adjust); how to call a person, a nickname (notebook.remember). The scope comes from the words: one class, one level or every class; the last date in it is the end; anything about fees, refunds, staff or complaints is staff only and never told to families. Saved at once, and I say what was saved. Chuyên môn may save teaching notes (staff only). text: what to remember, word for word; classId, level: only when the words name them.",
   },
   examples: [
     { vi: "Ghi nhớ: lớp B2 nghỉ Tết từ 25/1 đến 5/2", en: "Remember: B2 classes are off for Tết from 25/1 to 5/2" },
@@ -134,13 +134,13 @@ export const rememberAction = defineAction({
   describeVi: (a) => `ghi nhớ: ${a.text}`,
   describeEn: (a) => `remember: ${a.text}`,
   run: rememberRun,
-});
+}));
 
 // --- knowledge.list ------------------------------------------------------------------------------------------------------------
 
 const listArgs = z.object({ nonce });
 
-export const listAction = defineAction({
+export const listAction = staffTool(defineAction({
   id: "knowledge.list",
   feature: FEATURE_ID,
   description: {
@@ -161,11 +161,11 @@ export const listAction = defineAction({
     const ctx = needCtx(actx);
     const notes = notesFor(ctx, actx.requester, ctx.clock.now());
     if (notes.length === 0) {
-      return Promise.resolve(biMessage({ vi: "{{Me}} chưa ghi nhớ điều nào. Thêm thì nhắn “ghi nhớ: <nội dung>”.", en: "I have no notes yet. To add one, say “remember: <what>”." }));
+      return Promise.resolve({ ...biMessage({ vi: "Chưa ai dặn {{me}} điều nào để nhớ ạ.", en: "Nobody has asked me to remember anything yet." }), data: { notes: [] } });
     }
     return Promise.resolve(biMessage(ctx.templates.both("list", { count: notes.length, lines: notes.slice(0, 40).map(noteLine) })));
   },
-});
+}));
 
 // --- knowledge.forget (two steps: find, then read back) --------------------------------------------------------------------------
 
@@ -192,50 +192,62 @@ export const forgetApplyAction = defineAction({
   },
 });
 
-const forgetArgs = z.object({ id: z.coerce.number().int().min(1), nonce });
+const forgetArgs = z.object({ id: z.coerce.number().int().min(1).optional(), about: z.string().max(300).optional(), nonce });
 type ForgetArgs = z.infer<typeof forgetArgs>;
+/** Words of "quên cái nghỉ Tết đi" that say nothing of which note is meant. */
+const FORGET_WORDS = new Set(["quen", "bo", "xoa", "ghi", "nho", "dieu", "so", "forget", "drop", "delete", "note", "remember", "about"]);
 
 async function forgetRun(actx: ActionCtx, a: ForgetArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   if (actx.requester.kind !== "person") return biMessage({ vi: "Việc này chỉ làm được qua Zalo.", en: "This can only be done on Zalo." });
-  const n = ctx.pack.notes.active(ctx.clock.now()).find((x) => x.id === a.id);
-  if (!n) {
-    return biMessage({
-      vi: `{{Me}} không có ghi nhớ số ${a.id} nào đang dùng. {{You}} nhắn “{{myName}} đang ghi nhớ những gì” để xem số của từng điều nhé.`,
-      en: `I have no note no. ${a.id} in use. Ask “what do you remember” to see the numbers.`,
-    });
+  const active = ctx.pack.notes.active(ctx.clock.now());
+  const words = contentWords(a.about ?? "").filter((w) => !FORGET_WORDS.has(w));
+  // By its number, else the notes that share the most words with how the person described it.
+  const shared = active.map((n) => ({ n, score: words.filter((w) => contentWords(n.text).includes(w)).length }));
+  const best = Math.max(0, ...shared.map((x) => x.score));
+  const hits = a.id !== undefined ? active.filter((x) => x.id === a.id) : best > 0 ? shared.filter((x) => x.score === best).map((x) => x.n) : [];
+  const n = hits[0];
+  if (!n || hits.length > 1) {
+    const list = (hits.length > 1 ? hits : active).slice(0, 5).map((x) => `số ${x.id}: “${x.text}”`);
+    return notDone(
+      list.length === 0
+        ? { vi: "{{Me}} đang không ghi nhớ điều nào nên không có gì để bỏ ạ.", en: "I have no notes in use, so there is nothing to drop." }
+        : { vi: `{{You}} muốn {{me}} bỏ điều nào ạ?\n${list.join("\n")}`, en: `Which one shall I drop?\n${list.join("\n")}` },
+      { why: list.length === 0 ? "không có ghi nhớ nào" : "chưa rõ điều nào", need: "điều cần bỏ", keep: false, facts: { notes: list } },
+    );
   }
-  const out = await ctx.pack.run({ action: FORGET_APPLY, args: { id: n.id, text: n.text, by: byOf(actx), nonce: a.nonce }, requester: actx.requester, reason: "knowledge.forget" });
-  return relayOutcome(out);
+  const out = await ctx.pack.run({ action: FORGET_APPLY, args: { id: n.id, text: n.text, by: byOf(actx), nonce: a.nonce }, requester: actx.requester, agreed: true, reason: "knowledge.forget" });
+  return saidBy(out);
 }
 
-export const forgetAction = defineAction({
+export const forgetAction = staffTool(defineAction({
   id: "knowledge.forget",
   feature: FEATURE_ID,
   description: {
-    vi: "Bỏ một điều {{me}} đang ghi nhớ, theo số trong danh sách (“bỏ ghi nhớ số 3”): {{me}} đọc lại nội dung, chờ trả lời rồi mới bỏ. Chỉ ban quản lý. id: số của điều đó.",
-    en: "Drop one of my notes by its number in the list (“forget note 3”): I read back the words and wait for the answer before dropping it. Management only. id: the note's number.",
+    vi: "Bỏ một điều về trung tâm hay lớp mà {{me}} đang ghi nhớ (đã lưu bằng knowledge.remember). Chỉ ban quản lý. id: số của điều đó nếu biết; không thì about: lời người đó tả nó.",
+    en: "Drops something about the centre or a class that I was told to remember (saved with knowledge.remember). Management only. id: its number when known; otherwise about: the person's words for it.",
   },
   examples: [
     { vi: "bỏ ghi nhớ số 3", en: "forget note 3" },
-    { vi: "xóa ghi nhớ số 5", en: "delete note number 5" },
+    { vi: "quên chuyện nghỉ Tết đi em, đổi rồi", en: "forget the Tết holiday, it changed" },
   ],
   reach: "multi",
   args: forgetArgs,
   permission: [...MANAGEMENT],
   noConfirm: true,
+  bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  describeVi: (a) => `bỏ ghi nhớ số ${a.id}`,
-  describeEn: (a) => `forget note ${a.id}`,
+  describeVi: (a) => (a.id !== undefined ? `bỏ ghi nhớ số ${a.id}` : `bỏ ghi nhớ: ${a.about ?? ""}`),
+  describeEn: (a) => (a.id !== undefined ? `forget note ${a.id}` : `forget the note: ${a.about ?? ""}`),
   run: forgetRun,
-});
+}));
 
 // --- knowledge.ask (staff) -----------------------------------------------------------------------------------------------------
 
-const askArgs = z.object({ question: z.string().min(1).max(500), classId: zClassId.optional(), nonce });
+const askArgs = z.object({ question: z.string().min(1).max(500), classId: zSaidClass.optional(), nonce });
 type AskArgs = z.infer<typeof askArgs>;
 
-export const askAction = defineAction({
+export const askAction = staffTool(defineAction({
   id: "knowledge.ask",
   feature: FEATURE_ID,
   description: {
@@ -259,19 +271,17 @@ export const askAction = defineAction({
     const now = ctx.clock.now();
     let notes = notesFor(ctx, actx.requester, now);
     if (a.classId !== undefined) {
-      if (!visibleClasses(ctx, actx.requester).includes(a.classId)) {
-        return biMessage({ vi: `{{Me}} không xem được lớp ${a.classId} giúp {{you}}. {{You}} hỏi về lớp của {{you}} nhé.`, en: `I cannot look at ${a.classId} for you. Please ask about your own classes.` });
-      }
+      if (!maySeeClass(ctx, actx.requester, a.classId)) return notDone({ vi: `Lớp ${a.classId} không phải lớp của {{you}} nên {{me}} không xem giúp được ạ.`, en: `${a.classId} is not one of your classes, so I cannot look at it for you.` }, { why: "không phải lớp của người hỏi" });
       const inScope = new Set(ctx.pack.notes.inScope({ classId: a.classId, audience: "staff", at: now }).map((n) => n.id));
       notes = notes.filter((n) => inScope.has(n.id));
     }
     const note = await matchNote(ctx.ai, a.question, notes, FEATURE_ID, ctx.log);
     if (!note) {
-      return biMessage({ vi: "{{Me}} chưa được dặn điều nào trả lời câu này. Ban quản lý thêm được bằng “ghi nhớ: <nội dung>”.", en: "I have no note that answers this. The management can add one with “remember: <what>”." });
+      return { ...biMessage({ vi: "Chuyện này chưa ai dặn {{me}} ạ.", en: "Nobody has told me about this." }), data: { noteFound: false } };
     }
     return biMessage(ctx.templates.both("answer", { id: note.id, text: note.text, scope: scopeText(note.scope), audience: audienceText(note.audience) }));
   },
-});
+}));
 
 // --- knowledge.keep (offered after a relayed answer) -------------------------------------------------------------------------------
 

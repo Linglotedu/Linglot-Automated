@@ -64,7 +64,7 @@ export function periodOf(now: Date, o: { month?: number; year?: number; which?: 
     ({ y, m } = prevOf(p.y, p.m));
   }
   if (y * 12 + m > p.y * 12 + p.m) {
-    return { ok: false, reason: { vi: `Tháng ${m}/${y} chưa tới nên chưa có báo cáo. {{You}} chọn tháng này hoặc một tháng đã qua giúp {{me}} nhé.`, en: `${m}/${y} has not come yet, so there is no report. Please pick this month or an earlier one.` } };
+    return { ok: false, reason: { vi: `Tháng ${m}/${y} chưa tới nên chưa có báo cáo ạ. {{You}} cần tháng nào ạ?`, en: `${m}/${y} has not come yet, so there is no report. Which month do you need?` } };
   }
   const partial = y === p.y && m === p.m;
   const n = nextOf(y, m);

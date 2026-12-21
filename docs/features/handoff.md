@@ -135,3 +135,7 @@ có thể khác cho từng lớp):
 - `contextMessages` (10): số tin trước đó gửi kèm cho thầy cô (chỉ những tin kho tin được lưu).
 
 Câu chờ có được nói hay không theo `qa.holdingLine` của lõi; giờ im lặng theo `outbox.quietStart`, `outbox.quietEnd`.
+
+## Nhân viên báo một bạn nghỉ
+
+"Bạn An lớp chị ốm nghỉ tối nay" (`student.absent`, giáo viên, trợ giảng của lớp và ban quản lý): Vinh ghi ngay là nghỉ có phép cho buổi hôm đó; bạn ốm thì thôi nhắc bài đến khi có người báo đi học lại. Không gửi gì cho gia đình.

@@ -9,7 +9,7 @@ An 80"). Ảnh không đọc chắc được thì Vinh không đoán: bảng k�
 ## Ai dùng
 
 - Học viên và phụ huynh: gửi ảnh kết quả như hằng ngày (tính năng "Nhận bài nộp" thả 👍). Vinh không nhắn gì thêm.
-- GV, TA của lớp và BQL: gõ điểm của nhiều bạn một lần; Vinh đọc lại họ tên đầy đủ qua tin nhắn riêng, ghi sau "ok".
+- GV, TA của lớp và BQL: gõ điểm của nhiều bạn một lần; Vinh ghi ngay rồi nói lại họ tên đầy đủ kèm điểm.
 - Tính năng thống kê thứ 2 (sau này) đọc các điểm này, đề xuất vở ghi và danh sách ảnh chưa đọc được.
 
 ## Khi nào chạy
@@ -34,16 +34,16 @@ An 80"). Ảnh không đọc chắc được thì Vinh không đoán: bảng k�
 
 | Việc | Ví dụ | Ai | Ghi chú |
 |---|---|---|---|
-| Ghi điểm (`scores.enter`) | "Shadowing B2.2: Minh 95, An 80"; "K12 B1.7 tuần trước: Hà 18/20, Lan 15/20"; "Workbook B2.2: An 8, Hà 9,5" / "Shadowing B2.2: Minh 95, An 80" | GV, TA của lớp; BQL | Gõ ở nhóm điều hành hoặc nhóm nhân viên. Gõ đúng mẫu "<loại> <lớp>: tên điểm, tên điểm" thì chạy ngay; nói tự nhiên thì Vinh đọc lại câu, chờ "đúng" trước. |
+| Ghi điểm (`scores.enter`) | "Shadowing B2.2: Minh 95, An 80"; "K12 B1.7 tuần trước: Hà 18/20, Lan 15/20"; "Workbook B2.2: An 8, Hà 9,5" / "Shadowing B2.2: Minh 95, An 80" | GV, TA của lớp; BQL | Gõ ở nhóm điều hành hoặc nhóm nhân viên. Gõ đúng mẫu "<loại> <lớp>: tên điểm, tên điểm" hay nói tự nhiên thì Vinh đều ghi ngay. Chỉ ghi con số người đó đã viết. |
 
 - Loại: Workbook và bài viết, tóm tắt (điểm trên 10), K12 (số câu đúng/số câu giao, ví dụ 18/20), Shadowing (điểm trên 100). Vinh
   không đổi thang điểm: "18" cho K12 hay "11" cho Workbook thì Vinh hỏi lại.
 - Tên: họ tên đầy đủ, hoặc tên gọi mà chỉ một bạn trong lớp có ("An"). Hai bạn cùng tên ("Minh": Lê Văn Minh, Trần Minh)
-  hoặc không có trong danh sách thì Vinh hỏi lại và **không ghi gì cả danh sách**.
-- Khi mọi tên đều rõ, Vinh gửi bản đọc lại qua tin nhắn riêng cho chính người gõ (mã #A), ví dụ "Ghi điểm Shadowing lớp
-  B2.2 (tuần 21/12–27/12): Lê Văn Minh 95, Lê An 80?"; trả lời "ok" thì ghi. Gửi lại dòng của một bạn để sửa (ghi đè).
+  hoặc không có trong danh sách thì Vinh chỉ hỏi chỗ chưa rõ, giữ lời đã nói, và chưa ghi phần nào của danh sách đó.
+- Khi mọi tên đều rõ, Vinh ghi và nói lại, ví dụ "Đã ghi: điểm Shadowing lớp B2.2 (tuần 21/12–27/12): Lê Văn Minh 95, Lê An 80".
+  Sai điểm nào thì nói lại điểm của bạn đó (ghi đè).
 - Tuần: "tuần này" hoặc "tuần trước" nếu người gõ nói rõ. Không nói thì Vinh lấy tuần có bài loại đó: tuần này nếu tuần
-  này đã có bài, chưa có thì tuần trước (gõ điểm sáng thứ 2 cho tuần vừa xong). Bản đọc lại luôn ghi rõ tuần.
+  này đã có bài, chưa có thì tuần trước (gõ điểm sáng thứ 2 cho tuần vừa xong). Câu trả lời luôn ghi rõ tuần.
 - Cách gõ Vinh không tách được (không có dấu phẩy, viết bằng chữ) thì AI nhanh thử đọc; tên và số AI trả lại phải có
   trong câu đã gõ, nếu không Vinh nhờ gõ lại.
 
@@ -61,14 +61,14 @@ Không có mẫu gửi gia đình: tính năng không nhắn gì vào nhóm lớ
 
 ## Duyệt
 
-Ghi điểm do người gõ: người gõ tự trả lời "ok" bản đọc lại trong tin nhắn riêng (mọi chế độ, cả "cần duyệt"). Đọc ảnh và
+Ghi điểm do người gõ: ghi ngay, không hỏi lại (mọi chế độ, cả "cần duyệt"). Đọc ảnh và
 đề xuất vở ghi không cần duyệt: thống kê thứ 2 là nơi GV duyệt mọi điểm trước khi đăng.
 
 ## Chế độ
 
 - **Nháp** (mặc định): vẫn đọc ảnh và ghi điểm đọc được, đề xuất vở ghi (dữ liệu nội bộ, không gửi đi đâu); "Ghi điểm"
-  chỉ trả lời bản đọc lại với "(Chế độ thử: chưa ghi gì.)", không mở duyệt, không ghi.
-- **Cần duyệt**, **Tự động**: như trên, và "Ghi điểm" gửi bản đọc lại, ghi sau "ok".
+  chỉ trả lời bản đọc lại với "(Chế độ thử)", không mở duyệt, không ghi.
+- **Cần duyệt**, **Tự động**: như trên, và "Ghi điểm" ghi ngay.
 - **Tắt**: không đọc ảnh, không đề xuất, không nhận lệnh.
 
 ## Có thể sai ở đâu

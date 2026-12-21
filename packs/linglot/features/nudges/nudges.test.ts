@@ -271,7 +271,9 @@ describe("nudges: pieces", () => {
     expect(lastDayOf("3/1", "2026-12-23")).toBe("2027-01-03");
     expect(lastDayOf("2027-01-05", "2026-12-23")).toBe("2027-01-05");
     expect(lastDayOf("31/02", "2026-12-23")).toBeUndefined();
-    expect(lastDayOf("mai", "2026-12-23")).toBeUndefined();
+    expect(lastDayOf("mai", "2026-12-23")).toBe("2026-12-24");
+    expect(lastDayOf("hết tuần này", "2026-12-23")).toBe("2026-12-27");
+    expect(lastDayOf("lúc nào đó", "2026-12-23")).toBeUndefined();
   });
 
   it("migrations are additive and use the feature's own tables", () => {

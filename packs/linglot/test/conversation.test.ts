@@ -305,19 +305,19 @@ describe("commands that change something", () => {
 
   it("never run on someone else's yes, on an “ok” after other talk, or after another message of the same person", async () => {
     const t = await start();
-    t.ai.reply(hears(/tam dung/), () => ({ reply: "Em dừng gửi hết tin đi nhé cô?", tools: [{ action: "control.stopSending", args: {} }] })).reply(() => true, silent);
-    const stopped = (): boolean => textsTo(t, CONTROL).some((x) => x.startsWith("Đã dừng gửi"));
-    await t.say(CONTROL, BQL, "Vinh tạm dừng hết đi");
+    t.ai.reply(hears(/bo het tin/), () => ({ reply: "Em hủy hết mấy tin đang giữ nhé cô?", tools: [{ action: "control.cancelHeld", args: {} }] })).reply(() => true, silent);
+    const stopped = (): boolean => textsTo(t, CONTROL).some((x) => x.startsWith("Không có tin nào đang được giữ"));
+    await t.say(CONTROL, BQL, "Vinh bỏ hết tin đang giữ đi");
     await t.say(CONTROL, BQL2, "ừ");
     await t.say(CONTROL, BQL, "ok");
     await t.flush();
     expect(stopped()).toBe(false);
-    await t.say(CONTROL, BQL, "Vinh tạm dừng hết đi");
+    await t.say(CONTROL, BQL, "Vinh bỏ hết tin đang giữ đi");
     await t.say(CONTROL, BQL, "mà khoan để cô hỏi đã");
     await t.say(CONTROL, BQL, "đúng");
     await t.flush();
     expect(stopped()).toBe(false);
-    await t.say(CONTROL, BQL, "Vinh tạm dừng hết đi");
+    await t.say(CONTROL, BQL, "Vinh bỏ hết tin đang giữ đi");
     await t.say(CONTROL, BQL, "đúng rồi em");
     await t.flush();
     expect(stopped()).toBe(true);

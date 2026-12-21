@@ -103,7 +103,7 @@ describe("dates in a note", () => {
 });
 
 describe("knowledge.list and knowledge.forget", () => {
-  it("shows a GV only the notes of their classes; forgetting is read back and then the note is never used", async () => {
+  it("shows a GV only the notes of their classes; told to forget one, he drops it at once and never uses it", async () => {
     const t = await start();
     await dm(t, BQL, "ghi nhớ: lớp B2.2 học bù thứ 6 ngày 25/12 lúc 20h");
     expect(notesOf(t)).toMatchObject([{ class_id: CLASS, audience: "family", expires_at: null }]);
@@ -111,15 +111,13 @@ describe("knowledge.list and knowledge.forget", () => {
     await dm(t, GV, "Vinh đang ghi nhớ những gì?");
     expect(textsTo(t, GV).join("\n")).toContain("Số 1 (lớp B2.2;");
     await dm(t, GV_OTHER, "Vinh đang ghi nhớ những gì?");
-    expect(textsTo(t, GV_OTHER).at(-1)).toContain("chưa ghi nhớ điều nào");
+    expect(textsTo(t, GV_OTHER).at(-1)).toContain("Chưa ai dặn");
 
     await dm(t, BQL, "bỏ ghi nhớ số 1");
-    expect(textsTo(t, BQL).join("\n")).toContain("bỏ ghi nhớ số 1: “lớp B2.2 học bù thứ 6 ngày 25/12 lúc 20h”");
-    expect(notesOf(t)[0]?.forgotten_at).toBeNull();
-    await dm(t, BQL, "ok");
+    expect(textsTo(t, BQL).join("\n")).toContain("đã bỏ ghi nhớ số 1: “lớp B2.2 học bù thứ 6 ngày 25/12 lúc 20h”");
     expect(notesOf(t)[0]?.forgotten_at).not.toBeNull();
     await dm(t, GV, "Vinh đang ghi nhớ những gì?");
-    expect(textsTo(t, GV).at(-1)).toContain("chưa ghi nhớ điều nào");
+    expect(textsTo(t, GV).at(-1)).toContain("Chưa ai dặn");
   }, 120_000);
 });
 
@@ -130,6 +128,9 @@ describe("knowledge-notes: reading the words", () => {
     await dm(t, BQL, "ghi nhớ: họp phụ huynh ngày 1/12/2026");
     await dm(t, BQL, "ghi nhớ: lớp IE8 có 28 buổi");
     expect(notesOf(t).map((n) => [n.class_id, n.expires_at])).toEqual([[null, null], [null, null], ["IE8", null]]);
+    await dm(t, BQL, "ghi nhớ: nhận đăng ký đến 1/12/2026");
+    expect(textsTo(t, BQL).at(-1)).toContain("đã qua");
+    expect(notesOf(t)).toHaveLength(3);
 
     const now = vnDate(2026, 12, 20, 10, 0);
     expect(endOf("Khối B2 nghỉ Tết từ 25/1 đến 5/2", now)).toEqual({ at: vnDate(2027, 2, 6, 0, 0), past: false });

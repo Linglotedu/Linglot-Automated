@@ -1,3 +1,3 @@
 {{Me}} đang ghi nhớ {{count}} điều:
 {{#each lines}}{{this}}
-{{/each}}Bỏ một điều thì nhắn “bỏ ghi nhớ số <số>”; thêm thì nhắn “ghi nhớ: <nội dung>”.
+{{/each}}Cần thêm hay bỏ điều nào thì {{you}} bảo {{me}} nhé.

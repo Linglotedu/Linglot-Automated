@@ -398,15 +398,15 @@ describe("submissions: the staff tools", () => {
     expect(out.status).toBe("done");
     expect(subs(t).forWeek(CLASS, WEEK)).toMatchObject([{ studentId: an, assignmentId: k12, classifiedBy: "person" }]);
     const nobody = await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student: "Bình", kind: "k12" }, requester: asGv, reason: "test" });
-    expect(nobody.result?.messageVi).toContain("không thấy bạn nào tên “Bình”");
+    expect(nobody.result?.messageVi).toContain("chưa có bạn nào tên “Bình”");
   });
 
   it("asks which assignment when a mark names no kind and the week has several, recording nothing", async () => {
     const { t } = await start();
     const out = await t.bot.services.commands.run({ action: "submission.mark", args: { classId: CLASS, student: "Lê An" }, requester: asGv, reason: "test" });
     expect(out.status).toBe("done");
-    expect(out.result?.messageVi).toContain("có nhiều bài");
-    expect(out.result?.messageVi).toContain("chưa ghi gì");
+    expect(out.result?.messageVi).toContain("Lê An nộp bài nào rồi ạ?");
+    expect(out.result?.data).toMatchObject({ ok: false, need: "bài nào" });
     expect(subs(t).forWeek(CLASS, WEEK)).toEqual([]);
   });
 
@@ -452,7 +452,8 @@ describe("submissions: the staff tools", () => {
     expect(parseUntil("27/12", "2026-12-22")).toBe("2026-12-27");
     expect(parseUntil("5/1", "2026-12-22")).toBe("2027-01-05");
     expect(parseUntil("31/2", "2026-12-22")).toBeUndefined();
-    expect(parseUntil("tuần sau", "2026-12-22")).toBeUndefined();
+    expect(parseUntil("tuần sau", "2026-12-22")).toBe("2027-01-03");
+    expect(parseUntil("lúc nào cũng được", "2026-12-22")).toBeUndefined();
   });
 });
 

@@ -21,27 +21,25 @@ const LEVEL_RE = [
   /\b(a2|b1|b2|c1|ielts)\s+(?:classes|class|level)\b/gu,
 ];
 
-export type ScopeRead = { ok: true; scope: NoteScope } | { ok: false; reply: Bi };
-
 /**
  * Where a note holds, from its words and the class or level the model named (taken from the same words): one class, one
- * level, or every class. Nothing is refused: about several classes
- * or levels it holds everywhere (its words say which), and a class nobody set up yet is kept under its code.
+ * level, or every class. Nothing is refused: about several classes or levels it holds everywhere (its words say which), and a
+ * class nobody set up yet is kept under its code.
  */
-export function scopeOf(ctx: Ctx, text: string, given: { classId?: string | undefined; level?: string | undefined }): ScopeRead {
+export function scopeOf(text: string, given: { classId?: string | undefined; level?: string | undefined }): NoteScope {
   const t = foldVi(text);
   const classes = new Set([...t.matchAll(CLASS_RE)].map((m) => (m[1] as string).replace(/\s+/gu, "").toUpperCase()));
   if (given.classId !== undefined) classes.add(given.classId.toUpperCase());
   // About several classes: it holds everywhere, its words say which.
-  if (classes.size > 1) return { ok: true, scope: {} };
+  if (classes.size > 1) return {};
   const classId = [...classes][0];
   // A class nobody has set up yet is named all the same: what is said about it is kept under its code.
-  if (classId !== undefined) return { ok: true, scope: { classId } };
+  if (classId !== undefined) return { classId };
   const levels = new Set(LEVEL_RE.flatMap((re) => [...t.matchAll(re)].map((m) => (m[1] as string).toUpperCase())));
   if (given.level !== undefined) levels.add(given.level.toUpperCase());
-  if (levels.size > 1) return { ok: true, scope: {} };
+  if (levels.size > 1) return {};
   const level = [...levels][0];
-  return { ok: true, scope: level !== undefined ? { level } : {} };
+  return level !== undefined ? { level } : {};
 }
 
 // --- the end date ------------------------------------------------------------------------------------------------------------
