@@ -163,7 +163,7 @@ describe("answer-keys: adding a key", () => {
     // B2.3 (thầy Nam's class) is on the same book: the same key grades it.
     expect(books(t).of("B2.3")).toBe(BOOK);
     expect(keys(t).forPage(books(t).of("B2.3") as string, 24)?.items).toHaveLength(5);
-    expect(t.ai.calls.map((c) => [c.method, c.tier])).toEqual([["extract", "vision"]]);
+    expect(t.ai.calls.filter((c) => isKeyRead(c.input))).toHaveLength(1); // the photo is read once
   });
 
   it("an edit before “ok” changes only that item, and the “ok” stores the edited list", async () => {
@@ -185,7 +185,7 @@ describe("answer-keys: adding a key", () => {
     ]);
   });
 
-  it("takes a typed key, with no photo and no AI", async () => {
+  it("takes a typed key, with no photo, also when the AI is out", async () => {
     const t = await start();
     await t.say(GV, GV, "đáp án trang 30 bài 2: 1 went, 2 saw/seen", dm);
     await t.flush();
@@ -193,7 +193,6 @@ describe("answer-keys: adding a key", () => {
     await t.say(GV, GV, "ok", dm);
     await t.flush();
     expect(keys(t).forPage(BOOK, 30)?.items).toEqual([{ exercise: "2", item: "1", answers: ["went"] }, { exercise: "2", item: "2", answers: ["saw", "seen"] }]);
-    expect(t.ai.calls).toEqual([]);
   });
 
   it("never creates a key from a student's photo in a private group", async () => {
@@ -423,7 +422,7 @@ describe("answer-keys: photos and files", () => {
       { unreadable: true, exercises: [] },
       { page: 7, unit: "2", exercises: [{ exercise: "1", items: [{ item: "1", answers: ["I like it."], open: true }] }] },
     ];
-    sheets.forEach((s, i) => t.ai.reply((input) => isKeyRead(input) && t.ai.calls.length === i + 1, s));
+    sheets.forEach((s, i) => t.ai.reply((input) => isKeyRead(input) && t.ai.calls.filter((c) => isKeyRead(c.input)).length === i + 1, s));
     sheets.forEach((_, i) => t.channel.addMedia(`k${i + 1}`, sheet(i + 1), "image/jpeg"));
     await t.say("bql-1", "bql-1", "đáp án cả sách B2", { ...dm, msgId: "b1", attachments: sheets.map((_, i) => photo(i + 1)) });
     await t.flush();

@@ -82,6 +82,8 @@ export type TurnInput = {
   note?: string;
   /** `agreed`: the person asked for exactly this, in words that leave nothing open. */
   run: (action: string, args: unknown, agreed?: boolean) => Promise<CommandOutcome>;
+  /** Another part of the system takes this message and answers it; the lines it has already sent. */
+  taken?: string[];
   /** The typed command this message also is, as a rule reads it: a hint, never the answer. */
   typed?: { action: string; args: Record<string, unknown> };
   /** Persona words ({{me}}, {{you}}) of a tool's text, filled in for the reader. */
@@ -158,6 +160,7 @@ export function situationOf(i: TurnInput, now: Date, results: readonly Result[],
     ...(i.standingNotes?.length ? [`ĐIỀU NGƯỜI TA DẶN EM NHỚ:\n${i.standingNotes.map((x) => `- ${x}`).join("\n")}`] : []),
     `ĐOẠN CHAT TRƯỚC ĐÓ:\n${history.length > 0 ? history.join("\n") : "(chưa có gì)"}`,
     ...(i.quoted !== undefined ? [`ĐANG TRẢ LỜI (QUOTE) TIN NÀY ${cut(i.quoted, 1700)}`] : []),
+    ...(i.taken !== undefined ? [`VIỆC NÀY ĐÃ CÓ PHẦN KHÁC CỦA HỆ THỐNG LO${i.taken.length > 0 ? `, vừa nhắn: ${cut(i.taken.join(" / "), 800)}` : ", sẽ tự trả lời ở đây sau ít phút"}. Đừng làm lại hay nói lại. Chỉ trả lời nếu tin mới còn ý khác chưa ai trả lời; không thì {"silent": true}.`] : []),
     ...(typedLine(i) !== undefined ? [typedLine(i) as string] : []),
     `${NEW_MESSAGE}:\n${[i.text, i.attached ?? ""].filter((x) => x !== "").join(" ")}`,
     ...(i.images.length > 0 ? [`(Kèm ${i.images.length} ảnh để em xem.)`] : []),

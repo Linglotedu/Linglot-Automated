@@ -297,6 +297,14 @@ export class Outbox {
     return row?.feature === "core-admin" && ((JSON.parse(row.message_json) as { text?: string }).text ?? "").trimEnd().endsWith("?");
   }
 
+  /** What features have already queued for this thread in answer to the message being processed. */
+  saidFor(correlationId: string, threadId: string): string[] {
+    const rows = this.db
+      .prepare("SELECT message_json FROM outbox WHERE correlation_id = ? AND thread_id = ? AND purpose = 'message' AND state <> 'draft' AND feature <> 'core-pipeline' ORDER BY seq")
+      .all(correlationId, threadId) as { message_json: string }[];
+    return rows.map((r) => (JSON.parse(r.message_json) as { text?: string }).text ?? "").filter((t) => t !== "");
+  }
+
   /** Is this the last thing he said in the thread? */
   isLastSaid(threadId: string, msgId: string): boolean {
     const row = this.db.prepare("SELECT sent_msg_id FROM outbox WHERE thread_id = ? AND state = 'sent' AND purpose = 'message' ORDER BY sent_at DESC, seq DESC LIMIT 1").get(threadId) as { sent_msg_id: string | null } | undefined;

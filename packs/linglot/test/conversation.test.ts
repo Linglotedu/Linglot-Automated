@@ -336,6 +336,16 @@ describe("commands that change something", () => {
 });
 
 describe("the control group", () => {
+  it("gets one answer to one message: what a feature takes he leaves, and called by name he knows it is taken", async () => {
+    const t = await start();
+    t.ai.reply(() => true, silent);
+    await t.say(CONTROL, BQL, "K12 B1.1\nHọ tên;Kết quả\nPhạm Minh Khôi;18/20\nLê Thảo Vy;20/20");
+    await t.flush();
+    expect(t.ai.calls).toEqual([]);
+    await t.say(CONTROL, BQL, "Vinh ơi K12 B1.1 đây\nHọ tên;Kết quả\nPhạm Minh Khôi;18/20\nLê Thảo Vy;20/20");
+    expect(t.ai.calls.at(-1)!.input.text).toContain("ĐÃ CÓ PHẦN KHÁC CỦA HỆ THỐNG LO");
+  });
+
   it("is read whole: an instruction nobody addressed to him reaches him, small talk may stay silent, other groups wait for his name", async () => {
     const t = await start();
     t.ai.reply(hears(/nghi tet/), says("Dạ em nhận rồi cô, tuần sau các lớp nghỉ thứ 5."));

@@ -24,7 +24,8 @@ import { loadTemplates, renderTemplate } from "../features/templates.js";
 import { langOf, pickText, type Bi } from "../i18n/lang.js";
 import { fillPersona, personaOf, type PersonaSettings, type ToneAudience } from "../i18n/persona.js";
 import type { MediaPort } from "../media/store.js";
-import { newCorrelationId, withCorrelation } from "../log/correlation.js";
+import { currentCorrelationId, newCorrelationId, withCorrelation } from "../log/correlation.js";
+import { wasTaken } from "./taken.js";
 import type { Logger } from "../log/logger.js";
 import type { EnqueueOptions, EnqueueResult } from "../outbox/outbox.js";
 import type { OutboxSettings } from "../outbox/settings.js";
@@ -60,6 +61,8 @@ export type PipelineDeps = {
     pageQuestionOpen?(threadId: string, since: Date): boolean;
     /** Is this the last thing he said in the thread? */
     isLastSaid?(threadId: string, msgId: string): boolean;
+    /** What features already queued for the thread in answer to the message with this correlation id. */
+    saidFor?(correlationId: string, threadId: string): string[];
   };
   settings: Pick<SettingsRegistry, "effective">;
   /** The bot's own Zalo id (the channel's account). */
@@ -172,6 +175,8 @@ type Target = { id: string; kind: "user" | "group" };
 
 /** Everything the steps after the address check need about one message. */
 type Asked = {
+  /** A feature answers this message itself; what it already said. */
+  taken?: string[];
   /** What he had offered this person was not agreed to by this message, so it is gone. */
   dropped?: boolean;
   /** The typed rule this sentence also fits, run only when the AI gives no answer. */
@@ -306,7 +311,10 @@ export class Pipeline {
     // that it was passed on, and handles nothing else in the message (vinh-conduct).
     const topic = isFamilyPlace(cls) && !senderIsStaff ? this.conduct(e, group) : undefined;
     if (topic !== undefined) return () => this.holdingLine(e, cls, group, topic);
-    return () => this.respond(e, cls, senderIsStaff, pinned);
+    const id = currentCorrelationId();
+    const said = id === undefined ? [] : (this.d.outbox.saidFor?.(id, e.threadId) ?? []);
+    const taken = wasTaken() || said.length > 0 ? { said } : undefined;
+    return () => this.respond(e, cls, senderIsStaff, pinned, taken);
   }
 
   /**
@@ -352,7 +360,7 @@ export class Pipeline {
     if (mayAnswerIn(cls, e.threadId, this.d.settings.effective<PipelineSettings>("pipeline"), this.d.directory)) this.memory.hear(e);
   }
 
-  private async respond(e: IncomingEvent, cls: ThreadClass, senderIsStaff: boolean, pinned: Pinned): Promise<void> {
+  private async respond(e: IncomingEvent, cls: ThreadClass, senderIsStaff: boolean, pinned: Pinned, taken?: { said: string[] }): Promise<void> {
     const meId = this.d.meId();
     const settings = this.d.settings.effective<PipelineSettings>("pipeline");
     if (!meId) return;
@@ -447,9 +455,11 @@ export class Pipeline {
       }
       // The control group is where the management works with him: whatever a colleague with a role writes there he reads, called
       // or not, and he stays silent when it is not for him. Elsewhere he waits to be called.
-      const works = colleague && cls === "control" && rank !== "unknown" && hasContent(e.text ?? "", me.names) && (e.text ?? "").trim().split(/\s+/u).length >= 3;
+      const works = colleague && cls === "control" && senderIsStaff && e.attachments.length === 0 && hasContent(e.text ?? "", me.names) && (e.text ?? "").trim().split(/\s+/u).length >= 3;
       const said = mode ?? (asked.rule !== undefined || works ? "followup" : undefined);
-      if (said !== undefined) await this.converse({ ...asked, mode: said, ...(mode === undefined && asked.rule !== undefined ? { called: true } : {}), dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
+      // One message, one answer: what a feature took is answered; called by name he may add what is still open.
+      if (taken !== undefined && mode !== "direct" && mode !== "named") return;
+      if (said !== undefined) await this.converse({ ...asked, ...(taken !== undefined ? { taken: taken.said } : {}), mode: said, ...(mode === undefined && asked.rule !== undefined ? { called: true } : {}), dropped: offered !== undefined && offered.until > now && !this.pending.has(key) }, (talking && last?.asked === true) || waiting);
     } finally {
       stopTyping?.();
     }
@@ -657,7 +667,7 @@ export class Pipeline {
     // He must answer who speaks to him. After his answer others may have joined in: then the next message may be for them.
     const lastMine = history.findLastIndex((l) => l.mine);
     const othersSince = lastMine >= 0 && history.slice(lastMine + 1).some((l) => l.senderId !== e.senderId);
-    const mustAnswer = mode === "direct" || (mode === "followup" && o.called && !family && !othersSince);
+    const mustAnswer = o.taken === undefined && (mode === "direct" || (mode === "followup" && o.called && !family && !othersSince));
     const tools: Tool[] = o.allowed.flatMap((summary) => {
       // What is made for outsiders is theirs only; anything else left out of the help is no tool either.
       // A family's tools take the child from the family's group, so they are no use to staff, who have their own forms.
@@ -678,6 +688,7 @@ export class Pipeline {
       nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && o.facts.ownClass === true,
+      ...(o.taken !== undefined ? { taken: o.taken } : {}),
       ...(o.rule !== undefined ? { typed: { action: o.rule.action, args: o.rule.args as Record<string, unknown> } } : {}),
       run: async (action, args, agreed) => {
         const t = tools.find((x) => x.info.id === action);

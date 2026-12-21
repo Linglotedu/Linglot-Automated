@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
-import { biText, foldVi, isoWeekVn, MediaError, vnDate, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode } from "@linglot/core";
+import { biText, foldVi, isoWeekVn, MediaError, vnDate, vnParts, type AttachmentRef, type Bi, type FeatureCtx, type IncomingEvent, type Mode, takeMessage } from "@linglot/core";
 import { addDays } from "../../src/domain/calendar.js";
 import { parseHandIn, readK12Cell, readTable, readWebCell, splitTable, timeVerdict, weekCutoff, type ImportRow, type ImportSource, type WebKind } from "../../src/domain/imports.js";
 import type { Score } from "../../src/domain/scores.js";
@@ -183,18 +183,20 @@ export function onMessage(ctx: Ctx, e: IncomingEvent): void {
   if (items.length === 0 && !tableLike(text)) {
     const s = text.length <= 60 ? sourceIn(text) : undefined;
     if (s === undefined) return;
-    ctx.db
+    const waiting = ctx.db
       .prepare(
         `UPDATE f_results_import_inbox SET hint_source = ?, state = 'open' WHERE msg_id = (SELECT msg_id FROM f_results_import_inbox
            WHERE sender_id = ? AND thread_id = ? AND state = 'waiting' AND at >= ? ORDER BY at DESC LIMIT 1)`,
       )
       .run(s, e.senderId, e.threadId, new Date(ctx.clock.now().getTime() - WAIT_MS).toISOString());
+    if (waiting.changes > 0) takeMessage();
     return;
   }
   const set = settingsOf(ctx);
   ctx.db
     .prepare("INSERT OR IGNORE INTO f_results_import_inbox (msg_id, thread_id, sender_id, text, attachments_json, at, state) VALUES (?, ?, ?, ?, ?, ?, 'open')")
     .run(e.msgId, e.threadId, e.senderId, text.slice(0, set.maxPasteChars + 2000), JSON.stringify(items), ctx.clock.now().toISOString());
+  if (items.length > 0 ? sourceIn(text) !== undefined : true) takeMessage();
 }
 
 // --- reading ---------------------------------------------------------------------------------------------------------------------

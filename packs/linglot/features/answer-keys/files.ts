@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { biText, foldVi, MediaError, type AttachmentRef, type Bi, type IncomingEvent } from "@linglot/core";
+import { biText, foldVi, MediaError, type AttachmentRef, type Bi, type IncomingEvent, takeMessage } from "@linglot/core";
 import { normalizeLabel, type KeyItem } from "../../src/domain/scoring.js";
 import { workSetIn } from "../../src/grading/work-set.js";
 import { isPage, pagesOf } from "../../src/media/pages.js";
@@ -97,8 +97,10 @@ export function onTeacherMedia(ctx: Ctx, e: IncomingEvent): void {
   if (!open) {
     const bookAsked = ctx.pack.books.of(g.classId) === undefined && ctx.db.prepare("SELECT 1 FROM f_answer_keys_book_asks WHERE class_id = ? AND asked_at IS NOT NULL").get(g.classId) !== undefined;
     if (!named && !bookAsked && askedPages(ctx, g.classId, { open: true }).length === 0) return;
+    takeMessage();
     return insert(ctx, { by: e.senderId, threadId: e.threadId, classId: g.classId, asked: named, pages, media: [{ msgId: e.msgId, attachments: media }], at: e.at });
   }
+  takeMessage();
   const plus = (json: string, more: unknown[]): string => JSON.stringify([...(JSON.parse(json) as unknown[]), ...more]);
   ctx.db
     .prepare("UPDATE f_answer_keys_files SET msg_ids_json = ?, attachments_json = ?, pages_json = ?, asked = MAX(asked, ?), last_at = ? WHERE id = ?")
