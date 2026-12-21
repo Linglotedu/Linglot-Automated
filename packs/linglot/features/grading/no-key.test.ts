@@ -19,6 +19,9 @@ afterEach(async () => {
 });
 
 const isSolve = (i: AiInput): boolean => (i.system ?? "").includes("solve the exercises on");
+/** The closer look at answers about to be marked wrong; here it finds each of them wrong indeed. */
+const isCheck = (i: AiInput): boolean => (i.system ?? "").includes("answers about to be marked wrong");
+const stillWrong = (i: AiInput): unknown => ({ items: [...(i.system ?? "").matchAll(/item (\S+): đọc được \/ read “([^”]*)”; tưởng đúng là \/ thought right “([^”]*)”/gu)].map((m) => ({ item: m[1], student: m[2], right: m[3], verdict: "wrong" })) });
 const isHereRead = (i: AiInput): boolean => (i.system ?? "").includes("homework a colleague sent");
 const countOf = (m: Marking, match: (i: AiInput) => boolean): number => m.t.ai.calls.filter((c) => match(c.input)).length;
 const latest = (m: Marking) => m.ctx.pack.gradings.ofStudent(CLASS, m.minh)[0];
@@ -167,7 +170,7 @@ describe("a piece a colleague shows him in a chat", () => {
   };
   async function start(answers: string[], mode: "shadow" | "auto" = "shadow"): Promise<Marking> {
     w = await markingBot({ mode, noKey: true, modes: { "control-room": "auto" } });
-    w.t.ai.reply(isSolve, solved).reply(isHereRead, read(answers));
+    w.t.ai.reply(isCheck, stillWrong).reply(isSolve, solved).reply(isHereRead, read(answers));
     return w;
   }
 
@@ -199,7 +202,7 @@ describe("a piece a colleague shows him in a chat", () => {
     w = m;
     const ex = (exercise: string, answers: string[], x: number) => ({ exercise, items: answers.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { x, y: 0.2 + 0.1 * i, w: 0.1, h: 0.03 } })) });
     const key = (exercise: string, answers: string[], lacks?: string) => ({ exercise, items: answers.map((a, i) => ({ item: String(i + 1), answers: lacks ? [] : [a], sure: !lacks, ...(lacks ? { lacks } : {}) })) });
-    m.t.ai.reply(isSolve, { pages: [{ image: 1, exercises: [key("1", ["post box", "bus stop"]), key("1", ["yes", "no"]), key("3", ["", ""], "recording")] }] })
+    m.t.ai.reply(isCheck, stillWrong).reply(isSolve, { pages: [{ image: 1, exercises: [key("1", ["post box", "bus stop"]), key("1", ["yes", "no"]), key("3", ["", ""], "recording")] }] })
       .reply(isHereRead, { pages: [{ image: 1, exercises: [ex("1", ["post box", "bus stop"], 0.1), ex("1", ["yes", "yes"], 0.6), ex("3", ["Game", "Avatar"], 0.3)] }] })
       .reply(hears(/cham bai nay/), calls("grading.here"));
     m.t.channel.addMedia("hai-muc", samplePdf(1), "application/pdf");
@@ -222,6 +225,22 @@ describe("a piece a colleague shows him in a chat", () => {
     await m.t.flush();
     expect(sentTo(m.t, STAFF_GROUP).at(-1)?.text).toContain("thầy cô chấm trên web");
     expect(countOf(m, isSolve)).toBe(0);
+  }, 60_000);
+
+  it("looks closely before he marks an answer wrong: a slip of his own never reaches the student", async () => {
+    const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
+    w = m;
+    const row = (answers: string[]) => answers.map((answer, i) => ({ item: String(i + 1), answer, confidence: 0.95, box: { x: 0.3, y: 0.2 + i * 0.1, w: 0.1, h: 0.03 } }));
+    m.t.ai.reply(isCheck, { items: [{ item: "1", student: "some", right: "some", verdict: "right" }, { item: "2", student: "a few", right: "?", verdict: "unsure" }, { item: "3", student: "much", right: "many", verdict: "wrong" }] })
+      .reply(isSolve, { pages: [{ image: 1, exercises: [{ exercise: "5", items: ["a few", "a lot of", "many", "any"].map((x, i) => ({ item: String(i + 1), answers: [x], sure: true })) }] }] })
+      .reply(isHereRead, { pages: [{ image: 1, exercises: [{ exercise: "5", items: row(["some", "a few", "much", "any"]) }] }] })
+      .reply(hears(/cham bai nay/), calls("grading.here"));
+    m.t.channel.addMedia("truot", samplePdf(1), "application/pdf");
+    await m.t.say(STAFF_GROUP, GV, "", { attachments: [{ kind: "file", name: "truot.pdf", refId: "truot" }] });
+    await m.t.say(STAFF_GROUP, GV, "Vinh chấm bài này nhé");
+    await m.t.flush();
+    expect(sentTo(m.t, STAFF_GROUP).at(-1)?.text).toContain("đúng 2/3 câu. Câu sai: bài 5 câu 3 “much”, đúng là “many”.");
+    expect(countOf(m, isCheck)).toBe(1);
   }, 60_000);
 
   it("marks a page sent twice once", async () => {

@@ -213,6 +213,7 @@ export class Conversation {
 
   private async loop(i: TurnInput, used: string[], pictures: string[]): Promise<TurnOutcome> {
     const results: Result[] = [];
+    const ran = new Set<string>();
     const notes: string[] = i.note !== undefined ? [i.note] : [];
     let refused = false;
     let rephrased = false;
@@ -229,7 +230,7 @@ export class Conversation {
       const asked = (answer.tools ?? []).slice(0, TOOLS_PER_ROUND);
       if (asked.length > 0) {
         if (round >= TOOL_ROUNDS + (refused ? 1 : 0)) return this.plain(i, results, used);
-        const step = await this.use(i, asked, answer.reply ?? undefined, results, used);
+        const step = await this.use(i, asked, answer.reply ?? undefined, results, used, ran);
         for (const p of results.flatMap((r) => r.images ?? [])) if (!pictures.includes(p)) pictures.push(p);
         if (step?.kind === "confirm" && step.text === undefined && !rephrased && round < TOOL_ROUNDS - 1) {
           // He offered it without a sentence of his own: once more, so nobody is asked with the bare command.
@@ -326,7 +327,7 @@ export class Conversation {
    * Runs the read-only tools asked for. A command that changes something ends the turn with its read-back (only when
    * nothing else has to be looked up first). Undefined: go on with the results.
    */
-  private async use(i: TurnInput, asked: { action: string; args?: Record<string, unknown> | null | undefined }[], sentence: string | undefined, results: Result[], used: string[]): Promise<TurnOutcome | undefined> {
+  private async use(i: TurnInput, asked: { action: string; args?: Record<string, unknown> | null | undefined }[], sentence: string | undefined, results: Result[], used: string[], ran: Set<string>): Promise<TurnOutcome | undefined> {
     const tools = asked.map((a) => ({ a, tool: i.tools.find((t) => t.info.id === a.action) }));
     const reads = tools.some((x) => x.tool !== undefined && runsAtOnce(x.tool) && x.tool.where !== "redirect");
     for (const { a, tool } of tools) {
@@ -342,7 +343,14 @@ export class Conversation {
         results.push({ action: a.action, status: "chưa chạy", text: args });
         continue;
       }
+      // The same thing asked for twice in one turn is one thing: a page marked three times came back with three answers.
+      const once = JSON.stringify([a.action, Object.fromEntries(Object.entries(args).filter(([k]) => !NEVER_FROM_AI.has(k)))]);
+      if (!changes && ran.has(once)) {
+        results.push({ action: a.action, status: "đã làm", text: "Việc này em vừa làm ở trên rồi, không làm lại. Dùng kết quả đó, trả lời luôn." });
+        continue;
+      }
       if (!changes) {
+        ran.add(once);
         const o = await i.run(a.action, args);
         used.push(a.action);
         results.push({ action: a.action, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}), ...(o.result?.images?.length ? { images: o.result.images } : {}) });
@@ -410,7 +418,7 @@ export class Conversation {
     // A tool looked at the pages and says what is on them: they are not sent (and paid for) again.
     const i = results.some((r) => r.images !== undefined) ? { ...turn, images: [] } : turn;
     const input = { text: situationOf(i, this.d.clock.now(), results, notes), system: systemOf(i), ...(i.images.length > 0 ? { images: i.images } : {}) };
-    const opts = { tier: i.images.length > 0 || (i.audience === "staff" && (this.d.strong?.() ?? true)) ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT };
+    const opts = { tier: i.images.length > 0 || (i.audience === "staff" && (this.d.strong?.() ?? true)) ? ("vision" as const) : ("writer" as const), feature: CONVERSATION_FEATURE, prompt: CONVERSATION_PROMPT, ...(i.audience === "staff" ? { effort: "medium" as const } : {}), timeoutMs: 60_000 };
     const once = async (tier: "vision" | "writer"): Promise<TurnReply> => {
       let cancel: (() => void) | undefined;
       const ms = this.d.timeoutMs();

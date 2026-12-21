@@ -1,8 +1,8 @@
 /**
  * The red marks on a graded page (feature design §5.1 step 5), written the way a teacher writes with a red pen: an SVG overlay drawn
- * on the upright page and saved as PNG. A tick beside a right item; a wrong answer crossed out with the key written in the nearest
- * empty place (on the line itself when the student left it blank); "?" beside an unsure one; the score in a hand-drawn circle at the
- * top; the student's name at the top left, so that the teacher passes it on to the right group; the comment at the bottom: inside the
+ * on the upright page and saved as PNG. A tick beside a right item; a wrong answer crossed out with the key written beside it
+ * where the page is empty (on the line itself when the student left it blank; in the margin with its number in a crowded text), never over
+ * print or writing; "?" beside an unsure one; the score plain, in an empty place at the top; the student's name at the top left, so that the teacher passes it on to the right group; the comment at the bottom: inside the
  * page where no answer sits there, else on a white strip added below it. Everything is as large as the student's own writing. A wrong
  * item the vision tier gave no place for is listed under the comment instead, with its key; the strip grows to hold them (past 30
  * such items a last line says how many more there are).
@@ -123,39 +123,33 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
 
   // One size for the whole page, from the student's own writing.
   const heights = o.items.flatMap((it) => (it.box === undefined ? [] : [it.box.h * H])).sort((a, b) => a - b);
-  const size = clamp(heights[Math.floor(heights.length / 2)] ?? W * 0.026, W * 0.022, W * 0.034);
+  const size = clamp((heights[Math.floor(heights.length / 2)] ?? W * 0.024) * 0.92, W * 0.018, W * 0.028);
 
   const stroke = (d: string, width = pen): string => `<path d="${d}" fill="none" stroke="${MARK_RED}" stroke-width="${width}" stroke-linecap="round" stroke-linejoin="round"/>`;
-  /** Handwriting, with a thin light edge so that it reads over print. */
-  const write = (text: string, x: number, y: number, px: number, turn = 0): string => {
-    const at = `x="${r1(x)}" y="${r1(y)}" font-size="${r1(px)}"${turn === 0 ? "" : ` transform="rotate(${r1(turn)} ${r1(x)} ${r1(y)})"`}`;
-    return `<text ${at} stroke="#FFFFFF" stroke-opacity="0.8" stroke-width="${r1(px * 0.16)}" stroke-linejoin="round" aria-hidden="true">${esc(text)}</text><text ${at}>${esc(text)}</text>`;
-  };
+  /** Handwriting straight on the page: nothing is painted under it, the page stays as it was. */
+  const write = (text: string, x: number, y: number, px: number, turn = 0): string => `<text x="${r1(x)}" y="${r1(y)}" font-size="${r1(px)}"${turn === 0 ? "" : ` transform="rotate(${r1(turn)} ${r1(x)} ${r1(y)})"`}>${esc(text)}</text>`;
 
   /** What is written so far; answers count as taken, marked or not. */
   const taken: Rect[] = o.items.flatMap((it) => (it.box === undefined ? [] : [rects(it.box)]));
 
-  // The score first: it has the largest claim on the top of the page.
+  // The score first: large, at the top, as near the right corner as the page is empty. No ring and no patch behind it.
   let scoreLeft = W - margin;
   if (o.score !== undefined && o.score !== "") {
-    const px = Math.max(30, W * 0.085);
-    const w = measure(o.score, px);
-    const [rx, ry] = [w / 2 + px * 0.42, px * 0.72];
-    const cx = W - margin - rx;
-    const cy = margin + ry;
-    const j = wobble(`score${o.score}`);
-    const p = (a: number, k: number): string => `${r1(cx + Math.cos(a) * rx * k)} ${r1(cy + Math.sin(a) * ry * k)}`;
-    // Once round and a little over, not quite closing on itself.
-    const round = Array.from({ length: 15 }, (_, i) => p(-2.2 + (i * 6.9) / 14, 1 + 0.035 * j() + (i / 14) * 0.05));
-    let d = `M ${round[0] ?? ""}`;
-    for (let i = 1; i < round.length - 1; i++) {
-      const [ax, ay] = (round[i] ?? "0 0").split(" ").map(Number) as [number, number];
-      const [bx, by] = (round[i + 1] ?? "0 0").split(" ").map(Number) as [number, number];
-      d += ` Q ${r1(ax)} ${r1(ay)} ${r1((ax + bx) / 2)} ${r1((ay + by) / 2)}`;
+    const px = Math.max(30, W * 0.075);
+    const w = measure(o.score, px) * 1.05;
+    const h = px * 0.95;
+    let best: Rect = { x: W - margin - w, y: margin, w, h };
+    let least = Infinity;
+    for (let y = margin * 0.6; y < H * 0.16; y += px * 0.12) {
+      for (let x = W - margin - w; x > W * 0.45; x -= px * 0.2) {
+        const r: Rect = { x, y, w, h };
+        const cost = ink(x, y, x + w, y + h) * 30 + taken.reduce((sum, t) => sum + shared(r, t), 0) / (w * h) * 10 + (W - margin - w - x) / W + (y / H) * 3;
+        if (cost < least) [best, least] = [r, cost];
+      }
     }
-    scoreLeft = cx - rx - margin * 0.5;
-    taken.push({ x: cx - rx, y: cy - ry, w: rx * 2, h: ry * 2 });
-    parts.push(`<ellipse cx="${r1(cx)}" cy="${r1(cy)}" rx="${r1(rx)}" ry="${r1(ry)}" fill="#FFFFFF" fill-opacity="0.72"/>`, stroke(d, r1(pen * 1.5)), write(o.score, cx - w / 2, cy + px * 0.33, px, -3));
+    scoreLeft = best.x - margin * 0.5;
+    taken.push(best);
+    parts.push(write(o.score, best.x, best.y + px * 0.8, px, -3));
   }
 
   const name = xmlSafe(o.name ?? "").trim();
@@ -168,29 +162,36 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     parts.push(write(name, margin, margin + px, px));
   }
 
-  /** The best place for something `w` × `h` near an answer: on the page, on nothing written, on as little print as there is. */
-  const place = (own: Rect, w: number, h: number): Rect => {
-    const pad = size * 0.3;
-    const mid = own.y + own.h / 2 - h / 2;
-    const above = own.y - h * 0.95;
-    const below = own.y + own.h + size * 0.05;
-    const right = own.x + own.w + pad;
-    const spots: [number, number][] = [
-      [right, mid], [own.x, above], [own.x, below], [right, above], [right, below], [own.x - pad - w, mid],
-      [own.x + own.w - w, above], [own.x + own.w - w, below], [own.x, above - h * 0.6], [own.x, below + h * 0.6],
-    ];
-    let best: Rect | undefined;
+  type Spot = Rect & { scale: number; far: number };
+  /**
+   * The best empty place for something `w` × `h` near an answer: never on print, writing or another mark. Where there is no room it is
+   * written smaller, down to `smallest`, or further off. Undefined when the whole neighbourhood is full.
+   */
+  const place = (own: Rect, w0: number, h0: number, smallest: number, reach: number): Spot | undefined => {
+    let best: Spot | undefined;
     let least = Infinity;
-    spots.forEach(([x0, y0], i) => {
-      const r: Rect = { x: clamp(x0, pad, Math.max(pad, W - pad - w)), y: clamp(y0, 0, Math.max(0, H - h)), w, h };
-      const moved = Math.abs(r.x - x0) + Math.abs(r.y - y0);
-      const covered = taken.reduce((sum, t) => sum + shared(r, t), 0) / (w * h);
-      // A line further off is read as another item's correction: only when everything nearer is written on.
-      const far = Math.max(0, Math.abs(r.y + h / 2 - (own.y + own.h / 2)) - (own.h + h) / 2) / size;
-      const cost = i * 0.04 + covered * 4 + ink(r.x, r.y, r.x + w, r.y + h) * 1.6 + far * 1.5 + moved / W;
-      if (cost < least) [best, least] = [r, cost];
-    });
-    return best as Rect;
+    const near = taken.filter((t) => t.y < own.y + own.h + reach && t.y + t.h > own.y - reach);
+    for (const scale of [1, 0.88, 0.76, 0.66, 0.57].filter((k) => k >= smallest)) {
+      const [w, h] = [w0 * scale, h0 * scale];
+      // Fine steps close by, where a few pixels decide between two lines of print; coarse ones further off.
+      const step = Math.max(2, size * 0.14, reach / 24);
+      const across = step * 1.6;
+      for (let y = Math.max(0, own.y - reach - h); y <= Math.min(H - h, own.y + own.h + reach); y += step) {
+        for (let x = Math.max(margin * 0.3, own.x - reach * 2.2 - w); x <= Math.min(W - margin * 0.3 - w, own.x + own.w + reach * 2.2); x += across) {
+          const dx = Math.max(0, own.x - (x + w), x - (own.x + own.w));
+          const dy = Math.max(0, own.y - (y + h), y - (own.y + own.h));
+          // On the same line it surely belongs to the answer; above it is where a teacher looks next.
+          const level = Math.abs(y + h / 2 - (own.y + own.h / 2)) / size;
+          const cost = (dx + dy * 1.7) / size + (dx === 0 && dy === 0 ? 0.3 : 0) + level * 0.35 + (1 - scale) * 5 + (x + w < own.x ? 0.5 : 0) + (y > own.y + own.h ? 0.25 : 0);
+          if (cost >= least) continue;
+          const pad = size * 0.06;
+          if (ink(x, y + h * 0.06, x + w, y + h * 0.94) > 0.006) continue;
+          if (near.some((t) => x - pad < t.x + t.w && x + w + pad > t.x && y < t.y + t.h && y + h > t.y)) continue;
+          [best, least] = [{ x, y, w, h, scale, far: Math.hypot(dx, dy) }, cost];
+        }
+      }
+    }
+    return best;
   };
 
   // Corrections are written first, the short ones on their own lines before the long ones; ticks fit in anywhere.
@@ -208,23 +209,21 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     const j = wobble(`${it.exercise}/${it.item}/${it.answer}`);
     const px = size * (1 + 0.04 * j());
     if (it.verdict === "right") {
-      const s = px * 0.9;
-      const near = place(own, s, s);
-      // No room beside it: over the end of the word, as one does.
-      const crowded = taken.reduce((sum, t) => sum + shared(near, t), 0) > s * s * 0.15 || Math.abs(near.y + s / 2 - (own.y + own.h / 2)) > own.h * 0.5 + s * 0.3;
-      const r = crowded ? { x: clamp(own.x + own.w - s * 0.45, 0, W - s), y: own.y + own.h * 0.35 - s / 2, w: s, h: s } : near;
+      const s = px * 0.8;
+      // With no room beside it a tick goes over the end of the word, as one does.
+      const r = place(own, s, s, 0.6, size * 0.9) ?? { x: clamp(own.x + own.w - s * 0.4, 0, W - s), y: own.y + own.h * 0.3 - s / 2, w: s, h: s, scale: 1, far: 0 };
       taken.push(r);
-      const [x, y] = [r.x, r.y + s];
-      parts.push(stroke(`M ${r1(x)} ${r1(y - s * 0.42 + j())} Q ${r1(x + s * 0.2)} ${r1(y - s * 0.25)} ${r1(x + s * 0.32)} ${r1(y - s * 0.04)} Q ${r1(x + s * 0.5)} ${r1(y - s * 0.6)} ${r1(x + s * (0.95 + 0.06 * j()))} ${r1(y - s * 0.98)}`));
+      const [x, y, k] = [r.x, r.y + r.h, r.w];
+      parts.push(stroke(`M ${r1(x)} ${r1(y - k * 0.42 + j())} Q ${r1(x + k * 0.2)} ${r1(y - k * 0.25)} ${r1(x + k * 0.32)} ${r1(y - k * 0.04)} Q ${r1(x + k * 0.5)} ${r1(y - k * 0.6)} ${r1(x + k * (0.95 + 0.06 * j()))} ${r1(y - k * 0.98)}`));
       continue;
     }
     if (it.verdict === "unsure") {
       // A whole exercise he could not judge (a listening without its recording) gets one "?", at its first question.
       const same = o.items.filter((x) => x.exercise === it.exercise);
       if (same.length > 1 && same.every((x) => x.verdict === "unsure") && same.find((x) => x.box !== undefined) !== it) continue;
-      const r = place(own, measure("?", px * 1.2), px * 1.2);
+      const r = place(own, measure("?", px), px, 0.6, size * 2) ?? { x: own.x + own.w, y: own.y, w: px * 0.5, h: px, scale: 1, far: 0 };
       taken.push(r);
-      parts.push(write("?", r.x, r.y + px, px * 1.2));
+      parts.push(write("?", r.x, r.y + r.h * 0.85, px * r.scale));
       continue;
     }
     const blank = it.answer.trim() === "";
@@ -235,23 +234,40 @@ export function overlaySvg(o: OverlayInput, measure: Measure): Overlay {
     }
     if (key === "") {
       // No key to show: a cross.
-      const s = px * 0.7;
-      const r = place(own, s, s);
+      const r = place(own, px * 0.6, px * 0.6, 0.6, size * 1.5) ?? { x: clamp(own.x + own.w, 0, W - px * 0.6), y: own.y, w: px * 0.6, h: px * 0.6, scale: 1, far: 0 };
       taken.push(r);
-      parts.push(stroke(`M ${r1(r.x)} ${r1(r.y)} L ${r1(r.x + s)} ${r1(r.y + s)} M ${r1(r.x + s)} ${r1(r.y + s * 0.05)} L ${r1(r.x)} ${r1(r.y + s * 0.95)}`));
+      parts.push(stroke(`M ${r1(r.x)} ${r1(r.y)} L ${r1(r.x + r.w)} ${r1(r.y + r.h)} M ${r1(r.x + r.w)} ${r1(r.y + r.h * 0.05)} L ${r1(r.x)} ${r1(r.y + r.h * 0.95)}`));
       continue;
     }
-    // A long correction is written smaller, and in two lines when it still does not fit beside its answer.
-    const beside = W - (own.x + own.w) - size;
-    const small = measure(key, px) > Math.max(beside, W * 0.25) ? px * 0.82 : px;
-    const lines = wrapText(key, small, Math.max(W * 0.25, Math.min(W * 0.45, beside)), measure);
-    const w = Math.max(...lines.map((t) => measure(t, small)));
-    const h = small * 1.1 * lines.length;
-    // A blank line is where the answer goes, when it fits there.
-    const r = blank && lines.length === 1 && w <= own.w * 1.15 ? { x: own.x + Math.max(0, (own.w - w) / 2), y: own.y + own.h / 2 - h / 2, w, h } : place(own, w, h);
+    // A blank line is where the answer goes, just above the line, when nothing is written there.
+    if (blank && own.w > size) {
+      const fit = Math.min(1, (own.w * 1.05) / measure(key, px));
+      const [w, h] = [measure(key, px) * fit, px * fit];
+      const r: Rect = { x: own.x + Math.max(0, (own.w - w) / 2), y: own.y + own.h - h * 1.02, w, h };
+      if (fit >= 0.6 && ink(r.x, r.y, r.x + w, r.y + h * 0.75) < 0.02 && !taken.some((t) => shared(r, t) > 0 && !(Math.abs(t.x - own.x) < 1 && Math.abs(t.y - own.y) < 1))) {
+        taken.push(r);
+        parts.push(write(key, r.x, r.y + h * 0.82, px * fit, 0.8 * j()));
+        continue;
+      }
+    }
+    // In one line or in two, whichever finds a better place beside the answer. In a crowded text there is none: then it goes to the
+    // nearest empty part of the page with the number of its question, as in a margin ("3. a few").
+    const tries = (text: string, smallest: number, reach: number) =>
+      [[text], wrapText(text, px, Math.max(W * 0.12, measure(text, px) * 0.62), measure)].filter((l, n) => n === 0 || l.length === 2).flatMap((lines) => {
+        const r = place(own, Math.max(...lines.map((t) => measure(t, px))) * 1.02, px * 0.98 * lines.length, smallest, reach);
+        return r === undefined ? [] : [{ lines, r, cost: r.far / size + (1 - r.scale) * 5 + lines.length * 0.4 }];
+      }).sort((a, b) => a.cost - b.cost)[0];
+    const numbered = `${it.item}. ${key}`;
+    const found = tries(key, 0.57, size * 1.2) ?? tries(numbered, 0.66, size * 6) ?? tries(numbered, 0.57, W * 0.35);
+    if (found === undefined) {
+      unplaced.push(unplacedLabel(it, key));
+      continue;
+    }
+    const { lines, r } = found;
+    const small = px * r.scale;
     taken.push(r);
-    const turn = 1.4 * j() - 0.8;
-    lines.forEach((t, n) => parts.push(write(t, r.x, r.y + small * (0.85 + 1.1 * n), small, turn)));
+    const turn = 0.7 * j() - 0.3;
+    lines.forEach((t, n) => parts.push(write(t, r.x, r.y + small * (0.78 + 0.98 * n), small, turn)));
   }
 
   let outH = H;
@@ -325,27 +341,41 @@ export type AnnotateInput = Omit<OverlayInput, "width" | "height" | "ink"> & {
   out: string;
 };
 
-const INK_SIDE = 500;
+const INK_SIDE = 1100;
 
-/** How dark any region of the page is, from a small grey copy: a pixel clearly darker than the paper counts as ink. */
+/**
+ * How much print and writing any region of the page holds, from a grey copy: a pixel clearly darker than its surroundings. A shaded box or
+ * a shadow is no ink by itself, so that a correction can still go between the lines printed on it; a photo is full of it.
+ */
 function inkOf(lib: CanvasLib, page: Awaited<ReturnType<CanvasLib["loadImage"]>>, size: { width: number; height: number }): NonNullable<OverlayInput["ink"]> {
   const k = Math.min(1, INK_SIDE / Math.max(size.width, size.height));
   const [w, h] = [Math.max(1, Math.round(size.width * k)), Math.max(1, Math.round(size.height * k))];
   const g = lib.createCanvas(w, h).getContext("2d");
   g.fillStyle = "#ffffff";
   g.fillRect(0, 0, w, h);
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = "high";
   g.drawImage(page, 0, 0, w, h);
   const d = g.getImageData(0, 0, w, h).data;
-  const grey = Array.from({ length: w * h }, (_, i) => ((d[i * 4] ?? 0) * 299 + (d[i * 4 + 1] ?? 0) * 587 + (d[i * 4 + 2] ?? 0) * 114) / 1000);
-  const paper = [...grey].sort((a, b) => a - b)[Math.floor(grey.length * 0.8)] ?? 255;
+  const grey = Float64Array.from({ length: w * h }, (_, i) => ((d[i * 4] ?? 0) * 299 + (d[i * 4 + 1] ?? 0) * 587 + (d[i * 4 + 2] ?? 0) * 114) / 1000);
   // Sums over every top-left rectangle, so a region costs four look-ups.
-  const sum = new Uint32Array((w + 1) * (h + 1));
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) sum[(y + 1) * (w + 1) + x + 1] = (sum[y * (w + 1) + x + 1] ?? 0) + (sum[(y + 1) * (w + 1) + x] ?? 0) - (sum[y * (w + 1) + x] ?? 0) + ((grey[y * w + x] ?? 255) < paper * 0.8 ? 1 : 0);
+  const sums = (of: (i: number) => number): Float64Array => {
+    const s = new Float64Array((w + 1) * (h + 1));
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) s[(y + 1) * (w + 1) + x + 1] = (s[y * (w + 1) + x + 1] ?? 0) + (s[(y + 1) * (w + 1) + x] ?? 0) - (s[y * (w + 1) + x] ?? 0) + of(y * w + x);
+    return s;
+  };
+  const over = (s: Float64Array, a: number, b: number, c: number, e: number): number => (s[e * (w + 1) + c] ?? 0) - (s[b * (w + 1) + c] ?? 0) - (s[e * (w + 1) + a] ?? 0) + (s[b * (w + 1) + a] ?? 0);
+  const light = sums((i) => grey[i] ?? 255);
+  const R = 16;
+  const dark = sums((i) => {
+    const [x, y] = [i % w, Math.floor(i / w)];
+    const [a, b, c, e] = [Math.max(0, x - R), Math.max(0, y - R), Math.min(w, x + R + 1), Math.min(h, y + R + 1)];
+    return (grey[i] ?? 255) < over(light, a, b, c, e) / ((c - a) * (e - b)) - 42 ? 1 : 0;
+  });
   return (x0, y0, x1, y1) => {
     const [a, b, c, e] = [clamp(Math.floor(x0 * k), 0, w), clamp(Math.floor(y0 * k), 0, h), clamp(Math.ceil(x1 * k), 0, w), clamp(Math.ceil(y1 * k), 0, h)];
     const area = (c - a) * (e - b);
-    if (area <= 0) return 0;
-    return ((sum[e * (w + 1) + c] ?? 0) - (sum[b * (w + 1) + c] ?? 0) - (sum[e * (w + 1) + a] ?? 0) + (sum[b * (w + 1) + a] ?? 0)) / area;
+    return area <= 0 ? 0 : over(dark, a, b, c, e) / area;
   };
 }
 

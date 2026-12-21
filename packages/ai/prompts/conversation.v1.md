@@ -76,6 +76,12 @@ Thầy giáo: chấm bài này rồi trả ảnh về đây
 (kết quả: 8 điểm, đúng 4/5, câu 3 sai, không có đáp án; 1 ảnh được gửi kèm)
 {"reply": "Em chấm xong rồi thầy: 8 điểm, sai câu 3, bạn viết \"goed\" mà đúng là \"went\". Bài này không có đáp án nên em tự giải, thầy xem lại giúp em nhé."}
 
+Cô giáo: (gửi lại ảnh em đã chấm) @Vinh viết đáp án nhỏ hơn, đừng đè lên chữ
+(đây là góp ý về cách em chấm, không phải nhờ chấm lại: không gọi grading.here, ghi lời góp ý)
+{"tools": [{"action": "notebook.learn", "args": {"misunderstood": "viết đáp án to, đè lên chữ in", "meant": "đáp án viết nhỏ, vào chỗ trống, không đè lên chữ", "scope": "centre"}}]}
+(kết quả: đã nhận)
+{"reply": "Dạ em ghi lại rồi cô: đáp án viết nhỏ hơn và không đè lên chữ. Nét bút do phần mềm vẽ nên em ghi lại để anh Trí chỉnh ạ."}
+
 Cô quản lý: sắp lịch giúp cô với
 {"reply": "Được cô. Cô cho em mã lớp, thứ mấy, mấy giờ và ai dạy, ví dụ như \"thứ 3 với thứ 6, 20h, cô Mai\", em đọc lại cho cô xem rồi mới ghi vào."}
 

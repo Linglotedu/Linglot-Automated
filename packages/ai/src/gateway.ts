@@ -81,13 +81,24 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   const prompts = createPrompts(deps.promptsRoot);
   const cfg = (): AiSettings => deps.settings.effective<AiSettings>("ai");
 
+  /** Keys read lately. On Windows each reading starts a program that unlocks the key, which on a busy computer takes too long. */
+  const keys = new Map<string, { value: string; at: number }>();
+  const KEY_FRESH_MS = 10 * 60_000;
+
   async function secret(name: string): Promise<string | undefined> {
     if (name === "") return undefined;
+    const had = keys.get(name);
+    const now = deps.clock.now().getTime();
+    if (had && now - had.at < KEY_FRESH_MS) return had.value;
     try {
-      return (await deps.getSecret(name)) || undefined;
+      const value = (await deps.getSecret(name)) || undefined;
+      if (value !== undefined) keys.set(name, { value, at: now });
+      else keys.delete(name);
+      return value;
     } catch (e) {
       deps.log.warn({ secret: name, err: e }, "Could not read an AI key");
-      return undefined;
+      // The one that worked before is better than none.
+      return had?.value;
     }
   }
 
@@ -166,6 +177,9 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     }
   }
 
+  /** The provider asked to think as hard as this call needs, when it is one that can be told. */
+  const thinking = (p: ProviderConfig, effort: AiCallOpts["effort"]): ProviderConfig => (effort === undefined || p.extra.reasoning_effort === undefined ? p : { ...p, extra: { ...p.extra, reasoning_effort: effort } });
+
   const cost = (s: AiSettings, p: ProviderConfig, i: number, o: number): number => {
     const price = p.price ?? s.defaultPrice;
     return (i * price.inputPerM + o * price.outputPerM) / 1e6;
@@ -191,7 +205,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       const row = { at: deps.clock.now(), feature: o.feature, tier, provider: p.name, model: p.model, promptId: prompt.id, promptVersion: prompt.version };
       const correlationId = currentCorrelationId();
       try {
-        const r = await complete(p, key, system, turns, { ...s, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: Math.max(s.maxTokens, o.maxTokens ?? 0) * (json?.room ?? 1), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
+        const r = await complete(thinking(p, o.effort), key, system, turns, { ...s, ...(json ? { json: true, ...(json.schema ? { schema: json.schema } : {}) } : {}), maxTokens: Math.max(s.maxTokens, o.maxTokens ?? 0) * (json?.room ?? 1), timeoutMs: Math.max(s.timeoutMs, o.timeoutMs ?? 0) }, fetchImpl);
         const text = r.text.trim();
         const inputTokens = r.inputTokens ?? Math.ceil(inChars / 4) + imageCount * 1000;
         const outputTokens = r.outputTokens ?? Math.ceil(text.length / 4);
@@ -212,6 +226,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
       } catch (e) {
         const msg = describe(e);
         errors.push(msg);
+        // Refused: the key may have been changed since it was read.
+        if (e instanceof ProviderError && (e.status === 401 || e.status === 403)) keys.delete(p.keyName);
         breaker.recordFailure(p.name);
         ledger.record({ ...row, inputTokens: 0, outputTokens: 0, costUsd: 0, ok: false, error: msg.slice(0, 200), ...(correlationId ? { correlationId } : {}) });
         deps.log.warn({ provider: p.name, feature: o.feature }, "AI provider failed, trying the next one");
@@ -261,6 +277,19 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   }
 
   /**
+   * True when the form has a place for names nobody lists beforehand (the arguments of a tool). Held to such a form the model can only
+   * leave that place empty: every tool was called with nothing. It is told the schema in words then, and any JSON is taken.
+   */
+  function isOpen(x: unknown): boolean {
+    if (Array.isArray(x)) return x.some(isOpen);
+    if (typeof x !== "object" || x === null) return false;
+    const o = x as Record<string, unknown>;
+    if (o.type === "object" && o.properties === undefined) return true;
+    // `{}` says "anything".
+    return Object.entries(o).some(([k, v]) => (k === "properties" ? Object.values(v as object).some((p) => isOpen(p) || Object.keys(p as object).length === 0) : k !== "additionalProperties" && isOpen(v)));
+  }
+
+  /**
    * The form without its limits (how long, how many, how much): Gemini refuses one with many of them ("too many states"), and they are
    * checked here anyway. What stays is what a long answer gets wrong: the names, the nesting, every bracket.
    */
@@ -280,7 +309,7 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
     try {
       const form = z.toJSONSchema(schema, { io: "output" }) as Record<string, unknown>;
       delete form.$schema;
-      return withoutLimits(form) as object;
+      return isOpen(form) ? undefined : (withoutLimits(form) as object);
     } catch {
       return undefined;
     }
@@ -297,6 +326,8 @@ export function createAiGateway(deps: AiGatewayDeps): AiGateway {
   }
 
   async function firstReady(): Promise<{ p: ProviderConfig; key: string | undefined } | undefined> {
+    // As they are now: somebody may have just entered or taken one out.
+    keys.clear();
     for (const p of cfg().providers) {
       const key = await secret(p.keyName);
       if (providerState(p, key !== undefined, breaker.isOpen(p.name)) === "ready") return { p, key };

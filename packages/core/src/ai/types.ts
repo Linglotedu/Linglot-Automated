@@ -12,6 +12,8 @@ export type AiCallOpts = {
   /** For a call that needs a longer answer or more time than the settings `ai.maxTokens` and `ai.timeoutMs` give (reading or solving whole pages). */
   maxTokens?: number;
   timeoutMs?: number;
+  /** How hard the model thinks before it answers, where the default ("low") is too hasty: solving an exercise, judging an answer. */
+  effort?: "low" | "medium" | "high";
 };
 
 /** What AI cost this Vietnam month and day (USD), from the cost ledger. */

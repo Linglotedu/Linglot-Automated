@@ -10,6 +10,7 @@ import { annotate } from "../../src/grading/annotate.js";
 import { isPage, pagesOf, samePage, type Page } from "../../src/media/pages.js";
 import { answersOf, answersPageSchema, budgetLeft, FEATURE_ID, keyOf, msgOf, type Ctx } from "./engine.js";
 import { judged, judgeNew } from "./judge.js";
+import { checkWrong } from "./check.js";
 import type { GradingSettings } from "./settings.js";
 import { lacksLine, LONG_CALL, solvePictures, type SolvedPage } from "./solve.js";
 import { turnedOver, upright } from "./upright.js";
@@ -36,6 +37,9 @@ const hereArgs = z.object({
   nonce: z.string().min(1).default(() => randomUUID()),
 });
 type HereArgs = z.infer<typeof hereArgs>;
+
+/** Changed whenever solving gets better, so that what was solved before is solved again. */
+const SOLVER = 2;
 
 const label = (x: { exercise: string; item: string }): string => `${normalizeLabel(x.exercise)}\u0000${normalizeLabel(x.item)}`;
 const no = (b: Bi, why: string, need?: string): ActionResult => notDone(b, { why, ...(need !== undefined ? { need } : {}) });
@@ -108,7 +112,7 @@ async function readAll(ctx: Ctx, pages: readonly Page[]): Promise<ReadPage[]> {
 
 /** What Vinh solved of these very pictures: once per piece. `labels`: the exercises and items as they were read. */
 async function solutionOf(ctx: Ctx, pages: readonly Page[], labels: string): Promise<SolvedPage[]> {
-  const piece = createHash("sha256").update(JSON.stringify(pages.map((p) => [p.hash, p.width, p.height]))).digest("hex");
+  const piece = createHash("sha256").update(JSON.stringify([SOLVER, ...pages.map((p) => [p.hash, p.width, p.height])])).digest("hex");
   const before = ctx.db.prepare("SELECT result_json FROM f_grading_solved WHERE piece = ?").get(piece) as { result_json: string } | undefined;
   if (before) return JSON.parse(before.result_json) as SolvedPage[];
   const solved = await solvePictures(ctx, pages.map((p) => p.path), labels);
@@ -212,11 +216,11 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
   });
   await judgeNew(ctx, keyed.flatMap((k) => k.items.flatMap((i) => (i.open !== true ? [] : k.answers.filter((a) => label(a) === label(i) && a.answer.trim() !== "").map((a) => ({ samples: i.answers, answer: a.answer }))))));
   const set = ctx.settings.get<GradingSettings>(classId);
-  const marked = keyed.map((k): Marked => {
+  const marked = await Promise.all(keyed.map(async (k): Promise<Marked> => {
     const samples = new Map(k.items.map((i) => [label(i), i.answers]));
     const { items } = scoreItems({ items: k.items }, k.answers, { strictSpelling: set.strictSpelling, unsureBelow: set.unsureBelow, judge: (i) => judged(ctx, { samples: samples.get(label(i)) ?? [], answer: i.answer }) });
-    return { page: k.page, n: k.n, items, key: k.key };
-  });
+    return { page: k.page, n: k.n, items: k.key.own ? await checkWrong(ctx, k.page, items) : items, key: k.key };
+  }));
   const total = scoreOf(marked.flatMap((m) => m.items));
   const images = await draw(marked, total.score);
   return {
@@ -300,8 +304,8 @@ export const hereAction = staffTool(defineAction({
   id: "grading.here",
   feature: FEATURE_ID,
   description: {
-    vi: "Chấm ngay ảnh hoặc tệp (PDF, Word, bản quét…) người ta vừa gửi hay đang trả lời vào (tới 10 trang) và gửi lại đây ảnh bài đã chấm bút đỏ, có đáp án hay không cũng chấm được. Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào. Dùng khi nhân viên nhờ “chấm”, “sửa bài này”, “trả ảnh đã chấm về đây”. solve: true khi họ nhờ giải bài còn trống; classId: lớp, khi họ nói rõ.",
-    en: "Marks at once the photo or file (PDF, Word, a scan…) just sent or replied to (up to 10 pages) and sends the pages marked in red back here, with or without an answer key. Only a favour: no score is kept and no student is touched. For staff who ask “mark this”. solve: true when they ask for a blank exercise to be solved; classId: the class, when they name it.",
+    vi: "Chấm ngay ảnh hoặc tệp (PDF, Word, bản quét…) người ta vừa gửi hay đang trả lời vào (tới 10 trang) và gửi lại đây ảnh bài đã chấm bút đỏ, có đáp án hay không cũng chấm được. Chỉ là chấm giúp: không ghi điểm, không gắn với học sinh nào. Dùng khi nhân viên nhờ “chấm”, “sửa bài này”, “trả ảnh đã chấm về đây”. Không dùng khi họ gửi lại ảnh {{me}} đã chấm để góp ý cách viết, cách chấm: đó là lời dặn. Mỗi bài gọi một lần. solve: true khi họ nhờ giải bài còn trống; classId: lớp, khi họ nói rõ.",
+    en: "Marks at once the photo or file (PDF, Word, a scan…) just sent or replied to (up to 10 pages) and sends the pages marked in red back here, with or without an answer key. Only a favour: no score is kept and no student is touched. For staff who ask “mark this”, not when they send a page I marked back to comment on how I mark: that is an instruction. Once per piece. solve: true when they ask for a blank exercise to be solved; classId: the class, when they name it.",
   },
   examples: [
     { vi: "chấm bài này rồi trả ảnh về đây cho cô", en: "mark this and send the picture back here" },

@@ -11,7 +11,9 @@ import { FEATURE_ID, type Ctx } from "./engine.js";
  */
 export const SOLVE_PROMPT = "exercise-solve";
 /** A whole page of answers is longer, and takes longer, than an ordinary call. */
-export const LONG_CALL = { maxTokens: 16_000, timeoutMs: 120_000 };
+export const LONG_CALL = { maxTokens: 24_000, timeoutMs: 180_000 };
+/** Solving, and judging whether an answer really is wrong, is where a hasty answer harms a student: here the model takes its time ("high" takes minutes and is no better). */
+export const THINK_HARD = { effort: "medium" } as const;
 
 const solvedSchema = z.object({
   pages: z
@@ -52,7 +54,7 @@ export async function solvePictures(ctx: Ctx, images: string[], hint = ""): Prom
   const out = await ctx.ai.extract(
     solvedSchema,
     { images, system: `Giải bài trong ${images.length} ảnh / solve the exercises on ${images.length} picture(s).${hint}` },
-    { tier: "vision", feature: FEATURE_ID, prompt: SOLVE_PROMPT, ...LONG_CALL },
+    { tier: "vision", feature: FEATURE_ID, prompt: SOLVE_PROMPT, ...LONG_CALL, ...THINK_HARD },
   );
   return out.pages.filter((p) => p.image <= images.length).map((p) => ({ image: p.image, ...(p.page != null ? { page: p.page } : {}), cut: p.cut === true, items: itemsOf(p.exercises) }));
 }

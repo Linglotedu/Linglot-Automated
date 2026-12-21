@@ -427,6 +427,22 @@ export function imageSize(b: Buffer): { width: number; height: number } | undefi
   return undefined;
 }
 
+/** A part of a page (fractions of it), drawn larger into a file of its own: small print and thin underlining are lost in a whole page. */
+export async function zoom(page: Pick<Page, "path">, part: { x: number; y: number; w: number; h: number }, name: string): Promise<string> {
+  const lib = await loadCanvas();
+  const img = await lib.loadImage(await readFile(page.path));
+  const [x, y] = [Math.max(0, part.x) * img.width, Math.max(0, part.y) * img.height];
+  const [w, h] = [Math.min(img.width - x, part.w * img.width), Math.min(img.height - y, part.h * img.height)];
+  const k = Math.min(3, 1600 / Math.max(w, h));
+  const c = lib.createCanvas(Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
+  const g = c.getContext("2d");
+  g.imageSmoothingQuality = "high";
+  g.drawImage(img, x, y, w, h, 0, 0, c.width, c.height);
+  const path = page.path.replace(/\.\w+$/u, `-${name}.jpg`);
+  await writeFile(path, await c.encode("jpeg", 90));
+  return path;
+}
+
 /** Which side of a picture the top of its text is on, as the reader of the page says. */
 export type TopSide = "top" | "right" | "bottom" | "left";
 

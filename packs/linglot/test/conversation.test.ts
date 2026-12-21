@@ -682,7 +682,7 @@ describe("when the AI is not there", () => {
     await t.say(BQL, BQL, "em ơi giúp cô việc này với nhé", DM);
     await t.flush();
     expect(textsTo(t, BQL)[0]).toContain("hết lượt AI");
-    expect(textsTo(t, BQL)[1]).toContain("đang tắt");
+    expect(textsTo(t, BQL)[1]).toContain("đang bị lỗi"); // nobody switched him off
     expect(t.ai.calls).toHaveLength(2);
   });
 

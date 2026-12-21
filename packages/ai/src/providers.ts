@@ -115,7 +115,8 @@ export async function complete(p: ProviderConfig, key: string | undefined, syste
     ...(choice.finish_reason === "length" ? { cut: true } : {}),
     text: typeof content === "string" ? content : "",
     ...(num(usage.prompt_tokens) !== undefined ? { inputTokens: num(usage.prompt_tokens)! } : {}),
-    ...(num(usage.completion_tokens) !== undefined ? { outputTokens: num(usage.completion_tokens)! } : {}),
+    // Gemini leaves what it thought out of the answer's tokens and bills it all the same: it is in the total.
+    ...(num(usage.completion_tokens) !== undefined ? { outputTokens: Math.max(num(usage.completion_tokens)!, (num(usage.total_tokens) ?? 0) - (num(usage.prompt_tokens) ?? 0)) } : {}),
   };
 }
 

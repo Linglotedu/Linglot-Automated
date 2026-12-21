@@ -776,7 +776,7 @@ export class Pipeline {
     const familyPlace = isFamilyPlace(o.cls);
     if (!o.called || (familyPlace && isFamilyRank(o.rank))) return;
     const to: Target = familyPlace ? { id: o.e.senderId, kind: "user" } : { id: o.e.threadId, kind: o.e.threadKind };
-    this.answerTo(o, to, this.oneLanguage(this.core("ai-down", { off: why === "off" || why === "unavailable", budget: why === "budget", failed: why === "failed" }), o), "ai-down");
+    this.answerTo(o, to, this.oneLanguage(this.core("ai-down", { off: why === "off", budget: why === "budget", failed: why === "failed" || why === "unavailable" }), o), "ai-down");
     // That line answered nothing, so it opens no follow-up.
     this.lastAnswer.delete(to.id);
   }

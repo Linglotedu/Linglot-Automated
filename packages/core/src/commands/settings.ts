@@ -20,7 +20,7 @@ export const commandSettingsSchema = z
 export type CommandSettings = z.infer<typeof commandSettingsSchema>;
 export const COMMAND_SETTINGS_DEFAULTS: CommandSettings = {
   approvalHours: 24, fuzzyConfident: 0.8, fuzzySuggest: 0.6, suggestionMinutes: 10,
-  naturalLanguage: true, naturalTimeoutMs: 45_000,
+  naturalLanguage: true, naturalTimeoutMs: 90_000,
 };
 
 export function registerCommandSettings(registry: SettingsRegistry): void {

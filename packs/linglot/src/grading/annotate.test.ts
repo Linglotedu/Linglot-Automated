@@ -102,7 +102,7 @@ describe("annotate: golden images", () => {
     await expectGolden(out, "mixed.png");
     const p = await pixels(out);
     expect(redIn(p, 700, 0, 900, 140)).toBeGreaterThan(200); // the score
-    expect(redIn(p, 260, 395, 500, 435)).toBeGreaterThan(50); // "went" beside item 3
+    expect(redIn(p, 260, 395, 500, 435)).toBeGreaterThan(15); // "went" beside item 3
     expect(redIn(p, 260, 495, 330, 535)).toBeGreaterThan(20); // "?" beside item 4
     expect(redIn(p, 260, 595, 330, 635)).toBe(0); // nothing beside the excluded item 6
   });
@@ -119,13 +119,14 @@ describe("annotate: the marks", () => {
   it("crosses out a wrong answer, writes the key on a blank one, puts the name at the top left and a large score at the top right", async () => {
     const items = [item(1, "right"), item(2, "wrong", { answer: "goed", key: "went" }), item(3, "wrong", { answer: "", key: "saw" })];
     const svg = overlaySvg({ width: 900, height: 1200, items, score: "3,3", name: "Đỗ Đức Minh" }, await fontMeasure("hand")).svg;
-    expect(svg.match(/<path /gu)).toHaveLength(3); // the tick, one crossing-out, the ring round the score
+    expect(svg.match(/<path /gu)).toHaveLength(2); // the tick and one crossing-out: no ring round the score
+    expect(svg).not.toMatch(/<(?:rect|ellipse)/u); // nothing is painted over the page
     const saw = /<text x="([\d.]+)" y="([\d.]+)"[^>]*>saw</u.exec(svg);
     expect(Number(saw?.[1])).toBeGreaterThanOrEqual(100); // on its own line
     expect(Number(saw?.[1])).toBeLessThan(250);
     expect(svg).toContain(">went<");
     expect(svg).toContain(">Đỗ Đức Minh<");
-    expect(Number(/font-size="([\d.]+)"[^>]*>3,3</u.exec(svg)?.[1])).toBeGreaterThanOrEqual(70);
+    expect(Number(/font-size="([\d.]+)"[^>]*>3,3</u.exec(svg)?.[1])).toBeGreaterThanOrEqual(60);
     // A very long name is made smaller, so it never runs under the score.
     const long = overlaySvg({ width: 900, height: 1200, items, score: "10", name: "Nguyễn Hoàng Phương Trần Thị Minh Khánh Linh Đan" }, await fontMeasure("hand")).svg;
     expect(Number(/font-size="([\d.]+)"[^>]*>Nguyễn/u.exec(long)?.[1])).toBeLessThan(36);
@@ -163,24 +164,31 @@ describe("annotate: the marks", () => {
     expect(free.height).toBe(1200);
   });
 
-  it("writes as large as the student, each correction on its own line and never over another answer or mark", async () => {
-    const rows: Graded[] = [0, 1, 2, 3, 4].map((n) => ({ exercise: "1", item: String(n), answer: "x", verdict: n % 2 === 0 ? "wrong" : "right", key: "curtains", box: { x: 0.4, y: 0.3 + n * 0.022, w: 0.1, h: 0.018 } }));
-    const svg = overlaySvg({ width: 1000, height: 1500, items: rows }, await fontMeasure("hand")).svg;
-    const keys = [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="([\d.]+)"[^>]*aria-hidden[^>]*>curtains</gu)].map((m) => m.slice(1, 4).map(Number) as [number, number, number]);
-    expect(keys).toHaveLength(3);
-    keys.forEach(([x, y, px], i) => {
-      expect(px).toBeLessThan(36);
-      expect(x).toBeGreaterThan(500);
-      expect(Math.abs(y - px * 0.35 - (0.309 + i * 0.044) * 1500)).toBeLessThan(16);
-    });
-  });
+  /** A page of print: lines every 40 px with 14 px of white between them, and a white margin of 200 px on the left. */
+  const lined = (x0: number, y0: number, x1: number, y1: number): number => {
+    if (x1 <= 200 || y1 <= 300 || y0 >= 1200) return 0;
+    for (let y = Math.max(300, Math.floor(y0)); y < Math.min(1200, y1); y++) if ((y - 300) % 40 < 26) return 0.3;
+    return 0;
+  };
+  const keysOf = (svg: string) => [...svg.matchAll(/<text x="([\d.]+)" y="([\d.]+)" font-size="([\d.]+)"[^>]*>([^<]+)</gu)].map((m) => ({ x: Number(m[1]), y: Number(m[2]), px: Number(m[3]), text: m[4] ?? "" }));
 
-  it("keeps off the print: a dark place beside the answer sends the correction elsewhere", async () => {
-    const one: Graded[] = [{ ...item(1, "wrong", { key: "went" }), box: { x: 0.3, y: 0.5, w: 0.1, h: 0.02 } }];
-    const m = await fontMeasure("hand");
-    const at = (ink?: (x0: number, y0: number, x1: number, y1: number) => number) => /<text x="([\d.]+)" y="([\d.]+)"/u.exec(overlaySvg({ width: 1000, height: 1500, items: one, ink }, m).svg)?.slice(1, 3).map(Number) as [number, number];
-    expect(at()[0]).toBeGreaterThan(400);
-    expect(at((x0, _y0, x1) => (x1 > 405 && x0 < 900 ? 0.9 : 0))[0]).toBeLessThan(400);
+  it("never writes over print: beside the answer where there is room, smaller if need be, else in the margin with the question's number", async () => {
+    const measure = await fontMeasure("hand");
+    const rows: Graded[] = [1, 2, 3, 4].map((n) => ({ exercise: "1", item: String(n), answer: "some", verdict: "wrong", key: "a little", box: { x: 0.5, y: (300 + n * 120) / 1500, w: 0.06, h: 26 / 1500 } }));
+    const crowded = keysOf(overlaySvg({ width: 1000, height: 1500, items: rows, ink: lined }, measure).svg);
+    expect(crowded).toHaveLength(4);
+    for (const t of crowded) {
+      expect(lined(t.x, t.y - t.px * 0.7, t.x + measure(t.text, t.px), t.y), t.text).toBe(0);
+      expect(t.text).toMatch(/^\d\. a little$/u);
+    }
+    const roomy = keysOf(overlaySvg({ width: 1000, height: 1500, items: rows }, measure).svg);
+    roomy.forEach((t, n) => {
+      expect(t.text).toBe("a little");
+      expect(t.px).toBeLessThan(30);
+      expect(Math.abs(t.y - (300 + (n + 1) * 120 + 20))).toBeLessThan(20); // on its own line
+      expect(t.x).toBeGreaterThan(555);
+      expect(t.x).toBeLessThan(600);
+    });
   });
 
   it("escapes the text it draws", async () => {

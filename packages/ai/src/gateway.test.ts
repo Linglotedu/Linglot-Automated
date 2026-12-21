@@ -259,6 +259,18 @@ describe("extract and classify", () => {
     expect(bodies[1]?.response_format).toEqual({ type: "json_object" });
   });
 
+  it("never holds the model to a form with an open place in it: a tool's arguments would come back empty", async () => {
+    settings.setOverride("ai", "providers", [P("generativelanguage", { baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" })], "test", "test");
+    const formats: unknown[] = [];
+    routes.generativelanguage = (req) => {
+      formats.push((req.json as unknown as Record<string, unknown>).response_format);
+      return chat('{"tools":[{"action":"a","args":{"classId":"B1.9"}}]}');
+    };
+    const turn = z.object({ reply: z.string().nullable().optional(), tools: z.array(z.object({ action: z.string(), args: z.record(z.string(), z.unknown()).nullable().optional() })).optional() });
+    expect(await gateway().extract(turn, { text: "x" }, OPTS)).toEqual({ tools: [{ action: "a", args: { classId: "B1.9" } }] });
+    expect(formats).toEqual([{ type: "json_object" }]);
+  });
+
   it("classify returns the choice and confidence, and rejects options outside the list", async () => {
     const replies = ['{"choice":"b","confidence":0.8}', '{"choice":"zzz","confidence":1}', '{"choice":"a","confidence":0.5}'];
     routes.good = () => chat(replies.shift()!);
