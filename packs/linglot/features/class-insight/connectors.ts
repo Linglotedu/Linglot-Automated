@@ -1,0 +1,165 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import { defineAction, foldVi, vnParts, type ActionCtx, type ActionResult, type AnyActionDef, type GroupRecord } from "@linglot/core";
+import { needCtx } from "../../src/common.js";
+import { zSaidClass } from "../../src/class-id.js";
+import { hearClass, noClasses, notDone, unknownClass } from "../../src/coping.js";
+import { isPossibleClass } from "../../src/domain/classes.js";
+import { classRecord, studentRecord } from "../../src/records.js";
+import { studentAmong, whichStudent } from "../../src/student-person.js";
+import { maySeeClass, seesAllClasses, visibleClasses } from "../../src/visible-classes.js";
+import { FEATURE_ID, type Ctx } from "./engine.js";
+
+/*
+ * Vinh's connectors: he reads the centre's own sources as they are (what is on file, the class's Google Sheet, Zalo) and works
+ * the answer out himself. There is one per source, not one per question. The management reads everything, a teacher their own
+ * classes; the family's side of the same record is family-qa's `child.open`.
+ */
+
+const nonce = z.string().min(1).default(() => randomUUID());
+const READERS = ["role:bql", "role:admin", "role:chuyen_mon(any-class)", "role:gv(any-class)", "role:ta(any-class)"] as const;
+const READ = { feature: FEATURE_ID, readOnly: true, noConfirm: true, reach: "read" as const, permission: [...READERS] };
+
+const say = (vi: string): ActionResult => notDone({ vi, en: vi }, { why: vi, keep: false });
+const CODE = /(?<![\p{L}\d])(?:[ABC][12]\s?[.,]\s?\d{1,2}|IE(?:LTS)?\s?\d{1,2})(?!\d)/giu;
+/** The class codes written in a text, first one first. */
+const codesIn = (text: string): string[] => [...new Set([...text.matchAll(CODE)].map((m) => zSaidClass.parse(m[0])))];
+
+/** The class, when this person may read it; else what to tell them. */
+function readable(actx: ActionCtx, ctx: Ctx, classId: string): ActionResult | undefined {
+  if (!isPossibleClass(classId) && !ctx.pack.classes.get(classId)) return unknownClass(ctx, classId);
+  hearClass(ctx, actx, classId);
+  return maySeeClass(ctx, actx.requester, classId) ? undefined : say(`Lớp ${classId} không phải lớp của người này nên không xem được.`);
+}
+
+// --- what is on file ----------------------------------------------------------------------------------------------------------
+
+const classOpen = defineAction({
+  ...READ,
+  id: "class.open",
+  description: {
+    vi: "Mở hồ sơ một lớp: mọi thứ em đang có về lớp đó (lịch và các buổi, kế hoạch và bài tập từng tuần, ai nộp ai thiếu, giáo viên, danh sách học viên, nhóm Zalo của từng bạn, link file và link phòng). Bỏ trống classId: danh sách các lớp. Lớp đang nói tới thường đã mở sẵn ở HỒ SƠ ĐANG MỞ.",
+    en: "Opens a class's record: everything on file about it (lessons, plan and homework by week, who handed in, teachers, students, each student's Zalo group, file and room links). Without classId: the list of classes.",
+  },
+  examples: [{ vi: "lớp B1.7 học ngày nào, ai dạy, còn ai thiếu bài", en: "when does B1.7 meet, who teaches, who is missing work" }],
+  args: z.object({ classId: zSaidClass.optional(), nonce }),
+  idempotencyKey: (a) => a.nonce,
+  // The class people are talking about: named in the message, else the group's own, else the last one named before.
+  opens: (seen) => {
+    const named = codesIn(seen.text);
+    const last = seen.classId ?? codesIn([...seen.before].reverse().join("\n"))[0];
+    return (named.length > 0 ? named.slice(0, 2) : last !== undefined ? [last] : []).map((classId) => ({ classId }));
+  },
+  run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx) as Ctx;
+    if (a.classId === undefined) {
+      const mine = visibleClasses(ctx, actx.requester);
+      if (mine.length === 0) return Promise.resolve(noClasses(ctx, actx.requester));
+      return Promise.resolve({ data: { classes: mine.map((id) => ({ classId: id, students: ctx.pack.students.list(id).length })) } });
+    }
+    return Promise.resolve(readable(actx, ctx, a.classId) ?? { data: classRecord(ctx, a.classId) });
+  },
+});
+
+const studentOpen = defineAction({
+  ...READ,
+  id: "student.open",
+  description: {
+    vi: "Mở hồ sơ một học viên: bốn tuần gần nhất nộp gì, lúc nào, thiếu gì, điểm, bài đã chấm và đã trả chưa, buổi vắng, gia đình đã báo gì, nhóm Zalo riêng. student: tên như người ta gọi; classId nếu biết.",
+    en: "Opens a student's record: the last four weeks of homework with times, what is missing, marks, marked work and whether it was given back, absences, what the family told us, the Zalo group. student: the name as people say it; classId when known.",
+  },
+  examples: [{ vi: "Minh dạo này thế nào, tuần trước thiếu gì", en: "how is Minh doing, what was missing last week" }],
+  args: z.object({ student: z.string().min(1).max(100), classId: zSaidClass.optional(), nonce }),
+  idempotencyKey: (a) => a.nonce,
+  run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx) as Ctx;
+    const no = a.classId === undefined ? undefined : readable(actx, ctx, a.classId);
+    if (no) return Promise.resolve(no);
+    const roster = (a.classId !== undefined ? [a.classId] : visibleClasses(ctx, actx.requester)).flatMap((c) => ctx.pack.students.list(c));
+    const found = studentAmong(ctx, roster, a.student);
+    if (!found.ok) return Promise.resolve(whichStudent(a.student, found.options, a.classId !== undefined ? `lớp ${a.classId}` : "các lớp", a.classId ?? "the classes", a.classId === undefined));
+    return Promise.resolve({ data: studentRecord(ctx, found.student.classId, found.student.id, { forFamily: false }) });
+  },
+});
+
+// --- the class's Google Sheet ---------------------------------------------------------------------------------------------------
+
+const ROWS = 120;
+
+const sheetOpen = defineAction({
+  ...READ,
+  id: "sheet.open",
+  description: {
+    vi: "Mở thẳng file Google Sheets của lớp (link sheet, link docs): không ghi tab thì ra tên các tab, ghi tab thì ra nội dung tab đó. find: chỉ lấy những dòng có chữ này và các dòng quanh nó. Dùng khi hồ sơ lớp chưa có điều cần tìm hoặc người ta bảo xem trong file. Chỉ đọc.",
+    en: "Opens the class's Google Sheet itself: without tab, the names of its tabs; with tab, what it holds. find: only the rows with these words and those around them. For what the class record does not have, or when told to look in the file. Read-only.",
+  },
+  examples: [{ vi: "xem trong file lớp B1.7 tab kế hoạch tuần này ghi gì", en: "look in the B1.7 sheet, what does the plan tab say this week" }],
+  args: z.object({ classId: zSaidClass, tab: z.string().max(100).optional(), find: z.string().max(100).optional(), nonce }),
+  idempotencyKey: (a) => a.nonce,
+  async run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx) as Ctx;
+    const no = readable(actx, ctx, a.classId);
+    if (no) return no;
+    try {
+      const tabs = await ctx.pack.sheets.tabTitles(a.classId);
+      if (tabs === undefined) return say(`Lớp ${a.classId} chưa có link file. Xin link rồi lưu cho lớp.`);
+      if (a.tab === undefined) return { data: { classId: a.classId, tabs } };
+      const name = foldVi(a.tab).trim();
+      const title = tabs.find((x) => foldVi(x).trim() === name) ?? tabs.find((x) => foldVi(x).includes(name));
+      const tab = title === undefined ? undefined : await ctx.pack.sheets.readTab(a.classId, title);
+      if (!tab) return { data: { classId: a.classId, noSuchTab: a.tab, tabs } };
+      const rows = tab.rows.map((r, i) => ({ row: i + 1, text: r.map((c) => c.trim()).filter((c) => c !== "").join(" | ") })).filter((r) => r.text !== "");
+      const want = foldVi(a.find ?? "").trim();
+      const near = want === "" ? rows : rows.filter((_, i) => rows.slice(Math.max(0, i - 2), i + 9).some((x) => foldVi(x.text).includes(want)));
+      const shown = near.slice(0, ROWS);
+      return { data: { classId: a.classId, tab: tab.title, rows: shown.map((r) => `${r.row}: ${r.text}`), ...(near.length > shown.length ? { more: `còn ${near.length - shown.length} dòng, dùng find để tìm` } : {}) } };
+    } catch (err) {
+      ctx.log.info({ classId: a.classId, err: err instanceof Error ? err.message : "error" }, "the class's file could not be opened for a question");
+      return say(`Chưa mở được file của lớp ${a.classId}. Cần chia sẻ file cho ${ctx.pack.google.email() ?? "tài khoản Google của em"} với quyền chỉnh sửa.`);
+    }
+  },
+});
+
+// --- Zalo ---------------------------------------------------------------------------------------------------------------------
+
+const MESSAGES = 40;
+const KIND_VI: Record<string, string> = { main: "nhóm chính", teachers: "nhóm giáo viên", private: "nhóm riêng", one_to_one: "nhóm 1-1", staff: "nhóm nhân viên", unknown: "chưa rõ nhóm gì" };
+
+const zaloOpen = defineAction({
+  ...READ,
+  id: "zalo.open",
+  description: {
+    vi: "Xem Zalo của em: không ghi group thì ra các nhóm em đang ở (có thể lọc theo classId); ghi group (tên nhóm, gần đúng cũng được) thì ra thành viên và những tin gần đây em còn giữ trong nhóm đó. Dùng khi hỏi em đã vào nhóm nào, nhóm có ai, trong nhóm vừa nói gì. Chỉ đọc.",
+    en: "Looks at my Zalo: without group, the groups I am in (classId narrows it); with group (its name, roughly is fine), its members and the recent messages I kept there. For which groups I am in, who is in one, what was said there. Read-only.",
+  },
+  examples: [{ vi: "em vào nhóm giáo viên B1.7 chưa, trong đó có ai", en: "are you in the B1.7 teachers' group, who is in it" }],
+  args: z.object({ group: z.string().max(150).optional(), classId: zSaidClass.optional(), nonce }),
+  idempotencyKey: (a) => a.nonce,
+  async run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx) as Ctx;
+    const r = actx.requester;
+    const all = seesAllClasses(ctx, r);
+    const mine = new Set(visibleClasses(ctx, r));
+    const open = ctx.directory.activeGroups().filter((g) => (all || (g.classId !== undefined && mine.has(g.classId))) && (a.classId === undefined || g.classId === a.classId || g.classId === undefined));
+    const line = (g: GroupRecord): string => `${g.name}: ${KIND_VI[g.kind] ?? g.kind}${g.classId !== undefined ? ` lớp ${g.classId}` : ""}${g.confirmed || g.kind === "unknown" ? "" : " (chưa chắc)"}`;
+    if (a.group === undefined) return { data: { groups: open.map(line) } };
+    const want = foldVi(a.group).trim();
+    const words = want.split(/\s+/u);
+    const hits = open.filter((g) => foldVi(g.name) === want);
+    const near = hits.length > 0 ? hits : open.filter((g) => words.every((w) => foldVi(g.name).includes(w)));
+    const g = near[0];
+    if (g === undefined || near.length > 1) return { data: { whichGroup: (near.length > 0 ? near : open).slice(0, 60).map(line) } };
+    let members: string[] | undefined;
+    try {
+      members = (await ctx.pack.channel.groupMembers(g.zaloId)).filter((m) => !m.isSelf).map((m) => m.displayName);
+    } catch {
+      members = undefined; // Zalo did not answer: the rest still helps.
+    }
+    const since = new Date(ctx.clock.now().getTime() - 14 * 86_400_000);
+    const at = (d: Date): string => { const p = vnParts(d); return `${p.d}/${p.m} ${String(p.hh).padStart(2, "0")}:${String(p.mm).padStart(2, "0")}`; };
+    const messages = ctx.pack.archive.recent(g.zaloId, MESSAGES, since).map((m) => `[${at(m.at)}] ${m.direction === "out" ? "em" : (m.senderName ?? "?")}: ${m.text?.slice(0, 300) ?? "(không lưu lời)"}${m.attachmentCount > 0 ? ` [${m.attachmentCount} ảnh/tệp]` : ""}`);
+    return { data: { group: line(g), members: members ?? "Zalo chưa trả lời", messages } };
+  },
+});
+
+export const connectors: AnyActionDef[] = [classOpen, studentOpen, sheetOpen, zaloOpen];

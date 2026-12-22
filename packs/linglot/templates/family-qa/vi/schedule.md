@@ -1,1 +1,0 @@
-{{#if hasNext}}Dạ lớp {{classId}} học {{lessons}} ạ.{{/if}}{{#if noNext}}Dạ lịch lớp {{classId}} chưa được nhập vào máy nên {{me}} chưa biết hôm nào lớp học ạ.{{/if}}{{#if hasCancelled}} Buổi {{cancelled}} lớp nghỉ.{{/if}}{{#if hasBreak}} Lớp nghỉ {{breaks}}.{{/if}}{{#if linkPosted}} Link buổi học hôm nay cô đã gửi trong nhóm lớp lúc {{linkAt}} ạ.{{/if}}

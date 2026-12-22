@@ -218,52 +218,6 @@ export function reasonsOf(ctx: Ctx, f: ClassFacts, o: { all: boolean }): Bi[] {
   return out;
 }
 
-/** The text of `class.week`: the week of one class, for its staff. */
-export function classWeekText(ctx: Ctx, cls: Pick<ClassRecord, "id">, now: Date): Bi {
-  const f = classFacts(ctx, cls, now);
-  const w = weekText(f.week);
-  const vi = [`Lớp ${f.classId}, ${w.vi} (${f.students} học viên):`];
-  const en = [`${f.classId}, ${w.en} (${f.students} students):`];
-  const plan: Record<PlanState, Bi> = {
-    posted: { vi: "đã đăng", en: "posted" },
-    missing: { vi: "chưa có", en: "not made yet" },
-    skipped: { vi: "tuần nghỉ, không có kế hoạch", en: "a week off, no plan" },
-    none: { vi: "tuần này không có buổi học", en: "no lesson this week" },
-  };
-  vi.push(`- Kế hoạch tuần: ${plan[f.plan].vi}`);
-  en.push(`- Weekly plan: ${plan[f.plan].en}`);
-  if (f.work.length === 0) {
-    vi.push("- Bài tập: chưa có bài nào được giao trong hệ thống");
-    en.push("- Homework: none on record");
-  }
-  for (const x of f.work) {
-    const head = `${KIND_NAMES[x.assignment.kind].vi} (hạn ${ddmm(x.assignment.dueAt)})`;
-    const headEn = `${KIND_NAMES[x.assignment.kind].en} (due ${ddmm(x.assignment.dueAt)})`;
-    const late = x.late > 0 ? { vi: `, ${x.late} bạn nộp muộn`, en: `, ${x.late} late` } : { vi: "", en: "" };
-    const names = namesText(x.missing.map((m) => m.name));
-    const miss = x.missing.length > 0 ? { vi: `; chưa nộp: ${names.vi}`, en: `; not handed in: ${names.en}` } : { vi: "", en: "" };
-    vi.push(`- ${head}: ${x.received}/${x.expected} đã nộp${late.vi}${miss.vi}`);
-    en.push(`- ${headEn}: ${x.received}/${x.expected} handed in${late.en}${miss.en}`);
-  }
-  const stats: Record<StatsState, Bi> = {
-    posted: { vi: "đã đăng", en: "posted" },
-    "by-person": { vi: "người trong ban của lớp đã tự đăng", en: "posted by a staff member" },
-    waiting: { vi: "đang chờ duyệt", en: "waiting for approval" },
-    draft: { vi: "bản nháp ở chế độ thử", en: "a trial-mode draft" },
-    skipped: { vi: "không được đăng (chưa duyệt kịp)", en: "not posted (not approved in time)" },
-  };
-  const s = f.lastStats === undefined ? { vi: "không có", en: "none" } : stats[f.lastStats];
-  vi.push(`- Thống kê tuần trước: ${s.vi}`);
-  en.push(`- Last week's stats: ${s.en}`);
-  vi.push(`- Tin phụ huynh đang chờ trả lời: ${f.waiting}${f.openCases > 0 ? ` (và ${f.openCases} câu hỏi đã chuyển chưa có trả lời)` : ""}`);
-  en.push(`- Parent messages waiting for a reply: ${f.waiting}${f.openCases > 0 ? ` (and ${f.openCases} passed-on question${f.openCases === 1 ? "" : "s"} not answered)` : ""}`);
-  if (f.lapses.length > 0) {
-    vi.push(`- Việc làm muộn tuần này: ${f.lapses.join(", ")}`);
-    en.push(`- Steps done late this week: ${f.lapses.join(", ")}`);
-  }
-  return { vi: vi.join("\n"), en: en.join("\n") };
-}
-
 // --- staff.remind ----------------------------------------------------------------------------------------------------------
 
 /** One step a class's GV is waited on for, as the GV reads it. `key` names it in the reminder's once-a-day key. */

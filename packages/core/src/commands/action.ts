@@ -9,7 +9,7 @@ import type { SettingsRegistry } from "../settings/settings.js";
 import type { Logger } from "../log/logger.js";
 import type { TemplatesPort } from "../features/templates.js";
 import type { Bi } from "../i18n/lang.js";
-import type { ActionResult, ApproverSpec, Mode, PermissionRule, Requester } from "./types.js";
+import type { ActionResult, ApproverSpec, Mode, PermissionRule, Requester, Seen } from "./types.js";
 import type { Reach } from "./access.js";
 
 export type ActionCtx = {
@@ -86,6 +86,11 @@ export type ActionDef<A> = {
    * Leave it unset when in doubt: unset is the safe side.
    */
   readOnly?: boolean;
+  /**
+   * A record he has open before he reads a message: which ones (their arguments) from what is being talked about. They are
+   * read through the bus like any other, so nobody is shown what they may not see. Read-only `noConfirm` actions only.
+   */
+  opens?: (seen: Seen) => Record<string, unknown>[];
   /**
    * How far the action reaches, for the access table (`commands/access.ts`): "read" (changes and sends nothing),
    * "thread" (only the thread it is asked in), "class" (one class's groups), "multi" (several groups or classes),

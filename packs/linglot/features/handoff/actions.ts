@@ -31,6 +31,9 @@ const noticeArgs = z.object({
   text: z.string().min(1).max(1000),
   /** The child is ill (absence, excuse): left out, the words themselves are read. */
   sick: z.boolean().optional(),
+  /** Absence, excuse: the days it is for, when they name them; a day that cannot be read is as if none was named. */
+  from: z.iso.date().optional().catch(undefined),
+  to: z.iso.date().optional().catch(undefined),
   /** For a question: what it is about, so the right person is asked (default: teaching, the class's GV). */
   topic: z.enum(TOPICS).optional(),
   nonce,
@@ -76,7 +79,7 @@ async function familyNotice(actx: ActionCtx, a: NoticeArgs): Promise<ActionResul
   }
   const now = ctx.clock.now();
   const s = ctx.settings.get<HandoffSettings>(child.classId);
-  const notice = ctx.pack.notices.add({ kind: a.kind, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now });
+  const notice = ctx.pack.notices.add({ kind: a.kind, threadId: r.threadId, ...(child.studentId !== undefined ? { studentId: child.studentId } : {}), classId: child.classId, senderId: r.zaloId, text: a.text, at: now, ...(a.from !== undefined ? { days: { from: a.from, to: a.to !== undefined && a.to >= a.from ? a.to : a.from } } : {}) });
   if (a.kind === "absence" || a.kind === "excuse") {
     const sick = a.sick ?? saysSick(a.text);
     const paused = sick && child.studentId !== undefined && actx.mode !== "shadow";
@@ -138,8 +141,8 @@ const familyNoticeAction = defineAction({
   reach: "thread",
   permission: ["everyone"],
   description: {
-    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin gia hạn nộp bài), dispute (nói con đã nộp mà vẫn bị ghi thiếu, hoặc bài đã chấm gửi về có câu chấm sai: “cô chấm sai câu 5”), question (câu hỏi mà công cụ khác không trả lời được: dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. sick (chỉ cho absence, excuse): true khi con bị ốm. topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại, báo GV/TA và trả lời một câu; không bao giờ tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
-    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks for more time), dispute (says the work was handed in but is marked missing, or that returned graded work has an item graded wrong: “cô chấm sai câu 5”), question (anything no other tool answers: a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. sick (absence, excuse only): true when the child is ill. topic (question only): homework, grades, teaching, progress or other. Vinh records it, tells the GV/TA and replies one line; never grants, extends or promises anything. Not for fees or complaints.",
+    vi: "Gia đình báo một việc cho thầy cô, trong nhóm của gia đình: kind = absence (con nghỉ buổi học), excuse (lý do nộp muộn hay vắng), extension (xin gia hạn nộp bài), dispute (nói con đã nộp mà vẫn bị ghi thiếu, hoặc bài đã chấm gửi về có câu chấm sai: “cô chấm sai câu 5”), question (câu hỏi mà công cụ khác không trả lời được: dạy bù, đổi lịch, nhận xét…). text: lời của người nói, nguyên văn. sick (chỉ cho absence, excuse): true khi con bị ốm. from, to (absence, excuse): ngày nghỉ họ nói, dạng yyyy-mm-dd (“thứ 7 cháu nghỉ” thì from là ngày thứ 7 đó; một ngày thì bỏ to). topic (chỉ cho question): homework, grades, teaching, progress hoặc other. Vinh ghi lại, báo GV/TA và trả lời một câu; không bao giờ tự cho phép, gia hạn hay hứa. Không dùng cho học phí, khiếu nại.",
+    en: "A family tells the teachers something, in the family's own group: kind = absence (the child misses a lesson), excuse (a reason for late work or an absence), extension (asks for more time), dispute (says the work was handed in but is marked missing, or that returned graded work has an item graded wrong: “cô chấm sai câu 5”), question (anything no other tool answers: a make-up lesson, a schedule change, feedback…). text: the person's words, word for word. sick (absence, excuse only): true when the child is ill. from, to (absence, excuse): the days they name, as yyyy-mm-dd (one day: leave out to). topic (question only): homework, grades, teaching, progress or other. Vinh records it, tells the GV/TA and replies one line; never grants, extends or promises anything. Not for fees or complaints.",
   },
   examples: [
     { vi: "Tối nay cháu ốm, xin nghỉ buổi học ạ.", en: "My child is ill tonight and will miss the lesson." },

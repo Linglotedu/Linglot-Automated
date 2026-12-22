@@ -684,4 +684,13 @@ CREATE TABLE p_linglot_day_words (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "013_notice_days",
+    sql: `
+-- The days an absence told ahead is for ("thứ 7 cháu nghỉ"), yyyy-mm-dd; null when the family named none: the day it was told.
+ALTER TABLE p_linglot_notices ADD COLUMN from_day TEXT;
+ALTER TABLE p_linglot_notices ADD COLUMN to_day TEXT;
+`,
+  },
 ];

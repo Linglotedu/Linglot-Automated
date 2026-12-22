@@ -1,1 +1,0 @@
-{{#if has}}Dạ điểm của {{name}}: {{scores}} ạ.{{/if}}{{#if none}}Dạ thống kê điểm của lớp {{classId}} chưa được gửi lên nhóm lớp ạ; khi cô duyệt xong, thống kê sẽ có trên nhóm lớp.{{/if}}

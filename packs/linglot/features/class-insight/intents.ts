@@ -22,13 +22,6 @@ export const classInsightIntents: RuleIntent[] = [
     command: (a) => (a.level === undefined ? { vi: "tiến độ các lớp", en: "progress of the classes" } : { vi: `tiến độ các lớp ${str(a.level)}`, en: `progress of the ${str(a.level)} classes` }),
   },
   {
-    action: "class.week",
-    feature: FEATURE_ID,
-    label: { vi: "Tuần này của một lớp", en: "A class's week" },
-    example: { vi: "lớp B2.2 tuần này thế nào", en: "how is B2.2 this week" },
-    command: (a) => ({ vi: `lớp ${str(a.classId)} tuần này thế nào`, en: `how is ${str(a.classId)} this week` }),
-  },
-  {
     action: "week.summary",
     feature: FEATURE_ID,
     label: { vi: "Tóm tắt tuần này", en: "Summary of this week" },

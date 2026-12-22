@@ -6,9 +6,9 @@ import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { missingOf, noClasses, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS, levelOf, type ClassRecord } from "../../src/domain/classes.js";
 import { mondayOfIsoWeek } from "../../src/domain/weeks.js";
+import { connectors } from "./connectors.js";
 import {
   classFacts,
-  classWeekText,
   FEATURE_ID,
   hhmm,
   isBehind,
@@ -130,43 +130,6 @@ export const overviewAction = staffTool(defineAction({
     if (!oversees(actx, ctx, { ...(a.level !== undefined ? { level: a.level } : {}), ...(a.classId !== undefined ? { classId: a.classId } : {}) })) return Promise.resolve(notTheirs());
     if (a.classId === undefined && classesFor(ctx, a).length === 0) return Promise.resolve(noClasses(ctx, actx.requester, a.level));
     return Promise.resolve(biMessage(overviewText(ctx, a)));
-  },
-}));
-
-// --- class.week -----------------------------------------------------------------------------------------------------------
-
-const classArgs = z.object({ classId: zSaidClass, nonce });
-type ClassArgs = z.infer<typeof classArgs>;
-
-const MISSING_EN: Record<string, string> = { "lịch học": "the timetable", "giáo viên chính": "the main teacher", "danh sách học viên": "the student list" };
-
-/** "Lớp mình tuần này thế nào?", "sao C1.2 chưa có kế hoạch?": one class's week for its staff. */
-const classWeekAction = staffTool(defineAction({
-  id: "class.week",
-  feature: FEATURE_ID,
-  description: {
-    vi: "Một lớp tuần này thế nào, nói chung: kế hoạch tuần (đã đăng, chờ duyệt hay chưa có), từng bài đã nộp bao nhiêu và ai chưa nộp, thống kê tuần trước, tin phụ huynh đang chờ, việc làm muộn. Chỉ đọc. classId: mã lớp như B2.2.",
-    en: "One class's week: the weekly plan (posted, waiting or not made), how many handed in each assignment and who has not, last week's stats, parent messages waiting, steps done late. Read-only. classId: a class code such as B2.2.",
-  },
-  examples: [
-    { vi: "Lớp B2.2 tuần này thế nào?", en: "how is B2.2 doing this week?" },
-    { vi: "Sao C1.2 chưa có kế hoạch?", en: "why does C1.2 have no plan yet?" },
-  ],
-  readOnly: true,
-  grounded: ["classId"],
-  reach: "read",
-  args: classArgs,
-  permission: [...CLASS_READERS],
-  scope: (a) => a.classId,
-  noConfirm: true,
-  idempotencyKey: (a) => a.nonce,
-  run(actx, a: ClassArgs): Promise<ActionResult> {
-    const ctx = needCtx(actx);
-    const missing = missingOf(ctx, a.classId);
-    const text = classWeekText(ctx, ctx.pack.classes.view(a.classId), ctx.clock.now());
-    // What nobody has entered explains an empty week better than the empty week does.
-    const why: Bi = missing.length > 0 ? { vi: `\n(Lớp ${a.classId} chưa có: ${missing.join(", ")}.)`, en: `\n(Not entered yet for ${a.classId}: ${missing.map((m) => MISSING_EN[m] ?? m).join(", ")}.)` } : { vi: "", en: "" };
-    return Promise.resolve(biMessage({ vi: `${text.vi}${why.vi}`, en: `${text.en}${why.en}` }));
   },
 }));
 
@@ -345,4 +308,4 @@ export const remindAction = staffTool(defineAction({
   run: remindRun,
 }));
 
-export const classInsightActions: AnyActionDef[] = [overviewAction, classWeekAction, summaryAction, remindAction, remindSendAction];
+export const classInsightActions: AnyActionDef[] = [...connectors, overviewAction, summaryAction, remindAction, remindSendAction];

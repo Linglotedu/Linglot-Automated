@@ -191,6 +191,9 @@ export function tick(ctx: Ctx): void {
 
 // --- what is waiting (watch.unanswered, the morning message) ---------------------------------------------------------------------
 
+/** What they wrote, when it is kept. */
+const quoted = (text: string | null | undefined): string => (text ? `: “${text.replace(/\s+/gu, " ").slice(0, 160)}”` : "");
+
 /** Lines about the family messages still waiting for a person, for the classes in `classIds` (all when undefined). */
 export function unansweredLines(ctx: Ctx, classIds: Set<string> | undefined): Bi[] {
   const now = ctx.clock.now();
@@ -201,20 +204,22 @@ export function unansweredLines(ctx: Ctx, classIds: Set<string> | undefined): Bi
     if (!wanted(r.class_id)) continue;
     const where = whereOf(ctx, r.thread_id, r.class_id, r.student_id ?? undefined);
     const mins = workingMinutesBetween(new Date(r.at), now, classHours(ctx, r.class_id));
+    const said = ctx.db.prepare("SELECT sender_name AS name, text FROM messages WHERE thread_id = ? AND msg_id = ?").get(r.thread_id, r.msg_id) as { name: string | null; text: string | null } | undefined;
+    const who = said?.name ? ` (${said.name})` : "";
     lines.push({
-      vi: `${where.vi}: tin lúc ${whenOf(new Date(r.at))}, chưa ai trả lời (${mins} phút làm việc)`,
-      en: `${where.en}: message at ${whenOf(new Date(r.at))}, no reply yet (${mins} working minutes)`,
+      vi: `${where.vi}${who}: tin lúc ${whenOf(new Date(r.at))}, chưa ai trả lời (${mins} phút làm việc)${quoted(said?.text)}`,
+      en: `${where.en}${who}: message at ${whenOf(new Date(r.at))}, no reply yet (${mins} working minutes)${quoted(said?.text)}`,
     });
   }
-  type CaseRow = { n: number; thread_id: string; class_id: string; student_id: string | null; asked_at: string; escalated_at: string | null };
-  const open = ctx.db.prepare("SELECT n, thread_id, class_id, student_id, asked_at, escalated_at FROM f_handoff_cases WHERE state = 'open' ORDER BY n").all() as CaseRow[];
+  type CaseRow = { n: number; thread_id: string; class_id: string; student_id: string | null; asked_at: string; escalated_at: string | null; text: string | null };
+  const open = ctx.db.prepare("SELECT n, thread_id, class_id, student_id, asked_at, escalated_at, text FROM f_handoff_cases WHERE state = 'open' ORDER BY n").all() as CaseRow[];
   for (const c of open) {
     if (!wanted(c.class_id)) continue;
     const where = whereOf(ctx, c.thread_id, c.class_id, c.student_id ?? undefined);
     const passed = c.escalated_at !== null;
     lines.push({
-      vi: `${where.vi}: ${codeOf(c.n)} đã hỏi lúc ${whenOf(new Date(c.asked_at))}, chưa có câu trả lời${passed ? ", đã chuyển ban quản lý" : ""}`,
-      en: `${where.en}: ${codeOf(c.n)} asked at ${whenOf(new Date(c.asked_at))}, not answered yet${passed ? ", passed to the management" : ""}`,
+      vi: `${where.vi}: ${codeOf(c.n)} đã hỏi lúc ${whenOf(new Date(c.asked_at))}, chưa có câu trả lời${passed ? ", đã chuyển ban quản lý" : ""}${quoted(c.text)}`,
+      en: `${where.en}: ${codeOf(c.n)} asked at ${whenOf(new Date(c.asked_at))}, not answered yet${passed ? ", passed to the management" : ""}${quoted(c.text)}`,
     });
   }
   return lines;

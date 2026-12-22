@@ -134,7 +134,7 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
   it("a GV asking for every class is refused (by the access table), and still sees their own class's week", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
     t.ai.reply(hears(/lop nao dang cham/), relays("progress.overview", { behindOnly: true }));
-    t.ai.reply(hears(/lop b2\.2 tuan nay/), calls("class.week", { classId: "B2.2" }));
+    t.ai.reply(hears(/lop b2\.2 tuan nay/), { reply: "Kế hoạch đăng rồi, K12 còn mỗi Hiền chưa nộp." });
     await dm(t, GV, "lớp nào đang chậm?");
     await t.flush();
     const refused = textsTo(t, GV).join("\n");
@@ -143,10 +143,16 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
 
     await dm(t, GV, "lớp B2.2 tuần này thế nào?");
     await t.flush();
-    const week = textsTo(t, GV).at(-1) ?? "";
-    expect(week).toContain("Lớp B2.2, tuần 21/12–27/12 (5 học viên):");
-    expect(week).toContain("- Kế hoạch tuần: đã đăng");
-    expect(week).toContain("- K12 (hạn 24/12): 4/5 đã nộp; chưa nộp: Phạm Minh Hiền");
+    // The class's record lay open before he read the question: no tool had to be picked.
+    expect(textsTo(t, GV).at(-1)).toBe("Kế hoạch đăng rồi, K12 còn mỗi Hiền chưa nộp.");
+    const read = t.ai.calls.at(-1)?.input.text ?? "";
+    expect(read).toContain("HỒ SƠ ĐANG MỞ (class.open)");
+    expect(read).toMatch(/"notHandedIn":\["Phạm Minh Hiền"\]/u);
+    // Another teacher's class is not opened for them.
+    t.ai.reply(hears(/b1\.7/), { reply: "Lớp đó không phải lớp mình." });
+    await dm(t, GV, "B1.7 thì sao?");
+    await t.flush();
+    expect(t.ai.calls.at(-1)?.input.text ?? "").not.toContain("HỒ SƠ ĐANG MỞ");
   }, 120_000);
 
   it("a chuyên môn scoped to one level does not see every class", async () => {

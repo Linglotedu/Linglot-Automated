@@ -652,7 +652,7 @@ export class Pipeline {
     const history = this.memory.history(e.threadId, archived, e.msgId);
     // A family's photos are looked at only when they ask about them; otherwise they are homework on its way.
     const photos = !family || mode === "direct" || ASKS.test(foldVi(e.text ?? "")) ? this.memory.photosFor(e, !family && o.called) : [];
-    const { images, fileNotes, seen } = await this.openFiles(photos);
+    const { images, fileNotes, seen: opened } = await this.openFiles(photos);
     const rankOfLine = (id: string | undefined): Rank => {
       if (id === undefined) return "unknown";
       const m = e.threadKind === "group" ? this.d.directory.memberRole?.(e.threadId, id)?.role : undefined;
@@ -689,12 +689,15 @@ export class Pipeline {
       return [{ info, summary, where, ...(intent ? { intent } : {}) }];
     });
     const apart: Requester = { kind: "person", zaloId: e.senderId, threadId: e.senderId };
+    const about = o.group?.classId ?? ownClass;
+    const seen = { text: [e.text ?? "", e.quote?.text ?? ""].join("\n"), before: history.slice(-8).map((l) => l.text), ...(about !== undefined ? { classId: about } : {}) };
+    const open = tools.flatMap((t) => (t.info.opens?.(seen) ?? []).map((args) => ({ action: t.info.id, args })));
     const quoted = this.quotedLine(e, history, (id, name) => label(name, rankOfLine(id)));
     const attached = attachmentNote(e);
     return {
-      text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > seen ? { lostPhotos: photos.length - seen } : {}),
+      text: (e.text ?? "").normalize("NFC"), ...(attached !== "" ? { attached } : {}), images, ...(photos.length > opened ? { lostPhotos: photos.length - opened } : {}),
       ...(quoted !== undefined ? { quoted } : {}), mustAnswer, audience, lang: o.lang, situation, history,
-      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
+      nameOf: (l) => label(l.senderName, rankOfLine(l.senderId)), self: persona.name, tools, open, sheet: o.stranger === "outsider" ? OUTSIDER_SHEET : family ? FAMILY_SHEET : (this.d.capabilities?.({ state: o.stranger === undefined }) ?? ""),
       ...(family || o.stranger !== undefined ? {} : this.remembered(e.threadId, e.senderId, o.group?.classId ?? ownClass, [e.text ?? "", e.quote?.text ?? ""].join(" "))),
       ...(ownClass !== undefined ? { ownClass } : {}), quietThread: privately && (o.facts.ownClass === true || rank === "admin" || rank === "bql"),
       ...(o.taken !== undefined ? { taken: o.taken } : {}), ...(o.overheard === true ? { overheard: true } : {}),

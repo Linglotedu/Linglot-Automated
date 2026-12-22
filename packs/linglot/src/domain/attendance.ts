@@ -8,6 +8,8 @@ import type { StudentStore } from "../students.js";
 export type Absence = { sessionId: string; date: string; n?: number; excused: boolean };
 
 const DAY = 86_400_000;
+/** How long ahead a family may tell of an absence. */
+const TOLD_AHEAD_DAYS = 90;
 
 /** `set_by` of an absence read from the class file; a person's own correction is never replaced by it. */
 const FROM_FILE = "file:danh-sach";
@@ -78,7 +80,7 @@ export class Attendance {
     return report.absentees.some((name) => absenteeOf(name, roster) === studentId);
   }
 
-  /** True when the family told Vinh the child would miss (or missed) that day: an absence or excuse notice from the day before to the day itself. */
+  /** True when the family told Vinh the child would miss (or missed) that day: a notice for that day, or one that names no day, from the day before to the day itself. */
   excused(studentId: string, date: string): boolean {
     const own = this.db.prepare("SELECT excused FROM p_linglot_absences WHERE student_id = ? AND session_id IN (SELECT id FROM p_linglot_sessions WHERE date = ?) AND present = 0").get(studentId, date) as
       | { excused: number }
@@ -86,7 +88,8 @@ export class Attendance {
     if (own?.excused === 1) return true;
     const from = vnMidnight(addDays(date, -1));
     const to = new Date(vnMidnight(date).getTime() + DAY);
-    return this.notices.since(from, { studentId }).some((x) => (x.kind === "absence" || x.kind === "excuse") && x.at.getTime() < to.getTime());
+    return this.notices.since(vnMidnight(addDays(date, -TOLD_AHEAD_DAYS)), { studentId }).some((x) =>
+      (x.kind === "absence" || x.kind === "excuse") && (x.days !== undefined ? x.days.from <= date && date <= x.days.to : x.at >= from && x.at < to));
   }
 
   /**

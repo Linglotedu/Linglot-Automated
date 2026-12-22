@@ -19,7 +19,7 @@ describe("conversation eval (fake AI)", () => {
       if (typeof c.args?.text === "string") expect(c.text, c.text).toContain(c.args.text);
     }
     for (const section of ["1", "2", "3", "4", "5", "6", "7", "8.A", "8.B", "8.C", "8.D", "8.E", "9"]) expect(cases.some((c) => c.section === section), section).toBe(true);
-    for (const id of ["homework.status", "schedule.next", "week.plan", "howto", "scores.mine", "family.notice", "homework.missing", "homework.remindClass", "progress.overview", "week.summary", "stats.status", "watch.unanswered", "family.relay"]) {
+    for (const id of ["child.open", "class.open", "howto", "family.notice", "homework.missing", "homework.remindClass", "progress.overview", "week.summary", "stats.status", "watch.unanswered", "family.relay"]) {
       expect(cases.some((c) => c.expect === id), id).toBe(true);
     }
     expect(cases.filter((c) => c.expect === "none").length).toBeGreaterThanOrEqual(15);

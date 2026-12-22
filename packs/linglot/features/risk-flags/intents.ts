@@ -19,14 +19,6 @@ export const riskFlagsIntents: RuleIntent[] = [
           : { vi: "học viên đang theo dõi", en: "flagged students" },
   },
   {
-    // "Minh dạo này thế nào?", "how is Minh doing?"
-    action: "student.overview",
-    feature: FEATURE_ID,
-    label: { vi: "Tình hình một học viên", en: "How a student is doing" },
-    example: { vi: "<tên> dạo này thế nào", en: "how is <name> doing" },
-    command: (a) => ({ vi: `${str(a.student)} dạo này thế nào`, en: `how is ${str(a.student)} doing` }),
-  },
-  {
     // "Chị nhắc Minh rồi", "đã nhắc bạn An rồi": read back before the flag changes.
     action: "flag.reminded",
     feature: FEATURE_ID,

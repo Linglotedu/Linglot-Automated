@@ -78,7 +78,7 @@ export type Platform = {
   /** Photos and files of messages, downloaded once and kept in `data/media` for 30 days. Rejects only with `MediaError`. */
   media: MediaPort;
   /** What the archive holds about a person's messages (text only where the consent rules stored it). */
-  archive: Pick<Archive, "memberActivity">;
+  archive: Pick<Archive, "memberActivity" | "recent">;
   /** The control and test group ids pinned on this machine (by the admin page); empty until the admin picks them. */
   pinned: () => Pinned;
   /** Zalo ids of the machine's admins (`admins` in machine.yaml). */

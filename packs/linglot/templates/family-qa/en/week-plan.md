@@ -1,2 +1,0 @@
-{{#if posted}}The plan of class {{classId}} for the week {{week}}:
-{{plan}}{{/if}}{{#if byPerson}}The teacher posted the plan for the week {{week}} in the group of class {{classId}}.{{/if}}{{#if notPosted}}The teacher will post the plan of class {{classId}} for the week {{week}} in the class group soon.{{/if}}

@@ -71,73 +71,83 @@ const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter(
 const ask = (t: TestBot, action: string, zaloId: string, threadId: string, args: Record<string, unknown> = {}) =>
   t.bot.services.commands.run({ action, args, requester: { kind: "person", zaloId, threadId }, reason: "test" });
 
-const HIEN_STATUS = "Dạ tuần 21/12–27/12, Hiền đã nộp Workbook; còn thiếu K12 (hạn thứ 5, 24/12) ạ.";
-const AN_STATUS = "Dạ tuần 21/12–27/12, An còn thiếu K12 (hạn thứ 5, 24/12), Workbook (hạn thứ 6, 25/12) ạ.";
+/** What stood open before him when he read the family's message. */
+const opened = (t: TestBot): string[] => t.ai.calls.map((c) => c.input.text ?? "").filter((x) => x.includes("HỒ SƠ ĐANG MỞ"));
 
-describe("homework.status: the child comes from the family's group", () => {
-  it("answers each family about its own child, whatever names or class the model put in the arguments", async () => {
+describe("child.open: the record of the family's own child, open before he answers", () => {
+  it("gives each family its own child's homework, whoever is named, and nothing of the others", async () => {
     const { t } = await start();
-    // He invents a date, twice: the plain answer from the same facts is sent instead.
-    t.ai.reply(hears(/thieu bai/), calls("homework.status", { classId: "B1.7", student: "An" }, "Dạ cháu còn thiếu K12, hạn 26/12 ạ."));
-    await t.say(PG_HIEN, PARENT_HIEN, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
-    await t.say(PG_AN, PARENT_AN, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
-    await t.flush();
-    expect(textsTo(t, PG_HIEN)).toEqual([HIEN_STATUS]);
-    expect(textsTo(t, PG_AN)).toEqual([AN_STATUS]);
-    expect(textsTo(t, PG_HIEN).join(" ")).not.toContain("An ");
-    expect(t.ai.calls).toHaveLength(6); // per family: the tool, the answer, the answer again after the check
-  });
-
-  it("answers in his own words when every fact in them is in the tool's facts", async () => {
-    const { t } = await start();
-    const reply = "Dạ Hiền nộp Workbook rồi ạ, còn K12 hạn thứ 5 (24/12) thôi ạ.";
-    t.ai.reply(hears(/thieu bai/), calls("homework.status", {}, reply));
+    t.ai.reply(hears(/thieu bai/), { reply: "Dạ con còn thiếu K12, hạn thứ 5 (24/12) ạ." });
     await t.say(PG_HIEN, PARENT_HIEN, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
     await t.flush();
-    expect(textsTo(t, PG_HIEN)).toEqual([reply]);
+    expect(textsTo(t, PG_HIEN)).toEqual(["Dạ con còn thiếu K12, hạn thứ 5 (24/12) ạ."]);
+    expect(t.ai.calls).toHaveLength(1);
+    expect(opened(t)[0]).toMatch(/Hiền/u);
+    expect(opened(t)[0]).toMatch(/Workbook: đã nộp lúc/u);
+    expect(opened(t)[0]).toMatch(/K12 \(TAK12\): chưa thấy nộp, hạn 23:59 thứ 5 24\/12/u);
+    expect(opened(t)[0]).not.toContain("Lê An");
   });
 
-  it("answers nobody in the class group, about a child or the class", async () => {
+  it("leaves out a sentence with a date nobody showed him, and says the rest", async () => {
     const { t } = await start();
-    t.ai.reply(hears(/thieu bai/), calls("homework.status"));
-    await t.say(MG, PARENT_HIEN, "@Linglot con em còn thiếu bài gì không ạ", TAG);
+    t.ai.reply(hears(/thieu bai/), { reply: "Dạ con còn thiếu K12 ạ. Hạn là 26/12 nhé ạ." });
+    await t.say(PG_HIEN, PARENT_HIEN, "@Linglot con em tuần này còn thiếu bài gì không ạ", TAG);
     await t.flush();
-    expect(t.channel.sent).toEqual([]);
-    expect((await ask(t, "week.plan", PARENT_HIEN, MG)).messageVi).toBeUndefined();
+    expect(textsTo(t, PG_HIEN)).toEqual(["Dạ con còn thiếu K12 ạ."]);
   });
 
-  it("gives staff the same facts by class and name, with the full name", async () => {
+  it("opens nothing in the class group", async () => {
     const { t } = await start();
-    const out = await ask(t, "homework.status.staff", GV, GV, { classId: CLASS, student: "Lê An" });
-    expect(out.messageVi).toBe("Dạ tuần 21/12–27/12, Lê An còn thiếu K12 (hạn thứ 5, 24/12), Workbook (hạn thứ 6, 25/12) ạ.");
+    expect((await ask(t, "child.open", PARENT_HIEN, MG)).result?.data).toBeUndefined();
   });
-});
 
-describe("the other family reads", () => {
-  it("scores.mine tells only scores of weeks whose stats were posted", async () => {
+  it("tells only marks of weeks whose table was posted", async () => {
     const { t, hien } = await start();
-    const db = t.bot.services.db;
-    new ScoreStore({ db, clock: t.clock, emit: () => {} }).record({ classId: CLASS, isoWeek: "2026-W51", studentId: hien, kind: "k12", correct: 15, assigned: 20, source: "gv" });
-    const before = await ask(t, "scores.mine", PARENT_HIEN, PG_HIEN);
-    expect(before.messageVi).toBe("Dạ thống kê điểm của lớp B2.2 chưa được gửi lên nhóm lớp ạ; khi cô duyệt xong, thống kê sẽ có trên nhóm lớp.");
-    // The pack's events ride on the platform's bus, typed there with the core's events only.
+    new ScoreStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).record({ classId: CLASS, isoWeek: "2026-W51", studentId: hien, kind: "k12", correct: 15, assigned: 20, source: "gv" });
+    const record = async (): Promise<string> => JSON.stringify((await ask(t, "child.open", PARENT_HIEN, PG_HIEN)).result?.data);
+    expect(await record()).not.toContain("15/20");
     const bus = t.bot.services.events as unknown as { emit(name: "stats.posted", e: LinglotEvents["stats.posted"]): Promise<void> };
     await bus.emit("stats.posted", { classId: CLASS, isoWeek: "2026-W51", by: GV, at: t.clock.now() });
     await t.flush();
-    // The writer is not set up in this test: the template is the reply.
-    const after = await ask(t, "scores.mine", PARENT_HIEN, PG_HIEN);
-    expect(after.messageVi).toBe("Dạ điểm của Hiền: tuần 14/12–20/12: K12 Tốt (15/20) ạ.");
+    expect(await record()).toContain("15/20");
   });
 
-  it("week.plan gives the plan only once it was posted", async () => {
+  it("gives the week's plan only once it was posted", async () => {
     const { t } = await start();
-    const notYet = await ask(t, "week.plan", PARENT_HIEN, PG_HIEN);
-    expect(notYet.messageVi).toBe("Dạ kế hoạch tuần 21/12–27/12 của lớp B2.2 cô sẽ gửi lên nhóm lớp sớm ạ.");
-    new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} }).upsert(CLASS, WEEK, { planText: "Thứ 2: Unit 5.", planPostedAt: t.clock.now().toISOString(), status: "posted" }, "test");
-    const posted = await ask(t, "week.plan", PARENT_HIEN, PG_HIEN);
-    expect(posted.messageVi).toBe("Dạ kế hoạch tuần 21/12–27/12 của lớp B2.2 ạ:\nThứ 2: Unit 5.");
+    const weeks = new WeekStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    const record = async (): Promise<string> => JSON.stringify((await ask(t, "child.open", PARENT_HIEN, PG_HIEN)).result?.data);
+    weeks.upsert(CLASS, WEEK, { planText: "Thứ 2: Unit 5." }, "test");
+    expect(await record()).not.toContain("Unit 5");
+    weeks.upsert(CLASS, WEEK, { planPostedAt: t.clock.now().toISOString(), status: "posted" }, "test");
+    expect(await record()).toContain("Unit 5");
   });
 
+  it("knows the lessons, the room link of today and a class whose list is not in yet", async () => {
+    const { t } = await start();
+    const db = t.bot.services.db;
+    const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
+    classes.setSlots(CLASS, [{ weekday: 4, start: "20:00", durationMin: 90 }], "2026-12-21", "test");
+    new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} }).generate(CLASS, "2026-12-21", 30);
+    expect(JSON.stringify((await ask(t, "child.open", PARENT_AN, PG_AN)).result?.data)).toContain("thứ 5 24/12 20:00-21:30");
+    const d = t.bot.services.directory;
+    const person = { source: "person" as const, detail: "test", at: t.clock.now() };
+    d.upsertGroup({ zaloId: "g-moi", name: "C2.9 Khoa", memberCount: 3 });
+    d.classifyGroup("g-moi", { kind: "private", classId: "C2.9", confidence: 1, evidence: person });
+    d.setMemberRole("g-moi", "ph-khoa", { role: "ph", confidence: 1, evidence: person });
+    expect(JSON.stringify((await ask(t, "child.open", "ph-khoa", "g-moi")).result?.data)).toContain("chưa biết hôm nào học");
+  });
+
+  it("holds the centre's notes for families of that level, never a fee note", async () => {
+    const { t } = await start();
+    const notes = new NoteStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
+    notes.add({ text: "Khối B1 nghỉ Tết từ 1/2 đến 8/2", scope: { level: "B1" }, audience: "family", by: "bql-co-ha" });
+    notes.add({ text: "Khối B2 nghỉ Tết từ 25/1 đến 5/2", scope: { level: "B2" }, audience: "family", by: "bql-co-ha" });
+    notes.add({ text: "Học phí kỳ sau đóng trước 10/1", scope: {}, audience: "family", by: "bql-co-ha" });
+    expect((await ask(t, "child.open", PARENT_HIEN, PG_HIEN)).result?.data).toMatchObject({ centreSays: ["Khối B2 nghỉ Tết từ 25/1 đến 5/2"] });
+  });
+});
+
+describe("the how-to", () => {
   it("howto passes the management's text on word for word, and with nothing set asks a person once", async () => {
     const { t } = await start();
     const alerts: string[] = [];
@@ -150,48 +160,6 @@ describe("the other family reads", () => {
     const set = await ask(t, "howto", PARENT_HIEN, PG_HIEN);
     expect(set.messageVi).toBe("Chụp từng trang, gửi vào nhóm riêng. File sách: https://example.test/b2");
     expect(t.ai.calls).toEqual([]);
-  });
-
-  it("schedule.next says the timetable is not known, never that there is no lesson; the class's list may still be missing", async () => {
-    const { t } = await start();
-    const d = t.bot.services.directory;
-    const person = { source: "person" as const, detail: "test", at: t.clock.now() };
-    d.upsertGroup({ zaloId: "g-moi", name: "C2.9 Khoa", memberCount: 3 });
-    d.classifyGroup("g-moi", { kind: "private", classId: "C2.9", confidence: 1, evidence: person });
-    d.setMemberRole("g-moi", "ph-khoa", { role: "ph", confidence: 1, evidence: person });
-    const out = await ask(t, "schedule.next", "ph-khoa", "g-moi", { question: "tối nay con có học không" });
-    expect(out.messageVi).toContain("Dạ lịch lớp C2.9 chưa được nhập vào máy");
-    expect(JSON.stringify(out.result?.data)).toContain("chưa nhập lịch vào máy");
-  });
-
-  it("schedule.next lists the coming lessons of the family's class", async () => {
-    const { t } = await start();
-    const db = t.bot.services.db;
-    const classes = new ClassStore({ db, clock: t.clock, directory: t.bot.services.directory, emit: () => {} });
-    classes.setSlots(CLASS, [{ weekday: 4, start: "20:00", durationMin: 90 }], "2026-12-21", "test");
-    new SessionCalendar({ db, clock: t.clock, classes, emit: () => {} }).generate(CLASS, "2026-12-21", 30);
-    for (const [who, where] of [[PARENT_HIEN, PG_HIEN], [PARENT_AN, PG_AN]] as const) {
-      const out = await ask(t, "schedule.next", who, where);
-      expect(out.messageVi).toBe("Dạ lớp B2.2 học thứ 5, 24/12 lúc 20:00 ạ.");
-    }
-  });
-});
-
-describe("answers from the management's notes (Phase 4)", () => {
-  it("answers a class question from a note of the class's level only, never another level's or a fee note", async () => {
-    const { t } = await start();
-    const notes = new NoteStore({ db: t.bot.services.db, clock: t.clock, emit: () => {} });
-    notes.add({ text: "Khối B1 nghỉ Tết từ 1/2 đến 8/2", scope: { level: "B1" }, audience: "family", by: "bql-co-ha" });
-    notes.add({ text: "Khối B2 nghỉ Tết từ 25/1 đến 5/2", scope: { level: "B2" }, audience: "family", by: "bql-co-ha" });
-    notes.add({ text: "Học phí kỳ sau đóng trước 10/1", scope: {}, audience: "family", by: "bql-co-ha" });
-    t.ai.reply((i) => (i.text ?? "").startsWith("NOTES:"), { choice: "1", confidence: 0.95 });
-    const out = await ask(t, "schedule.next", PARENT_HIEN, PG_HIEN, { question: "Tết các con nghỉ đến bao giờ ạ?" });
-    expect(out.messageVi).toBe("Dạ {{me}} gửi {{you}} thông tin của trung tâm: “Khối B2 nghỉ Tết từ 25/1 đến 5/2” ạ.");
-    const offered = t.ai.calls.find((c) => (c.input.text ?? "").startsWith("NOTES:"))?.input.text ?? "";
-    expect(out.result?.data).toEqual({ classId: CLASS, centreNote: "Khối B2 nghỉ Tết từ 25/1 đến 5/2" });
-    expect(offered).toContain("1. Khối B2 nghỉ Tết");
-    expect(offered).not.toContain("Khối B1");
-    expect(offered).not.toContain("Học phí");
   });
 });
 

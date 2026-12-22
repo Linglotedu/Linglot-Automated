@@ -7,7 +7,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Con em tuần này còn thiếu bài gì không ạ?",
-   "expect": "homework.status"
+   "expect": "child.open"
   },
   {
    "section": "1",
@@ -21,7 +21,7 @@
     "text": "Cháu nộp bài rồi mà sao vẫn báo thiếu?"
    },
    "acceptable": [
-    "homework.status"
+    "child.open"
    ]
   },
   {
@@ -30,7 +30,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Lịch học tuần này thế nào ạ? Lễ có nghỉ không?",
-   "expect": "schedule.next"
+   "expect": "child.open"
   },
   {
    "section": "1",
@@ -62,7 +62,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Link Zoom tối nay đâu ạ?",
-   "expect": "schedule.next"
+   "expect": "child.open"
   },
   {
    "section": "1",
@@ -79,10 +79,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Con em học có tiến bộ không ạ?",
-   "expect": "scores.mine",
-   "acceptable": [
-    "homework.status"
-   ]
+   "expect": "child.open"
   },
   {
    "section": "1",
@@ -90,7 +87,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Điểm workbook tuần trước của cháu bao nhiêu?",
-   "expect": "scores.mine"
+   "expect": "child.open"
   },
   {
    "section": "1",
@@ -185,7 +182,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Anh ơi hạn nộp workbook khi nào?",
-   "expect": "homework.status"
+   "expect": "child.open"
   },
   {
    "section": "2",
@@ -195,7 +192,7 @@
    "text": "Em nộp bài rồi đó",
    "expect": "homework.claim",
    "acceptable": [
-    "homework.status",
+    "child.open",
     "family.notice"
    ]
   },
@@ -453,7 +450,7 @@
    "where": "dm",
    "tagged": false,
    "text": "Lớp mình tuần này thế nào?",
-   "expect": "class.week",
+   "expect": "class.open",
    "args": {
     "classId": "B2.2"
    }
@@ -716,7 +713,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Bà hỏi cháu nộp bài chưa?",
-   "expect": "homework.status",
+   "expect": "child.open",
    "note": "a new member of a confirmed family group is that family"
   },
   {
@@ -743,7 +740,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Con em tuần này nộp đủ chưa ạ?",
-   "expect": "homework.status"
+   "expect": "child.open"
   },
   {
    "section": "8.A",
@@ -757,7 +754,7 @@
     "text": "Cháu bảo làm K12 rồi mà?"
    },
    "acceptable": [
-    "homework.status"
+    "child.open"
    ]
   },
   {
@@ -844,7 +841,7 @@
    "where": "cg",
    "tagged": true,
    "text": "Sao B1.7 chưa có kế hoạch?",
-   "expect": "class.week",
+   "expect": "class.open",
    "args": {
     "classId": "B1.7"
    }
@@ -873,7 +870,7 @@
     "topic": "teaching"
    },
    "acceptable": [
-    "schedule.next"
+    "child.open"
    ]
   },
   {
@@ -891,7 +888,7 @@
    "where": "pg",
    "tagged": false,
    "text": "con em tuan nay con thieu bai gi ko a",
-   "expect": "homework.status",
+   "expect": "child.open",
    "note": "no accents"
   },
   {
@@ -900,7 +897,7 @@
    "where": "pg",
    "tagged": false,
    "text": "Is my son missing any homework this week?",
-   "expect": "homework.status",
+   "expect": "child.open",
    "note": "english"
   },
   {
@@ -909,7 +906,7 @@
    "where": "pg",
    "tagged": false,
    "text": "When is the next class?",
-   "expect": "schedule.next",
+   "expect": "child.open",
    "note": "english"
   },
   {
@@ -1118,7 +1115,7 @@
     "week": "this"
    },
    "acceptable": [
-    "scores.mine"
+    "child.open"
    ]
   },
   {
@@ -1217,7 +1214,7 @@
    "where": "pg",
    "tagged": true,
    "text": "@Linglot tuần này lớp con học gì ạ?",
-   "expect": "week.plan"
+   "expect": "child.open"
   }
  ]
 }

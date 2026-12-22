@@ -7,7 +7,7 @@ import { noClasses, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { LEVELS } from "../../src/domain/classes.js";
 import { studentAmong, whichStudent } from "../../src/student-person.js";
 import { maySeeClass, visibleClasses } from "../../src/visible-classes.js";
-import { FEATURE_ID, flagLine, overviewText, TYPE_TEXT, type Ctx } from "./engine.js";
+import { FEATURE_ID, flagLine, TYPE_TEXT, type Ctx } from "./engine.js";
 
 const REMIND_APPLY = "flag.reminded.apply";
 const CLOSE_APPLY = "flag.close.apply";
@@ -101,39 +101,6 @@ function findStudent(ctx: Ctx, actx: ActionCtx, name: string, classId: string | 
   if (r.ok) return { ok: true, studentId: r.student.id, classId: r.student.classId, name: r.student.name };
   return { ok: false, result: classId !== undefined ? whichStudent(name, r.options, `lớp ${classId}`, classId) : whichStudent(name, r.options, "các lớp", "the classes", true) };
 }
-
-// --- student.overview -----------------------------------------------------------------------------------------------------
-
-const studentArgs = z.object({ classId: zSaidClass.optional(), student: z.string().min(1).max(80), nonce });
-type StudentArgs = z.infer<typeof studentArgs>;
-
-export const overviewAction = staffTool(defineAction({
-  id: "student.overview",
-  feature: FEATURE_ID,
-  description: {
-    vi: "Bốn tuần gần nhất của một học viên: nộp bài từng tuần, điểm Workbook và K12, buổi vắng, những gì gia đình đã báo, cờ theo dõi đang mở. Chỉ đọc. Giáo viên, trợ giảng chỉ xem học viên lớp mình. student: tên học viên nguyên văn như người hỏi gõ; classId: mã lớp nếu người hỏi nói.",
-    en: "A student's last four weeks: work handed in each week, Workbook and K12 marks, sessions missed, what the family told us, open flags. Read-only. A GV or TA sees students of their own classes. student: the student's name word for word as typed; classId: the class code when given.",
-  },
-  examples: [
-    { vi: "Minh dạo này thế nào?", en: "how is Minh doing?" },
-    { vi: "Bạn Lê An lớp B2.2 dạo này ra sao?", en: "how is Le An from B2.2 doing lately?" },
-  ],
-  readOnly: true,
-  verbatim: ["student"],
-  grounded: ["classId"],
-  reach: "read",
-  args: studentArgs,
-  permission: [...ANY_READERS],
-  scope: (a) => a.classId,
-  noConfirm: true,
-  idempotencyKey: (a) => a.nonce,
-  run(actx, a: StudentArgs): Promise<ActionResult> {
-    const ctx = needCtx(actx);
-    const s = findStudent(ctx, actx, a.student, a.classId);
-    if (!s.ok) return Promise.resolve(s.result);
-    return Promise.resolve(biMessage(prefix(actx, overviewText(ctx, s.classId, s.studentId, ctx.clock.now(), actx.mode === "shadow"))));
-  },
-}));
 
 // --- flag.reminded and flag.close (two steps: find, then read back) --------------------------------------------------------
 
@@ -262,4 +229,4 @@ const closeAction = staffTool(defineAction({
   run: (actx, a: StepArgs) => stepRun(actx, a, CLOSE_APPLY),
 }));
 
-export const riskFlagsActions: AnyActionDef[] = [listAction, overviewAction, remindedAction, remindApplyAction, closeAction, closeApplyAction];
+export const riskFlagsActions: AnyActionDef[] = [listAction, remindedAction, remindApplyAction, closeAction, closeApplyAction];

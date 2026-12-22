@@ -24,6 +24,8 @@ export type Notice = {
   /** The person's own words, unchanged. */
   text: string;
   at: Date;
+  /** The days it is for (yyyy-mm-dd), when the family named them. */
+  days?: { from: string; to: string };
   sourceMsgId?: string;
 };
 
@@ -38,6 +40,8 @@ type NoticeRow = {
   sender_id: string | null;
   text: string;
   at: string;
+  from_day: string | null;
+  to_day: string | null;
   source_msg_id: string | null;
 };
 
@@ -46,6 +50,7 @@ function toNotice(r: NoticeRow): Notice {
   if (r.student_id !== null) n.studentId = r.student_id;
   if (r.class_id !== null) n.classId = r.class_id;
   if (r.sender_id !== null) n.senderId = r.sender_id;
+  if (r.from_day !== null) n.days = { from: r.from_day, to: r.to_day ?? r.from_day };
   if (r.source_msg_id !== null) n.sourceMsgId = r.source_msg_id;
   return n;
 }
@@ -68,8 +73,8 @@ export class NoticeStore {
     }
     const notice: Notice = { ...n, id: randomUUID() };
     this.db
-      .prepare("INSERT INTO p_linglot_notices (id, kind, thread_id, student_id, class_id, sender_id, text, at, source_msg_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(notice.id, n.kind, n.threadId, n.studentId ?? null, n.classId ?? null, n.senderId ?? null, n.text, n.at.toISOString(), n.sourceMsgId ?? null);
+      .prepare("INSERT INTO p_linglot_notices (id, kind, thread_id, student_id, class_id, sender_id, text, at, from_day, to_day, source_msg_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(notice.id, n.kind, n.threadId, n.studentId ?? null, n.classId ?? null, n.senderId ?? null, n.text, n.at.toISOString(), n.days?.from ?? null, n.days?.to ?? null, n.sourceMsgId ?? null);
     this.emit("notice.added", {
       id: notice.id,
       kind: n.kind,

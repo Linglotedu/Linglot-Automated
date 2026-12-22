@@ -8,7 +8,7 @@ import type { Logger } from "../log/logger.js";
 import type { Clock } from "../time/clock.js";
 import { vnParts } from "../time/vn-time.js";
 import { TIMED_OUT, within } from "../time/within.js";
-import { inventedForStaff, tidy, withoutInvented } from "./checks.js";
+import { inventedForStaff, sentencesOf, tidy, withoutInvented } from "./checks.js";
 import type { Line } from "./memory.js";
 import { onlyClaimsToKeep, unkeptClaim } from "./notebook.js";
 import { foldVi } from "../time/normalize-vi.js";
@@ -25,9 +25,10 @@ import { admitsAutomated, asksIfAutomated } from "./words.js";
 /** The prompt file (`packages/ai/prompts/conversation.v<N>.md`) and the feature name the AI ledger records. */
 const CONVERSATION_PROMPT = "conversation";
 const CONVERSATION_FEATURE = "core-conversation";
-const TOOL_ROUNDS = 3;
+/** He looks, sees what is still missing and looks elsewhere, this many times at most. */
+const TOOL_ROUNDS = 7;
 const TOOLS_PER_ROUND = 4;
-const RESULT_CHARS = 3_000;
+const RESULT_CHARS = 14_000;
 
 /** Headings of the text the model reads. The scripted AI of the tests finds the new message by them. */
 export const NEW_MESSAGE = "TIN MỚI";
@@ -74,6 +75,8 @@ export type TurnInput = {
   nameOf: (l: Line) => string;
   self: string;
   tools: Tool[];
+  /** Records opened for him before he reads the message (ActionDef.opens). */
+  open?: { action: string; args: Record<string, unknown> }[];
   sheet: string;
   /** A GV's or TA's only class: what a request that names no class is about. */
   ownClass?: string;
@@ -150,7 +153,8 @@ function sameCall(a: { action: string; args?: unknown }, b: { action: string; ar
 /** A tool that came back with nothing at all: left empty, he took it for an answer. */
 const NOTHING_KNOWN = "Không có dữ liệu nào về việc này: em chưa biết.";
 
-type Result = { action: string; status: string; text: string; data?: unknown; images?: string[]; forFamily?: ActionResult["forFamily"] };
+/** `open`: a record he had in front of him, not something he looked up. */
+type Result = { action: string; status: string; text: string; data?: unknown; open?: true; images?: string[]; forFamily?: ActionResult["forFamily"] };
 
 const pad = (n: number): string => String(n).padStart(2, "0");
 const DAYS = ["", "thứ Hai", "thứ Ba", "thứ Tư", "thứ Năm", "thứ Sáu", "thứ Bảy", "Chủ nhật"];
@@ -185,7 +189,8 @@ function situationOf(i: TurnInput, now: Date, results: readonly Result[], notes:
     `${NEW_MESSAGE}:\n${[i.text, i.attached ?? ""].filter((x) => x !== "").join(" ")}`,
     ...(i.images.length > 0 ? [`(Kèm ${i.images.length} ảnh để em xem.)`] : []),
     ...((i.lostPhotos ?? 0) > 0 ? [`(Có ${i.lostPhotos} ảnh em không tải về được: nói thật và nhờ gửi lại.)`] : []),
-    ...results.map((r) => `${TOOL_RESULT} ${r.action} (${r.status}):\n«${r.text}»${r.images !== undefined ? `\n(${r.images.length} ảnh kết quả được gửi kèm ngay câu trả lời này.)` : ""}${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`),
+    ...results.filter((r) => r.open === true).map((r) => `HỒ SƠ ĐANG MỞ (${r.action}):\n${cut(JSON.stringify(r.data), RESULT_CHARS)}`),
+    ...results.filter((r) => r.open !== true).map((r) => `${TOOL_RESULT} ${r.action} (${r.status}):\n«${r.text}»${r.images !== undefined ? `\n(${r.images.length} ảnh kết quả được gửi kèm ngay câu trả lời này.)` : ""}${r.data !== undefined ? `\nDữ liệu: ${cut(JSON.stringify(r.data), RESULT_CHARS)}` : ""}`),
     ...notes.map((n) => `LƯU Ý: ${n}`),
   ].join("\n\n");
 }
@@ -217,7 +222,7 @@ export class Conversation {
   }
 
   private async loop(i: TurnInput, used: string[], pictures: string[], shown: { forFamily?: ActionResult["forFamily"] }): Promise<TurnOutcome> {
-    const results: Result[] = [];
+    const results: Result[] = await this.opened(i);
     const ran = new Set<string>();
     const notes: string[] = [...(i.note !== undefined ? [i.note] : []), ...(i.offered !== undefined ? [offeredNote(i.offered)] : [])];
     let refused = false;
@@ -230,7 +235,7 @@ export class Conversation {
         const why = errorKind(err);
         this.d.log[why === "failed" ? "warn" : "info"]({ err: err instanceof Error ? err.name : "Error" }, "conversation: the AI gave no answer");
         // What a tool already found is still worth saying in its own plain words.
-        return results.some((r) => r.status === "done") ? this.plain(i, results, used) : { kind: "failed", why };
+        return results.some((r) => r.status === "done" && r.open !== true) ? this.plain(i, results, used) : { kind: "failed", why };
       }
       const asked = (answer.tools ?? []).slice(0, TOOLS_PER_ROUND);
       const offered = i.offered;
@@ -260,7 +265,7 @@ export class Conversation {
         continue;
       }
       // Overheard talk moves him to speak only through something he did or looked up.
-      if (i.overheard === true && !results.some((r) => r.status === "done")) return { kind: "silent" };
+      if (i.overheard === true && !results.some((r) => r.status === "done" && r.open !== true)) return { kind: "silent" };
       const problem = this.problemOf(text, i, results);
       if (problem === undefined) return { kind: "reply", text, tools: [...used] };
       if (!refused) {
@@ -269,7 +274,11 @@ export class Conversation {
         continue;
       }
       this.d.log.warn({ problem }, "conversation: the reply did not pass its check");
-      if (i.audience !== "staff") return this.plain(i, results, used);
+      if (i.audience !== "staff") {
+        // What is true in it is still said; the tools' own words only when nothing is left.
+        const kept = sentencesOf(text).filter((s) => this.problemOf(s, i, results) === undefined).join("").trim();
+        return /\p{L}/u.test(kept) ? { kind: "reply", text: kept, tools: [...used] } : this.plain(i, results, used);
+      }
       // He says he keeps it: then it is kept, in the person's own words, rather than leaving them without an answer.
       const kept = await this.keepIt(i, text, results, used);
       if (kept !== undefined) return kept;
@@ -278,6 +287,20 @@ export class Conversation {
       const said = this.plain(i, results, used);
       return said.kind === "failed" ? { kind: "reply", text: i.lang === "en" ? "Okay, got it." : "Dạ vâng ạ.", tools: [...used] } : said;
     }
+  }
+
+  /** The records of what is being talked about, read before he starts. One that cannot be read is left out: he can still look. */
+  private async opened(i: TurnInput): Promise<Result[]> {
+    const read = async (o: { action: string; args: Record<string, unknown> }): Promise<Result[]> => {
+      try {
+        const out = await i.run(o.action, o.args);
+        return out.status === "done" && out.result?.data !== undefined ? [{ action: o.action, status: "done", text: "", data: out.result.data, open: true }] : [];
+      } catch (err) {
+        this.d.log.warn({ action: o.action, err: err instanceof Error ? err.message : "error" }, "conversation: a record could not be opened");
+        return [];
+      }
+    };
+    return (await Promise.all((i.overheard === true ? [] : (i.open ?? [])).map(read))).flat();
   }
 
   private async keepIt(i: TurnInput, text: string, results: Result[], used: string[]): Promise<TurnOutcome | undefined> {
@@ -296,7 +319,7 @@ export class Conversation {
 
   /** The tools' own plain answers, when his words could not be used; nothing without any. */
   private plain(i: TurnInput, results: readonly Result[], used: readonly string[]): TurnOutcome {
-    const said = [...new Set(results.filter((r) => r.text !== NOTHING_KNOWN && r.status === "done" && r.text !== "").map((r) => r.text))];
+    const said = [...new Set(results.filter((r) => r.open !== true && r.text !== NOTHING_KNOWN && r.status === "done" && r.text !== "").map((r) => r.text))];
     if (said.length === 0) return { kind: "failed", why: i.audience === "staff" ? "failed" : "unchecked" };
     return { kind: "reply", text: said.join("\n"), tools: [...used], template: true };
   }

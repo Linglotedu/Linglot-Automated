@@ -99,7 +99,10 @@ what each `ActionDef` field means; what the code enforces:
 - **Conversation.** Every declared action is one of Vinh's tools. Give it `description: { vi, en }`; `readOnly: true`
   only when it changes and sends nothing; `bookkeeping: true` for what stays inside and is undone by saying so;
   `verbatim` for words that will be sent; a nonce with a schema default. The model judges what people mean: do not add
-  phrase lists or keyword rules for understanding; keep rules for what must never happen. Staff tools are wrapped in
+  phrase lists or keyword rules for understanding; keep rules for what must never happen. What he can know is reached by a
+  few connectors, one per source (`class.open`, `student.open`, `sheet.open`, `zalo.open`, `child.open` for families; facts
+  in `packs/linglot/src/records.ts`): put a new fact in the record, do not add a tool per question. `opens` on an action has
+  its record read before the first model call. Staff tools are wrapped in
   `staffTool` (`packs/linglot/src/coping.ts`) and get a line in `packs/linglot/test/tools-cope.test.ts`.
 - **Commands.** An intent gives the exact phrasing in both languages, `label` and `example`. A command with side effects
   never runs on a guess.

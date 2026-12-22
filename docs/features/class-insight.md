@@ -27,6 +27,20 @@ muộn, tin phụ huynh đang chờ. Chỉ nêu sự việc, không nhận xét 
 
 Điều 7.1, 12.2 (theo dõi tiến bộ, báo học sinh không làm bài); Điều 16 (các mức K12).
 
+## Vinh tự xem / Connectors
+
+Vinh đọc thẳng các nguồn của trung tâm rồi tự nối lại, xem nhiều nơi trong một lượt khi cần. Tất cả chỉ đọc.
+
+| Nguồn | Có gì |
+|---|---|
+| `class.open` | Hồ sơ lớp: lịch, kế hoạch, bài tập, ai nộp ai thiếu, giáo viên, học viên và nhóm Zalo của từng bạn, link file, link phòng |
+| `student.open` | Hồ sơ một bạn: bốn tuần bài và giờ nộp, điểm, bài đã chấm, vắng, gia đình đã báo gì |
+| `sheet.open` | File Google Sheets của lớp: tên các tab, nội dung một tab, tìm chữ trong tab |
+| `zalo.open` | Các nhóm Vinh đang ở, thành viên, tin gần đây Vinh còn giữ |
+
+Hồ sơ của lớp đang nói tới (lớp được nhắc trong tin, lớp của nhóm, hay lớp vừa nói trước đó) được mở sẵn trước khi Vinh đọc tin.
+Ban quản lý xem mọi lớp; giáo viên, trợ giảng xem lớp của mình; phía gia đình là `child.open` (`family-qa`), chỉ con của họ.
+
 ## Lệnh
 
 Lệnh chỉ đọc; gõ ở nhóm điều hành, nhóm nhân viên hoặc tin riêng, hoặc hỏi bằng lời thường.
@@ -34,7 +48,6 @@ Lệnh chỉ đọc; gõ ở nhóm điều hành, nhóm nhân viên hoặc tin r
 | Lệnh | Ví dụ (tiếng Việt / English) | Ai |
 |---|---|---|
 | `progress.overview` | "lớp nào đang chậm", "tiến độ các lớp B2" / "which classes are behind" | BQL, chuyên môn |
-| `class.week` | "lớp B2.2 tuần này thế nào" / "how is B2.2 this week" | GV, TA của lớp; BQL, chuyên môn |
 | `week.summary` | "tuần này ổn không" / "summary of this week" | BQL, chuyên môn |
 | `staff.remind` | "nhắc giáo viên lớp B2.2" / "remind the teacher of B2.2" | BQL |
 

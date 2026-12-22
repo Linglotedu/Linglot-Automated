@@ -190,7 +190,7 @@ describe("a GV by direct message, with a role in one class only (scenarios §3)"
 
   it("answers “Lớp mình tuần này thế nào?” about her class, and reads back a change to it", async () => {
     const t = await gvStart();
-    t.ai.reply(hears(/lop minh/), calls("class.week"));
+    t.ai.reply(hears(/lop minh/), { reply: "Lớp B2.2 tuần này chưa có bài nào giao ạ." });
     await t.say(LAN, LAN, "Lớp mình tuần này thế nào?", DM);
     await t.flush();
     let said = textsTo(t, LAN);

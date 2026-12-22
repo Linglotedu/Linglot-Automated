@@ -42,7 +42,7 @@ Hỏi bằng lời thường; Vinh hiểu theo ý.
 | Ví dụ (Việt / English) | Ai |
 |---|---|
 | "lớp chị có bạn nào đáng lo không" / "flagged students in B2.2" (`flags.list`, chỉ xem) | GV, TA (lớp mình), chuyên môn, BQL |
-| "Minh dạo này thế nào" / "how is Minh doing" (`student.overview`, chỉ xem) | như trên |
+| "Minh dạo này thế nào" / "how is Minh doing" (`student.open` của `class-insight`) | như trên |
 | "đã nhắc Minh rồi" (`flag.reminded`), "bỏ theo dõi Minh" (`flag.close`) | như trên; Vinh ghi ngay và nói lại |
 
 Hỏi trong nhóm có gia đình: trả lời qua tin riêng; gia đình hỏi thì Vinh im.

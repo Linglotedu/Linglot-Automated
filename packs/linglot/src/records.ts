@@ -1,0 +1,186 @@
+import { isoWeekVn, vnParts, type FeatureCtx } from "@linglot/core";
+import { addDays, vnDay, weekdayOf } from "./domain/calendar.js";
+import type { AssignmentKind } from "./domain/events.js";
+import type { Score } from "./domain/scores.js";
+import { missingFor, nextIsoWeek } from "./domain/submissions.js";
+import { mondayOfIsoWeek } from "./domain/weeks.js";
+import type { LinglotServices } from "./services.js";
+
+/*
+ * Everything on file about a class or a student, as plain facts for the conversation: one record each, so that no question
+ * depends on having picked the right one of many small look-ups. Who may read which record is decided by the actions that
+ * return them.
+ */
+
+type Ctx = FeatureCtx<LinglotServices>;
+
+const DAY = 86_400_000;
+const PLAN_CHARS = 1_500;
+const DAYS = ["", "thứ 2", "thứ 3", "thứ 4", "thứ 5", "thứ 6", "thứ 7", "chủ nhật"];
+const KINDS: Record<AssignmentKind, string> = {
+  workbook: "Workbook", k12: "K12 (TAK12)", shadowing: "Shadowing", summary: "Tóm tắt", notebook: "Vở ghi",
+  workbook_fix: "vở chữa Workbook", writing_fix: "vở chữa bài viết", supplementary: "bài bổ trợ", test: "bài kiểm tra",
+};
+
+const two = (n: number): string => String(n).padStart(2, "0");
+const day = (date: string): string => `${DAYS[weekdayOf(date)] ?? ""} ${date.slice(8, 10)}/${date.slice(5, 7)}`;
+const clock = (d: Date): string => `${two(vnParts(d).hh)}:${two(vnParts(d).mm)}`;
+const moment = (d: Date): string => `${clock(d)} ${day(vnDay(d))}`;
+const span = (week: string): string => `${day(mondayOfIsoWeek(week))} đến ${day(addDays(mondayOfIsoWeek(week), 6))}`;
+const cut = (s: string, max: number): string => (s.length <= max ? s : `${s.slice(0, max)}…`);
+const weekBefore = (week: string): string => {
+  const monday = new Date(`${addDays(mondayOfIsoWeek(week), -7)}T12:00:00+07:00`);
+  return isoWeekVn(monday);
+};
+/** Leaves out what is not known, so the record stays short. */
+const known = (o: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== "" && !(Array.isArray(v) && v.length === 0)));
+
+/** The lessons from yesterday to two weeks on; the link of one of today's lessons when it is on file. */
+function lessons(ctx: Ctx, classId: string): Record<string, unknown>[] {
+  const now = ctx.clock.now();
+  const today = vnDay(now);
+  const link = ctx.db.prepare("SELECT url FROM f_late_students_links WHERE class_id = ? AND day = ? ORDER BY at DESC, rowid DESC LIMIT 1").get(classId, today) as { url: string } | undefined;
+  const room = link?.url ?? ctx.pack.classes.get(classId)?.zoomLink;
+  return ctx.pack.calendar
+    .list(classId, new Date(now.getTime() - DAY), new Date(now.getTime() + 14 * DAY), { status: ["planned", "held", "cancelled"] })
+    .slice(0, 6)
+    .map((s) => known({
+      when: `${day(s.date)} ${clock(s.startAt)}-${clock(s.endAt)}`,
+      session: s.n,
+      state: s.status === "cancelled" ? `nghỉ${s.cancelReason !== undefined ? `: ${s.cancelReason}` : ""}` : s.endAt <= now ? "đã học" : s.startAt <= now ? "đang học" : s.date === today ? "hôm nay" : undefined,
+      zoomLink: s.date === today ? room : undefined,
+      zoomLinkPostedAt: s.zoomLinkAt && clock(s.zoomLinkAt),
+      recording: s.recordingUrl,
+    }));
+}
+
+const scoreText = (s: Score): string => `${KINDS[s.kind]}: ${[s.level, s.correct !== undefined && s.assigned !== undefined ? `${s.correct}/${s.assigned}` : s.value].filter((x) => x !== undefined).join(" ")}${s.remark ? ` (${s.remark})` : ""}`;
+
+/** What everyone of a class may know: its lessons, breaks, and the plan and homework of a week. A plan not posted yet is for staff only (`drafts`). */
+export function classFactsForAll(ctx: Ctx, classId: string, o: { drafts?: boolean } = {}): Record<string, unknown> {
+  const now = ctx.clock.now();
+  const week = isoWeekVn(now);
+  const today = vnDay(now);
+  const c = ctx.pack.classes.view(classId);
+  const next = lessons(ctx, classId);
+  return known({
+    classId,
+    lessons: next.length > 0 ? next : "chưa có buổi nào trong máy: chưa biết hôm nào học",
+    weeklySlots: ctx.pack.classes.slotsOn(classId, today).map((s) => `${DAYS[s.weekday] ?? ""} ${s.start}`),
+    breaks: ctx.pack.classes.breaksOf(classId).filter((b) => b.to >= today).map((b) => `${day(b.from)} đến ${day(b.to)}: ${b.reason}`),
+    lessonsInCourse: c.cycleLength,
+    weeks: [weekBefore(week), week, nextIsoWeek(week)].flatMap((w) => {
+      const r = ctx.pack.weeks.get(classId, w);
+      const homework = ctx.pack.weeks.assignments(classId, w).map((a) => `${KINDS[a.kind]}${a.title !== "" && a.title !== KINDS[a.kind] ? ` (${a.title})` : ""}: hạn ${moment(a.dueAt)}`);
+      const posted = r?.planPostedAt !== undefined || r?.postedByPerson !== undefined;
+      const plan = posted || o.drafts === true ? (r?.planText ?? "") : "";
+      if (homework.length === 0 && plan === "") return [];
+      return [known({ which: w === week ? "tuần này" : w > week ? "tuần sau" : "tuần trước", dates: span(w), plan: cut(plan, PLAN_CHARS), planPostedInMainGroup: posted, homework })];
+    }),
+  });
+}
+
+/** The weeks whose table went to the main group: a family is told only the marks it already showed. */
+const shownWeeks = (ctx: Ctx, classId: string): Set<string> =>
+  new Set((ctx.db.prepare("SELECT iso_week FROM f_family_qa_stats_posted WHERE class_id = ?").all(classId) as { iso_week: string }[]).map((r) => r.iso_week));
+
+/**
+ * One student. `forFamily`: only what their own family may hear (marks that were given back or posted, never flags or the
+ * teachers' notes about the child).
+ */
+export function studentRecord(ctx: Ctx, classId: string, studentId: string, o: { forFamily: boolean }): Record<string, unknown> {
+  const now = ctx.clock.now();
+  const week = isoWeekVn(now);
+  const shown = shownWeeks(ctx, classId);
+  const gradings = ctx.pack.gradings.ofStudent(classId, studentId);
+  const weeks = [week, weekBefore(week), weekBefore(weekBefore(week)), weekBefore(weekBefore(weekBefore(week)))].flatMap((w) => {
+    const subs = ctx.pack.submissions.forWeek(classId, w).filter((s) => s.studentId === studentId);
+    const left = missingFor(ctx.pack, classId, w, now, { upcoming: true, studentId })[0];
+    const homework = ctx.pack.weeks.assignments(classId, w).map((a) => {
+      const mine = subs.filter((s) => s.assignmentId === a.id);
+      const item = left?.items.find((i) => i.assignment.id === a.id);
+      const due = moment(item?.dueAt ?? a.dueAt);
+      const state = mine[0] !== undefined
+        ? `đã nộp lúc ${moment(mine[0].receivedAt)}${mine.every((s) => s.late) ? " (muộn)" : ""}`
+        : left?.claimed.some((i) => i.assignment.id === a.id) ? "gia đình báo đã làm, chưa kiểm tra"
+          : item === undefined ? "đã có kết quả" : `chưa thấy nộp, hạn ${due}${item.extended ? " (đã được gia hạn)" : ""}${item.dueAt > now ? ", còn trong hạn" : ""}`;
+      return `${KINDS[a.kind]}: ${state}`;
+    });
+    const marks = !o.forFamily || shown.has(w) ? ctx.pack.scores.forWeek(classId, w).filter((s) => s.studentId === studentId).map(scoreText) : [];
+    const pages = gradings.filter((g) => g.isoWeek === w).map((g) => {
+      const back = ctx.pack.gradings.isReturned(g.id);
+      return `bài gửi ${moment(ctx.pack.submissions.get(g.submissionId)?.receivedAt ?? g.createdAt)}: ${back ? `đã trả${g.score !== undefined ? `, ${g.score} điểm` : ""}` : `chấm rồi, đang chờ thầy cô xem${!o.forFamily && g.score !== undefined ? ` (${g.score} điểm)` : ""}`}`;
+    });
+    const unplaced = subs.filter((s) => s.assignmentId === undefined).map((s) => moment(s.receivedAt));
+    if (homework.length + marks.length + pages.length + unplaced.length === 0) return [];
+    return [known({ which: w === week ? "tuần này" : undefined, dates: span(w), homework, marks, markedWork: pages, receivedButNotSortedYet: unplaced })];
+  });
+  const from = new Date(now.getTime() - 28 * DAY);
+  const paused = ctx.pack.families.pausedUntil(studentId);
+  const groups = ctx.directory.groupsOfSubject(studentId).filter((g) => g.kind === "private" || g.kind === "one_to_one");
+  return known({
+    student: ctx.pack.students.get(studentId)?.name,
+    classId,
+    weeks: weeks.length > 0 ? weeks : "chưa có bài nào được giao hay nộp trong máy",
+    absences: ctx.pack.attendance.absences(studentId, 8).map((a) => `${day(a.date)}${a.excused ? " (có báo)" : ""}`),
+    familyTold: ctx.pack.notices.since(from, { studentId }).filter((n) => n.kind !== "lead").map((n) => `${moment(n.at)}: ${n.kind}${n.text !== undefined && n.text !== "" ? `, "${cut(n.text, 160)}"` : ""}`),
+    noRemindersUntil: paused && moment(paused),
+    ...(o.forFamily ? {} : { zaloGroup: groups.length > 0 ? groups.map((g) => g.name) : "em chưa ở nhóm riêng nào của bạn này", watching: ctx.pack.flags.open({ studentId, shadow: false }).map((f) => f.evidence.map((e) => e.vi).join("; ")) }),
+  });
+}
+
+/** What a member of staff is called: the management's word, else their Zalo name. */
+function shownName(ctx: Ctx, id: string): string {
+  const said = ctx.db.prepare("SELECT name FROM p_linglot_staff_names WHERE person_id = ?").get(id) as { name: string } | undefined;
+  const zalo = said ?? (ctx.db.prepare("SELECT sender_name AS name FROM messages WHERE sender_id = ? AND sender_name <> '' ORDER BY at DESC LIMIT 1").get(id) as { name: string } | undefined);
+  return zalo?.name ?? "có rồi, chưa rõ tên";
+}
+
+/** Everything about a class, for its staff and the management. */
+export function classRecord(ctx: Ctx, classId: string): Record<string, unknown> {
+  const now = ctx.clock.now();
+  const week = isoWeekVn(now);
+  const c = ctx.pack.classes.view(classId);
+  const name = (id: string | undefined): string | undefined => (id === undefined || id === "bot" ? undefined : shownName(ctx, id));
+  const groups = ctx.directory.groupsOfClass(classId);
+  const of = (kind: string): string[] => groups.filter((g) => g.kind === kind).map((g) => `${g.name}${g.confirmed ? "" : " (chưa chắc)"}`);
+  const roster = ctx.pack.students.list(classId);
+  const waiting = ctx.pack.familiesWaiting().find((f) => f.classId === classId);
+  const homework = [week, weekBefore(week)].flatMap((w) => {
+    const list = ctx.pack.weeks.assignments(classId, w);
+    if (list.length === 0) return [];
+    const missing = missingFor(ctx.pack, classId, w, now, { upcoming: true });
+    const subs = ctx.pack.submissions.forWeek(classId, w);
+    const nameOf = (id: string): string => roster.find((s) => s.id === id)?.name ?? "";
+    return [{
+      which: w === week ? "tuần này" : "tuần trước",
+      work: list.map((a) => known({
+        kind: KINDS[a.kind],
+        due: moment(a.dueAt),
+        notHandedIn: missing.filter((m) => m.items.some((i) => i.assignment.id === a.id)).map((m) => m.name),
+        saidDoneNotChecked: missing.filter((m) => m.claimed.some((i) => i.assignment.id === a.id)).map((m) => m.name),
+        late: [...new Set(subs.filter((s) => s.assignmentId === a.id && s.late).map((s) => nameOf(s.studentId)))],
+      })),
+      ...known({ photosNotSortedYet: subs.filter((s) => s.assignmentId === undefined).map((s) => nameOf(s.studentId)) }),
+    }];
+  });
+  return {
+    ...classFactsForAll(ctx, classId, { drafts: true }),
+    ...known({
+      mainTeacher: name(c.gvId) ?? "chưa biết",
+      assistant: name(c.ta),
+      startDate: c.startDate,
+      googleSheet: (c.sheetId ?? "") === "" ? "chưa có link file của lớp" : `https://docs.google.com/spreadsheets/d/${c.sheetId}`,
+      zoomRoom: c.zoomLink,
+      mainGroup: of("main"),
+      teacherGroup: of("teachers"),
+      students: roster.map((s) => {
+        const g = ctx.directory.groupsOfSubject(s.id).filter((x) => x.kind === "private" || x.kind === "one_to_one");
+        return `${s.name}: ${g.length > 0 ? `nhóm riêng "${g.map((x) => x.name).join('", "')}"` : "em chưa ở nhóm riêng"}`;
+      }),
+      whoHandedIn: homework,
+      statsOfLastWeek: ctx.pack.statsState(classId, weekBefore(week)),
+      familyMessagesWaiting: waiting && waiting.waiting + waiting.openCases > 0 ? waiting.waiting + waiting.openCases : undefined,
+    }),
+  };
+}

@@ -12,7 +12,7 @@ export { FAMILY_QA_DEFAULTS, familyQaSettingsSchema, type FamilyQaSettings } fro
 
 /** Templates sit in the pack's `templates/` folder, found beside the sources; a release bundle reaches them through the assets root. */
 const here = dirname(fileURLToPath(import.meta.url));
-const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "status.md")));
+const devTemplates = [join(here, "..", "..", "templates", FEATURE_ID), join(here, "..", "..", "..", "templates", FEATURE_ID)].find((p) => existsSync(join(p, "vi", "howto.md")));
 
 const howtoLabel = (level: string) => ({
   labelVi: `Hướng dẫn nộp bài và file sách gửi gia đình lớp ${level} (để trống: Vinh nhờ người trả lời)`,
@@ -21,11 +21,9 @@ const howtoLabel = (level: string) => ({
 });
 
 /**
- * Answers to families from facts (scenarios §1, §2, §7): a parent or student asks in their family's group (or the class
- * group, for class facts) and Vinh answers what his tools know: the child's homework this week, the coming lessons, the
- * posted weekly plan, how to hand in work, and the scores already posted. The child comes from the confirmed family group,
- * never from the words. Replies are written from the facts by the composer and checked against them. Staff have the same
- * reads with a class and a student name.
+ * Answers to families: a parent or student writes in their family's own group and Vinh answers from their child's record
+ * (`child.open`, open before he reads the message) or with the management's how-to. The child comes from the confirmed
+ * group, never from the words. What he writes is checked against the record.
  */
 export const familyQa = defineFeature({
   id: FEATURE_ID,

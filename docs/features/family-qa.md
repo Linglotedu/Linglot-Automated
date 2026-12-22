@@ -36,14 +36,13 @@ Không có lệnh gõ: Vinh hiểu câu nói tự nhiên và chọn công cụ.
 
 | Công cụ | Ví dụ |
 |---|---|
-| `homework.status` | "Con em tuần này còn thiếu bài gì không ạ?" / "Is my child missing any homework?" |
-| `schedule.next` | "Lịch học tuần này thế nào ạ?" / "Where's tonight's Zoom link?" |
-| `week.plan` | "Tuần này các con học gì ạ?" / "What are they learning this week?" |
+| `child.open` | "Con em tuần này còn thiếu bài gì không ạ?", "Tối nay con có học không, link Zoom đâu ạ?", "Điểm tuần trước của cháu bao nhiêu?" |
 | `howto` | "Cho em xin file sách" / "Can I have the book files?" |
-| `scores.mine` | "Điểm workbook tuần trước của cháu bao nhiêu?" / "What was my child's score last week?" |
 
-Bản cho nhân viên: `homework.status.staff`, `schedule.next.staff`, `week.plan.staff`, `howto.staff`, `scores.mine.staff` (gồm
-cả điểm chưa gửi nhóm lớp, ghi rõ).
+`child.open` là hồ sơ của đúng bạn trong nhóm đó (lịch, link phòng hôm nay, kế hoạch và bài tập ba tuần, đã nộp gì lúc nào, điểm
+đã trả hoặc đã công bố, buổi vắng, ghi chú của trung tâm cho gia đình). Hồ sơ được mở sẵn trước khi Vinh đọc tin, nên Vinh trả lời
+được mà không phải chọn đúng công cụ. Chưa biết nhóm của bạn nào thì chỉ có phần chung của lớp. Nhân viên có hồ sơ riêng
+(`class-insight`) và `howto.staff`.
 
 Vinh **không**: cho đáp án bài tập; nói về bạn khác; nói học phí; hứa (gia hạn, đổi lịch, đổi lớp); nhận xét năng lực; gửi link
 Zoom từ trí nhớ (chỉ nói cô đã gửi link trong nhóm lớp lúc mấy giờ).
@@ -51,8 +50,7 @@ Zoom từ trí nhớ (chỉ nói cô đã gửi link trong nhóm lớp lúc mấ
 ## Tin nhắn mẫu
 
 Câu mẫu (dùng khi AI tắt, lỗi, hết ngân sách, hoặc câu AI viết không qua kiểm tra) ở `packs/linglot/templates/family-qa/`,
-`language.family`. Ví dụ `status`: "Dạ tuần 21/12–27/12, Hiền đã nộp Workbook; còn thiếu K12 (hạn thứ 5, 24/12) ạ." / "For the
-week 21/12–27/12, Hiền has handed in Workbook; still has to hand in K12 (due Thursday 24/12)." `howto` gửi đúng nguyên văn nội
+`language.family`. `howto` gửi đúng nguyên văn nội
 dung BQL đã soạn; chưa soạn thì `howto-missing` ("Dạ em đã nhờ cô phụ trách gửi hướng dẫn cho gia đình ạ.") và một cảnh báo cho
 BQL, mỗi trình độ một lần.
 

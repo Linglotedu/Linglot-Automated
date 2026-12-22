@@ -49,8 +49,10 @@ export function inventedForStaff(text: string, c: StaffCorpus): string | undefin
   return undefined;
 }
 
+/** The sentences of a reply, each with its end mark. */
+export const sentencesOf = (text: string): string[] => text.match(/[^.!?…\n]+(?:\.(?=\d)[^.!?…\n]+)*[.!?…]*\n?/gu) ?? [text];
+
 /** The reply without the sentences that state something invented or fail `honest`; empty when nothing is left. */
 export function withoutInvented(text: string, c: StaffCorpus, honest: (sentence: string) => boolean = () => true): string {
-  const parts = text.match(/[^.!?…\n]+(?:\.(?=\d)[^.!?…\n]+)*[.!?…]*\n?/gu) ?? [text];
-  return parts.filter((s) => inventedForStaff(s, c) === undefined && honest(s)).join("").trim();
+  return sentencesOf(text).filter((s) => inventedForStaff(s, c) === undefined && honest(s)).join("").trim();
 }

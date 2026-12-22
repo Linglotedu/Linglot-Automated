@@ -3,23 +3,11 @@ import { z } from "zod";
 import { biMessage, defineAction, type ActionCtx, type ActionResult, type AnyActionDef, type Bi, type PermissionRule } from "@linglot/core";
 import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
-import { notDone, staffTool } from "../../src/coping.js";
-import { familyAnswerFromNotes } from "../../src/conversation/notes.js";
+import { staffTool } from "../../src/coping.js";
+import { familyAnswerFromNotes, familyNotes } from "../../src/conversation/notes.js";
 import { levelOf } from "../../src/domain/classes.js";
-import { findStudent } from "../../src/student-person.js";
-import {
-  FEATURE_ID,
-  homeworkStatus,
-  howtoOf,
-  placeOf,
-  scheduleNext,
-  scoresOf,
-  weekPlan,
-  type Answer,
-  type Child,
-  type Ctx,
-  type Place,
-} from "./engine.js";
+import { classFactsForAll, studentRecord } from "../../src/records.js";
+import { FEATURE_ID, howtoOf, placeOf, type Ctx, type Place } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 /** The person's question, as context for the wording only (never a source of facts). */
@@ -44,34 +32,10 @@ const ASK_STAFF_FORM: Bi = {
   en: "Which student, in which class?",
 };
 
-/** The plain answer from the facts, with the facts beside it: the conversation says it in its own words, checked against them. */
-const answered = (ctx: Ctx, answer: Answer): ActionResult => ({ ...biMessage(ctx.templates.both(answer.template, answer.data)), data: answer.facts });
-
-/**
- * A family read about one child, in the family's own thread only: families are never answered in a class's main group.
- * Elsewhere a staff member is pointed to the staff form; anyone else gets nothing.
- */
-function aboutChild(actx: ActionCtx, build: (ctx: Ctx, c: Child) => Answer): ActionResult {
-  const ctx = needCtx(actx);
-  const r = actx.requester;
-  if (r.kind !== "person") return {};
-  const place = placeOf(ctx, r);
-  if (place.kind === "family") {
-    return answered(ctx, build(ctx, place.child));
-  }
-  if (isStaff(ctx, r.zaloId)) return biMessage(ASK_STAFF_FORM);
-  const kind = ctx.directory.group(r.threadId)?.kind;
-  if (kind !== "private" && kind !== "one_to_one") return {};
-  return notDone(
-    { vi: "Dạ {{me}} chưa thấy thông tin này của con ạ.", en: "I do not have this about your child yet." },
-    { why: "lớp chưa có danh sách học viên nên chưa có thông tin riêng của con", need: "thầy cô trả lời: chuyển câu hỏi bằng family.notice, kind question" },
-  );
-}
-
 /**
  * A family read about the class (class facts only), in the family's thread; a ready text (`Bi`, such as the management's own how-to) is passed on word for word.
  */
-async function aboutClass(actx: ActionCtx, a: FamilyArgs, build: (ctx: Ctx, classId: string) => Answer | Bi): Promise<ActionResult> {
+async function aboutClass(actx: ActionCtx, a: FamilyArgs, build: (ctx: Ctx, classId: string) => Bi): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const r = actx.requester;
   if (r.kind !== "person") return {};
@@ -86,31 +50,17 @@ async function aboutClass(actx: ActionCtx, a: FamilyArgs, build: (ctx: Ctx, clas
     const fromNote = await familyAnswerFromNotes(ctx, { question: a.question, classId, feature: FEATURE_ID });
     if (fromNote) return { ...biMessage(fromNote.reply), data: { classId, centreNote: fromNote.note.text } };
   }
-  const out = build(ctx, classId);
-  if (!("template" in out)) return biMessage(out);
-  return answered(ctx, out);
+  return biMessage(build(ctx, classId));
 }
 
 const STAFF_ROLES = new Set(["admin", "bql", "chuyen_mon", "gv", "ta", "staff"]);
 const isStaff = (ctx: Ctx, zaloId: string): boolean => ctx.directory.rolesOf(zaloId).some((x) => STAFF_ROLES.has(x.role));
 
-/** A staff form about one student: the template answer from the same facts (no composer: staff read plain facts). */
-function staffAboutStudent(actx: ActionCtx, classId: string, student: string, build: (ctx: Ctx, studentId: string, classId: string) => Answer): Promise<ActionResult> {
+function staffAboutClass(actx: ActionCtx, classId: string, build: (ctx: Ctx, classId: string) => Bi): Promise<ActionResult> {
   const ctx = needCtx(actx);
-  const st = findStudent(ctx, classId, student);
-  if (!st.ok) return Promise.resolve(st.result);
-  const answer = build(ctx, st.student.id, classId);
-  // Staff read the full name, so two students with the same given name are never confused.
-  return Promise.resolve({ ...biMessage(ctx.templates.both(answer.template, { ...answer.data, name: st.student.name })), data: { ...answer.facts, student: st.student.name } });
+  return Promise.resolve(biMessage(build(ctx, classId)));
 }
 
-function staffAboutClass(actx: ActionCtx, classId: string, build: (ctx: Ctx, classId: string) => Answer | Bi): Promise<ActionResult> {
-  const ctx = needCtx(actx);
-  const out = build(ctx, classId);
-  return Promise.resolve("template" in out ? { ...biMessage(ctx.templates.both(out.template, out.data)), data: { ...out.facts } } : biMessage(out));
-}
-
-const staffStudentArgs = z.object({ classId: zSaidClass, student: z.string().min(1).max(100), nonce });
 const staffClassArgs = z.object({ classId: zSaidClass, nonce });
 
 /** Shared flags of a family read: no read-back, no approval, read-only; the bus and the access table check them. */
@@ -121,117 +71,36 @@ const STAFF_READ = { readOnly: true, noConfirm: true, reach: "read" as const, pe
 const desc = (vi: string, en: string, family: boolean): Bi =>
   family ? { vi: `${vi} ${FAMILY_ONLY.vi} ${QUESTION_ARG.vi}`, en: `${en} ${FAMILY_ONLY.en} ${QUESTION_ARG.en}` } : { vi, en };
 
-// --- homework.status -----------------------------------------------------------------------------------------------------------
+// --- child.open -----------------------------------------------------------------------------------------------------------------
 
-const homeworkStatusAction = defineAction({
-  id: "homework.status",
+/** The family's connector: their own child's record and what the whole class may know. Open before he reads their message. */
+const childOpenAction = defineAction({
+  id: "child.open",
   feature: FEATURE_ID,
   ...FAMILY_READ,
-  classWide: true,
-  description: desc(
-    "Bài tập tuần này của con: đã nộp bài nào, còn thiếu bài nào, hạn nộp khi nào. Hỏi trong nhóm lớp thì {{me}} trả lời riêng trong nhóm của gia đình.",
-    "This week's homework of the child: what was handed in, what is missing, when it is due. Asked in the class group, the answer goes to the family's own group.",
-    true,
-  ),
-  examples: [
-    { vi: "Con em tuần này còn thiếu bài gì không ạ?", en: "Is my child missing any homework this week?" },
-    { vi: "Anh ơi hạn nộp workbook khi nào?", en: "When is the workbook due?" },
-  ],
-  args: familyArgs,
+  description: {
+    vi: "Hồ sơ của đúng bạn trong nhóm này: lịch học và link phòng, kế hoạch và bài tập các tuần, đã nộp gì lúc nào, còn thiếu gì, điểm đã trả hoặc đã công bố, buổi vắng. Đã mở sẵn ở HỒ SƠ ĐANG MỞ; chỉ gọi lại khi cần số liệu mới.",
+    en: "The record of this group's own student: lessons and the room link, plans and homework by week, what was handed in and when, what is missing, marks given back or posted, absences. Already open; call it again only for fresh data.",
+  },
+  examples: [{ vi: "Tối nay con có học không ạ, tuần này phải nộp bài gì?", en: "Is there a lesson tonight, and what is due this week?" }],
+  args: z.object({ nonce }),
   idempotencyKey: (a) => a.nonce,
-  run: (actx) => Promise.resolve(aboutChild(actx, (ctx, c) => homeworkStatus(ctx, c.studentId, c.classId))),
+  opens: () => [{}],
+  run(actx): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const r = actx.requester;
+    if (r.kind !== "person") return Promise.resolve({});
+    const place = placeOf(ctx, r);
+    const g = ctx.directory.group(r.threadId);
+    const own = g?.confirmed === true && (g.kind === "private" || g.kind === "one_to_one") ? g.classId : undefined;
+    const classId = place.kind === "family" ? place.child.classId : own;
+    if (classId === undefined) return Promise.resolve({});
+    const child = place.kind === "family" ? studentRecord(ctx, classId, place.child.studentId, { forFamily: true }) : { student: "chưa rõ là bạn nào trong lớp: chuyện chung của lớp thì trả lời được, chuyện riêng của bạn thì chuyển thầy cô" };
+    // The management's own word on a matter ("lớp B2 nghỉ Tết từ …") stands beside the record.
+    const notes = ctx.pack.modeOf("knowledge-notes") === "off" ? [] : familyNotes(ctx, classId, ctx.clock.now()).slice(0, 20).map((n) => n.text);
+    return Promise.resolve({ data: { class: classFactsForAll(ctx, classId), child, ...(notes.length > 0 ? { centreSays: notes } : {}) } });
+  },
 });
-
-const homeworkStatusStaffAction = staffTool(defineAction({
-  id: "homework.status.staff",
-  feature: FEATURE_ID,
-  ...STAFF_READ,
-  description: desc(
-    "Bài tập tuần này của một học viên: đã nộp, còn thiếu, hạn nộp. Chỉ đọc. classId: mã lớp như B2.2; student: tên học viên, nguyên văn.",
-    "One student's homework this week: handed in, missing, due dates. Read-only. classId: a class code such as B2.2; student: the student's name, word for word.",
-    false,
-  ),
-  examples: [{ vi: "Minh lớp B2.2 tuần này còn thiếu bài gì?", en: "what is Minh in B2.2 missing this week?" }, { vi: "An nộp bài chưa em", en: "has An handed in the homework?" }],
-  verbatim: ["student"],
-  grounded: ["classId"],
-  args: staffStudentArgs,
-  scope: (a) => a.classId,
-  idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
-  run: (actx, a) => staffAboutStudent(actx, a.classId, a.student, homeworkStatus),
-}));
-
-// --- schedule.next ---------------------------------------------------------------------------------------------------------
-
-const scheduleNextAction = defineAction({
-  id: "schedule.next",
-  feature: FEATURE_ID,
-  ...FAMILY_READ,
-  classWide: true,
-  description: desc(
-    "Lịch học sắp tới của lớp: các buổi trong 7 ngày tới, buổi nghỉ, đợt nghỉ lễ, link Zoom hôm nay cô đã gửi chưa.",
-    "The class's coming lessons: those of the next 7 days, cancelled lessons, holidays, whether today's Zoom link was posted.",
-    true,
-  ),
-  examples: [
-    { vi: "Lịch học tuần này thế nào ạ? Lễ có nghỉ không?", en: "What's the timetable this week? Any holiday?" },
-    { vi: "Link Zoom tối nay đâu ạ?", en: "Where's tonight's Zoom link?" },
-  ],
-  args: familyArgs,
-  idempotencyKey: (a) => a.nonce,
-  run: (actx, a: FamilyArgs) => aboutClass(actx, a, scheduleNext),
-});
-
-const scheduleNextStaffAction = staffTool(defineAction({
-  id: "schedule.next.staff",
-  feature: FEATURE_ID,
-  ...STAFF_READ,
-  description: desc(
-    "7 ngày tới một lớp học những buổi nào, buổi nào nghỉ (lịch cố định, số buổi, giáo viên thì class.show). Chỉ đọc. classId: mã lớp như B2.2.",
-    "Which lessons a class has in the next 7 days and which are off (its fixed timetable, sessions and teacher: class.show). Read-only. classId: a class code such as B2.2.",
-    false,
-  ),
-  examples: [{ vi: "B2.2 tuần này học những buổi nào?", en: "which lessons does B2.2 have this week?" }, { vi: "mai lớp chị có học không em", en: "does my class meet tomorrow?" }],
-  grounded: ["classId"],
-  args: staffClassArgs,
-  scope: (a) => a.classId,
-  idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
-  run: (actx, a) => staffAboutClass(actx, a.classId, scheduleNext),
-}));
-
-// --- week.plan -------------------------------------------------------------------------------------------------------------
-
-const weekPlanAction = defineAction({
-  id: "week.plan",
-  feature: FEATURE_ID,
-  ...FAMILY_READ,
-  classWide: true,
-  description: desc(
-    "Tuần này lớp học gì: kế hoạch tuần đã đăng lên nhóm lớp (chưa đăng thì nói cô sẽ gửi).",
-    "What the class does this week: the weekly plan posted in the class group (not posted yet: the teacher will send it).",
-    true,
-  ),
-  examples: [{ vi: "Tuần này các con học gì ạ?", en: "What are the children learning this week?" }],
-  args: familyArgs,
-  idempotencyKey: (a) => a.nonce,
-  run: (actx, a: FamilyArgs) => aboutClass(actx, a, weekPlan),
-});
-
-const weekPlanStaffAction = staffTool(defineAction({
-  id: "week.plan.staff",
-  feature: FEATURE_ID,
-  ...STAFF_READ,
-  description: desc(
-    "Kế hoạch tuần này của một lớp như đã đăng lên nhóm lớp. Chỉ đọc. classId: mã lớp như B2.2.",
-    "A class's plan for this week as posted in its main group. Read-only. classId: a class code such as B2.2.",
-    false,
-  ),
-  examples: [{ vi: "Kế hoạch tuần này của B2.2 đã đăng chưa?", en: "has B2.2's plan for this week been posted?" }, { vi: "tuần này B2.2 học bài gì em", en: "what is B2.2 studying this week?" }],
-  grounded: ["classId"],
-  args: staffClassArgs,
-  scope: (a) => a.classId,
-  idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
-  run: (actx, a) => staffAboutClass(actx, a.classId, weekPlan),
-}));
 
 // --- howto -----------------------------------------------------------------------------------------------------------------
 
@@ -291,54 +160,4 @@ const howtoStaffAction = staffTool(defineAction({
     }),
 }));
 
-// --- scores.mine -----------------------------------------------------------------------------------------------------------
-
-const scoresMineAction = defineAction({
-  id: "scores.mine",
-  feature: FEATURE_ID,
-  ...FAMILY_READ,
-  classWide: true,
-  description: desc(
-    "Điểm bài tập của con trong các bảng thống kê tuần đã gửi lên nhóm lớp (chỉ điểm đã công bố; chưa có thì nói chưa có). Không nhận xét năng lực.",
-    "The child's homework scores in the weekly stats already posted in the class group (posted scores only; none yet: says so). Never judges ability.",
-    true,
-  ),
-  examples: [
-    { vi: "Điểm workbook tuần trước của cháu bao nhiêu?", en: "What was my child's workbook score last week?" },
-    { vi: "Con em học có tiến bộ không ạ?", en: "Is my child improving?" },
-  ],
-  args: familyArgs,
-  idempotencyKey: (a) => a.nonce,
-  run: (actx) => Promise.resolve(aboutChild(actx, (ctx, c) => scoresOf(ctx, c.studentId, c.classId))),
-});
-
-const scoresMineStaffAction = staffTool(defineAction({
-  id: "scores.mine.staff",
-  feature: FEATURE_ID,
-  ...STAFF_READ,
-  description: desc(
-    "Điểm bài tập các tuần gần đây của một học viên (đã gửi nhóm lớp, và điểm tuần này, tuần trước chưa gửi). Chỉ đọc. classId: mã lớp như B2.2; student: tên học viên, nguyên văn.",
-    "A student's homework scores of recent weeks (posted, and this or last week's not posted yet). Read-only. classId: a class code such as B2.2; student: the student's name, word for word.",
-    false,
-  ),
-  examples: [{ vi: "Điểm của An lớp B2.2 mấy tuần nay thế nào?", en: "how are An's scores in B2.2 lately?" }, { vi: "workbook tuần trước Minh được mấy điểm", en: "what did Minh get for last week's workbook?" }],
-  verbatim: ["student"],
-  grounded: ["classId"],
-  args: staffStudentArgs,
-  scope: (a) => a.classId,
-  idempotencyKey: (a) => `${a.classId}:${a.nonce}`,
-  run: (actx, a) => staffAboutStudent(actx, a.classId, a.student, (ctx, id, cls) => scoresOf(ctx, id, cls, { all: true })),
-}));
-
-export const familyQaActions: AnyActionDef[] = [
-  homeworkStatusAction,
-  homeworkStatusStaffAction,
-  scheduleNextAction,
-  scheduleNextStaffAction,
-  weekPlanAction,
-  weekPlanStaffAction,
-  howtoAction,
-  howtoStaffAction,
-  scoresMineAction,
-  scoresMineStaffAction,
-];
+export const familyQaActions: AnyActionDef[] = [childOpenAction, howtoAction, howtoStaffAction];

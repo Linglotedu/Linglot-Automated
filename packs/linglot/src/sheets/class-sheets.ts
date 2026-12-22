@@ -195,6 +195,13 @@ export class ClassSheets {
     return { title, rows: await this.o.port.read(sheetId, title) };
   }
 
+  /** The names of the tabs people may be told about; undefined without a spreadsheet. A failure to reach Google is thrown. */
+  async tabTitles(classId: string): Promise<string[] | undefined> {
+    const sheetId = this.o.classes.get(classId)?.sheetId;
+    if (sheetId === undefined || sheetId === "") return undefined;
+    return (await this.o.port.tabs(sheetId)).filter((t) => !NOT_OURS.test(foldVi(t)));
+  }
+
   /** The title of Vinh's own tab in the class's file (setting `classes-timetable.ownTab`). */
   ownTab(classId: string): string {
     return this.policyOf(classId).ownTab;

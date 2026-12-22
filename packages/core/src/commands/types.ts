@@ -47,6 +47,9 @@ export type ActionResult = {
   forFamily?: { text: Bi; note: Bi; threadId?: string };
 };
 
+/** What a message is about: its words with the quoted ones, the last lines before it, and the class of the group or person. */
+export type Seen = { text: string; before: string[]; classId?: string };
+
 /** `reach`: how far the action reaches (see `commands/access.ts`); the bus always fills it in. */
 export type ActionSummary = {
   id: string; feature: string; hidden?: boolean; addressedOnly?: boolean; noConfirm?: boolean; readOnly?: boolean;
@@ -69,6 +72,7 @@ export type ActionInfo = {
   description?: Bi;
   readOnly?: boolean;
   noConfirm?: boolean;
+  opens?: (seen: Seen) => Record<string, unknown>[];
   verbatim?: string[];
   grounded?: string[];
   /** Natural phrasings (ActionDef.examples). */

@@ -1,1 +1,0 @@
-{{#if has}}{{name}}'s scores: {{scores}}.{{/if}}{{#if none}}The score stats of class {{classId}} have not been posted in the class group yet; they will be there once the teacher approves them.{{/if}}
