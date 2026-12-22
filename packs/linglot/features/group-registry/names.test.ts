@@ -89,12 +89,19 @@ describe("a plain name with somebody of the centre in the group", () => {
     expect(questions()).toEqual([expect.stringMatching(/chắc là của lớp B1\.9: “B1\.9 Lê Bảo An” .*“B1\.9\. Đức Minh” \(nhóm riêng của Đỗ Đức Minh, /u)]);
     // One came since: the yes is not for it.
     add(t, "B1.9 Bảo An", ["u-3"]);
-    await tell(t, "đúng, trừ nhóm Lê Bảo An", "registry.agreeGroups", { except: ["B1.9 Lê Bảo An"] });
+    await tell(t, "đúng, trừ nhóm Lê Bảo An", "registry.agreeGroups", { except: ["Học vui"] });
+    expect(group(t, "B1.9. Đức Minh")?.confirmed).toBe(false); // no such group in the list: nothing is taken for granted
+    await tell(t, "đúng, trừ nhóm Bảo An nhé", "registry.agreeGroups", { except: ["Lê Bảo An"] });
     await t.flush();
     expect(group(t, "B1.9. Đức Minh")).toMatchObject({ kind: "private", confirmed: true });
     expect([group(t, "B1.9 Lê Bảo An")?.confirmed, group(t, "B1.9 Bảo An")?.confirmed ?? false]).toEqual([false, false]);
     await t.run(60 * 60_000);
     expect(questions()).toHaveLength(1);
+  });
+
+  it("takes nobody for staff because of a teacher group known only by its name", async () => {
+    const t = await start({ "GV B1.9": [NOBODY], "B1.9. Đức Minh": [NOBODY] });
+    expect([group(t, "GV B1.9")?.confirmed, group(t, "B1.9. Đức Minh")?.confirmed]).toEqual([true, false]);
   });
 
   it("settles a family's group once somebody in it is known for staff", async () => {

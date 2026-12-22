@@ -59,9 +59,9 @@ function promptsFor(assetsRoot: string, tmp: string): string {
 
 /** The provider's request as readable text; a photo is only named. */
 function readable(body: string): string {
-  const b = JSON.parse(body) as { model?: string; system?: string; messages?: { role: string; content: unknown }[]; tools?: { name: string; description?: string }[] };
+  const b = JSON.parse(body) as { model?: string; system?: string; messages?: { role: string; content: unknown }[]; tools?: { name?: string; description?: string; function?: { name: string; description?: string } }[] };
   const text = (c: unknown): string => (typeof c === "string" ? c : (c as { type?: string; text?: string }[]).map((x) => (x.type === "text" ? (x.text ?? "") : x.type === "image" ? "[ảnh]" : JSON.stringify(x))).join("\n"));
-  return [`MODEL: ${b.model ?? ""}`, ...(b.system ? [`--- system ---\n${b.system}`] : []), ...(b.tools?.length ? [`--- CÔNG CỤ ---\n${b.tools.map((t) => `${t.name}: ${t.description ?? ""}`).join("\n")}`] : []), ...(b.messages ?? []).map((m) => `--- ${m.role} ---\n${text(m.content)}`)].join("\n");
+  return [`MODEL: ${b.model ?? ""}`, ...(b.system ? [`--- system ---\n${b.system}`] : []), ...(b.tools?.length ? [`--- CÔNG CỤ ---\n${b.tools.map((t) => t.function ?? t).map((t) => `${t.name ?? ""}: ${t.description ?? ""}`).join("\n")}`] : []), ...(b.messages ?? []).map((m) => `--- ${m.role} ---\n${text(m.content)}`)].join("\n");
 }
 
 
@@ -141,8 +141,16 @@ export const talk: Command = async (env, { flags, dataDir }) => {
       calls++;
       const body = typeof init?.body === "string" ? init.body : "{}";
       appendFileSync(promptFile, `=== ${calls} ===\n${readable(body)}\n\n`);
-      const content = JSON.stringify(answer());
-      return Promise.resolve(new Response(JSON.stringify({ choices: [{ message: { content } }], content: [{ type: "text", text: content }] })));
+      const said = answer() as { reply?: string; tools?: { action: string; args?: unknown }[]; silent?: boolean; agreed?: boolean };
+      const offered = ((JSON.parse(body) as { tools?: unknown[] }).tools ?? []).length > 0;
+      const wanted = [...(said.tools ?? []), ...(said.silent === true ? [{ action: "stay_silent" }] : []), ...(said.agreed === true ? [{ action: "they_agree" }] : [])];
+      // With tools on offer an answer is words and calls, as the provider gives them; anywhere else it is the scripted object itself.
+      const content = offered ? (said.reply ?? "") : JSON.stringify(said);
+      const uses = (offered ? wanted : []).map((t, i) => ({ id: `p${calls}-${i}`, name: t.action.replaceAll(".", "__"), args: ("args" in t ? t.args : undefined) ?? {} }));
+      return Promise.resolve(new Response(JSON.stringify({
+        choices: [{ message: { content, tool_calls: uses.map((u) => ({ id: u.id, type: "function", function: { name: u.name, arguments: JSON.stringify(u.args) } })) } }],
+        content: [{ type: "text", text: content }, ...uses.map((u) => ({ type: "tool_use", id: u.id, name: u.name, input: u.args }))],
+      })));
     };
     if ((live && real) || printing) {
       const host = live && real ? env.createHost(real) : undefined;

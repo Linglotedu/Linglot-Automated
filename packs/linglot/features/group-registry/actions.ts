@@ -224,7 +224,8 @@ const agreeGroupsAction = staffTool(defineAction({
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
   run: change((ctx, a: { except: string[] }, by) => {
-    const names = agreeGuesses(ctx, a.except, by);
+    const { names, unknown } = agreeGuesses(ctx, a.except, by);
+    if (unknown !== undefined) return { vi: `Nhóm “${unknown}” là nhóm nào trong mấy nhóm {{me}} vừa kể ạ? {{Me}} chưa ghi nhận nhóm nào.`, en: `Which of the groups I listed is “${unknown}”? I have registered none yet.`, not: { why: "không thấy nhóm này trong danh sách vừa hỏi", need: "tên nhóm như trong tin em hỏi" } };
     if (names.length === 0) return { vi: "{{Me}} không còn nhóm nào đang chờ xác nhận ạ.", en: "No group is waiting for a yes.", not: { why: "không có nhóm nào đang chờ lời đồng ý" } };
     const list = names.map((n) => `“${n}”`).join(", ");
     return { vi: `Dạ {{me}} ghi nhận rồi ạ: ${list}.`, en: `Noted: ${list}.` };

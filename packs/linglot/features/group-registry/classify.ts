@@ -62,7 +62,7 @@ const hasStaffRole = (ctx: Ctx, id: string): boolean => ctx.directory.rolesOf(id
 function worksWith(ctx: Ctx, id: string, classId: string, except: string): boolean {
   const { people } = ctx.pack;
   const groups = ctx.directory.groupsOfClass(classId).filter((g) => g.active && g.confirmed && g.zaloId !== except && people.membersOf(g.zaloId).some((m) => m.id === id));
-  return !people.isFamily(id) && (groups.some((g) => g.kind === "teachers") || new Set(groups.flatMap((g) => (g.kind === "private" && g.subjectId !== undefined ? [g.subjectId] : []))).size > 1);
+  return !people.isFamily(id) && (groups.some((g) => people.provesStaff(g)) || new Set(groups.flatMap((g) => (g.kind === "private" && g.subjectId !== undefined ? [g.subjectId] : []))).size > 1);
 }
 
 /**
@@ -82,7 +82,7 @@ function vouched(ctx: Ctx, groupId: string, { kind, classId }: Pick<Reading, "ki
   return members.some((id) => known.has(id) || (classId !== undefined && worksWith(ctx, id, classId, groupId)));
 }
 
-/** A class's main and teacher groups need nobody he knows in them: being in one gives nobody a role. */
+/** A class's main and teacher groups need nobody he knows in them: such a teacher group makes nobody staff until it has (`People.provesStaff`). */
 const mayStand = (ctx: Ctx, groupId: string, r: Reading): boolean => r.kind === "main" || r.kind === "teachers" || vouched(ctx, groupId, r);
 
 // --- what the name says -----------------------------------------------------------------------------------------------------------------

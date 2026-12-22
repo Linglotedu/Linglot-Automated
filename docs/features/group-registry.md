@@ -25,7 +25,7 @@ nhóm Vinh không đoán được, thì hỏi gộp nhiều nhất mỗi tuần 
 **Ô không phải học viên.** Cột tên trong DANH SÁCH có ô như "Vắng", "Tổng" hay tên giáo viên: Vinh tự nhận ra và bỏ, không cần duyệt.
 Không đọc được thì giữ cách cũ (mọi ô là học viên).
 
-**Người trong nhóm giáo viên đã xác nhận của lớp** được tính là người của lớp đó, trừ người đã biết là phụ huynh hay học sinh. Các
+**Người trong nhóm giáo viên của lớp** được tính là người của lớp đó khi trong nhóm có người của trung tâm, hoặc có người nói đó đúng là nhóm giáo viên, trừ người đã biết là phụ huynh hay học sinh. Các
 lệnh chỉ dành cho GV của lớp vẫn cần được phân công.
 
 **Vai trò trong nhóm riêng.** Vinh chỉ đoán học sinh hay phụ huynh (từ tên hiển thị); vai trò nhân viên do ban quản lý phân công.

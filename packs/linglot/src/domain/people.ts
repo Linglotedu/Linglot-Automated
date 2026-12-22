@@ -1,4 +1,4 @@
-import type { Clock, Db, Directory } from "@linglot/core";
+import type { Clock, Db, Directory, GroupRecord } from "@linglot/core";
 import { levelOf, type ClassStore } from "./classes.js";
 import { staffNameOf } from "../member-roles.js";
 import { parseHm } from "./text.js";
@@ -30,12 +30,12 @@ const minutes = (hhmm: string): number => {
 export class People {
   private readonly db: Db;
   private readonly clock: Pick<Clock, "now">;
-  private readonly directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass">;
+  private readonly directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass" | "activeGroups">;
   private readonly classes: Pick<ClassStore, "get">;
   private readonly defaultHours: () => WorkingHours;
 
   /** `defaultHours`: the hours of a person nobody set them for (the setting `staff.defaultHours`); 06:00–23:30 when absent. */
-  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass">; classes: Pick<ClassStore, "get">; defaultHours?: () => WorkingHours }) {
+  constructor(o: { db: Db; clock: Pick<Clock, "now">; directory: Pick<Directory, "hasRole" | "rolesOf" | "groupsOfClass" | "activeGroups">; classes: Pick<ClassStore, "get">; defaultHours?: () => WorkingHours }) {
     this.db = o.db;
     this.clock = o.clock;
     this.directory = o.directory;
@@ -54,9 +54,21 @@ export class People {
     return this.directory.rolesOf(zaloId).some((r) => STAFF_EVERYWHERE.has(r.role)) || this.inTeacherGroup(zaloId, classId);
   }
 
+  /**
+   * May the people in this teacher group count as the class's staff? Its name alone is enough to write there, not for this: a person said
+   * what it is, or somebody of the centre (a role, the operations group, the staff group) is in it. Anyone can make a "GV B1.9".
+   */
+  provesStaff(g: GroupRecord): boolean {
+    if (!g.confirmed || g.kind !== "teachers") return false;
+    if (g.evidence?.source === "person") return true;
+    const inside = this.membersOf(g.zaloId).map((m) => m.id);
+    if (inside.some((id) => this.directory.rolesOf(id).some((r) => STAFF_EVERYWHERE.has(r.role) || r.role === "gv" || r.role === "ta"))) return true;
+    return this.directory.activeGroups().some((x) => x.confirmed && (x.kind === "control" || x.kind === "staff") && this.membersOf(x.zaloId).some((m) => inside.includes(m.id)));
+  }
+
   /** In the class's confirmed teacher group, and not known as family. */
   inTeacherGroup(zaloId: string, classId: string): boolean {
-    const groups = this.directory.groupsOfClass(classId).filter((g) => g.active && g.confirmed && g.kind === "teachers");
+    const groups = this.directory.groupsOfClass(classId).filter((g) => g.active && this.provesStaff(g));
     return groups.some((g) => this.membersOf(g.zaloId).some((m) => m.id === zaloId)) && !this.isFamily(zaloId);
   }
 

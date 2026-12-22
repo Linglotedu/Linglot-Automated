@@ -327,7 +327,7 @@ function guessOf(ctx: Ctx, p: Pending): Bi {
 const ASKED = "guesses_asked";
 
 /**
- * What he takes the groups for that he is not sure of: all in one short question to the control group, once ever, and any natural yes
+ * What he takes the groups for that he is not sure of: all in one short question to the control group, never repeated by itself, and any natural yes
  * registers the list (`agreeGuesses`). By day only, and not while he has just named the group there (the question of a start).
  */
 export function askGuesses(ctx: Ctx): number {
@@ -337,10 +337,12 @@ export function askGuesses(ctx: Ctx): number {
   if (control === undefined || modeOf(ctx) === "shadow" || hour < 7 || hour >= 21) return 0;
   const said = (ctx.db.prepare("SELECT message_json AS m FROM outbox WHERE thread_id = ? AND created_at > ? AND state <> 'cancelled'").all(control, new Date(now.getTime() - 86_400_000).toISOString()) as { m: string }[])
     .map((r) => (JSON.parse(r.m) as { text?: string }).text ?? "");
-  const open = activeItems(ctx).filter((p) => isGuess(p) && p.lastAskedOn === null && !said.some((t) => t.includes(`“${ctx.directory.group(p.groupId)?.name ?? p.candidateName}”`)));
-  if (open.length === 0) return 0;
+  const fresh = activeItems(ctx).filter((p) => isGuess(p) && p.lastAskedOn === null && !said.some((t) => t.includes(`“${ctx.directory.group(p.groupId)?.name ?? p.candidateName}”`)));
+  if (fresh.length === 0) return 0;
+  // Those still without an answer are named again with the new ones: a yes is for what the latest message shows.
+  const open = [...askedGuesses(ctx).filter((p) => !fresh.some((x) => x.id === p.id)), ...fresh];
   storeOf(ctx).markAsked(open.map((p) => p.id), vnDay(now));
-  storeOf(ctx).setState(ASKED, JSON.stringify([...askedGuesses(ctx).map((p) => guessKey(ctx, p)), ...open.map((p) => guessKey(ctx, p))]));
+  storeOf(ctx).setState(ASKED, JSON.stringify(open.map((p) => guessKey(ctx, p))));
   const classes = [...new Set(open.map((p) => p.classId))].sort();
   const list = (lang: "vi" | "en"): string => classes.map((c) => `${c === "" ? (lang === "vi" ? "bạn học 1-1" : "1-1 learners") : `${lang === "vi" ? "lớp " : ""}${c}`}: ${open.filter((p) => p.classId === c).map((p) => guessOf(ctx, p)[lang]).join(", ")}`).join("; ");
   ctx.send(
@@ -356,13 +358,20 @@ function askedGuesses(ctx: Ctx): Pending[] {
   return activeItems(ctx).filter((p) => isGuess(p) && shown.has(guessKey(ctx, p)));
 }
 
-/** A yes to the list: every guess he asked about is registered, but the ones named in `except`. */
-export function agreeGuesses(ctx: Ctx, except: string[], by: string): string[] {
-  const left = except.map((n) => foldVi(n));
-  const done = askedGuesses(ctx).filter((p) => !left.includes(foldVi(ctx.directory.group(p.groupId)?.name ?? "")));
-  const names = done.map((p) => ctx.directory.group(p.groupId)?.name ?? p.candidateName);
-  for (const p of done) confirmClaim(ctx, p, by);
-  return names;
+/** A yes to the list: every guess he asked about is registered, but the ones named in `except`. One of those he cannot find in the list: nothing is. */
+export function agreeGuesses(ctx: Ctx, except: string[], by: string): { names: string[]; unknown?: string } {
+  const asked = askedGuesses(ctx).map((p) => ({ p, name: ctx.directory.group(p.groupId)?.name ?? p.candidateName }));
+  const left = new Set<number>();
+  for (const said of except) {
+    const words = foldVi(said).split(/[^\p{L}\p{N}]+/u).filter((w) => w !== "");
+    const exact = asked.filter((x) => foldVi(x.name) === foldVi(said));
+    const hits = exact.length > 0 ? exact : asked.filter((x) => words.length > 0 && words.every((w) => foldVi(x.name).split(/[^\p{L}\p{N}]+/u).includes(w)));
+    if (hits.length === 0) return { names: [], unknown: said };
+    for (const x of hits) left.add(x.p.id);
+  }
+  const done = asked.filter((x) => !left.has(x.p.id));
+  for (const x of done) confirmClaim(ctx, x.p, by);
+  return { names: done.map((x) => x.name) };
 }
 
 // --- answers in the control room ---------------------------------------------------------------------------------
