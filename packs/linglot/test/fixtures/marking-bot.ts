@@ -27,7 +27,7 @@ export async function markingBot(o: { mode?: Mode; modes?: Record<string, Mode>;
   const t = await createTestBot({
     pack: createLinglotPack(),
     start: o.at ?? vnDate(2026, 12, 22, 10, 0),
-    enabled: ["submissions", "grading", ...Object.keys(o.modes ?? {})],
+    enabled: ["group-registry", "submissions", "grading", ...Object.keys(o.modes ?? {})],
     modes: { submissions: "auto", grading: o.mode ?? "auto", ...o.modes },
     heartbeatMs: 3_600_000,
   });

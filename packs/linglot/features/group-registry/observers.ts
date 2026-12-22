@@ -6,7 +6,7 @@ import { readUnplaced } from "./read-names.js";
 import { answerPending, modeOf, refreshMembers, storeOf, syncQuietly, type Ctx } from "./engine.js";
 
 /** The ids of the observers, for the admin page and tests. */
-export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", unknownGroup: "unknown-group", syncOnConnect: "sync-on-connect" } as const;
+export const OBSERVERS = { reclassify: "reclassify", answers: "answers", unknownWriter: "unknown-writer", teacherWriter: "teacher-writer", unknownGroup: "unknown-group", syncOnConnect: "sync-on-connect" } as const;
 
 /** A reconnect within this long of the last sync does not sync again (a flapping connection must not hammer Zalo). */
 const CONNECT_SYNC_GAP_MS = 10 * 60_000;
@@ -90,6 +90,17 @@ export const registryObservers: Observer[] = [
     async handle(c, e: IncomingEvent) {
       const ctx = c as Ctx;
       if (!ctx.directory.group(e.threadId)?.active) await lookAgain(ctx);
+    },
+  },
+  {
+    // Whoever writes in a teacher group is in it, though the list kept of it may be older: they hold the teacher's role at once.
+    id: OBSERVERS.teacherWriter,
+    on: "message.received",
+    filter: (e: IncomingEvent) => e.kind === "message" && e.threadKind === "group" && e.fromSelf !== true,
+    handle(c, e: IncomingEvent) {
+      const ctx = c as Ctx;
+      if (ctx.directory.group(e.threadId)?.kind === "teachers" && !ctx.pack.people.membersOf(e.threadId).some((m) => m.id === e.senderId)) changeMembers(ctx, e.threadId, [e.senderId], true);
+      return Promise.resolve();
     },
   },
   {

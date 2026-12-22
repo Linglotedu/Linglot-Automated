@@ -70,6 +70,8 @@ nhau. Tính năng không gửi gì ra ngoài nhóm điều hành, nên bật s�
 - **Nhân viên chưa kết bạn với tài khoản**: Zalo từ chối tin riêng; sáng hôm sau người đó có trong danh sách.
 - Vai trò cũng đổi được ở Bảng điều khiển (Cài đặt, "Người và vai trò"); danh sách đọc cả hai.
 
+**Nhóm giáo viên.** Ai ở trong nhóm giáo viên của lớp là giáo viên của lớp đó, không cần khai báo; rời nhóm thì thôi.
+
 ## Tắt
 
 Đặt chế độ của "staff" về "tắt" ở mục Tính năng. Vai trò và giờ làm đã đặt vẫn giữ, các tính năng khác vẫn dùng.

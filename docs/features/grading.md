@@ -57,6 +57,9 @@ BS-1 (mục Workbook). Điều 11.3 và 14.3.
 
 Trong nhóm giáo viên: trả lời vào ảnh bài hoặc gọi Vinh. Lời thầy cô là quyết định: Vinh sửa ngay, gửi ảnh mới và chờ thầy cô chuyển lại.
 
+**Nhờ chấm từ nhóm giáo viên.** Ai ở trong nhóm giáo viên của lớp cũng nhờ được (“Vinh chấm bài của Minh”), không cần nói tên lớp. Bài
+thiếu đề hay đáp án mà người nhờ ở nơi khác thì Vinh hỏi trong nhóm giáo viên của lớp, mỗi bài một lần (`here-ask`).
+
 | Việc | Ví dụ (tiếng Việt / English) | Ai |
 |---|---|---|
 | Sửa câu, cho điểm (`grading.correct`) | "câu 3 đúng, câu 5 sai, đáp án là went"; "An 8,5"; "bài 3 không giao" / "item 3 right; give An 8.5" | GV, TA, BQL |

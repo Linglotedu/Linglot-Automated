@@ -1,0 +1,1 @@
+{{Me}} chưa chấm được bài của {{student}} lớp {{classId}} gửi lúc {{sentAt}} ạ, còn thiếu {{what}}. Thầy cô gửi vào đây rồi nhắn “Vinh chấm lại bài của {{student}}” giúp {{me}} nhé.

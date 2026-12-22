@@ -70,6 +70,8 @@ export class DirectoryError extends Error {
   }
 }
 
+type HeldRole = { role: Role; classId?: string };
+
 function toGroup(r: GroupRow): GroupRecord {
   const g: GroupRecord = {
     zaloId: r.zalo_id,
@@ -278,12 +280,20 @@ export class Directory {
     this.repo.revoke(personZaloId, role, scope?.classId ?? "");
   }
 
-  /** True for a global grant, or a grant scoped to `classId`. */
-  hasRole(personZaloId: string, role: Role, classId?: string): boolean {
-    return this.repo.roles(personZaloId).some((r) => r.role === role && (r.class_id === "" || r.class_id === classId));
+  /** Roles a person has from where they are, beside those granted; the pack says which. `granted`: those granted. */
+  private implied: ((personZaloId: string, granted: readonly HeldRole[]) => HeldRole[]) | undefined;
+  implyRoles(f: (personZaloId: string, granted: readonly HeldRole[]) => HeldRole[]): void {
+    this.implied = f;
   }
 
-  rolesOf(personZaloId: string): { role: Role; classId?: string }[] {
-    return this.repo.roles(personZaloId).map((r) => (r.class_id === "" ? { role: r.role } : { role: r.role, classId: r.class_id }));
+  /** True for a role for every class, or one scoped to `classId`. */
+  hasRole(personZaloId: string, role: Role, classId?: string): boolean {
+    return this.rolesOf(personZaloId).some((r) => r.role === role && (r.classId === undefined || r.classId === classId));
+  }
+
+  rolesOf(personZaloId: string): HeldRole[] {
+    const granted = this.repo.roles(personZaloId).map((r): HeldRole => (r.class_id === "" ? { role: r.role } : { role: r.role, classId: r.class_id }));
+    const more = this.implied?.(personZaloId, granted) ?? [];
+    return [...granted, ...more.filter((m) => !granted.some((g) => g.role === m.role && g.classId === m.classId))];
   }
 }

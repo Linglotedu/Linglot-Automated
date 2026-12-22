@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { z } from "zod";
-import { biMessage, compactVi, defineAction, foldVi, MediaError, vnParts, type ActionCtx, type ActionResult, type AttachmentRef, type Bi, type IncomingEvent } from "@linglot/core";
+import { biMessage, biText, compactVi, defineAction, foldVi, MediaError, vnParts, type ActionCtx, type ActionResult, type AttachmentRef, type Bi, type IncomingEvent } from "@linglot/core";
 import { msgOf, needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { notDone, staffTool } from "../../src/coping.js";
@@ -47,7 +47,8 @@ type HereArgs = z.infer<typeof hereArgs>;
 /** Changed whenever solving gets better, so that what was solved before is solved again. */
 const SOLVER = 2;
 
-const no = (b: Bi, why: string, need?: string): ActionResult => notDone(b, { why, ...(need !== undefined ? { need } : {}) });
+/** `teachersKnow`: what is missing, when the class's teachers are the ones to have it. */
+const no = (b: Bi, why: string, need?: string, teachersKnow?: Bi): ActionResult => notDone(b, { why, ...(need !== undefined ? { need } : {}), ...(teachersKnow !== undefined ? { facts: { teachersKnow } } : {}) });
 
 // --- the pages -----------------------------------------------------------------------------------------------------------------
 
@@ -247,14 +248,14 @@ async function mark(ctx: Ctx, sent: readonly Page[], problems: Bi[], classId: st
   if (unanswered.length > all.graded) {
     return no(
       { vi: "{{Me}} xem bài rồi nhưng chưa chấm được ạ: ảnh chỉ có câu trả lời, không có đề. {{You}} gửi {{me}} ảnh trang sách có đề, {{me}} chấm rồi gửi luôn.", en: "I looked at the work but cannot mark it: it has only the answers, not the questions. Send me a photo of the book page with the questions and I will mark it." },
-      "bài chỉ có câu trả lời, không có đề", "ảnh trang sách có đề của bài này",
+      "bài chỉ có câu trả lời, không có đề", "ảnh trang sách có đề của bài này", { vi: "ảnh trang sách có đề", en: "a photo of the book page with the questions" },
     );
   }
   if (all.graded === 0 && to !== undefined) {
     const missing = lacksLine(keyed.flatMap((k) => k.items));
     return no(
       { vi: `{{Me}} xem bài rồi nhưng chưa chấm được câu nào ạ${missing.vi === "" ? ", {{me}} không chắc đáp án" : `: ảnh không có ${missing.vi}`}. {{Me}} chưa gửi gì vào nhóm.`, en: `I looked at the work but could settle none of it${missing.en === "" ? ": I am not sure of the answers" : `: the pictures do not have ${missing.en}`}. I sent nothing to the group.` },
-      "không chấm được câu nào", missing.vi === "" ? "đáp án" : missing.vi,
+      "không chấm được câu nào", missing.vi === "" ? "đáp án" : missing.vi, missing.vi === "" ? { vi: "đáp án", en: "the answers" } : missing,
     );
   }
   // A score says how the whole piece went: with a real part of it still open there is none, or a page half marked would read as a 10.
@@ -449,6 +450,22 @@ async function meantPiece(ctx: Ctx, pieces: readonly Piece[], asked: string): Pr
   return seen[Number(got.choice) - 1]?.piece ?? newest;
 }
 
+/** What only the class's teachers have is asked for in their group, once per piece; the person who asked elsewhere hears so. */
+function askTeachers(ctx: Ctx, r: ActionCtx["requester"], out: ActionResult, student: string, home: { id: string }, sentAt: string): ActionResult {
+  const what = (out.data as { teachersKnow: Bi }).teachersKnow;
+  const classId = ctx.directory.group(home.id)?.classId;
+  const to = classId === undefined ? undefined : ctx.pack.classes.teacherGroupOf(classId);
+  if (classId === undefined || to?.ok !== true || to.threadKind !== "group" || (r.kind === "person" && r.threadId === to.groupId)) return out;
+  const name = ctx.directory.group(to.groupId)?.name ?? `GV ${classId}`;
+  const text = ctx.templates.both("here-ask", { student, classId, sentAt, what });
+  const sent = ctx.send({ threadId: to.groupId, threadKind: "group", ...biText(text) }, { idempotencyKey: `${FEATURE_ID}:here-ask:${home.id}:${sentAt}`, priority: 1, asked: true });
+  if (sent.dropped || sent.refused !== undefined || sent.held === true) return out;
+  return {
+    ...biMessage({ vi: `{{Me}} chưa chấm được bài của ${student} ạ, còn thiếu ${what.vi}. {{Me}} hỏi thầy cô trong nhóm “${name}” rồi.`, en: `I cannot mark ${student}'s work yet: I need ${what.en}. I have asked the teachers in “${name}”.` }),
+    data: out.data,
+  };
+}
+
 // --- the action ----------------------------------------------------------------------------------------------------------------
 
 const NO_BUDGET: Bi = { vi: "Tháng này hết phần chi phí AI dành cho chấm bài rồi ạ, nên {{me}} chưa chấm được.", en: "This month's AI budget for marking is used up, so I cannot mark this now." };
@@ -463,7 +480,12 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
   const ctx = needCtx(actx);
   const r = actx.requester;
   // Whose it is was said: it goes to that family's group at once. A name that fits no group, or several, is said and asked about.
-  const fitting = a.student === undefined || r.kind !== "person" ? [] : familyGroups(ctx, r.zaloId, a.student, a.classId);
+  // In a class's teacher group it is that class, unless another was named or the child is not in it.
+  const place = r.kind === "person" ? ctx.directory.group(r.threadId) : null;
+  const here = place?.kind === "teachers" && place.confirmed ? place.classId : undefined;
+  const find = (classId: string | undefined) => (a.student === undefined || r.kind !== "person" ? [] : familyGroups(ctx, r.zaloId, a.student, classId));
+  const near = a.classId === undefined && here !== undefined ? find(here) : [];
+  const fitting = near.length > 0 ? near : find(a.classId);
   const thisOne = fitting.filter((g) => r.kind === "person" && g.id === r.threadId);
   const homes = thisOne.length > 0 ? thisOne : fitting;
   const [home] = homes;
@@ -505,6 +527,7 @@ async function markHere(actx: ActionCtx, a: HereArgs): Promise<ActionResult> {
     if (a.student !== undefined && homes.length !== 1) problems.push(homes.length === 0 ? { vi: `{{me}} chưa ở trong nhóm riêng nào của nhà ${a.student} nên chưa gửi về được, {{you}} thêm {{me}} vào nhé`, en: `I am in no private group of ${a.student}'s family, so I could not send it there; please add me` } : { vi: `có ${homes.length} nhóm hợp với tên ${a.student}, {{you}} nói rõ lớp để {{me}} gửi về nhé`, en: `${homes.length} groups fit the name ${a.student}; tell me the class and I send it` });
     const out = await mark(ctx, pages, problems, a.classId ?? group, homes.length === 1 ? homes[0] : undefined, book, sentAt);
     if (r.kind === "person" && out.forFamily !== undefined && out.images !== undefined) lastOf(ctx).set(r.zaloId, { images: out.images, forFamily: out.forFamily, at: ctx.clock.now().getTime() });
+    if (a.sentByFamily && home !== undefined && (out.data as { teachersKnow?: Bi } | undefined)?.teachersKnow !== undefined) return askTeachers(ctx, r, out, a.student ?? "", home, sentAt);
     // The named child's group is not known: it goes to the colleague alone, never into the group they happen to ask in.
     if (a.student !== undefined && homes.length !== 1) return { ...biMessage({ vi: out.messageVi ?? "", en: out.messageEn ?? "" }), data: out.data, ...(out.images !== undefined ? { images: out.images } : {}) };
     return out;

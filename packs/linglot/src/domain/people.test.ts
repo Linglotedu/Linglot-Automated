@@ -86,6 +86,11 @@ describe("People.isStaffOf and gvOf", () => {
     t.directory.grantRole("sure-me", "ph", { classId: "B2.2" });
     expect(["sure-co", "sure-me", "unsure-co"].map((id) => people.isStaffOf(id, "B2.2"))).toEqual([true, false, false]);
     expect(people.isStaffOf("sure-co", "B1.7")).toBe(false);
+    // They hold the teacher's role for that class as long as they are in the group.
+    t.directory.implyRoles((id, granted) => people.impliedRoles(id, granted));
+    expect(["sure-co", "sure-me", "unsure-co"].map((id) => t.directory.rolesOf(id))).toEqual([[{ role: "gv", classId: "B2.2" }], [{ role: "ph", classId: "B2.2" }, { role: "gv", classId: "B2.2" }], []]);
+    people.keepMembers("sure", []);
+    expect(t.directory.rolesOf("sure-co")).toEqual([]);
   });
 
   it("gives the class's GV", () => {

@@ -406,6 +406,24 @@ describe("a piece a colleague shows him in a chat", () => {
     expect(text).toBe("Thầy chấm xong bài của em rồi nhé: 5 điểm, đúng 2/4 câu. Em sửa lại mấy câu này nhé: trang 37 bài 2 câu 1 “C”, đúng là “D”; câu 2 “C”, đúng là “B”.");
   }, 60_000);
 
+  it("takes the request from anybody in the teacher group, who need not say the class", async () => {
+    const m = await start(["B", "goed", "True", "saw", "x"]);
+    const { t } = m;
+    // A teacher nobody gave a role, new in the class's teacher group. Another class has a Minh too.
+    const { directory: d } = t.bot.services;
+    d.upsertGroup({ zaloId: "g-minh-khac", name: "C1.2. Trần Minh", memberCount: 3 });
+    d.classifyGroup("g-minh-khac", { kind: "private", classId: "C1.2", confidence: 1, evidence: { source: "person", detail: "test", at: t.clock.now() } });
+    t.ai.reply(hears(/bai cua minh/), calls("grading.here", { student: "Minh", sentByFamily: true }));
+    for (const n of [1, 2]) {
+      t.channel.addMedia(`gv-${n}`, await pagePhoto(100 + n), "image/jpeg");
+      t.channel.wrote({ threadId: MINH.group, threadKind: "group", senderId: MINH.zaloId, msgId: `gv-${n}`, at: new Date(t.clock.now().getTime() - 3_600_000), attachments: [photo(`gv-${n}`)] });
+    }
+    await t.say(TEACHERS, "gv-moi", "@Linglot chấm bài của Minh giúp chị nhé", { mentions: ["fake-account"] });
+    await t.flush();
+    expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("7,5 điểm") as string }]);
+    expect(textsTo(t, TEACHERS).at(-1)).toContain("gửi vào nhóm");
+  }, 60_000);
+
   it("sends nothing to the family when the work has only answers, says what he needs, and marks it once he has the book page", async () => {
     const m = await markingBot({ mode: "shadow", noKey: true, modes: { "control-room": "auto" } });
     w = m;
@@ -422,11 +440,12 @@ describe("a piece a colleague shows him in a chat", () => {
     await t.say(STAFF_GROUP, GV, "Vinh chấm bài của Minh đi");
     await t.flush();
     expect(sentTo(t, MINH.group)).toEqual([]);
-    expect(textsTo(t, STAFF_GROUP).at(-1)).toMatch(/không có đề.*trang sách/u);
+    expect(textsTo(t, STAFF_GROUP).at(-1)).toMatch(/còn thiếu ảnh trang sách có đề.*hỏi thầy cô trong nhóm “GV/u);
+    expect(textsTo(t, TEACHERS)).toEqual([expect.stringMatching(/bài của Minh lớp .* gửi lúc .*ảnh trang sách có đề/u)]);
 
     await t.run(11 * 60_000);
     t.channel.addMedia("sach", await pagePhoto(81), "image/jpeg");
-    await t.say(STAFF_GROUP, GV, "đề đây, Vinh chấm bài của Minh nhé", { attachments: [photo("sach")] });
+    await t.say(TEACHERS, GV, "đề đây, Vinh chấm bài của Minh nhé", { attachments: [photo("sach")] });
     await t.flush();
     expect(pictures(m, MINH.group)).toMatchObject([{ text: expect.stringContaining("đúng 1/2 câu") as string }]);
     expect(pictures(m, MINH.group)[0]?.images).toHaveLength(1);

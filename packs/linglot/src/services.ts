@@ -301,6 +301,7 @@ export function buildServices(platform: Platform, o: LinglotPackOptions, sheetsO
   const notices = new NoticeStore({ db: platform.db, emit });
   const gradings = new GradingStore({ db: platform.db, clock: platform.clock, emit });
   const people = new People({ db: platform.db, clock: platform.clock, directory: platform.directory, classes, defaultHours: () => defaultHoursOf(platform) });
+  platform.directory.implyRoles((id, granted) => people.impliedRoles(id, granted));
   const google = new GoogleKey({ auth: sheetsAuth, now: () => platform.clock.now().getTime() });
   google.email();
   const setMode = (f: string, classId?: string): Mode => {
