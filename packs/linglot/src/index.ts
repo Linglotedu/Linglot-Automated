@@ -142,3 +142,4 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
 export const pack = createLinglotPack();
 
 export default pack;
+export { samplePdf } from "./media/pages.js";

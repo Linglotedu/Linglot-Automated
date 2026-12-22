@@ -47,35 +47,8 @@ export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: stri
     return noRoom(declared);
   }
   const part = join(dir, `.upload-${randomBytes(8).toString("hex")}.part`);
-  let bytes = 0;
-  let tooLarge = false;
-  const out = createWriteStream(part, { flags: "wx" });
-  // On Windows a file still open cannot be removed: wait until the stream has let go of it.
-  const closed = new Promise<void>((r) => out.once("close", () => r()));
   try {
-    // Read by hand rather than with pipeline(): a file that turns out too large is drained, not cut off, so the
-    // browser still gets the 413 answer.
-    await new Promise<void>((resolve, reject) => {
-      out.on("error", (e) => {
-        if (!tooLarge) reject(e);
-      });
-      req.on("error", reject);
-      req.on("data", (chunk: Buffer) => {
-        if (tooLarge) return;
-        bytes += chunk.length;
-        if (bytes > o.maxBytes) {
-          tooLarge = true;
-          out.destroy();
-          return;
-        }
-        if (!out.write(chunk)) {
-          req.pause();
-          out.once("drain", () => req.resume());
-        }
-      });
-      req.on("end", () => (tooLarge ? resolve() : out.end(() => resolve())));
-    });
-    await closed;
+    const { bytes, tooLarge } = await writeBody(req, part, o.maxBytes);
     if (tooLarge) {
       await rm(part, { force: true });
       return tooBig;
@@ -97,9 +70,44 @@ export async function receiveMoveUpload(req: IncomingMessage, o: { dataDir: stri
     for (const old of uploads.slice(KEEP_UPLOADS - 1)) await rm(join(dir, old.n), { force: true });
     return { ok: true, name, bytes };
   } catch (err) {
-    out.destroy();
-    await closed;
     await rm(part, { force: true });
     throw err;
   }
+}
+
+/** Writes the request's body to the new file `part`; one over `maxBytes` is cut there and said to be too large. */
+export async function writeBody(req: IncomingMessage, part: string, maxBytes: number): Promise<{ bytes: number; tooLarge: boolean }> {
+  let bytes = 0;
+  let tooLarge = false;
+  const out = createWriteStream(part, { flags: "wx" });
+  // On Windows a file still open cannot be removed: wait until the stream has let go of it.
+  const closed = new Promise<void>((r) => out.once("close", () => r()));
+  try {
+    // Read by hand rather than with pipeline(): a file that turns out too large is drained, not cut off, so the
+    // browser still gets the 413 answer.
+    await new Promise<void>((resolve, reject) => {
+      out.on("error", (e) => {
+        if (!tooLarge) reject(e);
+      });
+      req.on("error", reject);
+      req.on("data", (chunk: Buffer) => {
+        if (tooLarge) return;
+        bytes += chunk.length;
+        if (bytes > maxBytes) {
+          tooLarge = true;
+          out.destroy();
+          return;
+        }
+        if (!out.write(chunk)) {
+          req.pause();
+          out.once("drain", () => req.resume());
+        }
+      });
+      req.on("end", () => (tooLarge ? resolve() : out.end(() => resolve())));
+    });
+  } finally {
+    out.destroy();
+    await closed;
+  }
+  return { bytes, tooLarge };
 }

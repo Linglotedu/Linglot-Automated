@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, rm } from "node:fs/promises";
+import { mkdir, open, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { biMessage, biText, compactVi, defineAction, MediaError, type ActionCtx, type ActionResult, type AttachmentRef, type Bi } from "@linglot/core";
@@ -121,39 +121,122 @@ const listAction = staffTool(defineAction({
   },
 }));
 
-export const libraryActions = [keepAction, listAction];
+// --- the dashboard's page of books ---------------------------------------------------------------------------------------------------
+
+const MANAGEMENT = ["role:bql", "role:admin"] as const;
+const nonce = z.string().min(1).max(64);
+const title = z.string().trim().min(1).max(120);
+const classIds = z.array(zSaidClass).max(100);
+
+/** The ticked classes work from this book; one that did and is not ticked any more has none. */
+function setClasses(ctx: Ctx, bookId: string, wanted: readonly string[], by: string): void {
+  const { books } = ctx.pack;
+  for (const { id } of ctx.db.prepare("SELECT id FROM p_linglot_classes").all() as { id: string }[]) {
+    if (wanted.includes(id)) {
+      if (books.of(id) !== bookId) books.set(id, bookId, by);
+    } else if (books.of(id) === bookId) books.clear(id);
+  }
+}
+
+const receiveAction = defineAction({
+  id: "book.receive",
+  feature: FEATURE_ID,
+  internal: true,
+  args: z.object({ upload: z.uuid(), title, classIds, nonce }),
+  permission: [...MANAGEMENT],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const by = byOf(actx.requester);
+    const bookId = bookIdFor(ctx, a.title, a.classIds[0]);
+    // Nobody waits in a chat: the page shows how far it is.
+    ctx.pack.library.add({ bookId, title: a.title, by, threadId: "", file: { kind: "file", refId: `upload:${a.upload}`, name: `${a.title}.pdf` } });
+    for (const c of a.classIds) ctx.pack.books.set(c, bookId, by);
+    return Promise.resolve({ data: { ok: true } });
+  },
+});
+
+const changeAction = defineAction({
+  id: "book.change",
+  feature: FEATURE_ID,
+  internal: true,
+  args: z.object({ id: z.uuid(), title, classIds, nonce }),
+  permission: [...MANAGEMENT],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const book = ctx.pack.library.get(a.id);
+    if (book === undefined) return Promise.resolve({ data: { ok: false } });
+    ctx.pack.library.rename(a.id, a.title);
+    setClasses(ctx, book.bookId, a.classIds, byOf(actx.requester));
+    return Promise.resolve({ data: { ok: true } });
+  },
+});
+
+const removeAction = defineAction({
+  id: "book.remove",
+  feature: FEATURE_ID,
+  internal: true,
+  args: z.object({ id: z.uuid(), nonce }),
+  permission: [...MANAGEMENT],
+  noConfirm: true,
+  idempotencyKey: (a) => a.nonce,
+  async run(actx, a): Promise<ActionResult> {
+    const ctx = needCtx(actx);
+    const lib = ctx.pack.library;
+    const book = lib.get(a.id);
+    if (book === undefined) return { data: { ok: false } };
+    lib.remove(a.id);
+    for (const path of [lib.folderOf(a.id), lib.uploadPath(book.file.refId)]) if (path !== undefined) await rm(path, { recursive: true, force: true }).catch(() => undefined);
+    return { data: { ok: true } };
+  },
+});
+
+export const libraryActions = [keepAction, listAction, receiveAction, changeAction, removeAction];
 
 // --- reading a book ----------------------------------------------------------------------------------------------------------------
 
 const numbersSchema = z.object({ pages: z.array(z.object({ image: z.number().int().min(1), numbers: z.array(z.number().int().min(1).max(2000)).max(2).default([]) })).max(PER_READ) });
 
 function tell(ctx: Ctx, b: LibraryBook, text: Bi, what: string): void {
+  if (b.threadId === "") return;
   const group = ctx.directory.group(b.threadId) !== null;
   // They sent the book and wait to hear of it: said also while the feature only drafts.
   ctx.send({ threadId: b.threadId, threadKind: group ? "group" : "user", ...biText(text) }, { idempotencyKey: `${FEATURE_ID}:library:${what}:${b.id}`, priority: 1, asked: true });
 }
 
 async function drop(ctx: Ctx, b: LibraryBook, why: Bi): Promise<void> {
-  ctx.pack.library.setState(b.id, "failed");
+  ctx.pack.library.fail(b.id, why);
   await rm(ctx.pack.library.folderOf(b.id), { recursive: true, force: true }).catch(() => undefined);
   tell(ctx, b, { vi: `Sách ${b.title} {{me}} chưa giữ được ạ: ${why.vi}.`, en: `I could not keep ${b.title}: ${why.en}.` }, "failed");
 }
 
 /** The file, drawn page by page into the book's own folder. False when it cannot be used (its sender is told). */
 async function draw(ctx: Ctx, b: LibraryBook): Promise<boolean> {
+  const upload = ctx.pack.library.uploadPath(b.file.refId);
   let file;
   try {
-    file = await ctx.media.get(b.file, { maxBytes: MAX_BOOK_BYTES });
+    file = upload !== undefined ? { path: upload, mime: "application/pdf" } : await ctx.media.get(b.file, { maxBytes: MAX_BOOK_BYTES });
   } catch (err) {
     if (!(err instanceof MediaError)) throw err;
     ctx.log.warn({ reason: err.reason }, "a book's file could not be fetched");
     await drop(ctx, b, err.reason === "too-large" ? { vi: "tệp trên 300 MB, nhờ gửi bản nén nhỏ hơn hoặc chia đôi", en: "the file is over 300 MB; please send a smaller copy or two halves" } : { vi: "tệp tải về không được, nhờ gửi lại", en: "the file could not be downloaded; please send it again" });
     return false;
   }
+  // Only a PDF is drawn apart from the bot, in a worker that can be stopped: nothing else may be this big.
+  const head = Buffer.alloc(1024);
+  const f = await open(file.path);
+  await f.read(head, 0, head.length, 0).finally(() => f.close());
+  if (!head.includes("%PDF-")) {
+    await drop(ctx, b, { vi: "tệp không phải PDF, nhờ gửi bản PDF", en: "the file is not a PDF; please send it as a PDF" });
+    return false;
+  }
   const folder = ctx.pack.library.folderOf(b.id);
   await rm(folder, { recursive: true, force: true });
   await mkdir(folder, { recursive: true });
-  const drawn = await pagesOf([{ path: file.path, mime: file.mime }], { outDir: join(folder, "drawn"), maxPdfPages: MAX_BOOK_PAGES, maxBytes: MAX_BOOK_BYTES, pdfTimeoutMs: DRAW_TIMEOUT_MS, pdfMemoryMb: 1024 });
+  const drawn = await pagesOf([{ path: file.path, mime: "application/pdf" }], { outDir: join(folder, "drawn"), maxPdfPages: MAX_BOOK_PAGES, maxBytes: MAX_BOOK_BYTES, pdfTimeoutMs: DRAW_TIMEOUT_MS, pdfMemoryMb: 1024 });
   const good = drawn.filter(isPage);
   if (good.length === 0) {
     const problem = drawn.find((d) => !isPage(d));
@@ -163,6 +246,7 @@ async function draw(ctx: Ctx, b: LibraryBook): Promise<boolean> {
   for (const [i, p] of good.entries()) await keepAsJpeg(p.path, ctx.pack.library.sheetPath(b.id, i));
   await rm(join(folder, "drawn"), { recursive: true, force: true });
   ctx.pack.library.keepSheets(b.id, good.length);
+  if (upload !== undefined) await rm(upload, { force: true }).catch(() => undefined);
   return true;
 }
 
@@ -203,6 +287,8 @@ export async function libraryTick(ctx: Ctx): Promise<void> {
       try {
         if (b.state === "new" && !(await draw(ctx, b))) continue;
         if (!(await readNumbers(ctx, b))) continue;
+        // Taken off the dashboard's page meanwhile.
+        if (ctx.pack.library.get(b.id) === undefined) continue;
         const { pages, replaced } = ctx.pack.library.finish(b.id);
         for (const old of replaced) await rm(ctx.pack.library.folderOf(old), { recursive: true, force: true }).catch(() => undefined);
         if (pages.length === 0) {

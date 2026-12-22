@@ -263,6 +263,11 @@ export class ClassBooks {
     return [...new Set([...conf, ...named])].sort();
   }
 
+  /** The class works from no named book any more. */
+  clear(classId: string): void {
+    this.db.prepare("DELETE FROM p_linglot_class_books WHERE class_id = ?").run(classId);
+  }
+
   /** Stores the book a GV named for the class (the latest answer counts). */
   set(classId: string, bookId: string, by: string): void {
     if (bookId.trim() === "") throw new RangeError("A book id cannot be blank");

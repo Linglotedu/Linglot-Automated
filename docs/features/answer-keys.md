@@ -45,6 +45,7 @@ BS-1 (mục Workbook, Đáp án). Điều 11.3 và 14.3.
 **Giữ sách.** Gửi một lần, giữ mãi (tối đa 300 MB, 450 trang; không bị xóa sau 30 ngày như ảnh và tệp khác). Vinh vẽ ra từng trang, đọc số
 trang in trên đó rồi báo đọc xong, có bao nhiêu trang. Gửi lại cùng tên thì bản mới thay bản cũ. Gửi trong nhóm giáo viên của lớp chưa có sách
 thì lớp đó dùng sách này. Sách nằm ở `data/media/kept/books`, đi kèm bản sao lưu có ảnh.
+Trên Bảng điều khiển, trang **Sách** (`/sach`) làm được cùng việc đó: tải PDF lên, chọn lớp dùng, xem từng trang, xem đáp án đã lưu, đổi tên, xóa.
 
 **Câu mở**: đáp án chỉ là mẫu; câu trả lời khác mẫu được đọc xem đúng nghĩa, đúng ngữ pháp không. Tên sách lạ không bao giờ tạo sách mới.
 

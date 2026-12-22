@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
-import { compactVi, type AttachmentRef, type Clock, type Db } from "@linglot/core";
+import { compactVi, type AttachmentRef, type Bi, type Clock, type Db } from "@linglot/core";
 
 /**
  * The centre's books, kept for good: each was sent once as a file, and every page of it is a picture in `dir`, found by the page number printed on it. `bookId` is the name the classes' books go by ("Prepare 5"), `title` the
@@ -15,6 +15,12 @@ export class Library {
 
   folderOf(id: string): string {
     return join(this.o.dir, id);
+  }
+
+  /** A file put on the dashboard's page, until it is read. */
+  uploadPath(refId: string): string | undefined {
+    const id = /^upload:([0-9a-f-]{36})$/u.exec(refId)?.[1];
+    return id === undefined ? undefined : join(this.o.dir, "uploads", `${id}.pdf`);
   }
 
   add(b: { bookId: string; title: string; by: string; threadId: string; file: AttachmentRef }): LibraryBook {
@@ -55,6 +61,22 @@ export class Library {
     this.o.db.prepare("UPDATE p_linglot_library SET state = ? WHERE id = ?").run(state, id);
   }
 
+  fail(id: string, why: Bi): void {
+    this.o.db.prepare("UPDATE p_linglot_library SET state = 'failed', note_json = ? WHERE id = ?").run(JSON.stringify(why), id);
+  }
+
+  rename(id: string, title: string): void {
+    this.o.db.prepare("UPDATE p_linglot_library SET title = ? WHERE id = ?").run(title, id);
+  }
+
+  /** Forgets the book; its folder is the caller's to delete. */
+  remove(id: string): void {
+    this.o.db.transaction(() => {
+      for (const table of ["p_linglot_library_pages", "p_linglot_library_sheets"]) this.o.db.prepare(`DELETE FROM ${table} WHERE library_id = ?`).run(id);
+      this.o.db.prepare("DELETE FROM p_linglot_library WHERE id = ?").run(id);
+    })();
+  }
+
   /** The pictures of the file, in order; their page numbers are read afterwards. */
   keepSheets(id: string, count: number): void {
     this.o.db.transaction(() => {
@@ -91,10 +113,7 @@ export class Library {
     this.o.db.transaction(() => {
       const put = this.o.db.prepare("INSERT OR REPLACE INTO p_linglot_library_pages (library_id, page, idx) VALUES (?, ?, ?)");
       for (const [page, idx] of pages) put.run(id, page, idx);
-      for (const old of replaced) {
-        for (const table of ["p_linglot_library_pages", "p_linglot_library_sheets"]) this.o.db.prepare(`DELETE FROM ${table} WHERE library_id = ?`).run(old);
-        this.o.db.prepare("DELETE FROM p_linglot_library WHERE id = ?").run(old);
-      }
+      for (const old of replaced) this.remove(old);
       this.setState(id, "ready");
     })();
     return { pages: [...pages.keys()].sort((x, y) => x - y), replaced };

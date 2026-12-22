@@ -750,4 +750,12 @@ CREATE TABLE p_linglot_library_pages (
 );
 `,
   },
+  {
+    owner: "pack:linglot",
+    id: "016_library_note",
+    sql: `
+-- Why a book could not be kept, in both languages ({vi, en}), for the dashboard's page.
+ALTER TABLE p_linglot_library ADD COLUMN note_json TEXT;
+`,
+  },
 ];

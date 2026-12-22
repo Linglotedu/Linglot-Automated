@@ -6,6 +6,7 @@ export const NAV: { path: string; label: T }[] = [
   { path: "/", label: LAYOUT.nav.status },
   { path: "/zalo", label: LAYOUT.nav.zalo },
   { path: "/tinh-nang", label: LAYOUT.nav.features },
+  { path: "/sach", label: LAYOUT.nav.books },
   { path: "/so-tay", label: LAYOUT.nav.notebook },
   { path: "/cai-dat", label: LAYOUT.nav.settings },
   { path: "/bao-tri", label: LAYOUT.nav.maintenance },
@@ -236,8 +237,10 @@ export const APP_JS = `(function () {
     if (!file) { say.textContent = f.getAttribute("data-no-file"); return; }
     button.disabled = true;
     say.textContent = f.getAttribute("data-uploading");
-    fetch(f.getAttribute("action"), { method: "POST", headers: { "content-type": "application/octet-stream", "x-csrf": f.querySelector("input[name=_csrf]").value }, body: file })
-      .then(function (r) { return r.text().then(function (t) { if (!r.ok) { throw new Error(t); } location.href = "/bao-tri#khoi-phuc"; }); })
+    var said = new URLSearchParams();
+    f.querySelectorAll("input[name]").forEach(function (i) { if (i.name !== "_csrf" && i.type !== "file" && (i.type !== "checkbox" || i.checked)) { said.append(i.name, i.value); } });
+    fetch(f.getAttribute("action") + (said.toString() ? "?" + said.toString() : ""), { method: "POST", headers: { "content-type": "application/octet-stream", "x-csrf": f.querySelector("input[name=_csrf]").value }, body: file })
+      .then(function (r) { return r.text().then(function (t) { if (!r.ok) { throw new Error(t); } location.href = f.getAttribute("data-done") || "/bao-tri#khoi-phuc"; }); })
       .catch(function (err) { button.disabled = false; say.textContent = (err && err.message) || f.getAttribute("data-failed"); });
   });
 })();
