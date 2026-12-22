@@ -395,7 +395,7 @@ export class Conversation {
       return `Thiếu hoặc sai thông tin (${cut(where, 300)}). Tự điền nếu đoán được từ đoạn chat, không thì hỏi lại một câu ngắn.`;
     }
     const args = parsed.data as Record<string, unknown>;
-    const heard = [i.text, ...i.history.filter((l) => !l.mine).map((l) => l.text)].join("\n");
+    const heard = [i.text, ...i.history.filter((l) => !l.mine).map((l) => l.text), ...(tool.info.bookkeeping === true ? [i.quoted ?? ""] : [])].join("\n");
     for (const field of tool.info.verbatim ?? []) {
       const v = args[field];
       if (typeof v !== "string") continue;

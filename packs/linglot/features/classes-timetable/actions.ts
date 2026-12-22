@@ -253,6 +253,7 @@ const commandArgs = z.object({
   teacher: z.string().min(1).max(100).optional(),
   assistant: z.string().min(1).max(100).optional(),
   reason: z.string().max(200).optional(),
+  link: z.string().min(1).max(500).optional(),
   nonce,
 });
 const NOT_THEIRS = { why: "người này không đổi được việc này của lớp", keep: false };
@@ -266,8 +267,8 @@ export const requestAction = staffTool(defineAction({
   id: "class.request",
   feature: FEATURE_ID,
   description: {
-    vi: "Ghi hoặc đổi một điều về lớp, kể cả lớp chưa ai nhập: học thứ mấy, mấy giờ (op slots), nghỉ một hôm (cancel), dời một buổi sang ngày hay giờ khác (move), nghỉ một đợt (break), ngày bắt đầu (start), một khóa mấy buổi (length), ai dạy, ai trợ giảng (gv), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). Dùng cho mọi câu về lịch, số buổi, người dạy của lớp, không dùng ghi nhớ cho những điều này. text: câu của người nói, nguyên văn. Điền thêm điều họ đã nói, bằng lời của họ: {{Me}} tự sửa cả tab KẾ HOẠCH cho khớp, không bảo ai vào file sửa. days: từng buổi như “thứ 3 19h30”, “thứ 7 9h”; date: ngày nghỉ, ngày đầu đợt nghỉ, ngày bắt đầu hoặc ngày áp dụng lịch mới (27/12, mai, tuần sau); to: ngày cuối đợt nghỉ, hoặc ngày mới của buổi được dời (cùng ngày thì bỏ trống); time: giờ mới của buổi được dời; sessions: một khóa mấy buổi; session: ngày bắt đầu là buổi thứ mấy; teacher, assistant: tên; reason: lý do nghỉ. Một câu nói nhiều điều (lịch, người dạy, số buổi) thì gọi một lần, điền hết.",
-    en: "Records or changes something about a class, also one nobody has set up yet: its days and times (op slots), one day off (cancel), one lesson on another day or at another hour (move), a break (break), its start date (start), how many sessions a course has (length), who teaches and who assists (gv), its lesson link on Zoom or Google Meet (zoom), its spreadsheet (sheet). For every sentence about a class's timetable, number of sessions or teachers; these are not notes to remember. text: the person's own sentence, word for word. Add what they said, in their words: I correct the KẾ HOẠCH tab too; never tell anybody to edit the file. days: each lesson such as “thứ 3 19h30”; date: the day off, the first day of a break, the start date or when a new timetable begins (27/12, mai, tuần sau); to: the last day of a break, or the new day of a moved lesson (empty when only the hour changes); time: a moved lesson's new hour; sessions: sessions per course; session: which session the start date is; teacher, assistant: names; reason: why it is off. When one sentence says several things (timetable, teachers, sessions), call once and fill in all of them.",
+    vi: "Ghi hoặc đổi một điều về lớp, kể cả lớp chưa ai nhập: học thứ mấy, mấy giờ (op slots), nghỉ một hôm (cancel), dời một buổi sang ngày hay giờ khác (move), nghỉ một đợt (break), ngày bắt đầu (start), một khóa mấy buổi (length), ai dạy, ai trợ giảng (gv), link phòng học Zoom hoặc Google Meet (zoom), bảng tính (sheet). Dùng cho mọi câu về lịch, số buổi, người dạy của lớp, không dùng ghi nhớ cho những điều này. text: câu của người nói, nguyên văn. Điền thêm điều họ đã nói, bằng lời của họ: {{Me}} tự sửa cả tab KẾ HOẠCH cho khớp, không bảo ai vào file sửa. days: từng buổi như “thứ 3 19h30”, “thứ 7 9h”; date: ngày nghỉ, ngày đầu đợt nghỉ, ngày bắt đầu hoặc ngày áp dụng lịch mới (27/12, mai, tuần sau); to: ngày cuối đợt nghỉ, hoặc ngày mới của buổi được dời (cùng ngày thì bỏ trống); time: giờ mới của buổi được dời; sessions: một khóa mấy buổi; session: ngày bắt đầu là buổi thứ mấy; teacher, assistant: tên; reason: lý do nghỉ; link: link phòng học hoặc link bảng tính, chép nguyên từ tin có link, kể cả tin trước đó hay tin được quote (docs.google.com/spreadsheets là bảng tính). Một câu nói nhiều điều (lịch, người dạy, số buổi) thì gọi một lần, điền hết.",
+    en: "Records or changes something about a class, also one nobody has set up yet: its days and times (op slots), one day off (cancel), one lesson on another day or at another hour (move), a break (break), its start date (start), how many sessions a course has (length), who teaches and who assists (gv), its lesson link on Zoom or Google Meet (zoom), its spreadsheet (sheet). For every sentence about a class's timetable, number of sessions or teachers; these are not notes to remember. text: the person's own sentence, word for word. Add what they said, in their words: I correct the KẾ HOẠCH tab too; never tell anybody to edit the file. days: each lesson such as “thứ 3 19h30”; date: the day off, the first day of a break, the start date or when a new timetable begins (27/12, mai, tuần sau); to: the last day of a break, or the new day of a moved lesson (empty when only the hour changes); time: a moved lesson's new hour; sessions: sessions per course; session: which session the start date is; teacher, assistant: names; reason: why it is off; link: the lesson link or the spreadsheet link, copied whole from the message that has it, also an earlier or a quoted one (docs.google.com/spreadsheets is a spreadsheet). When one sentence says several things (timetable, teachers, sessions), call once and fill in all of them.",
   },
   examples: [
     { vi: "IE8 có 28 buổi em nhé", en: "IE8 has 28 sessions" },
@@ -278,7 +279,7 @@ export const requestAction = staffTool(defineAction({
     { vi: "lớp B2.2 nghỉ Tết từ 24/1 đến 2/2", en: "B2.2 has a break from 24/1 to 2/2" },
     { vi: "Lớp B1.7: GV chính cô Lan, trợ giảng cô Mai", en: "B1.7 teacher is Ms Lan, assistant is Ms Mai" },
   ],
-  verbatim: ["text"],
+  verbatim: ["text", "link"],
   grounded: ["classId"],
   reach: "class",
   args: commandArgs,
@@ -298,7 +299,7 @@ export const requestAction = staffTool(defineAction({
     let req = fromGiven(a.op, a.classId, a.text, a, today, defaultDurationMin);
     if (!req) {
       if (a.op === "zoom") return askFor(a.op);
-      const read = await readWithAi(ctx, a.text, a.op);
+      const read = await readWithAi(ctx, a.link === undefined ? a.text : `${a.text} ${a.link}`, a.op);
       if (!read.ok) return read.result;
       req = { ...read.req, classId: a.classId };
       const again = mayAsk(ctx, actx.requester, req);

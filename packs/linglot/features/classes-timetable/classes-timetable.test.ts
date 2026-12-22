@@ -213,6 +213,23 @@ describe("classes-timetable: a new timetable, on the management's word", () => {
   });
 });
 
+describe("classes-timetable: the class's spreadsheet link", () => {
+  it.each(["https://docs.google.com/spreadsheets/d/sheet-b1-7/edit?gid=0#gid=0", "https://docs.google.com/spreadsheets/u/0/d/sheet-b1-7/edit"])("is taken from the message before “đây nhé”: %s", async (link) => {
+    const t = await start();
+    await t.say(CONTROL, BQL, link);
+    await tell(t, BQL, "Vinh ơi bảng của B1.7 đây nhé", { op: "sheet", classId: "B1.7", link });
+    await t.flush();
+    expect(classes(t).get("B1.7")?.sheetId).toBe("sheet-b1-7");
+  });
+
+  it("is never one nobody sent", async () => {
+    const t = await start();
+    await tell(t, BQL, "Vinh ơi bảng của B1.7 đây nhé", { op: "sheet", classId: "B1.7", link: "https://docs.google.com/spreadsheets/d/made-up/edit" });
+    await t.flush();
+    expect(classes(t).get("B1.7")?.sheetId ?? "").not.toBe("made-up");
+  });
+});
+
 describe("classes-timetable: cancelled lessons and breaks", () => {
   it("cancels this Thursday's session; the next session takes its number and the cycle stays the same", async () => {
     const t = await start();

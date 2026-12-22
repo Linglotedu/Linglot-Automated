@@ -194,7 +194,7 @@ export function dayOf(d: number, m: number, y: number | undefined, today: string
 }
 
 /** What the conversation understood of a change, in the person's words ("thứ 3 19h30", "mai", "tuần sau"). */
-export type Given = { days?: string[] | undefined; date?: string | undefined; to?: string | undefined; sessions?: number | undefined; session?: number | undefined; time?: string | undefined; teacher?: string | undefined; assistant?: string | undefined; reason?: string | undefined };
+export type Given = { days?: string[] | undefined; date?: string | undefined; to?: string | undefined; sessions?: number | undefined; session?: number | undefined; time?: string | undefined; teacher?: string | undefined; assistant?: string | undefined; reason?: string | undefined; link?: string | undefined };
 
 /** A change from what the conversation gave; undefined when that is not enough (the AI then reads the sentence once more). */
 export function fromGiven(op: Op, classId: string, original: string, g: Given, today: string, defaultDurationMin: number): Request | undefined {
@@ -237,11 +237,11 @@ export function fromGiven(op: Op, classId: string, original: string, g: Given, t
     case "ta":
       return g.teacher !== undefined || g.assistant !== undefined ? { op, classId, ...(g.teacher !== undefined ? { gv: g.teacher.trim() } : {}), ...(g.assistant !== undefined ? { ta: g.assistant.trim() } : {}) } : undefined;
     case "zoom": {
-      const url = zoomUrlIn(original);
+      const url = zoomUrlIn(g.link ?? "") ?? zoomUrlIn(original);
       return url === undefined ? undefined : { op, classId, url };
     }
     case "sheet": {
-      const sheetId = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/u.exec(original)?.[1];
+      const sheetId = linkedSheet(g.link ?? "") ?? linkedSheet(original);
       return sheetId === undefined ? undefined : { op, classId, sheetId };
     }
   }
@@ -257,11 +257,14 @@ export function alsoSaid(main: Request, g: Given): Request[] {
   return out;
 }
 
+/** The id in a Google Sheets address, also one copied from a browser with several accounts ("/spreadsheets/u/0/d/…"). */
+const linkedSheet = (text: string): string | undefined => /\/spreadsheets\/(?:u\/\d+\/)?d\/([A-Za-z0-9_-]{3,})/u.exec(text)?.[1];
+
 /** A Google spreadsheet id from a link or the id itself. */
 function sheetIdIn(text: string): string | undefined {
   const t = text.trim();
-  const link = /\/spreadsheets\/d\/([A-Za-z0-9_-]+)/.exec(t);
-  if (link) return link[1];
+  const link = linkedSheet(t);
+  if (link !== undefined) return link;
   return /^[A-Za-z0-9_-]{3,200}$/.test(t) ? t : undefined;
 }
 
