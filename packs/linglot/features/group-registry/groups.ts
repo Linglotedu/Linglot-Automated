@@ -5,7 +5,7 @@ import { recognizeGroup, type Recognition } from "../../src/recognition.js";
 import { studentAmong } from "../../src/student-person.js";
 import type { StudentRecord } from "../../src/students.js";
 import { classifyOne, dropAnchor, recheckDoubtful, settleTwins } from "./classify.js";
-import { confirmClaim, lastAsked, settingsOf, settleAs, storeOf, syncQuietly, type Ctx } from "./engine.js";
+import { settingsOf, settleAs, storeOf, syncQuietly, type Ctx } from "./engine.js";
 import type { RegistrySettings } from "./settings.js";
 import { codeOf } from "./store.js";
 
@@ -37,18 +37,22 @@ function candidates(ctx: Ctx, classId: string): Candidate[] {
  * Whose private group is which in a class, who has none, and the groups that may be the class's but are nobody's yet. `all`: the
  * person sees every class, so groups that name no class are told too; anyone else hears only of this class's.
  */
-export function classGroups(ctx: Ctx, classId: string, all: boolean): { privateGroups: Record<string, string[]>; withoutGroup: string[]; unplaced: string[] } {
+export function classGroups(ctx: Ctx, classId: string, all: boolean): { privateGroups: Record<string, string[]>; withoutGroup: string[]; unplaced: string[]; myGuess: Record<string, string> } {
   const privateGroups: Record<string, string[]> = {};
   const withoutGroup: string[] = [];
+  /** Not agreed yet: the group, and the child he takes it for. */
+  const myGuess: Record<string, string> = {};
   for (const s of ctx.pack.students.list(classId)) {
-    const groups = ctx.directory.groupsOfSubject(s.id).filter((g) => g.kind === "private" || g.kind === "one_to_one").map((g) => g.name);
+    const theirs = ctx.directory.groupsOfSubject(s.id).filter((g) => g.kind === "private" || g.kind === "one_to_one");
+    for (const g of theirs.filter((x) => !x.confirmed)) myGuess[g.name] = s.name;
+    const groups = theirs.filter((g) => g.confirmed).map((g) => g.name);
     if (groups.length > 0) privateGroups[s.name] = groups;
     else withoutGroup.push(s.name);
   }
   const ofClass = candidates(ctx, classId).filter((c) => kindOf(c) === "private" && c.group.subjectId === undefined).map((c) => c.group);
   const { controlGroupId, testGroupId } = ctx.pack.pinned();
   const unknown = ctx.directory.activeGroups().filter((g) => g.kind === "unknown" && g.zaloId !== controlGroupId && g.zaloId !== testGroupId && (g.classId === undefined ? all : g.classId === classId));
-  return { privateGroups, withoutGroup, unplaced: [...new Set([...ofClass, ...unknown].map((g) => g.name))].slice(0, 15) };
+  return { privateGroups, withoutGroup, unplaced: [...new Set([...ofClass, ...unknown].map((g) => g.name))].slice(0, 15), myGuess };
 }
 
 /** The account's groups are read again when the class has none yet: it may have been added to them a minute ago. */
@@ -235,25 +239,6 @@ export async function addGroups(ctx: Ctx, o: { classId?: string; name?: string }
   if (vi.length === 0) return undone({ vi: `Các nhóm của lớp ${classId} {{me}} chưa nhận ra được nhóm nào ạ. Nhóm nào là nhóm chính ạ?`, en: `I could not recognise any group of ${classId}. Which one is its main group?` }, "không nhận ra nhóm nào qua tên", "tên nhóm chính, nhóm giáo viên");
   const text: Bi = { vi: vi.join(" "), en: en.join(" ") };
   return said.length > 0 ? text : undone(text, "chưa nhận được nhóm nào", "nhóm nào đúng, của bạn nào");
-}
-
-/**
- * "mấy nhóm đó đúng hết rồi": the groups he knew nobody in, as named in the latest question that was really sent. Never one found
- * since, and never the centre's staff group, whose members vouch for others: that one a person names.
- */
-export function confirmStrangers(ctx: Ctx, by: string): Said {
-  const last = lastAsked(ctx);
-  const items = last.filter((p) => p.detail.stranger !== undefined && p.detail.staff === undefined);
-  const staff = last.find((p) => p.detail.staff !== undefined);
-  if (items.length === 0 && staff) {
-    const name = ctx.directory.group(staff.groupId)?.name ?? staff.candidateName;
-    return undone({ vi: `Riêng nhóm giáo viên chung thì {{you}} nói rõ tên giúp {{me}} ạ: “thêm nhóm ${name}”.`, en: `For the centre's staff group please say its name: “add the group ${name}”.` }, "nhóm giáo viên chung phải được gọi đúng tên", `thêm nhóm ${name} (registry.addGroups, name)`);
-  }
-  if (items.length === 0) return undone({ vi: "Không còn nhóm nào {{me}} đang hỏi ạ.", en: "I am not asking about any group at the moment." }, "không có nhóm nào đang hỏi");
-  const names = items.map((p) => ctx.directory.group(p.groupId)?.name ?? p.candidateName);
-  for (const p of items) confirmClaim(ctx, p, by);
-  recheckDoubtful(ctx);
-  return { vi: `Dạ {{me}} nhận ${names.length} nhóm rồi ạ: ${quoted(names)}.`, en: `Done, I took in ${names.length} group(s): ${quoted(names)}.` };
 }
 
 /** "bỏ nhóm B1.9 Nguyễn A": Vinh neither reads the group as the class's nor writes there any more. */

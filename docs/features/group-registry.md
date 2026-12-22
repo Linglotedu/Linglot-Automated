@@ -9,11 +9,15 @@ năng khác dựa vào đây để không gửi nhầm nhóm.
 "GV LINGLOT ONLINE" là nhóm chung của trung tâm, Vinh chỉ đọc; `<lớp>. <tên học sinh>` là nhóm riêng; tên có `1-1` là nhóm 1-1.
 Tên bắt đầu bằng GV không bao giờ là nhóm gia đình. Nhóm điều hành và nhóm thử nghiệm được chọn trên Bảng điều khiển.
 
-**Nhóm tự được nhận theo tên** khi: đây là lần đầu nhóm được nhận ra; trong nhóm có ít nhất một người của trung tâm, hoặc một
-người đang ở nhóm giáo viên đã xác nhận của lớp đó (hay ở nhóm riêng của hai bạn khác nhau trong lớp); và không nhóm nào khác nhận
-cùng chỗ. Tên nhóm khớp tên một bạn thì chưa đủ. Tên không theo mẫu thì Vinh đọc cạnh danh sách lớp và vài tên người trong nhóm. Nhóm đã nhận mà đổi tên sang lớp, bạn hay loại khác thì ngừng gửi vào đó và hỏi. Nhóm còn lại là nhóm chưa
-rõ: không tin nào vào đó, tất cả được hỏi gộp trong một tin, nhiều nhất mỗi tuần một lần. Nhóm mà Vinh đã đoán được là nhóm gì của lớp nào (chỉ chưa thấy ai của trung tâm trong đó) thì
-Vinh hỏi ngay trong ngày, đúng một lần, nêu luôn điều mình đoán; ừ là ghi nhận. Câu hỏi trước khi bắt đầu với một lớp cũng nêu điều đoán đó, và lời đồng ý bắt đầu là đủ. Lời người nói luôn thắng tên nhóm.
+**Nhóm tự được nhận theo tên** ngay, không ai phải duyệt: nhóm chính và nhóm giáo viên chỉ cần tên nói rõ. Nhóm riêng của một nhà
+thì trong nhóm còn phải có người của trung tâm (có vai trò, ở nhóm giáo viên của lớp, hay ở nhóm riêng của hai bạn khác nhau), vì ai
+cũng lập được một nhóm mang tên một bạn rồi thêm Vinh vào. Tên không theo mẫu thì Vinh đọc cạnh danh sách lớp và vài tên người trong
+nhóm. Nhóm đã nhận mà đổi tên sang lớp, bạn hay loại khác thì ngừng gửi vào đó và hỏi.
+
+**Nhóm Vinh đoán được mà chưa chắc** thì hỏi hết trong một tin, kèm điều Vinh đoán ("em thấy mấy nhóm này chắc là của lớp B1.9: … Đúng
+không ạ?"). Một lời ừ là ghi nhận cả danh sách; nói "trừ nhóm X" thì nhóm đó để lại. Mỗi nhóm chỉ hỏi một lần. Câu hỏi trước khi bắt
+đầu với một lớp cũng nêu những điều đoán đó, và lời đồng ý bắt đầu tính cho đúng những nhóm đã nêu. Hai nhóm cùng nhận một chỗ, hay
+nhóm Vinh không đoán được, thì hỏi gộp nhiều nhất mỗi tuần một lần. Lời người nói luôn thắng tên nhóm.
 
 **Đối chiếu học sinh** với danh sách lớp (từ file của lớp): từ 90 % trở lên nhận luôn; 60–90 %, hai bạn cùng điểm, hoặc tên chỉ khác
 ở dấu thì hỏi. Lớp hoặc bạn chưa có trong danh sách: nhóm được nhận nhưng không nhận tin về học sinh cho tới khi khớp được.

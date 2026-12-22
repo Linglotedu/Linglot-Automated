@@ -74,7 +74,6 @@ export type ActionInfo = {
   noConfirm?: boolean;
   opens?: (seen: Seen) => Record<string, unknown>[];
   verbatim?: string[];
-  grounded?: string[];
   /** Natural phrasings (ActionDef.examples). */
   examples?: Bi[];
   /** An approval (#A) is asked before it runs, in every mode. */

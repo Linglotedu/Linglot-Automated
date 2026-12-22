@@ -8,12 +8,10 @@ import type { Clock } from "../time/clock.js";
 import { vnParts } from "../time/vn-time.js";
 import { TIMED_OUT, within } from "../time/within.js";
 import { aiTools, askedOf, FIND_ACTION, foundTools, resultsStep, STAY_SILENT, THEY_AGREE, toolsFor, type Asked } from "./agent.js";
-import { inventedForStaff, sentencesOf, tidy, withoutInvented } from "./checks.js";
+import { sentencesOf, tidy } from "./checks.js";
 import type { Line } from "./memory.js";
-import { onlyClaimsToKeep, unkeptClaim } from "./notebook.js";
 import { foldVi } from "../time/normalize-vi.js";
-import { commandOf, isGrounded, isVerbatim, NEVER_FROM_AI, readBackFit, runsAtOnce, unquote, type IntentLogRow, type Tool } from "./tools.js";
-import { admitsAutomated, asksIfAutomated } from "./words.js";
+import { commandOf, isVerbatim, NEVER_FROM_AI, runsAtOnce, showsAll, unquote, type IntentLogRow, type Tool } from "./tools.js";
 
 /**
  * One turn of conversation: the model reads the situation, calls the person's own tools by itself (looks,
@@ -116,11 +114,8 @@ type ConversationDeps = {
   log: Pick<Logger, "info" | "warn">;
   timeoutMs: () => number;
   enabled?: () => boolean;
-  knownClass?: (code: string) => boolean;
   /** The pack's check of a family reply: why it states something the tools did not return, or undefined. */
   familyCheck?: (i: FamilyCheckInput) => string | undefined;
-  /** The tool that keeps what a colleague told him, called with `{ text }`: used when he says he will remember and did not. */
-  keepWith?: string;
   record?: (r: IntentLogRow) => void;
 };
 
@@ -273,26 +268,17 @@ export class Conversation {
       }
       // Overheard talk moves him to speak only through something he did or looked up.
       if (i.overheard === true && !results.some((r) => r.status === "done" && r.open !== true)) return { kind: "silent" };
-      const problem = this.problemOf(text, i, results);
+      const problem = i.audience === "staff" ? undefined : this.problemOf(text, i, results);
       if (problem === undefined) return { kind: "reply", text, tools: [...used] };
       if (!refused) {
         refused = true;
-        said(`Câu em vừa viết (“${cut(text, 300)}”) chưa đúng sự thật: ${problem}. Gọi công cụ cần thiết trước, hoặc viết lại chỉ với điều đã có.`);
+        said(`Câu em vừa viết (“${cut(text, 300)}”) chưa đúng: ${problem}. Gọi công cụ cần thiết trước, hoặc viết lại chỉ với điều đã có.`);
         continue;
       }
       this.d.log.warn({ problem }, "conversation: the reply did not pass its check");
-      if (i.audience !== "staff") {
-        // What is true in it is still said; the tools' own words only when nothing is left.
-        const kept = sentencesOf(text).filter((s) => this.problemOf(s, i, results) === undefined).join("").trim();
-        return /\p{L}/u.test(kept) ? { kind: "reply", text: kept, tools: [...used] } : this.plain(i, results, used);
-      }
-      // He says he keeps it: then it is kept, in the person's own words, rather than leaving them without an answer.
-      const kept = await this.keepIt(i, text, results, used);
-      if (kept !== undefined) return kept;
-      const rest = withoutInvented(text, this.corpus(i, results), (s) => this.unkept(s, i, results) === undefined);
-      if (rest !== "") return { kind: "reply", text: rest, tools: [...used] };
-      const plain = this.plain(i, results, used);
-      return plain.kind === "failed" ? { kind: "reply", text: i.lang === "en" ? "Okay, got it." : "Dạ vâng ạ.", tools: [...used] } : plain;
+      // What is true in it is still said; the tools' own words only when nothing is left.
+      const kept = sentencesOf(text).filter((s) => this.problemOf(s, i, results) === undefined).join("").trim();
+      return /\p{L}/u.test(kept) ? { kind: "reply", text: kept, tools: [...used] } : this.plain(i, results, used);
     }
   }
 
@@ -310,20 +296,6 @@ export class Conversation {
     return (await Promise.all((i.overheard === true ? [] : (i.open ?? [])).map(read))).flat();
   }
 
-  private async keepIt(i: TurnInput, text: string, results: Result[], used: string[]): Promise<TurnOutcome | undefined> {
-    const tool = i.tools.find((t) => t.info.id === this.d.keepWith);
-    if (tool === undefined || !runsAtOnce(tool) || i.text.trim() === "" || !onlyClaimsToKeep(text) || this.unkept(text, i, results) === undefined) return undefined;
-    const trial: Result = { action: tool.info.id, status: "done", text: "" };
-    if (this.problemOf(text, i, [...results, trial]) !== undefined) return undefined; // something else is wrong with it too
-    const args = this.argsOf(i, tool, { text: i.text.trim() }, results);
-    if (typeof args === "string") return undefined;
-    const o = await i.run(tool.info.id, args);
-    used.push(tool.info.id);
-    const done: Result = { action: tool.info.id, status: o.status, text: i.fill(o.messageVi ?? ""), ...(o.result?.data !== undefined ? { data: o.result.data } : {}) };
-    results.push(done);
-    return this.problemOf(text, i, results) === undefined ? { kind: "reply", text, tools: [...used] } : undefined;
-  }
-
   /** The tools' own plain answers, when his words could not be used; nothing without any. */
   private plain(i: TurnInput, results: readonly Result[], used: readonly string[]): TurnOutcome {
     const said = [...new Set(results.filter((r) => r.open !== true && r.text !== NOTHING_KNOWN && r.status === "done" && r.text !== "").map((r) => r.text))];
@@ -331,26 +303,8 @@ export class Conversation {
     return { kind: "reply", text: said.join("\n"), tools: [...used], template: true };
   }
 
-  private corpus(i: TurnInput, results: readonly Result[]): { seen: string; knownClass: (c: string) => boolean; photos: boolean } {
-    const seen = [i.text, i.quoted ?? "", i.ownClass ?? "", ...i.situation, ...(i.openQuestions ?? []), ...(i.standingNotes ?? []), i.sheet, ...i.history.map((l) => l.text), ...results.flatMap((r) => [r.text, JSON.stringify(r.data ?? "")])].join("\n");
-    return { seen, knownClass: this.d.knownClass ?? (() => false), photos: i.images.length > 0 };
-  }
-
-  /** A claim to have asked, noted or told someone that no tool of this turn did ("để em hỏi cô …" must be true). */
-  private unkept(text: string, i: TurnInput, results: readonly Result[]): string | undefined {
-    if (i.note !== undefined) return undefined; // a person was told before the turn began
-    const done = results.filter((r) => r.status === "done").map((r) => ({ action: r.action, records: i.tools.find((t) => t.info.id === r.action)?.info.readOnly !== true && !refused(r.data) }));
-    return unkeptClaim(text, done);
-  }
-
+  /** Why a reply to a family may not go out: it says something about a child, a mark or a permission that nobody showed him. */
   private problemOf(text: string, i: TurnInput, results: readonly Result[]): string | undefined {
-    if (asksIfAutomated(i.text) && !admitsAutomated(text)) return "họ hỏi em có phải máy trả lời không, phải nói thật là trợ lý tự động";
-    const unkept = this.unkept(text, i, results);
-    if (unkept !== undefined) return unkept;
-    if (i.audience === "staff") {
-      const what = inventedForStaff(text, this.corpus(i, results));
-      return what === undefined ? undefined : `${what} không có trong thông tin`;
-    }
     const done = results.filter((r) => r.status === "done");
     const data = done.map((r) => r.data).filter((x): x is Record<string, unknown> => x !== null && typeof x === "object" && !Array.isArray(x));
     return this.d.familyCheck?.({
@@ -377,7 +331,7 @@ export class Conversation {
       if (tool.where === "redirect") return { kind: "redirect", tool };
       const changes = !runsAtOnce(tool);
       if (changes && reads) continue; // asked again once the look-ups are in
-      const args = this.argsOf(i, tool, a.args, results);
+      const args = this.argsOf(i, tool, a.args);
       if (typeof args === "string") {
         results.push({ id: a.id, action: a.action, status: "chưa chạy", text: args });
         continue;
@@ -406,20 +360,18 @@ export class Conversation {
         return { kind: "ran", tool, ...(o.messageVi ? { said: { vi: o.messageVi, en: o.messageEn ?? o.messageVi } } : {}) };
       }
       const command = commandOf(tool, args);
-      const sentence = a.ask ?? (reply.trim() === "" ? undefined : reply);
-      const text = sentence !== undefined ? tidy(sentence, i.lang) : undefined;
-      const { fit, why } = text === undefined ? { fit: "drop" as const, why: "no sentence" } : readBackFit(text, tool, args, this.d.clock.now());
-      if (why !== undefined) this.d.log.info({ action: a.action, fit, why }, "conversation: the read-back was completed in plain words");
+      // His own question; a reply without one asks nothing, so the exact command is asked instead.
+      const sentence = a.ask ?? (reply.includes("?") ? reply : undefined);
+      if (sentence === undefined) return { kind: "confirm", tool, args, command };
+      const text = tidy(sentence, i.lang);
       const exact = i.lang === "en" ? `Exactly: ${command.en}` : `Cụ thể là: ${command.vi}`;
-      // The exact words matter when somebody else will read them; otherwise his own question is clear enough.
-      const words = (tool.info.verbatim?.length ?? 0) > 0;
-      return { kind: "confirm", tool, args, command, ...(fit === "drop" || text === undefined ? {} : { text: fit === "ok" || !words ? text : `${text}\n${exact}` }) };
+      return { kind: "confirm", tool, args, command, text: showsAll(text, tool, args) ? text : `${text}\n${exact}` };
     }
     return undefined;
   }
 
   /** The arguments as the action's own schema accepts them, or why not, in words for the model. */
-  private argsOf(i: TurnInput, tool: Tool, given: Record<string, unknown>, results: readonly Result[]): Record<string, unknown> | string {
+  private argsOf(i: TurnInput, tool: Tool, given: Record<string, unknown>): Record<string, unknown> | string {
     const raw: Record<string, unknown> = Object.fromEntries(Object.entries(given).filter(([k, v]) => !NEVER_FROM_AI.has(k) && v !== null && v !== ""));
     const withClass = i.ownClass !== undefined && raw.classId === undefined ? tool.info.args.safeParse({ ...raw, classId: i.ownClass }) : undefined;
     const parsed = withClass?.success === true ? withClass : tool.info.args.safeParse(raw);
@@ -435,15 +387,6 @@ export class Conversation {
       args[field] = unquote(v);
       // A family's notice carries their own words: what the model shortened or rephrased is replaced by the message itself.
       if ((tool.info.family === "notice" || tool.info.bookkeeping === true) && !isVerbatim(v, heard)) args[field] = i.text.normalize("NFC").trim();
-    }
-    // His bookkeeping runs without a read-back, so a class nobody mentioned is caught here too.
-    if (!runsAtOnce(tool) || tool.info.bookkeeping === true) {
-      const seen = this.corpus(i, results).seen;
-      for (const field of tool.info.grounded ?? []) {
-        const v = args[field];
-        if (typeof v !== "string" || v === i.ownClass || isGrounded(v, seen)) continue;
-        return `“${v}” chưa ai nhắc tới trong đoạn chat: hỏi lại xem là lớp hay nhóm nào.`;
-      }
     }
     return args;
   }

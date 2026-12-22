@@ -4,8 +4,8 @@ import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/
 import { ClassStore, createLinglotPack, StudentStore } from "../../src/index.js";
 
 /**
- * Groups settle by their plain name, with nobody asked, when somebody of the centre is in them; everything else is doubtful and goes
- * into one question a week. A name never moves a group, never takes another's place, and never makes a teachers' group a family's.
+ * Groups settle by their plain name, with nobody asked (a family's own group also needs somebody of the centre in it); he asks about the
+ * rest with his guess, once. A name never moves a group, never takes another's place, and never makes a teachers' group a family's.
  */
 
 const CONTROL = "control";
@@ -80,32 +80,34 @@ describe("a plain name with somebody of the centre in the group", () => {
     expect(t.bot.services.directory.unconfirmed()).toEqual([]);
   });
 
-  it("asks at once and only once about a group he has a guess for, and registers it on a plain yes", async () => {
-    const t = await start({ "GV B1.9": [NOBODY] });
+  it("needs nobody he knows for a class's main or teacher group, but a family's group waits for a yes: one message with his guesses, asked once", async () => {
+    const t = await start({ "GV B1.9": ["u-gv"], "B1.9. Đức Minh": [NOBODY], "B1.9 Lê Bảo An": ["u-2"] });
     await t.run(40 * 60_000);
-    const questions = () => t.channel.sent.filter((m) => m.threadId === CONTROL && (m.text ?? "").includes("“GV B1.9” là nhóm giáo viên lớp B1.9 phải không"));
-    expect(questions()).toHaveLength(1);
-    await tell(t, "ừ đúng rồi em", "registry.setGroup", { name: "GV B1.9", kind: "teachers", classId: CLASS });
-    await t.flush();
     expect(group(t, "GV B1.9")).toMatchObject({ kind: "teachers", classId: CLASS, confirmed: true });
+    expect(refused(t, "B1.9. Đức Minh")).toBe("not-confirmed");
+    const questions = () => t.channel.sent.filter((m) => m.threadId === CONTROL && (m.text ?? "").includes("Đúng không ạ?")).map((m) => m.text ?? "");
+    expect(questions()).toEqual([expect.stringMatching(/chắc là của lớp B1\.9: “B1\.9 Lê Bảo An” .*“B1\.9\. Đức Minh” \(nhóm riêng của Đỗ Đức Minh, /u)]);
+    // One came since: the yes is not for it.
+    add(t, "B1.9 Bảo An", ["u-3"]);
+    await tell(t, "đúng, trừ nhóm Lê Bảo An", "registry.agreeGroups", { except: ["B1.9 Lê Bảo An"] });
+    await t.flush();
+    expect(group(t, "B1.9. Đức Minh")).toMatchObject({ kind: "private", confirmed: true });
+    expect([group(t, "B1.9 Lê Bảo An")?.confirmed, group(t, "B1.9 Bảo An")?.confirmed ?? false]).toEqual([false, false]);
     await t.run(60 * 60_000);
     expect(questions()).toHaveLength(1);
   });
 
-  it("needs that somebody: a stranger's “GV B1.9” gets nothing and is asked about, and settles once a teacher is in it", async () => {
-    const t = await start({ "GV B1.9": [NOBODY] }, { at: vnDate(2026, 12, 21, 17, 0) });
-    expect(refused(t, "GV B1.9")).toBe("not-confirmed");
-    await t.run(2 * 3_600_000);
-    await t.flush();
-    expect(t.channel.sent.filter((m) => m.threadId === CONTROL).map((m) => m.text)).toEqual([expect.stringContaining("“GV B1.9” là nhóm giáo viên lớp B1.9 phải không")]);
+  it("settles a family's group once somebody in it is known for staff", async () => {
+    const t = await start({ "B1.9. Đức Minh": [NOBODY] });
+    expect(refused(t, "B1.9. Đức Minh")).toBe("not-confirmed");
     t.bot.services.directory.grantRole(NOBODY, "gv", { classId: CLASS });
     await t.run(15 * 60_000);
-    expect(refused(t, "GV B1.9")).toBeUndefined();
+    expect(refused(t, "B1.9. Đức Minh")).toBeUndefined();
   });
 
   it("is no proof for the staff group by its name alone: it vouches for nobody until somebody with a role is in it", async () => {
     const t = await start({ "GV LINGLOT ONLINE": [NOBODY, TEACHER], "B1.9 NHÓM CHÍNH": [TEACHER] });
-    expect([group(t, "GV LINGLOT ONLINE")?.confirmed, group(t, "B1.9 NHÓM CHÍNH")?.confirmed]).toEqual([false, false]);
+    expect([group(t, "GV LINGLOT ONLINE")?.confirmed, group(t, "B1.9 NHÓM CHÍNH")?.confirmed]).toEqual([false, true]);
     await tell(t, "thêm nhóm GV LINGLOT ONLINE", "registry.addGroups", { name: "GV LINGLOT ONLINE" });
     await t.run(15 * 60_000);
     expect([group(t, "GV LINGLOT ONLINE")?.confirmed, group(t, "B1.9 NHÓM CHÍNH")?.confirmed]).toEqual([true, true]);
@@ -168,29 +170,13 @@ describe("teachers' groups of 1-1 learners", () => {
   });
 });
 
-describe("a general yes to the question", () => {
-  const yes = (t: TestBot) => t.bot.services.commands.run({ action: "registry.addGroups", args: { asked: true }, requester: { kind: "person", zaloId: BOSS, threadId: CONTROL }, reason: "test" });
-
-  it("confirms the groups named in the latest message that went out, never one found since, and never the staff group", async () => {
-    const t = await start({ "GV B1.9": [NOBODY], "B1.9 NHÓM CHÍNH": [NOBODY] }, { at: vnDate(2026, 12, 21, 16, 0) });
-    await yes(t);
-    expect(group(t, "GV B1.9")?.confirmed).toBe(false); // nothing was asked yet
-    await t.run(3 * 3_600_000);
-    await t.flush();
-    expect(asked(t)).toHaveLength(1);
-    add(t, "GV B2.2", [NOBODY]);
-    add(t, "GV LINGLOT ONLINE", [NOBODY]);
-    await sync(t);
-    await yes(t);
-    expect(["GV B1.9", "B1.9 NHÓM CHÍNH", "GV B2.2", "GV LINGLOT ONLINE"].map((x) => group(t, x)?.confirmed)).toEqual([true, true, false, false]);
-  });
-
-  it("does not cover the staff group even when it was asked about: it is named by the person", async () => {
+describe("the staff group", () => {
+  it("is asked about and taken only when a person names it", async () => {
     const t = await start({ "GV LINGLOT ONLINE": [NOBODY] }, { at: vnDate(2026, 12, 21, 16, 0) });
     await t.run(3 * 3_600_000);
     await t.flush();
     expect(asked(t)).toEqual([expect.stringContaining("nhóm giáo viên chung của trung tâm không ạ?")]);
-    await yes(t);
+    await tell(t, "đúng rồi", "registry.agreeGroups");
     expect(group(t, "GV LINGLOT ONLINE")?.confirmed).toBe(false);
     await tell(t, "thêm nhóm GV LINGLOT ONLINE", "registry.addGroups", { name: "GV LINGLOT ONLINE" });
     expect(group(t, "GV LINGLOT ONLINE")?.confirmed).toBe(true);

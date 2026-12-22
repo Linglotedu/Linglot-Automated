@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionResult, type Bi, type RuleIntent } from "@linglot/core";
-import { pictureOf, pictureText } from "../../src/class-picture.js";
+import { pictureOf, pictureText, type Guess } from "../../src/class-picture.js";
 import { needCtx } from "../../src/common.js";
 import { zSaidClass } from "../../src/class-id.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
 import { notDone, staffTool } from "../../src/coping.js";
-import { FEATURE_ID, type Ctx } from "./engine.js";
+import { FEATURE_ID, getState, setState, type Ctx } from "./engine.js";
 
 /*
  * The one start switch (core `commands/start.ts`): "Vinh bắt đầu đi", for every class or for the ones named. It is asked back
@@ -32,6 +32,10 @@ const WORK: { features: string[]; vi: string; en: string }[] = [
   { features: ["family-qa", "handoff"], vi: "trả lời phụ huynh", en: "answers to families" },
 ];
 
+/** The groups he named with his guess in the last question: a yes is for exactly these. */
+const SHOWN = "start_guesses";
+const sameGuess = (a: Guess, b: Guess): boolean => a.id === b.id && a.name === b.name && a.kind === b.kind && a.student === b.student;
+
 /** What a start will do, as the question it is asked back with. */
 function startQuestion(ctx: Ctx, classes: string[]): Bi {
   const p = ctx.pack.start.preview(classes);
@@ -44,6 +48,7 @@ function startQuestion(ctx: Ctx, classes: string[]): Bi {
   const pictures = classes.filter(isPossibleClass).map((c) => pictureOf(ctx, c));
   // The yes to the start is a yes to what he takes these groups for, so they count.
   const guesses = pictures.flatMap((x) => x.groups.guesses);
+  setState(ctx, SHOWN, JSON.stringify(guesses));
   const main = p.reach.main + guesses.filter((g) => g.kind === "main").length;
   const teachers = p.reach.teachers + guesses.filter((g) => g.kind === "teachers").length;
   const families = p.reach.families + guesses.filter((g) => g.kind === "private").length;
@@ -93,8 +98,10 @@ export const startAction = staffTool(defineAction<StartArgs>({
     // Read once more before anything goes out: the groups, the students and the plan as they are now.
     for (const classId of classes) await ctx.pack.run({ action: "class.read", args: { classId }, requester: actx.requester, reason: "starting with the class" });
     // He named what he takes the unsure groups for in the question: the yes settles them.
+    const shown = JSON.parse(getState(ctx, SHOWN) ?? "[]") as Guess[];
+    setState(ctx, SHOWN, "[]");
     for (const classId of classes) {
-      for (const g of pictureOf(ctx, classId).groups.guesses) await ctx.pack.run({ action: "registry.setGroup", args: { name: g.name, kind: g.kind, classId, ...(g.student !== undefined ? { student: g.student } : {}) }, requester: actx.requester, reason: "agreed with the start" });
+      for (const g of pictureOf(ctx, classId).groups.guesses.filter((x) => shown.some((y) => sameGuess(x, y)))) await ctx.pack.run({ action: "registry.setGroup", args: { name: g.name, kind: g.kind, classId, ...(g.student !== undefined ? { student: g.student } : {}) }, requester: actx.requester, reason: "agreed with the start" });
     }
     const s = ctx.pack.start.run(classes, actx.requester);
     const { reach } = ctx.pack.start.preview(s.classes);

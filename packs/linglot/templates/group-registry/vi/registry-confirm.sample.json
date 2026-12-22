@@ -15,9 +15,12 @@
       "leaver": false,
       "moved": false,
       "staff": false,
-      "stranger": false,
       "learner": false,
-      "person": false
+      "person": false,
+      "guess": {
+        "vi": "",
+        "en": ""
+      }
     },
     {
       "code": "#G8",
@@ -33,9 +36,12 @@
       "leaver": false,
       "moved": false,
       "staff": false,
-      "stranger": false,
       "learner": false,
-      "person": false
+      "person": false,
+      "guess": {
+        "vi": "",
+        "en": ""
+      }
     },
     {
       "code": "#G9",
@@ -51,9 +57,12 @@
       "leaver": false,
       "moved": false,
       "staff": false,
-      "stranger": false,
       "learner": false,
-      "person": false
+      "person": false,
+      "guess": {
+        "vi": "",
+        "en": ""
+      }
     },
     {
       "code": "#G10",
@@ -69,9 +78,12 @@
       "leaver": true,
       "moved": false,
       "staff": false,
-      "stranger": false,
       "learner": false,
-      "person": false
+      "person": false,
+      "guess": {
+        "vi": "",
+        "en": ""
+      }
     },
     {
       "code": "#G11",
@@ -87,9 +99,12 @@
       "leaver": false,
       "moved": true,
       "staff": false,
-      "stranger": false,
       "learner": false,
-      "person": false
+      "person": false,
+      "guess": {
+        "vi": "",
+        "en": ""
+      }
     },
     {
       "code": "#G12",
@@ -105,27 +120,12 @@
       "leaver": false,
       "moved": false,
       "staff": true,
-      "stranger": false,
       "learner": false,
-      "person": false
-    },
-    {
-      "code": "#G13",
-      "groupName": "B2.4 NHÓM CHÍNH",
-      "classId": "B2.2",
-      "studentName": "Lê Bảo An",
-      "newClassId": "",
-      "twin": "",
-      "was": "",
-      "who": "",
-      "proposed": false,
-      "unmatched": false,
-      "leaver": false,
-      "moved": false,
-      "staff": false,
-      "stranger": true,
-      "learner": false,
-      "person": false
+      "person": false,
+      "guess": {
+        "vi": "",
+        "en": ""
+      }
     },
     {
       "code": "#G14",
@@ -141,9 +141,12 @@
       "leaver": false,
       "moved": false,
       "staff": false,
-      "stranger": false,
       "learner": true,
-      "person": false
+      "person": false,
+      "guess": {
+        "vi": "",
+        "en": ""
+      }
     },
     {
       "code": "#G15",
@@ -159,11 +162,13 @@
       "leaver": false,
       "moved": false,
       "staff": false,
-      "stranger": false,
       "learner": false,
-      "person": true
+      "person": true,
+      "guess": {
+        "vi": "",
+        "en": ""
+      }
     }
   ],
-  "more": 2,
-  "strangers": "“B2.4 NHÓM CHÍNH” (#G13)"
+  "more": 2
 }

@@ -147,7 +147,6 @@ const howtoStaffAction = staffTool(defineAction({
     false,
   ),
   examples: [{ vi: "Hướng dẫn nộp bài của lớp B2.2 đang là gì?", en: "what is the homework how-to for B2.2?" }, { vi: "em gửi file sách cho phụ huynh B2.2 thế nào", en: "how do you send B2.2 families the book files?" }],
-  grounded: ["classId"],
   args: staffClassArgs,
   scope: (a) => a.classId,
   idempotencyKey: (a) => `${a.classId}:${a.nonce}`,

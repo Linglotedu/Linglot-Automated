@@ -7,6 +7,5 @@ Có {{count}} chỗ {{me}} chưa chắc, {{you}} cho {{me}} biết với ạ:
 {{/if}}{{#if staff}}- Nhóm “{{groupName}}” có đúng là nhóm giáo viên chung của trung tâm không ạ? Đúng thì {{me}} nhận ra thầy cô trong các nhóm lớp luôn. ({{code}})
 {{/if}}{{#if learner}}- Nhóm “{{groupName}}” là nhóm giáo viên của một bạn học 1-1 phải không ạ? {{Me}} chưa thấy nhóm 1-1 nào cùng tên. ({{code}})
 {{/if}}{{#if person}}- “{{who}}” trong nhóm “{{groupName}}” là phụ huynh, học sinh hay ai ạ? ({{code}})
-{{/if}}{{/each}}{{#if strangers}}- {{Me}} chưa thấy ai của trung tâm trong mấy nhóm này, có đúng nhóm của mình không ạ: {{strangers}}?
-{{/if}}{{#if more}}Còn {{more}} chỗ nữa, tuần sau {{me}} hỏi tiếp.
+{{/if}}{{/each}}{{#if more}}Còn {{more}} chỗ nữa, tuần sau {{me}} hỏi tiếp.
 {{/if}}{{You}} nhắn một câu là được, ví dụ “nhóm … là của bạn … lớp …” hoặc “#G7 đúng”. Các nhóm khác {{me}} nhận ra hết rồi.

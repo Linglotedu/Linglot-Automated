@@ -40,7 +40,7 @@ const answerSchema = z.object({
 
 /**
  * The groups whose names the plain rules cannot place are read by the model next to the class lists, as a colleague would:
- * "Sơn mẹ Lan", "c13 tung". What it is sure of counts like a plain name (`classify.ts`). Asked again only when a group,
+ * "Sơn mẹ Lan", "c13 tung". What it is sure of counts like a plain name (`classify.ts`); the rest is his guess, which he asks about. Asked again only when a group,
  * its name or a list changed.
  */
 export async function readUnplaced(ctx: Ctx): Promise<void> {
@@ -68,11 +68,11 @@ export async function readUnplaced(ctx: Ctx): Promise<void> {
     for (const a of groups) {
       const g: GroupRecord | undefined = open[a.n - 1];
       const classId = classes.find((c) => foldVi(c) === foldVi(a.classId ?? "").replace(/\s+/gu, ""));
-      if (g === undefined || !a.sure || a.kind === "none" || classId === undefined) continue;
+      if (g === undefined || a.kind === "none" || classId === undefined) continue;
       const roster = ctx.pack.students.list(classId);
       const student = a.kind === "private" ? named(roster, a.student ?? "") : undefined;
       if (a.kind === "private" && student === undefined) continue;
-      keepReading(ctx, g, { kind: a.kind, classId, ...(student ? { subjectId: student.id } : {}) });
+      keepReading(ctx, g, { kind: a.kind, classId, ...(student ? { subjectId: student.id } : {}), ...(a.sure ? {} : { doubt: true as const }) });
       read.add(g.zaloId);
     }
     store.setState("names_read", key);

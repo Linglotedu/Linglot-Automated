@@ -332,7 +332,6 @@ export const sendMarkedAction = staffTool(defineAction({
     { vi: "gửi vào nhóm phụ huynh bạn Minh nhé", en: "send it to Minh's parents' group" },
     { vi: "trả bài này cho An lớp B2.2 giúp chị", en: "give this back to An in B2.2 for me" },
   ],
-  grounded: ["classId"],
   reach: "class",
   // Told in so many words where to send it: nothing is left to ask. The pipeline sends it (`forFamily`).
   readOnly: true,
@@ -398,7 +397,6 @@ export const hereAction = staffTool(defineAction({
     { vi: "giải giúp cô bài này", en: "solve this one for me" },
   ],
   readOnly: true,
-  grounded: ["classId"],
   reach: "read",
   args: hereArgs,
   permission: [...VIEWERS, "role:staff"],

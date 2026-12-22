@@ -51,7 +51,7 @@ Vinh hỏi lại một lần, nêu những việc sẽ chạy và số nhóm s�
 
 ## Những việc cô không phải làm
 
-- **Xác nhận từng nhóm.** Vinh tự nhận nhóm có tên rõ (`B1.9 NHÓM CHÍNH`, `GV B1.9`, `B1.9. Tên bạn`) khi trong nhóm có người của trung tâm. Nhóm thật sự chưa rõ thì Vinh hỏi gộp, nhiều nhất mỗi tuần một lần.
+- **Xác nhận từng nhóm.** Vinh tự nhận nhóm có tên rõ (`B1.9 NHÓM CHÍNH`, `GV B1.9`, `B1.9. Tên bạn`). Nhóm Vinh đoán được mà chưa chắc thì Vinh hỏi hết trong một tin, ừ một câu là xong.
 - **Báo từng nhà.** Nhóm riêng bật sẵn. Nhà nào không muốn thì bảo Vinh thôi nhắn nhà đó.
 - **Bật từng tính năng, chờ chấm thử hay duyệt bảng thứ 2.** Bài đã chấm chỉ vào nhóm giáo viên, thầy cô xem rồi mới chuyển. Bảng thứ 2 gửi thầy cô xem lúc 9h, 11h tự đăng; thấy sai thì bảo Vinh sửa hay chưa đăng.
 

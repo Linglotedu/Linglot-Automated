@@ -123,11 +123,6 @@ export type ActionDef<A> = {
    */
   verbatim?: string[];
   /**
-   * Argument names that name things somebody must have written (classes, groups): for a change, a value nobody mentioned
-   * in the chat is not trusted.
-   */
-  grounded?: string[];
-  /**
    * It stays inside and is undone by saying so: Vinh's own notes and questions, and what a colleague tells him to record (a
    * timetable, a mark, who teaches). In a conversation it runs at once, with no read-back, and the answer says what was done.
    * Never for what sends something to a class's main group, a family or another person, or destroys what cannot be brought

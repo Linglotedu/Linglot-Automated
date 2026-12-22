@@ -115,7 +115,6 @@ export const overviewAction = staffTool(defineAction({
     { vi: "Các lớp B2 tuần này nộp bài thế nào?", en: "how are the B2 classes doing with homework this week?" },
   ],
   readOnly: true,
-  grounded: ["classId"],
   // Every class at once: above the ceiling of a GV or TA, so the access table refuses them anywhere.
   reach: "multi",
   args: overviewArgs,
@@ -293,7 +292,6 @@ export const remindAction = staffTool(defineAction({
     { vi: "Nhắc cô lớp C1.2 duyệt kế hoạch giúp chị", en: "remind the C1.2 teacher to approve the plan" },
     { vi: "nhắc giáo viên lớp B2.2", en: "remind the teacher of B2.2" },
   ],
-  grounded: ["classId"],
   reach: "class",
   args: remindArgs,
   permission: ["role:bql", "role:admin"],

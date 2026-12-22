@@ -220,7 +220,7 @@ conversation, as one of the person's tools:
 | `description: { vi, en }` | What the model reads to pick the tool |
 | `readOnly`, `noConfirm`, `bookkeeping` | What may run without a read-back; leave unset when in doubt |
 | `reach` | Where it may be asked for (section 6); unset derives it on the safe side |
-| `verbatim`, `grounded` | Words the read-back must hold letter for letter; names that must come from the conversation |
+| `verbatim` | Words the read-back must show letter for letter |
 | `requiresApproval`, `describeVi` + `describeEn` | An approval in every mode, and what the approver reads |
 
 Where to read first in the code: `packages/core/src/pipeline/pipeline.ts`, `commands/bus.ts`, `commands/access.ts`,

@@ -65,7 +65,6 @@ export const readClassAction = staffTool(defineAction({
     { vi: "file B1.9 cô chia sẻ rồi đó, em đọc lại đi", en: "I have shared the file of B1.9, read it again" },
     { vi: "em nắm được gì về lớp B1.9 rồi", en: "what do you know about class B1.9 so far?" },
   ],
-  grounded: ["classId"],
   reach: "class",
   args: z.object({ classId: zSaidClass, groups: z.boolean().default(false), nonce: z.string().min(1).default(() => randomUUID()) }),
   permission: ["scheduler", "role:bql", "role:admin"],

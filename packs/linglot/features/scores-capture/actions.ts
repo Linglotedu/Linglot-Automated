@@ -239,7 +239,6 @@ const enterAction = staffTool(defineAction({
     { vi: "Shadowing B2.2: Minh 95, An 80", en: "Shadowing B2.2: Minh 95, An 80" },
     { vi: "K12 lớp B1.7 tuần trước: Hà 18/20, Lan 15/20", en: "K12 for B1.7 last week: Ha 18/20, Lan 15/20" },
   ],
-  grounded: ["classId"],
   reach: "class",
   args: enterArgs,
   permission: [...CLASS_STAFF],

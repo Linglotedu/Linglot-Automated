@@ -86,6 +86,7 @@ const CALLS: Record<string, Record<string, unknown>> = {
   "notebook.remember": { facet: "nickname", value: "Bin", student: "Gia Bảo", classId: "IE8" },
   "progress.overview": {},
   "registry.addGroups": { classId: "IE8" },
+  "registry.agreeGroups": {},
   "registry.dropGroup": { name: "IE8 Nguyễn An" },
   "registry.importRoster": { classId: "IE8" },
   "class.students": { classId: "IE8" },

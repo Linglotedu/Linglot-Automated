@@ -164,19 +164,9 @@ describe("the conversation loop", () => {
     expect(textsTo(t, CONTROL)).toEqual(["Em thấy bài rồi."]);
   });
 
-  it("never names a class or a score nobody gave him: told why, then the sentence is dropped", async () => {
+  it("is asked whether he is a bot like anything else, with no alert", async () => {
     const t = await start();
-    t.ai.reply(hears(/toi nay/), says("Tối nay lớp B1.9 học. Còn lớp khác em chưa có lịch."));
-    await t.say(CONTROL, BQL, "Vinh ơi tối nay lớp nào học");
-    await t.flush();
-    expect(t.ai.calls).toHaveLength(2);
-    expect(t.ai.calls[1]!.input.text).toContain("LƯU Ý:");
-    expect(textsTo(t, CONTROL)).toEqual(["Còn lớp khác em chưa có lịch."]);
-  });
-
-  it("says he is automated when asked, also when the model dodges", async () => {
-    const t = await start();
-    t.ai.reply(hears(/la bot/), (i: { text?: string }) => ((i.text ?? "").includes("LƯU Ý") ? says("Dạ đúng cô, em là trợ lý tự động của trung tâm ạ.") : says("Em là Vinh thôi ạ.")));
+    t.ai.reply(hears(/la bot/), says("Dạ đúng cô, em là trợ lý tự động của trung tâm ạ."));
     await t.say(CONTROL, BQL, "Vinh ơi em là bot à?");
     await t.flush();
     expect(textsTo(t, CONTROL)).toEqual(["Dạ đúng cô, em là trợ lý tự động của trung tâm ạ."]);
@@ -211,18 +201,6 @@ describe("a teaching assistant who asks and keeps his word", () => {
     }));
     return tb;
   }
-  const ASKED = "Em vừa hỏi cô Mai rồi, có câu trả lời em nhắn cô ngay.";
-
-  it("may say he asked someone only when the tool really did, in this turn", async () => {
-    const t = await withNotebook();
-    t.ai.reply(hears(/c1.6 thi/), (i: object) => (resultsOf(i).length > 0 || !("text" in i) ? says(ASKED) : String(i.text).includes("LƯU Ý") ? { tools: [{ action: "notebook.ask", args: { text: "Tuần sau lớp có thi không cô?" } }] } : says(ASKED)));
-    await t.say(CONTROL, BQL, "Vinh ơi lớp C1.6 thi khi nào");
-    await t.flush();
-    expect(t.ai.calls).toHaveLength(3); // the empty claim, the tool, the true answer
-    expect(count(t, "SELECT COUNT(*) AS n FROM audit WHERE action = 'notebook.ask'")).toBe(1);
-    expect(textsTo(t, CONTROL)).toEqual([ASKED]);
-  });
-
   it("takes a manager's untagged answer to his real question once, thanks them and tells whoever wanted to know", async () => {
     tb = await createTestBot({ pack: createLinglotPack(), start: vnDate(2026, 12, 21, 10, 0), modes: { "control-room": "auto", notebook: "auto" } });
     const t = tb;
@@ -256,14 +234,6 @@ describe("a teaching assistant who asks and keeps his word", () => {
     await t.say("g-teachers", "gv-mai", "em làm được gì cho lớp mình?", TAG);
     await t.flush();
     expect(textsTo(t, "g-teachers")).toEqual(["Em nhắc bài và nhắc lịch học cho lớp mình cô ạ."]);
-  });
-
-  it("drops a claim he cannot keep", async () => {
-    const t = await start();
-    t.ai.reply(hears(/excel/), says("Em chưa biết tạo file Excel cô ạ. Em đã ghi lại để sửa rồi."));
-    await t.say(CONTROL, BQL, "Vinh gửi file excel cho cô");
-    await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual(["Em chưa biết tạo file Excel cô ạ."]);
   });
 
   it("reads what he waits on and what he was told, and takes an untagged answer to his question", async () => {
@@ -564,23 +534,6 @@ describe("when he speaks", () => {
     await t.say(CONTROL, BQL2, "Vinh ơi ie8 mấy buổi");
     expect(t.ai.calls.at(-1)!.input.text).toContain("Lớp IE8 có 28 buổi");
   }, 90_000);
-
-  it("when he says he will remember and called no tool, it is kept in the person's words and the answer stands", async () => {
-    const t = await start();
-    t.ai.reply(() => true, says("Dạ vâng, em nhớ rồi ạ."));
-    await t.say(CONTROL, BQL, "Vinh ơi lớp IELTS bao nhiêu buổi cô gửi em khi khai giảng nhé");
-    await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual(["Dạ vâng, em nhớ rồi ạ."]);
-    expect(count(t, "SELECT COUNT(*) AS n FROM f_notebook_memories WHERE text LIKE '%khi khai giảng%'")).toBe(1);
-  });
-
-  it("never leaves a colleague without an answer when all he wrote was a claim he cannot keep", async () => {
-    const t = await start();
-    t.ai.reply(() => true, says("Em đã báo cô phụ trách rồi ạ."));
-    await t.say(CONTROL, BQL, "Vinh ơi cô về trước nhé");
-    await t.flush();
-    expect(textsTo(t, CONTROL)).toEqual(["Dạ vâng ạ."]);
-  });
 
   it("hears the untagged answer to a question sent as him from the dashboard, hours later", async () => {
     const t = await start();

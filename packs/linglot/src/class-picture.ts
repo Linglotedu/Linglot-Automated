@@ -10,12 +10,12 @@ const codeIn = (name: string): string | undefined => CODE.exec(name)?.[0].toUppe
 const DAYS_VI = ["", "thứ 2", "thứ 3", "thứ 4", "thứ 5", "thứ 6", "thứ 7", "Chủ nhật"];
 const DAYS_EN = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
-export type Guess = { name: string; kind: "main" | "teachers" | "private"; student?: string };
+export type Guess = { id: string; name: string; kind: "main" | "teachers" | "private"; student?: string; /** He sees nobody of the centre in it. */ nobody?: true };
 
 const guessText = (g: Guess): Bi =>
   g.kind === "main" ? { vi: `“${g.name}” là nhóm chính`, en: `“${g.name}” is the main group` }
   : g.kind === "teachers" ? { vi: `“${g.name}” là nhóm giáo viên`, en: `“${g.name}” is the teacher group` }
-  : { vi: `“${g.name}” là nhóm riêng của ${g.student ?? ""}`, en: `“${g.name}” is the private group of ${g.student ?? ""}` };
+  : { vi: `“${g.name}” là nhóm riêng của ${g.student ?? ""}${g.nobody ? " ({{me}} chưa thấy thầy cô mình trong đó)" : ""}`, en: `“${g.name}” is the private group of ${g.student ?? ""}${g.nobody ? " (I see none of our teachers in it)" : ""}` };
 
 export type ClassPicture = {
   classId: string;
@@ -49,9 +49,12 @@ export function pictureOf(ctx: Ctx, classId: string): ClassPicture {
   const open = groups.filter((g) => !g.confirmed && (g.classId ?? recognizeGroup(g.name, names).classId ?? codeIn(g.name)) === classId);
   const guesses = open.flatMap((g): Guess[] => {
     if (g.classId !== classId) return [];
-    if (g.kind === "main" || g.kind === "teachers") return [{ name: g.name, kind: g.kind }];
+    // Another group is that already, or says so too: which one it is takes more than a yes to a start.
+    const twin = [...sure, ...open].some((x) => x.zaloId !== g.zaloId && x.classId === classId && x.kind === g.kind && x.subjectId === g.subjectId);
+    if (twin) return [];
+    if (g.kind === "main" || g.kind === "teachers") return [{ id: g.zaloId, name: g.name, kind: g.kind }];
     const student = g.kind === "private" && g.subjectId !== undefined ? ctx.pack.students.get(g.subjectId)?.name : undefined;
-    return student === undefined ? [] : [{ name: g.name, kind: "private", student }];
+    return student === undefined ? [] : [{ id: g.zaloId, name: g.name, kind: "private", student, ...(g.evidence?.detail.includes("chưa thấy ai của trung tâm") ? { nobody: true as const } : {}) }];
   });
   return {
     classId, students,

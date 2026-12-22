@@ -7,9 +7,10 @@ import { settingsOf, storeOf, thresholdsOf, type Ctx } from "./engine.js";
 /*
  * What a Zalo group is, from its name. A plain name settles it at once, with nobody asked, when
  * - it is the first time the group is recognised: a group renamed to another class, child or kind later does not move over;
- * - somebody of the centre, or somebody who works with that class, is in it: anyone can make a group called "GV B1.9" and add the account;
+ * - for a family's own group (and the staff group, which vouches for people), somebody of the centre is in it: anyone can make a
+ *   group with a child's name and add the account, and would get that child's marks. A person's yes does as well;
  * - no other group says it is the same thing.
- * Whatever is left is doubtful: nothing is sent there, and it goes into the one weekly question. A person's word always wins.
+ * Whatever is left is doubtful: nothing is sent there, and he asks about it, with his guess (`askGuesses`). A person's word always wins.
  */
 
 type ClassifyOutcome = "kept" | "pinned" | "rule" | "matched" | "kept-student" | "asked" | "no-roster";
@@ -17,7 +18,7 @@ type ClassifyOutcome = "kept" | "pinned" | "rule" | "matched" | "kept-student" |
 /** What a name says a group is. `who`: the child or the 1-1 learner as written there. */
 type Reading = { kind: GroupKind; classId?: string; subjectId?: string; who?: string; score: number; detail: string };
 /** `sure`: the name says it plainly. `ask`: it names something, and which child or learner is not certain. Neither: it says nothing. */
-type Read = { rec: Recognition; sure?: Reading; ask?: { classId: string; studentId?: string; score: number; learner?: string } };
+type Read = { rec: Recognition; sure?: Reading; /** What the model takes it for without being sure. */ guess?: Reading; ask?: { classId: string; studentId?: string; score: number; learner?: string } };
 
 const wordsOf = (s: string): string[] => foldVi(s).split(/[^\p{L}\p{N}]+/u).filter((w) => w !== "");
 /** One name holds every word of the other: a note was added to it, or taken away. */
@@ -81,6 +82,9 @@ function vouched(ctx: Ctx, groupId: string, { kind, classId }: Pick<Reading, "ki
   return members.some((id) => known.has(id) || (classId !== undefined && worksWith(ctx, id, classId, groupId)));
 }
 
+/** A class's main and teacher groups need nobody he knows in them: being in one gives nobody a role. */
+const mayStand = (ctx: Ctx, groupId: string, r: Reading): boolean => r.kind === "main" || r.kind === "teachers" || vouched(ctx, groupId, r);
+
 // --- what the name says -----------------------------------------------------------------------------------------------------------------
 
 /** The one child of the centre a 1-1 learner's name means; undefined when none or more than one fits. */
@@ -105,19 +109,19 @@ function chatOf(ctx: Ctx, learner: string): GroupRecord | undefined {
 
 // --- a name the model read ----------------------------------------------------------------------------------------------------------------
 
-type Understood = { kind: "private" | "main" | "teachers"; classId: string; subjectId?: string };
+type Understood = { kind: "private" | "main" | "teachers"; classId: string; subjectId?: string; doubt?: true };
 const readingKey = (groupId: string): string => `reading:${groupId}`;
 
 /** What the model understood from the group's name; it holds as long as the group is called that. */
 export const keepReading = (ctx: Ctx, g: GroupRecord, r: Understood): void => storeOf(ctx).setState(readingKey(g.zaloId), JSON.stringify({ name: g.name, ...r }));
 
-function understood(ctx: Ctx, g: GroupRecord, who: string | undefined): Reading | undefined {
+function understood(ctx: Ctx, g: GroupRecord, who: string | undefined): { reading: Reading; doubt: boolean } | undefined {
   const raw = storeOf(ctx).getState(readingKey(g.zaloId));
   const r = raw === undefined ? undefined : (JSON.parse(raw) as Understood & { name: string });
   if (r === undefined || r.name !== g.name) return undefined;
   const child = r.subjectId === undefined ? undefined : ctx.pack.students.list(r.classId).find((s) => s.id === r.subjectId);
   if (r.kind === "private" && (child === undefined || storeOf(ctx).rejectedFor(g.zaloId).includes(child.id))) return undefined;
-  return { kind: r.kind, classId: r.classId, ...(child ? { subjectId: child.id, who: who ?? child.name } : {}), score: 1, detail: `đọc tên nhóm “${g.name}”${child ? `: ${child.name}` : ""}` };
+  return { reading: { kind: r.kind, classId: r.classId, ...(child ? { subjectId: child.id, who: who ?? child.name } : {}), score: 1, detail: `đọc tên nhóm “${g.name}”${child ? `: ${child.name}` : ""}` }, doubt: r.doubt === true };
 }
 
 /** Is it clear what the group is, from its name or from what the model read in it? */
@@ -126,8 +130,8 @@ export const isPlain = (ctx: Ctx, g: GroupRecord): boolean => readName(ctx, g).s
 function readName(ctx: Ctx, group: GroupRecord): Read {
   const read = readByRule(ctx, group);
   if (read.sure !== undefined) return read;
-  const sure = understood(ctx, group, read.rec.studentName ?? read.rec.learnerName);
-  return sure === undefined ? read : { rec: read.rec, sure };
+  const said = understood(ctx, group, read.rec.studentName ?? read.rec.learnerName);
+  return said === undefined ? read : said.doubt ? { ...read, guess: said.reading } : { rec: read.rec, sure: said.reading };
 }
 
 function readByRule(ctx: Ctx, group: GroupRecord): Read {
@@ -234,7 +238,7 @@ function rivalOf(ctx: Ctx, group: GroupRecord, r: Reading): GroupRecord | undefi
     if (g.confirmed) return same(g.kind, g.classId, g.subjectId, g.kind === "main" ? undefined : who);
     if (g.evidence?.source === "person" || anchorOf(ctx, g.zaloId) !== undefined || rec.kind !== r.kind) return false;
     const read = readName(ctx, g).sure;
-    return read !== undefined && same(read.kind, read.classId, read.subjectId, read.who) && vouched(ctx, g.zaloId, read);
+    return read !== undefined && same(read.kind, read.classId, read.subjectId, read.who) && mayStand(ctx, g.zaloId, read);
   };
   return r.kind === "staff" ? undefined : ctx.directory.activeGroups().find(claims);
 }
@@ -290,7 +294,7 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
   };
   /** The name is plain and something else is in the way (nobody of the centre in it, another group with the same claim): it is asked about. */
   const asked = (r: Reading, detail: Record<string, string>): ClassifyOutcome => {
-    write(r, "rule", Math.min(0.9, r.score), `${r.detail}; ${detail.twin !== undefined ? `trùng với nhóm “${detail.twin}”` : "chưa thấy ai của trung tâm trong nhóm"}`);
+    write(r, "rule", Math.min(0.9, r.score), `${r.detail}; ${detail.twin !== undefined ? `trùng với nhóm “${detail.twin}”` : detail.doubt !== undefined ? "đoán theo tên, chưa chắc" : "chưa thấy ai của trung tâm trong nhóm"}`);
     store.propose({ groupId: group.zaloId, classId: r.classId ?? "", candidateName: r.who ?? group.name, studentId: r.subjectId ?? null, score: r.score, kind: "claim", detail: { as: r.kind, ...detail } }, at);
     return done("asked");
   };
@@ -342,9 +346,10 @@ export function classifyOne(ctx: Ctx, group: GroupRecord): ClassifyOutcome {
 
   // The first time: what does the name say?
   if (read.sure !== undefined) {
-    if (!vouched(ctx, group.zaloId, read.sure)) return asked(read.sure, { stranger: "1", ...(read.sure.kind === "staff" ? { staff: "1" } : {}) });
+    if (!mayStand(ctx, group.zaloId, read.sure)) return asked(read.sure, { stranger: "1", ...(read.sure.kind === "staff" ? { staff: "1" } : {}) });
     return unlessTwin(read.sure);
   }
+  if (read.guess !== undefined) return asked(read.guess, { doubt: "1" });
   if (read.ask !== undefined) {
     const a = read.ask;
     if (a.learner !== undefined) {

@@ -5,9 +5,9 @@ import { byOf, needCtx } from "../../src/common.js";
 import { zClassId, zSaidClass } from "../../src/class-id.js";
 import { decides, notDone, saidBy, staffTool } from "../../src/coping.js";
 import { seesAllClasses } from "../../src/visible-classes.js";
-import { addGroups, classGroups, confirmStrangers, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
+import { addGroups, classGroups, dropGroup, familyVoice, setGroup, type Said } from "./groups.js";
 import { readUnplaced } from "./read-names.js";
-import { applyRosterRows, controlRoom, exclusive, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
+import { agreeGuesses, applyRosterRows, controlRoom, exclusive, FEATURE_ID, importRoster, listUnmatched, rosterGeneration, rowsDigest, syncGroups, type Ctx } from "./engine.js";
 
 const nonce = z.string().min(1).default(() => randomUUID());
 const zBi = z.object({ vi: z.string().min(1), en: z.string().min(1) });
@@ -57,12 +57,11 @@ const showRosterAction = staffTool(defineAction({
   id: "class.students",
   feature: FEATURE_ID,
   description: {
-    vi: "Lớp có những bạn nào, bao nhiêu bạn, và {{me}} đang ở trong nhóm Zalo riêng của bạn nào (privateGroups), bạn nào chưa có nhóm (withoutGroup), nhóm nào chưa rõ của ai (unplaced). Dùng cả khi hỏi đã thấy, đã vào nhóm của bạn nào chưa. Hỏi có ai, bạn nào thì kể hết tên, đừng chỉ nói số bạn. Chỉ đọc. classId: mã lớp.",
-    en: "Who is in a class and how many, whose private Zalo group I am in (privateGroups), who has none (withoutGroup) and which groups I cannot place (unplaced). Also for whether I see or am in a student's group. Asked who is in it, give all the names, not only the number. Read-only. classId: the class code.",
+    vi: "Lớp có những bạn nào, bao nhiêu bạn, và {{me}} đang ở trong nhóm Zalo riêng của bạn nào (privateGroups), bạn nào chưa có nhóm (withoutGroup), nhóm nào chưa rõ của ai (unplaced), nhóm {{me}} đoán là của bạn nào mà chưa ai xác nhận (myGuess). Dùng cả khi hỏi đã thấy, đã vào nhóm của bạn nào chưa. Hỏi có ai, bạn nào thì kể hết tên, đừng chỉ nói số bạn. Chỉ đọc. classId: mã lớp.",
+    en: "Who is in a class and how many, whose private Zalo group I am in (privateGroups), who has none (withoutGroup) and which groups I cannot place (unplaced), whose I take a group for with nobody having said so yet (myGuess). Also for whether I see or am in a student's group. Asked who is in it, give all the names, not only the number. Read-only. classId: the class code.",
   },
   examples: [{ vi: "lớp B1.7 có những bạn nào", en: "who is in B1.7?" }, { vi: "B1.7 mấy bạn em", en: "how many students in B1.7?" }, { vi: "em xem được nhóm của Minh với An lớp B1.7 không", en: "can you see the groups of Minh and An in B1.7?" }],
   readOnly: true,
-  grounded: ["classId"],
   reach: "read",
   args: z.object({ classId: zSaidClass, nonce }),
   permission: ["role:bql", "role:admin", "role:chuyen_mon", "role:gv(own-class)", "role:ta(own-class)"],
@@ -82,7 +81,6 @@ const showRosterAction = staffTool(defineAction({
 const importRosterAction = staffTool(defineAction({
   id: "registry.importRoster",
   feature: FEATURE_ID,
-  grounded: ["classId"],
   description: {
     vi: "Đọc danh sách học viên của một lớp từ bảng tính của lớp (thêm bạn mới, bạn nghỉ). Lớp chưa có bảng tính thì xin link rồi lưu bằng class.request (op sheet). classId: mã lớp, ví dụ B2.2.",
     en: "Reads a class's student list from its spreadsheet (new students, leavers). A class with no spreadsheet: ask for the link and store it with class.request (op sheet). classId: the class code, e.g. B2.2.",
@@ -161,22 +159,19 @@ const addGroupsAction = staffTool(defineAction({
   id: "registry.addGroups",
   feature: FEATURE_ID,
   description: {
-    vi: "Nhận lại các nhóm của một lớp, hoặc một nhóm. Nhóm có tên rõ (B1.9 NHÓM CHÍNH, GV B1.9, B1.9. tên bạn) thì {{me}} tự nhận, không cần ai báo; chỉ dùng khi người ta bảo thêm nhóm, hoặc nhóm trước đây đã bỏ. classId: mã lớp, để thêm mọi nhóm của lớp; name: tên một nhóm, nguyên văn (khi chỉ thêm một nhóm); asked: true khi người ta nói mọi nhóm {{me}} vừa hỏi (chưa thấy ai của trung tâm trong đó) đều đúng.",
-    en: "Takes in a class's groups, or one group. A group with a plain name (B1.9 NHÓM CHÍNH, GV B1.9, B1.9. the child) counts by itself and nobody has to say so; for when somebody asks for it, or for a group removed before. classId: the class code, for all its groups; name: one group's name word for word (to add just that one); asked: true when they say that all the groups I just asked about (nobody of the centre seen in them) are right.",
+    vi: "Nhận lại các nhóm của một lớp, hoặc một nhóm. Nhóm có tên rõ (B1.9 NHÓM CHÍNH, GV B1.9, B1.9. tên bạn) thì {{me}} tự nhận, không cần ai báo; chỉ dùng khi người ta bảo thêm nhóm, hoặc nhóm trước đây đã bỏ. classId: mã lớp, để thêm mọi nhóm của lớp; name: tên một nhóm, nguyên văn (khi chỉ thêm một nhóm).",
+    en: "Takes in a class's groups, or one group. A group with a plain name (B1.9 NHÓM CHÍNH, GV B1.9, B1.9. the child) counts by itself and nobody has to say so; for when somebody asks for it, or for a group removed before. classId: the class code, for all its groups; name: one group's name word for word (to add just that one).",
   },
   examples: [{ vi: "thêm nhóm lớp B1.9 giúp cô", en: "add the groups of B1.9" }, { vi: "thêm nhóm B1.9 Nguyễn An", en: "add the group B1.9 Nguyễn An" }],
-  grounded: ["classId"],
   reach: "multi",
-  args: z.object({ classId: zSaidClass.optional(), name: z.string().min(1).max(200).optional(), asked: z.boolean().optional(), nonce }),
+  args: z.object({ classId: zSaidClass.optional(), name: z.string().min(1).max(200).optional(), nonce }),
   permission: [...MANAGEMENT],
   // The person who may approve is the one who says it, and it is undone by one sentence ("bỏ nhóm …"): nobody else is asked.
   noConfirm: true,
   bookkeeping: true,
   idempotencyKey: (a) => a.nonce,
-  run: change((ctx, a: { classId?: string | undefined; name?: string | undefined; asked?: boolean | undefined }, by) => {
-    if (a.asked === true && a.classId === undefined && a.name === undefined) return confirmStrangers(ctx, by);
-    return addGroups(ctx, { ...(a.classId !== undefined ? { classId: a.classId } : {}), ...(a.name !== undefined ? { name: a.name } : {}) }, by);
-  }),
+  run: change((ctx, a: { classId?: string | undefined; name?: string | undefined }, by) =>
+    addGroups(ctx, { ...(a.classId !== undefined ? { classId: a.classId } : {}), ...(a.name !== undefined ? { name: a.name } : {}) }, by)),
 }));
 
 const dropGroupAction = staffTool(defineAction({
@@ -204,7 +199,6 @@ const setGroupAction = staffTool(defineAction({
     en: "Says that a Zalo group is a class's main or teacher group, or one student's private group, when its name does not or in answer to my question about it. name: the group's name, word for word; kind: main, teachers or private; classId: the class code; student: the student's name (for private).",
   },
   examples: [{ vi: "nhóm Cô Lan và Vinh là nhóm giáo viên lớp B1.9", en: "the group Cô Lan và Vinh is the teacher group of B1.9" }, { vi: "nhóm Học vui là nhóm chính của IE8 đó", en: "the group Học vui is the main group of IE8" }],
-  grounded: ["classId"],
   reach: "multi",
   args: z.object({ name: z.string().min(1).max(200), kind: z.enum(["main", "teachers", "private"]), classId: zSaidClass, student: z.string().min(1).max(100).optional(), nonce }),
   permission: [...MANAGEMENT],
@@ -213,6 +207,28 @@ const setGroupAction = staffTool(defineAction({
   idempotencyKey: (a) => a.nonce,
   run: change((ctx, a: { name: string; kind: "main" | "teachers" | "private"; classId: string; student?: string | undefined }, by) =>
     setGroup(ctx, { name: a.name, kind: a.kind, classId: a.classId, ...(a.student !== undefined ? { student: a.student } : {}) }, by)),
+}));
+
+const agreeGroupsAction = staffTool(defineAction({
+  id: "registry.agreeGroups",
+  feature: FEATURE_ID,
+  description: {
+    vi: "Khi người ta đồng ý với danh sách nhóm Zalo {{me}} vừa đoán (“mấy nhóm này chắc là của lớp…”): ghi nhận cả danh sách một lần. except: tên những nhóm họ nói không đúng, nguyên văn; nhóm nào họ nói là của ai thì ghi tiếp bằng registry.setGroup.",
+    en: "When they agree with the list of Zalo groups I guessed (“I think these groups belong to…”): registers the whole list at once. except: the names of the groups they say are wrong, word for word; what they say those are goes to registry.setGroup.",
+  },
+  examples: [{ vi: "ừ đúng rồi em", en: "yes, that is right" }, { vi: "đúng, trừ nhóm Học vui là của bạn Minh", en: "right, except Học vui, that one is Minh's" }],
+  reach: "multi",
+  args: z.object({ except: z.array(z.string().min(1).max(200)).max(40).default([]), nonce }),
+  permission: [...MANAGEMENT],
+  noConfirm: true,
+  bookkeeping: true,
+  idempotencyKey: (a) => a.nonce,
+  run: change((ctx, a: { except: string[] }, by) => {
+    const names = agreeGuesses(ctx, a.except, by);
+    if (names.length === 0) return { vi: "{{Me}} không còn nhóm nào đang chờ xác nhận ạ.", en: "No group is waiting for a yes.", not: { why: "không có nhóm nào đang chờ lời đồng ý" } };
+    const list = names.map((n) => `“${n}”`).join(", ");
+    return { vi: `Dạ {{me}} ghi nhận rồi ạ: ${list}.`, en: `Noted: ${list}.` };
+  }),
 }));
 
 const familyVoiceAction = staffTool(defineAction({
@@ -226,7 +242,6 @@ const familyVoiceAction = staffTool(defineAction({
     { vi: "ngừng nhắn nhà Minh lớp B1.9", en: "stop writing to the family of Minh in B1.9" },
     { vi: "nhắn lại nhà Minh lớp B1.9 nhé", en: "write to the family of Minh in B1.9 again" },
   ],
-  grounded: ["classId"],
   reach: "multi",
   args: z.object({ classId: zSaidClass, students: z.array(z.string().min(1).max(100)).max(40).optional(), on: z.boolean().default(true), nonce }),
   permission: [...MANAGEMENT],
@@ -238,4 +253,4 @@ const familyVoiceAction = staffTool(defineAction({
     familyVoice(ctx, { classId: a.classId, on: a.on, ...(a.students !== undefined && a.students.length > 0 ? { students: a.students } : {}) }, by)),
 }));
 
-export const registryActions = [syncAction, listUnmatchedAction, showRosterAction, importRosterAction, applyRosterAction, addGroupsAction, dropGroupAction, setGroupAction, familyVoiceAction];
+export const registryActions = [syncAction, listUnmatchedAction, showRosterAction, importRosterAction, applyRosterAction, addGroupsAction, dropGroupAction, setGroupAction, agreeGroupsAction, familyVoiceAction];

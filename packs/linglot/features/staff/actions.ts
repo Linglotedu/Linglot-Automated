@@ -99,7 +99,6 @@ export const requestAction = staffTool(defineAction({
     { vi: "thêm cô Lan vào nhân viên giúp chị", en: "add Ms Lan as staff" },
     { vi: "cô Lan làm từ 8h đến 21h", en: "Ms Lan works 8:00 to 21:00" },
   ],
-  grounded: ["scope"],
   reach: "system",
   args: z.object({
     op: z.enum(OPS as [Op, ...Op[]]),
@@ -140,7 +139,6 @@ export const listAction = staffTool(defineAction({
     { vi: "cho xem danh sách nhân viên", en: "show me the staff list" },
   ],
   readOnly: true,
-  grounded: ["classId"],
   reach: "read",
   args: z.object({ classId: zSaidClass.optional(), nonce }),
   permission: [...PERMISSION],

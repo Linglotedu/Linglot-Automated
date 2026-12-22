@@ -59,9 +59,9 @@ function promptsFor(assetsRoot: string, tmp: string): string {
 
 /** The provider's request as readable text; a photo is only named. */
 function readable(body: string): string {
-  const b = JSON.parse(body) as { model?: string; system?: string; messages?: { role: string; content: unknown }[] };
-  const text = (c: unknown): string => (typeof c === "string" ? c : (c as { type?: string; text?: string }[]).map((x) => (x.type === "text" ? (x.text ?? "") : "[ảnh]")).join("\n"));
-  return [`MODEL: ${b.model ?? ""}`, ...(b.system ? [`--- system ---\n${b.system}`] : []), ...(b.messages ?? []).map((m) => `--- ${m.role} ---\n${text(m.content)}`)].join("\n");
+  const b = JSON.parse(body) as { model?: string; system?: string; messages?: { role: string; content: unknown }[]; tools?: { name: string; description?: string }[] };
+  const text = (c: unknown): string => (typeof c === "string" ? c : (c as { type?: string; text?: string }[]).map((x) => (x.type === "text" ? (x.text ?? "") : x.type === "image" ? "[ảnh]" : JSON.stringify(x))).join("\n"));
+  return [`MODEL: ${b.model ?? ""}`, ...(b.system ? [`--- system ---\n${b.system}`] : []), ...(b.tools?.length ? [`--- CÔNG CỤ ---\n${b.tools.map((t) => `${t.name}: ${t.description ?? ""}`).join("\n")}`] : []), ...(b.messages ?? []).map((m) => `--- ${m.role} ---\n${text(m.content)}`)].join("\n");
 }
 
 

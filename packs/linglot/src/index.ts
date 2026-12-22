@@ -126,7 +126,7 @@ export function createLinglotPack(o: LinglotPackOptions = {}): PackDef<LinglotSe
     },
     convertMedia: openable,
     fileAccess: (s) => s.google.status(),
-    conversation: { keepWith: "notebook.adjust", familyFeature: "family-qa", state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
+    conversation: { familyFeature: "family-qa", state: conversationState, checkFamilyReply, pages: chatPages, notebook: (s) => s.notebook.port() },
     recognizeGroupKind: (name, settings) => {
       let names = REGISTRY_DEFAULTS.names;
       try {

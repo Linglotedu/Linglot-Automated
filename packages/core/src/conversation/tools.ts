@@ -44,29 +44,6 @@ export function isVerbatim(value: string, text: string): boolean {
   return v !== "" && text.normalize("NFC").includes(v);
 }
 
-/** Words for "every main group" and "the test group": the model may write either language for either. */
-const GROUP_WORDS: { token: RegExp; cues: RegExp }[] = [
-  { token: /^(tat ca (cac )?nhom chinh|all (the )?main groups?)$/u, cues: /\b(tat ca|het|all|every)\b/u },
-  { token: /^((nhom )?thu nghiem|(the )?test( group)?)$/u, cues: /\b(thu nghiem|test)\b/u },
-];
-
-/**
- * True when every name in `value` (classes or groups, separated by commas, "và", "với", "and") was written in `text`:
- * compared folded ("B1.7" and "b1.7" are the same), without a leading "lớp", "class", "nhóm" or "group".
- */
-export function isGrounded(value: string, text: string): boolean {
-  const msg = ` ${foldVi(text).replace(/[^\p{L}\p{N}.]+/gu, " ").replace(/\.(?= |$)/gu, " ").replace(/\s+/gu, " ")} `;
-  const tokens = foldVi(value).split(/\s*(?:,|;|\bva\b|\bvoi\b|\band\b)\s*/u).map((t) => t.trim()).filter((t) => t !== "");
-  if (tokens.length === 0) return false;
-  return tokens.every((raw) => {
-    const group = GROUP_WORDS.find((g) => g.token.test(raw));
-    if (group) return group.cues.test(msg);
-    const t = raw.replace(/^(cac |the )?(lop|class|nhom|groups?)\s+/u, "").replace(/[.\s]+$/u, "");
-    // A code said with a gap ("ie 8", "b1 .9") is the same code.
-    return t !== "" && (msg.includes(` ${t} `) || (/^[a-z]{1,3}\d/u.test(t) && new RegExp(`(?<![\\p{L}\\p{N}.])${escape(t).replace(/([a-z])(\d)/u, "$1 ?$2")}(?![\\p{L}\\p{N}])`, "u").test(msg)));
-  });
-}
-
 /** The plain read-back of a command: its exact form, else its example, else its label with the values. */
 export function commandOf(t: Tool, args: Record<string, unknown>): Bi {
   const label = t.intent?.label ?? t.info.description ?? { vi: t.info.id, en: t.info.id };
@@ -86,69 +63,21 @@ function standsIn(value: string, folded: string): boolean {
   return v !== "" && new RegExp(`(?<![\\p{L}\\p{N}]|\\p{N}\\.)${escape(v)}(?![\\p{L}\\p{N}]|\\.\\p{N})`, "u").test(folded);
 }
 
-/** Wide targets: the sentence must say the phrase itself, never only "hết" or "all". */
-const WIDE = [
-  { value: /^(?:tat ca (?:cac )?nhom chinh|all (?:the )?main groups?)$/u, said: /\b(?:tat ca (?:cac )?nhom chinh|all (?:the )?main groups)\b/u },
-  { value: /^(?:(?:nhom )?thu nghiem|(?:the )?test(?: group)?)$/u, said: /\b(?:nhom thu nghiem|test group)\b/u },
-];
-
-/** Every class or group named in `value` stands in the sentence. */
-function targetsIn(value: string, folded: string): boolean {
-  const names = foldVi(value).split(/\s*(?:,|;|\bva\b|\bvoi\b|\band\b)\s*/u).map((t) => t.trim()).filter((t) => t !== "");
-  return names.length > 0 && names.every((n) => {
-    const wide = WIDE.find((w) => w.value.test(n));
-    return wide ? wide.said.test(folded) : standsIn(n.replace(/^(?:cac |the )?(?:lop|class|nhom|groups?)\s+/u, ""), folded);
-  });
-}
-
-/** The day of an ISO date is in the sentence: with its year when one is given, else as the nearest such day to now. */
-function dayIn(iso: RegExpExecArray, sentence: string, now: Date): boolean {
-  const [y, m, d] = [Number(iso[1]), Number(iso[2]), Number(iso[3])];
-  return [...sentence.matchAll(/(?<!\d)(\d{1,2})\/(\d{1,2})(?:\/(\d{4}|\d{2}))?(?!\d)/gu)].some((x) => {
-    if (Number(x[1]) !== d || Number(x[2]) !== m) return false;
-    if (x[3] !== undefined) return Number(x[3]) % 100 === y % 100 && (x[3].length === 2 || Number(x[3]) === y);
-    const far = (year: number): number => Math.abs(Date.UTC(year, m - 1, d) - now.getTime());
-    const near = [now.getUTCFullYear() - 1, now.getUTCFullYear(), now.getUTCFullYear() + 1].sort((a, b) => far(a) - far(b))[0];
-    return near === y;
-  });
-}
-
 /**
- * Whether his own sentence reads back exactly this command. "ok": it asks, holds every word to be sent as it will be
- * sent, names every target as whole words and states every other value. "add": it asks, but something could not be found
- * in it, so the exact command must stand in plain words after it. "drop": it does not ask (it claims the thing done), or
- * it quotes other words than the ones to be sent: the plain read-back is used alone.
+ * Whether his own sentence already shows the exact words other people will read, and where they go. Else the exact command stands under
+ * it. A command that sends nobody anything is clear enough in his own words.
  */
-export function readBackFit(sentence: string, t: Tool, args: Record<string, unknown>, now: Date): { fit: "ok" | "add" | "drop"; why?: string } {
-  if (!sentence.includes("?")) return { fit: "drop", why: "does not ask" };
-  const said = sentence.normalize("NFC");
-  const verbatim = new Set(t.info.verbatim ?? []);
-  const quotes = [...said.matchAll(/[“"«]([^“”"«»]+)[”"»]/gu)].map((m) => m[1]!.trim());
-  let checked = 0;
-  let rest = said;
+export function showsAll(sentence: string, t: Tool, args: Record<string, unknown>): boolean {
+  const verbatim = (t.info.verbatim ?? []).filter((k) => typeof args[k] === "string");
+  if (verbatim.length === 0) return true;
+  let rest = sentence.normalize("NFC");
   for (const k of verbatim) {
-    const v = args[k];
-    if (typeof v !== "string") continue;
-    checked++;
-    if (!said.includes(v)) return quotes.length > 0 ? { fit: "drop", why: `${k} quoted in other words` } : { fit: "add", why: `${k} not word for word` };
+    if (!rest.includes(args[k] as string)) return false;
     // The words to be sent may name classes of their own: they say nothing about where they go.
-    rest = rest.replace(v, " ");
+    rest = rest.replace(args[k] as string, " ");
   }
   const folded = foldVi(rest);
-  for (const [k, v] of Object.entries(args)) {
-    if (NEVER_FROM_AI.has(k) || verbatim.has(k) || v === undefined || v === null) continue;
-    checked++;
-    if (typeof v === "number" && new RegExp(`(?<![\\d.,])${v}(?![\\d]|[.,]\\d)`, "u").test(rest)) continue;
-    if (typeof v === "string") {
-      const day = /^(\d{4})-(\d{2})-(\d{2})/u.exec(v);
-      if (day ? dayIn(day, rest, now) : targetsIn(v, folded) || standsIn(v, folded)) continue;
-    }
-    return { fit: "add", why: `${k} not named` };
-  }
-  if (checked > 0) return { fit: "ok" };
-  // A command without values ("dừng gửi"): the sentence must at least use one of its own words.
-  const words = foldVi([t.intent?.label.vi, t.intent?.label.en].join(" ")).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
-  return words.some((w) => standsIn(w, folded)) ? { fit: "ok" } : { fit: "add", why: "does not name the command" };
+  return Object.entries(args).every(([k, v]) => NEVER_FROM_AI.has(k) || verbatim.includes(k) || v === undefined || v === null || (typeof v === "string" ? v.split(/\s*[,;]\s*|\s+và\s+/u).filter((x) => x !== "") : [JSON.stringify(v)]).every((x) => standsIn(x, folded)));
 }
 
 // --- the log ---------------------------------------------------------------------------------------------------------------

@@ -541,8 +541,6 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       ai, clock, log: logger,
       enabled: () => commandSettings().naturalLanguage,
       timeoutMs: () => commandSettings().naturalTimeoutMs,
-      knownClass: (code) => theDb2.prepare("SELECT 1 FROM dir_groups WHERE class_id = ? LIMIT 1").get(code) !== undefined,
-      ...(o.pack.conversation?.keepWith ? { keepWith: o.pack.conversation.keepWith } : {}),
       ...(o.pack.conversation?.checkFamilyReply ? { familyCheck: o.pack.conversation.checkFamilyReply } : {}),
       record: (r) => {
         try {

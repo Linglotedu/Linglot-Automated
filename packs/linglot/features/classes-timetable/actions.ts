@@ -282,7 +282,6 @@ export const requestAction = staffTool(defineAction({
     { vi: "Lớp B1.7: GV chính cô Lan, trợ giảng cô Mai", en: "B1.7 teacher is Ms Lan, assistant is Ms Mai" },
   ],
   verbatim: ["text", "link"],
-  grounded: ["classId"],
   reach: "class",
   args: commandArgs,
   // A GV for the class room link and single lessons of their own class, which `mayAsk` checks.
@@ -331,7 +330,6 @@ export const showAction = staffTool(defineAction({
     { vi: "mình có những lớp nào rồi em", en: "which classes do we have?" },
   ],
   readOnly: true,
-  grounded: ["classId"],
   reach: "read",
   args: z.object({ classId: zSaidClass.optional(), nonce }),
   permission: [...PERMISSION],

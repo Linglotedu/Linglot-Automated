@@ -98,7 +98,7 @@ describe("group-registry: whose group is which", () => {
     const out = await t.bot.services.commands.run({ action: "class.students", args: { classId: "C1.3", nonce: "n" }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
     expect(out).toMatchObject({ result: { data: {
       privateGroups: { "Trần Gia Khôi": ["C1.3. Gia Khôi"], "Lê Quang Tùng": ["C1.3 - Tùng"], "Phan Hải Sơn": ["mẹ Sơn lớp cô Lan"] },
-      withoutGroup: ["Hồ Bảo Vy"], unplaced: ["Vy"],
+      withoutGroup: ["Hồ Bảo Vy"], unplaced: [], myGuess: { Vy: "Hồ Bảo Vy" },
     } } });
     expect(dir().group("g-3")).toMatchObject({ kind: "teachers", classId: "C1.3", confirmed: true });
   });

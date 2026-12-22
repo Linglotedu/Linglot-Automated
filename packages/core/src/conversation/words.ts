@@ -23,20 +23,6 @@ export function isSmallTalk(text: string): boolean {
   return /^(?:(?:vinh|linglot|em|anh|chi|co|oi|a|nhe|nha|nhieu|qua|lam|minh|ban|da|vang|ha|ne|thay)\s)*(?:cam on|thanks?|thank you|thx|chao|xin chao|hello|hi|hey|good (?:morning|night|evening)|chuc ngu ngon|tam biet|bye)(?:\s(?:vinh|linglot|em|anh|chi|co|oi|a|nhe|nha|nhieu|qua|lam|minh|ban|ne|you|so much|a lot))*$/u.test(t);
 }
 
-/** A sincere question whether the messages are automated: "em là bot à?", "có phải người thật không", "is this a bot?". */
-export function asksIfAutomated(text: string): boolean {
-  const t = foldVi(text);
-  return (
-    /\b(la|phai|co phai)\s+(bot|robot|chatbot|chat bot|tin tu dong|tra loi tu dong|tri tue nhan tao)\b(?!\s+(gui|cua|nay|kia|dang|da))/u.test(t) ||
-    /\b(bot|robot) (ha|a|khong|phai khong)\b/u.test(t) ||
-    /\bnguoi that\b/u.test(t) ||
-    /\b(are you|is this|am i talking to)\s+(a |an )?(bot|robot|chatbot|real person|human|automated|ai|machine)\b/u.test(t)
-  );
-}
-
-/** The text says he is automated (so a reply to `asksIfAutomated` is an honest one). */
-export const admitsAutomated = (reply: string): boolean => /\b(tu dong|tro ly|bot|automated|automatic|assistant)\b/u.test(foldVi(reply));
-
 // --- answers to a question of his own -------------------------------------------------------------------------------------
 
 /** Yes-words compared with their diacritics: "đừng" and "dùng" fold to the letters of "đúng" and must never count. */

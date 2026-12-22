@@ -268,8 +268,6 @@ export type PackDef<S = unknown> = {
      * `problem`: why there are none, in Vietnamese.
      */
     pages?: (file: { path: string; mime: string }, now: Date) => Promise<{ images: string[]; pages: number; problem?: string }>;
-    /** The tool that keeps what a colleague told him (`{ text }`), for when he says he will remember and called none. */
-    keepWith?: string;
     /** The feature that answers families: while it only drafts, nothing he says in a family's group goes out. */
     familyFeature?: string;
     /** Why a reply to a family states something the tools did not return, or undefined when it may be sent. */

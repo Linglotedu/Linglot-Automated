@@ -195,9 +195,12 @@ export async function runDay(o: { assetsRoot?: string } = {}): Promise<DayReport
     {
       at: "Mon 18:30",
       do: (t) => {
-        const batches = t.channel.sentLog.filter((l) => l.message.threadId === CONTROL && (l.message.text ?? "").includes("chưa chắc, "));
-        const at = batches[0] ? hm(batches[0].at) : "";
-        check("Ba nhóm chưa chắc được hỏi trong đúng một tin lúc 18:00", batches.length === 1 && at.startsWith("18:0") && (batches[0]?.message.text?.match(/^- Nhóm /gmu) ?? []).length === 3, `${batches.length} tin hỏi, lúc ${at}`);
+        // The ones he has a guess for come in one message as soon as he has it, the rest in one at 18:00.
+        const texts = textsTo(t, CONTROL);
+        const guessed = texts.filter((x) => x.includes("Đúng không ạ?"));
+        const asked = texts.filter((x) => x.includes("chưa chắc, "));
+        const named = (guessed[0]?.match(/“[^”]+” \(/gu) ?? []).length + (asked[0]?.match(/^- Nhóm /gmu) ?? []).length;
+        check("Ba nhóm chưa chắc được hỏi, mỗi nhóm một lần", guessed.length <= 1 && asked.length <= 1 && named === 3, `${guessed.length} tin nêu điều đoán, ${asked.length} tin hỏi, ${named} nhóm`);
         return Promise.resolve();
       },
     },

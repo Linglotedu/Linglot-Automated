@@ -62,8 +62,8 @@ const post = (t: TestBot, threadId: string, text: string) =>
 describe("the groups of a class", () => {
   it("take messages once confirmed, a private group without a word about its family; GV LINGLOT ONLINE never", async () => {
     const t = await start();
-    // Nobody he knows is in them yet, so the names alone do not count.
-    expect([MAIN, TEACHERS, PG.minh].map((g) => post(t, g, "x").refused)).toEqual(["not-confirmed", "not-confirmed", "not-confirmed"]);
+    // A class's own groups count by their names; a family's needs somebody he knows in it, or a yes.
+    expect([MAIN, TEACHERS, PG.minh].map((g) => post(t, g, "x").refused)).toEqual([undefined, undefined, "not-confirmed"]);
     const added = await say(t, COORDINATOR, "thêm nhóm lớp B1.9", "registry.addGroups", { classId: CLASS });
     expect(added).toContain("nhóm giáo viên");
     expect(added).not.toMatch(/#A\d/u);

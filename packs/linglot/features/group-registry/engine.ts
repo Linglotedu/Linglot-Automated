@@ -251,7 +251,7 @@ export function syncDue(ctx: Ctx): boolean {
 
 type Line = {
   code: string; groupName: string; classId: string; studentName: string; newClassId: string;
-  learner: boolean; twin: string; staff: boolean; stranger: boolean; was: string; proposed: boolean; unmatched: boolean; leaver: boolean; moved: boolean; person: boolean; who: string;
+  learner: boolean; twin: string; staff: boolean; was: string; proposed: boolean; unmatched: boolean; leaver: boolean; moved: boolean; person: boolean; who: string; guess: Bi;
 };
 
 function lineOf(ctx: Ctx, p: Pending): Line {
@@ -261,8 +261,8 @@ function lineOf(ctx: Ctx, p: Pending): Line {
   return {
     code: codeOf(p.id), groupName: group?.name ?? p.candidateName, classId: p.classId, studentName: name, newClassId: p.detail.newClassId ?? "",
     proposed: p.kind === "student" && student !== null, unmatched: p.kind === "student" && student === null,
-    twin: p.detail.twin ?? "", staff: p.detail.staff !== undefined, stranger: p.detail.stranger !== undefined && p.detail.staff === undefined, was: p.detail.wasText ?? "",
-    leaver: p.kind === "leaver", moved: p.kind === "moved", learner: p.detail.learner !== undefined, person: p.kind === "person", who: p.kind === "person" ? p.candidateName : "",
+    twin: p.detail.twin ?? "", staff: p.detail.staff !== undefined, was: p.detail.wasText ?? "",
+    leaver: p.kind === "leaver", moved: p.kind === "moved", learner: p.detail.learner !== undefined, person: p.kind === "person", who: p.kind === "person" ? p.candidateName : "", guess: p.kind === "claim" && isGuess(p) ? guessOf(ctx, p) : { vi: "", en: "" },
   };
 }
 
@@ -284,8 +284,8 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
   const all = activeItems(ctx);
   // Who belongs to the centre is read from its staff group: until that one is settled, it alone is asked about, not every group it would vouch for.
   const staffFirst = all.some((p) => p.detail.staff !== undefined);
-  // A group he has a guess for is asked about once, by `askGuesses`.
-  const waiting = all.filter((p) => !(isGuess(p) && p.lastAskedOn !== null)).filter((p) => !staffFirst || p.detail.stranger === undefined || p.detail.staff !== undefined);
+  // A group he has a guess for is asked about by `askGuesses`.
+  const waiting = all.filter((p) => !isGuess(p)).filter((p) => !staffFirst || p.detail.stranger === undefined || p.detail.staff !== undefined);
   if (ids.length === 0) ids = waiting.slice(0, settingsOf(ctx).maxConfirmPerDay).map((p) => p.id);
   if (ids.length === 0) return "none";
   const control = ctx.pack.pinned().controlGroupId;
@@ -297,9 +297,7 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
   if (items.length === 0) return "none";
   store.setState("batch", JSON.stringify({ day: today, ids, done: false }));
   const lines = items.map((p) => lineOf(ctx, p));
-  // Groups with nobody of the centre in them are one line, however many they are.
-  const strangers = lines.filter((l) => l.stranger).map((l) => `“${l.groupName}” (${l.code})`).join(", ");
-  const text = ctx.templates.both("registry-confirm", { count: lines.filter((l) => !l.stranger).length + (strangers === "" ? 0 : 1), items: lines, strangers, more: Math.max(0, waiting.length - items.length) });
+  const text = ctx.templates.both("registry-confirm", { count: lines.length, items: lines, more: Math.max(0, waiting.length - items.length) });
   ctx.send({ threadId: control, threadKind: "group", text: text.vi, textEn: text.en }, { idempotencyKey: `registry-confirm:${today}` });
   if (modeOf(ctx) === "shadow") return "sent";
   store.markAsked(items.map((p) => p.id), today);
@@ -307,43 +305,64 @@ export function sendConfirmBatch(ctx: Ctx): "sent" | "none" | "held" | "already"
   return "sent";
 }
 
-const isGuess = (p: Pending): boolean => p.kind === "claim" && p.detail.stranger !== undefined && p.detail.staff === undefined && p.classId !== "";
+/** He has a fair idea what the group is and needs a yes: nobody he knows is in it, or the name leaves some doubt. Two groups that claim the same are another question. */
+const isGuess = (p: Pending): boolean =>
+  (p.kind === "claim" && p.detail.twin === undefined && p.detail.staff === undefined) || (p.kind === "student" && p.proposedStudentId !== null);
 
-/** What he takes a group for, in the question about it. */
+const guessKind = (p: Pending): string => p.detail.as ?? "private";
+const guessKey = (ctx: Ctx, p: Pending): string => [p.groupId, ctx.directory.group(p.groupId)?.name ?? "", guessKind(p), p.classId, p.proposedStudentId ?? ""].join("|");
+
+/** "“GV Dạy B1.9” (nhóm giáo viên)", in the question about it. */
 function guessOf(ctx: Ctx, p: Pending): Bi {
-  const as = p.detail.as ?? "";
+  const as = guessKind(p);
   const child = p.proposedStudentId === null ? p.candidateName : (ctx.pack.students.get(p.proposedStudentId)?.name ?? p.candidateName);
   const name = ctx.directory.group(p.groupId)?.name ?? p.candidateName;
-  const vi = as === "main" ? "nhóm chính" : as === "teachers" ? "nhóm giáo viên" : `nhóm riêng của ${child}`;
-  const en = as === "main" ? "the main group" : as === "teachers" ? "the teacher group" : `${child}'s private group`;
-  return { vi: `“${name}” là ${vi} lớp ${p.classId}`, en: `“${name}” is ${en} of ${p.classId}` };
+  // A family's group he knows nobody in: said, so the yes is given knowing it.
+  const nobody = p.detail.stranger !== undefined;
+  const vi = as === "main" ? "nhóm chính" : as === "teachers" ? "nhóm giáo viên" : as === "one_to_one" ? `nhóm 1-1 của ${child}` : `nhóm riêng của ${child}`;
+  const en = as === "main" ? "main group" : as === "teachers" ? "teacher group" : as === "one_to_one" ? `1-1 group of ${child}` : `private group of ${child}`;
+  return { vi: `“${name}” (${vi}${nobody ? ", {{me}} chưa thấy thầy cô mình trong đó" : ""})`, en: `“${name}” (${en}${nobody ? ", I see none of our teachers in it" : ""})` };
 }
 
+const ASKED = "guesses_asked";
+
 /**
- * Groups he understands by their name while nobody he knows is in them: he says at once what he takes them for, all in one short
- * question to the control group, once ever. Any natural yes is registered (`registry.setGroup`). By day only, and not when he
- * named the group there already (the question a start is asked back with).
+ * What he takes the groups for that he is not sure of: all in one short question to the control group, once ever, and any natural yes
+ * registers the list (`agreeGuesses`). By day only, and not while he has just named the group there (the question of a start).
  */
 export function askGuesses(ctx: Ctx): number {
   const control = ctx.pack.pinned().controlGroupId;
   const now = ctx.clock.now();
   const hour = vnParts(now).hh;
   if (control === undefined || modeOf(ctx) === "shadow" || hour < 7 || hour >= 21) return 0;
-  const all = activeItems(ctx);
-  if (all.some((p) => p.detail.staff !== undefined)) return 0;
-  const today = vnDay(now);
   const said = (ctx.db.prepare("SELECT message_json AS m FROM outbox WHERE thread_id = ? AND created_at > ? AND state <> 'cancelled'").all(control, new Date(now.getTime() - 86_400_000).toISOString()) as { m: string }[])
     .map((r) => (JSON.parse(r.m) as { text?: string }).text ?? "");
-  const fresh = all.filter((p) => isGuess(p) && p.lastAskedOn === null);
-  const open = fresh.filter((p) => !said.some((t) => t.includes(`“${ctx.directory.group(p.groupId)?.name ?? p.candidateName}”`))).slice(0, settingsOf(ctx).maxConfirmPerDay);
-  storeOf(ctx).markAsked([...fresh.filter((p) => !open.includes(p) && said.some((t) => t.includes(ctx.directory.group(p.groupId)?.name ?? p.candidateName))), ...open].map((p) => p.id), today);
+  const open = activeItems(ctx).filter((p) => isGuess(p) && p.lastAskedOn === null && !said.some((t) => t.includes(`“${ctx.directory.group(p.groupId)?.name ?? p.candidateName}”`)));
   if (open.length === 0) return 0;
-  const list = open.map((p) => guessOf(ctx, p));
+  storeOf(ctx).markAsked(open.map((p) => p.id), vnDay(now));
+  storeOf(ctx).setState(ASKED, JSON.stringify([...askedGuesses(ctx).map((p) => guessKey(ctx, p)), ...open.map((p) => guessKey(ctx, p))]));
+  const classes = [...new Set(open.map((p) => p.classId))].sort();
+  const list = (lang: "vi" | "en"): string => classes.map((c) => `${c === "" ? (lang === "vi" ? "bạn học 1-1" : "1-1 learners") : `${lang === "vi" ? "lớp " : ""}${c}`}: ${open.filter((p) => p.classId === c).map((p) => guessOf(ctx, p)[lang]).join(", ")}`).join("; ");
   ctx.send(
-    { threadId: control, threadKind: "group", text: `{{You}} ơi, ${list.map((x) => x.vi).join("; ")} phải không ạ? {{You}} ừ là {{me}} ghi nhận luôn.`, textEn: `Is it right that ${list.map((x) => x.en).join("; ")}? Say yes and I note it.` },
-    { idempotencyKey: `registry-guess:${open.map((p) => p.id).join("-")}` },
+    { threadId: control, threadKind: "group", text: `{{You}} ơi, {{me}} thấy mấy nhóm này chắc là của ${list("vi")}. Đúng không ạ?`, textEn: `I think these groups belong to ${list("en")}. Is that right?` },
+    { idempotencyKey: `registry-guess:${createHash("sha256").update(open.map((p) => p.id).join("-")).digest("hex").slice(0, 16)}` },
   );
   return open.length;
+}
+
+/** The guesses he asked about that still stand exactly as he said them: a group renamed or read otherwise since is none of them. */
+function askedGuesses(ctx: Ctx): Pending[] {
+  const shown = new Set(JSON.parse(storeOf(ctx).getState(ASKED) ?? "[]") as string[]);
+  return activeItems(ctx).filter((p) => isGuess(p) && shown.has(guessKey(ctx, p)));
+}
+
+/** A yes to the list: every guess he asked about is registered, but the ones named in `except`. */
+export function agreeGuesses(ctx: Ctx, except: string[], by: string): string[] {
+  const left = except.map((n) => foldVi(n));
+  const done = askedGuesses(ctx).filter((p) => !left.includes(foldVi(ctx.directory.group(p.groupId)?.name ?? "")));
+  const names = done.map((p) => ctx.directory.group(p.groupId)?.name ?? p.candidateName);
+  for (const p of done) confirmClaim(ctx, p, by);
+  return names;
 }
 
 // --- answers in the control room ---------------------------------------------------------------------------------
@@ -503,19 +522,9 @@ export function settleAs(ctx: Ctx, groupId: string, what: { kind: GroupRecord["k
 
 /** A person says the group is what its name says: it is settled as that, and another group with the same claim is none. */
 export function confirmClaim(ctx: Ctx, p: Pending, by: string): void {
-  const kind = (p.detail.as ?? p.kind) as GroupRecord["kind"];
+  const kind = (p.detail.as ?? (p.kind === "student" ? "private" : p.kind)) as GroupRecord["kind"];
   settleAs(ctx, p.groupId, { kind, ...(p.classId !== "" ? { classId: p.classId } : {}), ...(p.proposedStudentId !== null ? { subjectId: p.proposedStudentId } : {}) }, `xác nhận bởi ${by}`, by);
   settleTwins(ctx, p.groupId, by);
-}
-
-/** The items of the latest question about groups that really went out; empty when none was sent. */
-export function lastAsked(ctx: Ctx): Pending[] {
-  const saved = storeOf(ctx).getState("batch");
-  const batch = saved ? (JSON.parse(saved) as { day: string; ids: number[]; done: boolean }) : undefined;
-  if (batch?.done !== true) return [];
-  const sent = ctx.db.prepare("SELECT COUNT(*) AS n, SUM(state IN ('sent', 'sent_unrecorded')) AS ok FROM outbox WHERE part_group = ? AND state <> 'draft'").get(`registry-confirm:${batch.day}`) as { n: number; ok: number | null };
-  if (sent.n === 0 || sent.ok !== sent.n) return [];
-  return batch.ids.map((id) => storeOf(ctx).get(id)).filter((p): p is Pending => p?.state === "open");
 }
 
 // --- groups waiting -----------------------------------------------------------------------------------------------
