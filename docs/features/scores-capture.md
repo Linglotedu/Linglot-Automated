@@ -2,93 +2,61 @@
 
 ## Mục đích
 
-Vinh giữ điểm bài tập của tuần để làm bảng thống kê thứ 2: đọc điểm trong ảnh kết quả K12 (TAK12) và Shadowing học viên
-gửi, và ghi điểm giáo viên, trợ giảng gõ cho cả lớp ("Shadowing B2.2: Minh 95,
-An 80"). Ảnh không đọc chắc được thì Vinh không đoán: bảng kết quả của trang (K12, web) hoặc giáo viên cho điểm.
+Vinh giữ điểm bài tập của tuần cho bảng thống kê thứ 2: đọc điểm trong ảnh kết quả K12 (TAK12) và Shadowing học viên gửi, và ghi
+điểm giáo viên, trợ giảng gõ cho cả lớp ("Shadowing B2.2: Minh 95, An 80"). Ảnh không đọc chắc thì Vinh không đoán.
 
 ## Ai dùng
 
-- Học viên và phụ huynh: gửi ảnh kết quả như hằng ngày (tính năng "Nhận bài nộp" thả 👍). Vinh không nhắn gì thêm.
-- GV, TA của lớp và BQL: gõ điểm của nhiều bạn một lần; Vinh ghi ngay rồi nói lại họ tên đầy đủ kèm điểm.
-- Tính năng thống kê thứ 2 (sau này) đọc các điểm này, đề xuất vở ghi và danh sách ảnh chưa đọc được.
+- Học viên và phụ huynh: gửi ảnh kết quả như hằng ngày; Vinh không nhắn gì thêm.
+- GV, TA của lớp và BQL: gõ điểm của nhiều bạn một lần; Vinh ghi rồi nói lại họ tên đầy đủ kèm điểm.
 
 ## Khi nào chạy
 
-- **Khi tính năng "Nhận bài nộp" nhận ra một ảnh kết quả K12 hoặc Shadowing** (sự kiện `screenshot.received`, sau khi
-  đợt ảnh đã yên 2 phút): Vinh giữ lại để đọc.
-- **Mỗi phút**: AI (tầng nhìn ảnh) đọc tối đa `visionPages` (2) ảnh của mỗi lần nộp, theo một khuôn cố định: K12 là số câu
-  đúng / số câu giao ("18/20"), Shadowing là điểm trên app. Điểm ghi vào tuần mà bài được giao (`source: screenshot`);
-  K12 có mức theo BS-1 §10 (18/20 là "Rất tốt", 15 "Tốt", 10 "Khá", 7 "Đạt"). Mỗi ảnh chỉ đọc một lần, kể cả khi bot khởi động lại.
-- **Khi GV, TA gõ điểm** (xem Lệnh).
+- Khi [nhận bài nộp](submissions.md) nhận ra một ảnh kết quả K12 hoặc Shadowing: mỗi phút AI đọc tối đa `visionPages` (2) ảnh mỗi lần
+  nộp, một lần mỗi ảnh. K12 là số câu đúng / số câu giao ("18/20"), có mức theo BS-1 §10 (18 "Rất tốt", 15 "Tốt", 10 "Khá", 7
+  "Đạt"); Shadowing là điểm trên app. Điểm ghi vào tuần bài được giao.
+- Khi GV, TA gõ điểm.
 
 ## Theo quy định nào
 
-- Điều 14.4: thống kê bài tập tuần gửi lên nhóm chính muộn nhất 12h00 thứ 2.
-- Điều 16: tiêu chí K12 (tỷ lệ câu đúng; làm thêm câu vẫn ghi kết quả thực tế), Shadowing (ghi đủ điểm trên app), vở ghi
-  (chỉ nhận xét trường hợp đặc biệt, do GV).
-- Quy trình trợ giảng 7 (thống kê thứ 2).
-- Thiết kế tính năng §4.2 (`docs/archive/2026-12-18-feature-architecture.md`) và kịch bản §2, §3
-  (`docs/design/2026-12-20-vinh-scenarios.md`).
+Điều 14.4 (thống kê tuần muộn nhất 12h00 thứ 2), Điều 16 (tiêu chí K12, Shadowing, vở ghi), Quy trình trợ giảng 7.
 
 ## Lệnh
 
-| Việc | Ví dụ | Ai | Ghi chú |
-|---|---|---|---|
-| Ghi điểm (`scores.enter`) | "Shadowing B2.2: Minh 95, An 80"; "K12 B1.7 tuần trước: Hà 18/20, Lan 15/20"; "Workbook B2.2: An 8, Hà 9,5" / "Shadowing B2.2: Minh 95, An 80" | GV, TA của lớp; BQL | Gõ ở nhóm điều hành hoặc nhóm nhân viên. Gõ đúng mẫu "<loại> <lớp>: tên điểm, tên điểm" hay nói tự nhiên thì Vinh đều ghi ngay. Chỉ ghi con số người đó đã viết. |
+Ghi điểm (`scores.enter`), GV, TA của lớp, BQL; gõ theo mẫu hay nói tự nhiên đều được: "Shadowing B2.2: Minh 95, An 80", "K12 B1.7
+tuần trước: Hà 18/20, Lan 15/20", "Workbook B2.2: An 8, Hà 9,5".
 
-- Loại: Workbook và bài viết, tóm tắt (điểm trên 10), K12 (số câu đúng/số câu giao, ví dụ 18/20), Shadowing (điểm trên 100). Vinh
-  không đổi thang điểm: "18" cho K12 hay "11" cho Workbook thì Vinh hỏi lại.
-- Tên: họ tên đầy đủ, hoặc tên gọi mà chỉ một bạn trong lớp có ("An"). Hai bạn cùng tên ("Minh": Lê Văn Minh, Trần Minh)
-  hoặc không có trong danh sách thì Vinh chỉ hỏi chỗ chưa rõ, giữ lời đã nói, và chưa ghi phần nào của danh sách đó.
-- Khi mọi tên đều rõ, Vinh ghi và nói lại, ví dụ "Đã ghi: điểm Shadowing lớp B2.2 (tuần 21/12–27/12): Lê Văn Minh 95, Lê An 80".
-  Sai điểm nào thì nói lại điểm của bạn đó (ghi đè).
-- Tuần: "tuần này" hoặc "tuần trước" nếu người gõ nói rõ. Không nói thì Vinh lấy tuần có bài loại đó: tuần này nếu tuần
-  này đã có bài, chưa có thì tuần trước (gõ điểm sáng thứ 2 cho tuần vừa xong). Câu trả lời luôn ghi rõ tuần.
-- Cách gõ Vinh không tách được (không có dấu phẩy, viết bằng chữ) thì AI nhanh thử đọc; tên và số AI trả lại phải có
-  trong câu đã gõ, nếu không Vinh nhờ gõ lại.
+- Thang điểm: Workbook, bài viết, tóm tắt trên 10; K12 số câu đúng/số câu giao; Shadowing trên 100. Số ngoài thang thì Vinh hỏi lại.
+- Tên trùng hai bạn hoặc không có trong lớp: Vinh hỏi chỗ chưa rõ và chưa ghi phần nào của danh sách đó. Vinh chỉ ghi con số người
+  đó đã viết.
+- Tuần: theo lời người gõ; không nói thì tuần gần nhất có bài loại đó. Câu trả lời luôn ghi rõ tuần. Sai điểm nào thì gửi lại dòng
+  của bạn đó (ghi đè).
 
 ## Tin nhắn mẫu
 
-Không có mẫu gửi gia đình: tính năng không nhắn gì vào nhóm lớp hay nhóm riêng. Trả lời cho GV, TA (song ngữ theo
-`language.staff` / `language.control`), ví dụ:
-
-```
-“Minh” là bạn nào: Lê Văn Minh, Trần Minh?
-```
-```
-Đã ghi: điểm Shadowing lớp B2.2 (tuần 21/12–27/12): Phạm Minh Hiền 95, Lê An 80. Sai điểm nào thì thầy cô gửi lại dòng của bạn đó, em ghi đè.
-```
+Không nhắn gì cho gia đình. Trả lời GV, TA, ví dụ: "Đã ghi: điểm Shadowing lớp B2.2 (tuần 21/12–27/12): Phạm Minh Hiền 95, Lê An
+80. Sai điểm nào thì thầy cô gửi lại dòng của bạn đó, em ghi đè."
 
 ## Duyệt
 
-Ghi điểm do người gõ: ghi ngay, không hỏi lại (mọi chế độ, cả "cần duyệt"). Đọc ảnh và
-đề xuất vở ghi không cần duyệt: thống kê thứ 2 là nơi GV duyệt mọi điểm trước khi đăng.
+Điểm người gõ được ghi ngay. GV duyệt mọi điểm ở bảng thống kê thứ 2 trước khi đăng.
 
 ## Chế độ
 
-- **Nháp** (mặc định): vẫn đọc ảnh và ghi điểm đọc được, đề xuất vở ghi (dữ liệu nội bộ, không gửi đi đâu); "Ghi điểm"
-  chỉ trả lời bản đọc lại với "(Chế độ thử)", không mở duyệt, không ghi.
-- **Cần duyệt**, **Tự động**: như trên, và "Ghi điểm" ghi ngay.
-- **Tắt**: không đọc ảnh, không đề xuất, không nhận lệnh.
+Bắt đầu ở "nháp": vẫn đọc ảnh và ghi điểm đọc được (dữ liệu nội bộ); điểm gõ tay chỉ được đọc lại kèm "(Chế độ thử)", không ghi.
+"Cần duyệt", "tự động": ghi ngay.
 
 ## Có thể sai ở đâu
 
-- **AI tắt, hết ngân sách, lỗi; ảnh mờ, không thấy số; không tải được ảnh; bot dừng giữa lúc đọc**: không ghi điểm, không
-  đoán; ảnh vào danh sách "chưa đọc được" (`unreadScreenshots`) cho dòng của GV trong bản thống kê thứ 2. Dòng đó tự mất
-  khi đã có điểm của bạn đó (ảnh sau đọc được, hoặc GV gõ).
-- **Điểm GV, TA đã gõ** không bao giờ bị điểm đọc từ ảnh thay thế, và thay điểm đọc từ ảnh của cùng bài, cùng tuần (cả
-  khi điểm gõ không gắn vào bài cụ thể nào, ví dụ tuần có hai bài cùng loại).
-- **Ảnh xếp nhầm loại** (ảnh vở bị coi là K12): AI trả "không đọc được", thành một dòng cho GV.
-- **Tuần có hai bài cùng loại**: điểm gõ tay không gắn vào bài cụ thể nào.
+- **AI lỗi hay hết ngân sách, ảnh mờ, không tải được ảnh**: không ghi, không đoán; ảnh vào danh sách "chưa đọc được" cho GV trong
+  bảng thống kê thứ 2, tự mất khi đã có điểm của bạn đó.
+- **Điểm GV, TA đã gõ** không bao giờ bị điểm đọc từ ảnh thay thế.
+- **Ảnh xếp nhầm loại**: AI trả "không đọc được", thành một dòng cho GV.
 
 ## Tắt
 
-Đặt chế độ của "scores-capture" về "tắt" ở mục Tính năng của Bảng điều khiển. Khi tắt, ảnh kết quả gửi đến không được
-đọc (vẫn là bài nộp); thống kê thứ 2 sẽ thiếu điểm K12 và Shadowing, GV phải tự điền.
+Đặt chế độ của "scores-capture" về "tắt" ở mục Tính năng. Ảnh kết quả vẫn là bài nộp nhưng không được đọc; GV tự điền điểm.
 
 ## Cài đặt
 
-Phạm vi `scores-capture` (mặc định trong `packs/linglot/config/defaults.yaml`; đổi được cho từng lớp ở Bảng điều khiển,
-mục Cài đặt, "Sửa cài đặt"):
-
-- `visionPages` (2): số ảnh kết quả tối đa AI đọc cho mỗi lần nộp.
+Phạm vi `scores-capture`, đổi được cho từng lớp: `visionPages` (2), số ảnh tối đa AI đọc mỗi lần nộp.

@@ -5,7 +5,7 @@ import { AuditLog } from "../commands/audit.js";
 import { CommandBus, type AskPort } from "../commands/bus.js";
 import { ModeRegistry } from "../commands/modes.js";
 import type { Bi } from "../i18n/lang.js";
-import { RuleIntentResolver } from "../commands/intent.js";
+import { ActionNames } from "../commands/intent.js";
 import { registerCommandSettings } from "../commands/settings.js";
 import { MODE_ORDER } from "../commands/types.js";
 import { placeOf, rankOf } from "../commands/access.js";
@@ -553,7 +553,7 @@ export function offlinePlatform(db: Db, o: OfflinePlatformOptions): Platform {
     drafts: new Drafts(db, { directory }),
     commands: new CommandBus({ db, clock, directory, modes, outbox, events: events as never, ask, log: o.log as never }),
     modes,
-    intents: new RuleIntentResolver(),
+    intents: new ActionNames(),
     ai: o.ai,
     ask,
     schedule: o.schedule ?? { once: () => {}, cancel: () => {}, registerHandler: () => {} },

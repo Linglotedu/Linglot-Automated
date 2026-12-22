@@ -13,7 +13,7 @@ function isSafeBaseUrl(v: string): boolean {
 
 const zTier = z.enum(["fast", "vision", "writer"]);
 
-export const zProvider = z.object({
+const zProvider = z.object({
   name: z.string().min(1),
   enabled: z.boolean(),
   /** `openai` covers every OpenAI-style chat API (Gemini, Groq, OpenRouter, DeepSeek, Ollama); `anthropic` is Anthropic's own. */
@@ -53,20 +53,20 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
     {
       // Reading photos (homework, timetables) needs the stronger model; the same Gemini key pays for both.
       name: "gemini-vision", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-      model: "gemini-3.8-flash", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "low" }, tiers: ["vision"],
+      model: "gemini-3.8-flash", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "medium" }, tiers: ["vision"],
       // The price from 01/01/2027 (half of it until then), so the budget never counts too little.
       price: { inputPerM: 1.5, outputPerM: 7.5 },
     },
     {
       // Also looks at pictures when the stronger model above does not answer (Google says 503 when it is busy).
       name: "gemini", enabled: true, type: "openai", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
-      model: "gemini-3.5-flash-lite", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "low" }, tiers: ["fast", "writer", "vision"],
+      model: "gemini-3.5-flash-lite", keyName: "AI_GEMINI_KEY", extra: { reasoning_effort: "medium" }, tiers: ["fast", "writer", "vision"],
       // The provider's price list, read on 21/12/2026.
       price: { inputPerM: 0.3, outputPerM: 2.5 },
     },
     {
       name: "groq", enabled: true, type: "openai", baseUrl: "https://api.groq.com/openai/v1",
-      model: "openai/gpt-oss-20b", keyName: "AI_GROQ_KEY", extra: { reasoning_effort: "low" }, tiers: ["fast", "writer"],
+      model: "openai/gpt-oss-20b", keyName: "AI_GROQ_KEY", extra: { reasoning_effort: "medium" }, tiers: ["fast", "writer"],
     },
     {
       name: "openrouter", enabled: true, type: "openai", baseUrl: "https://openrouter.ai/api/v1",
@@ -93,7 +93,8 @@ export const AI_SETTINGS_DEFAULTS: AiSettings = {
   // Grading reads photos with the vision tier; its share keeps US$10 a month for everything else (F-9).
   featureMonthlyUsd: { grading: 20 },
   timeoutMs: 30000,
-  maxTokens: 2048,
+  // Room for the answer and the thinking before it.
+  maxTokens: 8192,
   temperature: 0.7,
 };
 

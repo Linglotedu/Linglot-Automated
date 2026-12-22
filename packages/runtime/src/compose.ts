@@ -5,7 +5,7 @@ import { join } from "node:path";
 import {
   Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter, classOpen, startReach, startState,
-  openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, RuleIntentResolver, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
+  openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, ActionNames, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
   type AiClient, type AlertLimits, type PipelineSettings, type Channel, type ChannelStatus, type ClosableLogger, type Clock, type CoreEvents, type Db,
   copyDatabase, settleAfterRestore, preMigrateBackupFile, alertFromTemplate, CHANNEL_REASONS, prunePreMigrateBackups, writeFailedHeartbeat,
@@ -523,7 +523,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       approvalHours: () => settings.effective<{ approvalHours: number }>("commands").approvalHours,
     });
     const commandSettings = (): CommandSettings => settings.effective<CommandSettings>("commands");
-    const intents = new RuleIntentResolver([], () => ({ confident: commandSettings().fuzzyConfident, suggest: commandSettings().fuzzySuggest }));
+    const intents = new ActionNames();
     const intentLog = new IntentLog(db, clock);
     // Every message for the account that is no exact command: one conversation, with the person's own tools (conversation/turn.ts).
     // A feature that is not loaded must not cost him his voice: without its state he only knows a little less.
@@ -631,7 +631,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       });
     };
     const pipeline = new Pipeline({
-      archive, directory, events, asks, commands, resolver: intents, probe: intents.exact(), conversation, outbox, settings, pinned, clock, log: logger,
+      archive, directory, events, asks, commands, conversation, outbox, settings, pinned, clock, log: logger,
       describe: { action: (id) => commands.info(id), intent: (id) => intents.info(id) },
       ...(o.pack.conversation?.pages ? { pages: o.pack.conversation.pages } : {}),
       ...(o.pack.conversation?.notebook ? { notebook: o.pack.conversation.notebook(plugins.packServices()) } : {}),
@@ -642,11 +642,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       meId: () => o.channel.status().account?.id,
       // The templates live in the bundle's assets (not beside the code, which is one file in a release).
       templatesDir: join(o.assetsRoot, "templates"),
-      suggest: (input) => intents.suggest(input),
-      fuzzy: () => {
-        const c = commandSettings();
-        return { confident: c.fuzzyConfident, suggest: c.fuzzySuggest, minutes: c.suggestionMinutes };
-      },
+      waitMinutes: () => commandSettings().suggestionMinutes,
     });
     launcher.setOverridesProvider(() => settings.overrideDefaults());
     // The launcher leaves alerts (for example the post-update watch) as files; read them now, not at the next start.

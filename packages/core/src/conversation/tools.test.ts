@@ -5,7 +5,7 @@ import { argsLine, argsSchemaFor, isGrounded, isVerbatim, readBackFit, type Tool
 const now = new Date("2026-12-21T03:00:00Z");
 const tool = (over: Partial<Tool["info"]> = {}): Tool => ({
   info: { id: "x", args: z.object({}), ...over }, summary: { id: "x", feature: "f" }, where: "run",
-  intent: { label: { vi: "Dừng gửi", en: "Stop sending" }, example: { vi: "dừng gửi", en: "stop sending" }, triggers: [] },
+  intent: { label: { vi: "Dừng gửi", en: "Stop sending" }, example: { vi: "dừng gửi", en: "stop sending" } },
 });
 const fit = (sentence: string, args: Record<string, unknown>, verbatim: string[] = []): string => readBackFit(sentence, tool({ verbatim }), args, now).fit;
 

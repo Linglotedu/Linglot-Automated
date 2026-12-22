@@ -173,7 +173,7 @@ export function readBackFit(sentence: string, t: Tool, args: Record<string, unkn
   }
   if (checked > 0) return { fit: "ok" };
   // A command without values ("dừng gửi"): the sentence must at least use one of its own words.
-  const words = foldVi([t.intent?.label.vi, t.intent?.label.en, ...(t.intent?.triggers ?? [])].join(" ")).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
+  const words = foldVi([t.intent?.label.vi, t.intent?.label.en].join(" ")).split(/[^\p{L}\p{N}]+/u).filter((w) => w.length >= 3);
   return words.some((w) => standsIn(w, folded)) ? { fit: "ok" } : { fit: "add", why: "does not name the command" };
 }
 

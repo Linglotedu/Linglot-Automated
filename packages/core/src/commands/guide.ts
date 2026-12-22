@@ -65,9 +65,9 @@ function entries(i: GuideInput): Entry[] {
     const intent = i.intent(summary.id);
     const label = intent?.label ?? info.description ?? { vi: summary.id, en: summary.id };
     const example = intent?.example ?? label;
-    const text = [label.vi, label.en, info.description?.vi, info.description?.en, example.vi, example.en, summary.feature, summary.id, ...(intent?.triggers ?? []), ...(info.examples ?? []).flatMap((e) => [e.vi, e.en])]
+    const text = [label.vi, label.en, info.description?.vi, info.description?.en, example.vi, example.en, summary.feature, summary.id, ...(info.examples ?? []).flatMap((e) => [e.vi, e.en])]
       .filter((x): x is string => typeof x === "string").join(" ");
-    const names = [label.vi, label.en, example.vi, example.en, ...(intent?.triggers ?? [])].map((x) => words(x).join(" ")).filter((x) => x !== "");
+    const names = [label.vi, label.en, example.vi, example.en].map((x) => words(x).join(" ")).filter((x) => x !== "");
     out.push({ summary, info, label, example, names, words: new Set(words(text)), nameWords: new Set(names.flatMap((n) => n.split(" "))) });
   }
   return out;

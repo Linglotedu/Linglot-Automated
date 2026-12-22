@@ -52,8 +52,8 @@ const statusFeature: FeatureDef = defineFeature({
     }),
   ],
   intents: [
-    { action: "fixture-status/status", feature: "fixture-status", patterns: [/^trang thai$/], args: () => ({}) },
-    { action: "fixture-status/slow", feature: "fixture-status", patterns: [/^viec cham$/], args: () => ({}) },
+    { action: "fixture-status/status", feature: "fixture-status", label: { vi: "Trạng thái", en: "Status" } },
+    { action: "fixture-status/slow", feature: "fixture-status", label: { vi: "Việc chậm", en: "Slow job" } },
   ],
 });
 let slowStarted = false;

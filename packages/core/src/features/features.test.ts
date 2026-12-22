@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import { defineAction } from "../commands/action.js";
 import { CommandBus } from "../commands/bus.js";
-import { RuleIntentResolver } from "../commands/intent.js";
+import { ActionNames } from "../commands/intent.js";
 import { ModeRegistry } from "../commands/modes.js";
 import { openDatabase, type Db } from "../db/database.js";
 import { migrate } from "../db/migrate.js";
@@ -206,7 +206,7 @@ beforeEach(() => {
     events, directory, modes,
     outbox: outbox as never, broadcasts: {} as never, drafts: {} as never,
     commands: new CommandBus({ db, clock, directory, modes, outbox: outbox, events: events as never, log }),
-    intents: new RuleIntentResolver(),
+    intents: new ActionNames(),
     ai: {} as never, ask: {} as never, schedule,
     archive: {} as never, channel: {} as never, media: {} as never, pinned: () => ({}), admins: () => [], sendHold: { reason: () => undefined, lift: () => false }, alerts: { digestItems: () => [], markDigested: () => {} }, health: () => ({ phase: "test", version: "test", dryRun: false, channel: { connected: false }, queue: { queued: 0, drafts: 0 } }), secrets: { get: () => Promise.resolve(undefined) }, fetch: (() => Promise.reject(new Error("offline"))),
     assetsRoot: dir,
@@ -451,15 +451,13 @@ describe("PluginHost", () => {
     const f = feat("rich", {
       jobs: [job], workflows: [wf],
       actions: [defineAction({ id: "rich/hi", feature: "rich", args: z.object({}), permission: ["scheduler"], idempotencyKey: () => "k", run: () => Promise.resolve({}) })],
-      intents: [{ action: "rich/hi", feature: "rich", patterns: [/\bchao\b/], args: () => ({}) }],
+      intents: [{ action: "rich/hi", feature: "rich", label: { vi: "Chào", en: "Hello" } }],
     });
     const host = new PluginHost(platform);
     host.load(pack([f]), ["rich"]);
     expect(host.report().jobs).toEqual([{ feature: "rich", job }]);
     expect(host.report().workflows).toEqual([{ feature: "rich", workflow: wf }]);
-    return platform.intents.resolve({ text: "Chào", allowed: [{ id: "rich/hi", feature: "rich" }] }).then((i) => {
-      expect(i?.action).toBe("rich/hi");
-    });
+    expect(platform.intents.info("rich/hi")?.label.vi).toBe("Chào");
   });
 
   it("wraps observers: errors are logged with feature and observer id, filters apply, off skips", async () => {
@@ -612,7 +610,7 @@ describe("PluginHost", () => {
     const seen: string[] = [];
     const f = feat("half", {
       actions: [act("half/one"), act("half/two")],
-      intents: [{ action: "half/one", feature: "half", patterns: [/\bchao\b/], args: () => ({}) }],
+      intents: [{ action: "half/one", feature: "half", label: { vi: "Chào", en: "Hello" } }],
       observers: [{ id: "o", on: "send.done", handle: () => Promise.resolve(void seen.push("ran")) }],
       jobs: [{ id: "j", schedule: () => ({ cron: "0 8 * * *" }), catchUpMinutes: 60, run: () => Promise.resolve() }],
     });
@@ -625,7 +623,7 @@ describe("PluginHost", () => {
     expect(host.report().jobs).toEqual([]);
     await platform.events.emit("send.done", { outboxId: "x", sentRef: { msgId: "m", at: new Date() } });
     expect(seen).toEqual([]);
-    expect(await platform.intents.resolve({ text: "chao", allowed: [{ id: "half/one", feature: "half" }] })).toBeNull();
+    expect(platform.intents.info("half/one")).toBeUndefined();
   });
 
   it("can only load once", () => {

@@ -1,4 +1,5 @@
-import { cutOriginal, foldVi, type Bi } from "@linglot/core";
+import { foldVi, type Bi } from "@linglot/core";
+import { cutOriginal } from "../../src/words.js";
 import { STAT_NAMES, readWritten, type Cell, type StatKind } from "../../src/domain/stats-table.js";
 import { resolveName } from "../../src/matching.js";
 import { byPersonOf, propose, roundOf, settingsOf, statsTimes, type Ctx, type Round, type StatsArgs } from "./engine.js";

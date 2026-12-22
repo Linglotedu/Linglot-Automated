@@ -22,7 +22,7 @@ export const echoFeature = defineFeature({
       run: () => Promise.resolve({ messageVi: "pong" }),
     }),
   ],
-  intents: [{ action: "echo.ping", feature: "echo", patterns: [/^(bot )?ping$/], args: () => ({}) }],
+  intents: [{ action: "echo.ping", feature: "echo", label: { vi: "Ping", en: "Ping" } }],
 });
 
 export const echoPack: PackDef<unknown> = definePack({ id: "echo-pack", migrations: [], services: () => ({}), features: [echoFeature] });

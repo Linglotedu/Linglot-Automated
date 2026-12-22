@@ -1,4 +1,5 @@
-import { cutOriginal, foldVi } from "@linglot/core";
+import { foldVi } from "@linglot/core";
+import { cutOriginal } from "../../src/words.js";
 
 /*
  * The words people use about make-up lessons, on folded text. The same patterns serve the commands (intents.ts) and the answers a

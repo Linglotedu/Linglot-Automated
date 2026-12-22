@@ -41,10 +41,7 @@ Không cần. Riêng ở chế độ "cần duyệt", bot hỏi trong nhóm đi�
 
 ## Chế độ
 
-- **Nháp (shadow, mặc định):** câu nhắc chỉ thành bản nháp.
-- **Cần duyệt (confirm):** hỏi ban quản lý từng lần.
-- **Tự động (auto):** tự đăng.
-- **Tắt:** không làm gì.
+Bắt đầu ở "nháp": câu nhắc là bản nháp. "Cần duyệt": hỏi ban quản lý từng lần. "Tự động": tự đăng.
 
 ## Có thể sai ở đâu
 
@@ -54,12 +51,10 @@ Không cần. Riêng ở chế độ "cần duyệt", bot hỏi trong nhóm đi�
 
 ## Tắt
 
-Đặt chế độ của "reminders" về "tắt" ở mục Tính năng của Bảng điều khiển.
+Đặt chế độ của "reminders" về "tắt" ở mục Tính năng.
 
 ## Cài đặt
 
 | Cài đặt | Mặc định | Ý nghĩa |
 |---|---|---|
 | `soonBeforeMin` | 30 | Số phút trước giờ học thì nhắc lớp; đặt riêng được cho từng lớp |
-
-Đã bỏ: nhắc hạn nộp bài thứ 7 trong nhóm chính, nhắc tối hôm trước, nhắc trước 60 phút và giới hạn 4 tuần đầu của lớp mới.

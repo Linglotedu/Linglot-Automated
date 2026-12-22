@@ -76,22 +76,6 @@ describe("a teacher's typed corrections", () => {
     expect(parseCorrections("cho An 12")).toMatchObject({ ok: false });
     expect(parseCorrections(`Minh câu 3 đúng ${"x".repeat(10_000)}`)).toMatchObject({ ok: false });
   });
-
-  it("matches the commands, and every pattern answers a 10,000-character line quickly", () => {
-    const match = (text: string): string | undefined => gradingIntents.find((i) => i.patterns.some((p) => new RegExp(p.source, `${p.flags}d`).test(text)))?.action;
-    const said: [string, string | undefined][] = [
-      ["minh cau 3 dung, cau 5 sai; an 8,5", "grading.correct"], ["cho an 8,5", "grading.correct"], ["bai 3 co giao nhe", "grading.correct"], ["minh bai 3 khong giao", "grading.correct"],
-      ["nhan xet cua minh: chu dep hon roi, co len", "grading.comment"], ["cho chi xem bai cua ha", "grading.show"], ["cham lai bai cua ha", "grading.regrade"],
-      ["bai minh de chi cham tay", "grading.hold"], ["b2.2 cham xong chua?", "grading.status"], ["tuan nay cham bai den dau roi?", "grading.status"],
-      ["cham bai co chinh xac khong?", "grading.accuracy"], ["grading accuracy", "grading.accuracy"], ["hom nay cac em lam bai tot lam", undefined], ["ok het", undefined],
-    ];
-    for (const [text, action] of said) expect([text, match(text)]).toEqual([text, action]);
-    for (const long of [`minh cau 3 dung ${"a ".repeat(5_000)}`, `bai 3 co giao${" nhe".repeat(2_500)}x`]) {
-      const t0 = Date.now();
-      for (const i of gradingIntents) for (const p of i.patterns) p.test(long);
-      expect(Date.now() - t0).toBeLessThan(50);
-    }
-  });
 });
 
 describe("a student's answer about unclear writing", () => {

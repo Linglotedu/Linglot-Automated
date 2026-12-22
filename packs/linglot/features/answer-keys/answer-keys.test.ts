@@ -122,7 +122,6 @@ describe("answer-keys: parsing", () => {
     for (const line of lines) {
       const t0 = performance.now();
       bookName(line);
-      for (const intent of answerKeysIntents) for (const p of intent.patterns) new RegExp(p.source, `${p.flags}d`).exec(line);
       expect(performance.now() - t0).toBeLessThan(50);
     }
     expect(bookName("B2 nhé ạ.")).toBe("B2");
@@ -135,7 +134,7 @@ describe("answer-keys: parsing", () => {
     expect(yes.filter((x) => !NO_KEY.test(foldVi(x)))).toEqual([]);
     expect(not.filter((x) => NO_KEY.test(foldVi(x)))).toEqual([]);
     const t0 = performance.now();
-    for (const s of ["khong co key ".repeat(900), `em ${"cu tu ".repeat(26)}x`, `khong co dap an${" em".repeat(45)} x`]) for (const i of answerKeysIntents) for (const p of i.patterns) new RegExp(p.source, `${p.flags}d`).exec(s);
+    for (const s of ["khong co key ".repeat(900), `em ${"cu tu ".repeat(26)}x`, `khong co dap an${" em".repeat(45)} x`]) NO_KEY.test(s);
     expect(performance.now() - t0).toBeLessThan(200);
   });
 

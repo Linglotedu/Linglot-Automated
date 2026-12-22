@@ -1,4 +1,4 @@
-import { foldVi } from "@linglot/core";
+import { foldVi, normalizeVi } from "@linglot/core";
 
 /** Telling whether two texts say the same thing, by the words that carry their meaning. */
 
@@ -19,3 +19,24 @@ export function likeness(a: string, b: string): number {
 }
 /** From here two wishes are one entry. */
 export const SAME = 0.65;
+
+/** Folds one code point the way foldVi does (the whole string is folded the same way, code point by code point). */
+const foldChar = (c: string): string => c.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d");
+
+/**
+ * The part of the original text that a regex group matched on its folded form (`m` from a pattern with the `d` flag), so a name
+ * keeps its diacritics. NFC, trimmed.
+ */
+export function cutOriginal(m: RegExpMatchArray, original: string, group = 1): string {
+  const span = (m as RegExpMatchArray & { indices?: ([number, number] | undefined)[] }).indices?.[group];
+  if (!span) return "";
+  const text = normalizeVi(original);
+  const offsets: number[] = [];
+  let pos = 0;
+  for (const ch of text) {
+    for (let k = 0; k < foldChar(ch).length; k++) offsets.push(pos);
+    pos += ch.length;
+  }
+  offsets.push(text.length);
+  return text.slice(offsets[span[0]] ?? text.length, offsets[span[1]] ?? text.length).trim();
+}

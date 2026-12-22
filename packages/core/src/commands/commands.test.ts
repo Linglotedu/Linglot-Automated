@@ -12,7 +12,6 @@ import type { CoreEvents } from "../events/types.js";
 import { defineAction } from "./action.js";
 import { AuditLog } from "./audit.js";
 import { CommandBus, type AskPort } from "./bus.js";
-import { chainResolvers, cutOriginal, RuleIntentResolver, type IntentResolver } from "./intent.js";
 import { ModeRegistry } from "./modes.js";
 import type { ApproverSpec, Requester } from "./types.js";
 
@@ -456,50 +455,5 @@ describe("ModeRegistry", () => {
 
   it("refuses an unknown feature", () => {
     expect(() => modes.set("ghost", "shadow", { kind: "admin-page" }, "r")).toThrow();
-  });
-});
-
-describe("intents", () => {
-  const allowed = [{ id: "a/status", feature: "a" }, { id: "a/broadcast", feature: "a" }];
-  const input = (text: string) => ({ text, requester: { kind: "scheduler" } as Requester, threadKind: "dm" as const, allowed });
-  const rules = new RuleIntentResolver([
-    { action: "a/status", feature: "a", patterns: [/^trang thai$/], args: () => ({}) },
-    {
-      action: "a/broadcast", feature: "a",
-      patterns: [/^gui cac nhom thu nghiem:\s*(.+)$/],
-      args: (m, original) => ({ body: cutOriginal(m, original, 1) }),
-    },
-  ]);
-
-  it("matches 'trang thai' from NFD 'Trạng thái'", async () => {
-    const i = await rules.resolve(input("Trạng thái".normalize("NFD")));
-    expect(i).toMatchObject({ action: "a/status", source: "rule", confidence: 1 });
-  });
-
-  it("cuts argument values from the original text with their diacritics", async () => {
-    const i = await rules.resolve(input("gửi các nhóm thử nghiệm: Mai nghỉ học"));
-    expect(i).toMatchObject({ action: "a/broadcast", args: { body: "Mai nghỉ học" } });
-    const d = await rules.resolve(input("Gửi các nhóm thử nghiệm:   Đi học đúng giờ  ".normalize("NFD")));
-    expect(d?.args).toEqual({ body: "Đi học đúng giờ" });
-  });
-
-  it("accepts patterns with g or y flags without carrying state between calls", async () => {
-    const r = new RuleIntentResolver([{ action: "a/status", feature: "a", patterns: [/trang thai/gy], args: () => ({}) }]);
-    expect((await r.resolve(input("trang thai")))?.action).toBe("a/status");
-    expect((await r.resolve(input("trang thai")))?.action).toBe("a/status");
-  });
-
-  it("ignores actions that are not allowed and returns null for no match", async () => {
-    expect(await rules.resolve({ ...input("trang thai"), allowed: [] })).toBeNull();
-    expect(await rules.resolve(input("xin chao"))).toBeNull();
-  });
-
-  it("chains resolvers: first non-null with confidence of at least 0.7", async () => {
-    const low: IntentResolver = { resolve: () => Promise.resolve({ action: "low", args: {}, confidence: 0.5, source: "ai" }) };
-    const nul: IntentResolver = { resolve: () => Promise.resolve(null) };
-    const high: IntentResolver = { resolve: () => Promise.resolve({ action: "high", args: {}, confidence: 0.7, source: "ai" }) };
-    expect((await chainResolvers(nul, low, high).resolve(input("x")))?.action).toBe("high");
-    expect(await chainResolvers(nul, low).resolve(input("x"))).toBeNull();
-    expect((await chainResolvers(rules, high).resolve(input("trang thai")))?.action).toBe("a/status");
   });
 });

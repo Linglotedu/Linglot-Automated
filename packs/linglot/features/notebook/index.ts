@@ -19,26 +19,15 @@ const intents: RuleIntent[] = [
   {
     action: "notebook.list",
     feature: FEATURE_ID,
-    patterns: [
-      /^\s*(?:vinh\s+(?:oi\s+)?)?(?:em\s+)?dang\s+(?:vuong|ket)\s+(?:nhung\s+)?(?:gi|cho nao|viec gi)(?:\s+(?:vay|the|a|nhi|khong))*[\s?.!]*$/,
-      /^\s*(?:vinh\s+(?:oi\s+)?)?co\s+ai\s+gop\s+y\s+gi\s+(?:cho\s+em\s+)?(?:khong|ko)[\s?.!]*$/,
-      /^\s*what\s+are\s+you\s+stuck\s+on[\s?.!]*$/,
-    ],
-    args: () => ({}),
     label: { vi: "Những việc đang vướng", en: "What I am stuck on" },
     example: { vi: "em đang vướng những gì", en: "what are you stuck on" },
-    triggers: ["dang vuong nhung gi", "co ai gop y gi khong", "what are you stuck on"],
-    guess: () => ({}),
     command: () => ({ vi: "em đang vướng những gì", en: "what are you stuck on" }),
   },
   {
     action: "notebook.recall",
     feature: FEATURE_ID,
-    patterns: [/^\s*(?:vinh\s+(?:oi\s+)?)?(?:em\s+)?(?:dang\s+)?nho\s+(?:nhung\s+)?gi\s+ve\s+(?:lop\s+)?(?<cls>(?:[abc][12]\.\d+|ie\d+))(?:\s+(?:vay|the|a|nhi))*[\s?.!]*$/, /^\s*what\s+do\s+you\s+remember\s+about\s+(?:class\s+)?(?<cls>(?:[abc][12]\.\d+|ie\d+))[\s?.!]*$/],
-    args: (m) => ({ about: "class", classId: (m.groups?.cls ?? "").toUpperCase() }),
     label: { vi: "Vinh nhớ gì về một lớp", en: "What I remember about a class" },
     example: { vi: "em nhớ gì về lớp <mã lớp>", en: "what do you remember about <class>" },
-    triggers: ["nho gi ve lop", "what do you remember about"],
     command: (a) => ({ vi: `em nhớ gì về lớp ${typeof a.classId === "string" ? a.classId : ""}`, en: `what do you remember about ${typeof a.classId === "string" ? a.classId : ""}` }),
   },
 ];

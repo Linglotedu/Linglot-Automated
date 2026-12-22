@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { biMessage, defineAction, type ActionResult, type Bi, type RuleIntent } from "@linglot/core";
-import { CLASS_ID_PATTERN, zSaidClass } from "../../src/class-id.js";
+import { zSaidClass } from "../../src/class-id.js";
 import { isPossibleClass } from "../../src/domain/classes.js";
 import { notDone, staffTool } from "../../src/coping.js";
 import { FEATURE_ID, type Ctx } from "./engine.js";
@@ -146,26 +146,12 @@ export const dropRequestAction = staffTool(defineAction({
   },
 }));
 
-const CLASS = CLASS_ID_PATTERN.source.slice(1, -1);
-const CLASSES = String.raw`(?<cls>${CLASS}(?:\s*(?:,|va|and|&)\s*(?:lop\s+)?${CLASS})*)`;
-const NAME = String.raw`(?:(?:vinh|em|linglot)\s*(?:oi|a)?[\s,]+)?`;
-const TAIL = String.raw`(?:\s+(?:di|luon|thoi|nhe|nha|a|em|vinh|truoc|lam|that|now|please))*[\s.!]*$`;
-const classesIn = (m: RegExpMatchArray): string[] => [...(m.groups?.cls ?? "").matchAll(new RegExp(CLASS, "giu"))].map((x) => x[0].toUpperCase().replace(/\s+/gu, ""));
-
 export const startIntents: RuleIntent[] = [
   {
     action: "vinh.start",
     feature: FEATURE_ID,
-    patterns: [
-      new RegExp(String.raw`^\s*${NAME}(?:cho\s+(?:vinh|em)\s+)?bat dau\s+(?:lam\s+)?(?:voi|cho|o)\s+(?:cac\s+)?lop\s+${CLASSES}${TAIL}`, "i"),
-      new RegExp(String.raw`^\s*${NAME}(?:cho\s+(?:vinh|em)\s+)?bat dau${TAIL}`, "i"),
-      new RegExp(String.raw`^\s*${NAME}start\s+(?:with|for)\s+(?:class(?:es)?\s+)?${CLASSES}(?:\s+first)?[\s.!]*$`, "i"),
-      new RegExp(String.raw`^\s*${NAME}start(?:\s+(?:now|working|please))*[\s.!]*$`, "i"),
-    ],
-    args: (m) => ({ ...(m.groups?.cls !== undefined ? { classes: classesIn(m) } : {}), nonce: randomUUID() }),
     label: { vi: "Vinh bắt đầu làm thật", en: "Start Vinh" },
     example: { vi: "Vinh bắt đầu đi", en: "Vinh start" },
-    triggers: ["vinh bat dau di", "bat dau di", "vinh start"],
     command: (a) => {
       const list = Array.isArray(a.classes) ? (a.classes as string[]) : [];
       return list.length > 0 ? { vi: `Vinh bắt đầu với lớp ${list.join(", ")}`, en: `Vinh start with ${list.join(", ")}` } : { vi: "Vinh bắt đầu đi", en: "Vinh start" };
@@ -174,19 +160,13 @@ export const startIntents: RuleIntent[] = [
   {
     action: "vinh.pause",
     feature: FEATURE_ID,
-    patterns: [new RegExp(String.raw`^\s*${NAME}(?:tam nghi|tam dung lam viec|quay ve (?:soan )?nhap)${TAIL}`, "i"), new RegExp(String.raw`^\s*${NAME}(?:pause|back to drafts)[\s.!]*$`, "i")],
-    args: () => ({ nonce: randomUUID() }),
     label: { vi: "Vinh tạm nghỉ, chỉ soạn nháp", en: "Pause Vinh, drafts only" },
     example: { vi: "Vinh tạm nghỉ", en: "Vinh pause" },
-    triggers: ["vinh tam nghi", "vinh pause"],
   },
   {
     action: "control.dropRequest",
     feature: FEATURE_ID,
-    patterns: [/^\s*(?:huy|bo|drop|cancel)\s+(?:yeu cau|request)\s+(?<code>#?a\s?\d+)[\s.!]*$/i],
-    args: (m) => ({ code: (m.groups?.code ?? "").toUpperCase().replace(/\s+/gu, ""), nonce: randomUUID() }),
     label: { vi: "Bỏ một yêu cầu đang chờ duyệt", en: "Drop a request waiting for approval" },
     example: { vi: "hủy yêu cầu #A1", en: "cancel request #A1" },
-    triggers: ["huy yeu cau", "cancel request"],
   },
 ];

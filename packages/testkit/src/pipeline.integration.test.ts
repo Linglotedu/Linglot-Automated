@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
   Archive, Asks, CommandBus, coreMigrations, defineAction, Directory, Dispatcher, EventBus, Limiter, migrate, ModeRegistry, openDatabase, Outbox,
-  Pipeline, registerOutboxSettings, registerPipelineSettings, RuleIntentResolver, Scheduler, SettingsRegistry, vnDate,
-  type CoreEvents, type Db, type IncomingEvent,
+  foldVi, Pipeline, registerOutboxSettings, registerPipelineSettings, Scheduler, SettingsRegistry, vnDate,
+  type CoreEvents, type Db, type IncomingEvent, type TurnInput, type TurnOutcome,
 } from "@linglot/core";
 import { FakeChannel } from "./fake-channel.js";
 import { FakeClock } from "./fake-clock.js";
@@ -33,6 +33,7 @@ let ran: string[];
 let resolverCalls: string[];
 let failArchive: boolean;
 let failResolver: boolean;
+let aiOn: boolean;
 let alertKeys: string[];
 
 function build(): void {
@@ -70,15 +71,17 @@ function build(): void {
       run: () => Promise.resolve({}),
     }),
   );
-  const rules = new RuleIntentResolver([
-    { action: "x/status", feature: "x", patterns: [/^trang thai$/], args: () => ({}) },
-    { action: "x/ok", feature: "x", patterns: [/^ok$/], args: () => ({}) },
-  ]);
-  const resolver = {
-    resolve: (input: Parameters<RuleIntentResolver["resolve"]>[0] & { requester: never; threadKind: never }) => {
-      resolverCalls.push(input.text);
-      if (failResolver) return Promise.reject(new Error("resolver broke"));
-      return rules.resolve(input);
+  // The model, as far as these tests need it: it picks the action from what was said and runs it, or stays silent.
+  const conversation = {
+    enabled: () => aiOn,
+    turn: async (i: TurnInput): Promise<TurnOutcome> => {
+      resolverCalls.push(i.text);
+      if (failResolver) throw new Error("the AI broke");
+      const said = foldVi(i.text).replace(/^(?:@?linglot[\s,ơoi]*)+/u, "").trim();
+      const action = /trang thai/u.test(said) ? "x/status" : /^ok$/u.test(said) ? "x/ok" : undefined;
+      if (action === undefined) return { kind: "silent" };
+      const o = await i.run(action, {});
+      return { kind: "reply", text: o.messageVi ?? "", tools: [action] };
     },
   };
   const flaky = {
@@ -88,7 +91,7 @@ function build(): void {
     },
   };
   pipeline = new Pipeline({
-    archive: flaky, probe: rules, directory, events, asks, commands: bus, resolver, outbox, settings, pinned, clock, log: noop,
+    archive: flaky, directory, events, asks, commands: bus, conversation, outbox, settings, pinned, clock, log: noop,
     meId: () => channel.status().account?.id,
   });
   void channel.start((e) => void pipeline.handle(e));
@@ -119,6 +122,7 @@ beforeEach(() => {
   resolverCalls = [];
   failArchive = false;
   failResolver = false;
+  aiOn = true;
   alertKeys = [];
   build();
   directory.grantRole("bql1", "bql");
@@ -175,7 +179,8 @@ describe("pipeline", () => {
     expect(row("m3")?.text).toBeNull();
   });
 
-  it("without the conversation says so once, only when called and no intent matched", async () => {
+  it("without the conversation says so once, only when called", async () => {
+    aiOn = false;
     say({ msgId: "m1", text: "linglot ơi bạn làm được gì" });
     say({ msgId: "m2", text: "bottle of water" });
     await settle();
@@ -268,17 +273,6 @@ describe("pipeline", () => {
     await settle(1);
     expect([row("d1")?.text, row("d2")?.text, row("d3")?.text]).toEqual([null, null, null]);
     expect(row("d4")?.text).toBe("đã phân loại");
-  });
-
-  it("checks unaddressed control-room chat only with the rules-only probe, never the main resolver", async () => {
-    say({ msgId: "m1", text: "Mai ai trực lớp A1 nhỉ?" });
-    say({ msgId: "m2", text: "trạng thái" });
-    await settle();
-    expect(resolverCalls).toEqual([]);
-    expect(ran).toEqual(["status"]);
-    say({ msgId: "m3", text: "linglot trạng thái" });
-    await settle(60_000);
-    expect(resolverCalls).toEqual(["trạng thái"]);
   });
 
   it("raises an alert and carries on when archiving fails", async () => {

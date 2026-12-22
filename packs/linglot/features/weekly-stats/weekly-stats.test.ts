@@ -392,23 +392,6 @@ describe("weekly-stats: pieces", () => {
     expect(looksLikeStats("đã gửi thống kê rồi", 1, roster)).toBe(false);
   });
 
-  it("the typed commands", () => {
-    const read = (text: string): unknown => {
-      for (const i of weeklyStatsIntents) {
-        for (const p of i.patterns) {
-          const m = new RegExp(p.source, `${p.flags.replace("d", "")}d`).exec(foldVi(text));
-          if (m) return { action: i.action, ...(i.args(m, text) as Record<string, unknown>), nonce: "n" };
-        }
-      }
-      return undefined;
-    };
-    expect(read("sửa TAK12 của An lớp B2.2 thành Tốt")).toEqual({ action: "stats.correct", classId: "B2.2", kind: "k12", student: "An", value: "Tốt", nonce: "n" });
-    expect(read("change Minh's workbook in B2.2 to 9.5")).toEqual({ action: "stats.correct", classId: "B2.2", kind: "workbook", student: "Minh", value: "9.5", nonce: "n" });
-    expect(read("cô đã đăng thống kê lớp B2.2 rồi nhé")).toEqual({ action: "stats.seen", classId: "B2.2", nonce: "n" });
-    expect(read("thống kê B2.2 đăng rồi ạ")).toEqual({ action: "stats.seen", classId: "B2.2", nonce: "n" });
-    expect(read("thống kê B2.2 đăng chưa")).toEqual({ action: "stats.status", classId: "B2.2", nonce: "n" });
-  });
-
   it("migrations are additive and use the feature's own tables", () => {
     for (const m of weeklyStatsMigrations) {
       expect(lintAdditive(m.sql)).toEqual([]);

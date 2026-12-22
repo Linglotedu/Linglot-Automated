@@ -349,20 +349,6 @@ describe("classes-timetable: the teacher by name", () => {
 });
 
 describe("classes-timetable: free-form requests", () => {
-  it("keeps the catch-all for timetable words only, as the last rule of the pack", () => {
-    const pack = createLinglotPack();
-    expect(pack.features.at(-1)?.id).toBe(FEATURE);
-    expect(timetableIntents.at(-1)?.action).toBe("class.freeform");
-    const freeform = (text: string): boolean => (timetableIntents.at(-1)?.patterns ?? []).some((p) => p.test(foldVi(text)));
-    expect(freeform("B2.2 từ tháng 1 học tối thứ 4 8h")).toBe(true);
-    expect(freeform("B2.2 lịch mới từ 4/1")).toBe(true);
-    expect(freeform("B2.2 bài tập tuần này")).toBe(false);
-    expect(freeform("B2.2 kế hoạch tuần")).toBe(false);
-    expect(freeform("B2.2 học phí tháng này")).toBe(false);
-    expect(freeform("B2.2 học viên mới")).toBe(false);
-    expect(freeform("B2.2 gửi thư cho phụ huynh")).toBe(false);
-    expect(freeform("B2.2 môn nói")).toBe(false);
-  });
 
 });
 

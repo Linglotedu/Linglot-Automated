@@ -1,24 +1,18 @@
 # What the build needs from Tri and cô Hà
 
-One list, kept current. Every task of cô Hà's operating requirements is built; nothing here blocks the code, and each item has a
-default until the real answer arrives. What stands between the build and a live pilot class is the
-[going-live page](../huong-dan/bat-dau-chay-that.md) (roles, the Google key and sharing, who teaches, "Vinh bắt đầu đi") plus the items below. cô Hà's
-operating requirements (15/12/2026) answered most of the earlier questions, and those are gone from here (numbers are
-never reused; the private plan says what was decided). What only cô Hà can answer is
-also kept in Tri's private question file, in Vietnamese.
-
-The repository is public: answers with real names, links or ids go on the dashboard or the PC, never into this file.
+Open items only; each has a default until the real answer arrives, and nothing here blocks the code. Going live also needs
+the steps in [the going-live guide](huong-dan/bat-dau-chay-that.md). The repository is public: answers with real names,
+links or ids go on the dashboard or the PC, never into this file.
 
 ## Data and access
 
 | # | What | Needed for | Until then |
 |---|---|---|---|
 | D-1, D-2 | The link of the pilot class's THEO DÕI HỌC TẬP file, and the Google service account's key on the dashboard; the Status page shows whether it works and the address to share files with | Plan, chasing, statistics (T2, T7) | Timetable typed by command; no chasing from the plan |
-| D-11 | Done: four real class files were read (viewing only); their structure is in Tri's private notes, outside the repository | T2, T7 | – |
 | D-18, D-4 | The account "Linglot" in the pilot class's teacher group, main group and every private group; Vinh recognises them by name | Every teacher and family message; late students | Vinh writes to the main teacher alone, and only in the groups it is in |
 | D-21 | Test mode off in `machine.yaml`; which classes hear from him is said in the start command | Anything reaching the class | Only the test group receives messages |
 | D-22 | cô Hà shares each class file as editor with the address on the Status page | D-1, D-2 | The file is not read |
-| D-23 | cô Hiền's and cô Hà's Zalo ids in `results-import.coordinatorId` and `ownerId` (read-only on the page) | Tags on the K12 and web reminders | The reminders go to the operations group untagged |
+| D-23 | The coordinator's and the owner's Zalo ids in `results-import.coordinatorId` and `ownerId` (read-only on the page) | Tags on the K12 and web reminders | The reminders go to the operations group untagged |
 | D-5, D-16 | About 30 Workbook papers teachers have marked: the clean photos and the teacher's verdict per item (format in `docs/features/grading.md`) | Knowing how well he marks (T6) | Nothing waits for it: marked pages go to the teachers, who check them |
 | D-15, D-17 | The book of each class, and cô Hà's whole-book key files | Marking (T6) | Vinh asks for the key page by page |
 | D-14 | Screenshots of the K12 result list and the LINGLOT web marks page, one class each, names hidden; does each show the hand-in time? | T8, and the TAK12 scale | Marks typed by the teacher, or students' own screenshots |
@@ -35,7 +29,7 @@ The repository is public: answers with real names, links or ids go on the dashbo
 | Q-28 | In the comment on a marked page, "thầy" (Vinh) or "cô" (the teacher who sends it)? | "Thầy" |
 | Q-29 | Homework still missing: remind every evening, or only once after 24 hours? | Every evening, Monday to Friday, until it is in |
 | Q-30 | TAK12 not of 20 questions, or several exercises in a week? | The same shares (90, 75, 50, 35 %) over all questions of the exercises done, plus "thiếu N bài" |
-| Q-32 | May cô Hiền send screenshots or an export of K12 and the web, instead of Vinh reading her screen? | Yes |
+| Q-32 | May the coordinator send screenshots or an export of K12 and the web, instead of Vinh reading her screen? | Yes |
 | Q-33 | Vinh no longer calls the Tuesday meeting, picks the student a teacher marks by hand, or lists lapses every Monday: none is in the document. Right? | Right; lapse facts are kept for pay |
 | Q-17 | Marking: is a spelling mistake wrong? Do capital letters and full stops count? | Spelling counts, the other two do not |
 | Q-10, Q-7 | 1-1 classes, and Toán, Văn, Lý, Hóa: later? | English group classes only |
@@ -53,5 +47,5 @@ reads all four layouts in use, and a class that switches needs no change in the 
 |---|---|---|
 | T-6, F-9 | AI budget: US$30 a month, US$20 of it for marking. More photos are now read (keys, tables, notebooks) | Unchanged; alert at 80 % |
 | T-2 | cô Hà in the GitHub organisation with Write access | Not added |
-| T-9, T-8 | Settings, "People and roles": cô Hà management and owner, cô Hiền management (going-live step 1) | Nobody is the owner; cô Hiền cannot approve |
+| T-9, T-8 | Settings, "People and roles": cô Hà management and owner, the coordinator management (going-live step 1) | Nobody is the owner; the coordinator cannot approve |
 | T-10 | When to say "Vinh bắt đầu đi", and for which classes first | Drafts only; `monthly-report` stays in drafts after the start |

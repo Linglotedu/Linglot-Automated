@@ -3,7 +3,7 @@ import type { Clock } from "../time/clock.js";
 import type { Archive } from "../archive/archive.js";
 import type { IncomingEvent, OutgoingMessage } from "../channel/channel.js";
 import type { CommandBus } from "../commands/bus.js";
-import type { FuzzyThresholds, IntentInfo, IntentResolver, IntentSuggestion } from "../commands/intent.js";
+import type { IntentInfo } from "../commands/intent.js";
 import type { ActionInfo, ActionResult, ActionSummary, Mode } from "../commands/types.js";
 import { isFamilyPlace, isFamilyRank, ownClassOf, placeVerdict, rankOf, type PlaceFacts, type Rank, type Reach } from "../commands/access.js";
 import { FAMILY_SHEET, OUTSIDER_SHEET } from "../conversation/capabilities.js";
@@ -50,9 +50,6 @@ type PipelineDeps = {
     openFor?(threadId: string, senderId: string): boolean;
   };
   commands: Pick<CommandBus, "run" | "summaries">;
-  resolver: IntentResolver;
-  /** Rules-only resolver for messages nobody addressed in the control and test groups. It must never call an AI. */
-  probe: IntentResolver;
   /**
    * `cancelWaiting` (optional) withdraws a queued answer to a family when staff, or the person on the account, wrote in
    * the thread first; `mayBeOwnSend` (optional) tells the echo of an outbox send from a message typed by hand.
@@ -72,11 +69,9 @@ type PipelineDeps = {
   /** The bot's own Zalo id (the channel's account). */
   meId: () => string | undefined;
   pinned: () => Pinned;
-  /** The commands a text may have meant (the rule resolver's `suggest`). Without it there are no suggestions. */
-  suggest?: (input: { text: string; allowed: ActionSummary[] }) => IntentSuggestion[];
   /** The conversation (conversation/turn.ts): every message for the account that is no exact command. Without it only the rules apply. */
   conversation?: Pick<Conversation, "turn" | "enabled">;
-  /** What the conversation reads about an action: the bus's `info` and the rule resolver's `info`. */
+  /** What the conversation reads about an action: the bus's `info` and its name. */
   describe?: { action(id: string): ActionInfo | undefined; intent(id: string): IntentInfo | undefined };
   /** The truthful sheet of what works now (conversation/capabilities.ts); its live state only for someone with a role. */
   capabilities?: (o: { state: boolean }) => string;
@@ -101,8 +96,8 @@ type PipelineDeps = {
    * now or not at all, never queued for later. Without it: yes.
    */
   speakable?: (threadId: string, threadKind: "user" | "group") => boolean;
-  /** The similarity thresholds and how long a "Did you mean…?" waits (setting scope `commands`). */
-  fuzzy?: () => FuzzyThresholds & { minutes: number };
+  /** How long a question of his waits for its yes (setting scope `commands`). */
+  waitMinutes?: () => number;
   /** The core's templates folder (the bundle's `assets/templates`); default: this package's folder. */
   templatesDir?: string;
   clock: Pick<Clock, "now" | "setTimer">;
@@ -171,7 +166,7 @@ const ASKS = /\?|\b(?:sao|the nao|giup|cach nao|nhu nao|hoi|help|how)\b/u;
 /** An advert: a stranger's message with a link and no question is left alone. */
 const LINK = /(https?:\/\/|www\.)/iu;
 
-const FUZZY_FALLBACK = { confident: 0.8, suggest: 0.6, minutes: 10 };
+const WAIT_MINUTES = 10;
 
 /**
  * A command waiting for its yes, by thread and sender. `interrupted`: someone else wrote in the thread since, so a bare
@@ -482,24 +477,11 @@ export class Pipeline {
         return;
       }
 
-      // Among colleagues he reads every message himself, whole. A typed rule never answers for him: it is a hint (and makes
-      // an untagged command in the control or test group his business), and it steps in only when the AI gives no answer.
-      // Families and strangers keep the narrow path: exact family tools, then the conversation.
+      // He reads every message himself, whole: what people mean is his to judge, never a typed pattern's.
       const colleague = !isFamilyPlace(cls) && stranger !== "outsider" && this.d.conversation?.enabled() === true;
-      if (text !== "") {
-        // Typo-tolerant guessing ("did you mean") only without the conversation, for a message that surely is for the account.
-        const sure = !colleague && level === "addressed" && (mode === "direct" || accountLead);
-        const rule = await (sure ? this.d.resolver : this.d.probe).resolve({ text, requester, threadKind: cls, allowed });
-        if (rule && colleague && this.d.describe?.action(rule.action)?.direct !== true) asked.rule = { action: rule.action, args: rule.args };
-        else if (rule) {
-          if (await this.etiquette(asked, rule.action, rule.args)) return;
-          // A rule that caught the sentence and then has nothing to say about it has not answered: he does.
-          if ((await this.runCommand(asked, rule.action, rule.args, `message ${e.msgId}`)) || mode === undefined) return;
-        }
-      }
       // The control group is where the management works with him: whatever a colleague with a role writes there he reads, called
       // or not, and he stays silent when it is not for him. Elsewhere he waits to be called.
-      const works = colleague && cls === "control" && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names) && (e.text ?? "").trim().split(/\s+/u).length >= 3;
+      const works = colleague && cls === "control" && senderIsStaff && e.attachments.every((a) => a.kind === "link") && hasContent(e.text ?? "", me.names);
       const toHim = e.threadKind === "user" || e.mentions.includes(meId) || e.quote?.senderId === meId || named;
       const open = isFamilyPlace(cls) ? undefined : offered !== undefined && offered.until > now && !this.pending.has(key) ? offered : (toHim ? this.offeredHere(e, cls, allowed) : undefined) ?? this.approvalHere(e, toHim);
       const said = mode ?? (asked.rule !== undefined || works || open?.approval !== undefined ? "followup" : undefined);
@@ -603,11 +585,6 @@ export class Pipeline {
       // Replaced while the model was writing: the newer turn has this message in its history and answers both. A notice
       // that was already recorded for a family is still confirmed.
       if (!mine() && !recorded) return;
-      if (out.kind === "failed" && !familyPlace && o.stranger !== "outsider") {
-        // No AI: the typed rules serve, typos included when the message surely was for him.
-        const rule = o.rule ?? (o.called === true && o.text !== "" ? await this.d.resolver.resolve({ text: o.text, requester: o.requester, threadKind: cls, allowed: o.allowed }) : null);
-        if (rule && ((await this.etiquette(o, rule.action, rule.args)) || (await this.runCommand(o, rule.action, rule.args, `message ${e.msgId}, no AI`)))) return;
-      }
       if (familyPlace && this.humanActive(e.threadId)) return;
       if (out.kind === "agreed") {
         const f = o.offered;
@@ -657,7 +634,7 @@ export class Pipeline {
         // In front of a family or a stranger nothing is ever read back.
         if (isFamily || o.stranger === "outsider") return;
         if (privately && o.voiced) this.speak(o, this.core("access-private", {}));
-        this.pending.set(`${to.id}\u0000${e.senderId}`, { ...(out.text !== undefined ? { asked: out.text } : {}), action: out.tool.info.id, args: out.args, until: this.d.clock.now().getTime() + this.fuzzy().minutes * 60_000 });
+        this.pending.set(`${to.id}\u0000${e.senderId}`, { ...(out.text !== undefined ? { asked: out.text } : {}), action: out.tool.info.id, args: out.args, until: this.d.clock.now().getTime() + (this.d.waitMinutes?.() ?? WAIT_MINUTES) * 60_000 });
         const plain = privately ? this.core("access-private-confirm", { group: o.group?.name ?? e.threadId, command: out.command }) : this.core("suggest-confirm", { command: out.command });
         this.answerTo(o, to, out.text ?? this.oneLanguage(plain, o), "confirm", true);
         return;
@@ -910,9 +887,6 @@ export class Pipeline {
     return undefined;
   }
 
-  private fuzzy(): FuzzyThresholds & { minutes: number } {
-    return this.d.fuzzy?.() ?? FUZZY_FALLBACK;
-  }
 
   /**
    * The access table (commands/access.ts) for a command this person typed here. True when it was handled (said privately,

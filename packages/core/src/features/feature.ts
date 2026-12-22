@@ -6,7 +6,7 @@ import type { Archive } from "../archive/archive.js";
 import type { Channel, ChannelStatus, MessageRef, OutgoingMessage } from "../channel/channel.js";
 import type { AnyActionDef } from "../commands/action.js";
 import type { AskPort, CommandBus } from "../commands/bus.js";
-import type { RuleIntent, RuleIntentResolver } from "../commands/intent.js";
+import type { ActionNames, RuleIntent } from "../commands/intent.js";
 import type { ModeRegistry } from "../commands/modes.js";
 import type { Mode, Requester } from "../commands/types.js";
 import type { Bi } from "../i18n/lang.js";
@@ -69,7 +69,7 @@ export type Platform = {
   drafts: Drafts;
   commands: CommandBus;
   modes: ModeRegistry;
-  intents: RuleIntentResolver;
+  intents: ActionNames;
   ai: AiClient;
   ask: AskPort;
   schedule: SchedulePort;
