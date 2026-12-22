@@ -21,7 +21,8 @@ Vinh chấm bài Workbook học sinh gửi, theo đáp án thầy cô đã đưa
 (`childAnswerHours`) chưa trả lời thì bài vẫn đi, câu đó để dấu **?** và không tính điểm. Em trả lời muộn (sau khi bài đã vào nhóm giáo
 viên) thì Vinh báo thầy cô kèm lời của em để thầy cô quyết.
 
-**Chuyển cho em.** Thấy thầy cô gửi một ảnh vào nhóm riêng của em sau khi bài đã chấm thì coi là đã chuyển. Sau 2 giờ
+**Chuyển cho em.** Thầy cô gửi ảnh vào nhóm riêng của em sau khi bài đã chấm thì AI nhìn xem ảnh là bài nào: bài đó coi
+là đã chuyển, bài khác vẫn chờ, ảnh không liên quan thì không tính. Sau 2 giờ
 (`returnReminderAfterMin`) chưa thấy, Vinh nhắc một tin cho cả lớp, mỗi em nêu một lần (không nhắc 22:30–7:00); sau đó
 [teacher-watch](teacher-watch.md) theo dõi tiếp.
 
@@ -63,7 +64,7 @@ Trong nhóm giáo viên: trả lời vào ảnh bài hoặc gọi Vinh. Lời th
 | Gửi bài vừa chấm về nhà (`grading.sendMarked`) | "gửi vào nhóm phụ huynh bạn Minh nhé" / "send it to Minh's parents' group" | BQL, GV, TA |
 | Xem bài, chấm đến đâu (`grading.show`, `grading.status`) | "cho chị xem bài của Hà", "B2.2 chấm xong chưa?" / "grading status B2.2" | như trên, chuyên môn |
 | Độ chính xác (`grading.accuracy`) | "chấm bài có chính xác không?" / "grading accuracy" | BQL, chuyên môn |
-| Gia đình hỏi bài của con (`grading.mine`) | "Bài workbook tuần này em được mấy điểm?" | nhóm riêng |
+| Gia đình hỏi bài của con (`grading.mine`) | "Bài workbook tuần này em được mấy điểm?" | nhóm riêng; nói từng bài gần đây đang ở đâu, chỉ bài thầy cô đã gửi về mới có điểm |
 
 ## Tin nhắn mẫu
 
@@ -109,7 +110,7 @@ Nên bật cùng answer-keys, submissions và teacher-watch.
 - **AI lỗi, không gửi được ảnh**: thử lại sau 2, 4, 8… phút, 8 lần thì thôi và báo ban quản lý.
 - **Lớp chưa có nhóm giáo viên**: gửi riêng giáo viên chính; không có ai thì báo nhóm điều hành.
 - **Trang không nhận ra, tên trùng**: hỏi lại, không cho điểm bừa.
-- **Thầy cô gửi ảnh khác vào nhóm riêng**: Vinh cũng coi là đã chuyển.
+- **AI lỗi lúc thầy cô gửi ảnh vào nhóm riêng**: ảnh nào cũng coi là đã chuyển mọi bài đang chờ của em.
 - Tệp trên 15 MB, loại lạ, PDF quá 10 trang: nói với em phần nào chưa đọc.
 
 ## Tắt

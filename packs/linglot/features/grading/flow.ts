@@ -1,18 +1,21 @@
+import { existsSync } from "node:fs";
+import { z } from "zod";
 import { type Bi, type IncomingEvent } from "@linglot/core";
 import { givenName, msgOf } from "../../src/common.js";
 import { vnDay } from "../../src/domain/calendar.js";
 import type { Graded, Grading } from "../../src/domain/gradings.js";
 import { formatScore } from "../../src/domain/scoring.js";
+import { isPage, pagesOf } from "../../src/media/pages.js";
 import { addressOf, teachersQuiet, tellTeachers, type ToldTeachers } from "../../src/teachers.js";
 import { backoff, blankExercises, drawGrading, FEATURE_ID, isPhotoOrFile, isStaff, labelKey, MAX_ATTEMPTS, modeOf, noteFailure, settingsOf, unreadPages, type Ctx } from "./engine.js";
 import { answersLine, lacksLine, solvedKeysOf, untoldKeys } from "./solve.js";
 import { closeExpired, closeQuestion, waitsUntil } from "./questions.js";
-import { itemsLine, kindName, nameOf, recordScore, workOf } from "./work.js";
+import { assignmentOf, itemsLine, kindName, nameOf, recordScore, workOf } from "./work.js";
 
 /**
  * From a marked page to the student (BS-1 §8). 30 minutes after the last photo, answer of the student or answer key, the marked
  * pages go to the class's teacher group with one line, without approval, and the mark is recorded. A teacher passes them on to
- * the student's private group; Vinh never does. A picture from staff there counts as passed on, and only then may the family
+ * the student's private group; Vinh never does. A picture of it from staff there counts as passed on, and only then may the family
  * hear the mark. After 2 hours without one, the teachers are reminded once, with the names; `teacher-watch` follows that up.
  */
 
@@ -213,7 +216,7 @@ export function noteCaption(ctx: Ctx, e: IncomingEvent): void {
 /** A photo for homework the teachers have the marking of: told once per piece of work, with what was written under it. */
 export function tellLatePhoto(ctx: Ctx, g: Grading, submissionId: string): void {
   const said = ctx.db.prepare("SELECT msg_id FROM f_submissions_media WHERE submission_id = ? ORDER BY at").all(submissionId) as { msg_id: string }[];
-  tellLate(ctx, g, `${FEATURE_ID}:late-photo:${g.classId}:${g.submissionId}`, { words: said.flatMap((m) => captions.get(m.msg_id) ?? []).join(" ") });
+  tellLate(ctx, g, `${FEATURE_ID}:late-photo:${g.classId}:${g.submissionId}`, { words: said.flatMap((m) => captions.get(m.msg_id.replace(/#\d+$/u, "")) ?? []).join(" ") });
 }
 
 // --- passed on, or not yet -----------------------------------------------------------------------------------------------------
@@ -226,19 +229,54 @@ function closeReturn(ctx: Ctx, g: Pick<Grading, "id">): void {
   ctx.db.prepare("DELETE FROM f_grading_reminded WHERE grading_id = ?").run(g.id);
 }
 
+const RETURNED_PROMPT = "returned-work";
+/** Pictures of what a teacher sent, and of each waiting piece, that are compared. */
+const SENT_PAGES = 4;
+const WORK_PAGES = 3;
+
 /**
- * A picture from staff in a student's private group: the marked work sent to the teachers before it is passed on. A forwarded
- * picture arrives as a new one, so any picture counts.
+ * A picture from staff in a student's private group may be the marked work passed on, or something else: which waiting pieces it
+ * shows is for the vision tier to see. A forwarded picture arrives as a new one, so when nobody can look any picture counts.
  */
-export function onStaffPicture(ctx: Ctx, e: IncomingEvent): void {
+export async function onStaffPicture(ctx: Ctx, e: IncomingEvent): Promise<void> {
   if (modeOf(ctx) === "off" || e.fromSelf === true || !e.attachments.some(isPhotoOrFile)) return;
   const child = ctx.pack.families.childOf(e.threadId);
   if (!child || !FAMILY_KINDS.has(ctx.directory.group(e.threadId)?.kind ?? "") || !isStaff(ctx, e.senderId, child.classId)) return;
-  for (const g of ctx.pack.gradings.waiting(child.classId)) {
-    if (g.studentId !== child.studentId || (g.sentAt?.getTime() ?? Infinity) > e.at.getTime()) continue;
+  const waiting = ctx.pack.gradings.waiting(child.classId).filter((g) => g.studentId === child.studentId && (g.sentAt?.getTime() ?? Infinity) <= e.at.getTime());
+  if (waiting.length === 0) return;
+  for (const g of await shownIn(ctx, e, waiting)) {
+    // Corrected, or passed on by another picture, meanwhile.
+    if (ctx.pack.gradings.get(g.id)?.state !== "sent") continue;
     const back = ctx.pack.gradings.markReturned(g.id, e.at);
     recordScore(ctx, back);
     closeReturn(ctx, back);
+  }
+}
+
+async function shownIn(ctx: Ctx, e: IncomingEvent, waiting: Grading[]): Promise<Grading[]> {
+  try {
+    const images: string[] = [];
+    for (const a of e.attachments.filter(isPhotoOrFile)) {
+      const f = await ctx.media.get(a);
+      images.push(...(f.mime.startsWith("image/") ? [f.path] : (await pagesOf([f], { maxPdfPages: SENT_PAGES })).filter(isPage).map((p) => p.path)));
+    }
+    images.splice(SENT_PAGES);
+    if (images.length === 0) return waiting;
+    const lines = [`Giáo viên gửi / the teacher sent: ảnh / pictures 1-${images.length}${e.text ? `, “${e.text.slice(0, 300)}”` : ""}`, "Bài đã chấm đang chờ chuyển / marked work waiting to be passed on:"];
+    waiting.forEach((g, i) => {
+      const paths = g.pages.map((p) => p.path).filter((p) => existsSync(p)).slice(0, WORK_PAGES);
+      const from = images.length + 1;
+      images.push(...paths);
+      const sub = ctx.pack.submissions.get(g.submissionId);
+      const title = (sub ? assignmentOf(ctx, sub)?.title : undefined) ?? kindName(workOf(ctx, g).kind).vi;
+      const pages = g.pages.flatMap((p) => p.page ?? []).join(", ");
+      lines.push(`w${i + 1}: ${title}${pages !== "" ? `, trang sách / book pages ${pages}` : ""}${g.score !== undefined ? `, ${formatScore(g.score, "vi")} điểm / points` : ""}: ${paths.length === 0 ? "không còn ảnh / no picture left" : `ảnh / pictures ${from}-${images.length}`}`);
+    });
+    const { works } = await ctx.ai.extract(z.object({ works: z.array(z.string()) }), { images, system: lines.join("\n") }, { tier: "vision", feature: FEATURE_ID, prompt: RETURNED_PROMPT });
+    return waiting.filter((_, i) => works.includes(`w${i + 1}`));
+  } catch (err) {
+    ctx.log.warn({ err: msgOf(err), thread: e.threadId }, "a teacher's picture was not looked at; it counts as the marked work passed on");
+    return waiting;
   }
 }
 

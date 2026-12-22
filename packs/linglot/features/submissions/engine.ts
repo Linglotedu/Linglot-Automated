@@ -1,3 +1,5 @@
+import { rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { isPage, pagesOf } from "../../src/media/pages.js";
 import { z } from "zod";
 import {
@@ -51,7 +53,7 @@ const isStaff = (ctx: Ctx, zaloId: string, classId: string): boolean =>
   ctx.directory.rolesOf(zaloId).some((r) => STAFF_TYPE_ROLES.includes(r.role)) || ctx.pack.people.isStaffOf(zaloId, classId);
 
 /** How sure the rules are, by what they saw. Below `minConfidence` (0.7) the vision tier decides when there is a choice. */
-const SURE = { named: 0.9, onlyOne: 0.8, nearestOfItsKind: 0.75, unsure: 0.6, screenshot: 0.5, nothing: 0.5 } as const;
+const SURE = { named: 0.9, onlyOne: 0.8, unsure: 0.6, screenshot: 0.5, nothing: 0.5 } as const;
 
 // --- who handed the work in ------------------------------------------------------------------------------------------------
 
@@ -60,13 +62,16 @@ const SURE = { named: 0.9, onlyOne: 0.8, nearestOfItsKind: 0.75, unsure: 0.6, sc
  * - a family group (private or 1-1) a person confirmed: its student, whoever of the family sent it (a parent's phone counts
  *   for the child); 👍 and, when a page cannot be read, one line there;
  * - a family group not confirmed yet: its automatic match, recorded for internal tracking only (no reaction, no text);
- * - a class main group: the student of the one confirmed family group of that class the sender belongs to; 👍, no text.
+ * - a class main group: the student of the one confirmed family group of that class the sender belongs to; 👍, no text. A link
+ *   alone is not homework there: people share all sorts of links in it.
  * Staff (any staff role, or the class's GV or TA) and the account itself never hand in homework.
  */
 export type Source = { studentId: string; classId: string; react: boolean; mayWrite: boolean };
 
 export function sourceOf(ctx: Ctx, e: IncomingEvent): Source | undefined {
-  if (e.kind !== "message" || e.threadKind !== "group" || e.fromSelf === true || filesOf(e).length === 0) return undefined;
+  if (e.kind !== "message" || e.threadKind !== "group" || e.fromSelf === true) return undefined;
+  const atts = filesOf(e);
+  if (atts.length === 0) return undefined;
   const g = ctx.directory.group(e.threadId);
   if (!g?.active || g.classId === undefined) return undefined;
   if (isStaff(ctx, e.senderId, g.classId)) return undefined;
@@ -75,7 +80,7 @@ export function sourceOf(ctx: Ctx, e: IncomingEvent): Source | undefined {
     if (child) return { ...child, react: true, mayWrite: true };
     return g.subjectId === undefined ? undefined : { studentId: g.subjectId, classId: g.classId, react: false, mayWrite: false };
   }
-  if (g.kind !== "main") return undefined;
+  if (g.kind !== "main" || atts.every(isLink)) return undefined;
   const classId = g.classId;
   const children = ctx.directory
     .groupsOfClass(classId)
@@ -88,8 +93,20 @@ export function sourceOf(ctx: Ctx, e: IncomingEvent): Source | undefined {
   return unique.length === 1 ? { studentId: unique[0] as string, classId, react: true, mayWrite: false } : undefined;
 }
 
-/** The photos and files of a message (links, videos and voice notes are not homework pages). */
-export const filesOf = (e: Pick<IncomingEvent, "attachments">): AttachmentRef[] => e.attachments.filter((a) => a.kind === "photo" || a.kind === "file");
+/** Where families keep a file they hand in as a link. The centre's own spreadsheets and forms are not work handed in. */
+const FILE_LINK = /https?:\/\/(?:drive\.google\.com|docs\.google\.com\/(?!(?:\S*\/)?(?:spreadsheets|forms)\b)|photos\.app\.goo\.gl|1drv\.ms|onedrive\.live\.com|(?:www\.)?dropbox\.com)[^\s<>"]*/giu;
+const isLink = (a: AttachmentRef): boolean => a.kind === "link";
+
+/** What a message hands in: its photos and files, and the links to a file (a link card, or a link in the words). Videos and voice notes are not homework pages. */
+export function filesOf(e: Pick<IncomingEvent, "attachments" | "text" | "msgId">): AttachmentRef[] {
+  const name = e.attachments.find(isLink)?.name;
+  const urls = [...e.attachments.filter(isLink).map((a) => a.url ?? ""), e.text ?? ""].flatMap((t) => t.match(FILE_LINK) ?? []).map((u) => u.replace(/[).,;!?]+$/u, ""));
+  const links = [...new Set(urls)].map((url, i): AttachmentRef => ({ kind: "link", refId: `link:${e.msgId}:${i + 1}`, url, ...(name !== undefined ? { name } : {}) }));
+  return [...e.attachments.filter((a) => a.kind === "photo" || a.kind === "file"), ...links];
+}
+
+/** The words of a message, without the addresses in it. */
+const wordsOf = (e: Pick<IncomingEvent, "text">): string => (e.text ?? "").replace(/https?:\/\/\S+/gu, " ").replace(/\s+/gu, " ").trim();
 
 // --- what the work is ------------------------------------------------------------------------------------------------------
 
@@ -128,21 +145,34 @@ function looksLikeScreenshot(atts: AttachmentRef[]): boolean {
   return atts.some((a) => a.name !== undefined && /screen\s?shot|chup man hinh|^scr[_-]/u.test(foldVi(a.name)));
 }
 
+type Child = Pick<Source, "studentId" | "classId">;
+
 /**
- * The class's assignments that work received at `at` is for: those of the week it is sent in (work after Sunday's close
- * stays in that week and counts as not done, it does not move on). Work never goes to a closed week by guesswork.
- * `earlier`: also last week's, for the vision tier alone, which may see that the pages are plainly that week's; such work
- * counts as late and never makes that week done.
+ * The assignments that work of a student received at `at` is for: the class's of the week it is sent in (work after Sunday's
+ * close stays in that week and counts as not done, it does not move on), and older ones this student still has more time for.
+ * Work never goes to a closed week by guesswork. `earlier`: also last week's, for the vision tier alone, which may see that
+ * the pages are plainly that week's; such work counts as late and never makes that week done.
  */
-function openAssignments(ctx: Ctx, classId: string, at: Date, o: { earlier?: boolean } = {}): Assignment[] {
+function openAssignments(ctx: Ctx, child: Child, at: Date, o: { earlier?: boolean } = {}): Assignment[] {
   const weeks = o.earlier === true ? [weekBefore(at), isoWeekVn(at)] : [isoWeekVn(at)];
-  return weeks.flatMap((w) => ctx.pack.weeks.assignments(classId, w));
+  const extended = ctx.pack.submissions.runningExtensions(child.studentId, at);
+  const older = [...new Set(extended.map((x) => x.isoWeek))].filter((w) => !weeks.includes(w));
+  return [
+    ...older.flatMap((w) => ctx.pack.weeks.assignments(child.classId, w).filter((a) => extended.some((x) => x.assignmentId === a.id))),
+    ...weeks.flatMap((w) => ctx.pack.weeks.assignments(child.classId, w)),
+  ];
 }
 
-/** Nearest due time first; equally near, the kind order (workbook first). */
-function nearest(list: Assignment[], at: Date): Assignment[] {
-  const t = at.getTime();
-  return [...list].sort((a, b) => Math.abs(a.dueAt.getTime() - t) - Math.abs(b.dueAt.getTime() - t) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
+/** Those of them the student handed something in for; `except`: submissions not counted (the ones being looked at). */
+function handedIn(ctx: Ctx, child: Child, list: Assignment[], except: readonly string[] = []): Set<string> {
+  const subs = [...new Set(list.map((a) => a.isoWeek))].flatMap((w) => ctx.pack.submissions.forWeek(child.classId, w));
+  return new Set(subs.flatMap((s) => (s.studentId === child.studentId && s.assignmentId !== undefined && !except.includes(s.id) ? [s.assignmentId] : [])));
+}
+
+/** Nearest due time first (the student's own extension counts); equally near, the kind order (workbook first). */
+function nearest(ctx: Ctx, child: Child, list: Assignment[], at: Date): Assignment[] {
+  const far = (a: Assignment): number => Math.abs((ctx.pack.submissions.extensionOf(child.studentId, a.id)?.dueAt ?? a.dueAt).getTime() - at.getTime());
+  return [...list].sort((a, b) => far(a) - far(b) || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
 }
 
 /**
@@ -152,7 +182,7 @@ function nearest(list: Assignment[], at: Date): Assignment[] {
 type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Assignment; confidence: number; options: Assignment[]; mayBeScreen?: boolean };
 
 /**
- * The rules' reading, cheapest first: a caption naming the kind (a TAK12 or shadowing result, "vở",
+ * The rules' reading, kept when the vision tier is not needed or cannot answer. Cheapest first: a caption naming the kind (a TAK12 or shadowing result, "vở",
  * "workbook") picks the nearest assignment of that kind; a screenshot without a caption is left to the vision tier; pages
  * go to the nearest page assignment by due date and kind order, but while a TAK12 or shadowing result is still open the
  * page reading stays below `minConfidence` and the vision tier decides (an uncaptioned screenshot is not a workbook page).
@@ -160,39 +190,63 @@ type Guess = { kind?: AssignmentKind; kindNamed: boolean; assignment?: Assignmen
  * vision tier may choose from.
  */
 export function guess(ctx: Ctx, src: Source, text: string | undefined, atts: AttachmentRef[], at: Date): Guess {
-  const all = openAssignments(ctx, src.classId, at);
-  const done = new Set(
-    ctx.pack.submissions
-      .forWeek(src.classId, isoWeekVn(at))
-      .filter((s) => s.studentId === src.studentId && s.assignmentId !== undefined)
-      .map((s) => s.assignmentId as string),
-  );
+  const all = openAssignments(ctx, src, at);
+  const done = handedIn(ctx, src, all);
   const open = (list: Assignment[]): Assignment[] => {
     const left = list.filter((a) => !done.has(a.id));
     return left.length > 0 ? left : list;
   };
   const named = captionKind(text);
   if (named !== undefined) {
-    const pick = nearest(open(all.filter((a) => a.kind === named)), at)[0];
+    const pick = nearest(ctx, src, open(all.filter((a) => a.kind === named)), at)[0];
     return { kind: named, kindNamed: true, ...(pick ? { assignment: pick } : {}), confidence: SURE.named, options: all };
   }
   if (unclearBook(text)) {
     const books = open(all.filter((a) => a.kind === "workbook_fix" || a.kind === "writing_fix"));
     const kinds = new Set(books.map((a) => a.kind));
-    const pick = nearest(books, at)[0];
+    const pick = nearest(ctx, src, books, at)[0];
     // One corrections book set this week: it is that one. Two: the vision tier looks, and the child is asked when it cannot tell.
     if (pick) return { kind: pick.kind, kindNamed: kinds.size === 1, assignment: pick, confidence: kinds.size === 1 ? SURE.onlyOne : SURE.unsure, options: all };
   }
+  // An address says nothing about the work.
+  if (atts.every(isLink)) return { kindNamed: false, confidence: SURE.nothing, options: all };
   if (looksLikeScreenshot(atts)) return { kindNamed: false, confidence: SURE.screenshot, options: all };
-  const pages = nearest(open(all.filter((a) => PAGE_KINDS.includes(a.kind))), at);
+  const pages = nearest(ctx, src, open(all.filter((a) => PAGE_KINDS.includes(a.kind))), at);
   const top = pages[0];
   if (!top) return { kindNamed: false, confidence: SURE.nothing, options: all };
-  // A page of one book looks like a page of another.
-  const books = BOOK_KINDS.includes(top.kind) && new Set(pages.filter((a) => BOOK_KINDS.includes(a.kind)).map((a) => a.kind)).size > 1;
-  const byPages = books ? SURE.unsure : pages.length === 1 ? SURE.onlyOne : pages.filter((a) => a.kind === top.kind).length === 1 ? SURE.nearestOfItsKind : SURE.unsure;
+  const byPages = pages.length === 1 ? SURE.onlyOne : SURE.unsure;
   const screenOpen = all.some((a) => SCREEN_KINDS.includes(a.kind) && !done.has(a.id));
   if (screenOpen) return { kind: top.kind, kindNamed: false, assignment: top, confidence: Math.min(byPages, SURE.unsure), options: all, mayBeScreen: true };
   return { kind: top.kind, kindNamed: false, assignment: top, confidence: byPages, options: all };
+}
+
+// --- the words around the photos -------------------------------------------------------------------------------------------
+
+/** Words this long before the first photo may still be about it. */
+const WORDS_BEFORE_MS = 5 * MIN;
+const WORDS_KEPT_MS = 30 * MIN;
+type Said = { msgId: string; senderId: string; at: Date; words: string; files: boolean };
+
+/** What families wrote in the last minutes. No text of a private group is stored, so neither is this: memory only, lost on a restart. */
+const saidBy = new WeakMap<LinglotServices, Map<string, Said[]>>();
+const saidIn = (ctx: Ctx, threadId: string): Said[] => saidBy.get(ctx.pack)?.get(threadId) ?? [];
+
+function remember(ctx: Ctx, e: IncomingEvent): void {
+  const g = ctx.directory.group(e.threadId);
+  if (g?.classId === undefined || isStaff(ctx, e.senderId, g.classId)) return;
+  const threads = saidBy.get(ctx.pack) ?? new Map<string, Said[]>();
+  saidBy.set(ctx.pack, threads);
+  const recent = saidIn(ctx, e.threadId).filter((s) => s.msgId !== e.msgId && e.at.getTime() - s.at.getTime() < WORDS_KEPT_MS);
+  threads.set(e.threadId, [...recent, { msgId: e.msgId, senderId: e.senderId, at: e.at, words: wordsOf(e).slice(0, 500), files: filesOf(e).length > 0 }]);
+}
+
+/** The words sent apart from the photos, from a few minutes before them until now; in a class group only those of who sent the photos. */
+function wordsAround(ctx: Ctx, pieces: Piece[]): Said[] {
+  const first = pieces[0];
+  if (!first) return [];
+  const all = saidIn(ctx, first.row.thread_id);
+  const senders = new Set(all.filter((s) => pieces.some((p) => p.msgId === s.msgId)).map((s) => s.senderId));
+  return all.filter((s) => !s.files && s.words !== "" && s.at.getTime() >= Date.parse(first.at) - WORDS_BEFORE_MS && (first.row.may_write === 1 || senders.has(s.senderId)));
 }
 
 // --- the observer ----------------------------------------------------------------------------------------------------------
@@ -211,46 +265,54 @@ type BurstRow = {
   state: string;
   outcome: string | null;
 };
+const childOf = (r: BurstRow): Child => ({ studentId: r.student_id, classId: r.class_id });
 
 const settingsOf = (ctx: Ctx, classId: string): SubmissionsSettings => ctx.settings.get<SubmissionsSettings>(classId);
 
+function openBurst(ctx: Ctx, r: Omit<BurstRow, "state" | "outcome">): void {
+  ctx.db
+    .prepare(
+      "INSERT INTO f_submissions_bursts (submission_id, student_id, class_id, thread_id, first_msg_id, kind, kind_named, needs_vision, may_write, last_at, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
+    )
+    .run(r.submission_id, r.student_id, r.class_id, r.thread_id, r.first_msg_id, r.kind, r.kind_named, r.needs_vision, r.may_write, r.last_at);
+}
+
 /**
- * Photos or files from a student's side during an active class: one submission per burst (photos within `burstMinutes`
- * of the last one), recorded at once with the rules' reading, and 👍 on the first message where the family may see it.
- * The burst is finished by the tick once it has been quiet (vision tier when unsure, the screenshot hand-off). Every
- * mode but off records; in shadow the reaction is a draft.
+ * Photos, files or links to a file from a student's side during an active class. They are recorded at once with the rules'
+ * reading (photos within `burstMinutes` of the last one are one submission, unless a caption names another kind), with 👍 on the
+ * first message where the family may see it. Once the burst has been quiet the tick looks at all of it together and files each
+ * page under its own assignment. Every mode but off records; in shadow the reaction is a draft.
  */
 export function onMedia(ctx: Ctx, e: IncomingEvent): void {
   if (modeOf(ctx) === "off") return;
+  remember(ctx, e);
   const src = sourceOf(ctx, e);
   if (!src) return;
   const cls = ctx.pack.classes.get(src.classId);
   if (cls?.status !== "active") return;
   if (ctx.db.prepare("SELECT 1 FROM f_submissions_media WHERE msg_id = ?").get(e.msgId) !== undefined) return;
   const atts = filesOf(e);
+  const words = wordsOf(e);
   const set = settingsOf(ctx, src.classId);
-  const named = captionKind(e.text);
+  const named = captionKind(words);
+  const namesOne = kindsIn(words).length === 1;
   const burst = ctx.db
-    .prepare("SELECT * FROM f_submissions_bursts WHERE student_id = ? AND thread_id = ? AND last_at >= ? ORDER BY last_at DESC LIMIT 1")
+    .prepare("SELECT * FROM f_submissions_bursts WHERE student_id = ? AND thread_id = ? AND state = 'open' AND last_at >= ? ORDER BY last_at DESC LIMIT 1")
     .get(src.studentId, e.threadId, new Date(e.at.getTime() - set.burstMinutes * MIN).toISOString()) as BurstRow | undefined;
-  const keepMedia = (submissionId: string): void => {
-    ctx.db.prepare("INSERT INTO f_submissions_media (msg_id, submission_id, attachments_json, at) VALUES (?, ?, ?, ?)").run(e.msgId, submissionId, JSON.stringify(atts), e.at.toISOString());
-  };
+  const g = guess(ctx, src, words, atts, e.at);
   if (burst && (named === undefined || burst.kind_named === 0 || burst.kind === named)) {
     ctx.pack.submissions.addMedia(burst.submission_id, atts.map((a) => a.refId));
-    keepMedia(burst.submission_id);
-    // A caption on a later photo of the burst ("K12 đây ạ") still tells what the burst is: the submission moves to the
-    // nearest assignment of that kind, and the vision tier is no longer needed.
-    if (named !== undefined && burst.kind_named === 0) {
-      const g = guess(ctx, src, e.text, atts, e.at);
-      if (g.assignment) ctx.pack.submissions.reclassify(burst.submission_id, { assignmentId: g.assignment.id, isoWeek: g.assignment.isoWeek, classifiedBy: "rule", confidence: g.confidence });
-      ctx.db.prepare("UPDATE f_submissions_bursts SET last_at = ?, kind = ?, kind_named = 1, needs_vision = 0 WHERE submission_id = ?").run(e.at.toISOString(), named, burst.submission_id);
-    } else {
-      ctx.db.prepare("UPDATE f_submissions_bursts SET last_at = ? WHERE submission_id = ?").run(e.at.toISOString(), burst.submission_id);
-    }
+    keepMedia(ctx, e.msgId, burst.submission_id, atts, e.at.toISOString());
+    // A caption on a later photo ("K12 đây ạ") is the rules' reading of the whole burst.
+    const nowNamed = named !== undefined && burst.kind_named === 0;
+    if (nowNamed && g.assignment) ctx.pack.submissions.reclassify(burst.submission_id, { assignmentId: g.assignment.id, isoWeek: g.assignment.isoWeek, classifiedBy: "rule", confidence: g.confidence });
+    // A photo captioned otherwise than the ones before it: the pages may be of several assignments.
+    const alike = burst.kind_named === 1 ? namesOne : words === "";
+    ctx.db
+      .prepare("UPDATE f_submissions_bursts SET last_at = ?, kind = ?, kind_named = ?, needs_vision = ? WHERE submission_id = ?")
+      .run(e.at.toISOString(), nowNamed ? named : burst.kind, nowNamed ? 1 : burst.kind_named, alike ? burst.needs_vision : 1, burst.submission_id);
     return;
   }
-  const g = guess(ctx, src, e.text, atts, e.at);
   const sub = ctx.pack.submissions.record({
     studentId: src.studentId,
     classId: src.classId,
@@ -262,22 +324,38 @@ export function onMedia(ctx: Ctx, e: IncomingEvent): void {
     classifiedBy: "rule",
     confidence: g.confidence,
   });
-  const needsVision = (g.confidence < set.minConfidence || g.mayBeScreen === true) && g.options.length > 0;
-  ctx.db
-    .prepare(
-      "INSERT INTO f_submissions_bursts (submission_id, student_id, class_id, thread_id, first_msg_id, kind, kind_named, needs_vision, may_write, last_at, state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open')",
-    )
-    .run(sub.id, src.studentId, src.classId, e.threadId, e.msgId, g.kind ?? null, g.kindNamed ? 1 : 0, needsVision ? 1 : 0, src.mayWrite ? 1 : 0, e.at.toISOString());
-  keepMedia(sub.id);
+  const settled = g.kindNamed ? namesOne && g.assignment !== undefined : words === "" && (atts.every(isLink) || (g.confidence >= set.minConfidence && g.mayBeScreen !== true));
+  openBurst(ctx, {
+    submission_id: sub.id, student_id: src.studentId, class_id: src.classId, thread_id: e.threadId, first_msg_id: e.msgId,
+    kind: g.kind ?? null, kind_named: g.kindNamed ? 1 : 0, needs_vision: settled ? 0 : 1, may_write: src.mayWrite ? 1 : 0, last_at: e.at.toISOString(),
+  });
+  keepMedia(ctx, e.msgId, sub.id, atts, e.at.toISOString());
   if (src.react) ctx.react(e.ref, "👍", { idempotencyKey: `${FEATURE_ID}:react:${src.classId}:${e.msgId}` });
 }
 
-// --- the tick: finishing a burst -------------------------------------------------------------------------------------------
+const keepMedia = (ctx: Ctx, msgId: string, submissionId: string, atts: AttachmentRef[], at: string): void =>
+  void ctx.db.prepare("INSERT INTO f_submissions_media (msg_id, submission_id, attachments_json, at) VALUES (?, ?, ?, ?)").run(msgId, submissionId, JSON.stringify(atts), at);
 
-const attachmentsOf = (ctx: Ctx, submissionId: string): AttachmentRef[] =>
-  (ctx.db.prepare("SELECT attachments_json FROM f_submissions_media WHERE submission_id = ? ORDER BY at, rowid").all(submissionId) as { attachments_json: string }[]).flatMap(
-    (r) => JSON.parse(r.attachments_json) as AttachmentRef[],
-  );
+// --- the tick: looking at a burst ------------------------------------------------------------------------------------------
+
+/** One photo, file or link of a burst, and the submission the rules put it in. */
+type Piece = { msgId: string; at: string; att: AttachmentRef; row: BurstRow };
+
+const piecesOf = (ctx: Ctx, rows: BurstRow[]): Piece[] =>
+  (
+    ctx.db
+      .prepare(`SELECT msg_id, submission_id, attachments_json, at FROM f_submissions_media WHERE submission_id IN (${rows.map(() => "?").join(", ")}) ORDER BY at, rowid`)
+      .all(...rows.map((r) => r.submission_id)) as { msg_id: string; submission_id: string; attachments_json: string; at: string }[]
+  ).flatMap((m) => {
+    const row = rows.find((r) => r.submission_id === m.submission_id) as BurstRow;
+    return (JSON.parse(m.attachments_json) as AttachmentRef[]).map((att) => ({ msgId: m.msg_id, at: m.at, att, row }));
+  });
+
+/** The addresses a submission was handed in as. */
+export const linksOf = (ctx: Ctx, submissionId: string): string[] => {
+  const rows = ctx.db.prepare("SELECT attachments_json FROM f_submissions_media WHERE submission_id = ? ORDER BY at, rowid").all(submissionId) as { attachments_json: string }[];
+  return rows.flatMap((r) => (JSON.parse(r.attachments_json) as AttachmentRef[]).filter(isLink).map((a) => a.url ?? ""));
+};
 
 /** One line in the family's thread asking for clearer pages (or the files again); never in a main group, once per submission. */
 function askAgain(ctx: Ctx, row: BurstRow): void {
@@ -286,68 +364,175 @@ function askAgain(ctx: Ctx, row: BurstRow): void {
   ctx.send({ threadId: row.thread_id, threadKind: "group", ...biText(b) }, { idempotencyKey: `${FEATURE_ID}:unreadable:${row.class_id}:${row.submission_id}` });
 }
 
-type Vision = { outcome: string; kind?: AssignmentKind; neat?: boolean };
+/** What the vision tier says of one page: its assignment, or why it has none; `unsure` when it is not sure enough. */
+type Reading = { is: Assignment | "which-book" | "unreadable" | "none" | "unsure"; confidence: number; neat: boolean };
+type Look = { outcome: string; read: Map<Piece, Reading[]> };
 
-const zLook = (choices: string[]) => z.object({ choice: z.enum(choices as [string, ...string[]]), confidence: z.number().min(0).max(1), neat: z.boolean().nullish() });
+const zLook = (choices: string[]) =>
+  z.object({ groups: z.array(z.object({ choice: z.enum(choices as [string, ...string[]]), pages: z.array(z.number().int()).max(200), confidence: z.number().min(0).max(1), neat: z.boolean().nullish() })).max(40) });
 
-/**
- * The vision tier looks at the first `visionPages` photos with the class's open assignments as the only options (plus
- * "which-book", "unreadable" and "none"), and says whether a notebook is neat. A sure choice sets the assignment
- * (`classifiedBy: "ai"`); "unreadable" asks the family once for clearer pages; a download that fails asks for the files
- * again. Anything else keeps the rules' reading. `place: false`: the caption said what it is, only the neatness is read.
- * Never throws.
- */
-async function vision(ctx: Ctx, row: BurstRow, o: { place: boolean }): Promise<Vision> {
-  const sub = ctx.pack.submissions.get(row.submission_id);
-  if (!sub) return { outcome: "gone" };
-  const set = settingsOf(ctx, row.class_id);
-  const options = openAssignments(ctx, row.class_id, sub.receivedAt, { earlier: true });
-  if (options.length === 0) return { outcome: "no-options" };
-  const images: string[] = [];
+const hhmm = (d: Date): string => new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit", hour12: false }).format(d);
+/** Pages of one PDF that are looked at, and how large a page is: enough to tell a notebook from a Workbook. */
+const LOOK_PDF_PAGES = 5;
+const LOOK_SIDE = 1200;
+
+/** Every photo and page of the burst as pictures, at most `most`; `made` are files to delete afterwards. */
+async function picturesOf(ctx: Ctx, pieces: Piece[], most: number): Promise<{ seen: { piece: Piece; path: string }[]; failed: number; made: string[] }> {
+  const seen: { piece: Piece; path: string }[] = [];
+  const made: string[] = [];
   let failed = 0;
-  for (const a of attachmentsOf(ctx, row.submission_id).slice(0, set.visionPages)) {
+  for (const piece of pieces.filter((p) => !isLink(p.att))) {
+    if (seen.length >= most) break;
     try {
-      const f = await ctx.media.get(a);
-      if (f.mime.startsWith("image/")) images.push(f.path);
-      else images.push(...(await pagesOf([f], { maxPdfPages: 1 })).filter(isPage).map((p) => p.path));
+      const f = await ctx.media.get(piece.att);
+      const pages = (await pagesOf([f], { outDir: join(dirname(f.path), "look"), maxPdfPages: LOOK_PDF_PAGES, maxSide: LOOK_SIDE })).filter(isPage).map((p) => p.path);
+      made.push(...pages);
+      const paths = pages.length > 0 ? pages : f.mime.startsWith("image/") ? [f.path] : [];
+      seen.push(...paths.slice(0, most - seen.length).map((path) => ({ piece, path })));
     } catch (err) {
       if (!(err instanceof MediaError)) throw err;
       failed++;
     }
   }
-  if (images.length === 0) {
-    if (failed > 0 && o.place) {
-      askAgain(ctx, row);
-      return { outcome: "download-failed" };
-    }
-    return { outcome: "no-images" };
-  }
-  const labels = options.map((_, i) => `a${i + 1}`);
-  const books = new Set(options.filter((a) => BOOK_KINDS.includes(a.kind)).map((a) => a.kind)).size > 1;
-  const system = [
-    "Bài tập đang mở / open assignments:",
-    ...options.map((a, i) => `a${i + 1}: ${a.title} (${a.kind}, hạn / due ${ddmmAt(a.dueAt)})`),
-    ...(books ? ["which-book: một quyển vở, không rõ là quyển nào / a notebook page, unclear which book"] : []),
-  ].join("\n");
-  let reply: z.infer<ReturnType<typeof zLook>>;
+  return { seen, failed, made };
+}
+
+/**
+ * The vision tier looks at a whole burst once: every page, what the family wrote around it, and the assignments that are open
+ * for this student as the only choices (plus "which-book", "unreadable" and "none"). It says for each page which one it is, and
+ * whether a book is neat. Anything short of an answer leaves the rules' reading. Never throws.
+ */
+async function look(ctx: Ctx, rows: BurstRow[], pieces: Piece[], words: Said[]): Promise<Look> {
+  const read: Look["read"] = new Map();
+  const [row, first] = [rows[0], pieces[0]];
+  if (!row || !first) return { outcome: "gone", read };
+  const child = childOf(row);
+  const set = settingsOf(ctx, row.class_id);
+  const options = openAssignments(ctx, child, new Date(first.at), { earlier: true });
+  if (options.length === 0) return { outcome: "no-options", read };
+  const { seen, failed, made } = await picturesOf(ctx, pieces, set.visionPages);
   try {
-    reply = await ctx.ai.extract(zLook([...labels, ...(books ? ["which-book"] : []), "unreadable", "none"]), { images, system }, { tier: "vision", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT });
-  } catch (err) {
-    ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, "submission not read by the vision tier; the rules' reading stays");
-    return { outcome: "ai-failed" };
+    const links = pieces.filter((p) => isLink(p.att));
+    if (seen.length + links.length === 0) {
+      const unnamed = rows.find((r) => r.kind_named === 0);
+      if (failed > 0 && unnamed) askAgain(ctx, unnamed);
+      return { outcome: failed > 0 ? "download-failed" : "no-images", read };
+    }
+    // The pictures are numbered in the order they are given, the links after them.
+    const numbered = [...seen.map((s) => s.piece), ...links];
+    const numbersOf = (p: Piece): string => numbered.flatMap((x, i) => (x === p ? [i + 1] : [])).join(", ");
+    const caption = new Map(saidIn(ctx, row.thread_id).map((s) => [s.msgId, s.words]));
+    const lines = [
+      ...words.map((s) => ({ at: s.at.toISOString(), line: `“${s.words}”` })),
+      ...[...new Set(pieces.map((p) => p.msgId))].map((id) => {
+        const own = pieces.filter((p) => p.msgId === id);
+        const what = own.map((p) => (isLink(p.att) ? `link ${numbersOf(p)} (${p.att.name ?? ""} ${p.att.url ?? ""})` : numbersOf(p) === "" ? "một ảnh không mở được / a file that did not open" : `ảnh / picture ${numbersOf(p)}`));
+        return { at: own[0]?.at ?? "", line: `${what.join("; ")}${caption.get(id) ? ` “${caption.get(id) ?? ""}”` : ""}` };
+      }),
+    ].sort((a, b) => a.at.localeCompare(b.at));
+    const labels = options.map((_, i) => `a${i + 1}`);
+    const books = new Set(options.filter((a) => BOOK_KINDS.includes(a.kind)).map((a) => a.kind)).size > 1;
+    const done = handedIn(ctx, child, options, rows.map((r) => r.submission_id));
+    const system = [
+      "Bài tập đang mở / open assignments:",
+      ...options.map((a, i) => {
+        const more = ctx.pack.submissions.extensionOf(child.studentId, a.id);
+        return `a${i + 1}: ${a.title} (${a.kind}, hạn / due ${ddmmAt(a.dueAt)}${more ? `, được gia hạn đến / extended to ${ddmmAt(more.dueAt)}` : ""}${done.has(a.id) ? ", đã nộp trước đó / something was handed in before" : ""})`;
+      }),
+      ...(books ? ["which-book: một quyển vở, không rõ là quyển nào / a notebook page, unclear which book"] : []),
+      "",
+      "Tin của gia đình, theo thứ tự / the family's messages, in order:",
+      ...lines.map((l) => `${hhmm(new Date(l.at))} ${l.line}`),
+    ].join("\n");
+    let reply: z.infer<ReturnType<typeof zLook>>;
+    try {
+      reply = await ctx.ai.extract(zLook([...labels, ...(books ? ["which-book"] : []), "unreadable", "none"]), { ...(seen.length > 0 ? { images: seen.map((s) => s.path) } : {}), system }, { tier: "vision", feature: FEATURE_ID, prompt: CLASSIFY_PROMPT });
+    } catch (err) {
+      ctx.log.warn({ err: msgOf(err), submission: row.submission_id }, "burst not read by the vision tier; the rules' reading stays");
+      return { outcome: "ai-failed", read };
+    }
+    for (const g of reply.groups) {
+      const is = g.confidence < set.minConfidence ? "unsure" : (options[labels.indexOf(g.choice)] ?? (g.choice as "which-book" | "unreadable" | "none"));
+      for (const piece of new Set(g.pages.flatMap((n) => numbered[n - 1] ?? []))) {
+        read.set(piece, [...(read.get(piece) ?? []), { is, confidence: g.confidence, neat: g.neat === true && g.confidence >= set.neatConfidence }]);
+      }
+    }
+    return { outcome: "ai-unsure", read };
+  } finally {
+    await Promise.all(made.map((p) => rm(p, { force: true })));
   }
-  const neat = reply.neat === true && reply.confidence >= set.neatConfidence;
-  if (!o.place) return { outcome: "rule", neat };
-  if (reply.choice === "which-book" && reply.confidence >= set.minConfidence) return { outcome: "which-book", neat };
-  if (reply.confidence < set.minConfidence || reply.choice === "none") return { outcome: "ai-unsure" };
-  if (reply.choice === "unreadable") {
-    askAgain(ctx, row);
-    return { outcome: "unreadable" };
+}
+
+/** A submission of the burst once its pages are filed. */
+type Filed = { row: BurstRow; kind: AssignmentKind | null; outcome: string; neat: boolean };
+
+/**
+ * Files each page where the vision tier saw it: one submission per assignment, those the rules made first. A page that is none
+ * of the open work is kept unplaced. One it could not tell stays where its caption put it, or where the rules did when no page was placed; else it is kept unplaced, for a person.
+ */
+function file(ctx: Ctx, rows: BurstRow[], pieces: Piece[], seen: Look): Filed[] {
+  const store = ctx.pack.submissions;
+  const placed = [...seen.read.values()].flat().filter((r) => typeof r.is === "object");
+  const assignmentOf = (r: BurstRow): string => store.get(r.submission_id)?.assignmentId ?? "";
+  /** The assignments a page belongs under; "" for none. */
+  const keysOf = (p: Piece): string[] => {
+    const readings = seen.read.get(p) ?? [];
+    const sure = readings.flatMap((r) => (typeof r.is === "object" ? [r.is.id] : []));
+    if (sure.length > 0) return [...new Set(sure)];
+    if (readings.some((r) => r.is === "none")) return [""];
+    return [p.row.kind_named === 1 || placed.length === 0 ? assignmentOf(p.row) : ""];
+  };
+  const keyed = pieces.map((piece) => ({ piece, keys: keysOf(piece) }));
+  // Each submission of the rules keeps one assignment: its own when a page of it is there, else the first of its pages.
+  const target = new Map<string, { key: string; row: BurstRow }>();
+  for (const row of rows) {
+    const keys = keyed.filter((k) => k.piece.row === row).flatMap((k) => k.keys);
+    const own = assignmentOf(row);
+    target.set(row.submission_id, { row, key: keys.includes(own) ? own : (keys.find((k) => k !== "") ?? "") });
   }
-  const chosen = options[labels.indexOf(reply.choice)];
-  if (!chosen) return { outcome: "ai-unsure" };
-  ctx.pack.submissions.reclassify(sub.id, { assignmentId: chosen.id, isoWeek: chosen.isoWeek, classifiedBy: "ai", confidence: reply.confidence });
-  return { outcome: "ai", kind: chosen.kind, neat };
+  const byKey = (key: string, from: BurstRow): BurstRow | undefined => (target.get(from.submission_id)?.key === key ? from : [...target.values()].find((t) => t.key === key)?.row);
+  const content = new Map<string, Piece[]>(rows.map((r) => [r.submission_id, []]));
+  const weekOf = new Map(placed.flatMap((r) => (typeof r.is === "object" ? [[r.is.id, r.is] as const] : [])));
+  for (const { piece, keys } of keyed) {
+    for (const key of keys) {
+      let row = byKey(key, piece.row);
+      if (!row) {
+        let source = piece.msgId;
+        for (let n = 2; store.bySource(source); n++) source = `${piece.msgId}#${n}`;
+        const at = new Date(piece.at);
+        const sub = store.record({
+          studentId: piece.row.student_id, classId: piece.row.class_id, isoWeek: weekOf.get(key)?.isoWeek ?? isoWeekVn(at), ...(key !== "" ? { assignmentId: key } : {}),
+          mediaIds: [], receivedAt: at, sourceMsgId: source, classifiedBy: "ai", confidence: SURE.nothing,
+        });
+        row = { ...piece.row, submission_id: sub.id, first_msg_id: piece.msgId, kind: null, kind_named: 0, needs_vision: 0 };
+        openBurst(ctx, row);
+        target.set(sub.id, { key, row });
+        content.set(sub.id, []);
+      }
+      content.get(row.submission_id)?.push(piece);
+    }
+  }
+  // The pages move to their submissions; a message with pages of several is kept once for each.
+  const again = new Map<string, number>();
+  for (const id of new Set(pieces.map((p) => p.msgId))) ctx.db.prepare("DELETE FROM f_submissions_media WHERE msg_id = ?").run(id);
+  return [...target.entries()].map(([id, { key, row }]) => {
+    const own = content.get(id) ?? [];
+    for (const msgId of new Set(own.map((p) => p.msgId))) {
+      const n = (again.get(msgId) ?? 0) + 1;
+      again.set(msgId, n);
+      const of = own.filter((p) => p.msgId === msgId);
+      keepMedia(ctx, n === 1 ? msgId : `${msgId}#${n}`, id, of.map((p) => p.att), of[0]?.at ?? "");
+    }
+    store.setMedia(id, own.map((p) => p.att.refId));
+    const readings = own.flatMap((p) => seen.read.get(p) ?? []).filter((r) => typeof r.is !== "object" || r.is.id === key);
+    const sure = readings.filter((r) => typeof r.is === "object");
+    const chosen = weekOf.get(key);
+    const was = store.get(id);
+    if (chosen && sure.length > 0) store.reclassify(id, { assignmentId: key, isoWeek: chosen.isoWeek, classifiedBy: "ai", confidence: Math.min(...sure.map((r) => r.confidence)) });
+    else if (was && key === "" && was.assignmentId !== undefined) store.reclassify(id, { isoWeek: isoWeekVn(was.receivedAt), classifiedBy: "ai", confidence: SURE.nothing });
+    const outcome = sure.length > 0 ? "ai" : row.kind_named === 1 && key !== "" ? "rule" : (["which-book", "unreadable", "none"].find((o) => readings.some((r) => r.is === o)) ?? seen.outcome);
+    return { row, outcome, neat: readings.some((r) => r.neat), kind: chosen && sure.length > 0 ? chosen.kind : key === "" && (placed.length > 0 || outcome === "none") ? null : (row.kind as AssignmentKind | null) };
+  });
 }
 
 // --- the three books ---------------------------------------------------------------------------------------------------------
@@ -376,7 +561,7 @@ function tellStudent(ctx: Ctx, studentId: string, template: string, data: Record
 
 /** Nobody can tell which book it is: the child is asked, once for this photo, and the next words naming one book are the answer. */
 function askWhichBook(ctx: Ctx, row: BurstRow, at: Date): void {
-  const kinds = BOOK_KINDS.filter((k) => openAssignments(ctx, row.class_id, at).some((a) => a.kind === k));
+  const kinds = BOOK_KINDS.filter((k) => openAssignments(ctx, childOf(row), at).some((a) => a.kind === k));
   if (kinds.length < 2) return;
   const names = kinds.map((k) => BOOK_NAMES[k] as Bi);
   const or = (xs: string[], word: string): string => `${xs.slice(0, -1).join(", ")} ${word} ${xs.at(-1) ?? ""}`;
@@ -391,6 +576,7 @@ function askWhichBook(ctx: Ctx, row: BurstRow, at: Date): void {
 /** The answer to "which book is it?": a message of the family naming exactly one of the books files the photo there. */
 export function onBookAnswer(ctx: Ctx, e: IncomingEvent): void {
   if (modeOf(ctx) === "off" || e.fromSelf === true) return;
+  remember(ctx, e);
   const q = ctx.db
     .prepare("SELECT submission_id FROM f_submissions_book_questions WHERE thread_id = ? AND state = 'open' AND asked_at >= ? ORDER BY asked_at DESC LIMIT 1")
     .get(e.threadId, new Date(e.at.getTime() - BOOK_ANSWER_MS).toISOString()) as { submission_id: string } | undefined;
@@ -400,7 +586,7 @@ export function onBookAnswer(ctx: Ctx, e: IncomingEvent): void {
   const named = [...new Set(kindsIn(e.text).filter((k) => BOOK_KINDS.includes(k)))];
   const kind = named[0];
   if (kind === undefined || named.length > 1) return;
-  const pick = nearest(openAssignments(ctx, sub.classId, sub.receivedAt).filter((a) => a.kind === kind), sub.receivedAt)[0];
+  const pick = nearest(ctx, sub, openAssignments(ctx, sub, sub.receivedAt).filter((a) => a.kind === kind), sub.receivedAt)[0];
   if (!pick) return;
   if (ctx.db.prepare("UPDATE f_submissions_book_questions SET state = 'answered', answer = ? WHERE submission_id = ? AND state = 'open'").run(kind, q.submission_id).changes === 0) return;
   ctx.pack.submissions.reclassify(sub.id, { assignmentId: pick.id, isoWeek: pick.isoWeek, classifiedBy: "rule", confidence: SURE.named });
@@ -415,57 +601,68 @@ function praiseNeat(ctx: Ctx, row: BurstRow, kind: AssignmentKind, week: string)
 }
 
 /**
- * Finishes one quiet burst. It is marked done first, so a crash in the middle never repeats the vision call, the line to
- * the family or the hand-off (prefer loss over a duplicate). A TAK12 or shadowing result goes to scores-capture through
- * `screenshot.received`.
+ * Finishes the quiet photos of one student in one thread, together. They are marked as being read first, so a crash in the
+ * middle never repeats the vision call, the line to the family or the hand-off (prefer loss over a duplicate). The vision tier
+ * looks once, unless each photo's caption, or the week's list, settles it and nobody wrote anything else. A TAK12 or shadowing
+ * result goes to scores-capture through `screenshot.received`.
  */
-async function finish(ctx: Ctx, row: BurstRow): Promise<void> {
-  const claimed = ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done' WHERE submission_id = ? AND state = 'open'").run(row.submission_id).changes;
-  if (claimed === 0) return;
-  let kind = row.kind as AssignmentKind | null;
-  let outcome = "rule";
-  let neat = false;
-  // A caption that named the kind is not second-guessed.
-  if (row.needs_vision === 1 && row.kind_named === 0) {
-    const v = await vision(ctx, row, { place: true });
-    outcome = v.outcome;
-    neat = v.neat === true;
-    if (v.kind !== undefined) kind = v.kind;
-  } else if (kind !== null && BOOK_KINDS.includes(kind) && settingsOf(ctx, row.class_id).praiseNeat) {
-    neat = (await vision(ctx, row, { place: false })).neat === true;
-  }
-  ctx.db.prepare("UPDATE f_submissions_bursts SET kind = ?, outcome = ? WHERE submission_id = ?").run(kind, outcome, row.submission_id);
-  const sub = ctx.pack.submissions.get(row.submission_id);
-  // Work that came after its week closed counts as not done: no mark is read from it, nothing is said about it.
-  if (!sub || sub.closed) return;
-  if (outcome === "which-book" || (outcome === "ai-unsure" && kind !== null && BOOK_KINDS.includes(kind))) askWhichBook(ctx, row, sub.receivedAt);
-  else if (neat && kind !== null && BOOK_KINDS.includes(kind) && settingsOf(ctx, row.class_id).praiseNeat) praiseNeat(ctx, row, kind, sub.isoWeek);
-  if (kind === "k12" || kind === "shadowing") {
-    ctx.pack.emit("screenshot.received", {
-      submissionId: sub.id,
-      studentId: sub.studentId,
-      classId: sub.classId,
-      isoWeek: sub.isoWeek,
-      kind,
-      ...(sub.assignmentId === undefined ? {} : { assignmentId: sub.assignmentId }),
-      threadId: row.thread_id,
-      attachments: attachmentsOf(ctx, row.submission_id),
-      at: sub.receivedAt,
-    });
+async function finish(ctx: Ctx, rows: BurstRow[]): Promise<void> {
+  const setState = ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'reading' WHERE submission_id = ?");
+  for (const r of rows) setState.run(r.submission_id);
+  const pieces = piecesOf(ctx, rows);
+  const words = wordsAround(ctx, pieces);
+  const book = (k: string | null): boolean => k !== null && BOOK_KINDS.includes(k as AssignmentKind);
+  const praise = settingsOf(ctx, rows[0]?.class_id ?? "").praiseNeat;
+  const needed = words.length > 0 || rows.some((r) => r.needs_vision === 1 || (praise && book(r.kind)));
+  const seen: Look = needed ? await look(ctx, rows, pieces, words) : { outcome: "rule", read: new Map() };
+  const filed = ctx.db.transaction(() => {
+    const all = seen.read.size > 0 ? file(ctx, rows, pieces, seen) : rows.map((row): Filed => ({ row, kind: row.kind as AssignmentKind | null, outcome: seen.outcome, neat: false }));
+    for (const f of all) ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done', kind = ?, outcome = ? WHERE submission_id = ?").run(f.kind, f.outcome, f.row.submission_id);
+    return all;
+  })();
+  const blurred = pieces.find((p) => p.row.kind_named === 0 && seen.read.get(p)?.some((r) => r.is === "unreadable"));
+  if (blurred) askAgain(ctx, blurred.row);
+  for (const { row, kind, outcome, neat } of filed) {
+    const sub = ctx.pack.submissions.get(row.submission_id);
+    // Work that came after its week closed counts as not done: no mark is read from it, nothing is said about it.
+    if (!sub || sub.closed) continue;
+    if (outcome === "which-book" || (outcome === "ai-unsure" && row.kind_named === 0 && book(kind))) askWhichBook(ctx, row, sub.receivedAt);
+    else if (neat && praise && kind !== null && book(kind)) praiseNeat(ctx, row, kind, sub.isoWeek);
+    const attachments = piecesOf(ctx, [row]).map((p) => p.att).filter((a) => !isLink(a));
+    if ((kind === "k12" || kind === "shadowing") && attachments.length > 0) {
+      ctx.pack.emit("screenshot.received", {
+        submissionId: sub.id,
+        studentId: sub.studentId,
+        classId: sub.classId,
+        isoWeek: sub.isoWeek,
+        kind,
+        ...(sub.assignmentId === undefined ? {} : { assignmentId: sub.assignmentId }),
+        threadId: row.thread_id,
+        attachments,
+        at: sub.receivedAt,
+      });
+    }
   }
 }
 
-/** Every minute: the bursts quiet for `burstMinutes` are finished, oldest first. */
+/** Every minute: the photos of a student that have been quiet for `burstMinutes` are finished, oldest first. */
 export async function tick(ctx: Ctx): Promise<void> {
   if (modeOf(ctx) === "off") return;
   const now = ctx.clock.now().getTime();
-  const open = ctx.db.prepare("SELECT * FROM f_submissions_bursts WHERE state = 'open' ORDER BY last_at").all() as BurstRow[];
-  for (const row of open) {
-    if (new Date(row.last_at).getTime() + settingsOf(ctx, row.class_id).burstMinutes * MIN > now) continue;
+  // Cut off by a stop: the rules' reading stays.
+  ctx.db.prepare("UPDATE f_submissions_bursts SET state = 'done', outcome = 'interrupted' WHERE state = 'reading'").run();
+  const bursts = new Map<string, BurstRow[]>();
+  for (const row of ctx.db.prepare("SELECT * FROM f_submissions_bursts WHERE state = 'open' ORDER BY last_at").all() as BurstRow[]) {
+    const key = `${row.student_id} ${row.thread_id}`;
+    bursts.set(key, [...(bursts.get(key) ?? []), row]);
+  }
+  for (const rows of bursts.values()) {
+    const last = rows.at(-1);
+    if (!last || Date.parse(last.last_at) + settingsOf(ctx, last.class_id).burstMinutes * MIN > now) continue;
     try {
-      await finish(ctx, row);
+      await finish(ctx, rows);
     } catch (err) {
-      ctx.log.error({ err: msgOf(err), submission: row.submission_id }, "submission not finished");
+      ctx.log.error({ err: msgOf(err), submission: last.submission_id }, "submission not finished");
     }
   }
 }

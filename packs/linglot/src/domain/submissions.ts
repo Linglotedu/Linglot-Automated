@@ -176,6 +176,11 @@ export class SubmissionStore {
     return { ...s, mediaIds: media };
   }
 
+  /** Makes `mediaIds` the pages of a submission (a burst was sorted into its assignments). */
+  setMedia(id: string, mediaIds: string[]): void {
+    this.db.prepare("UPDATE p_linglot_submissions SET media_json = ? WHERE id = ?").run(JSON.stringify([...new Set(mediaIds)]), id);
+  }
+
   /** The times that close the class's weeks (its Saturday deadline and Sunday close). */
   weekTimes(classId: string): WeekTimes {
     return this.times(classId);
@@ -287,6 +292,13 @@ export class SubmissionStore {
       | { due_at: string; given_by: string }
       | undefined;
     return r ? { dueAt: new Date(r.due_at), by: r.given_by } : undefined;
+  }
+
+  /** The assignments a student still has more time for at `t`, with their weeks. */
+  runningExtensions(studentId: string, t: Date): { assignmentId: string; isoWeek: string }[] {
+    return this.db
+      .prepare("SELECT e.assignment_id AS assignmentId, a.iso_week AS isoWeek FROM p_linglot_extensions e JOIN p_linglot_assignments a ON a.id = e.assignment_id WHERE e.student_id = ? AND e.due_at > ? ORDER BY a.iso_week")
+      .all(studentId, new Date(t.getTime() - MINUTE).toISOString()) as { assignmentId: string; isoWeek: string }[];
   }
 
   private dueOf(assignmentId: string | undefined): Date | undefined {

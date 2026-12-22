@@ -133,7 +133,7 @@ Each family's private group is on from the moment Vinh is started. For a family 
 - **Friday evening, Saturday 08:00, Sunday 08:00**: the week's work still missing.
 - **Monday 11:00**: a gentle note if last week's work is missing, with praise where it went well.
 - **When a teacher reports them absent or late**: an invitation to join now, with the link; the morning after a missed lesson: the recording, what was covered and the homework.
-- **When work is handed in**: Vinh records it; a blurred photo is asked for again.
+- **When work is handed in**: Vinh records it, each piece on its own when several come at once; a Drive or Docs link is recorded too, but a teacher has to open it; a blurred photo is asked for again.
 
 Once a kind of work is in, he stops asking about it. A student reported ill is not asked.
 
