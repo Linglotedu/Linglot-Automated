@@ -831,7 +831,7 @@ export class ZaloChannel implements Channel {
   async oldMessages(groupId: string, from?: OldMessagesPage["next"]): Promise<OldMessagesPage> {
     let page: Awaited<ReturnType<ZcaApiLike["getCloudMessage"]>>;
     try {
-      page = await this.requireApi().getCloudMessage(groupId, from?.before, { isOld: from?.old ?? false });
+      page = await this.withTimeout(this.requireApi().getCloudMessage(groupId, from?.before, { isOld: from?.old ?? false }), ACCOUNT_INFO_TIMEOUT_MS);
     } catch (err) {
       if (err instanceof ZaloApiError && err.code === NO_OLDER_MESSAGES) return { messages: [] };
       throw err;

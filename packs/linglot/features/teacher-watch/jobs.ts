@@ -24,10 +24,10 @@ export const teacherWatchJobs: JobDef[] = [
   },
   {
     // Each morning (setting sheetCheckAt): the lessons of the day before that have a report, checked against the class
-    // file. Late by up to 4 hours after a restart it still runs; the request goes once per lesson.
+    // file. When the PC was off then, it still runs any time later the same day; the request goes once per lesson.
     id: "sheet-check",
     schedule: (settings) => ({ cron: cronAt((settings as WatchSettings).sheetCheckAt) }),
-    catchUpMinutes: 240,
+    catchUpMinutes: 16 * 60,
     run(c, info) {
       return sheetCheck(c as Ctx, info.scheduledFor);
     },

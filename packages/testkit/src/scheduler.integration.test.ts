@@ -122,6 +122,18 @@ describe("recurring jobs", () => {
     expect(alerts.map((a) => [a.level, a.key])).toEqual([["warn", "job-skipped:hw:post"]]);
   });
 
+  it("says nothing about a repeating tick that was missed: the next one does the work", async () => {
+    addJob({ id: "tick", schedule: () => ({ cron: "*/10 * * * *" }), catchUpMinutes: 2 });
+    scheduler.start();
+    await scheduler.stop();
+    await clock.set(new Date(clock.now().getTime() + 9 * 3_600_000 + 5 * 60_000));
+    scheduler = make();
+    scheduler.start();
+    await clock.advance(0);
+    expect(scheduler.list()[0]).toMatchObject({ lastStatus: "skipped" });
+    expect(alerts).toEqual([]);
+  });
+
   it("runs only the latest of several missed occurrences", async () => {
     addJob({ id: "daily", schedule: () => ({ cron: "0 8 * * *" }), catchUpMinutes: 120 });
     scheduler.start();

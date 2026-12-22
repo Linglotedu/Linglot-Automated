@@ -36,7 +36,7 @@ export const registryJobs: JobDef[] = [
   {
     id: "roster-import",
     schedule: (s) => ({ cron: cronAt((s as RegistrySettings).rosterImportAt) }),
-    catchUpMinutes: 180,
+    catchUpMinutes: 18 * 60, // any time later the same day: it only reads
     async run(c) {
       const ctx = asCtx(c);
       if (modeOf(ctx) === "off") return;

@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  Alerts, Archive, Asks, Broadcasts, CommandBus, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
+  Alerts, Archive, Asks, Broadcasts, CatchUp, CommandBus, ConnectionLog, coreMigrations, createCoreMaintenance, createLogger, databaseLost, dropTestLimitOverrides, DB_FILE, DB_LOST_EN, DB_LOST_VI, DB_MARKER, Directory, Dispatcher, Drafts,
   EmailSink, enabledWithCore, EventBus, Heartbeat, integrityCheck, isMoved, loadMachineConfig, MediaStore, migrate, MigrationError, ModeRegistry, Limiter, classOpen, startReach, startState,
   openDatabase, Outbox, Pipeline, PluginHost, registerCoreSettings, ActionNames, IntentLog, Conversation, capabilitySheet, TypingIndicator, type CommandSettings, Scheduler, SettingsRegistry, sweepStaging,
   TelegramSink, testModeAllowList, audienceOf, refusalOf, REFUSAL_TEXT, langOf, type OutboxSettings, withCoreFeatures, WorkflowEngine, CORE_MAINTENANCE_ID, TAKEOVER_REASON,
@@ -469,8 +469,9 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
     const allowList = testModeAllowList({ testMode: machine.testMode, testAllowList: machine.testAllowList, ...(machine.testGroupId !== undefined ? { testGroupId: machine.testGroupId } : {}) });
     const random = o.random ?? Math.random;
     const channel = o.dryRun ? dryRunChannel(o.channel, clock, logger) : o.channel;
+    const link = new ConnectionLog(db);
     const dispatcher = new Dispatcher({
-      outbox, limiter, channel, directory, archive, bus: events, settings, clock, random, pinned, logger,
+      outbox, limiter, channel, directory, archive, bus: events, settings, clock, random, pinned, logger, link,
       allowedThreads: () => allowList,
       // The approval of a main-group post was checked when it was queued.
       refusalOf: (m) => refusalOf(m, "queued", { directory, pinned }),
@@ -638,6 +639,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       templatesDir: join(o.assetsRoot, "templates"),
       waitMinutes: () => commandSettings().suggestionMinutes,
     });
+    const catchUp = new CatchUp({ link, clock, channel, groups: () => directory.activeGroups(), deliver: (events) => pipeline.catchUp(events), log: logger });
     launcher.setOverridesProvider(() => settings.overrideDefaults());
     // The launcher leaves alerts (for example the post-update watch) as files; read them now, not at the next start.
     launcher.onAlertsPending(() => {
@@ -713,6 +715,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
       try {
         stopStatusWatch?.();
         cancelDownTimer?.();
+        catchUp.stop();
         (channel as Channel & { stop?: () => void }).stop?.();
         await channelStart;
         // Let messages already being handled finish (their replies still need the database), at most 10 s.
@@ -769,6 +772,7 @@ async function composeBot(o: ComposeOptions): Promise<Bot> {
           }
           alerts.raise({ level: "critical", key: "channel.start", titleVi: "Không kết nối được Zalo", detailVi: `Kênh Zalo không khởi động được: ${msgOf(err)}`, titleEn: "Could not connect to Zalo", detailEn: `The Zalo channel did not start: ${msgOf(err)}` });
         });
+        catchUp.start();
         heartbeat.start();
         void maintenance.checkClock().catch((err: unknown) => logger.warn({ err: msgOf(err) }, "clock check failed"));
         logger.info({ version, dryRun: o.dryRun, loaded: features.loaded.length, failed: features.failed.length }, "bot started");

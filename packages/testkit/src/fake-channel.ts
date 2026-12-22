@@ -16,6 +16,7 @@ import {
   MediaError,
   type MemberInfo,
   type MessageRef,
+  type OldMessagesPage,
   type OutgoingMessage,
   type SentRef,
 } from "@linglot/core";
@@ -99,6 +100,24 @@ export class FakeChannel implements Channel {
     return Promise.resolve([...(this.members.get(groupId) ?? [])]);
   }
 
+  /** What `oldMessages` gives per group: messages written while nobody listened (see `wrote`). One page per group. */
+  history = new Map<string, IncomingEvent[]>();
+  /** Every group asked for, in order. */
+  historyReads: { groupId: string; at: Date }[] = [];
+  /** Groups whose older messages Zalo refuses. */
+  historyRefused = new Set<string>();
+
+  oldMessages(groupId: string): Promise<OldMessagesPage> {
+    this.historyReads.push({ groupId, at: this.opts.clock?.now() ?? new Date(0) });
+    if (this.historyRefused.has(groupId)) return Promise.reject(new Error("refused"));
+    return Promise.resolve({ messages: [...(this.history.get(groupId) ?? [])].reverse() });
+  }
+
+  /** Somebody writes in a group while the account does not listen: no event, only in the group's history. */
+  wrote(partial: Partial<IncomingEvent> & { threadId: string; at: Date }): void {
+    this.history.set(partial.threadId, [...(this.history.get(partial.threadId) ?? []), this.event(partial)]);
+  }
+
   /** Makes `refId` downloadable. */
   addMedia(refId: string, bytes: Uint8Array | string, mime = "image/jpg"): void { // as Zalo labels its photos
     this.media.set(refId, { bytes: typeof bytes === "string" ? new TextEncoder().encode(bytes) : bytes, mime });
@@ -122,13 +141,17 @@ export class FakeChannel implements Channel {
 
   /** Builds a full event from the given parts (defaults fill the rest) and hands it to the listener. */
   deliver(partial: Partial<IncomingEvent> = {}): void {
-    const e = Object.fromEntries(Object.entries(partial).filter(([, v]) => v !== undefined)) as Partial<IncomingEvent>;
     if (!this.onEvent) throw new Error("FakeChannel: start() has not been called");
+    this.onEvent(this.event(partial));
+  }
+
+  private event(partial: Partial<IncomingEvent>): IncomingEvent {
+    const e = Object.fromEntries(Object.entries(partial).filter(([, v]) => v !== undefined)) as Partial<IncomingEvent>;
     const n = ++this.counter;
     const msgId = e.msgId ?? `in-${n}`;
     const threadId = e.threadId ?? "thread-1";
     const threadKind = e.threadKind ?? "group";
-    const event: IncomingEvent = {
+    return {
       kind: "message",
       senderId: "user-1",
       senderName: "Người thử",
@@ -141,7 +164,6 @@ export class FakeChannel implements Channel {
       threadKind,
       ref: e.ref ?? { msgId, cliMsgId: `cli-${msgId}`, threadId, threadKind },
     };
-    this.onEvent(event);
   }
 
   disconnect(code?: number): void {
