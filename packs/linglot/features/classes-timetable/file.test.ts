@@ -103,30 +103,19 @@ describe("a lesson changed in the chat", () => {
 });
 
 describe("while he only drafts, or the feature is off", () => {
-  it("the change counts, the file is left alone and he says so; it is corrected once he is started", async () => {
+  it("what somebody told him to change is changed in the file too, while he only drafts what he does by himself", async () => {
     await start("shadow");
-    const said = await say(MOVE, MOVING);
-    expect(said).toContain("còn file lớp thì em chưa sửa");
-    expect(said).not.toMatch(/sửa (?:thẳng )?trong file/u);
-    expect(lessons()).toEqual(MOVED);
-    // The file still shows the old lesson: the timetable does not flip back.
+    expect(await say(MOVE, MOVING)).not.toContain("em chưa sửa");
+    expect([cell("Thứ 3"), cell("Thứ 4")]).toEqual([AWAY, "HỌC BUỔI 12 lúc 19h30"]);
     await until(10, 0);
     expect(lessons()).toEqual(MOVED);
-    expect(sheets.writes).toEqual([]);
-    setMode("auto");
-    await until(10, 20);
-    expect([cell("Thứ 3"), cell("Thứ 4")]).toEqual([AWAY, "HỌC BUỔI 12 lúc 19h30"]);
-    expect(lessons()).toEqual(MOVED);
+    expect(cell("Thứ 4", TRIAL)).toBe("");
   });
 
-  it("holds for a class he was not started for", async () => {
+  it("so it is for a class he was not started for", async () => {
     await start();
     t.bot.services.settings.setOverride("outbox", "classes", ["B2.2"], "test", "test");
-    expect(await say(MOVE, MOVING)).toContain("còn file lớp thì em chưa sửa");
-    await until(10, 0);
-    expect(sheets.writes).toEqual([]);
-    t.bot.services.settings.setOverride("outbox", "classes", ["B1.9", "B2.2"], "test", "test");
-    await until(10, 20);
+    expect(await say(MOVE, MOVING)).not.toContain("em chưa sửa");
     expect(cell("Thứ 4")).toBe("HỌC BUỔI 12 lúc 19h30");
   });
 
@@ -143,7 +132,7 @@ describe("while he only drafts, or the feature is off", () => {
     expect(cell("Thứ 5")).toContain("Nạp BT wb");
   });
 
-  it("drops the correction of a cell a person changed in between", async () => {
+  it("a person who changes the cell afterwards has the last word", async () => {
     await start("shadow");
     await say("B1.9 nghỉ thứ 6 tuần này", { op: "cancel", date: "thứ 6 tuần này" });
     expect(lessons()).toEqual(["2026-12-22-2000 12"]);
@@ -152,14 +141,15 @@ describe("while he only drafts, or the feature is off", () => {
     setMode("auto");
     await until(10, 20);
     expect(cell("Thứ 6")).toBe("HỌC BUỔI 13 lúc 17h");
-    expect(sheets.writes).toEqual([]);
     expect(lessons()).toEqual(["2026-12-22-2000 12", "2026-12-25-1700 13"]);
   });
 
-  it("switched off: nothing is written, and nothing is written later either; what was said still counts", async () => {
+  it("switched off: a correction that could not be written is not written later either; what was said still counts", async () => {
     await start("shadow");
+    sheets.failing = new Error("down");
     await say(MOVE, MOVING);
     setMode("off");
+    sheets.failing = undefined;
     await until(9, 40);
     setMode("auto");
     await until(10, 20);

@@ -17,8 +17,8 @@ viên). Điều Vinh tự suy ra không bao giờ đè lên lời người nói.
 nói rõ và nêu địa chỉ cần chia sẻ. Đổi sang file khác thì kế hoạch từ hôm nay của file cũ và những gì đang chờ ghi vào đó được bỏ.
 
 **Chat thắng file.** Điều vừa nói trong chat có hiệu lực ngay, kể cả khi tuần đó đã có trong file: Vinh đổi lịch của mình rồi sửa
-đúng ô của những buổi đó trong tab KẾ HOẠCH và nói đã sửa ô nào. Sau đó có người sửa ô ấy thì theo file. Ở "nháp" lịch mới vẫn có
-hiệu lực nhưng file để yên; Vinh sửa khi được bắt đầu, nếu ô vẫn như cũ. Tab "THỬ NGHIỆM TRỢ GIẢNG" không bao giờ đọc hay ghi.
+đúng ô của những buổi đó trong tab KẾ HOẠCH và nói đã sửa ô nào. Sau đó có người sửa ô ấy thì theo file. Ở "nháp" cũng
+vậy: ban quản lý bảo đổi thì Vinh đổi cả lịch lẫn file. Tab "THỬ NGHIỆM TRỢ GIẢNG" không bao giờ đọc hay ghi.
 
 ## Ai dùng
 
