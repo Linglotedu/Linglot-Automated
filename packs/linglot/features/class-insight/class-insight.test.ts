@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, resultsOf, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, NoticeStore, ScoreStore, SessionCalendar, StudentStore, SubmissionStore, WeekStore, type Slot } from "../../src/index.js";
+import type { AiInput } from "@linglot/core";
 import { classInsightMigrations } from "./migrations.js";
 
 /**
@@ -99,6 +100,11 @@ async function start(o: { at: Date; mode?: Mode; modes?: Record<string, Mode> })
   return { t, b22, b17 };
 }
 
+/** Asks for the tool and passes on whatever it answered, a refusal or a read-back included. */
+const relays = (action: string, args: Record<string, unknown> = {}) => (i: AiInput): unknown => {
+  const last = resultsOf(i).filter((r) => r.action === action).at(-1);
+  return last ? { reply: last.text } : { tools: [{ action, args }] };
+};
 const textsTo = (t: TestBot, thread: string): string[] => t.channel.sent.filter((m) => m.threadId === thread).map((m) => m.text ?? "");
 const dm = (t: TestBot, from: string, text: string) => t.say(from, from, text, { threadKind: "user" });
 async function until(t: TestBot, d: number, h: number, m: number): Promise<void> {
@@ -111,6 +117,7 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
     // That one line is read by the family: it goes out once answers to families run.
     t.bot.services.modes.set("family-qa", "auto", { kind: "admin-page" }, "test");
+    t.ai.reply(hears(/lop nao dang cham/), calls("progress.overview", { behindOnly: true }));
     await t.say(PG, BQL, "@Linglot lớp nào đang chậm?", TAG);
     await t.flush();
     const here = textsTo(t, PG);
@@ -124,12 +131,14 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     expect(answer).not.toContain("B2.2:");
   }, 120_000);
 
-  it("a GV asking for every class is refused, and still sees their own class's week", async () => {
+  it("a GV asking for every class is refused (by the access table), and still sees their own class's week", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    t.ai.reply(hears(/lop nao dang cham/), relays("progress.overview", { behindOnly: true }));
+    t.ai.reply(hears(/lop b2\.2 tuan nay/), calls("class.week", { classId: "B2.2" }));
     await dm(t, GV, "lớp nào đang chậm?");
     await t.flush();
     const refused = textsTo(t, GV).join("\n");
-    expect(refused).toContain("quản lý");
+    expect(refused).toContain("không được dùng ở đây");
     expect(refused).not.toMatch(/B1\.7|C1\.2|%/u);
 
     await dm(t, GV, "lớp B2.2 tuần này thế nào?");
@@ -144,6 +153,7 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
     const LEAD = "lead-b2";
     t.bot.services.directory.grantRole(LEAD, "chuyen_mon", { classId: "B2" });
+    t.ai.reply(hears(/lop nao dang cham/), calls("progress.overview", { behindOnly: true }));
     await dm(t, LEAD, "lớp nào đang chậm?");
     await t.flush();
     const all = textsTo(t, LEAD).join("\n");
@@ -152,6 +162,7 @@ describe("class-insight: which classes are behind (scenarios §6, §8.D)", () =>
 
   it("week.summary gives the management the week in a few lines", async () => {
     const { t } = await start({ at: vnDate(2026, 12, 23, 10, 0) });
+    t.ai.reply(hears(/tuan nay on khong/), calls("week.summary"));
     await t.say(CONTROL, BQL, "tuần này ổn không?");
     await t.flush();
     const s = textsTo(t, CONTROL).join("\n");
@@ -167,7 +178,9 @@ describe("class-insight: staff.remind", () => {
     t.bot.services.db
       .prepare("INSERT INTO f_handoff_waiting (msg_id, thread_id, class_id, student_id, sender_id, at, state) VALUES (?, ?, ?, ?, ?, ?, 'waiting')")
       .run("m-parent-1", PG, "B2.2", b22[0], PARENT, vnDate(2026, 12, 23, 8, 0).toISOString());
-    await t.say(CONTROL, BQL, "nhắc giáo viên lớp B2.2");
+    // Run straight, as the feature does it: the chat's own read-back of the tool is a separate matter from the one this feature asks.
+    const remind = () => t.bot.services.commands.run({ action: "staff.remind", args: { classId: "B2.2" }, requester: { kind: "person", zaloId: BQL, threadId: CONTROL }, reason: "test" });
+    await remind();
     await t.flush();
     expect(textsTo(t, GV)).toEqual([]);
     expect(textsTo(t, BQL).join("\n")).toContain("nhắn riêng giáo viên lớp B2.2 nhắc: trả lời 1 tin của phụ huynh đang chờ. Đúng không ạ?");
@@ -178,9 +191,9 @@ describe("class-insight: staff.remind", () => {
     expect(sent[0]).toContain("lớp B2.2 còn việc đang chờ");
     expect(sent[0]).toContain("trả lời 1 tin của phụ huynh đang chờ");
 
-    await t.say(CONTROL, BQL, "nhắc giáo viên lớp B2.2");
+    const again = await remind();
     await t.flush();
-    expect(textsTo(t, CONTROL).at(-1)).toContain("lúc 10:00 hôm nay rồi");
+    expect(again.result?.messageVi).toContain("lúc 10:00 hôm nay rồi");
     expect(textsTo(t, GV)).toHaveLength(1);
   }, 120_000);
 });

@@ -1,3 +1,4 @@
+import { ask, askAndConfirm } from "../ask.js";
 import { vnDate } from "@linglot/core";
 import { ClassStore, MakeUpStore, SessionCalendar, StudentStore } from "@linglot/pack-linglot";
 import { CLASS, CONTROL, COORDINATOR, GV, MAIN, OWNER, STUDENTS, TEACHERS, type PilotPart, type PilotStudent, type PilotWorld } from "./world.js";
@@ -94,8 +95,7 @@ export const t9: PilotPart = {
         const asked = makeUp(w.sentTo(CONTROL));
         w.check("Nghỉ 2 buổi liền: hỏi nhóm vận hành một lần, nêu nội dung từng buổi và số buổi đề xuất", asked.length === 1 && [AWAY.name, "buổi 9 (15/12): Unit 4, thì quá khứ", "buổi 10 (18/12)", "kèm bù 1 buổi"].every((x) => (asked[0] ?? "").includes(x)), asked.join(" | "));
         w.check("Chưa có lệnh thì không giao giáo viên", makeUp(w.sentTo(TEACHERS)).length === 0);
-        await w.t.say(CONTROL, COORDINATOR, `${given(AWAY)} kèm 1 buổi nhé`);
-        await w.t.flush();
+        await askAndConfirm(w.t, CONTROL, COORDINATOR, `${given(AWAY)} kèm 1 buổi nhé`, "makeup.order", { classId: CLASS, student: given(AWAY), lessons: 1 });
         const told = makeUp(w.sentTo(TEACHERS));
         w.check("Cô Hiền chốt: giao nhóm giáo viên, kèm nội dung", told.length === 1 && (told[0] ?? "").includes(AWAY.name) && (told[0] ?? "").includes("Unit 4, luyện nghe"), told.join(" | "));
         await w.t.say(TEACHERS, GV, "cô nhận được rồi nhé");
@@ -111,7 +111,7 @@ export const t9: PilotPart = {
     {
       at: "Wed 20:30",
       async do(w) {
-        await w.t.say(TEACHERS, GV, `cô kèm ${given(AWAY)} buổi 9 rồi nhé`);
+        await ask(w.t, TEACHERS, GV, `cô kèm ${given(AWAY)} buổi 9 rồi nhé`, "makeup.done", { classId: CLASS, student: given(AWAY), session: 9, all: true });
         await w.t.flush();
         w.check("Giáo viên báo đã kèm: ghi lại, đủ buổi thì thôi nhắc", stores(w).makeups(AWAY).map((m) => m.state).join() === "done" && makeUp(w.sentTo(TEACHERS)).at(-1)?.includes("kèm đủ rồi") === true, makeUp(w.sentTo(TEACHERS)).at(-1) ?? "");
       },
@@ -137,7 +137,7 @@ export const t9: PilotPart = {
       async do({ t, check, sentTo }) {
         const sent = fees(sentTo(CONTROL));
         check("5 ngày sau chưa báo thu xong: nhắc lại", sent.length === 2, sent.join(" | "));
-        await t.say(CONTROL, OWNER, `${CLASS} đã thu xong`);
+        await ask(t, CONTROL, OWNER, `${CLASS} đã thu xong`, "fees.collected", { classId: CLASS });
         await t.flush();
         check("Cô Hà báo thu xong: thôi nhắc", sentTo(CONTROL).at(-1)?.includes("thu xong rồi") === true, sentTo(CONTROL).at(-1) ?? "");
       },

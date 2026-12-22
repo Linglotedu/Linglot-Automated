@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { vnDate, type Mode } from "@linglot/core";
 import { passTo } from "@linglot/testkit/simulate";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, hears, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, SessionCalendar } from "../../src/index.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
 
@@ -56,13 +56,16 @@ const lessons = (): string[] => {
 };
 const cell = (day: string, tab = PLAN): string => sheets.sheets[SHEET]?.[tab]?.find((r) => r[1] === day)?.[2] ?? "";
 const type = (day: string, text: string): void => void ((sheets.sheets[SHEET]?.[PLAN]?.find((r) => r[1] === day) as string[])[2] = text);
-const say = async (text: string, who = BOSS): Promise<string> => {
+/** The scripted AI picks the tool the words meant. */
+const say = async (text: string, args: Record<string, unknown>, who = BOSS): Promise<string> => {
+  t.ai.reply(hears(new RegExp(text.normalize("NFD").replace(/\p{M}/gu, "").replace(/đ/gu, "d").toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "u")), calls("class.request", { text, classId: CLASS, ...args }));
   await t.say(CONTROL, who, text);
   await t.flush();
   return t.channel.sent.filter((m) => m.threadId === CONTROL).at(-1)?.text ?? "";
 };
 const setMode = (mode: Mode): void => t.bot.services.modes.set("classes-timetable", mode, { kind: "admin-page" }, "test");
 const MOVE = "B1.9 buổi thứ 3 tuần này chuyển sang thứ 4 lúc 19h30";
+const MOVING = { op: "move", date: "thứ 3 tuần này", to: "thứ 4 tuần này", time: "19h30" };
 /** What Tuesday says then: where the lesson went, and the homework that was there. */
 const AWAY = "Nghỉ học (học vào Thứ 4 23/12/2026)\nNộp vở ghi";
 const MOVED = ["2026-12-23-1930 12", "2026-12-25-2000 13"];
@@ -70,7 +73,7 @@ const MOVED = ["2026-12-23-1930 12", "2026-12-25-2000 13"];
 describe("a lesson changed in the chat", () => {
   it("moves at once with its number, the plan is corrected in the very cells, and the teachers hear of it once", async () => {
     await start();
-    const said = await say(MOVE);
+    const said = await say(MOVE, MOVING);
     expect(said).toContain("sửa luôn ô");
     expect(said).not.toMatch(/#A\d/u);
     expect(lessons()).toEqual(MOVED);
@@ -83,7 +86,7 @@ describe("a lesson changed in the chat", () => {
 
   it("is called off by the class's own teacher, nobody asked, and the plan says so", async () => {
     await start();
-    await say("B1.9 nghỉ thứ 6 tuần này", GV);
+    await say("B1.9 nghỉ thứ 6 tuần này", { op: "cancel", date: "thứ 6 tuần này" }, GV);
     expect(lessons()).toEqual(["2026-12-22-2000 12"]);
     expect(cell("Thứ 6")).toContain("Nghỉ học");
     expect(t.bot.services.db.prepare("SELECT COUNT(*) AS n FROM asks").get()).toEqual({ n: 0 });
@@ -91,7 +94,7 @@ describe("a lesson changed in the chat", () => {
 
   it("gives way to what a person writes in that cell later", async () => {
     await start();
-    await say(MOVE);
+    await say(MOVE, MOVING);
     type("Thứ 4", "HỌC BUỔI 12 lúc 18h");
     await until(9, 40);
     expect(lessons()).toEqual(["2026-12-23-1800 12", "2026-12-25-2000 13"]);
@@ -102,7 +105,7 @@ describe("a lesson changed in the chat", () => {
 describe("while he only drafts, or the feature is off", () => {
   it("the change counts, the file is left alone and he says so; it is corrected once he is started", async () => {
     await start("shadow");
-    const said = await say(MOVE);
+    const said = await say(MOVE, MOVING);
     expect(said).toContain("còn file lớp thì em chưa sửa");
     expect(said).not.toMatch(/sửa (?:thẳng )?trong file/u);
     expect(lessons()).toEqual(MOVED);
@@ -119,7 +122,7 @@ describe("while he only drafts, or the feature is off", () => {
   it("holds for a class he was not started for", async () => {
     await start();
     t.bot.services.settings.setOverride("outbox", "classes", ["B2.2"], "test", "test");
-    expect(await say(MOVE)).toContain("còn file lớp thì em chưa sửa");
+    expect(await say(MOVE, MOVING)).toContain("còn file lớp thì em chưa sửa");
     await until(10, 0);
     expect(sheets.writes).toEqual([]);
     t.bot.services.settings.setOverride("outbox", "classes", ["B1.9", "B2.2"], "test", "test");
@@ -129,8 +132,8 @@ describe("while he only drafts, or the feature is off", () => {
 
   it("writes the correction as things stand at the start: a change said again is the one that counts", async () => {
     await start("shadow");
-    await say(MOVE);
-    await say("B1.9 buổi thứ 4 tuần này chuyển sang thứ 5 lúc 18h");
+    await say(MOVE, MOVING);
+    await say("B1.9 buổi thứ 4 tuần này chuyển sang thứ 5 lúc 18h", { op: "move", date: "thứ 4 tuần này", to: "thứ 5 tuần này", time: "18h" });
     setMode("auto");
     await until(9, 40);
     expect(lessons()).toEqual(["2026-12-24-1800 12", "2026-12-25-2000 13"]);
@@ -142,7 +145,7 @@ describe("while he only drafts, or the feature is off", () => {
 
   it("drops the correction of a cell a person changed in between", async () => {
     await start("shadow");
-    await say("B1.9 nghỉ thứ 6 tuần này");
+    await say("B1.9 nghỉ thứ 6 tuần này", { op: "cancel", date: "thứ 6 tuần này" });
     expect(lessons()).toEqual(["2026-12-22-2000 12"]);
     type("Thứ 6", "HỌC BUỔI 13 lúc 17h");
     await until(9, 40);
@@ -155,7 +158,7 @@ describe("while he only drafts, or the feature is off", () => {
 
   it("switched off: nothing is written, and nothing is written later either; what was said still counts", async () => {
     await start("shadow");
-    await say(MOVE);
+    await say(MOVE, MOVING);
     setMode("off");
     await until(9, 40);
     setMode("auto");

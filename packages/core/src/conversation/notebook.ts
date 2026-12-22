@@ -40,7 +40,7 @@ const CLAIMS: { what: string; re: RegExp; kept: (t: DoneTool) => boolean }[] = [
   },
   {
     what: "nói đã hủy, duyệt hoặc từ chối một yêu cầu #A mà chưa gọi công cụ nào làm việc đó",
-    re: /\b(?:huy|bo|duyet|tu choi|cancel(?:led)?|dropped|approved|rejected)\b[^.!?]{0,40}#a\d+/u,
+    re: /\b(?:em (?:da|vua) |da |vua |i(?:'ve| have) )(?:huy|bo|duyet|tu choi|cancel(?:led)?|dropped|approved|rejected)\b[^.!?]{0,40}#a\d+/u,
     kept: (t) => t.records,
   },
   {

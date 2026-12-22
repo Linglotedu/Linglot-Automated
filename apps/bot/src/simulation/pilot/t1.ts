@@ -1,3 +1,4 @@
+import { ask, askAndConfirm } from "../ask.js";
 import { calls, hears } from "@linglot/testkit/test-bot";
 import { CONTROL, COORDINATOR, GV, MAIN, OWNER, STAFF_GROUP, STUDENTS, TA, TEACHERS, CLASS, type PilotPart } from "./world.js";
 
@@ -14,17 +15,20 @@ export const t1: PilotPart = {
           await t.flush();
           return sentTo(CONTROL).at(-1) ?? "";
         };
-        await say(COORDINATOR, `nhập danh sách ${CLASS}`);
+        await ask(t, CONTROL, COORDINATOR, `nhập danh sách ${CLASS}`, "registry.importRoster", { classId: CLASS });
+        await t.flush();
         await t.run(10 * 60_000);
         const known = [MAIN, TEACHERS, STAFF_GROUP, ...STUDENTS.map((s) => s.threadId)].filter((id) => dir.group(id)?.confirmed === true);
         check("Vinh tự nhận ra mọi nhóm theo tên, không ai phải xác nhận", known.length === 3 + STUDENTS.length && !sentTo(CONTROL).some((x) => x.includes("chưa chắc, ")), `${known.length} nhóm`);
-        await say(COORDINATOR, `Lớp ${CLASS}: GV chính cô Lan, trợ giảng cô Mai`);
+        const said = `Lớp ${CLASS}: GV chính cô Lan, trợ giảng cô Mai`;
+        await ask(t, CONTROL, COORDINATOR, said, "class.request", { op: "gv", classId: CLASS, text: said, teacher: "cô Lan", assistant: "cô Mai" });
+        await t.flush();
         check("Cô Hiền phân công, Vinh xác nhận lại và ghi đúng người", dir.hasRole(GV, "gv", CLASS) && dir.hasRole(TA, "ta", CLASS) && sentTo(CONTROL).some((x) => x.includes("Lan") && x.includes("Mai")));
 
         const first = STUDENTS[0]!;
         const before = outbox.enqueue({ threadId: first.threadId, threadKind: "group", text: "thử" }, { priority: 1, idempotencyKey: "pilot:early", feature: "nudges", correlationId: "pilot" });
         check("Chưa bắt đầu thì chỉ soạn nháp", outbox.get(before.id)?.state === "draft");
-        await say(OWNER, `ngừng nhắn nhà ${STUDENTS[3]!.name} lớp ${CLASS}`);
+        await askAndConfirm(t, CONTROL, OWNER, `ngừng nhắn nhà ${STUDENTS[3]!.name} lớp ${CLASS}`, "family.voice", { classId: CLASS, students: [STUDENTS[3]!.name], on: false });
         const on = STUDENTS.map((s) => dir.voiceOn(s.threadId));
         check("Nhóm riêng bật sẵn, chỉ nhà cô bảo ngừng là tắt", on.join() === "true,true,true,false", on.join());
 

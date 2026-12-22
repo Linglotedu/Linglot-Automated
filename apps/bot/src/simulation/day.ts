@@ -1,5 +1,6 @@
 import { vnDate, vnParts, type GroupInfo, type MemberInfo, type OutboxSettings } from "@linglot/core";
 import { createLinglotPack, RosterNotConfigured, type RosterEntry, type RosterSource } from "@linglot/pack-linglot";
+import { ask } from "./ask.js";
 import { checkSends, simulateDays, type SendCheckId, type SimStep } from "@linglot/testkit/simulate";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 
@@ -126,14 +127,19 @@ export async function runDay(o: { assetsRoot?: string } = {}): Promise<DayReport
 
   const startBroadcast = async (t: TestBot, classes: string[], body: string): Promise<string | undefined> => {
     const since = t.clock.now().getTime();
-    await t.say(CONTROL, BQL, `gửi các nhóm ${classes.join(", ")}: ${body}`);
+    await ask(t, CONTROL, BQL, `gửi các nhóm ${classes.join(", ")}: ${body}`, "control.broadcast", { targets: classes.join(", "), text: body });
     await t.flush();
-    const code = askCode(textsTo(t, CONTROL, since));
+    await t.say(CONTROL, BQL, "ok");
+    await t.flush();
+    // The yes of a manager is the approval; if a preview with its own code still comes up, it is approved too.
+    const texts = textsTo(t, CONTROL, since);
+    const code = askCode(texts);
     if (code !== undefined) {
       await t.say(CONTROL, BQL, `${code} ok`);
       await t.flush();
+      return code;
     }
-    return code;
+    return texts.some((x) => x.startsWith("Đang gửi tin tới")) ? "ok" : undefined;
   };
 
   const script: SimStep[] = [

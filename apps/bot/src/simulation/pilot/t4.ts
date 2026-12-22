@@ -1,3 +1,4 @@
+import { ask } from "../ask.js";
 import { vnDate } from "@linglot/core";
 import { Families, NO_END, StudentStore, SubmissionStore, WeekStore, type AssignmentKind } from "@linglot/pack-linglot";
 import { CLASS, MAIN, STUDENTS, type PilotPart, type PilotStudent, type PilotWorld } from "./world.js";
@@ -46,7 +47,7 @@ export const t4: PilotPart = {
       async do(w) {
         const since = at(23, 19, 30);
         w.check("19:30 thứ 4: một tin gồm bài còn thiếu và câu hỏi bài trên web", only(heard(w, CLAIMS, since), "vở ghi", "Shadowing") && only(heard(w, ONTIME, since), "Shadowing"));
-        await w.t.say(CLAIMS.threadId, CLAIMS.parentZaloId, "con làm xong shadowing rồi ạ");
+        await ask(w.t, CLAIMS.threadId, CLAIMS.parentZaloId, "con làm xong shadowing rồi ạ", "homework.claim", { kinds: ["shadowing"], text: "con làm xong shadowing rồi ạ" });
         await w.t.flush();
       },
     },

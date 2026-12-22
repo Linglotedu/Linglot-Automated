@@ -1,11 +1,10 @@
 import { existsSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import { foldVi, lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
+import { lintAdditive, lintFeatureTables, vnDate, type Mode } from "@linglot/core";
 import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
 import { ClassStore, createLinglotPack, ImportStore, ScoreStore, StudentStore, SubmissionStore, WeekStore, type LinglotEmit, type LinglotEvents } from "../../src/index.js";
 import { FakeSheets } from "../../test/fixtures/fake-sheets.js";
 import { parseCorrection, parseEdit } from "./edits.js";
-import { weeklyStatsIntents } from "./intents.js";
 import { weeklyStatsMigrations } from "./migrations.js";
 import { looksLikeStats } from "./observers.js";
 

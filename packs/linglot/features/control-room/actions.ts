@@ -6,7 +6,7 @@ import { notDone, saidBy, staffTool } from "../../src/coping.js";
 import { postAction } from "./posts.js";
 import { dropRequestAction, pauseAction, startAction } from "./start.js";
 import {
-  aiSpendText, alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, REFUSAL, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
+  aiSpendText, alreadyStarted, answer, cancelHeld, dropAllHeld, FEATURE_ID, holdIfLate, placeAllowed, preview, render, RESUME_IN_SHADOW, resolveTargets, sentTodayText, startBroadcast, statusText, STOPPED_REFUSAL,
   stopSendingText, targetsAllowed, threadKindOf, TRIAL_REFUSAL, viewOf, WRONG_PLACE, type Ctx, type ReplyTo,
 } from "./engine.js";
 
@@ -99,20 +99,6 @@ const helpAction = staffTool(defineAction({
     return Promise.resolve(answer(actx, ctx.guide(actx.requester, { ...(a.topic ? { topic: a.topic } : {}), self: "control.help" })));
   },
 }));
-
-/** What anyone else gets for one of the commands above: a polite no that never repeats what they wrote. */
-const refuseAction = defineAction({
-  id: "control.refuse",
-  feature: FEATURE_ID,
-  readOnly: true,
-  args: z.object({ nonce }),
-  permission: ["everyone"],
-  hiddenFromHelp: true,
-  addressedOnly: true,
-  noConfirm: true,
-  idempotencyKey: (a) => a.nonce,
-  run: (actx) => Promise.resolve(answer(actx, REFUSAL)),
-});
 
 /** A stranger's words as one line: no line breaks or quote marks that could pass for someone else's message. */
 const oneLine = (s: string, max: number): string => {
@@ -364,6 +350,6 @@ const resumeSendAction = defineAction({
 });
 
 export const controlRoomActions = [
-  statusAction, sentTodayAction, aiSpendAction, broadcastAction, broadcastSendAction, helpAction, refuseAction, passOnAction, cancelHeldAction, stopSendingAction, resumeSendingAction,
+  statusAction, sentTodayAction, aiSpendAction, broadcastAction, broadcastSendAction, helpAction, passOnAction, cancelHeldAction, stopSendingAction, resumeSendingAction,
   resumeSendAction, postAction, startAction, pauseAction, dropRequestAction,
 ];

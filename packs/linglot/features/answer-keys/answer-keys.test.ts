@@ -1,13 +1,12 @@
 import { createCanvas } from "@napi-rs/canvas";
 import { afterEach, describe, expect, it } from "vitest";
 import { foldVi, lintAdditive, lintFeatureTables, vnDate, type AiInput, type AttachmentRef, type Mode } from "@linglot/core";
-import { createTestBot, type TestBot } from "@linglot/testkit/test-bot";
+import { calls, createTestBot, isTurn, messageOf, type TestBot } from "@linglot/testkit/test-bot";
 import { AnswerKeyStore, ClassBooks } from "../../src/domain/keys.js";
 import { ClassStore, createLinglotPack, type LinglotEvents } from "../../src/index.js";
 import { TeacherTasks } from "../../src/domain/teacher-tasks.js";
 import { itemsOfPage, type Ctx } from "./engine.js";
 import { answerKeysMigrations } from "./migrations.js";
-import { answerKeysIntents } from "./intents.js";
 import { NO_KEY } from "./no-key.js";
 import { bookName, parseTypedKey } from "./parse.js";
 
@@ -64,6 +63,9 @@ type Bus = {
 };
 const bus = (t: TestBot): Bus => t.bot.services.events as unknown as Bus;
 
+/** The scripted AI takes exactly this message to mean this tool: what the words said, as the model would pick it. */
+const asks = (t: TestBot, text: string, action: string, args: Record<string, unknown>): void => void t.ai.reply((i) => isTurn(i) && messageOf(i).startsWith(text), calls(action, args));
+
 /** Page 24 as the vision tier reads it: exercise 1 with three items, exercise 2 with two. */
 const PAGE_24 = {
   page: 24,
@@ -77,6 +79,7 @@ const PAGE_24 = {
 async function sendPage24(t: TestBot, from = GV): Promise<void> {
   t.channel.addMedia("k1", "trang đáp án", "image/jpeg");
   t.ai.reply(isKeyRead, PAGE_24);
+  asks(t, "Đáp án trang 24 sách B2 nhé", "key.add", { page: 24, book: "B2" });
   await t.say(from, from, "", { ...dm, msgId: "p1", attachments: [photo(1)] });
   await t.say(from, from, "Đáp án trang 24 sách B2 nhé", { ...dm, msgId: "p2" });
   await t.flush();
@@ -168,6 +171,7 @@ describe("answer-keys: adding a key", () => {
   it("an edit before “ok” changes only that item, and the “ok” stores the edited list", async () => {
     const t = await start();
     await sendPage24(t);
+    asks(t, "bài 1 câu 3 là has gone/has been", "key.fix", { exercise: "1", item: "3", change: "answers", answer: "has gone/has been" });
     await t.say(GV, GV, "bài 1 câu 3 là has gone/has been", dm);
     await t.flush();
     expect(textsTo(t, GV).join("\n")).toContain("Đã sửa trong bản nháp: trang 24 sách book-b2-sb, bài 1 câu 3: has gone → has gone / has been.");
@@ -184,8 +188,9 @@ describe("answer-keys: adding a key", () => {
     ]);
   });
 
-  it("takes a typed key, with no photo, also when the AI is out", async () => {
+  it("takes a typed key, with no photo", async () => {
     const t = await start();
+    asks(t, "đáp án trang 30 bài 2: 1 went, 2 saw/seen", "key.add", { page: 30, exercise: "2", items: "1 went, 2 saw/seen" });
     await t.say(GV, GV, "đáp án trang 30 bài 2: 1 went, 2 saw/seen", dm);
     await t.flush();
     expect(textsTo(t, GV).join("\n")).toContain("Đã lưu đáp án trang 30 sách book-b2-sb (2 câu)");
@@ -215,6 +220,8 @@ describe("answer-keys: adding a key", () => {
 
   it("asks about a book nobody uses, and about a photo whose page differs from the one typed", async () => {
     const t = await start();
+    asks(t, "đáp án trang 30 sách Prepre 6 bài 1: 1 went", "key.add", { page: 30, book: "Prepre 6", exercise: "1", items: "1 went" });
+    asks(t, "Đáp án trang 25", "key.add", { page: 25 });
     await t.say(GV, GV, "đáp án trang 30 sách Prepre 6 bài 1: 1 went", dm);
     await t.flush();
     expect(textsTo(t, GV).join("\n")).toContain("Sách “Prepre 6” em chưa gặp");
@@ -228,6 +235,8 @@ describe("answer-keys: adding a key", () => {
 
   it("keeps an item whose answers are only samples as an open question", async () => {
     const t = await start();
+    asks(t, "đáp án trang 30 bài 2: 1 went, 2 I like it", "key.add", { page: 30, exercise: "2", items: "1 went, 2 I like it" });
+    asks(t, "bài 2 câu 2 là câu mở", "key.fix", { exercise: "2", item: "2", change: "open" });
     await t.say(GV, GV, "đáp án trang 30 bài 2: 1 went, 2 I like it", dm);
     await t.flush();
     await t.say(GV, GV, "bài 2 câu 2 là câu mở", dm);
@@ -244,6 +253,7 @@ describe("answer-keys: fixing a stored key", () => {
     await sendPage24(t);
     await t.say(GV, GV, "ok", dm);
     await t.flush();
+    asks(t, "Bài 1 câu 2 chấp nhận cả 'seen'", "key.fix", { exercise: "1", item: "2", change: "variant", answer: "seen" });
     const approved: string[] = [];
     bus(t).on("key.approved", (e) => {
       approved.push(String(e.version));
@@ -263,6 +273,8 @@ describe("answer-keys: fixing a stored key", () => {
     await sendPage24(t);
     await t.say(GV, GV, "ok", dm);
     await t.flush();
+    asks(t, "bỏ câu 2, không tính", "key.fix", { item: "2", change: "exclude" });
+    asks(t, "bỏ câu 3, không tính", "key.fix", { item: "3", change: "exclude" });
     await t.say(GV, GV, "bỏ câu 2, không tính", dm);
     await t.flush();
     expect(textsTo(t, GV).join("\n")).toContain("Câu 2 của bài nào ạ: bài 1, 2?");
@@ -277,6 +289,9 @@ describe("answer-keys: fixing a stored key", () => {
 describe("answer-keys: only the books of one's own classes", () => {
   it("a GV cannot add or change the key of a book only another class uses; the BQL can", async () => {
     const t = await start("auto", { "answer-keys.books": { "B2.2": "Prepare 7", "B2.3": "Prepare 8" } });
+    asks(t, "đáp án trang 24 sách Prepare 7 bài 1: 1 went, 2 saw", "key.add", { page: 24, book: "Prepare 7", exercise: "1", items: "1 went, 2 saw" });
+    asks(t, "trang 24 sách Prepare 7 bài 1 câu 1 là gone", "key.fix", { page: 24, book: "Prepare 7", exercise: "1", item: "1", change: "answers", answer: "gone" });
+    asks(t, "đáp án trang 24 sách Prepare 7 bài 1: 1 gone, 2 seen", "key.add", { page: 24, book: "Prepare 7", exercise: "1", items: "1 gone, 2 seen" });
     await t.say(GV, GV, "đáp án trang 24 sách Prepare 7 bài 1: 1 went, 2 saw", dm);
     await t.flush();
     await t.say(GV, GV, "ok", dm);
@@ -360,6 +375,7 @@ describe("answer-keys: asking for what is missing", () => {
   it("asks which book a class uses, and stores the answer at once", async () => {
     const t = await start("auto", {});
     groups(t);
+    asks(t, "lớp B2.2 dùng sách Prepare 6", "key.book", { classId: "B2.2", book: "Prepare 6" });
     await bus(t).emit("key.missing", { classId: "B2.2" });
     await t.run(60_000);
     await t.flush();
@@ -414,6 +430,7 @@ describe("answer-keys: photos and files", () => {
     ];
     sheets.forEach((s, i) => t.ai.reply((input) => isKeyRead(input) && t.ai.calls.filter((c) => isKeyRead(c.input)).length === i + 1, s));
     sheets.forEach((_, i) => t.channel.addMedia(`k${i + 1}`, sheet(i + 1), "image/jpeg"));
+    asks(t, "đáp án cả sách B2", "key.add", { book: "B2" });
     await t.say("bql-1", "bql-1", "đáp án cả sách B2", { ...dm, msgId: "b1", attachments: sheets.map((_, i) => photo(i + 1)) });
     await t.flush();
     expect(textsTo(t, "bql-1")).toEqual([expect.stringContaining("em nhận đáp án sách book-b2-sb rồi ạ")]);
@@ -429,6 +446,7 @@ describe("answer-keys: photos and files", () => {
     expect(k.forPage(BOOK, 5)?.items[0]?.answers).toEqual(["old"]);
     expect(k.forPage(BOOK, 6)?.items.map((i) => `${i.exercise}/${i.item}`)).toEqual(["1/1", "2/1", "2/2"]);
     expect(k.forPage(BOOK, 7)?.items[0]?.open).toBe(true);
+    asks(t, "xem đáp án trang 6 sách B2", "key.show", { page: 6, book: "B2" });
     await t.say("bql-1", "bql-1", "xem đáp án trang 6 sách B2", dm);
     await t.flush();
     expect(textsTo(t, "bql-1").at(-1)).toContain("Đáp án trang 6 (Unit 2), sách book-b2-sb:");

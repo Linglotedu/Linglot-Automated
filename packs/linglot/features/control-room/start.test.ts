@@ -106,8 +106,9 @@ describe("“Vinh bắt đầu đi”", () => {
     expect([send(t, "p19"), send(t, "p22")]).toEqual(["queued", "queued"]);
   });
 
-  it("is the management's to say, and works without the AI too", async () => {
+  it("is the management's to say", async () => {
     const t = await start();
+    t.ai.reply(hears(/bat dau di/), calls("vinh.start"));
     await say(t, "Vinh bắt đầu đi", TEACHER);
     expect(modes(t).get("reminders")).toBe("shadow");
     const asked = await say(t, "Vinh bắt đầu đi");
@@ -123,6 +124,7 @@ describe("“Vinh tạm nghỉ”", () => {
     await t.bot.services.commands.run({ action: "vinh.start", args: {}, requester: { kind: "admin-page" }, reason: "test" });
     for (const m of t.bot.services.modes.list()) if (m.mode === "shadow" && m.feature !== "monthly-report") t.bot.services.modes.set(m.feature, "auto", { kind: "admin-page" }, "test");
     const waiting = t.bot.services.outbox.enqueue({ threadId: "p19", threadKind: "group", text: "mai" }, { priority: 3, idempotencyKey: "later", feature: "nudges", correlationId: "t", notBefore: vnDate(2026, 12, 22, 9, 0) });
+    t.ai.reply(hears(/tam nghi/), calls("vinh.pause"));
     expect(await say(t, "Vinh tạm nghỉ")).toContain("quay về soạn nháp");
     expect(t.bot.services.outbox.get(waiting.id)?.state).toBe("cancelled");
     expect(modes(t).get("nudges")).toBe("shadow");
@@ -132,7 +134,8 @@ describe("“Vinh tạm nghỉ”", () => {
 
 describe("a request that was declined", () => {
   const request = async (t: TestBot): Promise<string> => {
-    await say(t, "gửi các nhóm B1.9: Mai cả lớp nghỉ nhé");
+    await t.bot.services.commands.run({ action: "control.broadcast", args: { targets: "B1.9", text: "Mai cả lớp nghỉ nhé" }, requester: { kind: "person", zaloId: BOSS, threadId: CONTROL }, reason: "test" });
+    await t.flush();
     const { code } = t.bot.services.db.prepare("SELECT code FROM asks WHERE state = 'open'").get() as { code: string };
     return code;
   };

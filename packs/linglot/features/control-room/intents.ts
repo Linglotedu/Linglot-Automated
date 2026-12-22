@@ -58,13 +58,4 @@ const commands: RuleIntent[] = [
   ...startIntents,
 ];
 
-/**
- * The same commands from someone who may not give them: the rules are tried in order and the first whose action the person
- * may attempt wins, so these only catch people without the role. "help" is left out: anyone may ask for the generic help.
- * A refusal is never suggested or guessed (it has no label or triggers).
- */
-const refusals: RuleIntent[] = commands
-  .filter((i) => i.action !== "control.help")
-  .map((i) => ({ action: "control.refuse", feature: FEATURE_ID, }));
-
-export const controlRoomIntents: RuleIntent[] = [...commands, ...refusals];
+export const controlRoomIntents: RuleIntent[] = commands;

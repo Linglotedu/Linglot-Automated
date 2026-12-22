@@ -2,7 +2,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import { vnDate } from "@linglot/core";
 import type { TestBot } from "@linglot/testkit/test-bot";
 import { CLASS, GV, isRead, markingBot, MINH, AN, recordEval, read24, sendPhoto, textsTo, until, type Marking } from "../../test/fixtures/marking-bot.js";
-import { gradingIntents } from "./intents.js";
 import { parseCorrections } from "./parse.js";
 import { readAnswers, type Asked } from "./questions.js";
 
